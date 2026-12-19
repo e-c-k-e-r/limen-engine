@@ -748,58 +748,110 @@ namespace {
 		::constraintsOf( *chosen );
 	}
 
-	// what is changed: an entity (its uid), or a graph's node (its graph's entity and its index), which is found again when it is made again (another
-	// uid: its region away and back)
+	// what is changed: an entity (its uid), or a graph's node: the graph's entity that is no node itself, and the node's ID there (one of a graph a node holds,
+	// that node's ID, then its own in that graph), by which it is found again (its region away and back, its graph read again with its nodes in another order)
 	struct Key {
 		size_t uid = 0; // (0: a node)
 		size_t owner = 0;
-		int32_t node = -1;
+		uf::stl::vector<uf::stl::string> node;
+		bool isNode() const { return !node.empty(); }
 		bool operator==( const Key& other ) const { return uid == other.uid && owner == other.owner && node == other.node; }
 		bool operator!=( const Key& other ) const { return !( *this == other ); }
 		size_t hash() const { size_t seed = 0; uf::hash( seed, uid, owner, node ); return seed; }
 	};
 	bool nodeOf( uf::Object& entity, uf::Object*& owner, int32_t& index );
 	uf::Object* byUid( size_t uid );
+	ext::json::Value* memberAt( ext::json::Value& root, const uf::stl::vector<uf::stl::string>& path );
+	// a node's ID in its graph ("#<index>": one that says another's ID, by its place while it is here: not kept by it)
+	uf::stl::string nodeIdOf( const pod::Graph& graph, int32_t index ) { const auto id = uf::graph::idOf( graph, index ); return id.empty() ? FMT_FORMAT( "#{}", index ) : id; }
+	int32_t nodeIndexOf( const pod::Graph& graph, const uf::stl::string& id ) {
+		if ( !id.starts_with( "#" ) ) return uf::graph::nodeOf( graph, id );
+		const auto index = (int32_t) std::strtol( id.c_str() + 1, NULL, 10 );
+		return index >= 0 && index < (int32_t) graph.nodes.size() ? index : -1;
+	}
 	Key keyOf( uf::Object& entity ) {
 		uf::Object* owner = NULL; int32_t index = -1;
-		if ( ::nodeOf( entity, owner, index ) ) return { 0, owner->getUid(), index };
-		return { entity.getUid() };
+		if ( !::nodeOf( entity, owner, index ) ) return { entity.getUid() };
+		Key key;
+		key.node.emplace_back( ::nodeIdOf( owner->getComponent<pod::Graph>(), index ) );
+		uf::Object* at = owner;
+		for ( uf::Object* outer = NULL; ::nodeOf( *at, outer, index ); at = outer ) key.node.insert( key.node.begin(), ::nodeIdOf( outer->getComponent<pod::Graph>(), index ) );
+		key.owner = at->getUid();
+		return key;
 	}
-	// a node's graph (NULL: its graph's entity is gone)
-	pod::Graph* graphOf( const Key& key ) {
-		auto* owner = key.node >= 0 ? ::byUid( key.owner ) : NULL;
-		if ( !owner || !owner->hasComponent<pod::Graph>() ) return NULL;
-		auto& graph = owner->getComponent<pod::Graph>();
-		return key.node < (int32_t) graph.nodes.size() ? &graph : NULL;
+	// where a node is now: its graph, its place there and that graph's entity (none: a node on the way is away), and the graph that is no node's
+	struct Place { pod::Graph* graph = NULL; int32_t index = -1; uf::Object* holder = NULL; pod::Graph* root = NULL; };
+	Place placeOf( const Key& key ) {
+		Place place;
+		auto* at = key.isNode() ? ::byUid( key.owner ) : NULL;
+		if ( !at || !at->hasComponent<pod::Graph>() ) return place;
+		place.root = &at->getComponent<pod::Graph>();
+		for ( size_t n = 0; at && at->hasComponent<pod::Graph>(); ++n ) {
+			auto& graph = at->getComponent<pod::Graph>();
+			const auto index = ::nodeIndexOf( graph, key.node[n] );
+			if ( index < 0 ) break;
+			if ( n + 1 == key.node.size() ) { place.graph = &graph; place.index = index; place.holder = at; break; }
+			at = (uf::Object*) graph.nodes[index].entity;
+		}
+		return place;
 	}
+	// a node's graph (NULL: its graph's entity is gone, or a node on the way is away)
+	pod::Graph* graphOf( const Key& key ) { return ::placeOf( key ).graph; }
 	bool under( uf::Entity& root, const uf::Entity* entity ) {
 		for ( auto* child : root.getChildren() ) if ( child == entity || ::under( *child, entity ) ) return true;
 		return false;
 	}
 	// what is changed now: the entity, or the node's (NULL while its region is away)
 	uf::Object* entityOf( const Key& key ) {
-		if ( key.node < 0 ) return ::byUid( key.uid );
-		auto* graph = ::graphOf( key );
-		auto* entity = graph ? graph->nodes[key.node].entity : NULL;
+		if ( !key.isNode() ) return ::byUid( key.uid );
+		const auto place = ::placeOf( key );
+		auto* entity = place.graph ? place.graph->nodes[place.index].entity : NULL;
 		// (one the game took out is still its node's: only one under its graph's entity is there)
-		return entity && ::under( *::byUid( key.owner ), entity ) ? entity : NULL;
+		return entity && ::under( *place.holder, entity ) ? entity : NULL;
 	}
-	// a node's delta (`nodes.<its ID>` of its graph's description): what it is made with over what its importer made, when it is made again too; what is
-	// changed of it is written into it as it is changed (and saved from it)
+	// where a node's delta is in the description of the graph that is no node's: `nodes.<its ID>`; one of a graph a node holds, in that node's, as that
+	// graph's (`nodes.<ID>.metadata.graph.nodes.<its ID>`: what that graph is described with as the node is made again); empty: one not kept by its ID
+	uf::stl::vector<uf::stl::string> deltaPath( const Key& key ) {
+		uf::stl::vector<uf::stl::string> path;
+		for ( size_t n = 0; n < key.node.size(); ++n ) {
+			if ( key.node[n].starts_with( "#" ) ) return {};
+			if ( n ) path.insert( path.end(), { "metadata", "graph" } );
+			path.insert( path.end(), { "nodes", key.node[n] } );
+		}
+		return path;
+	}
+	// a node's delta: what it is made with over what its importer made, when it is made again too; what is changed of it is written into it as it is
+	// changed (and saved from it)
 	ext::json::Value deltaOf( const Key& key ) {
-		auto* graph = ::graphOf( key );
-		return graph ? uf::graph::deltaOf( *graph, "nodes", key.node ) : ext::json::Value();
+		const auto place = ::placeOf( key );
+		if ( place.graph ) return uf::graph::deltaOf( *place.graph, "nodes", place.index );
+		const auto path = ::deltaPath( key );
+		const auto* at = place.root && !path.empty() ? ::memberAt( place.root->metadata, path ) : NULL;
+		return at ? *at : ext::json::Value();
 	}
 	void described( const Key& key, const ext::json::Value& delta ) {
-		auto* graph = ::graphOf( key );
-		if ( !graph ) return;
-		const auto id = uf::graph::idOf( *graph, key.node );
-		if ( id.empty() ) return; // (one that says another's ID: none of its own to keep it by)
-		auto& metadata = graph->metadata;
-		if ( !ext::json::isNull( delta ) ) metadata["nodes"][id] = delta;
-		else if ( metadata.contains( "nodes" ) && ext::json::isObject( metadata["nodes"] ) && metadata["nodes"].contains( id ) ) metadata["nodes"].erase( id );
+		const auto place = ::placeOf( key );
+		const auto path = ::deltaPath( key );
+		if ( path.empty() ) return; // (one that says another's ID: none of its own to keep it by)
+		const auto put = [&]( ext::json::Value& metadata, const uf::stl::vector<uf::stl::string>& at ) {
+			if ( !ext::json::isNull( delta ) ) { ext::json::Value* to = &metadata; for ( const auto& k : at ) { if ( !ext::json::isObject( *to ) ) *to = ext::json::object(); to = &(*to)[k]; } *to = delta; return; }
+			auto* in = ::memberAt( metadata, { at.begin(), at.end() - 1 } );
+			if ( in && ext::json::isObject( *in ) && in->contains( at.back() ) ) in->erase( at.back() );
+		};
+		if ( place.graph ) put( place.graph->metadata, { "nodes", key.node.back() } );
+		if ( key.node.size() > 1 && place.root ) put( place.root->metadata, path ); // (kept where its graph is made from as its node is made again)
 	}
 
+	// where what is changed is written: an entity's own file, its entry in its file (one of a file's entities: `entities.<id>`), or the file of the graph
+	// that is no node's (`metadata.graph.` and where its delta is there, as an entity's description says it), or nowhere
+	struct Target {
+		uf::stl::string file;
+		uf::stl::vector<uf::stl::string> prefix; // to its transform and metadata in that file
+		uf::stl::string node; // a graph's node's name
+		uf::Object* owner = NULL; // and its graph's entity
+		uf::stl::string why; // why there is none
+	};
+	Target targetOf( const Key& key, uf::Object* entity );
 	// what was changed: as it was before (to revert to), and where (to save)
 	struct Edits {
 		pod::Transform<> transform;
@@ -841,7 +893,7 @@ namespace {
 		const auto key = ::keyOf( entity );
 		auto it = ::edits.find( key );
 		if ( it == ::edits.end() ) return;
-		if ( key.node >= 0 ) ::described( key, it->second.delta );
+		if ( key.isNode() ) ::described( key, it->second.delta );
 		if ( entity.hasComponent<pod::Transform<>>() ) {
 			auto& transform = entity.getComponent<pod::Transform<>>();
 			auto* reference = transform.reference;
@@ -861,15 +913,15 @@ namespace {
 	};
 	// an entity added or taken out: how it is made again (its definition, its file, or its graph's node) and where the files say it is
 	struct Made {
-		ext::json::Value definition; // an added one's (an import of a template, or of what it was duplicated from)
+		ext::json::Value definition; // an added one's (an import of a template, or of what it was duplicated from); one taken out, its file's own entry or its assets entry
 		uf::stl::string file; // one taken out's own (its graph's, for a node)
 		uf::stl::string listing; // the file whose assets list it; one of a file's entities (an added one's too), that file
 		uf::stl::string id; // one of a file's entities: its ID in it (an added one's, the file's next)
 		uf::stl::vector<uf::stl::string> entry; // where it is said in that file (`entities.<id>`; one of a prefab's of an instance, under the instance's)
-		const uf::description::Description* inlined = NULL; uf::stl::vector<const uf::description::Description*> over; // (what it is made again from, taken out)
+		std::shared_ptr<const uf::description::Description> inlined; uf::stl::vector<const uf::description::Description*> over; // (what it is made again from, taken out)
 		ext::json::Value delta; // a node taken out: its delta as it was (what an undo puts back)
 		size_t parent = 0; // what it is under
-		size_t owner = 0; int32_t node = -1; uf::stl::string name; // a graph's node: its graph's entity, its index and name
+		Key node; uf::stl::string name; // a graph's node: its key and name
 		bool added = false; // added and not saved yet
 		bool stated = false; State state; // as it was
 	};
@@ -884,10 +936,13 @@ namespace {
 		bool moved = false;
 		uf::stl::vector<uf::stl::vector<uf::stl::string>> paths; // (what a save would write, should it be done again)
 		Made made; // an added or a removed one's
-		struct { uf::stl::string file; uf::stl::vector<uint8_t> before, after; } mapped; // the map's bytes (the mapper's)
+		struct { uf::stl::string file; uf::stl::vector<uint8_t> before, after; } mapped; // the map's bytes (the mapper's; the map's add: the file it wrote)
 	};
 	// what is written into the files when it is saved: what was added (by its uid now), and what was taken out
-	struct Structural { bool added = true; Key key; Made made; };
+	struct Structural {
+		bool added = true; Key key; Made made; // (added: its file is to say it, an add or a take out undone after a save; else not)
+		bool adds() const { return added && made.added; } // (one the editor added, not saved yet)
+	};
 	uf::stl::vector<Structural> structure;
 	uf::stl::vector<Change> undos, redos;
 	Change pending;
@@ -920,7 +975,7 @@ namespace {
 		if ( !::open ) return;
 		::open = false;
 		auto* entity = ::entityOf( ::pending.key ); // (the scene too: a graph it has is changed as its)
-		const bool node = ::pending.key.node >= 0;
+		const bool node = ::pending.key.isNode();
 		if ( node ) ::pending.described.after = ::deltaOf( ::pending.key );
 		auto& deltas = ::pending.deltas;
 		if ( entity ) {
@@ -968,9 +1023,9 @@ namespace {
 		from.pop_back();
 		if ( change.kind == Change::MAPPED ) { ::mapTo( change.mapped.file, back ? change.mapped.before : change.mapped.after ); to.emplace_back( std::move( change ) ); return; }
 		if ( change.kind != Change::CHANGED ) { ::restructure( change, back ); to.emplace_back( std::move( change ) ); return; }
-		const bool node = change.key.node >= 0;
+		const bool node = change.key.isNode();
 		auto* entity = ::entityOf( change.key );
-		if ( !entity && !( node && ::graphOf( change.key ) ) ) return; // (gone)
+		if ( !entity && !( node && ::placeOf( change.key ).root ) ) return; // (gone)
 		const bool first = !::edits.count( change.key );
 		auto& made = ::edited( change.key, entity );
 		const auto& now = back ? change.after : change.before; // (what one that is away is, as this finds it)
@@ -1015,7 +1070,7 @@ namespace {
 		for ( int n = 2; n < 100000; ++n ) {
 			const auto file = FMT_FORMAT( "{}{}_{}.json", dir, stem, n );
 			bool taken = uf::vfs::exists( file );
-			for ( const auto& s : ::structure ) taken = taken || ( s.added && s.made.file == file );
+			for ( const auto& s : ::structure ) taken = taken || ( s.adds() && s.made.file == file );
 			for ( const auto* list : { &::undos, &::redos } ) for ( const auto& c : *list ) taken = taken || ( c.made.added && c.made.file == file );
 			if ( !taken ) return file;
 		}
@@ -1037,13 +1092,16 @@ namespace {
 		j["scale"] = uf::vector::encode( transform.scale );
 		return j;
 	}
-	// a uid that was, now another's (made again): in the history, the edits and what is to be written
+	// a uid that was, now another's (made again): in the history, the edits and what is to be written (an entity's, and its graph's nodes')
 	void renamed( size_t from, size_t to ) {
-		const Key was = { from }, now = { to };
-		for ( auto* list : { &::undos, &::redos } ) for ( auto& c : *list ) { if ( c.key == was ) c.key = now; if ( c.made.parent == from ) c.made.parent = to; }
-		if ( ::pending.key == was ) ::pending.key = now;
-		if ( auto it = ::edits.find( was ); it != ::edits.end() ) { auto moved = std::move( it->second ); ::edits.erase( it ); ::edits[now] = std::move( moved ); }
-		for ( auto& s : ::structure ) { if ( s.key == was ) s.key = now; if ( s.made.parent == from ) s.made.parent = to; }
+		const auto fix = [&]( Key& key ) { auto& uid = key.isNode() ? key.owner : key.uid; if ( uid == from ) uid = to; };
+		const auto fixMade = [&]( Made& made ) { fix( made.node ); if ( made.parent == from ) made.parent = to; };
+		for ( auto* list : { &::undos, &::redos } ) for ( auto& c : *list ) { fix( c.key ); fixMade( c.made ); }
+		fix( ::pending.key );
+		decltype( ::edits ) edits;
+		for ( auto& [ key, edit ] : ::edits ) { auto now = key; fix( now ); edits[now] = std::move( edit ); }
+		::edits = std::move( edits );
+		for ( auto& s : ::structure ) { fix( s.key ); fixMade( s.made ); }
 	}
 	// a graph's node that is an entity: its graph's entity and its index
 	bool nodeOf( uf::Object& entity, uf::Object*& owner, int32_t& index ) {
@@ -1104,7 +1162,7 @@ namespace {
 	// where one of a file's entities is said: its file, under its entry (`entities.<id>`); one of a prefab's in an instance, under the instance's entry (a
 	// delta on it); one added, the file it is to be written into
 	bool entryOf( uf::Object& entity, uf::stl::string& file, uf::stl::vector<uf::stl::string>& entry ) {
-		for ( const auto& s : ::structure ) if ( s.added && s.key.uid == entity.getUid() ) { file = s.made.listing; entry = { "entities", s.made.id }; return true; }
+		for ( const auto& s : ::structure ) if ( s.adds() && s.key.uid == entity.getUid() ) { file = s.made.listing; entry = { "entities", s.made.id }; return true; }
 		const auto* made = uf::description::madeOf( entity );
 		if ( made && made->description && made->placed && !made->scope.empty() && made->description->id.said() && made->scope.find( '#' ) == uf::stl::string::npos ) { file = made->scope; entry = { "entities", made->description->id.text() }; return true; }
 		if ( !made || !made->description || !made->placed || !made->description->id.said() || !made->description->source.empty() ) return false;
@@ -1147,14 +1205,14 @@ namespace {
 	uf::Object* remake( const Made& made ) {
 		auto& scene = uf::scene::getCurrentScene();
 		uf::Object* entity = NULL;
-		if ( made.node >= 0 ) {
-			auto* owner = ::byUid( made.owner );
-			if ( !owner || !owner->hasComponent<pod::Graph>() ) return NULL;
-			auto& graph = owner->getComponent<pod::Graph>();
-			::described( { 0, made.owner, made.node }, made.delta ); // (its delta as it was: no longer left out)
-			if ( made.node < (int32_t) graph.nodes.size() && !graph.nodes[made.node].entity ) graph.nodes[made.node].despawned = true; // (left out as its region came back: not there either)
-			uf::graph::spawn( graph, made.node );
-			if ( made.node < (int32_t) graph.nodes.size() ) entity = (uf::Object*) graph.nodes[made.node].entity;
+		if ( made.node.isNode() ) {
+			const auto place = ::placeOf( made.node );
+			if ( !place.graph ) return NULL;
+			auto& graph = *place.graph;
+			::described( made.node, made.delta ); // (its delta as it was: no longer left out)
+			if ( !graph.nodes[place.index].entity ) graph.nodes[place.index].despawned = true; // (left out as its region came back: not there either)
+			uf::graph::spawn( graph, place.index );
+			entity = (uf::Object*) graph.nodes[place.index].entity;
 		} else {
 			auto* parent = ::byUid( made.parent );
 			if ( !parent ) parent = &scene;
@@ -1162,7 +1220,7 @@ namespace {
 				auto description = uf::description::fromJson( made.definition, "", parent->getComponent<uf::ObjectBehavior::Metadata>().system.root );
 				description.id = uf::description::Id::of( made.id );
 				entity = &::makeInline( *parent, std::make_shared<const uf::description::Description>( std::move( description ) ), {}, made.listing );
-			} else if ( made.inlined ) entity = &::makeInline( *parent, std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), made.inlined ), made.over, "" );
+			} else if ( made.inlined ) entity = &::makeInline( *parent, made.inlined, made.over, "" );
 			else if ( !made.file.empty() ) entity = (uf::Object*) parent->loadChildPointer( made.file );
 		}
 		if ( entity && made.stated ) ::restore( *entity, made.state );
@@ -1172,15 +1230,14 @@ namespace {
 	// an entity taken out of the scene (a graph's node despawned)
 	void takeOut( uf::Object& entity, const Made& made ) {
 		if ( ::selection() == &entity ) ::choose( NULL );
-		if ( made.node >= 0 ) {
-			auto* owner = ::byUid( made.owner );
-			if ( owner && owner->hasComponent<pod::Graph>() ) {
+		if ( made.node.isNode() ) {
+			if ( const auto place = ::placeOf( made.node ); place.graph ) {
 				// (left out by its delta: not made again as its region comes back)
 				auto delta = made.delta;
 				if ( !ext::json::isObject( delta ) ) delta = ext::json::object();
 				delta["ignore"] = true;
-				::described( { 0, made.owner, made.node }, delta );
-				uf::graph::despawn( owner->getComponent<pod::Graph>(), made.node );
+				::described( made.node, delta );
+				uf::graph::despawn( *place.graph, place.index );
 				return;
 			}
 		}
@@ -1228,7 +1285,7 @@ namespace {
 	// there; one added: what it was added as; one of a file of its own: an import of it), what was changed of it written over it
 	uf::stl::string duplicate( uf::Object& entity ) {
 		ext::json::Value definition;
-		for ( const auto& s : ::structure ) if ( s.added && s.key.uid == entity.getUid() ) definition = s.made.definition;
+		for ( const auto& s : ::structure ) if ( s.adds() && s.key.uid == entity.getUid() ) definition = s.made.definition;
 		uf::stl::string file;
 		uf::stl::vector<uf::stl::string> entry;
 		const bool inlined = definition.is_null() && ::entryOf( entity, file, entry );
@@ -1271,6 +1328,30 @@ namespace {
 		auto* made = ::add( definition, under );
 		return made ? FMT_FORMAT( "duplicated {} ({})", made->getName(), made->getUid() ) : uf::stl::string( "error: it could not be made" );
 	}
+	// whether its file says it now (as saved): an add or one of a file's own entities by its entry there, one of a prefab's or a graph's node unless left
+	// out, a file by its listing's assets
+	bool says( const Made& made ) {
+		if ( made.node.isNode() ) {
+			auto target = ::targetOf( made.node, NULL );
+			if ( target.file.empty() ) return true;
+			auto json = ::fileJson( target.file );
+			target.prefix.emplace_back( "ignore" );
+			const auto* ignore = ::memberAt( json, target.prefix );
+			return !ignore || !ignore->as<bool>( false );
+		}
+		if ( made.listing.empty() ) return false;
+		auto json = ::fileJson( made.listing );
+		if ( !made.added && !made.inlined ) {
+			bool listed = false;
+			if ( ext::json::isArray( json["assets"] ) ) ext::json::forEach( json["assets"], [&]( const ext::json::Value& entry ) { listed = listed || ::names( entry, made.listing, made.file ); } );
+			return listed;
+		}
+		auto entry = made.entry;
+		if ( !::memberAt( json, entry ) ) return ext::json::isNull( made.definition ); // (its own entry taken out; a prefab's is said by its prefab)
+		entry.emplace_back( "ignore" );
+		const auto* ignore = ::memberAt( json, entry );
+		return !ignore || !ignore->as<bool>( false );
+	}
 	// an entity taken out (made again by an undo)
 	uf::stl::string discard( uf::Object& entity ) {
 		auto& scene = uf::scene::getCurrentScene();
@@ -1279,54 +1360,65 @@ namespace {
 		Made made;
 		made.parent = entity.hasParent() ? entity.getParent().getUid() : 0;
 		bool added = false;
-		for ( auto it = ::structure.begin(); it != ::structure.end(); ++it ) if ( it->added && it->key.uid == entity.getUid() ) { made = it->made; ::structure.erase( it ); added = true; break; }
+		for ( auto it = ::structure.begin(); it != ::structure.end(); ++it ) if ( it->adds() && it->key.uid == entity.getUid() ) { made = it->made; ::structure.erase( it ); added = true; break; }
 		made.state = ::stateOf( entity ); made.stated = true;
 		if ( !added ) {
 			uf::Object* owner = NULL; int32_t index = -1;
 			if ( ::nodeOf( entity, owner, index ) ) {
-				made.owner = owner->getUid(); made.node = index; made.name = owner->getComponent<pod::Graph>().nodes[index].name;
-				made.file = owner->hasComponent<uf::ObjectBehavior::Metadata>() ? owner->getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string();
-				made.delta = ::deltaOf( { 0, made.owner, made.node } );
+				made.node = ::keyOf( entity ); made.name = owner->getComponent<pod::Graph>().nodes[index].name;
+				made.delta = ::deltaOf( made.node );
 			} else if ( ::entryOf( entity, made.listing, made.entry ) ) {
-				// one of a file's entities: what it is made of, to make it again
+				// one of a file's entities: what it is made of, to make it again (kept: one added and saved has it as its own), and its own entry there
 				const auto* of = uf::description::madeOf( entity );
-				made.inlined = of->description;
+				made.inlined = std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), of->description );
+				for ( const auto& own : of->own ) if ( own.get() == of->description ) made.inlined = own;
 				made.over = of->over;
 				made.id = made.inlined->id.text();
+				auto json = ::fileJson( made.listing );
+				if ( const auto* own = ::memberAt( json, made.entry ); own && made.entry.size() == 2 ) made.definition = *own;
 			} else {
+				// a file its listing's assets name: that entry
 				made.file = entity.getComponent<uf::ObjectBehavior::Metadata>().system.filename;
 				made.listing = ::listingOf( entity );
+				auto json = ::fileJson( made.listing );
+				if ( !made.listing.empty() && ext::json::isArray( json["assets"] ) ) ext::json::forEach( json["assets"], [&]( const ext::json::Value& entry ) { if ( ::names( entry, made.listing, made.file ) ) made.definition = entry; } );
 			}
 		}
-		const bool again = added || made.node >= 0 || made.inlined || !made.file.empty(); // (what has none of these can't be made again: made by the game)
+		const bool again = added || made.node.isNode() || made.inlined || !made.file.empty(); // (what has none of these can't be made again: made by the game)
 		const auto name = entity.getName();
 		const auto key = ::keyOf( entity );
+		const bool said = ::says( made );
 		::takeOut( entity, made );
-		if ( !added ) ::structure.push_back( { false, key, made } );
+		::structure.erase( std::remove_if( ::structure.begin(), ::structure.end(), [&]( const Structural& s ) { return s.key == key; } ), ::structure.end() );
+		if ( said ) ::structure.push_back( { false, key, made } );
 		if ( !again ) return FMT_FORMAT( "took out {} (it can't be undone: made by the game)", name );
 		Change change; change.kind = Change::REMOVED; change.key = key; change.made = made;
 		::remember( std::move( change ) );
 		return FMT_FORMAT( "took out {}", name );
 	}
-	// what an add or a take out is undone or done again by
+	// what an add or a take out is undone or done again by: written into its file or taken out of it by the next save as its file says it now
 	void restructure( Change& change, bool back ) {
 		auto& scene = uf::scene::getCurrentScene();
 		const bool making = ( change.kind == Change::ADDED ) != back; // (an add done again, or a take out undone)
+		const auto& wrote = change.mapped; // (the file an add wrote: written again with it, taken off with it while it is still as written)
 		if ( making ) {
+			if ( !wrote.file.empty() && !uf::vfs::exists( wrote.file ) ) uf::vfs::write( wrote.file, wrote.after.data(), wrote.after.size() );
 			auto* entity = ::remake( change.made );
 			if ( !entity ) return;
 			// (what is to be written: the add again, or the take out no more; a node is its node again, another entity has another uid)
 			::structure.erase( std::remove_if( ::structure.begin(), ::structure.end(), [&]( const Structural& s ) { return s.key == change.key; } ), ::structure.end() );
-			if ( change.key.node < 0 ) { ::renamed( change.key.uid, entity->getUid() ); change.key = { entity->getUid() }; }
-			if ( change.made.added ) ::structure.push_back( { true, change.key, change.made } );
+			if ( !change.key.isNode() ) { ::renamed( change.key.uid, entity->getUid() ); change.key = { entity->getUid() }; }
+			if ( !::says( change.made ) ) ::structure.push_back( { true, change.key, change.made } );
 			::choose( entity );
 		} else {
 			auto* entity = ::entityOf( change.key );
 			if ( !entity ) return;
 			change.made.state = ::stateOf( *entity ); change.made.stated = true;
 			::structure.erase( std::remove_if( ::structure.begin(), ::structure.end(), [&]( const Structural& s ) { return s.key == change.key; } ), ::structure.end() );
-			if ( !change.made.added ) ::structure.push_back( { false, change.key, change.made } );
+			if ( ::says( change.made ) ) ::structure.push_back( { false, change.key, change.made } );
 			::takeOut( *entity, change.made );
+			uf::stl::vector<uint8_t> bytes;
+			if ( !wrote.file.empty() && uf::vfs::read( wrote.file, bytes ) && bytes == wrote.after ) uf::vfs::remove( wrote.file );
 		}
 	}
 
@@ -1370,7 +1462,8 @@ namespace {
 		const auto file = folder + "map.geom";
 		pod::Geom geom;
 		uf::geom::hold( file, NULL );
-		if ( uf::vfs::exists( file ) ) { if ( !uf::geom::read( file, geom ) ) { why = FMT_FORMAT( "{} is there and is not a map", file ); return false; } }
+		const bool there = uf::vfs::exists( file );
+		if ( there ) { if ( !uf::geom::read( file, geom ) ) { why = FMT_FORMAT( "{} is there and is not a map", file ); return false; } }
 		else if ( !uf::geom::write( file, geom ) ) { why = FMT_FORMAT( "{} could not be written", file ); return false; } // (there for its entity to load)
 		ext::json::Value definition;
 		definition["name"] = "map";
@@ -1379,7 +1472,8 @@ namespace {
 		definition["metadata"]["graph"]["exporter"]["enabled"] = false;
 		definition["metadata"]["graph"]["baking"]["enabled"] = false; // (baked when the Bake tab says, as a model added is)
 		auto* entity = ::add( definition );
-		if ( !entity ) { why = "its entity could not be made"; return false; }
+		if ( !entity ) { if ( !there ) uf::vfs::remove( file ); why = "its entity could not be made"; return false; }
+		if ( !there ) { auto& added = ::undos.back(); added.mapped.file = file; added.mapped.after = ::bytesOf( geom ); }
 		const auto sources = uf::graph::sourcesOf( *entity );
 		::mapper.file = sources.empty() ? file : sources.front(); // (as its description says it: what it is read again by)
 		::mapper.uid = entity->getUid();
@@ -2713,13 +2807,13 @@ namespace {
 		ext::json::Value under = fallback;
 		if ( const auto* made = uf::description::madeOf( entity ); made && made->description ) {
 			auto chain = made->description->chain(); // (nearest first)
-			if ( key.node < 0 && !chain.empty() ) chain.erase( chain.begin() ); // (what is written of it is its own: what it imports is under it)
+			if ( !key.isNode() && !chain.empty() ) chain.erase( chain.begin() ); // (what is written of it is its own: what it imports is under it)
 			const uf::stl::vector<const uf::description::Description*> layers( chain.rbegin(), chain.rend() );
 			if ( const auto said = uf::description::said( layers, name ); !ext::json::isNull( said ) ) under = said;
 		}
 		::rewritten( entity, path, under );
 		auto& edit = ::edited( key, &entity );
-		if ( key.node >= 0 ) {
+		if ( key.isNode() ) {
 			// (its delta without it: saved as it is now)
 			auto delta = ::deltaOf( key );
 			uf::stl::vector<uf::stl::string> full = { "metadata" };
@@ -2799,7 +2893,7 @@ namespace {
 		return out;
 	}
 	void describe( uf::Object& entity, const Key& key, const uf::stl::vector<uf::stl::string>& path ) {
-		if ( key.node < 0 ) return;
+		if ( !key.isNode() ) return;
 		auto delta = ::deltaOf( key );
 		uf::stl::vector<uf::stl::string> full = { "metadata" };
 		full.insert( full.end(), path.begin(), path.end() );
@@ -2816,7 +2910,7 @@ namespace {
 	}
 	// (over what its delta said of it: its turn and size where they are not what they were; one placed by an offset from its importer's is placed outright)
 	void describeTransform( uf::Object& entity, const Key& key, const Edits& made ) {
-		if ( key.node < 0 || !entity.hasComponent<pod::Transform<>>() ) return;
+		if ( !key.isNode() || !entity.hasComponent<pod::Transform<>>() ) return;
 		const auto& transform = entity.getComponent<pod::Transform<>>();
 		auto delta = ::deltaOf( key );
 		ext::json::Value placed = ext::json::isObject( made.delta ) && made.delta.contains( "transform" ) && ext::json::isObject( made.delta["transform"] ) ? made.delta["transform"] : ext::json::object();
@@ -2855,19 +2949,9 @@ namespace {
 		if ( path.size() > 1 && ::rootSays( file, json, path[1] ) ) return { path.begin() + 1, path.end() };
 		return path;
 	}
-	// where what is changed is written: an entity's own file, its entry in its file (one of a file's entities: `entities.<id>`), or the file of the graph a
-	// node is of (`metadata.graph.nodes.<its ID>`, its delta as an
-	// entity's description says it), or nowhere
-	struct Target {
-		uf::stl::string file;
-		uf::stl::vector<uf::stl::string> prefix; // to its transform and metadata in that file
-		uf::stl::string node; // a graph's node's name
-		uf::Object* owner = NULL; // and its graph's entity
-		uf::stl::string why; // why there is none
-	};
 	Target targetOf( const Key& key, uf::Object* entity ) {
 		Target target;
-		if ( key.node < 0 ) {
+		if ( !key.isNode() ) {
 			// one of a file's entities: under its entry there
 			if ( entity && ::entryOf( *entity, target.file, target.prefix ) ) return target;
 			const auto& own = entity && entity->hasComponent<uf::ObjectBehavior::Metadata>() ? entity->getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
@@ -2875,16 +2959,17 @@ namespace {
 			else target.why = "it has no file (made by the game, or a map's)";
 			return target;
 		}
-		auto* graph = ::graphOf( key );
-		if ( !graph ) { target.why = "its graph is gone"; return target; }
+		const auto place = ::placeOf( key );
+		if ( !place.root ) { target.why = "its graph is gone"; return target; }
 		target.owner = ::byUid( key.owner );
-		target.node = graph->nodes[key.node].name;
+		target.node = place.graph ? place.graph->nodes[place.index].name : key.node.back();
 		const auto& file = target.owner->hasComponent<uf::ObjectBehavior::Metadata>() ? target.owner->getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
 		if ( file.empty() ) { target.why = "its graph has no file"; return target; }
-		const auto id = uf::graph::idOf( *graph, key.node );
-		if ( id.empty() ) { target.why = "it says the ID of another of its graph's nodes"; return target; }
+		const auto path = ::deltaPath( key );
+		if ( path.empty() ) { target.why = "it says the ID of another of its graph's nodes"; return target; }
 		target.file = file;
-		target.prefix = { "metadata", "graph", "nodes", id };
+		target.prefix = { "metadata", "graph" };
+		target.prefix.insert( target.prefix.end(), path.begin(), path.end() );
 		return target;
 	}
 	// the scene's pack, when it was loaded from one: what is saved of its files is written into it; "" when it was not
@@ -2914,10 +2999,36 @@ namespace {
 			return &( texts[file] = uf::stl::string( bytes.begin(), bytes.end() ) );
 		};
 		// what was added: its file (what it was made from, where it is now; what was changed of it is written over it below), listed where it is to be
-		// what was taken out: its entry where it is listed gone, or its graph's node's delta ignoring it (by its index)
+		// what was taken out: its entry where it is listed gone, or its graph's node's delta ignoring it (by its ID)
 		uf::stl::vector<Structural> unwritten;
 		for ( auto& s : ::structure ) {
-			if ( s.added ) {
+			if ( s.added && ( s.made.node.isNode() || ( !s.made.added && ( !s.made.inlined || ext::json::isNull( s.made.definition ) ) ) ) ) {
+				// a take out undone after it was saved: a graph's node or one of a prefab's left out no more, a file listed again (one of a file's own: its
+				// entry written as an add's, below)
+				uf::stl::vector<uf::stl::string> path;
+				uf::stl::string file = s.made.listing, name = s.made.id;
+				if ( s.made.node.isNode() ) {
+					const auto target = ::targetOf( s.made.node, NULL );
+					if ( !target.file.empty() ) { path = target.prefix; path.emplace_back( "ignore" ); }
+					file = target.file; name = s.made.name;
+				} else if ( s.made.inlined ) { path = s.made.entry; path.emplace_back( "ignore" ); }
+				else name = s.made.file;
+				auto* text = file.empty() ? NULL : textOf( file );
+				bool ok = text != NULL;
+				if ( ok && ( s.made.node.isNode() || s.made.inlined ) ) {
+					ext::json::Value now; ext::json::decode( now, *text );
+					ok = !path.empty() && ( uf::editor::erase( *text, path ) || !::memberAt( now, path ) ); // (not there: said already)
+					// (what its taking out made on the way to it, left empty: taken out too)
+					for ( auto up = path; ok && up.size() > 1; ) {
+						up.pop_back();
+						ext::json::Value after; ext::json::decode( after, *text );
+						const auto* at = ::memberAt( after, up );
+						if ( !at || !ext::json::isObject( *at ) || !at->empty() || !uf::editor::erase( *text, up ) ) break;
+					}
+				} else if ( ok ) ok = !ext::json::isNull( s.made.definition ) && uf::editor::append( *text, { "assets" }, uf::editor::dump( s.made.definition ) );
+				if ( !ok ) { said.emplace_back( FMT_FORMAT( "{}: putting it back not saved, {}", name, file.empty() ? uf::stl::string( "nothing lists it" ) : file + " can't be written" ) ); unwritten.emplace_back( s ); continue; }
+				said.emplace_back( FMT_FORMAT( "put {} back in {}", name, file ) );
+			} else if ( s.added ) {
 				// one of the file's entities by its ID, what it was added as where it is now; the file's next ID past it
 				auto* entity = (uf::Object*) scene.findByUid( s.key.uid );
 				auto* listing = s.made.listing.empty() ? NULL : textOf( s.made.listing );
@@ -2939,20 +3050,20 @@ namespace {
 					continue;
 				}
 				said.emplace_back( FMT_FORMAT( "added {} to {} as {}", entity ? entity->getName() : s.made.id, s.made.listing, s.made.id ) );
-			} else if ( s.made.inlined ) {
-				// one of a file's entities: its entry gone; one of a prefab's in an instance, left out by the instance's
+			} else if ( s.made.inlined || s.made.added ) {
+				// one of a file's entities (one added, saved): its entry gone; one of a prefab's in an instance, left out by the instance's
 				auto* text = textOf( s.made.listing );
 				auto ignore = s.made.entry;
 				ignore.emplace_back( "ignore" );
 				const bool own = s.made.entry.size() == 2 && [&]{ auto json = ::fileJson( s.made.listing ); return ::memberAt( json, s.made.entry ) != NULL; }();
 				if ( !text || !( own ? uf::editor::erase( *text, s.made.entry ) : uf::editor::patch( *text, ignore, "true" ) ) ) { said.emplace_back( FMT_FORMAT( "{}: its taking out not saved, {} can't be written", s.made.id, s.made.listing ) ); unwritten.emplace_back( s ); continue; }
 				said.emplace_back( FMT_FORMAT( "took {} out of {}", s.made.id, s.made.listing ) );
-			} else if ( s.made.node >= 0 ) {
-				auto* text = textOf( s.made.file );
-				auto* owner = ::byUid( s.made.owner );
-				const auto id = owner && owner->hasComponent<pod::Graph>() ? uf::graph::idOf( owner->getComponent<pod::Graph>(), s.made.node ) : uf::stl::string();
-				if ( !text || id.empty() || !uf::editor::patch( *text, { "metadata", "graph", "nodes", id, "ignore" }, "true" ) ) { said.emplace_back( FMT_FORMAT( "{}: its taking out not saved, {} can't be written", s.made.name, s.made.file ) ); unwritten.emplace_back( s ); continue; }
-				said.emplace_back( FMT_FORMAT( "took {} out of {}", s.made.name, s.made.file ) );
+			} else if ( s.made.node.isNode() ) {
+				auto target = ::targetOf( s.made.node, NULL );
+				auto* text = target.file.empty() ? NULL : textOf( target.file );
+				target.prefix.emplace_back( "ignore" );
+				if ( !text || !uf::editor::patch( *text, target.prefix, "true" ) ) { said.emplace_back( FMT_FORMAT( "{}: its taking out not saved, {}", s.made.name, target.file.empty() ? target.why : target.file + " can't be written" ) ); unwritten.emplace_back( s ); continue; }
+				said.emplace_back( FMT_FORMAT( "took {} out of {}", s.made.name, target.file ) );
 			} else {
 				auto* text = s.made.listing.empty() ? NULL : textOf( s.made.listing );
 				const auto listing = s.made.listing, file = s.made.file;
@@ -3001,8 +3112,8 @@ namespace {
 		});
 		for ( auto& [ key, edit ] : ::edits ) {
 			// (a node's is saved from its delta: whether its region is here or away)
-			auto* entity = key.node < 0 ? ::byUid( key.uid ) : NULL;
-			if ( key.node < 0 ? !entity : !::graphOf( key ) ) { saved.emplace_back( key ); continue; } // (gone)
+			auto* entity = !key.isNode() ? ::byUid( key.uid ) : NULL;
+			if ( !key.isNode() ? !entity : !::placeOf( key ).root ) { saved.emplace_back( key ); continue; } // (gone)
 			auto target = ::targetOf( key, entity );
 			const auto name = entity ? entity->getName() : target.node;
 			if ( target.file.empty() ) { said.emplace_back( FMT_FORMAT( "{}: not saved, {}", name, target.why ) ); continue; }
@@ -3112,7 +3223,11 @@ namespace {
 			saved.emplace_back( key );
 		}
 		// the map as the mapper has it (its bytes)
-		const bool mapping = ::mapper.unsaved && !::mapper.file.empty();
+		// (the map's file, while the map is the scene's; one an add wrote that is undone, taken off)
+		const bool mapped = ::findMap() != NULL;
+		const bool mapping = mapped && ::mapper.unsaved && !::mapper.file.empty();
+		uf::stl::vector<const Change*> unmapped;
+		if ( !mapped ) for ( const auto& change : ::redos ) if ( change.kind == Change::ADDED && !change.mapped.file.empty() && uf::vfs::exists( change.mapped.file ) ) unmapped.emplace_back( &change );
 		uf::stl::vector<uint8_t> map;
 		if ( mapping ) {
 			map = ::bytesOf( ::mapper.geom );
@@ -3143,6 +3258,11 @@ namespace {
 			else { for ( auto& [ file, text ] : packed ) said.emplace_back( FMT_FORMAT( "wrote {} into {}", file, pack ) ); mapWritten = mapWritten || ( mapping && !::inPack( ::mapper.file ).empty() ); }
 		}
 		if ( mapWritten ) { ::mapper.saved = std::move( map ); ::mapper.unsaved = false; uf::geom::hold( ::mapper.file, NULL ); } // (its file is what it is now)
+		for ( const auto* change : unmapped ) {
+			if ( !uf::vfs::remove( change->mapped.file ) ) { said.emplace_back( FMT_FORMAT( "{} could not be taken off", change->mapped.file ) ); continue; }
+			said.emplace_back( FMT_FORMAT( "took off {}", change->mapped.file ) );
+			if ( change->mapped.file == ::mapper.file ) { ::mapper.saved = change->mapped.after; ::mapper.unsaved = ::bytesOf( ::mapper.geom ) != ::mapper.saved; } // (what its add writes again, done again)
+		}
 		for ( auto& [ file, text ] : texts ) uf::description::forget( file ); // (read again as it is now, written within the second it was read in too)
 		for ( const auto& key : saved ) ::edits.erase( key );
 		uf::stl::string out;
@@ -4850,7 +4970,7 @@ namespace {
 		if ( ::nodeOf( *chosen, owner, index ) ) return FMT_FORMAT( "{} is not exported: it is a node of its graph", chosen->getName() );
 		ext::json::Value definition;
 		uf::stl::string from;
-		for ( const auto& s : ::structure ) if ( s.added && s.key.uid == chosen->getUid() ) { definition = s.made.definition; from = s.made.file; }
+		for ( const auto& s : ::structure ) if ( s.adds() && s.key.uid == chosen->getUid() ) { definition = s.made.definition; from = s.made.file; }
 		const bool added = !definition.is_null();
 		uf::stl::string inFile;
 		uf::stl::vector<uf::stl::string> entry;
@@ -5266,7 +5386,7 @@ void uf::editor::open( bool on ) {
 
 void uf::editor::initialize() {
 	::lookOf( ::editorSettings.selection );
-	// a scene loaded while it is paused would not be: what it loads runs on the clock it pauses (its assets are hooks queued in time)
+	// a scene loaded while it is paused runs: what it loads after a delay waits on the clock (the player's model)
 	uf::hooks.addHook( "game:Scene.Load", []( ext::json::Value& ){ if ( uf::editor::editing() ) { uf::physics::time::paused = false; uf::physics::time::steps = 0; } } );
 	uf::console::registerCommand( "editor", "Scene editor (F1): editor [on|off|toggle] | play | pause | step [n] | view front|back|left|right|top|bottom | orbit <yaw> <pitch> (degrees) | zoom <factor> | select <uid> | pick <x> <y> (pixels) | project <uid>|<x> <y> <z> | frame | pivot <x> <y> <z> | get <path> | set <path> <json> | reset <path> (to inherited) | revert | save | export | export base (Dreamcast data/) | export prefab [folder] | material [open <path>|new <pack> [map.<slot>=<image>] [size=<m>] [<field>=<value>]|set <key>=<value> ...|write [path]] | mesh [status|on|off|new|block|box|room <x0> <y0> <z0> <x1> <y1> <z1>|move <id> <x> <y> <z>|paint <id> <face|all> [material]|color <id|all> <r> <g> <b> [a]|flip|duplicate|delete <id>|start [x y z]|list|step <m>|material <path>|tint <r> <g> <b> [a]|element vertex|edge|face|object|select <id> vertex|edge|face [index ...]|extrude|nudge <x> <y> <z>|split [t]|merge|collapse|connect|dissolve|remove|loop|ring|grow|shrink|combine|push|inset|bevel|thicken [m]|bridge|slice [u] [v]|amount <m>|cut x|y|z|mirror x|y|z|clip|mirror <x> <y> <z> <nx> <ny> <nz> [keep]|polygon <y> <height> <x> <z> ...|walls open|closed <y> <height> <x> <z> ...|boolean union|subtract|intersect <id> <other id>|convert [uid]|texture fit|left|right|top|bottom|center|world|face|wrap|turn <degrees>|scale <u> <v>|offset <u> <v>|lock on|off|brush [on|off|weight|radius|strength <value>]|dab <x> <y> <z> [weight]|blend <weight>] (mapper) | bake (lightmaps, probes) | probes (from lightmaps) | grid <x> <y> <z> (bake cells) | stream world auto|on|off, policy <name>, load <metres>, despawn on|off | undo | redo | add <name|file> (at the pivot) | duplicate | delete | gizmo move|rotate|scale|world|local | selection shape|outline|both", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
 		const uf::stl::string verb = arguments.empty() ? "" : arguments[0];

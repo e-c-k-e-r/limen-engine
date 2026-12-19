@@ -377,8 +377,7 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 				graph = pod::Graph{};
 			}
 		}
-		// (now, not queued: a queued hook waits on the simulation's clock, which an editor pauses; what reads it reads it as it is called; a load of it still
-		// queued is this one, not read into it again after)
+		// (now, not queued: what reads it reads it as it is called; a load of it still queued is this one, not read into it again after)
 		auto& queue = self.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
 		queue.erase( std::remove_if( queue.begin(), queue.end(), [&]( const uf::ObjectBehavior::Metadata::Queued& q ) {
 			return q.type == 1 && q.name == "asset:QueueLoad.%UID%" && q.userdata.is<uf::asset::Payload>() && q.userdata.get<uf::asset::Payload>().filename == payload.filename;

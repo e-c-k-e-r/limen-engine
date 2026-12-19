@@ -199,7 +199,6 @@ namespace pod {
 				bool animations = true;
 
 				int32_t world = -1;
-				int32_t player = -1;
 				// level each draw of the world mesh is at in memory (uf::graph::setWorldDraws), empty until set
 				uf::stl::vector<int8_t> draws;
 				

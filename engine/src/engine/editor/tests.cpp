@@ -214,6 +214,77 @@ TEST(Editor_ANodesEditSurvivesItsRegionsRespawn, {
 	EXPECT_FALSE( bench.unsaved() );
 })
 
+// a node's edit is its node's by its ID: its graph with its nodes in another order (read again) has it saved and undone on that node (`test Editor`)
+TEST(Editor_ANodesEditIsKeptByItsID, {
+	Bench bench;
+	auto& graph = bench.graph();
+	auto& other = graph.nodes.emplace_back();
+	other.name = "other";
+	other.index = 1;
+	other.metadata["id"] = 12; // (its importer's)
+	graph.root.children.emplace_back( 1 );
+	uf::graph::process( graph, 1, *bench.owner );
+	auto* lamp = bench.lamp();
+	auto* second = (uf::Object*) graph.nodes[1].entity;
+	if ( !lamp || !second ) { EXPECT_TRUE( lamp && second ); return; }
+	const auto id = uf::graph::idOf( graph, 0 );
+	const auto from = positionOf( *lamp ), still = positionOf( *second );
+	bench.select( *lamp );
+	bench.run( "set transform/position [ 1, 2, 3 ]" );
+	// (read again in another order)
+	std::swap( graph.nodes[0], graph.nodes[1] );
+	graph.nodes[0].index = 0; graph.nodes[1].index = 1;
+	EXPECT_EQ( uf::graph::idOf( graph, 1 ), id );
+	bench.run( "save" );
+	auto file = bench.read( "owner.json" );
+	EXPECT_NEAR( file["metadata"]["graph"]["nodes"][id]["transform"]["position"][1].as<float>( 0.0f ), 2.0f, 1.0e-4f );
+	EXPECT_FALSE( file["metadata"]["graph"]["nodes"].contains( "12" ) );
+	bench.run( "undo" );
+	const auto back = positionOf( *lamp ), kept = positionOf( *second );
+	EXPECT_NEAR( back.x, from.x, 1.0e-4f ); EXPECT_NEAR( back.y, from.y, 1.0e-4f ); EXPECT_NEAR( back.z, from.z, 1.0e-4f );
+	EXPECT_NEAR( kept.x, still.x, 1.0e-4f ); EXPECT_NEAR( kept.y, still.y, 1.0e-4f ); EXPECT_NEAR( kept.z, still.z, 1.0e-4f );
+})
+
+// a node of a graph a node holds (a prop's model in a map) is its by the IDs on the way to it: its edit kept where the outer graph makes that graph from
+// (its node's delta, as that graph's), saved there, and undone there while the outer node is away (`test Editor`)
+TEST(Editor_ANestedNodesEditIsKeptByItsNodesIDs, {
+	Bench bench;
+	auto* lamp = bench.lamp();
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	auto& inner = lamp->getComponent<pod::Graph>();
+	inner.name = bench.folder + "inner";
+	auto& storage = uf::graph::getStorage( inner );
+	inner.home = &storage;
+	inner.homeAlive = storage.mutex;
+	uf::graph::tokenOf( inner );
+	inner.root.entity = lamp;
+	inner.root.children = { 0 };
+	auto& node = inner.nodes.emplace_back();
+	node.name = "bulb";
+	node.index = 0;
+	node.metadata["id"] = 21;
+	uf::graph::process( inner, 0, *lamp );
+	auto* bulb = (uf::Object*) inner.nodes[0].entity;
+	if ( !bulb ) { EXPECT_TRUE( bulb != NULL ); return; }
+	bulb->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	const auto outer = uf::graph::idOf( bench.graph(), 0 );
+	const auto keptAt = [&]( int axis ) { auto metadata = bench.graph().metadata; return metadata["nodes"][outer]["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][axis].as<float>( 0.0f ); };
+	bench.select( *bulb );
+	bench.run( "set transform/position [ 4, 5, 6 ]" );
+	EXPECT_NEAR( keptAt( 0 ), 4.0f, 1.0e-4f );
+	{ auto metadata = inner.metadata; EXPECT_NEAR( metadata["nodes"]["21"]["transform"]["position"][2].as<float>( 0.0f ), 6.0f, 1.0e-4f ); } // (its graph's now too)
+	bench.run( "save" );
+	auto file = bench.read( "owner.json" );
+	EXPECT_NEAR( file["metadata"]["graph"]["nodes"][outer]["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][1].as<float>( 0.0f ), 5.0f, 1.0e-4f );
+	bench.select( *bulb );
+	bench.run( "set transform/position [ 7, 8, 9 ]" );
+	EXPECT_NEAR( keptAt( 0 ), 7.0f, 1.0e-4f );
+	bench.away();
+	bench.run( "undo" );
+	EXPECT_NEAR( keptAt( 0 ), 4.0f, 1.0e-4f );
+	bench.back();
+})
+
 // an undo and a redo find the node made again, and one while its region is away changes what it is made with as it comes back (`test Editor`)
 TEST(Editor_ANodesUndoWorksAfterRespawn, {
 	Bench bench;
@@ -435,6 +506,47 @@ TEST(Editor_ATakenOutNodeStaysOutAsItsRegionComesBack, {
 	EXPECT_TRUE( bench.lamp() == NULL );
 	bench.run( "undo" );
 	EXPECT_TRUE( bench.lamp() != NULL );
+})
+
+// what is added or taken out, saved, then undone or done again, is saved as it is: a node left out and not, an add written, taken out and written again, and
+// one of the file's own taken out and written again (`test Editor`)
+TEST(Editor_WhatIsUndoneAfterASaveIsSavedToo, {
+	Bench bench;
+	const auto scene = ownScene( bench, "{\n\t\"name\": \"bench scene\",\n\t\"next id\": 1\n}\n" );
+	auto* lamp = bench.lamp();
+	EXPECT_TRUE( lamp != NULL );
+	if ( !lamp ) return;
+	const auto id = uf::graph::idOf( bench.graph(), 0 );
+	const auto ignored = [&]{ auto json = bench.read( "owner.json" ); return json["metadata"]["graph"]["nodes"][id]["ignore"].as<bool>( false ); };
+	const auto listed = [&]{ auto json = bench.read( scene ); return ext::json::isObject( json["entities"] ) && json["entities"].contains( "1" ); };
+	bench.select( *lamp );
+	bench.run( "delete" );
+	bench.run( "save" );
+	EXPECT_TRUE( ignored() );
+	bench.run( "undo" );
+	bench.run( "save" );
+	EXPECT_FALSE( ignored() );
+	EXPECT_FALSE( bench.read( "owner.json" ).contains( "metadata" ) ); // (nothing left of it)
+	EXPECT_TRUE( madeBy( bench.run( "add /light.json" ) ) != NULL );
+	bench.run( "save" );
+	EXPECT_TRUE( listed() );
+	bench.run( "undo" );
+	bench.run( "save" );
+	EXPECT_FALSE( listed() );
+	bench.run( "redo" ); // (chosen as it is made again)
+	bench.run( "save" );
+	EXPECT_TRUE( listed() );
+	bench.run( "delete" );
+	bench.run( "save" );
+	EXPECT_FALSE( listed() );
+	bench.run( "undo" );
+	bench.run( "save" );
+	EXPECT_TRUE( listed() );
+	EXPECT_EQ( bench.read( scene )["entities"]["1"]["import"].as<uf::stl::string>( "" ), uf::stl::string( "/light.json" ) );
+	const auto status = bench.run( "" );
+	const auto at = status.find( "selected=" );
+	auto* chosen = at == uf::stl::string::npos ? NULL : uf::scene::getCurrentScene().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
+	if ( chosen && chosen != (uf::Entity*) &uf::scene::getCurrentScene() ) chosen->as<uf::Object>().queueDeletion();
 })
 
 // a node the game takes out (an I/O Kill, broken) is gone: not made again as its region comes back, and a save of it says so (`test Record`)

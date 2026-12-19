@@ -318,8 +318,11 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 		decltype(metadata.hooks.queue) executeQueue;
 		executeQueue.reserve( metadata.hooks.queue.size() );
 
+		// (one queued for now is due while the clock is paused too: an entity the editor adds loads)
+		const auto now = uf::physics::time::current;
+		const bool still = uf::physics::time::paused;
 		for ( auto& q : queue ) {
-			if ( q.timeout < uf::physics::time::current ) executeQueue.emplace_back(q);
+			if ( q.timeout < now || ( still && q.timeout <= now ) ) executeQueue.emplace_back(q);
 			else unprocessed.emplace_back(q);
 		}
 		size_t queuedBefore = queue.size(); // callbacks run below and queueHook appends to this same vector

@@ -80,6 +80,22 @@ TEST(ObjectIdle_ADelayedHookSleepsUntilItIsDue, {
 	EXPECT_TRUE( o.wakeBlock()->timer.load() != 0 ); // ...when it is woken
 })
 
+TEST(ObjectIdle_AHookQueuedForNowRunsWhileTheClockIsPaused, {
+	uf::Object o;
+	auto& metadata = o.getComponent<uf::ObjectBehavior::Metadata>();
+	const bool paused = uf::time::simulation::paused;
+	uf::time::simulation::paused = true; // (the editor's)
+	int now = 0, later = 0;
+	o.addHook( "test:ObjectIdle.PausedNow", [&]{ ++now; } );
+	o.addHook( "test:ObjectIdle.PausedLater", [&]{ ++later; } );
+	o.queueHook( "test:ObjectIdle.PausedNow", 0.0f );
+	o.queueHook( "test:ObjectIdle.PausedLater", 1.0f );
+	uf::ObjectBehavior::tick( o );
+	uf::time::simulation::paused = paused;
+	EXPECT_EQ( now, 1 );
+	EXPECT_EQ( later, 0 ); // (one after a while waits on the clock)
+})
+
 TEST(ObjectIdle_ADueHookIsNotSleptThrough, {
 	uf::Object o;
 	auto& metadata = o.getComponent<uf::ObjectBehavior::Metadata>();

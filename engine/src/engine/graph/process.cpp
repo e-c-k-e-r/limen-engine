@@ -451,7 +451,7 @@ void uf::graph::process( pod::Graph& graph ) {
 	//	if ( node.entity ) UF_DEBUG_TIMER_MULTITRACE("Processed node: {}", node.name);
 	}
 
-	// spawn player if not already spawned
+	// the scene's player, at its spawn (under the scene: a graph made again does not take it)
 	if ( auto* player = scene.findByName("Player"); !player ) {
 		int32_t spawnID = -1;
 		uf::stl::vector<int32_t> spawns;
@@ -475,14 +475,10 @@ void uf::graph::process( pod::Graph& graph ) {
 			const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
 			if ( !own.empty() && uf::io::exists( own ) ) playerFilename = own;
 		}
-		auto& child = /*graph.root.entity->*/node.entity->loadChild( playerFilename, false );
-		auto& childTransform = child.getComponent<pod::Transform<>>();
-
+		auto& child = scene.loadChild( playerFilename, false );
 		auto flatten = uf::transform::flatten( node.transform );
 		flatten.position.y += 1;
-		childTransform = flatten;
-
-		graph.settings.stream.player = spawnID;
+		child.getComponent<pod::Transform<>>() = flatten;
 	}
 
 	// patch materials/textures
