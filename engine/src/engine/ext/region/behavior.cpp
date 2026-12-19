@@ -143,11 +143,11 @@ void ext::RegionBehavior::destroy( uf::Object& self ){
 const uf::property::Table& ext::RegionBehavior::Metadata::properties() {
 	using Self = ext::RegionBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "region", {
-		UF_PROPERTY( settings.chunkRange, "region.range", "chunks made about the controller, each way" ),
-		UF_PROPERTY( settings.chunkSize, "region.size", "a chunk's size, metres" ).effects( GRID ),
-		UF_PROPERTY( settings.cooldown, "region.cooldown", "seconds between its looks" ).min( 0 ),
-		UF_PROPERTY( settings.keep, "region.keep", "how much farther than they are made its chunks are kept" ),
-		UF_PROPERTY( settings.budget, "region.budget", "chunks made a look (0: all of them)" ),
+		UF_PROPERTY( settings.chunkRange, "region.range", "chunks around the controller, each way" ),
+		UF_PROPERTY( settings.chunkSize, "region.size", "chunk size, metres" ).effects( GRID ),
+		UF_PROPERTY( settings.cooldown, "region.cooldown", "seconds between checks" ).min( 0 ),
+		UF_PROPERTY( settings.keep, "region.keep", "keep distance, times the load range" ),
+		UF_PROPERTY( settings.budget, "region.budget", "chunks made per check; 0 = all" ),
 	} );
 	return table;
 }

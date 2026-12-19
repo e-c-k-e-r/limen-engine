@@ -117,10 +117,10 @@ void ext::TimerBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::TimerBehavior::Metadata::properties() {
 	using Self = ext::TimerBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "timer", {
-		UF_PROPERTY( enabled, "timer.enabled", "it runs" ).effects( WHEN ),
-		UF_PROPERTY( interval, "timer.interval", "seconds between its fires" ).min( LEAST ).effects( WHEN ),
-		UF_PROPERTY( random, "timer.random", "a random interval between these seconds, where the second is more than 0" ).effects( WHEN ),
-		UF_PROPERTY( oscillate, "timer.oscillate", "OnTimerLow and OnTimerHigh by turns, not OnTimer" ),
+		UF_PROPERTY( enabled, "timer.enabled", "running" ).effects( WHEN ),
+		UF_PROPERTY( interval, "timer.interval", "interval, seconds" ).min( LEAST ).effects( WHEN ),
+		UF_PROPERTY( random, "timer.random", "random interval range, seconds (if max > 0)" ).effects( WHEN ),
+		UF_PROPERTY( oscillate, "timer.oscillate", "alternate OnTimerLow/High, not OnTimer" ),
 	} );
 	return table;
 }

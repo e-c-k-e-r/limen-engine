@@ -58,8 +58,8 @@ void ext::PlayerModelBehavior::destroy( uf::Object& self ){}
 const uf::property::Table& ext::PlayerModelBehavior::Metadata::properties() {
 	using Self = ext::PlayerModelBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "player model", {
-		UF_PROPERTY( track, "track", "it follows the player" ),
-		UF_PROPERTY( hide, "hide", "it is not drawn (the player's own body, seen from inside)" ),
+		UF_PROPERTY( track, "track", "follows the player" ),
+		UF_PROPERTY( hide, "hide", "hidden (own body, first person)" ),
 	} );
 	return table;
 }

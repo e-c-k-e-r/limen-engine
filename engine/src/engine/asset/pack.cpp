@@ -75,6 +75,7 @@ uf::pack::Name uf::pack::nameOf( const uf::stl::string& loose ) {
 	extension = ::extensionOf( file );
 	if ( extension == "json" ) name.format = Format::JSON;
 	else if ( extension == "msgpack" ) { name.format = Format::MSGPACK; file = ::withoutExtension( file ) + ".json"; extension = "json"; }
+	else if ( extension == "native" ) { name.format = Format::NATIVE; file = ::withoutExtension( file ) + ".json"; extension = "json"; } // (a description's bytes: graph.native is graph.json)
 
 	// a variant is a known word before the extension: lightmap.0.png is no one's variant
 	const uf::stl::string stem = ::withoutExtension( file );
@@ -100,6 +101,7 @@ uf::stl::string uf::pack::formatName( Format format ) {
 	switch ( format ) {
 		case Format::JSON: return "json";
 		case Format::MSGPACK: return "msgpack";
+		case Format::NATIVE: return "native";
 		default: return "";
 	}
 }
@@ -186,9 +188,60 @@ size_t uf::pack::Writer::addFolder( const uf::stl::string& folder ) {
 		// (decompressed by its name when the pack is to compress it again; a file read as it is, bvhs.lz4, kept as it is)
 		const bool read = f.name.compression != Compression::NONE ? uf::io::readAsBuffer( bytes, f.file ) : uf::vfs::read( f.file, bytes );
 		if ( !read ) continue;
+		// (JSON that is a description or a graph's: its bytes)
+		if ( f.name.format == Format::JSON || f.name.format == Format::MSGPACK ) {
+			ext::json::Value json;
+			ext::json::DecodingSettings settings;
+			settings.encoding = f.name.format == Format::MSGPACK ? "msgpack" : "json";
+			ext::json::decode( json, bytes, settings );
+			uf::stl::vector<uint8_t> native;
+			if ( uf::pack::packJson( f.name.path, json, base + f.name.path, native ) ) { if ( add( f.name.path, native, Format::NATIVE, Compression::NONE, f.name.variant ) ) ++added; continue; }
+		}
 		if ( add( f.name.path, bytes, f.name.format, f.name.compression, f.name.variant ) ) ++added;
 	}
 	return added;
+}
+
+namespace {
+	uf::stl::vector<uf::pack::Converter>& converters() { static uf::stl::vector<uf::pack::Converter> list; return list; }
+}
+void uf::pack::registerConverter( const Converter& converter ) { ::converters().emplace_back( converter ); }
+bool uf::pack::packJson( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes ) {
+	if ( !ext::json::isObject( json ) ) return false;
+	if ( path == "pack.json" ) { Manifest manifest; uf::property::load( Manifest::properties(), &manifest, json ); bytes = bytesOf( manifest ); return true; }
+	for ( const auto& converter : ::converters() ) if ( converter.pack && converter.pack( path, json, at, bytes ) ) return true;
+	return false;
+}
+size_t uf::pack::unpack( const uf::stl::string& file, const uf::stl::string& folder ) {
+	Reader reader;
+	if ( !reader.open( file ) ) { UF_MSG_ERROR( "{}: {}", file, reader.why ); return 0; }
+	const uf::stl::string base = folder.empty() || folder.back() == '/' ? folder : folder + "/";
+	size_t written = 0;
+	for ( const auto& entry : reader.entries() ) {
+		uf::stl::vector<uint8_t> bytes;
+		if ( !reader.read( entry, bytes ) ) { UF_MSG_ERROR( "{}: {} could not be read", file, entry.path ); continue; }
+		const auto loose = looseOf( entry.path, entry.variant );
+		ext::json::Value json;
+		bool asJson = false;
+		if ( entry.format == Format::NATIVE ) {
+			if ( entry.path == "pack.json" ) {
+				Manifest manifest;
+				uf::stl::reader r( bytes.data(), bytes.size() );
+				if ( uf::property::unpackAll( Manifest::properties(), &manifest, r ) ) uf::property::save( Manifest::properties(), &manifest, json ), asJson = true;
+			} else for ( const auto& converter : ::converters() ) if ( converter.unpack && converter.unpack( entry.path, bytes, file + "/" + entry.path, json ) ) { asJson = true; break; } // (read where it is: what it names is there)
+			if ( !asJson ) { UF_MSG_ERROR( "{}: {} is bytes nothing reads as JSON", file, entry.path ); continue; }
+		} else if ( entry.format == Format::MSGPACK ) {
+			ext::json::DecodingSettings settings;
+			settings.encoding = "msgpack";
+			ext::json::decode( json, bytes, settings );
+			asJson = true;
+		}
+		if ( asJson ) {
+			const auto text = ext::json::encode( json, ext::json::EncodingSettings{ .pretty = true } );
+			if ( uf::io::write( base + loose, text.data(), text.size() ) == text.size() ) ++written;
+		} else if ( uf::io::write( base + loose, bytes.data(), bytes.size() ) == bytes.size() ) ++written;
+	}
+	return written;
 }
 
 uf::stl::vector<uint8_t> uf::pack::Writer::write() const {
@@ -616,6 +669,11 @@ uf::stl::string uf::pack::stripFolder( const uf::stl::string& folder, uint32_t t
 	return out;
 }
 bool uf::pack::update( const uf::stl::string& file, const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& files ) {
+	uf::stl::unordered_map<uf::stl::string, Put> entries;
+	for ( const auto& [ loose, text ] : files ) entries[loose] = { uf::stl::vector<uint8_t>( text.begin(), text.end() ), nameOf( loose ).format };
+	return update( file, entries );
+}
+bool uf::pack::update( const uf::stl::string& file, const uf::stl::unordered_map<uf::stl::string, Put>& files ) {
 	Reader reader;
 	if ( !reader.open( file ) ) { UF_MSG_ERROR( "{}: {}", file, reader.why ); return false; }
 	Writer writer;
@@ -625,10 +683,10 @@ bool uf::pack::update( const uf::stl::string& file, const uf::stl::unordered_map
 		if ( !reader.read( entry, bytes ) ) { UF_MSG_ERROR( "{}: {} could not be read", file, entry.path ); return false; }
 		writer.add( entry.path, bytes, entry.format, entry.compression, entry.variant, entry.flags );
 	}
-	for ( const auto& [ loose, text ] : files ) {
+	for ( const auto& [ loose, put ] : files ) {
 		const auto name = nameOf( loose );
-		const bool metadata = name.format == Format::JSON || name.format == Format::MSGPACK;
-		writer.put( name.path, text.data(), text.size(), name.format, metadata ? Compression::LZ4 : Compression::NONE, name.variant, name.path.ends_with( ".bin" ) ? flags::RANGED : 0 );
+		const bool metadata = put.format == Format::JSON || put.format == Format::MSGPACK;
+		writer.put( name.path, put.bytes.data(), put.bytes.size(), put.format, metadata ? Compression::LZ4 : Compression::NONE, name.variant, name.path.ends_with( ".bin" ) ? flags::RANGED : 0 );
 	}
 	return replace( file, writer );
 }
@@ -764,14 +822,61 @@ std::shared_ptr<uf::pack::Reader> uf::pack::containerOf( const uf::stl::string& 
 	return container ? container->reader : NULL;
 }
 
+const uf::property::Table& uf::pack::Manifest::properties() {
+	using Self = uf::pack::Manifest;
+	static const auto table = uf::property::table<Self>( "manifest", {
+		UF_PROPERTY( name, "name", "its name" ),
+		UF_PROPERTY( kind, "kind", "scene, model, material, prefab" ),
+		UF_PROPERTY( root, "root", "what loading it loads" ),
+		UF_PROPERTY( scene, "scene", "what loading it as a scene loads" ),
+		UF_PROPERTY( icon, "icon", "its image" ),
+		UF_PROPERTY( size, "size", "a material's repeat, metres" ),
+		UF_PROPERTY( dtex, "dtex", "a material's slots' Dreamcast formats" ),
+	} );
+	return table;
+}
+bool uf::pack::manifestOf( const uf::stl::string& uri, Manifest& manifest ) {
+	manifest = Manifest{};
+	uf::stl::vector<uint8_t> bytes;
+	Format format = Format::JSON;
+	if ( const auto reader = uf::string::lowercase( uf::io::extension( uri, -1 ) ) == "pack" ? containerOf( uri ) : NULL ) {
+		const auto* entry = reader->find( "pack.json" );
+		if ( !entry || !reader->read( *entry, bytes ) ) return false;
+		format = (Format) entry->format;
+	} else if ( !uf::vfs::read( uri + "/pack.json", bytes ) ) return false;
+	if ( format == Format::NATIVE ) {
+		uf::stl::reader r( bytes.data(), bytes.size() );
+		return uf::property::unpackAll( Manifest::properties(), &manifest, r );
+	}
+	ext::json::Value json;
+	ext::json::DecodingSettings settings;
+	settings.encoding = format == Format::MSGPACK ? "msgpack" : "json";
+	ext::json::decode( json, bytes, settings );
+	if ( !ext::json::isObject( json ) ) return false;
+	// (an older one's: a square's size as one number, its slots' formats by slot)
+	if ( json.contains( "size" ) && json["size"].is_number() ) { const auto n = json["size"]; json["size"] = ext::json::array(); json["size"].emplace_back( n ); json["size"].emplace_back( n ); }
+	if ( json.contains( "slots" ) && ext::json::isObject( json["slots"] ) ) ext::json::forEach( json["slots"], [&]( const uf::stl::string& slot, const ext::json::Value& said ) {
+		if ( ext::json::isObject( said ) && said.contains( "dtex" ) ) json["dtex"].emplace_back( slot + ":" + said["dtex"].as<uf::stl::string>( "" ) );
+	});
+	uf::property::load( Manifest::properties(), &manifest, json );
+	return true;
+}
+uf::stl::vector<uint8_t> uf::pack::bytesOf( const Manifest& manifest ) {
+	uf::stl::writer w;
+	uf::property::packAll( Manifest::properties(), &manifest, w );
+	return w.data();
+}
+uf::stl::string uf::pack::jsonOf( const Manifest& manifest ) {
+	ext::json::Value json;
+	uf::property::save( Manifest::properties(), &manifest, json );
+	return ext::json::encode( json, ext::json::EncodingSettings{ .pretty = true } );
+}
+
 uf::stl::string uf::pack::rootOf( const uf::stl::string& uri ) {
 	const auto reader = containerOf( uri );
 	if ( !reader ) return "";
 	uf::stl::string root;
-	if ( reader->find( "pack.json" ) ) {
-		uf::Serializer manifest;
-		if ( manifest.readFromFile( uri + "/pack.json" ) ) root = manifest["root"].as<uf::stl::string>( "" );
-	}
+	if ( Manifest manifest; manifestOf( uri, manifest ) ) root = manifest.root;
 	if ( root.empty() && reader->find( "graph.json" ) ) root = "graph.json";
 	if ( root.empty() ) for ( const auto& entry : reader->entries() ) if ( entry.flags & flags::PREFAB ) { root = looseOf( entry.path, entry.variant ); break; }
 	return root.empty() ? "" : uri + "/" + root;
@@ -835,6 +940,11 @@ namespace {
 			out << reader.entries().size() << " entries, " << size << " bytes (" << stored << " stored)";
 			return out.str();
 		}
+		if ( arguments.size() >= 2 && arguments[0] == "unpack" ) {
+			const auto folder = arguments.size() > 2 ? arguments[2] : arguments[1].substr( 0, arguments[1].size() - ( uf::string::lowercase( arguments[1] ).ends_with( ".pack" ) ? 5 : 0 ) );
+			const size_t written = uf::pack::unpack( arguments[1], folder );
+			return FMT_FORMAT( "{}: {} files", folder, written );
+		}
 		if ( arguments.size() >= 2 && arguments[0] == "strip" ) {
 			const uint32_t targets = arguments.size() > 2 && arguments[2] != "dreamcast" ? 0 : uf::pack::targets::DREAMCAST;
 			if ( uf::string::lowercase( uf::io::extension( arguments[1], -1 ) ) != "pack" ) return uf::pack::stripFolder( arguments[1], targets );
@@ -850,9 +960,9 @@ namespace {
 			if ( uf::io::write( arguments[1], bytes.data(), bytes.size() ) != bytes.size() ) return FMT_FORMAT( "{} could not be written", arguments[1] );
 			return FMT_FORMAT( "{}: {} entries, {} bytes", arguments[1], added, bytes.size() );
 		}
-		return "`pack <folder> <file>` packs a folder; `pack list <file>` says what a pack holds; `pack strip <file|folder> [dreamcast]` leaves out what the Dreamcast never reads (a release's disc)";
+		return "pack <folder> <file> | pack unpack <file> [folder] | pack list <file> | pack strip <file|folder> [dreamcast]";
 	}
 	static uf::StaticInitialization PackCommand( []{
-		uf::console::registerCommand( "pack", "Packs: `pack <folder> <file>` packs what is under a folder (a VFS path, or one on disk) into one file; `pack list <file>` says what a pack holds; `pack strip <file|folder> [dreamcast]` leaves out of a pack, or of a disc's stage, what the Dreamcast never reads", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string { return command( arguments ); });
+		uf::console::registerCommand( "pack", "pack <folder> <file> | pack unpack <file> [folder] | pack list <file> | pack strip <file|folder> [dreamcast] (what the Dreamcast never reads left out)", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string { return command( arguments ); });
 	});
 }

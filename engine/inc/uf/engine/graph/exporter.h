@@ -16,8 +16,8 @@ namespace uf {
 			ext::json::Value given; // (what its load was given: what its export leaves to what loads it, uf::graph::load)
 
 			bool pack = false; // as one file, <name>.pack beside it
-			uf::stl::string materials = "inside"; // each material in it, or apart: a pack of its own under `materialsRoot`, by its name
-			uf::stl::string materialsRoot = "tex://";
+			bool everything = true; // all it uses in it; else its materials, sounds and models written under `shared` and referred to
+			uf::stl::string shared = "data://"; // (materials/, sounds/, models/ under it)
 			uf::stl::string target = "both"; // whose variants it has: both, the PC's (no Dreamcast images or sounds), the Dreamcast's (its images only as those)
 			uf::stl::string encoding = "auto";
 			uf::stl::string compression = "auto"; // ("none": none)

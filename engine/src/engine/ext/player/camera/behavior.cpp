@@ -33,8 +33,8 @@ namespace {
 		static const uf::property::Table& properties() {
 			using Self = Mouse;
 			static const auto table = uf::property::table<Self>( "mouse", {
-				UF_PROPERTY( sensitivity, "sensitivity", "how far the view turns with the mouse ([x, y])" ).effects( uf::settings::MENU ),
-				UF_PROPERTY( smoothing, "smoothing", "how much of the view's last turn a turn keeps ([x, y])" ),
+				UF_PROPERTY( sensitivity, "sensitivity", "mouse sensitivity [x, y]" ).effects( uf::settings::MENU ),
+				UF_PROPERTY( smoothing, "smoothing", "mouse smoothing [x, y]" ),
 			} );
 			return table;
 		}
@@ -225,25 +225,25 @@ void ext::PlayerCameraBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::PlayerCameraBehavior::Metadata::properties() {
 	using Self = ext::PlayerCameraBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "camera", {
-		UF_PROPERTY( eye.position, "camera.position", "where its camera is on it" ).effects( EYE ),
-		UF_PROPERTY( eye.scale, "camera.scale", "its camera's scale" ).effects( EYE ),
-		UF_PROPERTY( eye.orientation, "camera.orientation", "where its camera looks as it is made" ),
-		UF_PROPERTY( offset, "camera.offset", "where its camera is from it, turned with it" ),
-		UF_PROPERTY( fixed, "camera.settings.fixed", "its camera does not turn with it: it is where it is, and its offset" ).effects( EYE ),
-		UF_PROPERTY( invert, "camera.invert", "its look is turned the other way, about each axis" ),
-		UF_PROPERTY( limit.min, "camera.limit.minima", "how far it turns at least, radians about each axis (null: no limit)" ),
-		UF_PROPERTY( limit.max, "camera.limit.maxima", "how far it turns at most (null: no limit)" ),
-		UF_PROPERTY( limit.current, "camera.limit.current", "how far it has turned (null: not counted, so not limited)" ),
-		UF_PROPERTY( lens.fov, "camera.settings.fov", "its camera's field of view, degrees" ).range( 1, 179 ).effects( LENS ),
-		UF_PROPERTY( lens.clip, "camera.settings.clip", "its camera's near and far planes, metres" ).effects( LENS ),
-		UF_PROPERTY( lens.size, "camera.settings.size", "what its camera's aspect is of (none: the window's)" ).effects( LENS ),
-		UF_PROPERTY( lens.ortho, "camera.ortho", "its camera is orthographic: left, right, bottom, top, near and far say its box" ).effects( LENS ),
-		UF_PROPERTY( lens.left, "camera.settings.left", "an orthographic camera's left" ).effects( LENS ),
-		UF_PROPERTY( lens.right, "camera.settings.right", "its right" ).effects( LENS ),
-		UF_PROPERTY( lens.bottom, "camera.settings.bottom", "its bottom" ).effects( LENS ),
-		UF_PROPERTY( lens.top, "camera.settings.top", "its top" ).effects( LENS ),
-		UF_PROPERTY( lens.nearPlane, "camera.settings.near", "its near plane" ).effects( LENS ),
-		UF_PROPERTY( lens.farPlane, "camera.settings.far", "its far plane" ).effects( LENS ),
+		UF_PROPERTY( eye.position, "camera.position", "camera position" ).effects( EYE ),
+		UF_PROPERTY( eye.scale, "camera.scale", "camera scale" ).effects( EYE ),
+		UF_PROPERTY( eye.orientation, "camera.orientation", "initial camera orientation" ),
+		UF_PROPERTY( offset, "camera.offset", "camera offset, rotated with it" ),
+		UF_PROPERTY( fixed, "camera.settings.fixed", "camera does not rotate with it" ).effects( EYE ),
+		UF_PROPERTY( invert, "camera.invert", "invert look, per axis" ),
+		UF_PROPERTY( limit.min, "camera.limit.minima", "min turn per axis, radians; null = none" ),
+		UF_PROPERTY( limit.max, "camera.limit.maxima", "max turn per axis; null = none" ),
+		UF_PROPERTY( limit.current, "camera.limit.current", "current turn; null = unlimited" ),
+		UF_PROPERTY( lens.fov, "camera.settings.fov", "field of view, degrees" ).range( 1, 179 ).effects( LENS ),
+		UF_PROPERTY( lens.clip, "camera.settings.clip", "near and far planes, metres" ).effects( LENS ),
+		UF_PROPERTY( lens.size, "camera.settings.size", "aspect size; none = window's" ).effects( LENS ),
+		UF_PROPERTY( lens.ortho, "camera.ortho", "orthographic" ).effects( LENS ),
+		UF_PROPERTY( lens.left, "camera.settings.left", "ortho left" ).effects( LENS ),
+		UF_PROPERTY( lens.right, "camera.settings.right", "ortho right" ).effects( LENS ),
+		UF_PROPERTY( lens.bottom, "camera.settings.bottom", "ortho bottom" ).effects( LENS ),
+		UF_PROPERTY( lens.top, "camera.settings.top", "ortho top" ).effects( LENS ),
+		UF_PROPERTY( lens.nearPlane, "camera.settings.near", "ortho near plane" ).effects( LENS ),
+		UF_PROPERTY( lens.farPlane, "camera.settings.far", "ortho far plane" ).effects( LENS ),
 	} );
 	return table;
 }

@@ -68,7 +68,7 @@ void ext::PlayerInteractionBehavior::destroy(uf::Object& self) {}
 const uf::property::Table& ext::PlayerInteractionBehavior::Metadata::properties() {
 	using Self = ext::PlayerInteractionBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "use", {
-		UF_PROPERTY( length, "use.length", "how far it reaches to use what is in front of it, metres" ).min( 0 ),
+		UF_PROPERTY( length, "use.length", "use reach, metres" ).min( 0 ),
 	} );
 	return table;
 }

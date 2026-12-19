@@ -94,10 +94,10 @@ void ext::CounterBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::CounterBehavior::Metadata::properties() {
 	using Self = ext::CounterBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "counter", {
-		UF_PROPERTY( value, "counter.value", "what it starts at, and is" ),
-		UF_PROPERTY( min, "counter.min", "its least (it and its most both 0: no bounds)" ),
-		UF_PROPERTY( max, "counter.max", "its most (it and its least both 0: no bounds)" ),
-		UF_PROPERTY( enabled, "counter.enabled", "its value may change" ),
+		UF_PROPERTY( value, "counter.value", "value (initial and current)" ),
+		UF_PROPERTY( min, "counter.min", "minimum; min and max 0 = unbounded" ),
+		UF_PROPERTY( max, "counter.max", "maximum; min and max 0 = unbounded" ),
+		UF_PROPERTY( enabled, "counter.enabled", "value can change" ),
 	} );
 	return table;
 }

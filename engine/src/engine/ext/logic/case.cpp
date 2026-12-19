@@ -89,7 +89,7 @@ void ext::CaseBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::CaseBehavior::Metadata::properties() {
 	using Self = ext::CaseBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "case", {
-		UF_PROPERTY( cases, "case.cases", "its values, the first OnCase01's, up to 16 (\"\": none)" ),
+		UF_PROPERTY( cases, "case.cases", "values for OnCase01-16 (\"\" = none)" ),
 	} );
 	return table;
 }

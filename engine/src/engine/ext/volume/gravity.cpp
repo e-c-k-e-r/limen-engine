@@ -61,8 +61,8 @@ void ext::GravityBehavior::destroy( uf::Object& self ) { if ( this->hasComponent
 const uf::property::Table& ext::GravityBehavior::Metadata::properties() {
 	using Self = ext::GravityBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "gravity", {
-		UF_PROPERTY( scale, "gravity.scale", "what comes in falls by its own gravity times this (0: weightless)" ),
-		UF_PROPERTY( keep, "gravity.keep", "what comes in falls by the world's times its scale, and still does as it leaves" ),
+		UF_PROPERTY( scale, "gravity.scale", "gravity scale inside; 0 = weightless" ),
+		UF_PROPERTY( keep, "gravity.keep", "world gravity times scale, kept on exit" ),
 	} );
 	return table;
 }

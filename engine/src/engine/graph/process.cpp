@@ -91,7 +91,7 @@ void uf::graph::describe( pod::Graph& graph ) {
 		if ( !ext::json::isNull( ::member( own, "id" ) ) ) file["id"] = own["id"]; // (its importer's: else its I/O's, `io.id`)
 		uf::property::erase( own, "id" );
 		for ( const char* key : { "behaviors", "imports", "assets" } ) {
-			if ( ext::json::isArray( ::member( own, key ) ) ) ext::json::forEach( own[key], [&]( const ext::json::Value& name ){ if ( name.is<uf::stl::string>() ) file[key].emplace_back( name ); } );
+			if ( ext::json::isArray( ::member( own, key ) ) ) ext::json::forEach( own[key], [&]( const ext::json::Value& name ){ if ( name.is<uf::stl::string>() || ( key == uf::stl::string( "assets" ) && ext::json::isObject( name ) ) ) file[key].emplace_back( name ); } );
 			uf::property::erase( own, key );
 		}
 		node.graphed = ext::json::isArray( ::member( file, "assets" ) ) && ext::json::isObject( ::member( own, "graph" ) );

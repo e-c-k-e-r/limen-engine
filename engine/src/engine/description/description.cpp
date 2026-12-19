@@ -1,4 +1,5 @@
 // an entity's description: built from JSON, from its bytes or in code, the same bytes either way (see description.h)
+#include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/instantiator/instantiator.h>
 #include <uf/engine/asset/asset.h>
@@ -604,15 +605,29 @@ namespace {
 	void writeFloats( uf::stl::writer& w, const float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::put( w, v[i] ); }
 	void readFloats( uf::stl::reader& r, float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::get( r, v[i] ); }
 	constexpr uint32_t MAGIC = 0x53444655; // "UFDS"
-	constexpr uint16_t VERSION = 1;
+	constexpr uint16_t VERSION = 2; // (2: what is under its file's folder said from there, ./x)
 
-	void body( const Description& d, uf::stl::writer& w ) {
+	// a path under `base` said from there (./x), so the bytes read the same wherever they are (a pack moved); and back
+	uf::stl::string relativeTo( const uf::stl::string& uri, const uf::stl::string& base ) {
+		if ( base.empty() || !uri.starts_with( base ) || uri.size() == base.size() ) return uri;
+		return "./" + uri.substr( base.size() );
+	}
+	uf::stl::string resolvedFrom( const uf::stl::string& uri, const uf::stl::string& base ) {
+		return uri.starts_with( "./" ) && !base.empty() ? base + uri.substr( 2 ) : uri;
+	}
+	uf::stl::string baseOf( const uf::stl::string& source ) {
+		if ( source.empty() ) return "";
+		const auto at = source.find_last_of( '/' );
+		return at == uf::stl::string::npos ? uf::stl::string() : source.substr( 0, at + 1 );
+	}
+
+	void body( const Description& d, uf::stl::writer& w, const uf::stl::string& base ) {
 		w.string( d.name );
 		w.string( d.type );
 		::writeId( w, d.id );
 		::writeId( w, d.parent );
 		w.varint( d.prefabs.size() );
-		for ( const auto* prefab : d.prefabs ) w.string( prefab ? prefab->source : "" );
+		for ( const auto* prefab : d.prefabs ) w.string( prefab ? ::relativeTo( prefab->source, base ) : "" );
 		w.varint( d.behaviors.size() );
 		for ( const auto* behavior : d.behaviors ) w.string( ::nameOf( behavior ) );
 		w.u8( d.said );
@@ -623,7 +638,7 @@ namespace {
 		w.u8( d.flags );
 		w.varint( d.assets.size() );
 		for ( const auto& asset : d.assets ) {
-			w.string( asset.uri );
+			w.string( ::relativeTo( asset.uri, base ) );
 			w.u8( asset.type );
 			w.u8( ( asset.bind ? 1 : 0 ) | ( asset.async ? 2 : 0 ) | ( asset.component ? 4 : 0 ) );
 			uf::property::bytes::put( w, asset.delay );
@@ -631,7 +646,7 @@ namespace {
 		w.varint( d.children.size() );
 		for ( const auto& child : d.children ) {
 			::writeId( w, child.id );
-			w.string( child.file );
+			w.string( ::relativeTo( child.file, base ) );
 			uf::property::bytes::put( w, child.delay );
 		}
 		w.pad( 4 );
@@ -641,18 +656,18 @@ namespace {
 		w.bytes( d.pending.data(), d.pending.size() );
 		w.varint( d.nextId );
 		w.varint( d.deltas.size() );
-		for ( const auto& delta : d.deltas ) ::body( delta, w );
+		for ( const auto& delta : d.deltas ) ::body( delta, w, base );
 		w.varint( d.entities.size() );
-		for ( const auto& entity : d.entities ) ::body( entity, w );
+		for ( const auto& entity : d.entities ) ::body( entity, w, base );
 	}
-	bool body( Description& d, uf::stl::reader& r, uf::description::Report* report, size_t depth ) {
+	bool body( Description& d, uf::stl::reader& r, uf::description::Report* report, size_t depth, const uf::stl::string& base ) {
 		if ( depth > 16 ) return false;
 		d.name = r.string();
 		d.type = r.string();
 		d.id = ::readId( r );
 		d.parent = ::readId( r );
 		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
-			const auto uri = r.string();
+			const auto uri = ::resolvedFrom( r.string(), base );
 			const auto* prefab = uri.empty() ? nullptr : uf::description::load( uri, report );
 			if ( prefab ) d.prefabs.emplace_back( prefab );
 			else ::note( report, FMT_FORMAT( "its import {} is not there", uri ) );
@@ -671,7 +686,7 @@ namespace {
 		d.flags = r.u8();
 		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
 			auto& asset = d.assets.emplace_back();
-			asset.uri = r.string();
+			asset.uri = ::resolvedFrom( r.string(), base );
 			asset.type = r.u8();
 			const uint8_t bits = r.u8();
 			asset.bind = bits & 1; asset.async = bits & 2; asset.component = bits & 4;
@@ -680,7 +695,7 @@ namespace {
 		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
 			auto& child = d.children.emplace_back();
 			child.id = ::readId( r );
-			child.file = r.string();
+			child.file = ::resolvedFrom( r.string(), base );
 			uf::property::bytes::get( r, child.delay );
 		}
 		r.pad( 4 );
@@ -704,8 +719,8 @@ namespace {
 		d.pending.resize( pending );
 		r.bytes( d.pending.data(), pending );
 		d.nextId = (uint32_t) r.varint();
-		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) if ( !::body( d.deltas.emplace_back(), r, report, depth + 1 ) ) return false;
-		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) if ( !::body( d.entities.emplace_back(), r, report, depth + 1 ) ) return false;
+		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) if ( !::body( d.deltas.emplace_back(), r, report, depth + 1, base ) ) return false;
+		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) if ( !::body( d.entities.emplace_back(), r, report, depth + 1, base ) ) return false;
 		return r.ok();
 	}
 
@@ -806,7 +821,7 @@ void uf::description::toStream( const Description& d, uf::stl::writer& w ) {
 	w.u32( ::MAGIC );
 	w.u16( ::VERSION );
 	w.u16( 0 );
-	::body( d, w );
+	::body( d, w, ::baseOf( d.source ) );
 }
 uf::stl::vector<uint8_t> uf::description::toStream( const Description& d ) {
 	uf::stl::writer w;
@@ -817,10 +832,17 @@ bool uf::description::fromStream( Description& d, uf::stl::reader& r, Report* re
 	if ( r.u32() != ::MAGIC ) return false;
 	if ( r.u16() > ::VERSION ) { ::note( report, "a description from a newer build" ); return false; }
 	r.u16();
-	return ::body( d, r, report, 0 );
+	const auto source = d.source; // (what it is read as: what ./x is from)
+	if ( !::body( d, r, report, 0, ::baseOf( source ) ) ) return false;
+	if ( !source.empty() ) d.source = source;
+	return true;
 }
-uf::description::Description uf::description::fromStream( const uf::stl::vector<uint8_t>& bytes, Report* report ) {
+uf::stl::vector<uint8_t> uf::description::streamOf( const ext::json::Value& json, const uf::stl::string& source, Report* report ) {
+	return toStream( fromJson( json, source, "", report ) );
+}
+uf::description::Description uf::description::fromStream( const uf::stl::vector<uint8_t>& bytes, Report* report, const uf::stl::string& source ) {
 	Description d;
+	d.source = source;
 	uf::stl::reader r( bytes.data(), bytes.size() );
 	if ( !fromStream( d, r, report ) ) ::note( report, "not a description's bytes" );
 	return d;
@@ -944,9 +966,8 @@ bool uf::description::readNative( const uf::stl::string& filename, Description& 
 	if ( !uf::vfs::read( filename, json ) || !uf::vfs::read( native, bytes ) || bytes.size() < 8 ) return false;
 	uf::stl::reader r( bytes.data(), bytes.size() );
 	if ( r.u32() != ::NATIVE || r.u32() != uf::algo::fnv1a_bytes<uint32_t>( json.data(), json.size() ) ) return false; // (made of what its JSON was)
-	if ( !fromStream( d, r, report ) ) return false;
 	d.source = filename;
-	return true;
+	return fromStream( d, r, report );
 }
 
 const uf::description::Description* uf::description::load( const uf::stl::string& filename, Report* report ) {
@@ -967,12 +988,22 @@ const uf::description::Description* uf::description::load( const uf::stl::string
 	if ( kept.building.count( filename ) ) { ::note( report, FMT_FORMAT( "{} imports itself", filename ) ); return nullptr; }
 	kept.building.insert( filename );
 	std::unique_ptr<Description> made;
+	// (a pack's entry written as its bytes)
+	if ( uf::vfs::format( filename ) == "native" ) {
+		uf::stl::vector<uint8_t> bytes;
+		auto native = std::make_unique<Description>();
+		native->source = filename;
+		const bool read = uf::vfs::read( filename, bytes ) && !bytes.empty();
+		uf::stl::reader r( bytes.data(), bytes.size() );
+		if ( !read || !fromStream( *native, r, report ) ) { ::note( report, FMT_FORMAT( "{}: not a description's bytes", filename ) ); kept.building.erase( filename ); return nullptr; }
+		made = std::move( native );
+	}
 #if UF_ENV_DREAMCAST
 	// (its bytes, where they are made of what its JSON is now: what this build lacks of them passed over quietly, a PC's own)
 	{
 		auto native = std::make_unique<Description>();
 		Report quiet;
-		if ( readNative( filename, *native, &quiet ) ) { made = std::move( native ); UF_MSG_DEBUG( "Description: {} read from its bytes ({} values this build passed over)", filename, quiet.messages.size() ); }
+		if ( !made && readNative( filename, *native, &quiet ) ) { made = std::move( native ); UF_MSG_DEBUG( "Description: {} read from its bytes ({} values this build passed over)", filename, quiet.messages.size() ); }
 	}
 #endif
 	if ( !made ) {
@@ -1007,4 +1038,34 @@ uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> uf::description::un
 	uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> out( kept.keys.begin(), kept.keys.end() );
 	kept.keys.clear();
 	return out;
+}
+
+// a pack's description: a folder's JSON as its bytes (one that reads wholly as a description), and back (what is beside it said from there)
+namespace {
+	void relative( ext::json::Value& json, const uf::stl::string& base ) {
+		if ( json.is_string() ) { const auto said = json.as<uf::stl::string>(); if ( !base.empty() && said.starts_with( base ) && said.size() > base.size() ) json = "./" + said.substr( base.size() ); }
+		else if ( json.is_array() || json.is_object() ) ext::json::forEach( json, [&]( ext::json::Value& item ) { relative( item, base ); } );
+	}
+	static uf::StaticInitialization DescriptionConverter( []{
+		uf::pack::Converter converter;
+		converter.pack = []( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes ) {
+			if ( !path.ends_with( ".json" ) || uf::io::filename( path ) == "graph.json" || uf::io::filename( path ) == "pack.json" ) return false;
+			uf::description::Report report;
+			const auto d = uf::description::fromJson( json, at, "", &report );
+			if ( !report.unclaimed.empty() || !report.messages.empty() ) return false;
+			bytes = uf::description::toStream( d );
+			return true;
+		};
+		converter.unpack = []( const uf::stl::string& path, const uf::stl::vector<uint8_t>& bytes, const uf::stl::string& at, ext::json::Value& json ) {
+			if ( bytes.size() < 4 ) return false;
+			uf::stl::reader r( bytes.data(), bytes.size() );
+			uf::description::Description d;
+			d.source = at;
+			if ( !uf::description::fromStream( d, r ) ) return false;
+			json = uf::description::toJson( d );
+			::relative( json, ::baseOf( at ) );
+			return true;
+		};
+		uf::pack::registerConverter( converter );
+	} );
 }

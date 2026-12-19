@@ -73,9 +73,9 @@ void ext::PanelBehavior::destroy( uf::Object& self ) {
 const uf::property::Table& ext::PanelBehavior::Metadata::properties() {
 	using Self = ext::PanelBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "panel", {
-		UF_PROPERTY( layer, "layer", "it is drawn over the Guis of a lower one" ),
-		UF_PROPERTY( modal, "modal", "it takes Up, Down, Enter and Escape (and a pad's) while it is shown" ),
-		UF_PROPERTY( panel, "panel", "its panels' definition (uf::gui::make): made into them as it starts, then let go" ).derive(),
+		UF_PROPERTY( layer, "layer", "draw order; higher over lower" ),
+		UF_PROPERTY( modal, "modal", "takes Up, Down, Enter, Escape while shown" ),
+		UF_PROPERTY( panel, "panel", "panel definition (uf::gui::make)" ).derive(),
 	} );
 	return table;
 }

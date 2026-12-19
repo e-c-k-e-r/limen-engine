@@ -65,8 +65,12 @@ bool uf::graph::readMaterial( const uf::stl::string& path, pod::Material& materi
 	if ( materials.size() != 1 ) return false;
 	material = materials.front();
 
-	uf::Serializer manifest;
-	if ( uf::io::exists( path + "/pack.json" ) ) manifest.readFromFile( path + "/pack.json" );
+	uf::pack::Manifest manifest;
+	uf::pack::manifestOf( path, manifest );
+	const auto dtexOf = [&]( const uf::stl::string& slot ) {
+		for ( const auto& said : manifest.dtex ) if ( said.starts_with( slot + ":" ) ) return said.substr( slot.size() + 1 );
+		return uf::stl::string( "ARGB4444" );
+	};
 	for ( const auto& slot : uf::graph::materialTextures() ) {
 		material.*slot.index = -1;
 		MaterialSlot made{ slot.name, path + "/" + slot.name + ".png", "", "", slot.index };
@@ -74,7 +78,7 @@ bool uf::graph::readMaterial( const uf::stl::string& path, pod::Material& materi
 		const uf::stl::string dtex = path + "/" + slot.name + ".dtex.png";
 		if ( uf::io::exists( dtex ) ) {
 			made.dtex = dtex;
-			made.dtexFormat = manifest["slots"][slot.name]["dtex"].as<uf::stl::string>( "ARGB4444" );
+			made.dtexFormat = dtexOf( slot.name );
 		}
 		material.*slot.index = 0; // (which texture of the graph's it is is the reader's to say)
 		found.emplace_back( made );
@@ -84,12 +88,9 @@ bool uf::graph::readMaterial( const uf::stl::string& path, pod::Material& materi
 
 pod::Vector2f uf::graph::materialSize( const uf::stl::string& path ) {
 	pod::Vector2f size = { 1, 1 };
-	if ( path.empty() || ::isImage( path ) || !uf::io::exists( path + "/pack.json" ) ) return size;
-	uf::Serializer manifest;
-	if ( !manifest.readFromFile( path + "/pack.json" ) || !manifest.contains( "size" ) ) return size;
-	const auto& said = manifest["size"];
-	if ( said.is_number() ) size.x = size.y = said.as<float>( 1.0f );
-	else if ( said.is_array() && said.size() > 0 ) { size.x = said[0].as<float>( 1.0f ); size.y = said.size() > 1 ? said[1].as<float>( 1.0f ) : size.x; }
+	uf::pack::Manifest manifest;
+	if ( path.empty() || ::isImage( path ) || !uf::pack::manifestOf( path, manifest ) ) return size;
+	size = manifest.size;
 	if ( !( size.x > 0 ) ) size.x = 1; // (none, or not a size: as one that says none)
 	if ( !( size.y > 0 ) ) size.y = 1;
 	return size;
@@ -113,13 +114,10 @@ bool uf::graph::rewriteMaterial( const uf::stl::string& path, const pod::Materia
 
 bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>>& images, const pod::Vector2f& size ) {
 	uf::pack::Writer writer;
-	uf::Serializer manifest;
-	manifest["root"] = "material.bin";
-	manifest["kind"] = "material";
-	if ( size.x != 1 || size.y != 1 ) {
-		if ( size.x == size.y ) manifest["size"] = size.x;
-		else { manifest["size"].emplace_back( size.x ); manifest["size"].emplace_back( size.y ); }
-	}
+	uf::pack::Manifest manifest;
+	manifest.root = "material.bin";
+	manifest.kind = "material";
+	manifest.size = size;
 
 	pod::Material written = material;
 	for ( const auto& slot : uf::graph::materialTextures() ) written.*slot.index = -1;
@@ -137,12 +135,11 @@ bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material&
 		uf::stl::string format;
 		if ( uf::graph::dtexOf( *image, name, dtex, format ) ) {
 			writer.add( name + ".png", dtex, uf::pack::Format::RAW, uf::pack::Compression::NONE, "dtex" );
-			manifest["slots"][name]["dtex"] = format;
+			manifest.dtex.emplace_back( name + ":" + format );
 		}
 	}
 	writer.add( "material.bin", &written, sizeof(written), uf::pack::Format::NATIVE );
-	const uf::stl::string text = manifest.serialize();
-	writer.add( "pack.json", text.data(), text.size(), uf::pack::Format::JSON );
+	writer.add( "pack.json", uf::pack::bytesOf( manifest ), uf::pack::Format::NATIVE );
 	return writer.write( path );
 }
 

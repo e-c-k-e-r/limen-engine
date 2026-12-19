@@ -381,25 +381,62 @@ static uf::StaticInitialization assetCoreLoaders( []{
 #endif
 } );
 
-uf::stl::string uf::asset::readable( const uf::stl::string& uri, const uf::stl::string& folder ) {
-	if ( uf::string::lowercase( uf::io::extension( uri, -1 ) ) == "pack" ) return uri; // (an export already)
+namespace {
+	bool isGraph( const uf::stl::string& uri ) {
+		const auto* loader = uf::asset::loaderOf( uri );
+		const auto extension = uf::string::lowercase( uf::io::extension( uri, -1 ) );
+		return ( loader && loader->type == uf::asset::Type::GRAPH ) || extension == "pack" || uf::io::filename( uri ).starts_with( "graph." );
+	}
+}
+namespace {
+	// a model's source as its export's name without its form (maps/x.bsp, maps/x/graph.json, maps/x.pack/graph.json: maps/x)
+	uf::stl::string exportBase( const uf::stl::string& source ) {
+		auto base = uf::io::normalize( source );
+		const auto slash = base.find_last_of( '/' );
+		if ( uf::io::filename( base ).starts_with( "graph." ) ) base.resize( slash ); // (an unpacked export)
+		else if ( const auto dot = base.find_last_of( '.' ); dot != uf::stl::string::npos && ( slash == uf::stl::string::npos || dot > slash ) ) base.resize( dot );
+		if ( uf::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // (one in a pack: the pack)
+		return base;
+	}
+}
+uf::stl::string uf::asset::exportLayoutOf( const uf::stl::string& source, bool packed ) {
+	if ( source.empty() ) return "";
+	const bool graph = ::isGraph( source );
+	const auto base = graph ? ::exportBase( source ) : uf::io::normalize( source );
+	auto layout = uf::vfs::layoutOf( base );
+	if ( layout.empty() ) {
+		uf::stl::string prefix, relative;
+		uf::io::splitUri( base, prefix, relative );
+		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
+		if ( relative.starts_with( "sound/" ) ) relative = "sounds/" + relative.substr( 6 ); // (Source's)
+		layout = relative;
+		if ( uf::vfs::uriOf( relative ).starts_with( "data://" ) ) layout = "scenes/" + relative;
+	}
+	if ( !graph ) return layout;
+	return packed ? layout + ".pack" : layout + "/graph.json";
+}
+uf::stl::string uf::asset::exportOf( const uf::stl::string& source, bool packed ) {
+	if ( source.empty() ) return "";
+	// (one under data/: beside it, by its own scheme)
+	if ( !uf::vfs::layoutOf( source ).empty() ) return !::isGraph( source ) ? source : ::exportBase( source ) + ( packed ? ".pack" : "/graph.json" );
+	return uf::vfs::uriOf( uf::asset::exportLayoutOf( source, packed ) );
+}
+uf::stl::string uf::asset::readable( const uf::stl::string& uri ) {
+	const auto extension = uf::string::lowercase( uf::io::extension( uri, -1 ) );
+	if ( extension == "pack" || uf::io::filename( uri ).starts_with( "graph." ) || uri.find( '#' ) != uf::stl::string::npos ) return uri; // (a part of a file: as it says)
 	const auto* loader = uf::asset::loaderOf( uri );
-	if ( loader && loader->type != uf::asset::Type::GRAPH ) return uri;
-	// its export: <name>.pack, or the folder <name>/ (as a scene's one file holds them), beside it, else in `folder`; the one over the others
-	const auto name = uf::io::basename( uri );
+	const bool graph = loader && loader->type == uf::asset::Type::GRAPH;
+	if ( !graph && !uf::vfs::layoutOf( uri ).empty() ) return uri; // (a file of data/'s is its own)
 	uf::stl::string exported;
 	int over = INT_MIN;
-	for ( const auto& where : { uf::io::directory( uri ), folder } ) {
-		if ( where.empty() ) continue;
-		const auto base = where + ( where.back() == '/' ? "" : "/" ) + name;
-		for ( const auto& candidate : { base + ".pack", base + "/graph.json" } ) {
-			const int priority = uf::vfs::priorityOf( candidate );
-			if ( priority > over ) { exported = uf::io::normalize( candidate ); over = priority; }
-		}
+	for ( const bool packed : { true, false } ) {
+		const auto candidate = uf::asset::exportOf( uri, packed );
+		const int priority = candidate.empty() ? INT_MIN : uf::vfs::priorityOf( candidate );
+		if ( priority > over ) { exported = candidate; over = priority; }
+		if ( !graph ) break;
 	}
-	// the source, when this build reads it and what has it is not under what has its export (a scene's one file, mounted over data/, has the scene's)
 	if ( exported.empty() ) return uri;
-	return loader && uf::vfs::priorityOf( uri ) >= over ? uri : exported;
+	return ( graph ? loader != NULL : true ) && uf::vfs::priorityOf( uri ) >= over ? uri : exported;
 }
 uf::asset::Payload uf::asset::resolveToPayload( const uf::stl::string& _uri, const uf::stl::string& mime ) {
 	const auto uri = uf::asset::readable( _uri );

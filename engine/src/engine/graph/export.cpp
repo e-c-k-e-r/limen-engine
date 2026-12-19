@@ -35,7 +35,7 @@ uf::stl::vector<uf::stl::string> uf::graph::exportsOf( uf::Object& entity ) {
 	return exports;
 }
 
-uf::stl::string uf::graph::exportFrom( const uf::stl::string& source, const ext::json::Value& graphMetadata, const ext::json::Value& exporter, const uf::stl::string& archives ) {
+uf::stl::string uf::graph::exportFrom( const uf::stl::string& source, const ext::json::Value& graphMetadata, const ext::json::Value& exporter ) {
 #if UF_ENV_DREAMCAST
 	return "";
 #else
@@ -45,7 +45,7 @@ uf::stl::string uf::graph::exportFrom( const uf::stl::string& source, const ext:
 	if ( !ext::json::isObject( settings ) ) settings = ext::json::object();
 	ext::json::forEach( exporter, [&]( const uf::stl::string& key, const ext::json::Value& value ) { settings[key] = value; } );
 	settings["enabled"] = true;
-	if ( !uf::vfs::isPhysical( source ) && !settings["path"].is<uf::stl::string>() ) settings["path"] = uf::io::normalize( archives + "/" + uf::io::filename( source ) );
+	if ( !settings["path"].is<uf::stl::string>() ) settings["path"] = uf::asset::exportOf( source ); // (a game's archives are not written to)
 	// (what this load is made to do is not written: the export leaves out what its load was given)
 	metadata["storage"]["own"] = true; // (not handed to the scene's storage)
 	metadata["baking"]["enabled"] = false;

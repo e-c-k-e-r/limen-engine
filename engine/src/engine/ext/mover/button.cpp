@@ -155,15 +155,15 @@ void ext::ButtonBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::ButtonBehavior::Metadata::properties() {
 	using Self = ext::ButtonBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "button", {
-		UF_PROPERTY( mode, "button.mode", "momentary: out again after its wait; toggle: in until it is pressed again" ).named( { { "momentary", 0 }, { "toggle", 1 } } ),
-		UF_PROPERTY( wait, "button.wait", "seconds in before it comes out (less than 0: it stays)" ),
-		UF_PROPERTY( use, "button.use", "a use presses it" ),
-		UF_PROPERTY( touch, "button.touch", "the player's touch presses it (through its Mover)" ),
-		UF_PROPERTY( damage, "button.damage", "being hurt presses it" ),
-		UF_PROPERTY( locked, "button.locked", "a press does nothing but OnUseLocked" ),
-		UF_PROPERTY( sounds.press, "button.sounds.press", "a sound as it is pressed (a file, script:, schema:, tags:)" ),
-		UF_PROPERTY( sounds.locked, "button.sounds.locked", "a sound as it is pressed while locked" ),
-		UF_PROPERTY( sounds.unlocked, "button.sounds.unlocked", "a sound as it is unlocked" ),
+		UF_PROPERTY( mode, "button.mode", "momentary (out after wait) or toggle" ).named( { { "momentary", 0 }, { "toggle", 1 } } ),
+		UF_PROPERTY( wait, "button.wait", "seconds pressed; < 0 = stays" ),
+		UF_PROPERTY( use, "button.use", "use presses it" ),
+		UF_PROPERTY( touch, "button.touch", "player touch presses it" ),
+		UF_PROPERTY( damage, "button.damage", "damage presses it" ),
+		UF_PROPERTY( locked, "button.locked", "locked (only OnUseLocked)" ),
+		UF_PROPERTY( sounds.press, "button.sounds.press", "press sound (file, script:, schema:, tags:)" ),
+		UF_PROPERTY( sounds.locked, "button.sounds.locked", "locked press sound" ),
+		UF_PROPERTY( sounds.unlocked, "button.sounds.unlocked", "unlocked sound" ),
 	} );
 	return table;
 }

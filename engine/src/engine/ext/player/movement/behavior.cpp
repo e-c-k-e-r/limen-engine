@@ -451,18 +451,18 @@ void ext::PlayerMovementBehavior::destroy(uf::Object& self) {}
 const uf::property::Table& ext::PlayerMovementBehavior::Metadata::properties() {
 	using Self = ext::PlayerMovementBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "movement", {
-		UF_PROPERTY( settings.move, "movement.move", "how fast it walks, metres a second" ).min( 0 ),
-		UF_PROPERTY( settings.run, "movement.run", "how fast it runs (its speed key)" ).min( 0 ),
-		UF_PROPERTY( settings.walk, "movement.walk", "how fast it walks slowly (its walk key)" ).min( 0 ),
-		UF_PROPERTY( settings.rotate, "movement.rotate", "how fast it turns" ),
-		UF_PROPERTY( settings.air, "movement.air", "how much of its speed it has off the floor (1: all of it)" ).min( 0 ),
-		UF_PROPERTY( settings.strafe, "movement.strafe", "it walks sideways (else it turns to where it walks)" ),
-		UF_PROPERTY( settings.crouch, "movement.crouch", "how much shorter it is crouched, metres" ),
-		UF_PROPERTY( settings.stepHeight, "movement.step", "how high a step it walks up, metres" ).min( 0 ),
-		UF_PROPERTY( settings.jump, "movement.jump", "what a jump adds to its velocity" ),
-		UF_PROPERTY( settings.swim, "movement.swim", "how fast it swims, metres a second" ).min( 0 ),
-		UF_PROPERTY( settings.climb, "movement.climb", "how fast it climbs a ladder, metres a second" ).min( 0 ),
-		UF_PROPERTY( noclipped, "system.noclipped", "it flies through everything, without gravity (its noclip key)" ).effects( NOCLIP ),
+		UF_PROPERTY( settings.move, "movement.move", "walk speed, m/s" ).min( 0 ),
+		UF_PROPERTY( settings.run, "movement.run", "run speed (speed key)" ).min( 0 ),
+		UF_PROPERTY( settings.walk, "movement.walk", "slow walk speed (walk key)" ).min( 0 ),
+		UF_PROPERTY( settings.rotate, "movement.rotate", "turn speed" ),
+		UF_PROPERTY( settings.air, "movement.air", "air control; 1 = full" ).min( 0 ),
+		UF_PROPERTY( settings.strafe, "movement.strafe", "strafe (else turn toward movement)" ),
+		UF_PROPERTY( settings.crouch, "movement.crouch", "crouch height drop, metres" ),
+		UF_PROPERTY( settings.stepHeight, "movement.step", "step height, metres" ).min( 0 ),
+		UF_PROPERTY( settings.jump, "movement.jump", "jump velocity" ),
+		UF_PROPERTY( settings.swim, "movement.swim", "swim speed, m/s" ).min( 0 ),
+		UF_PROPERTY( settings.climb, "movement.climb", "ladder climb speed, m/s" ).min( 0 ),
+		UF_PROPERTY( noclipped, "system.noclipped", "noclip (noclip key)" ).effects( NOCLIP ),
 	} );
 	return table;
 }

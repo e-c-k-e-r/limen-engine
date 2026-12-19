@@ -52,10 +52,13 @@ namespace uf {
 		extern UF_API uf::Serializer metadata;
 	
 		uf::asset::Payload UF_API resolveToPayload( const uf::stl::string&, const uf::stl::string& = "" );
-		// what to read for a model's source: it, or its export where this build cannot read it (no reader for it, or not there: a disc has the exports only)
-		// or a mount over what has it has its export (a scene's one file); an export is <name>.pack or the folder <name>/, beside it, else in `folder`
-		// (where one of a source in an archive is written: beside the file that loads it)
-		uf::stl::string UF_API readable( const uf::stl::string& uri, const uf::stl::string& folder = "" );
+		// where a file's export goes. A model's beside it under data/ (maps/x.bsp: maps/x.pack; unpacked: maps/x/graph.json). One from a mount at its path
+		// there as data/ lays it out (valve://models/x.mdl: mdl://x.pack, valve://sound/x.wav: snd://x.wav), under scenes/ where that is none of data/'s
+		// (valve://maps/x.bsp: scene://maps/x.pack); exportLayoutOf: that as data/ lays it out. Another file under data/ is its own
+		uf::stl::string UF_API exportOf( const uf::stl::string& source, bool packed = true );
+		uf::stl::string UF_API exportLayoutOf( const uf::stl::string& source, bool packed = true );
+		// a file, or its export where this build can't read it or where what has its export is over what has it (a game's archives)
+		uf::stl::string UF_API readable( const uf::stl::string& uri );
 		// what the Dreamcast reads of an image or a sound (its .dtex, its .adp), made in cache:// (what a disc is staged with) unless one newer than it is there,
 		// as its loader makes it when it is read: false when it is neither or nothing could be made (this build makes none); and of every one under a
 		// folder (sounds a script names, images only a menu shows: what no load on the PC made), how many there are now

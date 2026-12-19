@@ -54,8 +54,8 @@ void ext::PushBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::PushBehavior::Metadata::properties() {
 	using Self = ext::PushBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "push", {
-		UF_PROPERTY( direction, "push.direction", "the way it pushes, in its own space" ),
-		UF_PROPERTY( speed, "push.speed", "metres a second along it, the least what is in it goes" ).min( 0 ),
+		UF_PROPERTY( direction, "push.direction", "push direction, own space" ),
+		UF_PROPERTY( speed, "push.speed", "min speed along it, m/s" ).min( 0 ),
 	} );
 	return table;
 }

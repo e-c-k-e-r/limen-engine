@@ -69,9 +69,9 @@ void ext::HurtBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::HurtBehavior::Metadata::properties() {
 	using Self = ext::HurtBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "hurt", {
-		UF_PROPERTY( damage, "hurt.damage", "health a second taken from what is in it (less than 0: given)" ),
-		UF_PROPERTY( cap, "hurt.cap", "the most its damage doubles to (Source's damagecap; its doubling is not done)" ).min( 0 ),
-		UF_PROPERTY( kind, "hurt.kind", "its damage's kinds, bits (uf::damage's: Source's damagetype)" ),
+		UF_PROPERTY( damage, "hurt.damage", "damage/s to what is inside; < 0 heals" ),
+		UF_PROPERTY( cap, "hurt.cap", "damage cap (Source damagecap; unused)" ).min( 0 ),
+		UF_PROPERTY( kind, "hurt.kind", "damage type bits (Source damagetype)" ),
 	} );
 	return table;
 }

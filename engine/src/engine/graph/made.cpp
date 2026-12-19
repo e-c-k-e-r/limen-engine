@@ -2,6 +2,8 @@
 // export's the same
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/string/ext.h>
+#include <uf/utils/memory/reader.h>
+#include <uf/utils/memory/writer.h>
 
 #include <algorithm>
 
@@ -214,4 +216,124 @@ void uf::graph::loadMade( pod::Graph& graph ) {
 	without( "valve", { "models" } );
 	without( "nav", { "mesh", "file", "build", "seeds", "places", "source" } );
 	without( "gi", { "cache" } );
+}
+
+// as bytes (an export's in a pack): each of its fields in order
+namespace {
+	// (by key: the same bytes whatever order a map was filled in)
+	template<typename M> uf::stl::vector<const typename M::value_type*> sorted( const M& map ) {
+		uf::stl::vector<const typename M::value_type*> out;
+		for ( const auto& item : map ) out.emplace_back( &item );
+		std::sort( out.begin(), out.end(), []( const auto* a, const auto* b ) { return a->first < b->first; } );
+		return out;
+	}
+	void put( uf::stl::writer& w, float v ) { uf::property::bytes::put( w, v ); }
+	void put( uf::stl::writer& w, const pod::Vector3f& v ) { for ( size_t i = 0; i < 3; ++i ) put( w, v[i] ); }
+	void put( uf::stl::writer& w, const pod::Vector4f& v ) { for ( size_t i = 0; i < 4; ++i ) put( w, v[i] ); }
+	void put( uf::stl::writer& w, const uf::stl::vector<uf::stl::string>& list ) { w.varint( list.size() ); for ( const auto& s : list ) w.string( s ); }
+	float f32( uf::stl::reader& r ) { float v = 0; uf::property::bytes::get( r, v ); return v; }
+	pod::Vector3f v3( uf::stl::reader& r ) { pod::Vector3f v; for ( size_t i = 0; i < 3; ++i ) v[i] = f32( r ); return v; }
+	pod::Vector4f v4( uf::stl::reader& r ) { pod::Vector4f v; for ( size_t i = 0; i < 4; ++i ) v[i] = f32( r ); return v; }
+	uf::stl::vector<uf::stl::string> strings( uf::stl::reader& r ) { uf::stl::vector<uf::stl::string> list( (size_t) r.varint() ); for ( auto& s : list ) s = r.string(); return list; }
+	constexpr uint16_t MADE = 1;
+}
+void uf::graph::packMade( const pod::Graph::Made& made, uf::stl::writer& w ) {
+	w.u16( ::MADE );
+	w.varint( made.surfaces.size() );
+	for ( const auto* item : ::sorted( made.surfaces ) ) { w.string( item->first ); w.string( item->second ); }
+	w.varint( made.sounds.size() );
+	for ( const auto* item : ::sorted( made.sounds ) ) {
+		w.string( item->first );
+		w.varint( item->second.size() );
+		for ( const auto* e : ::sorted( item->second ) ) { const auto& sound = e->second; w.string( e->first ); ::put( w, sound.waves ); ::put( w, sound.volume.x ); ::put( w, sound.volume.y ); ::put( w, sound.pitch.x ); ::put( w, sound.pitch.y ); }
+	}
+	w.varint( made.schemas.size() );
+	for ( const auto& schema : made.schemas ) {
+		w.string( schema.name );
+		w.varint( schema.tags.size() );
+		for ( const auto& [ key, value ] : schema.tags ) { w.string( key ); w.string( value ); }
+		::put( w, schema.waves ); ::put( w, schema.volume ); ::put( w, schema.radius ); w.u8( schema.once ? 1 : 0 );
+	}
+	::put( w, made.cubemaps );
+	w.string( made.sky.image ); w.u8( made.sky.fogged ? 1 : 0 ); ::put( w, made.sky.color ); ::put( w, made.sky.start ); ::put( w, made.sky.end );
+	w.u8( made.fog.said ? 1 : 0 ); ::put( w, made.fog.from ); ::put( w, made.fog.to ); ::put( w, made.fog.most ); ::put( w, made.fog.color );
+	w.varint( made.lightmaps.size() );
+	for ( const auto* item : ::sorted( made.lightmaps ) ) { w.string( item->first ); w.zigzag( item->second ); }
+	w.varint( made.regions.size() );
+	for ( const auto& region : made.regions ) {
+		w.zigzag( region.id );
+		w.u8( ( region.bounded ? 1 : 0 ) | ( region.anchored ? 2 : 0 ) );
+		if ( region.bounded ) { ::put( w, region.min ); ::put( w, region.max ); }
+		if ( region.anchored ) ::put( w, region.anchor );
+		w.varint( region.visible.size() );
+		for ( const auto& [ first, last ] : region.visible ) { w.zigzag( first ); w.zigzag( last - first ); }
+	}
+	w.varint( made.chunks.size() );
+	for ( const auto& clusters : made.chunks ) { w.varint( clusters.size() ); for ( const auto cluster : clusters ) w.zigzag( cluster ); }
+	w.varint( made.models.size() );
+	for ( const auto* item : ::sorted( made.models ) ) { const auto& model = item->second; w.string( item->first ); ::put( w, model.mass ); w.string( model.surface ); w.u8( model.centered ? 1 : 0 ); ::put( w, model.center ); }
+	w.string( made.nav.mesh ); w.string( made.nav.file ); ::put( w, made.nav.build ); w.u8( made.nav.baked ? 1 : 0 );
+	w.varint( made.nav.seeds.size() );
+	for ( const auto& seed : made.nav.seeds ) ::put( w, seed );
+	w.varint( made.nav.places.size() );
+	for ( const auto& place : made.nav.places ) { w.string( place.name ); w.varint( place.rects.size() ); for ( const auto& rect : place.rects ) ::put( w, rect ); }
+	w.varint( made.town.houses.size() );
+	for ( const auto& house : made.town.houses ) {
+		w.string( house.name ); ::put( w, house.position ); ::put( w, house.door ); ::put( w, house.yaw );
+		w.varint( house.furniture.size() );
+		for ( const auto* item : ::sorted( house.furniture ) ) { w.string( item->first ); ::put( w, item->second ); }
+	}
+	w.string( made.town.sky );
+	w.string( made.cache );
+}
+bool uf::graph::unpackMade( pod::Graph::Made& made, uf::stl::reader& r ) {
+	if ( r.u16() > ::MADE ) return false;
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) { auto material = r.string(); made.surfaces[material] = r.string(); }
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
+		auto& events = made.sounds[r.string()];
+		for ( size_t m = (size_t) r.varint(), j = 0; j < m && r.ok(); ++j ) {
+			auto& sound = events[r.string()];
+			sound.waves = ::strings( r );
+			sound.volume.x = ::f32( r ); sound.volume.y = ::f32( r ); sound.pitch.x = ::f32( r ); sound.pitch.y = ::f32( r );
+		}
+	}
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
+		auto& schema = made.schemas.emplace_back();
+		schema.name = r.string();
+		for ( size_t m = (size_t) r.varint(), j = 0; j < m && r.ok(); ++j ) { auto key = r.string(); schema.tags.emplace_back( key, r.string() ); }
+		schema.waves = ::strings( r ); schema.volume = ::f32( r ); schema.radius = ::f32( r ); schema.once = r.u8() != 0;
+	}
+	made.cubemaps = ::strings( r );
+	made.sky.image = r.string(); made.sky.fogged = r.u8() != 0; made.sky.color = ::v3( r ); made.sky.start = ::f32( r ); made.sky.end = ::f32( r );
+	made.fog.said = r.u8() != 0; made.fog.from = ::f32( r ); made.fog.to = ::f32( r ); made.fog.most = ::f32( r ); made.fog.color = ::v3( r );
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) { auto key = r.string(); made.lightmaps[key] = (int32_t) r.zigzag(); }
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
+		auto& region = made.regions.emplace_back();
+		region.id = r.zigzag();
+		const uint8_t bits = r.u8();
+		region.bounded = bits & 1; region.anchored = bits & 2;
+		if ( region.bounded ) { region.min = ::v3( r ); region.max = ::v3( r ); }
+		if ( region.anchored ) region.anchor = ::v3( r );
+		for ( size_t m = (size_t) r.varint(), j = 0; j < m && r.ok(); ++j ) { const int64_t first = r.zigzag(); region.visible.emplace_back( first, first + r.zigzag() ); }
+	}
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) { auto& clusters = made.chunks.emplace_back(); for ( size_t m = (size_t) r.varint(), j = 0; j < m && r.ok(); ++j ) clusters.emplace_back( r.zigzag() ); }
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
+		auto& model = made.models[r.string()];
+		model.mass = ::f32( r ); model.surface = r.string(); model.centered = r.u8() != 0; model.center = ::v3( r );
+	}
+	made.nav.mesh = r.string(); made.nav.file = r.string(); made.nav.build = ::f32( r ); made.nav.baked = r.u8() != 0;
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) made.nav.seeds.emplace_back( ::v3( r ) );
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
+		auto& place = made.nav.places.emplace_back();
+		place.name = r.string();
+		for ( size_t m = (size_t) r.varint(), j = 0; j < m && r.ok(); ++j ) place.rects.emplace_back( ::v4( r ) );
+	}
+	for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
+		auto& house = made.town.houses.emplace_back();
+		house.name = r.string(); house.position = ::v3( r ); house.door = ::v3( r ); house.yaw = ::f32( r );
+		for ( size_t m = (size_t) r.varint(), j = 0; j < m && r.ok(); ++j ) { auto kind = r.string(); house.furniture[kind] = ::v3( r ); }
+	}
+	made.town.sky = r.string();
+	made.cache = r.string();
+	return r.ok();
 }

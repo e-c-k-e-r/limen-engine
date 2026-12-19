@@ -18,13 +18,13 @@ namespace {
 		static const uf::property::Table& properties() {
 			using Self = Settings;
 			static const auto table = uf::property::table<Self>( "collisions", {
-				UF_PROPERTY( impactMinimum, "impact.minimum", "how fast a body meets what it hits for a sound, m/s" ).min( 0 ),
-				UF_PROPERTY( impactHard, "impact.hard", "how fast for its hard sound, m/s" ).min( 0 ),
-				UF_PROPERTY( impactLoudest, "impact.loudest", "how fast for its loudest, m/s" ).min( 0 ),
-				UF_PROPERTY( impactEvery, "impact.every", "how often one body sounds at most, seconds" ).min( 0 ),
-				UF_PROPERTY( scrapeMinimum, "scrape.minimum", "how fast a body slides along what it touches for a scrape, m/s" ).min( 0 ),
-				UF_PROPERTY( scrapeRough, "scrape.rough", "how fast for its rough scrape, m/s" ).min( 0 ),
-				UF_PROPERTY( scrapeLoudest, "scrape.loudest", "how fast for its loudest, m/s" ).min( 0 ),
+				UF_PROPERTY( impactMinimum, "impact.minimum", "min impact speed for a sound, m/s" ).min( 0 ),
+				UF_PROPERTY( impactHard, "impact.hard", "hard sound speed, m/s" ).min( 0 ),
+				UF_PROPERTY( impactLoudest, "impact.loudest", "loudest impact speed, m/s" ).min( 0 ),
+				UF_PROPERTY( impactEvery, "impact.every", "min seconds between a body's sounds" ).min( 0 ),
+				UF_PROPERTY( scrapeMinimum, "scrape.minimum", "min scrape speed, m/s" ).min( 0 ),
+				UF_PROPERTY( scrapeRough, "scrape.rough", "rough scrape speed, m/s" ).min( 0 ),
+				UF_PROPERTY( scrapeLoudest, "scrape.loudest", "loudest scrape speed, m/s" ).min( 0 ),
 			} );
 			return table;
 		}

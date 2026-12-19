@@ -87,7 +87,7 @@ void ext::RegionChunkBehavior::destroy( uf::Object& self ){}
 const uf::property::Table& ext::RegionChunkBehavior::Metadata::properties() {
 	using Self = ext::RegionChunkBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "region chunk", {
-		UF_PROPERTY( index, "region.index", "its cell of its region's grid" ),
+		UF_PROPERTY( index, "region.index", "grid cell" ),
 	} );
 	return table;
 }

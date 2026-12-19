@@ -83,11 +83,11 @@ void ext::FilterBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::FilterBehavior::Metadata::properties() {
 	using Self = ext::FilterBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "filter", {
-		UF_PROPERTY( names, "filter.names", "what is called one of these passes (any case, a trailing *)" ),
-		UF_PROPERTY( classes, "filter.classes", "what is of one of these classes passes" ),
-		UF_PROPERTY( members, "filter.members", "other filters, by name: what they pass passes" ),
-		UF_PROPERTY( any, "filter.any", "one of its members passing is enough (else all must)" ),
-		UF_PROPERTY( negate, "filter.negate", "what it would pass does not, and the rest does" ),
+		UF_PROPERTY( names, "filter.names", "names that pass (any case, trailing *)" ),
+		UF_PROPERTY( classes, "filter.classes", "classes that pass" ),
+		UF_PROPERTY( members, "filter.members", "other filters by name" ),
+		UF_PROPERTY( any, "filter.any", "any member passing suffices (else all)" ),
+		UF_PROPERTY( negate, "filter.negate", "invert the result" ),
 	} );
 	return table;
 }

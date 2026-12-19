@@ -536,31 +536,31 @@ void ext::NavAgentBehavior::destroy( uf::Object& self ){
 const uf::property::Table& ext::NavAgentBehavior::Metadata::properties() {
 	using Self = ext::NavAgentBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "agent", {
-		UF_PROPERTY( settings.speed, "agent.speed", "how fast it walks, metres a second" ).min( 0 ),
-		UF_PROPERTY( settings.turn, "agent.turn", "how fast it turns, radians a second" ).min( 0 ),
-		UF_PROPERTY( settings.arrive, "agent.arrive", "a step is reached within this, metres" ).min( 0 ),
-		UF_PROPERTY( settings.stride, "agent.stride", "metres a cycle of its walk goes (its walk is played as fast as it goes over this)" ).min( 0.01 ),
-		UF_PROPERTY( settings.idle, "agent.idle", "the animation it stands in" ),
-		UF_PROPERTY( settings.walk, "agent.walk", "the animation it walks in" ),
-		UF_PROPERTY( settings.rest, "agent.rest", "the animation it rests in" ),
-		UF_PROPERTY( settings.bed, "agent.bed", "the animation it lies on its bed in" ),
-		UF_PROPERTY( settings.chair, "agent.chair", "the animation it sits on its chair in" ),
-		UF_PROPERTY( settings.idles, "agent.idles", "the idles it stands in, one picked at a time" ),
-		UF_PROPERTY( settings.gesture, "agent.gesture", "the animation it says something in" ),
-		UF_PROPERTY( settings.home, "agent.home", "the place it lives in" ),
-		UF_PROPERTY( settings.start, "agent.start", "where it starts: home (in its house, once the mesh is there), or where it is put" ).among( { "", "home" } ),
-		UF_PROPERTY( settings.voice, "agent.voice", "it says its lines aloud" ),
-		UF_PROPERTY( settings.wander.enabled, "agent.wander.enabled", "it goes to places of its own when it has nowhere to go" ).effects( WANDER ),
-		UF_PROPERTY( settings.wander.pause, "agent.wander.pause", "seconds it waits at one, least and most" ).effects( WANDER ),
-		UF_PROPERTY( settings.wander.places, "agent.wander.places", "the places it goes to (none: any)" ),
-		UF_PROPERTY( settings.wander.routine, "agent.wander.routine", "the places it goes to in turn: a name (@home: its home), or { place, from, to } (the hours it goes there between)" ),
-		UF_PROPERTY( settings.personality, "agent.personality", "what it is like: random, or { sociable, hardy, errands, curious, diligent, persona }" ).effects( TRAITS ),
-		UF_PROPERTY( settings.brain.enabled, "agent.brain.enabled", "it chooses what it does by what it needs" ),
-		UF_PROPERTY( settings.brain.model, "agent.brain.model", "a model chooses for it" ),
-		UF_PROPERTY( settings.brain.timeout, "agent.brain.timeout", "seconds the model is waited for" ).min( 0 ),
-		UF_PROPERTY( settings.avoid.radius, "agent.avoid.radius", "how far it keeps from the others, metres (0: it does not)" ).min( 0 ),
-		UF_PROPERTY( settings.doors.range, "agent.doors.range", "how near a door it opens it, metres (0: it does not)" ).min( 0 ),
-		UF_PROPERTY( settings.doors.cooldown, "agent.doors.cooldown", "seconds before it opens the same door again" ).min( 0 ),
+		UF_PROPERTY( settings.speed, "agent.speed", "walk speed, m/s" ).min( 0 ),
+		UF_PROPERTY( settings.turn, "agent.turn", "turn speed, radians/s" ).min( 0 ),
+		UF_PROPERTY( settings.arrive, "agent.arrive", "arrival radius, metres" ).min( 0 ),
+		UF_PROPERTY( settings.stride, "agent.stride", "metres per walk cycle (sets anim speed)" ).min( 0.01 ),
+		UF_PROPERTY( settings.idle, "agent.idle", "idle animation" ),
+		UF_PROPERTY( settings.walk, "agent.walk", "walk animation" ),
+		UF_PROPERTY( settings.rest, "agent.rest", "rest animation" ),
+		UF_PROPERTY( settings.bed, "agent.bed", "lying-in-bed animation" ),
+		UF_PROPERTY( settings.chair, "agent.chair", "sitting animation" ),
+		UF_PROPERTY( settings.idles, "agent.idles", "idle animations, one at a time" ),
+		UF_PROPERTY( settings.gesture, "agent.gesture", "talking animation" ),
+		UF_PROPERTY( settings.home, "agent.home", "home place" ),
+		UF_PROPERTY( settings.start, "agent.start", "start: home, or where placed" ).among( { "", "home" } ),
+		UF_PROPERTY( settings.voice, "agent.voice", "speak lines aloud" ),
+		UF_PROPERTY( settings.wander.enabled, "agent.wander.enabled", "wander when idle" ).effects( WANDER ),
+		UF_PROPERTY( settings.wander.pause, "agent.wander.pause", "wait per place, min and max seconds" ).effects( WANDER ),
+		UF_PROPERTY( settings.wander.places, "agent.wander.places", "places to visit; none = any" ),
+		UF_PROPERTY( settings.wander.routine, "agent.wander.routine", "places in turn: a name (@home), or { place, from, to } hours" ),
+		UF_PROPERTY( settings.personality, "agent.personality", "random, or { sociable, hardy, errands, curious, diligent, persona }" ).effects( TRAITS ),
+		UF_PROPERTY( settings.brain.enabled, "agent.brain.enabled", "choose actions by needs" ),
+		UF_PROPERTY( settings.brain.model, "agent.brain.model", "a model chooses its actions" ),
+		UF_PROPERTY( settings.brain.timeout, "agent.brain.timeout", "model timeout, seconds" ).min( 0 ),
+		UF_PROPERTY( settings.avoid.radius, "agent.avoid.radius", "avoidance radius, metres; 0 = off" ).min( 0 ),
+		UF_PROPERTY( settings.doors.range, "agent.doors.range", "door open range, metres; 0 = off" ).min( 0 ),
+		UF_PROPERTY( settings.doors.cooldown, "agent.doors.cooldown", "seconds before reopening a door" ).min( 0 ),
 	} );
 	return table;
 }
@@ -611,8 +611,8 @@ namespace {
 		static const uf::property::Table& properties() {
 			using Self = Day;
 			static const auto table = uf::property::table<Self>( "day", {
-				UF_PROPERTY( scale, "scale", "how many times faster the day goes than the world's clock" ).min( 0 ),
-				UF_PROPERTY( start, "start", "its hour as the world starts" ).range( 0, 24 ),
+				UF_PROPERTY( scale, "scale", "day speed vs the world clock" ).min( 0 ),
+				UF_PROPERTY( start, "start", "starting hour" ).range( 0, 24 ),
 			} );
 			return table;
 		}

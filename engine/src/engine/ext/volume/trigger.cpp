@@ -224,15 +224,15 @@ void ext::TriggerBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::TriggerBehavior::Metadata::properties() {
 	using Self = ext::TriggerBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "trigger", {
-		UF_PROPERTY( enabled, "trigger.enabled", "it is touched" ),
-		UF_PROPERTY( who, "trigger.who", "what touches it, flags: players 1, npcs 2, physics 8 (what has a body with mass), all 64" ),
-		UF_PROPERTY( filter, "trigger.filter", "a Filter's name: only what it passes touches it" ),
-		UF_PROPERTY( wait, "trigger.wait", "seconds between its OnTriggers while something is in it" ).min( 0 ),
-		UF_PROPERTY( once, "trigger.once", "nothing more after its first OnTrigger (where it signals: its first signal)" ),
-		UF_PROPERTY( enter, "trigger.enter", "the signal along its links as something comes in" ).named( { { "on", 0 }, { "off", 1 }, { "none", 2 } } ),
-		UF_PROPERTY( exit, "trigger.exit", "the signal along its links as something leaves" ).named( { { "on", 0 }, { "off", 1 }, { "none", 2 } } ),
-		UF_PROPERTY( mono, "trigger.mono", "it signals only as the first comes in and the last leaves" ),
-		UF_PROPERTY( invert, "trigger.invert", "on is signalled as off, off as on" ),
+		UF_PROPERTY( enabled, "trigger.enabled", "enabled" ),
+		UF_PROPERTY( who, "trigger.who", "flags: players 1, npcs 2, physics 8, all 64" ),
+		UF_PROPERTY( filter, "trigger.filter", "Filter name" ),
+		UF_PROPERTY( wait, "trigger.wait", "seconds between OnTriggers" ).min( 0 ),
+		UF_PROPERTY( once, "trigger.once", "fire once" ),
+		UF_PROPERTY( enter, "trigger.enter", "signal on enter" ).named( { { "on", 0 }, { "off", 1 }, { "none", 2 } } ),
+		UF_PROPERTY( exit, "trigger.exit", "signal on exit" ).named( { { "on", 0 }, { "off", 1 }, { "none", 2 } } ),
+		UF_PROPERTY( mono, "trigger.mono", "signal only on first in and last out" ),
+		UF_PROPERTY( invert, "trigger.invert", "swap on and off" ),
 	} );
 	return table;
 }

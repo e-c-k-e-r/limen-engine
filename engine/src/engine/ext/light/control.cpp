@@ -158,13 +158,13 @@ void ext::LightControlBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::LightControlBehavior::Metadata::properties() {
 	using Self = ext::LightControlBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "lightControl", {
-		UF_PROPERTY( on, "lightControl.on", "it is lit" ),
-		UF_PROPERTY( pattern, "lightControl.pattern", "how bright it is, a letter a tenth of a second: a dark, m as it is, z twice and a half that" ),
-		UF_PROPERTY( fade, "lightControl.fade", "seconds a letter, as FadeToPattern goes to its new pattern's first" ).min( 0.01 ),
-		UF_PROPERTY( layer, "lightControl.layer", "the lightmap layer it lights (-1: none)" ),
-		UF_PROPERTY( lights, "lightControl.lights", "the lights it drives: its own, or its children's" ).named( { { "self", 0 }, { "children", 1 } } ),
-		UF_PROPERTY( use, "lightControl.use", "a use switches it, and tells what it is linked to which way" ),
-		UF_PROPERTY( sound, "lightControl.sound", "a sound as it is used (a file, script:, schema:, tags:)" ),
+		UF_PROPERTY( on, "lightControl.on", "lit" ),
+		UF_PROPERTY( pattern, "lightControl.pattern", "brightness, a letter per 0.1 s: a = off, m = normal, z = ~2x" ),
+		UF_PROPERTY( fade, "lightControl.fade", "seconds per letter in FadeToPattern" ).min( 0.01 ),
+		UF_PROPERTY( layer, "lightControl.layer", "lightmap layer; -1 = none" ),
+		UF_PROPERTY( lights, "lightControl.lights", "lights driven: its own or its children's" ).named( { { "self", 0 }, { "children", 1 } } ),
+		UF_PROPERTY( use, "lightControl.use", "use toggles it and signals links" ),
+		UF_PROPERTY( sound, "lightControl.sound", "use sound (file, script:, schema:, tags:)" ),
 	} );
 	return table;
 }

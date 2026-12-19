@@ -77,8 +77,8 @@ void ext::BrushBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::BrushBehavior::Metadata::properties() {
 	using Self = ext::BrushBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "brush", {
-		UF_PROPERTY( enabled, "brush.enabled", "it is drawn and solid" ),
-		UF_PROPERTY( solidity, "brush.solidity", "normal: solid while enabled; never; always: solid while disabled too" ).named( { { "normal", 0 }, { "never", 1 }, { "always", 2 } } ),
+		UF_PROPERTY( enabled, "brush.enabled", "drawn and solid" ),
+		UF_PROPERTY( solidity, "brush.solidity", "normal (solid when enabled), never, always" ).named( { { "normal", 0 }, { "never", 1 }, { "always", 2 } } ),
 	} );
 	return table;
 }

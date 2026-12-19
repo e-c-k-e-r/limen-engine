@@ -74,10 +74,10 @@ void ext::RemoveBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::RemoveBehavior::Metadata::properties() {
 	using Self = ext::RemoveBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "remove", {
-		UF_PROPERTY( targets, "remove.targets", "what it takes out as it is told: a target (a name, a class, #id; none: what is in its trigger, as it comes)" ),
-		UF_PROPERTY( linked, "remove.linked", "it takes out what its signal links point at as it is told" ),
-		UF_PROPERTY( dynamic, "remove.dynamic", "only what has a body with mass" ),
-		UF_PROPERTY( player, "remove.player", "the player too" ),
+		UF_PROPERTY( targets, "remove.targets", "targets (name, class, #id); none = what enters" ),
+		UF_PROPERTY( linked, "remove.linked", "remove link targets" ),
+		UF_PROPERTY( dynamic, "remove.dynamic", "only bodies with mass" ),
+		UF_PROPERTY( player, "remove.player", "include the player" ),
 	} );
 	return table;
 }

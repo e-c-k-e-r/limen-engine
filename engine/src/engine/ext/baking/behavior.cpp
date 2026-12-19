@@ -194,22 +194,22 @@ void ext::BakingBehavior::destroy( uf::Object& self ){
 const uf::property::Table& ext::BakingBehavior::Metadata::properties() {
 	using Self = ext::BakingBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "baking", {
-		UF_PROPERTY( size, "baking.resolution", "its lightmaps' size, texels" ),
-		UF_PROPERTY( max.layers, "baking.layers", "how many lightmaps it bakes" ).min( 1 ),
-		UF_PROPERTY( file, "baking.output", "where its lightmaps are written (%i: a layer's)" ),
-		UF_PROPERTY( root, "baking.root", "what its output is from (its graph's folder)" ),
-		UF_PROPERTY( desc.samples, "baking.samples", "paths a texel, where the device traces rays" ),
-		UF_PROPERTY( desc.bounces, "baking.bounces", "places a path goes (0: the lights alone)" ),
-		UF_PROPERTY( desc.frame, "baking.frame", "milliseconds a frame of it aims at" ).min( 1 ),
-		UF_PROPERTY( desc.rays, "baking.rays", "it traces rays where the device can (else the lights' shadow maps, and no paths)" ),
-		UF_PROPERTY( dilate, "baking.dilate", "texels its lightmaps are grown out by, past their charts" ),
-		UF_PROPERTY( max.shadows, "baking.shadows", "the most shadows it is lit by" ),
-		UF_PROPERTY( trigger.mode, "baking.trigger.mode", "when its lightmaps are written: once they are rendered, or at a key" ).among( { "rendered", "key" } ),
-		UF_PROPERTY( trigger.value, "baking.trigger.value", "the key" ),
-		UF_PROPERTY( trigger.quits, "baking.trigger.quits", "the engine quits once they are written" ).was( "baking.trigger.quit" ),
-		UF_PROPERTY( start.settle, "baking.settle", "seconds its lights stay as they are before it starts" ).min( 0 ),
-		UF_PROPERTY( start.wait, "baking.wait", "seconds it waits for them at most" ).min( 0 ),
-		UF_PROPERTY( cull, "baking.cull", "what is not seen is not baked" ),
+		UF_PROPERTY( size, "baking.resolution", "lightmap size, texels" ),
+		UF_PROPERTY( max.layers, "baking.layers", "lightmap count" ).min( 1 ),
+		UF_PROPERTY( file, "baking.output", "output path (%i = layer)" ),
+		UF_PROPERTY( root, "baking.root", "output base folder (the graph's)" ),
+		UF_PROPERTY( desc.samples, "baking.samples", "paths per texel (ray tracing)" ),
+		UF_PROPERTY( desc.bounces, "baking.bounces", "bounces; 0 = direct only" ),
+		UF_PROPERTY( desc.frame, "baking.frame", "frame time budget, ms" ).min( 1 ),
+		UF_PROPERTY( desc.rays, "baking.rays", "trace rays if supported (else shadow maps)" ),
+		UF_PROPERTY( dilate, "baking.dilate", "dilation past charts, texels" ),
+		UF_PROPERTY( max.shadows, "baking.shadows", "max shadows" ),
+		UF_PROPERTY( trigger.mode, "baking.trigger.mode", "when to write: once rendered, or on a key" ).among( { "rendered", "key" } ),
+		UF_PROPERTY( trigger.value, "baking.trigger.value", "trigger key" ),
+		UF_PROPERTY( trigger.quits, "baking.trigger.quits", "quit after writing" ).was( "baking.trigger.quit" ),
+		UF_PROPERTY( start.settle, "baking.settle", "seconds lights must settle before baking" ).min( 0 ),
+		UF_PROPERTY( start.wait, "baking.wait", "max settle wait, seconds" ).min( 0 ),
+		UF_PROPERTY( cull, "baking.cull", "skip unseen" ),
 	} );
 	return table;
 }

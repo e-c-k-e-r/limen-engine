@@ -7,6 +7,7 @@
 #include <uf/ext/texconv/texconv.h>
 #include <uf/utils/math/physics/broadphase/bvh.h>
 #include <uf/engine/asset/pack.h>
+#include <uf/engine/asset/asset.h>
 #include <uf/ext/meshopt/meshopt.h>
 #include <uf/utils/audio/audio.h>
 #include <atomic>
@@ -232,17 +233,17 @@ namespace {
 	}
 }
 uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string& filename ) {
-	uf::stl::string directory = uf::io::directory( filename ) + "/" + uf::io::basename(filename) + "/";
-	uf::stl::string target = uf::io::directory( filename ) + "/" + uf::io::basename(filename) + ".graph";
+	uf::stl::string directory = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) ) + "/";
+	uf::stl::string target = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) + ".graph" );
 
 	// how it is written: its exporter's (its description's `exporter`, read as its import started)
 	const auto& exporter = graph.exporter;
 	// pack: what would be written into that folder goes into <name>.pack beside it instead (its graph as msgpack, compressed by the pack)
-	// into: a folder under a pack that is being made (uf::pack::collect, a scene's one file): written into it as a folder of its name, as packed
+	// into: a folder of a pack being made (uf::pack::collect), written into as packed
 	const uf::stl::string into = exporter.into;
 	const bool packed = into.empty() && exporter.pack;
 	const bool collected = packed || !into.empty();
-	if ( !into.empty() ) directory = uf::io::normalize( into + "/" + uf::io::basename( filename ) + "/" );
+	if ( !into.empty() ) directory = into.ends_with( "/" ) ? into : into + "/";
 	std::shared_ptr<uf::pack::Collector> collector;
 	size_t collecting = 0;
 	if ( packed ) {
@@ -263,7 +264,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	settings.quantize = exporter.quantize;
 	settings.precision = exporter.precision;
 	settings.combined = exporter.combined;
-	settings.filename = directory + "/graph.json";
+	settings.filename = uf::io::normalize( directory + "/graph.json" );
 	// whose variants it has: the Dreamcast's (images, sounds) unless only the PC's; an image's own unless only the Dreamcast's (where it has one)
 	const bool dreamcastVariants = exporter.target != "pc";
 	const bool ownImages = exporter.target != "dreamcast";
@@ -275,8 +276,9 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		settings.combined = false;
 	}
 
-	const bool materialsApart = exporter.materials == "apart";
-	const uf::stl::string materialsRoot = exporter.materialsRoot;
+	const bool materialsApart = !exporter.everything;
+	const uf::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
+	const uf::stl::string materialsRoot = shared + "materials/";
 	// where a material is written apart: its name as a path (a Source material's is one; a glTF model's under the model's name), a pack
 	const uf::stl::string keyPrefix = !graph.settings.key.empty() ? graph.settings.key + ":" : uf::stl::string();
 	auto materialPathOf = [&]( const uf::stl::string& name ) {
@@ -319,9 +321,8 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		::leaveOutNothing( written );
 		uf::graph::saveMade( graph.made, written );
 	}
-	// the waves of its surfaces' sounds (its importer's: what a material plays when it is walked on or hit): one from a game's archives goes into the
-	// export (sounds/, beside its graph, read by its place there: uf::graph::process) with what the Dreamcast reads of it (.adp) when this can make one;
-	// one under data/ (the engine's own) is everywhere already
+	// its surfaces' sounds from a game's archives: into the export (sounds/ beside its graph), or data/sounds/ when not everything is packed; with
+	// their .adp where one can be made. One under data/ is referred to as it is
 	if ( serializer["metadata"].contains( "sounds" ) && ext::json::isObject( serializer["metadata"]["sounds"] ) ) {
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> copied; // where it was, where it is
 		ext::json::forEach( serializer["metadata"]["sounds"], [&]( const uf::stl::string&, ext::json::Value& events ) {
@@ -331,21 +332,20 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 					if ( from.find( "://" ) == uf::stl::string::npos || !uf::vfs::layoutOf( from ).empty() ) return;
 					auto it = copied.find( from );
 					if ( it == copied.end() ) {
-						uf::stl::string prefix, path;
-						uf::io::splitUri( from, prefix, path );
-						if ( path.starts_with( "sound/" ) ) path = path.substr( 6 );
-						const uf::stl::string to = "sounds/" + path;
+						const auto layout = uf::asset::exportLayoutOf( from ); // (sounds/<its path>)
+						const uf::stl::string to = exporter.everything ? layout : shared + layout;
+						const uf::stl::string at = exporter.everything ? directory + "/" + to : to;
 						uf::stl::vector<uint8_t> bytes;
 						if ( !uf::vfs::read( from, bytes ) ) {
 							UF_MSG_WARNING( "{}: {} is not there, its sound is not in the export", graph.name, from );
 							it = copied.emplace( from, from ).first;
 						} else {
-							uf::io::write( directory + "/" + to, bytes.data(), bytes.size() );
+							uf::io::write( at, bytes.data(), bytes.size() );
 						#if UF_USE_ADP_ENCODER
 							pod::PCM pcm;
 							if ( dreamcastVariants && uf::audio::decode( from, pcm ) ) {
 								const auto adp = uf::audio::encode( "adp", pcm );
-								if ( !adp.empty() ) uf::io::write( directory + "/" + uf::io::replace_extension( to, "adp" ), adp.data(), adp.size() );
+								if ( !adp.empty() ) uf::io::write( uf::io::replace_extension( at, "adp" ), adp.data(), adp.size() );
 							}
 						#endif
 							it = copied.emplace( from, to ).first;
@@ -413,8 +413,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			serializer["materials"]["length"] = length;
 		}
 
-		// exporter.materials "apart": each material is written as an asset of its own (under `materials root`, tex:// unless said), which the graph
-		// refers to by its path (and keeps a copy of, read when that is not there); "inside" (the default): only the graph has them
+		// not everything packed: each material an asset of its own under `shared`, referred to by its path (the graph keeps a copy, read when that is not there)
 		if ( materialsApart ) {
 			auto& paths = serializer["materials"]["paths"];
 			for ( size_t i = 0; i < graph.materials.size(); ++i ) {
@@ -778,19 +777,29 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 	uf::thread::execute( tasks );
 
-	if ( !settings.combined ) target = directory + "/graph.json";
+	if ( !settings.combined ) target = uf::io::normalize( directory + "/graph.json" );
 	if ( collected ) {
-		ext::json::EncodingSettings binary;
-		binary.encoding = "msgpack";
-		serializer.writeToFile( target, binary );
+		// (in a pack: its bytes, graph.native as graph.json; what has no place in them said)
+		uf::stl::vector<uint8_t> bytes;
+		uf::stl::vector<uf::stl::string> unsaid;
+		const bool native = uf::graph::toNative( serializer, bytes, &unsaid );
+		for ( const auto& key : unsaid ) UF_MSG_WARNING( "{}: {}", filename, key );
+		if ( native ) uf::io::write( uf::io::replace_extension( target, "native" ), bytes.data(), bytes.size() );
+		else {
+			UF_MSG_ERROR( "{}: its description is not all of what its bytes hold: written as msgpack", filename );
+			ext::json::EncodingSettings binary;
+			binary.encoding = "msgpack";
+			serializer.writeToFile( target, binary );
+		}
 	} else serializer.writeToFile( target );
 
 	if ( packed ) {
-		uf::Serializer manifest;
-		manifest["name"] = uf::io::basename( filename );
-		manifest["root"] = "graph.json";
-		const uf::stl::string text = manifest.serialize();
-		collector->writer.put( "pack.json", text.data(), text.size(), uf::pack::Format::JSON );
+		uf::pack::Manifest manifest;
+		manifest.name = uf::io::basename( filename );
+		manifest.kind = "model";
+		manifest.root = "graph.json";
+		const auto bytes = uf::pack::bytesOf( manifest );
+		collector->writer.put( "pack.json", bytes.data(), bytes.size(), uf::pack::Format::NATIVE );
 		uf::vfs::unmount( collecting );
 
 		const auto file = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename( filename ) + ".pack" );

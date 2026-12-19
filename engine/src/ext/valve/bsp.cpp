@@ -33,8 +33,8 @@ namespace {
 		static const uf::property::Table& properties() {
 			using Self = ValveSettings;
 			static const auto table = uf::property::table<Self>( "valve", {
-				UF_PROPERTY( water, "water.shader", "the fragment shader a map's water is drawn with" ),
-				UF_PROPERTY( envmap, "envmap", "a reflective material (its $envmap) made glossier: { roughness, metallic, shaders (none: vertexlitgeneric's) } (none: not)" ),
+				UF_PROPERTY( water, "water.shader", "water fragment shader" ),
+				UF_PROPERTY( envmap, "envmap", "$envmap gloss: { roughness, metallic, shaders }; none = off" ),
 			} );
 			return table;
 		}

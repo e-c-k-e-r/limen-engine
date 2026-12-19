@@ -49,7 +49,7 @@ void ext::SkyCameraBehavior::destroy( uf::Object& self ) {
 const uf::property::Table& ext::SkyCameraBehavior::Metadata::properties() {
 	using Self = ext::SkyCameraBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "skyCamera", {
-		UF_PROPERTY( scale, "skyCamera.scale", "how much smaller the sky's room is than the world (its camera moves by the eye's place over it)" ).min( 0.001 ),
+		UF_PROPERTY( scale, "skyCamera.scale", "sky room scale vs the world" ).min( 0.001 ),
 	} );
 	return table;
 }

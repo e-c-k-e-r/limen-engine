@@ -354,10 +354,10 @@ void ext::NavBehavior::destroy( uf::Object& self ){
 const uf::property::Table& ext::NavBehavior::Metadata::properties() {
 	using Self = ext::NavBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "nav", {
-		UF_PROPERTY( settings.file, "nav.file", "the file its mesh is read from (none: what its graph says)" ).effects( MESH ),
-		UF_PROPERTY( settings.radius, "nav.radius", "how far from a corner a way keeps, metres" ).min( 0 ),
-		UF_PROPERTY( settings.debug.draw, "nav.debug.draw", "its mesh is drawn" ),
-		UF_PROPERTY( settings.debug.range, "nav.debug.range", "how far about the controller its mesh is drawn, metres" ).min( 0 ),
+		UF_PROPERTY( settings.file, "nav.file", "nav mesh file; none = graph's" ).effects( MESH ),
+		UF_PROPERTY( settings.radius, "nav.radius", "corner clearance, metres" ).min( 0 ),
+		UF_PROPERTY( settings.debug.draw, "nav.debug.draw", "draw the mesh" ),
+		UF_PROPERTY( settings.debug.range, "nav.debug.range", "debug draw range, metres" ).min( 0 ),
 	} );
 	return table;
 }

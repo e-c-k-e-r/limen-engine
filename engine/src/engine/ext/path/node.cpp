@@ -104,17 +104,17 @@ void ext::PathNodeBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::PathNodeBehavior::Metadata::properties() {
 	using Self = ext::PathNodeBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "pathNode", {
-		UF_PROPERTY( next, "pathNode.next", "the relation of its link to the next node" ),
-		UF_PROPERTY( alternate, "pathNode.alternate", "the relation of its link to its alternate" ),
-		UF_PROPERTY( speed, "pathNode.speed", "metres a second from here on (0: none said)" ).min( 0 ),
-		UF_PROPERTY( wait, "pathNode.wait", "seconds a follower that waits at its nodes waits here (less than 0: until it is told to go on)" ),
-		UF_PROPERTY( stop, "pathNode.stop", "a follower stops here until it is told to go on" ),
-		UF_PROPERTY( disabled, "pathNode.disabled", "it is the end of the line" ),
-		UF_PROPERTY( alternateTaken, "pathNode.alternateTaken", "its alternate is the way on" ),
-		UF_PROPERTY( reverseBranch, "pathNode.reverseBranch", "its alternate is the way back, not on" ),
-		UF_PROPERTY( stopControl, "pathNode.stopControl", "a train that passes it goes at its nodes' speeds from then on" ),
-		UF_PROPERTY( teleport, "pathNode.teleport", "a follower that comes to the node before it is put on it" ),
-		UF_PROPERTY( facing, "pathNode.facing", "the way a follower that faces its nodes faces here (none: along its path)" ),
+		UF_PROPERTY( next, "pathNode.next", "link relation to the next node" ),
+		UF_PROPERTY( alternate, "pathNode.alternate", "link relation to the alternate" ),
+		UF_PROPERTY( speed, "pathNode.speed", "speed from here, m/s; 0 = unchanged" ).min( 0 ),
+		UF_PROPERTY( wait, "pathNode.wait", "wait here, seconds; < 0 = until told" ),
+		UF_PROPERTY( stop, "pathNode.stop", "stop here until told" ),
+		UF_PROPERTY( disabled, "pathNode.disabled", "end of the line" ),
+		UF_PROPERTY( alternateTaken, "pathNode.alternateTaken", "take the alternate" ),
+		UF_PROPERTY( reverseBranch, "pathNode.reverseBranch", "alternate is the way back" ),
+		UF_PROPERTY( stopControl, "pathNode.stopControl", "trains use node speeds after this" ),
+		UF_PROPERTY( teleport, "pathNode.teleport", "teleport here from the previous node" ),
+		UF_PROPERTY( facing, "pathNode.facing", "facing here; none = along the path" ),
 	} );
 	return table;
 }

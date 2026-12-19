@@ -155,7 +155,7 @@ uf::stl::string uf::Object::resolveURI( const uf::stl::string& filename, const u
 }
 
 uf::asset::Payload uf::Object::resolveToPayload( const uf::stl::string& filename, const uf::stl::string& mime ) {
-	auto payload = uf::asset::resolveToPayload( uf::asset::readable( this->resolveURI( filename ), this->getComponent<uf::ObjectBehavior::Metadata>().system.root ), mime );
+	auto payload = uf::asset::resolveToPayload( uf::asset::readable( this->resolveURI( filename ) ), mime );
 	payload.uri = filename;
 	payload.object = this->resolvable<>();
 	return payload;

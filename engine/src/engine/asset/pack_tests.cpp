@@ -1,5 +1,6 @@
 // Packs (`test Pack`): what is added is read back as it was, alone and mounted as the folder it was made of
 #include <uf/engine/asset/pack.h>
+#include <uf/engine/description/description.h>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/io/file.h>
 #include <uf/utils/io/vfs.h>
@@ -277,6 +278,79 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
 })
 
+// a pack's manifest is its struct: bytes in a pack, JSON in a folder, read back as it was; an older JSON's (a square's size as one number, slots by name) read too
+TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
+	uf::pack::Manifest manifest;
+	manifest.name = "office"; manifest.kind = "scene"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
+	manifest.dtex = { "albedo:RGB565" };
+	const uf::stl::string file = "user://tmp/manifest_test.pack";
+	uf::pack::Writer writer;
+	writer.add( "pack.json", uf::pack::bytesOf( manifest ), uf::pack::Format::NATIVE );
+	EXPECT_TRUE( writer.write( file ) );
+	uf::pack::Manifest read;
+	EXPECT_TRUE( uf::pack::manifestOf( file, read ) );
+	EXPECT_TRUE( read.name == "office" && read.kind == "scene" && read.scene == "scene.json" && read.root == "graph.json" );
+	EXPECT_TRUE( read.size.x == 2 && read.size.y == 3 && read.dtex.size() == 1 && read.dtex[0] == "albedo:RGB565" );
+	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
+	const uf::stl::string folder = "user://tmp/manifest_test";
+	uf::io::mkdir( folder );
+	const auto text = uf::pack::jsonOf( manifest );
+	uf::io::write( folder + "/pack.json", text.data(), text.size() );
+	uf::pack::Manifest unpacked;
+	EXPECT_TRUE( uf::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" && unpacked.size.y == 3 );
+	const uf::stl::string older = R"({ "root": "material.bin", "kind": "material", "size": 2, "slots": { "albedo": { "dtex": "ARGB4444" } } })";
+	uf::io::write( folder + "/pack.json", older.data(), older.size() );
+	EXPECT_TRUE( uf::pack::manifestOf( folder, unpacked ) && unpacked.size.x == 2 && unpacked.size.y == 2 && unpacked.dtex.size() == 1 && unpacked.dtex[0] == "albedo:ARGB4444" );
+	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
+})
+// a pack unpacks into the folder it was (its descriptions and manifest as JSON, what is beside a description said from there), and that folder packs
+// back into the same bytes for them
+TEST(Pack_APackUnpacksIntoItsFolderAndPacksBack, {
+	const uf::stl::string file = "user://tmp/unpack_test.pack", folder = "user://tmp/unpack_test";
+	ext::json::Value scene;
+	ext::json::decode( scene, uf::stl::string( R"({ "name": "Unpacked", "assets": [ "./thing.lua" ] })" ) );
+	const auto described = uf::description::streamOf( scene, file + "/scene.json" );
+	uf::pack::Manifest manifest;
+	manifest.kind = "scene"; manifest.scene = "scene.json";
+	uf::pack::Writer writer;
+	writer.add( "scene.json", described, uf::pack::Format::NATIVE );
+	writer.add( "thing.lua", bytesOf( "return 1" ) );
+	writer.add( "pack.json", uf::pack::bytesOf( manifest ), uf::pack::Format::NATIVE );
+	EXPECT_TRUE( writer.write( file ) );
+	EXPECT_EQ( uf::pack::unpack( file, folder ), (size_t) 3 );
+	uf::Serializer json;
+	EXPECT_TRUE( json.readFromFile( folder + "/scene.json" ) );
+	EXPECT_TRUE( json["assets"].size() == 1 && ( json["assets"][0].is<uf::stl::string>() ? json["assets"][0].as<uf::stl::string>() : json["assets"][0]["filename"].as<uf::stl::string>( "" ) ) == "./thing.lua" );
+	uf::pack::Manifest unpacked;
+	EXPECT_TRUE( uf::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" );
+	uf::pack::Writer again;
+	EXPECT_EQ( again.addFolder( folder ), (size_t) 3 );
+	const auto bytes = again.write();
+	uf::pack::Reader reader;
+	EXPECT_TRUE( reader.open( bytes.data(), bytes.size() ) );
+	const auto* entry = reader.find( "scene.json" );
+	EXPECT_TRUE( entry && entry->format == uf::pack::Format::NATIVE );
+	uf::stl::vector<uint8_t> read;
+	if ( entry ) EXPECT_TRUE( reader.read( *entry, read ) && read == uf::description::streamOf( scene, folder + "/scene.json" ) );
+	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
+	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
+})
+// a model's export is beside it under data/ (its extension .pack, or a folder of its name); one from a mount is at its path there as data/ lays it out,
+// under scenes/ where that is none of data/'s; one of an export is that export
+TEST(Pack_AnExportIsBesideItsSourceOrUnderScenesByItsPathInItsMount, {
+	EXPECT_TRUE( uf::asset::exportOf( "scene://sourceengine/maps/cs_office.bsp" ) == "scene://sourceengine/maps/cs_office.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "scene://sourceengine/maps/cs_office.bsp", false ) == "scene://sourceengine/maps/cs_office/graph.json" );
+	EXPECT_TRUE( uf::asset::exportOf( "scene://dark/mis/medsci1.mis" ) == "scene://dark/mis/medsci1.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "scene://dev.glb" ) == "scene://dev.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "valve://maps/cs_office.bsp" ) == "scene://maps/cs_office.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "valve://maps/cs_office.bsp", false ) == "scene://maps/cs_office/graph.json" );
+	EXPECT_TRUE( uf::asset::exportOf( "game://Data/MEDSCI1.mis" ) == "scene://Data/MEDSCI1.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "valve://models/props/chair.mdl" ) == "mdl://props/chair.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "valve://sound/doors/default_move.wav" ) == "snd://doors/default_move.wav" );
+	EXPECT_TRUE( uf::asset::exportLayoutOf( "valve://maps/cs_office.bsp", false ) == "scenes/maps/cs_office/graph.json" );
+	EXPECT_TRUE( uf::asset::exportOf( "scene://sourceengine/maps/cs_office/graph.json" ) == "scene://sourceengine/maps/cs_office.pack" );
+	EXPECT_TRUE( uf::asset::exportOf( "scene://sourceengine/maps/cs_office.pack/graph.json", false ) == "scene://sourceengine/maps/cs_office/graph.json" );
+})
 // a scene of one file: laid out as data/ is, mounted over it, read by the names its folder had (a folder's path joined to a name too), its model's export
 // read for its source, and written again in place, what its mounts read then the new one
 TEST(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, {

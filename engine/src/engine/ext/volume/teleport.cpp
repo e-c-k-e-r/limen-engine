@@ -113,10 +113,10 @@ void ext::TeleportBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::TeleportBehavior::Metadata::properties() {
 	using Self = ext::TeleportBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "teleport", {
-		UF_PROPERTY( destination, "teleport.destination", "where it moves them: a target (a name, #id, a class; none: where it is)" ),
-		UF_PROPERTY( landmark, "teleport.landmark", "a target: what it moves keeps where it was from it (and its facing)" ),
-		UF_PROPERTY( who, "teleport.who", "what it moves: what comes into its trigger, what began what it is told, the player, what its signal links point at" ).named( { { "touchers", 0 }, { "activator", 1 }, { "player", 2 }, { "linked", 3 } } ),
-		UF_PROPERTY( orient, "teleport.orient", "what it moves faces as its destination does (not with a landmark)" ),
+		UF_PROPERTY( destination, "teleport.destination", "target (name, #id, class); none = itself" ),
+		UF_PROPERTY( landmark, "teleport.landmark", "landmark: keep offset and facing from it" ),
+		UF_PROPERTY( who, "teleport.who", "who: touchers, activator, player, or linked" ).named( { { "touchers", 0 }, { "activator", 1 }, { "player", 2 }, { "linked", 3 } } ),
+		UF_PROPERTY( orient, "teleport.orient", "face as the destination (not with a landmark)" ),
 	} );
 	return table;
 }

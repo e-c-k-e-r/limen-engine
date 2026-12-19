@@ -449,6 +449,14 @@ namespace uf {
 		// what its importer made, as a description says it (an export's), and written into one (an export's): the same keys, read back the same
 		void UF_API loadMade( pod::Graph::Made&, const ext::json::Value& description );
 		void UF_API saveMade( const pod::Graph::Made&, ext::json::Value& description );
+		void UF_API packMade( const pod::Graph::Made&, uf::stl::writer& );
+		bool UF_API unpackMade( pod::Graph::Made&, uf::stl::reader& );
+		// a saved graph's description (graph.json) as bytes and back: its tables' fields in order, its metadata as what its importer made and its
+		// description's values, its nodes' as their descriptions' bytes; false (what it says that has no place in them in `unsaid`) where it can't be
+		bool UF_API toNative( const ext::json::Value& graph, uf::stl::vector<uint8_t>& out, uf::stl::vector<uf::stl::string>* unsaid = NULL );
+		bool UF_API fromNative( const uf::stl::vector<uint8_t>& bytes, ext::json::Value& graph );
+		// a saved graph's description read from its file, whichever form it is in
+		bool UF_API readDescription( const uf::stl::string& filename, ext::json::Value& graph );
 		// (read from its description, which is left without them)
 		void UF_API loadMade( pod::Graph& );
 		// a schema's or a query's tags ("Event StateChange, DoorType Metal"): each a key and a value ("": the key alone), lowercased
@@ -576,9 +584,9 @@ namespace uf {
 		uf::stl::vector<uf::stl::string> UF_API sourcesOf( uf::Object& entity );
 		// what it reads as exported already: its assets that are a graph's export (a folder's graph, `<name>/graph.json`, or a pack, `<name>.pack`)
 		uf::stl::vector<uf::stl::string> UF_API exportsOf( uf::Object& entity );
-		// a graph read again from its source into one of its own (nothing of the scene's touched) and exported, with `exporter` over its metadata's;
-		// one from a game's archives is written under `archives` (they are not written to); what was written, "" when nothing was
-		uf::stl::string UF_API exportFrom( const uf::stl::string& source, const ext::json::Value& metadata, const ext::json::Value& exporter, const uf::stl::string& archives );
+		// a graph read again from its source into one of its own and exported (where uf::asset::exportOf says, unless `exporter.path` or `exporter.into` does)
+		// what was written, "" when nothing was
+		uf::stl::string UF_API exportFrom( const uf::stl::string& source, const ext::json::Value& metadata, const ext::json::Value& exporter );
 		bool UF_API followAmbient( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f& at, bool& valid, pod::Instance::Object& object, float step = 0.5f );
 		// probes from what baked lightmaps say of the surfaces (Dark's way, by cell and by side): a surface's light half a metre off it, in the cell of the
 		// probe grid that is in, on the sides of the cube that face it; a side nothing faced has the cell's mean

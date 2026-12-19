@@ -231,33 +231,34 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 
 	uf::stl::string filename = _filename;
 	if ( _filename == "" ) filename = FMT_FORMAT("/{}/scene.json", uf::string::lowercase(name));
-	// a scene of one file (scenes/<name>.pack): laid out as data/ is, mounted over it while the scene is, the scene the file its manifest names
+	// a scene's pack (a map's export, scene://<name>.pack): its manifest's `scene` read in it, what it has laid out as data/ is mounted over it while it is
 	std::shared_ptr<uf::pack::Reader> pack;
 	uf::stl::string packFile;
 	uf::stl::vector<size_t> packed;
 	if ( _filename == "" && uf::string::lowercase( uf::io::extension( name, -1 ) ) == "pack" ) {
-		packFile = uf::io::normalize( "scene://" + name );
+		packFile = uf::io::normalize( name.find( "://" ) != uf::stl::string::npos ? name : "scene://" + name );
 		pack = std::make_shared<uf::pack::Reader>();
-		uf::Serializer manifest;
-		uf::stl::vector<uint8_t> bytes;
-		const auto* entry = pack->open( packFile ) ? pack->find( "pack.json" ) : NULL;
-		if ( entry && pack->read( *entry, bytes ) ) manifest.deserialize( bytes );
-		const auto root = manifest["root"].as<uf::stl::string>( "" );
-		if ( root.empty() ) {
-			UF_MSG_ERROR( "{} is not a scene's file: {}", packFile, pack->why.empty() ? uf::stl::string( "its manifest names no scene" ) : pack->why );
+		uf::pack::Manifest manifest;
+		if ( pack->open( packFile ) ) uf::pack::manifestOf( packFile, manifest );
+		const auto file = manifest.scene;
+		if ( file.empty() ) {
+			UF_MSG_ERROR( "{} is not a scene: {}", packFile, pack->why.empty() ? uf::stl::string( "its manifest names none" ) : pack->why );
 			pack = NULL;
 		} else {
 			for ( const auto& mounted : uf::pack::mountRoot( pack, 200 ) ) packed.emplace_back( mounted.hash );
-			filename = uf::vfs::uriOf( root );
+			filename = packFile + "/" + file;
 		}
+	} else if ( uf::pack::Manifest manifest; uf::pack::manifestOf( uf::io::directory( filename ), manifest ) && !manifest.scene.empty() ) {
+		// (a pack unpacked: what it has laid out as data/ is, mounted as the pack's is)
+		for ( const auto& mounted : uf::vfs::mountRoot( uf::io::directory( filename ), 200 ) ) packed.emplace_back( mounted.hash );
 	}
 	scene->load(filename);
 
 	auto& metadata = scene->getComponent<uf::SceneBehavior::Metadata>();
 	auto& metadataObject = scene->getComponent<uf::ObjectBehavior::Metadata>();
 	if ( pack ) {
-		// (what has no scheme is read from the scene's folder: its own in the file)
-		packed.emplace_back( uf::vfs::mount( uf::pack::mount( "://", pack, uf::vfs::layoutOf( metadataObject.system.root ), 200 ) ).hash );
+		// (what has no scheme is read from the scene's folder: the pack)
+		packed.emplace_back( uf::vfs::mount( uf::pack::mount( "://", pack, "", 200 ) ).hash );
 		metadata.mount.pack = packFile;
 		metadata.mount.packed = packed;
 		metadata.mount.hash = 0;
@@ -265,6 +266,7 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 		auto mountUri = FMT_FORMAT("://{}", uf::vfs::resolveBase( metadataObject.system.root ) );
 		auto mount = uf::vfs::mount( uf::vfs::createDiskMount( mountUri, 200 ) );
 		metadata.mount.hash = mount.hash;
+		metadata.mount.packed = packed;
 	}
 
 	scene->getComponent<uf::SceneBehavior::Metadata>().name = name;

@@ -68,8 +68,8 @@ void ext::HealthBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::HealthBehavior::Metadata::properties() {
 	using Self = ext::HealthBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "health", {
-		UF_PROPERTY( health, "health.health", "what it has (none to begin with: it cannot be hurt)" ).min( 0 ),
-		UF_PROPERTY( max, "health.max", "the most it has (0: what it starts with)" ).min( 0 ).derive(),
+		UF_PROPERTY( health, "health.health", "health; 0 at start = invulnerable" ).min( 0 ),
+		UF_PROPERTY( max, "health.max", "max health; 0 = starting health" ).min( 0 ).derive(),
 	} );
 	return table;
 }

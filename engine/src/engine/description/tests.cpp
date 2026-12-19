@@ -35,6 +35,18 @@ namespace {
 	}
 }
 
+// a description's bytes say what is under its file's folder from there: read as another file (a pack's entry), they name what is beside that
+TEST(Description_ItsBytesReadTheSameWhereverTheyAre, {
+	const auto json = parsed( R"({ "name": "Moved", "assets": [ "./model.glb", "mdl://shared/thing.glb" ] })" );
+	const auto bytes = uf::description::streamOf( json, "data://scenes/a/scene.json" );
+	const auto moved = uf::description::fromStream( bytes, nullptr, "scene://b.pack/scene.json" );
+	EXPECT_EQ( moved.assets.size(), (size_t) 2 );
+	if ( moved.assets.size() == 2 ) {
+		EXPECT_TRUE( moved.assets[0].uri == "scene://b.pack/model.glb" );
+		EXPECT_TRUE( moved.assets[1].uri == "mdl://shared/thing.glb" );
+	}
+	EXPECT_TRUE( moved.source == "scene://b.pack/scene.json" );
+})
 // what a file says, its bytes and what code says of it are one description, the same bytes (`test Description`)
 TEST(Description_JsonStreamAndCodeMakeTheSameBytes, {
 	const auto json = parsed( R"({ "name": "Lamp", "type": "Object", "behaviors": [ "LightBehavior" ], "transform": { "position": [ 1, 2, 3 ] },
@@ -197,7 +209,7 @@ TEST(Description_EveryShippedFileBuilds, {
 			for ( const auto& message : report.messages ) UF_EXPECT_( false, "EXPECT", "{}: {}", uri, message );
 			for ( const auto& key : report.unclaimed ) UF_EXPECT_( false, "EXPECT", "{}: {} has no owner", uri, key );
 			const auto bytes = uf::description::toStream( *d );
-			const auto streamed = uf::description::fromStream( bytes );
+			const auto streamed = uf::description::fromStream( bytes, nullptr, d->source );
 			UF_EXPECT_( uf::description::toStream( streamed ) == bytes, "EXPECT", "{}: its bytes read back as another", uri );
 			auto again = uf::description::fromJson( uf::description::toJson( *d ), d->source );
 			again.source = d->source;

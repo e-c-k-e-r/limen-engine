@@ -415,11 +415,11 @@ namespace {
 const uf::property::Table& uf::io::Links::properties() {
 	using Self = uf::io::Links;
 	static const auto table = uf::property::table<Self>( "io", {
-		UF_PROPERTY( name, "io.name", "what a link's target calls it (others may be called it too: a group)" ),
-		UF_PROPERTY( links, "io.links", "what it is linked to: along a relation (an output, a flavour), to a target (a name, a class, #an ID, !self, !activator, !caller, !player), what it delivers" ),
-		UF_PROPERTY( signals, "io.signals", "the relations its TurnOn and TurnOff go along (Dark's SwitchLink, ControlDevice)" ),
-		UF_PROPERTY( kind, "io.kind", "its class: what a target names when no name is it (Source's classname, Dark's archetype; not said: its name)" ),
-		UF_PROPERTY( from, "io.from", "what links to it that its map says, from what may not be here (Dark's incoming links: their target is the source's ID)" ),
+		UF_PROPERTY( name, "io.name", "target name (shared = a group)" ),
+		UF_PROPERTY( links, "io.links", "links: relation, target (name, class, #id, !self, !activator, !caller, !player), payload" ),
+		UF_PROPERTY( signals, "io.signals", "TurnOn/TurnOff relations (Dark's SwitchLink, ControlDevice)" ),
+		UF_PROPERTY( kind, "io.kind", "class for targeting (classname, archetype); unset = name" ),
+		UF_PROPERTY( from, "io.from", "incoming links from the map (Dark)" ),
 	} );
 	return table;
 }

@@ -316,28 +316,28 @@ void ext::AudioEmitterBehavior::destroy( uf::Object& self ){
 const uf::property::Table& ext::AudioEmitterBehavior::Metadata::properties() {
 	using Self = ext::AudioEmitterBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "audio", {
-		UF_PROPERTY( audio.volume, "audio.volume", "how loud a sound it emits is: a number, or a volume's name (sfx, bgm, voice)" ),
-		UF_PROPERTY( audio.gain, "audio.gain", "what its volume is multiplied by" ),
-		UF_PROPERTY( audio.pitch, "audio.pitch", "its pitch (null: the source's own)" ),
-		UF_PROPERTY( audio.rolloffFactor, "audio.rolloffFactor", "how fast it fades with distance (null: the source's own)" ),
-		UF_PROPERTY( audio.maxDistance, "audio.maxDistance", "past this it is not heard, metres (null: the source's own)" ),
-		UF_PROPERTY( audio.referenceDistance, "audio.referenceDistance", "within this it is heard whole, metres (null: the source's own)" ),
-		UF_PROPERTY( audio.loop, "audio.loop", "it loops (null: as the emit asks)" ),
-		UF_PROPERTY( audio.spatial, "audio.spatial", "it is heard from where it is (null: the source's own, a waveform's is)" ),
-		UF_PROPERTY( audio.unique, "audio.unique", "a file is played by one source: again, not over itself" ),
-		UF_PROPERTY( audio.streamed, "audio.streamed", "it is streamed (not read: what it emits is read whole)" ),
-		UF_PROPERTY( audio.epsilon, "audio.epsilon", "a track is over this many seconds before its end" ).min( 0 ),
-		UF_PROPERTY( bgm.tracks, "bgm.tracks", "the music it may play, by file: intro (played first), epsilon, fade (seconds in and out, or true: its epsilon)" ).effects( TRACKS ),
-		UF_PROPERTY( bgm.load, "bgm.load", "the track it plays (none: one of its tracks)" ).effects( PLAY ),
+		UF_PROPERTY( audio.volume, "audio.volume", "volume: a number or a mix (sfx, bgm, voice)" ),
+		UF_PROPERTY( audio.gain, "audio.gain", "volume multiplier" ),
+		UF_PROPERTY( audio.pitch, "audio.pitch", "pitch; null = source's" ),
+		UF_PROPERTY( audio.rolloffFactor, "audio.rolloffFactor", "distance rolloff; null = source's" ),
+		UF_PROPERTY( audio.maxDistance, "audio.maxDistance", "max audible distance, metres; null = source's" ),
+		UF_PROPERTY( audio.referenceDistance, "audio.referenceDistance", "full-volume distance, metres; null = source's" ),
+		UF_PROPERTY( audio.loop, "audio.loop", "loop; null = as emitted" ),
+		UF_PROPERTY( audio.spatial, "audio.spatial", "positional; null = source's" ),
+		UF_PROPERTY( audio.unique, "audio.unique", "one source per file (restarts, no overlap)" ),
+		UF_PROPERTY( audio.streamed, "audio.streamed", "stream (else read whole)" ),
+		UF_PROPERTY( audio.epsilon, "audio.epsilon", "end tracks this many seconds early" ).min( 0 ),
+		UF_PROPERTY( bgm.tracks, "bgm.tracks", "music by file: intro, epsilon, fade (seconds; true = epsilon)" ).effects( TRACKS ),
+		UF_PROPERTY( bgm.load, "bgm.load", "track to play; none = one of its tracks" ).effects( PLAY ),
 	} );
 	return table;
 }
 const uf::property::Table& ext::AudioEmitterBehavior::Metadata::Track::properties() {
 	using Self = ext::AudioEmitterBehavior::Metadata::Track;
 	static const auto table = uf::property::table<Self>( "track", {
-		UF_PROPERTY( intro, "intro", "what is played first" ),
-		UF_PROPERTY( epsilon, "epsilon", "it is over this many seconds before its end" ).min( 0 ),
-		UF_PROPERTY( fade, "fade", "seconds it fades in, and out" ),
+		UF_PROPERTY( intro, "intro", "played first" ),
+		UF_PROPERTY( epsilon, "epsilon", "end this many seconds early" ).min( 0 ),
+		UF_PROPERTY( fade, "fade", "fade in and out, seconds" ),
 	} );
 	return table;
 }
@@ -393,18 +393,18 @@ void ext::AudioEmitterBehavior::Metadata::loaded() {
 const uf::property::Table& ext::AudioEmitterBehavior::Emit::properties() {
 	using Self = ext::AudioEmitterBehavior::Emit;
 	static const auto table = uf::property::table<Self>( "emit", {
-		UF_PROPERTY( filename, "filename", "its file" ),
-		UF_PROPERTY( volume, "volume", "how loud: a number, or a mix's (sfx, bgm, voice)" ),
-		UF_PROPERTY( pitch, "pitch", "how high" ),
-		UF_PROPERTY( gain, "gain", "how loud, times its volume" ),
-		UF_PROPERTY( rolloffFactor, "rolloffFactor", "how fast it fades with distance" ),
-		UF_PROPERTY( maxDistance, "maxDistance", "where it is heard no more, metres" ),
-		UF_PROPERTY( referenceDistance, "referenceDistance", "where it starts to fade, metres" ),
-		UF_PROPERTY( loop, "loop", "it plays again and again" ),
-		UF_PROPERTY( wantsLoop, "wants loop", "it loops if its file says it loops" ),
-		UF_PROPERTY( spatial, "spatial", "it is heard from where its emitter is" ),
-		UF_PROPERTY( unique, "unique", "one of its file plays at a time" ),
-		UF_PROPERTY( streamed, "streamed", "it is read as it plays" ),
+		UF_PROPERTY( filename, "filename", "file" ),
+		UF_PROPERTY( volume, "volume", "volume: a number or a mix (sfx, bgm, voice)" ),
+		UF_PROPERTY( pitch, "pitch", "pitch" ),
+		UF_PROPERTY( gain, "gain", "volume multiplier" ),
+		UF_PROPERTY( rolloffFactor, "rolloffFactor", "distance rolloff" ),
+		UF_PROPERTY( maxDistance, "maxDistance", "max audible distance, metres" ),
+		UF_PROPERTY( referenceDistance, "referenceDistance", "fade start distance, metres" ),
+		UF_PROPERTY( loop, "loop", "loop" ),
+		UF_PROPERTY( wantsLoop, "wants loop", "loop if the file says so" ),
+		UF_PROPERTY( spatial, "spatial", "positional" ),
+		UF_PROPERTY( unique, "unique", "one at a time per file" ),
+		UF_PROPERTY( streamed, "streamed", "stream" ),
 	} );
 	return table;
 }

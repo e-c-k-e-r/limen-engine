@@ -47,10 +47,10 @@ void ext::TextMessageBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::TextMessageBehavior::Metadata::properties() {
 	using Self = ext::TextMessageBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "textMessage", {
-		UF_PROPERTY( text, "textMessage.text", "what it says" ),
-		UF_PROPERTY( time, "textMessage.time", "seconds it is shown for" ).min( 0 ),
-		UF_PROPERTY( colour, "textMessage.colour", "its colour" ),
-		UF_PROPERTY( use, "textMessage.use", "a use shows it" ),
+		UF_PROPERTY( text, "textMessage.text", "text" ),
+		UF_PROPERTY( time, "textMessage.time", "display time, seconds" ).min( 0 ),
+		UF_PROPERTY( colour, "textMessage.colour", "colour" ),
+		UF_PROPERTY( use, "textMessage.use", "use shows it" ),
 	} );
 	return table;
 }

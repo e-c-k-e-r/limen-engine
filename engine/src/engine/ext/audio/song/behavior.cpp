@@ -132,17 +132,17 @@ void ext::SongBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::SongBehavior::Goto::properties() {
 	using Self = ext::SongBehavior::Goto;
 	static const auto table = uf::property::table<Self>( "goto", {
-		UF_PROPERTY( section, "section", "the section it goes to (its place in its song)" ),
-		UF_PROPERTY( probability, "probability", "its chance, hundredths (added up over its event's)" ).range( 0, 100 ),
+		UF_PROPERTY( section, "section", "target section (index in the song)" ),
+		UF_PROPERTY( probability, "probability", "chance, hundredths (summed per event)" ).range( 0, 100 ),
 	} );
 	return table;
 }
 const uf::property::Table& ext::SongBehavior::Event::properties() {
 	using Self = ext::SongBehavior::Event;
 	static const auto table = uf::property::table<Self>( "event", {
-		UF_PROPERTY( event, "event", "what it is: none a section's end, a theme's (or theme <theme>), begin" ),
+		UF_PROPERTY( event, "event", "none = section end, theme (theme <name>), or begin" ),
 		UF_PROPERTY( flags, "flags", "the game's" ),
-		UF_PROPERTY( gotos, "gotos", "where it goes, by chance" ),
+		UF_PROPERTY( gotos, "gotos", "targets, by chance" ),
 	} );
 	return table;
 }
@@ -151,35 +151,35 @@ const uf::property::Table& ext::SongBehavior::Section::properties() {
 	static const auto table = uf::property::table<Self>( "section", {
 		UF_PROPERTY( id, "id", "the game's" ),
 		UF_PROPERTY( volume, "volume", "the game's (not applied)" ),
-		UF_PROPERTY( loops, "loop_count", "how many times it is played again before its end" ).was( "loopCount" ),
-		UF_PROPERTY( samples, "samples", "its samples (the first is played): songs/<sample>.wav of the game's sounds" ),
-		UF_PROPERTY( events, "events", "what goes on at its events (else its song's)" ),
+		UF_PROPERTY( loops, "loop_count", "repeats before it ends" ).was( "loopCount" ),
+		UF_PROPERTY( samples, "samples", "samples (first played): songs/<sample>.wav" ),
+		UF_PROPERTY( events, "events", "event handlers; else the song's" ),
 	} );
 	return table;
 }
 const uf::property::Table& ext::SongBehavior::Song::properties() {
 	using Self = ext::SongBehavior::Song;
 	static const auto table = uf::property::table<Self>( "song", {
-		UF_PROPERTY( events, "events", "what goes on at an event a section says nothing of" ),
-		UF_PROPERTY( sections, "sections", "its parts, played one after another as their events go" ),
+		UF_PROPERTY( events, "events", "default event handlers" ),
+		UF_PROPERTY( sections, "sections", "sections, played as events go" ),
 	} );
 	return table;
 }
 const uf::property::Table& ext::SongBehavior::Marker::properties() {
 	using Self = ext::SongBehavior::Marker;
 	static const auto table = uf::property::table<Self>( "marker", {
-		UF_PROPERTY( position, "position", "where its place is" ),
-		UF_PROPERTY( radius, "radius", "how far its place reaches, metres" ).min( 0 ),
-		UF_PROPERTY( theme, "theme", "the theme the song goes to as the player comes into it" ),
+		UF_PROPERTY( position, "position", "position" ),
+		UF_PROPERTY( radius, "radius", "radius, metres" ).min( 0 ),
+		UF_PROPERTY( theme, "theme", "theme on player entry" ),
 	} );
 	return table;
 }
 const uf::property::Table& ext::SongBehavior::Metadata::properties() {
 	using Self = ext::SongBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "music", {
-		UF_PROPERTY( song, "music.song", "which of its songs it plays" ),
-		UF_PROPERTY( songs, "music.songs", "its songs, by name: sections (samples, loop counts, events) and events (where they go, by chance)" ),
-		UF_PROPERTY( markers, "music.markers", "the places that change its theme: position, radius, theme" ),
+		UF_PROPERTY( song, "music.song", "song to play" ),
+		UF_PROPERTY( songs, "music.songs", "songs by name: sections and events" ),
+		UF_PROPERTY( markers, "music.markers", "theme markers: position, radius, theme" ),
 	} );
 	return table;
 }

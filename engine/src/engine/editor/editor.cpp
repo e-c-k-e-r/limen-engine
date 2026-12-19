@@ -687,8 +687,8 @@ namespace {
 		static const uf::property::Table& properties() {
 			using Self = EditorSettings;
 			static const auto table = uf::property::table<Self>( "editor", {
-				UF_PROPERTY( add, "add", "what can be added (Shift+A, the bar's Add): each a name and a file imported, or a definition" ),
-				UF_PROPERTY( selection, "selection", "how what is selected is shown: its body and its meshes' boxes, the outline post pass, or both" ).among( { "shape", "outline", "both" } ),
+				UF_PROPERTY( add, "add", "Add menu items: name and file, or definition" ),
+				UF_PROPERTY( selection, "selection", "selection display: shape, outline, or both" ).among( { "shape", "outline", "both" } ),
 			} );
 			return table;
 		}
@@ -1060,6 +1060,7 @@ namespace {
 		return !name.empty() && uf::io::resolveURI( name, uf::io::directory( listing ) ) == file;
 	}
 	ext::json::Value fileJson( const uf::stl::string& file ) {
+		if ( uf::vfs::format( file ) == "native" ) { const auto* d = uf::description::load( file ); return d ? uf::description::toJson( *d ) : ext::json::Value(); } // (a pack's description)
 		uf::stl::vector<uint8_t> bytes;
 		ext::json::Value j;
 		if ( uf::vfs::read( file, bytes ) ) ext::json::decode( j, uf::stl::string( bytes.begin(), bytes.end() ) );
@@ -2886,13 +2887,17 @@ namespace {
 		target.prefix = { "metadata", "graph", "nodes", id };
 		return target;
 	}
-	// the scene's one file, when it was loaded from one (scenes/<name>.pack): what is saved is written into it; "" when its files are its own
+	// the scene's pack, when it was loaded from one: what is saved of its files is written into it; "" when it was not
 	uf::stl::string packOf() {
 		auto& scene = uf::scene::getCurrentScene();
 		return scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().mount.pack : uf::stl::string();
 	}
-	// where a file can be written: the scene's one file (what is laid out as data/ is), else on disk
-	bool writable( const uf::stl::string& file ) { return !::packOf().empty() ? !uf::vfs::layoutOf( file ).empty() : uf::vfs::isPhysical( file ); }
+	// a file's path in the scene's pack ("" when it is not in one)
+	uf::stl::string inPack( const uf::stl::string& file ) {
+		const auto pack = ::packOf();
+		return !pack.empty() && file.starts_with( pack + "/" ) ? file.substr( pack.size() + 1 ) : uf::stl::string();
+	}
+	bool writable( const uf::stl::string& file ) { return !::inPack( file ).empty() || uf::vfs::isPhysical( file ); }
 	// what was changed, written into the files where they say it (their comments and layout kept); what could not be, said. Given `into`, nothing is
 	// written or taken as saved: the files as they would be are put there (an export of the scene)
 	uf::stl::string save( uf::stl::unordered_map<uf::stl::string, uf::stl::string>* into = NULL ) {
@@ -2903,6 +2908,7 @@ namespace {
 		const auto textOf = [&]( const uf::stl::string& file ) -> uf::stl::string* {
 			if ( texts.count( file ) ) return &texts[file];
 			if ( !::writable( file ) ) return NULL;
+			if ( uf::vfs::format( file ) == "native" ) return &( texts[file] = uf::editor::dump( ::fileJson( file ) ) ); // (a pack's description: as its JSON, written back as its bytes)
 			uf::stl::vector<uint8_t> bytes;
 			if ( !uf::vfs::read( file, bytes ) ) return NULL;
 			return &( texts[file] = uf::stl::string( bytes.begin(), bytes.end() ) );
@@ -3121,15 +3127,20 @@ namespace {
 		}
 		const auto pack = ::packOf();
 		bool mapWritten = false;
-		if ( !pack.empty() && !texts.empty() ) {
-			// (a scene of one file: what it is made of is written into it)
-			uf::stl::unordered_map<uf::stl::string, uf::stl::string> laid;
-			for ( auto& [ file, text ] : texts ) laid[uf::vfs::layoutOf( file )] = text;
-			if ( !uf::pack::update( pack, laid ) ) { said.emplace_back( FMT_FORMAT( "{} could not be written", pack ) ); saved.clear(); }
-			else { for ( auto& [ file, text ] : texts ) said.emplace_back( FMT_FORMAT( "wrote {} into {}", file, pack ) ); mapWritten = mapping; }
-		} else for ( auto& [ file, text ] : texts ) {
+		uf::stl::unordered_map<uf::stl::string, uf::pack::Put> packed; // (by its path in the scene's pack; a description as its bytes)
+		for ( auto& [ file, text ] : texts ) {
+			if ( const auto in = ::inPack( file ); !in.empty() ) {
+				ext::json::Value json;
+				if ( uf::vfs::format( file ) == "native" ) packed[in] = { uf::description::streamOf( ext::json::decode( json, text ), file ), uf::pack::Format::NATIVE };
+				else packed[in] = { uf::stl::vector<uint8_t>( text.begin(), text.end() ), uf::pack::nameOf( in ).format };
+				continue;
+			}
 			if ( uf::vfs::write( file, text.data(), text.size() ) != text.size() ) said.emplace_back( FMT_FORMAT( "{} could not be written", file ) );
 			else { said.emplace_back( FMT_FORMAT( "wrote {}", file ) ); if ( mapping && file == ::mapper.file ) mapWritten = true; }
+		}
+		if ( !packed.empty() ) {
+			if ( !uf::pack::update( pack, packed ) ) { said.emplace_back( FMT_FORMAT( "{} could not be written", pack ) ); saved.clear(); }
+			else { for ( auto& [ file, text ] : packed ) said.emplace_back( FMT_FORMAT( "wrote {} into {}", file, pack ) ); mapWritten = mapWritten || ( mapping && !::inPack( ::mapper.file ).empty() ); }
 		}
 		if ( mapWritten ) { ::mapper.saved = std::move( map ); ::mapper.unsaved = false; uf::geom::hold( ::mapper.file, NULL ); } // (its file is what it is now)
 		for ( auto& [ file, text ] : texts ) uf::description::forget( file ); // (read again as it is now, written within the second it was read in too)
@@ -3167,13 +3178,13 @@ namespace {
 			{ "kind": "button", "name": "rotate", "text": "Rotate", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "E" },
 			{ "kind": "button", "name": "scale", "text": "Scale", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "R" },
 			{ "kind": "button", "name": "space", "text": "World", "dock": "left", "margin": [ 0, 0, 24, 0 ], "tooltip": "Axes space" },
-			{ "kind": "button", "name": "look", "dock": "left", "tooltip": "Selection outline mode: physics body | shape outline | both" }
+			{ "kind": "button", "name": "look", "dock": "left", "tooltip": "Selection: body, outline, or both" }
 		] },
 		{ "name": "outline", "dock": "left", "width": 300, "resizable": [ 160, 0 ], "ground": true, "padding": 6, "children": [
 			{ "kind": "tabs", "name": "sidebar", "dock": "fill", "children": [
 				{ "name": "scenePage", "title": "Scene", "padding": [ 0, 6, 0, 0 ], "children": [
 					{ "kind": "entry", "name": "filter", "hint": "filter", "dock": "top", "margin": [ 0, 0, 0, 6 ] },
-					{ "kind": "tree", "name": "entities", "dock": "fill", "scroll": "both", "menu": [ "Duplicate", "Delete", "Frame" ] },
+					{ "kind": "tree", "name": "entities", "dock": "fill", "scroll": "both", "menu": [ "Duplicate", "Delete", "Frame", "Save as prefab" ] },
 					{ "kind": "list", "name": "found", "dock": "fill", "visible": false }
 				] },
 				{ "name": "mapPage", "title": "Map", "padding": [ 0, 6, 0, 0 ], "scroll": true, "children": [
@@ -3183,38 +3194,38 @@ namespace {
 						{ "kind": "button", "name": "map.vertex", "text": "Vertex", "dock": "left", "width": "25%", "tooltip": "1" },
 						{ "kind": "button", "name": "map.edge", "text": "Edge", "dock": "left", "width": "25%", "tooltip": "2" },
 						{ "kind": "button", "name": "map.face", "text": "Face", "dock": "fill", "tooltip": "3" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Grid (m)", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.step", "min": 0.015625, "max": 64, "speed": 0.01, "dock": "fill", "tooltip": "[ and ] halve and double it" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Amount (m)", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.amount", "min": 0, "max": 64, "speed": 0.01, "dock": "fill", "tooltip": "How far Extrude, Inset, Bevel and Thicken go" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [ { "kind": "label", "text": "Slices", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.slices.u", "integer": true, "min": 1, "max": 64, "speed": 1, "dock": "left", "width": "27%", "tooltip": "Along a face's first edge" }, { "kind": "number", "name": "map.slices.v", "integer": true, "min": 1, "max": 64, "speed": 1, "dock": "fill", "tooltip": "Across it" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Grid (m)", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.step", "min": 0.015625, "max": 64, "speed": 0.01, "dock": "fill", "tooltip": "[ and ] halve/double" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Amount (m)", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.amount", "min": 0, "max": 64, "speed": 0.01, "dock": "fill", "tooltip": "Extrude, Inset, Bevel, Thicken distance" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [ { "kind": "label", "text": "Slices", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.slices.u", "integer": true, "min": 1, "max": 64, "speed": 1, "dock": "left", "width": "27%", "tooltip": "Along the first edge" }, { "kind": "number", "name": "map.slices.v", "integer": true, "min": 1, "max": 64, "speed": 1, "dock": "fill", "tooltip": "Across it" } ] },
 					{ "kind": "label", "text": "Faces", "dock": "top", "margin": [ 0, 0, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.push", "text": "Extrude", "dock": "left", "width": "33%", "tooltip": "Along their normals by the amount (Shift+drag the handles: by hand)" },
+						{ "kind": "button", "name": "map.push", "text": "Extrude", "dock": "left", "width": "33%", "tooltip": "Along normals by the amount (Shift+drag: by hand)" },
 						{ "kind": "button", "name": "map.inset", "text": "Inset", "dock": "left", "width": "33%", "tooltip": "I" },
-						{ "kind": "button", "name": "map.thicken", "text": "Thicken", "dock": "fill", "tooltip": "An open surface made solid" } ] },
+						{ "kind": "button", "name": "map.thicken", "text": "Thicken", "dock": "fill", "tooltip": "Make an open surface solid" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.bridge", "text": "Bridge", "dock": "left", "width": "33%", "tooltip": "Two faces joined through" },
-						{ "kind": "button", "name": "map.slice", "text": "Slice", "dock": "left", "width": "33%", "tooltip": "Four-sided faces into a grid of the slices" },
+						{ "kind": "button", "name": "map.bridge", "text": "Bridge", "dock": "left", "width": "33%", "tooltip": "Join two faces" },
+						{ "kind": "button", "name": "map.slice", "text": "Slice", "dock": "left", "width": "33%", "tooltip": "Quads into a grid of slices" },
 						{ "kind": "button", "name": "map.grow", "text": "Grow", "dock": "fill", "tooltip": "=" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [
 						{ "kind": "button", "name": "map.shrink", "text": "Shrink", "dock": "left", "width": "33%", "tooltip": "-" },
-						{ "kind": "button", "name": "map.combine", "text": "Combine", "dock": "left", "width": "33%", "tooltip": "Those sharing edges made one" },
+						{ "kind": "button", "name": "map.combine", "text": "Combine", "dock": "left", "width": "33%", "tooltip": "Merge faces sharing edges" },
 						{ "kind": "button", "name": "map.remove", "text": "Remove", "dock": "fill", "tooltip": "Delete" } ] },
 					{ "kind": "label", "text": "Edges and vertices", "dock": "top", "margin": [ 0, 0, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
 						{ "kind": "button", "name": "map.bevel", "text": "Bevel", "dock": "left", "width": "33%", "tooltip": "Ctrl+B" },
-						{ "kind": "button", "name": "map.split", "text": "Split", "dock": "left", "width": "33%", "tooltip": "A vertex at the middle" },
-						{ "kind": "button", "name": "map.connect", "text": "Connect", "dock": "fill", "tooltip": "C: vertices by an edge, edges through their middles" } ] },
+						{ "kind": "button", "name": "map.split", "text": "Split", "dock": "left", "width": "33%", "tooltip": "Add a midpoint vertex" },
+						{ "kind": "button", "name": "map.connect", "text": "Connect", "dock": "fill", "tooltip": "C: join vertices or edge midpoints" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.merge", "text": "Merge", "dock": "left", "width": "33%", "tooltip": "Ctrl+M: vertices made one, an edge's ends" },
-						{ "kind": "button", "name": "map.dissolve", "text": "Dissolve", "dock": "left", "width": "33%", "tooltip": "Its two faces made one" },
+						{ "kind": "button", "name": "map.merge", "text": "Merge", "dock": "left", "width": "33%", "tooltip": "Ctrl+M: merge vertices or an edge's ends" },
+						{ "kind": "button", "name": "map.dissolve", "text": "Dissolve", "dock": "left", "width": "33%", "tooltip": "Merge an edge's two faces" },
 						{ "kind": "button", "name": "map.loop", "text": "Loop", "dock": "fill", "tooltip": "L" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [
 						{ "kind": "button", "name": "map.ring", "text": "Ring", "dock": "left", "width": "33%", "tooltip": "K" } ] },
-					{ "kind": "label", "text": "Texture of the faces chosen", "dock": "top", "margin": [ 0, 0, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Scale", "dock": "left", "width": "30%" }, { "kind": "number", "name": "map.texture.scale.u", "label": "U", "speed": 0.01, "dock": "left", "width": "35%", "tooltip": "Metres a repeat" }, { "kind": "number", "name": "map.texture.scale.v", "label": "V", "speed": 0.01, "dock": "fill" } ] },
+					{ "kind": "label", "text": "Face texture", "dock": "top", "margin": [ 0, 0, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Scale", "dock": "left", "width": "30%" }, { "kind": "number", "name": "map.texture.scale.u", "label": "U", "speed": 0.01, "dock": "left", "width": "35%", "tooltip": "Metres per repeat" }, { "kind": "number", "name": "map.texture.scale.v", "label": "V", "speed": 0.01, "dock": "fill" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Offset", "dock": "left", "width": "30%" }, { "kind": "number", "name": "map.texture.offset.u", "label": "U", "speed": 0.01, "dock": "left", "width": "35%", "tooltip": "Repeats" }, { "kind": "number", "name": "map.texture.offset.v", "label": "V", "speed": 0.01, "dock": "fill" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.texture.fit", "text": "Fit", "dock": "left", "width": "33%", "tooltip": "Once over each face" },
+						{ "kind": "button", "name": "map.texture.fit", "text": "Fit", "dock": "left", "width": "33%", "tooltip": "Once per face" },
 						{ "kind": "button", "name": "map.texture.left", "text": "Left", "dock": "left", "width": "33%" },
 						{ "kind": "button", "name": "map.texture.right", "text": "Right", "dock": "fill" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
@@ -3222,46 +3233,46 @@ namespace {
 						{ "kind": "button", "name": "map.texture.bottom", "text": "Bottom", "dock": "left", "width": "33%" },
 						{ "kind": "button", "name": "map.texture.center", "text": "Center", "dock": "fill" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.texture.world", "text": "World", "dock": "left", "width": "33%", "tooltip": "The world's for the way it faces" },
-						{ "kind": "button", "name": "map.texture.face", "text": "Face", "dock": "left", "width": "33%", "tooltip": "Along the face" },
-						{ "kind": "button", "name": "map.texture.wrap", "text": "Wrap", "dock": "fill", "tooltip": "From the first chosen on round the others sharing edges with it" } ] },
+						{ "kind": "button", "name": "map.texture.world", "text": "World", "dock": "left", "width": "33%", "tooltip": "World-aligned" },
+						{ "kind": "button", "name": "map.texture.face", "text": "Face", "dock": "left", "width": "33%", "tooltip": "Face-aligned" },
+						{ "kind": "button", "name": "map.texture.wrap", "text": "Wrap", "dock": "fill", "tooltip": "From the first chosen across shared edges" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [
 						{ "kind": "button", "name": "map.texture.left15", "text": "Turn -15", "dock": "left", "width": "33%" },
 						{ "kind": "button", "name": "map.texture.right15", "text": "Turn +15", "dock": "left", "width": "33%" },
-						{ "kind": "checkbox", "name": "map.lock", "text": "Lock", "dock": "fill", "tooltip": "Textures go with the faces the handles move and turn" } ] },
+						{ "kind": "checkbox", "name": "map.lock", "text": "Lock", "dock": "fill", "tooltip": "Textures follow moved faces" } ] },
 					{ "kind": "label", "text": "Blend paint", "dock": "top", "margin": [ 0, 0, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.brush", "text": "Brush", "dock": "left", "width": "33%", "tooltip": "V: drag over what is mapped to paint it toward its blend textures (Ctrl: back)" },
-						{ "kind": "button", "name": "map.blend", "text": "Set chosen", "dock": "left", "width": "33%", "tooltip": "The chosen vertices (or faces' corners) painted the weight" },
-						{ "kind": "number", "name": "map.brush.weight", "label": "W", "min": 0, "max": 1, "speed": 0.01, "dock": "fill", "tooltip": "What it paints toward: 0 its textures, 1 its blend textures" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [ { "kind": "label", "text": "Radius, strength", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.brush.radius", "min": 0.01, "max": 64, "speed": 0.01, "dock": "left", "width": "27%", "tooltip": "Metres" }, { "kind": "number", "name": "map.brush.strength", "min": 0, "max": 1, "speed": 0.01, "dock": "fill", "tooltip": "Of the way a frame, at its middle" } ] },
+						{ "kind": "button", "name": "map.brush", "text": "Brush", "dock": "left", "width": "33%", "tooltip": "V: paint toward blend textures (Ctrl: back)" },
+						{ "kind": "button", "name": "map.blend", "text": "Set chosen", "dock": "left", "width": "33%", "tooltip": "Paint chosen vertices the weight" },
+						{ "kind": "number", "name": "map.brush.weight", "label": "W", "min": 0, "max": 1, "speed": 0.01, "dock": "fill", "tooltip": "0 = textures, 1 = blend textures" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [ { "kind": "label", "text": "Radius, strength", "dock": "left", "width": "45%" }, { "kind": "number", "name": "map.brush.radius", "min": 0.01, "max": 64, "speed": 0.01, "dock": "left", "width": "27%", "tooltip": "Metres" }, { "kind": "number", "name": "map.brush.strength", "min": 0, "max": 1, "speed": 0.01, "dock": "fill", "tooltip": "Per frame, at the centre" } ] },
 					{ "kind": "label", "text": "Object", "dock": "top", "margin": [ 0, 0, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.cut.x", "text": "Cut X", "dock": "left", "width": "33%", "tooltip": "Across x, through what is chosen (or its origin)" },
+						{ "kind": "button", "name": "map.cut.x", "text": "Cut X", "dock": "left", "width": "33%", "tooltip": "Across x, through the selection or origin" },
 						{ "kind": "button", "name": "map.cut.y", "text": "Cut Y", "dock": "left", "width": "33%", "tooltip": "Across y" },
 						{ "kind": "button", "name": "map.cut.z", "text": "Cut Z", "dock": "fill", "tooltip": "Across z" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.mirror.x", "text": "Mirror X", "dock": "left", "width": "33%", "tooltip": "Joined to its image through its origin" },
+						{ "kind": "button", "name": "map.mirror.x", "text": "Mirror X", "dock": "left", "width": "33%", "tooltip": "Joined to its mirror through the origin" },
 						{ "kind": "button", "name": "map.mirror.y", "text": "Mirror Y", "dock": "left", "width": "33%" },
 						{ "kind": "button", "name": "map.mirror.z", "text": "Mirror Z", "dock": "fill" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
-						{ "kind": "button", "name": "map.union", "text": "Union", "dock": "left", "width": "33%", "tooltip": "The object selected before made one with this one" },
-						{ "kind": "button", "name": "map.subtract", "text": "Subtract", "dock": "left", "width": "33%", "tooltip": "The object selected before, less this one" },
-						{ "kind": "button", "name": "map.intersect", "text": "Intersect", "dock": "fill", "tooltip": "Where the object selected before and this one meet" } ] },
+						{ "kind": "button", "name": "map.union", "text": "Union", "dock": "left", "width": "33%", "tooltip": "Previous selection plus this" },
+						{ "kind": "button", "name": "map.subtract", "text": "Subtract", "dock": "left", "width": "33%", "tooltip": "Previous selection minus this" },
+						{ "kind": "button", "name": "map.intersect", "text": "Intersect", "dock": "fill", "tooltip": "Overlap of previous selection and this" } ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [
 						{ "kind": "button", "name": "map.flip", "text": "Flip", "dock": "left", "width": "33%", "tooltip": "Inside out" },
-						{ "kind": "button", "name": "map.convert", "text": "To mesh", "dock": "fill", "tooltip": "The selected model made a mapped object (its materials written beside the map)" } ] },
+						{ "kind": "button", "name": "map.convert", "text": "To mesh", "dock": "fill", "tooltip": "Model to mapped object (materials beside the map)" } ] },
 					{ "kind": "label", "text": "Tools", "dock": "top", "margin": [ 0, 5, 0, 3 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
 					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 8 ], "children": [
-						{ "kind": "button", "name": "map.block", "text": "Block", "dock": "left", "width": "33%", "tooltip": "B: its base dragged out, then its height" },
-						{ "kind": "button", "name": "map.polygon", "text": "Polygon", "dock": "left", "width": "33%", "tooltip": "P: its points, the first again to close, then its height" },
-						{ "kind": "button", "name": "map.walls", "text": "Walls", "dock": "fill", "tooltip": "Shift+P: along its points (Enter ends them), as thick as the amount, then their height" } ] },
+						{ "kind": "button", "name": "map.block", "text": "Block", "dock": "left", "width": "33%", "tooltip": "B: drag the base, then the height" },
+						{ "kind": "button", "name": "map.polygon", "text": "Polygon", "dock": "left", "width": "33%", "tooltip": "P: points, first again to close, then height" },
+						{ "kind": "button", "name": "map.walls", "text": "Walls", "dock": "fill", "tooltip": "Shift+P: points (Enter ends), amount thick, then height" } ] },
 					{ "kind": "label", "name": "map.status", "dock": "top", "wrap": true }
 				] },
 				{ "name": "bakePage", "title": "Bake", "padding": [ 0, 6, 0, 0 ], "scroll": true, "children": [
-					{ "kind": "label", "dock": "top", "wrap": true, "margin": [ 0, 0, 0, 8 ], "textColor": [ 0.55, 0.57, 0.62, 1 ], "text": "A scene's lightmap (requires `exporter.unwrap`)" },
+					{ "kind": "label", "dock": "top", "wrap": true, "margin": [ 0, 0, 0, 8 ], "textColor": [ 0.55, 0.57, 0.62, 1 ], "text": "Scene lightmap (needs `exporter.unwrap`)" },
 					{ "name": "bake.settings", "dock": "top", "fit": true, "margin": [ 0, 0, 0, 10 ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Grid (cells)", "dock": "left", "width": "45%" }, { "kind": "number", "name": "bake.grid.x", "integer": true, "speed": 1, "min": 1, "max": 64, "dock": "left", "width": "18%", "tooltip": "Cells along x: each a lightmap of its own" }, { "kind": "number", "name": "bake.grid.y", "integer": true, "speed": 1, "min": 1, "max": 64, "dock": "left", "width": "18%", "tooltip": "Cells along y" }, { "kind": "number", "name": "bake.grid.z", "integer": true, "speed": 1, "min": 1, "max": 64, "dock": "fill", "tooltip": "Cells along z" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Grid (cells)", "dock": "left", "width": "45%" }, { "kind": "number", "name": "bake.grid.x", "integer": true, "speed": 1, "min": 1, "max": 64, "dock": "left", "width": "18%", "tooltip": "Cells along x, a lightmap each" }, { "kind": "number", "name": "bake.grid.y", "integer": true, "speed": 1, "min": 1, "max": 64, "dock": "left", "width": "18%", "tooltip": "Cells along y" }, { "kind": "number", "name": "bake.grid.z", "integer": true, "speed": 1, "min": 1, "max": 64, "dock": "fill", "tooltip": "Cells along z" } ] },
 					{ "kind": "label", "name": "bake.target", "dock": "top", "wrap": true, "margin": [ 0, 0, 0, 6 ] },
 					{ "kind": "button", "name": "bake.go", "text": "Bake", "dock": "top", "height": 32, "margin": [ 0, 0, 0, 8 ] },
 					{ "kind": "label", "name": "bake.result", "dock": "top", "wrap": true, "margin": [ 0, 0, 0, 6 ] },
@@ -3269,17 +3280,14 @@ namespace {
 				] },
 				{ "name": "exportPage", "title": "Export", "padding": [ 0, 6, 0, 0 ], "scroll": true, "children": [
 					{ "name": "export.settings", "dock": "top", "fit": true, "margin": [ 0, 0, 0, 10 ] },
-					{ "kind": "button", "name": "export.go", "text": "Export its models", "dock": "top", "height": 32, "margin": [ 0, 0, 0, 4 ], "tooltip": "Each model it loads, as a file of its own" },
-					{ "kind": "button", "name": "export.whole", "text": "Export the scene as one file", "dock": "top", "height": 32, "margin": [ 0, 0, 0, 4 ], "tooltip": "All of it, as scenes/{name}.pack" },
-					{ "kind": "button", "name": "export.prefab", "text": "Export the selection as a prefab", "dock": "top", "height": 32, "margin": [ 0, 0, 0, 4 ], "tooltip": "As entities/prefabs/{name}.pack, its models each a file of its own" },
-					{ "kind": "button", "name": "export.base", "text": "Convert data/ for the Dreamcast", "dock": "top", "height": 32, "margin": [ 0, 0, 0, 8 ], "tooltip": "Its sounds, images and entity descriptions as the Dreamcast reads them, for the disc" },
+					{ "kind": "button", "name": "export.go", "text": "Export", "dock": "top", "height": 32, "margin": [ 0, 0, 0, 8 ] },
 					{ "kind": "label", "name": "export.result", "dock": "top", "wrap": true }
 				] },
 				{ "name": "streamPage", "title": "Stream", "padding": [ 0, 6, 0, 0 ], "scroll": true, "children": [
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "World", "dock": "left", "width": "45%" }, { "kind": "dropdown", "name": "stream.world", "items": [ "auto", "on", "off" ], "dock": "fill", "tooltip": "Kept by its regions where the renderer streams (auto: the Dreamcast, GL), always, or never" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Policy", "dock": "left", "width": "45%" }, { "kind": "dropdown", "name": "stream.policy", "items": [ "auto", "distance", "path", "view", "pvs" ], "dock": "fill", "tooltip": "What is kept about the viewer (auto: what each region sees, else portals, else distance)" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Reach", "dock": "left", "width": "45%" }, { "kind": "number", "name": "stream.load", "speed": 1, "min": -1, "max": 1000, "dock": "fill", "tooltip": "How far it is kept, metres or portals (-1: the policy's own)" } ] },
-					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 10 ], "children": [ { "kind": "label", "text": "Entities", "dock": "left", "width": "45%" }, { "kind": "checkbox", "name": "stream.despawn", "dock": "left", "tooltip": "Far ones taken out, and made again as they come near" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "World", "dock": "left", "width": "45%" }, { "kind": "dropdown", "name": "stream.world", "items": [ "auto", "on", "off" ], "dock": "fill", "tooltip": "Region streaming; auto = on for Dreamcast, GL" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Policy", "dock": "left", "width": "45%" }, { "kind": "dropdown", "name": "stream.policy", "items": [ "auto", "distance", "path", "view", "pvs" ], "dock": "fill", "tooltip": "Kept around the viewer; auto = pvs, else portals, else distance" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ], "children": [ { "kind": "label", "text": "Reach", "dock": "left", "width": "45%" }, { "kind": "number", "name": "stream.load", "speed": 1, "min": -1, "max": 1000, "dock": "fill", "tooltip": "Metres or portals; -1 = policy's" } ] },
+					{ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 10 ], "children": [ { "kind": "label", "text": "Entities", "dock": "left", "width": "45%" }, { "kind": "checkbox", "name": "stream.despawn", "dock": "left", "tooltip": "Despawn far ones, respawn when near" } ] },
 					{ "kind": "label", "name": "stream.status", "dock": "top", "wrap": true }
 				] },
 				{ "name": "assetsPage", "title": "Assets", "padding": [ 0, 6, 0, 0 ], "children": [
@@ -3734,7 +3742,7 @@ namespace {
 			remove->on( "click", [change, i]( uf::gui::Panel&, const uf::gui::Event& ) { change( [&]( ext::json::Value& said ) { if ( i < said.size() ) ( (ext::json::base_value&) said ).erase( i ); } ); } );
 			one->arrange();
 		}
-		auto* add = ::made( *section, R"({ "kind": "button", "text": "Add a link", "dock": "top", "margin": [ 0, 0, 0, 3 ] })" );
+		auto* add = ::made( *section, R"({ "kind": "button", "text": "Add link", "dock": "top", "margin": [ 0, 0, 0, 3 ] })" );
 		const auto first = links.outputs.empty() ? uf::stl::string( "OnTrigger" ) : links.outputs.front().name;
 		const size_t count = links.links.size();
 		add->on( "click", [change, first, count]( uf::gui::Panel&, const uf::gui::Event& ) {
@@ -3768,7 +3776,7 @@ namespace {
 		auto* about = ::made( *body, R"({ "kind": "label", "dock": "top", "wrap": true, "textColor": [ 0.55, 0.57, 0.62, 1 ] })" );
 		( (uf::gui::Label*) about )->text = FMT_FORMAT( "uid {}\n{}", entity.getUid(), file.empty() ? uf::stl::string( "(no file of its own)" ) : file );
 		auto* buttons = ::made( *body, R"({ "dock": "top", "height": 32, "margin": [ 0, 4, 0, 8 ], "children": [
-			{ "kind": "button", "name": "revert", "text": "Revert", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "What was changed of it, put back" },
+			{ "kind": "button", "name": "revert", "text": "Revert", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "Undo its changes" },
 			{ "kind": "button", "name": "duplicate", "text": "Duplicate", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "Ctrl+D" },
 			{ "kind": "button", "name": "delete", "text": "Delete", "dock": "left", "tooltip": "Delete" }
 		] })" );
@@ -3945,7 +3953,7 @@ namespace {
 		{ "mGlow", "Glow where", 4, offsetof( pod::Material, maskGlow ) },
 	};
 	// (a mask's source, as its dropdown lists them: by number, pod::Material::Mask)
-	const char* const MASK_ITEMS = R"({ "kind": "dropdown", "dock": "fill", "items": [ "everywhere", "mask red", "mask green", "mask blue", "mask alpha", "albedo alpha", "normal alpha" ], "tooltip": "Where it is: everywhere, or as a channel of the mask texture, or of the albedo or normal map, says" })";
+	const char* const MASK_ITEMS = R"({ "kind": "dropdown", "dock": "fill", "items": [ "everywhere", "mask red", "mask green", "mask blue", "mask alpha", "albedo alpha", "normal alpha" ], "tooltip": "Everywhere, or by a mask, albedo or normal channel" })";
 	struct { size_t uid = 0; size_t revision = 0; size_t asset = 0; } materialsShown;
 	uf::stl::unordered_set<uf::stl::string> materialsUnsaved; // apart, changed and not written into their packs
 	// a model's own material as it was before the tab changed it, by its key (and its model's uid): what its delta is put over again as the history
@@ -4165,7 +4173,7 @@ namespace {
 			auto* clear = ::made( *row, R"({ "kind": "button", "text": "x", "dock": "right", "width": 26, "tooltip": "No image" })" );
 			const uf::stl::string name = slot;
 			clear->on( "click", [name]( uf::gui::Panel&, const uf::gui::Event& ) { ::saveStatus = ::setMaterialAsset( "map." + name, "none" ); } );
-			auto* use = ::made( *row, R"({ "kind": "button", "dock": "fill", "clip": true, "tooltip": "The image chosen in the Assets tab's Materials" })" );
+			auto* use = ::made( *row, R"({ "kind": "button", "dock": "fill", "clip": true, "tooltip": "Use the image chosen in Assets > Materials" })" );
 			( (uf::gui::Button*) use )->text = file.empty() ? uf::stl::string( "(none)" ) : uf::io::filename( file );
 			use->on( "click", [name, chosenImage]( uf::gui::Panel&, const uf::gui::Event& ) {
 				const auto image = chosenImage();
@@ -4174,7 +4182,7 @@ namespace {
 		}
 		{
 			auto* row = ::made( *section, R"({ "dock": "top", "height": 30, "margin": [ 0, 0, 0, 3 ] })" );
-			auto* label = ::made( *row, R"({ "kind": "label", "dock": "left", "width": "38%", "clip": true, "tooltip": "Metres a repeat of its textures, along u and v" })" );
+			auto* label = ::made( *row, R"({ "kind": "label", "dock": "left", "width": "38%", "clip": true, "tooltip": "Metres per texture repeat, u and v" })" );
 			( (uf::gui::Label*) label )->text = "Size (m)";
 			for ( int axis = 1; axis >= 0; --axis ) {
 				auto* number = ::made( *row, axis ? R"({ "kind": "number", "dock": "right", "width": "30%", "speed": 0.01, "decimals": 3 })" : R"({ "kind": "number", "dock": "fill", "speed": 0.01, "decimals": 3 })" );
@@ -4271,7 +4279,7 @@ namespace {
 				widget->on( "change", [ownerUid, key, &field]( uf::gui::Panel&, const uf::gui::Event& e ) { ::materialChanged( ownerUid, key, field, e.value ); } );
 			}
 			if ( apart ) {
-				auto* write = ::made( *section, R"({ "kind": "button", "text": "Write into its pack", "dock": "top", "height": 30, "margin": [ 0, 4, 0, 4 ], "tooltip": "What it is now, for every model that uses it" })" );
+				auto* write = ::made( *section, R"({ "kind": "button", "text": "Write to pack", "dock": "top", "height": 30, "margin": [ 0, 4, 0, 4 ], "tooltip": "Applies to every model using it" })" );
 				write->on( "click", [ownerUid, key]( uf::gui::Panel&, const uf::gui::Event& ) {
 					auto* owner = ::byUid( ownerUid );
 					if ( !owner || !owner->hasComponent<pod::Graph>() ) return;
@@ -4302,7 +4310,7 @@ namespace {
 	struct { size_t baker = 0, layers = 0; uf::stl::string dir, result; size_t started = 0; bool reload = false; size_t owner = 0; bool restore = false, was = false; } baking;
 	// a tab's rows of the scene's table: the properties of one of its tables whose names begin so, made again for another scene
 	struct Rows { size_t uid = 0; uf::stl::vector<Bound> rows; };
-	void tableRows( Rows& rows, const char* container, const uf::stl::string& prefix ) {
+	void tableRows( Rows& rows, const char* container, const uf::stl::string& prefix, const uf::stl::vector<uf::stl::string>& only = {} ) {
 		auto* into = ::widget( container );
 		if ( !into ) return;
 		auto& scene = uf::scene::getCurrentScene();
@@ -4312,6 +4320,7 @@ namespace {
 			into->clear();
 			for ( const auto& b : uf::property::of( scene ) ) for ( const auto& property : b.binding->table->properties ) {
 				if ( property.name.compare( 0, prefix.size(), prefix ) != 0 ) continue;
+				if ( !only.empty() && std::find( only.begin(), only.end(), property.name ) == only.end() ) continue;
 				::propertyRow( *into, *b.binding->table, b.object, property, scene.getUid(), &rows.rows );
 			}
 			into->arrange();
@@ -4557,7 +4566,7 @@ namespace {
 		if ( auto* p = ::widget<uf::gui::Label>( "stream.status" ) ) p->text = ::streamStatus.text;
 	}
 	uf::stl::string exportResult;
-	int exportPending = 0; // 1: its models, 2: the scene as one file, 3: data/'s images and sounds as the Dreamcast reads them
+	int exportPending = 0; // 1: the scene, 2: the selection as a prefab
 	// what data/ has that no scene names (a script's sounds, a menu's images), as the Dreamcast reads it: into cache://, which a disc is staged with
 	uf::stl::string convertBase() {
 		const size_t sounds = uf::asset::convertAll( "snd://" ), images = uf::asset::convertAll( "tex://" );
@@ -4571,29 +4580,263 @@ namespace {
 		if ( bound.binding ) uf::property::save( *bound.binding->table, bound.object, said );
 		return said.contains( "exporter" ) ? said["exporter"] : ext::json::object();
 	}
+	// the scene as its export, where uf::asset::exportOf puts its map's (a scene with none: scene://<name>.pack): the map's graph at its root, and the
+	// scene's own files it reads (with what was changed of them) as its folder lays them out, the map named as that graph; not the player (a scene spawns it)
 	uf::stl::string exportScene() {
 		auto& scene = uf::scene::getCurrentScene();
 		const auto exporter = ::exportSettings();
-		const auto file = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
-		const auto folder = file.empty() ? uf::stl::string( "scene://" ) : uf::io::directory( file );
-		uf::stl::vector<uf::stl::string> written, failed;
-		uf::stl::unordered_set<uf::stl::string> seen;
+		const auto flag = [&]( const char* key, bool otherwise ) { return exporter.contains( key ) ? exporter[key].as<bool>( otherwise ) : otherwise; };
+		const bool packed = flag( "pack", false ), everything = flag( "everything", true );
+		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
+		const auto folder = ::directoryOf( sceneFile );
+		if ( folder.empty() ) return "not exported: the scene has no file";
+		// its map: the graph it is, else the first it loads
+		uf::Object* map = scene.hasComponent<pod::Graph>() ? &scene : NULL;
+		if ( !map ) scene.process( [&]( uf::Entity* e ) { if ( !map && e != &scene.getPlayer() && e->hasComponent<pod::Graph>() ) map = &e->as<uf::Object>(); } );
+		uf::stl::string source;
+		if ( map ) {
+			auto list = uf::graph::sourcesOf( *map );
+			if ( list.empty() ) list = uf::graph::exportsOf( *map );
+			if ( !list.empty() ) source = list.front();
+		}
+		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
+		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
+		if ( source.empty() && !packed ) return "not exported: a scene with no map is its own folder (Save writes it)";
+		if ( source.empty() && name.empty() ) return "not exported: the scene has no name";
+		const auto file = source.empty() ? uf::io::normalize( "scene://" + uf::string::lowercase( name ) + ".pack" ) : uf::asset::exportOf( source, packed );
+		const auto out = packed ? uf::stl::string() : ::directoryOf( file );
+
+		static size_t made = 0;
+		const auto uri = FMT_FORMAT( "scene{}://", made++ );
+		auto collector = std::make_shared<uf::pack::Collector>();
+		const auto collecting = packed ? uf::vfs::mount( uf::pack::collect( uri, collector ) ).hash : 0;
+		const auto into = packed ? uri : out;
+		uf::stl::vector<uf::stl::string> said;
+		const auto put = [&]( const uf::stl::string& path, const void* data, size_t size, uf::pack::Format format ) {
+			if ( !packed ) return uf::io::write( out + path, data, size ) == size;
+			const bool metadata = format == uf::pack::Format::JSON || format == uf::pack::Format::MSGPACK;
+			std::lock_guard<std::mutex> lock( collector->mutex );
+			return collector->writer.put( path, data, size, format, metadata ? uf::pack::Compression::LZ4 : uf::pack::Compression::NONE, "", path.ends_with( ".bin" ) ? uf::pack::flags::RANGED : 0 );
+		};
+
+		// the map: exported from its source where it is read here, else its export as it is
+		if ( !source.empty() ) {
+			const auto extension = uf::string::lowercase( uf::io::extension( source, -1 ) );
+			const bool exported = extension == "pack" || uf::io::filename( source ).starts_with( "graph." );
+			const auto* loader = uf::asset::loaderOf( source );
+			if ( !exported && loader && uf::vfs::priorityOf( source ) != INT_MIN ) {
+				ext::json::Value with = exporter;
+				with["pack"] = false;
+				if ( packed ) with["into"] = into; else with["path"] = uf::asset::exportOf( source, true );
+				if ( uf::graph::exportFrom( source, uf::graph::descriptionOf( *map ), with ).empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", source ) );
+				// (its lightmaps, beside its source)
+				const auto at = uf::io::directory( source );
+				uf::stl::string prefix, relative;
+				uf::io::splitUri( at, prefix, relative );
+				if ( !uf::vfs::layoutOf( source ).empty() ) for ( const auto& f : uf::vfs::list( at, "", false ) ) {
+					const auto lightmap = uf::io::filename( f );
+					if ( !lightmap.starts_with( "lightmap." ) ) continue;
+					uf::stl::vector<uint8_t> bytes;
+					if ( uf::vfs::read( prefix + f, bytes ) ) put( lightmap, bytes.data(), bytes.size(), uf::pack::nameOf( lightmap ).format );
+				}
+			} else if ( uf::asset::exportOf( source, packed ) != file || packed ) {
+				// (an export of it read now: its files, from its folder or its pack)
+				if ( extension == "pack" ) {
+					const auto reader = uf::pack::containerOf( source );
+					uf::stl::vector<uint8_t> bytes;
+					if ( reader ) for ( const auto& entry : reader->entries() ) {
+						if ( entry.path == "pack.json" || !reader->read( entry, bytes ) ) continue;
+						if ( packed ) {
+							// (what is JSON in it, a description or its graph's: its bytes)
+							auto format = entry.format;
+							if ( format == uf::pack::Format::JSON || format == uf::pack::Format::MSGPACK ) {
+								ext::json::Value json;
+								ext::json::DecodingSettings settings;
+								settings.encoding = format == uf::pack::Format::MSGPACK ? "msgpack" : "json";
+								ext::json::decode( json, bytes, settings );
+								uf::stl::vector<uint8_t> native;
+								if ( uf::pack::packJson( entry.path, json, source + "/" + entry.path, native ) ) { bytes = std::move( native ); format = uf::pack::Format::NATIVE; }
+							}
+							std::lock_guard<std::mutex> lock( collector->mutex );
+							collector->writer.put( entry.path, bytes.data(), bytes.size(), format, entry.compression == uf::pack::Compression::NONE || format == uf::pack::Format::NATIVE ? uf::pack::Compression::NONE : uf::pack::Compression::LZ4, entry.variant, entry.flags );
+						} else put( uf::pack::looseOf( entry.path, entry.variant ), bytes.data(), bytes.size(), entry.format );
+					}
+					else said.emplace_back( FMT_FORMAT( "{}: could not be read", source ) );
+				} else if ( packed ) {
+					std::lock_guard<std::mutex> lock( collector->mutex );
+					collector->writer.addFolder( ::directoryOf( source ) );
+				} else {
+					const auto from = ::directoryOf( source );
+					uf::stl::string prefix, relative;
+					uf::io::splitUri( from, prefix, relative );
+					for ( const auto& f : uf::vfs::list( from, "", true ) ) {
+						uf::stl::vector<uint8_t> bytes;
+						if ( uf::vfs::read( prefix + f, bytes ) ) uf::io::write( out + ( prefix + f ).substr( from.size() ), bytes.data(), bytes.size() );
+					}
+				}
+			}
+		}
+
+		// what it reads: its own files (its folder's: its file, the player it spawns, what they name), its own models (exported beside where they are in
+		// it), and what else they, its entities' descriptions and its models' nodes name. A description in a pack is its bytes; in a folder its JSON
+		uf::stl::unordered_map<uf::stl::string, uf::stl::string> changed;
+		const auto unsaved = ::save( &changed );
+		for ( const auto& line : uf::string::split( unsaved, "\n" ) ) if ( line.find( "not saved" ) != uf::stl::string::npos ) said.emplace_back( line );
+		const auto inFolder = [&]( const uf::stl::string& f ) { return uf::io::normalize( f ).starts_with( uf::io::normalize( folder ) ); };
+		const auto mapSource = uf::io::normalize( source );
+		uf::stl::vector<uf::stl::string> files{ sceneFile }, ownModels, uses;
+		uf::stl::unordered_set<uf::stl::string> described{ sceneFile };
+		if ( uf::vfs::exists( folder + "player.json" ) ) { files.emplace_back( folder + "player.json" ); described.insert( folder + "player.json" ); }
+		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>>> renamed; // a file's: as it says it, as it is now
+		const auto reference = [&]( const uf::stl::string& written, const uf::stl::string& root, const uf::stl::string& from, bool description ) {
+			if ( written.empty() || written.size() > 512 ) return;
+			if ( written.find( "://" ) == uf::stl::string::npos && !written.starts_with( "/" ) && !written.starts_with( "./" ) && !written.starts_with( "../" ) ) return;
+			const auto at = uf::io::normalize( uf::io::resolveURI( written, root ) );
+			if ( !source.empty() && at == mapSource ) {
+				if ( !from.empty() && inFolder( from ) ) {
+					uf::stl::string up;
+					for ( size_t n = std::count( from.begin() + folder.size(), from.end(), '/' ); n > 0; --n ) up += "../";
+					renamed[from].emplace_back( written, ( up.empty() ? "./" : up ) + "graph.json" );
+				}
+				return;
+			}
+			if ( !::inPack( at ).empty() || ( !packed && at.starts_with( ::directoryOf( file ) ) ) || !uf::vfs::exists( at ) ) return;
+			const auto* loader = uf::asset::loaderOf( at );
+			const bool model = loader && loader->type == uf::asset::Type::GRAPH && !uf::io::filename( at ).starts_with( "graph." ) && uf::string::lowercase( uf::io::extension( at, -1 ) ) != "pack";
+			auto& list = !inFolder( at ) ? uses : model ? ownModels : files;
+			if ( std::find( list.begin(), list.end(), at ) == list.end() ) list.emplace_back( at );
+			if ( description && !model ) described.insert( at );
+		};
+		const std::function<void( const ext::json::Value&, const uf::stl::string& )> strings = [&]( const ext::json::Value& v, const uf::stl::string& root ) {
+			if ( v.is_string() ) reference( v.as<uf::stl::string>(), root, "", false );
+			else if ( v.is_array() || v.is_object() ) ext::json::forEach( v, [&]( const ext::json::Value& item ) { strings( item, root ); } );
+		};
+		const std::function<void( const ext::json::Value&, const uf::stl::string&, const uf::stl::string& )> walk = [&]( const ext::json::Value& json, const uf::stl::string& root, const uf::stl::string& from ) {
+			if ( !ext::json::isObject( json ) ) return strings( json, root );
+			ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
+				if ( key == "import" || key == "include" ) { if ( value.is_string() ) reference( value.as<uf::stl::string>(), root, from, true ); }
+				else if ( key == "imports" || key == "includes" ) ext::json::forEach( value, [&]( const ext::json::Value& v ) { if ( v.is_string() ) reference( v.as<uf::stl::string>(), root, from, true ); } );
+				else if ( key == "assets" ) ext::json::forEach( value, [&]( const ext::json::Value& item ) {
+					const auto& said = ext::json::isObject( item ) && item.contains( "filename" ) ? item["filename"] : item;
+					if ( said.is_string() ) reference( said.as<uf::stl::string>(), root, from, uf::string::lowercase( uf::io::extension( said.as<uf::stl::string>(), -1 ) ) == "json" );
+				});
+				else if ( key == "entities" && ext::json::isObject( value ) ) ext::json::forEach( value, [&]( const ext::json::Value& e ) { walk( e, root, from ); } );
+				else strings( value, root );
+			});
+		};
+		const auto jsonOf = [&]( const uf::stl::string& f ) {
+			ext::json::Value json;
+			if ( auto it = changed.find( f ); it != changed.end() ) ext::json::decode( json, it->second ); else json = ::fileJson( f );
+			return json;
+		};
 		scene.process( [&]( uf::Entity* e ) {
-			auto& entity = e->as<uf::Object>();
-			if ( !entity.hasComponent<pod::Graph>() ) return;
-			const ext::json::Value graph = uf::graph::descriptionOf( entity ); // (what it says, with what was changed of its graph's settings)
-			for ( const auto& source : uf::graph::sourcesOf( entity ) ) {
-				if ( !seen.insert( source ).second ) continue;
-				// (one of a source in an archive beside the file that loads it, where it is looked for: uf::asset::readable)
-				const auto& root = entity.getComponent<uf::ObjectBehavior::Metadata>().system.root;
-				const auto to = uf::graph::exportFrom( source, graph, exporter, root.empty() ? folder : root );
-				if ( to.empty() ) failed.emplace_back( source ); else written.emplace_back( to );
+			if ( const auto* made = uf::description::madeOf( *e ) ) for ( const auto* layer : made->layers() ) if ( layer ) {
+				if ( !layer->source.empty() ) reference( layer->source, "", "", true );
+				walk( uf::description::toJson( *layer ), layer->source.empty() ? uf::stl::string() : uf::io::directory( layer->source ), "" );
+			}
+			if ( !e->hasComponent<pod::Graph>() ) return;
+			for ( const auto& node : e->getComponent<pod::Graph>().nodes ) {
+				if ( node.description ) walk( uf::description::toJson( *node.description ), "", "" );
+				strings( node.metadata, "" );
 			}
 		});
-		uf::stl::string out = written.empty() && failed.empty() ? "nothing to export: no model the scene loads has a source" : FMT_FORMAT( "{} exported", written.size() );
-		for ( const auto& w : written ) out += "\n  " + w;
-		if ( !failed.empty() ) { out += FMT_FORMAT( "\n{} not:", failed.size() ); for ( const auto& f : failed ) out += "\n  " + f; }
-		return out;
+		// (what a description it reads names in turn)
+		uf::stl::unordered_set<uf::stl::string> walked;
+		for ( bool more = true; more; ) {
+			more = false;
+			for ( const auto* list : { &files, &uses } ) for ( size_t i = 0; i < list->size(); ++i ) {
+				const auto f = ( *list )[i];
+				const bool json = uf::string::lowercase( uf::io::extension( f, -1 ) ) == "json" && !uf::io::filename( f ).starts_with( "graph." );
+				if ( !json || !walked.insert( f ).second ) continue;
+				walk( jsonOf( f ), uf::io::directory( f ), f );
+				more = true;
+			}
+		}
+		// a description as it goes into it (its bytes in a pack), a file as it is
+		const auto write = [&]( const uf::stl::string& f, const uf::stl::string& path, uf::stl::string text ) {
+			for ( const auto& [ written, now ] : renamed[f] ) text = uf::string::replace( text, "\"" + written + "\"", "\"" + now + "\"" );
+			const bool json = uf::pack::nameOf( path ).format == uf::pack::Format::JSON;
+			if ( !packed || !json ) return put( path, text.data(), text.size(), uf::pack::nameOf( path ).format );
+			ext::json::Value said;
+			ext::json::decode( said, text );
+			// (one named as other than a description, its bytes where all of it reads as one: else a file of JSON a script reads)
+			uf::description::Report report;
+			const bool description = described.count( f ) || ( ext::json::isObject( said ) && !said.empty() && [&]{ uf::description::fromJson( said, f, "", &report ); return report.unclaimed.empty() && report.messages.empty(); }() );
+			if ( !description ) return put( path, text.data(), text.size(), uf::pack::Format::JSON );
+			const auto bytes = uf::description::streamOf( said, f );
+			std::lock_guard<std::mutex> lock( collector->mutex );
+			return collector->writer.put( path, bytes.data(), bytes.size(), uf::pack::Format::NATIVE );
+		};
+		const auto textOf = [&]( const uf::stl::string& f, uf::stl::string& text ) {
+			if ( auto it = changed.find( f ); it != changed.end() ) { text = it->second; return true; }
+			uf::stl::vector<uint8_t> bytes;
+			if ( !uf::vfs::read( f, bytes ) ) { said.emplace_back( FMT_FORMAT( "{} could not be read", f ) ); return false; }
+			text.assign( bytes.begin(), bytes.end() );
+			return true;
+		};
+		size_t count = 0, models = 0, others = 0;
+		for ( const auto& f : files ) if ( uf::stl::string text; textOf( f, text ) && write( f, f.substr( folder.size() ), text ) ) ++count;
+		const auto descriptionOf = [&]( const uf::stl::string& uri ) {
+			ext::json::Value out;
+			scene.process( [&]( uf::Entity* e ) {
+				if ( !out.is_null() || !e->hasComponent<pod::Graph>() ) return;
+				const auto sources = uf::graph::sourcesOf( e->as<uf::Object>() );
+				if ( std::find( sources.begin(), sources.end(), uri ) != sources.end() ) out = uf::graph::descriptionOf( e->as<uf::Object>() );
+			});
+			return out.is_null() ? ext::json::object() : out;
+		};
+		for ( const auto& at : ownModels ) {
+			ext::json::Value with = exporter;
+			with["pack"] = false;
+			const auto relative = at.substr( folder.size() );
+			if ( packed ) with["into"] = into + ::directoryOf( uf::asset::exportLayoutOf( "data://" + relative, false ) );
+			else with["path"] = out + uf::asset::exportLayoutOf( "data://" + relative, true );
+			if ( uf::graph::exportFrom( at, descriptionOf( at ), with ).empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", at ) ); else ++models;
+		}
+		// what else: with everything packed, in it as data/ lays out its export (a model exported, a file as it is); else one from a game's archives
+		// written there in data/ (one in data/ is there already)
+		for ( const auto& at : uses ) {
+			const bool mounted = uf::vfs::layoutOf( at ).empty();
+			if ( !everything && !mounted ) continue;
+			const auto* loader = uf::asset::loaderOf( at );
+			if ( loader && loader->type == uf::asset::Type::GRAPH ) {
+				ext::json::Value with = exporter;
+				with["pack"] = everything ? false : packed;
+				if ( everything && packed ) with["into"] = into + ::directoryOf( uf::asset::exportLayoutOf( at, false ) );
+				else with["path"] = everything ? out + uf::asset::exportLayoutOf( at, true ) : uf::asset::exportOf( at, true );
+				const auto to = uf::graph::exportFrom( at, descriptionOf( at ), with );
+				if ( to.empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", at ) );
+				else { ++models; if ( !everything ) said.emplace_back( "  " + to ); }
+				continue;
+			}
+			uf::stl::string text;
+			if ( !textOf( at, text ) ) continue;
+			if ( everything ) write( at, uf::asset::exportLayoutOf( at ), text );
+			else {
+				uf::io::write( uf::asset::exportOf( at ), text.data(), text.size() );
+				said.emplace_back( "  " + uf::asset::exportOf( at ) );
+			}
+			++others;
+		}
+
+		uf::pack::Manifest manifest;
+		manifest.name = name;
+		manifest.kind = "scene";
+		manifest.scene = files.front().substr( folder.size() );
+		if ( !source.empty() ) manifest.root = "graph.json";
+		if ( packed ) {
+			const auto bytes = uf::pack::bytesOf( manifest );
+			put( "pack.json", bytes.data(), bytes.size(), uf::pack::Format::NATIVE );
+			uf::vfs::unmount( collecting );
+			if ( !uf::pack::replace( file, collector->writer ) ) said.insert( said.begin(), FMT_FORMAT( "{} could not be written", file ) );
+		} else {
+			const auto text = uf::pack::jsonOf( manifest );
+			put( "pack.json", text.data(), text.size(), uf::pack::Format::JSON );
+		}
+		said.insert( said.begin(), FMT_FORMAT( "{}: {} scene files{}, {} models, {} other files{}", file, count, source.empty() ? "" : ", its map", models, others, everything ? "" : " written to data/" ) );
+		uf::stl::string result;
+		for ( const auto& line : said ) result += ( result.empty() ? "" : "\n" ) + line;
+		return result;
 	}
 	// the selection as a prefab of its own, entities/prefabs/<name>.pack (added as any prefab is: the Assets tab, `editor add`): its definition as it is now
 	// (its file's, or what it was added from, with what was changed of it), not where it is, what it names beside it named from anywhere; and the models it
@@ -4662,8 +4905,7 @@ namespace {
 		const ext::json::Value graph = uf::graph::descriptionOf( *chosen );
 		uf::stl::vector<uf::stl::string> models;
 		if ( chosen->hasComponent<pod::Graph>() ) for ( const auto& source : uf::graph::sourcesOf( *chosen ) ) {
-			const auto& at = chosen->getComponent<uf::ObjectBehavior::Metadata>().system.root;
-			const auto to = uf::graph::exportFrom( source, graph, exporter, at.empty() ? root : at );
+			const auto to = uf::graph::exportFrom( source, graph, exporter );
 			models.emplace_back( to.empty() ? FMT_FORMAT( "{} (not exported)", source ) : to );
 		}
 		// the prefab: one file, what loading it loads its root
@@ -4671,191 +4913,26 @@ namespace {
 		const auto name = definition.contains( "name" ) && definition["name"].is_string() ? definition["name"].as<uf::stl::string>() : chosen->getName();
 		if ( !name.empty() ) { stem = name; for ( auto& c : stem ) c = std::isalnum( (unsigned char) c ) || c == '-' ? (char) std::tolower( (unsigned char) c ) : '_'; }
 		uf::pack::Writer writer;
-		const uf::stl::string text = ext::json::encode( definition, ext::json::EncodingSettings{ .pretty = true } );
-		writer.add( stem + ".json", text.data(), text.size(), uf::pack::Format::JSON, uf::pack::Compression::NONE, "", uf::pack::flags::PREFAB );
-		uf::Serializer manifest;
-		manifest["root"] = stem + ".json";
-		manifest["kind"] = "prefab";
-		const uf::stl::string said = manifest.serialize();
-		writer.add( "pack.json", said.data(), said.size(), uf::pack::Format::JSON );
 		const auto file = folder + stem + ".pack";
+		writer.add( stem + ".json", uf::description::streamOf( definition, file + "/" + stem + ".json" ), uf::pack::Format::NATIVE, uf::pack::Compression::NONE, "", uf::pack::flags::PREFAB );
+		uf::pack::Manifest manifest;
+		manifest.name = name;
+		manifest.kind = "prefab";
+		manifest.root = stem + ".json";
+		writer.add( "pack.json", uf::pack::bytesOf( manifest ), uf::pack::Format::NATIVE );
 		uf::io::mkdir( folder );
 		if ( !writer.write( file ) ) return FMT_FORMAT( "{} could not be written", file );
 		uf::stl::string out = FMT_FORMAT( "{} exported as {} (add it from the Assets tab, or `editor add {}`)", chosen->getName(), file, file );
 		for ( const auto& m : models ) out += "\n  " + m;
 		return out;
 	}
-	// the whole loaded scene as one file, scenes/<name>.pack, laid out as data/ is (the scene `<name>.pack` loads it): the files of its folder as they are
-	// now, with what was changed of them (what Save would write); every model it loads as its export, a folder beside its source (one in an archive's
-	// beside the file that loads it), made from its source, or as it is read now where its source is not read; written over the file it came from
-	uf::stl::string exportWhole() {
-		auto& scene = uf::scene::getCurrentScene();
-		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
-		const auto folder = ::directoryOf( sceneFile );
-		if ( folder.empty() || uf::vfs::layoutOf( folder ).empty() ) return "not exported: the scene has no folder under data/";
-		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
-		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
-		if ( name.empty() ) return "not exported: the scene has no name";
-		const auto file = uf::io::normalize( "scene://" + uf::string::lowercase( name ) + ".pack" );
-
-		static size_t made = 0;
-		const auto uri = FMT_FORMAT( "whole{}://", made++ ); // (what is written under it goes into the pack being made)
-		auto collector = std::make_shared<uf::pack::Collector>();
-		const auto collecting = uf::vfs::mount( uf::pack::collect( uri, collector ) ).hash;
-		uf::stl::vector<uf::stl::string> said;
-		// (as it is stored where it is read from: a pack's JSON may be msgpack under its name)
-		const auto keep = [&]( const uf::stl::string& layout, const uf::stl::string& from, const void* data, size_t size ) {
-			const auto name = uf::pack::nameOf( layout );
-			const auto stored = from.empty() ? uf::stl::string() : uf::vfs::format( from );
-			const auto format = stored == "json" ? uf::pack::Format::JSON : stored == "msgpack" ? uf::pack::Format::MSGPACK : name.format;
-			const bool metadata = format == uf::pack::Format::JSON || format == uf::pack::Format::MSGPACK;
-			std::lock_guard<std::mutex> lock( collector->mutex );
-			return collector->writer.put( name.path, data, size, format, metadata ? uf::pack::Compression::LZ4 : uf::pack::Compression::NONE, name.variant, name.path.ends_with( ".bin" ) ? uf::pack::flags::RANGED : 0 );
-		};
-		const auto copy = [&]( const uf::stl::string& from, const uf::stl::string& layout ) {
-			uf::stl::vector<uint8_t> bytes;
-			if ( !uf::vfs::read( from, bytes ) ) { said.emplace_back( FMT_FORMAT( "{} could not be read", from ) ); return false; }
-			return keep( layout, from, bytes.data(), bytes.size() );
-		};
-		const auto under = []( const uf::stl::string& path ) {
-			uf::stl::string prefix, relative;
-			uf::io::splitUri( path, prefix, relative );
-			uf::stl::vector<uf::stl::string> files;
-			for ( const auto& file : uf::vfs::list( path, "", true ) ) if ( std::find( files.begin(), files.end(), prefix + file ) == files.end() ) files.emplace_back( prefix + file );
-			return files;
-		};
-		// a model's export folder put in as the folder `into`: of its graph there as JSON and as msgpack (graph.msgpack.lz4, one entry in a pack), the one it
-		// is read as (the msgpack, unless the JSON is newer), decompressed (the pack compresses it)
-		const auto exportFolder = [&]( const uf::stl::string& at, const uf::stl::string& into ) {
-			const auto files = under( at );
-			size_t put = 0;
-			for ( const auto& f : files ) {
-				const auto layout = into + f.substr( at.size() );
-				const auto name = uf::pack::nameOf( layout );
-				const bool over = std::any_of( files.begin(), files.end(), [&]( const uf::stl::string& o ) {
-					const auto other = uf::pack::nameOf( into + o.substr( at.size() ) );
-					if ( o == f || other.path != name.path || other.variant != name.variant ) return false;
-					if ( other.format == name.format ) return name.compression != uf::pack::Compression::NONE; // (the plain one)
-					return name.format == uf::pack::Format::MSGPACK ? uf::io::mtime( o ) > uf::io::mtime( f ) : uf::io::mtime( o ) >= uf::io::mtime( f );
-				});
-				if ( over ) continue;
-				if ( name.compression == uf::pack::Compression::NONE ) { put += copy( f, layout ) ? 1 : 0; continue; }
-				uf::stl::vector<uint8_t> bytes;
-				if ( !uf::io::decompress( bytes, f ) ) { said.emplace_back( FMT_FORMAT( "{} could not be read", f ) ); continue; }
-				put += keep( layout.substr( 0, layout.rfind( '.' ) ), "", bytes.data(), bytes.size() ) ? 1 : 0;
-			}
-			return put;
-		};
-
-		// its folder's files: not models' sources (the exports of those it loads go in; one edited as it is, a .geom, as well), models' exports (those it
-		// loads go in as they are read), or caches
-		const auto files = under( folder );
-		uf::stl::vector<uf::stl::string> exported;
-		for ( const auto& f : files ) if ( uf::io::filename( f ).starts_with( "graph." ) && ::directoryOf( f ) != folder ) exported.emplace_back( ::directoryOf( f ) );
-		size_t count = 0;
-		for ( const auto& f : files ) {
-			const auto extension = uf::string::lowercase( uf::io::extension( f, -1 ) );
-			if ( extension == "lz4" || extension == "gz" || extension == "writing" ) continue;
-			if ( extension == "pack" && uf::io::filename( uf::pack::rootOf( f ) ).starts_with( "graph." ) ) continue; // (a material's, a prefab's, go in)
-			const auto* loader = uf::asset::loaderOf( f );
-			if ( loader && loader->type == uf::asset::Type::GRAPH && !uf::io::filename( f ).starts_with( "graph." ) && !uf::graph::keptSource( f ) ) continue; // (a source edited as it is stays)
-			if ( std::any_of( exported.begin(), exported.end(), [&]( const uf::stl::string& d ) { return f.starts_with( d ); } ) ) continue;
-			if ( copy( f, uf::vfs::layoutOf( f ) ) ) ++count;
-		}
-		// what was changed of them, as Save would write it (and what it made: a template's own file, one added)
-		uf::stl::unordered_map<uf::stl::string, uf::stl::string> changed;
-		const auto unsaved = ::save( &changed );
-		for ( const auto& [ f, text ] : changed ) {
-			const auto layout = uf::vfs::layoutOf( f );
-			if ( layout.empty() ) { said.emplace_back( FMT_FORMAT( "{}: what was changed of it is not in it (not under data/)", f ) ); continue; }
-			keep( layout, "", text.data(), text.size() );
-		}
-		for ( const auto& line : uf::string::split( unsaved, "\n" ) ) if ( line.find( "not saved" ) != uf::stl::string::npos ) said.emplace_back( line );
-
-		// every model it loads
-		ext::json::Value exporter;
-		exporter["materials"] = "inside"; // (its own: the one file has them)
-		uf::stl::unordered_set<uf::stl::string> seen;
-		size_t models = 0;
-		const auto each = [&]( uf::Entity* e ) {
-			auto& entity = e->as<uf::Object>();
-			if ( !entity.hasComponent<pod::Graph>() ) return;
-			const ext::json::Value graph = uf::graph::descriptionOf( entity );
-			const auto& root = entity.getComponent<uf::ObjectBehavior::Metadata>().system.root;
-			for ( const auto& source : uf::graph::sourcesOf( entity ) ) {
-				if ( !seen.insert( source ).second ) continue;
-				auto beside = uf::vfs::layoutOf( uf::io::directory( source ) );
-				if ( beside.empty() ) beside = uf::vfs::layoutOf( root );
-				if ( beside.empty() ) { said.emplace_back( FMT_FORMAT( "{}: not in it, neither it nor what loads it is under data/", source ) ); continue; }
-				const auto* loader = uf::asset::loaderOf( source );
-				if ( loader && uf::vfs::priorityOf( source ) != INT_MIN ) {
-					ext::json::Value with = exporter;
-					with["into"] = uri + beside;
-					if ( uf::graph::exportFrom( source, graph, with, root ).empty() ) { said.emplace_back( FMT_FORMAT( "{}: not exported", source ) ); continue; }
-					++models;
-					// (its lightmaps, read beside its graph: ./lightmap.<n>.png and their variants, as uf::graph::process looks for them)
-					const auto at = uf::io::directory( source );
-					uf::stl::string prefix, relative;
-					uf::io::splitUri( at, prefix, relative );
-					if ( !uf::vfs::layoutOf( source ).empty() ) for ( const auto& f : uf::vfs::list( at, "", false ) ) {
-						const auto name = uf::io::filename( f );
-						if ( name.starts_with( "lightmap." ) ) copy( prefix + f, beside + ( beside.ends_with( "/" ) ? "" : "/" ) + uf::io::basename( source ) + "/" + name );
-					}
-					continue;
-				}
-				// (its source is not read here: its export as it is read now)
-				const auto from = uf::asset::readable( source, root );
-				const auto into = beside + ( beside.ends_with( "/" ) ? "" : "/" ) + uf::io::basename( source ) + "/";
-				if ( from.ends_with( "/graph.json" ) ) {
-					if ( exportFolder( ::directoryOf( from ), into ) ) ++models;
-				} else if ( const auto reader = uf::string::lowercase( uf::io::extension( from, -1 ) ) == "pack" ? uf::pack::containerOf( from ) : NULL ) {
-					uf::stl::vector<uint8_t> bytes;
-					for ( const auto& entry : reader->entries() ) {
-						if ( entry.path == "pack.json" ) continue;
-						if ( !reader->read( entry, bytes ) ) { said.emplace_back( FMT_FORMAT( "{}: {} could not be read", from, entry.path ) ); continue; }
-						const auto layout = into + uf::pack::looseOf( entry.path, entry.variant );
-						const auto name = uf::pack::nameOf( layout );
-						const bool metadata = entry.format == uf::pack::Format::JSON || entry.format == uf::pack::Format::MSGPACK;
-						std::lock_guard<std::mutex> lock( collector->mutex );
-						collector->writer.put( name.path, bytes.data(), bytes.size(), entry.format, metadata ? uf::pack::Compression::LZ4 : uf::pack::Compression::NONE, name.variant, entry.flags );
-					}
-					++models;
-				} else said.emplace_back( FMT_FORMAT( "{}: not in it, it is not read here and has no export", source ) );
-			}
-			// what it loads as exported already: as it is, where its description names it
-			for ( const auto& named : uf::graph::exportsOf( entity ) ) {
-				if ( !seen.insert( named ).second ) continue;
-				const auto layout = uf::vfs::layoutOf( named );
-				if ( layout.empty() ) { said.emplace_back( FMT_FORMAT( "{}: not in it, it is not under data/", named ) ); continue; }
-				const bool packed = uf::string::lowercase( uf::io::extension( named, -1 ) ) == "pack";
-				if ( packed ? copy( named, layout ) : exportFolder( ::directoryOf( named ), ::directoryOf( layout ) ) > 0 ) ++models;
-				else said.emplace_back( FMT_FORMAT( "{}: not in it, it could not be read", named ) );
-			}
-		};
-		scene.process( each );
-
-		uf::Serializer manifest;
-		manifest["name"] = name;
-		manifest["root"] = uf::vfs::layoutOf( sceneFile );
-		const auto text = manifest.serialize();
-		keep( "pack.json", "", text.data(), text.size() );
-		uf::vfs::unmount( collecting );
-		if ( !uf::pack::replace( file, collector->writer ) ) said.insert( said.begin(), FMT_FORMAT( "{} could not be written", file ) );
-		else said.insert( said.begin(), FMT_FORMAT( "{}: {} files, {} models (load the scene {}.pack)", file, count, models, uf::string::lowercase( name ) ) );
-		uf::stl::string out;
-		for ( const auto& line : said ) out += ( out.empty() ? "" : "\n" ) + line;
-		return out;
-	}
 	void syncExport() {
-		::tableRows( ::exportRows, "export.settings", "exporter." );
+		::tableRows( ::exportRows, "export.settings", "exporter.", { "exporter.pack", "exporter.everything" } );
 		if ( auto* p = ::widget<uf::gui::Label>( "export.result" ) ) p->text = ::exportResult;
 		if ( auto* p = ::widget( "export.go" ) ) p->enabled = !::exportPending;
-		if ( auto* p = ::widget( "export.whole" ) ) p->enabled = !::exportPending;
-		if ( auto* p = ::widget( "export.base" ) ) p->enabled = !::exportPending;
-		if ( auto* p = ::widget( "export.prefab" ) ) p->enabled = !::exportPending && ::selection();
-		// (the export is done a frame after it is asked for: what it says it is doing is drawn first)
+		// (done a frame after it is asked for: "exporting..." is drawn first)
 		if ( ::exportPending ) {
-			if ( ::exportResult == "exporting..." ) { ::exportResult = ::exportPending == 4 ? ::exportPrefab() : ::exportPending == 3 ? ::convertBase() : ::exportPending == 2 ? ::exportWhole() : ::exportScene(); ::exportPending = 0; }
+			if ( ::exportResult == "exporting..." ) { ::exportResult = ::exportPending == 2 ? ::exportPrefab() : ::exportScene(); ::exportPending = 0; }
 			else ::exportResult = "exporting...";
 		}
 	}
@@ -5003,6 +5080,7 @@ namespace {
 				if ( what == "Duplicate" ) ::saveStatus = ::duplicate( *chosen );
 				else if ( what == "Delete" ) ::saveStatus = ::discard( *chosen );
 				else if ( what == "Frame" ) ::frame();
+				else if ( what == "Save as prefab" ) { ::exportPending = 2; ::exportResult = ""; }
 			} );
 		}
 		if ( auto* p = ::widget( "found" ) ) p->on( "change", [chooseUid]( uf::gui::Panel& list, const uf::gui::Event& ) { chooseUid( list.get( "value" ).as<size_t>( 0 ) ); } );
@@ -5046,9 +5124,6 @@ namespace {
 		on( "map.convert", []{ if ( auto* selected = ::selection() ) ::saveStatus = ::mapConvert( *selected ); } );
 		on( "map.flip", []{ if ( const auto id = ::mapTarget() ) ::saveStatus = ::meshVerb( { "mesh", "flip", std::to_string( id ) } ); } );
 		on( "export.go", []{ ::exportPending = 1; } );
-		on( "export.whole", []{ ::exportPending = 2; } );
-		on( "export.base", []{ ::exportPending = 3; } );
-		on( "export.prefab", []{ ::exportPending = 4; } );
 		if ( auto* p = ::widget( "stream.world" ) ) p->on( "change", []( uf::gui::Panel&, const uf::gui::Event& e ) { const int i = e.value.as<int>( 0 ); if ( 0 <= i && i < 3 ) ::setStream( "stream", ::streamValue( ::STREAM_WORLD[i] ) ); } );
 		if ( auto* p = ::widget( "stream.policy" ) ) p->on( "change", []( uf::gui::Panel&, const uf::gui::Event& e ) { const int i = e.value.as<int>( 0 ); if ( 0 <= i && i < 5 ) { ext::json::Value v; v = uf::stl::string( ::STREAM_POLICIES[i] ); ::setStream( "policy", v ); } } );
 		if ( auto* p = ::widget( "stream.load" ) ) p->on( "change", []( uf::gui::Panel&, const uf::gui::Event& e ) { ::setStream( "load", e.value ); } );
@@ -5193,7 +5268,7 @@ void uf::editor::initialize() {
 	::lookOf( ::editorSettings.selection );
 	// a scene loaded while it is paused would not be: what it loads runs on the clock it pauses (its assets are hooks queued in time)
 	uf::hooks.addHook( "game:Scene.Load", []( ext::json::Value& ){ if ( uf::editor::editing() ) { uf::physics::time::paused = false; uf::physics::time::steps = 0; } } );
-	uf::console::registerCommand( "editor", "The scene editor (F1 when engine.editor.enabled): editor [on|off|toggle] | play | pause | step [n] | view front|back|left|right|top|bottom | orbit <yaw> <pitch> (degrees) | zoom <factor> | select <uid> | pick <x> <y> (window pixels) | project <uid>|<x> <y> <z> (where it is in the window) | frame (the selection) | pivot <x> <y> <z> | get <path> | set <path> <json> (the selection's: transform/position, metadata/light/power, ...) | reset <path> (a property back to what is under it: its key taken out of its file) | revert | save (what was changed, into the files) | export (the models the scene loads, as the Export tab says) | export scene (all of it, as one file: scenes/<name>.pack, loaded as the scene <name>.pack) | export base (data/'s sounds, images and entity descriptions as the Dreamcast reads them, into cache://) | export prefab [folder] (the selection, as entities/prefabs/<name>.pack, or in a folder) | material [open <path>|new <pack> [map.<slot>=<image>] [size=<m>] [<field>=<value>]|set <key>=<value> ...|write [path]] (the material editor: a material asset made or changed) | mesh [status|on|off|new|block|box|room <x0> <y0> <z0> <x1> <y1> <z1>|move <id> <x> <y> <z>|paint <id> <face|all> [material]|color <id|all> <r> <g> <b> [a]|flip|duplicate|delete <id>|start [x y z]|list|step <m>|material <path>|tint <r> <g> <b> [a]|element vertex|edge|face|object|select <id> vertex|edge|face [index ...]|extrude|nudge <x> <y> <z>|split [t]|merge|collapse|connect|dissolve|remove|loop|ring|grow|shrink|combine|push|inset|bevel|thicken [m]|bridge|slice [u] [v]|amount <m>|cut x|y|z|mirror x|y|z|clip|mirror <x> <y> <z> <nx> <ny> <nz> [keep]|polygon <y> <height> <x> <z> ...|walls open|closed <y> <height> <x> <z> ...|boolean union|subtract|intersect <id> <other id>|convert [uid]|texture fit|left|right|top|bottom|center|world|face|wrap|turn <degrees>|scale <u> <v>|offset <u> <v>|lock on|off|brush [on|off|weight|radius|strength <value>]|dab <x> <y> <z> [weight]|blend <weight>] (the mapper: the scene's map, a .geom; what is chosen of one of its objects, and what is done to it) | bake (the Bake tab's model's lightmaps, and the probes of the light about places from them) | probes (those probes from the lightmaps as they are) | grid <x> <y> <z> (the cells the Bake tab's model is cut into as it is read: each a lightmap) | stream world auto|on|off, policy <name>, load <metres>, despawn on|off (the Stream tab: what of the world is kept) | undo | redo (Ctrl+Z, Ctrl+Y) | add <name|file> (engine.editor.add's, at the pivot: Shift+A) | duplicate (Ctrl+D) | delete (the selection: Delete) | gizmo move|rotate|scale|world|local (the handles: W, E, R) | selection shape|outline|both (how what is selected is shown)", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
+	uf::console::registerCommand( "editor", "Scene editor (F1): editor [on|off|toggle] | play | pause | step [n] | view front|back|left|right|top|bottom | orbit <yaw> <pitch> (degrees) | zoom <factor> | select <uid> | pick <x> <y> (pixels) | project <uid>|<x> <y> <z> | frame | pivot <x> <y> <z> | get <path> | set <path> <json> | reset <path> (to inherited) | revert | save | export | export base (Dreamcast data/) | export prefab [folder] | material [open <path>|new <pack> [map.<slot>=<image>] [size=<m>] [<field>=<value>]|set <key>=<value> ...|write [path]] | mesh [status|on|off|new|block|box|room <x0> <y0> <z0> <x1> <y1> <z1>|move <id> <x> <y> <z>|paint <id> <face|all> [material]|color <id|all> <r> <g> <b> [a]|flip|duplicate|delete <id>|start [x y z]|list|step <m>|material <path>|tint <r> <g> <b> [a]|element vertex|edge|face|object|select <id> vertex|edge|face [index ...]|extrude|nudge <x> <y> <z>|split [t]|merge|collapse|connect|dissolve|remove|loop|ring|grow|shrink|combine|push|inset|bevel|thicken [m]|bridge|slice [u] [v]|amount <m>|cut x|y|z|mirror x|y|z|clip|mirror <x> <y> <z> <nx> <ny> <nz> [keep]|polygon <y> <height> <x> <z> ...|walls open|closed <y> <height> <x> <z> ...|boolean union|subtract|intersect <id> <other id>|convert [uid]|texture fit|left|right|top|bottom|center|world|face|wrap|turn <degrees>|scale <u> <v>|offset <u> <v>|lock on|off|brush [on|off|weight|radius|strength <value>]|dab <x> <y> <z> [weight]|blend <weight>] (mapper) | bake (lightmaps, probes) | probes (from lightmaps) | grid <x> <y> <z> (bake cells) | stream world auto|on|off, policy <name>, load <metres>, despawn on|off | undo | redo | add <name|file> (at the pivot) | duplicate | delete | gizmo move|rotate|scale|world|local | selection shape|outline|both", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
 		const uf::stl::string verb = arguments.empty() ? "" : arguments[0];
 		if ( verb == "on" || verb == "off" || verb == "toggle" ) uf::editor::open( verb == "toggle" ? !uf::editor::editing() : verb == "on" );
 		else if ( !verb.empty() && !uf::editor::editing() ) return "error: not editing (editor on)";
@@ -5286,7 +5361,7 @@ void uf::editor::initialize() {
 			if ( sub == "write" ) return ( ::saveStatus = ::writeMaterialAsset( arguments.size() > 2 ? arguments[2] : uf::stl::string( "" ) ) );
 			return "invalid invocation: editor material [open <path> | new <pack> [map.<slot>=<image>] [size=<m>[,<v>]] [<field>=<value>] ... | set <key>=<value> ... | write [path]]";
 		}
-		else if ( verb == "export" ) return ( ::exportResult = arguments.size() > 1 && arguments[1] == "scene" ? ::exportWhole() : arguments.size() > 1 && arguments[1] == "base" ? ::convertBase() : arguments.size() > 1 && arguments[1] == "prefab" ? ( arguments.size() > 2 ? ::exportPrefab( arguments[2] ) : ::exportPrefab() ) : ::exportScene() );
+		else if ( verb == "export" ) return ( ::exportResult = arguments.size() > 1 && arguments[1] == "base" ? ::convertBase() : arguments.size() > 1 && arguments[1] == "prefab" ? ( arguments.size() > 2 ? ::exportPrefab( arguments[2] ) : ::exportPrefab() ) : ::exportScene() );
 		else if ( verb == "add" && arguments.size() >= 2 ) {
 			// one of engine.editor.add's by its name, or a file
 			const auto list = ::editorSettings.add;

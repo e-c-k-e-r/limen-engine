@@ -51,8 +51,8 @@ void ext::AutoBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::AutoBehavior::Metadata::properties() {
 	using Self = ext::AutoBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "auto", {
-		UF_PROPERTY( remove, "auto.remove", "it is gone once it has fired" ),
-		UF_PROPERTY( globalState, "auto.globalState", "a global state that is to be on for it to fire (there are none yet: not read)" ),
+		UF_PROPERTY( remove, "auto.remove", "remove after firing" ),
+		UF_PROPERTY( globalState, "auto.globalState", "required global state (unused)" ),
 	} );
 	return table;
 }

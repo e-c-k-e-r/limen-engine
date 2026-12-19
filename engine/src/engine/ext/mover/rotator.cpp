@@ -101,13 +101,13 @@ void ext::RotatorBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::RotatorBehavior::Metadata::properties() {
 	using Self = ext::RotatorBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "rotator", {
-		UF_PROPERTY( axis, "rotator.axis", "what it turns about, in its parent's space" ),
-		UF_PROPERTY( speed, "rotator.speed", "how fast it turns at most, degrees a second" ).min( 0 ),
-		UF_PROPERTY( on, "rotator.on", "it turns" ),
-		UF_PROPERTY( reverse, "rotator.reverse", "it turns the other way" ),
-		UF_PROPERTY( spinUp, "rotator.spinUp", "seconds to its speed, and back to still" ).min( 0 ),
-		UF_PROPERTY( blockDamage, "rotator.blockDamage", "health a second to what is in its way" ).min( 0 ),
-		UF_PROPERTY( sound, "rotator.sound", "a sound looped while it turns (a file, script:, schema:, tags:)" ),
+		UF_PROPERTY( axis, "rotator.axis", "rotation axis, parent space" ),
+		UF_PROPERTY( speed, "rotator.speed", "max speed, degrees/s" ).min( 0 ),
+		UF_PROPERTY( on, "rotator.on", "turning" ),
+		UF_PROPERTY( reverse, "rotator.reverse", "reverse direction" ),
+		UF_PROPERTY( spinUp, "rotator.spinUp", "spin up/down time, seconds" ).min( 0 ),
+		UF_PROPERTY( blockDamage, "rotator.blockDamage", "damage/s to blockers" ).min( 0 ),
+		UF_PROPERTY( sound, "rotator.sound", "turning sound (file, script:, schema:, tags:)" ),
 	} );
 	return table;
 }

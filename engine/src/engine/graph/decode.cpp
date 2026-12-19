@@ -400,7 +400,7 @@ static uf::StaticInitialization graphCacheImageLoader( []{
 		if ( !payload.selector.starts_with( "image/" ) ) return false;
 		const uf::stl::string name = payload.selector.substr( 6 );
 		uf::Serializer serializer;
-		serializer.readFromFile( payload.filename );
+		uf::graph::readDescription( payload.filename, serializer );
 		bool found = false;
 		ext::json::forEach( serializer["images"], [&]( ext::json::Value& value ){
 			if ( found || value["name"].as<uf::stl::string>() != name ) return;
@@ -423,7 +423,7 @@ static uf::StaticInitialization graphCacheImageLoader( []{
 size_t uf::graph::readMeshesAgain( pod::Graph& graph ) {
 	if ( !graph.settings.minified || uf::renderer::caps().minified ) return 0;
 	uf::Serializer serializer;
-	serializer.readFromFile( graph.name );
+	uf::graph::readDescription( graph.name, serializer );
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
 	auto& storage = uf::graph::getStorage( graph );
@@ -490,7 +490,7 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Se
 	const uf::stl::string directory = uf::io::directory( filename ) + "/";
 	uf::Serializer serializer;
 	UF_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
-	serializer.readFromFile( filename );
+	uf::graph::readDescription( filename, serializer );
 	graph.name = filename;
 	// what reading its source made (an export holds only that: uf::graph::save), put over what loads it as that reading put it, so it is read as its
 	// source is; but its key, which is what loads it's when it says one (the names in it are given up for it)

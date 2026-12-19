@@ -159,16 +159,16 @@ void ext::AmbientSoundBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::AmbientSoundBehavior::Metadata::properties() {
 	using Self = ext::AmbientSoundBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "ambientSound", {
-		UF_PROPERTY( sound, "ambientSound.sound", "what it plays (a file, script:, schema:, tags:)" ),
-		UF_PROPERTY( on, "ambientSound.on", "it sounds from the start" ),
-		UF_PROPERTY( loop, "ambientSound.loop", "it loops: as its file or its schema says, or not" ).named( { { "auto", 0 }, { "yes", 1 }, { "no", 2 } } ),
-		UF_PROPERTY( spatial, "ambientSound.spatial", "it is heard from where it is (else everywhere)" ),
-		UF_PROPERTY( volume, "ambientSound.volume", "how loud" ).min( 0 ),
-		UF_PROPERTY( radius, "ambientSound.radius", "how far it is heard, metres (0: as its sound says)" ).min( 0 ),
-		UF_PROPERTY( pitch, "ambientSound.pitch", "how high: 1 as it is" ).min( 0.01 ),
-		UF_PROPERTY( fade, "ambientSound.fade", "seconds it fades in as it starts, out as it stops" ),
-		UF_PROPERTY( volumeUnits, "ambientSound.volumeUnits", "how loud a unit of what Volume says is" ).min( 0 ),
-		UF_PROPERTY( pitchUnits, "ambientSound.pitchUnits", "how high a unit of what Pitch says is" ).min( 0 ),
+		UF_PROPERTY( sound, "ambientSound.sound", "sound (file, script:, schema:, tags:)" ),
+		UF_PROPERTY( on, "ambientSound.on", "playing at start" ),
+		UF_PROPERTY( loop, "ambientSound.loop", "loop; auto = as the file or schema says" ).named( { { "auto", 0 }, { "yes", 1 }, { "no", 2 } } ),
+		UF_PROPERTY( spatial, "ambientSound.spatial", "positional (else everywhere)" ),
+		UF_PROPERTY( volume, "ambientSound.volume", "volume" ).min( 0 ),
+		UF_PROPERTY( radius, "ambientSound.radius", "audible radius, metres; 0 = the sound's" ).min( 0 ),
+		UF_PROPERTY( pitch, "ambientSound.pitch", "pitch; 1 = unchanged" ).min( 0.01 ),
+		UF_PROPERTY( fade, "ambientSound.fade", "fade in/out, seconds" ),
+		UF_PROPERTY( volumeUnits, "ambientSound.volumeUnits", "volume per unit of Volume" ).min( 0 ),
+		UF_PROPERTY( pitchUnits, "ambientSound.pitchUnits", "pitch per unit of Pitch" ).min( 0 ),
 	} );
 	return table;
 }

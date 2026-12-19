@@ -45,9 +45,9 @@ void ext::QuestBitBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::QuestBitBehavior::Metadata::properties() {
 	using Self = ext::QuestBitBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "quest", {
-		UF_PROPERTY( name, "quest.name", "its quest bit (its scene's, by name)" ),
-		UF_PROPERTY( value, "quest.value", "what TurnOn sets it to" ),
-		UF_PROPERTY( use, "quest.use", "a use sets it" ),
+		UF_PROPERTY( name, "quest.name", "quest bit name" ),
+		UF_PROPERTY( value, "quest.value", "value TurnOn sets" ),
+		UF_PROPERTY( use, "quest.use", "use sets it" ),
 	} );
 	return table;
 }

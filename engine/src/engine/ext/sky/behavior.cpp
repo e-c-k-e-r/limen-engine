@@ -99,11 +99,11 @@ void ext::DaySkyBehavior::destroy( uf::Object& self ){}
 const uf::property::Table& ext::DaySkyBehavior::Metadata::properties() {
 	using Self = ext::DaySkyBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "day", {
-		UF_PROPERTY( settings.sun, "day.sun", "the name of the light that is its sun" ),
-		UF_PROPERTY( settings.step, "day.step", "hours between the skies it makes" ).min( 0.001 ),
-		UF_PROPERTY( settings.fineStep, "day.fineStep", "hours between them when it is fine" ).min( 0.001 ),
-		UF_PROPERTY( settings.fine, "day.fine", "its skies are made at the fine step" ),
-		UF_PROPERTY( settings.ambient, "day.ambient", "the scene's ambient light is the sky's" ),
+		UF_PROPERTY( settings.sun, "day.sun", "sun light's name" ),
+		UF_PROPERTY( settings.step, "day.step", "hours between sky updates" ).min( 0.001 ),
+		UF_PROPERTY( settings.fineStep, "day.fineStep", "hours between updates when fine" ).min( 0.001 ),
+		UF_PROPERTY( settings.fine, "day.fine", "use the fine step" ),
+		UF_PROPERTY( settings.ambient, "day.ambient", "scene ambient from the sky" ),
 	} );
 	return table;
 }

@@ -124,11 +124,11 @@ void ext::BreakableBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::BreakableBehavior::Metadata::properties() {
 	using Self = ext::BreakableBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "breakable", {
-		UF_PROPERTY( impact, "breakable.impact", "what hits it hurts it" ),
-		UF_PROPERTY( minSpeed, "breakable.minSpeed", "metres a second it is hit at, at least, to be hurt" ).min( 0 ),
-		UF_PROPERTY( scale, "breakable.scale", "an impact's damage (its speed times the mass that hit it) times this" ).min( 0 ),
-		UF_PROPERTY( immediate, "breakable.immediate", "its first impact breaks it" ),
-		UF_PROPERTY( sound, "breakable.sound", "a sound as it breaks (a file, script:, schema:, tags:)" ),
+		UF_PROPERTY( impact, "breakable.impact", "impacts hurt it" ),
+		UF_PROPERTY( minSpeed, "breakable.minSpeed", "min impact speed, m/s" ).min( 0 ),
+		UF_PROPERTY( scale, "breakable.scale", "impact damage scale (speed x mass)" ).min( 0 ),
+		UF_PROPERTY( immediate, "breakable.immediate", "first impact breaks it" ),
+		UF_PROPERTY( sound, "breakable.sound", "break sound (file, script:, schema:, tags:)" ),
 	} );
 	return table;
 }

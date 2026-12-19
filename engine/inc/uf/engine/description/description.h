@@ -127,11 +127,13 @@ namespace uf {
 		Description UF_API fromJson( const ext::json::Value&, const uf::stl::string& source = "", const uf::stl::string& root = "", Report* = nullptr, bool pending = false );
 		// its bytes (toStream's); what this build does not know (a property a table lost, a behavior it lacks) is passed over, with a message
 		bool UF_API fromStream( Description&, uf::stl::reader&, Report* = nullptr );
-		Description UF_API fromStream( const uf::stl::vector<uint8_t>&, Report* = nullptr );
+		Description UF_API fromStream( const uf::stl::vector<uint8_t>&, Report* = nullptr, const uf::stl::string& source = "" ); // (source: what ./x is from)
 		// as a file says it: what it says, its system's at the file's root, the rest under its metadata
 		ext::json::Value UF_API toJson( const Description& );
 		void UF_API toStream( const Description&, uf::stl::writer& );
 		uf::stl::vector<uint8_t> UF_API toStream( const Description& );
+		// a file's JSON as its bytes (what is under its folder said from there: read the same from wherever they are, as a pack's entry)
+		uf::stl::vector<uint8_t> UF_API streamOf( const ext::json::Value&, const uf::stl::string& source, Report* = nullptr );
 		// what its chain says of what is under `prefix` (its graph's: `graph`), prefabs first, as JSON with the prefix taken off; its deltas as `nodes`
 		ext::json::Value UF_API under( const Description&, const uf::stl::string& prefix );
 		ext::json::Value UF_API under( const uf::stl::vector<const Description*>& layers, const uf::stl::string& prefix ); // (farthest first)

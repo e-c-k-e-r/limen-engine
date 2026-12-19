@@ -11,10 +11,13 @@
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/memory/unordered_set.h>
 #include <uf/utils/io/vfs.h>
+#include <uf/utils/math/vector.h>
+#include <uf/engine/property/property.h>
 
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <functional>
 
 namespace pod {
 	// little-endian, as it is in the file
@@ -148,10 +151,24 @@ namespace uf {
 		// what is under `root` inside a pack ("models/"), read as what is under `uri` ("mdl://"): by the names its folder had (meshes.min.bin is
 		// meshes.bin's "min"); read only; one reader is shared by the mounts of its roots
 		pod::Mount UF_API mount( const uf::stl::string& uri, const std::shared_ptr<Reader>& reader, const uf::stl::string& root = "", int priority = 150 );
+		// what a pack holds as bytes that a folder holds as JSON (a description, a graph's: their modules say), each tried in turn: `at` is where the
+		// file is as it is read (what is beside it is said from there)
+		struct UF_API Converter {
+			std::function<bool( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes )> pack;
+			std::function<bool( const uf::stl::string& path, const uf::stl::vector<uint8_t>& bytes, const uf::stl::string& at, ext::json::Value& json )> unpack;
+		};
+		void UF_API registerConverter( const Converter& );
+		// JSON (as a folder has it) as its bytes; false: it is a file of JSON (what a script reads), kept as it is
+		bool UF_API packJson( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes );
+		// a pack as the folder it was: each entry as a file of its name, what it holds as bytes as JSON; how many were written
+		size_t UF_API unpack( const uf::stl::string& file, const uf::stl::string& folder );
+
 		// a pack's file written again in place (through one beside it, then renamed, so one being read is never cut), and what reads it from then on
 		// reads the new one: a writer's whole, or what a pack has with `files` (by their paths in it, as a folder names them: scenes/dev/scene.json) put over
 		bool UF_API replace( const uf::stl::string& file, const Writer& writer );
 		bool UF_API update( const uf::stl::string& file, const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& files );
+		struct Put { uf::stl::vector<uint8_t> bytes; Format format = Format::RAW; };
+		bool UF_API update( const uf::stl::string& file, const uf::stl::unordered_map<uf::stl::string, Put>& entries ); // (each as its format says)
 		// a pack laid out as data/ is, mounted as uf::vfs::mountRoot mounts a folder
 		uf::stl::vector<uf::vfs::Mount> UF_API mountRoot( const std::shared_ptr<Reader>& reader, int priority, bool temp = false );
 		// addons/ (beside data/): each folder and each pack there, laid out as data/ is, over it (by name, a later one over an earlier); once; what was mounted
@@ -160,8 +177,23 @@ namespace uf {
 		// a pack read as a folder of its own name: `scene://dev/world.pack/graph.json` is world.pack's graph.json (opened the first time a path in it is
 		// asked for, again when its file changes); its reader, NULL when it is not one
 		std::shared_ptr<Reader> UF_API containerOf( const uf::stl::string& uri );
-		// what loading a pack loads: its manifest's (pack.json) "root", else its graph.json, else its first prefab, as a path in it; "": none
+		// what loading a pack loads: its manifest's root, else its graph.json, else its first prefab, as a path in it; "": none
 		uf::stl::string UF_API rootOf( const uf::stl::string& uri );
+
+		// what a pack says of itself: its pack.json (bytes in a pack, JSON in a folder)
+		struct UF_API Manifest {
+			uf::stl::string name, kind; // kind: scene, model, material, prefab
+			uf::stl::string root; // what loading it loads (its graph, prefab, material)
+			uf::stl::string scene; // what loading it as a scene loads
+			uf::stl::string icon;
+			pod::Vector2f size = { 1, 1 }; // a material's repeat, metres
+			uf::stl::vector<uf::stl::string> dtex; // a material's slots' Dreamcast formats: <slot>:<format>
+			static const uf::property::Table& properties();
+		};
+		// a pack's, or a folder's; false: it has none
+		bool UF_API manifestOf( const uf::stl::string& uri, Manifest& );
+		uf::stl::vector<uint8_t> UF_API bytesOf( const Manifest& );
+		uf::stl::string UF_API jsonOf( const Manifest& );
 
 		// for a finished image (a release's disc), what a target never reads left out (the Dreamcast: an entry whose path it has a variant of, dtex,
 		// or min where its graph does not want its meshes whole; a graph's image it has the dtex of; a file it reads another of beside it, X.png

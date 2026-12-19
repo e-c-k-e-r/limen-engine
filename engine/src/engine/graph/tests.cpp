@@ -9,6 +9,8 @@
 #include <uf/utils/time/time.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/utils/tests/tests.h>
+#include <uf/utils/io/vfs.h>
+#include <filesystem>
 
 #include "graph_internal.h"
 
@@ -648,27 +650,27 @@ TEST(GraphImport_HowASourceIsReadIsWhatItsDescriptionSaysInItsOlderFormsToo, {
 // what it says other than its defaults put over a graph's (`test GraphExport`)
 TEST(GraphExport_HowItIsWrittenIsWhatItsDescriptionSaysAndAScenesIsTheSameTable, {
 	ext::json::Value json;
-	ext::json::decode( json, uf::stl::string( R"({ "exporter": { "enabled": true, "path": "out/model", "pack": true, "materials": "apart", "materials root": "tex://shared",
+	ext::json::decode( json, uf::stl::string( R"({ "exporter": { "enabled": true, "path": "out/model", "pack": true, "everything": false, "shared": "tex://shared",
 		"compression": false, "precision": 4, "strips": false, "target": "pc", "encode buffers": true, "conversion": "", "quit": true } })" ) );
 	const auto exporter = uf::graph::exporterOf( json );
 	EXPECT_TRUE( exporter.enabled && exporter.pack && !exporter.strips );
 	EXPECT_EQ( exporter.path, uf::stl::string( "out/model" ) );
-	EXPECT_EQ( exporter.materials, uf::stl::string( "apart" ) );
-	EXPECT_EQ( exporter.materialsRoot, uf::stl::string( "tex://shared" ) );
+	EXPECT_FALSE( exporter.everything );
+	EXPECT_EQ( exporter.shared, uf::stl::string( "tex://shared" ) );
 	EXPECT_EQ( exporter.compression, uf::stl::string( "none" ) );
 	EXPECT_EQ( exporter.target, uf::stl::string( "pc" ) );
 	EXPECT_EQ( exporter.precision, (uint8_t) 4 );
 	ext::json::Value compressed; compressed["exporter"]["compression"] = true;
 	EXPECT_EQ( uf::graph::exporterOf( compressed ).compression, uf::stl::string( "auto" ) );
 	const auto none = uf::graph::exporterOf( ext::json::Value() );
-	EXPECT_TRUE( !none.enabled && !none.pack && none.strips && none.materials == "inside" && none.materialsRoot == "tex://" && none.target == "both" );
+	EXPECT_TRUE( !none.enabled && !none.pack && none.strips && none.everything && none.shared == "data://" && none.target == "both" );
 	// (what a scene says of it, written as a delta: what an export is given over a graph's)
 	uf::graph::Exporter scene;
-	EXPECT_EQ( uf::property::set( uf::graph::Exporter::properties(), &scene, "exporter.materials", ext::json::Value( "apart" ) ), uf::stl::string( "" ) );
+	EXPECT_EQ( uf::property::set( uf::graph::Exporter::properties(), &scene, "exporter.everything", ext::json::Value( false ) ), uf::stl::string( "" ) );
 	EXPECT_FALSE( uf::property::set( uf::graph::Exporter::properties(), &scene, "exporter.target", ext::json::Value( "nowhere" ) ).empty() );
 	ext::json::Value said;
 	uf::property::save( uf::graph::Exporter::properties(), &scene, said );
-	EXPECT_TRUE( said["exporter"].size() == 1 && said["exporter"]["materials"].as<uf::stl::string>( "" ) == "apart" );
+	EXPECT_TRUE( said["exporter"].size() == 1 && said["exporter"]["everything"].is<bool>() && !said["exporter"]["everything"].as<bool>() );
 })
 
 // what an importer made (its surfaces and their sounds, its sky, fog, cube maps, lightmaps, regions, chunks, navigation, a town's houses, its models' masses)
@@ -816,7 +818,7 @@ TEST(GraphCache_ACollisionModelIsReadBackWithItsDraws, {
 	}
 })
 #endif
-// a graph written with its materials apart (exporter.materials "apart") refers to each by its path, where it is a pack of its own, and is read
+// a graph written with not everything packed (exporter.everything off) refers to each by its path, where it is a pack of its own, and is read
 // back from there: the material under its path, its albedo as an image of the graph under `<path>#albedo` (`test GraphCache`)
 #if !UF_ENV_DREAMCAST
 TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
@@ -827,7 +829,7 @@ TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
 	auto& exporter = written.graph.metadata["exporter"];
 	exporter["pretty"] = false; exporter["encoding"] = "json"; exporter["compression"] = "none"; exporter["quantize"] = false; exporter["precision"] = 4;
 	exporter["combined"] = false; exporter["encode buffers"] = true; exporter["unwrap"] = false; exporter["conversion"] = "";
-	exporter["materials"] = "apart"; exporter["materials root"] = base + "/materials";
+	exporter["everything"] = false; exporter["shared"] = base;
 
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
 	written.graph.images = { "checker" };
@@ -2078,5 +2080,40 @@ TEST(Graph_ANodeIsTheSameFromImportExportAndPack, {
 	EXPECT_EQ( door.id.text(), uf::stl::string( "7" ) );
 	EXPECT_EQ( uf::description::json( door.values, "io.name" ).as<uf::stl::string>( "" ), uf::stl::string( "door" ) );
 	EXPECT_FALSE( imported.graph.nodes[2].description->pending.empty() ); // (what its script may declare)
+})
+#endif
+
+// a saved graph's description as its bytes (a pack's graph.json) reads back as what it was: every one under data/ (what its tables say, its nodes and
+// what its importer made the same), its bytes made again from what was read the same bytes (`test GraphNative`)
+#if !UF_ENV_DREAMCAST
+TEST(GraphNative_ASavedGraphsDescriptionReadsBackFromItsBytes, {
+	const uf::stl::string base = uf::vfs::resolveBase( "data://" );
+	size_t files = 0;
+	for ( const char* folder : { "scenes", "models" } ) {
+		for ( const auto& entry : std::filesystem::recursive_directory_iterator( ( base + folder ).c_str() ) ) {
+			if ( !entry.is_regular_file() || entry.path().filename() != "graph.json" ) continue;
+			const uf::stl::string relative = std::filesystem::relative( entry.path(), base.c_str() ).generic_string().c_str();
+			if ( relative.find( "/zz_" ) != uf::stl::string::npos ) continue;
+			const auto uri = "data://" + relative;
+			ext::json::Value json;
+			if ( !uf::graph::readDescription( uri, json ) ) continue;
+			++files;
+			uf::stl::vector<uint8_t> bytes, again;
+			uf::stl::vector<uf::stl::string> unsaid;
+			if ( !uf::graph::toNative( json, bytes, &unsaid ) ) continue; // (an older export's, with what no reader reads now: exported again, it has its bytes)
+			ext::json::Value read;
+			UF_EXPECT_( uf::graph::fromNative( bytes, read ), "EXPECT", "{}: its bytes do not read", uri );
+			for ( const char* table : { "meshes", "images", "nodes", "primitives", "bvhs", "skins", "colliders" } ) {
+				const size_t said = ext::json::isArray( json[table] ) ? json[table].size() : 0, got = ext::json::isArray( read[table] ) ? read[table].size() : 0;
+				UF_EXPECT_( said == got, "EXPECT", "{}: {} {} read back as {}", uri, said, table, got );
+			}
+			pod::Graph::Made was, now;
+			uf::graph::loadMade( was, json["metadata"] );
+			uf::graph::loadMade( now, read["metadata"] );
+			UF_EXPECT_( was.regions.size() == now.regions.size() && was.chunks.size() == now.chunks.size() && was.lightmaps.size() == now.lightmaps.size() && was.surfaces.size() == now.surfaces.size(), "EXPECT", "{}: what its importer made read back as another", uri );
+			UF_EXPECT_( uf::graph::toNative( read, again ) && again == bytes, "EXPECT", "{}: its bytes made again from what was read are other bytes", uri );
+		}
+	}
+	EXPECT_GE( files, (size_t) 1 );
 })
 #endif

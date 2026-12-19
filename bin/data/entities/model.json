@@ -34,7 +34,7 @@
 				"combined": false,
 				"unwrap": "meshes", // (true: all of its meshes laid out for its lightmaps; else those its `meshes.<id>.unwrap` says)
 				"pack": false, // (true: written as one file, <name>.pack beside its source, read as a folder of that name or loaded by its manifest)
-				"materials": "inside" // ("apart": each material a pack of its own under tex://, by its name, which the graph refers to)
+				"everything": true // (false: its materials and sounds go to data/, referred to)
 			},
 			"baking": {
 				"enabled": true,

@@ -147,14 +147,14 @@ void ext::RelayBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::RelayBehavior::Metadata::properties() {
 	using Self = ext::RelayBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "relay", {
-		UF_PROPERTY( enabled, "relay.enabled", "it passes what it is told on" ),
-		UF_PROPERTY( once, "relay.once", "it passes once, then nothing" ),
-		UF_PROPERTY( refire, "relay.refire", "wait: it does not pass again until its outputs' longest delay has gone by; fast: it does" ).named( { { "wait", 0 }, { "fast", 1 } } ),
-		UF_PROPERTY( delay, "relay.delay", "seconds before what it passes goes on (on each link's own)" ).min( 0 ),
-		UF_PROPERTY( invert, "relay.invert", "on is passed on as off, off as on" ),
-		UF_PROPERTY( require, "relay.require", "what must hold for it to pass: all (each that links to it last said on), quest (its quest bit is set), notQuest (is not)" ).named( { { "none", 0 }, { "all", 1 }, { "quest", 2 }, { "notQuest", 3 } } ),
-		UF_PROPERTY( quest, "relay.quest", "the quest bit its requirement reads" ),
-		UF_PROPERTY( forward, "relay.forward", "Toggle is passed on, not its enabled toggled" ),
+		UF_PROPERTY( enabled, "relay.enabled", "passes inputs on" ),
+		UF_PROPERTY( once, "relay.once", "pass once only" ),
+		UF_PROPERTY( refire, "relay.refire", "wait: not until its longest delay passes; fast: at once" ).named( { { "wait", 0 }, { "fast", 1 } } ),
+		UF_PROPERTY( delay, "relay.delay", "delay, seconds (plus each link's)" ).min( 0 ),
+		UF_PROPERTY( invert, "relay.invert", "swap on and off" ),
+		UF_PROPERTY( require, "relay.require", "pass if: all (every input on), quest (bit set), notQuest" ).named( { { "none", 0 }, { "all", 1 }, { "quest", 2 }, { "notQuest", 3 } } ),
+		UF_PROPERTY( quest, "relay.quest", "quest bit to check" ),
+		UF_PROPERTY( forward, "relay.forward", "pass Toggle on, not toggle itself" ),
 	} );
 	return table;
 }

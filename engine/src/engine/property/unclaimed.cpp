@@ -22,8 +22,8 @@ namespace {
 		static const uf::property::Table& properties() {
 			using Self = Settings;
 			static const auto table = uf::property::table<Self>( "properties", {
-				UF_PROPERTY( unclaimed, "unclaimed", "what a scene's entities' descriptions say that nothing claims, said as it starts (dev builds)" ),
-				UF_PROPERTY( heap, "heap", "what a scene's entities' descriptions hold as JSON, said as it starts" ),
+				UF_PROPERTY( unclaimed, "unclaimed", "log unclaimed description keys on start (dev)" ),
+				UF_PROPERTY( heap, "heap", "log description JSON size on start" ),
 			} );
 			return table;
 		}
