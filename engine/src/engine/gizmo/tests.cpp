@@ -75,3 +75,31 @@ TEST(Gizmo_ASizeArmScalesAlongIt, {
 	const auto sized = uf::gizmo::drag( gizmo, view, pixelOf( view, { 0, arm * 1.4f, 0 } ), false );
 	EXPECT_NEAR( sized.scale.y, 2.0f, 2.0e-2f ); EXPECT_NEAR( sized.scale.x, 1.0f, 1.0e-6f );
 })
+
+// an orthographic view: its rays all one way, a point's pixel's through it (one behind the eye too, as far as it sees), a pixel as long anywhere; an arm drags
+// along its axis as far as the mouse went along it, as in a perspective one
+TEST(Gizmo_AnOrthographicViewsRaysAreParallel, {
+	auto view = viewFrom( { 0, 0, -6 } );
+	view.height = 4.0f;
+	view.behind = 100.0f;
+	const pod::Vector3f points[] = { { 0, 0, 0 }, { 1, 0.5f, 2 }, { -2, 1, -10 } }; // (the last behind the eye)
+	const auto forward = view.ray( { 640, 360 } ).direction;
+	for ( const auto& point : points ) {
+		const auto at = view.project( point );
+		EXPECT_GT( at.z, 0.0f );
+		const auto ray = view.ray( { at.x, at.y } );
+		EXPECT_LT( uf::vector::norm( ray.direction - forward ), 1.0e-5f );
+		const auto to = point - ray.origin;
+		EXPECT_LT( uf::vector::norm( to - ray.direction * uf::vector::dot( to, ray.direction ) ), 1.0e-3f );
+	}
+	EXPECT_NEAR( view.pixel( { 0, 0, 0 } ), view.pixel( { 0, 0, 50 } ), 1.0e-6f );
+	EXPECT_NEAR( view.pixel( { 0, 0, 0 } ), 4.0f / 720.0f, 1.0e-6f );
+	pod::Transform<> world;
+	uf::gizmo::Gizmo gizmo;
+	const float arm = gizmo.length * view.pixel( world.position );
+	EXPECT_TRUE( uf::gizmo::begin( gizmo, view, world, pixelOf( view, { arm * 0.6f, 0, 0 } ) ) );
+	EXPECT_EQ( gizmo.active, (int) uf::gizmo::X );
+	const auto moved = uf::gizmo::drag( gizmo, view, pixelOf( view, { arm * 0.6f + 1.0f, 0, 0 } ), false );
+	EXPECT_NEAR( moved.position.x, 1.0f, 1.0e-2f );
+	uf::gizmo::end( gizmo );
+})

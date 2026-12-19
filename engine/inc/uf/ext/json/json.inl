@@ -48,7 +48,8 @@ ext::json::Value& ext::json::decode( ext::json::Value& json, const T& input, con
 
 	constexpr bool comments = true;
 	constexpr bool strict = true;
-	constexpr bool exceptions = true;
+	// (without exceptions, one thrown is an abort: what is not what its encoding says is a discarded value instead, said below)
+	constexpr bool exceptions = UF_EXCEPTIONS;
 #if UF_EXCEPTIONS
 	try {
 #endif
@@ -75,6 +76,10 @@ ext::json::Value& ext::json::decode( ext::json::Value& json, const T& input, con
 		UF_MSG_ERROR("JSON error: {}", e.what());
 	}
 #endif
+	if ( json.is_discarded() ) {
+		UF_MSG_ERROR( "JSON error: not {} (what was read is not what its encoding says)", settings.encoding.empty() ? uf::stl::string( "json" ) : settings.encoding );
+		json = nullptr;
+	}
 	return json;
 
 #undef UF_JSON_PARSE_ENCODING

@@ -1,0 +1,114 @@
+#include <uf/engine/mapper/geom.h>
+#include <uf/utils/io/vfs.h>
+#include <uf/utils/image/image.h>
+#include <uf/utils/tests/tests.h>
+
+namespace {
+	struct GraphHolder {
+		pod::Graph::Storage storage;
+		pod::Graph graph;
+		GraphHolder() { graph.storage = &storage; }
+	};
+	const uf::stl::string FOLDER = "user://tmp/geom_test/";
+
+	// a room (a box turned inside out), a floor and walls of their own materials, and stairs that move
+	pod::Geom room() {
+		pod::Geom geom;
+		pod::Geom::Object walls;
+		walls.name = "room";
+		walls.region = "hall";
+		const int32_t floor = uf::polymesh::material( walls.mesh, "./floor.png" ), wall = uf::polymesh::material( walls.mesh, "materials/wall.pack" );
+		const auto faces = uf::polymesh::box( walls.mesh, { -4, 0, -4 }, { 4, 3, 4 }, wall );
+		walls.mesh.faces[faces[0]].material = floor;
+		uf::polymesh::flip( walls.mesh );
+		uf::geom::add( geom, std::move( walls ) );
+		pod::Geom::Object stairs;
+		stairs.transform.position = { 1, 0, -2 };
+		stairs.collision = pod::Geom::HULL;
+		stairs.color = { 1.0f, 0.5f, 0.25f, 1.0f };
+		uf::polymesh::stairs( stairs.mesh, { 0, 0, 0 }, { 1, 1, 2 }, 4 );
+		uf::geom::add( geom, std::move( stairs ) );
+		return geom;
+	}
+}
+
+// a .geom's bytes and its JSON say the same; read back, the same objects by the same IDs (one said by hand with none, or one taken, the next free)
+TEST(Geom_BytesAndJsonSayTheSame, {
+	const auto geom = room();
+	EXPECT_EQ( geom.objects[0].id, 1u ); EXPECT_EQ( geom.objects[1].id, 2u ); EXPECT_EQ( geom.next, 3u );
+	uf::stl::writer w;
+	uf::geom::toStream( geom, w );
+	const auto bytes = w.data();
+	pod::Geom back;
+	uf::stl::reader r( bytes.data(), bytes.size() );
+	EXPECT_TRUE( uf::geom::fromStream( r, back ) );
+	const auto json = uf::geom::encode( geom );
+	EXPECT_TRUE( uf::geom::encode( back ) == json );
+	pod::Geom edited;
+	EXPECT_TRUE( uf::geom::decode( json, edited ) );
+	uf::stl::writer again;
+	uf::geom::toStream( edited, again );
+	EXPECT_TRUE( again.data() == bytes );
+	EXPECT_EQ( back.objects[1].collision, (uint8_t) pod::Geom::HULL );
+	EXPECT_EQ( back.objects[0].region, uf::stl::string( "hall" ) );
+	EXPECT_EQ( back.objects[1].transform.position.z, -2.0f );
+	EXPECT_TRUE( back.objects[1].color == pod::Vector4f( { 1.0f, 0.5f, 0.25f, 1.0f } ) );
+	EXPECT_TRUE( back.objects[0].color == pod::Vector4f( { 1, 1, 1, 1 } ) );
+
+	auto byHand = json;
+	byHand["objects"][1]["id"] = 1;
+	byHand["objects"].emplace_back( json["objects"][0] );
+	byHand["objects"][2].erase( "id" );
+	EXPECT_TRUE( uf::geom::decode( byHand, edited ) );
+	EXPECT_EQ( edited.objects[0].id, 1u ); EXPECT_EQ( edited.objects[1].id, 3u ); EXPECT_EQ( edited.objects[2].id, 4u ); EXPECT_EQ( edited.next, 5u );
+})
+
+// read as a graph, from its bytes or its JSON alike: a node each object by its ID, a draw each material it has (one not read, a plain one), its body as said,
+// its lightmaps laid out
+TEST(Geom_ReadAsAGraph, {
+	uf::vfs::mkdir( FOLDER );
+	{
+		uf::Image floor;
+		pod::Image::container_t pixels( 4 * 4 * 4, 200 );
+		floor.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+		EXPECT_TRUE( uf::image::save( floor, FOLDER + "floor.png" ) );
+	}
+	const auto geom = room();
+	for ( const bool json : { false, true } ) {
+		const auto file = FOLDER + ( json ? "room_json.geom" : "room.geom" );
+		EXPECT_TRUE( uf::geom::write( file, geom, json ) );
+		pod::Geom read;
+		EXPECT_TRUE( uf::geom::read( file, read ) );
+		EXPECT_TRUE( uf::geom::encode( read ) == uf::geom::encode( geom ) );
+
+		GraphHolder holder;
+		uf::Serializer metadata;
+		metadata["storage"]["own"] = true;
+		metadata["exporter"]["unwrap"] = "meshes"; // (what every model is said to by /model.json: none of a .geom's are tagged, so all)
+		uf::graph::load( holder.graph, file, metadata );
+		auto& graph = holder.graph;
+		EXPECT_EQ( graph.nodes.size(), (size_t) 2 );
+		if ( graph.nodes.size() != 2 ) continue;
+		EXPECT_EQ( uf::graph::idOf( graph, 0 ), uf::stl::string( "1" ) );
+		EXPECT_EQ( uf::graph::idOf( graph, 1 ), uf::stl::string( "2" ) );
+		EXPECT_EQ( uf::graph::nodeOf( graph, "2" ), 1 );
+		EXPECT_EQ( graph.nodes[0].name, uf::stl::string( "room" ) );
+		EXPECT_EQ( graph.nodes[1].name, uf::stl::string( "geom2" ) );
+		EXPECT_EQ( graph.nodes[0].metadata["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
+		EXPECT_EQ( graph.nodes[1].metadata["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "hull" ) );
+		EXPECT_EQ( graph.nodes[1].transform.position.x, 1.0f );
+		EXPECT_EQ( graph.nodes[1].metadata["color"][1].as<float>( 0 ), 0.5f ); // (its object's colour, as its node says it)
+		EXPECT_FALSE( graph.nodes[0].metadata.contains( "color" ) ); // (white: unsaid)
+		EXPECT_EQ( graph.materials.size(), (size_t) 3 ); // (floor, wall, and the stairs' none)
+		const auto floor = uf::io::resolveURI( "./floor.png", uf::io::directory( file ) );
+		EXPECT_TRUE( std::find( graph.materials.begin(), graph.materials.end(), floor ) != graph.materials.end() );
+		EXPECT_GT( holder.storage.images[floor + "#albedo"].data.getPixels().size(), (size_t) 0 );
+		EXPECT_EQ( holder.storage.materials[floor].indexAlbedo, 0 );
+		// (the stairs' none: a plain one, white and solid, not one of no colour drawn as nothing)
+		for ( const auto& name : graph.materials ) if ( name.ends_with( "/default" ) ) { EXPECT_EQ( holder.storage.materials[name].colorBase.w, 1.0f ); EXPECT_EQ( holder.storage.materials[name].modeAlpha, pod::Material::AlphaMode::OPAQUE ); }
+		EXPECT_EQ( graph.meshes.size(), (size_t) 2 );
+		EXPECT_EQ( holder.storage.primitives[graph.meshes[graph.nodes[0].mesh]].size(), (size_t) 2 );
+		EXPECT_EQ( holder.storage.primitives[graph.meshes[graph.nodes[1].mesh]].size(), (size_t) 1 );
+		EXPECT_EQ( (int) graph.importer.unwrap, (int) pod::Graph::Importer::ALL );
+	}
+})

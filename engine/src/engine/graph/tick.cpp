@@ -372,12 +372,7 @@ void uf::graph::aggregate( uf::Object& object, pod::Graph::Storage& storage ) {
 
 		for ( auto& key : storage.materials.keys ) {
 			auto mat = storage.materials.map[key];
-			if ( mat.indexAlbedo >= 0 ) mat.indexAlbedo += offsetTextures;
-			if ( mat.indexNormal >= 0 ) mat.indexNormal += offsetTextures;
-			if ( mat.indexEmissive >= 0 ) mat.indexEmissive += offsetTextures;
-			if ( mat.indexOcclusion >= 0 ) mat.indexOcclusion += offsetTextures;
-			if ( mat.indexMetallicRoughness >= 0 ) mat.indexMetallicRoughness += offsetTextures;
-			if ( mat.indexTransmission >= 0 ) mat.indexTransmission += offsetTextures;
+			for ( const auto& field : uf::graph::materialTextures() ) if ( mat.*field.index >= 0 ) mat.*field.index += offsetTextures;
 			materials.emplace_back( mat );
 		}
 

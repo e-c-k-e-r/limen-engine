@@ -108,8 +108,16 @@ size_t uf::graph::AmbientBake::into( pod::AmbientProbes& probes, uint32_t owner 
 }
 uf::stl::string uf::graph::probesOf( const pod::Graph& graph ) {
 	auto file = uf::io::filename( graph.name );
-	if ( const size_t dot = file.find( '.' ); dot != uf::stl::string::npos && dot > 0 ) file = file.substr( 0, dot );
 	auto directory = uf::io::directory( graph.name );
+	// (an export's, `<name>.pack/graph.json` or `<name>/graph.json`: its source's, `<name>.probes` beside it, not in it)
+	if ( file.starts_with( "graph." ) ) {
+		auto folder = directory;
+		while ( folder.ends_with( "/" ) ) folder.pop_back();
+		auto name = uf::io::filename( folder );
+		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
+		if ( !name.empty() && name.find( "://" ) == uf::stl::string::npos ) { file = name; directory = uf::io::directory( folder ); }
+	}
+	if ( const size_t dot = file.find( '.' ); dot != uf::stl::string::npos && dot > 0 ) file = file.substr( 0, dot );
 	if ( !directory.ends_with( "/" ) ) directory += "/";
 	return directory + file + ".probes";
 }

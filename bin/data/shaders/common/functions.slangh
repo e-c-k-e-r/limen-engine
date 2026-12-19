@@ -326,6 +326,14 @@ float4 sampleTexture( uint id ) {
 	return sampleTexture( id, surface.uv.xy, surface.dUvDx, surface.dUvDy );
 #endif
 }
+// how much of one of its effects is here: where its mask says it is read from (pod::Material::Mask: 0 everywhere, 1 to 4 its mask's red to alpha, 5 its albedo's
+// alpha (`albedo`: as it was sampled), 6 its normal map's)
+float maskOf( Material material, int from, float4 albedo ) {
+	if ( from == 5 ) return albedo.a;
+	if ( from == 6 ) return validTextureIndex( material.indexNormal ) ? sampleTexture( material.indexNormal ).a : 1.0;
+	if ( 1 <= from && from <= 4 && validTextureIndex( material.indexMask ) ) return sampleTexture( material.indexMask )[from - 1];
+	return 1.0;
+}
 // float4 sampleTexture( uint id ) { return sampleTexture( id, surface.uv.xy, surface.uv.z ); }
 float4 sampleTexture( uint id, float mip ) { return sampleTexture( id, surface.uv.xy, mip ); }
 #endif
@@ -407,6 +415,13 @@ void populateSurfaceMaterial() {
 	if ( validTextureIndex( material.indexAlbedo ) ) {
 		surface.material.albedo *= sampleTexture( material.indexAlbedo );
 	}
+	const float4 sampled = surface.material.albedo;
+	// toward its blend textures where its vertices are painted (their alpha), as far as its blend mask says
+	float blend = 0.0;
+	if ( validTextureIndex( material.indexBlendAlbedo ) || validTextureIndex( material.indexBlendNormal ) ) blend = saturate( surface.color.a * maskOf( material, material.maskBlend, sampled ) );
+	if ( blend > 0.0 && validTextureIndex( material.indexBlendAlbedo ) ) surface.material.albedo = lerp( surface.material.albedo, material.colorBase * sampleTexture( material.indexBlendAlbedo ), blend );
+	// (its object's colour and its vertices' tint it where its tint mask says, as the forward pass does; its vertices' alpha is a blend's, not its)
+	surface.material.albedo *= float4( lerp( float3( 1 ), surface.object.color.rgb * surface.color.rgb, maskOf( material, material.maskTint, sampled ) ), surface.object.color.a );
 	// OPAQUE
 	if ( material.modeAlpha == 0 ) {
 		surface.material.albedo.a = 1;
@@ -422,10 +437,11 @@ void populateSurfaceMaterial() {
 		surface.material.albedo.a = 1.0;
 	}
 
-	// Emissive mapping
+	// Emissive mapping, where its glow mask says
 	if ( validTextureIndex( material.indexEmissive ) ) {
 		surface.light *= sampleTexture( material.indexEmissive );
 	}
+	surface.light.rgb *= maskOf( material, material.maskGlow, sampled );
 	surfaceEmission = surface.light.rgb;
 	// Cubemap
 	int cubemapIndex = -1;
@@ -452,7 +468,7 @@ void populateSurfaceMaterial() {
 		float cosTheta = max(dot(N, -V), 0.0);
 		float3 F = F0 + (max(float3(1.0 - surface.material.roughness), F0) - F0) * pow(1.0 - cosTheta, 5.0);
 
-		surface.light.rgb += reflection * F * surface.material.occlusion;
+		surface.light.rgb += reflection * F * surface.material.occlusion * maskOf( material, material.maskReflection, sampled );
 	}
 	if ( validTextureIndex( material.indexMetallicRoughness ) ) {
 		float4 samp = sampleTexture( material.indexMetallicRoughness );
@@ -483,8 +499,12 @@ void populateSurfaceMaterial() {
 	}
 #endif
 	// Normal mapping
-	if ( surfaceMapsNormals && validTextureIndex( material.indexNormal ) && any(surface.tangent.world != float3(0)) ) {
-		const float3 mapped = mul(surface.tbn, normalize( sampleTexture( material.indexNormal ).xyz * 2.0 - float3(1.0)));
+	// (its blend normal map's as far as it blends, a flat one's where one of them has none)
+	const bool blendsNormal = blend > 0.0 && validTextureIndex( material.indexBlendNormal );
+	if ( surfaceMapsNormals && ( validTextureIndex( material.indexNormal ) || blendsNormal ) && any(surface.tangent.world != float3(0)) ) {
+		float3 tangential = validTextureIndex( material.indexNormal ) ? sampleTexture( material.indexNormal ).xyz * 2.0 - float3(1.0) : float3( 0, 0, 1 );
+		if ( blendsNormal ) tangential = lerp( tangential, sampleTexture( material.indexBlendNormal ).xyz * 2.0 - float3(1.0), blend );
+		const float3 mapped = mul(surface.tbn, normalize( tangential ));
 		// no tangent basis on a sliver gives nan, keep the vertex normal
 		if ( !any( isnan( mapped ) ) && !any( isinf( mapped ) ) ) surface.normal.world = mapped;
 	}
@@ -586,6 +606,13 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 		[unroll]
 		for ( uint k = 0; k < 3; ++k ) points[k].st = float2( buf[indices[k]*2+0], buf[indices[k]*2+1] );
 	}
+	// (its vertices' colours, where it has them: what its albedo is multiplied by, as the forward pass multiplies it)
+	float4 colours[3] = { float4( 1 ), float4( 1 ), float4( 1 ) };
+	if ( isValidAddress(instanceAddresses.color) ) {
+		uint* buf = (uint*) instanceAddresses.color;
+		[unroll]
+		for ( uint k = 0; k < 3; ++k ) colours[k] = unpackUnorm4x8( buf[indices[k]] );
+	}
 	
 	float3 e0 = points[1].position - points[0].position;
 	float3 e1 = points[2].position - points[0].position;
@@ -681,6 +708,7 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 	}
 #endif
 	tri.vertex.uv = points[0].uv * surface.barycentric[0] + points[1].uv * surface.barycentric[1] + points[2].uv * surface.barycentric[2];
+	surface.color = colours[0] * surface.barycentric[0] + colours[1] * surface.barycentric[1] + colours[2] * surface.barycentric[2];
 	tri.vertex.st = points[0].st * surface.barycentric[0] + points[1].st * surface.barycentric[1] + points[2].st * surface.barycentric[2];
 	tri.vertex.tangent = points[0].tangent * surface.barycentric[0] + points[1].tangent * surface.barycentric[1] + points[2].tangent * surface.barycentric[2];
 
@@ -828,7 +856,7 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 			float4x4 proj = ubo.eyes[surface.pass].projection;
 		#endif
 
-			float pixelSize = abs(surface.position.eye.z) * 2.0 / (proj[1][1] * float(size.y));
+			float pixelSize = ( proj[3][3] == 0.0 ? abs(surface.position.eye.z) : 1.0 ) * 2.0 / (proj[1][1] * float(size.y)); // (an orthographic view's, as big anywhere)
 			float geomArea = length(cross(e0, e1));
 			float uvArea = abs(dUv1.x * dUv2.y - dUv2.x * dUv1.y);
 			float uvPerMeter = sqrt(uvArea / max(geomArea, 0.00001));

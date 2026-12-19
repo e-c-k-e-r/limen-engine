@@ -188,7 +188,7 @@ TEST(Settings_ABlockIsReadAsTheRealmsLayIt, {
 	EXPECT_TRUE( uf::settings::find( "tests.block.number" ) == NULL );
 	uf::config.erase( "tests" );
 	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
-	std::filesystem::remove( uf::vfs::resolveBase( user ).c_str() );
+	uf::vfs::remove( user );
 })
 #endif
 

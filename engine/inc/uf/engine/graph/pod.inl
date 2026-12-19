@@ -43,6 +43,24 @@ namespace pod {
 		int32_t indexTransmission = -1;
 
 		pod::Vector4f factorAbsorption = { 0, 0, 0, 0 };
+
+		// where each of its effects is (its masks): what of it each is read from (NONE: everywhere, as without a mask; its mask texture's red to alpha; its
+		// albedo's or normal map's alpha, a game's way); tint: its object's and vertices' colours, reflection: its cubemap's, glow: its emissive light
+		struct Mask {
+			static constexpr int32_t NONE = 0;
+			static constexpr int32_t R = 1, G = 2, B = 3, A = 4; // (its mask texture's)
+			static constexpr int32_t ALBEDO_A = 5, NORMAL_A = 6;
+		};
+		int32_t indexMask = -1;
+		int32_t maskTint = Mask::NONE;
+		int32_t maskReflection = Mask::NONE;
+		int32_t maskGlow = Mask::NONE;
+
+		// what it blends toward where its vertices are painted (their alpha), as far as its blend mask says (a game's two textures a face, Source's $basetexture2)
+		int32_t indexBlendAlbedo = -1;
+		int32_t indexBlendNormal = -1;
+		int32_t maskBlend = Mask::NONE;
+		int32_t padding = 0;
 	};
 	
 	struct UF_API Texture {

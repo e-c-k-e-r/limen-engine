@@ -185,12 +185,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 		if ( place < 0 || place >= (int32_t) storage.materials.keys.size() ) return;
 		auto material = storage.materials.map.find( storage.materials.keys[place] );
 		if ( material == storage.materials.map.end() ) return;
-		registerTexture(material->second.indexAlbedo, true, visible, nodeIndex);
-		registerTexture(material->second.indexNormal, false, visible, nodeIndex);
-		registerTexture(material->second.indexEmissive, false, visible, nodeIndex);
-		registerTexture(material->second.indexOcclusion, false, visible, nodeIndex);
-		registerTexture(material->second.indexMetallicRoughness, false, visible, nodeIndex);
-		registerTexture(material->second.indexTransmission, false, visible, nodeIndex);
+		for ( const auto& field : uf::graph::materialTextures() ) registerTexture( material->second.*field.index, field.index == &pod::Material::indexAlbedo, visible, nodeIndex );
 		registerTexture(material->second.indexCubemap, true, visible, nodeIndex, true);
 	};
 
@@ -214,7 +209,9 @@ void uf::graph::reload( pod::Graph& graph ) {
 			work.queuedLODs.resize( primitives.size(), -1 );
 		}
 
-		auto& bvh = storage.bvhs.map[meshName];
+		// (by the storage's key, not into its map: a key put in through the map is not its, and a release that gives the mesh back does not find the BVH
+		// to give back with it: the next mesh of that name would collide as that BVH's triangles)
+		auto& bvh = storage.bvhs[meshName];
 		auto& bvhStream = graph.streams.bvhs[meshName];
 		if ( bvh.indices.empty() && bvhStream.buffer.length > 0 ) {
 			work.needsBvhLoad = true;
@@ -366,7 +363,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			auto& meshKey = graph.meshes[ctx->meshID];
 			auto& mesh = storage.meshes.map[meshKey];
 			auto& primitives = storage.primitives.map[graph.primitives[ctx->meshID]];
-			auto& bvh = storage.bvhs.map[meshKey];
+			auto& bvh = storage.bvhs[meshKey];
 			auto& bvhStream = graph.streams.bvhs[meshKey];
 
 			for ( auto& [b, buf] : ctx->completedBuffers ) {
@@ -423,7 +420,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			auto& storage = uf::graph::getStorage(graph);
 			auto& meshKey = graph.meshes[ctx->meshID];
 			auto& mesh = storage.meshes.map[meshKey];
-			auto& bvh = storage.bvhs.map[meshKey];
+			auto& bvh = storage.bvhs[meshKey];
 
 			for ( auto& [b, buf] : ctx->completedBuffers ) {
 				std::swap(mesh.buffers[b], buf);

@@ -549,12 +549,27 @@ void ext::opengl::Graphic::record( CommandBuffer& commandBuffer, const GraphicDe
 				if ( drawCommandInfo.blend.modeAlpha == pod::Material::AlphaMode::BLEND || drawCommandInfo.blend.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) {
 					drawCommandInfo.descriptor.renderTarget = 1;
 				}
+				// toward its blend texture where its vertices are painted (their alpha: Vulkan's blend, its mask not read here): a second draw over the first,
+				// blended by it, its lightmap as the first's (what is drawn: the two textures by the paint, times the lightmap), its vertices' colours read
+				// (not its object's: GL takes one or the other)
+				if ( 0 <= material.indexBlendAlbedo && drawCommandInfo.attributes.color.pointer && drawCommandInfo.descriptor.renderTarget == 0 ) {
+					const auto blendID = textures[material.indexBlendAlbedo].index;
+					if ( 0 <= blendID && blendID < this->material.textures.size() ) {
+						CommandBuffer::InfoDraw blendInfo = drawCommandInfo; // (copied before another is added: one of the same hash would move it)
+						blendInfo.textures.primary = this->material.textures.at( blendID ).descriptor;
+						blendInfo.blend.modeAlpha = pod::Material::AlphaMode::BLEND;
+						blendInfo.color.enabled = false;
+						blendInfo.descriptor.depth.write = false;
+						blendInfo.descriptor.renderTarget = 1;
+						const uint32_t blendHash = ( (uint32_t)(material.indexBlendAlbedo & 0xFFFF) ) | ( ((uint32_t)(lightmapID & 0xFFFF)) << 16 ) | 0x80000000u;
+						pool[blendHash].emplace_back( std::move( blendInfo ) );
+					}
+				}
 			}
 		}
-		for ( auto& [ drawHash, infos ] : pool ) {
-			for ( auto& info : infos ) {
-				commandBuffer.record( info );
-			}
+		// (what is drawn over what is there after the rest: a blend's, an additive's, a blend texture's; the pool's own order is its hashes')
+		for ( uint32_t over = 0; over < 2; ++over ) for ( auto& [ drawHash, infos ] : pool ) {
+			for ( auto& info : infos ) if ( ( info.descriptor.renderTarget != 0 ) == ( over == 1 ) ) commandBuffer.record( info );
 		}
 	} else {		
 		CommandBuffer::InfoDraw drawCommandInfo = drawCommandInfoBase;

@@ -2,6 +2,7 @@
 #include <uf/engine/asset/pack.h>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/io/file.h>
+#include <uf/utils/io/vfs.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/asset/asset.h>
 
@@ -308,3 +309,27 @@ TEST(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, {
 })
 
 #endif
+
+// a pack looked for before it is written is read once it is, and one written over at once (within the second it was read in) is read as it is now
+// (`test Pack`)
+TEST(Pack_APackWrittenIsReadAsWritten, {
+	const uf::stl::string folder = "user://tmp/pack_written/";
+	uf::vfs::mkdir( folder );
+	const auto file = folder + "late.pack";
+	uf::vfs::remove( file ); // (the last run's)
+	EXPECT_FALSE( uf::vfs::exists( file + "/a.txt" ) ); // (looked for: there is none)
+	uf::pack::Writer first;
+	first.add( "a.txt", "one", 3 );
+	EXPECT_TRUE( first.write( file ) );
+	EXPECT_TRUE( uf::vfs::exists( file + "/a.txt" ) );
+	uf::pack::Writer second;
+	second.add( "b.txt", "two!", 4 );
+	EXPECT_TRUE( second.write( file ) );
+	EXPECT_TRUE( uf::vfs::exists( file + "/b.txt" ) );
+	EXPECT_FALSE( uf::vfs::exists( file + "/a.txt" ) );
+	uf::stl::vector<uint8_t> bytes;
+	EXPECT_TRUE( uf::vfs::read( file + "/b.txt", bytes ) );
+	EXPECT_EQ( uf::stl::string( bytes.begin(), bytes.end() ), uf::stl::string( "two!" ) );
+	const auto reader = uf::pack::containerOf( file );
+	EXPECT_TRUE( reader && reader->find( "b.txt" ) );
+})

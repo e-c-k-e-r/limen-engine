@@ -72,20 +72,27 @@ namespace {
 
 pod::Ray uf::gizmo::View::ray( const pod::Vector2f& pixel ) const {
 	const auto axes = uf::transform::axes( eye );
+	const float x = 2.0f * pixel.x / size.x - 1.0f, y = 1.0f - 2.0f * pixel.y / size.y;
+	// (an orthographic one's: all one way, each from where its pixel is, as far behind the eye as it sees)
+	if ( height > 0 ) return pod::Ray{ eye.position + axes.right * ( x * height * 0.5f * aspect ) + axes.up * ( y * height * 0.5f ) - axes.forward * behind, axes.forward };
 	const float tanY = std::tan( fov * 0.5f ), tanX = tanY * aspect;
-	const float x = ( 2.0f * pixel.x / size.x - 1.0f ) * tanX, y = ( 1.0f - 2.0f * pixel.y / size.y ) * tanY;
-	return pod::Ray{ eye.position, uf::vector::normalize( axes.forward + axes.right * x + axes.up * y ) };
+	return pod::Ray{ eye.position, uf::vector::normalize( axes.forward + axes.right * ( x * tanX ) + axes.up * ( y * tanY ) ) };
 }
 pod::Vector3f uf::gizmo::View::project( const pod::Vector3f& point ) const {
 	const auto axes = uf::transform::axes( eye );
 	const pod::Vector3f v = point - eye.position;
-	const float depth = uf::vector::dot( v, axes.forward );
+	const float depth = uf::vector::dot( v, axes.forward ) + ( height > 0 ? behind : 0.0f );
 	if ( depth <= 1.0e-5f ) return { 0, 0, depth };
-	const float tanY = std::tan( fov * 0.5f ), tanX = tanY * aspect;
-	const float x = uf::vector::dot( v, axes.right ) / ( depth * tanX ), y = uf::vector::dot( v, axes.up ) / ( depth * tanY );
+	float x, y;
+	if ( height > 0 ) { x = uf::vector::dot( v, axes.right ) / ( height * 0.5f * aspect ); y = uf::vector::dot( v, axes.up ) / ( height * 0.5f ); }
+	else {
+		const float tanY = std::tan( fov * 0.5f ), tanX = tanY * aspect;
+		x = uf::vector::dot( v, axes.right ) / ( depth * tanX ); y = uf::vector::dot( v, axes.up ) / ( depth * tanY );
+	}
 	return { ( x + 1.0f ) * 0.5f * size.x, ( 1.0f - y ) * 0.5f * size.y, depth };
 }
 float uf::gizmo::View::pixel( const pod::Vector3f& point ) const {
+	if ( height > 0 ) return height / size.y; // (an orthographic one's: as long anywhere)
 	const float depth = std::max( uf::vector::dot( point - eye.position, uf::transform::axes( eye ).forward ), 1.0e-3f );
 	return 2.0f * depth * std::tan( fov * 0.5f ) / size.y;
 }
@@ -119,7 +126,11 @@ int uf::gizmo::hover( Gizmo& gizmo, const View& view, const pod::Transform<>& wo
 			pod::Vector2f q[4];
 			bool front = true;
 			for ( int k = 0; k < 4; ++k ) { const auto p = view.project( corners[k] ); front = front && p.z > 0.0f; q[k] = flat( p ); }
-			if ( front && inside( mouse, q ) ) { nearest = 0.0f; best = YZ + i; }
+			// (one seen edge on, its plane through the eye, is a line over the arms: not one to take; an axis's view, an orthographic one's always, has two)
+			float area = 0.0f;
+			for ( int k = 0; k < 4; ++k ) area += q[k].x * q[( k + 1 ) % 4].y - q[( k + 1 ) % 4].x * q[k].y;
+			const float side = uf::vector::norm( corners[1] - corners[0] ) / view.pixel( o );
+			if ( front && std::fabs( area ) * 0.5f >= 0.1f * side * side && inside( mouse, q ) ) { nearest = 0.0f; best = YZ + i; }
 		}
 	}
 	return ( gizmo.hovered = best );

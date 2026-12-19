@@ -369,6 +369,11 @@ bool uf::graph::registerReader( const uf::stl::vector<uf::stl::string>& keys, co
 		return true;
 	} );
 }
+namespace {
+	uf::stl::unordered_set<uf::stl::string>& kept() { static uf::stl::unordered_set<uf::stl::string> set; return set; }
+}
+void uf::graph::keepSource( const uf::stl::vector<uf::stl::string>& extensions ) { for ( const auto& e : extensions ) ::kept().insert( uf::string::lowercase( e ) ); }
+bool uf::graph::keptSource( const uf::stl::string& filename ) { return ::kept().count( uf::string::lowercase( uf::io::extension( filename, -1 ) ) ) > 0; }
 void uf::graph::load( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
 #if !UF_ENV_DREAMCAST
 	// to be exported: what it is given is kept, for the export to leave out (uf::graph::save writes what reading it made)
@@ -837,37 +842,9 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Se
 			const auto path = paths[i].as<uf::stl::string>( "" );
 			if ( path.empty() ) continue;
 			pod::Material material;
-			uf::stl::vector<uf::graph::MaterialSlot> slots;
-			if ( !uf::graph::readMaterial( path, material, slots ) ) {
+			if ( !uf::graph::linkMaterial( graph, path, material ) ) {
 				UF_MSG_WARNING( "material {} is not read: {} cannot be (its copy in {} is used)", graph.materials[i], path, filename );
 				continue;
-			}
-			for ( auto& slot : slots ) {
-				const auto key = path + "#" + slot.slot;
-				auto image = std::find( graph.images.begin(), graph.images.end(), key );
-				if ( image == graph.images.end() ) {
-					ext::json::Value json;
-					json["name"] = key;
-					json["filename"] = slot.filename;
-					if ( !slot.dtex.empty() ) {
-						json["dtex"]["filename"] = slot.dtex;
-						json["dtex"]["offset"] = 0;
-						json["dtex"]["length"] = uf::io::size( slot.dtex );
-						json["dtex"]["format"] = slot.dtexFormat;
-					}
-					storage.images[key] = decodeImage( json, graph, key );
-					graph.images.emplace_back( key );
-					image = graph.images.end() - 1;
-				}
-				auto texture = std::find( graph.textures.begin(), graph.textures.end(), key );
-				if ( texture == graph.textures.end() ) {
-					pod::Texture made;
-					made.index = (int32_t) ( image - graph.images.begin() );
-					storage.textures[key] = made;
-					graph.textures.emplace_back( key );
-					texture = graph.textures.end() - 1;
-				}
-				material.*slot.index = (int32_t) ( texture - graph.textures.begin() );
 			}
 			storage.materials.erase( graph.materials[i] );
 			graph.materials[i] = path;
@@ -921,4 +898,37 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Se
 
 	UF_DEBUG_TIMER_MULTITRACE_END("Loaded graph.");
 }
+}
+bool uf::graph::linkMaterial( pod::Graph& graph, const uf::stl::string& path, pod::Material& material ) {
+	uf::stl::vector<uf::graph::MaterialSlot> slots;
+	if ( !uf::graph::readMaterial( path, material, slots ) ) return false;
+	auto& storage = uf::graph::getStorage( graph );
+	for ( auto& slot : slots ) {
+		const auto key = path + "#" + slot.slot;
+		auto image = std::find( graph.images.begin(), graph.images.end(), key );
+		if ( image == graph.images.end() ) {
+			ext::json::Value json;
+			json["name"] = key;
+			json["filename"] = slot.filename;
+			if ( !slot.dtex.empty() ) {
+				json["dtex"]["filename"] = slot.dtex;
+				json["dtex"]["offset"] = 0;
+				json["dtex"]["length"] = uf::io::size( slot.dtex );
+				json["dtex"]["format"] = slot.dtexFormat;
+			}
+			storage.images[key] = ::decodeImage( json, graph, key );
+			graph.images.emplace_back( key );
+			image = graph.images.end() - 1;
+		}
+		auto texture = std::find( graph.textures.begin(), graph.textures.end(), key );
+		if ( texture == graph.textures.end() ) {
+			pod::Texture made;
+			made.index = (int32_t) ( image - graph.images.begin() );
+			storage.textures[key] = made;
+			graph.textures.emplace_back( key );
+			texture = graph.textures.end() - 1;
+		}
+		material.*slot.index = (int32_t) ( texture - graph.textures.begin() );
+	}
+	return true;
 }

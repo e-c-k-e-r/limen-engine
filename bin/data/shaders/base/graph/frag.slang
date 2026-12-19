@@ -121,6 +121,13 @@ float4 main( FragmentInput input, uint primitiveID : SV_PrimitiveID ) : SV_Targe
 	if ( validTextureIndex( material.indexAlbedo ) ) {
 		surface.material.albedo *= sampleTexture( material.indexAlbedo );
 	}
+	const float4 sampled = surface.material.albedo;
+	// toward its blend textures where its vertices are painted (their alpha: what is in, over its object's), as far as its blend mask says
+	float blend = 0.0;
+	if ( validTextureIndex( material.indexBlendAlbedo ) || validTextureIndex( material.indexBlendNormal ) ) blend = saturate( ( surface.object.color.a > 0.0 ? input.inColor.a / surface.object.color.a : input.inColor.a ) * maskOf( material, material.maskBlend, sampled ) );
+	if ( blend > 0.0 && validTextureIndex( material.indexBlendAlbedo ) ) surface.material.albedo = lerp( surface.material.albedo, material.colorBase * sampleTexture( material.indexBlendAlbedo ), blend );
+	// (its object's colour and its vertices' tint it where its tint mask says, as the deferred pass does: their product; its alpha its object's)
+	surface.material.albedo *= float4( lerp( float3( 1 ), input.inColor.rgb, maskOf( material, material.maskTint, sampled ) ), surface.object.color.a );
 	// OPAQUE
 	if ( material.modeAlpha == 0 ) {
 		surface.material.albedo.a = 1;
@@ -136,10 +143,11 @@ float4 main( FragmentInput input, uint primitiveID : SV_PrimitiveID ) : SV_Targe
 		surface.material.albedo.a = 1.0;
 	}
 
-	// Emissive mapping
+	// Emissive mapping, where its glow mask says
 	if ( validTextureIndex( material.indexEmissive ) ) {
 		surface.light *= sampleTexture( material.indexEmissive );
 	}
+	surface.light.rgb *= maskOf( material, material.maskGlow, sampled );
 	if ( validTextureIndex( material.indexMetallicRoughness ) ) {
 		float4 samp = sampleTexture( material.indexMetallicRoughness );
 
@@ -156,8 +164,11 @@ float4 main( FragmentInput input, uint primitiveID : SV_PrimitiveID ) : SV_Targe
 		surface.material.occlusion = lerp(1.0, occ, material.factorOcclusion);
 	}
 	// Normal mapping
-	if ( validTextureIndex( material.indexNormal ) && any(surface.tangent.world != float3(0)) ) {
-		surface.normal.world = mul(surface.tbn, normalize( sampleTexture( material.indexNormal ).xyz * 2.0 - float3(1.0)));
+	const bool blendsNormal = blend > 0.0 && validTextureIndex( material.indexBlendNormal );
+	if ( ( validTextureIndex( material.indexNormal ) || blendsNormal ) && any(surface.tangent.world != float3(0)) ) {
+		float3 tangential = validTextureIndex( material.indexNormal ) ? sampleTexture( material.indexNormal ).xyz * 2.0 - float3(1.0) : float3( 0, 0, 1 );
+		if ( blendsNormal ) tangential = lerp( tangential, sampleTexture( material.indexBlendNormal ).xyz * 2.0 - float3(1.0), blend );
+		surface.normal.world = mul(surface.tbn, normalize( tangential ));
 	}
 	{
 		surface.normal.eye = normalize(mul(inverse( surface.object.model ), float4(surface.normal.world, 0.0)).xyz);

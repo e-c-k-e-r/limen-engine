@@ -17,6 +17,8 @@ namespace uf {
 			float fov = 1.5f; // up and down, radians
 			float aspect = 16.0f / 9.0f;
 			pod::Vector2f size = { 1280, 720 };
+			float height = 0; // an orthographic view's: how high it sees, metres (0: a perspective one, by its fov)
+			float behind = 0; // (an orthographic view's: how far behind the eye it sees, its rays starting there)
 
 			pod::Ray ray( const pod::Vector2f& pixel ) const;
 			pod::Vector3f project( const pod::Vector3f& point ) const; // pixel x, y and how far in front (<= 0: behind)

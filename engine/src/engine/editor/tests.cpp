@@ -88,6 +88,8 @@ TEST(Editor_AnArrayIsAddedToAndTakenFrom, {
 #include <uf/utils/io/console.h>
 #include <uf/utils/io/vfs.h>
 #include <uf/utils/io/fmt.h>
+#include <uf/engine/mapper/geom.h>
+#include <uf/utils/image/image.h>
 #include <filesystem>
 #include <cmath>
 
@@ -97,7 +99,7 @@ namespace {
 	struct Bench {
 		const uf::stl::string folder = "user://tmp/editor_test/";
 		uf::Object* owner = NULL;
-		uf::stl::string sceneFile;
+		uf::stl::string sceneFile, sceneRoot;
 		bool opened = false;
 		Bench() {
 			std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
@@ -106,7 +108,9 @@ namespace {
 			auto& scene = uf::scene::getCurrentScene();
 			auto& system = scene.getComponent<uf::ObjectBehavior::Metadata>().system;
 			sceneFile = system.filename;
+			sceneRoot = system.root;
 			system.filename = folder + "scene.json";
+			system.root = folder; // (what its entities' files are read from: what is made beside it is made there)
 
 			owner = new uf::Object;
 			scene.addChild( *owner );
@@ -139,6 +143,7 @@ namespace {
 		~Bench() {
 			if ( opened ) uf::console::execute( "editor off" );
 			uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.filename = sceneFile;
+			uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.root = sceneRoot;
 			owner->queueDeletion();
 			std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
 		}
@@ -482,3 +487,332 @@ TEST(Editor_AnExportedPrefabMakesTheSameEntity, {
 })
 
 #endif
+
+// the mapper: the first block makes the scene's map (map.geom beside its file, and one of its entities that loads it); what is mapped is undone and done
+// again as the map was, a face painted, an object moved and taken out; a save writes the map as it is, read from its file again (`test Editor`)
+TEST(Editor_TheMapperMapsIntoTheScenesMap, {
+	Bench bench;
+	const auto scene = ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	const auto map = bench.folder + "map.geom";
+	const auto has = [&]( const uf::stl::string& said, const char* what ) { const bool found = said.find( what ) != uf::stl::string::npos; if ( !found ) UF_MSG_ERROR( "{} has no {}", said, what ); return found; };
+	bench.run( "mesh material" ); // (none: what the mapper paints with is kept between scenes, another test's too)
+	EXPECT_TRUE( has( bench.run( "mesh box -2 0 -2 2 3 2" ), "block 1 mapped" ) );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "objects=1 unsaved=true" ) );
+	EXPECT_TRUE( uf::vfs::exists( map ) );
+	EXPECT_TRUE( uf::geom::held( map ) );
+	EXPECT_TRUE( has( bench.run( "mesh room -8 0 -8 8 4 8" ), "room 2 mapped" ) );
+	EXPECT_TRUE( has( bench.run( "mesh paint 2 all tex://missing.png" ), "6 faces of 2 painted" ) );
+	EXPECT_TRUE( has( bench.run( "mesh paint 2 9" ), "has no face 9" ) );
+	bench.run( "undo" ); // (the paint)
+	bench.run( "undo" ); // (the room)
+	EXPECT_TRUE( has( bench.run( "mesh" ), "objects=1 " ) );
+	bench.run( "redo" );
+	bench.run( "redo" );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "objects=2 " ) );
+	bench.run( "mesh move 1 1 0 0" );
+	bench.run( "mesh delete 2" );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "objects=1 " ) );
+	bench.run( "undo" );
+	EXPECT_TRUE( has( bench.run( "save" ), "map.geom" ) );
+	EXPECT_FALSE( bench.unsaved() );
+	EXPECT_FALSE( uf::geom::held( map ) );
+	pod::Geom saved;
+	EXPECT_TRUE( uf::geom::read( map, saved ) );
+	EXPECT_EQ( saved.objects.size(), (size_t) 2 );
+	if ( saved.objects.size() == 2 ) {
+		EXPECT_EQ( saved.objects[0].transform.position.x, 1.0f );
+		const auto& room = saved.objects[1].mesh;
+		EXPECT_EQ( room.materials.size(), (size_t) 1 );
+		for ( const auto& face : room.faces ) EXPECT_EQ( face.material, 0 );
+		EXPECT_GT( uf::vector::dot( uf::polymesh::normal( room, 0 ), pod::Vector3f{ 0, 1, 0 } ), 0.0f ); // (a room's floor faces up, into it)
+	}
+	auto file = bench.read( scene );
+	EXPECT_TRUE( file["entities"].contains( "1" ) );
+	EXPECT_EQ( file["entities"]["1"]["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "./map.geom" ) );
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) e->queueDeletion(); } );
+})
+
+// in Mapping mode a mapped object's faces, edges and vertices are chosen and changed: a block's top pulled up (the face still chosen), its old rim's loop, a ring
+// of its sides cut round through their middles and moved, a face taken out, an edge collapsed; each change one undo; saved, its links sound (`test Editor`)
+TEST(Editor_TheMappersElementsAreChanged, {
+	Bench bench;
+	ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	const auto has = [&]( const uf::stl::string& said, const char* what ) { const bool found = said.find( what ) != uf::stl::string::npos; if ( !found ) UF_MSG_ERROR( "{} has no {}", said, what ); return found; };
+	bench.run( "mesh material" );
+	EXPECT_TRUE( has( bench.run( "mesh box 0 0 0 2 2 2" ), "block 1 mapped" ) );
+	EXPECT_TRUE( has( bench.run( "mesh select 1 face 1" ), "element=face picked=1 chosen=1" ) ); // (a box's top)
+	EXPECT_TRUE( has( bench.run( "mesh extrude 0 1 0" ), "1 face pulled out, 4 walls" ) );
+	EXPECT_TRUE( has( bench.run( "mesh list" ), "12 vertices, 20 edges, 10 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "chosen=1" ) );
+	EXPECT_TRUE( has( bench.run( "mesh loop" ), "error: loop is of edges" ) );
+	bench.run( "mesh select 1 edge 4" ); // (the top's first edge: now round the middle)
+	EXPECT_TRUE( has( bench.run( "mesh loop" ), "4 edges chosen (the loop)" ) );
+	bench.run( "mesh select 1 edge 8" ); // (an upright of the sides)
+	EXPECT_TRUE( has( bench.run( "mesh ring" ), "4 edges chosen (the ring)" ) );
+	EXPECT_TRUE( has( bench.run( "mesh connect" ), "4 edges made" ) );
+	EXPECT_TRUE( has( bench.run( "mesh list" ), "16 vertices, 28 edges, 14 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh nudge 0 0.5 0" ), "4 vertices moved" ) );
+	bench.run( "undo" );
+	bench.run( "undo" );
+	EXPECT_TRUE( has( bench.run( "mesh list" ), "12 vertices, 20 edges, 10 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "chosen=none" ) ); // (renumbered as its bytes have it)
+	bench.run( "redo" );
+	bench.run( "redo" );
+	EXPECT_TRUE( has( bench.run( "mesh list" ), "16 vertices, 28 edges, 14 faces" ) );
+	bench.run( "mesh select 1 face 1" );
+	EXPECT_TRUE( has( bench.run( "mesh remove" ), "1 of the faces taken out" ) );
+	bench.run( "mesh select 1 edge 0" );
+	EXPECT_TRUE( has( bench.run( "mesh collapse" ), "1 edge collapsed" ) );
+	EXPECT_TRUE( has( bench.run( "mesh list" ), "15 vertices, 27 edges, 13 faces" ) );
+	EXPECT_TRUE( has( bench.run( "save" ), "map.geom" ) );
+	pod::Geom saved;
+	EXPECT_TRUE( uf::geom::read( bench.folder + "map.geom", saved ) );
+	EXPECT_EQ( saved.objects.size(), (size_t) 1 );
+	if ( !saved.objects.empty() ) {
+		uf::stl::string said;
+		for ( const auto& p : uf::polymesh::validate( saved.objects[0].mesh, 1.0e9f ) ) said += p + "; "; // (its links: a face bent by a collapse is not flat)
+		EXPECT_EQ( said, uf::stl::string() );
+		float highest = -1; // (the cut round the sides, moved up to 1.5)
+		for ( const auto& v : saved.objects[0].mesh.vertices ) if ( v.position.y > 1.0f && v.position.y < 2.0f ) highest = v.position.y;
+		EXPECT_NEAR( highest, 1.5f, 1.0e-5f );
+	}
+	bench.run( "mesh element object" );
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
+})
+
+// the mapper's operations on blocks of their own: a top inset then pulled out, an edge bevelled, a block clipped to its lower half then its right, and
+// mirrored back whole; a hole through a block (top and bottom inset, bridged), an open box thickened, a top sliced, a block cut across; a polygon's prism,
+// walls round a square and along a line; a block less another; textures fitted, turned and locked to a face moved; blend paint (`test Editor`)
+TEST(Editor_TheMappersOperations, {
+	Bench bench;
+	ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	const auto has = [&]( const uf::stl::string& said, const char* what ) { const bool found = said.find( what ) != uf::stl::string::npos; if ( !found ) UF_MSG_ERROR( "{} has no {}", said, what ); return found; };
+	// (an object's line of `mesh list`)
+	const auto counts = [&]( uint32_t id ) {
+		for ( const auto& line : uf::string::split( bench.run( "mesh list" ), "\n" ) ) if ( line.starts_with( FMT_FORMAT( "{} ", id ) ) ) { const auto at = line.find( ": " ); return at == uf::stl::string::npos ? line : line.substr( at + 2 ); }
+		return uf::stl::string( "none" );
+	};
+	bench.run( "mesh material" );
+	for ( const char* box : { "0 0 0 2 2 2", "4 0 0 6 2 2", "8 0 0 10 2 2", "14 0 0 16 2 2", "18 0 0 20 2 2", "22 0 0 24 2 2", "26 0 0 28 2 2" } ) bench.run( FMT_FORMAT( "mesh box {}", box ) );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "objects=7 " ) );
+
+	bench.run( "mesh select 1 face 1" );
+	EXPECT_TRUE( has( bench.run( "mesh inset 0.5" ), "1 face inset 0.5 m" ) );
+	EXPECT_TRUE( has( bench.run( "mesh push 1" ), "1 face pulled out 1 m" ) );
+	EXPECT_TRUE( has( counts( 1 ), "16 vertices, 28 edges, 14 faces" ) );
+
+	bench.run( "mesh select 2 edge 0" );
+	EXPECT_TRUE( has( bench.run( "mesh bevel 0.25" ), "1 edge bevelled 0.25 m" ) );
+	EXPECT_TRUE( has( counts( 2 ), "10 vertices, 15 edges, 7 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh" ), "element=face picked=2 chosen=" ) ); // (the chamfer chosen)
+
+	bench.run( "mesh select 3 face 1" );
+	EXPECT_TRUE( has( bench.run( "mesh clip 9 1 1 0 1 0 -1" ), "3 clipped" ) );
+	EXPECT_TRUE( has( bench.run( "mesh clip 9 0 0 1 0 0 1" ), "3 clipped" ) );
+	EXPECT_TRUE( has( counts( 3 ), "8 vertices, 12 edges, 6 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh mirror x" ), "3 mirrored" ) );
+	EXPECT_TRUE( has( counts( 3 ), "12 vertices, 20 edges, 10 faces" ) );
+
+	bench.run( "mesh select 4 face 0 1" );
+	bench.run( "mesh inset 0.5" );
+	EXPECT_TRUE( has( bench.run( "mesh bridge" ), "bridged by 4 faces" ) );
+	EXPECT_TRUE( has( counts( 4 ), "16 vertices, 32 edges, 16 faces" ) );
+
+	bench.run( "mesh select 5 face 1" );
+	bench.run( "mesh remove" );
+	bench.run( "mesh select 5 face 0 2 3 4 5" );
+	EXPECT_TRUE( has( bench.run( "mesh thicken 0.1" ), "5 faces made 0.1 m thick" ) );
+	EXPECT_TRUE( has( counts( 5 ), "16 vertices, 28 edges, 14 faces" ) );
+
+	bench.run( "mesh select 6 face 1" );
+	EXPECT_TRUE( has( bench.run( "mesh slice 2 2" ), "sliced 2 by 2 into 4 faces" ) );
+	EXPECT_TRUE( has( counts( 6 ), "9 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh combine" ), "4 faces combined into 1" ) );
+	EXPECT_TRUE( has( counts( 6 ), "6 faces" ) );
+
+	bench.run( "mesh select 7 face 2" ); // (a side: its middle half way up)
+	EXPECT_TRUE( has( bench.run( "mesh cut y" ), "7 cut" ) );
+	EXPECT_TRUE( has( counts( 7 ), "12 vertices, 20 edges, 10 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh bridge" ), "error: a bridge is between two faces" ) );
+
+	EXPECT_TRUE( has( bench.run( "mesh polygon 0 2 30 0 32 0 31 -2" ), "polygon 8 mapped, 3 points, 2 m high" ) );
+	EXPECT_TRUE( has( counts( 8 ), "6 vertices, 9 edges, 5 faces" ) );
+	bench.run( "mesh amount 0.5" );
+	EXPECT_TRUE( has( bench.run( "mesh walls closed 0 3 34 0 38 0 38 -4 34 -4" ), "walls 9 mapped, 4 points, 3 m high" ) );
+	EXPECT_TRUE( has( counts( 9 ), "16 vertices, 32 edges, 16 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh walls open 0 3 40 0 44 0" ), "walls 10 mapped" ) );
+	EXPECT_TRUE( has( counts( 10 ), "8 vertices, 12 edges, 6 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh polygon 0 2 30 0 32 0" ), "error: a polygon is of three points or more" ) );
+	// (a block less one moved into it, the one taken out of the map: a notch out of its corner)
+	bench.run( "mesh box 50 0 0 52 2 2" );
+	bench.run( "mesh box 51 1 1 53 3 3" );
+	EXPECT_TRUE( has( bench.run( "mesh boolean subtract 11 12" ), "11 less 12 (taken into it)" ) );
+	EXPECT_TRUE( has( counts( 12 ), "none" ) );
+	EXPECT_TRUE( has( counts( 11 ), "9 faces" ) );
+	EXPECT_TRUE( has( bench.run( "mesh boolean union 11 11" ), "error: a boolean is of two" ) );
+	bench.run( "mesh amount 0.25" );
+
+	// (textures: a side fitted once over it, then a repeat a metre and turned a quarter; a top moved with the lock, its texture with it)
+	bench.run( "mesh box 60 0 0 62 3 4" );
+	bench.run( "mesh select 13 face 2" );
+	EXPECT_TRUE( has( bench.run( "mesh texture fit" ), "texture of 1 face: fit" ) );
+	bench.run( "mesh box 64 0 0 66 2 2" );
+	bench.run( "mesh select 14 face 1" );
+	bench.run( "mesh lock on" );
+	EXPECT_TRUE( has( bench.run( "mesh nudge 0.5 0 0" ), "4 vertices moved" ) );
+	bench.run( "mesh select 13 face 3" );
+	bench.run( "mesh texture scale 1 1" );
+	EXPECT_TRUE( has( bench.run( "mesh texture turn 90" ), "texture of 1 face: turn" ) );
+	EXPECT_TRUE( has( bench.run( "mesh texture spin" ), "error: no texture spin" ) );
+
+	// (blend paint: a dab at a block's corner paints the corners within its radius, more nearer its middle; the chosen painted outright, undone)
+	bench.run( "mesh box 70 0 0 72 2 2" );
+	bench.run( "mesh brush radius 1.5" );
+	bench.run( "mesh brush strength 1" );
+	EXPECT_TRUE( has( bench.run( "mesh dab 70 2 2 1" ), "painted" ) );
+	bench.run( "mesh select 15 vertex 0" );
+	EXPECT_TRUE( has( bench.run( "mesh blend 0.5" ), "1 vertex painted 0.5" ) );
+	bench.run( "undo" );
+	bench.run( "mesh brush radius 1" );
+	bench.run( "mesh brush strength 0.2" );
+	// (a model made a mapped object: the map itself, its block of twelve triangles a box again, its default material written as an asset beside it)
+	{
+		size_t uid = 0;
+		uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) uid = e->getUid(); } );
+		EXPECT_GT( uid, (size_t) 0 );
+		bench.run( "mesh box 80 0 0 81 1 1" );
+		const auto said = bench.run( FMT_FORMAT( "mesh convert {}", uid ) );
+		EXPECT_TRUE( has( said, "map made object 17" ) );
+		EXPECT_TRUE( has( said, "triangles into" ) );
+	}
+
+	EXPECT_TRUE( has( bench.run( "save" ), "map.geom" ) );
+	pod::Geom saved;
+	EXPECT_TRUE( uf::geom::read( bench.folder + "map.geom", saved ) );
+	for ( const auto& object : saved.objects ) EXPECT_EQ( uf::polymesh::validate( object.mesh ).size(), (size_t) 0 );
+	for ( const auto& object : saved.objects ) if ( object.id == 15 ) {
+		// (its corner at 70, 2, 2 painted all the way, those a block's edge off (2 m) none; vertex 0 as the dab left it: the undo took the 0.5 back)
+		size_t full = 0, none = 0;
+		for ( const auto& v : object.mesh.vertices ) {
+			const pod::Vector3f world = v.position + object.transform.position;
+			if ( uf::vector::norm( world - pod::Vector3f{ 70, 2, 2 } ) < 1.0e-3f ) { EXPECT_NEAR( v.paint, 1.0f, 1.0e-5f ); ++full; }
+			else if ( v.paint == 0.0f ) ++none;
+		}
+		EXPECT_EQ( full, (size_t) 1 ); EXPECT_EQ( none, (size_t) 7 );
+	}
+	for ( const auto& object : saved.objects ) {
+		if ( object.id == 13 ) {
+			EXPECT_NEAR( std::fabs( object.mesh.faces[2].mapping.scale.x ), 2.0f, 1.0e-4f ); EXPECT_NEAR( std::fabs( object.mesh.faces[2].mapping.scale.y ), 3.0f, 1.0e-4f );
+			EXPECT_NEAR( std::fabs( object.mesh.faces[3].mapping.u.y ), 1.0f, 1.0e-4f ); // (a side's u along it, turned a quarter: up it)
+		}
+		if ( object.id == 14 ) EXPECT_NEAR( object.mesh.faces[1].mapping.offset.x, 65.0f - 0.5f, 1.0e-4f ); // (the world's at its origin, 65, less where it went)
+	}
+	bench.run( "mesh element object" );
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
+})
+
+// a block's textures are the world's where it is mapped, wherever its origin is (blocks side by side line up), as big as its material says it is; one painted
+// another is as big as that one (`test Editor`)
+TEST(Editor_ABlocksTexturesAreTheWorlds, {
+	Bench bench;
+	ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	pod::Material material;
+	EXPECT_TRUE( uf::graph::writeMaterial( bench.folder + "two.pack", material, {}, { 2, 2 } ) );
+	EXPECT_TRUE( uf::graph::writeMaterial( bench.folder + "half.pack", material, {}, { 0.5f, 0.5f } ) );
+	bench.run( "mesh material ./two.pack" );
+	bench.run( "mesh box 0.5 0 0.5 1.5 1.25 2.5" ); // (its origin, its base's middle: 1, 0, 1.5)
+	bench.run( "mesh box 1.5 0 0.5 2 1 1" );
+	bench.run( "mesh paint 2 all ./half.pack" );
+	bench.run( "save" );
+	pod::Geom saved;
+	EXPECT_TRUE( uf::geom::read( bench.folder + "map.geom", saved ) );
+	EXPECT_EQ( saved.objects.size(), (size_t) 2 );
+	if ( saved.objects.size() == 2 ) for ( size_t o = 0; o < 2; ++o ) {
+		const auto& object = saved.objects[o];
+		const auto& mesh = object.mesh;
+		const float size = o == 0 ? 2.0f : 0.5f;
+		if ( o == 0 ) EXPECT_EQ( object.transform.position.x, 1.0f );
+		for ( size_t f = 0; f < mesh.faces.size(); ++f ) {
+			EXPECT_EQ( mesh.faces[f].mapping.scale.x, size );
+			auto world = uf::polymesh::mappingOf( uf::polymesh::normal( mesh, (int32_t) f ) );
+			world.scale = { size, size };
+			for ( const auto v : uf::polymesh::verticesOf( mesh, (int32_t) f ) ) {
+				const auto& local = mesh.vertices[v].position;
+				const auto uv = uf::polymesh::uvOf( mesh.faces[f].mapping, local ), expected = uf::polymesh::uvOf( world, local + object.transform.position );
+				EXPECT_NEAR( uv.x, expected.x, 1.0e-5f ); EXPECT_NEAR( uv.y, expected.y, 1.0e-5f );
+			}
+		}
+	}
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" ) e->queueDeletion(); } );
+})
+
+// a block is made in the mapper's tint, an object coloured another, and what draws it is that colour (its node's object's) (`test Editor`)
+TEST(Editor_AMappedObjectIsItsColour, {
+	Bench bench;
+	ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	bench.run( "mesh material" );
+	bench.run( "mesh tint 0.9 0.45 0.1" );
+	bench.run( "mesh box 0 0 0 1 1 1" );
+	bench.run( "mesh box 2 0 0 3 1 1" );
+	bench.run( "mesh color 2 0.2 0.4 0.8 1" );
+	bench.run( "mesh tint 1 1 1" ); // (white again: another test's blocks are not this one's colour)
+	bench.run( "save" );
+	pod::Geom saved;
+	EXPECT_TRUE( uf::geom::read( bench.folder + "map.geom", saved ) );
+	EXPECT_EQ( saved.objects.size(), (size_t) 2 );
+	if ( saved.objects.size() == 2 ) {
+		EXPECT_NEAR( saved.objects[0].color.y, 0.45f, 1.0e-6f );
+		EXPECT_NEAR( saved.objects[1].color.z, 0.8f, 1.0e-6f );
+	}
+	uf::Object* map = NULL;
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( !map && e->getName() == "map" ) map = &e->as<uf::Object>(); } );
+	EXPECT_TRUE( map && map->hasComponent<pod::Graph>() );
+	if ( map && map->hasComponent<pod::Graph>() ) {
+		auto& graph = map->getComponent<pod::Graph>();
+		auto& storage = uf::graph::getStorage( graph );
+		const int32_t index = uf::graph::nodeOf( graph, "2" );
+		EXPECT_GE( index, 0 );
+		const int32_t object = index >= 0 ? graph.nodes[index].object : -1;
+		EXPECT_TRUE( object >= 0 && (size_t) object < storage.objects.keys.size() );
+		if ( object >= 0 && (size_t) object < storage.objects.keys.size() ) EXPECT_NEAR( storage.objects.map[storage.objects.keys[object]].color.z, 0.8f, 1.0e-6f );
+	}
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" ) e->queueDeletion(); } );
+})
+
+// the material editor makes a material asset of images (its slots), what it says of its fields and how big it is; one opened is changed and written again; an
+// image is made a material beside it (`test Editor`)
+TEST(Editor_TheMaterialEditorMakesMaterials, {
+	Bench bench;
+	{
+		uf::Image image;
+		pod::Image::container_t pixels( 4 * 4 * 4, 180 );
+		image.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+		EXPECT_TRUE( uf::image::save( image, bench.folder + "grid.png" ) );
+	}
+	const auto made = bench.folder + "made.pack", image = bench.folder + "grid.png";
+	const auto said = bench.run( FMT_FORMAT( "material new {} map.albedo={} size=2 base=1,0.5,0.25,1 fRoughness=0.4 modeAlpha=mask", made, image ) );
+	EXPECT_TRUE( said.starts_with( "wrote" ) );
+	pod::Material material;
+	uf::stl::vector<uf::graph::MaterialSlot> slots;
+	EXPECT_TRUE( uf::graph::readMaterial( made, material, slots ) );
+	EXPECT_EQ( slots.size(), (size_t) 1 );
+	EXPECT_NEAR( material.colorBase.y, 0.5f, 1.0e-6f );
+	EXPECT_NEAR( material.factorRoughness, 0.4f, 1.0e-6f );
+	EXPECT_EQ( material.modeAlpha, (int32_t) pod::Material::AlphaMode::MASK );
+	EXPECT_EQ( uf::graph::materialSize( made ).x, 2.0f );
+	// (opened, changed, written again: its image kept)
+	EXPECT_FALSE( bench.run( "material open " + made ).starts_with( "error" ) );
+	EXPECT_FALSE( bench.run( "material set size=3,1.5" ).starts_with( "error" ) );
+	EXPECT_TRUE( bench.run( "material write" ).starts_with( "wrote" ) );
+	EXPECT_TRUE( uf::graph::readMaterial( made, material, slots ) );
+	EXPECT_EQ( slots.size(), (size_t) 1 );
+	EXPECT_EQ( uf::graph::materialSize( made ).y, 1.5f );
+	// (what it is not told)
+	EXPECT_TRUE( bench.run( "material set map.nothing=" + image ).starts_with( "error" ) );
+	EXPECT_TRUE( bench.run( "material set size=0" ).starts_with( "error" ) );
+	// (an image made a material beside it)
+	EXPECT_FALSE( bench.run( "material open " + image ).starts_with( "error" ) );
+	EXPECT_TRUE( bench.run( "material write" ).starts_with( "wrote" ) );
+	EXPECT_TRUE( uf::graph::readMaterial( bench.folder + "grid.pack", material, slots ) );
+	EXPECT_EQ( slots.size(), (size_t) 1 );
+})

@@ -34,6 +34,7 @@ namespace pod {
 		bool   (*read)      (pod::Mount&, const uf::stl::string&, uf::stl::vector<uint8_t>&) = nullptr;
 		size_t (*write)     (pod::Mount&, const uf::stl::string&, const void*, size_t) = nullptr;
 		bool   (*mkdir)     (pod::Mount&, const uf::stl::string&) = nullptr;
+		bool   (*remove)    (pod::Mount&, const uf::stl::string&) = nullptr;
 		bool   (*stream)    (pod::Mount&, const uf::stl::string&, size_t, std::function<bool(const uint8_t* data, size_t size)>) = nullptr;
 		pod::File (*open)   (pod::Mount&, const uf::stl::string&) = nullptr;
 
@@ -70,6 +71,7 @@ namespace uf {
 		size_t UF_API write( const uf::stl::string& path, const void* data, size_t len );
 		size_t UF_API write( const uf::stl::string& path, uf::stl::vector<uint8_t>& buffer );
 		bool UF_API mkdir( const uf::stl::string& path );
+		bool UF_API remove( const uf::stl::string& path ); // a file taken off what has it (a pack's is read only: not)
 		uf::stl::vector<uf::stl::string> UF_API list( const uf::stl::string& path, const uf::stl::string& extension = "", bool recursive = false );
 		bool UF_API stream( const uf::stl::string& path, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback );
 		pod::File UF_API open( const uf::stl::string& path );

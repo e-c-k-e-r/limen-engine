@@ -77,14 +77,21 @@ namespace {
 			const auto normal = describeTexture( storage, slots, material.indexNormal, problem );
 			const auto emissive = describeTexture( storage, slots, material.indexEmissive, problem );
 			const auto occlusion = describeTexture( storage, slots, material.indexOcclusion, problem );
+			const auto mask = describeTexture( storage, slots, material.indexMask, problem );
+			const auto blendAlbedo = describeTexture( storage, slots, material.indexBlendAlbedo, problem );
+			const auto blendNormal = describeTexture( storage, slots, material.indexBlendNormal, problem );
 			const bool empty = material.indexAlbedo < 0;
 			untextured += empty; problems += problem;
 			if ( filter.empty() ? !problem : name.find( filter ) == uf::stl::string::npos ) continue;
 			out << "#" << place << " " << name << ": albedo " << albedo << ", normal " << normal;
 			if ( 0 <= material.indexEmissive ) out << ", emissive " << emissive;
 			if ( 0 <= material.indexOcclusion ) out << ", occlusion " << occlusion;
+			if ( 0 <= material.indexMask ) out << ", mask " << mask;
+			if ( 0 <= material.indexBlendAlbedo ) out << ", blend " << blendAlbedo;
+			if ( 0 <= material.indexBlendNormal ) out << ", blend normal " << blendNormal;
 			out << ( empty ? "  [no albedo: it draws as its colour]" : "" ) << ( problem ? "  [PROBLEM]" : "" );
-			if ( !filter.empty() ) out << "\n    colour " << material.colorBase[0] << " " << material.colorBase[1] << " " << material.colorBase[2] << " " << material.colorBase[3] << ", metallic " << material.factorMetallic << ", roughness " << material.factorRoughness << ", occlusion " << material.factorOcclusion << ", alpha mode " << (int) material.modeAlpha << " cutoff " << material.factorAlphaCutoff << ", cull " << (int) material.modeCull << ", emissive colour " << material.colorEmissive[0] << " " << material.colorEmissive[1] << " " << material.colorEmissive[2] << ", transmission " << material.factorTransmission << ", cubemap " << material.indexCubemap << ", mr " << material.indexMetallicRoughness;
+			if ( !filter.empty() ) out << "\n    colour " << material.colorBase[0] << " " << material.colorBase[1] << " " << material.colorBase[2] << " " << material.colorBase[3] << ", metallic " << material.factorMetallic << ", roughness " << material.factorRoughness << ", occlusion " << material.factorOcclusion << ", alpha mode " << (int) material.modeAlpha << " cutoff " << material.factorAlphaCutoff << ", cull " << (int) material.modeCull << ", emissive colour " << material.colorEmissive[0] << " " << material.colorEmissive[1] << " " << material.colorEmissive[2] << ", transmission " << material.factorTransmission << ", cubemap " << material.indexCubemap << ", mr " << material.indexMetallicRoughness
+				<< ", masks: blend " << uf::graph::maskName( material.maskBlend ) << ", tint " << uf::graph::maskName( material.maskTint ) << ", reflection " << uf::graph::maskName( material.maskReflection ) << ", glow " << uf::graph::maskName( material.maskGlow );
 			out << "\n";
 		}
 		out << slots.flat.size() << " 2D image slots (the shaders have " << uf::scene::settings.max.textures2D << "), " << total << " materials, " << problems << " with a texture that has no image, " << untextured << " with no albedo texture\n";

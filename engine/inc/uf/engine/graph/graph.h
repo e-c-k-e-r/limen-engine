@@ -544,13 +544,28 @@ namespace uf {
 		// material.bin is the pod::Material as it is in memory (its texture indices say only which slots have an image), each slot an image beside it
 		// (albedo.png, normal.png, ...), its Dreamcast variant as `<slot>.dtex.png`, and pack.json says each one's dtex format; a bare image is a
 		// material with it as its albedo
+		// a material's textures (not its cubemap: the place's, not an image of its own): each one's name (a material asset's image of it, `<name>.png`) and field
+		struct MaterialTexture { const char* name; int32_t pod::Material::* index; };
+		const uf::stl::vector<MaterialTexture>& UF_API materialTextures();
+		// its masks: each effect's name and the field that says where it is read from (pod::Material::Mask), by name: none, mask.r to mask.a, albedo.a, normal.a
+		struct MaterialMask { const char* name; int32_t pod::Material::* from; };
+		const uf::stl::vector<MaterialMask>& UF_API materialMasks(); // blend, tint, reflection, glow
+		const char* UF_API maskName( int32_t from );
+		int32_t UF_API maskFrom( const uf::stl::string& name ); // -1: a name of none
 		struct UF_API MaterialSlot {
 			uf::stl::string slot, filename, dtex, dtexFormat;
 			int32_t pod::Material::* index = NULL; // the material's field that is this slot's texture
 		};
 		bool UF_API readMaterial( const uf::stl::string& path, pod::Material& material, uf::stl::vector<MaterialSlot>& slots );
+		// one read into a graph: its slots' images and textures the graph's, under `<path>#<slot>` (another graph that uses it has the same keys, so shares
+		// them), its texture indices theirs (their images read through the graph's streams.queue: uf::asset::processIO); false when it cannot be read
+		bool UF_API linkMaterial( pod::Graph& graph, const uf::stl::string& path, pod::Material& material );
 		// written as one (`path` a .pack), its images by slot (albedo, normal, emissive, occlusion, metallicRoughness, transmission)
-		bool UF_API writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>>& images );
+		// `size`: how big its textures are in the world, metres a repeat (pack.json's `size`; said only when not 1)
+		bool UF_API writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>>& images, const pod::Vector2f& size = { 1, 1 } );
+		// how big a material asset's textures are in the world, metres a repeat of them along u and v (its pack.json's `size`: a number, or [ u, v ]); 1 where it
+		// says none (a bare image says none)
+		pod::Vector2f UF_API materialSize( const uf::stl::string& path );
 		// an image as the Dreamcast reads it (64 px ARGB4444; a lightmap's 128 px RGB565, RGBE tone-mapped); false: no converter in this build
 		bool UF_API dtexOf( const uf::Image& image, const uf::stl::string& name, uf::stl::vector<uint8_t>& out, uf::stl::string& format );
 		uf::stl::string UF_API dtexFormatOf( const uf::Image& image, const uf::stl::string& name ); // (which of those it is)
@@ -559,6 +574,8 @@ namespace uf {
 
 		// what an entity's graphs are read from: its assets that are graphs (from its file's folder), not a pack or a graph's cache
 		uf::stl::vector<uf::stl::string> UF_API sourcesOf( uf::Object& entity );
+		// what it reads as exported already: its assets that are a graph's export (a folder's graph, `<name>/graph.json`, or a pack, `<name>.pack`)
+		uf::stl::vector<uf::stl::string> UF_API exportsOf( uf::Object& entity );
 		// a graph read again from its source into one of its own (nothing of the scene's touched) and exported, with `exporter` over its metadata's;
 		// one from a game's archives is written under `archives` (they are not written to); what was written, "" when nothing was
 		uf::stl::string UF_API exportFrom( const uf::stl::string& source, const ext::json::Value& metadata, const ext::json::Value& exporter, const uf::stl::string& archives );
@@ -574,7 +591,7 @@ namespace uf {
 		};
 		// a graph's lightmapped surfaces (each draw's st into its layer, `auxID`), where they are now; how many probes
 		size_t UF_API ambientFromLightmaps( pod::Graph&, const uf::stl::vector<uf::Image>& layers, pod::AmbientProbes&, uint32_t owner = 0 );
-		uf::stl::string UF_API probesOf( const pod::Graph& ); // where its bake left its probes: `<model>.probes` beside it
+		uf::stl::string UF_API probesOf( const pod::Graph& ); // where its bake left its probes: `<model>.probes` beside it (an export's: its source's, beside the export)
 		size_t UF_API bakeAmbient( pod::Graph&, const uf::stl::vector<uf::Image>& layers ); // its probes from its lightmaps (RGBE, as baked), written there and used; how many
 		size_t UF_API bakeAmbient( pod::Graph& ); // (from its lightmaps as they are written beside it)
 		size_t UF_API readAmbient( pod::Graph& ); // those its bake left beside it, when it has none (read with it: an export holds them); how many
@@ -618,6 +635,9 @@ namespace uf {
 		// what reads a kind of graph file, by its name ("graph.json") or its extension ("bsp"): each importer its own, registered at static initialization; also the asset loader of those files (read, then processed)
 		typedef std::function<void( pod::Graph&, const uf::stl::string& filename, const uf::Serializer& metadata )> reader_t;
 		bool UF_API registerReader( const uf::stl::vector<uf::stl::string>& keys, const reader_t& read );
+		// a kind of source that is edited as it is (the mapper's .geom), not only imported: a scene's one file keeps it beside its export, to be edited again
+		void UF_API keepSource( const uf::stl::vector<uf::stl::string>& extensions );
+		bool UF_API keptSource( const uf::stl::string& filename );
 		inline pod::Graph load( const uf::stl::string& filename, const uf::Serializer& metadata = ext::json::null() ) {
 			// do some deprecation warning or something because this actually is bad for doing a copy + dealloc
 			pod::Graph graph;

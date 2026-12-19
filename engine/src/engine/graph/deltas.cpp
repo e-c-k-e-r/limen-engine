@@ -321,12 +321,20 @@ void uf::graph::applyMaterial( pod::Material& material, const ext::json::Value& 
 	material.factorTransmission = said( "fTransmission" ).as( material.factorTransmission );
 	material.factorIor = said( "fIor" ).as( material.factorIor );
 	material.factorThickness = said( "fThickness" ).as( material.factorThickness );
-	material.indexTransmission = said( "iTransmission" ).as( material.indexTransmission );
-	::textureOf( material.indexAlbedo, said( "iAlbedo" ), storage );
-	::textureOf( material.indexNormal, said( "iNormal" ), storage );
-	::textureOf( material.indexEmissive, said( "iEmissive" ), storage );
-	::textureOf( material.indexOcclusion, said( "iOcclusion" ), storage );
-	::textureOf( material.indexMetallicRoughness, said( "iMetallicRoughness" ), storage );
+	// (a texture by its slot's name: iAlbedo, iNormal, ... iMask)
+	for ( const auto& field : uf::graph::materialTextures() ) {
+		uf::stl::string tag = uf::stl::string( "i" ) + field.name;
+		tag[1] = (char) std::toupper( (unsigned char) tag[1] );
+		::textureOf( material.*field.index, said( tag.c_str() ), storage );
+	}
+	// (a mask by its effect's name, mTint, mReflection, mGlow: where it is read from, by name or number)
+	for ( const auto& mask : uf::graph::materialMasks() ) {
+		uf::stl::string tag = uf::stl::string( "m" ) + mask.name;
+		tag[1] = (char) std::toupper( (unsigned char) tag[1] );
+		const auto& value = said( tag.c_str() );
+		if ( value.is<uf::stl::string>() ) { const int32_t from = uf::graph::maskFrom( value.as<uf::stl::string>() ); if ( from >= 0 ) material.*mask.from = from; else UF_MSG_WARNING( "Invalid mask source: {}", value.as<uf::stl::string>() ); }
+		else material.*mask.from = value.as( material.*mask.from );
+	}
 	if ( said( "modeAlpha" ).is<uf::stl::string>() ) {
 		const auto mode = uf::string::lowercase( said( "modeAlpha" ).as<uf::stl::string>() );
 		if ( mode == "opaque" ) material.modeAlpha = pod::Material::AlphaMode::OPAQUE;

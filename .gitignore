@@ -87,3 +87,6 @@ bin/user/
 
 # The Dreamcast disc's staged data (`dc-stage`: bin/data for the disc)
 bin/dreamcast/stage/
+
+# Scratch assets
+zz_*

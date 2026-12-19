@@ -23,6 +23,18 @@ uf::stl::vector<uf::stl::string> uf::graph::sourcesOf( uf::Object& entity ) {
 	return sources;
 }
 
+uf::stl::vector<uf::stl::string> uf::graph::exportsOf( uf::Object& entity ) {
+	uf::stl::vector<uf::stl::string> exports;
+	const auto* made = uf::description::madeOf( entity );
+	if ( !made || !made->description ) return exports;
+	for ( const auto* link : made->description->chain() ) for ( const auto& asset : link->assets ) {
+		const auto& uri = asset.uri;
+		if ( uf::string::lowercase( uf::io::extension( uri, -1 ) ) != "pack" && !uf::io::filename( uri ).starts_with( "graph." ) ) continue;
+		if ( std::find( exports.begin(), exports.end(), uri ) == exports.end() ) exports.emplace_back( uri );
+	}
+	return exports;
+}
+
 uf::stl::string uf::graph::exportFrom( const uf::stl::string& source, const ext::json::Value& graphMetadata, const ext::json::Value& exporter, const uf::stl::string& archives ) {
 #if UF_ENV_DREAMCAST
 	return "";

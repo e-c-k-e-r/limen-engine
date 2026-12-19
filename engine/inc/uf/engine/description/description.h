@@ -213,6 +213,9 @@ namespace uf {
 		// its description made again (its file read again): each property that its layers say otherwise now set (what makes again what it was made into
 		// told), its transform where it says one
 		size_t UF_API reload( uf::Object&, const Description& now );
+		// one of its assets read again now, as its description loads it (a graph's: what it drew given back, its nodes taken out, made again from what its file
+		// is now); false when its description has no such asset
+		bool UF_API reloadAsset( uf::Object&, const uf::stl::string& uri );
 
 		// an entity's persistent ID, as text ("" none: one a script or the game made): a scene's, or a file placed whole (a child file its parent lists),
 		// its file; one of its file's entities, file#id; a graph's node, its graph's placement and then its node's ID (world.bsp#1234, placed by what a

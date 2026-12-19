@@ -321,6 +321,19 @@ TEST(GraphCache_AMaterialOfACacheFromBeforeTheTransmissionIsReadAsFarAsItWentAnd
 	if ( materials.size() == 1 ) EXPECT_NEAR( materials[0].factorIor, 1.33f, 1.0e-6f );
 	EXPECT_TRUE( uf::graph::unpackMaterials( bytes.data(), legacy - 1, 1 ).empty() );
 	EXPECT_TRUE( uf::graph::unpackMaterials( bytes.data(), 0, 0 ).empty() );
+	// (112 bytes a material, caches from before its masks: they are none, its mask texture none)
+	constexpr size_t masked = 112;
+	static_assert( offsetof( pod::Material, indexMask ) == masked, "a material's masks are after what a cache before them has" );
+	a.indexMask = 4; a.maskTint = pod::Material::Mask::G;
+	materials = uf::graph::unpackMaterials( whole.data(), masked, 1 );
+	EXPECT_TRUE( materials.size() == 1 && materials[0].indexTransmission == 5 && materials[0].indexMask == -1 && materials[0].maskTint == pod::Material::Mask::NONE && materials[0].maskGlow == pod::Material::Mask::NONE );
+	// (128 bytes, caches from before its blend: none)
+	constexpr size_t blended = 128;
+	static_assert( offsetof( pod::Material, indexBlendAlbedo ) == blended, "a material's blend is after what a cache before it has" );
+	a.indexBlendAlbedo = 9;
+	std::memcpy( whole.data(), &a, sizeof(pod::Material) );
+	materials = uf::graph::unpackMaterials( whole.data(), blended, 1 );
+	EXPECT_TRUE( materials.size() == 1 && materials[0].indexMask == 4 && materials[0].maskTint == pod::Material::Mask::G && materials[0].indexBlendAlbedo == -1 && materials[0].maskBlend == pod::Material::Mask::NONE );
 })
 
 // a graph's samplers are written to its cache as what they do, not as a backend's own struct, and read back the same (`test GraphCache`)
@@ -531,6 +544,16 @@ TEST(GraphDeltas_AMaterialIsAsItsDeltaSaysOverWhatItIs, {
 	EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::MASK );
 	uf::graph::applyMaterial( material, ext::json::Value(), storage ); // (none: as it is)
 	EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::MASK );
+	// (its mask texture and transmission's by key as the others, where its effects are by name or number)
+	ext::json::Value masks;
+	ext::json::decode( masks, uf::stl::string( R"({ "iMask": "tex", "iTransmission": "tex", "iBlendAlbedo": "tex", "mTint": "mask.g", "mReflection": "albedo.a", "mGlow": 4, "mBlend": "mask.b" })" ) );
+	uf::graph::applyMaterial( material, masks, storage );
+	EXPECT_TRUE( material.indexMask == 3 && material.indexTransmission == 3 && material.indexBlendAlbedo == 3 && material.maskBlend == pod::Material::Mask::B );
+	EXPECT_TRUE( material.maskTint == pod::Material::Mask::G && material.maskReflection == pod::Material::Mask::ALBEDO_A && material.maskGlow == pod::Material::Mask::A );
+	ext::json::Value wrong; wrong["mTint"] = "elsewhere";
+	uf::graph::applyMaterial( material, wrong, storage );
+	EXPECT_TRUE( material.maskTint == pod::Material::Mask::G ); // (a name of none: as it was)
+	EXPECT_TRUE( uf::graph::maskFrom( uf::graph::maskName( pod::Material::Mask::NORMAL_A ) ) == pod::Material::Mask::NORMAL_A );
 })
 
 // what places a graph says of its parts by ID (`nodes`, `materials`) is not in its export (what loads it says them), and read again with it they are as
@@ -1004,6 +1027,39 @@ TEST(GraphReload_ANodeWhoseEntityIsGoneOrWhoseObjectWasGivenBackIsLeftAlone, {
 	uf::graph::reload( graph, graph.nodes[1] );
 	EXPECT_TRUE( graph.nodes[1].entity != NULL );
 	graph.nodes[0].entity = entity;
+})
+
+// a material asset says how big its textures are in the world, metres a repeat (pack.json's `size`), 1 where it says none (`test GraphMaterial`)
+TEST(GraphMaterial_AMaterialSaysHowBigItIsInTheWorld, {
+	const uf::stl::string folder = "user://tmp/material_size/";
+	uf::io::mkdir( folder );
+	pod::Material material;
+	EXPECT_TRUE( uf::graph::writeMaterial( folder + "square.pack", material, {}, { 2, 2 } ) );
+	EXPECT_TRUE( uf::graph::writeMaterial( folder + "wide.pack", material, {}, { 4, 0.5f } ) );
+	EXPECT_TRUE( uf::graph::writeMaterial( folder + "plain.pack", material, {} ) );
+	const auto square = uf::graph::materialSize( folder + "square.pack" ), wide = uf::graph::materialSize( folder + "wide.pack" ), plain = uf::graph::materialSize( folder + "plain.pack" );
+	EXPECT_EQ( square.x, 2.0f ); EXPECT_EQ( square.y, 2.0f );
+	EXPECT_EQ( wide.x, 4.0f ); EXPECT_EQ( wide.y, 0.5f );
+	EXPECT_EQ( plain.x, 1.0f ); EXPECT_EQ( plain.y, 1.0f );
+	EXPECT_EQ( uf::graph::materialSize( folder + "an image.png" ).x, 1.0f );
+	EXPECT_EQ( uf::graph::materialSize( "" ).y, 1.0f );
+})
+
+// a mesh's BVH looked at by a reload is the storage's by its key, so it is given back with its mesh: one read again under the same name (a mapped room cut
+// into two draws by a material) is not given the last one's BVH, whose triangles are not its (`test GraphRelease`)
+TEST(GraphRelease_AMeshsBvhIsGivenBackWithIt, {
+	Fixture f; pod::Graph graph;
+	make( f, graph, "slab", 1 );
+	graph.storage = &f.storage;
+	// (drawn already: nothing of it is queued for a later frame, when the graph is gone)
+	auto& drawable = graph.nodes[0].entity->getComponent<pod::Drawable>();
+	drawable.id = 1;
+	uf::graph::reload( graph );
+	drawable.id = 0;
+	EXPECT_EQ( f.storage.bvhs.map.count( "slab" ), (size_t) 1 );
+	EXPECT_EQ( f.storage.bvhs.indices.count( "slab" ), (size_t) 1 );
+	EXPECT_TRUE( uf::graph::release( graph ) );
+	EXPECT_EQ( f.storage.bvhs.map.count( "slab" ), (size_t) 0 );
 })
 
 TEST(GraphMaterial_AnIdThatIsNotOneIsTheDefaultMaterialAndMakesNoEntryInTheMap, {

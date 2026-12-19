@@ -264,6 +264,8 @@ uf::stl::vector<uint8_t> uf::pack::Writer::write() const {
 }
 
 bool uf::pack::Writer::write( const uf::stl::string& filename ) const {
+	// (a file of a disk: as replace() puts it, so what reads it reads it as it is now, written within the second it was read in too)
+	if ( uf::vfs::isPhysical( filename ) ) return uf::pack::replace( filename, *this );
 	const auto bytes = write();
 	return uf::io::write( filename, bytes.data(), bytes.size() ) == bytes.size();
 }
@@ -495,6 +497,9 @@ namespace {
 	}
 }
 
+namespace {
+	void refreshContainers( const uf::stl::string& written, const std::shared_ptr<uf::pack::Reader>& fresh );
+}
 bool uf::pack::replace( const uf::stl::string& file, const Writer& writer ) {
 	const auto bytes = writer.write();
 #if UF_ENV_DREAMCAST
@@ -516,8 +521,11 @@ bool uf::pack::replace( const uf::stl::string& file, const Writer& writer ) {
 		const auto reader = ::readerOf( mount );
 		if ( reader && !reader->filename().empty() && uf::io::normalize( uf::vfs::resolveBase( reader->filename() ) ) == written ) readers.emplace_back( &::stateOf( mount ) );
 	}
-	std::lock_guard<std::mutex> lock( ::readersMutex );
-	for ( auto* state : readers ) state->reader = fresh;
+	{
+		std::lock_guard<std::mutex> lock( ::readersMutex );
+		for ( auto* state : readers ) state->reader = fresh;
+	}
+	::refreshContainers( written, fresh ); // (and what its path as a folder, `x.pack/...`, is read through)
 	return true;
 #endif
 }
@@ -712,7 +720,8 @@ namespace {
 	#if UF_ENV_DREAMCAST
 		if ( it != containers.end() ) return it->second.get(); // (a disc does not change)
 	#else
-		if ( it != containers.end() && ( !it->second->reader || uf::vfs::mtime( uri ) == it->second->mtime ) ) return it->second.get();
+		// (one not there, or not a pack, is looked at again once it is written: not one that is never read)
+		if ( it != containers.end() && uf::vfs::mtime( uri ) == it->second->mtime ) return it->second.get();
 	#endif
 		auto made = std::make_unique<Container>();
 		made->mtime = uf::vfs::mtime( uri );
@@ -729,6 +738,18 @@ namespace {
 		return slot.get();
 	}
 
+	// a pack written over (uf::pack::replace): its container's reader, and its container's own mount's, are the new one
+	void refreshContainers( const uf::stl::string& written, const std::shared_ptr<uf::pack::Reader>& fresh ) {
+		std::lock_guard<std::mutex> lock( containersMutex );
+		for ( auto& [ uri, container ] : containers ) {
+			if ( uf::io::normalize( uf::vfs::resolveBase( uri ) ) != written ) continue;
+			if ( !container->reader ) { container->mtime = 0; continue; } // (not a pack till now: looked at again as it is next asked)
+			container->reader = fresh;
+			container->mtime = uf::vfs::mtime( uri );
+			std::lock_guard<std::mutex> readers( ::readersMutex );
+			::stateOf( container->mount ).reader = fresh; // (its mount is not the VFS's: what reads `x.pack/...` reads through it)
+		}
+	}
 	pod::Mount* resolveContainer( const uf::stl::string& prefix, const uf::stl::string& relative ) {
 		const size_t at = relative.find( ".pack/" ); // (`world.pack` alone is the file)
 		if ( at == uf::stl::string::npos ) return NULL;

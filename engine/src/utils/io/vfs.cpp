@@ -199,6 +199,17 @@ namespace {
 		#endif
 	}
 
+	bool vfs_remove( pod::Mount& mount, const uf::stl::string& file ) {
+		uf::vfs::Lock lock;
+		uf::stl::string path = mount.path + file;
+		#if UF_ENV_DREAMCAST
+			return false;
+		#else
+			std::error_code error;
+			return std::filesystem::is_regular_file( path, error ) && std::filesystem::remove( path, error ) && !error;
+		#endif
+	}
+
 	bool vfs_readRange( pod::Mount& mount, const uf::stl::string& file, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer ) {
 	#if UF_USE_KOS_FILE
 		uf::vfs::Lock lock;
@@ -446,6 +457,7 @@ pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority) {
 		.read = ::vfs_read,
 		.write = ::vfs_write,
 		.mkdir = ::vfs_mkdir,
+		.remove = ::vfs_remove,
 		.stream = ::vfs_stream,
 		.open = ::vfs_open,
 		.list = ::vfs_list,
@@ -554,6 +566,18 @@ bool uf::vfs::mkdir( const uf::stl::string& path ) {
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( mount.mkdir && mount.mkdir( mount, relative ) ) return true;
+	}
+	return false;
+}
+
+bool uf::vfs::remove( const uf::stl::string& path ) {
+	uf::stl::string prefix, relative;
+	uf::io::splitUri(path, prefix, relative);
+	if ( ::containerFor( prefix, relative ) ) return false; // (read only)
+
+	for ( auto& mount : mounts ) {
+		if ( !::valid_prefix( mount, prefix, true ) ) continue;
+		if ( mount.remove && mount.remove( mount, relative ) ) return true;
 	}
 	return false;
 }

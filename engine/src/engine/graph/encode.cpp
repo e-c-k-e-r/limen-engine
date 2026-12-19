@@ -383,8 +383,9 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		for ( const auto& name : graph.materials ) {
 			const auto path = materialPathOf( name );
 			const auto& material = storage.materials.map.at( name );
-			const std::pair<const char*, int32_t> fields[] = { { "albedo", material.indexAlbedo }, { "normal", material.indexNormal }, { "emissive", material.indexEmissive }, { "occlusion", material.indexOcclusion }, { "metallicRoughness", material.indexMetallicRoughness }, { "transmission", material.indexTransmission } };
-			for ( const auto& [ slot, index ] : fields ) {
+			for ( const auto& field : uf::graph::materialTextures() ) {
+				const char* slot = field.name;
+				const int32_t index = material.*field.index;
 				if ( index < 0 || index >= (int32_t) graph.textures.size() ) continue;
 				const auto& texture = storage.textures.map.at( graph.textures[index] );
 				if ( texture.index < 0 || texture.index >= (int32_t) graph.images.size() || imagesApart.count( texture.index ) ) continue;
@@ -420,8 +421,9 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 				const auto path = materialPathOf( graph.materials[i] );
 				const auto& material = storage.materials.map.at( graph.materials[i] );
 				uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> images;
-				const std::pair<const char*, int32_t> fields[] = { { "albedo", material.indexAlbedo }, { "normal", material.indexNormal }, { "emissive", material.indexEmissive }, { "occlusion", material.indexOcclusion }, { "metallicRoughness", material.indexMetallicRoughness }, { "transmission", material.indexTransmission } };
-				for ( const auto& [ slot, index ] : fields ) {
+				for ( const auto& field : uf::graph::materialTextures() ) {
+					const char* slot = field.name;
+					const int32_t index = material.*field.index;
 					if ( index < 0 || index >= (int32_t) graph.textures.size() ) continue;
 					const auto& texture = storage.textures.map.at( graph.textures[index] );
 					if ( texture.index < 0 || texture.index >= (int32_t) graph.images.size() ) continue;

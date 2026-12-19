@@ -209,9 +209,8 @@ static pod::Graph* convertWith( uf::Object& object, bool process, const uf::Seri
 		auto& material = storage.materials[name];
 		auto& indices = storage.textures.indices;
 
-		int32_t* IDs[] = { &material.indexAlbedo, &material.indexNormal, &material.indexEmissive, &material.indexOcclusion, &material.indexMetallicRoughness, &material.indexTransmission };
-		for ( auto* pointer : IDs ) {
-			auto& ID = *pointer;
+		for ( const auto& field : uf::graph::materialTextures() ) {
+			auto& ID = material.*field.index;
 			if ( !(0 <= ID && ID < graph.textures.size()) ) continue;
 			auto& needle = graph.textures[ID];
 			ID = indices[needle];
@@ -274,11 +273,23 @@ bool uf::graph::attach( uf::Object& object, const uf::Serializer& options ) {
 	return convertWith( object, false, options, true ) != NULL;
 }
 
+namespace {
+	// a graph read from its source is not streamed (a saved one is, as readCache resolves its `stream.*`): from its import's start, so what its reader reads
+	// as a saved graph's parts are read (a material asset's images, uf::graph::linkMaterial) is read now
+	void unstreamed( pod::Graph& graph ) {
+		graph.settings.stream.enabled = false;
+		graph.settings.stream.textures = false;
+		graph.settings.stream.animations = false;
+		graph.settings.stream.radius = 0;
+		graph.settings.stream.every = 0;
+	}
+}
 void uf::graph::preprocess( pod::Graph& graph, const uf::Serializer& metadata, const uf::stl::string& filename ) {
 	if ( !graph.storage ) graph.storage = new pod::Graph::Storage();
 	if ( !filename.empty() ) graph.name = filename;
 	if ( !metadata.isNull() ) graph.metadata = metadata;
 	uf::graph::loadSettings( graph );
+	::unstreamed( graph );
 	// how its source is read and how it is written as its import ends: what its description says, read once here (its importer may say otherwise of them)
 	graph.importer = uf::graph::importerOf( graph.metadata );
 	graph.exporter = uf::graph::exporterOf( graph.metadata );
@@ -378,16 +389,7 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 	}
 	graph.exporter.given = ext::json::Value(); // (what its load was given: written by now)
 
-	// disable streaming
-	{
-		graph.settings.stream.enabled = false;
-
-		graph.settings.stream.textures = false;
-		graph.settings.stream.animations = false;
-
-		graph.settings.stream.radius = 0;
-		graph.settings.stream.every = 0;
-	}
+	::unstreamed( graph );
 
 	// migrate (unless it keeps a storage of its own: `storage.own`, an icon's)
 	if ( graph.storage && !graph.metadata["storage"]["own"].as<bool>( false ) ) {

@@ -391,6 +391,7 @@ void populateSurface() {
 
 		surface.instance = instances[instanceID >= instances.getCount() ? 0 : instanceID];
 		surface.object = objects[surface.instance.objectID];
+		surface.color = float4( 1 ); // (its vertices' colour is not in what was drawn: its object's alone)
 
 		populateSurfaceMaterial();
 	#endif

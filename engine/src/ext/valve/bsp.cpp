@@ -2524,6 +2524,32 @@ namespace impl {
 					if ( ext::valve::loadVtf( image, vtfPath ) ) material.indexMetallicRoughness = textureID;
 				}
 			}
+			// where its effects are: its reflection in its base's or its normal map's alpha, or an image of its own ($envmapmask, its red), its tint where its base's
+			// alpha says ($blendtintbybasealpha, a model's)
+			if ( vmt["$basealphaenvmapmask"].as<int>(0) == 1 ) material.maskReflection = pod::Material::Mask::ALBEDO_A;
+			else if ( vmt["$normalmapalphaenvmapmask"].as<int>(0) == 1 && material.indexNormal >= 0 ) material.maskReflection = pod::Material::Mask::NORMAL_A;
+			else if ( vmt["$envmapmask"].is<uf::stl::string>() ) {
+				auto maskName = uf::string::lowercase( vmt["$envmapmask"].as<uf::stl::string>() );
+				if ( storage.images.map.count( maskName ) > 0 ) material.indexMask = storage.textures[maskName].index;
+				else {
+					int32_t textureID = -1;
+					impl::addMaterial( graph, maskName, textureID );
+					if ( ext::valve::loadVtf( storage.images[maskName].data, FMT_FORMAT( "materials/{}.vtf", maskName ) ) ) material.indexMask = textureID;
+				}
+				if ( material.indexMask >= 0 ) material.maskReflection = pod::Material::Mask::R;
+			}
+			if ( vmt["$blendtintbybasealpha"].as<int>(0) == 1 ) material.maskTint = pod::Material::Mask::ALBEDO_A;
+			// what it blends toward by its vertices' alpha (a displacement's: $basetexture2, $bumpmap2)
+			for ( const auto& [ key, slot ] : { std::pair<const char*, int32_t pod::Material::*>{ "$basetexture2", &pod::Material::indexBlendAlbedo }, { "$bumpmap2", &pod::Material::indexBlendNormal } } ) {
+				if ( !vmt[key].is<uf::stl::string>() ) continue;
+				auto blendName = uf::string::lowercase( vmt[key].as<uf::stl::string>() );
+				if ( storage.images.map.count( blendName ) > 0 ) material.*slot = storage.textures[blendName].index;
+				else {
+					int32_t textureID = -1;
+					impl::addMaterial( graph, blendName, textureID );
+					if ( ext::valve::loadVtf( storage.images[blendName].data, FMT_FORMAT( "materials/{}.vtf", blendName ) ) ) material.*slot = textureID;
+				}
+			}
 			// albedo map
 			if ( vmt["$basetexture"].is<uf::stl::string>() ) {
 				vtfPath = FMT_FORMAT("materials/{}.vtf", vmt["$basetexture"].as<uf::stl::string>());

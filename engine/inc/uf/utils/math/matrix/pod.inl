@@ -459,28 +459,34 @@ template<typename T> T& uf::matrix::inverse_( T& matrix ) {
 	return matrix = uf::matrix::inverse((const T&) matrix);
 }
 
+// a box looked into as perspective looks (down +z, y up), from n to f along it; its depth as the renderer's is: the PC's reversed (n 1, f 0), the Dreamcast's
+// GL's (n -1, f 1)
 template<typename T>
-pod::Matrix4t<T> /*UF_API*/ uf::matrix::orthographic( T l, T r, T b, T t, T f, T n ) {
-	pod::Matrix4t<T> m = uf::matrix::identity();
+pod::Matrix4t<T> /*UF_API*/ uf::matrix::orthographic( T l, T r, T b, T t, T n, T f ) {
+	pod::Matrix4t<T> m = uf::matrix::identity<T>();
 	m(0,0) = static_cast<T>(2) / (r - l);
 	m(1,1) = static_cast<T>(2) / (t - b);
-	m(2,2) = static_cast<T>(-2) / (f - n);
-
-	// Translation terms go in the last column (col = 3)
 	m(0,3) = - (r + l) / (r - l);
 	m(1,3) = - (t + b) / (t - b);
+#if UF_ENV_DREAMCAST
+	m(2,2) = static_cast<T>(2) / (f - n);
 	m(2,3) = - (f + n) / (f - n);
+#else
+	m(2,2) = static_cast<T>(-1) / (f - n);
+	m(2,3) = f / (f - n);
+#endif
 	return m;
 }
 template<typename T>
 pod::Matrix4t<T> /*UF_API*/ uf::matrix::orthographic( T l, T r, T b, T t ) {
-	pod::Matrix4t<T> m = uf::matrix::identity();
+	pod::Matrix4t<T> m = uf::matrix::identity<T>();
 	m(0,0) = static_cast<T>(2) / (r - l);
 	m(1,1) = static_cast<T>(2) / (t - b);
 	m(2,2) = static_cast<T>(1);
 
 	m(0,3) = - (r + l) / (r - l);
 	m(1,3) = - (t + b) / (t - b);
+	return m;
 }
 template<typename T>
 pod::Matrix4t<T> /*UF_API*/ uf::matrix::perspective( T fov, T raidou, T znear, T zfar ) {

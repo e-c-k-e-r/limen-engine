@@ -99,6 +99,18 @@ struct Material {
 	int indexTransmission;
 
 	float4 factorAbsorption;
+
+	// where each of its effects is (see pod::Material::Mask)
+	int indexMask;
+	int maskTint;
+	int maskReflection;
+	int maskGlow;
+
+	// what it blends toward where its vertices are painted (see pod::Material)
+	int indexBlendAlbedo;
+	int indexBlendNormal;
+	int maskBlend;
+	int padding;
 };
 
 struct Texture {
@@ -215,6 +227,7 @@ struct Surface {
 
 	float3 uv;
 	float3 st;
+	float4 color; // its vertices' colour where it is (white: none), what its albedo is multiplied by with its object's
 	Space position;
 	Space normal;
 	Space tangent;

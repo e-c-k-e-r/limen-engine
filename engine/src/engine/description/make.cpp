@@ -355,6 +355,42 @@ size_t uf::description::reload( uf::Object& self, const Description& now ) {
 	return set;
 }
 
+bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri ) {
+	const auto* made = madeOf( self );
+	if ( !made || !made->description ) return false;
+	const auto layers = made->layers();
+	const auto& root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+	for ( const auto* link : made->description->chain() ) for ( const auto& asset : link->assets ) {
+		if ( asset.uri != uri ) continue;
+		uf::asset::Payload payload = self.resolveToPayload( asset.uri );
+		payload.object = self.resolvable<>();
+		payload.async = asset.async;
+		payload.asComponent = asset.component;
+		if ( (uf::asset::Type) asset.type == uf::asset::Type::GRAPH ) {
+			payload.asComponent = true;
+			payload.metadata = ::graphOf( layers, root, asset.uri );
+			// (what it drew given back: its nodes are under its root, the entity's child, taken out with it)
+			if ( self.hasComponent<pod::Graph>() ) {
+				auto& graph = self.getComponent<pod::Graph>();
+				if ( graph.root.entity && graph.root.entity != &self ) graph.root.entity->queueDeletion();
+				uf::graph::release( graph );
+				graph = pod::Graph{};
+			}
+		}
+		// (now, not queued: a queued hook waits on the simulation's clock, which an editor pauses; what reads it reads it as it is called; a load of it still
+		// queued is this one, not read into it again after)
+		auto& queue = self.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
+		queue.erase( std::remove_if( queue.begin(), queue.end(), [&]( const uf::ObjectBehavior::Metadata::Queued& q ) {
+			return q.type == 1 && q.name == "asset:QueueLoad.%UID%" && q.userdata.is<uf::asset::Payload>() && q.userdata.get<uf::asset::Payload>().filename == payload.filename;
+		} ), queue.end() );
+		payload.async = false;
+		if ( uf::asset::load( payload ).empty() ) return false; // (read into its component: what asset:Load takes as read)
+		self.callHook( "asset:Load.%UID%", payload );
+		return true;
+	}
+	return false;
+}
+
 std::pair<uf::stl::string, uf::stl::string> uf::description::split( const uf::stl::string& id ) {
 	const auto hash = id.find( '#' );
 	if ( hash == uf::stl::string::npos ) return { id, "" };

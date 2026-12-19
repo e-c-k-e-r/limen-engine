@@ -1525,6 +1525,9 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				const bool additive = material->modeAlpha == pod::Material::AlphaMode::ADDITIVE, fades = additive && fogged;
 				const auto* albedo = ::textureOf( s, *scene, material->indexAlbedo );
 				const auto* lightmap = sts.data && !additive ? ::textureOf( s, *scene, instance->lightmapID ) : NULL;
+				// toward its blend texture where its vertices are painted (their alpha: the shaders' blend, its mask not read here): a pass over the first, before its
+				// lightmap's
+				const auto* blendAlbedo = uvs.data && colors.data && !additive ? ::textureOf( s, *scene, material->indexBlendAlbedo ) : NULL;
 				// lit (Vulkan's Lambert): without a lightmap by the lights that reach it and the ambient, in its vertices' colours; with one by the lights that
 				// move alone, added to its lightmap in the offset colour of the pass that draws it
 				// where it is: its bounds' centre in the world and its radius
@@ -1581,7 +1584,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 						if ( said.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) UF_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
 					}
 				}
-				Pass passes[2];
+				Pass passes[3];
 				uint32_t count = 0;
 				{
 					HeaderDesc desc;
@@ -1597,6 +1600,19 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					else if ( lightmap ) { ::sample( desc, *lightmap, Shading::MODULATE_ALPHA ); st = true; lightmap = NULL; desc.offset = offsetLit; }
 					passes[count++] = { compile( desc ), list, cull, st };
 				}
+				if ( blendAlbedo && albedo ) {
+					HeaderDesc desc;
+					desc.list = List::TR;
+					desc.cull = cull;
+					desc.depth = Depth::GEQUAL; // (at its first pass's depth, as a lightmap's)
+					desc.depthWrite = false;
+					desc.alpha = true;
+					desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA;
+					desc.fog = fogged ? Fog::TABLE : Fog::NONE;
+					::sample( desc, *blendAlbedo, Shading::MODULATE_ALPHA );
+					desc.texture.ignoreAlpha = true; // (as far as its vertices say, not its texels)
+					passes[count++] = { compile( desc ), List::TR, cull, false };
+				}
 				if ( lightmap && albedo && uvs.data ) {
 					HeaderDesc desc;
 					desc.list = List::TR;
@@ -1610,7 +1626,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					if ( offsetLit ) desc.offset = true;
 					passes[count++] = { compile( desc ), List::TR, cull, true, fogged ? &frame.fog : NULL, fogScale };
 				}
-				const bool vertexFog = count == 2 && passes[1].fog;
+				bool vertexFog = false; // (a pass after the first fogged by its vertices: a lightmap's)
+				for ( uint32_t p = 1; p < count; ++p ) vertexFog |= passes[p].fog != NULL;
 
 				// skinned on the CPU: its positions (and normals, lit), the sum of its weighted joints, read instead of the mesh's
 				Attribute from = positions, turned = normals;
@@ -1653,6 +1670,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					if ( sts.data ) ::fetchOf<2>( sts, v, &::extra[v].s );
 					m.u = uv[0]; m.v = uv[1];
 					m.argb = uniform || !colors.data ? constantARGB : hued ? ::tinted( ::colorAt( colors, v ), hue ) : ::colorAt( colors, v );
+					if ( blendAlbedo && uniform ) m.argb = ( m.argb & 0x00FFFFFFu ) | ( ::colorAt( colors, v ) & 0xFF000000u ); // (its paint: its blend pass's alpha)
 					m.oargb = vertexFog ? (uint32_t) frame.fog.at( m.z, fogScale ) << 24 : 0; // (its fog in the offset colour's alpha)
 					if ( fades ) m.argb = ::faded( m.argb, frame.fog.at( m.z, fogScale ) );
 					if ( lit || offsetLit ) m.flags |= UNLIT; // (lit as it is first sent)

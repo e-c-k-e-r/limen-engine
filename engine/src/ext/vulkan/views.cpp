@@ -340,7 +340,7 @@ namespace {
 
 			// The depth is made a distance by the near plane of the projection (reversed and infinite: the depth is near / distance), which the camera does not have when the scene is made: it is the identity then. It is looked at every frame
 			const float nearPlane = projection(2,3);
-			if ( nearPlane > 0.0f ) {
+			if ( nearPlane > 0.0f && projection(3,3) == 0.0f ) { // (a perspective's: an orthographic view has no distance to focus by)
 				// (every frame: the time the eye has to move to what it looks at is of the frame)
 				const uint64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>( std::chrono::steady_clock::now().time_since_epoch() ).count();
 				const float dt = view.dof.last ? std::clamp( float( double( now - view.dof.last ) * 1.0e-9 ), 0.0f, 0.25f ) : 0.0f;
