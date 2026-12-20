@@ -12,7 +12,7 @@ namespace {
 	}
 }
 
-// a skin says what differs from its base: colours 0 to 1 or 0 to 255, both corners by one number, a bevel by its style (`test GuiSkin`)
+// a skin lists what differs from its base: colours 0 to 1 or 0 to 255, both corners by one number, a bevel by its style (`test GuiSkin`)
 TEST(GuiSkin_ASkinIsReadOverItsBase, {
 	uf::gui::Skin base;
 	base.ground = { 0.1f, 0.2f, 0.3f, 0.4f };
@@ -248,7 +248,7 @@ TEST(GuiWidgets_ADropdownChoosesFromItsPopup, {
 	delete dropdown;
 })
 
-// a skin's part from an image is cut in nine: its corners as they are, its edges and middle stretched (edges wider than the box made narrower)
+// a skin's part from an image is cut in nine: its corners as they are, its edges and middle stretched (edges wider than the box narrowed)
 TEST(GuiSkin_AnImagePartIsCutInNine, {
 	const auto s = uf::gui::parseSkin( ::parsed( R"({ "images": { "button": { "image": "/materials/icon.png", "uv": [ 0, 0, 64, 32 ], "border": 8, "scale": 2 } } })" ) );
 	const auto* part = s.image( "button" );

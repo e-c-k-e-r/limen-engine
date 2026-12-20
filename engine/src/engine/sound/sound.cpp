@@ -38,9 +38,9 @@ bool uf::sound::resolve( const uf::stl::string& ref, uf::Entity* at, Resolved& o
 		auto it = kept.map.find( uf::string::lowercase( ref.substr( 0, colon ) ) );
 		if ( it != kept.map.end() ) resolver = it->second;
 	}
-	auto said = ref.substr( colon + 1 );
-	while ( !said.empty() && said.front() == ' ' ) said.erase( said.begin() );
-	return resolver && resolver( said, at, out ) && !out.waves.empty();
+	auto rest = ref.substr( colon + 1 );
+	while ( !rest.empty() && rest.front() == ' ' ) rest.erase( rest.begin() );
+	return resolver && resolver( rest, at, out ) && !out.waves.empty();
 }
 uf::stl::string uf::sound::play( uf::Entity& entity, const Resolved& resolved, const Play& how ) {
 	if ( resolved.waves.empty() ) return "";

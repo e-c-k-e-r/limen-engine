@@ -32,7 +32,7 @@ namespace ext {
 			uf::stl::string encoding = "";
 		};
 
-		// `delta` put over `into`, member by member: an object into an object, the rest (an array too) as it says
+		// `delta` put over `into`, member by member: an object into an object, the rest (an array too) replaced by delta's
 		void UF_API overlay( ext::json::Value& into, const ext::json::Value& delta );
 
 		// cares not about breaking

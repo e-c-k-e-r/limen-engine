@@ -2,7 +2,7 @@
 
 #include "graphic_internal.h"
 
-// scene TLAS, made once empty with room for instances so descriptors stay, built by the frame's commands
+// scene TLAS, created once empty with room for instances so descriptors stay, built by the frame's commands
 
 namespace {
 	// what a TLAS of `count` instances is

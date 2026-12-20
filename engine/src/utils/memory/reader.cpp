@@ -8,7 +8,7 @@ uf::stl::reader::reader( const uint8_t* data, size_t length, bool zeroCopy, bool
 uf::stl::reader::reader( const uf::stl::vector<uint8_t>& buffer ) : reader( buffer.data(), buffer.size() ) {
 
 }
-// (never past the buffer's end, whatever `length` says)
+// (never past the buffer's end, whatever `length` asks for)
 uf::stl::reader::reader( const uf::stl::vector<uint8_t>& buffer, uint32_t offset, uint32_t length, bool zeroCopy, bool aligned ) : m_data(buffer.data()), m_offset(offset), m_endOffset((uint32_t) std::min<size_t>( (size_t) offset + length, buffer.size() )), m_zeroCopy( zeroCopy ), m_aligned( aligned ) {
 
 }

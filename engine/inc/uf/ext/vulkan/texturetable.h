@@ -24,10 +24,10 @@ namespace ext {
 			// what the arrays hold: 2D images then cube maps by slot, true when a descriptor was written
 			bool update( const uf::stl::vector<VkDescriptorImageInfo>& textures2D, const uf::stl::vector<VkDescriptorImageInfo>& cubemaps );
 			VkDescriptorSet handle();
-			// a view or sampler destroyed: what holds it is written again at the next update, even when it is given the same handle (a destroyed handle's value is made again for another)
+			// a view or sampler destroyed: what holds it is written again at the next update, even when it is given the same handle (a destroyed handle's value is reused for another)
 			void forgetView( VkImageView view );
 			void forgetSampler( VkSampler sampler );
-			// how long the 2D array is now (what the set was made for), and the longest it can be
+			// how long the 2D array is now (what the set was allocated for), and the longest it can be
 			uint32_t length2D() const { return m_count2D; }
 			uint32_t limit2D() const { return m_limit2D; }
 			uint32_t limitCube() const { return m_limitCube; }

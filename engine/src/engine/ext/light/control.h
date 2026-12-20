@@ -10,7 +10,7 @@ namespace uf { namespace record { class Writer; class Reader; } }
 
 // a light that is switched and runs a pattern (Source's light entities, their styles and patterns; Dark's switched lights): the level it is lit at goes to its
 // lights (light.level: their power stays the authored one) and to its lightmap layer, its pattern's letter now ('a' dark, 'm' as it is, 'z' twice and a half
-// that, a letter a tenth of a second on the simulation's clock), none while it is off. Its importer says it so; it ticks only while its level changes (a
+// that, a letter a tenth of a second on the simulation's clock), none while it is off. Its importer sets it up; it ticks only while its level changes (a
 // pattern of more than one letter, a fade), asleep until its next letter
 namespace ext {
 	namespace LightControlBehavior {
@@ -40,7 +40,7 @@ namespace ext {
 		);
 		// a pattern's level at a time: its letter of that tenth of a second ('m' 1)
 		float levelOf( const uf::stl::string& pattern, double seconds );
-		// its level at a time, and when that next changes (less than 0: not while nothing is said to it)
+		// its level at a time, and when that next changes (less than 0: not until it gets an input)
 		float level( uf::Object&, double seconds, double* next = nullptr );
 		// its level at a time put to its lights and its layer
 		void advance( uf::Object&, double seconds );

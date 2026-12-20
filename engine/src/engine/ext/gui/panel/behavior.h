@@ -17,7 +17,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_METADATA(
 			int layer = 0; // over the Guis of a lower one
 			bool modal = false; // takes Up, Down, Enter, Escape (and a pad's) while it is shown
-			ext::json::Value panel; // its panels' definition: made into them as it starts, then let go (its panels are what it is)
+			ext::json::Value panel; // its panels' definition: built into them as it starts, then let go (its panels are what it is)
 
 			static const uf::property::Table& properties();
 		);

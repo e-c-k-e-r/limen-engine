@@ -7,7 +7,7 @@ namespace ext {
 	namespace vulkan {
 		struct UF_API DeferredRenderMode : public ext::vulkan::RenderMode {
 			RenderTarget forwardRenderTarget;
-			// its post passes' own (two modes are alive while a scene's waits to be freed and the next scene's is made): the depth pyramid's counter, the bloom's and the DOF's mip views, the DOF's focus
+			// its post passes' own (two modes are alive while a scene's waits to be freed and the next scene's is created): the depth pyramid's counter, the bloom's and the DOF's mip views, the DOF's focus
 			struct Postprocess {
 				ext::vulkan::Buffer atomicCounter;
 				uf::stl::vector<VkImageView> views;
@@ -15,12 +15,12 @@ namespace ext {
 				ext::vulkan::Buffer focus; // the DOF's: the distance that is in focus
 			};
 			struct { Postprocess depthPyramid, bloom, dof; } postprocesses;
-			// what its GI and path tracer keep from frame to frame, the frame's size (made bigger at a resize): the view's own, not its scene's
+			// what its GI and path tracer keep from frame to frame, the frame's size (grown at a resize): the view's own, not its scene's
 			struct { ext::vulkan::Buffer screen; } gi;
 			struct { ext::vulkan::Buffer history, temporal, filter, aux, sparse, specular; } pt;
 			ext::vulkan::Texture2D depthPyramid; // (the culling reads it, and an upscaler)
 			uint32_t scene = 0; // the renderer scene it draws (uf::renderer::SceneId: views.cpp's setScene)
-			uf::stl::vector<uint64_t> bound; // that scene's arrays as its passes were bound to them (one made again, bigger, is bound again)
+			uf::stl::vector<uint64_t> bound; // that scene's arrays as its passes were bound to them (one reallocated bigger is bound again)
 			
 			virtual const uf::stl::string getType() const;
 

@@ -623,7 +623,7 @@ namespace {
 	};
 	std::mutex bindsMutex;
 	uf::stl::vector<Bind> bound;
-	uf::stl::unordered_map<uf::stl::string, int> actions; // how many of its keys hold each (made each frame; read while the frame ticks)
+	uf::stl::unordered_map<uf::stl::string, int> actions; // how many of its keys hold each (counted each frame; read while the frame ticks)
 	uf::stl::vector<bool> rawWas;
 	uf::stl::string pressedNow;
 
@@ -660,7 +660,7 @@ bool uf::inputs::bindable( const uf::stl::string& key, uf::stl::string* canonica
 	return false;
 }
 void uf::inputs::bind( const uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>>& binds ) {
-	uf::stl::vector<Bind> made;
+	uf::stl::vector<Bind> parsed;
 	for ( const auto& [ key, line ] : binds ) {
 		Bind bind;
 		for ( const auto& source : ::sources() ) if ( uf::string::lowercase( source.name ) == uf::string::lowercase( key ) ) { bind.source = &source; break; }
@@ -668,10 +668,10 @@ void uf::inputs::bind( const uf::stl::vector<std::pair<uf::stl::string, uf::stl:
 		for ( auto& command : uf::string::split( line, ";" ) ) { auto trimmed = uf::string::trim( command ); if ( !trimmed.empty() ) bind.commands.emplace_back( trimmed ); }
 		if ( bind.commands.empty() ) continue;
 		bind.held = ::isDown( *bind.source ); // (one held as it is bound is not a press)
-		made.emplace_back( std::move( bind ) );
+		parsed.emplace_back( std::move( bind ) );
 	}
 	std::lock_guard<std::mutex> lock( ::bindsMutex );
-	::bound = std::move( made );
+	::bound = std::move( parsed );
 }
 uf::inputs::state_t uf::inputs::action( const uf::stl::string& name ) {
 	auto it = ::actions.find( name );

@@ -65,7 +65,7 @@ namespace spec {
 			virtual void UF_API_CALL grabMouse( bool state ) = 0;
 			virtual void UF_API_CALL toggleFullscreen( bool borderless = false ) = 0;
 			virtual void UF_API_CALL display() = 0;
-			// pixels made on the CPU (a renderer with no device of its own: the PVR backend's reference), 0xAARRGGBB row by row, onto the window (none: nothing)
+			// pixels drawn on the CPU (a renderer with no device of its own: the PVR backend's reference), 0xAARRGGBB row by row, onto the window (none: nothing)
 			virtual void UF_API_CALL blit( const uint32_t* argb, const vector_t& size ) {}
 
 			// what a renderer needs of the window to draw into it (a Vulkan surface, a GL context)
@@ -76,7 +76,7 @@ namespace spec {
 				uintptr_t handle = 0; // X11's Window, Win32's HWND
 			};
 			virtual Native UF_API_CALL native() const = 0;
-			// its native window made again for another renderer (a swap) where the last one marked it for good (Win32: a pixel format is a window's once set): false where nothing is needed
+			// its native window recreated for another renderer (a swap) where the last one marked it for good (Win32: a pixel format is a window's once set): false where nothing is needed
 			virtual bool UF_API_CALL remake() { return false; }
 
 			// kept static so existing call sites survive; they forward to the live window's virtuals

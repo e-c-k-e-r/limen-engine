@@ -96,7 +96,7 @@ namespace ext {
 		uf::stl::vector<RenderMode*> UF_API getRenderModes( const uf::stl::string&, bool = true );
 		uf::stl::vector<RenderMode*> UF_API getRenderModes( const uf::stl::vector<uf::stl::string>&, bool = true );
 		void UF_API removeRenderMode( RenderMode*, bool = true );
-		// out of what is drawn and found by name, not destroyed: one freed later (an unloaded scene's: the GC frees it a frame on, after the next scene's is made)
+		// out of what is drawn and found by name, not destroyed: one freed later (an unloaded scene's: the GC frees it a frame on, after the next scene's is created)
 		void UF_API unregisterRenderMode( RenderMode* );
 		// a renderer scene's array (uf::renderer::uploadArray), which the engine's graph graphics alias until they are the backend's
 		Buffer& UF_API sceneArray( uf::renderer::SceneId, uf::renderer::SceneArray );

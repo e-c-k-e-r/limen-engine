@@ -12,7 +12,7 @@ namespace uf {
 		// offsets are from the start of what it was given (a buffer's start, not `offset`); aligned: a value starts at a multiple of its
 		// alignment from there, as an aligned writer put it
 		// the variable-length forms (varint, zigzag, string, quantized) and fixed ones by name (u8 .. f64) fail softly: past the end they read
-		// zeros, the rest reads nothing more, and ok() says so
+		// zeros, the rest reads nothing more, and ok() turns false
 		// technically NOT a templated class, but it works with templates
 		class UF_API reader {
 		private:

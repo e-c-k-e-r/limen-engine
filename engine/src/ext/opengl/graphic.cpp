@@ -272,7 +272,7 @@ bool ext::opengl::Graphic::updateMesh( uf::Mesh& mesh ) {
 	// ensure our descriptors are proper
 	mesh.updateDescriptor();
 
-	// its draws are made of the mesh's own arrays when it is recorded (pointers and counts): moved or of another count, recorded again
+	// its draws point at the mesh's own arrays when it is recorded (pointers and counts): moved or of another count, recorded again
 	auto instance = mesh.instance;
 	if ( instance.count == 0 && instance.attributes.empty() ) instance.count = 1;
 	const auto same = []( const uf::Mesh::Input& a, const uf::Mesh::Input& b ) {

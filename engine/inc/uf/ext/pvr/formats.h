@@ -14,7 +14,7 @@ namespace ext {
 		enum class Cull : uint8_t { NONE, SMALL, CCW, CW }; // as wound on the screen (y down)
 		enum class Blend : uint8_t { ZERO, ONE, OTHER_COLOR, INVERSE_OTHER_COLOR, SOURCE_ALPHA, INVERSE_SOURCE_ALPHA, DESTINATION_ALPHA, INVERSE_DESTINATION_ALPHA }; // (OTHER_COLOR: the destination's for the source factor, the source's for the destination's)
 		enum class Fog : uint8_t { TABLE, VERTEX, NONE, TABLE2 };
-		// what a textured pixel is made of: t the texel, c the vertex colour (KallistiOS's names)
+		// how a textured pixel combines t, the texel, and c, the vertex colour (KallistiOS's names)
 		enum class Shading : uint8_t {
 			REPLACE, // t
 			MODULATE, // rgb: c t, a: t
@@ -117,7 +117,7 @@ namespace ext {
 			uint32_t vertexColor = 0; // FOG_COL_VERT: vertex fog's
 			uint16_t density = 0; // FOG_DENSITY: a 1.7 mantissa in its high byte, a signed exponent in its low
 			uint16_t table[128] = {}; // FOG_TABLE, a register each
-			float madeOf[8] = { 0, 0, 0, -1, 0, 0, 0, 0 }; // what it was made of, made again when that changes (the encoder's: the water's colour and end; or a distance's colour, -2, and its from, to and most, 1)
+			float key[8] = { 0, 0, 0, -1, 0, 0, 0, 0 }; // the inputs the table was built from, rebuilt when they change (the encoder's: the water's colour and end; or a distance's colour, -2, and its from, to and most, 1)
 
 			// the density as a number, and the register for one (its mantissa cut to 7 bits, as KallistiOS's pvr_fog_far_depth does)
 			float scale() const;

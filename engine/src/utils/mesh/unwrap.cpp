@@ -140,7 +140,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	// (how much longer or shorter than it is a side of a face may lie, joined to corners that are already placed: what curves two ways, cloth, a dome, lies
 	// flat as far as that)
 	constexpr float STRETCH = 0.1f;
-	// (where a welded corner lies in the chart being grown, when `placedIn` says that chart)
+	// (where a welded corner lies in the chart being grown, when `placedIn` holds that chart)
 	size_t places = 0;
 	for ( const uint32_t w : welded ) places = std::max<size_t>( places, w + 1 );
 	uf::stl::vector<V2> placed( places );

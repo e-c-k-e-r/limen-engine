@@ -3,14 +3,14 @@
 #include <uf/ext/lua/lua.h>
 #if UF_USE_LUA
 
-// an entity's inputs and outputs as a script says and uses them (uf::io)
+// an entity's inputs and outputs, declared and used from a script (uf::io)
 //
 //	ent:inputs{
 //		Open = function( msg ) end,                                   -- msg.input, msg.parameter, msg.activator, msg.caller, msg.from, msg.relation
-//		SetSpeed = { function( msg ) end, "how fast it moves", kind = "float" }, -- { handler, description, kind }: its parameter made that kind
+//		SetSpeed = { function( msg ) end, "how fast it moves", kind = "float" }, -- { handler, description, kind }: its parameter converted to that kind
 //	}
 //	ent:outputs{ OnOpen = "when it is all the way open", OutValue = { "its value", kind = "float" } }
-//	ent:fire( "OnOpen", parameter, activator )       -- along its links of that relation (a link that says no parameter gives this one)
+//	ent:fire( "OnOpen", parameter, activator )       -- along its links of that relation (a link without a parameter gives this one)
 //	ent:broadcast( { "SwitchLink" }, "TurnOn", activator, delay ) -- a message along its links of these relations (a link that names no input delivers it)
 //	ent:input( "Open", parameter, activator )        -- to it, as any input is
 //	ent:links( relation ), ent:incoming( relation )  -- { relation, target, data = { input, parameter, delay, times, ... } } (incoming: source, from)

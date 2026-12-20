@@ -11,12 +11,12 @@
 namespace uf {
 	// the settings: realms laid over each other into uf::config: what ships (configs/*.json; a Dreamcast disc's own replace the files of their names), the user's (configs/user.cfg), then the launch's (`--name=value`, never kept)
 	// a setting's name is its path in uf::config ("engine.audio.volumes.sfx"). What is read while running is a block's struct: its property table read from uf::config under its prefix as it is loaded,
-	// and again as a set, reset or load changes what it says; a setting is a property of a block (a declared one of its own, a JSON value), its changes bits how a change takes and whether a menu shows it
+	// and again as a set, reset or load changes it; a setting is a property of a block (a declared one of its own, a JSON value), its changes bits how a change takes and whether a menu shows it
 	namespace settings {
 		enum class Apply : uint8_t {
 			LIVE,     // at once (its hook)
-			VIEW,     // the render modes are made again
-			RENDERER, // the renderer is made again (uf::renderer::restart)
+			VIEW,     // the render modes are rebuilt
+			RENDERER, // the renderer is restarted (uf::renderer::restart)
 			LAUNCH,   // at the next launch
 		};
 		// a block's property's changes: how a change of it takes (none: at once) and that a menu shows it (declared)
@@ -24,7 +24,7 @@ namespace uf {
 		Apply UF_API applyOf( uint32_t changes );
 		uint32_t UF_API changesOf( Apply );
 
-		// what a setting is, as its property says (find, declared), or what a declared one of its own is made with (declare)
+		// a setting: from its property (find, declared), or what a declared one of its own is declared with (declare)
 		struct UF_API Setting {
 			uf::stl::string name;
 			uf::stl::string description;
@@ -42,7 +42,7 @@ namespace uf {
 			uf::stl::string backend; // a backend's own (as a Setting's)
 			std::function<void(const uf::property::Property&)> changed; // what a change of one of them makes (a set's, a reset's, a load's after its first)
 		};
-		// read from uf::config now once it is loaded, and again as what it says changes; let go by its object
+		// read from uf::config now once it is loaded, and again as its values change; let go by its object
 		void UF_API add( const Block& );
 		template<uf::property::Described C> void add( const uf::stl::string& prefix, C& object, const uf::stl::string& backend = "", const std::function<void(const uf::property::Property&)>& changed = {} ) { add( Block{ prefix, &C::properties(), &object, backend, changed } ); }
 		void UF_API remove( const void* object );
@@ -75,7 +75,7 @@ namespace uf {
 		// what it is now (a block's property: its struct's), and without the user's (null: none; a block's property not shipped: its default)
 		ext::json::Value UF_API get( const uf::stl::string& name );
 		ext::json::Value UF_API fallback( const uf::stl::string& name );
-		// "" or why not: written into uf::config, kept as the user's (saved) if `keep`, the blocks it is in read again, as their properties' apply says (the view or the renderer made again),
+		// "" or why not: written into uf::config, kept as the user's (saved) if `keep`, the blocks it is in read again, per their properties' apply (the view rebuilt or the renderer restarted),
 		// what changed told: its block's, its hook (`settings:<name>`, payload { name, value, previous }; then `settings:Changed`)
 		uf::stl::string UF_API set( const uf::stl::string& name, const ext::json::Value& value, bool keep = true );
 		void UF_API reset( const uf::stl::string& name );

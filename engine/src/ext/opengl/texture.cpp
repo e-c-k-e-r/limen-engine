@@ -257,7 +257,7 @@ void ext::opengl::Texture::fromBuffers(
 	GL_MUTEX_LOCK();
 	GL_ERROR_CHECK(glGenTextures(1, &image));
 #if UF_USE_OPENGL_FIXED_FUNCTION
-	// fixed function has 2D textures only (the other view types are no GL targets): a cube (an envmap) is named, so it reads as made, and never filled
+	// fixed function has 2D textures only (the other view types are no GL targets): a cube (an envmap) is named, so it reads as created, and never filled
 	if ( viewType != enums::Image::VIEW_TYPE_2D ) {
 		GL_MUTEX_UNLOCK();
 		this->updateDescriptors();

@@ -23,6 +23,6 @@ namespace uf {
 		};
 		void UF_API drawWorld( const World& text );
 		void UF_API drawWorlds( float dt = 0 );
-		void UF_API lost(); // a restart: its atlas went with the renderer, made again with the next text
+		void UF_API lost(); // a restart: its atlas went with the renderer, rebuilt with the next text
 	}
 }

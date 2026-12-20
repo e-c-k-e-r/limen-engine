@@ -58,10 +58,10 @@ void ext::vulkan::TextureTable::destroy() {
 	layout = VK_NULL_HANDLE; m_set = VK_NULL_HANDLE; m_retired.clear(); m_written2D.clear(); m_writtenCube.clear(); m_count2D = 0; m_device = NULL;
 }
 void ext::vulkan::TextureTable::allocate( uint32_t count2D ) {
-	VkDescriptorSet made = VK_NULL_HANDLE;
-	UF_ASSERT( m_device->descriptorAllocator.allocate( &made, layout, count2D ) );
+	VkDescriptorSet allocated = VK_NULL_HANDLE;
+	UF_ASSERT( m_device->descriptorAllocator.allocate( &allocated, layout, count2D ) );
 	if ( m_set != VK_NULL_HANDLE ) m_retired.emplace_back( m_set ); // a frame in flight may be reading it
-	m_set = made; m_count2D = count2D;
+	m_set = allocated; m_count2D = count2D;
 	VkDescriptorImageInfo none = {};
 	m_written2D.assign( count2D, none ); m_writtenCube.assign( m_limitCube, none );
 }

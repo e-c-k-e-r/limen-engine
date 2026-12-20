@@ -1917,7 +1917,7 @@ TEST(PhysicsBridge_ADynamicBodyKeepsItsWorldPoseWhenItsParentMoves, {
 	parent.position = { 15, 0, 0 };
 	for ( int i = 0; i < 4; ++i ) uf::physics::tick( world, 1.0f / 60.0f );
 	EXPECT_NEAR( body.sim.position.x, 11.0f, 1.0e-3f ); // not carried
-	EXPECT_NEAR( uf::transform::flatten( child ).position.x, body.sim.position.x, 1.0e-3f ); // and the entity says where it is
+	EXPECT_NEAR( uf::transform::flatten( child ).position.x, body.sim.position.x, 1.0e-3f ); // and the entity is where the body is
 	uf::physics::destroy( childObj );
 })
 
@@ -2703,7 +2703,7 @@ TEST(Narrowphase_ContactsAreFinite, {
 	auto random = [&]() { seed = seed * 1664525u + 1013904223u; return float( seed >> 8 ) / float( 1 << 24 ); };
 	auto quarter = [&]( float jitter ) { return float( int( random() * 4.0f ) ) * float( M_PI ) * 0.5f + ( random() - 0.5f ) * jitter; };
 	const bool useGjk = uf::physics::settings.useGjk;
-	size_t made = 0, bad = 0;
+	size_t manifolds = 0, bad = 0;
 	for ( bool general : { false, true } ) {
 		uf::physics::settings.useGjk = general;
 		for ( int caseIndex = 0; caseIndex < 25; ++caseIndex ) {
@@ -2740,7 +2740,7 @@ TEST(Narrowphase_ContactsAreFinite, {
 				pod::Manifold manifold;
 				poisonTheStack();
 				if ( !impl::generateManifold( bodyA, bodyB, manifold, 0.016f ) ) continue;
-				++made;
+				++manifolds;
 				for ( auto& c : manifold.points ) {
 					const bool ok = uf::vector::isValid( c.point ) && uf::vector::isValid( c.normal ) && std::isfinite( c.penetration ) && std::fabs( uf::vector::norm( c.normal ) - 1.0f ) < 1.0e-2f && std::fabs( c.penetration ) < 20.0f && isFresh( c );
 					if ( !ok ) {
@@ -2753,7 +2753,7 @@ TEST(Narrowphase_ContactsAreFinite, {
 		}
 	}
 	uf::physics::settings.useGjk = useGjk;
-	UF_MSG_DEBUG("contacts made {}, not a number, not a unit normal or not fresh {}", made, bad);
+	UF_MSG_DEBUG("contacts made {}, not a number, not a unit normal or not fresh {}", manifolds, bad);
 	EXPECT_EQ( bad, (size_t) 0 );
 })
 
@@ -2779,7 +2779,7 @@ TEST(Narrowphase_HullOnATriangleIsFinite, {
 		{ { { { -8, 0, -8 }, { 8, 0, 8 }, { 8, 0, -8 } } }, { 0, 1, 0 } },
 		{ { { { -8, 0, -8 }, { -8, 0, 8 }, { 8, 0, 8 } } }, { 0, 1, 0 } },
 	};
-	size_t made = 0, bad = 0;
+	size_t manifolds = 0, bad = 0;
 	for ( bool general : { false, true } ) {
 		uf::physics::settings.useGjk = general;
 		for ( int asset = 0; asset < 2; ++asset ) for ( int n = 0; n < 4000; ++n ) {
@@ -2800,7 +2800,7 @@ TEST(Narrowphase_HullOnATriangleIsFinite, {
 			pod::Manifold manifold;
 			poisonTheStack();
 			if ( !impl::triangleHull( floors[n & 1], body, manifold ) ) continue;
-			++made;
+			++manifolds;
 			for ( auto& c : manifold.points ) {
 				const bool ok = uf::vector::isValid( c.point ) && uf::vector::isValid( c.normal ) && std::isfinite( c.penetration ) && std::fabs( uf::vector::norm( c.normal ) - 1.0f ) < 1.0e-2f && std::fabs( c.penetration ) < 20.0f && isFresh( c );
 				if ( !ok ) {
@@ -2812,7 +2812,7 @@ TEST(Narrowphase_HullOnATriangleIsFinite, {
 		}
 	}
 	uf::physics::settings.useGjk = useGjk;
-	UF_MSG_DEBUG("hull on a triangle: {} contacts, {} not a number, not a unit normal or not fresh", made, bad);
+	UF_MSG_DEBUG("hull on a triangle: {} contacts, {} not a number, not a unit normal or not fresh", manifolds, bad);
 	EXPECT_EQ( bad, (size_t) 0 );
 })
 

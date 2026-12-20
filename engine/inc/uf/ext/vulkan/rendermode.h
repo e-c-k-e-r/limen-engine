@@ -22,7 +22,7 @@ namespace ext {
 	namespace vulkan {
 		struct Graphic;
 
-		// bumped when a RenderMode is made, copied or destroyed; the cached list is good until then
+		// bumped when a RenderMode is created, copied or destroyed; the cached list is good until then
 		extern UF_API std::atomic<size_t> renderModeRevision;
 		
 		struct UF_API RenderMode : public Buffers {
@@ -47,7 +47,7 @@ namespace ext {
 			uf::stl::vector<ext::vulkan::Graphic*> overlays; // its own, drawn after the scene's (the immediate Gui)
 
 			struct {
-				// over what its draws are made with (the baker's, a shadow map's bias)
+				// over what its draws are recorded with (the baker's, a shadow map's bias)
 				struct {
 					int16_t cull = -1; // a CullMode; -1: the draw's
 					bool conservative = false;

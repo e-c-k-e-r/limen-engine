@@ -12,7 +12,7 @@ namespace {
 	float distance( const pod::Vector3f& a, const pod::Vector3f& b ) { return uf::vector::norm( a - b ); }
 }
 
-TEST(Demo_TheYawAndPitchOfAnOrientationAreTheOnesItWasMadeFrom, {
+TEST(Demo_TheYawAndPitchOfAnOrientationAreTheOnesItWasBuiltFrom, {
 	for ( float yaw = -175.0f; yaw <= 180.0f; yaw += 25.0f ) EXPECT_NEAR( uf::demo::yawOf( uf::demo::yawOrientation( yaw ) ), yaw, 1.0e-3f );
 	for ( float pitch = -85.0f; pitch <= 85.0f; pitch += 17.0f ) EXPECT_NEAR( uf::demo::pitchOf( uf::demo::pitchOrientation( pitch ) ), pitch, 1.0e-3f );
 	// yaw 0 looks at +z, 180 at -z, 90 at +x, positive pitch looks down
@@ -137,7 +137,7 @@ TEST(Demo_AJsonOfADemoIsTheDemo, {
 	}
 })
 
-TEST(Demo_ADemoMadeByHandNeedNotBeInOrderOrHaveDecimals, {
+TEST(Demo_AHandwrittenDemoNeedNotBeInOrderOrHaveDecimals, {
 	// what a person writes: whole numbers, keyframes as objects, few rows, no version, no step
 	const char* source = R"({
 		"name": "yard", "scene": "mcdonalds-mds", "warmup": 6,
@@ -180,7 +180,7 @@ TEST(Demo_ACutAndASettleSurviveTheJson, {
 	EXPECT_NEAR( back.marks[1].settle, 1.5f, 1.0e-3f );
 })
 
-TEST(Demo_ADemoThatCannotBePlayedSaysWhy, {
+TEST(Demo_ADemoThatCannotBePlayedReportsWhy, {
 	pod::Demo demo;
 	uf::stl::string error;
 	EXPECT_FALSE( uf::demo::fromJson( demo, uf::Serializer( uf::stl::string( "[1, 2]" ) ), &error ) );
@@ -199,7 +199,7 @@ TEST(Demo_AFileIsWrittenAndReadBack, {
 	demo.name = "file"; demo.smooth = false;
 	demo.camera = { pose( 0, 1, 2, 3, 40, 5 ), pose( 1, 2, 3, 4, 50, 6 ) };
 	const auto path = ( std::filesystem::temp_directory_path() / "uf_demo_test" / "file.json" ).string();
-	EXPECT_TRUE( uf::demo::save( demo, path.c_str() ) ); // the directory is made
+	EXPECT_TRUE( uf::demo::save( demo, path.c_str() ) ); // the directory is created
 	pod::Demo back;
 	uf::stl::string error;
 	EXPECT_TRUE( uf::demo::load( back, path.c_str(), &error ) );

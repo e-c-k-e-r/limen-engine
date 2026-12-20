@@ -63,7 +63,7 @@ void uf::physics::tick( uf::Object& scene ) {
 	uf::physics::tick( scene, uf::physics::time::delta );
 }
 namespace {
-	// bodies are made and destroyed from loader threads and the main thread while a step may run, which holds worldMutex throughout
+	// bodies are created and destroyed from loader threads and the main thread while a step may run, which holds worldMutex throughout
 	// create() never waits (loader tasks use the workers a step's islands need, it could deadlock): during a step the body goes in `pending` for sync() before the next
 	// destroy() waits, nothing may point at a freed body, main thread outside the step only; queueDestroy() only records, nothing is touched until sync()
 	std::mutex worldMutex;
@@ -324,7 +324,7 @@ namespace {
 			else uf::physics::step( world, timestep );
 			capture( world );
 			world.timeAccumulator -= timestep;
-			keepEvents = true; // and the ones after it keep what it made
+			keepEvents = true; // and the ones after it keep its events
 		}
 		keepEvents = false;
 	}
@@ -399,38 +399,38 @@ void uf::physics::tick( uf::Object& object, float dt ) {
 	uf::physics::tick( object.getComponent<pod::World>(), dt );
 }
 namespace {
-	// a body outside the world (NaN or kilometres under) is said once with what was left of the world
+	// a body outside the world (NaN or kilometres under) is logged once with what was left of the world
 	void watch( pod::World& world ) {
 		static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
-		static uf::stl::unordered_set<const pod::PhysicsBody*> said;
+		static uf::stl::unordered_set<const pod::PhysicsBody*> logged;
 		const auto now = std::chrono::steady_clock::now();
 		if ( now - last < std::chrono::seconds( 4 ) ) return;
 		last = now;
 		size_t awake = 0, dynamic = 0;
 		for ( auto* body : world.bodies ) { if ( body->inverseMass == 0.0f ) continue; ++dynamic; if ( body->activity.awake ) ++awake; }
 		for ( auto* body : world.bodies ) {
-			if ( !body || body->inverseMass == 0.0f || said.count( body ) ) continue;
+			if ( !body || body->inverseMass == 0.0f || logged.count( body ) ) continue;
 			const auto& p = body->sim.position; const auto& v = body->velocity;
 			const bool finite = std::isfinite( p.x ) && std::isfinite( p.y ) && std::isfinite( p.z ) && std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z );
 			if ( finite && p.y > -500.0f ) continue;
-			said.insert( body );
+			logged.insert( body );
 			UF_MSG_WARNING( "Physics: `{}` is out of the world, at {:.1f} {:.1f} {:.1f} with velocity {:.1f} {:.1f} {:.1f} ({}, {} of {} dynamic bodies awake, {} bodies)", body->object ? body->object->getName() : uf::stl::string( "?" ), p.x, p.y, p.z, v.x, v.y, v.z, finite ? "finite" : "NOT A NUMBER", awake, dynamic, world.bodies.size() );
 		}
 	}
 }
 namespace {
-	// first stage of a step where a body is not a number, said with its state
+	// first stage of a step where a body is not a number, logged with its state
 	bool checkStage( const char* stage, const uf::stl::vector<pod::PhysicsBody*>& bodies ) {
 		static const bool on = uf::settings::get( "engine.physics.watch" ).as<bool>( true ); // (once)
 		if ( !on ) return true;
-		static uf::stl::unordered_set<const pod::PhysicsBody*> said;
+		static uf::stl::unordered_set<const pod::PhysicsBody*> logged;
 		bool all = true;
 		for ( auto* body : bodies ) {
 			if ( !body || body->inverseMass == 0.0f ) continue;
 			const auto& p = body->sim.position; const auto& q = body->sim.orientation; const auto& v = body->velocity; const auto& w = body->angularVelocity;
 			if ( uf::vector::isValid( p ) && uf::vector::isValid( q ) && uf::vector::isValid( v ) && uf::vector::isValid( w ) ) continue;
 			all = false;
-			if ( !said.insert( body ).second ) continue;
+			if ( !logged.insert( body ).second ) continue;
 			UF_MSG_WARNING( "Physics: `{}` is not a number after `{}`: position {:.3f} {:.3f} {:.3f}, orientation {:.3f} {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}, awake {}, collider {}", body->object ? body->object->getName() : uf::stl::string( "?" ), stage, p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z, body->inverseMass, body->activity.awake, int( body->collider.type ) );
 		}
 		return all;
@@ -1005,7 +1005,7 @@ void uf::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 		if ( frozen ) {
 			if ( each->activity.frozen || each->inverseMass == 0.0f ) continue;
 			// asleep is not enough: a body something falls on is pushed by the solver, which takes a sleeper as movable
-			// a massless one is not, and is in the static BVH, remade
+			// a massless one is not, and is in the static BVH, rebuilt
 			each->activity.frozen = true;
 			each->activity.frozenInverseMass = each->inverseMass;
 			each->inverseMass = 0.0f;

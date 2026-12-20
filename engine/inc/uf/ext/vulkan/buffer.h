@@ -23,7 +23,7 @@ namespace ext {
 			mutable size_t address = {};
 			mutable bool written = false; // could technically be deduced with the address being set
 			int32_t count = 1;
-			bool staged = VK_DEFAULT_STAGE_BUFFERS; // (initialize( device, ... ) sets it too: one made without it is staged all the same)
+			bool staged = VK_DEFAULT_STAGE_BUFFERS; // (initialize( device, ... ) sets it too: one created without it is staged all the same)
 			bool aliased = false;
 
 			VkBufferUsageFlags usage = 0;
@@ -43,7 +43,7 @@ namespace ext {
 			VkDeviceSize getLength() const; // returns the aligned length for the entire buffer
 			VkDeviceSize getOffset( size_t = 0 ) const; // returns the offset / stride / length of one object within the buffer
 
-			// what a buffer binding is given while what it names is not made (a scene's arrays before the scene is there): zeros, a uniform's or a storage buffer's
+			// what a buffer binding is given while what it names does not exist yet (a scene's arrays before the scene is there): zeros, a uniform's or a storage buffer's
 			static Buffer empty;
 
 			~Buffer();

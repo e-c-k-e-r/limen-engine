@@ -13,7 +13,7 @@ namespace pod { struct Light; }
 // draw's object's space so a vertex is read as it is stored
 namespace uf {
 	namespace mesh {
-		// (what the per-vertex parts are made of: the SH4's fsrra and fipr through SH4ZAM, plain floats elsewhere)
+		// (what the per-vertex parts are built on: the SH4's fsrra and fipr through SH4ZAM, plain floats elsewhere)
 		namespace lighting {
 			FORCE_INLINE float inverseRoot( float x ) {
 			#if UF_USE_SH4ZAM
@@ -131,7 +131,7 @@ namespace uf {
 			}
 		};
 
-		// a light as a display shows it, 0-255: tone-mapped (x / (1 + x)) and gamma-encoded (1 / 2.2), as a lightmap is made colour for a renderer that does
+		// a light as a display shows it, 0-255: tone-mapped (x / (1 + x)) and gamma-encoded (1 / 2.2), as a lightmap is turned into colour for a renderer that does
 		// not decode it as it draws (uf::image::decodeRGBE)
 		// (one table read by the light's root, light / sqrt(light): no reciprocal and no tone worked out a channel)
 		FORCE_INLINE uint8_t displayed( float light ) {

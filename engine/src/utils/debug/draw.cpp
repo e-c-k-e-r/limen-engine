@@ -28,7 +28,7 @@ namespace impl {
 	uf::stl::vector<impl::Text> texts;
 	uf::stl::vector<uf::renderer::WorldGlyph> labels; // the frame's
 	uf::Atlas textAtlas;
-	uf::renderer::TextureId atlas = 0; // made with the first text
+	uf::renderer::TextureId atlas = 0; // created with the first text
 
 	pod::GlyphSettings textSettings = {
 		.alignment = "center",

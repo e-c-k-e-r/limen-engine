@@ -11,7 +11,7 @@ template<typename T> FORCE_INLINE T uf::quaternion::multiply( const T& q1, const
 	};
 }
 template<typename T> FORCE_INLINE pod::Vector3t<T> uf::quaternion::rotate( const pod::Quaternion<T>& Q, const pod::Vector3t<T>& v ) {
-	// v + 2w (q x v) + 2 q x (q x v): a zeroed quaternion leaves v as it is, as uf::simd's did (the dot form made it zero)
+	// v + 2w (q x v) + 2 q x (q x v): a zeroed quaternion leaves v as it is, as uf::simd's did (the dot form zeroed it)
 	const pod::Vector3t<T> q = { Q.x, Q.y, Q.z };
 	const pod::Vector3t<T> t = uf::vector::cross( q, v ) * static_cast<T>(2);
 	return v + t * Q.w + uf::vector::cross( q, t );

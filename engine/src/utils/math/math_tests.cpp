@@ -27,7 +27,7 @@ TEST(Math_ATransformWeightedIsEachVertexsMultiplyWeighted, {
 	}
 })
 
-// a comparison holds when it holds for every component, of a Vector2/3 as of a Vector4 (SSE's padding lane once made < and > false)
+// a comparison holds when it holds for every component, of a Vector2/3 as of a Vector4 (SSE's padding lane once turned < and > false)
 TEST(Math_AComparisonOfVectorsIsEachComponents, {
 	const pod::Vector3f lo{ 0, 0, 0 }, hi{ 1, 1, 1 }, mixed{ 0, 2, 0 };
 	EXPECT_TRUE( lo < hi ); EXPECT_TRUE( hi > lo ); EXPECT_FALSE( mixed < hi ); EXPECT_FALSE( hi > mixed );

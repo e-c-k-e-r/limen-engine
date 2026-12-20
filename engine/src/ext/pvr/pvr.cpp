@@ -182,7 +182,7 @@ namespace {
 	// it lost), the object pointer buffer past its end, bad input, input faster than the TA takes it
 	volatile uint32_t faults[6] = {};
 	void faulted( uint32_t code, void* ) { auto& count = faults[code - ASIC_EVT_PVR_ISP_OUTOFMEM]; count = count + 1; } // (in its interrupt: no other writes it)
-	// a frame to the PVR: what the chip reads, then each list in turn, drawn while the next is made; the translucent list first (the Gui's layer at its start:
+	// a frame to the PVR: what the chip reads, then each list in turn, drawn while the next is built; the translucent list first (the Gui's layer at its start:
 	// a vertex buffer that fills loses what is sent last, and the PVR draws the lists in its own order)
 	void submit( const Frame& frame ) {
 		pvr_wait_ready();
@@ -243,7 +243,7 @@ namespace {
 		}
 	#endif
 	}
-	// (what the PVR may still be drawing is let go once it is drawn, and the PVR is shut down: a renderer made again initializes it again)
+	// (what the PVR may still be drawing is let go once it is drawn, and the PVR is shut down: a restarted renderer initializes it again)
 	void destroy() {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );

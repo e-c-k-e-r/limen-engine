@@ -138,9 +138,9 @@ namespace ext {
 			// raster
 			void initializeMesh( uf::Mesh& mesh, bool buffer = true );
 			bool updateMesh( uf::Mesh& mesh );
-			// raytrace
-			void generateBottomAccelerationStructures();
-			// the scene's one TLAS, made empty with room for `capacity` so readers always have one and grown when needed
+			// raytrace; skinned: `copies` of the skinned vertices one after another (an object's each), a BLAS of each draw for each, draw-major
+			void generateBottomAccelerationStructures( size_t copies = 1 );
+			// the scene's one TLAS, created empty with room for `capacity` so readers always have one and grown when needed
 			void initializeTopAccelerationStructure( size_t capacity );
 			void updateTopAccelerationStructure( const uf::stl::vector<ext::vulkan::Graphic*>&, const uf::stl::vector<pod::Instance>&, const uf::stl::vector<pod::Matrix4f>&, const uf::stl::vector<int32_t>& notOpaque );
 			void recordBottomAccelerationStructures( VkCommandBuffer ) const;

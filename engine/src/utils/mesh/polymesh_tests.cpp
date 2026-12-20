@@ -6,9 +6,9 @@ namespace {
 	typedef pod::Vector3f V3;
 
 	uf::stl::string problems( const pod::PolyMesh& mesh ) {
-		uf::stl::string said;
-		for ( const auto& p : uf::polymesh::validate( mesh ) ) said += p + "; ";
-		return said;
+		uf::stl::string list;
+		for ( const auto& p : uf::polymesh::validate( mesh ) ) list += p + "; ";
+		return list;
 	}
 	bool near( const V3& a, const V3& b, float eps = 1.0e-4f ) { return std::fabs( a.x - b.x ) <= eps && std::fabs( a.y - b.y ) <= eps && std::fabs( a.z - b.z ) <= eps; }
 	V3 unit( const V3& v ) { return v * ( 1.0f / std::sqrt( uf::vector::dot( v, v ) ) ); }
@@ -97,7 +97,7 @@ TEST(PolyMesh_FacesShareEdgesTheOtherWayRound, {
 	EXPECT_EQ( uf::polymesh::find( mesh, a, b ) ^ 1, uf::polymesh::find( mesh, b, a ) );
 })
 
-// the triangles of a fan added out of order (its middle between apart fans till they join): every order is made the same, valid at every step
+// the triangles of a fan added out of order (its middle between apart fans till they join): every order builds the same, valid at every step
 TEST(PolyMesh_AFanAddedOutOfOrder, {
 	for ( const auto& order : { uf::stl::vector<int32_t>{ 0, 1, 2, 3, 4, 5 }, { 0, 3, 1, 4, 2, 5 }, { 0, 2, 4, 1, 3, 5 }, { 5, 3, 1, 0, 4, 2 } } ) {
 		pod::PolyMesh mesh;
@@ -140,7 +140,7 @@ TEST(PolyMesh_TakingOut, {
 	EXPECT_EQ( uf::polymesh::count( kept, v, e, f ), (size_t) 0 );
 	EXPECT_EQ( v, 8 ); EXPECT_EQ( e, 0 );
 	EXPECT_EQ( problems( kept ), uf::stl::string() );
-	EXPECT_GE( uf::polymesh::addFace( kept, { 0, 1, 3 } ), 0 ); // (alone, they are made again)
+	EXPECT_GE( uf::polymesh::addFace( kept, { 0, 1, 3 } ), 0 ); // (alone, they are added again)
 
 	pod::PolyMesh corner;
 	uf::polymesh::box( corner, { 0, 0, 0 }, { 1, 1, 1 } );
@@ -148,11 +148,11 @@ TEST(PolyMesh_TakingOut, {
 	EXPECT_EQ( uf::polymesh::count( corner, v, e, f ), (size_t) 6 );
 	EXPECT_EQ( v, 7 ); EXPECT_EQ( e, 9 ); EXPECT_EQ( f, 3 );
 	EXPECT_EQ( problems( corner ), uf::stl::string() );
-	const auto said = uf::polymesh::encode( corner );
+	const auto encoded = uf::polymesh::encode( corner );
 	uf::polymesh::compact( corner );
 	EXPECT_EQ( corner.vertices.size(), (size_t) 7 ); EXPECT_EQ( corner.edges.size(), (size_t) 9 ); EXPECT_EQ( corner.faces.size(), (size_t) 3 );
 	EXPECT_EQ( problems( corner ), uf::stl::string() );
-	EXPECT_TRUE( said == uf::polymesh::encode( corner ) );
+	EXPECT_TRUE( encoded == uf::polymesh::encode( corner ) );
 })
 
 // a concave face is cut by its ears: n - 2 triangles turned as it is, its area theirs; its corners' uv its mapping's (a floor's: x and z)
@@ -188,7 +188,7 @@ TEST(PolyMesh_AConcaveFaceIsCutByItsEars, {
 	EXPECT_EQ( triangles.faces.size(), (size_t) 3 );
 })
 
-// faces meet smoothly across an edge within the mesh's `smoothing` or said soft, never across a hard one: a cylinder's sides round, its caps flat
+// faces meet smoothly across an edge within the mesh's `smoothing` or marked soft, never across a hard one: a cylinder's sides round, its caps flat
 TEST(PolyMesh_Smoothing, {
 	pod::PolyMesh mesh;
 	uf::polymesh::cylinder( mesh, { -1, 0, -1 }, { 1, 2, 1 }, 16 );
@@ -384,7 +384,7 @@ TEST(PolyMesh_Pick, {
 	EXPECT_EQ( uf::polymesh::pick( l, { 1.5f, 1, -1.5f }, { 0, -1, 0 } ), -1 ); // (its notch)
 })
 
-// what is wrong is said: a broken link, a face not flat
+// what is wrong is reported: a broken link, a face not flat
 TEST(PolyMesh_Validation, {
 	pod::PolyMesh mesh;
 	uf::polymesh::box( mesh, { 0, 0, 0 }, { 1, 1, 1 } );
@@ -393,10 +393,10 @@ TEST(PolyMesh_Validation, {
 	EXPECT_FALSE( uf::polymesh::validate( broken ).empty() );
 	auto bent = mesh;
 	bent.vertices[uf::polymesh::verticesOf( bent, 1 )[0]].position.y += 0.1f;
-	const auto said = uf::polymesh::validate( bent );
-	EXPECT_FALSE( said.empty() );
+	const auto reported = uf::polymesh::validate( bent );
+	EXPECT_FALSE( reported.empty() );
 	bool flat = false;
-	for ( const auto& p : said ) flat |= p.find( "not flat" ) != uf::stl::string::npos;
+	for ( const auto& p : reported ) flat |= p.find( "not flat" ) != uf::stl::string::npos;
 	EXPECT_TRUE( flat );
 })
 
@@ -516,7 +516,7 @@ TEST(PolyMesh_SplitConnectDissolveCollapse, {
 	EXPECT_EQ( uf::polymesh::verticesOf( flat, 1 ).size(), (size_t) 4 );
 })
 
-// what cannot be done leaves the mesh as it was: two corners of a face across it made one (the face would go round one twice), an open edge dissolved,
+// what cannot be done leaves the mesh as it was: two corners of a face across it merged (the face would go round one twice), an open edge dissolved,
 // a vertex gone merged
 TEST(PolyMesh_WhatCannotBeLeavesItAsItWas, {
 	auto mesh = grid( 1 );
@@ -611,7 +611,7 @@ TEST(PolyMesh_Inset, {
 	}
 })
 
-// a box's edge cut off: a face across it as wide as said along both its faces, the box still closed and flat; two edges at one corner cannot be
+// a box's edge cut off: a face across it as wide as asked along both its faces, the box still closed and flat; two edges at one corner cannot be
 TEST(PolyMesh_Bevel, {
 	pod::PolyMesh mesh;
 	const auto faces = uf::polymesh::box( mesh, { 0, 0, 0 }, { 2, 2, 2 } );
@@ -653,12 +653,12 @@ TEST(PolyMesh_Bridge, {
 	EXPECT_FALSE( uf::polymesh::bridge( other, box[3], wedge[0] ) );
 })
 
-// a lone face made a box as thick as said, behind it; a closed box's face is no surface's
+// a lone face thickened into a box as thick as asked, behind it; a closed box's face is no surface's
 TEST(PolyMesh_Thicken, {
 	auto mesh = grid( 1 );
-	uf::stl::vector<int32_t> made;
-	EXPECT_TRUE( uf::polymesh::thicken( mesh, { 0 }, 0.5f, &made ) );
-	EXPECT_EQ( made.size(), (size_t) 5 );
+	uf::stl::vector<int32_t> added;
+	EXPECT_TRUE( uf::polymesh::thicken( mesh, { 0 }, 0.5f, &added ) );
+	EXPECT_EQ( added.size(), (size_t) 5 );
 	int32_t v, e, f;
 	EXPECT_EQ( uf::polymesh::count( mesh, v, e, f ), (size_t) 0 );
 	EXPECT_EQ( v, 8 ); EXPECT_EQ( e, 12 ); EXPECT_EQ( f, 6 );
@@ -717,7 +717,7 @@ TEST(PolyMesh_QuadSlice, {
 	EXPECT_FALSE( uf::polymesh::quadSlice( wedge, { w[0] }, 2, 2 ) );
 })
 
-// walls along an open path (an L): closed, each face out of it, as thick and as high as said; round a closed one (a square room's): a ring, closed
+// walls along an open path (an L): closed, each face out of it, as thick and as high as asked; round a closed one (a square room's): a ring, closed
 TEST(PolyMesh_Walls, {
 	pod::PolyMesh open;
 	const auto faces = uf::polymesh::walls( open, { { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, -4 } }, false, 0.5f, 3.0f );
@@ -742,7 +742,7 @@ TEST(PolyMesh_Walls, {
 	EXPECT_TRUE( drawnAsItIs( ring, area ) );
 })
 
-// two boxes made one, one less the other (a hole through it: a ring, its faces round the hole in pieces), and what both are of: closed, each face out of it,
+// two boxes joined into one, one less the other (a hole through it: a ring, its faces round the hole in pieces), and what both are of: closed, each face out of it,
 // as much surface as they should have; their pieces joined again where they lie flat together
 TEST(PolyMesh_Boolean, {
 	int32_t v, e, f;
@@ -788,7 +788,7 @@ TEST(PolyMesh_Boolean, {
 	EXPECT_EQ( f, 9 ); EXPECT_EQ( v, 14 );
 })
 
-// two faces sharing a run of edges (an L and the square in its corner: a bent run) made one; faces sharing none, or two runs, cannot be
+// two faces sharing a run of edges (an L and the square in its corner: a bent run) joined into one; faces sharing none, or two runs, cannot be
 TEST(PolyMesh_Combine, {
 	auto mesh = grid( 2 );
 	// (faces 0, 1, 2 joined into an L first, then the L and face 3 across their bent run)
@@ -852,7 +852,7 @@ TEST(PolyMesh_Texture, {
 })
 
 // a vertex's paint: kept in its bytes and its JSON (a file from before it read as none), drawn at each corner of it, between two where an edge is cut, the
-// middle of those made one
+// middle of those merged
 TEST(PolyMesh_Paint, {
 	pod::PolyMesh mesh;
 	uf::polymesh::box( mesh, { 0, 0, 0 }, { 1, 1, 1 } );
@@ -892,7 +892,7 @@ TEST(PolyMesh_Paint, {
 	EXPECT_NEAR( mesh.vertices[one].paint, 0.875f, 1.0e-5f );
 })
 
-// a cube's twelve triangles (each corner its own, as a model's are: their UVs a repeat a face) made a mesh: its corners one, its faces joined two triangles a
+// a cube's twelve triangles (each corner its own, as a model's are: their UVs a repeat a face) turned into a mesh: its corners merged, its faces joined two triangles a
 // face, closed, each corner's coordinates as the model had them; a triangle of no area, and one a third on an edge, left out
 TEST(PolyMesh_FromTriangles, {
 	pod::PolyMesh box;

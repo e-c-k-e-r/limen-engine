@@ -29,10 +29,10 @@ namespace {
 	pod::TrueTypeFont& face( const uf::stl::string& font ) {
 		auto it = ::glyphs.faces.find( font );
 		if ( it != ::glyphs.faces.end() ) return it->second;
-		auto& made = ::glyphs.faces[font];
+		auto& loaded = ::glyphs.faces[font];
 		const bool whole = !font.empty() && ( font[0] == '/' || ( font.size() > 1 && font[1] == ':' ) ); // (a path of its own: a game's font)
-		ext::truetype::initialize( made, whole ? font : uf::io::root + "/fonts/" + font );
-		return made;
+		ext::truetype::initialize( loaded, whole ? font : uf::io::root + "/fonts/" + font );
+		return loaded;
 	}
 #endif
 
@@ -169,7 +169,7 @@ uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector
 	}
 
 	if ( charCount > 0 ) averageTabWidth = (totalWidth / (float)(charCount)) * 4.0f;
-	// a space advances as far as the font says (it was a quarter of a tab of the string's average glyph: as wide as a letter)
+	// a space advances by the font's space glyph (it was a quarter of a tab of the string's average glyph: as wide as a letter)
 	float spaceWidth = averageTabWidth / 4.0f;
 	if ( const auto* space = uf::glyph::metrics( ' ', metadata ); space && space->advance.x > 0 ) spaceWidth = (float) space->advance.x;
 	const float tabWidth = spaceWidth * 4.0f;

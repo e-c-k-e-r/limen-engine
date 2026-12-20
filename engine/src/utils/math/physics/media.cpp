@@ -5,10 +5,10 @@
 
 uint32_t uf::physics::addMedium( pod::World& world, const pod::Medium& medium ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
-	pod::Medium made = medium;
-	made.id = world.media.next++;
-	world.media.list.emplace_back( made );
-	return made.id;
+	pod::Medium added = medium;
+	added.id = world.media.next++;
+	world.media.list.emplace_back( added );
+	return added.id;
 }
 uint32_t uf::physics::addMedium( uf::Object& object, pod::Medium medium ) {
 	medium.owner = &object;

@@ -16,7 +16,7 @@ namespace spec { namespace uni { class Window; } }
 namespace uf { class Image; namespace property { struct Table; } }
 
 // the renderer the engine talks to: a table its backend fills (as a VFS mount does), which the free functions call through
-// an entry a backend has not made yet is NULL, and nothing calls it until it has
+// an entry a backend does not implement yet is NULL, and nothing calls it until it does
 namespace uf {
 	namespace renderer {
 		enum class Capture : uint8_t {
@@ -61,7 +61,7 @@ namespace uf {
 			bool retained = false; // draws what it recorded until told again: a graph reloaded asks for states::rebuild
 		};
 
-		// a texture the backend made from an image, 0: none; its own until destroyed (made again when updated)
+		// a texture the backend created from an image, 0: none; its own until destroyed (recreated when updated)
 		typedef uint32_t TextureId;
 		enum class TextureUsage : uint8_t {
 			COLOR,
@@ -174,7 +174,7 @@ namespace uf {
 			bool bakedGI = true;
 			bool accumulate = false;
 			uint32_t accumulateLimit = 0;
-			bool rebuild = false; // (once: its acceleration structure made again)
+			bool rebuild = false; // (once: its acceleration structure rebuilt)
 		};
 		// what an eye sees, in the engine's clip space
 		struct UF_API Eye {
@@ -232,7 +232,7 @@ namespace uf {
 			pod::Vector4f center[PROXIES] = {}, extent[PROXIES] = {}, rotation[PROXIES] = {}, albedo[PROXIES] = {};
 			bool dynamicFrozen = false;
 			bool fieldIdle = false;
-			uint32_t lightEpoch = 0; // what the lights' masks were made for, 0: none
+			uint32_t lightEpoch = 0; // what the lights' masks were computed for, 0: none
 		};
 		// a scene's arrays, laid out as the shaders read them (pod::Camera::Viewports, pod::DrawCommand, pod::Instance, pod::Material, pod::Texture, pod::Light, ...): the camera's is written by the view that draws it
 		enum class SceneArray : uint8_t {
@@ -279,7 +279,7 @@ namespace uf {
 			uf::stl::string culling = ""; // (compute)
 			uf::stl::string skinning = ""; // (compute)
 		};
-		// lightmaps baked of a scene: which face each texel is of (its drawables made with `baking`, drawn where their lightmap UVs put them), then those lit as
+		// lightmaps baked of a scene: which face each texel is of (its drawables created with `baking`, drawn where their lightmap UVs put them), then those lit as
 		// the renderer's shading lights its surfaces, by what lights the whole world (its lights that stay, with their shadows, and paths where the device traces
 		// rays), a tile of `tile` texels a side a frame; read back a layer at a time
 		typedef uint32_t BakeId;
@@ -303,14 +303,14 @@ namespace uf {
 			void (*destroy)() = NULL;
 			uf::Image (*screenshot)( Capture ) = NULL; // empty when nothing capturable is drawn
 			uf::stl::string (*describe)() = NULL; // its passes and state, for the console
-			bool (*lost)() = NULL; // its device was lost (or hung): it draws nothing until it is made again (the engine restarts it)
+			bool (*lost)() = NULL; // its device was lost (or hung): it draws nothing until it is recreated (the engine restarts it)
 			bool (*traces)() = NULL; // its shading traces rays now (caps().rt, and its setting): the lights' shadows are rays, not maps
 			void (*lose)() = NULL; // as if its device were lost, to try the recovery (the console's `renderer lose`)
 			Caps caps = {};
 
 			// textures
 			TextureId (*createTexture)( const uf::Image&, const TextureDesc& ) = NULL;
-			void (*updateTexture)( TextureId, const uf::Image& ) = NULL; // all of it, made again
+			void (*updateTexture)( TextureId, const uf::Image& ) = NULL; // all of it, recreated
 			void (*updateTextureRegion)( TextureId, const uf::Image&, const pod::Vector4ui& rect, uint32_t layer ) = NULL; // the image into the rect (x, y, w, h) of a layer (a cube's face)
 			void (*destroyTexture)( TextureId ) = NULL; // when the frames in flight are done with it
 			TextureId (*placeholder)( TextureKind ) = NULL; // what is drawn for a texture that is not there (its own: not destroyed)
@@ -335,8 +335,8 @@ namespace uf {
 			// scenes
 			SceneId (*createScene)() = NULL;
 			void (*destroyScene)( SceneId ) = NULL;
-			bool (*uploadArray)( SceneId, SceneArray, const void* data, size_t bytes, const uf::stl::vector<ByteRange>& changed ) = NULL; // changed empty: all of it; true: made again (bigger), what is bound to it is bound again
-			bool (*downloadArray)( SceneId, SceneArray, void* data, size_t bytes ) = NULL; // what the GPU made of it (the lights' masks, kept in a cache): false, none
+			bool (*uploadArray)( SceneId, SceneArray, const void* data, size_t bytes, const uf::stl::vector<ByteRange>& changed ) = NULL; // changed empty: all of it; true: reallocated (bigger), what is bound to it is bound again
+			bool (*downloadArray)( SceneId, SceneArray, void* data, size_t bytes ) = NULL; // what the GPU wrote to it (the lights' masks, kept in a cache): false, none
 			size_t (*arrayBytes)( SceneId, SceneArray ) = NULL; // how big it is now
 			size_t (*arrayLimit)() = NULL; // the most an array can be (a storage buffer's range): 0, no limit known
 			void (*setImages)( SceneId, const uf::stl::vector<TextureId>& flat, const uf::stl::vector<TextureId>& cubes, int32_t sky ) = NULL; // the order pod::Texture::index counts in; sky: its place among the cubes, -1 the view's own
@@ -362,7 +362,7 @@ namespace uf {
 		bool UF_API registerBackend( const Backend& );
 		bool UF_API select( const uf::stl::string& name ); // the registered one of that name is the one in use; false: none is (it stays)
 		uf::stl::vector<uf::stl::string> UF_API backends(); // the names of the ones built in
-		// asks for the renderer to be made again at the next frame's start (named: that one instead, a swap); the engine does it (uf::tick)
+		// asks for the renderer to be recreated at the next frame's start (named: that one instead, a swap); the engine does it (uf::tick)
 		void UF_API restart( const uf::stl::string& name = "" );
 		bool UF_API restartAsked( uf::stl::string& name ); // and forgets it: true once for each ask
 

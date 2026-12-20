@@ -87,11 +87,11 @@ namespace uf {
 			pod::Vector2f position = {};
 			pod::Vector2f anchor = {};
 			pod::Vector2f pivot = {};
-			// how big: pixels, and a part of the parent's inside (1 is all of it); `fit` takes what it holds needs where neither says
+			// how big: pixels, and a part of the parent's inside (1 is all of it); `fit` takes what its contents need where neither is set
 			pod::Vector2f size = {};
 			pod::Vector2f part = {};
 			bool fit = false;
-			float aspect = 0.0f; // the width over the height, where one side says nothing (a square as tall as part of the screen)
+			float aspect = 0.0f; // the width over the height, where one side is unset (a square as tall as part of the screen)
 			// or against an edge of what is left of the parent's inside, in the order they come (a bar at the top, a list filling the rest)
 			Dock dock = Dock::NONE;
 			pod::Vector4f margin = {}; // left, top, right, bottom: round it, when docked
@@ -503,7 +503,7 @@ namespace uf {
 		UF_API Panel* make( const ext::json::Value& definition );
 		UF_API Panel* find( uint32_t id );
 
-		// places a tree in a box (Gui pixels): its own size from the box if it says nothing, its children inside it
+		// places a tree in a box (Gui pixels): its own size from the box if it sets none, its children inside it
 		UF_API void layout( Panel& panel, const pod::Vector4f& inside );
 
 		// a Gui: a tree held by something (an entity), drawn in order of its layer, then of its making
@@ -538,10 +538,10 @@ namespace uf {
 		// a panel's animation of its properties to values over seconds ("linear", "smooth"), done once there
 		UF_API void animate( Panel& panel, const ext::json::Value& to, float seconds, const uf::stl::string& ease = "smooth", const std::function<void()>& done = {} );
 
-		// an image file drawn into a box (from the image cache: made once)
+		// an image file drawn into a box (from the image cache: loaded once)
 		UF_API void image( const pod::Vector4f& box, const uf::stl::string& filename, const pod::Vector4f& uv = { 0, 0, 1, 1 }, const pod::Vector4f& color = { 1, 1, 1, 1 }, float turn = 0.0f, const pod::Vector2f& pivot = { 0.5f, 0.5f } );
 		UF_API pod::Vector2f imageSize( const uf::stl::string& filename );
-		// pixels (RGBA, a byte each) as an image of that name, drawn as a file's is; made again under its name, the old one is kept to the end (a frame may draw it)
+		// pixels (RGBA, a byte each) as an image of that name, drawn as a file's is; replaced under its name, the old one is kept to the end (a frame may draw it)
 		UF_API void image( const uf::stl::string& name, const uint8_t* rgba, const pod::Vector2ui& size );
 		// triangles in the screen's pixels, not Gui pixels (what imgui lays out): a corner's place, its uv in `image` ("": none, its colour) and colour, cut to `clip` (the screen's pixels, w < 0: none) and to what is cut to now
 		struct UF_API Vertex { pod::Vector2f position, uv; pod::Vector4f color; };

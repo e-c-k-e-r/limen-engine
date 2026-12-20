@@ -6,7 +6,7 @@
 
 namespace ext {
 	namespace vulkan {
-		// engine.ext.vulkan as it is said (a block of uf::settings): what the renderer's settings are made from as it starts (configure), and its post passes
+		// engine.ext.vulkan as configured (a block of uf::settings): what the renderer's settings are set from as it starts (configure), and its post passes
 		struct UF_API Configuration {
 			float version = 1.3f;
 			ext::json::Value gpu; // its device's ID ("auto" or none: the one that has the most of what is asked)

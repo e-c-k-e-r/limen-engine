@@ -78,7 +78,7 @@ namespace uf {
 		
 		bool UF_API readRange( const uf::stl::string& path, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer );
 		bool UF_API readRanges( const uf::stl::string& path, const uf::stl::vector<pod::Range>& ranges, uf::stl::vector<uint8_t>& buffer );
-		// how the mount that has it says it is encoded (a pack's entry is by its table, whatever its name): "" by its name
+		// its encoding, per the mount that has it (a pack's entry is by its table, whatever its name): "" by its name
 		uf::stl::string UF_API format( const uf::stl::string& path );
 		
 		pod::Mount UF_API createDiskMount( const uf::stl::string& uri, int priority = 0 );

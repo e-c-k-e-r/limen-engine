@@ -177,7 +177,7 @@ TEST(Hull_ABoxRestsOnAnotherHullAndSleeps, {
 })
 
 #if UF_USE_MESHOPT
-// a mesh of strips (the Dreamcast's): the same triangles as the list it was made from, wound the same way, found by place alone; what collides with it
+// a mesh of strips (the Dreamcast's): the same triangles as the list it was built from, wound the same way, found by place alone; what collides with it
 // collides as with the list
 namespace {
 	// a mesh's triangles by their corners, each turned to start at its least corner (the same triangle wound the same way is the same entry), in order

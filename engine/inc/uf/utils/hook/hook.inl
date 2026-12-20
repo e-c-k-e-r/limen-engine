@@ -4,8 +4,8 @@ size_t uf::Hooks::addHook( const uf::Hooks::name_t& name, const std::function<vo
 
 	return addHook(name, [=]( const pod::Hook::userdata_t& userdata ){
 		pod::Hook::userdata_t ret;
-		// the caller's own payload (what a handler writes in it is seen by the caller), else one made (of another type, of its size)
-		if ( !userdata.is<Argument>() ) { Argument made{}; callback( made ); return ret; }
+		// the caller's own payload (what a handler writes in it is seen by the caller), else a default one (the caller's is of another type)
+		if ( !userdata.is<Argument>() ) { Argument fallback{}; callback( fallback ); return ret; }
 		callback( const_cast<Argument&>( userdata.get<Argument>() ) );
 		return ret;
 	}, pod::Hook::Type{UF_USERDATA_CTTI(Argument), sizeof(Argument)});
@@ -16,7 +16,7 @@ size_t uf::Hooks::addHook( const uf::Hooks::name_t& name, const std::function<R(
 
 	return addHook(name, [=]( const pod::Hook::userdata_t& userdata ){
 		pod::Hook::userdata_t ret;
-		if ( !userdata.is<Argument>() ) { Argument made{}; ret.create<R>( callback( made ) ); return ret; }
+		if ( !userdata.is<Argument>() ) { Argument fallback{}; ret.create<R>( callback( fallback ) ); return ret; }
 		ret.create<R>( callback( const_cast<Argument&>( userdata.get<Argument>() ) ) );
 		return ret;
 	}, pod::Hook::Type{UF_USERDATA_CTTI(Argument), sizeof(Argument)});

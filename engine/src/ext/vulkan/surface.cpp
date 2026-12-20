@@ -8,7 +8,7 @@
 #if UF_USE_VULKAN
 #include "backend.h"
 
-// the surface Vulkan draws to, made from what the window says it is (a platform's surface extension comes with vulkan.h through its VK_USE_PLATFORM_* flag, above)
+// the surface Vulkan draws to, created from the window's native handles (a platform's surface extension comes with vulkan.h through its VK_USE_PLATFORM_* flag, above)
 uf::stl::vector<uf::stl::string> ext::vulkan::surfaceExtensions( const uf::Window::Native& native, bool validation ) {
 	uf::stl::vector<uf::stl::string> extensions = { VK_KHR_SURFACE_EXTENSION_NAME };
 	switch ( native.kind ) {

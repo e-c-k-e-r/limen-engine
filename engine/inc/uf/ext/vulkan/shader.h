@@ -29,7 +29,7 @@ namespace ext {
 			uf::stl::string variable = "";
 			Texture2D texture;
 		};
-		// the attachment a variable is named after, when nothing says which: imageColor, samplerColor: `color`; samplerDepthResolved: `depth_resolved`
+		// the attachment a variable is named after, when none is aliased for it: imageColor, samplerColor: `color`; samplerDepthResolved: `depth_resolved`
 		uf::stl::string UF_API attachmentOf( const uf::stl::string& variable );
 
 		struct UF_API Shader : public Buffers {

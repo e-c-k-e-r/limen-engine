@@ -42,7 +42,7 @@ namespace ext {
 	namespace json {
 		class UF_API Value;
 
-		// what JSON was made since the program started: each allocation a value makes on the heap (an object, an array, a string, their members), each
+		// JSON built since the program started: each allocation a value makes on the heap (an object, an array, a string, their members), each
 		// document read (ext::json::decode)
 		struct Built { size_t allocations = 0, parses = 0; };
 		Built UF_API built();

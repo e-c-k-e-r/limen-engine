@@ -145,7 +145,7 @@ namespace {
 		uf::vfs::Lock lock;
 		uf::stl::string path = mount.path + file;
 	#if !UF_USE_KOS_FILE
-		// (into a folder that is not there yet: made)
+		// (into a folder that is not there yet: created)
 		std::error_code error;
 		const auto parent = std::filesystem::path( path.c_str() ).parent_path();
 		if ( !parent.empty() ) std::filesystem::create_directories( parent, error );

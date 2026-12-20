@@ -22,6 +22,6 @@ namespace uf {
 		void UF_API drawText( const uf::stl::string& string, const pod::Vector3f& position, const pod::Vector4f& color = { 1, 1, 1, 1 } );
 		void UF_API drawTexts( float dt = 0 );
 		void UF_API draw( float dt = 0 );
-		void UF_API lost(); // a restart: its atlas went with the renderer, made again with the next text
+		void UF_API lost(); // a restart: its atlas went with the renderer, rebuilt with the next text
 	}
 }

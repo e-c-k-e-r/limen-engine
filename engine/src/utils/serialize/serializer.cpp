@@ -102,7 +102,7 @@ bool uf::Serializer::readFromFile( const uf::stl::string& filename, const uf::st
 	else if ( ext == "toml" ) settings.encoding = "toml";
 	else if ( ext == "json" ) settings.encoding = "json";
 	else UF_MSG_DEBUG_IN(Asset, "invalid encoding filetype requested: {}", filename );
-	// (a pack's entry is as its table says, whatever its name; it is what is shipped, so it is not converted)
+	// (a pack's entry is encoded per its table, whatever its name; it is what is shipped, so it is not converted)
 	const uf::stl::string stored = uf::vfs::format( filename );
 	if ( !stored.empty() ) settings.encoding = stored;
 

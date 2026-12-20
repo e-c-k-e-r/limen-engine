@@ -112,7 +112,7 @@ TEST(PVR_TexelsConvertAndUnpack, {
 })
 
 // the fog's density (a 1.7 mantissa over a signed exponent) and its table: an entry for each sixteenth of each power of two of 1/w times the density,
-// read from its high byte at its start to its low byte at its end; a table made of a fog reads back as that fog at each depth
+// read from its high byte at its start to its low byte at its end; a table built from a fog reads back as that fog at each depth
 TEST(PVR_FogTableReadsAsTheHardware, {
 	using ext::pvr::FogTable;
 	EXPECT_EQ( FogTable::densityOf( 1.0f ), 0x8000u );
@@ -140,7 +140,7 @@ TEST(PVR_FogTableReadsAsTheHardware, {
 })
 
 #if !UF_ENV_DREAMCAST
-// video memory: 32-byte places, first fit, neighbours merged when let go, written where it says (the PC's arena)
+// video memory: 32-byte places, first fit, neighbours merged when let go, written at its offset (the PC's arena)
 TEST(PVR_VideoMemoryArena, {
 	ext::pvr::vram::initialize();
 	const size_t whole = ext::pvr::vram::available();
@@ -570,7 +570,7 @@ TEST(PVRBackend_StripsDrawWhatListsDraw, {
 		EXPECT_EQ( differ, 0 );
 		EXPECT_GT( drawn, 500 );
 		EXPECT_LT( stripped, listed ); // (fewer vertices for the same triangles)
-		// and none of no area sent: a strip led by its first vertex twice made one
+		// and none of no area sent: a strip led by its first vertex twice would send one
 		EXPECT_EQ( flatTriangles( asList.lists[0] ) + flatTriangles( asStrips.lists[0] ), (size_t) 0 );
 	}
 })
@@ -658,7 +658,7 @@ namespace {
 		state.cull = uf::renderer::Cull::NONE;
 		for ( const auto& mesh : meshes ) {
 			const auto drawable = ext::pvr::addDrawable( scene, ext::pvr::registerMesh( mesh ), state );
-			// laid out as the box's own command says (its instance)
+			// laid out by the box's own command (its instance)
 			ext::pvr::updateDraws( drawable, (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data(), mesh.indirect.count );
 		}
 		uf::renderer::ViewDesc desc;

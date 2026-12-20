@@ -153,7 +153,7 @@ namespace {
 		auto& scene = uf::scene::getCurrentScene(); 
 		auto graph = scene.getGraph();
 
-		// What this builds (the registered modes and the ones entities carry as components, grouped and ordered) only changes when a render mode is made, copied or destroyed
+		// What this builds (the registered modes and the ones entities carry as components, grouped and ordered) only changes when a render mode is created, copied or destroyed
 		// (renderModeRevision), the scene graph is a new snapshot, the registered list changes, or one is renamed. It was built again, with a walk of every entity, by each of the
 		// ten or so callers a frame (tick, render, one per render mode in its own render, every getRenderMode(name) of a name that is not in the map).
 		struct Cache {
@@ -415,9 +415,9 @@ void ext::vulkan::initialize( bool soft ) {
 	soft = false;
 	ext::vulkan::states::lost = false;
 //	ext::vulkan::mutex.lock();
-	if ( ext::vulkan::renderModes.empty() ) { ext::vulkan::renderModes.emplace_back( new ext::vulkan::BaseRenderMode ); ++ext::vulkan::renderModeRevision; } // (the swapchain's: made again after a restart, destroy took it)
+	if ( ext::vulkan::renderModes.empty() ) { ext::vulkan::renderModes.emplace_back( new ext::vulkan::BaseRenderMode ); ++ext::vulkan::renderModeRevision; } // (the swapchain's: recreated after a restart, destroy took it)
 #if UF_USE_OPENVR
-	if ( !ext::vulkan::renderModesMap.count( "VR" ) ) ext::vulkan::addRenderMode( new ext::vulkan::VrRenderMode(), "VR" ); // (the eyes': made with the renderer each time, destroy takes it)
+	if ( !ext::vulkan::renderModesMap.count( "VR" ) ) ext::vulkan::addRenderMode( new ext::vulkan::VrRenderMode(), "VR" ); // (the eyes': created with the renderer each time, destroy takes it)
 #endif
 	device.window = uf::renderer::window;
 	if ( !soft ) {
@@ -491,12 +491,12 @@ void ext::vulkan::initialize( bool soft ) {
 		TextureCube::empty.fromBuffers( (void*) &pixels[0], pixels.size(), ext::vulkan::enums::Format::R8G8B8A8_UNORM, 2, 2, 1, 6, ext::vulkan::device, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_LAYOUT_GENERAL );
 	}
 	{
-		// (a uniform is made a copy a frame: 16 KB each, room for a block up to that at a dynamic binding's offsets)
+		// (a uniform has a copy per frame: 16 KB each, room for a block up to that at a dynamic binding's offsets)
 		const uf::stl::vector<uint8_t> zeros( 16 * 1024, 0 );
 		Buffer::empty.initialize( (const void*) zeros.data(), zeros.size(), ext::vulkan::enums::Buffer::UNIFORM | ext::vulkan::enums::Buffer::STORAGE );
 	}
 
-	// the scene's textures, as a set of their own (the pipelines that the render modes make have its layout): the missing textures that its arrays are filled with are made
+	// the scene's textures, a set of their own (the render modes' pipelines use its layout); creates the missing textures its arrays are filled with
 	ext::vulkan::textureTable().initialize( device );
 
 	{
@@ -569,12 +569,12 @@ void ext::vulkan::tick() {
 	}
 
 	{
-		// the world text's and the debug's, then the graph's drawables (the backend's): made once the render mode they name is there, not against
-		// the one a missing name falls back to (the debug's lines asked for the scene's view before it was made, got the Gui's pass, and kept it)
-		uf::stl::vector<ext::vulkan::Graphic*> made;
-		ext::vulkan::immediateGraphics( made, false );
-		ext::vulkan::drawableGraphics( made, false );
-		for ( auto* graphic : made ) {
+		// the world text's and the debug's, then the graph's drawables (the backend's): initialized once the render mode they name exists, not against
+		// the one a missing name falls back to (the debug's lines asked for the scene's view before it existed, got the Gui's pass, and kept it)
+		uf::stl::vector<ext::vulkan::Graphic*> pending;
+		ext::vulkan::immediateGraphics( pending, false );
+		ext::vulkan::drawableGraphics( pending, false );
+		for ( auto* graphic : pending ) {
 			if ( !ext::vulkan::hasRenderMode( graphic->descriptor.renderMode, true ) ) continue;
 			graphic->update();
 			ext::vulkan::states::rebuild = true;
@@ -1304,42 +1304,42 @@ const uf::property::Table& ext::vulkan::Configuration::properties() {
 namespace {
 	static uf::StaticInitialization configurationBlock( []{ uf::settings::add( "engine.ext.vulkan", ext::vulkan::configuration, "vulkan" ); } );
 
-	// the renderer's settings as engine.ext.vulkan says (ext::vulkan::configuration), as it starts
+	// the renderer's settings from engine.ext.vulkan (ext::vulkan::configuration), as it starts
 	void configure( ext::json::Value& ) {
-		const auto& said = ext::vulkan::configuration;
+		const auto& config = ext::vulkan::configuration;
 		namespace settings = ext::vulkan::settings;
 
 		// how long a wait for the GPU may take before it is taken for a hang (the device lost): seconds, 0: forever
-		settings::defaultTimeout = said.timeout > 0 ? (size_t) ( said.timeout * 1.0e9 ) : UINT64_MAX;
-		settings::validation::enabled = said.validation.enabled;
-		settings::validation::messages = said.validation.messages;
-		settings::validation::checkpoints = said.validation.checkpoints;
-		settings::validation::filters = said.validation.filters;
-		settings::experimental::batchQueueSubmissions = said.experimental.batchQueueSubmissions;
-		settings::experimental::memoryBudgetBit = said.experimental.memoryBudget;
-		settings::experimental::registerRenderMode = said.experimental.registerRenderModes;
-		settings::experimental::rebuildOnTickBegin = said.experimental.rebuildOnTickBegin;
-		settings::experimental::skipRenderOnRebuild = said.experimental.skipRenderOnRebuild;
-		settings::defaultStageBuffers = said.invariant.stageBuffers;
-		settings::defaultDeferBufferDestroy = said.invariant.deferBufferDestroy;
-		settings::defaultCommandBufferImmediate = said.invariant.commandBufferImmediate;
-		settings::nBufferedUbos = said.invariant.nBufferedUniform;
-		settings::invariant::multithreadedRecording = said.invariant.multithreadedRecording;
-		settings::invariant::waitOnRenderEnd = said.invariant.waitOnRenderEnd;
-		settings::invariant::individualPipelines = said.invariant.individualPipelines;
-		settings::invariant::deferredMode = said.invariant.deferredMode;
-		uf::renderer::settings::msaa = said.framebuffer.msaa;
+		settings::defaultTimeout = config.timeout > 0 ? (size_t) ( config.timeout * 1.0e9 ) : UINT64_MAX;
+		settings::validation::enabled = config.validation.enabled;
+		settings::validation::messages = config.validation.messages;
+		settings::validation::checkpoints = config.validation.checkpoints;
+		settings::validation::filters = config.validation.filters;
+		settings::experimental::batchQueueSubmissions = config.experimental.batchQueueSubmissions;
+		settings::experimental::memoryBudgetBit = config.experimental.memoryBudget;
+		settings::experimental::registerRenderMode = config.experimental.registerRenderModes;
+		settings::experimental::rebuildOnTickBegin = config.experimental.rebuildOnTickBegin;
+		settings::experimental::skipRenderOnRebuild = config.experimental.skipRenderOnRebuild;
+		settings::defaultStageBuffers = config.invariant.stageBuffers;
+		settings::defaultDeferBufferDestroy = config.invariant.deferBufferDestroy;
+		settings::defaultCommandBufferImmediate = config.invariant.commandBufferImmediate;
+		settings::nBufferedUbos = config.invariant.nBufferedUniform;
+		settings::invariant::multithreadedRecording = config.invariant.multithreadedRecording;
+		settings::invariant::waitOnRenderEnd = config.invariant.waitOnRenderEnd;
+		settings::invariant::individualPipelines = config.invariant.individualPipelines;
+		settings::invariant::deferredMode = config.invariant.deferredMode;
+		uf::renderer::settings::msaa = config.framebuffer.msaa;
 
-		if ( ext::json::isArray( said.framebuffer.size ) && said.framebuffer.size.size() > 2 && said.framebuffer.size[2].is<uf::stl::string>() ) {
-			const uf::stl::string filter = uf::string::lowercase( said.framebuffer.size[2].as<uf::stl::string>() );
+		if ( ext::json::isArray( config.framebuffer.size ) && config.framebuffer.size.size() > 2 && config.framebuffer.size[2].is<uf::stl::string>() ) {
+			const uf::stl::string filter = uf::string::lowercase( config.framebuffer.size[2].as<uf::stl::string>() );
 			if ( filter == "nearest" ) settings::swapchainUpscaleFilter = ext::vulkan::enums::Filter::NEAREST;
 			else if ( filter == "linear" ) settings::swapchainUpscaleFilter = ext::vulkan::enums::Filter::LINEAR;
 		}
 
-		settings::version = said.version;
-		settings::gpuID = said.gpu.is<size_t>() ? said.gpu.as<size_t>() : (size_t) -1; // ("auto", or none)
+		settings::version = config.version;
+		settings::gpuID = config.gpu.is<size_t>() ? config.gpu.as<size_t>() : (size_t) -1; // ("auto", or none)
 
-		// what each version up to its own asks for (made again: a restart's is the same as the first's)
+		// what each version up to its own asks for (rebuilt: a restart's is the same as the first's)
 		settings::requested::deviceExtensions.clear();
 		settings::requested::instanceExtensions.clear();
 		settings::requested::deviceFeatures.clear();
@@ -1351,8 +1351,8 @@ namespace {
 			ext::json::forEach( *list, [&]( const ext::json::Value& name ) { if ( name.is<uf::stl::string>() ) into.emplace_back( name.as<uf::stl::string>() ); } );
 		};
 		for ( const char* version : { "1.0", "1.1", "1.2", "1.3" } ) {
-			if ( std::atof( version ) > settings::version || !ext::json::isObject( said.versions ) || !said.versions.contains( version ) ) continue;
-			const auto& level = said.versions[version];
+			if ( std::atof( version ) > settings::version || !ext::json::isObject( config.versions ) || !config.versions.contains( version ) ) continue;
+			const auto& level = config.versions[version];
 			strings( level, "extensions", "device", settings::requested::deviceExtensions );
 			strings( level, "extensions", "instance", settings::requested::instanceExtensions );
 			strings( level, "features", NULL, settings::requested::deviceFeatures );
@@ -1363,26 +1363,26 @@ namespace {
 
 		settings::invariant::deviceAddressing = settings::requested::featureChain["physicalDeviceVulkan12"].as<bool>(false) || settings::requested::featureChain["bufferDeviceAddress"].as<bool>(false);
 
-		settings::pipelines::vsync = said.pipelines.vsync;
-		settings::pipelines::culling = said.pipelines.culling;
-		settings::pipelines::occlusion = said.pipelines.culling && said.pipelines.occlusion;
-		settings::pipelines::deferred = said.pipelines.deferred;
-		settings::pipelines::hdr = said.pipelines.hdr;
-		settings::pipelines::bloom = said.pipelines.bloom;
-		settings::pipelines::dof = said.pipelines.dof;
-		settings::pipelines::rt = said.pipelines.rt;
-		settings::pipelines::postProcess = said.pipelines.postProcess.is<uf::stl::string>() || said.pipelines.postProcess.as<bool>( false );
+		settings::pipelines::vsync = config.pipelines.vsync;
+		settings::pipelines::culling = config.pipelines.culling;
+		settings::pipelines::occlusion = config.pipelines.culling && config.pipelines.occlusion;
+		settings::pipelines::deferred = config.pipelines.deferred;
+		settings::pipelines::hdr = config.pipelines.hdr;
+		settings::pipelines::bloom = config.pipelines.bloom;
+		settings::pipelines::dof = config.pipelines.dof;
+		settings::pipelines::rt = config.pipelines.rt;
+		settings::pipelines::postProcess = config.pipelines.postProcess.is<uf::stl::string>() || config.pipelines.postProcess.as<bool>( false );
 	#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
-		settings::pipelines::fsr = said.pipelines.fsr;
+		settings::pipelines::fsr = config.pipelines.fsr;
 	#endif
 
-		for ( const auto& [format, into] : { std::pair<const uf::stl::string*, ext::vulkan::enums::Format::type_t*>{ &said.formats.color, &settings::formats::color }, { &said.formats.depth, &settings::formats::depth } } ) {
+		for ( const auto& [format, into] : { std::pair<const uf::stl::string*, ext::vulkan::enums::Format::type_t*>{ &config.formats.color, &settings::formats::color }, { &config.formats.depth, &settings::formats::depth } } ) {
 			if ( format->empty() ) continue;
 			*into = ext::vulkan::formatFromString( uf::string::replace( uf::string::uppercase( *format ), " ", "_" ) );
 		}
 
 	#if UF_USE_OPENVR
-		// VR: its resolution is the window's before the renderer starts; its runtime is started once a process (it stops with the engine), its render mode is made with the renderer (initialize)
+		// VR: its resolution is the window's before the renderer starts; its runtime is started once a process (it stops with the engine), its render mode is created with the renderer (initialize)
 		static bool vrStarted = false;
 		if ( !vrStarted ) {
 			vrStarted = true;
@@ -1415,7 +1415,7 @@ namespace {
 		.name = "vulkan",
 		.configure = configure,
 		.initialize = []{ ext::vulkan::initialize(); ext::vulkan::initializeOverlay(); },
-		.tick = []{ ext::vulkan::tickDrawables(); ext::vulkan::tickImmediates(); ext::vulkan::tickRayTracing(); ext::vulkan::tickBakes(); ext::vulkan::tick(); ext::vulkan::tickViews(); }, // (drawables bound again to arrays the engine's tick made bigger, the TLAS made of the objects it sent, and the bakes' frames, before anything is recorded)
+		.tick = []{ ext::vulkan::tickDrawables(); ext::vulkan::tickImmediates(); ext::vulkan::tickRayTracing(); ext::vulkan::tickBakes(); ext::vulkan::tick(); ext::vulkan::tickViews(); }, // (drawables rebound to arrays the engine's tick grew, the TLAS of the objects it sent, and the bakes' frames, before anything is recorded)
 		.render = ext::vulkan::render,
 		.synchronize = ext::vulkan::synchronize,
 		.flush = ext::vulkan::flushCommandBuffers,

@@ -22,8 +22,11 @@ namespace {
 		uf::renderer::DrawState state;
 		ext::vulkan::Graphic graphic;
 		uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), what the indirect buffer holds
-		uf::stl::vector<uint64_t> bound; // scene arrays as bound, rebound when one is remade
+		uf::stl::vector<uint64_t> bound; // scene arrays as bound, rebound when one is reallocated
+		uint32_t skinnedObjects = 0; // rt: the objects its skinned vertices are for, a copy and a BLAS a draw each (0: none skinned)
 	};
+	// the rt skinning's push constant: its first object's row, its vertices, its objects (the rows after the first, each skinned into its own copy)
+	struct SkinningPush { uint32_t instanceID; uint32_t vertexCount; uint32_t objects; };
 	std::mutex drawablesMutex;
 	uf::stl::vector<Mesh> meshes( 1 ); // [0]: none
 	uf::stl::vector<uf::renderer::MeshId> unusedMeshes;
@@ -47,16 +50,16 @@ namespace {
 	ext::vulkan::Buffer& arrayOf( const Held& d, A array ) { return ext::vulkan::sceneArray( d.scene, array ); }
 	void resetBuffers( ext::vulkan::Shader& shader ) { shader.metadata.aliases.buffers.clear(); }
 
-	// skinning pass buffers (the joints can be remade bigger)
+	// skinning pass buffers (the joints can be reallocated bigger)
 	void bindSkinning( Held& d, const uf::Mesh& mesh ) {
 		auto& graphic = d.graphic;
 		if ( !graphic.material.hasShader("compute", "skinning") || graphic.metadata.buffers.count("vertexSkinned") == 0 ) return;
 		auto& shader = graphic.material.getShader("compute", "skinning");
-		struct PushConstant { uint32_t instanceID; uint32_t vertexCount; };
-		auto& pushConstant = shader.pushConstants.front().get<PushConstant>();
+		auto& pushConstant = shader.pushConstants.front().get<SkinningPush>();
 		pushConstant = {
 			.instanceID = d.commands.empty() ? 0u : d.commands.front().instanceID, // its first row
 			.vertexCount = (uint32_t) mesh.vertex.count,
+			.objects = std::max<uint32_t>( 1u, d.skinnedObjects ),
 		};
 		::resetBuffers( shader );
 		shader.aliasBuffer( "joints", ::arrayOf( d, A::JOINTS ) );
@@ -65,6 +68,26 @@ namespace {
 		shader.aliasBuffer( "verticesInWeights", graphic.buffers.at( graphic.metadata.buffers.at("vertex[weights]") ) );
 		shader.aliasBuffer( "verticesOutPos", graphic.buffers.at( graphic.metadata.buffers.at("vertexSkinned") ) );
 		shader.aliasBuffer( "instances", ::arrayOf( d, A::INSTANCES ) );
+	}
+
+	// rt: the skinned vertices, a copy of the mesh's positions for each object (each object's pose of its own; the bind pose until the first skinning);
+	// false: the mesh has no positions here to copy
+	bool skinnedCopies( Held& d, const uf::Mesh& mesh, uint32_t objects ) {
+		auto& graphic = d.graphic;
+		uf::Mesh::Attribute vertexPos;
+		for ( auto& attribute : graphic.descriptor.inputs.vertex.attributes ) if ( attribute.buffer >= 0 && attribute.descriptor.name == "position" ) vertexPos = attribute;
+		if ( vertexPos.buffer < 0 || vertexPos.buffer >= (int32_t) mesh.buffers.size() || mesh.buffers[vertexPos.buffer].empty() ) return false;
+		const auto& source = mesh.buffers[vertexPos.buffer];
+		uf::stl::vector<uint8_t> copies( source.size() * objects );
+		for ( uint32_t k = 0; k < objects; ++k ) std::memcpy( copies.data() + k * source.size(), source.data(), source.size() );
+		const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+		if ( auto found = graphic.metadata.buffers.find( "vertexSkinned" ); found != graphic.metadata.buffers.end() ) {
+			auto& buffer = graphic.buffers.at( found->second );
+			ext::vulkan::device.retire( VK_NULL_HANDLE, &buffer ); // (the frames in flight skin into it and trace it)
+			buffer.initialize( (const void*) copies.data(), copies.size(), usage );
+		} else graphic.metadata.buffers["vertexSkinned"] = graphic.initializeBuffer( (const void*) copies.data(), copies.size(), usage );
+		d.skinnedObjects = objects;
+		return true;
 	}
 
 	// the engine's shaders, plus ours (depth, culling, baking, rt skinning)
@@ -100,21 +123,18 @@ namespace {
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			graphic.material.getShader("vertex", "baking").setSpecializationConstants({ { "PASSES", uint32_t( 6 ) } });
 		}
-		// rt: a skinned mesh is skinned into its own buffer, its BLAS built from that
+		// rt: a skinned mesh is skinned into buffers of its own, a copy of its vertices for each object and a BLAS of each draw for each copy (one object until
+		// the renderer's commands say how many: useCommands)
 		if ( ext::vulkan::settings::pipelines::rt && mesh.vertex.count ) {
 			if ( state.skinned ) {
 				graphic.material.attachShader( state.skinning, ext::vulkan::enums::Shader::COMPUTE, "skinning" );
 				graphic.descriptor.bind.width = mesh.vertex.count;
 				graphic.descriptor.bind.height = 1;
 				graphic.descriptor.bind.depth = 1;
-				uf::Mesh::Attribute vertexPos;
-				for ( auto& attribute : graphic.descriptor.inputs.vertex.attributes ) if ( attribute.buffer >= 0 && attribute.descriptor.name == "position" ) vertexPos = attribute;
-				auto& source = mesh.buffers[vertexPos.buffer];
-				const size_t skinned = graphic.initializeBuffer( (const void*) source.data(), source.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR );
-				graphic.metadata.buffers["vertexSkinned"] = skinned;
+				::skinnedCopies( d, mesh, 1 );
 				::bindSkinning( d, mesh );
 			}
-			graphic.generateBottomAccelerationStructures();
+			graphic.generateBottomAccelerationStructures( std::max<uint32_t>( 1u, d.skinnedObjects ) );
 		}
 	}
 
@@ -198,7 +218,7 @@ namespace {
 		if ( !ext::vulkan::settings::invariant::deviceAddressing || !mesh.indirect.count ) return false;
 		addresses = {};
 		if ( mesh.vertex.count ) for ( auto& attribute : graphic.descriptor.inputs.vertex.attributes ) {
-			if ( attribute.buffer < 0 || !graphic.buffers.at( attribute.buffer ).buffer ) continue; // none made: nothing in it
+			if ( attribute.buffer < 0 || !graphic.buffers.at( attribute.buffer ).buffer ) continue; // none allocated: nothing in it
 			const auto address = graphic.buffers.at( attribute.buffer ).getAddress();
 			if ( attribute.descriptor.name == "position" ) addresses.position = address;
 			else if ( attribute.descriptor.name == "uv" ) addresses.uv = address;
@@ -214,9 +234,9 @@ namespace {
 		return true;
 	}
 
-	// the renderer's commands, not the mesh's: into the indirect buffer, the BLAS's rows, the skinning push constant
+	// the renderer's commands, not the mesh's: into the indirect buffer, the BLASes' rows, the skinning push constant
 	// (initializeMesh/updateMesh take the engine mesh's commands, whose instanceIDs are its own)
-	void useCommands( Held& d ) {
+	void useCommands( Held& d, const uf::Mesh& mesh ) {
 		auto& graphic = d.graphic;
 		auto& indirect = graphic.descriptor.inputs.indirect;
 		if ( d.commands.empty() || indirect.attributes.empty() ) return;
@@ -226,14 +246,26 @@ namespace {
 		indirect.count = d.commands.size();
 		auto found = graphic.metadata.buffers.find( "indirect[" + attribute.descriptor.name + "]" );
 		if ( found != graphic.metadata.buffers.end() ) graphic.updateBuffer( (const void*) attribute.pointer, attribute.length, found->second );
+		// rt: a skinned mesh's copies follow its objects (every draw has a row for each), its BLASes built again from them
+		const uint32_t objects = std::max<uint32_t>( 1u, d.commands.front().instances );
+		if ( d.skinnedObjects && objects != d.skinnedObjects && ::skinnedCopies( d, mesh, objects ) ) {
+			graphic.generateBottomAccelerationStructures( d.skinnedObjects );
+			::bindSkinning( d, mesh );
+			if ( graphic.initialized ) graphic.updateAllDescriptorSets();
+			ext::vulkan::states::rebuild = true;
+		}
+		// (a skinned mesh's: draw-major, a draw's BLAS for each object in turn, each one row; else a draw's one BLAS for all its rows)
 		auto& bottoms = graphic.accelerationStructures.bottoms;
-		for ( size_t i = 0; i < bottoms.size() && i < d.commands.size(); ++i ) {
-			bottoms[i].instanceID = d.commands[i].instanceID;
-			bottoms[i].instances = std::max<uint32_t>( 1u, std::max( d.commands[i].total, d.commands[i].instances ) );
+		const size_t copies = std::max<uint32_t>( 1u, d.skinnedObjects );
+		for ( size_t i = 0; i < d.commands.size(); ++i ) for ( size_t k = 0; k < copies && i * copies + k < bottoms.size(); ++k ) {
+			auto& bottom = bottoms[i * copies + k];
+			bottom.instanceID = d.commands[i].instanceID + k;
+			bottom.instances = d.skinnedObjects ? 1u : std::max<uint32_t>( 1u, std::max( d.commands[i].total, d.commands[i].instances ) );
 		}
 		if ( graphic.material.hasShader("compute", "skinning") && graphic.metadata.buffers.count("vertexSkinned") > 0 ) {
-			struct PushConstant { uint32_t instanceID; uint32_t vertexCount; };
-			graphic.material.getShader("compute", "skinning").pushConstants.front().get<PushConstant>().instanceID = d.commands.front().instanceID;
+			auto& pushConstant = graphic.material.getShader("compute", "skinning").pushConstants.front().get<SkinningPush>();
+			pushConstant.instanceID = d.commands.front().instanceID;
+			pushConstant.objects = (uint32_t) copies;
 		}
 	}
 
@@ -301,7 +333,7 @@ void ext::vulkan::removeDrawable( uf::renderer::DrawableId id ) {
 	::graveyard.emplace_back( Buried{ d } ); // no new command buffer has it; the ones in flight still draw it
 	ext::vulkan::states::rebuild = true;
 }
-// a mesh streamed in or changed: its drawables' buffers again, rebound where remade
+// a mesh streamed in or changed: its drawables' buffers again, rebound where reallocated
 bool ext::vulkan::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
@@ -311,9 +343,9 @@ bool ext::vulkan::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given
 	bool rebuilt = false;
 	for ( auto* d : ::drawables ) {
 		if ( !d || d->mesh != meshId ) continue;
-		const bool remade = d->graphic.updateMesh( mesh );
-		::useCommands( *d ); // updateMesh wrote the mesh's own commands
-		if ( !remade ) continue;
+		const bool reallocated = d->graphic.updateMesh( mesh );
+		::useCommands( *d, mesh ); // updateMesh wrote the mesh's own commands
+		if ( !reallocated ) continue;
 		::bindBuffers( *d, mesh );
 		d->graphic.updateAllDescriptorSets();
 		rebuilt = true;
@@ -326,7 +358,7 @@ void ext::vulkan::updateDraws( uf::renderer::DrawableId id, const pod::DrawComma
 	auto* d = ::drawableOf( id );
 	if ( !d || !::meshOf( d->mesh ) ) return;
 	d->commands.assign( commands, commands + count );
-	::useCommands( *d );
+	::useCommands( *d, *::meshOf( d->mesh )->mesh );
 }
 bool ext::vulkan::addressesOf( uf::renderer::DrawableId id, pod::Instance::Addresses& addresses ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
@@ -342,7 +374,7 @@ void ext::vulkan::drawableGraphics( uf::stl::vector<ext::vulkan::Graphic*>& out,
 		out.emplace_back( &d->graphic );
 	}
 }
-// rebind a scene's drawables (what they bake into changed), unmade ones too
+// rebind a scene's drawables (what they bake into changed), uninitialized ones too
 void ext::vulkan::rebindDrawables( uf::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) {
@@ -351,7 +383,7 @@ void ext::vulkan::rebindDrawables( uf::renderer::SceneId scene ) {
 		if ( d->graphic.initialized ) d->graphic.updateAllDescriptorSets();
 	}
 }
-// a bake tracing rays with `rt` off: BLASes for a scene's drawables made without them (skinned ones move: not baked)
+// a bake tracing rays with `rt` off: BLASes for a scene's drawables created without them (skinned ones move: not baked)
 void ext::vulkan::traceDrawables( uf::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) {
@@ -365,7 +397,7 @@ void ext::vulkan::releaseRenderModeDrawables( const uf::stl::string& name ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) if ( d ) d->graphic.releaseRenderMode( name );
 }
-// each tick: rebind to remade scene arrays, destroy the buried; all: every one (shutdown)
+// each tick: rebind to reallocated scene arrays, destroy the buried; all: every one (shutdown)
 void ext::vulkan::tickDrawables( bool all ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	size_t rebound = 0, written = 0;

@@ -13,7 +13,7 @@
 #endif
 
 // a frame: the view's sky, each draw of each drawable of its scene (as GL draws it on the Dreamcast), world text and debug lines, the Gui's layer over all, sent as the TA's parameters
-// a draw's vertices are made once (transformed, placed on the screen, marked by which of its edges and the near plane they are past),
+// a draw's vertices are prepared once (transformed, placed on the screen, marked by which of its edges and the near plane they are past),
 // then a triangle is a few tests and three copies: off the screen or facing away it is not sent, across the near plane it is cut there
 namespace {
 	using namespace ext::pvr;
@@ -32,10 +32,10 @@ namespace {
 
 	// a draw's vertex, ready for the PVR when it is in front of the near plane: a cache line of its own (the SH4's are 32 bytes), its codes where its
 	// control word goes (written as it is sent); what only a cut or a lightmap pass reads kept apart
-	typedef Parameter Made; // words: codes, screen x, y, 1/w, u, v, ARGB, 0
+	typedef Parameter Transformed; // words: codes, screen x, y, 1/w, u, v, ARGB, 0
 	struct Extra { float s = 0, t = 0; float cx = 0, cy = 0, cz = 0, cw = 1; };
-	FORCE_INLINE const Vertex& vertexOf( const Made& m ) { return *(const Vertex*) &m; }
-	FORCE_INLINE uint8_t codesOf( const Made& m ) { return (uint8_t) m.words[0]; }
+	FORCE_INLINE const Vertex& vertexOf( const Transformed& m ) { return *(const Vertex*) &m; }
+	FORCE_INLINE uint8_t codesOf( const Transformed& m ) { return (uint8_t) m.words[0]; }
 	// the screen, and what 1/w is scaled by as it is sent (the sky's: far behind everything, its texture still in perspective)
 	struct Screen { float halfWidth = 0, halfHeight = 0, depth = 1.0f; };
 	FORCE_INLINE void project( Vertex& v, float cx, float cy, float cw, const Screen& screen ) {
@@ -44,9 +44,9 @@ namespace {
 		v.y = ( 1.0f - cy * iw ) * screen.halfHeight;
 		v.z = iw * screen.depth;
 	}
-	// a vertex in clip space made ready: its codes, its place on the screen
-	FORCE_INLINE void make( Made& made, Extra& extra, float cx, float cy, float cz, float cw, const Screen& screen ) {
-		Vertex& m = *(Vertex*) &made;
+	// a vertex in clip space prepared: its codes, its place on the screen
+	FORCE_INLINE void make( Transformed& transformed, Extra& extra, float cx, float cy, float cz, float cw, const Screen& screen ) {
+		Vertex& m = *(Vertex*) &transformed;
 		extra.cx = cx; extra.cy = cy; extra.cz = cz; extra.cw = cw;
 		uint8_t codes = ::inside( cz, cw ) < 0.0f ? NEAR_PLANE : 0;
 		if ( cx < -cw ) codes |= LEFT;
@@ -83,7 +83,7 @@ namespace {
 		}
 		return a;
 	}
-	// a quantized position's: its integers as they are, what they stand for made by the matrix that is given them (dequantizing(): times it)
+	// a quantized position's: its integers as they are, the matrix given them turning them into what they stand for (dequantizing(): times it)
 	Attribute integersOf( const Attribute& a ) { Attribute raw = a; raw.quantized = false; return raw; }
 	pod::Matrix4f dequantizing( const Attribute& a ) {
 		pod::Matrix4f m = uf::matrix::identity();
@@ -209,7 +209,7 @@ namespace {
 	};
 	// a draw's vertices lit as they are first sent (what is behind the eye, off the screen or facing away is never lit): where its positions and normals are,
 	// its lights; without a lightmap its colour is lit (with the ambient), with one its offset colour has the lights that move
-	enum : uint32_t { UNLIT = 32 }; // (a made vertex's word 0, past its codes: not lit yet)
+	enum : uint32_t { UNLIT = 32 }; // (a transformed vertex's word 0, past its codes: not lit yet)
 
 	// a map's square in the world along a light (its axes across the light, where its middle is along them, its side): render-to-texture shadows' and shadow maps'
 	struct Projection { pod::Vector3f u = {}, v = {}, light = {}; float u0 = 0, v0 = 0, size = 16; };
@@ -252,8 +252,8 @@ namespace {
 		return strongest;
 	}
 
-	// shadow maps: the depth along the strongest light of what is nearest it, in a map round the eye drawn by the SH4 (uf::raster), made as a frame's casters
-	// are drawn and read by the next frame's vertices (two: one made while the other is read)
+	// shadow maps: the depth along the strongest light of what is nearest it, in a map round the eye drawn by the SH4 (uf::raster), filled as a frame's casters
+	// are drawn and read by the next frame's vertices (two: one drawn while the other is read)
 	// (depths as 16 bits over RANGE metres either side of the eye along the light: a few millimetres a step, half a float map's memory)
 	struct DepthMap {
 		static constexpr float RANGE = 64.0f;
@@ -266,7 +266,7 @@ namespace {
 		FORCE_INLINE float stepOf( float d ) const { return std::clamp( ( d - near ) * scale, 0.0f, 65535.0f ); }
 	};
 	DepthMap depthMaps[2];
-	uint32_t depthMade = 0;
+	uint32_t drawingMap = 0;
 	// a map begun round the eye along the light that gives it the most (MAP_SIZE metres square, a texel MAP_SIZE / DEPTH_SIDE across), all of it far; false: no light
 	constexpr float MAP_SIZE = 16.0f;
 	constexpr uint32_t MAP_SIDE = 128, DEPTH_SIDE = 128;
@@ -330,7 +330,7 @@ namespace {
 		const DepthMap* map = NULL; // (the shadowed light's, and where the object is in the world)
 		const pod::Matrix4f* model = NULL;
 	};
-	void light( Made& m, uint32_t index, const Shade& shade ) {
+	void light( Transformed& m, uint32_t index, const Shade& shade ) {
 		m.words[0] &= ~UNLIT;
 		pod::Vector3f p, n;
 		if ( shade.floats ) {
@@ -352,8 +352,8 @@ namespace {
 		if ( shade.lit ) v.argb = uf::mesh::displayed( light, v.argb );
 		else v.oargb |= uf::mesh::displayed( light, 0x00FFFFFFu );
 	}
-	FORCE_INLINE void shaded( const Pass& pass, const Made* made, uint32_t index ) {
-		if ( pass.shade && ( made[index].words[0] & UNLIT ) ) ::light( const_cast<Made&>( made[index] ), index, *pass.shade );
+	FORCE_INLINE void shaded( const Pass& pass, const Transformed* transformed, uint32_t index ) {
+		if ( pass.shade && ( transformed[index].words[0] & UNLIT ) ) ::light( const_cast<Transformed&>( transformed[index] ), index, *pass.shade );
 	}
 
 	// twice a triangle's area on the screen, in pixels (> 0: clockwise, y down), and what is under it is none: a triangle of no area draws a bright line
@@ -368,7 +368,7 @@ namespace {
 		return cull == Cull::CW ? area < 0.0f : area > 0.0f;
 	}
 	// (word by word: at -Os a memcpy of it is a call)
-	FORCE_INLINE void put( Parameter* to, const Made& m, const Extra* st, bool last ) {
+	FORCE_INLINE void put( Parameter* to, const Transformed& m, const Extra* st, bool last ) {
 		const uint32_t* from = m.words;
 		uint32_t* words = to->words;
 		words[0] = last ? pcw::VERTEX | pcw::END_OF_STRIP : pcw::VERTEX;
@@ -380,7 +380,7 @@ namespace {
 
 	// a triangle across the near plane: cut there (a triangle or a quad left), sent as one strip
 	struct Cut { pod::Vector4f clip; pod::Vector2f uv, st; pod::Vector4f color, offset; };
-	Cut cutOf( const Made& m, const Extra& e ) {
+	Cut cutOf( const Transformed& m, const Extra& e ) {
 		const Vertex& v = vertexOf( m );
 		Cut c{ { e.cx, e.cy, e.cz, e.cw }, { v.u, v.v }, { e.s, e.t } };
 		for ( int k = 0; k < 4; ++k ) { c.color[k] = ( v.argb >> ( 8 * k ) ) & 255; c.offset[k] = ( v.oargb >> ( 8 * k ) ) & 255; }
@@ -429,25 +429,25 @@ namespace {
 		}
 		return n;
 	}
-	size_t cut( ParameterList& list, const Pass& pass, const Made* made, const Extra* extra, uint32_t ia, uint32_t ib, uint32_t ic, const Screen& screen ) {
-		const Cut in[3] = { cutOf( made[ia], extra[ia] ), cutOf( made[ib], extra[ib] ), cutOf( made[ic], extra[ic] ) };
+	size_t cut( ParameterList& list, const Pass& pass, const Transformed* transformed, const Extra* extra, uint32_t ia, uint32_t ib, uint32_t ic, const Screen& screen ) {
+		const Cut in[3] = { cutOf( transformed[ia], extra[ia] ), cutOf( transformed[ib], extra[ib] ), cutOf( transformed[ic], extra[ic] ) };
 		float d[3];
 		for ( int i = 0; i < 3; ++i ) d[i] = ::inside( in[i].clip.z, in[i].clip.w );
 		Cut out[4];
 		const uint32_t n = ::clipBy( in, 3, d, out );
 		return n < 3 ? 0 : ::polygon( list, pass, out, n, screen );
 	}
-	// a triangle of made vertices: not sent behind the eye, off the screen or facing away, cut at the near plane; how many vertices it sent
-	FORCE_INLINE size_t triangle( ParameterList& out, const Pass& pass, const Made* made, const Extra* extra, uint32_t ia, uint32_t ib, uint32_t ic, const Screen& screen ) {
-		const Made& a = made[ia];
-		const Made& b = made[ib];
-		const Made& c = made[ic];
+	// a triangle of transformed vertices: not sent behind the eye, off the screen or facing away, cut at the near plane; how many vertices it sent
+	FORCE_INLINE size_t triangle( ParameterList& out, const Pass& pass, const Transformed* transformed, const Extra* extra, uint32_t ia, uint32_t ib, uint32_t ic, const Screen& screen ) {
+		const Transformed& a = transformed[ia];
+		const Transformed& b = transformed[ib];
+		const Transformed& c = transformed[ic];
 		const uint8_t all = codesOf( a ) & codesOf( b ) & codesOf( c ), any = codesOf( a ) | codesOf( b ) | codesOf( c );
 		if ( all & NEAR_PLANE ) return 0; // behind the eye
-		if ( any & NEAR_PLANE ) { ::shaded( pass, made, ia ); ::shaded( pass, made, ib ); ::shaded( pass, made, ic ); return ::cut( out, pass, made, extra, ia, ib, ic, screen ); }
+		if ( any & NEAR_PLANE ) { ::shaded( pass, transformed, ia ); ::shaded( pass, transformed, ib ); ::shaded( pass, transformed, ic ); return ::cut( out, pass, transformed, extra, ia, ib, ic, screen ); }
 		if ( all & OUTSIDE ) return 0; // past one edge of the screen
 		if ( !::facing( vertexOf( a ), vertexOf( b ), vertexOf( c ), pass.cull ) ) return 0;
-		::shaded( pass, made, ia ); ::shaded( pass, made, ib ); ::shaded( pass, made, ic );
+		::shaded( pass, transformed, ia ); ::shaded( pass, transformed, ib ); ::shaded( pass, transformed, ic );
 		Parameter* to = out.grow( 3 );
 		::put( to, a, pass.st ? &extra[ia] : NULL, false );
 		::put( to + 1, b, pass.st ? &extra[ib] : NULL, false );
@@ -459,7 +459,7 @@ namespace {
 	// culled, a strip that would begin on an odd triangle (its area the other way to the PVR, which takes a strip's first as even) has that one sent alone,
 	// its first two corners swapped, and begins at the next (not led by its first vertex twice: a triangle of no area) (16- or 32-bit indices, an end all
 	// ones of its size)
-	template<typename I> size_t strips( ParameterList& out, const Pass& pass, const Made* made, const Extra* extra, const I* strip, size_t n, const Screen& screen ) {
+	template<typename I> size_t strips( ParameterList& out, const Pass& pass, const Transformed* transformed, const Extra* extra, const I* strip, size_t n, const Screen& screen ) {
 		size_t sent = 0;
 		const bool culls = pass.cull == Cull::CW || pass.cull == Cull::CCW, keepClockwise = pass.cull == Cull::CCW;
 		for ( size_t start = 0; start < n; ) {
@@ -469,16 +469,16 @@ namespace {
 			for ( size_t j = start + 2; j < end; ++j ) {
 				const bool odd = ( j - start ) & 1;
 				const uint32_t i0 = strip[j - 2], i1 = strip[j - 1], i2 = strip[j];
-				const Made& m0 = made[i0];
-				const Made& m1 = made[i1];
-				const Made& m2 = made[i2];
+				const Transformed& m0 = transformed[i0];
+				const Transformed& m1 = transformed[i1];
+				const Transformed& m2 = transformed[i2];
 				const uint8_t c0 = codesOf( m0 ), c1 = codesOf( m1 ), c2 = codesOf( m2 );
 				const uint8_t all = c0 & c1 & c2, any = c0 | c1 | c2;
 				bool kept = !( all & ( NEAR_PLANE | OUTSIDE ) );
 				if ( kept && ( any & NEAR_PLANE ) ) {
 					if ( open ) { out[out.size() - 1].words[0] |= pcw::END_OF_STRIP; open = false; }
-					::shaded( pass, made, i0 ); ::shaded( pass, made, i1 ); ::shaded( pass, made, i2 );
-					sent += odd ? ::cut( out, pass, made, extra, i1, i0, i2, screen ) : ::cut( out, pass, made, extra, i0, i1, i2, screen );
+					::shaded( pass, transformed, i0 ); ::shaded( pass, transformed, i1 ); ::shaded( pass, transformed, i2 );
+					sent += odd ? ::cut( out, pass, transformed, extra, i1, i0, i2, screen ) : ::cut( out, pass, transformed, extra, i0, i1, i2, screen );
 					continue;
 				}
 				if ( kept ) {
@@ -490,12 +490,12 @@ namespace {
 					continue;
 				}
 				if ( open ) {
-					::shaded( pass, made, i2 );
+					::shaded( pass, transformed, i2 );
 					::put( out.grow( 1 ), m2, pass.st ? &extra[i2] : NULL, false );
 					sent += 1;
 					continue;
 				}
-				::shaded( pass, made, i0 ); ::shaded( pass, made, i1 ); ::shaded( pass, made, i2 );
+				::shaded( pass, transformed, i0 ); ::shaded( pass, transformed, i1 ); ::shaded( pass, transformed, i2 );
 				Parameter* to = out.grow( 3 );
 				const bool alone = odd && culls;
 				::put( to, alone ? m1 : m0, pass.st ? &extra[alone ? i1 : i0] : NULL, false );
@@ -541,10 +541,10 @@ namespace {
 	}
 	void sample( HeaderDesc& desc, const Texture& t, Shading shading ) { ::sample( desc, t.layout, t.desc, shading ); }
 
-	// scratch for what is made each frame (the renderer's thread's: grown, never shrunk)
-	uf::stl::vector<Made> made;
+	// scratch for the vertices transformed each frame (the renderer's thread's: grown, never shrunk)
+	uf::stl::vector<Transformed> transformed;
 	uf::stl::vector<Extra> extra;
-	void reserve( size_t n ) { if ( made.size() < n ) { made.resize( n ); extra.resize( n ); } }
+	void reserve( size_t n ) { if ( transformed.size() < n ) { transformed.resize( n ); extra.resize( n ); } }
 
 	// the sky: the cube's faces, each a quad round the eye where GL's sky (and the deferred shader's ray) has it, behind everything
 	void sky( State& s, const View& view, Frame& frame, const Screen& base ) {
@@ -573,23 +573,23 @@ namespace {
 			for ( int k = 0; k < 4; ++k ) {
 				const pod::Vector3f p = axes[f][0] + axes[f][1] * ( corners[k].x * 2 - 1 ) + axes[f][2] * ( corners[k].y * 2 - 1 );
 				const pod::Vector4f c = ::clipOf( clip, p );
-				::make( made[k], extra[k], c.x, c.y, c.z, c.w, screen );
-				Vertex& v = *(Vertex*) &made[k];
+				::make( transformed[k], extra[k], c.x, c.y, c.z, c.w, screen );
+				Vertex& v = *(Vertex*) &transformed[k];
 				v.u = corners[k].x; v.v = corners[k].y; v.argb = 0xFFFFFFFF; v.oargb = 0;
 			}
 			*out.grow( 1 ) = Parameter( pass.header );
 			++s.counts.headers;
-			s.counts.vertices += ::triangle( out, pass, made.data(), extra.data(), 0, 1, 2, screen );
-			s.counts.vertices += ::triangle( out, pass, made.data(), extra.data(), 0, 2, 3, screen );
+			s.counts.vertices += ::triangle( out, pass, transformed.data(), extra.data(), 0, 1, 2, screen );
+			s.counts.vertices += ::triangle( out, pass, transformed.data(), extra.data(), 0, 2, 3, screen );
 		}
 	}
 
-	// the fog of the water the eye is in, made again when it changes: each channel's light left after a depth is its colour to the depth over `end` (Vulkan's
+	// the fog of the water the eye is in, rebuilt when it changes: each channel's light left after a depth is its colour to the depth over `end` (Vulkan's
 	// composite), the table the mean of the three, toward 1.5 times its colour (the light the water scatters back), as far as its brightest channel is a 255th
 	void underwater( const pod::Vector3f& color, float end, FogTable& fog ) {
 		const float key[8] = { color.x, color.y, color.z, end, 0, 0, 0, 0 };
-		if ( !memcmp( fog.madeOf, key, sizeof( key ) ) ) return;
-		memcpy( fog.madeOf, key, sizeof( key ) );
+		if ( !memcmp( fog.key, key, sizeof( key ) ) ) return;
+		memcpy( fog.key, key, sizeof( key ) );
 		const float c[3] = { std::clamp( color.x, 0.01f, 0.99f ), std::clamp( color.y, 0.01f, 0.99f ), std::clamp( color.z, 0.01f, 0.99f ) };
 		fog.color = ext::pvr::argb( c[0] * 1.5f, c[1] * 1.5f, c[2] * 1.5f, 1.0f );
 		fog.vertexColor = 0xFFFFFFFF; // (a lightmap's pass multiplies what is there: fogged toward one, the fog the first pass left stays)
@@ -604,8 +604,8 @@ namespace {
 	// fog colour; Vulkan's curve shows the same values nearly so); a lightmap's pass fogged toward one, as under water
 	void distanced( const pod::Vector3f& color, const pod::Vector3f& distance, FogTable& fog ) {
 		const float key[8] = { color.x, color.y, color.z, -2.0f, distance.x, distance.y, distance.z, 1.0f };
-		if ( !memcmp( fog.madeOf, key, sizeof( key ) ) ) return;
-		memcpy( fog.madeOf, key, sizeof( key ) );
+		if ( !memcmp( fog.key, key, sizeof( key ) ) ) return;
+		memcpy( fog.key, key, sizeof( key ) );
 		fog.color = ext::pvr::argb( std::clamp( color.x, 0.0f, 1.0f ), std::clamp( color.y, 0.0f, 1.0f ), std::clamp( color.z, 0.0f, 1.0f ), 1.0f );
 		fog.vertexColor = 0xFFFFFFFF;
 		fog.make( distance.y * 1.05f, [&]( float depth ) { return std::clamp( ( depth - distance.x ) / ( distance.y - distance.x ), 0.0f, 1.0f ) * std::clamp( distance.z, 0.0f, 1.0f ); } );
@@ -786,20 +786,20 @@ namespace {
 		b.layout = { b.memory, (uint16_t) SIDE, (uint16_t) SIDE, Pixel::RGB565 };
 		return true;
 	}
-	// a receiver pass's triangle: its draw's made vertices `i` with their own texture coordinates and colours, a hair nearer (tested GEQUAL: its triangles
+	// a receiver pass's triangle: its draw's transformed vertices `i` with their own texture coordinates and colours, a hair nearer (tested GEQUAL: its triangles
 	// are not the receiver's strips, so their depths differ in the last bits); how it is shown (Shown::CUT: across the near plane, cut there as the draw's
 	// own are); one reaching far past `square` (the texture coordinates it changes, from and to: past them a blob's edge or the map's white, drawn over for
 	// nothing) cut to it; the header before its first
 	enum class Shown : uint8_t { NO, YES, CUT };
-	Shown shownOf( const Made* made, const uint32_t* i, Cull cull ) {
-		const uint8_t all = codesOf( made[i[0]] ) & codesOf( made[i[1]] ) & codesOf( made[i[2]] ), any = codesOf( made[i[0]] ) | codesOf( made[i[1]] ) | codesOf( made[i[2]] );
+	Shown shownOf( const Transformed* transformed, const uint32_t* i, Cull cull ) {
+		const uint8_t all = codesOf( transformed[i[0]] ) & codesOf( transformed[i[1]] ) & codesOf( transformed[i[2]] ), any = codesOf( transformed[i[0]] ) | codesOf( transformed[i[1]] ) | codesOf( transformed[i[2]] );
 		if ( all & NEAR_PLANE ) return Shown::NO;
 		if ( any & NEAR_PLANE ) return Shown::CUT;
-		return !( all & OUTSIDE ) && ::facing( vertexOf( made[i[0]] ), vertexOf( made[i[1]] ), vertexOf( made[i[2]] ), cull ) ? Shown::YES : Shown::NO;
+		return !( all & OUTSIDE ) && ::facing( vertexOf( transformed[i[0]] ), vertexOf( transformed[i[1]] ), vertexOf( transformed[i[2]] ), cull ) ? Shown::YES : Shown::NO;
 	}
 	struct Over { float u = 0, v = 0; uint32_t argb = 0, oargb = 0; };
 	constexpr float NEARER = 1.0005f;
-	size_t over( ParameterList& out, const Header& header, bool& headed, const Made* made, const Extra* extra, const uint32_t* i, const Over* corners, Shown shown, Cull cull, const Screen& screen, const pod::Vector4f& square ) {
+	size_t over( ParameterList& out, const Header& header, bool& headed, const Transformed* transformed, const Extra* extra, const uint32_t* i, const Over* corners, Shown shown, Cull cull, const Screen& screen, const pod::Vector4f& square ) {
 		// (past it by more than half its side: within that, the pixels it would save are not worth the cut)
 		const float u0 = std::min( { corners[0].u, corners[1].u, corners[2].u } ), u1 = std::max( { corners[0].u, corners[1].u, corners[2].u } );
 		const float v0 = std::min( { corners[0].v, corners[1].v, corners[2].v } ), v1 = std::max( { corners[0].v, corners[1].v, corners[2].v } );
@@ -838,7 +838,7 @@ namespace {
 		headed = true;
 		Parameter* to = out.grow( 3 );
 		for ( int k = 0; k < 3; ++k ) {
-			Vertex v = vertexOf( made[i[k]] );
+			Vertex v = vertexOf( transformed[i[k]] );
 			v.flags = pcw::VERTEX | ( k == 2 ? pcw::END_OF_STRIP : 0 );
 			v.z *= NEARER;
 			v.u = corners[k].u; v.v = corners[k].v; v.argb = corners[k].argb; v.oargb = corners[k].oargb;
@@ -848,7 +848,7 @@ namespace {
 	}
 	// a receiver's triangles under blobs drawn again over what is there, multiplied by each one's texture laid on them from above (a vertex's place under its
 	// middle), the less the further below the caster's feet a vertex is (none `below` metres under them, nor above them); its triangles walked once
-	size_t blobbed( ParameterList& out, const Header& header, const Made* made, const Extra* extra, const Screen& screen, const pod::Vector3f* worlds, const Attribute& indices, size_t n, bool strips, Cull cull, const Blob* const* blobs, size_t count, float below ) {
+	size_t blobbed( ParameterList& out, const Header& header, const Transformed* transformed, const Extra* extra, const Screen& screen, const pod::Vector3f* worlds, const Attribute& indices, size_t n, bool strips, Cull cull, const Blob* const* blobs, size_t count, float below ) {
 		size_t sent = 0;
 		bool headed = false;
 		uint32_t i[3];
@@ -865,7 +865,7 @@ namespace {
 				const Blob& blob = *blobs[b];
 				if ( x1 < blob.x - blob.radius || x0 > blob.x + blob.radius || z1 < blob.z - blob.radius || z0 > blob.z + blob.radius ) continue;
 				if ( y0 > blob.bottom + 0.1f || y1 < blob.bottom - below ) continue;
-				if ( !tested ) { tested = true; shown = ::shownOf( made, i, cull ); }
+				if ( !tested ) { tested = true; shown = ::shownOf( transformed, i, cull ); }
 				if ( shown == Shown::NO ) break;
 				Over corners[3];
 				for ( int k = 0; k < 3; ++k ) {
@@ -877,7 +877,7 @@ namespace {
 					corners[k].argb = 0xFF000000u | ( c << 16 ) | ( c << 8 ) | c; // (texel x strength + (1 - strength): as much of the blob as it is near)
 					corners[k].oargb = ( ( 255 - c ) << 16 ) | ( ( 255 - c ) << 8 ) | ( 255 - c );
 				}
-				sent += ::over( out, header, headed, made, extra, i, corners, shown, cull, screen, { 0, 0, 1, 1 } );
+				sent += ::over( out, header, headed, transformed, extra, i, corners, shown, cull, screen, { 0, 0, 1, 1 } );
 			}
 		}
 		return sent;
@@ -911,7 +911,7 @@ namespace {
 	// a receiver's triangles under a caster's square in the map, looking at the light, drawn again over what is there multiplied by the map: each vertex
 	// where it is along the light, and how it looks at it (below 0 toward it), worked out as a triangle shown on the screen first needs it (`from` its
 	// places, `turned` its normals, if it has them)
-	size_t projected( ParameterList& out, const Header& header, const Made* made, const Extra* extra, const Screen& screen, const ObjectOnMap& map, const Attribute& from, const Attribute& turned, uint32_t reached, const Attribute& indices, size_t n, bool strips, Cull cull, const pod::Vector4f* casters, size_t count ) {
+	size_t projected( ParameterList& out, const Header& header, const Transformed* transformed, const Extra* extra, const Screen& screen, const ObjectOnMap& map, const Attribute& from, const Attribute& turned, uint32_t reached, const Attribute& indices, size_t n, bool strips, Cull cull, const pod::Vector4f* casters, size_t count ) {
 		static uf::stl::vector<pod::Vector2f> onMaps;
 		static uf::stl::vector<float> facings;
 		static uf::stl::vector<uint32_t> stamps; // (a vertex's is `stamp` when it is worked out for this draw)
@@ -922,7 +922,7 @@ namespace {
 		bool headed = false;
 		uint32_t i[3];
 		for ( size_t t = 0; ::nextTriangle( indices, n, strips, t, i ); ) {
-			const Shown shown = ::shownOf( made, i, cull );
+			const Shown shown = ::shownOf( transformed, i, cull );
 			if ( shown == Shown::NO ) continue;
 			for ( int k = 0; k < 3; ++k ) {
 				const uint32_t v = i[k];
@@ -951,13 +951,13 @@ namespace {
 			if ( !( square.x <= square.z ) ) continue;
 			Over corners[3];
 			for ( int k = 0; k < 3; ++k ) { corners[k].u = onMaps[i[k]].x; corners[k].v = onMaps[i[k]].y; corners[k].argb = 0xFFFFFFFF; }
-			sent += ::over( out, header, headed, made, extra, i, corners, shown, cull, screen, square );
+			sent += ::over( out, header, headed, transformed, extra, i, corners, shown, cull, screen, square );
 		}
 		return sent;
 	}
 
 	// a draw's silhouette, as a map draws it: its triangles fewer (a map's texel is MAP_SIZE / MAP_SIDE across, a caster a few dozen of them), and the
-	// vertices they use; made once
+	// vertices they use; built once
 	const ext::pvr::Mesh::Silhouette& silhouetteOf( ext::pvr::Mesh& held, size_t draw, size_t draws, const Attribute& positions, const Attribute& indices, size_t count, bool strips, uint32_t reached ) {
 		if ( held.silhouettes.size() != draws ) held.silhouettes.assign( draws, {} );
 		auto& silhouette = held.silhouettes[draw];
@@ -992,14 +992,14 @@ namespace {
 	size_t quad( ParameterList& out, const Pass& pass, const pod::Matrix4f& clip, const Corner corners[4], const Screen& screen ) {
 		for ( int k = 0; k < 4; ++k ) {
 			const pod::Vector4f c = ::clipOf( clip, corners[k].position );
-			::make( made[k], extra[k], c.x, c.y, c.z, c.w, screen );
-			Vertex& v = *(Vertex*) &made[k];
+			::make( transformed[k], extra[k], c.x, c.y, c.z, c.w, screen );
+			Vertex& v = *(Vertex*) &transformed[k];
 			v.u = corners[k].uv.x; v.v = corners[k].uv.y; v.argb = corners[k].argb; v.oargb = 0;
 		}
-		return ::triangle( out, pass, made.data(), extra.data(), 0, 1, 2, screen ) + ::triangle( out, pass, made.data(), extra.data(), 0, 2, 3, screen );
+		return ::triangle( out, pass, transformed.data(), extra.data(), 0, 1, 2, screen ) + ::triangle( out, pass, transformed.data(), extra.data(), 0, 2, 3, screen );
 	}
 
-	// world text's masks, made again when its atlas is: 1 bit of alpha, white, where the signed distance is past the outline's edge and the fill's (GL's 0.30 and 0.5)
+	// world text's masks, rebuilt when its atlas is: 1 bit of alpha, white, where the signed distance is past the outline's edge and the fill's (GL's 0.30 and 0.5)
 	bool textMasks( State& s, const Texture& atlas, uf::renderer::TextureId id ) {
 		auto& m = s.textMasks;
 		if ( m.atlas == id && m.version == atlas.version && m.edgeMemory != vram::NONE ) return true;
@@ -1026,16 +1026,16 @@ namespace {
 		return true;
 	}
 	// shadow maps' static occluders (the inventory's KEEP_CAST): what is opaque and does not move (the world) drawn into a map of its own that stays where it
-	// was made, and each frame's map begun as a copy of it, its casters drawn over. Made again, KEPT_BUDGET triangles a frame (the one before used until
+	// was drawn, and each frame's map begun as a copy of it, its casters drawn over. Redrawn, KEPT_BUDGET triangles a frame (the one before used until
 	// then), when the maps' middle has gone a quarter of their side from its middle or along the light, the light is another, or the drawables changed;
 	// what moves among them later (a mover too big to be a caster) is where it was then
 	constexpr float CASTER_RADIUS = 8.0f;
 	constexpr size_t KEPT_BUDGET = 512;
 	struct Kept {
-		DepthMap map, next; // (the one used, the one being made)
+		DepthMap map, next; // (the one used, the one being drawn)
 		bool building = false;
 		uf::renderer::SceneId scene = 0;
-		uint32_t drawn = 0; // (State::drawn when the one being made was begun)
+		uint32_t drawn = 0; // (State::drawn when the one being drawn was begun)
 		uint32_t slot = 1, command = 0, instance = 0; // (where the making is: a drawable's slot, its draw, its instance, its triangle)
 		size_t triangle = 0;
 	};
@@ -1053,7 +1053,7 @@ namespace {
 		const float scale2 = object.model[0] * object.model[0] + object.model[1] * object.model[1] + object.model[2] * object.model[2];
 		return uf::vector::dot( b.extent, b.extent ) * scale2 > CASTER_RADIUS * CASTER_RADIUS;
 	}
-	// up to `budget` more of the static occluders' triangles into the map being made, from where the making was; true when it is made
+	// up to `budget` more of the static occluders' triangles into the map being drawn, from where the last call stopped; true when it is done
 	bool keep( State& s, const Scene& scene, size_t budget ) {
 		auto& k = kept;
 		auto& slots = s.drawables.slots;
@@ -1108,7 +1108,7 @@ namespace {
 		}
 		return true;
 	}
-	// a frame's map begun: the kept one's copy when there is one along its light, made again (a part a frame) when it is behind; else round `ahead`
+	// a frame's map begun: the kept one's copy when there is one along its light, redrawn (a part a frame) when it is behind; else round `ahead`
 	void beginMap( State& s, const Scene& scene, uf::renderer::SceneId id, DepthMap& making, const pod::Light* lights, size_t count, const pod::Vector3f& ahead ) {
 		auto& k = kept;
 		Projection wanted;
@@ -1120,14 +1120,14 @@ namespace {
 			const float along = uf::vector::dot( ahead, map.projection.light ) - ( map.near + DepthMap::RANGE );
 			return std::fabs( du ) > MAP_SIZE * 0.25f || std::fabs( dv ) > MAP_SIZE * 0.25f || std::fabs( along ) > DepthMap::RANGE * 0.5f;
 		};
-		// (another scene, or its drawables changed: what was kept, or is being made, is not what is there)
+		// (another scene, or its drawables changed: what was kept, or is being drawn, is not what is there)
 		if ( k.scene != id || k.drawn != s.drawn ) { k.map.valid = false; k.building = false; }
 		if ( !k.building && ( !k.map.valid || away( k.map ) ) ) {
 			k.building = true; k.scene = id; k.drawn = s.drawn;
 			k.slot = 1; k.command = k.instance = 0; k.triangle = 0;
 			::startMap( k.next, lights, count, ahead );
 		}
-		if ( k.building && ( k.next.light != light || away( k.next ) ) ) { k.building = false; k.map.valid = false; } // (the light changed while it was made)
+		if ( k.building && ( k.next.light != light || away( k.next ) ) ) { k.building = false; k.map.valid = false; } // (the light changed while it was drawn)
 		if ( k.building && ::keep( s, scene, KEPT_BUDGET ) ) { std::swap( k.map, k.next ); k.building = false; }
 		if ( !k.map.valid || k.map.light != light ) { ::startMap( making, lights, count, ahead ); return; }
 		making.projection = k.map.projection; making.near = k.map.near; making.scale = k.map.scale; making.bias = k.map.bias; making.light = k.map.light;
@@ -1145,7 +1145,7 @@ void ext::pvr::begin( State& s, Frame& frame ) {
 	frame.width = uf::renderer::settings::width;
 	frame.height = uf::renderer::settings::height;
 	frame.background = 0xFF000000;
-	frame.punchThrough = 128; // (unless a cut material says otherwise: world text's masks are 0 or 1)
+	frame.punchThrough = 128; // (unless a cut material sets another: world text's masks are 0 or 1)
 	s.counts = {};
 	s.shadowMap.drawn = false; s.shadowMap.frame.clear(); // (a frame with no view draws none)
 }
@@ -1362,9 +1362,9 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	// shadow maps: this frame's casters drawn into one (a texel MAP_SIZE / DEPTH_SIDE across), the one before read by the vertices its light lights, less what is
 	// in front of them by two texels (the silhouettes are simplified)
 	const bool mapping = shadowsMode == S::MAPS && lighted;
-	DepthMap& making = depthMaps[depthMade];
-	const DepthMap& reading = depthMaps[depthMade ^ 1];
-	depthMade ^= 1;
+	DepthMap& making = depthMaps[drawingMap];
+	const DepthMap& reading = depthMaps[drawingMap ^ 1];
+	drawingMap ^= 1;
 	making.valid = false;
 	if ( mapping ) ::beginMap( s, *scene, view.scene, making, lights, lightCount, ahead );
 	const bool shadowRead = mapping && reading.valid;
@@ -1439,7 +1439,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		const auto& jointBytes = scene->arrays[(size_t) A::JOINTS];
 		const bool skinnable = skinPosition && skinJoints && skinWeights && !jointBytes.empty();
 		const bool lightable = lighted && !d.state.sky && lightingMode != ext::pvr::settings::Lighting::FLAT; // (the sky's geometry is as it is painted)
-		// lit with no normals (a minified mesh: they are left out): its geometry's, made once
+		// lit with no normals (a minified mesh: they are left out): its geometry's, built once
 		uf::Mesh::Attribute geometryNormal;
 		if ( lightable && !skinNormal && mesh.vertex.count > 0 ) {
 			if ( held->normals.size() != mesh.vertex.count ) uf::mesh::normalsOf( mesh, held->normals );
@@ -1466,7 +1466,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 			if ( !positions.data || !indices.data ) continue;
 
 			// as many vertices as its indices reach (a draw's vertex count is not kept by every mesh), found once
-			const bool stripMesh = mv.topology == uf::mesh::Topology::STRIP; // (made of strips already: an export's)
+			const bool stripMesh = mv.topology == uf::mesh::Topology::STRIP; // (strips already: an export's)
 			uint32_t& reached = held->reached[i];
 			if ( reached == ~0u ) {
 				reached = 0;
@@ -1476,7 +1476,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					if ( !stripMesh || index != end ) reached = std::max( reached, index + 1 );
 				}
 			}
-			// its triangles as strips, made once: in the order that makes them long, then strung together (each kept triangle a vertex instead of three); a
+			// its triangles as strips, built once: in the order that makes them long, then strung together (each kept triangle a vertex instead of three); a
 			// mesh of strips is sent as it is (16- and 32-bit indices read where they are; bytes widened once)
 			const uint32_t* strip = NULL;
 			const uint16_t* strip16 = NULL;
@@ -1543,7 +1543,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				// (a blended one casts none: Vulkan's shadows take only its solid texels, few; a masked one casts as a solid one)
 				const bool caster = ( shadowing || blobbing || projecting || mapping ) && !lightmap && !d.state.sky && bounded && radius <= CASTER_RADIUS && !::translucent( *material );
 				// whether any of it is on the screen: its bounds not wholly past one edge or behind the eye (a skinned one's are not where its joints take it:
-				// always); one that is not is not lit, made or sent, and is no receiver, but what it casts is still cast
+				// always); one that is not is not lit, transformed or sent, and is no receiver, but what it casts is still cast
 				bool seen = true;
 				if ( bounded && instance->jointID < 0 ) {
 					const pod::Matrix4f toClip = uf::matrix::multiply( viewProjection, object->model );
@@ -1579,12 +1579,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				const List list = ::translucent( *material ) ? List::TR : material->modeAlpha == pod::Material::AlphaMode::MASK ? List::PT : List::OP;
 				if ( list == List::PT ) {
 					// one reference for the frame (a register): the first cut material's, drawn at an alpha at least its cutoff (as the shaders' test, a byte at
-					// least the reference); one of another cutoff is drawn by the first's, and said once
+					// least the reference); one of another cutoff is drawn by the first's, with a warning once
 					const uint8_t reference = (uint8_t) std::clamp( std::ceil( std::fabs( material->factorAlphaCutoff ) * 255.0f - 1.0e-3f ), 0.0f, 255.0f );
 					if ( !cutoff ) { frame.punchThrough = reference; cutoff = true; }
 					else if ( reference != frame.punchThrough ) {
-						static uf::stl::unordered_set<uint32_t> said;
-						if ( said.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) UF_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
+						static uf::stl::unordered_set<uint32_t> warned;
+						if ( warned.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) UF_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
 					}
 				}
 				Pass passes[3];
@@ -1648,7 +1648,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				if ( shadowRead && lighting.shadowed >= 0 ) { shade.map = &reading; shade.model = &object->model; }
 				for ( uint32_t p = 0; p < count; ++p ) passes[p].shade = lit || offsetLit ? &shade : NULL;
 
-				// its vertices, made once for all its passes (quantized positions' integers taken as they are, the clip matrix dequantizing them)
+				// its vertices, transformed once for all its passes (quantized positions' integers taken as they are, the clip matrix dequantizing them)
 				const bool integers = from.quantized;
 				const Attribute places = integers ? ::integersOf( from ) : from;
 				const pod::Matrix4f clip = integers ? uf::matrix::multiply( uf::matrix::multiply( viewProjection, object->model ), ::dequantizing( from ) ) : uf::matrix::multiply( viewProjection, object->model );
@@ -1662,12 +1662,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				#if UF_USE_SH4ZAM
 					shz_vec4_t in; in.x = p[0]; in.y = p[1]; in.z = p[2]; in.w = 1.0f;
 					const shz_vec4_t c = shz_xmtrx_transform_vec4( in );
-					::make( ::made[v], ::extra[v], c.x, c.y, c.z, c.w, placed );
+					::make( ::transformed[v], ::extra[v], c.x, c.y, c.z, c.w, placed );
 				#else
 					const pod::Vector4f c = ::clipOf( clip, { p[0], p[1], p[2] } );
-					::make( ::made[v], ::extra[v], c.x, c.y, c.z, c.w, placed );
+					::make( ::transformed[v], ::extra[v], c.x, c.y, c.z, c.w, placed );
 				#endif
-					Vertex& m = *(Vertex*) &::made[v];
+					Vertex& m = *(Vertex*) &::transformed[v];
 					float uv[2] = { 0, 0 };
 					if ( uvs.data ) ::fetchOf<2>( uvs, v, uv );
 					if ( sts.data ) ::fetchOf<2>( sts, v, &::extra[v].s );
@@ -1684,10 +1684,10 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					auto& out = frame.lists[(uint8_t) pass.list];
 					*out.grow( 1 ) = Parameter( pass.header );
 					++s.counts.headers;
-					if ( strip ) { s.counts.vertices += ::strips( out, pass, ::made.data(), ::extra.data(), strip, stripLength, placed ); continue; }
-					if ( strip16 ) { s.counts.vertices += ::strips( out, pass, ::made.data(), ::extra.data(), strip16, stripLength, placed ); continue; }
+					if ( strip ) { s.counts.vertices += ::strips( out, pass, ::transformed.data(), ::extra.data(), strip, stripLength, placed ); continue; }
+					if ( strip16 ) { s.counts.vertices += ::strips( out, pass, ::transformed.data(), ::extra.data(), strip16, stripLength, placed ); continue; }
 					for ( size_t t = 0; t + 2 < command.indices; t += 3 ) {
-						s.counts.vertices += ::triangle( out, pass, ::made.data(), ::extra.data(), ::indexAt( indices.data, indices.stride, t ), ::indexAt( indices.data, indices.stride, t + 1 ), ::indexAt( indices.data, indices.stride, t + 2 ), placed );
+						s.counts.vertices += ::triangle( out, pass, ::transformed.data(), ::extra.data(), ::indexAt( indices.data, indices.stride, t ), ::indexAt( indices.data, indices.stride, t + 1 ), ::indexAt( indices.data, indices.stride, t + 2 ), placed );
 					}
 				}
 				// the blobs over it, as a receiver
@@ -1718,7 +1718,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 						desc.source = Blend::ZERO; desc.destination = Blend::OTHER_COLOR; // (what is there, times the blob)
 						desc.texture.enabled = true; desc.texture.layout = s.blob.layout; desc.texture.shading = Shading::MODULATE;
 						desc.texture.clampU = desc.texture.clampV = true;
-						const size_t sent = ::blobbed( frame.lists[(uint8_t) List::TR], compile( desc ), ::made.data(), ::extra.data(), placed, worlds.data(), indices, command.indices, stripMesh, cull, reaching.data(), reaching.size(), BLOB_BELOW );
+						const size_t sent = ::blobbed( frame.lists[(uint8_t) List::TR], compile( desc ), ::transformed.data(), ::extra.data(), placed, worlds.data(), indices, command.indices, stripMesh, cull, reaching.data(), reaching.size(), BLOB_BELOW );
 						if ( sent ) { ++s.counts.headers; s.counts.vertices += sent; }
 					}
 				}
@@ -1741,7 +1741,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					desc.source = Blend::ZERO; desc.destination = Blend::OTHER_COLOR; // (what is there, times the map)
 					desc.texture.enabled = true; desc.texture.layout = shadowMap.layout; desc.texture.shading = Shading::REPLACE;
 					desc.texture.clampU = desc.texture.clampV = true;
-					const size_t sent = ::projected( frame.lists[(uint8_t) List::TR], compile( desc ), ::made.data(), ::extra.data(), placed, ::onMapOf( projection, object->model, 1.0f ), from, turned, reached, indices, command.indices, stripMesh, cull, squares.data(), squares.size() );
+					const size_t sent = ::projected( frame.lists[(uint8_t) List::TR], compile( desc ), ::transformed.data(), ::extra.data(), placed, ::onMapOf( projection, object->model, 1.0f ), from, turned, reached, indices, command.indices, stripMesh, cull, squares.data(), squares.size() );
 					if ( sent ) { ++s.counts.headers; s.counts.vertices += sent; }
 				}
 				// its silhouette in the map
@@ -1823,8 +1823,8 @@ size_t ext::pvr::sendForTests( ParameterList& out, const pod::Vector4f* clip, co
 	const Screen screen{ width * 0.5f, height * 0.5f };
 	::reserve( count );
 	for ( size_t v = 0; v < count; ++v ) {
-		::make( ::made[v], ::extra[v], clip[v].x, clip[v].y, clip[v].z, clip[v].w, screen );
-		Vertex& m = *(Vertex*) &::made[v];
+		::make( ::transformed[v], ::extra[v], clip[v].x, clip[v].y, clip[v].z, clip[v].w, screen );
+		Vertex& m = *(Vertex*) &::transformed[v];
 		m.u = m.v = 0; m.argb = colors[v]; m.oargb = 0;
 	}
 	Pass pass;
@@ -1833,9 +1833,9 @@ size_t ext::pvr::sendForTests( ParameterList& out, const pod::Vector4f* clip, co
 	desc.cull = cull;
 	pass.header = compile( desc );
 	*out.grow( 1 ) = Parameter( pass.header );
-	if ( strip ) return ::strips( out, pass, ::made.data(), ::extra.data(), indices, n, screen );
+	if ( strip ) return ::strips( out, pass, ::transformed.data(), ::extra.data(), indices, n, screen );
 	size_t sent = 0;
-	for ( size_t t = 0; t + 2 < n; t += 3 ) sent += ::triangle( out, pass, ::made.data(), ::extra.data(), indices[t], indices[t + 1], indices[t + 2], screen );
+	for ( size_t t = 0; t + 2 < n; t += 3 ) sent += ::triangle( out, pass, ::transformed.data(), ::extra.data(), indices[t], indices[t + 1], indices[t + 2], screen );
 	return sent;
 }
 

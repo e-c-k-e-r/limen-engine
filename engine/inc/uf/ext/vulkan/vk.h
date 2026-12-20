@@ -10,7 +10,7 @@
 
 #define VK_VALIDATION_MESSAGE(...) if ( ext::vulkan::settings::validation::messages ) UF_MSG("VULKAN", __VA_ARGS__);
 
-// a lost device (the driver reset it, or a wait ran out: a hang) is not an abort: the renderer is made again at the next frame (ext::vulkan::deviceLost, uf::renderer::lost)
+// a lost device (the driver reset it, or a wait ran out: a hang) is not an abort: the renderer is recreated at the next frame (ext::vulkan::deviceLost, uf::renderer::lost)
 #define VK_CHECK_QUEUE_CHECKPOINT(QUEUE, RES) {\
 	if ( RES == VK_ERROR_DEVICE_LOST ) UF_MSG_ERROR( "ERROR_DEVICE_LOST detected, retrieving checkpoint:\n{}", ext::vulkan::retrieveCheckpoint(QUEUE) );\
 	if ( RES != VK_SUCCESS && !ext::vulkan::deviceLost( RES ) ) UF_EXCEPTION("{}", ext::vulkan::errorString( RES ));\

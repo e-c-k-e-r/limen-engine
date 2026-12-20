@@ -23,7 +23,7 @@
 
 #define CACHE_QUERIES 1
 
-// cache queries by key and value in the event redundant I/O or string processing calls are made (namely for exists)
+// cache queries by key and value in the event of redundant I/O or string processing calls (namely for exists)
 // needs to be gated to uf::ready because of thread_local shenanigans
 #if CACHE_QUERIES
 	#define QUERY_CACHE( query, type )\
@@ -438,7 +438,7 @@ bool uf::io::exists( const uf::stl::string& filename ) {
 	return CACHE_QUERY(uf::vfs::exists( uf::io::resolveURI(filename) ));
 }
 size_t uf::io::mtime( const uf::stl::string& filename ) {
-	return uf::vfs::mtime( uf::io::resolveURI(filename) ); // (not kept: what it says changes, a file read again once it does asks it again and again)
+	return uf::vfs::mtime( uf::io::resolveURI(filename) ); // (not cached: it changes, and whatever watches a file for that asks again and again)
 }
 bool uf::io::mkdir( const uf::stl::string& filename ) {
 	return uf::vfs::mkdir( uf::io::resolveURI(filename) );

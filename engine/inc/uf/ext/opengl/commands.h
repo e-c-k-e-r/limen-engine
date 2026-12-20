@@ -96,7 +96,7 @@ namespace ext {
 			Device* device = NULL;
 			size_t state = 0;
 			uf::stl::vector<CommandBuffer::userdata_t> infos;
-			std::mutex* mutex = NULL; // (made by initialize when null)
+			std::mutex* mutex = NULL; // (created by initialize when null)
 			
 			void initialize( Device& device );
 			void destroy();
@@ -110,7 +110,7 @@ namespace ext {
 			void start();
 			void end();
 			size_t size() const;
-			static void forgetState(); // a context made (a restart's): the GL state the commands keep track of is as it was at the start, not the last context's
+			static void forgetState(); // a context created (a restart's): the GL state the commands keep track of is as it was at the start, not the last context's
 			// the fog the draws after it are seen through, linear by their distance from the eye: from, to (metres), the most of it (0: none), its colour;
 			// an additive draw fogs to black (it fades out)
 			static void fog( const pod::Vector3f& distance, const pod::Vector3f& color );

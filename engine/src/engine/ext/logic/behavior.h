@@ -12,7 +12,7 @@ namespace uf { namespace record { class Writer; class Reader; } }
 
 // what only passes messages on, counts, waits or picks: relays, quest bits, timers, counters, a map's start, cases (Source's logic_relay, math_counter,
 // logic_timer, logic_auto, logic_case; Dark's relay traps and quest bits). Their importers say them as these. None of them ticks: a wait is an input it
-// sends itself, ahead on the I/O clock, with a generation (one made stale since is dropped)
+// sends itself, ahead on the I/O clock, with a generation (one gone stale since is dropped)
 namespace ext {
 	// a relay: what it is told it passes on (OnTrigger, and its signals: TurnOn, TurnOff along its links) when it is enabled, not spent, not waiting to
 	// pass again and what it requires holds, after its delay
@@ -29,17 +29,17 @@ namespace ext {
 			Refire refire = Refire::WAIT; // wait: it does not pass again until its outputs' longest delay has gone by
 			float delay = 0.0f; // seconds, on each of its links' own
 			bool invert = false; // on passes as off, off as on
-			Require require = Require::NONE; // all: each that links to it last said on; quest: its quest bit is set (notQuest: is not)
+			Require require = Require::NONE; // all: each that links to it last sent on; quest: its quest bit is set (notQuest: is not)
 			uf::stl::string quest;
 			bool forward = false; // Toggle is passed on (Dark's), not its enabled toggled
 
 			// what it is doing (not properties)
 			struct {
 				bool spent = false, waiting = false, spawned = false;
-				bool on = false; // (all it requires said on, the last it looked)
+				bool on = false; // (all it requires sent on, the last it looked)
 				uint32_t generation = 0; // (of its passes: an EnableRefire it sent before another is dropped)
 				double refireAt = -1.0;
-				uf::stl::unordered_map<uf::stl::string, bool> said; // what each that links to it said last, by its ID (require all)
+				uf::stl::unordered_map<uf::stl::string, bool> said; // what each that links to it sent last, by its ID (require all)
 			} run;
 
 			static const uf::property::Table& properties();
@@ -113,7 +113,7 @@ namespace ext {
 		void update( uf::Object&, float value, size_t activator = 0 );
 	}
 
-	// its scene's start: OnNewGame (made afresh) or OnLoadGame (made from a record), then OnMapSpawn, once
+	// its scene's start: OnNewGame (a fresh start) or OnLoadGame (loaded from a record), then OnMapSpawn, once
 	namespace AutoBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();

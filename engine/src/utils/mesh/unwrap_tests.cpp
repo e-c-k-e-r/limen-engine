@@ -162,7 +162,7 @@ TEST(Unwrap_BoxesFillThePage, {
 	EXPECT_TRUE( inside( unwrap ) );
 })
 
-// a baked page's undrawn texels take the light beside them, a pass a texel further; a texel drawn black (alpha one) is the dark it says, not filled
+// a baked page's undrawn texels take the light beside them, a pass a texel further; a texel drawn black (alpha one) is real dark, not filled
 TEST(Lightmap_DilateFillsWhatNoFaceDrewAndKeepsTheDark, {
 	pod::Image image;
 	image.size = { 8, 8 };

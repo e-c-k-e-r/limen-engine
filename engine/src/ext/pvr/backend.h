@@ -58,7 +58,7 @@ namespace ext {
 			uint32_t memory = vram::NONE; // its place in video memory, NONE: nothing the PVR can draw
 			TextureLayout faces[6]; // a cube's, each a texture of its own (+x -x +y -y +z -z)
 			uint32_t faceMemory[6] = { vram::NONE, vram::NONE, vram::NONE, vram::NONE, vram::NONE, vram::NONE };
-			uf::stl::vector<uint8_t> alpha; // a coverage one's alpha as uploaded (layout's size, row by row): what world text's masks are made of
+			uf::stl::vector<uint8_t> alpha; // a coverage one's alpha as uploaded (layout's size, row by row): the source of world text's masks
 			uint32_t version = 0; // one more each time it is uploaded
 		};
 		struct Scene {
@@ -67,11 +67,11 @@ namespace ext {
 		};
 		struct Mesh {
 			const uf::Mesh* mesh = NULL; // the engine's, alive and as it was given until updateMesh or destroyMesh
-			uf::stl::vector<uint32_t> reached; // each draw's: how many of its vertices its indices reach (made at its first frame)
-			uf::mesh::Skin skin; // (a skinned one's, made at its first frame)
-			uf::stl::vector<pod::Vector3f> normals; // its geometry's, when it has none (a minified one) and is lit, made at its first lit frame (uf::mesh::normalsOf)
-			uf::stl::vector<uf::stl::vector<uint32_t>> strips; // each draw's triangles as strips (meshopt's, a restart between two), made at its first frame; a mesh of strips' own, widened when its indices are narrower
-			// each draw's triangles, fewer (meshopt's simplified), as a shadow map draws it, made at its first: its corners (the draw's vertices it uses) and its
+			uf::stl::vector<uint32_t> reached; // each draw's: how many of its vertices its indices reach (built at its first frame)
+			uf::mesh::Skin skin; // (a skinned one's, built at its first frame)
+			uf::stl::vector<pod::Vector3f> normals; // its geometry's, when it has none (a minified one) and is lit, built at its first lit frame (uf::mesh::normalsOf)
+			uf::stl::vector<uf::stl::vector<uint32_t>> strips; // each draw's triangles as strips (meshopt's, a restart between two), built at its first frame; a mesh of strips' own, widened when its indices are narrower
+			// each draw's triangles, fewer (meshopt's simplified), as a shadow map draws it, built at its first: its corners (the draw's vertices it uses) and its
 			// triangles of them
 			struct Silhouette { uf::stl::vector<uint32_t> corners, triangles; };
 			uf::stl::vector<Silhouette> silhouettes;
@@ -125,7 +125,7 @@ namespace ext {
 			Pool<Scene> scenes;
 			Pool<Mesh> meshes;
 			Pool<Drawable> drawables;
-			uint32_t drawn = 0; // one more each time a drawable is added, let go or shown or hidden, or its mesh changed (what is kept of them is made again)
+			uint32_t drawn = 0; // one more each time a drawable is added, let go or shown or hidden, or its mesh changed (what is kept of them is rebuilt)
 			Pool<View> views;
 			struct Retired { uint32_t memory = vram::NONE; uint8_t ticks = 2; }; // video memory a frame the PVR still draws may read
 			uf::stl::vector<Retired> retired;
@@ -198,7 +198,7 @@ namespace ext {
 		// (the PC's) the frame as the PVR would draw it, the projected shadows' map into its texture first
 		void drawReference( State&, const Frame&, uf::raster::Buffer<uint32_t>& image );
 	#endif
-		void forgetMaps(); // the shadow maps made and being made (the frames they were of are gone)
+		void forgetMaps(); // the shadow maps built and being built (the frames they were of are gone)
 		// (tests) clip-space vertices sent as a draw's are: its triangles as a list, or the same triangles as strips (strip: restarts of ~0 between them)
 		size_t sendForTests( ParameterList&, const pod::Vector4f* clip, const uint32_t* colors, size_t count, const uint32_t* indices, size_t n, bool strip, Cull cull, uint32_t width, uint32_t height );
 		size_t volumeForTests( Frame&, const pod::Matrix4f& viewProjection, const pod::Vector3f& min, const pod::Vector3f& max, const pod::Light&, const pod::Vector3f& eye ); // a box's shadow volume (its triangles)

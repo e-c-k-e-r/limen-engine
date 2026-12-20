@@ -139,7 +139,7 @@ spec::Context& ext::opengl::Device::activateContext( uf::thread::id_t id ) {
 	bool exists = this->contexts.has(id);
 	auto& context = this->contexts.get(id);
 	if ( !exists ) {
-		// the platform's window is the only one a context can be made in (the headless window has nothing to draw into)
+		// the platform's window is the only one a context can be created in (the headless window has nothing to draw into)
 		if ( this->window->native().kind == uf::Window::Native::Kind::Headless ) UF_EXCEPTION("OpenGL needs a window to draw into, and this one is headless");
 		context = (spec::Context*) spec::uni::Context::create( contextSettings, static_cast<const spec::Context::window_t&>( *this->window ) );
 	}

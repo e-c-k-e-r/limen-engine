@@ -28,8 +28,8 @@ namespace uf {
 		void UF_API load( pod::Image&, const pod::Image::pixel_t::type_t* pointer, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip = false );
 		void UF_API load( pod::Image&, const pod::Image::container_t& container, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip = false );
 		
-		bool UF_API save( const pod::Image&, const uf::stl::string& filename, bool flip = false ); // (encoded as its name says: .png, .jpg, .hdr)
-		void UF_API save( const pod::Image&, uf::stl::vector<uint8_t>&, bool flip = false, const uf::stl::string& format = "" ); // (format: "" as the image's own name says when it is one of those, else png)
+		bool UF_API save( const pod::Image&, const uf::stl::string& filename, bool flip = false ); // (encoded by its extension: .png, .jpg, .hdr)
+		void UF_API save( const pod::Image&, uf::stl::vector<uint8_t>&, bool flip = false, const uf::stl::string& format = "" ); // (format: "" by the image's own name's extension when it is one of those, else png)
 		void UF_API save( const pod::Image&, std::ostream& stream );
 
 		pod::Image::pixel_t UF_API at( pod::Image&, const pod::Vector2ui& at );

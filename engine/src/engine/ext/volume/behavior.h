@@ -47,17 +47,17 @@ namespace ext {
 		);
 		// what is in it now (uids), and what came in and left since it last looked (`through`): who came, who left, its outputs, signals and effects
 		void update( uf::Object&, const uf::stl::vector<size_t>& inside, const uf::stl::vector<size_t>& through = {} );
-		// whether it takes something in: its kind of body as `who` says, and its filter
+		// whether it takes something in: its kind of body per `who`, and its filter
 		bool takes( uf::Object&, uf::Entity& other );
 		// all leave (its outputs and effects told), as when it is disabled
 		void empty( uf::Object& );
 		// who is in it (none: it is not a trigger)
 		const uf::stl::vector<size_t>& touching( uf::Object& );
-		// the collision mask of its body: what `who` says touches it
+		// the collision mask of its body: what touches it per `who`
 		uint32_t maskOf( uint32_t who );
 	}
 
-	// what is let in: by name, by class, by other filters (all of them, or any); negated. One that says nothing lets all in
+	// what is let in: by name, by class, by other filters (all of them, or any); negated. One with none set lets all in
 	namespace FilterBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -74,7 +74,7 @@ namespace ext {
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
 		bool passes( uf::Object& filter, uf::Entity& other, size_t depth = 0 );
-		// the Filter a name says, as `from` would find it (none: everything passes)
+		// the Filter a name names, as `from` would find it (none: everything passes)
 		bool passes( uf::Entity& from, const uf::stl::string& name, uf::Entity& other );
 	}
 
@@ -97,7 +97,7 @@ namespace ext {
 		);
 		// `amount` taken (less than 0: given, up to its most), of a kind, by `inflictor` for `attacker` (uids): false where it has none to take or give
 		bool hurt( uf::Object&, float amount, uint32_t kind = 0, size_t inflictor = 0, size_t attacker = 0 );
-		// it has this much (its outputs said; at 0 it dies)
+		// it has this much (its outputs fired; at 0 it dies)
 		void set( uf::Object&, float health, size_t activator = 0 );
 	}
 

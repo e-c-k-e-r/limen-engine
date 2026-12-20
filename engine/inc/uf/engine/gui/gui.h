@@ -11,7 +11,7 @@ namespace uf {
 		void UF_API initialize();
 		void UF_API tick();
 		void UF_API terminate();
-		void UF_API lost(); // a restart: its textures went with the renderer, made again as they are drawn (files read again, given pixels from what it kept)
+		void UF_API lost(); // a restart: its textures went with the renderer, rebuilt as they are drawn (files read again, given pixels from what it kept)
 
 		// immediate drawing: asked for each frame, in pixels from the top-left, drawn in the order asked (the last on top)
 		struct UF_API Style {
@@ -23,7 +23,7 @@ namespace uf {
 		};
 		// a font in data/fonts by its file (or a whole path), a face to draw in (Style::font); -1: no such file
 		int UF_API font( const uf::stl::string& file );
-		// what a Gui pixel is of the screen's (1.33 lays a 1440 high screen out as a 1080 one, its text made at the size it is drawn): engine.gui.scale, a number or "auto" (the height over 1080), or `gui scale`
+		// what a Gui pixel is of the screen's (1.33 lays a 1440 high screen out as a 1080 one, its text rasterized at the size it is drawn): engine.gui.scale, a number or "auto" (the height over 1080), or `gui scale`
 		float UF_API scale();
 		void UF_API scale( float ); // 0: auto
 		pod::Vector2f UF_API screen(); // in Gui pixels

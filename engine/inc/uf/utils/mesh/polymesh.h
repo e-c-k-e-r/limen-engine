@@ -18,7 +18,7 @@ namespace pod {
 			pod::Vector2f offset = { 0, 0 };
 			pod::Vector2f scale = { 1, 1 };
 		};
-		enum Smooth : uint8_t { DEFAULT = 0, HARD = 1, SOFT = 2 }; // an edge: as the mesh's `smoothing` says, or always / never a crease
+		enum Smooth : uint8_t { DEFAULT = 0, HARD = 1, SOFT = 2 }; // an edge: by the mesh's `smoothing` angle, or always / never a crease
 
 		struct Vertex {
 			pod::Vector3f position = {};
@@ -99,45 +99,45 @@ namespace uf {
 		uf::stl::vector<int32_t> UF_API walls( pod::PolyMesh& mesh, const uf::stl::vector<pod::Vector3f>& path, bool closed, float thickness, float height, int32_t material = -1 );
 
 		// (operations: each all or nothing, the mesh as it was when it cannot be done (false or -1); what of its faces there was kept, their material and mapping,
-		// what its edges said)
-		// faces moved out by `offset` as one region, walled to where they were by a face each edge of its rim: false when it cannot be; `made` its new walls
-		bool UF_API extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, const pod::Vector3f& offset, uf::stl::vector<int32_t>* made = NULL );
-		// vertices made one at their middle (a face left with fewer than three corners goes): the one, -1 when it cannot be
+		// their edges' smoothing)
+		// faces moved out by `offset` as one region, walled to where they were by a face each edge of its rim: false when it cannot be; `added` its new walls
+		bool UF_API extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, const pod::Vector3f& offset, uf::stl::vector<int32_t>* added = NULL );
+		// vertices merged into one at their middle (a face left with fewer than three corners goes): the one, -1 when it cannot be
 		int32_t UF_API merge( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& vertices );
 		int32_t UF_API collapse( pod::PolyMesh& mesh, int32_t edge ); // its ends merged
 		int32_t UF_API split( pod::PolyMesh& mesh, int32_t edge, float t = 0.5f ); // a vertex put along it, in its faces too: the vertex
 		bool UF_API connect( pod::PolyMesh& mesh, int32_t a, int32_t b ); // a face that has both cut in two by an edge between them (not already one)
-		bool UF_API dissolve( pod::PolyMesh& mesh, int32_t edge ); // its two faces made one
-		// two faces made one across the edges they share (one run of them, the vertices inside it of no other edge: they go); `a`'s material and texture
+		bool UF_API dissolve( pod::PolyMesh& mesh, int32_t edge ); // its two faces joined into one
+		// two faces joined into one across the edges they share (one run of them, the vertices inside it of no other edge: they go); `a`'s material and texture
 		bool UF_API combine( pod::PolyMesh& mesh, int32_t a, int32_t b );
 		// cut by a plane (through `point`, facing `normal`): each face across it cut along it; keep 1 or -1, the side the normal faces or the other kept and the
 		// opening there closed by a face each loop of it (cap), 0 both, cut only
 		bool UF_API clip( pod::PolyMesh& mesh, const pod::Vector3f& point, const pod::Vector3f& normal, int keep = 0, bool cap = true );
-		// each face shrunk into itself by `amount` metres (its corners along their sides' inward offsets), a ring of faces round it in its plane; `made` those
-		bool UF_API inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* made = NULL );
-		// edges cut off by a face `width` metres along each of the faces beside them (a chamfer): each end of three edges and of no other edge chosen
-		bool UF_API bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& edges, float width, uf::stl::vector<int32_t>* made = NULL );
+		// each face shrunk into itself by `amount` metres (its corners along their sides' inward offsets), a ring of faces round it in its plane; `added` those
+		bool UF_API inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* added = NULL );
+		// edges cut off by a face `width` metres along each of the faces beside them (a chamfer): each end of three edges and of no other edge chosen; `added` the chamfers
+		bool UF_API bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& edges, float width, uf::stl::vector<int32_t>* added = NULL );
 		// two faces of as many corners taken out and joined by a face each side (a tunnel through, or a bridge between), their corners paired the nearest way
-		bool UF_API bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::vector<int32_t>* made = NULL );
-		// faces of an open surface made a solid `amount` metres thick: a copy of them behind (along their corners' normals, turned the other way), walls round
+		bool UF_API bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::vector<int32_t>* added = NULL );
+		// faces of an open surface turned into a solid `amount` metres thick: a copy of them behind (along their corners' normals, turned the other way), walls round
 		// their rim (each edge of it open)
-		bool UF_API thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* made = NULL );
+		bool UF_API thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* added = NULL );
 		// mirrored through a plane: in place (keep: false), or its mirror image added to it (keep: true), joined where it meets the plane (its faces on the
 		// plane go, its vertices there are each one with their image)
 		bool UF_API mirror( pod::PolyMesh& mesh, const pod::Vector3f& point, const pod::Vector3f& normal, bool keep = true );
-		// a solid made with another (in its space): 0 their union, 1 it less the other, 2 what both are of; the faces kept are cut where they meet, joined
+		// a solid combined with another (in its space): 0 their union, 1 it less the other, 2 what both are of; the faces kept are cut where they meet, joined
 		// again where what is left of one lies flat with another of the same material and texture (a face with a hole stays in pieces)
 		enum Boolean : int { UNION = 0, SUBTRACT = 1, INTERSECT = 2 };
 		bool UF_API boolean( pod::PolyMesh& mesh, const pod::PolyMesh& other, int op );
-		// faces lying flat together, of one material and texture, made one, and corners along a straight side taken out: what a boolean or a conversion leaves in
+		// faces lying flat together, of one material and texture, joined into one, and corners along a straight side taken out: what a boolean or a conversion leaves in
 		// pieces (as compacted)
 		void UF_API joinFlat( pod::PolyMesh& mesh );
-		// triangles made a mesh (a model's: three corners each in `positions`, their texture coordinates in `uvs`, a material each): corners as near as can be told
-		// apart one, each triangle a face mapped as its UVs say (the plane's mapping that gives its corners theirs), then joined where they lie flat together
-		// (joinFlat); how many could not be made a face (none of an area, or an edge a third would share): those are left out
+		// triangles turned into a mesh (a model's: three corners each in `positions`, their texture coordinates in `uvs`, a material each): corners as near as can be told
+		// apart merged, each triangle a face mapped by its UVs (the plane's mapping that gives its corners theirs), then joined where they lie flat together
+		// (joinFlat); how many could not become a face (none of an area, or an edge a third would share): those are left out
 		size_t UF_API fromTriangles( pod::PolyMesh& mesh, const uf::stl::vector<pod::Vector3f>& positions, const uf::stl::vector<pod::Vector2f>& uvs, const uf::stl::vector<int32_t>& materials );
-		// four-sided faces cut into a grid of `u` by `v` (u along each one's first edge)
-		bool UF_API quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, uint32_t u, uint32_t v, uf::stl::vector<int32_t>* made = NULL );
+		// four-sided faces cut into a grid of `u` by `v` (u along each one's first edge); `pieces` the grid's faces
+		bool UF_API quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, uint32_t u, uint32_t v, uf::stl::vector<int32_t>* pieces = NULL );
 		// (selections)
 		uf::stl::vector<int32_t> UF_API loop( const pod::PolyMesh& mesh, int32_t edge ); // its edge loop: on through each four-edged vertex, straight across
 		uf::stl::vector<int32_t> UF_API ring( const pod::PolyMesh& mesh, int32_t edge ); // its edge ring: across each four-sided face to the opposite edge
@@ -166,7 +166,7 @@ namespace uf {
 
 		// as it is drawn (concave faces cut by their ears)
 		void UF_API triangulate( const pod::PolyMesh& mesh, pod::PolyMesh::Triangles& out );
-		// what is wrong with it, empty if nothing: its links (each a bug in what made it), then faces of no area or not flat by more than `flatness` metres
+		// what is wrong with it, empty if nothing: its links (each a bug in what built it), then faces of no area or not flat by more than `flatness` metres
 		uf::stl::vector<uf::stl::string> UF_API validate( const pod::PolyMesh& mesh, float flatness = 1.0e-3f );
 
 		// (on disk: its vertices, faces round them, what its edges say; read back to the same vertices and faces in the same order, gone ones left out)

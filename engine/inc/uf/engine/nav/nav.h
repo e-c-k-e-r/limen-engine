@@ -50,7 +50,7 @@ namespace uf {
 			// same across the part of the edge that can be crossed (`a` to `b`, in the plane)
 			void linkAcross( uint32_t from, uint32_t to, const pod::Vector3f& a, const pod::Vector3f& b, bool both = true );
 			void ladder( uint32_t from, uint32_t to, const pod::Vector3f& on, const pod::Vector3f& off, bool both = true );
-			// what finds a point in it: made once all of it is in
+			// the point lookup: built once all of it is in
 			void finish();
 
 			int32_t locate( const pod::Vector3f& at, float above = 0.6f, float below = 3.0f ) const;
@@ -68,7 +68,7 @@ namespace uf {
 			bool finished = false;
 		};
 
-		// the mesh as bytes, kept by the graph when saved, and back. `unpack` says what's wrong, little endian
+		// the mesh as bytes, kept by the graph when saved, and back. `unpack` reports what's wrong, little endian
 		uf::stl::vector<uint8_t> UF_API pack( const Mesh& mesh );
 		bool UF_API unpack( const uint8_t* data, size_t size, Mesh& out, uf::stl::string& error );
 
@@ -92,7 +92,7 @@ namespace uf {
 		};
 		Path UF_API find( const Mesh& mesh, const pod::Vector3f& from, const pod::Vector3f& to, const Query& query = Query{} );
 
-		// mesh for a made world: sample the ground in cells of `cell`, merge walkable ones
+		// mesh for a generated world: sample the ground in cells of `cell`, merge walkable ones
 		struct UF_API BuilderSettings { float cell = 0.5f, step = 0.45f, flat = 0.08f; };
 		class UF_API Builder {
 		public:

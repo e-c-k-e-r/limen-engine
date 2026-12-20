@@ -146,7 +146,7 @@ namespace {
 		const V3 n = unit( sum );
 		return uf::vector::dot( n, n ) > 0 ? n : normals[face];
 	}
-	// a face as it is made again: its corners, what it is of, the face whose place it takes (its index kept: what is chosen of it stays chosen), -1 a new one
+	// a face to rebuild: its corners, material, mapping, the face whose place it takes (its index kept, so a selection of it stays), -1 a new one
 	struct Loop {
 		uf::stl::vector<int32_t> vertices;
 		int32_t material = -1;
@@ -155,29 +155,29 @@ namespace {
 		int32_t place = -1;
 	};
 	Loop loopOf( const Mesh& mesh, int32_t face, uf::stl::vector<int32_t> vertices, bool again = true ) { return { std::move( vertices ), mesh.faces[face].material, mesh.faces[face].mapping, true, again ? face : -1 }; }
-	// faces taken out and `loops` made in their place, in `work` (a copy, put in the mesh's place only when this is true: one that cannot be made is false);
-	// what an edge said kept by its ends, or by theirs in `renamed` (a vertex's new one, -1 itself); a vertex left with no face by it goes; `made` the faces
-	bool remake( Mesh& work, const uf::stl::vector<int32_t>& out, const uf::stl::vector<Loop>& loops, const uf::stl::vector<int32_t>& renamed = {}, uf::stl::vector<int32_t>* made = NULL ) {
-		struct Said { int32_t a, b; pod::PolyMesh::Smooth smooth; };
-		uf::stl::vector<Said> said;
-		for ( size_t e = 0; e < work.edges.size(); ++e ) if ( !work.edges[e].gone && work.edges[e].smooth != pod::PolyMesh::DEFAULT ) said.push_back( { work.halves[e * 2 + 1].vertex, work.halves[e * 2].vertex, work.edges[e].smooth } );
+	// faces taken out and `loops` added in their place, in `work` (a copy: the caller keeps it only on true; false when a loop cannot be a face);
+	// edge smoothing kept by its ends, or by theirs in `renamed` (a vertex's new one, -1 itself); a vertex left with no face by it goes; `added` the new faces
+	bool remake( Mesh& work, const uf::stl::vector<int32_t>& out, const uf::stl::vector<Loop>& loops, const uf::stl::vector<int32_t>& renamed = {}, uf::stl::vector<int32_t>* added = NULL ) {
+		struct SmoothEdge { int32_t a, b; pod::PolyMesh::Smooth smooth; };
+		uf::stl::vector<SmoothEdge> smoothEdges;
+		for ( size_t e = 0; e < work.edges.size(); ++e ) if ( !work.edges[e].gone && work.edges[e].smooth != pod::PolyMesh::DEFAULT ) smoothEdges.push_back( { work.halves[e * 2 + 1].vertex, work.halves[e * 2].vertex, work.edges[e].smooth } );
 		uf::stl::vector<bool> had( work.vertices.size(), false );
 		for ( size_t v = 0; v < work.vertices.size(); ++v ) had[v] = !work.vertices[v].gone && work.vertices[v].edge >= 0;
 		for ( const auto face : out ) uf::polymesh::removeFace( work, face, true );
 		for ( const auto& loop : loops ) {
 			int32_t face = uf::polymesh::addFace( work, loop.vertices, loop.material );
 			if ( face < 0 ) return false;
-			if ( loop.place >= 0 && work.faces[loop.place].gone ) { // (it was made last: moved into the place it takes)
+			if ( loop.place >= 0 && work.faces[loop.place].gone ) { // (added last: moved into the place it takes)
 				work.faces[loop.place] = work.faces[face];
 				work.faces.pop_back();
 				face = loop.place;
 				for ( const auto half : uf::polymesh::halvesOf( work, face ) ) work.halves[half].face = face;
 			}
 			if ( loop.mapped ) work.faces[face].mapping = loop.mapping;
-			if ( made ) made->emplace_back( face );
+			if ( added ) added->emplace_back( face );
 		}
 		const auto nameOf = [&]( int32_t v ) { return (size_t) v < renamed.size() && renamed[v] >= 0 ? renamed[v] : v; };
-		for ( const auto& s : said ) for ( const auto& [ a, b ] : { std::pair<int32_t, int32_t>{ s.a, s.b }, { nameOf( s.a ), nameOf( s.b ) } } ) {
+		for ( const auto& s : smoothEdges ) for ( const auto& [ a, b ] : { std::pair<int32_t, int32_t>{ s.a, s.b }, { nameOf( s.a ), nameOf( s.b ) } } ) {
 			if ( !liveVertex( work, a ) || !liveVertex( work, b ) ) continue;
 			const int32_t half = uf::polymesh::find( work, a, b );
 			if ( half >= 0 && work.edges[edgeOf( half )].smooth == pod::PolyMesh::DEFAULT ) work.edges[edgeOf( half )].smooth = s.smooth;
@@ -429,7 +429,7 @@ int32_t uf::polymesh::material( pod::PolyMesh& mesh, const uf::stl::string& name
 	return (int32_t) mesh.materials.size() - 1;
 }
 
-bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, const pod::Vector3f& offset, uf::stl::vector<int32_t>* made ) {
+bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, const pod::Vector3f& offset, uf::stl::vector<int32_t>* added ) {
 	uf::stl::vector<int32_t> region;
 	for ( const auto face : faces ) {
 		if ( !::liveFace( mesh, face ) ) return false;
@@ -467,7 +467,7 @@ bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>&
 	if ( !::remake( work, region, loops, renamed, &faced ) ) return false;
 	// (a wall's texture the world's, as big as its face's)
 	for ( size_t i = walls; i < faced.size(); ++i ) work.faces[faced[i]].mapping.scale = loops[i].mapping.scale;
-	if ( made ) made->assign( faced.begin() + walls, faced.end() );
+	if ( added ) added->assign( faced.begin() + walls, faced.end() );
 	mesh = std::move( work );
 	return true;
 }
@@ -579,7 +579,7 @@ bool uf::polymesh::clip( pod::PolyMesh& mesh, const pod::Vector3f& point, const 
 	for ( const auto& v : work.vertices ) if ( !v.gone ) extent = std::max( extent, ::length( v.position - point ) );
 	const float eps = 1.0e-5f * extent;
 	const auto side = [&]( int32_t v ) { return uf::vector::dot( work.vertices[v].position - point, n ); };
-	// (an edge across it cut where it crosses; a cut's faces made again may make their open sides' edges again, so till none is left)
+	// (an edge across it cut where it crosses; rebuilding a cut's faces can recreate their open sides' edges, so repeat till none is left)
 	for ( size_t guard = 0, cut = 1; cut && guard < 4; ++guard ) {
 		cut = 0;
 		for ( size_t e = 0; e < work.edges.size(); ++e ) if ( !work.edges[e].gone ) {
@@ -645,7 +645,7 @@ bool uf::polymesh::clip( pod::PolyMesh& mesh, const pod::Vector3f& point, const 
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* made ) {
+bool uf::polymesh::inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* added ) {
 	uf::stl::vector<int32_t> list;
 	for ( const auto face : faces ) {
 		if ( !::liveFace( mesh, face ) ) return false;
@@ -672,11 +672,11 @@ bool uf::polymesh::inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& f
 		}
 		for ( const auto f : ring ) { work.faces[f].mapping = work.faces[face].mapping; rings.emplace_back( f ); } // (in its plane: its texture)
 	}
-	if ( made ) *made = rings;
+	if ( added ) *added = rings;
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& edges, float width, uf::stl::vector<int32_t>* made ) {
+bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& edges, float width, uf::stl::vector<int32_t>* added ) {
 	if ( !( width > 0 ) ) return false;
 	uf::stl::vector<int32_t> list, ends;
 	for ( const auto edge : edges ) {
@@ -698,9 +698,9 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 		const V3 d = mesh.vertices[toward].position - mesh.vertices[v].position;
 		const float l = ::length( d );
 		if ( !( width < l ) ) return -1;
-		const int32_t made = uf::polymesh::addVertex( work, mesh.vertices[v].position + d * ( width / l ) );
-		work.vertices[made].paint = mesh.vertices[v].paint;
-		return made;
+		const int32_t vertex = uf::polymesh::addVertex( work, mesh.vertices[v].position + d * ( width / l ) );
+		work.vertices[vertex].paint = mesh.vertices[v].paint;
+		return vertex;
 	};
 	struct Swap { int32_t face, vertex; uf::stl::vector<int32_t> with; };
 	uf::stl::vector<Swap> swaps;
@@ -745,11 +745,11 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 		work.faces[faced[i]].mapping = uf::polymesh::mappingOf( uf::polymesh::normal( work, faced[i] ) );
 		work.faces[faced[i]].mapping.scale = scale;
 	}
-	if ( made ) made->assign( faced.begin() + first, faced.end() );
+	if ( added ) added->assign( faced.begin() + first, faced.end() );
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::vector<int32_t>* made ) {
+bool uf::polymesh::bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::vector<int32_t>* added ) {
 	if ( !::liveFace( mesh, a ) || !::liveFace( mesh, b ) || a == b ) return false;
 	const auto A = uf::polymesh::verticesOf( mesh, a ), B = uf::polymesh::verticesOf( mesh, b );
 	const size_t n = A.size();
@@ -773,11 +773,11 @@ bool uf::polymesh::bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::v
 	uf::stl::vector<int32_t> faced;
 	if ( !::remake( work, { a, b }, loops, {}, &faced ) ) return false;
 	for ( const auto f : faced ) work.faces[f].mapping.scale = mesh.faces[a].mapping.scale;
-	if ( made ) *made = faced;
+	if ( added ) *added = faced;
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* made ) {
+bool uf::polymesh::thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* added ) {
 	uf::stl::vector<int32_t> region;
 	for ( const auto face : faces ) {
 		if ( !::liveFace( mesh, face ) ) return false;
@@ -814,7 +814,7 @@ bool uf::polymesh::thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>&
 	uf::stl::vector<int32_t> faced;
 	if ( !::remake( work, {}, loops, {}, &faced ) ) return false;
 	for ( size_t i = walls; i < faced.size(); ++i ) work.faces[faced[i]].mapping.scale = loops[i].mapping.scale;
-	if ( made ) *made = faced;
+	if ( added ) *added = faced;
 	mesh = std::move( work );
 	return true;
 }
@@ -867,7 +867,7 @@ bool uf::polymesh::mirror( pod::PolyMesh& mesh, const pod::Vector3f& point, cons
 	mesh = std::move( work );
 	return true;
 }
-// a boolean: each solid's faces cut by a BSP tree of the other's (Thibault and Naylor's; as csg.js puts it together), the pieces made one mesh again
+// a boolean: each solid's faces cut by a BSP tree of the other's (Thibault and Naylor's; as csg.js puts it together), the pieces joined into one mesh again
 namespace {
 	struct Piece { uf::stl::vector<V3> points; V3 normal = {}; float w = 0; int32_t material = -1; pod::PolyMesh::Mapping mapping; };
 	struct Node {
@@ -1120,7 +1120,7 @@ size_t uf::polymesh::fromTriangles( pod::PolyMesh& mesh, const uf::stl::vector<p
 	uf::polymesh::joinFlat( mesh );
 	return skipped;
 }
-bool uf::polymesh::quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, uint32_t u, uint32_t v, uf::stl::vector<int32_t>* made ) {
+bool uf::polymesh::quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, uint32_t u, uint32_t v, uf::stl::vector<int32_t>* pieces ) {
 	if ( u < 1 || v < 1 ) return false;
 	uf::stl::vector<int32_t> list;
 	for ( const auto face : faces ) {
@@ -1158,9 +1158,9 @@ bool uf::polymesh::quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t
 		for ( uint32_t k = 0; k <= u; ++k ) if ( !chain( p[k], q[k], v, rungs[k] ) ) return false;
 		for ( uint32_t k = 0; k < u; ++k ) for ( uint32_t j = 1; j < v; ++j ) if ( !uf::polymesh::connect( work, rungs[k][j], rungs[k + 1][j] ) ) return false;
 	}
-	if ( made ) {
-		*made = list;
-		for ( size_t f = before; f < work.faces.size(); ++f ) if ( !work.faces[f].gone ) made->emplace_back( (int32_t) f );
+	if ( pieces ) {
+		*pieces = list;
+		for ( size_t f = before; f < work.faces.size(); ++f ) if ( !work.faces[f].gone ) pieces->emplace_back( (int32_t) f );
 	}
 	mesh = std::move( work );
 	return true;
@@ -1589,16 +1589,16 @@ uf::stl::vector<uf::stl::string> uf::polymesh::validate( const pod::PolyMesh& me
 namespace {
 	constexpr uint32_t MAGIC = 0x4D504655; // "UFPM"
 	constexpr uint16_t VERSION = 2; // (2: each vertex's paint)
-	// what its edges say (none DEFAULT), each its vertices (as written) lower first, in their order: the same whatever order its edges were made in
-	struct Said { int32_t a, b; uint8_t smooth; };
-	uf::stl::vector<Said> edgesSaid( const pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& index ) {
-		uf::stl::vector<Said> said;
+	// edges not DEFAULT, by their vertices (as written) lower first, sorted: the same whatever order the edges were added in
+	struct SmoothEdge { int32_t a, b; uint8_t smooth; };
+	uf::stl::vector<SmoothEdge> smoothEdgesOf( const pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& index ) {
+		uf::stl::vector<SmoothEdge> edges;
 		for ( size_t e = 0; e < mesh.edges.size(); ++e ) if ( !mesh.edges[e].gone && mesh.edges[e].smooth != pod::PolyMesh::DEFAULT ) {
 			const int32_t a = index[mesh.halves[e * 2].vertex], b = index[mesh.halves[e * 2 + 1].vertex];
-			said.push_back( { std::min( a, b ), std::max( a, b ), (uint8_t) mesh.edges[e].smooth } );
+			edges.push_back( { std::min( a, b ), std::max( a, b ), (uint8_t) mesh.edges[e].smooth } );
 		}
-		std::sort( said.begin(), said.end(), []( const Said& x, const Said& y ) { return x.a != y.a ? x.a < y.a : x.b < y.b; } );
-		return said;
+		std::sort( edges.begin(), edges.end(), []( const SmoothEdge& x, const SmoothEdge& y ) { return x.a != y.a ? x.a < y.a : x.b < y.b; } );
+		return edges;
 	}
 	uf::stl::vector<int32_t> written( const pod::PolyMesh& mesh ) { // (each vertex's index as written: gone ones left out)
 		uf::stl::vector<int32_t> index( mesh.vertices.size(), -1 );
@@ -1632,7 +1632,7 @@ void uf::polymesh::toStream( const pod::PolyMesh& mesh, uf::stl::writer& w ) {
 		const auto& m = face.mapping;
 		for ( const float value : { m.u.x, m.u.y, m.u.z, m.offset.x, m.v.x, m.v.y, m.v.z, m.offset.y, m.scale.x, m.scale.y } ) w.f32( value );
 	}
-	const auto edges = ::edgesSaid( mesh, index );
+	const auto edges = ::smoothEdgesOf( mesh, index );
 	w.varint( edges.size() );
 	for ( const auto& e : edges ) { w.varint( e.a ); w.varint( e.b ); w.u8( e.smooth ); }
 }
@@ -1665,17 +1665,17 @@ bool uf::polymesh::fromStream( uf::stl::reader& r, pod::PolyMesh& mesh ) {
 		loop.clear();
 		for ( int64_t k = 0; k < n; ++k ) loop.emplace_back( (int32_t) r.varint() );
 		const int32_t material = (int32_t) r.zigzag();
-		float said[10];
-		for ( auto& value : said ) value = r.f32();
+		float mapping[10];
+		for ( auto& value : mapping ) value = r.f32();
 		if ( !r.ok() ) return false;
 		const int32_t face = uf::polymesh::addFace( mesh, loop, material );
 		if ( face < 0 ) return false;
 		auto& m = mesh.faces[face].mapping;
-		m.u = { said[0], said[1], said[2] };
-		m.offset.x = said[3];
-		m.v = { said[4], said[5], said[6] };
-		m.offset.y = said[7];
-		m.scale = { said[8], said[9] };
+		m.u = { mapping[0], mapping[1], mapping[2] };
+		m.offset.x = mapping[3];
+		m.v = { mapping[4], mapping[5], mapping[6] };
+		m.offset.y = mapping[7];
+		m.scale = { mapping[8], mapping[9] };
 	}
 	const int64_t edges = counted( 3 );
 	if ( edges < 0 ) return false;
@@ -1696,16 +1696,16 @@ ext::json::Value uf::polymesh::encode( const pod::PolyMesh& mesh ) {
 	for ( const auto& v : mesh.vertices ) if ( !v.gone ) json["vertices"].emplace_back( v.paint != 0 ? numbers( { v.position.x, v.position.y, v.position.z, v.paint } ) : numbers( { v.position.x, v.position.y, v.position.z } ) ); // (its paint 4th, when it has some)
 	for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
 		const auto& face = mesh.faces[f];
-		ext::json::Value said;
-		for ( const auto v : uf::polymesh::verticesOf( mesh, (int32_t) f ) ) said["vertices"].emplace_back( index[v] );
-		if ( face.material >= 0 ) said["material"] = face.material;
+		ext::json::Value entry;
+		for ( const auto v : uf::polymesh::verticesOf( mesh, (int32_t) f ) ) entry["vertices"].emplace_back( index[v] );
+		if ( face.material >= 0 ) entry["material"] = face.material;
 		const auto& m = face.mapping;
-		said["u"] = numbers( { m.u.x, m.u.y, m.u.z, m.offset.x } );
-		said["v"] = numbers( { m.v.x, m.v.y, m.v.z, m.offset.y } );
-		if ( m.scale.x != 1 || m.scale.y != 1 ) said["scale"] = numbers( { m.scale.x, m.scale.y } );
-		json["faces"].emplace_back( said );
+		entry["u"] = numbers( { m.u.x, m.u.y, m.u.z, m.offset.x } );
+		entry["v"] = numbers( { m.v.x, m.v.y, m.v.z, m.offset.y } );
+		if ( m.scale.x != 1 || m.scale.y != 1 ) entry["scale"] = numbers( { m.scale.x, m.scale.y } );
+		json["faces"].emplace_back( entry );
 	}
-	for ( const auto& e : ::edgesSaid( mesh, index ) ) {
+	for ( const auto& e : ::smoothEdgesOf( mesh, index ) ) {
 		ext::json::Value pair = ext::json::array();
 		pair.emplace_back( e.a );
 		pair.emplace_back( e.b );
@@ -1727,16 +1727,16 @@ bool uf::polymesh::decode( const ext::json::Value& json, pod::PolyMesh& mesh ) {
 	if ( json.contains( "materials" ) && json["materials"].is_array() ) for ( size_t i = 0; i < json["materials"].size(); ++i ) mesh.materials.emplace_back( json["materials"][i].as<uf::stl::string>( "" ) );
 	if ( json.contains( "smoothing" ) ) mesh.smoothing = json["smoothing"].as<float>( 0.0f );
 	if ( json.contains( "faces" ) && json["faces"].is_array() ) for ( size_t i = 0; i < json["faces"].size(); ++i ) {
-		const auto& said = json["faces"][i];
-		if ( !said.is_object() || !said.contains( "vertices" ) || !said["vertices"].is_array() ) return false;
+		const auto& entry = json["faces"][i];
+		if ( !entry.is_object() || !entry.contains( "vertices" ) || !entry["vertices"].is_array() ) return false;
 		uf::stl::vector<int32_t> loop;
-		for ( size_t k = 0; k < said["vertices"].size(); ++k ) loop.emplace_back( said["vertices"][k].as<int32_t>( -1 ) );
-		const int32_t face = uf::polymesh::addFace( mesh, loop, said.contains( "material" ) ? said["material"].as<int32_t>( -1 ) : -1 );
+		for ( size_t k = 0; k < entry["vertices"].size(); ++k ) loop.emplace_back( entry["vertices"][k].as<int32_t>( -1 ) );
+		const int32_t face = uf::polymesh::addFace( mesh, loop, entry.contains( "material" ) ? entry["material"].as<int32_t>( -1 ) : -1 );
 		if ( face < 0 ) return false;
 		auto& m = mesh.faces[face].mapping;
-		if ( said.contains( "u" ) ) { const auto& u = said["u"]; m.u = { vector( u, 0, m.u.x ), vector( u, 1, m.u.y ), vector( u, 2, m.u.z ) }; m.offset.x = vector( u, 3, 0 ); }
-		if ( said.contains( "v" ) ) { const auto& v = said["v"]; m.v = { vector( v, 0, m.v.x ), vector( v, 1, m.v.y ), vector( v, 2, m.v.z ) }; m.offset.y = vector( v, 3, 0 ); }
-		if ( said.contains( "scale" ) ) m.scale = { vector( said["scale"], 0, 1 ), vector( said["scale"], 1, 1 ) };
+		if ( entry.contains( "u" ) ) { const auto& u = entry["u"]; m.u = { vector( u, 0, m.u.x ), vector( u, 1, m.u.y ), vector( u, 2, m.u.z ) }; m.offset.x = vector( u, 3, 0 ); }
+		if ( entry.contains( "v" ) ) { const auto& v = entry["v"]; m.v = { vector( v, 0, m.v.x ), vector( v, 1, m.v.y ), vector( v, 2, m.v.z ) }; m.offset.y = vector( v, 3, 0 ); }
+		if ( entry.contains( "scale" ) ) m.scale = { vector( entry["scale"], 0, 1 ), vector( entry["scale"], 1, 1 ) };
 	}
 	for ( const auto& [ key, smooth ] : { std::pair<const char*, pod::PolyMesh::Smooth>{ "hard", pod::PolyMesh::HARD }, { "soft", pod::PolyMesh::SOFT } } ) {
 		if ( !json.contains( key ) || !json[key].is_array() ) continue;

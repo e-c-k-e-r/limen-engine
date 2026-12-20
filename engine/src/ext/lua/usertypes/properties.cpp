@@ -24,10 +24,10 @@ namespace {
 		const auto& prefix = declared.table.name;
 		return property.name.size() > prefix.size() + 1 && property.name.compare( 0, prefix.size(), prefix ) == 0 && property.name[prefix.size()] == '.' ? property.name.substr( prefix.size() + 1 ) : property.name;
 	}
-	// a table's names, made once
+	// a table's names, built once
 	int namesOf( lua_State* L, const uf::property::Declared& declared ) {
-		static uf::stl::unordered_map<const uf::property::Declared*, int> made;
-		if ( auto it = made.find( &declared ); it != made.end() ) return it->second;
+		static uf::stl::unordered_map<const uf::property::Declared*, int> cached;
+		if ( auto it = cached.find( &declared ); it != cached.end() ) return it->second;
 		uf::stl::unordered_map<uf::stl::string, int> groups;
 		lua_newtable( L );
 		const int root = luaL_ref( L, LUA_REGISTRYINDEX );
@@ -54,10 +54,10 @@ namespace {
 			}
 			if ( !parts.empty() ) put( names, parts.back(), (lua_Integer) i );
 		}
-		return made[&declared] = root;
+		return cached[&declared] = root;
 	}
 
-	// a value as Lua has it: a vec3 or vec4 a Vector3f or Vector4f, a vec2 or a list a table, json as a table, a named one its name, one not said nil
+	// a value as Lua has it: a vec3 or vec4 a Vector3f or Vector4f, a vec2 or a list a table, json as a table, a named one its name, an unset one nil
 	void pushOf( lua_State* L, bool v ) { lua_pushboolean( L, v ); }
 	void pushOf( lua_State* L, int64_t v ) { lua_pushinteger( L, (lua_Integer) v ); }
 	void pushOf( lua_State* L, double v ) { lua_pushnumber( L, v ); }
@@ -169,7 +169,7 @@ namespace {
 		}
 		return why;
 	}
-	// what a default is (its kind when it is not said): a boolean, a number (a float: an int is said), a string, two to four numbers a vector, numbers or
+	// the type of a default (when no kind is given): a boolean, a number (a float: an int needs its kind), a string, two to four numbers a vector, numbers or
 	// strings a list, else json
 	bool kindOf( const uf::stl::string& kind, const ext::json::Value& fallback, Type& type ) {
 		const auto first = fallback.is_array() && !fallback.empty() ? fallback[0] : ext::json::Value();
@@ -197,7 +197,7 @@ namespace {
 		return true;
 	}
 	// a declaration's entry as a property: { default, description, kind =, min =, max =, among =, named =, was = }, or its default alone; "" or why not
-	uf::stl::string added( uf::property::Declared& made, const Entry& entry ) {
+	uf::stl::string added( uf::property::Declared& building, const Entry& entry ) {
 		const bool described = entry.value.get_type() == sol::type::table;
 		const sol::table options = described ? entry.value.as<sol::table>() : sol::table();
 		const sol::object value = described ? options.get<sol::object>( 1 ) : entry.value;
@@ -212,8 +212,8 @@ namespace {
 		if ( isNamed ) type = Type::INT;
 		else if ( !::kindOf( kind.valid() && kind.get_type() == sol::type::string ? kind.as<uf::stl::string>() : uf::stl::string(), fallback, type ) ) return FMT_FORMAT( "{}: no kind {}", entry.name, kind.as<uf::stl::string>() );
 		if ( fallback.is_null() && type == Type::JSON && !( kind.valid() && kind.get_type() == sol::type::string ) ) return FMT_FORMAT( "{}: no default, and no kind said", entry.name );
-		if ( made.table.properties.size() >= uf::property::SLOTS ) return FMT_FORMAT( "{}: more than {} properties", entry.name, uf::property::SLOTS );
-		auto& property = made.add( made.table.name + "." + entry.name, description.valid() && description.get_type() == sol::type::string ? description.as<uf::stl::string>() : uf::stl::string(), type, fallback.is_null(), fallback );
+		if ( building.table.properties.size() >= uf::property::SLOTS ) return FMT_FORMAT( "{}: more than {} properties", entry.name, uf::property::SLOTS );
+		auto& property = building.add( building.table.name + "." + entry.name, description.valid() && description.get_type() == sol::type::string ? description.as<uf::stl::string>() : uf::stl::string(), type, fallback.is_null(), fallback );
 		if ( !described ) return "";
 		if ( const auto v = options.get<sol::object>( "min" ); v.get_type() == sol::type::number ) property.min( v.as<double>() );
 		if ( const auto v = options.get<sol::object>( "max" ); v.get_type() == sol::type::number ) property.max( v.as<double>() );
@@ -222,7 +222,7 @@ namespace {
 			if ( !among.is_array() ) return FMT_FORMAT( "{}: what it is among is not a list", entry.name );
 			property.among( among );
 		}
-		if ( isNamed ) { // (by number, then name: the first of a number is what it is said as)
+		if ( isNamed ) { // (by number, then name: a number's first name is the one it reads back as)
 			uf::stl::vector<std::pair<int64_t, uf::stl::string>> names;
 			for ( const auto& [ k, n ] : named.as<sol::table>() ) {
 				if ( k.get_type() != sol::type::string || n.get_type() != sol::type::number ) return FMT_FORMAT( "{}: its names are not name = number", entry.name );
@@ -231,7 +231,7 @@ namespace {
 			std::sort( names.begin(), names.end() );
 			property.values = ext::json::array();
 			for ( const auto& [ number, name ] : names ) {
-				property.names.push_back( { made.intern( name ), number } );
+				property.names.push_back( { building.intern( name ), number } );
 				property.values.emplace_back( name );
 			}
 		}
@@ -239,12 +239,12 @@ namespace {
 		else if ( v.get_type() == sol::type::table ) for ( const auto& [ _, older ] : v.as<sol::table>() ) if ( older.get_type() == sol::type::string ) property.was( older.as<uf::stl::string>().c_str() );
 		return "";
 	}
-	uf::stl::string declaredFrom( const sol::table& declaration, uf::property::Declared& made ) {
+	uf::stl::string declaredFrom( const sol::table& declaration, uf::property::Declared& building ) {
 		uf::stl::vector<Entry> entries;
 		auto why = ::entriesOf( declaration, "", entries );
 		if ( !why.empty() ) return why;
 		std::sort( entries.begin(), entries.end(), []( const Entry& a, const Entry& b ) { return a.name < b.name; } );
-		for ( const auto& entry : entries ) if ( !( why = ::added( made, entry ) ).empty() ) return why;
+		for ( const auto& entry : entries ) if ( !( why = ::added( building, entry ) ).empty() ) return why;
 		return "";
 	}
 	// what it is told of a change of one: the script's function, given its name (past the table's) and its value
@@ -298,10 +298,10 @@ int ext::lua::properties( lua_State* L ) {
 			uf::stl::string why;
 			declared = uf::property::declared( key );
 			if ( !declared ) {
-				uf::property::Declared made;
-				made.table.name = name;
-				why = ::declaredFrom( sol::table( L, 3 ), made );
-				if ( why.empty() ) declared = uf::property::declare( key, std::move( made ), &why );
+				uf::property::Declared building;
+				building.table.name = name;
+				why = ::declaredFrom( sol::table( L, 3 ), building );
+				if ( why.empty() ) declared = uf::property::declare( key, std::move( building ), &why );
 			}
 			if ( declared ) {
 				auto& values = uf::property::attach( self, *declared );

@@ -135,10 +135,11 @@ bool ext::vulkan::Graphic::updateMesh( uf::Mesh& mesh ) {
 	}
 	return rebuild;
 }
-// BLAS of each draw: static built once and compacted, skinned refit each frame
-void ext::vulkan::Graphic::generateBottomAccelerationStructures() {
+// BLAS of each draw: static built once and compacted, skinned refit each frame (one for each copy of the skinned vertices: an object's each)
+void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies ) {
 	auto& device = *this->device;
 	const bool skinned = this->metadata.buffers.count("vertexSkinned") > 0;
+	copies = skinned ? std::max<size_t>( copies, 1 ) : 1;
 	{
 		auto& as = this->accelerationStructures;
 		for ( auto& blas : as.bottoms ) if ( !blas.aliased ) device.retire( blas.handle );
@@ -204,9 +205,11 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures() {
 		if ( mesh.indirect.count ) {
 			uf::Mesh::Attribute indirectAttribute = mesh.indirect.attributes.front();
 			const pod::DrawCommand* drawCommands = (const pod::DrawCommand*) indirectAttribute.pointer;
-			for ( size_t i = 0; i < mesh.indirect.count; ++i ) {
+			const size_t copyBytes = (size_t) mesh.vertex.count * vertexAttribute.stride; // (a copy of the skinned vertices: the mesh's positions)
+			for ( size_t n = 0; n < mesh.indirect.count * copies; ++n ) {
+				const size_t i = n / copies, k = n % copies; // (draw-major: a draw's BLAS for each copy in turn)
 				const auto& drawCommand = drawCommands[i];
-				
+
 				uf::Mesh::Input vertexInput = mesh.vertex;
 				uf::Mesh::Input indexInput = mesh.index;
 
@@ -218,8 +221,8 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures() {
 
 				auto& blasData = blasDatas.emplace_back();
 			//	blasData.as.drawID 					= i;
-				blasData.as.instanceID 				= drawCommand.instanceID;
-				blasData.as.instances 				= std::max<uint32_t>( 1u, std::max( drawCommand.total, drawCommand.instances ) );
+				blasData.as.instanceID 				= drawCommand.instanceID + k;
+				blasData.as.instances 				= skinned ? 1u : std::max<uint32_t>( 1u, std::max( drawCommand.total, drawCommand.instances ) ); // (skinned: a row each)
 
 				VkAccelerationStructureGeometryKHR& asGeom = blasData.asGeom.emplace_back();
 				asGeom.sType 						= VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
@@ -229,7 +232,7 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures() {
 				VkAccelerationStructureGeometryTrianglesDataKHR& triangles = asGeom.geometry.triangles;
 				triangles.sType 					= VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 				triangles.vertexFormat				= (VkFormat) vertexAttribute.descriptor.format;
-				triangles.vertexData.deviceAddress	= vertexBufferAddress;
+				triangles.vertexData.deviceAddress	= vertexBufferAddress + k * copyBytes;
 				triangles.vertexStride				= vertexAttribute.stride;
 				triangles.maxVertex 				= vertexInput.count;
 

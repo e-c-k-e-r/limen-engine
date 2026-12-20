@@ -12,7 +12,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		// sky of a made world through the town's day, repainted for the hour
+		// sky of a generated world through the town's day, repainted for the hour
 		UF_BEHAVIOR_DEFINE_METADATA(
 			struct {
 				uf::stl::string sun = "Sun";
@@ -21,7 +21,7 @@ namespace ext {
 				bool ambient = true;
 			} settings;
 			int64_t stepped = -1;
-			float hour = 0.0f; // the hour that it was made for
+			float hour = 0.0f; // the hour that it was painted for
 
 			static const uf::property::Table& properties();
 		);

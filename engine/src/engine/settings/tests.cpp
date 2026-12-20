@@ -35,7 +35,7 @@ namespace {
 			return table;
 		}
 	};
-	bool says( const uf::stl::string& file, const uf::stl::string& name, ext::json::Value& value ) {
+	bool fileHas( const uf::stl::string& file, const uf::stl::string& name, ext::json::Value& value ) {
 		uf::stl::string text;
 		if ( !uf::io::readAsString( text, file ) ) return false;
 		for ( const auto& line : uf::string::split( text, "\n" ) ) { uf::stl::string n; if ( uf::settings::parse( line, n, value ) && n == name ) return true; }
@@ -157,7 +157,7 @@ TEST(Settings_ABindsKeyIsAKeysOrAPadButtonsName, {
 })
 
 #if !UF_ENV_DREAMCAST
-// a block is read from uf::config as the realms lay it: what ships (its files in name order), the user's over it, the launch's over that; what none says is its default (`test Settings`)
+// a block is read from uf::config as the realms lay it: what ships (its files in name order), the user's over it, the launch's over that; what none sets is its default (`test Settings`)
 TEST(Settings_ABlockIsReadAsTheRealmsLayIt, {
 	const uf::stl::string folder = "user://tmp/settings_realms/", user = "user://tmp/settings_realms.cfg";
 	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
@@ -179,7 +179,7 @@ TEST(Settings_ABlockIsReadAsTheRealmsLayIt, {
 	EXPECT_FLOAT_EQ( block.view, 0.0f );
 	EXPECT_EQ( uf::settings::get( "tests.block.number" ).as<int>(), 7 );
 
-	// what uf::config says, read again: what it no longer says is its default
+	// uf::config read again: what it no longer has is its default
 	uf::config["tests"]["block"].erase( "flag" );
 	uf::settings::refresh( "tests.block.flag" );
 	EXPECT_FALSE( block.flag );
@@ -206,7 +206,7 @@ TEST(Settings_ABlocksSetIsKeptAsTheUsersAndAResetTakesItOut, {
 	EXPECT_EQ( block.number, 5 );
 	EXPECT_TRUE( uf::settings::changed( "tests.block.number" ) );
 	ext::json::Value saved;
-	EXPECT_TRUE( ::says( uf::settings::user, "tests.block.number", saved ) );
+	EXPECT_TRUE( ::fileHas( uf::settings::user, "tests.block.number", saved ) );
 	EXPECT_EQ( saved.as<int>( -1 ), 5 );
 	EXPECT_EQ( uf::settings::set( "tests.block.vector", ext::json::decode( saved, uf::stl::string( "[ 0, 1 ]" ) ) ), uf::stl::string( "" ) );
 	EXPECT_FLOAT_EQ( block.vector.y, 1.0f ); EXPECT_FLOAT_EQ( block.vector.z, 3.0f );
@@ -215,7 +215,7 @@ TEST(Settings_ABlocksSetIsKeptAsTheUsersAndAResetTakesItOut, {
 	uf::settings::reset( "tests.block.vector" );
 	EXPECT_EQ( block.number, 0 ); EXPECT_FLOAT_EQ( block.vector.y, 2.0f ); // (nothing ships them: their defaults)
 	EXPECT_FALSE( uf::settings::changed( "tests.block.number" ) );
-	EXPECT_FALSE( ::says( uf::settings::user, "tests.block.number", saved ) );
+	EXPECT_FALSE( ::fileHas( uf::settings::user, "tests.block.number", saved ) );
 	EXPECT_EQ( uf::settings::fallback( "tests.block.name" ).as<uf::stl::string>( "" ), uf::stl::string( "code" ) ); // (not shipped: its default)
 
 	uf::settings::remove( &block );
@@ -223,9 +223,9 @@ TEST(Settings_ABlocksSetIsKeptAsTheUsersAndAResetTakesItOut, {
 	uf::settings::user = user;
 })
 
-// a change of a block's property takes as its apply says (the view, the renderer made again: a backend's own only while it draws) and is told: its block's, its hook;
+// a change of a block's property takes per its apply (the view rebuilt, the renderer restarted: a backend's own only while it draws) and is told: its block's, its hook;
 // the menu's are declared, and a declared one a block has is its property (`test Settings`)
-TEST(Settings_ABlocksPropertyTakesAsItsApplySays, {
+TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	const auto user = uf::settings::user;
 	uf::settings::user = "";
 	Block block, elsewhere;

@@ -9,13 +9,13 @@
 
 namespace {
 	namespace v = uf::gui::values;
-	uint32_t made = 0;
+	uint32_t lastId = 0;
 	uf::stl::unordered_map<uint32_t, uf::gui::Panel*> byId;
 	std::mutex rootsMutex;
 	uf::stl::vector<uf::gui::Root*> attached;
 	uint64_t frameNo = 0, typingSince = 0;
 
-	// its measure at a width, once a layout (what it holds and says does not change while it is laid out; outside one, measured each time)
+	// its measure at a width, once a layout (its contents and settings do not change while it is laid out; outside one, measured each time)
 	uint64_t pass = 0; // the layout's, 0: none
 	uint64_t passes = 0;
 	pod::Vector2f measured( const uf::gui::Panel& p, float width ) {
@@ -26,14 +26,14 @@ namespace {
 		return m.out;
 	}
 
-	// the size a panel takes in a box it is put in where it says nothing: what it holds needs (`fit`), or all of it
+	// the size a panel takes in a box it is put in where it sets none: what its contents need (`fit`), or all of it
 	pod::Vector2f sizeIn( const uf::gui::Panel& p, const pod::Vector2f& inside ) {
-		const bool saysW = p.size.x != 0.0f || p.part.x != 0.0f, saysH = p.size.y != 0.0f || p.part.y != 0.0f;
+		const bool sizedW = p.size.x != 0.0f || p.part.x != 0.0f, sizedH = p.size.y != 0.0f || p.part.y != 0.0f;
 		pod::Vector2f s = { p.size.x + p.part.x * inside.x, p.size.y + p.part.y * inside.y };
 		const float padW = p.padding.x + p.padding.z, padH = p.padding.y + p.padding.w;
-		if ( p.aspect > 0.0f && saysW != saysH ) return saysW ? pod::Vector2f{ s.x, s.x / p.aspect } : pod::Vector2f{ s.y * p.aspect, s.y };
-		if ( !saysW ) s.x = p.fit ? ::measured( p, 0.0f ).x + padW : inside.x;
-		if ( !saysH ) s.y = p.fit ? ::measured( p, std::max( 0.0f, s.x - padW ) ).y + padH : inside.y;
+		if ( p.aspect > 0.0f && sizedW != sizedH ) return sizedW ? pod::Vector2f{ s.x, s.x / p.aspect } : pod::Vector2f{ s.y * p.aspect, s.y };
+		if ( !sizedW ) s.x = p.fit ? ::measured( p, 0.0f ).x + padW : inside.x;
+		if ( !sizedH ) s.y = p.fit ? ::measured( p, std::max( 0.0f, s.x - padW ) ).y + padH : inside.y;
 		return s;
 	}
 	// along an edge, the size across it is given: the other is the panel's, or what it holds needs
@@ -542,7 +542,7 @@ bool uf::gui::Panel::fire( const Event& event ) {
 }
 
 uf::gui::Panel::Panel() {
-	id = ++::made;
+	id = ++::lastId;
 	::byId[id] = this;
 }
 uf::gui::Panel* uf::gui::find( uint32_t id ) {
@@ -603,9 +603,9 @@ pod::Vector2f uf::gui::mouse() { return ::mouseAt; }
 namespace {
 	void describe( const uf::gui::Panel& p, int depth, uf::stl::string& out ) {
 		const auto text = p.get( "text" );
-		const auto says = text.is_string() && !text.as<uf::stl::string>( "" ).empty() ? text.as<uf::stl::string>( "" ) : p.title; // (its text, or its title: a section's, a page's)
-		const auto said = !says.empty() ? FMT_FORMAT( " \"{}\"", says.substr( 0, 32 ) ) : !p.tooltip.empty() ? FMT_FORMAT( " tip \"{}\"", p.tooltip.substr( 0, 64 ) ) : uf::stl::string(); // (or its tooltip: an icon's)
-		out += FMT_FORMAT( "\n{}{} {} [{:.0f} {:.0f} {:.0f} {:.0f}]{}{}{}{}{}{}", uf::stl::string( depth * 2, ' ' ), p.kind, p.name.empty() ? "-" : p.name, p.box.x, p.box.y, p.box.z, p.box.w, p.visible ? "" : " hidden", p.hovered ? " hovered" : "", p.selected ? " selected" : "", p.pressed ? " pressed" : "", uf::gui::keyboard::holder() == &p ? " typing" : "", said );
+		const auto shown = text.is_string() && !text.as<uf::stl::string>( "" ).empty() ? text.as<uf::stl::string>( "" ) : p.title; // (its text, or its title: a section's, a page's)
+		const auto caption = !shown.empty() ? FMT_FORMAT( " \"{}\"", shown.substr( 0, 32 ) ) : !p.tooltip.empty() ? FMT_FORMAT( " tip \"{}\"", p.tooltip.substr( 0, 64 ) ) : uf::stl::string(); // (or its tooltip: an icon's)
+		out += FMT_FORMAT( "\n{}{} {} [{:.0f} {:.0f} {:.0f} {:.0f}]{}{}{}{}{}{}", uf::stl::string( depth * 2, ' ' ), p.kind, p.name.empty() ? "-" : p.name, p.box.x, p.box.y, p.box.z, p.box.w, p.visible ? "" : " hidden", p.hovered ? " hovered" : "", p.selected ? " selected" : "", p.pressed ? " pressed" : "", uf::gui::keyboard::holder() == &p ? " typing" : "", caption );
 		for ( const auto* c : p.children ) describe( *c, depth + 1, out );
 	}
 }
@@ -812,7 +812,7 @@ void uf::gui::panels() {
 		::draw( *root->panel, Pen{} );
 	}
 
-	// what the mouse rests on says what it is, over all of it
+	// the tooltip of what the mouse rests on, over all of it
 	over = uf::gui::find( ::hoveredId );
 	if ( over && !over->tooltip.empty() && uf::time::current - ::hoveredSince > 0.5 && !::pressedId ) {
 		const auto& skin = uf::gui::skinOf( *over );

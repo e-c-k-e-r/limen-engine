@@ -166,9 +166,9 @@ namespace {
 	uf::Atlas atlas; // the fonts' glyphs
 	uf::renderer::TextureId glyphs = 0; // its texture, the overlay's first
 
-	// images as they are: a texture each, made the first time one is drawn; those of a frame are the overlay's after the glyphs, a slot each (Vulkan's shader's IMAGES)
+	// images as they are: a texture each, created the first time one is drawn; those of a frame are the overlay's after the glyphs, a slot each (Vulkan's shader's IMAGES)
 	constexpr size_t IMAGE_SLOTS = 256; // (a spawn menu's icons: the array is partially bound, as every pipeline's)
-	struct Picture { uf::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; uf::Image given; }; // given: its pixels when they were handed over, not a file's (what it is made again from)
+	struct Picture { uf::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; uf::Image given; }; // given: its pixels when they were handed over, not a file's (what a restart rebuilds it from)
 	uf::stl::unordered_map<uf::stl::string, Picture> pictures;
 	uf::stl::vector<uf::stl::string> framed; // this frame's, slot = index + 1
 	Picture* picture( const uf::stl::string& filename ) {
@@ -195,10 +195,10 @@ namespace {
 		return (int) ::framed.size();
 	}
 	size_t seeded = 0; // the faces whose printable ones are in it (with signed distances)
-	struct Metrics { float cap = 0.0f, space = 0.0f; bool made = false; };
+	struct Metrics { float cap = 0.0f, space = 0.0f; bool measured = false; };
 	uf::stl::vector<Metrics> fonts;
 
-	// small text without an outline is drawn from glyphs made at its size (signed distances blur and thin out there)
+	// small text without an outline is drawn from glyphs rasterized at its size (signed distances blur and thin out there)
 	const float BITMAP_BELOW = 20.5f;
 	pod::GlyphSettings settingsOf( int font, uint16_t pixels ) {
 		pod::GlyphSettings settings = ::faceOf( font );
@@ -208,8 +208,8 @@ namespace {
 	const Metrics& metricsOf( int font ) {
 		if ( ::fonts.size() < ::faces.size() ) ::fonts.resize( ::faces.size() );
 		auto& m = ::fonts[font];
-		if ( m.made ) return m;
-		m.made = true;
+		if ( m.measured ) return m;
+		m.measured = true;
 		const auto face = ::faceOf( font );
 		if ( const auto* h = uf::glyph::metrics( 'H', face ) ) m.cap = (float) h->bearing.y;
 		if ( const auto* s = uf::glyph::metrics( ' ', face ) ) m.space = (float) s->advance.x;
@@ -224,7 +224,7 @@ namespace {
 		const float scale = style.size / (float) ::faceOf( font ).size;
 		const float line = std::ceil( style.size * 1.25f );
 		const float cap = m.cap * scale;
-		// (a backend with no signed distances has every glyph made at its size)
+		// (a backend with no signed distances has every glyph rasterized at its size)
 		const uint16_t pixels = ( !uf::renderer::caps().overlayShapes || ( style.outline <= 0.0f && style.size < BITMAP_BELOW ) ) ? (uint16_t) std::max( 6l, std::lround( style.size ) ) : 0;
 		const auto settings = settingsOf( font, pixels );
 		const float glyphScale = style.size / (float) settings.size;
@@ -301,7 +301,7 @@ namespace {
 	}
 }
 
-// asked in Gui pixels, kept in the screen's (a glyph is made at the size it is drawn at)
+// asked in Gui pixels, kept in the screen's (a glyph is rasterized at the size it is drawn at)
 namespace {
 	uf::gui::Style scaled( const uf::gui::Style& style, float s ) { auto out = style; out.size *= s; return out; }
 }
@@ -448,7 +448,7 @@ void uf::gui::flush() {
 	if ( !::initialized ) return;
 	const bool shapes = uf::renderer::caps().overlayShapes;
 
-	// every glyph asked for in the atlas (with signed distances the printable ones up front, so it is rarely made again), and the white tile
+	// every glyph asked for in the atlas (with signed distances the printable ones up front, so it is rarely rebuilt), and the white tile
 	bool dirty = false;
 	if ( !::atlas.has( ::WHITE ) ) {
 		uf::Image white;
@@ -462,7 +462,7 @@ void uf::gui::flush() {
 	::seeded = ::faces.size();
 	for ( const auto& item : items ) if ( item.font >= 0 ) { pod::GlyphBox g; g.code = item.code; wanted[{ item.font, item.pixels }].emplace_back( g ); }
 	bool packed = false;
-	for ( const auto& [ key, boxes ] : wanted ) { const bool made = uf::glyph::generateAtlas( boxes, settingsOf( key.first, key.second ), ::atlas ); packed = packed || made; }
+	for ( const auto& [ key, boxes ] : wanted ) { const bool generated = uf::glyph::generateAtlas( boxes, settingsOf( key.first, key.second ), ::atlas ); packed = packed || generated; }
 	if ( dirty && !packed ) ::atlas.generate();
 	if ( dirty || packed || !::glyphs ) {
 		if ( ::glyphs ) uf::renderer::updateTexture( ::glyphs, ::atlas.getAtlas() );

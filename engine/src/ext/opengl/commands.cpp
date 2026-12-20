@@ -351,7 +351,7 @@ void ext::opengl::CommandBuffer::submit() {
 	mutex->lock();
 
 	//::shadowState.invalidate();
-	// a texture made or deleted since (by its own binds, then 0) leaves GL's binding not what was last bound here: not known, bound again by the next draw
+	// a texture created or deleted since (by its own binds, then 0) leaves GL's binding not what was last bound here: not known, bound again by the next draw
 	::shadowState.boundTexture0 = ::shadowState.boundTexture1 = ~(GLuint) 0;
 	::patch_commands( infos );
 

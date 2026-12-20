@@ -47,7 +47,7 @@ namespace ext {
 		uf::stl::string UF_API dreamcastFormat( const uf::Image& image, bool lightmap );
 		pod::Dtex UF_API dreamcast( const uf::Image& image, bool lightmap );
 
-		// reads from memory (compress: -1 as the format says, "auto" compressed)
+		// reads from memory (compress: -1 per the format, "auto" compressed)
 		pod::Dtex UF_API convert( const uf::Image& image, const uf::stl::string& format = "auto", int compress = -1 );
 		// reads from disk
 		inline pod::Dtex UF_API convert( const uf::stl::string& input, const uf::stl::string& format = "auto" ) {

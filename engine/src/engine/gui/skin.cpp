@@ -40,7 +40,7 @@ namespace {
 		}
 		auto skin = uf::gui::parseSkin( json, base );
 	#if UF_USE_VALVE
-		// a Source game's scheme over what the file says (what it says is the skin without the game)
+		// a Source game's scheme over the file's values (the file alone is the skin without the game)
 		if ( json.contains( "scheme" ) && json["scheme"].is_string() ) {
 			const auto path = json["scheme"].as<uf::stl::string>();
 			const auto scheme = ext::valve::loadScheme( path );
@@ -165,7 +165,7 @@ void uf::gui::paint::bevel( const Skin& skin, const pod::Vector4f& box, float sc
 	uf::gui::rect( { box.x + box.z - e, box.y, e, box.w - e }, bottom );
 }
 void uf::gui::paint::slices( const pod::Vector4f& b, const pod::Vector4f& e, const pod::Vector4f& uv, const pod::Vector4f& eu, pod::Vector4f boxes[9], pod::Vector4f uvs[9] ) {
-	// (edges wider than the box are made narrower, in their measure)
+	// (edges wider than the box are narrowed, in their measure)
 	const float across = e.x + e.z > b.z && e.x + e.z > 0.0f ? b.z / ( e.x + e.z ) : 1.0f, down = e.y + e.w > b.w && e.y + e.w > 0.0f ? b.w / ( e.y + e.w ) : 1.0f;
 	const float xs[4] = { b.x, b.x + e.x * across, b.x + b.z - e.z * across, b.x + b.z };
 	const float ys[4] = { b.y, b.y + e.y * down, b.y + b.w - e.w * down, b.y + b.w };

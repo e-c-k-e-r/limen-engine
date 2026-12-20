@@ -11,14 +11,14 @@
 
 namespace ext {
 	namespace AudioEmitterBehavior {
-		// how loud: a number, or a mix's name (sfx, bgm, voice); neither: not said
+		// how loud: a number, or a mix's name (sfx, bgm, voice); neither: unset
 		struct Volume { float value = NAN; uf::stl::string mix; };
-		// what a sound:Emit says (a script's table, through its properties; a JSON's): a file, and how it plays; what it does not say, its emitter's `audio` says
+		// a sound:Emit's payload (a script's table, through its properties; a JSON's): a file, and how it plays; what it leaves unset, its emitter's `audio` gives
 		struct Emit {
 			uf::stl::string filename;
 			Volume volume;
-			float pitch = NAN, gain = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN; // (NaN: not said)
-			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // (-1: not said; wantsLoop: as its file loops, when it says it does)
+			float pitch = NAN, gain = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN; // (NaN: unset)
+			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // (-1: unset; wantsLoop: as its file loops, when it is set)
 			static const uf::property::Table& properties();
 		};
 		// what a change of a property makes again (uf::property)
@@ -43,7 +43,7 @@ namespace ext {
 			
 			uf::stl::unordered_map<uf::stl::string, BGM> tracks; // (what its bgm's tracks say, and what it was asked to play)
 
-			// its music: the tracks it may play, by file, and the one it plays as it is made
+			// its music: the tracks it may play, by file, and the one it plays as it starts
 			struct Track {
 				uf::stl::string intro; // played first
 				float epsilon = 0.0001f; // it is over this many seconds before its end
@@ -65,7 +65,7 @@ namespace ext {
 				bool streamed = false;
 			} audio;
 
-			void loaded(); // what its values make of it once they are read (its description's, as it is made)
+			void loaded(); // derived state once its values are read (its description's, as it starts)
 			static const uf::property::Table& properties();
 		);
 	}

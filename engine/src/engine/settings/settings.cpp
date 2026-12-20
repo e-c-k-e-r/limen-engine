@@ -35,7 +35,7 @@ namespace {
 	uf::stl::map<uf::stl::string, std::unique_ptr<Own>>& owns() { static uf::stl::map<uf::stl::string, std::unique_ptr<Own>> map; return map; }
 	uf::stl::map<uf::stl::string, size_t>& hooked() { static uf::stl::map<uf::stl::string, size_t> map; return map; } // a declared one's `changed`
 	const ext::json::Value& none() { static const ext::json::Value value; return value; }
-	// what find and declared say: each block's properties as settings, made again when the blocks change
+	// what find and declared return: each block's properties as settings, rebuilt when the blocks change
 	struct Views { uf::stl::map<uf::stl::string, uf::settings::Setting> map; bool stale = true; };
 	Views& views() { static Views v; return v; }
 
@@ -51,7 +51,7 @@ namespace {
 		v.stale = false;
 	}
 
-	// (no key is made on the way)
+	// (no key is created on the way)
 	const ext::json::Value* lookup( const ext::json::Value& tree, const uf::stl::string& name ) {
 		if ( name.empty() ) return &tree;
 		const ext::json::Value* at = &tree;
@@ -159,7 +159,7 @@ namespace {
 		uf::hooks.call( "settings:" + name, payload );
 		uf::hooks.call( "settings:Changed", payload );
 	}
-	// what changed takes as its apply says (the view, the renderer made again: before the hooks, one of which may ask for another renderer), then is told: its block's, its hook;
+	// what changed takes per its apply (the view rebuilt, the renderer restarted: before the hooks, one of which may ask for another renderer), then is told: its block's, its hook;
 	// a name none of them is, told as it was set
 	void told( const uf::stl::vector<Change>& changes, bool apply, const uf::stl::string& name = "", const ext::json::Value& value = {}, const ext::json::Value& previous = {} ) {
 		if ( apply ) {

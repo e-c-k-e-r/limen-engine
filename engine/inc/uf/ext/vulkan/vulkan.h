@@ -84,7 +84,7 @@ namespace ext {
 		extern UF_API PFN_vkGetQueueCheckpointDataNV vkGetQueueCheckpointDataNV;
 
 		uf::stl::string UF_API retrieveCheckpoint( VkQueue queue );
-		bool UF_API deviceLost( VkResult ); // true (and the device marked lost, the renderer made again at the next frame) for ERROR_DEVICE_LOST or a wait that ran out
+		bool UF_API deviceLost( VkResult ); // true (and the device marked lost, the renderer recreated at the next frame) for ERROR_DEVICE_LOST or a wait that ran out
 		uf::stl::string UF_API errorString( VkResult result );
 		VkSampleCountFlagBits UF_API sampleCount( uint8_t );
 
@@ -147,7 +147,7 @@ namespace ext {
 				extern UF_API bool vsync;
 				extern UF_API bool hdr;
 				extern UF_API bool culling;
-				extern UF_API bool occlusion; // (builds the pyramid of the frame's depth: the culling does not read it yet, for it needs the camera of the frame before it was made by; needs `culling`)
+				extern UF_API bool occlusion; // (builds the pyramid of the frame's depth: the culling does not read it yet, for it needs the camera of the frame the depth came from; needs `culling`)
 				extern UF_API bool bloom;
 				extern UF_API bool dof;
 				extern UF_API bool rt;
@@ -183,7 +183,7 @@ namespace ext {
 			extern UF_API uint32_t frameAccumulate;
 			extern UF_API bool frameAccumulateReset;
 			extern UF_API uint32_t frameSkip;
-			extern UF_API std::atomic<bool> lost; // the device was lost: nothing is drawn until the renderer is made again
+			extern UF_API std::atomic<bool> lost; // the device was lost: nothing is drawn until the renderer is recreated
 		}
 
 		extern UF_API Device device;
@@ -205,7 +205,7 @@ namespace ext {
 		uf::stl::vector<RenderMode*> UF_API getRenderModes( const uf::stl::string&, bool = true );
 		uf::stl::vector<RenderMode*> UF_API getRenderModes( const uf::stl::vector<uf::stl::string>&, bool = true );
 		void UF_API removeRenderMode( RenderMode*, bool = true );
-		// out of what is drawn and found by name, not destroyed: one freed later (an unloaded scene's: the GC frees it a frame on, after the next scene's is made)
+		// out of what is drawn and found by name, not destroyed: one freed later (an unloaded scene's: the GC frees it a frame on, after the next scene's is created)
 		void UF_API unregisterRenderMode( RenderMode* );
 		// a renderer scene's array (uf::renderer::uploadArray), which the engine's graph graphics alias until they are the backend's
 		Buffer& UF_API sceneArray( uf::renderer::SceneId, uf::renderer::SceneArray );

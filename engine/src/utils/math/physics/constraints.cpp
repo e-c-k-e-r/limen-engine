@@ -5,12 +5,12 @@
 #include <uf/engine/ext.h>
 
 namespace {
-	// where a body's velocity first goes non-finite (`engine.physics.watch`), said once
+	// where a body's velocity first goes non-finite (`engine.physics.watch`), logged for the first few
 	bool solved( const pod::PhysicsBody& body ) { return uf::vector::isValid( body.velocity ) && uf::vector::isValid( body.angularVelocity ); }
 	bool watching() { static const bool on = uf::settings::get( "engine.physics.watch" ).as<bool>( true ); return on; } // (once: as the first step is taken)
 	void say( const char* what, uint32_t iteration, const pod::PhysicsBody& a, const pod::PhysicsBody& b, const uf::stl::string& detail ) {
-		static std::atomic<uint32_t> said{ 0 };
-		if ( said.fetch_add( 1 ) >= 6 ) return;
+		static std::atomic<uint32_t> logged{ 0 };
+		if ( logged.fetch_add( 1 ) >= 6 ) return;
 		auto name = []( const pod::PhysicsBody& body ) { return body.object ? body.object->getName() : uf::stl::string( "?" ); };
 		UF_MSG_WARNING( "Physics: the velocity of `{}` or `{}` is not a number after a {} in iteration {} of the solve: `{}` at {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}; `{}` at {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}; {}", name( a ), name( b ), what, iteration,
 			name( a ), a.sim.position.x, a.sim.position.y, a.sim.position.z, a.velocity.x, a.velocity.y, a.velocity.z, a.angularVelocity.x, a.angularVelocity.y, a.angularVelocity.z, a.inverseMass,
@@ -69,7 +69,7 @@ void impl::solveConstraints( uf::stl::vector<pod::Constraint*>& constraints, flo
 // an island's contacts and constraints are solved together, each iteration does joints then contacts so each sees the other
 // before it was all contacts then all joints, which left the joints the last word on velocity
 void impl::solveIsland( uf::stl::vector<pod::Manifold>& manifolds, uf::stl::vector<pod::Constraint*>& constraints, float dt ) {
-	// what holds still while the velocities are solved: each dynamic body's world inverse inertia and centre, made once here
+	// what holds still while the velocities are solved: each dynamic body's world inverse inertia and centre, computed once here
 	auto hold = []( pod::PhysicsBody& body, bool on ) {
 		if ( body.inverseMass == 0.0f || body.solving.valid == on ) return;
 		body.solving.valid = false;

@@ -20,7 +20,7 @@
 #include <cstring>
 #include <mutex>
 
-// a scene's view: its deferred render mode (registered as "", which is what the rest of the renderer looks it up by), made and given back here,
+// a scene's view: its deferred render mode (registered as "", which is what the rest of the renderer looks it up by), created and given back here,
 // and what its passes read of the frame: its camera and settings (setCamera, setSettings) written into the deferred pass's uniforms
 namespace {
 	struct UniformDescriptor {
@@ -152,16 +152,16 @@ namespace {
 		uint32_t frameBase = 0; // the frame count the backend last saw the view change at (its textures): the accumulation counts from it
 		uf::renderer::TextureId sky = 0; // (the scene's: setSky)
 		ext::vulkan::Texture3D noise; // what its fog's density is read from
-		ext::vulkan::Buffer shared; // its deferred pass's uniforms again, made at its first frame: what its scene's drawables read (setSceneSettings)
+		ext::vulkan::Buffer shared; // its deferred pass's uniforms again, created at its first frame: what its scene's drawables read (setSceneSettings)
 		uf::renderer::SceneId scene = 0; // what it draws (setScene)
 		uf::renderer::ViewGI gi; // (setGI, each frame)
 		struct Eyes { pod::Matrix4f view[2], projection[2]; bool valid = false; } now, before; // (the frame's and the one before's, for culling against the depth of the one before)
 		size_t eyesFrame = size_t( -1 ), eyesFrames = 0;
 		struct {
 			RtSettings settings;
-			uint32_t epoch = 0; // one more each time its TLAS is made again
+			uint32_t epoch = 0; // one more each time its TLAS is rebuilt
 			struct { uint64_t frame = ~0ull, hash = 0; uint32_t count = 0; } accumulation;
-			// what its TLAS was made of
+			// what its TLAS was built from
 			uint64_t version = 0;
 			bool built = false, dirty = false;
 			uf::stl::vector<pod::Instance> instances;
@@ -205,7 +205,7 @@ namespace {
 			ext::vulkan::enums::AddressMode::MIRRORED_REPEAT
 		};
 
-		static const unsigned seed = (unsigned) rand(); // one a process: a view made again (a restart) has the same fog
+		static const unsigned seed = (unsigned) rand(); // one a process: a view recreated (a restart) has the same fog
 		uf::PerlinNoise noiseGenerator;
 		noiseGenerator.seed( settings.seed >= 0 ? (unsigned) settings.seed : seed );
 
@@ -338,7 +338,7 @@ namespace {
 			auto projection = camera.eyes[0].projection;
 		#endif
 
-			// The depth is made a distance by the near plane of the projection (reversed and infinite: the depth is near / distance), which the camera does not have when the scene is made: it is the identity then. It is looked at every frame
+			// The depth becomes a distance by the near plane of the projection (reversed and infinite: the depth is near / distance), which the camera does not have when the scene is created: it is the identity then. It is looked at every frame
 			const float nearPlane = projection(2,3);
 			if ( nearPlane > 0.0f && projection(3,3) == 0.0f ) { // (a perspective's: an orthographic view has no distance to focus by)
 				// (every frame: the time the eye has to move to what it looks at is of the frame)
@@ -369,7 +369,7 @@ namespace {
 			if ( slot < bound.size() && bound[slot].variable == variable ) {
 				// (aliasTexture() builds the alias's descriptor from the source's view, sampler and layout, not from the source's own descriptor, which can be stale: that is what is compared)
 				auto& current = bound[slot].texture.descriptor;
-				// (the image too: a view that was destroyed and made again for another image can have the handle that it had, and a set that has a copy of what the old one was is not what the new one is)
+				// (the image too: a view destroyed and recreated for another image can get its old handle back, and a set holding a copy of the old one is not the new one)
 				if ( current.imageView != source.view || bound[slot].texture.image != source.image || current.sampler != source.sampler.sampler || current.imageLayout != source.layout ) {
 					bound[slot].texture.aliasTexture( source );
 					changed = true;
@@ -383,7 +383,7 @@ namespace {
 			++slot;
 		};
 
-		// the 2D images and the cube maps are the table that every pass reads (ext::vulkan::TextureTable), made of the same wherever it is asked: what is left for the graphic's own list is the noise
+		// the 2D images and the cube maps are the table that every pass reads (ext::vulkan::TextureTable), the same wherever it is asked: what is left for the graphic's own list is the noise
 		size_t indexSkybox = 0;
 		const bool tableChanged = ::updateTable( view, indexSkybox );
 		if ( shaderPipeline == "deferred" ) put( "samplerNoise", view.noise );
@@ -470,7 +470,7 @@ namespace {
 				.gamma = settings.gamma,
 				.threshold = bloomThreshold,
 			};
-			// (a view that stands still, with the lights where they were and what is traced as it was: what the paths of a frame make is added to what the frames before it made, which is a mean of them, see `rt.accumulate`. Once a frame)
+			// (a view that stands still, with the lights where they were and what is traced as it was: a frame's paths are added to the frames' before it, a mean of them, see `rt.accumulate`. Once a frame)
 			uint32_t accumulated = 0xFFFFFFFFu;
 			if ( rt.accumulate ) {
 				auto& state = view.rt.accumulation;
@@ -489,7 +489,7 @@ namespace {
 				}
 				accumulated = state.count;
 			}
-			// (the paths for one pixel in n by n are made by a pass that the renderer has when the light of the paths is kept, the frame is not multisampled and there is one eye: the shading gathers what it made only then)
+			// (the paths for one pixel in n by n come from a pass the renderer has when the paths' light is kept, the frame is not multisampled and there is one eye: the shading gathers them only then)
 			bool sparse = rt.sparse > 1 && rt.temporal > 0 && ext::vulkan::settings::msaa <= 1;
 		#if UF_USE_OPENVR
 			if ( ext::openvr::enabled ) sparse = false;
@@ -563,7 +563,7 @@ namespace {
 			}
 		}
 
-		// (its own copy, which its scene's drawables read: made at its first frame)
+		// (its own copy, which its scene's drawables read: created at its first frame)
 		if ( !view.shared.buffer ) {
 			view.shared.initialize( (const void*) &uniforms, sizeof( uniforms ), ext::vulkan::enums::Buffer::UNIFORM );
 			if ( view.scene ) { ext::vulkan::setSceneSettings( view.scene, view.shared ); ext::vulkan::rebindDrawables( view.scene ); }
@@ -579,7 +579,7 @@ namespace {
 	}
 
 	// the camera its scene's draws read: the eyes, the sky's camera's (a map's 3D skybox) after them with their projections, an upscaler's jitter on all, and the frame before's eyes last (culling reads
-	// the depth of the frame before, made by them: zeros, none, on the first frames and after a cut)
+	// the depth of the frame before, from them: zeros, none, on the first frames and after a cut)
 	void writeCamera( View& view ) {
 		pod::Camera::Viewports viewport;
 		const auto& camera = view.camera;
@@ -743,7 +743,7 @@ void ext::vulkan::setSettings( uf::renderer::ViewId id, const uf::renderer::View
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	if ( auto* view = ::viewOf( id ) ) {
 		view->settings = settings;
-		const bool rebuild = view->rt.settings.rebuild || settings.rt.rebuild; // (once: until its acceleration structure is made again)
+		const bool rebuild = view->rt.settings.rebuild || settings.rt.rebuild; // (once: until its acceleration structure is rebuilt)
 		view->rt.settings = settings.rt;
 		view->rt.settings.rebuild = rebuild;
 	}
@@ -758,7 +758,7 @@ void ext::vulkan::setCamera( uf::renderer::ViewId id, const uf::renderer::Camera
 	for ( auto& eye : view->camera.eyes ) eye.projection = ext::vulkan::clipped( eye.projection );
 	::bind( *view );
 }
-// after the engine's tick sent the frame's objects: a view's TLAS holds where they are drawn (made in the scene's tick, a crate that moves is drawn in one place and its shadows are of the frame before's)
+// after the engine's tick sent the frame's objects: a view's TLAS holds where they are drawn (built in the scene's tick, a crate that moves is drawn in one place and its shadows are of the frame before's)
 void ext::vulkan::tickRayTracing() {
 	if ( !ext::vulkan::tracing() ) return; // (the shading's rays, or a bake's)
 	UF_PROFILE_ZONE("raytrace tick");
@@ -779,7 +779,7 @@ void ext::vulkan::tickRayTracing() {
 		}
 		if ( rt.instances.empty() || rt.models.empty() ) continue;
 
-		// BLASes are made with the drawables, skinned ones refit by the frame; this tells which are in the scene
+		// BLASes are built with the drawables, skinned ones refit by the frame; this tells which are in the scene
 		drawn.clear(); graphics.clear(); blases.clear();
 		ext::vulkan::drawableGraphics( drawn, true, view.scene );
 		for ( auto* graphic : drawn ) {

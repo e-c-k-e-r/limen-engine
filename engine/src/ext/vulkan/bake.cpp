@@ -10,10 +10,10 @@
 #include <mutex>
 
 // lightmap bakes, in two steps. The surface pass (a render mode of the baking pipeline, graph/baking: a scene's drawables drawn where their lightmap UVs put
-// them) says which face each texel of the pages is of; then the deferred render mode's bake pipeline (display/deferred/comp/bake*.comp, common/bake.slangh)
+// them) records which face each texel of the pages is of; then the deferred render mode's bake pipeline (display/deferred/comp/bake*.comp, common/bake.slangh)
 // lights them a band of a page a frame, as its shading lights its pixels, by what lights the whole world: the lights that stay, with their shadows, and paths
-// where the device traces rays (for which it has the scene's acceleration structures made, whatever the renderer's `rt` says). Its images and the band are
-// its own descriptor set (BAKE_SET); what it made is read back a layer at a time. One goes on at a time, the frames one after another while it does
+// where the device traces rays (for which it builds the scene's acceleration structures, whatever the renderer's `rt` is). Its images and the band are
+// its own descriptor set (BAKE_SET); the result is read back a layer at a time. One goes on at a time, the frames one after another while it does
 namespace {
 	// what a band's dispatch reads (BakeTile, display/deferred/comp/comp.slangh)
 	struct Tile {
@@ -39,9 +39,9 @@ namespace {
 	uf::stl::vector<Bake*> bakes( 1, NULL ); // [0]: none
 	struct Retired { Bake* bake = NULL; uint8_t ticks = 1; };
 	uf::stl::vector<Retired> retired;
-	bool immediate = false, waits = false; // (what the command buffers were before a bake made them immediate, and that it did)
+	bool immediate = false, waits = false; // (what the command buffers were before a bake switched them to immediate, and that it did)
 	std::atomic<bool> rays = false; // (a bake that traces is going on)
-	// BAKE_SET: its layout and the one set of it, made with the first bake, written for each
+	// BAKE_SET: its layout and the one set of it, created with the first bake, written for each
 	VkDescriptorSetLayout layout = VK_NULL_HANDLE;
 	VkDescriptorSet set = VK_NULL_HANDLE;
 
@@ -205,7 +205,7 @@ void ext::vulkan::bakeShaded( uf::renderer::SceneId scene ) {
 	auto* bake = ::going( scene );
 	if ( bake && bake->step == Bake::SHADE ) ++bake->shaded;
 }
-// each tick, before anything is recorded: the bake going on moves along (its surface pass is made, then drawn a frame; then its bands are shaded one a frame,
+// each tick, before anything is recorded: the bake going on moves along (its surface pass is created, then drawn a frame; then its bands are shaded one a frame,
 // each after the frame that shaded the one before was submitted and is done); the ones given back a tick ago are destroyed; at the end, every one
 void ext::vulkan::tickBakes( bool all ) {
 	std::lock_guard<std::mutex> lock( ::bakesMutex );
@@ -229,7 +229,7 @@ void ext::vulkan::tickBakes( bool all ) {
 	vkDeviceWaitIdle( ext::vulkan::device ); // (a frame at a time while it goes on: what the last one did is done before the next is given its band)
 
 	if ( bake->step == Bake::SURFACE ) {
-		if ( !bake->mode->executed ) return; // (made first: its pipelines, the frame before it draws)
+		if ( !bake->mode->executed ) return; // (created first: its pipelines, the frame before it draws)
 		if ( !bake->drawing ) {
 			if ( !::waits ) { ::immediate = ext::vulkan::settings::defaultCommandBufferImmediate; ::waits = true; }
 			ext::vulkan::settings::defaultCommandBufferImmediate = true;
@@ -259,7 +259,7 @@ void ext::vulkan::tickBakes( bool all ) {
 		return;
 	}
 	if ( bake->step == Bake::SHADE ) {
-		if ( bake->shaded == 0 ) return; // (not given to a frame yet: the shading's pipeline is made, the frames recorded again)
+		if ( bake->shaded == 0 ) return; // (not given to a frame yet: the shading's pipeline is created, the frames recorded again)
 		bake->shaded = 0;
 		++bake->frames;
 		// (the frame that lit it took, from being given its band to now: the next band is twice as tall under half the frame it aims at, half as tall over

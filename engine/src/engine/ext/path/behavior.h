@@ -23,7 +23,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_METADATA(
 			uf::stl::string next = "next"; // the relation of its link to the next
 			uf::stl::string alternate = "alternate"; // the relation of its link to its alternate
-			float speed = 0.0f; // metres a second from here on (0: none said)
+			float speed = 0.0f; // metres a second from here on (0: unset)
 			float wait = 0.0f; // seconds a follower that waits at its nodes waits here (less than 0: until it is told to go on)
 			bool stop = false; // a follower stops here until it is told to go on
 			bool disabled = false; // it is the end of the line
@@ -35,7 +35,7 @@ namespace ext {
 
 			// what it is doing (not properties)
 			struct {
-				bool disabled = false, alternateTaken = false; // (as it was made)
+				bool disabled = false, alternateTaken = false; // (as it was created)
 				Found next, alternate; // (what its links' targets were found to be)
 			} run;
 
@@ -80,14 +80,14 @@ namespace ext {
 			Blend blend = Blend::NONE; // its nodes' speeds blended between them
 			float bank = 0.0f; // degrees it leans into a turn
 			float accel = 0.0f, decel = 0.0f; // metres a second each second, as it is told to (0: at once)
-			float units = 1.0f; // metres a unit of what SetSpeedReal says
+			float units = 1.0f; // metres per unit of SetSpeedReal's value
 			struct { uf::stl::string move, start, stop; } sounds; // SoundRefs: as it moves (looped), as it starts, as it stops
 
 			// what it is doing (not properties)
 			struct {
 				bool placed = false;
 				size_t from = 0, to = 0; // the nodes it is between (uids)
-				uf::stl::string fromRef, toRef; // (what names them: found again when they are made again)
+				uf::stl::string fromRef, toRef; // (what names them: found again when they are recreated)
 				pod::Vector3f at = {}; // the point of its path it is at, the world's
 				pod::Quaternion<> facing = { 0, 0, 0, 1 }; // the way it faces, the world's
 				float speed = 0.0f; // its speed now (0: still)
@@ -120,7 +120,7 @@ namespace ext {
 		void go( uf::Object&, size_t activator = 0 );
 		// whether it is moving
 		bool moving( uf::Object& );
-		// a turn of Source's angles (degrees: pitch down, yaw from Source's x toward its y, roll) for a model made facing Source's x, the engine's axes
+		// a turn of Source's angles (degrees: pitch down, yaw from Source's x toward its y, roll) for a model built facing Source's x, the engine's axes
 		pod::Quaternion<> turnOf( float pitch, float yaw, float roll = 0.0f );
 		// the angles of a way: pitch, yaw (degrees)
 		pod::Vector2f anglesOf( const pod::Vector3f& way );

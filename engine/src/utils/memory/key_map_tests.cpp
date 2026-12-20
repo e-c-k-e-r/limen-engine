@@ -3,7 +3,7 @@
 
 namespace {
 	typedef uf::stl::KeyMap<int> Ints;
-	Ints made( std::initializer_list<const char*> names, bool reuse = true ) {
+	Ints numbered( std::initializer_list<const char*> names, bool reuse = true ) {
 		Ints map( reuse );
 		int value = 0;
 		for ( auto* name : names ) map[name] = ++value;
@@ -12,7 +12,7 @@ namespace {
 }
 
 TEST(KeyMap_AnErasedKeyLeavesAHoleAndTheKeysAfterItDoNotMove, {
-	auto map = made({ "a", "b", "c" });
+	auto map = numbered({ "a", "b", "c" });
 	const auto revision = map.revision;
 	EXPECT_TRUE( map.erase( "b", -7 ) );
 	EXPECT_GT( map.revision, revision );
@@ -34,7 +34,7 @@ TEST(KeyMap_AnErasedKeyLeavesAHoleAndTheKeysAfterItDoNotMove, {
 })
 
 TEST(KeyMap_AKeyThatIsNewTakesTheLastHoleBeforeItGoesAfterTheLastKey, {
-	auto map = made({ "a", "b", "c" });
+	auto map = numbered({ "a", "b", "c" });
 	map.erase( "a" ); map.erase( "c" );
 	EXPECT_EQ( map.claim(), size_t(2) );
 	map["d"] = 4;
@@ -52,7 +52,7 @@ TEST(KeyMap_AKeyThatIsNewTakesTheLastHoleBeforeItGoesAfterTheLastKey, {
 })
 
 TEST(KeyMap_AMapThatDoesNotReuseAddsAfterTheLastKeyAndPlacesWhereItIsTold, {
-	auto map = made({ "a", "b", "c" }, false);
+	auto map = numbered({ "a", "b", "c" }, false);
 	map.erase( "b" );
 	map["d"] = 4;
 	EXPECT_EQ( map.indices["d"], size_t(3) );
@@ -72,7 +72,7 @@ TEST(KeyMap_AMapThatDoesNotReuseAddsAfterTheLastKeyAndPlacesWhereItIsTold, {
 })
 
 TEST(KeyMap_ErasingWhatIsNotThereOrIsAHoleDoesNothing, {
-	auto map = made({ "a", "b" });
+	auto map = numbered({ "a", "b" });
 	EXPECT_FALSE( map.erase( "z" ) );
 	EXPECT_TRUE( map.erase( "a" ) );
 	EXPECT_FALSE( map.erase( "a" ) );
@@ -95,15 +95,15 @@ TEST(KeyMap_AHoleKeepsTheSizeOfWhatWasThere, {
 })
 
 TEST(KeyMap_MergingAndImportingLeaveTheHolesOfTheOtherBehind, {
-	auto from = made({ "a", "b", "c" });
+	auto from = numbered({ "a", "b", "c" });
 	from.erase( "b" );
-	Ints into = made({ "x" });
+	Ints into = numbered({ "x" });
 	into.import( from );
 	EXPECT_EQ( into.keys.size(), size_t(3) );
 	EXPECT_EQ( into.live(), size_t(3) );
 	EXPECT_EQ( into.map["a"], 1 );
 	EXPECT_EQ( into.map["c"], 3 );
-	Ints moved = made({ "y" });
+	Ints moved = numbered({ "y" });
 	moved.merge( std::move( from ) );
 	EXPECT_EQ( moved.keys.size(), size_t(3) );
 	EXPECT_TRUE( moved.holes.empty() );
@@ -112,7 +112,7 @@ TEST(KeyMap_MergingAndImportingLeaveTheHolesOfTheOtherBehind, {
 })
 
 TEST(KeyMap_ClearingForgetsTheHoles, {
-	auto map = made({ "a", "b" });
+	auto map = numbered({ "a", "b" });
 	map.erase( "a" );
 	map.clear();
 	EXPECT_TRUE( map.holes.empty() );
@@ -121,8 +121,8 @@ TEST(KeyMap_ClearingForgetsTheHoles, {
 })
 
 TEST(KeyMap_AKeyThatIsPutInAgainGoesWithTheLastThatGivesItBack, {
-	auto a = made({ "x", "y" });
-	auto b = made({ "y", "z" });
+	auto a = numbered({ "x", "y" });
+	auto b = numbered({ "y", "z" });
 	a.import( b );
 	EXPECT_FALSE( a.unshare( "y" ) ); // one more still has it
 	EXPECT_TRUE( a.unshare( "y" ) );
@@ -134,9 +134,9 @@ TEST(KeyMap_AKeyThatIsPutInAgainGoesWithTheLastThatGivesItBack, {
 })
 
 TEST(KeyMap_AMergeSharesWhatIsThereToo, {
-	auto a = made({ "x", "y" });
-	a.merge( made({ "y", "z" }) );
-	a.merge( made({ "y" }) );
+	auto a = numbered({ "x", "y" });
+	a.merge( numbered({ "y", "z" }) );
+	a.merge( numbered({ "y" }) );
 	EXPECT_FALSE( a.unshare( "y" ) );
 	EXPECT_FALSE( a.unshare( "y" ) ); // three had it
 	EXPECT_TRUE( a.unshare( "y" ) );
@@ -144,8 +144,8 @@ TEST(KeyMap_AMergeSharesWhatIsThereToo, {
 })
 
 TEST(KeyMap_TheCountOfAKeyThatWasErasedDoesNotComeBackInItsPlace, {
-	auto a = made({ "x", "y" });
-	a.import( made({ "y" }) );
+	auto a = numbered({ "x", "y" });
+	a.import( numbered({ "y" }) );
 	a.erase( "y" );
 	a["n"] = 5; // takes the place of y
 	EXPECT_EQ( a.indices["n"], size_t(1) );
@@ -153,16 +153,16 @@ TEST(KeyMap_TheCountOfAKeyThatWasErasedDoesNotComeBackInItsPlace, {
 })
 
 TEST(KeyMap_AMergeAndAnImportPutNewKeysInTheHolesToo, {
-	auto a = made({ "a", "b", "c" });
+	auto a = numbered({ "a", "b", "c" });
 	a.erase( "a" ); a.erase( "c" );
-	a.merge( made({ "x", "y" }) );
+	a.merge( numbered({ "x", "y" }) );
 	EXPECT_EQ( a.keys.size(), size_t(3) );
 	EXPECT_EQ( a.indices["x"], size_t(2) );
 	EXPECT_EQ( a.indices["y"], size_t(0) );
 	EXPECT_TRUE( a.holes.empty() );
-	auto b = made({ "a", "b", "c" }, false);
+	auto b = numbered({ "a", "b", "c" }, false);
 	b.erase( "a" );
-	b.import( made({ "x" }) );
+	b.import( numbered({ "x" }) );
 	EXPECT_EQ( b.keys.size(), size_t(4) );
 	EXPECT_EQ( b.indices["x"], size_t(3) );
 	EXPECT_TRUE( b.isHole( 0 ) );

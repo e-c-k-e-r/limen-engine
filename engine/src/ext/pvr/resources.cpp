@@ -9,7 +9,7 @@ ext::pvr::State& ext::pvr::state() {
 	return s;
 }
 
-// textures: the PVR's own layouts as they are (a .dtex's), anything else made 16-bit and twiddled at a power of two from 8 to 1024
+// textures: the PVR's own layouts as they are (a .dtex's), anything else converted to 16-bit and twiddled at a power of two from 8 to 1024
 namespace {
 	using namespace ext::pvr;
 	namespace Format = uf::renderer::enums::Format;
@@ -35,7 +35,7 @@ namespace {
 		if ( format >= Format::PVR_ARGB1555_TWID && format <= Format::PVR_ARGB4444_VQ_MIPMAP ) {
 			const uint32_t f = (uint32_t) format - Format::PVR_ARGB1555_TWID;
 			layout.pixel = (Pixel) ( f % 3 ); // (each kind in the order 1555, 565, 4444)
-			layout.twiddled = true; // (a VQ texture's indices are twiddled whatever its file says)
+			layout.twiddled = true; // (a VQ texture's indices are twiddled, whatever its file's flag)
 			layout.vq = format >= Format::PVR_ARGB1555_VQ_TWID;
 			layout.mipmap = ( format >= Format::PVR_ARGB1555_VQ_MIPMAP_TWID && format <= Format::PVR_ARGB4444_VQ_MIPMAP_TWID ) || format >= Format::PVR_ARGB1555_VQ_MIPMAP;
 			layout.width = (uint16_t) size.x; layout.height = (uint16_t) size.y;

@@ -305,7 +305,7 @@ uf::nav::Path uf::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, cons
 	return path;
 }
 
-// ---- a mesh made of a world that has none ----
+// ---- a mesh built for a world that has none ----
 
 uf::nav::Builder::Builder( float x0, float z0, float x1, float z1, const Settings& settings ) : m_settings( settings ), m_x0( x0 ), m_z0( z0 ) {
 	m_width = std::max<int32_t>( 1, (int32_t) std::ceil( ( x1 - x0 ) / settings.cell ) );
@@ -408,13 +408,13 @@ void uf::nav::Builder::finish( Mesh& out, const uf::stl::vector<pod::Vector3f>& 
 		}
 		float sum = 0; size_t cells = 0;
 		for ( auto& r : rows ) for ( uint32_t m : r ) { area[m] = (int32_t) out.areas.size(); sum += m_nodes[m].y; ++cells; }
-		Area made;
-		made.key = (uint32_t) out.areas.size() + 1;
-		made.place = place[n];
-		made.x0 = m_x0 + ix * cell; made.x1 = made.x0 + row.size() * cell;
-		made.z0 = m_z0 + iz * cell; made.z1 = made.z0 + rows.size() * cell;
-		for ( float& y : made.y ) y = sum / cells;
-		out.add( made );
+		Area merged;
+		merged.key = (uint32_t) out.areas.size() + 1;
+		merged.place = place[n];
+		merged.x0 = m_x0 + ix * cell; merged.x1 = merged.x0 + row.size() * cell;
+		merged.z0 = m_z0 + iz * cell; merged.z1 = merged.z0 + rows.size() * cell;
+		for ( float& y : merged.y ) y = sum / cells;
+		out.add( merged );
 	}
 	// links across crossed cell edges that are not a wall
 	struct Edge { float x0, z0, x1, z1; };

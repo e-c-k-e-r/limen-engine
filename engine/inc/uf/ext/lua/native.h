@@ -15,7 +15,7 @@
 namespace ext {
 	namespace lua {
 		namespace native {
-			template<typename T> inline constexpr bool is_native_v = false; // UF_LUA_NATIVE says which
+			template<typename T> inline constexpr bool is_native_v = false; // set per type by UF_LUA_NATIVE
 
 			// what is known of a bound type: its metatable, to tell its userdata from any other
 			template<typename T> struct Type {
@@ -40,7 +40,7 @@ namespace ext {
 				if ( !p ) luaL_error( L, "bad argument #%d (%s expected, got %s)", i, Type<T>::name, luaL_typename( L, i ) );
 				return *p;
 			}
-			template<typename T, typename... V> T* push( lua_State* L, V&&... value ) { // (made in place: no value is default made)
+			template<typename T, typename... V> T* push( lua_State* L, V&&... value ) { // (constructed in place: nothing default-constructed first)
 				void* block = lua_newuserdata( L, valueSize<T> );
 				T* object = ::new ( valuePlace( block, alignof(T) ) ) T( std::forward<V>( value )... ); // (::: a class's own operator new, as an entity has, hides placement)
 				*static_cast<T**>( block ) = object;
@@ -158,7 +158,7 @@ namespace ext {
 			}
 			// one function as is, several as an overload
 			template<auto F, auto... G> constexpr lua_CFunction function() { if constexpr ( sizeof...(G) == 0 ) return &bind<F>; else return &overload<F, G...>; }
-			// a function into a table Sol made (the engine's global tables: entities, io, settings...)
+			// a function into a table Sol created (the engine's global tables: entities, io, settings...)
 			template<auto... F> void set( const sol::table& table, const char* name ) {
 				lua_State* L = table.lua_state();
 				table.push();
@@ -166,7 +166,7 @@ namespace ext {
 				lua_setfield( L, -2, name );
 				lua_pop( L, 1 );
 			}
-			// T default made (Sol gave a type registered without constructors a `new` doing this)
+			// T default-constructed (Sol gave a type registered without constructors a `new` doing this)
 			template<typename T> T make() { return T{}; }
 			// a class table called: argument 1 is the table
 			template<auto... F> int construct( lua_State* L ) { lua_remove( L, 1 ); return overload<F...>( L ); }

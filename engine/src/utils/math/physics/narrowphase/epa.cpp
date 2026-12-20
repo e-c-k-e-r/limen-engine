@@ -40,7 +40,7 @@ pod::Face impl::makeFace( const pod::SupportPoint& a, const pod::SupportPoint& b
 		return face;
 	}
 	face.normal = cross / std::sqrt( crossLength2 );
-	// outward is away from a point inside the polytope, not from the origin: with the origin on the face's plane the distance is 0 and the sign says nothing
+	// outward is away from a point inside the polytope, not from the origin: with the origin on the face's plane the distance is 0 and the sign means nothing
 	if ( uf::vector::dot( face.normal, a.p - interior ) < 0 ) {
 		std::swap( face.b, face.c );
 		face.normal = -face.normal;
@@ -424,7 +424,7 @@ void impl::expandPolytope( uf::stl::vector<pod::Face>& faces, const pod::Support
 
 pod::Contact impl::epa( const pod::PhysicsBody& a, const pod::PhysicsBody& b, const pod::Simplex& simplex, uint32_t maxIterations ) {
 	// EPA can't start from a flat or collinear simplex (touching shapes), and must not take the engine down
-	// an invalid point is the contact that says so, which generateClippingManifold() treats as no contact
+	// an invalid point marks the contact invalid, which generateClippingManifold() treats as no contact
 	pod::Contact failed{};
 	failed.point = { NAN, NAN, NAN };
 	if ( !impl::isValidSimplex(simplex) ) return failed;

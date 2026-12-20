@@ -107,7 +107,7 @@ TEST(Lighting_FarLightsAreDirectionsAtTheCentre, {
 	EXPECT_NEAR( lighting.at( { 3, 0, 0 }, { 0, -1, 0 } ).x, 0.0f, 1.0e-6f );
 })
 
-// a shadow map's light reaches a vertex as much as the map says, the other lights whatever it says; folded into the cube, none is shadowed
+// a shadow map's light reaches a vertex as much as the map lets it, the other lights unshadowed; folded into the cube, none is shadowed
 TEST(Lighting_AShadowMapTakesOnlyItsLightsShare, {
 	pod::Light sun = pointLight( {}, 1.0f, 4 ); sun.direction = { 0, -1, 0 };
 	const pod::Light lights[2] = { sun, pointLight( { 0, 2, 0 }, 1.0f ) };

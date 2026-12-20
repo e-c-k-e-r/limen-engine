@@ -9,8 +9,8 @@
 
 namespace uf { namespace record { class Writer; class Reader; } }
 
-// a sound of a place, played by its entity's emitter as it is told (Source's ambient_generic; Dark's ambients and sound traps): its SoundRef, looped (or as its
-// file or schema says), where it is or everywhere. One that loops is on or off, and what plays is played again from its record; one that does not is played
+// a sound of a place, played by its entity's emitter as it is told (Source's ambient_generic; Dark's ambients and sound traps): its SoundRef, looped (or per its
+// file or schema), where it is or everywhere. One that loops is on or off, and what plays is played again from its record; one that does not is played
 // once each time it is told to. It does not tick: a fade is a step it sends itself each tenth of a second
 namespace ext {
 	namespace AmbientSoundBehavior {
@@ -21,7 +21,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_METADATA(
 			uf::stl::string sound; // a SoundRef: a file, script:, schema:, tags:
 			bool on = true; // sounding from the start
-			Loop loop = Loop::AUTO; // auto: as its file (a wave's loop points) or its schema says
+			Loop loop = Loop::AUTO; // auto: per its file (a wave's loop points) or its schema
 			bool spatial = true; // heard from where it is (else everywhere)
 			float volume = 1.0f;
 			float radius = 0.0f; // how far it is heard, metres (0: as it resolves, else its emitter's)
@@ -32,8 +32,8 @@ namespace ext {
 			// what it is doing (not properties)
 			struct {
 				bool on = false; // sounding, or to sound as its scene starts (one that loops)
-				bool restored = false; // (said by its record)
-				float volume = 1.0f, pitch = 1.0f; // what Volume and Pitch made them
+				bool restored = false; // (from its record)
+				float volume = 1.0f, pitch = 1.0f; // as Volume and Pitch set them
 				uf::stl::string file; // what plays
 				float gain = 1.0f; // a fade's share of its volume
 				float from = 1.0f, to = 1.0f; // a fade's
@@ -51,7 +51,7 @@ namespace ext {
 		void stop( uf::Object& );
 		// on or off as something it goes with is (a LightControl's hum): what loops starts or stops, what does not is left
 		void set( uf::Object&, bool on );
-		// whether it loops, as it says or what it resolves to says
+		// whether it loops: its own setting, else what it resolves to
 		bool loops( uf::Object& );
 	}
 }

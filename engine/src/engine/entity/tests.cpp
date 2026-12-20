@@ -71,7 +71,7 @@ namespace {
 		b.destroy = []( uf::Object& self ){ ++::destroys; ::destroyedUid = self.getUid(); };
 		return b;
 	}
-	uf::Object& made() {
+	uf::Object& countedObject() {
 		auto& e = uf::instantiator::instantiate<uf::Object>();
 		e.setUid();
 		e.addBehavior( ::counting() ); // after ObjectBehavior's
@@ -80,15 +80,15 @@ namespace {
 }
 TEST(Entity_ATakenOutEntityIsFreedTheFrameAfter, {
 	::destroys = 0;
-	auto& a = ::made();
+	auto& a = ::countedObject();
 	a.queueDeletion();
 	uf::instantiator::collect();
 	EXPECT_EQ( ::destroys, 0 );
 	uf::instantiator::collect();
 	EXPECT_EQ( ::destroys, 1 );
 	// everything (the engine's end): what is held and what was just taken out
-	auto& b = ::made();
-	auto& c = ::made();
+	auto& b = ::countedObject();
+	auto& c = ::countedObject();
 	b.queueDeletion();
 	uf::instantiator::collect();
 	c.queueDeletion();
@@ -99,7 +99,7 @@ TEST(Entity_ATakenOutEntityIsFreedTheFrameAfter, {
 
 // gone to a lookup when taken out, its uid kept for every behavior's destroy (the first one's used to unset it for the rest)
 TEST(Entity_ATakenOutEntityIsNotFoundButKeepsItsUid, {
-	auto& a = ::made();
+	auto& a = ::countedObject();
 	const auto uid = a.getUid();
 	a.queueDeletion();
 	EXPECT_TRUE( uf::Entity::find( uid ) == NULL );
@@ -114,8 +114,8 @@ TEST(Entity_ATakenOutEntityIsNotFoundButKeepsItsUid, {
 // one freed with what is under it still there (not taken out first): that is taken out too, not destroyed and never freed
 TEST(Entity_WhatIsUnderOneFreedIsTakenOutToo, {
 	::destroys = 0;
-	auto& a = ::made();
-	auto& b = ::made();
+	auto& a = ::countedObject();
+	auto& b = ::countedObject();
 	a.addChild( b );
 	const auto uid = b.getUid();
 	uf::instantiator::free( &a );

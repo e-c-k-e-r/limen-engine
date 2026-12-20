@@ -4,7 +4,7 @@
 #include <uf/ext/opengl/rendermodes/deferred.h>
 #include <mutex>
 
-// a scene's view: its deferred render mode (registered as "", which is what the rest of the renderer looks it up by), made and given back here
+// a scene's view: its deferred render mode (registered as "", which is what the rest of the renderer looks it up by), created and given back here
 namespace {
 	std::mutex viewsMutex;
 	// GL samples no cube map: the sky box's faces are six quads round the eye, drawn first (the render mode's underlay) with the camera's turn and no depth
@@ -43,7 +43,7 @@ namespace {
 			{ { 0, 0, 1 }, { 1, 0, 0 }, { 0, -1, 0 } }, { { 0, 0, -1 }, { -1, 0, 0 }, { 0, -1, 0 } },
 		};
 		ext::opengl::Texture::Descriptor faces[6];
-		auto* sky = new Sky(); // (value-initialized: the command buffer's mutex pointer is made only when it starts null)
+		auto* sky = new Sky(); // (value-initialized: the command buffer's mutex pointer is created only when it starts null)
 		for ( uint32_t i = 0; i < 6; ++i ) {
 			if ( !ext::opengl::textureOf( cube, i, faces[i] ) ) continue;
 			const uint32_t at = (uint32_t) sky->vertices.size();

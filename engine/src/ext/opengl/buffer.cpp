@@ -106,7 +106,7 @@ bool ext::opengl::Buffer::updateRanges( const void* data, GLsizeiptr length, con
 		return false;
 	}
 #endif
-	// a GPU buffer is remade with all of it: its store is as large as the last data, not the allocation
+	// a GPU buffer is reallocated with all of it: its store is as large as the last data, not the allocation
 	return update( data, length );
 }
 

@@ -25,7 +25,7 @@ namespace {
 		int32_t step = 127;
 	};
 
-	// after the data, where it loops (frames; a file without it was made before it was kept: it loops whole when it is asked to)
+	// after the data, where it loops (frames; older files lack it: they loop whole when asked to)
 	struct AdpLoop {
 		char tag[4]; // "LOOP"
 		uint32_t start;

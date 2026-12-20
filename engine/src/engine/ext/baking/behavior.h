@@ -43,7 +43,7 @@ namespace ext {
 			} initialized;
 			// when it starts: the scene's static lights are there (at least one, none came or went for `settle` seconds) and their shadow maps were drawn, `wait` seconds at most
 			struct {
-				double at = 0; // (2 s after it was made, at the soonest)
+				double at = 0; // (2 s after it was created, at the soonest)
 				double changed = 0;
 				size_t lights = SIZE_MAX;
 				float settle = 1.0f;
@@ -52,7 +52,7 @@ namespace ext {
 			} start;
 			bool cull = false;
 
-			void loaded(); // what its values make of it once they are read (its description's, as it is made)
+			void loaded(); // derived state once its values are read (its description's, as it starts)
 			static const uf::property::Table& properties();
 			static const uf::property::Table& ofGraph(); // a graph's: its description's `graph.baking`
 		);

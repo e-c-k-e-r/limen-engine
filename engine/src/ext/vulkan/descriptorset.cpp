@@ -18,12 +18,12 @@ VkDescriptorSet ext::vulkan::sharedSetOf( VkDescriptorSetLayout layout ) {
 	return VK_NULL_HANDLE;
 }
 namespace {
-	// (a shader's binding: whether what is wrong with it is said yet)
-	bool firstSaid( const ext::vulkan::Shader& shader, uint32_t set, uint32_t binding ) {
+	// (a shader's binding: true the first time its error is reported, so each is logged once)
+	bool firstReport( const ext::vulkan::Shader& shader, uint32_t set, uint32_t binding ) {
 		static std::mutex mutex;
-		static uf::stl::unordered_set<uf::stl::string> said;
+		static uf::stl::unordered_set<uf::stl::string> reported;
 		std::lock_guard<std::mutex> lock( mutex );
-		return said.emplace( FMT_FORMAT( "{}:{}:{}", shader.filename, set, binding ) ).second;
+		return reported.emplace( FMT_FORMAT( "{}:{}:{}", shader.filename, set, binding ) ).second;
 	}
 	// the definition of a shader's binding (its variable's name, what it is given by)
 	const ext::vulkan::Shader::Metadata::Definition* definitionAt( const uf::stl::unordered_map<uf::stl::string, ext::vulkan::Shader::Metadata::Definition>& definitions, uint32_t set, uint32_t binding ) {
@@ -46,8 +46,8 @@ namespace {
 		return ( bracket == uf::stl::string::npos ? alias.name : alias.name.substr( 0, bracket ) ) == ext::vulkan::attachmentOf( variable );
 	}
 	// the images a shader's image binding is given, by the name of its variable, into `out` (where they begin is returned): the attachments aliased for it, its own
-	// images for it, its material's for it (an array's elements in that order), the rest (and one not made yet) the empty image of its kind; none for it, or one of
-	// another kind: said once
+	// images for it, its material's for it (an array's elements in that order), the rest (and one not created yet) the empty image of its kind; none for it, or one of
+	// another kind: logged once
 	size_t imagesOf( const ext::vulkan::Shader& shader, const ext::vulkan::Graphic& graphic, const uf::stl::vector<::Image>& attached, uint32_t set, const VkDescriptorSetLayoutBinding& layout, uf::stl::vector<VkDescriptorImageInfo>& out ) {
 		const auto* definition = ::definitionAt( shader.metadata.definitions.textures, set, layout.binding );
 		const uf::stl::string variable = definition ? definition->variable : "";
@@ -58,7 +58,7 @@ namespace {
 		const auto take = [&]( const VkDescriptorImageInfo& info, VkImageViewType type ) {
 			++named;
 			if ( !sampler && ::knownKind( wanted ) && ::kindOf( type ) != ::kindOf( wanted ) ) { ++otherKind; return; }
-			// (one not made yet: the empty one of its kind)
+			// (one not created yet: the empty one of its kind)
 			if ( out.size() - first < layout.descriptorCount ) out.emplace_back( info.imageView || sampler ? info : ::emptyOf( wanted ) );
 		};
 		if ( definition ) {
@@ -67,7 +67,7 @@ namespace {
 			for ( const auto& own : shader.textures ) if ( own.variable == variable ) take( own.texture.descriptor, own.texture.viewType );
 			for ( const auto& material : graphic.material.textures ) if ( material.variable == variable ) take( material.texture.descriptor, material.texture.viewType );
 		}
-		if ( ( named == 0 || otherKind > 0 ) && ::firstSaid( shader, set, layout.binding ) ) {
+		if ( ( named == 0 || otherKind > 0 ) && ::firstReport( shader, set, layout.binding ) ) {
 			if ( named == 0 ) { UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given no image: none is aliased for it or named after it", shader.filename, layout.binding, set, variable.empty() ? "no variable" : variable ); }
 			else { UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given an image of another kind", shader.filename, layout.binding, set, variable ); }
 		}
@@ -75,7 +75,7 @@ namespace {
 		return first;
 	}
 	// the buffer a shader's binding is given, by the name of its variable: the one aliased by that name (its render mode's buffer of that name if it has one, else the
-	// one given), else the shader's own uniform of it, else the graphic's buffer of that name; none: NULL, said once
+	// one given), else the shader's own uniform of it, else the graphic's buffer of that name; none: NULL, logged once
 	const ext::vulkan::Buffer* bufferOf( const ext::vulkan::Shader& shader, const ext::vulkan::RenderMode& renderMode, const ext::vulkan::Graphic& graphic, uint32_t set, uint32_t binding ) {
 		const auto* definition = ::definitionAt( shader.metadata.definitions.uniforms, set, binding );
 		const bool uniform = definition != NULL;
@@ -87,14 +87,14 @@ namespace {
 				const ext::vulkan::RenderMode& mode = alias.renderMode ? *alias.renderMode : renderMode;
 				return mode.hasBuffer( name ) ? &mode.getBuffer( name ) : &alias.fallback;
 			}
-			// (its own are made in the order of the uniforms' indices)
+			// (its own are created in the order of the uniforms' indices)
 			if ( uniform ) for ( size_t i = 0, uniforms = 0; i < shader.buffers.size(); ++i ) {
 				if ( !( shader.buffers[i].usage & ext::vulkan::enums::Buffer::UNIFORM ) ) continue;
 				if ( uniforms++ == definition->index ) return &shader.buffers[i];
 			}
 			if ( auto it = graphic.metadata.buffers.find( name ); it != graphic.metadata.buffers.end() && it->second < graphic.buffers.size() ) return &graphic.buffers[it->second];
 		}
-		if ( ::firstSaid( shader, set, binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given no buffer: none is aliased by its name", shader.filename, binding, set, name.empty() ? "no variable" : name );
+		if ( ::firstReport( shader, set, binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given no buffer: none is aliased by its name", shader.filename, binding, set, name.empty() ? "no variable" : name );
 		return NULL;
 	}
 }
@@ -317,7 +317,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 					case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT: {
 						const auto* definition = ::definitionAt( shader->metadata.definitions.textures, setIndex, layout.binding );
 						if ( !definition || definition->index + layout.descriptorCount > infos.input.size() ) {
-							if ( ::firstSaid( *shader, setIndex, layout.binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} reads an input the subpass does not have", shader->filename, layout.binding, setIndex );
+							if ( ::firstReport( *shader, setIndex, layout.binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} reads an input the subpass does not have", shader->filename, layout.binding, setIndex );
 							break;
 						}
 						if ( shouldWrite ) writeDescriptorSets.emplace_back(ext::vulkan::initializers::writeDescriptorSet(
@@ -328,7 +328,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 							layout.descriptorCount
 						));
 					} break;
-					// the buffer its variable names (one not made yet, a scene's before it is there: zeros)
+					// the buffer its variable names (one not created yet, a scene's before it is there: zeros)
 					case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
 					case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
 					case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
@@ -336,7 +336,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 						const bool uniform = layout.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER || layout.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 						const Buffer* buffer = ::bufferOf( *shader, renderMode, graphic, setIndex, layout.binding );
 						if ( buffer && buffer->buffer && !( buffer->usage & ( uniform ? ext::vulkan::enums::Buffer::UNIFORM : ext::vulkan::enums::Buffer::STORAGE ) ) ) {
-							if ( ::firstSaid( *shader, setIndex, layout.binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} is a {} buffer, and what is aliased by its name is not", shader->filename, layout.binding, setIndex, uniform ? "uniform" : "storage" );
+							if ( ::firstReport( *shader, setIndex, layout.binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} is a {} buffer, and what is aliased by its name is not", shader->filename, layout.binding, setIndex, uniform ? "uniform" : "storage" );
 							buffer = NULL;
 						}
 						if ( !buffer || !buffer->buffer ) buffer = &Buffer::empty;

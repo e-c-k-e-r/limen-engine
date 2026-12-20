@@ -2,7 +2,7 @@
 #include <uf/ext/json/json.h>
 #include <uf/utils/tests/tests.h>
 
-// what is not what its encoding says is read as nothing, said, not an abort (the engine is built without exceptions: one thrown could not be caught)
+// input that is not its encoding reads as nothing and is logged, not an abort (the engine is built without exceptions: one thrown could not be caught)
 TEST(Json_WhatIsNotJsonIsReadAsNothing, {
 	ext::json::Value json;
 	ext::json::decode( json, uf::stl::string( R"({ "a": 1, )" ) );

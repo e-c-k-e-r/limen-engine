@@ -26,7 +26,7 @@ void uf::text::drawWorld( const World& text ) {
 }
 
 void uf::text::drawWorlds( float dt ) {
-	if ( uf::scene::scenes.empty() || ( ::texts.empty() && !::atlas ) ) { ::texts.clear(); return; } // (the atlas is made with the first text)
+	if ( uf::scene::scenes.empty() || ( ::texts.empty() && !::atlas ) ) { ::texts.clear(); return; } // (the atlas is created with the first text)
 	auto& scene = uf::scene::getCurrentScene();
 	auto& camera = scene.getCamera( scene.getController() );
 	const auto eye = uf::transform::flatten( camera.getTransform() ).position;

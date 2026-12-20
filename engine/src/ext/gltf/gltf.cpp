@@ -125,15 +125,25 @@ namespace {
 		// its extras (Blender's custom properties) are its description: an entity file's keys (`id`, `behaviors`, `imports`, `assets`), a region's,
 		// the rest its properties (`physics`, `light`...)
 		if ( node.extras.IsObject() ) uf::graph::describeKeys( graph, nodeIndex, ::jsonOf( node.extras ) );
-		// its light (KHR_lights_punctual), a point light as it has always been read
+		// its light (KHR_lights_punctual): a spot's cone in degrees from its axis (glTF's are radians), a sun without a range (glTF's range is for points and spots)
 		if ( 0 <= node.light && node.light < (int) model.lights.size() ) {
 			const auto& l = model.lights[node.light];
 			if ( graph.importer.print.lights ) UF_MSG_DEBUG_IN(Asset, "Light: {}", l.name );
+			constexpr int32_t POINT = 1, SPOT = 2, DIRECTIONAL = 4;
+			constexpr double DEGREES = 180.0 / 3.14159265358979323846;
+			const int32_t type = l.type == "spot" ? SPOT : l.type == "directional" ? DIRECTIONAL : POINT;
 			auto& builder = uf::graph::builderOf( graph, nodeIndex ).prefab( "/light.json" );
-			builder.set( "light.type", (int32_t) 1 );
+			builder.set( "light.type", type );
 			builder.set( "light.color", l.color.size() >= 3 ? pod::Vector3f{ (float) l.color[0], (float) l.color[1], (float) l.color[2] } : pod::Vector3f{ 1, 1, 1 } );
 			builder.set( "light.power", (float) l.intensity );
-			if ( l.range > 0.0 ) builder.set( "light.range", (float) l.range );
+			if ( type != DIRECTIONAL && l.range > 0.0 ) builder.set( "light.range", (float) l.range );
+			if ( type == SPOT ) {
+				const float outer = (float) ( l.spot.outerConeAngle * DEGREES );
+				builder.set( "light.cone.outer", outer );
+				builder.set( "light.cone.inner", std::min( (float) ( l.spot.innerConeAngle * DEGREES ), outer ) );
+			}
+			// glTF's lights face -z, the engine's +z: turned half about y, only where the node carries nothing else that would turn with it
+			if ( type != POINT && node.mesh < 0 && node.children.empty() ) builder.orientation( uf::quaternion::multiply( transform.orientation, pod::Quaternion<>{ 0, 1, 0, 0 } ) );
 		}
 		return nodeIndex;
 	}

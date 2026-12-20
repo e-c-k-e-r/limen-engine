@@ -29,7 +29,7 @@ namespace ext {
 
 			bool fixed = false;
 
-			// its camera as it is made: where it is on it, and its lens
+			// its camera as it is created: where it is on it, and its lens
 			struct {
 				pod::Vector3f position = {};
 				pod::Vector3f scale = { 1, 1, 1 };

@@ -18,7 +18,7 @@
 	#define FFX_SDK_3 3
 	#define FFX_SDK_3_1 31
 
-	#undef UF_USE_FFX_SDK // (the makefile only says there is an SDK, which one is picked here)
+	#undef UF_USE_FFX_SDK // (the makefile only flags that there is an SDK, which one is picked here)
 	#define UF_USE_FFX_SDK FFX_SDK_3_1
 	#define UF_USE_FFX_SDR_FRAME_INTERP 1
 

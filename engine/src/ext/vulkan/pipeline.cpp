@@ -10,7 +10,7 @@ uf::stl::unordered_map<size_t, ext::vulkan::Pipeline> ext::vulkan::Pipeline::pip
 namespace {
 	// guards Pipeline::pipelines, held across vkCreate*Pipelines, rare
 	std::mutex sharedPipelineMutex;
-	// a lock per shared pipeline, made on demand: the compile takes seconds so only same-pipeline waiters block
+	// a lock per shared pipeline, created on demand: the compile takes seconds so only same-pipeline waiters block
 	uf::stl::unordered_map<size_t, std::mutex> sharedPipelineEntryMutexes;
 
 	size_t sharedPipelineKey( const ext::vulkan::Graphic& graphic, const ext::vulkan::GraphicDescriptor& d ) {
@@ -128,7 +128,7 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 			auto& bindings = pipelineBindingsBySet[set];
 			auto& bindingFlags = pipelineBindingFlagsBySet[set];
 
-			// a shared set's layout, not one made of its shaders: the scene's texture table (cube maps at 0, 2D images at 1), a bake's
+			// a shared set's layout, not one built from its shaders: the scene's texture table (cube maps at 0, 2D images at 1), a bake's
 			if ( !bindings.empty() ) if ( VkDescriptorSetLayout shared = ext::vulkan::sharedSetLayout( set ) ) {
 				if ( set == ext::vulkan::TEXTURE_SET ) for ( auto& binding : bindings ) UF_ASSERT_MSG( binding.binding == ext::vulkan::TextureTable::BINDING_CUBEMAPS || binding.binding == ext::vulkan::TextureTable::BINDING_TEXTURES, "set {} is the scene's textures: binding {} is not one of theirs", set, binding.binding );
 				descriptorSetLayouts[set] = shared;

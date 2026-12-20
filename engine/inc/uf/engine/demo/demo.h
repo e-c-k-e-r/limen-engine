@@ -7,7 +7,7 @@
 #include <uf/utils/math/quaternion.h>
 #include <uf/ext/json/json.h>
 
-// demo: a recorded or hand made `camera` track plus `input` and `entities`, played by the same code
+// demo: a recorded or handwritten `camera` track plus `input` and `entities`, played by the same code
 // see `demo` console command for usage
 namespace pod {
 	struct DemoPose {

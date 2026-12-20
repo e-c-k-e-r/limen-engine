@@ -193,7 +193,7 @@ void ext::opengl::drawableGraphics( uf::stl::vector<ext::opengl::Graphic*>& out,
 		out.emplace_back( &d->graphic );
 	}
 }
-// each tick: rebind to remade scene arrays and changed images, destroy the buried; all: every one (shutdown)
+// each tick: rebind to reallocated scene arrays and changed images, destroy the buried; all: every one (shutdown)
 void ext::opengl::tickDrawables( bool all ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	// each scene asked once a tick, not per drawable: each ask takes the scenes' lock, which was most of the Dreamcast's renderer tick

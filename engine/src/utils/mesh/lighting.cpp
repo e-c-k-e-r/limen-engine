@@ -64,7 +64,7 @@ void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod:
 	scale = sx > 0.0f ? sx : 1.0f;
 	scale2 = scale * scale;
 	this->radius = radius;
-	this->center = center; // (made its object's below, when a light is chosen)
+	this->center = center; // (moved into its object's space below, when a light is chosen)
 	// the strongest at the draw, kept in order
 	constexpr size_t MOST = 8;
 	most = std::min( most, MOST );

@@ -219,7 +219,7 @@ namespace pod {
 		float accumulatedPseudoImpulse = 0.0f;
 		float approach = 0.0f;
 		float restitutionVelocity = 0.0f;
-		// what the velocity iterations take as given (nothing moves while they run), made once a step by impl::prepareFriction:
+		// what the velocity iterations take as given (nothing moves while they run), computed once a step by impl::prepareFriction:
 		// the offsets from the bodies' centres, the inverse effective masses along the normal and the tangents, the friction coefficients
 		pod::Vector3f rA = {}, rB = {};
 		float inverseMassNormal = 0.0f, inverseMassTangent = 0.0f, inverseMassTangent2 = 0.0f;
@@ -528,7 +528,7 @@ namespace pod {
 			pod::Vector3f velocity = {}, angularVelocity = {};
 			pod::Vector3f ownVelocity = {}, ownAngularVelocity = {};
 		} moved;
-		// the world inverse inertia and the centre while an island's velocities are solved (neither moves then), made once
+		// the world inverse inertia and the centre while an island's velocities are solved (neither moves then), computed once
 		// for the island instead of for each contact and iteration (impl::solveIsland); a dynamic body is in one island
 		struct Solving {
 			bool valid = false;

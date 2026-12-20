@@ -121,7 +121,7 @@ TEST(Nav_APortalNarrowerThanTheBodyIsItsMiddle, {
 })
 
 namespace {
-	// a mesh made of `floors` over a rectangle (x, z from 0 to `size`), the one pass
+	// a mesh built from `floors` over a rectangle (x, z from 0 to `size`), the one pass
 	uf::nav::Mesh built( float size, const uf::nav::Builder::Floors& floors, const uf::nav::Builder::Blocked& blocked, const uf::stl::vector<pod::Vector3f>& seeds = {}, double budget = 1.0e9, size_t* calls = NULL ) {
 		uf::nav::Builder builder( 0, 0, size, size );
 		size_t n = 0;
@@ -141,7 +141,7 @@ TEST(NavBuilder_AFlatFloorIsOneRectangle, {
 	EXPECT_NEAR( mesh.areas[0].z0, 0.0f, 1.0e-4f ); EXPECT_NEAR( mesh.areas[0].z1, 10.0f, 1.0e-4f );
 })
 
-TEST(NavBuilder_ARectangleIsOfOnePlaceWhereTheWorldSaysWhereItsPlacesAre, {
+TEST(NavBuilder_ARectangleIsOfOnePlaceWhereTheWorldGivesItsPlaces, {
 	uf::nav::Builder builder( 0, 0, 10, 10 );
 	while ( !builder.advance( flatFloor, NULL, 1.0e9 ) ) {}
 	uf::nav::Mesh mesh;
@@ -217,7 +217,7 @@ TEST(Nav_AMeshIsTheSameOnceItIsPackedAndUnpacked, {
 	EXPECT_NEAR( a.length, b.length, 1.0e-5f );
 })
 
-TEST(Nav_BytesThatAreNotAMeshAreSaidSoAndLeaveNothing, {
+TEST(Nav_BytesThatAreNotAMeshAreRejectedAndLeaveNothing, {
 	uf::nav::Mesh mesh; mesh.add( rect( 1, 0, 0, 4, 4 ) ); mesh.finish();
 	auto bytes = uf::nav::pack( mesh );
 	uf::nav::Mesh out; uf::stl::string error;

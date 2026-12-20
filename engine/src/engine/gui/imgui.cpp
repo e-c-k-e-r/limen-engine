@@ -13,7 +13,7 @@
 
 struct uf::gui::Imgui::State {
 	ImGuiContext* context = NULL;
-	float scale = 0.0f; // the Gui scale its style's sizes were made at
+	float scale = 0.0f; // the Gui scale its style's sizes were scaled to
 	bool blurred = false; // the keyboard was taken from it: its field let go next frame
 };
 

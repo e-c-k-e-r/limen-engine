@@ -39,7 +39,7 @@ namespace {
 				const uint32_t instanceID = command.instanceID + o;
 				if ( instanceID >= instanceCount || instances[instanceID].jointID < 0 ) continue;
 				auto& out = graphic.skinned[instanceID];
-				// (made, or made bigger: its draws are recorded again, to point at it)
+				// (created, or grown: its draws are recorded again, to point at it)
 				if ( out.size() < inputs.vertex.count ) { out.resize( inputs.vertex.count ); ext::opengl::states::rebuild = true; }
 				skin.apply( d, command, joints, jointCount, (size_t) instances[instanceID].jointID, out.data(), out.size() );
 			}

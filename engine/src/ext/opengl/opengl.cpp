@@ -234,7 +234,7 @@ void ext::opengl::setCurrentRenderMode( ext::opengl::RenderMode* renderMode, uf:
 }
 
 void ext::opengl::initialize() {
-	if ( ext::opengl::renderModes.empty() ) ext::opengl::renderModes.emplace_back( new ext::opengl::BaseRenderMode ); // (the swapchain's: made again after a restart, destroy took it)
+	if ( ext::opengl::renderModes.empty() ) ext::opengl::renderModes.emplace_back( new ext::opengl::BaseRenderMode ); // (the swapchain's: recreated after a restart, destroy took it)
 	device.window = uf::renderer::window;
 	device.initialize();
 	ext::opengl::CommandBuffer::forgetState();
@@ -306,19 +306,19 @@ void ext::opengl::tick(){
 	}
 
 	{ UF_PROFILE_ZONE("gl new graphics");
-		uf::stl::vector<ext::opengl::Graphic*> made;
-		ext::opengl::immediateGraphics( made, false );
-		for ( auto* graphic : made ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
+		uf::stl::vector<ext::opengl::Graphic*> graphics;
+		ext::opengl::immediateGraphics( graphics, false );
+		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
 	}
 	{
 		// the graph's drawables, the backend's: as the entities' graphics
-		uf::stl::vector<ext::opengl::Graphic*> made;
-		ext::opengl::drawableGraphics( made, false );
-		for ( auto* graphic : made ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
+		uf::stl::vector<ext::opengl::Graphic*> graphics;
+		ext::opengl::drawableGraphics( graphics, false );
+		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
 	#if UF_USE_OPENGL_FIXED_FUNCTION
-		made.clear();
-		ext::opengl::drawableGraphics( made, true );
-		for ( auto* graphic : made ) for ( const auto& shader : graphic->material.shaders ) if ( shader.module ) { UF_PROFILE_ZONE("gl cpu shader"); shader.execute( *graphic ); }
+		graphics.clear();
+		ext::opengl::drawableGraphics( graphics, true );
+		for ( auto* graphic : graphics ) for ( const auto& shader : graphic->material.shaders ) if ( shader.module ) { UF_PROFILE_ZONE("gl cpu shader"); shader.execute( *graphic ); }
 	#endif
 	}
 
@@ -672,7 +672,7 @@ namespace {
 		.name = "opengl",
 		.configure = configure,
 		.initialize = []{ ext::opengl::initialize(); ext::opengl::initializeOverlay(); },
-		.tick = []{ { UF_PROFILE_ZONE("gl drawables tick"); ext::opengl::tickDrawables(); ext::opengl::tickImmediates(); } ext::opengl::tick(); { UF_PROFILE_ZONE("gl views tick"); ext::opengl::tickViews(); } }, // (drawables bound again to arrays the engine's tick made bigger before anything is recorded)
+		.tick = []{ { UF_PROFILE_ZONE("gl drawables tick"); ext::opengl::tickDrawables(); ext::opengl::tickImmediates(); } ext::opengl::tick(); { UF_PROFILE_ZONE("gl views tick"); ext::opengl::tickViews(); } }, // (drawables rebound to arrays the engine's tick grew, before anything is recorded)
 		.render = ext::opengl::render,
 		.synchronize = ext::opengl::synchronize,
 		.flush = []{},

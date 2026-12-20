@@ -181,7 +181,7 @@ void uf::Mesh::updateDescriptor() {
 		buffer_state[i].size = buffers[i].size();
 	}
 }
-// what is cached of its layout let go and made again (its views keep their attributes' descriptors: a change of them is not only of where they are)
+// what is cached of its layout dropped and rebuilt (its views keep their attributes' descriptors: a change of them is not only of where they are)
 void uf::Mesh::relayout() {
 	buffer_views.clear();
 	buffer_state.clear();
@@ -348,7 +348,7 @@ const uf::renderer::AttributeDescriptor::Quantization* uf::renderer::AttributeDe
 	return same.emplace_back( new Quantization( q ) );
 }
 namespace {
-	// an attribute's buffer made of `bytes`, its own (one it shared is left to the others), read tightly from its start
+	// an attribute's buffer set to `bytes`, its own (one it shared is left to the others), read tightly from its start
 	void replaceBuffer( uf::Mesh& mesh, uf::Mesh::Attribute& attribute, uf::Mesh::buffer_t&& bytes ) {
 		bool shared = false;
 		for ( const auto& other : mesh.vertex.attributes ) if ( &other != &attribute && other.buffer == attribute.buffer ) shared = true;

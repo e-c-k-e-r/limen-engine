@@ -442,14 +442,14 @@ bool ext::meshopt::stripify( uf::Mesh& mesh ) {
 	const uint32_t restart = (uint32_t) uf::mesh::restartOf( size );
 
 	// each draw's: its triangles in the order that makes the strips long, then strung together, every strip at an even place from where the draw's start
-	// (one more end before one that would not be), so a triangle's place says how it turns
-	struct Made { uint32_t first = 0, count = 0; };
-	uf::stl::vector<Made> made( views.size() );
+	// (one more end before one that would not be), so a triangle's place tells how it turns
+	struct Range { uint32_t first = 0, count = 0; };
+	uf::stl::vector<Range> ranges( views.size() );
 	uf::stl::vector<uint32_t> outIndices;
 	for ( size_t viewIdx = 0; viewIdx < views.size(); ++viewIdx ) {
 		const auto& view = views[viewIdx];
 		const size_t count = view.index.count - view.index.count % 3;
-		made[viewIdx].first = (uint32_t) outIndices.size();
+		ranges[viewIdx].first = (uint32_t) outIndices.size();
 		if ( count == 0 ) continue;
 
 		uf::stl::vector<Index> list( count ), ordered( count );
@@ -476,22 +476,22 @@ bool ext::meshopt::stripify( uf::Mesh& mesh ) {
 			}
 			start = end + 1;
 		}
-		made[viewIdx].count = (uint32_t) ( outIndices.size() - first );
+		ranges[viewIdx].count = (uint32_t) ( outIndices.size() - first );
 	}
 
 	pod::DrawCommand* drawCommands = mesh.indirect.count > 0 ? (pod::DrawCommand*) mesh.getBuffer(mesh.indirect).data() : nullptr;
 	for ( size_t viewIdx = 0; drawCommands && viewIdx < views.size(); ++viewIdx ) {
 		if ( views[viewIdx].indirectIndex < 0 ) continue;
 		auto& command = drawCommands[views[viewIdx].indirectIndex];
-		command.indexID = made[viewIdx].first;
-		command.indices = made[viewIdx].count;
+		command.indexID = ranges[viewIdx].first;
+		command.indices = ranges[viewIdx].count;
 	}
 	mesh.index.count = outIndices.size();
 	mesh.resizeIndices( mesh.index.count );
 	uint8_t* dstIdx = mesh.getBuffer(mesh.index).data();
 	for ( size_t i = 0; i < outIndices.size(); ++i ) writeIndex( dstIdx, i, size, outIndices[i] );
 	mesh.topology = uf::mesh::Topology::STRIP;
-	mesh.buffer_views.clear(); // (made again: a mesh without draw commands keeps its one view as it was otherwise)
+	mesh.buffer_views.clear(); // (rebuilt: a mesh without draw commands would otherwise keep its one view as it was)
 	mesh.updateDescriptor();
 	return true;
 }

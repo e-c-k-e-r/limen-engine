@@ -75,7 +75,7 @@ uf::stl::vector<uf::stl::string> uf::gui::Label::lines( float width ) const {
 }
 pod::Vector2f uf::gui::Label::measure( float width ) const {
 	const auto st = styled( uf::gui::skinOf( *this ) );
-	const float w0 = wrap ? width : 0.0f; // (unwrapped, the width says nothing)
+	const float w0 = wrap ? width : 0.0f; // (unwrapped, the width does not matter)
 	auto& m = measured;
 	if ( m.width == w0 && m.size == st.size && m.font == st.font && m.wrap == wrap && m.mono == st.mono && m.text == text ) return m.out;
 	const auto ls = lines( width );
@@ -611,7 +611,7 @@ void uf::gui::Image::draw( const Skin& skin, const pod::Vector4f& box, float alp
 	if ( fill != "stretch" && seen.x > 0.0f && seen.y > 0.0f && box.z > 0.0f && box.w > 0.0f ) {
 		const float boxAspect = box.z / box.w, aspect = seen.x / seen.y;
 		if ( fill == "contain" ) {
-			// all of it, as big as the box lets it be, where its pivot says in the box
+			// all of it, as big as the box lets it be, at its pivot in the box
 			const pod::Vector2f s = aspect > boxAspect ? pod::Vector2f{ box.z, box.z / aspect } : pod::Vector2f{ box.w * aspect, box.w };
 			to = { box.x + ( box.z - s.x ) * pivot.x, box.y + ( box.w - s.y ) * pivot.y, s.x, s.y };
 		} else if ( fill == "cover" ) {

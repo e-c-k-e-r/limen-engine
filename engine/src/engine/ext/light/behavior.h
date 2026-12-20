@@ -20,18 +20,18 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			pod::Vector3f color = {1,1,1};
-			pod::Vector2f radius = { 0.001f, 32.0f }; // its reach, the larger: `range`, else its planes when both are bounded (made by reached())
+			pod::Vector2f radius = { 0.001f, 32.0f }; // its reach, the larger: `range`, else its planes when both are bounded (set by reached())
 			pod::Vector2f planes = { 0.001f, 32.0f }; // its shadow camera's (`light.radius`, as the projection takes them: a far of 0 is at infinity)
 			float range = 0.0f; // how far it reaches (0: as its planes say)
 			float power = 0.0f;
 			float level = 1.0f; // what its power is lit at now (a switch's, a pattern's: a LightControl's), its power the authored one
 			float bias = 0.0f;
 			bool shadows = false;
-			bool cast = false; // (it casts shadows now: it says so, and its scene does)
+			bool cast = false; // (it casts shadows now: its `shadows` and its scene's both on)
 			int32_t type = 1; // 1 point, 2 spot, 4 directional
 			bool dynamic = false; // it moves: not baked, after the ones that stay (the scene's lights give it a negative type)
 			bool global = false;
-			float fov = 90.0f; // a spot's shadow map's, and its cone's unless that is said
+			float fov = 90.0f; // a spot's shadow map's, and its cone's unless that is set
 			pod::Vector2ui resolution = {}; // its shadow map's (none: the renderer's)
 			// spot cone in degrees from its axis: none past outer, whole within inner, `exponent` between
 			float coneOuter = 45.0f;
@@ -54,7 +54,7 @@ namespace ext {
 				uint64_t key = 0;
 				bool dirty = true;
 			} drawn;
-			// its shadow map, if it has one (made at its start when the scene and the renderer cast shadows; the backend's, see uf::renderer::Shadow): its views, size, and the rasterizer's depth bias
+			// its shadow map, if it has one (created at its start when the scene and the renderer cast shadows; the backend's, see uf::renderer::Shadow): its views, size, and the rasterizer's depth bias
 			struct {
 				bool enabled = false;
 				uint32_t views = 1;
@@ -76,7 +76,7 @@ namespace ext {
 		void updateViews( uf::Entity& light );
 		// a sun that stays, while a bake goes on: the world's box its map is of (the scene's shadow.world); else none (min over max)
 		pod::AABB bakesTheWorld( uf::Entity& light );
-		// whether the map of a light that is not drawn as it comes in range (its renderer mode: round robin, occlusion, once) is drawn this frame, its views made when it is
+		// whether the map of a light that is not drawn as it comes in range (its renderer mode: round robin, occlusion, once) is drawn this frame, its views updated when it is
 		bool scheduled( uf::Entity& light );
 		uf::stl::vector<size_t> chooseRedraws( const uf::stl::vector<ShadowCandidate>& candidates, size_t budget, uint64_t now, uint64_t starve );
 		// where a sun's cascades are for an eye, snapped to map texels: same key within a texel; with `world`, every one is of that box (a bake's, see the scene's shadow.world)

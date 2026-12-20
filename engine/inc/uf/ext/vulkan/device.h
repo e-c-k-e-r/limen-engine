@@ -49,7 +49,7 @@ namespace ext {
 				{ VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 100 }
 			};
 
-			// most of each type the layouts hold, a pool is made with room for several sets
+			// most of each type the layouts hold, a pool is created with room for several sets
 			uf::stl::unordered_map<VkDescriptorType, uint32_t> perSet;
 			static constexpr uint32_t SETS_PER_POOL_OF_LARGEST = 8;
 
@@ -64,7 +64,7 @@ namespace ext {
 		struct DescriptorLayoutCache {
 			uf::stl::unordered_map<uf::stl::string, VkDescriptorSetLayout> layouts;
 			VkDevice device = VK_NULL_HANDLE;
-			// the layout of these bindings (and their flags, one each), made if it is not
+			// the layout of these bindings (and their flags, one each), created if missing
 			VkDescriptorSetLayout get( DescriptorAllocator& allocator, const uf::stl::vector<VkDescriptorSetLayoutBinding>& bindings, const uf::stl::vector<VkDescriptorBindingFlags>& flags, bool updateAfterBind );
 			void destroy();
 			size_t size() const { return layouts.size(); }

@@ -207,7 +207,7 @@ TEST(RagdollJoint_TwistStopsAtItsLimit, {
 })
 TEST(RagdollJoint_PullsAnArmThatStartsPastItsLimitBackInside, {
 	auto saved = uf::physics::settings;
-	// made at rest, then turned 1.5 radians about z with its limit at 0.5: it has to come back
+	// built at rest, then turned 1.5 radians about z with its limit at 0.5: it has to come back
 	Arm arm( { -0.5f, 0, -0.5f }, { 0.5f, 0, 0.5f }, false );
 	const float start = 1.5f;
 	arm.b->transform->orientation = uf::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, start );
@@ -244,7 +244,7 @@ namespace {
 		return distance;
 	}
 }
-TEST(ColliderGroup_BodiesOfOneGroupCollideUnlessTheirGroupSaysNot, {
+TEST(ColliderGroup_BodiesOfOneGroupCollideUnlessOneIgnoresTheOther, {
 	auto saved = uf::physics::settings;
 	EXPECT_TRUE( separation( 1, 0, 1, 0 ) > 0.95f ); // pushed apart: 0.5 + 0.5
 	EXPECT_NEAR( separation( 1, 1ull << 1, 1, 1ull << 0 ), 0.8f, 0.01f );

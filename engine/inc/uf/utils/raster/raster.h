@@ -30,7 +30,7 @@ namespace uf {
 		};
 		inline float interpolate( const Fragment& f, float a, float b, float c ) { return f.b0 * a + f.b1 * b + f.b2 * c; }
 
-		// a triangle made ready to draw: its edges in fixed point (SUBPIXEL bits a pixel), wound clockwise on the screen
+		// a triangle set up to draw: its edges in fixed point (SUBPIXEL bits a pixel), wound clockwise on the screen
 		static constexpr int32_t SUBPIXEL = 8;
 		struct UF_API Triangle {
 			int64_t x[3], y[3]; // fixed point, clockwise

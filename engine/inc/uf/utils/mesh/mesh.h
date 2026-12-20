@@ -171,7 +171,7 @@ namespace pod {
 
 namespace uf {
 	namespace mesh {
-		// how a mesh's indices make its triangles: three each, or strips (a triangle at each index but a strip's last two, made of it and the two after it, every
+		// how a mesh's indices make its triangles: three each, or strips (a triangle at each index but a strip's last two, of it and the two after it, every
 		// other one turned; a strip starts at an even place, and an index of all ones ends one: so a triangle is found by its place alone)
 		enum class Topology : uint8_t { TRIANGLES, STRIP };
 	}
@@ -314,7 +314,7 @@ namespace uf {
 		void minify() { minify( Minify() ); } // (a nested type's defaults are not known in a default argument)
 
 		void updateDescriptor();
-		// after a change of its attributes (their kind, their buffers), not only of their data: its views made again
+		// after a change of its attributes (their kind, their buffers), not only of their data: its views rebuilt
 		void relayout();
 		
 		void bind( const uf::Mesh& );

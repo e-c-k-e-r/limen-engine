@@ -7,9 +7,9 @@
 namespace uf {
 	namespace mesh {
 		struct UF_API Skin {
-			// what is read, made once for the mesh: its positions (and normals, when they are asked for) as floats, and each draw's vertices by joint with
+			// what is read, built once for the mesh: its positions (and normals, when they are asked for) as floats, and each draw's vertices by joint with
 			// their weights (a joint's matrix loaded once over its own)
-			const uint8_t* source = NULL; // (the mesh's positions it was made of)
+			const uint8_t* source = NULL; // (the mesh's positions it was built from)
 			size_t count = 0;
 			uf::stl::vector<pod::Vector3f> positions, normals;
 			struct Draw {
@@ -19,7 +19,7 @@ namespace uf {
 			};
 			uf::stl::vector<Draw> draws;
 
-			// made again when the positions are another mesh's (or its vertex or draw count changed, or normals are asked for that were not): true when it was
+			// rebuilt when the positions are another mesh's (or its vertex or draw count changed, or normals are asked for that were not): true when it was
 			bool prepare( const uf::Mesh::Attribute& position, const uf::Mesh::Attribute& joints, const uf::Mesh::Attribute& weights, const pod::DrawCommand* commands, size_t drawCount, size_t vertexCount, const uf::Mesh::Attribute* normal = NULL );
 			// draw `d` of an instance whose joints start at `base`: its vertices' positions written into `out` (as many as the mesh has vertices), and its
 			// normals into `normalsOut` when it is given and normals were read (turned by the joints, not of unit length)

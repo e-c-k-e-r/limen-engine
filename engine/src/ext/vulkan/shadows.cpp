@@ -84,7 +84,7 @@ void ext::vulkan::setShadows( uf::renderer::ViewId view, uf::stl::vector<uf::ren
 	for ( auto& shadow : shadows ) {
 		Caster* caster = NULL;
 		for ( auto& c : ::casters ) if ( c.view == view && c.owner == shadow.owner && c.mode ) { caster = &c; break; }
-		if ( caster && ( caster->size != shadow.size || caster->views != shadow.views.size() ) ) ::retire( *caster ); // (made again for what it is now)
+		if ( caster && ( caster->size != shadow.size || caster->views != shadow.views.size() ) ) ::retire( *caster ); // (recreated for what it is now)
 		if ( !caster || !caster->mode ) {
 			if ( !caster ) {
 				for ( auto& c : ::casters ) if ( !c.mode ) { caster = &c; break; }
@@ -120,7 +120,7 @@ void ext::vulkan::setShadows( uf::renderer::ViewId view, uf::stl::vector<uf::ren
 			}
 			break;
 		}
-		// (no attachment yet: it is made in the renderer's tick, after this, and drawn then, but the table the lighting reads is made now)
+		// (no attachment yet: it is created in the renderer's tick, after this, and drawn then, but the table the lighting reads is filled now)
 		shadow.map = readable && index >= 0 ? index : -1;
 	}
 	for ( auto& texture : read.cube ) texture.sampler.descriptor.filter.min = texture.sampler.descriptor.filter.mag = VK_FILTER_LINEAR;
@@ -143,7 +143,7 @@ void ext::vulkan::shadowMaps( uf::renderer::ViewId view, uf::stl::vector<ext::vu
 	flat = it->second.flat;
 	cube = it->second.cube;
 }
-// after the renderer's tick (the maps made this frame are initialized by then): the cameras of the ones drawn this frame; the ones let go of a tick ago destroyed; at the end, every one
+// after the renderer's tick (the maps created this frame are initialized by then): the cameras of the ones drawn this frame; the ones let go of a tick ago destroyed; at the end, every one
 void ext::vulkan::tickShadows( bool all ) {
 	std::lock_guard<std::mutex> lock( ::castersMutex );
 	for ( size_t i = 0; i < ::retired.size(); ) {

@@ -7,13 +7,13 @@ namespace {
 	struct World {
 		uf::agent::Brain brain;
 		uf::agent::Context context;
-		uf::stl::string went, said, saidTo;
+		uf::stl::string went, spoken, spokenTo;
 		World( float hour = 12.0f, const uf::stl::string& place = "Plaza" ) {
 			context.name = "Ann"; context.hour = hour; context.time = hour; context.place = place; context.home = "House 1";
 			context.places = { "Plaza", "Main Street", "House 1", "Shop 1", "Shop 2" };
 			context.needs = &brain.needs; context.memory = &brain.memory;
 			context.goTo = [this]( const uf::stl::string& p ) { went = p; return true; };
-			context.say = [this]( const uf::stl::string& to, const uf::stl::string& words ) { saidTo = to; said = words; };
+			context.say = [this]( const uf::stl::string& to, const uf::stl::string& words ) { spokenTo = to; spoken = words; };
 		}
 	};
 }
@@ -40,7 +40,7 @@ TEST(Agent_NeedsGrowWithTheHoursAndAreBroughtDownBy, {
 	EXPECT_EQ( needs.get( "nothing" ), 0.0f );
 })
 
-TEST(Agent_TheCodeGoesToWhereItsRoutineSaysAndHomeWhenItIsLateAndTired, {
+TEST(Agent_TheCodeGoesWhereItsRoutineSchedulesAndHomeWhenItIsLateAndTired, {
 	const auto& registry = uf::agent::standard();
 	{
 		World world( 12.0f, "Plaza" ); world.context.routine = "Shop 2";
@@ -69,8 +69,8 @@ TEST(Agent_ASocialAgentThatIsNearSomeoneTalksAndTheShopsAreOnlyOpenByDay, {
 	auto choice = registry.choose( world.context, 0.0f );
 	EXPECT_TRUE( choice.action && choice.action->name == "chat" );
 	EXPECT_TRUE( world.brain.act( registry, choice, world.context ) );
-	EXPECT_EQ( world.saidTo, uf::stl::string( "Bob" ) );
-	EXPECT_TRUE( !world.said.empty() );
+	EXPECT_EQ( world.spokenTo, uf::stl::string( "Bob" ) );
+	EXPECT_TRUE( !world.spoken.empty() );
 	EXPECT_TRUE( world.brain.needs.get( "social" ) < 0.5f );
 	EXPECT_EQ( world.brain.memory.size(), size_t( 1 ) );
 	World night( 23.0f, "Plaza" );
@@ -106,7 +106,7 @@ TEST(Agent_AModelsPickIsCheckedAgainstTheSameChoicesAndDoneByTheSameCode, {
 	EXPECT_TRUE( !world.brain.actAs( registry, "go_to", arguments, world.context, error ) ); EXPECT_TRUE( !error.empty() ); EXPECT_TRUE( world.went.empty() );
 	EXPECT_TRUE( !world.brain.actAs( registry, "fly", arguments, world.context, error ) );
 	uf::Serializer wrong; wrong["to"] = "Carol"; wrong["words"] = "hi";
-	EXPECT_TRUE( !world.brain.actAs( registry, "chat", wrong, world.context, error ) ); EXPECT_TRUE( world.said.empty() );
+	EXPECT_TRUE( !world.brain.actAs( registry, "chat", wrong, world.context, error ) ); EXPECT_TRUE( world.spoken.empty() );
 	uf::Serializer missing; missing["to"] = "Bob";
 	EXPECT_TRUE( !world.brain.actAs( registry, "chat", missing, world.context, error ) );
 	EXPECT_TRUE( world.brain.log.empty() );
@@ -116,7 +116,7 @@ TEST(Agent_AModelsPickIsCheckedAgainstTheSameChoicesAndDoneByTheSameCode, {
 	EXPECT_EQ( world.brain.log.back().source, uf::stl::string( "model" ) );
 	uf::Serializer right; right["to"] = "Bob"; right["words"] = "Lovely day.";
 	EXPECT_TRUE( world.brain.actAs( registry, "chat", right, world.context, error ) );
-	EXPECT_EQ( world.said, uf::stl::string( "Lovely day." ) );
+	EXPECT_EQ( world.spoken, uf::stl::string( "Lovely day." ) );
 })
 
 TEST(Agent_AWalkIsNotDoneUntilItArrivesWhereTheShopperIsServed, {

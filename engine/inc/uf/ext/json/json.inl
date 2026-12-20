@@ -49,7 +49,7 @@ ext::json::Value& ext::json::decode( ext::json::Value& json, const T& input, con
 	ext::json::parsed();
 	constexpr bool comments = true;
 	constexpr bool strict = true;
-	// (without exceptions, one thrown is an abort: what is not what its encoding says is a discarded value instead, said below)
+	// (without exceptions, one thrown is an abort: input that is not its encoding parses to a discarded value instead, logged below)
 	constexpr bool exceptions = UF_EXCEPTIONS;
 #if UF_EXCEPTIONS
 	try {

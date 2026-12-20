@@ -142,14 +142,14 @@ void ext::volta::initialize( const uf::stl::string& config ) {
 	state = 1;
 	loader = std::thread( [text]() {
 		std::string error;
-		auto made = ::volta::Engine::create( text, &error );
-		if ( !made ) {
+		auto loaded = ::volta::Engine::create( text, &error );
+		if ( !loaded ) {
 			failure = error;
 			state = 3;
 			UF_MSG_ERROR( "[volta] failed to load: {}", error );
 			return;
 		}
-		engine = std::move( made );
+		engine = std::move( loaded );
 		state = 2;
 		UF_MSG_INFO( "[volta] ready (text: {}, speech: {})", engine->has_text(), engine->has_speech() );
 	});
@@ -211,7 +211,7 @@ bool ext::volta::speak( const uf::stl::string& body, const std::function<void( b
 	}
 	engine->speak_async( request.serialize(), [done, speaker, remember]( bool ok, ::volta::Speech& speech, const std::string& error ) {
 		if ( ok && remember ) {
-			// done runs on the speech thread with nothing held, so the voice can be made here
+			// done runs on the speech thread with nothing held, so the voice can be added here
 			bool needed = false;
 			{ std::lock_guard<std::mutex> lock( voicesMutex ); needed = !voices.count( speaker ); }
 			std::string failed;

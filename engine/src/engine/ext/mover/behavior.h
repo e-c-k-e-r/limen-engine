@@ -16,9 +16,9 @@ namespace uf { namespace record { class Writer; class Reader; } }
 // a Dark mission's RotDoor, a town's). Their importers say them as these; nothing after reads a game's keys
 namespace ext {
 	// a brush or a model between two poses, sliding along `direction` or turning about `axis` (in its parent's space, its origin the hinge): `position` is
-	// where it is, 0 shut and 1 open, the pose at 0 is the one it is made at less its position's share of the way. It ticks while it moves (its body by
+	// where it is, 0 shut and 1 open, the pose at 0 is the one it is created at less its position's share of the way. It ticks while it moves (its body by
 	// its velocity or by applyRotation, as it measures where it is) and sleeps at rest; what it is told wakes it. Its wait's return is an input it sends
-	// itself (Close, with a generation: one made stale by another move is dropped)
+	// itself (Close, with a generation: one gone stale by another move is dropped)
 	namespace MoverBehavior {
 		enum class Mode : uint8_t { SLIDE, ROTATE };
 		enum class Swing : uint8_t { FIXED, AWAY };
@@ -44,7 +44,7 @@ namespace ext {
 			bool locked = false;
 			float blockDamage = 0.0f; // health a second, to what is in its way
 			bool forceClosed = false; // in the way: it keeps going
-			float units = 1.0f; // metres a unit of what SetSpeed says
+			float units = 1.0f; // metres per unit of SetSpeed's value
 			struct { uf::stl::string opening, open, closing, closed, locked, unlocked; } sounds; // SoundRefs; `{state}` and `{old}` are the states' names
 			bool loopSound = false;
 
@@ -54,7 +54,7 @@ namespace ext {
 				float goal = 0.0f; // where it goes
 				float sign = 1.0f; // which way it turns this time (a swing away)
 				float turned = 0.0f; // the angle it has, degrees (what it measures is unwrapped by it)
-				pod::Vector3f from = {}; pod::Quaternion<> facing = { 0, 0, 0, 1 }; // its pose as it was made
+				pod::Vector3f from = {}; pod::Quaternion<> facing = { 0, 0, 0, 1 }; // its pose as it was created
 				float began = 0.0f; // its position then
 				pod::Vector3f base = {}; pod::Quaternion<> baseFacing = { 0, 0, 0, 1 }; // its pose at 0
 				bool based = false;
@@ -79,7 +79,7 @@ namespace ext {
 		void toward( uf::Object&, float goal, size_t activator = 0 );
 		// there at once
 		void place( uf::Object&, float position );
-		// where it is (0 .. 1), as its pose says
+		// where it is (0 .. 1), measured from its pose
 		float measured( uf::Object& );
 		// which way a turn about `axis` takes its centre away from `at` (+1 or -1), the hinge at `hinge`
 		float swingAway( const pod::Vector3f& axis, const pod::Vector3f& hinge, const pod::Vector3f& centre, const pod::Vector3f& at );

@@ -5,8 +5,8 @@
 #include <uf/engine/property/property.h>
 #include <uf/engine/entity/entity.h>
 
-// a hook's payload a script gives as a table, made the struct it is (one that says its table: uf::property) a field at a time through its properties'
-// codecs, no JSON document made of the table: ent:callHook and ent:queueHook of a hook registered here give its handlers the struct
+// a hook's payload a script gives as a table, read into its struct (one with a property table: uf::property) a field at a time through its properties'
+// codecs, no JSON document in between: ent:callHook and ent:queueHook of a hook registered here give its handlers the struct
 //
 //	static uf::StaticInitialization typed( []{ ext::lua::payload<ext::AudioEmitterBehavior::Emit>( "sound:Emit" ); } );
 //	ent:callHook( "sound:Emit.%UID%", { filename = "...", volume = "sfx", spatial = true } ) -- its handler is given an Emit
@@ -23,8 +23,8 @@ namespace ext {
 		void UF_API fromTable( const uf::property::Table&, void* object, const sol::table& );
 		template<uf::property::Described T> void payload( const uf::stl::string& hook ) {
 			payload( hook, Payload{
-				[]( uf::Entity& entity, const uf::stl::string& name, const sol::table& table ) { T made{}; fromTable( T::properties(), &made, table ); entity.callHook( name, made ); },
-				[]( uf::Entity& entity, const uf::stl::string& name, const sol::table& table, float delay ) { T made{}; fromTable( T::properties(), &made, table ); entity.queueHook( name, made, delay ); },
+				[]( uf::Entity& entity, const uf::stl::string& name, const sol::table& table ) { T value{}; fromTable( T::properties(), &value, table ); entity.callHook( name, value ); },
+				[]( uf::Entity& entity, const uf::stl::string& name, const sol::table& table, float delay ) { T value{}; fromTable( T::properties(), &value, table ); entity.queueHook( name, value, delay ); },
 			} );
 		}
 	}

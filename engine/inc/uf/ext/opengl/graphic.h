@@ -87,7 +87,7 @@ namespace ext {
 			} metadata;
 			// skinned by its CPU shader (modules.cpp): an instance's positions, as many as the mesh has vertices (its draws' filled), drawn instead of the mesh's
 			uf::stl::unordered_map<uint32_t, uf::stl::vector<pod::Vector3f>> skinned;
-			// what that reads, made once for the mesh
+			// what that reads, built once for the mesh
 			uf::mesh::Skin skin;
 
 			~Graphic();
