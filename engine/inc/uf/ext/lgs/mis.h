@@ -45,7 +45,7 @@ namespace ext {
 
 		// a Dark object as the engine's classes (a RotDoor's or TransDoor's Mover, a button script's Button, the default frob's) into its node's
 		// description: its ID, its links and those to it, the relations its signals go along. False: nothing more was set (it had them, or is none)
-		bool UF_API describeClass( pod::Graph& graph, pod::Node& node, const DarkObject& object );
+		bool UF_API describeClass( pod::Graph& graph, const pod::Node& node, const DarkObject& object );
 	}
 }
 #endif

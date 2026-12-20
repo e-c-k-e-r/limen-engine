@@ -127,15 +127,14 @@ namespace impl {
 	}
 
 	void processRooms( pod::Graph& graph, impl::DarkContext& ctx ) {
+		auto& model = uf::graph::ownModel( graph );
 		for ( const auto& room : ctx.rooms ) {
-			auto nodeID = graph.nodes.size();
-			graph.root.children.emplace_back(nodeID);
-			auto& node = graph.nodes.emplace_back();
+			auto nodeID = model.nodes.size();
+			model.root.children.emplace_back(nodeID);
+			auto& node = model.nodes.emplace_back();
 			ctx.roomNodes[room.roomId] = nodeID;
 
-			node.name = FMT_FORMAT("room_{}", room.roomId);
-
-			node.transform.position = impl::convertPos_NewDark( room.center );
+			uf::graph::builderOf( graph, node ).name( FMT_FORMAT("room_{}", room.roomId) ).position( impl::convertPos_NewDark( room.center ) );
 
 			pod::Vector3f localExtents = room.getSize();
 
@@ -182,9 +181,10 @@ namespace impl {
 	#if !UF_ENV_DREAMCAST
 		uf::graph::builderOf( graph ).set( "graph.ambient.follow", true );
 	#endif
+		auto& model = uf::graph::ownModel( graph );
 		uf::stl::string meshName = "worldspawn";
-		graph.meshes.emplace_back(meshName);
-		graph.primitives.emplace_back(meshName);
+		model.meshes.emplace_back(meshName);
+		model.primitives.emplace_back(meshName);
 
 		auto& mesh = storage.meshes[meshName];
 		auto& primitives = storage.primitives[meshName];
@@ -337,8 +337,8 @@ namespace impl {
 				uf::stl::string matName = "";
 				if ( texInfo.txt < ctx.textureToMaterialId.size() ) {
 					materialID = ctx.textureToMaterialId[texInfo.txt];
-					if ( materialID >= 0 && materialID < graph.materials.size() ) {
-						matName = graph.materials[materialID];
+					if ( materialID >= 0 && materialID < model.materials.size() ) {
+						matName = model.materials[materialID];
 					}
 				}
 				if ( materialID == -1 ) materialID = 0;
@@ -507,14 +507,14 @@ namespace impl {
 
 			int32_t textureID = -1;
 			if ( !nodeAtlas.tiles.empty() ) {
-				auto imageID = graph.images.size();
-				textureID = (int32_t)graph.textures.size();
+				auto imageID = model.images.size();
+				textureID = (int32_t)model.textures.size();
 
 				auto lightmapKey = FMT_FORMAT("lightmap.node_{}", nodeID);
 
 				uf::atlas::generate(nodeAtlas, 1);
-				auto& imageKey = graph.images.emplace_back(lightmapKey);
-				auto& textureKey = graph.textures.emplace_back(lightmapKey);
+				auto& imageKey = model.images.emplace_back(lightmapKey);
+				auto& textureKey = model.textures.emplace_back(lightmapKey);
 
 				storage.images[imageKey].data = uf::atlas::get( nodeAtlas );
 				storage.textures[textureKey].index = imageID;
@@ -592,12 +592,12 @@ namespace impl {
 			UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB, {} lights (objects {}...)", tiles, storage.lightLayers.atlases.size(), storage.lightLayers.bytes() / 1024.0, ids.size(), list);
 		}
 
-		auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.name = "worldspawn";
-		node.mesh = (int32_t)(graph.meshes.size() - 1);
+		auto nodeID = model.nodes.size();
+		auto& node = model.nodes.emplace_back();
+		uf::graph::builderOf( graph, node ).name( "worldspawn" );
+		node.mesh = (int32_t)(model.meshes.size() - 1);
 		uf::graph::describeWorld( graph, node ); // (a body of its mesh that does not move; its regions are its rooms)
-		graph.root.children.emplace_back(nodeID);
+		model.root.children.emplace_back(nodeID);
 	}
 }
 

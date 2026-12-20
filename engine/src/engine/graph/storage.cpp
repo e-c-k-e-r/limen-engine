@@ -43,11 +43,14 @@ pod::AABB uf::graph::bounds( pod::Graph& graph, const pod::Matrix4f& into ) {
 	pod::AABB out{ .min = { big, big, big }, .max = { -big, -big, -big } };
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	for ( auto& node : graph.nodes ) {
-		if ( node.mesh < 0 || node.mesh >= (int32_t) graph.primitives.size() || !node.entity ) continue;
-		auto found = storage.primitives.map.find( graph.primitives[node.mesh] );
+	const auto& model = *graph.model;
+	for ( size_t index = 0; index < model.nodes.size(); ++index ) {
+		const auto& node = model.nodes[index];
+		auto* entity = uf::graph::entityOf( graph, (int32_t) index );
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity ) continue;
+		auto found = storage.primitives.map.find( model.primitives[node.mesh] );
 		if ( found == storage.primitives.map.end() ) continue;
-		const auto place = uf::matrix::multiply( into, uf::transform::model( node.entity->getComponent<pod::Transform<>>(), true ) );
+		const auto place = uf::matrix::multiply( into, uf::transform::model( entity->getComponent<pod::Transform<>>(), true ) );
 		for ( const auto& primitive : found->second ) {
 			const auto& b = primitive.instance.bounds;
 			if ( b.min.x > b.max.x ) continue;
@@ -195,10 +198,6 @@ void uf::graph::gained() {
 	auto& storage = uf::graph::getStorage( uf::scene::getCurrentScene() );
 	::eachDrawable( [&]( uf::Object&, pod::Drawable& drawable ) { if ( !drawable.key.empty() ) drawable.mesh = graphdetail::meshIdOf( storage, drawable.key ); } );
 	uf::drawable::gained( storage.scene );
-	for ( auto* scene : uf::scene::scenes ) if ( scene ) scene->process( [&]( uf::Entity* entity ) {
-		if ( !entity->hasComponent<pod::Graph>() ) return;
-		for ( auto& node : entity->getComponent<pod::Graph>().nodes ) if ( uf::graph::hasObject( node ) && node.entity && node.entity->hasComponent<pod::Drawable>() ) node.object = node.entity->getComponent<pod::Drawable>().object;
-	} );
 	// (a swap: meshes read for the last renderer's caps read again for this one's, before what draws them is made; the static GI's grid made for graphs read under a renderer without it)
 #if !UF_ENV_DREAMCAST
 	uf::stl::vector<pod::Graph::Storage*> withoutGI;
@@ -262,7 +261,8 @@ uf::stl::string uf::graph::getMaterialName( pod::Graph& graph, size_t materialID
 }
 uf::stl::string uf::graph::colliderOf( const pod::Graph& graph, const uf::stl::string& meshName ) {
 	const auto name = uf::graph::colliderNameOf( meshName );
-	return std::find( graph.colliders.begin(), graph.colliders.end(), name ) != graph.colliders.end() ? name : uf::stl::string();
+	const auto& colliders = graph.model->colliders;
+	return std::find( colliders.begin(), colliders.end(), name ) != colliders.end() ? name : uf::stl::string();
 }
 uf::stl::string uf::graph::surfaceOf( pod::Graph& graph, int32_t materialID ) {
 	auto& storage = uf::graph::getStorage( graph );

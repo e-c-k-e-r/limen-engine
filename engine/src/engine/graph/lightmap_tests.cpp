@@ -169,15 +169,15 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 	lights.presetStyles = true;
 
 	// only the atlases of the graph are saved
-	ext::json::Value json;
+	uf::graph::Manifest::LightLayers said;
 	uf::stl::vector<uint8_t> blob;
-	EXPECT_TRUE( uf::lightmap::pack( lights, { "lightmap.node_3", "lightmap.model_1", "an image with none" }, json, blob ) );
+	EXPECT_TRUE( uf::lightmap::pack( lights, { "lightmap.node_3", "lightmap.model_1", "an image with none" }, said, blob ) );
 	EXPECT_GT( blob.size(), (size_t) 0 );
-	EXPECT_EQ( json["atlases"].size(), (size_t) 2 );
+	EXPECT_EQ( said.atlases.size(), (size_t) 2 );
 
 	// what comes back is what went (the keys have the graph's prefix in front)
 	pod::LightLayers back;
-	EXPECT_TRUE( uf::lightmap::unpack( json, blob, "level:", back ) );
+	EXPECT_TRUE( uf::lightmap::unpack( said, blob, "level:", back ) );
 	EXPECT_EQ( back.atlases.size(), (size_t) 2 );
 	EXPECT_EQ( back.atlases.count( "not a lightmap of this graph" ), (size_t) 0 );
 	auto& tiles = back.atlases["level:lightmap.node_3"];
@@ -205,20 +205,20 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 TEST(Lightmap_LayersThatAreNotWholeAreNotTaken, {
 	pod::LightLayers lights;
 	lights.atlases["a"] = { tileOf( 0, 0, 2, 2, 0.2f, 5, 0.1f ) };
-	ext::json::Value json;
+	uf::graph::Manifest::LightLayers said;
 	uf::stl::vector<uint8_t> blob;
-	EXPECT_TRUE( uf::lightmap::pack( lights, { "a" }, json, blob ) );
+	EXPECT_TRUE( uf::lightmap::pack( lights, { "a" }, said, blob ) );
 
 	blob.resize( blob.size() - 5 );
 	pod::LightLayers back;
 	back.levels[1] = 0.25f;
-	EXPECT_FALSE( uf::lightmap::unpack( json, blob, "", back ) );
+	EXPECT_FALSE( uf::lightmap::unpack( said, blob, "", back ) );
 	EXPECT_TRUE( back.atlases.empty() ); // nothing of it is kept
 	EXPECT_FLOAT_EQ( uf::lightmap::level( back, 1 ), 0.25f ); // and what it had is as it was
 
-	ext::json::Value nothing;
+	uf::graph::Manifest::LightLayers nothing;
 	uf::stl::vector<uint8_t> none;
 	EXPECT_FALSE( uf::lightmap::pack( pod::LightLayers{}, { "a" }, nothing, none ) );
-	ext::json::Value empty;
+	const uf::graph::Manifest::LightLayers empty;
 	EXPECT_FALSE( uf::lightmap::unpack( empty, none, "", back ) );
 })

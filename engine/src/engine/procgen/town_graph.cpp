@@ -169,12 +169,13 @@ namespace {
 
 void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, float relief ) {
 	auto& storage = uf::graph::getStorage( graph );
-	const size_t first = graph.materials.size();
+	auto& model = uf::graph::ownModel( graph );
+	const size_t first = model.materials.size();
 	for ( const auto& paint : PAINT ) {
 		pod::Material material;
 		material.colorBase = { paint.color.x, paint.color.y, paint.color.z, 1.0f };
 		material.factorRoughness = 0.9f;
-		graph.materials.emplace_back( paint.name );
+		model.materials.emplace_back( paint.name );
 		storage.materials[paint.name] = material;
 	}
 
@@ -310,35 +311,29 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 			uf::mesh::tangents( mlet.vertices, mlet.indices );
 			meshlets.emplace_back( std::move( mlet ) );
 		}
-		graph.meshes.emplace_back( name );
-		graph.primitives.emplace_back( name );
+		model.meshes.emplace_back( name );
+		model.primitives.emplace_back( name );
 		auto& mesh = storage.meshes[name];
 		auto& primitives = storage.primitives[name];
 		mesh.compile( meshlets, primitives );
-		return (int32_t) ( graph.meshes.size() - 1 );
+		return (int32_t) ( model.meshes.size() - 1 );
 	};
 
-	const auto nodeID = graph.nodes.size();
-	auto& node = graph.nodes.emplace_back();
-	node.name = "worldspawn";
+	const auto nodeID = model.nodes.size();
+	auto& node = model.nodes.emplace_back();
+	uf::graph::builderOf( graph, node ).name( "worldspawn" );
 	node.mesh = compile( shapes, "town_world" );
-	graph.root.children.emplace_back( nodeID );
+	model.root.children.emplace_back( nodeID );
 	uf::graph::describeWorld( graph, node ); // (static body: walked on, nav built on it)
 
-	// a point light under each house's ceiling, or the graph's `graph.lights`
-	if ( !lights.empty() ) {
-		auto& light = graph.lights["town_light"];
-		light.color = { 1.0f, 0.86f, 0.62f };
-		light.intensity = 0.4f;
-		light.range = 7.0f;
-		for ( auto& at : lights ) {
-			const auto id = graph.nodes.size();
-			auto& node = graph.nodes.emplace_back();
-			node.name = "town_light";
-			node.mesh = -1;
-			node.transform.position = at;
-			graph.root.children.emplace_back( id );
-		}
+	// a point light under each house's ceiling (its graph's `graph.lights` scale it)
+	for ( auto& at : lights ) {
+		const auto id = model.nodes.size();
+		auto& node = model.nodes.emplace_back();
+		uf::graph::builderOf( graph, node ).name( "town_light" ).position( at ).prefab( "/light.json" )
+			.set( "light.type", (int32_t) 1 ).set( "light.color", pod::Vector3f{ 1.0f, 0.86f, 0.62f } ).set( "light.power", 0.4f ).set( "light.range", 7.0f );
+		node.mesh = -1;
+		model.root.children.emplace_back( id );
 	}
 
 	// doors: a node each, a panel hinged at the side of the doorway, a Mover that turns away from what opens it (a use, an agent) and back after a while
@@ -347,13 +342,13 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		panel.box( DOOR, { 0.0f, 0.0f, -0.04f }, { 2.0f * DOORWAY, DOOR_HEIGHT, 0.04f } );
 		const int32_t panelMesh = compile( panel, "town_door" );
 		for ( auto& door : doors ) {
-			const auto id = graph.nodes.size();
-			auto& node = graph.nodes.emplace_back();
-			node.name = "door";
+			const auto id = model.nodes.size();
+			auto& node = model.nodes.emplace_back();
 			node.mesh = panelMesh;
-			node.transform.position = door.hinge;
-			node.transform.orientation = uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ); // a quarter turn of a plot takes +x to +z
 			uf::graph::builderOf( graph, node )
+				.name( "door" )
+				.position( door.hinge )
+				.orientation( uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ) ) // a quarter turn of a plot takes +x to +z
 				.behavior( "MoverBehavior" )
 				.set( "mover.mode", uf::stl::string( "rotate" ) )
 				.set( "mover.axis", V{ 0, 1, 0 } )
@@ -364,7 +359,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 				.set( "mover.use", true )
 				.set( "physics.type", uf::stl::string( "bounding box" ) )
 				.set( "physics.mass", 0.0f );
-			graph.root.children.emplace_back( id );
+			model.root.children.emplace_back( id );
 		}
 	}
 
@@ -379,8 +374,8 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		const uf::stl::string key = "skybox/town";
 		uf::stl::vector<uint8_t> pixels;
 		uf::procgen::paintSky( uf::procgen::SKY_SIZE, uf::procgen::skyAt( 12.0f ), pixels );
-		graph.images.emplace_back( key ); graph.textures.emplace_back( key ); graph.materials.emplace_back( key );
-		storage.textures[key].index = graph.images.size() - 1;
+		model.images.emplace_back( key ); model.textures.emplace_back( key ); model.materials.emplace_back( key );
+		storage.textures[key].index = model.images.size() - 1;
 		storage.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
 		uf::graph::builderOf( graph ).set( "sky.image", key );
 		storage.images[key].data.loadFromBuffer( pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );

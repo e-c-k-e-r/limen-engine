@@ -197,7 +197,7 @@ bool ext::valve::describesClass( const uf::stl::string& classname ) {
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" );
 }
 
-bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
+bool ext::valve::describeClass( pod::Graph& graph, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
 	if ( keys.keys.empty() ) return false;
 	const auto classname = keys.text( "classname" );
 	if ( !describesClass( classname ) && !touched ) return false;
@@ -278,7 +278,7 @@ bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys
 			voiced |= ::doorKeys( keys, b, flags );
 			// starts open: put there (its map has it shut)
 			if ( ( keys.number( "spawnpos", 0.0 ) == 1.0 || ( flags & 1 ) ) && distance > 0.0f ) {
-				node.transform.position += way * distance;
+				b.position( b.description().transform.position + way * distance );
 				b.set( "mover.position", 1.0f );
 			}
 		} else {
@@ -313,7 +313,7 @@ bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys
 		voiced |= ::doorKeys( keys, b, flags );
 		// starts open: turned back to where its map has it (Source swaps its two facings)
 		if ( flags & 1 ) {
-			node.transform.orientation = uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), node.transform.orientation ) );
+			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.description().transform.orientation ) ) );
 			angle = -angle;
 		}
 		b.set( "mover.angle", angle );
@@ -322,7 +322,7 @@ bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys
 	}
 	// a model's door, hinged at its origin about its own up
 	else if ( classname == "prop_door_rotating" ) {
-		const auto axis = uf::vector::normalize( uf::quaternion::rotate( node.transform.orientation, pod::Vector3f{ 0, 1, 0 } ) );
+		const auto axis = uf::vector::normalize( uf::quaternion::rotate( b.description().transform.orientation, pod::Vector3f{ 0, 1, 0 } ) );
 		const float distance = (float) keys.number( "distance", 90.0 );
 		const int opendir = (int) keys.number( "opendir", 0.0 );
 		float angle = opendir == 2 ? distance : -distance;
@@ -348,7 +348,7 @@ bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys
 		const int spawnpos = (int) keys.number( "spawnpos", 0.0 );
 		if ( spawnpos == 1 || spawnpos == 2 ) {
 			if ( spawnpos == 2 ) angle = -angle;
-			node.transform.orientation = uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), node.transform.orientation ) );
+			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.description().transform.orientation ) ) );
 			b.set( "mover.position", 1.0f );
 		}
 		b.set( "mover.angle", angle );
@@ -486,7 +486,7 @@ bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys
 	else if ( classname == "trigger_push" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		const auto pyr = ::triple( keys, "pushdir" );
-		b.set( "push.direction", uf::quaternion::rotate( uf::quaternion::inverse( node.transform.orientation ), ::forward( pyr.x, pyr.y ) ) );
+		b.set( "push.direction", uf::quaternion::rotate( uf::quaternion::inverse( b.description().transform.orientation ), ::forward( pyr.x, pyr.y ) ) );
 		const double speed = keys.number( "speed", 100.0 );
 		b.set( "push.speed", (float) ( speed == 0.0 ? 100.0 : speed ) * units );
 		b.behavior( "PushBehavior" );
@@ -615,8 +615,9 @@ bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, Entity& keys
 }
 
 void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys ) {
-	if ( index < 0 || index >= (int32_t) graph.nodes.size() || keys.keys.empty() ) return;
-	auto& node = graph.nodes[index];
+	const auto& nodes = graph.model->nodes;
+	if ( index < 0 || index >= (int32_t) nodes.size() || keys.keys.empty() ) return;
+	const auto& node = nodes[index];
 	auto& b = uf::graph::builderOf( graph, node );
 	const auto classname = keys.text( "classname" );
 	const int flags = (int) keys.number( "spawnflags", 0.0 );
@@ -642,8 +643,7 @@ void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys 
 	if ( classname.starts_with( "prop_dynamic" ) && !keys.text( "DefaultAnim" ).empty() && model.ends_with( ".mdl" ) ) {
 		const auto sequence = keys.text( "DefaultAnim" );
 		made( "ent://animated.json", "valve://" + model );
-		node.ownsGraph = true;
-		b.set( "graph.key", FMT_FORMAT( "{}_{}", node.name, index ) );
+		b.set( "graph.key", FMT_FORMAT( "{}_{}", b.description().name, index ) );
 		b.set( "graph.animations.animation", sequence );
 		b.set( "graph.valve.sequences", uf::stl::vector<uf::stl::string>{ sequence } );
 		b.set( "graph.valve.body", (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ) );
@@ -651,8 +651,8 @@ void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys 
 	}
 	// a prop's body: its collision model's (else a box) about its mass's centre, its model's mass; only prop_physics and func_physbox move (not with
 	// motion off, nor in the sky); held when it moves, is light enough and its flags let it (a door says it is not)
-	else if ( ( classname.starts_with( "prop_" ) || classname == "func_physbox" ) && 0 <= node.mesh && node.mesh < (int32_t) graph.meshes.size() ) {
-		const auto& meshName = graph.meshes[node.mesh];
+	else if ( ( classname.starts_with( "prop_" ) || classname == "func_physbox" ) && 0 <= node.mesh && node.mesh < (int32_t) graph.model->meshes.size() ) {
+		const auto& meshName = graph.model->meshes[node.mesh];
 		const bool motionDisabled = ( flags & 8 ) != 0, preventPickup = ( flags & 512 ) != 0;
 		const auto& model = keys.model;
 		const float baseMass = model.read ? model.mass : 1.0f;
@@ -698,20 +698,17 @@ void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys 
 	// a spot's cone (`_cone` degrees, all within `_inner_cone`, `_exponent` between: Hammer's 45, 30, 1), a sun (the map's first light_environment:
 	// its `_light`'s colour and brightness, the rest dark; SunSpreadAngle), each facing as its angles say (`pitch` turned over) unless parented
 	if ( classname == "light_spot" || classname == "light_environment" ) {
-		auto light = graph.lights.find( FMT_FORMAT( "{}_{}", node.name, index ) );
-		if ( light == graph.lights.end() ) light = graph.lights.find( node.name );
-		if ( light == graph.lights.end() ) return;
-		auto& l = light->second;
 		if ( classname == "light_spot" ) {
-			const float outer = (float) keys.number( "_cone", 45.0 );
-			const float inner = std::min( (float) keys.number( "_inner_cone", 30.0 ), outer );
-			l.type = 2;
-			l.cosOuter = std::cos( outer * RAD );
-			l.cosInner = std::cos( inner * RAD );
-			l.exponent = (float) keys.number( "_exponent", 1.0 );
+			const auto degrees = []( float angle ) { return std::round( angle * 1000.0f ) / 1000.0f; };
+			const float outer = degrees( (float) keys.number( "_cone", 45.0 ) );
+			const float inner = std::min( degrees( (float) keys.number( "_inner_cone", 30.0 ) ), outer );
+			b.set( "light.type", (int32_t) 2 );
+			b.set( "light.cone.outer", outer );
+			b.set( "light.cone.inner", inner );
+			b.set( "light.cone.exponent", (float) keys.number( "_exponent", 1.0 ) );
 		} else {
 			int32_t first = -1;
-			for ( size_t i = 0; first < 0 && i < graph.nodes.size(); ++i ) if ( graph.nodes[i].name == "light_environment" ) first = (int32_t) i;
+			for ( size_t i = 0; first < 0 && i < nodes.size(); ++i ) if ( uf::graph::nameOf( graph, (int32_t) i ) == "light_environment" ) first = (int32_t) i;
 			float rgba[4] = { 255.0f, 255.0f, 255.0f, 200.0f };
 			const auto colour = keys.text( "_light" );
 			const char* at = colour.c_str();
@@ -722,10 +719,10 @@ void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys 
 				rgba[i] = value;
 				at = end;
 			}
-			l.type = 4;
-			l.color = { std::pow( rgba[0] / 255.0f, 2.2f ), std::pow( rgba[1] / 255.0f, 2.2f ), std::pow( rgba[2] / 255.0f, 2.2f ) };
-			l.intensity = index == first ? rgba[3] / 255.0f : 0.0f;
-			l.spread = (float) keys.number( "SunSpreadAngle", 0.0 );
+			b.set( "light.type", (int32_t) 4 );
+			b.set( "light.color", pod::Vector3f{ std::pow( rgba[0] / 255.0f, 2.2f ), std::pow( rgba[1] / 255.0f, 2.2f ), std::pow( rgba[2] / 255.0f, 2.2f ) } );
+			b.set( "light.power", index == first ? rgba[3] / 255.0f : 0.0f );
+			b.set( "light.spread", (float) keys.number( "SunSpreadAngle", 0.0 ) );
 		}
 		if ( !keys.text( "parentname" ).empty() ) return;
 		pod::Vector3f angles = ::triple( keys, "angles" );
@@ -735,9 +732,9 @@ void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys 
 		const pod::Vector3f direction = { -source.y, source.z, source.x };
 		const pod::Vector3f forward = { 0, 0, 1 };
 		const float cosine = uf::vector::dot( forward, direction );
-		if ( cosine > 0.99999f ) node.transform.orientation = uf::quaternion::identity();
-		else if ( cosine < -0.99999f ) node.transform.orientation = uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 3.14159265358979f );
-		else node.transform.orientation = uf::quaternion::axisAngle( uf::vector::normalize( uf::vector::cross( forward, direction ) ), std::acos( cosine ) );
+		if ( cosine > 0.99999f ) b.orientation( uf::quaternion::identity() );
+		else if ( cosine < -0.99999f ) b.orientation( uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 3.14159265358979f ) );
+		else b.orientation( uf::quaternion::axisAngle( uf::vector::normalize( uf::vector::cross( forward, direction ) ), std::acos( cosine ) ) );
 	}
 }
 #endif

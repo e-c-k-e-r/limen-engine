@@ -26,14 +26,14 @@ namespace {
 			said["graph"]["exporter"]["enabled"] = false;
 			graph.layers = { uf::description::fromKeys( said ) };
 			ext::valve::readMdl( graph, path );
-			graph.root.entity = &root;
+			graph.rootEntity = &root;
 			uf::animator::build( graph );
 		}
-		~Model() { graph.root.entity = NULL; if ( graph.storage ) delete graph.storage; }
+		~Model() { graph.rootEntity = NULL; if ( graph.storage ) delete graph.storage; }
 		uf::Animator& animator() { return *uf::animator::of( graph ); }
 		// a bone's place as posed (graph space)
 		pod::Vector3f where( const char* name ) {
-			for ( int32_t i = 0; i < (int32_t) graph.nodes.size(); ++i ) if ( graph.nodes[i].name == name ) return uf::matrix::multiply<float>( uf::animator::world( graph, uf::animator::of( graph ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
+			for ( int32_t i = 0; i < (int32_t) graph.model->nodes.size(); ++i ) if ( uf::graph::nameOf( graph, i ) == name ) return uf::matrix::multiply<float>( uf::animator::world( uf::animator::of( graph ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
 			return pod::Vector3f{ NAN, NAN, NAN };
 		}
 		pod::Graph::Storage& storage() { return uf::graph::getStorage( graph ); }
@@ -54,25 +54,25 @@ TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
 	if ( !available() ) return;
 	Model model;
 	auto& graph = model.graph;
-	EXPECT_TRUE( graph.nodes.size() == 57 ); // 56 bones, and the model
-	EXPECT_TRUE( graph.skins.size() == 1 );
-	auto& skin = model.storage().skins[graph.skins[0]];
+	EXPECT_TRUE( graph.model->nodes.size() == 57 ); // 56 bones, and the model
+	EXPECT_TRUE( graph.model->skins.size() == 1 );
+	auto& skin = model.storage().skins[graph.model->skins[0]];
 	EXPECT_TRUE( skin.joints.size() == 56 );
 	EXPECT_TRUE( skin.inverseBindMatrices.size() == 56 );
-	EXPECT_TRUE( graph.nodes[56].skin == 0 && graph.nodes[56].mesh == 0 );
+	EXPECT_TRUE( graph.model->nodes[56].skin == 0 && graph.model->nodes[56].mesh == 0 );
 
 	float worst = 0.0f;
 	for ( size_t i = 0; i < 56; ++i ) {
 		EXPECT_TRUE( skin.joints[i] == (int32_t) i );
-		EXPECT_TRUE( graph.nodes[i].parent < (int32_t) i ); // a bone comes after the one it hangs from
-		auto product = skin.inverseBindMatrices[i] * uf::transform::model( graph.nodes[i].transform );
+		EXPECT_TRUE( graph.model->nodes[i].parent < (int32_t) i ); // a bone comes after the one it hangs from
+		auto product = skin.inverseBindMatrices[i] * uf::graph::placeOf( graph, (int32_t) i );
 		auto identity = uf::matrix::identity();
 		for ( size_t k = 0; k < 16; ++k ) worst = std::max( worst, std::abs( product[k] - identity[k] ) );
 	}
 	EXPECT_TRUE( worst < 1.0e-4f );
 
 	// the pelvis is where the file says: 38.57 inches up
-	auto pelvis = uf::transform::flatten( graph.nodes[0].transform );
+	auto pelvis = uf::transform::fromMatrix( uf::graph::placeOf( graph, 0 ) );
 	EXPECT_NEAR( pelvis.position.y, 38.57f * 0.0254f, 0.01f );
 })
 
@@ -80,8 +80,8 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 	if ( !available() ) return;
 	Model model;
 	auto& graph = model.graph;
-	auto& skin = model.storage().skins[graph.skins[0]];
-	auto& mesh = model.storage().meshes[graph.meshes[0]];
+	auto& skin = model.storage().skins[graph.model->skins[0]];
+	auto& mesh = model.storage().meshes[graph.model->meshes[0]];
 
 	size_t vertices = 0, distant = 0;
 	for ( const auto& view : mesh.buffer_views ) {
@@ -139,8 +139,8 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 	if ( !available() ) return;
 	Model model;
 	auto& graph = model.graph;
-	auto& skin = model.storage().skins[graph.skins[0]];
-	auto& mesh = model.storage().meshes[graph.meshes[0]];
+	auto& skin = model.storage().skins[graph.model->skins[0]];
+	auto& mesh = model.storage().meshes[graph.model->meshes[0]];
 	auto description = model.settings()["ragdoll"];
 
 	// the mean of the vertices a bone moves the most, in the space of that bone, for each bone
@@ -166,7 +166,7 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 		auto& body = description["bodies"][b];
 		if ( !ext::json::isObject( body["hull"] ) ) continue;
 		size_t joint = skin.joints.size();
-		for ( size_t j = 0; j < skin.joints.size(); ++j ) if ( graph.nodes[skin.joints[j]].name == body["name"].as<uf::stl::string>() ) joint = j;
+		for ( size_t j = 0; j < skin.joints.size(); ++j ) if ( uf::graph::nameOf( graph, skin.joints[j] ) == body["name"].as<uf::stl::string>() ) joint = j;
 		EXPECT_TRUE( joint < skin.joints.size() && count[joint] > 0 );
 		if ( joint >= skin.joints.size() || count[joint] == 0 ) continue;
 
@@ -188,9 +188,9 @@ TEST(Mdl_ASequenceInTheModelItselfIsReadToo, {
 	if ( !available() ) return;
 	Model model( "ragdoll" );
 	auto& graph = model.graph;
-	EXPECT_TRUE( graph.animations.size() == 1 );
-	if ( graph.animations.size() != 1 ) return;
-	auto& animation = model.storage().animations[graph.animations[0]];
+	EXPECT_TRUE( graph.model->animations.size() == 1 );
+	if ( graph.model->animations.size() != 1 ) return;
+	auto& animation = model.storage().animations[graph.model->animations[0]];
 	EXPECT_NEAR( animation.end, 100.0f / 30.0f, 1.0e-3f ); // 101 frames
 	bool found = false;
 	for ( auto& channel : animation.channels ) {
@@ -205,9 +205,9 @@ TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& graph = model.graph;
-	EXPECT_TRUE( graph.animations.size() == 1 );
-	if ( graph.animations.size() != 1 ) return;
-	auto& animation = model.storage().animations[graph.animations[0]];
+	EXPECT_TRUE( graph.model->animations.size() == 1 );
+	if ( graph.model->animations.size() != 1 ) return;
+	auto& animation = model.storage().animations[graph.model->animations[0]];
 	EXPECT_TRUE( animation.name == "idle_subtle" );
 	EXPECT_TRUE( animation.channels.size() == 112 );
 	EXPECT_NEAR( animation.end, 279.0f / 30.0f, 1.0e-3f ); // 280 frames
@@ -617,7 +617,7 @@ TEST(Mdl_AJiggleBoneIsASpringBoneWithTheModelsOwnNumbers, {
 	if ( !ext::json::isArray( springs ) || springs.empty() ) return;
 	auto& spring = springs[0];
 	bool named = false;
-	for ( auto& node : model.graph.nodes ) named = named || node.name == spring["bone"].as<uf::stl::string>( "" );
+	for ( int32_t i = 0; i < (int32_t) model.graph.model->nodes.size(); ++i ) named = named || uf::graph::nameOf( model.graph, i ) == spring["bone"].as<uf::stl::string>( "" );
 	EXPECT_TRUE( named );
 	EXPECT_TRUE( ( spring["flags"].as<uint32_t>( 0 ) & ( pod::SpringBone::FLEXIBLE | pod::SpringBone::RIGID ) ) != 0 );
 	EXPECT_GT( spring["length"].as<float>( 0.0f ), 0.0f );
@@ -699,8 +699,8 @@ namespace {
 		pod::Graph graph;
 		ext::valve::Entity keys;
 		ext::json::Value view; // (made again only when it changed: what was read of it stays)
-		Entity() { graph.nodes.emplace_back(); }
-		pod::Node& node() { return graph.nodes.front(); }
+		Entity() { uf::graph::ownModel( graph ).nodes.emplace_back(); }
+		const pod::Node& node() { return graph.model->nodes.front(); }
 		ext::json::Value& said() { auto fresh = ::viewOf( uf::graph::builderOf( graph, node() ).description() ); if ( view != fresh ) view = fresh; return view; }
 	};
 	Entity entity( const char* keys ) { Entity e; e.keys = ::keysOf( keys ); return e; }
@@ -747,7 +747,7 @@ TEST(SourceClass_ADoorSlidesItsSizeLessItsLipAtItsSpeedInMetres, {
 	EXPECT_NEAR( vec( up.said()["mover"]["direction"] ).y, 1.0f, 1.0e-6f );
 	EXPECT_NEAR( up.said()["mover"]["wait"].as<float>( 0.0f ), -1.0f, 0.0f );
 	EXPECT_NEAR( up.said()["mover"]["position"].as<float>( 0.0f ), 1.0f, 0.0f );
-	EXPECT_NEAR( up.node().transform.position.y, 48.0f * 0.0254f, 1.0e-5f );
+	EXPECT_NEAR( uf::graph::localOf( up.graph, 0 ).position.y, 48.0f * 0.0254f, 1.0e-5f );
 	EXPECT_FALSE( up.said()["mover"].contains( "sounds" ) ); // (none said: silent, as Source's)
 })
 TEST(SourceClass_ARotatingDoorTurnsAboutItsFlagsAxisTheWayItsHandednessSays, {
@@ -834,7 +834,7 @@ TEST(SourceClass_ARotatingBrushAndABrushThatIsTurnedOff, {
 	EXPECT_NEAR( vec( clip.said()["physics"]["center"] ).z, 33.0f * 0.0254f, 1.0e-5f ); // (Source's x)
 	EXPECT_NEAR( vec( clip.said()["physics"]["extent"] ).y, 17.0f * 0.0254f, 1.0e-5f ); // (Source's z)
 	auto drawn = entity( R"({ "classname": "func_brush" })" );
-	drawn.node().mesh = 0;
+	uf::graph::ownModel( drawn.graph ).nodes.front().mesh = 0;
 	::describeClass( drawn, &bounds );
 	EXPECT_EQ( drawn.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
 	auto wall = entity( R"({ "classname": "func_wall_toggle", "spawnflags": 1 })" );
@@ -910,7 +910,7 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	EXPECT_NEAR( center.y, 65.0f * 0.0254f, 1.0e-5f );
 	// a trigger brush with no faces (none drawn: no mesh) and one with them: both boxes of their brush model
 	auto faceless = entity( R"({ "classname": "trigger_multiple", "spawnflags": 2, "wait": 0 })" );
-	faceless.node().mesh = -1;
+	uf::graph::ownModel( faceless.graph ).nodes.front().mesh = -1;
 	EXPECT_TRUE( ::describeClass( faceless, &bounds ) );
 	EXPECT_EQ( faceless.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_NEAR( vec( faceless.said()["physics"]["extent"] ).y, 65.0f * 0.0254f, 1.0e-5f );
@@ -918,7 +918,7 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	EXPECT_NEAR( faceless.said()["trigger"]["wait"].as<float>( 0.0f ), 0.2f, 1.0e-6f ); // (0 is Source's 0.2)
 	EXPECT_FALSE( faceless.said()["trigger"].contains( "once" ) );
 	auto drawn = entity( R"({ "classname": "trigger_multiple", "spawnflags": 12, "wait": 20, "StartDisabled": 1 })" );
-	drawn.node().mesh = 0;
+	uf::graph::ownModel( drawn.graph ).nodes.front().mesh = 0;
 	::describeClass( drawn, &bounds );
 	EXPECT_EQ( drawn.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_EQ( drawn.said()["trigger"]["who"].as<int>( 0 ), 8 ); // (pushables and physics: what has a body with mass)
@@ -1172,12 +1172,12 @@ TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
 	pod::Graph graph;
 	uf::stl::vector<ext::valve::Entity> keyed;
 	uf::stl::unordered_map<int32_t, ext::json::Value> views;
-	const auto add = [&]( const char* keys ) -> int32_t { auto& node = graph.nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); node.name = keyed.back().text( "classname" ); return (int32_t) graph.nodes.size() - 1; };
-	const auto said = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( uf::graph::builderOf( graph, graph.nodes[i] ).description() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = uf::graph::ownModel( graph ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); uf::graph::builderOf( graph, node ).name( keyed.back().text( "classname" ) ); return (int32_t) graph.model->nodes.size() - 1; };
+	const auto said = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( uf::graph::builderOf( graph, graph.model->nodes[i] ).description() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
 	const auto describe = [&]( int32_t i ) { ext::valve::describeEntity( graph, i, keyed[i] ); };
 	// its I/O
 	const auto track = add( R"({ "classname": "path_track", "targetname": 7, "hammerid": 1234, "target": "next", "connections": [ { "output": "OnPass", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.5, "times": 1 } ] })" );
-	ext::valve::describeClass( graph, graph.nodes[track], keyed[track] );
+	ext::valve::describeClass( graph, graph.model->nodes[track], keyed[track] );
 	describe( track );
 	EXPECT_EQ( said( track )["io"]["name"].as<uf::stl::string>( "" ), uf::stl::string( "7" ) ); // (a number is a name too)
 	EXPECT_EQ( said( track )["id"].as<uf::stl::string>( "" ), uf::stl::string( "1234" ) );
@@ -1187,12 +1187,12 @@ TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
 	describe( track );
 	EXPECT_EQ( uf::io::linksOf( said( track )["io"]["links"] ).size(), (size_t) 2 ); // (again: the same)
 	// a prop's body: its model's mass, moved only as a prop_physics, held when light; static where its motion is off or in the sky
-	graph.meshes = { "models/crate.mdl", "models/table.mdl" };
-	const auto crate = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl" })" ); graph.nodes[crate].mesh = 0;
-	const auto table = add( R"({ "classname": "prop_physics_multiplayer", "model": "models/table.mdl", "massScale": 2 })" ); graph.nodes[table].mesh = 1;
-	const auto still = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "spawnflags": 8 })" ); graph.nodes[still].mesh = 0;
-	const auto sky = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "skyboxed": true })" ); graph.nodes[sky].mesh = 0;
-	const auto stand = add( R"({ "classname": "prop_static", "model": "models/table.mdl" })" ); graph.nodes[stand].mesh = 1;
+	uf::graph::ownModel( graph ).meshes = { "models/crate.mdl", "models/table.mdl" };
+	const auto crate = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl" })" ); uf::graph::ownModel( graph ).nodes[crate].mesh = 0;
+	const auto table = add( R"({ "classname": "prop_physics_multiplayer", "model": "models/table.mdl", "massScale": 2 })" ); uf::graph::ownModel( graph ).nodes[table].mesh = 1;
+	const auto still = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "spawnflags": 8 })" ); uf::graph::ownModel( graph ).nodes[still].mesh = 0;
+	const auto sky = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "skyboxed": true })" ); uf::graph::ownModel( graph ).nodes[sky].mesh = 0;
+	const auto stand = add( R"({ "classname": "prop_static", "model": "models/table.mdl" })" ); uf::graph::ownModel( graph ).nodes[stand].mesh = 1;
 	for ( auto i : { crate, still, sky } ) { keyed[i].model.mass = 20.0f; keyed[i].model.read = true; } // (as their model was read)
 	for ( auto i : { table, stand } ) { keyed[i].model.mass = 50.0f; keyed[i].model.read = true; }
 	for ( auto i : { crate, table, still, sky, stand } ) describe( i );
@@ -1216,7 +1216,7 @@ TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
 	describe( hostage );
 	EXPECT_EQ( said( anim )["imports"].size(), (size_t) 1 );
 	EXPECT_TRUE( said( anim )["imports"][0].as<uf::stl::string>( "" ).ends_with( "animated.json" ) );
-	EXPECT_TRUE( graph.nodes[anim].ownsGraph );
+	EXPECT_TRUE( uf::graph::builderOf( graph, anim ).description().graphed() );
 	EXPECT_EQ( said( anim )["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "valve://models/fan.mdl" ) );
 	EXPECT_EQ( said( anim )["graph"]["key"].as<uf::stl::string>( "" ), FMT_FORMAT( "prop_dynamic_{}", anim ) );
 	EXPECT_EQ( said( anim )["graph"]["animations"]["animation"].as<uf::stl::string>( "" ), uf::stl::string( "spin" ) );
@@ -1241,20 +1241,24 @@ TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
 	const auto spot = add( R"({ "classname": "light_spot", "_cone": 60, "_inner_cone": 70, "_exponent": 2, "angles": "0 90 0", "pitch": -90 })" );
 	const auto sun = add( R"({ "classname": "light_environment", "_light": "255 128 0 400", "SunSpreadAngle": 5, "angles": "0 0 0", "pitch": -45 })" );
 	const auto second = add( R"({ "classname": "light_environment", "_light": "255 255 255 200" })" );
-	for ( auto i : { spot, sun, second } ) graph.lights[FMT_FORMAT( "{}_{}", graph.nodes[i].name, i )] = {};
 	for ( auto i : { spot, sun, second } ) describe( i );
-	const auto& cone = graph.lights[FMT_FORMAT( "light_spot_{}", spot )];
-	EXPECT_EQ( cone.type, 2 );
-	EXPECT_NEAR( std::acos( cone.cosOuter ) * 180.0f / 3.14159265f, 60.0f, 1.0e-3f );
-	EXPECT_NEAR( std::acos( cone.cosInner ) * 180.0f / 3.14159265f, 60.0f, 1.0e-3f ); // (no wider than its outer)
-	EXPECT_NEAR( cone.exponent, 2.0f, 0.0f );
-	const auto down = uf::quaternion::rotate( graph.nodes[spot].transform.orientation, pod::Vector3f{ 0, 0, 1 } );
+	const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { &uf::graph::builderOf( graph, graph.model->nodes[i] ).description() }, name, out ); };
+	int32_t type = 0;
+	float outer = 0.0f, inner = 0.0f, exponent = 0.0f, power = -1.0f, spread = 0.0f;
+	pod::Vector3f color = {};
+	EXPECT_TRUE( lit( spot, "light.type", type ) && type == 2 );
+	EXPECT_TRUE( lit( spot, "light.cone.outer", outer ) && lit( spot, "light.cone.inner", inner ) && lit( spot, "light.cone.exponent", exponent ) );
+	EXPECT_NEAR( outer, 60.0f, 0.0f );
+	EXPECT_NEAR( inner, 60.0f, 0.0f ); // (no wider than its outer)
+	EXPECT_NEAR( exponent, 2.0f, 0.0f );
+	const auto down = uf::quaternion::rotate( uf::graph::localOf( graph, spot ).orientation, pod::Vector3f{ 0, 0, 1 } );
 	EXPECT_NEAR( down.y, -1.0f, 1.0e-4f ); // (its pitch of -90: down)
-	const auto& light = graph.lights[FMT_FORMAT( "light_environment_{}", sun )];
-	EXPECT_EQ( light.type, 4 );
-	EXPECT_NEAR( light.intensity, 400.0f / 255.0f, 1.0e-5f );
-	EXPECT_NEAR( light.color.y, std::pow( 128.0f / 255.0f, 2.2f ), 1.0e-5f );
-	EXPECT_NEAR( light.spread, 5.0f, 0.0f );
-	EXPECT_NEAR( graph.lights[FMT_FORMAT( "light_environment_{}", second )].intensity, 0.0f, 0.0f ); // (not the first: dark)
+	EXPECT_TRUE( lit( sun, "light.type", type ) && type == 4 );
+	EXPECT_TRUE( lit( sun, "light.power", power ) && lit( sun, "light.color", color ) && lit( sun, "light.spread", spread ) );
+	EXPECT_NEAR( power, 400.0f / 255.0f, 1.0e-5f );
+	EXPECT_NEAR( color.y, std::pow( 128.0f / 255.0f, 2.2f ), 1.0e-5f );
+	EXPECT_NEAR( spread, 5.0f, 0.0f );
+	EXPECT_TRUE( lit( second, "light.power", power ) );
+	EXPECT_NEAR( power, 0.0f, 0.0f ); // (not the first: dark)
 })
 #endif

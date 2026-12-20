@@ -51,7 +51,8 @@ namespace {
 		if ( self.hasComponent<pod::Graph>() ) { metadata.host = self.getUid(); return; }
 		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
 			if ( !entity->hasComponent<pod::Graph>() ) continue;
-			for ( auto& node : entity->getComponent<pod::Graph>().nodes ) if ( node.name == "worldspawn" ) { metadata.host = entity->getUid(); return; }
+			const auto& graph = entity->getComponent<pod::Graph>();
+			for ( size_t i = 0; i < graph.model->nodes.size(); ++i ) if ( uf::graph::nameOf( graph, (int32_t) i ) == "worldspawn" ) { metadata.host = entity->getUid(); return; }
 		}
 	}
 	// source name of the graph's packed mesh (`nav.mesh`, uf::nav::pack)
@@ -152,9 +153,10 @@ namespace {
 		auto& graph = host->getComponent<pod::Graph>();
 		auto& storage = uf::graph::getStorage( graph );
 		bool any = false;
-		for ( auto& node : graph.nodes ) {
-			if ( node.name != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) graph.primitives.size() ) continue;
-			auto it = storage.primitives.map.find( graph.primitives[node.mesh] );
+		const auto& model = *graph.model;
+		for ( const auto& node : model.nodes ) {
+			if ( uf::graph::nameOf( graph, (int32_t) ( &node - model.nodes.data() ) ) != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
+			auto it = storage.primitives.map.find( model.primitives[node.mesh] );
 			if ( it == storage.primitives.map.end() ) continue;
 			for ( auto& primitive : it->second ) {
 				if ( !any ) { lo = primitive.instance.bounds.min; hi = primitive.instance.bounds.max; any = true; }
@@ -293,7 +295,7 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::NavBehavior::Metadata>();
 	findHost( self, metadata );
 	auto* host = uf::Entity::find( metadata.host );
-	const bool graphed = host && host->hasComponent<pod::Graph>() && !host->getComponent<pod::Graph>().nodes.empty();
+	const bool graphed = host && host->hasComponent<pod::Graph>() && !host->getComponent<pod::Graph>().model->nodes.empty();
 	if ( graphed && !metadata.worldRead ) {
 		metadata.world = {};
 		uf::description::load( uf::graph::layersOf( host->getComponent<pod::Graph>() ), uf::nav::World::properties(), &metadata.world );

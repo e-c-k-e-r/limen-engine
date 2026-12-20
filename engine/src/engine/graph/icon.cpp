@@ -126,14 +126,14 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 	auto& storage = *graph.storage;
 
 	uf::stl::vector<Triangle> triangles;
-	for ( auto& node : graph.nodes ) {
-		if ( node.mesh < 0 || node.mesh >= (int32_t) graph.meshes.size() || node.mesh >= (int32_t) graph.primitives.size() ) continue;
-		auto mesh = storage.meshes.map.find( graph.meshes[node.mesh] );
-		auto primitives = storage.primitives.map.find( graph.primitives[node.mesh] );
+	const auto& graphModel = *graph.model;
+	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
+		const auto& node = graphModel.nodes[index];
+		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
+		auto mesh = storage.meshes.map.find( graphModel.meshes[node.mesh] );
+		auto primitives = storage.primitives.map.find( graphModel.primitives[node.mesh] );
 		if ( mesh == storage.meshes.map.end() ) continue;
-		// where the node is: its parents' places, then its own
-		pod::Matrix4f place = uf::transform::model( node.transform );
-		for ( int32_t p = node.parent; 0 <= p && p < (int32_t) graph.nodes.size(); p = graph.nodes[p].parent ) place = uf::matrix::multiply( uf::transform::model( graph.nodes[p].transform ), place );
+		const pod::Matrix4f place = uf::graph::placeOf( graph, (int32_t) index );
 
 		const auto views = mesh->second.makeViews( { "position", "uv", "normal" } );
 		for ( size_t v = 0; v < views.size(); ++v ) {
@@ -144,16 +144,16 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 			const size_t draw = view.indirectIndex >= 0 ? (size_t) view.indirectIndex : v;
 			if ( primitives != storage.primitives.map.end() && draw < primitives->second.size() ) {
 				const int32_t materialID = primitives->second[draw].instance.materialID;
-				if ( 0 <= materialID && materialID < (int32_t) graph.materials.size() ) {
-					auto material = storage.materials.map.find( graph.materials[materialID] );
+				if ( 0 <= materialID && materialID < (int32_t) graphModel.materials.size() ) {
+					auto material = storage.materials.map.find( graphModel.materials[materialID] );
 					if ( material != storage.materials.map.end() ) {
 						base.color = material->second.colorBase;
 						base.cutout = material->second.modeAlpha == pod::Material::AlphaMode::MASK || material->second.modeAlpha == pod::Material::AlphaMode::BLEND || material->second.modeAlpha == pod::Material::AlphaMode::ADDITIVE;
 						const int32_t texture = material->second.indexAlbedo;
-						if ( 0 <= texture && texture < (int32_t) graph.textures.size() ) {
-							auto found = storage.textures.map.find( graph.textures[texture] );
-							if ( found != storage.textures.map.end() && 0 <= found->second.index && found->second.index < (int32_t) graph.images.size() ) {
-								auto image = storage.images.map.find( graph.images[found->second.index] );
+						if ( 0 <= texture && texture < (int32_t) graphModel.textures.size() ) {
+							auto found = storage.textures.map.find( graphModel.textures[texture] );
+							if ( found != storage.textures.map.end() && 0 <= found->second.index && found->second.index < (int32_t) graphModel.images.size() ) {
+								auto image = storage.images.map.find( graphModel.images[found->second.index] );
 								if ( image != storage.images.map.end() && !image->second.data.getPixels().empty() ) base.image = &image->second.data;
 							}
 						}

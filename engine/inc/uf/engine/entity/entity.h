@@ -15,7 +15,7 @@
 #include <memory>
 
 namespace uf {
-	namespace description { struct Description; }
+	namespace description { struct Description; struct Placement; }
 	class Serializer;
 
 	class UF_API Entity : public uf::Behaviors {
@@ -98,6 +98,12 @@ namespace uf {
 		bool reload( bool = false );
 		bool load( const uf::stl::string&, bool = false );
 		bool load( const uf::Serializer& );
+		// made as a description says (instantiated, under its parent): its name, its transform (as said, whatever it was), its behaviors (its
+		// class's, its own, its prefabs'), its assets queued and its children made; its behaviors read their values from it as they initialize.
+		// the cache's (not owned), or one of its own; what is put over it (uf::description::Placement)
+		bool load( const uf::description::Description& );
+		bool load( const uf::description::Description&, uf::description::Placement&& );
+		bool load( std::shared_ptr<const uf::description::Description>, uf::description::Placement&& );
 
 		uf::Entity& createChild( bool = true );
 

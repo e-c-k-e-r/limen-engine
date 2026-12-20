@@ -1,6 +1,7 @@
 // a graph or node given back to its storage; shared things go with the last user, holes are left
 
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/graph/spawn.h>
 #include <uf/engine/gi/static.h>
 #include <uf/engine/object/behavior.h>
 #include <uf/utils/memory/unordered_set.h>
@@ -29,16 +30,18 @@ namespace {
 	}
 
 	// a graph's objects (or one node's) given back to the renderer; storage locked
-	size_t giveBackObjects( pod::Graph& graph, pod::Graph::Storage& storage, pod::Node* only ) {
+	size_t giveBackObjects( pod::Graph& graph, pod::Graph::Storage& storage, const pod::Node* only ) {
+		const auto* instance = uf::graph::instanceOf( std::as_const( graph ) );
+		if ( !instance ) return 0;
+		const auto& nodes = graph.model->nodes;
 		size_t given = 0;
-		for ( auto& node : graph.nodes ) {
-			if ( ( only && &node != only ) || !uf::graph::hasObject( node ) ) continue;
-			graphdetail::removeObject( storage, node.object );
-			if ( node.entity && node.entity->hasComponent<pod::Drawable>() ) {
-				auto& drawable = node.entity->getComponent<pod::Drawable>();
-				if ( drawable.object == node.object ) { drawable.object = 0; drawable.drawn = false; }
-			}
-			node.object = OBJECT_GIVEN_BACK;
+		for ( size_t index = only ? (size_t) ( only - nodes.data() ) : 0; index < nodes.size(); ++index ) {
+			if ( only && &nodes[index] != only ) break;
+			auto* entity = instance->entityOf( (int32_t) index );
+			if ( !uf::graph::objectOf( entity ) ) continue;
+			auto& drawable = entity->getComponent<pod::Drawable>();
+			graphdetail::removeObject( storage, drawable.object );
+			drawable.object = 0; drawable.drawn = false;
 			++given;
 		}
 		if ( given ) storage.stale = true;
@@ -70,8 +73,8 @@ bool uf::graph::release( pod::Graph& graph ) {
 	auto alive = graph.homeAlive.lock();
 	if ( !alive ) return false;
 	graph.released = true;
-	graph.source.reset();
 	auto& storage = *graph.home;
+	const auto& model = *graph.model;
 
 	size_t given = 0, probes = 0, slices = 0, levels = 0;
 	{
@@ -79,22 +82,22 @@ bool uf::graph::release( pod::Graph& graph ) {
 		given = giveBackObjects( graph, storage, NULL );
 
 		// what it named
-		giveBack( storage.materials, graph.materials );
-		giveBack( storage.textures, graph.textures );
-		giveBack( storage.samplers, graph.samplers );
-		giveBack( storage.skins, graph.skins );
-		giveBack( storage.animations, graph.animations );
-		giveBack( storage.meshes, graph.meshes, [&]( const uf::stl::string& name, uf::Mesh& mesh ) {
+		giveBack( storage.materials, model.materials );
+		giveBack( storage.textures, model.textures );
+		giveBack( storage.samplers, model.samplers );
+		giveBack( storage.skins, model.skins );
+		giveBack( storage.animations, model.animations );
+		giveBack( storage.meshes, model.meshes, [&]( const uf::stl::string& name, uf::Mesh& mesh ) {
 			auto& meshIds = storage.drawn.meshIds;
 			if ( auto id = meshIds.find( name ); id != meshIds.end() ) { uf::renderer::destroyMesh( id->second ); meshIds.erase( id ); }
 			storage.drawn.bounds.erase( name );
 			storage.drawn.residency.erase( name );
 			mesh.destroy(); storage.bvhs.erase( name ); return uf::Mesh{};
 		} );
-		giveBack( storage.meshes, graph.colliders, [&]( const uf::stl::string& name, uf::Mesh& mesh ) { mesh.destroy(); storage.bvhs.erase( name ); return uf::Mesh{}; } );
-		giveBack( storage.primitives, graph.primitives );
+		giveBack( storage.meshes, model.colliders, [&]( const uf::stl::string& name, uf::Mesh& mesh ) { mesh.destroy(); storage.bvhs.erase( name ); return uf::Mesh{}; } );
+		giveBack( storage.primitives, model.primitives );
 		// a removed image leaves the empty texture of its kind, so later slots keep their place
-		giveBack( storage.images, graph.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
+		giveBack( storage.images, model.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
 			uf::renderer::destroyTexture( image.texture );
 			image.data.clear();
 			pod::ImageTexture hole;
@@ -102,7 +105,7 @@ bool uf::graph::release( pod::Graph& graph ) {
 			return hole;
 		} );
 		size_t layered = 0;
-		for ( auto& name : graph.images ) {
+		for ( const auto& name : model.images ) {
 			if ( storage.images.map.count( name ) > 0 ) continue;
 			layered += storage.lightLayers.atlases.erase( name );
 			storage.atlases.erase( name );
@@ -120,11 +123,31 @@ bool uf::graph::release( pod::Graph& graph ) {
 		storage.stale = true;
 	}
 	uf::renderer::states::rebuild = true;
-	UF_MSG_DEBUG_IN( Graph, "Released {}: {} of {} nodes' objects, {} ambient probes, {} slices of the static grid, {} levels of lightmap lights", graph.name, given, graph.nodes.size(), probes, slices, levels );
+	UF_MSG_DEBUG_IN( Graph, "Released {}: {} of {} nodes' objects, {} ambient probes, {} slices of the static grid, {} levels of lightmap lights", graph.name, given, model.nodes.size(), probes, slices, levels );
 	return true;
 }
 
-bool graphdetail::releaseNode( pod::Graph& graph, pod::Node& node, bool say ) {
+// (the names release gives back, each as many times)
+bool graphdetail::share( pod::Graph::Storage& storage, const uf::graph::Model& model ) {
+	const auto each = [&]( auto&& fn ) {
+		fn( storage.materials, model.materials );
+		fn( storage.textures, model.textures );
+		fn( storage.samplers, model.samplers );
+		fn( storage.skins, model.skins );
+		fn( storage.animations, model.animations );
+		fn( storage.meshes, model.meshes );
+		fn( storage.meshes, model.colliders );
+		fn( storage.primitives, model.primitives );
+		fn( storage.images, model.images );
+	};
+	bool whole = true;
+	each( [&]( auto& map, const auto& names ) { for ( const auto& name : names ) whole = whole && map.map.count( name ) > 0; } );
+	if ( !whole ) return false;
+	each( [&]( auto& map, const auto& names ) { for ( const auto& name : names ) map.share( name ); } );
+	return true;
+}
+
+bool graphdetail::releaseNode( pod::Graph& graph, const pod::Node& node, bool say ) {
 	if ( graph.released || !graph.home ) return false;
 	auto alive = graph.homeAlive.lock();
 	if ( !alive ) return false;
@@ -133,16 +156,16 @@ bool graphdetail::releaseNode( pod::Graph& graph, pod::Node& node, bool say ) {
 		std::lock_guard<std::mutex> lock( *alive );
 		given = giveBackObjects( graph, *graph.home, &node );
 	#if !UF_ENV_DREAMCAST
-		if ( given > 0 ) slices = uf::gi::dropSlices( *graph.home, graph.token, node.index );
+		if ( given > 0 ) slices = uf::gi::dropSlices( *graph.home, graph.token, (int32_t) ( &node - graph.model->nodes.data() ) );
 	#endif
 	}
 	if ( given == 0 ) return false;
 	uf::renderer::states::rebuild = true;
-	if ( say ) UF_MSG_DEBUG_IN( Graph, "Released the object of {} of {}, {} slices of the static grid", node.name, graph.name, slices );
+	if ( say ) UF_MSG_DEBUG_IN( Graph, "Released the object of {} of {}, {} slices of the static grid", uf::graph::nameOf( graph, (int32_t) ( &node - graph.model->nodes.data() ) ), graph.name, slices );
 	return true;
 }
 
-bool uf::graph::release( pod::Graph& graph, pod::Node& node ) {
+bool uf::graph::release( pod::Graph& graph, const pod::Node& node ) {
 	return graphdetail::releaseNode( graph, node, true );
 }
 
@@ -152,8 +175,15 @@ bool uf::graph::release( uf::Object& entity ) {
 	pod::Graph* graph = NULL;
 	if ( auto* node = uf::graph::nodeOf( entity, &graph ); node && graph ) {
 		gone = uf::graph::release( *graph, *node ) || gone;
-		node->entity = NULL; // (what reads its node, a despawn, an update, reads none, not one freed a frame later)
-		if ( !node->despawned && !graph->released ) node->gone = true; // (the game took it out, not its region: it stays out)
+		// (what reads its node, a despawn, an update, reads none, not one freed a frame later)
+		const int32_t index = (int32_t) ( node - graph->model->nodes.data() );
+		uf::graph::setEntity( *graph, index, NULL );
+		// the game took it out, not its region: it stays out
+		if ( !graph->released && !uf::graph::despawned( *graph, index ) ) if ( auto* instance = uf::graph::instanceOf( *graph ) ) instance->gone.insert( uf::graph::keyOf( *graph, index ) );
+	}
+	// a graph's root entity: its nodes' entities name it no longer (one kept past it, a survivor of a despawn, would read it freed)
+	if ( const auto* instance = std::as_const( entity ).getComponentPointer<uf::graph::Instance>() ) for ( auto* part : instance->entities ) {
+		if ( part && part != &entity && part->hasComponent<uf::graph::Part>() ) part->getComponent<uf::graph::Part>().root = NULL;
 	}
 	return gone;
 }

@@ -18,7 +18,7 @@ namespace pod {
 		float depthBias = 0;
 
 		// spot: direction (world space) and cosines of the cone's half angles, light between them raised to `exponent`
-		// no cone is cosOuter -1; the graph cache keeps the struct's size, see decode.cpp
+		// no cone is cosOuter -1
 		pod::Vector3f direction = { 0, 0, 1 };
 		alignas(4) float cosOuter = -1.0f;
 		alignas(4) float cosInner = -1.0f;
@@ -29,7 +29,7 @@ namespace pod {
 		// light falloff 1 / (a0 + a1 d + a2 d^2), d in metres (min 1 cm), all 0 is 1 / (1 + d^2)
 		alignas(4) float attenuation[3] = {};
 	};
-	static_assert( sizeof(pod::Light) == 224, "the light buffer is read by the shaders (structs.slangh) and by the graph cache: change both" );
+	static_assert( sizeof(pod::Light) == 224, "the light buffer is read by the shaders (structs.slangh): change both" );
 	//
 	struct UF_API Skin {
 		uf::stl::string name = "";
@@ -70,27 +70,15 @@ namespace pod {
 		float cur = 0;
 	};
 	//
+	// (its name and place are its description's: uf::graph::nameOf, localOf, placeOf; its entity its graph's instance's: uf::graph::entityOf)
 	struct UF_API Node {
-		uf::stl::string name = "";
-
-		int32_t index = -1;
 		int32_t parent = -1;
 		int32_t mesh = -1;
 		int32_t skin = -1;
-		uf::renderer::ObjectId object = 0; // its entity's, uf::graph::OBJECT_GIVEN_BACK once given back
 		uf::stl::vector<int32_t> children;
 
-		uf::Object* entity = NULL;
-		pod::Transform<> transform;
-		bool absolute = false; // its transform is the world's, not under its parent's (a Dark object listed under its room)
-		// what its entity is made from (its importer's), and whether that loads a graph of its own (whose `graph.*` it then says)
+		// what its entity is made from (its importer's)
 		std::shared_ptr<const uf::description::Description> description;
-		bool ownsGraph = false;
-		bool despawned = false; // (taken out of the scene: uf::graph::despawn)
-		bool gone = false; // (taken out by the game: killed, broken; not made again as its region comes back, and saved so)
-
-		// its body is of its mesh (or of its collision model), as its entity was made, or made again: its mesh is kept in memory for it
-		bool meshBody = false;
 	};
 
 	struct StreamRegion {

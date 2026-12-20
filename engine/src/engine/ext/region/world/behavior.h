@@ -81,13 +81,13 @@ namespace ext {
 			size_t orphans = 0; // how many of them no room has any of
 			uf::region::Streamer entityStreamer;
 			uf::stl::vector<uint8_t> removed;
-			uf::stl::unordered_map<int32_t, pod::Transform<>> baselines;
-			uf::stl::unordered_map<int32_t, uf::stl::vector<uint8_t>> records;
+			// by node key (uf::graph::keyOf): what an entity taken out held, kept until it is made again, then waiting to be given to it
+			uf::stl::unordered_map<uint64_t, uf::stl::vector<uint8_t>> records;
 			struct Waiting {
 				uf::stl::vector<uint8_t> bytes;
 				double since = 0.0;
 			};
-			uf::stl::unordered_map<int32_t, Waiting> waiting;
+			uf::stl::unordered_map<uint64_t, Waiting> waiting;
 			uf::stl::vector<std::pair<uf::region::Id, size_t>> bringing;
 			struct {
 				size_t taken = 0, brought = 0, refused = 0; // regions

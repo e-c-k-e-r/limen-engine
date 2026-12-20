@@ -941,7 +941,8 @@ namespace impl {
 	void readEntities( pod::Graph& graph, impl::BspContext& context ) {
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> dict;
 		uf::stl::vector<impl::BSP_IO> connections;
-		
+		auto& made = uf::graph::ownModel( graph );
+
 		// blocks with no keys, one entity each, keys can repeat (outputs, see isOutput)
 		ext::valve::KeyValues lump;
 		ext::valve::parseKeyValues( lump, uf::stl::string( (const char*) context.entities.data() ) );
@@ -960,8 +961,8 @@ namespace impl {
 			}
 
 			// create node
-			auto nodeID = graph.nodes.size();
-			auto& node = graph.nodes.emplace_back();
+			auto nodeID = made.nodes.size();
+			auto& node = made.nodes.emplace_back();
 			auto& keyed = context.entityOf( nodeID );
 			keyed.keys = dict;
 			// its ID: its hammerid (ext::valve::describeEntity), else its place in the lump
@@ -977,7 +978,7 @@ namespace impl {
 			}
 
 			// add node as child
-			graph.root.children.emplace_back( nodeID );
+			made.root.children.emplace_back( nodeID );
 		}
 	}
 
@@ -1042,19 +1043,21 @@ namespace impl {
 		}
 		size_t placed = 0;
 		const float metres = impl::sourceToMeters;
-		for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
-			auto& node = graph.nodes[index];
-			if ( node.name == "worldspawn" || node.name == "skybox" ) continue;
+		const auto& made = *graph.model;
+		for ( size_t index = 0; index < made.nodes.size(); ++index ) {
+			const auto& node = made.nodes[index];
+			const auto& name = uf::graph::nameOf( graph, (int32_t) index );
+			if ( name == "worldspawn" || name == "skybox" ) continue;
 			pod::Vector3f at = {};
 			bool known = false;
 			const auto origin = index < context.nodeEntities.size() ? context.nodeEntities[index].text( "origin" ) : uf::stl::string();
 			if ( !origin.empty() ) { at = impl::str2vec<pod::Vector3f>( origin ); known = true; }
-			else if ( 0 <= node.mesh && node.mesh < (int32_t) graph.primitives.size() ) {
-				auto& primitives = uf::graph::getStorage( graph ).primitives[graph.primitives[node.mesh]];
+			else if ( 0 <= node.mesh && node.mesh < (int32_t) made.primitives.size() ) {
+				auto& primitives = uf::graph::getStorage( graph ).primitives[made.primitives[node.mesh]];
 				if ( !primitives.empty() ) {
 					pod::Vector3f lo = primitives[0].instance.bounds.min, hi = primitives[0].instance.bounds.max;
 					for ( auto& primitive : primitives ) { lo = uf::vector::min( lo, primitive.instance.bounds.min ); hi = uf::vector::max( hi, primitive.instance.bounds.max ); }
-					const auto world = uf::matrix::multiply( uf::transform::model( node.transform, true ), ( lo + hi ) * 0.5f, 1.0f );
+					const auto world = uf::matrix::multiply( uf::graph::placeOf( graph, (int32_t) index ), ( lo + hi ) * 0.5f, 1.0f );
 					at = pod::Vector3f{ world.z / metres, -world.x / metres, world.y / metres }; // what convertPos did, undone
 					known = true;
 				}
@@ -1067,7 +1070,7 @@ namespace impl {
 			uf::graph::importOf( graph ).in.emplace_back( (int32_t) index, cluster );
 			++placed;
 		}
-		UF_MSG_INFO( "Regions: {} clusters of {} ({} runs of what each sees), {} of {} nodes in one", listed, clusters, runsTotal, placed, graph.nodes.size() );
+		UF_MSG_INFO( "Regions: {} clusters of {} ({} runs of what each sees), {} of {} nodes in one", listed, clusters, runsTotal, placed, made.nodes.size() );
 	}
 
 	// first enabled env_fog_controller: from/to (metres), max density, colour 0-1
@@ -1160,12 +1163,13 @@ namespace impl {
 	// deferred, which adds nothing to what is behind it, so these are a node of their own, drawn forward)
 	void gatherModelFaces( pod::Graph& graph, impl::BspContext& context, int m, uf::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, uf::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, uf::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, uf::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
 		const auto& model = context.models[m];
-		uf::stl::vector<int8_t> additive( m == 0 ? graph.materials.size() : 0, -1 ); // (a material's, read once: -1 not yet)
+		const auto& made = *graph.model;
+		uf::stl::vector<int8_t> additive( m == 0 ? made.materials.size() : 0, -1 ); // (a material's, read once: -1 not yet)
 		const auto added = [&]( size_t materialID ) {
 			if ( materialID >= additive.size() ) return false;
 			if ( additive[materialID] < 0 ) {
 				uf::Serializer vmt;
-				additive[materialID] = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", graph.materials[materialID] ) ) && impl::alphaModeOf( vmt ) == pod::Material::AlphaMode::ADDITIVE;
+				additive[materialID] = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", made.materials[materialID] ) ) && impl::alphaModeOf( vmt ) == pod::Material::AlphaMode::ADDITIVE;
 			}
 			return additive[materialID] == 1;
 		};
@@ -1180,7 +1184,7 @@ namespace impl {
 			if ( texDataID < 0 || texDataID >= context.texdatas.size() ) continue;
 
 			size_t materialID = context.texdataToMaterial[texDataID];
-			auto& matName = graph.materials[materialID];
+			auto& matName = made.materials[materialID];
 
 			// deduce which group to use
 			bool isSkybox = (m == 0 && context.skyboxFaces.count(faceID) > 0);
@@ -1272,16 +1276,17 @@ namespace impl {
 	// that is read (fullbrightMaterials: what it is is in its VMT, read after the faces are)
 	constexpr const char* FULLBRIGHT = "|fullbright";
 	uint32_t fullbrightMaterial( pod::Graph& graph, pod::Graph::Storage& storage, uint32_t matID ) {
-		if ( matID >= graph.materials.size() || graph.materials[matID].starts_with( "tools/" ) ) return matID;
-		const auto name = graph.materials[matID] + FULLBRIGHT;
-		const auto found = std::find( graph.materials.begin(), graph.materials.end(), name );
-		if ( found != graph.materials.end() ) return (uint32_t) std::distance( graph.materials.begin(), found );
-		graph.materials.emplace_back( name );
-		storage.materials[name] = storage.materials[graph.materials[matID]];
-		return (uint32_t) graph.materials.size() - 1;
+		auto& made = uf::graph::ownModel( graph );
+		if ( matID >= made.materials.size() || made.materials[matID].starts_with( "tools/" ) ) return matID;
+		const auto name = made.materials[matID] + FULLBRIGHT;
+		const auto found = std::find( made.materials.begin(), made.materials.end(), name );
+		if ( found != made.materials.end() ) return (uint32_t) std::distance( made.materials.begin(), found );
+		made.materials.emplace_back( name );
+		storage.materials[name] = storage.materials[made.materials[matID]];
+		return (uint32_t) made.materials.size() - 1;
 	}
 	void fullbrightMaterials( pod::Graph& graph, pod::Graph::Storage& storage ) {
-		for ( const auto& name : graph.materials ) {
+		for ( const auto& name : graph.model->materials ) {
 			if ( !name.ends_with( FULLBRIGHT ) ) continue;
 			const auto base = name.substr( 0, name.size() - uf::stl::string( FULLBRIGHT ).size() );
 			auto material = storage.materials[base];
@@ -1422,6 +1427,7 @@ namespace impl {
 
 		uf::stl::vector<impl::Meshlet> finalPartitioned;
 
+		auto& made = uf::graph::ownModel( graph );
 		for ( auto& [nodeID, slices] : nodeGroups ) {
 			uf::stl::unordered_set<uint32_t> uniqueFaces;
 			for ( const auto& slice : slices ) {
@@ -1440,14 +1446,14 @@ namespace impl {
 
 			int32_t textureID = -1;
 			if ( !nodeAtlas.tiles.empty() ) {
-				auto imageID = graph.images.size();
-				textureID = (int32_t)graph.textures.size();
+				auto imageID = made.images.size();
+				textureID = (int32_t)made.textures.size();
 
 				auto lightmapKey = FMT_FORMAT("lightmap.node_{}", nodeID);
 
 				uf::atlas::generate(nodeAtlas, 1);
-				auto& imageKey = graph.images.emplace_back(lightmapKey);
-				auto& textureKey = graph.textures.emplace_back(lightmapKey);
+				auto& imageKey = made.images.emplace_back(lightmapKey);
+				auto& textureKey = made.textures.emplace_back(lightmapKey);
 
 				storage.images[imageKey].data = uf::atlas::get( nodeAtlas );
 				storage.textures[textureKey].index = imageID;
@@ -1519,12 +1525,13 @@ namespace impl {
 
 		int32_t textureID = -1;
 		if ( !modelAtlas.tiles.empty() ) {
-			auto imageID = graph.images.size();
-			textureID = (int32_t)graph.textures.size();
+			auto& made = uf::graph::ownModel( graph );
+			auto imageID = made.images.size();
+			textureID = (int32_t)made.textures.size();
 
 			uf::atlas::generate(modelAtlas, 1);
-			auto& imageKey = graph.images.emplace_back(lightmapKey);
-			auto& textureKey = graph.textures.emplace_back(lightmapKey);
+			auto& imageKey = made.images.emplace_back(lightmapKey);
+			auto& textureKey = made.textures.emplace_back(lightmapKey);
 
 			storage.images[imageKey].data = uf::atlas::get( modelAtlas );
 			storage.textures[textureKey].index = imageID;
@@ -1574,43 +1581,45 @@ namespace impl {
 
 	// the 3D skybox's faces, lit by an atlas of their lightmaps as a brush model's are
 	void compileSkybox( pod::Graph& graph, pod::Graph::Storage& storage, impl::BspContext& context, int m, const impl::Lightmaps& faceLightmaps, uf::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets ) {
+		auto& made = uf::graph::ownModel( graph );
 		auto meshName = FMT_FORMAT("model_{}_skybox", m);
-		graph.meshes.emplace_back(meshName);
-		graph.primitives.emplace_back(meshName);
+		made.meshes.emplace_back(meshName);
+		made.primitives.emplace_back(meshName);
 
 		auto& mesh = storage.meshes[meshName];
 		auto& primitives = storage.primitives[meshName];
 		impl::compileBrushModel( graph, storage, context, FMT_FORMAT( "lightmap.model_{}_skybox", m ), faceLightmaps, skyboxMeshlets, mesh, primitives );
 
 		// create a skybox node for this
-		auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.name = "skybox";
-		node.mesh = (int32_t)(graph.meshes.size() - 1);
-		graph.root.children.emplace_back(nodeID);
-		if ( const auto& fog = context.skyFog; fog.enabled ) uf::graph::builderOf( graph, node ).set( "fog.enabled", true ).set( "fog.color", fog.color ).set( "fog.start", fog.start ).set( "fog.end", fog.end );
+		auto nodeID = made.nodes.size();
+		auto& node = made.nodes.emplace_back();
+		node.mesh = (int32_t)(made.meshes.size() - 1);
+		made.root.children.emplace_back(nodeID);
+		auto& builder = uf::graph::builderOf( graph, node ).name( "skybox" );
+		if ( const auto& fog = context.skyFog; fog.enabled ) builder.set( "fog.enabled", true ).set( "fog.color", fog.color ).set( "fog.start", fog.start ).set( "fog.end", fog.end );
 	}
 
 	// the world's faces of additive materials, lit by an atlas of their lightmaps as a brush model's are, and as solid as the rest of the world
 	void compileAdded( pod::Graph& graph, pod::Graph::Storage& storage, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, uf::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
+		auto& made = uf::graph::ownModel( graph );
 		const uf::stl::string meshName = "model_0_added";
-		graph.meshes.emplace_back( meshName );
-		graph.primitives.emplace_back( meshName );
+		made.meshes.emplace_back( meshName );
+		made.primitives.emplace_back( meshName );
 		auto& mesh = storage.meshes[meshName];
 		auto& primitives = storage.primitives[meshName];
 		impl::compileBrushModel( graph, storage, context, "lightmap.model_0_added", faceLightmaps, addedMeshlets, mesh, primitives );
-		const auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.name = "worldspawn_added";
-		node.mesh = (int32_t) ( graph.meshes.size() - 1 );
-		uf::graph::builderOf( graph, node ).set( "physics.type", "mesh" ).set( "physics.category", "static" );
-		graph.root.children.emplace_back( nodeID );
+		const auto nodeID = made.nodes.size();
+		auto& node = made.nodes.emplace_back();
+		node.mesh = (int32_t) ( made.meshes.size() - 1 );
+		uf::graph::builderOf( graph, node ).name( "worldspawn_added" ).set( "physics.type", "mesh" ).set( "physics.category", "static" );
+		made.root.children.emplace_back( nodeID );
 	}
 
 	void compileWater( pod::Graph& graph, pod::Graph::Storage& storage, int m, uf::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets ) {
+		auto& made = uf::graph::ownModel( graph );
 		auto meshName = FMT_FORMAT("model_{}_water", m);
-		graph.meshes.emplace_back(meshName);
-		graph.primitives.emplace_back(meshName);
+		made.meshes.emplace_back(meshName);
+		made.primitives.emplace_back(meshName);
 
 		auto& mesh = storage.meshes[meshName];
 		auto& primitives = storage.primitives[meshName];
@@ -1630,12 +1639,11 @@ namespace impl {
 
 		mesh.compile( waterMeshlets, primitives );
 
-		auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.name = "water";
-		node.mesh = (int32_t)(graph.meshes.size() - 1);
-		uf::graph::builderOf( graph, node ).set( "graph.shaders.fragment", ::valveSettings.water );
-		graph.root.children.emplace_back(nodeID);
+		auto nodeID = made.nodes.size();
+		auto& node = made.nodes.emplace_back();
+		node.mesh = (int32_t)(made.meshes.size() - 1);
+		uf::graph::builderOf( graph, node ).name( "water" ).set( "graph.shaders.fragment", ::valveSettings.water );
+		made.root.children.emplace_back(nodeID);
 	}
 
 	// the world's water as volumes (pod::Medium): leaves with water (CONTENTS_WATER, slime) by box and surface height (LUMP_LEAFWATERDATA)
@@ -1670,9 +1678,10 @@ namespace impl {
 				merged = true;
 			}
 		}
-		auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.name = "water_volume";
+		auto& made = uf::graph::ownModel( graph );
+		auto nodeID = made.nodes.size();
+		auto& node = made.nodes.emplace_back();
+		uf::graph::builderOf( graph, node ).name( "water_volume" );
 		node.mesh = -1;
 		// (said once their liquid's fog is read: loadMaterialImages, then loadBsp)
 		context.water.node = (int32_t) nodeID;
@@ -1684,14 +1693,14 @@ namespace impl {
 			medium.surface = std::min( box.surface, box.max.y );
 		}
 		context.water.fogged.assign( context.water.media.size(), 0 );
-		graph.root.children.emplace_back( nodeID );
+		made.root.children.emplace_back( nodeID );
 		UF_MSG_INFO( "Water: {} volumes", boxes.size() );
 	}
 
 	// initial light styles: `Initially Dark` lights are off, styles 1 to 12 are engine patterns
 	void readLightLevels( pod::Graph& graph, pod::Graph::Storage& storage, const impl::BspContext& context ) {
 		uf::stl::unordered_map<int32_t, bool> lit;
-		for ( auto nodeID : graph.root.children ) {
+		for ( auto nodeID : graph.model->root.children ) {
 			if ( nodeID >= context.nodeEntities.size() ) continue;
 			const auto& entity = context.nodeEntities[nodeID];
 			if ( !entity.text( "classname" ).starts_with("light") ) continue;
@@ -1706,6 +1715,7 @@ namespace impl {
 
 	void readModels( pod::Graph& graph, pod::Graph::Storage& storage, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
 		impl::readLightLevels( graph, storage, context );
+		auto& made = uf::graph::ownModel( graph );
 		for ( auto m = 0; m < context.models.size(); ++m ) {
 			uf::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
 			uf::stl::unordered_map<uint64_t, impl::Meshlet> skyboxMeshlets; // segregate skybox geometry
@@ -1715,10 +1725,10 @@ namespace impl {
 
 			if ( !meshlets.empty() ) {
 				auto meshName = FMT_FORMAT("model_{}", m);
-				context.modelToMesh[m] = graph.meshes.size();
+				context.modelToMesh[m] = made.meshes.size();
 
-				graph.meshes.emplace_back(meshName);
-				graph.primitives.emplace_back(meshName);
+				made.meshes.emplace_back(meshName);
+				made.primitives.emplace_back(meshName);
 
 				auto& mesh = storage.meshes[meshName];
 				auto& primitives = storage.primitives[meshName];
@@ -1735,14 +1745,15 @@ namespace impl {
 
 	// the map's infodecals, their materials added (read with the rest of them; laid on the world by compileDecals, when their images' sizes are known)
 	void findDecals( pod::Graph& graph, impl::BspContext& context ) {
+		auto& made = uf::graph::ownModel( graph );
 		for ( const auto& entity : context.nodeEntities ) {
 			if ( entity.text( "classname" ) != "infodecal" ) continue;
 			auto name = uf::string::lowercase( uf::string::replace( entity.text( "texture" ), "\\", "/" ) );
 			const auto origin = entity.text( "origin" );
 			if ( name.empty() || origin.empty() ) continue;
-			auto it = std::find( graph.materials.begin(), graph.materials.end(), name );
-			uint32_t material = (uint32_t) std::distance( graph.materials.begin(), it );
-			if ( it == graph.materials.end() ) {
+			auto it = std::find( made.materials.begin(), made.materials.end(), name );
+			uint32_t material = (uint32_t) std::distance( made.materials.begin(), it );
+			if ( it == made.materials.end() ) {
 				int32_t textureID = -1;
 				material = (uint32_t) impl::addMaterial( graph, name, textureID );
 				uf::graph::getStorage( graph ).materials[name].indexAlbedo = textureID;
@@ -1758,6 +1769,7 @@ namespace impl {
 	constexpr float DECAL_PLANE = 4.0f, DECAL_LIFT = 0.01f; // (Source units; metres)
 	void compileDecals( pod::Graph& graph, pod::Graph::Storage& storage, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
 		if ( ( context.decals.empty() && context.overlays.empty() ) || context.models.empty() ) return;
+		auto& made = uf::graph::ownModel( graph );
 		uf::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
 		const auto& world = context.models[0];
 		uf::stl::vector<pod::Vector3f> polygon, clipped;
@@ -1852,7 +1864,7 @@ namespace impl {
 			auto it = unlit.find( material );
 			if ( it != unlit.end() ) return it->second;
 			uf::Serializer vmt;
-			return unlit[material] = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", graph.materials[material] ) ) && vmt["shader"].as<uf::stl::string>( "" ) == "unlitgeneric";
+			return unlit[material] = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", made.materials[material] ) ) && vmt["shader"].as<uf::stl::string>( "" ) == "unlitgeneric";
 		};
 		const auto lay = [&]( int32_t faceID, uint32_t material, float lift, auto&& uvOf ) {
 			if ( polygon.size() < 3 ) return false;
@@ -1880,7 +1892,7 @@ namespace impl {
 
 		size_t decals = 0, overlays = 0;
 		for ( const auto& decal : context.decals ) {
-			const auto& name = graph.materials[decal.material];
+			const auto& name = made.materials[decal.material];
 			uf::Serializer vmt;
 			float scale = 1.0f;
 			if ( ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", name ) ) ) {
@@ -1996,16 +2008,16 @@ namespace impl {
 		if ( meshlets.empty() ) return;
 		UF_MSG_INFO( "Decals: {} of {} infodecals, {} of {} overlays laid on the world", decals, context.decals.size(), overlays, context.overlays.size() );
 		const uf::stl::string meshName = "model_0_decals";
-		graph.meshes.emplace_back( meshName );
-		graph.primitives.emplace_back( meshName );
+		made.meshes.emplace_back( meshName );
+		made.primitives.emplace_back( meshName );
 		auto& mesh = storage.meshes[meshName];
 		auto& primitives = storage.primitives[meshName];
 		impl::compileBrushModel( graph, storage, context, "lightmap.model_0_decals", faceLightmaps, meshlets, mesh, primitives );
-		const auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.name = "decals";
-		node.mesh = (int32_t) ( graph.meshes.size() - 1 );
-		graph.root.children.emplace_back( nodeID );
+		const auto nodeID = made.nodes.size();
+		auto& node = made.nodes.emplace_back();
+		uf::graph::builderOf( graph, node ).name( "decals" );
+		node.mesh = (int32_t) ( made.meshes.size() - 1 );
+		made.root.children.emplace_back( nodeID );
 	}
 
 	// a cube as the engine has it: Source's +x -x +y -y +z -z are +z -z -x +x +y -y (convertPos)
@@ -2089,6 +2101,7 @@ namespace impl {
 	}
 
 	void readStaticProps( pod::Graph& graph, impl::BspContext& context, const uf::stl::vector<uint8_t>& buffer ) {
+		auto& made = uf::graph::ownModel( graph );
 		for ( const auto& item : context.gameLumps ) {
 			if ( item.id == 1936749168 ) { // 'sprp' (Static Props)
 				const uint8_t* sprpData = buffer.data() + item.fileofs;
@@ -2130,8 +2143,8 @@ namespace impl {
 					uint16_t type = *(const uint16_t*)(propData + 24);
 
 					if ( type < dict.size() ) {
-						auto nodeID = graph.nodes.size();
-						auto& node = graph.nodes.emplace_back();
+						auto nodeID = made.nodes.size();
+						auto& node = made.nodes.emplace_back();
 						auto& builder = uf::graph::builderOf( graph, node );
 						builder.id( uf::description::Id::of( FMT_FORMAT( "s{}", p ) ) ); // (its place in the game lump's props: a static prop has no ID of its own)
 						auto& entity = context.entityOf( nodeID );
@@ -2143,7 +2156,7 @@ namespace impl {
 						impl::attachAmbient( context, builder, origin );
 						entity.skyboxed = impl::inSkyArea( context, origin );
 
-						graph.root.children.emplace_back( nodeID );
+						made.root.children.emplace_back( nodeID );
 					}
 				}
 				break; // no need to keep searching
@@ -2154,12 +2167,13 @@ namespace impl {
 	// whether a brush model has a face of a material
 	bool hasMaterial( const pod::Graph& graph, const impl::BspContext& context, int modelID, const char* material ) {
 		const auto& model = context.models[modelID];
+		const auto& materials = graph.model->materials;
 		for ( int i = 0; i < model.numfaces; ++i ) {
 			const auto& face = context.faces[model.firstface + i];
 			if ( face.texinfo < 0 || face.texinfo >= (int) context.texinfos.size() ) continue;
 			const int32_t texData = context.texinfos[face.texinfo].texData;
 			if ( texData < 0 || texData >= (int) context.texdataToMaterial.size() || context.texdataToMaterial[texData] < 0 ) continue;
-			if ( uf::string::lowercase( graph.materials[context.texdataToMaterial[texData]] ) == material ) return true;
+			if ( uf::string::lowercase( materials[context.texdataToMaterial[texData]] ) == material ) return true;
 		}
 		return false;
 	}
@@ -2175,13 +2189,14 @@ namespace impl {
 	}
 	void attachLadder( const pod::Graph& graph, const impl::BspContext& context, int modelID, uf::description::Builder& builder ) {
 		const auto& model = context.models[modelID];
+		const auto& materials = graph.model->materials;
 		pod::Vector3f normal = {};
 		for ( int i = 0; i < model.numfaces; ++i ) {
 			const auto& face = context.faces[model.firstface + i];
 			if ( face.texinfo < 0 || face.texinfo >= (int) context.texinfos.size() || face.planenum >= context.planes.size() ) continue;
 			const int32_t texData = context.texinfos[face.texinfo].texData;
 			if ( texData < 0 || texData >= (int) context.texdataToMaterial.size() || context.texdataToMaterial[texData] < 0 ) continue;
-			if ( uf::string::lowercase( graph.materials[context.texdataToMaterial[texData]] ).find( "ladder" ) == uf::stl::string::npos ) continue;
+			if ( uf::string::lowercase( materials[context.texdataToMaterial[texData]] ).find( "ladder" ) == uf::stl::string::npos ) continue;
 			normal = context.planes[face.planenum].normal;
 			if ( face.side ) normal = -normal;
 			normal = impl::convertPos( normal, 1.0f );
@@ -2226,35 +2241,36 @@ namespace impl {
 		uf::stl::vector<size_t> spawns;
 		uf::stl::unordered_map<uf::stl::string, size_t> targets;
 
-		for ( auto nodeID : graph.root.children ) {
-			auto& node = graph.nodes[nodeID];
+		auto& made = uf::graph::ownModel( graph );
+		for ( auto nodeID : made.root.children ) {
+			auto& node = made.nodes[nodeID];
 			if ( nodeID >= context.nodeEntities.size() || context.nodeEntities[nodeID].keys.empty() ) continue;
 			auto& entity = context.nodeEntities[nodeID];
 
 			auto classname = entity.text( "classname" );
-			node.name = classname;
-			if ( classname == "info_ladder" ) impl::attachLadderBox( context, entity, uf::graph::builderOf( graph, node ) ); // what a compiled map has of a func_ladder
+			auto& builder = uf::graph::builderOf( graph, node ).name( classname );
+			if ( classname == "info_ladder" ) impl::attachLadderBox( context, entity, builder ); // what a compiled map has of a func_ladder
 			node.mesh = -1;
 
 			// parse origin
 			auto origin = entity.text( "origin" );
 			if ( origin != "" ) {
 				auto position = impl::str2vec<pod::Vector3f>( origin );
-				node.transform.position = impl::convertPos( position );
+				builder.position( impl::convertPos( position ) );
 			}
 
 			// parse angles
 			auto angles = entity.text( "angles" );
 			if ( angles != "" ) {
 				auto pyr = impl::str2vec<pod::Vector3f>( angles ) * -DEG_2_RAD;
-				node.transform.orientation = uf::quaternion::euler( pyr );
+				builder.orientation( uf::quaternion::euler( pyr ) );
 			}
 
 			// parse model
 			auto model = entity.text( "model" );
 			if ( classname == "hostage_entity" ) model.clear();
 			if ( classname.starts_with( "prop_dynamic" ) && !entity.text( "DefaultAnim" ).empty() ) model.clear(); // (one that plays a sequence is its model's own graph, see graph::process)
-			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, uf::graph::builderOf( graph, node ), impl::str2vec<pod::Vector3f>( origin ) );
+			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, builder, impl::str2vec<pod::Vector3f>( origin ) );
 			if ( classname == "worldspawn" ) {
 				node.mesh = context.modelToMesh[0]; // implicitly bind to model 0
 				uf::graph::describeWorld( graph, node ); // (a body of its mesh that does not move; its regions are its clusters)
@@ -2264,54 +2280,52 @@ namespace impl {
 				if ( 0 <= modelID && modelID < context.modelToMesh.size() ) {
 					node.mesh = context.modelToMesh[modelID];
 				}
-				if ( classname == "func_ladder" && 0 <= modelID && modelID < (int) context.models.size() ) impl::attachLadder( graph, context, modelID, uf::graph::builderOf( graph, node ) );
+				if ( classname == "func_ladder" && 0 <= modelID && modelID < (int) context.models.size() ) impl::attachLadder( graph, context, modelID, builder );
 			} else if ( model.length() > 4 && model.ends_with(".mdl") ) {
 				// (of its body and skin: a static prop's from the lump, an entity's keys)
 				const int32_t body = (int32_t) entity.number( "body", entity.number( "SetBodyGroup", 0.0 ) ), skin = (int32_t) entity.number( "skin", 0.0 );
 				const auto variant = ext::valve::mdlVariant( model, body, skin );
-				auto it = std::find(graph.meshes.begin(), graph.meshes.end(), variant);
-				if ( it == graph.meshes.end() ) {
-					auto meshID = graph.meshes.size();
+				auto it = std::find(made.meshes.begin(), made.meshes.end(), variant);
+				if ( it == made.meshes.end() ) {
+					auto meshID = made.meshes.size();
 					if ( ext::valve::loadMdl(graph, model, body, skin, &context.modelBodies[variant]) ) {
 						node.mesh = meshID;
 					} else {
 						uf::stl::string model = "models/error.mdl";
-						auto it = std::find(graph.meshes.begin(), graph.meshes.end(), model);
+						auto it = std::find(made.meshes.begin(), made.meshes.end(), model);
 
-						if ( it != graph.meshes.end() ) {
-							node.mesh = (int32_t)std::distance(graph.meshes.begin(), it);
+						if ( it != made.meshes.end() ) {
+							node.mesh = (int32_t)std::distance(made.meshes.begin(), it);
 						} else if ( ext::valve::loadMdl( graph, model, 0, 0, &context.modelBodies[model] ) ) {
-							node.mesh = (int32_t)(graph.meshes.size() - 1);
+							node.mesh = (int32_t)(made.meshes.size() - 1);
 						} else {
 							node.mesh = -1;
 						}
 					}
 				} else {
-					node.mesh = (int32_t)std::distance(graph.meshes.begin(), it);
+					node.mesh = (int32_t)std::distance(made.meshes.begin(), it);
 				}
 				// (its model's body)
-				if ( 0 <= node.mesh && node.mesh < (int32_t) graph.meshes.size() ) if ( const auto found = context.modelBodies.find( graph.meshes[node.mesh] ); found != context.modelBodies.end() ) entity.model = found->second;
+				if ( 0 <= node.mesh && node.mesh < (int32_t) made.meshes.size() ) if ( const auto found = context.modelBodies.find( made.meshes[node.mesh] ); found != context.modelBodies.end() ) entity.model = found->second;
 			}
 
 			// parse lighting info
 			if ( classname.starts_with("light") ) {
-				auto lightKeyName = FMT_FORMAT( "{}_{}", classname, nodeID );
-				auto& light = graph.lights[lightKeyName];
-				light.color = { 1.0f, 1.0f, 1.0f };
-				light.intensity = 200.0f;
-				light.range = 0.0f;
+				pod::Vector3f color = { 1.0f, 1.0f, 1.0f };
+				float intensity = 200.0f, range = 0.0f;
+				float attenuation[3] = {};
 
 				// read color and intensity
 				auto _light = entity.text( "_light" );
 				if ( _light != "" ) {
 					// to-do: do not use stringstream
 					std::istringstream stream(_light);
-					light.color = { 255.0f, 255.0f, 255.0f };
-					
-					stream >> light.color.x >> light.color.y >> light.color.z;
-					light.color /= 255.0f;
+					color = { 255.0f, 255.0f, 255.0f };
 
-					if (!(stream >> light.intensity)) light.intensity = 200.0f;
+					stream >> color.x >> color.y >> color.z;
+					color /= 255.0f;
+
+					if (!(stream >> intensity)) intensity = 200.0f;
 				}
 				// to-do: read range
 				// 0.2 was found with a unit of 0.07 m: falloff is squared so a smaller world needs lights weaker by its square, and range follows power
@@ -2322,13 +2336,17 @@ namespace impl {
 					const float cutoff = 0.005f;
 					// shader's is 1 / (c + l d + q d^2) with d in metres, the compiler's is d in map units: the default's 1 / d^2 has 0.0254^2 of that
 					// so its power is the default's over that, and `scale` over the default's 10000
-					light.intensity *= 0.2f / ( found * found ) * falloff.scale / 10000.0f;
+					intensity *= 0.2f / ( found * found ) * falloff.scale / 10000.0f;
 					// shader units are metres, a map unit is `sourceToMeters` of one
-					light.attenuation[0] = falloff.constant; light.attenuation[1] = falloff.linear / impl::sourceToMeters; light.attenuation[2] = falloff.quadratic / ( impl::sourceToMeters * impl::sourceToMeters );
-					light.range = ext::valve::lightRange( falloff, cutoff / std::max( light.intensity, 1.0e-6f ), 4000.0f ) * impl::sourceToMeters; // the limit: 4000 Source units
+					attenuation[0] = falloff.constant; attenuation[1] = falloff.linear / impl::sourceToMeters; attenuation[2] = falloff.quadratic / ( impl::sourceToMeters * impl::sourceToMeters );
+					range = ext::valve::lightRange( falloff, cutoff / std::max( intensity, 1.0e-6f ), 4000.0f ) * impl::sourceToMeters; // the limit: 4000 Source units
 				} else {
-					light.intensity *= 0.2f * ( impl::sourceToMeters / found ) * ( impl::sourceToMeters / found ); // scale down
+					intensity *= 0.2f * ( impl::sourceToMeters / found ) * ( impl::sourceToMeters / found ); // scale down
 				}
+				// a point light (a spot's cone, a sun: ext::valve::describeEntity), as bright as its source (its graph scales it)
+				builder.prefab( "/light.json" ).set( "light.type", (int32_t) 1 ).set( "light.color", color ).set( "light.power", intensity );
+				if ( attenuation[0] + attenuation[1] + attenuation[2] > 0.0f ) builder.set( "light.attenuation", attenuation );
+				if ( range > 0.0f ) builder.set( "light.range", range );
 			}
 
 			// parse parent
@@ -2353,29 +2371,30 @@ namespace impl {
 
 		// re-parent entities
 		uf::stl::vector<int32_t> newChildren;
-		for ( auto nodeID : graph.root.children ) {
-			auto& node = graph.nodes[nodeID];
+		for ( auto nodeID : made.root.children ) {
 			const auto* named = nodeID < context.nodeEntities.size() ? context.nodeEntities[nodeID].key( "parentname" ) : NULL;
 			const auto parentname = named ? *named : uf::stl::string();
 			if ( parentname != "" && targets.count(parentname) > 0 ) {
 				auto parentID = targets[parentname];
-				auto& parentNode = graph.nodes[parentID];
+				auto& parentNode = made.nodes[parentID];
 				parentNode.children.emplace_back(nodeID);
 
-				node.transform = uf::transform::relative( parentNode.transform, node.transform );
+				const auto relative = uf::transform::relative( uf::graph::localOf( graph, (int32_t) parentID ), uf::graph::localOf( graph, (int32_t) nodeID ) );
+				uf::graph::builderOf( graph, (int32_t) nodeID ).position( relative.position ).orientation( relative.orientation ).scale( relative.scale );
 			} else {
 				newChildren.emplace_back(nodeID);
 			}
 		}
-		graph.root.children = newChildren;
+		made.root.children = newChildren;
 	}
 
 	void loadMaterialImages( pod::Graph& graph, pod::Graph::Storage& storage, impl::Water* volumes ) {
 		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		// the loop adds materials, a range-for over a growing vector is a use after free
-		const size_t materialCount = graph.materials.size();
+		auto& made = uf::graph::ownModel( graph );
+		const size_t materialCount = made.materials.size();
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
-			const auto matName = graph.materials[materialIndex];
+			const auto matName = made.materials[materialIndex];
 			if ( matName.ends_with( impl::FULLBRIGHT ) ) continue; // (another's, made of it after: fullbrightMaterials)
 			uf::Serializer vmt;
 			auto vmtPath = FMT_FORMAT("materials/{}.vmt", matName);
@@ -2429,8 +2448,8 @@ namespace impl {
 				material.modeCull = pod::Material::CullMode::DEFAULT;
 				if ( volumes && !volumes->sky.empty() ) {
 					const auto& sky = volumes->sky;
-					const auto it = std::find( graph.textures.begin(), graph.textures.end(), sky );
-					if ( it != graph.textures.end() ) material.indexCubemap = (int32_t) std::distance( graph.textures.begin(), it );
+					const auto it = std::find( made.textures.begin(), made.textures.end(), sky );
+					if ( it != made.textures.end() ) material.indexCubemap = (int32_t) std::distance( made.textures.begin(), it );
 				}
 			}
 
@@ -2552,7 +2571,7 @@ namespace impl {
 			image.loadFromBuffer( missing_pixels, { 2, 2 }, 8, 4 );
 		}
 		// what the tools paint (nodraw, clips, triggers, skip...) is not drawn
-		for ( const auto& name : graph.materials ) {
+		for ( const auto& name : made.materials ) {
 			if ( !name.starts_with( "tools/" ) ) continue;
 			auto& material = storage.materials[name];
 			material.colorBase.w = 0.0f;
@@ -2634,7 +2653,7 @@ void ext::valve::loadBsp( pod::Graph& graph, const uf::stl::string& filename ) {
 	impl::processNodes( graph, context );
 	impl::tagRegions( graph, context );
 	impl::loadMaterialImages( graph, storage, &context.water );
-	if ( 0 <= context.water.node && context.water.node < (int32_t) graph.nodes.size() ) uf::graph::builderOf( graph, graph.nodes[context.water.node] ).set( "medium", context.water.media );
+	if ( 0 <= context.water.node && context.water.node < (int32_t) graph.model->nodes.size() ) uf::graph::builderOf( graph, context.water.node ).set( "medium", context.water.media );
 	impl::compileDecals( graph, storage, context, faceLightmaps );
 	impl::fullbrightMaterials( graph, storage );
 	impl::describeSurfaces( graph );
@@ -2646,7 +2665,7 @@ void ext::valve::loadBsp( pod::Graph& graph, const uf::stl::string& filename ) {
 		UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB", tiles, storage.lightLayers.atlases.size(), storage.lightLayers.bytes() / 1024.0);
 	}
 
-	graph.source = pakfile; // (its cubemaps and packed files read again as pakfile://<map>/... while the map is loaded)
+	uf::graph::ownModel( graph ).source = pakfile; // (its cubemaps and packed files read again as pakfile://<map>/... while the map is loaded)
 
 	// disable postprocessing flags
 	if ( filename.starts_with("valve://") && graph.exporter.path.empty() && graph.exporter.into.empty() ) graph.exporter.enabled = false; // (archives aren't written: only to `exporter.path` or into a pack)

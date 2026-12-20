@@ -68,7 +68,7 @@ namespace uf {
 		const Graph& getGraph() const;
 
 		bool hasBehavior( const pod::Behavior& );
-		void addBehavior( const pod::Behavior& );
+		void addBehavior( const pod::Behavior&, bool first = false ); // first: before the ones it has
 		void removeBehavior( const pod::Behavior& );
 		
 		void generateGraph();

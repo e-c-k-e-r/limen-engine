@@ -54,10 +54,10 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 		}
 
 		// bind graph's root entity to self if different
-		if ( graph.root.entity && graph.root.entity != this ) {
+		if ( graph.rootEntity && graph.rootEntity != this ) {
 			//UF_MSG_DEBUG("binding root transform to self");
 			auto& transform = this->getComponent<pod::Transform<>>();
-			auto& root = *graph.root.entity;
+			auto& root = *graph.rootEntity;
 			root.getComponent<pod::Transform<>>().reference = &transform;
 			this->addChild(root.as<uf::Entity>());
 		}
@@ -74,9 +74,9 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 				physics.min = bounds.min;
 				physics.max = bounds.max;
 			}
-			if ( physics.modelMass && graph.imported ) {
+			if ( const auto& imported = graph.model->imported; physics.modelMass && imported ) {
 				// (its import's: a Source model's header mass)
-				const auto said = uf::description::jsonOf( { graph.imported.get() }, "physics.mass" );
+				const auto said = uf::description::jsonOf( { imported.get() }, "physics.mass" );
 				if ( said.is_number() && said.as<float>( 0.0f ) > 0.0f ) physics.mass = said.as<float>( 0.0f );
 			}
 			uf::ObjectBehavior::body( self );
@@ -93,15 +93,16 @@ void uf::GraphBehavior::tick( uf::Object& self ) {
 	this->stayAwake( uf::scene::SLEEP_GRAPH );
 	if ( !this->hasComponent<pod::Graph>() ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
 	auto& graph = this->getComponent<pod::Graph>();
-	if ( !graph.root.entity || !graph.root.entity->isValid() ) return; // not ready: looks again next frame
+	if ( !graph.rootEntity || !graph.rootEntity->isValid() ) return; // not ready: looks again next frame
 	if ( !graph.settings.debug.drawArmature ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& storage = uf::graph::getStorage( graph );
-	for ( auto& node : graph.nodes ) {
+	const auto& model = *graph.model;
+	for ( const auto& node : model.nodes ) {
 		if ( node.skin < 0 || node.mesh < 0 ) continue;
 		auto bones = uf::graph::collectBones( graph, node );
 		auto bounds = uf::graph::obbFromSkin( graph, node );
-		auto& skinName = graph.skins[node.skin];
+		auto& skinName = model.skins[node.skin];
 		auto& skin = storage.skins[skinName];
 		for ( auto bone : bones ) {
 			bone.start = uf::transform::apply( transform, bone.start );

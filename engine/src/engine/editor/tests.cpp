@@ -123,12 +123,12 @@ namespace {
 			graph.home = &storage;
 			graph.homeAlive = storage.mutex;
 			uf::graph::tokenOf( graph ); // (what it gives back is its own)
-			graph.root.entity = owner;
-			graph.root.children = { 0 };
-			auto& node = graph.nodes.emplace_back();
-			node.name = "lamp";
-			node.index = 0;
-			uf::graph::builderOf( graph, node ).prefab( "/light.json" );
+			graph.rootEntity = owner;
+			{
+				auto& model = uf::graph::ownModel( graph );
+				model.root.children = { 0 };
+				uf::graph::builderOf( graph, model.nodes.emplace_back() ).name( "lamp" ).prefab( "/light.json" );
+			}
 			// (what its file says of its node)
 			ext::json::Value file;
 			auto& light = file["metadata"]["graph"]["nodes"]["n0"]["metadata"]["light"];
@@ -161,11 +161,14 @@ namespace {
 			return json;
 		}
 		pod::Graph& graph() { return owner->getComponent<pod::Graph>(); }
-		uf::Object* lamp() { return graph().nodes[0].entity; }
-		ext::json::Value delta() {
-			ext::json::Value out;
-			for ( const auto& said : uf::graph::deltasOf( graph(), 0 ) ) { const auto json = uf::description::toJson( *said ); if ( ext::json::isNull( out ) ) out = json; else ext::json::overlay( out, json ); }
-			return out;
+		uf::Object* lamp() { return uf::graph::entityOf( graph(), 0 ); }
+		// its node's delta, its layers as one (by its bytes)
+		uf::stl::vector<uint8_t> delta() {
+			const auto layers = uf::graph::deltasOf( graph(), 0 );
+			if ( layers.empty() ) return {};
+			auto merged = *layers.front();
+			for ( size_t i = 1; i < layers.size(); ++i ) uf::description::overlay( merged, *layers[i] );
+			return uf::description::toStream( merged );
 		}
 		uf::stl::string run( const uf::stl::string& line ) { return uf::console::execute( "editor " + line ); }
 		void select( uf::Object& entity ) { run( FMT_FORMAT( "select {}", entity.getUid() ) ); }
@@ -225,22 +228,22 @@ TEST(Editor_ANodesEditSurvivesItsRegionsRespawn, {
 TEST(Editor_ANodesEditIsKeptByItsID, {
 	Bench bench;
 	auto& graph = bench.graph();
-	auto& other = graph.nodes.emplace_back();
-	other.name = "other";
-	other.index = 1;
-	uf::graph::builderOf( graph, other ).id( { uf::description::Id::SOURCE, 12 } ); // (its importer's)
-	graph.root.children.emplace_back( 1 );
+	{
+		auto& model = uf::graph::ownModel( graph );
+		uf::graph::builderOf( graph, model.nodes.emplace_back() ).name( "other" ).id( { uf::description::Id::SOURCE, 12 } ); // (its importer's)
+		model.root.children.emplace_back( 1 );
+	}
 	uf::graph::process( graph, 1, *bench.owner );
 	auto* lamp = bench.lamp();
-	auto* second = (uf::Object*) graph.nodes[1].entity;
+	auto* second = uf::graph::entityOf( graph, 1 );
 	if ( !lamp || !second ) { EXPECT_TRUE( lamp && second ); return; }
 	const auto id = uf::graph::idOf( graph, 0 );
 	const auto from = positionOf( *lamp ), still = positionOf( *second );
 	bench.select( *lamp );
 	bench.run( "set transform/position [ 1, 2, 3 ]" );
-	// (read again in another order)
-	std::swap( graph.nodes[0], graph.nodes[1] );
-	graph.nodes[0].index = 0; graph.nodes[1].index = 1;
+	// (read again in another order, its entities with their nodes)
+	{ auto& nodes = uf::graph::ownModel( graph ).nodes; std::swap( nodes[0], nodes[1] ); }
+	uf::graph::setEntity( graph, 0, second ); uf::graph::setEntity( graph, 1, lamp );
 	EXPECT_EQ( uf::graph::idOf( graph, 1 ), id );
 	bench.run( "save" );
 	auto file = bench.read( "owner.json" );
@@ -264,23 +267,24 @@ TEST(Editor_ANestedNodesEditIsKeptByItsNodesIDs, {
 	inner.home = &storage;
 	inner.homeAlive = storage.mutex;
 	uf::graph::tokenOf( inner );
-	inner.root.entity = lamp;
-	inner.root.children = { 0 };
-	auto& node = inner.nodes.emplace_back();
-	node.name = "bulb";
-	node.index = 0;
-	uf::graph::builderOf( inner, node ).id( { uf::description::Id::SOURCE, 21 } );
+	inner.rootEntity = lamp;
+	{
+		auto& model = uf::graph::ownModel( inner );
+		model.root.children = { 0 };
+		uf::graph::builderOf( inner, model.nodes.emplace_back() ).name( "bulb" ).id( { uf::description::Id::SOURCE, 21 } );
+	}
 	uf::graph::process( inner, 0, *lamp );
-	auto* bulb = (uf::Object*) inner.nodes[0].entity;
+	auto* bulb = uf::graph::entityOf( inner, 0 );
 	if ( !bulb ) { EXPECT_TRUE( bulb != NULL ); return; }
 	bulb->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 	const auto outer = uf::graph::idOf( bench.graph(), 0 );
-	const auto deltaAt = []( const pod::Graph& graph, const uf::stl::string& id ) { const auto found = graph.deltas.find( id ); return found != graph.deltas.end() && found->second ? uf::description::toJson( *found->second ) : ext::json::Value(); };
-	const auto keptAt = [&]( int axis ) { auto said = deltaAt( bench.graph(), outer ); return said["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][axis].as<float>( 0.0f ); };
+	const auto deltaAt = []( const pod::Graph& graph, const uf::stl::string& id ) -> const uf::description::Description* { const auto found = graph.deltas.find( id ); return found != graph.deltas.end() ? found->second.get() : NULL; };
+	// (among the deltas of the outer node's delta, by its ID)
+	const auto keptAt = [&]( int axis ) { const auto* said = deltaAt( bench.graph(), outer ); const auto* nested = said ? said->delta( { uf::description::Id::SOURCE, 21 } ) : NULL; return nested ? nested->transform.position[axis] : 0.0f; };
 	bench.select( *bulb );
 	bench.run( "set transform/position [ 4, 5, 6 ]" );
 	EXPECT_NEAR( keptAt( 0 ), 4.0f, 1.0e-4f );
-	{ auto said = deltaAt( inner, "21" ); EXPECT_NEAR( said["transform"]["position"][2].as<float>( 0.0f ), 6.0f, 1.0e-4f ); } // (its graph's now too)
+	{ const auto* said = deltaAt( inner, "21" ); EXPECT_TRUE( said != NULL ); if ( said ) EXPECT_NEAR( said->transform.position[2], 6.0f, 1.0e-4f ); } // (its graph's now too)
 	bench.run( "save" );
 	auto file = bench.read( "owner.json" );
 	EXPECT_NEAR( file["metadata"]["graph"]["nodes"][outer]["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][1].as<float>( 0.0f ), 5.0f, 1.0e-4f );
@@ -564,10 +568,10 @@ TEST(Record_ANodeTheGameTookOutStaysOutAsItsRegionComesBack, {
 	EXPECT_TRUE( lamp != NULL );
 	if ( !lamp ) return;
 	lamp->queueDeletion();
-	EXPECT_TRUE( bench.graph().nodes[0].gone );
+	EXPECT_TRUE( uf::graph::gone( bench.graph(), 0 ) );
 	EXPECT_TRUE( bench.lamp() == NULL );
 	bench.away();
-	EXPECT_FALSE( bench.graph().nodes[0].despawned && bench.graph().nodes[0].entity );
+	EXPECT_FALSE( uf::graph::despawned( bench.graph(), 0 ) && bench.lamp() );
 	bench.back();
 	EXPECT_TRUE( bench.lamp() == NULL );
 	EXPECT_TRUE( uf::record::isGone( uf::record::gone() ) );
@@ -894,7 +898,7 @@ TEST(Editor_AMappedObjectIsItsColour, {
 		EXPECT_GE( index, 0 );
 		// its object as given to the renderer
 		const pod::Instance::Object* object = NULL;
-		if ( index >= 0 && uf::graph::hasObject( graph.nodes[index] ) ) for ( auto& item : uf::drawable::drawables().items ) if ( item.object == graph.nodes[index].object ) object = &item.value;
+		if ( index >= 0 && uf::graph::hasObject( graph, index ) ) for ( auto& item : uf::drawable::drawables().items ) if ( item.object == uf::graph::objectOf( graph, index ) ) object = &item.value;
 		EXPECT_TRUE( object != NULL );
 		if ( object ) EXPECT_NEAR( object->color.z, 0.8f, 1.0e-6f );
 	}

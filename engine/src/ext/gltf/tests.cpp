@@ -21,12 +21,12 @@ namespace {
 			said["graph"]["exporter"]["enabled"] = false;
 			graph.layers = { uf::description::fromKeys( said ) };
 			ext::gltf::load( graph, path );
-			graph.root.entity = &root;
+			graph.rootEntity = &root;
 			uf::animator::build( graph );
 		}
-		~Vrm() { graph.root.entity = NULL; std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
+		~Vrm() { graph.rootEntity = NULL; std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
 		uf::Animator& animator() { return *uf::animator::of( graph ); }
-		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( graph, &animator(), node ); }
+		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( &animator(), node ); }
 	};
 }
 
@@ -105,7 +105,7 @@ namespace {
 			ext::gltf::load( graph, path );
 		}
 		~Materials() { std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
-		pod::Material& operator[]( size_t i ) { return uf::graph::getStorage( graph ).materials[graph.materials[i]]; }
+		pod::Material& operator[]( size_t i ) { return uf::graph::getStorage( graph ).materials[graph.model->materials[i]]; }
 	};
 }
 
@@ -117,8 +117,8 @@ TEST(Gltf_AMaterialHasWhatGoesThroughItAndWhatBendsItFromItsExtensions, {
 		{"name":"mapped","extensions":{"KHR_materials_transmission":{"transmissionFactor":1.0,"transmissionTexture":{"index":0}}}},
 		{"name":"tinted","emissiveFactor":[1.0,0.5,0.25],"extensions":{"KHR_materials_volume":{"thicknessFactor":0.5,"attenuationDistance":2.0,"attenuationColor":[0.5,0.25,1.0]},"KHR_materials_emissive_strength":{"emissiveStrength":10.0}}},
 		{"name":"clear","extensions":{"KHR_materials_volume":{"thicknessFactor":0.5}}}])" );
-	EXPECT_TRUE( model.graph.materials.size() == 5 );
-	if ( model.graph.materials.size() != 5 ) return;
+	EXPECT_TRUE( model.graph.model->materials.size() == 5 );
+	if ( model.graph.model->materials.size() != 5 ) return;
 	// absorption per metre is ln(left) over distance: a half in two metres is ln(2) / 2, none without a distance or colour taken
 	EXPECT_NEAR( model[3].factorAbsorption.x, std::log( 2.0f ) / 2.0f, 1.0e-5f );
 	EXPECT_NEAR( model[3].factorAbsorption.y, std::log( 4.0f ) / 2.0f, 1.0e-5f );
@@ -156,18 +156,18 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 	graph.layers = { uf::description::fromKeys( said ) };
 	ext::gltf::load( graph, path );
 	std::remove( path.c_str() );
-	EXPECT_TRUE( graph.nodes.size() == 2 && graph.materials.size() == 1 );
-	if ( graph.nodes.size() == 2 && graph.materials.size() == 1 ) {
+	EXPECT_TRUE( graph.model->nodes.size() == 2 && graph.model->materials.size() == 1 );
+	if ( graph.model->nodes.size() == 2 && graph.model->materials.size() == 1 ) {
 		const auto keysOf = []( const pod::Node& node ) { auto file = node.description ? uf::description::toJson( *node.description ) : ext::json::Value(); return ext::json::isObject( file ) && file.contains( "metadata" ) ? file["metadata"] : ext::json::object(); };
-		EXPECT_EQ( keysOf( graph.nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
-		EXPECT_NEAR( keysOf( graph.nodes[0] )["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
-		EXPECT_TRUE( keysOf( graph.nodes[0] )["holdable"].as<bool>( false ) );
-		EXPECT_FALSE( ext::json::isObject( keysOf( graph.nodes[1] )["physics"] ) );
+		EXPECT_EQ( keysOf( graph.model->nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+		EXPECT_NEAR( keysOf( graph.model->nodes[0] )["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
+		EXPECT_TRUE( keysOf( graph.model->nodes[0] )["holdable"].as<bool>( false ) );
+		EXPECT_FALSE( ext::json::isObject( keysOf( graph.model->nodes[1] )["physics"] ) );
 		// (its ID: its extras' `id`, else its place)
 		EXPECT_EQ( uf::graph::idOf( graph, 0 ), uf::stl::string( "n0" ) );
 		EXPECT_EQ( uf::graph::idOf( graph, 1 ), uf::stl::string( "42" ) );
 		auto& storage = uf::graph::getStorage( graph );
-		auto& material = storage.materials[graph.materials[0]];
+		auto& material = storage.materials[graph.model->materials[0]];
 		EXPECT_NEAR( material.colorEmissive.x, 14.0f, 1.0e-5f ); // (its extras' radiance, over its factor of one)
 		EXPECT_NEAR( material.colorEmissive.w, 1.0f, 1.0e-6f );
 		EXPECT_NEAR( material.factorRoughness, 0.25f, 1.0e-6f );
@@ -176,13 +176,15 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 		EXPECT_NEAR( material.factorRoughness, 0.75f, 1.0e-6f );
 		EXPECT_NEAR( material.colorEmissive.y, 13.0f, 1.0e-5f );
 		uf::Object parent;
+		graph.rootEntity = &parent;
 		uf::graph::process( graph, 0, parent );
-		EXPECT_TRUE( graph.nodes[0].entity != NULL );
-		if ( graph.nodes[0].entity ) {
-			auto& entity = *graph.nodes[0].entity;
+		EXPECT_TRUE( uf::graph::entityOf( graph, 0 ) != NULL );
+		if ( auto* made = uf::graph::entityOf( graph, 0 ) ) {
+			auto& entity = *made;
 			EXPECT_NEAR( uf::description::jsonOf( entity, "physics.mass" ).as<float>( 0 ), 2.0f, 1.0e-6f );
 			EXPECT_EQ( uf::description::jsonOf( entity, "physics.type" ).as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 		}
+		graph.rootEntity = NULL;
 		for ( auto* child : uf::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (uf::Object*) child; }
 	}
 	if ( graph.storage ) delete graph.storage;

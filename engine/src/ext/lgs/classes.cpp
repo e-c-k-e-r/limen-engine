@@ -75,7 +75,7 @@ namespace {
 	}
 }
 
-bool ext::lgs::describeClass( pod::Graph& graph, pod::Node& node, const DarkObject& dark ) {
+bool ext::lgs::describeClass( pod::Graph& graph, const pod::Node& node, const DarkObject& dark ) {
 	if ( dark.id < 0 || dark.room ) return false; // (a room's box is its room object's)
 	auto& builder = uf::graph::builderOf( graph, node );
 	bool wrote = false;
@@ -117,7 +117,7 @@ bool ext::lgs::describeClass( pod::Graph& graph, pod::Node& node, const DarkObje
 	if ( isDoor && !::isSet( builder, "mover.mode" ) ) {
 		const auto& door = *dark.door;
 		const pod::Vector3f local = door.axis == 0 ? pod::Vector3f{ 1, 0, 0 } : door.axis == 1 ? pod::Vector3f{ 0, 0, 1 } : pod::Vector3f{ 0, 1, 0 }; // (Dark's y is our z)
-		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( node.transform.orientation, local ) ); // (parent space)
+		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( builder.description().transform.orientation, local ) ); // (parent space)
 		if ( door.rotating ) {
 			builder.set( "mover.mode", "rotate" );
 			builder.set( "mover.axis", axis );

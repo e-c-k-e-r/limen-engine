@@ -31,27 +31,43 @@ namespace {
 }
 
 uf::stl::string uf::graph::idOf( const pod::Graph& graph, int32_t index ) {
-	if ( index < 0 || index >= (int32_t) graph.nodes.size() ) return "";
-	const auto& node = graph.nodes[index];
+	const auto& nodes = graph.model->nodes;
+	if ( index < 0 || index >= (int32_t) nodes.size() ) return "";
+	const auto& node = nodes[index];
 	return node.description ? node.description->id.text() : uf::stl::string(); // (as its graph was described: none where another said it first)
+}
+uint64_t uf::graph::keyOf( const pod::Graph& graph, int32_t index ) {
+	const auto& nodes = graph.model->nodes;
+	const auto* description = 0 <= index && index < (int32_t) nodes.size() ? nodes[index].description.get() : nullptr;
+	return description && description->id.valid() ? description->id.key() : uf::description::Id{ uf::description::Id::NODE, (uint32_t) index }.key();
+}
+int32_t uf::graph::nodeOf( const pod::Graph& graph, uint64_t key ) {
+	const auto& model = *graph.model;
+	if ( const auto found = model.nodeIds.find( key ); found != model.nodeIds.end() && uf::graph::keyOf( graph, found->second ) == key ) return found->second;
+	const int32_t place = ( key >> 32 ) == uf::description::Id::NODE ? (int32_t) ( key & 0xFFFFFFFFu ) : -1; // (one with none: its place)
+	if ( 0 <= place && place < (int32_t) model.nodes.size() && uf::graph::keyOf( graph, place ) == key ) return place;
+	for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::keyOf( graph, (int32_t) i ) == key ) return (int32_t) i; // (not described, or moved since)
+	return -1;
 }
 int32_t uf::graph::nodeOf( const pod::Graph& graph, const uf::stl::string& id ) {
 	if ( id.empty() ) return -1;
+	const auto& model = *graph.model;
 	const auto scan = [&]() -> int32_t {
-		for ( size_t i = 0; i < graph.nodes.size(); ++i ) if ( uf::graph::idOf( graph, (int32_t) i ) == id ) return (int32_t) i;
+		for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::idOf( graph, (int32_t) i ) == id ) return (int32_t) i;
 		return -1;
 	};
-	if ( graph.nodeIds.empty() ) return scan(); // (not described: a graph made in code)
+	if ( model.nodeIds.empty() ) return scan(); // (not described: a graph made in code)
 	const auto key = uf::description::Id::of( id );
-	const auto found = key.valid() ? graph.nodeIds.find( key.key() ) : graph.nodeIds.end();
-	if ( found == graph.nodeIds.end() ) return -1;
+	const auto found = key.valid() ? model.nodeIds.find( key.key() ) : model.nodeIds.end();
+	if ( found == model.nodeIds.end() ) return -1;
 	return uf::graph::idOf( graph, found->second ) == id ? found->second : scan(); // (moved since it was described)
 }
 
 uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::deltasOf( const pod::Graph& graph, int32_t index ) {
 	uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
-	if ( index < 0 || index >= (int32_t) graph.nodes.size() ) return out;
-	const auto& node = graph.nodes[index];
+	const auto& nodes = graph.model->nodes;
+	if ( index < 0 || index >= (int32_t) nodes.size() ) return out;
+	const auto& node = nodes[index];
 	if ( !node.description || !node.description->id.valid() ) return out;
 	const auto& id = node.description->id;
 	for ( const auto& layer : graph.layers ) if ( layer ) if ( const auto* delta = layer->delta( id ) ) out.emplace_back( layer, delta ); // (held by what holds its layer)
@@ -145,6 +161,6 @@ const uf::property::Table& pod::Graph::Importer::Image::properties() {
 	return table;
 }
 
-void uf::graph::describeWorld( pod::Graph& graph, pod::Node& node ) {
+void uf::graph::describeWorld( pod::Graph& graph, const pod::Node& node ) {
 	uf::graph::builderOf( graph, node ).set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.mass", 0.0f );
 }

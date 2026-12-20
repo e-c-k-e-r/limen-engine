@@ -40,9 +40,10 @@ namespace {
 			auto& graph = entity->getComponent<pod::Graph>();
 			if ( graph.name.find( filter ) == uf::stl::string::npos ) continue;
 			auto& own = uf::graph::getStorage( graph );
-			for ( auto& node : graph.nodes ) {
-				if ( node.mesh < 0 || node.mesh >= (int32_t) graph.primitives.size() ) continue;
-				auto it = own.primitives.map.find( graph.primitives[node.mesh] );
+			const auto& model = *graph.model;
+			for ( const auto& node : model.nodes ) {
+				if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
+				auto it = own.primitives.map.find( model.primitives[node.mesh] );
 				if ( it == own.primitives.map.end() ) continue;
 				for ( size_t d = 0; d < it->second.size(); ++d ) {
 					const int32_t place = it->second[d].instance.materialID;
@@ -53,7 +54,7 @@ namespace {
 						auto m = own.materials.map.find( name );
 						if ( m != own.materials.map.end() ) albedo = describeTexture( own, slots, m->second.indexAlbedo, problem );
 					}
-					out << graph.name << " node " << node.name << " draw " << d << " (" << it->second[d].drawCommand.indices << " indices): material place " << place << " " << name << ", albedo " << albedo << "\n";
+					out << graph.name << " node " << uf::graph::nameOf( graph, (int32_t) ( &node - model.nodes.data() ) ) << " draw " << d << " (" << it->second[d].drawCommand.indices << " indices): material place " << place << " " << name << ", albedo " << albedo << "\n";
 				}
 			}
 		}

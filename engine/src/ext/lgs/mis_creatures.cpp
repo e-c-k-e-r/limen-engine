@@ -114,12 +114,13 @@ namespace impl {
 	// in the graph, not its tree, so none is an entity
 	void buildCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
 		auto& storage = uf::graph::getStorage( graph );
+		auto& model = uf::graph::ownModel( graph );
 		const size_t count = skeleton.ids.size();
-		const int32_t first = (int32_t) graph.nodes.size();
-		const uf::stl::string creature = graph.nodes[nodeID].name;
-		graph.nodes.resize( first + count );
+		const int32_t first = (int32_t) model.nodes.size();
+		const uf::stl::string creature = uf::graph::nameOf( graph, nodeID );
+		model.nodes.resize( first + count );
 
-		auto& name = graph.skins.emplace_back( FMT_FORMAT( "dark:creature:{}", nodeID ) );
+		auto& name = model.skins.emplace_back( FMT_FORMAT( "dark:creature:{}", nodeID ) );
 		auto& skin = storage.skins[name];
 		skin.name = creature;
 		skin.joints.resize( count );
@@ -127,34 +128,35 @@ namespace impl {
 		skin.posed = true;
 
 		for ( size_t k = 0; k < count; ++k ) {
-			auto& node = graph.nodes[first + k];
+			const int32_t index = first + (int32_t) k;
 			const int32_t parent = skeleton.parents[k];
-			node.name = FMT_FORMAT( "{}_joint{}", creature, skeleton.ids[k] );
-			node.index = first + (int32_t) k;
-			node.parent = parent >= 0 ? first + parent : nodeID;
-			node.transform.position = impl::convertPos_NewDark( skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } ) );
-			node.transform.scale = { 1, 1, 1 };
+			model.nodes[index].parent = parent >= 0 ? first + parent : nodeID;
+			auto& builder = uf::graph::builderOf( graph, index );
+			builder.name( FMT_FORMAT( "{}_joint{}", creature, skeleton.ids[k] ) );
+			builder.position( impl::convertPos_NewDark( skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } ) ) );
+			builder.scale( { 1, 1, 1 } );
 			if ( auto it = pose.find( skeleton.ids[k] ); it != pose.end() ) {
-				node.transform.orientation = skeleton.fractions[k] >= 1.0f ? it->second : uf::quaternion::normalize( uf::quaternion::slerp( pod::Vector4f{ 0, 0, 0, 1 }, it->second, skeleton.fractions[k] ) );
+				builder.orientation( skeleton.fractions[k] >= 1.0f ? it->second : uf::quaternion::normalize( uf::quaternion::slerp( pod::Vector4f{ 0, 0, 0, 1 }, it->second, skeleton.fractions[k] ) ) );
 			}
 
 			pod::Transform<> rest;
 			rest.position = impl::convertPos_NewDark( skeleton.positions[k] );
-			skin.joints[k] = node.index;
+			skin.joints[k] = index;
 			skin.inverseBindMatrices[k] = uf::matrix::inverse( uf::transform::model( rest ) );
 		}
-		graph.nodes[nodeID].skin = (int32_t) graph.skins.size() - 1;
+		model.nodes[nodeID].skin = (int32_t) model.skins.size() - 1;
 	}
 
 	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
 	void playCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase ) {
 		auto& storage = uf::graph::getStorage( graph );
-		const int32_t skinIndex = graph.nodes[nodeID].skin;
-		if ( skinIndex < 0 || skinIndex >= (int32_t) graph.skins.size() ) return;
-		auto& skin = storage.skins[graph.skins[skinIndex]];
+		auto& model = uf::graph::ownModel( graph );
+		const int32_t skinIndex = model.nodes[nodeID].skin;
+		if ( skinIndex < 0 || skinIndex >= (int32_t) model.skins.size() ) return;
+		auto& skin = storage.skins[model.skins[skinIndex]];
 		if ( skin.joints.size() != skeleton.ids.size() ) return;
 
-		auto& name = graph.animations.emplace_back( FMT_FORMAT( "dark:creature:{}:{}", nodeID, motion ) );
+		auto& name = model.animations.emplace_back( FMT_FORMAT( "dark:creature:{}:{}", nodeID, motion ) );
 		auto& animation = storage.animations[name];
 		animation.name = motion;
 		animation.start = 0.0f;
@@ -178,7 +180,7 @@ namespace impl {
 			channel.node = skin.joints[k];
 			channel.sampler = (uint32_t) animation.samplers.size() - 1;
 		}
-		auto& player = graph.players.emplace_back();
+		auto& player = model.players.emplace_back();
 		player.name = name;
 		player.skin = skinIndex;
 		player.loop = true;

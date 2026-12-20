@@ -129,7 +129,6 @@ void uf::ObjectBehavior::rebody( uf::Object& self ) {
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
 	pod::Graph* graph = NULL;
 	auto* node = uf::graph::nodeOf( self, &graph );
-	if ( node && graph && node->entity == &self ) node->meshBody = metadata.physics.ofItsMesh();
 	if ( metadata.physics.type == NONE ) {
 		uf::physics::destroy( self );
 		return;

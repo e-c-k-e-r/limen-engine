@@ -2,6 +2,7 @@
 #include <uf/engine/io/io.h>
 #include <uf/engine/object/behavior.h>
 #include <uf/engine/object/behaviors/lua.h>
+#include <uf/engine/object/behaviors/graph.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/property/entity.h>
 #include <uf/ext/lua/record.h>
@@ -23,7 +24,7 @@ namespace {
 	constexpr float VELOCITY_STEP = 1.0f / 128, SPIN_STEP = 1.0f / 256;
 
 	uf::stl::unordered_set<TYPE_HASH_T>& allowedSet() {
-		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ) };
+		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ), TYPE_HASH( uf::GraphNodeBehavior::Metadata ) }; // (a node's: made again with its node)
 		return *set;
 	}
 	std::mutex& allowedMutex() { static auto* mutex = new std::mutex; return *mutex; }

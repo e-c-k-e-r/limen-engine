@@ -28,7 +28,7 @@ namespace ext {
 		// breakables): their properties and behaviors and its body, from its keys, in the engine's units. bounds: its brush model's (Source's units
 		// about its origin; none: measured from its body), a trigger's body always. touched: its brush is of tools/toolstrigger. A door that starts
 		// open is put there. false: none of them
-		bool UF_API describeClass( pod::Graph& graph, pod::Node& node, Entity& entity, const pod::AABB* bounds = NULL, bool touched = false );
+		bool UF_API describeClass( pod::Graph& graph, const pod::Node& node, Entity& entity, const pod::AABB* bounds = NULL, bool touched = false );
 		bool UF_API describesClass( const uf::stl::string& classname );
 		// the rest of it: its name, links and ID (io), a prop's body, an animated prop or a hostage as a model of its own, a brush's body, what is of
 		// the 3D sky, the sky camera, a spot's cone, a sun's light and facing. Run again, it says the same

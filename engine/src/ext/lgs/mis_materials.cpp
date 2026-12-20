@@ -65,7 +65,8 @@ namespace impl {
 		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		uf::stl::vector<uint8_t> buffer;
 
-		for ( const auto& matName : graph.materials ) {
+		auto& model = uf::graph::ownModel( graph );
+		for ( const auto& matName : model.materials ) {
 			auto& image = storage.images[matName].data;
 			if ( !image.getPixels().empty() ) continue; // already loaded
 
@@ -84,11 +85,11 @@ namespace impl {
 				}
 			}
 
-			size_t imageID = graph.images.size();
-			size_t textureID = graph.textures.size();
+			size_t imageID = model.images.size();
+			size_t textureID = model.textures.size();
 
-			graph.images.emplace_back( matName );
-			graph.textures.emplace_back( matName );
+			model.images.emplace_back( matName );
+			model.textures.emplace_back( matName );
 			storage.textures[matName].index = imageID;
 
 			auto& material = storage.materials[matName];
@@ -143,10 +144,11 @@ namespace impl {
 		auto& storage = uf::graph::getStorage(graph);
 
 		uf::stl::unordered_set<uf::stl::string> updated;
-		
-		for ( auto nodeID = 0; nodeID < graph.nodes.size(); ++nodeID ) {
-			auto& node = graph.nodes[nodeID];
-			if ( !(0 <= node.mesh && node.mesh < graph.meshes.size()) ) continue;
+
+		const auto& model = *graph.model;
+		for ( auto nodeID = 0; nodeID < model.nodes.size(); ++nodeID ) {
+			const auto& node = model.nodes[nodeID];
+			if ( !(0 <= node.mesh && node.mesh < model.meshes.size()) ) continue;
 
 			auto object = ctx.nodeObjects.find( nodeID );
 			if ( object == ctx.nodeObjects.end() ) continue;
@@ -157,19 +159,21 @@ namespace impl {
 			// If this node uses standard opaque/lit rendering, no patching needed.
 			if ( alpha >= 1.0f && selfIllum <= 0.0f && !unlit ) continue;
 
-			// Check if this node owns a light (for tinting emissives)
-			auto nameID = FMT_FORMAT( "{}_{}", node.name, nodeID );
-			auto lightName = node.name;
-			if ( graph.lights.count( nameID ) > 0 ) lightName = nameID;
-			bool hasLight = graph.lights.count( lightName ) > 0;
+			// Check if this node is a light (for tinting emissives)
+			const auto& name = uf::graph::nameOf( graph, nodeID );
+			const uf::stl::vector<const uf::description::Description*> said{ &uf::graph::builderOf( graph, nodeID ).description() };
+			pod::Vector3f lightColor = { 1, 1, 1 };
+			float lightPower = 0.0f;
+			const bool hasLight = uf::description::read( said, "light.power", lightPower );
+			uf::description::read( said, "light.color", lightColor );
 
 			// Iterate primitives for materials
-			auto& primitives = storage.primitives.map[graph.primitives[node.mesh]];
+			auto& primitives = storage.primitives.map[model.primitives[node.mesh]];
 			for ( auto& primitive : primitives ) {
 				auto materialID = primitive.instance.materialID;
-				if ( !(0 <= materialID && materialID <= graph.materials.size()) ) continue;
+				if ( !(0 <= materialID && materialID <= model.materials.size()) ) continue;
 
-				auto& materialName = graph.materials[materialID];
+				auto& materialName = model.materials[materialID];
 				auto& material = storage.materials[materialName];
 
 				if ( updated.count( materialName ) ) continue;
@@ -183,7 +187,7 @@ namespace impl {
 					}
 					// Multiply base color alpha
 					material.colorBase.w *= alpha;
-					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, alpha={}", node.name, materialName, alpha);
+					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, alpha={}", name, materialName, alpha);
 				}
 
 				// Apply Emissive (SelfIllum or Unlit)
@@ -192,12 +196,11 @@ namespace impl {
 					float glow = (selfIllum > 0.0f) ? selfIllum : 1.0f;
 
 					if ( hasLight ) {
-						auto& light = graph.lights[lightName];
-						material.colorEmissive = light.color * (light.intensity * glow);
+						material.colorEmissive = lightColor * (lightPower * glow);
 					} else {
 						material.colorEmissive = { glow, glow, glow, 1.0f };
 					}
-					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, emissive={}", node.name, materialName, uf::vector::toString(material.colorEmissive));
+					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, emissive={}", name, materialName, uf::vector::toString(material.colorEmissive));
 				}
 			}
 		}

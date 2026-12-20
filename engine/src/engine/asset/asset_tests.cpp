@@ -98,7 +98,7 @@ TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 	auto& exporter = written.exporter;
 	exporter.encoding = "json"; exporter.compression = "none"; exporter.target = "pc";
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
-	written.images = { "checker" };
+	uf::graph::ownModel( written ).images = { "checker" };
 	storage.images["checker"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
 	const uf::stl::string graph = uf::graph::save( written, written.name );
 	written.storage = NULL;

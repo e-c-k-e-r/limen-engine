@@ -119,7 +119,7 @@ size_t uf::graph::bakeAmbient( pod::Graph& graph, const uf::stl::vector<uf::Imag
 	return made;
 }
 size_t uf::graph::bakeAmbient( pod::Graph& graph ) {
-	const size_t count = graph.settings.baking.layers;
+	const size_t count = graph.model->lightmaps.pages;
 	uf::stl::vector<uf::Image> layers( count );
 	for ( size_t i = 0; i < count; ++i ) {
 		const auto file = uf::io::locate( FMT_FORMAT( "./lightmap.{}.png", i ), uf::io::directory( graph.name ) ); // (the baked one: RGBE, whatever draws)
@@ -149,12 +149,15 @@ size_t uf::graph::ambientFromLightmaps( pod::Graph& graph, const uf::stl::vector
 		const uint32_t x = std::min<uint32_t>( size.x - 1, (uint32_t) std::max( 0.0f, st.x * size.x ) ), y = std::min<uint32_t>( size.y - 1, (uint32_t) std::max( 0.0f, st.y * size.y ) );
 		return uf::quant::decodeRGBE( &pixels[( (size_t) y * size.x + x ) * 4] );
 	};
-	for ( auto& node : graph.nodes ) {
-		if ( node.mesh < 0 || node.mesh >= (int32_t) graph.meshes.size() || node.mesh >= (int32_t) graph.primitives.size() ) continue;
-		auto mesh = storage.meshes.map.find( graph.meshes[node.mesh] );
-		auto primitives = storage.primitives.map.find( graph.primitives[node.mesh] );
+	const auto& graphModel = *graph.model;
+	for ( const auto& node : graphModel.nodes ) {
+		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
+		auto mesh = storage.meshes.map.find( graphModel.meshes[node.mesh] );
+		auto primitives = storage.primitives.map.find( graphModel.primitives[node.mesh] );
 		if ( mesh == storage.meshes.map.end() || primitives == storage.primitives.map.end() ) continue;
-		const auto model = node.entity && node.entity->hasComponent<pod::Transform<>>() ? uf::transform::model( node.entity->getComponent<pod::Transform<>>(), true ) : uf::transform::model( node.transform );
+		const int32_t index = (int32_t) ( &node - graphModel.nodes.data() );
+		auto* entity = uf::graph::entityOf( graph, index );
+		const auto model = entity && entity->hasComponent<pod::Transform<>>() ? uf::transform::model( entity->getComponent<pod::Transform<>>(), true ) : uf::graph::placeOf( graph, index );
 		for ( const auto& view : mesh->second.buffer_views ) {
 			if ( !view.has( "position" ) || !view.has( "index" ) || !view.has( "st" ) || view.indirectIndex >= primitives->second.size() ) continue;
 			const auto& instance = primitives->second[view.indirectIndex].instance;

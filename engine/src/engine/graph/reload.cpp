@@ -44,23 +44,30 @@ namespace {
 }
 
 size_t uf::graph::reading() { return ::outstanding; }
-void uf::graph::reload( pod::Graph& graph, pod::Node& node ) {
-	if ( !node.entity || !uf::graph::hasObject( node ) ) return;
+void graphdetail::drawNode( pod::Graph& graph, const pod::Node& node, uf::Object& entity ) {
+	if ( !graph.settings.renderer.render ) return;
 	auto& storage = uf::graph::getStorage( graph );
-	auto& entity = node.entity->as<uf::Object>();
+	auto& drawable = entity.getComponent<pod::Drawable>();
+	// drawn already: its buffers again (bound again, its addresses again)
+	if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, storage.meshes.map[graph.model->meshes[node.mesh]] );
+	else graphdetail::drawMesh( graph, entity );
+	uf::graph::touch( storage, graph.model->primitives[node.mesh] );
+}
+void uf::graph::reload( pod::Graph& graph, const pod::Node& node ) {
+	auto* drawn = uf::graph::entityOf( graph, (int32_t) ( &node - graph.model->nodes.data() ) );
+	// one not set up yet: its body now, its draws as it is set up (uf::GraphNodeBehavior)
+	const bool early = drawn && !drawn->isValid();
+	if ( !early && !uf::graph::objectOf( drawn ) ) return;
+	auto& storage = uf::graph::getStorage( graph );
+	auto& entity = *drawn;
 
-	auto meshName = graph.meshes[node.mesh];
+	auto meshName = graph.model->meshes[node.mesh];
 	// (a mesh given up since it was asked for has no data)
 	if ( storage.drawn.residency.count( meshName ) > 0 ) return;
 	auto& mesh = storage.meshes.map[meshName];
 
-	if ( graph.settings.renderer.render ) {
-		auto& drawable = entity.getComponent<pod::Drawable>();
-		// drawn already: its buffers again (bound again, its addresses again)
-		if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, mesh );
-		else graphdetail::drawMesh( graph, entity );
-		uf::graph::touch( storage, graph.primitives[node.mesh] );
-	}
+	if ( !early ) graphdetail::drawNode( graph, node, entity );
+	else if ( entity.hasComponent<uf::graph::Part>() ) entity.getComponent<uf::graph::Part>().meshIn = true;
 
 	// its body, of its mesh or of its collision model, as its entity says (uf::ObjectBehavior; a shape's is made by the entity)
 	if ( const auto& physics = uf::ObjectBehavior::physicsOf( entity ); physics.ofItsMesh() ) {
@@ -171,22 +178,26 @@ void uf::graph::reload( pod::Graph& graph ) {
 		registerTexture(material->second.indexCubemap, true, visible, nodeIndex, true);
 	};
 
-	for ( auto& node : graph.nodes ) {
-		if ( !(0 <= node.mesh && node.mesh < graph.meshes.size()) ) continue;
-		if ( !node.entity ) continue;
+	const auto& model = *graph.model;
+	for ( size_t place = 0; place < model.nodes.size(); ++place ) {
+		const auto& node = model.nodes[place];
+		const int32_t index = (int32_t) place;
+		if ( !(0 <= node.mesh && node.mesh < model.meshes.size()) ) continue;
+		auto* spawned = uf::graph::entityOf( graph, index );
+		if ( !spawned ) continue;
 
-		auto& entity = node.entity->as<uf::Object>();
+		auto& entity = *spawned;
 
-		auto meshName = graph.meshes[node.mesh];
+		auto meshName = model.meshes[node.mesh];
 		auto& mesh = storage.meshes.map[meshName];
-		auto& meshStream = graph.streams.meshes[meshName];
-		auto& primitives = storage.primitives.map[graph.primitives[node.mesh]];
+		const auto& meshStream = streamOf( model.streams.meshes, meshName );
+		auto& primitives = storage.primitives.map[model.primitives[node.mesh]];
 
-		const bool streamed = node.index == graph.settings.stream.world && !meshStream.buffers.empty() && !primitives.empty() && graph.settings.stream.draws.size() == primitives.size();
+		const bool streamed = index == graph.settings.stream.world && !meshStream.buffers.empty() && !primitives.empty() && graph.settings.stream.draws.size() == primitives.size();
 
 		bool needsGraphicBinding = !entity.hasComponent<pod::Drawable>() || !entity.getComponent<pod::Drawable>().drawn;
 		auto& work = pendingMeshes[node.mesh];
-		work.dependentNodes.emplace_back(node.index);
+		work.dependentNodes.emplace_back( index );
 		if ( work.queuedLODs.empty() && primitives.size() > 0 ) {
 			work.queuedLODs.resize( primitives.size(), -1 );
 		}
@@ -194,7 +205,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 		// (by the storage's key, not into its map: a key put in through the map is not its, and a release that gives the mesh back does not find the BVH
 		// to give back with it: the next mesh of that name would collide as that BVH's triangles)
 		auto& bvh = storage.bvhs[meshName];
-		auto& bvhStream = graph.streams.bvhs[meshName];
+		const auto& bvhStream = streamOf( model.streams.bvhs, meshName );
 		if ( bvh.indices.empty() && bvhStream.buffer.length > 0 ) {
 			work.needsBvhLoad = true;
 		}
@@ -236,16 +247,17 @@ void uf::graph::reload( pod::Graph& graph ) {
 				bool visible = primitive.drawCommand.instances > 0 && primitive.drawCommand.indices > 0;
 
 				drawLevel = streamed && graph.settings.stream.detail && drawID < graph.settings.stream.draws.size() ? std::max<int>( graph.settings.stream.draws[drawID], 0 ) : 0;
-				registerDraw( primitive, visible, node.index );
+				registerDraw( primitive, visible, index );
 			}
 		}
 	}
 
-	if ( graph.settings.stream.textures ) for ( auto& node : graph.nodes ) {
-		if ( node.entity || node.mesh < 0 || node.mesh >= (int32_t) graph.primitives.size() ) continue;
-		auto found = storage.primitives.map.find( graph.primitives[node.mesh] );
+	if ( graph.settings.stream.textures ) for ( size_t place = 0; place < model.nodes.size(); ++place ) {
+		const auto& node = model.nodes[place];
+		if ( uf::graph::entityOf( graph, (int32_t) place ) || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
+		auto found = storage.primitives.map.find( model.primitives[node.mesh] );
 		if ( found == storage.primitives.map.end() ) continue;
-		for ( auto& primitive : found->second ) registerDraw( primitive, false, node.index );
+		for ( auto& primitive : found->second ) registerDraw( primitive, false, (int32_t) place );
 	}
 
 	graph.settings.stream.hash = newHash;
@@ -277,7 +289,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			if ( !image.getPixels().empty() ) continue;
 			if ( loadBudget > 0 && startedLoads++ >= loadBudget ) continue; // the next reload asks for the rest
 
-			auto& imgStream = graph.streams.images[key];
+			const auto& imgStream = streamOf( model.streams.images, key );
 			size_t readLen = imgStream.buffer.length > 0 ? imgStream.buffer.length : uf::io::size(imgStream.buffer.filename);
 			if ( readLen <= 0 ) continue;
 
@@ -331,22 +343,21 @@ void uf::graph::reload( pod::Graph& graph ) {
 	}
 
 	for ( auto& [ meshID, work ] : pendingMeshes ) {
-		auto& key = graph.meshes[meshID];
+		auto& key = model.meshes[meshID];
 		auto& mesh = storage.meshes.map[key];
-		auto& meshStream = graph.streams.meshes[key];
-		auto& bvhStream = graph.streams.bvhs[key];
-		auto& primitives = storage.primitives.map[graph.primitives[meshID]];
+		const auto& meshStream = streamOf( model.streams.meshes, key );
+		const auto& bvhStream = streamOf( model.streams.bvhs, key );
+		auto& primitives = storage.primitives.map[model.primitives[meshID]];
 
 		auto ctx = std::make_shared<LoadMeshContext>();
 
 		// lambda hell, would be nice to instead allow for a void* userdata argument, but for now this isn't every frame so the penalty is negligible
 		auto finalizeStream = [ctx, &graph, arrived]() {
 			auto& storage = uf::graph::getStorage(graph);
-			auto& meshKey = graph.meshes[ctx->meshID];
+			const auto meshKey = graph.model->meshes[ctx->meshID]; // (a copy: its model is made its own below, a shared one copied)
 			auto& mesh = storage.meshes.map[meshKey];
-			auto& primitives = storage.primitives.map[graph.primitives[ctx->meshID]];
+			auto& primitives = storage.primitives.map[graph.model->primitives[ctx->meshID]];
 			auto& bvh = storage.bvhs[meshKey];
-			auto& bvhStream = graph.streams.bvhs[meshKey];
 
 			for ( auto& [b, buf] : ctx->completedBuffers ) {
 				std::swap(mesh.buffers[b], buf);
@@ -358,12 +369,12 @@ void uf::graph::reload( pod::Graph& graph ) {
 			bool rebuildBvh = false;
 			if ( !ctx->bvhRawBuffer.empty() ) {
 				if ( !uf::bvh::deserialize( bvh, ctx->bvhRawBuffer ) ) {
-					bvhStream.buffer.length = 0;
+					uf::graph::ownModel( graph ).streams.bvhs[meshKey].buffer.length = 0; // (not read again: made of its mesh)
 				}
 				ctx->bvhRawBuffer.clear();
 				ctx->bvhRawBuffer.shrink_to_fit();
 			}
-			if ( bvhStream.buffer.length == 0 ) {
+			if ( streamOf( graph.model->streams.bvhs, meshKey ).buffer.length == 0 ) {
 				rebuildBvh = true;
 			}
 			bool bvhValid = !bvh.indices.empty();
@@ -387,7 +398,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			}
 
 			for ( auto nodeID : ctx->deps ) {
-				uf::graph::reload( graph, graph.nodes[nodeID] );
+				uf::graph::reload( graph, graph.model->nodes[nodeID] );
 			}
 
 			if ( uf::renderer::caps().retained ) {
@@ -400,7 +411,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 
 		auto finalizeFullLoad = [ctx, &graph, arrived]() {
 			auto& storage = uf::graph::getStorage(graph);
-			auto& meshKey = graph.meshes[ctx->meshID];
+			auto& meshKey = graph.model->meshes[ctx->meshID];
 			auto& mesh = storage.meshes.map[meshKey];
 			auto& bvh = storage.bvhs[meshKey];
 
@@ -421,7 +432,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 
 			graphdetail::meshArrived( graph, ctx->meshID );
 			for ( auto nodeID : ctx->deps ) {
-				uf::graph::reload( graph, graph.nodes[nodeID] );
+				uf::graph::reload( graph, graph.model->nodes[nodeID] );
 			}
 			arrived();
 		};
@@ -630,7 +641,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 					ctx->completedBuffers[bufID].resize(meshStream.buffers[bufID].length);
 				}
 				if ( work.needsBvhLoad ) {
-					ctx->bvhRawBuffer.resize(graph.streams.bvhs[key].buffer.length);
+					ctx->bvhRawBuffer.resize(bvhStream.buffer.length);
 				}
 
 				for ( size_t bufID : buffersToLoad ) {
@@ -647,7 +658,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			}
 		} else if ( work.needsFallbackBinding ) {
 			uf::thread::queue( uf::thread::mainThreadName, [&graph, deps = std::move(work.dependentNodes)]() {
-				for ( auto nodeID : deps ) uf::graph::reload( graph, graph.nodes[nodeID] );
+				for ( auto nodeID : deps ) uf::graph::reload( graph, graph.model->nodes[nodeID] );
 			});
 		}
 	}

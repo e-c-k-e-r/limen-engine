@@ -175,74 +175,56 @@ size_t uf::graph::updateLightmaps( pod::Graph::Storage& storage, bool upload ) {
 	return made;
 }
 
-// what a saved graph keeps of its light layers: structure in the json, pixels in one blob after it (each tile's base, then its layers)
-bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, ext::json::Value& json, uf::stl::vector<uint8_t>& blob ) {
-	size_t atlasIndex = 0;
+// what a saved graph keeps of its light layers: structure in its export's, pixels in one blob after it (each tile's base, then its layers)
+bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, uf::graph::Manifest::LightLayers& said, uf::stl::vector<uint8_t>& blob ) {
+	using Said = uf::graph::Manifest::LightLayers;
 	for ( auto& key : imageKeys ) {
 		auto it = lights.atlases.find( key );
 		if ( it == lights.atlases.end() || it->second.empty() ) continue;
-		auto& atlas = json["atlases"][atlasIndex++];
-		atlas["image"] = key;
-		size_t tileIndex = 0;
+		auto& atlas = said.atlases.emplace_back();
+		atlas.image = key;
 		for ( auto& tile : it->second ) {
-			auto& entry = atlas["tiles"][tileIndex++];
-			entry["x"] = tile.coord.x; entry["y"] = tile.coord.y;
-			entry["w"] = tile.size.x; entry["h"] = tile.size.y;
-			entry["base"] = tile.base.size();
+			auto& entry = atlas.tiles.emplace_back( Said::Tile{ tile.coord.x, tile.coord.y, tile.size.x, tile.size.y, tile.base.size() } );
 			blob.insert( blob.end(), tile.base.begin(), tile.base.end() );
-			size_t layerIndex = 0;
 			for ( auto& layer : tile.layers ) {
-				auto& l = entry["layers"][layerIndex++];
-				l["id"] = layer.id;
-				l["length"] = layer.pixels.size();
+				entry.layers.emplace_back( Said::Layer{ layer.id, layer.pixels.size() } );
 				blob.insert( blob.end(), layer.pixels.begin(), layer.pixels.end() );
 			}
 		}
 	}
-	if ( atlasIndex == 0 ) return false;
-	size_t levelIndex = 0;
-	for ( auto& pair : lights.levels ) {
-		json["levels"][levelIndex][0] = pair.first;
-		json["levels"][levelIndex][1] = pair.second;
-		++levelIndex;
-	}
-	json["presetStyles"] = lights.presetStyles;
+	if ( said.atlases.empty() ) return false;
+	for ( auto& pair : lights.levels ) said.levels.emplace_back( pair.first, pair.second );
+	said.presetStyles = lights.presetStyles;
 	return true;
 }
-bool uf::lightmap::unpack( ext::json::Value& json, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights ) {
-	if ( !ext::json::isArray( json["atlases"] ) ) return false;
+bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& said, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights ) {
+	if ( said.atlases.empty() ) return false;
 	pod::LightLayers loaded;
 	size_t at = 0;
-	bool ok = true;
-	ext::json::forEach( json["atlases"], [&]( ext::json::Value& atlas ){
-		if ( !ok ) return;
-		auto& tiles = loaded.atlases[keyPrefix + atlas["image"].as<uf::stl::string>()];
-		ext::json::forEach( atlas["tiles"], [&]( ext::json::Value& entry ){
-			if ( !ok ) return;
+	const auto take = [&]( size_t length, uf::stl::vector<uint8_t>& out ) {
+		if ( length > blob.size() - at ) return false;
+		out.assign( blob.begin() + at, blob.begin() + at + length );
+		at += length;
+		return true;
+	};
+	for ( const auto& atlas : said.atlases ) {
+		auto& tiles = loaded.atlases[keyPrefix + atlas.image];
+		for ( const auto& entry : atlas.tiles ) {
 			pod::LightmapTile tile;
-			tile.coord = { entry["x"].as<uint32_t>(), entry["y"].as<uint32_t>() };
-			tile.size = { entry["w"].as<uint32_t>(), entry["h"].as<uint32_t>() };
-			auto take = [&]( size_t length, uf::stl::vector<uint8_t>& out ) {
-				if ( length > blob.size() - at ) { ok = false; return; }
-				out.assign( blob.begin() + at, blob.begin() + at + length );
-				at += length;
-			};
-			take( entry["base"].as<size_t>(), tile.base );
-			ext::json::forEach( entry["layers"], [&]( ext::json::Value& l ){
-				if ( !ok ) return;
+			tile.coord = { entry.x, entry.y };
+			tile.size = { entry.w, entry.h };
+			if ( !take( entry.base, tile.base ) ) return false;
+			for ( const auto& l : entry.layers ) {
 				pod::LightmapTile::Layer layer;
-				layer.id = l["id"].as<int32_t>();
-				take( l["length"].as<size_t>(), layer.pixels );
+				layer.id = l.id;
+				if ( !take( l.length, layer.pixels ) ) return false;
 				tile.layers.emplace_back( std::move( layer ) );
-			});
-			if ( ok ) tiles.emplace_back( std::move( tile ) );
-		});
-	});
-	if ( !ok ) return false;
-	ext::json::forEach( json["levels"], [&]( ext::json::Value& pair ){
-		loaded.levels[pair[0].as<int32_t>()] = pair[1].as<float>();
-	});
-	loaded.presetStyles = json["presetStyles"].as<bool>( false );
+			}
+			tiles.emplace_back( std::move( tile ) );
+		}
+	}
+	for ( const auto& pair : said.levels ) loaded.levels[pair.first] = pair.second;
+	loaded.presetStyles = said.presetStyles;
 
 	for ( auto& pair : loaded.atlases ) lights.atlases[pair.first] = std::move( pair.second );
 	for ( auto& pair : loaded.levels ) lights.levels.emplace( pair.first, pair.second );

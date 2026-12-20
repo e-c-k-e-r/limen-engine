@@ -136,6 +136,7 @@ namespace {
 void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
+	auto& model = uf::graph::ownModel( graph );
 	uf::Serializer file;
 	if ( !file.readFromFile( filename ) ) return;
 	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.settings.key.empty() ? graph.settings.key : filename ) + "/";
@@ -155,29 +156,28 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 		uf::Image image;
 		if ( !json["texture"].is_null() && ::texture( json["texture"], root, image, filename, name ) ) {
 			const auto imageKey = key + name;
-			graph.images.emplace_back( imageKey );
-			graph.textures.emplace_back( imageKey );
-			storage.textures[imageKey].index = (int32_t) graph.images.size() - 1;
+			model.images.emplace_back( imageKey );
+			model.textures.emplace_back( imageKey );
+			storage.textures[imageKey].index = (int32_t) model.images.size() - 1;
 			storage.images[imageKey].data = std::move( image );
-			material.indexAlbedo = (int32_t) graph.textures.size() - 1;
+			material.indexAlbedo = (int32_t) model.textures.size() - 1;
 		}
-		materials[name] = (int32_t) graph.materials.size();
-		graph.materials.emplace_back( key + name );
+		materials[name] = (int32_t) model.materials.size();
+		model.materials.emplace_back( key + name );
 		storage.materials[key + name] = material;
 	});
 
 	// the nodes: a shape each (or none: `info_player_start`, a place), at its place and turn
 	uf::stl::vector<Part> parts;
 	ext::json::forEach( file["nodes"], [&]( ext::json::Value& json ) {
-		const size_t nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.index = (int32_t) nodeID;
-		node.name = json["name"].as<uf::stl::string>( FMT_FORMAT( "shape{}", nodeID ) );
+		const size_t nodeID = model.nodes.size();
+		auto& node = model.nodes.emplace_back();
+		auto& builder = uf::graph::builderOf( graph, node );
 		node.mesh = -1;
-		node.transform.position = uf::vector::decode( json["at"], V{} );
-		if ( json["turn"].is_number() ) node.transform.orientation = uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, json["turn"].as<float>() * 3.14159265f / 180.0f ); // degrees about up
-		if ( json["physics"].is_object() ) { ext::json::Value keys; keys["physics"] = json["physics"]; uf::graph::builderOf( graph, node ).keys( keys, filename ); } // (the .shapes file's own)
-		graph.root.children.emplace_back( (int32_t) nodeID );
+		builder.name( json["name"].as<uf::stl::string>( FMT_FORMAT( "shape{}", nodeID ) ) ).position( uf::vector::decode( json["at"], V{} ) );
+		if ( json["turn"].is_number() ) builder.orientation( uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, json["turn"].as<float>() * 3.14159265f / 180.0f ) ); // degrees about up
+		if ( json["physics"].is_object() ) { ext::json::Value keys; keys["physics"] = json["physics"]; builder.keys( keys, filename ); } // (the .shapes file's own)
+		model.root.children.emplace_back( (int32_t) nodeID );
 
 		Part part;
 		part.node = nodeID;
@@ -198,7 +198,7 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 	divisions = uf::vector::max( divisions, pod::Vector3ui{ 1, 1, 1 } );
 	{
 		const auto middleOf = [&]( const Part& part, const Quad& f ) {
-			const auto& transform = graph.nodes[part.node].transform;
+			const auto transform = uf::graph::localOf( graph, (int32_t) part.node );
 			return transform.position + uf::quaternion::rotate( transform.orientation, ( f.a + f.b + f.c + f.d ) * 0.25f );
 		};
 		V lo = {}, hi = {};
@@ -257,8 +257,8 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 				if ( length( f.c - f.d ) > 1.0e-6f ) for ( uint32_t k : { 0u, 2u, 3u } ) meshlet.indices.emplace_back( first + k );
 			}
 		}
-		auto& node = graph.nodes[part.node];
-		const auto name = key + node.name + FMT_FORMAT( "_{}", part.node );
+		auto& node = model.nodes[part.node];
+		const auto name = key + uf::graph::nameOf( graph, (int32_t) part.node ) + FMT_FORMAT( "_{}", part.node );
 		for ( size_t m = 0; m < meshlets.size(); ++m ) {
 			auto& meshlet = meshlets[m];
 			meshlet.primitive.instance.materialID = (uint32_t) std::max<int32_t>( 0, part.material );
@@ -272,10 +272,10 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 			meshlet.primitive.instance.bounds.extent = uf::vector::abs( meshlet.primitive.instance.bounds.max - meshlet.primitive.instance.bounds.min ) * 0.5f;
 			uf::mesh::tangents( meshlet.vertices, meshlet.indices );
 		}
-		graph.meshes.emplace_back( name );
-		graph.primitives.emplace_back( name );
+		model.meshes.emplace_back( name );
+		model.primitives.emplace_back( name );
 		storage.meshes[name].compile( meshlets, storage.primitives[name] );
-		node.mesh = (int32_t) graph.meshes.size() - 1;
+		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
 
 	if ( !lightmapped ) {

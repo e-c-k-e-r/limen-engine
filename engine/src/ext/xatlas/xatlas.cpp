@@ -17,10 +17,11 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 		size_t vertexOffset = 0;
 	};
 
-	uf::stl::vector<uf::Mesh> sources(graph.meshes.size());
+	const auto& model = *graph.model;
+	uf::stl::vector<uf::Mesh> sources(model.meshes.size());
 
 	uf::stl::unordered_map<size_t, Atlas> atlases;
-	atlases.reserve(graph.meshes.size());
+	atlases.reserve(model.meshes.size());
 
 	uf::stl::unordered_map<size_t, size_t> sizesVertex;
 	uf::stl::unordered_map<size_t, size_t> sizesIndex;
@@ -29,8 +30,8 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 
 	// copy source meshes
 	// create mesh decls for passing to xatlas
-	for ( auto index = 0; index < graph.meshes.size(); ++index ) {
-		auto& name = graph.meshes[index];
+	for ( auto index = 0; index < model.meshes.size(); ++index ) {
+		auto& name = model.meshes[index];
 		auto& mesh = /*graph.storage*/storage.meshes[name];
 		auto& source = sources[index];
 
@@ -152,8 +153,8 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	}
 
 	// resize vertices
-	for ( auto i = 0; i < graph.meshes.size(); ++i ) {
-		auto& name = graph.meshes[i];
+	for ( auto i = 0; i < model.meshes.size(); ++i ) {
+		auto& name = model.meshes[i];
 		auto& mesh = /*graph.storage*/storage.meshes[name];
 		auto& source = sources[i];
 		if ( source.vertex.count == 0 ) continue;
@@ -173,7 +174,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 		for ( auto i = 0; i < atlas.pointer->meshCount; i++ ) {
 			auto& xmesh = atlas.pointer->meshes[i];
 			auto& entry = atlas.entries[i];
-			auto& name = graph.meshes[entry.index];
+			auto& name = model.meshes[entry.index];
 			auto& mesh = /*graph.storage*/storage.meshes[name];
 			auto& source = sources[entry.index];
 
@@ -196,8 +197,8 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	}
 	
 	// update vertexID offsets for indirect commands
-	for ( auto index = 0; index < graph.meshes.size(); ++index ) {
-		auto& name = graph.meshes[index];
+	for ( auto index = 0; index < model.meshes.size(); ++index ) {
+		auto& name = model.meshes[index];
 		auto& mesh = /*graph.storage*/storage.meshes[name];
 		auto& source = sources[index];
 
@@ -231,7 +232,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 			auto& xmesh = atlas.pointer->meshes[i];
 			auto& entry = atlas.entries[i];
 
-			auto& name = graph.meshes[entry.index];
+			auto& name = model.meshes[entry.index];
 			auto& mesh = storage.meshes[name];
 			auto& source = sources[entry.index];
 

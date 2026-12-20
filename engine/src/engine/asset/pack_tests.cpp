@@ -246,7 +246,7 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 	writer.add( "models/a/images.dtex.bin", repeated( 42 ) );
 	writer.add( "models/a/meshes.bin", repeated( 300 ) );
 	writer.add( "models/a/meshes.bin", repeated( 30 ), uf::pack::Format::RAW, uf::pack::Compression::NONE, "min" );
-	writer.add( "models/b/graph.json", bytesOf( R"({ "metadata": { "renderer": { "minified": false } } })" ), uf::pack::Format::JSON );
+	writer.add( "models/b/graph.json", bytesOf( R"({ "imported": { "metadata": { "graph": { "renderer": { "minified": false } } } } })" ), uf::pack::Format::JSON );
 	writer.add( "models/b/meshes.bin", repeated( 301 ) ); // (its graph wants it whole: kept)
 	writer.add( "models/b/meshes.bin", repeated( 31 ), uf::pack::Format::RAW, uf::pack::Compression::NONE, "min" );
 	writer.add( "materials/c/albedo.png", repeated( 50 ) );

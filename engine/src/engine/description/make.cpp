@@ -105,7 +105,7 @@ namespace {
 			uf::description::Placement placement;
 			placement.root = root;
 			for ( const auto* over : p.over ) placement.over.emplace_back( std::shared_ptr<const Description>( std::shared_ptr<const Description>(), over ) ); // (its file's: not owned)
-			uf::description::make( child, *p.base, std::move( placement ) );
+			child.load( *p.base, std::move( placement ) );
 			child.getComponent<uf::description::Origin>().fromFile = true;
 			child.initialize();
 			under( child, p.base->id );
@@ -143,6 +143,20 @@ namespace {
 			}
 			placed( self.loadChild( payload.filename, false ) );
 		}
+	}
+	// a layer's part of where it is: each part it says replaces, an offset adds to what is under it (true: an offset)
+	bool compose( pod::Transform<>& transform, const Description& layer ) {
+		const uint8_t sets = layer.transformSet;
+		const auto& at = layer.transform;
+		if ( sets & Description::OFFSET ) {
+			if ( sets & Description::POSITION ) transform.position += at.position;
+			if ( sets & Description::ORIENTATION ) transform.orientation = uf::quaternion::multiply( at.orientation, transform.orientation );
+			return true;
+		}
+		if ( sets & Description::POSITION ) transform.position = at.position;
+		if ( sets & Description::ORIENTATION ) transform.orientation = at.orientation;
+		if ( sets & Description::SCALE ) transform.scale = at.scale;
+		return false;
 	}
 	// whether what an entity is made of (its chain, what is over it) has it among its file's entities
 	bool among( const uf::description::Origin& file, const Description* d ) {
@@ -243,14 +257,18 @@ void uf::description::describe( uf::Entity& entity, const ext::json::Value& json
 	else origin.over.emplace_back( layer.get() );
 	origin.own.emplace_back( std::move( layer ) );
 }
-bool uf::description::make( uf::Object& self, std::shared_ptr<const Description> own, Placement&& placement ) {
+bool uf::Object::load( std::shared_ptr<const Description> own, uf::description::Placement&& placement ) {
 	if ( !own ) return false;
 	const auto* d = own.get();
-	self.getComponent<Origin>().own.emplace_back( std::move( own ) );
-	return make( self, *d, std::move( placement ) );
+	this->getComponent<uf::description::Origin>().own.emplace_back( std::move( own ) );
+	return this->load( *d, std::move( placement ) );
 }
-bool uf::description::make( uf::Object& self, const Description& d, Placement&& placement ) {
-	auto& origin = self.getComponent<Origin>();
+bool uf::Object::load( const Description& d ) {
+	return this->load( d, uf::description::Placement{} );
+}
+bool uf::Object::load( const Description& d, uf::description::Placement&& placement ) {
+	auto& self = *this;
+	auto& origin = self.getComponent<uf::description::Origin>();
 	origin.description = &d;
 	for ( auto& layer : placement.over ) if ( layer ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( std::move( layer ) ); }
 	const auto layers = origin.layers();
@@ -263,24 +281,20 @@ bool uf::description::make( uf::Object& self, const Description& d, Placement&& 
 	} else if ( !placement.root.empty() ) metadata.system.root = placement.root;
 	self.wake();
 
-	// its name (else its class's), and where it is as it says, whatever it was: what is over it (an instance's delta on it), nearest first, then its chain
+	// its name (else its class's): the nearest over it that says one, then its chain
 	const auto overs = origin.over; // (farthest first)
 	const uf::stl::string* named = nullptr;
 	for ( auto it = overs.rbegin(); it != overs.rend() && !named; ++it ) if ( !(*it)->name.empty() ) named = &(*it)->name;
 	const auto& name = named ? *named : d.named();
 	self.setName( name.empty() ? d.typed() : name );
+	// its transform, farthest layer first (its chain from its prefabs in, then what is over it), under its parent or an anchor where a layer says
 	if ( placement.transform ) {
 		auto& transform = self.getComponent<pod::Transform<>>();
-		const auto chain = d.chain();
-		const auto first = [&]( uint8_t bit ) -> const Description* {
-			for ( auto it = overs.rbegin(); it != overs.rend(); ++it ) if ( (*it)->transformSet & bit ) return *it;
-			for ( const auto* link : chain ) if ( link->transformSet & bit ) return link;
-			return nullptr;
-		};
-		if ( const auto* at = first( Description::POSITION ) ) transform.position = at->transform.position;
-		if ( const auto* at = first( Description::ORIENTATION ) ) transform.orientation = at->transform.orientation;
-		if ( const auto* at = first( Description::SCALE ) ) transform.scale = at->transform.scale;
-		if ( first( Description::REFERENCE ) && self.hasParent() ) transform.reference = &self.getParent().getComponent<pod::Transform<>>();
+		for ( const auto* layer : layers ) {
+			if ( ::compose( transform, *layer ) ) continue;
+			if ( ( layer->transformSet & Description::REFERENCE ) && self.hasParent() ) transform.reference = &self.getParent().getComponent<pod::Transform<>>();
+			if ( !layer->anchor.empty() && placement.anchor ) placement.anchor( transform, *layer );
+		}
 	}
 
 	// its class's behaviors, its own, then its prefabs', then what is over it adds
@@ -297,6 +311,12 @@ bool uf::description::make( uf::Object& self, const Description& d, Placement&& 
 	::queueAssets( self, d );
 	::makeChildren( self, d, overs );
 	return true;
+}
+
+pod::Transform<> uf::description::placed( const uf::stl::vector<const Description*>& layers ) {
+	pod::Transform<> transform;
+	for ( const auto* layer : layers ) if ( layer ) ::compose( transform, *layer );
+	return transform;
 }
 
 size_t uf::description::reload( uf::Object& self, const Description& now ) {
@@ -350,7 +370,7 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 			// (what it drew given back: its nodes are under its root, the entity's child, taken out with it)
 			if ( self.hasComponent<pod::Graph>() ) {
 				auto& graph = self.getComponent<pod::Graph>();
-				if ( graph.root.entity && graph.root.entity != &self ) graph.root.entity->queueDeletion();
+				if ( graph.rootEntity && graph.rootEntity != &self ) graph.rootEntity->queueDeletion();
 				uf::graph::release( graph );
 				graph = pod::Graph{};
 			}
@@ -384,7 +404,7 @@ uf::stl::string uf::description::idOf( const pod::Graph& graph, int32_t index ) 
 	const auto key = uf::graph::idOf( graph, index );
 	if ( key.empty() ) return "";
 	// (the entity it is of: its root's, or what holds its root)
-	uf::Entity* owner = graph.root.entity;
+	uf::Entity* owner = graph.rootEntity;
 	while ( owner && !( owner->hasComponent<pod::Graph>() && &owner->getComponent<pod::Graph>() == &graph ) ) owner = owner->hasParent() ? &owner->getParent() : nullptr;
 	const auto placer = owner ? idOf( *owner ) : uf::stl::string();
 	if ( placer.empty() ) return "";
@@ -396,7 +416,7 @@ uf::stl::string uf::description::idOf( uf::Entity& entity ) {
 	// a graph's node: its graph's, then its node's (by its description's ID)
 	if ( entity.hasParent() ) {
 		pod::Graph* graph = nullptr;
-		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &graph ); node && graph ) return idOf( *graph, (int32_t) ( node - graph->nodes.data() ) );
+		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &graph ); node && graph ) return idOf( *graph, (int32_t) ( node - graph->model->nodes.data() ) );
 	}
 	const auto* origin = originOf( entity );
 	if ( !origin || !origin->description ) return "";

@@ -5,6 +5,7 @@
 #include <uf/utils/mesh/mesh.h>
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/engine/graph/residency.h>
+#include <uf/engine/graph/spawn.h>
 #include <uf/utils/math/transform.h>
 #include <uf/utils/math/matrix.h>
 #include <uf/engine/ext.h>
@@ -37,12 +38,6 @@ namespace {
 	// (path only: read from the graph's layers)
 	static uf::StaticInitialization giCache( []{ uf::property::bind( { &uf::gi::Cache::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 
-	pod::Matrix4f worldOf( const pod::Graph& graph, const pod::Node& node ) {
-		pod::Matrix4f model = uf::matrix::identity();
-		int32_t at = node.index;
-		for ( size_t depth = 0; 0 <= at && at < (int32_t) graph.nodes.size() && depth < 64; ++depth, at = graph.nodes[at].parent ) model = uf::matrix::multiply( uf::transform::model( graph.nodes[at].transform ), model );
-		return model;
-	}
 
 	// voxelizes a draw's triangles into `grid` from triangle `at`; `done` is false if the deadline stopped it, `at` is where to go on
 	// the box about the eye that is voxelized is set by `engine.scenes.gi.reach`
@@ -119,20 +114,22 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 	uf::description::load( uf::graph::layersOf( graph ), uf::gi::Cache::properties(), &cache );
 	const uf::stl::string cacheName = !cache.name.empty() ? graph.name + "#" + cache.name : graph.name;
 	size_t rebuilt = 0;
-	for ( auto& node : graph.nodes ) {
-		if ( !( 0 <= node.mesh && node.mesh < (int32_t) graph.meshes.size() ) ) continue;
+	const auto& graphModel = *graph.model;
+	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
+		const auto& node = graphModel.nodes[index];
+		if ( !( 0 <= node.mesh && node.mesh < (int32_t) graphModel.meshes.size() ) ) continue;
 		if ( 0 <= meshID && node.mesh != meshID ) continue;
-		if ( node.object == uf::graph::OBJECT_GIVEN_BACK ) continue;
+		if ( uf::graph::despawned( graph, (int32_t) index ) || uf::graph::gone( graph, (int32_t) index ) ) continue;
 		if ( !uf::graph::isStaticWorld( graph, node ) ) continue;
 		if ( world.name.empty() || cacheName < world.name ) world.name = cacheName;
 
-		auto meshIt = storage.meshes.map.find( graph.meshes[node.mesh] );
-		auto primitivesIt = storage.primitives.map.find( graph.primitives[node.mesh] );
+		auto meshIt = storage.meshes.map.find( graphModel.meshes[node.mesh] );
+		auto primitivesIt = storage.primitives.map.find( graphModel.primitives[node.mesh] );
 		if ( meshIt == storage.meshes.map.end() ) continue;
 		auto& mesh = meshIt->second;
 		mesh.updateDescriptor();
 		const uf::stl::vector<pod::Primitive>* primitives = primitivesIt == storage.primitives.map.end() ? NULL : &primitivesIt->second;
-		const pod::Matrix4f model = worldOf( graph, node );
+		const pod::Matrix4f model = uf::graph::placeOf( graph, (int32_t) index );
 
 		// the draws that are loaded, by the slice they are of
 		uf::stl::unordered_map<uint32_t, uf::stl::vector<uint32_t>> draws;
@@ -144,7 +141,7 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 		}
 
 		// slices are by token, node, slice: two graphs in a storage have nodes of the same number
-		const uf::stl::string prefix = FMT_FORMAT( "{}:{}:", token, node.index );
+		const uf::stl::string prefix = FMT_FORMAT( "{}:{}:", token, index );
 		for ( auto& [slice, ids] : draws ) {
 			const uf::stl::string key = FMT_FORMAT( "{}{}", prefix, slice );
 			uint64_t signature = uf::algo::fnv_constants<uint64_t>::basis;

@@ -44,9 +44,10 @@ namespace {
 			graph.storage = &storage;
 			was = uf::scene::settings.gi.enabled;
 			uf::scene::settings.gi.enabled = true;
-			graph.nodes.resize( 1 );
-			graph.nodes[0].index = 0; graph.nodes[0].name = "worldspawn"; graph.nodes[0].mesh = 0;
-			graph.meshes.emplace_back( "world" ); graph.primitives.emplace_back( "world" );
+			auto& model = uf::graph::ownModel( graph );
+			model.nodes.resize( 1 );
+			uf::graph::builderOf( graph, 0 ).name( "worldspawn" ); model.nodes[0].mesh = 0;
+			model.meshes.emplace_back( "world" ); model.primitives.emplace_back( "world" );
 			if ( squares > 0 ) storage.meshes["world"].compile( uf::stl::vector<Meshlet>{ gridOf( squares ) }, storage.primitives["world"] );
 			else storage.meshes["world"].compile( uf::stl::vector<Meshlet>{ floorOf( 0, 1 ), floorOf( 40, 2 ) }, storage.primitives["world"] );
 		}
@@ -153,11 +154,11 @@ TEST_WHEN(GiStatic_NothingIsMadeUnlessItIsOn, uf::renderer::caps().gi, {
 
 TEST_WHEN(GiStatic_OnlyTheWorldIsStatic, uf::renderer::caps().gi, {
 	World world;
-	world.graph.nodes[0].name = "a prop";
+	uf::graph::builderOf( world.graph, 0 ).name( "a prop" );
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 0 ) );
 	ext::json::Value said;
 	said["gi"]["static"] = true;
-	world.graph.nodes[0].description = uf::description::fromKeys( said );
+	uf::graph::ownModel( world.graph ).nodes[0].description = uf::description::fromKeys( said );
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 2 ) );
 })
 TEST_WHEN(GiStatic_TheVolumeOfWhatMovesIsKeptOnceNothingHasChangedForAWhile, uf::renderer::caps().gi, {
@@ -342,7 +343,7 @@ TEST_WHEN(GiStatic_AWorldThatIsMadeFromASeedKeepsItsMasksUnderTheSeed, uf::rende
 	World plain, seeded, other;
 	plain.graph.name = "a.town"; seeded.graph.name = "a.town"; other.graph.name = "a.town";
 	const auto cacheOf = []( const char* name ) { ext::json::Value keys; keys["gi"]["cache"] = name; return uf::description::fromKeys( keys ); };
-	seeded.graph.imported = cacheOf( "seed 1" ); other.graph.imported = cacheOf( "seed 2" );
+	uf::graph::ownModel( seeded.graph ).imported = cacheOf( "seed 1" ); uf::graph::ownModel( other.graph ).imported = cacheOf( "seed 2" );
 	uf::gi::meshChanged( plain.graph ); uf::gi::meshChanged( seeded.graph ); uf::gi::meshChanged( other.graph );
 	EXPECT_EQ( plain.storage.giWorld->name, uf::stl::string( "a.town" ) );
 	EXPECT_TRUE( seeded.storage.giWorld->name != plain.storage.giWorld->name );

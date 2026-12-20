@@ -7,6 +7,7 @@
 #include <uf/utils/memory/string.h>
 #include <uf/utils/memory/vector.h>
 
+#include <functional>
 #include <memory>
 
 namespace uf { class Entity; }
@@ -65,7 +66,7 @@ namespace uf {
 			Values values;
 			pod::Transform<> transform;
 			uint8_t transformSet = 0; // TransformParts
-			uf::stl::string anchor; // a delta's: the node its transform is from (by name)
+			uf::stl::string anchor; // the entity its transform is under (by name; Placement::anchor finds it)
 			uint8_t flags = 0;
 			uf::stl::vector<Asset> assets;
 			uf::stl::vector<Child> children;
@@ -78,8 +79,9 @@ namespace uf {
 			uf::stl::vector<const Description*> chain() const;
 			// its behaviors' order as they are bound: its own, then its prefabs' (chain), each once
 			uf::stl::vector<const pod::Behavior*> bound() const;
-			// whether it, or what it imports, has a script (a Lua asset, LuaBehavior)
+			// whether it, or what it imports, has a script (a Lua asset, LuaBehavior); loads a graph of its own (a model asset)
 			bool scripted() const;
+			bool graphed() const;
 			const Description* delta( const Id& ) const;
 			// what its chain says first: its name, its class, whether it is left out
 			const uf::stl::string& named() const;
@@ -140,6 +142,10 @@ namespace uf {
 		// what its chain says of what is under `prefix` (its graph's: `graph`), prefabs first, as JSON with the prefix taken off; its deltas as `nodes`
 		ext::json::Value UF_API under( const Description&, const uf::stl::string& prefix );
 		ext::json::Value UF_API under( const uf::stl::vector<const Description*>& layers, const uf::stl::string& prefix ); // (farthest first)
+		// one layer put over another, one of them as an entity loads the two: its values over theirs (a vector said in part, its components), each part of
+		// where it is (an offset adds), its name, flags and anchor where it says them; its behaviors, prefabs, assets and children added, its entities
+		// and deltas each over the one of its ID
+		void UF_API overlay( Description& into, const Description& over );
 
 		// one built in code, as one read from a file would be
 		class UF_API Builder {
@@ -200,6 +206,15 @@ namespace uf {
 		ext::json::Value UF_API jsonOf( const uf::stl::vector<const Description*>& layers, const uf::stl::string& name );
 		// whether any of its layers sets a property
 		bool UF_API sets( uf::Entity&, const uf::stl::string& name );
+		// a property as its layers set it, farthest first, over what `out` holds (false: none sets it, or `out` is not its type)
+		template<typename T> bool read( const uf::stl::vector<const Description*>& layers, const uf::stl::string& name, T& out ) {
+			const auto* p = path( name );
+			if ( !p || p->property->codec->pack != uf::property::codecOf<T>().pack ) return false;
+			bool any = false;
+			Value value;
+			for ( const auto* layer : layers ) if ( layer && find( layer->values, p->hash, value ) ) any = apply( value, *p, &out ) || any;
+			return any;
+		}
 
 		// where an entity is made: what is put over its description (a node's delta, then what its graph made of it), whether its transform is set from
 		// it (a graph's node's is its node's), the folder its files are from where it has none
@@ -207,11 +222,11 @@ namespace uf {
 			uf::stl::vector<std::shared_ptr<const Description>> over;
 			bool transform = true;
 			uf::stl::string root;
+			std::function<void( pod::Transform<>&, const Description& )> anchor; // a layer's `anchor`: puts it under what it names (none: ignored)
 		};
-		// an entity (instantiated, under its parent) made as a description says: its name, its transform (as said, whatever it was), its behaviors (its
-		// class's, its own, its prefabs'), its assets queued and its children made; its behaviors read their values from it as they initialize
-		bool UF_API make( uf::Object&, const Description&, Placement&& = {} );
-		bool UF_API make( uf::Object&, std::shared_ptr<const Description>, Placement&& = {} );
+		// (an entity made as a description says: uf::Object::load)
+		// where its layers put it, farthest first as an entity loads them (a part said replaces, an offset adds), under nothing (no parent, no anchor)
+		pod::Transform<> UF_API placed( const uf::stl::vector<const Description*>& layers );
 		// a description from an entity's keys as JSON (`system`: its file's root keys); for code and tests
 		std::shared_ptr<const Description> UF_API fromKeys( const ext::json::Value&, bool pending = false, Report* = nullptr );
 		// an entity described in code (a test's): what a JSON says of its keys as what it is made from, over what it had; what nothing claims kept for its scripts

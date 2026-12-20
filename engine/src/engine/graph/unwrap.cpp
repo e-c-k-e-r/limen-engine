@@ -10,12 +10,10 @@
 namespace {
 	// what it is in the world: its node's and their parents' (the first node of it: a mesh of more draws in one place has one set of STs)
 	pod::Matrix4f worldOf( pod::Graph& graph, int32_t mesh ) {
-		const bool parented = graph.importer.parented;
-		for ( const auto& node : graph.nodes ) {
-			if ( node.mesh != mesh ) continue;
-			pod::Matrix4f matrix = uf::transform::model( node.transform );
-			for ( int32_t parent = node.parent; parented && parent >= 0 && parent < (int32_t) graph.nodes.size(); parent = graph.nodes[parent].parent ) matrix = uf::matrix::multiply( uf::transform::model( graph.nodes[parent].transform ), matrix );
-			return matrix;
+		const auto& nodes = graph.model->nodes;
+		for ( size_t index = 0; index < nodes.size(); ++index ) {
+			if ( nodes[index].mesh != mesh ) continue;
+			return graph.importer.parented ? uf::graph::placeOf( graph, (int32_t) index ) : uf::transform::model( uf::graph::localOf( graph, (int32_t) index ) );
 		}
 		return uf::matrix::identity();
 	}
@@ -34,13 +32,14 @@ namespace {
 
 size_t uf::graph::unwrap( pod::Graph& graph ) {
 	auto& storage = uf::graph::getStorage( graph );
+	const auto& model = *graph.model;
 
 	// a draw's triangles' corners (its own vertices) and where they start in its page
 	struct Draw { size_t mesh = 0, view = 0, first = 0; uf::stl::vector<uint32_t> corners; };
 	struct Page { uf::stl::vector<pod::Vector3f> corners; uf::stl::vector<Draw> draws; pod::Unwrap result; bool laid = false; };
 	uf::stl::map<uint32_t, Page> pages;
-	for ( size_t index = 0; index < graph.meshes.size(); ++index ) {
-		const auto& name = graph.meshes[index];
+	for ( size_t index = 0; index < model.meshes.size(); ++index ) {
+		const auto& name = model.meshes[index];
 		if ( !asks( graph, index ) ) continue;
 		auto& mesh = storage.meshes[name];
 		if ( attributeOf( mesh, "st" ) < 0 || attributeOf( mesh, "position" ) < 0 ) { UF_MSG_WARNING( "unwrap: {} has no STs to lay out", name ); continue; }
@@ -106,7 +105,7 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 		}
 	}
 	for ( auto& [index, views] : rebuilt ) {
-		auto& mesh = storage.meshes[graph.meshes[index]];
+		auto& mesh = storage.meshes[model.meshes[index]];
 		const uf::Mesh source = mesh;
 		const size_t most = mesh.index.size >= 4 ? SIZE_MAX : ( (size_t) 1 << ( mesh.index.size * 8 ) ) - 1;
 		bool fits = true;
@@ -119,8 +118,8 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 			for ( size_t i = 0; i < view.vertex.count; ++i ) out.from.emplace_back( (uint32_t) i );
 			if ( indexed ) for ( size_t i = 0; i < view.index.count; ++i ) out.indices.emplace_back( (uint32_t) uf::mesh::fetchIndex( view, view["index"], i ) );
 		}
-		if ( !mesh.index.size ) { UF_MSG_WARNING( "unwrap: {} has no indices to make its charts' vertices of: its STs are left as they are", graph.meshes[index] ); continue; }
-		if ( !fits ) { UF_MSG_WARNING( "unwrap: {}'s charts need more vertices than its indices can say: its STs are left as they are", graph.meshes[index] ); continue; }
+		if ( !mesh.index.size ) { UF_MSG_WARNING( "unwrap: {} has no indices to make its charts' vertices of: its STs are left as they are", model.meshes[index] ); continue; }
+		if ( !fits ) { UF_MSG_WARNING( "unwrap: {}'s charts need more vertices than its indices can say: its STs are left as they are", model.meshes[index] ); continue; }
 
 		size_t vertices = 0, indices = 0;
 		for ( size_t v = 0; v < source.buffer_views.size(); ++v ) { vertices += views[v].from.size(); indices += views[v].indices.size(); }
@@ -128,7 +127,7 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 		mesh.resizeIndices( indices );
 		if ( mesh.indirect.count ) {
 			auto* commands = (pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
-			auto& primitives = storage.primitives[graph.meshes[index]];
+			auto& primitives = storage.primitives[model.meshes[index]];
 			size_t vertexID = 0, indexID = 0;
 			for ( size_t v = 0; v < source.buffer_views.size(); ++v ) {
 				const int32_t c = source.buffer_views[v].indirectIndex;

@@ -231,11 +231,13 @@ namespace impl {
 		uf::stl::vector<uf::stl::string> songFiles = uf::vfs::list("SND://song/", ".snc");
 		if ( songFiles.empty() ) songFiles = uf::vfs::list("SND://", ".snc");
 
-		auto nodeID = graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		
-		graph.root.children.emplace_back( nodeID );
-		node.name = "Song";
+		auto& model = uf::graph::ownModel( graph );
+		auto nodeID = model.nodes.size();
+		auto& node = model.nodes.emplace_back();
+
+		model.root.children.emplace_back( nodeID );
+		auto& builder = uf::graph::builderOf( graph, node );
+		builder.name( "Song" );
 
 		uf::stl::string missionSong = "";
 		if ( ctx.inventory.count("SONGPARAMS") > 0 ) {
@@ -250,16 +252,15 @@ namespace impl {
 			}
 		}
 		// the song player's (ext::SongBehavior's `music`): the mission's song, the places that change its theme, the songs
-		auto& builder = uf::graph::builderOf( graph, node );
 		builder.set( "music.song", missionSong );
 
 		// the places: an ambient sound's of flag 16 (its AmbientHacked)
 		uf::stl::vector<ext::SongBehavior::Marker> markers;
-		for ( size_t other = 0; other < graph.nodes.size(); ++other ) {
+		for ( size_t other = 0; other < model.nodes.size(); ++other ) {
 			auto object = ctx.nodeObjects.find( other );
 			if ( object == ctx.nodeObjects.end() || !object->second.ambient || !( object->second.ambient->flags & 16 ) ) continue;
 			auto& marker = markers.emplace_back();
-			marker.position = graph.nodes[other].transform.position;
+			marker.position = uf::graph::localOf( graph, (int32_t) other ).position;
 			marker.radius = object->second.ambient->radius;
 			marker.theme = object->second.ambient->schema;
 		}

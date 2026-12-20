@@ -15,34 +15,34 @@
 #endif
 
 namespace {
-	size_t process( uf::Object& object, pod::Graph& graph, pod::Node& parent ) {
+	size_t process( uf::Object& object, pod::Graph& graph, int32_t parent ) {
 		auto& storage = uf::graph::getStorage( graph );
+		auto& model = uf::graph::ownModel( graph );
 
-		size_t nodeID = graph.nodes.size();
-		size_t meshID = graph.meshes.size();
+		size_t nodeID = model.nodes.size();
+		size_t meshID = model.meshes.size();
 
 		uf::stl::string keyName = FMT_FORMAT("{}[{}:{}]", graph.name, uf::graph::tokenOf( graph ), nodeID);
 
-		auto& node = graph.nodes.emplace_back();
-		node.name = object.getName();
-		node.index = nodeID;
-		node.parent = parent.index;
-		node.entity = &object;
-		node.transform.reference = &object.getComponent<pod::Transform<>>();
+		auto& node = model.nodes.emplace_back();
+		const auto& transform = object.getComponent<pod::Transform<>>();
+		uf::graph::builderOf( graph, node ).name( object.getName() ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
+		node.parent = parent;
+		uf::graph::setEntity( graph, (int32_t) nodeID, &object );
 		node.mesh = -1;
 		node.skin = -1;
 
 		// an entity's mesh, and its image if it has one (a region chunk's) as the albedo of a material of its own
 		if ( object.hasComponent<uf::Mesh>() ) {
-			size_t materialID = graph.materials.size();
+			size_t materialID = model.materials.size();
 			if ( object.hasComponent<uf::Image>() ) {
-				size_t textureID = graph.textures.size();
-				size_t texture2DID = graph.images.size();
+				size_t textureID = model.textures.size();
+				size_t texture2DID = model.images.size();
 
 				uf::stl::string subName = FMT_FORMAT("{}[0]", keyName);
-				auto& material = storage.materials[graph.materials.emplace_back(subName)];
-				auto& texture = storage.textures[graph.textures.emplace_back(subName)];
-				graphdetail::putImage( storage, graph.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<uf::Image>();
+				auto& material = storage.materials[model.materials.emplace_back(subName)];
+				auto& texture = storage.textures[model.textures.emplace_back(subName)];
+				graphdetail::putImage( storage, model.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<uf::Image>();
 
 				material.indexAlbedo = textureID;
 				material.colorBase = {1, 1, 1, 1};
@@ -51,8 +51,8 @@ namespace {
 
 			{
 				node.mesh = meshID;
-				auto& primitives = storage.primitives[graph.primitives.emplace_back(keyName)];
-				auto& mesh = (storage.meshes[graph.meshes.emplace_back(keyName)] = object.getComponent<uf::Mesh>());
+				auto& primitives = storage.primitives[model.primitives.emplace_back(keyName)];
+				auto& mesh = (storage.meshes[model.meshes.emplace_back(keyName)] = object.getComponent<uf::Mesh>());
 				graphdetail::widenIndices( mesh );
 				if ( mesh.indirect.count == 0 ) mesh.generateIndirect();
 
@@ -126,7 +126,8 @@ namespace {
 		}
 
 		for ( auto* child : object.getChildren() ) {
-			node.children.emplace_back( process( child->as<uf::Object>(), graph, node ) );
+			const auto made = process( child->as<uf::Object>(), graph, (int32_t) nodeID );
+			uf::graph::ownModel( graph ).nodes[nodeID].children.emplace_back( made ); // (after: what it made moved the nodes)
 		}
 
 		return nodeID;
@@ -169,54 +170,55 @@ static pod::Graph* convertWith( uf::Object& object, bool process, bool unlessDel
 	if ( const auto* made = uf::description::originOf( object ) ) graph.layers = made->shared(); // (what its entity's description says of its graph)
 	uf::graph::loadSettings( graph );
 	object.wake();
-	graph.root.entity = &object;
-	graph.root.index = 0;
-	graph.root.parent = -1;
+	graph.rootEntity = &object;
+	uf::graph::ownModel( graph ).root.parent = -1;
+	uf::graph::instanceOf( graph )->entities.clear(); // (a graph made again: its nodes', as they are now)
 
-	::process( object, graph, graph.root );
+	::process( object, graph, -1 );
 
 	if ( process ) {
-		for ( auto index : graph.root.children ) {
-			uf::graph::process( graph, index, *graph.root.entity );
+		for ( auto index : graph.model->root.children ) {
+			uf::graph::process( graph, index, *graph.rootEntity );
 		}
 	}
 
-	for ( auto& name : graph.textures ) {
+	const auto& model = *graph.model;
+	for ( const auto& name : model.textures ) {
 		auto& texture = storage.textures[name];
 		auto& indices = storage.images.indices;
 
-		if ( !(0 <= texture.index && texture.index < graph.images.size()) ) continue;
+		if ( !(0 <= texture.index && texture.index < model.images.size()) ) continue;
 
-		auto& needle = graph.images[texture.index];
+		auto& needle = model.images[texture.index];
 		texture.index = graphdetail::placeAmongKind( storage, needle );
 	}
 
-	for ( auto& name : graph.materials ) {
+	for ( const auto& name : model.materials ) {
 		auto& material = storage.materials[name];
 		auto& indices = storage.textures.indices;
 
 		for ( const auto& field : uf::graph::materialTextures() ) {
 			auto& ID = material.*field.index;
-			if ( !(0 <= ID && ID < graph.textures.size()) ) continue;
-			auto& needle = graph.textures[ID];
+			if ( !(0 <= ID && ID < model.textures.size()) ) continue;
+			auto& needle = model.textures[ID];
 			ID = indices[needle];
 		}
 	}
 
-	for ( auto& name : graph.primitives ) {
+	for ( const auto& name : model.primitives ) {
 		auto& primitives = storage.primitives[name];
 		for ( auto& primitive : primitives ) {
 			auto& instance = primitive.instance;
 
-			if ( 0 <= instance.materialID && instance.materialID < graph.materials.size() ) {
+			if ( 0 <= instance.materialID && instance.materialID < model.materials.size() ) {
 				auto& indices = storage.materials.indices;
-				auto& needle = graph.materials[instance.materialID];
+				auto& needle = model.materials[instance.materialID];
 				instance.materialID = indices[needle];
 			}
 
-			if ( 0 <= instance.lightmapID && instance.lightmapID < graph.textures.size() ) {
+			if ( 0 <= instance.lightmapID && instance.lightmapID < model.textures.size() ) {
 				auto& indices = storage.textures.indices;
-				auto& needle = graph.textures[instance.lightmapID];
+				auto& needle = model.textures[instance.lightmapID];
 				instance.lightmapID = indices[needle];
 			}
 		}
@@ -243,32 +245,28 @@ bool uf::graph::attach( uf::Object& object ) {
 	return convertWith( object, false, true ) != NULL;
 }
 
-namespace {
-	// a graph read from its source is not streamed (a saved one is, as readCache resolves its `stream.*`): from its import's start, so what its reader reads
-	// as a saved graph's parts are read (a material asset's images, uf::graph::linkMaterial) is read now
-	void unstreamed( pod::Graph& graph ) {
-		graph.settings.stream.enabled = false;
-		graph.settings.stream.textures = false;
-		graph.settings.stream.animations = false;
-		graph.settings.stream.radius = 0;
-		graph.settings.stream.every = 0;
-	}
+// a graph read from its source is not streamed (a saved one is, as readCache resolves its `stream.*`): from its import's start, so what its reader reads
+// as a saved graph's parts are read (a material asset's images, uf::graph::linkMaterial) is read now
+void graphdetail::unstreamed( pod::Graph& graph ) {
+	graph.settings.stream.enabled = false;
+	graph.settings.stream.textures = false;
+	graph.settings.stream.animations = false;
+	graph.settings.stream.radius = 0;
+	graph.settings.stream.every = 0;
 }
 void uf::graph::preprocess( pod::Graph& graph, const uf::stl::string& filename ) {
 	if ( !graph.storage ) graph.storage = new pod::Graph::Storage();
 	if ( !filename.empty() ) graph.name = filename;
-	graph.imported = nullptr;
+	uf::graph::ownModel( graph ).imported = nullptr;
 	graph.import = std::make_shared<pod::Graph::Import>();
 	uf::graph::loadSettings( graph );
-	::unstreamed( graph );
+	graphdetail::unstreamed( graph );
 	// how its source is read and written as its import ends, read once here from its description (its importer may say otherwise)
 	const auto layers = uf::graph::layersOf( graph );
 	graph.importer = {};
 	uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
 	graph.exporter = {};
 	uf::description::load( layers, uf::graph::exporterTable(), &graph.exporter );
-	graph.root.name = "%ROOT%";
-	graph.root.index = -1;
 }
 
 // to-do: fix gltf importer again
@@ -290,8 +288,9 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 	// a mesh as its `meshes.<id>.optimize` says (false: not; true, or how), else as its importer's `optimize` says of all of them
 	{
 		const auto& all = graph.importer.optimize;
-		for ( size_t index = 0; index < graph.meshes.size(); ++index ) {
-			const auto& keyName = graph.meshes[index];
+		const auto& meshes = graph.model->meshes;
+		for ( size_t index = 0; index < meshes.size(); ++index ) {
+			const auto& keyName = meshes[index];
 			const auto* delta = uf::graph::meshDeltaOf( graph, (int32_t) index );
 			const bool own = delta && delta->optimize.enabled != uf::property::Toggle::AUTO;
 			if ( own ? delta->optimize.enabled == uf::property::Toggle::OFF : !all.enabled ) continue;
@@ -330,7 +329,7 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 #endif
 	{
 		// update primitive info
-		for ( auto& keyName : graph.meshes ) {
+		for ( const auto& keyName : graph.model->meshes ) {
 			auto& mesh = storage.meshes[keyName];
 			auto& primitives = storage.primitives[keyName];
 			
@@ -353,7 +352,7 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 	#endif
 	}
 
-	::unstreamed( graph );
+	graphdetail::unstreamed( graph );
 
 	// migrate (unless it keeps a storage of its own: `storage.own`, an icon's)
 	if ( graph.storage && !graph.settings.ownStorage ) {

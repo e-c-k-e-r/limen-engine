@@ -234,7 +234,7 @@ namespace {
 		uf::property::bind( own );
 		uf::property::Binding graphs{ &Metadata::ofGraph(), []( uf::Entity& e ) -> void* {
 			if ( !e.hasComponent<pod::Graph>() ) return nullptr;
-			auto* root = e.getComponent<pod::Graph>().root.entity;
+			auto* root = e.getComponent<pod::Graph>().rootEntity;
 			return root && root->hasComponent<Metadata>() ? (void*) &root->getComponent<Metadata>() : nullptr;
 		}, nullptr };
 		graphs.recorded = false;

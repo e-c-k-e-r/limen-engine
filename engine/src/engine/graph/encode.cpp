@@ -19,185 +19,129 @@ namespace {
 		uf::stl::string filename = "";
 	};
 
-	
-	uf::Serializer encode( const pod::Animation& animation, const EncodingSettings& settings, const pod::Graph& graph, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
-		uf::Serializer json;
-		json["name"] = animation.name;
-		json["start"] = animation.start;
-		json["end"] = animation.end;
 
-		auto appendToBuffer = [&](const void* data, size_t size) -> size_t {
-			size_t offset = outBuffer.size();
-			if (size > 0) {
+	using Manifest = uf::graph::Manifest;
+
+	Manifest::Animation encode( const pod::Animation& animation, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+		Manifest::Animation said;
+		said.name = animation.name;
+		said.start = animation.start;
+		said.end = animation.end;
+		said.buffer = binFilename;
+
+		auto appendToBuffer = [&]( const void* data, size_t size, Manifest::Animation::Count& count ) {
+			count.offset = outBuffer.size();
+			count.length = size;
+			if ( size > 0 ) {
 				const uint8_t* bytes = static_cast<const uint8_t*>(data);
 				outBuffer.insert(outBuffer.end(), bytes, bytes + size);
 			}
-			return offset;
 		};
-
-		ext::json::reserve( json["samplers"], animation.samplers.size() );
-		auto& samplers = json["samplers"];
+		said.samplers.reserve( animation.samplers.size() );
 		for ( auto& sampler : animation.samplers ) {
-			auto& sJson = samplers.emplace_back();
-			sJson["interpolator"] = sampler.interpolator;
-
-			size_t inputsSize = sampler.inputs.size() * sizeof(float);
-			sJson["inputs"]["count"] = sampler.inputs.size();
-			sJson["inputs"]["offset"] = appendToBuffer(sampler.inputs.data(), inputsSize);
-			sJson["inputs"]["length"] = inputsSize;
-
-			size_t outputsSize = sampler.outputs.size() * sizeof(pod::Vector4f);
-			sJson["outputs"]["count"] = sampler.outputs.size();
-			sJson["outputs"]["offset"] = appendToBuffer(sampler.outputs.data(), outputsSize);
-			sJson["outputs"]["length"] = outputsSize;
+			auto& s = said.samplers.emplace_back();
+			s.interpolator = sampler.interpolator;
+			s.inputs.count = sampler.inputs.size();
+			appendToBuffer( sampler.inputs.data(), sampler.inputs.size() * sizeof(float), s.inputs );
+			s.outputs.count = sampler.outputs.size();
+			appendToBuffer( sampler.outputs.data(), sampler.outputs.size() * sizeof(pod::Vector4f), s.outputs );
 		}
-
-		json["buffer"] = binFilename;
-
-		ext::json::reserve( json["channels"], animation.channels.size() );
-		auto& channels = json["channels"];
-		for ( auto& channel : animation.channels ) {
-			auto& cJson = channels.emplace_back();
-			cJson["path"] = channel.path;
-			cJson["node"] = channel.node;
-			cJson["sampler"] = channel.sampler;
-		}
-
-		return json;
+		said.channels.reserve( animation.channels.size() );
+		for ( auto& channel : animation.channels ) said.channels.emplace_back( Manifest::Animation::Channel{ channel.path, channel.node, channel.sampler } );
+		return said;
 	}
-	uf::Serializer encode( const pod::Skin& skin, const EncodingSettings& settings, const pod::Graph& graph, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
-		uf::Serializer json;
-		json["name"] = skin.name;
-
-		ext::json::reserve( json["joints"], skin.joints.size() );
-		for ( auto& joint : skin.joints ) {
-			json["joints"].emplace_back( joint );
-		}
+	Manifest::Skin encode( const pod::Skin& skin, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+		Manifest::Skin said;
+		said.name = skin.name;
+		said.joints.assign( skin.joints.begin(), skin.joints.end() );
 
 		size_t matricesSize = skin.inverseBindMatrices.size() * sizeof(pod::Matrix4f);
-		size_t offset = outBuffer.size();
-
+		said.inverseBindMatrices = { binFilename, skin.inverseBindMatrices.size(), outBuffer.size(), matricesSize };
 		if ( matricesSize > 0 ) {
 			const uint8_t* bytes = reinterpret_cast<const uint8_t*>(skin.inverseBindMatrices.data());
 			outBuffer.insert(outBuffer.end(), bytes, bytes + matricesSize);
 		}
-
-		json["inverseBindMatrices"]["buffer"] = binFilename;
-		json["inverseBindMatrices"]["count"] = skin.inverseBindMatrices.size();
-		json["inverseBindMatrices"]["offset"] = offset;
-		json["inverseBindMatrices"]["length"] = matricesSize;
-
-		return json;
+		return said;
 	}
-	
-	uf::Serializer encode( const uf::Mesh& mesh, const EncodingSettings& settings, const pod::Graph& graph, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
-		uf::Serializer json;
-		#define SERIALIZE_MESH(N) {\
-			auto& input = json["inputs"][#N];\
-			input["count"] = mesh.N.count;\
-			input["first"] = mesh.N.first;\
-			input["size"] = mesh.N.size;\
-			input["offset"] = mesh.N.offset;\
-			ext::json::reserve( input["attributes"], mesh.N.attributes.size() );\
-			for ( auto& attribute : mesh.N.attributes ) {\
-				auto& a = input["attributes"].emplace_back();\
-				a["descriptor"]["offset"] = attribute.descriptor.offset;\
-				a["descriptor"]["size"] = attribute.descriptor.size;\
-				a["descriptor"]["format"] = attribute.descriptor.format;\
-				a["descriptor"]["name"] = attribute.descriptor.name;\
-				a["descriptor"]["type"] = attribute.descriptor.type;\
-				a["descriptor"]["components"] = attribute.descriptor.components;\
-				if ( attribute.descriptor.quantized() ) {\
-					a["descriptor"]["quantization"]["scale"] = uf::vector::encode( attribute.descriptor.quantization->scale );\
-					a["descriptor"]["quantization"]["offset"] = uf::vector::encode( attribute.descriptor.quantization->offset );\
-				}\
-				if ( attribute.descriptor.encoding == uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ) a["descriptor"]["encoding"] = "octahedral";\
-				a["buffer"] = attribute.buffer;\
-				a["offset"] = attribute.offset;\
-				a["stride"] = attribute.stride;\
-				a["length"] = attribute.length;\
-			}\
+
+	// an input as said (its attributes' buffers by `buffer`: their places in the list written)
+	Manifest::Input encode( const uf::Mesh::Input& in, const std::function<int32_t( int32_t )>& buffer, bool full = true ) {
+		Manifest::Input said;
+		said.count = in.count;
+		said.first = in.first;
+		said.size = in.size;
+		said.offset = in.offset;
+		said.attributes.reserve( in.attributes.size() );
+		for ( auto& attribute : in.attributes ) {
+			auto& a = said.attributes.emplace_back();
+			auto& d = a.descriptor;
+			d.offset = attribute.descriptor.offset;
+			d.size = attribute.descriptor.size;
+			d.format = (int32_t) attribute.descriptor.format;
+			d.name = attribute.descriptor.name;
+			d.type = (int32_t) attribute.descriptor.type;
+			d.components = attribute.descriptor.components;
+			if ( full && attribute.descriptor.quantized() ) {
+				const auto& q = *attribute.descriptor.quantization;
+				auto& quantized = d.quantization.emplace();
+				for ( size_t i = 0; i < 4; ++i ) { quantized.scale.emplace_back( q.scale[i] ); quantized.offset.emplace_back( q.offset[i] ); }
+			}
+			if ( full && attribute.descriptor.encoding == uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ) d.encoding = "octahedral";
+			a.buffer = buffer( attribute.buffer );
+			a.offset = attribute.offset;
+			a.stride = attribute.stride;
+			a.length = attribute.length;
 		}
-
-		SERIALIZE_MESH(vertex);
-		SERIALIZE_MESH(index);
-		SERIALIZE_MESH(instance);
-		SERIALIZE_MESH(indirect);
-
-		ext::json::reserve( json["buffers"], mesh.buffers.size() );
-		for ( auto i = 0; i < mesh.buffers.size(); ++i ) {
-			size_t offset = outBuffer.size();
-			size_t length = mesh.buffers[i].size();
-
-			outBuffer.insert(outBuffer.end(), mesh.buffers[i].begin(), mesh.buffers[i].end());
-
-			auto& bufJson = json["buffers"].emplace_back();
-			bufJson["filename"] = binFilename;
-			bufJson["offset"] = offset;
-			bufJson["length"] = length;
+		return said;
+	}
+	Manifest::Body encode( const uf::Mesh& mesh, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+		Manifest::Body said;
+		const auto same = []( int32_t buffer ) { return buffer; };
+		said.inputs = { encode( mesh.vertex, same ), encode( mesh.index, same ), encode( mesh.instance, same ), encode( mesh.indirect, same ) };
+		said.buffers.reserve( mesh.buffers.size() );
+		for ( auto& buffer : mesh.buffers ) {
+			said.buffers.emplace_back( Manifest::Range{ binFilename, outBuffer.size(), buffer.size() } );
+			outBuffer.insert(outBuffer.end(), buffer.begin(), buffer.end());
 		}
-
-		#undef SERIALIZE_MESH
-
-		return json;
+		return said;
 	}
 	// a mesh's strips (ext::meshopt::stripify): its index and draw-command inputs and their buffers alone, read in place of those of whichever of its meshes
 	// is read (the whole one or the minified: the same vertices in the same order)
-	uf::Serializer encodeStrips( const uf::Mesh& mesh, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
-		uf::Serializer json;
-		json["topology"] = "strip";
+	Manifest::Strip encodeStrips( const uf::Mesh& mesh, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+		Manifest::Strip said;
+		said.topology = "strip";
 		uf::stl::vector<int32_t> written; // the mesh's buffers it writes, in the order of its own list
-		auto input = [&]( const char* name, const uf::Mesh::Input& in ) {
-			auto& out = json["inputs"][name];
-			out["count"] = in.count; out["first"] = in.first; out["size"] = in.size; out["offset"] = in.offset;
-			out["attributes"] = ext::json::array();
-			for ( auto& attribute : in.attributes ) {
-				auto at = std::find( written.begin(), written.end(), attribute.buffer );
-				if ( at == written.end() ) at = written.insert( written.end(), attribute.buffer );
-				auto& a = out["attributes"].emplace_back();
-				a["descriptor"]["offset"] = attribute.descriptor.offset;
-				a["descriptor"]["size"] = attribute.descriptor.size;
-				a["descriptor"]["format"] = attribute.descriptor.format;
-				a["descriptor"]["name"] = attribute.descriptor.name;
-				a["descriptor"]["type"] = attribute.descriptor.type;
-				a["descriptor"]["components"] = attribute.descriptor.components;
-				a["buffer"] = (int32_t) ( at - written.begin() );
-				a["offset"] = attribute.offset;
-				a["stride"] = attribute.stride;
-				a["length"] = attribute.length;
-			}
+		const auto place = [&]( int32_t buffer ) {
+			auto at = std::find( written.begin(), written.end(), buffer );
+			if ( at == written.end() ) at = written.insert( written.end(), buffer );
+			return (int32_t) ( at - written.begin() );
 		};
-		input( "index", mesh.index );
-		input( "indirect", mesh.indirect );
+		said.inputs.index = encode( mesh.index, place, false );
+		said.inputs.indirect = encode( mesh.indirect, place, false );
 		for ( auto buffer : written ) {
-			auto& b = json["buffers"].emplace_back();
-			b["filename"] = binFilename;
-			b["offset"] = outBuffer.size();
-			b["length"] = mesh.buffers[buffer].size();
+			said.buffers.emplace_back( Manifest::Range{ binFilename, outBuffer.size(), mesh.buffers[buffer].size() } );
 			outBuffer.insert( outBuffer.end(), mesh.buffers[buffer].begin(), mesh.buffers[buffer].end() );
 		}
-		return json;
+		return said;
 	}
-	uf::Serializer encode( const pod::Node& node, const EncodingSettings& settings, const pod::Graph& graph ) {
-		uf::Serializer json;
-		json["name"] = node.name;
-		json["index"] = node.index;
-		if ( node.skin >= 0 ) json["skin"] = node.skin;
-		if ( node.mesh >= 0 ) json["mesh"] = node.mesh;
-		if ( node.parent >= 0 ) json["parent"] = node.parent;
-		ext::json::reserve( json["children"], node.children.size() );
-		for ( auto& child : node.children ) json["children"].emplace_back(child);
-
-		json["transform"] = uf::transform::encode( node.transform, false, settings );
-		if ( node.description ) json["description"] = uf::description::toJson( *node.description ); // (what its entity is made from, as a file says it)
-		if ( node.absolute ) json["absolute"] = true;
-		return json;
+	Manifest::Node encode( const pod::Node& node, const pod::Graph& graph ) {
+		Manifest::Node said;
+		const auto& nodes = graph.model->nodes;
+		const bool among = &node >= nodes.data() && &node < nodes.data() + nodes.size(); // (else its root)
+		said.index = among ? (int32_t) ( &node - nodes.data() ) : -1; // (its place; read by nothing)
+		said.skin = node.skin < 0 ? -1 : node.skin;
+		said.mesh = node.mesh < 0 ? -1 : node.mesh;
+		said.parent = node.parent < 0 ? -1 : node.parent;
+		said.children.assign( node.children.begin(), node.children.end() );
+		said.description = node.description; // (what its entity is made from: its name and place too)
+		return said;
 	}
 }
 uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::stl::string directory = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) ) + "/";
 	uf::stl::string target = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) + ".graph" );
 
+	const auto& model = *graph.model;
 	// how it is written: its exporter's (its description's `exporter`, read as its import started)
 	const auto& exporter = graph.exporter;
 	// pack: what would be written into that folder goes into <name>.pack beside it instead (its graph as msgpack, compressed by the pack)
@@ -216,8 +160,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		directory = uri;
 	}
 
-	uf::Serializer serializer;
-	uf::Serializer metadata;
+	Manifest saved;
 
 	::EncodingSettings settings;
 	settings.encoding = exporter.encoding;
@@ -270,48 +213,49 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	#endif
 	};
 	// the import's description (not the loader's) and its key
-	if ( graph.imported ) serializer["imported"] = uf::description::toJson( *graph.imported );
-	serializer["key"] = graph.settings.key;
+	saved.imported = model.imported;
+	saved.key = graph.settings.key;
 	// `sound.surfaces` waves from game archives: copied into the export (sounds/), or data/sounds/ when not everything is packed, with .adp where
 	// possible; data/ ones stay as they are
-	ext::json::Value* surfaceSounds = nullptr;
-	{
-		ext::json::Value* at = graph.imported ? &serializer["imported"] : nullptr;
-		for ( const char* key : { "metadata", "sound", "surfaces" } ) at = at && ext::json::isObject( *at ) && at->contains( key ) ? &(*at)[key] : nullptr;
-		if ( at && ext::json::isObject( *at ) ) surfaceSounds = at;
-	}
-	if ( surfaceSounds ) {
+	const auto* surfacesPath = model.imported ? uf::description::path( "sound.surfaces" ) : nullptr;
+	uf::description::Value surfacesSaid;
+	uf::sound::SurfaceSounds surfaceSounds;
+	if ( surfacesPath && uf::description::find( model.imported->values, surfacesPath->hash, surfacesSaid ) && uf::description::apply( surfacesSaid, *surfacesPath, &surfaceSounds ) ) {
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> copied; // where it was, where it is
-		ext::json::forEach( *surfaceSounds, [&]( const uf::stl::string&, ext::json::Value& events ) {
-			ext::json::forEach( events, [&]( const uf::stl::string&, ext::json::Value& sound ) {
-				ext::json::forEach( sound["waves"], [&]( ext::json::Value& wave ) {
-					const auto from = wave.as<uf::stl::string>( "" );
-					if ( from.find( "://" ) == uf::stl::string::npos || !uf::vfs::layoutOf( from ).empty() ) return;
-					auto it = copied.find( from );
-					if ( it == copied.end() ) {
-						const auto layout = uf::asset::exportLayoutOf( from ); // (sounds/<its path>)
-						const uf::stl::string to = exporter.everything ? layout : shared + layout;
-						const uf::stl::string at = exporter.everything ? directory + "/" + to : to;
-						uf::stl::vector<uint8_t> bytes;
-						if ( !uf::vfs::read( from, bytes ) ) {
-							UF_MSG_WARNING( "{}: {} is not there, its sound is not in the export", graph.name, from );
-							it = copied.emplace( from, from ).first;
-						} else {
-							uf::io::write( at, bytes.data(), bytes.size() );
-						#if UF_USE_ADP_ENCODER
-							pod::PCM pcm;
-							if ( dreamcastVariants && uf::audio::decode( from, pcm ) ) {
-								const auto adp = uf::audio::encode( "adp", pcm );
-								if ( !adp.empty() ) uf::io::write( uf::io::replace_extension( at, "adp" ), adp.data(), adp.size() );
-							}
-						#endif
-							it = copied.emplace( from, to ).first;
-						}
+		bool moved = false;
+		for ( auto& events : surfaceSounds ) for ( auto& sound : events.second ) for ( auto& wave : sound.second.waves ) {
+			const auto from = wave;
+			if ( from.find( "://" ) == uf::stl::string::npos || !uf::vfs::layoutOf( from ).empty() ) continue;
+			auto it = copied.find( from );
+			if ( it == copied.end() ) {
+				const auto layout = uf::asset::exportLayoutOf( from ); // (sounds/<its path>)
+				const uf::stl::string to = exporter.everything ? layout : shared + layout;
+				const uf::stl::string at = exporter.everything ? directory + "/" + to : to;
+				uf::stl::vector<uint8_t> bytes;
+				if ( !uf::vfs::read( from, bytes ) ) {
+					UF_MSG_WARNING( "{}: {} is not there, its sound is not in the export", graph.name, from );
+					it = copied.emplace( from, from ).first;
+				} else {
+					uf::io::write( at, bytes.data(), bytes.size() );
+				#if UF_USE_ADP_ENCODER
+					pod::PCM pcm;
+					if ( dreamcastVariants && uf::audio::decode( from, pcm ) ) {
+						const auto adp = uf::audio::encode( "adp", pcm );
+						if ( !adp.empty() ) uf::io::write( uf::io::replace_extension( at, "adp" ), adp.data(), adp.size() );
 					}
-					wave = it->second;
-				});
-			});
-		});
+				#endif
+					it = copied.emplace( from, to ).first;
+				}
+			}
+			moved = moved || wave != it->second;
+			wave = it->second;
+		}
+		// (the import's description with them where they are now)
+		if ( moved ) {
+			auto rewritten = std::make_shared<uf::description::Description>( *model.imported );
+			uf::description::put( rewritten->values, *surfacesPath, &surfaceSounds );
+			saved.imported = rewritten;
+		}
 	}
 
 #if UF_GRAPH_LOAD_MULTITHREAD
@@ -325,7 +269,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	// under the key the material's reader gives it, `<path>#<slot>`), so it is read once whichever reads it
 	// the images themselves: one held as the Dreamcast's layout of it (read for a renderer that draws those) is written from its own file
 	uf::stl::unordered_map<uf::stl::string, uf::Image> fullImages;
-	for ( const auto& name : graph.images ) {
+	for ( const auto& name : model.images ) {
 		uf::Image full;
 		if ( uf::graph::readFull( storage.images.map.at( name ), full ) ) fullImages[name] = std::move( full );
 	}
@@ -337,16 +281,16 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	struct ImageApart { uf::stl::string key, filename, dtex, dtexFormat; };
 	uf::stl::unordered_map<size_t, ImageApart> imagesApart;
 	if ( materialsApart ) {
-		for ( const auto& name : graph.materials ) {
+		for ( const auto& name : model.materials ) {
 			const auto path = materialPathOf( name );
 			const auto& material = storage.materials.map.at( name );
 			for ( const auto& field : uf::graph::materialTextures() ) {
 				const char* slot = field.name;
 				const int32_t index = material.*field.index;
-				if ( index < 0 || index >= (int32_t) graph.textures.size() ) continue;
-				const auto& texture = storage.textures.map.at( graph.textures[index] );
-				if ( texture.index < 0 || texture.index >= (int32_t) graph.images.size() || imagesApart.count( texture.index ) ) continue;
-				const auto& image = wholeImage( graph.images[texture.index] );
+				if ( index < 0 || index >= (int32_t) model.textures.size() ) continue;
+				const auto& texture = storage.textures.map.at( model.textures[index] );
+				if ( texture.index < 0 || texture.index >= (int32_t) model.images.size() || imagesApart.count( texture.index ) ) continue;
+				const auto& image = wholeImage( model.images[texture.index] );
 				imagesApart[texture.index] = ImageApart{ path + "#" + slot, path + "/" + slot + ".png", path + "/" + slot + ".dtex.png", uf::graph::dtexFormatOf( image, slot ) };
 			}
 		}
@@ -354,8 +298,8 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 	tasks.queue([&]{
 		uf::stl::vector<pod::Material> flatMaterials;
-		flatMaterials.reserve(graph.materials.size());
-		for ( auto& name : graph.materials ) {
+		flatMaterials.reserve(model.materials.size());
+		for ( auto& name : model.materials ) {
 			flatMaterials.emplace_back(storage.materials.map.at(name));
 		}
 
@@ -364,38 +308,39 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			uf::stl::string binName = "materials.bin";
 			uf::io::write(directory + "/" + binName, flatMaterials.data(), length);
 
-			serializer["materials"]["names"] = graph.materials;
-			serializer["materials"]["buffer"] = binName;
-			serializer["materials"]["count"] = flatMaterials.size();
-			serializer["materials"]["length"] = length;
+			auto& said = saved.materials;
+			said.names.assign( model.materials.begin(), model.materials.end() );
+			said.buffer = binName;
+			said.count = flatMaterials.size();
+			said.length = length;
 			// surfaces, by place ("" = none)
 			uf::stl::vector<uf::stl::string> surfaces;
 			bool surfaced = false;
-			for ( const auto& name : graph.materials ) {
+			for ( const auto& name : model.materials ) {
 				const auto found = storage.surfaces.find( name );
 				surfaces.emplace_back( found != storage.surfaces.end() ? found->second : uf::stl::string() );
 				surfaced = surfaced || found != storage.surfaces.end();
 			}
-			if ( surfaced ) serializer["materials"]["surfaces"] = surfaces;
+			if ( surfaced ) said.surfaces = surfaces;
 		}
 
 		// not everything packed: each material an asset of its own under `shared`, referred to by its path (the graph keeps a copy, read when that is not there)
 		if ( materialsApart ) {
-			auto& paths = serializer["materials"]["paths"];
-			for ( size_t i = 0; i < graph.materials.size(); ++i ) {
-				const auto path = materialPathOf( graph.materials[i] );
-				const auto& material = storage.materials.map.at( graph.materials[i] );
+			auto& paths = saved.materials.paths;
+			for ( size_t i = 0; i < model.materials.size(); ++i ) {
+				const auto path = materialPathOf( model.materials[i] );
+				const auto& material = storage.materials.map.at( model.materials[i] );
 				uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> images;
 				for ( const auto& field : uf::graph::materialTextures() ) {
 					const char* slot = field.name;
 					const int32_t index = material.*field.index;
-					if ( index < 0 || index >= (int32_t) graph.textures.size() ) continue;
-					const auto& texture = storage.textures.map.at( graph.textures[index] );
-					if ( texture.index < 0 || texture.index >= (int32_t) graph.images.size() ) continue;
-					images.emplace_back( slot, &wholeImage( graph.images[texture.index] ) );
+					if ( index < 0 || index >= (int32_t) model.textures.size() ) continue;
+					const auto& texture = storage.textures.map.at( model.textures[index] );
+					if ( texture.index < 0 || texture.index >= (int32_t) model.images.size() ) continue;
+					images.emplace_back( slot, &wholeImage( model.images[texture.index] ) );
 				}
 				const bool written = uf::graph::writeMaterial( path, material, images );
-				if ( !written ) UF_MSG_ERROR( "material {} could not be written to {}", graph.materials[i], path );
+				if ( !written ) UF_MSG_ERROR( "material {} could not be written to {}", model.materials[i], path );
 				paths.emplace_back( written ? path : uf::stl::string() );
 			}
 		}
@@ -403,8 +348,8 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 	tasks.queue([&]{
 		uf::stl::vector<pod::Texture> flatTextures;
-		flatTextures.reserve(graph.textures.size());
-		for ( auto& name : graph.textures ) {
+		flatTextures.reserve(model.textures.size());
+		for ( auto& name : model.textures ) {
 			flatTextures.emplace_back(storage.textures.map.at(name));
 		}
 
@@ -413,52 +358,23 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			uf::stl::string binName = "textures.bin";
 			uf::io::write(directory + "/" + binName, flatTextures.data(), length);
 
-			serializer["textures"]["names"] = graph.textures;
-			serializer["textures"]["buffer"] = binName;
-			serializer["textures"]["count"] = flatTextures.size();
-			serializer["textures"]["length"] = length;
+			saved.textures.names.assign( model.textures.begin(), model.textures.end() );
+			saved.textures.buffer = binName;
+			saved.textures.count = flatTextures.size();
+			saved.textures.length = length;
 		}
 	});
 
 	tasks.queue([&]{
-		if ( graph.samplers.empty() ) return;
+		if ( model.samplers.empty() ) return;
 		static const char* filters[] = { "nearest", "linear" };
 		static const char* addresses[] = { "repeat", "mirrored", "clamp" };
-		auto& node = serializer["samplers"];
-		node["names"] = graph.samplers;
-		ext::json::reserve( node["descriptors"], graph.samplers.size() );
-		auto& descriptors = node["descriptors"];
-		for ( auto& name : graph.samplers ) {
+		auto& said = saved.samplers;
+		said.names.assign( model.samplers.begin(), model.samplers.end() );
+		said.descriptors.reserve( model.samplers.size() );
+		for ( auto& name : model.samplers ) {
 			auto& sampler = storage.samplers.map.at(name);
-			auto& sJson = descriptors.emplace_back();
-			sJson["min"] = filters[(size_t) sampler.min];
-			sJson["mag"] = filters[(size_t) sampler.mag];
-			sJson["u"] = addresses[(size_t) sampler.u];
-			sJson["v"] = addresses[(size_t) sampler.v];
-			sJson["w"] = addresses[(size_t) sampler.w];
-		}
-	});
-
-	tasks.queue([&]{
-		uf::stl::vector<pod::Light> flatLights;
-		uf::stl::vector<uf::stl::string> lightNames;
-		flatLights.reserve(graph.lights.size());
-		lightNames.reserve(graph.lights.size());
-
-		for ( auto& pair : graph.lights ) {
-			lightNames.emplace_back(pair.first);
-			flatLights.emplace_back(pair.second);
-		}
-
-		if (!flatLights.empty()) {
-			size_t length = flatLights.size() * sizeof(pod::Light);
-			uf::stl::string binName = "lights.bin";
-			uf::io::write(directory + "/" + binName, flatLights.data(), length);
-
-			serializer["lights"]["names"] = lightNames;
-			serializer["lights"]["buffer"] = binName;
-			serializer["lights"]["count"] = flatLights.size();
-			serializer["lights"]["length"] = length;
+			said.descriptors.emplace_back( Manifest::Sampler{ filters[(size_t) sampler.min], filters[(size_t) sampler.mag], addresses[(size_t) sampler.u], addresses[(size_t) sampler.v], addresses[(size_t) sampler.w] } );
 		}
 	});
 
@@ -468,36 +384,35 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		if ( uf::graph::packAmbientProbes( storage.ambientProbes, blob, graph.token ) ) {
 			uf::stl::string binName = "ambientprobes.bin";
 			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
-			serializer["ambientProbes"]["buffer"] = binName;
-			serializer["ambientProbes"]["length"] = blob.size();
+			saved.ambientProbes = { binName, blob.size() };
 		}
 	});
 
 	// the lights that make the lightmaps change (Source styles, Dark animated lights), else a loaded graph has nothing to switch
 	tasks.queue([&]{
 		uf::stl::vector<uint8_t> blob;
-		ext::json::Value json;
-		if ( uf::lightmap::pack( storage.lightLayers, graph.images, json, blob ) ) {
+		Manifest::LightLayers said;
+		if ( uf::lightmap::pack( storage.lightLayers, model.images, said, blob ) ) {
 			uf::stl::string binName = "lightlayers.bin";
 			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
-			json["buffer"] = binName;
-			json["length"] = blob.size();
-			serializer["lightLayers"] = json;
+			said.buffer = binName;
+			said.length = blob.size();
+			saved.lightLayers = std::move( said );
 		}
 	});
 
 	tasks.queue([&]{
 		uf::stl::vector<pod::Primitive> flatPrimitives;
 		size_t totalPrimitives = 0;
-		for ( auto& name : graph.primitives ) {
+		for ( auto& name : model.primitives ) {
 			totalPrimitives += storage.primitives.map.at(name).size();
 		}
 		flatPrimitives.reserve(totalPrimitives);
 
-		ext::json::reserve( serializer["primitives"], graph.primitives.size() );
+		saved.primitives.reserve( model.primitives.size() );
 
-		for ( size_t i = 0; i < graph.primitives.size(); ++i ) {
-			auto& name = graph.primitives[i];
+		for ( size_t i = 0; i < model.primitives.size(); ++i ) {
+			auto& name = model.primitives[i];
 			auto& primArray = storage.primitives.map.at(name);
 
 			size_t byteOffset = flatPrimitives.size() * sizeof(pod::Primitive);
@@ -505,11 +420,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 			flatPrimitives.insert(flatPrimitives.end(), primArray.begin(), primArray.end());
 
-			auto& json = serializer["primitives"].emplace_back();
-			json["name"] = name;
-			json["count"] = primArray.size();
-			json["offset"] = byteOffset;
-			json["length"] = byteLength;
+			saved.primitives.emplace_back( Manifest::Primitive{ name, primArray.size(), byteOffset, byteLength } );
 		}
 
 		if ( !flatPrimitives.empty() ) {
@@ -519,33 +430,32 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	});
 
 	tasks.queue([&]{
-		ext::json::reserve( serializer["meshes"], graph.meshes.size() );
+		saved.meshes.reserve( model.meshes.size() );
 
 		uf::stl::vector<uint8_t> meshesBuffer;
 		uf::stl::vector<uint8_t> minBuffer;
 		uf::stl::vector<uint8_t> stripBuffer;
-		
+
 		uf::stl::string binName = "meshes." + (settings.compression == "none" ? "bin" : settings.compression);
 		uf::stl::string minBinName = "meshes.min." + (settings.compression == "none" ? "bin" : settings.compression);
 		uf::stl::string stripBinName = "meshes.strip." + (settings.compression == "none" ? "bin" : settings.compression);
 
-		for ( auto& name : graph.meshes ) {
+		for ( auto& name : model.meshes ) {
 			auto& mesh = storage.meshes.map.at(name);
 
-			auto json = encode(mesh, settings, graph, meshesBuffer, binName);
-			json["name"] = name;
+			auto& said = saved.meshes.emplace_back();
+			static_cast<Manifest::Body&>( said ) = encode( mesh, meshesBuffer, binName );
+			said.name = name;
 
 			// to-do: properly flag this
 			if ( true ) {
 				uf::Mesh minMesh = mesh.copy();
 				minMesh.minify( uf::graph::minifyOf( graph ) );
 
-				json["min"] = encode( minMesh, settings, graph, minBuffer, minBinName );
+				said.min = encode( minMesh, minBuffer, minBinName );
 			}
 			uf::Mesh strips;
-			if ( stripsOf( name, mesh, strips ) ) json["strip"] = encodeStrips( strips, stripBuffer, stripBinName );
-
-			serializer["meshes"].emplace_back(json);
+			if ( stripsOf( name, mesh, strips ) ) said.strip = encodeStrips( strips, stripBuffer, stripBinName );
 		}
 
 		if ( !meshesBuffer.empty() ) {
@@ -561,12 +471,12 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		// the collision models (uf::graph::colliderOf): meshes of their own, read whole (what a body is made of)
 		uf::stl::vector<uint8_t> colliderBuffer;
 		const uf::stl::string colliderBinName = "colliders." + (settings.compression == "none" ? "bin" : settings.compression);
-		for ( auto& name : graph.colliders ) {
+		for ( auto& name : model.colliders ) {
 			auto found = storage.meshes.map.find( name );
 			if ( found == storage.meshes.map.end() ) continue;
-			auto json = encode( found->second, settings, graph, colliderBuffer, colliderBinName );
-			json["name"] = name;
-			serializer["colliders"].emplace_back( json );
+			auto& said = saved.colliders.emplace_back();
+			static_cast<Manifest::Body&>( said ) = encode( found->second, colliderBuffer, colliderBinName );
+			said.name = name;
 		}
 		if ( !colliderBuffer.empty() ) {
 			uf::io::write(directory + "/" + colliderBinName, colliderBuffer);
@@ -574,7 +484,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	});
 
 	tasks.queue([&]{
-		ext::json::reserve( serializer["bvhs"], graph.meshes.size() );
+		saved.bvhs.reserve( model.meshes.size() );
 
 		uf::stl::vector<uint8_t> buffer, stripBuffer;
 		uf::stl::string binName = "bvhs." + (settings.compression == "none" ? "bin" : settings.compression);
@@ -582,18 +492,18 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 		auto offset = 0;
 		size_t stripOffset = 0;
-		for ( auto& name : graph.meshes ) {
+		for ( auto& name : model.meshes ) {
 			auto& mesh = storage.meshes.map.at(name);
 			pod::BVH bvh;
 			uf::bvh::build( bvh, mesh );
 
 			auto length = uf::bvh::serialize( bvh, buffer, offset );
 
-			uf::Serializer json;
-			json["name"] = name;
-			json["filename"] = binName;
-			json["offset"] = offset;
-			json["length"] = length;
+			auto& said = saved.bvhs.emplace_back();
+			said.name = name;
+			said.filename = binName;
+			said.offset = offset;
+			said.length = length;
 
 			// (its strips' are made again as the meshes' are: the same strips)
 			uf::Mesh strips;
@@ -601,12 +511,9 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 				pod::BVH stripBvh;
 				uf::bvh::build( stripBvh, strips );
 				auto stripLength = uf::bvh::serialize( stripBvh, stripBuffer, stripOffset );
-				json["strip"]["filename"] = stripBinName;
-				json["strip"]["offset"] = stripOffset;
-				json["strip"]["length"] = stripLength;
+				said.strip = Manifest::Range{ stripBinName, stripOffset, (size_t) stripLength };
 				stripOffset += stripLength;
 			}
-			serializer["bvhs"].emplace_back(json);
 
 			offset += length;
 		}
@@ -620,17 +527,15 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	});
 
 	tasks.queue([&]{
-		ext::json::reserve( serializer["animations"], graph.animations.size() );
-
 		uf::stl::vector<uint8_t> animsBuffer;
 		uf::stl::string binName = "animations.bin";
 
 		// (saved by their own names: what reads it puts its key before them, as uf::graph::animate looks for them)
 		uf::stl::string prefix = graph.settings.key;
 		if ( !prefix.empty() ) prefix += ":";
-		for ( auto& name : graph.animations ) {
+		for ( auto& name : model.animations ) {
 			auto& animation = storage.animations.map.at(name);
-			serializer["animations"][!prefix.empty() && name.starts_with( prefix ) ? name.substr( prefix.size() ) : name] = encode(animation, settings, graph, animsBuffer, binName);
+			saved.animations[!prefix.empty() && name.starts_with( prefix ) ? name.substr( prefix.size() ) : name] = encode( animation, animsBuffer, binName );
 		}
 
 		if ( !animsBuffer.empty() ) {
@@ -639,14 +544,14 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	});
 
 	tasks.queue([&]{
-		ext::json::reserve( serializer["skins"], graph.skins.size() );
+		saved.skins.reserve( model.skins.size() );
 
 		uf::stl::vector<uint8_t> skinsBuffer;
 		uf::stl::string binName = "skins.bin";
 
-		for ( auto& name : graph.skins ) {
+		for ( auto& name : model.skins ) {
 			auto& skin = storage.skins.map.at(name);
-			serializer["skins"].emplace_back( encode(skin, settings, graph, skinsBuffer, binName) );
+			saved.skins.emplace_back( encode( skin, skinsBuffer, binName ) );
 		}
 
 		if ( !skinsBuffer.empty() ) {
@@ -655,37 +560,35 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	});
 
 	tasks.queue([&]{
-		ext::json::reserve( serializer["images"], graph.images.size() );
+		saved.images.reserve( model.images.size() );
 
 		uf::stl::vector<uint8_t> imagesBuffer;
 		uf::stl::vector<uint8_t> dtexBuffer;
 		uf::stl::string binName = "images.bin";
 		uf::stl::string dtexBinName = "images.dtex.bin";
 
-		for ( size_t i = 0; i < graph.images.size(); ++i ) {
-			auto& name = graph.images[i];
+		for ( size_t i = 0; i < model.images.size(); ++i ) {
+			auto& name = model.images[i];
 			const auto& image = wholeImage( name );
-			uf::Serializer json;
-			json["name"] = name;
-			json["format"] = image.getFormat();
-			json["layers"] = image.layers;
+			auto& said = saved.images.emplace_back();
+			said.name = name;
+			said.format = (int32_t) image.getFormat();
+			said.layers = image.layers;
 			// importer flags
 			const auto& entry = storage.images.map.at( name );
-			if ( entry.kind == uf::renderer::TextureKind::CUBE ) json["cube"] = true;
-			if ( entry.lightmap ) json["lightmap"] = true;
+			said.cube = entry.kind == uf::renderer::TextureKind::CUBE;
+			said.lightmap = entry.lightmap;
 
 			if ( auto apart = imagesApart.find( i ); apart != imagesApart.end() ) {
-				json["key"] = apart->second.key;
-				json["filename"] = apart->second.filename;
+				said.key = apart->second.key;
+				said.filename = apart->second.filename;
 			#if UF_USE_DC_TEXCONV
 				if ( dreamcastVariants ) {
-					json["dtex"]["filename"] = apart->second.dtex;
-					json["dtex"]["offset"] = 0;
-					json["dtex"]["length"] = 0; // (all of it)
-					json["dtex"]["format"] = apart->second.dtexFormat;
+					auto& dtex = said.dtex.emplace(); // (all of it)
+					dtex.filename = apart->second.dtex;
+					dtex.format = apart->second.dtexFormat;
 				}
 			#endif
-				serializer["images"].emplace_back( json );
 				continue;
 			}
 
@@ -699,33 +602,25 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			} else if ( !settings.combined ) {
 				uf::stl::string f = FMT_FORMAT("image.{}.png", i );
 				image.save(FMT_FORMAT("{}/{}", directory, f));
-				json["filename"] = f;
+				said.filename = f;
 			} else {
 				uf::stl::vector<uint8_t> pngBytes;
 				image.save( pngBytes );
 
-				size_t offset = imagesBuffer.size();
-				size_t length = pngBytes.size();
+				said.filename = binName;
+				said.offset = imagesBuffer.size();
+				said.length = pngBytes.size();
 				imagesBuffer.insert(imagesBuffer.end(), pngBytes.begin(), pngBytes.end());
-
-				json["filename"] = binName;
-				json["offset"] = offset;
-				json["length"] = length;
 			}
-			json["layers"] = image.layers;
 
 			if ( dreamcastVariants && !dtexBytes.empty() ) {
-				size_t dtexOffset = dtexBuffer.size();
-				size_t dtexLength = dtexBytes.size();
+				auto& dtex = said.dtex.emplace();
+				dtex.filename = dtexBinName;
+				dtex.offset = dtexBuffer.size();
+				dtex.length = dtexBytes.size();
+				dtex.format = dtexFormat;
 				dtexBuffer.insert(dtexBuffer.end(), dtexBytes.begin(), dtexBytes.end());
-
-				json["dtex"]["filename"] = dtexBinName;
-				json["dtex"]["offset"] = dtexOffset;
-				json["dtex"]["length"] = dtexLength;
-				json["dtex"]["format"] = dtexFormat;
 			}
-
-			serializer["images"].emplace_back( json );
 		}
 
 		if ( settings.combined && !imagesBuffer.empty() ) {
@@ -740,28 +635,19 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	});
 
 	tasks.queue([&]{
-		ext::json::reserve( serializer["nodes"], graph.nodes.size() );
-		for ( auto& node : graph.nodes ) serializer["nodes"].emplace_back( encode(node, settings, graph) );
-		serializer["root"] = encode(graph.root, settings, graph);
+		saved.nodes.reserve( model.nodes.size() );
+		for ( auto& node : model.nodes ) saved.nodes.emplace_back( encode( node, graph ) );
+		saved.root = encode( model.root, graph );
 	});
 
 	uf::thread::execute( tasks );
 
 	if ( !settings.combined ) target = uf::io::normalize( directory + "/graph.json" );
 	if ( collected ) {
-		// (in a pack: its bytes, graph.native as graph.json; what has no place in them said)
-		uf::stl::vector<uint8_t> bytes;
-		uf::stl::vector<uf::stl::string> unsaid;
-		const bool native = uf::graph::toNative( serializer, bytes, &unsaid );
-		for ( const auto& key : unsaid ) UF_MSG_WARNING( "{}: {}", filename, key );
-		if ( native ) uf::io::write( uf::io::replace_extension( target, "native" ), bytes.data(), bytes.size() );
-		else {
-			UF_MSG_ERROR( "{}: its description is not all of what its bytes hold: written as msgpack", filename );
-			ext::json::EncodingSettings binary;
-			binary.encoding = "msgpack";
-			serializer.writeToFile( target, binary );
-		}
-	} else serializer.writeToFile( target );
+		// (in a pack: its bytes, graph.native as graph.json)
+		const auto bytes = saved.toBytes();
+		uf::io::write( uf::io::replace_extension( target, "native" ), bytes.data(), bytes.size() );
+	} else uf::Serializer( saved.toJson() ).writeToFile( target );
 
 	if ( packed ) {
 		uf::pack::Manifest manifest;
@@ -784,23 +670,24 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 uf::stl::string uf::graph::print( const pod::Graph& graph ) {
 	uf::stl::stringstream ss;
+	const auto& model = *graph.model;
 #if 1
 	ss << "Graph Data:"
-		"\n\tImages: " << graph.images.size() << ""
-		"\n\tTextures: " << graph.textures.size() << ""
-		"\n\tMaterials: " << graph.materials.size() << ""
-		"\n\tLights: " << graph.lights.size() << ""
-		"\n\tMeshes: " << graph.meshes.size() << ""
-		"\n\tAnimations: " << graph.animations.size() << ""
-		"\n\tNodes: " << graph.nodes.size() << ""
+		"\n\tImages: " << model.images.size() << ""
+		"\n\tTextures: " << model.textures.size() << ""
+		"\n\tMaterials: " << model.materials.size() << ""
+		"\n\tMeshes: " << model.meshes.size() << ""
+		"\n\tAnimations: " << model.animations.size() << ""
+		"\n\tNodes: " << model.nodes.size() << ""
 		"\n";
 	ss << "Graph Tree: \n";
-	std::function<void(const pod::Node&, size_t)> print = [&]( const pod::Node& node, size_t indent ) {
+	std::function<void(int32_t, size_t)> print = [&]( int32_t at, size_t indent ) {
+		const auto& node = at < 0 ? model.root : model.nodes[at];
 		for ( size_t i = 0; i < indent; ++i ) ss << "\t";
-		ss << "Node[" << node.index << "] " << node.name << ":\n";
-		for ( auto index : node.children ) print( graph.nodes[index], indent + 1 );
+		ss << "Node[" << at << "] " << uf::graph::nameOf( graph, at ) << ":\n";
+		for ( auto index : node.children ) print( index, indent + 1 );
 	};
-	print( graph.root, 1 );
+	print( -1, 1 );
 #endif
 	return ss.str();
 }

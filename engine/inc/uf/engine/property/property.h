@@ -14,6 +14,7 @@
 #include <cstring>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <new>
@@ -381,6 +382,29 @@ namespace uf {
 				[]( const void* a, const void* b ) { const auto& x = *(const Pair*) a; const auto& y = *(const Pair*) b; return codecOf<A>().equal( &x.first, &y.first ) && codecOf<B>().equal( &x.second, &y.second ); }, &assignWhole<Pair>,
 				[]( const void* f, uf::stl::writer& w ) { const auto& p = *(const Pair*) f; codecOf<A>().pack( &p.first, w ); codecOf<B>().pack( &p.second, w ); },
 				[]( void* f, uf::stl::reader& r ) { auto& p = *(Pair*) f; return codecOf<A>().unpack( &p.first, r ) && codecOf<B>().unpack( &p.second, r ); } }; }
+		};
+		// one that is there or not (an image's Dreamcast layout, a mesh's strips): its own or null; its bytes a flag, then its own
+		template<typename T> struct CodecOf<std::optional<T>> {
+			using Optional = std::optional<T>;
+			static Codec make() { return { Kind::OTHER, "optional",
+				[]( void* f, const ext::json::Value& j ) {
+					if ( j.is_null() ) { ( (Optional*) f )->reset(); return true; }
+					T read = *(const Optional*) f ? **(const Optional*) f : T{};
+					if ( !codecOf<T>().read( &read, j ) ) return false;
+					*(Optional*) f = std::move( read );
+					return true;
+				},
+				[]( const void* f, ext::json::Value& j ) { const auto& o = *(const Optional*) f; if ( o ) codecOf<T>().write( &*o, j ); else j = ext::json::Value(); },
+				[]( const void* a, const void* b ) { const auto& x = *(const Optional*) a; const auto& y = *(const Optional*) b; return x.has_value() == y.has_value() && ( !x || codecOf<T>().equal( &*x, &*y ) ); }, &assignWhole<Optional>,
+				[]( const void* f, uf::stl::writer& w ) { const auto& o = *(const Optional*) f; w.u8( o ? 1 : 0 ); if ( o ) codecOf<T>().pack( &*o, w ); },
+				[]( void* f, uf::stl::reader& r ) {
+					auto& o = *(Optional*) f;
+					if ( !r.u8() ) { o.reset(); return r.ok(); }
+					T read{};
+					if ( !codecOf<T>().unpack( &read, r ) ) return false;
+					o = std::move( read );
+					return true;
+				} }; }
 		};
 		// what is kept by name: an object of them (as many as it says), each its value's; written in its keys' order (an unordered one too: the same
 		// bytes however it was filled)

@@ -13,12 +13,11 @@ namespace {
 	// a graph's nodes as an importer says them (each its metadata), described as its load describes them
 	void described( pod::Graph& graph, std::initializer_list<const char*> said ) {
 		for ( const char* metadata : said ) {
-			auto& node = graph.nodes.emplace_back();
-			node.index = (int32_t) graph.nodes.size() - 1;
-			node.name = FMT_FORMAT( "node{}", node.index );
+			const int32_t index = (int32_t) graph.model->nodes.size();
+			uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( FMT_FORMAT( "node{}", index ) );
 			ext::json::Value keys;
 			ext::json::decode( keys, uf::stl::string( metadata ) );
-			uf::graph::describeKeys( graph, node.index, keys );
+			uf::graph::describeKeys( graph, index, keys );
 		}
 		uf::graph::describe( graph );
 	}
@@ -26,12 +25,12 @@ namespace {
 	uf::Object& nodeEntity( uf::Object& parent, pod::Graph& graph, int32_t index ) {
 		auto* entity = new uf::Object;
 		parent.addChild( *entity );
-		graph.nodes[index].entity = entity;
-		entity->getComponent<uf::description::Origin>().description = graph.nodes[index].description.get(); // (as its spawn makes it)
+		uf::graph::setEntity( graph, index, entity );
+		entity->getComponent<uf::description::Origin>().description = graph.model->nodes[index].description.get(); // (as its spawn makes it)
 		return *entity;
 	}
 	void letGo( uf::Object& root ) {
-		root.process( []( uf::Entity* entity ) { if ( entity->hasComponent<pod::Graph>() ) { auto& graph = entity->getComponent<pod::Graph>(); for ( auto& node : graph.nodes ) node.entity = NULL; graph.root.entity = NULL; } } );
+		root.process( []( uf::Entity* entity ) { if ( entity->hasComponent<pod::Graph>() ) entity->getComponent<pod::Graph>().rootEntity = NULL; } );
 		for ( auto* child : uf::Entity::container_t( root.getChildren() ) ) { letGo( child->as<uf::Object>() ); root.removeChild( *child ); delete (uf::Object*) child; }
 	}
 }
@@ -50,7 +49,7 @@ TEST(Identity_ANodesIdIsItsImportersElseItsPlaceAndADuplicateHasNone, {
 	EXPECT_EQ( uf::graph::idOf( graph, 5 ), uf::stl::string( "99" ) );
 	EXPECT_EQ( uf::graph::nodeOf( graph, "s3" ), 2 );
 	EXPECT_EQ( uf::graph::nodeOf( graph, "n4" ), -1 );
-	EXPECT_FALSE( uf::description::toJson( *graph.nodes[1].description )["metadata"].contains( "id" ) );
+	EXPECT_FALSE( uf::description::toJson( *graph.model->nodes[1].description )["metadata"].contains( "id" ) );
 })
 
 // a node's ID is in the URI its graph is placed by (not its export's name); placed again by one of its file's entities, through that one; a file whole
@@ -69,7 +68,7 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	auto& world = scene.getComponent<pod::Graph>();
 	world.name = "test://ids/world/graph.json";
 	world.settings.placedUri = "test://ids/world.bsp";
-	world.root.entity = &scene;
+	world.rootEntity = &scene;
 	described( world, { R"({ "io": { "id": 1234 } })" } );
 	auto& door = nodeEntity( scene, world, 0 );
 	EXPECT_EQ( uf::description::idOf( door ), uf::stl::string( "test://ids/world.bsp#1234" ) );
@@ -85,7 +84,7 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	EXPECT_EQ( uf::description::idOf( *seven ), uf::stl::string( "test://ids/scene.json#7" ) );
 	auto& again = seven->getComponent<pod::Graph>();
 	again.settings.placedUri = "test://ids/world.bsp";
-	again.root.entity = seven;
+	again.rootEntity = seven;
 	described( again, { R"({ "io": { "id": 1234 } })" } );
 	auto& inner = nodeEntity( *seven, again, 0 );
 	const auto id = uf::description::idOf( inner );
@@ -112,7 +111,7 @@ TEST(Identity_ARecordFollowsAReorderedNode, {
 	described( before, { R"({ "io": { "id": 5 } })", R"({ "io": { "id": 6 } })" } );
 	uf::record::Entry entry;
 	entry.id = uf::graph::idOf( before, 1 );
-	entry.name = before.nodes[1].name;
+	entry.name = uf::graph::nameOf( before, 1 );
 	entry.bytes = { 1, 2, 3 };
 	const auto data = uf::record::archive( "test://ids/world.bsp", { entry } );
 	pod::Graph after;

@@ -68,7 +68,7 @@ bool uf::Object::load( const uf::stl::string& f, bool inheritRoot ) {
 	uf::stl::string root = "";
 	if ( inheritRoot && this->hasParent() ) root = this->getParent<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.root;
 	const auto* description = uf::description::load( uf::io::resolveURI( f, root ) );
-	return description && uf::description::make( *this, *description );
+	return description && this->load( *description );
 }
 
 // its file read again: what it says now set where it says otherwise (what its behaviors make of it made again), or it made again (hard)
@@ -84,7 +84,7 @@ bool uf::Object::reload( bool hard ) {
 
 bool uf::Object::load( const uf::Serializer& json ) {
 	const auto source = ::textAt( json, "source" ), root = ::textAt( json, "root" );
-	return uf::description::make( *this, std::make_shared<const uf::description::Description>( uf::description::fromJson( json, source, root ) ), { {}, true, root } );
+	return this->load( std::make_shared<const uf::description::Description>( uf::description::fromJson( json, source, root ) ), { {}, true, root } );
 }
 uf::Object& uf::Object::createChild( bool initialize ) {
 	auto& entity = uf::instantiator::instantiate("Object");
@@ -120,7 +120,7 @@ uf::Object& uf::Object::makeChild( std::shared_ptr<const uf::description::Descri
 	this->addChild( entity );
 	if ( description->ignored() ) return object;
 	const auto root = this->getComponent<uf::ObjectBehavior::Metadata>().system.root;
-	if ( !uf::description::make( object, std::move( description ), { {}, true, root } ) ) {
+	if ( !object.load( std::move( description ), { {}, true, root } ) ) {
 		if ( !uf::Object::assertionLoad ) {
 			UF_MSG_ERROR("assertionLoad is unset, loading empty entity");
 			entity.getComponent<uf::ObjectBehavior::Metadata>().system.invalid = true;

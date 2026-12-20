@@ -133,7 +133,7 @@ void impl::describeSurfaces( pod::Graph& graph ) {
 	uf::sound::SurfaceSounds sounds;
 	const auto& said = uf::graph::getStorage( graph ).surfaces;
 	uf::stl::vector<uf::stl::string> surfaces; // (the ones its materials are: a surface's base is in its own, and "default" is what the engine says unless one of them is it)
-	for ( const auto& material : graph.materials ) {
+	for ( const auto& material : graph.model->materials ) {
 		const auto found = said.find( material );
 		if ( found == said.end() ) continue;
 		const auto name = uf::string::lowercase( found->second );

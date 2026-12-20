@@ -40,7 +40,7 @@ namespace {
 		pod::Graph* graph = NULL;
 		auto* node = uf::graph::nodeOf( self, &graph );
 		if ( node && graph && node->mesh >= 0 ) {
-			if ( uf::graph::hasObject( *node ) ) uf::graph::setHidden( *graph, *node, true );
+			if ( uf::graph::objectOf( &self ) ) uf::graph::setHidden( *graph, *node, true );
 			else hidden = false; // (its instance is to come)
 		}
 		if ( auto* body = ::bodyOf( self ) ) {

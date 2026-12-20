@@ -1,8 +1,8 @@
 #include <uf/engine/description/description.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/scene/scene.h>
 #include <uf/utils/math/physics.h>
 #include <uf/utils/thread/thread.h>
-#include <uf/utils/string/base64.h>
 #include <uf/ext/xatlas/xatlas.h>
 #include <uf/ext/valve/bsp.h>
 #include <uf/ext/valve/mdl.h>
@@ -29,55 +29,45 @@
 #define DEFERRED(...) __VA_ARGS__
 
 namespace {
+	using Manifest = uf::graph::Manifest;
+
 	size_t deduceFormat( const uf::stl::string& format ) {
 		if ( format == "ARGB4444" ) return uf::renderer::enums::Format::R4G4B4A4_UNORM_PACK16;
 		if ( format == "RGB565" ) return uf::renderer::enums::Format::R5G6B5_UNORM_PACK16;
 		return 0;
 	}
-	
-	// where a saved graph's image is: a region of a file (the Dreamcast's dtex one when it has it and the renderer draws those), or its pixels inline
+
+	// where a saved graph's image is: a region of a file (the Dreamcast's dtex one when it has it and the renderer draws those)
 	struct ImageSource {
 		uf::stl::string filename = "", extension = "";
 		size_t offset = 0, length = 0, format = 0, layers = 1;
 	};
-	ImageSource sourceOf( ext::json::Value& json, bool dtex = uf::renderer::caps().dtex ) {
+	ImageSource sourceOf( const Manifest::Image& said, bool dtex = uf::renderer::caps().dtex ) {
 		ImageSource source;
-		source.layers = json["layers"].as<size_t>(1);
-		source.format = json["format"].is<uf::stl::string>() ? deduceFormat( json["format"].as<uf::stl::string>() ) : json["format"].as<size_t>();
-		if ( dtex && json["dtex"].isObject() ) {
-			source.filename = json["dtex"]["filename"].as<uf::stl::string>();
+		source.layers = said.layers;
+		source.format = (size_t) said.format;
+		if ( dtex && said.dtex ) {
+			source.filename = said.dtex->filename;
 			source.extension = "dtex";
-			source.offset = json["dtex"]["offset"].as<size_t>();
-			source.length = json["dtex"]["length"].as<size_t>();
-			source.format = json["dtex"]["format"].is<uf::stl::string>() ? deduceFormat( json["dtex"]["format"].as<uf::stl::string>() ) : json["dtex"]["format"].as<size_t>();
+			source.offset = said.dtex->offset;
+			source.length = said.dtex->length;
+			source.format = deduceFormat( said.dtex->format );
 			return source;
 		}
-		if ( json["filename"].is<uf::stl::string>() ) {
-			source.filename = json["filename"].as<uf::stl::string>();
+		if ( !said.filename.empty() ) {
+			source.filename = said.filename;
 			source.extension = uf::io::extension( source.filename );
-			source.offset = json["offset"].as<size_t>(0);
-			source.length = json["length"].as<size_t>(0);
+			source.offset = said.offset;
+			source.length = said.length;
 		}
 		return source;
 	}
-	// its pixels, when they are in the graph's file
-	bool inlined( ext::json::Value& json, const ImageSource& source, uf::Image& image ) {
-		if ( !source.filename.empty() ) return false;
-		auto size = uf::vector::decode( json["size"], pod::Vector2ui{} );
-		size_t bpp = json["bpp"].as<size_t>();
-		size_t channels = json["channels"].as<size_t>();
-		auto pixels = uf::base64::decode( json["data"].as<uf::stl::string>() );
-		image.loadFromBuffer( &pixels[0], size, bpp, channels, true );
-		image.setLayers( source.layers );
-		image.setFormat( source.format );
-		return true;
-	}
 
-	pod::ImageTexture decodeImage( ext::json::Value& json, pod::Graph& graph, const uf::stl::string& key ) {
+	pod::ImageTexture decodeImage( const Manifest::Image& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& key ) {
 		pod::ImageTexture entry;
 		auto& image = entry.data;
-		const ImageSource source = sourceOf( json );
-		if ( ::inlined( json, source, image ) ) return entry;
+		const ImageSource source = sourceOf( said );
+		if ( source.filename.empty() ) return entry; // (no file of it for this renderer: the Dreamcast's alone)
 		const uf::stl::string& filename = source.filename;
 		const uf::stl::string extension = source.extension;
 		const size_t offset = source.offset, length = source.length, format = source.format, layers = source.layers;
@@ -86,12 +76,12 @@ namespace {
 		uf::stl::string fullPath = pathOf( filename );
 	#if !UF_ENV_DREAMCAST // (the Dreamcast's renderers all draw them)
 		if ( extension == "dtex" ) { // (the image itself, for what does not draw the Dreamcast's)
-			const ImageSource full = sourceOf( json, false );
+			const ImageSource full = sourceOf( said, false );
 			if ( !full.filename.empty() ) { entry.full = { pathOf( full.filename ), full.offset, full.length }; entry.fullFormat = full.format; }
 		}
 	#endif
 		auto& storage = uf::graph::getStorage(graph);
-		graph.streams.images[key] = { fullPath, offset, length };
+		model.streams.images[key] = { fullPath, offset, length };
 
 		bool deferred = DEFERRED(graph.settings.stream.textures);
 		if ( !deferred ) {
@@ -113,32 +103,32 @@ namespace {
 		return entry;
 	}
 
-	pod::Animation decodeAnimation( ext::json::Value& json, pod::Graph& graph, const uf::stl::string& animName ) {
+	pod::Animation decodeAnimation( const Manifest::Animation& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& animName ) {
 		pod::Animation animation = {};
-		animation.name = json["name"].as(animation.name);
-		animation.start = json["start"].as<float>(0.0f);
-		animation.end = json["end"].as<float>(1.0f);
+		animation.name = said.name;
+		animation.start = said.start;
+		animation.end = said.end;
 
 		uf::stl::string binPath = "";
-		if (json["buffer"].is<uf::stl::string>()) {
-			binPath = uf::io::directory(graph.name) + "/" + json["buffer"].as<uf::stl::string>();
+		if ( !said.buffer.empty() ) {
+			binPath = uf::io::directory(graph.name) + "/" + said.buffer;
 		}
 
 		auto& storage = uf::graph::getStorage(graph);
-		auto& animStream = graph.streams.animations[animName];
+		auto& animStream = model.streams.animations[animName];
 
 		bool deferred = DEFERRED(graph.settings.stream.animations);
-		ext::json::forEach( json["samplers"], [&]( ext::json::Value& value ){
+		for ( const auto& value : said.samplers ) {
 			auto& sampler = animation.samplers.emplace_back();
-			sampler.interpolator = value["interpolator"].as(sampler.interpolator);
+			sampler.interpolator = value.interpolator;
 
-			size_t inputsCount = value["inputs"]["count"].as<size_t>();
-			size_t inputsOffset = value["inputs"]["offset"].as<size_t>();
-			size_t inputsLen = value["inputs"]["length"].as<size_t>();
+			size_t inputsCount = value.inputs.count;
+			size_t inputsOffset = value.inputs.offset;
+			size_t inputsLen = value.inputs.length;
 
-			size_t outputsCount = value["outputs"]["count"].as<size_t>();
-			size_t outputsOffset = value["outputs"]["offset"].as<size_t>();
-			size_t outputsLen = value["outputs"]["length"].as<size_t>();
+			size_t outputsCount = value.outputs.count;
+			size_t outputsOffset = value.outputs.offset;
+			size_t outputsLen = value.outputs.length;
 
 			pod::AnimationStream::SamplerStream sStream;
 			sStream.inputs = { binPath, inputsOffset, inputsLen };
@@ -155,37 +145,33 @@ namespace {
 					uf::asset::read( graph.streams.queue, binPath, outputsOffset, outputsLen, (uint8_t*)(sampler.outputs.data()) );
 				}
 			}
-		});
+		}
 
-		ext::json::forEach( json["channels"], [&]( ext::json::Value& value ){
+		for ( const auto& value : said.channels ) {
 			auto& channel = animation.channels.emplace_back();
-			channel.path = value["path"].as(channel.path);
-			channel.node = value["node"].as(channel.node);
-			channel.sampler = value["sampler"].as(channel.sampler);
-		});
+			channel.path = value.path;
+			channel.node = value.node;
+			channel.sampler = value.sampler;
+		}
 
 		return animation;
 	}
 
-	pod::Skin decodeSkin( ext::json::Value& json, pod::Graph& graph, const uf::stl::string& skinName ) {
+	pod::Skin decodeSkin( const Manifest::Skin& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& skinName ) {
 		pod::Skin skin;
 
-		skin.name = json["name"].as(skin.name);
+		skin.name = said.name;
+		skin.joints.assign( said.joints.begin(), said.joints.end() );
 
-		skin.joints.reserve( json["joints"].size() );
-		ext::json::forEach( json["joints"], [&]( ext::json::Value& value ){
-			skin.joints.emplace_back( value.as<int32_t>() );
-		});
-
-		if ( json["inverseBindMatrices"].isObject() ) {
-			auto& invJson = json["inverseBindMatrices"];
-			size_t count = invJson["count"].as<size_t>();
-			size_t offset = invJson["offset"].as<size_t>();
-			size_t length = invJson["length"].as<size_t>();
-			uf::stl::string binPath = uf::io::directory(graph.name) + "/" + invJson["buffer"].as<uf::stl::string>();
+		if ( !said.inverseBindMatrices.buffer.empty() ) {
+			const auto& matrices = said.inverseBindMatrices;
+			size_t count = matrices.count;
+			size_t offset = matrices.offset;
+			size_t length = matrices.length;
+			uf::stl::string binPath = uf::io::directory(graph.name) + "/" + matrices.buffer;
 
 			auto& storage = uf::graph::getStorage(graph);
-			auto& skinStream = graph.streams.skins[skinName];
+			auto& skinStream = model.streams.skins[skinName];
 			skinStream.inverseBindMatrices = { binPath, offset, length };
 
 			// read even when streamed: nothing streams them in later, and the first pose needs them
@@ -199,66 +185,53 @@ namespace {
 	}
 
 	// (`whole`: read now whatever the graph streams: what a body is made of)
-	void decodeMesh( ext::json::Value& json, pod::Graph& graph, const uf::stl::string& meshName, uf::Mesh& mesh, bool whole = false ) {
-		#define DESERIALIZE_MESH(N) {\
-			auto& input = json["inputs"][#N];\
-			mesh.N.attributes.reserve( input["attributes"].size() );\
-			mesh.N.count = input["count"].as( mesh.N.count );\
-			mesh.N.first = input["first"].as( mesh.N.first );\
-			mesh.N.size = input["size"].as( mesh.N.size );\
-			mesh.N.offset = input["offset"].as( mesh.N.offset );\
-			ext::json::forEach( input["attributes"], [&]( ext::json::Value& value ){\
-				auto& attribute = mesh.N.attributes.emplace_back();\
-				attribute.descriptor.offset = value["descriptor"]["offset"].as(attribute.descriptor.offset);\
-				attribute.descriptor.size = value["descriptor"]["size"].as(attribute.descriptor.size);\
-				attribute.descriptor.format = (uf::renderer::enums::Format::type_t) value["descriptor"]["format"].as<size_t>(attribute.descriptor.format);\
-				attribute.descriptor.name = value["descriptor"]["name"].as(attribute.descriptor.name);\
-				attribute.descriptor.type = (uf::renderer::enums::Type::type_t) value["descriptor"]["type"].as(attribute.descriptor.type);\
-				attribute.descriptor.components = value["descriptor"]["components"].as(attribute.descriptor.components);\
-				if ( value["descriptor"]["quantization"].isObject() ) {\
-					uf::renderer::AttributeDescriptor::Quantization q;\
-					q.scale = uf::vector::decode( value["descriptor"]["quantization"]["scale"], q.scale );\
-					q.offset = uf::vector::decode( value["descriptor"]["quantization"]["offset"], q.offset );\
-					attribute.descriptor.quantization = uf::renderer::AttributeDescriptor::intern( q );\
-				}\
-				if ( value["descriptor"]["encoding"].as<uf::stl::string>( "" ) == "octahedral" ) attribute.descriptor.encoding = uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL;\
-				attribute.buffer = value["buffer"].as(attribute.buffer);\
-				attribute.offset = value["offset"].as(attribute.offset);\
-				attribute.stride = value["stride"].as(attribute.stride);\
-				attribute.length = value["length"].as(attribute.length);\
-			});\
-		}
-
-		DESERIALIZE_MESH(vertex);
-		DESERIALIZE_MESH(index);
-		DESERIALIZE_MESH(instance);
-		DESERIALIZE_MESH(indirect);
-		#undef DESERIALIZE_MESH
-		mesh.topology = json.contains( "topology" ) && json["topology"].as<uf::stl::string>( "" ) == "strip" ? uf::mesh::Topology::STRIP : uf::mesh::Topology::TRIANGLES;
+	void decodeMesh( const Manifest::Strip& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& meshName, uf::Mesh& mesh, bool whole = false ) {
+		const auto input = [&]( const Manifest::Input& from, uf::Mesh::Input& into ) {
+			into.attributes.reserve( from.attributes.size() );
+			into.count = from.count;
+			into.first = from.first;
+			into.size = from.size;
+			into.offset = from.offset;
+			for ( const auto& value : from.attributes ) {
+				auto& attribute = into.attributes.emplace_back();
+				const auto& descriptor = value.descriptor;
+				attribute.descriptor.offset = descriptor.offset;
+				attribute.descriptor.size = descriptor.size;
+				attribute.descriptor.format = (uf::renderer::enums::Format::type_t) descriptor.format;
+				attribute.descriptor.name = descriptor.name;
+				attribute.descriptor.type = (uf::renderer::enums::Type::type_t) descriptor.type;
+				attribute.descriptor.components = descriptor.components;
+				if ( descriptor.quantization ) {
+					uf::renderer::AttributeDescriptor::Quantization q;
+					for ( size_t i = 0; i < 4 && i < descriptor.quantization->scale.size(); ++i ) q.scale[i] = descriptor.quantization->scale[i];
+					for ( size_t i = 0; i < 4 && i < descriptor.quantization->offset.size(); ++i ) q.offset[i] = descriptor.quantization->offset[i];
+					attribute.descriptor.quantization = uf::renderer::AttributeDescriptor::intern( q );
+				}
+				if ( descriptor.encoding == "octahedral" ) attribute.descriptor.encoding = uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL;
+				attribute.buffer = value.buffer;
+				attribute.offset = value.offset;
+				attribute.stride = value.stride;
+				attribute.length = value.length;
+			}
+		};
+		input( said.inputs.vertex, mesh.vertex );
+		input( said.inputs.index, mesh.index );
+		input( said.inputs.instance, mesh.instance );
+		input( said.inputs.indirect, mesh.indirect );
+		mesh.topology = said.topology == "strip" ? uf::mesh::Topology::STRIP : uf::mesh::Topology::TRIANGLES;
 
 		auto& storage = uf::graph::getStorage(graph);
-		auto& meshStream = graph.streams.meshes[meshName];
+		auto& meshStream = model.streams.meshes[meshName];
 
-		mesh.buffers.reserve( json["buffers"].size() );
+		mesh.buffers.reserve( said.buffers.size() );
 		bool deferred = !whole && DEFERRED(graph.settings.stream.enabled);
 
-		ext::json::forEach( json["buffers"], [&]( ext::json::Value& value ){
-			uf::stl::string filename;
-			size_t offset = 0, length = 0;
-
-			if ( value.isObject() ) {
-				filename = value["filename"].as<uf::stl::string>();
-				offset = value["offset"].as<size_t>();
-				length = value["length"].as<size_t>();
-			} else {
-				filename = value.as<uf::stl::string>();
-			}
-			
-			uf::stl::string fullPath = uf::io::directory( graph.name ) + "/" + filename;
+		for ( const auto& value : said.buffers ) {
+			uf::stl::string fullPath = uf::io::directory( graph.name ) + "/" + value.filename;
 
 			mesh.buffers.emplace_back();
-			meshStream.buffers.emplace_back(pod::StreamRegion{ fullPath, offset, length });
-		});
+			meshStream.buffers.emplace_back(pod::StreamRegion{ fullPath, value.offset, value.length });
+		}
 
 		auto queue = [&]( auto& attributes ) {
 			for ( auto& attr : attributes ) {
@@ -282,13 +255,13 @@ namespace {
 		mesh.updateDescriptor();
 	}
 
-	void decodeBvh( ext::json::Value& json, pod::Graph& graph, const uf::stl::string& key, pod::BVH& bvh ) {
+	void decodeBvh( const Manifest::Range& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& key, pod::BVH& bvh ) {
 		auto& storage = uf::graph::getStorage(graph);
-		auto& bvhStream = graph.streams.bvhs[key];
+		auto& bvhStream = model.streams.bvhs[key];
 
-		uf::stl::string filename = json["filename"].as<uf::stl::string>();
-		size_t offset = json["offset"].as<size_t>();
-		size_t length = json["length"].as<size_t>();
+		const uf::stl::string& filename = said.filename;
+		size_t offset = said.offset;
+		size_t length = said.length;
 
 		uf::stl::string fullPath = uf::io::directory( graph.name ) + "/" + filename;
 		bvhStream.buffer = pod::StreamRegion{ fullPath, offset, length };
@@ -306,37 +279,28 @@ namespace {
 		}
 	}
 
-	pod::Node decodeNode( ext::json::Value& json, pod::Graph& graph ) {
+	pod::Node decodeNode( const Manifest::Node& said ) {
 		pod::Node node = pod::Node{
-			.name = json["name"].as<uf::stl::string>(),
-			.index = json["index"].as<int32_t>(),
-			.parent = json["parent"].as<int32_t>(-1),
-			.mesh = json["mesh"].as<int32_t>(-1),
-			.skin = json["skin"].as<int32_t>(-1),
-			.entity = NULL,
-			.transform = uf::transform::decode( json["transform"], pod::Transform<>{} ),
-			.absolute = json["absolute"].as<bool>( false ),
+			.parent = said.parent,
+			.mesh = said.mesh,
+			.skin = said.skin,
 		};
-		if ( ext::json::isObject( json["description"] ) ) node.description = std::make_shared<const uf::description::Description>( uf::description::fromJson( json["description"], "", graph.settings.root ) );
-
-		node.children.reserve( json["children"].size() );
-		ext::json::forEach( json["children"], [&]( ext::json::Value& value ){
-			node.children.emplace_back( value.as<int32_t>() );
-		});
+		node.description = said.description;
+		node.children.assign( said.children.begin(), said.children.end() );
 		return node;
 	}
 }
 
-void graphdetail::decodeSkins( ext::json::Value& skins, pod::Graph& graph, const uf::stl::string& key ) {
+void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& key ) {
 	auto& storage = uf::graph::getStorage( graph );
-	graph.skins.reserve( skins.size() );
+	model.skins.reserve( skins.size() );
 	storage.skins.reserve( skins.size() );
 
-	ext::json::forEach( skins, [&]( ext::json::Value& value ){
-		auto name = key + value["name"].as<uf::stl::string>();
-		if ( storage.skins.map.count( name ) == 0 ) storage.skins[name] = decodeSkin( value, graph, name );
-		graph.skins.emplace_back(name);
-	});
+	for ( const auto& value : skins ) {
+		auto name = key + value.name;
+		if ( storage.skins.map.count( name ) == 0 ) storage.skins[name] = decodeSkin( value, graph, model, name );
+		model.skins.emplace_back(name);
+	}
 }
 
 // material size in caches from before transmission, ior and thickness
@@ -358,6 +322,93 @@ namespace {
 		return map;
 	}
 	void readCache( pod::Graph& graph, const uf::stl::string& filename );
+
+	// how a saved graph's parts are read, as its graph says: what streams ("auto": where the renderer streams, none with no radius); its meshes minified
+	// where the renderer draws them so (a graph that wants all of its meshes, normals too: `renderer.minified` false)
+	void readAsSaved( pod::Graph& graph ) {
+		auto& stream = graph.settings.stream;
+		const auto& configured = stream.configured;
+		stream.enabled = configured.enabled == uf::property::Toggle::AUTO ? uf::renderer::caps().streams : configured.enabled == uf::property::Toggle::ON;
+		if ( stream.enabled && configured.radius <= 0.0f ) stream.enabled = false;
+
+		stream.textures = stream.enabled && configured.textures;
+		stream.texturesPerReload = configured.texturesPerReload;
+		stream.detail = stream.textures && configured.detail;
+		stream.detailPerReload = configured.detailPerReload;
+		stream.animations = stream.enabled && configured.animations;
+
+		stream.radius = stream.enabled ? configured.radius : 0.0f;
+		stream.every = configured.every;
+
+		graph.settings.minified = uf::renderer::caps().minified && graph.settings.renderer.minified;
+	}
+
+	// what of a graph's settings (`graph.*`) shapes the model built of it: its names' key, where its storage is, what its import reads and makes of it,
+	// what of it is read now (streamed, as strips, minified), how its images are drawn, its lightmaps, `debug.simple`
+	bool shapes( const uf::stl::string& name ) {
+		static const uf::stl::unordered_set<uf::stl::string> names = {
+			"key", "storage.own", "debug.simple", "lights.lightmap", "grid.size",
+			"renderer.invert", "renderer.filter", "renderer.strips", "renderer.minified", "minify.normals", "renderer.flip textures", "renderer.atlas", "renderer.alpha mode",
+			"stream.enabled", "stream.textures", "stream.animations", "stream.radius",
+		};
+		return names.count( name ) > 0;
+	}
+	// the storage a graph's parts are put in as it is read, when another graph's may be there: the scene's, or one it was given of its own (none: one made as
+	// it is read, or one handed to the scene's)
+	pod::Graph::Storage* sharedIn( pod::Graph& graph, const pod::Graph::Settings& said ) {
+		if ( said.ownStorage ) return graph.storage;
+		return graph.storage ? NULL : &uf::graph::getStorage( graph );
+	}
+	// what a model read from a file is shared as among the graphs of a storage: the file (as it is now: one written again is another), and what shapes what
+	// is built of it: of what its graph is said to be, its settings' (shapes), its importer's and exporter's, the folder its entity's file is in; the
+	// renderer's caps that choose the form its parts are read in; whether the scene draws lightmaps
+	uf::stl::string sharedAs( const pod::Graph& graph, const pod::Graph::Settings& said, const uf::stl::string& filename ) {
+		const auto layers = uf::graph::layersOf( graph );
+		pod::Graph::Importer importer;
+		uf::description::load( layers, uf::graph::importerTable(), &importer );
+		uf::graph::Exporter exporter;
+		uf::description::load( layers, uf::graph::exporterTable(), &exporter );
+		bool sceneLightmaps = true;
+		uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps", sceneLightmaps );
+		const auto& caps = uf::renderer::caps();
+		uf::stl::vector<uint8_t> bytes;
+		uf::stl::writer out( bytes );
+		out.string( filename );
+		out.varint( uf::io::mtime( filename ) );
+		out.string( said.root );
+		for ( const auto& property : pod::Graph::Settings::properties().properties ) if ( ::shapes( property.name ) ) property.codec->pack( property.in( &said ), out );
+		uf::property::packAll( pod::Graph::Importer::properties(), &importer, out );
+		uf::property::packAll( uf::graph::Exporter::ofGraph(), &exporter, out );
+		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, sceneLightmaps } ) out.u8( bit );
+		return uf::stl::string( bytes.begin(), bytes.end() );
+	}
+	// a model its storage has built under what it is shared as, taken as it is: a share of each name it lists its own, its settings read as its builder's
+	// were (over what its import made, what its graph is said to be), its parts read as they are needed where its builder's were
+	bool take( pod::Graph& graph, pod::Graph::Storage& storage, const uf::stl::string& as, const uf::stl::string& filename ) {
+		std::shared_ptr<const uf::graph::Model> model;
+		{
+			std::lock_guard<std::mutex> lock( *storage.mutex );
+			const auto found = storage.shared.models.find( as );
+			if ( found == storage.shared.models.end() ) return false;
+			model = found->second.lock();
+			// (one still being built, one whose builder's token has what it made, one a name of which went with the graphs that had it: built again)
+			if ( !model || !model->built || model->tagged || !graphdetail::share( storage, *model ) ) return false;
+		}
+		graph.model = std::move( model );
+		graph.name = filename;
+		uf::graph::loadSettings( graph );
+		const auto layers = uf::graph::layersOf( graph );
+		graph.importer = {};
+		uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
+		if ( graph.model->saved ) ::readAsSaved( graph );
+		else {
+			graph.exporter = {};
+			uf::description::load( layers, uf::graph::exporterTable(), &graph.exporter );
+			graphdetail::unstreamed( graph );
+		}
+		UF_MSG_DEBUG_IN( Graph, "{}: its model taken as built ({} nodes)", filename, graph.model->nodes.size() );
+		return true;
+	}
 }
 bool uf::graph::registerReader( const uf::stl::vector<uf::stl::string>& keys, const uf::graph::reader_t& read ) {
 	for ( auto& key : keys ) ::readers()[uf::string::lowercase( key )] = read;
@@ -380,10 +431,29 @@ namespace {
 void uf::graph::keepSource( const uf::stl::vector<uf::stl::string>& extensions ) { for ( const auto& e : extensions ) ::kept().insert( uf::string::lowercase( e ) ); }
 bool uf::graph::keptSource( const uf::stl::string& filename ) { return ::kept().count( uf::string::lowercase( uf::io::extension( filename, -1 ) ) ) > 0; }
 void uf::graph::load( pod::Graph& graph, const uf::stl::string& filename ) {
+	// what of what it is said to be shapes what is built of it (as its reader reads it)
+	pod::Graph::Settings said = graph.settings;
+	{
+		const auto& table = pod::Graph::Settings::properties();
+		uf::property::copy( table, &said, table.defaults );
+		uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &said );
+	}
+	auto* storage = ::sharedIn( graph, said );
+	const auto as = storage ? ::sharedAs( graph, said, filename ) : uf::stl::string();
+	if ( storage && ::take( graph, *storage, as, filename ) ) return;
+
 	const uf::stl::string basename = uf::string::lowercase( uf::io::uncompressed( uf::io::filename( filename ) ) );
-	if ( auto it = ::readers().find( basename ); it != ::readers().end() ) return it->second( graph, filename );
-	if ( auto it = ::readers().find( uf::string::lowercase( uf::io::extension( filename ) ) ); it != ::readers().end() ) return it->second( graph, filename );
-	return ::readCache( graph, filename );
+	auto reader = ::readers().find( basename );
+	if ( reader == ::readers().end() ) reader = ::readers().find( uf::string::lowercase( uf::io::extension( filename ) ) );
+	if ( reader != ::readers().end() ) reader->second( graph, filename );
+	else ::readCache( graph, filename );
+
+	// shared once it is built (uf::graph::process); nothing read: not (read again, said again)
+	if ( !storage || graph.model->nodes.empty() ) return;
+	std::lock_guard<std::mutex> lock( *storage->mutex );
+	auto& models = storage->shared.models;
+	std::erase_if( models, []( const auto& pair ) { return pair.second.expired(); } );
+	models[as] = graph.model;
 }
 // the engine's own (a graph saved by the exporter)
 static uf::StaticInitialization graphCacheReader( []{
@@ -394,48 +464,46 @@ static uf::StaticInitialization graphCacheImageLoader( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( uf::Image& image, uf::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "image/" ) ) return false;
 		const uf::stl::string name = payload.selector.substr( 6 );
-		uf::Serializer serializer;
-		uf::graph::readDescription( payload.filename, serializer );
-		bool found = false;
-		ext::json::forEach( serializer["images"], [&]( ext::json::Value& value ){
-			if ( found || value["name"].as<uf::stl::string>() != name ) return;
-			found = true;
-			const auto source = ::sourceOf( value );
-			if ( ::inlined( value, source, image ) ) return;
-			uf::stl::vector<uint8_t> buffer;
-			const uf::stl::string path = source.filename.find( "://" ) != uf::stl::string::npos ? source.filename : uf::io::directory( payload.filename ) + "/" + source.filename;
-			const size_t length = source.length > 0 ? source.length : uf::io::size( path );
-			if ( length == 0 || !uf::io::readAsBuffer( buffer, path, source.offset, length ) ) { found = false; return; }
-			uf::image::open( image, buffer, source.extension, false );
-			uf::image::layers( image, source.layers );
-			image.setFilename( path );
-			image.setFormat( source.format );
-		});
-		return found && !image.getPixels().empty();
+		uf::graph::Manifest manifest;
+		uf::graph::readManifest( payload.filename, manifest );
+		const auto said = std::find_if( manifest.images.begin(), manifest.images.end(), [&]( const Manifest::Image& image ) { return image.name == name; } );
+		if ( said == manifest.images.end() ) return false;
+		const auto source = ::sourceOf( *said );
+		if ( source.filename.empty() ) return false;
+		uf::stl::vector<uint8_t> buffer;
+		const uf::stl::string path = source.filename.find( "://" ) != uf::stl::string::npos ? source.filename : uf::io::directory( payload.filename ) + "/" + source.filename;
+		const size_t length = source.length > 0 ? source.length : uf::io::size( path );
+		if ( length == 0 || !uf::io::readAsBuffer( buffer, path, source.offset, length ) ) return false;
+		uf::image::open( image, buffer, source.extension, false );
+		uf::image::layers( image, source.layers );
+		image.setFilename( path );
+		image.setFormat( source.format );
+		return !image.getPixels().empty();
 	} );
 } );
 // a swap: the meshes read minified for the last renderer read whole for one that does not draw them so; one in memory now, one streamed out when it comes in again (its regions are the whole one's)
 size_t uf::graph::readMeshesAgain( pod::Graph& graph ) {
 	if ( !graph.settings.minified || uf::renderer::caps().minified ) return 0;
-	uf::Serializer serializer;
-	uf::graph::readDescription( graph.name, serializer );
+	uf::graph::Manifest manifest;
+	uf::graph::readManifest( graph.name, manifest, graph.settings.root );
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
 	auto& storage = uf::graph::getStorage( graph );
+	auto& model = uf::graph::ownModel( graph );
 	const bool streamed = graph.settings.stream.enabled;
 	size_t read = 0;
 	graph.streams.queue.clear(); // (the load's reads, done long ago: what they wrote into is let go below)
-	ext::json::forEach( serializer["meshes"], [&]( ext::json::Value& value ) {
-		const auto name = key + value["name"].as<uf::stl::string>();
+	for ( const auto& said : manifest.meshes ) {
+		const auto name = key + said.name;
 		auto found = storage.meshes.map.find( name );
-		if ( found == storage.meshes.map.end() ) return;
+		if ( found == storage.meshes.map.end() ) continue;
 		found->second.destroy();
 		found->second = uf::Mesh{};
-		graph.streams.meshes[name] = {};
+		model.streams.meshes[name] = {};
 		graph.settings.stream.enabled = streamed && storage.drawn.residency.count( name ) > 0; // (not resident: left to be streamed in)
-		decodeMesh( value, graph, name, found->second );
+		decodeMesh( said, graph, model, name, found->second );
 		++read;
-	} );
+	}
 	graph.settings.stream.enabled = streamed;
 	uf::asset::processIO( graph.streams.queue, false, true );
 	graph.streams.queue.clear();
@@ -460,12 +528,13 @@ bool uf::graph::readFull( const pod::ImageTexture& entry, uf::Image& image ) {
 size_t uf::graph::readImagesAgain( pod::Graph& graph ) {
 	if ( uf::renderer::caps().dtex ) return 0;
 	auto& storage = uf::graph::getStorage( graph );
+	auto& model = uf::graph::ownModel( graph );
 	size_t read = 0;
-	for ( const auto& key : graph.images ) {
+	for ( const auto& key : model.images ) {
 		auto found = storage.images.map.find( key );
 		if ( found == storage.images.map.end() || found->second.full.filename.empty() ) continue;
 		auto& entry = found->second;
-		if ( auto stream = graph.streams.images.find( key ); stream != graph.streams.images.end() ) stream->second.buffer = entry.full;
+		if ( auto stream = model.streams.images.find( key ); stream != model.streams.images.end() ) stream->second.buffer = entry.full;
 		if ( !entry.data.getPixels().empty() ) {
 			uf::Image full;
 			if ( uf::graph::readFull( entry, full ) ) { entry.data = std::move( full ); ++read; }
@@ -482,20 +551,22 @@ size_t uf::graph::readImagesAgain( pod::Graph& graph ) {
 namespace {
 void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	const uf::stl::string directory = uf::io::directory( filename ) + "/";
-	uf::Serializer serializer;
+	uf::graph::Manifest manifest;
 	UF_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
-	uf::graph::readDescription( filename, serializer );
+	bool refused = false;
+	uf::graph::readManifest( filename, manifest, graph.settings.root, &refused );
 	graph.name = filename;
-	// one written before its nodes were their descriptions (its `metadata`): not read (half of what it is would be lost: what its importer said of it,
-	// that a map is not baked), and nothing of it made
-	if ( serializer.contains( "metadata" ) ) {
-		UF_MSG_ERROR( "{}: an export of an older form (written before its nodes were their descriptions): export it again from its source", filename );
+	// one of an older form (said by readManifest): not read (half of what it is would be lost: what its importer said of it, that a map is not baked),
+	// and nothing of it made
+	if ( refused ) {
 		graph.settings.baking.enabled = false;
 		return;
 	}
+	// what it is read into, taken before its tasks start (each fills a list of it)
+	auto& model = uf::graph::ownModel( graph );
+	model.saved = true;
 	// the import's description (all an export holds of it)
-	graph.imported = ext::json::isObject( serializer["imported"] ) ? std::make_shared<const uf::description::Description>( uf::description::fromJson( serializer["imported"] ) ) : nullptr;
-	if ( serializer.contains( "made" ) ) UF_MSG_WARNING( "{}: an export of an older form (what its importer made beside its parts apart from its description): its regions, ways and sounds are not read, export it again", filename );
+	model.imported = manifest.imported;
 	uf::graph::loadSettings( graph );
 	graph.importer = {};
 	uf::description::load( uf::graph::layersOf( graph ), uf::graph::importerTable(), &graph.importer ); // (its parts' deltas: what its description says over them)
@@ -510,22 +581,7 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	auto& storage = uf::graph::getStorage( graph ); // will just fetch the above
 
 
-	// how it streams, as said: "auto" where the renderer streams, none with no radius
-	{
-		auto& stream = graph.settings.stream;
-		const auto& configured = stream.configured;
-		stream.enabled = configured.enabled == uf::property::Toggle::AUTO ? uf::renderer::caps().streams : configured.enabled == uf::property::Toggle::ON;
-		if ( stream.enabled && configured.radius <= 0.0f ) stream.enabled = false;
-
-		stream.textures = stream.enabled && configured.textures;
-		stream.texturesPerReload = configured.texturesPerReload;
-		stream.detail = stream.textures && configured.detail;
-		stream.detailPerReload = configured.detailPerReload;
-		stream.animations = stream.enabled && configured.animations;
-
-		stream.radius = stream.enabled ? configured.radius : 0.0f;
-		stream.every = configured.every;
-	}
+	::readAsSaved( graph );
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
 	
@@ -535,25 +591,25 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	const bool preferStrips = uf::renderer::caps().strips && graph.settings.renderer.strips;
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading material information...");
-		auto& node = serializer["materials"];
-		if (node.isObject() && node["buffer"].is<uf::stl::string>()) {
-			uf::stl::string binName = node["buffer"].as<uf::stl::string>();
+		const auto& node = manifest.materials;
+		if ( !node.buffer.empty() ) {
+			const uf::stl::string& binName = node.buffer;
 			uf::stl::vector<uint8_t> ioBuf;
 
 			if (uf::io::readAsBuffer(ioBuf, directory + binName)) {
-				auto names = node["names"].as<uf::stl::vector<uf::stl::string>>();
+				const auto& names = node.names;
 
-				graph.materials.reserve(names.size());
+				model.materials.reserve(names.size());
 				storage.materials.reserve(names.size());
 
 				const auto materials = uf::graph::unpackMaterials( ioBuf.data(), ioBuf.size(), names.size() );
 				if ( materials.size() != names.size() ) UF_MSG_WARNING("The materials of {} are not whole", directory);
-				const auto surfaces = node["surfaces"].as<uf::stl::vector<uf::stl::string>>();
+				const auto& surfaces = node.surfaces;
 				for (size_t i = 0; i < materials.size(); ++i) {
 					auto name = key + names[i];
 					storage.materials[name] = materials[i];
 					if ( i < surfaces.size() && !surfaces[i].empty() ) storage.surfaces[name] = surfaces[i];
-					graph.materials.emplace_back(name);
+					model.materials.emplace_back(name);
 				}
 			}
 		}
@@ -562,22 +618,22 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading texture information...");
-		auto& node = serializer["textures"];
-		if (node.isObject() && node["buffer"].is<uf::stl::string>()) {
-			uf::stl::string binName = node["buffer"].as<uf::stl::string>();
+		const auto& node = manifest.textures;
+		if ( !node.buffer.empty() ) {
+			const uf::stl::string& binName = node.buffer;
 			uf::stl::vector<uint8_t> ioBuf;
 
 			if (uf::io::readAsBuffer(ioBuf, directory + binName)) {
 				pod::Texture* rawTextures = reinterpret_cast<pod::Texture*>(ioBuf.data());
-				auto names = node["names"].as<uf::stl::vector<uf::stl::string>>();
+				const auto& names = node.names;
 
-				graph.textures.reserve(names.size());
+				model.textures.reserve(names.size());
 				storage.textures.reserve(names.size());
 
 				for (size_t i = 0; i < names.size(); ++i) {
 					auto name = key + names[i];
 					storage.textures[name] = rawTextures[i];
-					graph.textures.emplace_back(name);
+					model.textures.emplace_back(name);
 				}
 			}
 		}
@@ -586,78 +642,51 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading sampler information...");
-		auto& node = serializer["samplers"];
-		if ( node.isObject() ) {
-			auto filter = []( ext::json::Value& v ) { return v.as<uf::stl::string>() == "nearest" ? pod::TextureSampler::Filter::NEAREST : pod::TextureSampler::Filter::LINEAR; };
-			auto address = []( ext::json::Value& v ) {
-				auto name = v.as<uf::stl::string>();
+		const auto& node = manifest.samplers;
+		if ( !node.names.empty() ) {
+			auto filter = []( const uf::stl::string& name ) { return name == "nearest" ? pod::TextureSampler::Filter::NEAREST : pod::TextureSampler::Filter::LINEAR; };
+			auto address = []( const uf::stl::string& name ) {
 				return name == "clamp" ? pod::TextureSampler::Address::CLAMP_TO_EDGE : name == "mirrored" ? pod::TextureSampler::Address::MIRRORED_REPEAT : pod::TextureSampler::Address::REPEAT;
 			};
-			auto names = node["names"].as<uf::stl::vector<uf::stl::string>>();
+			const auto& names = node.names;
 			// older caches wrote a backend's own structs to samplers.bin instead: those samplers keep the defaults
-			auto& descriptors = node["descriptors"];
-			bool described = descriptors.isArray() && descriptors.size() == names.size();
+			const auto& descriptors = node.descriptors;
+			bool described = descriptors.size() == names.size();
 
-			graph.samplers.reserve(names.size());
+			model.samplers.reserve(names.size());
 			storage.samplers.reserve(names.size());
 
 			for (size_t i = 0; i < names.size(); ++i) {
 				auto name = key + names[i];
 				auto& sampler = storage.samplers[name];
 				if ( described ) {
-					auto& d = descriptors[i];
-					sampler.min = filter( d["min"] );
-					sampler.mag = filter( d["mag"] );
-					sampler.u = address( d["u"] );
-					sampler.v = address( d["v"] );
-					sampler.w = address( d["w"] );
+					const auto& d = descriptors[i];
+					sampler.min = filter( d.min );
+					sampler.mag = filter( d.mag );
+					sampler.u = address( d.u );
+					sampler.v = address( d.v );
+					sampler.w = address( d.w );
 				}
-				graph.samplers.emplace_back(name);
+				model.samplers.emplace_back(name);
 			}
 		}
 		UF_DEBUG_TIMER_MULTITRACE("Read sampler information");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading lighting information...");
-		auto& node = serializer["lights"];
-		if (node.isObject() && node["buffer"].is<uf::stl::string>()) {
-			uf::stl::string binName = node["buffer"].as<uf::stl::string>();
-			uf::stl::vector<uint8_t> ioBuf;
-
-			if (uf::io::readAsBuffer(ioBuf, directory + binName)) {
-				auto names = node["names"].as<uf::stl::vector<uf::stl::string>>();
-
-				graph.lights.reserve(names.size());
-				storage.lights.reserve(names.size());
-
-				// light size in the file is as written: an older cache (176 bytes, no cone) is read as far as it goes
-				const size_t stride = names.empty() ? sizeof(pod::Light) : ioBuf.size() / names.size();
-				constexpr size_t LEGACY_LIGHT_SIZE = 176;
-				if ( stride >= LEGACY_LIGHT_SIZE ) for (size_t i = 0; i < names.size(); ++i) {
-					auto name = key + names[i];
-					pod::Light light;
-					memcpy( &light, ioBuf.data() + i * stride, std::min( stride, sizeof(pod::Light) ) );
-					graph.lights[name] = light;
-				}
-			}
-		}
-		UF_DEBUG_TIMER_MULTITRACE("Read lighting information");
-	});
-	tasks.queue([&]{
-		auto& node = serializer["ambientProbes"];
-		if ( node.isObject() && node["buffer"].is<uf::stl::string>() ) {
+		const auto& node = manifest.ambientProbes;
+		if ( !node.buffer.empty() ) {
 			uf::stl::vector<uint8_t> blob;
-			if ( uf::io::readAsBuffer( blob, directory + node["buffer"].as<uf::stl::string>() ) ) {
+			if ( uf::io::readAsBuffer( blob, directory + node.buffer ) ) {
 				if ( !uf::graph::unpackAmbientProbes( blob, storage.ambientProbes, uf::graph::tokenOf( graph ) ) ) UF_MSG_WARNING("The ambient probes of {} are not whole", directory);
 			}
 		}
 	});
 	tasks.queue([&]{
-		auto& node = serializer["lightLayers"];
-		if ( node.isObject() && node["buffer"].is<uf::stl::string>() ) {
+		const auto& node = manifest.lightLayers;
+		if ( !node.buffer.empty() ) {
 			uf::stl::vector<uint8_t> blob;
-			if ( uf::io::readAsBuffer( blob, directory + node["buffer"].as<uf::stl::string>() ) ) {
+			if ( uf::io::readAsBuffer( blob, directory + node.buffer ) ) {
 				if ( uf::lightmap::unpack( node, blob, key, storage.lightLayers ) ) {
 					UF_MSG_INFO("Lightmaps with lights that change, from {}: {} atlases, {:.1f} KiB", directory, storage.lightLayers.atlases.size(), storage.lightLayers.bytes() / 1024.0);
 				} else {
@@ -673,154 +702,129 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 		uf::stl::vector<uint8_t> ioBuf;
 		pod::Primitive* allPrimitives = nullptr;
 
-		auto count = serializer["primitives"].size();
+		auto count = manifest.primitives.size();
 		if ( count && uf::io::readAsBuffer(ioBuf, directory + binName) ) {
 			allPrimitives = reinterpret_cast<pod::Primitive*>(ioBuf.data());
 		}
 
-		graph.primitives.reserve( count );
+		model.primitives.reserve( count );
 		storage.primitives.reserve( count );
 
-		ext::json::forEach( serializer["primitives"], [&]( ext::json::Value& value ){
-			auto name = key + value["name"].as<uf::stl::string>();
+		for ( const auto& value : manifest.primitives ) {
+			auto name = key + value.name;
 
-			graph.primitives.emplace_back(name);
+			model.primitives.emplace_back(name);
 
-			bool hasOffset = !value["offset"].isNull();
-
-			if ( allPrimitives && hasOffset ) {
-				size_t count = value["count"].as<size_t>();
-				size_t offsetBytes = value["offset"].as<size_t>();
-				size_t startIndex = offsetBytes / sizeof(pod::Primitive);
-
-				storage.primitives[name].assign(&allPrimitives[startIndex], &allPrimitives[startIndex + count]);
+			if ( allPrimitives ) {
+				size_t startIndex = value.offset / sizeof(pod::Primitive);
+				storage.primitives[name].assign(&allPrimitives[startIndex], &allPrimitives[startIndex + value.count]);
 			} else {
-				UF_MSG_WARNING("Primitive '{}' missing binary data. Buffer Loaded: {} | Offset in JSON: {}",
-					name, (allPrimitives != nullptr), hasOffset);
+				UF_MSG_WARNING("Primitive '{}' missing binary data: {} not read", name, binName);
 			}
-		});
+		}
 		UF_DEBUG_TIMER_MULTITRACE("Read primitives.");
 	});
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading images...");
-		auto count = serializer["images"].size();
-		graph.images.reserve( count );
+		auto count = manifest.images.size();
+		model.images.reserve( count );
 		storage.images.reserve( count );
 
-		ext::json::forEach( serializer["images"], [&]( ext::json::Value& value ){
+		for ( const auto& value : manifest.images ) {
 			// (an image a material written apart has: under the key that material's reader gives it, shared with any graph that uses it)
-			auto name = value["key"].is<uf::stl::string>() ? value["key"].as<uf::stl::string>() : key + value["name"].as<uf::stl::string>();
+			auto name = !value.key.empty() ? value.key : key + value.name;
 
 			//UF_DEBUG_TIMER_MULTITRACE("Reading image={}", name);
-			auto& entry = storage.images[name] = decodeImage( value, graph, name );
-			if ( value["cube"].as<bool>( false ) ) entry.kind = uf::renderer::TextureKind::CUBE;
-			entry.lightmap = value["lightmap"].as<bool>( false );
-			graph.images.emplace_back(name);
-		});
+			auto& entry = storage.images[name] = decodeImage( value, graph, model, name );
+			if ( value.cube ) entry.kind = uf::renderer::TextureKind::CUBE;
+			entry.lightmap = value.lightmap;
+			model.images.emplace_back(name);
+		}
 
 		UF_DEBUG_TIMER_MULTITRACE("Read images");
 	});
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading meshes...");
-		graph.meshes.reserve( serializer["meshes"].size() );
-		storage.meshes.reserve( serializer["meshes"].size() );
+		model.meshes.reserve( manifest.meshes.size() );
+		storage.meshes.reserve( manifest.meshes.size() );
 
-		bool preferMinified = uf::renderer::caps().minified && graph.settings.renderer.minified; // (a graph that wants all of its meshes, normals too: `renderer.minified` false)
-		graph.settings.minified = preferMinified;
+		const bool preferMinified = graph.settings.minified;
 
-		ext::json::forEach( serializer["meshes"], [&]( ext::json::Value& value ){
-			auto name = key + value["name"].as<uf::stl::string>();
+		for ( const auto& value : manifest.meshes ) {
+			auto name = key + value.name;
 
-			bool hasMinifiedAsset = value["min"].isObject();
-			auto& json = ( preferMinified && hasMinifiedAsset ) ? value["min"] : value;
+			bool hasMinifiedAsset = value.min.has_value();
+			const Manifest::Body& body = ( preferMinified && hasMinifiedAsset ) ? *value.min : value;
 
-			if ( preferStrips && value["strip"].isObject() ) {
-				ext::json::Value stripped = json;
-				auto& strips = value["strip"];
-				const int32_t base = (int32_t) stripped["buffers"].size();
-				ext::json::forEach( strips["buffers"], [&]( const ext::json::Value& buffer ){ stripped["buffers"].emplace_back( buffer ); });
-				for ( const char* input : { "index", "indirect" } ) {
-					stripped["inputs"][input] = strips["inputs"][input];
-					ext::json::forEach( stripped["inputs"][input]["attributes"], [&]( ext::json::Value& attribute ){ attribute["buffer"] = attribute["buffer"].as<int32_t>( 0 ) + base; });
-				}
-				stripped["topology"] = "strip";
-				decodeMesh( stripped, graph, name, storage.meshes[name] );
-			} else decodeMesh( json, graph, name, storage.meshes[name] );
-			graph.meshes.emplace_back(name);
+			if ( preferStrips && value.strip ) {
+				Manifest::Strip stripped = body;
+				const auto& strips = *value.strip;
+				const int32_t base = (int32_t) stripped.buffers.size();
+				stripped.buffers.insert( stripped.buffers.end(), strips.buffers.begin(), strips.buffers.end() );
+				stripped.inputs.index = strips.inputs.index;
+				stripped.inputs.indirect = strips.inputs.indirect;
+				for ( auto* input : { &stripped.inputs.index, &stripped.inputs.indirect } ) for ( auto& attribute : input->attributes ) attribute.buffer += base;
+				stripped.topology = "strip";
+				decodeMesh( stripped, graph, model, name, storage.meshes[name] );
+			} else decodeMesh( body, graph, model, name, storage.meshes[name] );
+			model.meshes.emplace_back(name);
 
 			if ( preferMinified && !hasMinifiedAsset && !graph.settings.stream.enabled )
 				meshesToMinify.emplace_back( name );
-		});
+		}
 		// the collision models, read whole (in this task: they are the storage's meshes too)
-		ext::json::forEach( serializer["colliders"], [&]( ext::json::Value& value ){
-			auto name = key + value["name"].as<uf::stl::string>();
-			decodeMesh( value, graph, name, storage.meshes[name], true );
-			graph.colliders.emplace_back( name );
-		});
+		for ( const auto& value : manifest.colliders ) {
+			auto name = key + value.name;
+			decodeMesh( value, graph, model, name, storage.meshes[name], true );
+			model.colliders.emplace_back( name );
+		}
 
 		UF_DEBUG_TIMER_MULTITRACE("Read meshes");
 	});
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading BVHs...");
-		storage.bvhs.reserve( serializer["bvhs"].size() );
-		ext::json::forEach( serializer["bvhs"], [&]( ext::json::Value& value ){
-			auto name = key + value["name"].as<uf::stl::string>();
-			decodeBvh( preferStrips && value["strip"].isObject() ? value["strip"] : value, graph, name, storage.bvhs[name] );
-		});
+		storage.bvhs.reserve( manifest.bvhs.size() );
+		for ( const auto& value : manifest.bvhs ) {
+			auto name = key + value.name;
+			decodeBvh( preferStrips && value.strip ? *value.strip : (const Manifest::Range&) value, graph, model, name, storage.bvhs[name] );
+		}
 
 		UF_DEBUG_TIMER_MULTITRACE("Read BVHs");
 	});
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading animation information...");
-		auto& animNode = serializer["animations"];
+		const auto& animations = manifest.animations;
 
-		if ( animNode.isObject() ) {
-			storage.animations.reserve( animNode.size() );
+		if ( !animations.empty() ) {
+			storage.animations.reserve( animations.size() );
 
 			// (one saved with the key it had then before its name: that key let go)
-			uf::stl::string saved = serializer["key"].as<uf::stl::string>( "" );
+			uf::stl::string saved = manifest.key;
 			if ( !saved.empty() ) saved += ":";
-			ext::json::forEach( animNode, [&]( const uf::stl::string& rawName, ext::json::Value& value ){
+			for ( const auto& [ rawName, value ] : animations ) {
 				auto name = key + ( !saved.empty() && rawName.starts_with( saved ) ? rawName.substr( saved.size() ) : rawName );
-				storage.animations[name] = decodeAnimation( value, graph, name );
-				graph.animations.emplace_back(name);
-			});
-		}
-		else if ( animNode.isArray() ) {
-			storage.animations.reserve( animNode.size() );
-
-			ext::json::forEach( animNode, [&]( ext::json::Value& value ){
-				uf::stl::string path = directory + "/" + value.as<uf::stl::string>();
-				uf::Serializer json;
-				json.readFromFile( path );
-				auto name = key + json["name"].as<uf::stl::string>();
-
-				storage.animations[name] = decodeAnimation( json, graph, name );
-				graph.animations.emplace_back(name);
-			});
+				storage.animations[name] = decodeAnimation( value, graph, model, name );
+				model.animations.emplace_back(name);
+			}
 		}
 		UF_DEBUG_TIMER_MULTITRACE("Read animations");
 	});
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading skinning information...");
-		graphdetail::decodeSkins( serializer["skins"], graph, key );
+		graphdetail::decodeSkins( manifest.skins, graph, model, key );
 		UF_DEBUG_TIMER_MULTITRACE("Read skins");
 	});
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading nodes...");
-		graph.nodes.reserve( serializer["nodes"].size() );
-		ext::json::forEach( serializer["nodes"], [&]( ext::json::Value& value ){
-			graph.nodes.emplace_back(decodeNode( value, graph ));
-		});
-		auto entity = graph.root.entity;
-		graph.root = decodeNode( serializer["root"], graph );
-		graph.root.entity = entity;
+		model.nodes.reserve( manifest.nodes.size() );
+		for ( const auto& value : manifest.nodes ) model.nodes.emplace_back( decodeNode( value ) );
+		model.root = decodeNode( manifest.root );
 		UF_DEBUG_TIMER_MULTITRACE("Read nodes");
 	});
 
@@ -829,32 +833,32 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 
 	// materials that are assets of their own (materials.paths): read from there under their paths, their images and textures the graph's under
 	// `<path>#<slot>`; another graph that uses one has the same keys, so shares them; one that cannot be read keeps the copy the graph has
-	if ( serializer["materials"]["paths"].isArray() ) {
-		auto& paths = serializer["materials"]["paths"];
-		for ( size_t i = 0; i < graph.materials.size() && i < paths.size(); ++i ) {
-			const auto path = paths[i].as<uf::stl::string>( "" );
+	{
+		const auto& paths = manifest.materials.paths;
+		for ( size_t i = 0; i < model.materials.size() && i < paths.size(); ++i ) {
+			const auto& path = paths[i];
 			if ( path.empty() ) continue;
 			pod::Material material;
 			if ( !uf::graph::linkMaterial( graph, path, material ) ) {
-				UF_MSG_WARNING( "material {} is not read: {} cannot be (its copy in {} is used)", graph.materials[i], path, filename );
+				UF_MSG_WARNING( "material {} is not read: {} cannot be (its copy in {} is used)", model.materials[i], path, filename );
 				continue;
 			}
-			storage.materials.erase( graph.materials[i] );
-			graph.materials[i] = path;
+			storage.materials.erase( model.materials[i] );
+			model.materials[i] = path;
 			storage.materials[path] = material;
 		}
 	}
 	UF_DEBUG_TIMER_MULTITRACE("Processing IO");
 	uf::asset::processIO( graph.streams.queue, false, true );
 	// (a mesh's views are of its draws, which were read only now: made again; a streamed one's again as its buffers come)
-	for ( const auto* names : { &graph.meshes, &graph.colliders } ) for ( const auto& name : *names ) storage.meshes[name].updateDescriptor();
+	for ( const auto* names : { &model.meshes, &model.colliders } ) for ( const auto& name : *names ) storage.meshes[name].updateDescriptor();
 
 	// a mesh read as strips: its primitives' draws, and their first level of detail (what streaming reads its indices by), are where its strips are
-	for ( size_t m = 0; m < graph.meshes.size() && m < graph.primitives.size(); ++m ) {
-		auto& mesh = storage.meshes[graph.meshes[m]];
+	for ( size_t m = 0; m < model.meshes.size() && m < model.primitives.size(); ++m ) {
+		auto& mesh = storage.meshes[model.meshes[m]];
 		if ( mesh.topology != uf::mesh::Topology::STRIP || mesh.indirect.count == 0 || mesh.getBuffer( mesh.indirect ).empty() ) continue;
 		const auto* commands = (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
-		auto& primitives = storage.primitives[graph.primitives[m]];
+		auto& primitives = storage.primitives[model.primitives[m]];
 		for ( size_t i = 0; i < primitives.size() && i < mesh.indirect.count; ++i ) {
 			primitives[i].drawCommand.indices = primitives[i].lod.levels[0].indices = commands[i].indices;
 			primitives[i].drawCommand.indexID = primitives[i].lod.levels[0].indexID = commands[i].indexID;
@@ -865,14 +869,6 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	UF_DEBUG_TIMER_MULTITRACE("Processing meshes for minification");
 	for ( auto& name : meshesToMinify ) {
 		storage.meshes[name].minify( uf::graph::minifyOf( graph ) );
-	}
-
-	// re-reference all transform parents
-	UF_DEBUG_TIMER_MULTITRACE("Re-referencing nodes");
-	for ( auto& node : graph.nodes ) {
-		if ( 0 <= node.parent && node.parent < graph.nodes.size() && node.index != node.parent ) {
-			node.transform.reference = &graph.nodes[node.parent].transform;
-		}
 	}
 
 
@@ -896,32 +892,33 @@ bool uf::graph::linkMaterial( pod::Graph& graph, const uf::stl::string& path, po
 	uf::stl::vector<uf::graph::MaterialSlot> slots;
 	if ( !uf::graph::readMaterial( path, material, slots ) ) return false;
 	auto& storage = uf::graph::getStorage( graph );
+	auto& model = uf::graph::ownModel( graph );
 	for ( auto& slot : slots ) {
 		const auto key = path + "#" + slot.slot;
-		auto image = std::find( graph.images.begin(), graph.images.end(), key );
-		if ( image == graph.images.end() ) {
-			ext::json::Value json;
-			json["name"] = key;
-			json["filename"] = slot.filename;
+		auto image = std::find( model.images.begin(), model.images.end(), key );
+		if ( image == model.images.end() ) {
+			Manifest::Image said;
+			said.name = key;
+			said.filename = slot.filename;
 			if ( !slot.dtex.empty() ) {
-				json["dtex"]["filename"] = slot.dtex;
-				json["dtex"]["offset"] = 0;
-				json["dtex"]["length"] = uf::io::size( slot.dtex );
-				json["dtex"]["format"] = slot.dtexFormat;
+				auto& dtex = said.dtex.emplace();
+				dtex.filename = slot.dtex;
+				dtex.length = uf::io::size( slot.dtex );
+				dtex.format = slot.dtexFormat;
 			}
-			storage.images[key] = ::decodeImage( json, graph, key );
-			graph.images.emplace_back( key );
-			image = graph.images.end() - 1;
+			storage.images[key] = ::decodeImage( said, graph, model, key );
+			model.images.emplace_back( key );
+			image = model.images.end() - 1;
 		}
-		auto texture = std::find( graph.textures.begin(), graph.textures.end(), key );
-		if ( texture == graph.textures.end() ) {
+		auto texture = std::find( model.textures.begin(), model.textures.end(), key );
+		if ( texture == model.textures.end() ) {
 			pod::Texture made;
-			made.index = (int32_t) ( image - graph.images.begin() );
+			made.index = (int32_t) ( image - model.images.begin() );
 			storage.textures[key] = made;
-			graph.textures.emplace_back( key );
-			texture = graph.textures.end() - 1;
+			model.textures.emplace_back( key );
+			texture = model.textures.end() - 1;
 		}
-		material.*slot.index = (int32_t) ( texture - graph.textures.begin() );
+		material.*slot.index = (int32_t) ( texture - model.textures.begin() );
 	}
 	return true;
 }

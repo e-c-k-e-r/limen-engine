@@ -54,7 +54,7 @@ TEST(Prefab_ANestedDeltaReachesItsEntity, {
 	auto& root = *new uf::Object; // (under the scene, as a scene's file is: what it makes starts, and goes as the scene's do)
 	uf::scene::getCurrentScene().addChild( root );
 	root.getComponent<uf::description::Origin>().fromFile = true; // (a file placed whole: its ID its file)
-	uf::description::make( root, *room );
+	root.load( *room );
 	uf::Object* seven = nullptr, *eight = nullptr;
 	for ( auto* child : root.getChildren() ) {
 		const auto id = uf::description::idOf( *child );
@@ -88,7 +88,7 @@ TEST(Record_APlacedEntityTheGameTookOutIsKeptGone, {
 	auto& root = *new uf::Object;
 	scene.addChild( root );
 	root.getComponent<uf::description::Origin>().fromFile = true;
-	uf::description::make( root, *d );
+	root.load( *d );
 	auto* one = named( root, "One" );
 	EXPECT_TRUE( one != nullptr );
 	if ( one ) {

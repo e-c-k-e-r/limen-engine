@@ -12,9 +12,10 @@ bool uf::Behaviors::hasBehavior( const pod::Behavior& target ) {
 	for ( auto& behavior : m_behaviors ) if ( behavior.type == type ) return true;
 	return false;
 }
-void uf::Behaviors::addBehavior( const pod::Behavior& behavior ) {
+void uf::Behaviors::addBehavior( const pod::Behavior& behavior, bool first ) {
 	if ( hasBehavior( behavior ) ) return;
-	m_behaviors.emplace_back(behavior);
+	if ( first ) m_behaviors.insert( m_behaviors.begin(), behavior );
+	else m_behaviors.emplace_back(behavior);
 	generateGraph();
 }
 void uf::Behaviors::removeBehavior( const pod::Behavior& behavior ) {

@@ -48,9 +48,10 @@ namespace {
 
 	// the first draw's material of a graph's mesh, -1 for none
 	int32_t materialOfMesh( pod::Graph& graph, int32_t mesh ) {
-		if ( mesh < 0 || (size_t) mesh >= graph.primitives.size() ) return -1;
+		const auto& primitives = graph.model->primitives;
+		if ( mesh < 0 || (size_t) mesh >= primitives.size() ) return -1;
 		auto& storage = uf::graph::getStorage( graph );
-		auto found = storage.primitives.map.find( graph.primitives[mesh] );
+		auto found = storage.primitives.map.find( primitives[mesh] );
 		if ( found == storage.primitives.map.end() || found->second.empty() ) return -1;
 		return (int32_t) found->second.front().instance.materialID;
 	}
@@ -63,11 +64,12 @@ namespace {
 			if ( !at->hasComponent<pod::Graph>() ) continue;
 			auto& graph = at->getComponent<pod::Graph>();
 			const int32_t index = uf::graph::nodeIn( graph, *body.object );
-			const pod::Node* node = index >= 0 ? &graph.nodes[index] : NULL;
+			const auto& model = *graph.model;
+			const pod::Node* node = index >= 0 ? &model.nodes[index] : NULL;
 			if ( !node && at != body.object ) return held;
 			held.graph = &graph;
 			held.material = node ? ::materialOfMesh( graph, node->mesh ) : -1;
-			for ( size_t m = 0; held.material < 0 && m < graph.primitives.size(); ++m ) held.material = ::materialOfMesh( graph, (int32_t) m );
+			for ( size_t m = 0; held.material < 0 && m < model.primitives.size(); ++m ) held.material = ::materialOfMesh( graph, (int32_t) m );
 			return held;
 		}
 		return held;

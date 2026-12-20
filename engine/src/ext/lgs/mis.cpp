@@ -200,6 +200,7 @@ namespace impl {
 		}
 
 		auto& storage = uf::graph::getStorage(graph);
+		auto& model = uf::graph::ownModel( graph );
 		ctx.textureToMaterialId.resize( header->txt_count, -1 );
 
 		uf::stl::vector<DarkDBTXLIST_texture> texs;
@@ -217,13 +218,13 @@ namespace impl {
 					matName = ctx.families[tex.fam] + "/" + texName;
 				}
 
-				auto it = std::find( graph.materials.begin(), graph.materials.end(), matName );
-				if ( it == graph.materials.end() ) {
-					ctx.textureToMaterialId[i] = graph.materials.size();
-					graph.materials.emplace_back(matName);
+				auto it = std::find( model.materials.begin(), model.materials.end(), matName );
+				if ( it == model.materials.end() ) {
+					ctx.textureToMaterialId[i] = model.materials.size();
+					model.materials.emplace_back(matName);
 					storage.materials[matName].indexAlbedo = -1;
 				} else {
-					ctx.textureToMaterialId[i] = std::distance(graph.materials.begin(), it);
+					ctx.textureToMaterialId[i] = std::distance(model.materials.begin(), it);
 				}
 			}
 		}
@@ -607,7 +608,8 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 	}
 	impl::processLinks( graph, ctx );
 	// its objects as engine classes (a door's Mover, a Button)
-	for ( size_t index = 0; index < graph.nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( graph, graph.nodes[index], object->second );
+	const auto& nodes = graph.model->nodes;
+	for ( size_t index = 0; index < nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( graph, nodes[index], object->second );
 	impl::processSongs( graph, ctx );
 	impl::processSchema( graph, ctx );
 	impl::processMaterials( graph, ctx );
@@ -615,7 +617,7 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 	// kept while a graph of the mission is: the game's archives, and the mission's families (its textures read alone again)
 	{
 		auto mission = std::make_shared<::DarkMission>( ::DarkMission{ game, ctx.families } );
-		graph.source = mission;
+		uf::graph::ownModel( graph ).source = mission;
 		std::lock_guard<std::mutex> lock( ::missionsMutex );
 		::missions[filename] = mission;
 	}

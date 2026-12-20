@@ -24,7 +24,7 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	uf::Object mission, door;
 	mission.setUid(); door.setUid();
 	auto& graph = mission.getComponent<pod::Graph>();
-	graph.imported = ::schemas();
+	uf::graph::ownModel( graph ).imported = ::schemas();
 	mission.addChild( door );
 	uf::sound::Resolved found;
 	EXPECT_TRUE( uf::sound::resolve( "tags:DoorType Metal, Event StateChange, OpenState Opening, OldOpenState Closed", &door, found ) );

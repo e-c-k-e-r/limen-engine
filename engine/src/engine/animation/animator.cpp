@@ -52,43 +52,32 @@ namespace {
 	}
 	// a node's parent (-1: none, or itself)
 	int32_t parentOf( const pod::Graph& graph, int32_t node ) {
-		const int32_t parent = graph.nodes[node].parent;
-		return parent != node && 0 <= parent && parent < (int32_t) graph.nodes.size() ? parent : -1;
+		const auto& nodes = graph.model->nodes;
+		const int32_t parent = nodes[node].parent;
+		return parent != node && 0 <= parent && parent < (int32_t) nodes.size() ? parent : -1;
 	}
 }
 
 uf::Animator* uf::animator::of( pod::Graph& graph ) {
-	auto* root = graph.root.entity;
+	auto* root = graph.rootEntity;
 	return root && root->hasComponent<uf::Animator>() ? &root->getComponent<uf::Animator>() : nullptr;
 }
 
 uf::Animator* uf::animator::build( pod::Graph& graph ) {
-	if ( !graph.root.entity ) return nullptr;
-	auto& animator = graph.root.entity->getComponent<uf::Animator>();
+	if ( !graph.rootEntity ) return nullptr;
+	auto& animator = graph.rootEntity->getComponent<uf::Animator>();
 	animator = {};
 	uf::description::load( uf::graph::layersOf( graph ), uf::Animator::Rigging::properties(), &animator.rigging );
 	auto& storage = uf::graph::getStorage( graph );
-	const int32_t count = (int32_t) graph.nodes.size();
+	const auto& model = *graph.model;
+	const int32_t count = (int32_t) model.nodes.size();
 	animator.jointOf.assign( count, -1 );
-	uf::stl::vector<int32_t> chain;
-	// a node and what is above it, parents first
-	const auto add = [&]( int32_t node ) {
-		chain.clear();
-		for ( int32_t at = node; 0 <= at && at < count && animator.jointOf[at] < 0 && chain.size() <= (size_t) count; at = ::parentOf( graph, at ) ) chain.emplace_back( at );
-		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) {
-			if ( animator.jointOf[*it] >= 0 ) continue; // (a cycle)
-			animator.jointOf[*it] = (int32_t) animator.joints.size();
-			auto& joint = animator.joints.emplace_back();
-			joint.node = *it;
-			joint.pose = graph.nodes[*it].transform;
-			joint.pose.reference = NULL; // (its parent is its joint's: world)
-		}
-	};
-	for ( int32_t i = 0; i < count; ++i ) if ( graph.nodes[i].skin >= 0 ) add( i );
-	for ( const auto& name : graph.skins ) if ( const auto found = storage.skins.map.find( name ); found != storage.skins.map.end() ) for ( const auto joint : found->second.joints ) add( joint );
-	for ( const auto& name : graph.animations ) if ( const auto found = storage.animations.map.find( name ); found != storage.animations.map.end() ) for ( const auto& channel : found->second.channels ) add( channel.node );
+	const auto add = [&]( int32_t node ) { uf::animator::add( graph, animator, node ); };
+	for ( int32_t i = 0; i < count; ++i ) if ( model.nodes[i].skin >= 0 && uf::animator::add( graph, animator, i ) ) animator.skinned.emplace_back( uf::Animator::Skinned{ animator.jointOf[i], model.nodes[i].skin } );
+	for ( const auto& name : model.skins ) if ( const auto found = storage.skins.map.find( name ); found != storage.skins.map.end() ) for ( const auto joint : found->second.joints ) add( joint );
+	for ( const auto& name : model.animations ) if ( const auto found = storage.animations.map.find( name ); found != storage.animations.map.end() ) for ( const auto& channel : found->second.channels ) add( channel.node );
 	// its importer's players, each from where its clip was left (Dark's creatures' phases)
-	for ( const auto& said : graph.players ) {
+	for ( const auto& said : model.players ) {
 		auto& player = animator.players.emplace_back();
 		player.name = said.name; player.skin = said.skin; player.speed = said.speed; player.loop = said.loop;
 		if ( const auto found = storage.animations.map.find( said.name ); found != storage.animations.map.end() ) player.time = found->second.cur;
@@ -96,37 +85,59 @@ uf::Animator* uf::animator::build( pod::Graph& graph ) {
 	return &animator;
 }
 
+uf::Animator::Joint* uf::animator::add( pod::Graph& graph, Animator& animator, int32_t node ) {
+	const int32_t count = (int32_t) graph.model->nodes.size();
+	if ( node < 0 || node >= count ) return nullptr;
+	if ( animator.jointOf.size() < (size_t) count ) animator.jointOf.resize( count, -1 );
+	// it and what is above it, parents first
+	uf::stl::vector<int32_t> chain;
+	for ( int32_t at = node; 0 <= at && at < count && animator.jointOf[at] < 0 && chain.size() <= (size_t) count; at = ::parentOf( graph, at ) ) chain.emplace_back( at );
+	for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) {
+		if ( animator.jointOf[*it] >= 0 ) continue; // (a cycle)
+		const int32_t parent = ::parentOf( graph, *it );
+		animator.jointOf[*it] = (int32_t) animator.joints.size();
+		auto& joint = animator.joints.emplace_back();
+		joint.node = *it;
+		joint.parent = parent >= 0 ? animator.jointOf[parent] : -1; // made before it
+		joint.name = uf::graph::nameOf( graph, *it );
+		joint.pose = joint.rest = uf::graph::localOf( graph, *it );
+	}
+	return uf::animator::jointOf( &animator, node );
+}
+
 uf::Animator::Joint* uf::animator::jointOf( Animator* animator, int32_t node ) {
 	if ( !animator || node < 0 || node >= (int32_t) animator->jointOf.size() || animator->jointOf[node] < 0 ) return nullptr;
 	return &animator->joints[animator->jointOf[node]];
 }
 
-pod::Transform<>& uf::animator::pose( pod::Graph& graph, Animator* animator, int32_t node ) {
+pod::Transform<>& uf::animator::pose( Animator* animator, int32_t node ) {
 	if ( auto* joint = uf::animator::jointOf( animator, node ) ) return joint->pose;
-	return 0 <= node && node < (int32_t) graph.nodes.size() ? graph.nodes[node].transform : graph.root.transform;
+#if UF_ENV_DREAMCAST
+	static pod::Transform<> scratch;
+#else
+	static thread_local pod::Transform<> scratch;
+#endif
+	scratch = {};
+	return scratch;
 }
 
-pod::Matrix4f uf::animator::world( pod::Graph& graph, Animator* animator, int32_t node ) {
-	const int32_t count = (int32_t) graph.nodes.size();
-	if ( node < 0 || node >= count ) return ::localOf( graph.root.transform );
-	// up to the nearest joint made this pass (else the top), then down, each joint's kept
+pod::Matrix4f uf::animator::world( Animator* animator, int32_t node ) {
+	if ( !uf::animator::jointOf( animator, node ) ) return uf::matrix::identity();
+	auto& joints = animator->joints;
+	// up to the nearest joint made this pass (else the top), then down, each one kept
 #if UF_ENV_DREAMCAST
 	static uf::stl::vector<int32_t> chain;
 #else
 	static thread_local uf::stl::vector<int32_t> chain;
 #endif
 	chain.clear();
-	int32_t at = node;
-	for ( ; at >= 0 && chain.size() <= (size_t) count; at = ::parentOf( graph, at ) ) {
-		const auto* joint = uf::animator::jointOf( animator, at );
-		if ( joint && joint->made == animator->pass ) break;
-		chain.emplace_back( at );
-	}
-	const auto* top = at >= 0 ? uf::animator::jointOf( animator, at ) : nullptr;
-	pod::Matrix4f matrix = top && top->made == animator->pass ? top->world : uf::matrix::identity();
+	int32_t at = animator->jointOf[node];
+	for ( ; at >= 0 && joints[at].made != animator->pass; at = joints[at].parent ) chain.emplace_back( at );
+	pod::Matrix4f matrix = at >= 0 ? joints[at].world : uf::matrix::identity();
 	for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) {
-		matrix = matrix * ::localOf( uf::animator::pose( graph, animator, *it ) );
-		if ( auto* joint = uf::animator::jointOf( animator, *it ) ) { joint->world = matrix; joint->made = animator->pass; }
+		auto& joint = joints[*it];
+		matrix = matrix * ::localOf( joint.pose );
+		joint.world = matrix; joint.made = animator->pass;
 	}
 	return matrix;
 }

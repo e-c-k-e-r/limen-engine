@@ -1,4 +1,5 @@
 #include <uf/engine/asset/pack.h>
+#include <uf/engine/graph/manifest.h>
 #include <uf/utils/memory/reader.h>
 #include <uf/utils/memory/writer.h>
 #include <uf/utils/math/hash.h>
@@ -594,18 +595,28 @@ size_t uf::pack::strip( const uf::stl::string& file, uint32_t targets, uf::stl::
 	uf::stl::vector<uint8_t> bytes;
 	for ( const auto& entry : entries ) {
 		if ( !entry.variant.empty() || !( entry.path == "graph.json" || entry.path.ends_with( "/graph.json" ) ) || !reader.read( entry, bytes ) ) continue;
-		ext::json::Value graph;
-		ext::json::DecodingSettings settings;
-		settings.encoding = entry.format == Format::MSGPACK ? "msgpack" : "json";
-		ext::json::decode( graph, bytes, settings );
+		uf::graph::Manifest graph;
+		if ( entry.format == Format::NATIVE ) {
+			if ( !graph.fromBytes( bytes ) ) continue;
+		} else {
+			ext::json::Value json;
+			ext::json::DecodingSettings settings;
+			settings.encoding = entry.format == Format::MSGPACK ? "msgpack" : "json";
+			ext::json::decode( json, bytes, settings );
+			if ( !graph.fromJson( json ) ) continue;
+		}
 		const auto folder = folderOf( entry.path );
-		if ( ext::json::isObject( graph["metadata"] ) && ext::json::isObject( graph["metadata"]["renderer"] ) && graph["metadata"]["renderer"]["minified"].is<bool>() && !graph["metadata"]["renderer"]["minified"].as<bool>() ) whole.insert( folder );
-		ext::json::forEach( graph["images"], [&]( ext::json::Value& image ) {
-			if ( !image["filename"].is<uf::stl::string>() ) return;
-			const auto filename = image["filename"].as<uf::stl::string>();
-			if ( filename.find( "://" ) != uf::stl::string::npos ) return;
-			( ext::json::isObject( image["dtex"] ) ? dtexed : kept ).insert( folder + filename );
-		});
+		// (its import's `graph.renderer.minified` false: its meshes read whole)
+		if ( graph.imported ) {
+			auto layers = graph.imported->chain();
+			std::reverse( layers.begin(), layers.end() );
+			const auto minified = uf::description::jsonOf( layers, "graph.renderer.minified" );
+			if ( minified.is<bool>() && !minified.as<bool>() ) whole.insert( folder );
+		}
+		for ( const auto& image : graph.images ) {
+			if ( image.filename.empty() || image.filename.find( "://" ) != uf::stl::string::npos ) continue;
+			( image.dtex ? dtexed : kept ).insert( folder + image.filename );
+		}
 	}
 	const auto has = [&]( const uf::stl::string& path, const uf::stl::string& variant ) { return reader.find( path, { variant } ) != NULL; };
 	Writer writer;

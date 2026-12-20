@@ -281,6 +281,7 @@ namespace impl {
 	// family `skin`; named its file's (`prefix` before it), and `variant` after it when it is not the first body and skin
 	bool readMdl( pod::Graph& graph, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* model = NULL ) {
 	auto& storage = uf::graph::getStorage( graph );
+	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
 	uf::stl::vector<impl::Meshlet> meshlets;
 
 	// Read MDL file
@@ -524,8 +525,8 @@ namespace impl {
 				int32_t texture = mdlMesh.material;
 				if ( skin > 0 && skin < mdlHdr->numskinfamilies && 0 <= texture && texture < mdlHdr->numskinref ) texture = ( (const int16_t*) ( mdlBuffer.data() + mdlHdr->skinindex ) )[skin * mdlHdr->numskinref + texture];
 				if ( 0 <= texture && texture < (int32_t) materials.size() ) matName = materials[texture];
-				if ( auto it = std::find(graph.materials.begin(), graph.materials.end(), matName); it != graph.materials.end() ) {
-					materialID = (int32_t)(std::distance(graph.materials.begin(), it));
+				if ( auto it = std::find(made.materials.begin(), made.materials.end(), matName); it != made.materials.end() ) {
+					materialID = (int32_t)(std::distance(made.materials.begin(), it));
 				} else {
 					int32_t textureID = -1;
 					materialID = impl::addMaterial( graph, matName, textureID );
@@ -555,8 +556,8 @@ namespace impl {
 	}
 
 	auto meshName = prefix + ext::valve::mdlVariant( filename, body, skin );
-	graph.meshes.emplace_back(meshName);
-	graph.primitives.emplace_back(meshName);
+	made.meshes.emplace_back(meshName);
+	made.primitives.emplace_back(meshName);
 
 	auto& mesh = storage.meshes[meshName];
 	auto& primitives = storage.primitives[meshName];
@@ -798,7 +799,8 @@ namespace impl {
 		auto& storage = uf::graph::getStorage( graph );
 		const auto name = uf::graph::colliderNameOf( meshName );
 		storage.meshes[name] = std::move( mesh );
-		if ( std::find( graph.colliders.begin(), graph.colliders.end(), name ) == graph.colliders.end() ) graph.colliders.emplace_back( name );
+		auto& colliders = uf::graph::ownModel( graph ).colliders;
+		if ( std::find( colliders.begin(), colliders.end(), name ) == colliders.end() ) colliders.emplace_back( name );
 		if ( model ) {
 			model->centered = true;
 			model->center = hull.center;
@@ -1173,6 +1175,7 @@ bool ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, in
 void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
+	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
 
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
@@ -1181,7 +1184,7 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 
 	uf::stl::vector<impl::MdlBone> bones;
 	uf::stl::vector<impl::MdlChain> chains;
-	int32_t meshID = (int32_t) graph.meshes.size();
+	int32_t meshID = (int32_t) made.meshes.size();
 	ext::valve::ModelBody model;
 	if ( !impl::readMdl( graph, filename, scale, key, &bones, &chains, asked.body, asked.skin, &model ) ) return;
 	impl::readCollider( graph, filename, key + filename, scale, &model );
@@ -1189,34 +1192,26 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 
 	// the nodes: bones each at its own index (the vertices' joints refer to it), then the model
 	const int32_t modelID = (int32_t) bones.size();
-	graph.nodes.resize( bones.size() + 1 );
+	made.nodes.resize( bones.size() + 1 );
 	for ( int32_t i = 0; i < (int32_t) bones.size(); ++i ) {
-		auto& node = graph.nodes[i];
-		node.name = bones[i].name;
-		node.index = i;
+		auto& node = made.nodes[i];
 		node.parent = bones[i].parent;
-		node.transform.position = bones[i].position;
-		node.transform.orientation = bones[i].orientation;
-		node.transform.scale = { 1, 1, 1 };
-		if ( node.parent < 0 ) graph.root.children.emplace_back( i );
-		else {
-			node.transform.reference = &graph.nodes[node.parent].transform;
-			graph.nodes[node.parent].children.emplace_back( i );
-		}
+		uf::graph::builderOf( graph, i ).name( bones[i].name ).position( bones[i].position ).orientation( bones[i].orientation );
+		if ( node.parent < 0 ) made.root.children.emplace_back( i );
+		else made.nodes[node.parent].children.emplace_back( i );
 	}
 	{
-		auto& node = graph.nodes[modelID];
-		node.name = uf::io::basename( filename );
-		node.index = modelID;
+		auto& node = made.nodes[modelID];
+		uf::graph::builderOf( graph, modelID ).name( uf::io::basename( filename ) );
 		node.parent = -1;
 		node.mesh = meshID;
 		node.skin = 0;
-		graph.root.children.emplace_back( modelID );
+		made.root.children.emplace_back( modelID );
 	}
 
 	// every bone is a joint in bone order, the inverse bind is the inverse of the bone's place
 	{
-		auto& name = graph.skins.emplace_back( key + filename + ":skin" );
+		auto& name = made.skins.emplace_back( key + filename + ":skin" );
 		auto& skin = storage.skins[name];
 		skin.name = filename;
 		skin.joints.resize( bones.size() );
@@ -1224,12 +1219,12 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 
 		for ( size_t i = 0; i < bones.size(); ++i ) {
 			skin.joints[i] = (int32_t) i;
-			skin.inverseBindMatrices[i] = uf::matrix::inverse( uf::transform::model( graph.nodes[i].transform ) );
+			skin.inverseBindMatrices[i] = uf::matrix::inverse( uf::graph::placeOf( graph, (int32_t) i ) );
 		}
 	}
 
 	impl::loadMaterialImages( graph, storage );
-	if ( !model.surface.empty() ) for ( const auto& material : graph.materials ) storage.surfaces[material] = model.surface;
+	if ( !model.surface.empty() ) for ( const auto& material : made.materials ) storage.surfaces[material] = model.surface;
 	impl::describeSurfaces( graph );
 	pod::rig::Ragdoll ragdoll;
 	if ( impl::readPhy( filename, scale, ragdoll ) ) {
@@ -1253,7 +1248,7 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 			impl::readAnimations( filename, bones, scale, all, wanted, animations );
 			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::rig::Rule>> rules;
 			for ( auto& source : animations ) {
-				auto& name = graph.animations.emplace_back( key + source.name );
+				auto& name = made.animations.emplace_back( key + source.name );
 				auto& animation = storage.animations[name];
 				animation.name = source.name;
 				// where a foot is on the ground, for rig foot locks: by animation, chain, cycle

@@ -70,7 +70,7 @@ const uf::property::Table& pod::Graph::Settings::properties() {
 
 uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const pod::Graph& graph ) {
 	uf::stl::vector<const uf::description::Description*> out;
-	if ( graph.imported ) out.emplace_back( graph.imported.get() );
+	if ( const auto& imported = graph.model->imported ) out.emplace_back( imported.get() );
 	for ( const auto& layer : graph.layers ) if ( layer ) out.emplace_back( layer.get() );
 	return out;
 }
@@ -84,7 +84,6 @@ void uf::graph::loadSettings( pod::Graph& graph ) {
 	uf::property::copy( table, &settings, table.defaults ); // (what it does not say: its default)
 	uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &settings );
 	settings.baking.active = false; // (until it is processed: what it has may say otherwise, uf::graph::process)
-	settings.lights.lightmapped = false;
 }
 void uf::graph::saveSettings( const pod::Graph& graph, ext::json::Value& into ) {
 	const auto& table = pod::Graph::Settings::properties();

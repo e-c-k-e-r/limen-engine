@@ -24,13 +24,9 @@ namespace {
 	}
 	// what a chain says of a property, its farthest first: as a struct's field is made from it
 	template<typename T> T resolved( const uf::description::Description& d, const uf::stl::string& name, T field ) {
-		const auto* path = uf::description::path( name );
-		if ( !path ) return field;
-		const auto chain = d.chain();
-		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) {
-			uf::description::Value value;
-			if ( uf::description::find( (*it)->values, path->hash, value ) ) uf::description::apply( value, *path, &field );
-		}
+		auto chain = d.chain();
+		std::reverse( chain.begin(), chain.end() );
+		uf::description::read( chain, name, field );
 		return field;
 	}
 }
@@ -262,6 +258,92 @@ TEST_WHEN(Description_NoEntityKeepsJson, !uf::scene::scenes.empty(), {
 	for ( const auto& name : holding ) UF_EXPECT_( false, "EXPECT", "{} keeps JSON", name );
 })
 
+// its transform, farthest layer first: a part said replaces, an offset adds, an anchor goes through the placement's
+TEST(Description_ItsTransformIsItsLayersFarthestFirst, {
+	using Description = uf::description::Description;
+	uf::description::Builder own;
+	own.position( { 1, 2, 3 } ).scale( { 2, 2, 2 } );
+	uf::description::Builder moved;
+	moved.position( { 0, 1, 0 } );
+	auto offset = moved.build();
+	offset.transformSet |= Description::OFFSET;
+	uf::description::Builder anchored;
+	auto under = anchored.build();
+	under.anchor = "elsewhere";
+	uf::description::Placement placement;
+	placement.over = { std::make_shared<const Description>( std::move( offset ) ), std::make_shared<const Description>( std::move( under ) ) };
+	uf::stl::string asked;
+	placement.anchor = [&]( pod::Transform<>& transform, const Description& layer ) { asked = layer.anchor; transform.scale = { 3, 3, 3 }; };
+	uf::Object entity;
+	entity.load( std::make_shared<const Description>( own.build() ), std::move( placement ) );
+	const auto& transform = entity.getComponent<pod::Transform<>>();
+	EXPECT_FLOAT_EQ( transform.position.x, 1.0f ); EXPECT_FLOAT_EQ( transform.position.y, 3.0f ); EXPECT_FLOAT_EQ( transform.position.z, 3.0f );
+	EXPECT_EQ( asked, uf::stl::string( "elsewhere" ) );
+	EXPECT_FLOAT_EQ( transform.scale.x, 3.0f );
+})
+
+// one layer put over another is one that says what an entity loads of the two: values (a vector said in part, its components over the rest), where it is
+// (an offset adds), its flags and behaviors, its nested deltas each by its ID; one put over itself is itself (`test Description`)
+TEST(Description_AnOverlayIsWhatItsLayersSay, {
+	using Description = uf::description::Description;
+	const auto under = uf::description::fromJson( parsed( R"({ "behaviors": [ "LightBehavior" ], "transform": { "position": [ 1, 2, 3 ], "scale": [ 2, 2, 2 ] },
+		"metadata": { "light": { "power": 1, "color": [ 0.1, 0.2, 0.3 ] }, "graph": { "nodes": { "n1": { "metadata": { "light": { "power": 2 } } } } } } })" ) );
+	const auto over = uf::description::fromJson( parsed( R"({ "behaviors": [ "TimerBehavior" ], "ignore": true, "transform": { "position": [ 0, 1, 0 ], "offset": true },
+		"metadata": { "light": { "power": 5, "color": [ null, 0.9 ] }, "graph": { "nodes": { "n2": { "metadata": { "light": { "power": 7 } } }, "n1": { "metadata": { "light": { "shadows": false } } } } } } })" ) );
+	auto merged = under;
+	uf::description::overlay( merged, over );
+	const uf::stl::vector<const Description*> layers{ &under, &over }, one{ &merged };
+	for ( const char* name : { "light.power", "light.color" } ) EXPECT_TRUE( uf::description::jsonOf( one, name ) == uf::description::jsonOf( layers, name ) );
+	const auto color = uf::description::json( merged.values, "light.color" );
+	EXPECT_TRUE( color.is_array() && color.size() == 3 && !color[0].is_null() && !color[2].is_null() ); // (said whole)
+	const auto apart = uf::description::placed( layers ), together = uf::description::placed( one );
+	EXPECT_FLOAT_EQ( together.position.y, 3.0f ); EXPECT_FLOAT_EQ( together.position.y, apart.position.y ); EXPECT_FLOAT_EQ( together.scale.x, apart.scale.x );
+	EXPECT_TRUE( ( merged.transformSet & Description::OFFSET ) == 0 );
+	EXPECT_TRUE( merged.ignored() );
+	EXPECT_EQ( merged.behaviors.size(), (size_t) 2 );
+	EXPECT_EQ( merged.deltas.size(), (size_t) 2 );
+	if ( merged.deltas.size() == 2 ) {
+		EXPECT_TRUE( merged.deltas[0].id == uf::description::Id::of( uf::stl::string( "n1" ) ) );
+		EXPECT_FLOAT_EQ( uf::description::json( merged.deltas[0].values, "light.power" ).as<float>( 0.0f ), 2.0f );
+		EXPECT_FALSE( uf::description::json( merged.deltas[0].values, "light.shadows" ).as<bool>( true ) );
+		EXPECT_FLOAT_EQ( uf::description::json( merged.deltas[1].values, "light.power" ).as<float>( 0.0f ), 7.0f );
+	}
+	// (an offset over what says nothing of where it is stays one)
+	Description nowhere;
+	uf::description::overlay( nowhere, over );
+	EXPECT_TRUE( ( nowhere.transformSet & Description::OFFSET ) != 0 );
+	auto again = under;
+	uf::description::overlay( again, under );
+	EXPECT_TRUE( uf::description::toStream( again ) == uf::description::toStream( under ) );
+})
+
+// a typed read: its layers farthest first, a vector said in part over the rest; unset, another type, no such property: false, left (`test Description`)
+TEST(Description_ATypedReadIsItsLayersFarthestFirst, {
+	using Description = uf::description::Description;
+	const auto under = uf::description::fromJson( parsed( R"({ "behaviors": [ "LightBehavior" ], "metadata": { "light": { "power": 1, "color": [ 0.1, 0.2, 0.3 ], "attenuation": [ 1, 2, 3 ] } } })" ) );
+	const auto over = uf::description::fromJson( parsed( R"({ "metadata": { "light": { "power": 5, "color": [ null, 0.9 ] } } })" ) );
+	const uf::stl::vector<const Description*> layers{ &under, &over };
+	float power = 0.0f;
+	EXPECT_TRUE( uf::description::read( layers, "light.power", power ) );
+	EXPECT_FLOAT_EQ( power, 5.0f );
+	EXPECT_TRUE( uf::description::read( { &over, &under }, "light.power", power ) );
+	EXPECT_FLOAT_EQ( power, 1.0f );
+	pod::Vector3f color = { 1, 1, 1 };
+	EXPECT_TRUE( uf::description::read( layers, "light.color", color ) );
+	EXPECT_FLOAT_EQ( color[0], 0.1f ); EXPECT_FLOAT_EQ( color[1], 0.9f ); EXPECT_FLOAT_EQ( color[2], 0.3f );
+	float attenuation[3] = {};
+	EXPECT_TRUE( uf::description::read( layers, "light.attenuation", attenuation ) );
+	EXPECT_FLOAT_EQ( attenuation[2], 3.0f );
+	float range = 7.0f;
+	EXPECT_FALSE( uf::description::read( layers, "light.range", range ) );
+	EXPECT_FLOAT_EQ( range, 7.0f );
+	int32_t wrong = 4;
+	EXPECT_FALSE( uf::description::read( layers, "light.power", wrong ) );
+	EXPECT_EQ( wrong, 4 );
+	EXPECT_FALSE( uf::description::read( layers, "light.nothing", power ) );
+	EXPECT_FLOAT_EQ( power, 1.0f );
+})
+
 // its file read again: what it says otherwise now is set (what it makes again told), what it no longer says is its default again, the rest is left (`test Description`)
 TEST(Description_HotReloadSetsWhatChanged, {
 	const auto filename = file( "reload.json", R"({ "metadata": { "zz reload": { "a": 2, "c": "x" } } })" );
@@ -269,7 +351,7 @@ TEST(Description_HotReloadSetsWhatChanged, {
 	EXPECT_TRUE( before != nullptr );
 	if ( !before ) return;
 	uf::Object entity;
-	uf::description::make( entity, *before );
+	entity.load( *before );
 	auto& reloaded = entity.getComponent<Reloaded>();
 	uf::description::load( entity, reloaded );
 	EXPECT_FLOAT_EQ( reloaded.a, 2.0f ); EXPECT_EQ( reloaded.c, uf::stl::string( "x" ) );

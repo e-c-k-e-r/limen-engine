@@ -59,9 +59,9 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	pod::Graph graph;
 	uf::graph::preprocess( graph, filename );
 	EXPECT_TRUE( ext::lgs::loadBin( graph, filename ) );
-	if ( graph.meshes.size() != 1 ) { if ( graph.storage ) delete graph.storage; return; }
+	if ( graph.model->meshes.size() != 1 ) { if ( graph.storage ) delete graph.storage; return; }
 	auto& storage = uf::graph::getStorage( graph );
-	auto& mesh = storage.meshes[graph.meshes[0]];
+	auto& mesh = storage.meshes[graph.model->meshes[0]];
 
 	// height and width, a Dark unit is 0.3048 m, its z is up (our y)
 	pod::Vector3f lo = { 1.0e9f, 1.0e9f, 1.0e9f }, hi = { -1.0e9f, -1.0e9f, -1.0e9f };
@@ -89,7 +89,7 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 
 	// skin is a texture by its whole name (CORPSE.gif and CORPSE.pcx are two)
 	bool corpse = false;
-	for ( auto& material : graph.materials ) corpse = corpse || material == "corpse.gif";
+	for ( const auto& material : graph.model->materials ) corpse = corpse || material == "corpse.gif";
 	EXPECT_TRUE( corpse );
 
 	if ( graph.storage ) delete graph.storage;
@@ -126,15 +126,15 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 		EXPECT_TRUE( impl::readPose( testCase.motion, testCase.fraction, rotations ) );
 		if ( skeleton.empty() || rotations.empty() ) { if ( graph.storage ) delete graph.storage; continue; }
 
-		graph.nodes.emplace_back().name = "creature";
+		uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( "creature" );
 		impl::buildCreature( graph, 0, skeleton, rotations );
-		EXPECT_TRUE( graph.nodes.size() == 1 + skeleton.ids.size() );
-		EXPECT_TRUE( graph.nodes[0].skin == 0 && graph.skins.size() == 1 );
+		EXPECT_TRUE( graph.model->nodes.size() == 1 + skeleton.ids.size() );
+		EXPECT_TRUE( graph.model->nodes[0].skin == 0 && graph.model->skins.size() == 1 );
 
 		// each joint in the creature's space: local transforms up to the creature
 		auto world = [&]( auto&& self, int32_t index ) -> pod::Matrix4f {
-			pod::Matrix4f matrix = uf::transform::model( graph.nodes[index].transform );
-			return graph.nodes[index].parent > 0 ? self( self, graph.nodes[index].parent ) * matrix : matrix;
+			pod::Matrix4f matrix = uf::transform::model( uf::graph::localOf( graph, index ) );
+			return graph.model->nodes[index].parent > 0 ? self( self, graph.model->nodes[index].parent ) * matrix : matrix;
 		};
 		for ( const auto& expected : testCase.expected ) {
 			size_t k = 0;
@@ -154,8 +154,8 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 			while ( real < skeleton.ids.size() && ( skeleton.ids[real] != skeleton.ids[k] || skeleton.fractions[real] < 1.0f ) ) ++real;
 			EXPECT_TRUE( real < skeleton.ids.size() );
 			if ( real >= skeleton.ids.size() ) continue;
-			EXPECT_TRUE( graph.nodes[1 + k].parent == graph.nodes[1 + real].parent );
-			EXPECT_NEAR( angle( graph.nodes[1 + k].transform.orientation ), skeleton.fractions[k] * angle( graph.nodes[1 + real].transform.orientation ), 2.0e-3f );
+			EXPECT_TRUE( graph.model->nodes[1 + k].parent == graph.model->nodes[1 + real].parent );
+			EXPECT_NEAR( angle( uf::graph::localOf( graph, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( uf::graph::localOf( graph, 1 + (int32_t) real ).orientation ), 2.0e-3f );
 		}
 		if ( graph.storage ) delete graph.storage;
 	}
@@ -211,7 +211,7 @@ TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 		impl::loadMaterials( graph, ctx );
 		return loaded;
 	};
-	auto has = []( pod::Graph& graph, const uf::stl::string& name ) { for ( auto& material : graph.materials ) if ( material == name ) return true; return false; };
+	auto has = []( pod::Graph& graph, const uf::stl::string& name ) { for ( const auto& material : graph.model->materials ) if ( material == name ) return true; return false; };
 
 	pod::Graph assassin;
 	EXPECT_TRUE( load( "OBJ://assassin.bin", assassin ) );
@@ -238,18 +238,18 @@ TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
 	ctx.linkFlavorNames[5] = "Contains";
 	ctx.linkFlavorNames[9] = "PlayerFactory";
 	for ( int32_t objectID : { 11, 12, 13 } ) {
-		ctx.nodeObjects[graph.nodes.size()].id = objectID;
-		graph.nodes.emplace_back().name = FMT_FORMAT( "object #{}", objectID );
+		ctx.nodeObjects[graph.model->nodes.size()].id = objectID;
+		uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( FMT_FORMAT( "object #{}", objectID ) );
 	}
-	graph.nodes[1].name = "Starting Point";
-	graph.nodes[2].name = "Second Start";
+	uf::graph::builderOf( graph, 1 ).name( "Starting Point" );
+	uf::graph::builderOf( graph, 2 ).name( "Second Start" );
 	ctx.links.push_back( { 12, -30, 9 } );
 	ctx.links.push_back( { 13, -30, 9 } ); // another: the first is the one
 	ctx.links.push_back( { 11, 12, 5 } ); // not a start
 	impl::processLinks( graph, ctx );
-	EXPECT_TRUE( graph.nodes[1].name == "info_player_start" );
+	EXPECT_TRUE( uf::graph::nameOf( graph, 1 ) == "info_player_start" );
 	EXPECT_TRUE( ctx.nodeObjects[1].startingPoint == "Starting Point" ); // what it was called is kept
-	EXPECT_TRUE( graph.nodes[0].name == "object #11" && graph.nodes[2].name == "Second Start" );
+	EXPECT_TRUE( uf::graph::nameOf( graph, 0 ) == "object #11" && uf::graph::nameOf( graph, 2 ) == "Second Start" );
 	EXPECT_TRUE( ctx.nodeObjects[0].links.size() == 1 );
 })
 
@@ -408,25 +408,25 @@ TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	pod::Graph graph;
 	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( graph, ctx );
-	EXPECT_EQ( graph.nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
+	EXPECT_EQ( graph.model->nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
 	int32_t five = -1, eight = -1;
 	for ( auto& [ index, object ] : ctx.nodeObjects ) { if ( object.id == 5 ) five = (int32_t) index; if ( object.id == 8 ) eight = (int32_t) index; }
 	EXPECT_TRUE( five >= 0 && eight >= 0 );
 	if ( five < 0 || eight < 0 ) return;
 	const auto& fiveObject = ctx.nodeObjects[five];
 	const auto& eightObject = ctx.nodeObjects[eight];
-	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( graph, graph.nodes[node] ).description().values, name ); };
-	EXPECT_EQ( graph.nodes[five].name, uf::stl::string( "Message Trap" ) );
+	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( graph, graph.model->nodes[node] ).description().values, name ); };
+	EXPECT_EQ( uf::graph::nameOf( graph, five ), uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.archetype, uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.scripts.size(), (size_t) 3 );
 	EXPECT_EQ( fiveObject.sound, uf::stl::string( "quiet" ) );
-	EXPECT_EQ( graph.nodes[eight].name, uf::stl::string( "Mine Trap" ) ); // (its own)
+	EXPECT_EQ( uf::graph::nameOf( graph, eight ), uf::stl::string( "Mine Trap" ) ); // (its own)
 	EXPECT_EQ( eightObject.archetype, uf::stl::string( "Message Trap" ) ); // (its class)
-	ext::lgs::describeClass( graph, graph.nodes[five], fiveObject );
+	ext::lgs::describeClass( graph, graph.model->nodes[five], fiveObject );
 	EXPECT_EQ( key( five, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
 	EXPECT_TRUE( key( five, "io.name" ).is_null() ); // (none of its own)
 	EXPECT_TRUE( !key( five, "relay.forward" ).is_null() && !key( five, "textMessage.text" ).is_null() ); // (RelayTrap; trapmessage and TrapMessage are one)
-	ext::lgs::describeClass( graph, graph.nodes[eight], eightObject );
+	ext::lgs::describeClass( graph, graph.model->nodes[eight], eightObject );
 	EXPECT_EQ( key( eight, "io.name" ).as<uf::stl::string>( "" ), uf::stl::string( "Mine Trap" ) );
 	EXPECT_EQ( key( eight, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
 })
@@ -444,8 +444,8 @@ TEST(Lgs_AMissionWithoutItsGameStillReads, {
 	pod::Graph graph;
 	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( graph, ctx );
-	EXPECT_EQ( graph.nodes.size(), (size_t) 3 );
-	if ( !graph.nodes.empty() ) EXPECT_EQ( graph.nodes[0].name, uf::stl::string( "object #5" ) );
+	EXPECT_EQ( graph.model->nodes.size(), (size_t) 3 );
+	if ( !graph.model->nodes.empty() ) EXPECT_EQ( uf::graph::nameOf( graph, 0 ), uf::stl::string( "object #5" ) );
 })
 // a loop of donors (a broken file) ends
 TEST(Lgs_ALoopOfDonorsEnds, {
@@ -559,8 +559,8 @@ namespace {
 	struct Object {
 		pod::Graph graph;
 		ext::lgs::DarkObject dark;
-		Object() { graph.nodes.emplace_back(); }
-		pod::Node& node() { return graph.nodes.front(); }
+		Object() { uf::graph::ownModel( graph ).nodes.emplace_back(); }
+		const pod::Node& node() { return graph.model->nodes.front(); }
 		uf::description::Builder& builder() { return uf::graph::builderOf( graph, node() ); }
 		// a value of its description (null: none)
 		ext::json::Value key( const char* name ) { return uf::description::json( builder().description().values, name ); }

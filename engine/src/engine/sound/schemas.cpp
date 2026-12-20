@@ -73,11 +73,12 @@ namespace {
 			if ( !owner->hasComponent<pod::Graph>() ) continue;
 			const auto& graph = owner->getComponent<pod::Graph>();
 			auto& kept = owner->getComponent<uf::sound::Schemas>();
-			if ( kept.from != graph.imported || ( !kept.from && kept.list.empty() ) ) {
+			const auto& imported = graph.model->imported;
+			if ( kept.from != imported || ( !kept.from && kept.list.empty() ) ) {
 				uf::sound::GraphSounds sounds;
 				uf::description::load( uf::graph::layersOf( graph ), uf::sound::GraphSounds::properties(), &sounds );
 				kept.list = std::move( sounds.schemas );
-				kept.from = graph.imported;
+				kept.from = imported;
 			}
 			if ( !kept.list.empty() ) return &kept.list;
 		}

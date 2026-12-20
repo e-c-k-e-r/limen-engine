@@ -104,18 +104,24 @@ uf::renderer::MeshId graphdetail::meshIdOf( pod::Graph::Storage& storage, const 
 	return id;
 }
 
-uf::renderer::ObjectId graphdetail::addObject( pod::Graph& graph, pod::Node& node, uf::Object& entity, const pod::Instance::Object& value, bool follows ) {
-	if ( node.mesh < 0 || node.mesh >= (int32_t) graph.primitives.size() ) return 0;
+uf::renderer::ObjectId graphdetail::addObject( pod::Graph& graph, const pod::Node& node, uf::Object& entity, const pod::Instance::Object& value, bool follows ) {
+	const auto& model = *graph.model;
+	if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) return 0;
 	auto& storage = uf::graph::getStorage( graph );
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	if ( drawable.object ) graphdetail::removeObject( storage, drawable.object );
 
-	drawable.key = graph.primitives[node.mesh];
-	drawable.joints = 0 <= node.skin && node.skin < (int32_t) graph.skins.size() ? (uint32_t) storage.skins[graph.skins[node.skin]].joints.size() : 0;
-	drawable.still = node.name == "worldspawn" || node.name == "skybox" || drawable.overrides.still;
-	node.object = uf::drawable::add( entity, storage.scene, graphdetail::meshIdOf( storage, drawable.key ), value, follows );
-	if ( node.object ) uf::graph::touch( storage, drawable.key );
-	return node.object;
+	drawable.key = model.primitives[node.mesh];
+	drawable.joints = 0 <= node.skin && node.skin < (int32_t) model.skins.size() ? (uint32_t) storage.skins[model.skins[node.skin]].joints.size() : 0;
+	const auto& name = uf::graph::nameOf( graph, (int32_t) ( &node - model.nodes.data() ) );
+	drawable.still = name == "worldspawn" || name == "skybox" || drawable.overrides.still;
+	const auto object = uf::drawable::add( entity, storage.scene, graphdetail::meshIdOf( storage, drawable.key ), value, follows );
+	if ( object ) uf::graph::touch( storage, drawable.key );
+	return object;
+}
+uf::renderer::ObjectId uf::graph::objectOf( const uf::Object* entity ) {
+	const auto* drawable = entity ? entity->getComponentPointer<pod::Drawable>() : NULL;
+	return drawable ? drawable->object : 0;
 }
 
 void graphdetail::drawMesh( pod::Graph& graph, uf::Object& entity ) {
@@ -130,10 +136,12 @@ void graphdetail::drawMesh( pod::Graph& graph, uf::Object& entity ) {
 }
 size_t uf::graph::redraw( pod::Graph& graph ) {
 	uf::stl::vector<uf::Object*> drawers;
-	for ( auto& node : graph.nodes ) {
-		if ( !node.entity || !node.entity->hasComponent<pod::Drawable>() ) continue;
-		const auto& drawable = node.entity->getComponent<pod::Drawable>();
-		if ( drawable.object && drawable.drawn ) drawers.emplace_back( node.entity );
+	const size_t count = graph.model->nodes.size();
+	for ( size_t index = 0; index < count; ++index ) {
+		auto* entity = uf::graph::entityOf( graph, (int32_t) index );
+		if ( !entity || !entity->hasComponent<pod::Drawable>() ) continue;
+		const auto& drawable = entity->getComponent<pod::Drawable>();
+		if ( drawable.object && drawable.drawn ) drawers.emplace_back( entity );
 	}
 	for ( auto* entity : drawers ) uf::renderer::undrawMesh( entity->getComponent<pod::Drawable>().mesh ); // (made again with the state as it is now)
 	for ( auto* entity : drawers ) graphdetail::drawMesh( graph, *entity );
@@ -194,31 +202,34 @@ void uf::graph::touch( pod::Graph& graph ) {
 	auto& storage = uf::graph::getStorage( graph );
 	{
 		std::lock_guard<std::mutex> lock( ::touchedMutex );
-		for ( auto& name : graph.primitives ) storage.drawn.touched.insert( name );
+		for ( const auto& name : graph.model->primitives ) storage.drawn.touched.insert( name );
 	}
 	storage.stale = true;
 }
 
-bool uf::graph::setHidden( pod::Graph& graph, pod::Node& node, bool hidden ) {
-	if ( !uf::graph::hasObject( node ) || node.mesh < 0 || node.mesh >= (int32_t) graph.meshes.size() ) return false;
+bool uf::graph::setHidden( pod::Graph& graph, const pod::Node& node, bool hidden ) {
+	const auto& model = *graph.model;
+	const auto object = uf::graph::objectOf( graph, (int32_t) ( &node - model.nodes.data() ) );
+	if ( !object || node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) return false;
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
 	if ( !hidden ) {
 		// shown once its mesh is back
-		auto given = storage.drawn.residency.find( graph.meshes[node.mesh] );
+		auto given = storage.drawn.residency.find( model.meshes[node.mesh] );
 		if ( given != storage.drawn.residency.end() ) {
-			storage.drawn.wanted.insert( node.object );
+			storage.drawn.wanted.insert( object );
 			if ( given->second == uf::graph::MESH_EVICTED ) given->second = uf::graph::MESH_LOADING;
 			storage.stale = true;
 			return false;
 		}
-	} else storage.drawn.wanted.erase( node.object );
-	if ( uf::renderer::isHidden( node.object ) == hidden ) return false;
-	uf::renderer::setHidden( node.object, hidden );
+	} else storage.drawn.wanted.erase( object );
+	if ( uf::renderer::isHidden( object ) == hidden ) return false;
+	uf::renderer::setHidden( object, hidden );
 	return true;
 }
 bool uf::graph::isHidden( pod::Graph& graph, const pod::Node& node ) {
-	return uf::graph::hasObject( node ) && uf::renderer::isHidden( node.object );
+	const auto object = uf::graph::objectOf( graph, (int32_t) ( &node - graph.model->nodes.data() ) );
+	return object && uf::renderer::isHidden( object );
 }
 size_t uf::graph::hiddenCount( pod::Graph::Storage& storage ) {
 	return uf::renderer::hiddenObjects( storage.scene );

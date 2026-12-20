@@ -133,9 +133,10 @@ namespace impl {
 	bool compileMeshlets( pod::Graph& graph, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
 		auto& storage = uf::graph::getStorage( graph );
 
+		auto& model = uf::graph::ownModel( graph );
 		uf::stl::string meshName = filename;
-		graph.meshes.emplace_back(meshName);
-		graph.primitives.emplace_back(meshName);
+		model.meshes.emplace_back(meshName);
+		model.primitives.emplace_back(meshName);
 
 		auto& mesh = storage.meshes[meshName];
 		auto& primitives = storage.primitives[meshName];
@@ -321,6 +322,7 @@ namespace impl {
 		}
 
 		auto& storage = uf::graph::getStorage( graph );
+		auto& model = uf::graph::ownModel( graph );
 		const size_t smatrSize = ( header.smatseg_off - header.smatr_off ) / header.smatrs;
 		uf::stl::vector<int32_t> textureToMaterialId( header.smatrs, -1 );
 		for ( uint32_t i = 0; i < header.smatrs; ++i ) {
@@ -340,12 +342,12 @@ namespace impl {
 				const float usedAlpha = ( caps & 0x1 ) ? alpha : 1.0f, usedGlow = ( caps & 0x2 ) ? illumination : 0.0f;
 				if ( usedAlpha < 1.0f || usedGlow > 0.0f ) matName += FMT_FORMAT( "@a{:.2f}e{:.2f}", usedAlpha, usedGlow );
 			}
-			auto it = std::find( graph.materials.begin(), graph.materials.end(), matName );
-			if ( it != graph.materials.end() ) {
-				textureToMaterialId[i] = (int32_t) std::distance( graph.materials.begin(), it );
+			auto it = std::find( model.materials.begin(), model.materials.end(), matName );
+			if ( it != model.materials.end() ) {
+				textureToMaterialId[i] = (int32_t) std::distance( model.materials.begin(), it );
 			} else {
-				textureToMaterialId[i] = (int32_t) graph.materials.size();
-				graph.materials.emplace_back( matName );
+				textureToMaterialId[i] = (int32_t) model.materials.size();
+				model.materials.emplace_back( matName );
 				storage.materials[matName].indexAlbedo = -1;
 			}
 		}
@@ -425,6 +427,7 @@ bool ext::lgs::loadBin( pod::Graph& graph, const uf::stl::string& filename, ext:
 	}
 
 	auto& storage = uf::graph::getStorage( graph );
+	auto& model = uf::graph::ownModel( graph );
 	uf::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
 	uf::stl::vector<int32_t> textureToMaterialId( header.num_mats, -1 );
 
@@ -455,14 +458,14 @@ bool ext::lgs::loadBin( pod::Graph& graph, const uf::stl::string& filename, ext:
 					if ( dotPos != uf::stl::string::npos ) matName = matName.substr(0, dotPos);
 				}
 
-				auto it = std::find(graph.materials.begin(), graph.materials.end(), matName);
+				auto it = std::find(model.materials.begin(), model.materials.end(), matName);
 				int32_t matIndex = (mainHeader.version == 4) ? i : binMats[i].slot_num;
 
-				if ( it != graph.materials.end() ) {
-					textureToMaterialId[matIndex] = (int32_t)(std::distance(graph.materials.begin(), it));
+				if ( it != model.materials.end() ) {
+					textureToMaterialId[matIndex] = (int32_t)(std::distance(model.materials.begin(), it));
 				} else {
-					textureToMaterialId[matIndex] = graph.materials.size();
-					graph.materials.emplace_back(matName);
+					textureToMaterialId[matIndex] = model.materials.size();
+					model.materials.emplace_back(matName);
 					storage.materials[matName].indexAlbedo = -1;
 				}
 			}

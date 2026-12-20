@@ -55,12 +55,13 @@ namespace {
 		const auto divisions = ::gridOf( graph );
 		if ( divisions.x == 0 || divisions.x * divisions.y * divisions.z <= 1 ) return;
 		auto& storage = uf::graph::getStorage( graph );
+		const auto& graphModel = *graph.model;
 		const int32_t world = graph.settings.stream.world;
 		const auto boxOf = [&]( const pod::Node& node ) {
 			uf::region::Bounds box;
-			const auto model = uf::transform::model( node.transform );
-			if ( 0 <= node.mesh && node.mesh < (int32_t) graph.primitives.size() ) {
-				auto found = storage.primitives.map.find( graph.primitives[node.mesh] );
+			const auto model = uf::graph::placeOf( graph, (int32_t) ( &node - graphModel.nodes.data() ) );
+			if ( 0 <= node.mesh && node.mesh < (int32_t) graphModel.primitives.size() ) {
+				auto found = storage.primitives.map.find( graphModel.primitives[node.mesh] );
 				if ( found != storage.primitives.map.end() ) for ( auto& primitive : found->second ) {
 					const auto& bounds = primitive.instance.bounds;
 					if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
@@ -71,9 +72,9 @@ namespace {
 			return box;
 		};
 		uf::region::Bounds whole;
-		uf::stl::vector<uf::region::Bounds> boxes( graph.nodes.size() );
-		for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
-			boxes[index] = boxOf( graph.nodes[index] );
+		uf::stl::vector<uf::region::Bounds> boxes( graphModel.nodes.size() );
+		for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
+			boxes[index] = boxOf( graphModel.nodes[index] );
 			whole.add( boxes[index].lo ); whole.add( boxes[index].hi );
 		}
 		if ( !whole.valid ) return;
@@ -96,26 +97,26 @@ namespace {
 			return id;
 		};
 		// (the world's draws: its cells, those its draws overlap)
-		if ( 0 <= world && world < (int32_t) graph.nodes.size() && 0 <= graph.nodes[world].mesh && graph.nodes[world].mesh < (int32_t) graph.primitives.size() ) {
-			auto found = storage.primitives.map.find( graph.primitives[graph.nodes[world].mesh] );
-			const auto model = uf::transform::model( graph.nodes[world].transform );
+		if ( 0 <= world && world < (int32_t) graphModel.nodes.size() && 0 <= graphModel.nodes[world].mesh && graphModel.nodes[world].mesh < (int32_t) graphModel.primitives.size() ) {
+			auto found = storage.primitives.map.find( graphModel.primitives[graphModel.nodes[world].mesh] );
+			const auto model = uf::graph::placeOf( graph, world );
 			if ( found != storage.primitives.map.end() ) for ( auto& primitive : found->second ) {
 				const auto& bounds = primitive.instance.bounds;
 				if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
 				regionAt( cellOf( uf::matrix::multiply( model, ( bounds.min + bounds.max ) * 0.5f, 1.0f ) ) );
 			}
 		}
-		for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
-			const auto& node = graph.nodes[index];
+		for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
+			const auto& node = graphModel.nodes[index];
 			if ( node.parent >= 0 || (int32_t) index == world || out.regionOf[index] != uf::region::NONE ) continue;
 			const auto id = regionAt( cellOf( ( boxes[index].lo + boxes[index].hi ) * 0.5f ) );
 			uf::stl::vector<int32_t> stack{ (int32_t) index };
 			while ( !stack.empty() ) {
 				const int32_t at = stack.back(); stack.pop_back();
-				if ( at < 0 || at >= (int32_t) graph.nodes.size() || out.regionOf[at] != uf::region::NONE ) continue;
+				if ( at < 0 || at >= (int32_t) graphModel.nodes.size() || out.regionOf[at] != uf::region::NONE ) continue;
 				out.regionOf[at] = id;
 				out.members[id].push_back( at );
-				for ( int32_t child : graph.nodes[at].children ) stack.push_back( child );
+				for ( int32_t child : graphModel.nodes[at].children ) stack.push_back( child );
 			}
 		}
 		for ( auto& members : out.members ) std::sort( members.begin(), members.end() );
@@ -124,7 +125,8 @@ namespace {
 
 size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 	out = GraphRegions{};
-	out.regionOf.assign( graph.nodes.size(), NONE );
+	const auto& nodes = graph.model->nodes;
+	out.regionOf.assign( nodes.size(), NONE );
 
 	// the regions it lists (what its importer made: a node that is one, with what is below it; a level not cut by them, a bsp's clusters), the nodes in
 	// them said so
@@ -144,7 +146,7 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 		const uint64_t key = (uint64_t) said.id;
 		if ( out.map.find( key ) != NONE ) continue;
 		const Id id = out.map.ensure( key, region );
-		const bool noded = 0 <= said.node && said.node < (int32_t) graph.nodes.size();
+		const bool noded = 0 <= said.node && said.node < (int32_t) nodes.size();
 		out.node.push_back( noded ? said.node : -1 );
 		out.members.emplace_back();
 		if ( noded ) out.regionOf[said.node] = id;
@@ -156,13 +158,13 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 	// what is below a region's node is in it (a region node below another's is its own)
 	for ( Id id = 0; id < out.map.size(); ++id ) {
 		if ( out.node[id] < 0 ) continue;
-		uf::stl::vector<int32_t> stack( graph.nodes[out.node[id]].children.begin(), graph.nodes[out.node[id]].children.end() );
+		uf::stl::vector<int32_t> stack( nodes[out.node[id]].children.begin(), nodes[out.node[id]].children.end() );
 		while ( !stack.empty() ) {
 			const int32_t child = stack.back(); stack.pop_back();
-			if ( child < 0 || child >= (int32_t) graph.nodes.size() || out.regionOf[child] != NONE ) continue;
+			if ( child < 0 || child >= (int32_t) nodes.size() || out.regionOf[child] != NONE ) continue;
 			out.regionOf[child] = id;
 			out.members[id].push_back( child );
-			for ( int32_t grandchild : graph.nodes[child].children ) stack.push_back( grandchild );
+			for ( int32_t grandchild : nodes[child].children ) stack.push_back( grandchild );
 		}
 	}
 	// the nodes it says are in one, and what is below them
@@ -170,10 +172,10 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 		uf::stl::vector<int32_t> stack{ member };
 		while ( !stack.empty() ) {
 			const int32_t node = stack.back(); stack.pop_back();
-			if ( node < 0 || node >= (int32_t) graph.nodes.size() || out.regionOf[node] != NONE ) continue;
+			if ( node < 0 || node >= (int32_t) nodes.size() || out.regionOf[node] != NONE ) continue;
 			out.regionOf[node] = id;
 			out.members[id].push_back( node );
-			for ( int32_t child : graph.nodes[node].children ) stack.push_back( child );
+			for ( int32_t child : nodes[node].children ) stack.push_back( child );
 		}
 	}
 	for ( auto& members : out.members ) std::sort( members.begin(), members.end() );

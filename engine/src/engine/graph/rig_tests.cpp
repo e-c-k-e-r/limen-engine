@@ -14,44 +14,40 @@ namespace {
 		pod::Graph::Storage storage;
 		pod::Graph graph;
 		uf::Object root; // (its root entity: where the graph is put, its Animator's)
+		uf::Object body; // (its skinned node's entity: its drawable's object is where its joints go)
 		Limb() {
 			uf::graph::initialize( storage );
 			graph.storage = &storage;
 			graph.settings.renderer.skinned = true;
-			graph.nodes.resize( 4 );
-			for ( int32_t i = 0; i < 4; ++i ) {
-				graph.nodes[i].index = i;
-				graph.nodes[i].transform.orientation = { 0, 0, 0, 1 };
-				graph.nodes[i].transform.scale = { 1, 1, 1 };
-			}
+			auto& model = uf::graph::ownModel( graph );
+			model.nodes.resize( 4 );
 			// its skin's object: where its joints are
 			storage.meshes["body"];
-			graph.nodes[0].skin = 0; graph.nodes[0].object = uf::renderer::addObject( storage.scene, graphdetail::meshIdOf( storage, "body" ), 3 );
-			graph.nodes[1].name = "shoulder"; graph.nodes[2].name = "elbow"; graph.nodes[3].name = "wrist";
+			graph.rootEntity = &root;
+			model.nodes[0].skin = 0; uf::graph::setEntity( graph, 0, &body ); body.getComponent<pod::Drawable>().object = uf::renderer::addObject( storage.scene, graphdetail::meshIdOf( storage, "body" ), 3 );
+			const char* names[] = { "", "shoulder", "elbow", "wrist" };
 			for ( int32_t i = 1; i < 4; ++i ) {
-				graph.nodes[i].parent = i - 1;
-				graph.nodes[i].transform.reference = &graph.nodes[i - 1].transform;
-				graph.nodes[i].transform.position = i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 };
+				model.nodes[i].parent = i - 1;
+				uf::graph::builderOf( graph, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
 			}
-			graph.skins.emplace_back( "skin" );
+			model.skins.emplace_back( "skin" );
 			auto& skin = storage.skins["skin"];
 			skin.joints = { 1, 2, 3 };
-			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::transform::model( graph.nodes[i].transform ) ) );
-			graph.root.entity = &root;
+			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( graph, i ) ) );
 			uf::animator::build( graph );
 		}
-		~Limb() { graph.root.entity = NULL; for ( auto& node : graph.nodes ) node.transform.reference = NULL; uf::graph::destroy( storage ); }
+		~Limb() { graph.rootEntity = NULL; uf::graph::destroy( storage ); }
 		uf::Animator& animator() { return *uf::animator::of( graph ); }
 		pod::Rig& rig() { return animator().rig; }
 		uf::Animator::Rigging& rigging() { return animator().rigging; }
 		// a joint's pose (local)
-		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( graph, &animator(), node ); }
+		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( &animator(), node ); }
 		// posed as its nodes are again (laid out again: its rig kept)
-		void repose() { for ( auto& joint : animator().joints ) { joint.pose = graph.nodes[joint.node].transform; joint.pose.reference = NULL; } }
+		void repose() { for ( auto& joint : animator().joints ) joint.pose = joint.rest = uf::graph::localOf( graph, joint.node ); }
 		// a joint's place as posed (graph space): its Animator's, else its node's
 		Vec place( int32_t node, const Vec& at = {} ) {
-			if ( auto* animator = uf::animator::of( graph ) ) return uf::matrix::multiply<float>( uf::animator::world( graph, animator, node ), at, 1.0f );
-			return uf::matrix::multiply<float>( uf::transform::model( graph.nodes[node].transform ), at, 1.0f );
+			if ( auto* animator = uf::animator::of( graph ) ) return uf::matrix::multiply<float>( uf::animator::world( animator, node ), at, 1.0f );
+			return uf::matrix::multiply<float>( uf::graph::placeOf( graph, node ), at, 1.0f );
 		}
 		// where a point of the skin goes through a joint (the wrist is the third), as laid out
 		Vec through( size_t joint, const Vec& point ) {
@@ -315,7 +311,7 @@ TEST(GraphRig_ARagdollsHandIsPinnedAndDragsTheRest, {
 		uf::physics::initialize( *bodies[i], pod::OBB{ .center = {}, .extent = { 0.1f, 0.1f, 0.1f } } );
 		bodies[i]->transform->position = { (float) i, 0, 0 };
 		bodies[i]->linearDamping = 0.6f; bodies[i]->angularDamping = 0.6f;
-		limb.graph.nodes[i + 1].entity = &objects[i];
+		uf::graph::setEntity( limb.graph, i + 1, &objects[i] );
 	}
 	for ( int i = 1; i < 3; ++i ) {
 		auto& joint = uf::physics::constrain( *bodies[i - 1], *bodies[i] );
@@ -329,7 +325,7 @@ TEST(GraphRig_ARagdollsHandIsPinnedAndDragsTheRest, {
 	EXPECT_TRUE( uf::physics::findPin( *bodies[2] ) != NULL );
 	EXPECT_TRUE( uf::graph::ragdollRelease( limb.graph, "arm" ) );
 	EXPECT_TRUE( uf::physics::findPin( *bodies[2] ) == NULL );
-	for ( int i = 0; i < 3; ++i ) { limb.graph.nodes[i + 1].entity = NULL; uf::physics::destroy( objects[i] ); }
+	for ( int i = 0; i < 3; ++i ) { uf::graph::setEntity( limb.graph, i + 1, NULL ); uf::physics::destroy( objects[i] ); }
 })
 
 namespace {
@@ -337,7 +333,7 @@ namespace {
 		pod::World world;
 		uf::Object floorObject, stepObject;
 		Leg() {
-			graph.nodes[1].name = "hip"; graph.nodes[2].name = "knee"; graph.nodes[3].name = "foot";
+			uf::graph::builderOf( graph, 1 ).name( "hip" ); uf::graph::builderOf( graph, 2 ).name( "knee" ); uf::graph::builderOf( graph, 3 ).name( "foot" );
 			stance( { 0, 1, 0 }, { 0, -0.5f, 0 }, { 0, -0.5f, 0 } );
 			auto& chain = rigging().ik.emplace_back();
 			chain.name = "leg";
@@ -354,9 +350,9 @@ namespace {
 		}
 		// hip, knee and foot where they are laid out (bound there: the skin is as they are)
 		void stance( const Vec& hip, const Vec& knee, const Vec& foot ) {
-			graph.nodes[1].transform.position = hip; graph.nodes[2].transform.position = knee; graph.nodes[3].transform.position = foot;
+			uf::graph::builderOf( graph, 1 ).position( hip ); uf::graph::builderOf( graph, 2 ).position( knee ); uf::graph::builderOf( graph, 3 ).position( foot );
 			auto& skin = storage.skins["skin"];
-			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices[i - 1] = uf::matrix::inverse( uf::transform::model( graph.nodes[i].transform ) );
+			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices[i - 1] = uf::matrix::inverse( uf::graph::placeOf( graph, i ) );
 			repose();
 		}
 		// a static block under the foot, its top at this height (and the world has its structures made)
@@ -414,7 +410,7 @@ TEST(GraphRig_AJointsEntityShowsItsBoneAndMovingItHoldsTheBone, {
 	Limb limb;
 	uf::Object elbow;
 	auto* animator = &limb.animator(); // (its pose and holds)
-	limb.graph.nodes[2].entity = &elbow;
+	uf::graph::setEntity( limb.graph, 2, &elbow );
 	elbow.getComponent<pod::Transform<>>().position = { 9, 9, 9 }; // (as it was made: what the bone is now is given over it)
 	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( elbow.getComponent<pod::Transform<>>().position, { 1, 0, 0 } ), 0.0f, 1.0e-6f );
@@ -424,10 +420,10 @@ TEST(GraphRig_AJointsEntityShowsItsBoneAndMovingItHoldsTheBone, {
 	for ( int i = 0; i < 2; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
 	EXPECT_TRUE( uf::animator::jointOf( animator, 2 ) && uf::animator::jointOf( animator, 2 )->holding );
 	const Vec wrist = uf::quaternion::rotate( turn, Vec{ 1, 0, 0 } ) + Vec{ 1, 0, 0 };
-	EXPECT_NEAR( limb.distance( uf::matrix::multiply<float>( uf::animator::world( limb.graph, animator, 3 ), Vec{ 0, 0, 0 }, 1.0f ), wrist ), 0.0f, 1.0e-4f );
+	EXPECT_NEAR( limb.distance( uf::matrix::multiply<float>( uf::animator::world( animator, 3 ), Vec{ 0, 0, 0 }, 1.0f ), wrist ), 0.0f, 1.0e-4f );
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), wrist ), 0.0f, 1.0e-4f ); // and the skin goes with it
 	EXPECT_NEAR( std::fabs( elbow.getComponent<pod::Transform<>>().orientation.w - turn.w ), 0.0f, 1.0e-6f );
-	limb.graph.nodes[2].entity = NULL;
+	uf::graph::setEntity( limb.graph, 2, NULL );
 })
 
 // a paused simulation (the editor's) gives the rig no time: what the feet and the springs were is held, not dropped back to the animation
@@ -468,7 +464,7 @@ TEST(GraphRig_AFootTheAnimationHasDownStaysWhereItWasPutWhileTheEntityGoesOn, {
 	leg.rig().stale = true;
 	auto& animation = leg.storage.animations["walk"];
 	animation.name = "walk"; animation.start = 0.0f; animation.end = 1.0f;
-	leg.graph.animations.emplace_back( "walk" );
+	uf::graph::ownModel( leg.graph ).animations.emplace_back( "walk" );
 	auto& transform = leg.root.getComponent<pod::Transform<>>();
 	auto* animator = &leg.animator();
 	animator->sequence.emplace( "walk" );

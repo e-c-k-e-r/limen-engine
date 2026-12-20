@@ -482,6 +482,10 @@ bool uf::description::Description::scripted() const {
 	}
 	return false;
 }
+bool uf::description::Description::graphed() const {
+	for ( const auto* d : chain() ) for ( const auto& asset : d->assets ) if ( asset.type == uf::asset::Type::GRAPH ) return true;
+	return false;
+}
 const uf::stl::string& uf::description::Description::named() const {
 	for ( const auto* d : chain() ) if ( !d->name.empty() ) return d->name;
 	return name;
@@ -881,6 +885,100 @@ ext::json::Value uf::description::under( const Description& d, const uf::stl::st
 	auto layers = d.chain();
 	std::reverse( layers.begin(), layers.end() );
 	return under( layers, prefix );
+}
+
+namespace {
+	// a value over the one under it: whole, or its components said over those under it
+	void valueOver( uf::stl::vector<Record>& list, const Record& record ) {
+		auto under = std::find_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } );
+		if ( under == list.end() ) { list.emplace_back( record ); return; }
+		const auto* path = record.path;
+		if ( record.mask && path && path->property->codec->merge ) {
+			Scratch scratch;
+			void* field = path->property->in( scratch.of( *path->binding->table ) );
+			const uf::description::Value below{ under->hash, under->mask, under->payload.data(), (uint32_t) under->payload.size() };
+			const uf::description::Value above{ record.hash, record.mask, record.payload.data(), (uint32_t) record.payload.size() };
+			if ( uf::description::apply( below, *path, field ) && uf::description::apply( above, *path, field ) ) {
+				uint8_t mask = under->mask ? (uint8_t) ( under->mask | record.mask ) : 0;
+				if ( mask == ( 1u << path->components ) - 1 ) mask = 0;
+				under->mask = mask;
+				under->payload.clear();
+				uf::stl::writer w( under->payload );
+				path->property->codec->pack( field, w );
+				return;
+			}
+		}
+		*under = record;
+	}
+	// where it is, as an entity's load composes the two: a part said replaces, an offset adds to what is under it (over none, it stays an offset). One transform can't
+	// say an offset of a part over one placed outright that says nothing of that part: it is taken as placed
+	void transformOver( Description& into, const Description& over ) {
+		constexpr uint8_t PARTS = Description::POSITION | Description::ORIENTATION | Description::SCALE;
+		into.transformSet |= over.transformSet & ( Description::REFERENCE | Description::REORIENT );
+		if ( !over.anchor.empty() ) into.anchor = over.anchor;
+		const uint8_t said = over.transformSet & PARTS;
+		if ( !said ) return;
+		auto& t = into.transform;
+		const auto& o = over.transform;
+		if ( ( over.transformSet & Description::OFFSET ) && ( into.transformSet & PARTS ) ) {
+			if ( said & Description::POSITION ) t.position = ( into.transformSet & Description::POSITION ) ? t.position + o.position : o.position;
+			if ( said & Description::ORIENTATION ) t.orientation = ( into.transformSet & Description::ORIENTATION ) ? uf::quaternion::multiply( o.orientation, t.orientation ) : o.orientation;
+			into.transformSet |= said & ( Description::POSITION | Description::ORIENTATION ); // (an offset moves and turns, it does not scale)
+			return;
+		}
+		if ( said & Description::POSITION ) t.position = o.position;
+		if ( said & Description::ORIENTATION ) t.orientation = o.orientation;
+		if ( said & Description::SCALE ) t.scale = o.scale;
+		into.transformSet = (uint8_t) ( ( into.transformSet & ~Description::OFFSET ) | said | ( over.transformSet & Description::OFFSET ) );
+	}
+	// each over the one of its ID (one it has none of, added), in order of their IDs
+	void byIdOver( uf::stl::vector<Description>& into, const uf::stl::vector<Description>& over ) {
+		for ( const auto& d : over ) {
+			auto it = std::find_if( into.begin(), into.end(), [&]( const Description& e ) { return e.id == d.id; } );
+			if ( it != into.end() ) uf::description::overlay( *it, d );
+			else into.emplace_back( d );
+		}
+		std::stable_sort( into.begin(), into.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	}
+}
+void uf::description::overlay( Description& into, const Description& over ) {
+	if ( !over.name.empty() ) into.name = over.name;
+	if ( !over.type.empty() ) into.type = over.type;
+	if ( over.parent.valid() ) into.parent = over.parent;
+	for ( const auto* prefab : over.prefabs ) if ( prefab && std::find( into.prefabs.begin(), into.prefabs.end(), prefab ) == into.prefabs.end() ) into.prefabs.emplace_back( prefab );
+	for ( const auto* behavior : over.behaviors ) if ( std::find( into.behaviors.begin(), into.behaviors.end(), behavior ) == into.behaviors.end() ) into.behaviors.emplace_back( behavior );
+	if ( !over.values.empty() ) {
+		auto list = ::records( into.values );
+		for ( const auto& record : ::records( over.values ) ) ::valueOver( list, record );
+		::encode( list, into.values );
+	}
+	::transformOver( into, over );
+	if ( over.flags & Description::IGNORE_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::IGNORE ) | ( over.flags & ( Description::IGNORE_SET | Description::IGNORE ) ) );
+	if ( over.flags & Description::STATIC_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::STATIC ) | ( over.flags & ( Description::STATIC_SET | Description::STATIC ) ) );
+	// (what it loads by its URI, what it makes by its file or ID: its entry over the one under it)
+	for ( const auto& asset : over.assets ) {
+		auto it = std::find_if( into.assets.begin(), into.assets.end(), [&]( const uf::description::Asset& a ) { return a.uri == asset.uri; } );
+		if ( it != into.assets.end() ) *it = asset; else into.assets.emplace_back( asset );
+	}
+	for ( const auto& child : over.children ) {
+		auto it = std::find_if( into.children.begin(), into.children.end(), [&]( const uf::description::Child& c ) { return c.file == child.file && c.id == child.id; } );
+		if ( it != into.children.end() ) *it = child; else into.children.emplace_back( child );
+	}
+	// (what nothing claims: its scripts read the nearest over the farthest, as pendingOf does)
+	if ( into.pending.empty() ) into.pending = over.pending;
+	else if ( !over.pending.empty() ) {
+		ext::json::Value under, said;
+		uf::stl::reader a( into.pending.data(), into.pending.size() ), b( over.pending.data(), over.pending.size() );
+		uf::property::bytes::get( a, under );
+		uf::property::bytes::get( b, said );
+		ext::json::overlay( under, said );
+		into.pending.clear();
+		uf::stl::writer w( into.pending );
+		uf::property::bytes::put( w, under );
+	}
+	into.nextId = std::max( into.nextId, over.nextId );
+	::byIdOver( into.entities, over.entities );
+	::byIdOver( into.deltas, over.deltas );
 }
 
 uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { built.name = v; return *this; }

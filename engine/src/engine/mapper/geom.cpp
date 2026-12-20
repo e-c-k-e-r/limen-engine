@@ -165,6 +165,7 @@ bool uf::geom::write( const uf::stl::string& filename, const pod::Geom& geom, bo
 void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
+	auto& model = uf::graph::ownModel( graph );
 	pod::Geom geom;
 	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
 	if ( uf::geom::held( filename ) ) uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ); // (its lightmaps are of what was saved)
@@ -183,28 +184,24 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 			if ( uf::graph::linkMaterial( graph, path, material ) ) name = path;
 			else UF_MSG_WARNING( "{}: material {} is not read", filename, asset );
 		}
-		const int32_t index = (int32_t) graph.materials.size();
-		graph.materials.emplace_back( name );
+		const int32_t index = (int32_t) model.materials.size();
+		model.materials.emplace_back( name );
 		storage.materials[name] = material;
 		return materials[asset] = index;
 	};
 
 	pod::PolyMesh::Triangles triangles;
 	for ( const auto& object : geom.objects ) {
-		const int32_t index = (int32_t) graph.nodes.size();
-		auto& node = graph.nodes.emplace_back();
-		node.index = index;
-		node.name = object.name.empty() ? FMT_FORMAT( "geom{}", object.id ) : object.name;
+		const int32_t index = (int32_t) model.nodes.size();
+		auto& node = model.nodes.emplace_back();
 		node.mesh = -1;
-		node.transform.position = object.transform.position;
-		node.transform.orientation = object.transform.orientation;
-		node.transform.scale = object.transform.scale;
 		auto& builder = uf::graph::builderOf( graph, node );
+		builder.name( object.name.empty() ? FMT_FORMAT( "geom{}", object.id ) : object.name ).position( object.transform.position ).orientation( object.transform.orientation ).scale( object.transform.scale );
 		builder.id( { uf::description::Id::SOURCE, object.id } );
 		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) builder.set( "color", object.color );
 		if ( object.collision == pod::Geom::MESH ) builder.set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.category", uf::stl::string( "static" ) ).set( "physics.mass", 0.0f );
 		else if ( object.collision == pod::Geom::HULL ) builder.set( "physics.type", uf::stl::string( "hull" ) );
-		graph.root.children.emplace_back( index );
+		model.root.children.emplace_back( index );
 
 		// a draw each material its faces have
 		uf::polymesh::triangulate( object.mesh, triangles );
@@ -238,11 +235,11 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 			bounds.extent = uf::vector::abs( bounds.max - bounds.min ) * 0.5f;
 			uf::mesh::tangents( meshlet.vertices, meshlet.indices );
 		}
-		const auto name = key + node.name + FMT_FORMAT( "_{}", object.id );
-		graph.meshes.emplace_back( name );
-		graph.primitives.emplace_back( name );
+		const auto name = key + uf::graph::nameOf( graph, index ) + FMT_FORMAT( "_{}", object.id );
+		model.meshes.emplace_back( name );
+		model.primitives.emplace_back( name );
 		storage.meshes[name].compile( meshlets, storage.primitives[name] );
-		node.mesh = (int32_t) graph.meshes.size() - 1;
+		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
 	uf::asset::processIO( graph.streams.queue, false, true ); // (its materials' images: read as a graph's are, queued by uf::graph::linkMaterial)
 	// (its lightmaps laid out: it has no STs of its own, so all of its meshes, unless what loads it says none; the stock "meshes", those tagged, is all of them)
