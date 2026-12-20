@@ -290,18 +290,17 @@ TEST(Path_ALiftsNextLegIsRepointedAndKeptInARecord, {
 // stops it there (`test Path`)
 TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 	Bench b( 0x50A00006 );
-	const auto imported = [&]( const char* text, const char* name, const pod::Vector3f& place ) -> uf::Object& {
+	// what its importer made of a Dark object: its description's keys, its id, its behaviours bound
+	const auto imported = [&]( const ext::lgs::DarkObject& dark, const char* name, const pod::Vector3f& place ) -> uf::Object& {
 		pod::Graph graph;
 		auto& node = graph.nodes.emplace_back();
-		auto& said = uf::graph::saidOf( graph, node );
-		ext::json::decode( said["dark"], uf::stl::string( text ) );
-		ext::lgs::describeClass( graph, node );
-		auto& io = said["io"];
-		io["links"] = uf::io::jsonOf( uf::io::linksOf( said["dark"]["connections"] ) );
-		uf::stl::vector<const char*> behaviors;
+		ext::lgs::describeClass( graph, node, dark );
+		const auto& built = uf::graph::builderOf( graph, node ).description();
+		auto keys = uf::description::under( built, "" );
+		keys["io"]["id"] = built.id.value; // ("#id" targets it)
 		uf::stl::vector<uf::stl::string> names;
-		ext::json::forEach( said["behaviors"], [&]( const ext::json::Value& v ) { names.emplace_back( v.as<uf::stl::string>( "" ) ); } );
-		auto& e = b.make( name, ext::json::encode( said ), {}, place );
+		for ( const auto* behavior : built.behaviors ) for ( const auto& [ named, registered ] : *uf::instantiator::behaviors ) if ( &registered == behavior ) names.emplace_back( named );
+		auto& e = b.make( name, ext::json::encode( keys ), {}, place );
 		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) uf::instantiator::bind( n, e );
 		for ( const auto& n : names ) {
 			if ( n == "PathNodeBehavior" ) ext::PathNodeBehavior::initialize( e );
@@ -309,10 +308,17 @@ TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 		}
 		return e;
 	};
-	imported( R"({ "id": 10, "connections": [ { "flavor": "TPath", "target_id": 11, "speed": 1.5, "pause": 0.5, "limit": false } ], "incoming_connections": [ { "flavor": "TPathInit", "source_id": 20 } ] })", "10", { 0, 0, 0 } );
-	imported( R"({ "id": 11, "connections": [ { "flavor": "TPath", "target_id": 12, "speed": 3, "pause": 0.5, "limit": false } ] })", "11", { 0, 3, 0 } );
-	imported( R"({ "id": 12, "connections": [ { "flavor": "TPath", "target_id": 10, "speed": 1, "pause": 0, "limit": true } ] })", "12", { 3, 3, 0 } );
-	auto& lift = imported( R"({ "id": 20, "moving_terrain": { "active": false }, "connections": [ { "flavor": "TPathInit", "target_id": 10 }, { "flavor": "TPathNext", "target_id": 11 } ] })", "lift", { 0, 0, 0 } );
+	using Dark = ext::lgs::DarkObject;
+	const auto linked = []( const char* flavor, int32_t object, float speed = 0, float pause = 0, bool limit = true ) { Dark::Link link; link.flavor = flavor; link.object = object; link.speed = speed; link.pause = pause; link.limit = limit; return link; };
+	Dark ten, eleven, twelve, elevator;
+	ten.id = 10; ten.links = { linked( "TPath", 11, 1.5f, 0.5f, false ) }; ten.from = { linked( "TPathInit", 20 ) };
+	eleven.id = 11; eleven.links = { linked( "TPath", 12, 3.0f, 0.5f, false ) };
+	twelve.id = 12; twelve.links = { linked( "TPath", 10, 1.0f, 0.0f, true ) };
+	elevator.id = 20; elevator.movingTerrain = false; elevator.links = { linked( "TPathInit", 10 ), linked( "TPathNext", 11 ) };
+	imported( ten, "10", { 0, 0, 0 } );
+	imported( eleven, "11", { 0, 3, 0 } );
+	imported( twelve, "12", { 3, 3, 0 } );
+	auto& lift = imported( elevator, "lift", { 0, 0, 0 } );
 	uf::io::tick( *b.state );
 	EXPECT_EQ( follower( lift ).target, uf::stl::string( "TPathNext" ) );
 	EXPECT_FALSE( ext::PathFollowerBehavior::moving( lift ) ); // (not active: still until it is told)

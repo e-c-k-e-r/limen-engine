@@ -1,0 +1,90 @@
+#pragma once
+
+#include <uf/config.h>
+#include <uf/utils/math/vector.h>
+#include <cstdint>
+
+#undef OPAQUE
+
+// as the shaders read them (MATERIALS, TEXTURES)
+namespace pod {
+	struct UF_API Material {
+		struct AlphaMode {
+			static constexpr int32_t NONE = -1;
+			static constexpr int32_t OPAQUE = 0;
+			static constexpr int32_t BLEND = 1;
+			static constexpr int32_t MASK = 2;
+			static constexpr int32_t EMISSIVE = 3;
+			static constexpr int32_t ADDITIVE = 4; // Source's $additive: added by its alpha, never darkens
+		};
+
+		struct CullMode {
+			static constexpr int32_t DEFAULT = -1;
+			static constexpr int32_t NONE = 0;
+		};
+
+		pod::Vector4f colorBase = { 0, 0, 0, 0 };
+		pod::Vector4f colorEmissive = { 0, 0, 0, 0 };
+
+		float factorMetallic = 0.0f;
+		float factorRoughness = 1.0f;
+		float factorOcclusion = 1.0f;
+		float factorAlphaCutoff = 0.0f;
+
+		int32_t indexAlbedo = -1;
+		int32_t indexNormal = -1;
+		int32_t indexEmissive = -1;
+		int32_t indexOcclusion = -1;
+
+		int32_t indexMetallicRoughness = -1;
+		int32_t indexCubemap = -1;
+		int32_t modeCull = -1;
+		int32_t modeAlpha = -1;
+
+		// KHR_materials_transmission/ior/volume, rt only; thickness 0 = thin
+		float factorTransmission = 0.0f;
+		float factorIor = 1.5f;
+		float factorThickness = 0.0f;
+		int32_t indexTransmission = -1;
+
+		pod::Vector4f factorAbsorption = { 0, 0, 0, 0 };
+
+		// masks: tint (object/vertex colour), reflection (cubemap), glow (emissive)
+		struct Mask {
+			static constexpr int32_t NONE = 0; // everywhere
+			static constexpr int32_t R = 1, G = 2, B = 3, A = 4; // mask texture channel
+			static constexpr int32_t ALBEDO_A = 5, NORMAL_A = 6;
+		};
+		int32_t indexMask = -1;
+		int32_t maskTint = Mask::NONE;
+		int32_t maskReflection = Mask::NONE;
+		int32_t maskGlow = Mask::NONE;
+
+		// blended toward by vertex alpha (Source's $basetexture2)
+		int32_t indexBlendAlbedo = -1;
+		int32_t indexBlendNormal = -1;
+		int32_t maskBlend = Mask::NONE;
+		int32_t padding = 0;
+	};
+
+	struct UF_API Texture {
+		int32_t index = -1;
+		int32_t sampler = -1;
+		int32_t remap = -1;
+		float blend = 0;
+
+		pod::Vector4f lerp = {0, 0, 1, 1};
+	};
+}
+
+namespace uf {
+	namespace renderer {
+		// whether light stops at it (the path tracer's rtStopsAt)
+		inline bool stopsLight( const pod::Material& material ) {
+			if ( material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) return false;
+			if ( material.modeAlpha != pod::Material::AlphaMode::BLEND && material.modeAlpha != pod::Material::AlphaMode::MASK ) return true;
+			if ( 0 <= material.indexAlbedo ) return true;
+			return material.modeAlpha == pod::Material::AlphaMode::MASK ? material.colorBase[3] >= ( material.factorAlphaCutoff < 0 ? -material.factorAlphaCutoff : material.factorAlphaCutoff ) : material.colorBase[3] >= 0.5f;
+		}
+	}
+}

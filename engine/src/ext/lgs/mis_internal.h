@@ -579,6 +579,8 @@ namespace impl {
 		uf::stl::unordered_map<int16_t, size_t> roomNodes;
 		uf::stl::vector<int32_t> roomEAX;
 		uf::stl::vector<DarkRoom> rooms;
+		// by node: what its object's properties and links say (its description is made of it)
+		uf::stl::unordered_map<size_t, ext::lgs::DarkObject> nodeObjects;
 
 		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> palettes;
 		uf::stl::vector<int32_t> textureToMaterialId;
@@ -664,7 +666,7 @@ namespace impl {
 	void playCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase );
 	bool readPose( const uf::stl::string& motion, float fraction, uf::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
 	void buildCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose );
-	void processLinks( pod::Graph& graph, const impl::DarkContext& ctx );
+	void processLinks( pod::Graph& graph, impl::DarkContext& ctx );
 	void processSongs( pod::Graph& graph, impl::DarkContext& ctx );
 	void processSchema( pod::Graph& graph, impl::DarkContext& ctx );
 	uf::stl::unordered_map<int32_t, uf::stl::string> parseNameMap( uf::stl::reader& reader );

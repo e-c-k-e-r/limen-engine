@@ -1,5 +1,6 @@
 #if UF_USE_LGS
 #include "mis_internal.h"
+#include <cstdlib>
 
 namespace impl {
 	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, uf::Image& image, uf::stl::string* path ) {
@@ -107,9 +108,12 @@ namespace impl {
 				material.modeAlpha = pod::Material::AlphaMode::MASK;
 			}
 		*/
-			if ( matName.find('@') != uf::stl::string::npos ) {
-				auto& settings = uf::graph::saidOf( graph )["dark"]["materials"][matName];
-				const float alpha = settings["alpha"].as<float>(1.0f), glow = settings["emissive"].as<float>(0.0f);
+			// a model's material named for its see-through and glow (`name@a0.39e1.00`, bin.cpp)
+			if ( const auto at = matName.rfind( "@a" ); at != uf::stl::string::npos ) {
+				const auto e = matName.find( 'e', at + 2 );
+				// (up to the `e`: strtof would read "0.39e1" as an exponent)
+				const float alpha = std::strtof( matName.substr( at + 2, e == uf::stl::string::npos ? uf::stl::string::npos : e - at - 2 ).c_str(), nullptr );
+				const float glow = e != uf::stl::string::npos ? std::strtof( matName.c_str() + e + 1, nullptr ) : 0.0f;
 				if ( alpha < 1.0f ) {
 					material.modeAlpha = pod::Material::AlphaMode::BLEND;
 					material.colorBase.w *= alpha;
@@ -144,12 +148,11 @@ namespace impl {
 			auto& node = graph.nodes[nodeID];
 			if ( !(0 <= node.mesh && node.mesh < graph.meshes.size()) ) continue;
 
-			auto& renderMeta = uf::graph::saidOf( graph, node )["dark"]["render"];
-			if ( !renderMeta.isObject() ) continue;
-
-			float alpha = renderMeta["alpha"].as<float>(1.0f);
-			float selfIllum = renderMeta["emissive"].as<float>(0.0f);
-			bool unlit = renderMeta["unlit"].as<bool>(false);
+			auto object = ctx.nodeObjects.find( nodeID );
+			if ( object == ctx.nodeObjects.end() ) continue;
+			const auto& render = object->second.render;
+			const float alpha = render.alpha, selfIllum = render.emissive;
+			const bool unlit = render.unlit;
 
 			// If this node uses standard opaque/lit rendering, no patching needed.
 			if ( alpha >= 1.0f && selfIllum <= 0.0f && !unlit ) continue;

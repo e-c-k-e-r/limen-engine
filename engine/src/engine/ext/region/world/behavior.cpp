@@ -183,7 +183,7 @@ namespace {
 		}
 		metadata.drawRooms.resize( lo.size() );
 		// a world its importer cut into chunks of regions (Source's clusters) says which a draw is of: those, not what its box overlaps
-		const auto& chunks = graph.made.chunks;
+		const auto& chunks = metadata.regions.chunks;
 		for ( size_t draw = 0; draw < lo.size(); ++draw ) {
 			if ( draw < chunkOf.size() && chunkOf[draw] < chunks.size() ) {
 				for ( const auto cluster : chunks[chunkOf[draw]] ) {
@@ -893,7 +893,7 @@ namespace {
 			auto& storage = uf::graph::getStorage( *graph );
 			const size_t after = here();
 			const size_t entities = gone ? before - std::min( before, after ) : after - std::min( after, before );
-			return arguments[0] + "ed nodes=" + std::to_string( nodes ) + " entities=" + std::to_string( entities ) + ( gone ? " regions_kept=" + std::to_string( kept ) : uf::stl::string() ) + " objects_live=" + std::to_string( storage.entities.live() ) + " object_places=" + std::to_string( storage.entities.keys.size() ) + "\n";
+			return arguments[0] + "ed nodes=" + std::to_string( nodes ) + " entities=" + std::to_string( entities ) + ( gone ? " regions_kept=" + std::to_string( kept ) : uf::stl::string() ) + " objects=" + std::to_string( uf::drawable::drawables().items.size() ) + "\n";
 		}
 		if ( !arguments.empty() && ( arguments[0] == "save" || arguments[0] == "load" ) ) {
 			// `regions save|load [path]`: records of the regions' entities in a file (uf/engine/record/archive.h), given back once their scripts have run
@@ -1028,9 +1028,10 @@ namespace {
 				size_t drawn = 0, whole = 0;
 				for ( int32_t i = 0; i < (int32_t) graph->meshes.size() && i < (int32_t) graph->primitives.size(); ++i ) {
 					if ( i == worldMesh ) continue;
-					auto prims = storage.primitives.map.find( graph->primitives[i] ); auto rows = storage.instances.map.find( graph->primitives[i] );
-					if ( prims == storage.primitives.map.end() || rows == storage.instances.map.end() || prims->second.empty() ) continue;
-					const size_t each = rows->second.size() / prims->second.size();
+					auto prims = storage.primitives.map.find( graph->primitives[i] );
+					if ( prims == storage.primitives.map.end() || prims->second.empty() ) continue;
+					size_t each = 0; // (its objects)
+					for ( auto& item : uf::drawable::drawables().items ) each += item.entity && item.entity->getComponent<pod::Drawable>().key == graph->primitives[i];
 					for ( auto& primitive : prims->second ) { drawn += primitive.drawCommand.indices / 3 * each; whole += primitive.lod.levels[0].indices / 3 * each; }
 				}
 				out << "props: triangles " << drawn << " of " << whole << " at level 0\n";
@@ -1053,7 +1054,7 @@ namespace {
 				uf::stl::string set;
 				for ( auto& behavior : entity.getBehaviors() ) { const auto name = behavior.type.name(); const uf::stl::string full( name.begin(), name.end() ); set += full.substr( 0, full.find( "::Metadata" ) ) + " "; }
 				++sets[set];
-				withBody += entity.hasComponent<pod::PhysicsBody>(); withGraphic += entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().id; withLights += graph->nodes[node].name.rfind( "light", 0 ) == 0;
+				withBody += entity.hasComponent<pod::PhysicsBody>(); withGraphic += entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().drawn; withLights += graph->nodes[node].name.rfind( "light", 0 ) == 0;
 				++namesBy[graph->nodes[node].name.substr( 0, graph->nodes[node].name.find( '_' ) )];
 			}
 			out << "entities=" << entities << " with_body=" << withBody << " with_graphic=" << withGraphic << " light_nodes=" << withLights << "\n";

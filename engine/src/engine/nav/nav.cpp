@@ -1,6 +1,7 @@
 #include <uf/engine/nav/nav.h>
 #include <uf/utils/memory/reader.h>
 #include <uf/utils/memory/writer.h>
+#include <uf/utils/singletons/pre_main.h>
 
 #include <algorithm>
 #include <chrono>
@@ -9,7 +10,40 @@
 #include <limits>
 #include <queue>
 
+const uf::property::Table& uf::nav::World::Place::properties() {
+	using Self = uf::nav::World::Place;
+	static const auto table = uf::property::table<Self>( "place", {
+		UF_PROPERTY( name, "name", "name" ),
+		UF_PROPERTY( rects, "rects", "rects [ x, z, width, depth ]" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::nav::World::House::properties() {
+	using Self = uf::nav::World::House;
+	static const auto table = uf::property::table<Self>( "house", {
+		UF_PROPERTY( name, "name", "name" ),
+		UF_PROPERTY( yaw, "yaw", "facing, degrees" ),
+		UF_PROPERTY( furniture, "furniture", "furniture by kind" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::nav::World::properties() {
+	using Self = uf::nav::World;
+	static const auto table = uf::property::table<Self>( "nav world", {
+		UF_PROPERTY( mesh, "nav.mesh", "nav mesh (base64)" ),
+		UF_PROPERTY( file, "nav.file", "nav mesh file" ),
+		UF_PROPERTY( build, "nav.build", "nav cell size, metres; 0 = none" ),
+		UF_PROPERTY( seeds, "nav.seeds", "nav build seeds" ),
+		UF_PROPERTY( places, "nav.places", "nav places" ),
+		UF_PROPERTY( houses, "town.houses", "houses" ),
+	} );
+	return table;
+}
+
 namespace {
+	// (path only: read from the graph's layers)
+	static uf::StaticInitialization navWorld( []{ uf::property::bind( { &uf::nav::World::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+
 	using uf::nav::Area; using uf::nav::Link; using uf::nav::Mesh;
 
 	int64_t cellKey( int32_t x, int32_t z ) { return ( int64_t( x ) << 32 ) ^ int64_t( uint32_t( z ) ); }

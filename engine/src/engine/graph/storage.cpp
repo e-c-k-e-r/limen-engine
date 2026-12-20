@@ -13,13 +13,31 @@
 #include "graph_internal.h"
 #include <uf/ext/texconv/texconv.h>
 #include <uf/utils/io/file.h>
+#include <uf/utils/singletons/pre_main.h>
 #include <cstdlib>
 #include <limits>
 #include <mutex>
 
 using namespace graphdetail;
 
-// a graph's storage is the current scene's (or the graph's own: `storage.own`, an icon's): the object/graph/global storage modes are retired (the renderer owns what is on the GPU)
+// same names as the scene's keys
+const uf::property::Table& pod::Graph::Storage::Scenery::properties() {
+	using Self = pod::Graph::Storage::Scenery;
+	static const auto table = uf::property::table<Self>( "scenery", {
+		UF_PROPERTY( sky, "sky.image", "sky cube map, an image's key" ),
+		UF_PROPERTY( fog.distance.x, "light.fog.distance.from", "distance fog start, metres" ),
+		UF_PROPERTY( fog.distance.y, "light.fog.distance.to", "distance fog end, metres" ),
+		UF_PROPERTY( fog.distance.z, "light.fog.distance.most", "distance fog max; 0 = none" ).range( 0, 1 ),
+		UF_PROPERTY( fog.color, "light.fog.distance.color", "distance fog colour" ),
+	} );
+	return table;
+}
+namespace {
+	// (path only: read from the graph's layers at process)
+	static uf::StaticInitialization sceneryProperties( []{ uf::property::bind( { &pod::Graph::Storage::Scenery::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+}
+
+// a graph's storage is the current scene's, or its own (`storage.own`: an icon's)
 pod::AABB uf::graph::bounds( pod::Graph& graph, const pod::Matrix4f& into ) {
 	constexpr float big = std::numeric_limits<float>::max();
 	pod::AABB out{ .min = { big, big, big }, .max = { -big, -big, -big } };
@@ -58,9 +76,6 @@ const pod::Graph::Storage& uf::graph::getStorage( const uf::Object& object ) {
 const pod::Graph::Storage& uf::graph::getStorage( const pod::Graph& graph ) {
 	auto& g = const_cast<pod::Graph&>( graph );
 	return uf::graph::getStorage( g );
-}
-
-void uf::graph::destroy( pod::Graph& graph ) {
 }
 
 void uf::graph::initialize() {
@@ -153,20 +168,12 @@ namespace {
 	}
 }
 void uf::graph::lost() {
-	::eachDrawable( []( uf::Object&, pod::Drawable& drawable ) {
-		if ( drawable.id ) drawable.lost = true;
-		drawable.id = 0; drawable.mesh = 0;
-	} );
+	uf::drawable::lost(); // (what is hidden kept)
+	uf::renderer::forgetScenes(); // (objects and draws, added again when gained)
 	::eachStorage( []( pod::Graph::Storage& storage ) {
 		storage.scene = 0;
 		for ( auto& [ key, entry ] : storage.images.map ) entry.texture = 0; // (its detail kept: made again at it)
-		if ( storage.drawLayout.layout ) {
-			auto& layout = *storage.drawLayout.layout;
-			layout.meshIds.clear();
-			layout.uploaded = false; // (its arrays sent whole again)
-		}
-		storage.tickCache.uploadedValid = false;
-		storage.tickCache.jointsSettled = false;
+		storage.drawn.meshIds.clear();
 	#if !UF_ENV_DREAMCAST
 		storage.giStaticDirty = true; // (its grid sent again)
 	#endif
@@ -184,6 +191,14 @@ void uf::graph::gained() {
 		uf::graph::touch( storage );
 		storage.stale = true;
 	} );
+	// objects added again, as they were, of their meshes registered again
+	auto& storage = uf::graph::getStorage( uf::scene::getCurrentScene() );
+	::eachDrawable( [&]( uf::Object&, pod::Drawable& drawable ) { if ( !drawable.key.empty() ) drawable.mesh = graphdetail::meshIdOf( storage, drawable.key ); } );
+	uf::drawable::gained( storage.scene );
+	for ( auto* scene : uf::scene::scenes ) if ( scene ) scene->process( [&]( uf::Entity* entity ) {
+		if ( !entity->hasComponent<pod::Graph>() ) return;
+		for ( auto& node : entity->getComponent<pod::Graph>().nodes ) if ( uf::graph::hasObject( node ) && node.entity && node.entity->hasComponent<pod::Drawable>() ) node.object = node.entity->getComponent<pod::Drawable>().object;
+	} );
 	// (a swap: meshes read for the last renderer's caps read again for this one's, before what draws them is made; the static GI's grid made for graphs read under a renderer without it)
 #if !UF_ENV_DREAMCAST
 	uf::stl::vector<pod::Graph::Storage*> withoutGI;
@@ -197,16 +212,20 @@ void uf::graph::gained() {
 		if ( uf::renderer::caps().gi && std::find( withoutGI.begin(), withoutGI.end(), &uf::graph::getStorage( graph ) ) != withoutGI.end() ) uf::gi::meshChanged( graph );
 	#endif
 	} );
+	// drawn again, as they were (streamed out: drawn when streamed in)
 	::eachDrawable( []( uf::Object& entity, pod::Drawable& drawable ) {
-		if ( !drawable.lost || !drawable.graph || !drawable.source || !drawable.draws ) return;
-		const auto& mesh = *drawable.source;
-		if ( mesh.vertex.attributes.empty() || mesh.vertex.attributes.front().buffer >= mesh.buffers.size() || mesh.buffers[mesh.vertex.attributes.front().buffer].empty() ) return; // (streamed out: made when it is streamed in)
-		uf::graph::initializeGraphics( *drawable.graph, entity, *drawable.source, *drawable.draws, drawable.key );
+		if ( !drawable.drawn || !drawable.object ) return;
+		auto& storage = uf::graph::getStorage( entity );
+		auto found = storage.meshes.map.find( drawable.key );
+		if ( found == storage.meshes.map.end() ) return;
+		const auto& mesh = found->second;
+		if ( mesh.vertex.attributes.empty() || mesh.vertex.attributes.front().buffer >= mesh.buffers.size() || mesh.buffers[mesh.vertex.attributes.front().buffer].empty() ) { drawable.drawn = false; return; }
+		uf::renderer::drawMesh( storage.scene, drawable.mesh, drawable.state );
 	} );
 }
 void uf::graph::destroy( pod::Graph::Storage& storage, bool soft ) {
-	forgetPending( storage );
-	storage.drawLayout.layout.reset();
+	for ( auto& [ key, id ] : storage.drawn.meshIds ) uf::renderer::destroyMesh( id );
+	storage.drawn = {};
 	// cleanup graphic handles
 	for ( auto& pair : storage.images.map ) {
 		pair.second.data.clear();
@@ -227,13 +246,11 @@ void uf::graph::destroy( pod::Graph::Storage& storage, bool soft ) {
 	storage.skins.clear();
 	storage.animations.clear();
 	storage.atlases.clear();
-	storage.joints.clear();
-	storage.entities.clear();
 
-	// cleanup storage buffers (its renderer scene's are freed by the renderer when the frames in flight are done with them)
+	// its renderer scene's arrays and objects are freed by the renderer when the frames in flight are done with them
+	uf::drawable::forget( storage.scene );
 	uf::renderer::destroyScene( storage.scene );
 	storage.scene = 0;
-	storage.tickCache.uploadedValid = false;
 
 	uf::renderer::states::rebuild = true;
 }
@@ -261,22 +278,18 @@ uf::graph::Sound uf::graph::soundOf( pod::Graph& graph, int32_t materialID, cons
 	auto& storage = uf::graph::getStorage( graph );
 	// (what the engine's own surfaces sound like, for what no graph says: read once, as a graph's are)
 	static std::mutex mutex;
-	static pod::Graph::Made own;
+	static uf::sound::SurfaceSounds own;
 	static bool read = false;
 	static uf::stl::unordered_map<uf::stl::string, size_t> last;
 	std::lock_guard<std::mutex> lock( mutex );
 	if ( !read ) {
 		read = true;
 		uf::Serializer file;
-		if ( uf::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) {
-			ext::json::Value said;
-			said["sounds"] = (const ext::json::Value&) file;
-			uf::property::load( pod::Graph::Made::properties(), &own, said );
-		}
+		if ( uf::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) uf::property::codecOf<uf::sound::SurfaceSounds>().read( &own, file );
 	}
 	const auto surface = uf::graph::surfaceOf( graph, materialID );
-	const pod::Graph::Made::Sound* sound = NULL;
-	for ( const auto* from : { &storage.sounds, &own.sounds } ) {
+	const uf::sound::SurfaceSound* sound = NULL;
+	for ( const auto* from : { &storage.sounds, &own } ) {
 		for ( const auto& name : { surface, uf::stl::string( "default" ) } ) {
 			if ( sound ) continue;
 			const auto events = from->find( name );
@@ -307,12 +320,16 @@ pod::Material uf::graph::getMaterial( pod::Graph& graph, size_t materialID ) {
 	return found == storage.materials.map.end() ? pod::Material{} : found->second;
 }
 
-pod::Primitive uf::graph::getPrimitive( pod::Graph& graph, size_t primitiveID ) {
-	auto& storage = uf::graph::getStorage( graph );
-	if ( !(0 <= primitiveID && primitiveID < storage.flattenedPrimitives.size() ) ) return {};
-	return storage.flattenedPrimitives[primitiveID];
-}
-pod::Instance uf::graph::getInstance( pod::Graph& graph, size_t instanceID ) {
-	auto primitive = uf::graph::getPrimitive( graph, instanceID );
-	return primitive.instance;
+int32_t uf::graph::materialOf( pod::Graph::Storage& storage, const uf::Mesh& mesh, uint32_t feature ) {
+	if ( feature == (uint32_t) -1 ) return -1;
+	const auto [ viewID, triID ] = pod::BVH::unpackID( feature );
+	if ( viewID >= mesh.buffer_views.size() || mesh.buffer_views[viewID].indirectIndex < 0 ) return -1;
+	const size_t draw = (size_t) mesh.buffer_views[viewID].indirectIndex;
+	for ( auto& [ key, held ] : storage.meshes.map ) {
+		if ( &held != &mesh ) continue;
+		auto found = storage.primitives.map.find( key );
+		if ( found == storage.primitives.map.end() || draw >= found->second.size() ) return -1;
+		return (int32_t) found->second[draw].instance.materialID;
+	}
+	return -1;
 }

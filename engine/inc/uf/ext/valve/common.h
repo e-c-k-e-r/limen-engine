@@ -3,6 +3,7 @@
 #include <uf/config.h>
 #include <uf/utils/mesh/mesh.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/object/behavior.h>
 
 namespace impl {
 	// a hammer unit is an inch (the 72 unit player is 1.83 m), maps, props and models all use it
@@ -22,12 +23,19 @@ namespace impl {
 		return pod::Vector3f{ -vertex.y, vertex.z, vertex.x } * scale;
 	}
 
-	ext::json::Value processValue( const uf::stl::string& v );
+	ext::json::Value processValue( const uf::stl::string& v ); // (a VMT's value: a number where it is one)
 	uf::stl::string readString( std::ifstream& file );
 	size_t addMaterial( pod::Graph& graph, const uf::stl::string& name, int32_t& textureID );
-	void loadMaterialImages( pod::Graph& graph, pod::Graph::Storage& storage );
-	// the sounds of the surfaces its materials are (what it made: `surfaces`, material to surface: a VMT's $surfaceprop, a model's own) by event, as the
-	// game's surfaceproperties and sound scripts say them (its `sounds`: surface, event, { waves, volume, pitch }): what uf::graph::soundOf plays
+	// the map's water volumes, fogged once their liquid's material is read; `sky`: the cube map its surface reflects
+	struct Water {
+		int32_t node = -1;
+		uf::stl::vector<uf::ObjectBehavior::Medium> media;
+		uf::stl::vector<uint8_t> fogged;
+		uf::stl::string sky;
+	};
+	void loadMaterialImages( pod::Graph& graph, pod::Graph::Storage& storage, Water* water = NULL );
+	// `sound.surfaces` for its materials' surfaces (storage.surfaces: VMT $surfaceprop or the model's), per event, from the game's surfaceproperties
+	// and sound scripts (uf::graph::soundOf)
 	void describeSurfaces( pod::Graph& graph );
 	inline size_t addMaterial( pod::Graph& graph, const uf::stl::string& name ) {
 		int32_t textureID = -1;

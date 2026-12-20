@@ -346,11 +346,10 @@ namespace {
 		.setImages = ext::pvr::setImages,
 		.registerMesh = ext::pvr::registerMesh,
 		.updateMesh = ext::pvr::updateMesh,
-		.updateDraws = []( uf::renderer::MeshId, const uf::Mesh& ) {}, // (each frame reads its draws)
 		.destroyMesh = ext::pvr::destroyMesh,
 		.addDrawable = ext::pvr::addDrawable,
 		.removeDrawable = ext::pvr::removeDrawable,
-		.setVisible = ext::pvr::setVisible,
+		.updateDraws = ext::pvr::updateDraws,
 	};
 	[[maybe_unused]] const bool registered = uf::renderer::registerBackend( backend );
 }

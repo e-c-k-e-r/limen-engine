@@ -250,7 +250,7 @@ void ext::pvr::destroyMesh( uf::renderer::MeshId id ) {
 	std::lock_guard<std::mutex> lock( s.mutex );
 	s.meshes.remove( id );
 }
-uf::renderer::DrawableId ext::pvr::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId mesh, const uf::renderer::DrawState& drawState, uf::stl::vector<pod::Primitive>* ) {
+uf::renderer::DrawableId ext::pvr::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId mesh, const uf::renderer::DrawState& drawState ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( !s.meshes.get( mesh ) ) return 0;
@@ -264,11 +264,13 @@ void ext::pvr::removeDrawable( uf::renderer::DrawableId id ) {
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( s.drawables.remove( id ) ) ++s.drawn;
 }
-void ext::pvr::setVisible( uf::renderer::DrawableId id, bool visible ) {
+void ext::pvr::updateDraws( uf::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* d = s.drawables.get( id );
-	if ( d && d->visible != visible ) { d->visible = visible; ++s.drawn; }
+	if ( !d ) return;
+	d->commands.assign( commands, commands + count );
+	++s.drawn;
 }
 
 #endif

@@ -16,11 +16,6 @@
 
 using namespace graphdetail;
 
-graphdetail::Layout::~Layout() {
-	for ( auto& [ key, id ] : meshIds ) uf::renderer::destroyMesh( id );
-	meshIds.clear();
-}
-
 namespace {
 	template<typename F>
 	void dataBuffers( uf::Mesh& mesh, F&& each ) {
@@ -52,18 +47,16 @@ uf::graph::MeshState uf::graph::meshState( pod::Graph& graph, int32_t meshID ) {
 	if ( meshID < 0 || meshID >= (int32_t) graph.meshes.size() ) return MESH_RESIDENT;
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto& layout = graphdetail::layoutOf( storage );
-	auto found = layout.meshes.find( graph.meshes[meshID] );
-	return found == layout.meshes.end() ? MESH_RESIDENT : MeshState( found->second );
+	auto found = storage.drawn.residency.find( graph.meshes[meshID] );
+	return found == storage.drawn.residency.end() ? MESH_RESIDENT : MeshState( found->second );
 }
 
 bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string* why, const pod::World* world ) {
 	if ( meshID < 0 || meshID >= (int32_t) graph.meshes.size() || meshID >= (int32_t) graph.primitives.size() ) return say( why, "no such mesh" );
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto& layout = graphdetail::layoutOf( storage );
 	const auto& key = graph.meshes[meshID];
-	if ( layout.meshes.count( key ) > 0 ) return say( why, "not resident" );
+	if ( storage.drawn.residency.count( key ) > 0 ) return say( why, "not resident" );
 
 	auto meshIt = storage.meshes.map.find( key );
 	if ( meshIt == storage.meshes.map.end() ) return say( why, "no mesh" );
@@ -87,18 +80,16 @@ bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string
 		if ( 0 <= node.skin ) return say( why, "skinned" );
 		if ( node.meshBody && uf::graph::colliderOf( graph, key ).empty() ) return say( why, "mesh body" ); // (one with a collision model is made of that)
 	}
-	// hide every instance of it in any graph, not of the world or of what the grid and physics read
-	auto rows = storage.instances.map.find( graph.primitives[meshID] );
-	uint32_t last = (uint32_t) -1;
-	if ( rows != storage.instances.map.end() ) for ( auto& row : rows->second ) {
-		if ( row.objectID == last ) continue;
-		last = row.objectID;
-		if ( layout.hidden.count( row.objectID ) == 0 ) return say( why, "shown" );
-		auto entityIt = storage.entities.map.find( keyedID( row.objectID ) );
-		if ( entityIt == storage.entities.map.end() || !entityIt->second ) continue;
-		auto& entity = *entityIt->second;
+	// every object of it hidden, in any graph, none of the world or of what the grid and physics read
+	auto& drawables = uf::drawable::drawables();
+	std::lock_guard<std::mutex> drawn( *drawables.mutex );
+	for ( auto& item : drawables.items ) {
+		if ( !item.entity || !item.object ) continue;
+		auto& entity = *item.entity;
+		if ( entity.getComponent<pod::Drawable>().key != graph.primitives[meshID] ) continue;
+		if ( !uf::renderer::isHidden( item.object ) ) return say( why, "shown" );
 		if ( entity.getName() == "worldspawn" || entity.getName() == "skybox" ) return say( why, "world" );
-		if ( entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().overrides.still ) return say( why, "static" );
+		if ( entity.getComponent<pod::Drawable>().overrides.still ) return say( why, "static" );
 		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( graph, key ).empty() ) return say( why, "mesh body" );
 	}
 	// a body that has it for a collider, whatever made it: what the step reads triangles from
@@ -113,29 +104,22 @@ bool uf::graph::evictMesh( pod::Graph& graph, int32_t meshID ) {
 	if ( !uf::graph::canEvictMesh( graph, meshID ) ) return false;
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto& layout = graphdetail::layoutOf( storage );
 	const auto& key = graph.meshes[meshID];
 	auto& mesh = storage.meshes.map[key];
 
-	// its drawables are let go (the renderer keeps them until the frames that may use them are done), and its renderer mesh with them: made again when it is asked for
-	size_t graphics = 0;
-	auto rows = storage.instances.map.find( graph.primitives[meshID] );
-	if ( rows != storage.instances.map.end() ) for ( auto& row : rows->second ) {
-		auto entityIt = storage.entities.map.find( keyedID( row.objectID ) );
-		if ( entityIt == storage.entities.map.end() || !entityIt->second || !entityIt->second->hasComponent<pod::Drawable>() ) continue;
-		auto& drawable = entityIt->second->getComponent<pod::Drawable>();
-		if ( !drawable.id ) continue;
-		uf::renderer::removeDrawable( drawable.id );
-		drawable = {};
-		++graphics;
+	// not drawn until asked for (its graphics freed when the frames that may use them are done); its objects keep their rows
+	if ( auto id = storage.drawn.meshIds.find( key ); id != storage.drawn.meshIds.end() ) uf::renderer::undrawMesh( id->second );
+	{
+		auto& drawables = uf::drawable::drawables();
+		std::lock_guard<std::mutex> drawn( *drawables.mutex );
+		for ( auto& item : drawables.items ) if ( item.entity && item.entity->getComponent<pod::Drawable>().key == graph.primitives[meshID] ) item.entity->getComponent<pod::Drawable>().drawn = false;
 	}
-	if ( auto id = layout.meshIds.find( key ); id != layout.meshIds.end() ) { uf::renderer::destroyMesh( id->second ); layout.meshIds.erase( id ); }
 	dataBuffers( mesh, [&]( size_t buffer ) { mesh.buffers[buffer].clear(); mesh.buffers[buffer].shrink_to_fit(); } );
 	mesh.updateDescriptor();
 
-	layout.meshes[key] = MESH_EVICTED;
+	storage.drawn.residency[key] = MESH_EVICTED;
 	uf::graph::touch( storage, graph.primitives[meshID] );
-	if ( graphics > 0 ) uf::renderer::states::rebuild = true;
+	uf::renderer::states::rebuild = true;
 	return true;
 }
 
@@ -143,9 +127,8 @@ bool uf::graph::requestMesh( pod::Graph& graph, int32_t meshID ) {
 	if ( meshID < 0 || meshID >= (int32_t) graph.meshes.size() ) return false;
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto& layout = graphdetail::layoutOf( storage );
-	auto found = layout.meshes.find( graph.meshes[meshID] );
-	if ( found == layout.meshes.end() ) return false;
+	auto found = storage.drawn.residency.find( graph.meshes[meshID] );
+	if ( found == storage.drawn.residency.end() ) return false;
 	if ( found->second == MESH_EVICTED ) found->second = MESH_LOADING;
 	storage.stale = true;
 	return true;
@@ -154,9 +137,8 @@ bool uf::graph::requestMesh( pod::Graph& graph, int32_t meshID ) {
 size_t uf::graph::evictedBytes( pod::Graph& graph ) {
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto& layout = graphdetail::layoutOf( storage );
 	size_t bytes = 0;
-	for ( auto& pair : layout.meshes ) {
+	for ( auto& pair : storage.drawn.residency ) {
 		auto meshIt = storage.meshes.map.find( pair.first );
 		auto streamIt = graph.streams.meshes.find( pair.first );
 		if ( meshIt == storage.meshes.map.end() || streamIt == graph.streams.meshes.end() ) continue;
@@ -167,7 +149,7 @@ size_t uf::graph::evictedBytes( pod::Graph& graph ) {
 
 size_t uf::graph::evictedMeshes( pod::Graph::Storage& storage ) {
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	return graphdetail::layoutOf( storage ).meshes.size();
+	return storage.drawn.residency.size();
 }
 uf::graph::TextureSlots uf::graph::textureSlots( pod::Graph::Storage& storage ) {
 	TextureSlots slots;
@@ -195,7 +177,7 @@ uf::stl::string uf::graph::imageOf( pod::Graph::Storage& storage, const TextureS
 size_t uf::graph::loadingMeshes( pod::Graph::Storage& storage ) {
 	std::lock_guard<std::mutex> lock( *storage.mutex );
 	size_t n = 0;
-	for ( auto& pair : graphdetail::layoutOf( storage ).meshes ) n += pair.second == MESH_LOADING;
+	for ( auto& pair : storage.drawn.residency ) n += pair.second == MESH_LOADING;
 	return n;
 }
 
@@ -203,11 +185,15 @@ void graphdetail::meshArrived( pod::Graph& graph, int32_t meshID ) {
 	if ( meshID < 0 || meshID >= (int32_t) graph.meshes.size() || meshID >= (int32_t) graph.primitives.size() ) return;
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto& layout = graphdetail::layoutOf( storage );
-	layout.meshes.erase( graph.meshes[meshID] );
-	auto rows = storage.instances.map.find( graph.primitives[meshID] );
-	if ( rows != storage.instances.map.end() && !layout.wanted.empty() ) for ( auto& row : rows->second ) {
-		if ( layout.wanted.erase( row.objectID ) > 0 ) layout.hidden.erase( row.objectID );
+	storage.drawn.residency.erase( graph.meshes[meshID] );
+	// shown, the ones asked to be while it was away
+	if ( !storage.drawn.wanted.empty() ) {
+		auto& drawables = uf::drawable::drawables();
+		std::lock_guard<std::mutex> drawn( *drawables.mutex );
+		for ( auto& item : drawables.items ) {
+			if ( !item.entity || item.entity->getComponent<pod::Drawable>().key != graph.primitives[meshID] ) continue;
+			if ( storage.drawn.wanted.erase( item.object ) > 0 ) uf::renderer::setHidden( item.object, false );
+		}
 	}
 	uf::graph::touch( storage, graph.primitives[meshID] );
 }

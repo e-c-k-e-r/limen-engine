@@ -393,7 +393,7 @@ uf::stl::string uf::description::idOf( const pod::Graph& graph, int32_t index ) 
 	return placer + "/" + key;
 }
 uf::stl::string uf::description::idOf( uf::Entity& entity ) {
-	// a graph's node: its graph's, then its node's
+	// a graph's node: its graph's, then its node's (by its description's ID)
 	if ( entity.hasParent() ) {
 		pod::Graph* graph = nullptr;
 		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &graph ); node && graph ) return idOf( *graph, (int32_t) ( node - graph->nodes.data() ) );

@@ -37,8 +37,15 @@ uf::stl::string uf::graph::idOf( const pod::Graph& graph, int32_t index ) {
 }
 int32_t uf::graph::nodeOf( const pod::Graph& graph, const uf::stl::string& id ) {
 	if ( id.empty() ) return -1;
-	for ( size_t i = 0; i < graph.nodes.size(); ++i ) if ( uf::graph::idOf( graph, (int32_t) i ) == id ) return (int32_t) i;
-	return -1;
+	const auto scan = [&]() -> int32_t {
+		for ( size_t i = 0; i < graph.nodes.size(); ++i ) if ( uf::graph::idOf( graph, (int32_t) i ) == id ) return (int32_t) i;
+		return -1;
+	};
+	if ( graph.nodeIds.empty() ) return scan(); // (not described: a graph made in code)
+	const auto key = uf::description::Id::of( id );
+	const auto found = key.valid() ? graph.nodeIds.find( key.key() ) : graph.nodeIds.end();
+	if ( found == graph.nodeIds.end() ) return -1;
+	return uf::graph::idOf( graph, found->second ) == id ? found->second : scan(); // (moved since it was described)
 }
 
 uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::deltasOf( const pod::Graph& graph, int32_t index ) {
@@ -139,8 +146,5 @@ const uf::property::Table& pod::Graph::Importer::Image::properties() {
 }
 
 void uf::graph::describeWorld( pod::Graph& graph, pod::Node& node ) {
-	auto& physics = uf::graph::saidOf( graph, node )["physics"];
-	physics = ext::json::object();
-	physics["type"] = "mesh";
-	physics["mass"] = 0;
+	uf::graph::builderOf( graph, node ).set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.mass", 0.0f );
 }

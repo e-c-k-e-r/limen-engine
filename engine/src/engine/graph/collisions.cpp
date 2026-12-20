@@ -62,8 +62,8 @@ namespace {
 		for ( uf::Object* at = body.object; at; at = ::parentOf( *at ) ) {
 			if ( !at->hasComponent<pod::Graph>() ) continue;
 			auto& graph = at->getComponent<pod::Graph>();
-			const pod::Node* node = NULL;
-			for ( const auto& n : graph.nodes ) if ( n.entity == body.object ) { node = &n; break; }
+			const int32_t index = uf::graph::nodeIn( graph, *body.object );
+			const pod::Node* node = index >= 0 ? &graph.nodes[index] : NULL;
 			if ( !node && at != body.object ) return held;
 			held.graph = &graph;
 			held.material = node ? ::materialOfMesh( graph, node->mesh ) : -1;
@@ -72,14 +72,10 @@ namespace {
 		}
 		return held;
 	}
-	// a mesh's triangle's material (its draw's), -1 for none
+	// a mesh's triangle's material, -1 for none
 	int32_t materialOfFeature( const pod::PhysicsBody& body, uint32_t feature, pod::Graph& graph ) {
-		if ( body.collider.type != pod::ShapeType::MESH || feature == (uint32_t) -1 || !body.collider.mesh.mesh ) return -1;
-		const auto& mesh = *body.collider.mesh.mesh;
-		const auto [ viewID, triID ] = pod::BVH::unpackID( feature );
-		if ( viewID >= mesh.buffer_views.size() || mesh.buffer_views[viewID].indirectIndex < 0 ) return -1;
-		const auto& command = uf::mesh::fetchDrawCommand( mesh, mesh.buffer_views[viewID] );
-		return (int32_t) uf::graph::getInstance( graph, command.instanceID ).materialID;
+		if ( body.collider.type != pod::ShapeType::MESH || !body.collider.mesh.mesh ) return -1;
+		return uf::graph::materialOf( uf::graph::getStorage( graph ), *body.collider.mesh.mesh, feature );
 	}
 
 	// a sound of the body's entity, at it: one at a time under `key` when it is `unique` (a scrape: looped when its wave says it loops), none when its file is not there

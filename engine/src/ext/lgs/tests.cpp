@@ -238,9 +238,8 @@ TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
 	ctx.linkFlavorNames[5] = "Contains";
 	ctx.linkFlavorNames[9] = "PlayerFactory";
 	for ( int32_t objectID : { 11, 12, 13 } ) {
-		auto& node = graph.nodes.emplace_back();
-		node.name = FMT_FORMAT( "object #{}", objectID );
-		uf::graph::saidOf( graph, node )["dark"]["id"] = objectID;
+		ctx.nodeObjects[graph.nodes.size()].id = objectID;
+		graph.nodes.emplace_back().name = FMT_FORMAT( "object #{}", objectID );
 	}
 	graph.nodes[1].name = "Starting Point";
 	graph.nodes[2].name = "Second Start";
@@ -249,9 +248,9 @@ TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
 	ctx.links.push_back( { 11, 12, 5 } ); // not a start
 	impl::processLinks( graph, ctx );
 	EXPECT_TRUE( graph.nodes[1].name == "info_player_start" );
-	EXPECT_TRUE( uf::graph::saidOf( graph, graph.nodes[1] )["dark"]["startingPoint"].as<uf::stl::string>("") == "Starting Point" ); // what it was called is kept
+	EXPECT_TRUE( ctx.nodeObjects[1].startingPoint == "Starting Point" ); // what it was called is kept
 	EXPECT_TRUE( graph.nodes[0].name == "object #11" && graph.nodes[2].name == "Second Start" );
-	EXPECT_TRUE( uf::graph::saidOf( graph, graph.nodes[0] )["dark"]["connections"].size() == 1 );
+	EXPECT_TRUE( ctx.nodeObjects[0].links.size() == 1 );
 })
 
 TEST(Lgs_EveryMissionHasAStartingPointWithAPosition, {
@@ -410,25 +409,26 @@ TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( graph, ctx );
 	EXPECT_EQ( graph.nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
-	pod::Node* five = nullptr; pod::Node* eight = nullptr;
-	for ( auto& node : graph.nodes ) { const auto id = uf::graph::saidOf( graph, node )["dark"]["id"].as<int32_t>( -1 ); if ( id == 5 ) five = &node; if ( id == 8 ) eight = &node; }
-	EXPECT_TRUE( five && eight );
-	if ( !five || !eight ) return;
-	auto& fiveSaid = uf::graph::saidOf( graph, *five );
-	auto& eightSaid = uf::graph::saidOf( graph, *eight );
-	EXPECT_EQ( five->name, uf::stl::string( "Message Trap" ) );
-	EXPECT_EQ( fiveSaid["dark"]["archetype"].as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
-	EXPECT_EQ( fiveSaid["dark"]["scripts"].size(), (size_t) 3 );
-	EXPECT_EQ( fiveSaid["dark"]["sound"]["schema"].as<uf::stl::string>( "" ), uf::stl::string( "quiet" ) );
-	EXPECT_EQ( eight->name, uf::stl::string( "Mine Trap" ) ); // (its own)
-	EXPECT_EQ( eightSaid["dark"]["archetype"].as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) ); // (its class)
-	ext::lgs::describeClass( graph, *five );
-	EXPECT_EQ( fiveSaid["io"]["kind"].as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
-	EXPECT_FALSE( fiveSaid["io"].contains( "name" ) ); // (none of its own)
-	EXPECT_TRUE( fiveSaid.contains( "relay" ) && fiveSaid.contains( "textMessage" ) ); // (RelayTrap; trapmessage and TrapMessage are one)
-	ext::lgs::describeClass( graph, *eight );
-	EXPECT_EQ( eightSaid["io"]["name"].as<uf::stl::string>( "" ), uf::stl::string( "Mine Trap" ) );
-	EXPECT_EQ( eightSaid["io"]["kind"].as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
+	int32_t five = -1, eight = -1;
+	for ( auto& [ index, object ] : ctx.nodeObjects ) { if ( object.id == 5 ) five = (int32_t) index; if ( object.id == 8 ) eight = (int32_t) index; }
+	EXPECT_TRUE( five >= 0 && eight >= 0 );
+	if ( five < 0 || eight < 0 ) return;
+	const auto& fiveObject = ctx.nodeObjects[five];
+	const auto& eightObject = ctx.nodeObjects[eight];
+	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( graph, graph.nodes[node] ).description().values, name ); };
+	EXPECT_EQ( graph.nodes[five].name, uf::stl::string( "Message Trap" ) );
+	EXPECT_EQ( fiveObject.archetype, uf::stl::string( "Message Trap" ) );
+	EXPECT_EQ( fiveObject.scripts.size(), (size_t) 3 );
+	EXPECT_EQ( fiveObject.sound, uf::stl::string( "quiet" ) );
+	EXPECT_EQ( graph.nodes[eight].name, uf::stl::string( "Mine Trap" ) ); // (its own)
+	EXPECT_EQ( eightObject.archetype, uf::stl::string( "Message Trap" ) ); // (its class)
+	ext::lgs::describeClass( graph, graph.nodes[five], fiveObject );
+	EXPECT_EQ( key( five, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
+	EXPECT_TRUE( key( five, "io.name" ).is_null() ); // (none of its own)
+	EXPECT_TRUE( !key( five, "relay.forward" ).is_null() && !key( five, "textMessage.text" ).is_null() ); // (RelayTrap; trapmessage and TrapMessage are one)
+	ext::lgs::describeClass( graph, graph.nodes[eight], eightObject );
+	EXPECT_EQ( key( eight, "io.name" ).as<uf::stl::string>( "" ), uf::stl::string( "Mine Trap" ) );
+	EXPECT_EQ( key( eight, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
 })
 // a mission read without its game: its links to archetypes are there, what they say is not: its own scripts, no archetype's name, a node all the same
 TEST(Lgs_AMissionWithoutItsGameStillReads, {
@@ -493,169 +493,234 @@ TEST(Lgs_Medsci1sObjectsHaveTheirDonorsInOrder, {
 })
 // a Dark object as the engine's classes, from what its importer read: doors, button scripts, the default frob, and its signals (`test DarkClass`)
 #include <uf/ext/lgs/mis.h>
+#include <uf/engine/instantiator/instantiator.h>
+#include <algorithm>
 #include <cmath>
 namespace {
-	// a Dark object as its importer reads it: a node of a graph of its own, its keys what its importer says of it
+	const ext::json::Value& at( const ext::json::Value& json, const char* key ) { static const ext::json::Value none; return json.is_object() && json.contains( key ) ? json[key] : none; }
+	// a Dark object as its importer reads it, written as the chunks' keys (`id`, `scripts`, `door`, `connections`, ...)
+	ext::lgs::DarkObject darkOf( const char* text ) {
+		ext::json::Value json;
+		ext::json::decode( json, uf::stl::string( text ) );
+		ext::lgs::DarkObject dark;
+		dark.id = ::at( json, "id" ).as<int32_t>( -1 );
+		dark.room = ::at( json, "is_room" ).as<bool>( false );
+		dark.name = ::at( json, "name" ).as<uf::stl::string>( "" );
+		dark.archetype = ::at( json, "archetype" ).as<uf::stl::string>( "Unknown" );
+		dark.tags = ::at( json, "class_tags" ).as<uf::stl::string>( "" );
+		dark.sound = ::at( ::at( json, "sound" ), "schema" ).as<uf::stl::string>( "" );
+		ext::json::forEach( ::at( json, "scripts" ), [&]( const ext::json::Value& script ) { dark.scripts.emplace_back( script.as<uf::stl::string>( "" ) ); } );
+		if ( const auto& door = ::at( json, "door" ); door.is_object() ) {
+			auto& made = dark.door.emplace();
+			made.rotating = ::at( door, "is_rotating" ).as<bool>( false );
+			made.closed = ::at( door, "closed" ).as<float>( 0.0f );
+			made.open = ::at( door, "open" ).as<float>( made.rotating ? 90.0f : 0.0f );
+			made.speed = ::at( door, "speed" ).as<float>( 2.0f );
+			made.axis = ::at( door, "axis" ).as<int32_t>( 2 );
+			made.status = ::at( door, "status" ).as<int32_t>( 0 );
+		}
+		if ( const auto& ambient = ::at( json, "ambient" ); ambient.is_object() ) {
+			auto& made = dark.ambient.emplace();
+			made.schema = ::at( ambient, "schema" ).as<uf::stl::string>( "" );
+			made.volume = ::at( ambient, "volume" ).as<float>( 0.0f );
+			made.radius = ::at( ambient, "radius" ).as<float>( 0.0f );
+			made.flags = ::at( ambient, "flags" ).as<int32_t>( 0 );
+		}
+		dark.message = ::at( json, "message" ).as<uf::stl::string>( "" );
+		if ( ::at( json, "locked" ).is_boolean() ) dark.locked = ::at( json, "locked" ).as<bool>( false );
+		dark.delay = ::at( json, "delay_time" ).as<float>( 0.0f );
+		dark.questName = ::at( json, "qb_name" ).as<uf::stl::string>( "" );
+		dark.questValue = ::at( json, "qb_value" ).as<int32_t>( 1 );
+		dark.tripFlags = ::at( json, "trip_flags" ).as<int32_t>( 0 );
+		if ( ::at( json, "room_grav" ).is_number() ) dark.roomGrav = ::at( json, "room_grav" ).as<int32_t>( 0 );
+		if ( ::at( json, "moving_terrain" ).is_object() ) dark.movingTerrain = ::at( ::at( json, "moving_terrain" ), "active" ).as<bool>( false );
+		dark.ai = ::at( json, "ai" ).as<uf::stl::string>( "" );
+		dark.frob = ::at( ::at( json, "frob" ), "world" ).as<int32_t>( 0 );
+		const auto linksOf = [&]( const char* key, const char* id, uf::stl::vector<ext::lgs::DarkObject::Link>& out ) {
+			ext::json::forEach( ::at( json, key ), [&]( const ext::json::Value& from ) {
+				auto& link = out.emplace_back();
+				link.flavor = ::at( from, "flavor" ).as<uf::stl::string>( "" );
+				link.node = ::at( from, "target_node" ).as<uf::stl::string>( "" );
+				if ( ::at( from, id ).is_number() ) link.object = ::at( from, id ).as<int32_t>( 0 );
+				link.speed = ::at( from, "speed" ).as<float>( 0.0f );
+				link.pause = ::at( from, "pause" ).as<float>( 0.0f );
+				link.limit = ::at( from, "limit" ).as<bool>( true );
+			} );
+		};
+		linksOf( "connections", "target_id", dark.links );
+		linksOf( "incoming_connections", "source_id", dark.from );
+		return dark;
+	}
+	const pod::Behavior* behaviorNamed( const char* name ) {
+		auto it = uf::instantiator::behaviors->find( name );
+		return it == uf::instantiator::behaviors->end() ? nullptr : &it->second;
+	}
+	// a Dark object's node, a graph of its own: what its importer read of it, and its description
 	struct Object {
 		pod::Graph graph;
+		ext::lgs::DarkObject dark;
 		Object() { graph.nodes.emplace_back(); }
 		pod::Node& node() { return graph.nodes.front(); }
-		ext::json::Value& said() { return uf::graph::saidOf( graph, node() ); }
+		uf::description::Builder& builder() { return uf::graph::builderOf( graph, node() ); }
+		// a value of its description (null: none)
+		ext::json::Value key( const char* name ) { return uf::description::json( builder().description().values, name ); }
+		// any value under a prefix (`mover`)
+		bool has( const char* prefix ) {
+			const uf::stl::string under = uf::stl::string( prefix ) + ".";
+			for ( const auto& value : uf::description::valuesOf( builder().description().values ) ) for ( const auto* path : uf::description::paths( value.hash ) ) if ( path->property->name.rfind( under, 0 ) == 0 ) return true;
+			return false;
+		}
+		const uf::stl::vector<const pod::Behavior*>& behaviors() { return builder().description().behaviors; }
 	};
-	Object object( const char* dark ) { Object o; ext::json::decode( o.said()["dark"], uf::stl::string( dark ) ); return o; }
-	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.graph, o.node() ); }
+	Object object( const char* dark ) { Object o; o.dark = ::darkOf( dark ); return o; }
+	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.graph, o.node(), o.dark ); }
 	bool lists( Object& node, const char* behavior ) {
-		if ( !node.said().contains( "behaviors" ) ) return false;
-		const auto& list = node.said()["behaviors"];
-		for ( size_t i = 0; i < list.size(); ++i ) if ( list[i].as<uf::stl::string>( "" ) == behavior ) return true;
-		return false;
+		const auto* named = ::behaviorNamed( behavior );
+		return named && std::find( node.behaviors().begin(), node.behaviors().end(), named ) != node.behaviors().end();
 	}
+	bool listsAt( Object& node, size_t index, const char* behavior ) { return index < node.behaviors().size() && node.behaviors()[index] == ::behaviorNamed( behavior ); }
 }
 TEST(DarkClass_ADoorIsAMoverItsLinksToldBySignals, {
 	auto node = object( R"({ "id": 605, "scripts": [ "StdDoor" ], "class_tags": "DoorType Metal", "locked": true, "door": { "is_rotating": true, "closed": 0, "open": -90, "speed": 1.5707963, "axis": 2, "status": 1 } })" );
 	EXPECT_TRUE( ::describeClass( node ) );
-	const auto& mover = node.said()["mover"];
 	EXPECT_TRUE( lists( node, "MoverBehavior" ) && lists( node, "AudioEmitterBehavior" ) );
-	EXPECT_EQ( mover["mode"].as<uf::stl::string>( "" ), uf::stl::string( "rotate" ) );
-	EXPECT_NEAR( uf::vector::decode( mover["axis"], pod::Vector3f{} ).y, 1.0f, 1.0e-6f );
-	EXPECT_NEAR( mover["angle"].as<float>( 0.0f ), -90.0f, 0.0f );
-	EXPECT_NEAR( mover["turnSpeed"].as<float>( 0.0f ), 90.0f, 1.0e-3f ); // (its radians a second)
-	EXPECT_NEAR( mover["position"].as<float>( 0.0f ), 1.0f, 0.0f ); // (status 1: open)
-	EXPECT_TRUE( mover["use"].as<bool>( false ) ); // (StdDoor: a frob toggles it)
-	EXPECT_TRUE( mover["locked"].as<bool>( false ) );
-	EXPECT_EQ( mover["sounds"]["opening"].as<uf::stl::string>( "" ), uf::stl::string( "tags:DoorType Metal, Event StateChange, OpenState {state}, OldOpenState {old}" ) );
-	const auto& signals = node.said()["io"]["signals"];
+	EXPECT_EQ( node.key( "mover.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "rotate" ) );
+	EXPECT_NEAR( uf::vector::decode( node.key( "mover.axis" ), pod::Vector3f{} ).y, 1.0f, 1.0e-6f );
+	EXPECT_NEAR( node.key( "mover.angle" ).as<float>( 0.0f ), -90.0f, 0.0f );
+	EXPECT_NEAR( node.key( "mover.turnSpeed" ).as<float>( 0.0f ), 90.0f, 1.0e-3f ); // (its radians a second)
+	EXPECT_NEAR( node.key( "mover.position" ).as<float>( 0.0f ), 1.0f, 0.0f ); // (status 1: open)
+	EXPECT_TRUE( node.key( "mover.use" ).as<bool>( false ) ); // (StdDoor: a frob toggles it)
+	EXPECT_TRUE( node.key( "mover.locked" ).as<bool>( false ) );
+	EXPECT_EQ( node.key( "mover.sounds.opening" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:DoorType Metal, Event StateChange, OpenState {state}, OldOpenState {old}" ) );
+	const auto signals = node.key( "io.signals" );
 	EXPECT_EQ( signals.size(), (size_t) 2 );
 	EXPECT_EQ( signals[0].as<uf::stl::string>( "" ), uf::stl::string( "SwitchLink" ) );
 	EXPECT_FALSE( ::describeClass( node ) ); // (once)
 	// one that slides: its distance, the way it opens
 	auto slider = object( R"({ "id": 7, "door": { "is_rotating": false, "closed": 0, "open": -2, "speed": 1, "axis": 0, "status": 0 } })" );
 	EXPECT_TRUE( ::describeClass( slider ) );
-	EXPECT_NEAR( uf::vector::decode( slider.said()["mover"]["direction"], pod::Vector3f{} ).x, -1.0f, 1.0e-6f );
-	EXPECT_NEAR( slider.said()["mover"]["distance"].as<float>( 0.0f ), 2.0f, 0.0f );
-	EXPECT_FALSE( slider.said()["mover"]["use"].as<bool>( true ) ); // (no StdDoor)
-	EXPECT_EQ( slider.said()["mover"]["sounds"]["closed"].as<uf::stl::string>( "" ), uf::stl::string( "tags:Event StateChange, OpenState {state}, OldOpenState {old}" ) );
+	EXPECT_NEAR( uf::vector::decode( slider.key( "mover.direction" ), pod::Vector3f{} ).x, -1.0f, 1.0e-6f );
+	EXPECT_NEAR( slider.key( "mover.distance" ).as<float>( 0.0f ), 2.0f, 0.0f );
+	EXPECT_FALSE( slider.key( "mover.use" ).as<bool>( true ) ); // (no StdDoor)
+	EXPECT_EQ( slider.key( "mover.sounds.closed" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Event StateChange, OpenState {state}, OldOpenState {old}" ) );
 })
 TEST(DarkClass_ButtonScriptsAndTheDefaultFrobAreButtons, {
 	auto momentary = object( R"({ "id": 1, "scripts": [ "basebutton" ], "class_tags": "Button Panel", "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( momentary ) );
-	EXPECT_EQ( momentary.said()["button"]["mode"].as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
-	EXPECT_TRUE( momentary.said()["button"]["use"].as<bool>( false ) );
-	EXPECT_EQ( momentary.said()["button"]["sounds"]["press"].as<uf::stl::string>( "" ), uf::stl::string( "tags:Button Panel, Event Activate" ) );
+	EXPECT_EQ( momentary.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
+	EXPECT_TRUE( momentary.key( "button.use" ).as<bool>( false ) );
+	EXPECT_EQ( momentary.key( "button.sounds.press" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Button Panel, Event Activate" ) );
 	EXPECT_FALSE( lists( momentary, "MoverBehavior" ) );
 	auto toggle = object( R"({ "id": 2, "scripts": [ "TrapTweq" ], "frob": { "world": 0 } })" );
 	EXPECT_TRUE( ::describeClass( toggle ) );
-	EXPECT_EQ( toggle.said()["button"]["mode"].as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) );
-	EXPECT_FALSE( toggle.said()["button"]["use"].as<bool>( true ) ); // (its frob runs no script)
+	EXPECT_EQ( toggle.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) );
+	EXPECT_FALSE( toggle.key( "button.use" ).as<bool>( true ) ); // (its frob runs no script)
 	auto card = object( R"({ "id": 3, "scripts": [ "TweqLockedButton" ], "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( card ) );
-	EXPECT_TRUE( card.said()["button"]["locked"].as<bool>( false ) ); // (no Locked said: a card's)
-	EXPECT_EQ( card.said()["button"]["sounds"]["locked"].as<uf::stl::string>( "" ), uf::stl::string( "schema:cardfail" ) );
+	EXPECT_TRUE( card.key( "button.locked" ).as<bool>( false ) ); // (no Locked: a card's)
+	EXPECT_EQ( card.key( "button.sounds.locked" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:cardfail" ) );
 	auto frob = object( R"({ "id": 4, "scripts": [ "TrapSpawn" ], "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( frob ) );
-	EXPECT_EQ( frob.said()["button"]["sounds"]["press"].as<uf::stl::string>( "" ), uf::stl::string( "tags:Event StateChange" ) );
+	EXPECT_EQ( frob.key( "button.sounds.press" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Event StateChange" ) );
 	auto light = object( R"({ "id": 5, "scripts": [ "BaseLight" ], "frob": { "world": 2 } })" ); // (its script takes its frob)
 	EXPECT_TRUE( ::describeClass( light ) ); // (its signals)
-	EXPECT_FALSE( light.said().contains( "button" ) );
+	EXPECT_FALSE( light.has( "button" ) );
 	auto room = object( R"({ "id": 620, "is_room": true })" );
 	EXPECT_FALSE( ::describeClass( room ) );
-	EXPECT_FALSE( room.said().contains( "io" ) );
+	EXPECT_FALSE( room.has( "io" ) );
 })
 // the relay traps are one Relay of what they say (forwarding, at once again), a quest bit's scripts a QuestBit of its QBName and QBVal (`test DarkClass`)
 TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 	auto delay = object( R"({ "id": 1189, "scripts": [ "trapdelay", "TrapInverter" ], "delay_time": 2.5 })" );
 	EXPECT_TRUE( ::describeClass( delay ) );
-	const auto& relay = delay.said()["relay"];
 	EXPECT_TRUE( lists( delay, "RelayBehavior" ) );
-	EXPECT_NEAR( relay["delay"].as<float>( 0.0f ), 2.5f, 0.0f );
-	EXPECT_TRUE( relay["invert"].as<bool>( false ) );
-	EXPECT_TRUE( relay["forward"].as<bool>( false ) );
-	EXPECT_EQ( relay["refire"].as<uf::stl::string>( "" ), uf::stl::string( "fast" ) );
-	EXPECT_FALSE( relay.contains( "once" ) );
+	EXPECT_NEAR( delay.key( "relay.delay" ).as<float>( 0.0f ), 2.5f, 0.0f );
+	EXPECT_TRUE( delay.key( "relay.invert" ).as<bool>( false ) );
+	EXPECT_TRUE( delay.key( "relay.forward" ).as<bool>( false ) );
+	EXPECT_EQ( delay.key( "relay.refire" ).as<uf::stl::string>( "" ), uf::stl::string( "fast" ) );
+	EXPECT_TRUE( delay.key( "relay.once" ).is_null() );
 	EXPECT_FALSE( ::describeClass( delay ) ); // (once)
 	auto plain = object( R"({ "id": 2, "scripts": [ "TrapDelay" ] })" );
 	::describeClass( plain );
-	EXPECT_NEAR( plain.said()["relay"]["delay"].as<float>( -1.0f ), 0.0f, 0.0f ); // (no DelayTime: none)
+	EXPECT_NEAR( plain.key( "relay.delay" ).as<float>( -1.0f ), 0.0f, 0.0f ); // (no DelayTime: none)
 	auto once = object( R"({ "id": 3, "scripts": [ "OnceRouter" ] })" );
 	::describeClass( once );
-	EXPECT_TRUE( once.said()["relay"]["once"].as<bool>( false ) );
+	EXPECT_TRUE( once.key( "relay.once" ).as<bool>( false ) );
 	auto all = object( R"({ "id": 4, "scripts": [ "RequireAllTrap" ] })" );
 	::describeClass( all );
-	EXPECT_EQ( all.said()["relay"]["require"].as<uf::stl::string>( "" ), uf::stl::string( "all" ) );
+	EXPECT_EQ( all.key( "relay.require" ).as<uf::stl::string>( "" ), uf::stl::string( "all" ) );
 	auto filter = object( R"({ "id": 5, "scripts": [ "TrapQBNegFilter" ], "qb_name": "CorePower" })" );
 	::describeClass( filter );
-	EXPECT_EQ( filter.said()["relay"]["require"].as<uf::stl::string>( "" ), uf::stl::string( "notQuest" ) );
-	EXPECT_EQ( filter.said()["relay"]["quest"].as<uf::stl::string>( "" ), uf::stl::string( "CorePower" ) );
+	EXPECT_EQ( filter.key( "relay.require" ).as<uf::stl::string>( "" ), uf::stl::string( "notQuest" ) );
+	EXPECT_EQ( filter.key( "relay.quest" ).as<uf::stl::string>( "" ), uf::stl::string( "CorePower" ) );
 	EXPECT_FALSE( lists( filter, "QuestBitBehavior" ) );
 	// TrapQBSet: a QuestBit (set before it passes on) and a Relay
 	auto set = object( R"({ "id": 6, "scripts": [ "TrapQBSet" ], "qb_name": "note_2_3", "qb_value": 2 })" );
 	EXPECT_TRUE( ::describeClass( set ) );
 	EXPECT_TRUE( lists( set, "QuestBitBehavior" ) && lists( set, "RelayBehavior" ) );
-	EXPECT_EQ( set.said()["quest"]["name"].as<uf::stl::string>( "" ), uf::stl::string( "note_2_3" ) );
-	EXPECT_EQ( set.said()["quest"]["value"].as<int>( 0 ), 2 );
-	EXPECT_FALSE( set.said()["quest"]["use"].as<bool>( true ) );
-	EXPECT_EQ( set.said()["behaviors"][0].as<uf::stl::string>( "" ), uf::stl::string( "QuestBitBehavior" ) );
+	EXPECT_EQ( set.key( "quest.name" ).as<uf::stl::string>( "" ), uf::stl::string( "note_2_3" ) );
+	EXPECT_EQ( set.key( "quest.value" ).as<int>( 0 ), 2 );
+	EXPECT_FALSE( set.key( "quest.use" ).as<bool>( true ) );
+	EXPECT_TRUE( listsAt( set, 0, "QuestBitBehavior" ) );
 	// FrobQB: a Button and a QuestBit a frob sets
 	auto frob = object( R"({ "id": 7, "scripts": [ "FrobQB" ], "qb_name": "wattsy", "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( frob ) );
 	EXPECT_TRUE( lists( frob, "QuestBitBehavior" ) && lists( frob, "ButtonBehavior" ) );
 	EXPECT_FALSE( lists( frob, "RelayBehavior" ) );
-	EXPECT_TRUE( frob.said()["quest"]["use"].as<bool>( false ) );
-	EXPECT_EQ( frob.said()["quest"]["value"].as<int>( 0 ), 1 ); // (no QBVal: 1)
-	EXPECT_EQ( frob.said()["button"]["mode"].as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
-	// one exported with a Button before its relay was said: the relay is added, the Button left as it is
+	EXPECT_TRUE( frob.key( "quest.use" ).as<bool>( false ) );
+	EXPECT_EQ( frob.key( "quest.value" ).as<int>( 0 ), 1 ); // (no QBVal: 1)
+	EXPECT_EQ( frob.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
+	// one with a Button set before its relay: the relay is added, the Button left as it is
 	auto button = object( R"({ "id": 8, "scripts": [ "ElevatorButton" ], "frob": { "world": 2 } })" );
-	button.said()["button"]["mode"] = "toggle";
-	button.said()["behaviors"].emplace_back( "ButtonBehavior" );
+	button.builder().set( "button.mode", "toggle" ).behavior( "ButtonBehavior" );
 	EXPECT_TRUE( ::describeClass( button ) );
 	EXPECT_TRUE( lists( button, "RelayBehavior" ) );
-	EXPECT_EQ( button.said()["button"]["mode"].as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) );
-	EXPECT_EQ( button.said()["behaviors"].size(), (size_t) 2 );
+	EXPECT_EQ( button.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) );
+	EXPECT_EQ( button.behaviors().size(), (size_t) 2 );
 })
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
 TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	const auto tripwire = []( int flags, const char* scripts = "[ \"TrapNewTripwire\" ]" ) {
 		auto node = object( FMT_FORMAT( R"({{ "id": 435, "scripts": {}, "trip_flags": {} }})", scripts, flags ).c_str() );
-		node.said()["physics"]["category"] = "trigger";
+		node.dark.trigger = true; // (its body an edge trigger)
 		return node;
 	};
 	auto both = tripwire( 35 ); // (enter, exit, the player)
 	EXPECT_TRUE( ::describeClass( both ) );
 	EXPECT_TRUE( lists( both, "TriggerBehavior" ) );
-	const auto& trigger = both.said()["trigger"];
-	EXPECT_EQ( trigger["who"].as<int>( 0 ), 1 );
-	EXPECT_EQ( trigger["enter"].as<uf::stl::string>( "" ), uf::stl::string( "on" ) );
-	EXPECT_EQ( trigger["exit"].as<uf::stl::string>( "" ), uf::stl::string( "on" ) ); // (as the glue did: on as it leaves too)
-	EXPECT_FALSE( trigger["once"].as<bool>( true ) );
+	EXPECT_EQ( both.key( "trigger.who" ).as<int>( 0 ), 1 );
+	EXPECT_EQ( both.key( "trigger.enter" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) );
+	EXPECT_EQ( both.key( "trigger.exit" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) ); // (as the glue did: on as it leaves too)
+	EXPECT_FALSE( both.key( "trigger.once" ).as<bool>( true ) );
 	EXPECT_FALSE( ::describeClass( both ) ); // (once)
 	auto once = tripwire( 41 ); // (enter, once, the player)
 	::describeClass( once );
-	EXPECT_EQ( once.said()["trigger"]["exit"].as<uf::stl::string>( "" ), uf::stl::string( "off" ) );
-	EXPECT_TRUE( once.said()["trigger"]["once"].as<bool>( false ) );
+	EXPECT_EQ( once.key( "trigger.exit" ).as<uf::stl::string>( "" ), uf::stl::string( "off" ) );
+	EXPECT_TRUE( once.key( "trigger.once" ).as<bool>( false ) );
 	auto mono = tripwire( 45 );
 	::describeClass( mono );
-	EXPECT_TRUE( mono.said()["trigger"]["mono"].as<bool>( false ) );
+	EXPECT_TRUE( mono.key( "trigger.mono" ).as<bool>( false ) );
 	auto anything = tripwire( 17 ); // (enter, inverted, anything that moves)
 	::describeClass( anything );
-	EXPECT_EQ( anything.said()["trigger"]["who"].as<int>( 0 ), 1 | 2 | 8 );
-	EXPECT_TRUE( anything.said()["trigger"]["invert"].as<bool>( false ) );
-	auto unsaid = tripwire( 0 );
-	::describeClass( unsaid );
-	EXPECT_EQ( unsaid.said()["trigger"]["enter"].as<uf::stl::string>( "" ), uf::stl::string( "on" ) ); // (none: enter)
+	EXPECT_EQ( anything.key( "trigger.who" ).as<int>( 0 ), 1 | 2 | 8 );
+	EXPECT_TRUE( anything.key( "trigger.invert" ).as<bool>( false ) );
+	auto none = tripwire( 0 );
+	::describeClass( none );
+	EXPECT_EQ( none.key( "trigger.enter" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) ); // (none: enter)
 	auto exits = tripwire( 2 );
 	::describeClass( exits );
-	EXPECT_EQ( exits.said()["trigger"]["enter"].as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
-	EXPECT_EQ( exits.said()["trigger"]["exit"].as<uf::stl::string>( "" ), uf::stl::string( "on" ) );
+	EXPECT_EQ( exits.key( "trigger.enter" ).as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
+	EXPECT_EQ( exits.key( "trigger.exit" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) );
 	auto room = tripwire( 0, "[ \"ZeroGravRoom\" ]" );
-	room.said()["dark"]["room_grav"] = 25;
+	room.dark.roomGrav = 25;
 	::describeClass( room );
 	EXPECT_TRUE( lists( room, "GravityBehavior" ) );
-	EXPECT_EQ( room.said()["trigger"]["who"].as<int>( 0 ), 64 );
-	EXPECT_NEAR( room.said()["gravity"]["scale"].as<float>( 1.0f ), 0.25f, 1.0e-6f );
+	EXPECT_EQ( room.key( "trigger.who" ).as<int>( 0 ), 64 );
+	EXPECT_NEAR( room.key( "gravity.scale" ).as<float>( 1.0f ), 0.25f, 1.0e-6f );
 	auto box = object( R"({ "id": 619, "is_room": true })" ); // (a room's box: no Trigger)
-	box.said()["physics"]["category"] = "trigger";
+	box.dark.trigger = true;
 	EXPECT_FALSE( ::describeClass( box ) );
-	EXPECT_FALSE( box.said().contains( "trigger" ) );
+	EXPECT_FALSE( box.has( "trigger" ) );
 	auto duct = object( R"({ "id": 1891, "scripts": [ "TrapGravity", "TriggerCollide" ] })" ); // (its own gravity as it is turned on: no volume)
 	::describeClass( duct );
 	EXPECT_FALSE( lists( duct, "TriggerBehavior" ) || lists( duct, "GravityBehavior" ) );
@@ -663,19 +728,19 @@ TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	auto destroyer = object( R"({ "id": 366, "scripts": [ "TrapDestroyer" ], "connections": [ { "flavor": "SwitchLink", "target_node": "New Tripwire", "target_id": 316 } ] })" );
 	EXPECT_TRUE( ::describeClass( destroyer ) );
 	EXPECT_TRUE( lists( destroyer, "RemoveBehavior" ) );
-	EXPECT_TRUE( destroyer.said()["remove"]["linked"].as<bool>( false ) );
-	EXPECT_FALSE( destroyer.said()["remove"]["dynamic"].as<bool>( true ) );
+	EXPECT_TRUE( destroyer.key( "remove.linked" ).as<bool>( false ) );
+	EXPECT_FALSE( destroyer.key( "remove.dynamic" ).as<bool>( true ) );
 	auto terminator = object( R"({ "id": 1163, "scripts": [ "Trapterminator" ] })" );
 	::describeClass( terminator );
-	EXPECT_TRUE( terminator.said()["remove"]["linked"].as<bool>( false ) );
+	EXPECT_TRUE( terminator.key( "remove.linked" ).as<bool>( false ) );
 	auto byName = object( R"({ "id": 9, "scripts": [ "DestroyAllByName" ], "connections": [ { "flavor": "SwitchLink", "target_node": "Cylinder Light", "target_id": 1323 } ] })" );
 	::describeClass( byName );
-	EXPECT_EQ( byName.said()["remove"]["targets"].as<uf::stl::string>( "" ), uf::stl::string( "Cylinder Light" ) );
-	EXPECT_FALSE( byName.said()["remove"].contains( "linked" ) );
+	EXPECT_EQ( byName.key( "remove.targets" ).as<uf::stl::string>( "" ), uf::stl::string( "Cylinder Light" ) );
+	EXPECT_TRUE( byName.key( "remove.linked" ).is_null() );
 	auto teleport = object( R"({ "id": 1245, "scripts": [ "TrapTeleport" ] })" );
 	EXPECT_TRUE( ::describeClass( teleport ) );
 	EXPECT_TRUE( lists( teleport, "TeleportBehavior" ) );
-	EXPECT_EQ( teleport.said()["teleport"]["who"].as<uf::stl::string>( "" ), uf::stl::string( "linked" ) );
+	EXPECT_EQ( teleport.key( "teleport.who" ).as<uf::stl::string>( "" ), uf::stl::string( "linked" ) );
 	auto slayer = object( R"({ "id": 610, "scripts": [ "turret", "TriggerDestroy" ] })" ); // (its links told as it is destroyed: not a volume)
 	::describeClass( slayer );
 	EXPECT_FALSE( lists( slayer, "RemoveBehavior" ) || lists( slayer, "TriggerBehavior" ) );
@@ -687,15 +752,14 @@ TEST(DarkClass_MovingTerrainIsALiftAndItsTerrPtsItsNodes, {
 	auto lift = object( R"({ "id": 1853, "moving_terrain": { "active": true }, "scripts": [ "BaseElevator" ], "connections": [ { "flavor": "TPathInit", "target_id": 1859 }, { "flavor": "TPathNext", "target_id": 1860 } ] })" );
 	EXPECT_TRUE( ::describeClass( lift ) );
 	EXPECT_TRUE( lists( lift, "PathFollowerBehavior" ) );
-	const auto& follower = lift.said()["follower"];
-	EXPECT_EQ( follower["mode"].as<uf::stl::string>( "" ), uf::stl::string( "elevator" ) );
-	EXPECT_EQ( follower["first"].as<uf::stl::string>( "" ), uf::stl::string( "#1859" ) );
-	EXPECT_EQ( follower["target"].as<uf::stl::string>( "" ), uf::stl::string( "TPathNext" ) );
-	EXPECT_NEAR( follower["speed"].as<float>( 0.0f ), 2.0f, 0.0f ); // (active: it goes from the start)
-	EXPECT_EQ( follower["facing"].as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
+	EXPECT_EQ( lift.key( "follower.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "elevator" ) );
+	EXPECT_EQ( lift.key( "follower.first" ).as<uf::stl::string>( "" ), uf::stl::string( "#1859" ) );
+	EXPECT_EQ( lift.key( "follower.target" ).as<uf::stl::string>( "" ), uf::stl::string( "TPathNext" ) );
+	EXPECT_NEAR( lift.key( "follower.speed" ).as<float>( 0.0f ), 2.0f, 0.0f ); // (active: it goes from the start)
+	EXPECT_EQ( lift.key( "follower.facing" ).as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
 	auto still = object( R"({ "id": 548, "moving_terrain": { "active": false }, "connections": [ { "flavor": "TPathInit", "target_id": 552 } ] })" );
 	::describeClass( still );
-	EXPECT_NEAR( still.said()["follower"]["speed"].as<float>( 1.0f ), 0.0f, 0.0f );
+	EXPECT_NEAR( still.key( "follower.speed" ).as<float>( 1.0f ), 0.0f, 0.0f );
 	auto older = object( R"({ "id": 601, "connections": [ { "flavor": "TPathInit", "target_id": 262 }, { "flavor": "TPathNext", "target_id": 263 } ] })" );
 	::describeClass( older );
 	EXPECT_TRUE( lists( older, "PathFollowerBehavior" ) );
@@ -705,22 +769,21 @@ TEST(DarkClass_MovingTerrainIsALiftAndItsTerrPtsItsNodes, {
 	auto point = object( R"({ "id": 1859, "connections": [ { "flavor": "TPath", "target_id": 1860, "speed": 1.8288, "pause": 0.25, "limit": true } ], "incoming_connections": [ { "flavor": "TPathInit", "source_id": 1853 } ] })" );
 	EXPECT_TRUE( ::describeClass( point ) );
 	EXPECT_TRUE( lists( point, "PathNodeBehavior" ) );
-	const auto& node = point.said()["pathNode"];
-	EXPECT_EQ( node["next"].as<uf::stl::string>( "" ), uf::stl::string( "TPath" ) );
-	EXPECT_EQ( node["alternate"].as<uf::stl::string>( "x" ), uf::stl::string( "" ) );
-	EXPECT_NEAR( node["speed"].as<float>( 0.0f ), 1.8288f, 1.0e-6f );
-	EXPECT_NEAR( node["wait"].as<float>( 0.0f ), 0.25f, 1.0e-6f );
-	EXPECT_TRUE( node["stop"].as<bool>( false ) );
+	EXPECT_EQ( point.key( "pathNode.next" ).as<uf::stl::string>( "" ), uf::stl::string( "TPath" ) );
+	EXPECT_EQ( point.key( "pathNode.alternate" ).as<uf::stl::string>( "x" ), uf::stl::string( "" ) );
+	EXPECT_NEAR( point.key( "pathNode.speed" ).as<float>( 0.0f ), 1.8288f, 1.0e-6f );
+	EXPECT_NEAR( point.key( "pathNode.wait" ).as<float>( 0.0f ), 0.25f, 1.0e-6f );
+	EXPECT_TRUE( point.key( "pathNode.stop" ).as<bool>( false ) );
 	auto on = object( R"({ "id": 389, "connections": [ { "flavor": "TPath", "target_id": 396, "speed": 2.4384, "pause": 0, "limit": false } ] })" );
 	::describeClass( on );
-	EXPECT_FALSE( on.said()["pathNode"]["stop"].as<bool>( true ) ); // (no path limit: on past it)
+	EXPECT_FALSE( on.key( "pathNode.stop" ).as<bool>( true ) ); // (no path limit: on past it)
 	auto end = object( R"({ "id": 396, "incoming_connections": [ { "flavor": "TPath", "source_id": 389 }, { "flavor": "TPathNext", "source_id": 1889 } ] })" );
 	EXPECT_TRUE( ::describeClass( end ) );
 	EXPECT_TRUE( lists( end, "PathNodeBehavior" ) );
-	EXPECT_FALSE( end.said()["pathNode"].contains( "speed" ) );
-	auto unsaid = object( R"({ "id": 263, "connections": [ { "flavor": "TPath", "target_id": 262, "speed": 1.8288, "pause": 0 } ] })" ); // (an export from before its limit was read)
-	::describeClass( unsaid );
-	EXPECT_TRUE( unsaid.said()["pathNode"]["stop"].as<bool>( false ) ); // (a leg at a time, as the glue went)
+	EXPECT_TRUE( end.key( "pathNode.speed" ).is_null() );
+	auto unlimited = object( R"({ "id": 263, "connections": [ { "flavor": "TPath", "target_id": 262, "speed": 1.8288, "pause": 0 } ] })" ); // (no path limit read)
+	::describeClass( unlimited );
+	EXPECT_TRUE( unlimited.key( "pathNode.stop" ).as<bool>( false ) ); // (a leg at a time, as the glue went)
 })
 // a switched light is a LightControl of its children's lights and its own layer, used where its frob runs a script, sounding its kind's Activate; LightSoundOn
 // hums too, its ObjSoundName's schema (`test DarkClass`)
@@ -728,50 +791,48 @@ TEST(DarkClass_ASwitchedLightIsALightControlAndOneThatHumsAnAmbientSoundToo, {
 	auto light = object( R"({ "id": 1940, "scripts": [ "BaseLight", "LightSoundOn" ], "class_tags": "Light Lamp", "frob": { "world": 2 }, "sound": { "schema": "lamp_hum" } })" );
 	EXPECT_TRUE( ::describeClass( light ) );
 	EXPECT_TRUE( lists( light, "LightControlBehavior" ) && lists( light, "AmbientSoundBehavior" ) && lists( light, "AudioEmitterBehavior" ) );
-	const auto& control = light.said()["lightControl"];
-	EXPECT_EQ( control["lights"].as<uf::stl::string>( "" ), uf::stl::string( "children" ) );
-	EXPECT_EQ( control["layer"].as<int>( -1 ), 1940 );
-	EXPECT_TRUE( control["use"].as<bool>( false ) );
-	EXPECT_EQ( control["sound"].as<uf::stl::string>( "" ), uf::stl::string( "tags:Light Lamp, Event Activate" ) );
-	EXPECT_EQ( light.said()["ambientSound"]["sound"].as<uf::stl::string>( "" ), uf::stl::string( "schema:lamp_hum" ) );
-	EXPECT_EQ( light.said()["ambientSound"]["loop"].as<uf::stl::string>( "" ), uf::stl::string( "yes" ) );
-	EXPECT_FALSE( light.said().contains( "button" ) );
+	EXPECT_EQ( light.key( "lightControl.lights" ).as<uf::stl::string>( "" ), uf::stl::string( "children" ) );
+	EXPECT_EQ( light.key( "lightControl.layer" ).as<int>( -1 ), 1940 );
+	EXPECT_TRUE( light.key( "lightControl.use" ).as<bool>( false ) );
+	EXPECT_EQ( light.key( "lightControl.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Light Lamp, Event Activate" ) );
+	EXPECT_EQ( light.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:lamp_hum" ) );
+	EXPECT_EQ( light.key( "ambientSound.loop" ).as<uf::stl::string>( "" ), uf::stl::string( "yes" ) );
+	EXPECT_FALSE( light.has( "button" ) );
 	auto plain = object( R"({ "id": 7, "scripts": [ "BaseLight" ], "frob": { "world": 0 } })" );
 	EXPECT_TRUE( ::describeClass( plain ) );
-	EXPECT_FALSE( plain.said()["lightControl"]["use"].as<bool>( true ) ); // (its frob runs no script)
-	EXPECT_FALSE( plain.said().contains( "ambientSound" ) );
+	EXPECT_FALSE( plain.key( "lightControl.use" ).as<bool>( true ) ); // (its frob runs no script)
+	EXPECT_FALSE( plain.has( "ambientSound" ) );
 })
 // an ambient (AmbientHacked) is an AmbientSound of its schema: its volume (millibels; none: a fifth), its radius (none: the game's rule for its volume), flags
 // 1 everywhere, 4 off, 16 a song's (none); a sound trap plays once, everywhere, what its SoundDescription link or its ObjSoundName says; ObjSoundName alone is none
 TEST(DarkClass_AmbientsAndSoundTrapsAreAmbientSounds, {
 	auto ambient = object( R"({ "id": 10, "ambient": { "schema": "amb_hum", "volume": -1000, "radius": 6.096, "flags": 4 } })" );
 	EXPECT_TRUE( ::describeClass( ambient ) );
-	const auto& said = ambient.said()["ambientSound"];
-	EXPECT_EQ( said["sound"].as<uf::stl::string>( "" ), uf::stl::string( "schema:amb_hum" ) );
-	EXPECT_FALSE( said["on"].as<bool>( true ) );
-	EXPECT_TRUE( said["spatial"].as<bool>( false ) );
-	EXPECT_NEAR( said["volume"].as<float>( 0.0f ), std::pow( 10.0f, -0.5f ), 1.0e-5f );
-	EXPECT_NEAR( said["radius"].as<float>( 0.0f ), 6.096f, 1.0e-5f );
-	auto quiet = object( R"({ "id": 11, "sound": { "schema": "amb_wind", "volume": 0, "radius": 0, "flags": 1 } })" ); // (an export from before: its sound's)
+	EXPECT_EQ( ambient.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:amb_hum" ) );
+	EXPECT_FALSE( ambient.key( "ambientSound.on" ).as<bool>( true ) );
+	EXPECT_TRUE( ambient.key( "ambientSound.spatial" ).as<bool>( false ) );
+	EXPECT_NEAR( ambient.key( "ambientSound.volume" ).as<float>( 0.0f ), std::pow( 10.0f, -0.5f ), 1.0e-5f );
+	EXPECT_NEAR( ambient.key( "ambientSound.radius" ).as<float>( 0.0f ), 6.096f, 1.0e-5f );
+	auto quiet = object( R"({ "id": 11, "ambient": { "schema": "amb_wind", "volume": 0, "radius": 0, "flags": 1 } })" ); // (no volume, no radius, everywhere)
 	EXPECT_TRUE( ::describeClass( quiet ) );
-	EXPECT_NEAR( quiet.said()["ambientSound"]["volume"].as<float>( 0.0f ), 0.2f, 1.0e-6f );
-	EXPECT_FALSE( quiet.said()["ambientSound"]["spatial"].as<bool>( true ) );
-	EXPECT_FALSE( quiet.said()["ambientSound"].contains( "radius" ) );
+	EXPECT_NEAR( quiet.key( "ambientSound.volume" ).as<float>( 0.0f ), 0.2f, 1.0e-6f );
+	EXPECT_FALSE( quiet.key( "ambientSound.spatial" ).as<bool>( true ) );
+	EXPECT_TRUE( quiet.key( "ambientSound.radius" ).is_null() );
 	auto song = object( R"({ "id": 12, "ambient": { "schema": "m_song", "flags": 16 } })" );
 	::describeClass( song );
-	EXPECT_FALSE( song.said().contains( "ambientSound" ) );
+	EXPECT_FALSE( song.has( "ambientSound" ) );
 	auto trap = object( R"({ "id": 13, "scripts": [ "TrapSound" ], "sound": { "schema": "alarm" }, "connections": [ { "flavor": "SoundDescription", "target_node": "UnknownSchema" } ] })" );
 	EXPECT_TRUE( ::describeClass( trap ) );
-	EXPECT_EQ( trap.said()["ambientSound"]["sound"].as<uf::stl::string>( "" ), uf::stl::string( "schema:alarm" ) );
-	EXPECT_FALSE( trap.said()["ambientSound"]["on"].as<bool>( true ) );
-	EXPECT_EQ( trap.said()["ambientSound"]["loop"].as<uf::stl::string>( "" ), uf::stl::string( "no" ) );
-	EXPECT_FALSE( trap.said()["ambientSound"]["spatial"].as<bool>( true ) );
+	EXPECT_EQ( trap.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:alarm" ) );
+	EXPECT_FALSE( trap.key( "ambientSound.on" ).as<bool>( true ) );
+	EXPECT_EQ( trap.key( "ambientSound.loop" ).as<uf::stl::string>( "" ), uf::stl::string( "no" ) );
+	EXPECT_FALSE( trap.key( "ambientSound.spatial" ).as<bool>( true ) );
 	auto described = object( R"({ "id": 14, "scripts": [ "TrapSoundAmb" ], "connections": [ { "flavor": "SoundDescription", "target_node": "klaxon" } ] })" );
 	::describeClass( described );
-	EXPECT_EQ( described.said()["ambientSound"]["sound"].as<uf::stl::string>( "" ), uf::stl::string( "schema:klaxon" ) );
+	EXPECT_EQ( described.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:klaxon" ) );
 	auto named = object( R"({ "id": 15, "sound": { "schema": "crate_hit" } })" );
 	::describeClass( named );
-	EXPECT_FALSE( named.said().contains( "ambientSound" ) );
+	EXPECT_FALSE( named.has( "ambientSound" ) );
 })
 // a message trap is a TextMessage of its UseMsg, used where its frob runs a script; stacked with a delay (ENG2's Trigger Delay) it is a Relay too, scripts
 // of one class are one of it, and its class is its archetype's name (`test DarkClass`)
@@ -779,43 +840,43 @@ TEST(DarkClass_StackedScriptsAreEachTheirClassesOnce, {
 	auto message = object( R"({ "id": 284, "archetype": "Message Trap", "scripts": [ "TrapMessage" ], "message": "Fluidics Control Offline.", "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( message ) );
 	EXPECT_TRUE( lists( message, "TextMessageBehavior" ) );
-	EXPECT_EQ( message.said()["textMessage"]["text"].as<uf::stl::string>( "" ), uf::stl::string( "Fluidics Control Offline." ) );
-	EXPECT_TRUE( message.said()["textMessage"]["use"].as<bool>( false ) );
-	EXPECT_FALSE( message.said().contains( "button" ) ); // (its frob is its own)
-	EXPECT_EQ( message.said()["io"]["kind"].as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
+	EXPECT_EQ( message.key( "textMessage.text" ).as<uf::stl::string>( "" ), uf::stl::string( "Fluidics Control Offline." ) );
+	EXPECT_TRUE( message.key( "textMessage.use" ).as<bool>( false ) );
+	EXPECT_FALSE( message.has( "button" ) ); // (its frob is its own)
+	EXPECT_EQ( message.key( "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
 	EXPECT_FALSE( ::describeClass( message ) ); // (once)
 	auto delayed = object( R"({ "id": 393, "archetype": "Trigger Delay", "scripts": [ "TrapDelay", "trapmessage", "TRAPMESSAGE" ], "delay_time": 2, "message": "This lift is malfunctioning." })" );
 	EXPECT_TRUE( ::describeClass( delayed ) );
-	EXPECT_EQ( delayed.said()["behaviors"].size(), (size_t) 2 );
-	EXPECT_EQ( delayed.said()["behaviors"][0].as<uf::stl::string>( "" ), uf::stl::string( "RelayBehavior" ) ); // (told first)
-	EXPECT_EQ( delayed.said()["behaviors"][1].as<uf::stl::string>( "" ), uf::stl::string( "TextMessageBehavior" ) );
-	EXPECT_NEAR( delayed.said()["relay"]["delay"].as<float>( 0.0f ), 2.0f, 0.0f );
-	EXPECT_FALSE( delayed.said()["textMessage"]["use"].as<bool>( true ) );
+	EXPECT_EQ( delayed.behaviors().size(), (size_t) 2 );
+	EXPECT_TRUE( listsAt( delayed, 0, "RelayBehavior" ) ); // (first)
+	EXPECT_TRUE( listsAt( delayed, 1, "TextMessageBehavior" ) );
+	EXPECT_NEAR( delayed.key( "relay.delay" ).as<float>( 0.0f ), 2.0f, 0.0f );
+	EXPECT_FALSE( delayed.key( "textMessage.use" ).as<bool>( true ) );
 	auto unknown = object( R"({ "id": 9, "archetype": "Unknown" })" );
 	::describeClass( unknown );
-	EXPECT_FALSE( unknown.said()["io"].contains( "kind" ) );
+	EXPECT_TRUE( unknown.key( "io.kind" ).is_null() );
 	// one class of two scripts: one Button; one LightControl and one AmbientSound
 	auto button = object( R"({ "id": 10, "scripts": [ "TweqDepressable", "BaseButton" ], "frob": { "world": 2 } })" );
 	::describeClass( button );
-	EXPECT_EQ( button.said()["button"]["mode"].as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
-	EXPECT_EQ( button.said()["behaviors"].size(), (size_t) 2 ); // (ButtonBehavior, AudioEmitterBehavior)
+	EXPECT_EQ( button.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
+	EXPECT_EQ( button.behaviors().size(), (size_t) 2 ); // (ButtonBehavior, AudioEmitterBehavior)
 	auto light = object( R"({ "id": 11, "scripts": [ "LightSoundOn", "BaseLight" ] })" );
 	::describeClass( light );
 	EXPECT_TRUE( lists( light, "LightControlBehavior" ) && lists( light, "AmbientSoundBehavior" ) );
-	EXPECT_EQ( light.said()["behaviors"].size(), (size_t) 3 );
+	EXPECT_EQ( light.behaviors().size(), (size_t) 3 );
 })
 // an AI's frob (a creature's, a camera's, a turret's) is its AI's: no Button of none; nor is a door's, which is a Mover with the classes of its other scripts
 TEST(DarkClass_AnAIsOrADoorsFrobIsNoButton, {
 	auto camera = object( R"({ "id": 68, "ai": "camera", "scripts": [ "basemonster", "cameradeath", "cameraalert" ], "frob": { "world": 2 } })" );
 	::describeClass( camera );
-	EXPECT_FALSE( camera.said().contains( "button" ) );
+	EXPECT_FALSE( camera.has( "button" ) );
 	auto searched = object( R"({ "id": 70, "scripts": [ "ContainerScript" ], "frob": { "world": 2 } })" ); // (no AI: as before)
 	::describeClass( searched );
-	EXPECT_TRUE( searched.said().contains( "button" ) );
+	EXPECT_TRUE( searched.has( "button" ) );
 	auto door = object( R"({ "id": 71, "scripts": [ "TrapMessage" ], "message": "Access Denied.", "frob": { "world": 2 }, "door": { "is_rotating": false, "closed": 0, "open": 2, "speed": 1, "axis": 0, "status": 0 } })" );
 	EXPECT_TRUE( ::describeClass( door ) );
 	EXPECT_TRUE( lists( door, "MoverBehavior" ) && lists( door, "TextMessageBehavior" ) );
-	EXPECT_FALSE( door.said().contains( "button" ) );
-	EXPECT_FALSE( door.said()["mover"]["use"].as<bool>( true ) );
+	EXPECT_FALSE( door.has( "button" ) );
+	EXPECT_FALSE( door.key( "mover.use" ).as<bool>( true ) );
 })
 #endif

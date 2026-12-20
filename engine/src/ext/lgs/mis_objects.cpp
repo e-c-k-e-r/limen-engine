@@ -13,10 +13,9 @@ namespace impl {
 			if ( !ctx.objects[objectID] ) continue; // inactive object
 			if ( ctx.properties.position.count(objectID) == 0 ) continue; // no position bound
 
-			auto nodeID = graph.nodes.size();			
+			auto nodeID = graph.nodes.size();
 			auto& node = graph.nodes.emplace_back();
-			auto& metadata = uf::graph::saidOf( graph, node )["dark"];
-			metadata["metersPerUnit"] = impl::darkToMeters;
+			auto& object = ctx.nodeObjects[nodeID];
 
 			// bind name: its own, else its archetype's
 			const uf::stl::string archetype = ctx.archetypeName( objectID );
@@ -25,7 +24,7 @@ namespace impl {
 				node.name = uf::stl::string(ctx.customNames.at(objectID).c_str());
 			} else if ( own != ctx.archetypes.end() && !own->second.empty() ) {
 				node.name = own->second;
-				metadata["name"] = own->second;
+				object.name = own->second;
 			} else {
 				node.name = !archetype.empty() ? archetype : FMT_FORMAT("object #{}", objectID);
 			}
@@ -69,8 +68,7 @@ namespace impl {
 			}
 
 			if ( parentNodeID != -1 ) {
-				uf::graph::saidOf( graph, node )["debug"]["parent node transforms"] = false;
-
+				node.absolute = true; // (its place is the world's, not its room's)
 				graph.nodes[parentNodeID].children.emplace_back(nodeID);
 			} else {
 				graph.root.children.emplace_back(nodeID);
@@ -101,172 +99,103 @@ namespace impl {
 				}
 			}
 
-			// bind door
+			// bind door: angles in degrees (rotating), else metres
 			PropertyDoor doorProp;
 			bool isDoor = false, isRotating = false;
-			if ( ( isDoor = ctx.findInheritedProperty( objectID, ctx.properties.rotDoor, doorProp ) ) ) {
-				metadata["door"]["is_rotating"] = isRotating = true;
-			} else if ( ( isDoor = ctx.findInheritedProperty( objectID, ctx.properties.transDoor, doorProp ) ) ) {
-				metadata["door"]["is_rotating"] = false;
-			}
+			if ( ( isDoor = ctx.findInheritedProperty( objectID, ctx.properties.rotDoor, doorProp ) ) ) isRotating = true;
+			else isDoor = ctx.findInheritedProperty( objectID, ctx.properties.transDoor, doorProp );
 
 			if ( isDoor ) {
+				auto& door = object.door.emplace();
+				door.rotating = isRotating;
 				if ( isRotating ) {
-					// angles in degrees, speed in radians a second, not scaled by the world; angles are absolute, the door turns the way `clockwise` says until it is open
+					// speed in radians a second, not scaled by the world; angles are absolute, the door turns the way `clockwise` says until it is open
 					// dark is right handed and ours isn't, so a turn one way there is the other here
 					float sweep = std::fmod( doorProp.open - doorProp.closed, 360.0f );
 					if ( sweep < 0.0f ) sweep += 360.0f;
 					if ( doorProp.clockwise && sweep > 0.0f ) sweep -= 360.0f;
-					metadata["door"]["closed"] = 0.0f;
-					metadata["door"]["open"] = -sweep;
-					metadata["door"]["speed"] = doorProp.base_speed;
+					door.closed = 0.0f;
+					door.open = -sweep;
+					door.speed = doorProp.base_speed;
 				} else {
-					metadata["door"]["closed"] = doorProp.closed * impl::darkToMeters;
-					metadata["door"]["open"] = doorProp.open * impl::darkToMeters;
-					metadata["door"]["speed"] = doorProp.base_speed * impl::darkToMeters;
+					door.closed = doorProp.closed * impl::darkToMeters;
+					door.open = doorProp.open * impl::darkToMeters;
+					door.speed = doorProp.base_speed * impl::darkToMeters;
 				}
-				metadata["door"]["axis"] = doorProp.axis;
-				metadata["door"]["status"] = doorProp.status;
+				door.axis = doorProp.axis;
+				door.status = doorProp.status;
 			}
 
-			// bind class tags
-			uf::stl::string classTags;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.classTag, classTags ) ) {
-				metadata["class_tags"] = classTags;
-			}
+			// bind class tags, object sound name
+			ctx.findInheritedProperty( objectID, ctx.properties.classTag, object.tags );
+			ctx.findInheritedProperty( objectID, ctx.properties.objSoundName, object.sound );
 
-			// bind object sound name
-			uf::stl::string objSound;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.objSoundName, objSound ) ) {
-				metadata["sound"]["schema"] = objSound;
-			}
-
-			// bind ambient sound (AmbientHacked): its schema, volume (millibels, 0: none said), radius, flags (1 everywhere, 4 off, 16 music)
+			// bind ambient sound (AmbientHacked)
 			PropertyAmbient ambient;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.ambient, ambient ) ) {
-				uf::stl::string schemaName(ambient.schemaName, strnlen(ambient.schemaName, 16));
-
-				metadata["ambient"]["schema"] = schemaName;
-				metadata["ambient"]["volume"] = ambient.override_volume;
-				metadata["ambient"]["radius"] = ambient.radius * impl::darkToMeters;
-				metadata["ambient"]["flags"]  = ambient.flags;
+				auto& sound = object.ambient.emplace();
+				sound.schema = uf::stl::string( ambient.schemaName, strnlen( ambient.schemaName, 16 ) );
+				sound.volume = ambient.override_volume;
+				sound.radius = ambient.radius * impl::darkToMeters;
+				sound.flags = ambient.flags;
 			}
 
 			// bind script: its own, then its donors'
-			for ( const auto& script : ctx.scriptsOf( objectID ) ) metadata["scripts"].emplace_back( script );
+			object.scripts = ctx.scriptsOf( objectID );
 
 			// bind its message (UseMsg: the game's text for the name it says, else its own)
 			uf::stl::string useMsg;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.useMsg, useMsg ) ) {
-				const auto text = impl::useMessage( ctx.useMessages, useMsg );
-				if ( !text.empty() ) metadata["message"] = text;
-			}
+			if ( ctx.findInheritedProperty( objectID, ctx.properties.useMsg, useMsg ) ) object.message = impl::useMessage( ctx.useMessages, useMsg );
 
-			// bind render states
+			// bind render states: unlit, see-through, self-lit
 			int32_t renderType = impl::PropertyRenderTypeEnum::RENDER_NORMALLY;
 			ctx.findInheritedProperty( objectID, ctx.properties.renderType, renderType );
-
-			int32_t isInvisible = 0;
-			ctx.findInheritedProperty( objectID, ctx.properties.invisible, isInvisible );
-
-			if ( renderType == impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL ||
-				 renderType == impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY ||
-				 isInvisible != 0 )
-			{
-				metadata["render"]["visible"] = false;
-			} else {
-				metadata["render"]["visible"] = true;
-			}
-
-			if ( renderType == impl::PropertyRenderTypeEnum::RENDER_UNLIT ) {
-				metadata["render"]["unlit"] = true;
-			}
-
-			float renderAlpha = 1.0f;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.renderAlpha, renderAlpha ) ) {
-				metadata["render"]["alpha"] = renderAlpha;
-			}
-
-			float selfIllum = 0.0f;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.selfIllum, selfIllum ) ) {
-				metadata["render"]["emissive"] = selfIllum;
-			}
-
-			int32_t objShad = 1;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.objShad, objShad ) ) {
-				metadata["render"]["cast_shadows"] = (objShad != 0);
-			}
-
-			PropertyJointPos jointPos;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.jointPos, jointPos ) ) {
-				for (int j = 0; j < 6; ++j) {
-					metadata["render"]["joints"].emplace_back(jointPos.el[j]);
-				}
-			}
-
-			PropertyBitmapWorldspace bmpWorld;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.bitmapWorldspace, bmpWorld ) ) {
-				metadata["render"]["bitmap_worldspace"]["x_size"] = bmpWorld.x_size;
-				metadata["render"]["bitmap_worldspace"]["y_size"] = bmpWorld.y_size;
-			}
-
-			int32_t bmpAnim = 0;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.bitmapAnimation, bmpAnim ) ) {
-				metadata["render"]["bitmap_animation_flags"] = bmpAnim;
-			}
+			object.render.unlit = renderType == impl::PropertyRenderTypeEnum::RENDER_UNLIT;
+			ctx.findInheritedProperty( objectID, ctx.properties.renderAlpha, object.render.alpha );
+			ctx.findInheritedProperty( objectID, ctx.properties.selfIllum, object.render.emissive );
 
 			// bind lock
 			int32_t locked = 0;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.locked, locked ) ) metadata["locked"] = locked != 0;
+			if ( ctx.findInheritedProperty( objectID, ctx.properties.locked, locked ) ) object.locked = locked != 0;
 
 			// bind a trap's delay, a quest bit's name and value
-			float delayTime = 0.0f;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.delayTime, delayTime ) ) metadata["delay_time"] = delayTime;
-			uf::stl::string qbName;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.qbName, qbName ) && !qbName.empty() ) metadata["qb_name"] = qbName;
-			int32_t qbVal = 0;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.qbVal, qbVal ) ) metadata["qb_value"] = qbVal;
+			ctx.findInheritedProperty( objectID, ctx.properties.delayTime, object.delay );
+			ctx.findInheritedProperty( objectID, ctx.properties.qbName, object.questName );
+			ctx.findInheritedProperty( objectID, ctx.properties.qbVal, object.questValue );
 
-			// bind trip f l ags
-			int32_t tripFlags = 0;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.tripFlags, tripFlags ) ) {
-				metadata["trip_flags"] = tripFlags;
-			}
+			// bind trip flags
+			ctx.findInheritedProperty( objectID, ctx.properties.tripFlags, object.tripFlags );
 			// bind a gravity room's gravity (hundredths)
 			int32_t roomGrav = 0;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.roomGrav, roomGrav ) ) metadata["room_grav"] = roomGrav;
+			if ( ctx.findInheritedProperty( objectID, ctx.properties.roomGrav, roomGrav ) ) object.roomGrav = roomGrav;
 			// bind moving terrain (an elevator), and whether it moves from the start
 			PropertyMovingTerrain movingTerrain{};
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.movingTerrain, movingTerrain ) ) metadata["moving_terrain"]["active"] = movingTerrain.active != 0;
+			if ( ctx.findInheritedProperty( objectID, ctx.properties.movingTerrain, movingTerrain ) ) object.movingTerrain = movingTerrain.active != 0;
 
 			// bind its AI's behaviour set (a creature, a camera, a turret: what has one is an AI)
-			uf::stl::string ai;
-			if ( ctx.findInheritedProperty( objectID, ctx.properties.ai, ai ) && !ai.empty() ) metadata["ai"] = ai;
+			ctx.findInheritedProperty( objectID, ctx.properties.ai, object.ai );
 
 			// bind frobbage
 			PropertyFrobInfo frob;
 			bool isFrobbable = false;
 			if ( ctx.findInheritedProperty(objectID, ctx.properties.frobInfo, frob) ) {
 				isFrobbable = frob.world_action != 0;
-				
-				metadata["frob"]["world"] 	= frob.world_action;
-				metadata["frob"]["inv"] 	= frob.inv_action;
-				metadata["frob"]["tool"] 	= frob.tool_action;
+				object.frob = frob.world_action;
 			}
 
 			// bind physics
 			PropertyPhysType physType;
 			// to-do: optimize this as it incurs ~1.5ms even with everything being marked as static
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.physType, physType ) && physType.type != impl::PropertyPhysType::NONE ) {
-				auto& physMeta = uf::graph::saidOf( graph, node )["physics"];
+				auto& physics = uf::graph::builderOf( graph, node );
 
 				if ( physType.type == impl::PropertyPhysType::OBB ) {
-					physMeta["type"] = "obb";
+					physics.set( "physics.type", "obb" );
 				} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {
-					physMeta["type"] = "sphere";
-					physMeta["radius"] = 0.5f;
+					physics.set( "physics.type", "sphere" );
+					physics.set( "physics.radius", 0.5f );
 				} else {
-					physMeta["type"] = "mesh";
+					physics.set( "physics.type", "mesh" );
 				}
 
 				PropertyPhysAttr physAttr;
@@ -274,14 +203,15 @@ namespace impl {
 					bool isStaticOBB = (physType.type == impl::PropertyPhysType::OBB || physAttr.edge_trigger != 0);
 					bool isCompletelyResting = (physAttr.rest_axes & 0x7);
 
-					physMeta["mass"] = (isStaticOBB || isCompletelyResting) ? 0.0f : physAttr.mass;
-					physMeta["friction"] = physAttr.base_friction;
-					physMeta["restitution"] = physAttr.elasticity;
-					physMeta["gravity"] = uf::vector::encode( pod::Vector3f{0.0f, -impl::darkGravity * physAttr.gravity, 0.0f} );
+					physics.set( "physics.mass", (isStaticOBB || isCompletelyResting) ? 0.0f : physAttr.mass );
+					physics.set( "physics.friction", physAttr.base_friction );
+					physics.set( "physics.restitution", physAttr.elasticity );
+					physics.set( "physics.gravity", pod::Vector3f{0.0f, -impl::darkGravity * physAttr.gravity, 0.0f} );
 
 					if ( physAttr.edge_trigger != 0 ) {
-						physMeta["category"] = "trigger";
-						physMeta["inertia"] = false;
+						physics.set( "physics.category", "trigger" );
+						physics.set( "physics.inertia", false );
+						object.trigger = true;
 					}
 
 					pod::Vector3f linearFactor = { 1.0f, 1.0f, 1.0f };
@@ -294,8 +224,8 @@ namespace impl {
 					if ( !(physAttr.rot_axes & 0x2) ) angularFactor.y = 0.0f;
 					if ( !(physAttr.rot_axes & 0x4) ) angularFactor.z = 0.0f;
 
-					physMeta["linearFactor"] = uf::vector::encode( impl::convertPos_NewDark( linearFactor, 1.0f ) );
-					physMeta["angularFactor"] = uf::vector::encode( impl::convertPos_NewDark( angularFactor, 1.0f ) );
+					physics.set( "physics.linearFactor", impl::convertPos_NewDark( linearFactor, 1.0f ) );
+					physics.set( "physics.angularFactor", impl::convertPos_NewDark( angularFactor, 1.0f ) );
 				}
 
 				PropertyPhysDims physDims;
@@ -305,12 +235,12 @@ namespace impl {
 						pod::Vector3f extent = impl::convertPos_NewDark( uf::vector::abs( physDims.size ) ) * 0.5f * physicalScale;
 
 						if ( physAttr.edge_trigger != 0 ) extent += impl::darkToMeters; // a unit of slack: the player is 1.2 wide
-						if ( extent > 0.f ) physMeta["extent"] = uf::vector::encode(extent);
-						if ( !(center == 0.f) ) physMeta["center"] = uf::vector::encode(center);
+						if ( extent > 0.f ) physics.set( "physics.extent", extent );
+						if ( !(center == 0.f) ) physics.set( "physics.center", center );
 					} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {
 						pod::Vector3f offset = impl::convertPos_NewDark(physDims.offset[0]) * physicalScale;
-						if ( physDims.radius[0] > 0.f ) physMeta["radius"] = physDims.radius[0] * impl::darkToMeters * physicalScale;
-						if ( !(offset == 0.f) ) physMeta["offset"] = uf::vector::encode(offset);
+						if ( physDims.radius[0] > 0.f ) physics.set( "physics.radius", physDims.radius[0] * impl::darkToMeters * physicalScale );
+						if ( !(offset == 0.f) ) physics.set( "physics.offset", offset );
 					}
 				}
 
@@ -319,21 +249,17 @@ namespace impl {
 					pod::Vector3f vel = impl::convertPos_NewDark(physState.velocity); // units a second
 					pod::Vector3f angVel = -pod::Vector3f{ physState.rot_velocity.x, physState.rot_velocity.z, physState.rot_velocity.y };
 
-					if ( !(vel == 0.f) ) physMeta["velocity"] = uf::vector::encode(vel);
-					if ( !(angVel == 0.f) ) physMeta["angularVelocity"] = uf::vector::encode(angVel);
+					if ( !(vel == 0.f) ) physics.set( "physics.velocity", vel );
+					if ( !(angVel == 0.f) ) physics.set( "physics.angularVelocity", angVel );
 				}
 			} else if ( node.mesh != -1 && (isDoor || isFrobbable) ) {
-				auto& physMeta = uf::graph::saidOf( graph, node )["physics"];
-				physMeta["type"] = "obb";
-				physMeta["mass"] = 0.0f;
+				auto& physics = uf::graph::builderOf( graph, node );
+				physics.set( "physics.type", "obb" );
+				physics.set( "physics.mass", 0.0f );
 			}
 
-			// fill out metadata
-			{
-				metadata["id"] = objectID;
-				metadata["cell"] = position.cell;	
-				metadata["archetype"] = !archetype.empty() ? archetype : "Unknown";
-			}
+			object.id = objectID;
+			object.archetype = !archetype.empty() ? archetype : "Unknown";
 
 			// bind light (at the end because we insert a new node)
 			// to-do: verify if this doesn't double up on lights
@@ -401,8 +327,7 @@ namespace impl {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, graph.nodes[nodeID].name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
-					uf::graph::saidOf( graph )["renderer"]["skinned"] = true;
-					uf::graph::saidOf( graph )["renderer"]["shared skins"] = true;
+					uf::graph::builderOf( graph ).set( "graph.renderer.skinned", true ).set( "graph.renderer.shared skins", true );
 				} else {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, graph.nodes[nodeID].name );
 				}
@@ -412,14 +337,11 @@ namespace impl {
 		}
 	}
 
-	void processLinks( pod::Graph& graph, const impl::DarkContext& ctx ) {
+	void processLinks( pod::Graph& graph, impl::DarkContext& ctx ) {
 		uf::stl::unordered_map<int32_t, size_t> objectToNode;
 		for ( size_t i = 0; i < graph.nodes.size(); ++i ) {
-			auto& node = graph.nodes[i];
-			if ( uf::graph::saidOf( graph, node )["dark"].isObject() && uf::graph::saidOf( graph, node )["dark"]["id"].is<int>() ) {
-				int32_t objId = uf::graph::saidOf( graph, node )["dark"]["id"].as<int32_t>();
-				objectToNode[objId] = i;
-			}
+			auto object = ctx.nodeObjects.find( i );
+			if ( object != ctx.nodeObjects.end() && object->second.id >= 0 ) objectToNode[object->second.id] = i;
 		}
 
 		bool hasStart = false;
@@ -440,27 +362,27 @@ namespace impl {
 			// the game takes the link whose data is the player's number, 0, or else one with none; the data isn't read
 			if ( flavor == "PlayerFactory" && !hasStart ) {
 				hasStart = true;
-				uf::graph::saidOf( graph, srcNode )["dark"]["startingPoint"] = srcNode.name;
+				ctx.nodeObjects[sourceIdx].startingPoint = srcNode.name;
 				srcNode.name = "info_player_start";
 			}
 
 			if ( !objectToNode.count(link.destId) ) continue;
 
 			size_t destIdx  = objectToNode[link.destId];
-			auto& connection = uf::graph::saidOf( graph, srcNode )["dark"]["connections"].emplace_back();
+			auto& connection = ctx.nodeObjects[sourceIdx].links.emplace_back();
+			connection.flavor = flavor;
+			connection.node = graph.nodes[destIdx].name;
+			connection.object = link.destId;
 
-			connection["flavor"] = flavor;
-			connection["target_node"] = graph.nodes[destIdx].name;
-			connection["target_id"] = link.destId;
+			auto& inConnection = ctx.nodeObjects[destIdx].from.emplace_back();
+			inConnection.flavor = flavor;
+			inConnection.object = link.sourceId;
 
-			auto& inConnection = uf::graph::saidOf( graph, graph.nodes[destIdx] )["dark"]["incoming_connections"].emplace_back();
-			inConnection["flavor"] = flavor;
-			inConnection["source_id"] = link.sourceId;
-
+			// a TPath's leg on from its source
 			if ( auto path = ctx.terrainPaths.find( link.id ); path != ctx.terrainPaths.end() ) {
-				connection["speed"] = inConnection["speed"] = path->second.speed * impl::darkToMeters;
-				connection["pause"] = inConnection["pause"] = path->second.pause * 0.001f;
-				connection["limit"] = inConnection["limit"] = path->second.path_limit != 0;
+				connection.speed = inConnection.speed = path->second.speed * impl::darkToMeters;
+				connection.pause = inConnection.pause = path->second.pause * 0.001f;
+				connection.limit = inConnection.limit = path->second.path_limit != 0;
 			}
 		}
 	}

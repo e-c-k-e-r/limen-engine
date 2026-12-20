@@ -58,6 +58,7 @@ namespace impl {
 		return true;
 	}
 
+	// each room's reverb (EAX environment), by room id
 	void parseRoomEAX( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
 
@@ -138,42 +139,36 @@ namespace impl {
 
 			pod::Vector3f localExtents = room.getSize();
 
-			auto& metadata = uf::graph::saidOf( graph, node )["dark"];
-			metadata["id"] = room.objId;
-			metadata["room_id"] = room.roomId;
-			metadata["is_room"] = true;
+			auto& object = ctx.nodeObjects[nodeID];
+			object.id = room.objId;
+			object.room = true;
+			if ( room.roomId >= 0 && room.roomId < (int32_t) ctx.roomEAX.size() ) object.eax = ctx.roomEAX[room.roomId];
 
 			// room as a region: its box and where a viewer goes from it into portal rooms
 			{
 				const pod::Vector3f centre = impl::convertPos_NewDark( room.center );
 				const pod::Vector3f half = uf::vector::abs( impl::convertPos_NewDark( localExtents ) );
-				auto& region = uf::graph::saidOf( graph, node )["region"];
-				region["id"] = (int32_t) room.roomId;
-				region["bounds"][0] = uf::vector::encode( centre - half );
-				region["bounds"][1] = uf::vector::encode( centre + half );
-				size_t portalIndex = 0;
+				auto& region = uf::graph::importOf( graph ).regions.emplace_back();
+				region.id = room.roomId;
+				region.node = (int32_t) nodeID;
+				region.bounded = true;
+				region.min = centre - half;
+				region.max = centre + half;
 				for ( const auto& portal : room.portals ) {
-					region["portals"][portalIndex]["to"] = portal.farRoomId;
-					region["portals"][portalIndex]["at"] = uf::vector::encode( impl::convertPos_NewDark( portal.center ) );
-					if ( const float radius = impl::portalRadius( portal ); radius > 0.0f ) region["portals"][portalIndex]["radius"] = radius * impl::darkToMeters;
-					++portalIndex;
+					auto& to = region.portals.emplace_back();
+					to.to = portal.farRoomId;
+					to.at =impl::convertPos_NewDark( portal.center );
+					if ( const float radius = impl::portalRadius( portal ); radius > 0.0f ) to.radius = radius * impl::darkToMeters;
 				}
 			}
 
-			auto& physMeta = uf::graph::saidOf( graph, node )["physics"];
-			physMeta["type"] = "obb";
-			physMeta["category"] = "trigger";
-			physMeta["inertia"] = false;
-			physMeta["mass"] = 0.0f;
-
+			auto& builder = uf::graph::builderOf( graph, node );
+			builder.set( "physics.type", "obb" );
+			builder.set( "physics.category", "trigger" );
+			builder.set( "physics.inertia", false );
+			builder.set( "physics.mass", 0.0f );
 			// extents seem wrong......
-			pod::Vector3f worldExtents = impl::convertPos_NewDark(localExtents);
-			physMeta["extent"] = uf::vector::encode( uf::vector::abs(worldExtents) );
-
-			if ( room.roomId >= 0 && room.roomId < ctx.roomEAX.size() ) {
-				int32_t eaxType = ctx.roomEAX[room.roomId];
-				metadata["sound"]["eax_type"] = eaxType;
-			}
+			builder.set( "physics.extent", uf::vector::abs( impl::convertPos_NewDark( localExtents ) ) );
 		}
 	}
 
@@ -185,7 +180,7 @@ namespace impl {
 
 		auto& storage = uf::graph::getStorage(graph);
 	#if !UF_ENV_DREAMCAST
-		uf::graph::saidOf( graph )["ambient"]["follow"] = true;
+		uf::graph::builderOf( graph ).set( "graph.ambient.follow", true );
 	#endif
 		uf::stl::string meshName = "worldspawn";
 		graph.meshes.emplace_back(meshName);
@@ -538,8 +533,7 @@ namespace impl {
 					tile.layers = layers->second;
 					storage.lightLayers.atlases[imageKey].emplace_back( std::move( tile ) );
 				}
-
-				graph.made.lightmaps[lightmapKey] = textureID;
+				storage.images[lightmapKey].lightmap = true;
 			}
 
 			uf::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;

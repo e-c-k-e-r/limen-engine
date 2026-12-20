@@ -699,11 +699,11 @@ namespace {
 		for ( auto l : { Look::SHAPE, Look::OUTLINE, Look::BOTH } ) if ( name == ::nameOf( l ) ) { ::look = l; return true; }
 		return false;
 	}
-	// the objects that draw an entity and what is under it (the graph's: an instance's object), as many as the pass takes
-	void objectsOf( uf::Object& entity, uf::stl::vector<uint32_t>& objects, size_t depth = 0 ) {
+	// the objects that draw an entity and what is under it, as many as the pass takes
+	void objectsOf( uf::Object& entity, uf::stl::vector<uf::renderer::ObjectId>& objects, size_t depth = 0 ) {
 		const auto add = [&]( const pod::Node& node ) {
-			if ( node.mesh < 0 || node.object < 0 || objects.size() >= 64 ) return;
-			if ( std::find( objects.begin(), objects.end(), (uint32_t) node.object ) == objects.end() ) objects.emplace_back( node.object );
+			if ( node.mesh < 0 || !uf::graph::hasObject( node ) || objects.size() >= 64 ) return;
+			if ( std::find( objects.begin(), objects.end(), node.object ) == objects.end() ) objects.emplace_back( node.object );
 		};
 		if ( const auto* node = uf::graph::nodeOf( entity ) ) add( *node );
 		else if ( entity.hasComponent<pod::Graph>() ) for ( const auto& node : entity.getComponent<pod::Graph>().nodes ) add( node );
@@ -714,13 +714,10 @@ namespace {
 	size_t outline( uf::Object* chosen ) {
 		auto& scene = uf::scene::getCurrentScene();
 		if ( !scene.hasComponent<pod::SceneView>() ) return 0;
-		uf::stl::vector<uint32_t> objects;
+		uf::stl::vector<uf::renderer::ObjectId> objects;
 		if ( chosen && ::look != Look::SHAPE ) ::objectsOf( *chosen, objects );
 		uf::renderer::PostParams values;
 		if ( !objects.empty() ) {
-			auto& selected = values["selected"];
-			for ( auto object : objects ) selected.emplace_back( object );
-			values["count"] = { (double) objects.size() };
 			values["scale"] = { uf::gui::scale() };
 			// drawn before tonemap and gamma, so its colour is undone through them
 			float exposure = 1.0f, gamma = 1.0f;
@@ -730,7 +727,7 @@ namespace {
 			values["gamma"] = { gamma };
 		}
 		// (a renderer whose view has no such pass draws no line: the shape is drawn instead)
-		if ( !uf::renderer::setPost( scene.getComponent<pod::SceneView>().id, "outline", !objects.empty(), values ) ) return 0;
+		if ( !uf::renderer::outlineObjects( scene.getComponent<pod::SceneView>().id, objects, values ) ) return 0;
 		return objects.size();
 	}
 
@@ -1130,8 +1127,10 @@ namespace {
 	bool nodeOf( uf::Object& entity, uf::Object*& owner, int32_t& index ) {
 		for ( uf::Entity* at = entity.hasParent() ? &entity.getParent() : NULL; at; at = at->hasParent() ? &at->getParent() : NULL ) {
 			if ( !at->hasComponent<pod::Graph>() ) continue;
-			auto& graph = at->getComponent<pod::Graph>();
-			for ( size_t i = 0; i < graph.nodes.size(); ++i ) if ( graph.nodes[i].entity == &entity ) { owner = (uf::Object*) at; index = (int32_t) i; return true; }
+			const int32_t found = uf::graph::nodeIn( at->getComponent<pod::Graph>(), entity );
+			if ( found < 0 ) continue;
+			owner = (uf::Object*) at; index = found;
+			return true;
 		}
 		return false;
 	}

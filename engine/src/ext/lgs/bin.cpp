@@ -333,18 +333,12 @@ namespace impl {
 				std::transform( matName.begin(), matName.end(), matName.begin(), ::tolower );
 				std::replace( matName.begin(), matName.end(), '\\', '/' );
 			}
-			// version 2 says how see-through a material is and how much it lights itself, if its flags say so
-			// such a name is `name@a0.39e1.00` since a model can have two of one name, made from the file before the @
+			// version 2: see-through and glow, where its flags say; named `name@a0.39e1.00` (a model can have two of one name), read back by loadMaterials
 			if ( header.version == 2 && smatrSize >= 28 && at + 28 <= buffer.size() ) {
 				uint32_t caps; float alpha, illumination;
 				memcpy( &caps, &buffer[at + 16], 4 ); memcpy( &alpha, &buffer[at + 20], 4 ); memcpy( &illumination, &buffer[at + 24], 4 );
 				const float usedAlpha = ( caps & 0x1 ) ? alpha : 1.0f, usedGlow = ( caps & 0x2 ) ? illumination : 0.0f;
-				if ( usedAlpha < 1.0f || usedGlow > 0.0f ) {
-					matName += FMT_FORMAT( "@a{:.2f}e{:.2f}", usedAlpha, usedGlow );
-					auto& settings = uf::graph::saidOf( graph )["dark"]["materials"][matName];
-					settings["alpha"] = usedAlpha;
-					settings["emissive"] = usedGlow;
-				}
+				if ( usedAlpha < 1.0f || usedGlow > 0.0f ) matName += FMT_FORMAT( "@a{:.2f}e{:.2f}", usedAlpha, usedGlow );
 			}
 			auto it = std::find( graph.materials.begin(), graph.materials.end(), matName );
 			if ( it != graph.materials.end() ) {

@@ -45,37 +45,20 @@ namespace {
 
 size_t uf::graph::reading() { return ::outstanding; }
 void uf::graph::reload( pod::Graph& graph, pod::Node& node ) {
-	if ( !node.entity || node.object == uf::graph::OBJECT_GIVEN_BACK ) return;
-	auto& scene = uf::scene::getCurrentScene();
+	if ( !node.entity || !uf::graph::hasObject( node ) ) return;
 	auto& storage = uf::graph::getStorage( graph );
-
 	auto& entity = node.entity->as<uf::Object>();
-	auto& primitives = storage.primitives.map[graph.primitives[node.mesh]];
 
 	auto meshName = graph.meshes[node.mesh];
-	// decision at queue time may be stale, a mesh given up in between has no data
-	if ( graphdetail::layoutOf( storage ).meshes.count( meshName ) > 0 ) return;
+	// (a mesh given up since it was asked for has no data)
+	if ( storage.drawn.residency.count( meshName ) > 0 ) return;
 	auto& mesh = storage.meshes.map[meshName];
 
-	bool graphicOwner = graph.settings.renderer.render;
-	bool isSkinned = graph.settings.renderer.skinned && !graph.settings.renderer.sharedSkins;
-	if ( graphicOwner ) {
-		if ( isSkinned ) {
-			graphicOwner = true;
-		} else {
-			auto objectKeyName = keyedID(storage.instances.map[graph.primitives[node.mesh]].front().objectID);
-			graphicOwner = storage.entities[objectKeyName] == &entity;
-		}
-	}
-
-	if ( graphicOwner ) {
-		const bool exists = entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().id;
-		if ( exists ) {
-			// (its buffers again: the renderer binds again what was made again, its sets and its draws' addresses)
-			uf::renderer::updateMesh( entity.getComponent<pod::Drawable>().mesh, mesh );
-		} else {
-			uf::graph::initializeGraphics( graph, entity, mesh, primitives, meshName );
-		}
+	if ( graph.settings.renderer.render ) {
+		auto& drawable = entity.getComponent<pod::Drawable>();
+		// drawn already: its buffers again (bound again, its addresses again)
+		if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, mesh );
+		else graphdetail::drawMesh( graph, entity );
 		uf::graph::touch( storage, graph.primitives[node.mesh] );
 	}
 
@@ -201,7 +184,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 
 		const bool streamed = node.index == graph.settings.stream.world && !meshStream.buffers.empty() && !primitives.empty() && graph.settings.stream.draws.size() == primitives.size();
 
-		bool needsGraphicBinding = !entity.hasComponent<pod::Drawable>() || !entity.getComponent<pod::Drawable>().id;
+		bool needsGraphicBinding = !entity.hasComponent<pod::Drawable>() || !entity.getComponent<pod::Drawable>().drawn;
 		auto& work = pendingMeshes[node.mesh];
 		work.dependentNodes.emplace_back(node.index);
 		if ( work.queuedLODs.empty() && primitives.size() > 0 ) {
@@ -239,7 +222,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			}
 
 			// a given up mesh has no graphic until asked for (see uf/engine/graph/residency.h)
-			auto& meshes = graphdetail::layoutOf( storage ).meshes;
+			auto& meshes = storage.drawn.residency;
 			auto given = meshes.find( meshName );
 			if ( !buffersEmpty && given != meshes.end() ) { meshes.erase( given ); given = meshes.end(); }
 			if ( buffersEmpty && given != meshes.end() && given->second == uf::graph::MESH_EVICTED ) {}

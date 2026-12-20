@@ -1,6 +1,4 @@
-// a saved graph's description (its graph.json) as bytes, as a pack holds it: each table's fields in the order the exporter writes them, typed, no names;
-// what its importer said of it and each node's description as their bytes, what it made beside its parts as its table's. Read back as the tree the
-// reader reads
+// graph.json as native bytes (packs): fields in exporter order, typed, unnamed; descriptions as their bytes. Read back as the same tree
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/description/description.h>
@@ -14,9 +12,9 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 2;
+	constexpr uint16_t VERSION = 4; // (others are refused)
 
-	enum class Kind : uint8_t { STR, UINT, INT, F32, BOOL, ARR, OBJ, MAP, LEVEL, MADE, DESCRIPTION };
+	enum class Kind : uint8_t { STR, UINT, INT, F32, BOOL, ARR, OBJ, MAP, LEVEL, DESCRIPTION };
 	struct Shape {
 		Kind kind = Kind::STR;
 		uf::stl::vector<std::pair<const char*, const Shape*>> fields; // (OBJ)
@@ -43,7 +41,7 @@ namespace {
 			const auto* body = obj( { { "name", STR }, { "topology", STR }, { "inputs", inputs }, { "buffers", arr( range ) } } );
 			const auto* mesh = obj( { { "name", STR }, { "topology", STR }, { "inputs", inputs }, { "buffers", arr( range ) }, { "min", body }, { "strip", strip } } );
 			const auto* bvh = obj( { { "name", STR }, { "filename", STR }, { "offset", UINT }, { "length", UINT }, { "strip", range } } );
-			const auto* table = obj( { { "names", arr( STR ) }, { "buffer", STR }, { "count", UINT }, { "length", UINT }, { "paths", arr( STR ) } } );
+			const auto* table = obj( { { "names", arr( STR ) }, { "buffer", STR }, { "count", UINT }, { "length", UINT }, { "paths", arr( STR ) }, { "surfaces", arr( STR ) } } );
 			const auto* sampler = obj( { { "min", STR }, { "mag", STR }, { "u", STR }, { "v", STR }, { "w", STR } } );
 			const auto* samplers = obj( { { "names", arr( STR ) }, { "descriptors", arr( sampler ) } } );
 			const auto* blob = obj( { { "buffer", STR }, { "length", UINT } } );
@@ -51,7 +49,7 @@ namespace {
 			const auto* layers = obj( { { "atlases", arr( obj( { { "image", STR }, { "tiles", arr( tile ) } } ) ) }, { "levels", arr( of( Kind::LEVEL ) ) }, { "presetStyles", BOOL }, { "buffer", STR }, { "length", UINT } } );
 			const auto* primitive = obj( { { "name", STR }, { "count", UINT }, { "offset", UINT }, { "length", UINT } } );
 			const auto* image = obj( { { "name", STR }, { "format", INT }, { "layers", UINT }, { "key", STR }, { "filename", STR }, { "offset", UINT }, { "length", UINT },
-				{ "dtex", obj( { { "filename", STR }, { "offset", UINT }, { "length", UINT }, { "format", STR } } ) } } );
+				{ "dtex", obj( { { "filename", STR }, { "offset", UINT }, { "length", UINT }, { "format", STR } } ) }, { "cube", BOOL }, { "lightmap", BOOL } } );
 			const auto* count = obj( { { "count", UINT }, { "offset", UINT }, { "length", UINT } } );
 			const auto* animation = obj( { { "name", STR }, { "start", F32 }, { "end", F32 }, { "buffer", STR },
 				{ "samplers", arr( obj( { { "interpolator", STR }, { "inputs", count }, { "outputs", count } } ) ) },
@@ -59,7 +57,7 @@ namespace {
 			const auto* skin = obj( { { "name", STR }, { "joints", arr( INT ) }, { "inverseBindMatrices", obj( { { "buffer", STR }, { "count", UINT }, { "offset", UINT }, { "length", UINT } } ) } } );
 			const auto* transform = obj( { { "position", floats }, { "orientation", floats }, { "scale", floats } } );
 			const auto* node = obj( { { "name", STR }, { "index", INT }, { "skin", INT }, { "mesh", INT }, { "parent", INT }, { "children", arr( INT ) }, { "transform", transform }, { "description", of( Kind::DESCRIPTION ) }, { "absolute", BOOL } } );
-			return obj( { { "imported", of( Kind::DESCRIPTION ) }, { "made", of( Kind::MADE ) }, { "key", STR }, { "materials", table }, { "textures", table }, { "lights", table }, { "samplers", samplers },
+			return obj( { { "imported", of( Kind::DESCRIPTION ) }, { "key", STR }, { "materials", table }, { "textures", table }, { "lights", table }, { "samplers", samplers },
 				{ "ambientProbes", blob }, { "lightLayers", layers }, { "primitives", arr( primitive ) }, { "images", arr( image ) }, { "meshes", arr( mesh ) },
 				{ "colliders", arr( mesh ) }, { "bvhs", arr( bvh ) }, { "animations", map( animation ) }, { "skins", arr( skin ) }, { "nodes", arr( node ) }, { "root", node } } );
 		}();
@@ -132,14 +130,6 @@ namespace {
 				}
 				return ok;
 			}
-			case Kind::MADE: {
-				if ( !ext::json::isObject( v ) ) return wrong();
-				const auto& table = pod::Graph::Made::properties();
-				pod::Graph::Made made;
-				uf::property::load( table, &made, v );
-				uf::property::packAll( table, &made, w );
-				return true;
-			}
 			case Kind::DESCRIPTION: {
 				if ( !ext::json::isObject( v ) ) return wrong();
 				uf::description::Report report;
@@ -176,13 +166,6 @@ namespace {
 					if ( !readShape( r, v[shape.fields[i].first], *shape.fields[i].second ) ) return false;
 				}
 			} break;
-			case Kind::MADE: {
-				const auto& table = pod::Graph::Made::properties();
-				pod::Graph::Made made;
-				if ( !uf::property::unpackAll( table, &made, r ) ) return false;
-				v = ext::json::object();
-				uf::property::save( table, &made, v );
-			} break;
 			case Kind::DESCRIPTION: {
 				uf::stl::vector<uint8_t> bytes;
 				if ( !::blob( r, bytes ) ) return false;
@@ -207,7 +190,7 @@ bool uf::graph::toNative( const ext::json::Value& graph, uf::stl::vector<uint8_t
 }
 bool uf::graph::fromNative( const uf::stl::vector<uint8_t>& bytes, ext::json::Value& graph ) {
 	uf::stl::reader r( bytes.data(), bytes.size() );
-	if ( bytes.size() < 8 || r.u32() != ::MAGIC || r.u16() > ::VERSION ) return false;
+	if ( bytes.size() < 8 || r.u32() != ::MAGIC || r.u16() != ::VERSION ) return false;
 	r.u16();
 	return ::readShape( r, graph, *::graphShape() );
 }

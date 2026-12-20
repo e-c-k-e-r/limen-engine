@@ -15,20 +15,13 @@
 #endif
 
 namespace {
-	uf::stl::string keyID( size_t id ) {
-		return FMT_FORMAT("{}", id);
-	}
-}
-
-namespace {
 	size_t process( uf::Object& object, pod::Graph& graph, pod::Node& parent ) {
 		auto& storage = uf::graph::getStorage( graph );
 
 		size_t nodeID = graph.nodes.size();
 		size_t meshID = graph.meshes.size();
-		size_t objectID = storage.entities.claim();
 
-		uf::stl::string keyName = FMT_FORMAT("{}[{}]", graph.name, objectID);
+		uf::stl::string keyName = FMT_FORMAT("{}[{}:{}]", graph.name, uf::graph::tokenOf( graph ), nodeID);
 
 		auto& node = graph.nodes.emplace_back();
 		node.name = object.getName();
@@ -38,14 +31,6 @@ namespace {
 		node.transform.reference = &object.getComponent<pod::Transform<>>();
 		node.mesh = -1;
 		node.skin = -1;
-		node.object = objectID;
-
-		storage.entities.place( objectID, ::keyID(objectID) ) = &object;
-
-		pod::Instance::Object instanceObject;
-		instanceObject.model = uf::transform::model( object.getComponent<pod::Transform<>>() );
-		instanceObject.previous = instanceObject.model;
-		storage.objects.place( objectID, ::keyID(objectID) ) = instanceObject;
 
 		// an entity's mesh, and its image if it has one (a region chunk's) as the albedo of a material of its own
 		if ( object.hasComponent<uf::Mesh>() ) {
@@ -107,7 +92,6 @@ namespace {
 					instance.materialID = materialID;
 					instance.primitiveID = primitiveID;
 					instance.meshID = meshID;
-					instance.objectID = objectID;
 					instance.jointID = -1;
 					instance.bounds.min = boundsMin;
 					instance.bounds.max = boundsMax;
@@ -133,7 +117,11 @@ namespace {
 					primitive.lod.levels[0].vertices = drawCommand.vertices;
 				}
 
-				uf::graph::initializeGraphics( graph, object, mesh, primitives, keyName );
+				pod::Instance::Object value;
+				value.model = uf::transform::model( object.getComponent<pod::Transform<>>() );
+				value.previous = value.model;
+				graphdetail::addObject( graph, node, object, value, false );
+				graphdetail::drawMesh( graph, object );
 			}
 		}
 
@@ -231,23 +219,7 @@ static pod::Graph* convertWith( uf::Object& object, bool process, bool unlessDel
 				auto& needle = graph.textures[instance.lightmapID];
 				instance.lightmapID = indices[needle];
 			}
-
-			if ( 0 <= instance.jointID && instance.jointID < graph.skins.size() ) {
-				auto& skinName = graph.skins[instance.jointID];
-				instance.jointID = 0;
-				for ( auto key : storage.joints.keys ) {
-					if ( key == skinName ) break;
-					auto& joints = storage.joints[key];
-					instance.jointID += joints.size();
-				}
-			}
 		}
-	}
-
-	// instances for each draw of each mesh of the object, as process makes them
-	for ( auto& name : graph.primitives ) {
-		auto& grouped = storage.instances[name];
-		for ( auto& primitive : storage.primitives[name] ) grouped.emplace_back( primitive.instance );
 	}
 
 	uf::graph::touch( graph );
@@ -286,10 +258,10 @@ void uf::graph::preprocess( pod::Graph& graph, const uf::stl::string& filename )
 	if ( !graph.storage ) graph.storage = new pod::Graph::Storage();
 	if ( !filename.empty() ) graph.name = filename;
 	graph.imported = nullptr;
-	graph.said = std::make_shared<pod::Graph::Said>();
+	graph.import = std::make_shared<pod::Graph::Import>();
 	uf::graph::loadSettings( graph );
 	::unstreamed( graph );
-	// how its source is read and how it is written as its import ends: what it is said to be says, read once here (its importer may say otherwise of them)
+	// how its source is read and written as its import ends, read once here from its description (its importer may say otherwise)
 	const auto layers = uf::graph::layersOf( graph );
 	graph.importer = {};
 	uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
@@ -302,7 +274,7 @@ void uf::graph::preprocess( pod::Graph& graph, const uf::stl::string& filename )
 // to-do: fix gltf importer again
 void uf::graph::postprocess( pod::Graph& graph ) {
 	auto& storage = uf::graph::getStorage( graph );
-	uf::graph::describe( graph ); // (what its importer said: its own, under what its entity says)
+	uf::graph::describe( graph ); // (its importer's descriptions, under what its entity says)
 	uf::graph::loadSettings( graph );
 	// post-processing
 	// generate STs (the engine's, or xatlas's where it is built and its importer's `unwrapper` says so): all of its meshes, or those its `meshes` says
@@ -436,18 +408,15 @@ void uf::graph::import( pod::Graph::Storage& target, pod::Graph::Storage& storag
 	}
 	for ( auto& pair : storage.lightLayers.levels ) target.lightLayers.levels.emplace( pair.first, pair.second );
 	for ( size_t i = 0; i < storage.ambientProbes.probes.size(); ++i ) target.ambientProbes.add( storage.ambientProbes.probes[i].position, storage.ambientProbes.probes[i].cube, storage.ambientProbes.ownerOf( i ) );
-	for ( auto& key : storage.ambientFollowers ) target.ambientFollowers.insert( key );
 	target.lightLayers.presetStyles = target.lightLayers.presetStyles || storage.lightLayers.presetStyles;
 
 	size_t shared = 0;
 	uf::graph::releaseReplacedImages( target, storage, &shared );
 	if ( shared > 0 ) UF_MSG_DEBUG_IN( Graph, "{} images of the graph are ones the scene has already", shared );
-	if ( !storage.sky.empty() ) target.sky = storage.sky;
-	if ( storage.fog.distance.z > 0.0f ) target.fog = storage.fog;
+	for ( const auto& [ material, surface ] : storage.surfaces ) target.surfaces[material] = surface;
 
 	if ( move ) {
 		target.primitives.merge(std::move(storage.primitives));
-		target.instances.merge(std::move(storage.instances));
 		target.meshes.merge(std::move(storage.meshes));
 		target.bvhs.merge(std::move(storage.bvhs));
 		target.images.merge(std::move(storage.images));
@@ -457,18 +426,11 @@ void uf::graph::import( pod::Graph::Storage& target, pod::Graph::Storage& storag
 		target.skins.merge(std::move(storage.skins));
 		target.animations.merge(std::move(storage.animations));
 		target.atlases.merge(std::move(storage.atlases));
-		target.objects.merge(std::move(storage.objects));
-		target.joints.merge(std::move(storage.joints));
-		target.entities.merge(std::move(storage.entities));
-		
+
 		target.lights.reserve(target.lights.size() + storage.lights.size());
 		for ( auto& v : storage.lights ) target.lights.emplace_back(std::move(v));
-
-		target.flattenedPrimitives.reserve(target.flattenedPrimitives.size() + storage.flattenedPrimitives.size());
-		for ( auto& v : storage.flattenedPrimitives ) target.flattenedPrimitives.emplace_back(std::move(v));
 	} else {
 		target.primitives.import(storage.primitives);
-		target.instances.import(storage.instances);
 		target.meshes.import(storage.meshes);
 		target.bvhs.import(storage.bvhs);
 		target.images.import(storage.images);
@@ -478,14 +440,8 @@ void uf::graph::import( pod::Graph::Storage& target, pod::Graph::Storage& storag
 		target.skins.import(storage.skins);
 		target.animations.import(storage.animations);
 		target.atlases.import(storage.atlases);
-		target.objects.import(storage.objects);
-		target.joints.import(storage.joints);
-		target.entities.import(storage.entities);
-		
+
 		target.lights.reserve(target.lights.size() + storage.lights.size());
 		for ( auto& v :storage.lights ) target.lights.emplace_back(v);
-		
-		target.flattenedPrimitives.reserve(target.flattenedPrimitives.size() + storage.flattenedPrimitives.size());
-		for ( auto& v :storage.flattenedPrimitives ) target.flattenedPrimitives.emplace_back(v);
 	}
 }

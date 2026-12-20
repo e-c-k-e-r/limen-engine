@@ -656,7 +656,11 @@ namespace {
 		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
 		uf::renderer::DrawState state;
 		state.cull = uf::renderer::Cull::NONE;
-		for ( const auto& mesh : meshes ) ext::pvr::addDrawable( scene, ext::pvr::registerMesh( mesh ), state, NULL );
+		for ( const auto& mesh : meshes ) {
+			const auto drawable = ext::pvr::addDrawable( scene, ext::pvr::registerMesh( mesh ), state );
+			// laid out as the box's own command says (its instance)
+			ext::pvr::updateDraws( drawable, (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data(), mesh.indirect.count );
+		}
 		uf::renderer::ViewDesc desc;
 		desc.pvr = { "directional", shadows };
 		const auto viewId = ext::pvr::createView( desc );

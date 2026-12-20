@@ -8,7 +8,7 @@
 #include <utility>
 
 namespace graphdetail {
-	constexpr int32_t OBJECT_GIVEN_BACK = uf::graph::OBJECT_GIVEN_BACK;
+	constexpr uf::renderer::ObjectId OBJECT_GIVEN_BACK = uf::graph::OBJECT_GIVEN_BACK;
 
 	struct TextureDescriptor {
 		bool srgb = false;
@@ -20,10 +20,6 @@ namespace graphdetail {
 	};
 
 	bool releaseNode( pod::Graph& graph, pod::Node& node, bool say );
-
-	uf::stl::string keyedID( size_t id );
-	size_t allocateObjectID( pod::Graph::Storage& storage );
-	size_t allocateJointID( pod::Graph::Storage& storage, const uf::stl::string& name );
 
 	// place of an image among its own kind (2D or cube), which is a texture's `index`
 	int32_t placeAmongKind( pod::Graph::Storage& storage, const uf::stl::string& image );
@@ -42,72 +38,14 @@ namespace graphdetail {
 	// the first is read; a later one in its place would free the matrices that the first's read is for
 	void decodeSkins( ext::json::Value& skins, pod::Graph& graph, const uf::stl::string& key );
 
-	void handOverPending( pod::Graph::Storage& storage );
-	void forgetPending( pod::Graph::Storage& storage );
-	size_t pendingHandOvers( pod::Graph::Storage& storage );
-
-	struct Spans {
-		uf::stl::vector<std::pair<size_t, size_t>> list;
-		void add( size_t offset, size_t length );
-		void join( size_t gap );
-		bool empty() const { return list.empty(); }
-		void clear() { list.clear(); }
-	};
-
-	// room one key of `storage.primitives` has in the flat arrays: `drawCap` draws, `rowCap` instances
-	struct LayoutGroup {
-		uf::stl::string key;
-		uint32_t draws = 0, count = 0;
-		uint32_t drawCap = 0, rowCap = 0;
-		uint32_t draw0 = 0, row0 = 0;
-		uf::stl::vector<uint32_t> dynamicRows, dynamicTriangles;
-	};
-
-	struct Layout {
-		uf::stl::vector<LayoutGroup> groups;
-		uf::stl::vector<pod::Instance> instances;
-		uf::stl::vector<pod::Instance::Addresses> addresses;
-		uf::stl::vector<pod::DrawCommand> drawCommands;
-		uf::stl::vector<pod::LODMetadata> lodMetadata;
-		uf::stl::vector<uint32_t> emitterTriangles;
-		uf::stl::vector<uint32_t> dynamicInstances, dynamicTriangles;
-		Spans instanceSpans, addressSpans, commandSpans, lodSpans; // what changed in each since it was sent
-		uf::stl::vector<uint32_t> sendIndirect;
-		uf::stl::vector<pod::Material> materials;
-		uf::stl::vector<pod::Texture> textures;
-		uf::stl::vector<uint8_t> emitters;
-		bool uploaded = false;
-		// what was said to have changed (uf::graph::touch), under the layout mutex
-		uf::stl::unordered_set<uf::stl::string> touched;
-		bool touchedAll = false;
-		uf::stl::unordered_set<uint32_t> rewrite;
-		uf::stl::vector<uint64_t> bound;
-		uf::stl::unordered_set<uint32_t> hidden;
-		// meshes not resident (uf/engine/graph/residency.h) by key: 1 evicted, 2 loading, absent is resident
-		// plus objects asked to be shown while their mesh wasn't, shown when it is
-		uf::stl::unordered_map<uf::stl::string, uint8_t> meshes;
-		uf::stl::unordered_set<uint32_t> wanted;
-		// each mesh key's renderer mesh (registered once: its drawables, one an owner, draw it)
-		uf::stl::unordered_map<uf::stl::string, uf::renderer::MeshId> meshIds;
-		~Layout();
-	};
 	void meshArrived( pod::Graph& graph, int32_t meshID );
-
-	Layout& layoutOf( pod::Graph::Storage& storage ); // made when it is first asked for
-	void touchKey( Layout& layout, const uf::stl::string& key );
-	// lays out changed draws: arrays, flattened primitives, draw commands; storage is locked
-	void refreshLayout( pod::Graph::Storage& storage, Layout& layout );
-	bool sendLayout( pod::Graph::Storage& storage, Layout& layout );
-	// Gives the draw commands of the places that changed to the graphics that draw them
-	void sendIndirect( pod::Graph::Storage& storage, Layout& layout );
-	// into the storage's renderer scene: all of it, or the ranges (offset, length) that changed; true: the array was made again (what is bound to it is bound again)
-	bool upload( pod::Graph::Storage& storage, uf::renderer::SceneArray array, const void* data, size_t bytes, const uf::stl::vector<std::pair<size_t, size_t>>* ranges = NULL );
-	// send only what differs from `held`, or all when `known` is false or the size changed
-	bool sendDifferences( pod::Graph::Storage& storage, uf::renderer::SceneArray array, const void* held, size_t heldBytes, const void* fresh, size_t bytes, bool known );
-	template<typename T>
-	bool sendDifferences( pod::Graph::Storage& storage, uf::renderer::SceneArray array, uf::stl::vector<T>& held, const uf::stl::vector<T>& fresh, bool known ) {
-		const bool made = sendDifferences( storage, array, held.data(), held.size() * sizeof(T), fresh.data(), fresh.size() * sizeof(T), known );
-		held = fresh;
-		return made;
-	}
+	// the renderer's mesh of a key, registered on first ask
+	uf::renderer::MeshId meshIdOf( pod::Graph::Storage& storage, const uf::stl::string& key );
+	// a node entity's object (its mesh's draws given at the next tick), put where the entity is each tick; storage locked
+	uf::renderer::ObjectId addObject( pod::Graph& graph, pod::Node& node, uf::Object& entity, const pod::Instance::Object& value, bool follows );
+	void removeObject( pod::Graph::Storage& storage, uf::renderer::ObjectId object );
+	// its mesh drawn in the scene, as its graph's settings and its overrides say
+	void drawMesh( pod::Graph& graph, uf::Object& entity );
+	// touched keys' draws, materials and textures given to the renderer; storage locked
+	void sendDraws( pod::Graph::Storage& storage );
 }

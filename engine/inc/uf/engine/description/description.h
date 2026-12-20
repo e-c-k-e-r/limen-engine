@@ -28,6 +28,7 @@ namespace uf {
 			bool operator==( const Id& o ) const { return kind == o.kind && value == o.value; }
 			bool operator!=( const Id& o ) const { return !( *this == o ); }
 			bool operator<( const Id& o ) const { return kind != o.kind ? kind < o.kind : value < o.value; }
+			uint64_t key() const { return ( (uint64_t) kind << 32 ) | value; } // (kind and value as one number: a map's key)
 			uf::stl::string text() const; // as a file says it ("" none)
 			static Id of( const ext::json::Value& ); // a number, or its text (none: not one)
 			static Id of( const uf::stl::string& );
@@ -154,6 +155,9 @@ namespace uf {
 			template<typename T> Builder& set( const uf::stl::string& name, const T& value ) { return set( name, uf::property::codecOf<T>(), &value ); }
 			Builder& set( const uf::stl::string& name, const char* value ) { return set( name, uf::stl::string( value ) ); }
 			Builder& set( const uf::stl::string& name, const uf::property::Codec&, const void* value );
+			// keys as a file's metadata says them, over what is set: a source format's own JSON (a glTF node's extras); upgrades run, what
+			// nothing claims is reported
+			Builder& keys( const ext::json::Value& metadata, const uf::stl::string& source = "", const uf::stl::string& root = "" );
 			Builder& position( const pod::Vector3f& );
 			Builder& orientation( const pod::Quaternion<>& );
 			Builder& scale( const pod::Vector3f& );

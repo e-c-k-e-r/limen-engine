@@ -31,8 +31,8 @@ namespace {
 		// the cube map: each layer is a write of its own
 		if ( uf::renderer::caps().regions && this->hasComponent<pod::Graph>() ) {
 			auto& graph = this->getComponent<pod::Graph>();
-			const auto& key = graph.made.town.sky;
 			auto& storage = uf::graph::getStorage( graph );
+			uf::stl::string key; { std::lock_guard<std::mutex> lock( *storage.mutex ); key = storage.scenery.sky; } // (the scene's sky)
 			if ( !key.empty() && storage.images.map.count( key ) && storage.images.map[key].texture ) {
 				uf::stl::vector<uint8_t> pixels;
 				uf::procgen::paintSky( SIZE, sky, pixels );

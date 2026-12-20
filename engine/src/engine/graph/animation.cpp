@@ -14,10 +14,6 @@
 #include <deque>
 
 namespace {
-	uf::stl::string keyedID( size_t id ) {
-		return FMT_FORMAT("{}", id);
-	}
-
 	// lazy load animations if requested
 	void loadAnimation( pod::Graph& graph, const uf::stl::string& name ) {
 		auto& storage = uf::graph::getStorage( graph );
@@ -231,9 +227,27 @@ pod::Node* uf::graph::nodeOf( uf::Object& entity, pod::Graph** out ) {
 	for ( uf::Entity* at = entity.hasParent() ? &entity.getParent() : NULL; at; at = at->hasParent() ? &at->getParent() : NULL ) {
 		if ( !at->hasComponent<pod::Graph>() ) continue;
 		auto& graph = at->getComponent<pod::Graph>();
-		for ( auto& node : graph.nodes ) if ( node.entity == &entity ) { if ( out ) *out = &graph; return &node; }
+		const int32_t index = uf::graph::nodeIn( graph, entity );
+		if ( index < 0 ) continue;
+		if ( out ) *out = &graph;
+		return &graph.nodes[index];
 	}
 	return NULL;
+}
+int32_t uf::graph::nodeIn( const pod::Graph& graph, const uf::Object& entity ) {
+	const auto scan = [&]( const uf::description::Description* d ) -> int32_t {
+		for ( size_t i = 0; i < graph.nodes.size(); ++i ) if ( graph.nodes[i].entity == &entity && ( !d || graph.nodes[i].description.get() == d ) ) return (int32_t) i;
+		return -1;
+	};
+	if ( graph.nodeIds.empty() ) return scan( nullptr ); // (not described: a graph made in code)
+	const auto* origin = uf::description::originOf( entity );
+	const auto* d = origin ? origin->description : nullptr;
+	if ( !d ) return -1; // (a node's entity is made from its node's description)
+	if ( !d->id.valid() ) return scan( d ); // (an ID another node said first: none)
+	const auto found = graph.nodeIds.find( d->id.key() );
+	if ( found == graph.nodeIds.end() ) return -1;
+	if ( found->second < (int32_t) graph.nodes.size() && graph.nodes[found->second].description.get() == d ) return graph.nodes[found->second].entity == &entity ? found->second : -1;
+	return scan( d ); // (moved since it was described, or another's ID)
 }
 bool uf::graph::letGo( uf::Object& entity ) {
 	auto* node = uf::graph::nodeOf( entity );
@@ -408,9 +422,8 @@ namespace {
 		if ( skin.posed && skin.settled ) return; // a pose does not move
 
 		const pod::Matrix4f inverseTransform = uf::matrix::inverse( worlds.of( node.index ) );
-		if ( node.object == graphdetail::OBJECT_GIVEN_BACK ) return;
-		auto objectKeyName = ::keyedID(node.object);
-		auto& joints = storage.joints[objectKeyName];
+		if ( !uf::graph::hasObject( node ) ) return;
+		STATIC_THREAD_LOCAL(uf::stl::vector<pod::Matrix4f>, joints);
 		joints.resize( skin.joints.size() );
 		const bool posed = skin.posed || graph.rig.active || graph.settings.animations.override.a >= 0 || !graph.sequence.empty();
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
@@ -427,6 +440,7 @@ namespace {
 				joints[i] = uf::matrix::identity();
 			}
 		}
+		uf::renderer::setJoints( node.object, joints.data(), joints.size() );
 		if ( skin.posed ) skin.settled = true;
 	}
 }

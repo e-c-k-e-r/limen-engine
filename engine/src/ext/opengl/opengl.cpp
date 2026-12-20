@@ -706,11 +706,10 @@ namespace {
 		.setImages = ext::opengl::setImages,
 		.registerMesh = ext::opengl::registerMesh,
 		.updateMesh = ext::opengl::updateMesh,
-		.updateDraws = ext::opengl::updateDraws,
 		.destroyMesh = ext::opengl::destroyMesh,
 		.addDrawable = ext::opengl::addDrawable,
 		.removeDrawable = ext::opengl::removeDrawable,
-		.setVisible = ext::opengl::setVisible,
+		.updateDraws = ext::opengl::updateDraws,
 	};
 	[[maybe_unused]] const bool registered = uf::renderer::registerBackend( backend );
 }

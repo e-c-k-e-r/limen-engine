@@ -11,8 +11,9 @@
 
 namespace spec { namespace uni { class Window; } }
 
-namespace uf { struct Mesh; class Image; namespace property { struct Table; } }
-namespace pod { struct Primitive; }
+#include <uf/utils/mesh/mesh.h>
+
+namespace uf { class Image; namespace property { struct Table; } }
 
 // the renderer the engine talks to: a table its backend fills (as a VFS mount does), which the free functions call through
 // an entry a backend has not made yet is NULL, and nothing calls it until it has
@@ -340,14 +341,14 @@ namespace uf {
 			size_t (*arrayLimit)() = NULL; // the most an array can be (a storage buffer's range): 0, no limit known
 			void (*setImages)( SceneId, const uf::stl::vector<TextureId>& flat, const uf::stl::vector<TextureId>& cubes, int32_t sky ) = NULL; // the order pod::Texture::index counts in; sky: its place among the cubes, -1 the view's own
 
-			// meshes and what draws them
-			MeshId (*registerMesh)( const uf::Mesh& ) = NULL; // kept by reference: the engine's, alive and as it was given until updateMesh or destroyMesh (GL draws from its arrays)
-			bool (*updateMesh)( MeshId, const uf::Mesh& ) = NULL; // its buffers again, for each drawable of it: true when their draws are recorded again
-			void (*updateDraws)( MeshId, const uf::Mesh& ) = NULL; // its draw commands only (what instances they draw changed)
+			// meshes and their graphics (called by the renderer's scenes, scene.h)
+			MeshId (*registerMesh)( const uf::Mesh& ) = NULL; // by reference: the engine's, alive until updateMesh or destroyMesh (GL draws from its arrays)
+			bool (*updateMesh)( MeshId, const uf::Mesh& ) = NULL; // its buffers again: true, recorded again
 			void (*destroyMesh)( MeshId ) = NULL; // when the frames in flight are done with it
-			DrawableId (*addDrawable)( SceneId, MeshId, const DrawState&, uf::stl::vector<pod::Primitive>* draws ) = NULL; // writes each draw's device addresses into its draws (the scene's ADDRESSES rows)
+			DrawableId (*addDrawable)( SceneId, MeshId, const DrawState& ) = NULL;
 			void (*removeDrawable)( DrawableId ) = NULL; // freed when the frames in flight are done with it
-			void (*setVisible)( DrawableId, bool ) = NULL;
+			void (*updateDraws)( DrawableId, const pod::DrawCommand* commands, size_t count ) = NULL; // its draw commands (copied)
+			bool (*addressesOf)( DrawableId, pod::Instance::Addresses& ) = NULL; // its buffers' device addresses; false: none
 
 			// lightmap baking (caps().bake)
 			BakeId (*bake)( SceneId, const BakeDesc& ) = NULL; // starts it, 0: cannot
@@ -402,7 +403,7 @@ namespace uf {
 		inline void setGI( ViewId view, const ViewGI& gi ) { if ( backend->setGI ) backend->setGI( view, gi ); }
 
 		inline SceneId createScene() { return backend->createScene(); }
-		inline void destroyScene( SceneId scene ) { if ( scene ) backend->destroyScene( scene ); }
+		void UF_API destroyScene( SceneId scene ); // (its layout too, scene.cpp)
 		inline bool uploadArray( SceneId scene, SceneArray array, const void* data, size_t bytes, const uf::stl::vector<ByteRange>& changed = {} ) { return scene && backend->uploadArray( scene, array, data, bytes, changed ); }
 		inline bool downloadArray( SceneId scene, SceneArray array, void* data, size_t bytes ) { return scene && backend->downloadArray && backend->downloadArray( scene, array, data, bytes ); }
 		inline size_t arrayBytes( SceneId scene, SceneArray array ) { return scene && backend->arrayBytes ? backend->arrayBytes( scene, array ) : 0; }
@@ -410,12 +411,8 @@ namespace uf {
 		inline void setImages( SceneId scene, const uf::stl::vector<TextureId>& flat, const uf::stl::vector<TextureId>& cubes, int32_t sky = -1 ) { backend->setImages( scene, flat, cubes, sky ); }
 
 		inline MeshId registerMesh( const uf::Mesh& mesh ) { return backend->registerMesh( mesh ); }
-		inline bool updateMesh( MeshId id, const uf::Mesh& mesh ) { return backend->updateMesh( id, mesh ); }
-		inline void updateDraws( MeshId id, const uf::Mesh& mesh ) { backend->updateDraws( id, mesh ); }
-		inline void destroyMesh( MeshId id ) { if ( id ) backend->destroyMesh( id ); }
-		inline DrawableId addDrawable( SceneId scene, MeshId mesh, const DrawState& state, uf::stl::vector<pod::Primitive>* draws = NULL ) { return backend->addDrawable( scene, mesh, state, draws ); }
-		inline void removeDrawable( DrawableId drawable ) { if ( drawable ) backend->removeDrawable( drawable ); }
-		inline void setVisible( DrawableId drawable, bool visible ) { backend->setVisible( drawable, visible ); }
+		bool UF_API updateMesh( MeshId id, const uf::Mesh& mesh ); // (its graphics' addresses again, scene.cpp)
+		void UF_API destroyMesh( MeshId id ); // (its graphics too, scene.cpp)
 
 		inline BakeId bake( SceneId scene, const BakeDesc& desc ) { return scene && backend->bake ? backend->bake( scene, desc ) : 0; }
 		inline uint32_t baked( BakeId id ) { return id && backend->baked ? backend->baked( id ) : 0; }

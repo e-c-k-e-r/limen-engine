@@ -28,9 +28,6 @@
 #include "graph_internal.h"
 
 namespace graphdetail {
-	uf::stl::string keyedID( size_t id ) {
-		return FMT_FORMAT("{}", id);
-	}
 	int32_t placeAmongKind( pod::Graph::Storage& storage, const uf::stl::string& image ) {
 		auto found = storage.images.indices.find( image );
 		if ( found == storage.images.indices.end() ) return -1;
@@ -58,16 +55,4 @@ namespace graphdetail {
 		image.kind = kind;
 		return image;
 	}
-	size_t allocateObjectID( pod::Graph::Storage& storage ) {
-		return storage.entities.claim();
-	}
-	size_t allocateJointID( pod::Graph::Storage& storage, const uf::stl::string& name ) {
-		size_t jointID = 0;
-		for ( auto& key : storage.joints.keys ) {
-			if ( key == name ) break;
-			jointID += storage.joints.map[key].size();
-		}
-		return jointID;
-	}
-
 }

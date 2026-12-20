@@ -41,6 +41,8 @@ namespace ext {
 			uf::stl::string loaded = "";
 			uf::stl::string error = "";
 			size_t host = 0;
+			uf::nav::World world; // the host graph's nav keys, read once it has nodes
+			bool worldRead = false;
 			uf::nav::Path shown;
 
 			static const uf::property::Table& properties();

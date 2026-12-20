@@ -917,6 +917,23 @@ uf::description::Builder& uf::description::Builder::set( const uf::stl::string& 
 	uf::description::put( built.values, *p, value );
 	return *this;
 }
+uf::description::Builder& uf::description::Builder::keys( const ext::json::Value& metadata, const uf::stl::string& source, const uf::stl::string& root ) {
+	if ( !ext::json::isObject( metadata ) || metadata.empty() ) return *this;
+	ext::json::Value file;
+	file["metadata"] = metadata;
+	auto read = uf::description::fromJson( file, source, root, &reported, built.scripted() ); // (what nothing claims kept for its scripts)
+	if ( built.pending.empty() ) built.pending = std::move( read.pending );
+	// its values over what was set
+	auto list = ::records( built.values );
+	for ( auto& record : ::records( read.values ) ) {
+		list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } ), list.end() );
+		list.emplace_back( std::move( record ) );
+	}
+	::encode( list, built.values );
+	if ( read.id.valid() && !built.id.valid() ) built.id = read.id;
+	built.behaviors.insert( built.behaviors.end(), read.behaviors.begin(), read.behaviors.end() );
+	return *this;
+}
 uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { built.transform.position = v; built.transformSet |= Description::POSITION; return *this; }
 uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { built.transform.orientation = v; built.transformSet |= Description::ORIENTATION; return *this; }
 uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { built.transform.scale = v; built.transformSet |= Description::SCALE; return *this; }

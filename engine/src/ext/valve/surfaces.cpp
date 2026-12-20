@@ -93,8 +93,8 @@ namespace {
 		return { low, high };
 	}
 	// a sound script's waves (what is before a name to say how it is played left off), as archive paths, and how loud and how high (a factor)
-	pod::Graph::Made::Sound soundOf( const ext::valve::KeyValues& script ) {
-		pod::Graph::Made::Sound sound;
+	uf::sound::SurfaceSound soundOf( const ext::valve::KeyValues& script ) {
+		uf::sound::SurfaceSound sound;
 		const auto addWave = [&]( const uf::stl::string& wave ) {
 			size_t at = 0;
 			while ( at < wave.size() && uf::stl::string( "*#@<>^)($?!~%&}" ).find( wave[at] ) != uf::stl::string::npos ) ++at;
@@ -130,10 +130,13 @@ namespace {
 
 void impl::describeSurfaces( pod::Graph& graph ) {
 	static const char* EVENTS[] = { "stepleft", "stepright", "impactsoft", "impacthard", "scrapesmooth", "scraperough", "bulletimpact", "rolling", "break", "strain" };
-	auto& sounds = graph.made.sounds;
+	uf::sound::SurfaceSounds sounds;
+	const auto& said = uf::graph::getStorage( graph ).surfaces;
 	uf::stl::vector<uf::stl::string> surfaces; // (the ones its materials are: a surface's base is in its own, and "default" is what the engine says unless one of them is it)
-	for ( const auto& [ material, surface ] : graph.made.surfaces ) {
-		const auto name = uf::string::lowercase( surface );
+	for ( const auto& material : graph.materials ) {
+		const auto found = said.find( material );
+		if ( found == said.end() ) continue;
+		const auto name = uf::string::lowercase( found->second );
 		if ( !name.empty() && std::find( surfaces.begin(), surfaces.end(), name ) == surfaces.end() ) surfaces.emplace_back( name );
 	}
 	std::lock_guard<std::mutex> lock( ::tablesMutex );
@@ -156,5 +159,6 @@ void impl::describeSurfaces( pod::Graph& graph ) {
 			if ( !sound.waves.empty() ) sounds[surface][event] = sound;
 		}
 	}
+	if ( !sounds.empty() ) uf::graph::builderOf( graph ).set( "sound.surfaces", sounds );
 }
 #endif

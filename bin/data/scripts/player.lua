@@ -217,11 +217,7 @@ local function getFloorMaterial()
 			local collider = other:getCollider()
 
 			if packedID ~= nil and collider.type == ShapeType.MESH then
-				local mesh = collider:asMesh()
-				local viewID, triID = mesh:unpackID( packedID )
-				local drawCommand = mesh:fetchDrawCommand( viewID )
-				local instance = graph:getInstance( drawCommand.instanceID )
-				return instance.materialID
+				return graph:getMaterialOf( collider:asMesh(), packedID )
 			end
 			break
 		end

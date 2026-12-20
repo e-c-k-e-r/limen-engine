@@ -1,9 +1,48 @@
 // The regions that a graph says it has, as a map and what is in each (see uf/engine/region/graph.h)
 #include <uf/engine/region/graph.h>
+#include <uf/engine/description/description.h>
+#include <uf/utils/singletons/pre_main.h>
 
 #include <algorithm>
 
+const uf::property::Table& uf::region::Outline::Portal::properties() {
+	using Self = uf::region::Outline::Portal;
+	static const auto table = uf::property::table<Self>( "portal", {
+		UF_PROPERTY( to, "to", "region" ),
+		UF_PROPERTY( at, "at", "where" ),
+		UF_PROPERTY( radius, "radius", "radius; < 0 = none" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::region::Outline::properties() {
+	using Self = uf::region::Outline;
+	static const auto table = uf::property::table<Self>( "region", {
+		UF_PROPERTY( id, "id", "ID" ),
+		UF_PROPERTY( bounded, "bounded", "a box" ),
+		UF_PROPERTY( min, "min", "box min" ),
+		UF_PROPERTY( max, "max", "box max" ),
+		UF_PROPERTY( anchored, "anchored", "a place" ),
+		UF_PROPERTY( anchor, "anchor", "place" ),
+		UF_PROPERTY( visible, "visible", "regions seen, runs [ first, last ]" ),
+		UF_PROPERTY( node, "node", "node that is it; -1 = none" ),
+		UF_PROPERTY( members, "members", "nodes in it" ),
+		UF_PROPERTY( portals, "portals", "portals" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::region::Layout::properties() {
+	using Self = uf::region::Layout;
+	static const auto table = uf::property::table<Self>( "region layout", {
+		UF_PROPERTY( regions, "regions.list", "regions it is cut into" ),
+		UF_PROPERTY( chunks, "regions.chunks", "regions of each world chunk" ),
+	} );
+	return table;
+}
+
 namespace {
+	// (path only: read from the graph's layers)
+	static uf::StaticInitialization regionLayout( []{ uf::property::bind( { &uf::region::Layout::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+
 	// the cells along x, y and z of the grid a graph is cut by (its settings' `grid.size`), none: { 0, 0, 0 }
 	pod::Vector3ui gridOf( pod::Graph& graph ) {
 		const auto& said = graph.settings.grid.size;
@@ -89,8 +128,11 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 
 	// the regions it lists (what its importer made: a node that is one, with what is below it; a level not cut by them, a bsp's clusters), the nodes in
 	// them said so
-	uf::stl::vector<std::pair<Id, const pod::Graph::Made::Region*>> listed;
-	for ( const auto& said : graph.made.regions ) {
+	uf::region::Layout layout;
+	uf::description::load( uf::graph::layersOf( graph ), uf::region::Layout::properties(), &layout );
+	out.chunks = std::move( layout.chunks );
+	uf::stl::vector<std::pair<Id, const uf::region::Outline*>> listed;
+	for ( const auto& said : layout.regions ) {
 		Region region;
 		if ( said.bounded ) {
 			region.bounds.lo = said.min; region.bounds.hi = said.max;
@@ -142,7 +184,7 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 		const Id to = out.map.find( (uint64_t) portal.to );
 		if ( to == NONE ) { ++out.unresolved; continue; }
 		said.emplace_back( id, to );
-		if ( portal.placed ) out.map.link( id, to, portal.at, portal.radius );
+		if ( uf::vector::isValid( portal.at ) ) out.map.link( id, to, portal.at, portal.radius );
 		else out.map.link( id, to );
 	}
 	std::sort( said.begin(), said.end() );

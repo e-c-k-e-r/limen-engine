@@ -27,9 +27,6 @@ using namespace graphdetail;
 
 size_t uf::graph::initialBufferElements = 1024;
 
-uint32_t uf::graph::storageMode = pod::Graph::Storage::SCENE;
-pod::Graph::Storage uf::graph::globalStorage;
-
 void uf::graph::initialize( pod::Graph& graph ) {
 	// its baker's settings: what it is said to be says of them (`graph.baking.*`, kept on its root entity whether it is baked or not), its pages as many
 	// as its draws have; baked: its baker is bound to it

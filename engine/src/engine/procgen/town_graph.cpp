@@ -1,6 +1,7 @@
 #include <uf/engine/procgen/sky.h>
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/procgen/town_graph.h>
+#include <uf/engine/nav/nav.h>
 #include <uf/utils/mesh/mesh.h>
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/utils/io/iostream.h>
@@ -213,7 +214,8 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 	struct Door { V hinge; uint8_t rotation; };
 	uf::stl::vector<Door> doors;
 	uf::stl::vector<V> lights;
-	auto& places = graph.made.town.houses;
+	uf::nav::World world; // (its nav keys: houses, places, build)
+	auto& places = world.houses;
 	for ( int32_t z = 0; z < town.depth; ++z ) for ( int32_t x = 0; x < town.width; ++x ) {
 		const auto& plot = town.at( x, z );
 		shapes.chunk = ( z / CHUNK ) * chunks + x / CHUNK;
@@ -241,8 +243,6 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 			if ( !shop ) {
 				auto& entry = places.emplace_back();
 				++houses;
-				entry.position = place.centre;
-				entry.door = place( 0.0f, 0.0f, hd + 0.6f ); // a little way out from it
 				// where it lies and sits for those living in it: middle of the bed, floor at the chair (poses carry furniture height), facing the back wall
 				const float hw2 = cell * 0.5f * spec.width, hd2 = cell * 0.5f * spec.depth, t2 = 0.25f;
 				const V back = place( 0.0f, 0.0f, -1.0f ), mid = place( 0.0f, 0.0f, 0.0f );
@@ -289,8 +289,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 			if ( plot.road() ) add( z == town.depth / 2 ? "Main Street" : ( x == town.width / 2 ? "Center Avenue" : "Side Street" ), x, z );
 			else if ( plot.kind != "house" && plot.kind != "shop" ) add( "Meadow", x, z );
 		}
-		auto& list = graph.made.nav.places;
-		for ( auto& n : named ) list.push_back( { n.name, n.rects } );
+		for ( auto& n : named ) world.places.push_back( { n.name, n.rects } );
 	}
 
 	// the shapes as one mesh, a slice of the world to each chunk (the index of the graph's mesh)
@@ -324,6 +323,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 	node.name = "worldspawn";
 	node.mesh = compile( shapes, "town_world" );
 	graph.root.children.emplace_back( nodeID );
+	uf::graph::describeWorld( graph, node ); // (static body: walked on, nav built on it)
 
 	// a point light under each house's ceiling, or the graph's `graph.lights`
 	if ( !lights.empty() ) {
@@ -353,26 +353,27 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 			node.mesh = panelMesh;
 			node.transform.position = door.hinge;
 			node.transform.orientation = uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ); // a quarter turn of a plot takes +x to +z
-			auto& mover = uf::graph::saidOf( graph, node )["mover"];
-			mover["mode"] = "rotate";
-			mover["axis"] = uf::vector::encode( V{ 0, 1, 0 } );
-			mover["angle"] = 100.0f; // degrees
-			mover["turnSpeed"] = 120.0f;
-			mover["wait"] = 3.0f;
-			mover["swing"] = "away";
-			mover["use"] = true;
-			uf::graph::saidOf( graph, node )["behaviors"].emplace_back( "MoverBehavior" );
-			uf::graph::saidOf( graph, node )["physics"]["type"] = "bounding box";
-			uf::graph::saidOf( graph, node )["physics"]["mass"] = 0;
+			uf::graph::builderOf( graph, node )
+				.behavior( "MoverBehavior" )
+				.set( "mover.mode", uf::stl::string( "rotate" ) )
+				.set( "mover.axis", V{ 0, 1, 0 } )
+				.set( "mover.angle", 100.0f ) // degrees
+				.set( "mover.turnSpeed", 120.0f )
+				.set( "mover.wait", 3.0f )
+				.set( "mover.swing", uf::stl::string( "away" ) )
+				.set( "mover.use", true )
+				.set( "physics.type", uf::stl::string( "bounding box" ) )
+				.set( "physics.mass", 0.0f );
 			graph.root.children.emplace_back( id );
 		}
 	}
 
-	graph.made.nav.build = 0.5f;
-	graph.made.nav.seeds = { V{ x0 + ( town.width / 2 + 0.5f ) * cell + 3.0f, base( town.width / 2, town.depth / 2 ) + 0.04f, z0 + ( town.depth / 2 + 0.5f ) * cell + 3.0f } };
+	world.build = 0.5f;
+	world.seeds = { V{ x0 + ( town.width / 2 + 0.5f ) * cell + 3.0f, base( town.width / 2, town.depth / 2 ) + 0.04f, z0 + ( town.depth / 2 + 0.5f ) * cell + 3.0f } };
+	uf::graph::builderOf( graph ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
 	graph.exporter.enabled = false;
 	graph.importer.unwrap = pod::Graph::Importer::NONE;
-	uf::graph::saidOf( graph )["baking"]["enabled"] = false;
+	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false );
 	// the sky cube map, made for noon and remade as the day goes (see ext::DaySkyBehavior)
 	{
 		const uf::stl::string key = "skybox/town";
@@ -381,14 +382,14 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		graph.images.emplace_back( key ); graph.textures.emplace_back( key ); graph.materials.emplace_back( key );
 		storage.textures[key].index = graph.images.size() - 1;
 		storage.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
-		graph.made.cubemaps.emplace_back( key );
-		graph.made.sky.image = key;
-		graph.made.town.sky = key;
+		uf::graph::builderOf( graph ).set( "sky.image", key );
 		storage.images[key].data.loadFromBuffer( pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
 		storage.images[key].kind = uf::renderer::TextureKind::CUBE;
 	}
-	graph.made.cache = FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() );
-	uf::graph::saidOf( graph )["lights"]["lightmap"] = false;
+#if !UF_ENV_DREAMCAST
+	uf::graph::builderOf( graph ).set( "gi.cache", FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() ) );
+#endif
+	uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF );
 }
 
 void uf::procgen::loadTown( pod::Graph& graph, const uf::stl::string& filename ) {
@@ -405,7 +406,6 @@ void uf::procgen::loadTown( pod::Graph& graph, const uf::stl::string& filename )
 	else { UF_MSG_INFO( "Town: seed {} ({} tried): {}x{} plots, {} houses, {} trees", town.seed, town.tried, town.width, town.depth, town.count( "house" ), town.count( "tree" ) ); }
 	if ( town.plots.empty() ) return;
 	makeTown( graph, town, cell, relief );
-	if ( !graph.made.town.houses.empty() ) { const auto& first = graph.made.town.houses.front(); UF_MSG_INFO( "Town: the first house is at {} {} {}, its door a little way out from it at {} {} {}", first.position.x, first.position.y, first.position.z, first.door.x, first.door.y, first.door.z ); }
 	uf::graph::postprocess( graph );
 }
 // read as a graph by uf::graph::load and the asset system

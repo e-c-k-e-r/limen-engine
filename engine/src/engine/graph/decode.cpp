@@ -422,7 +422,6 @@ size_t uf::graph::readMeshesAgain( pod::Graph& graph ) {
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
 	auto& storage = uf::graph::getStorage( graph );
-	auto& layout = graphdetail::layoutOf( storage );
 	const bool streamed = graph.settings.stream.enabled;
 	size_t read = 0;
 	graph.streams.queue.clear(); // (the load's reads, done long ago: what they wrote into is let go below)
@@ -433,7 +432,7 @@ size_t uf::graph::readMeshesAgain( pod::Graph& graph ) {
 		found->second.destroy();
 		found->second = uf::Mesh{};
 		graph.streams.meshes[name] = {};
-		graph.settings.stream.enabled = streamed && layout.meshes.count( name ) > 0; // (not resident: left to be streamed in)
+		graph.settings.stream.enabled = streamed && storage.drawn.residency.count( name ) > 0; // (not resident: left to be streamed in)
 		decodeMesh( value, graph, name, found->second );
 		++read;
 	} );
@@ -494,11 +493,9 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 		graph.settings.baking.enabled = false;
 		return;
 	}
-	// what reading its source made (an export holds only that: uf::graph::save), under what loads it: what its importer said of it, what it made beside
-	// its parts
+	// the import's description (all an export holds of it)
 	graph.imported = ext::json::isObject( serializer["imported"] ) ? std::make_shared<const uf::description::Description>( uf::description::fromJson( serializer["imported"] ) ) : nullptr;
-	graph.made = {};
-	if ( ext::json::isObject( serializer["made"] ) ) uf::property::load( pod::Graph::Made::properties(), &graph.made, serializer["made"] );
+	if ( serializer.contains( "made" ) ) UF_MSG_WARNING( "{}: an export of an older form (what its importer made beside its parts apart from its description): its regions, ways and sounds are not read, export it again", filename );
 	uf::graph::loadSettings( graph );
 	graph.importer = {};
 	uf::description::load( uf::graph::layersOf( graph ), uf::graph::importerTable(), &graph.importer ); // (its parts' deltas: what its description says over them)
@@ -551,9 +548,11 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 
 				const auto materials = uf::graph::unpackMaterials( ioBuf.data(), ioBuf.size(), names.size() );
 				if ( materials.size() != names.size() ) UF_MSG_WARNING("The materials of {} are not whole", directory);
+				const auto surfaces = node["surfaces"].as<uf::stl::vector<uf::stl::string>>();
 				for (size_t i = 0; i < materials.size(); ++i) {
 					auto name = key + names[i];
 					storage.materials[name] = materials[i];
+					if ( i < surfaces.size() && !surfaces[i].empty() ) storage.surfaces[name] = surfaces[i];
 					graph.materials.emplace_back(name);
 				}
 			}
@@ -714,7 +713,9 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 			auto name = value["key"].is<uf::stl::string>() ? value["key"].as<uf::stl::string>() : key + value["name"].as<uf::stl::string>();
 
 			//UF_DEBUG_TIMER_MULTITRACE("Reading image={}", name);
-			storage.images[name] = decodeImage( value, graph, name );
+			auto& entry = storage.images[name] = decodeImage( value, graph, name );
+			if ( value["cube"].as<bool>( false ) ) entry.kind = uf::renderer::TextureKind::CUBE;
+			entry.lightmap = value["lightmap"].as<bool>( false );
 			graph.images.emplace_back(name);
 		});
 

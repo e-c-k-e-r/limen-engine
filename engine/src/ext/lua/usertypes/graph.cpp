@@ -9,11 +9,9 @@ namespace binds {
 	pod::Material getMaterial( pod::Graph& self, size_t id ) {
 		return uf::graph::getMaterial( self, id );
 	}
-	pod::Primitive getPrimitive( pod::Graph& self, size_t id ) {
-		return uf::graph::getPrimitive( self, id );
-	}
-	pod::Instance getInstance( pod::Graph& self, size_t id ) {
-		return uf::graph::getInstance( self, id );
+	// material of a mesh's triangle (a collision's feature), -1 for none
+	int32_t getMaterialOf( pod::Graph& self, const uf::Mesh& mesh, size_t feature ) {
+		return uf::graph::materialOf( uf::graph::getStorage( self ), mesh, (uint32_t) feature );
 	}
 	// what a material is to walk on and hit, and a sound of it for an event (uf::graph::soundOf: `filename` "" when it has none)
 	uf::stl::string getSurface( pod::Graph& self, int32_t id ) {
@@ -96,8 +94,7 @@ namespace {
 				.method<&binds::getSurface>( "getSurface" )
 				.method<&binds::getSound>( "getSound" )
 				.method<&binds::getMaterial>( "getMaterial" )
-				.method<&binds::getPrimitive>( "getPrimitive" )
-				.method<&binds::getInstance>( "getInstance" )
+				.method<&binds::getMaterialOf>( "getMaterialOf" )
 				.method<&binds::ikTarget>( "ikTarget" )
 				.method<&binds::ikRotation>( "ikRotation" )
 				.method<&binds::ikRelease>( "ikRelease" )

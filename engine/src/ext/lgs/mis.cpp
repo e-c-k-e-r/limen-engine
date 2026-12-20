@@ -593,11 +593,11 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 	if ( ctx.inventory.count("WRRGB") > 0 ) {
 		impl::parseWorld( graph, ctx, ctx.inventory["WRRGB"] );
 	}
+	if ( ctx.inventory.count("ROOM_EAX") > 0 ) { // (before the rooms: each is given its own)
+		impl::parseRoomEAX( ctx, ctx.inventory["ROOM_EAX"] );
+	}
 	if ( ctx.inventory.count("ROOM_DB") > 0 ) {
 		impl::parseRooms( ctx, ctx.inventory["ROOM_DB"] );
-	}
-	if ( ctx.inventory.count("ROOM_EAX") > 0 ) {
-		impl::parseRoomEAX( ctx, ctx.inventory["ROOM_EAX"] );
 	}
 	if ( ctx.inventory.count("ObjVec") > 0 ) {
 		impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
@@ -606,8 +606,8 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 		impl::loadMaterials( graph, ctx );
 	}
 	impl::processLinks( graph, ctx );
-	// what its objects are as the engine's classes (a door's Mover, a Button), from what was read of them
-	for ( auto& node : graph.nodes ) ext::lgs::describeClass( graph, node );
+	// its objects as engine classes (a door's Mover, a Button)
+	for ( size_t index = 0; index < graph.nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( graph, graph.nodes[index], object->second );
 	impl::processSongs( graph, ctx );
 	impl::processSchema( graph, ctx );
 	impl::processMaterials( graph, ctx );
@@ -623,15 +623,8 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 	// disable postprocessing flags
 	if ( filename.starts_with("game://") && graph.exporter.path.empty() ) graph.exporter.enabled = false; // disable exporting if loaded from a game's archives (unless to an `exporter.path`)
 	graph.importer.unwrap = pod::Graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
-	uf::graph::saidOf( graph )["baking"]["enabled"] = false; // disable lightmap baking (we already have those)
+	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false ); // disable lightmap baking (we already have those)
 	graph.importer.parented = false; // disable parenting node transforms
-	// its objects' properties and links are what they were made of: past import nothing reads them
-	for ( auto& node : graph.nodes ) if ( uf::graph::saidOf( graph, node ).contains( "dark" ) ) uf::graph::saidOf( graph, node ).erase( "dark" );
-	if ( uf::graph::saidOf( graph ).contains( "dark" ) && ext::json::isObject( uf::graph::saidOf( graph )["dark"] ) ) {
-		auto& dark = uf::graph::saidOf( graph )["dark"];
-		if ( dark.contains( "materials" ) ) dark.erase( "materials" ); // (its models' materials' see-through and glow: its materials are made of them)
-		if ( dark.empty() ) uf::graph::saidOf( graph ).erase( "dark" );
-	}
 
 	uf::graph::postprocess(graph);
 }

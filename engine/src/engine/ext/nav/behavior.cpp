@@ -47,25 +47,20 @@ namespace {
 	}
 	void findHost( uf::Object& self, ext::NavBehavior::Metadata& metadata ) {
 		if ( uf::Entity::find( metadata.host ) ) return;
+		metadata.worldRead = false;
 		if ( self.hasComponent<pod::Graph>() ) { metadata.host = self.getUid(); return; }
 		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
 			if ( !entity->hasComponent<pod::Graph>() ) continue;
 			for ( auto& node : entity->getComponent<pod::Graph>().nodes ) if ( node.name == "worldspawn" ) { metadata.host = entity->getUid(); return; }
 		}
 	}
-	// the graph keeps the mesh made on import, packed (see uf::nav::pack)
+	// source name of the graph's packed mesh (`nav.mesh`, uf::nav::pack)
 	constexpr const char* GRAPH = "graph";
-	uf::stl::string packedOf( const ext::NavBehavior::Metadata& metadata ) {
-		auto* host = uf::Entity::find( metadata.host );
-		return host && host->hasComponent<pod::Graph>() ? host->getComponent<pod::Graph>().made.nav.mesh : uf::stl::string();
-	}
 	// places the graph says its world has (what its importer made: its `nav.places`), the first that has the point wins
 	struct Places { uf::stl::vector<uf::stl::string> names; uf::stl::vector<pod::Vector4f> rects; uf::stl::vector<int32_t> of; };
 	Places placesOf( const ext::NavBehavior::Metadata& metadata ) {
 		Places places;
-		auto* host = uf::Entity::find( metadata.host );
-		if ( !host || !host->hasComponent<pod::Graph>() ) return places;
-		for ( const auto& place : host->getComponent<pod::Graph>().made.nav.places ) {
+		for ( const auto& place : metadata.world.places ) {
 			if ( place.name.empty() ) continue;
 			places.names.emplace_back( place.name );
 			for ( const auto& rect : place.rects ) { places.rects.push_back( rect ); places.of.push_back( (int32_t) places.names.size() - 1 ); }
@@ -76,7 +71,7 @@ namespace {
 		metadata.loaded.clear(); metadata.error.clear(); metadata.mesh = uf::nav::Mesh();
 		if ( metadata.source.empty() ) return false;
 		if ( metadata.source == GRAPH ) {
-			const auto bytes = uf::base64::decode( packedOf( metadata ) );
+			const auto bytes = uf::base64::decode( metadata.world.mesh );
 			if ( !uf::nav::unpack( bytes.data(), bytes.size(), metadata.mesh, metadata.error ) ) return false;
 			metadata.loaded = GRAPH;
 			UF_MSG_INFO( "Nav: the graph's: {} areas, {} links, {} places", metadata.mesh.areas.size(), metadata.mesh.links(), metadata.mesh.places.size() );
@@ -231,13 +226,9 @@ namespace {
 			return metadata.loaded + ": " + std::to_string( metadata.mesh.areas.size() ) + " areas";
 		}
 		if ( sub == "bake" ) {
-			auto* host = uf::Entity::find( metadata.host );
-			if ( !host || !host->hasComponent<pod::Graph>() ) return "no graph to keep it with";
 			const auto bytes = uf::nav::pack( metadata.mesh );
-			auto& nav = host->getComponent<pod::Graph>().made.nav;
-			nav.mesh = uf::base64::encode( bytes.data(), bytes.size() );
-			nav.baked = true; // (its export keeps it)
-			out << "kept with the graph (its export has it): " << metadata.mesh.areas.size() << " areas, " << metadata.mesh.places.size() << " places, " << bytes.size() << " bytes\n";
+			metadata.world.mesh = uf::base64::encode( bytes.data(), bytes.size() );
+			out << "kept while its graph is loaded: " << metadata.mesh.areas.size() << " areas, " << metadata.mesh.places.size() << " places, " << bytes.size() << " bytes\n";
 			return out.str();
 		}
 		if ( sub == "compare" ) {
@@ -303,16 +294,20 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 	findHost( self, metadata );
 	auto* host = uf::Entity::find( metadata.host );
 	const bool graphed = host && host->hasComponent<pod::Graph>() && !host->getComponent<pod::Graph>().nodes.empty();
+	if ( graphed && !metadata.worldRead ) {
+		metadata.world = {};
+		uf::description::load( uf::graph::layersOf( host->getComponent<pod::Graph>() ), uf::nav::World::properties(), &metadata.world );
+		metadata.worldRead = true;
+	}
 	if ( metadata.source.empty() && !metadata.settings.file.empty() ) metadata.source = metadata.settings.file;
 	if ( metadata.source.empty() && metadata.error.empty() && metadata.loaded.empty() && graphed ) {
-		const auto& nav = host->getComponent<pod::Graph>().made.nav;
-		if ( !nav.mesh.empty() ) metadata.source = GRAPH;
-		else metadata.source = nav.file;
+		if ( !metadata.world.mesh.empty() ) metadata.source = GRAPH;
+		else metadata.source = metadata.world.file;
 	}
 	if ( metadata.loaded != metadata.source && metadata.error.empty() && !metadata.source.empty() ) load( metadata );
 	// a made world has no game nav file, build the mesh from the physics world (`nav.build` is cell size in metres)
 	if ( graphed && !metadata.builder && !metadata.autoBuilt && metadata.mesh.areas.empty() && metadata.source.empty() && ++metadata.waited >= 90 ) {
-		const float cell = host->getComponent<pod::Graph>().made.nav.build;
+		const float cell = metadata.world.build;
 		pod::Vector3f lo, hi;
 		if ( cell > 0.0f && worldBox( metadata, lo, hi ) ) { metadata.autoBuilt = true; startBuild( metadata, std::max( cell, 0.1f ), lo, hi ); }
 		else if ( cell <= 0.0f ) metadata.autoBuilt = true; // it was not asked
@@ -322,9 +317,7 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 		if ( done ) {
 			uf::stl::vector<pod::Vector3f> seeds;
 			seeds.push_back( controllerAt() );
-			if ( auto* host = uf::Entity::find( metadata.host ); host && host->hasComponent<pod::Graph>() ) {
-				for ( const auto& seed : host->getComponent<pod::Graph>().made.nav.seeds ) seeds.push_back( seed );
-			}
+			for ( const auto& seed : metadata.world.seeds ) seeds.push_back( seed );
 			for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) if ( entity->hasComponent<ext::NavAgentBehavior::Metadata>() ) seeds.push_back( uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position );
 			const pod::Vector3f origin = originOf( metadata );
 			for ( auto& seed : seeds ) seed = seed - origin;
@@ -391,9 +384,7 @@ uf::stl::string ext::NavBehavior::placeAt( const pod::Vector3f& at ) {
 bool ext::NavBehavior::furniture( const uf::stl::string& place, const uf::stl::string& kind, pod::Vector3f& at, float& yaw ) {
 	auto* metadata = first();
 	if ( !metadata ) return false;
-	auto* host = uf::Entity::find( metadata->host );
-	if ( !host || !host->hasComponent<pod::Graph>() ) return false;
-	for ( const auto& house : host->getComponent<pod::Graph>().made.town.houses ) {
+	for ( const auto& house : metadata->world.houses ) {
 		if ( house.name != place ) continue;
 		const auto found = house.furniture.find( kind );
 		if ( found == house.furniture.end() ) continue;

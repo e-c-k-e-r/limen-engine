@@ -5,9 +5,9 @@
 #include <uf/utils/debug/profile.h>
 #include <mutex>
 
-// a graph's drawables: what draws a mesh the engine keeps (registerMesh, by reference: GL draws from its arrays) in a renderer scene, the graphic the backend's
+// drawables: a registered mesh (the engine's, by reference: GL draws from its arrays) drawn in a scene; the graphic is ours
 namespace {
-	constexpr uint8_t BURIED_TICKS = 8; // (a graphic given up is destroyed when nothing recorded uses it)
+	constexpr uint8_t BURIED_TICKS = 8; // destroyed once nothing recorded uses it
 	using A = uf::renderer::SceneArray;
 
 	struct Mesh { uf::Mesh* mesh = NULL; bool live = false; };
@@ -16,9 +16,9 @@ namespace {
 		uf::renderer::MeshId mesh = 0;
 		uf::renderer::DrawState state;
 		ext::opengl::Graphic graphic;
-		bool visible = true;
-		uf::stl::vector<uint64_t> bound; // its scene's arrays as they were bound
-		uint32_t images = 0; // its scene's images as its textures were bound (their version)
+		uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), what it draws instead of the mesh's
+		uf::stl::vector<uint64_t> bound; // scene arrays as bound
+		uint32_t images = 0; // scene images version as bound
 	};
 	std::mutex drawablesMutex;
 	uf::stl::vector<Mesh> meshes( 1 ); // [0]: none
@@ -28,7 +28,7 @@ namespace {
 	struct Buried { Held* drawable = NULL; uint8_t ticks = BURIED_TICKS; };
 	uf::stl::vector<Buried> graveyard;
 
-	// an id is its slot and the slot's generation (one more each time what was there is let go): an id of one let go is no other's (an entity collected a frame after its scene still names its drawable)
+	// id = slot | generation << SLOT_BITS, so a stale id (an entity collected a frame after its scene) names nothing
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
 	uf::stl::vector<uint32_t> drawableGenerations( 1, 1 ), meshGenerations( 1, 1 );
 	uint32_t nextGeneration( uint32_t g ) { const uint32_t n = ( g + 1 ) & ( ~0u >> SLOT_BITS ); return n ? n : 1; }
@@ -43,7 +43,7 @@ namespace {
 	ext::opengl::Buffer& arrayOf( const Held& d, A array ) { return ext::opengl::sceneArray( d.scene, array ); }
 	void resetBuffers( ext::opengl::Shader& shader ) { shader.metadata.aliases.buffers.clear(); }
 
-	// its textures: its scene's images, 2D then cube maps (`index` is the place among its own kind; fixed function draws no cube: those are empty)
+	// textures: the scene's images, 2D then cubes (index = place among its kind); fixed function draws no cube, those stay empty
 	void bindTextures( Held& d ) {
 		static thread_local uf::stl::vector<uf::renderer::TextureId> flat, cubes;
 		int32_t sky = -1;
@@ -83,6 +83,15 @@ namespace {
 		d.bound.clear();
 		for ( size_t i = 0; i < (size_t) A::COUNT; ++i ) d.bound.emplace_back( (uint64_t) ::arrayOf( d, (A) i ).buffer );
 	}
+	// draw the renderer's commands, not the mesh's (initializeMesh/updateMesh point at the mesh's, whose instanceIDs are its own); CPU skinning reads them too
+	void useCommands( Held& d ) {
+		auto& indirect = d.graphic.descriptor.inputs.indirect;
+		if ( d.commands.empty() || indirect.attributes.empty() ) return;
+		auto& attribute = indirect.attributes.front();
+		attribute.pointer = (uint8_t*) d.commands.data();
+		attribute.length = d.commands.size() * sizeof(pod::DrawCommand);
+		indirect.count = d.commands.size();
+	}
 	ext::opengl::enums::CullMode::type_t cullOf( uf::renderer::Cull cull ) {
 		switch ( cull ) {
 			case uf::renderer::Cull::NONE: return ext::opengl::enums::CullMode::NONE;
@@ -109,7 +118,7 @@ void ext::opengl::destroyMesh( uf::renderer::MeshId id ) {
 	::meshGenerations[slot] = ::nextGeneration( ::meshGenerations[slot] );
 	::unusedMeshes.emplace_back( slot );
 }
-uf::renderer::DrawableId ext::opengl::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId meshId, const uf::renderer::DrawState& state, uf::stl::vector<pod::Primitive>* ) {
+uf::renderer::DrawableId ext::opengl::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId meshId, const uf::renderer::DrawState& state ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
 	if ( !held ) return 0;
@@ -151,45 +160,43 @@ void ext::opengl::removeDrawable( uf::renderer::DrawableId id ) {
 	::graveyard.emplace_back( Buried{ d } );
 	ext::opengl::states::rebuild = true;
 }
-void ext::opengl::setVisible( uf::renderer::DrawableId id, bool visible ) {
-	std::lock_guard<std::mutex> lock( ::drawablesMutex );
-	auto* d = ::drawableOf( id );
-	if ( !d || d->visible == visible ) return;
-	d->visible = visible;
-	ext::opengl::states::rebuild = true;
-}
+// GL draws from the mesh's arrays as it records: pointed at them again (they may have moved), recorded again
 bool ext::opengl::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
 	if ( !held ) return false;
 	held->mesh = const_cast<uf::Mesh*>( &given );
 	bool rebuilt = false;
-	for ( auto* d : ::drawables ) if ( d && d->mesh == meshId && d->graphic.updateMesh( *held->mesh ) ) rebuilt = true;
+	for ( auto* d : ::drawables ) {
+		if ( !d || d->mesh != meshId ) continue;
+		if ( d->graphic.updateMesh( *held->mesh ) ) rebuilt = true;
+		::useCommands( *d );
+	}
 	if ( rebuilt ) ext::opengl::states::rebuild = true;
 	return rebuilt;
 }
-// GL draws from the mesh's own arrays (which may have moved) and makes its draws of them when it records: pointed at them, recorded again
-void ext::opengl::updateDraws( uf::renderer::MeshId meshId, const uf::Mesh& mesh ) {
+void ext::opengl::updateDraws( uf::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
-	bool any = false;
-	for ( auto* d : ::drawables ) if ( d && d->mesh == meshId ) { d->graphic.updateMesh( const_cast<uf::Mesh&>( mesh ) ); any = true; }
-	if ( any ) ext::opengl::states::rebuild = true;
+	auto* d = ::drawableOf( id );
+	if ( !d ) return;
+	d->commands.assign( commands, commands + count );
+	::useCommands( *d );
+	ext::opengl::states::rebuild = true;
 }
 void ext::opengl::drawableGraphics( uf::stl::vector<ext::opengl::Graphic*>& out, bool initialized ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
-	uf::renderer::SceneId scene = 0; bool live = false; // (the last one's scene asked again only when it is another: each ask takes the scenes' lock)
+	uf::renderer::SceneId scene = 0; bool live = false; // asked again only for another scene: each ask takes the scenes' lock
 	for ( auto* d : ::drawables ) {
-		if ( !d || !d->visible || !d->graphic.process || d->graphic.initialized != initialized || !::meshOf( d->mesh ) ) continue;
+		if ( !d || !d->graphic.process || d->graphic.initialized != initialized || !::meshOf( d->mesh ) ) continue;
 		if ( d->scene != scene ) { scene = d->scene; live = ext::opengl::sceneLive( scene ); }
-		if ( !live ) continue; // (a scene or a mesh let go of: its drawables go with its entities, a frame on)
+		if ( !live ) continue; // a scene or mesh let go of: its drawables go a frame on
 		out.emplace_back( &d->graphic );
 	}
 }
-// each tick: bound again to a scene's arrays that were made again, given its scene's images again when they changed; the ones given up a while ago destroyed; at the end, every one
+// each tick: rebind to remade scene arrays and changed images, destroy the buried; all: every one (shutdown)
 void ext::opengl::tickDrawables( bool all ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
-	// each scene's arrays and images asked once a tick, not for each drawable: each ask takes the scenes' lock, and with the many arrays that was
-	// most of the renderer's tick on the Dreamcast
+	// each scene asked once a tick, not per drawable: each ask takes the scenes' lock, which was most of the Dreamcast's renderer tick
 	struct Seen { uf::renderer::SceneId scene = 0; bool live = false; uint32_t images = 0; uint64_t arrays[(size_t) A::COUNT] = {}; };
 	static uf::stl::vector<Seen> seen; // (the renderer's tick is one thread's)
 	seen.clear();

@@ -16,7 +16,9 @@ namespace {
 			auto& node = graph.nodes.emplace_back();
 			node.index = (int32_t) graph.nodes.size() - 1;
 			node.name = FMT_FORMAT( "node{}", node.index );
-			ext::json::decode( uf::graph::saidOf( graph, node ), uf::stl::string( metadata ) );
+			ext::json::Value keys;
+			ext::json::decode( keys, uf::stl::string( metadata ) );
+			uf::graph::describeKeys( graph, node.index, keys );
 		}
 		uf::graph::describe( graph );
 	}
@@ -25,6 +27,7 @@ namespace {
 		auto* entity = new uf::Object;
 		parent.addChild( *entity );
 		graph.nodes[index].entity = entity;
+		entity->getComponent<uf::description::Origin>().description = graph.nodes[index].description.get(); // (as its spawn makes it)
 		return *entity;
 	}
 	void letGo( uf::Object& root ) {

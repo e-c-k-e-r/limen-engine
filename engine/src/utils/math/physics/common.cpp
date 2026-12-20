@@ -866,15 +866,10 @@ float impl::getMaterialTransmittance( const uf::stl::string& materialName ) {
 uf::stl::string impl::getMaterialName( const pod::PhysicsBody& body, uint32_t packedID ) {
 	if ( packedID == (uint32_t)(-1) ) return "";
 	if ( body.collider.type != pod::ShapeType::MESH ) return "";
-	auto [ viewID, triID ] = pod::BVH::unpackID( packedID );
-	auto& scene = uf::scene::getCurrentScene();
-	auto& graph = scene.getComponent<pod::Graph>();
-	
-	auto& mesh = *body.collider.mesh.mesh;
-	auto& view = mesh.buffer_views[viewID];
-	auto drawCommand = uf::mesh::fetchDrawCommand( mesh, view );
-	auto instance = uf::graph::getInstance( graph, drawCommand.instanceID );
-	return uf::graph::getMaterialName( graph, instance.materialID );
+	if ( !body.collider.mesh.mesh ) return "";
+	auto& storage = uf::graph::getStorage( uf::scene::getCurrentScene() );
+	const int32_t material = uf::graph::materialOf( storage, *body.collider.mesh.mesh, packedID );
+	return 0 <= material && material < (int32_t) storage.materials.keys.size() ? storage.materials.keys[material] : "";
 }
 //
 // quantized AABBs

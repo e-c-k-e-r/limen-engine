@@ -1,77 +1,7 @@
 
-#undef OPAQUE
+#include <uf/utils/renderer/material.h>
 
 namespace pod {
-	struct UF_API Material {
-		struct AlphaMode {
-			static constexpr int32_t NONE = -1;
-			static constexpr int32_t OPAQUE = 0;
-			static constexpr int32_t BLEND = 1;
-			static constexpr int32_t MASK = 2;
-			static constexpr int32_t EMISSIVE = 3;
-			static constexpr int32_t ADDITIVE = 4; // added to what is behind it by its alpha, never darkening it (Source's $additive)
-		};
-
-		struct CullMode {
-			static constexpr int32_t DEFAULT = -1;
-			static constexpr int32_t NONE = 0;
-		};
-
-		pod::Vector4f colorBase = { 0, 0, 0, 0 };
-		pod::Vector4f colorEmissive = { 0, 0, 0, 0 };
-		
-		float factorMetallic = 0.0f;
-		float factorRoughness = 1.0f;
-		float factorOcclusion = 1.0f;
-		float factorAlphaCutoff = 0.0f;
-
-		int32_t indexAlbedo = -1;
-		int32_t indexNormal = -1;
-		int32_t indexEmissive = -1;
-		int32_t indexOcclusion = -1;
-
-		int32_t indexMetallicRoughness = -1;
-		int32_t indexCubemap = -1;
-		int32_t modeCull = -1;
-		int32_t modeAlpha = -1;
-
-		// glTF KHR_materials_transmission/_ior/_volume: share of diffuse through, ior, thickness (0 is thin)
-		// only `rt` paths follow it
-		float factorTransmission = 0.0f;
-		float factorIor = 1.5f;
-		float factorThickness = 0.0f;
-		int32_t indexTransmission = -1;
-
-		pod::Vector4f factorAbsorption = { 0, 0, 0, 0 };
-
-		// where each of its effects is (its masks): what of it each is read from (NONE: everywhere, as without a mask; its mask texture's red to alpha; its
-		// albedo's or normal map's alpha, a game's way); tint: its object's and vertices' colours, reflection: its cubemap's, glow: its emissive light
-		struct Mask {
-			static constexpr int32_t NONE = 0;
-			static constexpr int32_t R = 1, G = 2, B = 3, A = 4; // (its mask texture's)
-			static constexpr int32_t ALBEDO_A = 5, NORMAL_A = 6;
-		};
-		int32_t indexMask = -1;
-		int32_t maskTint = Mask::NONE;
-		int32_t maskReflection = Mask::NONE;
-		int32_t maskGlow = Mask::NONE;
-
-		// what it blends toward where its vertices are painted (their alpha), as far as its blend mask says (a game's two textures a face, Source's $basetexture2)
-		int32_t indexBlendAlbedo = -1;
-		int32_t indexBlendNormal = -1;
-		int32_t maskBlend = Mask::NONE;
-		int32_t padding = 0;
-	};
-	
-	struct UF_API Texture {
-		int32_t index = -1;
-		int32_t sampler = -1;
-		int32_t remap = -1;
-		float blend = 0;
-
-		pod::Vector4f lerp = {0, 0, 1, 1};
-	};
-
 	struct UF_API Light {
 		pod::Matrix4f view;
 		pod::Matrix4f projection;
@@ -147,7 +77,7 @@ namespace pod {
 		int32_t parent = -1;
 		int32_t mesh = -1;
 		int32_t skin = -1;
-		int32_t object = -1;
+		uf::renderer::ObjectId object = 0; // its entity's, uf::graph::OBJECT_GIVEN_BACK once given back
 		uf::stl::vector<int32_t> children;
 
 		uf::Object* entity = NULL;
@@ -177,7 +107,8 @@ namespace pod {
 	struct UF_API ImageTexture {
 		uf::Image data;
 		uint8_t detail = 0;
-		uf::renderer::TextureKind kind = uf::renderer::TextureKind::FLAT; // what it is drawn as, decided before it is uploaded
+		uf::renderer::TextureKind kind = uf::renderer::TextureKind::FLAT; // CUBE: an importer's cube map (exported), else decided at process
+		bool lightmap = false; // an importer's own lightmap (RGBE, linear; the graph isn't baked)
 		uf::renderer::TextureDesc desc; // how it is uploaded (desc.kind is its kind): decided at process and kept, so a later upload (streamed, a restart's) is the same
 		uf::renderer::TextureId texture = 0; // the backend's
 		// the image itself, when `data` is the Dreamcast's layout of it (read for a renderer that draws those): what a renderer that does not, or an export, reads

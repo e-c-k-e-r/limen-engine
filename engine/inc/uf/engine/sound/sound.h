@@ -3,9 +3,14 @@
 #include <uf/config.h>
 #include <uf/utils/memory/string.h>
 #include <uf/utils/memory/vector.h>
+#include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/math/vector.h>
+#include <uf/engine/property/property.h>
 
 #include <cmath>
+#include <memory>
+
+namespace uf { namespace description { struct Description; } }
 
 namespace uf { class Entity; }
 
@@ -41,5 +46,31 @@ namespace uf {
 		void UF_API stop( uf::Entity&, const uf::stl::string& filename );
 		// what plays of a file made as loud (a factor of the sounds' mix) and as high as said
 		void UF_API adjust( uf::Entity&, const uf::stl::string& filename, float volume, float pitch );
+
+		// a sound found by name or tags (Dark schemas: `schema:`, `tags:`); tags lowercased key/value ("" = any); volume, radius (metres), once or looped
+		struct UF_API Schema {
+			uf::stl::string name;
+			uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> tags;
+			uf::stl::vector<uf::stl::string> waves;
+			float volume = 1, radius = 0;
+			bool once = false;
+			static const uf::property::Table& properties();
+		};
+		// a surface's sound for an event: one of `waves`, volume and pitch picked between their two
+		struct UF_API SurfaceSound { uf::stl::vector<uf::stl::string> waves; pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; static const uf::property::Table& properties(); };
+		typedef uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_map<uf::stl::string, SurfaceSound>> SurfaceSounds; // by surface, by event
+		// a graph's `sound.schemas` and `sound.surfaces`
+		struct UF_API GraphSounds {
+			uf::stl::vector<Schema> schemas;
+			SurfaceSounds surfaces;
+			static const uf::property::Table& properties();
+		};
+		// a graph entity's schemas, cached per import
+		struct UF_API Schemas {
+			std::shared_ptr<const uf::description::Description> from;
+			uf::stl::vector<Schema> list;
+		};
+		// `key value, key, ...` as tags, lowercased
+		uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> UF_API tagsOf( const uf::stl::string& );
 	}
 }

@@ -175,7 +175,7 @@ namespace binds {
 	bool setHidden( uf::Object& self, bool hidden ) {
 		pod::Graph* graph = NULL;
 		auto* node = uf::graph::nodeOf( self, &graph );
-		if ( !node || !graph || node->object < 0 ) return false;
+		if ( !node || !graph || !uf::graph::hasObject( *node ) ) return false;
 		uf::graph::setHidden( *graph, *node, hidden );
 		return true;
 	}

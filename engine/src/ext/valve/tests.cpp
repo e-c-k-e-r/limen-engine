@@ -641,17 +641,52 @@ TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 // a Source entity's keys as the engine's classes: units, flags and Source's defaults made the engine's, at import (`test SourceClass`)
 #include <uf/ext/valve/classes.h>
 #include <uf/engine/io/io.h>
+#include <uf/engine/instantiator/instantiator.h>
 #include <uf/utils/math/quaternion.h>
 namespace {
-	// a Source entity as its importer reads it: a node of a graph of its own, its keys what its importer says of it
+	// keys as a lump has them, from JSON (numbers as written; `connections` its outputs, `skyboxed` in the 3D sky)
+	ext::valve::Entity keysOf( const char* text ) {
+		ext::valve::Entity e;
+		ext::json::Value json;
+		ext::json::decode( json, uf::stl::string( text ) );
+		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
+			if ( key == "connections" ) e.outputs = uf::io::linksOf( value );
+			else if ( key == "skyboxed" ) e.skyboxed = value.as<bool>( false );
+			else if ( value.is_string() ) e.keys[key] = value.get<uf::stl::string>();
+			else if ( value.is_number_integer() ) e.keys[key] = FMT_FORMAT( "{}", value.get<int64_t>() );
+			else if ( value.is_number() ) e.keys[key] = FMT_FORMAT( "{}", value.get<double>() );
+			else if ( value.is_boolean() ) e.keys[key] = value.get<bool>() ? "1" : "0";
+		} );
+		return e;
+	}
+	// what its import said of it as JSON, by property name; its ID, behaviors, imports (their files) and assets
+	ext::json::Value viewOf( const uf::description::Description& d ) {
+		ext::json::Value view = ext::json::object();
+		for ( const auto& value : uf::description::valuesOf( d.values ) ) {
+			const auto paths = uf::description::paths( value.hash );
+			if ( paths.empty() ) continue;
+			const auto& property = *paths.front()->property;
+			ext::json::Value* at = &view;
+			for ( const auto& part : property.path ) at = &(*at)[part];
+			*at = uf::description::json( d.values, property.name );
+		}
+		if ( d.id.valid() ) view["id"] = d.id.text();
+		for ( const auto* behavior : d.behaviors ) if ( uf::instantiator::behaviors ) for ( const auto& [ name, b ] : *uf::instantiator::behaviors ) if ( &b == behavior ) view["behaviors"].emplace_back( name );
+		for ( const auto* prefab : d.prefabs ) view["imports"].emplace_back( prefab->source );
+		for ( const auto& asset : d.assets ) view["assets"].emplace_back( asset.uri );
+		return view;
+	}
+	// a Source entity as its importer reads it: a node of a graph of its own, its keys
 	struct Entity {
 		pod::Graph graph;
+		ext::valve::Entity keys;
+		ext::json::Value view; // (made again only when it changed: what was read of it stays)
 		Entity() { graph.nodes.emplace_back(); }
 		pod::Node& node() { return graph.nodes.front(); }
-		ext::json::Value& said() { return uf::graph::saidOf( graph, node() ); }
+		ext::json::Value& said() { auto fresh = ::viewOf( uf::graph::builderOf( graph, node() ).description() ); if ( view != fresh ) view = fresh; return view; }
 	};
-	Entity entity( const char* keys ) { Entity e; ext::json::decode( e.said()["valve"], uf::stl::string( keys ) ); return e; }
-	bool describeClass( Entity& e, const pod::AABB* bounds = NULL, bool touched = false ) { return ext::valve::describeClass( e.graph, e.node(), bounds, touched ); }
+	Entity entity( const char* keys ) { Entity e; e.keys = ::keysOf( keys ); return e; }
+	bool describeClass( Entity& e, const pod::AABB* bounds = NULL, bool touched = false ) { return ext::valve::describeClass( e.graph, e.node(), e.keys, bounds, touched ); }
 	bool lists( const ext::json::Value& said, const char* behavior ) {
 		if ( !said.contains( "behaviors" ) ) return false;
 		const auto& list = said["behaviors"];
@@ -682,7 +717,7 @@ TEST(SourceClass_ADoorSlidesItsSizeLessItsLipAtItsSpeedInMetres, {
 	EXPECT_EQ( mover["sounds"]["opening"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/doors/door1_move.wav" ) );
 	EXPECT_EQ( mover["sounds"]["closing"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/doors/door1_move.wav" ) );
 	EXPECT_EQ( mover["sounds"]["locked"].as<uf::stl::string>( "" ), uf::stl::string( "script:DoorSound.Locked" ) );
-	EXPECT_EQ( node.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( node.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	// its body is its brush model's box (it may have no faces to be made of), in the engine's axes
 	const auto extent = vec( node.said()["physics"]["extent"] ), center = vec( node.said()["physics"]["center"] );
 	EXPECT_NEAR( extent.x, 33.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( extent.y, 50.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( extent.z, 4.0f * 0.0254f, 1.0e-5f );
@@ -777,7 +812,7 @@ TEST(SourceClass_ARotatingBrushAndABrushThatIsTurnedOff, {
 	auto clip = entity( R"({ "classname": "func_brush" })" );
 	const pod::AABB bounds = { { 0, 0, 0 }, { 66, 10, 34 } };
 	EXPECT_TRUE( ::describeClass( clip, &bounds ) );
-	EXPECT_EQ( clip.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( clip.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_NEAR( vec( clip.said()["physics"]["center"] ).z, 33.0f * 0.0254f, 1.0e-5f ); // (Source's x)
 	EXPECT_NEAR( vec( clip.said()["physics"]["extent"] ).y, 17.0f * 0.0254f, 1.0e-5f ); // (Source's z)
 	auto drawn = entity( R"({ "classname": "func_brush" })" );
@@ -849,7 +884,7 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	EXPECT_TRUE( trigger["enabled"].as<bool>( false ) );
 	EXPECT_EQ( trigger["filter"].as<uf::stl::string>( "" ), uf::stl::string( "barney_filter" ) );
 	const auto& physics = once.said()["physics"];
-	EXPECT_EQ( physics["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( physics["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_EQ( physics["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
 	EXPECT_NEAR( physics["mass"].as<float>( -1.0f ), 0.0f, 0.0f );
 	const auto extent = vec( physics["extent"] ), center = vec( physics["center"] );
@@ -859,7 +894,7 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	auto faceless = entity( R"({ "classname": "trigger_multiple", "spawnflags": 2, "wait": 0 })" );
 	faceless.node().mesh = -1;
 	EXPECT_TRUE( ::describeClass( faceless, &bounds ) );
-	EXPECT_EQ( faceless.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( faceless.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_NEAR( vec( faceless.said()["physics"]["extent"] ).y, 65.0f * 0.0254f, 1.0e-5f );
 	EXPECT_EQ( faceless.said()["trigger"]["who"].as<int>( 0 ), 2 ); // (npcs)
 	EXPECT_NEAR( faceless.said()["trigger"]["wait"].as<float>( 0.0f ), 0.2f, 1.0e-6f ); // (0 is Source's 0.2)
@@ -867,13 +902,13 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	auto drawn = entity( R"({ "classname": "trigger_multiple", "spawnflags": 12, "wait": 20, "StartDisabled": 1 })" );
 	drawn.node().mesh = 0;
 	::describeClass( drawn, &bounds );
-	EXPECT_EQ( drawn.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( drawn.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_EQ( drawn.said()["trigger"]["who"].as<int>( 0 ), 8 ); // (pushables and physics: what has a body with mass)
 	EXPECT_NEAR( drawn.said()["trigger"]["wait"].as<float>( 0.0f ), 20.0f, 0.0f );
 	EXPECT_FALSE( drawn.said()["trigger"]["enabled"].as<bool>( true ) );
 	auto old = entity( R"({ "classname": "trigger_once", "spawnflags": 1 })" ); // (an older export's: no bounds, a box of its mesh)
 	::describeClass( old );
-	EXPECT_EQ( old.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( old.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_FALSE( old.said()["physics"].contains( "extent" ) );
 	// the effects
 	auto hurt = entity( R"({ "classname": "trigger_hurt", "spawnflags": 1, "damage": 25, "damagetype": 32, "damagecap": 100 })" );
@@ -958,7 +993,7 @@ TEST(SourceClass_TrainsFollowPathsOfNodes, {
 	EXPECT_NEAR( follower["bank"].as<float>( 0.0f ), 5.0f, 0.0f );
 	EXPECT_EQ( follower["sounds"]["move"].as<uf::stl::string>( "" ), uf::stl::string( "script:d1_town.TramRidingLoop" ) );
 	EXPECT_EQ( follower["sounds"]["stop"].as<uf::stl::string>( "" ), uf::stl::string( "script:d1_town.TramStop" ) );
-	EXPECT_EQ( train.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "bounding box" ) );
+	EXPECT_EQ( train.said()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_NEAR( train.said()["physics"]["mass"].as<float>( -1.0f ), 0.0f, 0.0f );
 	// its speed its most where it says none; facing blended, eased, or not after it is put on; never turned, not solid
 	auto fast = entity( R"({ "classname": "func_tracktrain", "speed": -30, "orientationtype": 3, "velocitytype": 2, "spawnflags": 24 })" );
@@ -1117,29 +1152,32 @@ TEST(SourceClass_ABreakableIsHealthAndABreakable, {
 // body (a volume passed through, a ladder none), what is of the 3D sky, the sky's camera, a spot's cone and a sun's light and facing (`test SourceClass`)
 TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
 	pod::Graph graph;
-	const auto add = [&]( const char* keys ) -> int32_t { auto& node = graph.nodes.emplace_back(); auto& said = uf::graph::saidOf( graph, node ); ext::json::decode( said["valve"], uf::stl::string( keys ) ); node.name = said["valve"]["classname"].as<uf::stl::string>( "" ); return (int32_t) graph.nodes.size() - 1; };
-	const auto said = [&]( int32_t i ) -> ext::json::Value& { return uf::graph::saidOf( graph, graph.nodes[i] ); };
+	uf::stl::vector<ext::valve::Entity> keyed;
+	uf::stl::unordered_map<int32_t, ext::json::Value> views;
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = graph.nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); node.name = keyed.back().text( "classname" ); return (int32_t) graph.nodes.size() - 1; };
+	const auto said = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( uf::graph::builderOf( graph, graph.nodes[i] ).description() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
+	const auto describe = [&]( int32_t i ) { ext::valve::describeEntity( graph, i, keyed[i] ); };
 	// its I/O
 	const auto track = add( R"({ "classname": "path_track", "targetname": 7, "hammerid": 1234, "target": "next", "connections": [ { "output": "OnPass", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.5, "times": 1 } ] })" );
-	ext::valve::describeClass( graph, graph.nodes[track] );
-	ext::valve::describeEntity( graph, track );
+	ext::valve::describeClass( graph, graph.nodes[track], keyed[track] );
+	describe( track );
 	EXPECT_EQ( said( track )["io"]["name"].as<uf::stl::string>( "" ), uf::stl::string( "7" ) ); // (a number is a name too)
-	EXPECT_EQ( said( track )["io"]["id"].as<int>( 0 ), 1234 );
+	EXPECT_EQ( said( track )["id"].as<uf::stl::string>( "" ), uf::stl::string( "1234" ) );
 	const auto links = uf::io::linksOf( said( track )["io"]["links"] );
 	EXPECT_EQ( links.size(), (size_t) 2 ); // (its classes' `next`, then its output)
 	if ( links.size() == 2 ) { EXPECT_EQ( links[0].relation, uf::stl::string( "next" ) ); EXPECT_EQ( links[1].relation, uf::stl::string( "OnPass" ) ); EXPECT_NEAR( links[1].delay, 0.5f, 0.0f ); EXPECT_EQ( links[1].times, 1 ); }
-	ext::valve::describeEntity( graph, track );
+	describe( track );
 	EXPECT_EQ( uf::io::linksOf( said( track )["io"]["links"] ).size(), (size_t) 2 ); // (again: the same)
 	// a prop's body: its model's mass, moved only as a prop_physics, held when light; static where its motion is off or in the sky
 	graph.meshes = { "models/crate.mdl", "models/table.mdl" };
-	graph.made.models["models/crate.mdl"].mass = 20.0f;
-	graph.made.models["models/table.mdl"].mass = 50.0f;
 	const auto crate = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl" })" ); graph.nodes[crate].mesh = 0;
 	const auto table = add( R"({ "classname": "prop_physics_multiplayer", "model": "models/table.mdl", "massScale": 2 })" ); graph.nodes[table].mesh = 1;
 	const auto still = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "spawnflags": 8 })" ); graph.nodes[still].mesh = 0;
 	const auto sky = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "skyboxed": true })" ); graph.nodes[sky].mesh = 0;
 	const auto stand = add( R"({ "classname": "prop_static", "model": "models/table.mdl" })" ); graph.nodes[stand].mesh = 1;
-	for ( auto i : { crate, table, still, sky, stand } ) ext::valve::describeEntity( graph, i );
+	for ( auto i : { crate, still, sky } ) { keyed[i].model.mass = 20.0f; keyed[i].model.read = true; } // (as their model was read)
+	for ( auto i : { table, stand } ) { keyed[i].model.mass = 50.0f; keyed[i].model.read = true; }
+	for ( auto i : { crate, table, still, sky, stand } ) describe( i );
 	EXPECT_EQ( said( crate )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_EQ( said( crate )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "dynamic" ) );
 	EXPECT_NEAR( said( crate )["physics"]["mass"].as<float>( 0.0f ), 20.0f, 0.0f );
@@ -1156,36 +1194,37 @@ TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
 	// models of their own: a dynamic prop's sequence (of its body and skin), a hostage (one of four by its place)
 	const auto anim = add( R"({ "classname": "prop_dynamic", "model": "models/fan.mdl", "DefaultAnim": "spin", "body": 1, "skin": 2 })" );
 	const auto hostage = add( R"({ "classname": "hostage_entity" })" );
-	ext::valve::describeEntity( graph, anim ); ext::valve::describeEntity( graph, anim );
-	ext::valve::describeEntity( graph, hostage );
+	describe( anim ); describe( anim );
+	describe( hostage );
 	EXPECT_EQ( said( anim )["imports"].size(), (size_t) 1 );
-	EXPECT_EQ( said( anim )["imports"][0].as<uf::stl::string>( "" ), uf::stl::string( "ent://animated.json" ) );
+	EXPECT_TRUE( said( anim )["imports"][0].as<uf::stl::string>( "" ).ends_with( "animated.json" ) );
+	EXPECT_TRUE( graph.nodes[anim].ownsGraph );
 	EXPECT_EQ( said( anim )["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "valve://models/fan.mdl" ) );
 	EXPECT_EQ( said( anim )["graph"]["key"].as<uf::stl::string>( "" ), FMT_FORMAT( "prop_dynamic_{}", anim ) );
 	EXPECT_EQ( said( anim )["graph"]["animations"]["animation"].as<uf::stl::string>( "" ), uf::stl::string( "spin" ) );
 	EXPECT_EQ( said( anim )["graph"]["valve"]["body"].as<int>( 0 ), 1 );
 	EXPECT_EQ( said( anim )["graph"]["valve"]["skin"].as<int>( 0 ), 2 );
 	EXPECT_FALSE( said( anim ).contains( "physics" ) );
-	EXPECT_EQ( said( hostage )["imports"][0].as<uf::stl::string>( "" ), uf::stl::string( "ent://hostage.json" ) );
+	EXPECT_TRUE( said( hostage )["imports"][0].as<uf::stl::string>( "" ).ends_with( "hostage.json" ) );
 	EXPECT_EQ( said( hostage )["assets"][0].as<uf::stl::string>( "" ), FMT_FORMAT( "valve://models/characters/hostage_0{}.mdl", 1 + hostage % 4 ) );
 	// brushes: solid, a volume passed through, a ladder none, a func_lod by its Solid
 	const auto wall = add( R"({ "classname": "func_wall" })" ), zone = add( R"({ "classname": "func_buyzone" })" ), ladder = add( R"({ "classname": "func_ladder" })" ), lod = add( R"({ "classname": "func_lod", "Solid": 1 })" );
-	for ( auto i : { wall, zone, ladder, lod } ) ext::valve::describeEntity( graph, i );
+	for ( auto i : { wall, zone, ladder, lod } ) describe( i );
 	EXPECT_EQ( said( wall )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "static" ) );
 	EXPECT_EQ( said( zone )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
 	EXPECT_FALSE( said( ladder ).contains( "physics" ) );
 	EXPECT_EQ( said( lod )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
 	// the sky's camera
 	const auto camera = add( R"({ "classname": "sky_camera", "scale": 32 })" );
-	ext::valve::describeEntity( graph, camera );
-	EXPECT_TRUE( lists( uf::graph::saidOf( graph, graph.nodes[camera] ), "SkyCameraBehavior" ) );
+	describe( camera );
+	EXPECT_TRUE( lists( said( camera ), "SkyCameraBehavior" ) );
 	EXPECT_NEAR( said( camera )["skyCamera"]["scale"].as<float>( 0.0f ), 32.0f, 0.0f );
 	// a spot's cone, the first sun's light (the rest dark), each facing as its angles say (a pitch the angle turned over)
 	const auto spot = add( R"({ "classname": "light_spot", "_cone": 60, "_inner_cone": 70, "_exponent": 2, "angles": "0 90 0", "pitch": -90 })" );
 	const auto sun = add( R"({ "classname": "light_environment", "_light": "255 128 0 400", "SunSpreadAngle": 5, "angles": "0 0 0", "pitch": -45 })" );
 	const auto second = add( R"({ "classname": "light_environment", "_light": "255 255 255 200" })" );
 	for ( auto i : { spot, sun, second } ) graph.lights[FMT_FORMAT( "{}_{}", graph.nodes[i].name, i )] = {};
-	for ( auto i : { spot, sun, second } ) ext::valve::describeEntity( graph, i );
+	for ( auto i : { spot, sun, second } ) describe( i );
 	const auto& cone = graph.lights[FMT_FORMAT( "light_spot_{}", spot )];
 	EXPECT_EQ( cone.type, 2 );
 	EXPECT_NEAR( std::acos( cone.cosOuter ) * 180.0f / 3.14159265f, 60.0f, 1.0e-3f );

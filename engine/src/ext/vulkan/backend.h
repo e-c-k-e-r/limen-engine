@@ -69,11 +69,11 @@ namespace ext {
 
 		uf::renderer::MeshId UF_API registerMesh( const uf::Mesh& );
 		bool UF_API updateMesh( uf::renderer::MeshId, const uf::Mesh& );
-		void UF_API updateDraws( uf::renderer::MeshId, const uf::Mesh& );
 		void UF_API destroyMesh( uf::renderer::MeshId );
-		uf::renderer::DrawableId UF_API addDrawable( uf::renderer::SceneId, uf::renderer::MeshId, const uf::renderer::DrawState&, uf::stl::vector<pod::Primitive>* draws );
+		uf::renderer::DrawableId UF_API addDrawable( uf::renderer::SceneId, uf::renderer::MeshId, const uf::renderer::DrawState& );
 		void UF_API removeDrawable( uf::renderer::DrawableId );
-		void UF_API setVisible( uf::renderer::DrawableId, bool );
+		void UF_API updateDraws( uf::renderer::DrawableId, const pod::DrawCommand* commands, size_t count );
+		bool UF_API addressesOf( uf::renderer::DrawableId, pod::Instance::Addresses& );
 		void UF_API drawableGraphics( uf::stl::vector<ext::vulkan::Graphic*>&, bool initialized = true, uf::renderer::SceneId scene = 0 ); // (what the render modes record, with the entities' own graphics; of one scene, or all)
 		void UF_API tickDrawables( bool all = false ); // binds again what a remade array has, destroys the ones given up a while ago (all: every one, at the end)
 		Graphics* UF_API immediatesOf( uf::renderer::SceneId scene ); // the world text's and the debug's graphics of a scene (made as asked for), NULL: no scene

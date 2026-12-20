@@ -60,6 +60,7 @@ namespace {
 		return out;
 	}
 
+
 	int32_t loadNode( const tinygltf::Model& model, pod::Graph& graph, int32_t nodeIndex, int32_t parentIndex );
 
 	int32_t loadNodes( const tinygltf::Model& model, pod::Graph& graph, const std::vector<int>& nodes, int32_t nodeIndex ) {
@@ -126,11 +127,9 @@ namespace {
 		if ( node.mesh > -1 ) {
 			graph.nodes[nodeIndex].mesh = node.mesh;
 		}
-		// its extras (Blender's custom properties) are its description's (its metadata: `physics`, `light`...), which what places it says over by its index
-		if ( node.extras.IsObject() ) {
-			auto& metadata = uf::graph::saidOf( graph, graph.nodes[nodeIndex] );
-			for ( const auto& key : node.extras.Keys() ) metadata[key] = ::jsonOf( node.extras.Get( key ) );
-		}
+		// its extras (Blender's custom properties) are its description: an entity file's keys (`id`, `behaviors`, `imports`, `assets`), a region's,
+		// the rest its properties (`physics`, `light`...)
+		if ( node.extras.IsObject() ) uf::graph::describeKeys( graph, nodeIndex, ::jsonOf( node.extras ) );
 		return nodeIndex;
 	}
 
@@ -162,8 +161,10 @@ namespace {
 
 	void describeSpringBones( const tinygltf::Model& model, pod::Graph& graph ) {
 		const bool invert = graph.settings.renderer.invert;
-		auto& colliders = uf::graph::saidOf( graph )["colliders"];
-		auto& chains = uf::graph::saidOf( graph )["springChains"];
+		// (the VRM extension's JSON, read as the rig's keys: `graph.colliders`, `graph.springChains`)
+		ext::json::Value keys;
+		auto& colliders = keys["graph"]["colliders"] = ext::json::array();
+		auto& chains = keys["graph"]["springChains"] = ext::json::array();
 		// (a node by its name: what the rig reads them by)
 		const auto nameOf = [&]( int index ) { return 0 <= index && index < (int) graph.nodes.size() ? graph.nodes[index].name : uf::stl::string(); };
 
@@ -260,6 +261,7 @@ namespace {
 				}
 			}
 		}
+		if ( !colliders.empty() || !chains.empty() ) uf::graph::builderOf( graph ).keys( keys, graph.name );
 	}
 
 	// an image of the file as the engine's: four channels, flipped as the graph says

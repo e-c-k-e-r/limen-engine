@@ -22,8 +22,21 @@
 #if UF_USE_LZ4
 #include <uf/ext/lz4/lz4.h>
 #endif
+#include <uf/engine/description/description.h>
+#include <uf/utils/singletons/pre_main.h>
+
+const uf::property::Table& uf::gi::Cache::properties() {
+	using Self = uf::gi::Cache;
+	static const auto table = uf::property::table<Self>( "gi cache", {
+		UF_PROPERTY( name, "gi.cache", "static GI cache name; none = its graph's name" ),
+	} );
+	return table;
+}
 
 namespace {
+	// (path only: read from the graph's layers)
+	static uf::StaticInitialization giCache( []{ uf::property::bind( { &uf::gi::Cache::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+
 	pod::Matrix4f worldOf( const pod::Graph& graph, const pod::Node& node ) {
 		pod::Matrix4f model = uf::matrix::identity();
 		int32_t at = node.index;
@@ -77,16 +90,10 @@ namespace {
 	}
 }
 
-// whether a material's draws are there for light, the path tracer's rule (rtStopsAt)
 bool uf::gi::stopsLight( pod::Graph::Storage& storage, int32_t materialID ) {
 	if ( materialID < 0 || materialID >= (int32_t) storage.materials.keys.size() ) return true;
 	const auto it = storage.materials.map.find( storage.materials.keys[materialID] );
-	if ( it == storage.materials.map.end() ) return true;
-	const pod::Material& material = it->second;
-	if ( material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) return false;
-	if ( material.modeAlpha != pod::Material::AlphaMode::BLEND && material.modeAlpha != pod::Material::AlphaMode::MASK ) return true;
-	if ( 0 <= material.indexAlbedo ) return true;
-	return material.modeAlpha == pod::Material::AlphaMode::MASK ? material.colorBase[3] >= std::abs( material.factorAlphaCutoff ) : material.colorBase[3] >= 0.5f;
+	return it == storage.materials.map.end() || uf::renderer::stopsLight( it->second );
 }
 
 size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs ) {
@@ -108,7 +115,9 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 	const Clip clip = reach > 0.0f ? clipFor( world.center, reach ) : Clip{};
 
 	// masks are kept under the graph's name, or its seed when the world is made
-	const uf::stl::string cacheName = !graph.made.cache.empty() ? graph.name + "#" + graph.made.cache : graph.name;
+	uf::gi::Cache cache;
+	uf::description::load( uf::graph::layersOf( graph ), uf::gi::Cache::properties(), &cache );
+	const uf::stl::string cacheName = !cache.name.empty() ? graph.name + "#" + cache.name : graph.name;
 	size_t rebuilt = 0;
 	for ( auto& node : graph.nodes ) {
 		if ( !( 0 <= node.mesh && node.mesh < (int32_t) graph.meshes.size() ) ) continue;

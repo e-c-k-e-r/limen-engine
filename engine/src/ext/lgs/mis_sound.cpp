@@ -1,9 +1,12 @@
 #if UF_USE_LGS
 #include "mis_internal.h"
+#include "../../engine/ext/audio/song/behavior.h"
 #include <uf/utils/string/ext.h>
+#include <uf/engine/sound/sound.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace impl {
 	void parseEnvSoundTree(
@@ -247,27 +250,30 @@ namespace impl {
 			}
 		}
 		// the song player's (ext::SongBehavior's `music`): the mission's song, the places that change its theme, the songs
-		auto& music = uf::graph::saidOf( graph, node )["music"];
-		music["song"] = missionSong;
+		auto& builder = uf::graph::builderOf( graph, node );
+		builder.set( "music.song", missionSong );
 
-		// (an ambient sound's of flag 16: its AmbientHacked, `dark.ambient`)
-		auto& musicMarkersMeta = music["markers"];
-		for ( const auto& other : graph.nodes ) {
-			auto& said = uf::graph::saidOf( graph, other );
-			const auto* dark = said.contains( "dark" ) ? &said["dark"] : nullptr;
-			if ( !dark || !ext::json::isObject( *dark ) || !dark->contains( "ambient" ) || !ext::json::isObject( (*dark)["ambient"] ) ) continue;
-			auto soundMeta = (*dark)["ambient"]; // (a copy: what it does not say is read as nothing)
-			int flags = soundMeta["flags"].as<int>(0);
-			if ((flags & 16) != 0) {
-				auto& marker = musicMarkersMeta.emplace_back();
-
-				marker["position"] = uf::vector::encode(other.transform.position);
-				marker["radius"] = soundMeta["radius"].as<float>();
-				marker["theme"] = soundMeta["schema"].as<uf::stl::string>();
-			}
+		// the places: an ambient sound's of flag 16 (its AmbientHacked)
+		uf::stl::vector<ext::SongBehavior::Marker> markers;
+		for ( size_t other = 0; other < graph.nodes.size(); ++other ) {
+			auto object = ctx.nodeObjects.find( other );
+			if ( object == ctx.nodeObjects.end() || !object->second.ambient || !( object->second.ambient->flags & 16 ) ) continue;
+			auto& marker = markers.emplace_back();
+			marker.position = graph.nodes[other].transform.position;
+			marker.radius = object->second.ambient->radius;
+			marker.theme = object->second.ambient->schema;
 		}
+		if ( !markers.empty() ) builder.set( "music.markers", markers );
 
-		auto& songMeta = music["songs"];
+		// the game's song as the player's
+		const auto eventOf = []( const impl::SongEvent& from ) {
+			ext::SongBehavior::Event event;
+			event.event = from.eventString;
+			event.flags = from.flags;
+			for ( const auto& to : from.gotos ) event.gotos.emplace_back( ext::SongBehavior::Goto{ to.sectionIndex, to.probability } );
+			return event;
+		};
+		uf::stl::map<uf::stl::string, ext::SongBehavior::Song> songs;
 		for ( const auto& sncPath : songFiles ) {
 			uf::stl::vector<uint8_t> sncBuf;
 			impl::Song song;
@@ -284,56 +290,33 @@ namespace impl {
 
 			std::transform(songId.begin(), songId.end(), songId.begin(), ::tolower);
 
-			auto& sm = songMeta[songId];
-
-			for ( const auto& evt : song.globalEvents ) {
-				auto& em = sm["events"].emplace_back();
-				em["event"] = evt.eventString;
-				em["flags"] = evt.flags;
-				for ( const auto& gt : evt.gotos ) {
-					auto& gm = em["gotos"].emplace_back();
-					gm["section"] = gt.sectionIndex;
-					gm["probability"] = gt.probability;
-				}
-			}
-
-			for ( const auto& sec : song.sections ) {
-				auto& secm = sm["sections"].emplace_back();
-				secm["id"] = sec.id;
-				secm["volume"] = sec.volume;
-				secm["loop_count"] = sec.loopCount;
-
-				for ( const auto& samp : sec.samples ) {
-					secm["samples"].emplace_back(samp.name);
-				}
-
-				for ( const auto& evt : sec.events ) {
-					auto& em = secm["events"].emplace_back();
-					em["event"] = evt.eventString;
-					em["flags"] = evt.flags;
-					for ( const auto& gt : evt.gotos ) {
-						auto& gm = em["gotos"].emplace_back();
-						gm["section"] = gt.sectionIndex;
-						gm["probability"] = gt.probability;
-					}
-				}
+			auto& played = songs[songId];
+			for ( const auto& event : song.globalEvents ) played.events.emplace_back( eventOf( event ) );
+			for ( const auto& from : song.sections ) {
+				auto& section = played.sections.emplace_back();
+				section.id = (int32_t) std::strtol( from.id.c_str(), nullptr, 10 ); // (the game's, as text)
+				section.volume = (float) from.volume;
+				section.loops = (uint32_t) std::max( 0, from.loopCount );
+				for ( const auto& sample : from.samples ) section.samples.emplace_back( sample.name );
+				for ( const auto& event : from.events ) section.events.emplace_back( eventOf( event ) );
 			}
 		}
 		// what plays them
-		if ( ext::json::isObject( songMeta ) ) {
-			uf::graph::saidOf( graph, node )["behaviors"].emplace_back( "AudioEmitterBehavior" );
-			uf::graph::saidOf( graph, node )["behaviors"].emplace_back( "SongBehavior" );
+		if ( !songs.empty() ) {
+			builder.set( "music.songs", songs );
+			builder.behavior( "AudioEmitterBehavior" );
+			builder.behavior( "SongBehavior" );
 		}
 	}
-	// the mission's schemas as its graph's (pod::Graph::Made::schemas, what uf::sound's `schema:` and `tags:` find): a schema's volume (millibels) a factor,
-	// heard to the game's rule for it (gone at (5000 + its volume) / 55 feet), once where it says it plays once
+	// the mission's schemas -> `sound.schemas` (uf::sound `schema:`, `tags:`): volume from millibels, radius by the game's rule ((5000 + volume) / 55
+	// feet), once if flagged
 	void processSchema( pod::Graph& graph, impl::DarkContext& ctx ) {
-		auto& schemas = graph.made.schemas;
+		uf::stl::vector<uf::sound::Schema> schemas;
 		for ( const auto& [id, schema] : ctx.schemas ) {
 			if ( schema.wavs.empty() ) continue;
 			auto& made = schemas.emplace_back();
 			made.name = uf::string::lowercase( schema.name );
-			made.tags = uf::graph::tagsOf( schema.classTag );
+			made.tags = uf::sound::tagsOf( schema.classTag );
 			for ( const auto& wav : schema.wavs ) made.waves.emplace_back( wav.name );
 			const float volume = schema.hasPlayParams ? (float) schema.playParams.volume : 0.0f;
 			made.volume = std::pow( 10.0f, volume / 2000.0f );
@@ -341,7 +324,8 @@ namespace impl {
 			made.once = schema.hasPlayParams && ( schema.playParams.flags & impl::PropertySchPlayParams::SCH_PLAY_ONCE ) != 0;
 		}
 		// (in the order of their names: what the game's tie-break was is not known, this one is the same each time)
-		std::sort( schemas.begin(), schemas.end(), []( const pod::Graph::Made::Schema& a, const pod::Graph::Made::Schema& b ) { return a.name < b.name; } );
+		std::sort( schemas.begin(), schemas.end(), []( const uf::sound::Schema& a, const uf::sound::Schema& b ) { return a.name < b.name; } );
+		if ( !schemas.empty() ) uf::graph::builderOf( graph ).set( "sound.schemas", schemas );
 		UF_MSG_DEBUG_IN(Asset, "Processed schema: {}", schemas.size());
 	}
 }

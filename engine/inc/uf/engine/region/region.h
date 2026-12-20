@@ -6,7 +6,9 @@
 #include <uf/utils/math/vector.h>
 #include <uf/utils/memory/vector.h>
 #include <uf/utils/memory/unordered_map.h>
+#include <uf/engine/property/property.h>
 
+#include <cmath>
 #include <cstdint>
 
 namespace uf {
@@ -162,6 +164,26 @@ namespace uf {
 
 			uf::stl::vector<uint8_t> states;
 			uf::stl::vector<uint16_t> pins;
+		};
+
+		// a region as an importer lists it (BSP cluster, Dark room): box or anchor, visible id runs, its node (+ everything below), member nodes,
+		// portals (`at` NaN, radius < 0: unset)
+		struct UF_API Outline {
+			struct UF_API Portal { int64_t to = 0; pod::Vector3f at = { NAN, NAN, NAN }; float radius = -1; static const uf::property::Table& properties(); };
+			int64_t id = 0;
+			bool bounded = false, anchored = false;
+			pod::Vector3f min = {}, max = {}, anchor = {};
+			uf::stl::vector<std::pair<int64_t, int64_t>> visible;
+			int32_t node = -1;
+			uf::stl::vector<int32_t> members;
+			uf::stl::vector<Portal> portals;
+			static const uf::property::Table& properties();
+		};
+		// a graph's `regions.list`, and region keys per world chunk (`regions.chunks`)
+		struct UF_API Layout {
+			uf::stl::vector<Outline> regions;
+			uf::stl::vector<uf::stl::vector<int64_t>> chunks;
+			static const uf::property::Table& properties();
 		};
 	}
 }

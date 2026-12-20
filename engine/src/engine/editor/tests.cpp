@@ -128,7 +128,7 @@ namespace {
 			auto& node = graph.nodes.emplace_back();
 			node.name = "lamp";
 			node.index = 0;
-			uf::graph::saidOf( graph, node )["imports"].emplace_back( "/light.json" );
+			uf::graph::builderOf( graph, node ).prefab( "/light.json" );
 			// (what its file says of its node)
 			ext::json::Value file;
 			auto& light = file["metadata"]["graph"]["nodes"]["n0"]["metadata"]["light"];
@@ -228,7 +228,7 @@ TEST(Editor_ANodesEditIsKeptByItsID, {
 	auto& other = graph.nodes.emplace_back();
 	other.name = "other";
 	other.index = 1;
-	uf::graph::saidOf( graph, other )["id"] = 12; // (its importer's)
+	uf::graph::builderOf( graph, other ).id( { uf::description::Id::SOURCE, 12 } ); // (its importer's)
 	graph.root.children.emplace_back( 1 );
 	uf::graph::process( graph, 1, *bench.owner );
 	auto* lamp = bench.lamp();
@@ -269,7 +269,7 @@ TEST(Editor_ANestedNodesEditIsKeptByItsNodesIDs, {
 	auto& node = inner.nodes.emplace_back();
 	node.name = "bulb";
 	node.index = 0;
-	uf::graph::saidOf( inner, node )["id"] = 21;
+	uf::graph::builderOf( inner, node ).id( { uf::description::Id::SOURCE, 21 } );
 	uf::graph::process( inner, 0, *lamp );
 	auto* bulb = (uf::Object*) inner.nodes[0].entity;
 	if ( !bulb ) { EXPECT_TRUE( bulb != NULL ); return; }
@@ -892,9 +892,11 @@ TEST(Editor_AMappedObjectIsItsColour, {
 		auto& storage = uf::graph::getStorage( graph );
 		const int32_t index = uf::graph::nodeOf( graph, "2" );
 		EXPECT_GE( index, 0 );
-		const int32_t object = index >= 0 ? graph.nodes[index].object : -1;
-		EXPECT_TRUE( object >= 0 && (size_t) object < storage.objects.keys.size() );
-		if ( object >= 0 && (size_t) object < storage.objects.keys.size() ) EXPECT_NEAR( storage.objects.map[storage.objects.keys[object]].color.z, 0.8f, 1.0e-6f );
+		// its object as given to the renderer
+		const pod::Instance::Object* object = NULL;
+		if ( index >= 0 && uf::graph::hasObject( graph.nodes[index] ) ) for ( auto& item : uf::drawable::drawables().items ) if ( item.object == graph.nodes[index].object ) object = &item.value;
+		EXPECT_TRUE( object != NULL );
+		if ( object ) EXPECT_NEAR( object->color.z, 0.8f, 1.0e-6f );
 	}
 	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" ) e->queueDeletion(); } );
 })

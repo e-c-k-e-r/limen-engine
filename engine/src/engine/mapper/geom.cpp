@@ -79,18 +79,18 @@ ext::json::Value uf::geom::encode( const pod::Geom& geom ) {
 	json["next"] = geom.next;
 	const auto numbers = []( std::initializer_list<float> values ) { ext::json::Value array = ext::json::array(); for ( const auto v : values ) array.emplace_back( v ); return array; };
 	for ( const auto& object : geom.objects ) {
-		ext::json::Value said;
-		said["id"] = object.id;
-		if ( !object.name.empty() ) said["name"] = object.name;
+		ext::json::Value entry;
+		entry["id"] = object.id;
+		if ( !object.name.empty() ) entry["name"] = object.name;
 		const auto& t = object.transform;
-		said["position"] = numbers( { t.position.x, t.position.y, t.position.z } );
-		said["orientation"] = numbers( { t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w } );
-		said["scale"] = numbers( { t.scale.x, t.scale.y, t.scale.z } );
-		said["collision"] = ::collisionName( object.collision );
-		if ( !object.region.empty() ) said["region"] = object.region;
-		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) said["color"] = numbers( { object.color.x, object.color.y, object.color.z, object.color.w } );
-		said["mesh"] = uf::polymesh::encode( object.mesh );
-		json["objects"].emplace_back( said );
+		entry["position"] = numbers( { t.position.x, t.position.y, t.position.z } );
+		entry["orientation"] = numbers( { t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w } );
+		entry["scale"] = numbers( { t.scale.x, t.scale.y, t.scale.z } );
+		entry["collision"] = ::collisionName( object.collision );
+		if ( !object.region.empty() ) entry["region"] = object.region;
+		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) entry["color"] = numbers( { object.color.x, object.color.y, object.color.z, object.color.w } );
+		entry["mesh"] = uf::polymesh::encode( object.mesh );
+		json["objects"].emplace_back( entry );
 	}
 	return json;
 }
@@ -101,19 +101,19 @@ bool uf::geom::decode( const ext::json::Value& json, pod::Geom& geom ) {
 	if ( !json.contains( "objects" ) || !json["objects"].is_array() ) return true;
 	const auto number = []( const ext::json::Value& array, size_t at, float fallback ) { return array.is_array() && at < array.size() ? array[at].as<float>( fallback ) : fallback; };
 	for ( size_t i = 0; i < json["objects"].size(); ++i ) {
-		const auto& said = json["objects"][i];
-		if ( !said.is_object() ) return false;
+		const auto& entry = json["objects"][i];
+		if ( !entry.is_object() ) return false;
 		auto& object = geom.objects.emplace_back();
-		object.id = said.contains( "id" ) ? said["id"].as<uint32_t>( 0 ) : 0;
-		if ( said.contains( "name" ) ) object.name = said["name"].as<uf::stl::string>( "" );
+		object.id = entry.contains( "id" ) ? entry["id"].as<uint32_t>( 0 ) : 0;
+		if ( entry.contains( "name" ) ) object.name = entry["name"].as<uf::stl::string>( "" );
 		auto& t = object.transform;
-		if ( said.contains( "position" ) ) t.position = { number( said["position"], 0, 0 ), number( said["position"], 1, 0 ), number( said["position"], 2, 0 ) };
-		if ( said.contains( "orientation" ) ) t.orientation = { number( said["orientation"], 0, 0 ), number( said["orientation"], 1, 0 ), number( said["orientation"], 2, 0 ), number( said["orientation"], 3, 1 ) };
-		if ( said.contains( "scale" ) ) t.scale = { number( said["scale"], 0, 1 ), number( said["scale"], 1, 1 ), number( said["scale"], 2, 1 ) };
-		if ( said.contains( "collision" ) ) object.collision = ::collisionOf( said["collision"].as<uf::stl::string>( "mesh" ) );
-		if ( said.contains( "region" ) ) object.region = said["region"].as<uf::stl::string>( "" );
-		if ( said.contains( "color" ) ) object.color = uf::vector::decode( said["color"], pod::Vector4f{ 1, 1, 1, 1 } );
-		if ( said.contains( "mesh" ) && !uf::polymesh::decode( said["mesh"], object.mesh ) ) return false;
+		if ( entry.contains( "position" ) ) t.position = { number( entry["position"], 0, 0 ), number( entry["position"], 1, 0 ), number( entry["position"], 2, 0 ) };
+		if ( entry.contains( "orientation" ) ) t.orientation = { number( entry["orientation"], 0, 0 ), number( entry["orientation"], 1, 0 ), number( entry["orientation"], 2, 0 ), number( entry["orientation"], 3, 1 ) };
+		if ( entry.contains( "scale" ) ) t.scale = { number( entry["scale"], 0, 1 ), number( entry["scale"], 1, 1 ), number( entry["scale"], 2, 1 ) };
+		if ( entry.contains( "collision" ) ) object.collision = ::collisionOf( entry["collision"].as<uf::stl::string>( "mesh" ) );
+		if ( entry.contains( "region" ) ) object.region = entry["region"].as<uf::stl::string>( "" );
+		if ( entry.contains( "color" ) ) object.color = uf::vector::decode( entry["color"], pod::Vector4f{ 1, 1, 1, 1 } );
+		if ( entry.contains( "mesh" ) && !uf::polymesh::decode( entry["mesh"], object.mesh ) ) return false;
 	}
 	// (one said by hand with no ID, or one taken: the next free)
 	for ( auto& object : geom.objects ) geom.next = std::max( geom.next, object.id + 1 );
@@ -167,26 +167,26 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	auto& storage = uf::graph::getStorage( graph );
 	pod::Geom geom;
 	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
-	if ( uf::geom::held( filename ) ) uf::graph::saidOf( graph )["lights"]["lightmap"] = false; // (its lightmaps are of what was saved)
+	if ( uf::geom::held( filename ) ) uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ); // (its lightmaps are of what was saved)
 	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.settings.key.empty() ? graph.settings.key : filename ) + "/";
 
 	// a material asset by its path: one material of the graph each, whoever names it (none, or one not read: a plain one)
 	uf::stl::unordered_map<uf::stl::string, int32_t> materials;
-	const auto materialOf = [&]( const uf::stl::string& said ) -> int32_t {
-		if ( auto it = materials.find( said ); it != materials.end() ) return it->second;
+	const auto materialOf = [&]( const uf::stl::string& asset ) -> int32_t {
+		if ( auto it = materials.find( asset ); it != materials.end() ) return it->second;
 		pod::Material material;
-		material.colorBase = { 1, 1, 1, 1 }; // (a plain one: white and solid, as a bare image's is; a material's own default is none at all, drawn as nothing)
+		material.colorBase = { 1, 1, 1, 1 }; // plain: white and solid (a material's own default draws nothing)
 		material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
-		uf::stl::string name = key + ( said.empty() ? "default" : said );
-		if ( !said.empty() ) {
-			const auto path = uf::io::resolveURI( said, root );
+		uf::stl::string name = key + ( asset.empty() ? "default" : asset );
+		if ( !asset.empty() ) {
+			const auto path = uf::io::resolveURI( asset, root );
 			if ( uf::graph::linkMaterial( graph, path, material ) ) name = path;
-			else UF_MSG_WARNING( "{}: material {} is not read", filename, said );
+			else UF_MSG_WARNING( "{}: material {} is not read", filename, asset );
 		}
 		const int32_t index = (int32_t) graph.materials.size();
 		graph.materials.emplace_back( name );
 		storage.materials[name] = material;
-		return materials[said] = index;
+		return materials[asset] = index;
 	};
 
 	pod::PolyMesh::Triangles triangles;
@@ -199,13 +199,11 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 		node.transform.position = object.transform.position;
 		node.transform.orientation = object.transform.orientation;
 		node.transform.scale = object.transform.scale;
-		uf::graph::saidOf( graph, node )["id"] = object.id;
-		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) for ( int i = 0; i < 4; ++i ) uf::graph::saidOf( graph, node )["color"][i] = object.color[i]; // (its object's colour: uf::graph::process)
-		if ( object.collision == pod::Geom::MESH ) {
-			uf::graph::saidOf( graph, node )["physics"]["type"] = "mesh";
-			uf::graph::saidOf( graph, node )["physics"]["static"] = true;
-			uf::graph::saidOf( graph, node )["physics"]["mass"] = 0;
-		} else if ( object.collision == pod::Geom::HULL ) uf::graph::saidOf( graph, node )["physics"]["type"] = "hull";
+		auto& builder = uf::graph::builderOf( graph, node );
+		builder.id( { uf::description::Id::SOURCE, object.id } );
+		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) builder.set( "color", object.color );
+		if ( object.collision == pod::Geom::MESH ) builder.set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.category", uf::stl::string( "static" ) ).set( "physics.mass", 0.0f );
+		else if ( object.collision == pod::Geom::HULL ) builder.set( "physics.type", uf::stl::string( "hull" ) );
 		graph.root.children.emplace_back( index );
 
 		// a draw each material its faces have

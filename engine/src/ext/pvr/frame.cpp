@@ -1061,11 +1061,12 @@ namespace {
 			const auto& slot = slots[k.slot];
 			if ( !slot.live ) continue;
 			const Drawable& d = slot.value;
-			if ( !d.visible || d.scene != k.scene || d.state.sky || d.state.cull == uf::renderer::Cull::BOTH ) continue;
+			if ( d.scene != k.scene || d.state.sky || d.state.cull == uf::renderer::Cull::BOTH ) continue;
 			const auto* held = s.meshes.get( d.mesh );
 			if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) continue;
 			const uf::Mesh& mesh = *held->mesh;
-			const auto* commands = (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
+			if ( d.commands.size() < mesh.indirect.count ) continue; // not laid out yet
+			const auto* commands = d.commands.data();
 			for ( ; k.command < mesh.indirect.count && k.command < mesh.buffer_views.size(); ++k.command, k.instance = 0, k.triangle = 0 ) {
 				const auto& command = commands[k.command];
 				const auto& mv = mesh.buffer_views[k.command];
@@ -1373,11 +1374,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	blobs.clear();
 	const bool blobbing = shadowsMode == S::BLOB && ::blobTexture( s, frame.shadowScale );
 	if ( blobbing || projecting ) s.drawables.each( [&]( uint32_t, Drawable& d ) {
-		if ( !d.visible || d.scene != view.scene || d.state.sky || d.state.cull == uf::renderer::Cull::BOTH ) return;
+		if ( d.scene != view.scene || d.state.sky || d.state.cull == uf::renderer::Cull::BOTH ) return;
 		auto* held = s.meshes.get( d.mesh );
 		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return;
 		const uf::Mesh& mesh = *held->mesh;
-		const auto* commands = (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
+		if ( d.commands.size() < mesh.indirect.count ) return; // not laid out yet
+		const auto* commands = d.commands.data();
 		for ( size_t i = 0; i < mesh.indirect.count && i < mesh.buffer_views.size(); ++i ) {
 			const bool sts = ::attributeOf( mesh.buffer_views[i], "st", mesh.buffer_views[i].vertex.first ).data != NULL;
 			for ( uint32_t k = 0; k < commands[i].instances; ++k ) {
@@ -1411,11 +1413,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	static uf::mesh::Lighting lighting;
 
 	s.drawables.each( [&]( uint32_t, Drawable& d ) {
-		if ( !d.visible || d.scene != view.scene || d.state.cull == uf::renderer::Cull::BOTH ) return;
+		if ( d.scene != view.scene || d.state.cull == uf::renderer::Cull::BOTH ) return;
 		auto* held = s.meshes.get( d.mesh );
-		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return; // (a graph's: drawn by its draw commands)
+		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return;
 		const uf::Mesh& mesh = *held->mesh;
-		const auto* commands = (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
+		if ( d.commands.size() < mesh.indirect.count ) return; // not laid out yet
+		const auto* commands = d.commands.data();
 		const auto& eye = view.camera.eyes[0];
 		const pod::Matrix4f viewProjection = uf::matrix::multiply( eye.projection, d.state.sky ? view.camera.sky[0] : eye.view );
 		const Cull cull = ::cullOf( d.state );

@@ -80,7 +80,7 @@ namespace ext {
 			uf::renderer::SceneId scene = 0;
 			uf::renderer::MeshId mesh = 0;
 			uf::renderer::DrawState state;
-			bool visible = true;
+			uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), read instead of the mesh's; none yet: not drawn
 		};
 		// engine.ext.pvr, read before initialize
 		namespace settings {
@@ -185,9 +185,9 @@ namespace ext {
 		uf::renderer::MeshId registerMesh( const uf::Mesh& );
 		bool updateMesh( uf::renderer::MeshId, const uf::Mesh& );
 		void destroyMesh( uf::renderer::MeshId );
-		uf::renderer::DrawableId addDrawable( uf::renderer::SceneId, uf::renderer::MeshId, const uf::renderer::DrawState&, uf::stl::vector<pod::Primitive>* );
+		uf::renderer::DrawableId addDrawable( uf::renderer::SceneId, uf::renderer::MeshId, const uf::renderer::DrawState& );
 		void removeDrawable( uf::renderer::DrawableId );
-		void setVisible( uf::renderer::DrawableId, bool );
+		void updateDraws( uf::renderer::DrawableId, const pod::DrawCommand* commands, size_t count );
 
 		// frame.cpp: a frame of TA parameters (under the state's lock): begun, a view's scene, the Gui's layer over it
 		void begin( State&, Frame& );

@@ -624,8 +624,12 @@ TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
 
 // The regions that a graph says it has (`test RegionGraph`)
 namespace {
-	// what its importer says of a node, as it is imported (described before its regions are read: uf::graph::describe)
-	void say( pod::Graph& graph, pod::Node& node, const char* json ) { ext::json::decode( uf::graph::saidOf( graph, node )["region"], uf::stl::string( json ) ); }
+	// a node's region as its importer gives it (read when it is described: uf::graph::describe)
+	void say( pod::Graph& graph, pod::Node& node, const char* json ) {
+		ext::json::Value keys;
+		ext::json::decode( keys["region"], uf::stl::string( json ) );
+		uf::graph::describeKeys( graph, (int32_t) ( &node - graph.nodes.data() ), keys );
+	}
 }
 
 TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMembers, {
@@ -679,19 +683,20 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItAreItsMembers, {
 	pod::Graph graph;
 	graph.nodes.resize( 6 );
-	ext::json::Value made;
-	ext::json::decode( made, uf::stl::string( R"({ "regions": [
+	ext::json::Value listed;
+	ext::json::decode( listed, uf::stl::string( R"([
 		{"id": 0, "bounded": true, "min": [0,0,0], "max": [10,4,10], "visible": [[0, 2]]},
 		{"id": 1, "bounded": true, "min": [10,0,0], "max": [20,4,10], "visible": [[0, 0], [2, 2]]},
 		{"id": 2, "bounded": true, "min": [20,0,0], "max": [30,4,10]},
 		{"id": 2, "bounded": true, "min": [90,0,0], "max": [91,4,10]},
-		{"id": 7} ] })" ) );
-	uf::property::load( pod::Graph::Made::properties(), &graph.made, made ); // (as its importer made them: what its export says)
+		{"id": 7} ])" ) );
+	uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &uf::graph::importOf( graph ).regions, listed ); // (as an importer lists them)
 	graph.nodes[0].children = { 3 };
-	uf::graph::saidOf( graph, graph.nodes[1] )["region_in"] = 0;
-	uf::graph::saidOf( graph, graph.nodes[2] )["region_in"] = 1;
-	uf::graph::saidOf( graph, graph.nodes[0] )["region_in"] = 2; // and what is below it: 3
-	uf::graph::saidOf( graph, graph.nodes[4] )["region_in"] = 99; // a region that is not there
+	auto& in = uf::graph::importOf( graph ).in;
+	in.emplace_back( 1, 0 );
+	in.emplace_back( 2, 1 );
+	in.emplace_back( 0, 2 ); // and what is below it: 3
+	in.emplace_back( 4, 99 ); // a region that is not there
 	uf::graph::describe( graph );
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );

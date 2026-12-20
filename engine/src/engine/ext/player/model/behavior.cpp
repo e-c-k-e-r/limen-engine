@@ -46,8 +46,8 @@ void ext::PlayerModelBehavior::tick( uf::Object& self ) {
 
 	if ( !metadata.hide || metadata.set || this->getChildren().size() != 1 ) return;
 	this->process([&](uf::Entity* entity){
-		if ( !entity->hasComponent<pod::Drawable>() || !entity->getComponent<pod::Drawable>().id ) return;
-		uf::renderer::setVisible( entity->getComponent<pod::Drawable>().id, !metadata.hide );
+		if ( !entity->hasComponent<pod::Drawable>() || !entity->getComponent<pod::Drawable>().object ) return;
+		uf::renderer::setHidden( entity->getComponent<pod::Drawable>().object, metadata.hide );
 		metadata.set = true;
 	});
 }

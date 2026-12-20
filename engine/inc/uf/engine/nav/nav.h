@@ -6,6 +6,7 @@
 #include <uf/utils/memory/vector.h>
 #include <uf/utils/memory/string.h>
 #include <uf/utils/memory/unordered_map.h>
+#include <uf/engine/property/property.h>
 
 #include <cstdint>
 #include <functional>
@@ -114,6 +115,19 @@ namespace uf {
 			int32_t m_phase = 0, m_row = 0; // 0 sampling, 1 linking, 2 done
 			uf::stl::vector<uint32_t> m_first;
 			uf::stl::vector<Node> m_nodes;
+		};
+
+		// a world graph's nav keys: packed mesh (base64) or file, auto-build cell size (0 = none), build seeds, places (rects x, z, w, d),
+		// town houses (yaw, furniture by kind)
+		struct UF_API World {
+			struct UF_API Place { uf::stl::string name; uf::stl::vector<pod::Vector4f> rects; static const uf::property::Table& properties(); };
+			struct UF_API House { uf::stl::string name; float yaw = 0; uf::stl::unordered_map<uf::stl::string, pod::Vector3f> furniture; static const uf::property::Table& properties(); };
+			uf::stl::string mesh, file;
+			float build = 0;
+			uf::stl::vector<pod::Vector3f> seeds;
+			uf::stl::vector<Place> places;
+			uf::stl::vector<House> houses;
+			static const uf::property::Table& properties();
 		};
 	}
 }

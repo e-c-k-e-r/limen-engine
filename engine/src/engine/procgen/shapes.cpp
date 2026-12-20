@@ -176,7 +176,7 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 		node.mesh = -1;
 		node.transform.position = uf::vector::decode( json["at"], V{} );
 		if ( json["turn"].is_number() ) node.transform.orientation = uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, json["turn"].as<float>() * 3.14159265f / 180.0f ); // degrees about up
-		if ( json["physics"].is_object() ) uf::graph::saidOf( graph, node )["physics"] = json["physics"];
+		if ( json["physics"].is_object() ) { ext::json::Value keys; keys["physics"] = json["physics"]; uf::graph::builderOf( graph, node ).keys( keys, filename ); } // (the .shapes file's own)
 		graph.root.children.emplace_back( (int32_t) nodeID );
 
 		Part part;
@@ -279,8 +279,7 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 	}
 
 	if ( !lightmapped ) {
-		uf::graph::saidOf( graph )["lights"]["lightmap"] = false;
-		uf::graph::saidOf( graph )["baking"]["enabled"] = false;
+		uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ).set( "graph.baking.enabled", false );
 	}
 	uf::graph::postprocess( graph );
 }

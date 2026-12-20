@@ -7,6 +7,8 @@
 #if !UF_ENV_DREAMCAST
 namespace uf {
 	namespace gi {
+		// `gi.cache`: what static GI masks are cached under (empty = the graph's name); a generated world's seed
+		struct UF_API Cache { uf::stl::string name; static const uf::property::Table& properties(); };
 		constexpr uint32_t GI_HEADER_WORDS = 32;
 		constexpr uint32_t GI_ENTRIES_PER_BRICK = 585;
 		constexpr uint32_t GI_LATTICE_LEVELS = 4;

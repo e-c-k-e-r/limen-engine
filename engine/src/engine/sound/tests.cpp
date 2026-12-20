@@ -1,21 +1,22 @@
-// sounds by name and by tags, as a graph's importer made them (`test Schemas`): found as uf::sound resolves them, kept the same through an export's
-// description
+// schema sounds by name and tags (`test Schemas`): resolved by uf::sound, kept through an export's description
 #include <uf/engine/sound/sound.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/description/description.h>
 #include <uf/engine/object/object.h>
 #include <uf/utils/tests/tests.h>
 
 #include <cmath>
 
 namespace {
-	// as an export's description says them
-	const char* SCHEMAS = R"({ "schemas": [
+	// a graph's `sound.schemas`
+	const char* SCHEMAS = R"({ "sound": { "schemas": [
 		{ "name": "door_metal_open", "tags": [ [ "event", "statechange" ], [ "doortype", "metal" ], [ "openstate", "opening" ] ], "waves": [ "game://snd/a.wav" ], "volume": 0.5623, "radius": 25.2 },
 		{ "name": "door_any_open", "tags": [ [ "event", "statechange" ], [ "doortype", "gen" ], [ "openstate", "opening" ] ], "waves": [ "game://snd/b.wav" ] },
 		{ "name": "door_shut_b", "tags": [ [ "event", "statechange" ], [ "openstate", "closed|closing" ] ], "waves": [ "game://snd/d.wav" ] },
 		{ "name": "door_shut_a", "tags": [ [ "event", "statechange" ], [ "openstate", "closed|closing" ] ], "waves": [ "game://snd/c.wav" ] },
 		{ "name": "cardfail", "tags": [], "waves": [ "game://snd/e.wav" ], "once": true }
-	] })";
+	] } })";
+	std::shared_ptr<const uf::description::Description> schemas() { ext::json::Value keys; ext::json::decode( keys, uf::stl::string( SCHEMAS ) ); return uf::description::fromKeys( keys ); }
 }
 
 // by name (any case), by the tags its query says best (a generic value worth less, a tie the first by name), how loud, how far, once; a file is itself
@@ -23,9 +24,7 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	uf::Object mission, door;
 	mission.setUid(); door.setUid();
 	auto& graph = mission.getComponent<pod::Graph>();
-	ext::json::Value description; ext::json::decode( description, uf::stl::string( SCHEMAS ) );
-	uf::property::load( pod::Graph::Made::properties(), &graph.made, description );
-	EXPECT_EQ( graph.made.schemas.size(), (size_t) 5 );
+	graph.imported = ::schemas();
 	mission.addChild( door );
 	uf::sound::Resolved found;
 	EXPECT_TRUE( uf::sound::resolve( "tags:DoorType Metal, Event StateChange, OpenState Opening, OldOpenState Closed", &door, found ) );
@@ -48,15 +47,18 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	mission.deleteComponent<pod::Graph>(); // (no storage of its own to let go of)
 })
 
-// what an export says of them is what was made: written into its description and read back the same
-TEST(Schemas_AnExportKeepsThemAsTheyWereMade, {
-	pod::Graph::Made made, again;
-	ext::json::Value description; ext::json::decode( description, uf::stl::string( SCHEMAS ) );
-	const auto& table = pod::Graph::Made::properties();
-	uf::property::load( table, &made, description );
-	ext::json::Value written;
-	uf::property::save( table, &made, written );
-	uf::property::load( table, &again, written );
+// the description round-trips as bytes and as JSON
+TEST(Schemas_AnExportKeepsThemAsTheyWereSaid, {
+	uf::sound::GraphSounds made, again, fromJson;
+	const auto said = ::schemas();
+	const auto& table = uf::sound::GraphSounds::properties();
+	uf::description::load( { said.get() }, table, &made );
+	EXPECT_EQ( made.schemas.size(), (size_t) 5 );
+	const auto bytes = uf::description::fromStream( uf::description::toStream( *said ) );
+	uf::description::load( { &bytes }, table, &again );
+	const auto json = uf::description::fromJson( uf::description::toJson( *said ) );
+	uf::description::load( { &json }, table, &fromJson );
+	EXPECT_EQ( fromJson.schemas.size(), made.schemas.size() );
 	EXPECT_EQ( again.schemas.size(), made.schemas.size() );
 	for ( size_t i = 0; i < made.schemas.size() && i < again.schemas.size(); ++i ) {
 		const auto& a = made.schemas[i];

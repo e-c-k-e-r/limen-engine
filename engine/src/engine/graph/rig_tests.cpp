@@ -3,6 +3,8 @@
 #include <uf/utils/math/physics/impl.h>
 #include <uf/utils/tests/tests.h>
 
+#include "graph_internal.h"
+
 namespace {
 	using Vec = pod::Vector3f;
 	using Quat = pod::Quaternion<>;
@@ -11,6 +13,7 @@ namespace {
 		pod::Graph::Storage storage;
 		pod::Graph graph;
 		Limb() {
+			uf::graph::initialize( storage );
 			graph.storage = &storage;
 			graph.settings.renderer.skinned = true;
 			graph.nodes.resize( 4 );
@@ -19,7 +22,9 @@ namespace {
 				graph.nodes[i].transform.orientation = { 0, 0, 0, 1 };
 				graph.nodes[i].transform.scale = { 1, 1, 1 };
 			}
-			graph.nodes[0].skin = 0; graph.nodes[0].object = 0;
+			// its skin's object: where its joints are
+			storage.meshes["body"];
+			graph.nodes[0].skin = 0; graph.nodes[0].object = uf::renderer::addObject( storage.scene, graphdetail::meshIdOf( storage, "body" ), 3 );
 			graph.nodes[1].name = "shoulder"; graph.nodes[2].name = "elbow"; graph.nodes[3].name = "wrist";
 			for ( int32_t i = 1; i < 4; ++i ) {
 				graph.nodes[i].parent = i - 1;
@@ -31,10 +36,14 @@ namespace {
 			skin.joints = { 1, 2, 3 };
 			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::transform::model( graph.nodes[i].transform ) ) );
 		}
-		~Limb() { for ( auto& node : graph.nodes ) node.transform.reference = NULL; }
+		~Limb() { for ( auto& node : graph.nodes ) node.transform.reference = NULL; uf::graph::destroy( storage ); }
 		Vec place( int32_t node, const Vec& at = {} ) { return uf::matrix::multiply<float>( uf::transform::model( graph.nodes[node].transform ), at, 1.0f ); }
-		// where a point of the skin goes through a joint (the wrist is the third)
-		Vec through( size_t joint, const Vec& point ) { return uf::matrix::multiply<float>( storage.joints["0"][joint], point, 1.0f ); }
+		// where a point of the skin goes through a joint (the wrist is the third), as laid out
+		Vec through( size_t joint, const Vec& point ) {
+			uf::renderer::updateScene( storage.scene );
+			const auto joints = uf::renderer::sceneArrays( storage.scene ).joints;
+			return joint < joints.size() ? uf::matrix::multiply<float>( joints[joint], point, 1.0f ) : Vec{ 1.0e9f, 1.0e9f, 1.0e9f };
+		}
 		void arm() {
 			auto& chain = graph.settings.ik.emplace_back();
 			chain.name = "arm";

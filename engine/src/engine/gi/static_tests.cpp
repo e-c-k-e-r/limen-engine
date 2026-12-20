@@ -341,7 +341,8 @@ TEST_WHEN(GiStatic_TheMasksAreNotMadeForLightsThatKeepChanging, uf::renderer::ca
 TEST_WHEN(GiStatic_AWorldThatIsMadeFromASeedKeepsItsMasksUnderTheSeed, uf::renderer::caps().gi, {
 	World plain, seeded, other;
 	plain.graph.name = "a.town"; seeded.graph.name = "a.town"; other.graph.name = "a.town";
-	seeded.graph.made.cache = "seed 1"; other.graph.made.cache = "seed 2";
+	const auto cacheOf = []( const char* name ) { ext::json::Value keys; keys["gi"]["cache"] = name; return uf::description::fromKeys( keys ); };
+	seeded.graph.imported = cacheOf( "seed 1" ); other.graph.imported = cacheOf( "seed 2" );
 	uf::gi::meshChanged( plain.graph ); uf::gi::meshChanged( seeded.graph ); uf::gi::meshChanged( other.graph );
 	EXPECT_EQ( plain.storage.giWorld->name, uf::stl::string( "a.town" ) );
 	EXPECT_TRUE( seeded.storage.giWorld->name != plain.storage.giWorld->name );

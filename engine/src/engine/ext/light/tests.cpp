@@ -88,18 +88,6 @@ TEST(Shadows_ASunsMapsOfTheWorldDoNotFollowTheEye, {
 	EXPECT_TRUE( ext::LightBehavior::cascadeKey( cascades, uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.9f ), pod::Vector3f{ 0, 2, 0 }, 2048, &world ) != key );
 })
 
-TEST(Shadows_WhatChangedIsFoundWhereItWas, {
-	pod::Graph::Storage storage;
-	EXPECT_FALSE( uf::graph::changedWithin( storage, pod::Vector4f{ 0, 0, 0, 100 } ) ); // nothing changed
-	storage.changed.spheres.emplace_back( pod::Vector4f{ 10, 0, 0, 1 } );
-	storage.changed.spheres.emplace_back( pod::Vector4f{ -50, 5, 0, 2 } );
-	EXPECT_TRUE( uf::graph::changedWithin( storage, pod::Vector4f{ 0, 0, 0, 10 } ) );
-	EXPECT_FALSE( uf::graph::changedWithin( storage, pod::Vector4f{ 0, 0, 0, 8 } ) ); // in neither
-	EXPECT_TRUE( uf::graph::changedWithin( storage, pod::Vector4f{ -45, 5, 0, 3 } ) ); // the second, touching
-	storage.changed.all = true;
-	EXPECT_TRUE( uf::graph::changedWithin( storage, pod::Vector4f{ 1000, 0, 0, 1 } ) ); // what has no place is everywhere
-})
-
 // how far a light reaches (the scene's range of it): `range`, or its shadow camera's planes when they are bounded; [ near, 0 ] (a far plane at
 // infinity, the default light's) leaves it as it was (`test Shadows`)
 TEST(Shadows_ALightReachesAsItsRangeOrItsBoundedPlanesSay, {

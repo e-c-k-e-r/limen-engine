@@ -73,10 +73,10 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 				physics.min = bounds.min;
 				physics.max = bounds.max;
 			}
-			if ( physics.modelMass ) {
-				float mass = 0.0f; // (a Source model says it: its header's)
-				for ( const auto& [ name, model ] : graph.made.models ) mass += model.mass;
-				if ( mass > 0.0f ) physics.mass = mass;
+			if ( physics.modelMass && graph.imported ) {
+				// (its import's: a Source model's header mass)
+				const auto said = uf::description::jsonOf( { graph.imported.get() }, "physics.mass" );
+				if ( said.is_number() && said.as<float>( 0.0f ) > 0.0f ) physics.mass = said.as<float>( 0.0f );
 			}
 			uf::ObjectBehavior::body( self );
 		}

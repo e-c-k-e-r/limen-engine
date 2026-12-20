@@ -361,7 +361,7 @@ namespace {
 		auto& storage = uf::graph::getStorage( *this );
 		static thread_local uf::stl::vector<uf::renderer::TextureId> flat, cubes;
 		flat.clear(); cubes.clear();
-		uf::stl::string skyKey; { std::lock_guard<std::mutex> lock( *storage.mutex ); skyKey = storage.sky; }
+		uf::stl::string skyKey; { std::lock_guard<std::mutex> lock( *storage.mutex ); skyKey = storage.scenery.sky; }
 		int32_t sky = -1;
 		for ( auto& key : storage.images.keys ) {
 			auto& image = storage.images.map[key];
@@ -543,7 +543,7 @@ namespace {
 			}
 			auto& drawn = lightMetadata.drawn;
 			const bool never = drawn.frame == 0; // (asked for: the backend draws what it is asked for, if not that frame then the next)
-			if ( !metadata.shadow.cache || never || drawn.key != key || ( metadata.shadow.refresh > 0 && now - drawn.frame >= metadata.shadow.refresh ) || uf::graph::changedWithin( storage, reach ) ) drawn.dirty = true;
+			if ( !metadata.shadow.cache || never || drawn.key != key || ( metadata.shadow.refresh > 0 && now - drawn.frame >= metadata.shadow.refresh ) || uf::renderer::changedWithin( storage.scene, reach ) ) drawn.dirty = true;
 			// (with the cache off every map is drawn every frame, the nearest first, as it was)
 			candidates.emplace_back( ext::LightBehavior::ShadowCandidate{ idx, never, drawn.dirty, metadata.shadow.cache ? uint64_t( drawn.frame ) : 0ull } );
 			drawn.key = key;
@@ -726,7 +726,7 @@ namespace {
 		else {
 			auto& storage = uf::graph::getStorage( *this );
 			std::lock_guard<std::mutex> lock( *storage.mutex );
-			settings.fog.distance = storage.fog.distance; settings.fog.distanceColor = storage.fog.color;
+			settings.fog.distance = storage.scenery.fog.distance; settings.fog.distanceColor = storage.scenery.fog.color;
 		}
 		{
 			// the water the eye is under: what the whole of the view is seen through

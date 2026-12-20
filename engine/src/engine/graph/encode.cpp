@@ -269,16 +269,20 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		return false;
 	#endif
 	};
-	// what its reading made, not what it was read with: what its importer said of it (under what loads it), what it made beside its parts, and its key
-	// (what names what is in it)
+	// the import's description (not the loader's) and its key
 	if ( graph.imported ) serializer["imported"] = uf::description::toJson( *graph.imported );
-	uf::property::save( pod::Graph::Made::properties(), &graph.made, serializer["made"] );
 	serializer["key"] = graph.settings.key;
-	// its surfaces' sounds from a game's archives: into the export (sounds/ beside its graph), or data/sounds/ when not everything is packed; with
-	// their .adp where one can be made. One under data/ is referred to as it is
-	if ( ext::json::isObject( serializer["made"]["sounds"] ) ) {
+	// `sound.surfaces` waves from game archives: copied into the export (sounds/), or data/sounds/ when not everything is packed, with .adp where
+	// possible; data/ ones stay as they are
+	ext::json::Value* surfaceSounds = nullptr;
+	{
+		ext::json::Value* at = graph.imported ? &serializer["imported"] : nullptr;
+		for ( const char* key : { "metadata", "sound", "surfaces" } ) at = at && ext::json::isObject( *at ) && at->contains( key ) ? &(*at)[key] : nullptr;
+		if ( at && ext::json::isObject( *at ) ) surfaceSounds = at;
+	}
+	if ( surfaceSounds ) {
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> copied; // where it was, where it is
-		ext::json::forEach( serializer["made"]["sounds"], [&]( const uf::stl::string&, ext::json::Value& events ) {
+		ext::json::forEach( *surfaceSounds, [&]( const uf::stl::string&, ext::json::Value& events ) {
 			ext::json::forEach( events, [&]( const uf::stl::string&, ext::json::Value& sound ) {
 				ext::json::forEach( sound["waves"], [&]( ext::json::Value& wave ) {
 					const auto from = wave.as<uf::stl::string>( "" );
@@ -364,6 +368,15 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			serializer["materials"]["buffer"] = binName;
 			serializer["materials"]["count"] = flatMaterials.size();
 			serializer["materials"]["length"] = length;
+			// surfaces, by place ("" = none)
+			uf::stl::vector<uf::stl::string> surfaces;
+			bool surfaced = false;
+			for ( const auto& name : graph.materials ) {
+				const auto found = storage.surfaces.find( name );
+				surfaces.emplace_back( found != storage.surfaces.end() ? found->second : uf::stl::string() );
+				surfaced = surfaced || found != storage.surfaces.end();
+			}
+			if ( surfaced ) serializer["materials"]["surfaces"] = surfaces;
 		}
 
 		// not everything packed: each material an asset of its own under `shared`, referred to by its path (the graph keeps a copy, read when that is not there)
@@ -656,6 +669,10 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			json["name"] = name;
 			json["format"] = image.getFormat();
 			json["layers"] = image.layers;
+			// importer flags
+			const auto& entry = storage.images.map.at( name );
+			if ( entry.kind == uf::renderer::TextureKind::CUBE ) json["cube"] = true;
+			if ( entry.lightmap ) json["lightmap"] = true;
 
 			if ( auto apart = imagesApart.find( i ); apart != imagesApart.end() ) {
 				json["key"] = apart->second.key;
