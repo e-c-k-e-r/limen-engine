@@ -40,7 +40,7 @@ namespace ext {
 		void UF_API setSky( uf::renderer::ViewId, uf::renderer::TextureId );
 		void UF_API setShadows( uf::renderer::ViewId, uf::stl::vector<uf::renderer::Shadow>& );
 		void UF_API setScene( uf::renderer::ViewId, uf::renderer::SceneId );
-		bool UF_API setPost( uf::renderer::ViewId, const uf::stl::string& pass, bool enabled, const ext::json::Value& values );
+		bool UF_API setPost( uf::renderer::ViewId, const uf::stl::string& pass, bool enabled, const uf::renderer::PostParams& values );
 		void UF_API setGI( uf::renderer::ViewId, const uf::renderer::ViewGI& );
 		bool UF_API viewImageCounts( uf::renderer::ViewId, uint32_t& flat, uint32_t& cube ); // (its scene's images: what its table has before the shadow maps)
 

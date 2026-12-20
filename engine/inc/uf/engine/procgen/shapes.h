@@ -6,6 +6,6 @@
 namespace uf {
 	namespace procgen {
 		// a graph of boxes, ramps, stairs, planes and spheres said in JSON (*.shapes): see shapes.cpp
-		void UF_API loadShapes( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata );
+		void UF_API loadShapes( pod::Graph& graph, const uf::stl::string& filename );
 	}
 }

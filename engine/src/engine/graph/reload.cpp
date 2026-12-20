@@ -106,7 +106,6 @@ void uf::graph::reload( pod::Graph& graph, pod::Node& node ) {
 void uf::graph::reload( pod::Graph& graph ) {
 	auto& scene = uf::scene::getCurrentScene();
 	auto& storage = uf::graph::getStorage( graph );
-	auto& graphMetadataJson = graph.metadata;
 
 	uf::stl::unordered_map<uf::stl::string, TextureDescriptor> textureDescriptors;
 	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<int32_t>> textureDeps;

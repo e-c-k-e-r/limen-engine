@@ -17,7 +17,7 @@ namespace {
 		uf::description::forget( filename ); // (written within the second it may have been read in)
 		return filename;
 	}
-	float powerOf( const uf::stl::vector<const uf::description::Description*>& layers ) { return uf::description::said( layers, "light.power" ).as<float>( -1.0f ); }
+	float powerOf( const uf::stl::vector<const uf::description::Description*>& layers ) { return uf::description::jsonOf( layers, "light.power" ).as<float>( -1.0f ); }
 	uf::stl::vector<const uf::description::Description*> layersOf( const uf::description::Description& d ) { auto chain = d.chain(); return { chain.rbegin(), chain.rend() }; }
 	uf::Object* named( uf::Object& under, const uf::stl::string& name ) {
 		uf::Object* found = nullptr;
@@ -53,7 +53,7 @@ TEST(Prefab_ANestedDeltaReachesItsEntity, {
 	if ( !room ) return;
 	auto& root = *new uf::Object; // (under the scene, as a scene's file is: what it makes starts, and goes as the scene's do)
 	uf::scene::getCurrentScene().addChild( root );
-	root.getComponent<uf::description::Made>().placed = true; // (a file placed whole: its ID its file)
+	root.getComponent<uf::description::Origin>().fromFile = true; // (a file placed whole: its ID its file)
 	uf::description::make( root, *room );
 	uf::Object* seven = nullptr, *eight = nullptr;
 	for ( auto* child : root.getChildren() ) {
@@ -66,8 +66,8 @@ TEST(Prefab_ANestedDeltaReachesItsEntity, {
 		auto* bulb = named( *seven, "Bulb" ), *plain = named( *eight, "Bulb" );
 		EXPECT_TRUE( bulb && plain );
 		if ( bulb && plain ) {
-			EXPECT_NEAR( uf::description::said( *bulb, "light.power" ).as<float>( -1.0f ), 9.0f, 1.0e-4f );
-			EXPECT_NEAR( uf::description::said( *plain, "light.power" ).as<float>( -1.0f ), 5.0f, 1.0e-4f ); // (another instance: the prefab's)
+			EXPECT_NEAR( uf::description::jsonOf( *bulb, "light.power" ).as<float>( -1.0f ), 9.0f, 1.0e-4f );
+			EXPECT_NEAR( uf::description::jsonOf( *plain, "light.power" ).as<float>( -1.0f ), 5.0f, 1.0e-4f ); // (another instance: the prefab's)
 			EXPECT_EQ( uf::description::idOf( *bulb ), scene + "#7/1" );
 			auto* shade = named( *bulb, "Shade" );
 			EXPECT_TRUE( shade != nullptr ); // (under its parent)
@@ -87,7 +87,7 @@ TEST(Record_APlacedEntityTheGameTookOutIsKeptGone, {
 	auto& scene = uf::scene::getCurrentScene();
 	auto& root = *new uf::Object;
 	scene.addChild( root );
-	root.getComponent<uf::description::Made>().placed = true;
+	root.getComponent<uf::description::Origin>().fromFile = true;
 	uf::description::make( root, *d );
 	auto* one = named( root, "One" );
 	EXPECT_TRUE( one != nullptr );

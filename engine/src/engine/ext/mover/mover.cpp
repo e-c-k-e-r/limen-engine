@@ -347,8 +347,8 @@ void ext::MoverBehavior::initialize( uf::Object& self ) {
 		if ( m.mode == Mode::ROTATE ) m.turnSpeed = std::max( 0.0f, msg.parameter.number );
 		else m.speed = std::max( 0.0f, msg.parameter.number * m.units );
 	} );
-	// (Dark's: what its links send it)
-	if ( !uf::description::said( self, "io.signals" ).empty() ) {
+	// dark's link signals
+	if ( uf::description::sets( self, "io.signals" ) ) {
 		in( "TurnOn", Kind::NONE, "opens it (locked too: a switch's)", [=]( uf::Entity& e, const uf::io::Message& msg ) { toward( e.as<uf::Object>(), 1.0f, by( msg ) ); } );
 		in( "TurnOff", Kind::NONE, "shuts it", [=]( uf::Entity& e, const uf::io::Message& msg ) { toward( e.as<uf::Object>(), 0.0f, by( msg ) ); } );
 	}

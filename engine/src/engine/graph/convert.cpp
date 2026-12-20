@@ -168,7 +168,7 @@ void graphdetail::widenIndices( uf::Mesh& mesh ) {
 	mesh.updateDescriptor();
 }
 
-static pod::Graph* convertWith( uf::Object& object, bool process, const uf::Serializer& options, bool unlessDeleted = false ) {
+static pod::Graph* convertWith( uf::Object& object, bool process, bool unlessDeleted = false ) {
 	auto& graph = object.getComponent<pod::Graph>();
 	auto& storage = uf::graph::getStorage( graph );
 	std::lock_guard<std::mutex> lock( *storage.mutex );
@@ -178,9 +178,7 @@ static pod::Graph* convertWith( uf::Object& object, bool process, const uf::Seri
 	graph.released = false;
 
 	graph.name = object.getName();
-	const auto* made = uf::description::madeOf( object );
-	graph.metadata = made ? uf::description::under( made->layers(), "graph" ) : ext::json::Value(); // (what its entity's description says of its graph)
-	if ( !options.isNull() ) graph.metadata.import( options );
+	if ( const auto* made = uf::description::originOf( object ) ) graph.layers = made->shared(); // (what its entity's description says of its graph)
 	uf::graph::loadSettings( graph );
 	object.wake();
 	graph.root.entity = &object;
@@ -259,10 +257,10 @@ static pod::Graph* convertWith( uf::Object& object, bool process, const uf::Seri
 }
 
 pod::Graph& uf::graph::convert( uf::Object& object, bool process ) {
-	return *convertWith( object, process, ext::json::null() );
+	return *convertWith( object, process );
 }
 
-bool uf::graph::attach( uf::Object& object, const uf::Serializer& options ) {
+bool uf::graph::attach( uf::Object& object ) {
 	// queued for deletion: gave back what it had, one registered now would stay in the storage
 	if ( object.hasComponent<uf::ObjectBehavior::Metadata>() && object.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return false;
 	if ( object.hasComponent<pod::Graph>() ) {
@@ -270,7 +268,7 @@ bool uf::graph::attach( uf::Object& object, const uf::Serializer& options ) {
 		uf::graph::release( graph );
 		graph = pod::Graph{};
 	}
-	return convertWith( object, false, options, true ) != NULL;
+	return convertWith( object, false, true ) != NULL;
 }
 
 namespace {
@@ -284,17 +282,19 @@ namespace {
 		graph.settings.stream.every = 0;
 	}
 }
-void uf::graph::preprocess( pod::Graph& graph, const uf::Serializer& metadata, const uf::stl::string& filename ) {
+void uf::graph::preprocess( pod::Graph& graph, const uf::stl::string& filename ) {
 	if ( !graph.storage ) graph.storage = new pod::Graph::Storage();
 	if ( !filename.empty() ) graph.name = filename;
-	if ( !metadata.isNull() ) graph.metadata = metadata;
+	graph.imported = nullptr;
+	graph.said = std::make_shared<pod::Graph::Said>();
 	uf::graph::loadSettings( graph );
 	::unstreamed( graph );
-	// how its source is read and how it is written as its import ends: what its description says, read once here (its importer may say otherwise of them)
-	graph.importer = uf::graph::importerOf( graph.metadata );
-	graph.exporter = uf::graph::exporterOf( graph.metadata );
-	if ( graph.metadata.contains( "exporter" ) && ext::json::isObject( graph.metadata["exporter"] ) ) graph.metadata["exporter"].erase( "given" ); // (its exporter's now)
-	uf::graph::loadMade( graph ); // (what is said of what an import makes: what it makes is put over it)
+	// how its source is read and how it is written as its import ends: what it is said to be says, read once here (its importer may say otherwise of them)
+	const auto layers = uf::graph::layersOf( graph );
+	graph.importer = {};
+	uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
+	graph.exporter = {};
+	uf::description::load( layers, uf::graph::exporterTable(), &graph.exporter );
 	graph.root.name = "%ROOT%";
 	graph.root.index = -1;
 }
@@ -302,7 +302,8 @@ void uf::graph::preprocess( pod::Graph& graph, const uf::Serializer& metadata, c
 // to-do: fix gltf importer again
 void uf::graph::postprocess( pod::Graph& graph ) {
 	auto& storage = uf::graph::getStorage( graph );
-	uf::graph::loadSettings( graph ); // (what its importer made of it too: a model's ik, a creature's skins)
+	uf::graph::describe( graph ); // (what its importer said: its own, under what its entity says)
+	uf::graph::loadSettings( graph );
 	// post-processing
 	// generate STs (the engine's, or xatlas's where it is built and its importer's `unwrapper` says so): all of its meshes, or those its `meshes` says
 	if ( graph.importer.unwrap != pod::Graph::Importer::NONE ) {
@@ -319,22 +320,14 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 		const auto& all = graph.importer.optimize;
 		for ( size_t index = 0; index < graph.meshes.size(); ++index ) {
 			const auto& keyName = graph.meshes[index];
-			const auto& delta = uf::graph::deltaOf( graph, "meshes", (int32_t) index );
-			const bool own = ext::json::isObject( delta ) && delta.contains( "optimize" );
-			ext::json::Value how = own ? delta["optimize"] : ext::json::Value(); // (a copy: what it does not say is read as null)
-			if ( own ? !ext::json::isObject( how ) && !( how.is<bool>() && how.as<bool>() ) : !all.enabled ) continue;
-			size_t level = own ? SIZE_MAX : all.level;
-			float simplify = own ? 1.0f : all.simplify;
-			bool print = own ? false : all.print;
-			bool indicesOnly = own ? false : all.indicesOnly;
-			bool lods = own ? false : all.lods;
-			if ( ext::json::isObject( how ) ) {
-				level = how["level"].as( level );
-				simplify = how["simplify"].as( simplify );
-				print = how["print"].as( print );
-				indicesOnly = how["indicesOnly"].as( indicesOnly );
-				lods = how["lods"].as( lods );
-			}
+			const auto* delta = uf::graph::meshDeltaOf( graph, (int32_t) index );
+			const bool own = delta && delta->optimize.enabled != uf::property::Toggle::AUTO;
+			if ( own ? delta->optimize.enabled == uf::property::Toggle::OFF : !all.enabled ) continue;
+			const size_t level = own ? delta->optimize.level : all.level;
+			const float simplify = own ? delta->optimize.simplify : all.simplify;
+			const bool print = own ? delta->optimize.print : all.print;
+			const bool indicesOnly = own ? delta->optimize.indicesOnly : all.indicesOnly;
+			const bool lods = own ? delta->optimize.lods : all.lods;
 
 			auto& mesh = storage.meshes[keyName];
 			auto& primitives = storage.primitives[keyName];
@@ -387,12 +380,11 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 		graph.name = uf::graph::save( graph, graph.exporter.path.empty() ? graph.name : graph.exporter.path );
 	#endif
 	}
-	graph.exporter.given = ext::json::Value(); // (what its load was given: written by now)
 
 	::unstreamed( graph );
 
 	// migrate (unless it keeps a storage of its own: `storage.own`, an icon's)
-	if ( graph.storage && !graph.metadata["storage"]["own"].as<bool>( false ) ) {
+	if ( graph.storage && !graph.settings.ownStorage ) {
 		auto* pointer = graph.storage;
 		graph.storage = NULL;
 		auto& storage = *pointer;

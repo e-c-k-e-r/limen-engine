@@ -23,8 +23,8 @@ namespace {
 	bool asks( pod::Graph& graph, size_t index ) {
 		if ( graph.importer.unwrap == pod::Graph::Importer::ALL ) return true;
 		if ( graph.importer.unwrap == pod::Graph::Importer::NONE ) return false;
-		const auto& said = uf::graph::deltaOf( graph, "meshes", (int32_t) index );
-		return ext::json::isObject( said ) && said.contains( "unwrap" ) && said["unwrap"].as<bool>( false );
+		const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
+		return said && said->unwrap;
 	}
 	int32_t attributeOf( const uf::Mesh& mesh, const char* name ) {
 		for ( size_t i = 0; i < mesh.vertex.attributes.size(); ++i ) if ( mesh.vertex.attributes[i].descriptor.name == name ) return (int32_t) i;
@@ -49,8 +49,8 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 		if ( mesh.topology == uf::mesh::Topology::STRIP ) { UF_MSG_WARNING( "unwrap: {} is of strips", name ); continue; }
 		mesh.updateDescriptor();
 		// (its `meshes.<id>.lightmap scale`: its texels a unit to the rest's, 2 twice as fine; as its triangles are that much bigger where they are laid out)
-		const auto& said = uf::graph::deltaOf( graph, "meshes", (int32_t) index );
-		const float scale = ext::json::isObject( said ) && said.contains( "lightmap scale" ) ? said["lightmap scale"].as<float>( 1.0f ) : 1.0f;
+		const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
+		const float scale = said ? said->lightmapScale : 1.0f;
 		const pod::Matrix4f world = uf::matrix::multiply( uf::matrix::scale( uf::matrix::identity(), pod::Vector3f{ scale, scale, scale } ), worldOf( graph, (int32_t) index ) );
 		const pod::DrawCommand* commands = mesh.indirect.count ? (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data() : NULL;
 		for ( size_t v = 0; v < mesh.buffer_views.size(); ++v ) {
@@ -74,7 +74,7 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 
 	const auto& importer = graph.importer;
 	pod::Unwrap::Settings settings;
-	settings.resolution = importer.page ? importer.page : 2048;
+	settings.resolution = importer.page.x ? importer.page.x : 2048;
 	settings.padding = importer.unwrapping.padding;
 	settings.texelsPerUnit = importer.unwrapping.texelsPerUnit;
 	settings.angle = importer.unwrapping.angle;

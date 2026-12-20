@@ -868,8 +868,9 @@ void UF_API uf::tick() {
 	{
 		static const double every = uf::settings::get( "engine.debug.profile.every" ).as<double>( 0.0 ); // (once)
 		static double last = -1.0;
+		static ext::json::Built json; // (what was made before the last of these)
 		if ( every > 0.0 ) {
-			if ( last < 0.0 ) { uf::profile::command( "start" ); last = uf::time::current; }
+			if ( last < 0.0 ) { uf::profile::command( "start" ); last = uf::time::current; json = ext::json::built(); }
 			else if ( uf::time::current - last >= every ) {
 				last = uf::time::current;
 				UF_MSG_INFO( "profile (the last {} s):\n{}\n{}", every, uf::profile::command( "summary" ), uf::profile::command( "behaviors" ) );
@@ -877,6 +878,9 @@ void UF_API uf::tick() {
 				if ( ext::lua::enabled ) UF_MSG_INFO( "lua heap: {} KiB", ext::lua::state.memory_used() / 1024 );
 			#endif
 				if ( uf::renderer::backend ) UF_MSG_INFO( "renderer: {}", uf::renderer::describe() );
+				const auto now = ext::json::built();
+				UF_MSG_INFO( "json: {} allocations, {} parses", now.allocations - json.allocations, now.parses - json.parses );
+				json = now;
 				uf::profile::command( "reset" );
 			}
 		}

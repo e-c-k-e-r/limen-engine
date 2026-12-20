@@ -15,7 +15,7 @@ namespace impl {
 
 			auto nodeID = graph.nodes.size();			
 			auto& node = graph.nodes.emplace_back();
-			auto& metadata = node.metadata["dark"];
+			auto& metadata = uf::graph::saidOf( graph, node )["dark"];
 			metadata["metersPerUnit"] = impl::darkToMeters;
 
 			// bind name: its own, else its archetype's
@@ -69,7 +69,7 @@ namespace impl {
 			}
 
 			if ( parentNodeID != -1 ) {
-				node.metadata["debug"]["parent node transforms"] = false;
+				uf::graph::saidOf( graph, node )["debug"]["parent node transforms"] = false;
 
 				graph.nodes[parentNodeID].children.emplace_back(nodeID);
 			} else {
@@ -258,7 +258,7 @@ namespace impl {
 			PropertyPhysType physType;
 			// to-do: optimize this as it incurs ~1.5ms even with everything being marked as static
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.physType, physType ) && physType.type != impl::PropertyPhysType::NONE ) {
-				auto& physMeta = node.metadata["physics"];
+				auto& physMeta = uf::graph::saidOf( graph, node )["physics"];
 
 				if ( physType.type == impl::PropertyPhysType::OBB ) {
 					physMeta["type"] = "obb";
@@ -323,7 +323,7 @@ namespace impl {
 					if ( !(angVel == 0.f) ) physMeta["angularVelocity"] = uf::vector::encode(angVel);
 				}
 			} else if ( node.mesh != -1 && (isDoor || isFrobbable) ) {
-				auto& physMeta = node.metadata["physics"];
+				auto& physMeta = uf::graph::saidOf( graph, node )["physics"];
 				physMeta["type"] = "obb";
 				physMeta["mass"] = 0.0f;
 			}
@@ -401,8 +401,8 @@ namespace impl {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, graph.nodes[nodeID].name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
-					graph.metadata["renderer"]["skinned"] = true;
-					graph.metadata["renderer"]["shared skins"] = true;
+					uf::graph::saidOf( graph )["renderer"]["skinned"] = true;
+					uf::graph::saidOf( graph )["renderer"]["shared skins"] = true;
 				} else {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, graph.nodes[nodeID].name );
 				}
@@ -416,8 +416,8 @@ namespace impl {
 		uf::stl::unordered_map<int32_t, size_t> objectToNode;
 		for ( size_t i = 0; i < graph.nodes.size(); ++i ) {
 			auto& node = graph.nodes[i];
-			if ( node.metadata["dark"].isObject() && node.metadata["dark"]["id"].is<int>() ) {
-				int32_t objId = node.metadata["dark"]["id"].as<int32_t>();
+			if ( uf::graph::saidOf( graph, node )["dark"].isObject() && uf::graph::saidOf( graph, node )["dark"]["id"].is<int>() ) {
+				int32_t objId = uf::graph::saidOf( graph, node )["dark"]["id"].as<int32_t>();
 				objectToNode[objId] = i;
 			}
 		}
@@ -440,20 +440,20 @@ namespace impl {
 			// the game takes the link whose data is the player's number, 0, or else one with none; the data isn't read
 			if ( flavor == "PlayerFactory" && !hasStart ) {
 				hasStart = true;
-				srcNode.metadata["dark"]["startingPoint"] = srcNode.name;
+				uf::graph::saidOf( graph, srcNode )["dark"]["startingPoint"] = srcNode.name;
 				srcNode.name = "info_player_start";
 			}
 
 			if ( !objectToNode.count(link.destId) ) continue;
 
 			size_t destIdx  = objectToNode[link.destId];
-			auto& connection = srcNode.metadata["dark"]["connections"].emplace_back();
+			auto& connection = uf::graph::saidOf( graph, srcNode )["dark"]["connections"].emplace_back();
 
 			connection["flavor"] = flavor;
 			connection["target_node"] = graph.nodes[destIdx].name;
 			connection["target_id"] = link.destId;
 
-			auto& inConnection = graph.nodes[destIdx].metadata["dark"]["incoming_connections"].emplace_back();
+			auto& inConnection = uf::graph::saidOf( graph, graph.nodes[destIdx] )["dark"]["incoming_connections"].emplace_back();
 			inConnection["flavor"] = flavor;
 			inConnection["source_id"] = link.sourceId;
 

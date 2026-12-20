@@ -60,7 +60,7 @@ void ext::BrushBehavior::initialize( uf::Object& self ) {
 	in( "Enable", "it is drawn and solid", []( uf::Entity& e, const uf::io::Message& ) { ::set( e.as<uf::Object>(), true ); } );
 	in( "Disable", "it is not drawn, and not solid (unless it is always)", []( uf::Entity& e, const uf::io::Message& ) { ::set( e.as<uf::Object>(), false ); } );
 	in( "Toggle", "enabled if it is not, else disabled", []( uf::Entity& e, const uf::io::Message& ) { ::set( e.as<uf::Object>(), !e.getComponent<Metadata>().enabled ); } );
-	if ( !uf::description::said( self, "io.signals" ).empty() ) {
+	if ( uf::description::sets( self, "io.signals" ) ) {
 		in( "TurnOn", "as Enable", []( uf::Entity& e, const uf::io::Message& ) { ::set( e.as<uf::Object>(), true ); } );
 		in( "TurnOff", "as Disable", []( uf::Entity& e, const uf::io::Message& ) { ::set( e.as<uf::Object>(), false ); } );
 	}

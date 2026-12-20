@@ -170,7 +170,6 @@ void ext::opengl::initializeOverlay() {
 	renderMode.blitter.descriptor.subpass = 0;
 	renderMode.metadata.type = "single";
 	renderMode.metadata.name = "Gui";
-	renderMode.metadata.json["vr"] = true;
 	ext::opengl::addRenderMode( &renderMode, "Gui" );
 }
 void ext::opengl::destroyOverlay() {

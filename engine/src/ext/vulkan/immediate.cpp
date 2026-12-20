@@ -193,7 +193,7 @@ void ext::vulkan::initializeOverlay() {
 	renderMode.blitter.descriptor.subpass = 0;
 	renderMode.metadata.type = "single";
 	renderMode.metadata.name = "Gui";
-	renderMode.metadata.json["vr"] = true;
+	renderMode.metadata.vr = true;
 	ext::vulkan::addRenderMode( &renderMode, "Gui" );
 }
 void ext::vulkan::destroyOverlay() {

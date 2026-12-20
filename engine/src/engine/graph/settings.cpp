@@ -35,16 +35,30 @@ const uf::property::Table& pod::Graph::Settings::properties() {
 		UF_PROPERTY( shaders.depth, "shaders.depth.fragment", "shadow map fragment shader" ).was( "shaders.depth.fragmment" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.culling, "shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.skinning, "shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
-		UF_PROPERTY( animations.said.animation, "animations.animation", "animation played" ).effects( ANIMATE ),
-		UF_PROPERTY( animations.said.speed, "animations.speed", "playback speed" ).effects( ANIMATE ),
+		UF_PROPERTY( animations.configured.animation, "animations.animation", "animation played" ).effects( ANIMATE ),
+		UF_PROPERTY( animations.configured.speed, "animations.speed", "playback speed" ).effects( ANIMATE ),
 		UF_PROPERTY( ik, "ik", "IK chains: name, joints, pole, sole, limits" ).effects( RIG ),
 		UF_PROPERTY( springs, "springs", "spring bones: bone, axes, length, gravity, yaw, pitch, along, limits, base, colliders" ).effects( RIG ),
 		UF_PROPERTY( springChains, "springChains", "spring chains: name, bones, stiffness, drag, gravity, radius, colliders" ).effects( RIG ),
 		UF_PROPERTY( colliders, "colliders", "spring colliders: name, node, shape (sphere, capsule), offset, tail, radius, inside" ).effects( RIG ),
 		UF_PROPERTY( rules, "rig.rules", "foot contacts by animation: chain, type, start, peak, tail, end" ).effects( RIG ),
-		UF_PROPERTY( ground, "rig.ground", "feet on uneven ground: feet, probe, margin, rate, floor, align, lock, body" ).effects( RIG ),
-		UF_PROPERTY( ragdoll, "ragdoll", "ragdoll: bodies, constraints, hulls, animation, time, selfCollide, collide" ),
-		UF_PROPERTY( physics, "physics", "default physics of skinned meshes (ragdoll)" ),
+		UF_PROPERTY( ground.feet, "rig.ground.feet", "IK chains on the ground" ).effects( RIG ),
+		UF_PROPERTY( ground.probe, "rig.ground.probe", "ground probe height, metres" ).effects( RIG ),
+		UF_PROPERTY( ground.margin, "rig.ground.margin", "ground margin, metres" ).effects( RIG ),
+		UF_PROPERTY( ground.rate, "rig.ground.rate", "ground follow rate" ).effects( RIG ),
+		UF_PROPERTY( ground.floor, "rig.ground.floor", "floor height" ).effects( RIG ),
+		UF_PROPERTY( ground.align, "rig.ground.align", "feet align to the ground" ).effects( RIG ),
+		UF_PROPERTY( ground.lock, "rig.ground.lock", "feet lock where they land" ).effects( RIG ),
+		UF_PROPERTY( ground.body, "rig.ground.body", "body moved with the feet; none = theirs" ).effects( RIG ),
+		UF_PROPERTY( ragdoll.bodies, "ragdoll.bodies", "ragdoll bodies by joint: mass, damping, surface, hull" ),
+		UF_PROPERTY( ragdoll.constraints, "ragdoll.constraints", "ragdoll joint limits by child" ),
+		UF_PROPERTY( ragdoll.hulls, "ragdoll.hulls", "ragdoll bodies of their hulls" ),
+		UF_PROPERTY( ragdoll.animation, "ragdoll.animation", "animation a ragdoll starts in" ),
+		UF_PROPERTY( ragdoll.time, "ragdoll.time", "its time, seconds" ),
+		UF_PROPERTY( ragdoll.pose, "ragdoll.pose", "pose over it, degrees by joint" ),
+		UF_PROPERTY( ragdoll.selfCollide, "ragdoll.selfCollide", "bodies that collide: all, none, pairs" ),
+		UF_PROPERTY( ragdoll.collide, "ragdoll.collide", "colliding pairs" ),
+		UF_PROPERTY( physics.ragdoll, "physics.ragdoll", "skinned meshes are ragdolls" ),
 		UF_PROPERTY( debug.drawArmature, "debug.draw.armature", "draw bones" ).effects( WAKE ),
 		UF_PROPERTY( debug.simple, "debug.simple", "only the world keeps its mesh" ),
 		UF_PROPERTY( debug.still, "debug.static", "lights ignore the graph" ),
@@ -63,47 +77,55 @@ const uf::property::Table& pod::Graph::Settings::properties() {
 		UF_PROPERTY( grid.size, "grid.size", "cells along x, y, z (each a lightmap, draw, region); 0 = off" ),
 		UF_PROPERTY( key, "key", "storage name prefix" ),
 		UF_PROPERTY( player, "player", "player file at info_player_start; none = player.json or stock" ),
-		UF_PROPERTY( stream.said.enabled, "stream.enabled", "stream nearby meshes and images; auto = renderer's" ).among( ::toggles() ),
-		UF_PROPERTY( stream.said.textures, "stream.textures", "stream images" ),
-		UF_PROPERTY( stream.said.texturesPerReload, "stream.textures per reload", "images read per reload; 0 = all" ).min( 0 ),
-		UF_PROPERTY( stream.said.detail, "stream.detail", "read far-only images at half size" ),
-		UF_PROPERTY( stream.said.detailPerReload, "stream.detail per reload", "images resized per reload" ).min( 0 ),
-		UF_PROPERTY( stream.said.animations, "stream.animations", "stream animations as played" ),
-		UF_PROPERTY( stream.said.radius, "stream.radius", "stream radius, metres; 0 = off" ).min( 0 ),
-		UF_PROPERTY( stream.said.every, "stream.every", "stream check interval, seconds" ).min( 0 ),
+		UF_PROPERTY( ownStorage, "storage.own", "keeps its own storage (not the scene's)" ),
+		UF_PROPERTY( stream.configured.enabled, "stream.enabled", "stream nearby meshes and images; auto = renderer's" ).among( ::toggles() ),
+		UF_PROPERTY( stream.configured.textures, "stream.textures", "stream images" ),
+		UF_PROPERTY( stream.configured.texturesPerReload, "stream.textures per reload", "images read per reload; 0 = all" ).min( 0 ),
+		UF_PROPERTY( stream.configured.detail, "stream.detail", "read far-only images at half size" ),
+		UF_PROPERTY( stream.configured.detailPerReload, "stream.detail per reload", "images resized per reload" ).min( 0 ),
+		UF_PROPERTY( stream.configured.animations, "stream.animations", "stream animations as played" ),
+		UF_PROPERTY( stream.configured.radius, "stream.radius", "stream radius, metres; 0 = off" ).min( 0 ),
+		UF_PROPERTY( stream.configured.every, "stream.every", "stream check interval, seconds" ).min( 0 ),
 	} );
 	return table;
 }
 
+uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const pod::Graph& graph ) {
+	uf::stl::vector<const uf::description::Description*> out;
+	if ( graph.imported ) out.emplace_back( graph.imported.get() );
+	for ( const auto& layer : graph.layers ) if ( layer ) out.emplace_back( layer.get() );
+	return out;
+}
+const uf::property::Table& uf::graph::settingsTable() { static const auto table = uf::property::prefixed( pod::Graph::Settings::properties(), "graph", "graph" ); return table; }
+const uf::property::Table& uf::graph::importerTable() { static const auto table = uf::property::prefixed( pod::Graph::Importer::properties(), "graph", "importer" ); return table; }
+const uf::property::Table& uf::graph::exporterTable() { static const auto table = uf::property::prefixed( uf::graph::Exporter::ofGraph(), "graph", "exporter" ); return table; }
+
 void uf::graph::loadSettings( pod::Graph& graph ) {
 	auto& settings = graph.settings;
 	const auto& table = pod::Graph::Settings::properties();
-	for ( const auto& property : table.properties ) uf::property::set( table, &settings, property.name, ext::json::null() ); // (what it does not say: its default)
-	uf::property::load( table, &settings, graph.metadata );
-	// (a grid of one number: as many cells along each)
-	if ( graph.metadata.contains( "grid" ) && ext::json::isObject( graph.metadata["grid"] ) && graph.metadata["grid"].contains( "size" ) && graph.metadata["grid"]["size"].is<size_t>() ) {
-		const uint32_t d = graph.metadata["grid"]["size"].as<uint32_t>( 0 );
-		settings.grid.size = { d, d, d };
-	}
-	settings.root = graph.metadata.contains( "root" ) && graph.metadata["root"].is<uf::stl::string>() ? graph.metadata["root"].as<uf::stl::string>() : uf::stl::string();
-	settings.placed = graph.metadata.contains( "placed" ) && graph.metadata["placed"].is<uf::stl::string>() ? graph.metadata["placed"].as<uf::stl::string>() : uf::stl::string();
+	uf::property::copy( table, &settings, table.defaults ); // (what it does not say: its default)
+	uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &settings );
 	settings.baking.active = false; // (until it is processed: what it has may say otherwise, uf::graph::process)
 	settings.lights.lightmapped = false;
 	graph.rig.stale = true;
 }
-void uf::graph::saveSettings( const pod::Graph& graph, ext::json::Value& into, const ext::json::Value& from ) {
+void uf::graph::saveSettings( const pod::Graph& graph, ext::json::Value& into ) {
 	const auto& table = pod::Graph::Settings::properties();
 	pod::Graph::Settings said;
-	uf::property::load( table, &said, from );
+	uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &said );
 	uf::property::saveChanges( table, &graph.settings, &said, into );
 }
-ext::json::Value uf::graph::descriptionOf( uf::Object& entity ) {
-	ext::json::Value out = ext::json::object();
-	if ( const auto* made = uf::description::madeOf( entity ) ) out = uf::description::under( made->layers(), "graph" );
+uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::descriptionOf( uf::Object& entity ) {
+	uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
+	if ( const auto* made = uf::description::originOf( entity ) ) out = made->shared();
 	if ( entity.hasComponent<pod::Graph>() ) {
 		const auto& graph = entity.getComponent<pod::Graph>();
-		uf::graph::saveSettings( graph, out, graph.metadata );
-		if ( graph.made.nav.baked && !graph.made.nav.mesh.empty() ) out["nav"]["mesh"] = graph.made.nav.mesh; // (what its import does not make: kept by its export)
+		const auto& table = uf::graph::settingsTable();
+		pod::Graph::Settings said;
+		uf::description::load( uf::graph::layersOf( graph ), table, &said );
+		uf::description::Builder changed;
+		for ( const auto& property : table.properties ) if ( !property.codec->equal( property.in( &graph.settings ), property.in( &said ) ) ) changed.set( property.name, *property.codec, property.in( &graph.settings ) );
+		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
 	}
 	return out;
 }
@@ -138,18 +160,6 @@ const uf::property::Table& uf::graph::Exporter::ofGraph() {
 		return t;
 	}();
 	return table;
-}
-uf::graph::Exporter uf::graph::exporterOf( const ext::json::Value& description ) {
-	uf::graph::Exporter exporter;
-	if ( !ext::json::isObject( description ) || !description.contains( "exporter" ) || !ext::json::isObject( description["exporter"] ) ) return exporter;
-	const auto& said = description["exporter"];
-	if ( said.contains( "compression" ) && said["compression"].is<bool>() ) {
-		ext::json::Value upgraded; upgraded["exporter"] = said; // (a compression of true or false: the engine's, or none)
-		upgraded["exporter"]["compression"] = said["compression"].as<bool>() ? "auto" : "none";
-		uf::property::load( uf::graph::Exporter::ofGraph(), &exporter, upgraded );
-	} else uf::property::load( uf::graph::Exporter::ofGraph(), &exporter, description );
-	if ( said.contains( "given" ) ) exporter.given = said["given"];
-	return exporter;
 }
 const uf::property::Table& pod::Graph::Importer::properties() {
 	using Self = pod::Graph::Importer;
@@ -193,10 +203,9 @@ const uf::property::Table& pod::Graph::Importer::properties() {
 		UF_PROPERTY( print.animations, "debug.print.animations", "print animations" ),
 		UF_PROPERTY( print.lights, "debug.print.lights", "print lights" ),
 		UF_PROPERTY( parented, "debug.parent node transforms", "apply parent node transforms to meshes" ),
-		UF_PROPERTY( parts.materials, "materials", "material overrides by ID" ),
-		UF_PROPERTY( parts.meshes, "meshes", "mesh overrides by ID (unwrap, optimize, lightmap scale, grid)" ),
-		UF_PROPERTY( parts.images, "images", "image overrides by ID (filter)" ),
-		UF_PROPERTY( parts.tags, "tags", "legacy, by name; read as deltas by ID" ),
+		UF_PROPERTY( parts.materials, "materials", "material overrides by place" ),
+		UF_PROPERTY( parts.meshes, "meshes", "mesh overrides by place (unwrap, optimize, lightmap scale, grid)" ),
+		UF_PROPERTY( parts.images, "images", "image overrides by place (filter)" ),
 		UF_PROPERTY( valve.lod, "valve.lod", "model LOD" ),
 		UF_PROPERTY( valve.scale, "valve.scale", "model scale; unset = the game's" ),
 		UF_PROPERTY( valve.body, "valve.body", "model body group" ),
@@ -208,20 +217,4 @@ const uf::property::Table& pod::Graph::Importer::properties() {
 		UF_PROPERTY( dark.idle, "dark.creatures.idle", "creatures stand in their idle pose" ),
 	} );
 	return table;
-}
-pod::Graph::Importer uf::graph::importerOf( const ext::json::Value& description ) {
-	pod::Graph::Importer importer;
-	if ( !ext::json::isObject( description ) ) return importer;
-	uf::property::load( pod::Graph::Importer::properties(), &importer, description );
-	// what may be said more than one way, as the table holds it: an `exporter.optimize` of how (an object) is on; a page's size as the baker's [ width, height ];
-	// `valve.animations` as a name or a list of them (its sequences)
-	static const ext::json::Value none;
-	const auto at = []( const ext::json::Value& json, const char* key ) -> const ext::json::Value& { return ext::json::isObject( json ) && json.contains( key ) ? json[key] : none; };
-	const auto& optimize = at( at( description, "exporter" ), "optimize" );
-	if ( ext::json::isObject( optimize ) && !optimize.contains( "enabled" ) ) importer.optimize.enabled = true;
-	if ( const auto& resolution = at( at( description, "baking" ), "resolution" ); ext::json::isArray( resolution ) && !resolution.empty() ) importer.page = resolution[0].as<uint32_t>( 0 );
-	const auto& animations = at( at( description, "valve" ), "animations" );
-	if ( animations.is<uf::stl::string>() ) importer.valve.sequences = { animations.as<uf::stl::string>() };
-	else if ( ext::json::isArray( animations ) ) ext::json::forEach( animations, [&]( const ext::json::Value& name ) { if ( name.is<uf::stl::string>() ) importer.valve.sequences.emplace_back( name.as<uf::stl::string>() ); } );
-	return importer;
 }

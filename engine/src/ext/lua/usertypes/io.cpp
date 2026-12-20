@@ -70,12 +70,12 @@ namespace {
 		if ( !message.from.empty() ) setString( L, "from", message.from );
 		if ( !message.relation.empty() ) setString( L, "relation", message.relation );
 	}
-	// a link as a script reads it: { relation, target, data = { input, parameter, delay, times, what else its relation says } }
+	// { relation, target, data = { input, parameter, delay, times } }
 	void pushLink( lua_State* L, const uf::io::Link& link ) {
 		lua_createtable( L, 0, 5 );
 		setString( L, "relation", link.relation );
 		setString( L, "target", link.target );
-		if ( link.data.is_object() ) sol::stack::push( L, ext::lua::fromJson( link.data ) ); else lua_createtable( L, 0, 4 );
+		lua_createtable( L, 0, 4 );
 		if ( !link.input.empty() ) setString( L, "input", link.input );
 		if ( !link.parameter.empty() ) setString( L, "parameter", link.parameter );
 		lua_pushnumber( L, link.delay ); lua_setfield( L, -2, "delay" );

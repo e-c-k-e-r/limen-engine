@@ -70,7 +70,7 @@ namespace {
 	template<typename T> void pushAt( lua_State* L, const void* at, bool optional ) {
 		if ( !optional ) { pushOf( L, *(const T*) at ); return; }
 		const auto& o = *(const uf::property::Optional<T>*) at;
-		if ( o.said ) pushOf( L, o.value ); else lua_pushnil( L );
+		if ( o.set ) pushOf( L, o.value ); else lua_pushnil( L );
 	}
 	void pushValue( lua_State* L, const uf::property::Declared& declared, size_t i, const void* object ) {
 		const auto& property = declared.table.properties[i];

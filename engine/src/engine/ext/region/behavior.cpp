@@ -134,7 +134,7 @@ void ext::RegionBehavior::tick( uf::Object& self ) {
 
 	// controller moved cells, look again
 	const auto cell = gridOf( metadata ).cellOf( viewpointOf( self ).position );
-	if ( cell != metadata.last.controllerCell || metadata.last.pending || metadata.streamer.held().empty() ) ::update( self );
+	if ( cell != metadata.last.controllerCell || metadata.last.pending || metadata.streamer.active().empty() ) ::update( self );
 }
 void ext::RegionBehavior::render( uf::Object& self ){}
 void ext::RegionBehavior::destroy( uf::Object& self ){

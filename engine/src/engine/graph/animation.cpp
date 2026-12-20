@@ -528,20 +528,20 @@ namespace {
 	}
 
 	// meshes of the hulls a ragdoll is made of, kept for the program's life
-	uf::Mesh* hullMesh( const uf::stl::string& key, ext::json::Value& hull, const pod::Vector3f& center ) {
+	uf::Mesh* hullMesh( const uf::stl::string& key, const pod::rig::Hull& hull, const pod::Vector3f& center ) {
 		static std::deque<uf::Mesh> meshes;
 		static uf::stl::unordered_map<uf::stl::string, uf::Mesh*> found;
 		auto it = found.find( key );
 		if ( it != found.end() ) return it->second;
 
 		uf::stl::vector<pod::Vertex_3F2F> vertices;
-		const size_t count = hull["points"].size() / 3;
+		const size_t count = hull.points.size() / 3;
 		for ( size_t i = 0; i < count; ++i ) {
-			pod::Vector3f p = { hull["points"][i * 3 + 0].as<float>(), hull["points"][i * 3 + 1].as<float>(), hull["points"][i * 3 + 2].as<float>() };
+			pod::Vector3f p = { hull.points[i * 3 + 0], hull.points[i * 3 + 1], hull.points[i * 3 + 2] };
 			vertices.emplace_back( pod::Vertex_3F2F{ p - center, pod::Vector2f{} } );
 		}
 		uf::stl::vector<uint16_t> indices;
-		for ( size_t i = 0; i < hull["indices"].size(); ++i ) indices.emplace_back( (uint16_t) hull["indices"][i].as<uint32_t>() );
+		for ( const auto index : hull.indices ) indices.emplace_back( (uint16_t) index );
 		if ( vertices.size() < 4 || vertices.size() > 65535 || indices.size() < 12 ) return found[key] = NULL;
 
 		auto& mesh = meshes.emplace_back();
@@ -559,7 +559,7 @@ namespace {
 		uf::stl::vector<int32_t> parent;
 		uf::stl::vector<pod::Vector3f> origin;
 	};
-	Rig makeRig( const pod::Graph& graph, const pod::Skin& skin, ext::json::Value described ) {
+	Rig makeRig( const pod::Graph& graph, const pod::Skin& skin, const pod::rig::Ragdoll& described ) {
 		Rig rig;
 		const size_t count = skin.joints.size();
 
@@ -567,10 +567,9 @@ namespace {
 		for ( size_t i = 0; i < count; ++i ) if ( 0 <= skin.joints[i] && skin.joints[i] < (int32_t) graph.nodes.size() ) jointOf[skin.joints[i]] = (int32_t) i;
 
 		rig.hasBody.assign( count, true );
-		ext::json::Value bodies = described["bodies"]; // a copy: forEach wants one it may change
-		if ( ext::json::isArray( bodies ) && bodies.size() > 0 ) {
+		if ( !described.bodies.empty() ) {
 			uf::stl::unordered_set<uf::stl::string> named;
-			ext::json::forEach( bodies, [&]( ext::json::Value& body ){ named.insert( body["name"].as<uf::stl::string>("") ); });
+			for ( const auto& body : described.bodies ) named.insert( body.name );
 			size_t found = 0;
 			for ( size_t i = 0; i < count; ++i ) {
 				rig.hasBody[i] = named.count( graph.nodes[skin.joints[i]].name ) > 0;
@@ -695,39 +694,31 @@ void uf::graph::rigRagdoll( pod::Graph& graph, pod::Node& node ) {
 	auto& name = graph.skins[node.skin];
 	auto& skin = storage.skins[name];
 
-	ext::json::Value described = graph.settings.ragdoll; // (a copy: what is read of it that it does not say is made in this)
+	const auto& described = graph.settings.ragdoll;
 	auto rig = ::makeRig( graph, skin, described );
 	auto shapes = ::limbShapes( graph, node, rig );
 
 	// what the model says about each body and joint, by the joint's name (the child's for a joint between two)
-	struct Said { float mass = 0.0f, damping = -1.0f, rotdamping = -1.0f; uf::stl::string surfaceprop; ext::json::Value hull; };
-	uf::stl::unordered_map<uf::stl::string, Said> said;
+	uf::stl::unordered_map<uf::stl::string, const pod::rig::Body*> said;
 	uf::stl::unordered_map<uf::stl::string, pod::Vector<float, 6>> limits;
-	if ( ext::json::isArray( described["bodies"] ) ) ext::json::forEach( described["bodies"], [&]( ext::json::Value& body ){
-		auto& s = said[body["name"].as<uf::stl::string>("")];
-		s.mass = body["mass"].as<float>( 0.0f );
-		s.damping = body["damping"].as<float>( -1.0f );
-		s.rotdamping = body["rotdamping"].as<float>( -1.0f );
-		s.surfaceprop = body["surfaceprop"].as<uf::stl::string>( "" );
-		s.hull = body["hull"];
-	});
-	const bool hulls = described["hulls"].as<bool>( true );
-	if ( ext::json::isArray( described["constraints"] ) ) ext::json::forEach( described["constraints"], [&]( ext::json::Value& constraint ){
-		auto& l = limits[constraint["child"].as<uf::stl::string>("")];
-		for ( auto k = 0; k < 6; ++k ) l[k] = constraint["limits"][k].as<float>( 0.0f );
-	});
+	for ( const auto& body : described.bodies ) said[body.name] = &body;
+	const bool hulls = described.hulls;
+	for ( const auto& constraint : described.constraints ) {
+		auto& l = limits[constraint.child];
+		for ( auto k = 0; k < 6; ++k ) l[k] = constraint.limits[k];
+	}
 
 	UF_MSG_DEBUG_IN( Asset, "Ragdoll: {} joints, {} with a body ({} bodies and {} limits described)", skin.joints.size(), std::count( rig.hasBody.begin(), rig.hasBody.end(), true ), said.size(), limits.size() );
 
 	// starting pose can be a frame of one of the graph's animations
-	if ( described["animation"].is<uf::stl::string>() ) {
+	if ( !described.animation.empty() ) {
 		uf::stl::string key = graph.settings.key;
 		if ( key != "" ) key += ":";
-		auto found = storage.animations.map.find( key + described["animation"].as<uf::stl::string>() );
+		auto found = storage.animations.map.find( key + described.animation );
 		if ( found == storage.animations.map.end() ) {
-			UF_MSG_WARNING( "The ragdoll's start animation is not one of the graph's: {}", described["animation"].as<uf::stl::string>() );
+			UF_MSG_WARNING( "The ragdoll's start animation is not one of the graph's: {}", described.animation );
 		} else {
-			const float time = described["time"].as<float>( 0.0f );
+			const float time = described.time;
 			size_t placed = 0;
 			for ( auto& channel : found->second.channels ) {
 				auto& sampler = found->second.samplers[channel.sampler];
@@ -749,12 +740,12 @@ void uf::graph::rigRagdoll( pod::Graph& graph, pod::Node& node ) {
 		}
 	}
 
-	if ( ext::json::isObject( described["pose"] ) ) ext::json::forEach( described["pose"], [&]( const uf::stl::string& jointName, ext::json::Value& angles ) {
+	for ( const auto& [ jointName, angles ] : described.pose ) {
 		for ( auto i = 0; i < skin.joints.size(); ++i ) {
 			auto& jointNode = graph.nodes[skin.joints[i]];
 			if ( jointNode.name != jointName || !jointNode.entity ) continue;
 			const float rad = (float) M_PI / 180.0f;
-			const pod::Vector3f said = uf::vector::decode( angles, pod::Vector3f{} ) * rad;
+			const pod::Vector3f said = angles * rad;
 			pod::Vector3f turn = { said.y, -said.z, -said.x };
 			float angle = uf::vector::norm( turn );
 			if ( angle < 1.0e-6f ) break;
@@ -762,7 +753,7 @@ void uf::graph::rigRagdoll( pod::Graph& graph, pod::Node& node ) {
 			transform.orientation = uf::quaternion::normalize( uf::quaternion::multiply( transform.orientation, uf::quaternion::axisAngle( turn / angle, angle ) ) );
 			break;
 		}
-	});
+	}
 
 	// one body per joint that has one: a capsule for the limb it moves
 	// the first bone has one too, a Source pelvis is the root where a glTF's joints hang from an armature node
@@ -774,7 +765,9 @@ void uf::graph::rigRagdoll( pod::Graph& graph, pod::Node& node ) {
 		if ( !rig.hasBody[i] || !jointNode.entity ) continue;
 		auto& entity = *jointNode.entity;
 		auto& shape = shapes[i];
-		auto& says = said[jointNode.name];
+		static const pod::rig::Body none;
+		const auto known = said.find( jointNode.name );
+		const auto& says = known != said.end() ? *known->second : none;
 
 		float length = uf::vector::distance( shape.start, shape.end );
 		float radius = shape.radius;
@@ -790,8 +783,8 @@ void uf::graph::rigRagdoll( pod::Graph& graph, pod::Node& node ) {
 		// the file's own shape for it, its points are about the solid's centre of mass, which is where the body is
 		uf::Mesh* hull = NULL;
 		pod::Vector3f hullCenter = {};
-		if ( hulls && shape.skinned && ext::json::isObject( says.hull ) && ext::json::isArray( says.hull["points"] ) ) {
-			hullCenter = uf::vector::decode( says.hull["center"], pod::Vector3f{} );
+		if ( hulls && shape.skinned && !says.hull.points.empty() ) {
+			hullCenter = says.hull.center;
 			hull = ::hullMesh( graph.name + "|" + graph.settings.key + "|" + jointNode.name, says.hull, hullCenter );
 			if ( hull ) offset = hullCenter;
 		}
@@ -857,19 +850,19 @@ void uf::graph::rigRagdoll( pod::Graph& graph, pod::Node& node ) {
 		const bool grouped = count <= 64;
 		// vphysics rule: without rules every limb collides but the ones it's joined to, with rules only the named pairs
 		// a model with none (glTF) has fitted limbs overlapping at bends
-		const uf::stl::string collideMode = described["selfCollide"].as<uf::stl::string>( ext::json::isArray( described["collide"] ) && described["collide"].size() > 0 ? "pairs" : "none" );
+		const uf::stl::string collideMode = !described.selfCollide.empty() ? described.selfCollide : !described.collide.empty() ? "pairs" : "none";
 		uf::stl::vector<uint64_t> ignores( skin.joints.size(), collideMode == "all" ? 0ull : ~0ull );
-		if ( collideMode == "pairs" && ext::json::isArray( described["collide"] ) ) ext::json::forEach( described["collide"], [&]( ext::json::Value& pair ){
+		if ( collideMode == "pairs" ) for ( const auto& [ first, second ] : described.collide ) {
 			int32_t a = -1, b = -1;
 			for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 				auto& jointName = graph.nodes[skin.joints[i]].name;
-				if ( jointName == pair[0].as<uf::stl::string>( "" ) ) a = (int32_t) i;
-				if ( jointName == pair[1].as<uf::stl::string>( "" ) ) b = (int32_t) i;
+				if ( jointName == first ) a = (int32_t) i;
+				if ( jointName == second ) b = (int32_t) i;
 			}
-			if ( a < 0 || b < 0 || index[a] < 0 || index[b] < 0 ) return;
+			if ( a < 0 || b < 0 || index[a] < 0 || index[b] < 0 ) continue;
 			ignores[a] &= ~( 1ull << index[b] );
 			ignores[b] &= ~( 1ull << index[a] );
-		});
+		}
 		++groups;
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 			if ( !bodies[i] ) continue;

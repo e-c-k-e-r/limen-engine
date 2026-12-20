@@ -648,8 +648,7 @@ uf::renderer::ViewId ext::vulkan::createView( const uf::renderer::ViewDesc& desc
 	renderMode.blitter.descriptor.subpass = 0;
 	renderMode.scale = ::scaled( desc.scale );
 	renderMode.metadata.eyes = desc.eyes;
-	// the scene's post passes (with the renderer's: see DeferredRenderMode::Post)
-	if ( !desc.post.is_null() ) renderMode.metadata.json["post"] = desc.post;
+	renderMode.viewPosts = desc.post;
 	UF_MSG_DEBUG_IN(Render, "Geometry render scale: {:.3f}", renderMode.scale);
 #if UF_USE_OPENVR
 	if ( ext::openvr::enabled ) renderMode.metadata.eyes = 2;
@@ -695,13 +694,13 @@ void ext::vulkan::setSky( uf::renderer::ViewId id, uf::renderer::TextureId sky )
 	if ( !view ) return;
 	view->sky = sky;
 }
-bool ext::vulkan::setPost( uf::renderer::ViewId id, const uf::stl::string& pass, bool enabled, const ext::json::Value& values ) {
+bool ext::vulkan::setPost( uf::renderer::ViewId id, const uf::stl::string& pass, bool enabled, const uf::renderer::PostParams& values ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return false;
 	const auto* post = view->mode->post( pass );
 	if ( !post || !post->usable ) return false;
-	ext::json::forEach( values, [&]( const uf::stl::string& key, const ext::json::Value& value ) { view->mode->postSet( pass, key, value ); } );
+	for ( const auto& [ key, value ] : values ) view->mode->postSet( pass, key, value );
 	view->mode->postEnable( pass, enabled );
 	return true;
 }

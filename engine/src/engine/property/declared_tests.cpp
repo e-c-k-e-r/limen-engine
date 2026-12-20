@@ -48,10 +48,10 @@ TEST(PropertyDeclared_ItsValuesAreItsTypesInSlotsAndASetIsChecked, {
 	EXPECT_FALSE( uf::property::set( table, object, "door.kind", json( "\"train\"" ) ).empty() );
 	EXPECT_EQ( uf::property::set( table, object, "door.axis", json( "[ 0, 1, 0 ]" ) ), uf::stl::string( "" ) );
 	const auto& axis = *(const uf::property::Optional<pod::Vector3f>*) table.find( "door.axis" )->in( object );
-	EXPECT_TRUE( axis.said ); EXPECT_FLOAT_EQ( axis.value.y, 1.0f );
+	EXPECT_TRUE( axis.set ); EXPECT_FLOAT_EQ( axis.value.y, 1.0f );
 	EXPECT_FALSE( uf::property::isDefault( table, object, *table.find( "door.axis" ) ) );
 	EXPECT_EQ( uf::property::set( table, object, "door.axis", ext::json::Value() ), uf::stl::string( "" ) ); // (null: its default, nothing)
-	EXPECT_FALSE( axis.said );
+	EXPECT_FALSE( axis.set );
 	EXPECT_EQ( uf::property::set( table, object, "door.kind", json( "\"model\"" ) ), uf::stl::string( "" ) );
 	EXPECT_EQ( uf::property::set( table, object, "door.speed", json( "5" ) ), uf::stl::string( "" ) );
 	EXPECT_EQ( uf::property::set( table, object, "valve.noise1", json( "\"doors/x.wav\"" ) ), uf::stl::string( "" ) ); // (by a name it was)

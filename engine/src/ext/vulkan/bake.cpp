@@ -143,8 +143,8 @@ uf::renderer::BakeId ext::vulkan::bake( uf::renderer::SceneId scene, const uf::r
 	mode->metadata.type = "depth";
 	mode->metadata.pipeline = "baking";
 	mode->metadata.samples = 1;
-	mode->metadata.json["descriptor"]["cull mode"] = "none";
-	mode->metadata.json["descriptor"]["conservative"] = true; // (a texel a face touches is that face's, lit at its nearest point: its chart's edge texels are its own)
+	mode->metadata.descriptor.cull = ext::vulkan::enums::CullMode::NONE;
+	mode->metadata.descriptor.conservative = true; // a texel a face touches is that face's: a chart's edge texels are its own
 	mode->width = desc.size.x;
 	mode->height = desc.size.y;
 	mode->blitter.process = false;

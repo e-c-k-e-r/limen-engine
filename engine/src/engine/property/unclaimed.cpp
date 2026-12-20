@@ -5,7 +5,6 @@
 #include <uf/engine/settings/settings.h>
 #include <uf/engine/entity/entity.h>
 #include <uf/engine/scene/scene.h>
-#include <uf/utils/serialize/serializer.h>
 #include <uf/utils/memory/map.h>
 #include <uf/utils/memory/unordered_set.h>
 #include <uf/utils/singletons/pre_main.h>
@@ -18,12 +17,12 @@ namespace {
 	// engine.debug.properties
 	struct Settings {
 		bool unclaimed = false;
-		bool heap = false;
+		bool json = false;
 		static const uf::property::Table& properties() {
 			using Self = Settings;
 			static const auto table = uf::property::table<Self>( "properties", {
 				UF_PROPERTY( unclaimed, "unclaimed", "log unclaimed description keys on start (dev)" ),
-				UF_PROPERTY( heap, "heap", "log description JSON size on start" ),
+				UF_PROPERTY( json, "json", "log JSON made as a scene loads" ),
 			} );
 			return table;
 		}
@@ -32,42 +31,10 @@ namespace {
 
 }
 
-uf::property::JsonHeap& uf::property::JsonHeap::operator+=( const JsonHeap& o ) {
-	objects += o.objects; members += o.members; arrays += o.arrays; elements += o.elements; strings += o.strings;
-	heapStrings += o.heapStrings; characters += o.characters; bytes += o.bytes; allocations += o.allocations;
-	return *this;
-}
 namespace {
-	// a string's own room: what it holds without the heap (libstdc++'s, 15 characters)
-	constexpr size_t SMALL = 15;
-	void heapOf( const ext::json::base_value& value, uf::property::JsonHeap& heap ) {
-		using Base = ext::json::base_value;
-		const auto past = [&]( size_t length ) { if ( length > SMALL ) { ++heap.heapStrings; heap.characters += length + 1; heap.bytes += length + 1; ++heap.allocations; } };
-		if ( value.is_object() ) {
-			const auto& object = value.get_ref<const Base::object_t&>();
-			++heap.objects; heap.bytes += sizeof( Base::object_t ); ++heap.allocations;
-			for ( const auto& [ key, member ] : object ) {
-				++heap.members; heap.bytes += sizeof( Base::object_t::value_type ) + 4 * sizeof( void* ); ++heap.allocations; // (a tree's node: three links and its colour)
-				past( key.size() );
-				heapOf( member, heap );
-			}
-		} else if ( value.is_array() ) {
-			const auto& array = value.get_ref<const Base::array_t&>();
-			++heap.arrays; heap.bytes += sizeof( Base::array_t ); ++heap.allocations;
-			heap.elements += array.size();
-			if ( array.capacity() ) { heap.bytes += array.capacity() * sizeof( Base ); ++heap.allocations; }
-			for ( const auto& element : array ) heapOf( element, heap );
-		} else if ( value.is_string() ) {
-			++heap.strings; heap.bytes += sizeof( Base::string_t ); ++heap.allocations;
-			past( value.get_ref<const Base::string_t&>().size() );
-		}
-	}
+	ext::json::Built since; // (as the scene that starts next began loading)
 }
-uf::property::JsonHeap uf::property::jsonHeapOf( uf::Entity& entity ) {
-	JsonHeap heap;
-	if ( entity.hasComponent<uf::Serializer>() ) ::heapOf( (const ext::json::base_value&) entity.getComponent<uf::Serializer>(), heap );
-	return heap;
-}
+void uf::property::loading() { ::since = ext::json::built(); }
 
 namespace {
 	uf::stl::vector<uf::property::Unclaimed>& kept() { static uf::stl::vector<uf::property::Unclaimed> list; return list; }
@@ -83,7 +50,6 @@ uf::property::Unclaimed uf::property::unclaimedIn( uf::Entity& scene ) {
 	const auto look = [&]( uf::Entity* entity ) {
 		if ( !entity ) return;
 		++out.entities;
-		if ( entity->hasComponent<uf::Serializer>() ) { ++out.described; out.json += uf::property::jsonHeapOf( *entity ); }
 	};
 	look( &scene );
 	scene.process( look );
@@ -101,9 +67,7 @@ void uf::property::reportUnclaimed( uf::Entity& scene ) {
 #if UF_DEV_ENV
 	auto report = uf::property::unclaimedIn( scene );
 	if ( ::settings.unclaimed ) {
-		const auto& json = report.json;
-		uf::stl::string text = FMT_FORMAT( "Unclaimed keys in {}: its {} entities' descriptions say {} keys nothing claims; {} hold JSON: {} bytes in {} allocations ({} objects of {} members, {} arrays of {} elements, {} strings, {} strings past their own room of {} bytes)",
-			report.scene, report.entities, report.keys.size(), report.described, json.bytes, json.allocations, json.objects, json.members, json.arrays, json.elements, json.strings, json.heapStrings, json.characters );
+		uf::stl::string text = FMT_FORMAT( "Unclaimed keys in {}: its {} entities' descriptions say {} keys nothing claims", report.scene, report.entities, report.keys.size() );
 		uf::stl::vector<std::pair<uf::stl::string, Unclaimed::Seen>> sorted( report.keys.begin(), report.keys.end() );
 		std::stable_sort( sorted.begin(), sorted.end(), []( const auto& a, const auto& b ) { return a.second.count > b.second.count; } );
 		for ( const auto& [ key, seen ] : sorted ) text += FMT_FORMAT( "\n\t{} ({}: {})", key, seen.count, seen.example );
@@ -112,19 +76,8 @@ void uf::property::reportUnclaimed( uf::Entity& scene ) {
 	::kept().emplace_back( std::move( report ) );
 #endif
 	// (any build)
-	if ( ::settings.heap ) {
-		size_t entities = 0, described = 0;
-		JsonHeap json;
-		const auto look = [&]( uf::Entity* entity ) {
-			if ( !entity ) return;
-			++entities;
-			if ( !entity->hasComponent<uf::Serializer>() ) return;
-			++described;
-			json += uf::property::jsonHeapOf( *entity );
-		};
-		look( &scene );
-		scene.process( look );
-		UF_MSG_INFO( "JSON of {}'s entities: {} of {} hold {} bytes in {} allocations ({} objects of {} members, {} arrays of {} elements, {} strings, {} strings past their own room of {} bytes)",
-			::nameOf( scene ), described, entities, json.bytes, json.allocations, json.objects, json.members, json.arrays, json.elements, json.strings, json.heapStrings, json.characters );
+	if ( ::settings.json ) {
+		const auto now = ext::json::built();
+		UF_MSG_INFO( "JSON made as {} loaded: {} allocations, {} parses", ::nameOf( scene ), now.allocations - ::since.allocations, now.parses - ::since.parses );
 	}
 }

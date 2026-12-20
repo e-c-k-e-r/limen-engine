@@ -278,7 +278,7 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
 })
 
-// a pack's manifest is its struct: bytes in a pack, JSON in a folder, read back as it was; an older JSON's (a square's size as one number, slots by name) read too
+// a manifest is bytes in a pack and JSON in a folder, read back the same
 TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
 	uf::pack::Manifest manifest;
 	manifest.name = "office"; manifest.kind = "scene"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
@@ -298,9 +298,6 @@ TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
 	uf::io::write( folder + "/pack.json", text.data(), text.size() );
 	uf::pack::Manifest unpacked;
 	EXPECT_TRUE( uf::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" && unpacked.size.y == 3 );
-	const uf::stl::string older = R"({ "root": "material.bin", "kind": "material", "size": 2, "slots": { "albedo": { "dtex": "ARGB4444" } } })";
-	uf::io::write( folder + "/pack.json", older.data(), older.size() );
-	EXPECT_TRUE( uf::pack::manifestOf( folder, unpacked ) && unpacked.size.x == 2 && unpacked.size.y == 2 && unpacked.dtex.size() == 1 && unpacked.dtex[0] == "albedo:ARGB4444" );
 	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
 })
 // a pack unpacks into the folder it was (its descriptions and manifest as JSON, what is beside a description said from there), and that folder packs

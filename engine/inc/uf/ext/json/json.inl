@@ -46,6 +46,7 @@ ext::json::Value& ext::json::decode( ext::json::Value& json, const T& input, con
 		json = nlohmann::json::from_ ## ENC(input, strict, exceptions);\
 	}
 
+	ext::json::parsed();
 	constexpr bool comments = true;
 	constexpr bool strict = true;
 	// (without exceptions, one thrown is an abort: what is not what its encoding says is a discarded value instead, said below)

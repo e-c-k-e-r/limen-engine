@@ -24,7 +24,7 @@ namespace uf {
 			uint8_t kind = NONE;
 			uint32_t value = 0;
 
-			bool said() const { return kind != NONE; }
+			bool valid() const { return kind != NONE; }
 			bool operator==( const Id& o ) const { return kind == o.kind && value == o.value; }
 			bool operator!=( const Id& o ) const { return !( *this == o ); }
 			bool operator<( const Id& o ) const { return kind != o.kind ? kind < o.kind : value < o.value; }
@@ -53,8 +53,8 @@ namespace uf {
 		};
 
 		struct UF_API Description {
-			enum Said : uint8_t { POSITION = 1, ORIENTATION = 2, SCALE = 4, REFERENCE = 8, OFFSET = 16, REORIENT = 32 }; // of its transform (REFERENCE: its parent's)
-			enum Flags : uint8_t { IGNORE_SAID = 1, IGNORE = 2, STATIC_SAID = 4, STATIC = 8 };
+			enum TransformParts : uint8_t { POSITION = 1, ORIENTATION = 2, SCALE = 4, REFERENCE = 8, OFFSET = 16, REORIENT = 32 }; // REFERENCE: under its parent's
+			enum Flags : uint8_t { IGNORE_SET = 1, IGNORE = 2, STATIC_SET = 4, STATIC = 8 };
 
 			uf::stl::string name, type; // type: the instantiator's
 			uf::stl::string source; // the file it is (none: made in code, or a delta)
@@ -63,7 +63,7 @@ namespace uf {
 			uf::stl::vector<const pod::Behavior*> behaviors; // its own
 			Values values;
 			pod::Transform<> transform;
-			uint8_t said = 0; // of its transform (Said)
+			uint8_t transformSet = 0; // TransformParts
 			uf::stl::string anchor; // a delta's: the node its transform is from (by name)
 			uint8_t flags = 0;
 			uf::stl::vector<Asset> assets;
@@ -116,6 +116,8 @@ namespace uf {
 		ext::json::Value UF_API json( const Values&, const uf::stl::string& name );
 		// read into its property's field: what is said of it, its components that are said
 		bool UF_API apply( const Value&, const Path&, void* field );
+		// set on an entity's property of its hash, its binding's `changed` told; "" or why not
+		uf::stl::string UF_API set( uf::Entity&, const Value& );
 
 		// what building one found: keys nothing claims, and what was wrong
 		struct Report {
@@ -148,13 +150,10 @@ namespace uf {
 			Builder& prefab( const uf::stl::string& uri ); // (from the cache)
 			Builder& prefab( const Description* );
 			Builder& behavior( const uf::stl::string& ); // (a class's name: its behaviors)
-			Builder& set( const uf::stl::string& name, const ext::json::Value& );
+			// a property's value, of its property's kind (one of another is not set: said in its report)
+			template<typename T> Builder& set( const uf::stl::string& name, const T& value ) { return set( name, uf::property::codecOf<T>(), &value ); }
 			Builder& set( const uf::stl::string& name, const char* value ) { return set( name, uf::stl::string( value ) ); }
-			template<typename T> Builder& set( const uf::stl::string& name, const T& value ) {
-				ext::json::Value json;
-				uf::property::codecOf<T>().write( &value, json ); // (as its own codec says it: the property's reads it as a file's would be)
-				return set( name, json );
-			}
+			Builder& set( const uf::stl::string& name, const uf::property::Codec&, const void* value );
 			Builder& position( const pod::Vector3f& );
 			Builder& orientation( const pod::Quaternion<>& );
 			Builder& scale( const pod::Vector3f& );
@@ -164,36 +163,39 @@ namespace uf {
 			Builder& entity( Description&& );
 			Builder& delta( Description&& );
 
-			const Description& description() const { return made; }
-			Description build() { return std::move( made ); }
-			const Report& report() const { return said; }
+			const Description& description() const { return built; }
+			Description build() { return std::move( built ); }
+			const Report& report() const { return reported; }
 		private:
-			Description made;
-			Report said;
+			Description built;
+			Report reported;
 		};
 
-		// an entity's: what it was made from (its description, and what was put over it where it was placed: a node's delta, the light its graph made of
-		// it), and those it holds of its own; what its behaviors read their values from as they initialize (load)
-		struct UF_API Made {
+		// an entity's description stack: its description, what was put over it (a node's delta, its graph's light), layers it owns; behaviors load from it
+		struct UF_API Origin {
 			const Description* description = nullptr;
-			uf::stl::vector<const Description*> over; // (over its description, nearest last)
+			uf::stl::vector<const Description*> over; // nearest last
 			uf::stl::vector<std::shared_ptr<const Description>> own;
-			bool placed = false; // (by its parent's description: a file it lists as a child, one of its file's entities; not by a script or the game)
-			uf::stl::string scope; // (what its ID is in, where its maker says: one the editor added, the file it is to be written into)
-			// what says its values, farthest first: its description's chain (its prefabs before it), then what is over it
+			bool fromFile = false; // made by a file that lists it (not a script or the game)
+			uf::stl::string scope; // what its ID is in (an editor-added one's file)
+			// farthest first: its description's chain (prefabs first), then what is over it
 			uf::stl::vector<const Description*> layers() const;
+			// the same as shared pointers (the cache's never go)
+			uf::stl::vector<std::shared_ptr<const Description>> shared() const;
 		};
-		Made* UF_API madeOf( uf::Entity& );
-		const Made* UF_API madeOf( const uf::Entity& );
+		Origin* UF_API originOf( uf::Entity& );
+		const Origin* UF_API originOf( const uf::Entity& );
 		// what its layers say of a table's properties, read into a struct of it, farthest first (a vector said in part over what is under it); how many
 		size_t UF_API load( const uf::stl::vector<const Description*>& layers, const uf::property::Table&, void* object );
 		size_t UF_API load( uf::Entity&, const uf::property::Table&, void* object );
 		template<uf::property::Described C> size_t load( uf::Entity& entity, C& object ) { return load( entity, C::properties(), &object ); }
 		// what its layers say that nothing claims (its scripts': their declared tables read it), nearest over farthest; null where none says any
 		ext::json::Value UF_API pendingOf( uf::Entity& );
-		// what its layers say of a property as JSON, as its codec writes it; null where none says it
-		ext::json::Value UF_API said( uf::Entity&, const uf::stl::string& name );
-		ext::json::Value UF_API said( const uf::stl::vector<const Description*>& layers, const uf::stl::string& name );
+		// a property as its layers set it, as JSON (null: unset)
+		ext::json::Value UF_API jsonOf( uf::Entity&, const uf::stl::string& name );
+		ext::json::Value UF_API jsonOf( const uf::stl::vector<const Description*>& layers, const uf::stl::string& name );
+		// whether any of its layers sets a property
+		bool UF_API sets( uf::Entity&, const uf::stl::string& name );
 
 		// where an entity is made: what is put over its description (a node's delta, then what its graph made of it), whether its transform is set from
 		// it (a graph's node's is its node's), the folder its files are from where it has none
@@ -206,12 +208,12 @@ namespace uf {
 		// class's, its own, its prefabs'), its assets queued and its children made; its behaviors read their values from it as they initialize
 		bool UF_API make( uf::Object&, const Description&, Placement&& = {} );
 		bool UF_API make( uf::Object&, std::shared_ptr<const Description>, Placement&& = {} );
-		// what a JSON says as an entity's keys (its metadata: `system` its file's root), as its description: for what is made in code (a test's entity)
-		std::shared_ptr<const Description> UF_API ofMetadata( const ext::json::Value&, bool pending = false, Report* = nullptr );
+		// a description from an entity's keys as JSON (`system`: its file's root keys); for code and tests
+		std::shared_ptr<const Description> UF_API fromKeys( const ext::json::Value&, bool pending = false, Report* = nullptr );
 		// an entity described in code (a test's): what a JSON says of its keys as what it is made from, over what it had; what nothing claims kept for its scripts
 		void UF_API describe( uf::Entity&, const ext::json::Value& );
 		// what a JSON says of an entity's keys, read into a struct as one made from it reads it (its older keys made as its tables read them): code's, a test's
-		template<uf::property::Described C> size_t read( const ext::json::Value& json, C& object ) { Report report; const auto made = ofMetadata( json, false, &report ); return load( { made.get() }, C::properties(), &object ); }
+		template<uf::property::Described C> size_t read( const ext::json::Value& json, C& object ) { Report report; const auto described = fromKeys( json, false, &report ); return load( { described.get() }, C::properties(), &object ); }
 		// its description made again (its file read again): each property that its layers say otherwise now set (what makes again what it was made into
 		// told), its transform where it says one
 		size_t UF_API reload( uf::Object&, const Description& now );

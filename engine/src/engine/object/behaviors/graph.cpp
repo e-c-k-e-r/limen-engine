@@ -81,9 +81,9 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 			uf::ObjectBehavior::body( self );
 		}
 
-		// what it is said to play
-		const auto& said = graph.settings.animations.said;
-		if ( uf::graph::skinned( graph ) && !said.animation.empty() ) uf::graph::animate( graph, said.animation, said.speed );
+		// its configured animation
+		const auto& configured = graph.settings.animations.configured;
+		if ( uf::graph::skinned( graph ) && !configured.animation.empty() ) uf::graph::animate( graph, configured.animation, configured.speed );
 	});
 }
 void uf::GraphBehavior::destroy( uf::Object& self ) {}
@@ -127,23 +127,58 @@ void uf::GraphBehavior::render( uf::Object& self ) {}
 static uf::StaticInitialization GraphBehaviorSleeper( []{ uf::scene::registerSleeper( &uf::GraphBehavior::tick, uf::scene::SLEEP_GRAPH ); } );
 
 namespace {
-	// its graph's settings, at its entity's paths (`graph.renderer.skinned`)
-	const uf::property::Table& entityTable() { static const auto table = uf::property::prefixed( pod::Graph::Settings::properties(), "graph", "graph" ); return table; }
-	// what its graph's import and export are told (`graph.baking.unwrap.padding`, `graph.exporter.pack`: read as it is loaded, not written back)
-	const uf::property::Table& importerTable() { static const auto table = uf::property::prefixed( pod::Graph::Importer::properties(), "graph", "importer" ); return table; }
-	const uf::property::Table& exporterTable() { static const auto table = uf::property::prefixed( uf::graph::Exporter::ofGraph(), "graph", "exporter" ); return table; }
-	// what an older file says, as the importer's table reads it: a model's animations as a name or a list of them (its sequences)
-	void upgrade( ext::json::Value& json ) {
-		if ( !json.is_object() || !json.contains( "graph" ) || !json["graph"].is_object() || !json["graph"].contains( "valve" ) || !json["graph"]["valve"].is_object() ) return;
-		auto& valve = json["graph"]["valve"];
-		if ( !valve.contains( "animations" ) ) return;
-		auto& animations = valve["animations"];
-		if ( !animations.is_string() && !animations.is_array() ) return;
-		if ( !valve.contains( "sequences" ) ) {
-			if ( animations.is_string() ) valve["sequences"].emplace_back( animations );
-			else valve["sequences"] = animations;
+	ext::json::Value* graphOf( ext::json::Value& json ) { return json.is_object() && json.contains( "graph" ) && json["graph"].is_object() ? &json["graph"] : nullptr; }
+	ext::json::Value* memberOf( ext::json::Value* json, const char* key ) { return json && json->contains( key ) ? &(*json)[key] : nullptr; }
+	// what an older file says, as the tables read it: a grid's size as one number (as many cells along each); a spring chain's bone as its node's name
+	void upgradeSettings( ext::json::Value& json ) {
+		auto* graph = ::graphOf( json );
+		auto* size = ::memberOf( ::memberOf( graph, "grid" ), "size" );
+		if ( size && size->is_number() ) { const auto d = size->as<uint32_t>( 0 ); *size = ext::json::array(); for ( int i = 0; i < 3; ++i ) size->emplace_back( d ); }
+		if ( auto* chains = ::memberOf( graph, "springChains" ); chains && chains->is_array() ) for ( auto& chain : *chains ) {
+			if ( !chain.is_object() || !chain.contains( "bones" ) || !chain["bones"].is_array() ) continue;
+			for ( auto& bone : chain["bones"] ) if ( bone.is_string() ) { const auto name = bone.get<uf::stl::string>(); bone = ext::json::base_value::object(); bone["node"] = name; }
 		}
-		( (ext::json::base_value&) valve ).erase( "animations" );
+	}
+	// a model's animations as a name or a list of them (its sequences); an `exporter.optimize` of how (an object) is on
+	void upgradeImporter( ext::json::Value& json ) {
+		auto* graph = ::graphOf( json );
+		if ( auto* valve = ::memberOf( graph, "valve" ); valve && valve->is_object() && valve->contains( "animations" ) ) {
+			auto& animations = (*valve)["animations"];
+			if ( animations.is_string() || animations.is_array() ) {
+				if ( !valve->contains( "sequences" ) ) {
+					if ( animations.is_string() ) (*valve)["sequences"].emplace_back( animations );
+					else (*valve)["sequences"] = animations;
+				}
+				( (ext::json::base_value&) *valve ).erase( "animations" );
+			}
+		}
+		if ( auto* optimize = ::memberOf( ::memberOf( graph, "exporter" ), "optimize" ); optimize && optimize->is_object() && !optimize->contains( "enabled" ) ) (*optimize)["enabled"] = true;
+		// its parts': a material's texture, mask source or alpha mode as a number (its text); a mesh's `optimize` as true or false, or how (on); its grid's
+		// size as one number
+		if ( auto* materials = ::memberOf( graph, "materials" ); materials && materials->is_object() ) for ( auto& [ id, material ] : ( (ext::json::base_value&) *materials ).items() ) {
+			if ( !material.is_object() ) continue;
+			for ( auto& [ key, value ] : material.items() ) {
+				const bool named = key == "modeAlpha" || ( key.size() > 1 && ( key[0] == 'i' || key[0] == 'm' ) && std::isupper( (unsigned char) key[1] ) );
+				if ( named && value.is_number() ) value = FMT_FORMAT( "{}", value.get<int64_t>() );
+			}
+		}
+		if ( auto* meshes = ::memberOf( graph, "meshes" ); meshes && meshes->is_object() ) for ( auto& [ id, mesh ] : ( (ext::json::base_value&) *meshes ).items() ) {
+			if ( !mesh.is_object() ) continue;
+			if ( mesh.contains( "optimize" ) ) {
+				auto& optimize = mesh["optimize"];
+				if ( optimize.is_boolean() ) { const bool on = optimize.get<bool>(); optimize = ext::json::base_value::object(); optimize["enabled"] = on; }
+				else if ( optimize.is_object() && !optimize.contains( "enabled" ) ) optimize["enabled"] = true;
+			}
+			if ( mesh.contains( "grid" ) && mesh["grid"].is_object() && mesh["grid"].contains( "size" ) && mesh["grid"]["size"].is_number() ) {
+				const auto d = mesh["grid"]["size"].get<uint32_t>();
+				mesh["grid"]["size"] = ext::json::base_value::array( { d, d, d } );
+			}
+		}
+	}
+	// a compression of true or false: the engine's, or none
+	void upgradeExporter( ext::json::Value& json ) {
+		auto* compression = ::memberOf( ::memberOf( ::graphOf( json ), "exporter" ), "compression" );
+		if ( compression && compression->is_boolean() ) { const bool on = compression->as<bool>(); *compression = on ? "auto" : "none"; }
 	}
 	// what a change of one makes again: its drawables, its rig, what it plays, its tick
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
@@ -155,18 +190,18 @@ namespace {
 		if ( changes & Settings::BAKE ) settings.baking.active = settings.baking.enabled; // (said now: whatever its lightmaps made it)
 		if ( changes & Settings::RIG ) graph.rig.stale = true;
 		if ( changes & ( Settings::REDRAW | Settings::BAKE ) ) uf::graph::redraw( graph );
-		const auto& said = settings.animations.said;
-		if ( ( changes & ( Settings::SKIN | Settings::ANIMATE ) ) && uf::graph::skinned( graph ) && !said.animation.empty() ) {
-			uf::graph::animate( graph, said.animation, said.speed );
-			settings.animations.speed = said.speed; // (what plays already is not played again: only its speed is set)
+		const auto& configured = settings.animations.configured;
+		if ( ( changes & ( Settings::SKIN | Settings::ANIMATE ) ) && uf::graph::skinned( graph ) && !configured.animation.empty() ) {
+			uf::graph::animate( graph, configured.animation, configured.speed );
+			settings.animations.speed = configured.speed; // the playing one isn't restarted, only its speed changes
 		}
 		if ( changes & ( Settings::WAKE | Settings::RIG | Settings::ANIMATE ) ) self.wake();
 	}
 	// (a graph's description, made of its model too: not what a record of its entity keeps)
 	uf::property::Binding unrecorded( uf::property::Binding binding ) { binding.recorded = false; return binding; }
 	static uf::StaticInitialization graphProperties( []{
-		uf::property::bind( ::unrecorded( { &::entityTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().settings : nullptr; }, ::changed } ) );
-		uf::property::bind( ::unrecorded( { &::importerTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().importer : nullptr; }, nullptr, ::upgrade } ) );
-		uf::property::bind( ::unrecorded( { &::exporterTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().exporter : nullptr; }, nullptr } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::settingsTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().settings : nullptr; }, ::changed, ::upgradeSettings } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::importerTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().importer : nullptr; }, nullptr, ::upgradeImporter } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().exporter : nullptr; }, nullptr, ::upgradeExporter } ) );
 	} );
 }

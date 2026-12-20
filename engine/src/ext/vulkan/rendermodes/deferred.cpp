@@ -18,7 +18,9 @@
 #include <uf/utils/math/transform.h>
 #include <uf/utils/io/fmt.h>
 #include <uf/utils/io/console.h>
+#include <uf/utils/string/ext.h>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 
 #include <uf/engine/graph/graph.h>
@@ -152,18 +154,13 @@ namespace {
 		}
 		return bindings;
 	}
-	// a uniform's bytes from a post pass's params: by the names of its members (a number, a bool, or an array of them for a vector or an array)
-	void flatten( const ext::json::Value& value, uf::stl::vector<double>& values ) {
-		if ( value.is_array() ) { for ( size_t i = 0; i < value.size(); ++i ) ::flatten( value[i], values ); return; }
-		if ( value.is_boolean() ) values.emplace_back( value.get<bool>() ? 1.0 : 0.0 );
-		else if ( value.is_number() ) values.emplace_back( value.get<double>() );
-	}
-	void pack( const ext::vulkan::Shader::Metadata::Definition& definition, const ext::json::Value& params, uf::stl::vector<uint8_t>& bytes ) {
-		uf::stl::vector<double> values;
+	// a post pass's params into its uniform's bytes, by member name
+	void pack( const ext::vulkan::Shader::Metadata::Definition& definition, const uf::renderer::PostParams& params, uf::stl::vector<uint8_t>& bytes ) {
 		for ( const auto& member : definition.members ) {
-			if ( !member.kind || !params.is_object() || !params.contains( member.name ) ) continue;
-			values.clear();
-			::flatten( params[member.name], values );
+			if ( !member.kind ) continue;
+			const auto found = params.find( member.name );
+			if ( found == params.end() ) continue;
+			const auto& values = found->second;
 			for ( size_t i = 0; i < values.size() && i < size_t( member.count ) * member.components; ++i ) {
 				const size_t at = member.offset + ( i / member.components ) * member.stride + ( i % member.components ) * 4;
 				if ( at + 4 > bytes.size() ) break;
@@ -417,7 +414,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			uf::stl::string vertexShaderFilename = uf::io::root+"/shaders/display/renderTarget/vert.spv";
 			uf::stl::string fragmentShaderFilename = uf::io::root+"/shaders/display/renderTarget/frag.spv";
 
-			uf::stl::string postProcess = FMT_FORMAT("{}.frag", metadata.json["postProcess"].as<uf::stl::string>("postProcess"));
+			const uf::stl::string postProcess = "postProcess.frag";
 			{
 				std::pair<bool, uf::stl::string> settings[] = {
 					{ settings::pipelines::postProcess /*&& !settings::pipelines::rt*/, postProcess },
@@ -621,16 +618,14 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 
 		// the post passes: the renderer's, then the scene's
 		posts.clear();
-		for ( const ext::json::Value* list : { &ext::vulkan::configuration.post, &metadata.json["post"] } ) if ( list->is_array() ) for ( size_t i = 0; i < list->size(); ++i ) {
-			const auto& entry = (*list)[i];
-			if ( !entry.is_object() || !entry.contains( "name" ) ) continue;
-			const auto name = entry["name"].as<uf::stl::string>( "" );
-			auto* post = this->post( name );
-			if ( !post ) { post = &posts.emplace_back(); post->name = name; }
-			if ( entry.contains( "shader" ) ) post->shader = entry["shader"].as<uf::stl::string>( post->shader );
-			if ( entry.contains( "stage" ) ) post->stage = entry["stage"].as<uf::stl::string>( post->stage );
-			if ( entry.contains( "enabled" ) ) post->enabled = entry["enabled"].as<bool>( post->enabled );
-			if ( entry.contains( "params" ) && entry["params"].is_object() ) for ( const auto& [ key, value ] : entry["params"].items() ) post->params[key] = value;
+		for ( const auto* list : { &ext::vulkan::configuration.post, &viewPosts } ) for ( const auto& entry : *list ) {
+			if ( entry.name.empty() ) continue;
+			auto* post = this->post( entry.name );
+			if ( !post ) { post = &posts.emplace_back(); post->name = entry.name; }
+			if ( !entry.shader.empty() ) post->shader = entry.shader;
+			if ( !entry.stage.empty() ) post->stage = entry.stage;
+			if ( entry.enabled >= 0 ) post->enabled = entry.enabled > 0;
+			for ( const auto& [ key, values ] : entry.params ) post->params[key] = values;
 		}
 		for ( auto& post : posts ) {
 			const auto filename = uf::io::resolveURI( post.shader.starts_with( "/" ) ? uf::io::root + post.shader : post.shader );
@@ -678,7 +673,11 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			auto& mode = (ext::vulkan::DeferredRenderMode&) ext::vulkan::getRenderMode( "", true );
 			if ( arguments.empty() || arguments[0].empty() ) {
 				uf::stl::string out;
-				for ( const auto& post : mode.posts ) out += FMT_FORMAT( "{}{} ({}, {}{}) {}", out.empty() ? "" : "\n", post.name, post.stage, post.enabled ? "on" : "off", post.usable ? "" : ", unusable", ext::json::encode( post.params ) );
+				for ( const auto& post : mode.posts ) {
+					uf::stl::string params;
+					for ( const auto& [ key, values ] : post.params ) params += FMT_FORMAT( "{}{}={}", params.empty() ? "" : " ", key, uf::string::join( values, "," ) );
+					out += FMT_FORMAT( "{}{} ({}, {}{}) {}", out.empty() ? "" : "\n", post.name, post.stage, post.enabled ? "on" : "off", post.usable ? "" : ", unusable", params );
+				}
 				return out.empty() ? "none" : out;
 			}
 			if ( !mode.post( arguments[0] ) ) return "error: no post pass " + arguments[0];
@@ -686,11 +685,18 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			if ( arguments.size() >= 4 && arguments[1] == "set" ) {
 				uf::stl::string text;
 				for ( size_t i = 3; i < arguments.size(); ++i ) text += ( i > 3 ? " " : "" ) + arguments[i];
-				if ( !ext::json::Value::accept( text ) ) return "error: not JSON: " + text;
-				ext::json::Value value;
-				ext::json::decode( value, text );
-				mode.postSet( arguments[0], arguments[2], value );
-				return arguments[0] + " " + arguments[2] + " = " + ext::json::encode( value );
+				// numbers, comma or space separated (true/false: 1/0)
+				uf::stl::vector<double> values;
+				for ( auto part : uf::string::split( uf::string::replace( uf::string::replace( uf::string::replace( text, "[", " " ), "]", " " ), ",", " " ), " " ) ) {
+					if ( part.empty() ) continue;
+					if ( part == "true" || part == "false" ) { values.emplace_back( part == "true" ? 1.0 : 0.0 ); continue; }
+					char* end = nullptr;
+					const double v = std::strtod( part.c_str(), &end );
+					if ( !end || *end ) return "error: not a number: " + part;
+					values.emplace_back( v );
+				}
+				mode.postSet( arguments[0], arguments[2], values );
+				return arguments[0] + " " + arguments[2] + " = " + uf::string::join( values, "," );
 			}
 			return "invalid invocation: post | post <name> on|off | post <name> set <member> <json>";
 		});
@@ -1082,11 +1088,12 @@ void ext::vulkan::DeferredRenderMode::postEnable( const uf::stl::string& name, b
 	post->writes = ext::vulkan::swapchain.buffers;
 	this->rerecord = true;
 }
-void ext::vulkan::DeferredRenderMode::postSet( const uf::stl::string& name, const uf::stl::string& key, const ext::json::Value& value ) {
+void ext::vulkan::DeferredRenderMode::postSet( const uf::stl::string& name, const uf::stl::string& key, const uf::stl::vector<double>& values ) {
 	auto* post = this->post( name );
 	if ( !post ) return;
-	if ( post->params.is_object() && post->params.contains( key ) && post->params[key] == value ) return;
-	post->params[key] = value;
+	const auto found = post->params.find( key );
+	if ( found != post->params.end() && found->second == values ) return;
+	post->params[key] = values;
 	post->writes = ext::vulkan::swapchain.buffers;
 }
 void ext::vulkan::DeferredRenderMode::render() {
@@ -1195,9 +1202,10 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 		break;
 	}
 	uf::stl::vector<VkClearValue> clearValues;
-	const auto clears = uf::property::get( scene, "system.renderer.clear values" ); // (the scene's, in order: what it does not say, black)
+	uf::stl::vector<pod::Vector4f> clears; // none: black
+	uf::property::get( scene, "system.renderer.clear values", clears );
 	for ( auto& attachment : renderTarget.attachments ) {
-		pod::Vector4f clearColor = clears.is_array() && clearValues.size() < clears.size() ? uf::vector::decode( clears[clearValues.size()], pod::Vector4f{0, 0, 0, 0} ) : pod::Vector4f{0, 0, 0, 0};
+		pod::Vector4f clearColor = clearValues.size() < clears.size() ? clears[clearValues.size()] : pod::Vector4f{0, 0, 0, 0};
 		auto& clearValue = clearValues.emplace_back();
 		if ( attachment.descriptor.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT ) {
 			clearValue.color.float32[0] = clearColor[0];

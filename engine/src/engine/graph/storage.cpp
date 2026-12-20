@@ -271,7 +271,7 @@ uf::graph::Sound uf::graph::soundOf( pod::Graph& graph, int32_t materialID, cons
 		if ( uf::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) {
 			ext::json::Value said;
 			said["sounds"] = (const ext::json::Value&) file;
-			uf::graph::loadMade( own, said );
+			uf::property::load( pod::Graph::Made::properties(), &own, said );
 		}
 	}
 	const auto surface = uf::graph::surfaceOf( graph, materialID );

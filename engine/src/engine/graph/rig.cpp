@@ -28,15 +28,9 @@ namespace {
 		return f;
 	}
 
-	void pair( ext::json::Value& v, float& a, float& b ) {
-		if ( !ext::json::isArray( v ) || v.size() < 2 ) return;
-		a = v[0].as<float>( a ); b = v[1].as<float>( b );
-	}
-
-	// a node by its name or by its index
-	int32_t nodeRef( pod::Graph& graph, ext::json::Value& v, const uf::stl::unordered_map<uf::stl::string, int32_t>& names ) {
-		if ( v.is_number() ) { const int32_t i = v.as<int32_t>( -1 ); return ::validNode( graph, i ) ? i : -1; }
-		auto it = names.find( v.as<uf::stl::string>( "" ) );
+	// a node by its name (none: -1)
+	int32_t nodeRef( const uf::stl::string& name, const uf::stl::unordered_map<uf::stl::string, int32_t>& names ) {
+		auto it = names.find( name );
 		return it == names.end() ? -1 : it->second;
 	}
 
@@ -45,8 +39,7 @@ namespace {
 		auto& rig = graph.rig;
 		if ( !rig.stale ) return false;
 		rig.stale = false;
-		// (copies: what is read of them that they do not say is made in these, not in the settings)
-		struct { ext::json::Value ik, springs, springChains, colliders, rules, ground; } settings = { graph.settings.ik, graph.settings.springs, graph.settings.springChains, graph.settings.colliders, graph.settings.rules, graph.settings.ground };
+		const auto& settings = graph.settings;
 		auto old = std::move( rig.chains );
 		rig.chains.clear();
 		rig.springs.clear();
@@ -61,9 +54,9 @@ namespace {
 		}
 		rig.driven.clear();
 
-		const bool hasChains = ext::json::isArray( settings.ik );
-		const bool hasSprings = ext::json::isArray( settings.springs );
-		const bool hasGroups = ext::json::isArray( settings.springChains );
+		const bool hasChains = !settings.ik.empty();
+		const bool hasSprings = !settings.springs.empty();
+		const bool hasGroups = !settings.springChains.empty();
 		rig.colliders.clear();
 		rig.groups.clear();
 		rig.rules.clear();
@@ -86,53 +79,51 @@ namespace {
 		};
 
 		// what the spring bones are kept out of, and a list of them by name
-		if ( ext::json::isArray( settings.colliders ) ) ext::json::forEach( settings.colliders, [&]( ext::json::Value& entry ) {
+		for ( const auto& said : settings.colliders ) {
 			pod::Rig::Collider collider;
-			collider.name = entry["name"].as<uf::stl::string>( "" );
-			collider.node = ::nodeRef( graph, entry["node"], nodes );
-			if ( collider.node < 0 ) { UF_MSG_WARNING( "Collider '{}' is on a node that the graph does not have: not used", collider.name ); return; }
-			collider.local.capsule = entry["shape"].as<uf::stl::string>( "sphere" ) == "capsule";
-			collider.local.inside = entry["inside"].as<bool>( false );
-			collider.local.head = uf::vector::decode( entry["offset"], Vec{} );
-			collider.local.tail = collider.local.capsule ? uf::vector::decode( entry["tail"], Vec{} ) : collider.local.head;
-			collider.local.radius = entry["radius"].as<float>( 0.0f );
+			collider.name = said.name;
+			collider.node = ::nodeRef( said.node, nodes );
+			if ( collider.node < 0 ) { UF_MSG_WARNING( "Collider '{}' is on a node that the graph does not have: not used", collider.name ); continue; }
+			collider.local.capsule = said.shape == "capsule";
+			collider.local.inside = said.inside;
+			collider.local.head = said.offset;
+			collider.local.tail = collider.local.capsule ? said.tail : collider.local.head;
+			collider.local.radius = said.radius;
 			collider.world = collider.local;
 			rig.colliders.emplace_back( std::move( collider ) );
-		});
-		auto collidersOf = [&]( ext::json::Value& list ) {
+		}
+		auto collidersOf = [&]( const uf::stl::vector<uf::stl::string>& names ) {
 			uf::stl::vector<size_t> found;
-			if ( ext::json::isArray( list ) ) ext::json::forEach( list, [&]( ext::json::Value& name ){
-				for ( size_t i = 0; i < rig.colliders.size(); ++i ) if ( rig.colliders[i].name == name.as<uf::stl::string>( "" ) ) found.emplace_back( i );
-			});
+			for ( const auto& name : names ) for ( size_t i = 0; i < rig.colliders.size(); ++i ) if ( rig.colliders[i].name == name ) found.emplace_back( i );
 			return found;
 		};
 
-		if ( hasChains ) ext::json::forEach( settings.ik, [&]( ext::json::Value& entry ) {
+		for ( const auto& said : settings.ik ) {
 			pod::Rig::Chain chain;
-			chain.name = entry["name"].as<uf::stl::string>( "" );
-			bool ok = ext::json::isArray( entry["joints"] ) && entry["joints"].size() >= 2;
-			if ( ok ) ext::json::forEach( entry["joints"], [&]( ext::json::Value& name ){
-				auto it = nodes.find( name.as<uf::stl::string>( "" ) );
-				if ( it == nodes.end() ) { ok = false; return; }
-				if ( !chain.joints.empty() && graph.nodes[it->second].parent != chain.joints.back() ) { ok = false; return; } // each is the child of the one before
+			chain.name = said.name;
+			bool ok = said.joints.size() >= 2;
+			if ( ok ) for ( const auto& name : said.joints ) {
+				auto it = nodes.find( name );
+				if ( it == nodes.end() ) { ok = false; break; }
+				if ( !chain.joints.empty() && graph.nodes[it->second].parent != chain.joints.back() ) { ok = false; break; } // each is the child of the one before
 				chain.joints.emplace_back( it->second );
-			});
+			}
 			if ( !ok ) {
 				UF_MSG_WARNING( "IK chain '{}' does not name joints that are each the child of the one before: not used", chain.name );
-				return;
+				continue;
 			}
-			chain.pole = uf::vector::decode( entry["pole"], Vec{} );
-			chain.sole = entry["sole"].as<float>( 0.0f );
+			chain.pole = said.pole;
+			chain.sole = said.sole;
 			chain.limits.resize( chain.joints.size() );
 			for ( size_t i = 0; i < chain.joints.size(); ++i ) {
 				auto& node = graph.nodes[chain.joints[i]];
 				auto& limit = chain.limits[i];
 				limit.rest = node.transform.orientation;
-				auto& said = entry["limits"][node.name];
-				if ( ext::json::isObject( said ) ) {
+				if ( const auto found = said.limits.find( node.name ); found != said.limits.end() ) {
+					const auto& is = found->second;
 					limit.limited = true;
-					limit.minimum = uf::vector::decode( said["min"], Vec{} ); limit.maximum = uf::vector::decode( said["max"], Vec{} );
-					if ( ext::json::isArray( said["rest"] ) && said["rest"].size() >= 4 ) limit.rest = uf::quaternion::normalize( Quat{ said["rest"][0].as<float>( 0 ), said["rest"][1].as<float>( 0 ), said["rest"][2].as<float>( 0 ), said["rest"][3].as<float>( 1 ) } );
+					limit.minimum = is.min; limit.maximum = is.max;
+					if ( !std::isnan( is.rest.x ) ) limit.rest = uf::quaternion::normalize( Quat{ is.rest.x, is.rest.y, is.rest.z, is.rest.w } );
 				}
 				chain.driven.emplace_back( drive( chain.joints[i] ) );
 			}
@@ -141,59 +132,58 @@ namespace {
 				chain.rotated = before.rotated; chain.rotation = before.rotation; chain.rotationWeight = before.rotationWeight;
 			}
 			rig.chains.emplace_back( std::move( chain ) );
-		});
+		}
 
-		if ( hasSprings ) ext::json::forEach( settings.springs, [&]( ext::json::Value& entry ) {
-			auto it = nodes.find( entry["bone"].as<uf::stl::string>( "" ) );
+		for ( const auto& said : settings.springs ) {
+			auto it = nodes.find( said.bone );
 			if ( it == nodes.end() ) {
-				UF_MSG_WARNING( "Spring bone '{}' is not a node of the graph: not used", entry["bone"].as<uf::stl::string>( "" ) );
-				return;
+				UF_MSG_WARNING( "Spring bone '{}' is not a node of the graph: not used", said.bone );
+				continue;
 			}
 			pod::Rig::Spring spring;
 			spring.node = it->second;
 			auto& bone = spring.bone;
-			bone.flags = entry["flags"].as<uint32_t>( bone.flags );
-			bone.left = uf::vector::decode( entry["axes"]["left"], bone.left ); bone.up = uf::vector::decode( entry["axes"]["up"], bone.up ); bone.forward = uf::vector::decode( entry["axes"]["forward"], bone.forward );
-			bone.length = entry["length"].as<float>( bone.length );
-			bone.gravity = entry["gravity"].as<float>( bone.gravity );
-			::pair( entry["yaw"], bone.yawStiffness, bone.yawDamping );
-			::pair( entry["pitch"], bone.pitchStiffness, bone.pitchDamping );
-			::pair( entry["along"], bone.alongStiffness, bone.alongDamping );
-			bone.angleLimit = entry["angle"].as<float>( bone.angleLimit );
-			::pair( entry["yawLimit"], bone.minYaw, bone.maxYaw );
-			::pair( entry["pitchLimit"], bone.minPitch, bone.maxPitch );
-			bone.baseGravity = entry["base"]["gravity"].as<float>( 0.0f );
-			bone.baseStiffness = entry["base"]["stiffness"].as<float>( 0.0f );
-			bone.baseDamping = entry["base"]["damping"].as<float>( 0.0f );
-			bone.baseMinimum = uf::vector::decode( entry["base"]["min"], Vec{} ); bone.baseMaximum = uf::vector::decode( entry["base"]["max"], Vec{} ); bone.baseFriction = uf::vector::decode( entry["base"]["friction"], Vec{} );
+			bone.flags = said.flags;
+			bone.left = said.left; bone.up = said.up; bone.forward = said.forward;
+			bone.length = said.length;
+			bone.gravity = said.gravity;
+			bone.yawStiffness = said.yaw.x; bone.yawDamping = said.yaw.y;
+			bone.pitchStiffness = said.pitch.x; bone.pitchDamping = said.pitch.y;
+			bone.alongStiffness = said.along.x; bone.alongDamping = said.along.y;
+			bone.angleLimit = said.angle;
+			bone.minYaw = said.yawLimit.x; bone.maxYaw = said.yawLimit.y;
+			bone.minPitch = said.pitchLimit.x; bone.maxPitch = said.pitchLimit.y;
+			bone.baseGravity = said.base.gravity;
+			bone.baseStiffness = said.base.stiffness;
+			bone.baseDamping = said.base.damping;
+			bone.baseMinimum = said.base.min; bone.baseMaximum = said.base.max; bone.baseFriction = said.base.friction;
 			spring.driven = drive( spring.node );
-			spring.colliders = collidersOf( entry["colliders"] );
+			spring.colliders = collidersOf( said.colliders );
 			rig.springs.emplace_back( std::move( spring ) );
-		});
+		}
 
-		if ( hasGroups ) ext::json::forEach( settings.springChains, [&]( ext::json::Value& entry ) {
+		for ( const auto& said : settings.springChains ) {
 			pod::Rig::Group group;
-			group.name = entry["name"].as<uf::stl::string>( "" );
-			group.colliders = collidersOf( entry["colliders"] );
+			group.name = said.name;
+			group.colliders = collidersOf( said.colliders );
 			pod::SpringLink common;
-			common.stiffness = entry["stiffness"].as<float>( common.stiffness );
-			common.drag = entry["drag"].as<float>( common.drag );
-			common.gravity = entry["gravity"].as<float>( common.gravity );
-			common.gravityDirection = uf::vector::decode( entry["gravityDir"], common.gravityDirection );
-			common.radius = entry["radius"].as<float>( common.radius );
-			if ( ext::json::isArray( entry["bones"] ) ) ext::json::forEach( entry["bones"], [&]( ext::json::Value& said ){
-				const int32_t node = ::nodeRef( graph, ext::json::isObject( said ) ? said["node"] : said, nodes );
-				if ( node < 0 ) return;
+			common.stiffness = said.stiffness;
+			common.drag = said.drag;
+			common.gravity = said.gravity;
+			common.gravityDirection = said.gravityDir;
+			common.radius = said.radius;
+			for ( const auto& is : said.bones ) {
+				const int32_t node = ::nodeRef( is.node, nodes );
+				if ( node < 0 ) continue;
 				pod::Rig::Group::Bone bone;
 				bone.node = node;
 				bone.link = common;
-				if ( ext::json::isObject( said ) ) {
-					bone.link.stiffness = said["stiffness"].as<float>( bone.link.stiffness );
-					bone.link.drag = said["drag"].as<float>( bone.link.drag );
-					bone.link.gravity = said["gravity"].as<float>( bone.link.gravity );
-					bone.link.gravityDirection = uf::vector::decode( said["gravityDir"], bone.link.gravityDirection );
-					bone.link.radius = said["radius"].as<float>( bone.link.radius );
-				}
+				// (what it says over its chain's)
+				if ( !std::isnan( is.stiffness ) ) bone.link.stiffness = is.stiffness;
+				if ( !std::isnan( is.drag ) ) bone.link.drag = is.drag;
+				if ( !std::isnan( is.gravity ) ) bone.link.gravity = is.gravity;
+				if ( !std::isnan( is.gravityDir.x ) ) bone.link.gravityDirection = is.gravityDir;
+				if ( !std::isnan( is.radius ) ) bone.link.radius = is.radius;
 				// tail: where the first child is, in the bone's axes; with no child, a bit away from the parent
 				auto& transform = graph.nodes[node].transform;
 				Vec toward = {};
@@ -215,38 +205,33 @@ namespace {
 				bone.length = distance;
 				bone.driven = drive( node );
 				group.bones.emplace_back( std::move( bone ) );
-			});
+			}
 			if ( !group.bones.empty() ) rig.groups.emplace_back( std::move( group ) );
-		});
+		}
 		// where each animation has a chain on the ground
-		if ( ext::json::isObject( settings.rules ) ) ext::json::forEach( settings.rules, [&]( const uf::stl::string& animation, ext::json::Value& list ) {
-			if ( !ext::json::isArray( list ) ) return;
-			ext::json::forEach( list, [&]( ext::json::Value& entry ) {
-				pod::Rig::Rule rule;
-				bool found = false;
-				for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == entry["chain"].as<uf::stl::string>( "" ) ) { rule.chain = i; found = true; }
-				if ( !found ) return;
-				rule.type = entry["type"].as<int32_t>( 3 );
-				rule.start = entry["start"].as<float>( 0.0f ); rule.peak = entry["peak"].as<float>( 0.0f );
-				rule.tail = entry["tail"].as<float>( 1.0f ); rule.end = entry["end"].as<float>( 1.0f );
-				rig.rules[animation].emplace_back( rule );
-			});
-		});
+		for ( const auto& [ animation, list ] : settings.rules ) for ( const auto& said : list ) {
+			pod::Rig::Rule rule;
+			bool found = false;
+			for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == said.chain ) { rule.chain = i; found = true; }
+			if ( !found ) continue;
+			rule.type = said.type;
+			rule.start = said.start; rule.peak = said.peak;
+			rule.tail = said.tail; rule.end = said.end;
+			rig.rules[animation].emplace_back( rule );
+		}
 
 		// feet on the ground
-		if ( ext::json::isObject( settings.ground ) ) {
-			auto& said = settings.ground;
+		{
+			const auto& said = settings.ground;
 			auto& ground = rig.ground;
-			if ( ext::json::isArray( said["feet"] ) ) ext::json::forEach( said["feet"], [&]( ext::json::Value& name ){
-				for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == name.as<uf::stl::string>( "" ) ) ground.feet.emplace_back( i );
-			});
-			ground.probe = said["probe"].as<float>( ground.probe );
-			ground.margin = said["margin"].as<float>( ground.margin );
-			ground.rate = said["rate"].as<float>( ground.rate );
-			ground.floor = said["floor"].as<float>( ground.floor );
-			ground.align = said["align"].as<bool>( ground.align );
-			ground.lock = said["lock"].as<bool>( ground.lock );
-			ground.body = said.contains( "body" ) ? ::nodeRef( graph, said["body"], nodes ) : -1;
+			for ( const auto& name : said.feet ) for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == name ) ground.feet.emplace_back( i );
+			ground.probe = said.probe;
+			ground.margin = said.margin;
+			ground.rate = said.rate;
+			ground.floor = said.floor;
+			ground.align = said.align;
+			ground.lock = said.lock;
+			ground.body = said.body.empty() ? -1 : ::nodeRef( said.body, nodes );
 			if ( ground.body < 0 && !ground.feet.empty() ) {
 				ground.body = graph.nodes[rig.chains[ground.feet[0]].joints[0]].parent;
 				for ( auto i : ground.feet ) if ( graph.nodes[rig.chains[i].joints[0]].parent != ground.body ) ground.body = -1;
@@ -662,4 +647,65 @@ bool uf::graph::ikRelease( pod::Graph& graph, const uf::stl::string& name ) {
 		found = true;
 	}
 	return found;
+}
+
+// what its lists' parts are said by
+const uf::property::Table& pod::rig::Limit::properties() {
+	using Self = pod::rig::Limit;
+	static const auto table = uf::property::table<Self>( "limit", { UF_PROPERTY( min, "min", "min about each axis, degrees" ), UF_PROPERTY( max, "max", "max about each axis, degrees" ), UF_PROPERTY( rest, "rest", "rest (quaternion); none = its node's" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Chain::properties() {
+	using Self = pod::rig::Chain;
+	static const auto table = uf::property::table<Self>( "chain", { UF_PROPERTY( name, "name", "name" ), UF_PROPERTY( joints, "joints", "joints, each the child of the one before" ), UF_PROPERTY( pole, "pole", "pole direction" ), UF_PROPERTY( sole, "sole", "sole height, metres" ), UF_PROPERTY( limits, "limits", "limits by joint" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Spring::properties() {
+	using Self = pod::rig::Spring;
+	static const auto table = uf::property::table<Self>( "spring", {
+		UF_PROPERTY( bone, "bone", "bone" ), UF_PROPERTY( flags, "flags", "flags (pod::SpringBone)" ),
+		UF_PROPERTY( left, "axes.left", "left axis" ), UF_PROPERTY( up, "axes.up", "up axis" ), UF_PROPERTY( forward, "axes.forward", "forward axis" ),
+		UF_PROPERTY( length, "length", "length" ), UF_PROPERTY( gravity, "gravity", "gravity" ), UF_PROPERTY( angle, "angle", "angle limit, radians" ),
+		UF_PROPERTY( yaw, "yaw", "yaw stiffness, damping" ), UF_PROPERTY( pitch, "pitch", "pitch stiffness, damping" ), UF_PROPERTY( along, "along", "along stiffness, damping" ),
+		UF_PROPERTY( yawLimit, "yawLimit", "yaw min, max, radians" ), UF_PROPERTY( pitchLimit, "pitchLimit", "pitch min, max, radians" ),
+		UF_PROPERTY( base.gravity, "base.gravity", "base gravity" ), UF_PROPERTY( base.stiffness, "base.stiffness", "base stiffness" ), UF_PROPERTY( base.damping, "base.damping", "base damping" ),
+		UF_PROPERTY( base.min, "base.min", "base min" ), UF_PROPERTY( base.max, "base.max", "base max" ), UF_PROPERTY( base.friction, "base.friction", "base friction" ),
+		UF_PROPERTY( colliders, "colliders", "colliders by name" ),
+	} );
+	return table;
+}
+const uf::property::Table& pod::rig::Bone::properties() {
+	using Self = pod::rig::Bone;
+	static const auto table = uf::property::table<Self>( "bone", { UF_PROPERTY( node, "node", "node" ), UF_PROPERTY( stiffness, "stiffness", "stiffness; none = its chain's" ), UF_PROPERTY( drag, "drag", "drag" ), UF_PROPERTY( gravity, "gravity", "gravity" ), UF_PROPERTY( gravityDir, "gravityDir", "gravity direction" ), UF_PROPERTY( radius, "radius", "tail radius" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Group::properties() {
+	using Self = pod::rig::Group;
+	static const auto table = uf::property::table<Self>( "group", { UF_PROPERTY( name, "name", "name" ), UF_PROPERTY( colliders, "colliders", "colliders by name" ), UF_PROPERTY( stiffness, "stiffness", "stiffness" ), UF_PROPERTY( drag, "drag", "drag" ), UF_PROPERTY( gravity, "gravity", "gravity" ), UF_PROPERTY( gravityDir, "gravityDir", "gravity direction" ), UF_PROPERTY( radius, "radius", "tail radius" ), UF_PROPERTY( bones, "bones", "bones" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Collider::properties() {
+	using Self = pod::rig::Collider;
+	static const auto table = uf::property::table<Self>( "collider", { UF_PROPERTY( name, "name", "name" ), UF_PROPERTY( node, "node", "node" ), UF_PROPERTY( shape, "shape", "sphere or capsule" ), UF_PROPERTY( inside, "inside", "kept inside" ), UF_PROPERTY( offset, "offset", "offset" ), UF_PROPERTY( tail, "tail", "capsule tail" ), UF_PROPERTY( radius, "radius", "radius" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Rule::properties() {
+	using Self = pod::rig::Rule;
+	static const auto table = uf::property::table<Self>( "rule", { UF_PROPERTY( chain, "chain", "chain" ), UF_PROPERTY( type, "type", "type" ), UF_PROPERTY( start, "start", "start" ), UF_PROPERTY( peak, "peak", "peak" ), UF_PROPERTY( tail, "tail", "tail" ), UF_PROPERTY( end, "end", "end" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Hull::properties() {
+	using Self = pod::rig::Hull;
+	static const auto table = uf::property::table<Self>( "hull", { UF_PROPERTY( center, "center", "centre" ), UF_PROPERTY( points, "points", "points, x y z each" ), UF_PROPERTY( indices, "indices", "triangles" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Body::properties() {
+	using Self = pod::rig::Body;
+	static const auto table = uf::property::table<Self>( "body", { UF_PROPERTY( name, "name", "joint" ), UF_PROPERTY( mass, "mass", "mass, kg" ), UF_PROPERTY( damping, "damping", "damping; < 0 = default" ), UF_PROPERTY( rotdamping, "rotdamping", "rotation damping; < 0 = default" ), UF_PROPERTY( surfaceprop, "surfaceprop", "surface" ), UF_PROPERTY( hull, "hull", "hull" ) } );
+	return table;
+}
+const uf::property::Table& pod::rig::Constraint::properties() {
+	using Self = pod::rig::Constraint;
+	static const auto table = uf::property::table<Self>( "constraint", { UF_PROPERTY( child, "child", "child joint" ), UF_PROPERTY( limits, "limits", "min, max about x, y, z, degrees" ) } );
+	return table;
 }

@@ -162,12 +162,12 @@ bool uf::geom::write( const uf::stl::string& filename, const pod::Geom& geom, bo
 	return uf::vfs::write( filename, w.data().data(), w.data().size() ) == w.data().size();
 }
 
-void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
-	uf::graph::preprocess( graph, metadata, filename );
+void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
+	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
 	pod::Geom geom;
 	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
-	if ( uf::geom::held( filename ) ) graph.metadata["lights"]["lightmap"] = false; // (its lightmaps are of what was saved)
+	if ( uf::geom::held( filename ) ) uf::graph::saidOf( graph )["lights"]["lightmap"] = false; // (its lightmaps are of what was saved)
 	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.settings.key.empty() ? graph.settings.key : filename ) + "/";
 
 	// a material asset by its path: one material of the graph each, whoever names it (none, or one not read: a plain one)
@@ -199,13 +199,13 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename, const u
 		node.transform.position = object.transform.position;
 		node.transform.orientation = object.transform.orientation;
 		node.transform.scale = object.transform.scale;
-		node.metadata["id"] = object.id;
-		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) for ( int i = 0; i < 4; ++i ) node.metadata["color"][i] = object.color[i]; // (its object's colour: uf::graph::process)
+		uf::graph::saidOf( graph, node )["id"] = object.id;
+		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) for ( int i = 0; i < 4; ++i ) uf::graph::saidOf( graph, node )["color"][i] = object.color[i]; // (its object's colour: uf::graph::process)
 		if ( object.collision == pod::Geom::MESH ) {
-			node.metadata["physics"]["type"] = "mesh";
-			node.metadata["physics"]["static"] = true;
-			node.metadata["physics"]["mass"] = 0;
-		} else if ( object.collision == pod::Geom::HULL ) node.metadata["physics"]["type"] = "hull";
+			uf::graph::saidOf( graph, node )["physics"]["type"] = "mesh";
+			uf::graph::saidOf( graph, node )["physics"]["static"] = true;
+			uf::graph::saidOf( graph, node )["physics"]["mass"] = 0;
+		} else if ( object.collision == pod::Geom::HULL ) uf::graph::saidOf( graph, node )["physics"]["type"] = "hull";
 		graph.root.children.emplace_back( index );
 
 		// a draw each material its faces have

@@ -4,11 +4,13 @@
 #include <uf/utils/memory/string.h>
 #include <uf/utils/memory/vector.h>
 #include <uf/utils/memory/map.h>
+#include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/math/vector.h>
 #include <uf/utils/memory/reader.h>
 #include <uf/utils/memory/writer.h>
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <initializer_list>
@@ -54,6 +56,9 @@ namespace uf {
 			// its bytes, as a description keeps it (uf::stl::writer / reader: see uf::property::bytes), and read back; false: they are not one
 			void (*pack)( const void* field, uf::stl::writer& ) = nullptr;
 			bool (*unpack)( void* field, uf::stl::reader& ) = nullptr;
+			// vectors only: component count, and copying the masked components over
+			uint8_t components = 0;
+			void (*merge)( void* field, const void* from, uint8_t mask ) = nullptr;
 		};
 		template<typename T, typename = void> struct CodecOf; // specialized below for what can be a property
 		template<typename T> const Codec& codecOf() { static const Codec codec = CodecOf<T>::make(); return codec; }
@@ -222,9 +227,23 @@ namespace uf {
 		ext::json::Value UF_API get( uf::Entity&, const uf::stl::string& name );
 		// "" or why not; what was set is made again by its component's `changed`
 		uf::stl::string UF_API set( uf::Entity&, const uf::stl::string& name, const ext::json::Value& value );
+		// typed get: false if it has none of that name and type
+		template<typename T> bool get( uf::Entity& entity, const uf::stl::string& name, T& out ) {
+			const auto bound = find( entity, name );
+			const auto& codec = codecOf<T>();
+			if ( !bound.property ) return false;
+			if ( bound.property->codec == &codec ) { out = *(const T*) bound.property->in( bound.object ); return true; }
+			// same type from another library's codec
+			if ( bound.property->codec->kind != codec.kind || std::strcmp( bound.property->codec->type, codec.type ) != 0 ) return false;
+			uf::stl::vector<uint8_t> bytes;
+			uf::stl::writer w( bytes );
+			bound.property->codec->pack( bound.property->in( bound.object ), w );
+			uf::stl::reader r( bytes.data(), bytes.size() );
+			return codec.unpack( &out, r );
+		}
 
 		// a number that is not said: a NaN (a body's gravity that is the world's), told by its bits (-ffast-math, the Dreamcast's, takes x != x for false)
-		template<typename T> bool unsaid( const T& x ) {
+		template<typename T> bool isUnset( const T& x ) {
 			if constexpr ( std::is_same_v<T, float> ) { uint32_t bits; std::memcpy( &bits, &x, sizeof bits ); return ( bits & 0x7FFFFFFFu ) > 0x7F800000u; }
 			else if constexpr ( std::is_same_v<T, double> ) { uint64_t bits; std::memcpy( &bits, &x, sizeof bits ); return ( bits & 0x7FFFFFFFFFFFFFFFull ) > 0x7FF0000000000000ull; }
 			else return false;
@@ -242,8 +261,8 @@ namespace uf {
 				constexpr Kind kind = std::is_floating_point_v<T> ? Kind::FLOAT : std::is_signed_v<T> ? Kind::INT : Kind::UINT;
 				return { kind, std::is_floating_point_v<T> ? "float" : std::is_signed_v<T> ? "int" : "uint",
 					[]( void* f, const ext::json::Value& j ) { if ( !j.is_number() && !j.is_boolean() ) return false; *(T*) f = j.is_boolean() ? (T) j.get<bool>() : std::is_floating_point_v<T> ? (T) j.get<double>() : j.is_number_float() ? (T) j.get<double>() : std::is_signed_v<T> ? (T) j.get<int64_t>() : (T) j.get<uint64_t>(); return true; },
-					[]( const void* f, ext::json::Value& j ) { if ( unsaid( *(const T*) f ) ) j = ext::json::Value(); else j = *(const T*) f; }, // (one not said: a null)
-					[]( const void* a, const void* b ) { return *(const T*) a == *(const T*) b || ( unsaid( *(const T*) a ) && unsaid( *(const T*) b ) ); }, &assignWhole<T>, &packed<T>, &unpacked<T> }; // (a NaN by its bits)
+					[]( const void* f, ext::json::Value& j ) { if ( isUnset( *(const T*) f ) ) j = ext::json::Value(); else j = *(const T*) f; }, // (one not said: a null)
+					[]( const void* a, const void* b ) { return *(const T*) a == *(const T*) b || ( isUnset( *(const T*) a ) && isUnset( *(const T*) b ) ); }, &assignWhole<T>, &packed<T>, &unpacked<T> }; // (a NaN by its bits)
 			}
 		};
 		template<typename T> struct CodecOf<T, std::enable_if_t<std::is_enum_v<T>>> {
@@ -259,7 +278,7 @@ namespace uf {
 		template<typename T, size_t N> struct CodecOf<pod::Vector<T,N>> {
 			static Codec make() {
 				static const char* types[] = { "vec0", "vec1", "vec2", "vec3", "vec4" };
-				return { Kind::VECTOR, N <= 4 ? types[N] : "vec",
+				Codec codec = { Kind::VECTOR, N <= 4 ? types[N] : "vec",
 					[]( void* f, const ext::json::Value& j ) { // (fewer said keep the rest: an ambient of three is an RGBA's colour; a null keeps its own, a camera's limits [ null, -1, null ])
 						if ( !j.is_array() || j.empty() ) return false;
 						const size_t n = std::min<size_t>( N, j.size() );
@@ -269,8 +288,8 @@ namespace uf {
 						return true;
 					},
 					// (one not said, a body's gravity that is the world's: written as a null, and the same as another)
-					[]( const void* f, ext::json::Value& j ) { const auto& v = *(const pod::Vector<T,N>*) f; emptyList( j ); for ( size_t i = 0; i < N; ++i ) { if ( unsaid( v[i] ) ) j.emplace_back(); else j.emplace_back( v[i] ); } },
-					[]( const void* a, const void* b ) { const auto& x = *(const pod::Vector<T,N>*) a; const auto& y = *(const pod::Vector<T,N>*) b; for ( size_t i = 0; i < N; ++i ) if ( !( x[i] == y[i] ) && !( unsaid( x[i] ) && unsaid( y[i] ) ) ) return false; return true; },
+					[]( const void* f, ext::json::Value& j ) { const auto& v = *(const pod::Vector<T,N>*) f; emptyList( j ); for ( size_t i = 0; i < N; ++i ) { if ( isUnset( v[i] ) ) j.emplace_back(); else j.emplace_back( v[i] ); } },
+					[]( const void* a, const void* b ) { const auto& x = *(const pod::Vector<T,N>*) a; const auto& y = *(const pod::Vector<T,N>*) b; for ( size_t i = 0; i < N; ++i ) if ( !( x[i] == y[i] ) && !( isUnset( x[i] ) && isUnset( y[i] ) ) ) return false; return true; },
 					// (a null the fallback's: a body's gravity written [ null, null, null ] is the world's again)
 					[]( void* f, const void* fallback, const ext::json::Value& j ) {
 						if ( j.is_null() ) { *(pod::Vector<T,N>*) f = *(const pod::Vector<T,N>*) fallback; return true; }
@@ -280,6 +299,9 @@ namespace uf {
 					},
 					[]( const void* f, uf::stl::writer& w ) { const auto& v = *(const pod::Vector<T,N>*) f; for ( size_t i = 0; i < N; ++i ) bytes::put( w, v[i] ); },
 					[]( void* f, uf::stl::reader& r ) { auto& v = *(pod::Vector<T,N>*) f; for ( size_t i = 0; i < N; ++i ) bytes::get( r, v[i] ); return r.ok(); } };
+				codec.components = (uint8_t) std::min<size_t>( N, 8 );
+				codec.merge = []( void* f, const void* from, uint8_t mask ) { auto& v = *(pod::Vector<T,N>*) f; const auto& o = *(const pod::Vector<T,N>*) from; for ( size_t i = 0; i < N && i < 8; ++i ) if ( mask & ( 1u << i ) ) v[i] = o[i]; };
+				return codec;
 			}
 		};
 		// on, off, or left to what it is used by ("auto": as the renderer can, as the files beside it say): true, false or "auto"
@@ -344,9 +366,33 @@ namespace uf {
 					return true;
 				} }; }
 		};
-		// what is kept by name: an object of them (as many as it says), each its value's
-		template<typename T> struct CodecOf<uf::stl::map<uf::stl::string, T>> {
-			using Map = uf::stl::map<uf::stl::string, T>;
+		// two (a run's first and last, a tag's key and value): a list of them
+		template<typename A, typename B> struct CodecOf<std::pair<A, B>> {
+			using Pair = std::pair<A, B>;
+			static Codec make() { return { Kind::LIST, "pair",
+				[]( void* f, const ext::json::Value& j ) {
+					if ( !j.is_array() || j.size() != 2 ) return false;
+					Pair read = *(const Pair*) f;
+					if ( !codecOf<A>().read( &read.first, j[0] ) || !codecOf<B>().read( &read.second, j[1] ) ) return false;
+					*(Pair*) f = std::move( read );
+					return true;
+				},
+				[]( const void* f, ext::json::Value& j ) { const auto& p = *(const Pair*) f; emptyList( j ); codecOf<A>().write( &p.first, j.emplace_back() ); codecOf<B>().write( &p.second, j.emplace_back() ); },
+				[]( const void* a, const void* b ) { const auto& x = *(const Pair*) a; const auto& y = *(const Pair*) b; return codecOf<A>().equal( &x.first, &y.first ) && codecOf<B>().equal( &x.second, &y.second ); }, &assignWhole<Pair>,
+				[]( const void* f, uf::stl::writer& w ) { const auto& p = *(const Pair*) f; codecOf<A>().pack( &p.first, w ); codecOf<B>().pack( &p.second, w ); },
+				[]( void* f, uf::stl::reader& r ) { auto& p = *(Pair*) f; return codecOf<A>().unpack( &p.first, r ) && codecOf<B>().unpack( &p.second, r ); } }; }
+		};
+		// what is kept by name: an object of them (as many as it says), each its value's; written in its keys' order (an unordered one too: the same
+		// bytes however it was filled)
+		template<typename Map> struct MapCodec {
+			using T = typename Map::mapped_type;
+			static uf::stl::vector<const typename Map::value_type*> ordered( const Map& m ) {
+				uf::stl::vector<const typename Map::value_type*> out;
+				out.reserve( m.size() );
+				for ( const auto& entry : m ) out.emplace_back( &entry );
+				if constexpr ( !std::is_same_v<Map, uf::stl::map<uf::stl::string, T>> ) std::sort( out.begin(), out.end(), []( const auto* a, const auto* b ) { return a->first < b->first; } );
+				return out;
+			}
 			static Codec make() { return { Kind::OTHER, "map",
 				[]( void* f, const ext::json::Value& j ) {
 					if ( !j.is_object() ) return false;
@@ -359,10 +405,10 @@ namespace uf {
 				[]( const void* a, const void* b ) {
 					const auto& x = *(const Map*) a; const auto& y = *(const Map*) b;
 					if ( x.size() != y.size() ) return false;
-					for ( auto i = x.begin(), k = y.begin(); i != x.end(); ++i, ++k ) if ( i->first != k->first || !codecOf<T>().equal( &i->second, &k->second ) ) return false;
+					for ( const auto& [ key, value ] : x ) { const auto found = y.find( key ); if ( found == y.end() || !codecOf<T>().equal( &value, &found->second ) ) return false; }
 					return true;
 				}, &assignWhole<Map>,
-				[]( const void* f, uf::stl::writer& w ) { const auto& m = *(const Map*) f; w.varint( m.size() ); for ( const auto& [ key, value ] : m ) { w.string( key ); codecOf<T>().pack( &value, w ); } },
+				[]( const void* f, uf::stl::writer& w ) { const auto& m = *(const Map*) f; w.varint( m.size() ); for ( const auto* entry : ordered( m ) ) { w.string( entry->first ); codecOf<T>().pack( &entry->second, w ); } },
 				[]( void* f, uf::stl::reader& r ) {
 					const size_t n = (size_t) r.varint();
 					if ( !r.ok() || n > r.remaining() ) return false;
@@ -372,6 +418,8 @@ namespace uf {
 					return true;
 				} }; }
 		};
+		template<typename T> struct CodecOf<uf::stl::map<uf::stl::string, T>> : MapCodec<uf::stl::map<uf::stl::string, T>> {};
+		template<typename T> struct CodecOf<uf::stl::unordered_map<uf::stl::string, T>> : MapCodec<uf::stl::unordered_map<uf::stl::string, T>> {};
 		// a struct that says its own table: an object of its properties, what it does not say kept (a body's media, each a box of water or a ladder)
 		template<typename T> struct CodecOf<T, std::enable_if_t<Described<T>>> {
 			static Codec make() { return { Kind::OTHER, "object",

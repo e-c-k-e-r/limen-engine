@@ -37,8 +37,8 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 		// all of them (its importer's `unwrap`), else one its `meshes.<id>.unwrap` says
 		bool should = graph.importer.unwrap == pod::Graph::Importer::ALL;
 		if ( !should && graph.importer.unwrap == pod::Graph::Importer::MESHES ) {
-			const auto& said = uf::graph::deltaOf( graph, "meshes", (int32_t) index );
-			should = ext::json::isObject( said ) && said.contains( "unwrap" ) && said["unwrap"].as<bool>( false );
+			const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
+			should = said && said->unwrap;
 		}
 		if ( !should ) continue;
 
@@ -104,7 +104,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	packOptions.createImage = said.createImage;
 	packOptions.rotateChartsToAxis = said.rotateChartsToAxis;
 	packOptions.rotateCharts = said.rotateCharts;
-	packOptions.resolution = graph.importer.page;
+	packOptions.resolution = graph.importer.page.x;
 
 	// add mesh decls to mesh atlases
 	// done after the fact since we'll know the total amount of meshes added

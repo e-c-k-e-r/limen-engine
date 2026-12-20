@@ -4,9 +4,11 @@
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/string/ext.h>
 #include <functional>
+#include <memory>
 
 namespace uf {
 	class UF_API Entity;
+	namespace description { struct Description; }
 
 	namespace asset {
 		enum Type {
@@ -29,9 +31,12 @@ namespace uf {
 			bool initialize = true;
 			bool async = true;
 			bool asComponent = false;
-			bool placed = false; // (a file its entity's description lists as a child: what it makes has an identity, its file)
+			bool fromFile = false; // a child file its entity's description lists: what it makes is identified by that file
 
 			uf::Serializer metadata;
+			// what loads it: its description layers (a graph's: pod::Graph::layers), its files' folder, the URI its parent named it by
+			uf::stl::vector<std::shared_ptr<const uf::description::Description>> layers;
+			uf::stl::string root, parentUri;
 
 			pod::Resolvable<uf::Entity> object;
 		};

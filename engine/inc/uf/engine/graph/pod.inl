@@ -152,11 +152,10 @@ namespace pod {
 
 		uf::Object* entity = NULL;
 		pod::Transform<> transform;
-		uf::Serializer metadata; // what its importer said of it; once its graph is loaded (uf::graph::describe), what its graph reads of it itself
-		// what its entity is made from: what its importer said of it as a description, read once as its graph is loaded (and again by nothing: its
-		// entity made again is made from it), and whether that loads a graph of its own (its `graph.*` that graph's)
+		bool absolute = false; // its transform is the world's, not under its parent's (a Dark object listed under its room)
+		// what its entity is made from (its importer's), and whether that loads a graph of its own (whose `graph.*` it then says)
 		std::shared_ptr<const uf::description::Description> description;
-		bool graphed = false;
+		bool ownsGraph = false;
 		bool despawned = false; // (taken out of the scene: uf::graph::despawn)
 		bool gone = false; // (taken out by the game: killed, broken; not made again as its region comes back, and saved so)
 

@@ -552,7 +552,7 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 	::darkGameKept = game;
 	return game;
 }
-void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
+void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 	impl::DarkContext ctx;
 	auto& buffer = ctx.buffer;
 	if ( !uf::io::readAsBuffer( buffer, filename ) ) {
@@ -574,7 +574,7 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename, cons
 		UF_MSG_ERROR("Inventory offset is past EOF: {}", filename);
 		return;
 	}
-	uf::graph::preprocess( graph, metadata, filename );
+	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
 
 	// the game's archives and the names in them: mounted with the first mission, kept while a graph of one is (the sounds' stay mounted)
@@ -607,7 +607,7 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename, cons
 	}
 	impl::processLinks( graph, ctx );
 	// what its objects are as the engine's classes (a door's Mover, a Button), from what was read of them
-	for ( auto& node : graph.nodes ) ext::lgs::describeClass( node );
+	for ( auto& node : graph.nodes ) ext::lgs::describeClass( graph, node );
 	impl::processSongs( graph, ctx );
 	impl::processSchema( graph, ctx );
 	impl::processMaterials( graph, ctx );
@@ -623,14 +623,14 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename, cons
 	// disable postprocessing flags
 	if ( filename.starts_with("game://") && graph.exporter.path.empty() ) graph.exporter.enabled = false; // disable exporting if loaded from a game's archives (unless to an `exporter.path`)
 	graph.importer.unwrap = pod::Graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
-	graph.metadata["baking"]["enabled"] = false; // disable lightmap baking (we already have those)
+	uf::graph::saidOf( graph )["baking"]["enabled"] = false; // disable lightmap baking (we already have those)
 	graph.importer.parented = false; // disable parenting node transforms
 	// its objects' properties and links are what they were made of: past import nothing reads them
-	for ( auto& node : graph.nodes ) if ( node.metadata.contains( "dark" ) ) node.metadata.erase( "dark" );
-	if ( graph.metadata.contains( "dark" ) && ext::json::isObject( graph.metadata["dark"] ) ) {
-		auto& dark = graph.metadata["dark"];
+	for ( auto& node : graph.nodes ) if ( uf::graph::saidOf( graph, node ).contains( "dark" ) ) uf::graph::saidOf( graph, node ).erase( "dark" );
+	if ( uf::graph::saidOf( graph ).contains( "dark" ) && ext::json::isObject( uf::graph::saidOf( graph )["dark"] ) ) {
+		auto& dark = uf::graph::saidOf( graph )["dark"];
 		if ( dark.contains( "materials" ) ) dark.erase( "materials" ); // (its models' materials' see-through and glow: its materials are made of them)
-		if ( dark.empty() ) graph.metadata.erase( "dark" );
+		if ( dark.empty() ) uf::graph::saidOf( graph ).erase( "dark" );
 	}
 
 	uf::graph::postprocess(graph);

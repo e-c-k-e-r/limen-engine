@@ -142,7 +142,7 @@ namespace uf {
 			State state( Id id ) const { return id < states.size() ? State( states[id] ) : UNLOADED; }
 			size_t count( State state ) const;
 			// the regions that are in any state but unloaded, by id
-			uf::stl::vector<Id> held() const;
+			uf::stl::vector<Id> active() const;
 
 			// pinned regions are not let go of (counted, unpin as many)
 			void pin( Id id );

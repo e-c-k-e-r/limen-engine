@@ -370,10 +370,10 @@ namespace {
 	}
 	pod::Transform<> madeAt( uf::Object& entity ) {
 		pod::Transform<> at = {};
-		const auto* made = uf::description::madeOf( entity );
+		const auto* made = uf::description::originOf( entity );
 		if ( !made || !made->description ) return at;
 		const auto chain = made->description->chain();
-		const auto first = [&]( uint8_t bit ) -> const uf::description::Description* { for ( const auto* link : chain ) if ( link->said & bit ) return link; return nullptr; };
+		const auto first = [&]( uint8_t bit ) -> const uf::description::Description* { for ( const auto* link : chain ) if ( link->transformSet & bit ) return link; return nullptr; };
 		if ( const auto* d = first( uf::description::Description::POSITION ) ) at.position = d->transform.position;
 		if ( const auto* d = first( uf::description::Description::ORIENTATION ) ) at.orientation = d->transform.orientation;
 		if ( const auto* d = first( uf::description::Description::SCALE ) ) at.scale = d->transform.scale;
@@ -446,7 +446,7 @@ namespace {
 	// Where a graph's records are kept when no path is said
 	// (by the URI it is placed by: the same whichever form of it is read)
 	uf::stl::string savePathOf( const pod::Graph& graph ) {
-		uf::stl::string name = graph.settings.placed.empty() ? graph.name : graph.settings.placed;
+		uf::stl::string name = graph.settings.placedUri.empty() ? graph.name : graph.settings.placedUri;
 		for ( auto& c : name ) if ( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '.' || c == '-' ) ) c = '_';
 		return "user://saves/" + name + ".records";
 	}
@@ -737,7 +737,7 @@ namespace {
 			static const int edges[12][2] = { {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7} };
 			for ( auto& e : edges ) uf::debug::drawLine( c[e[0]], c[e[1]], color );
 		};
-		for ( auto id : metadata.streamer.held() ) {
+		for ( auto id : metadata.streamer.active() ) {
 			const bool here = id == metadata.viewer;
 			box( metadata.regions.map.at( id ).bounds, here ? pod::Vector4f{ 1, 1, 0, 1 } : pod::Vector4f{ 0, 1, 0, 1 } );
 			// the portals that the viewer's room has: where it can go on from
@@ -904,7 +904,7 @@ namespace {
 				size_t complex = 0;
 				auto entries = gatherRecords( metadata, *graph, complex );
 				::gatherPlaced( entries, complex );
-				const auto data = uf::record::archive( graph->settings.placed.empty() ? graph->name : graph->settings.placed, entries );
+				const auto data = uf::record::archive( graph->settings.placedUri.empty() ? graph->name : graph->settings.placedUri, entries );
 				uf::io::mkdir( uf::io::directory( path ) );
 				if ( uf::io::write( path, data ) != data.size() ) return "could not write " + path;
 				return "saved records=" + std::to_string( entries.size() ) + " bytes=" + std::to_string( data.size() ) + " not_said=" + std::to_string( complex ) + " to " + path;
@@ -913,7 +913,7 @@ namespace {
 			if ( !uf::io::readAsBuffer( data, path ) || data.empty() ) return "could not read " + path;
 			uf::stl::vector<uf::record::Entry> entries;
 			uf::stl::string why;
-			if ( !uf::record::unarchive( data, graph->settings.placed.empty() ? graph->name : graph->settings.placed, entries, &why, graph->name ) ) return path + " is not usable: " + why;
+			if ( !uf::record::unarchive( data, graph->settings.placedUri.empty() ? graph->name : graph->settings.placedUri, entries, &why, graph->name ) ) return path + " is not usable: " + why;
 			size_t toScene = 0, toRecords = 0, refused = 0;
 			placeRecords( metadata, *graph, entries, toScene, toRecords, refused );
 			metadata.pending = true;
@@ -1190,7 +1190,7 @@ namespace {
 		out << "policy=" << metadata.settings.policy << " load=" << metadata.streamer.settings.load << " keep=" << metadata.streamer.settings.keep << " regions=" << metadata.regions.map.size() << " portals=" << portals / 2 << " unresolved=" << metadata.regions.unresolved
 			<< " resident=" << metadata.streamer.count( uf::region::Streamer::RESIDENT ) << " viewer=" << ( viewer == uf::region::NONE ? -1 : (long long) metadata.regions.map.at( viewer ).key ) << " loads=" << metadata.stats.loads << " unloads=" << metadata.stats.unloads << " evict=" << ( metadata.settings.evict ? "on" : "off" ) << " evicted=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::evictedMeshes( uf::graph::getStorage( *graph ) ) : (size_t) 0; }() ) << " loading=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::loadingMeshes( uf::graph::getStorage( *graph ) ) : (size_t) 0; }() ) << " evicted_kib=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::evictedBytes( *graph ) / 1024 : (size_t) 0; }() ) << " freeze=" << ( metadata.settings.freeze ? "on" : "off" ) << " frozen=" << ( [&]{ auto* host = uf::Entity::find( metadata.host ); size_t n = 0; if ( host && host->hasComponent<pod::Graph>() ) { auto& graph = host->getComponent<pod::Graph>(); for ( auto& list : metadata.regions.members ) for ( int32_t node : list ) n += node < (int32_t) graph.nodes.size() && graph.nodes[node].entity && graph.nodes[node].entity->frozen(); } return n; }() ) << " despawn=" << ( metadata.settings.despawn ? "on" : "off" ) << " taken=" << metadata.entityStats.taken << "/" << metadata.entityStats.refused << " brought=" << metadata.entityStats.brought << " bringing=" << metadata.bringing.size() << " made=" << metadata.entityStats.made << " bring_ms=" << metadata.entityStats.worst << "/" << metadata.entityStats.total << " node_ms=" << metadata.entityStats.worstNode << " node=" << metadata.entityStats.worstName << " records=" << metadata.records.size() << " waiting=" << metadata.waiting.size() << " stream=" << ( metadata.settings.stream ? "on" : "off" ) << " draws=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::worldDrawsResident( *graph ) : (size_t) 0; }() ) << "/" << metadata.drawCount << " orphans=" << metadata.orphans << " hide=" << ( metadata.settings.hide ? "on" : "off" ) << " hidden=" << ( [&]{ auto* host = uf::Entity::find( metadata.host ); return host && host->hasComponent<pod::Graph>() ? uf::graph::hiddenCount( uf::graph::getStorage( host->getComponent<pod::Graph>() ) ) : (size_t) 0; }() ) << "\n";
 		uf::stl::vector<uf::region::Score> resident;
-		for ( auto id : metadata.streamer.held() ) resident.push_back( { id, 0.0f } );
+		for ( auto id : metadata.streamer.active() ) resident.push_back( { id, 0.0f } );
 		out << "resident:"; keys( resident ); out << "\n";
 		return out.str();
 	}

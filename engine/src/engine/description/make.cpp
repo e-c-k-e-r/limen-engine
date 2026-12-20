@@ -31,53 +31,24 @@ namespace {
 		}
 		return hashes;
 	}
-	// a value read into a field of a table's struct: its components said, over what it has
-	bool applied( const uf::description::Value& value, const uf::property::Table& table, const uf::property::Property& property, void* object ) {
-		auto reader = value.reader();
-		// (said as another table's kind of it: read as that, then into this one as JSON)
+	// one of a table's structs at its defaults
+	struct Instance {
+		const uf::property::Table& table;
+		void* at;
+		Instance( const uf::property::Table& t ) : table( t ), at( ::operator new( t.size, std::align_val_t( std::max<size_t>( t.align, alignof( std::max_align_t ) ) ) ) ) { t.construct( at ); }
+		~Instance() { table.destroy( at ); ::operator delete( at, std::align_val_t( std::max<size_t>( table.align, alignof( std::max_align_t ) ) ) ); }
+	};
+	// a value read into a field (one name is one type, the registry checks)
+	bool applied( const uf::description::Value& value, const uf::property::Property& property, void* object ) {
 		const auto paths = uf::description::paths( value.hash );
-		if ( !paths.empty() && paths.front()->property->codec->pack != property.codec->pack && paths.front()->binding->table->construct ) {
-			const auto& other = *paths.front()->binding->table;
-			void* scratch = ::operator new( other.size, std::align_val_t( std::max<size_t>( other.align, alignof( std::max_align_t ) ) ) );
-			other.construct( scratch );
-			ext::json::Value said;
-			if ( paths.front()->property->codec->unpack( paths.front()->property->in( scratch ), reader ) ) said = uf::property::write( *paths.front()->property, scratch );
-			other.destroy( scratch );
-			::operator delete( scratch, std::align_val_t( std::max<size_t>( other.align, alignof( std::max_align_t ) ) ) );
-			return !ext::json::isNull( said ) && uf::property::read( property, object, said );
-		}
-		if ( !value.mask ) return property.codec->unpack( property.in( object ), reader );
-		if ( !table.construct ) return false;
-		void* scratch = ::operator new( table.size, std::align_val_t( std::max<size_t>( table.align, alignof( std::max_align_t ) ) ) );
-		table.construct( scratch );
-		bool ok = property.codec->unpack( property.in( scratch ), reader );
-		if ( ok ) {
-			ext::json::Value said;
-			property.codec->write( property.in( scratch ), said );
-			if ( said.is_array() ) {
-				for ( size_t i = 0; i < said.size(); ++i ) if ( i >= 8 || !( value.mask & ( 1u << i ) ) ) said[i] = ext::json::Value();
-				ok = property.codec->read( property.in( object ), said );
-			} else ok = false;
-		}
-		table.destroy( scratch );
-		::operator delete( scratch, std::align_val_t( std::max<size_t>( table.align, alignof( std::max_align_t ) ) ) );
-		return ok;
+		if ( paths.empty() ) { auto reader = value.reader(); return !value.mask && property.codec->unpack( property.in( object ), reader ); }
+		if ( paths.front()->property->codec->pack != property.codec->pack ) return false;
+		return uf::description::apply( value, *paths.front(), property.in( object ) );
 	}
-
-	// a graph's description as its loader reads it: what its layers say under `graph`, its nodes' deltas, its root, the URI it is placed by
-	ext::json::Value graphOf( const uf::stl::vector<const Description*>& layers, const uf::stl::string& root, const uf::stl::string& placed ) {
-		auto out = uf::description::under( layers, "graph" );
-		out["root"] = root;
-		out["placed"] = placed;
-		return out;
-	}
-	const ext::json::Value& member( const ext::json::Value& json, const char* key ) { static const ext::json::Value none; return ext::json::isObject( json ) && json.contains( key ) ? json[key] : none; }
 
 	// what it loads (its chain's, nearest first: its own before its prefabs'), each bound to what plays it
-	void queueAssets( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& layers ) {
+	void queueAssets( uf::Object& self, const Description& d ) {
 		auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
-		auto& scene = uf::scene::getCurrentScene();
-		const auto queued = [&]( uf::Object& to, const Description& what ) { ::queueAssets( to, what, {} ); };
 		for ( const auto* link : d.chain() ) for ( const auto& asset : link->assets ) {
 			const auto type = (uf::asset::Type) asset.type;
 			uf::asset::Payload payload = self.resolveToPayload( asset.uri );
@@ -97,24 +68,9 @@ namespace {
 				case uf::asset::Type::GRAPH: {
 					payload.asComponent = true;
 					if ( asset.bind ) uf::instantiator::bind( "GraphBehavior", self );
-					payload.metadata = ::graphOf( layers, metadata.system.root, asset.uri );
-					const auto& graph = payload.metadata;
-					// (what plays while the rest of the graph loads: soundscapes, music)
-					if ( ext::json::isObject( ::member( graph, "assets" ) ) || ext::json::isArray( ::member( graph, "assets" ) ) ) {
-						ext::json::Value loads;
-						loads["assets"] = graph["assets"];
-						queued( scene, uf::description::fromJson( loads, "", metadata.system.root ) );
-					}
-					// a graph's music is its scene's (its AudioEmitterBehavior's `bgm`), given once the scene holds it (a scene is made after the assets it loads)
-					ext::json::Value bgm;
-					if ( ext::json::isObject( ::member( graph, "bgm" ) ) ) bgm["bgm"] = graph["bgm"];
-					else if ( ::member( graph, "bgm" ).is<uf::stl::string>() ) bgm["bgm"]["load"] = graph["bgm"];
-					if ( !ext::json::isNull( bgm ) ) uf::thread::queue( uf::thread::mainThreadName, [uid = scene.getUid(), bgm]{
-						auto* holder = uf::Entity::find( uid );
-						const auto bound = holder ? uf::property::find( *holder, "bgm.load" ) : uf::property::Bound{};
-						if ( !bound.binding ) return;
-						uf::property::load( *bound.binding->table, bound.object, bgm, [&]( const uf::property::Property& property ){ if ( bound.binding->changed ) bound.binding->changed( *holder, property ); } );
-					});
+					if ( const auto* origin = uf::description::originOf( self ) ) payload.layers = origin->shared();
+					payload.root = metadata.system.root;
+					payload.parentUri = asset.uri;
 				} break;
 				default: break;
 			}
@@ -136,8 +92,8 @@ namespace {
 		for ( const auto* over : overs ) for ( const auto& entity : over->entities ) add( entity );
 		if ( placed.empty() ) return;
 		const auto said = [&]( const Placed& p, auto get ) { for ( auto it = p.over.rbegin(); it != p.over.rend(); ++it ) if ( const auto v = get( **it ); v.first ) return v.second; return get( *p.base ).second; };
-		const auto parentOf = [&]( const Placed& p ) { return said( p, []( const Description& e ) { return std::make_pair( e.parent.said(), e.parent ); } ); };
-		const auto ignored = [&]( const Placed& p ) { return said( p, []( const Description& e ) { return std::make_pair( ( e.flags & Description::IGNORE_SAID ) != 0, e.ignored() ); } ); };
+		const auto parentOf = [&]( const Placed& p ) { return said( p, []( const Description& e ) { return std::make_pair( e.parent.valid(), e.parent ); } ); };
+		const auto ignored = [&]( const Placed& p ) { return said( p, []( const Description& e ) { return std::make_pair( ( e.flags & Description::IGNORE_SET ) != 0, e.ignored() ); } ); };
 		const auto root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 		std::function<void( uf::Object&, const uf::description::Id& )> under;
 		const auto make = [&]( uf::Object& parent, Placed& p ) {
@@ -150,7 +106,7 @@ namespace {
 			placement.root = root;
 			for ( const auto* over : p.over ) placement.over.emplace_back( std::shared_ptr<const Description>( std::shared_ptr<const Description>(), over ) ); // (its file's: not owned)
 			uf::description::make( child, *p.base, std::move( placement ) );
-			child.getComponent<uf::description::Made>().placed = true;
+			child.getComponent<uf::description::Origin>().fromFile = true;
 			child.initialize();
 			under( child, p.base->id );
 		};
@@ -170,16 +126,16 @@ namespace {
 	void makeChildren( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& overs ) {
 		// (marked before it starts: what it registers as, its I/O, its ID)
 		const auto placed = []( uf::Entity& child ) {
-			auto& made = child.getComponent<uf::description::Made>();
-			made.placed = true;
-			if ( made.description ) child.initialize(); // (one left out is not made)
+			auto& origin = child.getComponent<uf::description::Origin>();
+			origin.fromFile = true;
+			if ( origin.description ) child.initialize(); // (one left out is not made)
 		};
 		::makeEntities( self, d, overs );
 		for ( const auto* link : d.chain() ) for ( const auto& child : link->children ) {
 			if ( child.file.empty() ) continue;
 			uf::asset::Payload payload = self.resolveToPayload( child.file );
 			if ( !uf::asset::isExpected( payload, uf::asset::Type::JSON ) ) continue;
-			payload.placed = true;
+			payload.fromFile = true;
 			if ( child.delay > -1 ) {
 				payload.uri = child.file;
 				self.queueHook( "asset:Load.%UID%", payload, child.delay );
@@ -189,13 +145,13 @@ namespace {
 		}
 	}
 	// whether what an entity is made of (its chain, what is over it) has it among its file's entities
-	bool among( const uf::description::Made& file, const Description* d ) {
+	bool among( const uf::description::Origin& file, const Description* d ) {
 		for ( const auto* link : file.layers() ) for ( const auto& entity : link->entities ) if ( &entity == d ) return true;
 		return false;
 	}
 }
 
-uf::stl::vector<const uf::description::Description*> uf::description::Made::layers() const {
+uf::stl::vector<const uf::description::Description*> uf::description::Origin::layers() const {
 	uf::stl::vector<const Description*> out;
 	if ( description ) {
 		out = description->chain();
@@ -204,8 +160,17 @@ uf::stl::vector<const uf::description::Description*> uf::description::Made::laye
 	for ( const auto* layer : over ) if ( layer ) out.emplace_back( layer );
 	return out;
 }
-uf::description::Made* uf::description::madeOf( uf::Entity& entity ) { return entity.hasComponent<Made>() ? &entity.getComponent<Made>() : nullptr; }
-const uf::description::Made* uf::description::madeOf( const uf::Entity& entity ) { return entity.hasComponent<Made>() ? &entity.getComponent<Made>() : nullptr; }
+uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::description::Origin::shared() const {
+	uf::stl::vector<std::shared_ptr<const Description>> out;
+	for ( const auto* layer : layers() ) {
+		std::shared_ptr<const Description> holder;
+		for ( const auto& o : own ) if ( o.get() == layer ) { holder = o; break; }
+		out.emplace_back( holder ? holder : std::shared_ptr<const Description>( std::shared_ptr<const Description>(), layer ) );
+	}
+	return out;
+}
+uf::description::Origin* uf::description::originOf( uf::Entity& entity ) { return entity.hasComponent<Origin>() ? &entity.getComponent<Origin>() : nullptr; }
+const uf::description::Origin* uf::description::originOf( const uf::Entity& entity ) { return entity.hasComponent<Origin>() ? &entity.getComponent<Origin>() : nullptr; }
 
 size_t uf::description::load( const uf::stl::vector<const Description*>& layers, const uf::property::Table& table, void* object ) {
 	const auto& hashes = ::hashesOf( table );
@@ -213,21 +178,21 @@ size_t uf::description::load( const uf::stl::vector<const Description*>& layers,
 	for ( const auto* layer : layers ) for ( const auto& value : valuesOf( layer->values ) ) {
 		for ( size_t i = 0; i < hashes.size(); ++i ) {
 			if ( hashes[i] != value.hash ) continue;
-			read += ::applied( value, table, table.properties[i], object );
+			read += ::applied( value, table.properties[i], object );
 			break;
 		}
 	}
 	return read;
 }
 size_t uf::description::load( uf::Entity& entity, const uf::property::Table& table, void* object ) {
-	const auto* made = madeOf( entity );
-	return made ? load( made->layers(), table, object ) : 0;
+	const auto* origin = originOf( entity );
+	return origin ? load( origin->layers(), table, object ) : 0;
 }
 ext::json::Value uf::description::pendingOf( uf::Entity& entity ) {
 	ext::json::Value out;
-	const auto* made = madeOf( entity );
-	if ( !made ) return out;
-	for ( const auto* layer : made->layers() ) {
+	const auto* origin = originOf( entity );
+	if ( !origin ) return out;
+	for ( const auto* layer : origin->layers() ) {
 		if ( layer->pending.empty() ) continue;
 		ext::json::Value said;
 		uf::stl::reader r( layer->pending.data(), layer->pending.size() );
@@ -236,28 +201,31 @@ ext::json::Value uf::description::pendingOf( uf::Entity& entity ) {
 	}
 	return out;
 }
-ext::json::Value uf::description::said( const uf::stl::vector<const Description*>& layers, const uf::stl::string& name ) {
+ext::json::Value uf::description::jsonOf( const uf::stl::vector<const Description*>& layers, const uf::stl::string& name ) {
 	const auto* p = path( name );
 	if ( !p || !p->binding->table->construct ) return ext::json::Value();
-	const auto& table = *p->binding->table;
-	void* object = ::operator new( table.size, std::align_val_t( std::max<size_t>( table.align, alignof( std::max_align_t ) ) ) );
-	table.construct( object );
+	::Instance object( *p->binding->table );
 	bool any = false;
 	for ( const auto* layer : layers ) {
 		Value value;
-		if ( find( layer->values, p->hash, value ) ) any = ::applied( value, table, *p->property, object ) || any;
+		if ( find( layer->values, p->hash, value ) ) any = ::applied( value, *p->property, object.at ) || any;
 	}
-	ext::json::Value out = any ? uf::property::write( *p->property, object ) : ext::json::Value();
-	table.destroy( object );
-	::operator delete( object, std::align_val_t( std::max<size_t>( table.align, alignof( std::max_align_t ) ) ) );
-	return out;
+	return any ? uf::property::write( *p->property, object.at ) : ext::json::Value();
 }
-ext::json::Value uf::description::said( uf::Entity& entity, const uf::stl::string& name ) {
-	const auto* made = madeOf( entity );
-	return made ? said( made->layers(), name ) : ext::json::Value();
+ext::json::Value uf::description::jsonOf( uf::Entity& entity, const uf::stl::string& name ) {
+	const auto* origin = originOf( entity );
+	return origin ? jsonOf( origin->layers(), name ) : ext::json::Value();
+}
+bool uf::description::sets( uf::Entity& entity, const uf::stl::string& name ) {
+	const auto* origin = originOf( entity );
+	const auto* p = path( name );
+	if ( !origin || !p ) return false;
+	Value value;
+	for ( const auto* layer : origin->layers() ) if ( find( layer->values, p->hash, value ) ) return true;
+	return false;
 }
 
-std::shared_ptr<const uf::description::Description> uf::description::ofMetadata( const ext::json::Value& json, bool pending, Report* report ) {
+std::shared_ptr<const uf::description::Description> uf::description::fromKeys( const ext::json::Value& json, bool pending, Report* report ) {
 	ext::json::Value file;
 	if ( ext::json::isObject( json ) ) {
 		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
@@ -269,23 +237,23 @@ std::shared_ptr<const uf::description::Description> uf::description::ofMetadata(
 }
 
 void uf::description::describe( uf::Entity& entity, const ext::json::Value& json ) {
-	auto layer = ofMetadata( json, true );
-	auto& made = entity.getComponent<Made>();
-	if ( !made.description ) made.description = layer.get();
-	else made.over.emplace_back( layer.get() );
-	made.own.emplace_back( std::move( layer ) );
+	auto layer = fromKeys( json, true );
+	auto& origin = entity.getComponent<Origin>();
+	if ( !origin.description ) origin.description = layer.get();
+	else origin.over.emplace_back( layer.get() );
+	origin.own.emplace_back( std::move( layer ) );
 }
 bool uf::description::make( uf::Object& self, std::shared_ptr<const Description> own, Placement&& placement ) {
 	if ( !own ) return false;
 	const auto* d = own.get();
-	self.getComponent<Made>().own.emplace_back( std::move( own ) );
+	self.getComponent<Origin>().own.emplace_back( std::move( own ) );
 	return make( self, *d, std::move( placement ) );
 }
 bool uf::description::make( uf::Object& self, const Description& d, Placement&& placement ) {
-	auto& made = self.getComponent<Made>();
-	made.description = &d;
-	for ( auto& layer : placement.over ) if ( layer ) { made.over.emplace_back( layer.get() ); made.own.emplace_back( std::move( layer ) ); }
-	const auto layers = made.layers();
+	auto& origin = self.getComponent<Origin>();
+	origin.description = &d;
+	for ( auto& layer : placement.over ) if ( layer ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( std::move( layer ) ); }
+	const auto layers = origin.layers();
 
 	auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
 	if ( !d.source.empty() ) {
@@ -296,7 +264,7 @@ bool uf::description::make( uf::Object& self, const Description& d, Placement&& 
 	self.wake();
 
 	// its name (else its class's), and where it is as it says, whatever it was: what is over it (an instance's delta on it), nearest first, then its chain
-	const auto overs = made.over; // (farthest first)
+	const auto overs = origin.over; // (farthest first)
 	const uf::stl::string* named = nullptr;
 	for ( auto it = overs.rbegin(); it != overs.rend() && !named; ++it ) if ( !(*it)->name.empty() ) named = &(*it)->name;
 	const auto& name = named ? *named : d.named();
@@ -305,8 +273,8 @@ bool uf::description::make( uf::Object& self, const Description& d, Placement&& 
 		auto& transform = self.getComponent<pod::Transform<>>();
 		const auto chain = d.chain();
 		const auto first = [&]( uint8_t bit ) -> const Description* {
-			for ( auto it = overs.rbegin(); it != overs.rend(); ++it ) if ( (*it)->said & bit ) return *it;
-			for ( const auto* link : chain ) if ( link->said & bit ) return link;
+			for ( auto it = overs.rbegin(); it != overs.rend(); ++it ) if ( (*it)->transformSet & bit ) return *it;
+			for ( const auto* link : chain ) if ( link->transformSet & bit ) return link;
 			return nullptr;
 		};
 		if ( const auto* at = first( Description::POSITION ) ) transform.position = at->transform.position;
@@ -326,41 +294,49 @@ bool uf::description::make( uf::Object& self, const Description& d, Placement&& 
 		self.addBehavior( *behavior );
 	}
 
-	::queueAssets( self, d, layers );
+	::queueAssets( self, d );
 	::makeChildren( self, d, overs );
 	return true;
 }
 
 size_t uf::description::reload( uf::Object& self, const Description& now ) {
-	auto* made = madeOf( self );
-	if ( !made ) return 0;
-	const auto before = made->layers();
-	made->description = &now;
-	const auto after = made->layers();
-	// each of its tables' properties its layers say otherwise now: set (a property no longer said, its default), what it makes again told
+	auto* origin = originOf( self );
+	if ( !origin ) return 0;
+	const auto before = origin->layers();
+	origin->description = &now;
+	const auto after = origin->layers();
+	// set what the layers now say differently (unsaid: default), and tell `changed`
 	size_t set = 0;
 	for ( const auto& bound : uf::property::of( self ) ) {
-		for ( const auto& property : bound.binding->table->properties ) {
-			const auto was = said( before, property.name ), is = said( after, property.name );
-			if ( was == is ) continue;
-			if ( uf::property::set( self, property.name, is ).empty() ) ++set;
+		const auto& table = *bound.binding->table;
+		if ( !table.construct ) continue; // a script's, no description says it
+		::Instance was( table ), is( table );
+		load( before, table, was.at );
+		load( after, table, is.at );
+		for ( const auto& property : table.properties ) {
+			if ( property.codec->equal( property.in( was.at ), property.in( is.at ) ) ) continue;
+			uf::stl::vector<uint8_t> bytes;
+			uf::stl::writer w( bytes );
+			property.codec->pack( property.in( is.at ), w );
+			uf::stl::reader r( bytes.data(), bytes.size() );
+			if ( !property.codec->unpack( property.in( bound.object ), r ) ) continue;
+			if ( bound.binding->changed ) bound.binding->changed( self, property );
+			++set;
 		}
 	}
 	// where it is, where it says
 	auto& transform = self.getComponent<pod::Transform<>>();
 	const auto chain = now.chain();
-	for ( const auto* link : chain ) if ( link->said & Description::POSITION ) { transform.position = link->transform.position; break; }
-	for ( const auto* link : chain ) if ( link->said & Description::ORIENTATION ) { transform.orientation = link->transform.orientation; break; }
-	for ( const auto* link : chain ) if ( link->said & Description::SCALE ) { transform.scale = link->transform.scale; break; }
+	for ( const auto* link : chain ) if ( link->transformSet & Description::POSITION ) { transform.position = link->transform.position; break; }
+	for ( const auto* link : chain ) if ( link->transformSet & Description::ORIENTATION ) { transform.orientation = link->transform.orientation; break; }
+	for ( const auto* link : chain ) if ( link->transformSet & Description::SCALE ) { transform.scale = link->transform.scale; break; }
 	return set;
 }
 
 bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri ) {
-	const auto* made = madeOf( self );
-	if ( !made || !made->description ) return false;
-	const auto layers = made->layers();
-	const auto& root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
-	for ( const auto* link : made->description->chain() ) for ( const auto& asset : link->assets ) {
+	const auto* origin = originOf( self );
+	if ( !origin || !origin->description ) return false;
+	for ( const auto* link : origin->description->chain() ) for ( const auto& asset : link->assets ) {
 		if ( asset.uri != uri ) continue;
 		uf::asset::Payload payload = self.resolveToPayload( asset.uri );
 		payload.object = self.resolvable<>();
@@ -368,7 +344,9 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 		payload.asComponent = asset.component;
 		if ( (uf::asset::Type) asset.type == uf::asset::Type::GRAPH ) {
 			payload.asComponent = true;
-			payload.metadata = ::graphOf( layers, root, asset.uri );
+			payload.layers = origin->shared();
+			payload.root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+			payload.parentUri = asset.uri;
 			// (what it drew given back: its nodes are under its root, the entity's child, taken out with it)
 			if ( self.hasComponent<pod::Graph>() ) {
 				auto& graph = self.getComponent<pod::Graph>();
@@ -411,7 +389,7 @@ uf::stl::string uf::description::idOf( const pod::Graph& graph, int32_t index ) 
 	const auto placer = owner ? idOf( *owner ) : uf::stl::string();
 	if ( placer.empty() ) return "";
 	// placed by a file: in the URI it says it by; else through what placed it
-	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( graph.settings.placed.empty() ? graph.name : graph.settings.placed, key );
+	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( graph.settings.placedUri.empty() ? graph.name : graph.settings.placedUri, key );
 	return placer + "/" + key;
 }
 uf::stl::string uf::description::idOf( uf::Entity& entity ) {
@@ -420,19 +398,19 @@ uf::stl::string uf::description::idOf( uf::Entity& entity ) {
 		pod::Graph* graph = nullptr;
 		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &graph ); node && graph ) return idOf( *graph, (int32_t) ( node - graph->nodes.data() ) );
 	}
-	const auto* made = madeOf( entity );
-	if ( !made || !made->description ) return "";
-	const auto* d = made->description;
+	const auto* origin = originOf( entity );
+	if ( !origin || !origin->description ) return "";
+	const auto* d = origin->description;
 	// a file whole: a scene's, or one its parent lists where its parent is placed (one of a template's a script or the game made is not)
 	if ( !d->source.empty() ) {
 		if ( !entity.hasParent() ) return d->source;
-		return made->placed && !idOf( entity.getParent() ).empty() ? d->source : "";
+		return origin->fromFile && !idOf( entity.getParent() ).empty() ? d->source : "";
 	}
 	// one of its file's entities: through the entity of its file (where its maker says, that)
-	if ( !d->id.said() || !made->placed ) return "";
-	if ( !made->scope.empty() ) return join( made->scope, d->id.text() );
+	if ( !d->id.valid() || !origin->fromFile ) return "";
+	if ( !origin->scope.empty() ) return join( origin->scope, d->id.text() );
 	for ( uf::Entity* at = entity.hasParent() ? &entity.getParent() : nullptr; at; at = at->hasParent() ? &at->getParent() : nullptr ) {
-		const auto* file = madeOf( *at );
+		const auto* file = originOf( *at );
 		if ( !file || !file->description || !::among( *file, d ) ) continue;
 		return join( idOf( *at ), d->id.text() );
 	}

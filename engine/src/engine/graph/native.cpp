@@ -1,6 +1,6 @@
 // a saved graph's description (its graph.json) as bytes, as a pack holds it: each table's fields in the order the exporter writes them, typed, no names;
-// its metadata as what its importer made (pod::Graph::Made) and its description's values, each node's as its description's bytes. Read back as the
-// tree the reader reads
+// what its importer said of it and each node's description as their bytes, what it made beside its parts as its table's. Read back as the tree the
+// reader reads
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/description/description.h>
@@ -14,9 +14,9 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 1;
+	constexpr uint16_t VERSION = 2;
 
-	enum class Kind : uint8_t { STR, UINT, INT, F32, BOOL, ARR, OBJ, MAP, LEVEL, METADATA, NODE };
+	enum class Kind : uint8_t { STR, UINT, INT, F32, BOOL, ARR, OBJ, MAP, LEVEL, MADE, DESCRIPTION };
 	struct Shape {
 		Kind kind = Kind::STR;
 		uf::stl::vector<std::pair<const char*, const Shape*>> fields; // (OBJ)
@@ -58,8 +58,8 @@ namespace {
 				{ "channels", arr( obj( { { "path", STR }, { "node", INT }, { "sampler", UINT } } ) ) } } );
 			const auto* skin = obj( { { "name", STR }, { "joints", arr( INT ) }, { "inverseBindMatrices", obj( { { "buffer", STR }, { "count", UINT }, { "offset", UINT }, { "length", UINT } } ) } } );
 			const auto* transform = obj( { { "position", floats }, { "orientation", floats }, { "scale", floats } } );
-			const auto* node = obj( { { "name", STR }, { "index", INT }, { "skin", INT }, { "mesh", INT }, { "parent", INT }, { "children", arr( INT ) }, { "transform", transform }, { "metadata", of( Kind::NODE ) } } );
-			return obj( { { "metadata", of( Kind::METADATA ) }, { "materials", table }, { "textures", table }, { "lights", table }, { "samplers", samplers },
+			const auto* node = obj( { { "name", STR }, { "index", INT }, { "skin", INT }, { "mesh", INT }, { "parent", INT }, { "children", arr( INT ) }, { "transform", transform }, { "description", of( Kind::DESCRIPTION ) }, { "absolute", BOOL } } );
+			return obj( { { "imported", of( Kind::DESCRIPTION ) }, { "made", of( Kind::MADE ) }, { "key", STR }, { "materials", table }, { "textures", table }, { "lights", table }, { "samplers", samplers },
 				{ "ambientProbes", blob }, { "lightLayers", layers }, { "primitives", arr( primitive ) }, { "images", arr( image ) }, { "meshes", arr( mesh ) },
 				{ "colliders", arr( mesh ) }, { "bvhs", arr( bvh ) }, { "animations", map( animation ) }, { "skins", arr( skin ) }, { "nodes", arr( node ) }, { "root", node } } );
 		}();
@@ -76,32 +76,6 @@ namespace {
 		r.bytes( bytes.data(), size );
 		return r.ok();
 	}
-	// (deep: what `made` says taken out of `json`)
-	void subtract( ext::json::Value& json, const ext::json::Value& made ) {
-		if ( !ext::json::isObject( json ) || !ext::json::isObject( made ) ) return;
-		ext::json::forEach( made, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
-			if ( !json.contains( key ) ) return;
-			if ( ext::json::isObject( value ) && ext::json::isObject( json[key] ) ) { subtract( json[key], value ); if ( json[key].empty() ) json.erase( key ); }
-			else json.erase( key );
-		});
-	}
-	// a node's metadata (what its entity is made of: uf::graph's metadataOf, a description's keys with its metadata's beside them) as an entity's
-	// description, and back
-	const char* const FIELDS[] = { "name", "type", "behaviors", "assets", "import", "imports", "include", "includes", "system", "source", "root", "ignore", "static", "id", "parent", "entities", "next id", "transform" };
-	ext::json::Value asDescription( const ext::json::Value& metadata ) {
-		ext::json::Value out = ext::json::object(), keys = metadata;
-		for ( const char* key : ::FIELDS ) if ( keys.contains( key ) ) { out[key] = keys[key]; keys.erase( key ); }
-		if ( keys.contains( "metadata" ) && ext::json::isObject( keys["metadata"] ) ) { ext::json::Value inner = keys["metadata"]; keys.erase( "metadata" ); ext::json::overlay( inner, keys ); keys = inner; }
-		out["metadata"] = keys;
-		return out;
-	}
-	ext::json::Value fromDescription( const ext::json::Value& description ) {
-		ext::json::Value out = ext::json::isObject( ::at( description, "metadata" ) ) ? description["metadata"] : ext::json::Value();
-		if ( !ext::json::isObject( out ) ) { out = ext::json::Value(); static_cast<ext::json::base_value&>( out ) = ext::json::base_value::object(); }
-		for ( const char* key : ::FIELDS ) if ( !::at( description, key ).is_null() ) out[key] = description[key];
-		return out;
-	}
-
 	bool writeShape( uf::stl::writer& w, const ext::json::Value& v, const Shape& shape, const uf::stl::string& path, uf::stl::vector<uf::stl::string>& unsaid ) {
 		const auto wrong = [&]{ unsaid.emplace_back( path.empty() ? "(the graph)" : path ); return false; };
 		switch ( shape.kind ) {
@@ -158,27 +132,18 @@ namespace {
 				}
 				return ok;
 			}
-			// what its importer made, then what else it says as its description's values (`graph.*`)
-			case Kind::METADATA: {
+			case Kind::MADE: {
 				if ( !ext::json::isObject( v ) ) return wrong();
+				const auto& table = pod::Graph::Made::properties();
 				pod::Graph::Made made;
-				uf::graph::loadMade( made, v );
-				uf::graph::packMade( made, w );
-				ext::json::Value said;
-				uf::graph::saveMade( made, said );
-				ext::json::Value rest = v;
-				::subtract( rest, said );
-				ext::json::Value description;
-				description["metadata"]["graph"] = rest;
-				uf::description::Report report;
-				::blob( w, uf::description::toStream( uf::description::fromJson( description, "", "", &report, true ) ) );
-				for ( const auto& key : report.unclaimed ) unsaid.emplace_back( "metadata." + key + " (kept as its scripts' to read)" );
+				uf::property::load( table, &made, v );
+				uf::property::packAll( table, &made, w );
 				return true;
 			}
-			case Kind::NODE: {
+			case Kind::DESCRIPTION: {
 				if ( !ext::json::isObject( v ) ) return wrong();
 				uf::description::Report report;
-				::blob( w, uf::description::toStream( uf::description::fromJson( ::asDescription( v ), "", "", &report, true ) ) );
+				::blob( w, uf::description::toStream( uf::description::fromJson( v, "", "", &report, true ) ) );
 				for ( const auto& key : report.unclaimed ) unsaid.emplace_back( path + "." + key + " (kept as its scripts' to read)" );
 				return true;
 			}
@@ -211,21 +176,17 @@ namespace {
 					if ( !readShape( r, v[shape.fields[i].first], *shape.fields[i].second ) ) return false;
 				}
 			} break;
-			case Kind::METADATA: {
+			case Kind::MADE: {
+				const auto& table = pod::Graph::Made::properties();
 				pod::Graph::Made made;
-				if ( !uf::graph::unpackMade( made, r ) ) return false;
+				if ( !uf::property::unpackAll( table, &made, r ) ) return false;
 				v = ext::json::object();
-				uf::graph::saveMade( made, v );
-				uf::stl::vector<uint8_t> bytes;
-				if ( !::blob( r, bytes ) ) return false;
-				const auto description = uf::description::toJson( uf::description::fromStream( bytes ) );
-				const auto& graph = ::at( ::at( description, "metadata" ), "graph" );
-				if ( ext::json::isObject( graph ) ) ext::json::overlay( v, graph );
+				uf::property::save( table, &made, v );
 			} break;
-			case Kind::NODE: {
+			case Kind::DESCRIPTION: {
 				uf::stl::vector<uint8_t> bytes;
 				if ( !::blob( r, bytes ) ) return false;
-				v = ::fromDescription( uf::description::toJson( uf::description::fromStream( bytes ) ) );
+				v = uf::description::toJson( uf::description::fromStream( bytes ) );
 			} break;
 		}
 		return r.ok();

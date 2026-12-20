@@ -611,28 +611,6 @@ void ext::opengl::Graphic::destroy() {
 }
 
 #include <uf/utils/string/hash.h>
-void ext::opengl::GraphicDescriptor::parse( ext::json::Value& metadata ) {
-	if ( metadata["front face"].is<uf::stl::string>() ) {
-		if ( metadata["front face"].as<uf::stl::string>() == "ccw" ) frontFace = ext::opengl::enums::Face::CCW;
-		else if ( metadata["front face"].as<uf::stl::string>() == "cw" ) frontFace = ext::opengl::enums::Face::CW;
-	}
-	if ( metadata["cull mode"].is<uf::stl::string>() ) {
-		if ( metadata["cull mode"].as<uf::stl::string>() == "back" ) cullMode = ext::opengl::enums::CullMode::BACK;
-		else if ( metadata["cull mode"].as<uf::stl::string>() == "front" ) cullMode = ext::opengl::enums::CullMode::FRONT;
-		else if ( metadata["cull mode"].as<uf::stl::string>() == "none" ) cullMode = ext::opengl::enums::CullMode::NONE;
-		else if ( metadata["cull mode"].as<uf::stl::string>() == "both" ) cullMode = ext::opengl::enums::CullMode::BOTH;
-	}
-
-	if ( ext::json::isObject(metadata["depth bias"]) ) {
-		depth.bias.enable = true;
-		depth.bias.constant = metadata["depth bias"]["constant"].as<float>();
-		depth.bias.slope = metadata["depth bias"]["slope"].as<float>();
-		depth.bias.clamp = metadata["depth bias"]["clamp"].as<float>();
-	}
-
-	depth.test = metadata["depth test"].as<bool>( depth.test );
-	depth.write = metadata["depth write"].as<bool>( depth.write );
-}
 ext::opengl::GraphicDescriptor::hash_t ext::opengl::GraphicDescriptor::hash() const {
 	size_t hash{};
 

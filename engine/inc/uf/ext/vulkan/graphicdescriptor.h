@@ -66,7 +66,6 @@ namespace ext {
 			bool invalidated = false;
 
 			hash_t hash() const;
-			void parse( ext::json::Value& );
 			bool operator==( const GraphicDescriptor& right ) const { return this->hash() == right.hash(); }
 			bool operator!=( const GraphicDescriptor& right ) const { return this->hash() != right.hash(); }
 		};

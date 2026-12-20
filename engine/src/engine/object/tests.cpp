@@ -233,7 +233,7 @@ TEST(ObjectBody_ItsDescriptionIsReadAsItsTableSaysAndAnOlderFilesFormsToo, {
 	EXPECT_NEAR( metadata.physics.gravity.y, -14.0f, 1.0e-6f ); EXPECT_EQ( metadata.physics.category, uf::stl::string( "dynamic" ) );
 	EXPECT_TRUE( !uf::vector::isValid( metadata.physics.extent ) && !uf::vector::isValid( metadata.physics.center ) );
 	EXPECT_EQ( metadata.medium.size(), (size_t) 1 );
-	EXPECT_EQ( metadata.medium[0].kind, (uint8_t) 2 ); EXPECT_NEAR( metadata.medium[0].max.y, 3.0f, 1.0e-6f ); EXPECT_TRUE( uf::property::unsaid( metadata.medium[0].surface ) );
+	EXPECT_EQ( metadata.medium[0].kind, (uint8_t) 2 ); EXPECT_NEAR( metadata.medium[0].max.y, 3.0f, 1.0e-6f ); EXPECT_TRUE( uf::property::isUnset( metadata.medium[0].surface ) );
 	EXPECT_NEAR( metadata.medium[0].density, 1000.0f, 1.0e-3f );
 	EXPECT_TRUE( metadata.transform.trackParent );
 
@@ -270,7 +270,7 @@ TEST(ObjectBody_WhatSaysNoBodyHasNone, {
 	auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
 	uf::description::load( self, metadata );
 	EXPECT_EQ( metadata.physics.type, (uint8_t) uf::ObjectBehavior::SPHERE ); EXPECT_NEAR( metadata.physics.radius, 0.5f, 1.0e-6f );
-	const auto none = uf::description::ofMetadata( ::said( "{}" ) );
+	const auto none = uf::description::fromKeys( ::said( "{}" ) );
 	uf::description::reload( self, *none );
 	EXPECT_EQ( metadata.physics.type, (uint8_t) uf::ObjectBehavior::NONE ); EXPECT_NEAR( metadata.physics.mass, 0.0f, 1.0e-6f );
 	EXPECT_FALSE( self.hasComponent<pod::PhysicsBody>() );

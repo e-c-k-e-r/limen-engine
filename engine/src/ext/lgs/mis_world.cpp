@@ -138,7 +138,7 @@ namespace impl {
 
 			pod::Vector3f localExtents = room.getSize();
 
-			auto& metadata = node.metadata["dark"];
+			auto& metadata = uf::graph::saidOf( graph, node )["dark"];
 			metadata["id"] = room.objId;
 			metadata["room_id"] = room.roomId;
 			metadata["is_room"] = true;
@@ -147,7 +147,7 @@ namespace impl {
 			{
 				const pod::Vector3f centre = impl::convertPos_NewDark( room.center );
 				const pod::Vector3f half = uf::vector::abs( impl::convertPos_NewDark( localExtents ) );
-				auto& region = node.metadata["region"];
+				auto& region = uf::graph::saidOf( graph, node )["region"];
 				region["id"] = (int32_t) room.roomId;
 				region["bounds"][0] = uf::vector::encode( centre - half );
 				region["bounds"][1] = uf::vector::encode( centre + half );
@@ -160,7 +160,7 @@ namespace impl {
 				}
 			}
 
-			auto& physMeta = node.metadata["physics"];
+			auto& physMeta = uf::graph::saidOf( graph, node )["physics"];
 			physMeta["type"] = "obb";
 			physMeta["category"] = "trigger";
 			physMeta["inertia"] = false;
@@ -185,7 +185,7 @@ namespace impl {
 
 		auto& storage = uf::graph::getStorage(graph);
 	#if !UF_ENV_DREAMCAST
-		graph.metadata["ambient"]["follow"] = true;
+		uf::graph::saidOf( graph )["ambient"]["follow"] = true;
 	#endif
 		uf::stl::string meshName = "worldspawn";
 		graph.meshes.emplace_back(meshName);
@@ -602,7 +602,7 @@ namespace impl {
 		auto& node = graph.nodes.emplace_back();
 		node.name = "worldspawn";
 		node.mesh = (int32_t)(graph.meshes.size() - 1);
-		uf::graph::describeWorld( node ); // (a body of its mesh that does not move; its regions are its rooms)
+		uf::graph::describeWorld( graph, node ); // (a body of its mesh that does not move; its regions are its rooms)
 		graph.root.children.emplace_back(nodeID);
 	}
 }

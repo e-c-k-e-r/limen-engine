@@ -59,7 +59,7 @@
 			},
 			"properties": {
 				"unclaimed": false, // what a scene's entities' descriptions say that nothing claims (no table, nor the engine), said as it starts (dev builds)
-				"heap": false // what a scene's entities' descriptions hold as JSON (bytes, allocations), said as it starts
+				"json": false // the JSON made as a scene loads (allocations, parses), said as it starts
 			}
 		}
 	}

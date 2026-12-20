@@ -15,9 +15,6 @@
 #include <uf/engine/property/entity.h>
 #include <limits>
 
-namespace {
-	const uf::property::Table& graphTable();
-}
 
 #define UF_BAKER_SAVE_MULTITHREAD 0 // really slow
 
@@ -45,7 +42,7 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 	UF_MSG_DEBUG_IN(Scene, "Temporarily altering shadow limits...");
 
 	// (read after the scene's limits are set: those are its defaults', not what its `shadows` says; its own `baking`, else its graph's)
-	if ( !uf::description::load( self, metadata ) ) uf::description::load( self, ::graphTable(), &metadata );
+	if ( !uf::description::load( self, metadata ) ) uf::description::load( self, Metadata::ofGraph(), &metadata );
 	metadata.loaded();
 
 	this->addHook( "entity:PostInitialization.%UID%", [&](){
@@ -229,14 +226,13 @@ namespace {
 	}
 	// a graph's baker (on its graph's root entity) is its graph's description's: its entity's `graph.baking` (kept whether it bakes or not: uf::graph::initialize);
 	// another's its own `baking`
-	const uf::property::Table& graphTable() { static const auto table = uf::property::prefixed( ext::BakingBehavior::Metadata::properties(), "graph", "graph.baking" ); return table; }
 	static uf::StaticInitialization bakingProperties( []{
 		using Metadata = ext::BakingBehavior::Metadata;
 		// (a baker's settings: not what a record keeps)
 		uf::property::Binding own{ &Metadata::properties(), []( uf::Entity& e ) -> void* { return e.hasComponent<Metadata>() && !e.hasComponent<pod::Graph>() ? (void*) &e.getComponent<Metadata>() : nullptr; }, nullptr, ::upgrade };
 		own.recorded = false;
 		uf::property::bind( own );
-		uf::property::Binding graphs{ &::graphTable(), []( uf::Entity& e ) -> void* {
+		uf::property::Binding graphs{ &Metadata::ofGraph(), []( uf::Entity& e ) -> void* {
 			if ( !e.hasComponent<pod::Graph>() ) return nullptr;
 			auto* root = e.getComponent<pod::Graph>().root.entity;
 			return root && root->hasComponent<Metadata>() ? (void*) &root->getComponent<Metadata>() : nullptr;
@@ -246,6 +242,7 @@ namespace {
 	} );
 }
 
+const uf::property::Table& ext::BakingBehavior::Metadata::ofGraph() { static const auto table = uf::property::prefixed( properties(), "graph", "graph.baking" ); return table; }
 // at least one layer
 void ext::BakingBehavior::Metadata::loaded() {
 	max.layers = std::max<size_t>( max.layers, 1 );

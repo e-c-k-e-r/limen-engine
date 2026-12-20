@@ -33,7 +33,7 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 	// what it loads: its description's assets and children (its prefabs' too)
 	{
 		size_t assets = 0;
-		if ( const auto* made = uf::description::madeOf( self ); made && made->description ) for ( const auto* link : made->description->chain() ) assets += link->assets.size() + link->children.size();
+		if ( const auto* made = uf::description::originOf( self ); made && made->description ) for ( const auto* link : made->description->chain() ) assets += link->assets.size() + link->children.size();
 		
 		if ( metadata.system.load.ignore ) assets = 0;
 
@@ -76,7 +76,7 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 		if ( !uf::asset::isExpected( payload, uf::asset::Type::JSON ) ) return;
 
 		auto& child = this->loadChild( payload.filename, false );
-		if ( payload.placed ) child.getComponent<uf::description::Made>().placed = true; // (before it starts: its I/O, its ID)
+		if ( payload.fromFile ) child.getComponent<uf::description::Origin>().fromFile = true; // (before it starts: its I/O, its ID)
 		if ( payload.initialize ) child.initialize();
 	});
 	this->addHook( "asset:Parsed.%UID%", [&](pod::payloads::assetLoad& payload){	
@@ -112,7 +112,7 @@ void uf::ObjectBehavior::media( uf::Object& self ) {
 		medium.kind = said.kind;
 		medium.min = said.min;
 		medium.max = said.max;
-		medium.surface = uf::property::unsaid( said.surface ) ? said.max.y : said.surface;
+		medium.surface = uf::property::isUnset( said.surface ) ? said.max.y : said.surface;
 		medium.density = said.density;
 		medium.drag = said.drag;
 		medium.angularDrag = said.angularDrag;

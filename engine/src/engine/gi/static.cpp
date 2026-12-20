@@ -114,7 +114,7 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 		if ( !( 0 <= node.mesh && node.mesh < (int32_t) graph.meshes.size() ) ) continue;
 		if ( 0 <= meshID && node.mesh != meshID ) continue;
 		if ( node.object == uf::graph::OBJECT_GIVEN_BACK ) continue;
-		if ( !uf::graph::isStaticWorld( node ) ) continue;
+		if ( !uf::graph::isStaticWorld( graph, node ) ) continue;
 		if ( world.name.empty() || cacheName < world.name ) world.name = cacheName;
 
 		auto meshIt = storage.meshes.map.find( graph.meshes[node.mesh] );
@@ -686,7 +686,7 @@ uint32_t uf::gi::gatherProxies( pod::Vector4f* center, pod::Vector4f* extent, po
 		p.albedo = { 0.5f, 0.5f, 0.5f, 1.0f };
 		if ( body->object && body->object->hasComponent<uf::ObjectBehavior::Metadata>() ) {
 			const auto& said = body->object->getComponent<uf::ObjectBehavior::Metadata>().gi.albedo; // (each not said: grey)
-			for ( size_t i = 0; i < 3; ++i ) if ( !uf::property::unsaid( said[i] ) ) p.albedo[i] = said[i];
+			for ( size_t i = 0; i < 3; ++i ) if ( !uf::property::isUnset( said[i] ) ) p.albedo[i] = said[i];
 		}
 		const pod::Vector3f d = { p.center.x - eye.x, p.center.y - eye.y, p.center.z - eye.z };
 		p.distance = d.x * d.x + d.y * d.y + d.z * d.z;

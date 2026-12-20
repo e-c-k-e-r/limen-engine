@@ -405,7 +405,7 @@ TEST(Region_TeleportingLetsGoOfTheOldRegionsAndLoadsTheNewOnesWithTheOldFirstAnd
 	streamer.update( out, provider );
 	EXPECT_EQ( provider.loads.size(), size_t(1) );
 	EXPECT_EQ( provider.loads[0], lost );
-	EXPECT_TRUE( has( streamer.held(), lost ) );
+	EXPECT_TRUE( has( streamer.active(), lost ) );
 })
 
 TEST(Region_APortalIsWhereTheLinkWasMadeAndOtherwiseHalfwayBetweenTheCentres, {
@@ -624,7 +624,8 @@ TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
 
 // The regions that a graph says it has (`test RegionGraph`)
 namespace {
-	void say( pod::Node& node, const char* json ) { ext::json::decode( node.metadata["region"], uf::stl::string( json ) ); }
+	// what its importer says of a node, as it is imported (described before its regions are read: uf::graph::describe)
+	void say( pod::Graph& graph, pod::Node& node, const char* json ) { ext::json::decode( uf::graph::saidOf( graph, node )["region"], uf::stl::string( json ) ); }
 }
 
 TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMembers, {
@@ -634,10 +635,11 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 	graph.nodes[4].children = { 6 };
 	graph.nodes[1].children = { 5 };
 	graph.nodes[3].children = { 7 };
-	say( graph.nodes[0], R"({"id": 10, "bounds": [[0,0,0],[10,4,10]], "portals": [{"to": 20, "at": [10,2,5], "radius": 1.25}]})" );
-	say( graph.nodes[1], R"({"id": 20, "bounds": [[10,0,0],[20,4,10]], "portals": [{"to": 99}]})" ); // 99 is not a region
-	say( graph.nodes[7], R"({"id": 30, "anchor": [5, 1, 5]})" ); // a region of its own, with no box
-	say( graph.nodes[2], R"({"id": 40})" ); // no box and no anchor: not a region
+	say( graph, graph.nodes[0], R"({"id": 10, "bounds": [[0,0,0],[10,4,10]], "portals": [{"to": 20, "at": [10,2,5], "radius": 1.25}]})" );
+	say( graph, graph.nodes[1], R"({"id": 20, "bounds": [[10,0,0],[20,4,10]], "portals": [{"to": 99}]})" ); // 99 is not a region
+	say( graph, graph.nodes[7], R"({"id": 30, "anchor": [5, 1, 5]})" ); // a region of its own, with no box
+	say( graph, graph.nodes[2], R"({"id": 40})" ); // no box and no anchor: not a region
+	uf::graph::describe( graph );
 
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );
@@ -677,19 +679,20 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItAreItsMembers, {
 	pod::Graph graph;
 	graph.nodes.resize( 6 );
-	ext::json::decode( graph.metadata["regions"], uf::stl::string( R"([
-		{"id": 0, "bounds": [[0,0,0],[10,4,10]], "visible": [[0, 2]]},
-		{"id": 1, "bounds": [[10,0,0],[20,4,10]], "visible": [[0, 0], [2, 2]]},
-		{"id": 2, "bounds": [[20,0,0],[30,4,10]]},
-		{"id": 2, "bounds": [[90,0,0],[91,4,10]]},
-		{"id": 7},
-		{"bounds": [[0,0,0],[1,1,1]]} ])" ) );
-	uf::graph::loadMade( graph ); // (as its importer made them: what its export says)
+	ext::json::Value made;
+	ext::json::decode( made, uf::stl::string( R"({ "regions": [
+		{"id": 0, "bounded": true, "min": [0,0,0], "max": [10,4,10], "visible": [[0, 2]]},
+		{"id": 1, "bounded": true, "min": [10,0,0], "max": [20,4,10], "visible": [[0, 0], [2, 2]]},
+		{"id": 2, "bounded": true, "min": [20,0,0], "max": [30,4,10]},
+		{"id": 2, "bounded": true, "min": [90,0,0], "max": [91,4,10]},
+		{"id": 7} ] })" ) );
+	uf::property::load( pod::Graph::Made::properties(), &graph.made, made ); // (as its importer made them: what its export says)
 	graph.nodes[0].children = { 3 };
-	graph.nodes[1].metadata["region_in"] = 0;
-	graph.nodes[2].metadata["region_in"] = 1;
-	graph.nodes[0].metadata["region_in"] = 2; // and what is below it: 3
-	graph.nodes[4].metadata["region_in"] = 99; // a region that is not there
+	uf::graph::saidOf( graph, graph.nodes[1] )["region_in"] = 0;
+	uf::graph::saidOf( graph, graph.nodes[2] )["region_in"] = 1;
+	uf::graph::saidOf( graph, graph.nodes[0] )["region_in"] = 2; // and what is below it: 3
+	uf::graph::saidOf( graph, graph.nodes[4] )["region_in"] = 99; // a region that is not there
+	uf::graph::describe( graph );
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );
 	using uf::region::Id; using uf::region::NONE;
@@ -713,8 +716,9 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItA
 TEST(RegionGraph_ABoxGivenTheWrongWayAboutIsTheSameBoxAndTwoNodesOfOneIdAreOneRegion, {
 	pod::Graph graph;
 	graph.nodes.resize( 2 );
-	say( graph.nodes[0], R"({"id": 1, "bounds": [[10,4,10],[0,0,0]]})" );
-	say( graph.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
+	say( graph, graph.nodes[0], R"({"id": 1, "bounds": [[10,4,10],[0,0,0]]})" );
+	say( graph, graph.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
+	uf::graph::describe( graph );
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(1) );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.lo.x, 0.0f );

@@ -54,11 +54,11 @@ namespace ext {
 				uf::stl::map<uf::stl::string, Track> tracks;
 				uf::stl::string load;
 			} bgm;
-			// what a sound it emits is where the emit does not say (null: the source's own)
+			// defaults for what an emit doesn't say (NaN / auto: the source's own)
 			struct {
-				ext::json::Value volume; // a number, or a volume's name: sfx, bgm, voice
-				ext::json::Value pitch, rolloffFactor, maxDistance, referenceDistance;
-				ext::json::Value loop, spatial; // (a waveform's spatial: true)
+				Volume volume; // a number, or a mix: sfx, bgm, voice
+				float pitch = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN;
+				uf::property::Toggle loop = uf::property::Toggle::AUTO, spatial = uf::property::Toggle::AUTO; // pcm voices default spatial
 				float gain = 1.0f;
 				float epsilon = 2.5f; // a track's: it is over this many seconds before its end
 				bool unique = false;
@@ -79,8 +79,8 @@ template<> struct uf::property::CodecOf<ext::AudioEmitterBehavior::Volume> {
 			if ( j.is_string() ) { v.mix = j.get<uf::stl::string>(); v.value = NAN; return true; }
 			return false;
 		},
-		[]( const void* f, ext::json::Value& j ) { const auto& v = *(const ext::AudioEmitterBehavior::Volume*) f; if ( !v.mix.empty() ) j = v.mix; else if ( unsaid( v.value ) ) j = ext::json::Value(); else j = v.value; },
-		[]( const void* a, const void* b ) { const auto& x = *(const ext::AudioEmitterBehavior::Volume*) a; const auto& y = *(const ext::AudioEmitterBehavior::Volume*) b; return x.mix == y.mix && ( x.value == y.value || ( unsaid( x.value ) && unsaid( y.value ) ) ); },
+		[]( const void* f, ext::json::Value& j ) { const auto& v = *(const ext::AudioEmitterBehavior::Volume*) f; if ( !v.mix.empty() ) j = v.mix; else if ( isUnset( v.value ) ) j = ext::json::Value(); else j = v.value; },
+		[]( const void* a, const void* b ) { const auto& x = *(const ext::AudioEmitterBehavior::Volume*) a; const auto& y = *(const ext::AudioEmitterBehavior::Volume*) b; return x.mix == y.mix && ( x.value == y.value || ( isUnset( x.value ) && isUnset( y.value ) ) ); },
 		&assignWhole<ext::AudioEmitterBehavior::Volume>,
 		[]( const void* f, uf::stl::writer& w ) { const auto& v = *(const ext::AudioEmitterBehavior::Volume*) f; bytes::put( w, v.value ); bytes::put( w, v.mix ); },
 		[]( void* f, uf::stl::reader& r ) { auto& v = *(ext::AudioEmitterBehavior::Volume*) f; bytes::get( r, v.value ); return bytes::get( r, v.mix ); } }; }

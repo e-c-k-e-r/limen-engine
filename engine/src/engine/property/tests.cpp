@@ -159,7 +159,7 @@ TEST(Property_AVectorsNaNIsNotSaidAndAStructIsAnObject, {
 	const auto counted = [&]( const uf::property::Property& ){ ++changes; };
 	uf::property::load( Holder::properties(), &h, saved, counted );
 	EXPECT_EQ( changes, 0 );
-	EXPECT_TRUE( uf::property::unsaid( h.gravity.y ) );
+	EXPECT_TRUE( uf::property::isUnset( h.gravity.y ) );
 	uf::property::load( Holder::properties(), &h, parsed( R"({ "boxes": [ { "max": [ 2, 2, 2 ] }, { "kind": "ladder" } ] })" ), counted );
 	EXPECT_EQ( changes, 1 );
 	EXPECT_EQ( h.boxes.size(), (size_t) 2 );
@@ -201,10 +201,10 @@ TEST(Property_ASetOfWhatGetSaidPutsItBack, {
 	EXPECT_EQ( uf::property::set( h, "body.gravity", parsed( "[ 0, -5, 0 ]" ) ), uf::stl::string( "" ) ); EXPECT_FLOAT_EQ( h.gravity.y, -5.0f );
 	EXPECT_FALSE( uf::property::isDefault( holder, &h, *holder.find( "body.gravity" ) ) );
 	EXPECT_EQ( uf::property::set( h, "body.gravity", unsaid ), uf::stl::string( "" ) );
-	EXPECT_TRUE( uf::property::unsaid( h.gravity.x ) && uf::property::unsaid( h.gravity.y ) && uf::property::unsaid( h.gravity.z ) );
+	EXPECT_TRUE( uf::property::isUnset( h.gravity.x ) && uf::property::isUnset( h.gravity.y ) && uf::property::isUnset( h.gravity.z ) );
 	EXPECT_TRUE( uf::property::isDefault( holder, &h, *holder.find( "body.gravity" ) ) );
 	EXPECT_EQ( uf::property::set( h, "body.gravity", parsed( "[ 1, null, 2 ]" ) ), uf::stl::string( "" ) );
-	EXPECT_FLOAT_EQ( h.gravity.x, 1.0f ); EXPECT_TRUE( uf::property::unsaid( h.gravity.y ) ); EXPECT_FLOAT_EQ( h.gravity.z, 2.0f );
+	EXPECT_FLOAT_EQ( h.gravity.x, 1.0f ); EXPECT_TRUE( uf::property::isUnset( h.gravity.y ) ); EXPECT_FLOAT_EQ( h.gravity.z, 2.0f );
 	uf::property::load( h, parsed( R"({ "body": { "gravity": [ 3, null, null ] } })" ) );
 	EXPECT_FLOAT_EQ( h.gravity.x, 3.0f ); EXPECT_FLOAT_EQ( h.gravity.z, 2.0f ); // (a load's null: kept)
 })

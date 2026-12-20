@@ -123,7 +123,7 @@ namespace {
 					auto entityIt = storage.entities.map.find( keyedID( instance.objectID ) );
 					if ( entityIt != storage.entities.map.end() && entityIt->second ) {
 						auto& entity = *entityIt->second;
-						const bool still = entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().said.still;
+						const bool still = entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().overrides.still;
 						if ( !( entity.getName() == "worldspawn" || entity.getName() == "skybox" || still ) && uf::gi::stopsLight( storage, instance.materialID ) ) {
 							group.dynamicRows.emplace_back( row );
 							group.dynamicTriangles.emplace_back( primitive.drawCommand.indices / 3 );

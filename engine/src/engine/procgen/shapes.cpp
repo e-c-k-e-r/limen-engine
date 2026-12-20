@@ -133,8 +133,8 @@ namespace {
 	}
 }
 
-void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
-	uf::graph::preprocess( graph, metadata, filename );
+void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename ) {
+	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
 	uf::Serializer file;
 	if ( !file.readFromFile( filename ) ) return;
@@ -176,7 +176,7 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 		node.mesh = -1;
 		node.transform.position = uf::vector::decode( json["at"], V{} );
 		if ( json["turn"].is_number() ) node.transform.orientation = uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, json["turn"].as<float>() * 3.14159265f / 180.0f ); // degrees about up
-		if ( json["physics"].is_object() ) node.metadata["physics"] = json["physics"];
+		if ( json["physics"].is_object() ) uf::graph::saidOf( graph, node )["physics"] = json["physics"];
 		graph.root.children.emplace_back( (int32_t) nodeID );
 
 		Part part;
@@ -279,8 +279,8 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 	}
 
 	if ( !lightmapped ) {
-		graph.metadata["lights"]["lightmap"] = false;
-		graph.metadata["baking"]["enabled"] = false;
+		uf::graph::saidOf( graph )["lights"]["lightmap"] = false;
+		uf::graph::saidOf( graph )["baking"]["enabled"] = false;
 	}
 	uf::graph::postprocess( graph );
 }

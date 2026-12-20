@@ -115,67 +115,10 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 		blitter.device = &device;
 		blitter.material.device = &device;
 		blitter.initializeMesh( mesh );
-		if ( ext::json::isArray( metadata.json["shaders"] ) ) {
-			ext::json::forEach( metadata.json["shaders"], [&]( ext::json::Value& value ){
-				ext::vulkan::enums::Shader::type_t type{}; 
-				uf::stl::string filename = "";
-				uf::stl::string pipeline = "";
-
-				if ( value.is<uf::stl::string>() ) {
-					filename = value.as<uf::stl::string>();
-					auto split = uf::string::split( filename, "." );
-					uf::stl::string extension = split.back(); split.pop_back();
-					uf::stl::string sType = split.back();
-					
-					if ( sType == "vert" ) type = ext::vulkan::enums::Shader::VERTEX;
-					else if ( sType == "frag" ) type = ext::vulkan::enums::Shader::FRAGMENT;
-					else if ( sType == "geom" ) type = ext::vulkan::enums::Shader::GEOMETRY;
-					else if ( sType == "comp" ) type = ext::vulkan::enums::Shader::COMPUTE;
-				} else {
-					filename = value["filename"].as<uf::stl::string>();
-					pipeline = value["pipeline"].as<uf::stl::string>();
-					uf::stl::string sType = value["type"].as<uf::stl::string>();
-
-					if ( sType == "vertex" ) type = ext::vulkan::enums::Shader::VERTEX;
-					else if ( sType == "fragment" ) type = ext::vulkan::enums::Shader::FRAGMENT;
-					else if ( sType == "geometry" ) type = ext::vulkan::enums::Shader::GEOMETRY;
-					else if ( sType == "compute" ) type = ext::vulkan::enums::Shader::COMPUTE;
-				}
-				if ( filename == "" ) return;
-				blitter.material.attachShader( uf::io::root+filename, type, pipeline );
-			});
-		} else if ( ext::json::isObject( metadata.json["shaders"] ) ) {
-			ext::json::forEach( metadata.json["shaders"], [&]( const uf::stl::string& key, ext::json::Value& value ){
-				ext::vulkan::enums::Shader::type_t type{}; 
-				uf::stl::string filename = "";
-				uf::stl::string pipeline = "";
-				if ( value.is<uf::stl::string>() ) {
-					filename = value.as<uf::stl::string>();
-				} else {
-					filename = value["filename"].as<uf::stl::string>();
-					pipeline = value["pipeline"].as<uf::stl::string>();
-				}
-				if ( key == "vertex" ) type = ext::vulkan::enums::Shader::VERTEX;
-				else if ( key == "fragment" ) type = ext::vulkan::enums::Shader::FRAGMENT;
-				else if ( key == "geometry" ) type = ext::vulkan::enums::Shader::GEOMETRY;
-				else if ( key == "compute" ) type = ext::vulkan::enums::Shader::COMPUTE;
-				if ( filename == "" ) return;
-				blitter.material.attachShader( uf::io::root+filename, type, pipeline );
-			});
-		} else if ( metadata.json["shaders"].is<bool>() && !ext::json::isNull( metadata.json["shaders"] ) ) {
-			// do not attach if we're requesting no blitter shaders
-			blitter.process = metadata.json["shaders"].as<bool>();
-		} else {
+		{
 			uf::stl::string vertexShaderFilename = uf::io::root+"/shaders/display/renderTarget/vert.spv";
-			uf::stl::string fragmentShaderFilename = uf::io::root+"/shaders/display/renderTarget/frag.spv"; {
-				uf::stl::string postProcess = FMT_FORMAT("{}.frag", metadata.json["postProcess"].as<uf::stl::string>("postProcess"));
-				
-				std::pair<bool, uf::stl::string> settings[] = {
-					{ settings::pipelines::postProcess, postProcess },
-				//	{ msaa > 1, "msaa.frag" },
-				};
-				FOR_ARRAY( settings ) if ( settings[i].first ) fragmentShaderFilename = uf::string::replace( fragmentShaderFilename, "frag", settings[i].second );
-			}
+			uf::stl::string fragmentShaderFilename = uf::io::root+"/shaders/display/renderTarget/frag.spv";
+			if ( settings::pipelines::postProcess ) fragmentShaderFilename = uf::string::replace( fragmentShaderFilename, "frag", "postProcess.frag" );
 			blitter.material.initializeShaders({
 				{uf::io::resolveURI(vertexShaderFilename), VK_SHADER_STAGE_VERTEX_BIT},
 				{uf::io::resolveURI(fragmentShaderFilename), VK_SHADER_STAGE_FRAGMENT_BIT}
@@ -197,9 +140,9 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 			}
 		}
 	#if UF_USE_OPENVR
-		if ( ext::openvr::enabled && metadata.json["vr"].as<bool>() ) {
-			uf::stl::string vertexShaderFilename = uf::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.vert.spv", uf::io::root, metadata.json["stereo"].as<bool>(metadata.views == 2) ? "stereo" : "flat"));
-			uf::stl::string fragmentShaderFilename = uf::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.frag.spv", uf::io::root, metadata.json["stereo"].as<bool>(metadata.views == 2) ? "stereo" : "flat"));
+		if ( ext::openvr::enabled && metadata.vr ) {
+			uf::stl::string vertexShaderFilename = uf::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.vert.spv", uf::io::root, metadata.views == 2 ? "stereo" : "flat"));
+			uf::stl::string fragmentShaderFilename = uf::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.frag.spv", uf::io::root, metadata.views == 2 ? "stereo" : "flat"));
 
 			blitter.material.attachShader(vertexShaderFilename, ext::vulkan::enums::Shader::VERTEX, "vr");
 			blitter.material.attachShader(fragmentShaderFilename, ext::vulkan::enums::Shader::FRAGMENT, "vr");
@@ -244,7 +187,7 @@ void ext::vulkan::RenderTargetRenderMode::build( bool resized ) {
 	}
 	
 #if UF_USE_OPENVR
-	if ( ext::openvr::enabled && metadata.json["vr"].as<bool>() ) {
+	if ( ext::openvr::enabled && metadata.vr ) {
 		auto descriptor = blitter.descriptor;
 		descriptor.pipeline = "vr";
 		descriptor.renderMode = "VR";
@@ -273,7 +216,7 @@ void ext::vulkan::RenderTargetRenderMode::tick() {
 		this->build( resized );
 	}
 #if UF_USE_OPENVR
-	if ( ext::openvr::enabled && metadata.json["vr"].as<bool>() ) {
+	if ( ext::openvr::enabled && metadata.vr ) {
 		auto& shader = blitter.material.getShader("vertex", "vr");
 		metadata.camera.update();
 		if ( shader.hasUniform("UBO") ) {

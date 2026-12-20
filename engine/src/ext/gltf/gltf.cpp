@@ -128,7 +128,7 @@ namespace {
 		}
 		// its extras (Blender's custom properties) are its description's (its metadata: `physics`, `light`...), which what places it says over by its index
 		if ( node.extras.IsObject() ) {
-			auto& metadata = graph.nodes[nodeIndex].metadata;
+			auto& metadata = uf::graph::saidOf( graph, graph.nodes[nodeIndex] );
 			for ( const auto& key : node.extras.Keys() ) metadata[key] = ::jsonOf( node.extras.Get( key ) );
 		}
 		return nodeIndex;
@@ -162,8 +162,10 @@ namespace {
 
 	void describeSpringBones( const tinygltf::Model& model, pod::Graph& graph ) {
 		const bool invert = graph.settings.renderer.invert;
-		auto& colliders = graph.metadata["colliders"];
-		auto& chains = graph.metadata["springChains"];
+		auto& colliders = uf::graph::saidOf( graph )["colliders"];
+		auto& chains = uf::graph::saidOf( graph )["springChains"];
+		// (a node by its name: what the rig reads them by)
+		const auto nameOf = [&]( int index ) { return 0 <= index && index < (int) graph.nodes.size() ? graph.nodes[index].name : uf::stl::string(); };
 
 		// VRM 0.x
 		if ( auto found = model.extensions.find( "VRM" ); found != model.extensions.end() ) {
@@ -176,7 +178,7 @@ namespace {
 				for ( int c = 0; list.IsArray() && c < list.ArrayLen(); ++c ) {
 					auto& entry = colliders.emplace_back();
 					entry["name"] = FMT_FORMAT( "vrm:{}:{}", g, c );
-					entry["node"] = (int) vrm::number( vrm::member( group, "node" ), -1 );
+					entry["node"] = nameOf( (int) vrm::number( vrm::member( group, "node" ), -1 ) );
 					entry["shape"] = "sphere";
 					entry["offset"] = vrm::vector( vrm::member( list.Get( c ), "offset" ), true, invert );
 					entry["radius"] = (float) vrm::number( vrm::member( list.Get( c ), "radius" ) );
@@ -193,7 +195,7 @@ namespace {
 				auto& entry = chains.emplace_back();
 				entry["name"] = FMT_FORMAT( "vrm:{}", b );
 				entry["bones"] = ext::json::array();
-				for ( auto node : nodes ) entry["bones"].emplace_back( node );
+				for ( auto node : nodes ) entry["bones"].emplace_back()["node"] = nameOf( node );
 				entry["stiffness"] = (float) vrm::number( vrm::member( group, "stiffiness" ), vrm::number( vrm::member( group, "stiffness" ), 1.0 ) );
 				entry["gravity"] = (float) vrm::number( vrm::member( group, "gravityPower" ) );
 				entry["gravityDir"] = vrm::vector( vrm::member( group, "gravityDir" ), true, false );
@@ -221,7 +223,7 @@ namespace {
 				if ( !body.IsObject() ) continue;
 				auto& entry = colliders.emplace_back();
 				entry["name"] = FMT_FORMAT( "vrm:collider{}", c );
-				entry["node"] = (int) vrm::number( vrm::member( collider, "node" ), -1 );
+				entry["node"] = nameOf( (int) vrm::number( vrm::member( collider, "node" ), -1 ) );
 				entry["shape"] = capsule.IsObject() ? "capsule" : "sphere";
 				entry["offset"] = vrm::vector( vrm::member( body, "offset" ), false, invert );
 				if ( capsule.IsObject() ) entry["tail"] = vrm::vector( vrm::member( body, "tail" ), false, invert );
@@ -241,7 +243,7 @@ namespace {
 				for ( int j = 0; j + 1 < joints.ArrayLen(); ++j ) {
 					const auto& joint = joints.Get( j );
 					auto& bone = entry["bones"].emplace_back();
-					bone["node"] = (int) vrm::number( vrm::member( joint, "node" ), -1 );
+					bone["node"] = nameOf( (int) vrm::number( vrm::member( joint, "node" ), -1 ) );
 					bone["stiffness"] = (float) vrm::number( vrm::member( joint, "stiffness" ), 1.0 );
 					bone["gravity"] = (float) vrm::number( vrm::member( joint, "gravityPower" ) );
 					if ( vrm::member( joint, "gravityDir" ).IsArray() ) bone["gravityDir"] = vrm::vector( vrm::member( joint, "gravityDir" ), false, false );
@@ -308,16 +310,16 @@ namespace {
 	}
 }
 
-void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
+void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::stl::string extension = uf::io::extension( filename );
 	if ( extension != "glb" && extension != "gltf" ) {
-		return uf::graph::load( graph, filename, metadata );
+		return uf::graph::load( graph, filename );
 	}
 
 	tinygltf::Model model;
 	if ( !::openModel( model, filename ) ) return;
 
-	uf::graph::preprocess( graph, metadata, filename );
+	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
 
 	uf::stl::string key = graph.settings.key;
@@ -441,11 +443,12 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename, const 
 			else if ( mode == "mask" ) material.modeAlpha = 2;
 			else UF_MSG_WARNING("Invalid AlphaMode enum string specified: {}", mode);
 
-			if ( m.doubleSided && graph.metadata["renderer"]["cull mode"].as<uf::stl::string>() == "auto" ) {
-				graph.metadata["renderer"]["cull mode"] = "none";
-			}
 			// its extras (Blender's custom properties) as a material's delta says it (base, emissive, fRoughness...), which what places it says over by its index
-			if ( m.extras.IsObject() ) uf::graph::applyMaterial( material, ::jsonOf( m.extras ), storage );
+			if ( m.extras.IsObject() ) {
+				pod::Graph::Importer::Material extras;
+				uf::property::load( pod::Graph::Importer::Material::properties(), &extras, ::jsonOf( m.extras ) );
+				uf::graph::applyMaterial( material, extras, storage );
+			}
 		}
 	}
 	// load meshes
@@ -491,18 +494,13 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename, const 
 				meshgrid.clip = importer.grid.clip;
 				meshgrid.cleanup = importer.grid.cleanup;
 			}
-			if ( const auto& said = uf::graph::deltaOf( graph, "meshes", (int32_t) meshID ); ext::json::isObject( said ) && said.contains( "grid" ) && ext::json::isObject( said["grid"] ) && said["grid"].contains( "size" ) ) {
-				const auto& own = said["grid"];
-				if ( own["size"].is<size_t>() ) {
-					size_t d = own["size"].as<size_t>();
-					meshgrid.grid.divisions = {d, d, d};
-				} else {
-					meshgrid.grid.divisions = uf::vector::decode( own["size"], meshgrid.grid.divisions );
-				}
-				if ( own.contains( "epsilon" ) ) meshgrid.eps = own["epsilon"].as(meshgrid.eps);
-				if ( own.contains( "print" ) ) meshgrid.print = own["print"].as(meshgrid.print);
-				if ( own.contains( "clip" ) ) meshgrid.clip = own["clip"].as(meshgrid.clip);
-				if ( own.contains( "cleanup" ) ) meshgrid.cleanup = own["cleanup"].as(meshgrid.cleanup);
+			if ( const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) meshID ); said && ( said->grid.size.x || said->grid.size.y || said->grid.size.z ) ) {
+				const auto& own = said->grid;
+				meshgrid.grid.divisions = own.size;
+				if ( !std::isnan( own.epsilon ) ) meshgrid.eps = own.epsilon;
+				if ( own.print != uf::property::Toggle::AUTO ) meshgrid.print = own.print == uf::property::Toggle::ON;
+				if ( own.clip != uf::property::Toggle::AUTO ) meshgrid.clip = own.clip == uf::property::Toggle::ON;
+				if ( own.cleanup != uf::property::Toggle::AUTO ) meshgrid.cleanup = own.cleanup == uf::property::Toggle::ON;
 			}
 
 			{
@@ -665,7 +663,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename, const 
 	uf::graph::postprocess( graph );
 }
 // read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( { "glb", "gltf" }, []( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) { ext::gltf::load( graph, filename, metadata ); } ); } );
+static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( { "glb", "gltf" }, []( pod::Graph& graph, const uf::stl::string& filename ) { ext::gltf::load( graph, filename ); } ); } );
 // an image alone (uf::asset::load<uf::Image>): `model.glb#image/<index or name>`, flipped as a graph's are unless `#image/<n>/unflipped` (registered after the reader: a model is a graph when not asked as an image)
 static uf::StaticInitialization gltfImageLoader( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "glb", "gltf" }, []( uf::Image& image, uf::asset::Payload& payload ) {

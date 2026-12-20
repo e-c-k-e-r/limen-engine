@@ -389,7 +389,7 @@ size_t uf::region::Streamer::count( State of ) const {
 	for ( uint8_t s : states ) n += s == of;
 	return n;
 }
-uf::stl::vector<uf::region::Id> uf::region::Streamer::held() const {
+uf::stl::vector<uf::region::Id> uf::region::Streamer::active() const {
 	uf::stl::vector<Id> out;
 	for ( Id id = 0; id < states.size(); ++id ) if ( states[id] != UNLOADED ) out.push_back( id );
 	return out;

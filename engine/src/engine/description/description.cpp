@@ -63,7 +63,7 @@ namespace {
 				path.property = &property;
 				path.rank = (uint16_t) rank;
 				path.index = (uint16_t) index;
-				if ( property.codec->kind == uf::property::Kind::VECTOR && table.defaults ) path.components = (uint8_t) std::min<size_t>( 8, uf::property::write( property, table.defaults ).size() );
+				path.components = property.codec->components;
 				if ( property.codec->pack && property.codec->unpack ) r.paths.emplace_back( path );
 				else { UF_MSG_ERROR( "{} ({}): its codec has no bytes, no description says it", property.name, table.name ); }
 			}
@@ -78,7 +78,13 @@ namespace {
 			#endif
 				UF_MSG_ERROR( "{} and {} have one hash: rename one", a.property->name, b.property->name );
 			}
-			// (one name two tables read as two kinds, a graph's baker's page and its importer's: said as the first's, read into the other as JSON, uf::description::load)
+			// one name, one type: values are packed as the first table's
+			else if ( a.property->codec->pack != b.property->codec->pack ) {
+			#if UF_DEV_ENV
+				UF_ASSERT_MSG( false, "{} is a {} in {} and a {} in {}", a.property->name, a.property->codec->type, a.binding->table->name, b.property->codec->type, b.binding->table->name );
+			#endif
+				UF_MSG_ERROR( "{} is a {} in {} and a {} in {}: make them one type", a.property->name, a.property->codec->type, a.binding->table->name, b.property->codec->type, b.binding->table->name );
+			}
 		}
 		for ( const auto& path : r.paths ) {
 			r.names[path.property->name].emplace_back( &path );
@@ -215,29 +221,29 @@ namespace {
 	void readTransform( Description& d, const ext::json::Value& json ) {
 		if ( !ext::json::isObject( json ) ) return;
 		auto& t = d.transform;
-		if ( ::says( ::at( json, "position" ) ) ) { t.position = ::vec3( json["position"], t.position ); d.said |= Description::POSITION; }
-		if ( ::says( ::at( json, "scale" ) ) ) { t.scale = ::vec3( json["scale"], t.scale ); d.said |= Description::SCALE; }
-		if ( ::says( ::at( json, "orientation" ) ) ) { t.orientation = uf::vector::decode<float, 4>( json["orientation"], t.orientation ); d.said |= Description::ORIENTATION; }
+		if ( ::says( ::at( json, "position" ) ) ) { t.position = ::vec3( json["position"], t.position ); d.transformSet |= Description::POSITION; }
+		if ( ::says( ::at( json, "scale" ) ) ) { t.scale = ::vec3( json["scale"], t.scale ); d.transformSet |= Description::SCALE; }
+		if ( ::says( ::at( json, "orientation" ) ) ) { t.orientation = uf::vector::decode<float, 4>( json["orientation"], t.orientation ); d.transformSet |= Description::ORIENTATION; }
 		const auto& rotation = ::at( json, "rotation" );
 		if ( ext::json::isObject( rotation ) && !ext::json::isNull( ::at( rotation, "axis" ) ) && !ext::json::isNull( ::at( rotation, "angle" ) ) ) {
 			t.orientation = uf::quaternion::axisAngle( ::vec3( rotation["axis"], {} ), rotation["angle"].as<float>( 0.0f ) );
-			d.said |= Description::ORIENTATION;
+			d.transformSet |= Description::ORIENTATION;
 		}
-		if ( ::at( json, "reference" ).is<uf::stl::string>() && json["reference"].as<uf::stl::string>() == "parent" ) d.said |= Description::REFERENCE;
-		if ( ::at( json, "offset" ).as<bool>( false ) ) d.said |= Description::OFFSET;
-		if ( ::at( json, "reorient" ).as<bool>( false ) ) d.said |= Description::REORIENT;
+		if ( ::at( json, "reference" ).is<uf::stl::string>() && json["reference"].as<uf::stl::string>() == "parent" ) d.transformSet |= Description::REFERENCE;
+		if ( ::at( json, "offset" ).as<bool>( false ) ) d.transformSet |= Description::OFFSET;
+		if ( ::at( json, "reorient" ).as<bool>( false ) ) d.transformSet |= Description::REORIENT;
 		if ( ::at( json, "parent" ).is<uf::stl::string>() ) d.anchor = json["parent"].as<uf::stl::string>();
 	}
 	ext::json::Value writeTransform( const Description& d ) {
 		ext::json::Value json = ext::json::object();
 		const auto& t = d.transform;
 		const auto list = []( const float* v, size_t n ) { ext::json::Value out = ext::json::array(); for ( size_t i = 0; i < n; ++i ) out.emplace_back( v[i] ); return out; };
-		if ( d.said & Description::POSITION ) json["position"] = list( &t.position[0], 3 );
-		if ( d.said & Description::ORIENTATION ) json["orientation"] = list( &t.orientation[0], 4 );
-		if ( d.said & Description::SCALE ) json["scale"] = list( &t.scale[0], 3 );
-		if ( d.said & Description::REFERENCE ) json["reference"] = "parent";
-		if ( d.said & Description::OFFSET ) json["offset"] = true;
-		if ( d.said & Description::REORIENT ) json["reorient"] = true;
+		if ( d.transformSet & Description::POSITION ) json["position"] = list( &t.position[0], 3 );
+		if ( d.transformSet & Description::ORIENTATION ) json["orientation"] = list( &t.orientation[0], 4 );
+		if ( d.transformSet & Description::SCALE ) json["scale"] = list( &t.scale[0], 3 );
+		if ( d.transformSet & Description::REFERENCE ) json["reference"] = "parent";
+		if ( d.transformSet & Description::OFFSET ) json["offset"] = true;
+		if ( d.transformSet & Description::REORIENT ) json["reorient"] = true;
 		if ( !d.anchor.empty() ) json["parent"] = d.anchor;
 		return json;
 	}
@@ -424,15 +430,24 @@ bool uf::description::apply( const Value& value, const Path& path, void* field )
 	const auto& codec = *path.property->codec;
 	auto reader = value.reader();
 	if ( !value.mask ) return codec.unpack( field, reader );
-	// (its components said, over what it has: what it said read into one of its own, then those of it written over the field's)
+	// only the masked components go over the field
+	if ( !codec.merge ) return false;
 	Scratch scratch;
 	void* object = scratch.of( *path.binding->table );
 	if ( !codec.unpack( path.property->in( object ), reader ) ) return false;
-	ext::json::Value said;
-	codec.write( path.property->in( object ), said );
-	if ( !said.is_array() ) return false;
-	for ( size_t i = 0; i < said.size(); ++i ) if ( i >= 8 || !( value.mask & ( 1u << i ) ) ) said[i] = ext::json::Value();
-	return codec.read( field, said );
+	codec.merge( field, path.property->in( object ), value.mask );
+	return true;
+}
+uf::stl::string uf::description::set( uf::Entity& entity, const Value& value ) {
+	const auto list = paths( value.hash );
+	if ( list.empty() ) return "no such property";
+	const auto& path = *list.front();
+	const auto bound = uf::property::find( entity, path.property->name );
+	if ( !bound.binding ) return FMT_FORMAT( "it has no {}", path.property->name );
+	if ( bound.property->codec->pack != path.property->codec->pack ) return FMT_FORMAT( "its {} is another type", path.property->name );
+	if ( !apply( value, path, bound.property->in( bound.object ) ) ) return FMT_FORMAT( "its {} could not be read", path.property->name );
+	if ( bound.binding->changed ) bound.binding->changed( entity, *bound.property );
+	return "";
 }
 ext::json::Value uf::description::json( const Values& values, const uf::stl::string& name ) {
 	const auto* p = path( name );
@@ -476,7 +491,7 @@ const uf::stl::string& uf::description::Description::typed() const {
 	return type;
 }
 bool uf::description::Description::ignored() const {
-	for ( const auto* d : chain() ) if ( d->flags & IGNORE_SAID ) return ( d->flags & IGNORE ) != 0;
+	for ( const auto* d : chain() ) if ( d->flags & IGNORE_SET ) return ( d->flags & IGNORE ) != 0;
 	return false;
 }
 const uf::description::Description* uf::description::Description::delta( const Id& id ) const {
@@ -491,7 +506,7 @@ namespace {
 		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
 			if ( !ext::json::isObject( value ) ) return;
 			const auto id = Id::of( key ); // (a graph's nodes by their IDs: uf::graph::idOf)
-			if ( !id.said() ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
+			if ( !id.valid() ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
 			auto entity = ::built( value, "", root, report, true );
 			entity.id = id;
 			into.emplace_back( std::move( entity ) );
@@ -524,8 +539,8 @@ namespace {
 		if ( ::at( json, "type" ).is<uf::stl::string>() ) d.type = json["type"].as<uf::stl::string>();
 		d.id = Id::of( ::at( json, "id" ) );
 		d.parent = Id::of( ::at( json, "parent" ) );
-		if ( ::at( json, "ignore" ).is<bool>() ) d.flags |= Description::IGNORE_SAID | ( json["ignore"].as<bool>() ? Description::IGNORE : 0 );
-		if ( ::at( json, "static" ).is<bool>() ) d.flags |= Description::STATIC_SAID | ( json["static"].as<bool>() ? Description::STATIC : 0 );
+		if ( ::at( json, "ignore" ).is<bool>() ) d.flags |= Description::IGNORE_SET | ( json["ignore"].as<bool>() ? Description::IGNORE : 0 );
+		if ( ::at( json, "static" ).is<bool>() ) d.flags |= Description::STATIC_SET | ( json["static"].as<bool>() ? Description::STATIC : 0 );
 		if ( ::at( json, "next id" ).is_number() ) d.nextId = json["next id"].as<uint32_t>( 0 );
 		ext::json::forEach( ::at( json, "behaviors" ), [&]( const ext::json::Value& name ) { if ( name.is<uf::stl::string>() ) ::addBehavior( d, name.as<uf::stl::string>(), report ); } );
 		::readTransform( d, ::at( json, "transform" ) );
@@ -572,9 +587,9 @@ namespace {
 		}
 		::encode( list, d.values );
 
-		if ( walk.id && !ext::json::isNull( *walk.id ) && !d.id.said() ) {
+		if ( walk.id && !ext::json::isNull( *walk.id ) && !d.id.valid() ) {
 			d.id = Id::of( *walk.id );
-			if ( !d.id.said() ) ::note( report, FMT_FORMAT( "{}: its ID {} is not one (a number, or n, l or s and one)", d.source, ext::json::encode( *walk.id ) ) );
+			if ( !d.id.valid() ) ::note( report, FMT_FORMAT( "{}: its ID {} is not one (a number, or n, l or s and one)", d.source, ext::json::encode( *walk.id ) ) );
 		}
 		if ( walk.nodes ) ::readEntities( d, *walk.nodes, root, report, d.deltas, true );
 		if ( ext::json::isObject( ::at( json, "entities" ) ) ) ::readEntities( d, json["entities"], root, report, d.entities, false );
@@ -630,10 +645,10 @@ namespace {
 		for ( const auto* prefab : d.prefabs ) w.string( prefab ? ::relativeTo( prefab->source, base ) : "" );
 		w.varint( d.behaviors.size() );
 		for ( const auto* behavior : d.behaviors ) w.string( ::nameOf( behavior ) );
-		w.u8( d.said );
-		if ( d.said & Description::POSITION ) ::writeFloats( w, &d.transform.position[0], 3 );
-		if ( d.said & Description::ORIENTATION ) ::writeFloats( w, &d.transform.orientation[0], 4 );
-		if ( d.said & Description::SCALE ) ::writeFloats( w, &d.transform.scale[0], 3 );
+		w.u8( d.transformSet );
+		if ( d.transformSet & Description::POSITION ) ::writeFloats( w, &d.transform.position[0], 3 );
+		if ( d.transformSet & Description::ORIENTATION ) ::writeFloats( w, &d.transform.orientation[0], 4 );
+		if ( d.transformSet & Description::SCALE ) ::writeFloats( w, &d.transform.scale[0], 3 );
 		w.string( d.anchor );
 		w.u8( d.flags );
 		w.varint( d.assets.size() );
@@ -678,10 +693,10 @@ namespace {
 			if ( behavior ) d.behaviors.emplace_back( behavior );
 			else ::note( report, FMT_FORMAT( "no behavior named {} (passed over)", name ) );
 		}
-		d.said = r.u8();
-		if ( d.said & Description::POSITION ) ::readFloats( r, &d.transform.position[0], 3 );
-		if ( d.said & Description::ORIENTATION ) ::readFloats( r, &d.transform.orientation[0], 4 );
-		if ( d.said & Description::SCALE ) ::readFloats( r, &d.transform.scale[0], 3 );
+		d.transformSet = r.u8();
+		if ( d.transformSet & Description::POSITION ) ::readFloats( r, &d.transform.position[0], 3 );
+		if ( d.transformSet & Description::ORIENTATION ) ::readFloats( r, &d.transform.orientation[0], 4 );
+		if ( d.transformSet & Description::SCALE ) ::readFloats( r, &d.transform.scale[0], 3 );
 		d.anchor = r.string();
 		d.flags = r.u8();
 		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
@@ -755,8 +770,8 @@ namespace {
 		if ( !d.name.empty() ) out["name"] = d.name;
 		if ( !d.type.empty() ) out["type"] = d.type;
 		const auto idOf = []( const Id& id ) { ext::json::Value v; if ( id.kind == Id::SOURCE ) v = id.value; else v = id.text(); return v; };
-		if ( !nested && d.id.said() ) out["id"] = idOf( d.id );
-		if ( d.parent.said() ) out["parent"] = idOf( d.parent );
+		if ( !nested && d.id.valid() ) out["id"] = idOf( d.id );
+		if ( d.parent.valid() ) out["parent"] = idOf( d.parent );
 		if ( !d.prefabs.empty() ) {
 			auto& imports = out["imports"] = ext::json::array();
 			for ( const auto* prefab : d.prefabs ) if ( prefab ) imports.emplace_back( prefab->source );
@@ -765,9 +780,9 @@ namespace {
 			auto& behaviors = out["behaviors"] = ext::json::array();
 			for ( const auto* behavior : d.behaviors ) behaviors.emplace_back( ::nameOf( behavior ) );
 		}
-		if ( d.said || !d.anchor.empty() ) out["transform"] = ::writeTransform( d );
-		if ( d.flags & Description::IGNORE_SAID ) out["ignore"] = ( d.flags & Description::IGNORE ) != 0;
-		if ( d.flags & Description::STATIC_SAID ) out["static"] = ( d.flags & Description::STATIC ) != 0;
+		if ( d.transformSet || !d.anchor.empty() ) out["transform"] = ::writeTransform( d );
+		if ( d.flags & Description::IGNORE_SET ) out["ignore"] = ( d.flags & Description::IGNORE ) != 0;
+		if ( d.flags & Description::STATIC_SET ) out["static"] = ( d.flags & Description::STATIC ) != 0;
 		if ( !d.assets.empty() || !d.children.empty() ) {
 			auto& assets = out["assets"] = ext::json::array();
 			for ( const auto& asset : d.assets ) {
@@ -868,53 +883,63 @@ ext::json::Value uf::description::under( const Description& d, const uf::stl::st
 	return under( layers, prefix );
 }
 
-uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { made.name = v; return *this; }
-uf::description::Builder& uf::description::Builder::type( const uf::stl::string& v ) { made.type = v; return *this; }
-uf::description::Builder& uf::description::Builder::id( const Id& v ) { made.id = v; return *this; }
-uf::description::Builder& uf::description::Builder::parent( const Id& v ) { made.parent = v; return *this; }
+uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { built.name = v; return *this; }
+uf::description::Builder& uf::description::Builder::type( const uf::stl::string& v ) { built.type = v; return *this; }
+uf::description::Builder& uf::description::Builder::id( const Id& v ) { built.id = v; return *this; }
+uf::description::Builder& uf::description::Builder::parent( const Id& v ) { built.parent = v; return *this; }
 uf::description::Builder& uf::description::Builder::prefab( const uf::stl::string& uri ) {
-	const auto* prefab = uf::description::load( uri, &said );
-	if ( prefab ) made.prefabs.emplace_back( prefab );
-	else said.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
+	const auto* prefab = uf::description::load( uri, &reported );
+	if ( prefab ) built.prefabs.emplace_back( prefab );
+	else reported.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::prefab( const Description* prefab ) { if ( prefab ) made.prefabs.emplace_back( prefab ); return *this; }
-uf::description::Builder& uf::description::Builder::behavior( const uf::stl::string& v ) { ::addBehavior( made, v, &said ); return *this; }
-uf::description::Builder& uf::description::Builder::set( const uf::stl::string& name, const ext::json::Value& value ) {
+uf::description::Builder& uf::description::Builder::prefab( const Description* prefab ) { if ( prefab ) built.prefabs.emplace_back( prefab ); return *this; }
+uf::description::Builder& uf::description::Builder::behavior( const uf::stl::string& v ) { ::addBehavior( built, v, &reported ); return *this; }
+uf::description::Builder& uf::description::Builder::set( const uf::stl::string& name, const uf::property::Codec& codec, const void* value ) {
 	const auto* p = uf::description::path( name );
-	if ( !p ) { said.messages.emplace_back( FMT_FORMAT( "nothing has a {}", name ) ); return *this; }
-	Scratch scratch;
-	Record record;
-	if ( !::recordOf( *p, value, scratch, record ) ) { said.messages.emplace_back( FMT_FORMAT( "{} is not a {} ({})", ext::json::encode( value ), p->property->codec->type, name ) ); return *this; }
-	auto list = ::records( made.values );
-	list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } ), list.end() );
-	list.emplace_back( std::move( record ) );
-	::encode( list, made.values );
+	if ( !p ) { reported.messages.emplace_back( FMT_FORMAT( "nothing has a {}", name ) ); return *this; }
+	const auto& property = *p->property;
+	// a named number given by its name
+	if ( !property.names.empty() && codec.kind == uf::property::Kind::STRING && ( property.codec->kind == uf::property::Kind::INT || property.codec->kind == uf::property::Kind::UINT ) ) {
+		const auto& text = *(const uf::stl::string*) value;
+		const auto named = std::find_if( property.names.begin(), property.names.end(), [&]( const uf::property::Name& n ) { return text == n.name; } );
+		if ( named == property.names.end() ) { reported.messages.emplace_back( FMT_FORMAT( "{} is not a name of {}", text, name ) ); return *this; }
+		uf::stl::writer w;
+		if ( property.codec->kind == uf::property::Kind::INT ) w.zigzag( named->value ); else w.varint( (uint64_t) named->value );
+		Scratch scratch;
+		void* field = property.in( scratch.of( *p->binding->table ) );
+		uf::stl::reader r( w.data().data(), w.data().size() );
+		if ( !property.codec->unpack( field, r ) ) return *this;
+		uf::description::put( built.values, *p, field );
+		return *this;
+	}
+	if ( property.codec->pack != codec.pack ) { reported.messages.emplace_back( FMT_FORMAT( "{} is a {}, not a {}", name, property.codec->type, codec.type ) ); return *this; }
+	uf::description::put( built.values, *p, value );
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { made.transform.position = v; made.said |= Description::POSITION; return *this; }
-uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { made.transform.orientation = v; made.said |= Description::ORIENTATION; return *this; }
-uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { made.transform.scale = v; made.said |= Description::SCALE; return *this; }
-uf::description::Builder& uf::description::Builder::referenced() { made.said |= Description::REFERENCE; return *this; }
+uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { built.transform.position = v; built.transformSet |= Description::POSITION; return *this; }
+uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { built.transform.orientation = v; built.transformSet |= Description::ORIENTATION; return *this; }
+uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { built.transform.scale = v; built.transformSet |= Description::SCALE; return *this; }
+uf::description::Builder& uf::description::Builder::referenced() { built.transformSet |= Description::REFERENCE; return *this; }
 uf::description::Builder& uf::description::Builder::asset( const uf::stl::string& uri, bool bind, float delay ) {
 	const auto payload = uf::asset::resolveToPayload( uri );
 	if ( payload.type == uf::asset::Type::JSON ) return child( uri, delay > 0.0f ? delay : -1.0f );
-	auto& asset = made.assets.emplace_back();
+	auto& asset = built.assets.emplace_back();
 	asset.uri = uri;
 	asset.type = (uint8_t) payload.type;
 	asset.bind = bind;
 	asset.delay = delay;
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { made.children.push_back( { {}, file, delay } ); return *this; }
+uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { built.children.push_back( { {}, file, delay } ); return *this; }
 uf::description::Builder& uf::description::Builder::entity( Description&& d ) {
-	made.entities.emplace_back( std::move( d ) );
-	std::stable_sort( made.entities.begin(), made.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	built.entities.emplace_back( std::move( d ) );
+	std::stable_sort( built.entities.begin(), built.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	return *this;
 }
 uf::description::Builder& uf::description::Builder::delta( Description&& d ) {
-	made.deltas.emplace_back( std::move( d ) );
-	std::stable_sort( made.deltas.begin(), made.deltas.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	built.deltas.emplace_back( std::move( d ) );
+	std::stable_sort( built.deltas.begin(), built.deltas.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	return *this;
 }
 

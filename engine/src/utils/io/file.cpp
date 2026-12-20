@@ -139,6 +139,10 @@ uf::stl::string uf::io::basename( const uf::stl::string& filename ) {
 	uf::stl::string extension = uf::io::extension( filename );
 	return CACHE_QUERY(uf::string::replace( str, "." + extension, "" ));
 }
+uf::stl::string uf::io::uncompressed( const uf::stl::string& filename ) {
+	for ( const char* suffix : { ".gz", ".lz4" } ) if ( filename.ends_with( suffix ) ) return filename.substr( 0, filename.size() - std::strlen( suffix ) );
+	return filename;
+}
 uf::stl::string uf::io::extension( const uf::stl::string& str ) {
 	QUERY_CACHE( str, uf::stl::string );
 	uf::stl::string filename = uf::io::filename(str);

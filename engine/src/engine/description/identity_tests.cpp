@@ -16,7 +16,7 @@ namespace {
 			auto& node = graph.nodes.emplace_back();
 			node.index = (int32_t) graph.nodes.size() - 1;
 			node.name = FMT_FORMAT( "node{}", node.index );
-			node.metadata.deserialize( uf::stl::string( metadata ) );
+			ext::json::decode( uf::graph::saidOf( graph, node ), uf::stl::string( metadata ) );
 		}
 		uf::graph::describe( graph );
 	}
@@ -47,7 +47,7 @@ TEST(Identity_ANodesIdIsItsImportersElseItsPlaceAndADuplicateHasNone, {
 	EXPECT_EQ( uf::graph::idOf( graph, 5 ), uf::stl::string( "99" ) );
 	EXPECT_EQ( uf::graph::nodeOf( graph, "s3" ), 2 );
 	EXPECT_EQ( uf::graph::nodeOf( graph, "n4" ), -1 );
-	EXPECT_FALSE( graph.nodes[1].metadata.contains( "id" ) );
+	EXPECT_FALSE( uf::description::toJson( *graph.nodes[1].description )["metadata"].contains( "id" ) );
 })
 
 // a node's ID is in the URI its graph is placed by (not its export's name); placed again by one of its file's entities, through that one; a file whole
@@ -58,14 +58,14 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	if ( file->entities.size() != 1 ) return;
 	uf::Object scene;
 	{
-		auto& made = scene.getComponent<uf::description::Made>();
+		auto& made = scene.getComponent<uf::description::Origin>();
 		made.description = file.get();
 	}
 	EXPECT_EQ( uf::description::idOf( scene ), uf::stl::string( "test://ids/scene.json" ) );
 
 	auto& world = scene.getComponent<pod::Graph>();
 	world.name = "test://ids/world/graph.json";
-	world.settings.placed = "test://ids/world.bsp";
+	world.settings.placedUri = "test://ids/world.bsp";
 	world.root.entity = &scene;
 	described( world, { R"({ "io": { "id": 1234 } })" } );
 	auto& door = nodeEntity( scene, world, 0 );
@@ -75,13 +75,13 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	auto* seven = new uf::Object;
 	scene.addChild( *seven );
 	{
-		auto& made = seven->getComponent<uf::description::Made>();
+		auto& made = seven->getComponent<uf::description::Origin>();
 		made.description = &file->entities[0];
-		made.placed = true;
+		made.fromFile = true;
 	}
 	EXPECT_EQ( uf::description::idOf( *seven ), uf::stl::string( "test://ids/scene.json#7" ) );
 	auto& again = seven->getComponent<pod::Graph>();
-	again.settings.placed = "test://ids/world.bsp";
+	again.settings.placedUri = "test://ids/world.bsp";
 	again.root.entity = seven;
 	described( again, { R"({ "io": { "id": 1234 } })" } );
 	auto& inner = nodeEntity( *seven, again, 0 );
@@ -96,7 +96,7 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	auto* scripted = new uf::Object;
 	scene.addChild( *scripted );
 	{
-		auto& made = scripted->getComponent<uf::description::Made>();
+		auto& made = scripted->getComponent<uf::description::Origin>();
 		made.description = file.get(); // (a file, but not placed by what it is under)
 	}
 	EXPECT_EQ( uf::description::idOf( *scripted ), uf::stl::string( "" ) );

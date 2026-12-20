@@ -108,7 +108,7 @@ namespace impl {
 			}
 		*/
 			if ( matName.find('@') != uf::stl::string::npos ) {
-				auto& settings = graph.metadata["dark"]["materials"][matName];
+				auto& settings = uf::graph::saidOf( graph )["dark"]["materials"][matName];
 				const float alpha = settings["alpha"].as<float>(1.0f), glow = settings["emissive"].as<float>(0.0f);
 				if ( alpha < 1.0f ) {
 					material.modeAlpha = pod::Material::AlphaMode::BLEND;
@@ -144,7 +144,7 @@ namespace impl {
 			auto& node = graph.nodes[nodeID];
 			if ( !(0 <= node.mesh && node.mesh < graph.meshes.size()) ) continue;
 
-			auto& renderMeta = node.metadata["dark"]["render"];
+			auto& renderMeta = uf::graph::saidOf( graph, node )["dark"]["render"];
 			if ( !renderMeta.isObject() ) continue;
 
 			float alpha = renderMeta["alpha"].as<float>(1.0f);

@@ -11,7 +11,7 @@ namespace ext {
 		// engine's, once. `bounds`: its brush model's (Source's units and axes, about its origin; none: a Mover measures its body), what its body is where it
 		// has no faces to be made of (a door of nodraw), and a trigger's always. `touched`: its brush is of tools/toolstrigger (a Trigger, where it is no
 		// other class). A door that starts open is put there (its node's pose). False: it is none of them
-		bool UF_API describeClass( pod::Node& node, const pod::AABB* bounds = NULL, bool touched = false );
+		bool UF_API describeClass( pod::Graph& graph, pod::Node& node, const pod::AABB* bounds = NULL, bool touched = false );
 		// whether a classname is one describeClass makes something of
 		bool UF_API describesClass( const uf::stl::string& classname );
 		// what else a Source entity is to the engine, past its classes: its name, outputs (links) and ID (io), the body of a prop (moved only by what hits

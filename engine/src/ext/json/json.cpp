@@ -2,6 +2,18 @@
 #include <uf/utils/io/iostream.h>
 #include <uf/utils/string/ext.h>
 #include <iomanip>
+#include <atomic>
+
+namespace {
+#if UF_ENV_DREAMCAST
+	size_t allocations = 0, parses = 0; // (no atomic add on the SH4: one lost to another thread's still leaves a count)
+#else
+	std::atomic<size_t> allocations = 0, parses = 0;
+#endif
+}
+void ext::json::allocated() { ++::allocations; }
+void ext::json::parsed() { ++::parses; }
+ext::json::Built ext::json::built() { return { ::allocations, ::parses }; }
 
 uf::stl::string ext::json::PREFERRED_COMPRESSION = "";
 uf::stl::string ext::json::PREFERRED_ENCODING = "json";
@@ -156,6 +168,7 @@ ext::json::Value ext::json::reencode( const ext::json::Value& _x, const Encoding
 		uf::stl::stringstream str;
 		str << std::setprecision(settings.precision) << x.as<float>();
 	//	ext::json::decode( x, str.str() );
+		ext::json::parsed();
 		x = nlohmann::json::parse(str);
 	} else if ( ext::json::isObject( x ) || ext::json::isArray( x ) ) {
 		ext::json::forEach( x, [&]( ext::json::Value& v ){ ext::json::reencode( v, settings ); } );
@@ -168,6 +181,7 @@ ext::json::Value& ext::json::reencode( ext::json::Value& x, const EncodingSettin
 		uf::stl::stringstream str;
 		str << std::setprecision(settings.precision) << x.as<float>();
 	//	ext::json::decode( x, str.str() );
+		ext::json::parsed();
 		x = nlohmann::json::parse(str);
 	} else if ( ext::json::isObject( x ) || ext::json::isArray( x ) ) {
 		ext::json::forEach( x, [&]( ext::json::Value& v ){ ext::json::reencode( v, settings ); } );

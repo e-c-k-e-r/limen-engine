@@ -1,41 +1,40 @@
 // The ambient light an object is given (`test Ambient`)
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/description/description.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/utils/math/quant.h>
 #include <algorithm>
 
 #if !UF_ENV_DREAMCAST
 
-TEST(Ambient_AnObjectTakesSixColoursFromItsNodesMetadata, {
-	ext::json::Value metadata;
-	for ( size_t i = 0; i < 6; ++i ) for ( size_t j = 0; j < 3; ++j ) metadata["ambient"][i][j] = 0.1f * (float) ( i + 1 ) + 0.01f * (float) j;
+namespace {
+	// a node's draw overrides from its keys
+	pod::Drawable::Overrides drawnAs( const ext::json::Value& keys ) {
+		pod::Drawable::Overrides drawn;
+		const auto described = uf::description::fromKeys( keys );
+		uf::description::load( { described.get() }, pod::Drawable::Overrides::properties(), &drawn );
+		return drawn;
+	}
+}
+TEST(Ambient_AnObjectTakesSixColoursFromItsNodesDescription, {
+	ext::json::Value said;
+	for ( size_t i = 0; i < 6; ++i ) for ( size_t j = 0; j < 3; ++j ) said["ambient"][i][j] = 0.1f * (float) ( i + 1 ) + 0.01f * (float) j;
+	const auto drawn = ::drawnAs( said );
+	EXPECT_EQ( drawn.ambient.size(), (size_t) 6 );
+	if ( drawn.ambient.size() != 6 ) return;
 	pod::Instance::Object object;
 	EXPECT_FLOAT_EQ( object.ambient[0].w, 0.0f ); // none until it is given
-	EXPECT_TRUE( uf::graph::ambientFromMetadata( metadata, object ) );
+	uf::graph::setAmbient( object, drawn.ambient.data() );
 	EXPECT_FLOAT_EQ( object.ambient[0].x, 0.1f );
 	EXPECT_FLOAT_EQ( object.ambient[5].z, 0.62f );
 	EXPECT_FLOAT_EQ( object.ambient[3].w, 1.0f );
 })
 
-TEST(Ambient_AGraphMadeBeforeTheKeyWasTheNodesOwnStillHasItsAmbient, {
-	ext::json::Value metadata;
-	for ( size_t i = 0; i < 6; ++i ) for ( size_t j = 0; j < 3; ++j ) metadata["valve"]["ambient"][i][j] = (float) i;
-	pod::Instance::Object object;
-	EXPECT_TRUE( uf::graph::ambientFromMetadata( metadata, object ) );
-	EXPECT_FLOAT_EQ( object.ambient[4].y, 4.0f );
-})
-
 TEST(Ambient_WhatIsNotSixColoursIsNoAmbient, {
-	pod::Instance::Object object;
-	ext::json::Value none;
-	EXPECT_FALSE( uf::graph::ambientFromMetadata( none, object ) );
+	EXPECT_TRUE( ::drawnAs( ext::json::Value() ).ambient.empty() );
 	ext::json::Value few;
 	for ( size_t i = 0; i < 5; ++i ) for ( size_t j = 0; j < 3; ++j ) few["ambient"][i][j] = 1.0f;
-	EXPECT_FALSE( uf::graph::ambientFromMetadata( few, object ) );
-	ext::json::Value short_;
-	for ( size_t i = 0; i < 6; ++i ) short_["ambient"][i][0] = 1.0f; // a colour of one number
-	EXPECT_FALSE( uf::graph::ambientFromMetadata( short_, object ) );
-	EXPECT_FLOAT_EQ( object.ambient[0].w, 0.0f ); // and it was left as it was
+	EXPECT_EQ( ::drawnAs( few ).ambient.size(), (size_t) 5 ); // (what is made of it: none, uf::graph::process)
 })
 
 namespace {

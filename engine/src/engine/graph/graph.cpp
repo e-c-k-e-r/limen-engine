@@ -31,17 +31,14 @@ uint32_t uf::graph::storageMode = pod::Graph::Storage::SCENE;
 pod::Graph::Storage uf::graph::globalStorage;
 
 void uf::graph::initialize( pod::Graph& graph ) {
-	// its baker's settings: what its description's `baking` says (read into its table, kept on its root entity whether it is baked or not: its entity's
-	// `graph.baking.*`), its pages as many as its draws have; baked: its baker is bound to it
+	// its baker's settings: what it is said to be says of them (`graph.baking.*`, kept on its root entity whether it is baked or not), its pages as many
+	// as its draws have; baked: its baker is bound to it
 	{
 		if ( graph.settings.baking.active ) uf::instantiator::bind( "BakingBehavior", *graph.root.entity );
-		uf::Serializer said;
-		auto& baking = said["baking"];
-		baking = graph.metadata.contains( "baking" ) && ext::json::isObject( graph.metadata["baking"] ) ? graph.metadata["baking"] : ext::json::object();
-		baking["root"] = uf::io::directory( graph.name );
-		baking["layers"] = graph.settings.baking.layers;
 		auto& baker = graph.root.entity->getComponent<ext::BakingBehavior::Metadata>();
-		uf::description::read( said, baker );
+		uf::description::load( uf::graph::layersOf( graph ), ext::BakingBehavior::Metadata::ofGraph(), &baker );
+		baker.root = uf::io::directory( graph.name );
+		baker.max.layers = graph.settings.baking.layers;
 		baker.loaded();
 	}
 
@@ -50,19 +47,37 @@ void uf::graph::initialize( pod::Graph& graph ) {
 		if ( !entity->isValid() ) entity->initialize();
 	});
 
-	// a skinned, meshed node's body as its delta says it, else its graph's: a ragdoll
-	for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
-		auto& node = graph.nodes[index];
-		if ( node.skin < 0 || node.mesh < 0 ) continue;
-		const auto& delta = uf::graph::deltaOf( graph, "nodes", (int32_t) index );
-		const auto& over = ext::json::isObject( delta ) && delta.contains( "metadata" ) ? delta["metadata"] : delta;
-		const auto& physics = ext::json::isObject( over ) && over.contains( "physics" ) && ext::json::isObject( over["physics"] ) ? over["physics"] : graph.settings.physics;
-		if ( ext::json::isObject( physics ) && physics.contains( "ragdoll" ) && physics["ragdoll"].as<bool>( false ) ) {
-			uf::graph::rigRagdoll( graph, node );
+	// the scene's player, at its spawn, made now (on the main thread, as its graph is put on its entity: under the scene, so a graph made again does not
+	// take it), unless the scene has one
+	auto& scene = uf::scene::getCurrentScene();
+	if ( !scene.findByName( "Player" ) ) {
+		int32_t spawnID = -1;
+		uf::stl::vector<int32_t> spawns;
+		for ( int32_t nodeID = 0; nodeID < (int32_t) graph.nodes.size(); ++nodeID ) {
+			const auto& node = graph.nodes[nodeID];
+			if ( node.name == "info_player_start" ) spawnID = nodeID;
+			else if ( node.name.starts_with( "info_player_" ) ) spawns.emplace_back( nodeID );
 		}
+		if ( spawnID == -1 && !spawns.empty() ) spawnID = uf::stl::random( spawns );
+		auto& node = spawnID == -1 ? graph.root : graph.nodes[spawnID];
+		// graph's `player`, else the one next to the scene, else stock (a bare path hits every mount's cache)
+		uf::stl::string playerFilename = "ent://player.json";
+		if ( !graph.settings.player.empty() ) playerFilename = graph.settings.player;
+		else {
+			const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+			const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
+			if ( !own.empty() && uf::io::exists( own ) ) playerFilename = own;
+		}
+		auto flatten = uf::transform::flatten( node.transform );
+		flatten.position.y += 1;
+		auto& player = scene.loadChild( playerFilename, false );
+		player.getComponent<pod::Transform<>>() = flatten;
+		player.initialize();
 	}
 
-	auto& scene = uf::scene::getCurrentScene();
+	// its skinned, meshed nodes' bodies: a ragdoll, where it says so
+	if ( graph.settings.physics.ragdoll ) for ( auto& node : graph.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( graph, node );
+
 	scene.invalidateGraph();
 }
 
@@ -92,7 +107,7 @@ namespace {
 			auto& seen = known[uf::graph::tokenOf( graph )];
 			if ( seen.first != graph.nodes.size() ) {
 				seen.first = graph.nodes.size(); seen.second = false;
-				for ( auto& node : graph.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( node ) ) { seen.second = true; break; }
+				for ( auto& node : graph.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( graph, node ) ) { seen.second = true; break; }
 			}
 			if ( !seen.second ) continue;
 			pod::Vector3f at = eye;

@@ -98,21 +98,6 @@ namespace {
 	}
 }
 
-namespace {
-	// its post passes as the renderer's view is told them (what each says)
-	ext::json::Value postOf( const uf::stl::vector<ext::ExtSceneBehavior::Metadata::Post>& passes ) {
-		ext::json::Value list;
-		for ( const auto& pass : passes ) {
-			auto& said = list.emplace_back();
-			said["name"] = pass.name;
-			if ( !pass.shader.empty() ) said["shader"] = pass.shader;
-			if ( !pass.stage.empty() ) said["stage"] = pass.stage;
-			if ( pass.enabled != uf::property::Toggle::AUTO ) said["enabled"] = pass.enabled == uf::property::Toggle::ON;
-			for ( const auto& [ key, values ] : pass.params ) uf::property::codecOf<uf::stl::vector<float>>().write( &values, said["params"][key] );
-		}
-		return list;
-	}
-}
 void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 //	auto& assetLoader = this->getComponent<uf::asset>();
 	auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
@@ -139,10 +124,10 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 			const auto said = metadata.menus.find( key );
 			uf::Object& gui = this->loadChild( said != metadata.menus.end() ? said->second : "/gui/" + key + "/main.json", false );
 			// (what it is opened with, over what its file says: a dialogue's line)
-			if ( ext::json::isObject( payload.metadata ) ) if ( auto* made = uf::description::madeOf( gui ) ) {
-				auto layer = uf::description::ofMetadata( payload.metadata, true );
-				made->over.emplace_back( layer.get() );
-				made->own.emplace_back( std::move( layer ) );
+			if ( ext::json::isObject( payload.metadata ) ) if ( auto* origin = uf::description::originOf( gui ) ) {
+				auto layer = uf::description::fromKeys( payload.metadata, true );
+				origin->over.emplace_back( layer.get() );
+				origin->own.emplace_back( std::move( layer ) );
 			}
 			gui.initialize();
 
@@ -214,7 +199,7 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 		auto& view = this->getComponent<pod::SceneView>();
 		if ( !view.id ) {
 			uf::renderer::ViewDesc desc;
-			desc.noise = metadata.noise; desc.post = ::postOf( metadata.post ); desc.pvr = metadata.pvr;
+			desc.noise = metadata.noise; desc.post = metadata.post; desc.pvr = metadata.pvr;
 			view.id = uf::renderer::createView( desc );
 		}
 		uf::renderer::states::rebuild = true;
@@ -918,14 +903,49 @@ const uf::property::Table& ext::ExtSceneBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-const uf::property::Table& ext::ExtSceneBehavior::Metadata::Post::properties() {
-	using Self = ext::ExtSceneBehavior::Metadata::Post;
+namespace {
+	// post params: each a number, true/false, or a list of numbers
+	const uf::property::Codec& postParamsCodec() {
+		using P = uf::renderer::PostParams;
+		static const uf::property::Codec codec = []{
+			auto c = uf::property::codecOf<P>(); // its bytes and equality
+			c.type = "params";
+			c.read = []( void* f, const ext::json::Value& j ) {
+				if ( !j.is_object() ) return false;
+				const auto number = []( const ext::json::base_value& v, double& out ) { if ( v.is_boolean() ) out = v.get<bool>() ? 1.0 : 0.0; else if ( v.is_number() ) out = v.get<double>(); else return false; return true; };
+				P read;
+				for ( const auto& [ key, value ] : ( (const ext::json::base_value&) j ).items() ) {
+					auto& values = read[key];
+					double x;
+					if ( number( value, x ) ) values = { x };
+					else if ( value.is_array() ) { for ( const auto& v : value ) if ( number( v, x ) ) values.emplace_back( x ); }
+					else return false;
+				}
+				*(P*) f = std::move( read );
+				return true;
+			};
+			c.write = []( const void* f, ext::json::Value& j ) {
+				j = ext::json::Value();
+				for ( const auto& [ key, values ] : *(const P*) f ) {
+					auto& at = j[key];
+					if ( values.size() == 1 ) at = values[0];
+					else { uf::property::emptyList( at ); for ( const auto v : values ) at.emplace_back( v ); }
+				}
+			};
+			c.assign = []( void* f, const void* fallback, const ext::json::Value& j ) { if ( !j.is_null() ) return postParamsCodec().read( f, j ); *(P*) f = *(const P*) fallback; return true; };
+			return c;
+		}();
+		return codec;
+	}
+}
+const uf::property::Table& uf::renderer::Post::properties() {
+	using Self = uf::renderer::Post;
 	static const auto table = uf::property::table<Self>( "post", {
 		UF_PROPERTY( name, "name", "name (overrides the renderer's pass)" ),
 		UF_PROPERTY( shader, "shader", "compute shader; none = renderer's" ),
 		UF_PROPERTY( stage, "stage", "stage: lit (pre-tonemap), final; none = renderer's" ),
-		UF_PROPERTY( enabled, "enabled", "enabled; auto = renderer's" ),
-		UF_PROPERTY( params, "params", "shader parameters by name: number or vector" ),
+		UF_PROPERTY( enabled, "enabled", "enabled; -1 = renderer's" ),
+		[]{ auto p = UF_PROPERTY( params, "params", "shader parameters by name: number or list" ); p.codec = &::postParamsCodec(); return p; }(),
 	} );
 	return table;
 }
@@ -936,8 +956,7 @@ namespace {
 		if ( ( property.changes & ext::ExtSceneBehavior::SCALE ) && self.hasComponent<pod::SceneView>() && self.getComponent<pod::SceneView>().id ) uf::renderer::setScale( self.getComponent<pod::SceneView>().id, metadata.framebuffer.scale );
 		if ( property.changes & ext::ExtSceneBehavior::SKY ) ::skyBox( self, metadata );
 	}
-	// an older file's, as the table reads it: the parameter that says "time" is the time's, a fog by distance that does not say its most is all of it; a post
-	// pass's parameter of one number (or true or false) a list of it
+	// older files: a "time" shader parameter is the time's; a distance fog without `most` is all of it
 	void upgrade( ext::json::Value& out ) {
 		if ( !out.is_object() ) return;
 		if ( out.contains( "system" ) && out["system"].contains( "renderer" ) && out["system"]["renderer"].contains( "shader" ) && out["system"]["renderer"]["shader"].contains( "parameters" ) ) {
@@ -951,10 +970,6 @@ namespace {
 		if ( out.contains( "light" ) && out["light"].is_object() && out["light"].contains( "fog" ) && out["light"]["fog"].is_object() && out["light"]["fog"].contains( "distance" ) ) {
 			auto& distance = out["light"]["fog"]["distance"];
 			if ( distance.is_object() && !distance.contains( "most" ) ) distance["most"] = 1.0f;
-		}
-		if ( out.contains( "post" ) && out["post"].is_array() ) for ( auto& pass : (ext::json::base_value&) out["post"] ) {
-			if ( !pass.is_object() || !pass.contains( "params" ) || !pass["params"].is_object() ) continue;
-			for ( auto& [ key, value ] : pass["params"].items() ) if ( value.is_number() || value.is_boolean() ) value = ext::json::base_value::array( { value.is_boolean() ? ( value.get<bool>() ? 1.0 : 0.0 ) : value.get<double>() } );
 		}
 	}
 	// the scenes' lights as the settings say (engine.scenes.lights): a scene's `light.*` properties, what each is unless it says its own

@@ -128,8 +128,8 @@ void ext::ButtonBehavior::initialize( uf::Object& self ) {
 	in( "Use", Kind::NONE, "a use: presses it, where a use does", [=]( uf::Entity& e, const uf::io::Message& msg ) { if ( meta( e ).use ) press( e.as<uf::Object>(), by( msg ) ); } );
 	in( "Lock", Kind::NONE, "a press does nothing but OnUseLocked", [=]( uf::Entity& e, const uf::io::Message& ) { meta( e ).locked = true; } );
 	in( "Unlock", Kind::NONE, "undoes Lock", [=]( uf::Entity& e, const uf::io::Message& ) { auto& m = meta( e ); if ( m.locked ) ::once( e.as<uf::Object>(), m.sounds.unlocked ); m.locked = false; } );
-	// (Dark's toggles: what their links send them is passed on as well)
-	if ( m.mode == Mode::TOGGLE && !uf::description::said( self, "io.signals" ).empty() ) {
+	// dark's toggles pass link signals on too
+	if ( m.mode == Mode::TOGGLE && uf::description::sets( self, "io.signals" ) ) {
 		const auto set = []( uf::Entity& e, bool on, size_t activator ) {
 			auto& self = e.as<uf::Object>();
 			auto& m = self.getComponent<Metadata>();

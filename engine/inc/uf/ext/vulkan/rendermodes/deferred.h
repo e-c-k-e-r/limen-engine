@@ -50,13 +50,14 @@ namespace ext {
 				uf::stl::string stage = "final"; // "lit": the shaded frame before the bloom, "final": after the bloom and the dof, before the tonemap
 				bool enabled = true;
 				bool usable = false; // its shader is in and all it reads is there
-				ext::json::Value params;
+				uf::renderer::PostParams params;
 				uint8_t writes = 0; // frames whose uniforms are still to be written
 			};
 			uf::stl::vector<Post> posts;
+			uf::stl::vector<uf::renderer::Post> viewPosts; // its scene's, over the renderer's
 			Post* post( const uf::stl::string& name );
 			void postEnable( const uf::stl::string& name, bool );
-			void postSet( const uf::stl::string& name, const uf::stl::string& key, const ext::json::Value& );
+			void postSet( const uf::stl::string& name, const uf::stl::string& key, const uf::stl::vector<double>& );
 		};
 	}
 }

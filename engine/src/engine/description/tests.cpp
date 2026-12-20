@@ -114,7 +114,7 @@ TEST(Description_SystemPathsReadTheFilesRoot, {
 	EXPECT_EQ( uf::description::json( d.values, "system.renderer.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "once" ) );
 	EXPECT_TRUE( uf::description::json( d.values, "system.hot reload.enabled" ).as<bool>( false ) );
 	EXPECT_TRUE( uf::description::json( d.values, "system.transform.track" ).as<bool>( false ) );
-	EXPECT_TRUE( ( d.said & uf::description::Description::POSITION ) != 0 );
+	EXPECT_TRUE( ( d.transformSet & uf::description::Description::POSITION ) != 0 );
 	EXPECT_FLOAT_EQ( d.transform.position[2], 3.0f );
 })
 
@@ -254,7 +254,7 @@ TEST_WHEN(Description_NoEntityKeepsJson, !uf::scene::scenes.empty(), {
 		if ( !entity ) return;
 		++entities;
 		if ( entity->hasComponent<uf::Serializer>() ) holding.emplace_back( entity->getName() );
-		if ( uf::description::madeOf( *entity ) ) ++made;
+		if ( uf::description::originOf( *entity ) ) ++made;
 	};
 	look( &scene );
 	scene.process( look );

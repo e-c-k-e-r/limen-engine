@@ -45,10 +45,11 @@ namespace {
 		renderMode.metadata.type = "depth";
 		renderMode.metadata.pipeline = "depth";
 		if ( ext::vulkan::settings::pipelines::culling ) renderMode.metadata.pipelines.emplace_back( "culling" );
-		auto& bias = renderMode.metadata.json["descriptor"]["depth bias"];
-		bias["constant"] = shadow.bias.constant;
-		bias["slope"] = shadow.bias.slope;
-		bias["clamp"] = shadow.bias.clamp;
+		auto& bias = renderMode.metadata.descriptor.bias;
+		bias.enabled = true;
+		bias.constant = shadow.bias.constant;
+		bias.slope = shadow.bias.slope;
+		bias.clamp = shadow.bias.clamp;
 		renderMode.metadata.views = shadow.views.size();
 		renderMode.blitter.process = false;
 		renderMode.execute = false;

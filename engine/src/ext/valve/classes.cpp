@@ -131,8 +131,8 @@ namespace {
 		return 0 <= material && material < (int) ( sizeof( SOUNDS ) / sizeof( *SOUNDS ) ) && *SOUNDS[material] ? uf::stl::string( "script:" ) + SOUNDS[material] : uf::stl::string();
 	}
 	// a brush that stays: its mesh, else (it has no faces: of nodraw) a box of its brush model
-	void standing( pod::Node& node, const pod::AABB* bounds, const char* category ) {
-		auto& physics = node.metadata["physics"];
+	void standing( pod::Graph& graph, pod::Node& node, const pod::AABB* bounds, const char* category ) {
+		auto& physics = uf::graph::saidOf( graph, node )["physics"];
 		if ( ext::json::isObject( physics ) ) return;
 		if ( node.mesh < 0 && bounds ) ::boxed( physics, *bounds );
 		else physics["type"] = "mesh";
@@ -211,12 +211,12 @@ bool ext::valve::describesClass( const uf::stl::string& classname ) {
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" );
 }
 
-bool ext::valve::describeClass( pod::Node& node, const pod::AABB* bounds, bool touched ) {
-	if ( !node.metadata.contains( "valve" ) || !ext::json::isObject( node.metadata["valve"] ) ) return false;
-	const ext::json::Value keys = node.metadata["valve"]; // (a copy: its metadata is added to)
+bool ext::valve::describeClass( pod::Graph& graph, pod::Node& node, const pod::AABB* bounds, bool touched ) {
+	if ( !uf::graph::saidOf( graph, node ).contains( "valve" ) || !ext::json::isObject( uf::graph::saidOf( graph, node )["valve"] ) ) return false;
+	const ext::json::Value keys = uf::graph::saidOf( graph, node )["valve"]; // (a copy: its metadata is added to)
 	const auto classname = ::text( keys, "classname" );
 	if ( !describesClass( classname ) && !touched ) return false;
-	auto& metadata = node.metadata;
+	auto& metadata = uf::graph::saidOf( graph, node );
 	const int flags = (int) ::number( keys, "spawnflags", 0.0 );
 	const float units = impl::sourceToMeters;
 	const pod::Vector3f extent = bounds ? bounds->max - bounds->min : pod::Vector3f{};
@@ -277,7 +277,7 @@ bool ext::valve::describeClass( pod::Node& node, const pod::AABB* bounds, bool t
 		::listed( metadata, "HealthBehavior" );
 		::listed( metadata, "BreakableBehavior" );
 		::listed( metadata, "AudioEmitterBehavior" );
-		if ( !prop ) ::standing( node, bounds, "static" );
+		if ( !prop ) ::standing( graph, node, bounds, "static" );
 		return true;
 	}
 
@@ -435,7 +435,7 @@ bool ext::valve::describeClass( pod::Node& node, const pod::AABB* bounds, bool t
 		if ( !sound.empty() ) rotator["sound"] = sound;
 		::listed( metadata, "RotatorBehavior" );
 		if ( !sound.empty() ) ::listed( metadata, "AudioEmitterBehavior" );
-		::standing( node, bounds, ( flags & 64 ) ? "trigger" : "static" ); // (64: not solid)
+		::standing( graph, node, bounds, ( flags & 64 ) ? "trigger" : "static" ); // (64: not solid)
 	}
 	// a brush that is turned off and on
 	else if ( classname == "func_brush" || classname == "func_wall_toggle" ) {
@@ -446,7 +446,7 @@ bool ext::valve::describeClass( pod::Node& node, const pod::AABB* bounds, bool t
 			brush["solidity"] = solidity == 1 ? "never" : solidity == 2 ? "always" : "normal";
 		} else brush["enabled"] = ( flags & 1 ) == 0;
 		::listed( metadata, "BrushBehavior" );
-		::standing( node, bounds, "static" );
+		::standing( graph, node, bounds, "static" );
 	}
 	// what passes on what it is told: once (1: Source removes it), at once again (2: else not until its last output is out)
 	else if ( classname == "logic_relay" ) {
@@ -659,9 +659,9 @@ bool ext::valve::describeClass( pod::Node& node, const pod::AABB* bounds, bool t
 void ext::valve::describeEntity( pod::Graph& graph, int32_t index ) {
 	if ( index < 0 || index >= (int32_t) graph.nodes.size() ) return;
 	auto& node = graph.nodes[index];
-	if ( !node.metadata.contains( "valve" ) || !ext::json::isObject( node.metadata["valve"] ) ) return;
-	const ext::json::Value keys = node.metadata["valve"]; // (a copy: its metadata is added to)
-	auto& metadata = node.metadata;
+	if ( !uf::graph::saidOf( graph, node ).contains( "valve" ) || !ext::json::isObject( uf::graph::saidOf( graph, node )["valve"] ) ) return;
+	const ext::json::Value keys = uf::graph::saidOf( graph, node )["valve"]; // (a copy: its metadata is added to)
+	auto& metadata = uf::graph::saidOf( graph, node );
 	const auto classname = ::text( keys, "classname" );
 	const int flags = (int) ::number( keys, "spawnflags", 0.0 );
 	const bool sky = ::key( keys, "skyboxed" ).as<bool>( false ); // (it stands in the 3D sky's room: drawn by its camera)

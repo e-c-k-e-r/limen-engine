@@ -1,6 +1,7 @@
 #include <uf/engine/mapper/geom.h>
 #include <uf/utils/io/vfs.h>
 #include <uf/utils/image/image.h>
+#include <uf/engine/description/description.h>
 #include <uf/utils/tests/tests.h>
 
 namespace {
@@ -10,6 +11,8 @@ namespace {
 		GraphHolder() { graph.storage = &storage; }
 	};
 	const uf::stl::string FOLDER = "user://tmp/geom_test/";
+	// what its importer said of a node: its description's keys
+	ext::json::Value keysOf( const pod::Node& node ) { auto file = node.description ? uf::description::toJson( *node.description ) : ext::json::Value(); return ext::json::isObject( file ) && file.contains( "metadata" ) ? file["metadata"] : ext::json::object(); }
 
 	// a room (a box turned inside out), a floor and walls of their own materials, and stairs that move
 	pod::Geom room() {
@@ -82,10 +85,11 @@ TEST(Geom_ReadAsAGraph, {
 		EXPECT_TRUE( uf::geom::encode( read ) == uf::geom::encode( geom ) );
 
 		GraphHolder holder;
-		uf::Serializer metadata;
-		metadata["storage"]["own"] = true;
-		metadata["exporter"]["unwrap"] = "meshes"; // (what every model is said to by /model.json: none of a .geom's are tagged, so all)
-		uf::graph::load( holder.graph, file, metadata );
+		ext::json::Value said;
+		said["graph"]["storage"]["own"] = true;
+		said["graph"]["exporter"]["unwrap"] = "meshes"; // (what every model is said to by /model.json: none of a .geom's are tagged, so all)
+		holder.graph.layers = { uf::description::fromKeys( said ) };
+		uf::graph::load( holder.graph, file );
 		auto& graph = holder.graph;
 		EXPECT_EQ( graph.nodes.size(), (size_t) 2 );
 		if ( graph.nodes.size() != 2 ) continue;
@@ -94,11 +98,11 @@ TEST(Geom_ReadAsAGraph, {
 		EXPECT_EQ( uf::graph::nodeOf( graph, "2" ), 1 );
 		EXPECT_EQ( graph.nodes[0].name, uf::stl::string( "room" ) );
 		EXPECT_EQ( graph.nodes[1].name, uf::stl::string( "geom2" ) );
-		EXPECT_EQ( graph.nodes[0].metadata["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
-		EXPECT_EQ( graph.nodes[1].metadata["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "hull" ) );
+		EXPECT_EQ( ::keysOf( graph.nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
+		EXPECT_EQ( ::keysOf( graph.nodes[1] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "hull" ) );
 		EXPECT_EQ( graph.nodes[1].transform.position.x, 1.0f );
-		EXPECT_EQ( graph.nodes[1].metadata["color"][1].as<float>( 0 ), 0.5f ); // (its object's colour, as its node says it)
-		EXPECT_FALSE( graph.nodes[0].metadata.contains( "color" ) ); // (white: unsaid)
+		EXPECT_EQ( ::keysOf( graph.nodes[1] )["color"][1].as<float>( 0 ), 0.5f ); // (its object's colour, as its node says it)
+		EXPECT_FALSE( ::keysOf( graph.nodes[0] ).contains( "color" ) ); // (white: unsaid)
 		EXPECT_EQ( graph.materials.size(), (size_t) 3 ); // (floor, wall, and the stairs' none)
 		const auto floor = uf::io::resolveURI( "./floor.png", uf::io::directory( file ) );
 		EXPECT_TRUE( std::find( graph.materials.begin(), graph.materials.end(), floor ) != graph.materials.end() );

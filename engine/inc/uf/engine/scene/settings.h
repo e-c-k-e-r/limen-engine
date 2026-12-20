@@ -4,6 +4,8 @@
 #include <uf/engine/property/property.h>
 #include <uf/utils/renderer/backend.h>
 
+#include <cmath>
+
 namespace uf {
 	namespace scene {
 		// the scenes' settings (engine.scenes, uf::settings' blocks): what the renderer's tables hold, the path tracer's and the GI's, read as they are set
@@ -31,7 +33,9 @@ namespace uf {
 				bool freeze = true;
 				uint32_t idle = 120;
 				bool dynamic = true;
-				struct { bool proxies = false; uint32_t compileDelay = 0; ext::json::Value glossy; } debug;
+				// test bench: materials whose name has `match` get this roughness and metallic (NaN: kept)
+				struct Glossy { uf::stl::string match; float roughness = NAN, metallic = NAN; static const uf::property::Table& properties(); };
+				struct { bool proxies = false; uint32_t compileDelay = 0; uf::stl::vector<Glossy> glossy; } debug;
 			} gi;
 
 			static const uf::property::Table& properties(); // engine.scenes: sky, textures.max

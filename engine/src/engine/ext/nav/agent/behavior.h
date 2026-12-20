@@ -18,6 +18,8 @@ namespace ext {
 		// a character that walks where the nav mesh (ext::NavBehavior) lets it: finds the way to a point or place, follows it, plays walk and idle
 		// it is moved, not simulated: no body, so what the mesh doesn't know of is not in the way
 		struct Stop { uf::stl::string place; float from = 0.0f, to = 24.0f; bool timed = false; };
+		// "random" (seeded by its name), or trait weights (the rest 1)
+		struct Personality { bool random = false, weighted = false; uf::agent::Traits traits; };
 		// what a change of a property makes again (uf::property)
 		enum Changes : uint32_t { TRAITS = 1, WANDER = 2 }; // what it is like, its next wait
 		UF_BEHAVIOR_DEFINE_METADATA(
@@ -35,7 +37,7 @@ namespace ext {
 				uf::stl::string home;
 				uf::stl::string start; // "home": placed in its house once the mesh is there
 				bool voice = false; // says its lines aloud through llm:VALL-E.synthesize
-				ext::json::Value personality; // "random", or { sociable, hardy, errands, curious, diligent, persona }: made into its brain's character
+				Personality personality;
 				struct {
 					bool enabled = false;
 					bool model = false;
@@ -116,6 +118,49 @@ namespace uf {
 				nullptr,
 				[]( const void* f, uf::stl::writer& w ) { const T& stop = *(const T*) f; bytes::put( w, stop.place ); bytes::put( w, stop.timed ); bytes::put( w, stop.from ); bytes::put( w, stop.to ); },
 				[]( void* f, uf::stl::reader& r ) { T& stop = *(T*) f; bytes::get( r, stop.place ); bytes::get( r, stop.timed ); bytes::get( r, stop.from ); return bytes::get( r, stop.to ); } }; }
+		};
+		// "random", or { sociable, hardy, errands, curious, diligent, persona }
+		template<> struct CodecOf<ext::NavAgentBehavior::Personality> {
+			using T = ext::NavAgentBehavior::Personality;
+			static Codec make() { return { Kind::OTHER, "random or traits",
+				[]( void* f, const ext::json::Value& j ) {
+					T p;
+					if ( j.is_string() ) { if ( j.get<uf::stl::string>() != "random" ) return false; p.random = true; }
+					else if ( j.is_object() ) {
+						p.weighted = true;
+						const auto weigh = [&]( const char* key, float& w ) { if ( j.contains( key ) && j[key].is_number() ) w = (float) j[key].get<double>(); };
+						weigh( "sociable", p.traits.sociable ); weigh( "hardy", p.traits.hardy ); weigh( "errands", p.traits.errands ); weigh( "curious", p.traits.curious ); weigh( "diligent", p.traits.diligent );
+						if ( j.contains( "persona" ) && j["persona"].is_string() ) p.traits.persona = j["persona"].get<uf::stl::string>();
+					} else return false;
+					*(T*) f = p;
+					return true;
+				},
+				[]( const void* f, ext::json::Value& j ) {
+					const T& p = *(const T*) f;
+					j = ext::json::Value();
+					if ( p.random ) { j = "random"; return; }
+					if ( !p.weighted ) return;
+					j["sociable"] = p.traits.sociable; j["hardy"] = p.traits.hardy; j["errands"] = p.traits.errands; j["curious"] = p.traits.curious; j["diligent"] = p.traits.diligent;
+					if ( !p.traits.persona.empty() ) j["persona"] = p.traits.persona;
+				},
+				[]( const void* a, const void* b ) {
+					const T& x = *(const T*) a; const T& y = *(const T*) b;
+					return x.random == y.random && x.weighted == y.weighted && x.traits.sociable == y.traits.sociable && x.traits.hardy == y.traits.hardy && x.traits.errands == y.traits.errands
+						&& x.traits.curious == y.traits.curious && x.traits.diligent == y.traits.diligent && x.traits.persona == y.traits.persona;
+				},
+				&assignWhole<T>,
+				[]( const void* f, uf::stl::writer& w ) {
+					const T& p = *(const T*) f;
+					bytes::put( w, p.random ); bytes::put( w, p.weighted );
+					bytes::put( w, p.traits.sociable ); bytes::put( w, p.traits.hardy ); bytes::put( w, p.traits.errands ); bytes::put( w, p.traits.curious ); bytes::put( w, p.traits.diligent );
+					bytes::put( w, p.traits.persona );
+				},
+				[]( void* f, uf::stl::reader& r ) {
+					T& p = *(T*) f;
+					bytes::get( r, p.random ); bytes::get( r, p.weighted );
+					bytes::get( r, p.traits.sociable ); bytes::get( r, p.traits.hardy ); bytes::get( r, p.traits.errands ); bytes::get( r, p.traits.curious ); bytes::get( r, p.traits.diligent );
+					return bytes::get( r, p.traits.persona );
+				} }; }
 		};
 	}
 }

@@ -42,6 +42,6 @@ namespace uf {
 
 		// read as a graph: a node each object (its ID the object's, its body as it says), drawn as its faces are cut, its materials read from their paths
 		// (one that cannot be, or none, the default's), all of its meshes laid out for its lightmaps unless its description says none (`exporter.unwrap`)
-		void UF_API load( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata );
+		void UF_API load( pod::Graph& graph, const uf::stl::string& filename );
 	}
 }

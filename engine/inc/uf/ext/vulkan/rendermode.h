@@ -46,8 +46,14 @@ namespace ext {
 			ext::vulkan::Graphic blitter;
 			uf::stl::vector<ext::vulkan::Graphic*> overlays; // its own, drawn after the scene's (the immediate Gui)
 
-			struct {			
-				uf::Serializer json;
+			struct {
+				// over what its draws are made with (the baker's, a shadow map's bias)
+				struct {
+					int16_t cull = -1; // a CullMode; -1: the draw's
+					bool conservative = false;
+					struct { bool enabled = false; float constant = 0, slope = 0, clamp = 0; } bias;
+				} descriptor;
+				bool vr = false; // the immediate gui drawn for VR
 
 				uf::stl::string name = "";
 				uf::stl::string type = "";

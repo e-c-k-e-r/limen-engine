@@ -51,8 +51,8 @@ uf::stl::string uf::sound::play( uf::Entity& entity, const Resolved& resolved, c
 	emit.gain = ::pick( resolved.volume ) * how.volume;
 	const float pitch = ::pick( resolved.pitch ) * how.pitch;
 	if ( pitch != 1.0f ) emit.pitch = pitch;
-	if ( !uf::property::unsaid( how.radius ) ) emit.maxDistance = how.radius;
-	else if ( !uf::property::unsaid( resolved.radius ) ) emit.maxDistance = resolved.radius;
+	if ( !uf::property::isUnset( how.radius ) ) emit.maxDistance = how.radius;
+	else if ( !uf::property::isUnset( resolved.radius ) ) emit.maxDistance = resolved.radius;
 	if ( how.fileLoops ) emit.wantsLoop = 1; else emit.loop = how.loop;
 	emit.spatial = how.spatial;
 	emit.unique = how.unique;

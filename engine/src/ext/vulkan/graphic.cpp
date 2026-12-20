@@ -773,26 +773,6 @@ void ext::vulkan::Graphic::destroy() {
 }
 
 #include <uf/utils/string/hash.h>
-void ext::vulkan::GraphicDescriptor::parse( ext::json::Value& metadata ) {
-	if ( metadata["front face"].is<uf::stl::string>() ) {
-		if ( metadata["front face"].as<uf::stl::string>() == "ccw" ) frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-		else if ( metadata["front face"].as<uf::stl::string>() == "cw" ) frontFace = VK_FRONT_FACE_CLOCKWISE;
-	}
-	if ( metadata["cull mode"].is<uf::stl::string>() ) {
-		if ( metadata["cull mode"].as<uf::stl::string>() == "back" ) cullMode = VK_CULL_MODE_BACK_BIT;
-		else if ( metadata["cull mode"].as<uf::stl::string>() == "front" ) cullMode = VK_CULL_MODE_FRONT_BIT;
-		else if ( metadata["cull mode"].as<uf::stl::string>() == "none" ) cullMode = VK_CULL_MODE_NONE;
-		else if ( metadata["cull mode"].as<uf::stl::string>() == "both" ) cullMode = VK_CULL_MODE_FRONT_AND_BACK;
-	}
-	if ( metadata["conservative"].is<bool>() ) conservative = metadata["conservative"].as<bool>();
-	// to-do: probably parse depth op/min/max
-	if ( ext::json::isObject(metadata["depth bias"]) ) {
-		depth.bias.enable = VK_TRUE;
-		depth.bias.constant = metadata["depth bias"]["constant"].as<float>();
-		depth.bias.slope = metadata["depth bias"]["slope"].as<float>();
-		depth.bias.clamp = metadata["depth bias"]["clamp"].as<float>();
-	}
-}
 ext::vulkan::GraphicDescriptor::hash_t ext::vulkan::GraphicDescriptor::hash() const {
 	size_t seed{};
 	uf::hash( seed, aux, subpass, renderMode, renderTarget, material, pipeline, topology, cullMode, fill, lineWidth, conservative, frontFace, depth.test, depth.write, depth.operation, depth.bias.enable, depth.bias.constant, depth.bias.slope, depth.bias.clamp );

@@ -54,6 +54,7 @@ namespace ext {
 
 			void loaded(); // what its values make of it once they are read (its description's, as it is made)
 			static const uf::property::Table& properties();
+			static const uf::property::Table& ofGraph(); // a graph's: its description's `graph.baking`
 		);
 	}
 }

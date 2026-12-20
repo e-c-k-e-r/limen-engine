@@ -240,7 +240,7 @@ ext::vulkan::GraphicDescriptor ext::vulkan::RenderMode::bindGraphicDescriptor( c
 	descriptor.bind.height = this->height ? this->height : settings::height;
 	descriptor.bind.depth = metadata.eyes;
 	descriptor.bind.point = VK_PIPELINE_BIND_POINT_GRAPHICS;
-	if ( metadata.json["reverse depth"].as<bool>(uf::matrix::reverseInfiniteProjection) ) {
+	if ( uf::matrix::reverseInfiniteProjection ) {
 		descriptor.depth.operation = ext::vulkan::enums::Compare::GREATER_OR_EQUAL;
 		descriptor.depth.min = 1.0f;
 		descriptor.depth.max = 0.0f;
@@ -250,7 +250,15 @@ ext::vulkan::GraphicDescriptor ext::vulkan::RenderMode::bindGraphicDescriptor( c
 		descriptor.depth.max = 1.0f;
 	}
 
-	descriptor.parse( metadata.json["descriptor"] );
+	const auto& over = metadata.descriptor;
+	if ( over.cull >= 0 ) descriptor.cullMode = (ext::vulkan::enums::CullMode::type_t) over.cull;
+	if ( over.conservative ) descriptor.conservative = true;
+	if ( over.bias.enabled ) {
+		descriptor.depth.bias.enable = VK_TRUE;
+		descriptor.depth.bias.constant = over.bias.constant;
+		descriptor.depth.bias.slope = over.bias.slope;
+		descriptor.depth.bias.clamp = over.bias.clamp;
+	}
 
 //	descriptor.renderMode = this->getName();
 	// invalidate

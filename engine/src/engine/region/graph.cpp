@@ -4,44 +4,10 @@
 #include <algorithm>
 
 namespace {
-	bool decodeBox( ext::json::Value& region, uf::region::Region& out ) {
-		auto& box = region["bounds"];
-		if ( ext::json::isArray( box ) && box.size() == 2 && ext::json::isArray( box[0] ) && ext::json::isArray( box[1] ) ) {
-			out.bounds.lo = uf::vector::decode( box[0], pod::Vector3f{} );
-			out.bounds.hi = uf::vector::decode( box[1], pod::Vector3f{} );
-			for ( size_t i = 0; i < 3; ++i ) if ( out.bounds.lo[i] > out.bounds.hi[i] ) std::swap( out.bounds.lo[i], out.bounds.hi[i] );
-			out.bounds.valid = true;
-			out.anchor = out.center();
-			return true;
-		}
-		if ( ext::json::isArray( region["anchor"] ) ) {
-			out.anchor = uf::vector::decode( region["anchor"], pod::Vector3f{} );
-			return true;
-		}
-		return false;
-	}
-
-	// the cells along x, y and z of the grid a graph is cut by (its settings' `grid.size`: the editor's; else its world's, as its delta or its importer says), none: { 0, 0, 0 }
+	// the cells along x, y and z of the grid a graph is cut by (its settings' `grid.size`), none: { 0, 0, 0 }
 	pod::Vector3ui gridOf( pod::Graph& graph ) {
-		const auto decode = []( const ext::json::Value& size ) {
-			if ( size.is<size_t>() ) { const uint32_t d = size.as<uint32_t>( 1 ); return pod::Vector3ui{ d, d, d }; }
-			if ( ext::json::isArray( size ) ) return uf::vector::max( uf::vector::decode( size, pod::Vector3ui{ 1, 1, 1 } ), pod::Vector3ui{ 1, 1, 1 } );
-			return pod::Vector3ui{ 0, 0, 0 };
-		};
 		const auto& said = graph.settings.grid.size;
-		auto divisions = said.x || said.y || said.z ? uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
-		const int32_t world = graph.settings.stream.world;
-		if ( divisions.x == 0 && 0 <= world && world < (int32_t) graph.nodes.size() ) {
-			const auto sizeOf = []( const ext::json::Value& metadata ) -> const ext::json::Value* {
-				if ( !ext::json::isObject( metadata ) || !metadata.contains( "grid" ) || !ext::json::isObject( metadata["grid"] ) || !metadata["grid"].contains( "size" ) ) return NULL;
-				return &metadata["grid"]["size"];
-			};
-			const auto& delta = uf::graph::deltaOf( graph, "nodes", world );
-			const auto* size = sizeOf( ext::json::isObject( delta ) && delta.contains( "metadata" ) ? delta["metadata"] : delta );
-			if ( !size ) size = sizeOf( graph.nodes[world].metadata );
-			if ( size ) divisions = decode( *size );
-		}
-		return divisions;
+		return said.x || said.y || said.z ? uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
 	}
 
 	// a graph cut by a grid with no regions of its own: the cells it has anything in, each with what is in it (a node at the top and all below it, by the
@@ -121,23 +87,8 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 	out = GraphRegions{};
 	out.regionOf.assign( graph.nodes.size(), NONE );
 
-	// the nodes that are regions
-	for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
-		auto& metadata = graph.nodes[index].metadata;
-		if ( !metadata.contains( "region" ) || !ext::json::isObject( metadata["region"] ) ) continue; // (a lookup of what is not there would make it)
-		auto& json = metadata["region"];
-		if ( !json["id"].is<int64_t>() ) continue;
-		Region region;
-		if ( !decodeBox( json, region ) ) continue;
-		const uint64_t key = (uint64_t) json["id"].as<int64_t>();
-		if ( out.map.find( key ) != NONE ) continue;
-		const Id id = out.map.ensure( key, region );
-		out.node.push_back( (int32_t) index );
-		out.members.emplace_back();
-		out.regionOf[index] = id;
-	}
-
-	// regions the graph lists on its own (what its importer made: a level not cut by them, a bsp's clusters), the nodes in them say so
+	// the regions it lists (what its importer made: a node that is one, with what is below it; a level not cut by them, a bsp's clusters), the nodes in
+	// them said so
 	uf::stl::vector<std::pair<Id, const pod::Graph::Made::Region*>> listed;
 	for ( const auto& said : graph.made.regions ) {
 		Region region;
@@ -151,14 +102,16 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 		const uint64_t key = (uint64_t) said.id;
 		if ( out.map.find( key ) != NONE ) continue;
 		const Id id = out.map.ensure( key, region );
-		out.node.push_back( -1 );
+		const bool noded = 0 <= said.node && said.node < (int32_t) graph.nodes.size();
+		out.node.push_back( noded ? said.node : -1 );
 		out.members.emplace_back();
+		if ( noded ) out.regionOf[said.node] = id;
 		listed.emplace_back( id, &said );
 	}
 	// what each sees: runs of ids, [first, last]
 	for ( auto& [id, said] : listed ) for ( const auto& [ first, last ] : said->visible ) for ( int64_t key = first; key <= last; ++key ) out.map.see( id, out.map.find( (uint64_t) key ) );
 
-	// nearest region above a node is the one it's in, a region node is below another's
+	// what is below a region's node is in it (a region node below another's is its own)
 	for ( Id id = 0; id < out.map.size(); ++id ) {
 		if ( out.node[id] < 0 ) continue;
 		uf::stl::vector<int32_t> stack( graph.nodes[out.node[id]].children.begin(), graph.nodes[out.node[id]].children.end() );
@@ -169,14 +122,10 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 			out.members[id].push_back( child );
 			for ( int32_t grandchild : graph.nodes[child].children ) stack.push_back( grandchild );
 		}
-		std::sort( out.members[id].begin(), out.members[id].end() );
 	}
-
-	for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
-		if ( out.regionOf[index] != NONE || !graph.nodes[index].metadata.contains( "region_in" ) || !graph.nodes[index].metadata["region_in"].is<int64_t>() ) continue;
-		const Id id = out.map.find( (uint64_t) graph.nodes[index].metadata["region_in"].as<int64_t>() );
-		if ( id == NONE ) continue;
-		uf::stl::vector<int32_t> stack{ (int32_t) index };
+	// the nodes it says are in one, and what is below them
+	for ( auto& [id, said] : listed ) for ( const int32_t member : said->members ) {
+		uf::stl::vector<int32_t> stack{ member };
 		while ( !stack.empty() ) {
 			const int32_t node = stack.back(); stack.pop_back();
 			if ( node < 0 || node >= (int32_t) graph.nodes.size() || out.regionOf[node] != NONE ) continue;
@@ -189,18 +138,12 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 
 	// the portals, once every region is there to be named
 	uf::stl::vector<std::pair<Id, Id>> said;
-	for ( Id id = 0; id < out.map.size(); ++id ) {
-		if ( out.node[id] < 0 ) continue;
-		auto& portals = graph.nodes[out.node[id]].metadata["region"]["portals"];
-		if ( !ext::json::isArray( portals ) ) continue;
-		ext::json::forEach( portals, [&]( ext::json::Value& portal ) {
-			if ( !ext::json::isObject( portal ) || !portal["to"].is<int64_t>() ) return;
-			const Id to = out.map.find( (uint64_t) portal["to"].as<int64_t>() );
-			if ( to == NONE ) { ++out.unresolved; return; }
-			said.emplace_back( id, to );
-			if ( ext::json::isArray( portal["at"] ) ) out.map.link( id, to, uf::vector::decode( portal["at"], pod::Vector3f{} ), portal["radius"].is<float>() ? portal["radius"].as<float>() : -1.0f );
-			else out.map.link( id, to );
-		});
+	for ( auto& [id, region] : listed ) for ( const auto& portal : region->portals ) {
+		const Id to = out.map.find( (uint64_t) portal.to );
+		if ( to == NONE ) { ++out.unresolved; continue; }
+		said.emplace_back( id, to );
+		if ( portal.placed ) out.map.link( id, to, portal.at, portal.radius );
+		else out.map.link( id, to );
 	}
 	std::sort( said.begin(), said.end() );
 	for ( auto& [from, to] : said ) if ( !std::binary_search( said.begin(), said.end(), std::make_pair( to, from ) ) ) ++out.oneSided;

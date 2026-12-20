@@ -1,5 +1,6 @@
 #include <uf/utils/math/physics/ik.h>
 #include <uf/utils/math/physics/spring.h>
+#include <cmath>
 
 // runs after the animation, before the joint matrices: ik chains and spring bones (jiggle)
 namespace pod {
@@ -109,4 +110,44 @@ namespace pod {
 		uf::stl::vector<Driven> driven;
 		bool active = false;
 	};
+
+	// what a graph's rig and its ragdoll are made of, as its description says them (its importer's), by its nodes' names: read into pod::Rig as its
+	// graph's rig is made (uf::graph's rig), its ragdoll's as it falls (uf::graph::rigRagdoll). Its lists' parts, each a table's
+	namespace rig {
+		// a joint's limits: about each axis (degrees), and where it rests (none said: its node's)
+		struct Limit { pod::Vector3f min = {}, max = {}; pod::Vector4f rest = { NAN, NAN, NAN, NAN }; static const uf::property::Table& properties(); };
+		struct Chain { uf::stl::string name; uf::stl::vector<uf::stl::string> joints; pod::Vector3f pole = {}; float sole = 0; uf::stl::unordered_map<uf::stl::string, Limit> limits; static const uf::property::Table& properties(); };
+		// a jiggle bone: pod::SpringBone's, its stiffness and damping each a pair, its limits' too
+		struct Spring {
+			uf::stl::string bone;
+			uint32_t flags = pod::SpringBone::FLEXIBLE;
+			pod::Vector3f left = { 1, 0, 0 }, up = { 0, 1, 0 }, forward = { 0, 0, 1 };
+			float length = 0.1f, gravity = 0, angle = 0;
+			pod::Vector2f yaw = { 100, 5 }, pitch = { 100, 5 }, along = { 100, 5 }, yawLimit = { -3.14159265f, 3.14159265f }, pitchLimit = { -3.14159265f, 3.14159265f };
+			struct { float gravity = 0, stiffness = 0, damping = 0; pod::Vector3f min = {}, max = {}, friction = {}; } base;
+			uf::stl::vector<uf::stl::string> colliders;
+			static const uf::property::Table& properties();
+		};
+		// a spring chain's bone, what it says over its chain's (none: its chain's)
+		struct Bone { uf::stl::string node; float stiffness = NAN, drag = NAN, gravity = NAN, radius = NAN; pod::Vector3f gravityDir = { NAN, NAN, NAN }; static const uf::property::Table& properties(); };
+		struct Group { uf::stl::string name; uf::stl::vector<uf::stl::string> colliders; float stiffness = 1.0f, drag = 0.4f, gravity = 0, radius = 0; pod::Vector3f gravityDir = { 0, -1, 0 }; uf::stl::vector<Bone> bones; static const uf::property::Table& properties(); };
+		struct Collider { uf::stl::string name, node, shape = "sphere"; bool inside = false; pod::Vector3f offset = {}, tail = {}; float radius = 0; static const uf::property::Table& properties(); };
+		struct Rule { uf::stl::string chain; int32_t type = 3; float start = 0, peak = 0, tail = 1, end = 1; static const uf::property::Table& properties(); };
+		struct Ground { uf::stl::vector<uf::stl::string> feet; float probe = 0.5f, margin = 0.15f, rate = 12.0f, floor = 0; bool align = true, lock = false; uf::stl::string body; };
+		// a ragdoll: its bodies (by joint: mass, damping, surface, a hull), its joints' limits (by child: min and max about each axis), whether its hulls are
+		// used, the animation and time it starts in, a pose over it (degrees by joint), which of its bodies collide (all, none, the pairs said)
+		struct Hull { pod::Vector3f center = {}; uf::stl::vector<float> points; uf::stl::vector<uint32_t> indices; static const uf::property::Table& properties(); };
+		struct Body { uf::stl::string name, surfaceprop; float mass = 0, damping = -1, rotdamping = -1; Hull hull; static const uf::property::Table& properties(); };
+		struct Constraint { uf::stl::string child; float limits[6] = {}; static const uf::property::Table& properties(); };
+		struct Ragdoll {
+			uf::stl::vector<Body> bodies;
+			uf::stl::vector<Constraint> constraints;
+			bool hulls = true;
+			uf::stl::string animation;
+			float time = 0;
+			uf::stl::unordered_map<uf::stl::string, pod::Vector3f> pose;
+			uf::stl::string selfCollide; // (none said: the pairs, where it says some)
+			uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> collide;
+		};
+	}
 }

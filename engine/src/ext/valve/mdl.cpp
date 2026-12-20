@@ -651,7 +651,7 @@ namespace impl {
 		return true;
 	}
 
-	// a .phy as the ragdoll the rigger reads (graph.metadata["ragdoll"]): solids by bone with mass, damping and parent, joint limits (degrees, min and max per axis),
+	// a .phy as the ragdoll the rigger reads (uf::graph::saidOf( graph )["ragdoll"]): solids by bone with mass, damping and parent, joint limits (degrees, min and max per axis),
 	// pairs that collide with each other (the rest don't) and the total mass
 	// file is a header, each solid's convex mesh (not read here), then key-value text blocks
 	bool readPhy( pod::Graph& graph, const uf::stl::string& filename, float scale ) {
@@ -708,7 +708,7 @@ namespace impl {
 			}
 		}
 
-		auto& ragdoll = graph.metadata["ragdoll"];
+		auto& ragdoll = uf::graph::saidOf( graph )["ragdoll"];
 		ragdoll["bodies"] = ext::json::array();
 		ragdoll["constraints"] = ext::json::array();
 		for ( size_t solidIndex = 0; solidIndex < bodies.size(); ++solidIndex ) {
@@ -758,7 +758,7 @@ namespace impl {
 
 namespace impl {
 	// a model of one solid (a prop: a ragdoll's are its bones') collides as its .phy says rather than as it is drawn: its convex pieces' triangles as the
-	// graph's collision model of its mesh (uf::graph::colliderOf), about its mass's centre (graph.metadata.valve.models[filename].collider.center)
+	// graph's collision model of its mesh (uf::graph::colliderOf), about its mass's centre (uf::graph::saidOf( graph ).valve.models[filename].collider.center)
 	bool readCollider( pod::Graph& graph, const uf::stl::string& filename, const uf::stl::string& meshName, float scale ) {
 		const uf::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
 		uf::stl::vector<uint8_t> buffer;
@@ -806,7 +806,7 @@ namespace impl {
 }
 
 namespace impl {
-	// what the model says about IK chains and jiggle bones for the stage after the animation (graph.metadata["ik"], ["springs"], see rig.cpp), in engine axes and metres
+	// what the model says about IK chains and jiggle bones for the stage after the animation (uf::graph::saidOf( graph )["ik"], ["springs"], see rig.cpp), in engine axes and metres
 	// a chain has the pole the model gives (`kneeDir`, the bone's own axes)
 	void describeRig( pod::Graph& graph, const uf::stl::vector<impl::MdlBone>& bones, const uf::stl::vector<impl::MdlChain>& chains, float scale ) {
 		// vectors in a bone's axes get the same swizzle as positions, (x, y, z) -> (-y, z, x)
@@ -814,7 +814,7 @@ namespace impl {
 		auto vector = []( ext::json::Value& to, const pod::Vector3f& v ) { to = ext::json::array(); to.emplace_back( v.x ); to.emplace_back( v.y ); to.emplace_back( v.z ); };
 
 		uf::stl::unordered_map<uf::stl::string, pod::Vector<float, 6>> limits;
-		if ( ext::json::isArray( graph.metadata["ragdoll"]["constraints"] ) ) ext::json::forEach( graph.metadata["ragdoll"]["constraints"], [&]( ext::json::Value& constraint ){
+		if ( ext::json::isArray( uf::graph::saidOf( graph )["ragdoll"]["constraints"] ) ) ext::json::forEach( uf::graph::saidOf( graph )["ragdoll"]["constraints"], [&]( ext::json::Value& constraint ){
 			auto& l = limits[constraint["child"].as<uf::stl::string>( "" )];
 			for ( auto k = 0; k < 6; ++k ) l[k] = constraint["limits"][k].as<float>( 0.0f );
 		});
@@ -837,7 +837,7 @@ namespace impl {
 			bool ok = chain.bones.size() >= 2;
 			for ( auto bone : chain.bones ) ok = ok && 0 <= bone && bone < (int32_t) bones.size();
 			if ( !ok ) continue;
-			auto& entry = graph.metadata["ik"].emplace_back();
+			auto& entry = uf::graph::saidOf( graph )["ik"].emplace_back();
 			entry["name"] = chain.name;
 			entry["sole"] = placed[chain.bones.back()].y;
 			for ( auto bone : chain.bones ) entry["joints"].emplace_back( bones[bone].name );
@@ -865,7 +865,7 @@ namespace impl {
 			auto& j = bone.jiggle;
 			const uint32_t flags = (uint32_t) j.flags & 0x7F;
 			if ( !( flags & ( pod::SpringBone::FLEXIBLE | pod::SpringBone::RIGID | pod::SpringBone::BASE ) ) ) continue;
-			auto& entry = graph.metadata["springs"].emplace_back();
+			auto& entry = uf::graph::saidOf( graph )["springs"].emplace_back();
 			entry["bone"] = bone.name;
 			entry["flags"] = flags;
 			vector( entry["axes"]["left"], toEngine( { 1, 0, 0 } ) ); vector( entry["axes"]["up"], toEngine( { 0, 1, 0 } ) ); vector( entry["axes"]["forward"], toEngine( { 0, 0, 1 } ) );
@@ -1169,14 +1169,14 @@ bool ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, in
 	return true;
 }
 
-void ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
-	uf::graph::preprocess( graph, metadata, filename );
+void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
+	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
 
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
 	const auto& asked = graph.importer.valve;
-	float scale = !uf::property::unsaid( asked.scale ) ? asked.scale : impl::sourceToMeters;
+	float scale = !uf::property::isUnset( asked.scale ) ? asked.scale : impl::sourceToMeters;
 
 	uf::stl::vector<impl::MdlBone> bones;
 	uf::stl::vector<impl::MdlChain> chains;
@@ -1235,7 +1235,7 @@ void ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, co
 	{
 		const bool all = asked.animations;
 		uf::stl::vector<uf::stl::string> wanted = asked.sequences;
-		if ( graph.metadata["ragdoll"]["animation"].is<uf::stl::string>() ) wanted.emplace_back( graph.metadata["ragdoll"]["animation"].as<uf::stl::string>() );
+		if ( !graph.settings.ragdoll.animation.empty() ) wanted.emplace_back( graph.settings.ragdoll.animation );
 		if ( all || !wanted.empty() ) {
 			uf::stl::vector<impl::MdlAnimation> animations;
 			impl::readAnimations( filename, bones, scale, all, wanted, animations );
@@ -1245,7 +1245,7 @@ void ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, co
 				animation.name = source.name;
 				// where it has a foot on the ground, for rig foot locks, by animation, chain and cycles
 				for ( auto& rule : source.rules ) {
-					auto& entry = graph.metadata["rig"]["rules"][source.name].emplace_back();
+					auto& entry = uf::graph::saidOf( graph )["rig"]["rules"][source.name].emplace_back();
 					entry["chain"] = rule.chain; entry["type"] = rule.type;
 					entry["start"] = rule.start; entry["peak"] = rule.peak; entry["tail"] = rule.tail; entry["end"] = rule.end;
 				}
@@ -1273,11 +1273,11 @@ void ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, co
 	}
 
 	graph.importer.unwrap = pod::Graph::Importer::NONE;
-	graph.metadata["baking"]["enabled"] = false;
+	uf::graph::saidOf( graph )["baking"]["enabled"] = false;
 	if ( filename.starts_with("valve://") && graph.exporter.path.empty() ) graph.exporter.enabled = false; // (a game's archive is not written to: only to an `exporter.path`)
 
 	uf::graph::postprocess( graph );
 }
 // read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) { ext::valve::loadMdl( graph, filename, metadata ); } ); } );
+static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( pod::Graph& graph, const uf::stl::string& filename ) { ext::valve::readMdl( graph, filename ); } ); } );
 #endif

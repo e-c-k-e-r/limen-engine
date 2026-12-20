@@ -233,7 +233,7 @@ namespace {
 		return map;
 	}
 	const uf::stl::vector<uf::asset::Loader>* loadersOf( const uf::stl::string& filename ) {
-		const uf::stl::string basename = uf::string::lowercase( uf::string::replace( uf::io::filename( filename ), "/.(?:gz|lz4?)$/", "" ) );
+		const uf::stl::string basename = uf::string::lowercase( uf::io::uncompressed( uf::io::filename( filename ) ) );
 		if ( auto it = ::loaders().find( basename ); it != ::loaders().end() ) return &it->second;
 		const uf::stl::string extension = uf::string::lowercase( uf::io::extension( filename, -1 ) );
 		if ( auto it = ::loaders().find( extension ); it != ::loaders().end() ) return &it->second;
@@ -446,7 +446,7 @@ uf::asset::Payload uf::asset::resolveToPayload( const uf::stl::string& _uri, con
 		if ( !root.empty() ) return uf::asset::resolveToPayload( root, mime );
 	}
 	uf::stl::string extension = uf::string::lowercase( uf::io::extension( uri, -1 ) );
-	uf::stl::string basename = uf::string::lowercase( uf::string::replace( uf::io::filename( uri ), "/.(?:gz|lz4?)$/", "" ) );
+	uf::stl::string basename = uf::string::lowercase( uf::io::uncompressed( uf::io::filename( uri ) ) );
 	uf::asset::Payload payload;
 
 
@@ -499,7 +499,7 @@ uf::stl::string uf::asset::cache( uf::asset::Payload& payload ) {
 uf::stl::string uf::asset::load( uf::asset::Payload& payload ) {
 	uf::stl::string filename = payload.filename;
 	uf::stl::string extension = uf::string::lowercase(uf::io::extension( payload.filename, -1 ));
-	uf::stl::string basename = uf::string::lowercase( uf::string::replace( uf::io::filename( payload.filename ), "/.(?:gz|lz4?)$/", "" ) );
+	uf::stl::string basename = uf::string::lowercase( uf::io::uncompressed( uf::io::filename( payload.filename ) ) );
 
 	if ( !uf::io::exists( filename ) ) {
 		if ( !uf::asset::assertionLoad ) {

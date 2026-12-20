@@ -1,3 +1,4 @@
+#include <uf/engine/description/description.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/math/physics.h>
 #include <uf/utils/thread/thread.h>
@@ -314,8 +315,9 @@ namespace {
 			.skin = json["skin"].as<int32_t>(-1),
 			.entity = NULL,
 			.transform = uf::transform::decode( json["transform"], pod::Transform<>{} ),
-			.metadata = json["metadata"],
+			.absolute = json["absolute"].as<bool>( false ),
 		};
+		if ( ext::json::isObject( json["description"] ) ) node.description = std::make_shared<const uf::description::Description>( uf::description::fromJson( json["description"], "", graph.settings.root ) );
 
 		node.children.reserve( json["children"].size() );
 		ext::json::forEach( json["children"], [&]( ext::json::Value& value ){
@@ -355,12 +357,15 @@ namespace {
 		static uf::stl::unordered_map<uf::stl::string, uf::graph::reader_t> map;
 		return map;
 	}
-	void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata );
+	void readCache( pod::Graph& graph, const uf::stl::string& filename );
 }
 bool uf::graph::registerReader( const uf::stl::vector<uf::stl::string>& keys, const uf::graph::reader_t& read ) {
 	for ( auto& key : keys ) ::readers()[uf::string::lowercase( key )] = read;
 	return uf::asset::registerLoader<pod::Graph>( uf::asset::Type::GRAPH, keys, []( pod::Graph& asset, uf::asset::Payload& payload ) {
-		uf::graph::load( asset, payload.filename, payload.metadata );
+		asset.layers = payload.layers;
+		asset.settings.root = payload.root;
+		asset.settings.placedUri = payload.parentUri;
+		uf::graph::load( asset, payload.filename );
 		uf::graph::process( asset );
 	#if !UF_ENV_DREAMCAST
 		if ( asset.settings.debug.stats ) UF_MSG_INFO("{}", uf::graph::stats( asset ));
@@ -374,21 +379,11 @@ namespace {
 }
 void uf::graph::keepSource( const uf::stl::vector<uf::stl::string>& extensions ) { for ( const auto& e : extensions ) ::kept().insert( uf::string::lowercase( e ) ); }
 bool uf::graph::keptSource( const uf::stl::string& filename ) { return ::kept().count( uf::string::lowercase( uf::io::extension( filename, -1 ) ) ) > 0; }
-void uf::graph::load( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
-#if !UF_ENV_DREAMCAST
-	// to be exported: what it is given is kept, for the export to leave out (uf::graph::save writes what reading it made)
-	if ( metadata.contains( "exporter" ) && metadata["exporter"].contains( "enabled" ) && metadata["exporter"]["enabled"].as<bool>( false ) && !metadata["exporter"].contains( "given" ) ) {
-		uf::Serializer keeping = metadata;
-		keeping["exporter"]["given"] = (const ext::json::Value&) metadata;
-		uf::graph::load( graph, filename, keeping );
-		if ( graph.metadata.contains( "exporter" ) && ext::json::isObject( graph.metadata["exporter"] ) ) graph.metadata["exporter"].erase( "given" ); // (written by now: a reader exports as it ends)
-		return;
-	}
-#endif
-	const uf::stl::string basename = uf::string::lowercase( uf::string::replace( uf::io::filename( filename ), "/.(?:gz|lz4?)$/", "" ) );
-	if ( auto it = ::readers().find( basename ); it != ::readers().end() ) return it->second( graph, filename, metadata );
-	if ( auto it = ::readers().find( uf::string::lowercase( uf::io::extension( filename ) ) ); it != ::readers().end() ) return it->second( graph, filename, metadata );
-	return ::readCache( graph, filename, metadata );
+void uf::graph::load( pod::Graph& graph, const uf::stl::string& filename ) {
+	const uf::stl::string basename = uf::string::lowercase( uf::io::uncompressed( uf::io::filename( filename ) ) );
+	if ( auto it = ::readers().find( basename ); it != ::readers().end() ) return it->second( graph, filename );
+	if ( auto it = ::readers().find( uf::string::lowercase( uf::io::extension( filename ) ) ); it != ::readers().end() ) return it->second( graph, filename );
+	return ::readCache( graph, filename );
 }
 // the engine's own (a graph saved by the exporter)
 static uf::StaticInitialization graphCacheReader( []{
@@ -486,30 +481,27 @@ size_t uf::graph::readImagesAgain( pod::Graph& graph ) {
 	return read;
 }
 namespace {
-void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
+void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	const uf::stl::string directory = uf::io::directory( filename ) + "/";
 	uf::Serializer serializer;
 	UF_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
 	uf::graph::readDescription( filename, serializer );
 	graph.name = filename;
-	// what reading its source made (an export holds only that: uf::graph::save), put over what loads it as that reading put it, so it is read as its
-	// source is; but its key, which is what loads it's when it says one (the names in it are given up for it)
-	graph.metadata = metadata;
-	{
-		std::function<void(ext::json::Value&, const ext::json::Value&)> over = [&]( ext::json::Value& at, const ext::json::Value& made ) {
-			ext::json::forEach( made, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
-				if ( ext::json::isObject( value ) && at.contains( key ) && ext::json::isObject( at[key] ) ) over( at[key], value );
-				else at[key] = value;
-			});
-		};
-		ext::json::Value made = serializer["metadata"];
-		if ( ext::json::isObject( made ) ) {
-			if ( made.contains( "key" ) && graph.metadata.contains( "key" ) && !ext::json::isNull( graph.metadata["key"] ) ) made.erase( "key" );
-			over( graph.metadata, made );
-		}
+	// one written before its nodes were their descriptions (its `metadata`): not read (half of what it is would be lost: what its importer said of it,
+	// that a map is not baked), and nothing of it made
+	if ( serializer.contains( "metadata" ) ) {
+		UF_MSG_ERROR( "{}: an export of an older form (written before its nodes were their descriptions): export it again from its source", filename );
+		graph.settings.baking.enabled = false;
+		return;
 	}
+	// what reading its source made (an export holds only that: uf::graph::save), under what loads it: what its importer said of it, what it made beside
+	// its parts
+	graph.imported = ext::json::isObject( serializer["imported"] ) ? std::make_shared<const uf::description::Description>( uf::description::fromJson( serializer["imported"] ) ) : nullptr;
+	graph.made = {};
+	if ( ext::json::isObject( serializer["made"] ) ) uf::property::load( pod::Graph::Made::properties(), &graph.made, serializer["made"] );
 	uf::graph::loadSettings( graph );
-	uf::graph::loadMade( graph ); // (what its importer made: its sky, its regions, its surfaces' sounds...)
+	graph.importer = {};
+	uf::description::load( uf::graph::layersOf( graph ), uf::graph::importerTable(), &graph.importer ); // (its parts' deltas: what its description says over them)
 
 #if UF_GRAPH_LOAD_MULTITHREAD
 	auto tasks = uf::thread::schedule(true);
@@ -524,18 +516,18 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Se
 	// how it streams, as said: "auto" where the renderer streams, none with no radius
 	{
 		auto& stream = graph.settings.stream;
-		const auto& said = stream.said;
-		stream.enabled = said.enabled == uf::property::Toggle::AUTO ? uf::renderer::caps().streams : said.enabled == uf::property::Toggle::ON;
-		if ( stream.enabled && said.radius <= 0.0f ) stream.enabled = false;
+		const auto& configured = stream.configured;
+		stream.enabled = configured.enabled == uf::property::Toggle::AUTO ? uf::renderer::caps().streams : configured.enabled == uf::property::Toggle::ON;
+		if ( stream.enabled && configured.radius <= 0.0f ) stream.enabled = false;
 
-		stream.textures = stream.enabled && said.textures;
-		stream.texturesPerReload = said.texturesPerReload;
-		stream.detail = stream.textures && said.detail;
-		stream.detailPerReload = said.detailPerReload;
-		stream.animations = stream.enabled && said.animations;
+		stream.textures = stream.enabled && configured.textures;
+		stream.texturesPerReload = configured.texturesPerReload;
+		stream.detail = stream.textures && configured.detail;
+		stream.detailPerReload = configured.detailPerReload;
+		stream.animations = stream.enabled && configured.animations;
 
-		stream.radius = stream.enabled ? said.radius : 0.0f;
-		stream.every = said.every;
+		stream.radius = stream.enabled ? configured.radius : 0.0f;
+		stream.every = configured.every;
 	}
 	uf::stl::string key = graph.settings.key;
 	if ( key != "" ) key += ":";
@@ -789,7 +781,7 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Se
 			storage.animations.reserve( animNode.size() );
 
 			// (one saved with the key it had then before its name: that key let go)
-			uf::stl::string saved = serializer["metadata"]["key"].as<uf::stl::string>( "" );
+			uf::stl::string saved = serializer["key"].as<uf::stl::string>( "" );
 			if ( !saved.empty() ) saved += ":";
 			ext::json::forEach( animNode, [&]( const uf::stl::string& rawName, ext::json::Value& value ){
 				auto name = key + ( !saved.empty() && rawName.starts_with( saved ) ? rawName.substr( saved.size() ) : rawName );
@@ -887,7 +879,7 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename, const uf::Se
 
 	// migrate
 	UF_DEBUG_TIMER_MULTITRACE("Migrating storage");
-	if ( graph.storage && !graph.metadata["storage"]["own"].as<bool>( false ) ) {
+	if ( graph.storage && !graph.settings.ownStorage ) {
 		auto* pointer = graph.storage;
 		graph.storage = NULL;
 		auto& storage = *pointer;

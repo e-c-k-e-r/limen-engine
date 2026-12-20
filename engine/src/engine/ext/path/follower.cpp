@@ -533,8 +533,8 @@ void ext::PathFollowerBehavior::initialize( uf::Object& self ) {
 		} );
 		in( "TeleportToPathTrack", Kind::STRING, "it is put on the node this names", [=]( uf::Entity& e, const uf::io::Message& msg ) { if ( auto* node = ::found( e.as<uf::Object>(), msg.parameter.text ) ) teleport( e.as<uf::Object>(), *node ); } );
 	}
-	// (Dark's: what its links send it; a lift goes its next leg)
-	if ( !uf::description::said( self, "io.signals" ).empty() ) {
+	// dark's link signals: a lift goes its next leg
+	if ( uf::description::sets( self, "io.signals" ) ) {
 		in( "TurnOn", Kind::NONE, "it goes (a lift: its next leg)", [=]( uf::Entity& e, const uf::io::Message& msg ) { go( e.as<uf::Object>(), by( msg ) ); } );
 		in( "TurnOff", Kind::NONE, "a lift goes its next leg; else it stops", [=]( uf::Entity& e, const uf::io::Message& msg ) { if ( meta( e ).mode == Mode::ELEVATOR ) go( e.as<uf::Object>(), by( msg ) ); else stop( e ); } );
 	}

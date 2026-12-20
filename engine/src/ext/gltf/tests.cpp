@@ -15,9 +15,10 @@ namespace {
 			uf::stl::string nodes = R"({"name":"head","children":[1]})";
 			for ( int i = 1; i <= hairs; ++i ) nodes += FMT_FORMAT( R"(,{{"name":"hair{}","translation":[0.0,-0.1,0.0]{}}})", i, i < hairs ? FMT_FORMAT( R"(,"children":[{}])", i + 1 ) : uf::stl::string( "" ) );
 			std::ofstream( path.c_str() ) << FMT_FORMAT( R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{}],"extensionsUsed":["VRM"],"extensions":{}}})", nodes, extensions );
-			uf::Serializer metadata;
-			metadata["exporter"]["enabled"] = false;
-			ext::gltf::load( graph, path, metadata );
+			ext::json::Value said;
+			said["graph"]["exporter"]["enabled"] = false;
+			graph.layers = { uf::description::fromKeys( said ) };
+			ext::gltf::load( graph, path );
 		}
 		~Vrm() { std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
 	};
@@ -27,23 +28,23 @@ TEST(Vrm_ASpringBoneGroupOfVersionZeroIsAChainOfBonesWithTheCollidersOfItsGroups
 	Vrm model( R"({"VRM":{"secondaryAnimation":{
 		"boneGroups":[{"stiffiness":0.5,"gravityPower":0.3,"gravityDir":{"x":0,"y":-1,"z":0.5},"dragForce":0.35,"hitRadius":0.02,"bones":[1],"colliderGroups":[0]}],
 		"colliderGroups":[{"node":0,"colliders":[{"offset":{"x":0.1,"y":0.2,"z":0.3},"radius":0.08}]}]}}})" );
-	auto& chains = model.graph.metadata["springChains"];
-	auto& colliders = model.graph.metadata["colliders"];
-	EXPECT_TRUE( ext::json::isArray( chains ) && chains.size() == 1 );
-	EXPECT_TRUE( ext::json::isArray( colliders ) && colliders.size() == 1 );
-	if ( !ext::json::isArray( chains ) || chains.size() != 1 || !ext::json::isArray( colliders ) || colliders.size() != 1 ) return;
-	EXPECT_TRUE( chains[0]["bones"].size() == 2 && chains[0]["bones"][0].as<int>( -1 ) == 1 && chains[0]["bones"][1].as<int>( -1 ) == 2 );
-	EXPECT_NEAR( chains[0]["stiffness"].as<float>( 0 ), 0.5f, 1.0e-6f ); // the extension spells it "stiffiness"
-	EXPECT_NEAR( chains[0]["gravity"].as<float>( 0 ), 0.3f, 1.0e-6f );
-	EXPECT_NEAR( chains[0]["drag"].as<float>( 0 ), 0.35f, 1.0e-6f );
-	EXPECT_NEAR( chains[0]["radius"].as<float>( 0 ), 0.02f, 1.0e-6f );
-	EXPECT_NEAR( chains[0]["gravityDir"][2].as<float>( 0 ), -0.5f, 1.0e-6f ); // Unity's z is the other way
-	EXPECT_TRUE( chains[0]["colliders"].size() == 1 && chains[0]["colliders"][0].as<uf::stl::string>( "" ) == colliders[0]["name"].as<uf::stl::string>( "?" ) );
-	EXPECT_TRUE( colliders[0]["node"].as<int>( -1 ) == 0 );
-	EXPECT_NEAR( colliders[0]["offset"][0].as<float>( 0 ), -0.1f, 1.0e-6f );
-	EXPECT_NEAR( colliders[0]["offset"][1].as<float>( 0 ), 0.2f, 1.0e-6f );
-	EXPECT_NEAR( colliders[0]["offset"][2].as<float>( 0 ), -0.3f, 1.0e-6f );
-	EXPECT_NEAR( colliders[0]["radius"].as<float>( 0 ), 0.08f, 1.0e-6f );
+	const auto& chains = model.graph.settings.springChains;
+	const auto& colliders = model.graph.settings.colliders;
+	EXPECT_TRUE( chains.size() == 1 );
+	EXPECT_TRUE( colliders.size() == 1 );
+	if ( chains.size() != 1 || colliders.size() != 1 ) return;
+	EXPECT_TRUE( chains[0].bones.size() == 2 && chains[0].bones[0].node == "hair1" && chains[0].bones[1].node == "hair2" );
+	EXPECT_NEAR( chains[0].stiffness, 0.5f, 1.0e-6f ); // the extension spells it "stiffiness"
+	EXPECT_NEAR( chains[0].gravity, 0.3f, 1.0e-6f );
+	EXPECT_NEAR( chains[0].drag, 0.35f, 1.0e-6f );
+	EXPECT_NEAR( chains[0].radius, 0.02f, 1.0e-6f );
+	EXPECT_NEAR( chains[0].gravityDir.z, -0.5f, 1.0e-6f ); // Unity's z is the other way
+	EXPECT_TRUE( chains[0].colliders.size() == 1 && chains[0].colliders[0] == colliders[0].name );
+	EXPECT_TRUE( colliders[0].node == "head" );
+	EXPECT_NEAR( colliders[0].offset.x, -0.1f, 1.0e-6f );
+	EXPECT_NEAR( colliders[0].offset.y, 0.2f, 1.0e-6f );
+	EXPECT_NEAR( colliders[0].offset.z, -0.3f, 1.0e-6f );
+	EXPECT_NEAR( colliders[0].radius, 0.08f, 1.0e-6f );
 })
 
 TEST(Vrm_ASpringBoneOfVersionOneHasItsJointsOwnNumbersAndItsColliderGroups, {
@@ -51,20 +52,21 @@ TEST(Vrm_ASpringBoneOfVersionOneHasItsJointsOwnNumbersAndItsColliderGroups, {
 		"colliders":[{"node":0,"shape":{"sphere":{"offset":[0.0,0.1,0.0],"radius":0.09}}},{"node":0,"shape":{"capsule":{"offset":[0,0,0],"radius":0.05,"tail":[0,-0.2,0]}}}],
 		"colliderGroups":[{"name":"body","colliders":[1]}],
 		"springs":[{"name":"hair","joints":[{"node":1,"hitRadius":0.01,"stiffness":0.8,"gravityPower":0.2,"gravityDir":[0,-1,0],"dragForce":0.3},{"node":2,"hitRadius":0.02,"stiffness":0.4,"dragForce":0.6},{"node":3}],"colliderGroups":[0]}]}})", 3 );
-	auto& chains = model.graph.metadata["springChains"];
-	auto& colliders = model.graph.metadata["colliders"];
-	EXPECT_TRUE( ext::json::isArray( chains ) && chains.size() == 1 && colliders.size() == 2 );
-	if ( !ext::json::isArray( chains ) || chains.size() != 1 || colliders.size() != 2 ) return;
-	EXPECT_TRUE( chains[0]["name"].as<uf::stl::string>( "" ) == "hair" );
-	EXPECT_TRUE( chains[0]["bones"].size() == 2 );
-	EXPECT_TRUE( chains[0]["bones"][0]["node"].as<int>( -1 ) == 1 && chains[0]["bones"][1]["node"].as<int>( -1 ) == 2 );
-	EXPECT_NEAR( chains[0]["bones"][0]["stiffness"].as<float>( 0 ), 0.8f, 1.0e-6f );
-	EXPECT_NEAR( chains[0]["bones"][1]["stiffness"].as<float>( 0 ), 0.4f, 1.0e-6f );
-	EXPECT_NEAR( chains[0]["bones"][0]["gravity"].as<float>( 0 ), 0.2f, 1.0e-6f );
-	EXPECT_NEAR( chains[0]["bones"][1]["drag"].as<float>( 0 ), 0.6f, 1.0e-6f );
-	EXPECT_TRUE( colliders[1]["shape"].as<uf::stl::string>( "" ) == "capsule" && colliders[0]["shape"].as<uf::stl::string>( "" ) == "sphere" );
-	EXPECT_NEAR( colliders[1]["tail"][1].as<float>( 0 ), -0.2f, 1.0e-6f );
-	EXPECT_TRUE( chains[0]["colliders"].size() == 1 && chains[0]["colliders"][0].as<uf::stl::string>( "" ) == colliders[1]["name"].as<uf::stl::string>( "?" ) );
+	const auto& chains = model.graph.settings.springChains;
+	const auto& colliders = model.graph.settings.colliders;
+	EXPECT_TRUE( chains.size() == 1 && colliders.size() == 2 );
+	if ( chains.size() != 1 || colliders.size() != 2 ) return;
+	EXPECT_TRUE( chains[0].name == "hair" );
+	EXPECT_TRUE( chains[0].bones.size() == 2 );
+	if ( chains[0].bones.size() != 2 ) return;
+	EXPECT_TRUE( chains[0].bones[0].node == "hair1" && chains[0].bones[1].node == "hair2" );
+	EXPECT_NEAR( chains[0].bones[0].stiffness, 0.8f, 1.0e-6f );
+	EXPECT_NEAR( chains[0].bones[1].stiffness, 0.4f, 1.0e-6f );
+	EXPECT_NEAR( chains[0].bones[0].gravity, 0.2f, 1.0e-6f );
+	EXPECT_NEAR( chains[0].bones[1].drag, 0.6f, 1.0e-6f );
+	EXPECT_TRUE( colliders[1].shape == "capsule" && colliders[0].shape == "sphere" );
+	EXPECT_NEAR( colliders[1].tail.y, -0.2f, 1.0e-6f );
+	EXPECT_TRUE( chains[0].colliders.size() == 1 && chains[0].colliders[0] == colliders[1].name );
 })
 
 TEST(Vrm_AModelsSpringBonesRunOnItsNodesAndHangFromTheirHead, {
@@ -90,9 +92,10 @@ namespace {
 		Materials( const char* materials ) {
 			path = FMT_FORMAT( "/tmp/uf_material_test_{}.gltf", (int) ( (size_t) this & 0xFFFFFF ) );
 			std::ofstream( path.c_str() ) << FMT_FORMAT( R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"name":"node"}}],"materials":{}}})", materials );
-			uf::Serializer metadata;
-			metadata["exporter"]["enabled"] = false;
-			ext::gltf::load( graph, path, metadata );
+			ext::json::Value said;
+			said["graph"]["exporter"]["enabled"] = false;
+			graph.layers = { uf::description::fromKeys( said ) };
+			ext::gltf::load( graph, path );
 		}
 		~Materials() { std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
 		pod::Material& operator[]( size_t i ) { return uf::graph::getStorage( graph ).materials[graph.materials[i]]; }
@@ -139,18 +142,20 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
 		"nodes":[{"name":"crate","extras":{"physics":{"type":"obb","mass":10,"extent":[0.4,0.4,0.4]},"holdable":true}},{"name":"plain","extras":{"id":42}}],
 		"materials":[{"name":"lamp","emissiveFactor":[1,1,1],"extras":{"emissive":[14,13,11,1],"fRoughness":0.25,"note":"not a field"}}]})";
-	uf::Serializer metadata;
-	metadata["exporter"]["enabled"] = false;
-	metadata["nodes"]["n0"]["metadata"]["physics"]["mass"] = 2; // (what places it: by its ID, its place where it says none)
-	metadata["materials"]["0"]["fRoughness"] = 0.75;
-	ext::gltf::load( graph, path, metadata );
+	ext::json::Value said;
+	said["graph"]["exporter"]["enabled"] = false;
+	said["graph"]["nodes"]["n0"]["metadata"]["physics"]["mass"] = 2; // (what places it: by its ID, its place where it says none)
+	said["graph"]["materials"]["0"]["fRoughness"] = 0.75;
+	graph.layers = { uf::description::fromKeys( said ) };
+	ext::gltf::load( graph, path );
 	std::remove( path.c_str() );
 	EXPECT_TRUE( graph.nodes.size() == 2 && graph.materials.size() == 1 );
 	if ( graph.nodes.size() == 2 && graph.materials.size() == 1 ) {
-		EXPECT_EQ( graph.nodes[0].metadata["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
-		EXPECT_NEAR( graph.nodes[0].metadata["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
-		EXPECT_TRUE( graph.nodes[0].metadata["holdable"].as<bool>( false ) );
-		EXPECT_FALSE( ext::json::isObject( graph.nodes[1].metadata["physics"] ) );
+		const auto keysOf = []( const pod::Node& node ) { auto file = node.description ? uf::description::toJson( *node.description ) : ext::json::Value(); return ext::json::isObject( file ) && file.contains( "metadata" ) ? file["metadata"] : ext::json::object(); };
+		EXPECT_EQ( keysOf( graph.nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+		EXPECT_NEAR( keysOf( graph.nodes[0] )["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
+		EXPECT_TRUE( keysOf( graph.nodes[0] )["holdable"].as<bool>( false ) );
+		EXPECT_FALSE( ext::json::isObject( keysOf( graph.nodes[1] )["physics"] ) );
 		// (its ID: its extras' `id`, else its place)
 		EXPECT_EQ( uf::graph::idOf( graph, 0 ), uf::stl::string( "n0" ) );
 		EXPECT_EQ( uf::graph::idOf( graph, 1 ), uf::stl::string( "42" ) );
@@ -160,7 +165,7 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 		EXPECT_NEAR( material.colorEmissive.w, 1.0f, 1.0e-6f );
 		EXPECT_NEAR( material.factorRoughness, 0.25f, 1.0e-6f );
 		// what places it, over them
-		uf::graph::applyMaterial( material, uf::graph::deltaOf( graph, "materials", 0 ), storage );
+		if ( const auto* delta = uf::graph::materialDeltaOf( graph, 0 ) ) uf::graph::applyMaterial( material, *delta, storage );
 		EXPECT_NEAR( material.factorRoughness, 0.75f, 1.0e-6f );
 		EXPECT_NEAR( material.colorEmissive.y, 13.0f, 1.0e-5f );
 		uf::Object parent;
@@ -168,8 +173,8 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 		EXPECT_TRUE( graph.nodes[0].entity != NULL );
 		if ( graph.nodes[0].entity ) {
 			auto& entity = *graph.nodes[0].entity;
-			EXPECT_NEAR( uf::description::said( entity, "physics.mass" ).as<float>( 0 ), 2.0f, 1.0e-6f );
-			EXPECT_EQ( uf::description::said( entity, "physics.type" ).as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+			EXPECT_NEAR( uf::description::jsonOf( entity, "physics.mass" ).as<float>( 0 ), 2.0f, 1.0e-6f );
+			EXPECT_EQ( uf::description::jsonOf( entity, "physics.type" ).as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 		}
 		for ( auto* child : uf::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (uf::Object*) child; }
 	}

@@ -5,7 +5,9 @@
 #include <uf/utils/image/image.h>
 #include <uf/utils/io/file.h>
 #include <uf/engine/scene/scene.h>
+#include <uf/utils/io/vfs.h>
 #include <uf/utils/tests/tests.h>
+#include <filesystem>
 
 TEST(Asset_AKindIsFoundByItsNameThenItsExtension, {
 	const auto* image = uf::asset::loaderOf( "textures/a.PNG" );
@@ -85,9 +87,22 @@ TEST_WHEN(Asset_AModelsImageIsReadAloneByIndexOrName, uf::asset::exists( uf::io:
 #endif
 
 // (when the exported model is there: saved graphs are not in the repository)
-TEST_WHEN(Asset_ASavedGraphsImageIsReadAloneByName, uf::asset::exists( uf::io::root + "models/burger/burger_simpler/graph.json" ), {
-	const uf::stl::string graph = uf::io::root + "models/burger/burger_simpler/graph.json";
-	const uf::stl::string uri = graph + "#image/model_Material_u1_v1_baseColor";
+TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
+	// (a saved graph of one image, written for it where the asset system reads models: under data/)
+	const uf::stl::string base = uf::io::root + "zz_tests/asset-image";
+	uf::io::mkdir( base );
+	pod::Graph::Storage storage;
+	pod::Graph written;
+	written.storage = &storage;
+	written.name = base + "/model.gltf";
+	auto& exporter = written.exporter;
+	exporter.encoding = "json"; exporter.compression = "none"; exporter.target = "pc";
+	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
+	written.images = { "checker" };
+	storage.images["checker"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+	const uf::stl::string graph = uf::graph::save( written, written.name );
+	written.storage = NULL;
+	const uf::stl::string uri = graph + "#image/checker";
 	const bool had = uf::asset::has( uri );
 	auto* image = uf::asset::load<uf::Image>( uri );
 	EXPECT_TRUE( image != NULL );
@@ -95,6 +110,7 @@ TEST_WHEN(Asset_ASavedGraphsImageIsReadAloneByName, uf::asset::exists( uf::io::r
 	EXPECT_TRUE( uf::asset::load<uf::Image>( graph + "#image/nothing" ) == NULL );
 	EXPECT_TRUE( uf::asset::loaderOf( graph ) && uf::asset::loaderOf( graph )->kind == TYPE_HASH(pod::Graph) ); // (a saved graph is a graph when not asked as an image)
 	if ( !had ) uf::asset::remove( uri );
+	std::filesystem::remove_all( uf::vfs::resolveBase( uf::io::root + "zz_tests" ).c_str() );
 })
 
 #if UF_USE_LGS

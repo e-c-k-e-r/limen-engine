@@ -97,14 +97,7 @@ namespace ext {
 			} framebuffer;
 			uf::renderer::RtSettings rt; // the path tracer's (over the settings' engine.scenes.rt)
 			decltype( uf::renderer::ViewDesc::noise ) noise; // what its view is made with
-			// a post pass of its view (Vulkan's: over the renderer's of the same name, what it says), each parameter of its shader by name (a number or a list of them)
-			struct Post {
-				uf::stl::string name, shader, stage; // (none: as the renderer's says)
-				uf::property::Toggle enabled = uf::property::Toggle::AUTO; // (auto: as the renderer's says)
-				uf::stl::map<uf::stl::string, uf::stl::vector<float>> params;
-				static const uf::property::Table& properties();
-			};
-			uf::stl::vector<Post> post;
+			uf::stl::vector<uf::renderer::Post> post;
 			uf::stl::map<uf::stl::string, uf::stl::string> menus; // the Gui a menu of a name opens (one not said: /gui/<name>/main.json)
 			uf::stl::map<uf::stl::string, float> volumes; // the audio's volumes it sets, by name (bgm, sfx, voice: one the user set stays theirs)
 			decltype( uf::renderer::ViewDesc::pvr ) pvr;

@@ -5,6 +5,6 @@
 
 namespace ext {
 	namespace valve {
-		void UF_API loadBsp( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata );
+		void UF_API loadBsp( pod::Graph& graph, const uf::stl::string& filename );
 	}
 }

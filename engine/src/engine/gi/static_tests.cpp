@@ -1,4 +1,5 @@
 // The static grid of a graph follows what of its mesh is loaded (`test GiStatic`)
+#include <uf/engine/description/description.h>
 #include <uf/engine/gi/static.h>
 #include <uf/engine/scene/settings.h>
 #include <uf/utils/renderer/backend.h>
@@ -154,7 +155,9 @@ TEST_WHEN(GiStatic_OnlyTheWorldIsStatic, uf::renderer::caps().gi, {
 	World world;
 	world.graph.nodes[0].name = "a prop";
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 0 ) );
-	world.graph.nodes[0].metadata["gi"]["static"] = true;
+	ext::json::Value said;
+	said["gi"]["static"] = true;
+	world.graph.nodes[0].description = uf::description::fromKeys( said );
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 2 ) );
 })
 TEST_WHEN(GiStatic_TheVolumeOfWhatMovesIsKeptOnceNothingHasChangedForAWhile, uf::renderer::caps().gi, {

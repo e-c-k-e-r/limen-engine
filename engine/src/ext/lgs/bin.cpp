@@ -341,7 +341,7 @@ namespace impl {
 				const float usedAlpha = ( caps & 0x1 ) ? alpha : 1.0f, usedGlow = ( caps & 0x2 ) ? illumination : 0.0f;
 				if ( usedAlpha < 1.0f || usedGlow > 0.0f ) {
 					matName += FMT_FORMAT( "@a{:.2f}e{:.2f}", usedAlpha, usedGlow );
-					auto& settings = graph.metadata["dark"]["materials"][matName];
+					auto& settings = uf::graph::saidOf( graph )["dark"]["materials"][matName];
 					settings["alpha"] = usedAlpha;
 					settings["emissive"] = usedGlow;
 				}

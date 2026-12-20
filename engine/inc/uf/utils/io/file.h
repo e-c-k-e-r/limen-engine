@@ -27,6 +27,8 @@ namespace uf {
 		uf::stl::string UF_API extension( const uf::stl::string& );
 		uf::stl::string UF_API extension( const uf::stl::string&, int32_t );
 		uf::stl::string UF_API remove_extension( const uf::stl::string& str );
+		// a file's name without the compression it is stored with (graph.msgpack.lz4: graph.msgpack; .gz, .lz4)
+		uf::stl::string UF_API uncompressed( const uf::stl::string& filename );
 		uf::stl::string UF_API replace_extension( const uf::stl::string& str, const uf::stl::string& new_ext );
 		uf::stl::string UF_API directory( const uf::stl::string& );
 		uf::stl::string UF_API normalize( const uf::stl::string& );

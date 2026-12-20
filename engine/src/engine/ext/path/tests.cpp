@@ -291,15 +291,17 @@ TEST(Path_ALiftsNextLegIsRepointedAndKeptInARecord, {
 TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 	Bench b( 0x50A00006 );
 	const auto imported = [&]( const char* text, const char* name, const pod::Vector3f& place ) -> uf::Object& {
-		pod::Node node;
-		ext::json::decode( node.metadata["dark"], uf::stl::string( text ) );
-		ext::lgs::describeClass( node );
-		auto& io = node.metadata["io"];
-		io["links"] = uf::io::jsonOf( uf::io::linksOf( node.metadata["dark"]["connections"] ) );
+		pod::Graph graph;
+		auto& node = graph.nodes.emplace_back();
+		auto& said = uf::graph::saidOf( graph, node );
+		ext::json::decode( said["dark"], uf::stl::string( text ) );
+		ext::lgs::describeClass( graph, node );
+		auto& io = said["io"];
+		io["links"] = uf::io::jsonOf( uf::io::linksOf( said["dark"]["connections"] ) );
 		uf::stl::vector<const char*> behaviors;
 		uf::stl::vector<uf::stl::string> names;
-		ext::json::forEach( node.metadata["behaviors"], [&]( const ext::json::Value& v ) { names.emplace_back( v.as<uf::stl::string>( "" ) ); } );
-		auto& e = b.make( name, ext::json::encode( node.metadata ), {}, place );
+		ext::json::forEach( said["behaviors"], [&]( const ext::json::Value& v ) { names.emplace_back( v.as<uf::stl::string>( "" ) ); } );
+		auto& e = b.make( name, ext::json::encode( said ), {}, place );
 		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) uf::instantiator::bind( n, e );
 		for ( const auto& n : names ) {
 			if ( n == "PathNodeBehavior" ) ext::PathNodeBehavior::initialize( e );

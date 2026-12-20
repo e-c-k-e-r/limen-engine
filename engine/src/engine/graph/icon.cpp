@@ -1,6 +1,7 @@
 // a model's picture drawn on the CPU (the spawn menu's icons): its own triangles and textures, loaded into a storage of its own
 #include <uf/engine/graph/icon.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/description/description.h>
 #include <uf/utils/mesh/mesh.h>
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/utils/math/transform.h>
@@ -111,13 +112,16 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 
 bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t size ) {
 	pod::Graph graph;
-	uf::Serializer metadata;
-	metadata["storage"]["own"] = true; // (not the scene's: nothing of it goes to the GPU, and it goes with it)
-	metadata["exporter"]["enabled"] = false; metadata["exporter"]["unwrap"] = false; metadata["exporter"]["optimize"] = false;
-	metadata["baking"]["enabled"] = false;
-	metadata["stream"]["enabled"] = false; // (its meshes read now: what it is drawn from)
-	metadata["renderer"]["render"] = false;
-	uf::graph::load( graph, model, metadata );
+	uf::description::Builder said;
+	said.set( "graph.storage.own", true ); // (not the scene's: nothing of it goes to the GPU, and it goes with it)
+	said.set( "graph.exporter.enabled", false );
+	said.set( "graph.exporter.unwrap", (uint8_t) pod::Graph::Importer::NONE );
+	said.set( "graph.exporter.optimize.enabled", false );
+	said.set( "graph.baking.enabled", false );
+	said.set( "graph.stream.enabled", uf::property::Toggle::OFF ); // (its meshes read now: what it is drawn from)
+	said.set( "graph.renderer.render", false );
+	graph.layers = { std::make_shared<const uf::description::Description>( said.build() ) };
+	uf::graph::load( graph, model );
 	if ( !graph.storage ) return false;
 	auto& storage = *graph.storage;
 

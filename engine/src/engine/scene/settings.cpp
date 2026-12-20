@@ -73,7 +73,16 @@ const uf::property::Table& uf::scene::Settings::giProperties() {
 		UF_PROPERTY( gi.dynamic, "dynamic", "what moves has a volume of its own" ),
 		UF_PROPERTY( gi.debug.proxies, "debug.proxies", "the shapes of what moves are drawn into the field" ),
 		UF_PROPERTY( gi.debug.compileDelay, "debug.compile delay", "a slow compile of the GI's shaders, ms (to see the frame before the swap)" ),
-		UF_PROPERTY( gi.debug.glossy, "debug.glossy", "materials made glossy by rules (as a graph is processed)" ),
+		UF_PROPERTY( gi.debug.glossy, "debug.glossy", "rules making materials glossy: { match, roughness, metallic }" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::scene::Settings::Gi::Glossy::properties() {
+	using Self = uf::scene::Settings::Gi::Glossy;
+	static const auto table = uf::property::table<Self>( "glossy", {
+		UF_PROPERTY( match, "match", "part of a material's name" ),
+		UF_PROPERTY( roughness, "roughness", "roughness" ),
+		UF_PROPERTY( metallic, "metallic", "metallic" ),
 	} );
 	return table;
 }

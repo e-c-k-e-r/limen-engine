@@ -1,3 +1,4 @@
+#include <uf/engine/property/unclaimed.h>
 #include <uf/engine/scene/view.h>
 #include <uf/engine/scene/awake.h>
 #include <uf/utils/time/time.h>
@@ -226,6 +227,7 @@ uf::stl::vector<uf::Scene*> uf::scene::scenes;
 bool uf::scene::printTaskCalls = false;
 
 uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::string& _filename ) {
+	uf::property::loading();
 	uf::Scene* scene = uf::instantiator::objects->has( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
 	uf::scene::scenes.emplace_back( scene );
 
@@ -276,6 +278,7 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 	return *scene;
 }
 uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::Serializer& data ) {
+	uf::property::loading();
 	uf::Scene* scene = uf::instantiator::objects->has( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
 	uf::scene::scenes.emplace_back( scene );
 	if ( data != "" ) scene->load(data);

@@ -815,7 +815,7 @@ namespace impl {
 	#if !UF_ENV_DREAMCAST
 		uf::stl::string skyname;
 		for ( auto& node : graph.nodes ) {
-			auto& metadata = node.metadata["valve"];
+			auto& metadata = uf::graph::saidOf( graph, node )["valve"];
 			if ( !ext::json::isObject( metadata ) || metadata["classname"].as<uf::stl::string>("") != "worldspawn" ) continue;
 			skyname = uf::string::lowercase( metadata["skyname"].as<uf::stl::string>("") );
 			break;
@@ -835,7 +835,7 @@ namespace impl {
 		// GMod `painted` is driven by env_skypaint, made as a gradient cube map; curve and sun size are guesses
 		if ( skyname == "painted" ) {
 			for ( auto& node : graph.nodes ) {
-				auto& metadata = node.metadata["valve"];
+				auto& metadata = uf::graph::saidOf( graph, node )["valve"];
 				if ( !ext::json::isObject( metadata ) || metadata["classname"].as<uf::stl::string>("") != "env_skypaint" ) continue;
 				auto colour = [&]( const char* key, const char* fallback ) { return impl::str2vec<pod::Vector3f>( metadata[key].as<uf::stl::string>( fallback ) ); };
 				uf::stl::vector<uint8_t> pixels;
@@ -960,10 +960,10 @@ namespace impl {
 			// create node
 			auto nodeID = graph.nodes.size();
 			auto& node = graph.nodes.emplace_back();
-			auto& metadata = node.metadata["valve"];
+			auto& metadata = uf::graph::saidOf( graph, node )["valve"];
 			for ( const auto& [k, v] : dict ) metadata[k] = impl::isName( k ) ? ext::json::Value( v ) : impl::processValue( v ); // store as metadata for later parsing
 			// its ID: its hammerid (said as its I/O's, ext::valve::describeEntity), else its place in the lump
-			if ( !dict.count( "hammerid" ) ) node.metadata["id"] = FMT_FORMAT( "l{}", lumpIndex );
+			if ( !dict.count( "hammerid" ) ) uf::graph::saidOf( graph, node )["id"] = FMT_FORMAT( "l{}", lumpIndex );
 
 			// insert IO
 			if ( !connections.empty() ) {
@@ -1051,7 +1051,7 @@ namespace impl {
 			if ( node.name == "worldspawn" || node.name == "skybox" ) continue;
 			pod::Vector3f at = {};
 			bool known = false;
-			const auto origin = node.metadata["valve"]["origin"].as<uf::stl::string>( "" );
+			const auto origin = uf::graph::saidOf( graph, node )["valve"]["origin"].as<uf::stl::string>( "" );
 			if ( !origin.empty() ) { at = impl::str2vec<pod::Vector3f>( origin ); known = true; }
 			else if ( 0 <= node.mesh && node.mesh < (int32_t) graph.primitives.size() ) {
 				auto& primitives = uf::graph::getStorage( graph ).primitives[graph.primitives[node.mesh]];
@@ -1068,7 +1068,7 @@ namespace impl {
 			if ( leaf < 0 || leaf >= (int32_t) context.leafs.size() ) continue;
 			const int32_t cluster = context.leafs[leaf].cluster;
 			if ( cluster < 0 || cluster >= clusters || !boxes[cluster].valid ) continue;
-			node.metadata["region_in"] = cluster;
+			uf::graph::saidOf( graph, node )["region_in"] = cluster;
 			++placed;
 		}
 		UF_MSG_INFO( "Regions: {} clusters of {} ({} runs of what each sees), {} of {} nodes in one", listed, clusters, runsTotal, placed, graph.nodes.size() );
@@ -1077,7 +1077,7 @@ namespace impl {
 	// the map's fog (its first env_fog_controller that is on): from and to in metres, the most of it, its colour as the 3D sky's (0-1 of the key's bytes)
 	void findFog( pod::Graph& graph ) {
 		for ( auto& node : graph.nodes ) {
-			auto& metadataValve = node.metadata["valve"];
+			auto& metadataValve = uf::graph::saidOf( graph, node )["valve"];
 			if ( metadataValve["classname"].as<uf::stl::string>("") != "env_fog_controller" || metadataValve["fogenable"].as<int>( 0 ) == 0 ) continue;
 			const auto colour = impl::str2vec<pod::Vector3f>( metadataValve["fogcolor"].as<uf::stl::string>( "255 255 255" ) ) / 255.0f;
 			auto& fog = graph.made.fog;
@@ -1093,7 +1093,7 @@ namespace impl {
 	void findSkybox( pod::Graph& graph, impl::BspContext& context ) {
 		pod::Vector3f skyCameraOrigin = {NAN, NAN, NAN};
 		for ( auto& node : graph.nodes ) {
-			auto& metadataValve = node.metadata["valve"];
+			auto& metadataValve = uf::graph::saidOf( graph, node )["valve"];
 			if ( metadataValve["classname"].as<uf::stl::string>("") != "sky_camera" ) continue;
 			auto originStr = metadataValve["origin"].as<uf::stl::string>("");
 			if ( originStr == "" ) continue;
@@ -1135,7 +1135,7 @@ namespace impl {
 			// static props are marked as read (readStaticProps), this is the rest: overrides, dynamic props and brush entities by their model's middle
 			auto inSky = [&]( const pod::Vector3f& position ) { return impl::inSkyArea( context, position ); };
 			for ( auto& node : graph.nodes ) {
-				auto& metadataValve = node.metadata["valve"];
+				auto& metadataValve = uf::graph::saidOf( graph, node )["valve"];
 				if ( !ext::json::isObject( metadataValve ) ) continue;
 				const auto classname = metadataValve["classname"].as<uf::stl::string>("");
 				if ( classname == "sky_camera" || classname == "worldspawn" ) continue;
@@ -1614,8 +1614,8 @@ namespace impl {
 		auto& node = graph.nodes.emplace_back();
 		node.name = "worldspawn_added";
 		node.mesh = (int32_t) ( graph.meshes.size() - 1 );
-		node.metadata["physics"]["type"] = "mesh";
-		node.metadata["physics"]["category"] = "static";
+		uf::graph::saidOf( graph, node )["physics"]["type"] = "mesh";
+		uf::graph::saidOf( graph, node )["physics"]["category"] = "static";
 		graph.root.children.emplace_back( nodeID );
 	}
 
@@ -1646,8 +1646,8 @@ namespace impl {
 		auto& node = graph.nodes.emplace_back();
 		node.name = "water";
 		node.mesh = (int32_t)(graph.meshes.size() - 1);
-		node.metadata["water"]["map"] = true;
-		node.metadata["graph"]["shaders"]["fragment"] = ::valveSettings.water;
+		uf::graph::saidOf( graph, node )["water"]["map"] = true;
+		uf::graph::saidOf( graph, node )["graph"]["shaders"]["fragment"] = ::valveSettings.water;
 		graph.root.children.emplace_back(nodeID);
 	}
 
@@ -1694,7 +1694,7 @@ namespace impl {
 			medium["min"] = uf::vector::encode( box.min );
 			medium["max"] = uf::vector::encode( box.max );
 			medium["surface"] = std::min( box.surface, box.max.y );
-			node.metadata["medium"].emplace_back( medium );
+			uf::graph::saidOf( graph, node )["medium"].emplace_back( medium );
 		}
 		graph.root.children.emplace_back( nodeID );
 		UF_MSG_INFO( "Water: {} volumes", boxes.size() );
@@ -1704,7 +1704,7 @@ namespace impl {
 	void readLightLevels( pod::Graph& graph, pod::Graph::Storage& storage ) {
 		uf::stl::unordered_map<int32_t, bool> lit;
 		for ( auto nodeID : graph.root.children ) {
-			auto& metadata = graph.nodes[nodeID].metadata["valve"];
+			auto& metadata = uf::graph::saidOf( graph, graph.nodes[nodeID] )["valve"];
 			if ( !ext::json::isObject( metadata ) || !metadata["classname"].as<uf::stl::string>("").starts_with("light") ) continue;
 			const int32_t style = metadata["style"].as<int>( 0 );
 			if ( style < 32 ) continue;
@@ -1747,7 +1747,7 @@ namespace impl {
 	// the map's infodecals, their materials added (read with the rest of them; laid on the world by compileDecals, when their images' sizes are known)
 	void findDecals( pod::Graph& graph, impl::BspContext& context ) {
 		for ( auto& node : graph.nodes ) {
-			auto& metadataValve = node.metadata["valve"];
+			auto& metadataValve = uf::graph::saidOf( graph, node )["valve"];
 			if ( metadataValve["classname"].as<uf::stl::string>("") != "infodecal" ) continue;
 			auto name = uf::string::lowercase( uf::string::replace( metadataValve["texture"].as<uf::stl::string>(""), "\\", "/" ) );
 			const auto origin = metadataValve["origin"].as<uf::stl::string>("");
@@ -2145,15 +2145,15 @@ namespace impl {
 					if ( type < dict.size() ) {
 						auto nodeID = graph.nodes.size();
 						auto& node = graph.nodes.emplace_back();
-						node.metadata["id"] = FMT_FORMAT( "s{}", p ); // (its place in the game lump's props: a static prop has no ID of its own)
-						auto& metadata = node.metadata["valve"];
+						uf::graph::saidOf( graph, node )["id"] = FMT_FORMAT( "s{}", p ); // (its place in the game lump's props: a static prop has no ID of its own)
+						auto& metadata = uf::graph::saidOf( graph, node )["valve"];
 
 						metadata["classname"] = "prop_static";
 						metadata["model"] = dict[type];
 						metadata["origin"] = FMT_FORMAT("{} {} {}", origin.x, origin.y, origin.z);
 						metadata["angles"] = FMT_FORMAT("{} {} {}", angles.x, angles.y, angles.z);
 						if ( const int32_t skin = *(const int32_t*)(propData + 32); skin != 0 ) metadata["skin"] = skin; // (m_Skin, in every version since 4)
-						impl::attachAmbient( context, node.metadata, origin );
+						impl::attachAmbient( context, uf::graph::saidOf( graph, node ), origin );
 						
 						if ( impl::inSkyArea( context, origin ) ) metadata["skyboxed"] = true;
 
@@ -2239,14 +2239,14 @@ namespace impl {
 
 		for ( auto nodeID : graph.root.children ) {
 			auto& node = graph.nodes[nodeID];
-			auto& metadata = node.metadata["valve"];
+			auto& metadata = uf::graph::saidOf( graph, node )["valve"];
 
 			if ( !ext::json::isObject( metadata ) ) continue;
 
 			auto classname = metadata["classname"].as<uf::stl::string>("");
 			//UF_MSG_INFO("Entity found: {}", classname);
 			node.name = classname;
-			if ( classname == "info_ladder" ) impl::attachLadderBox( context, metadata, node.metadata ); // what a compiled map has of a func_ladder
+			if ( classname == "info_ladder" ) impl::attachLadderBox( context, metadata, uf::graph::saidOf( graph, node ) ); // what a compiled map has of a func_ladder
 			node.mesh = -1;
 			
 			// parse origin
@@ -2267,16 +2267,16 @@ namespace impl {
 			auto model = metadata["model"].as<uf::stl::string>();
 			if ( classname == "hostage_entity" ) model.clear();
 			if ( classname.starts_with( "prop_dynamic" ) && !metadata["DefaultAnim"].as<uf::stl::string>( "" ).empty() ) model.clear(); // (one that plays a sequence is its model's own graph, see graph::process)
-			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, node.metadata, impl::str2vec<pod::Vector3f>( origin ) );
+			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, uf::graph::saidOf( graph, node ), impl::str2vec<pod::Vector3f>( origin ) );
 			if ( classname == "worldspawn" ) {
 				node.mesh = context.modelToMesh[0]; // implicitly bind to model 0
-				uf::graph::describeWorld( node ); // (a body of its mesh that does not move; its regions are its clusters)
+				uf::graph::describeWorld( graph, node ); // (a body of its mesh that does not move; its regions are its clusters)
 			} else if ( model.starts_with("*") ) {
 				int modelID = std::stoi( model.substr(1) );
 				if ( 0 <= modelID && modelID < context.modelToMesh.size() ) {
 					node.mesh = context.modelToMesh[modelID];
 				}
-				if ( classname == "func_ladder" && 0 <= modelID && modelID < (int) context.models.size() ) impl::attachLadder( graph, context, modelID, node.metadata );
+				if ( classname == "func_ladder" && 0 <= modelID && modelID < (int) context.models.size() ) impl::attachLadder( graph, context, modelID, uf::graph::saidOf( graph, node ) );
 			} else if ( model.length() > 4 && model.ends_with(".mdl") ) {
 				// (of its body and skin: a static prop's from the lump, an entity's keys)
 				const int32_t body = metadata["body"].as<int32_t>( metadata["SetBodyGroup"].as<int32_t>( 0 ) ), skin = metadata["skin"].as<int32_t>( 0 );
@@ -2356,7 +2356,7 @@ namespace impl {
 						touched = modelID > 0 && impl::hasMaterial( graph, context, modelID, ext::valve::TRIGGER_MATERIAL );
 					}
 				}
-				if ( ext::valve::describesClass( classname ) || touched ) ext::valve::describeClass( node, bounded ? &bounds : NULL, touched );
+				if ( ext::valve::describesClass( classname ) || touched ) ext::valve::describeClass( graph, node, bounded ? &bounds : NULL, touched );
 				ext::valve::describeEntity( graph, (int32_t) nodeID );
 			}
 
@@ -2367,7 +2367,7 @@ namespace impl {
 		uf::stl::vector<int32_t> newChildren;
 		for ( auto nodeID : graph.root.children ) {
 			auto& node = graph.nodes[nodeID];
-			auto& metadata = node.metadata["valve"];
+			auto& metadata = uf::graph::saidOf( graph, node )["valve"];
 
 			auto parentname = metadata["parentname"].as<uf::stl::string>("");
 			if ( parentname != "" && targets.count(parentname) > 0 ) {
@@ -2426,8 +2426,8 @@ namespace impl {
 				const auto water = ext::valve::water( vmt["$color"].as<uf::stl::string>(""), vmt["$fogcolor"].as<uf::stl::string>(""), vmt["$fogend"].as<float>(0.0f), vmt["$abovewater"].as<int>(1) != 0 );
 				// what the water looks like from within, `$fogcolor` and `$fogend`: from the liquid beneath the surface, else the first that says it
 				for ( auto& node : graph.nodes ) {
-					if ( node.name != "water_volume" || !ext::json::isArray( node.metadata["medium"] ) ) continue;
-					ext::json::forEach( node.metadata["medium"], [&]( ext::json::Value& medium ) {
+					if ( node.name != "water_volume" || !ext::json::isArray( uf::graph::saidOf( graph, node )["medium"] ) ) continue;
+					ext::json::forEach( uf::graph::saidOf( graph, node )["medium"], [&]( ext::json::Value& medium ) {
 						if ( !ext::json::isNull( medium["fogEnd"] ) && water.above ) return;
 						medium["fog"] = uf::vector::encode( pod::Vector3f{ water.fogColor[0], water.fogColor[1], water.fogColor[2] } );
 						medium["fogEnd"] = water.fogEnd;
@@ -2595,7 +2595,7 @@ namespace {
 		return shared;
 	}
 }
-void ext::valve::loadBsp( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
+void ext::valve::loadBsp( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::stl::vector<uint8_t> buffer;
 	if ( !uf::io::readAsBuffer(buffer, filename) ) {
 		UF_MSG_ERROR("Failed to read BSP data: {}", filename);
@@ -2608,7 +2608,7 @@ void ext::valve::loadBsp( pod::Graph& graph, const uf::stl::string& filename, co
 		return;
 	}
 
-	uf::graph::preprocess( graph, metadata, filename );
+	uf::graph::preprocess( graph, filename );
 	auto& storage = uf::graph::getStorage( graph );
 
 	impl::BspContext context;
@@ -2666,9 +2666,9 @@ void ext::valve::loadBsp( pod::Graph& graph, const uf::stl::string& filename, co
 	// disable postprocessing flags
 	if ( filename.starts_with("valve://") && graph.exporter.path.empty() ) graph.exporter.enabled = false; // disable exporting if loaded from a VPK (unless to an `exporter.path`)
 	graph.importer.unwrap = pod::Graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
-	graph.metadata["baking"]["enabled"] = false; // disable lightmap baking (we already have those)
+	uf::graph::saidOf( graph )["baking"]["enabled"] = false; // disable lightmap baking (we already have those)
 	// its entities' keys are what they were made of: past import nothing reads them
-	for ( auto& node : graph.nodes ) if ( node.metadata.contains( "valve" ) ) node.metadata.erase( "valve" );
+	for ( auto& node : graph.nodes ) if ( uf::graph::saidOf( graph, node ).contains( "valve" ) ) uf::graph::saidOf( graph, node ).erase( "valve" );
 
 	uf::graph::postprocess( graph );
 }

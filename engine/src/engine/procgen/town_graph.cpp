@@ -353,7 +353,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 			node.mesh = panelMesh;
 			node.transform.position = door.hinge;
 			node.transform.orientation = uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ); // a quarter turn of a plot takes +x to +z
-			auto& mover = node.metadata["mover"];
+			auto& mover = uf::graph::saidOf( graph, node )["mover"];
 			mover["mode"] = "rotate";
 			mover["axis"] = uf::vector::encode( V{ 0, 1, 0 } );
 			mover["angle"] = 100.0f; // degrees
@@ -361,9 +361,9 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 			mover["wait"] = 3.0f;
 			mover["swing"] = "away";
 			mover["use"] = true;
-			node.metadata["behaviors"].emplace_back( "MoverBehavior" );
-			node.metadata["physics"]["type"] = "bounding box";
-			node.metadata["physics"]["mass"] = 0;
+			uf::graph::saidOf( graph, node )["behaviors"].emplace_back( "MoverBehavior" );
+			uf::graph::saidOf( graph, node )["physics"]["type"] = "bounding box";
+			uf::graph::saidOf( graph, node )["physics"]["mass"] = 0;
 			graph.root.children.emplace_back( id );
 		}
 	}
@@ -372,7 +372,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 	graph.made.nav.seeds = { V{ x0 + ( town.width / 2 + 0.5f ) * cell + 3.0f, base( town.width / 2, town.depth / 2 ) + 0.04f, z0 + ( town.depth / 2 + 0.5f ) * cell + 3.0f } };
 	graph.exporter.enabled = false;
 	graph.importer.unwrap = pod::Graph::Importer::NONE;
-	graph.metadata["baking"]["enabled"] = false;
+	uf::graph::saidOf( graph )["baking"]["enabled"] = false;
 	// the sky cube map, made for noon and remade as the day goes (see ext::DaySkyBehavior)
 	{
 		const uf::stl::string key = "skybox/town";
@@ -388,11 +388,11 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		storage.images[key].kind = uf::renderer::TextureKind::CUBE;
 	}
 	graph.made.cache = FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() );
-	graph.metadata["lights"]["lightmap"] = false;
+	uf::graph::saidOf( graph )["lights"]["lightmap"] = false;
 }
 
-void uf::procgen::loadTown( pod::Graph& graph, const uf::stl::string& filename, const uf::Serializer& metadata ) {
-	uf::graph::preprocess( graph, metadata, filename );
+void uf::procgen::loadTown( pod::Graph& graph, const uf::stl::string& filename ) {
+	uf::graph::preprocess( graph, filename );
 	uf::Serializer file;
 	file.readFromFile( filename );
 	TownSettings settings;

@@ -1,7 +1,7 @@
 #pragma once
 
-// regions of a graph (see uf/engine/region/region.h), a node with `region` metadata is one with everything below it
-// "region": { id, bounds: [[min], [max]] or anchor, portals: [{ to, at, radius }] }; BSP: graph.metadata.regions + node region_in
+// regions of a graph (see uf/engine/region/region.h): those it lists (pod::Graph::Made::regions), a node that is one with everything below it; as an
+// importer says them of a node: "region": { id, bounds: [[min], [max]] or anchor, portals: [{ to, at, radius }] }, "region_in": id (uf::graph::describe)
 
 #include <uf/config.h>
 #include <uf/engine/region/region.h>

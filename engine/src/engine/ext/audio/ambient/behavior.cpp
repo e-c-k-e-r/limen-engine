@@ -143,8 +143,8 @@ void ext::AmbientSoundBehavior::initialize( uf::Object& self ) {
 		if ( msg.caller != e.getUid() || (uint32_t) msg.parameter.integer != m.run.generation ) return;
 		::ramped( e.as<uf::Object>(), m );
 	} );
-	// (Dark's: what its links send it)
-	if ( !uf::description::said( self, "io.signals" ).empty() ) {
+	// dark's link signals
+	if ( uf::description::sets( self, "io.signals" ) ) {
 		in( "TurnOn", Kind::NONE, "as PlaySound", []( uf::Entity& e, const uf::io::Message& ) { play( e.as<uf::Object>() ); } );
 		in( "TurnOff", Kind::NONE, "as StopSound", []( uf::Entity& e, const uf::io::Message& ) { stop( e.as<uf::Object>() ); } );
 	}

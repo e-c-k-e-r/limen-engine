@@ -45,7 +45,7 @@ namespace uf {
 			static Parameter of( float );
 			static Parameter of( const pod::Vector3f& );
 
-			bool said() const { return kind != Kind::NONE && !( kind == Kind::STRING && text.empty() ); }
+			bool present() const { return kind != Kind::NONE && !( kind == Kind::STRING && text.empty() ); }
 			// made the kind (a Source string read as its number, a number written out); ANY and NONE: as it is
 			Parameter as( Kind ) const;
 			uf::stl::string string() const;
@@ -61,7 +61,6 @@ namespace uf {
 			uf::stl::string parameter;
 			float delay = 0.0f;
 			int32_t times = -1;
-			ext::json::Value data; // what else its relation says of it (Dark's TPath: speed, pause)
 
 			bool operator==( const Link& ) const;
 		};
@@ -250,12 +249,12 @@ template<> struct uf::property::CodecOf<uf::io::Link> {
 		[]( const void* f, uf::stl::writer& w ) {
 			const auto& link = *(const uf::io::Link*) f;
 			bytes::put( w, link.relation ); bytes::put( w, link.target ); bytes::put( w, link.input ); bytes::put( w, link.parameter );
-			bytes::put( w, link.delay ); bytes::put( w, link.times ); bytes::put( w, link.data );
+			bytes::put( w, link.delay ); bytes::put( w, link.times );
 		},
 		[]( void* f, uf::stl::reader& r ) {
 			auto& link = *(uf::io::Link*) f;
 			bytes::get( r, link.relation ); bytes::get( r, link.target ); bytes::get( r, link.input ); bytes::get( r, link.parameter );
-			bytes::get( r, link.delay ); bytes::get( r, link.times );
-			return bytes::get( r, link.data );
+			bytes::get( r, link.delay );
+			return bytes::get( r, link.times );
 		} }; }
 };

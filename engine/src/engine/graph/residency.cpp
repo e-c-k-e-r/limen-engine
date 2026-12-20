@@ -1,5 +1,6 @@
 // The data of a mesh given up and loaded again (see uf/engine/graph/residency.h)
 
+#include <uf/engine/description/description.h>
 #include <uf/engine/graph/residency.h>
 #include <uf/engine/graph/visibility.h>
 #include <uf/engine/scene/scene.h>
@@ -35,10 +36,16 @@ namespace {
 
 }
 
-bool uf::graph::isStaticWorld( pod::Node& node ) {
+bool uf::graph::isStaticWorld( const pod::Graph& graph, const pod::Node& node ) {
 	if ( node.name == "worldspawn" ) return true;
-	const auto& said = node.metadata; // (read, not made: a lookup of what is not there makes it)
-	return said.contains( "gi" ) && said["gi"].is_object() && said["gi"].contains( "static" ) && said["gi"]["static"].as<bool>( false );
+	if ( node.entity && node.entity->hasComponent<pod::Drawable>() ) return node.entity->getComponent<pod::Drawable>().overrides.still;
+	// not spawned: from its description and deltas
+	uf::stl::vector<const uf::description::Description*> layers;
+	if ( node.description ) { layers = node.description->chain(); std::reverse( layers.begin(), layers.end() ); }
+	for ( const auto& delta : uf::graph::deltasOf( graph, (int32_t) ( &node - graph.nodes.data() ) ) ) layers.emplace_back( delta.get() );
+	pod::Drawable::Overrides overrides;
+	uf::description::load( layers, pod::Drawable::Overrides::properties(), &overrides );
+	return overrides.still;
 }
 
 uf::graph::MeshState uf::graph::meshState( pod::Graph& graph, int32_t meshID ) {
@@ -76,7 +83,7 @@ bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string
 	// what the nodes of this graph that have it are for: what reads its data while nothing draws it
 	for ( auto& node : graph.nodes ) {
 		if ( node.mesh != meshID || node.object == uf::graph::OBJECT_GIVEN_BACK ) continue;
-		if ( uf::graph::isStaticWorld( node ) ) return say( why, node.name == "worldspawn" ? "world" : "static" );
+		if ( uf::graph::isStaticWorld( graph, node ) ) return say( why, node.name == "worldspawn" ? "world" : "static" );
 		if ( 0 <= node.skin ) return say( why, "skinned" );
 		if ( node.meshBody && uf::graph::colliderOf( graph, key ).empty() ) return say( why, "mesh body" ); // (one with a collision model is made of that)
 	}
@@ -91,7 +98,7 @@ bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string
 		if ( entityIt == storage.entities.map.end() || !entityIt->second ) continue;
 		auto& entity = *entityIt->second;
 		if ( entity.getName() == "worldspawn" || entity.getName() == "skybox" ) return say( why, "world" );
-		if ( entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().said.still ) return say( why, "static" );
+		if ( entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().overrides.still ) return say( why, "static" );
 		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( graph, key ).empty() ) return say( why, "mesh body" );
 	}
 	// a body that has it for a collider, whatever made it: what the step reads triangles from

@@ -43,7 +43,6 @@ ext::opengl::GraphicDescriptor ext::opengl::RenderMode::bindGraphicDescriptor( c
 	ext::opengl::GraphicDescriptor descriptor = reference;
 //	descriptor.renderMode = this->getName();
 	descriptor.subpass = pass;
-	descriptor.parse( metadata.json["descriptor"] );
 	return descriptor;
 }
 void ext::opengl::RenderMode::bindGraphicPushConstants( ext::opengl::Graphic* pointer, size_t pass ) {

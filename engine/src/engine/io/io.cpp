@@ -84,7 +84,7 @@ namespace {
 		const auto [ file, said ] = uf::description::split( id );
 		scope = uf::io::scopeFound( file );
 		key = uf::description::Id::of( said );
-		return scope != 0 && ( said.empty() || key.said() );
+		return scope != 0 && ( said.empty() || key.valid() );
 	}
 	// what has an ID in the scene (0: nothing here); under its lock
 	uf::stl::vector<uf::io::State::Known>& sortedOf( uf::io::State& state ) {
@@ -103,7 +103,7 @@ namespace {
 	}
 	// what has a key in any scope (the first)
 	size_t anyUid( uf::io::State& state, const uf::description::Id& key ) {
-		if ( !key.said() ) return 0;
+		if ( !key.valid() ) return 0;
 		for ( const auto& k : state.known ) if ( k.uid && k.kind == key.kind && k.value == key.value ) return k.uid;
 		return 0;
 	}
@@ -145,8 +145,8 @@ namespace {
 			const auto [ file, key ] = uf::description::split( id );
 			links.scope = uf::io::scopeOf( file ); links.key = uf::description::Id::of( key );
 		} else if ( links.scope ) {
-			const auto* made = uf::description::madeOf( entity );
-			if ( made && made->description && made->description->id.said() ) links.key = made->description->id;
+			const auto* made = uf::description::originOf( entity );
+			if ( made && made->description && made->description->id.valid() ) links.key = made->description->id;
 		}
 	}
 
@@ -462,7 +462,7 @@ uf::stl::string uf::io::Parameter::string() const {
 }
 uf::io::Parameter uf::io::Parameter::as( Kind to ) const {
 	if ( to == Kind::ANY || to == Kind::NONE || to == kind ) return *this;
-	if ( !said() ) return {};
+	if ( !present() ) return {};
 	Parameter p;
 	p.kind = to;
 	double number = 0.0;
@@ -511,7 +511,7 @@ bool uf::io::Parameter::operator==( const Parameter& o ) const {
 }
 
 bool uf::io::Link::operator==( const Link& o ) const {
-	return relation == o.relation && target == o.target && input == o.input && parameter == o.parameter && delay == o.delay && times == o.times && (const ext::json::base_value&) data == (const ext::json::base_value&) o.data;
+	return relation == o.relation && target == o.target && input == o.input && parameter == o.parameter && delay == o.delay && times == o.times;
 }
 bool uf::io::linkOf( const ext::json::Value& json, Link& link ) {
 	if ( !json.is_object() ) return false;
@@ -521,19 +521,15 @@ bool uf::io::linkOf( const ext::json::Value& json, Link& link ) {
 	if ( made.relation.empty() ) return false;
 	if ( ( found = ::member( json, "target" ) ) ) made.target = ::textOf( *found ); // (Source's name; a number said is a name too)
 	else if ( ( found = ::member( json, "target_id" ) ) ) made.target = "#" + ::textOf( *found ); // (Dark's: an object's ID)
-	// what it delivers, its data's (or said beside it, an older file's); what else either says is its relation's own
-	const auto take = [&]( const ext::json::Value& from, bool top ) {
-		ext::json::forEach( from, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
-			if ( key == "input" ) made.input = ::textOf( value );
-			else if ( key == "parameter" ) made.parameter = ::textOf( value );
-			else if ( key == "delay" ) made.delay = std::max( 0.0f, (float) ( value.is_number() ? value.get<double>() : ::numberIn( ::textOf( value ) ) ) );
-			else if ( key == "times" ) { bool ok = true; const double times = value.is_number() ? value.get<double>() : ::numberIn( ::textOf( value ), &ok ); made.times = ok ? (int32_t) times : -1; }
-			else if ( top && ( key == "relation" || key == "output" || key == "flavor" || key == "target" || key == "target_id" || key == "data" ) ) return;
-			else made.data[key] = value;
-		} );
+	// what it delivers: under data, or beside it in older files
+	const auto take = [&]( const ext::json::Value& from ) {
+		if ( ( found = ::member( from, "input" ) ) ) made.input = ::textOf( *found );
+		if ( ( found = ::member( from, "parameter" ) ) ) made.parameter = ::textOf( *found );
+		if ( ( found = ::member( from, "delay" ) ) ) made.delay = std::max( 0.0f, (float) ( found->is_number() ? found->get<double>() : ::numberIn( ::textOf( *found ) ) ) );
+		if ( ( found = ::member( from, "times" ) ) ) { bool ok = true; const double times = found->is_number() ? found->get<double>() : ::numberIn( ::textOf( *found ), &ok ); made.times = ok ? (int32_t) times : -1; }
 	};
-	take( json, true );
-	if ( ( found = ::member( json, "data" ) ) && found->is_object() ) take( *found, false );
+	take( json );
+	if ( const auto* data = ::member( json, "data" ); data && data->is_object() ) take( *data );
 	link = std::move( made );
 	return true;
 }
@@ -541,7 +537,7 @@ ext::json::Value uf::io::jsonOf( const Link& link ) {
 	ext::json::Value json;
 	json["relation"] = link.relation;
 	json["target"] = link.target;
-	ext::json::Value data = link.data.is_object() ? link.data : ext::json::Value();
+	ext::json::Value data;
 	if ( !link.input.empty() ) data["input"] = link.input;
 	if ( !link.parameter.empty() ) data["parameter"] = link.parameter;
 	if ( link.delay != 0.0f ) data["delay"] = link.delay;

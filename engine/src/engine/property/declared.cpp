@@ -16,24 +16,24 @@ namespace uf {
 			static Codec make() { return { codecOf<T>().kind, codecOf<T>().type,
 				[]( void* f, const ext::json::Value& j ) {
 					auto& o = *(Optional<T>*) f;
-					if ( j.is_null() ) { o.said = false; return true; }
+					if ( j.is_null() ) { o.set = false; return true; }
 					if ( !codecOf<T>().read( &o.value, j ) ) return false;
-					o.said = true;
+					o.set = true;
 					return true;
 				},
-				[]( const void* f, ext::json::Value& j ) { const auto& o = *(const Optional<T>*) f; if ( o.said ) codecOf<T>().write( &o.value, j ); else j = ext::json::Value(); },
-				[]( const void* a, const void* b ) { const auto& x = *(const Optional<T>*) a; const auto& y = *(const Optional<T>*) b; return x.said == y.said && ( !x.said || codecOf<T>().equal( &x.value, &y.value ) ); },
+				[]( const void* f, ext::json::Value& j ) { const auto& o = *(const Optional<T>*) f; if ( o.set ) codecOf<T>().write( &o.value, j ); else j = ext::json::Value(); },
+				[]( const void* a, const void* b ) { const auto& x = *(const Optional<T>*) a; const auto& y = *(const Optional<T>*) b; return x.set == y.set && ( !x.set || codecOf<T>().equal( &x.value, &y.value ) ); },
 				[]( void* f, const void* fallback, const ext::json::Value& j ) {
 					auto& o = *(Optional<T>*) f;
 					const auto& d = *(const Optional<T>*) fallback;
 					if ( j.is_null() ) { o = d; return true; }
 					const auto& codec = codecOf<T>();
 					if ( !( codec.assign ? codec.assign( &o.value, &d.value, j ) : codec.read( &o.value, j ) ) ) return false;
-					o.said = true;
+					o.set = true;
 					return true;
 				},
-				[]( const void* f, uf::stl::writer& w ) { const auto& o = *(const Optional<T>*) f; bytes::put( w, o.said ); if ( o.said ) codecOf<T>().pack( &o.value, w ); },
-				[]( void* f, uf::stl::reader& r ) { auto& o = *(Optional<T>*) f; bytes::get( r, o.said ); return !o.said || codecOf<T>().unpack( &o.value, r ); } }; }
+				[]( const void* f, uf::stl::writer& w ) { const auto& o = *(const Optional<T>*) f; bytes::put( w, o.set ); if ( o.set ) codecOf<T>().pack( &o.value, w ); },
+				[]( void* f, uf::stl::reader& r ) { auto& o = *(Optional<T>*) f; bytes::get( r, o.set ); return !o.set || codecOf<T>().unpack( &o.value, r ); } }; }
 		};
 	}
 }

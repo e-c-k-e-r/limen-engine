@@ -6,11 +6,12 @@
 #include <uf/utils/math/matrix.h>
 #include <uf/utils/memory/vector.h>
 #include <uf/utils/memory/string.h>
+#include <uf/utils/memory/map.h>
 #include <cstdint>
 
 namespace spec { namespace uni { class Window; } }
 
-namespace uf { struct Mesh; class Image; }
+namespace uf { struct Mesh; class Image; namespace property { struct Table; } }
 namespace pod { struct Primitive; }
 
 // the renderer the engine talks to: a table its backend fills (as a VFS mount does), which the free functions call through
@@ -132,12 +133,20 @@ namespace uf {
 		typedef uint32_t SceneId;
 		// a scene as it is drawn into the window (its render mode, its camera and settings, its shadows), drawing a SceneId (setScene), 0: none
 		typedef uint32_t ViewId;
+		// a post pass (vulkan: compute over the frame after its stage); a scene's override the renderer's of the same name
+		typedef uf::stl::map<uf::stl::string, uf::stl::vector<double>> PostParams; // uniform members by name
+		struct UF_API Post {
+			uf::stl::string name, shader, stage; // none: the renderer's
+			int8_t enabled = -1; // -1: the renderer's
+			PostParams params;
+			static const uf::property::Table& properties();
+		};
 		struct UF_API ViewDesc {
 			float scale = 1.0f; // of the window's size (an upscaler's)
 			uint8_t eyes = 1; // 2: stereo
 			// what its fog's density is read from (Vulkan: a volume of perlin noise): its seed (-1: the process's), amplitude, size and coefficients
 			struct { int64_t seed = -1; float amplitude = 1.5f; pod::Vector3ui size = { 64, 64, 64 }; pod::Vector3f coefficients = { 3, 3, 3 }; } noise;
-			ext::json::Value post; // its post passes (Vulkan: as engine.ext.vulkan.post says them), null: the renderer's
+			uf::stl::vector<Post> post; // over engine.ext.vulkan.post
 			struct { uf::stl::string lighting, shadows; } pvr; // the PVR's modes, over its settings ("": its settings')
 		};
 		// the path tracer's (a scene's `rt`, over the config's `engine.scenes.rt`)
@@ -319,7 +328,7 @@ namespace uf {
 			void (*setSky)( ViewId, TextureId ) = NULL; // a cube
 			void (*setShadows)( ViewId, uf::stl::vector<Shadow>& ) = NULL; // each frame: answers each one's `map`
 			void (*setScene)( ViewId, SceneId ) = NULL; // what it draws
-			bool (*setPost)( ViewId, const uf::stl::string& pass, bool enabled, const ext::json::Value& values ) = NULL; // a post pass's parameters by name (an object of them) and whether it runs; false: the view has no such pass
+			bool (*setPost)( ViewId, const uf::stl::string& pass, bool enabled, const PostParams& values ) = NULL; // false: the view has no such pass
 			void (*setGI)( ViewId, const ViewGI& ) = NULL; // each frame, before setCamera
 
 			// scenes
@@ -389,7 +398,7 @@ namespace uf {
 		inline void setSky( ViewId view, TextureId cube ) { backend->setSky( view, cube ); }
 		inline void setShadows( ViewId view, uf::stl::vector<Shadow>& shadows ) { backend->setShadows( view, shadows ); }
 		inline void setScene( ViewId view, SceneId scene ) { backend->setScene( view, scene ); }
-		inline bool setPost( ViewId view, const uf::stl::string& pass, bool enabled, const ext::json::Value& values ) { return backend->setPost && backend->setPost( view, pass, enabled, values ); }
+		inline bool setPost( ViewId view, const uf::stl::string& pass, bool enabled, const PostParams& values ) { return backend->setPost && backend->setPost( view, pass, enabled, values ); }
 		inline void setGI( ViewId view, const ViewGI& gi ) { if ( backend->setGI ) backend->setGI( view, gi ); }
 
 		inline SceneId createScene() { return backend->createScene(); }

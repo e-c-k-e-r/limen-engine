@@ -37,7 +37,7 @@ namespace {
 		void logs( uf::Object& e, const char* input, uf::io::Kind kind = uf::io::Kind::ANY ) {
 			const uf::stl::string name = e.getName();
 			uf::io::declare( e, uf::io::Input{ input, kind, "", [this, name]( uf::Entity&, const uf::io::Message& m ) {
-				log.emplace_back( name + ":" + m.input + ( m.parameter.said() ? "=" + m.parameter.string() : uf::stl::string() ) );
+				log.emplace_back( name + ":" + m.input + ( m.parameter.present() ? "=" + m.parameter.string() : uf::stl::string() ) );
 			} } );
 		}
 		void at( double t ) { clock = t; uf::io::tick( *state ); }
@@ -242,7 +242,7 @@ TEST(IO_ADarkLinkIsALinkAndABroadcastDeliversItsMessage, {
 	EXPECT_EQ( button.getComponent<uf::io::Links>().links.size(), (size_t) 2 );
 	const auto paths = uf::io::linksOf( button, "tpath" );
 	EXPECT_EQ( paths.size(), (size_t) 1 );
-	if ( !paths.empty() ) { EXPECT_FLOAT_EQ( paths[0]->data["speed"].as<float>( 0.0f ), 1.5f ); EXPECT_EQ( paths[0]->target, uf::stl::string( "#12" ) ); }
+	if ( !paths.empty() ) EXPECT_EQ( paths[0]->target, uf::stl::string( "#12" ) );
 	uf::stl::string heard, from;
 	uf::io::declare( door, uf::io::Input{ "TurnOn", uf::io::Kind::NONE, "", [&]( uf::Entity&, const uf::io::Message& m ) { heard = m.input; from = m.from; } } );
 	int pointed = 0;
@@ -334,7 +334,6 @@ TEST(IO_OlderConnectionsReadAsLinks, {
 	uf::io::Link link;
 	EXPECT_TRUE( uf::io::linkOf( json( R"({ "output": "OnTrigger", "target": "door1", "input": "Open", "parameter": "", "delay": 0.5, "times": -1 })" ), link ) );
 	EXPECT_EQ( link.relation, uf::stl::string( "OnTrigger" ) ); EXPECT_EQ( link.input, uf::stl::string( "Open" ) ); EXPECT_FLOAT_EQ( link.delay, 0.5f ); EXPECT_EQ( link.times, -1 );
-	EXPECT_TRUE( link.data.is_null() );
 	const auto written = uf::io::jsonOf( link );
 	EXPECT_EQ( written["data"]["input"].as<uf::stl::string>( "" ), uf::stl::string( "Open" ) );
 	EXPECT_FALSE( written["data"].contains( "times" ) );
@@ -342,7 +341,6 @@ TEST(IO_OlderConnectionsReadAsLinks, {
 	EXPECT_TRUE( uf::io::linkOf( written, again ) );
 	EXPECT_TRUE( again == link );
 	EXPECT_TRUE( uf::io::linkOf( json( R"({ "flavor": "TPath", "target_node": "pt", "target_id": 12, "speed": 2, "pause": 0.5 })" ), link ) );
-	EXPECT_EQ( link.target, uf::stl::string( "#12" ) );
-	EXPECT_FLOAT_EQ( link.data["pause"].as<float>( 0.0f ), 0.5f );
+	EXPECT_EQ( link.target, uf::stl::string( "#12" ) ); // its speed and pause are the path node's (the importer's)
 	EXPECT_FALSE( uf::io::linkOf( json( R"({ "target": "x" })" ), link ) );
 })

@@ -2,6 +2,7 @@
 
 #include <uf/config.h>
 #include <uf/engine/property/property.h>
+#include <uf/utils/renderer/backend.h>
 
 namespace ext {
 	namespace vulkan {
@@ -17,7 +18,7 @@ namespace ext {
 			struct { bool deferred = true, vsync = true, hdr = true, culling = false, occlusion = false, bloom = false, dof = false, rt = false, fsr = false; ext::json::Value postProcess; } pipelines;
 			struct { uf::stl::string color, depth; } formats;
 			ext::json::Value versions; // by version: the instance's and device's extensions, the features and the feature chain asked for
-			ext::json::Value post; // the post passes over the frame (a scene's `post` adds to them or changes the one of its name)
+			uf::stl::vector<uf::renderer::Post> post; // a scene's `post` overrides by name
 
 			static const uf::property::Table& properties();
 		};

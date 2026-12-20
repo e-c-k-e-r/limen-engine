@@ -565,18 +565,13 @@ const uf::property::Table& ext::NavAgentBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what its personality says it is like: "random" (of its name, when it first thinks), or the weights it says (the rest 1)
+	// random ones are rolled from its name when it first thinks
 	void personalized( ext::NavAgentBehavior::Metadata& metadata ) {
 		const auto& personality = metadata.settings.personality;
 		auto& brain = metadata.settings.brain;
-		brain.randomTraits = personality.is_string() && personality.as<uf::stl::string>( "" ) == "random";
-		brain.traits = brain.randomTraits || personality.is_object();
-		brain.character = uf::agent::Traits();
-		if ( !personality.is_object() ) return;
-		auto& character = brain.character;
-		const auto weigh = [&]( const char* key, float& weight ) { if ( personality.contains( key ) ) weight = personality[key].as( weight ); };
-		weigh( "sociable", character.sociable ); weigh( "hardy", character.hardy ); weigh( "errands", character.errands ); weigh( "curious", character.curious ); weigh( "diligent", character.diligent );
-		if ( personality.contains( "persona" ) ) character.persona = personality["persona"].as( character.persona );
+		brain.randomTraits = personality.random;
+		brain.traits = personality.random || personality.weighted;
+		brain.character = personality.weighted ? personality.traits : uf::agent::Traits();
 	}
 	// what a change of one of its properties makes again: what it is like (given to its brain as it next thinks), its next wait; and a look (it sleeps while it has nothing to do)
 	void changed( uf::Entity& self, const uf::property::Property& property ) {

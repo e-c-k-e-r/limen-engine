@@ -853,11 +853,6 @@ bool uf::pack::manifestOf( const uf::stl::string& uri, Manifest& manifest ) {
 	settings.encoding = format == Format::MSGPACK ? "msgpack" : "json";
 	ext::json::decode( json, bytes, settings );
 	if ( !ext::json::isObject( json ) ) return false;
-	// (an older one's: a square's size as one number, its slots' formats by slot)
-	if ( json.contains( "size" ) && json["size"].is_number() ) { const auto n = json["size"]; json["size"] = ext::json::array(); json["size"].emplace_back( n ); json["size"].emplace_back( n ); }
-	if ( json.contains( "slots" ) && ext::json::isObject( json["slots"] ) ) ext::json::forEach( json["slots"], [&]( const uf::stl::string& slot, const ext::json::Value& said ) {
-		if ( ext::json::isObject( said ) && said.contains( "dtex" ) ) json["dtex"].emplace_back( slot + ":" + said["dtex"].as<uf::stl::string>( "" ) );
-	});
 	uf::property::load( Manifest::properties(), &manifest, json );
 	return true;
 }

@@ -22,8 +22,7 @@ namespace {
 		for ( size_t i = 0; i < list.size(); ++i ) if ( list[i].is<uf::stl::string>() && list[i].as<uf::stl::string>() == behavior ) return;
 		list.emplace_back( behavior );
 	}
-	// Dark's links as the engine's, each once: a flavour the relation, an object's ID the target (`key`: what says it), the rest its relation's data (not the
-	// name its importer read of the object: nothing goes by it)
+	// dark links as engine links, deduplicated: flavor is the relation, the object id under `key` the target
 	ext::json::Value linked( const ext::json::Value& list, const char* key ) {
 		uf::stl::vector<uf::io::Link> links;
 		for ( size_t i = 0; i < list.size(); ++i ) {
@@ -32,7 +31,6 @@ namespace {
 			uf::io::Link link;
 			link.relation = ::at( said, "flavor" ).as<uf::stl::string>( "" );
 			link.target = FMT_FORMAT( "#{}", ::at( said, key ).as<int64_t>( 0 ) );
-			ext::json::forEach( said, [&]( const uf::stl::string& k, const ext::json::Value& value ) { if ( k != "flavor" && k != "target_node" && k != "target_id" && k != "source_id" ) link.data[k] = value; } );
 			if ( std::find( links.begin(), links.end(), link ) == links.end() ) links.emplace_back( std::move( link ) );
 		}
 		return uf::io::jsonOf( links );
@@ -83,11 +81,11 @@ namespace {
 	}
 }
 
-bool ext::lgs::describeClass( pod::Node& node ) {
-	if ( !node.metadata.contains( "dark" ) || !ext::json::isObject( node.metadata["dark"] ) ) return false;
-	const ext::json::Value dark = node.metadata["dark"]; // (a copy: its metadata is added to)
+bool ext::lgs::describeClass( pod::Graph& graph, pod::Node& node ) {
+	if ( !uf::graph::saidOf( graph, node ).contains( "dark" ) || !ext::json::isObject( uf::graph::saidOf( graph, node )["dark"] ) ) return false;
+	const ext::json::Value dark = uf::graph::saidOf( graph, node )["dark"]; // (a copy: its metadata is added to)
 	if ( !::at( dark, "id" ).is_number() || ::at( dark, "is_room" ).as<bool>( false ) ) return false; // (a room's box: its room's object says it)
-	auto& metadata = node.metadata;
+	auto& metadata = uf::graph::saidOf( graph, node );
 	bool wrote = false;
 	// what it is linked to is told by signals along these
 	if ( !::at( ::at( metadata, "io" ), "signals" ).is_array() ) {

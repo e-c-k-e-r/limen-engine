@@ -716,14 +716,18 @@ namespace {
 		if ( !scene.hasComponent<pod::SceneView>() ) return 0;
 		uf::stl::vector<uint32_t> objects;
 		if ( chosen && ::look != Look::SHAPE ) ::objectsOf( *chosen, objects );
-		ext::json::Value values;
+		uf::renderer::PostParams values;
 		if ( !objects.empty() ) {
-			for ( auto object : objects ) values["selected"].emplace_back( object );
-			values["count"] = (uint64_t) objects.size();
-			values["scale"] = uf::gui::scale();
-			// (it is drawn before the tonemap and the gamma: its colour is undone through them)
-			values["exposure"] = uf::property::get( scene, "light.exposure" ).as<float>( 1.0f );
-			values["gamma"] = uf::property::get( scene, "light.gamma" ).as<float>( 1.0f );
+			auto& selected = values["selected"];
+			for ( auto object : objects ) selected.emplace_back( object );
+			values["count"] = { (double) objects.size() };
+			values["scale"] = { uf::gui::scale() };
+			// drawn before tonemap and gamma, so its colour is undone through them
+			float exposure = 1.0f, gamma = 1.0f;
+			uf::property::get( scene, "light.exposure", exposure );
+			uf::property::get( scene, "light.gamma", gamma );
+			values["exposure"] = { exposure };
+			values["gamma"] = { gamma };
 		}
 		// (a renderer whose view has no such pass draws no line: the shape is drawn instead)
 		if ( !uf::renderer::setPost( scene.getComponent<pod::SceneView>().id, "outline", !objects.empty(), values ) ) return 0;
@@ -820,26 +824,45 @@ namespace {
 		}
 		return path;
 	}
-	// a node's delta: what it is made with over what its importer made, when it is made again too; what is changed of it is written into it as it is
-	// changed (and saved from it)
+	// a node's delta: what it is made with over what its importer made (what its file says, under what the editor says), as its file says it; what is
+	// changed of it is written into the editor's as it is changed (and saved from it), which it is made with again too
 	ext::json::Value deltaOf( const Key& key ) {
 		const auto place = ::placeOf( key );
-		if ( place.graph ) return uf::graph::deltaOf( *place.graph, "nodes", place.index );
+		const auto of = []( const pod::Graph& graph, int32_t index ) {
+			ext::json::Value out;
+			for ( const auto& delta : uf::graph::deltasOf( graph, index ) ) {
+				const auto said = uf::description::toJson( *delta );
+				if ( ext::json::isNull( out ) ) out = said; else ext::json::overlay( out, said );
+			}
+			return out;
+		};
+		if ( place.graph ) return of( *place.graph, place.index );
+		// (a node of a graph of a node that is away: what the root's delta of that node says of it)
 		const auto path = ::deltaPath( key );
-		const auto* at = place.root && !path.empty() ? ::memberAt( place.root->metadata, path ) : NULL;
+		if ( !place.root || path.size() < 2 ) return ext::json::Value();
+		auto outer = of( *place.root, uf::graph::nodeOf( *place.root, key.node.front() ) );
+		const auto* at = ::memberAt( outer, { path.begin() + 2, path.end() } );
 		return at ? *at : ext::json::Value();
 	}
 	void described( const Key& key, const ext::json::Value& delta ) {
 		const auto place = ::placeOf( key );
 		const auto path = ::deltaPath( key );
 		if ( path.empty() ) return; // (one that says another's ID: none of its own to keep it by)
-		const auto put = [&]( ext::json::Value& metadata, const uf::stl::vector<uf::stl::string>& at ) {
-			if ( !ext::json::isNull( delta ) ) { ext::json::Value* to = &metadata; for ( const auto& k : at ) { if ( !ext::json::isObject( *to ) ) *to = ext::json::object(); to = &(*to)[k]; } *to = delta; return; }
-			auto* in = ::memberAt( metadata, { at.begin(), at.end() - 1 } );
-			if ( in && ext::json::isObject( *in ) && in->contains( at.back() ) ) in->erase( at.back() );
+		const auto put = [&]( pod::Graph& graph, const uf::stl::string& id, const ext::json::Value& said ) {
+			if ( ext::json::isNull( said ) ) graph.deltas.erase( id );
+			else graph.deltas[id] = std::make_shared<const uf::description::Description>( uf::description::fromJson( said, "", graph.settings.root ) );
 		};
-		if ( place.graph ) put( place.graph->metadata, { "nodes", key.node.back() } );
-		if ( key.node.size() > 1 && place.root ) put( place.root->metadata, path ); // (kept where its graph is made from as its node is made again)
+		if ( place.graph ) put( *place.graph, key.node.back(), delta );
+		// (kept where its graph is made from as its node is made again: the root's delta of that node)
+		if ( key.node.size() > 1 && place.root ) {
+			Key outer = key;
+			outer.node.resize( 1 );
+			auto said = ::deltaOf( outer );
+			const uf::stl::vector<uf::stl::string> at( path.begin() + 2, path.end() );
+			if ( !ext::json::isNull( delta ) ) { ext::json::Value* to = &said; for ( const auto& k : at ) { if ( !ext::json::isObject( *to ) ) *to = ext::json::object(); to = &(*to)[k]; } *to = delta; }
+			else if ( auto* in = ::memberAt( said, { at.begin(), at.end() - 1 } ); in && ext::json::isObject( *in ) && in->contains( at.back() ) ) in->erase( at.back() );
+			put( *place.root, key.node.front(), said );
+		}
 	}
 
 	// where what is changed is written: an entity's own file, its entry in its file (one of a file's entities: `entities.<id>`), or the file of the graph
@@ -1163,11 +1186,11 @@ namespace {
 	// delta on it); one added, the file it is to be written into
 	bool entryOf( uf::Object& entity, uf::stl::string& file, uf::stl::vector<uf::stl::string>& entry ) {
 		for ( const auto& s : ::structure ) if ( s.adds() && s.key.uid == entity.getUid() ) { file = s.made.listing; entry = { "entities", s.made.id }; return true; }
-		const auto* made = uf::description::madeOf( entity );
-		if ( made && made->description && made->placed && !made->scope.empty() && made->description->id.said() && made->scope.find( '#' ) == uf::stl::string::npos ) { file = made->scope; entry = { "entities", made->description->id.text() }; return true; }
-		if ( !made || !made->description || !made->placed || !made->description->id.said() || !made->description->source.empty() ) return false;
+		const auto* made = uf::description::originOf( entity );
+		if ( made && made->description && made->fromFile && !made->scope.empty() && made->description->id.valid() && made->scope.find( '#' ) == uf::stl::string::npos ) { file = made->scope; entry = { "entities", made->description->id.text() }; return true; }
+		if ( !made || !made->description || !made->fromFile || !made->description->id.valid() || !made->description->source.empty() ) return false;
 		for ( uf::Entity* at = entity.hasParent() ? &entity.getParent() : NULL; at; at = at->hasParent() ? &at->getParent() : NULL ) {
-			const auto* holder = uf::description::madeOf( *at );
+			const auto* holder = uf::description::originOf( *at );
 			if ( !holder || !holder->description ) continue;
 			bool among = false;
 			for ( const auto* link : holder->layers() ) for ( const auto& e : link->entities ) among = among || &e == made->description;
@@ -1195,8 +1218,8 @@ namespace {
 		placement.root = parent.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 		for ( const auto* layer : over ) placement.over.emplace_back( std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), layer ) );
 		uf::description::make( entity, std::move( description ), std::move( placement ) );
-		auto& made = entity.getComponent<uf::description::Made>();
-		made.placed = true;
+		auto& made = entity.getComponent<uf::description::Origin>();
+		made.fromFile = true;
 		made.scope = scope;
 		entity.initialize();
 		return entity;
@@ -1369,7 +1392,7 @@ namespace {
 				made.delta = ::deltaOf( made.node );
 			} else if ( ::entryOf( entity, made.listing, made.entry ) ) {
 				// one of a file's entities: what it is made of, to make it again (kept: one added and saved has it as its own), and its own entry there
-				const auto* of = uf::description::madeOf( entity );
+				const auto* of = uf::description::originOf( entity );
 				made.inlined = std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), of->description );
 				for ( const auto& own : of->own ) if ( own.get() == of->description ) made.inlined = own;
 				made.over = of->over;
@@ -2805,11 +2828,11 @@ namespace {
 	void resetTo( uf::Object& entity, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& name, const ext::json::Value& fallback ) {
 		const auto key = ::keyOf( entity );
 		ext::json::Value under = fallback;
-		if ( const auto* made = uf::description::madeOf( entity ); made && made->description ) {
+		if ( const auto* made = uf::description::originOf( entity ); made && made->description ) {
 			auto chain = made->description->chain(); // (nearest first)
 			if ( !key.isNode() && !chain.empty() ) chain.erase( chain.begin() ); // (what is written of it is its own: what it imports is under it)
 			const uf::stl::vector<const uf::description::Description*> layers( chain.rbegin(), chain.rend() );
-			if ( const auto said = uf::description::said( layers, name ); !ext::json::isNull( said ) ) under = said;
+			if ( const auto said = uf::description::jsonOf( layers, name ); !ext::json::isNull( said ) ) under = said;
 		}
 		::rewritten( entity, path, under );
 		auto& edit = ::edited( key, &entity );
@@ -3082,34 +3105,6 @@ namespace {
 			if ( sceneFolder.empty() ) return true; // (nowhere else to put it)
 			return uf::io::normalize( uf::vfs::resolveBase( file ) ).starts_with( uf::io::normalize( uf::vfs::resolveBase( sceneFolder ) ) );
 		};
-		// what a scene's file said of its graph with tags (by a name), written as its parts' deltas by ID under what it says by them, the tags taken out (one
-		// that an imported file says is left: another graph's parts have other IDs)
-		scene.process( [&]( uf::Entity* e ) {
-			if ( !e->hasComponent<pod::Graph>() || !e->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
-			const auto file = e->getComponent<uf::ObjectBehavior::Metadata>().system.filename;
-			if ( file.empty() || !inScene( file ) || !::writable( file ) ) return;
-			ext::json::Value json; // (not const: a const index of a key that is not there asserts)
-			if ( texts.count( file ) ) ext::json::decode( json, texts[file] );
-			else json = ::fileJson( file );
-			if ( !ext::json::isObject( json["metadata"]["graph"]["tags"] ) ) return;
-			auto* text = textOf( file );
-			if ( !text ) return;
-			uf::stl::vector<uf::stl::string> notes;
-			const auto converted = uf::graph::deltasOfTags( e->getComponent<pod::Graph>(), json["metadata"]["graph"]["tags"], &notes );
-			bool ok = true;
-			for ( const char* block : { "nodes", "materials", "meshes", "images" } ) {
-				if ( !ext::json::isObject( converted ) || !converted.contains( block ) ) continue;
-				ext::json::forEach( converted[block], [&]( const uf::stl::string& id, const ext::json::Value& delta ) {
-					ext::json::Value merged = delta;
-					ext::json::overlay( merged, json["metadata"]["graph"][block][id] ); // (what it says by ID wins)
-					ok = uf::editor::patch( *text, { "metadata", "graph", block, id }, uf::editor::dump( merged ) ) && ok;
-				});
-			}
-			ok = uf::editor::erase( *text, { "metadata", "graph", "tags" } ) && ok;
-			if ( !ok ) { said.emplace_back( FMT_FORMAT( "{}: its tags not written as deltas, it is not what was expected", file ) ); texts.erase( file ); return; }
-			said.emplace_back( FMT_FORMAT( "{}: its tags written as its graph's deltas by ID", file ) );
-			for ( const auto& note : notes ) said.emplace_back( FMT_FORMAT( "{}: {}", file, note ) );
-		});
 		for ( auto& [ key, edit ] : ::edits ) {
 			// (a node's is saved from its delta: whether its region is here or away)
 			auto* entity = !key.isNode() ? ::byUid( key.uid ) : NULL;
@@ -4694,6 +4689,14 @@ namespace {
 		return FMT_FORMAT( "{} sounds, {} images and {} descriptions of data/ as the Dreamcast reads them (in cache://, for the disc)", sounds, images, descriptions );
 	}
 	// how the scene's models are exported (its `exporter.*` properties: the Export tab's rows), what of them is not as a graph's are made, to put over each one's
+	// how a graph is exported, as `with` says it (the scene's exporter's keys)
+	uf::graph::Exporter exporterOf( const ext::json::Value& with ) {
+		uf::graph::Exporter exporter;
+		ext::json::Value said;
+		said["exporter"] = with;
+		uf::property::load( uf::graph::Exporter::ofGraph(), &exporter, said );
+		return exporter;
+	}
 	ext::json::Value exportSettings() {
 		ext::json::Value said;
 		const auto bound = uf::property::find( uf::scene::getCurrentScene(), "exporter.pack" );
@@ -4748,7 +4751,7 @@ namespace {
 				ext::json::Value with = exporter;
 				with["pack"] = false;
 				if ( packed ) with["into"] = into; else with["path"] = uf::asset::exportOf( source, true );
-				if ( uf::graph::exportFrom( source, uf::graph::descriptionOf( *map ), with ).empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", source ) );
+				if ( uf::graph::exportFrom( source, uf::graph::descriptionOf( *map ), ::exporterOf( with ) ).empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", source ) );
 				// (its lightmaps, beside its source)
 				const auto at = uf::io::directory( source );
 				uf::stl::string prefix, relative;
@@ -4850,14 +4853,13 @@ namespace {
 			return json;
 		};
 		scene.process( [&]( uf::Entity* e ) {
-			if ( const auto* made = uf::description::madeOf( *e ) ) for ( const auto* layer : made->layers() ) if ( layer ) {
+			if ( const auto* made = uf::description::originOf( *e ) ) for ( const auto* layer : made->layers() ) if ( layer ) {
 				if ( !layer->source.empty() ) reference( layer->source, "", "", true );
 				walk( uf::description::toJson( *layer ), layer->source.empty() ? uf::stl::string() : uf::io::directory( layer->source ), "" );
 			}
 			if ( !e->hasComponent<pod::Graph>() ) return;
 			for ( const auto& node : e->getComponent<pod::Graph>().nodes ) {
 				if ( node.description ) walk( uf::description::toJson( *node.description ), "", "" );
-				strings( node.metadata, "" );
 			}
 		});
 		// (what a description it reads names in turn)
@@ -4897,13 +4899,14 @@ namespace {
 		size_t count = 0, models = 0, others = 0;
 		for ( const auto& f : files ) if ( uf::stl::string text; textOf( f, text ) && write( f, f.substr( folder.size() ), text ) ) ++count;
 		const auto descriptionOf = [&]( const uf::stl::string& uri ) {
-			ext::json::Value out;
+			uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
+			bool found = false;
 			scene.process( [&]( uf::Entity* e ) {
-				if ( !out.is_null() || !e->hasComponent<pod::Graph>() ) return;
+				if ( found || !e->hasComponent<pod::Graph>() ) return;
 				const auto sources = uf::graph::sourcesOf( e->as<uf::Object>() );
-				if ( std::find( sources.begin(), sources.end(), uri ) != sources.end() ) out = uf::graph::descriptionOf( e->as<uf::Object>() );
+				if ( std::find( sources.begin(), sources.end(), uri ) != sources.end() ) { out = uf::graph::descriptionOf( e->as<uf::Object>() ); found = true; }
 			});
-			return out.is_null() ? ext::json::object() : out;
+			return out;
 		};
 		for ( const auto& at : ownModels ) {
 			ext::json::Value with = exporter;
@@ -4911,7 +4914,7 @@ namespace {
 			const auto relative = at.substr( folder.size() );
 			if ( packed ) with["into"] = into + ::directoryOf( uf::asset::exportLayoutOf( "data://" + relative, false ) );
 			else with["path"] = out + uf::asset::exportLayoutOf( "data://" + relative, true );
-			if ( uf::graph::exportFrom( at, descriptionOf( at ), with ).empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", at ) ); else ++models;
+			if ( uf::graph::exportFrom( at, descriptionOf( at ), ::exporterOf( with ) ).empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", at ) ); else ++models;
 		}
 		// what else: with everything packed, in it as data/ lays out its export (a model exported, a file as it is); else one from a game's archives
 		// written there in data/ (one in data/ is there already)
@@ -4924,7 +4927,7 @@ namespace {
 				with["pack"] = everything ? false : packed;
 				if ( everything && packed ) with["into"] = into + ::directoryOf( uf::asset::exportLayoutOf( at, false ) );
 				else with["path"] = everything ? out + uf::asset::exportLayoutOf( at, true ) : uf::asset::exportOf( at, true );
-				const auto to = uf::graph::exportFrom( at, descriptionOf( at ), with );
+				const auto to = uf::graph::exportFrom( at, descriptionOf( at ), ::exporterOf( with ) );
 				if ( to.empty() ) said.emplace_back( FMT_FORMAT( "{}: not exported", at ) );
 				else { ++models; if ( !everything ) said.emplace_back( "  " + to ); }
 				continue;
@@ -5022,10 +5025,10 @@ namespace {
 		if ( definition.contains( "entities" ) && ext::json::isObject( definition["entities"] ) ) ext::json::forEach( definition["entities"], [&]( ext::json::Value& e ) { if ( ext::json::isObject( e ) ) named( e ); } );
 		// its models, each a file of its own
 		const auto exporter = ::exportSettings();
-		const ext::json::Value graph = uf::graph::descriptionOf( *chosen );
+		const auto graph = uf::graph::descriptionOf( *chosen );
 		uf::stl::vector<uf::stl::string> models;
 		if ( chosen->hasComponent<pod::Graph>() ) for ( const auto& source : uf::graph::sourcesOf( *chosen ) ) {
-			const auto to = uf::graph::exportFrom( source, graph, exporter );
+			const auto to = uf::graph::exportFrom( source, graph, ::exporterOf( exporter ) );
 			models.emplace_back( to.empty() ? FMT_FORMAT( "{} (not exported)", source ) : to );
 		}
 		// the prefab: one file, what loading it loads its root

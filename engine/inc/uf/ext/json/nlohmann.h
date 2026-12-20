@@ -42,6 +42,19 @@ namespace ext {
 	namespace json {
 		class UF_API Value;
 
+		// what JSON was made since the program started: each allocation a value makes on the heap (an object, an array, a string, their members), each
+		// document read (ext::json::decode)
+		struct Built { size_t allocations = 0, parses = 0; };
+		Built UF_API built();
+		void UF_API allocated();
+		void UF_API parsed();
+		// a value's allocator: uf::Allocator, each allocation counted (built)
+		template<class T> struct Allocator : uf::Allocator<T> {
+			Allocator() = default;
+			template<class U> constexpr Allocator( const Allocator<U>& ) noexcept {}
+			T* allocate( size_t n ) { ext::json::allocated(); return uf::Allocator<T>::allocate( n ); }
+		};
+
 	#if UF_JSON_NLOHMANN_ORDERED
 		#if UF_JSON_NLOHMANN_FIFO_MAP
 			template<class K, class V, class dummy_compare, class A>
@@ -55,7 +68,7 @@ namespace ext {
 				int64_t, 
 				uint64_t, 
 				float64_t, 
-				uf::Allocator
+				ext::json::Allocator
 			> base_value;
 		#else
 			typedef nlohmann::basic_json<
@@ -66,7 +79,7 @@ namespace ext {
 				int64_t, 
 				uint64_t, 
 				float64_t, 
-				uf::Allocator
+				ext::json::Allocator
 			> base_value;
 		#endif
 	#else
@@ -78,7 +91,7 @@ namespace ext {
 			int64_t, 
 			uint64_t, 
 			float64_t, 
-			uf::Allocator
+			ext::json::Allocator
 		> base_value;
 	#endif
 

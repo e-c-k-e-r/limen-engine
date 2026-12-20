@@ -236,9 +236,10 @@ void ext::vulkan::BaseRenderMode::_record() {
 			break;
 		}
 		uf::stl::vector<VkClearValue> clearValues;
-		const auto clears = uf::property::get( scene, "system.renderer.clear values" ); // (the scene's, in order: what it does not say, black)
+		uf::stl::vector<pod::Vector4f> clears; // none: black
+		uf::property::get( scene, "system.renderer.clear values", clears );
 		for ( auto& attachment : renderTarget.attachments ) {
-			pod::Vector4f clearColor = clears.is_array() && clearValues.size() < clears.size() ? uf::vector::decode( clears[clearValues.size()], pod::Vector4f{0, 0, 0, 0} ) : pod::Vector4f{0, 0, 0, 0};
+			pod::Vector4f clearColor = clearValues.size() < clears.size() ? clears[clearValues.size()] : pod::Vector4f{0, 0, 0, 0};
 			auto& clearValue = clearValues.emplace_back();
 			if ( attachment.descriptor.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT ) {
 				clearValue.color.float32[0] = clearColor[0];

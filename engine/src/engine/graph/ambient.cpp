@@ -23,23 +23,6 @@ bool uf::graph::ambientOf( const pod::Instance::Object& object, pod::Vector3f cu
 #endif
 }
 
-bool uf::graph::ambientFromMetadata( ext::json::Value& metadata, pod::Instance::Object& object ) {
-	// `valve.ambient` is where graphs made before the key was the node's own have it
-	ext::json::Value* cube = nullptr;
-	if ( ext::json::isArray( metadata["ambient"] ) ) cube = &metadata["ambient"];
-	else if ( ext::json::isObject( metadata["valve"] ) && ext::json::isArray( metadata["valve"]["ambient"] ) ) cube = &metadata["valve"]["ambient"];
-	if ( !cube || cube->size() != 6 ) return false;
-
-	pod::Vector3f colors[6];
-	for ( size_t i = 0; i < 6; ++i ) {
-		auto& color = (*cube)[i];
-		if ( !ext::json::isArray( color ) || color.size() < 3 ) return false;
-		colors[i] = uf::vector::decode( color, pod::Vector3f{} );
-	}
-	uf::graph::setAmbient( object, colors );
-	return true;
-}
-
 bool pod::AmbientProbes::sample( const pod::Vector3f& position, pod::Vector3f* cube, float radius ) const {
 	if ( probes.empty() ) return false;
 	radius = std::min( radius, cell );

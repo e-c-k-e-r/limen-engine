@@ -9,8 +9,7 @@ namespace {
 	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 }
 
-// what a sound it emits is (its `audio`: a volume's name or a number, what it does not say null), its music's tracks (a fade of true, a number or
-// [ in, out ], an intro played first) and the one it plays; written back as they were said, its intros not as tracks of their own (`test Audio`)
+// an emitter's audio defaults (unset: NaN / auto) and music tracks (fade: true, a number or [ in, out ]; intros) read and saved back the same
 TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackAsTheyWereSaid, {
 	uf::Object self;
 	ext::AudioEmitterBehavior::Metadata metadata;
@@ -19,10 +18,10 @@ TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackAsTheyWereSaid, {
 	uf::description::read( json, metadata );
 	metadata.loaded();
 	const auto& audio = metadata.audio;
-	EXPECT_EQ( audio.volume.as<uf::stl::string>( "" ), uf::stl::string( "sfx" ) );
-	EXPECT_TRUE( audio.spatial.is_boolean() ); EXPECT_FALSE( audio.spatial.as<bool>( true ) );
-	EXPECT_TRUE( audio.pitch.is_null() ); EXPECT_TRUE( audio.maxDistance.is_null() );
-	EXPECT_NEAR( audio.rolloffFactor.as<float>( 0.0f ), 2.0f, 1.0e-6f );
+	EXPECT_EQ( audio.volume.mix, uf::stl::string( "sfx" ) );
+	EXPECT_TRUE( audio.spatial == uf::property::Toggle::OFF && audio.loop == uf::property::Toggle::OFF );
+	EXPECT_TRUE( uf::property::isUnset( audio.pitch ) && uf::property::isUnset( audio.maxDistance ) );
+	EXPECT_NEAR( audio.rolloffFactor, 2.0f, 1.0e-6f );
 	EXPECT_NEAR( audio.gain, 1.0f, 1.0e-6f ); EXPECT_NEAR( audio.epsilon, 0.5f, 1.0e-6f ); EXPECT_FALSE( audio.unique );
 
 	EXPECT_EQ( metadata.tracks.size(), size_t( 5 ) ); // (and the intro's)
@@ -72,12 +71,12 @@ TEST(SoundEmit_AScriptsTableIsAStructNotJSON, {
 	EXPECT_EQ( documents, 0 );
 	EXPECT_EQ( heard.filename, uf::stl::string( "ui/x.ogg" ) );
 	EXPECT_EQ( heard.volume.mix, uf::stl::string( "sfx" ) );
-	EXPECT_TRUE( uf::property::unsaid( heard.volume.value ) );
+	EXPECT_TRUE( uf::property::isUnset( heard.volume.value ) );
 	EXPECT_FLOAT_EQ( heard.pitch, 1.5f );
 	EXPECT_EQ( (int) heard.loop, 0 );
 	EXPECT_EQ( (int) heard.wantsLoop, 1 );
 	EXPECT_EQ( (int) heard.spatial, -1 );
-	EXPECT_TRUE( uf::property::unsaid( heard.gain ) );
+	EXPECT_TRUE( uf::property::isUnset( heard.gain ) );
 	table["volume"] = 0.25;
 	typed->call( entity, "sound:Emit.%UID%", table );
 	EXPECT_FLOAT_EQ( heard.volume.value, 0.25f );

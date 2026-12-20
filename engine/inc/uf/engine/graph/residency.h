@@ -16,7 +16,7 @@ namespace uf {
 
 		MeshState UF_API meshState( pod::Graph& graph, int32_t meshID );
 		// whether a node's mesh is part of the static GI grid
-		bool UF_API isStaticWorld( pod::Node& node );
+		bool UF_API isStaticWorld( const pod::Graph&, const pod::Node& );
 		// whether the mesh can be given up: reloadable, resident, unread, and every instance hidden
 		// `why` says what it is when not; `world` defaults to the current scene's
 		bool UF_API canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string* why = NULL, const pod::World* world = NULL );

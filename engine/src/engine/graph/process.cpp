@@ -16,6 +16,7 @@
 #include <uf/ext/xatlas/xatlas.h>
 #include <uf/utils/math/physics/broadphase/bvh.h>
 
+#include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/ext.h>
 
 #if UF_ENV_DREAMCAST
@@ -38,52 +39,97 @@ using namespace graphdetail;
 namespace {
 	// a member of an object, none when it is not there (a lookup that does not make what it looks for)
 	const ext::json::Value& member( const ext::json::Value& json, const char* key ) { static const ext::json::Value none; return ext::json::isObject( json ) && json.contains( key ) ? json[key] : none; }
-	// how a node's mesh is drawn over its graph, as its description says (its importer's, its delta's): into its drawable, and out of its entity's
-	// description (its `graph` is a graph's of its own when it loads one)
-	void drawnAs( uf::Object& entity, const pod::Node& node, ext::json::Value& json, bool graphed ) {
-		if ( node.mesh >= 0 ) {
-			auto& said = entity.getComponent<pod::Drawable>().said;
-			said.sky = ::member( json, "sky" ).as<bool>( false );
-			said.still = ::member( ::member( json, "gi" ), "static" ).as<bool>( false );
-			static const ext::json::Value none;
-			const auto& own = graphed ? none : ::member( json, "graph" );
-			if ( const auto& face = ::member( ::member( own, "renderer" ), "front face" ); face.is<uf::stl::string>() ) {
-				const auto mode = uf::string::lowercase( face.as<uf::stl::string>() );
-				if ( mode == "cw" ) said.face = pod::Graph::Settings::CW;
-				else if ( mode == "ccw" ) said.face = pod::Graph::Settings::CCW;
-				else if ( mode == "auto" ) said.face = pod::Graph::Settings::AUTO;
-				else UF_MSG_WARNING("Invalid Face enum string specified: {}", mode);
+	// what an importer says of a node that is its graph's, not its entity's: the region it is (its box or place, its portals) or the one it is in, that
+	// its transform is not under its parent's; taken out of what it says
+	void graphsOwn( pod::Graph& graph, int32_t index, ext::json::Value& said, uf::stl::vector<pod::Graph::Made::Region>& regions, uf::stl::vector<std::pair<int32_t, int64_t>>& in ) {
+		if ( const auto& region = ::member( said, "region" ); ext::json::isObject( region ) && region.contains( "id" ) && region["id"].is<int64_t>() ) {
+			auto& made = regions.emplace_back();
+			made.id = region["id"].as<int64_t>();
+			made.node = index;
+			const auto& box = ::member( region, "bounds" );
+			if ( ext::json::isArray( box ) && box.size() == 2 && ext::json::isArray( box[0] ) && ext::json::isArray( box[1] ) ) {
+				made.bounded = true;
+				made.min = uf::vector::decode( box[0], pod::Vector3f{} );
+				made.max = uf::vector::decode( box[1], pod::Vector3f{} );
+			} else if ( ext::json::isArray( ::member( region, "anchor" ) ) ) {
+				made.anchored = true;
+				made.anchor = uf::vector::decode( region["anchor"], pod::Vector3f{} );
 			}
-			if ( const auto& cull = ::member( ::member( own, "renderer" ), "cull mode" ); cull.is<uf::stl::string>() ) {
-				const auto mode = uf::string::lowercase( cull.as<uf::stl::string>() );
-				if ( mode == "back" ) said.cull = (int8_t) uf::renderer::Cull::BACK;
-				else if ( mode == "front" ) said.cull = (int8_t) uf::renderer::Cull::FRONT;
-				else if ( mode == "none" ) said.cull = (int8_t) uf::renderer::Cull::NONE;
-				else if ( mode == "both" ) said.cull = (int8_t) uf::renderer::Cull::BOTH;
-				else UF_MSG_WARNING("Invalid CullMode enum string specified: {}", mode);
-			}
-		#if !UF_ENV_DREAMCAST
-			said.fragment = ::member( ::member( own, "shaders" ), "fragment" ).as<uf::stl::string>( "" );
-		#endif
+			ext::json::forEach( ::member( region, "portals" ), [&]( const ext::json::Value& said ) {
+				if ( !ext::json::isObject( said ) || !::member( said, "to" ).is<int64_t>() ) return;
+				auto& portal = made.portals.emplace_back();
+				portal.to = said["to"].as<int64_t>();
+				if ( ext::json::isArray( ::member( said, "at" ) ) ) { portal.placed = true; portal.at = uf::vector::decode( said["at"], pod::Vector3f{} ); }
+				portal.radius = ::member( said, "radius" ).as<float>( -1.0f );
+			});
 		}
+		if ( ::member( said, "region_in" ).is<int64_t>() ) in.emplace_back( index, said["region_in"].as<int64_t>() );
+		if ( !::member( ::member( said, "debug" ), "parent node transforms" ).as<bool>( true ) ) graph.nodes[index].absolute = true;
+		for ( const char* key : { "region", "region_in", "debug.parent node transforms", "system" } ) uf::property::erase( said, key );
 	}
-	// what its graph reads of a node itself (how its mesh is drawn, the region it is or is in, whether it is laid out under its parent, how it is lit), not its entity
-	const char* const OWN[] = { "sky", "gi.static", "region.id", "region.bounds", "region.anchor", "region.portals", "region_in", "debug.parent node transforms", "ambient", "system", "color" }; // ("color": its object's, read as it is made)
-	// (a node that loads no graph of its own: how its mesh is drawn)
-	const char* const DRAWN[] = { "graph.renderer.front face", "graph.renderer.cull mode", "graph.shaders.fragment" };
+}
+
+const uf::property::Table& pod::Drawable::Overrides::properties() {
+	using Self = pod::Drawable::Overrides;
+	using Cull = uf::renderer::Cull;
+	using Settings = pod::Graph::Settings;
+	static const auto table = uf::property::table<Self>( "drawn", {
+		UF_PROPERTY( sky, "sky", "3D sky room (behind the world)" ),
+		UF_PROPERTY( still, "gi.static", "part of the static GI world" ),
+		UF_PROPERTY( face, "graph.renderer.front face", "front face winding; none = its graph's" ).named( { { "auto", Settings::AUTO }, { "cw", Settings::CW }, { "ccw", Settings::CCW } } ),
+		UF_PROPERTY( cull, "graph.renderer.cull mode", "culled faces; none = its graph's" ).named( { { "back", (int64_t) Cull::BACK }, { "front", (int64_t) Cull::FRONT }, { "none", (int64_t) Cull::NONE }, { "both", (int64_t) Cull::BOTH } } ),
+		UF_PROPERTY( color, "color", "colour its draws are multiplied by" ),
+		UF_PROPERTY( ambient, "ambient", "light of its place, +x -x +y -y +z -z; none = where it stands" ),
+	#if !UF_ENV_DREAMCAST
+		UF_PROPERTY( fragment, "graph.shaders.fragment", "fragment shader; none = its graph's" ),
+	#endif
+	} );
+	return table;
+}
+namespace {
+	static uf::StaticInitialization drawnProperties( []{
+		uf::property::Binding binding{ &pod::Drawable::Overrides::properties(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
+		binding.recorded = false; // (what it was made with: not what a record keeps)
+		uf::property::bind( binding );
+	} );
+}
+
+ext::json::Value& uf::graph::saidOf( pod::Graph& graph, const pod::Node& node ) {
+	if ( !graph.said ) graph.said = std::make_shared<pod::Graph::Said>();
+	const size_t index = (size_t) ( &node - graph.nodes.data() ); // (one of its nodes: not one made beside them)
+	UF_ASSERT( &node >= graph.nodes.data() && index < graph.nodes.size() );
+	auto& nodes = graph.said->nodes;
+	if ( nodes.size() < graph.nodes.size() ) nodes.resize( graph.nodes.size() );
+	return nodes[index];
+}
+ext::json::Value& uf::graph::saidOf( pod::Graph& graph ) {
+	if ( !graph.said ) graph.said = std::make_shared<pod::Graph::Said>();
+	return graph.said->graph;
 }
 
 void uf::graph::describe( pod::Graph& graph ) {
+	const auto said = std::move( graph.said );
+	graph.said = nullptr;
+	// what its importer said of it, under what its entity says (`graph`)
+	if ( said && ext::json::isObject( said->graph ) && !said->graph.empty() ) {
+		ext::json::Value file;
+		file["metadata"]["graph"] = said->graph; // (an entity's keys, as its file says them)
+		graph.imported = std::make_shared<const uf::description::Description>( uf::description::fromJson( file, "", graph.settings.root ) );
+	}
 	// its IDs, each once: the first node to say one is it (what says it again has none: its deltas, its records and its mail are not its)
 	uf::stl::unordered_map<uint64_t, int32_t> ids;
 	const auto keyOf = []( const uf::description::Id& id ) { return ( (uint64_t) id.kind << 32 ) | id.value; };
-	for ( size_t index = 0; index < graph.nodes.size(); ++index ) if ( const auto& d = graph.nodes[index].description; d && d->id.said() ) ids.emplace( keyOf( d->id ), (int32_t) index );
+	for ( size_t index = 0; index < graph.nodes.size(); ++index ) if ( const auto& d = graph.nodes[index].description; d && d->id.valid() ) ids.emplace( keyOf( d->id ), (int32_t) index );
 	size_t again = 0;
 	uf::stl::string example;
+	uf::stl::vector<pod::Graph::Made::Region> regions;
+	uf::stl::vector<std::pair<int32_t, int64_t>> in;
 	for ( size_t index = 0; index < graph.nodes.size(); ++index ) {
 		auto& node = graph.nodes[index];
 		if ( node.description ) continue;
-		ext::json::Value own = node.metadata;
+		ext::json::Value own;
+		if ( said && index < said->nodes.size() ) own = std::move( said->nodes[index] );
+		::graphsOwn( graph, (int32_t) index, own, regions, in );
 		if ( node.name != "worldspawn" && graph.settings.debug.simple ) for ( const char* key : { "behaviors", "imports", "assets" } ) uf::property::erase( own, key );
 		// what it is made with, as an entity's file says it: the classes it is (their properties are in its metadata), files it is made of, its assets (a model,
 		// a script), and the description of a graph of its own
@@ -94,34 +140,23 @@ void uf::graph::describe( pod::Graph& graph ) {
 			if ( ext::json::isArray( ::member( own, key ) ) ) ext::json::forEach( own[key], [&]( const ext::json::Value& name ){ if ( name.is<uf::stl::string>() || ( key == uf::stl::string( "assets" ) && ext::json::isObject( name ) ) ) file[key].emplace_back( name ); } );
 			uf::property::erase( own, key );
 		}
-		node.graphed = ext::json::isArray( ::member( file, "assets" ) ) && ext::json::isObject( ::member( own, "graph" ) );
+		node.ownsGraph = ext::json::isArray( ::member( file, "assets" ) ) && ext::json::isObject( ::member( own, "graph" ) );
 		// a light (its importer's) is the light entity's file under what else it is
 		const auto nameID = FMT_FORMAT( "{}_{}", node.name, index );
 		if ( graph.lights.count( nameID ) > 0 || graph.lights.count( node.name ) > 0 ) file["imports"].emplace_back( "/light.json" );
-		// (what its graph reads of it itself kept in its metadata)
-		ext::json::Value kept;
-		const auto keep = [&]( const char* path ) {
-			const auto parts = uf::string::split( path, "." );
-			const ext::json::Value* at = &own;
-			for ( const auto& part : parts ) { if ( !ext::json::isObject( *at ) || !at->contains( part ) ) return; at = &(*at)[part]; }
-			ext::json::Value* into = &kept;
-			for ( const auto& part : parts ) into = &(*into)[part];
-			*into = *at;
-			uf::property::erase( own, path );
-		};
-		for ( const char* path : ::OWN ) keep( path );
-		if ( !node.graphed ) for ( const char* path : ::DRAWN ) keep( path );
 		if ( ext::json::isObject( own ) && !own.empty() ) file["metadata"] = own;
 		auto description = uf::description::fromJson( file, "", graph.settings.root ); // (what nothing claims: its scene's report)
-		if ( !description.id.said() ) description.id = { uf::description::Id::NODE, (uint32_t) index };
+		if ( !description.id.valid() ) description.id = { uf::description::Id::NODE, (uint32_t) index };
 		if ( !ids.emplace( keyOf( description.id ), (int32_t) index ).second ) {
 			if ( !again++ ) example = FMT_FORMAT( "{} ({}, as {} said first)", description.id.text(), node.name, graph.nodes[ids[keyOf( description.id )]].name );
 			description.id = {};
 		}
 		node.description = std::make_shared<const uf::description::Description>( std::move( description ) );
-		node.metadata = kept;
 	}
 	if ( again ) UF_MSG_WARNING( "{}: {} of its nodes say an ID another said first, and have none (the first: {})", graph.name, again, example );
+	// (the regions its nodes are, before those it lists; a node said to be in one is its)
+	graph.made.regions.insert( graph.made.regions.begin(), regions.begin(), regions.end() );
+	for ( const auto& [ index, id ] : in ) for ( auto& region : graph.made.regions ) if ( region.id == id ) { region.members.emplace_back( index ); break; }
 }
 
 size_t uf::graph::redraw( pod::Graph& graph ) {
@@ -146,20 +181,20 @@ void uf::graph::initializeGraphics( pod::Graph& graph, uf::Object& entity, uf::M
 	auto& storage = uf::graph::getStorage( graph );
 	const auto& settings = graph.settings;
 	auto& entityName = entity.getName();
-	const auto& said = entity.getComponent<pod::Drawable>().said; // (as its node says: uf::graph::process)
+	const auto& overrides = entity.getComponent<pod::Drawable>().overrides;
 
-	// how it is drawn: faces, culling, the sky's (the 3D sky's room: its importer's `sky`), blended (the forward pass), part of the static GI
+	// faces, culling, 3D sky room, blended (forward pass), static GI
 	uf::renderer::DrawState state;
 	state.clockwise = settings.renderer.invert;
 	state.cull = settings.renderer.cull;
-	state.sky = entityName == "skybox" || said.sky;
-	state.giStatic = entityName == "worldspawn" || said.still;
+	state.sky = entityName == "skybox" || overrides.sky;
+	state.giStatic = entityName == "worldspawn" || overrides.still;
 
-	// its graph's, or what its node says over it (its importer's: a water node's; its delta's `metadata.graph`)
-	const uint8_t face = said.face != 0xFF ? said.face : settings.renderer.frontFace;
+	// the graph's, or its node's over it (a water node's)
+	const uint8_t face = overrides.face != 0xFF ? overrides.face : settings.renderer.frontFace;
 	if ( face == pod::Graph::Settings::CW ) state.clockwise = true;
 	else if ( face == pod::Graph::Settings::CCW ) state.clockwise = false;
-	if ( said.cull >= 0 ) state.cull = (uf::renderer::Cull) said.cull;
+	if ( overrides.cull != 0xFF ) state.cull = (uf::renderer::Cull) overrides.cull;
 	// query materials if culling needs to be disabled
 	if ( entityName != "worldspawn" ) {
 		for ( auto& primitive : primitives ) {
@@ -189,7 +224,7 @@ void uf::graph::initializeGraphics( pod::Graph& graph, uf::Object& entity, uf::M
 		const uf::stl::string dir = state.forward ? "/base/graph/" : "/graph/base/";
 		const uf::stl::string fragment = settings.shaders.fragment.empty() ? FMT_FORMAT( "{}/{}", dir, "frag.spv" ) : settings.shaders.fragment;
 	#if !UF_ENV_DREAMCAST
-		state.fragment = entity.resolveURI( said.fragment.empty() ? fragment : said.fragment, root );
+		state.fragment = entity.resolveURI( overrides.fragment.empty() ? fragment : overrides.fragment, root );
 	#else
 		state.fragment = entity.resolveURI( fragment, root );
 	#endif
@@ -223,7 +258,6 @@ void uf::graph::process( pod::Graph& graph ) {
 	
 	// copy lighting settings from graph
 	auto& scene = uf::scene::getCurrentScene();
-	auto& graphMetadataJson = graph.metadata;
 	const auto& made = graph.made;
 	auto& storage = uf::graph::getStorage( graph );
 	graph.home = &storage;
@@ -232,24 +266,10 @@ void uf::graph::process( pod::Graph& graph ) {
 
 	std::lock_guard<std::mutex> lock(*storage.mutex);
 	uf::graph::initialize( storage );
-	uf::graph::upgrade( graph ); // (a description from before: its tags as deltas by ID)
-	uf::graph::describe( graph );
+	uf::graph::describe( graph ); // (one made in code: what it was said to be)
 
-	// a map's light settings (its graph's `light`) are the scene's, under what the scene's own file says of them
-	if ( graphMetadataJson.contains( "light" ) && graphMetadataJson["light"].is_object() ) {
-		ext::json::Value said; said["light"] = graphMetadataJson["light"];
-		std::function<void(ext::json::Value&, const ext::json::Value&)> without = [&]( ext::json::Value& from, const ext::json::Value& own ) {
-			if ( !from.is_object() || !own.is_object() ) return;
-			for ( const auto& key : ext::json::keys( from ) ) {
-				if ( !own.contains( key ) || own[key].is_null() ) continue;
-				if ( from[key].is_object() && own[key].is_object() ) without( from[key], own[key] );
-				else ( (ext::json::base_value&) from ).erase( key );
-			}
-		};
-		if ( const auto* made = uf::description::madeOf( scene ) ) without( said["light"], uf::description::under( made->layers(), "light" ) ); // (what the scene's file says)
-		if ( const auto bound = uf::property::find( scene, "light.exposure" ); bound.binding ) uf::property::load( *bound.binding->table, bound.object, said );
-	}
-	const bool sceneLightmaps = uf::property::get( scene, "light.lightmaps" ).as<bool>( true ); // (its graphs' lightmaps are drawn)
+	bool sceneLightmaps = true;
+	uf::property::get( scene, "light.lightmaps", sceneLightmaps );
 
 	// stores temporary metadata for textures (that can be deduced at runtime)
 	uf::stl::unordered_map<uf::stl::string, TextureDescriptor> textureDescriptors;
@@ -260,7 +280,7 @@ void uf::graph::process( pod::Graph& graph ) {
 	auto& settings = graph.settings;
 	settings.baking.active = settings.baking.enabled;
 	settings.lights.lightmapped = false;
-	settings.baking.layers = graphMetadataJson.contains( "baking" ) && graphMetadataJson["baking"].contains( "layers" ) ? graphMetadataJson["baking"]["layers"].as<uint32_t>( 0 ) : 0; // (its baker's, unless its draws say how many)
+	settings.baking.layers = 0; // (as many as its draws say)
 	// its importer's own lightmaps (a map's, by cell)
 	if ( !made.lightmaps.empty() ) {
 		settings.baking.active = false;
@@ -423,12 +443,7 @@ void uf::graph::process( pod::Graph& graph ) {
 		desc.srgb = textureDescriptors[key].srgb;
 		desc.rgbe = textureDescriptors[key].rgbe;
 		desc.filter = settings.renderer.filter; // (its graph's, unless its delta says its own)
-		if ( const auto& delta = uf::graph::deltaOf( graph, "images", (int32_t) imageID ); ext::json::isObject( delta ) && delta.contains( "filter" ) ) {
-			const auto mode = uf::string::lowercase( delta["filter"].as<uf::stl::string>( "linear" ) );
-			if ( mode == "linear" ) desc.filter = uf::renderer::TextureFilter::LINEAR;
-			else if ( mode == "nearest" ) desc.filter = uf::renderer::TextureFilter::NEAREST;
-			else UF_MSG_WARNING("Invalid Filter enum string specified: {}", mode);
-		}
+		if ( const auto* delta = uf::graph::imageDeltaOf( graph, (int32_t) imageID ); delta && delta->filter != 0xFF ) desc.filter = (uf::renderer::TextureFilter) delta->filter;
 
 		if ( graph.settings.stream.textures ) continue;
 		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) {
@@ -449,36 +464,6 @@ void uf::graph::process( pod::Graph& graph ) {
 
 		auto& node = graph.nodes[index];
 	//	if ( node.entity ) UF_DEBUG_TIMER_MULTITRACE("Processed node: {}", node.name);
-	}
-
-	// the scene's player, at its spawn (under the scene: a graph made again does not take it)
-	if ( auto* player = scene.findByName("Player"); !player ) {
-		int32_t spawnID = -1;
-		uf::stl::vector<int32_t> spawns;
-		for ( auto nodeID = 0; nodeID < graph.nodes.size(); ++nodeID ) {
-			auto& node = graph.nodes[nodeID];
-			if ( node.name == "info_player_start" ) {
-				spawnID = nodeID;
-			} else if ( node.name.starts_with("info_player_") ) {
-				spawns.emplace_back(nodeID);
-			}
-		}
-		if ( spawnID == -1 && !spawns.empty() ) spawnID = uf::stl::random( spawns );
-		
-		auto& node = spawnID == -1 ? graph.root : graph.nodes[spawnID];
-		// graph's `player`, else the one next to the scene, else stock (a bare path hits every mount's cache)
-		uf::stl::string playerFilename = "ent://player.json";
-		if ( !graph.settings.player.empty() ) {
-			playerFilename = graph.settings.player;
-		} else {
-			const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::Metadata>().system.root;
-			const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
-			if ( !own.empty() && uf::io::exists( own ) ) playerFilename = own;
-		}
-		auto& child = scene.loadChild( playerFilename, false );
-		auto flatten = uf::transform::flatten( node.transform );
-		flatten.position.y += 1;
-		child.getComponent<pod::Transform<>>() = flatten;
 	}
 
 	// patch materials/textures
@@ -507,7 +492,7 @@ void uf::graph::process( pod::Graph& graph ) {
 		auto& material = storage.materials[name];
 
 		// what its description says of it over what its importer made (`materials.<id>`)
-		uf::graph::applyMaterial( material, uf::graph::deltaOf( graph, "materials", (int32_t) materialID ), storage );
+		if ( const auto* delta = uf::graph::materialDeltaOf( graph, (int32_t) materialID ) ) uf::graph::applyMaterial( material, *delta, storage );
 	}
 
 	// remap textures->images IDs
@@ -560,12 +545,12 @@ void uf::graph::process( pod::Graph& graph ) {
 	UF_DEBUG_TIMER_MULTITRACE("Remapping material -> texture IDs");
 	for ( auto& name : graph.materials ) {
 		auto& material = storage.materials[name];
-		// test bench: `engine.scenes.gi.debug.glossy` gives materials matching a name a roughness and metallic
-		ext::json::forEach( uf::scene::settings.gi.debug.glossy, [&]( const ext::json::Value& rule ) {
-			if ( !rule.is_object() || !rule.contains( "match" ) || !rule["match"].is<uf::stl::string>() || name.find( rule["match"].as<uf::stl::string>() ) == uf::stl::string::npos ) return;
-			if ( rule.contains( "roughness" ) ) material.factorRoughness = rule["roughness"].as<float>( material.factorRoughness );
-			if ( rule.contains( "metallic" ) ) material.factorMetallic = rule["metallic"].as<float>( material.factorMetallic );
-		});
+		// test bench: engine.scenes.gi.debug.glossy
+		for ( const auto& rule : uf::scene::settings.gi.debug.glossy ) {
+			if ( rule.match.empty() || name.find( rule.match ) == uf::stl::string::npos ) continue;
+			if ( !uf::property::isUnset( rule.roughness ) ) material.factorRoughness = rule.roughness;
+			if ( !uf::property::isUnset( rule.metallic ) ) material.factorMetallic = rule.metallic;
+		}
 		auto& keys = storage.textures.keys;
 		auto& indices = storage.textures.indices;
 		uf::stl::vector<int32_t*> IDs = { &material.indexCubemap };
@@ -656,10 +641,11 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 	// ignore pesky light_Orientation nodes
 	if ( uf::string::split( node.name, "_" ).back() == "Orientation" ) ignore = true;
 
-	// what its description says of it over what its importer made (`nodes.<id>`): as its entity's description says it
-	const ext::json::Value delta = uf::graph::deltaOf( graph, "nodes", index ); // (a copy: what makes it may add to its graph's description)
-	const auto said = [&]( const char* key ) -> const ext::json::Value& { static const ext::json::Value none; return ext::json::isObject( delta ) && delta.contains( key ) ? delta[key] : none; };
-	if ( said( "ignore" ).as<bool>( false ) ) ignore = true;
+	// what what it is said to be says over what its importer made (`graph.nodes.<id>`), farthest first: the nearest that says it is left out decides
+	using Description = uf::description::Description;
+	const auto deltas = uf::graph::deltasOf( graph, index );
+	const auto nearest = [&]( uint8_t said, uint8_t is ) -> int { for ( auto it = deltas.rbegin(); it != deltas.rend(); ++it ) if ( (*it)->flags & said ) return ( (*it)->flags & is ) ? 1 : 0; return -1; };
+	if ( nearest( Description::IGNORE_SET, Description::IGNORE ) == 1 ) ignore = true;
 	if ( node.gone ) ignore = true; // (the game took it out)
 
 	if ( ignore ) return;
@@ -678,13 +664,12 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 	// worldspawn
 	if ( node.name == "worldspawn" ) graph.settings.stream.world = node.index;
 
-	// what its description says it is (its importer's), under its delta (the editor's changes to a node, by its index) and the light its graph makes of it
+	// what its description says it is (its importer's), under the light its graph makes of it and its deltas (what its file and the editor say of it)
 	uf::description::Placement placement;
 	placement.transform = false; // (its node's, below)
 	placement.root = graph.settings.root;
-	if ( ext::json::isObject( delta ) ) placement.over.emplace_back( std::make_shared<const uf::description::Description>( uf::description::fromJson( delta, "", graph.settings.root ) ) );
 
-	if ( said( "static" ).is<bool>() ) metadata.system.ignoreGraph = said( "static" ).as<bool>(); // (a light's is its graph's, below)
+	if ( const int still = nearest( Description::STATIC_SET, Description::STATIC ); still >= 0 ) metadata.system.ignoreGraph = still == 1; // (a light's is its graph's, below)
 
 	// as a light (its importer's): as bright as its graph says its importer's lights are (a sun: its own scale), out to where it is too dim to see (unless it
 	// says), its own falloff; a spot's cone, a sun's shadows (its cascades, as wide as it says it looks) and light everywhere
@@ -708,65 +693,58 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 			}
 		}
 		
-		uf::Serializer metadataLight;
-		metadataLight["radius"][0] = range;
-		metadataLight["radius"][1] = 0.001;
-		metadataLight["power"] = power;
-
+		uf::description::Builder light;
+		light.set( "light.radius", pod::Vector2f{ range, 0.001f } );
+		light.set( "light.power", power );
 		// a source light's own falloff: the importer made its power the one at distance 0 and its range where it ends
-		if ( l.attenuation[0] + l.attenuation[1] + l.attenuation[2] > 0.0f ) for ( size_t i = 0; i < 3; ++i ) metadataLight["attenuation"][i] = l.attenuation[i];
-
-		metadataLight["color"][0] = l.color.x;
-		metadataLight["color"][1] = l.color.y;
-		metadataLight["color"][2] = l.color.z;
-
-		metadataLight["shadows"] = lights.shadows;
-		metadataLight["dynamic"] = false;
+		if ( l.attenuation[0] + l.attenuation[1] + l.attenuation[2] > 0.0f ) light.set( "light.attenuation", l.attenuation );
+		light.set( "light.color", pod::Vector3f{ l.color.x, l.color.y, l.color.z } );
+		light.set( "light.shadows", lights.shadows );
+		light.set( "light.dynamic", false );
 
 		if ( l.type == SPOT && l.cosOuter > -1.0f ) {
 			const auto degrees = []( float cosine ) { return std::round( std::acos( std::clamp( cosine, -1.0f, 1.0f ) ) * DEGREES * 1000.0f ) / 1000.0f; };
 			const float outer = degrees( l.cosOuter );
-			metadataLight["type"] = "spot";
-			metadataLight["cone"]["outer"] = outer;
-			metadataLight["cone"]["inner"] = std::min( degrees( l.cosInner ), outer );
-			metadataLight["cone"]["exponent"] = l.exponent;
+			light.set( "light.type", SPOT );
+			light.set( "light.cone.outer", outer );
+			light.set( "light.cone.inner", std::min( degrees( l.cosInner ), outer ) );
+			light.set( "light.cone.exponent", l.exponent );
 			// a shadow map is a frustum, not a hemisphere
-			metadataLight["fov"] = std::clamp( outer * 2.0f, 10.0f, 170.0f );
+			light.set( "light.fov", std::clamp( outer * 2.0f, 10.0f, 170.0f ) );
 		}
 		else if ( l.type == DIRECTIONAL ) {
 			const auto& sun = lights.sun;
-			metadataLight["type"] = "directional";
+			light.set( "light.type", DIRECTIONAL );
 			// cascade reach and biases are in the shader and behavior, a scene's graph's `lights.sun` may say otherwise
-			metadataLight["shadows"] = sun.shadows;
-			metadataLight["resolution"] = sun.resolution;
-			if ( !sun.cascades.empty() ) for ( const auto cascade : sun.cascades ) metadataLight["cascades"].emplace_back( cascade );
-			metadataLight["bias"]["constant"] = 0.0f;
-			metadataLight["bias"]["slope"] = 0.0f;
-			metadataLight["bias"]["shader"] = 0.0f;
-			metadataLight["global"] = true;
-			metadataLight["spread"] = l.spread;
+			light.set( "light.shadows", sun.shadows );
+			light.set( "light.resolution", pod::Vector2ui{ sun.resolution, sun.resolution } );
+			if ( !sun.cascades.empty() ) light.set( "light.cascades", sun.cascades );
+			light.set( "light.bias.constant", 0.0f );
+			light.set( "light.bias.slope", 0.0f );
+			light.set( "light.bias.shader", 0.0f );
+			light.set( "light.global", true );
+			light.set( "light.spread", l.spread );
 		}
-		if ( !uf::property::unsaid( lights.bias ) ) {
-			metadataLight["bias"] = lights.bias;
-		}
-		// what its delta says of its light, over the one made
-		if ( const auto& over = said( "metadata" ); ext::json::isObject( over ) && over.contains( "light" ) ) ext::json::forEach( over["light"], [&]( const uf::stl::string& key, const ext::json::Value& value ){
-			if ( key == "transform" ) return;
-			metadataLight[key] = value;
-		});
-		ext::json::Value made;
-		made["light"] = metadataLight;
-		placement.over.emplace_back( uf::description::ofMetadata( made ) );
+		if ( !uf::property::isUnset( lights.bias ) ) light.set( "light.bias.shader", lights.bias );
+		for ( const auto& message : light.report().messages ) UF_MSG_WARNING( "{}: its light: {}", node.name, message );
+		placement.over.emplace_back( std::make_shared<const Description>( light.build() ) );
 	}
+	for ( const auto& delta : deltas ) placement.over.emplace_back( delta );
 
 	static const auto nothing = std::make_shared<const uf::description::Description>();
 	uf::description::make( entity, node.description ? node.description : nothing, std::move( placement ) );
 
-	// what its graph reads of its node itself, not its entity: how its mesh is drawn (into its drawable), with what its delta says of it over it
-	{
-		ext::json::Value own = node.metadata;
-		ext::json::overlay( own, said( "metadata" ) );
-		::drawnAs( entity, node, own, node.graphed );
+	// its draw overrides (one that loads a graph of its own: that graph's `graph.*`)
+	if ( node.mesh >= 0 ) {
+		auto& overrides = entity.getComponent<pod::Drawable>().overrides;
+		overrides = {};
+		uf::description::load( entity, pod::Drawable::Overrides::properties(), &overrides );
+		if ( node.ownsGraph ) {
+			overrides.face = overrides.cull = 0xFF;
+		#if !UF_ENV_DREAMCAST
+			overrides.fragment.clear();
+		#endif
+		}
 	}
 
 	// set name
@@ -774,41 +752,38 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 		entity.setName( node.name );
 	}
 
-	// reference transform to parent
+	// its place: its node's, under its parent's (unless its node is the world's), then what its deltas say of it, farthest first: put by (an offset to its
+	// own), where it is (held there over its animation: a bone the editor moved, as one moved while running is, see the joints' entities in
+	// animation.cpp), or under another node (by its name)
 	auto& transform = entity.getComponent<pod::Transform<>>();
 	{
 		transform = node.transform;
-		if ( ::member( ::member( node.metadata, "debug" ), "parent node transforms" ).as<bool>(true) ) {
-			transform.reference = &parent.getComponent<pod::Transform<>>();
-		}
-		// what its delta says of its transform, over its own
-		const auto& placed = said( "transform" );
-		auto says = [&]( const char* key ) { return ext::json::isObject( placed ) && placed.contains( key ) && !ext::json::isNull( placed[key] ); };
-		if ( says( "offset" ) && placed["offset"].as<bool>( false ) ) {
-			auto parsed = uf::transform::decode( placed, pod::Transform<>{} );
-			transform.position += parsed.position;
-			transform.orientation = uf::quaternion::multiply( parsed.orientation, transform.orientation );
-		} else if ( ext::json::isObject( placed ) ) {
-			transform = uf::transform::decode( placed, transform );
-			// a bone put somewhere (the editor saves a moved one so) is held there over its animation, as one moved while running is (see the joints' entities in animation.cpp)
-			if ( ( says( "position" ) || says( "orientation" ) || says( "rotation" ) || says( "scale" ) ) && !says( "parent" ) ) { node.held = transform; node.holding = true; }
-			if ( says( "parent" ) && placed["parent"].is<uf::stl::string>() ) {
-				const bool reorient = says( "reorient" ) && placed["reorient"].as<bool>( false );
-				auto* parentPointer = uf::graph::find( graph, placed["parent"].as<uf::stl::string>() );
-				if ( parentPointer ) {
-					auto& parentNode = *parentPointer;
-					// entity already exists, bind to its transform
-					if ( parentNode.entity && parentNode.entity->hasComponent<pod::Transform<>>() ) {
-						auto& parentTransform = parentNode.entity->getComponent<pod::Transform<>>();
-						transform = uf::transform::reference( transform, parentTransform, reorient );
-						transform.position = -transform.position;
-					// doesnt exist, bind to the node transform
-					} else {
-						transform = uf::transform::reference( transform, parentNode.transform, reorient );
-					}
-				}
+		if ( !node.absolute ) transform.reference = &parent.getComponent<pod::Transform<>>();
+		constexpr uint8_t PLACED = Description::POSITION | Description::ORIENTATION | Description::SCALE;
+		bool held = false;
+		for ( const auto& delta : deltas ) {
+			const uint8_t sets = delta->transformSet;
+			const auto& at = delta->transform;
+			if ( sets & Description::OFFSET ) {
+				if ( sets & Description::POSITION ) transform.position += at.position;
+				if ( sets & Description::ORIENTATION ) transform.orientation = uf::quaternion::multiply( at.orientation, transform.orientation );
+				continue;
+			}
+			if ( sets & Description::POSITION ) transform.position = at.position;
+			if ( sets & Description::ORIENTATION ) transform.orientation = at.orientation;
+			if ( sets & Description::SCALE ) transform.scale = at.scale;
+			if ( delta->anchor.empty() ) { held = held || ( sets & PLACED ); continue; }
+			held = false;
+			const bool reorient = sets & Description::REORIENT;
+			if ( auto* under = uf::graph::find( graph, delta->anchor ) ) {
+				// (its entity's transform, where it is made already; else its node's)
+				if ( under->entity && under->entity->hasComponent<pod::Transform<>>() ) {
+					transform = uf::transform::reference( transform, under->entity->getComponent<pod::Transform<>>(), reorient );
+					transform.position = -transform.position;
+				} else transform = uf::transform::reference( transform, under->transform, reorient );
 			}
 		}
+		if ( held ) { node.held = transform; node.holding = true; }
 	}
 
 	// temporarily disable models for non-worldspawn
@@ -826,11 +801,15 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 			.previous = model,
 			.color = {1, 1, 1, 1},
 		};
-		uf::graph::ambientFromMetadata( node.metadata, storage.objects[objectKeyName] );
-		// (its colour, what its draws are multiplied by: what its node says, else white)
-		if ( const auto& said = ::member( node.metadata, "color" ); said.is_array() ) storage.objects[objectKeyName].color = uf::vector::decode( said, pod::Vector4f{ 1, 1, 1, 1 } );
+		// colour multiplier, and an ambient cube where it sets one
+		{
+			const auto& overrides = entity.getComponent<pod::Drawable>().overrides;
+			auto& object = storage.objects[objectKeyName];
+			object.color = overrides.color;
+			if ( overrides.ambient.size() == 6 ) uf::graph::setAmbient( object, overrides.ambient.data() );
+		}
 	#if !UF_ENV_DREAMCAST
-		if ( node.name == "skybox" || entity.getComponent<pod::Drawable>().said.sky ) {
+		if ( node.name == "skybox" || entity.getComponent<pod::Drawable>().overrides.sky ) {
 			auto& object = storage.objects[objectKeyName];
 			object.sky = 1;
 			const auto& sky = graph.made.sky;
@@ -842,11 +821,11 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 			}
 		}
 	#endif
-		// moving things get the light of where they are (a body with mass, as it is made: its own with its delta's over it; a skinned one), and `ambient: "probe"` or `ambient.follow`
+		// moving things get the light of where they are (a body with mass, as it is made: its own with its delta's over it; a skinned one), and what its
+		// graph's `ambient.follow` says
 		const auto& body = uf::ObjectBehavior::physicsOf( entity );
 		const bool massive = body.type != uf::ObjectBehavior::NONE && body.mass > 0.0f;
-		if ( body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 ||
-			 ::member( node.metadata, "ambient" ).as<uf::stl::string>( "" ) == "probe" || graph.settings.ambientFollow ) {
+		if ( body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || graph.settings.ambientFollow ) {
 			storage.ambientFollowers.insert( objectKeyName );
 		}
 

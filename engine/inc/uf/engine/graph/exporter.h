@@ -13,7 +13,6 @@ namespace uf {
 			bool enabled = false; // it is exported as its import ends
 			uf::stl::string path = ""; // where (none: beside its source; a game's archives are not written to)
 			uf::stl::string into = ""; // a folder in a pack being made (a scene's one file)
-			ext::json::Value given; // (what its load was given: what its export leaves to what loads it, uf::graph::load)
 
 			bool pack = false; // as one file, <name>.pack beside it
 			bool everything = true; // all it uses in it; else its materials, sounds and models written under `shared` and referred to
@@ -30,7 +29,5 @@ namespace uf {
 			static const uf::property::Table& properties(); // (by its description's keys: `exporter.pack`)
 			static const uf::property::Table& ofGraph(); // a graph's: these, whether it is exported as its import ends, where, into what
 		};
-		// what a description says of how its graph is written (`exporter`; a compression of true or false is "auto" or "none")
-		Exporter UF_API exporterOf( const ext::json::Value& description );
 	}
 }

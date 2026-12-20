@@ -12,8 +12,8 @@ namespace uf {
 		// what a declared property is kept as
 		enum class Type : uint8_t { BOOL, INT, FLOAT, STRING, VEC2, VEC3, VEC4, NUMBERS, STRINGS, JSON };
 
-		// one declared with no default: nothing until it is said (a null as JSON)
-		template<typename T> struct Optional { T value{}; bool said = false; };
+		// one declared with no default: unset until set (a null as JSON)
+		template<typename T> struct Optional { T value{}; bool set = false; };
 
 		namespace impl {
 			template<typename... T> constexpr size_t largest() { size_t n = 0; ( ( n = std::max( n, std::max( sizeof( T ), sizeof( Optional<T> ) ) ) ), ... ); return n; }

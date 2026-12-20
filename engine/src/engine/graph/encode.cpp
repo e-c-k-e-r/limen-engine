@@ -14,23 +14,6 @@
 
 #if !UF_ENV_DREAMCAST
 namespace {
-	// what its entity is made from, as a file says it: its description (decoded as its graph was processed), over what its graph reads of it itself; the
-	// light template its graph puts under a light is its graph's to put, not said
-	ext::json::Value metadataOf( const pod::Node& node ) {
-		if ( !node.description ) return node.metadata;
-		const auto described = uf::description::toJson( *node.description );
-		ext::json::Value out = node.metadata;
-		if ( described.contains( "metadata" ) ) ext::json::overlay( out, described["metadata"] );
-		for ( const char* key : { "behaviors", "assets" } ) if ( described.contains( key ) ) out[key] = described[key];
-		const auto* light = uf::description::load( uf::io::resolveURI( "/light.json" ) );
-		if ( described.contains( "imports" ) ) ext::json::forEach( described["imports"], [&]( const ext::json::Value& uri ) {
-			if ( light && uri.as<uf::stl::string>( "" ) == light->source ) return;
-			out["imports"].emplace_back( uri );
-		});
-		return out;
-	}
-}
-namespace {
 	struct EncodingSettings : public ext::json::EncodingSettings {
 		bool combined = false;
 		uf::stl::string filename = "";
@@ -206,30 +189,9 @@ namespace {
 		for ( auto& child : node.children ) json["children"].emplace_back(child);
 
 		json["transform"] = uf::transform::encode( node.transform, false, settings );
-		json["metadata"] = ::metadataOf( node );
+		if ( node.description ) json["description"] = uf::description::toJson( *node.description ); // (what its entity is made from, as a file says it)
+		if ( node.absolute ) json["absolute"] = true;
 		return json;
-	}
-	// what `json` says that `given` says too, taken out of it (objects key by key, what is left of one kept)
-	void leaveOut( ext::json::Value& json, const ext::json::Value& given ) {
-		if ( !ext::json::isObject( json ) || !ext::json::isObject( given ) ) return;
-		ext::json::forEach( given, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
-			if ( !json.contains( key ) ) return;
-			auto& mine = json[key];
-			if ( ext::json::isObject( mine ) && ext::json::isObject( value ) ) {
-				::leaveOut( mine, value );
-				if ( mine.empty() ) json.erase( key );
-			} else if ( mine == value ) json.erase( key );
-		});
-	}
-	// what says nothing (a null: what reading a key that was not there made it), taken out, and what is left empty of it
-	void leaveOutNothing( ext::json::Value& json ) {
-		if ( !ext::json::isObject( json ) ) return;
-		uf::stl::vector<uf::stl::string> nothing;
-		ext::json::forEach( json, [&]( const uf::stl::string& key, ext::json::Value& value ) {
-			::leaveOutNothing( value );
-			if ( ext::json::isNull( value ) || ( ext::json::isObject( value ) && value.empty() ) ) nothing.emplace_back( key );
-		});
-		for ( const auto& key : nothing ) json.erase( key );
 	}
 }
 uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string& filename ) {
@@ -307,25 +269,16 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		return false;
 	#endif
 	};
-	serializer["metadata"] = graph.metadata;
-	// what its reading made, not what it was read with: what the load was given (its entity's, uf::graph::load) is left out, so what loads the export
-	// says its own (two entities of one model, one a ragdoll, are each what they say) with what the reading made put over it, as the reading did; and
-	// its key, which names what is in it. How it is read and written is not (its exporter's, its importer's); what its importer made is, as it is
-	{
-		auto& written = serializer["metadata"];
-		if ( !ext::json::isNull( exporter.given ) ) {
-			::leaveOut( written, exporter.given );
-			if ( graph.metadata.contains( "key" ) && graph.metadata["key"].is<uf::stl::string>() ) written["key"] = graph.metadata["key"];
-		}
-		if ( ext::json::isObject( written ) && written.contains( "exporter" ) ) written.erase( "exporter" );
-		::leaveOutNothing( written );
-		uf::graph::saveMade( graph.made, written );
-	}
+	// what its reading made, not what it was read with: what its importer said of it (under what loads it), what it made beside its parts, and its key
+	// (what names what is in it)
+	if ( graph.imported ) serializer["imported"] = uf::description::toJson( *graph.imported );
+	uf::property::save( pod::Graph::Made::properties(), &graph.made, serializer["made"] );
+	serializer["key"] = graph.settings.key;
 	// its surfaces' sounds from a game's archives: into the export (sounds/ beside its graph), or data/sounds/ when not everything is packed; with
 	// their .adp where one can be made. One under data/ is referred to as it is
-	if ( serializer["metadata"].contains( "sounds" ) && ext::json::isObject( serializer["metadata"]["sounds"] ) ) {
+	if ( ext::json::isObject( serializer["made"]["sounds"] ) ) {
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> copied; // where it was, where it is
-		ext::json::forEach( serializer["metadata"]["sounds"], [&]( const uf::stl::string&, ext::json::Value& events ) {
+		ext::json::forEach( serializer["made"]["sounds"], [&]( const uf::stl::string&, ext::json::Value& events ) {
 			ext::json::forEach( events, [&]( const uf::stl::string&, ext::json::Value& sound ) {
 				ext::json::forEach( sound["waves"], [&]( ext::json::Value& wave ) {
 					const auto from = wave.as<uf::stl::string>( "" );

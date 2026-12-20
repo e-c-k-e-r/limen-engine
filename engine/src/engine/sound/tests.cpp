@@ -1,5 +1,5 @@
 // sounds by name and by tags, as a graph's importer made them (`test Schemas`): found as uf::sound resolves them, kept the same through an export's
-// description, read from an export from before they were its own
+// description
 #include <uf/engine/sound/sound.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/object/object.h>
@@ -10,11 +10,11 @@
 namespace {
 	// as an export's description says them
 	const char* SCHEMAS = R"({ "schemas": [
-		{ "name": "door_metal_open", "tags": "Event StateChange, DoorType Metal, OpenState Opening", "waves": [ "game://snd/a.wav" ], "volume": 0.5623, "radius": 25.2 },
-		{ "name": "door_any_open", "tags": "Event StateChange, DoorType Gen, OpenState Opening", "waves": [ "game://snd/b.wav" ] },
-		{ "name": "door_shut_b", "tags": "Event StateChange, OpenState Closed|Closing", "waves": [ "game://snd/d.wav" ] },
-		{ "name": "door_shut_a", "tags": "Event StateChange, OpenState Closed|Closing", "waves": [ "game://snd/c.wav" ] },
-		{ "name": "CardFail", "tags": "", "waves": [ "game://snd/e.wav" ], "once": true }
+		{ "name": "door_metal_open", "tags": [ [ "event", "statechange" ], [ "doortype", "metal" ], [ "openstate", "opening" ] ], "waves": [ "game://snd/a.wav" ], "volume": 0.5623, "radius": 25.2 },
+		{ "name": "door_any_open", "tags": [ [ "event", "statechange" ], [ "doortype", "gen" ], [ "openstate", "opening" ] ], "waves": [ "game://snd/b.wav" ] },
+		{ "name": "door_shut_b", "tags": [ [ "event", "statechange" ], [ "openstate", "closed|closing" ] ], "waves": [ "game://snd/d.wav" ] },
+		{ "name": "door_shut_a", "tags": [ [ "event", "statechange" ], [ "openstate", "closed|closing" ] ], "waves": [ "game://snd/c.wav" ] },
+		{ "name": "cardfail", "tags": [], "waves": [ "game://snd/e.wav" ], "once": true }
 	] })";
 }
 
@@ -24,7 +24,7 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	mission.setUid(); door.setUid();
 	auto& graph = mission.getComponent<pod::Graph>();
 	ext::json::Value description; ext::json::decode( description, uf::stl::string( SCHEMAS ) );
-	uf::graph::loadMade( graph.made, description );
+	uf::property::load( pod::Graph::Made::properties(), &graph.made, description );
 	EXPECT_EQ( graph.made.schemas.size(), (size_t) 5 );
 	mission.addChild( door );
 	uf::sound::Resolved found;
@@ -52,10 +52,11 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 TEST(Schemas_AnExportKeepsThemAsTheyWereMade, {
 	pod::Graph::Made made, again;
 	ext::json::Value description; ext::json::decode( description, uf::stl::string( SCHEMAS ) );
-	uf::graph::loadMade( made, description );
+	const auto& table = pod::Graph::Made::properties();
+	uf::property::load( table, &made, description );
 	ext::json::Value written;
-	uf::graph::saveMade( made, written );
-	uf::graph::loadMade( again, written );
+	uf::property::save( table, &made, written );
+	uf::property::load( table, &again, written );
 	EXPECT_EQ( again.schemas.size(), made.schemas.size() );
 	for ( size_t i = 0; i < made.schemas.size() && i < again.schemas.size(); ++i ) {
 		const auto& a = made.schemas[i];
@@ -68,26 +69,8 @@ TEST(Schemas_AnExportKeepsThemAsTheyWereMade, {
 		EXPECT_EQ( a.once, b.once );
 	}
 	EXPECT_EQ( made.schemas[0].tags.size(), (size_t) 3 );
-	EXPECT_EQ( made.schemas[0].tags[1].first, uf::stl::string( "doortype" ) ); // (lowercased)
+	EXPECT_EQ( made.schemas[0].tags[1].first, uf::stl::string( "doortype" ) );
 	EXPECT_EQ( made.schemas[0].tags[1].second, uf::stl::string( "metal" ) );
 	EXPECT_EQ( made.schemas[4].name, uf::stl::string( "cardfail" ) );
 })
 
-// an export from before they were its own (a node's `dark.schema_db`): read as them as it is loaded, its millibels a factor and the game's reach
-TEST(Schemas_AnOldExportsSchemaNodeIsReadAsThem, {
-	pod::Graph graph;
-	auto& node = graph.nodes.emplace_back();
-	node.name = "Schema DB";
-	ext::json::decode( node.metadata["dark"]["schema_db"], uf::stl::string( R"([
-		{ "name": "door_metal_open", "tags": "Event StateChange, DoorType Metal", "wavs": [ "game://snd/a.wav" ], "schema_volume": -500, "play_once": true },
-		{ "name": "empty", "tags": "", "wavs": [] }
-	])" ) );
-	uf::graph::upgrade( graph );
-	EXPECT_EQ( graph.made.schemas.size(), (size_t) 1 );
-	const auto& schema = graph.made.schemas.front();
-	EXPECT_EQ( schema.name, uf::stl::string( "door_metal_open" ) );
-	EXPECT_NEAR( schema.volume, std::pow( 10.0f, -0.25f ), 1.0e-5f );
-	EXPECT_NEAR( schema.radius, 4500.0f / 55.0f * 0.3048f, 1.0e-3f );
-	EXPECT_TRUE( schema.once );
-	EXPECT_EQ( schema.tags.size(), (size_t) 2 );
-})

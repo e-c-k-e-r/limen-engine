@@ -128,12 +128,15 @@ namespace {
 			auto& node = graph.nodes.emplace_back();
 			node.name = "lamp";
 			node.index = 0;
-			node.metadata["imports"].emplace_back( "/light.json" );
-			auto& light = graph.metadata["nodes"]["n0"]["metadata"]["light"];
+			uf::graph::saidOf( graph, node )["imports"].emplace_back( "/light.json" );
+			// (what its file says of its node)
+			ext::json::Value file;
+			auto& light = file["metadata"]["graph"]["nodes"]["n0"]["metadata"]["light"];
 			light["type"] = "spot";
 			light["shadows"] = false;
 			light["cascades"].emplace_back( 1 ); // (a list)
 			light["cascades"].emplace_back( 2 );
+			graph.layers.emplace_back( std::make_shared<const uf::description::Description>( uf::description::fromJson( file ) ) );
 			uf::graph::process( graph, 0, *owner );
 			if ( lamp() ) lamp()->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 
@@ -159,7 +162,11 @@ namespace {
 		}
 		pod::Graph& graph() { return owner->getComponent<pod::Graph>(); }
 		uf::Object* lamp() { return graph().nodes[0].entity; }
-		ext::json::Value delta() { return uf::graph::deltaOf( graph(), "nodes", 0 ); }
+		ext::json::Value delta() {
+			ext::json::Value out;
+			for ( const auto& said : uf::graph::deltasOf( graph(), 0 ) ) { const auto json = uf::description::toJson( *said ); if ( ext::json::isNull( out ) ) out = json; else ext::json::overlay( out, json ); }
+			return out;
+		}
 		uf::stl::string run( const uf::stl::string& line ) { return uf::console::execute( "editor " + line ); }
 		void select( uf::Object& entity ) { run( FMT_FORMAT( "select {}", entity.getUid() ) ); }
 		// its region away (its node's entity taken out), and back (made again from its node and its delta)
@@ -221,7 +228,7 @@ TEST(Editor_ANodesEditIsKeptByItsID, {
 	auto& other = graph.nodes.emplace_back();
 	other.name = "other";
 	other.index = 1;
-	other.metadata["id"] = 12; // (its importer's)
+	uf::graph::saidOf( graph, other )["id"] = 12; // (its importer's)
 	graph.root.children.emplace_back( 1 );
 	uf::graph::process( graph, 1, *bench.owner );
 	auto* lamp = bench.lamp();
@@ -262,17 +269,18 @@ TEST(Editor_ANestedNodesEditIsKeptByItsNodesIDs, {
 	auto& node = inner.nodes.emplace_back();
 	node.name = "bulb";
 	node.index = 0;
-	node.metadata["id"] = 21;
+	uf::graph::saidOf( inner, node )["id"] = 21;
 	uf::graph::process( inner, 0, *lamp );
 	auto* bulb = (uf::Object*) inner.nodes[0].entity;
 	if ( !bulb ) { EXPECT_TRUE( bulb != NULL ); return; }
 	bulb->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 	const auto outer = uf::graph::idOf( bench.graph(), 0 );
-	const auto keptAt = [&]( int axis ) { auto metadata = bench.graph().metadata; return metadata["nodes"][outer]["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][axis].as<float>( 0.0f ); };
+	const auto deltaAt = []( const pod::Graph& graph, const uf::stl::string& id ) { const auto found = graph.deltas.find( id ); return found != graph.deltas.end() && found->second ? uf::description::toJson( *found->second ) : ext::json::Value(); };
+	const auto keptAt = [&]( int axis ) { auto said = deltaAt( bench.graph(), outer ); return said["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][axis].as<float>( 0.0f ); };
 	bench.select( *bulb );
 	bench.run( "set transform/position [ 4, 5, 6 ]" );
 	EXPECT_NEAR( keptAt( 0 ), 4.0f, 1.0e-4f );
-	{ auto metadata = inner.metadata; EXPECT_NEAR( metadata["nodes"]["21"]["transform"]["position"][2].as<float>( 0.0f ), 6.0f, 1.0e-4f ); } // (its graph's now too)
+	{ auto said = deltaAt( inner, "21" ); EXPECT_NEAR( said["transform"]["position"][2].as<float>( 0.0f ), 6.0f, 1.0e-4f ); } // (its graph's now too)
 	bench.run( "save" );
 	auto file = bench.read( "owner.json" );
 	EXPECT_NEAR( file["metadata"]["graph"]["nodes"][outer]["metadata"]["graph"]["nodes"]["21"]["transform"]["position"][1].as<float>( 0.0f ), 5.0f, 1.0e-4f );

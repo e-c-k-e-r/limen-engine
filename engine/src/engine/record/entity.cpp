@@ -78,7 +78,7 @@ namespace {
 	// of its own: its I/O's), each property's value as a description says it (uf::description::Values), what is derived aside
 	uf::description::Values propertiesOf( uf::Object& entity ) {
 		uf::description::Values values;
-		const auto* made = uf::description::madeOf( entity );
+		const auto* made = uf::description::originOf( entity );
 		const auto layers = made ? made->layers() : uf::stl::vector<const uf::description::Description*>{};
 		for ( const auto& bound : uf::property::of( entity ) ) {
 			const auto& table = *bound.binding->table;
@@ -98,8 +98,8 @@ namespace {
 	}
 }
 void uf::record::taken( uf::Object& entity ) {
-	const auto* made = uf::description::madeOf( entity );
-	if ( !made || !made->placed || !entity.hasParent() ) return; // (a graph's node: its node; one a script made: nothing to keep)
+	const auto* made = uf::description::originOf( entity );
+	if ( !made || !made->fromFile || !entity.hasParent() ) return; // a graph's node keeps its node's; a script-made one has nothing to keep
 	const auto id = uf::description::idOf( entity );
 	if ( id.empty() ) return;
 	uf::Entity* scene = &entity;
@@ -246,16 +246,14 @@ bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& byt
 		}
 	}
 #endif
-	// its properties as they were (what changes then is made again: its changed), before what its classes hold besides
+	// properties first, then the classes' own sections
 	if ( parsed.flags & PROPERTIES ) {
 		uf::description::Values values;
 		values.bytes.resize( parsed.properties.remaining() );
 		parsed.properties.bytes( values.bytes.data(), values.bytes.size() );
 		for ( const auto& value : uf::description::valuesOf( values ) ) {
-			const auto paths = uf::description::paths( value.hash );
-			if ( paths.empty() ) continue; // (a property this build lost)
-			const auto& name = paths.front()->property->name;
-			if ( const auto why = uf::property::set( entity, name, uf::description::json( values, name ) ); !why.empty() ) UF_MSG_WARNING( "{}: its record's {} not given back: {}", entity.getName(), name, why );
+			if ( uf::description::paths( value.hash ).empty() ) continue; // property gone from this build
+			if ( const auto why = uf::description::set( entity, value ); !why.empty() ) UF_MSG_WARNING( "{}: record not restored: {}", entity.getName(), why );
 		}
 	}
 	if ( parsed.flags & SECTIONS ) {

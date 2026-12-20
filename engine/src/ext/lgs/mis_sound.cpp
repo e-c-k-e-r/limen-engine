@@ -247,13 +247,14 @@ namespace impl {
 			}
 		}
 		// the song player's (ext::SongBehavior's `music`): the mission's song, the places that change its theme, the songs
-		auto& music = node.metadata["music"];
+		auto& music = uf::graph::saidOf( graph, node )["music"];
 		music["song"] = missionSong;
 
 		// (an ambient sound's of flag 16: its AmbientHacked, `dark.ambient`)
 		auto& musicMarkersMeta = music["markers"];
 		for ( const auto& other : graph.nodes ) {
-			const auto* dark = other.metadata.contains( "dark" ) ? &other.metadata["dark"] : nullptr;
+			auto& said = uf::graph::saidOf( graph, other );
+			const auto* dark = said.contains( "dark" ) ? &said["dark"] : nullptr;
 			if ( !dark || !ext::json::isObject( *dark ) || !dark->contains( "ambient" ) || !ext::json::isObject( (*dark)["ambient"] ) ) continue;
 			auto soundMeta = (*dark)["ambient"]; // (a copy: what it does not say is read as nothing)
 			int flags = soundMeta["flags"].as<int>(0);
@@ -320,8 +321,8 @@ namespace impl {
 		}
 		// what plays them
 		if ( ext::json::isObject( songMeta ) ) {
-			node.metadata["behaviors"].emplace_back( "AudioEmitterBehavior" );
-			node.metadata["behaviors"].emplace_back( "SongBehavior" );
+			uf::graph::saidOf( graph, node )["behaviors"].emplace_back( "AudioEmitterBehavior" );
+			uf::graph::saidOf( graph, node )["behaviors"].emplace_back( "SongBehavior" );
 		}
 	}
 	// the mission's schemas as its graph's (pod::Graph::Made::schemas, what uf::sound's `schema:` and `tags:` find): a schema's volume (millibels) a factor,

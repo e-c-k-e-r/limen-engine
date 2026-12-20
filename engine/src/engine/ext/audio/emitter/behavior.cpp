@@ -22,15 +22,16 @@ namespace {
 	// (hooks are told apart by their payload's size: an Emit is neither JSON nor a waveform)
 	static_assert( sizeof( ext::AudioEmitterBehavior::Emit ) != sizeof( ext::json::Value ) && sizeof( ext::AudioEmitterBehavior::Emit ) != sizeof( pod::PCM ) );
 
-	// a sound by its file played as it is said; what it does not say, its emitter's own `audio` says
+	// play an emit; what it doesn't say comes from the emitter's `audio`
 	void emitted( ext::AudioEmitterBehavior::Metadata& metadata, uf::SoundEmitter& emitter, ext::AudioEmitterBehavior::Emit emit ) {
-		using uf::property::unsaid;
+		using uf::property::isUnset;
+		using uf::property::Toggle;
 		const auto& audio = metadata.audio;
-		const auto number = []( float& into, const ext::json::Value& from ) { if ( unsaid( into ) && from.is<double>() ) into = from.as<float>(); };
-		const auto toggle = []( int8_t& into, const ext::json::Value& from ) { if ( into < 0 && from.is<bool>() ) into = from.as<bool>(); };
-		if ( unsaid( emit.volume.value ) && emit.volume.mix.empty() ) uf::property::codecOf<ext::AudioEmitterBehavior::Volume>().read( &emit.volume, audio.volume );
+		const auto number = []( float& into, float from ) { if ( isUnset( into ) ) into = from; };
+		const auto toggle = []( int8_t& into, Toggle from ) { if ( into < 0 && from != Toggle::AUTO ) into = from == Toggle::ON; };
+		if ( isUnset( emit.volume.value ) && emit.volume.mix.empty() ) emit.volume = audio.volume;
 		number( emit.pitch, audio.pitch );
-		if ( unsaid( emit.gain ) ) emit.gain = audio.gain;
+		if ( isUnset( emit.gain ) ) emit.gain = audio.gain;
 		number( emit.rolloffFactor, audio.rolloffFactor );
 		number( emit.maxDistance, audio.maxDistance );
 		number( emit.referenceDistance, audio.referenceDistance );
@@ -51,16 +52,16 @@ namespace {
 		pod::AudioClip* clip = &uf::asset::get<pod::AudioClip>( filename );
 		pod::AudioSource& source = emitter.emit( filename, clip, emit.unique > 0 );
 
-		if ( !unsaid( emit.pitch ) ) uf::audio::pitch( source, emit.pitch );
-		if ( !unsaid( emit.rolloffFactor ) ) uf::audio::rolloff( source, emit.rolloffFactor );
-		if ( !unsaid( emit.maxDistance ) ) uf::audio::maxDistance( source, emit.maxDistance );
-		if ( !unsaid( emit.referenceDistance ) ) uf::audio::referenceDistance( source, emit.referenceDistance );
+		if ( !isUnset( emit.pitch ) ) uf::audio::pitch( source, emit.pitch );
+		if ( !isUnset( emit.rolloffFactor ) ) uf::audio::rolloff( source, emit.rolloffFactor );
+		if ( !isUnset( emit.maxDistance ) ) uf::audio::maxDistance( source, emit.maxDistance );
+		if ( !isUnset( emit.referenceDistance ) ) uf::audio::referenceDistance( source, emit.referenceDistance );
 		if ( emit.spatial >= 0 ) uf::audio::spatial( source, emit.spatial > 0 );
 		if ( emit.loop >= 0 ) uf::audio::loop( source, emit.loop > 0 ); // explicitly set it
 		else if ( emit.wantsLoop >= 0 ) uf::audio::loop( source, emit.wantsLoop > 0 && clip && clip->info.loop.has ); // requests looping, but only if the audio file has it (for Valve-sourced WAVs)
 
 		float volume = 1.0f;
-		if ( !unsaid( emit.volume.value ) ) volume = emit.volume.value;
+		if ( !isUnset( emit.volume.value ) ) volume = emit.volume.value;
 		else if ( !emit.volume.mix.empty() ) {
 			const auto& key = emit.volume.mix;
 		#if UF_AUDIO_MAPPED_VOLUMES
@@ -71,7 +72,7 @@ namespace {
 			else if ( key == "voice" ) volume = uf::audio::volumes::voice;
 		#endif
 		}
-		uf::audio::gain( source, volume * ( unsaid( emit.gain ) ? 1.0f : emit.gain ) );
+		uf::audio::gain( source, volume * ( isUnset( emit.gain ) ? 1.0f : emit.gain ) );
 		uf::audio::play( source );
 	}
 }
@@ -100,7 +101,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 		if ( emitter.has( "pcm" ) ) { auto& last = emitter.get( "pcm" ); uf::audio::stop( last ); last.alSource.set( AL_BUFFER, (ALint) 0 ); }
 		if ( !uf::audio::load( spoken.clip, waveform ) ) return;
 		pod::AudioSource& source = emitter.emit( "pcm", &spoken.clip, true );
-		uf::audio::spatial( source, metadata.audio.spatial.as<bool>( true ) );
+		uf::audio::spatial( source, metadata.audio.spatial != uf::property::Toggle::OFF );
 	#if UF_AUDIO_MAPPED_VOLUMES
 		const float volume = uf::audio::volumes.count( "voice" ) > 0 ? uf::audio::volumes.at( "voice" ) : 1.0f;
 	#else
