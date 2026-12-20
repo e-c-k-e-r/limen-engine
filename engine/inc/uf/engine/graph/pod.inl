@@ -89,11 +89,6 @@ namespace pod {
 		bool despawned = false; // (taken out of the scene: uf::graph::despawn)
 		bool gone = false; // (taken out by the game: killed, broken; not made again as its region comes back, and saved so)
 
-		// a skin's joint and its entity agree: the entity is given where the bone is each update, and one moved by someone else since (the editor, a script) holds the bone there, over the animation and the rig, until let go
-		pod::Transform<> given;
-		pod::Transform<> held;
-		bool giving = false;
-		bool holding = false;
 		// its body is of its mesh (or of its collision model), as its entity was made, or made again: its mesh is kept in memory for it
 		bool meshBody = false;
 	};

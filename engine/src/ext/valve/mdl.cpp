@@ -5,6 +5,7 @@
 #include <uf/ext/valve/vtf.h>
 #include <uf/ext/valve/vpk.h>
 #include <uf/ext/valve/common.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/ext/valve/keyvalues.h>
 #include <uf/utils/memory/memcpy.h>
@@ -1244,7 +1245,9 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 	{
 		const bool all = asked.animations;
 		uf::stl::vector<uf::stl::string> wanted = asked.sequences;
-		if ( !graph.settings.ragdoll.animation.empty() ) wanted.emplace_back( graph.settings.ragdoll.animation );
+		uf::Animator::Rigging rigging; // (what its entity says of its ragdoll: the clip it starts in is read too)
+		uf::description::load( uf::graph::layersOf( graph ), uf::Animator::Rigging::properties(), &rigging );
+		if ( !rigging.ragdoll.animation.empty() ) wanted.emplace_back( rigging.ragdoll.animation );
 		if ( all || !wanted.empty() ) {
 			uf::stl::vector<impl::MdlAnimation> animations;
 			impl::readAnimations( filename, bones, scale, all, wanted, animations );

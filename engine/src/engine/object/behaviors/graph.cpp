@@ -1,5 +1,6 @@
 #include <uf/engine/object/behaviors/graph.h>
 #include <uf/engine/description/description.h>
+#include <uf/engine/animation/animator.h>
 
 #include <uf/engine/asset/asset.h>
 #include <uf/engine/scene/scene.h>
@@ -38,7 +39,7 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 		if ( !this->hasComponent<pod::Graph>() ) return;
 		auto& graph = this->getComponent<pod::Graph>();
 
-		graph.settings.animations.loop = payload.loop;
+		if ( auto* animator = uf::animator::of( graph ) ) animator->loop = payload.loop;
 		uf::graph::animate( graph, payload.name, payload.speed );
 	});
 
@@ -188,14 +189,13 @@ namespace {
 		auto& settings = graph.settings;
 		const auto changes = property.changes;
 		if ( changes & Settings::BAKE ) settings.baking.active = settings.baking.enabled; // (said now: whatever its lightmaps made it)
-		if ( changes & Settings::RIG ) graph.rig.stale = true;
 		if ( changes & ( Settings::REDRAW | Settings::BAKE ) ) uf::graph::redraw( graph );
 		const auto& configured = settings.animations.configured;
 		if ( ( changes & ( Settings::SKIN | Settings::ANIMATE ) ) && uf::graph::skinned( graph ) && !configured.animation.empty() ) {
 			uf::graph::animate( graph, configured.animation, configured.speed );
-			settings.animations.speed = configured.speed; // the playing one isn't restarted, only its speed changes
+			if ( auto* animator = uf::animator::of( graph ) ) animator->speed = configured.speed; // the playing one isn't restarted, only its speed changes
 		}
-		if ( changes & ( Settings::WAKE | Settings::RIG | Settings::ANIMATE ) ) self.wake();
+		if ( changes & ( Settings::WAKE | Settings::ANIMATE ) ) self.wake();
 	}
 	// (a graph's description, made of its model too: not what a record of its entity keeps)
 	uf::property::Binding unrecorded( uf::property::Binding binding ) { binding.recorded = false; return binding; }

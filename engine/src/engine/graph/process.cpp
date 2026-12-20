@@ -3,6 +3,7 @@
 #include <uf/engine/scene/settings.h>
 #include <uf/engine/io/io.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/gi/static.h>
 #include <uf/utils/math/physics.h>
@@ -344,6 +345,9 @@ void uf::graph::process( pod::Graph& graph ) {
 	#endif
 	}
 	
+	// its skeleton (before the nodes: a spawn may hold a joint)
+	if ( uf::graph::skinned( graph ) || !graph.skins.empty() || !graph.animations.empty() ) uf::animator::build( graph ); // (skinned: a rig with no skin too, VRM spring bones)
+
 	// process nodes
 	UF_DEBUG_TIMER_MULTITRACE("Processing nodes");
 	for ( auto index : graph.root.children ) {
@@ -645,7 +649,7 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 				} else transform = uf::transform::reference( transform, under->transform, reorient );
 			}
 		}
-		if ( held ) { node.held = transform; node.holding = true; }
+		if ( held ) if ( auto* joint = uf::animator::jointOf( uf::animator::of( graph ), index ) ) { joint->held = transform; joint->holding = true; }
 	}
 
 	// temporarily disable models for non-worldspawn

@@ -45,10 +45,6 @@ namespace pod {
 		std::shared_ptr<Import> import;
 		// what the editor says of its nodes over what it is said to be, by their IDs (uf::graph::deltasOf: nearest)
 		uf::stl::unordered_map<uf::stl::string, std::shared_ptr<const uf::description::Description>> deltas;
-		struct Flags {
-			bool ragdolled = false;
-		} flags;
-
 		pod::Node root;
 		uf::stl::vector<pod::Node> nodes; //
 		uf::stl::unordered_map<uint64_t, int32_t> nodeIds; // node index by description ID key (filled by uf::graph::describe)
@@ -71,9 +67,7 @@ namespace pod {
 		// Animations
 		uf::stl::vector<uf::stl::string> skins;
 		uf::stl::vector<uf::stl::string> animations;
-		// Animation queue
-		uf::stl::queue<uf::stl::string> sequence;
-		// animations beside the queue, each its own on the nodes of one skin
+		// clips its importer plays on one skin each (Dark's creatures; playing: uf::Animator's players)
 		struct Player {
 			uf::stl::string name;
 			int32_t skin = -1;
@@ -81,9 +75,6 @@ namespace pod {
 			bool loop = true;
 		};
 		uf::stl::vector<Player> players;
-
-		// ik chains and spring bones after the animation, made from the metadata
-		pod::Rig rig;
 
 		// what it is said to be (its description's keys, its entity's `graph.*`: uf::property), and what is made of that while it runs (not written back)
 		struct UF_API Settings {
@@ -95,7 +86,6 @@ namespace pod {
 				bool skinned = false;
 				bool separate = false; // each of its meshes drawn alone, not instanced
 				bool render = true; // its meshes are drawn (an icon's are not)
-				bool sharedSkins = false; // its skinned meshes draw from one skin's joints (each node's entity is not its drawable's)
 				uf::renderer::TextureFilter filter = uf::renderer::TextureFilter::LINEAR; // an image's that its `images` does not say
 				bool strips = true; // a saved graph's meshes read as strips where the renderer draws them
 				bool minified = true; // a saved graph's meshes read minified where the renderer draws them
@@ -143,30 +133,8 @@ namespace pod {
 			uf::stl::string player = ""; // the player's file it puts at its info_player_start when the scene has none (none: the scene's player.json, else the stock one)
 			bool ownStorage = false; // `storage.own`: its storage is its own, not handed to its scene's (an icon's, an export's)
 
-			// its rig (the stage after the animation: uf::graph::solveRig), its ragdoll, as its importer made them or its entity says them
-			uf::stl::vector<pod::rig::Chain> ik;
-			uf::stl::vector<pod::rig::Spring> springs;
-			uf::stl::vector<pod::rig::Group> springChains;
-			uf::stl::vector<pod::rig::Collider> colliders;
-			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::rig::Rule>> rules;
-			pod::rig::Ground ground;
-			pod::rig::Ragdoll ragdoll;
-			struct { bool ragdoll = false; } physics; // its skinned, meshed nodes' bodies: a ragdoll
-
 			struct {
-				struct { uf::stl::string animation = ""; float speed = 1.0f; } configured; // what it plays as it is loaded (`animations.*`)
-
-				bool loop = true;
-				float speed = 1;
-				float time = 0;
-				uf::stl::string timed;
-				struct {
-					float a = -std::numeric_limits<float>::max();
-					float speed = 1 / 0.125f;
-					uf::stl::unordered_map<int32_t, std::pair<pod::Transform<>, pod::Transform<>>> map;
-				} override;
-
-				uf::stl::string target = "";
+				struct { uf::stl::string animation = ""; float speed = 1.0f; } configured; // what it plays as it is loaded (`animations.*`; playing: uf::Animator)
 			} animations;
 
 			struct {
@@ -205,7 +173,7 @@ namespace pod {
 			bool minified = false; // a saved graph's meshes read minified (the renderer's caps().minified when it was read)
 
 			// what a change of a property makes again (uf::property)
-			enum Changes : uint32_t { REDRAW = 1, SKIN = 2, RIG = 4, ANIMATE = 8, WAKE = 16, BAKE = 32 };
+			enum Changes : uint32_t { REDRAW = 1, SKIN = 2, ANIMATE = 8, WAKE = 16, BAKE = 32 }; // (a rig's: uf::Animator::Rigging's binding)
 			static const uf::property::Table& properties(); // (by its description's keys: `renderer.skinned`)
 		} settings;
 
@@ -377,8 +345,8 @@ namespace uf {
 		int32_t UF_API nodeIn( const pod::Graph&, const uf::Object& entity );
 		// a joint held where its entity was put goes back to the animation
 		bool UF_API letGo( uf::Object& entity );
-
-		const pod::Graph::Flags& UF_API flags( pod::Graph& );
+		// whether a joint's entity holds its bone where it was put
+		bool UF_API holding( uf::Object& entity );
 		inline bool skinned( const pod::Graph& graph ) { return graph.settings.renderer.skinned; }
 		// what it is said to be, farthest first (what its import made, then its entity's layers: pod::Graph::layers), as one list
 		uf::stl::vector<const uf::description::Description*> UF_API layersOf( const pod::Graph& );
@@ -421,9 +389,6 @@ namespace uf {
 		void UF_API describeKeys( pod::Graph&, int32_t node, ext::json::Value keys );
 		// a map's world (its importer's worldspawn): a body of its mesh that does not move (its regions are the map's own: a BSP's clusters, Dark's rooms)
 		void UF_API describeWorld( pod::Graph&, pod::Node& );
-
-		pod::Matrix4f UF_API local( pod::Graph&, int32_t );
-		pod::Matrix4f UF_API matrix( pod::Graph&, int32_t );
 
 		pod::Graph::Storage& UF_API getStorage( pod::Graph& );
 		pod::Graph::Storage& UF_API getStorage( uf::Object& );
@@ -471,7 +436,6 @@ namespace uf {
 		// same for a ragdoll: the end of the chain is pulled to a world place softly
 		bool UF_API ragdollPin( pod::Graph&, const uf::stl::string& chain, const pod::Vector3f& world, float frequency = 6.0f, float damping = 1.0f, float maxForce = std::numeric_limits<float>::max() );
 		bool UF_API ragdollRelease( pod::Graph&, const uf::stl::string& chain = "" );
-		void UF_API updateAnimation( pod::Graph&, pod::Node& );
 		// light style level: 1 as baked, 0 off, atlases remade next tick
 		void UF_API setLightLevel( pod::Graph::Storage&, int32_t id, float level );
 		void UF_API setLightLevel( int32_t id, float level ); // the current scene's

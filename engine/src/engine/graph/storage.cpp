@@ -255,10 +255,6 @@ void uf::graph::destroy( pod::Graph::Storage& storage, bool soft ) {
 	uf::renderer::states::rebuild = true;
 }
 
-const pod::Graph::Flags& uf::graph::flags( pod::Graph& graph ) {
-	return graph.flags;
-}
-
 uf::stl::string uf::graph::getMaterialName( pod::Graph& graph, size_t materialID ) {
 	auto& storage = uf::graph::getStorage( graph );
 	if ( !(0 <= materialID && materialID < storage.materials.keys.size() ) ) return "";

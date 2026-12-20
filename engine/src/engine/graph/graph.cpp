@@ -1,6 +1,7 @@
 // graph entry points of the frame: initialize, tick, render
 
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/gi/static.h>
@@ -73,7 +74,7 @@ void uf::graph::initialize( pod::Graph& graph ) {
 	}
 
 	// its skinned, meshed nodes' bodies: a ragdoll, where it says so
-	if ( graph.settings.physics.ragdoll ) for ( auto& node : graph.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( graph, node );
+	if ( auto* animator = uf::animator::of( graph ); animator && animator->rigging.physics.ragdoll ) for ( auto& node : graph.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( graph, node );
 
 	scene.invalidateGraph();
 }

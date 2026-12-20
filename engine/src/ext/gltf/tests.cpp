@@ -3,6 +3,7 @@
 #include <uf/config.h>
 #if UF_USE_GLTF
 #include <uf/ext/gltf/gltf.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/utils/tests/tests.h>
 #include <fstream>
 
@@ -10,6 +11,7 @@ namespace {
 	struct Vrm {
 		uf::stl::string path;
 		pod::Graph graph;
+		uf::Object root; // (its rig: its root's Animator's, as process gives it)
 		Vrm( const char* extensions, int hairs = 2 ) {
 			path = FMT_FORMAT( "/tmp/uf_vrm_test_{}.gltf", (int) ( (size_t) this & 0xFFFFFF ) );
 			uf::stl::string nodes = R"({"name":"head","children":[1]})";
@@ -19,8 +21,12 @@ namespace {
 			said["graph"]["exporter"]["enabled"] = false;
 			graph.layers = { uf::description::fromKeys( said ) };
 			ext::gltf::load( graph, path );
+			graph.root.entity = &root;
+			uf::animator::build( graph );
 		}
-		~Vrm() { std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
+		~Vrm() { graph.root.entity = NULL; std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
+		uf::Animator& animator() { return *uf::animator::of( graph ); }
+		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( graph, &animator(), node ); }
 	};
 }
 
@@ -28,8 +34,8 @@ TEST(Vrm_ASpringBoneGroupOfVersionZeroIsAChainOfBonesWithTheCollidersOfItsGroups
 	Vrm model( R"({"VRM":{"secondaryAnimation":{
 		"boneGroups":[{"stiffiness":0.5,"gravityPower":0.3,"gravityDir":{"x":0,"y":-1,"z":0.5},"dragForce":0.35,"hitRadius":0.02,"bones":[1],"colliderGroups":[0]}],
 		"colliderGroups":[{"node":0,"colliders":[{"offset":{"x":0.1,"y":0.2,"z":0.3},"radius":0.08}]}]}}})" );
-	const auto& chains = model.graph.settings.springChains;
-	const auto& colliders = model.graph.settings.colliders;
+	const auto& chains = model.animator().rigging.springChains;
+	const auto& colliders = model.animator().rigging.colliders;
 	EXPECT_TRUE( chains.size() == 1 );
 	EXPECT_TRUE( colliders.size() == 1 );
 	if ( chains.size() != 1 || colliders.size() != 1 ) return;
@@ -52,8 +58,8 @@ TEST(Vrm_ASpringBoneOfVersionOneHasItsJointsOwnNumbersAndItsColliderGroups, {
 		"colliders":[{"node":0,"shape":{"sphere":{"offset":[0.0,0.1,0.0],"radius":0.09}}},{"node":0,"shape":{"capsule":{"offset":[0,0,0],"radius":0.05,"tail":[0,-0.2,0]}}}],
 		"colliderGroups":[{"name":"body","colliders":[1]}],
 		"springs":[{"name":"hair","joints":[{"node":1,"hitRadius":0.01,"stiffness":0.8,"gravityPower":0.2,"gravityDir":[0,-1,0],"dragForce":0.3},{"node":2,"hitRadius":0.02,"stiffness":0.4,"dragForce":0.6},{"node":3}],"colliderGroups":[0]}]}})", 3 );
-	const auto& chains = model.graph.settings.springChains;
-	const auto& colliders = model.graph.settings.colliders;
+	const auto& chains = model.animator().rigging.springChains;
+	const auto& colliders = model.animator().rigging.colliders;
 	EXPECT_TRUE( chains.size() == 1 && colliders.size() == 2 );
 	if ( chains.size() != 1 || colliders.size() != 2 ) return;
 	EXPECT_TRUE( chains[0].name == "hair" );
@@ -73,16 +79,17 @@ TEST(Vrm_AModelsSpringBonesRunOnItsNodesAndHangFromTheirHead, {
 	Vrm model( R"({"VRM":{"secondaryAnimation":{"boneGroups":[{"stiffiness":0.2,"gravityPower":1.0,"gravityDir":{"x":0,"y":-1,"z":0},"dragForce":0.4,"hitRadius":0.0,"bones":[1],"colliderGroups":[]}],"colliderGroups":[]}}})" );
 	auto& graph = model.graph;
 	graph.settings.renderer.skinned = true;
-	graph.rig.stale = true;
+	auto& rig = model.animator().rig;
+	rig.stale = true;
 	// hair already hangs down, gravity and stiffness hold it: it does not move
 	for ( int i = 0; i < 120; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
-	EXPECT_NEAR( uf::vector::norm( graph.nodes[1].transform.orientation - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.0f, 1.0e-3f );
+	EXPECT_NEAR( uf::vector::norm( model.pose( 1 ).orientation - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.0f, 1.0e-3f );
 	// head is turned about forward, hair swings and gravity brings it back down
-	graph.nodes[0].transform.orientation = uf::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, 1.0f );
+	model.pose( 0 ).orientation = uf::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, 1.0f );
 	for ( int i = 0; i < 6; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
-	auto after = graph.nodes[1].transform.orientation;
+	auto after = model.pose( 1 ).orientation;
 	EXPECT_GT( uf::vector::norm( after - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.01f );
-	EXPECT_TRUE( graph.rig.groups.size() == 1 && graph.rig.groups[0].bones.size() == 2 );
+	EXPECT_TRUE( rig.groups.size() == 1 && rig.groups[0].bones.size() == 2 );
 })
 namespace {
 	// a model of one node, with the materials that are given (glTF's JSON of them)

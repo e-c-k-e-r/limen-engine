@@ -2,6 +2,7 @@
 #if UF_USE_VALVE
 #include <uf/ext/valve/mdl.h>
 #include <uf/ext/valve/common.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/ext/valve/keyvalues.h>
 #include <uf/ext/valve/vtf.h>
@@ -17,6 +18,7 @@ namespace {
 
 	struct Model {
 		pod::Graph graph;
+		uf::Object root; // (its skeleton's: uf::Animator, as process gives it)
 		Model( const char* animation = NULL, const uf::stl::string& path = citizen ) {
 			ext::json::Value said;
 			said["graph"]["storage"]["own"] = true; // (not the scene's: what a run leaves there is found by the next)
@@ -24,11 +26,27 @@ namespace {
 			said["graph"]["exporter"]["enabled"] = false;
 			graph.layers = { uf::description::fromKeys( said ) };
 			ext::valve::readMdl( graph, path );
+			graph.root.entity = &root;
+			uf::animator::build( graph );
 		}
-		~Model() { if ( graph.storage ) delete graph.storage; }
+		~Model() { graph.root.entity = NULL; if ( graph.storage ) delete graph.storage; }
+		uf::Animator& animator() { return *uf::animator::of( graph ); }
+		// a bone's place as posed (graph space)
+		pod::Vector3f where( const char* name ) {
+			for ( int32_t i = 0; i < (int32_t) graph.nodes.size(); ++i ) if ( graph.nodes[i].name == name ) return uf::matrix::multiply<float>( uf::animator::world( graph, uf::animator::of( graph ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
+			return pod::Vector3f{ NAN, NAN, NAN };
+		}
 		pod::Graph::Storage& storage() { return uf::graph::getStorage( graph ); }
 		// what its importer said of its rig and its ragdoll, as its settings say them
-		ext::json::Value settings() const { ext::json::Value said; uf::property::save( pod::Graph::Settings::properties(), &graph.settings, said, true ); return said; }
+		ext::json::Value settings() {
+			ext::json::Value said;
+			uf::property::save( pod::Graph::Settings::properties(), &graph.settings, said, true );
+			// (its rig's: its Animator's, by the same names)
+			ext::json::Value rig;
+			uf::property::save( uf::Animator::Rigging::properties(), &animator().rigging, rig, true );
+			ext::json::forEach( rig["graph"], [&]( const uf::stl::string& key, const ext::json::Value& value ) { said[key] = value; } );
+			return said;
+		}
 	};
 }
 
@@ -467,11 +485,11 @@ TEST(Mdl_ALegIsSolvedToATargetWithItsKneeForward, {
 	Model model( "idle_subtle" );
 	auto& graph = model.graph;
 	graph.settings.renderer.skinned = true;
-	graph.rig.stale = true;
+	model.animator().rig.stale = true;
 	uf::graph::animate( graph, "idle_subtle" );
 	for ( int i = 0; i < 12; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
-		for ( auto& node : graph.nodes ) if ( node.name == name ) return uf::transform::flatten( node.transform ).position;
+		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	const auto hip = where( "ValveBiped.Bip01_R_Thigh" ), foot = where( "ValveBiped.Bip01_R_Foot" );
@@ -494,9 +512,9 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	Model model( "idle_subtle" );
 	auto& graph = model.graph;
 	graph.settings.renderer.skinned = true;
-	graph.settings.ground.feet = { "rfoot", "lfoot" };
-	graph.settings.ground.rate = 1000.0f;
-	graph.rig.stale = true;
+	model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
+	model.animator().rigging.ground.rate = 1000.0f;
+	model.animator().rig.stale = true;
 
 	pod::World world;
 	uf::Object floorObject, stepObject;
@@ -507,22 +525,22 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	uf::physics::initialize( step, pod::OBB{ .center = {}, .extent = { 2.5f, 0.125f, 5 } } );
 	step.transform->position = { 2.5f, 0.125f, 0 };
 	uf::physics::substep( world, 1.0f / 60.0f, 1 );
-	graph.rig.ground.world = &world;
+	model.animator().rig.ground.world = &world;
 
 	uf::graph::animate( graph, "idle_subtle" );
 	for ( int i = 0; i < 30; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
-		for ( auto& node : graph.nodes ) if ( node.name == name ) return uf::transform::flatten( node.transform ).position;
+		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	const auto right = where( "ValveBiped.Bip01_R_Foot" ), left = where( "ValveBiped.Bip01_L_Foot" );
 	EXPECT_NEAR( right.y - left.y, 0.25f, 0.02f ); // one on the step and one on the floor
 	EXPECT_NEAR( left.y, 0.1087f, 0.03f );
-	EXPECT_GT( graph.rig.chains.size(), (size_t) 0 );
+	EXPECT_GT( model.animator().rig.chains.size(), (size_t) 0 );
 
 	uf::physics::destroy( stepObject );
 	uf::physics::destroy( floorObject );
-	graph.rig.ground.world = NULL;
+	model.animator().rig.ground.world = NULL;
 })
 
 TEST(Mdl_AWalkingAnimationSaysWhenEachFootIsDown, {
@@ -550,29 +568,30 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		Model model( "walk_all" );
 		auto& graph = model.graph;
 		graph.settings.renderer.skinned = true;
-		graph.settings.ground.feet = { "rfoot", "lfoot" };
-		graph.settings.ground.lock = lock;
-		graph.rig.stale = true;
+		model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
+		model.animator().rigging.ground.lock = lock;
+		model.animator().rig.stale = true;
 		pod::World world;
-		uf::Object floorObject, entity;
+		uf::Object floorObject;
+		auto& entity = model.root; // (the model's root entity: what walks)
 		auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
 		uf::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
 		floor.transform->position = { 0, -0.5f, 0 };
 		uf::physics::substep( world, 1.0f / 60.0f, 1 );
-		graph.rig.ground.world = &world;
-		graph.root.entity = &entity;
+		model.animator().rig.ground.world = &world;
 		auto& transform = entity.getComponent<pod::Transform<>>();
 		uf::graph::animate( graph, "walk_all" );
-		auto& animation = model.storage().animations[graph.sequence.front()];
+		auto* animator = uf::animator::of( graph );
+		auto& animation = model.storage().animations[animator->sequence.front()];
 		auto where = [&]( const char* name ) {
-			for ( auto& node : graph.nodes ) if ( node.name == name ) return uf::transform::flatten( node.transform ).position;
+			return model.where( name );
 			return pod::Vector3f{ NAN, NAN, NAN };
 		};
 		float worst = 0.0f, first = NAN;
 		for ( int frame = 0; frame < 120; ++frame ) {
 			transform.position.z += 0.3f / 60.0f; // the entity: 0.3 m a second
 			uf::graph::updateAnimation( graph, 1.0f / 60.0f );
-			const float phase = animation.cur / animation.end;
+			const float phase = animator->time / animation.end;
 			if ( phase < 0.5f ) first = NAN; // a step of its own in each cycle
 			if ( frame > 20 && phase > 0.74f && phase < 0.97f ) {
 				const float z = transform.position.z + where( "ValveBiped.Bip01_R_Foot" ).z;
@@ -580,8 +599,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 				worst = std::max( worst, std::fabs( z - first ) );
 			}
 		}
-		graph.root.entity = NULL;
-		graph.rig.ground.world = NULL;
+		model.animator().rig.ground.world = NULL;
 		uf::physics::destroy( floorObject );
 		return worst;
 	};
@@ -614,10 +632,10 @@ TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 	Model model( "walk_all" );
 	auto& graph = model.graph;
 	graph.settings.renderer.skinned = true;
-	graph.rig.stale = true;
+	model.animator().rig.stale = true;
 	uf::graph::animate( graph, "walk_all" );
 	auto where = [&]( const char* name ) {
-		for ( auto& node : graph.nodes ) if ( node.name == name ) return uf::transform::flatten( node.transform ).position;
+		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	uf::stl::vector<pod::Vector3f> foot; uf::stl::vector<float> pelvis;

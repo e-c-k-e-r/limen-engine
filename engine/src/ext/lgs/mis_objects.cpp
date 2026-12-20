@@ -327,7 +327,7 @@ namespace impl {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, graph.nodes[nodeID].name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
-					uf::graph::builderOf( graph ).set( "graph.renderer.skinned", true ).set( "graph.renderer.shared skins", true );
+					uf::graph::builderOf( graph ).set( "graph.renderer.skinned", true );
 				} else {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, graph.nodes[nodeID].name );
 				}

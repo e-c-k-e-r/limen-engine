@@ -4,6 +4,7 @@
 #include <uf/utils/renderer/backend.h>
 #include <uf/engine/gi/static.h>
 #include <uf/engine/nav/nav.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/graph/visibility.h>
 #include <uf/engine/graph/residency.h>
 #include <uf/utils/math/physics/impl.h>
@@ -38,7 +39,6 @@ TEST(GraphSettings_AreReadFromItsDescriptionAndWhatItDoesNotSayIsTheTemplates, {
 	EXPECT_TRUE( graph.settings.lights.lightmap == uf::property::Toggle::AUTO );
 	graph.layers = { ::graphSaid( R"({ "renderer": { "skinned": true, "cull mode": "FRONT", "front face": "ccw" }, "debug": { "draw": { "armature": true } },
 		"shaders": { "depth": { "fragmment": "/old/depth.spv" } }, "lights": { "lightmap": false }, "stream": { "enabled": true, "radius": 0 }, "animations": { "animation": "walk" } })" ) };
-	graph.rig.stale = false;
 	uf::graph::loadSettings( graph );
 	EXPECT_TRUE( uf::graph::skinned( graph ) );
 	EXPECT_TRUE( graph.settings.debug.drawArmature );
@@ -48,7 +48,6 @@ TEST(GraphSettings_AreReadFromItsDescriptionAndWhatItDoesNotSayIsTheTemplates, {
 	EXPECT_TRUE( graph.settings.lights.lightmap == uf::property::Toggle::OFF );
 	EXPECT_TRUE( graph.settings.stream.configured.enabled == uf::property::Toggle::ON );
 	EXPECT_EQ( graph.settings.animations.configured.animation, uf::stl::string( "walk" ) );
-	EXPECT_TRUE( graph.rig.stale );
 	// read again: what it does not say now is its default again
 	graph.layers = { ::graphSaid( R"({ "renderer": { "separate": true } })" ) };
 	uf::graph::loadSettings( graph );
@@ -88,14 +87,18 @@ TEST(GraphSettings_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange
 	graph.layers = uf::description::originOf( o )->shared();
 	graph.imported = ::graphSaid( R"({ "renderer": { "cull mode": "front" }, "ik": [ { "name": "arm", "joints": [ "a", "b" ] } ] })" ); // (its importer's ik)
 	uf::graph::loadSettings( graph );
-	graph.rig.stale = false;
+	uf::Object root; // (its rig: its root's Animator's, set through it too)
+	graph.root.entity = &root;
+	auto& animator = *uf::animator::build( graph );
+	EXPECT_EQ( animator.rigging.ik.size(), (size_t) 1 ); // (its importer's)
+	animator.rig.stale = false;
 	EXPECT_EQ( uf::property::set( o, "graph.debug.draw.armature", ext::json::Value( true ) ), uf::stl::string( "" ) );
 	EXPECT_TRUE( graph.settings.debug.drawArmature );
 	EXPECT_EQ( uf::property::get( o, "graph.renderer.cull mode" ).as<uf::stl::string>( "" ), uf::stl::string( "front" ) );
 	EXPECT_EQ( uf::property::set( o, "graph.animations.speed", ext::json::Value( 2.0 ) ), uf::stl::string( "" ) );
 	EXPECT_NEAR( graph.settings.animations.configured.speed, 2.0f, 1.0e-6f );
 	EXPECT_EQ( uf::property::set( o, "graph.ik", ext::json::Value() ), uf::stl::string( "" ) ); // (its default: none)
-	EXPECT_TRUE( graph.rig.stale );
+	EXPECT_TRUE( animator.rig.stale );
 	EXPECT_FALSE( uf::property::set( o, "graph.renderer.cull mode", ext::json::Value( "sideways" ) ).empty() );
 
 	uf::stl::vector<const uf::description::Description*> layers;
@@ -106,6 +109,7 @@ TEST(GraphSettings_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange
 	EXPECT_EQ( uf::description::jsonOf( layers, "graph.renderer.cull mode" ).as<uf::stl::string>( "" ), uf::stl::string( "front" ) );
 	const auto ik = uf::description::jsonOf( layers, "graph.ik" );
 	EXPECT_TRUE( ext::json::isArray( ik ) && ik.empty() ); // (taken off: none, said)
+	graph.root.entity = NULL;
 })
 
 namespace {
@@ -204,11 +208,15 @@ namespace {
 			rest.position = { 0, 1, 0 };
 			skin->inverseBindMatrices[1] = uf::matrix::inverse( uf::transform::model( rest ) );
 		}
+		~Creature() { graph.root.entity = NULL; }
 		// where a point goes through the joint
 		pod::Vector3f through( size_t joint, const pod::Vector3f& point ) {
 			const auto joints = ::jointsOf( holder.storage );
 			return joint < joints.size() ? uf::matrix::multiply<float>( joints[joint], point, 1.0f ) : pod::Vector3f{ 1.0e9f, 1.0e9f, 1.0e9f };
 		}
+		// its skeleton, as process gives it (a root entity's Animator): what plays clips
+		uf::Object root;
+		uf::Animator& animator() { graph.root.entity = &root; return *uf::animator::build( graph ); }
 	};
 }
 
@@ -253,10 +261,10 @@ TEST(GraphAnimation_GraphsThatPlayTheSameAnimationEachGoThroughItAtItsOwnTimeAnd
 	sampler.outputs = { pod::Vector4f{ 0, 0, 0, 1 }, pod::Vector4f{ 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) } };
 	auto& channel = animation.channels.emplace_back();
 	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
-	for ( auto* graph : { &a.graph, &b.graph } ) { graph->animations.emplace_back( "clip" ); graph->sequence.emplace( "clip" ); graph->settings.animations.loop = true; }
+	for ( auto* creature : { &a, &b } ) { creature->graph.animations.emplace_back( "clip" ); creature->animator().sequence.emplace( "clip" ); }
 	for ( int i = 0; i < 15; ++i ) { uf::graph::updateAnimation( a.graph, 1.0f / 60.0f ); uf::graph::updateAnimation( b.graph, 1.0f / 60.0f ); }
-	EXPECT_NEAR( a.graph.settings.animations.time, 0.25f, 1.0e-4f );
-	EXPECT_NEAR( b.graph.settings.animations.time, 0.25f, 1.0e-4f );
+	EXPECT_NEAR( uf::animator::of( a.graph )->time, 0.25f, 1.0e-4f );
+	EXPECT_NEAR( uf::animator::of( b.graph )->time, 0.25f, 1.0e-4f );
 })
 
 TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {
@@ -272,23 +280,25 @@ TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {
 	auto& channel = animation.channels.emplace_back();
 	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
 	c.graph.animations.emplace_back( "clip" );
-	auto& player = c.graph.players.emplace_back();
-	player.name = "clip"; player.skin = 0; player.loop = true;
+	auto& said = c.graph.players.emplace_back();
+	said.name = "clip"; said.skin = 0; said.loop = true;
+	auto& animator = c.animator();
+	const auto turned = [&]() { return uf::animator::pose( c.graph, &animator, 2 ).orientation.z; };
 
 	// half way: an eighth of a turn, and the joints follow it
 	uf::graph::updateAnimation( c.graph, 0.5f );
-	EXPECT_NEAR( c.graph.nodes[2].transform.orientation.z, std::sin( 0.125f * 3.14159265f ), 1.0e-3f ); // a turn of 45 degrees: sin of half of it
+	EXPECT_NEAR( turned(), std::sin( 0.125f * 3.14159265f ), 1.0e-3f ); // a turn of 45 degrees: sin of half of it
 	auto point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, -std::sqrt( 0.5f ), 1.0e-3f ); EXPECT_NEAR( point.y, 1.0f + std::sqrt( 0.5f ), 1.0e-3f );
 
 	// a second and a quarter in: it has started again, a quarter of the way along
 	uf::graph::updateAnimation( c.graph, 0.75f );
-	EXPECT_NEAR( c.graph.nodes[2].transform.orientation.z, std::sin( 0.0625f * 3.14159265f ), 1.0e-3f );
+	EXPECT_NEAR( turned(), std::sin( 0.0625f * 3.14159265f ), 1.0e-3f );
 
 	// one that does not loop stays at its end
-	player.loop = false;
+	animator.players[0].loop = false;
 	uf::graph::updateAnimation( c.graph, 5.0f );
-	EXPECT_NEAR( c.graph.nodes[2].transform.orientation.z, std::sqrt( 0.5f ), 1.0e-3f );
+	EXPECT_NEAR( turned(), std::sqrt( 0.5f ), 1.0e-3f );
 })
 
 TEST(GraphPose_AJointOfADeepChainIsWhereItsParentsPutIt, {
@@ -313,9 +323,12 @@ TEST(GraphPose_AJointOfADeepChainIsWhereItsParentsPutIt, {
 	}
 	graph.nodes[0].transform.position = { 1, 2, 3 };
 	for ( int32_t i = 1; i < count; ++i ) graph.nodes[i].transform.orientation = uf::quaternion::axisAngle( pod::Vector3f{ std::sin( (float) i ), std::cos( (float) i ), 0.5f }, 0.04f * i );
-	graph.sequence.emplace( "none" );
+	uf::Object root;
+	graph.root.entity = &root;
+	uf::animator::build( graph )->sequence.emplace( "none" ); // (a clip playing: posed)
 	holder.storage.animations["none"].end = 1.0f;
 	uf::graph::updateAnimation( graph, 0.0f );
+	graph.root.entity = NULL;
 	const pod::Matrix4f inverseModel = uf::matrix::inverse( uf::transform::model( graph.nodes[0].transform ) );
 	const auto joints = ::jointsOf( holder.storage );
 	EXPECT_EQ( joints.size(), size_t( count - 1 ) );
@@ -463,9 +476,7 @@ TEST(GraphDeltas_ANodeIsMadeWithItsDeltaByItsId, {
 		EXPECT_EQ( said( 0, "physics.type" ).as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 		EXPECT_NEAR( said( 0, "physics.mass" ).as<float>( 0 ), 5.0f, 1.0e-6f ); // (its delta's, over its importer's)
 		EXPECT_NEAR( graph.nodes[0].entity->getComponent<pod::Transform<>>().position.y, 2.0f, 1.0e-6f );
-		EXPECT_TRUE( graph.nodes[0].holding );
 		EXPECT_TRUE( ext::json::isNull( said( 1, "physics.mass" ) ) ); // (none said of it)
-		EXPECT_FALSE( graph.nodes[1].holding );
 	}
 	for ( auto* child : uf::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (uf::Object*) child; }
 })

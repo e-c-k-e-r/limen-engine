@@ -1,14 +1,19 @@
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/utils/math/physics.h>
 #include <uf/utils/math/physics/narrowphase/ray.h>
 
-// the stage after the animation (graph.rig), configured by the importer in the graph's settings (its description's ik, springs, ...) by node name:
+// the stage after the animation (its Animator's rig), as its description says it (`graph.ik`, `graph.springs`, ...: uf::Animator::Rigging) by node name:
 namespace {
 	using Vec = pod::Vector3f;
 	using Quat = pod::Quaternion<>;
 
 
 	inline bool validNode( const pod::Graph& graph, int32_t index ) { return 0 <= index && (size_t) index < graph.nodes.size(); }
+	// a node's pose (its skeleton joint's, else the node's own)
+	pod::Transform<>& poseOf( pod::Graph& graph, int32_t index ) { return uf::animator::pose( graph, uf::animator::of( graph ), index ); }
+	// its rig (its Animator's: what calls this has one)
+	pod::Rig& rigOf( pod::Graph& graph ) { return uf::animator::of( graph )->rig; }
 
 	// where a node is in the world: its graph's entity's transform, then each of its parents' and its own over it (a scale is taken as even: its x)
 	pod::Transform<> armature( pod::Graph& graph ) {
@@ -20,8 +25,9 @@ namespace {
 		size_t depth = 0;
 		for ( int32_t i = index; ::validNode( graph, i ) && depth < 96; i = graph.nodes[i].parent ) path[depth++] = i;
 		pod::Transform<> f = armature( graph );
+		auto* animator = uf::animator::of( graph );
 		while ( depth > 0 ) {
-			pod::Transform<> local = graph.nodes[path[--depth]].transform;
+			pod::Transform<> local = uf::animator::pose( graph, animator, path[--depth] );
 			local.reference = &f;
 			f = uf::transform::flatten( local, 1 );
 		}
@@ -36,10 +42,10 @@ namespace {
 
 	// chains and spring bones from the settings as nodes, existing targets kept (made again when they changed: rig.stale)
 	bool resolve( pod::Graph& graph ) {
-		auto& rig = graph.rig;
+		auto& rig = ::rigOf( graph );
 		if ( !rig.stale ) return false;
 		rig.stale = false;
-		const auto& settings = graph.settings;
+		const auto& settings = uf::animator::of( graph )->rigging;
 		auto old = std::move( rig.chains );
 		rig.chains.clear();
 		rig.springs.clear();
@@ -47,7 +53,7 @@ namespace {
 		bool restored = false;
 		for ( auto& d : rig.driven ) {
 			if ( !d.valid ) continue;
-			auto& transform = graph.nodes[d.node].transform;
+			auto& transform = ::poseOf( graph, d.node );
 			if ( transform.orientation == d.written ) transform.orientation = d.base;
 			if ( transform.position == d.writtenPosition ) transform.position = d.basePosition;
 			restored = true;
@@ -118,7 +124,7 @@ namespace {
 			for ( size_t i = 0; i < chain.joints.size(); ++i ) {
 				auto& node = graph.nodes[chain.joints[i]];
 				auto& limit = chain.limits[i];
-				limit.rest = node.transform.orientation;
+				limit.rest = ::poseOf( graph, chain.joints[i] ).orientation;
 				if ( const auto found = said.limits.find( node.name ); found != said.limits.end() ) {
 					const auto& is = found->second;
 					limit.limited = true;
@@ -185,7 +191,7 @@ namespace {
 				if ( !std::isnan( is.gravityDir.x ) ) bone.link.gravityDirection = is.gravityDir;
 				if ( !std::isnan( is.radius ) ) bone.link.radius = is.radius;
 				// tail: where the first child is, in the bone's axes; with no child, a bit away from the parent
-				auto& transform = graph.nodes[node].transform;
+				auto& transform = ::poseOf( graph, node );
 				Vec toward = {};
 				float distance = 0.0f;
 				int32_t child = !graph.nodes[node].children.empty() ? graph.nodes[node].children[0] : -1;
@@ -194,7 +200,7 @@ namespace {
 					for ( size_t i = 0; i < graph.nodes.size(); ++i ) if ( graph.nodes[i].parent == node ) { child = (int32_t) i; break; }
 				}
 				if ( ::validNode( graph, child ) ) {
-					toward = graph.nodes[child].transform.position;
+					toward = ::poseOf( graph, child ).position;
 					distance = uf::vector::norm( toward );
 				}
 				if ( distance < 1.0e-6f ) {
@@ -249,15 +255,15 @@ namespace {
 
 	// takes a node: what the animation had it at is kept, and it is given what the stage made of it
 	void drive( pod::Graph& graph, size_t index, const Quat& rotation, const Vec* position = NULL ) {
-		auto& d = graph.rig.driven[index];
-		auto& transform = graph.nodes[d.node].transform;
+		auto& d = ::rigOf( graph ).driven[index];
+		auto& transform = ::poseOf( graph, d.node );
 		if ( !d.valid ) { d.base = transform.orientation; d.basePosition = transform.position; }
 		transform.orientation = rotation;
 		if ( position ) transform.position = *position;
 		d.written = transform.orientation;
 		d.writtenPosition = transform.position;
 		d.valid = true;
-		graph.rig.active = true;
+		::rigOf( graph ).active = true;
 	}
 
 	// rotation between two orthonormal axis sets of the same handedness
@@ -296,15 +302,17 @@ namespace {
 	// foot lock: the animation says when the foot is down, then it's held where it was put
 	bool lockFoot( pod::Graph& graph, size_t index, pod::Rig::Chain& chain, Vec& target ) {
 		auto& storage = uf::graph::getStorage( graph );
-		chain.latched = chain.latched && !graph.sequence.empty();
-		if ( graph.sequence.empty() ) return false;
-		auto animation = storage.animations.map.find( graph.sequence.front() );
+		const auto* animator = uf::animator::of( graph );
+		const bool playing = animator && !animator->sequence.empty();
+		chain.latched = chain.latched && playing;
+		if ( !playing ) return false;
+		auto animation = storage.animations.map.find( animator->sequence.front() );
 		if ( animation == storage.animations.map.end() || animation->second.end <= 0.0f ) { chain.latched = false; return false; }
-		auto rules = graph.rig.rules.find( animation->second.name );
-		if ( rules == graph.rig.rules.end() ) { chain.latched = false; return false; }
+		auto rules = ::rigOf( graph ).rules.find( animation->second.name );
+		if ( rules == ::rigOf( graph ).rules.end() ) { chain.latched = false; return false; }
 		for ( auto& rule : rules->second ) {
 			if ( rule.chain != index ) continue;
-			float p = std::clamp( ( graph.settings.animations.timed == graph.sequence.front() ? graph.settings.animations.time : animation->second.cur ) / animation->second.end, 0.0f, 1.0f );
+			float p = std::clamp( ( animator->timed == animator->sequence.front() ? animator->time : 0.0f ) / animation->second.end, 0.0f, 1.0f );
 			if ( rule.end > 1.0f && p < rule.start ) p += 1.0f;
 			float weight = 0.0f;
 			if ( p >= rule.peak && p <= rule.tail ) {
@@ -325,7 +333,7 @@ namespace {
 
 	// feet on the ground: where the ground is under each foot, lower the body to the lowest
 	void groundFeet( pod::Graph& graph, float delta ) {
-		auto& rig = graph.rig;
+		auto& rig = ::rigOf( graph );
 		auto& ground = rig.ground;
 		const pod::Transform<> armature = ::armature( graph );
 		const float floor = armature.position.y - ground.floor * armature.scale.x; // the level the animation was made on
@@ -373,28 +381,29 @@ namespace {
 			::claim( graph, ground.bodyDriven );
 			auto& node = graph.nodes[ground.body];
 			const pod::Transform<> parent = ::frameOf( graph, node.parent );
-			node.transform.position = node.transform.position + uf::quaternion::rotate( uf::quaternion::conjugate( parent.orientation ), Vec{ 0, ground.drop, 0 } ) * ( 1.0f / parent.scale.x );
+			auto& pose = ::poseOf( graph, ground.body );
+			pose.position = pose.position + uf::quaternion::rotate( uf::quaternion::conjugate( parent.orientation ), Vec{ 0, ground.drop, 0 } ) * ( 1.0f / parent.scale.x );
 			::commit( graph, ground.bodyDriven );
 		}
 	}
 
 	// takes a node for the stage without changing it: what the animation has it at is kept
 	void claim( pod::Graph& graph, size_t index ) {
-		auto& d = graph.rig.driven[index];
-		auto& transform = graph.nodes[d.node].transform;
+		auto& d = ::rigOf( graph ).driven[index];
+		auto& transform = ::poseOf( graph, d.node );
 		if ( !d.valid ) { d.base = transform.orientation; d.basePosition = transform.position; d.valid = true; }
-		graph.rig.active = true;
+		::rigOf( graph ).active = true;
 	}
 	void commit( pod::Graph& graph, size_t index ) {
-		auto& d = graph.rig.driven[index];
-		auto& transform = graph.nodes[d.node].transform;
+		auto& d = ::rigOf( graph ).driven[index];
+		auto& transform = ::poseOf( graph, d.node );
 		d.written = transform.orientation;
 		d.writtenPosition = transform.position;
 	}
 
 	// vrm spring bones: verlet tails in 1/60 s steps, the bone turned to point at the tail
 	void stepGroups( pod::Graph& graph, float delta ) {
-		auto& rig = graph.rig;
+		auto& rig = ::rigOf( graph );
 		const float tick = 1.0f / 60.0f;
 		for ( auto& group : rig.groups ) {
 			// a frame shorter than a step takes none
@@ -423,17 +432,18 @@ namespace {
 				const bool simulate = s < steps;
 				for ( auto& bone : group.bones ) {
 					auto& node = graph.nodes[bone.node];
+					auto& pose = ::poseOf( graph, bone.node );
 					const pod::Transform<> parent = ::frameOf( graph, node.parent );
 					const Quat base = rig.driven[bone.driven].base;
 					const Quat restWorld = uf::quaternion::normalize( uf::quaternion::multiply( parent.orientation, base ) );
-					const Vec origin = uf::transform::apply( parent, node.transform.position );
+					const Vec origin = uf::transform::apply( parent, pose.position );
 					const Vec direction = uf::quaternion::rotate( restWorld, bone.axis );
-					const float size = bone.length * parent.scale.x * ( std::fabs( node.transform.scale.x ) > 1.0e-6f ? node.transform.scale.x : 1.0f );
+					const float size = bone.length * parent.scale.x * ( std::fabs( pose.scale.x ) > 1.0e-6f ? pose.scale.x : 1.0f );
 					if ( simulate ) {
 						const Vec tail = uf::physics::spring::step( bone.link, bone.tail, origin, direction, size, touched, touching, tick );
 						bone.delta = uf::quaternion::unitVectors( direction, tail - origin );
 					}
-					node.transform.orientation = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), bone.delta ), parent.orientation ), base ) );
+					pose.orientation = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), bone.delta ), parent.orientation ), base ) );
 				}
 			}
 			for ( auto& bone : group.bones ) ::commit( graph, bone.driven );
@@ -442,15 +452,17 @@ namespace {
 }
 
 void uf::graph::solveRig( pod::Graph& graph, float delta ) {
-	auto& rig = graph.rig;
+	auto* animator = uf::animator::of( graph );
+	if ( !animator ) return;
+	auto& rig = animator->rig;
 	rig.active = ::resolve( graph );
 	if ( rig.driven.empty() ) return;
-	if ( uf::graph::flags( graph ).ragdolled ) return; // the joints are the bodies'
+	if ( animator->ragdolled ) return; // the joints are the bodies'
 
 	// put a node back where the animation had it if it is as the stage left it
 	for ( auto& d : rig.driven ) {
 		if ( !d.valid ) continue;
-		auto& transform = graph.nodes[d.node].transform;
+		auto& transform = ::poseOf( graph, d.node );
 		if ( transform.orientation == d.written ) transform.orientation = d.base; else d.base = transform.orientation;
 		if ( transform.position == d.writtenPosition ) transform.position = d.basePosition; else d.basePosition = transform.position;
 		d.valid = false;
@@ -472,7 +484,7 @@ void uf::graph::solveRig( pod::Graph& graph, float delta ) {
 		pod::IKChain ik;
 		ik.joints.resize( chain.joints.size() );
 		for ( size_t i = 0; i < chain.joints.size(); ++i ) {
-			auto& transform = graph.nodes[chain.joints[i]].transform;
+			auto& transform = ::poseOf( graph, chain.joints[i] );
 			ik.joints[i] = chain.limits[i];
 			ik.joints[i].position = transform.position;
 			ik.joints[i].rotation = transform.orientation;
@@ -548,9 +560,10 @@ void uf::graph::solveRig( pod::Graph& graph, float delta ) {
 
 			// what it did, as the node's rotation (turned in the space of its parent) and its place
 			const pod::Transform<> parent = ::frameOf( graph, node.parent );
-			const Quat local = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), spring.delta ), parent.orientation ), node.transform.orientation ) );
+			const auto& pose = ::poseOf( graph, spring.node );
+			const Quat local = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), spring.delta ), parent.orientation ), pose.orientation ) );
 			if ( bone.flags & pod::SpringBone::BASE ) {
-				const Vec position = node.transform.position + uf::quaternion::rotate( uf::quaternion::conjugate( parent.orientation ), spring.offset ) * ( 1.0f / parent.scale.x );
+				const Vec position = pose.position + uf::quaternion::rotate( uf::quaternion::conjugate( parent.orientation ), spring.offset ) * ( 1.0f / parent.scale.x );
 				::drive( graph, spring.driven, local, &position );
 			} else {
 				::drive( graph, spring.driven, local );
@@ -569,8 +582,9 @@ void uf::graph::solveRig( pod::Graph& graph, float delta ) {
 
 namespace {
 	pod::Rig::Chain* chainOf( pod::Graph& graph, const uf::stl::string& name ) {
-		if ( ::resolve( graph ) ) graph.rig.active = true;
-		for ( auto& chain : graph.rig.chains ) if ( chain.name == name ) return &chain;
+		if ( !uf::animator::of( graph ) ) return NULL;
+		if ( ::resolve( graph ) ) ::rigOf( graph ).active = true;
+		for ( auto& chain : ::rigOf( graph ).chains ) if ( chain.name == name ) return &chain;
 		return NULL;
 	}
 }
@@ -630,9 +644,10 @@ bool uf::graph::ragdollPin( pod::Graph& graph, const uf::stl::string& name, cons
 }
 
 bool uf::graph::ragdollRelease( pod::Graph& graph, const uf::stl::string& name ) {
+	if ( !uf::animator::of( graph ) ) return false;
 	::resolve( graph );
 	bool found = false;
-	for ( auto& chain : graph.rig.chains ) if ( !chain.joints.empty() && ( name.empty() || chain.name == name ) ) {
+	for ( auto& chain : ::rigOf( graph ).chains ) if ( !chain.joints.empty() && ( name.empty() || chain.name == name ) ) {
 		auto* body = ::bodyOf( graph, chain.joints.back() );
 		if ( body && uf::physics::findPin( *body ) ) { uf::physics::unpin( *body ); found = true; }
 	}
@@ -640,9 +655,10 @@ bool uf::graph::ragdollRelease( pod::Graph& graph, const uf::stl::string& name )
 }
 
 bool uf::graph::ikRelease( pod::Graph& graph, const uf::stl::string& name ) {
-	if ( ::resolve( graph ) ) graph.rig.active = true;
+	if ( !uf::animator::of( graph ) ) return false;
+	if ( ::resolve( graph ) ) ::rigOf( graph ).active = true;
 	bool found = false;
-	for ( auto& chain : graph.rig.chains ) if ( name.empty() || chain.name == name ) {
+	for ( auto& chain : ::rigOf( graph ).chains ) if ( name.empty() || chain.name == name ) {
 		chain.targeted = chain.rotated = false;
 		found = true;
 	}

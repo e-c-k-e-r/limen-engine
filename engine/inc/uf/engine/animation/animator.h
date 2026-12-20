@@ -1,0 +1,70 @@
+#pragma once
+
+// a model's skeleton and pose, on its root entity: the nodes its skins and clips move plus their ancestors (joints), parents first; each one's local
+// pose, its world matrix this pass (graph space), and whether its entity holds it (moved by something else: the editor, a script)
+#include <uf/config.h>
+#include <uf/engine/graph/graph.h>
+#include <uf/utils/memory/queue.h>
+
+#include <limits>
+
+namespace uf {
+	struct UF_API Animator {
+		struct Joint {
+			int32_t node = -1; // its graph node (while graphs have nodes)
+			pod::Transform<> pose; // local
+			pod::Matrix4f world; // graph space, made once a pass
+			uint32_t made = 0; // the pass `world` is of
+			pod::Transform<> given, held; // what its entity was given, and where it holds it
+			bool giving = false, holding = false;
+		};
+		uf::stl::vector<Joint> joints;
+		uf::stl::vector<int32_t> jointOf; // by node (-1: not a joint)
+		uint32_t pass = 1;
+
+		// clips queued (storage keys), played at its own clock (`timed`: the clip `time` is of), blended into from the pose before (`blend`:
+		// a 0..1, below 0 none; per node); clips on one skin each (Dark's creatures), each at its own time
+		uf::stl::queue<uf::stl::string> sequence;
+		bool loop = true;
+		float speed = 1, time = 0;
+		uf::stl::string timed;
+		struct {
+			float a = -std::numeric_limits<float>::max();
+			float speed = 1 / 0.125f;
+			uf::stl::unordered_map<int32_t, std::pair<pod::Transform<>, pod::Transform<>>> map;
+		} blend;
+		struct Player { uf::stl::string name; int32_t skin = -1; float speed = 1, time = 0; bool loop = true; };
+		uf::stl::vector<Player> players;
+
+		// its rig and ragdoll as its graph's description says them (`graph.ik`, `graph.springs`, `graph.springChains`, `graph.colliders`,
+		// `graph.rig.*`, `graph.ragdoll.*`, `graph.physics.ragdoll`): read as it is built, set through its graph's entity
+		struct UF_API Rigging {
+			uf::stl::vector<pod::rig::Chain> ik;
+			uf::stl::vector<pod::rig::Spring> springs;
+			uf::stl::vector<pod::rig::Group> springChains;
+			uf::stl::vector<pod::rig::Collider> colliders;
+			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::rig::Rule>> rules;
+			pod::rig::Ground ground;
+			pod::rig::Ragdoll ragdoll;
+			struct { bool ragdoll = false; } physics; // its skinned, meshed nodes' bodies: a ragdoll
+			static const uf::property::Table& properties();
+		} rigging;
+		pod::Rig rig; // made of `rigging` by name (stale: made again)
+		bool ragdolled = false; // its joints are its bodies' (uf::graph::rigRagdoll)
+	};
+
+	namespace animator {
+		// the graph's (its root entity's; none: NULL)
+		Animator* UF_API of( pod::Graph& );
+		// made again from the graph's skinned meshes, skins and clips, posed as their nodes are; on its root entity (none: NULL)
+		Animator* UF_API build( pod::Graph& );
+		// a node's joint (NULL: not one)
+		Animator::Joint* UF_API jointOf( Animator*, int32_t node );
+		// a node's pose: its joint's, else its node's own (one the skeleton doesn't have; -1: the root's)
+		pod::Transform<>& UF_API pose( pod::Graph&, Animator*, int32_t node );
+		// a node's world matrix this pass (graph space): a joint's made once a pass, a node above it from its node
+		pod::Matrix4f UF_API world( pod::Graph&, Animator*, int32_t node );
+		// a new pass: worlds are made again
+		void UF_API next( Animator& );
+	}
+}

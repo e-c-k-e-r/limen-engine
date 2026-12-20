@@ -1,5 +1,6 @@
 // a graph's settings: its description's keys as properties (uf::property), read as it is loaded, written back into what an export reads it again with
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/description/description.h>
 
 namespace {
@@ -21,7 +22,6 @@ const uf::property::Table& pod::Graph::Settings::properties() {
 		UF_PROPERTY( renderer.skinned, "renderer.skinned", "skinned (animated)" ).effects( REDRAW | SKIN | WAKE ),
 		UF_PROPERTY( renderer.separate, "renderer.separate", "draw each mesh alone, not instanced" ).effects( REDRAW ),
 		UF_PROPERTY( renderer.render, "renderer.render", "draw its meshes" ).effects( REDRAW ),
-		UF_PROPERTY( renderer.sharedSkins, "renderer.shared skins", "skinned meshes share one skin's joints" ).effects( REDRAW ),
 		UF_PROPERTY( renderer.filter, "renderer.filter", "default image filter" ).named( { { "linear", (int64_t) Filter::LINEAR }, { "nearest", (int64_t) Filter::NEAREST } } ),
 		UF_PROPERTY( renderer.strips, "renderer.strips", "read saved meshes as strips where drawn so" ),
 		UF_PROPERTY( renderer.minified, "renderer.minified", "read saved meshes minified where drawn so" ),
@@ -37,28 +37,6 @@ const uf::property::Table& pod::Graph::Settings::properties() {
 		UF_PROPERTY( shaders.skinning, "shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
 		UF_PROPERTY( animations.configured.animation, "animations.animation", "animation played" ).effects( ANIMATE ),
 		UF_PROPERTY( animations.configured.speed, "animations.speed", "playback speed" ).effects( ANIMATE ),
-		UF_PROPERTY( ik, "ik", "IK chains: name, joints, pole, sole, limits" ).effects( RIG ),
-		UF_PROPERTY( springs, "springs", "spring bones: bone, axes, length, gravity, yaw, pitch, along, limits, base, colliders" ).effects( RIG ),
-		UF_PROPERTY( springChains, "springChains", "spring chains: name, bones, stiffness, drag, gravity, radius, colliders" ).effects( RIG ),
-		UF_PROPERTY( colliders, "colliders", "spring colliders: name, node, shape (sphere, capsule), offset, tail, radius, inside" ).effects( RIG ),
-		UF_PROPERTY( rules, "rig.rules", "foot contacts by animation: chain, type, start, peak, tail, end" ).effects( RIG ),
-		UF_PROPERTY( ground.feet, "rig.ground.feet", "IK chains on the ground" ).effects( RIG ),
-		UF_PROPERTY( ground.probe, "rig.ground.probe", "ground probe height, metres" ).effects( RIG ),
-		UF_PROPERTY( ground.margin, "rig.ground.margin", "ground margin, metres" ).effects( RIG ),
-		UF_PROPERTY( ground.rate, "rig.ground.rate", "ground follow rate" ).effects( RIG ),
-		UF_PROPERTY( ground.floor, "rig.ground.floor", "floor height" ).effects( RIG ),
-		UF_PROPERTY( ground.align, "rig.ground.align", "feet align to the ground" ).effects( RIG ),
-		UF_PROPERTY( ground.lock, "rig.ground.lock", "feet lock where they land" ).effects( RIG ),
-		UF_PROPERTY( ground.body, "rig.ground.body", "body moved with the feet; none = theirs" ).effects( RIG ),
-		UF_PROPERTY( ragdoll.bodies, "ragdoll.bodies", "ragdoll bodies by joint: mass, damping, surface, hull" ),
-		UF_PROPERTY( ragdoll.constraints, "ragdoll.constraints", "ragdoll joint limits by child" ),
-		UF_PROPERTY( ragdoll.hulls, "ragdoll.hulls", "ragdoll bodies of their hulls" ),
-		UF_PROPERTY( ragdoll.animation, "ragdoll.animation", "animation a ragdoll starts in" ),
-		UF_PROPERTY( ragdoll.time, "ragdoll.time", "its time, seconds" ),
-		UF_PROPERTY( ragdoll.pose, "ragdoll.pose", "pose over it, degrees by joint" ),
-		UF_PROPERTY( ragdoll.selfCollide, "ragdoll.selfCollide", "bodies that collide: all, none, pairs" ),
-		UF_PROPERTY( ragdoll.collide, "ragdoll.collide", "colliding pairs" ),
-		UF_PROPERTY( physics.ragdoll, "physics.ragdoll", "skinned meshes are ragdolls" ),
 		UF_PROPERTY( debug.drawArmature, "debug.draw.armature", "draw bones" ).effects( WAKE ),
 		UF_PROPERTY( debug.simple, "debug.simple", "only the world keeps its mesh" ),
 		UF_PROPERTY( debug.still, "debug.static", "lights ignore the graph" ),
@@ -107,7 +85,6 @@ void uf::graph::loadSettings( pod::Graph& graph ) {
 	uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &settings );
 	settings.baking.active = false; // (until it is processed: what it has may say otherwise, uf::graph::process)
 	settings.lights.lightmapped = false;
-	graph.rig.stale = true;
 }
 void uf::graph::saveSettings( const pod::Graph& graph, ext::json::Value& into ) {
 	const auto& table = pod::Graph::Settings::properties();
@@ -125,6 +102,13 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 		uf::description::load( uf::graph::layersOf( graph ), table, &said );
 		uf::description::Builder changed;
 		for ( const auto& property : table.properties ) if ( !property.codec->equal( property.in( &graph.settings ), property.in( &said ) ) ) changed.set( property.name, *property.codec, property.in( &graph.settings ) );
+		// (its rig's: its Animator's)
+		if ( const auto* animator = uf::animator::of( const_cast<pod::Graph&>( graph ) ) ) {
+			const auto& rigging = uf::Animator::Rigging::properties();
+			uf::Animator::Rigging was;
+			uf::description::load( uf::graph::layersOf( graph ), rigging, &was );
+			for ( const auto& property : rigging.properties ) if ( !property.codec->equal( property.in( &animator->rigging ), property.in( &was ) ) ) changed.set( property.name, *property.codec, property.in( &animator->rigging ) );
+		}
 		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
 	}
 	return out;
