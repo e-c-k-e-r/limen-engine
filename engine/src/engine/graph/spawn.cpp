@@ -34,8 +34,8 @@ namespace {
 	void reragdoll( uf::Object& root ) {
 		auto* animator = uf::animator::of( root );
 		if ( !animator || !( animator->ragdolled || animator->rigging.physics.ragdoll ) ) return;
-		uf::graph::ragdoll( root, false );
-		uf::graph::ragdoll( root, animator->rigging.physics.ragdoll );
+		uf::animator::ragdoll( root, false );
+		uf::animator::ragdoll( root, animator->rigging.physics.ragdoll );
 	}
 
 	// an entity detached from the scene: its object, slices, bodies, volumes, animator listing and names released, nothing freed; messages to it
@@ -137,6 +137,29 @@ void uf::graph::setEntity( uf::Object& root, int32_t node, uf::Object* entity ) 
 	if ( (size_t) node >= entities.size() ) entities.resize( std::max( instance->model->nodes.size(), (size_t) node + 1 ), NULL );
 	entities[node] = entity;
 	if ( entity && entity != &root ) entity->getComponent<uf::graph::Part>() = { &root, node };
+}
+const pod::Node* uf::graph::find( const uf::graph::Model& model, int32_t index ) {
+	const auto& nodes = model.nodes;
+	return 0 <= index && index < nodes.size() ? &nodes[index] : NULL;
+}
+const pod::Node* uf::graph::find( const uf::graph::Model& model, const uf::stl::string& name ) {
+	const auto& nodes = model.nodes;
+	for ( size_t i = 0; i < nodes.size(); ++i ) if ( uf::graph::nameOf( model, (int32_t) i ) == name ) return &nodes[i];
+	return NULL;
+}
+const pod::Node* uf::graph::nodeOf( uf::Object& entity, uf::Object** out ) {
+	const auto* part = std::as_const( entity ).getComponentPointer<uf::graph::Part>();
+	if ( !part || !part->root ) return NULL;
+	auto& root = *part->root;
+	const int32_t index = uf::graph::nodeIn( root, entity );
+	if ( index < 0 ) return NULL;
+	if ( out ) *out = &root;
+	return &uf::graph::modelOf( root ).nodes[index];
+}
+int32_t uf::graph::nodeIn( const uf::Object& root, const uf::Object& entity ) {
+	const auto* part = entity.getComponentPointer<uf::graph::Part>();
+	const auto* instance = uf::graph::instanceOf( root );
+	return instance && part && part->root == &root && part->node < (int32_t) instance->model->nodes.size() && instance->entityOf( part->node ) == &entity ? part->node : -1;
 }
 bool uf::graph::despawned( const uf::Object& root, int32_t index ) {
 	return flagged( root, index );

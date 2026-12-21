@@ -7,7 +7,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 9; // others are refused; 9: names without the model's key, an image's wrap, no samplers
+	constexpr uint16_t VERSION = 10; // others are refused; 9: names without the model's key, an image's wrap, no samplers; 10: a player's start time
 }
 
 const uf::property::Table& uf::graph::Manifest::Range::properties() {
@@ -271,6 +271,7 @@ const uf::property::Table& uf::graph::Manifest::Player::properties() {
 		UF_PROPERTY( name, "name", "its animation" ),
 		UF_PROPERTY( skin, "skin", "skin; -1 = none" ),
 		UF_PROPERTY( speed, "speed", "speed" ),
+		UF_PROPERTY( time, "time", "start, seconds" ),
 		UF_PROPERTY( once, "once", "held at its end, else it loops" ),
 	} );
 	return table;

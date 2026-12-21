@@ -738,7 +738,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		for ( const auto& value : manifest.players ) {
 			auto& player = model.players.emplace_back();
 			player.name = key + value.name;
-			player.skin = value.skin; player.speed = value.speed; player.loop = !value.once;
+			player.skin = value.skin; player.speed = value.speed; player.time = value.time; player.loop = !value.once;
 		}
 		UF_DEBUG_TIMER_MULTITRACE("Read animations");
 	});

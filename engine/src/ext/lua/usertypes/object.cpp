@@ -8,6 +8,7 @@
 #include <uf/engine/object/behaviors/lua.h>
 #include <uf/engine/gui/panel.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/graph/visibility.h>
 #include <uf/engine/property/property.h>
 #include <uf/engine/sound/sound.h>
@@ -39,24 +40,32 @@ namespace binds {
 		self.wake();
 	}
 	// releases a joint entity holding its bone where a script put it, back to the animation; false: it held none
-	bool letGo( uf::Object& self ) { return uf::graph::letGo( self ); }
-	bool holding( uf::Object& self ) { return uf::graph::holding( self ); }
+	bool letGo( uf::Object& self ) { return uf::animator::letGo( self ); }
+	bool holding( uf::Object& self ) { return uf::animator::holding( self ); }
+	// on an instance root: a node's entity by its name, a bone's made and kept for what a script puts on it (a socket); uid 0: none
+	uf::Object& joint( uf::Object& self, const uf::stl::string& name ) {
+		const auto& model = uf::graph::modelOf( self );
+		const auto* node = uf::graph::find( model, name );
+		if ( auto* entity = node ? uf::animator::attach( self, (int32_t) ( node - model.nodes.data() ), uf::animator::SCRIPT ) : NULL ) return *entity;
+		static uf::Object null;
+		return null;
+	}
 	// on an instance root: blends a graph `ik` chain, like "rfoot" or "lhand", toward a world target by `weight` from the animation pose
 	bool ikTarget( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float weight ) {
-		return uf::graph::ikTarget( self, chain, target, weight );
+		return uf::animator::ikTarget( self, chain, target, weight );
 	}
 	bool ikRotation( uf::Object& self, const uf::stl::string& chain, const pod::Quaternion<>& rotation, float weight ) {
-		return uf::graph::ikRotation( self, chain, rotation, weight );
+		return uf::animator::ikRotation( self, chain, rotation, weight );
 	}
 	bool ikRelease( uf::Object& self, const uf::stl::string& chain ) {
-		return uf::graph::ikRelease( self, chain );
+		return uf::animator::ikRelease( self, chain );
 	}
 	// pins a ragdoll chain's end to a point with a physics spring, to drag it by a hand
 	bool ragdollPin( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float frequency, float damping ) {
-		return uf::graph::ragdollPin( self, chain, target, frequency, damping );
+		return uf::animator::ragdollPin( self, chain, target, frequency, damping );
 	}
 	bool ragdollRelease( uf::Object& self, const uf::stl::string& chain ) {
-		return uf::graph::ragdollRelease( self, chain );
+		return uf::animator::ragdollRelease( self, chain );
 	}
 	bool bind(uf::Object& self, const uf::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
 		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::Metadata)}) ) uf::instantiator::bind( "LuaBehavior", self );
@@ -319,6 +328,7 @@ namespace {
 				.method<&binds::wake>( "wake" )
 				.method<&binds::letGo>( "letGo" )
 				.method<&binds::holding>( "holding" )
+				.method<&binds::joint>( "joint" )
 				.method<&binds::ikTarget>( "ikTarget" )
 				.method<&binds::ikRotation>( "ikRotation" )
 				.method<&binds::ikRelease>( "ikRelease" )

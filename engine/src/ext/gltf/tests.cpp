@@ -91,11 +91,11 @@ TEST(Vrm_AModelsSpringBonesRunOnItsNodesAndHangFromTheirHead, {
 	auto& rig = model.animator().rig;
 	rig.stale = true;
 	// hair already hangs down, gravity and stiffness hold it: it does not move
-	for ( int i = 0; i < 120; ++i ) uf::graph::updateAnimation( root, 1.0f / 60.0f );
+	for ( int i = 0; i < 120; ++i ) uf::animator::update( root, 1.0f / 60.0f );
 	EXPECT_NEAR( uf::vector::norm( model.pose( 1 ).orientation - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.0f, 1.0e-3f );
 	// head is turned about forward, hair swings and gravity brings it back down
 	model.pose( 0 ).orientation = uf::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, 1.0f );
-	for ( int i = 0; i < 6; ++i ) uf::graph::updateAnimation( root, 1.0f / 60.0f );
+	for ( int i = 0; i < 6; ++i ) uf::animator::update( root, 1.0f / 60.0f );
 	auto after = model.pose( 1 ).orientation;
 	EXPECT_GT( uf::vector::norm( after - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.01f );
 	EXPECT_TRUE( rig.groups.size() == 1 && rig.groups[0].bones.size() == 2 );

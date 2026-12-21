@@ -324,7 +324,7 @@ TEST(GraphPose_ASkinThatIsNotPosedIsInItsBindPose, {
 	Creature c;
 	auto& animator = c.animator();
 	uf::animator::pose( &animator, 2 ).orientation = { 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) };
-	uf::graph::updateAnimation( c.root, 0.0f );
+	uf::animator::update( c.root, 0.0f );
 	auto point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, 0.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 2.0f, 1.0e-4f );
 })
@@ -334,20 +334,20 @@ TEST(GraphPose_APosedSkinMakesItsJointsOnceAndAgainWhenToldItMoved, {
 	c.skin->posed = true;
 	auto& animator = c.animator();
 	uf::animator::pose( &animator, 2 ).orientation = { 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) }; // a quarter turn about z
-	uf::graph::updateAnimation( c.root, 0.0f );
+	uf::animator::update( c.root, 0.0f );
 	auto point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, -1.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 1.0f, 1.0e-4f );
 	EXPECT_TRUE( animator.skinned[0].sent != 0 );
 
 	// sent: the joints are not recomputed for a node turned back
 	uf::animator::pose( &animator, 2 ).orientation = { 0, 0, 0, 1 };
-	uf::graph::updateAnimation( c.root, 0.0f );
+	uf::animator::update( c.root, 0.0f );
 	point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, -1.0f, 1.0e-4f );
 
 	// until it is told
 	animator.skinned[0].sent = 0;
-	uf::graph::updateAnimation( c.root, 0.0f );
+	uf::animator::update( c.root, 0.0f );
 	point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, 0.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 2.0f, 1.0e-4f );
 })
@@ -361,7 +361,7 @@ TEST(GraphPose_EachInstanceOfAPosedSkinIsGivenItsJoints, {
 	for ( auto* c : { &a, &b } ) {
 		auto& animator = c->animator();
 		uf::animator::pose( &animator, 2 ).orientation = { 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) }; // a quarter turn about z
-		uf::graph::updateAnimation( c->root, 0.0f );
+		uf::animator::update( c->root, 0.0f );
 		const auto point = c->through( 1, { 0, 2, 0 } );
 		EXPECT_NEAR( point.x, -1.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 1.0f, 1.0e-4f );
 	}
@@ -380,7 +380,7 @@ TEST(GraphAnimation_GraphsThatPlayTheSameAnimationEachGoThroughItAtItsOwnTimeAnd
 	auto& channel = animation.channels.emplace_back();
 	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
 	for ( auto* creature : { &a, &b } ) { uf::graph::ownModel( creature->root ).animations.emplace_back( "clip" ); creature->animator().sequence.emplace( "clip" ); }
-	for ( int i = 0; i < 15; ++i ) { uf::graph::updateAnimation( a.root, 1.0f / 60.0f ); uf::graph::updateAnimation( b.root, 1.0f / 60.0f ); }
+	for ( int i = 0; i < 15; ++i ) { uf::animator::update( a.root, 1.0f / 60.0f ); uf::animator::update( b.root, 1.0f / 60.0f ); }
 	EXPECT_NEAR( uf::animator::of( a.root )->time, 0.25f, 1.0e-4f );
 	EXPECT_NEAR( uf::animator::of( b.root )->time, 0.25f, 1.0e-4f );
 })
@@ -405,18 +405,18 @@ TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {
 	const auto turned = [&]() { return uf::animator::pose( &animator, 2 ).orientation.z; };
 
 	// half way: an eighth of a turn, and the joints follow it
-	uf::graph::updateAnimation( c.root, 0.5f );
+	uf::animator::update( c.root, 0.5f );
 	EXPECT_NEAR( turned(), std::sin( 0.125f * 3.14159265f ), 1.0e-3f ); // a turn of 45 degrees: sin of half of it
 	auto point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, -std::sqrt( 0.5f ), 1.0e-3f ); EXPECT_NEAR( point.y, 1.0f + std::sqrt( 0.5f ), 1.0e-3f );
 
 	// 1.25 s in: looped, a quarter of the way along
-	uf::graph::updateAnimation( c.root, 0.75f );
+	uf::animator::update( c.root, 0.75f );
 	EXPECT_NEAR( turned(), std::sin( 0.0625f * 3.14159265f ), 1.0e-3f );
 
 	// one that does not loop stays at its end
 	animator.players[0].loop = false;
-	uf::graph::updateAnimation( c.root, 5.0f );
+	uf::animator::update( c.root, 5.0f );
 	EXPECT_NEAR( turned(), std::sqrt( 0.5f ), 1.0e-3f );
 })
 
@@ -447,7 +447,7 @@ TEST(GraphPose_AJointOfADeepChainIsWhereItsParentsPutIt, {
 	uf::graph::setEntity( root, 0, &body ); body.getComponent<pod::Drawable>().object = ::skinnedObject( *holder.store, count - 1 );
 	uf::animator::build( root )->sequence.emplace( "none" ); // a playing clip poses it
 	holder.resources().animations["none"].end = 1.0f;
-	uf::graph::updateAnimation( root, 0.0f );
+	uf::animator::update( root, 0.0f );
 	const pod::Matrix4f inverseModel = uf::matrix::inverse( uf::graph::placeOf( model, 0 ) );
 	const auto joints = ::jointsOf( *holder.store );
 	EXPECT_EQ( joints.size(), size_t( count - 1 ) );

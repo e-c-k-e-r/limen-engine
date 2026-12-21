@@ -10,6 +10,7 @@
 #include "../../mover/behavior.h"
 
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/utils/io/console.h>
 #include <uf/utils/text/world.h>
 #include <uf/utils/math/transform.h>
@@ -40,7 +41,7 @@ namespace {
 		if ( !uf::graph::instanceOf( std::as_const( self ) ) ) return;
 		if ( metadata.playing == name ) return;
 		metadata.playing = name;
-		uf::graph::animate( self, name, speed );
+		uf::animator::animate( self, name, speed );
 	}
 	// the town's day clock, running from where it was set
 	double& dayOffset() { static double offset = 0.0; return offset; }

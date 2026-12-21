@@ -96,7 +96,7 @@ namespace {
 		}
 
 		// a ragdoll of its skinned, meshed nodes, when enabled
-		if ( auto* animator = uf::animator::of( root ); animator && animator->rigging.physics.ragdoll ) for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( root, node );
+		if ( auto* animator = uf::animator::of( root ); animator && animator->rigging.physics.ragdoll ) for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::animator::rigRagdoll( root, node );
 
 		scene.invalidateGraph();
 	}

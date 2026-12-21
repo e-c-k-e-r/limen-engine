@@ -28,7 +28,6 @@
 
 #include "pod.inl"
 #include "mesh.inl"
-#include "rig.inl"
 #include "lightmap.inl"
 #include "ambient.inl"
 
@@ -61,11 +60,14 @@ namespace uf {
 			// Animations
 			uf::stl::vector<uf::stl::string> skins;
 			uf::stl::vector<uf::stl::string> animations;
+			// by node, set as it is built: a bone, made an entity only while something is on it, uf::animator::bonesOf
+			uf::stl::vector<uint8_t> bones;
 			// clips the importer plays on one skin each, Dark's creatures; played by uf::Animator's players
 			struct Player {
 				uf::stl::string name;
 				int32_t skin = -1;
 				float speed = 1.0f;
+				float time = 0.0f; // start, seconds: Dark's per-creature phase
 				bool loop = true;
 			};
 			uf::stl::vector<Player> players;
@@ -352,10 +354,6 @@ namespace uf {
 		const pod::Node* UF_API nodeOf( uf::Object& entity, uf::Object** root = NULL );
 		// -1 if not this instance's
 		int32_t UF_API nodeIn( const uf::Object& root, const uf::Object& entity );
-		// a joint held at its entity's transform returns to the animation
-		bool UF_API letGo( uf::Object& entity );
-		// whether a joint's entity holds its bone where it was put
-		bool UF_API holding( uf::Object& entity );
 		// on the root, under node overrides pod::Drawable::Overrides, read as the instance is created; a change redraws; `skinned` gates the Animator
 		struct UF_API DrawDefaults {
 			enum FrontFace : uint8_t { AUTO, CW, CCW };
@@ -507,17 +505,6 @@ namespace uf {
 		// the root's own tick: a streaming reload every `every` seconds; animation runs in the scene's phase, uf::animator::tick
 		void UF_API update( uf::Object& root );
 
-		void UF_API updateAnimation( uf::Object& root, float );
-		// solve ik chains and spring bones after the animation
-		void UF_API solveRig( uf::Object& root, float delta );
-		// asks a chain to put its end at a place in the world until released, `weight` 0-1 from the animation's pose
-		// false if the instance has no chain of that name
-		bool UF_API ikTarget( uf::Object& root, const uf::stl::string& chain, const pod::Vector3f& world, float weight = 1.0f );
-		bool UF_API ikRotation( uf::Object& root, const uf::stl::string& chain, const pod::Quaternion<>& world, float weight = 1.0f );
-		bool UF_API ikRelease( uf::Object& root, const uf::stl::string& chain = "" ); // no name: all of them
-		// same for a ragdoll: the end of the chain is pulled to a world place softly
-		bool UF_API ragdollPin( uf::Object& root, const uf::stl::string& chain, const pod::Vector3f& world, float frequency = 6.0f, float damping = 1.0f, float maxForce = std::numeric_limits<float>::max() );
-		bool UF_API ragdollRelease( uf::Object& root, const uf::stl::string& chain = "" );
 		// light style level: 1 as baked, 0 off; atlases rebuilt next tick; on a holder, else the current scene
 		void UF_API setLightLevel( uf::Component& holder, int32_t id, float level );
 		void UF_API setLightLevel( int32_t id, float level );
@@ -593,16 +580,6 @@ namespace uf {
 		size_t UF_API readAmbient( uf::graph::ImportContext& ); // reads baked probes beside it when it has none, exports carry their own; how many
 		// rebuilds atlases whose lights changed into their images, registry locked; how many
 		size_t UF_API updateLightmaps( pod::LightLayers&, uf::graph::Resources&, bool upload = true );
-		void UF_API override( uf::Object& root );
-		void UF_API animate( uf::Object& root, const uf::stl::string&, float = 1, bool = true );
-
-		uf::stl::vector<pod::Bone> UF_API collectBones( uf::Object& root, const pod::Node& node );
-		uf::stl::vector<pod::OBB> UF_API obbFromSkin( uf::Object& root, const pod::Node& node );
-		// gives a skinned meshed node's joints bodies; `start`: posed first in the ragdoll's start animation, on load
-		void UF_API rigRagdoll( uf::Object& root, const pod::Node& node, bool start = true );
-		// on: ragdolls the skinned meshed nodes from their current pose; off: removes the bodies and returns the joints to the animation
-		// no change when already so; set through `graph.physics.ragdoll`
-		void UF_API ragdoll( uf::Object& root, bool on );
 
 		// creates the renderer scene for a scene or a Drawn; destroy frees it with the registry's holdings, for a scene or own store
 		void UF_API initialize( uf::Object& scene );

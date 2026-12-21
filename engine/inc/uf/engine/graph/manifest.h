@@ -98,6 +98,7 @@ namespace uf {
 				uf::stl::string name; // key in `animations`
 				int32_t skin = -1;
 				float speed = 1.0f;
+				float time = 0.0f; // start, seconds
 				bool once = false;
 				static const uf::property::Table& properties();
 			};

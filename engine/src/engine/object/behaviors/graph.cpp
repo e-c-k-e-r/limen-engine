@@ -28,7 +28,7 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 		if ( !uf::graph::instanceOf( self ) ) return;
 
 		if ( auto* animator = uf::animator::of( self ) ) animator->loop = payload.loop;
-		uf::graph::animate( self, payload.name, payload.speed );
+		uf::animator::animate( self, payload.name, payload.speed );
 	});
 
 	this->addHook( "asset:Load.%UID%", [&](pod::payloads::assetLoad& payload){
@@ -61,7 +61,7 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 		// its Animator's animation on load
 		if ( const auto* animator = uf::animator::of( self ); animator && uf::graph::skinned( self ) && !animator->rigging.animations.animation.empty() ) {
 			const auto animations = animator->rigging.animations;
-			uf::graph::animate( self, animations.animation, animations.speed );
+			uf::animator::animate( self, animations.animation, animations.speed );
 		}
 	});
 }
@@ -76,8 +76,8 @@ void uf::GraphBehavior::tick( uf::Object& self ) {
 	const auto& model = uf::graph::modelOf( self );
 	for ( const auto& node : model.nodes ) {
 		if ( node.skin < 0 || node.mesh < 0 ) continue;
-		auto bones = uf::graph::collectBones( self, node );
-		auto bounds = uf::graph::obbFromSkin( self, node );
+		auto bones = uf::animator::collectBones( self, node );
+		auto bounds = uf::animator::obbFromSkin( self, node );
 		auto& skinName = model.skins[node.skin];
 		auto& skin = resources.skins[skinName];
 		for ( auto bone : bones ) {
@@ -158,7 +158,7 @@ namespace {
 		if ( changes & Changes::FOLLOW ) uf::graph::updateFollowing( self );
 		if ( auto* animator = uf::animator::of( self ); animator && ( changes & Changes::SKIN ) && uf::graph::skinned( self ) && !animator->rigging.animations.animation.empty() ) {
 			const auto animations = animator->rigging.animations;
-			uf::graph::animate( self, animations.animation, animations.speed );
+			uf::animator::animate( self, animations.animation, animations.speed );
 			animator->speed = animations.speed;
 		}
 		if ( changes & Changes::WAKE ) self.wake();

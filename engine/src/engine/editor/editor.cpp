@@ -22,6 +22,7 @@
 #include <uf/utils/math/physics/draw.h>
 #include <uf/utils/io/vfs.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/graph/spawn.h>
 #include <uf/engine/asset/pack.h>
 #include <uf/engine/graph/residency.h>
@@ -415,13 +416,15 @@ namespace {
 			const auto& model = uf::graph::modelOf( *owner );
 			if ( model.skins.empty() ) continue;
 			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
+			auto& root = *(uf::Object*) owner;
+			// a node with an entity, or a bone the Animator poses without one, where it is now
+			const auto shown = [&]( int32_t index ) { return 0 <= index && index < (int32_t) model.nodes.size() && ( uf::graph::entityOf( root, index ) || ( index < (int32_t) model.bones.size() && model.bones[index] ) ); };
+			const auto placed = [&]( int32_t index ) { return uf::matrix::multiply<float>( uf::animator::worldOf( root, index ), pod::Vector3f{ 0, 0, 0 }, 1.0f ); };
 			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) {
 				if ( index < 0 || index >= (int32_t) model.nodes.size() ) continue;
 				const auto& node = model.nodes[index];
-				auto* joint = uf::graph::entityOf( *owner, index );
-				auto* above = node.parent < (int32_t) model.nodes.size() ? uf::graph::entityOf( *owner, node.parent ) : NULL;
-				if ( !joint || !above ) continue;
-				const auto head = ::placeOf( *above ), tail = ::placeOf( *joint );
+				if ( !shown( index ) || !shown( node.parent ) ) continue;
+				const auto head = placed( node.parent ), tail = placed( index );
 				const auto a = view.project( head ), b = view.project( tail );
 				if ( a.z <= 0.0f || b.z <= 0.0f ) continue;
 				const pod::Vector2f ab = { b.x - a.x, b.y - a.y };
@@ -438,13 +441,30 @@ namespace {
 	struct Bone { uf::Object* joint = NULL; uf::Object* parent = NULL; };
 	uf::stl::vector<Bone> skeleton;
 	uf::Object* hoveredJoint = NULL;
+	// the selected skinned model's bones have entities while it is selected: the editor's handles on them, uf::animator::attach
+	uf::Object* handled = NULL;
+	size_t handledUid = 0;
+	void handle( uf::Object* root ) {
+		auto* held = uf::Entity::alive( ::handled, ::handledUid ) ? ::handled : NULL;
+		if ( held == root ) return;
+		const auto each = []( uf::Object& owner, auto f ) {
+			const auto& model = uf::graph::modelOf( owner );
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( owner );
+			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) f( index );
+		};
+		if ( held ) each( *held, [&]( int32_t index ) { uf::animator::detach( *held, index, uf::animator::EDITOR ); } );
+		::handled = root;
+		::handledUid = root ? root->getUid() : 0;
+		if ( root ) each( *root, [&]( int32_t index ) { uf::animator::attach( *root, index, uf::animator::EDITOR ); } );
+	}
 	void findSkeleton() {
 		::skeleton.clear();
 		auto* chosen = ::selection();
-		if ( !chosen ) return;
 		uf::Object* root = NULL;
-		if ( uf::graph::instanceOf( *chosen ) ) root = chosen; else uf::graph::nodeOf( *chosen, &root );
-		if ( !root || uf::graph::modelOf( *root ).skins.empty() ) return;
+		if ( chosen ) { if ( uf::graph::instanceOf( *chosen ) ) root = chosen; else uf::graph::nodeOf( *chosen, &root ); }
+		if ( root && uf::graph::modelOf( *root ).skins.empty() ) root = NULL;
+		::handle( root );
+		if ( !root ) return;
 		const auto& model = uf::graph::modelOf( *root );
 		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *root );
 		uf::stl::unordered_set<int32_t> in;
@@ -858,8 +878,12 @@ namespace {
 		}
 		return place;
 	}
-	// the key's entity now, NULL while its region is away
-	uf::Object* entityOf( const Key& key ) { return ::placeOf( key ).entity; }
+	// the key's entity now, NULL while its region is away; a bone without one is made for the edit, a handle
+	uf::Object* entityOf( const Key& key ) {
+		const auto place = ::placeOf( key );
+		if ( !place.entity && place.root && place.index >= 0 && !uf::graph::entityOf( *place.root, place.index ) ) return uf::animator::attach( *place.root, place.index, uf::animator::EDITOR );
+		return place.entity;
+	}
 	// a node's delta: the editor's, else its root's layers merged; an offset there is made absolute, since the editor's delta applies over the layers
 	// and would add the offset again
 	std::shared_ptr<const uf::description::Description> deltaIn( const uf::Object& root, int32_t index ) {
@@ -1045,7 +1069,7 @@ namespace {
 			transform.reference = reference;
 		}
 		for ( const auto& [ name, loaded ] : it->second.loaded ) uf::property::unpack( entity, name, loaded );
-		uf::graph::letGo( entity ); // a posed bone returns to its animation
+		uf::animator::letGo( entity ); // a posed bone returns to its animation
 		::edits.erase( it );
 	}
 
@@ -1094,7 +1118,7 @@ namespace {
 	State stateOf( uf::Object& entity ) {
 		State state;
 		if ( entity.hasComponent<pod::Transform<>>() ) state.transform = entity.getComponent<pod::Transform<>>();
-		state.held = uf::graph::holding( entity );
+		state.held = uf::animator::holding( entity );
 		return state;
 	}
 	bool same( const State& a, const State& b ) {
@@ -1105,7 +1129,7 @@ namespace {
 			auto& transform = entity.getComponent<pod::Transform<>>();
 			transform.position = state.transform.position; transform.orientation = state.transform.orientation; transform.scale = state.transform.scale;
 		}
-		if ( !state.held ) uf::graph::letGo( entity );
+		if ( !state.held ) uf::animator::letGo( entity );
 	}
 	// whether its transform and changed properties are back to as loaded
 	bool isAsLoaded( uf::Object& entity, const Edits& edit ) {
@@ -5567,7 +5591,7 @@ namespace {
 		const auto eye = uf::editor::transformOf( ::orbit ).position;
 		auto* chosen = ::selection();
 		return FMT_FORMAT( "editing={} paused={} steps={} sim={:.3f} eye={:.2f},{:.2f},{:.2f} pivot={:.2f},{:.2f},{:.2f} yaw={:.1f} pitch={:.1f} distance={:.2f} unsaved={} undo={} redo={} gizmo={}{} hovered={} held={} look={} outlined={} selected={}:{}", uf::editor::editing(), uf::physics::time::paused, uf::physics::time::steps, uf::physics::time::current,
-			eye.x, eye.y, eye.z, ::orbit.pivot.x, ::orbit.pivot.y, ::orbit.pivot.z, ::orbit.yaw * 180.0f / PI, ::orbit.pitch * 180.0f / PI, ::orbit.distance, ::toSave(), ::undos.size(), ::redos.size(), ::gizmo.mode == uf::gizmo::Mode::MOVE ? "move" : ::gizmo.mode == uf::gizmo::Mode::TURN ? "rotate" : "scale", ::gizmo.space == uf::gizmo::Space::WORLD ? "" : ",local", ::gizmo.hovered, chosen && uf::graph::holding( *chosen ), ::nameOf( ::look ), ::outlineCount, chosen ? chosen->getUid() : 0, chosen ? chosen->getName() : uf::stl::string( "" ) );
+			eye.x, eye.y, eye.z, ::orbit.pivot.x, ::orbit.pivot.y, ::orbit.pivot.z, ::orbit.yaw * 180.0f / PI, ::orbit.pitch * 180.0f / PI, ::orbit.distance, ::toSave(), ::undos.size(), ::redos.size(), ::gizmo.mode == uf::gizmo::Mode::MOVE ? "move" : ::gizmo.mode == uf::gizmo::Mode::TURN ? "rotate" : "scale", ::gizmo.space == uf::gizmo::Space::WORLD ? "" : ",local", ::gizmo.hovered, chosen && uf::animator::holding( *chosen ), ::nameOf( ::look ), ::outlineCount, chosen ? chosen->getUid() : 0, chosen ? chosen->getName() : uf::stl::string( "" ) );
 	}
 	// on scene load: drops the previous scene's edits, adds, removals, history, ID lookups and mapped map, so none apply to the new scene's same IDs;
 	// keeps the mapper's tool settings
@@ -5597,6 +5621,7 @@ void uf::editor::open( bool on ) {
 	if ( on == editing() ) return;
 	if ( !on ) {
 		::looking = NULL;
+		::handle( NULL ); // the bones go back to being posed without entities
 		::outlineCount = ::outline( NULL );
 		uf::physics::time::paused = false;
 		uf::physics::time::steps = 0;
@@ -5815,8 +5840,8 @@ void uf::editor::tick() {
 	if ( ::pressed( uf::inputs::kbm::states::F1 ) && uf::editor::enabled ) uf::editor::open( !uf::editor::editing() );
 	if ( !uf::editor::editing() ) return;
 	if ( uf::scene::scenes.empty() ) return;
+	::findSkeleton(); // first: it makes the selected model's bone entities, which findJoints keeps from being marks
 	::findJoints();
-	::findSkeleton();
 	::control();
 	::place();
 	::grid();

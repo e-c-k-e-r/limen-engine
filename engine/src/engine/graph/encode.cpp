@@ -495,7 +495,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		}
 		// players: their clips by the names above
 		saved.players.reserve( model.players.size() );
-		for ( const auto& player : model.players ) saved.players.emplace_back( Manifest::Player{ unkeyed( player.name ), player.skin, player.speed, !player.loop } );
+		for ( const auto& player : model.players ) saved.players.emplace_back( Manifest::Player{ .name = unkeyed( player.name ), .skin = player.skin, .speed = player.speed, .time = player.time, .once = !player.loop } );
 
 		if ( !animsBuffer.empty() ) {
 			uf::io::write(directory + "/" + binName, animsBuffer);

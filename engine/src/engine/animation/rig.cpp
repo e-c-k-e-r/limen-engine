@@ -465,7 +465,7 @@ namespace {
 	}
 }
 
-void uf::graph::solveRig( uf::Object& root, float delta ) {
+void uf::animator::solveRig( uf::Object& root, float delta ) {
 	auto* animator = uf::animator::of( root );
 	if ( !animator ) return;
 	auto& rig = animator->rig;
@@ -600,7 +600,7 @@ namespace {
 	}
 }
 
-bool uf::graph::ikTarget( uf::Object& root, const uf::stl::string& name, const pod::Vector3f& world, float weight ) {
+bool uf::animator::ikTarget( uf::Object& root, const uf::stl::string& name, const pod::Vector3f& world, float weight ) {
 	auto* chain = ::chainOf( root, name );
 	if ( !chain ) return false;
 	chain->targeted = true;
@@ -609,7 +609,7 @@ bool uf::graph::ikTarget( uf::Object& root, const uf::stl::string& name, const p
 	return true;
 }
 
-bool uf::graph::ikRotation( uf::Object& root, const uf::stl::string& name, const pod::Quaternion<>& world, float weight ) {
+bool uf::animator::ikRotation( uf::Object& root, const uf::stl::string& name, const pod::Quaternion<>& world, float weight ) {
 	auto* chain = ::chainOf( root, name );
 	if ( !chain ) return false;
 	chain->rotated = true;
@@ -631,7 +631,7 @@ namespace {
 	}
 }
 
-bool uf::graph::ragdollPin( uf::Object& root, const uf::stl::string& name, const pod::Vector3f& world, float frequency, float damping, float maxForce ) {
+bool uf::animator::ragdollPin( uf::Object& root, const uf::stl::string& name, const pod::Vector3f& world, float frequency, float damping, float maxForce ) {
 	auto* chain = ::chainOf( root, name );
 	if ( !chain || chain->joints.empty() ) return false;
 	const int32_t node = chain->joints.back();
@@ -649,7 +649,7 @@ bool uf::graph::ragdollPin( uf::Object& root, const uf::stl::string& name, const
 		const bool own = entity && entity->hasComponent<pod::PhysicsBody>() && &entity->getComponent<pod::PhysicsBody>() == body;
 		Vec joint = world;
 		if ( own && body->transform ) joint = uf::transform::flatten( *body->transform ).position; // the joint is the body's origin
-		else if ( entity && entity->hasComponent<pod::Transform<>>() ) joint = uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
+		else joint = uf::matrix::multiply<float>( uf::animator::worldOf( root, node ), Vec{ 0, 0, 0 }, 1.0f ); // its entity's, else where it hangs under the body above
 		pin = &uf::physics::pin( *body, joint, frequency, damping, mass, maxForce );
 	}
 	pin->pin.frequency = frequency;
@@ -659,7 +659,7 @@ bool uf::graph::ragdollPin( uf::Object& root, const uf::stl::string& name, const
 	return true;
 }
 
-bool uf::graph::ragdollRelease( uf::Object& root, const uf::stl::string& name ) {
+bool uf::animator::ragdollRelease( uf::Object& root, const uf::stl::string& name ) {
 	if ( !uf::animator::of( root ) ) return false;
 	::resolve( root );
 	bool found = false;
@@ -670,7 +670,7 @@ bool uf::graph::ragdollRelease( uf::Object& root, const uf::stl::string& name ) 
 	return found;
 }
 
-bool uf::graph::ikRelease( uf::Object& root, const uf::stl::string& name ) {
+bool uf::animator::ikRelease( uf::Object& root, const uf::stl::string& name ) {
 	if ( !uf::animator::of( root ) ) return false;
 	if ( ::resolve( root ) ) ::rigOf( root ).active = true;
 	bool found = false;

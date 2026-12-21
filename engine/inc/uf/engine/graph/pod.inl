@@ -66,7 +66,6 @@ namespace pod {
 		uf::stl::vector<Channel> channels;
 		float start = std::numeric_limits<float>::max();
 		float end = std::numeric_limits<float>::min();
-		float cur = 0;
 	};
 	//
 	// name and place come from its description: uf::graph::nameOf, localOf, placeOf; its entity from the instance: uf::graph::entityOf

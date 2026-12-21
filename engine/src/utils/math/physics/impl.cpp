@@ -904,8 +904,8 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 			const auto& bvh = *body.collider.mesh.bvh;
 
 		#if 1
-			// use local-space bounds (body.bounds is world-space and depends on the body's rotation)
-			pod::Vector3f dims = (bvh.rootBounds.max - bvh.rootBounds.min);
+			// use local-space bounds (body.bounds is world-space and depends on the body's rotation), scaled as its points are (impl::apply)
+			pod::Vector3f dims = (bvh.rootBounds.max - bvh.rootBounds.min) * uf::vector::abs( impl::getTransform( body ).scale );
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
 			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );

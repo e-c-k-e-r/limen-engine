@@ -3,6 +3,7 @@
 // a model's skeleton and pose on its root entity: joints are the nodes skins and clips move plus their ancestors, parents first
 #include <uf/config.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/rig.h>
 #include <uf/utils/memory/queue.h>
 
 #include <limits>
@@ -18,6 +19,7 @@ namespace uf {
 			uint32_t worldPass = 0;
 			pod::Transform<> given, held; // set on its entity by the editor or a script
 			bool giving = false, holding = false;
+			uint8_t asks = 0; // uf::animator::Ask: what keeps a bone's entity
 		};
 		uf::stl::vector<Joint> joints;
 		uf::stl::vector<int32_t> jointOf; // by node, -1 not a joint
@@ -83,5 +85,50 @@ namespace uf {
 		pod::Matrix4f UF_API world( Animator*, int32_t node );
 		// invalidates cached worlds
 		void UF_API next( Animator& );
+
+		// a bone (Model::bones: a skin joint with no mesh, only its name and place described, only bones under it) has an entity only
+		// while something is on it: a ragdoll body, the editor's handle, a script's socket; the Animator poses the rest
+		enum Ask : uint8_t { BODY = 1, EDITOR = 2, SCRIPT = 4 };
+		// by node: the model's bones, under its root
+		uf::stl::vector<uint8_t> UF_API bonesOf( const uf::graph::Model&, const uf::graph::Resources& );
+		// a bone made no entity as its instance is: nothing in its subtree is asked for, held or moved by a delta
+		bool UF_API bare( const uf::Object& root, int32_t node );
+		// the node's entity; a bone's made where it has none, under its parent's (made first), at its pose; NULL: none and not a bone, or away
+		uf::Object* UF_API attach( uf::Object& root, int32_t node, uint8_t ask );
+		// `ask` no longer keeps it: a bone's entity goes, and those above it made for it, once nothing keeps them (an ask, a hold, a body,
+		// a child, a delta); its node stays the instance's, made again when asked
+		void UF_API detach( uf::Object& root, int32_t node, uint8_t ask );
+		// world space: its entity's, else its pose under the nearest joint above it that has one, else under the root
+		pod::Matrix4f UF_API worldOf( uf::Object& root, int32_t node );
+
+		// a root's pass, run by tick: the queued clip or its blend, the players, holds, the rig, bone poses to joint entities, the skins' joints
+		void UF_API update( uf::Object& root, float );
+		// blends from the current pose to the queued clip's first frame, or to rest with none queued
+		void UF_API override( uf::Object& root );
+		// queues a clip by name, the model's key put before it; `immediate` drops what was queued
+		void UF_API animate( uf::Object& root, const uf::stl::string&, float = 1, bool = true );
+		// a joint held at its entity's transform returns to the animation
+		bool UF_API letGo( uf::Object& entity );
+		// whether a joint's entity holds its bone where it was put
+		bool UF_API holding( uf::Object& entity );
+
+		// solve ik chains and spring bones after the animation
+		void UF_API solveRig( uf::Object& root, float delta );
+		// asks a chain to put its end at a place in the world until released, `weight` 0-1 from the animation's pose
+		// false if the instance has no chain of that name
+		bool UF_API ikTarget( uf::Object& root, const uf::stl::string& chain, const pod::Vector3f& world, float weight = 1.0f );
+		bool UF_API ikRotation( uf::Object& root, const uf::stl::string& chain, const pod::Quaternion<>& world, float weight = 1.0f );
+		bool UF_API ikRelease( uf::Object& root, const uf::stl::string& chain = "" ); // no name: all of them
+		// same for a ragdoll: the end of the chain is pulled to a world place softly
+		bool UF_API ragdollPin( uf::Object& root, const uf::stl::string& chain, const pod::Vector3f& world, float frequency = 6.0f, float damping = 1.0f, float maxForce = std::numeric_limits<float>::max() );
+		bool UF_API ragdollRelease( uf::Object& root, const uf::stl::string& chain = "" );
+
+		uf::stl::vector<pod::Bone> UF_API collectBones( uf::Object& root, const pod::Node& node );
+		uf::stl::vector<pod::OBB> UF_API obbFromSkin( uf::Object& root, const pod::Node& node );
+		// gives a skinned meshed node's joints bodies; `start`: posed first in the ragdoll's start animation, on load
+		void UF_API rigRagdoll( uf::Object& root, const pod::Node& node, bool start = true );
+		// on: ragdolls the skinned meshed nodes from their current pose; off: removes the bodies and returns the joints to the animation
+		// no change when already so; set through `graph.physics.ragdoll`
+		void UF_API ragdoll( uf::Object& root, bool on );
 	}
 }

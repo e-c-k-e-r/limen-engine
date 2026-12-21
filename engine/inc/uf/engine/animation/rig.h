@@ -1,5 +1,12 @@
+#pragma once
+
+#include <uf/config.h>
 #include <uf/utils/math/physics/ik.h>
 #include <uf/utils/math/physics/spring.h>
+#include <uf/utils/memory/string.h>
+#include <uf/utils/memory/vector.h>
+#include <uf/utils/memory/unordered_map.h>
+#include <uf/engine/property/property.h>
 #include <cmath>
 
 // runs after the animation, before the joint matrices: ik chains and spring bones (jiggle)
@@ -111,7 +118,7 @@ namespace pod {
 		bool active = false;
 	};
 
-	// rig and ragdoll settings from the description, by node name: built into pod::Rig with the rig, the ragdoll's by uf::graph::rigRagdoll
+	// rig and ragdoll settings from the description, by node name: built into pod::Rig with the rig, the ragdoll's by uf::animator::rigRagdoll
 	namespace rig {
 		// degrees about each axis; rest NAN: the node's
 		struct Limit { pod::Vector3f min = {}, max = {}; pod::Vector4f rest = { NAN, NAN, NAN, NAN }; static const uf::property::Table& properties(); };

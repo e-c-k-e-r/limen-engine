@@ -219,6 +219,7 @@ static void buildModel( uf::graph::ImportContext& import ) {
 	UF_DEBUG_TIMER_MULTITRACE_START("Building {}", import.model->uri);
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 	uf::graph::describe( import ); // models built in code are described here too
+	uf::graph::ownModel( import ).bones = uf::animator::bonesOf( *import.model, resources );
 
 	const bool sceneLightmaps = import.sceneLightmaps;
 
@@ -665,6 +666,7 @@ void uf::graph::process( uf::Object& root, int32_t index, uf::Object& parent ) {
 	if ( uf::string::split( name, "_" ).back() == "Orientation" ) return;
 	if ( ::nearest( uf::graph::deltasOf( root, index ), Description::IGNORE_SET, Description::IGNORE ) == 1 ) return;
 	if ( uf::graph::gone( root, index ) ) return;
+	if ( uf::animator::bare( root, index ) ) return; // a bone nothing is on: posed by the Animator, an entity when asked, uf::animator::attach
 
 	uf::Object& entity = *new uf::Object;
 	parent.addChild( entity );

@@ -510,24 +510,24 @@ TEST(Mdl_ALegIsSolvedToATargetWithItsKneeForward, {
 	auto& root = model.root;
 	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
-	uf::graph::animate( root, "idle_subtle" );
-	for ( int i = 0; i < 12; ++i ) uf::graph::updateAnimation( root, 1.0f / 60.0f );
+	uf::animator::animate( root, "idle_subtle" );
+	for ( int i = 0; i < 12; ++i ) uf::animator::update( root, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	const auto hip = where( "ValveBiped.Bip01_R_Thigh" ), foot = where( "ValveBiped.Bip01_R_Foot" );
 	const pod::Vector3f target = { foot.x, foot.y + 0.25f, foot.z + 0.2f };
-	EXPECT_TRUE( uf::graph::ikTarget( root, "rfoot", target ) );
-	uf::graph::updateAnimation( root, 1.0f / 60.0f );
+	EXPECT_TRUE( uf::animator::ikTarget( root, "rfoot", target ) );
+	uf::animator::update( root, 1.0f / 60.0f );
 	const auto knee = where( "ValveBiped.Bip01_R_Calf" ), reached = where( "ValveBiped.Bip01_R_Foot" );
 	EXPECT_NEAR( uf::vector::norm( reached - target ), 0.0f, 0.01f );
 	const auto line = ( hip + reached ) * 0.5f;
 	EXPECT_GT( knee.z - line.z, 0.05f );
 
 	// and it is let go: the leg is as the animation has it
-	EXPECT_TRUE( uf::graph::ikRelease( root, "rfoot" ) );
-	uf::graph::updateAnimation( root, 1.0f / 60.0f );
+	EXPECT_TRUE( uf::animator::ikRelease( root, "rfoot" ) );
+	uf::animator::update( root, 1.0f / 60.0f );
 	EXPECT_NEAR( uf::vector::norm( where( "ValveBiped.Bip01_R_Foot" ) - foot ), 0.0f, 0.02f );
 })
 
@@ -551,8 +551,8 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	uf::physics::substep( world, 1.0f / 60.0f, 1 );
 	model.animator().rig.ground.world = &world;
 
-	uf::graph::animate( root, "idle_subtle" );
-	for ( int i = 0; i < 30; ++i ) uf::graph::updateAnimation( root, 1.0f / 60.0f );
+	uf::animator::animate( root, "idle_subtle" );
+	for ( int i = 0; i < 30; ++i ) uf::animator::update( root, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
@@ -604,7 +604,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		uf::physics::substep( world, 1.0f / 60.0f, 1 );
 		model.animator().rig.ground.world = &world;
 		auto& transform = entity.getComponent<pod::Transform<>>();
-		uf::graph::animate( root, "walk_all" );
+		uf::animator::animate( root, "walk_all" );
 		auto* animator = uf::animator::of( root );
 		auto& animation = model.resources().animations[animator->sequence.front()];
 		auto where = [&]( const char* name ) {
@@ -614,7 +614,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		float worst = 0.0f, first = NAN;
 		for ( int frame = 0; frame < 120; ++frame ) {
 			transform.position.z += 0.3f / 60.0f; // the entity: 0.3 m a second
-			uf::graph::updateAnimation( root, 1.0f / 60.0f );
+			uf::animator::update( root, 1.0f / 60.0f );
 			const float phase = animator->time / animation.end;
 			if ( phase < 0.5f ) first = NAN; // a step of its own in each cycle
 			if ( frame > 20 && phase > 0.74f && phase < 0.97f ) {
@@ -657,14 +657,14 @@ TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 	auto& root = model.root;
 	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
-	uf::graph::animate( root, "walk_all" );
+	uf::animator::animate( root, "walk_all" );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	uf::stl::vector<pod::Vector3f> foot; uf::stl::vector<float> pelvis;
 	for ( int frame = 0; frame < 120; ++frame ) {
-		uf::graph::updateAnimation( root, 1.0f / 60.0f );
+		uf::animator::update( root, 1.0f / 60.0f );
 		if ( frame < 20 ) continue;
 		foot.emplace_back( where( "ValveBiped.Bip01_R_Foot" ) ); pelvis.emplace_back( where( "ValveBiped.Bip01_Pelvis" ).z );
 	}

@@ -777,14 +777,18 @@ pod::AABB impl::computeAABB( const pod::PhysicsBody& body ) {
 		} break;
 		case pod::ShapeType::MESH:
 		case pod::ShapeType::CONVEX_HULL: {
-			if ( body.collider.mesh.bvh ) {
-				const auto& bvh = *body.collider.mesh.bvh;
-				return impl::transformAabbToWorld( bvh.rootBounds, transform );
-			}
+			// the narrowphase puts its points through the body's transform, its scale too (impl::apply): its bounds are scaled with them
+			const auto placed = [&]( const pod::AABB& local ) {
+				const auto a = local.min * transform.scale, b = local.max * transform.scale;
+				auto unscaled = transform;
+				unscaled.scale = { 1, 1, 1 };
+				return impl::transformAabbToWorld( { uf::vector::min( a, b ), uf::vector::max( a, b ) }, unscaled );
+			};
+			if ( body.collider.mesh.bvh ) return placed( body.collider.mesh.bvh->rootBounds );
 			const auto& meshData = *body.collider.mesh.mesh;
 			pod::AABB bounds = { {  FLT_MAX,  FLT_MAX,  FLT_MAX }, { -FLT_MAX, -FLT_MAX, -FLT_MAX } };
 			for ( const auto& view : meshData.buffer_views ) impl::computeConvexHullAABB( view, view["position"], bounds );
-			return impl::transformAabbToWorld( bounds, transform );
+			return placed( bounds );
 		}
 		case pod::ShapeType::PLANE: {
 			// planes are infinite, use a large finite proxy box for broadphase

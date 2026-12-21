@@ -55,11 +55,11 @@ namespace {
 			if ( animator && ( property.changes & uf::Animator::Rigging::ANIMATE ) ) {
 				const auto animations = animator->rigging.animations;
 				if ( uf::graph::skinned( entity ) && !animations.animation.empty() ) {
-					uf::graph::animate( entity, animations.animation, animations.speed );
+					uf::animator::animate( entity, animations.animation, animations.speed );
 					animator->speed = animations.speed;
 				}
 			} else if ( animator && ( property.changes & uf::Animator::Rigging::RAGDOLL ) ) {
-				uf::graph::ragdoll( entity, animator->rigging.physics.ragdoll );
+				uf::animator::ragdoll( entity, animator->rigging.physics.ragdoll );
 			} else if ( animator ) animator->rig.stale = true;
 			entity.wake();
 		}, ::upgradeRigging };
@@ -99,7 +99,7 @@ void uf::animator::tick( uf::Component& holder, float delta ) {
 	for ( size_t i = 0; i < roots.size(); ++i ) {
 		auto* root = roots[i];
 		if ( !root || root->frozen() ) continue;
-		uf::graph::updateAnimation( *root, delta );
+		uf::animator::update( *root, delta );
 	}
 }
 
@@ -115,11 +115,10 @@ uf::Animator* uf::animator::build( uf::Object& root ) {
 	for ( int32_t i = 0; i < count; ++i ) if ( model.nodes[i].skin >= 0 && uf::animator::add( model, animator, i ) ) animator.skinned.emplace_back( uf::Animator::Skinned{ animator.jointOf[i], model.nodes[i].skin } );
 	for ( const auto& name : model.skins ) if ( const auto found = resources.skins.map.find( name ); found != resources.skins.map.end() ) for ( const auto joint : found->second.joints ) add( joint );
 	for ( const auto& name : model.animations ) if ( const auto found = resources.animations.map.find( name ); found != resources.animations.map.end() ) for ( const auto& channel : found->second.channels ) add( channel.node );
-	// importer players resume where their clip was left: Dark creatures' phases
+	// importer players start at their own time: Dark creatures' phases
 	for ( const auto& imported : model.players ) {
 		auto& player = animator.players.emplace_back();
-		player.name = imported.name; player.skin = imported.skin; player.speed = imported.speed; player.loop = imported.loop;
-		if ( const auto found = resources.animations.map.find( imported.name ); found != resources.animations.map.end() ) player.time = found->second.cur;
+		player.name = imported.name; player.skin = imported.skin; player.speed = imported.speed; player.time = imported.time; player.loop = imported.loop;
 	}
 	return &animator;
 }

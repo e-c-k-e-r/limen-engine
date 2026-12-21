@@ -161,7 +161,6 @@ namespace impl {
 		animation.name = motion;
 		animation.start = 0.0f;
 		animation.end = (float) ( clip.frames - 1 ) / clip.fps;
-		animation.cur = animation.end > 0.0f ? std::fmod( phase, animation.end ) : 0.0f;
 
 		for ( size_t k = 0; k < skeleton.ids.size(); ++k ) {
 			const pod::Vector4f identity = { 0, 0, 0, 1 };
@@ -183,6 +182,7 @@ namespace impl {
 		auto& player = model.players.emplace_back();
 		player.name = name;
 		player.skin = skinIndex;
+		player.time = animation.end > 0.0f ? std::fmod( phase, animation.end ) : 0.0f;
 		player.loop = true;
 	}
 }

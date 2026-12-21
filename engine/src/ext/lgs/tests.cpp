@@ -6,6 +6,10 @@
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/ext/zlib/zlib.h>
 #include <uf/utils/io/vfs.h>
+#include <uf/utils/io/file.h>
+#include <uf/engine/animation/animator.h>
+#include <uf/engine/graph/manifest.h>
+#include <uf/engine/description/description.h>
 #include <uf/utils/tests/tests.h>
 
 // the game's hue and saturation conversion: 24 hue steps red to blue, blended with white
@@ -194,6 +198,63 @@ TEST(Lgs_ACreatureThatAMissionSavedIsInThePoseOfItsMotion, {
 	}
 	EXPECT_TRUE( compared >= 15 );
 })
+
+// an exported mission's creatures start their idles at the phases the source gives each, from the JSON and from the pack's bytes
+#if !UF_ENV_DREAMCAST
+TEST(Lgs_AnExportedMissionsCreaturesStartTheirIdlesWhereTheSourcesDo, {
+	const uf::stl::string base = "user://cache/tests/lgs-creatures";
+	uf::io::mkdir( base );
+	// two creatures of a hip and a knee, a one second idle turning the knee
+	ext::lgs::Skeleton skeleton;
+	skeleton.ids = { 0, 1 }; skeleton.parents = { -1, 0 }; skeleton.positions = { { 0, 0, 0 }, { 0, 0, -1 } }; skeleton.fractions = { 1, 1 };
+	impl::MotionClip clip;
+	clip.fps = 10.0f; clip.frames = 11;
+	auto& track = clip.rotations.emplace_back( 1, uf::stl::vector<pod::Vector4f>{} ).second;
+	for ( int32_t f = 0; f < clip.frames; ++f ) track.emplace_back( uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.1f * (float) f ) );
+	const float phases[] = { 0.3f, 1.7f }; // past its end: 0.7
+
+	uf::graph::ImportContext source;
+	uf::graph::storeOf( source );
+	auto& model = uf::graph::ownModel( source );
+	model.uri = base + "/mission.mis";
+	source.exporter.compression = "none";
+	for ( int32_t i = 0; i < 2; ++i ) uf::graph::builderOf( source, model.nodes.emplace_back() ).name( FMT_FORMAT( "creature #{}", i ) );
+	for ( int32_t i = 0; i < 2; ++i ) {
+		impl::buildCreature( source, i, skeleton, {} );
+		impl::playCreature( source, i, skeleton, clip, "idle", phases[i] );
+	}
+	uf::graph::describe( source );
+	const auto path = uf::graph::save( source, source.exporter, model.uri );
+
+	uf::graph::ImportContext exported;
+	uf::graph::storeOf( exported );
+	ext::json::Value keys; keys["graph"]["storage"]["own"] = true;
+	exported.layers = { uf::description::fromKeys( keys ) };
+	uf::graph::load( exported, path );
+
+	// each player's start in an Animator built on an instance of the model
+	const auto startsOf = []( uf::graph::ImportContext& import ) {
+		uf::Object root;
+		auto& instance = root.getComponent<uf::graph::Instance>();
+		instance.model = import.model;
+		instance.hold.home = import.store.get();
+		instance.hold.alive = import.store->getComponent<uf::graph::Resources>().mutex;
+		uf::stl::vector<float> starts;
+		if ( auto* animator = uf::animator::build( root ) ) for ( const auto& player : animator->players ) starts.emplace_back( player.time );
+		return starts;
+	};
+	const auto fromSource = startsOf( source ), fromExport = startsOf( exported );
+	EXPECT_EQ( fromSource.size(), size_t(2) );
+	EXPECT_EQ( fromExport.size(), size_t(2) );
+	if ( fromSource.size() == 2 ) { EXPECT_NEAR( fromSource[0], 0.3f, 1.0e-5f ); EXPECT_NEAR( fromSource[1], 0.7f, 1.0e-5f ); }
+	if ( fromSource.size() == 2 && fromExport.size() == 2 ) for ( size_t i = 0; i < 2; ++i ) EXPECT_NEAR( fromExport[i], fromSource[i], 1.0e-6f );
+
+	uf::graph::Manifest manifest, fromBytes;
+	EXPECT_TRUE( uf::graph::readManifest( path, manifest ) && fromBytes.fromBytes( manifest.toBytes() ) );
+	EXPECT_EQ( fromBytes.players.size(), size_t(2) );
+	if ( fromBytes.players.size() == 2 && fromSource.size() == 2 ) for ( size_t i = 0; i < 2; ++i ) EXPECT_NEAR( fromBytes.players[i].time, fromSource[i], 1.0e-6f );
+})
+#endif
 
 TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 	if ( !uf::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;
