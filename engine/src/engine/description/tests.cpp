@@ -241,9 +241,16 @@ namespace {
 	static uf::StaticInitialization reloadedProperties( []{ uf::property::bind<Reloaded>( []( uf::Entity&, const uf::property::Property& property ) { ::told().emplace_back( property.name ); } ); } );
 }
 
-// what an entity is made from is its description: no entity of the scene keeps JSON once it is loaded (`test Description`)
+// what an entity is made from is its description: no entity of the scene keeps JSON once it is loaded; one is made of a file here (what the scene has
+// may not be made yet: one still loading as the tests start) (`test Description`)
 TEST_WHEN(Description_NoEntityKeepsJson, !uf::scene::scenes.empty(), {
 	auto& scene = uf::scene::getCurrentScene();
+	const auto* lamp = uf::description::load( ::file( "kept.json", R"({ "name": "Kept Lamp", "metadata": { "light": { "power": 5 } } })" ) );
+	EXPECT_TRUE( lamp != nullptr );
+	if ( !lamp ) return;
+	auto& own = *new uf::Object;
+	scene.addChild( own );
+	own.load( *lamp );
 	size_t entities = 0, made = 0;
 	uf::stl::vector<uf::stl::string> holding;
 	const auto look = [&]( uf::Entity* entity ) {
@@ -255,7 +262,9 @@ TEST_WHEN(Description_NoEntityKeepsJson, !uf::scene::scenes.empty(), {
 	look( &scene );
 	scene.process( look );
 	EXPECT_GT( made, (size_t) 0 );
+	EXPECT_TRUE( uf::description::originOf( own ) != nullptr && !own.hasComponent<uf::Serializer>() );
 	for ( const auto& name : holding ) UF_EXPECT_( false, "EXPECT", "{} keeps JSON", name );
+	own.queueDeletion();
 })
 
 // its transform, farthest layer first: a part said replaces, an offset adds, an anchor goes through the placement's

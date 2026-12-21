@@ -24,6 +24,13 @@ namespace {
 		under.process( [&]( uf::Entity* e ) { if ( !found && e->getName() == name ) found = &e->as<uf::Object>(); } );
 		return found;
 	}
+	// a scene of the test's own, its ID its file's (the current scene's is none until it is made: the tests may start while it loads); what a file
+	// places under it is known through it, and what goes from it is kept gone by it. Let go with queueDeletion
+	uf::Object& stage() {
+		auto& top = *new uf::Object;
+		top.load( *uf::description::load( file( "stage.json", R"({ "name": "Stage" })" ) ) );
+		return top;
+	}
 }
 
 // what a template says reaches what imports it once it changes: an instance is made of it, not of a copy (`test Prefab`)
@@ -51,8 +58,9 @@ TEST(Prefab_ANestedDeltaReachesItsEntity, {
 	const auto* room = uf::description::load( scene );
 	EXPECT_TRUE( room != nullptr );
 	if ( !room ) return;
-	auto& root = *new uf::Object; // (under the scene, as a scene's file is: what it makes starts, and goes as the scene's do)
-	uf::scene::getCurrentScene().addChild( root );
+	auto& stage = ::stage();
+	auto& root = *new uf::Object; // (under a scene, as a scene's file is)
+	stage.addChild( root );
 	root.getComponent<uf::description::Origin>().fromFile = true; // (a file placed whole: its ID its file)
 	root.load( *room );
 	uf::Object* seven = nullptr, *eight = nullptr;
@@ -74,7 +82,7 @@ TEST(Prefab_ANestedDeltaReachesItsEntity, {
 			if ( shade ) EXPECT_EQ( uf::description::idOf( *shade ), scene + "#7/2" );
 		}
 	}
-	root.queueDeletion();
+	stage.queueDeletion();
 })
 
 #include <uf/engine/record/entity.h>
@@ -84,7 +92,7 @@ TEST(Record_APlacedEntityTheGameTookOutIsKeptGone, {
 	const auto* d = uf::description::load( room );
 	EXPECT_TRUE( d != nullptr );
 	if ( !d ) return;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = ::stage();
 	auto& root = *new uf::Object;
 	scene.addChild( root );
 	root.getComponent<uf::description::Origin>().fromFile = true;
@@ -96,10 +104,8 @@ TEST(Record_APlacedEntityTheGameTookOutIsKeptGone, {
 		EXPECT_EQ( id, room + "#1" );
 		one->queueDeletion();
 		EXPECT_TRUE( uf::record::goneOf( scene ).count( id ) > 0 );
-		uf::record::unmark( scene, id );
 	}
-	root.queueDeletion();
-	for ( const auto& id : { room, room + "#2" } ) uf::record::unmark( scene, id ); // (the test's own, going)
+	scene.queueDeletion(); // (its own record of what is gone with it)
 })
 
 // a description file's bytes (what the Dreamcast reads in place of its JSON) are the description its JSON is, and are not read once its JSON has

@@ -11,6 +11,7 @@
 #include <uf/ext/xatlas/xatlas.h>
 
 #include <uf/engine/ext.h>
+#include <uf/engine/scene/scene.h>
 
 #include <deque>
 
@@ -49,7 +50,20 @@ namespace {
 		uf::asset::processIO( queue );
 	}
 
+	// whether an Animator other than this one plays a clip or has it queued (its data, its storage's, is theirs too)
+	bool heldElsewhere( const uf::Animator* self, const uf::stl::string& name ) {
+		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+			const auto* animator = entity->getComponentPointer<uf::Animator>();
+			if ( !animator || animator == self ) continue;
+			for ( const auto& player : animator->players ) if ( player.name == name ) return true;
+			for ( auto queued = animator->sequence; !queued.empty(); queued.pop() ) if ( queued.front() == name ) return true; // (a copy: a queue is not walked)
+		}
+		return false;
+	}
+
+	// (kept while another plays it)
 	void unloadAnimation( pod::Graph& graph, const uf::stl::string& name ) {
+		if ( ::heldElsewhere( uf::animator::of( graph ), name ) ) return;
 		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 		if ( storage.animations.map.count(name) == 0 ) return;
@@ -78,32 +92,40 @@ namespace {
 		for ( int i = 0; i < 4; ++i ) if ( a.orientation[i] != b.orientation[i] ) return false;
 		return true;
 	}
-	// skin joints' entities get the bone poses (what's parented to one follows; the editor shows it); one moved by something else holds its bone
-	// there; a ragdoll's are its bodies'
-	void bridge( pod::Graph& graph, uf::Animator* animator ) {
+	// each skin joint that has an entity (a ragdoll's are its bodies': none) with it
+	template<typename F> void eachJointEntity( pod::Graph& graph, uf::Animator* animator, F&& f ) {
 		const auto* instance = uf::graph::instanceOf( std::as_const( graph ) );
 		if ( !animator || animator->ragdolled || !instance ) return;
 		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
-		const auto& skins = graph.model->skins;
-		bool holding = false;
-		for ( const auto& name : skins ) for ( auto index : storage.skins[name].joints ) {
+		for ( const auto& name : graph.model->skins ) for ( auto index : storage.skins[name].joints ) {
 			auto* joint = uf::animator::jointOf( animator, index );
-			if ( !joint ) continue;
-			auto* entity = instance->entityOf( index );
-			if ( !entity || entity->hasComponent<pod::PhysicsBody>() ) continue;
-			auto& transform = entity->getComponent<pod::Transform<>>();
-			auto& pose = joint->pose;
-			if ( joint->giving && !::same( transform, joint->given ) ) { joint->holding = true; joint->held = transform; }
-			if ( joint->holding ) { pose.position = joint->held.position; pose.orientation = joint->held.orientation; pose.scale = joint->held.scale; holding = true; }
-			transform.position = pose.position; transform.orientation = pose.orientation; transform.scale = pose.scale;
-			joint->given = transform;
-			joint->giving = true;
+			auto* entity = joint ? instance->entityOf( index ) : NULL;
+			if ( entity && !entity->hasComponent<pod::PhysicsBody>() ) f( *joint, entity->getComponent<pod::Transform<>>() );
 		}
-		// a held pose is drawn even where nothing else would pose the skin
-		if ( holding ) {
-			animator->rig.active = true;
-			for ( const auto& name : skins ) storage.skins[name].settled = false;
-		}
+	}
+	// a joint's entity moved by something else (the editor, a script) holds its bone there: taken before the rig, which starts from it; whether one is held
+	bool takeHolds( pod::Graph& graph, uf::Animator* animator ) {
+		bool holding = false;
+		::eachJointEntity( graph, animator, [&]( uf::Animator::Joint& joint, pod::Transform<>& transform ) {
+			if ( joint.giving && !::same( transform, joint.given ) ) { joint.holding = true; joint.held = transform; }
+			if ( !joint.holding ) return;
+			joint.pose.position = joint.held.position; joint.pose.orientation = joint.held.orientation; joint.pose.scale = joint.held.scale;
+			holding = true;
+		} );
+		return holding;
+	}
+	// skin joints' entities get the bone poses as the rig left them (what's parented to one follows; the editor shows it); a held pose is drawn even
+	// where nothing else would pose the skin
+	void givePoses( pod::Graph& graph, uf::Animator* animator, bool holding ) {
+		::eachJointEntity( graph, animator, [&]( uf::Animator::Joint& joint, pod::Transform<>& transform ) {
+			transform.position = joint.pose.position; transform.orientation = joint.pose.orientation; transform.scale = joint.pose.scale;
+			joint.given = transform;
+			joint.giving = true;
+		} );
+		if ( !holding ) return;
+		animator->rig.active = true;
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		for ( const auto& name : graph.model->skins ) storage.skins[name].settled = false;
 	}
 }
 
@@ -207,15 +229,11 @@ void uf::graph::override( pod::Graph& graph ) {
 	animator->blend.a = 0;
 	animator->blend.map.clear();
 	bool toNeutralPose = animator->sequence.empty();
-	// each joint's pose now, by its node
+	// each joint's pose now, by its node; nothing to play: to its rest (where its description places it)
 	for ( const auto& joint : animator->joints ) {
 		auto& blend = animator->blend.map[joint.node];
 		blend.first = blend.second = joint.pose;
-		if ( toNeutralPose ) {
-			blend.second.position = { 0, 0, 0 };
-			blend.second.orientation = { 0, 0, 0, 1 };
-			blend.second.scale = { 1, 1, 1 };
-		}
+		if ( toNeutralPose ) blend.second = joint.rest;
 	}
 	// set our destination transform per node
 	if ( !toNeutralPose ) {
@@ -295,8 +313,9 @@ void uf::graph::updateAnimation( pod::Graph& graph, float delta ) {
 	}
 	auto* animator = uf::animator::of( graph );
 
-	if ( !animator || animator->sequence.empty() ) goto UPDATE;
-	if ( animator->blend.a >= 0 ) goto OVERRIDE;
+	if ( !animator ) goto UPDATE;
+	if ( animator->blend.a >= 0 ) goto OVERRIDE; // (a blend to the rest goes on with nothing queued)
+	if ( animator->sequence.empty() ) goto UPDATE;
 	{ UF_PROFILE_ZONE("graph: sample");
 		auto& sequence = animator->sequence;
 		uf::stl::string name = sequence.front();
@@ -328,28 +347,30 @@ void uf::graph::updateAnimation( pod::Graph& graph, float delta ) {
 		goto UPDATE;
 	}
 OVERRIDE:
-	for ( const auto& [ index, blend ] : animator->blend.map ) {
-		auto* joint = uf::animator::jointOf( animator, index );
-		if ( !joint ) continue;
-		const float a = animator->blend.a;
-		joint->pose.position = uf::vector::mix( blend.first.position, blend.second.position, a );
-		joint->pose.orientation = uf::quaternion::normalize( uf::quaternion::slerp( blend.first.orientation, blend.second.orientation, a ) );
-		joint->pose.scale = uf::vector::mix( blend.first.scale, blend.second.scale, a );
-	}
-	// finished blending in: done
-	if ( ( animator->blend.a += delta * animator->blend.speed ) >= 1 ) {
-		animator->blend.a = -std::numeric_limits<float>::max();
-		animator->blend.map.clear();
+	{
+		// on towards what it blends to, ending on it
+		const float a = std::min( 1.0f, animator->blend.a + delta * animator->blend.speed );
+		for ( const auto& [ index, blend ] : animator->blend.map ) {
+			auto* joint = uf::animator::jointOf( animator, index );
+			if ( !joint ) continue;
+			joint->pose.position = uf::vector::mix( blend.first.position, blend.second.position, a );
+			joint->pose.orientation = uf::quaternion::normalize( uf::quaternion::slerp( blend.first.orientation, blend.second.orientation, a ) );
+			joint->pose.scale = uf::vector::mix( blend.first.scale, blend.second.scale, a );
+		}
+		animator->blend.a = a;
+		if ( a >= 1 ) {
+			animator->blend.a = -std::numeric_limits<float>::max();
+			animator->blend.map.clear();
+		}
 	}
 UPDATE:
 	if ( animator ) { UF_PROFILE_ZONE("graph: players");
 		::updatePlayers( graph, *animator, delta );
 	}
 	{ UF_PROFILE_ZONE("graph: rig");
+		const bool holding = ::takeHolds( graph, animator );
 		uf::graph::solveRig( graph, delta );
-	}
-	{ UF_PROFILE_ZONE("graph: joint entities");
-		::bridge( graph, animator );
+		::givePoses( graph, animator, holding );
 	}
 	{ UF_PROFILE_ZONE("graph: joints");
 		if ( animator ) {
@@ -385,6 +406,15 @@ namespace {
 			if ( ragdolled ) {
 				auto transform = uf::transform::flatten( entity->getComponent<pod::Transform<>>() );
 				joints[i] = inverseTransform * ( inverseRoot * uf::transform::model( transform ) ) * skin.inverseBindMatrices[i];
+			} else if ( animator.ragdolled ) {
+				// one with no entity goes where the nearest above it that has one was put, as its pose has it under that one (none: as posed)
+				const auto* joint = uf::animator::jointOf( &animator, nodeID );
+				uf::Object* above = NULL;
+				int32_t aboveNode = -1;
+				for ( int32_t at = joint ? joint->parent : -1; at >= 0 && !above; at = animator.joints[at].parent ) if ( ( above = instance.entityOf( animator.joints[at].node ) ) ) aboveNode = animator.joints[at].node;
+				pod::Matrix4f world = uf::animator::world( &animator, nodeID );
+				if ( above ) world = inverseRoot * uf::transform::model( uf::transform::flatten( above->getComponent<pod::Transform<>>() ) ) * uf::matrix::inverse( uf::animator::world( &animator, aboveNode ) ) * world;
+				joints[i] = inverseTransform * world * skin.inverseBindMatrices[i];
 			} else if ( posed ) {
 				joints[i] = inverseTransform * uf::animator::world( &animator, nodeID ) * skin.inverseBindMatrices[i];
 			} else {
@@ -661,7 +691,7 @@ namespace {
 	}
 }
 
-void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
+void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node, bool start ) {
 	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& name = graph.model->skins[node.skin];
 	auto& skin = storage.skins[name];
@@ -685,8 +715,8 @@ void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
 
 	UF_MSG_DEBUG_IN( Asset, "Ragdoll: {} joints, {} with a body ({} bodies and {} limits described)", skin.joints.size(), std::count( rig.hasBody.begin(), rig.hasBody.end(), true ), said.size(), limits.size() );
 
-	// starting pose can be a frame of one of the graph's animations
-	if ( !described.animation.empty() ) {
+	// starting pose can be a frame of one of the graph's animations (as it is loaded: one made as it runs starts from where its joints are)
+	if ( start && !described.animation.empty() ) {
 		uf::stl::string key = graph.model->key;
 		if ( key != "" ) key += ":";
 		auto found = storage.animations.map.find( key + described.animation );
@@ -715,7 +745,7 @@ void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
 		}
 	}
 
-	for ( const auto& [ jointName, angles ] : described.pose ) {
+	if ( start ) for ( const auto& [ jointName, angles ] : described.pose ) {
 		for ( auto i = 0; i < skin.joints.size(); ++i ) {
 			auto* jointEntity = instance->entityOf( skin.joints[i] );
 			if ( ::nameOf( *animator, skin.joints[i] ) != jointName || !jointEntity ) continue;
@@ -856,4 +886,24 @@ void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
 
 	animator->ragdolled = true;
 	// works only pre-init and for no scaling
+}
+
+void uf::graph::ragdoll( pod::Graph& graph, bool on ) {
+	auto* animator = uf::animator::of( graph );
+	const auto* instance = uf::graph::instanceOf( std::as_const( graph ) );
+	if ( !animator || !instance || animator->ragdolled == on ) return;
+	if ( on ) {
+		for ( const auto& node : graph.model->nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( graph, node, false );
+		return;
+	}
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	for ( const auto& name : graph.model->skins ) for ( auto index : storage.skins[name].joints ) {
+		auto* entity = instance->entityOf( index );
+		if ( !entity || !entity->hasComponent<pod::PhysicsBody>() ) continue;
+		uf::physics::destroy( *entity );
+		entity->deleteComponent<pod::PhysicsBody>();
+	}
+	for ( auto& joint : animator->joints ) joint.giving = joint.holding = false; // (where the bodies left its entities is not a hold)
+	animator->ragdolled = false;
+	for ( const auto& name : graph.model->skins ) storage.skins[name].settled = false;
 }

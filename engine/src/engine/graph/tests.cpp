@@ -87,6 +87,22 @@ TEST(GraphTables_AnImportersLightmapsOffIsNotUndoneByTheModelTemplate, {
 	EXPECT_TRUE( graph.importer.lightmap == uf::property::Toggle::OFF );
 })
 
+// what an entity made of a file would say of its graph is that file's chain: what a model is exported with where none of it is spawned (a delayed asset,
+// one away with its region), not the template's defaults (dctest's CesiumMan, its x turned over by `renderer.invert`'s) (`test GraphTables`)
+TEST(GraphTables_AFileThatLoadsAModelSaysWhatItIsReadWith, {
+	const uf::stl::string folder = "user://tmp/graph-tables/";
+	uf::vfs::mkdir( folder );
+	const uf::stl::string text = R"({ "import": "/model.json", "metadata": { "graph": { "renderer": { "invert": false } } } })";
+	uf::vfs::write( folder + "animated.json", text.data(), text.size() );
+	uf::description::forget( folder + "animated.json" ); // (another's of the name, read within the same second)
+	pod::Graph graph;
+	graph.layers = uf::graph::descriptionOf( folder + "animated.json" );
+	EXPECT_EQ( graph.layers.size(), (size_t) 2 ); // (the template, then it)
+	uf::description::load( uf::graph::layersOf( graph ), uf::graph::importerTable(), &graph.importer );
+	EXPECT_FALSE( graph.importer.invert );
+	EXPECT_EQ( uf::description::jsonOf( uf::graph::layersOf( graph ), "graph.renderer.cull mode" ).as<uf::stl::string>( "" ), uf::stl::string( "back" ) ); // (the template's)
+})
+
 // an older key is found by its new name's property, and written as its new name (the old one taken out) (`test GraphTables`)
 TEST(GraphTables_AnOlderKeyIsTheSamePropertyAndIsWrittenByItsNewName, {
 	const auto& table = uf::graph::DrawDefaults::properties();

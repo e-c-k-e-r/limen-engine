@@ -1,12 +1,14 @@
 // A node of a graph taken out of the scene and put back (see uf/engine/graph/spawn.h)
 
 #include <uf/engine/graph/spawn.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/object/freeze.h>
 #include <uf/utils/math/transform.h>
 #include <uf/utils/math/matrix.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/io/io.h>
 
+#include <algorithm>
 #include <mutex>
 #include <unordered_set>
 
@@ -128,6 +130,11 @@ size_t uf::graph::spawn( pod::Graph& graph, int32_t index ) {
 	size_t made = 0;
 	if ( auto* top = uf::graph::entityOf( graph, index ) ) {
 		top->process( []( uf::Entity* entity ) { if ( !entity->isValid() ) entity->initialize(); } );
+	}
+	// a ragdoll's joints made again have no bodies: its bodies made again, of where its joints are, as its `graph.physics.ragdoll` says now
+	if ( auto* animator = uf::animator::of( graph ); animator && ( animator->ragdolled || animator->rigging.physics.ragdoll ) && std::any_of( nodes.begin(), nodes.end(), [&]( int32_t each ) { return uf::animator::jointOf( animator, each ) != nullptr; } ) ) {
+		uf::graph::ragdoll( graph, false );
+		uf::graph::ragdoll( graph, animator->rigging.physics.ragdoll );
 	}
 	auto& instance = *uf::graph::instanceOf( graph ); // (one is out: it has one)
 	const auto& model = *graph.model;

@@ -392,6 +392,8 @@ namespace uf {
 		const uf::property::Table& UF_API exporterTable();
 		// its entity's layers, plus what changed of its tables since read (importer, draw and light defaults, baker, rig): what an export re-reads it with
 		uf::stl::vector<std::shared_ptr<const uf::description::Description>> UF_API descriptionOf( uf::Object& );
+		// what an entity made of a description file would say of its graph: the file's chain, farthest first (none: empty)
+		uf::stl::vector<std::shared_ptr<const uf::description::Description>> UF_API descriptionOf( const uf::stl::string& file );
 
 		// what what it is said to be says over one of its nodes (its deltas: `graph.nodes.<id>`, by its node's ID), farthest first, the editor's last
 		uf::stl::vector<std::shared_ptr<const uf::description::Description>> UF_API deltasOf( const pod::Graph&, int32_t node );
@@ -567,7 +569,11 @@ namespace uf {
 
 		uf::stl::vector<pod::Bone> UF_API collectBones( const pod::Graph& graph, const pod::Node& node );
 		uf::stl::vector<pod::OBB> UF_API obbFromSkin( const pod::Graph& graph, const pod::Node& node );
-		void UF_API rigRagdoll( pod::Graph& graph, const pod::Node& node );
+		// a skinned, meshed node's joints given bodies (`start`: posed first as its ragdoll's start says, as it loads)
+		void UF_API rigRagdoll( pod::Graph& graph, const pod::Node& node, bool start = true );
+		// its skinned, meshed nodes' joints a ragdoll from where they are (on), or their bodies gone and the joints the animation's again (off); as it
+		// is already: left (its `graph.physics.ragdoll` set as it runs)
+		void UF_API ragdoll( pod::Graph&, bool on );
 
 		// what a scene has of its graphs on the GPU: its renderer scene made (the current scene's, a scene's, one's); let go with what the registry holds
 		// (what holds them: a scene, a store of its own)

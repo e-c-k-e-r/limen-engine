@@ -38,6 +38,9 @@ namespace binds {
 	void wake( uf::Object& self ) {
 		self.wake();
 	}
+	// a joint's entity that holds its bone where it was put (a script moved it): let go, the bone the animation's again (false: it held none)
+	bool letGo( uf::Object& self ) { return uf::graph::letGo( self ); }
+	bool holding( uf::Object& self ) { return uf::graph::holding( self ); }
 	bool bind(uf::Object& self, const uf::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
 		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::Metadata)}) ) uf::instantiator::bind( "LuaBehavior", self );
 		pod::Behavior* behaviorPointer = NULL;
@@ -298,6 +301,8 @@ namespace {
 				.method<&binds::panel>( "panel" )
 				.method<&binds::bind>( "bind" )
 				.method<&binds::wake>( "wake" )
+				.method<&binds::letGo>( "letGo" )
+				.method<&binds::holding>( "holding" )
 				.method<&binds::findByUid>( "findByUid" )
 				.method<&binds::findByName>( "findByName" )
 				.method<&binds::globalFindByUid>( "globalFindByUid" )

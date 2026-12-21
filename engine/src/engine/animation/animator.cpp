@@ -30,7 +30,7 @@ const uf::property::Table& uf::Animator::Rigging::properties() {
 		UF_PROPERTY( ragdoll.pose, "graph.ragdoll.pose", "pose over it, degrees by joint" ),
 		UF_PROPERTY( ragdoll.selfCollide, "graph.ragdoll.selfCollide", "bodies that collide: all, none, pairs" ),
 		UF_PROPERTY( ragdoll.collide, "graph.ragdoll.collide", "colliding pairs" ),
-		UF_PROPERTY( physics.ragdoll, "graph.physics.ragdoll", "skinned meshes are ragdolls" ),
+		UF_PROPERTY( physics.ragdoll, "graph.physics.ragdoll", "skinned meshes are ragdolls" ).effects( RAGDOLL ),
 	} );
 	return table;
 }
@@ -45,7 +45,8 @@ namespace {
 			for ( auto& bone : chain["bones"] ) if ( bone.is_string() ) { const auto name = bone.get<uf::stl::string>(); bone = ext::json::base_value::object(); bone["node"] = name; }
 		}
 	}
-	// set through the graph's entity (its root's Animator): a change remakes the rig, or plays what it says (the playing one keeps going, at the new speed)
+	// set through the graph's entity (its root's Animator): a change remakes the rig, plays what it says (the playing one keeps going, at the new speed),
+	// or rags or unrags it
 	static uf::StaticInitialization riggingProperties( []{
 		uf::property::Binding binding{ &uf::Animator::Rigging::properties(), []( uf::Entity& entity ) -> void* {
 			auto* animator = entity.hasComponent<pod::Graph>() ? uf::animator::of( entity.getComponent<pod::Graph>() ) : nullptr;
@@ -59,6 +60,8 @@ namespace {
 					uf::graph::animate( *graph, said.animation, said.speed );
 					animator->speed = said.speed;
 				}
+			} else if ( animator && ( property.changes & uf::Animator::Rigging::RAGDOLL ) ) {
+				uf::graph::ragdoll( *graph, animator->rigging.physics.ragdoll );
 			} else if ( animator ) animator->rig.stale = true;
 			entity.wake();
 		}, ::upgradeRigging };
@@ -69,11 +72,13 @@ namespace {
 	pod::Matrix4f localOf( const pod::Transform<>& transform ) {
 		return uf::matrix::translate( uf::matrix::identity(), transform.position ) * uf::quaternion::matrix( transform.orientation ) * uf::matrix::scale( uf::matrix::identity(), transform.scale );
 	}
-	// a node's parent (-1: none, or itself)
+	// a node's parent (-1: none, itself, or one it is not under: its importer put it in the world's place, as uf::graph::placeOf and its entity have it)
 	int32_t parentOf( const pod::Graph& graph, int32_t node ) {
 		const auto& nodes = graph.model->nodes;
 		const int32_t parent = nodes[node].parent;
-		return parent != node && 0 <= parent && parent < (int32_t) nodes.size() ? parent : -1;
+		const auto& described = nodes[node].description;
+		const bool under = described ? ( described->transformSet & uf::description::Description::REFERENCE ) != 0 : !( graph.importing && graph.importing->absolute.count( node ) );
+		return under && parent != node && 0 <= parent && parent < (int32_t) nodes.size() ? parent : -1;
 	}
 }
 

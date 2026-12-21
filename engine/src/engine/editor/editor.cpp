@@ -4837,6 +4837,7 @@ namespace {
 		uf::stl::unordered_set<uf::stl::string> described{ sceneFile };
 		if ( uf::vfs::exists( folder + "player.json" ) ) { files.emplace_back( folder + "player.json" ); described.insert( folder + "player.json" ); }
 		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>>> renamed; // a file's: as it says it, as it is now
+		uf::stl::unordered_map<uf::stl::string, uf::stl::string> namedBy; // an asset: the first of its files that loads it (its description, where nothing of it is spawned)
 		const auto reference = [&]( const uf::stl::string& written, const uf::stl::string& root, const uf::stl::string& from, bool description ) {
 			if ( written.empty() || written.size() > 512 ) return;
 			if ( written.find( "://" ) == uf::stl::string::npos && !written.starts_with( "/" ) && !written.starts_with( "./" ) && !written.starts_with( "../" ) ) return;
@@ -4867,7 +4868,9 @@ namespace {
 				else if ( key == "imports" || key == "includes" ) ext::json::forEach( value, [&]( const ext::json::Value& v ) { if ( v.is_string() ) reference( v.as<uf::stl::string>(), root, from, true ); } );
 				else if ( key == "assets" ) ext::json::forEach( value, [&]( const ext::json::Value& item ) {
 					const auto& said = ext::json::isObject( item ) && item.contains( "filename" ) ? item["filename"] : item;
-					if ( said.is_string() ) reference( said.as<uf::stl::string>(), root, from, uf::string::lowercase( uf::io::extension( said.as<uf::stl::string>(), -1 ) ) == "json" );
+					if ( !said.is_string() ) return;
+					reference( said.as<uf::stl::string>(), root, from, uf::string::lowercase( uf::io::extension( said.as<uf::stl::string>(), -1 ) ) == "json" );
+					if ( !from.empty() ) namedBy.emplace( uf::io::normalize( uf::io::resolveURI( said.as<uf::stl::string>(), root ) ), from );
 				});
 				else if ( key == "entities" && ext::json::isObject( value ) ) ext::json::forEach( value, [&]( const ext::json::Value& e ) { walk( e, root, from ); } );
 				else strings( value, root );
@@ -4932,6 +4935,8 @@ namespace {
 				const auto sources = uf::graph::sourcesOf( e->as<uf::Object>() );
 				if ( std::find( sources.begin(), sources.end(), uri ) != sources.end() ) { out = uf::graph::descriptionOf( e->as<uf::Object>() ); found = true; }
 			});
+			// (none spawned yet, a delayed asset's, or away with its region: what the file that loads it says, not the template's defaults)
+			if ( !found ) if ( const auto file = namedBy.find( uri ); file != namedBy.end() ) out = uf::graph::descriptionOf( file->second );
 			return out;
 		};
 		for ( const auto& at : ownModels ) {

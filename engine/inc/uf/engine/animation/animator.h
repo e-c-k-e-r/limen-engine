@@ -54,7 +54,7 @@ namespace uf {
 			pod::rig::Ground ground;
 			pod::rig::Ragdoll ragdoll;
 			struct { bool ragdoll = false; } physics; // its skinned, meshed nodes' bodies: a ragdoll
-			enum Changes : uint32_t { ANIMATE = 1 }; // (plays again; other changes remake the rig)
+			enum Changes : uint32_t { ANIMATE = 1, RAGDOLL = 2 }; // (plays again, rags or unrags; other changes remake the rig)
 			static const uf::property::Table& properties();
 		} rigging;
 		pod::Rig rig; // made of `rigging` by name (stale: made again)

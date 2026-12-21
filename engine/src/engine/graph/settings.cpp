@@ -4,6 +4,8 @@
 #include <uf/engine/description/description.h>
 #include "../ext/baking/behavior.h"
 
+#include <algorithm>
+
 namespace {
 	// what a toggle may be
 	const ext::json::Value& toggles() {
@@ -91,6 +93,15 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 		if ( const auto* animator = uf::animator::of( graph ) ) diff( uf::Animator::Rigging::properties(), animator->rigging );
 		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
 	}
+	return out;
+}
+uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::descriptionOf( const uf::stl::string& file ) {
+	uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
+	const auto* described = uf::description::load( file );
+	if ( !described ) return out;
+	auto chain = described->chain();
+	std::reverse( chain.begin(), chain.end() );
+	for ( const auto* layer : chain ) out.emplace_back( std::shared_ptr<const uf::description::Description>(), layer ); // (the cache's: kept)
 	return out;
 }
 
