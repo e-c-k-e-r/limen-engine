@@ -65,6 +65,7 @@ namespace {
 
 		if ( !root.isValid() ) root.initialize();
 		for ( auto* entity : entered ) entity->process( []( uf::Entity* each ) { if ( !each->isValid() ) each->initialize(); } );
+		uf::animator::anchorAll( root ); // what an anchor puts under a bone, now the bone can be made
 
 		// the scene's own instance, its map, spawns the scene's player at its spawn unless the scene has one (one under the scene, a prop or another
 		// file's map, spawns none); under the scene, so a rebuilt instance does not take it
@@ -212,7 +213,6 @@ void uf::graph::unload( uf::Object& root ) {
 	root.deleteComponent<uf::graph::Instance>();
 	root.deleteComponent<uf::graph::Importer>();
 	root.deleteComponent<uf::graph::Streaming>();
-	root.deleteComponent<uf::graph::Deltas>();
 	root.deleteComponent<uf::graph::DrawDefaults>();
 	root.deleteComponent<uf::graph::LightDefaults>();
 	root.deleteComponent<ext::BakingBehavior::Metadata>();

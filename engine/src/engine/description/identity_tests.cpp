@@ -52,8 +52,8 @@ TEST(Identity_ANodesIdIsItsImportersElseItsPlaceAndADuplicateHasNone, {
 	EXPECT_FALSE( uf::description::toJson( *model.nodes[1].description )["metadata"].contains( "id" ) );
 })
 
-// a node's ID is under the URI its graph is placed by, not its export's name; under one of a file's entities when that places it; a whole file is
-// its own ID; a scripted entity has none (`test Identity`)
+// a node's ID is under its root's ID, not its graph's file nor its export's name: a whole file's, or one of a file's entities' when that places it; a
+// whole file is its own ID; a scripted entity has none (`test Identity`)
 TEST(Identity_TheFileIsWhatPlacesIt, {
 	auto file = std::make_shared<const uf::description::Description>( uf::description::fromJson( parse( R"({ "entities": { "7": { "name": "Seven" } } })" ), "test://ids/scene.json" ) );
 	EXPECT_EQ( file->entities.size(), (size_t) 1 );
@@ -73,8 +73,8 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	instance.model = world.model;
 	instance.uri = "test://ids/world.bsp";
 	auto& door = nodeEntity( scene, scene, 0 );
-	EXPECT_EQ( uf::description::idOf( door ), uf::stl::string( "test://ids/world.bsp#1234" ) );
-	EXPECT_EQ( uf::description::idOf( scene, 0 ), uf::stl::string( "test://ids/world.bsp#1234" ) ); // also while away
+	EXPECT_EQ( uf::description::idOf( door ), uf::stl::string( "test://ids/scene.json#1234" ) );
+	EXPECT_EQ( uf::description::idOf( scene, 0 ), uf::stl::string( "test://ids/scene.json#1234" ) ); // also while away
 
 	auto* seven = new uf::Object;
 	scene.addChild( *seven );

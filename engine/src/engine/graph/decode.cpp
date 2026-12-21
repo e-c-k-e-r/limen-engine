@@ -525,7 +525,15 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 	import.importer = {};
 	uf::description::load( uf::graph::layersOf( import ), uf::graph::importerTable(), &import.importer );
 	model.key = import.importer.key;
-	model.minified = uf::renderer::caps().minified && import.importer.minified;
+	// its meshes' minified variant where the renderer reads them so and the export says it carries it (its import's `renderer.minified`, as
+	// uf::pack::strip reads it): a loading entity's say cannot ask a pack for what stripping left out
+	bool minified = true;
+	if ( model.imported ) {
+		auto layers = model.imported->chain();
+		std::reverse( layers.begin(), layers.end() );
+		uf::description::read( layers, "graph.renderer.minified", minified );
+	}
+	model.minified = uf::renderer::caps().minified && minified;
 
 #if UF_GRAPH_LOAD_MULTITHREAD
 	auto tasks = uf::thread::schedule(true);

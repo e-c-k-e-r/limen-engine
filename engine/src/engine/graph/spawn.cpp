@@ -158,6 +158,12 @@ const pod::Node* uf::graph::nodeOf( uf::Object& entity, uf::Object** out ) {
 	if ( out ) *out = &root;
 	return &uf::graph::modelOf( root ).nodes[index];
 }
+size_t uf::graph::spawnUnmade( uf::Object& root, int32_t index ) {
+	auto* instance = uf::graph::instanceOf( root );
+	if ( !instance || !instance->model || index < 0 || index >= (int32_t) instance->model->nodes.size() || instance->entityOf( index ) ) return 0;
+	instance->despawned.insert( uf::graph::keyOf( *instance->model, index ) ); // spawn() puts back what is flagged out
+	return uf::graph::spawn( root, index );
+}
 int32_t uf::graph::nodeIn( const uf::Object& root, const uf::Object& entity ) {
 	const auto* part = entity.getComponentPointer<uf::graph::Part>();
 	const auto* instance = uf::graph::instanceOf( root );
@@ -264,6 +270,7 @@ size_t uf::graph::spawn( uf::Object& root, int32_t index ) {
 		if ( auto* top = uf::graph::entityOf( root, each ) ) created.emplace_back( top );
 	}
 	for ( auto* top : created ) top->process( []( uf::Entity* entity ) { if ( !entity->isValid() ) entity->initialize(); } );
+	if ( !created.empty() ) uf::animator::anchorAll( root ); // made again under a bone it is anchored to
 	// respawned or restored ragdoll joints have no bodies
 	for ( auto* each : animated ) ::reragdoll( *each );
 	if ( auto* animator = uf::animator::of( root ); animator && std::any_of( nodes.begin(), nodes.end(), [&]( int32_t each ) { return uf::animator::jointOf( animator, each ) != nullptr; } ) ) ::reragdoll( root );

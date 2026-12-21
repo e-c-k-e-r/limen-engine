@@ -5,11 +5,11 @@
 			"storage mode": "scene"
 		},
 		"editor": { "enabled": false, "selection": "outline", // selection: how what is selected is shown, "shape" (its body, its meshes' boxes), "outline" (the `outline` post pass), "both"
-			// what can be added (Shift+A, the bar's Add): a file imported (a small file of its own beside the scene's, listed in its assets, what is changed of it written there), or a definition
+			// what can be added (Shift+A, the bar's Add): a file imported, by the name the menu lists (an entity of the scene's own file, what is changed of it written there)
 			"add": [
 				{ "name": "Light", "file": "/light.json" },
 				{ "name": "Citizen", "file": "/citizen.json" },
-				{ "name": "Oil drum", "definition": { "name": "oildrum001", "import": "/model.json", "assets": [ "valve://models/props_c17/oildrum001.mdl" ], "metadata": { "holdable": true, "physics": { "type": "bounding box", "mass": 25, "model mass": true }, "graph": { "key": "valve://models/props_c17/oildrum001.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } } } } }
+				{ "name": "Oil drum", "file": "/oildrum001.json" }
 			]
 		},
 		"gui": { "scale": "auto", "skin": "default" }, // how big the Gui is: a number, or "auto" (the height over 1080), `gui scale`; how its panels look: skins/<name>.json, `gui skin`

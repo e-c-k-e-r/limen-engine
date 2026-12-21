@@ -80,15 +80,22 @@ namespace {
 	// its file's inline entities, its own and its prefabs': an outer layer's entry of the same ID goes over the prefab's, a left-out one is not made;
 	// each goes under the one its `parent` names, or under it when that is missing, and is marked placed before it starts: its I/O and ID read that
 	void makeEntities( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& overs, bool start ) {
-		struct Placed { const Description* base = nullptr; uf::stl::vector<const Description*> over; bool made = false; };
+		// each entry held by its layer's owner, as the entity made of it holds it: a layer the entity owns (an add's, an editor's) may go before it
+		struct Placed { std::shared_ptr<const Description> base; uf::stl::vector<std::shared_ptr<const Description>> over; bool made = false; };
 		uf::stl::vector<Placed> placed;
-		const auto add = [&]( const Description& entity ) {
-			for ( auto& p : placed ) if ( p.base->id == entity.id ) { p.over.emplace_back( &entity ); return; }
-			placed.push_back( { &entity } );
+		const auto* origin = uf::description::originOf( self );
+		const auto ownerOf = [&]( const Description* layer ) {
+			if ( origin ) for ( const auto& own : origin->own ) if ( own.get() == layer ) return own;
+			return std::shared_ptr<const Description>(); // the cache's, never freed
+		};
+		const auto add = [&]( const Description* layer, const Description& entity ) {
+			std::shared_ptr<const Description> held( ownerOf( layer ), &entity );
+			for ( auto& p : placed ) if ( p.base->id == entity.id ) { p.over.emplace_back( std::move( held ) ); return; }
+			placed.push_back( { std::move( held ) } );
 		};
 		const auto chain = d.chain();
-		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) for ( const auto& entity : (*it)->entities ) add( entity );
-		for ( const auto* over : overs ) for ( const auto& entity : over->entities ) add( entity );
+		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) for ( const auto& entity : (*it)->entities ) add( *it, entity );
+		for ( const auto* over : overs ) for ( const auto& entity : over->entities ) add( over, entity );
 		if ( placed.empty() ) return;
 		const auto nearest = [&]( const Placed& p, auto get ) { for ( auto it = p.over.rbegin(); it != p.over.rend(); ++it ) if ( const auto v = get( **it ); v.first ) return v.second; return get( *p.base ).second; };
 		const auto parentOf = [&]( const Placed& p ) { return nearest( p, []( const Description& e ) { return std::make_pair( e.parent.valid(), e.parent ); } ); };
@@ -103,8 +110,8 @@ namespace {
 			parent.addChild( child );
 			uf::description::Placement placement;
 			placement.root = root;
-			for ( const auto* over : p.over ) placement.over.emplace_back( std::shared_ptr<const Description>( std::shared_ptr<const Description>(), over ) ); // its file's, not owned
-			child.load( *p.base, std::move( placement ) );
+			placement.over = p.over;
+			child.load( p.base, std::move( placement ) );
 			child.getComponent<uf::description::Origin>().fromFile = true;
 			if ( start ) child.initialize();
 			under( child, p.base->id );
@@ -288,7 +295,7 @@ bool uf::Object::load( const Description& d, uf::description::Placement&& placem
 	const auto& name = nearestName ? *nearestName : d.named();
 	self.setName( name.empty() ? d.typed() : name );
 	// its transform from the layers, farthest first, under its parent or an anchor where a layer asks
-	if ( placement.transform ) {
+	{
 		auto& transform = self.getComponent<pod::Transform<>>();
 		for ( const auto* layer : layers ) {
 			if ( ::compose( transform, *layer ) ) continue;
@@ -344,12 +351,14 @@ size_t uf::description::reload( uf::Object& self, const Description& now ) {
 			++changedCount;
 		}
 	}
-	// its transform, where its chain gives one
+	// its transform, each part its layers give, composed as a load composes them (offsets adding)
+	uint8_t parts = 0;
+	for ( const auto* layer : after ) parts |= layer->transformSet;
+	const auto at = placed( after );
 	auto& transform = self.getComponent<pod::Transform<>>();
-	const auto chain = now.chain();
-	for ( const auto* link : chain ) if ( link->transformSet & Description::POSITION ) { transform.position = link->transform.position; break; }
-	for ( const auto* link : chain ) if ( link->transformSet & Description::ORIENTATION ) { transform.orientation = link->transform.orientation; break; }
-	for ( const auto* link : chain ) if ( link->transformSet & Description::SCALE ) { transform.scale = link->transform.scale; break; }
+	if ( parts & Description::POSITION ) transform.position = at.position;
+	if ( parts & Description::ORIENTATION ) transform.orientation = at.orientation;
+	if ( parts & Description::SCALE ) transform.scale = at.scale;
 	return changedCount;
 }
 
@@ -364,7 +373,7 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 		payload.asComponent = asset.component;
 		if ( (uf::asset::Type) asset.type == uf::asset::Type::GRAPH ) {
 			payload.asComponent = true;
-			payload.layers = origin->shared();
+			payload.layers = uf::graph::descriptionOf( self ); // its layers, the editor's included, and its graph tables as they are now
 			payload.root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 			payload.parentUri = asset.uri;
 			// its draws released and its nodes' entities removed; its other children stay
@@ -396,21 +405,16 @@ uf::stl::string uf::description::join( const uf::stl::string& scope, const uf::s
 	return scope + ( scope.find( '#' ) == uf::stl::string::npos ? "#" : "/" ) + key;
 }
 uf::stl::string uf::description::idOf( uf::Object& root, int32_t index ) {
-	const auto& model = uf::graph::modelOf( root );
-	const auto key = uf::graph::idOf( model, index );
+	const auto key = uf::graph::idOf( uf::graph::modelOf( root ), index );
 	if ( key.empty() ) return "";
-	// its instance's root
-	const auto placer = idOf( root );
-	if ( placer.empty() ) return "";
-	// placed by a file: under the graph's URI; else through what placed the root
-	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( uf::graph::fileOf( root ), key );
-	return placer + "/" + key;
+	// under its instance's root: root.json#n3 for a root placed as a whole file, scene.json#7/n3 for a file's entity
+	return join( idOf( root ), key );
 }
 uf::stl::string uf::description::idOf( uf::Entity& entity ) {
-	// an instance node: its root's ID, then its node description's ID
+	// an instance node: its root's ID, then its node description's ID; not while it is away with its region, when its root may be gone
 	if ( entity.hasParent() ) {
-		uf::Object* root = nullptr;
-		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &root ); node && root ) return idOf( *root, (int32_t) ( node - uf::graph::modelOf( *root ).nodes.data() ) );
+		const auto* part = std::as_const( entity ).getComponentPointer<uf::graph::Part>();
+		if ( const int32_t index = part && part->root ? uf::graph::nodeIn( *part->root, entity.as<uf::Object>() ) : -1; index >= 0 ) return idOf( *part->root, index );
 	}
 	const auto* origin = originOf( entity );
 	if ( !origin || !origin->description ) return "";

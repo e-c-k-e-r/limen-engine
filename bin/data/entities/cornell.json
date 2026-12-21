@@ -2,8 +2,7 @@
 	"name": "Cornell Box",
 	"import": "/model.json",
 	"assets": [
-	//	"/cornell/cornell.glb"
-		{ "filename": "/cornell/cornell/graph.json" }
+		{ "filename": "scene://gis_cornell/world.glb" }
 	],
 	"behaviors": [],
 	"transform": {

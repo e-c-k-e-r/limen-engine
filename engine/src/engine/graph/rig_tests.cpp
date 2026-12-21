@@ -355,7 +355,7 @@ TEST(GraphRig_ABoneHasAnEntityOnlyWhileSomethingIsOnIt, {
 	auto& animator = *uf::animator::of( *root );
 	const Quat turn = uf::quaternion::axisAngle( Vec{ 0, 0, 1 }, 0.5f );
 	uf::animator::pose( &animator, 2 ).orientation = turn;
-	auto* finger = uf::animator::attach( *root, 4, uf::animator::SCRIPT );
+	auto* finger = uf::animator::attach( *root, 4, uf::animator::EDITOR );
 	EXPECT_EQ( made( *root ), uf::stl::string( "11111" ) );
 	EXPECT_TRUE( finger && finger == uf::graph::entityOf( *root, 4 ) && finger->hasParent() && &finger->getParent() == uf::graph::entityOf( *root, 3 ) );
 	EXPECT_NEAR( std::fabs( uf::graph::entityOf( *root, 2 )->getComponent<pod::Transform<>>().orientation.w - turn.w ), 0.0f, 1.0e-6f ); // made at its pose
@@ -364,21 +364,91 @@ TEST(GraphRig_ABoneHasAnEntityOnlyWhileSomethingIsOnIt, {
 	EXPECT_NEAR( uf::graph::entityOf( *root, 2 )->getComponent<pod::Transform<>>().orientation.w, 1.0f, 1.0e-6f ); // and given it
 	const Vec tip = uf::matrix::multiply<float>( uf::animator::worldOf( *root, 4 ), Vec{ 0, 0, 0 }, 1.0f );
 	EXPECT_NEAR( uf::vector::distance( tip, Vec{ 3, 0, 0 } ), 0.0f, 1.0e-5f );
-	uf::animator::detach( *root, 4, uf::animator::SCRIPT );
+	uf::animator::detach( *root, 4, uf::animator::EDITOR );
 	EXPECT_EQ( made( *root ), uf::stl::string( "10000" ) );
 	const Vec posed = uf::matrix::multiply<float>( uf::animator::worldOf( *root, 4 ), Vec{ 0, 0, 0 }, 1.0f ); // where the Animator has it
 	EXPECT_NEAR( uf::vector::distance( posed, Vec{ 3, 0, 0 } ), 0.0f, 1.0e-5f );
 
-	// a delta on the wrist: it and the bones above it are made with the instance
+	// a delta on the wrist in a layer of its root: it and the bones above it are made with the instance
 	auto* moved = new uf::Object;
-	auto delta = std::make_shared<uf::description::Description>();
-	delta->transform.position = { 1, 1, 0 };
-	delta->transformSet = uf::description::Description::POSITION;
-	moved->getComponent<uf::graph::Deltas>().nodes[uf::graph::idOf( *import.model, 3 )] = delta;
+	{
+		uf::description::Description layer;
+		auto& delta = layer.deltas.emplace_back();
+		delta.id = uf::description::Id::of( uf::graph::idOf( *import.model, 3 ) );
+		delta.transform.position = { 1, 1, 0 };
+		delta.transformSet = uf::description::Description::POSITION;
+		auto& origin = moved->getComponent<uf::description::Origin>();
+		origin.own.emplace_back( std::make_shared<const uf::description::Description>( std::move( layer ) ) );
+		origin.over.emplace_back( origin.own.back().get() );
+	}
 	instanced( *moved );
 	EXPECT_EQ( made( *moved ), uf::stl::string( "11110" ) );
 
 	for ( auto* each : { root, moved } ) each->queueDeletion();
+	uf::graph::destroy( store );
+})
+
+// a node anchored to a bone with no entity gives the bone one (and the bones above it) as its instance enters and is placed under it; the bones go
+// again with the last thing anchored to them (`test GraphRig`)
+TEST(GraphRig_ANodeAnchoredToABoneKeepsTheBonesEntity, {
+	uf::graph::ImportContext import;
+	auto& store = uf::graph::storeOf( import );
+	uf::graph::initialize( store.getComponent<uf::graph::Drawn>() );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
+	model.uri = "zz_rig_anchor";
+	model.nodes.resize( 6 );
+	{
+		auto& mesh = resources.meshes["anchor body"];
+		mesh.bind<uf::graph::mesh::Skinned, uint32_t>();
+		uf::stl::vector<uf::graph::mesh::Skinned> vertices( 3 );
+		for ( auto& vertex : vertices ) vertex.weights = { 1, 0, 0, 0 };
+		mesh.insertVertices<uf::graph::mesh::Skinned>( vertices );
+		mesh.insertIndices<uint32_t>( { 0, 1, 2 } );
+		mesh.updateDescriptor();
+	}
+	model.meshes = { "anchor body" };
+	model.nodes[0].skin = 0; model.nodes[0].mesh = 0;
+	model.root.children = { 0, 5 };
+	const char* names[] = { "body", "shoulder", "elbow", "wrist", "finger", "lamp" };
+	uf::graph::builderOf( import, 0 ).name( names[0] );
+	for ( int32_t i = 1; i < 5; ++i ) {
+		model.nodes[i].parent = i - 1;
+		model.nodes[i - 1].children = { i };
+		uf::graph::builderOf( import, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
+	}
+	uf::graph::builderOf( import, 5 ).name( names[5] );
+	model.skins.emplace_back( "anchor skin" );
+	auto& skin = resources.skins["anchor skin"];
+	skin.joints = { 1, 2, 3, 4 };
+	for ( int32_t i = 1; i < 5; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( *import.model, i ) ) );
+	auto* root = new uf::Object;
+	{
+		// its file anchors the lamp to the finger
+		uf::description::Description layer;
+		auto& delta = layer.deltas.emplace_back();
+		delta.id = { uf::description::Id::NODE, 5 };
+		delta.anchor = "finger";
+		auto& origin = root->getComponent<uf::description::Origin>();
+		origin.own.emplace_back( std::make_shared<const uf::description::Description>( std::move( layer ) ) );
+		origin.over.emplace_back( origin.own.back().get() );
+	}
+	uf::graph::instantiate( import, *root );
+	auto& instance = root->getComponent<uf::graph::Instance>();
+	instance.hold.home = &store;
+	instance.hold.alive = resources.mutex;
+	root->getComponent<uf::graph::DrawDefaults>().skinned = true;
+	uf::animator::build( *root );
+	root->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	uf::animator::anchorAll( *root ); // as it enters
+	const auto made = [&]() { uf::stl::string out; for ( int32_t i = 0; i < 6; ++i ) out += uf::graph::entityOf( *root, i ) ? '1' : '0'; return out; };
+	EXPECT_EQ( made(), uf::stl::string( "111111" ) );
+	auto* lamp = uf::graph::entityOf( *root, 5 );
+	auto* finger = uf::graph::entityOf( *root, 4 );
+	EXPECT_TRUE( lamp && finger && lamp->getComponent<pod::Transform<>>().reference == &finger->getComponent<pod::Transform<>>() );
+	if ( lamp ) lamp->queueDeletion();
+	EXPECT_EQ( made().substr( 1, 4 ), uf::stl::string( "0000" ) );
+	root->queueDeletion();
 	uf::graph::destroy( store );
 })
 

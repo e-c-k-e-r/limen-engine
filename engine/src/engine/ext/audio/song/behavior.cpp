@@ -151,7 +151,7 @@ const uf::property::Table& ext::SongBehavior::Section::properties() {
 	static const auto table = uf::property::table<Self>( "section", {
 		UF_PROPERTY( id, "id", "the game's" ),
 		UF_PROPERTY( volume, "volume", "the game's (not applied)" ),
-		UF_PROPERTY( loops, "loop_count", "repeats before it ends" ).was( "loopCount" ),
+		UF_PROPERTY( loops, "loop_count", "repeats before it ends" ),
 		UF_PROPERTY( samples, "samples", "samples (first played): songs/<sample>.wav" ),
 		UF_PROPERTY( events, "events", "event handlers; else the song's" ),
 	} );

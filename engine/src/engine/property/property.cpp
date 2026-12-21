@@ -118,13 +118,6 @@ void uf::property::save( const uf::property::Table& table, const void* object, e
 		for ( const auto& older : property.formerly ) ::erased( json, uf::string::split( older, "." ) ); // written under its own name now
 	}
 }
-void uf::property::saveChanges( const uf::property::Table& table, const void* object, const void* base, ext::json::Value& json ) {
-	for ( const auto& property : table.properties ) {
-		if ( property.codec->equal( property.in( object ), property.in( base ) ) ) continue;
-		::ensure( json, property.path ) = ::written( property, object );
-		for ( const auto& older : property.formerly ) ::erased( json, uf::string::split( older, "." ) );
-	}
-}
 namespace {
 	// copies `from`'s field into the object's: an assign of null takes the fallback, else a write then a read
 	void copied( const uf::property::Property& property, void* object, const void* from ) {

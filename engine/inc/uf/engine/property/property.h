@@ -172,8 +172,6 @@ namespace uf {
 		void UF_API load( const Table&, void* object, const ext::json::Value& json, const std::function<void(const Property&)>& changed = {} );
 		// writes what differs from the defaults at their paths and erases defaults, other keys untouched; `all` writes every one
 		void UF_API save( const Table&, const void* object, ext::json::Value& json, bool all = false );
-		// writes what differs from `base`, the struct `json` was read as; other keys untouched
-		void UF_API saveChanges( const Table&, const void* object, const void* base, ext::json::Value& json );
 		// load, but absent or invalid properties reset to their defaults
 		void UF_API reload( const Table&, void* object, const ext::json::Value& json, const std::function<void(const Property&)>& changed = {} );
 		// copies every property; `changed` gets each that differed

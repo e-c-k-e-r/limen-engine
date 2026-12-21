@@ -616,12 +616,13 @@ size_t uf::pack::strip( const uf::stl::string& file, uint32_t targets, uf::stl::
 			if ( !graph.fromJson( json ) ) continue;
 		}
 		const auto folder = folderOf( entry.path );
-		// an import with `graph.renderer.minified` false reads its meshes whole
+		// an export whose import says `graph.renderer.minified` false is read whole, whoever loads it (the reader takes the export's word)
 		if ( graph.imported ) {
 			auto layers = graph.imported->chain();
 			std::reverse( layers.begin(), layers.end() );
-			const auto minified = uf::description::jsonOf( layers, "graph.renderer.minified" );
-			if ( minified.is<bool>() && !minified.as<bool>() ) whole.insert( folder );
+			bool minified = true;
+			uf::description::read( layers, "graph.renderer.minified", minified );
+			if ( !minified ) whole.insert( folder );
 		}
 		for ( const auto& image : graph.images ) {
 			if ( image.filename.empty() || image.filename.find( "://" ) != uf::stl::string::npos ) continue;

@@ -165,15 +165,6 @@ namespace {
 	}
 }
 
-bool uf::editor::append( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& value ) {
-	size_t start = 0;
-	if ( !::valueAt( text, path, start ) ) return uf::editor::patch( text, path, "[ " + value + " ]" ); // no array yet
-	Scanner scanner{ text, start };
-	Span items;
-	if ( !::array( scanner, items ) ) return false;
-	::insert( text, items, value );
-	return true;
-}
 namespace {
 	// erases an item, array value or object member, with its comma, and its whole line when nothing else is on it but its own comment
 	void cutItem( uf::stl::string& text, const Span& span, size_t k ) {
@@ -203,55 +194,40 @@ namespace {
 		out = {};
 		return ::array( scanner, out );
 	}
-}
-bool uf::editor::erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const std::function<bool( const ext::json::Value& )>& which ) {
-	size_t start = 0;
-	if ( !::valueAt( text, path, start ) ) return false;
-	Scanner scanner{ text, start };
-	Span items;
-	if ( !::array( scanner, items ) ) return false;
-	for ( size_t k = 0; k < items.items.size(); ++k ) {
-		const auto [ from, to ] = items.items[k];
-		ext::json::Value value;
-		ext::json::decode( value, text.substr( from, to - from ) );
-		if ( !which( value ) ) continue;
-		::cutItem( text, items, k );
-		return true;
-	}
-	return false;
-}
-bool uf::editor::erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path ) {
-	if ( path.empty() ) return false;
-	size_t start = 0;
-	if ( !::valueAt( text, { path.begin(), path.end() - 1 }, start ) ) return false;
-	Scanner scanner{ text, start };
-	Members object;
-	if ( !scanner.object( object ) ) return false;
-	for ( size_t k = 0; k < object.members.size(); ++k ) if ( object.members[k].key == path.back() ) { ::cutItem( text, ::spanOf( object ), k ); return true; }
-	return false;
-}
-
-bool uf::editor::patch( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& value ) {
-	if ( path.empty() ) return false;
-	size_t at = 0;
-	for ( size_t depth = 0; depth < path.size(); ++depth ) {
-		Scanner scanner{ text, at };
+	// erases an object's member at a path, with its comma and line; false if missing
+	bool eraseMember( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path ) {
+		if ( path.empty() ) return false;
+		size_t start = 0;
+		if ( !::valueAt( text, { path.begin(), path.end() - 1 }, start ) ) return false;
+		Scanner scanner{ text, start };
 		Members object;
 		if ( !scanner.object( object ) ) return false;
-		const Member* match = NULL;
-		for ( const auto& member : object.members ) if ( member.key == path[depth] ) match = &member;
-		if ( !match ) {
-			::insert( text, object, ::quoted( path[depth] ) + ": " + ::nest( path, depth + 1, value ) );
-			return true;
-		}
-		const bool last = depth + 1 == path.size();
-		if ( last || text[match->valueStart] != '{' ) {
-			text.replace( match->valueStart, match->valueEnd - match->valueStart, last ? value : ::nest( path, depth + 1, value ) );
-			return true;
-		}
-		at = match->valueStart;
+		for ( size_t k = 0; k < object.members.size(); ++k ) if ( object.members[k].key == path.back() ) { ::cutItem( text, ::spanOf( object ), k ); return true; }
+		return false;
 	}
-	return false;
+	// sets the value at a path in place, comments and layout kept, adding missing keys; false if a non-object is in the way
+	bool patch( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& value ) {
+		if ( path.empty() ) return false;
+		size_t at = 0;
+		for ( size_t depth = 0; depth < path.size(); ++depth ) {
+			Scanner scanner{ text, at };
+			Members object;
+			if ( !scanner.object( object ) ) return false;
+			const Member* match = NULL;
+			for ( const auto& member : object.members ) if ( member.key == path[depth] ) match = &member;
+			if ( !match ) {
+				::insert( text, object, ::quoted( path[depth] ) + ": " + ::nest( path, depth + 1, value ) );
+				return true;
+			}
+			const bool last = depth + 1 == path.size();
+			if ( last || text[match->valueStart] != '{' ) {
+				text.replace( match->valueStart, match->valueEnd - match->valueStart, last ? value : ::nest( path, depth + 1, value ) );
+				return true;
+			}
+			at = match->valueStart;
+		}
+		return false;
+	}
 }
 
 namespace {
@@ -351,7 +327,7 @@ namespace {
 		if ( ::equalJson( before, after ) ) return true;
 		if ( !before.is_object() || !after.is_object() ) {
 			if ( !path.empty() && before.is_array() && after.is_array() && ::patchArray( text, path, before, after ) ) return true;
-			if ( !path.empty() ) return uf::editor::patch( text, path, uf::editor::dump( after ) );
+			if ( !path.empty() ) return ::patch( text, path, uf::editor::dump( after ) );
 			// the whole document's value, the text around it kept
 			Scanner scanner{ text, 0 };
 			scanner.skip();
@@ -364,12 +340,12 @@ namespace {
 		ext::json::forEach( before, [&]( const uf::stl::string& key, const ext::json::Value&, bool& stop ) {
 			if ( after.contains( key ) ) return;
 			path.emplace_back( key );
-			stop = !( ok = uf::editor::erase( text, path ) );
+			stop = !( ok = ::eraseMember( text, path ) );
 			path.pop_back();
 		} );
 		if ( ok ) ext::json::forEach( after, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) {
 			path.emplace_back( key );
-			stop = !( ok = before.contains( key ) ? ::patchValue( text, path, before[key], member ) : uf::editor::patch( text, path, ::layoutAdded( text, path, member ) ) );
+			stop = !( ok = before.contains( key ) ? ::patchValue( text, path, before[key], member ) : ::patch( text, path, ::layoutAdded( text, path, member ) ) );
 			path.pop_back();
 		} );
 		return ok;

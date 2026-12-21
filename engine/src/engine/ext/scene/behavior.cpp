@@ -142,18 +142,6 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 		};
 	});
 
-	this->addHook( "shader:Update.%UID%", [&](ext::json::Value& json){
-		metadata.shader.mode = json["mode"].as<uint32_t>();
-		metadata.shader.scalar = json["scalar"].as<uint32_t>();
-		metadata.shader.parameters = uf::vector::decode( json["parameters"], metadata.shader.parameters );
-		// a "time" parameter holds the time
-		if ( ext::json::isArray( json["parameters"] ) ) ext::json::forEach( json["parameters"], [&]( uint32_t i, const ext::json::Value& value ){
-			if ( value.is<uf::stl::string>() && value.as<uf::stl::string>() == "time" ) metadata.shader.time = i;
-		});
-		if ( 0 <= metadata.shader.time && metadata.shader.time < 4 ) {
-			metadata.shader.parameters[metadata.shader.time] = uf::physics::time::current;
-		}
-	});
 	// renderer restart: the view and sky box are lost with it and recreated with the next
 	this->addHook( "renderer:Lost", [&](){
 		if ( !this->hasComponent<pod::SceneView>() ) return;
@@ -854,7 +842,6 @@ const uf::property::Table& ext::ExtSceneBehavior::Metadata::properties() {
 		UF_PROPERTY( volumes, "volumes", "audio volumes (bgm, sfx, voice); user's win" ),
 		UF_PROPERTY( pvr.lighting, "pvr.lighting", "PVR lighting overrides" ).effects( VIEW ),
 		UF_PROPERTY( pvr.shadows, "pvr.shadows", "PVR shadow overrides" ).effects( VIEW ),
-		UF_PROPERTY( bake.resolution, "bake.resolution", "editor bake lightmap size, texels" ).range( 64, 8192 ),
 		UF_PROPERTY( bake.samples, "bake.samples", "bake paths per texel (ray tracing)" ).min( 1 ),
 		UF_PROPERTY( bake.bounces, "bake.bounces", "bake bounces; 0 = direct only" ).min( 0 ),
 		UF_PROPERTY( bake.lights, "bake.lights", "max lights (and shadows) in a bake" ).range( 1, 8192 ),

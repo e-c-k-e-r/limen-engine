@@ -12,6 +12,8 @@
 #include <type_traits>
 #include <utility>
 
+namespace uf { class Entity; }
+
 namespace ext {
 	namespace lua {
 		namespace native {
@@ -28,15 +30,43 @@ namespace ext {
 			template<typename T> inline constexpr size_t valueSize = sizeof(void*) + sizeof(T) + ( alignof(T) > alignof(void*) ? alignof(T) - alignof(void*) : 0 );
 			inline void* valuePlace( void* block, size_t align ) { return reinterpret_cast<void*>( ( reinterpret_cast<uintptr_t>( block ) + sizeof(void*) + align - 1 ) & ~uintptr_t( align - 1 ) ); }
 
-			template<typename T> T* to( lua_State* L, int i ) {
+			// a reference into an entity (the entity, one of its components, a member of one) holds the entity's uid after the pointer: it stops
+			// resolving once the entity is gone (uf::Entity::find misses from its queueDeletion on); 0: unchecked (one with no uid yet)
+			bool UF_API alive( size_t uid );
+			size_t UF_API uidOf( const uf::Entity* );
+			void UF_API markNative( const void* meta ); // a metatable of ours
+			bool UF_API isNative( const void* meta );
+			inline constexpr size_t ownedSize = sizeof(void*) + sizeof(size_t);
+			// the owner uid a userdata of ours holds, 0 if none (a value, an unchecked reference, not ours)
+			inline size_t ownerAt( lua_State* L, int i ) {
+				void* block = lua_touserdata( L, i );
+			#if LUA_VERSION_NUM >= 502
+				const size_t length = block ? lua_rawlen( L, i ) : 0;
+			#else
+				const size_t length = block ? lua_objlen( L, i ) : 0;
+			#endif
+				if ( length != ownedSize || !lua_getmetatable( L, i ) ) return 0;
+				const bool ours = isNative( lua_topointer( L, -1 ) );
+				lua_pop( L, 1 );
+				return ours ? *reinterpret_cast<size_t*>( static_cast<char*>( block ) + sizeof(void*) ) : 0;
+			}
+			// whether it is ours as T, and whether what it refers into is still there
+			template<typename T> T* ofType( lua_State* L, int i, bool& gone ) {
+				gone = false;
 				void* p = lua_touserdata( L, i );
 				if ( !p || !lua_getmetatable( L, i ) ) return nullptr;
 				const bool ours = lua_topointer( L, -1 ) == Type<T>::meta;
 				lua_pop( L, 1 );
-				return ours ? *static_cast<T**>( p ) : nullptr;
+				if ( !ours ) return nullptr;
+				T* object = *static_cast<T**>( p );
+				if ( static_cast<void*>( object ) != valuePlace( p, alignof(T) ) ) if ( const size_t owner = ownerAt( L, i ) ) gone = !alive( owner );
+				return gone ? nullptr : object;
 			}
+			template<typename T> T* to( lua_State* L, int i ) { bool gone = false; return ofType<T>( L, i, gone ); }
 			template<typename T> T& check( lua_State* L, int i ) {
-				T* p = to<T>( L, i );
+				bool gone = false;
+				T* p = ofType<T>( L, i, gone );
+				if ( gone ) luaL_error( L, "bad argument #%d (a %s of an entity that is gone)", i, Type<T>::name );
 				if ( !p ) luaL_error( L, "bad argument #%d (%s expected, got %s)", i, Type<T>::name, luaL_typename( L, i ) );
 				return *p;
 			}
@@ -48,9 +78,15 @@ namespace ext {
 				lua_setmetatable( L, -2 );
 				return object;
 			}
-			template<typename T> void pushRef( lua_State* L, T* p ) {
+			// a reference: an entity's checked by its own uid, else by `owner`'s, the entity it is of
+			template<typename T> void pushRef( lua_State* L, T* p, size_t owner = 0 ) {
 				if ( !p ) { lua_pushnil( L ); return; }
-				*static_cast<T**>( lua_newuserdata( L, sizeof(T*) ) ) = p;
+				if constexpr ( std::is_same_v<std::remove_cv_t<T>, uf::Entity> ) owner = uidOf( p );
+				if ( owner ) {
+					void* block = lua_newuserdata( L, ownedSize );
+					*static_cast<T**>( block ) = p;
+					*reinterpret_cast<size_t*>( static_cast<char*>( block ) + sizeof(void*) ) = owner;
+				} else *static_cast<T**>( lua_newuserdata( L, sizeof(T*) ) ) = p;
 				lua_rawgeti( L, LUA_REGISTRYINDEX, Type<T>::ref );
 				lua_setmetatable( L, -2 );
 			}
@@ -97,43 +133,44 @@ namespace ext {
 				static bool is( lua_State* L, int i ) { return lua_isnoneornil( L, i ) || to<std::remove_cv_t<T>>( L, i ); }
 			};
 
-			// a result: a T& or a T* of ours is a reference (as Sol hands them out), a T a value; tuples are several
+			// a result: a T& or a T* of ours is a reference (as Sol hands them out), of the entity `owner` when it is in one; a T a value; tuples are several
 			template<typename T> struct is_tuple : std::false_type {};
 			template<typename... A> struct is_tuple<std::tuple<A...>> : std::true_type {};
-			template<typename R> int put( lua_State* L, R&& r ) {
+			template<typename R> int put( lua_State* L, R&& r, size_t owner = 0 ) {
 				using U = bare_t<R>;
 				if constexpr ( std::is_same_v<U, bool> ) { lua_pushboolean( L, r ); return 1; }
 				else if constexpr ( std::is_integral_v<U> || std::is_enum_v<U> ) { lua_pushinteger( L, (lua_Integer) r ); return 1; } // (an integer in Lua 5.4, as Sol pushed it)
 				else if constexpr ( std::is_arithmetic_v<U> ) { lua_pushnumber( L, (lua_Number) r ); return 1; }
 				else if constexpr ( std::is_same_v<U, uf::stl::string> ) { lua_pushlstring( L, r.data(), r.size() ); return 1; }
 				else if constexpr ( is_native_v<U> ) {
-					if constexpr ( std::is_lvalue_reference_v<R> ) pushRef<U>( L, const_cast<U*>( &r ) );
+					if constexpr ( std::is_lvalue_reference_v<R> ) pushRef<U>( L, const_cast<U*>( &r ), owner );
 					else push<U>( L, std::move( r ) );
 					return 1;
 				}
-				else if constexpr ( std::is_pointer_v<U> && is_native_v<std::remove_cv_t<std::remove_pointer_t<U>>> ) { pushRef( L, const_cast<std::remove_cv_t<std::remove_pointer_t<U>>*>( r ) ); return 1; }
-				else if constexpr ( is_tuple<U>::value ) return std::apply( [L]( auto&&... v ) { return ( 0 + ... + put<decltype(v)>( L, std::forward<decltype(v)>( v ) ) ); }, std::forward<R>( r ) );
+				else if constexpr ( std::is_pointer_v<U> && is_native_v<std::remove_cv_t<std::remove_pointer_t<U>>> ) { pushRef( L, const_cast<std::remove_cv_t<std::remove_pointer_t<U>>*>( r ), owner ); return 1; }
+				else if constexpr ( is_tuple<U>::value ) return std::apply( [L, owner]( auto&&... v ) { return ( 0 + ... + put<decltype(v)>( L, std::forward<decltype(v)>( v ), owner ) ); }, std::forward<R>( r ) );
 				else if constexpr ( std::is_lvalue_reference_v<R> ) return sol::stack::push_reference( L, r ); // (a Sol type returned by reference stays one, as Sol's own call did)
 				else return sol::stack::push( L, std::forward<R>( r ) );
 			}
 
-			// a function (free, or a member: self is argument 1) as a lua_CFunction: one small function per binding
+			// a function (free, or a member: self is argument 1) as a lua_CFunction: one small function per binding; what it hands out by reference
+			// is of the entity argument 1 is of
 			template<auto F, typename R, typename... A, size_t... I>
 			int invoke( lua_State* L, R(*)(A...), std::index_sequence<I...> ) {
 				if constexpr ( std::is_void_v<R> ) { F( Arg<A>::get( L, int( I ) + 1 )... ); return 0; }
-				else return put<R>( L, F( Arg<A>::get( L, int( I ) + 1 )... ) );
+				else { const size_t owner = ownerAt( L, 1 ); return put<R>( L, F( Arg<A>::get( L, int( I ) + 1 )... ), owner ); }
 			}
 			template<auto F, typename R, typename C, typename... A, size_t... I>
 			int invoke( lua_State* L, R(C::*)(A...), std::index_sequence<I...> ) {
 				C& self = check<C>( L, 1 );
 				if constexpr ( std::is_void_v<R> ) { (self.*F)( Arg<A>::get( L, int( I ) + 2 )... ); return 0; }
-				else return put<R>( L, (self.*F)( Arg<A>::get( L, int( I ) + 2 )... ) );
+				else { const size_t owner = ownerAt( L, 1 ); return put<R>( L, (self.*F)( Arg<A>::get( L, int( I ) + 2 )... ), owner ); }
 			}
 			template<auto F, typename R, typename C, typename... A, size_t... I>
 			int invoke( lua_State* L, R(C::*)(A...) const, std::index_sequence<I...> ) {
 				const C& self = check<C>( L, 1 );
 				if constexpr ( std::is_void_v<R> ) { (self.*F)( Arg<A>::get( L, int( I ) + 2 )... ); return 0; }
-				else return put<R>( L, (self.*F)( Arg<A>::get( L, int( I ) + 2 )... ) );
+				else { const size_t owner = ownerAt( L, 1 ); return put<R>( L, (self.*F)( Arg<A>::get( L, int( I ) + 2 )... ), owner ); }
 			}
 			template<typename F> struct Arity;
 			template<typename R, typename... A> struct Arity<R(*)(A...)> { static constexpr int args = sizeof...(A), self = 0; };
@@ -173,11 +210,11 @@ namespace ext {
 
 			// a field is data: where it is and how its type is read and written (one pair per type, not per field)
 			struct Field {
-				void (*get)( lua_State*, void* );
+				void (*get)( lua_State*, void*, size_t owner );
 				void (*set)( lua_State*, int, void* );
 				uint32_t offset;
 			};
-			template<typename M> void getField( lua_State* L, void* p ) { put<M&>( L, *static_cast<M*>( p ) ); }
+			template<typename M> void getField( lua_State* L, void* p, size_t owner ) { put<M&>( L, *static_cast<M*>( p ), owner ); }
 			template<typename M> void setField( lua_State* L, int i, void* p ) { *static_cast<M*>( p ) = Arg<M>::get( L, i ); }
 			template<typename> struct Member;
 			template<typename C, typename M> struct Member<M C::*> { using type = M; using owner = C; };
@@ -217,6 +254,7 @@ namespace ext {
 					if constexpr ( requires( const T& a, const T& b ) { bool( a <= b ); } ) meta( "__le", &lessEqual<T> );
 					if constexpr ( !std::is_trivially_destructible_v<T> ) meta( "__gc", &gc<T> );
 					Type<T>::meta = lua_topointer( L, metatable );
+					markNative( Type<T>::meta );
 					lua_pushvalue( L, metatable ); Type<T>::ref = luaL_ref( L, LUA_REGISTRYINDEX );
 				}
 				template<auto... F> Class& method( const char* name ) {

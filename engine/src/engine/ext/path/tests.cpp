@@ -294,7 +294,9 @@ TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 		const auto& node = uf::graph::ownModel( import ).nodes.emplace_back();
 		ext::lgs::describeClass( import, node, dark );
 		const auto& built = uf::graph::builderOf( import, node ).description();
-		auto keys = uf::description::under( built, "" );
+		ext::json::Value keys; // its chain's, farthest first
+		const auto chain = built.chain();
+		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) ext::json::overlay( keys, uf::description::toJson( **it )["metadata"] );
 		keys["io"]["id"] = built.id.value; // "#id" targets it
 		uf::stl::vector<uf::stl::string> names;
 		for ( const auto* behavior : built.behaviors ) for ( const auto& [ named, registered ] : *uf::instantiator::behaviors ) if ( &registered == behavior ) names.emplace_back( named );

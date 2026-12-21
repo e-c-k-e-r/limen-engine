@@ -161,6 +161,9 @@ namespace {
 			const auto name = builder.description().name;
 			if ( !( import && import->absolute.count( (int32_t) index ) ) ) builder.referenced();
 			auto description = builder.build();
+			// what its importer set that no property takes, or as another kind, as a file's would be: logged, and its keys reported unclaimed
+			for ( const auto& message : builder.report().messages ) UF_MSG_WARNING( "{}: node {}: {}", model.uri, name, message );
+			uf::description::noteUnclaimed( builder.report().unclaimed, model.uri );
 			if ( name != "worldspawn" && simple ) { description.behaviors.clear(); description.prefabs.clear(); description.assets.clear(); description.children.clear(); }
 			if ( !description.id.valid() ) description.id = { uf::description::Id::NODE, (uint32_t) index };
 			if ( !ids.emplace( keyOf( description.id ), (int32_t) index ).second ) {
@@ -193,6 +196,8 @@ void uf::graph::describe( uf::graph::ImportContext& import ) {
 		taken.imported.set( "regions.list", regions );
 	}
 	// the importer's description; the entity's `graph` keys layer over it
+	for ( const auto& message : taken.imported.report().messages ) UF_MSG_WARNING( "{}: {}", model.uri, message );
+	uf::description::noteUnclaimed( taken.imported.report().unclaimed, model.uri );
 	if ( !taken.imported.description().values.empty() ) model.imported = std::make_shared<const uf::description::Description>( taken.imported.build() );
 	::describeEntries( model, &taken, import.importer.simple );
 }
@@ -417,12 +422,23 @@ static void buildModel( uf::graph::ImportContext& import ) {
 
 	// patch materials/textures
 	UF_DEBUG_TIMER_MULTITRACE("Patching textures/materials");
+	// `materials.<id>` deltas over the importer's material: a material its delta changes is its own, keyed by the delta, so another instance of the model
+	// (its share key differs by the delta) keeps the importer's
 	for ( size_t materialID = 0; materialID < model.materials.size(); ++materialID ) {
-		const auto& name = model.materials[materialID];
-		auto& material = resources.materials[name];
-
-		// `materials.<id>` deltas over the importer's material
-		if ( const auto* delta = uf::graph::materialDeltaOf( import, (int32_t) materialID ) ) uf::graph::applyMaterial( material, *delta, resources );
+		const auto* delta = uf::graph::materialDeltaOf( import, (int32_t) materialID );
+		if ( !delta ) continue;
+		const auto name = model.materials[materialID];
+		uf::stl::vector<uint8_t> bytes;
+		uf::stl::writer w( bytes );
+		uf::property::packAll( uf::graph::Importer::Material::properties(), delta, w );
+		const auto own = FMT_FORMAT( "{}@{:016x}", name, uf::algo::fnv1a<uint64_t>( uf::stl::string( bytes.begin(), bytes.end() ) ) );
+		auto material = resources.materials[name];
+		uf::graph::applyMaterial( material, *delta, resources );
+		resources.materials[own] = material;
+		if ( !import.importer.ownStore ) resources.materials.erase( name ); // read into its own store, then merged: the importer's entry would replace another instance's
+		auto& surfaces = uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial;
+		if ( const auto found = surfaces.find( name ); found != surfaces.end() ) surfaces[own] = found->second;
+		uf::graph::ownModel( import ).materials[materialID] = own;
 	}
 	// unnamed data under its token: ambient probes
 	uf::graph::ownModel( import ).tagged = import.token != 0 && uf::graph::ofHolder<pod::AmbientProbes>( import ).count( import.token ) > 0;
@@ -735,7 +751,7 @@ bool uf::graph::make( uf::Object& root, int32_t index, uf::Object& entity ) {
 		}
 
 		uf::description::Builder light;
-		light.set( "light.radius", pod::Vector2f{ range, 0.001f } );
+		light.set( "light.radius", pod::Vector2f{ range, 0.001f } ); // [far, near]: its shadow map's reversed depth ends at its range
 		light.set( "light.power", power );
 		// a source light's own falloff: the importer set power at distance 0 and range where it ends
 		if ( attenuation[0] + attenuation[1] + attenuation[2] > 0.0f ) light.set( "light.attenuation", attenuation );

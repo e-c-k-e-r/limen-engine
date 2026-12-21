@@ -402,11 +402,6 @@ void UF_API uf::load( ext::json::Value& json ) {
 		::config.engine.ext.discord.enabled = configEngineExtJson["discord"]["enabled"].as(::config.engine.ext.discord.enabled);
 	}
 #endif
-#if UF_USE_IMGUI
-	{
-		uf::editor::enabled = uf::config["engine"]["editor"]["enabled"].as(uf::editor::enabled);
-	}
-#endif
 #if UF_USE_VALL_E
 	// VALL-E settings
 	{

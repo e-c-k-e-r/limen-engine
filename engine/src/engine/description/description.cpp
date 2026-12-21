@@ -514,20 +514,38 @@ const uf::description::Description* uf::description::Description::delta( const I
 }
 
 namespace {
+	// what an import of a file reads: a pack's root description, else the file
+	uf::stl::string importOf( const uf::stl::string& filename ) {
+		if ( uf::string::lowercase( uf::io::extension( filename, -1 ) ) != "pack" ) return filename;
+		const auto packed = uf::pack::rootOf( filename );
+		return packed.empty() ? filename : packed;
+	}
 	// one file's description: its root keys, its `system` block where the root lacks them, and its entity's keys (metadata, the root as `system`)
-	Description parseFile( const ext::json::Value& file, const uf::stl::string& source, const uf::stl::string& root, uf::description::Report* report, bool nested, bool keep = false );
-	void readEntities( Description& d, const ext::json::Value& json, const uf::stl::string& root, uf::description::Report* report, uf::stl::vector<Description>& into, bool ) {
+	Description parseFile( const ext::json::Value& file, const uf::stl::string& source, const uf::stl::string& root, uf::description::Report* report, bool keep = false );
+	// a file's entities, or its node deltas (`deltas`); a layer over another description, a node's delta or an entry over a prefab's entity, makes
+	// no assets nor child files: listing them is refused
+	void readEntities( Description& d, const ext::json::Value& json, const uf::stl::string& root, uf::description::Report* report, uf::stl::vector<Description>& into, bool deltas ) {
+		const auto overAPrefabs = [&]( const Id& id ) {
+			for ( const auto* prefab : d.prefabs ) for ( const auto* link : prefab->chain() ) for ( const auto& entity : link->entities ) if ( entity.id == id ) return true;
+			return false;
+		};
 		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
 			if ( !ext::json::isObject( value ) ) return;
 			const auto id = Id::of( key ); // graph nodes are keyed by uf::graph::idOf
 			if ( !id.valid() ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
-			auto entity = ::parseFile( value, "", root, report, true );
+			auto entity = ::parseFile( value, "", root, report );
 			entity.id = id;
+			if ( ( !entity.assets.empty() || !entity.children.empty() ) && ( deltas || overAPrefabs( id ) ) ) {
+				const auto text = FMT_FORMAT( "{}: {} {} lists assets or files, which a layer over {} cannot make: dropped", d.source.empty() ? d.name : d.source, deltas ? "node" : "entity", key, deltas ? "a node" : "its prefab's entity" );
+				if ( report ) report->messages.emplace_back( text ); else UF_MSG_ERROR( "{}", text );
+				entity.assets.clear();
+				entity.children.clear();
+			}
 			into.emplace_back( std::move( entity ) );
 		});
 		std::stable_sort( into.begin(), into.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	}
-	Description parseFile( const ext::json::Value& file, const uf::stl::string& _source, const uf::stl::string& _root, uf::description::Report* report, bool nested, bool keep ) {
+	Description parseFile( const ext::json::Value& file, const uf::stl::string& _source, const uf::stl::string& _root, uf::description::Report* report, bool keep ) {
 		Description d;
 		if ( !ext::json::isObject( file ) ) return d;
 		// the `system` block fills root keys the root lacks; copied only when it does
@@ -548,8 +566,7 @@ namespace {
 		for ( const char* key : { "import", "include" } ) if ( ::at( json, key ).is<uf::stl::string>() ) imports.emplace_back( json[key].as<uf::stl::string>() );
 		for ( const char* key : { "imports", "includes" } ) ext::json::forEach( ::at( json, key ), [&]( const ext::json::Value& v ) { if ( v.is<uf::stl::string>() ) imports.emplace_back( v.as<uf::stl::string>() ); } );
 		for ( const auto& name : imports ) {
-			auto filename = uf::io::resolveURI( name, root );
-			if ( uf::string::lowercase( uf::io::extension( filename, -1 ) ) == "pack" ) { const auto packed = uf::pack::rootOf( filename ); if ( !packed.empty() ) filename = packed; }
+			const auto filename = ::importOf( uf::io::resolveURI( name, root ) );
 			const auto* prefab = uf::description::load( filename, report );
 			if ( !prefab ) { ::note( report, FMT_FORMAT( "{}: its import {} is not there", d.source, filename ) ); continue; }
 			d.prefabs.emplace_back( prefab );
@@ -640,7 +657,7 @@ namespace {
 	void writeFloats( uf::stl::writer& w, const float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::put( w, v[i] ); }
 	void readFloats( uf::stl::reader& r, float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::get( r, v[i] ); }
 	constexpr uint32_t MAGIC = 0x53444655; // "UFDS"
-	constexpr uint16_t VERSION = 3; // 3 packs struct values without their defaults, older ones are refused; 2 wrote paths under the file's folder as ./x
+	constexpr uint16_t VERSION = 4; // 4: a child file is its file and delay; 3 packs struct values without their defaults, older ones are refused; 2 wrote paths under the file's folder as ./x
 
 	// a path under `base` written as ./x, so the bytes read the same wherever they are, a moved pack too; and back
 	uf::stl::string relativeTo( const uf::stl::string& uri, const uf::stl::string& base ) {
@@ -680,7 +697,6 @@ namespace {
 		}
 		w.varint( d.children.size() );
 		for ( const auto& child : d.children ) {
-			::writeId( w, child.id );
 			w.string( ::relativeTo( child.file, base ) );
 			uf::property::bytes::put( w, child.delay );
 		}
@@ -729,7 +745,6 @@ namespace {
 		}
 		for ( size_t n = (size_t) r.varint(), i = 0; i < n && r.ok(); ++i ) {
 			auto& child = d.children.emplace_back();
-			child.id = ::readId( r );
 			child.file = ::resolvedFrom( r.string(), base );
 			uf::property::bytes::get( r, child.delay );
 		}
@@ -850,7 +865,7 @@ namespace {
 }
 
 uf::description::Description uf::description::fromJson( const ext::json::Value& json, const uf::stl::string& source, const uf::stl::string& root, Report* report, bool pending ) {
-	return ::parseFile( json, source, root, report, false, pending );
+	return ::parseFile( json, source, root, report, pending );
 }
 void uf::description::toStream( const Description& d, uf::stl::writer& w ) {
 	w.u32( ::MAGIC );
@@ -884,25 +899,7 @@ uf::description::Description uf::description::fromStream( const uf::stl::vector<
 	return d;
 }
 ext::json::Value uf::description::toJson( const Description& d ) { return ::jsonOf( d, false ); }
-
-ext::json::Value uf::description::under( const uf::stl::vector<const Description*>& layers, const uf::stl::string& prefix ) {
-	ext::json::Value out, root;
-	static_cast<ext::json::base_value&>( out ) = ext::json::base_value::object(); // {} when empty: readers expect an object
-	for ( const auto* layer : layers ) ::valuesInto( layer->values, out, root, prefix );
-	if ( prefix == "graph" ) {
-		uf::stl::unordered_set<uint32_t> written;
-		for ( auto it = layers.rbegin(); it != layers.rend(); ++it ) for ( const auto& delta : (*it)->deltas ) {
-			if ( !written.insert( delta.id.value ).second ) continue;
-			::memberAt( out, "nodes" )[delta.id.text()] = ::jsonOf( delta, true );
-		}
-	}
-	return out;
-}
-ext::json::Value uf::description::under( const Description& d, const uf::stl::string& prefix ) {
-	auto layers = d.chain();
-	std::reverse( layers.begin(), layers.end() );
-	return under( layers, prefix );
-}
+bool uf::description::isField( const uf::stl::string& key ) { return ::among( ::FIELDS, key ); }
 
 namespace {
 	// a value over the one under it: whole, or only its given components
@@ -978,7 +975,7 @@ void uf::description::overlay( Description& into, const Description& over ) {
 		if ( it != into.assets.end() ) *it = asset; else into.assets.emplace_back( asset );
 	}
 	for ( const auto& child : over.children ) {
-		auto it = std::find_if( into.children.begin(), into.children.end(), [&]( const uf::description::Child& c ) { return c.file == child.file && c.id == child.id; } );
+		auto it = std::find_if( into.children.begin(), into.children.end(), [&]( const uf::description::Child& c ) { return c.file == child.file; } );
 		if ( it != into.children.end() ) *it = child; else into.children.emplace_back( child );
 	}
 	// unclaimed keys: nearest over farthest, as pendingOf reads them
@@ -1003,7 +1000,7 @@ uf::description::Builder& uf::description::Builder::type( const uf::stl::string&
 uf::description::Builder& uf::description::Builder::id( const Id& v ) { draft.id = v; return *this; }
 uf::description::Builder& uf::description::Builder::parent( const Id& v ) { draft.parent = v; return *this; }
 uf::description::Builder& uf::description::Builder::prefab( const uf::stl::string& uri ) {
-	const auto* prefab = uf::description::load( uri, &notes );
+	const auto* prefab = uf::description::load( ::importOf( uri ), &notes );
 	if ( prefab ) draft.prefabs.emplace_back( prefab );
 	else notes.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
 	return *this;
@@ -1046,7 +1043,6 @@ uf::description::Builder& uf::description::Builder::keys( const ext::json::Value
 	}
 	::encode( list, draft.values );
 	if ( parsed.id.valid() && !draft.id.valid() ) draft.id = parsed.id;
-	draft.behaviors.insert( draft.behaviors.end(), parsed.behaviors.begin(), parsed.behaviors.end() );
 	return *this;
 }
 uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { draft.transform.position = v; draft.transformSet |= Description::POSITION; return *this; }
@@ -1063,7 +1059,7 @@ uf::description::Builder& uf::description::Builder::asset( const uf::stl::string
 	asset.delay = delay;
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { draft.children.push_back( { {}, file, delay } ); return *this; }
+uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { draft.children.push_back( { file, delay } ); return *this; }
 uf::description::Builder& uf::description::Builder::entity( Description&& d ) {
 	draft.entities.emplace_back( std::move( d ) );
 	std::stable_sort( draft.entities.begin(), draft.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
@@ -1166,7 +1162,7 @@ const uf::description::Description* uf::description::load( const uf::stl::string
 	if ( !result ) {
 		uf::Serializer json;
 		if ( !json.readFromFile( filename ) || !ext::json::isObject( json ) ) { store.building.erase( filename ); return nullptr; }
-		result = std::make_unique<Description>( ::parseFile( json, filename, "", report, false ) );
+		result = std::make_unique<Description>( ::parseFile( json, filename, "", report ) );
 	}
 	store.building.erase( filename );
 	auto& entry = store.entries[filename];
@@ -1195,6 +1191,14 @@ uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> uf::description::un
 	uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> out( store.keys.begin(), store.keys.end() );
 	store.keys.clear();
 	return out;
+}
+void uf::description::noteUnclaimed( const uf::stl::vector<uf::stl::string>& keys, const uf::stl::string& source ) {
+#if UF_DEV_ENV
+	if ( keys.empty() ) return;
+	auto& store = ::unclaimedStore();
+	std::lock_guard<std::mutex> lock( store.mutex );
+	for ( const auto& key : keys ) store.keys.emplace( key, source );
+#endif
 }
 
 // pack converter: a description's JSON packed as bytes when it reads fully as one; unpacked to JSON with paths beside it written as ./x

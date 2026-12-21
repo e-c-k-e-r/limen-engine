@@ -532,9 +532,9 @@ namespace {
 		}
 	}
 
-	// default records path, by the URI it is placed by, the same whichever form is read
-	uf::stl::string savePathOf( const uf::Object& root ) {
-		uf::stl::string name = uf::graph::fileOf( root );
+	// default records path, by its root's ID, the scope of its nodes' IDs, the same whichever form is read
+	uf::stl::string savePathOf( uf::Object& root ) {
+		uf::stl::string name = uf::description::idOf( root );
 		for ( auto& c : name ) if ( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '.' || c == '-' ) ) c = '_';
 		return "user://saves/" + name + ".records";
 	}
@@ -976,8 +976,8 @@ namespace {
 			auto* root = rootOf( metadata );
 			if ( !root ) return "no graph";
 			const uf::stl::string path = arguments.size() > 1 ? arguments[1] : savePathOf( *root );
-			// node IDs are scoped by its entity's file URI, else its model's
-			const uf::stl::string scope = uf::graph::fileOf( *root );
+			// its nodes' IDs are scoped by its root's
+			const uf::stl::string scope = uf::description::idOf( *root );
 			if ( arguments[0] == "save" ) {
 				size_t complex = 0;
 				auto entries = gatherRecords( metadata, *root, complex );

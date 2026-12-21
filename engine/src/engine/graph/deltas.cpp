@@ -68,8 +68,10 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 	const auto& node = nodes[index];
 	if ( !node.description || !node.description->id.valid() ) return out;
 	const auto& id = node.description->id;
-	if ( const auto* origin = uf::description::originOf( root ) ) for ( const auto& layer : origin->shared() ) if ( layer ) if ( const auto* delta = layer->delta( id ) ) out.emplace_back( layer, delta ); // aliasing: kept alive by its layer
-	if ( const auto* deltas = root.getComponentPointer<uf::graph::Deltas>() ) if ( const auto found = deltas->nodes.find( id.text() ); found != deltas->nodes.end() && found->second ) out.emplace_back( found->second );
+	if ( const auto* origin = uf::description::originOf( root ) ) for ( const auto& layer : origin->shared() ) if ( layer ) if ( const auto* delta = layer->delta( id ) ) {
+		if ( delta->flags & uf::description::Description::WHOLE ) out.clear(); // the editor's: the ones under it are in it
+		out.emplace_back( layer, delta ); // aliasing: kept alive by its layer
+	}
 	return out;
 }
 

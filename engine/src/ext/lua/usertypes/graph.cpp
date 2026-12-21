@@ -24,9 +24,6 @@ namespace binds {
 }
 
 #include <uf/ext/lua/component.h>
-UF_LUA_REGISTER_COMPONENT(pod::DrawCommand)
-UF_LUA_REGISTER_COMPONENT(pod::Instance)
-UF_LUA_REGISTER_COMPONENT(pod::Primitive)
 UF_LUA_REGISTER_COMPONENT(pod::Material)
 UF_LUA_NATIVE_DEFINE( pod, Material )
 UF_LUA_NATIVE_DEFINE( uf::sound, Wave )
@@ -37,23 +34,6 @@ namespace {
 	static uf::StaticInitialization nativeGraph( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
-			Class<pod::DrawCommand>( L, "DrawCommand" )
-				.field<&pod::DrawCommand::indices>( "indices" ).field<&pod::DrawCommand::instances>( "instances" )
-				.field<&pod::DrawCommand::indexID>( "indexID" ).field<&pod::DrawCommand::vertexID>( "vertexID" )
-				.field<&pod::DrawCommand::instanceID>( "instanceID" ).field<&pod::DrawCommand::total>( "total" )
-				.method<&make<pod::DrawCommand>>( "new" )
-				.global( "DrawCommand" )
-				.done();
-			Class<pod::Instance>( L, "Instance" )
-				.field<&pod::Instance::materialID>( "materialID" ).field<&pod::Instance::primitiveID>( "primitiveID" ).field<&pod::Instance::objectID>( "objectID" )
-				.method<&make<pod::Instance>>( "new" )
-				.global( "Instance" )
-				.done();
-			Class<pod::Primitive>( L, "Primitive" )
-				.field<&pod::Primitive::drawCommand>( "drawCommand" ).field<&pod::Primitive::instance>( "instance" )
-				.method<&make<pod::Primitive>>( "new" )
-				.global( "Primitive" )
-				.done();
 			Class<pod::Material>( L, "Material" )
 				.field<&pod::Material::colorBase>( "colorBase" ).field<&pod::Material::colorEmissive>( "colorEmissive" )
 				.field<&pod::Material::factorMetallic>( "factorMetallic" ).field<&pod::Material::factorRoughness>( "factorRoughness" )

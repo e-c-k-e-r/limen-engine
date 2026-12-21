@@ -11,7 +11,6 @@
 namespace uf {
 	// the scene editor: the running game under Gui panels, its own camera, the simulation paused; F1 or `editor`
 	namespace editor {
-		extern UF_API bool enabled; // engine.editor.enabled: F1 opens it
 		bool UF_API editing();
 		// the scene's controller while editing, else NULL
 		uf::Object* UF_API camera();
@@ -30,13 +29,6 @@ namespace uf {
 		pod::Vector3f UF_API eulerOf( const pod::Quaternion<>& );
 		pod::Quaternion<> UF_API orientationOf( const pod::Vector3f& euler );
 
-		// sets the value at `path` in a JSON file's text in place, comments and layout kept, adding missing keys; false if a non-object is in the way
-		bool UF_API patch( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& value );
-		// an array's: appends after its last value, making the array if missing; erases the first value `which` matches, with its comma and line
-		bool UF_API append( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& value );
-		bool UF_API erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const std::function<bool( const ext::json::Value& )>& which );
-		// erases an object's member at `path` the same way; false if missing
-		bool UF_API erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path );
 		// edits text that parses to `before` until it parses to `after`: members changed, added or erased, objects recursed into, arrays value by value;
 		// what is unchanged stays as written. false, text untouched: an edit found no place, the text is not `before`
 		bool UF_API patchChanges( uf::stl::string& text, const ext::json::Value& before, const ext::json::Value& after );

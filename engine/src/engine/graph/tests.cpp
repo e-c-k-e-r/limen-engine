@@ -53,7 +53,7 @@ TEST(GraphTables_AreReadFromItsDescriptionAndWhatItDoesNotSayIsTheirDefault, {
 	EXPECT_TRUE( uf::graph::drawDefaultsOf( root ).render );
 	EXPECT_TRUE( importer.lightmap == uf::property::Toggle::AUTO );
 	::describedAs( root, { ::graphLayer( R"({ "renderer": { "skinned": true, "cull mode": "FRONT", "front face": "ccw" }, "debug": { "draw": { "armature": true }, "static": true },
-		"shaders": { "depth": { "fragmment": "/old/depth.spv" } }, "lights": { "lightmap": false, "scale": 2 }, "stream": { "enabled": true, "radius": 0 }, "animations": { "animation": "walk" } })" ) } );
+		"shaders": { "depth": { "fragment": "/old/depth.spv" } }, "lights": { "lightmap": false, "scale": 2 }, "stream": { "enabled": true, "radius": 0 }, "animations": { "animation": "walk" } })" ) } );
 	graphdetail::readDefaults( root );
 	uf::description::load( uf::graph::layersOf( root ), uf::graph::importerTable(), &importer );
 	const auto& draws = uf::graph::drawDefaultsOf( root );
@@ -125,20 +125,8 @@ TEST(GraphTables_LightDefaultsAreReadAsItsLightsAreMadeAndAreNeitherSetNorRecord
 	EXPECT_TRUE( uf::record::captureRoot( root ).kind == uf::record::Kind::PRISTINE );
 })
 
-// an older key is its new name's property and is written under the new name, the old one removed
-TEST(GraphTables_AnOlderKeyIsTheSamePropertyAndIsWrittenByItsNewName, {
-	const auto& table = uf::graph::DrawDefaults::properties();
-	const auto* property = table.find( "graph.shaders.depth.fragmment" );
-	EXPECT_TRUE( property && property == table.find( "graph.shaders.depth.fragment" ) );
-	uf::graph::DrawDefaults draws;
-	EXPECT_EQ( uf::property::set( table, &draws, "graph.shaders.depth.fragmment", ext::json::Value( "/a.spv" ) ), uf::stl::string( "" ) );
-	EXPECT_EQ( draws.shaders.depth, uf::stl::string( "/a.spv" ) );
-	ext::json::Value out;
-	out["graph"]["shaders"]["depth"]["fragmment"] = "/b.spv";
-	uf::property::save( table, &draws, out );
-	EXPECT_EQ( out["graph"]["shaders"]["depth"]["fragment"].as<uf::stl::string>( "" ), uf::stl::string( "/a.spv" ) );
-	EXPECT_FALSE( out["graph"]["shaders"]["depth"].contains( "fragmment" ) );
-	// a toggle: true, false, or "auto", written back as given
+// a toggle: true, false, or "auto", written back as given
+TEST(GraphTables_AToggleIsWrittenBackAsGiven, {
 	const auto& importer = uf::graph::importerTable();
 	uf::graph::Importer read;
 	EXPECT_EQ( uf::property::set( importer, &read, "graph.lights.lightmap", ext::json::Value( true ) ), uf::stl::string( "" ) );
@@ -567,7 +555,7 @@ TEST(GraphTables_AnExportKeepsItsImportDescriptionAndIsReadBackTheSame, {
 	const uf::stl::string base = "user://cache/tests/graph-settings";
 	uf::io::mkdir( base );
 	const auto given = ::graphLayer( R"({ "key": "Model", "storage": { "own": true }, "renderer": { "skinned": true, "cull mode": "front" }, "animations": { "animation": "walk", "speed": 2 },
-		"shaders": { "depth": { "fragmment": "/old/depth.spv" } }, "stream": { "enabled": false } })" ); // the loading entity's
+		"shaders": { "depth": { "fragment": "/old/depth.spv" } }, "stream": { "enabled": false } })" ); // the loading entity's
 	GraphHolder written;
 	uf::graph::ownModel( written.import ).uri = base + "/model.gltf";
 	written.import.layers = { given };
@@ -2370,6 +2358,23 @@ TEST(GraphShare_AReadUnderAnotherKeyOrWithASettingThatShapesTheBuildIsAModelOfIt
 	EXPECT_TRUE( uf::graph::drawDefaultsOf( culled.root ).cull == uf::renderer::Cull::NONE && uf::graph::drawDefaultsOf( a.root ).cull == uf::renderer::Cull::BACK ); // per instance
 	EXPECT_EQ( a.model()->key, uf::stl::string( "Shared" ) );
 	EXPECT_EQ( other.model()->key, uf::stl::string( "Other" ) );
+})
+// a material delta on one instance makes its material its own: another instance of the model, read before or after under the same key, draws with the
+// import's (`test GraphShare`)
+TEST(GraphShare_AnInstancesMaterialDeltaIsItsOwnMaterial, {
+	const auto path = ::shareable();
+	const auto store = std::make_shared<uf::Component>();
+	const auto& resources = store->getComponent<uf::graph::Resources>();
+	RendererScene drawn( *store );
+	SharedRead plain( store, path, R"({ "key": "Painted" })" ), painted( store, path, R"({ "key": "Painted", "materials": { "0": { "fRoughness": 0.25 } } })" ), after( store, path, R"({ "key": "Painted" })" );
+	const auto& own = painted.model()->materials;
+	const auto& shared = plain.model()->materials;
+	EXPECT_TRUE( own.size() == 1 && shared.size() == 1 );
+	if ( own.size() != 1 || shared.size() != 1 ) return;
+	EXPECT_TRUE( own[0] != shared[0] );
+	EXPECT_NEAR( resources.materials.map.at( own[0] ).factorRoughness, 0.25f, 1.0e-6f );
+	EXPECT_TRUE( resources.materials.map.at( shared[0] ).factorRoughness != 0.25f );
+	EXPECT_TRUE( after.model() == plain.model() );
 })
 TEST(GraphShare_ReleasingTheFirstGraphOfASharedModelKeepsTheSecondsAndReleasingBothGivesThemBack, {
 	const auto path = ::shareable();

@@ -12,6 +12,8 @@ namespace uf {
 		// puts a despawned node back under its parent's entity: a detached entity as it was and woken, a destroyed one recreated
 		// returns how many are in the scene again
 		size_t UF_API spawn( uf::Object& root, int32_t index );
+		// makes a node with no entity (never made: its delta left it out, or its region was away as it loaded) as spawn() makes a despawned one
+		size_t UF_API spawnUnmade( uf::Object& root, int32_t index );
 		bool UF_API despawned( const uf::Object& root, int32_t index ); // and not spawned since
 		bool UF_API gone( const uf::Object& root, int32_t index );
 	}

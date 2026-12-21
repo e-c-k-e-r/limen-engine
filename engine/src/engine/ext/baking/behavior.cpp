@@ -201,7 +201,7 @@ const uf::property::Table& ext::BakingBehavior::Metadata::properties() {
 		UF_PROPERTY( max.shadows, "baking.shadows", "max shadows" ),
 		UF_PROPERTY( trigger.mode, "baking.trigger.mode", "when to write: once rendered, or on a key" ).among( { "rendered", "key" } ),
 		UF_PROPERTY( trigger.value, "baking.trigger.value", "trigger key" ),
-		UF_PROPERTY( trigger.quits, "baking.trigger.quits", "quit after writing" ).was( "baking.trigger.quit" ),
+		UF_PROPERTY( trigger.quits, "baking.trigger.quits", "quit after writing" ),
 		UF_PROPERTY( start.settle, "baking.settle", "seconds lights must settle before baking" ).min( 0 ),
 		UF_PROPERTY( start.wait, "baking.wait", "max settle wait, seconds" ).min( 0 ),
 	} );

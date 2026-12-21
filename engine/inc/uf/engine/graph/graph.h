@@ -246,11 +246,6 @@ namespace uf {
 			double outstandingSince = 0;
 		};
 
-		// on the root: the editor's node overrides by node ID, over the description; uf::graph::deltasOf finds the nearest
-		struct UF_API Deltas {
-			uf::stl::unordered_map<uf::stl::string, std::shared_ptr<const uf::description::Description>> nodes;
-		};
-
 		// one import's loader state, uf::graph::load and preprocess, until its instance enters the scene: uf::graph::enter
 		struct UF_API ImportContext {
 			// changed through uf::graph::ownModel, which copies a published one first
@@ -410,7 +405,7 @@ namespace uf {
 		// the graph layers an entity of this description file would have, lowest first; empty if none
 		uf::stl::vector<std::shared_ptr<const uf::description::Description>> UF_API descriptionOf( const uf::stl::string& file );
 
-		// a node's deltas, `graph.nodes.<id>` by node ID, lowest first, the editor's uf::graph::Deltas last
+		// a node's deltas, `graph.nodes.<id>` by node ID along its root's layers, lowest first; from a WHOLE one (the editor's) on, the ones under it left out
 		uf::stl::vector<std::shared_ptr<const uf::description::Description>> UF_API deltasOf( const uf::Object& root, int32_t node );
 		// the description's override of a part by its index in the model's list; NULL if none
 		const Importer::Material* UF_API materialDeltaOf( const uf::graph::ImportContext&, int32_t index );

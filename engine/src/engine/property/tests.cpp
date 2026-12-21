@@ -260,8 +260,8 @@ TEST(Property_WhatNothingClaimsIsFound, {
 TEST_WHEN(Unclaimed_NoneInTheShippedScenes, !uf::property::unclaimedOfScenes().empty(), {
 	for ( const auto& report : uf::property::unclaimedOfScenes() ) {
 		uf::stl::string keys;
-		for ( const auto& [ key, seen ] : report.keys ) keys += FMT_FORMAT( " {} ({}: {})", key, seen.count, seen.example );
-		UF_EXPECT_( report.keys.empty(), "EXPECT", "{} ({} entities) says what nothing claims:{}", report.scene, report.entities, keys );
+		for ( const auto& [ key, file ] : report.keys ) keys += FMT_FORMAT( " {} ({})", key, file );
+		UF_EXPECT_( report.keys.empty(), "EXPECT", "{} says what nothing claims:{}", report.scene, keys );
 	}
 })
 

@@ -26,7 +26,7 @@ const uf::property::Table& uf::graph::DrawDefaults::properties() {
 		UF_PROPERTY( shaders.vertex, "graph.shaders.vertex", "vertex shader (skinned./instanced. prefixed)" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.geometry, "graph.shaders.geometry", "geometry shader; none = off" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.fragment, "graph.shaders.fragment", "fragment shader; none = deferred's (forward's if blended)" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.depth, "graph.shaders.depth.fragment", "shadow map fragment shader" ).was( "graph.shaders.depth.fragmment" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.depth, "graph.shaders.depth.fragment", "shadow map fragment shader" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.culling, "graph.shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.skinning, "graph.shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
 		UF_PROPERTY( ambientFollow, "graph.ambient.follow", "meshes lit by where they move" ).effects( FOLLOW ),

@@ -106,8 +106,8 @@ namespace ext {
 			uf::stl::vector<pod::Vector4f> clearValues; // per render target attachment, in order; none: black
 			// the editor's Export tab: `exporter`, a uf::graph::Exporter applied over each model's; packed into one file by default
 			uf::graph::Exporter exporter = []{ uf::graph::Exporter e; e.pack = true; return e; }();
-			// the editor's Bake tab: lightmap size, paths per texel, bounces, max lights and shadows
-			struct { uint32_t resolution = 512; uint32_t samples = 64; uint32_t bounces = 3; uint32_t lights = 16; } bake;
+			// the editor's Bake tab: paths per texel, bounces, max lights and shadows (the size is the model's pages')
+			struct { uint32_t samples = 64; uint32_t bounces = 3; uint32_t lights = 16; } bake;
 
 			static const uf::property::Table& properties();
 		);

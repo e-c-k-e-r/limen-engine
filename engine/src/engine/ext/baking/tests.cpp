@@ -8,13 +8,13 @@ namespace {
 	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 }
 
-// a one-number resolution is a square page, `trigger.quit` is `quits` in a model's older file, at least one layer; unset fields are the
-// renderer's own, and it writes back in the table's forms (`test Baking`)
+// a one-number resolution is a square page, at least one layer; unset fields are the renderer's own, and it writes back in the table's forms
+// (`test Baking`)
 TEST(Baking_ABakersFileIsReadAndWrittenInTheTablesForms, {
 	uf::Object self;
 	ext::BakingBehavior::Metadata metadata;
 	auto json = ::parsed( R"({ "baking": { "enabled": true, "resolution": 2048, "shadows": 8192, "layers": 0, "samples": 32, "rays": false,
-		"trigger": { "mode": "rendered", "quit": false }, "output": "./lightmap.%i.png", "root": "/models/x/", "dilate": 4, "settle": 2 } })" );
+		"trigger": { "mode": "rendered", "quits": false }, "output": "./lightmap.%i.png", "root": "/models/x/", "dilate": 4, "settle": 2 } })" );
 	uf::description::read( json, metadata );
 	metadata.loaded();
 	EXPECT_EQ( metadata.size.x, 2048u ); EXPECT_EQ( metadata.size.y, 2048u );
@@ -34,10 +34,10 @@ TEST(Baking_ABakersFileIsReadAndWrittenInTheTablesForms, {
 	again.loaded();
 	for ( const auto& property : ext::BakingBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
-	// `quits` wins over `quit`; an unset resolution stays 0, the renderer's
-	ext::BakingBehavior::Metadata both;
-	auto bothJson = ::parsed( R"({ "baking": { "trigger": { "quit": false, "quits": true } } })" );
-	uf::description::read( bothJson, both );
-	both.loaded();
-	EXPECT_TRUE( both.trigger.quits ); EXPECT_EQ( both.size.x, 0u );
+	// an unset resolution stays 0, the renderer's
+	ext::BakingBehavior::Metadata unsized;
+	auto unsizedJson = ::parsed( R"({ "baking": { "trigger": { "quits": true } } })" );
+	uf::description::read( unsizedJson, unsized );
+	unsized.loaded();
+	EXPECT_TRUE( unsized.trigger.quits ); EXPECT_EQ( unsized.size.x, 0u );
 })

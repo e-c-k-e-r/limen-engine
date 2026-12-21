@@ -13,6 +13,7 @@
 #include <uf/engine/property/property.h>
 #include <uf/engine/sound/sound.h>
 #include <uf/engine/object/behavior.h>
+#include <uf/engine/scene/scene.h>
 #include <uf/utils/io/fmt.h>
 
 uf::stl::unordered_map<uf::stl::string, ext::lua::GetComponent> ext::lua::componentGetters;
@@ -42,14 +43,6 @@ namespace binds {
 	// releases a joint entity holding its bone where a script put it, back to the animation; false: it held none
 	bool letGo( uf::Object& self ) { return uf::animator::letGo( self ); }
 	bool holding( uf::Object& self ) { return uf::animator::holding( self ); }
-	// on an instance root: a node's entity by its name, a bone's made and kept for what a script puts on it (a socket); uid 0: none
-	uf::Object& joint( uf::Object& self, const uf::stl::string& name ) {
-		const auto& model = uf::graph::modelOf( self );
-		const auto* node = uf::graph::find( model, name );
-		if ( auto* entity = node ? uf::animator::attach( self, (int32_t) ( node - model.nodes.data() ), uf::animator::SCRIPT ) : NULL ) return *entity;
-		static uf::Object null;
-		return null;
-	}
 	// on an instance root: blends a graph `ik` chain, like "rfoot" or "lhand", toward a world target by `weight` from the animation pose
 	bool ikTarget( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float weight ) {
 		return uf::animator::ikTarget( self, chain, target, weight );
@@ -105,30 +98,11 @@ namespace binds {
 		return true;
 	}
 
-	uf::Object& findByUid( uf::Object& self, size_t index ) {
-		auto* pointer = self.findByUid( index );
-		if ( pointer ) return pointer->as<uf::Object>();
-		static uf::Object null;
-		return null;
-	}
-	uf::Object& findByName( uf::Object& self, const uf::stl::string& index ){
-		auto* pointer = self.findByName( index );
-		if ( pointer ) return pointer->as<uf::Object>();
-		static uf::Object null;
-		return null;
-	}
-	uf::Object& globalFindByUid( uf::Object& self, size_t index ) {
-		auto* pointer = self.globalFindByUid( index );
-		if ( pointer ) return pointer->as<uf::Object>();
-		static uf::Object null;
-		return null;
-	}
-	uf::Object& globalFindByName( uf::Object& self, const uf::stl::string& index ){
-		auto* pointer = self.globalFindByName( index );
-		if ( pointer ) return pointer->as<uf::Object>();
-		static uf::Object null;
-		return null;
-	}
+	// lookups: nil when nothing is found
+	uf::Object* findByUid( uf::Object& self, size_t index ) { auto* found = self.findByUid( index ); return found ? &found->as<uf::Object>() : NULL; }
+	uf::Object* findByName( uf::Object& self, const uf::stl::string& index ) { auto* found = self.findByName( index ); return found ? &found->as<uf::Object>() : NULL; }
+	uf::Object* globalFindByUid( uf::Object& self, size_t index ) { auto* found = self.globalFindByUid( index ); return found ? &found->as<uf::Object>() : NULL; }
+	uf::Object* globalFindByName( uf::Object& self, const uf::stl::string& index ) { auto* found = self.globalFindByName( index ); return found ? &found->as<uf::Object>() : NULL; }
 	uf::Object& createChild( uf::Object& self, sol::optional<bool> init ) {
 		return self.createChild( init.value_or( true ) );
 	}
@@ -140,16 +114,14 @@ namespace binds {
 		self.removeChild( child );
 		return self;
 	}
-	// from its file, or a table as an entity's JSON
-	uf::Object& loadChild( uf::Object& self, sol::object from, sol::optional<bool> init ) {
+	// from its file, or a table as an entity's JSON; nil if it could not be made
+	uf::Object* loadChild( uf::Object& self, sol::object from, sol::optional<bool> init ) {
 		uf::Entity* pointer = NULL;
 		if ( from.get_type() == sol::type::table ) {
 			auto encoded = ext::lua::encode( from.as<sol::table>() );
 			if ( encoded ) pointer = self.loadChildPointer( uf::Serializer( encoded.value() ), init.value_or(true) );
 		} else pointer = self.loadChildPointer( from.is<uf::stl::string>() ? from.as<uf::stl::string>() : uf::stl::string(), init.value_or(true) );
-		if ( pointer ) return pointer->as<uf::Object>();
-		static uf::Object null;
-		return null;
+		return pointer ? &pointer->as<uf::Object>() : NULL;
 	}
 	sol::table getChildren( uf::Object& self ){
 		sol::table table = ext::lua::createTable();
@@ -158,9 +130,7 @@ namespace binds {
 		}
 		return table;
 	}
-	uf::Object& getParent( uf::Object& self ){
-		return self.getParent().as<uf::Object>();
-	}
+	uf::Object* getParent( uf::Object& self ) { return self.hasParent() ? &self.getParent().as<uf::Object>() : NULL; } // nil at the root
 	void addHook( uf::Object& self, const uf::stl::string& name, LUA_FUN fun ) {
 		self.addHook( name, [fun](ext::json::Value& json){
 			// cringe
@@ -281,23 +251,12 @@ namespace {
 		it->second( L, self );
 		return 1;
 	}
-	// Object( file or table, init ): built in the userdata for Lua to collect, as Sol's initializer did; no argument is an error
+	// Object( file or table, init ): made as any entity is, a child of the scene, which owns it; a reference to it, nil if it could not be made
 	int construct( lua_State* L ) {
 		if ( lua_isnone( L, 2 ) ) return luaL_error( L, "Object( file or table, init ) takes at least one argument" );
-		uf::Object& self = *push<uf::Object>( L );
-		sol::object arg = sol::stack::get<sol::object>( L, 2 );
-		auto init = sol::stack::get<sol::optional<bool>>( L, 3 );
-		if ( arg.is<uf::stl::string>() ) {
-			self.load( arg.as<uf::stl::string>() );
-		} else if ( arg.is<sol::table>() ) {
-			auto encoded = ext::lua::encode( arg.as<sol::table>() );
-			if ( encoded ) {
-				uf::Serializer json = encoded.value();
-				self.load( json );
-			}
-		}
-		if ( init.value_or( true ) ) self.initialize();
-		return 1;
+		const auto arg = sol::stack::get<sol::object>( L, 2 );
+		const auto init = sol::stack::get<sol::optional<bool>>( L, 3 );
+		return put<uf::Object*>( L, binds::loadChild( uf::scene::getCurrentScene(), arg, init ) );
 	}
 	static uf::StaticInitialization nativeObject( []{
 		ext::lua::onInitialization( []{
@@ -328,7 +287,6 @@ namespace {
 				.method<&binds::wake>( "wake" )
 				.method<&binds::letGo>( "letGo" )
 				.method<&binds::holding>( "holding" )
-				.method<&binds::joint>( "joint" )
 				.method<&binds::ikTarget>( "ikTarget" )
 				.method<&binds::ikRotation>( "ikRotation" )
 				.method<&binds::ikRelease>( "ikRelease" )

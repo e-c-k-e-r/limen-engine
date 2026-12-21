@@ -278,7 +278,7 @@ const uf::property::Table& ext::LightBehavior::Metadata::properties() {
 		UF_PROPERTY( power, "light.power", "brightness" ).min( 0 ),
 		UF_PROPERTY( level, "light.level", "current power scale; 0 = off, 1 = full" ).min( 0 ).derive(),
 		UF_PROPERTY( range, "light.range", "reach; 0 = from its planes" ).min( 0 ).effects( REACH ),
-		UF_PROPERTY( planes, "light.radius", "shadow near/far planes; far 0 = infinite" ).effects( MAP | REACH ),
+		UF_PROPERTY( planes, "light.radius", "shadow depth planes, reversed: [near, 0] reaches forever, [far, near] ends at far" ).effects( MAP | REACH ),
 		UF_PROPERTY( attenuation, "light.attenuation", "falloff: constant, linear, quadratic; all 0 = engine's" ),
 		UF_PROPERTY( fov, "light.fov", "spot shadow FOV, degrees" ).range( 1, 179 ).effects( MAP ),
 		UF_PROPERTY( coneOuter, "light.cone.outer", "spot outer cone, degrees from axis" ).range( 0, 180 ),

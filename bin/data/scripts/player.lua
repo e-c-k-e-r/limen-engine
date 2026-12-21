@@ -91,6 +91,7 @@ local function tickGravGun( transform, axes, inputState )
 		if mouse3 then heldObject.rotate = not heldObject.rotate end
 
 		local prop = entities.get( heldObject.uid )
+		if not prop then heldObject.uid = 0 return end -- gone while held
 		local propTransform = prop:getComponent("Transform")
 		local propPhysics = prop:getComponent("PhysicsBody")
 
@@ -302,7 +303,8 @@ ent:addHook( "entity:Use.%UID%", function( payload )
 	local validUse = false
 	if heldObject.uid == 0 and payload.depth > 0 then
 		local prop = entities.get( payload.uid )
-		if prop:property("holdable") then
+		if not prop then
+		elseif prop:property("holdable") then
 			validUse = true
 			heldObject.uid = payload.uid
 			heldObject.distance = (ent:getComponent("Transform").position - prop:getComponent("Transform"):flatten().position):norm()
@@ -313,7 +315,7 @@ ent:addHook( "entity:Use.%UID%", function( payload )
 	elseif heldObject.uid ~= 0 then
 		validUse = true
 		local prop = entities.get( heldObject.uid )
-		prop:getComponent("PhysicsBody"):enableGravity(true)
+		if prop then prop:getComponent("PhysicsBody"):enableGravity(true) end
 		heldObject.uid = 0
 	end
 	playUiSound(validUse and "select" or "deny")

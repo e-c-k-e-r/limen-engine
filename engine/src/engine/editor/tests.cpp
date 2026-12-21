@@ -17,26 +17,8 @@ TEST(Editor_AnOrbitRoundTripsItsCamera, {
 	}
 })
 
-// a value changes in place, comments kept; a missing key goes after the object's last member in its layout (`test Editor`)
-TEST(Editor_APatchChangesOnlyWhatItSets, {
-	auto patchText = []( uf::stl::string text, const uf::stl::vector<uf::stl::string>& path, const uf::stl::string& value ) { EXPECT_TRUE( uf::editor::patch( text, path, value ) ); return text; };
-	// in place, comments kept
-	EXPECT_EQ( patchText( "{\n\t// a light\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 6, \"shadows\": false } // bright\n\t}\n}", { "metadata", "light", "power" }, "8" ),
-		uf::stl::string( "{\n\t// a light\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 8, \"shadows\": false } // bright\n\t}\n}" ) );
-	// missing and nested, on its own line
-	EXPECT_EQ( patchText( "{\n\t\"name\": \"Dev Light\",\n\t\"transform\": { \"position\": [ 0, 12, 2 ] }\n}", { "metadata", "light", "power" }, "6" ),
-		uf::stl::string( "{\n\t\"name\": \"Dev Light\",\n\t\"transform\": { \"position\": [ 0, 12, 2 ] },\n\t\"metadata\": { \"light\": { \"power\": 6 } }\n}" ) );
-	// one line, trailing comma, past a comment, empty object, CRLF
-	EXPECT_EQ( patchText( "{ \"position\": [ 0, 12, 2 ] }", { "scale" }, "[ 1, 1, 1 ]" ), uf::stl::string( "{ \"position\": [ 0, 12, 2 ], \"scale\": [ 1, 1, 1 ] }" ) );
-	EXPECT_EQ( patchText( "{\n\t\"a\": 1,\n}", { "b" }, "2" ), uf::stl::string( "{\n\t\"a\": 1,\n\t\"b\": 2,\n}" ) );
-	EXPECT_EQ( patchText( "{\n\t\"a\": 1 // one\n}", { "b" }, "2" ), uf::stl::string( "{\n\t\"a\": 1, // one\n\t\"b\": 2\n}" ) );
-	EXPECT_EQ( patchText( "{}", { "a" }, "1" ), uf::stl::string( "{ \"a\": 1 }" ) );
-	EXPECT_EQ( patchText( "{\r\n\t\"a\": 1\r\n}", { "b" }, "2" ), uf::stl::string( "{\r\n\t\"a\": 1,\r\n\t\"b\": 2\r\n}" ) );
-	// a non-object in the way is replaced by the object the path needs
-	EXPECT_EQ( patchText( "{ \"light\": null }", { "light", "power" }, "3" ), uf::stl::string( "{ \"light\": { \"power\": 3 } }" ) );
-	uf::stl::string text = "[ 1 ]";
-	EXPECT_FALSE( uf::editor::patch( text, { "a" }, "1" ) );
-
+// a value is dumped on one line as the scene files write it, floats as floats (`test Editor`)
+TEST(Editor_ADumpIsOneLineWithFloatsAsWritten, {
 	ext::json::Value value;
 	ext::json::decode( value, uf::stl::string( "{ \"position\": [ 0, 12.5, 2 ] }" ) );
 	EXPECT_EQ( uf::editor::dump( value ), uf::stl::string( "{ \"position\": [ 0, 12.5, 2 ] }" ) );
@@ -57,24 +39,6 @@ TEST(Editor_EulerAnglesGiveBackTheRotation, {
 	const auto camera = uf::editor::transformOf( orbit ).orientation;
 	const auto fromEuler = uf::editor::orientationOf( { -25 * D, 40 * D, 0 } );
 	EXPECT_NEAR( std::fabs( uf::vector::dot( pod::Vector4f{ camera.x, camera.y, camera.z, camera.w }, pod::Vector4f{ fromEuler.x, fromEuler.y, fromEuler.z, fromEuler.w } ) ), 1.0f, 1.0e-4f );
-})
-
-// append goes after an array's last value in its layout, making the array if missing; erase takes a value with its comma and line
-TEST(Editor_AnArrayIsAppendedToAndErasedFrom, {
-	uf::stl::string text = "{\n\t\"assets\": [\n\t\t{ \"filename\": \"./a.json\", \"delay\": 2 }, // the first\n\t\t{ \"filename\": \"./b.json\" }\n\t],\n\t\"metadata\": {}\n}";
-	EXPECT_TRUE( uf::editor::append( text, { "assets" }, "{ \"filename\": \"./c.json\" }" ) );
-	EXPECT_EQ( text, uf::stl::string( "{\n\t\"assets\": [\n\t\t{ \"filename\": \"./a.json\", \"delay\": 2 }, // the first\n\t\t{ \"filename\": \"./b.json\" },\n\t\t{ \"filename\": \"./c.json\" }\n\t],\n\t\"metadata\": {}\n}" ) );
-	const auto byFilename = []( const char* file ) { return [file]( const ext::json::Value& v ) { return ext::json::isObject( v ) && v["filename"].as<uf::stl::string>( "" ) == file; }; };
-	EXPECT_TRUE( uf::editor::erase( text, { "assets" }, byFilename( "./b.json" ) ) );
-	EXPECT_EQ( text, uf::stl::string( "{\n\t\"assets\": [\n\t\t{ \"filename\": \"./a.json\", \"delay\": 2 }, // the first\n\t\t{ \"filename\": \"./c.json\" }\n\t],\n\t\"metadata\": {}\n}" ) );
-	EXPECT_TRUE( uf::editor::erase( text, { "assets" }, byFilename( "./c.json" ) ) ); // the last: the comma before it goes
-	EXPECT_EQ( text, uf::stl::string( "{\n\t\"assets\": [\n\t\t{ \"filename\": \"./a.json\", \"delay\": 2 } // the first\n\t],\n\t\"metadata\": {}\n}" ) );
-	EXPECT_FALSE( uf::editor::erase( text, { "assets" }, byFilename( "./z.json" ) ) );
-	uf::stl::string flat = "{ \"a\": 1 }";
-	EXPECT_TRUE( uf::editor::append( flat, { "assets" }, "\"./x.json\"" ) );
-	EXPECT_EQ( flat, uf::stl::string( "{ \"a\": 1, \"assets\": [ \"./x.json\" ] }" ) );
-	EXPECT_TRUE( uf::editor::append( flat, { "assets" }, "\"./y.json\"" ) );
-	EXPECT_EQ( flat, uf::stl::string( "{ \"a\": 1, \"assets\": [ \"./x.json\", \"./y.json\" ] }" ) );
 })
 
 // patchChanges edits a text by its JSON's changes: members changed, added or erased in place, objects recursed into, arrays value by value; comments and
@@ -161,15 +125,19 @@ TEST(Editor_AnArraysValuesArePatchedWhereTheyAre, {
 #include <uf/utils/io/fmt.h>
 #include <uf/engine/mapper/geom.h>
 #include <uf/engine/gui/panel.h>
+#include <uf/engine/settings/settings.h>
+#include <uf/engine/object/behavior.h>
 #include <uf/utils/image/image.h>
 #include <filesystem>
 #include <cmath>
 
 namespace {
+	size_t benches = 0;
 	// the editor open on a one-lamp graph under the scene: light.json's, a spot without shadows since a point light ignores its turn; the graph's file and,
 	// while the bench lives, the scene's file are in user://tmp, so saves land there
 	struct Bench {
-		const uf::stl::string folder = "user://tmp/editor_test/";
+		// a folder of its own: its nodes' IDs are under owner.json's, so another bench's edits and history never match
+		const uf::stl::string folder = FMT_FORMAT( "user://tmp/editor_test/{}/", ++::benches );
 		uf::Object* owner = NULL; // the graph instance's root
 		uf::graph::ImportContext import; // the model's node descriptions, as an importer gives them
 		uf::stl::string sceneFile, sceneRoot;
@@ -199,9 +167,8 @@ namespace {
 			instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
 			uf::graph::tokenOf( *owner ); // it releases only its own
 			{
-				static size_t benches = 0;
 				auto& model = uf::graph::ownModel( import );
-				model.uri = FMT_FORMAT( "{}bench{}", folder, ++benches ); // unique node IDs: another bench's edits and history never match
+				model.uri = folder + "bench";
 				model.root.children = { 0 };
 				uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "lamp" ).prefab( "/light.json" );
 			}
@@ -274,8 +241,19 @@ namespace {
 		void away() { uf::graph::despawn( root(), 0 ); }
 		void back() { uf::graph::spawn( root(), 0 ); }
 		bool unsaved() { return run( "" ).find( "unsaved=0 " ) == uf::stl::string::npos; }
+		// how many changes a save would write, another test's left over included
+		size_t unsavedCount() {
+			const auto out = run( "" );
+			const auto at = out.find( "unsaved=" );
+			return at == uf::stl::string::npos ? 0 : (size_t) std::strtoull( out.c_str() + at + 8, NULL, 10 );
+		}
 	};
 	float powerOf( uf::Object& entity ) { return uf::property::get( entity, "light.power" ).as<float>( -1.0f ); }
+	// a root's layer of the editor's node deltas; NULL if it has none
+	const uf::description::Description* editLayerOf( const uf::Object& root ) {
+		if ( const auto* origin = uf::description::originOf( root ) ) for ( const auto* layer : origin->over ) if ( layer && ( layer->flags & uf::description::Description::EDITS ) ) return layer;
+		return NULL;
+	}
 	pod::Vector3f positionOf( uf::Object& entity ) { return entity.getComponent<pod::Transform<>>().position; }
 }
 
@@ -370,7 +348,7 @@ TEST(Editor_ANodesKeySurvivesItsReorder, {
 	if ( !lamp || !second ) { EXPECT_TRUE( lamp && second ); return; }
 	second->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 	const auto id = uf::description::idOf( *lamp );
-	EXPECT_TRUE( id.ends_with( "#" + uf::graph::idOf( uf::graph::modelOf( root ), 0 ) ) ); // its graph's file, then its node's ID
+	EXPECT_EQ( id, bench.folder + "owner.json#" + uf::graph::idOf( uf::graph::modelOf( root ), 0 ) ); // its root's ID, then its node's
 	const float power = powerOf( *lamp ), other = powerOf( *second );
 	bench.select( *lamp );
 	bench.run( "set metadata/light/power 3" );
@@ -386,11 +364,57 @@ TEST(Editor_ANodesKeySurvivesItsReorder, {
 	bench.run( "redo" );
 	EXPECT_NEAR( powerOf( *lamp ), 3.0f, 1.0e-4f );
 	EXPECT_NEAR( powerOf( *second ), other, 1.0e-4f );
-	{ const auto* deltas = root.getComponentPointer<uf::graph::Deltas>(); EXPECT_TRUE( deltas && deltas->nodes.count( uf::description::split( id ).second ) ); } // its delta keyed by its node's ID
+	{ const auto* edits = ::editLayerOf( root ); EXPECT_TRUE( edits && edits->delta( uf::description::Id::of( uf::description::split( id ).second ) ) ); } // its delta in its root's editor layer by its node's ID
 	bench.select( *lamp );
 	bench.run( "revert" );
 	EXPECT_NEAR( powerOf( *lamp ), power, 1.0e-4f );
 	EXPECT_FALSE( bench.unsaved() );
+})
+
+// two roots placed from files of their own loading one model: each one's nodes have IDs under its root's, so an edit, its undo and its save are its
+// root's alone (`test Editor`)
+TEST(Editor_TwoRootsOfOneModelHaveNodesOfTheirOwn, {
+	Bench bench;
+	bench.write( "second.json", "{\n\t\"name\": \"second\"\n}\n" );
+	auto& scene = uf::scene::getCurrentScene();
+	auto* second = new uf::Object;
+	scene.addChild( *second );
+	second->setName( "zz editor bench second" );
+	second->initialize();
+	second->getComponent<uf::ObjectBehavior::Metadata>().system.filename = bench.folder + "second.json";
+	{
+		auto& instance = second->getComponent<uf::graph::Instance>();
+		auto& holder = uf::graph::holderOf( bench.import );
+		instance.model = bench.import.model;
+		instance.hold.home = &holder;
+		instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
+		uf::graph::tokenOf( *second );
+		auto& origin = second->getComponent<uf::description::Origin>();
+		origin.description = uf::description::load( bench.folder + "second.json" );
+		origin.fromFile = true;
+	}
+	uf::graph::makeSubtree( *second, 0, *second );
+	auto* lamp = bench.lamp();
+	auto* other = uf::graph::entityOf( *second, 0 );
+	if ( !lamp || !other ) { EXPECT_TRUE( lamp && other ); second->queueDeletion(); return; }
+	other->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	EXPECT_EQ( uf::description::idOf( *lamp ), bench.folder + "owner.json#n0" );
+	EXPECT_EQ( uf::description::idOf( *other ), bench.folder + "second.json#n0" );
+	const float power = powerOf( *other );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 3" );
+	bench.select( *other );
+	bench.run( "set metadata/light/power 7" );
+	EXPECT_NEAR( powerOf( *lamp ), 3.0f, 1.0e-4f );
+	EXPECT_NEAR( powerOf( *other ), 7.0f, 1.0e-4f );
+	bench.run( "undo" ); // the second's
+	EXPECT_NEAR( powerOf( *other ), power, 1.0e-4f );
+	EXPECT_NEAR( powerOf( *lamp ), 3.0f, 1.0e-4f );
+	bench.run( "save" );
+	EXPECT_NEAR( bench.read( "owner.json" )["metadata"]["graph"]["nodes"]["n0"]["metadata"]["light"]["power"].as<float>( -1.0f ), 3.0f, 1.0e-4f );
+	EXPECT_FALSE( bench.read( "second.json" ).contains( "metadata" ) );
+	EXPECT_FALSE( bench.unsaved() );
+	second->queueDeletion();
 })
 
 // a node of a graph inside a node, a prop's model in a map, is found by the node IDs on the way: its edit lives in the outer node's delta, is saved
@@ -421,10 +445,8 @@ TEST(Editor_ANestedNodesEditFollowsItsNodesIDs, {
 	const auto outer = uf::graph::idOf( uf::graph::modelOf( bench.root() ), 0 );
 	// the editor's delta of a root's node
 	const auto deltaAt = []( const uf::Object& root, const uf::stl::string& id ) -> const uf::description::Description* {
-		const auto* deltas = root.getComponentPointer<uf::graph::Deltas>();
-		if ( !deltas ) return NULL;
-		const auto match = deltas->nodes.find( id );
-		return match != deltas->nodes.end() ? match->second.get() : NULL;
+		const auto* edits = ::editLayerOf( root );
+		return edits ? edits->delta( uf::description::Id::of( id ) ) : NULL;
 	};
 	// the nested delta inside the outer node's delta, by its ID
 	const auto nestedAt = [&]( int axis ) { const auto* outerDelta = deltaAt( bench.root(), outer ); const auto* nested = outerDelta ? outerDelta->delta( { uf::description::Id::SOURCE, 21 } ) : NULL; return nested ? nested->transform.position[axis] : 0.0f; };
@@ -1252,6 +1274,255 @@ TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
 	std::filesystem::remove_all( uf::vfs::resolveBase( templates ).c_str() );
 })
 
+// a template's edit saved into a scene-own file moves its entity onto that file: its ID is the file's at once, a reread of its file (its hot reload)
+// keeps it, and an undo of a change from before the save still finds it (`test Editor`)
+TEST(Editor_ATemplatesEntityIsItsOwnFilesOnceSaved, {
+	Bench bench;
+	auto& scene = uf::scene::getCurrentScene();
+	const uf::stl::string templates = FMT_FORMAT( "user://tmp/editor_test/templates_{}/", ::benches ); // outside the scene's folder
+	uf::vfs::mkdir( templates );
+	const uf::stl::string lampText = "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 70 } }\n}\n";
+	uf::vfs::write( templates + "lamp.json", lampText.data(), lampText.size() );
+	uf::description::forget( templates + "lamp.json" );
+	useSceneFile( bench, FMT_FORMAT( "{{\n\t\"name\": \"bench scene\",\n\t\"assets\": [ \"{}lamp.json\" ]\n}}\n", templates ).c_str() );
+	auto& lamp = scene.loadChild( templates + "lamp.json", false );
+	lamp.getComponent<uf::description::Origin>().fromFile = true; // as its listing places it
+	lamp.initialize();
+	bench.select( lamp );
+	bench.run( "set metadata/light/power 9" );
+	bench.run( "save" );
+	EXPECT_EQ( uf::description::idOf( lamp ), bench.folder + "lamp.json" );
+	EXPECT_EQ( lamp.getComponent<uf::ObjectBehavior::Metadata>().system.filename, bench.folder + "lamp.json" );
+	lamp.reload(); // as its hot reload does
+	EXPECT_EQ( uf::description::idOf( lamp ), bench.folder + "lamp.json" );
+	EXPECT_NEAR( powerOf( lamp ), 9.0f, 1.0e-4f );
+	bench.run( "undo" );
+	EXPECT_NEAR( powerOf( lamp ), 70.0f, 1.0e-4f );
+	EXPECT_TRUE( bench.unsaved() );
+	bench.run( "save" );
+	EXPECT_NEAR( bench.read( "lamp.json" )["metadata"]["light"]["power"].as<float>( -1.0f ), 70.0f, 1.0e-4f );
+	const auto id = uf::description::idOf( lamp );
+	lamp.queueDeletion();
+	uf::record::unmark( scene, id );
+	std::filesystem::remove_all( uf::vfs::resolveBase( templates ).c_str() );
+})
+
+// an imported light's rows are at what its instance's light layer gives (its reach, not dynamic) until changed, and a reset goes back to that (`test Editor`)
+TEST(Editor_AnImportedLightInheritsItsLightLayer, {
+	Bench bench;
+	auto& root = bench.root();
+	{
+		auto& model = uf::graph::ownModel( bench.import );
+		uf::graph::builderOf( bench.import, model.nodes.emplace_back() ).name( "imported" ).prefab( "/light.json" ).set( "light.power", 50.0f );
+		model.root.children.emplace_back( 1 );
+	}
+	bench.redescribe();
+	uf::graph::makeSubtree( root, 1, root );
+	auto* light = uf::graph::entityOf( root, 1 );
+	if ( !light ) { EXPECT_TRUE( light != NULL ); return; }
+	light->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	EXPECT_FALSE( uf::property::get( *light, "light.dynamic" ).as<bool>( true ) ); // the layer's
+	bench.select( *light );
+	const auto reset = []( const char* name ) -> uf::gui::Panel* {
+		uf::editor::tick(); // builds and syncs the inspector
+		for ( auto* r : uf::gui::roots() ) if ( auto* p = r && r->panel ? r->panel->find( FMT_FORMAT( "reset:{}", name ) ) : NULL ) return p;
+		return NULL;
+	};
+	for ( const char* name : { "light.dynamic", "light.radius", "light.power" } ) {
+		auto* button = reset( name );
+		EXPECT_TRUE( button != NULL );
+		if ( button && button->visible ) UF_MSG_ERROR( "{} shows as changed", name );
+		EXPECT_TRUE( button && !button->visible );
+	}
+	bench.run( "set metadata/light/dynamic true" );
+	bench.run( "reset metadata/light/dynamic" );
+	EXPECT_FALSE( uf::property::get( *light, "light.dynamic" ).as<bool>( true ) );
+})
+
+// a mapped object's place set by value (the inspector, `editor set`) goes into the map as a drag's does, not into a node delta over it (`test Editor`)
+TEST(Editor_AMappedObjectsPlaceSetByValueIsTheMaps, {
+	Bench bench;
+	const auto scene = useSceneFile( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	const auto has = [&]( const uf::stl::string& output, const char* what ) { const bool found = output.find( what ) != uf::stl::string::npos; if ( !found ) UF_MSG_ERROR( "{} has no {}", output, what ); return found; };
+	bench.run( "mesh material" );
+	bench.run( "mesh box 0 0 0 1 1 1" );
+	uf::Object* map = NULL;
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( !map && e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) map = &e->as<uf::Object>(); } );
+	auto* block = map && uf::graph::instanceOf( *map ) ? uf::graph::entityOf( *map, uf::graph::nodeOf( uf::graph::modelOf( *map ), uf::stl::string( "1" ) ) ) : NULL;
+	EXPECT_TRUE( block != NULL );
+	if ( !block ) { if ( map ) map->queueDeletion(); return; }
+	bench.select( *block );
+	const auto objectsOf = []( const uf::stl::string& list ) { const auto at = list.find( '\n' ); return at == uf::stl::string::npos ? uf::stl::string() : list.substr( at + 1 ); }; // after its status line
+	const auto listed = objectsOf( bench.run( "mesh list" ) );
+	bench.run( "set transform/position [ 5, 0, 0 ]" );
+	EXPECT_TRUE( has( bench.run( "mesh list" ), "at 5,0,0" ) );
+	bench.run( "save" );
+	pod::Geom geom;
+	EXPECT_TRUE( uf::geom::read( bench.folder + "map.geom", geom ) );
+	EXPECT_TRUE( geom.objects.size() == 1 && geom.objects[0].transform.position.x == 5.0f );
+	EXPECT_FALSE( bench.read( scene )["entities"]["1"]["metadata"]["graph"].contains( "nodes" ) );
+	bench.run( "undo" );
+	EXPECT_EQ( objectsOf( bench.run( "mesh list" ) ), listed );
+	map->queueDeletion();
+})
+
+// Reload Scene (`editor reload`, the Bake tab's button) saves first; what the save cannot write keeps the scene as it is, its edits with it (`test Editor`)
+TEST(Editor_ReloadingTheSceneSavesFirstAndRefusesWhatTheSaveLeaves, {
+	Bench bench;
+	auto& scene = uf::scene::getCurrentScene();
+	const uf::stl::string templates = FMT_FORMAT( "user://tmp/editor_test/templates_{}/", ::benches ); // outside the scene's folder
+	uf::vfs::mkdir( templates );
+	const uf::stl::string lampText = "{\n\t\"import\": \"/light.json\"\n}\n";
+	uf::vfs::write( templates + "lamp.json", lampText.data(), lampText.size() );
+	uf::description::forget( templates + "lamp.json" );
+	useSceneFile( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	auto& lamp = scene.loadChild( templates + "lamp.json", false ); // a template no scene file lists: not saved
+	lamp.getComponent<uf::description::Origin>().fromFile = true;
+	lamp.initialize();
+	bench.select( lamp );
+	bench.run( "set metadata/light/power 9" );
+	const auto output = bench.run( "reload" );
+	EXPECT_TRUE( output.find( "not reloaded" ) != uf::stl::string::npos );
+	EXPECT_TRUE( bench.unsaved() );
+	EXPECT_NEAR( powerOf( lamp ), 9.0f, 1.0e-4f );
+	bench.run( "undo" );
+	const auto id = uf::description::idOf( lamp );
+	lamp.queueDeletion();
+	uf::record::unmark( scene, id );
+	std::filesystem::remove_all( uf::vfs::resolveBase( templates ).c_str() );
+})
+
+// a selection detached with its region is not the selection while it is away: nothing is set on it, and it is selected again once back (`test Editor`)
+TEST(Editor_ASelectionDetachedWithItsRegionIsNotEdited, {
+	Bench bench;
+	auto* lamp = bench.lamp();
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	const float power = powerOf( *lamp );
+	bench.select( *lamp );
+	const auto unsaved = bench.unsavedCount();
+	uf::stl::vector<uf::Object*> detached;
+	uf::graph::despawn( bench.root(), 0, &detached );
+	EXPECT_TRUE( bench.run( "set metadata/light/power 3" ).starts_with( "error" ) );
+	EXPECT_NEAR( powerOf( *lamp ), power, 1.0e-4f );
+	EXPECT_EQ( bench.unsavedCount(), unsaved );
+	uf::graph::spawn( bench.root(), 0 );
+	lamp = bench.lamp();
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	bench.select( *lamp );
+	EXPECT_EQ( bench.run( "set metadata/light/power 3" ), uf::stl::string( "3" ) );
+	bench.run( "revert" );
+})
+
+// a deleted file entity's descendants in its file go with it, come back with its undo, and are taken out of the file by the save (`test Editor`)
+TEST(Editor_ADeletedEntitysDescendantsGoAndComeBackWithIt, {
+	Bench bench;
+	bench.write( "room.json", "{\n\t\"name\": \"room\",\n\t\"next id\": 5,\n\t\"entities\": {\n\t\t\"3\": { \"name\": \"zz room X\" },\n\t\t\"4\": { \"name\": \"zz room Y\", \"parent\": 3 }\n\t}\n}\n" );
+	auto* room = bench.placeFile( "room.json" );
+	if ( !room ) { EXPECT_TRUE( room != NULL ); return; }
+	// one of its children by name, not one queued to go
+	const auto childOf = []( uf::Entity& parent, const char* name ) -> uf::Object* {
+		for ( auto* child : parent.getChildren() ) if ( child->getName() == name && !child->as<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return &child->as<uf::Object>();
+		return NULL;
+	};
+	auto* x = childOf( *room, "zz room X" );
+	EXPECT_TRUE( x && childOf( *x, "zz room Y" ) );
+	if ( !x ) { room->queueDeletion(); return; }
+	bench.select( *x );
+	bench.run( "delete" );
+	EXPECT_TRUE( childOf( *room, "zz room X" ) == NULL );
+	bench.run( "undo" );
+	x = childOf( *room, "zz room X" );
+	EXPECT_TRUE( x && childOf( *x, "zz room Y" ) );
+	if ( x ) {
+		bench.select( *x );
+		bench.run( "delete" );
+		bench.run( "save" );
+		auto file = bench.read( "room.json" );
+		EXPECT_FALSE( file["entities"].contains( "3" ) );
+		EXPECT_FALSE( file["entities"].contains( "4" ) );
+	}
+	room->queueDeletion();
+})
+
+// a duplicate of an entity placed under its parent's transform is placed under it too, beside the original (`test Editor`)
+TEST(Editor_ADuplicateOfAnEntityPlacedUnderItsParentIsPlacedUnderIt, {
+	Bench bench;
+	const auto scene = useSceneFile( bench, "{\n\t\"name\": \"room\",\n\t\"next id\": 5,\n\t\"entities\": {\n\t\t\"3\": { \"name\": \"zz room X\", \"transform\": { \"position\": [ 5, 0, 0 ] } },\n\t\t\"4\": { \"name\": \"zz room Y\", \"parent\": 3, \"transform\": { \"position\": [ 1, 0, 0 ], \"reference\": \"parent\" } }\n\t}\n}\n" );
+	auto* room = bench.placeFile( scene );
+	if ( !room ) { EXPECT_TRUE( room != NULL ); return; }
+	uf::Object* y = NULL;
+	room->process( [&]( uf::Entity* e ) { if ( e && e->getName() == "zz room Y" ) y = &e->as<uf::Object>(); } );
+	if ( !y ) { EXPECT_TRUE( y != NULL ); room->queueDeletion(); return; }
+	const auto worldOf = []( uf::Object& e ) { return uf::transform::flatten( e.getComponent<pod::Transform<>>() ).position; };
+	bench.select( *y );
+	auto* copy = createdBy( bench.run( "duplicate" ) );
+	EXPECT_TRUE( copy != NULL );
+	if ( copy ) {
+		EXPECT_NEAR( uf::vector::norm( worldOf( *copy ) - worldOf( *y ) ), 1.0f, 1.0e-3f ); // beside it by its width, not at its offset from the parent
+		bench.run( "save" );
+		EXPECT_EQ( bench.read( scene )["entities"]["5"]["transform"]["reference"].as<uf::stl::string>( "" ), uf::stl::string( "parent" ) );
+	}
+	room->queueDeletion();
+})
+
+// a script table's property of a node is saved in the node's delta, as a behavior's is (`test Editor`)
+TEST(Editor_ANodesScriptPropertyIsSavedInItsDelta, {
+	Bench bench;
+	static const uf::property::Declared* table = []{
+		uf::property::Declared declared;
+		declared.table.name = "zznode";
+		ext::json::Value one; one = 1.0;
+		declared.add( "zznode.speed", "how fast", uf::property::Type::FLOAT, false, one );
+		return uf::property::declare( "test://editor_tests#zznode", std::move( declared ) );
+	}();
+	auto* lamp = bench.lamp();
+	if ( !table || !lamp ) { EXPECT_TRUE( table && lamp ); return; }
+	uf::property::attach( *lamp, *table );
+	bench.select( *lamp );
+	const auto unsaved = bench.unsavedCount();
+	bench.run( "set metadata/zznode/speed 9" );
+	bench.run( "save" );
+	EXPECT_NEAR( bench.read( "owner.json" )["metadata"]["graph"]["nodes"]["n0"]["metadata"]["zznode"]["speed"].as<float>( -1.0f ), 9.0f, 1.0e-4f );
+	EXPECT_TRUE( bench.unsavedCount() <= unsaved ); // the edit saved, not kept
+})
+
+// an edit of what has no ID, made by the game or a script, is never saved and is not counted unsaved (`test Editor`)
+TEST(Editor_AnEditOfWhatHasNoIDIsNotCountedUnsaved, {
+	Bench bench;
+	auto& made = uf::scene::getCurrentScene().loadChild( "/light.json", true ); // not placed by a file: no ID
+	bench.select( made );
+	const auto unsaved = bench.unsavedCount();
+	bench.run( "set metadata/light/power 3" );
+	EXPECT_EQ( bench.unsavedCount(), unsaved );
+	made.queueDeletion();
+})
+
+// the undo of the map's add leaves its file to the next save, which takes it off with the map's entry (`test Editor`)
+TEST(Editor_UndoingTheMapsAddLeavesItsFileToTheSave, {
+	Bench bench;
+	const auto scene = useSceneFile( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	const auto map = bench.folder + "map.geom";
+	bench.run( "mesh material" );
+	bench.run( "mesh box 0 0 0 1 1 1" );
+	bench.run( "undo" ); // the box
+	bench.run( "save" ); // the map's entity, its map empty
+	EXPECT_TRUE( uf::vfs::exists( map ) );
+	bench.run( "undo" ); // the map's add
+	EXPECT_TRUE( uf::vfs::exists( map ) ); // the saved scene still names it
+	bench.run( "save" );
+	EXPECT_FALSE( uf::vfs::exists( map ) );
+	EXPECT_FALSE( bench.read( scene )["entities"].contains( "1" ) );
+})
+
+// the selection display is the `engine.editor.selection` setting itself (`test Editor`)
+TEST(Editor_TheSelectionDisplayIsItsSetting, {
+	Bench bench;
+	const auto before = uf::settings::get( "engine.editor.selection" );
+	uf::settings::set( "engine.editor.selection", ext::json::Value( "shape" ), false );
+	EXPECT_TRUE( bench.run( "" ).find( "look=shape" ) != uf::stl::string::npos );
+	uf::settings::set( "engine.editor.selection", before, false );
+})
+
 // a duplicate and an exported prefab carry script property edits, which only a script claims, as well as behavior ones (`test Editor`)
 TEST(Editor_ADuplicateAndAPrefabCarryAScriptsProperties, {
 	Bench bench;
@@ -1339,6 +1610,44 @@ TEST(Editor_TheMapperMapsIntoTheScenesMap, {
 	EXPECT_TRUE( file["entities"].contains( "1" ) );
 	EXPECT_EQ( file["entities"]["1"]["assets"][0]["filename"].as<uf::stl::string>( "" ), uf::stl::string( "./map.geom" ) ); // relative to the scene's folder
 	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) e->queueDeletion(); } );
+})
+
+// a map node's property, a map node taken out and the map entity's graph table, all unsaved, are what the map is made with again after a map edit, and
+// what a save writes (`test Editor`)
+TEST(Editor_AMapsEditsSurviveItsBeingMadeAgain, {
+	Bench bench;
+	const auto scene = useSceneFile( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	bench.run( "mesh material" );
+	for ( const char* box : { "0 0 0 1 1 1", "3 0 0 4 1 1", "6 0 0 7 1 1" } ) bench.run( FMT_FORMAT( "mesh box {}", box ) );
+	uf::Object* map = NULL;
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( !map && e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) map = &e->as<uf::Object>(); } );
+	EXPECT_TRUE( map && uf::graph::instanceOf( *map ) );
+	if ( !map || !uf::graph::instanceOf( *map ) ) return;
+	const auto block = [&]( const char* id ) { return uf::graph::entityOf( *map, uf::graph::nodeOf( uf::graph::modelOf( *map ), uf::stl::string( id ) ) ); };
+	auto* first = block( "1" );
+	auto* second = block( "2" );
+	EXPECT_TRUE( first && second );
+	if ( !first || !second ) return;
+	bench.select( *first );
+	bench.run( "set metadata/physics/gravity [ 0, -2, 0 ]" );
+	bench.select( *second );
+	bench.run( "delete" );
+	bench.select( *map );
+	bench.run( "set metadata/graph/renderer/filter \"nearest\"" );
+	bench.run( "mesh move 3 6 1 0" ); // the map made again
+	first = block( "1" );
+	EXPECT_TRUE( first != NULL );
+	if ( first ) EXPECT_NEAR( uf::vector::decode( uf::property::get( *first, "physics.gravity" ), pod::Vector3f{} ).y, -2.0f, 1.0e-5f );
+	EXPECT_TRUE( block( "2" ) == NULL );
+	bench.select( *map );
+	EXPECT_EQ( bench.run( "get metadata/graph/renderer/filter" ), uf::stl::string( "\"nearest\"" ) );
+	bench.run( "save" );
+	auto file = bench.read( scene );
+	auto& graph = file["entities"]["1"]["metadata"]["graph"];
+	EXPECT_NEAR( graph["nodes"]["1"]["metadata"]["physics"]["gravity"][1].as<float>( 0.0f ), -2.0f, 1.0e-5f );
+	EXPECT_TRUE( graph["nodes"]["2"]["ignore"].as<bool>( false ) );
+	EXPECT_EQ( graph["renderer"]["filter"].as<uf::stl::string>( "" ), uf::stl::string( "nearest" ) );
+	map->queueDeletion();
 })
 
 // Mapping mode picks and edits a mapped object's faces, edges and vertices: a top extruded, still picked, its old rim's loop, a ring of sides cut through
@@ -1625,4 +1934,52 @@ TEST(Editor_TheMaterialEditorMakesMaterials, {
 	EXPECT_TRUE( bench.run( "material write" ).starts_with( "wrote" ) );
 	EXPECT_TRUE( uf::graph::readMaterial( bench.folder + "grid.pack", material, slots ) );
 	EXPECT_EQ( slots.size(), (size_t) 1 );
+})
+
+// a model material's mask source and alpha mode set in the Materials tab are what it draws with after the next sync, the rest of it as it was, and are
+// saved by name into its graph's `materials` delta (`test Editor`)
+TEST(Editor_AModelMaterialsMaskAndAlphaAreKeptAndSaved, {
+	Bench bench;
+	auto& root = bench.root();
+	const auto key = FMT_FORMAT( "zz bench paint {}", root.getUid() ); // the model's own (a standalone asset's key is a URI)
+	uf::graph::ownModel( bench.import ).materials = { key };
+	bench.redescribe();
+	root.getComponent<uf::graph::Importer>(); // its `graph.*` import table, as an entered instance has
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	{
+		pod::Material paint;
+		paint.colorBase = { 1, 1, 1, 1 };
+		paint.maskReflection = pod::Material::Mask::B;
+		resources.materials[key] = paint;
+	}
+	bench.select( root );
+	// a field's row in the tab changed as a drag would, then let go
+	const auto change = [&]( const char* tag, int32_t item ) {
+		uf::editor::tick(); // builds the Materials tab
+		uf::gui::Panel* field = NULL;
+		for ( auto* r : uf::gui::roots() ) if ( !field && r && r->panel ) field = r->panel->find( FMT_FORMAT( "material:{}:{}", key, tag ) );
+		EXPECT_TRUE( field != NULL );
+		if ( !field ) return;
+		uf::gui::Event event;
+		event.type = "change";
+		event.value = item;
+		field->fire( event );
+		uf::editor::tick(); // committed and synced
+	};
+	change( "mTint", pod::Material::Mask::G );
+	change( "modeAlpha", 2 ); // "blend", after "default" and "opaque"
+	const auto now = resources.materials.map.at( key );
+	EXPECT_EQ( now.maskTint, pod::Material::Mask::G );
+	EXPECT_EQ( now.modeAlpha, pod::Material::AlphaMode::BLEND );
+	EXPECT_EQ( now.maskReflection, pod::Material::Mask::B );
+	EXPECT_EQ( now.maskGlow, pod::Material::Mask::NONE );
+	EXPECT_EQ( now.maskBlend, pod::Material::Mask::NONE );
+	EXPECT_EQ( now.padding, 0 );
+	EXPECT_NEAR( now.colorBase.y, 1.0f, 1.0e-6f );
+	bench.run( "save" );
+	auto file = bench.read( "owner.json" );
+	auto& delta = file["metadata"]["graph"]["materials"]["0"];
+	EXPECT_EQ( delta["mTint"].as<uf::stl::string>( "" ), uf::stl::string( "mask.g" ) );
+	EXPECT_EQ( delta["modeAlpha"].as<uf::stl::string>( "" ), uf::stl::string( "blend" ) );
+	resources.materials.erase( key );
 })

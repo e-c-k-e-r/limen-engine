@@ -286,9 +286,10 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 		instanceBusy = uf::graph::streamsOf( self ).enabled;
 	}
 
-	// listen for metadata file changes
+	// listen for metadata file changes, an entity with a file of its own
+	const bool hotReload = metadata.system.hotReload.enabled && !metadata.system.filename.empty();
 #if !UF_ENV_DREAMCAST
-	if ( metadata.system.hotReload.enabled && metadata.system.hotReload.nextCheck <= uf::physics::time::current ) {
+	if ( hotReload && metadata.system.hotReload.nextCheck <= uf::physics::time::current ) {
 		metadata.system.hotReload.nextCheck = uf::physics::time::current + 0.5 + 0.01 * (double) ( this->getUid() & 15 );
 		size_t mtime = uf::io::mtime( metadata.system.filename );
 		if ( metadata.system.hotReload.mtime < mtime ) {
@@ -345,7 +346,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	bool idle = !hasSource && !instanceBusy && !metadata.transform.trackParent;
 	if ( idle && hasEmitter ) idle = this->getComponent<uf::AudioEmitter>().empty();
 	double wakeAt = 0;
-	if ( idle && metadata.system.hotReload.enabled ) wakeAt = metadata.system.hotReload.nextCheck;
+	if ( idle && hotReload ) wakeAt = metadata.system.hotReload.nextCheck;
 	if ( idle ) for ( auto& q : queue ) wakeAt = wakeAt > 0 ? MIN( wakeAt, q.timeout ) : q.timeout;
 	if ( idle && wakeAt > 0 && wakeAt <= uf::physics::time::current ) idle = false; // due already: the next tick runs it
 	// idle: skipped until woken, uf::scene::registerSleeper

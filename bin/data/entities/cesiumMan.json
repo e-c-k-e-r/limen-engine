@@ -2,8 +2,7 @@
 	"name": "Cesium Man Model",
 	"import": "/model.json",
 	"assets": [
-	//	"/cesiumMan/cesiumMan.glb"
-		{ "filename": "/cesiumMan/cesiumMan/graph.json" }
+		{ "filename": "/cesiumman/CesiumMan.glb" }
 	],
 	"behaviors": [],
 	"transform": {

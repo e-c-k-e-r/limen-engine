@@ -109,12 +109,8 @@ UF_LUA_NATIVE( uf, Timer<> )
 UF_LUA_NATIVE( uf, Camera )
 UF_LUA_NATIVE( uf, Mesh )
 UF_LUA_NATIVE( uf, Mesh::View )
-UF_LUA_NATIVE( pod, DrawCommand )
-UF_LUA_NATIVE( pod, Instance )
-UF_LUA_NATIVE( pod, Primitive )
-namespace pod { struct Graph; struct Material; }
-UF_LUA_NATIVE_DECLARE( pod, Graph ) // (defined in usertypes/graph.cpp)
-UF_LUA_NATIVE_DECLARE( pod, Material )
+namespace pod { struct Material; }
+UF_LUA_NATIVE_DECLARE( pod, Material ) // (defined in usertypes/graph.cpp)
 namespace uf { namespace sound { struct Wave; } }
 UF_LUA_NATIVE_DECLARE( uf::sound, Wave ) // (defined in usertypes/graph.cpp)
 namespace uf { namespace gui { struct PanelHandle; } }

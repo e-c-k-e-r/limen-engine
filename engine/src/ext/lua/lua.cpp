@@ -229,12 +229,7 @@ namespace binds {
 	};
 	}
 	namespace entities {
-		uf::Object& get(const uint& uid) {
-			auto* p = uf::Entity::globalFindByUid(uid);
-			if ( p ) return p->as<uf::Object>();
-			static uf::Object null;
-			return null;
-		};
+		uf::Object* get( const uint& uid ) { auto* found = uf::Entity::globalFindByUid( uid ); return found ? &found->as<uf::Object>() : NULL; } // nil when there is none
 		uf::Object& create( sol::optional<bool> init ) {
 			auto& entity = uf::instantiator::instantiate("Object");
 			if ( init.value_or(true) ) entity.initialize();

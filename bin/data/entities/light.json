@@ -7,9 +7,6 @@
 		//	"mode": "round robin"   // one light a frame
 		//	"mode": "once"
 		//	"mode": "occlusion"
-		},
-		"hot reload": {
-			"enabled": true
 		}
 	},
 	"metadata": {

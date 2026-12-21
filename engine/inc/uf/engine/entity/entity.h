@@ -95,7 +95,7 @@ namespace uf {
 		template<typename T=uf::Entity> static T& resolve( const pod::Resolvable<T>& );
 
 		//
-		bool reload( bool = false );
+		bool reload();
 		bool load( const uf::stl::string&, bool = false );
 		bool load( const uf::Serializer& );
 		// instantiates a description under its parent: name, transform replacing the current one, behaviors of its class, itself and its prefabs,

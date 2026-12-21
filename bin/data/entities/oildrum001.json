@@ -1,0 +1,10 @@
+{
+	"name": "oildrum001",
+	"import": "/model.json",
+	"assets": [ "valve://models/props_c17/oildrum001.mdl" ],
+	"metadata": {
+		"holdable": true,
+		"physics": { "type": "bounding box", "mass": 25, "model mass": true },
+		"graph": { "key": "valve://models/props_c17/oildrum001.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } }
+	}
+}

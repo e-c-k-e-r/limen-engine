@@ -1,6 +1,8 @@
 #include <uf/engine/description/description.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/instantiator/instantiator.h>
+#include <uf/engine/scene/scene.h>
+#include <uf/engine/object/object.h>
 #include <uf/utils/io/fmt.h>
 #include <cstring>
 #include <uf/utils/io/file.h>
@@ -376,4 +378,46 @@ TEST(Description_HotReloadSetsWhatChanged, {
 	if ( ::changedNames().size() == 2 ) { EXPECT_EQ( ::changedNames()[0], uf::stl::string( "zz reload.b" ) ); EXPECT_EQ( ::changedNames()[1], uf::stl::string( "zz reload.c" ) ); }
 	EXPECT_FLOAT_EQ( reloadable.a, 2.0f ); EXPECT_FLOAT_EQ( reloadable.b[1], 1.0f ); EXPECT_TRUE( reloadable.c.empty() );
 	EXPECT_FALSE( entity.hasComponent<uf::Serializer>() );
+})
+
+// a layer over another description, a node's delta or an entry over its prefab's entity, makes no assets nor child files: listing them is refused as
+// the file is read, naming the key (`test Description`)
+TEST(Description_ALayersAssetsAreRefusedNamingTheKey, {
+	uf::description::Report report;
+	const auto d = uf::description::fromJson( parse( R"({ "metadata": { "graph": { "nodes": { "n3": { "assets": [ "/x/lamp.glb" ], "metadata": { "light": { "power": 2 } } } } } } })" ), "test://ds2/scene.json", "", &report );
+	EXPECT_EQ( d.deltas.size(), (size_t) 1 );
+	if ( d.deltas.size() == 1 ) { EXPECT_TRUE( d.deltas[0].assets.empty() ); EXPECT_FALSE( d.deltas[0].values.empty() ); }
+	EXPECT_TRUE( std::any_of( report.messages.begin(), report.messages.end(), []( const uf::stl::string& m ) { return m.find( "n3" ) != uf::stl::string::npos; } ) );
+	// an entity of its own file keeps its assets
+	const auto own = uf::description::fromJson( parse( R"({ "entities": { "7": { "assets": [ "/x/lamp.glb" ] } } })" ), "test://ds2/room.json" );
+	EXPECT_TRUE( own.entities.size() == 1 && own.entities[0].assets.size() == 1 );
+})
+
+// a reread of its file places an entity as its load did: an import's place with an offset over it (`test Description`)
+TEST(Description_AReloadPlacesAsALoadDoes, {
+	writeFile( "placed.json", R"({ "transform": { "position": [ 5, 0, 0 ] } })" );
+	const auto over = writeFile( "offset.json", R"({ "import": "./placed.json", "transform": { "offset": true, "position": [ 0, 1, 0 ] } })" );
+	const auto* d = uf::description::load( over );
+	if ( !d ) { EXPECT_TRUE( d != NULL ); return; }
+	uf::Object entity;
+	entity.load( *d );
+	const auto& transform = entity.getComponent<pod::Transform<>>();
+	EXPECT_NEAR( transform.position.x, 5.0f, 1.0e-5f ); EXPECT_NEAR( transform.position.y, 1.0f, 1.0e-5f );
+	uf::description::reload( entity, *d );
+	EXPECT_NEAR( transform.position.x, 5.0f, 1.0e-5f ); EXPECT_NEAR( transform.position.y, 1.0f, 1.0e-5f );
+})
+
+// an inline entity holds the layer it is made of: a description its parent owns outlives the parent's hold on it (`test Description`)
+TEST_WHEN(Description_AnInlineEntityHoldsTheLayerItIsMadeOf, !uf::scene::scenes.empty(), {
+	auto owned = std::make_shared<const uf::description::Description>( uf::description::fromJson( parse( R"({ "entities": { "1": { "name": "zz inline" } } })" ), "" ) );
+	const std::weak_ptr<const uf::description::Description> held = owned;
+	auto& parent = uf::instantiator::instantiate( "Object" ).as<uf::Object>();
+	uf::scene::getCurrentScene().addChild( parent );
+	uf::description::Placement placement;
+	placement.start = false;
+	parent.load( std::move( owned ), std::move( placement ) );
+	EXPECT_EQ( parent.getChildren().size(), (size_t) 1 );
+	parent.getComponent<uf::description::Origin>().own.clear(); // the parent lets go of it
+	EXPECT_FALSE( held.expired() );
+	parent.queueDeletion();
 })

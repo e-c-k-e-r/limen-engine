@@ -47,14 +47,14 @@ namespace uf {
 			float delay = 0.0f;
 		};
 		struct Child {
-			Id id; // an inline entity of its file
-			uf::stl::string file; // or a file of its own
+			uf::stl::string file; // a file of its own
 			float delay = -1.0f; // seconds after its parent, < 0 with it
 		};
 
 		struct UF_API Description {
 			enum TransformParts : uint8_t { POSITION = 1, ORIENTATION = 2, SCALE = 4, REFERENCE = 8, OFFSET = 16, REORIENT = 32 }; // REFERENCE: under its parent's
-			enum Flags : uint8_t { IGNORE_SET = 1, IGNORE = 2, STATIC_SET = 4, STATIC = 8 };
+			// EDITS: a layer of the editor's node deltas, on a root; WHOLE: a node delta that stands for all of the node's deltas under it (the editor's)
+			enum Flags : uint8_t { IGNORE_SET = 1, IGNORE = 2, STATIC_SET = 4, STATIC = 8, EDITS = 16, WHOLE = 32 };
 
 			uf::stl::string name, type; // type: the instantiator's
 			uf::stl::string source; // its file; empty for code-built ones and deltas
@@ -134,13 +134,12 @@ namespace uf {
 		Description UF_API fromStream( const uf::stl::vector<uint8_t>&, Report* = nullptr, const uf::stl::string& source = "" ); // source: what ./x resolves against
 		// as a file writes it: system properties at the root, the rest under metadata
 		ext::json::Value UF_API toJson( const Description& );
+		// whether a file's root key is the description's own (name, imports, assets, ...), not a system property
+		bool UF_API isField( const uf::stl::string& key );
 		void UF_API toStream( const Description&, uf::stl::writer& );
 		uf::stl::vector<uint8_t> UF_API toStream( const Description& );
 		// a file's JSON as bytes, paths under its folder written as ./x so they read the same anywhere, as a pack entry
 		uf::stl::vector<uint8_t> UF_API streamOf( const ext::json::Value&, const uf::stl::string& source, Report* = nullptr );
-		// the chain's values under `prefix` (a graph's: `graph`), prefabs first, as JSON without the prefix; its deltas as `nodes`
-		ext::json::Value UF_API under( const Description&, const uf::stl::string& prefix );
-		ext::json::Value UF_API under( const uf::stl::vector<const Description*>& layers, const uf::stl::string& prefix ); // farthest first
 		// one layer over another, as an entity loads the two: its values over theirs (a masked vector by component), each transform part (an
 		// offset adds), name, flags and anchor where given; behaviors, prefabs, assets and children added; entities and deltas merged by ID
 		void UF_API overlay( Description& into, const Description& over );
@@ -213,11 +212,10 @@ namespace uf {
 			return any;
 		}
 
-		// how an entity is made: layers over its description (a node's delta, then its graph's own), whether the transform comes from them (a graph
-		// node's comes from its node), and the folder its files resolve from when it has none
+		// how an entity is made: layers over its description (its instance's light layer, a node's deltas), and the folder its files resolve from when it
+		// has none
 		struct Placement {
 			uf::stl::vector<std::shared_ptr<const Description>> over;
-			bool transform = true;
 			uf::stl::string root;
 			std::function<void( pod::Transform<>&, const Description& )> anchor; // puts it under a layer's `anchor`; unset ignores anchors
 			bool start = true; // starts its file's entities and child files as they are made; false for one made out of the scene, started as it enters
@@ -238,9 +236,9 @@ namespace uf {
 		bool UF_API reloadAsset( uf::Object&, const uf::stl::string& uri );
 
 		// an entity's persistent ID as text, "" for one a script or the game made: a scene or a whole placed file (a child file its parent lists) is its
-		// file; a file's inline entity is file#id; a graph node is its graph's placement then its node ID: world.bsp#1234 when a file places the graph,
-		// scene.json#7/1234 or world.bsp#1234/n3 when an inline entity or another graph's node does. Each part is its own file's ID, the same whichever
-		// form it is read from: source, export or pack
+		// file; a file's inline entity is file#id; a graph node is its instance root's ID then its node ID: scene.json#1234 when a whole file places the
+		// graph, scene.json#7/1234 or scene.json#1234/n3 when an inline entity or another graph's node does. Each part is its own file's ID, the same
+		// whichever form it is read from: source, export or pack
 		uf::stl::string UF_API idOf( uf::Entity& );
 		uf::stl::string UF_API idOf( uf::Object& root, int32_t index ); // an instance node's, whether or not its entity exists
 		// an ID's scope (a file, or an instance's ID: scene.json#7) and key; and back
@@ -261,5 +259,7 @@ namespace uf {
 		void UF_API forget( const uf::stl::string& filename );
 		// unclaimed keys the cache read, each with a file that has it (dev builds), cleared on each call
 		uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> UF_API unclaimed();
+		// keys a description built elsewhere left unclaimed (an importer's builder), given as the cache's are, from `source`
+		void UF_API noteUnclaimed( const uf::stl::vector<uf::stl::string>& keys, const uf::stl::string& source );
 	}
 }

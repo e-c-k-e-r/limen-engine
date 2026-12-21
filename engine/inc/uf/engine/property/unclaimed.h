@@ -9,12 +9,10 @@ namespace uf { class Entity; }
 
 namespace uf {
 	namespace property {
-		// description keys nothing claimed in a scene's entities built since the last scene started, see uf::description::unclaimed; an example value each
+		// description keys nothing claimed in the descriptions read since the last scene started, see uf::description::unclaimed; a file that has each
 		struct Unclaimed {
-			struct Seen { size_t count = 0; uf::stl::string example; };
 			uf::stl::string scene; // the name it was loaded as
-			size_t entities = 0, occurrences = 0; // occurrences: unclaimed keys, once per description
-			uf::stl::map<uf::stl::string, Seen> keys;
+			uf::stl::map<uf::stl::string, uf::stl::string> keys;
 		};
 		Unclaimed UF_API unclaimedIn( uf::Entity& scene );
 		// records a starting scene's unclaimed keys in dev builds, logged with engine.debug.properties.unclaimed;

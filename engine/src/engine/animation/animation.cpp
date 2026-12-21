@@ -1,6 +1,7 @@
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/spawn.h>
 #include <uf/engine/animation/animator.h>
+#include <uf/engine/description/description.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/utils/debug/profile.h>
@@ -181,19 +182,23 @@ namespace {
 	}
 }
 
+namespace {
+	// the joint of a node's entity, NULL if it is none
+	uf::Animator::Joint* jointOfEntity( const uf::Object& entity ) {
+		const auto* part = entity.getComponentPointer<uf::graph::Part>();
+		const int32_t index = part && part->root ? uf::graph::nodeIn( *part->root, entity ) : -1;
+		return index >= 0 ? uf::animator::jointOf( uf::animator::of( *part->root ), index ) : nullptr;
+	}
+}
 bool uf::animator::letGo( uf::Object& entity ) {
-	uf::Object* root = NULL;
-	auto* node = uf::graph::nodeOf( entity, &root );
-	auto* joint = node && root ? uf::animator::jointOf( uf::animator::of( *root ), (int32_t) ( node - uf::graph::modelOf( *root ).nodes.data() ) ) : nullptr;
+	auto* joint = ::jointOfEntity( entity );
 	if ( !joint || !joint->holding ) return false;
 	joint->holding = false;
 	joint->giving = false; // the entity's current transform is not a hold; the next update gives it the bone's
 	return true;
 }
 bool uf::animator::holding( uf::Object& entity ) {
-	uf::Object* root = NULL;
-	auto* node = uf::graph::nodeOf( entity, &root );
-	auto* joint = node && root ? uf::animator::jointOf( uf::animator::of( *root ), (int32_t) ( node - uf::graph::modelOf( *root ).nodes.data() ) ) : nullptr;
+	const auto* joint = ::jointOfEntity( entity );
 	return joint && joint->holding;
 }
 
@@ -279,6 +284,42 @@ void uf::animator::detach( uf::Object& root, int32_t node, uint8_t ask ) {
 		entity->queueDeletion();
 		const int32_t up = model.nodes[at].parent;
 		at = up != at ? up : -1;
+	}
+}
+uf::Object* uf::animator::anchor( uf::Object& root, int32_t node, uf::Object& anchored ) {
+	auto* joint = uf::animator::jointOf( uf::animator::of( root ), node );
+	const size_t uid = anchored.getUid(), rootUid = root.getUid();
+	if ( !joint || !uid ) return NULL;
+	auto* bone = uf::animator::attach( root, node, uf::animator::ANCHOR );
+	if ( !bone || std::find( joint->anchored.begin(), joint->anchored.end(), uid ) != joint->anchored.end() ) return bone;
+	joint->anchored.emplace_back( uid );
+	// let go with the last entity anchored to it
+	anchored.addHook( "entity:Destroy.%UID%", [rootUid, node, uid]() {
+		auto* owner = uf::Entity::find( rootUid );
+		auto* held = owner ? uf::animator::jointOf( uf::animator::of( owner->as<uf::Object>() ), node ) : NULL;
+		if ( !held ) return;
+		std::erase( held->anchored, uid );
+		if ( held->anchored.empty() ) uf::animator::detach( owner->as<uf::Object>(), node, uf::animator::ANCHOR );
+	} );
+	return bone;
+}
+void uf::animator::anchorAll( uf::Object& root ) {
+	auto* instance = uf::graph::instanceOf( root );
+	if ( !instance || !instance->model || !uf::animator::of( root ) ) return;
+	const auto& model = *instance->model;
+	for ( int32_t index = 0; index < (int32_t) model.nodes.size(); ++index ) {
+		auto* entity = instance->entityOf( index );
+		const auto* origin = entity ? uf::description::originOf( *entity ) : NULL;
+		if ( !origin || !entity->hasComponent<pod::Transform<>>() ) continue;
+		for ( const auto* layer : origin->layers() ) {
+			if ( layer->anchor.empty() ) continue;
+			const auto* target = uf::graph::find( model, layer->anchor );
+			const int32_t at = target ? (int32_t) ( target - model.nodes.data() ) : -1;
+			auto& transform = entity->getComponent<pod::Transform<>>();
+			if ( at < 0 || at == index ) continue;
+			if ( auto* placed = instance->entityOf( at ); placed && transform.reference == &placed->getComponent<pod::Transform<>>() ) continue; // placed as it was made
+			if ( auto* bone = uf::animator::anchor( root, at, *entity ) ) transform = uf::transform::reference( transform, bone->getComponent<pod::Transform<>>(), ( layer->transformSet & uf::description::Description::REORIENT ) != 0 );
+		}
 	}
 }
 pod::Matrix4f uf::animator::worldOf( uf::Object& root, int32_t node ) {

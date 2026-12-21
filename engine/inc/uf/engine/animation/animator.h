@@ -20,6 +20,7 @@ namespace uf {
 			pod::Transform<> given, held; // set on its entity by the editor or a script
 			bool giving = false, holding = false;
 			uint8_t asks = 0; // uf::animator::Ask: what keeps a bone's entity
+			uf::stl::vector<size_t> anchored; // entities placed under it by an anchor, by uid: ANCHOR is asked while there are any
 		};
 		uf::stl::vector<Joint> joints;
 		uf::stl::vector<int32_t> jointOf; // by node, -1 not a joint
@@ -87,8 +88,8 @@ namespace uf {
 		void UF_API next( Animator& );
 
 		// a bone (Model::bones: a skin joint with no mesh, only its name and place described, only bones under it) has an entity only
-		// while something is on it: a ragdoll body, the editor's handle, a script's socket; the Animator poses the rest
-		enum Ask : uint8_t { BODY = 1, EDITOR = 2, SCRIPT = 4 };
+		// while something is on it: a ragdoll body, the editor's handle, an entity anchored to it; the Animator poses the rest
+		enum Ask : uint8_t { BODY = 1, EDITOR = 2, ANCHOR = 4 };
 		// by node: the model's bones, under its root
 		uf::stl::vector<uint8_t> UF_API bonesOf( const uf::graph::Model&, const uf::graph::Resources& );
 		// a bone made no entity as its instance is: nothing in its subtree is asked for, held or moved by a delta
@@ -98,6 +99,11 @@ namespace uf {
 		// `ask` no longer keeps it: a bone's entity goes, and those above it made for it, once nothing keeps them (an ask, a hold, a body,
 		// a child, a delta); its node stays the instance's, made again when asked
 		void UF_API detach( uf::Object& root, int32_t node, uint8_t ask );
+		// a bone's entity for an entity a description anchors to it, kept until the last such goes; NULL: not a bone, or no Animator yet
+		uf::Object* UF_API anchor( uf::Object& root, int32_t node, uf::Object& anchored );
+		// each node entity of an instance whose layers anchor it to a bone with no entity: placed under the bone's, made for it (as it enters,
+		// once its Animator can pose the bone)
+		void UF_API anchorAll( uf::Object& root );
 		// world space: its entity's, else its pose under the nearest joint above it that has one, else under the root
 		pod::Matrix4f UF_API worldOf( uf::Object& root, int32_t node );
 

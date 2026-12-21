@@ -54,6 +54,17 @@ TEST(ObjectIdle_AnEntityWithNothingToDoSleeps, {
 	EXPECT_TRUE( o.sleeping( uf::scene::SLEEP_OBJECT ) );
 })
 
+// hot reload looks at an entity's file only when it has one: one with none (a graph node made from a template that turns it on) neither looks nor
+// wakes for it
+TEST(ObjectIdle_HotReloadWithNoFileNeitherLooksNorWakes, {
+	uf::Object o;
+	auto& metadata = o.getComponent<uf::ObjectBehavior::Metadata>();
+	metadata.system.hotReload.enabled = true;
+	uf::ObjectBehavior::tick( o );
+	EXPECT_EQ( metadata.system.hotReload.nextCheck, 0.0 );
+	EXPECT_TRUE( o.sleeping( uf::scene::SLEEP_OBJECT ) );
+})
+
 TEST(ObjectIdle_AQueuedHookWakesItAndIsRunByTheNextTick, {
 	uf::Object o;
 	auto& metadata = o.getComponent<uf::ObjectBehavior::Metadata>();
@@ -149,6 +160,7 @@ TEST(ObjectIdle_HotReloadSleepsBetweenItsChecks, {
 	uf::Object o;
 	auto& metadata = o.getComponent<uf::ObjectBehavior::Metadata>();
 	metadata.system.hotReload.enabled = true;
+	metadata.system.filename = "test://hot reload.json"; // its file
 	metadata.system.hotReload.mtime = ~(size_t) 0; // nothing to reload
 	uf::ObjectBehavior::tick( o );
 	EXPECT_TRUE( o.sleeping( uf::scene::SLEEP_OBJECT ) );

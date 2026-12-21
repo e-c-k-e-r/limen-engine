@@ -47,18 +47,7 @@ namespace {
 uf::property::Unclaimed uf::property::unclaimedIn( uf::Entity& scene ) {
 	Unclaimed out;
 	out.scene = ::nameOf( scene );
-	const auto look = [&]( uf::Entity* entity ) {
-		if ( !entity ) return;
-		++out.entities;
-	};
-	look( &scene );
-	scene.process( look );
-	// unclaimed keys of the descriptions built, once per description
-	for ( const auto& [ key, example ] : uf::description::unclaimed() ) {
-		auto& seen = out.keys[key];
-		if ( !seen.count++ ) seen.example = example;
-		++out.occurrences;
-	}
+	for ( const auto& [ key, file ] : uf::description::unclaimed() ) out.keys.emplace( key, file );
 	return out;
 }
 const uf::stl::vector<uf::property::Unclaimed>& uf::property::unclaimedOfScenes() { return ::reports(); }
@@ -67,10 +56,8 @@ void uf::property::reportUnclaimed( uf::Entity& scene ) {
 #if UF_DEV_ENV
 	auto report = uf::property::unclaimedIn( scene );
 	if ( ::settings.unclaimed ) {
-		uf::stl::string text = FMT_FORMAT( "Unclaimed keys in {}: its {} entities' descriptions say {} keys nothing claims", report.scene, report.entities, report.keys.size() );
-		uf::stl::vector<std::pair<uf::stl::string, Unclaimed::Seen>> sorted( report.keys.begin(), report.keys.end() );
-		std::stable_sort( sorted.begin(), sorted.end(), []( const auto& a, const auto& b ) { return a.second.count > b.second.count; } );
-		for ( const auto& [ key, seen ] : sorted ) text += FMT_FORMAT( "\n\t{} ({}: {})", key, seen.count, seen.example );
+		uf::stl::string text = FMT_FORMAT( "Unclaimed keys as {} started: the descriptions read since say {} keys nothing claims", report.scene, report.keys.size() );
+		for ( const auto& [ key, file ] : report.keys ) text += FMT_FORMAT( "\n\t{} ({})", key, file );
 		UF_MSG_INFO( "{}", text );
 	}
 	::reports().emplace_back( std::move( report ) );
