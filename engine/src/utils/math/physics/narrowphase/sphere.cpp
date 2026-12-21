@@ -6,15 +6,16 @@ bool impl::sphereSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, p
 	ASSERT_COLLIDER_TYPES( SPHERE, SPHERE );
 
 	auto delta = impl::getPosition( b ) - impl::getPosition( a );
-	float r = a.collider.sphere.radius + b.collider.sphere.radius;
+	const float radiusA = impl::radiusOf( a );
+	float r = radiusA + impl::radiusOf( b );
 
 	float dist2 = uf::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
-	
+
 	float penetration = r - dist;
 	auto normal = impl::normalizeDelta( delta, dist );
-	auto contact = impl::getPosition( a ) + (normal * a.collider.sphere.radius);
+	auto contact = impl::getPosition( a ) + (normal * radiusA);
 
 	manifold.points.emplace_back(pod::Contact{ contact, normal, penetration });
 	return true;
@@ -26,7 +27,7 @@ bool impl::sphereAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	const auto& aabb = b;
 
 	auto center = impl::getPosition( sphere );
-	float r = sphere.collider.sphere.radius;
+	float r = impl::radiusOf( sphere );
 
 	auto& bounds = aabb.bounds;
 	auto closest = pod::Vector3f{
@@ -84,7 +85,7 @@ bool impl::sphereHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 }
 
 void impl::drawSphere( const pod::PhysicsBody& body ) {
-	const auto& sphere = body.collider.sphere;
+	const pod::Sphere sphere = { impl::radiusOf( body ) };
 	auto transform = impl::getTransform(body);
 #if 1
 	uf::debug::drawShape( sphere, transform );

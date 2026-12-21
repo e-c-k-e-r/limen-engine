@@ -6,6 +6,7 @@
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/utils/debug/profile.h>
 #include <uf/utils/math/physics.h>
+#include <uf/utils/math/physics/common.h>
 #include <uf/utils/math/physics/constraints.h>
 #include <uf/utils/thread/thread.h>
 #include <uf/utils/string/base64.h>
@@ -894,18 +895,20 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		const auto known = bodyByJoint.find( jointName );
 		const auto& describedBody = known != bodyByJoint.end() ? *known->second : none;
 
-		// a capsule or sphere is sized in the world's units, the body's scale (its entity's in the world, taken as uniform) put on it here;
-		// its offset and a hull's points are in the joint's, which the body's transform scales
-		const float scale = uf::transform::flatten( entity.getComponent<pod::Transform<>>() ).scale.x;
+		// the limb's shape, offset and a hull's points are in the joint's units, which the body's transform scales (pod::Collider)
 		float length = uf::vector::distance( shape.start, shape.end );
-		float radius = shape.radius * scale;
+		float radius = shape.radius;
 		auto dir = length > 1.0e-5f ? ( shape.end - shape.start ) / length : pod::Vector3f{ 0, 1, 0 };
-		float half = length * 0.5f * scale;
+		float half = length * 0.5f;
 		auto offset = ( shape.start + shape.end ) * 0.5f;
+		// as big in the world as its bone's scale there makes it
+		const auto scale = uf::transform::flatten( entity.getComponent<pod::Transform<>>() ).scale;
+		const bool uniform = scale.x == scale.y && scale.y == scale.z;
+		const float worldRadius = impl::scaledRadius( radius, scale ), worldHalf = half * ( uniform ? std::fabs( scale.x ) : uf::vector::norm( dir * scale ) );
 
 		// mass from the model, or volume at density; 0 never moves
 		float mass = describedBody.mass;
-		if ( mass <= 0.0f ) mass = density * ( (float) M_PI * radius * radius * half * 2.0f + (4.0f / 3.0f) * (float) M_PI * radius * radius * radius );
+		if ( mass <= 0.0f ) mass = density * ( (float) M_PI * worldRadius * worldRadius * worldHalf * 2.0f + (4.0f / 3.0f) * (float) M_PI * worldRadius * worldRadius * worldRadius );
 		mass = std::max( mass, 0.1f );
 
 		// the file's own hull, its points about the solid's centre of mass, where the body goes
@@ -935,7 +938,7 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 			uf::physics::setColliderMask( body, pod::Collider::MASK_RAGDOLL );
 		}
 		if ( hull ) uf::physics::initialize( body, *hull, true );
-		else if ( half < 0.005f ) uf::physics::initialize( body, pod::Sphere{ radius } );
+		else if ( worldHalf < 0.005f ) uf::physics::initialize( body, pod::Sphere{ radius } );
 		else uf::physics::initialize( body, pod::Capsule{ radius, dir * half } );
 	}
 

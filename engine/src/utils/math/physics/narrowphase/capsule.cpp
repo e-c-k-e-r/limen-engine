@@ -9,7 +9,7 @@ bool impl::capsuleCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b,
 	auto [ B1, B2 ] = impl::getCapsuleSegment( b );
 
 	auto [ pA, pB ] = impl::closestSegmentSegment( A1, A2, B1, B2 );
-	float r = a.collider.capsule.radius + b.collider.capsule.radius;
+	float r = impl::radiusOf( a ) + impl::radiusOf( b );
 	
 	auto delta = pB - pA;
 	float dist2 = uf::vector::magnitude( delta );
@@ -30,7 +30,7 @@ bool impl::capsuleAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, po
 	const auto& box = b;
 
 	auto [ p1, p2 ] = impl::getCapsuleSegment( capsule );
-	float r = capsule.collider.capsule.radius;
+	float r = impl::radiusOf( capsule );
 
 	auto closestPoint = impl::closestPointSegmentAabb( p1, p2, box.bounds );
 	auto closestSegment = impl::closestPointOnSegment( closestPoint, p1, p2 );
@@ -69,7 +69,7 @@ bool impl::capsulePlane( const pod::PhysicsBody& a, const pod::PhysicsBody& b, p
 	float o = plane.collider.plane.offset;
 
 	auto [ p1, p2 ] = impl::getCapsuleSegment( capsule );
-	float r = capsule.collider.capsule.radius;
+	float r = impl::radiusOf( capsule );
 
 	bool collided = false;
 
@@ -95,7 +95,8 @@ bool impl::capsuleSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, 
 	auto [ p1, p2 ] = impl::getCapsuleSegment( capsule );
 
 	auto sphereCenter = impl::getPosition( sphere );
-	float r = capsule.collider.capsule.radius + sphere.collider.sphere.radius;
+	const float capsuleRadius = impl::radiusOf( capsule );
+	float r = capsuleRadius + impl::radiusOf( sphere );
 
 	// closest point on capsule segment to sphere center
 	auto closest = impl::closestPointOnSegment( sphereCenter, p1, p2 );
@@ -109,7 +110,7 @@ bool impl::capsuleSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, 
 	// sphere centre on the capsule axis: use middle of capsule to sphere, not a fixed up
 	auto between = sphereCenter - ( p1 + p2 ) * 0.5f;
 	auto normal = impl::normalizeDelta( delta, dist, uf::vector::magnitude( between ) > EPS2 ? uf::vector::normalize( between ) : pod::Vector3f{ 1, 0, 0 } );
-	auto contact = closest + normal * (capsule.collider.capsule.radius - penetration * 0.5f );
+	auto contact = closest + normal * (capsuleRadius - penetration * 0.5f );
 
 	manifold.points.emplace_back(pod::Contact{ contact, normal, penetration });
 	return true;
@@ -124,8 +125,8 @@ bool impl::capsuleHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, po
 }
 
 void impl::drawCapsule( const pod::PhysicsBody& body ) {
-	const auto& capsule  = body.collider.capsule;
 	auto transform = impl::getTransform(body);
+	const pod::Capsule capsule = { impl::radiusOf( body ), body.collider.capsule.up * transform.scale };
 #if 1
 	uf::debug::drawShape( capsule, transform );
 #else

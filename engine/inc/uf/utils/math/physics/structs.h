@@ -360,6 +360,9 @@ namespace pod {
 		uint32_t groupIndex = 0;
 		uint64_t groupIgnores = 0;
 
+		// a shape is in its body's units and its transform's scale (impl::getTransform) applies to all of it, as to a mesh's points:
+		// a box is scaled along its own axes and then turned, its extents by |scale|; a radius by the largest |scale|, a capsule's `up` as a point is
+		// planes and triangles are in the world
 		union {
 			pod::AABB aabb;
 			pod::OBB obb;

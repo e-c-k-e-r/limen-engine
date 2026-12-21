@@ -85,6 +85,13 @@ namespace impl {
 	void getCorners( const pod::AABB& aabb, pod::Vector3f corners[8] );
 	void getCorners( const pod::AABB& aabb, const pod::Transform<>& transform, pod::Vector3f corners[8] );
 	pod::AABB transformAabbToWorld( const pod::AABB& localBox, const pod::Transform<>& transform );
+	pod::AABB scaleAabb( const pod::AABB& box, const pod::Vector3f& scale );
+	// a collider's shape in the world, by the rule at pod::Collider
+	float scaledRadius( float radius, const pod::Vector3f& scale );
+	float radiusOf( const pod::PhysicsBody& body ); // a sphere's or a capsule's
+	pod::Vector3f scaledNormal( const pod::Vector3f& normal, const pod::Vector3f& scale ); // a mesh's or hull's, before it is turned
+	pod::OBB scaledObb( const pod::OBB& box, const pod::Vector3f& scale ); // in its body's frame, before it is turned and placed
+	pod::OBB worldObb( const pod::OBB& box, const pod::Transform<>& transform ); // along boxAxes( axes, transform )
 	std::pair<pod::Vector3f, pod::Vector3f> getCapsuleSegment( const pod::PhysicsBody& body );
 	pod::AABB computeAABB( const pod::PhysicsBody& body );
 	pod::AABB transformAabbToLocal( const pod::AABB& box, const pod::Transform<>& transform );

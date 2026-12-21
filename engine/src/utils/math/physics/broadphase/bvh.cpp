@@ -17,6 +17,15 @@ namespace {
 	bool contains( const pod::AABB& outer, const pod::AABB& inner ) {
 		return outer.min.x <= inner.min.x && outer.min.y <= inner.min.y && outer.min.z <= inner.min.z && outer.max.x >= inner.max.x && outer.max.y >= inner.max.y && outer.max.z >= inner.max.z;
 	}
+	// b's space into a's turned frame, b's scale kept (a box's box there is exact), and a's scale undone along a's own axes after it
+	pod::Transform<> relativeOf( const pod::Transform<>& tA, const pod::Transform<>& tB ) {
+		auto relative = uf::transform::relative( tA, tB );
+		relative.scale = tB.scale;
+		return relative;
+	}
+	pod::AABB inA( const pod::AABB& boundsB, const pod::Transform<>& relTransform, const pod::Vector3f& inverseScaleA ) {
+		return impl::scaleAabb( impl::transformAabbToWorld( boundsB, relTransform ), inverseScaleA );
+	}
 }
 
 
@@ -647,13 +656,13 @@ void impl::traverseNodePair( const pod::BVH& bvhA, pod::BVH::index_t nodeAID, co
 	}
 }
 
-void impl::traverseNodePair( const pod::BVH& bvhA, pod::BVH::index_t nodeAID, const pod::BVH& bvhB, pod::BVH::index_t nodeBID, const pod::Transform<>& relTransform, pod::BVH::pairs_t& pairs ) {
+void impl::traverseNodePair( const pod::BVH& bvhA, pod::BVH::index_t nodeAID, const pod::BVH& bvhB, pod::BVH::index_t nodeBID, const pod::Transform<>& relTransform, const pod::Vector3f& inverseScaleA, pod::BVH::pairs_t& pairs ) {
 	const auto& nodeA = bvhA.nodes[nodeAID];
 	const auto& nodeB = bvhB.nodes[nodeBID];
 
 	if ( nodeA.isAsleep() && nodeB.isAsleep() ) return;
 
-	pod::AABB boundsB_in_A = impl::transformAabbToWorld(bvhB.bounds[nodeBID], relTransform);
+	pod::AABB boundsB_in_A = ::inA( bvhB.bounds[nodeBID], relTransform, inverseScaleA );
 	if ( !impl::aabbOverlap( bvhA.bounds[nodeAID], boundsB_in_A ) ) return;
 
 	if ( nodeA.getCount() > 0 && nodeB.getCount() > 0 ) {
@@ -667,20 +676,20 @@ void impl::traverseNodePair( const pod::BVH& bvhA, pod::BVH::index_t nodeAID, co
 
 	if ( nodeA.getCount() == 0 && nodeB.getCount() == 0 ) {
 		if ( impl::aabbSurfaceArea(bvhA.bounds[nodeAID]) > impl::aabbSurfaceArea(boundsB_in_A) ) {
-			impl::traverseNodePair( bvhA, nodeA.left, bvhB, nodeBID, relTransform, pairs );
-			impl::traverseNodePair( bvhA, nodeA.right, bvhB, nodeBID, relTransform, pairs );
+			impl::traverseNodePair( bvhA, nodeA.left, bvhB, nodeBID, relTransform, inverseScaleA, pairs );
+			impl::traverseNodePair( bvhA, nodeA.right, bvhB, nodeBID, relTransform, inverseScaleA, pairs );
 		} else {
-			impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.left, relTransform, pairs );
-			impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.right, relTransform, pairs );
+			impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.left, relTransform, inverseScaleA, pairs );
+			impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.right, relTransform, inverseScaleA, pairs );
 		}
 	}
 	else if ( nodeA.getCount() == 0 ) {
-		impl::traverseNodePair( bvhA, nodeA.left, bvhB, nodeBID, relTransform, pairs );
-		impl::traverseNodePair( bvhA, nodeA.right, bvhB, nodeBID, relTransform, pairs );
+		impl::traverseNodePair( bvhA, nodeA.left, bvhB, nodeBID, relTransform, inverseScaleA, pairs );
+		impl::traverseNodePair( bvhA, nodeA.right, bvhB, nodeBID, relTransform, inverseScaleA, pairs );
 	}
 	else if ( nodeB.getCount() == 0 ) {
-		impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.left, relTransform, pairs );
-		impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.right, relTransform, pairs );
+		impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.left, relTransform, inverseScaleA, pairs );
+		impl::traverseNodePair( bvhA, nodeAID, bvhB, nodeB.right, relTransform, inverseScaleA, pairs );
 	}
 }
 
@@ -728,12 +737,12 @@ void impl::queryOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, pod::BVH::
 	impl::postprocessPairs( outPairs );
 }
 
-void impl::queryOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, const pod::Transform<>& relTransform, pod::BVH::pairs_t& outPairs ) {
-	if ( !bvhA.flatNodes.empty() && !bvhB.flatNodes.empty() ) return impl::queryFlatOverlaps( bvhA, bvhB, relTransform, outPairs );
+void impl::queryOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, const pod::BVH& bvhB, const pod::Transform<>& tB, pod::BVH::pairs_t& outPairs ) {
+	if ( !bvhA.flatNodes.empty() && !bvhB.flatNodes.empty() ) return impl::queryFlatOverlaps( bvhA, tA, bvhB, tB, outPairs );
 
 	if ( bvhA.nodes.empty() || bvhB.nodes.empty() ) return;
 	outPairs.reserve(uf::physics::settings.reserveCount);
-	impl::traverseNodePair(bvhA, 0, bvhB, 0, relTransform, outPairs);
+	impl::traverseNodePair(bvhA, 0, bvhB, 0, ::relativeOf( tA, tB ), uf::vector::divide( 1.0f, tA.scale ), outPairs);
 
 	impl::postprocessPairs( outPairs );
 }
@@ -944,7 +953,9 @@ void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, pod::B
 	impl::postprocessPairs( outPairs );
 }
 
-void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, const pod::Transform<>& relTransform, pod::BVH::pairs_t& outPairs ) {
+void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, const pod::BVH& bvhB, const pod::Transform<>& tB, pod::BVH::pairs_t& outPairs ) {
+	const auto relTransform = ::relativeOf( tA, tB );
+	const auto inverseScaleA = uf::vector::divide( 1.0f, tA.scale );
 	auto& nodesA = bvhA.flatNodes;
 	auto& boundsA = bvhA.qBounds;
 	auto& indicesA = bvhA.indices;
@@ -974,7 +985,7 @@ void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, const 
 		pod::AABB floatA = impl::dequantizeAABB( boundsA[a], bvhA.rootBounds, scaleA );
 		pod::AABB floatB = impl::dequantizeAABB( boundsB[b], bvhB.rootBounds, scaleB );
 
-		pod::AABB boundsB_in_A = impl::transformAabbToWorld(floatB, relTransform);
+		pod::AABB boundsB_in_A = ::inA( floatB, relTransform, inverseScaleA );
 
 		if ( !impl::aabbOverlap( floatA, boundsB_in_A ) ) continue;
 

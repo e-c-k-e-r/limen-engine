@@ -236,7 +236,8 @@ namespace impl {
 						pod::Vector3f center = impl::convertPos_NewDark( physDims.offset[0] ) * physicalScale;
 						pod::Vector3f extent = impl::convertPos_NewDark( uf::vector::abs( physDims.size ) ) * 0.5f * physicalScale;
 
-						if ( physAttr.edge_trigger != 0 ) extent += impl::darkToMeters; // a unit of slack: the player is 1.2 wide
+						// a unit of slack in the world: the player is 1.2 wide; the dims are the model's, its scale scales them
+						if ( physAttr.edge_trigger != 0 ) extent += uf::vector::divide( impl::darkToMeters, uf::vector::abs( builder.description().transform.scale ) );
 						if ( extent > 0.f ) physics.set( "physics.extent", extent );
 						if ( !(center == 0.f) ) physics.set( "physics.center", center );
 					} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {

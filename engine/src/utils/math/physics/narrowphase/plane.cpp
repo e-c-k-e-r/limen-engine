@@ -34,7 +34,7 @@ bool impl::planeSphere(const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	float offset = plane.collider.plane.offset;
 	
 	auto center = impl::getPosition( sphere );
-	float r = sphere.collider.sphere.radius;
+	float r = impl::radiusOf( sphere );
 
 	float dist = uf::vector::dot( normal, center ) - offset;
 	if ( dist > r ) return false;

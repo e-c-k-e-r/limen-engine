@@ -255,20 +255,33 @@ namespace {
 		}
 		if ( adopted ) activate( body );
 
+		// what it is under, in the world
+		pod::Transform<> outer;
+		if ( transform.reference ) outer = parent ? parent->sim : uf::transform::flatten( *transform.reference );
+		// a step never scales it: a scale other than its sim's was set (the editor), its own or what it is under
+		const bool rescaled = !first && !same( transform.reference ? transform.scale * outer.scale : transform.scale, body.sim.scale );
+
 		// sim was written between steps (applyRotation, doors), newer, the pose follows it
 		const bool touched = body.simTouched && !first && !adopted;
 		body.simTouched = false;
 		if ( touched ) {
 			if ( !transform.reference ) { pose.currPosition = body.sim.position; pose.currOrientation = body.sim.orientation; }
-			else toLocal( parent ? parent->sim : uf::transform::flatten( *transform.reference ), body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
+			else toLocal( outer, body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
 		}
 
-		if ( first || adopted || ( !touched && transform.reference && body.inverseMass == 0.0f ) ) {
+		if ( first || adopted || rescaled || ( !touched && transform.reference && body.inverseMass == 0.0f ) ) {
 			pod::Transform<> local = transform;
 			local.position = pose.currPosition;
 			local.orientation = pose.currOrientation;
 			if ( !transform.reference ) { body.sim = local; body.sim.reference = NULL; }
-			else body.sim = toWorld( parent ? parent->sim : uf::transform::flatten( *transform.reference ), local );
+			else body.sim = toWorld( outer, local );
+		}
+
+		// its shapes take the scale where they are, bounds and inertia; a massless one has moved for what it now reaches
+		if ( rescaled ) for ( auto* each = &body; each; each = each->next ) {
+			uf::physics::update( *each );
+			activate( *each );
+			if ( each->inverseMass == 0.0f ) each->moved.still = 0;
 		}
 	}
 	// the state at the start of a fixed step is what the presented pose interpolates from
@@ -867,30 +880,33 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 
 	float mass = 1.0f / body.inverseMass;
 	pod::Vector3f inertiaTensor = {};
+	// of the shape as big as its scale makes it (pod::Collider)
+	const auto scale = impl::getTransform( body ).scale;
 	switch ( body.collider.type ) {
 		case pod::ShapeType::AABB: {
-			pod::Vector3f dims = (body.collider.aabb.max - body.collider.aabb.min);
+			pod::Vector3f dims = (body.collider.aabb.max - body.collider.aabb.min) * uf::vector::abs( scale );
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
 			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );
 			body.inverseInertiaTensor = 1.0f / inertiaTensor;
 		} break;
 		case pod::ShapeType::OBB: {
-			pod::Vector3f dims = body.collider.obb.extent * 2.0f;
+			pod::Vector3f dims = impl::scaledObb( body.collider.obb, scale ).extent * 2.0f;
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
 			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );
 			body.inverseInertiaTensor = 1.0f / inertiaTensor;
 		} break;
 		case pod::ShapeType::SPHERE: {
-			float I = 0.4f * mass * body.collider.sphere.radius * body.collider.sphere.radius;
+			const float radius = impl::scaledRadius( body.collider.sphere.radius, scale );
+			float I = 0.4f * mass * radius * radius;
 			float invI = 1.0f / I;
 			inertiaTensor = { I, I, I };
 			body.inverseInertiaTensor = { invI, invI, invI };
 		} break;
 		case pod::ShapeType::CAPSULE: {
-			float r = body.collider.capsule.radius;
-			float h = uf::vector::norm( body.collider.capsule.up ) * 2.0f; // full cyl height
+			float r = impl::scaledRadius( body.collider.capsule.radius, scale );
+			float h = uf::vector::norm( body.collider.capsule.up * scale ) * 2.0f; // full cyl height
 
 			float Ixx = 0.25f * mass * r * r + (1.0f/12.0f) * mass * h * h;
 			float Iyy = 0.5f * mass * r * r;
@@ -905,7 +921,7 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 
 		#if 1
 			// use local-space bounds (body.bounds is world-space and depends on the body's rotation), scaled as its points are (impl::apply)
-			pod::Vector3f dims = (bvh.rootBounds.max - bvh.rootBounds.min) * uf::vector::abs( impl::getTransform( body ).scale );
+			pod::Vector3f dims = (bvh.rootBounds.max - bvh.rootBounds.min) * uf::vector::abs( scale );
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
 			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );

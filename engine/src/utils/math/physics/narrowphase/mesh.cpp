@@ -144,12 +144,11 @@ bool impl::meshMesh( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 
 	auto tA = impl::getTransform( a );
 	auto tB = impl::getTransform( b );
-	auto relTransform = uf::transform::relative( tA, tB );
 
 	// compute overlaps between one BVH and another BVH
 	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, pairs);
 
-	impl::queryOverlaps( bvhA, bvhB, relTransform, pairs );
+	impl::queryOverlaps( bvhA, tA, bvhB, tB, pairs );
 
 	bool hit = false;
 	// do collision per triangle
@@ -183,11 +182,10 @@ bool impl::meshHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 
 	auto tA = impl::getTransform( a );
 	auto tB = impl::getTransform( b );
-	auto relTransform = uf::transform::relative( tA, tB );
 
 	// compute overlaps between one BVH and another BVH
 	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, pairs);
-	impl::queryOverlaps( bvhA, bvhB, relTransform, pairs );
+	impl::queryOverlaps( bvhA, tA, bvhB, tB, pairs );
 
 	bool hit = false;
 	const size_t firstPoint = manifold.points.size();

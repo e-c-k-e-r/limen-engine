@@ -12,6 +12,7 @@
 #include <uf/engine/ext.h>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/math/physics.h>
+#include <uf/utils/math/physics/common.h>
 #include <uf/engine/object/behavior.h>
 #include <cstring>
 #include <climits>
@@ -686,15 +687,15 @@ uint32_t uf::gi::gatherProxies( pod::Vector4f* center, pod::Vector4f* extent, po
 		Proxy p;
 		switch ( body->collider.type ) {
 			case pod::ShapeType::SPHERE: {
-				const float r = body->collider.sphere.radius;
+				const float r = impl::scaledRadius( body->collider.sphere.radius, t.scale );
 				p.center = { t.position.x, t.position.y, t.position.z, 1.0f };
 				p.extent = { r, r, r, r };
 				p.rotation = { t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w };
 			} break;
 			case pod::ShapeType::CAPSULE: {
 				const auto& capsule = body->collider.capsule;
-				const pod::Vector3f up = uf::quaternion::rotate( t.orientation, capsule.up );
-				const float half = std::sqrt( uf::vector::magnitude( up ) );
+				const pod::Vector3f up = uf::quaternion::rotate( t.orientation, capsule.up * t.scale );
+				const float half = std::sqrt( uf::vector::magnitude( up ) ), radius = impl::scaledRadius( capsule.radius, t.scale );
 				if ( half < 1.0e-5f ) continue;
 				const pod::Vector3f axis = up / half;
 				// the shortest turn from y to the axis: the quaternion (cross( y, axis ), 1 + dot( y, axis ))
@@ -702,12 +703,12 @@ uint32_t uf::gi::gatherProxies( pod::Vector4f* center, pod::Vector4f* extent, po
 				const float n = std::sqrt( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w );
 				if ( n < 1.0e-5f ) q = { 1.0f, 0.0f, 0.0f, 0.0f }; else q = { q.x / n, q.y / n, q.z / n, q.w / n };
 				p.center = { t.position.x, t.position.y, t.position.z, 3.0f };
-				p.extent = { capsule.radius, half, capsule.radius, half + capsule.radius };
+				p.extent = { radius, half, radius, half + radius };
 				p.rotation = { q.x, q.y, q.z, q.w };
 			} break;
 			case pod::ShapeType::OBB: {
-				const auto& obb = body->collider.obb;
-				const pod::Vector3f c = uf::transform::apply( t, obb.center );
+				const auto obb = impl::worldObb( body->collider.obb, t );
+				const pod::Vector3f c = obb.center;
 				p.center = { c.x, c.y, c.z, 2.0f };
 				p.extent = { obb.extent.x, obb.extent.y, obb.extent.z, std::sqrt( uf::vector::magnitude( obb.extent ) ) };
 				p.rotation = { t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w };

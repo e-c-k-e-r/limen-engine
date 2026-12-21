@@ -189,8 +189,7 @@ bool impl::triangleObb( const pod::TriangleWithNormal& tri, const pod::PhysicsBo
 	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
 
 	auto transform = impl::getTransform( body );
-	auto box = body.collider.obb;
-	box.center = impl::apply( transform, box.center );
+	auto box = impl::worldObb( body.collider.obb, transform );
 
 	pod::Vector3f axes[3];
 	impl::boxAxes( axes, transform );
@@ -202,7 +201,7 @@ bool impl::triangleSphere( const pod::TriangleWithNormal& tri, const pod::Physic
 
 	const auto& sphere = body;
 
-	float r = sphere.collider.sphere.radius;
+	float r = impl::radiusOf( sphere );
 	auto center = impl::getPosition( sphere );
 	auto closest = impl::closestPointOnTriangle( center, tri.points[0], tri.points[1], tri.points[2] );
 
@@ -280,7 +279,7 @@ bool impl::triangleCapsule( const pod::TriangleWithNormal& tri, const pod::Physi
 
 	const auto& capsule = body;
 
-	float r = capsule.collider.capsule.radius;
+	float r = impl::radiusOf( capsule );
 	auto [ p1, p2 ] = impl::getCapsuleSegment( capsule );
 	auto bounds = impl::computeSegmentAABB( p1, p2, r );
 

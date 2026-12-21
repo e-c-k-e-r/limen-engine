@@ -49,6 +49,36 @@ pod::Face impl::makeFace( const pod::SupportPoint& a, const pod::SupportPoint& b
 	return face;
 };
 
+namespace {
+	// the face of a box most along `n`, wound outwards
+	void boxFace( const pod::Vector3f& min, const pod::Vector3f& max, const pod::Vector3f& n, pod::Vector3f outPoly[4] ) {
+		pod::Vector3f absN = uf::vector::abs( n );
+		// dominant axis
+		if ( absN.x > absN.y && absN.x > absN.z ) {
+			float x = (n.x > 0) ? max.x : min.x;
+			outPoly[0] = {x, min.y, max.z};
+			outPoly[1] = {x, min.y, min.z};
+			outPoly[2] = {x, max.y, min.z};
+			outPoly[3] = {x, max.y, max.z};
+			if ( n.x < 0 ) std::swap(outPoly[1], outPoly[3]);
+		} else if ( absN.y > absN.z ) {
+			float y = (n.y > 0) ? max.y : min.y;
+			outPoly[0] = {max.x, y, max.z};
+			outPoly[1] = {max.x, y, min.z};
+			outPoly[2] = {min.x, y, min.z};
+			outPoly[3] = {min.x, y, max.z};
+			if ( n.y < 0 ) std::swap(outPoly[1], outPoly[3]);
+		} else {
+			float z = (n.z > 0) ? max.z : min.z;
+			outPoly[0] = {min.x, max.y, z};
+			outPoly[1] = {min.x, min.y, z};
+			outPoly[2] = {max.x, min.y, z};
+			outPoly[3] = {max.x, max.y, z};
+			if (n.z < 0) std::swap(outPoly[1], outPoly[3]);
+		}
+	}
+}
+
 void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& dir, pod::Vector3f outPoly[MAX_SUPPORT_FACE], int& outCount ) {
 	outCount = 0;
 	const auto transform = impl::getTransform(body);
@@ -63,91 +93,40 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 			});
 		} break;
 		case pod::ShapeType::AABB: {
+			// its box in the world, as impl::support takes it
 			outCount = 4;
-			pod::Vector3f n = localDir;
-			pod::Vector3f absN = uf::vector::abs( n );
-			pod::Vector3f min = body.collider.aabb.min;
-			pod::Vector3f max = body.collider.aabb.max;
-
-			// dominant axis
-			if ( absN.x > absN.y && absN.x > absN.z ) {
-				float x = (n.x > 0) ? max.x : min.x;
-				outPoly[0] = {x, min.y, max.z};
-				outPoly[1] = {x, min.y, min.z};
-				outPoly[2] = {x, max.y, min.z};
-				outPoly[3] = {x, max.y, max.z};
-				if ( n.x < 0 ) std::swap(outPoly[1], outPoly[3]);
-			} else if ( absN.y > absN.z ) {
-				float y = (n.y > 0) ? max.y : min.y;
-				outPoly[0] = {max.x, y, max.z};
-				outPoly[1] = {max.x, y, min.z};
-				outPoly[2] = {min.x, y, min.z};
-				outPoly[3] = {min.x, y, max.z};
-				if ( n.y < 0 ) std::swap(outPoly[1], outPoly[3]);
-			} else {
-				float z = (n.z > 0) ? max.z : min.z;
-				outPoly[0] = {min.x, max.y, z};
-				outPoly[1] = {min.x, min.y, z};
-				outPoly[2] = {max.x, min.y, z};
-				outPoly[3] = {max.x, max.y, z};
-				if (n.z < 0) std::swap(outPoly[1], outPoly[3]);
-			}
-			FOR_EACH(4, {
-				outPoly[i] = impl::apply(transform, outPoly[i]);
-			});
+			::boxFace( body.bounds.min, body.bounds.max, dir, outPoly );
 		} break;
 		case pod::ShapeType::OBB: {
+			// in its frame, turned back but scaled, then turned and placed
 			outCount = 4;
-			pod::Vector3f n = localDir;
-			pod::Vector3f absN = uf::vector::abs( n );
-			pod::Vector3f min = body.collider.obb.center - body.collider.obb.extent;
-			pod::Vector3f max = body.collider.obb.center + body.collider.obb.extent;
-
-			// dominant axis
-			if ( absN.x > absN.y && absN.x > absN.z ) {
-				float x = (n.x > 0) ? max.x : min.x;
-				outPoly[0] = {x, min.y, max.z};
-				outPoly[1] = {x, min.y, min.z};
-				outPoly[2] = {x, max.y, min.z};
-				outPoly[3] = {x, max.y, max.z};
-				if ( n.x < 0 ) std::swap(outPoly[1], outPoly[3]);
-			} else if ( absN.y > absN.z ) {
-				float y = (n.y > 0) ? max.y : min.y;
-				outPoly[0] = {max.x, y, max.z};
-				outPoly[1] = {max.x, y, min.z};
-				outPoly[2] = {min.x, y, min.z};
-				outPoly[3] = {min.x, y, max.z};
-				if ( n.y < 0 ) std::swap(outPoly[1], outPoly[3]);
-			} else {
-				float z = (n.z > 0) ? max.z : min.z;
-				outPoly[0] = {min.x, max.y, z};
-				outPoly[1] = {min.x, min.y, z};
-				outPoly[2] = {max.x, min.y, z};
-				outPoly[3] = {max.x, max.y, z};
-				if (n.z < 0) std::swap(outPoly[1], outPoly[3]);
-			}
+			const auto box = impl::obbToAabb( impl::scaledObb( body.collider.obb, transform.scale ) );
+			auto turned = transform;
+			turned.scale = { 1, 1, 1 };
+			::boxFace( box.min, box.max, localDir, outPoly );
 			FOR_EACH(4, {
-				outPoly[i] = impl::apply(transform, outPoly[i]);
+				outPoly[i] = impl::apply( turned, outPoly[i] );
 			});
 		} break;
 		case pod::ShapeType::SPHERE: {
 			outCount = 1;
-			outPoly[0] = transform.position + uf::vector::normalize( dir ) * body.collider.sphere.radius;
+			outPoly[0] = transform.position + uf::vector::normalize( dir ) * impl::scaledRadius( body.collider.sphere.radius, transform.scale );
 		} break;
 		case pod::ShapeType::CAPSULE: {
-			auto up = uf::quaternion::rotate( transform.orientation, body.collider.capsule.up );
+			auto up = uf::quaternion::rotate( transform.orientation, body.collider.capsule.up * transform.scale );
 			auto p1 = transform.position + up;
 			auto p2 = transform.position - up;
+			const float radius = impl::scaledRadius( body.collider.capsule.radius, transform.scale );
 
 			if ( std::fabs( uf::vector::dot( dir, up ) ) < 0.01f ) {
 				outCount = 2;
-				pod::Vector3f offset = uf::vector::normalize( dir ) * body.collider.capsule.radius;
+				pod::Vector3f offset = uf::vector::normalize( dir ) * radius;
 				outPoly[0] = p1 + offset;
 				outPoly[1] = p2 + offset;
 			} else {
 				outCount = 1;
 				auto end = ( uf::vector::dot( dir, p1 ) > uf::vector::dot( dir, p2 ) ) ? p1 : p2;
-				outPoly[0] = end + uf::vector::normalize( dir ) * body.collider.capsule.radius;
+				outPoly[0] = end + uf::vector::normalize( dir ) * radius;
 			}
 		} break;
 		case pod::ShapeType::MESH:
@@ -170,7 +149,7 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 					if ( !uf::mesh::isTriangle( view, indices, i ) ) continue;
 					pod::Triangle tri = uf::mesh::fetchTriangle( view, indices, positions, i );
 					pod::Vector3f normal = impl::triangleNormal( tri );
-					float d = uf::vector::dot( normal, localDir );
+					float d = uf::vector::dot( impl::scaledNormal( normal, transform.scale ), localDir );
 					if ( d > bestDot ) {
 						bestDot = d;
 						bestTri = tri;

@@ -69,10 +69,9 @@ bool impl::hullHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 
 	auto tA = impl::getTransform( a );
 	auto tB = impl::getTransform( b );
-	auto relTransform = uf::transform::relative( tA, tB );
 
 	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, pairs);
-	impl::queryOverlaps( bvhA, bvhB, relTransform, pairs );
+	impl::queryOverlaps( bvhA, tA, bvhB, tB, pairs );
 
 	bool hit = false;
 	const size_t firstPoint = manifold.points.size();

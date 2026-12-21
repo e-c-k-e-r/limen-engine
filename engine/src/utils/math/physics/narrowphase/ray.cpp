@@ -89,11 +89,15 @@ bool impl::rayAabb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQ
 bool impl::rayObb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQuery& rayHit ) {
 	auto tA = impl::getTransform( body );
 
+	// in the box's frame, turned back but scaled: distances along it are the world's
+	auto turned = tA;
+	turned.scale = { 1, 1, 1 };
 	pod::Ray localRay;
-	localRay.origin = impl::applyInverse( tA, ray.origin );
+	localRay.origin = impl::applyInverse( turned, ray.origin );
 	localRay.direction = uf::quaternion::rotate( uf::quaternion::inverse(tA.orientation), ray.direction );
 
-	auto box = impl::obbToAabb( body.collider.obb );
+	const auto obb = impl::scaledObb( body.collider.obb, tA.scale );
+	auto box = impl::obbToAabb( obb );
 
 	float tMin, tMax;
 	if ( !impl::rayAabbIntersect( localRay, box, tMin, tMax ) ) return false;
@@ -106,8 +110,8 @@ bool impl::rayObb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQu
 		rayHit.contact.point = ray.origin + ray.direction * tMin;
 
 		auto localPoint = localRay.origin + localRay.direction * tMin;
-		auto localDelta = localPoint - body.collider.obb.center;
-		auto absDelta = uf::vector::abs( localDelta / body.collider.obb.extent );
+		auto localDelta = localPoint - obb.center;
+		auto absDelta = uf::vector::abs( localDelta / obb.extent );
 
 		pod::Vector3f localNormal = {0,0,0};
 		if ( absDelta.x > absDelta.y && absDelta.x > absDelta.z ) localNormal.x = localDelta.x > 0 ? 1.0f : -1.0f;
@@ -120,7 +124,7 @@ bool impl::rayObb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQu
 }
 bool impl::raySphere( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQuery& rayHit ) {
 	auto center = impl::getPosition(body);
-	float r = body.collider.sphere.radius;
+	float r = impl::radiusOf( body );
 
 	// vector from sphere center to ray origin
 	auto oc = ray.origin - center;
@@ -184,7 +188,7 @@ bool impl::rayPlane( const pod::Ray& ray, const pod::PhysicsBody& body, pod::Ray
 }
 bool impl::rayCapsule( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQuery& rayHit ) {
 	auto [ p1, p2 ] = impl::getCapsuleSegment( body );
-	float r = body.collider.capsule.radius;
+	float r = impl::radiusOf( body );
 
 	auto d = p2 - p1;			// segment direction
 	auto m = ray.origin - p1;

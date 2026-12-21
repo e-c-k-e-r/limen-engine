@@ -23,17 +23,20 @@ pod::Vector3f impl::support( const pod::PhysicsBody& body, const pod::Vector3f& 
 			};
 		} break;
 		case pod::ShapeType::OBB: {
-			auto box = impl::obbToAabb( body.collider.obb );
+			// in its frame, turned back but scaled
+			auto box = impl::obbToAabb( impl::scaledObb( body.collider.obb, transform.scale ) );
+			auto turned = transform;
+			turned.scale = { 1, 1, 1 };
 			pod::Vector3f localDir = uf::quaternion::rotate( uf::quaternion::inverse(transform.orientation), dir );
 			pod::Vector3f localPt = {
 				( localDir.x >= 0.0f ) ? box.max.x : box.min.x,
 				( localDir.y >= 0.0f ) ? box.max.y : box.min.y,
 				( localDir.z >= 0.0f ) ? box.max.z : box.min.z
 			};
-			return impl::apply( transform, localPt );
+			return impl::apply( turned, localPt );
 		} break;
 		case pod::ShapeType::SPHERE: {
-			return transform.position + direction( dir ) * body.collider.sphere.radius;
+			return transform.position + direction( dir ) * impl::scaledRadius( body.collider.sphere.radius, transform.scale );
 		} break;
 		case pod::ShapeType::PLANE: {
 			const auto& plane = body.collider.plane;
@@ -48,11 +51,9 @@ pod::Vector3f impl::support( const pod::PhysicsBody& body, const pod::Vector3f& 
 			return basePoint + tangent * 100000.0f;
 		} break;
 		case pod::ShapeType::CAPSULE: {
-			auto up = uf::quaternion::rotate( transform.orientation, body.collider.capsule.up );
-			auto p1 = transform.position + up;
-			auto p2 = transform.position - up;
+			auto [ p1, p2 ] = impl::getCapsuleSegment( body );
 			auto end = ( uf::vector::dot( dir, p1 ) > uf::vector::dot( dir, p2 ) ) ? p1 : p2; // get closest end
-			return end + direction( dir ) * body.collider.capsule.radius;
+			return end + direction( dir ) * impl::scaledRadius( body.collider.capsule.radius, transform.scale );
 		}
 		case pod::ShapeType::TRIANGLE: {
 			const auto& tri = body.collider.triangle;
@@ -66,11 +67,11 @@ pod::Vector3f impl::support( const pod::PhysicsBody& body, const pod::Vector3f& 
 		} break;
 		case pod::ShapeType::MESH:
 		case pod::ShapeType::CONVEX_HULL: {
-			const auto transform = impl::getTransform( body );
 			const auto& mesh = *body.collider.convexHull.mesh;
 			auto selectedViewIdx = body.viewIndex;
 
-			pod::Vector3f localDir = uf::quaternion::rotate( uf::quaternion::inverse(transform.orientation), dir );
+			// the farthest scaled point is the farthest point along the direction scaled: dot( p * s, d ) = dot( p, d * s )
+			pod::Vector3f localDir = uf::quaternion::rotate( uf::quaternion::inverse(transform.orientation), dir ) * transform.scale;
 			float maxDist = -FLT_MAX;
 			pod::Vector3f furthestVertex = {};
 

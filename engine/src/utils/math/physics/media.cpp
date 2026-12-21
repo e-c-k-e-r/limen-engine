@@ -57,15 +57,23 @@ bool uf::physics::waterAt( const pod::World& world, const pod::Vector3f& point, 
 
 float uf::physics::volume( const pod::PhysicsBody& body ) {
 	const auto& c = body.collider;
+	// of the shape as big as its scale makes it (pod::Collider)
+	const auto scale = impl::getTransform( body ).scale;
 	switch ( c.type ) {
 		case pod::ShapeType::AABB: {
-			const auto d = c.aabb.max - c.aabb.min;
+			const auto d = ( c.aabb.max - c.aabb.min ) * scale;
 			return std::abs( d.x * d.y * d.z );
 		}
-		case pod::ShapeType::OBB: return std::abs( 8.0f * c.obb.extent.x * c.obb.extent.y * c.obb.extent.z );
-		case pod::ShapeType::SPHERE: return 4.0f / 3.0f * float( M_PI ) * c.sphere.radius * c.sphere.radius * c.sphere.radius;
+		case pod::ShapeType::OBB: {
+			const auto e = impl::scaledObb( c.obb, scale ).extent;
+			return std::abs( 8.0f * e.x * e.y * e.z );
+		}
+		case pod::ShapeType::SPHERE: {
+			const float r = impl::scaledRadius( c.sphere.radius, scale );
+			return 4.0f / 3.0f * float( M_PI ) * r * r * r;
+		}
 		case pod::ShapeType::CAPSULE: {
-			const float r = c.capsule.radius, length = 2.0f * uf::vector::magnitude( c.capsule.up );
+			const float r = impl::scaledRadius( c.capsule.radius, scale ), length = 2.0f * uf::vector::norm( c.capsule.up * scale );
 			return float( M_PI ) * r * r * length + 4.0f / 3.0f * float( M_PI ) * r * r * r;
 		}
 		default: {

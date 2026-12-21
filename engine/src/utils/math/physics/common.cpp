@@ -607,7 +607,7 @@ pod::TriangleWithNormal impl::fetchTriangle( const uf::Mesh& mesh, size_t packed
 		FOR_EACH(3, {
 			tri.points[i] = impl::apply( transform, tri.points[i] );
 		});
-		tri.normal = uf::quaternion::rotate( transform.orientation, tri.normal );
+		tri.normal = uf::quaternion::rotate( transform.orientation, impl::scaledNormal( tri.normal, transform.scale ) );
 	}
 	#if REORIENT_NORMALS_ON_FETCH
 	else {
@@ -735,20 +735,47 @@ float impl::projectExtents( const pod::OBB& box, const pod::Vector3f& normal, co
 }
 // transforms an AABB into world-space
 pod::AABB impl::transformAabbToWorld( const pod::AABB& aabb, const pod::Transform<>& transform ) {
-	auto box = impl::aabbToObb( aabb );
+	auto box = impl::worldObb( impl::aabbToObb( aabb ), transform );
 	pod::Vector3f axes[3];
 	impl::boxAxes( axes, transform );
 
-	pod::Vector3f center = impl::apply( transform, box.center );
 	pod::Vector3f extent = impl::extentFromAxes( box, axes );
 
-	return { center - extent, center + extent };
+	return { box.center - extent, box.center + extent };
+}
+// its corners scaled, min and max kept apart under a negative scale
+pod::AABB impl::scaleAabb( const pod::AABB& box, const pod::Vector3f& scale ) {
+	const auto a = box.min * scale, b = box.max * scale;
+	return { uf::vector::min( a, b ), uf::vector::max( a, b ) };
+}
+// conservative: a non-uniform scale makes an ellipsoid of a ball, this is the ball around it
+float impl::scaledRadius( float radius, const pod::Vector3f& scale ) {
+	return radius * uf::vector::max( uf::vector::abs( scale ) );
+}
+float impl::radiusOf( const pod::PhysicsBody& body ) {
+	return impl::scaledRadius( body.collider.type == pod::ShapeType::CAPSULE ? body.collider.capsule.radius : body.collider.sphere.radius, impl::getTransform( body ).scale );
+}
+// a normal goes through the inverse scale to stay square to its scaled face; a uniform scale only flips it
+pod::Vector3f impl::scaledNormal( const pod::Vector3f& normal, const pod::Vector3f& scale ) {
+	if ( scale.x == scale.y && scale.y == scale.z ) return scale.x < 0.0f ? -normal : normal;
+	return uf::vector::normalize( normal / scale );
+}
+pod::OBB impl::scaledObb( const pod::OBB& box, const pod::Vector3f& scale ) {
+	pod::OBB scaled = box;
+	scaled.center = box.center * scale;
+	scaled.extent = box.extent * uf::vector::abs( scale );
+	return scaled;
+}
+pod::OBB impl::worldObb( const pod::OBB& box, const pod::Transform<>& transform ) {
+	auto placed = impl::scaledObb( box, transform.scale );
+	placed.center = impl::apply( transform, box.center );
+	return placed;
 }
 // returns the line segment of a capsule
 std::pair<pod::Vector3f, pod::Vector3f> impl::getCapsuleSegment( const pod::PhysicsBody& body ) {
 	const auto transform = impl::getTransform( body );
 	const auto& capsule = body.collider.capsule;
-	const pod::Vector3f up = uf::quaternion::rotate( transform.orientation, capsule.up );
+	const pod::Vector3f up = uf::quaternion::rotate( transform.orientation, capsule.up * transform.scale );
 
 	// segment defines the cylinder axis only (ignore spherical ends)
 	auto p1 = transform.position + up;
@@ -766,29 +793,23 @@ pod::AABB impl::computeAABB( const pod::PhysicsBody& body ) {
 			return impl::transformAabbToWorld( impl::obbToAabb( body.collider.obb ), transform );
 		} break;
 		case pod::ShapeType::SPHERE: {
+			const float radius = impl::scaledRadius( body.collider.sphere.radius, transform.scale );
 			return {
-				transform.position - body.collider.sphere.radius,
-				transform.position + body.collider.sphere.radius,
+				transform.position - radius,
+				transform.position + radius,
 			};
 		} break;
 		case pod::ShapeType::CAPSULE: {
 			auto [ p1, p2 ] = impl::getCapsuleSegment( body );
-			return impl::computeSegmentAABB( p1, p2, body.collider.capsule.radius );
+			return impl::computeSegmentAABB( p1, p2, impl::scaledRadius( body.collider.capsule.radius, transform.scale ) );
 		} break;
 		case pod::ShapeType::MESH:
 		case pod::ShapeType::CONVEX_HULL: {
-			// the narrowphase puts its points through the body's transform, its scale too (impl::apply): its bounds are scaled with them
-			const auto placed = [&]( const pod::AABB& local ) {
-				const auto a = local.min * transform.scale, b = local.max * transform.scale;
-				auto unscaled = transform;
-				unscaled.scale = { 1, 1, 1 };
-				return impl::transformAabbToWorld( { uf::vector::min( a, b ), uf::vector::max( a, b ) }, unscaled );
-			};
-			if ( body.collider.mesh.bvh ) return placed( body.collider.mesh.bvh->rootBounds );
+			if ( body.collider.mesh.bvh ) return impl::transformAabbToWorld( body.collider.mesh.bvh->rootBounds, transform );
 			const auto& meshData = *body.collider.mesh.mesh;
 			pod::AABB bounds = { {  FLT_MAX,  FLT_MAX,  FLT_MAX }, { -FLT_MAX, -FLT_MAX, -FLT_MAX } };
-			for ( const auto& view : meshData.buffer_views ) impl::computeConvexHullAABB( view, view["position"], bounds );
-			return placed( bounds );
+			for ( const auto& view : meshData.buffer_views ) bounds = impl::computeConvexHullAABB( view, view["position"], bounds );
+			return impl::transformAabbToWorld( bounds, transform );
 		}
 		case pod::ShapeType::PLANE: {
 			// planes are infinite, use a large finite proxy box for broadphase

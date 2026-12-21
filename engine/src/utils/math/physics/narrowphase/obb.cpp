@@ -126,11 +126,8 @@ bool impl::obbObb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Ma
 	auto tA = impl::getTransform( a );
 	auto tB = impl::getTransform( b );
 
-	auto boxA = a.collider.obb;
-	auto boxB = b.collider.obb;
-
-	boxA.center = impl::apply( tA, boxA.center );
-	boxB.center = impl::apply( tB, boxB.center );
+	auto boxA = impl::worldObb( a.collider.obb, tA );
+	auto boxB = impl::worldObb( b.collider.obb, tB );
 
 	pod::Vector3f axesA[3];
 	pod::Vector3f axesB[3];
@@ -145,11 +142,9 @@ bool impl::obbAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::M
 	ASSERT_COLLIDER_TYPES( OBB, AABB );
 
 	auto tA = impl::getTransform( a );
-	auto tB = impl::getTransform( b );
 
-	auto boxA = a.collider.obb;
+	auto boxA = impl::worldObb( a.collider.obb, tA );
 	auto boxB = impl::aabbToObb( b.bounds );
-	boxA.center = impl::apply( tA, boxA.center );
 
 	pod::Vector3f axesA[3];
 	pod::Vector3f axesB[3];
@@ -163,13 +158,16 @@ bool impl::obbSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod:
 	ASSERT_COLLIDER_TYPES( OBB, SPHERE );
 
 	auto tA = impl::getTransform( a );
-	auto box = a.collider.obb;
+	// in the box's frame, turned back but scaled
+	auto box = impl::scaledObb( a.collider.obb, tA.scale );
+	auto turned = tA;
+	turned.scale = { 1, 1, 1 };
 
 	auto sphereCenter = impl::getPosition( b );
-	float radius = b.collider.sphere.radius;
+	float radius = impl::radiusOf( b );
 
 	// local point minus the local center, not the world center
-	auto localP = impl::applyInverse( tA, sphereCenter ) - box.center;
+	auto localP = impl::applyInverse( turned, sphereCenter ) - box.center;
 	auto closestLocal = uf::vector::clamp( localP, -box.extent, box.extent );
 
 	auto deltaLocal = localP - closestLocal;
@@ -177,7 +175,7 @@ bool impl::obbSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod:
 
 	if ( distSq > radius * radius ) return false;
 
-	auto closestWorld = impl::apply( tA, closestLocal + box.center );
+	auto closestWorld = impl::apply( turned, closestLocal + box.center );
 	float dist = std::sqrt( distSq );
 
 	pod::Vector3f normal;
@@ -211,8 +209,7 @@ bool impl::obbPlane( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	ASSERT_COLLIDER_TYPES( OBB, PLANE );
 
 	auto tA = impl::getTransform( a );
-	auto box = a.collider.obb;
-	box.center = impl::apply( tA, box.center );
+	auto box = impl::worldObb( a.collider.obb, tA );
 
 	pod::Vector3f axesA[3];
 	impl::boxAxes( axesA, tA );
@@ -234,8 +231,7 @@ bool impl::obbCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	ASSERT_COLLIDER_TYPES( OBB, CAPSULE );
 
 	auto tA = impl::getTransform( a );
-	auto box = a.collider.obb;
-	box.center = impl::apply( tA, box.center );
+	auto box = impl::worldObb( a.collider.obb, tA );
 
 	pod::Vector3f axesA[3];
 	impl::boxAxes( axesA, tA );
@@ -249,7 +245,7 @@ bool impl::obbCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 
 	pod::Vector3f capAxis = (halfHeight > EPS2) ? (segmentHalf / halfHeight) : pod::Vector3f{0, 1, 0};
 
-	float radius = b.collider.capsule.radius;
+	float radius = impl::radiusOf( b );
 
 	float minOverlap = FLT_MAX;
 	pod::Vector3f bestAxis;

@@ -642,12 +642,12 @@ namespace {
 			switch ( collider.type ) {
 				case pod::ShapeType::OBB: ::turnedBox( ::padded( pod::AABB{ collider.obb.center - collider.obb.extent, collider.obb.center + collider.obb.extent } ), t, colour ); break;
 				case pod::ShapeType::SPHERE: {
-					const float r = ::padded( collider.sphere.radius );
+					const float r = ::padded( impl::radiusOf( *part ) );
 					::circle( t.position, x, y, r, colour ); ::circle( t.position, x, z, r, colour ); ::circle( t.position, y, z, r, colour );
 				} break;
 				case pod::ShapeType::CAPSULE: {
-					const auto up = uf::quaternion::rotate( t.orientation, collider.capsule.up );
-					const float length = uf::vector::norm( up ), r = ::padded( collider.capsule.radius );
+					const auto up = uf::quaternion::rotate( t.orientation, collider.capsule.up * t.scale );
+					const float length = uf::vector::norm( up ), r = ::padded( impl::radiusOf( *part ) );
 					const auto along = length > 1.0e-6f ? up * ( 1.0f / length ) : y;
 					const auto across = std::fabs( uf::vector::dot( along, x ) ) < 0.9f ? uf::vector::normalize( uf::vector::cross( along, x ) ) : uf::vector::normalize( uf::vector::cross( along, z ) );
 					const auto other = uf::vector::cross( along, across );

@@ -11,6 +11,7 @@
 #include <uf/utils/camera/camera.h>
 #include <uf/ext/openvr/openvr.h>
 #include <uf/utils/math/physics.h>
+#include <uf/utils/math/physics/common.h>
 #include <uf/spec/controller/controller.h>
 #include <uf/utils/io/inputs.h>
 #include <uf/utils/singletons/pre_main.h>
@@ -255,14 +256,16 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 		float stepHeight = metadata.settings.stepHeight;
 		float lookAhead = 0.15f;
 
+		// its capsule as big as its scale makes it (pod::Collider)
+		const auto scale = impl::getTransform( physicsBody ).scale;
 		float radius = 0.5f;
 		float cylHalfHeight = 1.0f;
 		if ( physicsBody.collider.type == pod::ShapeType::CAPSULE ) {
-			radius = physicsBody.collider.capsule.radius;
-			cylHalfHeight = uf::vector::norm(physicsBody.collider.capsule.up);
+			radius = impl::radiusOf( physicsBody );
+			cylHalfHeight = uf::vector::norm(physicsBody.collider.capsule.up * scale);
 		}
 
-		pod::Vector3f centerPos = transform.position + physicsBody.offsetPosition;
+		pod::Vector3f centerPos = transform.position + physicsBody.offsetPosition * scale;
 		float feetY = centerPos.y - (cylHalfHeight + radius);
 
 		pod::Vector3f checkDir = target;
@@ -427,16 +430,18 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 	if ( metadata.deltaCrouch && !metadata.noclipped && physicsBody.object ) {
 		float halfCrouch = metadata.settings.crouch * 0.5f;
 		if ( physicsBody.collider.type == pod::ShapeType::CAPSULE ) {
+			// in its body's units, which its scale makes the world's
+			const float localHalfCrouch = halfCrouch / impl::getTransform( physicsBody ).scale.y;
 			if ( metadata.crouching ) {
-				physicsBody.collider.capsule.up.y -= halfCrouch;
-				physicsBody.offsetPosition.y += halfCrouch;
+				physicsBody.collider.capsule.up.y -= localHalfCrouch;
+				physicsBody.offsetPosition.y += localHalfCrouch;
 
 				if ( metadata.floored ) {
 					transform.position.y -= metadata.settings.crouch;
 				}
 			} else {
-				physicsBody.collider.capsule.up.y += halfCrouch;
-				physicsBody.offsetPosition.y -= halfCrouch;
+				physicsBody.collider.capsule.up.y += localHalfCrouch;
+				physicsBody.offsetPosition.y -= localHalfCrouch;
 			}
 		}
 	}
