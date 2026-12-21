@@ -51,6 +51,6 @@ const uf::property::Table& ext::QuestBitBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing (the bit is its scene's)
+// nothing recorded: the bit is the scene's
 void ext::QuestBitBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::QuestBitBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

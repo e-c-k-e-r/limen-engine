@@ -9,7 +9,7 @@
 #include <uf/engine/graph/graph.h>
 #include <mutex>
 
-// textures the engine asks for by id, and the 2D layer over everything (the Gui's render mode, made with the renderer)
+// textures by id, and the 2d layer over everything: the gui's render mode, created with the renderer
 // GL draws it with no shader: every vertex is a colour modulating a texture, the glyphs' (solids on its white tile) or an image's
 namespace {
 	struct Entry {
@@ -62,8 +62,8 @@ namespace {
 	ext::opengl::CommandBuffer commands; // the frame's draws, which the Gui render mode's overlay runs
 	bool overlaid = false;
 
-	// world text with no shader for it: its billboards made on the CPU (the Vulkan vertex shader's), its signed distances alpha tested (edges at EDGE, then fills);
-	// drawn by the Gui render mode's overlays too (after the scene, its depth still there), before the Gui's own
+	// world text without shaders: billboards built on the cpu as vulkan's vertex shader does, signed distances alpha tested, edges at EDGE then fills
+	// drawn by the gui render mode's overlays after the scene, its depth still bound, before the gui's own
 	const float EDGE = 0.30f, FILL = 0.5f;
 	struct WorldRun { uint32_t first = 0, count = 0; bool depth = true, edge = false; };
 	uf::stl::vector<FlatVertex> worldVertices;
@@ -192,7 +192,7 @@ void ext::opengl::overlay( const uf::renderer::Overlay& frame ) {
 	if ( !::gui ) return;
 	if ( frame.vertices.empty() && !::overlaid ) return;
 	if ( !::overlaid ) {
-		if ( !::gui->device ) return; // (its render mode is made on the renderer's first tick)
+		if ( !::gui->device ) return; // the render mode exists from the renderer's first tick
 		::commands.initialize( ext::opengl::device );
 		::gui->overlays.emplace_back( []{ ::commands.submit(); } );
 		::overlaid = true;
@@ -298,7 +298,7 @@ void ext::opengl::worldText( const uf::renderer::WorldText& frame ) {
 		base.descriptor.depth.write = false;
 		base.descriptor.depth.min = 0.0f;
 		base.descriptor.depth.max = 1.0f;
-		base.descriptor.depth.operation = ext::opengl::enums::Compare::LESS_OR_EQUAL; // (made the reverse depth's by the command buffer, as the scene's are)
+		base.descriptor.depth.operation = ext::opengl::enums::Compare::LESS_OR_EQUAL; // the command buffer flips it for reverse depth, as the scene's
 		base.descriptor.cullMode = ext::opengl::enums::CullMode::NONE;
 		base.descriptor.inputs.vertex.count = ::worldVertices.size();
 		const auto attribute = []( const char* name, size_t components, size_t offset ) {
@@ -356,7 +356,7 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 			graphic.descriptor.renderTarget = 1; // "forward"
 			graphic.descriptor.topology = ext::opengl::enums::PrimitiveTopology::LINE_LIST;
 			graphic.descriptor.fill = ext::opengl::enums::PolygonMode::LINE;
-			graphic.descriptor.lineWidth = frame.width; // (made with the scene's lines: a scale changed later is taken by the next scene)
+			graphic.descriptor.lineWidth = frame.width; // fixed at creation: a later scale change applies to the next scene
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
@@ -409,7 +409,7 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 			::debugBound = frame.atlas;
 		} else {
 			bool rebuild = graphic.updateMesh( ::debugLabels );
-			// (its draws are recorded with the texture they bind: one made again under the same id is recorded again)
+			// draws record the texture they bind: one recreated under the same id is recorded again
 			if ( frame.atlas != ::debugBound || graphic.material.textures.empty() || graphic.material.textures[0].image != texture.image ) {
 				graphic.material.textures.clear();
 				graphic.material.textures.emplace_back().aliasTexture( texture );

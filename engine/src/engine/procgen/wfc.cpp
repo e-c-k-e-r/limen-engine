@@ -14,8 +14,8 @@ uint32_t uf::wfc::TileSet::add( const uf::stl::string& name, float weight, uint3
 	return this->add( tile );
 }
 uf::stl::vector<uint32_t> uf::wfc::TileSet::rotated( uint32_t index ) {
-	uf::stl::vector<uint32_t> made;
-	if ( index >= this->tiles.size() ) return made;
+	uf::stl::vector<uint32_t> added;
+	if ( index >= this->tiles.size() ) return added;
 	const Tile base = this->tiles[index];
 	Tile turned = base;
 	for ( uint8_t k = 1; k < 4; ++k ) {
@@ -31,9 +31,9 @@ uf::stl::vector<uint32_t> uf::wfc::TileSet::rotated( uint32_t index ) {
 		tile.name = FMT_FORMAT( "{}.r{}", base.name, k );
 		tile.rotation = uint8_t( ( base.rotation + k ) % 4 );
 		tile.source = (int32_t) index;
-		made.emplace_back( this->add( tile ) );
+		added.emplace_back( this->add( tile ) );
 	}
-	return made;
+	return added;
 }
 bool uf::wfc::TileSet::fits( uint32_t a, Side side, uint32_t b ) const {
 	return a < this->tiles.size() && b < this->tiles.size() && this->tiles[a].sockets[side] == this->tiles[b].sockets[side ^ 1];

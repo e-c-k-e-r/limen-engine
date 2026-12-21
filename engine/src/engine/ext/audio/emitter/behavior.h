@@ -13,15 +13,15 @@ namespace ext {
 	namespace AudioEmitterBehavior {
 		// how loud: a number, or a mix's name (sfx, bgm, voice); neither: unset
 		struct Volume { float value = NAN; uf::stl::string mix; };
-		// a sound:Emit's payload (a script's table, through its properties; a JSON's): a file, and how it plays; what it leaves unset, its emitter's `audio` gives
+		// a sound:Emit payload, a script table or JSON: a file and how it plays; unset fields fall back to the emitter's `audio`
 		struct Emit {
 			uf::stl::string filename;
 			Volume volume;
-			float pitch = NAN, gain = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN; // (NaN: unset)
-			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // (-1: unset; wantsLoop: as its file loops, when it is set)
+			float pitch = NAN, gain = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN; // NaN: unset
+			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // -1: unset; wantsLoop: loop if the file does
 			static const uf::property::Table& properties();
 		};
-		// what a change of a property makes again (uf::property)
+		// property change flags
 		enum Changes : uint32_t { TRACKS = 1, PLAY = 2 }; // its tracks, what it plays
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -40,32 +40,32 @@ namespace ext {
 			};
 
 			uf::stl::string current = ""; // the track it plays
-			
-			uf::stl::unordered_map<uf::stl::string, BGM> tracks; // (what its bgm's tracks say, and what it was asked to play)
 
-			// its music: the tracks it may play, by file, and the one it plays as it starts
+			uf::stl::unordered_map<uf::stl::string, BGM> tracks; // its bgm tracks, and those it was asked to play
+
+			// music: tracks by file, and the one played on start
 			struct Track {
 				uf::stl::string intro; // played first
-				float epsilon = 0.0001f; // it is over this many seconds before its end
-				pod::Vector2f fade = {}; // seconds it fades in, and out (true: its epsilon)
+				float epsilon = 0.0001f; // seconds before its end that count as over
+				pod::Vector2f fade = {}; // seconds in, out; true: its epsilon
 				static const uf::property::Table& properties();
 			};
 			struct {
 				uf::stl::map<uf::stl::string, Track> tracks;
 				uf::stl::string load;
 			} bgm;
-			// defaults for what an emit doesn't say (NaN / auto: the source's own)
+			// defaults for what an emit leaves unset; NaN, auto: the source's own
 			struct {
 				Volume volume; // a number, or a mix: sfx, bgm, voice
 				float pitch = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN;
 				uf::property::Toggle loop = uf::property::Toggle::AUTO, spatial = uf::property::Toggle::AUTO; // pcm voices default spatial
 				float gain = 1.0f;
-				float epsilon = 2.5f; // a track's: it is over this many seconds before its end
+				float epsilon = 2.5f; // a track's seconds before its end that count as over
 				bool unique = false;
 				bool streamed = false;
 			} audio;
 
-			void loaded(); // derived state once its values are read (its description's, as it starts)
+			void loaded(); // derived state, once its description is read
 			static const uf::property::Table& properties();
 		);
 	}

@@ -5,36 +5,36 @@
 
 #include <algorithm>
 
-// a table said while running, not by a struct (a script's: ent:properties): each property's value kept typed in a slot of its own (no JSON), the slots in
-// the table's order. An entity's are a Values, in its Declarations (a component); of, find, get and set see them as any other table's
+// a table declared at runtime rather than by a struct, a script's ent:properties: each value typed in its own slot, no JSON, in table order
+// an entity's are a Values in its Declarations component; of, find, get and set treat them as any other table
 namespace uf {
 	namespace property {
-		// what a declared property is kept as
+		// a declared property's storage type
 		enum class Type : uint8_t { BOOL, INT, FLOAT, STRING, VEC2, VEC3, VEC4, NUMBERS, STRINGS, JSON };
 
-		// one declared with no default: unset until set (a null as JSON)
+		// declared with no default: unset until set, null as JSON
 		template<typename T> struct Optional { T value{}; bool set = false; };
 
 		namespace impl {
 			template<typename... T> constexpr size_t largest() { size_t n = 0; ( ( n = std::max( n, std::max( sizeof( T ), sizeof( Optional<T> ) ) ) ), ... ); return n; }
 			template<typename... T> constexpr size_t strictest() { size_t n = 1; ( ( n = std::max( n, std::max( alignof( T ), alignof( Optional<T> ) ) ) ), ... ); return n; }
-			#define UF_PROPERTY_KEPT bool, int64_t, double, uf::stl::string, pod::Vector2f, pod::Vector3f, pod::Vector4f, uf::stl::vector<double>, uf::stl::vector<uf::stl::string>, ext::json::Value
-			inline constexpr size_t SLOT = largest<UF_PROPERTY_KEPT>(), SLOT_ALIGN = strictest<UF_PROPERTY_KEPT>();
-			#undef UF_PROPERTY_KEPT
+			#define UF_PROPERTY_SLOT_TYPES bool, int64_t, double, uf::stl::string, pod::Vector2f, pod::Vector3f, pod::Vector4f, uf::stl::vector<double>, uf::stl::vector<uf::stl::string>, ext::json::Value
+			inline constexpr size_t SLOT = largest<UF_PROPERTY_SLOT_TYPES>(), SLOT_ALIGN = strictest<UF_PROPERTY_SLOT_TYPES>();
+			#undef UF_PROPERTY_SLOT_TYPES
 		}
 		// room for a value of any of them
 		struct Slot { alignas( impl::SLOT_ALIGN ) unsigned char bytes[impl::SLOT]; };
 		inline constexpr size_t SLOTS = 64; // the most a declared table has
 
 		struct Declared;
-		// an entity's values of a declared table, and what it is told of a change of one (its script's)
+		// an entity's values of a declared table, and its script's change callback
 		struct UF_API Values {
 			const Declared* declared = nullptr;
 			uf::stl::vector<Slot> slots;
 			std::function<void( uf::Entity&, const Values&, const Property& )> changed;
 
 			Values() = default;
-			explicit Values( const Declared&, const Values* from = nullptr ); // its defaults (or another's)
+			explicit Values( const Declared&, const Values* from = nullptr ); // its defaults, or a copy of `from`
 			Values( const Values& );
 			Values( Values&& ) noexcept;
 			Values& operator=( const Values& );
@@ -49,21 +49,20 @@ namespace uf {
 			Table table; // its name is its prefix: "door" of door.speed
 			Binding binding;
 			uf::stl::vector<Type> types; // each property's
-			uf::stl::vector<uint8_t> optional; // (no default: nothing until said)
+			uf::stl::vector<uint8_t> optional; // no default: unset until set
 			uf::stl::vector<ext::json::Value> fallbacks; // each one's default as declared
-			Values defaults; // made by declare
-			uf::stl::deque<uf::stl::string> strings; // what a named one's names point at
+			Values defaults; // built by declare
+			uf::stl::deque<uf::stl::string> strings; // storage for named values' names
 
-			// one more, in the next slot (none past SLOTS)
+			// one more, in the next slot; none past SLOTS
 			Property& add( const uf::stl::string& name, const uf::stl::string& description, Type, bool optional, const ext::json::Value& fallback );
-			// a name kept as long as it is (a named one's)
+			// a named value's name, alive as long as the table
 			const char* intern( const uf::stl::string& );
 			size_t indexOf( const Property& property ) const { return &property - table.properties.data(); }
 			bool has( const Property& property ) const { return !table.properties.empty() && &property >= table.properties.data() && &property < table.properties.data() + table.properties.size(); }
 		};
 
-		// kept for good under a key (a script's file and its table's name), made the first time: a later one of the same key is that one; "" or why not
-		// (a default that is not one of its kind)
+		// interned for good under a key, a script's file and table name: a later declare of the key returns the first; `why`: a default of the wrong kind
 		const Declared* UF_API declare( const uf::stl::string& key, Declared&&, uf::stl::string* why = nullptr );
 		const Declared* UF_API declared( const uf::stl::string& key );
 
@@ -74,7 +73,7 @@ namespace uf {
 			Values* find( const uf::stl::string& name ); // by its table's name
 		};
 		Declarations* UF_API declarationsOf( uf::Entity& );
-		// an entity's values of one: made the first time (its defaults, then what its description says that nothing else claims, its older names too)
+		// an entity's values of one, built on first use: defaults, then its description's unclaimed keys, former names too
 		Values& UF_API attach( uf::Entity&, const Declared& );
 	}
 }

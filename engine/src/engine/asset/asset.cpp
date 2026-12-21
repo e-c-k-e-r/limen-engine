@@ -75,7 +75,7 @@ void uf::asset::processQueue() {
 	
 	if ( jobs.empty() && finishedJobs.empty() ) return;
 
-	// the callbacks are the asking objects' hooks (they queue hooks of theirs): here, on the main thread in the scene's tick, never the async thread
+	// callbacks are the requesters' hooks, run here on the main thread in the scene's tick, never the async thread
 	for ( auto& job : finishedJobs ) uf::hooks.call( job.callback, job.payload );
 
 	// to-do: check if const char* overload works again
@@ -88,10 +88,12 @@ void uf::asset::processQueue() {
 		if ( payload.filename == "" || callback == "" ) return;
 
 		uf::stl::string filename = type == "cache" ? uf::asset::cache(payload) : uf::asset::load(payload);
-		
+
 		if ( callback != "" && filename != "" ) {
+			auto finished = job;
+			finished.payload.product = std::move( payload.product ); // the loader's result, handed to the main thread
 			::jobs::mutex.lock();
-			::jobs::finished.emplace_back( job );
+			::jobs::finished.emplace_back( std::move( finished ) );
 			::jobs::mutex.unlock();
 		}
 	});
@@ -228,7 +230,7 @@ void uf::asset::stream( uf::asset::Stream::container_t& container, const uf::stl
 
 // the loaders: by a file's name, else its extension
 namespace {
-	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uf::asset::Loader>>& loaders() { // (by key: the kinds it reads as, the first what it is)
+	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uf::asset::Loader>>& loaders() { // by key, the first is the primary kind
 		static uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uf::asset::Loader>> map;
 		return map;
 	}
@@ -239,7 +241,7 @@ namespace {
 		if ( auto it = ::loaders().find( extension ); it != ::loaders().end() ) return &it->second;
 		return NULL;
 	}
-	uf::stl::vector<uf::stl::string>& loaderOrder() { // (registered first is the first of its kind)
+	uf::stl::vector<uf::stl::string>& loaderOrder() { // registration order: the first of a kind wins
 		static uf::stl::vector<uf::stl::string> order;
 		return order;
 	}
@@ -250,7 +252,7 @@ bool uf::asset::registerLoader( const uf::stl::vector<uf::stl::string>& keys, co
 		if ( ::loaders().count( k ) == 0 ) ::loaderOrder().emplace_back( k );
 		auto& list = ::loaders()[k];
 		auto it = std::find_if( list.begin(), list.end(), [&]( const uf::asset::Loader& l ) { return l.kind == loader.kind; } );
-		if ( it != list.end() ) *it = loader; // (the same kind again: the later one)
+		if ( it != list.end() ) *it = loader; // the same kind again replaces it
 		else list.emplace_back( loader );
 	}
 	return true;
@@ -284,7 +286,7 @@ namespace {
 	bool converted( const uf::stl::string& filename, const uf::stl::string& output ) {
 		return uf::io::exists( output ) && uf::io::mtime( filename ) <= uf::io::mtime( output );
 	}
-	// an image (read already) as the Dreamcast gets it (ext::texconv::dreamcast)
+	// a loaded image in the Dreamcast's format, ext::texconv::dreamcast
 	bool convertImage( uf::Image& image, const uf::stl::string& filename ) {
 	#if UF_USE_DC_TEXCONV
 		const auto output = ::convertedOf( filename, "dtex" );
@@ -296,7 +298,7 @@ namespace {
 		return false;
 	#endif
 	}
-	// a sound as ADPCM (the AICA's)
+	// a sound as the AICA's ADPCM
 	bool convertAudio( const uf::stl::string& filename ) {
 	#if UF_USE_ADP_ENCODER
 		const auto output = ::convertedOf( filename, "adp" );
@@ -341,17 +343,17 @@ size_t uf::asset::convertAll( const uf::stl::string& folder ) {
 	uf::stl::string prefix, relative;
 	uf::io::splitUri( folder, prefix, relative );
 	uf::stl::vector<uf::stl::string> seen;
-	size_t made = 0;
+	size_t converted = 0;
 	for ( const auto& file : uf::vfs::list( folder, "", true ) ) {
 		const auto path = prefix + file;
 		if ( std::find( seen.begin(), seen.end(), path ) != seen.end() ) continue;
 		seen.emplace_back( path );
-		if ( uf::asset::convert( path ) ) ++made;
+		if ( uf::asset::convert( path ) ) ++converted;
 	}
-	return made;
+	return converted;
 }
 
-// the core's: images, sounds, data, scripts (graphs: uf::graph::registerReader, each importer its own)
+// the core loaders: images, sounds, data, scripts; graphs register through uf::graph::registerReader
 static uf::StaticInitialization assetCoreLoaders( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "jpg", "jpeg", "png", "dtex" }, []( uf::Image& asset, uf::asset::Payload& payload ) {
 		const uf::stl::string& filename = payload.filename;
@@ -374,7 +376,7 @@ static uf::StaticInitialization assetCoreLoaders( []{
 	} );
 #if UF_USE_LUA
 	uf::asset::registerLoader<pod::LuaScript>( uf::asset::Type::LUA, { "lua" }, []( pod::LuaScript& asset, uf::asset::Payload& payload ) {
-		// its environment is made where it is run (the Lua state is the main thread's, and this may be the async thread)
+		// its environment is built where it runs: the Lua state is the main thread's, this may be the async thread
 		asset.file = payload.filename;
 		return true;
 	} );
@@ -389,13 +391,13 @@ namespace {
 	}
 }
 namespace {
-	// a model's source as its export's name without its form (maps/x.bsp, maps/x/graph.json, maps/x.pack/graph.json: maps/x)
+	// a model's export name without its form: maps/x.bsp, maps/x/graph.json, maps/x.pack/graph.json are maps/x
 	uf::stl::string exportBase( const uf::stl::string& source ) {
 		auto base = uf::io::normalize( source );
 		const auto slash = base.find_last_of( '/' );
-		if ( uf::io::filename( base ).starts_with( "graph." ) ) base.resize( slash ); // (an unpacked export)
+		if ( uf::io::filename( base ).starts_with( "graph." ) ) base.resize( slash ); // an unpacked export
 		else if ( const auto dot = base.find_last_of( '.' ); dot != uf::stl::string::npos && ( slash == uf::stl::string::npos || dot > slash ) ) base.resize( dot );
-		if ( uf::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // (one in a pack: the pack)
+		if ( uf::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // inside a pack: the pack
 		return base;
 	}
 }
@@ -408,7 +410,7 @@ uf::stl::string uf::asset::exportLayoutOf( const uf::stl::string& source, bool p
 		uf::stl::string prefix, relative;
 		uf::io::splitUri( base, prefix, relative );
 		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
-		if ( relative.starts_with( "sound/" ) ) relative = "sounds/" + relative.substr( 6 ); // (Source's)
+		if ( relative.starts_with( "sound/" ) ) relative = "sounds/" + relative.substr( 6 ); // Source's folder name
 		layout = relative;
 		if ( uf::vfs::uriOf( relative ).starts_with( "data://" ) ) layout = "scenes/" + relative;
 	}
@@ -417,16 +419,16 @@ uf::stl::string uf::asset::exportLayoutOf( const uf::stl::string& source, bool p
 }
 uf::stl::string uf::asset::exportOf( const uf::stl::string& source, bool packed ) {
 	if ( source.empty() ) return "";
-	// (one under data/: beside it, by its own scheme)
+	// under data/: beside it, by its own scheme
 	if ( !uf::vfs::layoutOf( source ).empty() ) return !::isGraph( source ) ? source : ::exportBase( source ) + ( packed ? ".pack" : "/graph.json" );
 	return uf::vfs::uriOf( uf::asset::exportLayoutOf( source, packed ) );
 }
 uf::stl::string uf::asset::readable( const uf::stl::string& uri ) {
 	const auto extension = uf::string::lowercase( uf::io::extension( uri, -1 ) );
-	if ( extension == "pack" || uf::io::filename( uri ).starts_with( "graph." ) || uri.find( '#' ) != uf::stl::string::npos ) return uri; // (a part of a file: as it says)
+	if ( extension == "pack" || uf::io::filename( uri ).starts_with( "graph." ) || uri.find( '#' ) != uf::stl::string::npos ) return uri; // a pack, an export or a part of a file: as named
 	const auto* loader = uf::asset::loaderOf( uri );
 	const bool graph = loader && loader->type == uf::asset::Type::GRAPH;
-	if ( !graph && !uf::vfs::layoutOf( uri ).empty() ) return uri; // (a file of data/'s is its own)
+	if ( !graph && !uf::vfs::layoutOf( uri ).empty() ) return uri; // a data/ file is its own export
 	uf::stl::string exported;
 	int over = INT_MIN;
 	for ( const bool packed : { true, false } ) {
@@ -440,7 +442,7 @@ uf::stl::string uf::asset::readable( const uf::stl::string& uri ) {
 }
 uf::asset::Payload uf::asset::resolveToPayload( const uf::stl::string& _uri, const uf::stl::string& mime ) {
 	const auto uri = uf::asset::readable( _uri );
-	// a pack is what its manifest says loading it loads (its root: a graph, a prefab)
+	// a pack loads its manifest's root, a graph or a prefab
 	if ( uf::string::lowercase( uf::io::extension( uri, -1 ) ) == "pack" ) {
 		const auto root = uf::pack::rootOf( uri );
 		if ( !root.empty() ) return uf::asset::resolveToPayload( root, mime );
@@ -529,7 +531,7 @@ uf::stl::string uf::asset::load( uf::asset::Payload& payload ) {
 		return "";
 	}
 
-	// what reads it: by its name or extension, else (a payload that says what it is) the first of its kind
+	// the loader by name or extension, else the first of the payload's declared type
 	const auto* loader = uf::asset::loaderOf( filename );
 	if ( !loader || ( payload.type != uf::asset::Type::UNKNOWN && loader->type != payload.type ) ) loader = uf::asset::loaderOf( payload.type );
 	if ( !loader ) { UF_MSG_ERROR("Failed to parse {}: unimplemented extension: {}", filename, extension ); }

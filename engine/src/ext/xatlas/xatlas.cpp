@@ -5,7 +5,7 @@
 
 #define UF_XATLAS_UNWRAP_MULTITHREAD 1
 
-size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
+size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 	struct Entry {
 		size_t index = 0;
 		size_t commandID = 0;
@@ -17,7 +17,7 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
 		size_t vertexOffset = 0;
 	};
 
-	const auto& model = *graph.model;
+	const auto& model = *import.model;
 	uf::stl::vector<uf::Mesh> sources(model.meshes.size());
 
 	uf::stl::unordered_map<size_t, Atlas> atlases;
@@ -26,7 +26,7 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
 	uf::stl::unordered_map<size_t, size_t> sizesVertex;
 	uf::stl::unordered_map<size_t, size_t> sizesIndex;
 
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 
 	// copy source meshes
 	// create mesh decls for passing to xatlas
@@ -35,11 +35,11 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
 		auto& mesh = resources.meshes[name];
 		auto& source = sources[index];
 
-		// all of them (its importer's `unwrap`), else one its `meshes.<id>.unwrap` says
-		bool should = graph.importer.unwrap == uf::graph::Importer::ALL;
-		if ( !should && graph.importer.unwrap == uf::graph::Importer::MESHES ) {
-			const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
-			should = said && said->unwrap;
+		// all meshes per the importer's `unwrap`, else those whose `meshes.<id>.unwrap` is set
+		bool should = import.importer.unwrap == uf::graph::Importer::ALL;
+		if ( !should && import.importer.unwrap == uf::graph::Importer::MESHES ) {
+			const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) index );
+			should = delta && delta->unwrap;
 		}
 		if ( !should ) continue;
 
@@ -89,23 +89,23 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
 		}
 	}
 
-	// (its importer's `xatlas`: its description's `baking.settings`)
-	const auto& said = graph.importer.xatlas;
+	// the description's `baking.settings`
+	const auto& settings = import.importer.xatlas;
 	::xatlas::ChartOptions chartOptions{};
-	chartOptions.useInputMeshUvs = said.useInputMeshUvs;
-	chartOptions.maxIterations = said.maxIterations;
+	chartOptions.useInputMeshUvs = settings.useInputMeshUvs;
+	chartOptions.maxIterations = settings.maxIterations;
 
 	::xatlas::PackOptions packOptions{};
-	packOptions.maxChartSize = said.maxChartSize;
-	packOptions.padding = said.padding;
-	packOptions.texelsPerUnit = said.texelsPerUnit;
-	packOptions.bilinear = said.bilinear;
-	packOptions.blockAlign = said.blockAlign;
-	packOptions.bruteForce = said.bruteForce;
-	packOptions.createImage = said.createImage;
-	packOptions.rotateChartsToAxis = said.rotateChartsToAxis;
-	packOptions.rotateCharts = said.rotateCharts;
-	packOptions.resolution = graph.importer.page.x;
+	packOptions.maxChartSize = settings.maxChartSize;
+	packOptions.padding = settings.padding;
+	packOptions.texelsPerUnit = settings.texelsPerUnit;
+	packOptions.bilinear = settings.bilinear;
+	packOptions.blockAlign = settings.blockAlign;
+	packOptions.bruteForce = settings.bruteForce;
+	packOptions.createImage = settings.createImage;
+	packOptions.rotateChartsToAxis = settings.rotateChartsToAxis;
+	packOptions.rotateCharts = settings.rotateCharts;
+	packOptions.resolution = import.importer.page.x;
 
 	// add mesh decls to mesh atlases
 	// done after the fact since we'll know the total amount of meshes added
@@ -265,7 +265,7 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
 					auto dstAttribute = mesh.vertex.attributes[attrIdx];
 
 					if ( attrIdx == stAttributeIndex ) {
-						// (by the mesh's attribute, as the others: the draw's view is of where it was, and its own first vertex again)
+						// through the mesh's attribute like the others: the draw's view still points at the old place
 						auto& st = *(pod::Vector2f*) ( static_cast<uint8_t*>(dstAttribute.pointer) + dstAttribute.stride * (dstVertexFirst + j) );
 						st.x = vertex.uv[0] / atlas.pointer->width;
 						st.y = vertex.uv[1] / atlas.pointer->height;

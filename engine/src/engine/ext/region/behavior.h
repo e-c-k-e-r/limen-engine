@@ -10,12 +10,12 @@
 
 namespace ext {
 	namespace RegionBehavior {
-		// what a change of a property makes again (uf::property)
-		enum Changes : uint32_t { GRID = 1 }; // its chunks, on another grid
+		// property change effects
+		enum Changes : uint32_t { GRID = 1 }; // chunks rebuilt on the new grid
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		// grid of chunks about the controller, made within `range`, let go at `keep` times as far
+		// grid of chunks around the controller, created within `range`, released past `keep` times as far
 		UF_BEHAVIOR_DEFINE_METADATA(
 			struct {
 				pod::Vector3ui chunkRange = { 3, 1, 3 };
@@ -29,11 +29,11 @@ namespace ext {
 			struct {
 				float checkTime = 0.0f;
 				pod::Vector3i controllerCell = {};
-				bool pending = false; // a look had more to do than its budget
+				bool pending = false; // the last look ran out of budget
 			} last;
 
 			bool ready = false;
-			uf::region::Map map; // the cells that have been reached
+			uf::region::Map map; // cells reached so far
 			uf::region::Streamer streamer;
 			uf::stl::unordered_map<uf::region::Id, size_t> chunks;
 

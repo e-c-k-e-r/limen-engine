@@ -2,7 +2,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x31524655; // "UFR1"
-	constexpr uint8_t VERSION = 2; // (1: entries by their node's place and name)
+	constexpr uint8_t VERSION = 2; // 1 keyed entries by node index and name
 
 	uint32_t checksum( const uint8_t* data, size_t length ) {
 		return uf::algo::fnv1a_bytes<uint32_t>( data, length );

@@ -1,4 +1,4 @@
-// ambient probes: cubes of colour (+x -x +y -y +z -z) at a place
+// ambient probes: a colour per cube face, +x -x +y -y +z -z
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/memory/vector.h>
 
@@ -25,20 +25,19 @@ namespace pod {
 		bool empty() const { return probes.empty(); }
 		void clear() { probes.clear(); owners.clear(); grid.clear(); }
 		uint32_t ownerOf( size_t index ) const { return index < owners.size() ? owners[index] : 0; }
-		// how many probes an owner has made
 		size_t count( uint32_t owner ) const { size_t n = 0; for ( size_t i = 0; i < probes.size(); ++i ) n += ownerOf( i ) == owner; return n; }
-		// removes an owner's probes, returns how many, later probes move so the grid is rebuilt
+		// returns how many were removed; later probes move so the grid is rebuilt
 		size_t remove( uint32_t owner ) {
 			if ( owner == 0 ) return 0;
 			const size_t gone = count( owner );
 			if ( gone == 0 ) return 0;
-			uf::stl::vector<Probe> kept; uf::stl::vector<uint32_t> keptOwners;
-			kept.reserve( probes.size() - gone ); keptOwners.reserve( probes.size() - gone );
+			uf::stl::vector<Probe> remaining; uf::stl::vector<uint32_t> remainingOwners;
+			remaining.reserve( probes.size() - gone ); remainingOwners.reserve( probes.size() - gone );
 			for ( size_t i = 0; i < probes.size(); ++i ) {
 				if ( ownerOf( i ) == owner ) continue;
-				kept.emplace_back( probes[i] ); keptOwners.emplace_back( ownerOf( i ) );
+				remaining.emplace_back( probes[i] ); remainingOwners.emplace_back( ownerOf( i ) );
 			}
-			probes = std::move( kept ); owners = std::move( keptOwners );
+			probes = std::move( remaining ); owners = std::move( remainingOwners );
 			grid.clear();
 			for ( uint32_t i = 0; i < (uint32_t) probes.size(); ++i ) grid[key( probes[i].position )].push_back( i );
 			return gone;

@@ -1,4 +1,4 @@
-// regions of a world, the policies that pick which are wanted, and the streamer (see uf/engine/region/region.h)
+// a world's regions, the policies that score them and the streamer, see uf/engine/region/region.h
 #include <uf/engine/region/region.h>
 
 #include <algorithm>
@@ -230,7 +230,7 @@ void uf::region::scoreByPath( const Map& map, const uf::stl::vector<Viewpoint>& 
 }
 
 namespace {
-	// cone of sight lines: about `axis`, `half` radians each side (> pi is all round)
+	// cone of sight lines about `axis`, `half` radians each side; above pi is all round
 	struct Cone {
 		pod::Vector3f axis = { 0, 0, 1 };
 		float half = 4.0f;
@@ -258,7 +258,7 @@ namespace {
 		out.axis = uf::vector::normalize( a.axis * ( std::sin( ( 1.0f - s ) * theta ) / sine ) + b.axis * ( std::sin( s * theta ) / sine ) );
 		return out;
 	}
-	// what two cones have in common as a cone (the overlap of two caps is not a cap); false if none
+	// two cones' overlap approximated as a cone, the overlap of two caps is not a cap; false if none
 	bool common( const Cone& a, const Cone& b, Cone& out ) {
 		if ( a.round() ) { out = b; return true; }
 		if ( b.round() ) { out = a; return true; }

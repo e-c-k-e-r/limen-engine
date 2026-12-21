@@ -38,7 +38,7 @@ void ext::HealthBehavior::set( uf::Object& self, float health, size_t activator 
 }
 bool ext::HealthBehavior::hurt( uf::Object& self, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
 	auto& m = this->getComponent<Metadata>();
-	if ( m.run.dead || m.health <= 0.0f || amount == 0.0f ) return false; // (dead, or none to take: it cannot be hurt)
+	if ( m.run.dead || m.health <= 0.0f || amount == 0.0f ) return false; // dead, or nothing to take
 	const size_t by = attacker ? attacker : inflictor;
 	if ( amount > 0.0f ) uf::io::fire( self, "OnDamaged", uf::io::Parameter::of( amount ), by );
 	set( self, m.health - amount, by );
@@ -73,7 +73,7 @@ const uf::property::Table& ext::HealthBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps of it besides its properties (its health): whether it died
+// runtime state beyond health: whether it died
 void ext::HealthBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.dead ) return;
 	writer.u8( 2 );
@@ -81,7 +81,7 @@ void ext::HealthBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& 
 void ext::HealthBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t version = reader.u8();
 	if ( version == 2 ) { run.dead = true; return; }
-	if ( version != 1 ) return; // (an older record's: its health too)
+	if ( version != 1 ) return; // 1 also held health
 	const float had = reader.f32();
 	const bool dead = reader.u8() != 0;
 	if ( !reader.ok() ) return;

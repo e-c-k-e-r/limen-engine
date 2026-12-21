@@ -56,11 +56,11 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	const uf::stl::string filename = "OBJ://corpmal1.bin";
 	if ( !uf::io::exists( filename ) ) return;
 
-	uf::graph::ImportContext graph;
-	uf::graph::preprocess( graph, filename );
-	EXPECT_TRUE( ext::lgs::loadBin( graph, filename ) );
-	if ( graph.model->meshes.size() != 1 ) return;
-	auto& mesh = uf::graph::ofHolder<uf::graph::Resources>( graph ).meshes[graph.model->meshes[0]];
+	uf::graph::ImportContext import;
+	uf::graph::preprocess( import, filename );
+	EXPECT_TRUE( ext::lgs::loadBin( import, filename ) );
+	if ( import.model->meshes.size() != 1 ) return;
+	auto& mesh = uf::graph::ofHolder<uf::graph::Resources>( import ).meshes[import.model->meshes[0]];
 
 	// height and width, a Dark unit is 0.3048 m, its z is up (our y)
 	pod::Vector3f lo = { 1.0e9f, 1.0e9f, 1.0e9f }, hi = { -1.0e9f, -1.0e9f, -1.0e9f };
@@ -88,7 +88,7 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 
 	// skin is a texture by its whole name (CORPSE.gif and CORPSE.pcx are two)
 	bool corpse = false;
-	for ( const auto& material : graph.model->materials ) corpse = corpse || material == "corpse.gif";
+	for ( const auto& material : import.model->materials ) corpse = corpse || material == "corpse.gif";
 	EXPECT_TRUE( corpse );
 })
 
@@ -111,10 +111,10 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 
 	for ( const auto& testCase : cases ) {
 		const uf::stl::string filename = uf::stl::string( "OBJ://" ) + testCase.model + ".bin";
-		uf::graph::ImportContext graph;
-		uf::graph::preprocess( graph, filename );
+		uf::graph::ImportContext import;
+		uf::graph::preprocess( import, filename );
 		ext::lgs::Skeleton skeleton;
-		EXPECT_TRUE( ext::lgs::loadBin( graph, filename, &skeleton ) );
+		EXPECT_TRUE( ext::lgs::loadBin( import, filename, &skeleton ) );
 		size_t joints = 0, knots = 0;
 		for ( float fraction : skeleton.fractions ) ( fraction >= 1.0f ? joints : knots )++;
 		EXPECT_TRUE( joints == testCase.joints ); // a person has twenty joints
@@ -123,15 +123,15 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 		EXPECT_TRUE( impl::readPose( testCase.motion, testCase.fraction, rotations ) );
 		if ( skeleton.empty() || rotations.empty() ) continue;
 
-		uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( "creature" );
-		impl::buildCreature( graph, 0, skeleton, rotations );
-		EXPECT_TRUE( graph.model->nodes.size() == 1 + skeleton.ids.size() );
-		EXPECT_TRUE( graph.model->nodes[0].skin == 0 && graph.model->skins.size() == 1 );
+		uf::graph::builderOf( import, uf::graph::ownModel( import ).nodes.emplace_back() ).name( "creature" );
+		impl::buildCreature( import, 0, skeleton, rotations );
+		EXPECT_TRUE( import.model->nodes.size() == 1 + skeleton.ids.size() );
+		EXPECT_TRUE( import.model->nodes[0].skin == 0 && import.model->skins.size() == 1 );
 
 		// each joint in the creature's space: local transforms up to the creature
 		auto world = [&]( auto&& self, int32_t index ) -> pod::Matrix4f {
-			pod::Matrix4f matrix = uf::transform::model( uf::graph::localOf( graph, index ) );
-			return graph.model->nodes[index].parent > 0 ? self( self, graph.model->nodes[index].parent ) * matrix : matrix;
+			pod::Matrix4f matrix = uf::transform::model( uf::graph::localOf( import, index ) );
+			return import.model->nodes[index].parent > 0 ? self( self, import.model->nodes[index].parent ) * matrix : matrix;
 		};
 		for ( const auto& expected : testCase.expected ) {
 			size_t k = 0;
@@ -151,8 +151,8 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 			while ( real < skeleton.ids.size() && ( skeleton.ids[real] != skeleton.ids[k] || skeleton.fractions[real] < 1.0f ) ) ++real;
 			EXPECT_TRUE( real < skeleton.ids.size() );
 			if ( real >= skeleton.ids.size() ) continue;
-			EXPECT_TRUE( graph.model->nodes[1 + k].parent == graph.model->nodes[1 + real].parent );
-			EXPECT_NEAR( angle( uf::graph::localOf( graph, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( uf::graph::localOf( graph, 1 + (int32_t) real ).orientation ), 2.0e-3f );
+			EXPECT_TRUE( import.model->nodes[1 + k].parent == import.model->nodes[1 + real].parent );
+			EXPECT_NEAR( angle( uf::graph::localOf( import, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( uf::graph::localOf( import, 1 + (int32_t) real ).orientation ), 2.0e-3f );
 		}
 	}
 })
@@ -200,14 +200,14 @@ TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 	auto mount = uf::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
 	if ( !uf::io::exists( "OBJ://assassin.bin" ) || !uf::io::exists( "OBJ://rapier_h.bin" ) ) return;
 
-	auto load = []( const uf::stl::string& filename, uf::graph::ImportContext& graph ) {
-		uf::graph::preprocess( graph, filename );
-		bool loaded = ext::lgs::loadBin( graph, filename );
+	auto load = []( const uf::stl::string& filename, uf::graph::ImportContext& import ) {
+		uf::graph::preprocess( import, filename );
+		bool loaded = ext::lgs::loadBin( import, filename );
 		impl::DarkContext ctx;
-		impl::loadMaterials( graph, ctx );
+		impl::loadMaterials( import, ctx );
 		return loaded;
 	};
-	auto has = []( uf::graph::ImportContext& graph, const uf::stl::string& name ) { for ( const auto& material : graph.model->materials ) if ( material == name ) return true; return false; };
+	auto has = []( uf::graph::ImportContext& import, const uf::stl::string& name ) { for ( const auto& material : import.model->materials ) if ( material == name ) return true; return false; };
 
 	{
 		uf::graph::ImportContext assassin;
@@ -229,23 +229,23 @@ TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 
 // player begins at the mission's starting point: the marker with a `PlayerFactory` link
 TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
-	uf::graph::ImportContext graph;
+	uf::graph::ImportContext import;
 	impl::DarkContext ctx;
 	ctx.linkFlavorNames[5] = "Contains";
 	ctx.linkFlavorNames[9] = "PlayerFactory";
 	for ( int32_t objectID : { 11, 12, 13 } ) {
-		ctx.nodeObjects[graph.model->nodes.size()].id = objectID;
-		uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( FMT_FORMAT( "object #{}", objectID ) );
+		ctx.nodeObjects[import.model->nodes.size()].id = objectID;
+		uf::graph::builderOf( import, uf::graph::ownModel( import ).nodes.emplace_back() ).name( FMT_FORMAT( "object #{}", objectID ) );
 	}
-	uf::graph::builderOf( graph, 1 ).name( "Starting Point" );
-	uf::graph::builderOf( graph, 2 ).name( "Second Start" );
+	uf::graph::builderOf( import, 1 ).name( "Starting Point" );
+	uf::graph::builderOf( import, 2 ).name( "Second Start" );
 	ctx.links.push_back( { 12, -30, 9 } );
 	ctx.links.push_back( { 13, -30, 9 } ); // another: the first is the one
 	ctx.links.push_back( { 11, 12, 5 } ); // not a start
-	impl::processLinks( graph, ctx );
-	EXPECT_TRUE( uf::graph::nameOf( graph, 1 ) == "info_player_start" );
+	impl::processLinks( import, ctx );
+	EXPECT_TRUE( uf::graph::nameOf( import, 1 ) == "info_player_start" );
 	EXPECT_TRUE( ctx.nodeObjects[1].startingPoint == "Starting Point" ); // what it was called is kept
-	EXPECT_TRUE( uf::graph::nameOf( graph, 0 ) == "object #11" && uf::graph::nameOf( graph, 2 ) == "Second Start" );
+	EXPECT_TRUE( uf::graph::nameOf( import, 0 ) == "object #11" && uf::graph::nameOf( import, 2 ) == "Second Start" );
 	EXPECT_TRUE( ctx.nodeObjects[0].links.size() == 1 );
 })
 
@@ -270,10 +270,10 @@ TEST(Lgs_EveryMissionHasAStartingPointWithAPosition, {
 	}
 	EXPECT_GE( missions, (size_t) 1 );
 })
-// what an object takes what it does not say from (`test Lgs`): its donors by MetaProp links, metaproperties by descending priority and its archetype last,
-// each with its own donors (depth first); its scripts its own, then its donors' up to one that does not inherit, each once. On a database made here
+// property inheritance: donors by MetaProp links, metaproperties by descending priority, the archetype last, each depth first
+// scripts: own, then the donors' until one does not inherit, each once; on a database built here
 namespace {
-	// a Dark database (a .gam or a .mis) of the chunks it is given
+	// a dark database, .gam or .mis, of the given chunks
 	struct Db {
 		uf::stl::vector<std::pair<uf::stl::string, uf::stl::vector<uint8_t>>> chunks;
 		template<typename T> static void put( uf::stl::vector<uint8_t>& out, const T& value ) { const auto* p = (const uint8_t*) &value; out.insert( out.end(), p, p + sizeof(T) ); }
@@ -383,8 +383,8 @@ TEST(Lgs_AnObjectsDonorsAreItsMetapropertiesByPriorityThenItsArchetype, {
 	EXPECT_EQ( ctx.archetypeOf( 5 ), -11 );
 	EXPECT_EQ( ctx.archetypeName( 5 ), uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( ctx.archetypeName( 6 ), uf::stl::string( "Silent Message Trap" ) );
-	EXPECT_TRUE( ctx.donors( -11 ).size() == 1 && ctx.donors( -11 )[0].id == -10 ); // (not a stim: MetaProp by its name)
-	// the first that says it: Quiet (1032) before Loud, a metaproperty before the archetype's chain
+	EXPECT_TRUE( ctx.donors( -11 ).size() == 1 && ctx.donors( -11 )[0].id == -10 ); // not a stim: MetaProp is found by name
+	// the first donor that sets it: Quiet, 1032, before Loud; a metaproperty before the archetype chain
 	uf::stl::string sound;
 	EXPECT_TRUE( ctx.findInheritedProperty( 5, ctx.properties.objSoundName, sound ) );
 	EXPECT_EQ( sound, uf::stl::string( "quiet" ) );
@@ -401,28 +401,28 @@ TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	const auto gam = game().bytes(), mis = mission().bytes();
 	impl::DarkContext ctx;
 	read( ctx, &gam, mis );
-	uf::graph::ImportContext graph;
-	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
-	impl::loadObjects( graph, ctx );
-	EXPECT_EQ( graph.model->nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
+	uf::graph::ImportContext import;
+	impl::parseObjVec( import, ctx, ctx.inventory["ObjVec"] );
+	impl::loadObjects( import, ctx );
+	EXPECT_EQ( import.model->nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
 	int32_t five = -1, eight = -1;
 	for ( auto& [ index, object ] : ctx.nodeObjects ) { if ( object.id == 5 ) five = (int32_t) index; if ( object.id == 8 ) eight = (int32_t) index; }
 	EXPECT_TRUE( five >= 0 && eight >= 0 );
 	if ( five < 0 || eight < 0 ) return;
 	const auto& fiveObject = ctx.nodeObjects[five];
 	const auto& eightObject = ctx.nodeObjects[eight];
-	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( graph, graph.model->nodes[node] ).description().values, name ); };
-	EXPECT_EQ( uf::graph::nameOf( graph, five ), uf::stl::string( "Message Trap" ) );
+	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( import, import.model->nodes[node] ).description().values, name ); };
+	EXPECT_EQ( uf::graph::nameOf( import, five ), uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.archetype, uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.scripts.size(), (size_t) 3 );
 	EXPECT_EQ( fiveObject.sound, uf::stl::string( "quiet" ) );
-	EXPECT_EQ( uf::graph::nameOf( graph, eight ), uf::stl::string( "Mine Trap" ) ); // (its own)
+	EXPECT_EQ( uf::graph::nameOf( import, eight ), uf::stl::string( "Mine Trap" ) ); // (its own)
 	EXPECT_EQ( eightObject.archetype, uf::stl::string( "Message Trap" ) ); // (its class)
-	ext::lgs::describeClass( graph, graph.model->nodes[five], fiveObject );
+	ext::lgs::describeClass( import, import.model->nodes[five], fiveObject );
 	EXPECT_EQ( key( five, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
 	EXPECT_TRUE( key( five, "io.name" ).is_null() ); // (none of its own)
 	EXPECT_TRUE( !key( five, "relay.forward" ).is_null() && !key( five, "textMessage.text" ).is_null() ); // (RelayTrap; trapmessage and TrapMessage are one)
-	ext::lgs::describeClass( graph, graph.model->nodes[eight], eightObject );
+	ext::lgs::describeClass( import, import.model->nodes[eight], eightObject );
 	EXPECT_EQ( key( eight, "io.name" ).as<uf::stl::string>( "" ), uf::stl::string( "Mine Trap" ) );
 	EXPECT_EQ( key( eight, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
 })
@@ -437,11 +437,11 @@ TEST(Lgs_AMissionWithoutItsGameStillReads, {
 	EXPECT_EQ( ctx.archetypeName( 5 ), uf::stl::string( "" ) );
 	uf::stl::string sound;
 	EXPECT_FALSE( ctx.findInheritedProperty( 5, ctx.properties.objSoundName, sound ) );
-	uf::graph::ImportContext graph;
-	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
-	impl::loadObjects( graph, ctx );
-	EXPECT_EQ( graph.model->nodes.size(), (size_t) 3 );
-	if ( !graph.model->nodes.empty() ) EXPECT_EQ( uf::graph::nameOf( graph, 0 ), uf::stl::string( "object #5" ) );
+	uf::graph::ImportContext import;
+	impl::parseObjVec( import, ctx, ctx.inventory["ObjVec"] );
+	impl::loadObjects( import, ctx );
+	EXPECT_EQ( import.model->nodes.size(), (size_t) 3 );
+	if ( !import.model->nodes.empty() ) EXPECT_EQ( uf::graph::nameOf( import, 0 ), uf::stl::string( "object #5" ) );
 })
 // a loop of donors (a broken file) ends
 TEST(Lgs_ALoopOfDonorsEnds, {
@@ -457,7 +457,7 @@ TEST(Lgs_ALoopOfDonorsEnds, {
 	EXPECT_EQ( joined( ctx.scriptsOf( -1 ) ), uf::stl::string( "A,B" ) );
 	EXPECT_EQ( ctx.archetypeName( -1 ), uf::stl::string( "" ) );
 })
-// a UseMsg's text: the game's for its name (usemsg.str, any case), else what it says in quotes, else none
+// a UseMsg's text: the game's usemsg.str string for its name, case-insensitive, else its quoted text, else none
 TEST(Lgs_AMessagesTextIsTheGamesForItsName, {
 	const auto strings = impl::parseStrings( "// a comment: \"not one\"\nOffline:\"Fluidics Control Offline.\"\r\nLIFTED:\"Security Lockdown Lifted\"\n  ElevQuest : \"Access denied by Xerxes-level security.\"\nexp1:\"\"\n" );
 	EXPECT_EQ( strings.size(), (size_t) 4 );
@@ -507,20 +507,20 @@ namespace {
 		dark.sound = ::at( ::at( json, "sound" ), "schema" ).as<uf::stl::string>( "" );
 		ext::json::forEach( ::at( json, "scripts" ), [&]( const ext::json::Value& script ) { dark.scripts.emplace_back( script.as<uf::stl::string>( "" ) ); } );
 		if ( const auto& door = ::at( json, "door" ); door.is_object() ) {
-			auto& made = dark.door.emplace();
-			made.rotating = ::at( door, "is_rotating" ).as<bool>( false );
-			made.closed = ::at( door, "closed" ).as<float>( 0.0f );
-			made.open = ::at( door, "open" ).as<float>( made.rotating ? 90.0f : 0.0f );
-			made.speed = ::at( door, "speed" ).as<float>( 2.0f );
-			made.axis = ::at( door, "axis" ).as<int32_t>( 2 );
-			made.status = ::at( door, "status" ).as<int32_t>( 0 );
+			auto& parsed = dark.door.emplace();
+			parsed.rotating = ::at( door, "is_rotating" ).as<bool>( false );
+			parsed.closed = ::at( door, "closed" ).as<float>( 0.0f );
+			parsed.open = ::at( door, "open" ).as<float>( parsed.rotating ? 90.0f : 0.0f );
+			parsed.speed = ::at( door, "speed" ).as<float>( 2.0f );
+			parsed.axis = ::at( door, "axis" ).as<int32_t>( 2 );
+			parsed.status = ::at( door, "status" ).as<int32_t>( 0 );
 		}
 		if ( const auto& ambient = ::at( json, "ambient" ); ambient.is_object() ) {
-			auto& made = dark.ambient.emplace();
-			made.schema = ::at( ambient, "schema" ).as<uf::stl::string>( "" );
-			made.volume = ::at( ambient, "volume" ).as<float>( 0.0f );
-			made.radius = ::at( ambient, "radius" ).as<float>( 0.0f );
-			made.flags = ::at( ambient, "flags" ).as<int32_t>( 0 );
+			auto& parsed = dark.ambient.emplace();
+			parsed.schema = ::at( ambient, "schema" ).as<uf::stl::string>( "" );
+			parsed.volume = ::at( ambient, "volume" ).as<float>( 0.0f );
+			parsed.radius = ::at( ambient, "radius" ).as<float>( 0.0f );
+			parsed.flags = ::at( ambient, "flags" ).as<int32_t>( 0 );
 		}
 		dark.message = ::at( json, "message" ).as<uf::stl::string>( "" );
 		if ( ::at( json, "locked" ).is_boolean() ) dark.locked = ::at( json, "locked" ).as<bool>( false );
@@ -551,16 +551,16 @@ namespace {
 		auto it = uf::instantiator::behaviors->find( name );
 		return it == uf::instantiator::behaviors->end() ? nullptr : &it->second;
 	}
-	// a Dark object's node, a graph of its own: what its importer read of it, and its description
+	// a dark object alone in an import of its own: the parsed object and its node's description
 	struct Object {
-		uf::graph::ImportContext graph;
+		uf::graph::ImportContext import;
 		ext::lgs::DarkObject dark;
-		Object( const ext::lgs::DarkObject& said ) : dark( said ) { uf::graph::ownModel( graph ).nodes.emplace_back(); }
-		const pod::Node& node() { return graph.model->nodes.front(); }
-		uf::description::Builder& builder() { return uf::graph::builderOf( graph, node() ); }
-		// a value of its description (null: none)
+		Object( const ext::lgs::DarkObject& from ) : dark( from ) { uf::graph::ownModel( import ).nodes.emplace_back(); }
+		const pod::Node& node() { return import.model->nodes.front(); }
+		uf::description::Builder& builder() { return uf::graph::builderOf( import, node() ); }
+		// a description value, null if unset
 		ext::json::Value key( const char* name ) { return uf::description::json( builder().description().values, name ); }
-		// any value under a prefix (`mover`)
+		// any value under a prefix, e.g. `mover`
 		bool has( const char* prefix ) {
 			const uf::stl::string under = uf::stl::string( prefix ) + ".";
 			for ( const auto& value : uf::description::valuesOf( builder().description().values ) ) for ( const auto* path : uf::description::paths( value.hash ) ) if ( path->property->name.rfind( under, 0 ) == 0 ) return true;
@@ -568,8 +568,8 @@ namespace {
 		}
 		const uf::stl::vector<const pod::Behavior*>& behaviors() { return builder().description().behaviors; }
 	};
-	Object object( const char* dark ) { return Object( ::darkOf( dark ) ); } // (made where it is returned: an import is not copied)
-	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.graph, o.node(), o.dark ); }
+	Object object( const char* dark ) { return Object( ::darkOf( dark ) ); } // constructed in place: an import is not copyable
+	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.import, o.node(), o.dark ); }
 	bool lists( Object& node, const char* behavior ) {
 		const auto* named = ::behaviorNamed( behavior );
 		return named && std::find( node.behaviors().begin(), node.behaviors().end(), named ) != node.behaviors().end();
@@ -677,9 +677,9 @@ TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
 TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	const auto tripwire = []( int flags, const char* scripts = "[ \"TrapNewTripwire\" ]" ) {
-		auto said = ::darkOf( FMT_FORMAT( R"({{ "id": 435, "scripts": {}, "trip_flags": {} }})", scripts, flags ).c_str() );
-		said.trigger = true; // (its body an edge trigger)
-		return Object( said );
+		auto dark = ::darkOf( FMT_FORMAT( R"({{ "id": 435, "scripts": {}, "trip_flags": {} }})", scripts, flags ).c_str() );
+		dark.trigger = true; // its body is an edge trigger
+		return Object( dark );
 	};
 	auto both = tripwire( 35 ); // (enter, exit, the player)
 	EXPECT_TRUE( ::describeClass( both ) );
@@ -741,9 +741,8 @@ TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	::describeClass( slayer );
 	EXPECT_FALSE( lists( slayer, "RemoveBehavior" ) || lists( slayer, "TriggerBehavior" ) );
 })
-// moving terrain is a lift (by its MovingTerrain, or a TPathInit link: an export from before that was read), from its TPathInit a leg at a time to where
-// its TPathNext points, moving from the start where it is active; its TerrPts are nodes whose TPath link on says the speed of the leg from them, their
-// pause and their path limit (`test DarkClass`)
+// moving terrain, by MovingTerrain or a TPathInit link for older exports, is a lift from its TPathInit leg by leg to its TPathNext, moving if active
+// its TerrPts are path nodes; the TPath link onward gives each leg's speed, pause and path limit
 TEST(DarkClass_MovingTerrainIsALiftAndItsTerrPtsItsNodes, {
 	auto lift = object( R"({ "id": 1853, "moving_terrain": { "active": true }, "scripts": [ "BaseElevator" ], "connections": [ { "flavor": "TPathInit", "target_id": 1859 }, { "flavor": "TPathNext", "target_id": 1860 } ] })" );
 	EXPECT_TRUE( ::describeClass( lift ) );
@@ -799,8 +798,8 @@ TEST(DarkClass_ASwitchedLightIsALightControlAndOneThatHumsAnAmbientSoundToo, {
 	EXPECT_FALSE( plain.key( "lightControl.use" ).as<bool>( true ) ); // (its frob runs no script)
 	EXPECT_FALSE( plain.has( "ambientSound" ) );
 })
-// an ambient (AmbientHacked) is an AmbientSound of its schema: its volume (millibels; none: a fifth), its radius (none: the game's rule for its volume), flags
-// 1 everywhere, 4 off, 16 a song's (none); a sound trap plays once, everywhere, what its SoundDescription link or its ObjSoundName says; ObjSoundName alone is none
+// AmbientHacked is an AmbientSound of its schema: volume in millibels, unset a fifth; radius, unset by the game's volume rule; flags 1 everywhere, 4 off,
+// 16 a song marker, not a sound; a sound trap plays its SoundDescription link's or ObjSoundName's schema once, everywhere; ObjSoundName alone is none
 TEST(DarkClass_AmbientsAndSoundTrapsAreAmbientSounds, {
 	auto ambient = object( R"({ "id": 10, "ambient": { "schema": "amb_hum", "volume": -1000, "radius": 6.096, "flags": 4 } })" );
 	EXPECT_TRUE( ::describeClass( ambient ) );

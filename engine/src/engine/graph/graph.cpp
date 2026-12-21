@@ -27,28 +27,35 @@ using namespace graphdetail;
 
 size_t uf::graph::initialBufferElements = 1024;
 
-uf::graph::Model& uf::graph::ownModel( uf::graph::ImportContext& import ) {
-	if ( import.model.use_count() > 1 ) import.model = std::make_shared<uf::graph::Model>( *import.model );
-	return const_cast<uf::graph::Model&>( *import.model ); // (each is made as a Model, not a const one)
+namespace {
+	// a published model may be read by other threads: change an unpublished copy; an unpublished one belongs to its import and instance, one thread
+	uf::graph::Model& own( std::shared_ptr<const uf::graph::Model>& model ) {
+		if ( model->published ) {
+			auto copy = std::make_shared<uf::graph::Model>( *model );
+			copy->published = false;
+			model = std::move( copy );
+		}
+		return const_cast<uf::graph::Model&>( *model ); // every model is created non-const
+	}
 }
-uf::graph::Model& uf::graph::ownModel( uf::Object& root ) {
-	auto& instance = root.getComponent<uf::graph::Instance>();
-	if ( instance.model.use_count() > 1 ) instance.model = std::make_shared<uf::graph::Model>( *instance.model );
-	return const_cast<uf::graph::Model&>( *instance.model ); // (each is made as a Model, not a const one)
+uf::graph::Model& uf::graph::ownModel( uf::graph::ImportContext& import ) { return ::own( import.model ); }
+uf::graph::Model& uf::graph::ownModel( uf::Object& root ) { return ::own( root.getComponent<uf::graph::Instance>().model ); }
+
+uf::graph::Staged::~Staged() {
+	if ( root ) root->queueDeletion(); // never entered, so nothing holds it; its store goes with its import
 }
 
 namespace {
-	// a root component of a staged instance moved onto its entity: the same object (what holds it still does); one the entity had of its own goes
+	// a staged root component moved onto the entity, the same object so pointers to it hold; the entity's own is destroyed
 	template<typename T> void moveOnto( uf::Object& from, uf::Object& to ) {
 		if ( !from.hasComponent<T>() ) return;
 		auto userdata = from.template detachComponent<T>();
 		to.moveComponent( userdata );
-		uf::pointeredUserdata::destroy( uf::component::memoryPool, userdata ); // (what `to` had: swapped out)
+		uf::pointeredUserdata::destroy( uf::component::memoryPool, userdata ); // `to`'s old one, swapped out
 	}
-	// its nodes' entities that entered under it started, in the order they are under it (its other children are not its: the player, a scene's other
-	// files), the scene's player made at its spawn where the scene has none, its ragdoll
+	// starts the node entities that entered, in child order, not its other children like the player; spawns the scene's player if it has none; its ragdoll
 	void start( uf::Object& root, const uf::Entity::container_t& entered ) {
-		// baked: its baker (read as its instance was made) is bound to its root (one started already starts it now)
+		// baked: bind its baker, read with its instance, to its root; an already started root starts it now
 		if ( root.hasComponent<ext::BakingBehavior::Metadata>() && root.getComponent<ext::BakingBehavior::Metadata>().active ) {
 			const auto found = uf::instantiator::behaviors->find( "BakingBehavior" );
 			if ( found != uf::instantiator::behaviors->end() && !root.hasBehavior( found->second ) ) {
@@ -60,8 +67,7 @@ namespace {
 		if ( !root.isValid() ) root.initialize();
 		for ( auto* entity : entered ) entity->process( []( uf::Entity* each ) { if ( !each->isValid() ) each->initialize(); } );
 
-		// the scene's player, at its spawn, made now (on the main thread, as its instance enters: under the scene, so an instance made again does not take
-		// it), unless the scene has one
+		// the scene's player at its spawn, unless the scene has one; under the scene, so a rebuilt instance does not take it
 		const auto& model = uf::graph::modelOf( root );
 		auto& scene = uf::scene::getCurrentScene();
 		if ( !scene.findByName( "Player" ) ) {
@@ -73,11 +79,11 @@ namespace {
 				else if ( name.starts_with( "info_player_" ) ) spawns.emplace_back( nodeID );
 			}
 			if ( spawnID == -1 && !spawns.empty() ) spawnID = uf::stl::random( spawns );
-			// graph's `player`, else the one next to the scene, else stock (a bare path hits every mount's cache)
-			uf::graph::PlayerSpawn said;
-			uf::description::load( uf::graph::layersOf( root ), uf::graph::PlayerSpawn::properties(), &said );
+			// graph's `player`, else the one next to the scene, else stock; a bare path hits every mount's cache
+			uf::graph::PlayerSpawn playerSpawn;
+			uf::description::load( uf::graph::layersOf( root ), uf::graph::PlayerSpawn::properties(), &playerSpawn );
 			uf::stl::string playerFilename = "ent://player.json";
-			if ( !said.player.empty() ) playerFilename = said.player;
+			if ( !playerSpawn.player.empty() ) playerFilename = playerSpawn.player;
 			else {
 				const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 				const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
@@ -90,20 +96,58 @@ namespace {
 			player.initialize();
 		}
 
-		// its skinned, meshed nodes' bodies: a ragdoll, where it says so
+		// a ragdoll of its skinned, meshed nodes, when enabled
 		if ( auto* animator = uf::animator::of( root ); animator && animator->rigging.physics.ragdoll ) for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( root, node );
 
 		scene.invalidateGraph();
 	}
 }
-bool uf::graph::enter( uf::Object& root ) {
-	auto* staged = root.hasComponent<uf::graph::Staged>() ? &root.getComponent<uf::graph::Staged>() : NULL;
-	if ( !staged || staged->roots.empty() ) return false;
-	uf::Object& stage = *staged->roots.front();
-	staged->roots.erase( staged->roots.begin() );
-	if ( staged->roots.empty() ) root.deleteComponent<uf::graph::Staged>();
+bool uf::graph::place( uf::graph::ImportContext& import, uf::Object& root ) {
+	// the scene, or the import's own store
+	auto& holder = import.importer.ownStore && import.store ? *import.store : uf::graph::currentHolder();
+	auto& resources = holder.getComponent<uf::graph::Resources>();
+	{
+		std::lock_guard<std::mutex> lock( *resources.mutex );
+		if ( import.taken ) {
+			// a built model taken at read: its names may have been released since with the graphs that had them
+			if ( !graphdetail::share( resources, *import.model ) ) return false;
+		} else if ( !import.sharedAs.empty() && &holder != import.store.get() ) {
+			// another read of the same model entered first: take its build, drop what this one read; an own store has it already
+			const auto found = resources.shared.models.find( import.sharedAs );
+			auto model = found != resources.shared.models.end() ? found->second.lock() : nullptr;
+			if ( model && model->built && !model->tagged && graphdetail::share( resources, *model ) ) {
+				import.model = std::move( model );
+				import.taken = true;
+				import.store = nullptr;
+			}
+		}
+	}
+	// what it read merged into the scene's, unless it keeps its own store
+	if ( !import.taken && &holder != import.store.get() ) uf::graph::import( import );
+	std::lock_guard<std::mutex> lock( *resources.mutex );
+	uf::graph::initialize( holder.getComponent<uf::graph::Drawn>() );
+	if ( !import.model->built ) graphdetail::placeModel( import, holder );
+	// built: shared, unless it read nothing
+	if ( !import.taken && !import.sharedAs.empty() && !import.model->nodes.empty() ) {
+		auto& models = resources.shared.models;
+		std::erase_if( models, []( const auto& pair ) { return pair.second.expired(); } );
+		uf::graph::ownModel( import ).published = true;
+		models[import.sharedAs] = import.model;
+	}
+	// its hold: its holder, the resources' lock as a liveness token, and the import's own store if any
+	auto& instance = root.getComponent<uf::graph::Instance>();
+	instance.model = import.model;
+	instance.hold.home = &holder;
+	instance.hold.alive = resources.mutex;
+	instance.hold.own = &holder == import.store.get() ? import.store : nullptr;
+	return true;
+}
+bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
+	if ( !staged.root ) return false;
+	if ( !uf::graph::place( staged.import, *staged.root ) ) { staged.again = true; return false; }
+	uf::Object& stage = *std::exchange( staged.root, nullptr );
 
-	// its root components onto its entity (a second graph asset of one entity overwrites the first's instance, as one component did)
+	// its root components onto its entity; a second graph asset on one entity replaces the first's instance
 	::moveOnto<uf::graph::Instance>( stage, root );
 	::moveOnto<uf::graph::Importer>( stage, root );
 	::moveOnto<uf::graph::Exporter>( stage, root );
@@ -111,8 +155,7 @@ bool uf::graph::enter( uf::Object& root ) {
 	::moveOnto<uf::graph::DrawDefaults>( stage, root );
 	::moveOnto<uf::graph::LightDefaults>( stage, root );
 	::moveOnto<ext::BakingBehavior::Metadata>( stage, root );
-	::moveOnto<uf::Animator>( stage, root );
-	// its nodes' entities under it, placed under it as they were under the root they were made under, its instance's
+	// its node entities move from the staging root to it, transforms re-parented
 	auto& from = stage.getComponent<pod::Transform<>>();
 	auto& to = root.getComponent<pod::Transform<>>();
 	const auto children = stage.getChildren();
@@ -126,20 +169,29 @@ bool uf::graph::enter( uf::Object& root ) {
 		auto& part = entity->getComponent<uf::graph::Part>();
 		if ( part.root == &stage ) part.root = &root;
 	}
-	delete &stage; // (none of it is left: never started, nothing holds it)
+	delete &stage; // emptied, never started, unreferenced
 
+	{
+		std::lock_guard<std::mutex> lock( *uf::graph::ofHolder<uf::graph::Resources>( root ).mutex );
+		graphdetail::enterScene( root );
+	}
+	if ( uf::animator::of( root ) ) uf::animator::list( root ); // animated with the scene's others, uf::animator::tick
 	::start( root, children );
+	// its draws, bodies and mesh reads, now its node entities are set up; each is drawn and given a body once its mesh is in
+	uf::graph::reload( root );
+	uf::graph::reload();
 	return true;
 }
 
 void uf::graph::unload( uf::Object& root ) {
 	auto* instance = uf::graph::instanceOf( root );
 	if ( !instance ) return;
+	uf::animator::unlist( root );
 	uf::graph::release( *instance );
-	// (those under another of its entities go with it)
-	for ( auto* entity : instance->entities ) if ( entity && entity != &root && entity->hasParent() && &entity->getParent() == &root ) entity->queueDeletion();
+	// only top entities: their descendants go with them, a detached one too
+	for ( auto* entity : instance->entities ) if ( entity && entity != &root && ( !entity->hasParent() || &entity->getParent() == &root ) ) entity->queueDeletion();
 	for ( auto uid : instance->survivors ) if ( auto* survivor = uf::Entity::find( uid ); survivor && survivor->hasParent() && &survivor->getParent() == &root ) survivor->queueDeletion();
-	// its baker goes with it (what it bound to bake)
+	// its baker goes with it
 	if ( const auto found = uf::instantiator::behaviors->find( "BakingBehavior" ); found != uf::instantiator::behaviors->end() && root.hasBehavior( found->second ) ) {
 		if ( root.isValid() ) found->second.destroy( root );
 		root.removeBehavior( found->second );
@@ -165,16 +217,9 @@ void uf::graph::wakeGraphs() {
 }
 
 void uf::graph::update( uf::Object& root ) {
-	return update( root, uf::physics::time::delta );
-}
-void uf::graph::update( uf::Object& root, float delta ) {
-	// its reload, every `every` seconds of what it streams (a root with none: nothing)
-	if ( const auto& said = uf::graph::streamsOf( root ); said.enabled && said.hash != 0 && uf::time::current - said.lastUpdate > said.every ) {
+	// a streamed root reloads every `every` seconds
+	if ( const auto& streams = uf::graph::streamsOf( root ); streams.enabled && streams.hash != 0 && uf::time::current - streams.lastUpdate > streams.every ) {
 		root.getComponent<uf::graph::Streaming>().lastUpdate = uf::time::current;
 		uf::graph::reload( root );
-	}
-
-	{ UF_PROFILE_ZONE("graph: animation");
-		uf::graph::updateAnimation( root, delta );
 	}
 }

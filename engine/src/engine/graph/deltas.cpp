@@ -1,4 +1,4 @@
-// what a graph's description says of its parts over what its importer made of them: its nodes' deltas by their IDs, its other parts' by their places
+// a graph description's deltas over its imported parts: nodes' by ID, other parts' by index
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/description/description.h>
 #include <uf/utils/string/ext.h>
@@ -8,21 +8,21 @@
 #include <cstring>
 
 namespace {
-	// what is said as a number (a texture's, a mask source's, an alpha mode's), false: not one
-	bool numberOf( const uf::stl::string& said, int32_t& number ) {
+	// a texture, mask source or alpha mode given as a number; false if not one
+	bool numberOf( const uf::stl::string& text, int32_t& number ) {
 		char* end = nullptr;
-		const long read = std::strtol( said.c_str(), &end, 10 );
-		if ( said.empty() || !end || *end != '\0' ) return false;
+		const long read = std::strtol( text.c_str(), &end, 10 );
+		if ( text.empty() || !end || *end != '\0' ) return false;
 		number = (int32_t) read;
 		return true;
 	}
-	// a texture of a material as a delta says it: a texture's key (its texture's image), else its number
-	void textureOf( int32_t& index, const uf::stl::string& said, const uf::graph::Resources& resources ) {
-		if ( said.empty() ) return;
-		if ( const auto found = resources.textures.map.find( said ); found != resources.textures.map.end() ) index = found->second.index;
-		else ::numberOf( said, index );
+	// a material's texture from a delta: a texture key, else a number
+	void textureOf( int32_t& index, const uf::stl::string& value, const uf::graph::Resources& resources ) {
+		if ( value.empty() ) return;
+		if ( const auto found = resources.textures.map.find( value ); found != resources.textures.map.end() ) index = found->second.index;
+		else ::numberOf( value, index );
 	}
-	// a part's delta by its place
+	// a part's delta by its index
 	template<typename T> const T* partOf( const uf::stl::unordered_map<uf::stl::string, T>& parts, int32_t index ) {
 		if ( index < 0 || parts.empty() ) return nullptr;
 		const auto found = parts.find( FMT_FORMAT( "{}", index ) );
@@ -34,7 +34,7 @@ uf::stl::string uf::graph::idOf( const uf::graph::Model& model, int32_t index ) 
 	const auto& nodes = model.nodes;
 	if ( index < 0 || index >= (int32_t) nodes.size() ) return "";
 	const auto& node = nodes[index];
-	return node.description ? node.description->id.text() : uf::stl::string(); // (as its model was described: none where another said it first)
+	return node.description ? node.description->id.text() : uf::stl::string(); // empty where another node declared the ID first
 }
 uint64_t uf::graph::keyOf( const uf::graph::Model& model, int32_t index ) {
 	const auto& nodes = model.nodes;
@@ -43,9 +43,9 @@ uint64_t uf::graph::keyOf( const uf::graph::Model& model, int32_t index ) {
 }
 int32_t uf::graph::nodeOf( const uf::graph::Model& model, uint64_t key ) {
 	if ( const auto found = model.nodeIds.find( key ); found != model.nodeIds.end() && uf::graph::keyOf( model, found->second ) == key ) return found->second;
-	const int32_t place = ( key >> 32 ) == uf::description::Id::NODE ? (int32_t) ( key & 0xFFFFFFFFu ) : -1; // (one with none: its place)
+	const int32_t place = ( key >> 32 ) == uf::description::Id::NODE ? (int32_t) ( key & 0xFFFFFFFFu ) : -1; // a node without an ID is keyed by its index
 	if ( 0 <= place && place < (int32_t) model.nodes.size() && uf::graph::keyOf( model, place ) == key ) return place;
-	for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::keyOf( model, (int32_t) i ) == key ) return (int32_t) i; // (not described, or moved since)
+	for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::keyOf( model, (int32_t) i ) == key ) return (int32_t) i; // not described, or moved since
 	return -1;
 }
 int32_t uf::graph::nodeOf( const uf::graph::Model& model, const uf::stl::string& id ) {
@@ -54,11 +54,11 @@ int32_t uf::graph::nodeOf( const uf::graph::Model& model, const uf::stl::string&
 		for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::idOf( model, (int32_t) i ) == id ) return (int32_t) i;
 		return -1;
 	};
-	if ( model.nodeIds.empty() ) return scan(); // (not described: a model made in code)
+	if ( model.nodeIds.empty() ) return scan(); // not described: a model built in code
 	const auto key = uf::description::Id::of( id );
 	const auto found = key.valid() ? model.nodeIds.find( key.key() ) : model.nodeIds.end();
 	if ( found == model.nodeIds.end() ) return -1;
-	return uf::graph::idOf( model, found->second ) == id ? found->second : scan(); // (moved since it was described)
+	return uf::graph::idOf( model, found->second ) == id ? found->second : scan(); // moved since it was described
 }
 
 uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::deltasOf( const uf::Object& root, int32_t index ) {
@@ -68,7 +68,7 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 	const auto& node = nodes[index];
 	if ( !node.description || !node.description->id.valid() ) return out;
 	const auto& id = node.description->id;
-	if ( const auto* origin = uf::description::originOf( root ) ) for ( const auto& layer : origin->shared() ) if ( layer ) if ( const auto* delta = layer->delta( id ) ) out.emplace_back( layer, delta ); // (held by what holds its layer)
+	if ( const auto* origin = uf::description::originOf( root ) ) for ( const auto& layer : origin->shared() ) if ( layer ) if ( const auto* delta = layer->delta( id ) ) out.emplace_back( layer, delta ); // aliasing: kept alive by its layer
 	if ( const auto* deltas = root.getComponentPointer<uf::graph::Deltas>() ) if ( const auto found = deltas->nodes.find( id.text() ); found != deltas->nodes.end() && found->second ) out.emplace_back( found->second );
 	return out;
 }
@@ -83,7 +83,7 @@ void uf::graph::applyMaterial( pod::Material& material, const uf::graph::Importe
 		if ( !std::isnan( delta.emissive[i] ) ) material.colorEmissive[i] = delta.emissive[i];
 		if ( i < 3 && !std::isnan( delta.absorption[i] ) ) material.factorAbsorption[i] = delta.absorption[i];
 	}
-	const auto factor = []( float& field, float said ) { if ( !std::isnan( said ) ) field = said; };
+	const auto factor = []( float& field, float value ) { if ( !std::isnan( value ) ) field = value; };
 	factor( material.factorMetallic, delta.metallic );
 	factor( material.factorRoughness, delta.roughness );
 	factor( material.factorOcclusion, delta.occlusion );
@@ -91,18 +91,18 @@ void uf::graph::applyMaterial( pod::Material& material, const uf::graph::Importe
 	factor( material.factorTransmission, delta.transmission );
 	factor( material.factorIor, delta.ior );
 	factor( material.factorThickness, delta.thickness );
-	// (a texture by its slot's name, iAlbedo ... iMask; a mask by its effect's, mTint ...: what its table says them by)
+	// a texture by its slot's property name, iAlbedo ... iMask; a mask by its effect's, mTint ...
 	const auto& table = uf::graph::Importer::Material::properties();
-	const auto said = [&]( const char* prefix, const char* name ) -> const uf::stl::string& {
+	const auto stringOf = [&]( const char* prefix, const char* name ) -> const uf::stl::string& {
 		static const uf::stl::string none;
 		uf::stl::string key = uf::stl::string( prefix ) + name;
 		key[1] = (char) std::toupper( (unsigned char) key[1] );
 		const auto* property = table.find( key );
 		return property ? *(const uf::stl::string*) property->in( &delta ) : none;
 	};
-	for ( const auto& field : uf::graph::materialTextures() ) ::textureOf( material.*field.index, said( "i", field.name ), resources );
+	for ( const auto& field : uf::graph::materialTextures() ) ::textureOf( material.*field.index, stringOf( "i", field.name ), resources );
 	for ( const auto& mask : uf::graph::materialMasks() ) {
-		const auto& value = said( "m", mask.name );
+		const auto& value = stringOf( "m", mask.name );
 		if ( value.empty() ) continue;
 		int32_t from = uf::graph::maskFrom( value );
 		if ( from >= 0 || ::numberOf( value, from ) ) material.*mask.from = from;
@@ -159,6 +159,6 @@ const uf::property::Table& uf::graph::Importer::Image::properties() {
 	return table;
 }
 
-void uf::graph::describeWorld( uf::graph::ImportContext& graph, const pod::Node& node ) {
-	uf::graph::builderOf( graph, node ).set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.mass", 0.0f );
+void uf::graph::describeWorld( uf::graph::ImportContext& import, const pod::Node& node ) {
+	uf::graph::builderOf( import, node ).set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.mass", 0.0f );
 }

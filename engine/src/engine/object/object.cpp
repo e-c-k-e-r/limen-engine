@@ -27,7 +27,7 @@ bool uf::Object::deferLazyCalls = true;
 
 uf::Entity::Entity() UF_BEHAVIOR_ENTITY_CPP_ATTACH(uf::Object)
 namespace {
-	// a member's text, none where it is not one (a const lookup of a key that is not there asserts)
+	// a member's text, "" if absent or not a string; a const lookup of a missing key asserts
 	uf::stl::string textAt( const ext::json::Value& json, const char* key ) { return ext::json::isObject( json ) && json.contains( key ) && json[key].is_string() ? json[key].get<uf::stl::string>() : uf::stl::string(); }
 }
 void uf::Object::queueDeletion() {
@@ -37,13 +37,13 @@ void uf::Object::queueDeletion() {
 		if ( metadata.system.markedForDeletion ) return;
 		metadata.system.markedForDeletion = true;
 	}
-	// gone to whoever looks it up from now (a uid kept since a frame drew it), freed a frame later
+	// hidden from lookups now, even by a uid held since a frame drew it; freed a frame later
 	this->hideUid();
 	uf::scene::invalidateGraphs();
 	uf::renderer::states::rebuild = true;
 
 	uf::graph::release( *this );
-	uf::record::taken( *this ); // (a placed one: its scene keeps that it is gone)
+	uf::record::taken( *this ); // a placed one: its scene records it as removed
 
 	auto children = this->getChildren();
 	for ( uf::Entity* kv : children ) ((uf::Object*) kv)->queueDeletion();
@@ -71,7 +71,7 @@ bool uf::Object::load( const uf::stl::string& f, bool inheritRoot ) {
 	return description && this->load( *description );
 }
 
-// its file read again: what it says now set where it says otherwise (what its behaviors make of it made again), or it made again (hard)
+// rereads its file: changed values are set and their behaviors apply them, or with `hard` it is rebuilt
 bool uf::Object::reload( bool hard ) {
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
 	if ( metadata.system.filename == "" ) return false;
@@ -106,7 +106,7 @@ uf::Object& uf::Object::loadChild( const uf::stl::string& f, bool initialize ) {
 uf::Object& uf::Object::loadChild( const uf::Serializer& json, bool initialize ) {
 	const auto source = ::textAt( json, "source" );
 	auto root = ::textAt( json, "root" );
-	if ( root.empty() && source.empty() ) root = this->getComponent<uf::ObjectBehavior::Metadata>().system.root; // (what code made is from where its parent is)
+	if ( root.empty() && source.empty() ) root = this->getComponent<uf::ObjectBehavior::Metadata>().system.root; // code-built: resolve from its parent's root
 	return this->makeChild( std::make_shared<const uf::description::Description>( uf::description::fromJson( json, source, root ) ), initialize );
 }
 uf::Object& uf::Object::makeChild( const uf::description::Description& description, bool initialize ) {

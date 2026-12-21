@@ -1,5 +1,6 @@
 #if UF_USE_LGS
 #include "mis_internal.h"
+#include "../../engine/ext/light/behavior.h"
 
 namespace impl {
 	// do not load these
@@ -8,18 +9,18 @@ namespace impl {
 		"fx_particle.bin",
 		"spark_.bin"
 	};
-	void loadObjects( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
-		auto& mission = uf::graph::ownModel( graph );
+	void loadObjects( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& mission = uf::graph::ownModel( import );
 		for ( auto objectID = 0; objectID < ctx.objects.size(); ++objectID ) {
 			if ( !ctx.objects[objectID] ) continue; // inactive object
 			if ( ctx.properties.position.count(objectID) == 0 ) continue; // no position bound
 
 			auto nodeID = mission.nodes.size();
 			auto& node = mission.nodes.emplace_back();
-			auto& builder = uf::graph::builderOf( graph, node );
+			auto& builder = uf::graph::builderOf( import, node );
 			auto& object = ctx.nodeObjects[nodeID];
 
-			// bind name: its own, else its archetype's
+			// bind name: own, else the archetype's
 			const uf::stl::string archetype = ctx.archetypeName( objectID );
 			const auto own = ctx.archetypes.find( objectID );
 			if ( ctx.customNames.count(objectID) ) {
@@ -51,7 +52,7 @@ namespace impl {
 				builder.position( impl::convertPos_NewDark( position.position ) ).orientation( uf::quaternion::multiply(qHeading, uf::quaternion::multiply(qBank, qPitch)) );
 			}
 
-			// bind scale (the model's, along the object's own x, y, z: ours are x, z, y)
+			// bind the model's scale along the object's x, y, z; ours are x, z, y
 			pod::Vector3f modelScale;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.scale, modelScale ) && modelScale.x != 0.0f && modelScale.y != 0.0f && modelScale.z != 0.0f ) {
 				builder.scale( { modelScale.x, modelScale.z, modelScale.y } );
@@ -69,7 +70,7 @@ namespace impl {
 			}
 
 			if ( parentNodeID != -1 ) {
-				graph.absolute.insert( (int32_t) nodeID ); // (its place is the world's, not its room's)
+				import.absolute.insert( (int32_t) nodeID ); // its position is in world space, not its room's
 				mission.nodes[parentNodeID].children.emplace_back(nodeID);
 			} else {
 				mission.root.children.emplace_back(nodeID);
@@ -91,7 +92,7 @@ namespace impl {
 				} else if ( !impl::modelBlacklist.count( model ) ) {
 					size_t meshID = mission.meshes.size();
 					ext::lgs::Skeleton skeleton;
-					if ( ext::lgs::loadBin( graph, path, &skeleton ) ) {
+					if ( ext::lgs::loadBin( import, path, &skeleton ) ) {
 						node.mesh = (int32_t)(meshID);
 						if ( !skeleton.empty() ) ctx.skeletons[path] = std::move( skeleton );
 					} else {
@@ -100,7 +101,7 @@ namespace impl {
 				}
 			}
 
-			// bind door: angles in degrees (rotating), else metres
+			// bind door: degrees when rotating, else metres
 			PropertyDoor doorProp;
 			bool isDoor = false, isRotating = false;
 			if ( ( isDoor = ctx.findInheritedProperty( objectID, ctx.properties.rotDoor, doorProp ) ) ) isRotating = true;
@@ -110,7 +111,7 @@ namespace impl {
 				auto& door = object.door.emplace();
 				door.rotating = isRotating;
 				if ( isRotating ) {
-					// speed in radians a second, not scaled by the world; angles are absolute, the door turns the way `clockwise` says until it is open
+					// speed in radians a second, unscaled; angles are absolute, the door turns in its `clockwise` direction until open
 					// dark is right handed and ours isn't, so a turn one way there is the other here
 					float sweep = std::fmod( doorProp.open - doorProp.closed, 360.0f );
 					if ( sweep < 0.0f ) sweep += 360.0f;
@@ -141,10 +142,10 @@ namespace impl {
 				sound.flags = ambient.flags;
 			}
 
-			// bind script: its own, then its donors'
+			// bind scripts: own, then the donors'
 			object.scripts = ctx.scriptsOf( objectID );
 
-			// bind its message (UseMsg: the game's text for the name it says, else its own)
+			// bind UseMsg: the game's string for its name, else its inline text
 			uf::stl::string useMsg;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.useMsg, useMsg ) ) object.message = impl::useMessage( ctx.useMessages, useMsg );
 
@@ -166,14 +167,14 @@ namespace impl {
 
 			// bind trip flags
 			ctx.findInheritedProperty( objectID, ctx.properties.tripFlags, object.tripFlags );
-			// bind a gravity room's gravity (hundredths)
+			// bind a gravity room's gravity, hundredths
 			int32_t roomGrav = 0;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.roomGrav, roomGrav ) ) object.roomGrav = roomGrav;
-			// bind moving terrain (an elevator), and whether it moves from the start
+			// bind moving terrain, an elevator, and whether it starts moving
 			PropertyMovingTerrain movingTerrain{};
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.movingTerrain, movingTerrain ) ) object.movingTerrain = movingTerrain.active != 0;
 
-			// bind its AI's behaviour set (a creature, a camera, a turret: what has one is an AI)
+			// bind the ai behaviour set: creatures, cameras, turrets
 			ctx.findInheritedProperty( objectID, ctx.properties.ai, object.ai );
 
 			// bind frobbage
@@ -188,7 +189,7 @@ namespace impl {
 			PropertyPhysType physType;
 			// to-do: optimize this as it incurs ~1.5ms even with everything being marked as static
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.physType, physType ) && physType.type != impl::PropertyPhysType::NONE ) {
-				auto& physics = uf::graph::builderOf( graph, node );
+				auto& physics = uf::graph::builderOf( import, node );
 
 				if ( physType.type == impl::PropertyPhysType::OBB ) {
 					physics.set( "physics.type", "obb" );
@@ -254,7 +255,7 @@ namespace impl {
 					if ( !(angVel == 0.f) ) physics.set( "physics.angularVelocity", angVel );
 				}
 			} else if ( node.mesh != -1 && (isDoor || isFrobbable) ) {
-				auto& physics = uf::graph::builderOf( graph, node );
+				auto& physics = uf::graph::builderOf( import, node );
 				physics.set( "physics.type", "obb" );
 				physics.set( "physics.mass", 0.0f );
 			}
@@ -277,9 +278,9 @@ namespace impl {
 				const float found = 0.7f, ratio = impl::darkToMeters / found;
 				float radiusFactor = 1.2f * ratio;
 				float intensityFactor = 0.05f * ratio * ratio;
-				// light position is by its host's space, not scaled by the host's model scale; a point light as bright as its source (its graph scales it)
-				auto& lit = uf::graph::builderOf( graph, (int32_t) lightNodeID ).name( lightNodeName ).position( impl::convertPos_NewDark( light.offset ) / hostScale ).prefab( "/light.json" )
-					.set( "light.type", (int32_t) 1 ).set( "light.color", impl::hsbToRgb( lightColor.hue, lightColor.saturation ) ).set( "light.power", light.brightness * intensityFactor );
+				// in the host's space, undoing the host's model scale; a point light as bright as its source, the import scales it
+				auto& lit = uf::graph::builderOf( import, (int32_t) lightNodeID ).name( lightNodeName ).position( impl::convertPos_NewDark( light.offset ) / hostScale ).prefab( "/light.json" )
+					.set( "light.type", ext::LightBehavior::POINT ).set( "light.color", impl::hsbToRgb( lightColor.hue, lightColor.saturation ) ).set( "light.power", light.brightness * intensityFactor );
 				if ( light.radius * radiusFactor > 0.0f ) lit.set( "light.range", light.radius * radiusFactor );
 				mission.nodes[nodeID].children.emplace_back(lightNodeID);
 
@@ -309,7 +310,7 @@ namespace impl {
 					uf::stl::string tags;
 					ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );
 					tags += tags.empty() ? "stand" : ", stand";
-					if ( graph.importer.dark.idle && ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, idle ) && impl::readClip( idle, clip ) ) {
+					if ( import.importer.dark.idle && ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, idle ) && impl::readClip( idle, clip ) ) {
 						for ( const auto& [joint, track] : clip.rotations ) rotations[joint] = track.front();
 						posed = true;
 					}
@@ -321,9 +322,9 @@ namespace impl {
 				}
 				if ( posed ) {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.description().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
-					impl::buildCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
-					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( graph, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
-					uf::graph::builderOf( graph ).set( "graph.renderer.skinned", true );
+					impl::buildCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
+					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
+					uf::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 				} else {
 					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, builder.description().name );
 				}
@@ -333,9 +334,9 @@ namespace impl {
 		}
 	}
 
-	void processLinks( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
+	void processLinks( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
 		uf::stl::unordered_map<int32_t, size_t> objectToNode;
-		for ( size_t i = 0, count = graph.model->nodes.size(); i < count; ++i ) {
+		for ( size_t i = 0, count = import.model->nodes.size(); i < count; ++i ) {
 			auto object = ctx.nodeObjects.find( i );
 			if ( object != ctx.nodeObjects.end() && object->second.id >= 0 ) objectToNode[object->second.id] = i;
 		}
@@ -353,12 +354,12 @@ namespace impl {
 
 			size_t sourceIdx = objectToNode[link.sourceId];
 
-			// the player is made at the marker with a `PlayerFactory` link, the mission's "Starting Point"
+			// the player spawns at the marker with a `PlayerFactory` link, the mission's "Starting Point"
 			// the game takes the link whose data is the player's number, 0, or else one with none; the data isn't read
 			if ( flavor == "PlayerFactory" && !hasStart ) {
 				hasStart = true;
-				ctx.nodeObjects[sourceIdx].startingPoint = uf::graph::nameOf( graph, (int32_t) sourceIdx );
-				uf::graph::builderOf( graph, (int32_t) sourceIdx ).name( "info_player_start" );
+				ctx.nodeObjects[sourceIdx].startingPoint = uf::graph::nameOf( import, (int32_t) sourceIdx );
+				uf::graph::builderOf( import, (int32_t) sourceIdx ).name( "info_player_start" );
 			}
 
 			if ( !objectToNode.count(link.destId) ) continue;
@@ -366,14 +367,14 @@ namespace impl {
 			size_t destIdx  = objectToNode[link.destId];
 			auto& connection = ctx.nodeObjects[sourceIdx].links.emplace_back();
 			connection.flavor = flavor;
-			connection.node = uf::graph::nameOf( graph, (int32_t) destIdx );
+			connection.node = uf::graph::nameOf( import, (int32_t) destIdx );
 			connection.object = link.destId;
 
 			auto& inConnection = ctx.nodeObjects[destIdx].from.emplace_back();
 			inConnection.flavor = flavor;
 			inConnection.object = link.sourceId;
 
-			// a TPath's leg on from its source
+			// a TPath's leg onward from its source
 			if ( auto path = ctx.terrainPaths.find( link.id ); path != ctx.terrainPaths.end() ) {
 				connection.speed = inConnection.speed = path->second.speed * impl::darkToMeters;
 				connection.pause = inConnection.pause = path->second.pause * 0.001f;

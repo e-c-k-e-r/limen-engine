@@ -17,12 +17,12 @@ UF_BEHAVIOR_TRAITS_CPP(ext::FilterBehavior, ticks = false, renders = false, thre
 namespace {
 	using Metadata = ext::FilterBehavior::Metadata;
 	using Kind = uf::io::Kind;
-	constexpr size_t DEEPEST = 8; // (filters of filters: one that names itself is not a hang)
+	constexpr size_t DEEPEST = 8; // nesting bound, so a filter naming itself cannot hang
 
-	// a name said (any case, a trailing * any rest; `!player`: the player)
-	bool matches( const uf::stl::string& said, const uf::stl::string& name, uf::Entity& other ) {
-		if ( said.empty() ) return false;
-		const auto lower = uf::string::lowercase( said );
+	// case-insensitive, a trailing * matches any rest; `!player` is the player
+	bool matches( const uf::stl::string& pattern, const uf::stl::string& name, uf::Entity& other ) {
+		if ( pattern.empty() ) return false;
+		const auto lower = uf::string::lowercase( pattern );
 		if ( lower == "!player" ) { auto& scene = uf::scene::getCurrentScene(); return scene.getPlayer().getUid() == other.getUid() && scene.getUid() != other.getUid(); }
 		const auto against = uf::string::lowercase( name );
 		if ( lower.back() == '*' ) return against.compare( 0, lower.size() - 1, lower, 0, lower.size() - 1 ) == 0;
@@ -30,7 +30,7 @@ namespace {
 	}
 	uf::stl::string nameOf( uf::Entity& e ) { return e.hasComponent<uf::io::Links>() ? e.getComponent<uf::io::Links>().name : uf::stl::string(); }
 	uf::stl::string classOf( uf::Entity& e ) { return e.hasComponent<uf::io::Links>() && !e.getComponent<uf::io::Links>().kind.empty() ? e.getComponent<uf::io::Links>().kind : e.getName(); }
-	// the Filters a name says, as `from` finds them
+	// the Filters a name targets, as `from` resolves them
 	uf::stl::vector<uf::Entity*> filters( uf::Entity& from, const uf::stl::string& name ) {
 		uf::stl::vector<uf::Entity*> found;
 		auto* state = uf::io::stateOf( from );
@@ -60,7 +60,7 @@ bool ext::FilterBehavior::passes( uf::Object& self, uf::Entity& other, size_t de
 }
 bool ext::FilterBehavior::passes( uf::Entity& from, const uf::stl::string& name, uf::Entity& other ) {
 	const auto found = ::filters( from, name );
-	return found.empty() || passes( found.front()->as<uf::Object>(), other ); // (none of that name: all pass, as Source's)
+	return found.empty() || passes( found.front()->as<uf::Object>(), other ); // no filter of that name passes all, as Source
 }
 
 void ext::FilterBehavior::initialize( uf::Object& self ) {
@@ -91,6 +91,6 @@ const uf::property::Table& ext::FilterBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing
+// nothing recorded
 void ext::FilterBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::FilterBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

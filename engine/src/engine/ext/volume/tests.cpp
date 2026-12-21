@@ -1,4 +1,4 @@
-// triggers, filters, health and the volume effects on a clock of their own (`test Volume`): who comes and goes, what they say, what is done to them
+// `test Volume`: triggers, filters, health and volume effects on a private I/O clock
 #include "behavior.h"
 #include <uf/engine/description/description.h>
 #include <uf/engine/io/io.h>
@@ -17,26 +17,26 @@
 
 namespace {
 	ext::json::Value json( const uf::stl::string& text ) { ext::json::Value v; ext::json::decode( v, text ); return v; }
-	// its outputs each linked to the sink, which logs them by name
+	// each output linked to the sink, logged by name
 	uf::stl::string linked( std::initializer_list<const char*> outputs ) {
 		uf::stl::string links;
 		for ( const char* output : outputs ) links += FMT_FORMAT( "{}{{ \"relation\": \"{}\", \"target\": \"sink\", \"data\": {{ \"input\": \"Hit\", \"parameter\": \"{}\" }} }}", links.empty() ? "" : ", ", output, output );
 		return links;
 	}
-	uf::stl::string trigger( const char* name, const char* said, const char* also = "" ) {
+	uf::stl::string trigger( const char* name, const char* keys, const char* also = "" ) {
 		return FMT_FORMAT( R"({{ "io": {{ "name": "{}", "links": [ {} ] }}, "trigger": {{ {} }}{} }})", name,
-			linked( { "OnStartTouch", "OnStartTouchAll", "OnEndTouch", "OnEndTouchAll", "OnTrigger", "OnTouching", "OnNotTouching", "OnHurt", "OnHurtPlayer", "OnPass", "OnFail", "OnDamaged", "OnDeath" } ), said, also );
+			linked( { "OnStartTouch", "OnStartTouchAll", "OnEndTouch", "OnEndTouchAll", "OnTrigger", "OnTouching", "OnNotTouching", "OnHurt", "OnHurtPlayer", "OnPass", "OnFail", "OnDamaged", "OnDeath" } ), keys, also );
 	}
-	// a Dark one's: its signals along SwitchLink, one link to the sink
-	uf::stl::string tripwire( const char* name, const char* said ) {
-		return FMT_FORMAT( R"({{ "io": {{ "name": "{}", "signals": [ "SwitchLink" ], "links": [ {{ "relation": "SwitchLink", "target": "sink" }} ] }}, "trigger": {{ {} }} }})", name, said );
+	// Dark's: signals along SwitchLink, one link to the sink
+	uf::stl::string tripwire( const char* name, const char* keys ) {
+		return FMT_FORMAT( R"({{ "io": {{ "name": "{}", "signals": [ "SwitchLink" ], "links": [ {{ "relation": "SwitchLink", "target": "sink" }} ] }}, "trigger": {{ {} }} }})", name, keys );
 	}
 
 	struct Bench {
 		size_t key;
 		double clock = 100.0;
 		uf::io::State* state;
-		uf::stl::vector<std::unique_ptr<uf::Object>> made;
+		uf::stl::vector<std::unique_ptr<uf::Object>> entities;
 		uf::stl::vector<uf::stl::string> log;
 
 		explicit Bench( size_t key ) : key( key ), state( uf::io::stateOf( key ) ) {
@@ -45,9 +45,9 @@ namespace {
 			uf::io::declare( sink, uf::io::Input{ "Hit", uf::io::Kind::STRING, "", [this]( uf::Entity&, const uf::io::Message& m ) { log.emplace_back( m.parameter.text ); } } );
 			for ( const char* message : { "TurnOn", "TurnOff" } ) uf::io::declare( sink, uf::io::Input{ message, uf::io::Kind::NONE, "", [this, message]( uf::Entity&, const uf::io::Message& ) { log.emplace_back( message ); } } );
 		}
-		~Bench() { for ( auto& e : made ) uf::io::detach( *e ); made.clear(); uf::io::forget( key ); }
+		~Bench() { for ( auto& e : entities ) uf::io::detach( *e ); entities.clear(); uf::io::forget( key ); }
 		uf::Object& make( const char* name, const uf::stl::string& description, std::initializer_list<const char*> behaviors ) {
-			auto& e = *made.emplace_back( std::make_unique<uf::Object>() );
+			auto& e = *entities.emplace_back( std::make_unique<uf::Object>() );
 			e.setUid();
 			e.setName( name );
 			uf::description::describe( e, json( description ) );
@@ -62,7 +62,7 @@ namespace {
 			for ( const char* behavior : behaviors ) for ( const auto& [ named, initialize ] : classes ) if ( uf::stl::string( behavior ) == named ) initialize( e );
 			return e;
 		}
-		// what may touch a trigger: a body of a kind (no world: not simulated)
+		// a body of a category for a trigger to take; no world, not simulated
 		uf::Object& body( const char* name, uint32_t category, float mass, const char* also = "", std::initializer_list<const char*> behaviors = {} ) {
 			auto& e = make( name, FMT_FORMAT( R"({{ "io": {{ "name": "{}" }}{} }})", name, also ), behaviors );
 			auto& b = e.getComponent<pod::PhysicsBody>();
@@ -75,7 +75,7 @@ namespace {
 			uf::io::input( e, m );
 			uf::io::tick( *state );
 		}
-		// what is in it now, as its body would say, and what it says of it
+		// stands in for its body's contacts: those inside now, and those that entered and left since
 		void touch( uf::Object& t, std::initializer_list<uf::Object*> inside, std::initializer_list<uf::Object*> through = {} ) {
 			uf::stl::vector<size_t> in, by;
 			for ( auto* e : inside ) in.emplace_back( e->getUid() );
@@ -84,75 +84,76 @@ namespace {
 			uf::io::tick( *state );
 		}
 		void run( double seconds ) { clock += seconds; uf::io::tick( *state ); }
-		size_t count( const char* said ) const { return std::count( log.begin(), log.end(), uf::stl::string( said ) ); }
-		bool said( std::initializer_list<const char*> expected ) { uf::stl::vector<uf::stl::string> want( expected.begin(), expected.end() ); const bool same = log == want; log.clear(); return same; }
+		size_t count( const char* entry ) const { return std::count( log.begin(), log.end(), uf::stl::string( entry ) ); }
+		// the log since the last call is exactly `expected`; clears it
+		bool fired( std::initializer_list<const char*> expected ) { uf::stl::vector<uf::stl::string> want( expected.begin(), expected.end() ); const bool same = log == want; log.clear(); return same; }
 	};
 	constexpr uint32_t PLAYER = pod::Collider::CATEGORY_PLAYER, DYNAMIC = pod::Collider::CATEGORY_DYNAMIC, STATIC = pod::Collider::CATEGORY_STATIC;
 }
 
-// who comes in (OnStartTouch, the first's All), OnTrigger then again each wait while anyone is in it, who leaves (the last's All); TouchTest
-TEST(Volume_ATriggerSaysWhoComesAndGoesAndTriggersAgainEachWait, {
+// arrivals fire OnStartTouch, the first also All; OnTrigger again each wait while occupied; departures OnEndTouch, the last also All; TouchTest
+TEST(Volume_ATriggerFiresWhoComesAndGoesAndTriggersAgainEachWait, {
 	Bench b( 0x50A00001 );
 	auto& t = b.make( "t", trigger( "t", R"("who": 1, "wait": 1)" ), { "TriggerBehavior" } );
 	auto& p = b.body( "p", PLAYER, 80.0f );
 	auto& q = b.body( "q", PLAYER, 80.0f );
 	b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
+	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
 	b.run( 0.5 ); b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( {} ) ); // (waiting)
+	EXPECT_TRUE( b.fired( {} ) ); // waiting
 	b.run( 0.6 ); b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( { "OnTrigger" } ) ); // (a wait on, still in it)
+	EXPECT_TRUE( b.fired( { "OnTrigger" } ) ); // a wait later, still inside
 	b.touch( t, { &p, &q } );
-	EXPECT_TRUE( b.said( { "OnStartTouch" } ) );
+	EXPECT_TRUE( b.fired( { "OnStartTouch" } ) );
 	b.send( t, "TouchTest" );
-	EXPECT_TRUE( b.said( { "OnTouching" } ) );
+	EXPECT_TRUE( b.fired( { "OnTouching" } ) );
 	b.touch( t, { &q } );
-	EXPECT_TRUE( b.said( { "OnEndTouch" } ) );
+	EXPECT_TRUE( b.fired( { "OnEndTouch" } ) );
 	b.touch( t, {} );
-	EXPECT_TRUE( b.said( { "OnEndTouch", "OnEndTouchAll" } ) );
+	EXPECT_TRUE( b.fired( { "OnEndTouch", "OnEndTouchAll" } ) );
 	b.send( t, "TouchTest" );
-	EXPECT_TRUE( b.said( { "OnNotTouching" } ) );
+	EXPECT_TRUE( b.fired( { "OnNotTouching" } ) );
 	b.run( 2.0 ); b.touch( t, {} );
-	EXPECT_TRUE( b.said( {} ) ); // (no one in it: no OnTrigger)
-	// what came in and left at once (between two looks) comes and goes
+	EXPECT_TRUE( b.fired( {} ) ); // empty: no OnTrigger
+	// one that entered and left between two updates still arrives and departs
 	b.touch( t, {}, { &p } );
-	EXPECT_TRUE( b.said( { "OnStartTouch", "OnStartTouchAll", "OnTrigger", "OnEndTouch", "OnEndTouchAll" } ) );
+	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll", "OnTrigger", "OnEndTouch", "OnEndTouchAll" } ) );
 	EXPECT_TRUE( ext::TriggerBehavior::touching( t ).empty() );
 })
 
-// once: nothing more after its first OnTrigger, kept in its record
-TEST(Volume_ATriggerOnceSaysNothingAfterItsFirst, {
+// once: nothing after its first OnTrigger, restored from its record
+TEST(Volume_ATriggerOnceFiresNothingAfterItsFirst, {
 	Bench b( 0x50A00002 );
 	const auto description = trigger( "t", R"("once": true)" );
 	auto& t = b.make( "t", description, { "TriggerBehavior" } );
 	auto& p = b.body( "p", PLAYER, 80.0f );
 	b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
+	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
 	b.touch( t, {} );
 	b.run( 5.0 ); b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( {} ) );
+	EXPECT_TRUE( b.fired( {} ) );
 	EXPECT_TRUE( t.getComponent<ext::TriggerBehavior::Metadata>().run.spent );
 	EXPECT_EQ( ext::TriggerBehavior::maskOf( 1 ), (uint32_t) pod::Collider::CATEGORY_PLAYER );
-	const auto kept = uf::record::capture( t, t.getComponent<pod::Transform<>>() );
-	EXPECT_TRUE( kept.kind == uf::record::Kind::DIRTY );
+	const auto captured = uf::record::capture( t, t.getComponent<pod::Transform<>>() );
+	EXPECT_TRUE( captured.kind == uf::record::Kind::DIRTY );
 	auto& again = b.make( "again", description, { "TriggerBehavior" } );
-	EXPECT_TRUE( uf::record::apply( again, kept.bytes ) && uf::record::settle( again, kept.bytes ) );
+	EXPECT_TRUE( uf::record::apply( again, captured.bytes ) && uf::record::settle( again, captured.bytes ) );
 	b.touch( again, { &p } );
-	EXPECT_TRUE( b.said( {} ) );
-	// a wait that is not over is kept too
+	EXPECT_TRUE( b.fired( {} ) );
+	// an unfinished wait is recorded too
 	auto& w = b.make( "w", trigger( "w", R"("wait": 4)" ), { "TriggerBehavior" } );
 	b.touch( w, { &p } ); b.touch( w, {} ); b.log.clear();
 	const auto waiting = uf::record::capture( w, w.getComponent<pod::Transform<>>() );
 	auto& later = b.make( "later", trigger( "later", R"("wait": 4)" ), { "TriggerBehavior" } );
 	EXPECT_TRUE( uf::record::apply( later, waiting.bytes ) && uf::record::settle( later, waiting.bytes ) );
 	b.run( 1.0 ); b.touch( later, { &p } );
-	EXPECT_TRUE( b.said( { "OnStartTouch", "OnStartTouchAll" } ) ); // (3 s still to wait)
+	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll" } ) ); // 3 s still to wait
 	b.run( 3.5 ); b.touch( later, { &p } );
-	EXPECT_TRUE( b.said( { "OnTrigger" } ) );
+	EXPECT_TRUE( b.fired( { "OnTrigger" } ) );
 })
 
-// what touches it is what its flags say (its body's kind), and what its filter passes; its body's mask is what its flags say
-TEST(Volume_ATriggerTakesWhatItsFlagsAndFilterSay, {
+// it takes bodies whose category its flags select and its filter passes; its body's mask follows its flags
+TEST(Volume_ATriggerTakesWhatItsFlagsAndFilterSelect, {
 	Bench b( 0x50A00003 );
 	auto& players = b.make( "players", trigger( "players", R"("who": 1)" ), { "TriggerBehavior" } );
 	auto& props = b.make( "props", trigger( "props", R"("who": 8)" ), { "TriggerBehavior" } );
@@ -174,58 +175,58 @@ TEST(Volume_ATriggerTakesWhatItsFlagsAndFilterSay, {
 	b.log.clear();
 	b.touch( filtered, { &x, &p } );
 	EXPECT_TRUE( ext::TriggerBehavior::touching( filtered ) == uf::stl::vector<size_t>( { p.getUid() } ) );
-	EXPECT_TRUE( b.said( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
-	// a filter that is not there passes everything (Source's)
+	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
+	// a missing filter passes everything, as Source
 	auto& nowhere = b.make( "nowhere", trigger( "nowhere", R"("who": 1, "filter": "missing")" ), { "TriggerBehavior" } );
 	EXPECT_TRUE( ext::TriggerBehavior::takes( nowhere, x ) );
 })
 
-// Dark's: on as one comes in, as one leaves on (exit) or off (enter only); mono only for the first and the last; inverted; once spent by its first signal
+// Dark's: enter and exit signals per arrival and departure; mono only for the first and the last; inverted; once spent by its first signal
 TEST(Volume_ATriggersSignalsAreItsTripFlags, {
 	Bench b( 0x50A00004 );
 	auto& p = b.body( "p", PLAYER, 80.0f );
 	auto& q = b.body( "q", PLAYER, 80.0f );
 	auto& enter = b.make( "enter", tripwire( "enter", R"("enter": "on", "exit": "off")" ), { "TriggerBehavior" } );
 	b.touch( enter, { &p } ); b.touch( enter, { &p, &q } );
-	EXPECT_TRUE( b.said( { "TurnOn", "TurnOn" } ) );
+	EXPECT_TRUE( b.fired( { "TurnOn", "TurnOn" } ) );
 	b.touch( enter, {} );
-	EXPECT_TRUE( b.said( { "TurnOff", "TurnOff" } ) );
+	EXPECT_TRUE( b.fired( { "TurnOff", "TurnOff" } ) );
 	auto& mono = b.make( "mono", tripwire( "mono", R"("enter": "on", "exit": "on", "mono": true)" ), { "TriggerBehavior" } );
 	b.touch( mono, { &p } ); b.touch( mono, { &p, &q } ); b.touch( mono, { &q } );
-	EXPECT_TRUE( b.said( { "TurnOn" } ) );
+	EXPECT_TRUE( b.fired( { "TurnOn" } ) );
 	b.touch( mono, {} );
-	EXPECT_TRUE( b.said( { "TurnOn" } ) ); // (exit: on, the last out)
+	EXPECT_TRUE( b.fired( { "TurnOn" } ) ); // exit on, for the last out
 	auto& inverted = b.make( "inverted", tripwire( "inverted", R"("enter": "on", "exit": "off", "invert": true)" ), { "TriggerBehavior" } );
 	b.touch( inverted, { &p } ); b.touch( inverted, {} );
-	EXPECT_TRUE( b.said( { "TurnOff", "TurnOn" } ) );
+	EXPECT_TRUE( b.fired( { "TurnOff", "TurnOn" } ) );
 	auto& once = b.make( "once", tripwire( "once", R"("enter": "on", "exit": "off", "once": true)" ), { "TriggerBehavior" } );
 	b.touch( once, { &p } ); b.touch( once, {} ); b.run( 1.0 ); b.touch( once, { &q } );
-	EXPECT_TRUE( b.said( { "TurnOn" } ) );
+	EXPECT_TRUE( b.fired( { "TurnOn" } ) );
 	auto& leaving = b.make( "leaving", tripwire( "leaving", R"("enter": "none", "exit": "on", "once": true)" ), { "TriggerBehavior" } );
 	b.touch( leaving, { &p } );
-	EXPECT_TRUE( b.said( {} ) );
+	EXPECT_TRUE( b.fired( {} ) );
 	b.touch( leaving, {} ); b.touch( leaving, { &p } ); b.touch( leaving, {} );
-	EXPECT_TRUE( b.said( { "TurnOn" } ) ); // (spent by its first signal, as it left)
+	EXPECT_TRUE( b.fired( { "TurnOn" } ) ); // spent by its first signal, on leaving
 })
 
-// disabled, what is in it leaves and nothing comes in until it is enabled
+// disabled, occupants leave and nothing arrives until enabled
 TEST(Volume_ADisabledTriggerLetsWhatIsInItLeave, {
 	Bench b( 0x50A00005 );
 	auto& t = b.make( "t", trigger( "t", R"("wait": 0.2)" ), { "TriggerBehavior" } );
 	auto& p = b.body( "p", PLAYER, 80.0f );
 	b.touch( t, { &p } ); b.log.clear();
 	b.send( t, "Disable" );
-	EXPECT_TRUE( b.said( { "OnEndTouch", "OnEndTouchAll" } ) );
+	EXPECT_TRUE( b.fired( { "OnEndTouch", "OnEndTouchAll" } ) );
 	b.run( 1.0 ); b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( {} ) );
+	EXPECT_TRUE( b.fired( {} ) );
 	b.send( t, "Toggle" ); b.touch( t, { &p } );
-	EXPECT_TRUE( b.said( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
+	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
 	auto& off = b.make( "off", trigger( "off", R"("enabled": false)" ), { "TriggerBehavior" } );
 	b.touch( off, { &p } );
-	EXPECT_TRUE( b.said( {} ) );
+	EXPECT_TRUE( b.fired( {} ) );
 })
 
-// a filter by name, by class, by its members (all, or any), negated; TestActivator
+// filters by name, class, all or any members, negated; TestActivator
 TEST(Volume_AFilterPassesByNameClassAndMembers, {
 	Bench b( 0x50A00006 );
 	auto& named = b.make( "named", R"({ "io": { "name": "named" }, "filter": { "names": [ "barney" ] } })", { "FilterBehavior" } );
@@ -242,10 +243,10 @@ TEST(Volume_AFilterPassesByNameClassAndMembers, {
 	EXPECT_TRUE( ext::FilterBehavior::passes( either, alyx ) && !ext::FilterBehavior::passes( either, crate ) );
 	EXPECT_TRUE( !ext::FilterBehavior::passes( not_, barney ) && ext::FilterBehavior::passes( not_, crate ) );
 	b.send( not_, "TestActivator", {}, crate.getUid() ); b.send( not_, "TestActivator", {}, barney.getUid() );
-	EXPECT_TRUE( b.said( { "OnPass", "OnFail" } ) );
+	EXPECT_TRUE( b.fired( { "OnPass", "OnFail" } ) );
 })
 
-// health taken and given (up to its most), its outputs; dead once, after which nothing is taken; none to begin with: it cannot be hurt; kept in its record
+// health taken and given up to max, with outputs; dies once, then takes nothing; none initially cannot be hurt; restored from a record
 TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	Bench b( 0x50A00007 );
 	const auto description = FMT_FORMAT( R"({{ "io": {{ "name": "h", "links": [ {} ] }}, "health": {{ "health": 10 }} }})", linked( { "OnDamaged", "OnHealthChanged", "OnDeath" } ) );
@@ -255,9 +256,9 @@ TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	EXPECT_TRUE( uf::damage::apply( h, 4.0f ) );
 	uf::io::tick( *b.state );
 	EXPECT_FLOAT_EQ( m.health, 6.0f );
-	EXPECT_TRUE( b.said( { "OnDamaged", "OnHealthChanged" } ) );
+	EXPECT_TRUE( b.fired( { "OnDamaged", "OnHealthChanged" } ) );
 	EXPECT_TRUE( uf::damage::apply( h, -10.0f ) );
-	EXPECT_FLOAT_EQ( m.health, 10.0f ); // (up to its most)
+	EXPECT_FLOAT_EQ( m.health, 10.0f ); // capped at max
 	b.send( h, "RemoveHealth", uf::io::Parameter::of( 3.0f ) );
 	EXPECT_FLOAT_EQ( m.health, 7.0f );
 	b.send( h, "AddHealth", uf::io::Parameter::of( 1.0f ) );
@@ -266,8 +267,8 @@ TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	EXPECT_TRUE( uf::damage::apply( h, 20.0f ) );
 	uf::io::tick( *b.state );
 	EXPECT_FLOAT_EQ( m.health, 0.0f );
-	EXPECT_TRUE( b.said( { "OnDamaged", "OnHealthChanged", "OnDeath" } ) );
-	EXPECT_FALSE( uf::damage::apply( h, 1.0f ) ); // (dead)
+	EXPECT_TRUE( b.fired( { "OnDamaged", "OnHealthChanged", "OnDeath" } ) );
+	EXPECT_FALSE( uf::damage::apply( h, 1.0f ) ); // dead
 	EXPECT_FALSE( uf::damage::apply( h, -5.0f ) );
 	b.send( h, "SetHealth", uf::io::Parameter::of( 5.0f ) );
 	EXPECT_FLOAT_EQ( m.health, 0.0f );
@@ -283,7 +284,7 @@ TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	EXPECT_FLOAT_EQ( later.getComponent<ext::HealthBehavior::Metadata>().health, 2.0f );
 })
 
-// a hurt trigger takes half a second of its damage as one comes in and each half second after; one that leaves before it was hurt is hurt as it goes
+// a hurt trigger applies half a second of damage on arrival and every half second after; one leaving before its first hit is hurt on the way out
 TEST(Volume_AHurtTriggerTakesHalfItsDamageEachHalfSecond, {
 	Bench b( 0x50A00008 );
 	auto& t = b.make( "t", trigger( "t", R"("who": 9)", R"(, "hurt": { "damage": 10 })" ), { "TriggerBehavior", "HurtBehavior" } );
@@ -298,40 +299,40 @@ TEST(Volume_AHurtTriggerTakesHalfItsDamageEachHalfSecond, {
 	b.run( 0.3 ); b.touch( t, { &p } ); ext::HurtBehavior::during( t ); uf::io::tick( *b.state );
 	EXPECT_FLOAT_EQ( health, 90.0f );
 	b.touch( t, {} );
-	EXPECT_FLOAT_EQ( health, 90.0f ); // (it was hurt the last time: not as it goes)
-	b.touch( t, {}, { &box } ); // (in and out between two looks)
+	EXPECT_FLOAT_EQ( health, 90.0f ); // hurt last time: not again on the way out
+	b.touch( t, {}, { &box } ); // in and out between two updates
 	EXPECT_FLOAT_EQ( box.getComponent<ext::HealthBehavior::Metadata>().health, 15.0f );
 	EXPECT_EQ( b.count( "OnHurt" ), (size_t) 1 );
-	b.send( t, "SetDamage", uf::io::Parameter::of( -4.0f ) ); // (it heals)
+	b.send( t, "SetDamage", uf::io::Parameter::of( -4.0f ) ); // heals
 	b.run( 1.0 ); b.touch( t, { &p } ); ext::HurtBehavior::during( t );
 	EXPECT_FLOAT_EQ( health, 92.0f );
 })
 
-// a push raises what is in it to its speed along its way; gravity times its scale as one comes in, back as it leaves (kept: the world's times it, still)
+// a push raises speed along its direction; gravity scales on arrival and restores on departure, or with keep stays the world's times scale
 TEST(Volume_PushAndGravity, {
 	const auto close = []( const pod::Vector3f& a, const pod::Vector3f& b ) { return uf::vector::norm( a - b ) < 1.0e-5f; };
 	EXPECT_TRUE( close( ext::PushBehavior::pushed( { 0, 0, 0 }, { 1, 0, 0 }, 2.0f ), { 2, 0, 0 } ) );
-	EXPECT_TRUE( close( ext::PushBehavior::pushed( { 3, 0, 0 }, { 1, 0, 0 }, 2.0f ), { 3, 0, 0 } ) ); // (faster already)
+	EXPECT_TRUE( close( ext::PushBehavior::pushed( { 3, 0, 0 }, { 1, 0, 0 }, 2.0f ), { 3, 0, 0 } ) ); // already faster
 	EXPECT_TRUE( close( ext::PushBehavior::pushed( { -1, 1, 0 }, { 1, 0, 0 }, 2.0f ), { 2, 1, 0 } ) );
 	Bench b( 0x50A00009 );
 	auto world = std::make_unique<pod::World>();
 	world->gravity = { 0, -10, 0 };
 	auto& weightless = b.make( "weightless", trigger( "weightless", R"("who": 9)", R"(, "gravity": { "scale": 0 })" ), { "TriggerBehavior", "GravityBehavior" } );
-	auto& kept = b.make( "kept", trigger( "kept", R"("who": 9)", R"(, "gravity": { "scale": 0.5, "keep": true })" ), { "TriggerBehavior", "GravityBehavior" } );
+	auto& keeping = b.make( "kept", trigger( "kept", R"("who": 9)", R"(, "gravity": { "scale": 0.5, "keep": true })" ), { "TriggerBehavior", "GravityBehavior" } );
 	auto& box = b.body( "box", DYNAMIC, 10.0f );
 	auto& body = box.getComponent<pod::PhysicsBody>();
 	body.world = world.get();
-	body.gravity = { 0, -4, 0 }; // (its own)
+	body.gravity = { 0, -4, 0 }; // its own
 	b.touch( weightless, { &box } );
 	EXPECT_TRUE( close( uf::physics::getGravity( body ), { 0, 0, 0 } ) );
 	b.touch( weightless, {} );
 	EXPECT_TRUE( close( uf::physics::getGravity( body ), { 0, -4, 0 } ) );
-	b.touch( kept, { &box } ); b.touch( kept, {} );
-	EXPECT_TRUE( close( uf::physics::getGravity( body ), { 0, -5, 0 } ) ); // (the world's times a half, kept)
+	b.touch( keeping, { &box } ); b.touch( keeping, {} );
+	EXPECT_TRUE( close( uf::physics::getGravity( body ), { 0, -5, 0 } ) ); // half the world's, kept after leaving
 	body.world = nullptr;
 })
 
-// a teleport moves what comes in to its destination, facing as it does; with a landmark, kept where it was from it; Dark's moves what its links point at to itself
+// a teleport moves arrivals to its destination, facing its way; with a landmark, keeping their offset from it; Dark's moves its links' targets to itself
 TEST(Volume_ATeleportMovesToItsDestination, {
 	Bench b( 0x50A0000A );
 	auto& dest = b.make( "dest", R"({ "io": { "name": "dest" } })", {} );
@@ -350,7 +351,7 @@ TEST(Volume_ATeleportMovesToItsDestination, {
 	crate.getComponent<pod::Transform<>>().position = { 2, 3, 0 };
 	b.touch( landed, { &crate } );
 	EXPECT_NEAR( uf::vector::norm( crate.getComponent<pod::Transform<>>().position - pod::Vector3f{ 6, 3, 0 } ), 0.0f, 1.0e-5f );
-	EXPECT_NEAR( crate.getComponent<pod::Transform<>>().orientation.w, 1.0f, 1.0e-6f ); // (its own facing)
+	EXPECT_NEAR( crate.getComponent<pod::Transform<>>().orientation.w, 1.0f, 1.0e-6f ); // its own facing
 	auto& trap = b.make( "trap", R"({ "io": { "name": "trap", "signals": [ "SwitchLink" ], "links": [ { "relation": "SwitchLink", "target": "monster" } ] }, "teleport": { "who": "linked" } })", { "TeleportBehavior" } );
 	trap.getComponent<pod::Transform<>>().position = { -3, 1, 2 };
 	auto& monster = b.make( "monster", R"({ "io": { "name": "monster" } })", {} );
@@ -358,7 +359,7 @@ TEST(Volume_ATeleportMovesToItsDestination, {
 	EXPECT_NEAR( uf::vector::norm( monster.getComponent<pod::Transform<>>().position - pod::Vector3f{ -3, 1, 2 } ), 0.0f, 1.0e-5f );
 })
 
-// what a remove takes out: only what has mass where it says so, never the player unless it says so
+// a remove takes only bodies with mass when dynamic, never the player unless player is set
 TEST(Volume_ARemoveTakesOutWhatMovesNotThePlayer, {
 	Bench b( 0x50A0000B );
 	auto& moving = b.make( "moving", R"({ "remove": {} })", { "RemoveBehavior" } );

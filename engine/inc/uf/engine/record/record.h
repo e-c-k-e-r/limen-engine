@@ -1,6 +1,6 @@
 #pragma once
 
-// what of an entity is not as its map made it, for a region that lets go of it
+// what of an entity differs from its map, for a region that unloads it
 
 #include <uf/config.h>
 #include <uf/utils/math/vector.h>

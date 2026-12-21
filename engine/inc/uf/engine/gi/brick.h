@@ -45,7 +45,7 @@ namespace uf {
 
 		class UF_API BrickGrid {
 		public:
-			// what owns a brick, by the centre of it (0 for all when it is not set)
+			// a brick's owner by its centre, 0 for all when unset
 			std::function<uint32_t( const pod::Vector3f& )> owner;
 
 			BrickGrid( float voxelSize = 0.25f, uint32_t band = 3 );
@@ -59,7 +59,7 @@ namespace uf {
 			void merge( const BrickGrid& other );
 			// the voxel the point is in: NULL when the brick is not there or nothing was near the voxel
 			const Voxel* voxelAt( const pod::Vector3f& point ) const;
-			// the distance (in metres, within the band) of the voxel the point is in: false when there is none
+			// distance of the voxel holding the point, metres within the band; false when there is none
 			bool distance( const pod::Vector3f& point, float& distance ) const;
 
 			float voxelSize() const { return this->m_voxelSize; }
@@ -78,7 +78,7 @@ namespace uf {
 			uf::stl::unordered_map<uint64_t, uint32_t> m_index;
 		};
 
-		// what streams in and out together: a slice of the map's partition (auxID) as its own grid
+		// a slice of the map's partition by auxID, its own grid: what streams in and out together
 		// evicting it takes only its own surfaces, the grid the shaders read is the merge of the slices
 		struct UF_API StaticSlice {
 			BrickGrid grid;
@@ -91,7 +91,7 @@ namespace uf {
 			std::mutex mutex;
 			uf::stl::string name;
 			uf::stl::unordered_map<uf::stl::string, StaticSlice> slices; // by the node, then the slice
-			// cell of the eye the slices were made for, in steps of half the reach
+			// cell of the eye the slices were built for, in steps of half the reach
 			pod::Vector3i center = {};
 			bool centered = false;
 			bool more = false;

@@ -37,6 +37,9 @@ namespace uf {
 			// what loads it: its description layers (a graph's: uf::graph::ImportContext::layers), its files' folder, the URI its parent named it by
 			uf::stl::vector<std::shared_ptr<const uf::description::Description>> layers;
 			uf::stl::string root, parentUri;
+			// what the loader built off the scene for its object, handed to the main thread and taken on asset:Load,
+			// e.g. a model's uf::graph::Staged instance; null when the result belongs to the map or is the object's component
+			std::shared_ptr<void> product;
 
 			pod::Resolvable<uf::Entity> object;
 		};

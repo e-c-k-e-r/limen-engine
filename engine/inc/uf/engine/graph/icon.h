@@ -8,15 +8,15 @@
 
 namespace uf {
 	namespace graph {
-		// a model's picture, drawn on the CPU from its own triangles and textures (loaded into a storage of its own: not the scene's, nothing on the
-		// GPU), lit from above the eye and seen from the front, a side and a little above, framed to fill `size` square pixels; transparent around it
+		// a model drawn on the CPU into `size` square pixels, transparent around it; loaded into its own resources, nothing on the GPU
+		// seen from the front, a side and a little above, lit from above the eye
 		bool UF_API picture( const uf::stl::string& model, uf::Image& out, uint32_t size = 128 );
-		// its icon in the cache (data/cache/icons), made on the async thread when it is asked for (two at a time: ask again): the file once it is
-		// there, "" until then; `failed` when it could not be made (no triangles, or no such model)
+		// cached under data/cache/icons, drawn on the async thread two at a time; "" until the file exists, ask again
+		// `failed`: no triangles or no such model
 		uf::stl::string UF_API icon( const uf::stl::string& model, uint32_t size = 128, bool* failed = NULL );
 
 		namespace pictures {
-			// a triangle to draw: its corners (where, uv, normal), its image (NULL: its colour) and colour, cut where the image is clear (a cutout)
+			// image NULL draws its colour; cutout discards where the image is clear
 			struct Triangle {
 				pod::Vector3f position[3] = {};
 				pod::Vector2f uv[3] = {};
@@ -25,7 +25,7 @@ namespace uf {
 				pod::Vector4f color = { 1, 1, 1, 1 };
 				bool cutout = false;
 			};
-			// drawn seen from `toEye` (the way to the eye, from the model), orthographic, framed to fill `size`, depth tested, drawn twice as fine and halved
+			// orthographic along `toEye`, model to eye, framed to fill `size`; depth tested, drawn at twice the size and halved
 			uf::Image UF_API draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye );
 		}
 	}

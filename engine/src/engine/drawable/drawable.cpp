@@ -44,7 +44,7 @@ bool pod::Drawable::Overrides::loadsModel( uf::Entity& entity ) {
 namespace {
 	static uf::StaticInitialization drawnProperties( []{
 		uf::property::Binding binding{ &pod::Drawable::Overrides::properties(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
-		binding.recorded = false; // (what it was made with, not what a record keeps)
+		binding.recorded = false; // build-time state, not recorded
 		uf::property::bind( binding );
 		// (not on one that loads a model of its own: the names are that model's draw defaults there)
 		uf::property::Binding defaults{ &pod::Drawable::Overrides::ofDefaults(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() && !pod::Drawable::Overrides::loadsModel( entity ) ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
@@ -103,7 +103,7 @@ void uf::drawable::tick( const pod::AmbientProbes* probes ) {
 	auto& items = list.items;
 	std::erase_if( items, []( const auto& item ) { return !item.entity || !item.object; } ); // (gone)
 	const size_t count = items.size();
-	// the matrix is only made when the flattened transform changed
+	// the matrix is only rebuilt when the flattened transform changed
 	auto tick = [&]( size_t i ) {
 		auto& item = items[i];
 		uf::Entity* entity = item.entity;

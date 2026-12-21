@@ -1,4 +1,4 @@
-// what an export says of its graph: one struct, a folder's graph.json as its JSON and a pack's entry as its bytes (both of its properties' tables)
+// an export's graph.json: JSON in a folder, bytes in a pack, both through its property tables
 #include <uf/engine/graph/manifest.h>
 #include <uf/engine/asset/pack.h>
 #include <uf/utils/singletons/pre_main.h>
@@ -7,7 +7,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 8; // (others are refused; 8: its properties packed without their defaults)
+	constexpr uint16_t VERSION = 8; // others are refused; 8: properties packed without their defaults
 }
 
 const uf::property::Table& uf::graph::Manifest::Range::properties() {
@@ -335,51 +335,51 @@ const uf::property::Table& uf::graph::Manifest::properties() {
 namespace {
 	const ext::json::Value& none() { static const ext::json::Value value; return value; }
 	const ext::json::Value& at( const ext::json::Value& json, const char* key ) { return ext::json::isObject( json ) && json.contains( key ) ? json[key] : ::none(); }
-	// what says nothing: null, "", false, [] or {} of nothing (what each of the manifest's is as made)
-	bool unsaid( const ext::json::Value& v ) {
+	// null, "", false, [] or an object of blanks: a default-constructed manifest field
+	bool blank( const ext::json::Value& v ) {
 		if ( v.is_null() ) return true;
 		if ( v.is_string() ) return v.as<uf::stl::string>( "" ).empty();
 		if ( v.is_boolean() ) return !v.as<bool>( false );
 		if ( v.is_array() ) return v.empty();
 		if ( !v.is_object() ) return false;
 		bool any = false;
-		ext::json::forEach( v, [&]( const ext::json::Value& member, bool& stop ) { stop = any = !::unsaid( member ); } );
+		ext::json::forEach( v, [&]( const ext::json::Value& member, bool& stop ) { stop = any = !::blank( member ); } );
 		return !any;
 	}
-	// what says nothing taken out of an object, its members' too (an array's places kept)
+	// drops blank members recursively; array elements stay in place
 	void lean( ext::json::Value& json ) {
 		if ( json.is_array() ) { ext::json::forEach( json, []( ext::json::Value& element ) { ::lean( element ); } ); return; }
 		if ( !json.is_object() ) return;
 		uf::stl::vector<uf::stl::string> left;
 		ext::json::forEach( json, [&]( const uf::stl::string& key, ext::json::Value& member ) {
 			::lean( member );
-			if ( ::unsaid( member ) ) left.emplace_back( key );
+			if ( ::blank( member ) ) left.emplace_back( key );
 		});
 		for ( const auto& key : left ) ( (ext::json::base_value&) json ).erase( key );
 	}
-	// what `said` says is all in `written` (its descriptions aside: read as they are): nothing of it is lost in its bytes
-	bool kept( const ext::json::Value& written, const ext::json::Value& said ) {
-		if ( ::unsaid( said ) ) return true;
-		if ( said.is_object() ) {
+	// everything in original survives in written, descriptions aside: nothing is lost by packing it as bytes
+	bool covers( const ext::json::Value& written, const ext::json::Value& original ) {
+		if ( ::blank( original ) ) return true;
+		if ( original.is_object() ) {
 			if ( !written.is_object() ) return false;
 			bool all = true;
-			ext::json::forEach( said, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) {
+			ext::json::forEach( original, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) {
 				if ( key == "imported" || key == "description" ) return;
-				stop = !( all = ::kept( ::at( written, key.c_str() ), member ) );
+				stop = !( all = ::covers( ::at( written, key.c_str() ), member ) );
 			});
 			return all;
 		}
-		if ( said.is_array() ) {
-			if ( !written.is_array() || written.size() != said.size() ) return false;
-			for ( size_t i = 0; i < said.size(); ++i ) if ( !::kept( written[i], said[i] ) ) return false;
+		if ( original.is_array() ) {
+			if ( !written.is_array() || written.size() != original.size() ) return false;
+			for ( size_t i = 0; i < original.size(); ++i ) if ( !::covers( written[i], original[i] ) ) return false;
 			return true;
 		}
-		if ( said.is_number() && written.is_number() && ( said.is_number_float() || written.is_number_float() ) ) return (float) said.as<double>( 0 ) == (float) written.as<double>( 0 ); // (a float's)
-		return (const ext::json::base_value&) said == (const ext::json::base_value&) written;
+		if ( original.is_number() && written.is_number() && ( original.is_number_float() || written.is_number_float() ) ) return (float) original.as<double>( 0 ) == (float) written.as<double>( 0 ); // compared as floats
+		return (const ext::json::base_value&) original == (const ext::json::base_value&) written;
 	}
 
 	using Described = std::shared_ptr<const uf::description::Description>;
-	// its bytes, read from wherever they are (paths as they are: none from its file's folder)
+	// a description's bytes without its source folder; paths stay as written
 	void put( uf::stl::writer& w, const Described& description ) {
 		if ( !description ) { w.varint( 0 ); return; }
 		uf::stl::vector<uint8_t> bytes;
@@ -418,13 +418,13 @@ bool uf::graph::Manifest::fromJson( const ext::json::Value& json, const uf::stl:
 	*this = {};
 	if ( !ext::json::isObject( json ) ) return false;
 	uf::property::load( properties(), this, json );
-	// (what nothing claims kept for its scripts, as its bytes keep it)
-	const auto described = [&]( const ext::json::Value& said ) -> ::Described {
-		return ext::json::isObject( said ) ? std::make_shared<const uf::description::Description>( uf::description::fromJson( said, "", folder, NULL, true ) ) : nullptr;
+	// unclaimed keys are kept for scripts, as the bytes keep them
+	const auto described = [&]( const ext::json::Value& value ) -> ::Described {
+		return ext::json::isObject( value ) ? std::make_shared<const uf::description::Description>( uf::description::fromJson( value, "", folder, NULL, true ) ) : nullptr;
 	};
 	imported = described( ::at( json, "imported" ) );
-	const auto& said = ::at( json, "nodes" );
-	for ( size_t i = 0; i < nodes.size() && ext::json::isArray( said ) && i < said.size(); ++i ) nodes[i].description = described( ::at( said[i], "description" ) );
+	const auto& entries = ::at( json, "nodes" );
+	for ( size_t i = 0; i < nodes.size() && ext::json::isArray( entries ) && i < entries.size(); ++i ) nodes[i].description = described( ::at( entries[i], "description" ) );
 	root.description = described( ::at( ::at( json, "root" ), "description" ) );
 	return true;
 }
@@ -434,7 +434,7 @@ uf::stl::vector<uint8_t> uf::graph::Manifest::toBytes() const {
 	w.u16( ::VERSION );
 	w.u16( 0 );
 	uf::property::packAll( properties(), this, w );
-	// its descriptions after: the import's, each node's, the root's (none: 0)
+	// descriptions after: the import's, each node's, the root's; 0 for none
 	::put( w, imported );
 	w.varint( nodes.size() );
 	for ( const auto& node : nodes ) ::put( w, node.description );
@@ -465,8 +465,7 @@ bool uf::graph::readManifest( const uf::stl::string& filename, Manifest& manifes
 	uf::Serializer serializer;
 	if ( !serializer.readFromFile( filename ) ) return false;
 	const ext::json::Value& json = serializer;
-	// one written before its nodes were their descriptions (its `metadata`): not read (half of what it is would be lost: what its importer said of it,
-	// that a map is not baked)
+	// refused: written before nodes were descriptions; reading it would lose its import description and unbaked state
 	const auto& nodes = ::at( json, "nodes" );
 	const auto has = []( const ext::json::Value& v, const char* key ) { return ext::json::isObject( v ) && v.contains( key ); };
 	if ( has( json, "metadata" ) || ( ext::json::isArray( nodes ) && nodes.size() > 0 && has( nodes[0], "transform" ) ) ) {
@@ -478,13 +477,13 @@ bool uf::graph::readManifest( const uf::stl::string& filename, Manifest& manifes
 	return manifest.fromJson( json, folder );
 }
 
-// a pack's graph.json: its bytes, made of its JSON where nothing it says has no place in them (else kept as its JSON); read back as JSON
+// a pack's graph.json as bytes when they lose nothing of its JSON, else kept as JSON; read back as JSON
 static uf::StaticInitialization graphManifestConverter( []{
 	uf::pack::Converter converter;
 	converter.pack = []( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string&, uf::stl::vector<uint8_t>& bytes ) {
 		if ( uf::io::filename( path ) != "graph.json" ) return false;
 		uf::graph::Manifest manifest;
-		if ( !manifest.fromJson( json ) || !::kept( manifest.toJson(), json ) ) return false;
+		if ( !manifest.fromJson( json ) || !::covers( manifest.toJson(), json ) ) return false;
 		bytes = manifest.toBytes();
 		return true;
 	};

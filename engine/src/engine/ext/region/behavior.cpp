@@ -33,7 +33,7 @@ namespace {
 		return grid;
 	}
 
-	// What a chunk is made of: an entity that is a child of the region, which says it is there at once
+	// a chunk is a child entity of the region, reported loaded at once
 	struct ChunkProvider : uf::region::Provider {
 		uf::Object& self;
 		ext::RegionBehavior::Metadata& metadata;
@@ -69,8 +69,8 @@ namespace {
 		pod::Vector3i grid( uf::region::Id id ) const { return gridOf( metadata ).cell( metadata.map.at( id ).key ); }
 	};
 
-	// one look: wanted cells are loaded, chunks that are there and not wanted let go
-	// a chunk freed without the region (its entity is gone) is forgotten and remade when wanted
+	// one look: loads wanted cells, releases unwanted chunks
+	// a chunk whose entity was freed elsewhere is forgotten and recreated when wanted
 	void update( uf::Object& self ) {
 		auto& metadata = this->getComponent<ext::RegionBehavior::Metadata>();
 
@@ -94,7 +94,6 @@ namespace {
 		metadata.last.controllerCell = grid.cellOf( viewpoint.position );
 		metadata.last.checkTime = uf::time::current + ( plan.more ? 0.0f : metadata.settings.cooldown );
 	}
-	// every chunk let go
 	void unloadAll( uf::Object& self, ext::RegionBehavior::Metadata& metadata ) {
 		ChunkProvider provider( self, metadata );
 		uf::stl::vector<uf::region::Id> ids; // unload erases from the map
@@ -152,7 +151,7 @@ const uf::property::Table& ext::RegionBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what a change of one of its properties makes again: its chunks on another grid, and a look
+	// a grid change rebuilds its chunks; any change looks again
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::RegionBehavior::Metadata>();
 		if ( property.changes & ext::RegionBehavior::GRID ) {

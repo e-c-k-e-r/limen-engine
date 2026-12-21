@@ -1,4 +1,4 @@
-// the glTF loader and a VRM model's spring bones (`test Vrm`)
+// the gltf loader and vrm spring bones: `test Gltf`, `test Vrm`
 #include <uf/engine/description/description.h>
 #include <uf/config.h>
 #if UF_USE_GLTF
@@ -8,7 +8,7 @@
 #include <fstream>
 
 namespace {
-	// an instance of what an import read, on a root, by hand: its model, where it was put, what it is said to be (as the loader's root has them)
+	// instances an import on a root by hand, as the loader does: model, holder, description layers
 	void instance( uf::graph::ImportContext& import, uf::Object& root ) {
 		auto& origin = root.getComponent<uf::description::Origin>();
 		for ( const auto& layer : import.layers ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
@@ -20,15 +20,15 @@ namespace {
 	struct Vrm {
 		uf::stl::string path;
 		uf::graph::ImportContext import;
-		uf::Object root; // (its rig: its root's Animator's, as process gives it)
+		uf::Object root; // holds the animator and rig
 		Vrm( const char* extensions, int hairs = 2 ) {
 			path = FMT_FORMAT( "/tmp/uf_vrm_test_{}.gltf", (int) ( (size_t) this & 0xFFFFFF ) );
 			uf::stl::string nodes = R"({"name":"head","children":[1]})";
 			for ( int i = 1; i <= hairs; ++i ) nodes += FMT_FORMAT( R"(,{{"name":"hair{}","translation":[0.0,-0.1,0.0]{}}})", i, i < hairs ? FMT_FORMAT( R"(,"children":[{}])", i + 1 ) : uf::stl::string( "" ) );
 			std::ofstream( path.c_str() ) << FMT_FORMAT( R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{}],"extensionsUsed":["VRM"],"extensions":{}}})", nodes, extensions );
-			ext::json::Value said;
-			said["graph"]["exporter"]["enabled"] = false;
-			import.layers = { uf::description::fromKeys( said ) };
+			ext::json::Value keys;
+			keys["graph"]["exporter"]["enabled"] = false;
+			import.layers = { uf::description::fromKeys( keys ) };
 			ext::gltf::load( import, path );
 			::instance( import, root );
 			uf::animator::build( root );
@@ -101,20 +101,20 @@ TEST(Vrm_AModelsSpringBonesRunOnItsNodesAndHangFromTheirHead, {
 	EXPECT_TRUE( rig.groups.size() == 1 && rig.groups[0].bones.size() == 2 );
 })
 namespace {
-	// a model of one node, with the materials that are given (glTF's JSON of them)
+	// a one-node model with the given gltf materials json
 	struct Materials {
 		uf::stl::string path;
-		uf::graph::ImportContext graph;
+		uf::graph::ImportContext import;
 		Materials( const char* materials ) {
 			path = FMT_FORMAT( "/tmp/uf_material_test_{}.gltf", (int) ( (size_t) this & 0xFFFFFF ) );
 			std::ofstream( path.c_str() ) << FMT_FORMAT( R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"name":"node"}}],"materials":{}}})", materials );
-			ext::json::Value said;
-			said["graph"]["exporter"]["enabled"] = false;
-			graph.layers = { uf::description::fromKeys( said ) };
-			ext::gltf::load( graph, path );
+			ext::json::Value keys;
+			keys["graph"]["exporter"]["enabled"] = false;
+			import.layers = { uf::description::fromKeys( keys ) };
+			ext::gltf::load( import, path );
 		}
 		~Materials() { std::remove( path.c_str() ); }
-		pod::Material& operator[]( size_t i ) { return uf::graph::ofHolder<uf::graph::Resources>( graph ).materials[graph.model->materials[i]]; }
+		pod::Material& operator[]( size_t i ) { return uf::graph::ofHolder<uf::graph::Resources>( import ).materials[import.model->materials[i]]; }
 	};
 }
 
@@ -126,9 +126,9 @@ TEST(Gltf_AMaterialHasWhatGoesThroughItAndWhatBendsItFromItsExtensions, {
 		{"name":"mapped","extensions":{"KHR_materials_transmission":{"transmissionFactor":1.0,"transmissionTexture":{"index":0}}}},
 		{"name":"tinted","emissiveFactor":[1.0,0.5,0.25],"extensions":{"KHR_materials_volume":{"thicknessFactor":0.5,"attenuationDistance":2.0,"attenuationColor":[0.5,0.25,1.0]},"KHR_materials_emissive_strength":{"emissiveStrength":10.0}}},
 		{"name":"clear","extensions":{"KHR_materials_volume":{"thicknessFactor":0.5}}}])" );
-	EXPECT_TRUE( model.graph.model->materials.size() == 5 );
-	if ( model.graph.model->materials.size() != 5 ) return;
-	// absorption per metre is ln(left) over distance: a half in two metres is ln(2) / 2, none without a distance or colour taken
+	EXPECT_TRUE( model.import.model->materials.size() == 5 );
+	if ( model.import.model->materials.size() != 5 ) return;
+	// absorption per metre is -ln of the colour over the distance: half left at 2 m is ln 2 / 2; none without both
 	EXPECT_NEAR( model[3].factorAbsorption.x, std::log( 2.0f ) / 2.0f, 1.0e-5f );
 	EXPECT_NEAR( model[3].factorAbsorption.y, std::log( 4.0f ) / 2.0f, 1.0e-5f );
 	EXPECT_NEAR( model[3].factorAbsorption.z, 0.0f, 1.0e-5f );
@@ -150,50 +150,89 @@ TEST(Gltf_AMaterialHasWhatGoesThroughItAndWhatBendsItFromItsExtensions, {
 	EXPECT_TRUE( model[2].indexTransmission == 0 );
 })
 
-// a node's extras (Blender's custom properties) are its description (its metadata), a material's are said of it as a delta; what places the model says of
-// them by their index is put over them as it is processed (`test Gltf`)
-TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidById, {
-	uf::graph::ImportContext graph;
-	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_extras_test_{}.gltf", (int) ( (size_t) &graph & 0xFFFFFF ) );
+// node extras are its description, material extras a delta; the description's deltas by id override them
+TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderTheDescriptionsById, {
+	uf::graph::ImportContext import;
+	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_extras_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
 		"nodes":[{"name":"crate","extras":{"physics":{"type":"obb","mass":10,"extent":[0.4,0.4,0.4]},"holdable":true}},{"name":"plain","extras":{"id":42}}],
 		"materials":[{"name":"lamp","emissiveFactor":[1,1,1],"extras":{"emissive":[14,13,11,1],"fRoughness":0.25,"note":"not a field"}}]})";
-	ext::json::Value said;
-	said["graph"]["exporter"]["enabled"] = false;
-	said["graph"]["nodes"]["n0"]["metadata"]["physics"]["mass"] = 2; // (what places it: by its ID, its place where it says none)
-	said["graph"]["materials"]["0"]["fRoughness"] = 0.75;
-	graph.layers = { uf::description::fromKeys( said ) };
-	ext::gltf::load( graph, path );
+	ext::json::Value keys;
+	keys["graph"]["exporter"]["enabled"] = false;
+	keys["graph"]["nodes"]["n0"]["metadata"]["physics"]["mass"] = 2; // by node id
+	keys["graph"]["materials"]["0"]["fRoughness"] = 0.75;
+	import.layers = { uf::description::fromKeys( keys ) };
+	ext::gltf::load( import, path );
 	std::remove( path.c_str() );
-	EXPECT_TRUE( graph.model->nodes.size() == 2 && graph.model->materials.size() == 1 );
-	if ( graph.model->nodes.size() == 2 && graph.model->materials.size() == 1 ) {
+	EXPECT_TRUE( import.model->nodes.size() == 2 && import.model->materials.size() == 1 );
+	if ( import.model->nodes.size() == 2 && import.model->materials.size() == 1 ) {
 		const auto keysOf = []( const pod::Node& node ) { auto file = node.description ? uf::description::toJson( *node.description ) : ext::json::Value(); return ext::json::isObject( file ) && file.contains( "metadata" ) ? file["metadata"] : ext::json::object(); };
-		EXPECT_EQ( keysOf( graph.model->nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
-		EXPECT_NEAR( keysOf( graph.model->nodes[0] )["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
-		EXPECT_TRUE( keysOf( graph.model->nodes[0] )["holdable"].as<bool>( false ) );
-		EXPECT_FALSE( ext::json::isObject( keysOf( graph.model->nodes[1] )["physics"] ) );
-		// (its ID: its extras' `id`, else its place)
-		EXPECT_EQ( uf::graph::idOf( *graph.model, 0 ), uf::stl::string( "n0" ) );
-		EXPECT_EQ( uf::graph::idOf( *graph.model, 1 ), uf::stl::string( "42" ) );
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-		auto& material = resources.materials[graph.model->materials[0]];
-		EXPECT_NEAR( material.colorEmissive.x, 14.0f, 1.0e-5f ); // (its extras' radiance, over its factor of one)
+		EXPECT_EQ( keysOf( import.model->nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+		EXPECT_NEAR( keysOf( import.model->nodes[0] )["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
+		EXPECT_TRUE( keysOf( import.model->nodes[0] )["holdable"].as<bool>( false ) );
+		EXPECT_FALSE( ext::json::isObject( keysOf( import.model->nodes[1] )["physics"] ) );
+		// id: the extras' `id`, else the node index
+		EXPECT_EQ( uf::graph::idOf( *import.model, 0 ), uf::stl::string( "n0" ) );
+		EXPECT_EQ( uf::graph::idOf( *import.model, 1 ), uf::stl::string( "42" ) );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		auto& material = resources.materials[import.model->materials[0]];
+		EXPECT_NEAR( material.colorEmissive.x, 14.0f, 1.0e-5f ); // extras' radiance overrides the factor
 		EXPECT_NEAR( material.colorEmissive.w, 1.0f, 1.0e-6f );
 		EXPECT_NEAR( material.factorRoughness, 0.25f, 1.0e-6f );
-		// what places it, over them
-		if ( const auto* delta = uf::graph::materialDeltaOf( graph, 0 ) ) uf::graph::applyMaterial( material, *delta, resources );
+		// the description's delta overrides the extras
+		if ( const auto* delta = uf::graph::materialDeltaOf( import, 0 ) ) uf::graph::applyMaterial( material, *delta, resources );
 		EXPECT_NEAR( material.factorRoughness, 0.75f, 1.0e-6f );
 		EXPECT_NEAR( material.colorEmissive.y, 13.0f, 1.0e-5f );
-		uf::Object parent; // (the root of its instance)
-		::instance( graph, parent );
+		uf::Object parent; // the instance root
+		::instance( import, parent );
 		uf::graph::process( parent, 0, parent );
 		EXPECT_TRUE( uf::graph::entityOf( parent, 0 ) != NULL );
-		if ( auto* made = uf::graph::entityOf( parent, 0 ) ) {
-			auto& entity = *made;
+		if ( auto* found = uf::graph::entityOf( parent, 0 ) ) {
+			auto& entity = *found;
 			EXPECT_NEAR( uf::description::jsonOf( entity, "physics.mass" ).as<float>( 0 ), 2.0f, 1.0e-6f );
 			EXPECT_EQ( uf::description::jsonOf( entity, "physics.type" ).as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 		}
 		for ( auto* child : uf::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (uf::Object*) child; }
 	}
+})
+
+// skin joints outside the instanced scene are animator joints, parented as in the file, never entities
+TEST(Gltf_ASkinsJointsOutsideItsSceneAreJointsOfItsAnimatorAndNotEntities, {
+	uf::graph::ImportContext import;
+	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_joints_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
+	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]},{"nodes":[1]}],
+		"nodes":[{"name":"body","skin":0},{"name":"hip","translation":[0.0,1.0,0.0],"children":[2]},{"name":"knee","translation":[0.0,0.5,0.0]},{"name":"elsewhere"}],
+		"skins":[{"name":"legs","joints":[1,2]}]})";
+	ext::json::Value keys;
+	keys["graph"]["exporter"]["enabled"] = false;
+	import.layers = { uf::description::fromKeys( keys ) };
+	ext::gltf::load( import, path );
+	std::remove( path.c_str() );
+	const auto& model = *import.model;
+	EXPECT_TRUE( model.nodes.size() == 4 && model.root.children.size() == 1 );
+	if ( model.nodes.size() != 4 || model.root.children.size() != 1 ) return;
+	EXPECT_EQ( model.root.children[0], 0 );
+	EXPECT_EQ( uf::graph::nameOf( model, 1 ), uf::stl::string( "hip" ) );
+	EXPECT_EQ( uf::graph::nameOf( model, 2 ), uf::stl::string( "knee" ) );
+	EXPECT_EQ( model.nodes[2].parent, 1 );
+	EXPECT_EQ( model.nodes[1].parent, -1 );
+	EXPECT_NEAR( uf::graph::localOf( model, 2 ).position.y, 0.5f, 1.0e-6f );
+	EXPECT_EQ( uf::graph::nameOf( model, 3 ), uf::stl::string( "" ) ); // outside the scene and not a joint: not imported
+	uf::Object root;
+	::instance( import, root );
+	auto* animator = uf::animator::build( root );
+	auto* hip = uf::animator::jointOf( animator, 1 );
+	auto* knee = uf::animator::jointOf( animator, 2 );
+	EXPECT_TRUE( hip != NULL && knee != NULL );
+	if ( !hip || !knee ) return;
+	EXPECT_EQ( knee->name, uf::stl::string( "knee" ) );
+	EXPECT_EQ( knee->parent, animator->jointOf[1] );
+	EXPECT_NEAR( knee->rest.position.y, 0.5f, 1.0e-6f );
+	EXPECT_NEAR( uf::matrix::multiply<float>( uf::animator::world( animator, 2 ), pod::Vector3f{ 0, 0, 0 }, 1.0f ).y, 1.5f, 1.0e-5f );
+	// the scene's node is an entity, the joints are not
+	for ( auto index : model.root.children ) uf::graph::process( root, index, root );
+	EXPECT_TRUE( uf::graph::entityOf( root, 0 ) != NULL );
+	EXPECT_TRUE( uf::graph::entityOf( root, 1 ) == NULL && uf::graph::entityOf( root, 2 ) == NULL && uf::graph::entityOf( root, 3 ) == NULL );
+	for ( auto* child : uf::Entity::container_t( root.getChildren() ) ) { root.removeChild( *child ); delete (uf::Object*) child; }
 })
 #endif

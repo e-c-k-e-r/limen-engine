@@ -5,7 +5,7 @@
 #include <uf/engine/graph/graph.h>
 
 namespace impl {	
-	// a dark engine unit is a foot, the art is made big against that
+	// a dark engine unit is a foot; the art is scaled to that
 	const float darkToMeters = 0.3048f;
 	const float darkGravity = 32.0f * darkToMeters / 100.0f;
 	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
@@ -35,7 +35,7 @@ namespace impl {
 		}
 	}
 
-	// light colour as the game makes it (portal_convert_hsb_to_rgb, SS2 branch)
+	// light colour as the game computes it: portal_convert_hsb_to_rgb, ss2 branch
 	inline pod::Vector3f hsbToRgb( float hue, float saturation ) {
 		const float h = std::clamp( std::floor( ( hue + 1.0f / 48.0f ) * 24.0f ), 0.0f, 24.0f );
 		float r, g, b;

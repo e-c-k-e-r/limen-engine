@@ -30,7 +30,7 @@ namespace {
 		}
 		return m;
 	}
-	// sun cascades: a box about the eye as wide as the reach, snapped to shadow map texels so shadows don't crawl; or, given `world`, each the box that holds it
+	// sun cascades: a box about the eye as wide as the reach, snapped to shadow map texels so shadows don't crawl; or, given `world`, each fitting that box
 	void updateCascades( const uf::stl::vector<float>& cascades, uf::Camera& camera, const pod::Transform<>& lightTransform, size_t resolution, const pod::AABB* world ) {
 		auto& scene = uf::scene::getCurrentScene();
 		const pod::Vector3f eye = uf::transform::flatten( scene.getCamera( scene.getController() ).getTransform() ).position;
@@ -39,7 +39,7 @@ namespace {
 		const pod::Vector3f right = uf::vector::normalize( uf::quaternion::rotate( orientation, pod::Vector3f{ 1, 0, 0 } ) );
 		const pod::Vector3f up = uf::vector::normalize( uf::quaternion::rotate( orientation, pod::Vector3f{ 0, 1, 0 } ) );
 		if ( world ) {
-			// (its corners across, up and along the light: a square as wide as the wider, from in front of the nearest to past the furthest)
+			// its corners in light space: a square as wide as the wider side, from before the nearest to past the furthest
 			pod::Vector3f lo = { INFINITY, INFINITY, INFINITY }, hi = { -INFINITY, -INFINITY, -INFINITY };
 			for ( int i = 0; i < 8; ++i ) {
 				const pod::Vector3f corner = { i & 1 ? world->max.x : world->min.x, i & 2 ? world->max.y : world->min.y, i & 4 ? world->max.z : world->min.z };
@@ -103,19 +103,19 @@ uf::stl::vector<size_t> ext::LightBehavior::chooseRedraws( const uf::stl::vector
 	}
 	return out;
 }
-// a sun that stays, while a bake goes on: the world's box its map is of (the scene's shadow.world); else none (min over max)
+// a static sun during a bake: the box its map covers, the scene's shadow.world; else an empty box, min over max
 pod::AABB ext::LightBehavior::bakesTheWorld( uf::Entity& self ) {
 	constexpr float big = std::numeric_limits<float>::max();
 	pod::AABB none{ .min = { big, big, big }, .max = { -big, -big, -big } };
 	auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
-	if ( metadata.type != 4 ) return none;
+	if ( metadata.type != DIRECTIONAL ) return none;
 	auto& scene = uf::scene::getCurrentScene();
 	if ( !scene.hasComponent<ext::ExtSceneBehavior::Metadata>() ) return none;
 	const auto& world = scene.getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world;
-	if ( !world.covers || world.min.x >= world.max.x ) return none; // (not known yet: no box)
+	if ( !world.covers || world.min.x >= world.max.x ) return none; // not known yet
 	return { world.min, world.max };
 }
-// same arithmetic as updateCascades: each cascade's place in whole texels, and along the light in eighths of its width
+// same arithmetic as updateCascades: each cascade's position in whole texels, and along the light in eighths of its width
 uint64_t ext::LightBehavior::cascadeKey( const uf::stl::vector<float>& cascades, const pod::Quaternion<>& orientation, const pod::Vector3f& eye, size_t resolution, const pod::AABB* world ) {
 	const pod::Vector3f forward = uf::vector::normalize( uf::quaternion::rotate( orientation, pod::Vector3f{ 0, 0, 1 } ) );
 	const pod::Vector3f right = uf::vector::normalize( uf::quaternion::rotate( orientation, pod::Vector3f{ 1, 0, 0 } ) );
@@ -123,7 +123,7 @@ uint64_t ext::LightBehavior::cascadeKey( const uf::stl::vector<float>& cascades,
 	uint64_t key = uf::algo::fnv_constants<uint64_t>::basis;
 	const auto mix = [&]( int64_t value ) { key = uf::algo::fnv1a<uint64_t>( value, key ); };
 	if ( world ) {
-		// (the box, to a centimetre, and which way the light faces it)
+		// the box to a centimetre, and the light's facing
 		for ( const float value : { world->min.x, world->min.y, world->min.z, world->max.x, world->max.y, world->max.z } ) mix( int64_t( std::floor( value * 100.0f ) ) );
 		for ( const float value : { forward.x, forward.y, forward.z, up.x, up.y, up.z } ) mix( int64_t( std::floor( value * 65536.0f ) ) );
 		return key;
@@ -148,12 +148,12 @@ void ext::LightBehavior::updateViews( uf::Entity& self ) {
 	auto& pod = camera.data();
 	pod.views = 6;
 	// a sun
-	if ( metadata.cast && std::abs(metadata.type) == 4 ) {
+	if ( metadata.cast && std::abs(metadata.type) == DIRECTIONAL ) {
 		pod.views = metadata.cascades.size();
 		const pod::AABB world = ext::LightBehavior::bakesTheWorld( self );
 		::updateCascades( metadata.cascades, camera, this->getComponent<pod::Transform<>>(), metadata.map.size.x, world.min.x <= world.max.x ? &world : NULL );
 	// omni light
-	} else if ( metadata.cast && std::abs(metadata.type) == 1 ) {
+	} else if ( metadata.cast && std::abs(metadata.type) == POINT ) {
 		auto transform = camera.getTransform();
 		for ( size_t i = 0; i < 6; ++i ) {
 			transform.orientation = ::rotations[i];
@@ -176,17 +176,17 @@ bool ext::LightBehavior::scheduled( uf::Entity& self ) {
 		due = !metadata.renderer.rendered;
 		metadata.renderer.rendered = true;
 	}
-	if ( due ) ext::LightBehavior::updateViews( self ); // (skipped if we're handling the camera view matrix position ourselves)
+	if ( due ) ext::LightBehavior::updateViews( self ); // skipped if we're handling the camera view matrix position ourselves
 	return due;
 }
 namespace {
-	// its shadow map (the backend's, see uf::renderer::Shadow), when it casts shadows and the renderer draws them (not where its shading traces rays: those are its
-	// shadows): decided at its start and again with another renderer (a swap, a restart with another setting)
+	// its shadow map, see uf::renderer::Shadow, when it casts and the renderer rasterizes shadows; a ray traced renderer has its own
+	// decided at start and again on a renderer swap or restart
 	void shadowMap( uf::Object& self ) {
 		auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
 		auto& transform = this->getComponent<pod::Transform<>>();
 		auto& camera = this->getComponent<uf::Camera>();
-		// (none where the scene casts none: what it says of itself kept)
+		// none while the scene casts none; its own `shadows` is left as set
 		auto& scene = uf::scene::getCurrentScene();
 		metadata.cast = metadata.shadows && !( scene.hasComponent<ext::ExtSceneBehavior::Metadata>() && !scene.getComponent<ext::ExtSceneBehavior::Metadata>().shadow.enabled );
 		if ( !metadata.cast || !uf::renderer::caps().shadows || uf::renderer::traces() ) {
@@ -202,9 +202,8 @@ namespace {
 		
 		if ( std::find( ::roundRobin.lights.begin(), ::roundRobin.lights.end(), this ) == ::roundRobin.lights.end() ) ::roundRobin.lights.emplace_back(this);
 
-		// its shadow map is the backend's (uf::renderer::Shadow, which the scene gives it each frame), drawn from the light's camera: a point's six faces of 90 degrees,
-		// a sun's map for each cascade (their cameras made as the eye moves: updateCascades), a spot's one of its fov
-		const bool directional = metadata.type == 4, point = metadata.type == 1;
+		// drawn from the light's camera: a point's six 90 degree faces, a sun's map per cascade, moved with the eye by updateCascades, a spot's one of its fov
+		const bool directional = metadata.type == ext::LightBehavior::DIRECTIONAL, point = metadata.type == ext::LightBehavior::POINT;
 		size_t views = 1;
 		if ( point ) views = 6;
 		else if ( directional ) views = std::clamp<size_t>( metadata.cascades.size(), 1, uf::camera::maxViews );
@@ -223,7 +222,7 @@ namespace {
 		metadata.map.views = views;
 		metadata.map.size = size;
 	}
-	// what a change of one of its properties makes again
+	// a property change: its reach, its shadow map
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
 		if ( property.changes & ext::LightBehavior::REACH ) { metadata.reached(); ++ext::LightBehavior::revision; }
@@ -241,9 +240,9 @@ void ext::LightBehavior::initialize( uf::Object& self ) {
 	auto& camera = this->getComponent<uf::Camera>();
 	auto& scene = uf::scene::getCurrentScene();
 
-	// a restart: its map went with the renderer's casters, drawn again by the next
+	// a restart drops its map with the renderer; the next one redraws it
 	this->addHook( "renderer:Lost", [&](){ metadata.drawn = {}; metadata.renderer.rendered = false; });
-	this->addHook( "renderer:Gained", [&](){ ::shadowMap( self ); }); // (another one may draw shadows where the last did not, or not)
+	this->addHook( "renderer:Gained", [&](){ ::shadowMap( self ); }); // the new renderer may differ in drawing shadows
 	// one turn of the round robin a frame, bound once for the scene
 	static size_t roundRobinScene = 0;
 	if ( roundRobinScene != scene.getUid() ) {
@@ -256,11 +255,11 @@ void ext::LightBehavior::initialize( uf::Object& self ) {
 	uf::description::load( self, metadata );
 
 	metadata.reached();
-	if ( metadata.type == 1 ) transform.orientation = uf::quaternion::identity(); // (a point light looks every way)
+	if ( metadata.type == POINT ) transform.orientation = uf::quaternion::identity(); // a point light faces every way
 	::shadowMap( self );
 }
 void ext::LightBehavior::tick( uf::Object& self ) {
-	// nothing a frame: its shadow map is drawn when the scene says (ext::LightBehavior::scheduled, and the scene's choice of the ones in range), asleep until woken
+	// no per-frame work: the scene schedules its shadow map, ext::LightBehavior::scheduled; asleep until woken
 	this->sleepAt( uf::scene::SLEEP_LIGHT, this->wakeToken() );
 }
 static uf::StaticInitialization LightBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::LightBehavior::tick, uf::scene::SLEEP_LIGHT ); } );
@@ -274,7 +273,7 @@ void ext::LightBehavior::destroy( uf::Object& self ){
 const uf::property::Table& ext::LightBehavior::Metadata::properties() {
 	using Self = ext::LightBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "light", {
-		UF_PROPERTY( type, "light.type", "type" ).named( { { "point", 1 }, { "spot", 2 }, { "directional", 4 }, { "sun", 4 } } ).effects( MAP ),
+		UF_PROPERTY( type, "light.type", "type" ).named( { { "point", POINT }, { "spot", SPOT }, { "directional", DIRECTIONAL }, { "sun", DIRECTIONAL } } ).effects( MAP ),
 		UF_PROPERTY( color, "light.color", "colour" ),
 		UF_PROPERTY( power, "light.power", "brightness" ).min( 0 ),
 		UF_PROPERTY( level, "light.level", "current power scale; 0 = off, 1 = full" ).min( 0 ).derive(),
@@ -301,8 +300,8 @@ const uf::property::Table& ext::LightBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what an older file says, as the table reads it: a number for a square map; its cone, where it says its fov and not its cone (half of it, and three
-	// quarters of that within). Of what the file says itself: one that says no fov keeps its prefab's cone
+	// older files: a number resolution is a square map; a fov without a cone sets outer to half the fov, inner to 3/4 of outer
+	// a file without a fov keeps its prefab's cone
 	void upgrade( ext::json::Value& json ) {
 		if ( !json.is_object() || !json.contains( "light" ) || !json["light"].is_object() ) return;
 		auto& light = json["light"];
@@ -312,7 +311,7 @@ namespace {
 			light["resolution"].emplace_back( r );
 			light["resolution"].emplace_back( r );
 		}
-		if ( light.contains( "bias" ) && !light["bias"].is_object() ) ( (ext::json::base_value&) light ).erase( "bias" ); // (an importer's number: said nothing of these)
+		if ( light.contains( "bias" ) && !light["bias"].is_object() ) ( (ext::json::base_value&) light ).erase( "bias" ); // an importer's plain number, not the bias block
 		const bool fov = light.contains( "fov" ) && light["fov"].is_number();
 		const bool cone = light.contains( "cone" ) && light["cone"].is_object();
 		if ( fov && ( !cone || !light["cone"].contains( "outer" ) ) ) light["cone"]["outer"] = light["fov"].as<float>( 90.0f ) * 0.5f;
@@ -324,8 +323,8 @@ namespace {
 
 // yikes
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h), as Sol had it (its hooks only here: nothing else hands this type to Lua); Sol named all
-// four behaviors' metadata "Metadata", one global over the other, so there is no global, only the component
+// bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
+// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
 UF_LUA_NATIVE( ext::LightBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::LightBehavior::Metadata)
 namespace {

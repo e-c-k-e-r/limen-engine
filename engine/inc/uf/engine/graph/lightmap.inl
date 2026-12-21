@@ -21,7 +21,7 @@ namespace pod {
 		uf::stl::unordered_set<int32_t> changed;
 		bool presetStyles = false;
 
-		// what the layers take (the bytes of the pixels)
+		// pixel bytes
 		size_t bytes() const {
 			size_t total = 0;
 			for ( auto& pair : atlases ) for ( auto& tile : pair.second ) {

@@ -31,7 +31,7 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 	ext::vulkan::RenderMode::initialize( device );
 
 	// a shadow map draws the graphics that name no render mode
-	// the light said so on its tick, before this is called in the frame it is registered, and a pass recorded for a name no graphic has draws nothing
+	// the light set the target on its tick, before this runs in the frame it registers; a pass for a name no graphic has draws nothing
 	this->setTarget( metadata.type == "depth" ? uf::stl::string("") : this->getName() );
 	uint8_t msaa = ext::vulkan::sampleCount(metadata.samples);
 	if ( metadata.subpasses == 0 ) metadata.subpasses = 1;

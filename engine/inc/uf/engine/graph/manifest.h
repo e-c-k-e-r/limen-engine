@@ -13,12 +13,12 @@
 
 namespace uf {
 	namespace graph {
-		// what an export says of its graph (uf::graph::save): a folder's graph.json (JSON, edited by hand) or a pack's entry (bytes), one struct
-		// (a string's default is "", a list's empty: what its JSON leaves out)
+		// an export's index of its graph, written by uf::graph::save: a folder's hand-editable graph.json or a pack's binary entry
+		// defaults are what the JSON leaves out
 		struct UF_API Manifest {
-			// a part of a file beside it (length 0: all of it)
+			// a span of a sibling file, length 0: all of it
 			struct UF_API Range { uf::stl::string filename; size_t offset = 0, length = 0; static const uf::property::Table& properties(); };
-			// names and their structs' file (materials, textures); a material's path where it is written apart, its surface ("" none), by place
+			// names and the file of their structs; per entry, a separately written material's path and its surface, "" none
 			struct UF_API Table {
 				uf::stl::vector<uf::stl::string> names;
 				uf::stl::string buffer;
@@ -28,9 +28,9 @@ namespace uf {
 			};
 			struct UF_API Sampler { uf::stl::string min, mag, u, v, w; static const uf::property::Table& properties(); };
 			struct UF_API Samplers { uf::stl::vector<uf::stl::string> names; uf::stl::vector<Sampler> descriptors; static const uf::property::Table& properties(); };
-			// a file of its own
+			// a whole file
 			struct UF_API Blob { uf::stl::string buffer; size_t length = 0; static const uf::property::Table& properties(); };
-			// the lightmaps' layers (uf::lightmap::pack): each atlas's tiles, their pixels' lengths in `buffer` in order
+			// lightmap layers from uf::lightmap::pack: each atlas's tiles, pixel lengths in `buffer` order
 			struct UF_API LightLayers {
 				struct UF_API Layer { int32_t id = 0; size_t length = 0; static const uf::property::Table& properties(); };
 				struct UF_API Tile { uint32_t x = 0, y = 0, w = 0, h = 0; size_t base = 0; uf::stl::vector<Layer> layers; static const uf::property::Table& properties(); };
@@ -44,17 +44,17 @@ namespace uf {
 			};
 			struct UF_API Primitive { uf::stl::string name; size_t count = 0, offset = 0, length = 0; static const uf::property::Table& properties(); };
 			struct UF_API Image {
-				struct UF_API Dtex : Range { uf::stl::string format; static const uf::property::Table& properties(); }; // (the Dreamcast's layout of it)
+				struct UF_API Dtex : Range { uf::stl::string format; static const uf::property::Table& properties(); }; // Dreamcast layout
 				uf::stl::string name;
 				int32_t format = 0;
 				uint32_t layers = 1;
-				uf::stl::string key, filename; // key: a material's written apart (filename then its own)
+				uf::stl::string key, filename; // key: a separately written material's, filename then its own
 				size_t offset = 0, length = 0;
 				std::optional<Dtex> dtex;
 				bool cube = false, lightmap = false;
 				static const uf::property::Table& properties();
 			};
-			// a mesh as uf::Mesh has it: its inputs' attributes and its buffers
+			// a mesh as uf::Mesh lays it out: input attributes and buffers
 			struct UF_API Descriptor {
 				struct UF_API Quantization { uf::stl::vector<float> scale, offset; static const uf::property::Table& properties(); };
 				size_t offset = 0, size = 0;
@@ -69,7 +69,7 @@ namespace uf {
 			struct UF_API Attribute { Descriptor descriptor; int32_t buffer = -1; size_t offset = 0, stride = 0, length = 0; static const uf::property::Table& properties(); };
 			struct UF_API Input { size_t count = 0, first = 0, size = 0, offset = 0; uf::stl::vector<Attribute> attributes; static const uf::property::Table& properties(); };
 			struct UF_API Inputs { Input vertex, index, instance, indirect; static const uf::property::Table& properties(); };
-			// a mesh's strips: their index and draw-command inputs and buffers, read over its vertices
+			// strip index and draw-command inputs and buffers, over the mesh's vertices
 			struct UF_API Strip { uf::stl::string topology; Inputs inputs; uf::stl::vector<Range> buffers; static const uf::property::Table& properties(); };
 			struct UF_API Body : Strip { uf::stl::string name; static const uf::property::Table& properties(); };
 			struct UF_API Mesh : Body { std::optional<Body> min; std::optional<Strip> strip; static const uf::property::Table& properties(); };
@@ -90,12 +90,13 @@ namespace uf {
 				uf::stl::string name;
 				uf::stl::vector<int32_t> joints;
 				Matrices inverseBindMatrices;
-				bool posed = false; // (pod::Skin's)
+				bool posed = false; // as pod::Skin
 				static const uf::property::Table& properties();
 			};
-			// a clip its importer plays on one skin (uf::graph::Model::players); `once`: held at its end, else it loops (not `loop`: the JSON form drops a false)
+			// a clip the importer plays on one skin, uf::graph::Model::players; `once` holds at its end, else it loops
+			// `once` rather than `loop` because the JSON form drops a false
 			struct UF_API Player {
-				uf::stl::string name; // (its animation's, as `animations` has it)
+				uf::stl::string name; // key in `animations`
 				int32_t skin = -1;
 				float speed = 1.0f;
 				bool once = false;
@@ -104,11 +105,11 @@ namespace uf {
 			struct UF_API Node {
 				int32_t index = -1, skin = -1, mesh = -1, parent = -1;
 				uf::stl::vector<int32_t> children;
-				std::shared_ptr<const uf::description::Description> description; // (not a property: the manifest reads and writes it)
+				std::shared_ptr<const uf::description::Description> description; // not a property: the manifest reads and writes it
 				static const uf::property::Table& properties();
 			};
 
-			std::shared_ptr<const uf::description::Description> imported; // the import's description (not a property, as a node's)
+			std::shared_ptr<const uf::description::Description> imported; // the import's description, not a property
 			uf::stl::string key;
 			Table materials, textures;
 			Samplers samplers;
@@ -118,22 +119,21 @@ namespace uf {
 			uf::stl::vector<Image> images;
 			uf::stl::vector<Mesh> meshes, colliders;
 			uf::stl::vector<Bvh> bvhs;
-			uf::stl::map<uf::stl::string, Animation> animations; // (by name, without the graph's key)
+			uf::stl::map<uf::stl::string, Animation> animations; // by name without the graph's key
 			uf::stl::vector<Skin> skins;
 			uf::stl::vector<Player> players;
 			uf::stl::vector<Node> nodes;
 			Node root;
 			static const uf::property::Table& properties();
 
-			// as JSON (what is "", empty or not there left out); read back with its descriptions' paths from `root` (false: not an object)
+			// empty values left out; description paths are read relative to `root`; false: not an object
 			ext::json::Value toJson() const;
 			bool fromJson( const ext::json::Value&, const uf::stl::string& root = "" );
-			// as bytes (MAGIC, VERSION, its properties, its descriptions'); false: not one, or of another version (said: export it again)
+			// MAGIC, VERSION, properties, descriptions; false: not a manifest or another version, export it again
 			uf::stl::vector<uint8_t> toBytes() const;
 			bool fromBytes( const uf::stl::vector<uint8_t>& );
 		};
-		// an export's file read, whichever form it is in (a pack's entry: its bytes; else JSON, `root` what its descriptions' paths are from). False: not
-		// there, or `refused` (said: of an older form, export it again)
+		// a pack entry's bytes or a JSON file, description paths relative to `root`; false: missing or `refused`, an older form to export again
 		bool UF_API readManifest( const uf::stl::string& filename, Manifest&, const uf::stl::string& root = "", bool* refused = NULL );
 	}
 }

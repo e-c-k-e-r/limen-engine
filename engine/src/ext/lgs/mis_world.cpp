@@ -126,15 +126,15 @@ namespace impl {
 		return radius < big ? radius : 0.0f; // a portal that the edges did not close
 	}
 
-	void processRooms( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
-		auto& model = uf::graph::ownModel( graph );
+	void processRooms( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& model = uf::graph::ownModel( import );
 		for ( const auto& room : ctx.rooms ) {
 			auto nodeID = model.nodes.size();
 			model.root.children.emplace_back(nodeID);
 			auto& node = model.nodes.emplace_back();
 			ctx.roomNodes[room.roomId] = nodeID;
 
-			uf::graph::builderOf( graph, node ).name( FMT_FORMAT("room_{}", room.roomId) ).position( impl::convertPos_NewDark( room.center ) );
+			uf::graph::builderOf( import, node ).name( FMT_FORMAT("room_{}", room.roomId) ).position( impl::convertPos_NewDark( room.center ) );
 
 			pod::Vector3f localExtents = room.getSize();
 
@@ -147,7 +147,7 @@ namespace impl {
 			{
 				const pod::Vector3f centre = impl::convertPos_NewDark( room.center );
 				const pod::Vector3f half = uf::vector::abs( impl::convertPos_NewDark( localExtents ) );
-				auto& region = graph.regions.emplace_back();
+				auto& region = import.regions.emplace_back();
 				region.id = room.roomId;
 				region.node = (int32_t) nodeID;
 				region.bounded = true;
@@ -161,7 +161,7 @@ namespace impl {
 				}
 			}
 
-			auto& builder = uf::graph::builderOf( graph, node );
+			auto& builder = uf::graph::builderOf( import, node );
 			builder.set( "physics.type", "obb" );
 			builder.set( "physics.category", "trigger" );
 			builder.set( "physics.inertia", false );
@@ -171,18 +171,18 @@ namespace impl {
 		}
 	}
 
-	void parseWorld( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	void parseWorld( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* header = reader.read<impl::WRHeader>();
 		if ( !header ) return;
 
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-		auto& lightLayers = uf::graph::ofHolder<pod::LightLayers>( graph ); // (`layers` is a face's below)
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		auto& lightLayers = uf::graph::ofHolder<pod::LightLayers>( import ); // not `layers`: that is a face's below
 	#if !UF_ENV_DREAMCAST
-		uf::graph::builderOf( graph ).set( "graph.ambient.follow", true );
+		uf::graph::builderOf( import ).set( "graph.ambient.follow", true );
 	#endif
-		auto& model = uf::graph::ownModel( graph );
+		auto& model = uf::graph::ownModel( import );
 		uf::stl::string meshName = "worldspawn";
 		model.meshes.emplace_back(meshName);
 		model.primitives.emplace_back(meshName);
@@ -428,7 +428,7 @@ namespace impl {
 				}
 
 			#if !UF_ENV_DREAMCAST
-				// a polygon's light is its lightmap's average, as a probe half a metre off along its normal, which nearby objects take as ambient (uf::graph::followAmbient)
+				// a polygon's lightmap average as an ambient probe half a metre along its normal, for uf::graph::followAmbient
 				if ( auto it = faceLightmaps.find( faceID ); it != faceLightmaps.end() && !it->second.empty() ) {
 					const auto& pixels = it->second.front().image.pixels;
 					pod::Vector3f sum = { 0, 0, 0 };
@@ -441,7 +441,7 @@ namespace impl {
 						centre = centre / (float) poly.count;
 						const pod::Vector3f normal = uf::vector::normalize( impl::convertPos_NewDark( plane.normal, 1.0f ) );
 						const pod::Vector3f cube[6] = { sum, sum, sum, sum, sum, sum };
-						uf::graph::ofHolder<pod::AmbientProbes>( graph ).add( centre + normal * 0.5f, cube, uf::graph::tokenOf( graph ) );
+						uf::graph::ofHolder<pod::AmbientProbes>( import ).add( centre + normal * 0.5f, cube, uf::graph::tokenOf( import ) );
 					}
 				}
 			#endif
@@ -595,9 +595,9 @@ namespace impl {
 
 		auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
-		uf::graph::builderOf( graph, node ).name( "worldspawn" );
+		uf::graph::builderOf( import, node ).name( "worldspawn" );
 		node.mesh = (int32_t)(model.meshes.size() - 1);
-		uf::graph::describeWorld( graph, node ); // (a body of its mesh that does not move; its regions are its rooms)
+		uf::graph::describeWorld( import, node ); // a static body of its mesh; its regions are the rooms
 		model.root.children.emplace_back(nodeID);
 	}
 }

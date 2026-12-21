@@ -23,7 +23,7 @@ namespace uf {
 			void reset( const uf::stl::vector<const token_t*>& tokens );
 			// puts back the entries that were woken since the last call
 			void drain();
-			// takes off the list, and parks, the entries `asleep( entry )` says have nothing to do
+			// takes off the list and parks the entries for which `asleep( entry )` is true
 			template<typename F> void park( F&& asleep ) {
 				size_t keep = 0;
 				for ( size_t n = 0; n < m_list.size(); ++n ) {

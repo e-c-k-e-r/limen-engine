@@ -15,7 +15,7 @@ void uf::SceneBehavior::initialize( uf::Object& self ) {
 		uf::renderer::states::rebuild = true;
 	});
 	this->addHook( "system:Destroy", [&](pod::payloads::Entity& payload){
-		// the uid says which entity, the pointer may be freed before the queued hook runs
+		// by uid: the pointer may be freed before the queued hook runs
 		if ( payload.uid ) payload.pointer = (uf::Object*) uf::Entity::find( payload.uid );
 		if ( !payload.pointer ) return;
 		payload.pointer->queueDeletion();

@@ -1,7 +1,7 @@
 #pragma once
 
-// an entity's record (bytes: uf/engine/record/record.h): what the map doesn't say, where it is and how it moves, what its scripts and behaviors say
-// `capture` says which of three kinds it is
+// an entity's record as bytes, see uf/engine/record/record.h: what differs from its map, its place and motion, its scripts' and behaviors' state
+// `capture` classifies it as one of three kinds
 
 #include <uf/engine/record/record.h>
 #include <uf/engine/object/object.h>
@@ -15,7 +15,7 @@ namespace uf {
 		struct Capture {
 			Kind kind = Kind::COMPLEX;
 			uf::stl::string why; // what makes it complex
-			uf::stl::vector<uint8_t> bytes; // what is kept, when it is dirty
+			uf::stl::vector<uint8_t> bytes; // the record, when dirty
 		};
 
 		// what a behavior with state hands the pack/unpack hooks: sections by behavior metadata id
@@ -25,8 +25,8 @@ namespace uf {
 			size_t written = 0;
 			bool refused = false;
 
-			template<typename F> void write( uint32_t id, F&& say ) {
-				Writer inner; say( inner );
+			template<typename F> void write( uint32_t id, F&& fill ) {
+				Writer inner; fill( inner );
 				if ( inner.size() == 0 ) return;
 				writer->u32( id ); writer->varint( inner.size() ); writer->bytes( inner.data().data(), inner.size() );
 				++written;
@@ -44,20 +44,26 @@ namespace uf {
 		#endif
 		}
 		void UF_API allow( TYPE_HASH_T type );
-		void UF_API disallow( TYPE_HASH_T type ); // (what allowed it undone: a test's)
+		void UF_API disallow( TYPE_HASH_T type ); // undoes allow, for tests
 		bool UF_API allowed( TYPE_HASH_T type );
-		// What a section of a behavior is called by (the hash of its metadata's type, in 32 bits)
+		// a behavior's section id: its metadata type's hash in 32 bits
 		uint32_t UF_API sectionOf( TYPE_HASH_T type );
 
 		// what differs from `baseline` and rest; doesn't change the entity
 		Capture UF_API capture( uf::Object& entity, const pod::Transform<>& baseline );
-		// the properties a record of it keeps: what is not what it was made with
+		// the root's instance tables, rig and draw and light defaults, that differ from how it was built, as properties only; pristine if none
+		// a scene's behaviors hold what a record cannot
+		Capture UF_API captureRoot( uf::Object& root );
+		// roots of instances that are a whole file, the scene or a file its parent lists, by ID, once each: those no node record, placed `#` record
+		// or persistent entity like the player covers
+		uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> UF_API rootsOf( uf::Object& scene );
+		// the properties a record keeps: those changed since it was built
 		uf::stl::vector<uf::stl::string> UF_API changedOf( uf::Object& entity );
-		// a record of one the game took out (killed, broken): it is not made again
+		// a record of an entity the game removed, killed or broken: it is not respawned
 		uf::stl::vector<uint8_t> UF_API gone();
 		bool UF_API isGone( const uf::stl::vector<uint8_t>& bytes );
-		// the placed entities the game took out of a scene (killed, removed), by their IDs: kept by the scene (a graph's node's by its node, uf::graph::release),
-		// what a save says of them. `taken`: as one goes (uf::Object::queueDeletion); `unmark`: one the editor took out (saved as its file says) or made again
+		// IDs of placed entities the game removed from a scene, held by the scene, a node's by its graph until uf::graph::release, written in saves
+		// `taken`: as one goes, from uf::Object::queueDeletion; `unmark`: the editor removed it, saved by its file, or it was respawned
 		struct Gone { uf::stl::unordered_set<uf::stl::string> ids; };
 		void UF_API taken( uf::Object& entity );
 		void UF_API mark( uf::Entity& scene, const uf::stl::string& id );
@@ -65,9 +71,9 @@ namespace uf {
 		const uf::stl::unordered_set<uf::stl::string>& UF_API goneOf( uf::Entity& scene );
 		bool UF_API apply( uf::Object& entity, const uf::stl::vector<uint8_t>& bytes );
 		bool UF_API ready( uf::Object& entity );
-		// what the scripts and behaviors are given back from the record, true when it had nothing for them or they have it now
+		// hands the record's state back to the scripts and behaviors; true when it had none for them or they took it
 		bool UF_API settle( uf::Object& entity, const uf::stl::vector<uint8_t>& bytes );
-		// a record with a section more (none: a record of only it), what is kept for one that is not here (its mail)
+		// a record with one more section, or only that section if empty: mail held for an absent entity
 		uf::stl::vector<uint8_t> UF_API withSection( const uf::stl::vector<uint8_t>& bytes, uint32_t id, const uf::stl::vector<uint8_t>& section );
 	}
 }

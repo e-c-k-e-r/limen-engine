@@ -7,27 +7,27 @@
 
 namespace uf {
 	namespace graph {
-		// how a graph is written as its export (uf::graph::save): its description's `exporter`, read as its import starts; a scene's (the editor's Export tab)
-		// is the same, put over a graph's as the editor exports it (uf::graph::exportFrom)
+		// a graph's export settings for uf::graph::save, the description's `exporter`, read as its import starts
+		// the editor's Export tab applies a scene's over a graph's: uf::graph::exportFrom
 		struct UF_API Exporter {
-			bool enabled = false; // it is exported as its import ends
-			uf::stl::string path = ""; // where (none: beside its source; a game's archives are not written to)
-			uf::stl::string into = ""; // a folder in a pack being made (a scene's one file)
+			bool enabled = false; // exported as its import ends
+			uf::stl::string path = ""; // empty: beside its source; game archives are never written to
+			uf::stl::string into = ""; // a folder in a pack being built, a scene's one file
 
-			bool pack = false; // as one file, <name>.pack beside it
-			bool everything = true; // all it uses in it; else its materials, sounds and models written under `shared` and referred to
-			uf::stl::string shared = "data://"; // (materials/, sounds/, models/ under it)
-			uf::stl::string target = "both"; // whose variants it has: both, the PC's (no Dreamcast images or sounds), the Dreamcast's (its images only as those)
+			bool pack = false; // one file, <name>.pack beside it
+			bool everything = true; // else materials, sounds and models are written under `shared` and referenced
+			uf::stl::string shared = "data://"; // holds materials/, sounds/, models/
+			uf::stl::string target = "both"; // both, pc: no Dreamcast images or sounds, dreamcast: its images only
 			uf::stl::string encoding = "auto";
-			uf::stl::string compression = "auto"; // ("none": none)
+			uf::stl::string compression = "auto";
 			bool pretty = false;
 			bool quantize = false;
 			uint8_t precision = 0;
-			bool combined = false; // its buffers in one file
-			bool strips = true; // a mesh's draws as strips too (what the PVR draws)
+			bool combined = false; // buffers in one file
+			bool strips = true; // draws as strips too, for the PVR
 
-			static const uf::property::Table& properties(); // (by its description's keys: `exporter.pack`)
-			static const uf::property::Table& ofGraph(); // a graph's: these, whether it is exported as its import ends, where, into what
+			static const uf::property::Table& properties(); // keyed `exporter.*`
+			static const uf::property::Table& ofGraph(); // these plus enabled, path, into
 		};
 	}
 }

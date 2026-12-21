@@ -28,7 +28,7 @@ namespace {
 	using Mode = ext::MoverBehavior::Mode;
 	using Kind = uf::io::Kind;
 	constexpr float RAD = 3.14159265358979f / 180.0f;
-	enum Changes : uint32_t { PLACE = 1, SHAPE = 2 }; // where it is, the way it goes
+	enum Changes : uint32_t { PLACE = 1, SHAPE = 2 }; // position, path
 
 	pod::PhysicsBody* bodyOf( uf::Object& self ) {
 		if ( !self.hasComponent<pod::PhysicsBody>() ) return nullptr;
@@ -36,9 +36,9 @@ namespace {
 		return body.world ? &body : nullptr;
 	}
 	pod::Vector3f unit( const pod::Vector3f& v ) { const float n = uf::vector::norm( v ); return n > 1.0e-6f ? v / n : pod::Vector3f{ 0, 1, 0 }; }
-	// a way in its parent's space as the world's (what its body is moved in)
+	// parent space to world space, which its body moves in
 	pod::Vector3f worldly( const pod::Transform<>& transform, const pod::Vector3f& v ) { return transform.reference ? uf::quaternion::rotate( uf::transform::flatten( *transform.reference ).orientation, v ) : v; }
-	// how far it goes (metres, degrees), and as near as is there
+	// full travel in metres or degrees, and the arrival tolerance
 	float span( const Metadata& m ) { return m.mode == Mode::ROTATE ? std::abs( m.angle ) : m.distance; }
 	float near( const Metadata& m ) { return m.mode == Mode::ROTATE ? 0.05f : 0.002f; }
 	bool moving( State s ) { return s == State::OPENING || s == State::CLOSING; }
@@ -54,13 +54,13 @@ namespace {
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
 	void fire( uf::Object& self, const char* output, size_t activator, const uf::io::Parameter& parameter = {} ) { uf::io::fire( self, output, parameter, activator ); }
 
-	// its pose at 0, once it knows how far it goes (a distance not said is its body's size along its way less its lip)
+	// the pose at 0, once the distance is known; an unset distance is its body's extent along the direction less the lip
 	void based( uf::Object& self, Metadata& m ) {
 		if ( m.run.based ) return;
 		if ( m.mode == Mode::SLIDE && m.distance <= 0.0f ) {
 			auto* body = bodyOf( self );
 			const bool bodiless = self.hasComponent<uf::ObjectBehavior::Metadata>() && self.getComponent<uf::ObjectBehavior::Metadata>().physics.type == uf::ObjectBehavior::NONE;
-			if ( !body && !bodiless ) return; // (its body is to come)
+			if ( !body && !bodiless ) return; // body not created yet
 			if ( body ) {
 				const auto d = ::unit( m.direction ), size = body->bounds.max - body->bounds.min;
 				m.distance = std::max( 0.0f, std::abs( d.x * size.x ) + std::abs( d.y * size.y ) + std::abs( d.z * size.z ) - m.lip );
@@ -70,7 +70,6 @@ namespace {
 		else m.run.baseFacing = uf::quaternion::multiply( uf::quaternion::inverse( uf::quaternion::axisAngle( ::unit( m.axis ), m.angle * RAD * m.run.began * m.run.sign ) ), m.run.facing );
 		m.run.based = true;
 	}
-	// its pose at a place
 	void pose( uf::Object& self, Metadata& m, float at ) {
 		auto& transform = self.getComponent<pod::Transform<>>();
 		if ( m.mode == Mode::SLIDE ) {
@@ -82,12 +81,12 @@ namespace {
 		}
 	}
 
-	// a sound of it: one of a move goes on until another, one of an end that is the move's is that (a Dark door's one schema for its whole move)
+	// a move's sound plays until the next; an end sound resolving to the move's own is not restarted, as a Dark door's one schema for the whole move
 	void sound( uf::Object& self, Metadata& m, const uf::stl::string& ref, const char* state, bool move ) {
 		auto& run = m.run;
 		if ( ref.empty() ) { if ( !move && m.loopSound ) { uf::sound::stop( self, run.sound ); run.sound.clear(); run.sounding.clear(); } return; }
 		uf::sound::Resolved resolved;
-		if ( !uf::sound::resolve( ext::MoverBehavior::said( ref, state, run.was ), &self, resolved ) ) return;
+		if ( !uf::sound::resolve( ext::MoverBehavior::soundRef( ref, state, run.was ), &self, resolved ) ) return;
 		if ( !move && !run.sounding.empty() && resolved.name == run.sounding ) return;
 		uf::sound::stop( self, run.sound );
 		run.sound.clear(); run.sounding.clear();
@@ -96,7 +95,7 @@ namespace {
 	}
 	void once( uf::Object& self, const uf::stl::string& ref ) { if ( !ref.empty() ) uf::sound::play( self, ref, { .loop = false, .spatial = true, .unique = true } ); }
 
-	// it is there: its end's outputs and sound, its wait's return sent to itself
+	// fires its end's outputs and sound, and sends itself the wait's return
 	void arrive( uf::Object& self, Metadata& m ) {
 		auto& run = m.run;
 		::pose( self, m, run.goal );
@@ -129,7 +128,7 @@ namespace {
 		if ( run.arrived ) run.arrived( self, run.state );
 	}
 
-	// a player against it, when its touch opens it (or presses its Button)
+	// a player's touch opens it, or presses its Button
 	void touched( uf::Object& self, Metadata& m ) {
 		const bool button = self.hasComponent<ext::ButtonBehavior::Metadata>() && self.getComponent<ext::ButtonBehavior::Metadata>().touch;
 		if ( !m.touch && !button ) return;
@@ -141,7 +140,7 @@ namespace {
 			if ( other && other->object && ( other->collider.category & pod::Collider::CATEGORY_PLAYER ) ) { by = other->object->getUid(); break; }
 		}
 		if ( !by ) return;
-		// (a locked one says so once a second)
+		// a locked one reports once a second
 		const bool locked = button ? self.getComponent<ext::ButtonBehavior::Metadata>().locked : m.locked;
 		if ( locked ) {
 			const double at = ::now( self );
@@ -158,7 +157,7 @@ namespace {
 		auto& self = entity.as<uf::Object>();
 		auto& m = self.getComponent<Metadata>();
 		if ( property.changes & SHAPE ) {
-			// (made again from where it is now)
+			// rebased from its current pose
 			auto& transform = self.getComponent<pod::Transform<>>();
 			m.run.from = transform.position; m.run.facing = transform.orientation; m.run.began = m.position; m.run.based = false;
 			::based( self, m );
@@ -169,12 +168,12 @@ namespace {
 	static uf::StaticInitialization moverProperties( []{ uf::property::bind<ext::MoverBehavior::Metadata>( ::changed ); } );
 }
 
-uf::stl::string ext::MoverBehavior::said( const uf::stl::string& ref, const char* state, const char* was ) {
+uf::stl::string ext::MoverBehavior::soundRef( const uf::stl::string& ref, const char* state, const char* was ) {
 	if ( ref.find( '{' ) == uf::stl::string::npos ) return ref;
 	return uf::string::replace( uf::string::replace( ref, "{state}", state ), "{old}", was );
 }
 float ext::MoverBehavior::swingAway( const pod::Vector3f& axis, const pod::Vector3f& hinge, const pod::Vector3f& centre, const pod::Vector3f& at ) {
-	// (a turn the right way about its axis moves its centre along axis x blade: away is the other way when that is toward it)
+	// a positive turn moves the centre along axis x blade; away is the other way when that is toward `at`
 	const auto normal = uf::vector::cross( axis, centre - hinge );
 	return uf::vector::dot( normal, at - centre ) > 0.0f ? -1.0f : 1.0f;
 }
@@ -186,7 +185,7 @@ float ext::MoverBehavior::measured( uf::Object& self ) {
 	auto dq = uf::quaternion::multiply( transform.orientation, uf::quaternion::inverse( m.run.baseFacing ) );
 	if ( dq.w < 0.0f ) dq = dq * -1.0f;
 	float turned = 2.0f * std::atan2( uf::vector::dot( pod::Vector3f{ dq.x, dq.y, dq.z }, ::unit( m.axis ) ), dq.w ) / RAD;
-	turned += 360.0f * std::round( ( m.run.turned - turned ) / 360.0f ); // (past a half turn: the one nearest what it was)
+	turned += 360.0f * std::round( ( m.run.turned - turned ) / 360.0f ); // past a half turn: the winding nearest the last
 	m.run.turned = turned;
 	return turned / ( m.angle * m.run.sign );
 }
@@ -194,20 +193,20 @@ void ext::MoverBehavior::toward( uf::Object& self, float goal, size_t activator 
 	auto& m = this->getComponent<Metadata>();
 	auto& run = m.run;
 	goal = std::clamp( goal, 0.0f, 1.0f );
-	++run.generation; run.returnAt = -1.0; // (a wait's return that is on its way is not this move's)
+	++run.generation; run.returnAt = -1.0; // drops a pending wait's return
 	if ( activator ) run.activator = activator;
 	::based( self, m );
-	const float at = run.based ? measured( self ) : m.position; // (not yet: its body is to come, it goes once it knows how far)
+	const float at = run.based ? measured( self ) : m.position; // unbased: moves once its body gives the distance
 	const State was = run.state;
 	run.goal = goal;
 	run.stalled = 0.0f; run.last = -1.0f; run.blocked = false;
 	if ( run.based && ( std::abs( goal - at ) * ::span( m ) <= ::near( m ) || ::span( m ) <= 0.0f ) ) {
-		if ( ::moving( was ) || std::abs( goal - m.position ) > 1.0e-6f ) ::arrive( self, m ); // (there already)
+		if ( ::moving( was ) || std::abs( goal - m.position ) > 1.0e-6f ) ::arrive( self, m ); // already there
 		return;
 	}
 	if ( goal == at ) return;
 	const bool opening = goal > at;
-	// the way it turns, from shut: away from what opens it
+	// from shut, a swing away turns away from the opener
 	if ( opening && was == State::SHUT && m.mode == Mode::ROTATE && m.swing == Swing::AWAY && activator ) {
 		auto* body = ::bodyOf( self );
 		auto* by = uf::Entity::find( activator );
@@ -218,7 +217,7 @@ void ext::MoverBehavior::toward( uf::Object& self, float goal, size_t activator 
 			const auto axis = uf::quaternion::rotate( parent, ::unit( m.axis ) );
 			const float sign = swingAway( axis, hinge.position, ( body->bounds.min + body->bounds.max ) * 0.5f, uf::transform::flatten( by->getComponent<pod::Transform<>>() ).position ) * ( m.angle < 0.0f ? -1.0f : 1.0f );
 			if ( sign != run.sign ) {
-				// (its pose at 0 is the same whichever way it turns)
+				// the pose at 0 is the same either way
 				run.sign = sign;
 				run.turned = 0.0f;
 			}
@@ -253,21 +252,21 @@ void ext::MoverBehavior::advance( uf::Object& self, float dt ) {
 	auto* body = ::bodyOf( self );
 	if ( !::moving( run.state ) ) return;
 	::based( self, m );
-	if ( !run.based ) return; // (its body is to come)
+	if ( !run.based ) return; // body not created yet
 	const float at = measured( self ), span = ::span( m );
 	m.position = std::clamp( at, 0.0f, 1.0f );
-	const float remaining = ( run.goal - at ) * span; // (metres, degrees)
+	const float remaining = ( run.goal - at ) * span; // metres or degrees
 	if ( std::abs( remaining ) <= ::near( m ) || span <= 0.0f ) { ::arrive( self, m ); return; }
 	if ( dt <= 0.0f ) return;
 	const float most = m.mode == Mode::ROTATE ? m.turnSpeed : m.speed;
-	// eased over the last of the way, so it does not go past
+	// eased near the end so it does not overshoot
 	const float asked = std::min( { most, std::abs( remaining ) * 15.0f, std::abs( remaining ) / dt } );
-	// (it asked for `asked` a second and moved less than a tenth of that for half a second: something is in its way)
+	// blocked: under a tenth of the asked speed for half a second
 	if ( run.last >= 0.0f && asked > 1.0e-3f ) {
 		const float moved = std::abs( at - run.last ) * span;
 		if ( moved < 0.1f * asked * dt ) {
 			run.stalled += dt;
-			if ( m.blockDamage > 0.0f ) uf::damage::contacts( self, m.blockDamage * dt ); // (what is in its way)
+			if ( m.blockDamage > 0.0f ) uf::damage::contacts( self, m.blockDamage * dt );
 		} else {
 			run.stalled = 0.0f;
 			if ( run.blocked ) { run.blocked = false; ::fire( self, run.state == State::OPENING ? "OnUnblockedOpening" : "OnUnblockedClosing", run.activator ); }
@@ -278,7 +277,7 @@ void ext::MoverBehavior::advance( uf::Object& self, float dt ) {
 		run.blocked = true;
 		run.stalled = 0.0f;
 		::fire( self, run.state == State::OPENING ? "OnBlockedOpening" : "OnBlockedClosing", run.activator );
-		// back the other way, unless it is to push on (forced shut, or it would never come back)
+		// reverses unless forced closed or it never returns
 		if ( !m.forceClosed && m.wait >= 0.0f ) { toward( self, run.state == State::OPENING ? 0.0f : 1.0f, run.activator ); return; }
 	}
 	const float way = remaining > 0.0f ? 1.0f : -1.0f;
@@ -290,7 +289,7 @@ void ext::MoverBehavior::advance( uf::Object& self, float dt ) {
 		else transform.position += d * step;
 	} else {
 		const float angle = step * RAD * ( m.angle < 0.0f ? -1.0f : 1.0f ) * run.sign;
-		if ( body ) uf::physics::applyRotation( *body, uf::quaternion::axisAngle( ::worldly( transform, ::unit( m.axis ) ), angle ) ); // (its body turns in the world)
+		if ( body ) uf::physics::applyRotation( *body, uf::quaternion::axisAngle( ::worldly( transform, ::unit( m.axis ) ), angle ) ); // world space
 		else uf::transform::rotate( transform, uf::quaternion::axisAngle( ::unit( m.axis ), angle ) );
 	}
 	::fire( self, "Position", run.activator, uf::io::Parameter::of( m.position ) );
@@ -310,14 +309,13 @@ void ext::MoverBehavior::initialize( uf::Object& self ) {
 	m.run.turned = m.angle * m.position;
 	::based( self, m );
 
-	// what it takes and gives (uf::io)
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
 	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
 	const auto by = []( const uf::io::Message& msg ) { return msg.activator ? msg.activator : msg.caller; };
 	in( "Open", Kind::NONE, "opens it (not while locked)", [=]( uf::Entity& e, const uf::io::Message& msg ) { if ( !meta( e ).locked ) toward( e.as<uf::Object>(), 1.0f, by( msg ) ); } );
 	in( "Close", Kind::NONE, "shuts it", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
-		// (its wait's return: one of a move since is dropped)
+		// its own wait's return; stale after another move
 		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == State::OPEN ) toward( e.as<uf::Object>(), 0.0f, m.run.activator ); return; }
 		toward( e.as<uf::Object>(), 0.0f, by( msg ) );
 	} );
@@ -366,7 +364,7 @@ void ext::MoverBehavior::tick( uf::Object& self ) {
 	auto& m = this->getComponent<Metadata>();
 	::touched( self, m );
 	advance( self, uf::time::simulation::delta );
-	if ( !::moving( m.run.state ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // (asleep until it is told something, or touched)
+	if ( !::moving( m.run.state ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // until an input or a touch
 }
 static uf::StaticInitialization MoverBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::MoverBehavior::tick, uf::scene::SLEEP_MOVER ); } );
 void ext::MoverBehavior::render( uf::Object& self ) {}
@@ -404,9 +402,8 @@ const uf::property::Table& ext::MoverBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps of it besides its properties (where it is, locked, how fast): nothing at rest where it began; else what it is doing, which way, its wait's rest
+// runtime state beyond properties: nothing at rest where it began, else state, goal, swing sign and wait left
 void ext::MoverBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
-	// (where it is, whether it is locked, how fast: its record's properties)
 	if ( !::moving( run.state ) && std::abs( position - run.began ) < 1.0e-4f && run.returnAt < 0.0 ) return;
 	writer.u8( 2 );
 	writer.u8( (uint8_t) run.state );
@@ -415,7 +412,7 @@ void ext::MoverBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& w
 	writer.f32( run.returnAt < 0.0 ? -1.0f : (float) std::max( 0.0, run.returnAt - ::now( self ) ) );
 }
 void ext::MoverBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
-	const uint8_t version = reader.u8(); // (1: where it was, whether it was locked and how fast, with the rest)
+	const uint8_t version = reader.u8(); // 1 also held position, locked and speed
 	if ( version != 1 && version != 2 ) return;
 	const State state = (State) reader.u8();
 	const float at = version == 1 ? reader.f32() : position;

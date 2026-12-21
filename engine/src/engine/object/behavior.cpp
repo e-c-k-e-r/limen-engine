@@ -7,6 +7,7 @@
 #include <uf/utils/math/physics.h>
 #include <uf/utils/camera/camera.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/object/behaviors/graph.h>
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/property/entity.h>
@@ -15,7 +16,7 @@
 namespace {
 	void upgrade( ext::json::Value& );
 	const uf::property::Table& bodyTable();
-	void remade( uf::Object&, uint32_t changes );
+	void applyChanges( uf::Object&, uint32_t changes );
 }
 
 UF_BEHAVIOR_ENTITY_CPP_BEGIN(uf::Object)
@@ -30,10 +31,10 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 	auto& transform = this->getComponent<pod::Transform<>>();
 	uf::description::load( self, metadata );
 
-	// what it loads: its description's assets and children (its prefabs' too)
+	// its description's assets and children to load, its prefabs' too
 	{
 		size_t assets = 0;
-		if ( const auto* made = uf::description::originOf( self ); made && made->description ) for ( const auto* link : made->description->chain() ) assets += link->assets.size() + link->children.size();
+		if ( const auto* origin = uf::description::originOf( self ); origin && origin->description ) for ( const auto* link : origin->description->chain() ) assets += link->assets.size() + link->children.size();
 		
 		if ( metadata.system.load.ignore ) assets = 0;
 
@@ -76,7 +77,7 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 		if ( !uf::asset::isExpected( payload, uf::asset::Type::JSON ) ) return;
 
 		auto& child = this->loadChild( payload.filename, false );
-		if ( payload.fromFile ) child.getComponent<uf::description::Origin>().fromFile = true; // (before it starts: its I/O, its ID)
+		if ( payload.fromFile ) child.getComponent<uf::description::Origin>().fromFile = true; // before it starts: its io id depends on it
 		if ( payload.initialize ) child.initialize();
 	});
 	this->addHook( "asset:Parsed.%UID%", [&](pod::payloads::assetLoad& payload){	
@@ -99,32 +100,32 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 
 	uf::ObjectBehavior::media( self );
 
-	// a box of no size given on what loads a model of its own waits for it (GraphBehavior fits it to it)
+	// a sizeless box on an entity loading its own model waits for GraphBehavior to fit it
 	if ( !uf::ObjectBehavior::fitsItsModel( self ) ) uf::ObjectBehavior::body( self );
 
-	// its name, links and ID in its scene's (uf::io)
+	// its name, links and id in its scene's io
 	uf::io::attach( self );
 }
-// what the entity is a volume of: water that holds a body up and slows it, or a ladder (see pod::Medium), in the world
+// the world-space volumes the entity is: buoyant water or a ladder, see pod::Medium
 void uf::ObjectBehavior::media( uf::Object& self ) {
-	for ( const auto& said : this->getComponent<uf::ObjectBehavior::Metadata>().medium ) {
+	for ( const auto& entry : this->getComponent<uf::ObjectBehavior::Metadata>().medium ) {
 		pod::Medium medium;
-		medium.kind = said.kind;
-		medium.min = said.min;
-		medium.max = said.max;
-		medium.surface = uf::property::isUnset( said.surface ) ? said.max.y : said.surface;
-		medium.density = said.density;
-		medium.drag = said.drag;
-		medium.angularDrag = said.angularDrag;
-		medium.flow = said.flow;
-		medium.fog = said.fog;
-		medium.fogEnd = said.fogEnd;
-		medium.normal = said.normal;
+		medium.kind = entry.kind;
+		medium.min = entry.min;
+		medium.max = entry.max;
+		medium.surface = uf::property::isUnset( entry.surface ) ? entry.max.y : entry.surface;
+		medium.density = entry.density;
+		medium.drag = entry.drag;
+		medium.angularDrag = entry.angularDrag;
+		medium.flow = entry.flow;
+		medium.fog = entry.fog;
+		medium.fogEnd = entry.fogEnd;
+		medium.normal = entry.normal;
 		uf::physics::addMedium( *this, medium );
 	}
 }
-// its body made again from its metadata's `physics` (as it is now): a shape's by body(); a mesh's or a hull's (a graph's node's, its mesh's) by its
-// graph, which reads it from here (physicsOf); its node keeps its mesh for it while it is one
+// rebuilds its body from the current `physics`: shapes through body(); a graph node's mesh or hull through its graph, which reads physicsOf,
+// its node keeping the mesh meanwhile
 void uf::ObjectBehavior::rebody( uf::Object& self ) {
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
 	uf::Object* root = NULL;
@@ -136,7 +137,7 @@ void uf::ObjectBehavior::rebody( uf::Object& self ) {
 	if ( metadata.physics.ofItsMesh() ) {
 		if ( !node || !root ) return;
 		uf::physics::destroy( self );
-		this->deleteComponent<pod::PhysicsBody>(); // (the graph makes one where there is none)
+		this->deleteComponent<pod::PhysicsBody>(); // the graph builds one where there is none
 		uf::graph::reload( *root, *node );
 		return;
 	}
@@ -147,15 +148,15 @@ void uf::ObjectBehavior::rebody( uf::Object& self ) {
 void uf::ObjectBehavior::body( uf::Object& self ) {
 	const auto& physics = this->getComponent<uf::ObjectBehavior::Metadata>().physics;
 	if ( physics.type == NONE ) return;
-	const auto said = []( const pod::Vector3f& v, const pod::Vector3f& otherwise ) { return uf::vector::isValid( v ) ? v : otherwise; };
+	const auto valueOr = []( const pod::Vector3f& v, const pod::Vector3f& otherwise ) { return uf::vector::isValid( v ) ? v : otherwise; };
 
 	auto& body = this->getComponent<pod::PhysicsBody>();
 	if ( !body.world ) uf::physics::create( *this, physics.mass, physics.offset );
 	switch ( physics.type ) {
 		case OBB: {
-			// (recentred: about its origin, whatever its centre says)
-			const pod::Vector3f center = physics.recenter ? pod::Vector3f{} : said( physics.center, pod::Vector3f{} );
-			const pod::Vector3f extent = said( physics.extent, pod::Vector3f{ 0.5f, 0.5f, 0.5f } );
+			// recentred: about its origin, ignoring its centre
+			const pod::Vector3f center = physics.recenter ? pod::Vector3f{} : valueOr( physics.center, pod::Vector3f{} );
+			const pod::Vector3f extent = valueOr( physics.extent, pod::Vector3f{ 0.5f, 0.5f, 0.5f } );
 		#if OBB_EXTENT_CENTER
 			uf::physics::initialize( body, pod::OBB{ .extent = extent, .center = center } );
 		#else
@@ -163,8 +164,8 @@ void uf::ObjectBehavior::body( uf::Object& self ) {
 		#endif
 		} break;
 		case AABB: {
-			pod::Vector3f min = said( physics.min, pod::Vector3f{ -0.5f, -0.5f, -0.5f } );
-			pod::Vector3f max = said( physics.max, pod::Vector3f{ 0.5f, 0.5f, 0.5f } );
+			pod::Vector3f min = valueOr( physics.min, pod::Vector3f{ -0.5f, -0.5f, -0.5f } );
+			pod::Vector3f max = valueOr( physics.max, pod::Vector3f{ 0.5f, 0.5f, 0.5f } );
 			if ( physics.recenter ) {
 				const pod::Vector3f extents = ( max - min ) * 0.5f;
 				min = -extents;
@@ -179,7 +180,7 @@ void uf::ObjectBehavior::body( uf::Object& self ) {
 			if ( physics.height > 0.0f ) up *= physics.height * 0.5f;
 			uf::physics::initialize( body, pod::Capsule{ physics.radius, up } );
 		} break;
-		default: break; // a mesh or a hull: its graph's (of the mesh it is drawn as, or the collision model of it, uf::graph::reload)
+		default: break; // a mesh or hull: built by its graph from its drawn mesh or collision model, uf::graph::reload
 	}
 
 	if ( !physics.category.empty() ) uf::physics::setColliderCategory( body, physics.category );
@@ -191,7 +192,7 @@ void uf::ObjectBehavior::body( uf::Object& self ) {
 	body.angularFactor = physics.angularFactor;
 	body.activity.allowSleep = physics.allowSleep;
 }
-// its gravity, material and damping, and whether it turns, as said (what the graph gives a mesh's body too)
+// gravity, material, damping and rotation; the graph applies it to mesh bodies too
 void uf::ObjectBehavior::configure( pod::PhysicsBody& body, const uf::ObjectBehavior::Metadata::Physics& physics ) {
 	if ( uf::vector::isValid( physics.gravity ) ) uf::physics::setGravity( body, physics.gravity );
 	auto& material = body.material;
@@ -206,13 +207,13 @@ void uf::ObjectBehavior::configure( pod::PhysicsBody& body, const uf::ObjectBeha
 	body.angularDamping = physics.angularDamping;
 	if ( !physics.inertia ) body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
 }
-// its body's description, as its first load would read it while it has not had one
+// its physics description, read as its first load would when it has not loaded yet
 const uf::ObjectBehavior::Metadata::Physics& uf::ObjectBehavior::physicsOf( uf::Object& self ) {
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
 	if ( !metadata.deserialized ) uf::description::load( self, ::bodyTable(), &metadata );
 	return metadata.physics;
 }
-// a box (or an AABB) of no size given, on what loads a model of its own and has no body yet: fitted to the model once it is in
+// a sizeless OBB or AABB without a body, on an entity loading its own model: fitted to the model once loaded
 bool uf::ObjectBehavior::fitsItsModel( uf::Object& self ) {
 	const auto& physics = this->getComponent<uf::ObjectBehavior::Metadata>().physics;
 	if ( physics.type != OBB && physics.type != AABB ) return false;
@@ -222,7 +223,7 @@ bool uf::ObjectBehavior::fitsItsModel( uf::Object& self ) {
 	return this->hasBehavior( graph );
 }
 void uf::ObjectBehavior::destroy( uf::Object& self ) {
-	// (its hooks are gone already: Behaviors::destroy, uid or not)
+	// its hooks are already gone: Behaviors::destroy
 	uf::io::detach( self );
 	if ( this->hasComponent<pod::AudioSource>() ) {
 		auto& audio = this->getComponent<pod::AudioSource>();
@@ -231,26 +232,22 @@ void uf::ObjectBehavior::destroy( uf::Object& self ) {
 	}
 	// the world mustn't point at a body about to be freed (no-op if queueDeletion() already did)
 	uf::physics::destroy( self );
-	uf::physics::removeMedia( self ); // nor at the volumes it was
+	uf::physics::removeMedia( self ); // nor at its volumes
 	if ( this->hasComponent<uf::AudioEmitter>() ) {
 		auto& audio = this->getComponent<uf::AudioEmitter>();
 		audio.cleanup(true);
 	//	this->deleteComponent<uf::AudioEmitter>();
 	}
-	uf::drawable::remove( self ); // (the renderer frees its graphic when the frames that may draw it are done)
-	if ( auto* instance = uf::graph::instanceOf( self ) ) uf::graph::release( *instance );
-	// one staged for it and never entered: its root of its own goes with it
-	if ( this->hasComponent<uf::graph::Staged>() ) {
-		for ( auto* staged : this->getComponent<uf::graph::Staged>().roots ) staged->queueDeletion();
-		this->deleteComponent<uf::graph::Staged>();
-	}
+	uf::drawable::remove( self ); // the renderer frees its graphic once in-flight frames finish
+	if ( auto* instance = uf::graph::instanceOf( self ) ) { uf::animator::unlist( self ); uf::graph::release( *instance ); }
+	// a staged instance that never entered is freed with its queued load: uf::graph::Staged
 	if ( this->hasComponent<uf::Atlas>() ) {
 		auto& atlas = this->getComponent<uf::Atlas>();
 		atlas.clear();
 	//	this->deleteComponent<uf::Atlas>();
 	}
 
-	// what is still under it (it was freed, not taken out) is taken out as anything is, and freed a frame later: destroyed here, it never was
+	// children still attached, since it was freed rather than removed, are queued for deletion like any entity and freed a frame later
 	auto children = this->getChildren();
 	for ( uf::Entity* kv : children ) kv->queueDeletion();
 	if ( this->hasParent() ) this->getParent().removeChild(*this);
@@ -280,10 +277,11 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 			audio.cleanup();
 		}
 	}
+	// its instance's streaming reload; animation is the scene's, uf::animator::tick
 	bool graphBusy = false;
 	if ( metadata.components.graph ) {
 		uf::graph::update( self );
-		graphBusy = uf::graph::skinned( self ) || uf::graph::streamsOf( self ).enabled || uf::graph::ofHolder<uf::graph::Drawn>( self ).shouldRebind;
+		graphBusy = uf::graph::streamsOf( self ).enabled || uf::graph::ofHolder<uf::graph::Drawn>( self ).shouldRebind;
 	}
 
 	// listen for metadata file changes
@@ -313,7 +311,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 		decltype(metadata.hooks.queue) executeQueue;
 		executeQueue.reserve( metadata.hooks.queue.size() );
 
-		// (one queued for now is due while the clock is paused too: an entity the editor adds loads)
+		// one queued for now is due while paused too, so an entity the editor adds loads
 		const auto now = uf::physics::time::current;
 		const bool still = uf::physics::time::paused;
 		for ( auto& q : queue ) {
@@ -348,7 +346,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	if ( idle && metadata.system.hotReload.enabled ) wakeAt = metadata.system.hotReload.nextCheck;
 	if ( idle ) for ( auto& q : queue ) wakeAt = wakeAt > 0 ? MIN( wakeAt, q.timeout ) : q.timeout;
 	if ( idle && wakeAt > 0 && wakeAt <= uf::physics::time::current ) idle = false; // due already: the next tick runs it
-	// nothing to do, not called again until woken (uf::scene::registerSleeper)
+	// idle: skipped until woken, uf::scene::registerSleeper
 	if ( !idle ) this->stayAwake( uf::scene::SLEEP_OBJECT );
 	else if ( wakeAt > 0 ) this->sleepUntil( uf::scene::SLEEP_OBJECT, token, wakeAt );
 	else this->sleepAt( uf::scene::SLEEP_OBJECT, token );
@@ -424,7 +422,7 @@ const uf::property::Table& uf::ObjectBehavior::Medium::properties() {
 	return table;
 }
 namespace {
-	// its body's properties (`physics.*`): what a node's delta says it with, and what has none says nothing of
+	// the `physics.*` properties alone: what a node's delta sets
 	const uf::property::Table& bodyTable() {
 		static const auto table = []{
 			auto t = uf::ObjectBehavior::Metadata::properties();
@@ -434,8 +432,8 @@ namespace {
 		}();
 		return table;
 	}
-	// what an older file says, as the table reads it: a plane's offset as a number (its distance), a body that is `static` (its category), its inertia as a
-	// vector (none: all zero), the one volume it is as an object, and what it follows as a name ("parent")
+	// older forms: a plane's numeric offset is its distance, `static` its category, an inertia vector a bool, all zero false,
+	// a single medium object a list, a track of "parent" a bool
 	void upgrade( ext::json::Value& out ) {
 		if ( !out.is_object() ) return;
 		if ( out.contains( "physics" ) && out["physics"].is_object() ) {
@@ -444,7 +442,7 @@ namespace {
 				physics["distance"] = physics["offset"].as<float>( 0.0f );
 				( (ext::json::base_value&) physics ).erase( "offset" );
 			}
-			// (a body that does not move whatever its mass: its category, static)
+			// static regardless of mass: its category
 			if ( physics.contains( "static" ) && physics["static"].is_boolean() ) {
 				if ( physics["static"].get<bool>() && !physics.contains( "category" ) ) physics["category"] = "static";
 				( (ext::json::base_value&) physics ).erase( "static" );
@@ -464,20 +462,20 @@ namespace {
 			out["system"]["transform"]["track"] = out["system"]["transform"]["track"].as<uf::stl::string>( "" ) == "parent";
 		}
 	}
-	// what a change of its properties makes again: its body, its volumes, its tick
-	void remade( uf::Object& self, uint32_t changes ) {
+	// rebuilds what changed: its body, its volumes, its tick
+	void applyChanges( uf::Object& self, uint32_t changes ) {
 		if ( changes & uf::ObjectBehavior::BODY ) uf::ObjectBehavior::rebody( self );
 		if ( changes & uf::ObjectBehavior::MEDIA ) { uf::physics::removeMedia( self ); uf::ObjectBehavior::media( self ); }
 		if ( changes & uf::ObjectBehavior::WAKE ) self.wake();
 	}
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
-		// (where it is from its parent: where it is now, when it starts to follow it)
+		// starting to track: its offset from its parent is where it is now
 		if ( metadata.transform.trackParent && &property == uf::ObjectBehavior::Metadata::properties().find( "system.transform.track" ) ) metadata.transform.initial = self.getComponent<pod::Transform<>>();
-		::remade( self.as<uf::Object>(), property.changes );
+		::applyChanges( self.as<uf::Object>(), property.changes );
 	}
 	static uf::StaticInitialization objectProperties( []{ uf::property::bind<uf::ObjectBehavior::Metadata>( ::changed, ::upgrade ); } );
 }
 UF_BEHAVIOR_ENTITY_CPP_END(Object)
-// the scene skips this tick while it is asleep (uf::scene::registerSleeper)
+// the scene skips this tick while it sleeps, uf::scene::registerSleeper
 static uf::StaticInitialization ObjectBehaviorSleeper( []{ uf::scene::registerSleeper( &uf::ObjectBehavior::tick, uf::scene::SLEEP_OBJECT ); } );

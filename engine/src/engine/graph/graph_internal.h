@@ -11,26 +11,28 @@ namespace graphdetail {
 
 	struct TextureDescriptor {
 		bool srgb = false;
-		bool rgbe = false; // a lightmap's
+		bool rgbe = false; // lightmaps
 		size_t layers = 1;
 		size_t references = 0;
 		bool cube = false;
 		uint8_t level = 255;
 	};
 
-	bool releaseNode( uf::graph::Instance& instance, const pod::Node& node, bool say );
-	// a share of each name a model lists (what uf::graph::release gives back), for another graph that takes it; none when one of them is gone from the
-	// registry (false); registry locked
+	bool releaseNode( uf::graph::Instance& instance, const pod::Node& node, bool verbose );
+	// holds: the registry has every name a model lists; share: takes a reference to each for another graph, which uf::graph::release gives back
+	// share is false and takes none when a name is gone; registry locked
+	bool holds( const uf::graph::Resources& resources, const uf::graph::Model& model );
 	bool share( uf::graph::Resources& resources, const uf::graph::Model& model );
-	// a graph read from its source streams none of it (a saved one's streams as said)
+	// uf::graph::enter, registry locked: uploads images, merges the import's resources into the registry and builds the model
+	// enterScene sets the scene's sky, fog, surface sounds, skeleton and static grid slices
+	void placeModel( uf::graph::ImportContext& import, uf::Component& holder );
+	void enterScene( uf::Object& root );
+	// a graph imported from source streams nothing; a saved one streams per its settings
 	void unstreamed( uf::graph::Streaming& streams );
-	// an instance's draw and light defaults, on its root, as what it is said to be says them (what it does not say: their defaults)
+	// the instance's draw and light defaults from its description, on its root
 	void readDefaults( uf::Object& root );
-	// the entity an instance is on now, what its nodes' entities' Parts name (the loader's root of its own while staged, its entity's once entered): what
-	// work that comes back later (a reload's reads) finds it by; none: no entity of it is made
-	uf::Object* rootOf( const uf::graph::Instance& instance );
 
-	// where a part of a model is in its files, by its name (none: an empty place, not one put in the model)
+	// a part's file span by name; none: an empty span
 	template<typename T>
 	const T& streamOf( const uf::stl::unordered_map<uf::stl::string, T>& streams, const uf::stl::string& key ) {
 		static const T none;
@@ -38,17 +40,16 @@ namespace graphdetail {
 		return found != streams.end() ? found->second : none;
 	}
 
-	// place of an image among its own kind (2D or cube), which is a texture's `index`
+	// a texture's `index`: the image's place among its kind, 2D or cube
 	int32_t placeAmongKind( uf::graph::Resources& resources, const uf::stl::string& image );
 	size_t imageSlots( uf::graph::Resources& resources, uf::renderer::TextureKind kind );
-	// where a new image goes: a given-back place of its kind, else after the last
+	// a freed slot of its kind, else after the last
 	pod::ImageTexture& putImage( uf::graph::Resources& resources, const uf::stl::string& name, uf::renderer::TextureKind kind );
 
 	void widenIndices( uf::Mesh& mesh );
-	uf::Image halvedTimes( const uf::Image& image, int times ); // (a streamed image's detail level)
-	// what the renderer is given of a graph's image (at a detail: halved that many times): as it is, unless it draws the Dreamcast's images (caps.dtex)
-	// and this is not one: then what the Dreamcast gets of it, as an export of it holds (ext::texconv::dreamcast; where there is no converter, the
-	// Dreamcast's own, its size alone); `scratch` holds what was made
+	uf::Image halvedTimes( const uf::Image& image, int times ); // a streamed image's detail level
+	// the image the renderer gets, halved `detail` times; with caps.dtex and a plain image, converted as an export would by ext::texconv::dreamcast
+	// without a converter only the Dreamcast's size; `scratch` holds a converted result
 	const uf::Image& drawnImage( const uf::Image& image, const uf::renderer::TextureDesc& desc, int detail, uf::Image& scratch );
 
 	// skins of a cache, in order; a skin that more than one node has is written once for each so a name can repeat
@@ -58,11 +59,14 @@ namespace graphdetail {
 	void meshArrived( uf::Object& root, int32_t meshID );
 	// the renderer's mesh of a key, registered on first ask
 	uf::renderer::MeshId meshIdOf( uf::graph::Drawn& drawn, const uf::graph::Resources& resources, const uf::stl::string& key );
-	// a node entity's object (its mesh's draws given at the next tick), put where the entity is each tick; registry locked
+	// a node entity's renderer object, its mesh's draws given next tick, following the entity each tick; registry locked
 	uf::renderer::ObjectId addObject( uf::Object& root, const pod::Node& node, uf::Object& entity, const pod::Instance::Object& value, bool follows );
+	// the same from the entity's current state: place, colour, light and sky fog overrides; it follows when it can move: a body with mass, a skin,
+	// or its draw defaults; registry locked
+	uf::renderer::ObjectId addObject( uf::Object& root, const pod::Node& node, uf::Object& entity );
 	void removeObject( uf::graph::Residency& residency, uf::renderer::ObjectId object );
-	// its mesh drawn in the scene, as its instance's draw defaults and its overrides say
+	// per the instance's draw defaults and the entity's overrides
 	void drawMesh( uf::Object& root, uf::Object& entity );
-	// a node entity's mesh drawn as it is now (drawn already: its buffers again), where its instance draws; what of a reload is its object's
+	// already drawn: its buffers are uploaded again
 	void drawNode( uf::Object& root, const pod::Node& node, uf::Object& entity );
 }

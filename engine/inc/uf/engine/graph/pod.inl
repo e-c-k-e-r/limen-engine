@@ -13,11 +13,11 @@ namespace pod {
 
 		int32_t type = 0;
 		int32_t typeMap = 0;
-		int32_t indexMap = -1; // its shadow map's first place in the texture table, -1: none to read; CASTS: it casts shadows a renderer with no maps draws its own way
+		int32_t indexMap = -1; // first shadow map slot in the texture table, -1 none; CASTS: shadows for a renderer without maps
 		static constexpr int32_t CASTS = -2;
 		float depthBias = 0;
 
-		// spot: direction (world space) and cosines of the cone's half angles, light between them raised to `exponent`
+		// spot: world space direction and cosines of the cone's half angles, light between them raised to `exponent`
 		// no cone is cosOuter -1
 		pod::Vector3f direction = { 0, 0, 1 };
 		alignas(4) float cosOuter = -1.0f;
@@ -37,7 +37,7 @@ namespace pod {
 		uf::stl::vector<int32_t> joints;
 		uf::stl::vector<pod::Matrix4f> inverseBindMatrices;
 
-		// a pose: joints are where their nodes were put, matrices made once (`settled`, unset to remake)
+		// posed: joints follow their nodes; settled: matrices computed, clear to recompute
 		bool posed = false;
 		bool settled = false;
 	};
@@ -70,14 +70,14 @@ namespace pod {
 		float cur = 0;
 	};
 	//
-	// (its name and place are its description's: uf::graph::nameOf, localOf, placeOf; its entity its graph's instance's: uf::graph::entityOf)
+	// name and place come from its description: uf::graph::nameOf, localOf, placeOf; its entity from the instance: uf::graph::entityOf
 	struct UF_API Node {
 		int32_t parent = -1;
 		int32_t mesh = -1;
 		int32_t skin = -1;
 		uf::stl::vector<int32_t> children;
 
-		// what its entity is made from (its importer's)
+		// the importer's description its entity is built from
 		std::shared_ptr<const uf::description::Description> description;
 	};
 
@@ -90,16 +90,16 @@ namespace pod {
 	struct UF_API ImageTexture {
 		uf::Image data;
 		uint8_t detail = 0;
-		uf::renderer::TextureKind kind = uf::renderer::TextureKind::FLAT; // CUBE: an importer's cube map (exported), else decided at process
-		bool lightmap = false; // an importer's own lightmap (RGBE, linear; the graph isn't baked)
-		uf::renderer::TextureDesc desc; // how it is uploaded (desc.kind is its kind): decided at process and kept, so a later upload (streamed, a restart's) is the same
+		uf::renderer::TextureKind kind = uf::renderer::TextureKind::FLAT; // CUBE: an importer's exported cube map, else decided at process
+		bool lightmap = false; // an importer's own lightmap: RGBE, linear, the graph isn't baked
+		uf::renderer::TextureDesc desc; // decided at process and kept so a streamed or restarted upload matches
 		uf::renderer::TextureId texture = 0; // the backend's
-		// the image itself, when `data` is the Dreamcast's layout of it (read for a renderer that draws those): what a renderer that does not, or an export, reads
+		// the plain image when `data` holds the Dreamcast layout: for renderers that don't draw that layout, and exports
 		pod::StreamRegion full;
 		size_t fullFormat = 0;
 	};
 
-	// how a texture asks to be sampled (glTF's), the same whichever backend draws it
+	// glTF sampling, backend independent
 	struct UF_API TextureSampler {
 		using Filter = uf::renderer::TextureFilter;
 		using Address = uf::renderer::TextureAddress;

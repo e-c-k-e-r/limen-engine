@@ -25,15 +25,15 @@ namespace {
 	using Metadata = ext::LightControlBehavior::Metadata;
 	using Lights = ext::LightControlBehavior::Lights;
 	using Kind = uf::io::Kind;
-	constexpr double STEP = 0.1; // (a letter of a pattern)
+	constexpr double STEP = 0.1; // seconds per pattern letter
 
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
 	char letterOf( char c ) { c = (char) std::tolower( (unsigned char) c ); return c < 'a' ? 'a' : c > 'z' ? 'z' : c; }
 	float levelOfLetter( char c ) { return ( letterOf( c ) - 'a' ) / 12.0f; }
-	uf::stl::string patternOf( const uf::stl::string& said ) { const auto p = uf::string::lowercase( uf::string::trim( said ) ); return p.empty() ? uf::stl::string( "m" ) : p; }
-	// whether a pattern's level changes as it runs
+	uf::stl::string patternOf( const uf::stl::string& text ) { const auto p = uf::string::lowercase( uf::string::trim( text ) ); return p.empty() ? uf::stl::string( "m" ) : p; }
+	// a pattern whose level varies
 	bool changes( const uf::stl::string& pattern ) { return std::any_of( pattern.begin(), pattern.end(), [&]( char c ) { return letterOf( c ) != letterOf( pattern.front() ); } ); }
-	// a fade's letter at a time: a step toward its end each `fade` seconds, the first as it begins (0: it is over)
+	// a fade's letter at a time: a step toward its end each `fade` seconds, the first at once; 0: over
 	char faded( const Metadata& m, double seconds ) {
 		const auto& run = m.run;
 		if ( !run.to ) return 0;
@@ -44,7 +44,7 @@ namespace {
 		return (char) at;
 	}
 
-	// what it puts its level to: its entity's light, or its children's
+	// the lights it drives: its entity's, or its children's
 	template<typename F> void eachLight( uf::Object& self, const Metadata& m, F&& f ) {
 		if ( m.lights == Lights::SELF ) { if ( self.hasComponent<ext::LightBehavior::Metadata>() ) f( self.getComponent<ext::LightBehavior::Metadata>() ); return; }
 		for ( auto* child : self.getChildren() ) if ( child && child->hasComponent<ext::LightBehavior::Metadata>() ) f( child->getComponent<ext::LightBehavior::Metadata>() );
@@ -83,11 +83,11 @@ float ext::LightControlBehavior::level( uf::Object& self, double seconds, double
 }
 void ext::LightControlBehavior::advance( uf::Object& self, double seconds ) {
 	auto& m = this->getComponent<Metadata>();
-	if ( m.run.to && !::faded( m, seconds ) ) m.run.to = 0; // (its fade is over: its pattern)
+	if ( m.run.to && !::faded( m, seconds ) ) m.run.to = 0; // fade over: back to its pattern
 	const float lit = level( self, seconds );
 	::eachLight( self, m, [&]( ext::LightBehavior::Metadata& light ) {
 		if ( light.level == lit ) return;
-		if ( light.level <= 0.0f && lit > 0.0f ) light.drawn.dirty = true; // (its shadow map was not kept while it was dark)
+		if ( light.level <= 0.0f && lit > 0.0f ) light.drawn.dirty = true; // its shadow map was not updated while dark
 		light.level = lit;
 	});
 	m.run.lit = lit;
@@ -96,7 +96,7 @@ void ext::LightControlBehavior::advance( uf::Object& self, double seconds ) {
 void ext::LightControlBehavior::set( uf::Object& self, bool on, size_t activator ) {
 	auto& m = this->getComponent<Metadata>();
 	m.on = on;
-	if ( !on ) m.run.to = 0; // (a fade ends with it)
+	if ( !on ) m.run.to = 0; // ends a fade
 	if ( this->hasComponent<ext::AmbientSoundBehavior::Metadata>() ) ext::AmbientSoundBehavior::set( self, on );
 	advance( self, ::now( self ) );
 	self.wake();
@@ -129,7 +129,7 @@ void ext::LightControlBehavior::initialize( uf::Object& self ) {
 		m.pattern = pattern;
 		set( e.as<uf::Object>(), true, msg.activator );
 	} );
-	// (Dark's: a frob)
+	// Dark's frob
 	if ( m.use ) in( "Use", Kind::NONE, "a use: dark if it is lit, else lit, and what it is linked to is told which", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& self = e.as<uf::Object>();
 		auto& m = meta( e );
@@ -145,8 +145,8 @@ void ext::LightControlBehavior::tick( uf::Object& self ) {
 	advance( self, at );
 	double next = -1.0;
 	level( self, at, &next );
-	// (asleep until its level changes next: its next letter, a fade's next step; a steady one until it is told something. On the movers' channel, not its
-	// light's, which sleeps at once and would put it to sleep with it)
+	// asleep until its next letter or fade step; a steady one until an input
+	// on the movers' channel: the light channel sleeps at once and would take it along
 	if ( next < 0.0 ) this->sleepAt( uf::scene::SLEEP_MOVER, token );
 	else this->sleepUntil( uf::scene::SLEEP_MOVER, token, uf::time::simulation::current + std::max( 0.0, next - at ) );
 }
@@ -168,21 +168,21 @@ const uf::property::Table& ext::LightControlBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps of it: nothing of its own (whether it is lit, its pattern: its record's properties; a fade is over)
+// nothing of its own: on and pattern are record properties, and a fade does not survive
 void ext::LightControlBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-// (an older record's: whether it was lit and its pattern)
+// an older record's on and pattern
 void ext::LightControlBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const bool lit = reader.u8() != 0;
-	const auto said = reader.string();
+	const auto recorded = reader.string();
 	if ( !reader.ok() ) return;
-	pattern = ::patternOf( said );
+	pattern = ::patternOf( recorded );
 	run.to = 0;
 	ext::LightControlBehavior::set( self, lit );
 }
 
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h): whether it is lit, its pattern
+// bound by the Lua C API, native.h: on, pattern
 UF_LUA_NATIVE( ext::LightControlBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::LightControlBehavior::Metadata)
 namespace {

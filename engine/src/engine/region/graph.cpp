@@ -1,4 +1,4 @@
-// The regions that a graph says it has, as a map and what is in each (see uf/engine/region/graph.h)
+// a graph's listed regions as a map and the nodes in each, see uf/engine/region/graph.h
 #include <uf/engine/region/graph.h>
 #include <uf/engine/description/description.h>
 #include <uf/utils/singletons/pre_main.h>
@@ -40,18 +40,18 @@ const uf::property::Table& uf::region::Layout::properties() {
 }
 
 namespace {
-	// (path only: read from the graph's layers)
+	// path only: read from the graph's layers
 	static uf::StaticInitialization regionLayout( []{ uf::property::bind( { &uf::region::Layout::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 
-	// the cells along x, y and z of the grid a graph is cut by (its importer's `grid.size`), none: { 0, 0, 0 }
+	// cells along x, y, z of the importer's `grid.size`, 0 0 0 for none
 	pod::Vector3ui gridOf( const uf::Object& root ) {
 		const auto* importer = root.getComponentPointer<uf::graph::Importer>();
-		const auto said = importer ? importer->grid.size : pod::Vector3ui{ 0, 0, 0 };
-		return said.x || said.y || said.z ? uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
+		const auto size = importer ? importer->grid.size : pod::Vector3ui{ 0, 0, 0 };
+		return size.x || size.y || size.z ? uf::vector::max( size, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
 	}
 
-	// a graph cut by a grid with no regions of its own: the cells it has anything in, each with what is in it (a node at the top and all below it, by the
-	// middle of what it draws, else where it is); its world is not in one, its draws are of the cells they overlap
+	// a graph cut by a grid with no regions of its own: a region per occupied cell, a top-level node and its subtree placed by its drawn centre,
+	// else its origin; the world belongs to none but its draws mark the cells they overlap
 	void gridRegions( uf::Object& root, uf::region::GraphRegions& out ) {
 		const auto divisions = ::gridOf( root );
 		if ( divisions.x == 0 || divisions.x * divisions.y * divisions.z <= 1 ) return;
@@ -97,7 +97,7 @@ namespace {
 			out.members.emplace_back();
 			return id;
 		};
-		// (the world's draws: its cells, those its draws overlap)
+		// the cells the world's draws overlap
 		if ( 0 <= world && world < (int32_t) graphModel.nodes.size() && 0 <= graphModel.nodes[world].mesh && graphModel.nodes[world].mesh < (int32_t) graphModel.primitives.size() ) {
 			auto found = primitives.map.find( graphModel.primitives[graphModel.nodes[world].mesh] );
 			const auto model = uf::graph::placeOf( graphModel, world );
@@ -129,34 +129,33 @@ size_t uf::region::fromGraph( uf::Object& root, GraphRegions& out ) {
 	const auto& nodes = uf::graph::modelOf( root ).nodes;
 	out.regionOf.assign( nodes.size(), NONE );
 
-	// the regions it lists (what its importer made: a node that is one, with what is below it; a level not cut by them, a bsp's clusters), the nodes in
-	// them said so
+	// the importer's listed regions: a node with its subtree, or a level not cut by nodes such as a bsp's clusters, plus their member nodes
 	uf::region::Layout layout;
 	uf::description::load( uf::graph::layersOf( root ), uf::region::Layout::properties(), &layout );
 	out.chunks = std::move( layout.chunks );
 	uf::stl::vector<std::pair<Id, const uf::region::Outline*>> listed;
-	for ( const auto& said : layout.regions ) {
+	for ( const auto& outline : layout.regions ) {
 		Region region;
-		if ( said.bounded ) {
-			region.bounds.lo = said.min; region.bounds.hi = said.max;
+		if ( outline.bounded ) {
+			region.bounds.lo = outline.min; region.bounds.hi = outline.max;
 			for ( size_t i = 0; i < 3; ++i ) if ( region.bounds.lo[i] > region.bounds.hi[i] ) std::swap( region.bounds.lo[i], region.bounds.hi[i] );
 			region.bounds.valid = true;
 			region.anchor = region.center();
-		} else if ( said.anchored ) region.anchor = said.anchor;
+		} else if ( outline.anchored ) region.anchor = outline.anchor;
 		else continue;
-		const uint64_t key = (uint64_t) said.id;
+		const uint64_t key = (uint64_t) outline.id;
 		if ( out.map.find( key ) != NONE ) continue;
 		const Id id = out.map.ensure( key, region );
-		const bool noded = 0 <= said.node && said.node < (int32_t) nodes.size();
-		out.node.push_back( noded ? said.node : -1 );
+		const bool noded = 0 <= outline.node && outline.node < (int32_t) nodes.size();
+		out.node.push_back( noded ? outline.node : -1 );
 		out.members.emplace_back();
-		if ( noded ) out.regionOf[said.node] = id;
-		listed.emplace_back( id, &said );
+		if ( noded ) out.regionOf[outline.node] = id;
+		listed.emplace_back( id, &outline );
 	}
 	// what each sees: runs of ids, [first, last]
-	for ( auto& [id, said] : listed ) for ( const auto& [ first, last ] : said->visible ) for ( int64_t key = first; key <= last; ++key ) out.map.see( id, out.map.find( (uint64_t) key ) );
+	for ( auto& [id, outline] : listed ) for ( const auto& [ first, last ] : outline->visible ) for ( int64_t key = first; key <= last; ++key ) out.map.see( id, out.map.find( (uint64_t) key ) );
 
-	// what is below a region's node is in it (a region node below another's is its own)
+	// a region node's subtree is in it, up to a nested region node
 	for ( Id id = 0; id < out.map.size(); ++id ) {
 		if ( out.node[id] < 0 ) continue;
 		uf::stl::vector<int32_t> stack( nodes[out.node[id]].children.begin(), nodes[out.node[id]].children.end() );
@@ -168,8 +167,8 @@ size_t uf::region::fromGraph( uf::Object& root, GraphRegions& out ) {
 			for ( int32_t grandchild : nodes[child].children ) stack.push_back( grandchild );
 		}
 	}
-	// the nodes it says are in one, and what is below them
-	for ( auto& [id, said] : listed ) for ( const int32_t member : said->members ) {
+	// listed member nodes and their subtrees
+	for ( auto& [id, outline] : listed ) for ( const int32_t member : outline->members ) {
 		uf::stl::vector<int32_t> stack{ member };
 		while ( !stack.empty() ) {
 			const int32_t node = stack.back(); stack.pop_back();
@@ -182,18 +181,18 @@ size_t uf::region::fromGraph( uf::Object& root, GraphRegions& out ) {
 	for ( auto& members : out.members ) std::sort( members.begin(), members.end() );
 
 	// the portals, once every region is there to be named
-	uf::stl::vector<std::pair<Id, Id>> said;
+	uf::stl::vector<std::pair<Id, Id>> links;
 	for ( auto& [id, region] : listed ) for ( const auto& portal : region->portals ) {
 		const Id to = out.map.find( (uint64_t) portal.to );
 		if ( to == NONE ) { ++out.unresolved; continue; }
-		said.emplace_back( id, to );
+		links.emplace_back( id, to );
 		if ( uf::vector::isValid( portal.at ) ) out.map.link( id, to, portal.at, portal.radius );
 		else out.map.link( id, to );
 	}
-	std::sort( said.begin(), said.end() );
-	for ( auto& [from, to] : said ) if ( !std::binary_search( said.begin(), said.end(), std::make_pair( to, from ) ) ) ++out.oneSided;
+	std::sort( links.begin(), links.end() );
+	for ( auto& [from, to] : links ) if ( !std::binary_search( links.begin(), links.end(), std::make_pair( to, from ) ) ) ++out.oneSided;
 
-	// none of its own: its grid's cells, when it is cut by one
+	// no regions of its own: its grid's cells, when it is cut by one
 	if ( out.map.size() == 0 ) ::gridRegions( root, out );
 	return out.map.size();
 }

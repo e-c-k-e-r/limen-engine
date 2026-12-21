@@ -4,7 +4,7 @@
 #include <uf/utils/tests/tests.h>
 #include <cmath>
 
-TEST(Water_ALiquidIsWhatSourceSaysIsOne, {
+TEST(Water_ALiquidIsWhatSourceTreatsAsWater, {
 	EXPECT_TRUE( ext::valve::isWater( "water", 0, false ) );
 	EXPECT_TRUE( ext::valve::isWater( "lightmappedgeneric", 1, true ) );
 	EXPECT_TRUE( ext::valve::isWater( "lightmappedgeneric", 1, false ) );

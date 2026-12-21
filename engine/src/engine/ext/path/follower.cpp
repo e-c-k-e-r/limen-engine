@@ -28,8 +28,8 @@ namespace {
 	using Kind = uf::io::Kind;
 	namespace Node = ext::PathNodeBehavior;
 	constexpr float RAD = 3.14159265358979f / 180.0f;
-	constexpr float THERE = 1.0e-4f; // (metres: at a node)
-	constexpr float NEAR = 0.1f; // (metres: a lift at its node)
+	constexpr float THERE = 1.0e-4f; // metres: at a node
+	constexpr float NEAR = 0.1f; // metres: a lift at its node
 
 	pod::PhysicsBody* bodyOf( uf::Object& self ) {
 		if ( !self.hasComponent<pod::PhysicsBody>() ) return nullptr;
@@ -43,7 +43,7 @@ namespace {
 	int way( const Metadata& m ) { return m.run.dir < 0.0f ? -1 : 1; }
 	bool going( const Metadata& m ) { return m.run.placed && ( m.run.to || !m.run.toRef.empty() ) && m.run.speed > 0.0f && m.run.waiting == Waiting::NONE; }
 
-	// a node by what names it (a name, an ID), as its links would find it
+	// a node by name or ID, as its links resolve it
 	uf::Object* found( uf::Object& self, const uf::stl::string& target ) {
 		if ( target.empty() ) return nullptr;
 		auto* state = uf::io::stateOf( self );
@@ -51,7 +51,7 @@ namespace {
 		for ( auto* e : uf::io::targets( *state, target, &self ) ) if ( e != &self && e->hasComponent<Node::Metadata>() ) return &e->as<uf::Object>();
 		return nullptr;
 	}
-	// what names a node to it: "#key" in its own file, else its ID, else its name
+	// "#key" within its own file, else its ID, else its name
 	uf::stl::string refOf( uf::Object& self, uf::Object& node ) {
 		const auto id = uf::io::idOf( node );
 		const auto hash = id.find( '#' );
@@ -61,7 +61,7 @@ namespace {
 		}
 		return node.hasComponent<uf::io::Links>() ? node.getComponent<uf::io::Links>().name : "";
 	}
-	// the nodes it is between (found again by what named them, when they were made again)
+	// by uid, else resolved again by ref when the node was recreated
 	uf::Object* nodeOf( uf::Object& self, size_t& uid, const uf::stl::string& ref ) {
 		if ( !uid && ref.empty() ) return nullptr;
 		if ( uid ) if ( auto* e = uf::Entity::find( uid ); e && e->hasComponent<Node::Metadata>() ) return &e->as<uf::Object>();
@@ -73,10 +73,10 @@ namespace {
 	uf::Object* to( uf::Object& self, Metadata& m ) { return ::nodeOf( self, m.run.to, m.run.toRef ); }
 	void from( uf::Object& self, Metadata& m, uf::Object* node ) { m.run.from = node ? node->getUid() : 0; m.run.fromRef = node ? ::refOf( self, *node ) : ""; }
 	void to( uf::Object& self, Metadata& m, uf::Object* node ) { m.run.to = node ? node->getUid() : 0; m.run.toRef = node ? ::refOf( self, *node ) : ""; }
-	// the node on from one the way it goes, unless that is the end of the line
+	// null at the end of the line
 	uf::Object* onward( uf::Object& node, int way ) { auto* next = Node::nextOf( node, way ); return next && !::of( *next ).disabled ? next : nullptr; }
 
-	// where its link of `target` points (a lift's next leg), and that link pointed at another (kept in its record, as links made while it runs are)
+	// a lift's next leg is its `target` link; repointing it is recorded, as all runtime links are
 	uf::Object* targeted( uf::Object& self, Metadata& m ) {
 		if ( m.target.empty() ) return nullptr;
 		const auto links = uf::io::linksOf( self, m.target );
@@ -92,7 +92,7 @@ namespace {
 		uf::io::addLink( self, link );
 	}
 
-	// its transform where it is to be (in its parent's space)
+	// transform to its target pose, in parent space
 	void put( uf::Object& self, Metadata& m ) {
 		auto& transform = this->getComponent<pod::Transform<>>();
 		const auto origin = m.run.at + m.offset;
@@ -105,9 +105,8 @@ namespace {
 			transform.orientation = m.run.facing;
 		}
 	}
-	// its pose: its body brought where it is to be by its velocities over the physics' time still to come and a tick (what stands on it goes with it), else its
-	// transform put there. Still, its body is brought there the same way, never put there (a move of its transform is a push of a step's velocity to what
-	// rides it): as near as its steps take it, it stops
+	// a body reaches its target by velocity over the pending physics time plus a tick so riders come along; without a body the transform is set
+	// a still body settles the same way, never snapped: moving its transform would push riders with a step's velocity
 	void pose( uf::Object& self, Metadata& m, float dt ) {
 		auto* body = ::bodyOf( self );
 		if ( !body ) { ::put( self, m ); m.run.settled = true; return; }
@@ -117,7 +116,7 @@ namespace {
 		const float over = std::max( 1.0e-4f, dt + ( uf::physics::settings.fixedStep ? std::max( 0.0f, body->world->timeAccumulator ) : 0.0f ) );
 		const auto error = m.run.at + m.offset - sim.position;
 		auto dq = uf::quaternion::multiply( m.run.facing, uf::quaternion::inverse( sim.orientation ) );
-		if ( dq.w < 0.0f ) dq = dq * -1.0f; // (the same turn, the short way)
+		if ( dq.w < 0.0f ) dq = dq * -1.0f; // the short way
 		const bool there = uf::vector::norm( error ) < 1.0e-3f && dq.w > 0.99999f;
 		if ( moves ) m.run.settling = 0;
 		if ( moves || ( !there && m.run.settling++ < 30 ) ) {
@@ -130,7 +129,7 @@ namespace {
 		uf::physics::setAngularVelocity( *body, pod::Vector3f{} );
 		m.run.settled = true; m.run.settling = 0;
 	}
-	// there at once: its transform put there, its body there and still (what it is told in the same tick moves it from there)
+	// transform and body at once, the body still; input in the same tick moves it from there
 	void snap( uf::Object& self, Metadata& m ) {
 		::put( self, m );
 		if ( auto* body = ::bodyOf( self ) ) {
@@ -142,7 +141,6 @@ namespace {
 		m.run.settled = true; m.run.settling = 0;
 	}
 
-	// its sounds as it starts and stops moving
 	void sounded( uf::Object& self, Metadata& m ) {
 		const bool moves = ::going( m );
 		if ( moves == m.run.sounding ) return;
@@ -158,7 +156,7 @@ namespace {
 		}
 	}
 
-	// the point `distance` on along its path the way it goes (past its end: straight on along its last stretch; the end of the line is not looked at)
+	// the path point `distance` ahead; past the path's end it extends the last stretch, ignoring the end of the line
 	bool ahead( uf::Object& self, Metadata& m, float distance, pod::Vector3f& out ) {
 		pod::Vector3f at = m.run.at;
 		uf::Object* node = ::to( self, m );
@@ -183,7 +181,7 @@ namespace {
 		}
 		return false;
 	}
-	// how far it is along from one node to the next (0 .. 1)
+	// 0 .. 1 between its nodes
 	float along( uf::Object& self, Metadata& m ) {
 		auto* a = ::from( self, m );
 		auto* b = ::to( self, m );
@@ -191,7 +189,7 @@ namespace {
 		const float span = uf::vector::norm( ::placeOf( *b ) - ::placeOf( *a ) );
 		return span > 0.0f ? std::min( 1.0f, uf::vector::norm( m.run.at - ::placeOf( *a ) ) / span ) : 1.0f;
 	}
-	// turned to face along its track (as Source does each tick: at once), leaning into a turn of more than 5 degrees a second up to `bank`
+	// faces along its track at once each tick, as Source; banks up to `bank` into turns over 5 degrees a second
 	void face( uf::Object& self, Metadata& m, float dt ) {
 		if ( m.mode != Mode::TRACK || m.fixed || m.facing == Facing::NONE ) return;
 		pod::Vector2f angles;
@@ -213,7 +211,7 @@ namespace {
 			angles = ext::PathFollowerBehavior::anglesOf( way );
 		}
 		if ( !m.pitch ) angles.x = 0.0f;
-		// (more than 5 degrees a second either way: toward `bank` that way at twice it a second; else upright four times as fast)
+		// over 5 degrees a second: toward `bank` at twice it a second; else upright four times as fast
 		if ( m.bank != 0.0f && dt > 0.0f && m.run.turned ) {
 			const float turning = ( std::fmod( std::fmod( angles.y - m.run.lastYaw + 180.0f, 360.0f ) + 360.0f, 360.0f ) - 180.0f ) / dt;
 			const auto toward = [&]( float target, float rate ) { return std::clamp( target - m.run.roll, -rate, rate ); };
@@ -225,7 +223,7 @@ namespace {
 		m.run.lastYaw = angles.y; m.run.turned = true;
 		m.run.facing = ext::PathFollowerBehavior::turnOf( angles.x, angles.y, m.run.roll );
 	}
-	// facing along its track from where it is put (a point `wheels` on), or as a node says
+	// placed: toward the point `wheels` ahead; else the node's way
 	void faceOn( uf::Object& self, Metadata& m, uf::Object& node, bool placed ) {
 		if ( m.mode != Mode::TRACK || m.fixed ) return;
 		pod::Vector2f angles;
@@ -241,13 +239,13 @@ namespace {
 		m.run.facing = ext::PathFollowerBehavior::turnOf( angles.x, angles.y, 0.0f );
 	}
 
-	// a lift's or a corner's leg from where it is: the speed of the node it leaves, else of the one before where it goes, else what it had
+	// a lift's or corner follower's leg speed: the departed node's, else the one before its destination's, else its current, else max
 	float leg( uf::Object& self, Metadata& m ) {
 		if ( auto* a = ::from( self, m ); a && ::of( *a ).speed > 0.0f ) return ::of( *a ).speed;
 		if ( auto* b = ::to( self, m ) ) if ( auto* before = Node::previousOf( *b ); before && ::of( *before ).speed > 0.0f ) return ::of( *before ).speed;
 		return m.run.speed > 0.0f ? m.run.speed : m.max;
 	}
-	// waiting at a node: until it is told to go on, or for a while (a Start it sends itself, with a generation: one made stale is dropped)
+	// waits until told, or for `seconds` by a Start sent to itself; the generation drops a stale one
 	void hold( uf::Object& self, Metadata& m, float seconds ) {
 		++m.run.generation;
 		m.run.until = -1.0;
@@ -261,7 +259,7 @@ namespace {
 		uf::io::input( self, back, seconds );
 	}
 
-	// put on a node: its OnTeleport (the follower the activator)
+	// the node fires OnTeleport with the follower as activator
 	void teleported( uf::Object& self, Metadata& m, uf::Object& node ) {
 		m.run.at = ::placeOf( node );
 		::from( self, m, &node );
@@ -270,8 +268,8 @@ namespace {
 		::snap( self, m );
 		uf::io::fire( node, "OnTeleport", {}, self.getUid() );
 	}
-	// at a node: its OnPass; then as the follower is (a train takes the node's speed where it is not driven, and the end of the line stops it; one that waits
-	// at its corners waits there; a lift's next leg is pointed at). How deep it goes (teleports on teleports) is bounded
+	// OnPass, then by mode: an undriven train takes the node's speed and stops at the end of the line; a corner follower waits; a lift repoints its next leg
+	// chained teleports are bounded by depth
 	void arrive( uf::Object& self, Metadata& m, uf::Object& node, int depth = 0 ) {
 		auto& n = ::of( node );
 		m.run.at = ::placeOf( node );
@@ -288,11 +286,11 @@ namespace {
 		}
 		auto* next = ::onward( node, 1 );
 		::to( self, m, next );
-		if ( m.mode == Mode::ELEVATOR && next ) ::repoint( self, m, next ); // (at the end of its path: still pointed where it is)
+		if ( m.mode == Mode::ELEVATOR && next ) ::repoint( self, m, next ); // at the path's end it stays pointed here
 		if ( n.stop || n.wait < 0.0f || !next ) { ::hold( self, m, 0.0f ); return; }
 		if ( n.wait > 0.0f ) { ::hold( self, m, n.wait ); return; }
 		m.run.speed = ::leg( self, m );
-		// (to a corner that is teleported to: there at once, and at it)
+		// a teleport corner: arrives there at once
 		if ( ::of( *next ).teleport && depth < 8 ) {
 			m.run.at = ::placeOf( *next );
 			::snap( self, m );
@@ -301,7 +299,7 @@ namespace {
 		}
 	}
 
-	// turned back: the nodes it is between swapped (at a node: on from it the other way)
+	// swaps its nodes; at a node, continues from it the other way
 	void reverse( uf::Object& self, Metadata& m ) {
 		m.run.dir = -m.run.dir;
 		m.run.turned = false;
@@ -313,7 +311,7 @@ namespace {
 		else if ( !a && b && uf::vector::norm( ::placeOf( *b ) - m.run.at ) < THERE ) { ::from( self, m, b ); ::to( self, m, ::onward( *b, ::way( m ) ) ); }
 		m.run.altered = true;
 	}
-	// to a speed in its time (accel, decel); none: at once
+	// ramps by accel or decel; at once without one
 	void accelerate( uf::Object& self, Metadata& m, float desired ) {
 		const float rate = desired > m.run.speed ? m.accel : m.decel;
 		if ( rate <= 0.0f ) { ext::PathFollowerBehavior::setSpeed( self, desired ); return; }
@@ -343,7 +341,7 @@ bool ext::PathFollowerBehavior::place( uf::Object& self ) {
 	if ( !first ) return false;
 	m.run.placed = true;
 	if ( m.mode == Mode::ELEVATOR ) {
-		// (where it is: at its first node, or on its way to where its link points)
+		// stays where it is: at its first node, or on the way to its link's target
 		m.run.at = uf::transform::flatten( this->getComponent<pod::Transform<>>() ).position - m.offset;
 		::from( self, m, uf::vector::norm( ::placeOf( *first ) - m.run.at ) < NEAR ? first : nullptr );
 		auto* next = ::targeted( self, m );
@@ -351,7 +349,7 @@ bool ext::PathFollowerBehavior::place( uf::Object& self ) {
 		if ( m.run.waiting == Waiting::NONE ) { m.run.waiting = Waiting::TOLD; go( self ); }
 		return true;
 	}
-	// put on it (a train facing along its track), its center where it says
+	// centred on the node, a train facing along its track
 	m.run.at = ::placeOf( *first );
 	::from( self, m, first );
 	::to( self, m, ::onward( *first, m.mode == Mode::TRACK ? ::way( m ) : 1 ) );
@@ -359,7 +357,7 @@ bool ext::PathFollowerBehavior::place( uf::Object& self ) {
 	::snap( self, m );
 	m.run.altered = true;
 	if ( m.mode == Mode::TRACK ) {
-		// (as it comes to it: its OnPass, its speed where it is not driven)
+		// as an arrival: OnPass, and the node's speed when undriven
 		auto& n = ::of( *first );
 		uf::io::fire( *first, "OnPass", {}, self.getUid() );
 		if ( n.stopControl ) m.driven = false;
@@ -374,15 +372,15 @@ void ext::PathFollowerBehavior::setSpeed( uf::Object& self, float speed ) {
 	speed = std::abs( speed );
 	m.run.accelerating = false;
 	m.run.altered = true;
-	if ( m.mode != Mode::TRACK ) { m.run.speed = speed; self.wake(); return; } // (a corner's or a lift's: its legs')
+	if ( m.mode != Mode::TRACK ) { m.run.speed = speed; self.wake(); return; } // leg speed
 	const float was = m.run.speed;
 	m.run.unmodified = speed;
 	m.run.speed = speed * ( m.run.dir > 0.0f ? m.run.modifier : 1.0f );
 	if ( was == 0.0f && m.run.speed > 0.0f ) {
 		uf::io::fire( self, "OnStart", {}, self.getUid() );
-		// (stopped at the end of the line: on from there, if the way on is open now)
+		// stopped at the end of the line: continue if the way on is open now
 		if ( !::to( self, m ) ) if ( auto* a = ::from( self, m ) ) ::to( self, m, ::onward( *a, ::way( m ) ) );
-	} else if ( was > 0.0f && m.run.speed == 0.0f ) m.run.old = 0.0f; // (as Source's Stop after its speed is 0: a Resume then does nothing)
+	} else if ( was > 0.0f && m.run.speed == 0.0f ) m.run.old = 0.0f; // as Source's Stop at speed 0: a later Resume does nothing
 	self.wake();
 }
 void ext::PathFollowerBehavior::teleport( uf::Object& self, uf::Object& node ) {
@@ -397,7 +395,7 @@ void ext::PathFollowerBehavior::go( uf::Object& self, size_t activator ) {
 	if ( !place( self ) ) return;
 	if ( m.mode == Mode::TRACK ) { if ( m.run.speed == 0.0f ) setSpeed( self, m.max ); return; }
 	if ( m.run.waiting == Waiting::NONE && ::going( m ) ) return;
-	// (a lift at its next node: the leg after it)
+	// a lift at its next node takes the leg after it
 	if ( m.mode == Mode::ELEVATOR ) {
 		auto* b = ::to( self, m );
 		if ( b && uf::vector::norm( ::placeOf( *b ) - m.run.at ) < NEAR ) {
@@ -420,7 +418,6 @@ void ext::PathFollowerBehavior::advance( uf::Object& self, float dt ) {
 	auto& m = this->getComponent<Metadata>();
 	auto& run = m.run;
 	if ( !run.placed ) return;
-	// to the speed it was told to get to
 	if ( run.accelerating && dt > 0.0f ) {
 		const float rate = run.desired > run.speed ? m.accel : m.decel;
 		const float step = rate * dt;
@@ -433,7 +430,7 @@ void ext::PathFollowerBehavior::advance( uf::Object& self, float dt ) {
 		}
 	}
 	if ( ::going( m ) ) {
-		// its speed from its nodes' (blended from the last's to the next's, eased)
+		// speed blended from the last node's to the next's
 		if ( m.mode == Mode::TRACK && m.blend != Blend::NONE && !run.accelerating ) {
 			auto* a = ::from( self, m );
 			auto* b = ::to( self, m );
@@ -447,7 +444,7 @@ void ext::PathFollowerBehavior::advance( uf::Object& self, float dt ) {
 		float left = run.speed * dt;
 		for ( int i = 0; i < 64 && left > 0.0f && ::going( m ); ++i ) {
 			auto* b = ::to( self, m );
-			if ( !b ) { run.old = run.speed; run.speed = 0.0f; break; } // (where it went is gone)
+			if ( !b ) { run.old = run.speed; run.speed = 0.0f; break; } // destination gone
 			const auto d = ::placeOf( *b ) - run.at;
 			const float length = uf::vector::norm( d );
 			if ( length > left ) { run.at += d / length * left; left = 0.0f; break; }
@@ -473,13 +470,13 @@ void ext::PathFollowerBehavior::initialize( uf::Object& self ) {
 	run.at = uf::transform::flatten( this->getComponent<pod::Transform<>>() ).position - m.offset;
 	run.dir = m.speed < 0.0f ? -1.0f : 1.0f;
 	run.speed = run.unmodified = std::abs( m.speed );
-	// (a corner's or a lift's: still until it is told, unless it goes from the start)
+	// a corner follower or lift waits to be told unless it has a start speed
 	if ( m.mode != Mode::TRACK ) {
 		run.waiting = run.speed > 0.0f ? Waiting::NONE : Waiting::TOLD;
 		if ( run.speed <= 0.0f ) run.speed = m.max;
 	}
 
-	// what it takes and gives (uf::io); its first node is found at its scene's start, when all of it is there
+	// its first node is resolved at scene start, once every entity exists
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
 	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
 	const auto by = []( const uf::io::Message& msg ) { return msg.activator ? msg.activator : msg.caller; };
@@ -495,10 +492,10 @@ void ext::PathFollowerBehavior::initialize( uf::Object& self ) {
 	};
 	const auto start = [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
-		// (its wait's end: one of a wait since is dropped)
+		// its own wait's end; stale after another wait
 		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.waiting == Waiting::TIMED ) go( e.as<uf::Object>() ); return; }
 		if ( m.mode == Mode::TRACK ) setSpeed( e.as<uf::Object>(), m.max );
-		else if ( m.run.waiting == Waiting::TOLD ) go( e.as<uf::Object>(), by( msg ) ); // (not during a wait at a corner, as Source's)
+		else if ( m.run.waiting == Waiting::TOLD ) go( e.as<uf::Object>(), by( msg ) ); // not during a timed corner wait, as Source
 	};
 	in( "Start", Kind::NONE, "it goes (a train at its most; one that waits at a node, on from it)", start );
 	in( "Stop", Kind::NONE, "it stops where it is", [=]( uf::Entity& e, const uf::io::Message& ) { stop( e ); } );
@@ -547,7 +544,7 @@ void ext::PathFollowerBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
 	auto& m = this->getComponent<Metadata>();
 	advance( self, uf::time::simulation::delta );
-	if ( !::going( m ) && !m.run.accelerating && m.run.settled ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // (asleep until it is told something; an entity is not a Mover too)
+	if ( !::going( m ) && !m.run.accelerating && m.run.settled ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // until an input; an entity is never also a Mover
 }
 static uf::StaticInitialization PathFollowerBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::PathFollowerBehavior::tick, uf::scene::SLEEP_MOVER ); } );
 void ext::PathFollowerBehavior::render( uf::Object& self ) {}
@@ -582,8 +579,7 @@ const uf::property::Table& ext::PathFollowerBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps (uf/engine/record/entity.h): nothing until it is put on its path or told something; else the nodes it is between (by what names
-// them), the point it is at, the way it faces, its speeds, what it waits for and how long, whether it is driven (where it is is its entity's)
+// nothing recorded until placed or told something; else node refs, path point, facing, speeds, wait and driven; the transform is the entity's
 void ext::PathFollowerBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.placed || !run.altered ) return;
 	writer.u8( 1 );
@@ -611,7 +607,7 @@ void ext::PathFollowerBehavior::Metadata::unpack( uf::Object& self, uf::record::
 	run.placed = true; run.altered = true;
 	run.accelerating = flags & 1;
 	driven = flags & 2;
-	// (its nodes found by what named them, when they are wanted: they may be made after it)
+	// nodes resolved lazily by ref: they may be created after it
 	run.from = run.to = 0;
 	run.fromRef = a; run.toRef = b;
 	run.at = at; run.facing = facing;

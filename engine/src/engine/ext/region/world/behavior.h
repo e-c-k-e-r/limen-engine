@@ -10,17 +10,21 @@
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/memory/unordered_set.h>
 #include <uf/engine/property/property.h>
+#include <uf/engine/record/archive.h>
 
 namespace ext {
 	namespace WorldRegionBehavior {
-		// `regions.stream` as it is said: true, false, or "auto" (where the renderer streams, uf::renderer::caps().streams: the Dreamcast, GL)
+		// `regions.stream`: true, false, or "auto", which streams where uf::renderer::caps().streams: the Dreamcast, GL
 		enum class Streaming : uint8_t { OFF, ON, AUTO };
-		// what a change of a property makes again (uf::property)
-		enum Changes : uint32_t { STREAM = 1 }; // whether its world's draws are streamed
+		// `regions.entities.away`: destroy records what differs from their description and respawns them on return;
+		// detach keeps them alive out of the scene and puts them back as they were, trading memory for no respawn
+		enum class Away : uint8_t { DESTROY, DETACH };
+		// property change effects
+		enum Changes : uint32_t { STREAM = 1, AWAY = 2 }; // world draws streamed; detached entities destroyed as destroy mode would
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		// regions a graph says it has, kept resident about the scene's controller by a policy
+		// a graph's regions, kept resident around the scene's controller by a policy
 		// config is under "regions", see uf/engine/region/graph.h
 		UF_BEHAVIOR_DEFINE_METADATA(
 			struct {
@@ -52,9 +56,10 @@ namespace ext {
 					uint32_t budget = 1;
 					uint32_t nodes = 6;
 					float ms = 0.0f;
+					Away away = Away::DESTROY;
 				} entities;
 				Streaming streaming = Streaming::OFF;
-				bool stream = false; // (what its streaming is, of this renderer)
+				bool stream = false; // `streaming` resolved for this renderer
 				struct {
 					uf::stl::string policy = "";
 					float load = -1.0f;
@@ -78,24 +83,26 @@ namespace ext {
 			uf::stl::vector<int8_t> drawLevels;
 			size_t drawCount = 0;
 			bool warnedStream = false;
-			size_t orphans = 0; // how many of them no room has any of
+			size_t orphans = 0; // draws in no room
 			uf::region::Streamer entityStreamer;
 			uf::stl::vector<uint8_t> removed;
-			// by node key (uf::graph::keyOf): what an entity taken out held, kept until it is made again, then waiting to be given to it
+			// by node key, uf::graph::keyOf: a despawned entity's record until it respawns, then waiting to be applied
 			uf::stl::unordered_map<uint64_t, uf::stl::vector<uint8_t>> records;
 			struct Waiting {
 				uf::stl::vector<uint8_t> bytes;
 				double since = 0.0;
 			};
 			uf::stl::unordered_map<uint64_t, Waiting> waiting;
+			// topmost detached entities by uid; owned here and queued with this one, since the GC frees only what is queued
+			uf::stl::unordered_set<size_t> detached;
 			uf::stl::vector<std::pair<uf::region::Id, size_t>> bringing;
 			struct {
 				size_t taken = 0, brought = 0, refused = 0; // regions
-				size_t kept = 0, bytes = 0; // records, and what they are
+				size_t recorded = 0, bytes = 0; // records and their size
 				double worst = 0.0, total = 0.0;
 				double worstNode = 0.0;
-				uf::stl::string worstName; // and which
-				size_t made = 0; // nodes made again
+				uf::stl::string worstName;
+				size_t respawned = 0; // nodes
 			} entityStats;
 			size_t holdUid = 0;
 			double holdSince = 0.0;
@@ -113,9 +120,17 @@ namespace ext {
 				size_t unloads = 0;
 			} stats;
 
-			void loaded(); // what its values make of it once they are read (its description's, as it is made)
+			void loaded(); // derived state once its description is read
 			static const uf::property::Table& properties();
 		);
+		// entity streaming for one region, `regions despawn|spawn <key>`; despawn per `regions.entities.away`:
+		// 1 taken, 2 one entity cannot be released so all stay, 0 nothing to take; spawn returns how many nodes' entities are back
+		uint8_t UF_API despawn( uf::Object& self, uf::region::Id );
+		size_t UF_API spawn( uf::Object& self, uf::region::Id );
+		// `regions save`: its regions' entity records, `complex` counting those that cannot be recorded
+		// `regions load`: applied to those in the scene once their scripts have run, held for away ones until they return
+		uf::stl::vector<uf::record::Entry> UF_API recordsOf( uf::Object& self, size_t& complex );
+		void UF_API place( uf::Object& self, const uf::stl::vector<uf::record::Entry>& );
 	}
 }
 namespace uf {

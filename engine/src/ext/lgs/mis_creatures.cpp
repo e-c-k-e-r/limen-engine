@@ -2,8 +2,8 @@
 #include "mis_internal.h"
 
 namespace impl {
-	// the game turns by the matrix of the conjugate of (w, x, y, z) and its y and z are swapped, a reflection that turns it back: (x, z, y, w)
-	// non rotations (4407 of 1.05 million are all zero, 282 not of unit length) are no turn, length is taken out
+	// the game rotates by the conjugate of w, x, y, z with y and z swapped, a reflection that undoes it: x, z, y, w
+	// zero quaternions are identity: 4407 of 1.05 million; non-unit ones, 282, are normalized
 	pod::Vector4f convertRotation( float w, float x, float y, float z ) {
 		const float length2 = w * w + x * x + y * y + z * z;
 		if ( !( length2 > 1.0e-12f ) ) return { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -17,7 +17,7 @@ namespace impl {
 		return 0 <= type && type < 10 ? actors[type] : 0;
 	}
 
-	// what a mission saved of its creatures (CRET_SYSTEM chunk, creature.cpp:1643 cCreature::Write; version 10)
+	// a mission's saved creatures: the CRET_SYSTEM chunk, version 10, as creature.cpp:1643 cCreature::Write writes it
 	// a count of motion names, then for each creature its object, kind and skeleton structure
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader( ctx.buffer, item.start(), item.len() );
@@ -110,14 +110,14 @@ namespace impl {
 		return clip.frames > 1 && !clip.rotations.empty();
 	}
 
-	// bones of a creature: a node per joint hanging from the one the game says, posed as given
-	// in the graph, not its tree, so none is an entity
-	void buildCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-		auto& model = uf::graph::ownModel( graph );
+	// a node per joint under the game's parent joint, posed as given
+	// in the model's nodes but not under its root, so none is an entity
+	void buildCreature( uf::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		auto& model = uf::graph::ownModel( import );
 		const size_t count = skeleton.ids.size();
 		const int32_t first = (int32_t) model.nodes.size();
-		const uf::stl::string creature = uf::graph::nameOf( graph, nodeID );
+		const uf::stl::string creature = uf::graph::nameOf( import, nodeID );
 		model.nodes.resize( first + count );
 
 		auto& name = model.skins.emplace_back( FMT_FORMAT( "dark:creature:{}", nodeID ) );
@@ -131,7 +131,7 @@ namespace impl {
 			const int32_t index = first + (int32_t) k;
 			const int32_t parent = skeleton.parents[k];
 			model.nodes[index].parent = parent >= 0 ? first + parent : nodeID;
-			auto& builder = uf::graph::builderOf( graph, index );
+			auto& builder = uf::graph::builderOf( import, index );
 			builder.name( FMT_FORMAT( "{}_joint{}", creature, skeleton.ids[k] ) );
 			builder.position( impl::convertPos_NewDark( skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } ) ) );
 			builder.scale( { 1, 1, 1 } );
@@ -148,9 +148,9 @@ namespace impl {
 	}
 
 	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
-	void playCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-		auto& model = uf::graph::ownModel( graph );
+	void playCreature( uf::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		auto& model = uf::graph::ownModel( import );
 		const int32_t skinIndex = model.nodes[nodeID].skin;
 		if ( skinIndex < 0 || skinIndex >= (int32_t) model.skins.size() ) return;
 		auto& skin = resources.skins[model.skins[skinIndex]];

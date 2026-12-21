@@ -113,6 +113,7 @@ namespace uf {
 		bool UF_API find( const Values&, uint32_t hash, Value& );
 		// a value said (made where it is not; another of its property's is replaced): from what the property's field holds, said whole or in part
 		void UF_API put( Values&, const Path&, const void* field, uint8_t mask = 0 );
+		void UF_API put( Values&, const Value& ); // (as another says it)
 		bool UF_API erase( Values&, uint32_t hash );
 		// as JSON, as its property's codec writes it (a vector's components not said: null); null where it says none
 		ext::json::Value UF_API json( const Values&, const uf::stl::string& name );
@@ -222,6 +223,7 @@ namespace uf {
 			bool transform = true;
 			uf::stl::string root;
 			std::function<void( pod::Transform<>&, const Description& )> anchor; // a layer's `anchor`: puts it under what it names (none: ignored)
+			bool start = true; // its file's entities and child files started as they are made (false: one made out of the scene, started as it enters it)
 		};
 		// (an entity made as a description says: uf::Object::load)
 		// where its layers put it, farthest first as an entity loads them (a part said replaces, an offset adds), under nothing (no parent, no anchor)

@@ -1,7 +1,7 @@
 #include <uf/engine/ext.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/settings/settings.h>
-#include <uf/utils/window/window.h> // (DC_STATS: the Dreamcast's memory counts)
+#include <uf/utils/window/window.h> // DC_STATS: the Dreamcast's memory counts
 #include <uf/utils/debug/profile.h>
 
 #include <fstream>
@@ -141,15 +141,15 @@ namespace {
 }
 
 namespace {
-	size_t refreshRate = 0; // the display's (window.refresh rate, as the window was made)
-	// frames a second at most: a number (0: none) or "auto", the display's
+	size_t refreshRate = 0; // the display's window.refresh rate at window creation
+	// fps cap: a number, 0: none, or "auto": the display's
 	void limitFramerate( const ext::json::Value& framerate, const ext::json::Value& refreshRate ) {
 		size_t limit = framerate.as<uf::stl::string>() == "auto" ? refreshRate.as<size_t>( 0 ) : framerate.as<size_t>( 0 );
 		::times.limiter = limit != 0 ? 1.0 / limit : 0;
 		uf::frameLimiter = ::times.limiter;
 		UF_MSG_DEBUG_IN(Engine, "Limiter set to {} ms", ::times.limiter);
 	}
-	// the settings a menu shows that are the engine's (the window's are the client's, the Gui's its own)
+	// the engine's menu settings; the window's are the client's, the Gui's its own
 	void declareSettings() {
 		using uf::settings::Apply;
 		auto json = []( const char* text ) { ext::json::Value value; ext::json::decode( value, uf::stl::string( text ) ); return value; };
@@ -178,9 +178,9 @@ namespace {
 			#endif
 			} );
 		}
-		// (window.mouse.sensitivity: the cameras' block, ext::PlayerCameraBehavior)
+		// window.mouse.sensitivity is ext::PlayerCameraBehavior's block
 
-		// the keys (input.binds.<key>: its command line; not declared one by one), given again when one changes
+		// input.binds.<key>: a command line each, not declared one by one; rebound on any change
 		auto rebind = []{
 			uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> binds;
 			ext::json::forEach( uf::settings::get( "input.binds" ), [&]( const uf::stl::string& key, const ext::json::Value& line ){ binds.emplace_back( key, line.as<uf::stl::string>( "" ) ); } );
@@ -188,12 +188,12 @@ namespace {
 		};
 		rebind();
 		uf::hooks.addHook( "settings:Changed", [rebind]( ext::json::Value& json ){ if ( json["name"].as<uf::stl::string>( "" ).starts_with( "input.binds" ) ) rebind(); } );
-		// (the quality's, the GI's, the path tracer's and a backend's own are their blocks' properties: uf::scene::Settings, ext::vulkan::Configuration)
+		// quality, GI, path tracer and backend settings are their blocks' properties: uf::scene::Settings, ext::vulkan::Configuration
 	}
 }
 
 void UF_API uf::load() {
-	uf::pack::mountAddons(); // (before anything is read: an addon's configs are over data/'s)
+	uf::pack::mountAddons(); // before any read: addon configs override data/'s
 	uf::settings::load();
 }
 void UF_API uf::load( ext::json::Value& json ) {
@@ -246,7 +246,7 @@ void UF_API uf::load( ext::json::Value& json ) {
 		::config.engine.fps.print = configEngineDebugJson["framerate"]["print"].as(::config.engine.fps.print);
 		::config.engine.fps.every = configEngineDebugJson["framerate"]["every"].as(::config.engine.fps.every);
 		
-		// which UF_MSG_DEBUG_IN categories print: all unless the config says `"log": { "asset": false }`
+		// UF_MSG_DEBUG_IN categories that print: all, unless off as in `"log": { "asset": false }`
 		for ( size_t i = 0; i < uf::io::categoryCount(); ++i ) {
 			uf::stl::string name = uf::io::categoryName( i );
 			uf::io::setCategory( name, configEngineDebugJson["log"][name].as( true ) );
@@ -266,7 +266,7 @@ void UF_API uf::load( ext::json::Value& json ) {
 			uf::asset::assertionLoad = configEngineDebugJson["loader"]["assert"].as( uf::asset::assertionLoad );
 		}
 		if ( configEngineDebugJson["loader"]["async"].as<uf::stl::string>() == "auto" ) {
-			// a graph is processed into the scene's storage as it is drawn from: not off the main thread until it is processed apart and merged on it
+			// main thread by default; a graph is read and staged apart either way and enters the scene on the main thread
 			uf::asset::asyncQueue = false;
 		} else {
 			uf::asset::asyncQueue = configEngineDebugJson["loader"]["async"].as( uf::asset::asyncQueue );
@@ -416,7 +416,7 @@ void UF_API uf::load( ext::json::Value& json ) {
 	}
 #endif
 #if UF_USE_VOLTA
-	// libvolta: `launch` is a volta_server launch config (or a path to one), plus `planner` {system, max_tokens, temperature}
+	// libvolta: `launch` is a volta_server launch config or a path to one, plus `planner` {system, max_tokens, temperature}
 	{
 		::config.engine.ext.volta.enabled = configEngineExtVoltaJson["enabled"].as(::config.engine.ext.volta.enabled);
 		::config.engine.ext.volta.planner = configEngineExtVoltaJson["planner"].as(::config.engine.ext.volta.planner);
@@ -459,8 +459,8 @@ void UF_API uf::load( ext::json::Value& json ) {
 }
 
 namespace {
-	uf::Serializer configuredRenderer; // the block it was configured from
-	// the backend's settings from its block of the config (engine.ext.<name>), and the size (at launch: a swap keeps the window's)
+	uf::Serializer configuredRenderer; // the config block last applied
+	// the backend's settings from engine.ext.<name>, and the size at launch; a swap keeps the window's
 	void configureRenderer( bool size ) {
 		auto& configRenderJson = uf::config["engine"]["ext"][ uf::renderer::backend->name ];
 		uf::renderer::settings::msaa = configRenderJson["framebuffer"]["msaa"].as( uf::renderer::settings::msaa );
@@ -471,11 +471,11 @@ namespace {
 		uf::renderer::configure( configRenderJson );
 		::configuredRenderer = configRenderJson;
 	}
-	// a restart (uf::renderer::restart): what holds the renderer's objects forgets them, it goes, the one asked for (or it again) is made, and they are registered with it again
+	// uf::renderer::restart: holders drop their renderer objects, the backend is destroyed, the requested one created, and the objects registered again
 	void restartRenderer( uf::stl::string name ) {
 		if ( name.empty() ) name = uf::renderer::backend->name;
 		UF_MSG_INFO( "renderer: {} made again as {}", uf::renderer::backend->name, name );
-		// what streams in arrives first: its last steps (queued for this thread) write into the meshes and images that are let go and read again below
+		// drain streaming first: its main-thread steps write into the meshes and images released and reread below
 		{
 			auto& main = uf::thread::get( uf::thread::mainThreadName );
 			const auto until = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
@@ -497,7 +497,7 @@ namespace {
 		if ( !uf::renderer::select( name ) ) UF_MSG_ERROR( "renderer `{}` is not built in, `{}` made again", name, uf::renderer::backend->name );
 		uf::config["engine"]["renderer"] = uf::renderer::backend->name;
 		uf::settings::refresh( "engine.renderer", false );
-		// the same one keeps its settings unless its block changed (a setting's restart)
+		// the same backend keeps its settings unless its block changed
 		if ( uf::renderer::backend != was || uf::config["engine"]["ext"][ uf::renderer::backend->name ] != ::configuredRenderer ) ::configureRenderer( false );
 		if ( uf::renderer::backend != was && uf::renderer::window && uf::renderer::window->remake() ) UF_MSG_INFO( "renderer: its window made again for {}", uf::renderer::backend->name );
 		uf::renderer::initialize();
@@ -522,7 +522,7 @@ void UF_API uf::initialize() {
 		UF_MSG_DEBUG_IN(Engine, "Setting JSON implicit preference: {}.{}", ext::json::PREFERRED_ENCODING, ext::json::PREFERRED_COMPRESSION);
 	}
 
-	/* Arguments */ { // (`--name=value` ones are settings: uf::settings::load)
+	/* Arguments */ { // `--name=value` ones are settings: uf::settings::load
 		auto& arguments = uf::config["arguments"];
 		for ( auto& arg : uf::arguments ) arguments.emplace_back( arg );
 	}
@@ -530,7 +530,7 @@ void UF_API uf::initialize() {
 		std::srand(std::time(NULL));
 	}
 	/* Open output file */ {
-		// (a stream of its own: it is opened on disk, not through the VFS)
+		// opened on disk, not through the VFS
 		uf::vfs::mkdir( "user://logs" );
 		::io.filenames.output = uf::vfs::resolveBase( "user://logs/output.txt" );
 		::io.output.open(::io.filenames.output.c_str());
@@ -630,13 +630,13 @@ void UF_API uf::initialize() {
 
 	uf::load( uf::config );
 
-	// the renderer: the one asked for at launch, else the config's (engine.renderer), else vulkan if it is built in
+	// the renderer: the launch request, else engine.renderer, else vulkan if built in
 	{
 		auto& configured = uf::config["engine"]["renderer"];
 		const bool asked = !uf::rendererRequested.empty() || configured.is<uf::stl::string>();
 		const uf::stl::string name = !uf::rendererRequested.empty() ? uf::rendererRequested : configured.as<uf::stl::string>( "vulkan" );
 		if ( !uf::renderer::select( name ) && asked ) UF_MSG_ERROR( "renderer `{}` is not built in, using `{}`", name, uf::renderer::backend->name );
-		uf::config["engine"]["renderer"] = uf::renderer::backend->name; // (the one drawing: what `engine.renderer` reads)
+		uf::config["engine"]["renderer"] = uf::renderer::backend->name; // the one actually drawing
 	}
 	// renderer settings: the size is the engine's, the rest its backend's
 	::configureRenderer( true );
@@ -724,7 +724,7 @@ void UF_API uf::initialize() {
 		}
 		return "unknown: " + arguments[0];
 	});
-	// speech, as the vall_e.cpp hook took it: {text, voice, play, callback} plus `speaker` (a voice kept per name) and any of volta's speech fields
+	// speech, the vall_e.cpp hook's payload: {text, voice, play, callback}, `speaker` for a per-name voice, and any volta speech field
 	if ( ::config.engine.ext.volta.enabled ) uf::hooks.addHook( "llm:VALL-E.synthesize", [&](ext::json::Value& json){
 		uf::Serializer body = json;
 		const auto play = body["play"].as<bool>(false);
@@ -739,11 +739,11 @@ void UF_API uf::initialize() {
 				if ( play ) {
 					static pod::AudioClip clip;
 					static pod::AudioSource source;
-					static bool made = false;
-					if ( made ) { uf::audio::stop( source ); source.alSource.set( AL_BUFFER, (ALint) 0 ); }
+					static bool initialized = false;
+					if ( initialized ) { uf::audio::stop( source ); source.alSource.set( AL_BUFFER, (ALint) 0 ); }
 					if ( uf::audio::load( clip, pcm ) ) {
-						if ( !made ) uf::audio::initialize( source );
-						made = true;
+						if ( !initialized ) uf::audio::initialize( source );
+						initialized = true;
 						uf::audio::bind( source, &clip );
 						uf::audio::play( source );
 					}
@@ -773,7 +773,7 @@ void UF_API uf::initialize() {
 		::sceneTransition.phase = 0;
 	}
 	
-	// engine.debug.tests: the unit tests whose names have it run once at start, their report logged (where no console is at hand: a Dreamcast disc built with DC_TESTS=1)
+	// engine.debug.tests: matching unit tests run once at start and log their report; for a console-less Dreamcast disc built with DC_TESTS=1
 	{
 		auto& debugJson = uf::config["engine"]["debug"];
 		if ( debugJson.contains( "tests" ) && debugJson["tests"].is<uf::stl::string>() ) UF_MSG_INFO( "tests: {}", uf::unitTests::execute( debugJson["tests"].as<uf::stl::string>() ) );
@@ -790,8 +790,8 @@ void UF_API uf::tick() {
 #if UF_THREAD_METRICS
 	auto activeStart = std::chrono::high_resolution_clock::now();
 #endif
-	uf::inputs::frame(); // after the window's events (client::tick)
-	// the watchdog: a renderer whose device was lost (or hung) is made again; one lost again and again (three times in a minute) is given up on
+	uf::inputs::frame(); // after the window's events, client::tick
+	// watchdog: a lost or hung device recreates the renderer; three losses in a minute give up
 	if ( uf::renderer::lost() ) {
 		static uf::stl::vector<std::chrono::steady_clock::time_point> losses;
 		const auto now = std::chrono::steady_clock::now();
@@ -807,7 +807,7 @@ void UF_API uf::tick() {
 		uf::renderer::settings::experimental::dedicatedThread = dedicated;
 	}
 #if UF_USE_VOLTA
-	ext::volta::ready(); // puts its planner in once the model is loaded
+	ext::volta::ready(); // installs its planner once the model is loaded
 #endif
 	{ UF_PROFILE_ZONE("gui tick"); uf::gui::tick(); }
 
@@ -859,11 +859,11 @@ void UF_API uf::tick() {
 		}
 	}
 	uf::profile::frame();
-	// engine.debug.profile.every: the profiler on from the start, its zones logged and cleared every so many seconds (the Dreamcast has no console to ask with)
+	// engine.debug.profile.every: profiler on from the start, zones logged and cleared every so many seconds; the Dreamcast has no console to ask
 	{
-		static const double every = uf::settings::get( "engine.debug.profile.every" ).as<double>( 0.0 ); // (once)
+		static const double every = uf::settings::get( "engine.debug.profile.every" ).as<double>( 0.0 );
 		static double last = -1.0;
-		static ext::json::Built json; // (what was made before the last of these)
+		static ext::json::Built json; // JSON allocation and parse counts at the last report
 		if ( every > 0.0 ) {
 			if ( last < 0.0 ) { uf::profile::command( "start" ); last = uf::time::current; json = ext::json::built(); }
 			else if ( uf::time::current - last >= every ) {
@@ -880,7 +880,7 @@ void UF_API uf::tick() {
 			}
 		}
 	}
-	/* A demo that is recording or playing: the player and the bodies it moves are where it says before the step */ {
+	/* Demo: a playing demo poses the player and its bodies before the step */ {
 		UF_PROFILE_ZONE("demo tick");
 		uf::demo::tick();
 	}
@@ -932,7 +932,7 @@ void UF_API uf::tick() {
 #endif
 	{ UF_PROFILE_ZONE("editor tick"); uf::editor::tick(); }
 	
-	// what was taken out is freed (always: without it nothing is, and freeing at once frees what a frame still draws)
+	// frees queued deletions; always on: nothing else frees them, and freeing at once frees what a frame still draws
 	TIMER( ::config.engine.gc.every ) {
 		size_t collected = uf::instantiator::collect();
 		if ( collected > 0 && ::config.engine.gc.announce ) UF_MSG_DEBUG_IN(Memory, "GC collected {} unused entities", (int) collected);
@@ -992,7 +992,7 @@ void UF_API uf::tick() {
 			::times.frames = 0;
 		}
 	}
-	uf::inputs::endFrame(); // the keys hidden from this frame (something had the keyboard) are as they were
+	uf::inputs::endFrame(); // unhides keys a keyboard holder hid this frame
 }
 void UF_API uf::render() {
 	if ( uf::scene::scenes.empty() ) return;

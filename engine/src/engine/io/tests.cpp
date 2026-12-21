@@ -13,19 +13,19 @@
 namespace {
 	ext::json::Value json( const char* text ) { ext::json::Value v; ext::json::decode( v, uf::stl::string( text ) ); return v; }
 
-	// a scene's I/O of its own (not the one running), on a clock of its own; what its entities are given, logged
+	// a private io scene with its own clock, logging what its entities receive
 	struct Bench {
 		size_t key;
 		double clock = 100.0;
 		uf::io::State* state;
-		uf::stl::vector<std::unique_ptr<uf::Object>> made;
+		uf::stl::vector<std::unique_ptr<uf::Object>> entities;
 		uf::stl::vector<uf::stl::string> log;
 
 		explicit Bench( size_t key ) : key( key ), state( uf::io::stateOf( key ) ) { state->clock = &clock; }
-		~Bench() { for ( auto& e : made ) uf::io::detach( *e ); made.clear(); uf::io::forget( key ); }
-		// one said as its description says, in the file test://io (its ID's)
+		~Bench() { for ( auto& e : entities ) uf::io::detach( *e ); entities.clear(); uf::io::forget( key ); }
+		// an entity from a description, its id in the file test://io
 		uf::Object& make( const char* name, const char* description, bool attach = true ) {
-			auto& e = *made.emplace_back( std::make_unique<uf::Object>() );
+			auto& e = *entities.emplace_back( std::make_unique<uf::Object>() );
 			e.setUid();
 			e.setName( name );
 			uf::description::describe( e, json( description ) );
@@ -33,7 +33,7 @@ namespace {
 			if ( attach ) uf::io::attach( e, key );
 			return e;
 		}
-		// an input it logs ("name:Input=parameter"), of a kind
+		// an input it logs as "name:Input=parameter"
 		void logs( uf::Object& e, const char* input, uf::io::Kind kind = uf::io::Kind::ANY ) {
 			const uf::stl::string name = e.getName();
 			uf::io::declare( e, uf::io::Input{ input, kind, "", [this, name]( uf::Entity&, const uf::io::Message& m ) {
@@ -46,7 +46,7 @@ namespace {
 	bool has( const uf::stl::vector<uf::Entity*>& found, const uf::Object& e ) { return std::find( found.begin(), found.end(), &e ) != found.end(); }
 }
 
-// a target is a name (any case, a trailing `*`), a class when no name is it, an ID ("#key" in the sender's file), or a special (`test IO`)
+// a target is a name in any case with an optional trailing `*`, a class when no name matches, an id "#key" in the sender's file, or a special
 TEST(IO_ATargetIsANameAPatternAClassAnIDOrASpecial, {
 	Bench b( 0x10A00001 );
 	auto& a = b.make( "a", R"({ "io": { "name": "Door_A", "id": "1", "kind": "func_door" } })" );
@@ -58,13 +58,13 @@ TEST(IO_ATargetIsANameAPatternAClassAnIDOrASpecial, {
 	EXPECT_EQ( uf::io::targets( s, "door_a" ).size(), (size_t) 1 );
 	const auto pattern = uf::io::targets( s, "door_*" );
 	EXPECT_EQ( pattern.size(), (size_t) 2 ); EXPECT_TRUE( has( pattern, a ) && has( pattern, c ) );
-	EXPECT_EQ( uf::io::targets( s, "func_door" ).size(), (size_t) 2 ); // (no name is it: its class)
+	EXPECT_EQ( uf::io::targets( s, "func_door" ).size(), (size_t) 2 ); // no name matches: its class
 	EXPECT_TRUE( has( uf::io::targets( s, "Light" ), d ) );
-	EXPECT_TRUE( has( uf::io::targets( s, "#3", &a ), d ) ); // (in a's file)
+	EXPECT_TRUE( has( uf::io::targets( s, "#3", &a ), d ) ); // in a's file
 	EXPECT_TRUE( has( uf::io::targets( s, "test://io#2" ), c ) );
 	EXPECT_EQ( uf::io::idOf( d ), uf::stl::string( "test://io#3" ) );
 	EXPECT_TRUE( uf::io::byId( s, "test://io#1" ) == &a );
-	EXPECT_TRUE( uf::io::byId( s, "#2" ) == &c ); // (any file's)
+	EXPECT_TRUE( uf::io::byId( s, "#2" ) == &c ); // any file's
 	uf::io::Message m; m.activator = c.getUid(); m.caller = d.getUid();
 	EXPECT_TRUE( has( uf::io::targets( s, "!self", &a, m ), a ) );
 	EXPECT_TRUE( has( uf::io::targets( s, "!activator", &a, m ), c ) );
@@ -75,12 +75,12 @@ TEST(IO_ATargetIsANameAPatternAClassAnIDOrASpecial, {
 	EXPECT_EQ( uf::io::find( s, "door*", "light" ).size(), (size_t) 0 );
 	a.getComponent<pod::Transform<>>().position = { 0, 0, 0 };
 	c.getComponent<pod::Transform<>>().position = { 10, 0, 0 };
-	EXPECT_EQ( uf::io::find( s, "", "func_door", { 0, 0, 0 }, 1.0f ).size(), (size_t) 1 ); // (within a metre of the origin: a)
+	EXPECT_EQ( uf::io::find( s, "", "func_door", { 0, 0, 0 }, 1.0f ).size(), (size_t) 1 ); // within a metre of the origin: a
 	EXPECT_TRUE( has( uf::io::find( s, "", "func_door", { 9, 0, 0 }, 2.0f ), c ) );
 })
 
-// what a link delivers that is due now is given in the same tick (a chain of relays: not a tick a hop), up to the cap (a loop is not a hang); a later one
-// in its time, those due at once in the order they were sent; a link of `times` fires so many times (`test IO`)
+// sends due now are delivered the same tick, a relay chain too, up to the cap so a loop cannot hang; delayed ones at their time,
+// simultaneous ones in send order; a link with `times` fires that many times
 TEST(IO_DueNowIsGivenThisTickUpToACapAndDelaysInTheirOrder, {
 	Bench b( 0x10A00002 );
 	auto& r1 = b.make( "r1", R"({ "io": { "name": "r1", "links": [ { "relation": "OnTrigger", "target": "r2", "data": { "input": "Trigger" } } ] } })" );
@@ -93,7 +93,7 @@ TEST(IO_DueNowIsGivenThisTickUpToACapAndDelaysInTheirOrder, {
 	EXPECT_EQ( b.log.size(), (size_t) 1 );
 	if ( !b.log.empty() ) EXPECT_EQ( b.log[0], uf::stl::string( "r3:Hit=chain" ) );
 
-	// a loop: bounded by the cap, what is left goes on next tick
+	// a loop: bounded by the cap, the rest continues next tick
 	auto& loop = b.make( "loop", R"({ "io": { "name": "loop", "links": [ { "relation": "OnTrigger", "target": "!self", "data": { "input": "Again" } } ] } })" );
 	int times = 0;
 	uf::io::declare( loop, uf::io::Input{ "Again", uf::io::Kind::ANY, "", [&times]( uf::Entity& self, const uf::io::Message& ) { ++times; uf::io::fire( self, "OnTrigger" ); } } );
@@ -107,7 +107,7 @@ TEST(IO_DueNowIsGivenThisTickUpToACapAndDelaysInTheirOrder, {
 	b.at( 100.0 );
 	b.state->cap = 1024;
 
-	// delays: in their time, those at once in order; times: so many
+	// delays at their time, simultaneous ones in order; times limits fires
 	b.log.clear();
 	auto& late = b.make( "late", R"({ "io": { "links": [
 		{ "relation": "OnTrigger", "target": "r3", "data": { "input": "Hit", "parameter": "half", "delay": 0.5 } },
@@ -118,7 +118,7 @@ TEST(IO_DueNowIsGivenThisTickUpToACapAndDelaysInTheirOrder, {
 	uf::io::fire( late, "OnTrigger" );
 	uf::io::fire( late, "OnTrigger" );
 	b.at( 100.1 );
-	EXPECT_EQ( b.log.size(), (size_t) 1 ); // (once, not twice)
+	EXPECT_EQ( b.log.size(), (size_t) 1 ); // once, not twice
 	b.at( 100.3 );
 	EXPECT_EQ( b.log.size(), (size_t) 5 );
 	if ( b.log.size() >= 5 ) { EXPECT_EQ( b.log[1], uf::stl::string( "r3:Hit=fifth1" ) ); EXPECT_EQ( b.log[2], uf::stl::string( "r3:Hit=fifth2" ) ); EXPECT_EQ( b.log[3], uf::stl::string( "r3:Hit=fifth1" ) ); }
@@ -128,9 +128,8 @@ TEST(IO_DueNowIsGivenThisTickUpToACapAndDelaysInTheirOrder, {
 	EXPECT_EQ( late.getComponent<uf::io::Links>().fired[3], 1 );
 })
 
-// a parameter is made the kind its input says (Source's strings read as numbers; any: as it was said, with who sent it); a link that says none gives
-// its output's (`test IO`)
-TEST(IO_AParameterIsTheKindItsInputSays, {
+// a parameter is converted to its input's kind, Source strings parsed as numbers, ANY passed as sent with its caller; a link with none passes the output's
+TEST(IO_AParameterIsConvertedToItsInputsKind, {
 	Bench b( 0x10A00003 );
 	auto& source = b.make( "source", R"({ "io": { "links": [
 		{ "relation": "OnA", "target": "sink", "data": { "input": "Speed", "parameter": "0.5" } },
@@ -155,9 +154,8 @@ TEST(IO_AParameterIsTheKindItsInputSays, {
 	EXPECT_FLOAT_EQ( speed, 7.0f );
 })
 
-// what is sent to an ID that is not here is kept for it and given when it is made (and ready); one taken out (a region's) gets what is sent to its
-// name too (`test IO`)
-TEST(IO_WhatIsSentToOneNotHereIsGivenWhenItIsMade, {
+// sends to an absent id are mailed and delivered once it attaches and is ready; one a region took away gets sends to its name too
+TEST(IO_WhatIsSentToAnAbsentOneIsDeliveredWhenItAttaches, {
 	Bench b( 0x10A00004 );
 	auto& source = b.make( "source", R"({ "io": { "links": [ { "relation": "OnA", "target": "#7", "data": { "input": "Hit", "parameter": "mail" } }, { "relation": "OnB", "target": "named", "data": { "input": "Hit", "parameter": "named" } } ] } })" );
 	uf::io::fire( source, "OnA" );
@@ -170,7 +168,7 @@ TEST(IO_WhatIsSentToOneNotHereIsGivenWhenItIsMade, {
 	b.at( 100.1 );
 	EXPECT_EQ( b.log.size(), (size_t) 1 );
 	if ( !b.log.empty() ) EXPECT_EQ( b.log[0], uf::stl::string( "seven:Hit=mail" ) );
-	// taken out: what its name is sent waits for it
+	// away: sends to its name wait for it
 	uf::io::away( seven );
 	EXPECT_FALSE( uf::io::attached( seven ) );
 	uf::io::fire( source, "OnB" );
@@ -182,7 +180,7 @@ TEST(IO_WhatIsSentToOneNotHereIsGivenWhenItIsMade, {
 	if ( b.log.size() == 2 ) EXPECT_EQ( b.log[1], uf::stl::string( "seven:Hit=named" ) );
 })
 
-// what links to it: by its name, its ID, a pattern; and what its map says links to it from what is not here (Dark's incoming) (`test IO`)
+// incoming links by name, id or pattern, and the map's links from absent sources, Dark's incoming
 TEST(IO_WhatLinksToItIsKnown, {
 	Bench b( 0x10A00005 );
 	auto& target = b.make( "target", R"({ "io": { "name": "Gate", "id": 20, "from": [ { "relation": "SwitchLink", "target": "#99" } ] } })" );
@@ -198,8 +196,7 @@ TEST(IO_WhatLinksToItIsKnown, {
 	EXPECT_EQ( away, (size_t) 1 );
 })
 
-// AddOutput "OnX target:input:parameter:delay:times" is a link made; "key value" a property set; FireUser fires OnUser; CancelPending takes back
-// what it sent that waits (`test IO`)
+// AddOutput "OnX target:input:parameter:delay:times" adds a link, "key value" sets a property; FireUser fires OnUser; CancelPending drops its pending sends
 TEST(IO_TheEngineInputsEveryEntityTakes, {
 	Bench b( 0x10A00006 );
 	auto& relay = b.make( "relay", R"({ "io": { "name": "relay", "links": [ { "relation": "OnUser2", "target": "sink", "data": { "input": "Hit", "parameter": "user2" } }, { "relation": "OnLate", "target": "sink", "data": { "input": "Hit", "delay": 1 } } ] } })" );
@@ -225,14 +222,13 @@ TEST(IO_TheEngineInputsEveryEntityTakes, {
 	b.at( 102.0 );
 	EXPECT_EQ( relay.getComponent<uf::io::Links>().name, uf::stl::string( "renamed" ) );
 	EXPECT_TRUE( has( uf::io::targets( *b.state, "renamed" ), relay ) );
-	EXPECT_TRUE( uf::io::find( *b.state, "relay", "" ).empty() ); // (its old name is not it: its class still is, which is its entity's name)
+	EXPECT_TRUE( uf::io::find( *b.state, "relay", "" ).empty() ); // the old name no longer matches; its class, the entity name, still does
 })
 
-// a Dark link is a link: its flavour the relation, an object's ID the target, its data the relation's (TPath's speed); a broadcast along it delivers
-// the message, with its sender's ID (`test IO`)
+// a Dark link is a link: flavour as relation, object id as target, the relation's data like TPath's speed; a broadcast delivers its message with the sender's id
 TEST(IO_ADarkLinkIsALinkAndABroadcastDeliversItsMessage, {
 	Bench b( 0x10A00007 );
-	// (as its importer says them: an object's ID, its links by flavour to IDs, a TPath's data)
+	// as the importer writes them: an object id, links by flavour to ids, TPath data
 	auto& button = b.make( "button", R"({ "io": { "id": 10, "links": [
 		{ "relation": "SwitchLink", "target": "#11" },
 		{ "relation": "TPath", "target": "#12", "data": { "speed": 1.5, "pause": 0.25 } }
@@ -250,16 +246,15 @@ TEST(IO_ADarkLinkIsALinkAndABroadcastDeliversItsMessage, {
 	uf::io::broadcast( button, { "ControlDevice", "SwitchLink" }, "TurnOn" );
 	b.at( 100.0 );
 	EXPECT_EQ( heard, uf::stl::string( "TurnOn" ) );
-	EXPECT_EQ( from, uf::stl::string( "test://io#10" ) ); // (its sender's ID)
-	EXPECT_EQ( pointed, 0 ); // (not along TPath)
-	// what says no input it takes is nothing to it (no script hears it as it did)
+	EXPECT_EQ( from, uf::stl::string( "test://io#10" ) ); // the sender's id
+	EXPECT_EQ( pointed, 0 ); // not along TPath
+	// an undeclared input is ignored
 	uf::io::broadcast( button, { "SwitchLink" }, "Frobbed" );
 	b.at( 100.0 );
 	EXPECT_EQ( heard, uf::stl::string( "TurnOn" ) );
 })
 
-// what a record keeps of it: how many times its links fired, what it sent that waits (given back once, however often its record is), the links it
-// was given while it ran; and what was sent to one not here (`test IO`)
+// a record holds link fire counts, pending sends restored once however often it is read, and runtime links; mail for an absent one is packed beside it
 TEST(IO_ARecordKeepsItsCountsWhatWaitsAndItsLinks, {
 	uf::stl::vector<uint8_t> bytes;
 	{
@@ -284,20 +279,20 @@ TEST(IO_ARecordKeepsItsCountsWhatWaitsAndItsLinks, {
 	const auto& links = relay.getComponent<uf::io::Links>();
 	EXPECT_EQ( links.links.size(), (size_t) 3 );
 	EXPECT_EQ( links.fired.size() > 0 ? links.fired[0] : -1, 1 );
-	EXPECT_EQ( b.state->queue.size(), (size_t) 1 ); // (once)
-	uf::io::fire( relay, "OnA" ); // (spent)
+	EXPECT_EQ( b.state->queue.size(), (size_t) 1 ); // once
+	uf::io::fire( relay, "OnA" ); // spent
 	uf::io::fire( relay, "OnC" );
 	b.at( 100.0 );
 	EXPECT_EQ( b.log.size(), (size_t) 1 );
 	b.at( 101.6 );
-	EXPECT_EQ( b.log.size(), (size_t) 2 ); // (what waited 1.5 s more)
+	EXPECT_EQ( b.log.size(), (size_t) 2 ); // the one with 1.5 s left
 	if ( b.log.size() == 2 ) { EXPECT_EQ( b.log[0], uf::stl::string( "sink:Hit=added" ) ); EXPECT_EQ( b.log[1], uf::stl::string( "sink:Hit=late" ) ); }
 
-	// mail, beside the record of one not here
+	// mail beside the record of an absent one
 	uf::io::fire( relay, "OnZ" );
 	uf::io::Message m; m.input = "Hit"; m.parameter = uf::io::Parameter( "boxed" );
-	uf::io::Pending kept; kept.serial = 12345; kept.message = m;
-	b.state->mail["test://io#5"].emplace_back( kept );
+	uf::io::Pending letter; letter.serial = 12345; letter.message = m;
+	b.state->mail["test://io#5"].emplace_back( letter );
 	uf::record::Writer writer;
 	EXPECT_TRUE( uf::io::packMail( *b.state, "test://io#5", writer ) );
 	b.state->mail.clear();
@@ -309,27 +304,27 @@ TEST(IO_ARecordKeepsItsCountsWhatWaitsAndItsLinks, {
 	EXPECT_EQ( b.log.size(), (size_t) 3 );
 	if ( b.log.size() == 3 ) EXPECT_EQ( b.log[2], uf::stl::string( "five:Hit=boxed" ) );
 
-	// as a region keeps it: its record (captured, settled), with mail put beside the record of one that is away
+	// as a region stores it: a captured and settled record, with mail beside the record of one that is away
 	uf::io::addOutput( relay, "OnD sink:Hit:recorded:5" );
 	uf::io::fire( relay, "OnD" );
 	const auto capture = uf::record::capture( relay, pod::Transform<>{} );
 	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
 	uf::record::Writer more;
-	kept.serial = 54321; kept.message.parameter = uf::io::Parameter( "beside" );
-	b.state->mail["test://io#6"].emplace_back( kept );
+	letter.serial = 54321; letter.message.parameter = uf::io::Parameter( "beside" );
+	b.state->mail["test://io#6"].emplace_back( letter );
 	EXPECT_TRUE( uf::io::packMail( *b.state, "test://io#6", more ) );
 	const auto recorded = uf::record::withSection( capture.bytes, uf::io::section(), more.data() );
 	auto& copy = b.make( "copy", R"({ "io": { "id": 6 } })" );
 	b.logs( copy, "Hit" );
 	EXPECT_TRUE( uf::record::settle( copy, recorded ) );
-	EXPECT_EQ( copy.getComponent<uf::io::Links>().links.size(), (size_t) 4 ); // (its links, as they were when it was captured)
+	EXPECT_EQ( copy.getComponent<uf::io::Links>().links.size(), (size_t) 4 ); // its links as captured
 	b.at( 101.8 );
 	EXPECT_EQ( b.log.size(), (size_t) 4 );
 	if ( b.log.size() == 4 ) EXPECT_EQ( b.log[3], uf::stl::string( "copy:Hit=beside" ) );
-	EXPECT_TRUE( uf::record::withSection( {}, uf::io::section(), more.data() ).size() > more.size() ); // (a record of only it)
+	EXPECT_TRUE( uf::record::withSection( {}, uf::io::section(), more.data() ).size() > more.size() ); // a record of only that section
 })
 
-// a link said as an older file says it is read as one, and written as a link (`test IO`)
+// a link in an older file's form reads as a link and writes in the current form
 TEST(IO_OlderConnectionsReadAsLinks, {
 	uf::io::Link link;
 	EXPECT_TRUE( uf::io::linkOf( json( R"({ "output": "OnTrigger", "target": "door1", "input": "Open", "parameter": "", "delay": 0.5, "times": -1 })" ), link ) );
@@ -341,6 +336,6 @@ TEST(IO_OlderConnectionsReadAsLinks, {
 	EXPECT_TRUE( uf::io::linkOf( written, again ) );
 	EXPECT_TRUE( again == link );
 	EXPECT_TRUE( uf::io::linkOf( json( R"({ "flavor": "TPath", "target_node": "pt", "target_id": 12, "speed": 2, "pause": 0.5 })" ), link ) );
-	EXPECT_EQ( link.target, uf::stl::string( "#12" ) ); // its speed and pause are the path node's (the importer's)
+	EXPECT_EQ( link.target, uf::stl::string( "#12" ) ); // its speed and pause belong to the path node, the importer's job
 	EXPECT_FALSE( uf::io::linkOf( json( R"({ "target": "x" })" ), link ) );
 })

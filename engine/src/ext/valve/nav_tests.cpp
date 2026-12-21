@@ -1,4 +1,4 @@
-// A Source navigation mesh made into the engine's (`test ValveNav`)
+// a source navigation mesh as the engine's (`test ValveNav`)
 #if UF_USE_VALVE
 #include <uf/ext/valve/nav.h>
 #include <uf/utils/tests/tests.h>
@@ -6,7 +6,7 @@
 #include <cstring>
 
 namespace {
-	// a version 9 file as the game writes it: two areas side by side along x ((0,0)-(100,100) and (100,0)-(200,100), heights 10 and 30), one place, a ladder
+	// a version 9 file as the game writes it: two areas side by side along x, 0-100 and 100-200 at heights 10 and 30, one place, a ladder
 	struct File {
 		uf::stl::vector<uint8_t> bytes;
 		template<typename T> void put( T value ) { const auto* p = (const uint8_t*) &value; bytes.insert( bytes.end(), p, p + sizeof( T ) ); }
@@ -38,7 +38,7 @@ namespace {
 	}
 }
 
-TEST(ValveNav_AMapsNavigationMeshIsMadeIntoTheEnginesAreas, {
+TEST(ValveNav_AMapsNavigationMeshBecomesTheEnginesAreas, {
 	auto file = sample();
 	uf::nav::Mesh mesh; uf::stl::string error;
 	EXPECT_TRUE( ext::valve::loadNav( file.bytes, mesh, error, 0.01f ) );
@@ -63,7 +63,7 @@ TEST(ValveNav_AMapsNavigationMeshIsMadeIntoTheEnginesAreas, {
 	EXPECT_TRUE( climbs );
 })
 
-TEST(ValveNav_AFileThatIsNotOneOrEndsTooSoonIsRefusedAndSaysWhy, {
+TEST(ValveNav_AFileThatIsNotOneOrEndsTooSoonIsRefusedWithAReason, {
 	auto file = sample();
 	uf::nav::Mesh mesh; uf::stl::string error;
 	auto broken = file.bytes; broken[0] = 0;
@@ -94,7 +94,7 @@ namespace {
 	}
 }
 
-TEST(ValveNav_ANodeGraphIsMadeIntoAnAreaForEachNodeOfTheGroundAndTheLinksTheyHave, {
+TEST(ValveNav_ANodeGraphBecomesAnAreaPerGroundNodeWithItsLinks, {
 	const auto bytes = graph();
 	uf::nav::Mesh mesh; uf::stl::string error;
 	EXPECT_TRUE( ext::valve::loadNav( bytes, mesh, error, 0.01f ) );

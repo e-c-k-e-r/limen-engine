@@ -1,4 +1,4 @@
-// a model's picture drawn on the CPU (the spawn menu's icons): its own triangles and textures, loaded into a storage of its own
+// a model's picture drawn on the CPU for the spawn menu's icons, from its triangles and textures loaded into a store of its own
 #include <uf/engine/graph/icon.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/description/description.h>
@@ -20,7 +20,7 @@
 namespace {
 	using Triangle = uf::graph::pictures::Triangle;
 
-	// an image's colour at a uv, bilinear, repeating (8 bit channels: 1 grey, 3 RGB, 4 RGBA)
+	// an image's colour at a uv, bilinear, repeating; 8-bit channels: 1 grey, 3 RGB, 4 RGBA
 	pod::Vector4f sample( const uf::Image& image, pod::Vector2f uv ) {
 		const auto& size = image.getDimensions();
 		const auto& pixels = image.getPixels();
@@ -42,7 +42,7 @@ namespace {
 }
 
 uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye ) {
-	const uint32_t fine = size * 2; // (drawn twice as fine, halved: its edges smooth)
+	const uint32_t fine = size * 2; // drawn at twice the size and halved, for smooth edges
 	uf::stl::vector<pod::Vector4f> colour( (size_t) fine * fine, pod::Vector4f{ 0, 0, 0, 0 } );
 	uf::stl::vector<float> depth( (size_t) fine * fine, std::numeric_limits<float>::max() );
 
@@ -52,9 +52,9 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 	if ( uf::vector::dot( right, right ) < 1.0e-6f ) right = { 1, 0, 0 };
 	right = uf::vector::normalize( right );
 	const pod::Vector3f up = uf::vector::cross( back, right );
-	const auto project = [&]( const pod::Vector3f& p ) { return pod::Vector3f{ uf::vector::dot( p, right ), uf::vector::dot( p, up ), -uf::vector::dot( p, back ) }; }; // (z: away from the eye)
+	const auto project = [&]( const pod::Vector3f& p ) { return pod::Vector3f{ uf::vector::dot( p, right ), uf::vector::dot( p, up ), -uf::vector::dot( p, back ) }; }; // z: away from the eye
 
-	// framed: what it covers, seen so, to the square with a margin
+	// framed: its projected bounds fit the square with a margin
 	float x0 = std::numeric_limits<float>::max(), y0 = x0, x1 = -x0, y1 = -x0;
 	for ( const auto& t : triangles ) for ( const auto& p : t.position ) { const auto q = project( p ); x0 = std::min( x0, q.x ); x1 = std::max( x1, q.x ); y0 = std::min( y0, q.y ); y1 = std::max( y1, q.y ); }
 	uf::Image out;
@@ -75,7 +75,7 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 		const int ay = std::max( 0, (int) std::floor( std::min( { s[0].y, s[1].y, s[2].y } ) ) ), by = std::min( (int) fine - 1, (int) std::ceil( std::max( { s[0].y, s[1].y, s[2].y } ) ) );
 		for ( int py = ay; py <= by; ++py ) for ( int px = ax; px <= bx; ++px ) {
 			const float x = px + 0.5f, y = py + 0.5f;
-			// (its weights: both windings, it is drawn from either side)
+			// weights for either winding: drawn from both sides
 			const float w0 = ( ( s[1].x - x ) * ( s[2].y - y ) - ( s[2].x - x ) * ( s[1].y - y ) ) / area;
 			const float w1 = ( ( s[2].x - x ) * ( s[0].y - y ) - ( s[0].x - x ) * ( s[2].y - y ) ) / area;
 			const float w2 = 1.0f - w0 - w1;
@@ -91,7 +91,7 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 			}
 			pod::Vector3f n = uf::vector::normalize( t.normal[0] * w0 + t.normal[1] * w1 + t.normal[2] * w2 );
 			if ( uf::vector::dot( n, n ) < 0.5f ) n = uf::vector::normalize( uf::vector::cross( t.position[1] - t.position[0], t.position[2] - t.position[0] ) );
-			if ( uf::vector::dot( n, back ) < 0 ) n = n * -1.0f; // (the side the eye sees)
+			if ( uf::vector::dot( n, back ) < 0 ) n = n * -1.0f; // the side facing the eye
 			const float shade = 0.4f + 0.75f * std::max( 0.0f, uf::vector::dot( n, light ) );
 			depth[at] = z;
 			colour[at] = { std::min( 1.0f, albedo.x * shade ), std::min( 1.0f, albedo.y * shade ), std::min( 1.0f, albedo.z * shade ), 1.0f };
@@ -111,35 +111,35 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 }
 
 bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t size ) {
-	uf::graph::ImportContext graph;
-	uf::description::Builder said;
-	said.set( "graph.storage.own", true ); // (not the scene's: nothing of it goes to the GPU, and it goes with it)
-	said.set( "graph.exporter.enabled", false );
-	said.set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE );
-	said.set( "graph.exporter.optimize.enabled", false );
-	said.set( "graph.baking.enabled", false );
-	said.set( "graph.stream.enabled", uf::property::Toggle::OFF ); // (its meshes read now: what it is drawn from)
-	said.set( "graph.renderer.render", false );
-	graph.layers = { std::make_shared<const uf::description::Description>( said.build() ) };
-	uf::graph::load( graph, model );
-	if ( !graph.store ) return false;
-	auto& resources = graph.store->getComponent<uf::graph::Resources>(); // (the store its import kept of its own)
+	uf::graph::ImportContext import;
+	uf::description::Builder overrides;
+	overrides.set( "graph.storage.own", true ); // not the scene's: nothing goes to the GPU, and it is freed with the import
+	overrides.set( "graph.exporter.enabled", false );
+	overrides.set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE );
+	overrides.set( "graph.exporter.optimize.enabled", false );
+	overrides.set( "graph.baking.enabled", false );
+	overrides.set( "graph.stream.enabled", uf::property::Toggle::OFF ); // its meshes read now, to draw from
+	overrides.set( "graph.renderer.render", false );
+	import.layers = { std::make_shared<const uf::description::Description>( overrides.build() ) };
+	uf::graph::load( import, model );
+	if ( !import.store ) return false;
+	auto& resources = import.store->getComponent<uf::graph::Resources>(); // the import's own store
 
 	uf::stl::vector<Triangle> triangles;
-	const auto& graphModel = *graph.model;
+	const auto& graphModel = *import.model;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
 		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
 		auto mesh = resources.meshes.map.find( graphModel.meshes[node.mesh] );
 		auto primitives = resources.primitives.map.find( graphModel.primitives[node.mesh] );
 		if ( mesh == resources.meshes.map.end() ) continue;
-		const pod::Matrix4f place = uf::graph::placeOf( graph, (int32_t) index );
+		const pod::Matrix4f place = uf::graph::placeOf( import, (int32_t) index );
 
 		const auto views = mesh->second.makeViews( { "position", "uv", "normal" } );
 		for ( size_t v = 0; v < views.size(); ++v ) {
 			const auto& view = views[v];
 			if ( !view.has( "position" ) || view.index.count < 3 ) continue;
-			// its material (graph-local ids: it was not processed) and the image of its albedo
+			// its material and albedo image, by graph-local ids: it was never processed
 			Triangle base;
 			const size_t draw = view.indirectIndex >= 0 ? (size_t) view.indirectIndex : v;
 			if ( primitives != resources.primitives.map.end() && draw < primitives->second.size() ) {
@@ -159,7 +159,7 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 						}
 					}
 				}
-				if ( base.color.w <= 0.0f ) continue; // (nodraw)
+				if ( base.color.w <= 0.0f ) continue; // nodraw
 			}
 			const auto positions = view["position"];
 			const bool uvs = view.has( "uv" ), normals = view.has( "normal" );
@@ -175,7 +175,7 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 			}
 		}
 	}
-	// (from the front, its left and a little above: a Source model's front is +z here)
+	// from the front left, a little above; a Source model's front is +z here
 	out = uf::graph::pictures::draw( triangles, size, { -1.0f, 0.75f, 1.25f } );
 	return !triangles.empty();
 }
@@ -188,20 +188,20 @@ uf::stl::string uf::graph::icon( const uf::stl::string& model, uint32_t size, bo
 	if ( failed ) *failed = false;
 	const auto file = FMT_FORMAT( "user://cache/icons/{:016x}.{}.png", (uint64_t) uf::algo::fnv1a<uint64_t>( model ), size );
 	std::lock_guard<std::mutex> lock( ::iconsMutex );
-	// (one being written is not there yet: it is written where it goes, the root being a URI)
+	// one being written is written in place, so it may exist half-written
 	if ( ::making.count( file ) ) return "";
 	if ( uf::io::exists( file ) ) return file;
 	if ( ::failed.count( file ) ) { if ( failed ) *failed = true; return ""; }
-	// (two at a time on the async thread, which loads the assets too: a prop spawned waits behind two at most; asked again, the next ones are made)
+	// two at a time on the async thread, which also loads assets: a spawned prop waits behind two at most; later asks start the rest
 	if ( ::making.size() >= 2 ) return "";
 	::making.insert( file );
 	uf::thread::queue( uf::thread::asyncThreadName, [model, size, file] {
 		uf::Image image;
-		bool made = uf::graph::picture( model, image, size );
-		if ( made ) { uf::io::mkdir( "user://cache/icons" ); made = image.save( file ); }
+		bool saved = uf::graph::picture( model, image, size );
+		if ( saved ) { uf::io::mkdir( "user://cache/icons" ); saved = image.save( file ); }
 		std::lock_guard<std::mutex> lock( ::iconsMutex );
 		::making.erase( file );
-		if ( !made ) ::failed.insert( file );
+		if ( !saved ) ::failed.insert( file );
 	});
 	return "";
 }

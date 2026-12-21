@@ -343,7 +343,7 @@ namespace {
 	}
 }
 
-// a VMT is a shader name and a block of parameters (`$basetexture`...), read to a dictionary by lowercase name, with the shader as `shader` (a patch has its material's)
+// a vmt is a shader name and a block of `$` parameters: a dictionary by lowercase name, the shader under `shader`; a patch takes its material's
 bool ext::valve::parseVmt( uf::Serializer& dict, const uf::stl::string& text ) {
 	return parseVmtAt( dict, text, 0 );
 }
@@ -527,11 +527,11 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 		}
 	}
 
-	image.filename = filename; // (what it was read from: what is made of it is known by it)
+	image.filename = filename; // derived data is keyed by its source
 	return true;
 }
 
-// read alone (uf::asset::load<uf::Image>): a texture, and a material as its albedo (its $basetexture, beside it in the same mount)
+// image loaders: a vtf, and a vmt as its $basetexture from the same mount
 static uf::StaticInitialization valveImageLoaders( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "vtf" }, []( uf::Image& image, uf::asset::Payload& payload ) {
 		return ext::valve::loadVtf( image, payload.filename );

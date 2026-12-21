@@ -10,7 +10,7 @@ namespace {
 	pod::Vector3f vector( uf::stl::reader& in ) { pod::Vector3f v; v.x = in.f32(); v.y = in.f32(); v.z = in.f32(); return v; }
 	struct Ladder { uint32_t id = 0; pod::Vector3f top, bottom; uint32_t topForward = 0, topLeft = 0, topRight = 0, topBehind = 0, bottomArea = 0; };
 
-	// HL2 node graph (`maps/graphs/<map>.ain`, version 37): per node origin, yaw, hull offset height for the 10 hulls, kind (1 byte, +4 more), and links with the move each hull takes
+	// hl2 node graph, `maps/graphs/<map>.ain` version 37: per node origin, yaw, 10 hull offset heights, a kind byte plus 4, and links with each hull's move
 	// only ground nodes are kept, each a small area at its height, with the links between them, so the funnel keeps paths off corners
 	bool loadAin( uf::stl::reader& in, uf::nav::Mesh& mesh, uf::stl::string& error, float scale ) {
 		auto fail = [&]( const char* why ) { error = why; return false; };
@@ -69,7 +69,7 @@ bool ext::valve::loadNav( const uf::stl::vector<uint8_t>& data, uf::nav::Mesh& m
 		const uint16_t length = in.u16();
 		uf::stl::string place( length, '\0' );
 		if ( !in.bytes( place.data(), length ) ) return fail( "a place that is past the end of the file" );
-		if ( length > 0 ) place.pop_back(); // (the length has its 0)
+		if ( length > 0 ) place.pop_back(); // the length counts its terminator
 		mesh.places.emplace_back( std::move( place ) );
 	}
 	if ( version >= 12 ) in.u8(); // has unnamed areas

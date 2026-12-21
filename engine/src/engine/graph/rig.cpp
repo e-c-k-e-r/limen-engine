@@ -5,23 +5,23 @@
 
 #include <utility>
 
-// the stage after the animation (its Animator's rig), as its description says it (`graph.ik`, `graph.springs`, ...: uf::Animator::Rigging) by node name:
+// the rig stage after animation: ik chains, spring bones and feet, from uf::Animator::Rigging by node name
 namespace {
 	using Vec = pod::Vector3f;
 	using Quat = pod::Quaternion<>;
 
 
-	// a node's pose (its joint's: what the rig reads and moves is one)
+	// a node's pose; every node the rig reads or moves is a joint
 	pod::Transform<>& poseOf( uf::Object& root, int32_t index ) { return uf::animator::pose( uf::animator::of( root ), index ); }
-	// its rig (its Animator's: what calls this has one)
+	// callers have an animator
 	pod::Rig& rigOf( uf::Object& root ) { return uf::animator::of( root )->rig; }
 
-	// a node's joint, the joint above it, and that one's node (-1: none)
+	// a node's joint, its parent joint, and that joint's node; -1 if none
 	int32_t jointIn( const uf::Animator& animator, int32_t node ) { return 0 <= node && node < (int32_t) animator.jointOf.size() ? animator.jointOf[node] : -1; }
 	int32_t jointAbove( const uf::Animator& animator, int32_t node ) { const int32_t joint = ::jointIn( animator, node ); return joint >= 0 ? animator.joints[joint].parent : -1; }
 	int32_t nodeAbove( const uf::Animator& animator, int32_t node ) { const int32_t above = ::jointAbove( animator, node ); return above >= 0 ? animator.joints[above].node : -1; }
 
-	// where a joint is in the world: its instance's root's transform, then each joint above it and its own over it (a scale is taken as even: its x)
+	// a joint's world frame: the root's transform, then each joint down to it; scale is taken as uniform, its x
 	pod::Transform<> armature( uf::Object& root ) {
 		if ( !root.hasComponent<pod::Transform<>>() ) return {};
 		return uf::transform::flatten( root.getComponent<pod::Transform<>>() );
@@ -38,17 +38,17 @@ namespace {
 		}
 		return f;
 	}
-	// a node's, and its parent's
+	// a node's frame, and its parent's
 	pod::Transform<> frameOf( uf::Object& root, int32_t node ) { const auto& animator = *uf::animator::of( root ); return ::frameAt( root, animator, ::jointIn( animator, node ) ); }
 	pod::Transform<> parentFrameOf( uf::Object& root, int32_t node ) { const auto& animator = *uf::animator::of( root ); return ::frameAt( root, animator, ::jointAbove( animator, node ) ); }
 
-	// a node by its name (none: -1)
+	// a node by name, -1 if none
 	int32_t nodeRef( const uf::stl::string& name, const uf::stl::unordered_map<uf::stl::string, int32_t>& names ) {
 		auto it = names.find( name );
 		return it == names.end() ? -1 : it->second;
 	}
 
-	// chains and spring bones from the settings as nodes, existing targets kept (made again when they changed: rig.stale)
+	// chains and spring bones resolved to nodes, keeping existing targets; rebuilt when rig.stale
 	bool resolve( uf::Object& root ) {
 		auto& rig = ::rigOf( root );
 		if ( !rig.stale ) return false;
@@ -88,24 +88,24 @@ namespace {
 		auto drive = [&]( int32_t node ) {
 			auto it = driven.find( node );
 			if ( it != driven.end() ) return it->second;
-			uf::animator::add( uf::graph::modelOf( root ), animator, node ); // (what it moves is a joint: posed, kept)
+			uf::animator::add( uf::graph::modelOf( root ), animator, node ); // what it moves must be a joint
 			auto& d = rig.driven.emplace_back();
 			d.node = node;
 			return driven[node] = rig.driven.size() - 1;
 		};
 
-		// what the spring bones are kept out of, and a list of them by name
-		for ( const auto& said : settings.colliders ) {
+		// colliders the spring bones stay out of, and a lookup by name
+		for ( const auto& entry : settings.colliders ) {
 			pod::Rig::Collider collider;
-			collider.name = said.name;
-			collider.node = ::nodeRef( said.node, nodes );
+			collider.name = entry.name;
+			collider.node = ::nodeRef( entry.node, nodes );
 			if ( collider.node < 0 ) { UF_MSG_WARNING( "Collider '{}' is on a node that the graph does not have: not used", collider.name ); continue; }
 			uf::animator::add( uf::graph::modelOf( root ), animator, collider.node ); // its place is read each frame
-			collider.local.capsule = said.shape == "capsule";
-			collider.local.inside = said.inside;
-			collider.local.head = said.offset;
-			collider.local.tail = collider.local.capsule ? said.tail : collider.local.head;
-			collider.local.radius = said.radius;
+			collider.local.capsule = entry.shape == "capsule";
+			collider.local.inside = entry.inside;
+			collider.local.head = entry.offset;
+			collider.local.tail = collider.local.capsule ? entry.tail : collider.local.head;
+			collider.local.radius = entry.radius;
 			collider.world = collider.local;
 			rig.colliders.emplace_back( std::move( collider ) );
 		}
@@ -115,11 +115,11 @@ namespace {
 			return found;
 		};
 
-		for ( const auto& said : settings.ik ) {
+		for ( const auto& entry : settings.ik ) {
 			pod::Rig::Chain chain;
-			chain.name = said.name;
-			bool ok = said.joints.size() >= 2;
-			if ( ok ) for ( const auto& name : said.joints ) {
+			chain.name = entry.name;
+			bool ok = entry.joints.size() >= 2;
+			if ( ok ) for ( const auto& name : entry.joints ) {
 				auto it = nodes.find( name );
 				if ( it == nodes.end() ) { ok = false; break; }
 				uf::animator::add( uf::graph::modelOf( root ), animator, it->second );
@@ -130,13 +130,13 @@ namespace {
 				UF_MSG_WARNING( "IK chain '{}' does not name joints that are each the child of the one before: not used", chain.name );
 				continue;
 			}
-			chain.pole = said.pole;
-			chain.sole = said.sole;
+			chain.pole = entry.pole;
+			chain.sole = entry.sole;
 			chain.limits.resize( chain.joints.size() );
 			for ( size_t i = 0; i < chain.joints.size(); ++i ) {
 				auto& limit = chain.limits[i];
 				limit.rest = ::poseOf( root, chain.joints[i] ).orientation;
-				if ( const auto found = said.limits.find( uf::graph::nameOf( uf::graph::modelOf( root ), chain.joints[i] ) ); found != said.limits.end() ) {
+				if ( const auto found = entry.limits.find( uf::graph::nameOf( uf::graph::modelOf( root ), chain.joints[i] ) ); found != entry.limits.end() ) {
 					const auto& is = found->second;
 					limit.limited = true;
 					limit.minimum = is.min; limit.maximum = is.max;
@@ -151,51 +151,51 @@ namespace {
 			rig.chains.emplace_back( std::move( chain ) );
 		}
 
-		for ( const auto& said : settings.springs ) {
-			auto it = nodes.find( said.bone );
+		for ( const auto& entry : settings.springs ) {
+			auto it = nodes.find( entry.bone );
 			if ( it == nodes.end() ) {
-				UF_MSG_WARNING( "Spring bone '{}' is not a node of the graph: not used", said.bone );
+				UF_MSG_WARNING( "Spring bone '{}' is not a node of the graph: not used", entry.bone );
 				continue;
 			}
 			pod::Rig::Spring spring;
 			spring.node = it->second;
 			auto& bone = spring.bone;
-			bone.flags = said.flags;
-			bone.left = said.left; bone.up = said.up; bone.forward = said.forward;
-			bone.length = said.length;
-			bone.gravity = said.gravity;
-			bone.yawStiffness = said.yaw.x; bone.yawDamping = said.yaw.y;
-			bone.pitchStiffness = said.pitch.x; bone.pitchDamping = said.pitch.y;
-			bone.alongStiffness = said.along.x; bone.alongDamping = said.along.y;
-			bone.angleLimit = said.angle;
-			bone.minYaw = said.yawLimit.x; bone.maxYaw = said.yawLimit.y;
-			bone.minPitch = said.pitchLimit.x; bone.maxPitch = said.pitchLimit.y;
-			bone.baseGravity = said.base.gravity;
-			bone.baseStiffness = said.base.stiffness;
-			bone.baseDamping = said.base.damping;
-			bone.baseMinimum = said.base.min; bone.baseMaximum = said.base.max; bone.baseFriction = said.base.friction;
+			bone.flags = entry.flags;
+			bone.left = entry.left; bone.up = entry.up; bone.forward = entry.forward;
+			bone.length = entry.length;
+			bone.gravity = entry.gravity;
+			bone.yawStiffness = entry.yaw.x; bone.yawDamping = entry.yaw.y;
+			bone.pitchStiffness = entry.pitch.x; bone.pitchDamping = entry.pitch.y;
+			bone.alongStiffness = entry.along.x; bone.alongDamping = entry.along.y;
+			bone.angleLimit = entry.angle;
+			bone.minYaw = entry.yawLimit.x; bone.maxYaw = entry.yawLimit.y;
+			bone.minPitch = entry.pitchLimit.x; bone.maxPitch = entry.pitchLimit.y;
+			bone.baseGravity = entry.base.gravity;
+			bone.baseStiffness = entry.base.stiffness;
+			bone.baseDamping = entry.base.damping;
+			bone.baseMinimum = entry.base.min; bone.baseMaximum = entry.base.max; bone.baseFriction = entry.base.friction;
 			spring.driven = drive( spring.node );
-			spring.colliders = collidersOf( said.colliders );
+			spring.colliders = collidersOf( entry.colliders );
 			rig.springs.emplace_back( std::move( spring ) );
 		}
 
-		for ( const auto& said : settings.springChains ) {
+		for ( const auto& entry : settings.springChains ) {
 			pod::Rig::Group group;
-			group.name = said.name;
-			group.colliders = collidersOf( said.colliders );
+			group.name = entry.name;
+			group.colliders = collidersOf( entry.colliders );
 			pod::SpringLink common;
-			common.stiffness = said.stiffness;
-			common.drag = said.drag;
-			common.gravity = said.gravity;
-			common.gravityDirection = said.gravityDir;
-			common.radius = said.radius;
-			for ( const auto& is : said.bones ) {
+			common.stiffness = entry.stiffness;
+			common.drag = entry.drag;
+			common.gravity = entry.gravity;
+			common.gravityDirection = entry.gravityDir;
+			common.radius = entry.radius;
+			for ( const auto& is : entry.bones ) {
 				const int32_t node = ::nodeRef( is.node, nodes );
 				if ( node < 0 ) continue;
 				pod::Rig::Group::Bone bone;
 				bone.node = node;
 				bone.link = common;
-				// (what it says over its chain's)
+				// per-bone overrides of the chain's
 				if ( !std::isnan( is.stiffness ) ) bone.link.stiffness = is.stiffness;
 				if ( !std::isnan( is.drag ) ) bone.link.drag = is.drag;
 				if ( !std::isnan( is.gravity ) ) bone.link.gravity = is.gravity;
@@ -204,7 +204,7 @@ namespace {
 				bone.driven = drive( node );
 				group.bones.emplace_back( std::move( bone ) );
 			}
-			// tail, once its bones are joints: where the first child joint is, in the bone's axes; with none, a bit away from the parent
+			// tail: the first child joint, in the bone's axes; with none, a bit past the parent
 			for ( auto& bone : group.bones ) {
 				const int32_t joint = ::jointIn( animator, bone.node );
 				const auto& transform = animator.joints[joint].pose;
@@ -215,7 +215,7 @@ namespace {
 					distance = uf::vector::norm( toward );
 					break;
 				}
-				// (a child that is no joint, VRM 1.0's end: where it rests)
+				// a child that is not a joint, VRM 1.0's end: its rest position
 				if ( const auto& children = uf::graph::modelOf( root ).nodes[bone.node].children; distance < 1.0e-6f && !children.empty() ) {
 					toward = uf::graph::localOf( uf::graph::modelOf( root ), children[0] ).position;
 					distance = uf::vector::norm( toward );
@@ -230,29 +230,29 @@ namespace {
 			if ( !group.bones.empty() ) rig.groups.emplace_back( std::move( group ) );
 		}
 		// where each animation has a chain on the ground
-		for ( const auto& [ animation, list ] : settings.rules ) for ( const auto& said : list ) {
+		for ( const auto& [ animation, list ] : settings.rules ) for ( const auto& entry : list ) {
 			pod::Rig::Rule rule;
 			bool found = false;
-			for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == said.chain ) { rule.chain = i; found = true; }
+			for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == entry.chain ) { rule.chain = i; found = true; }
 			if ( !found ) continue;
-			rule.type = said.type;
-			rule.start = said.start; rule.peak = said.peak;
-			rule.tail = said.tail; rule.end = said.end;
+			rule.type = entry.type;
+			rule.start = entry.start; rule.peak = entry.peak;
+			rule.tail = entry.tail; rule.end = entry.end;
 			rig.rules[animation].emplace_back( rule );
 		}
 
 		// feet on the ground
 		{
-			const auto& said = settings.ground;
+			const auto& entry = settings.ground;
 			auto& ground = rig.ground;
-			for ( const auto& name : said.feet ) for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == name ) ground.feet.emplace_back( i );
-			ground.probe = said.probe;
-			ground.margin = said.margin;
-			ground.rate = said.rate;
-			ground.floor = said.floor;
-			ground.align = said.align;
-			ground.lock = said.lock;
-			ground.body = said.body.empty() ? -1 : ::nodeRef( said.body, nodes );
+			for ( const auto& name : entry.feet ) for ( size_t i = 0; i < rig.chains.size(); ++i ) if ( rig.chains[i].name == name ) ground.feet.emplace_back( i );
+			ground.probe = entry.probe;
+			ground.margin = entry.margin;
+			ground.rate = entry.rate;
+			ground.floor = entry.floor;
+			ground.align = entry.align;
+			ground.lock = entry.lock;
+			ground.body = entry.body.empty() ? -1 : ::nodeRef( entry.body, nodes );
 			if ( ground.body < 0 && !ground.feet.empty() ) {
 				ground.body = ::nodeAbove( animator, rig.chains[ground.feet[0]].joints[0] );
 				for ( auto i : ground.feet ) if ( ::nodeAbove( animator, rig.chains[i].joints[0] ) != ground.body ) ground.body = -1;
@@ -269,7 +269,7 @@ namespace {
 		return entity && entity->hasComponent<pod::PhysicsBody>();
 	}
 
-	// takes a node: what the animation had it at is kept, and it is given what the stage made of it
+	// drives a node: the animation's pose saved as its base, the stage's result written
 	void drive( uf::Object& root, size_t index, const Quat& rotation, const Vec* position = NULL ) {
 		auto& d = ::rigOf( root ).driven[index];
 		auto& transform = ::poseOf( root, d.node );
@@ -315,15 +315,15 @@ namespace {
 	void claim( uf::Object& root, size_t index );
 	void commit( uf::Object& root, size_t index );
 
-	// foot lock: the animation says when the foot is down, then it's held where it was put
+	// foot lock: while the animation's rule has the foot down, it is held where it landed
 	bool lockFoot( uf::Object& root, size_t index, pod::Rig::Chain& chain, Vec& target ) {
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 		const auto* animator = uf::animator::of( root );
 		const bool playing = animator && !animator->sequence.empty();
 		chain.latched = chain.latched && playing;
 		if ( !playing ) return false;
-		auto animation = storage.animations.map.find( animator->sequence.front() );
-		if ( animation == storage.animations.map.end() || animation->second.end <= 0.0f ) { chain.latched = false; return false; }
+		auto animation = resources.animations.map.find( animator->sequence.front() );
+		if ( animation == resources.animations.map.end() || animation->second.end <= 0.0f ) { chain.latched = false; return false; }
 		auto rules = ::rigOf( root ).rules.find( animation->second.name );
 		if ( rules == ::rigOf( root ).rules.end() ) { chain.latched = false; return false; }
 		for ( auto& rule : rules->second ) {
@@ -352,7 +352,7 @@ namespace {
 		auto& rig = ::rigOf( root );
 		auto& ground = rig.ground;
 		const pod::Transform<> armature = ::armature( root );
-		const float floor = armature.position.y - ground.floor * armature.scale.x; // the level the animation was made on
+		const float floor = armature.position.y - ground.floor * armature.scale.x; // the floor the animation was authored on
 		const float follow = 1.0f - std::exp( -ground.rate * delta );
 		const pod::World& world = ground.world ? *ground.world : uf::physics::getWorld();
 		float lowest = 0.0f;
@@ -402,7 +402,7 @@ namespace {
 		}
 	}
 
-	// takes a node for the stage without changing it: what the animation has it at is kept
+	// claims a node for the stage without moving it, saving the animation's pose as its base
 	void claim( uf::Object& root, size_t index ) {
 		auto& d = ::rigOf( root ).driven[index];
 		auto& transform = ::poseOf( root, d.node );
@@ -430,7 +430,7 @@ namespace {
 			size_t touching = 0;
 			for ( auto index : group.colliders ) if ( touching < 16 ) touched[touching++] = rig.colliders[index].world;
 
-			// a group that was carried somewhere (or has been out of the picture) starts again from where it is
+			// a group that was teleported or idle restarts from where it is
 			const pod::Transform<> top = ::frameOf( root, group.bones[0].node );
 			bool restart = delta > 0.5f;
 			if ( group.hasLast ) {
@@ -484,7 +484,7 @@ void uf::graph::solveRig( uf::Object& root, float delta ) {
 		rig.active = true;
 	}
 
-	// feet on the ground (the chains they are of, and the body); a paused simulation (no time) holds what they were, as the springs and groups below do
+	// feet on the ground; a paused simulation holds them, as with the springs and groups below
 	if ( rig.ground.enabled ) ::groundFeet( root, delta );
 	else for ( auto& chain : rig.chains ) chain.grounded = false;
 
@@ -554,7 +554,7 @@ void uf::graph::solveRig( uf::Object& root, float delta ) {
 				const float frame = std::min( delta, 0.05f );
 				const int steps = std::clamp( (int) std::ceil( frame / tick ), 1, 6 );
 				const float h = frame / steps;
-				pod::SpringCollider touched[8]; // what its tip is kept out of
+				pod::SpringCollider touched[8]; // colliders its tip stays out of
 				size_t touching = 0;
 				for ( auto index : spring.colliders ) if ( touching < 8 ) touched[touching++] = rig.colliders[index].world;
 				for ( int k = 1; k <= steps; ++k ) {
@@ -572,7 +572,7 @@ void uf::graph::solveRig( uf::Object& root, float delta ) {
 			spring.lastGoal = goal;
 			spring.hasLast = true;
 
-			// what it did, as the node's rotation (turned in the space of its parent) and its place
+			// the result as the node's rotation, in its parent's space, and position
 			const pod::Transform<> parent = ::parentFrameOf( root, spring.node );
 			const auto& pose = ::poseOf( root, spring.node );
 			const Quat local = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), spring.delta ), parent.orientation ), pose.orientation ) );
@@ -589,8 +589,8 @@ void uf::graph::solveRig( uf::Object& root, float delta ) {
 	if ( !rig.groups.empty() ) ::stepGroups( root, delta );
 
 	if ( rig.active ) {
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
-		for ( const auto& name : uf::graph::modelOf( root ).skins ) storage.skins[name].settled = false;
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		for ( const auto& name : uf::graph::modelOf( root ).skins ) resources.skins[name].settled = false;
 	}
 }
 
@@ -642,7 +642,7 @@ bool uf::graph::ragdollPin( uf::Object& root, const uf::stl::string& name, const
 	if ( !body ) return false;
 	auto* pin = uf::physics::findPin( *body );
 	if ( !pin ) {
-		const auto& instance = *uf::graph::instanceOf( std::as_const( root ) ); // (a body was found by it)
+		const auto& instance = *uf::graph::instanceOf( std::as_const( root ) ); // bodyOf found a body through it
 		float mass = 0.0f;
 		for ( auto* other : instance.entities ) if ( other && other->hasComponent<pod::PhysicsBody>() ) {
 			auto& b = other->getComponent<pod::PhysicsBody>();
@@ -684,7 +684,7 @@ bool uf::graph::ikRelease( uf::Object& root, const uf::stl::string& name ) {
 	return found;
 }
 
-// what its lists' parts are said by
+// property tables of the rig description's list entries
 const uf::property::Table& pod::rig::Limit::properties() {
 	using Self = pod::rig::Limit;
 	static const auto table = uf::property::table<Self>( "limit", { UF_PROPERTY( min, "min", "min about each axis, degrees" ), UF_PROPERTY( max, "max", "max about each axis, degrees" ), UF_PROPERTY( rest, "rest", "rest (quaternion); none = its node's" ) } );

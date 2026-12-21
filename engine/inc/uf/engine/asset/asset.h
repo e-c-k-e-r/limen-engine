@@ -59,12 +59,11 @@ namespace uf {
 		uf::stl::string UF_API exportLayoutOf( const uf::stl::string& source, bool packed = true );
 		// a file, or its export where this build can't read it or where what has its export is over what has it (a game's archives)
 		uf::stl::string UF_API readable( const uf::stl::string& uri );
-		// what the Dreamcast reads of an image or a sound (its .dtex, its .adp), made in cache:// (what a disc is staged with) unless one newer than it is there,
-		// as its loader makes it when it is read: false when it is neither or nothing could be made (this build makes none); and of every one under a
-		// folder (sounds a script names, images only a menu shows: what no load on the PC made), how many there are now
+		// converts an image or sound to the Dreamcast's .dtex or .adp in cache://, which a disc is staged from, unless a newer one is there,
+		// as its loader would on read; false when it is neither or nothing could be converted, this build converts none
+		// convertAll does every one under a folder, covering what no pc load converted like sounds a script names or menu-only images; how many there are
 		bool UF_API convert( const uf::stl::string& filename );
-		// an image made, not read (a model's own, named as a file beside it: `name`), as the Dreamcast gets it, into the cache as a file's is; made again
-		// when `source` (what it is made from) is newer
+		// a generated image, a model's own named as a file `name` beside it, converted into the cache like a file's; redone when `source` is newer
 		bool UF_API convert( const uf::Image& image, const uf::stl::string& name, const uf::stl::string& source );
 		size_t UF_API convertAll( const uf::stl::string& folder );
 		bool UF_API isExpected( const uf::asset::Payload&, uf::asset::Type expected );

@@ -13,7 +13,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x45474655; // "UFGE"
-	constexpr uint16_t VERSION = 2; // (1: no colour)
+	constexpr uint16_t VERSION = 2; // 1 had no colour
 	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
 
 	const char* collisionName( uint8_t collision ) { return collision == pod::Geom::NONE ? "none" : collision == pod::Geom::HULL ? "hull" : "mesh"; }
@@ -30,7 +30,7 @@ pod::Geom::Object* uf::geom::find( pod::Geom& geom, uint32_t id ) {
 	return NULL;
 }
 
-// header, the next ID, then each object: its ID, name, transform, body, region, mesh (uf::polymesh's bytes)
+// header, the next ID, then each object: ID, name, transform, body, region, mesh as uf::polymesh bytes
 void uf::geom::toStream( const pod::Geom& geom, uf::stl::writer& w ) {
 	w.u32( ::MAGIC );
 	w.u16( ::VERSION );
@@ -52,7 +52,7 @@ bool uf::geom::fromStream( uf::stl::reader& r, pod::Geom& geom ) {
 	geom = {};
 	if ( r.u32() != ::MAGIC || !r.ok() ) return false;
 	const uint16_t version = r.u16();
-	if ( version > ::VERSION ) return false; // (a newer build's)
+	if ( version > ::VERSION ) return false; // a newer build's
 	r.u16();
 	geom.next = (uint32_t) r.varint();
 	const uint64_t count = r.varint();
@@ -115,7 +115,7 @@ bool uf::geom::decode( const ext::json::Value& json, pod::Geom& geom ) {
 		if ( entry.contains( "color" ) ) object.color = uf::vector::decode( entry["color"], pod::Vector4f{ 1, 1, 1, 1 } );
 		if ( entry.contains( "mesh" ) && !uf::polymesh::decode( entry["mesh"], object.mesh ) ) return false;
 	}
-	// (one said by hand with no ID, or one taken: the next free)
+	// a hand-written object without an ID or with a taken one gets the next free
 	for ( auto& object : geom.objects ) geom.next = std::max( geom.next, object.id + 1 );
 	for ( size_t i = 0; i < geom.objects.size(); ++i ) {
 		auto& object = geom.objects[i];
@@ -162,26 +162,26 @@ bool uf::geom::write( const uf::stl::string& filename, const pod::Geom& geom, bo
 	return uf::vfs::write( filename, w.data().data(), w.data().size() ) == w.data().size();
 }
 
-void uf::geom::load( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
-	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& model = uf::graph::ownModel( graph );
+void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+	uf::graph::preprocess( import, filename );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
 	pod::Geom geom;
 	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
-	if ( uf::geom::held( filename ) ) uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ); // (its lightmaps are of what was saved)
-	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.model->key.empty() ? graph.model->key : filename ) + "/";
+	if ( uf::geom::held( filename ) ) uf::graph::builderOf( import ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ); // its lightmaps belong to the saved file
+	const uf::stl::string root = uf::io::directory( filename ), key = ( !import.model->key.empty() ? import.model->key : filename ) + "/";
 
-	// a material asset by its path: one material of the graph each, whoever names it (none, or one not read: a plain one)
+	// one graph material per material asset path, shared by every user; a plain one when unnamed or unreadable
 	uf::stl::unordered_map<uf::stl::string, int32_t> materials;
 	const auto materialOf = [&]( const uf::stl::string& asset ) -> int32_t {
 		if ( auto it = materials.find( asset ); it != materials.end() ) return it->second;
 		pod::Material material;
-		material.colorBase = { 1, 1, 1, 1 }; // plain: white and solid (a material's own default draws nothing)
+		material.colorBase = { 1, 1, 1, 1 }; // plain white and opaque; a material's own default draws nothing
 		material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
 		uf::stl::string name = key + ( asset.empty() ? "default" : asset );
 		if ( !asset.empty() ) {
 			const auto path = uf::io::resolveURI( asset, root );
-			if ( uf::graph::linkMaterial( graph, path, material ) ) name = path;
+			if ( uf::graph::linkMaterial( import, path, material ) ) name = path;
 			else UF_MSG_WARNING( "{}: material {} is not read", filename, asset );
 		}
 		const int32_t index = (int32_t) model.materials.size();
@@ -195,7 +195,7 @@ void uf::geom::load( uf::graph::ImportContext& graph, const uf::stl::string& fil
 		const int32_t index = (int32_t) model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = -1;
-		auto& builder = uf::graph::builderOf( graph, node );
+		auto& builder = uf::graph::builderOf( import, node );
 		builder.name( object.name.empty() ? FMT_FORMAT( "geom{}", object.id ) : object.name ).position( object.transform.position ).orientation( object.transform.orientation ).scale( object.transform.scale );
 		builder.id( { uf::description::Id::SOURCE, object.id } );
 		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) builder.set( "color", object.color );
@@ -219,7 +219,7 @@ void uf::geom::load( uf::graph::ImportContext& graph, const uf::stl::string& fil
 					vertex.position = from.position;
 					vertex.normal = from.normal;
 					vertex.uv = from.uv;
-					vertex.color.w = (uint8_t) std::lround( std::clamp( from.paint, 0.0f, 1.0f ) * 255.0f ); // (its paint: how far toward its blend textures)
+					vertex.color.w = (uint8_t) std::lround( std::clamp( from.paint, 0.0f, 1.0f ) * 255.0f ); // paint: the blend toward its second textures
 				}
 				meshlet.indices.emplace_back( it->second );
 			}
@@ -235,19 +235,19 @@ void uf::geom::load( uf::graph::ImportContext& graph, const uf::stl::string& fil
 			bounds.extent = uf::vector::abs( bounds.max - bounds.min ) * 0.5f;
 			uf::mesh::tangents( meshlet.vertices, meshlet.indices );
 		}
-		const auto name = key + uf::graph::nameOf( graph, index ) + FMT_FORMAT( "_{}", object.id );
+		const auto name = key + uf::graph::nameOf( import, index ) + FMT_FORMAT( "_{}", object.id );
 		model.meshes.emplace_back( name );
 		model.primitives.emplace_back( name );
 		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
-	uf::asset::processIO( graph.reads, false, true ); // (its materials' images: read as a graph's are, queued by uf::graph::linkMaterial)
-	// (its lightmaps laid out: it has no STs of its own, so all of its meshes, unless what loads it says none; the stock "meshes", those tagged, is all of them)
-	if ( graph.importer.unwrap != uf::graph::Importer::NONE ) graph.importer.unwrap = uf::graph::Importer::ALL;
-	uf::graph::postprocess( graph );
+	uf::asset::processIO( import.reads, false, true ); // material images queued by uf::graph::linkMaterial
+	// no STs of its own: unwrap every mesh unless the loader sets none; the stock "meshes" means all of them here
+	if ( import.importer.unwrap != uf::graph::Importer::NONE ) import.importer.unwrap = uf::graph::Importer::ALL;
+	uf::graph::postprocess( import );
 }
 
-// read as a graph by uf::graph::load and the asset system (not on the Dreamcast: it reads what was exported of it)
+// read as a graph by uf::graph::load and the asset system; the Dreamcast reads its export instead
 #if !UF_ENV_DREAMCAST
 static uf::StaticInitialization geomGraphReader( []{
 	uf::graph::registerReader( { "geom" }, uf::geom::load );

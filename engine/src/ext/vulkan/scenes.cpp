@@ -8,7 +8,7 @@
 #include <cstring>
 #include <mutex>
 
-// a scene's GPU arrays (what its graph's draws read): the renderer's, made with it, freed a tick after it is let go (the frames in flight done with them)
+// a scene's gpu arrays that its draws read: owned by the renderer, freed a tick after release once frames in flight are done
 namespace {
 	constexpr size_t ARRAYS = (size_t) uf::renderer::SceneArray::COUNT;
 	struct Scene {
@@ -16,34 +16,34 @@ namespace {
 		ext::vulkan::Buffer arrays[ARRAYS];
 		uf::stl::vector<uf::renderer::TextureId> flat, cubes; // its images (setImages)
 		int32_t skyPlace = -1;
-		uf::stl::vector<uint8_t> traced[3]; // its INSTANCES, OBJECTS and MATERIALS as last sent, what its TLAS is made of (with ray tracing on)
+		uf::stl::vector<uint8_t> traced[3]; // INSTANCES, OBJECTS and MATERIALS as last sent, the tlas input when tracing
 		uint64_t tracedVersion = 0;
 		size_t sent[ARRAYS] = {}; // the bytes each was last sent
-		uint64_t versions[ARRAYS] = {}; // one more each time one is sent (LIGHTS, with ray tracing on: each time what it holds differs)
-		uf::stl::vector<uint8_t> lights; // (what that is told by)
-		ext::vulkan::Texture3D noise; // (its view's: an alias, see setSceneNoise)
-		ext::vulkan::Buffer settings; // (its view's uniforms, the deferred pass's: an alias, see setSceneSettings)
+		uint64_t versions[ARRAYS] = {}; // bumped per send; with rt, LIGHTS only when its contents differ
+		uf::stl::vector<uint8_t> lights; // last LIGHTS, to compare against
+		ext::vulkan::Texture3D noise; // the view's, aliased: see setSceneNoise
+		ext::vulkan::Buffer settings; // the deferred pass's uniforms, aliased: see setSceneSettings
 	};
 	std::mutex scenesMutex;
 	uf::stl::vector<Scene> scenes( 1 ); // [0]: none
 	uf::stl::vector<uf::renderer::SceneId> unused;
 	struct Retired { ext::vulkan::Buffer arrays[ARRAYS]; uint8_t ticks = 1; };
 	uf::stl::vector<Retired> retired;
-	ext::vulkan::Buffer none; // (what a scene that is not there has: nothing bound reads it)
+	ext::vulkan::Buffer none; // a missing scene's arrays; bound but never read
 	int tracedOf( uf::renderer::SceneArray array ) {
 		using A = uf::renderer::SceneArray;
-		if ( !ext::vulkan::canTrace() ) return -1; // (kept while rays are not traced too: a bake may trace them)
+		if ( !ext::vulkan::canTrace() ) return -1; // copied even with rt off: a bake may trace
 		return array == A::INSTANCES ? 0 : array == A::OBJECTS ? 1 : array == A::MATERIALS ? 2 : -1;
 	}
 
-	// an id is its slot and the slot's generation (one more each time a scene there is let go): an id of one let go is no other's
+	// an id is a slot and its generation, bumped on release, so a released id never names a new scene
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
 	uf::stl::vector<uint32_t> generations( 1, 1 );
 	Scene* sceneOf( uf::renderer::SceneId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::scenes.size() && ::scenes[slot].live && ::generations[slot] == ( id >> SLOT_BITS ) ? &::scenes[slot] : NULL;
 	}
-	// what each is made as: the camera and the time are uniforms, the rest storage buffers of a first few elements
+	// camera and time are uniforms, the rest storage buffers of a few initial elements
 	void make( ext::vulkan::Buffer& buffer, uf::renderer::SceneArray array ) {
 		using A = uf::renderer::SceneArray;
 		const size_t elements = uf::graph::initialBufferElements;
@@ -117,11 +117,11 @@ bool ext::vulkan::uploadArray( uf::renderer::SceneId id, uf::renderer::SceneArra
 		}
 	} else ++scene->versions[(size_t) array];
 	if ( const int t = ::tracedOf( array ); t >= 0 ) {
-		auto& kept = scene->traced[t];
-		const bool whole = changed.empty() || kept.size() != bytes;
-		kept.resize( bytes );
-		if ( whole ) std::memcpy( kept.data(), data, bytes );
-		else for ( auto& range : changed ) if ( range.offset < bytes ) std::memcpy( kept.data() + range.offset, (const uint8_t*) data + range.offset, std::min<size_t>( range.length, bytes - range.offset ) );
+		auto& traced = scene->traced[t];
+		const bool whole = changed.empty() || traced.size() != bytes;
+		traced.resize( bytes );
+		if ( whole ) std::memcpy( traced.data(), data, bytes );
+		else for ( auto& range : changed ) if ( range.offset < bytes ) std::memcpy( traced.data() + range.offset, (const uint8_t*) data + range.offset, std::min<size_t>( range.length, bytes - range.offset ) );
 		++scene->tracedVersion;
 	}
 	if ( changed.empty() ) return buffer.update( data, bytes );
@@ -137,7 +137,7 @@ void ext::vulkan::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf:
 	scene->flat = flat;
 	scene->cubes = cubes;
 	scene->skyPlace = sky;
-	// the shaders read as many as the table holds (engine.scenes.textures.max.2D): said once for each count past it
+	// the shaders read up to engine.scenes.textures.max.2D; warned once per count past it
 	static size_t told = 0;
 	const size_t limit = uf::scene::settings.max.textures2D;
 	if ( flat.size() > limit && flat.size() != told ) {
@@ -152,7 +152,7 @@ bool ext::vulkan::sceneImages( uf::renderer::SceneId id, uf::stl::vector<uf::ren
 	flat = scene->flat; cubes = scene->cubes; sky = scene->skyPlace;
 	return true;
 }
-// what a TLAS of the scene is made of, as last sent: false when nothing of it was sent since `version`
+// the scene's tlas input as last sent; false if unchanged since `version`
 bool ext::vulkan::sceneTraced( uf::renderer::SceneId id, uint64_t& version, uf::stl::vector<pod::Instance>& instances, uf::stl::vector<pod::Matrix4f>& models, uf::stl::vector<int32_t>& notOpaque ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );

@@ -269,19 +269,18 @@ namespace impl {
 		impl::mstudiojigglebone_t jiggle = {};
 	};
 
-	// an IK chain (arm, leg): bones from the root and the way the middle bends, in the root bone's Source axes (not turned to ours)
+	// an IK chain, an arm or a leg: bones from the root, and the way the middle bends in the root bone's Source axes, not ours
 	struct MdlChain {
 		uf::stl::string name;
 		uf::stl::vector<int32_t> bones;
 		pod::Vector3f kneeDir = {};
 	};
 
-	// reads the mesh into `graph`, bones too if given; prefix starts the mesh's name
-	// a model's meshes: of each of its body parts the one `body` chooses (Source's: (body / the part's base) % its models), its materials those of skin
-	// family `skin`; named its file's (`prefix` before it), and `variant` after it when it is not the first body and skin
-	bool readMdl( uf::graph::ImportContext& graph, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* model = NULL ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
+	// reads the mesh into `import`, bones too if given; `prefix` starts the mesh's name, mdlVariant ends it
+	// per body part, Source's pick: ( body / part base ) % part models; materials from skin family `skin`
+	bool readMdl( uf::graph::ImportContext& import, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* modelBody = NULL ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
 	uf::stl::vector<impl::Meshlet> meshlets;
 
 	// Read MDL file
@@ -297,14 +296,14 @@ namespace impl {
 		return false;
 	}
 
-	// mass, and the surface of the whole model (over its materials')
-	if ( model ) {
-		model->read = true;
-		model->mass = mdlHdr->mass;
+	// mass, and the whole model's surface, over its materials'
+	if ( modelBody ) {
+		modelBody->read = true;
+		modelBody->mass = mdlHdr->mass;
 		if ( 0 < mdlHdr->surfacepropindex && (size_t) mdlHdr->surfacepropindex < mdlBuffer.size() ) {
 			const char* at = (const char*) mdlBuffer.data() + mdlHdr->surfacepropindex;
 			const uf::stl::string surface( at, strnlen( at, mdlBuffer.size() - mdlHdr->surfacepropindex ) );
-			if ( !surface.empty() ) model->surface = uf::string::lowercase( surface );
+			if ( !surface.empty() ) modelBody->surface = uf::string::lowercase( surface );
 		}
 	}
 
@@ -390,9 +389,9 @@ namespace impl {
 		}
 	}
 
-	// the LOD it is read at (`valve.lod`: the model's own lower ones, fewer triangles for a cheaper renderer), and that LOD's vertices from the VVD: through
-	// the fixups that reach it (each fixup is of its LOD and every one before), else one list for every LOD
-	const int32_t lod = std::clamp( graph.importer.valve.lod, 0, std::max( 0, vvdHdr->numLODs - 1 ) );
+	// `valve.lod`: the model's own lower LODs, for a cheaper renderer; its VVD vertices through the fixups that reach it, else one list for every LOD
+	// a fixup covers its LOD and every one before it
+	const int32_t lod = std::clamp( import.importer.valve.lod, 0, std::max( 0, vvdHdr->numLODs - 1 ) );
 	const impl::mstudiovertex_t* vvdVertices = (const impl::mstudiovertex_t*)(vvdBuffer.data() + vvdHdr->vertexDataStart);
 	const pod::Vector4f* vvdTangents = nullptr;
 	if ( vvdHdr->tangentDataStart != 0 ) vvdTangents = (const pod::Vector4f*)(vvdBuffer.data() + vvdHdr->tangentDataStart);
@@ -436,7 +435,7 @@ namespace impl {
 	const impl::vtxBodyPart_t* bodyParts = (const impl::vtxBodyPart_t*)(vtxBuffer.data() + vtxHdr->bodyPartOffset);
 	const impl::mstudiobodyparts_t* mdlBodyParts = (const impl::mstudiobodyparts_t*)((uint8_t*)mdlHdr + mdlHdr->bodypartindex);
 
-	// (a lower LOD's meshes are one after another in its vertices, each as many as it has at that LOD)
+	// a lower LOD's meshes sit back to back in its vertices, each sized at that LOD
 	int32_t lodVertexStart = 0;
 	for ( int bp = 0; bp < vtxHdr->numBodyParts; ++bp ) {
 		const impl::vtxModel_t* models = (const impl::vtxModel_t*)((uint8_t*)&bodyParts[bp] + bodyParts[bp].modelOffset);
@@ -445,7 +444,7 @@ namespace impl {
 		for ( int m = 0; m < bodyParts[bp].numModels; ++m ) {
 			const impl::vtxModelLOD_t* lods = (const impl::vtxModelLOD_t*)((uint8_t*)&models[m] + models[m].lodOffset);
 			const impl::vtxModelLOD_t& lod0 = lods[std::min( lod, std::max( 0, models[m].numLODs - 1 ) )];
-			// (the body's choice of this part; another's vertices are still stepped over)
+			// the body's pick of this part; the others' vertices are still stepped over
 			const int32_t chosen = mdlBodyParts[bp].nummodels > 0 && mdlBodyParts[bp].base > 0 ? ( std::max( 0, body ) / mdlBodyParts[bp].base ) % mdlBodyParts[bp].nummodels : 0;
 
 			const impl::vtxMesh_t* meshes = (const impl::vtxMesh_t*)((uint8_t*)&lod0 + lod0.meshOffset);
@@ -521,15 +520,15 @@ namespace impl {
 
 				size_t materialID = 0;
 				uf::stl::string matName = "missing_texture";
-				// (by the skin family's table of textures: family 0's are the meshes' own)
+				// through the skin family's texture table: family 0 is the meshes' own
 				int32_t texture = mdlMesh.material;
 				if ( skin > 0 && skin < mdlHdr->numskinfamilies && 0 <= texture && texture < mdlHdr->numskinref ) texture = ( (const int16_t*) ( mdlBuffer.data() + mdlHdr->skinindex ) )[skin * mdlHdr->numskinref + texture];
 				if ( 0 <= texture && texture < (int32_t) materials.size() ) matName = materials[texture];
-				if ( auto it = std::find(made.materials.begin(), made.materials.end(), matName); it != made.materials.end() ) {
-					materialID = (int32_t)(std::distance(made.materials.begin(), it));
+				if ( auto it = std::find(model.materials.begin(), model.materials.end(), matName); it != model.materials.end() ) {
+					materialID = (int32_t)(std::distance(model.materials.begin(), it));
 				} else {
 					int32_t textureID = -1;
-					materialID = impl::addMaterial( graph, matName, textureID );
+					materialID = impl::addMaterial( import, matName, textureID );
 					resources.materials[matName].indexAlbedo = textureID;
 				}
 
@@ -556,8 +555,8 @@ namespace impl {
 	}
 
 	auto meshName = prefix + ext::valve::mdlVariant( filename, body, skin );
-	made.meshes.emplace_back(meshName);
-	made.primitives.emplace_back(meshName);
+	model.meshes.emplace_back(meshName);
+	model.primitives.emplace_back(meshName);
 
 	auto& mesh = resources.meshes[meshName];
 	auto& primitives = resources.primitives[meshName];
@@ -575,7 +574,7 @@ namespace impl {
 		uf::stl::vector<uint32_t> indices;
 		pod::Vector3f center = {};
 	};
-	// (`pieces`: each convex piece (ledge) of it too, a hull of its own)
+	// `pieces`: each convex piece, a ledge, as a hull of its own too
 	bool readHull( const uint8_t* data, size_t size, float scale, impl::PhyHull& hull, uf::stl::vector<impl::PhyHull>* pieces = NULL ) {
 		auto i32 = [&]( size_t at ) { int32_t v = 0; if ( at + 4 <= size ) std::memcpy( &v, data + at, 4 ); return v; };
 		auto f32 = [&]( size_t at ) { float v = 0; if ( at + 4 <= size ) std::memcpy( &v, data + at, 4 ); return v; };
@@ -588,9 +587,9 @@ namespace impl {
 		hull.center = convert( f32( surface + 0 ), f32( surface + 4 ), f32( surface + 8 ) );
 		int32_t root = i32( surface + 32 );
 
-		// node is 28 bytes (right child offset, ledge offset, bound), left child follows; a node with no right child is a convex piece (a ledge), one
-		// with children has a ledge too: the hull round all below it, not a piece
-		// ledge is 16 bytes then 16 per triangle (edge point indices at +4)
+		// node: 28 bytes, right child offset, ledge offset, bound; the left child follows
+		// a node without a right child is a convex piece; one with children has a ledge too, the hull of all below it, not a piece
+		// ledge: 16 bytes, then 16 per triangle, edge point indices at +4
 		uf::stl::unordered_map<uint64_t, uint32_t> remap;
 		uf::stl::vector<size_t> pending = { surface + (size_t) root };
 		size_t guard = 0;
@@ -610,7 +609,7 @@ namespace impl {
 			if ( ledge + 16 > size ) return false;
 			std::memcpy( &triangles, data + ledge + 12, 2 );
 			impl::PhyHull* piece = pieces ? &pieces->emplace_back() : NULL;
-			uf::stl::unordered_map<uint32_t, uint32_t> own; // (its points in the piece)
+			uf::stl::unordered_map<uint32_t, uint32_t> own; // ledge point -> piece point
 			if ( piece ) piece->center = hull.center;
 			for ( int t = 0; t < triangles; ++t ) {
 				size_t triangle = ledge + 16 + (size_t) t * 16;
@@ -634,11 +633,11 @@ namespace impl {
 				hull.indices.insert( hull.indices.end(), { corner[0], corner[1], corner[2] } );
 				if ( piece ) piece->indices.insert( piece->indices.end(), { mine[0], mine[1], mine[2] } );
 			}
-			if ( piece && ( piece->points.size() < 4 || piece->indices.size() < 12 ) ) pieces->pop_back(); // (not a solid)
+			if ( piece && ( piece->points.size() < 4 || piece->indices.size() < 12 ) ) pieces->pop_back(); // not a solid
 		}
 		if ( hull.points.size() < 4 || hull.indices.size() < 12 ) return false;
 
-		// each triangle facing away from the middle (of the whole, of each piece)
+		// each triangle faces away from its hull's middle
 		auto outward = []( impl::PhyHull& h ) {
 			pod::Vector3f middle = {};
 			for ( auto& p : h.points ) middle += p;
@@ -655,12 +654,12 @@ namespace impl {
 		return true;
 	}
 
-	// a .phy as the ragdoll the rigger reads (`graph.ragdoll`): solids by bone with mass and damping, joint limits (degrees, min and max per axis), pairs
-	// that collide (the rest don't); a header, each solid's convex mesh, then key-value text blocks
+	// a .phy as the rigger's `graph.ragdoll`: solids by bone, joint limits in degrees, min and max per axis, and the pairs that collide
+	// layout: a header, each solid's convex mesh, then key-value text blocks
 	bool readPhy( const uf::stl::string& filename, float scale, pod::rig::Ragdoll& ragdoll ) {
 		uf::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
 		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::io::exists( phyPath ) ) return false; // (a model with no physics: a prop that is only seen)
+		if ( !uf::io::exists( phyPath ) ) return false; // no physics: only seen
 		if ( !uf::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false;
 
 		int32_t headerSize = *(const int32_t*)( buffer.data() + 0 );
@@ -748,7 +747,7 @@ namespace impl {
 				constraint.limits[k++] = (float) numberOf( src, ( uf::stl::string( axis ) + "max" ).c_str(), 0.0 );
 			}
 		}
-		ragdoll.selfCollide = !hasRules ? "all" : ( selfCollisions == 0 ? "none" : "pairs" ); // (the entity can say another, over it)
+		ragdoll.selfCollide = !hasRules ? "all" : ( selfCollisions == 0 ? "none" : "pairs" ); // the entity's description overrides it
 		ragdoll.collide.clear();
 		for ( auto& [a, b] : collisions ) {
 			if ( a < 0 || b < 0 || a >= (int32_t) names.size() || b >= (int32_t) names.size() ) continue;
@@ -759,12 +758,12 @@ namespace impl {
 }
 
 namespace impl {
-	// a model of one solid (a prop: a ragdoll's are its bones') collides as its .phy says rather than as it is drawn: its convex pieces' triangles as the
-	// graph's collision model of its mesh (uf::graph::colliderOf), about its mass centre (ModelBody::center)
-	bool readCollider( uf::graph::ImportContext& graph, const uf::stl::string& filename, const uf::stl::string& meshName, float scale, ext::valve::ModelBody* model = NULL ) {
+	// a one-solid model, a prop, collides as its .phy's convex pieces rather than as drawn: the mesh's collider, about the mass centre
+	// a ragdoll's solids are its bones'
+	bool readCollider( uf::graph::ImportContext& import, const uf::stl::string& filename, const uf::stl::string& meshName, float scale, ext::valve::ModelBody* modelBody = NULL ) {
 		const uf::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
 		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::vfs::exists( uf::io::normalize( phyPath ) ) || !uf::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false; // (as its other files are found: a map's in the game's archives; none: it is only seen)
+		if ( !uf::vfs::exists( uf::io::normalize( phyPath ) ) || !uf::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false; // through the vfs: a map's are in the game's archives
 		const int32_t headerSize = *(const int32_t*)( buffer.data() + 0 );
 		const int32_t solids = *(const int32_t*)( buffer.data() + 8 );
 		if ( solids != 1 || headerSize < 0 || (size_t) headerSize + 4 > buffer.size() ) return false;
@@ -774,7 +773,7 @@ namespace impl {
 		uf::stl::vector<impl::PhyHull> pieces;
 		if ( !impl::readHull( buffer.data() + headerSize + 4, length, scale, hull, &pieces ) ) return false;
 
-		// a draw a convex piece: what a hull body is, each of its mesh's draws a hull of its own (one body, solid as its pieces); its triangles a mesh's
+		// one draw per convex piece: a hull body makes each draw a hull of its own
 		if ( pieces.empty() ) pieces.emplace_back( hull );
 		uf::Mesh mesh;
 		mesh.bindIndirect<pod::DrawCommand>();
@@ -789,7 +788,7 @@ namespace impl {
 			draw.vertices = (uint32_t) piece.points.size();
 			draw.instances = 1;
 			for ( const auto& p : piece.points ) vertices.emplace_back( pod::Vertex_3F{ p - hull.center } );
-			indices.insert( indices.end(), piece.indices.begin(), piece.indices.end() ); // (each draw's from its first vertex)
+			indices.insert( indices.end(), piece.indices.begin(), piece.indices.end() ); // relative to the draw's first vertex
 			mesh.insertIndirect( draw );
 		}
 		mesh.insertVertices<pod::Vertex_3F>( vertices );
@@ -797,21 +796,21 @@ namespace impl {
 		mesh.updateDescriptor();
 
 		const auto name = uf::graph::colliderNameOf( meshName );
-		uf::graph::ofHolder<uf::graph::Resources>( graph ).meshes[name] = std::move( mesh );
-		auto& colliders = uf::graph::ownModel( graph ).colliders;
+		uf::graph::ofHolder<uf::graph::Resources>( import ).meshes[name] = std::move( mesh );
+		auto& colliders = uf::graph::ownModel( import ).colliders;
 		if ( std::find( colliders.begin(), colliders.end(), name ) == colliders.end() ) colliders.emplace_back( name );
-		if ( model ) {
-			model->centered = true;
-			model->center = hull.center;
+		if ( modelBody ) {
+			modelBody->centered = true;
+			modelBody->center = hull.center;
 		}
 		return true;
 	}
 }
 
 namespace impl {
-	// IK chains and jiggle bones for the stage after the animation (`graph.ik`, `graph.springs`, see rig.cpp), engine axes and metres; a chain's pole
-	// the model's (`kneeDir`, the bone's own axes), its middle joints limited as its ragdoll's are
-	void describeRig( uf::graph::ImportContext& graph, const uf::stl::vector<impl::MdlBone>& bones, const uf::stl::vector<impl::MdlChain>& chains, float scale, const pod::rig::Ragdoll& ragdoll ) {
+	// IK chains and jiggle bones for the rig stage, `graph.ik` and `graph.springs`, in engine axes and metres
+	// a chain's pole is the model's kneeDir, in the bone's axes; its middle joints take the ragdoll's limits
+	void describeRig( uf::graph::ImportContext& import, const uf::stl::vector<impl::MdlBone>& bones, const uf::stl::vector<impl::MdlChain>& chains, float scale, const pod::rig::Ragdoll& ragdoll ) {
 		// a bone's axes get the positions' swizzle, (x, y, z) -> (-y, z, x)
 		auto toEngine = []( const pod::Vector3f& v ) { return pod::Vector3f{ -v.y, v.z, v.x }; };
 
@@ -845,7 +844,7 @@ namespace impl {
 			entry.sole = placed[chain.bones.back()].y;
 			for ( auto bone : chain.bones ) entry.joints.emplace_back( bones[bone].name );
 			if ( uf::vector::dot( chain.kneeDir, chain.kneeDir ) > 0.0f ) entry.pole = toEngine( chain.kneeDir );
-			// only middle hinges (knee, elbow): hips and shoulders are rolled a quarter turn in animations
+			// only middle hinges, knee and elbow: hips and shoulders are rolled a quarter turn in animations
 			for ( size_t k = 1; k + 1 < chain.bones.size(); ++k ) {
 				const auto bone = chain.bones[k];
 				auto found = limits.find( bones[bone].name );
@@ -889,7 +888,7 @@ namespace impl {
 				entry.base.friction = pod::Vector3f{ j.baseLeftFriction, j.baseUpFriction, j.baseForwardFriction };
 			}
 		}
-		auto& builder = uf::graph::builderOf( graph );
+		auto& builder = uf::graph::builderOf( import );
 		if ( !ik.empty() ) builder.set( "graph.ik", ik );
 		if ( !springs.empty() ) builder.set( "graph.springs", springs );
 	}
@@ -905,7 +904,7 @@ namespace impl {
 		uf::stl::vector<int32_t> nodes; // the bone of the model each track moves
 		uf::stl::vector<uf::stl::vector<pod::Vector3f>> positions; // [track][frame]
 		uf::stl::vector<uf::stl::vector<pod::Quaternion<>>> orientations;
-		// where the animation puts a chain on something (a foot on the ground type 3, in the world 2): cycles (0 to 1, past 1 is the next) where influence starts, is full, ends
+		// where the animation plants a chain, type 3 on the ground, 2 in the world: the cycle where influence starts, peaks, tails, ends; past 1 is the next cycle
 		struct IkRule { uf::stl::string chain; int32_t type = 0; float start = 0, peak = 0, tail = 0, end = 0; };
 		uf::stl::vector<IkRule> rules;
 	};
@@ -1063,7 +1062,7 @@ namespace impl {
 		return true;
 	}
 
-	// sequences of a model and its includes, `all` or by name, appended to `out`; first by name is kept
+	// sequences of a model and its includes, `all` or by name, appended to `out`; the first of a name wins
 	void readAnimations( const uf::stl::string& filename, const uf::stl::vector<impl::MdlBone>& model, float scale, bool all, const uf::stl::vector<uf::stl::string>& wanted, uf::stl::vector<impl::MdlAnimation>& out ) {
 		uf::stl::vector<uint8_t> main;
 		if ( !uf::io::readAsBuffer( main, filename ) ) return;
@@ -1094,7 +1093,7 @@ namespace impl {
 				const int32_t flags = animAt<int32_t>( file.mdl, seq + 12 );
 				if ( flags & 0x0004 ) continue;
 				const int32_t blendIndex = animAt<int32_t>( file.mdl, seq + 60 );
-				// a sequence blended over one or two pose parameters is a grid of animations: play where they are 0 (forwards, the middle), not the grid's first corner (backwards)
+				// a sequence blended over pose parameters is a grid of animations: play where they are 0, forwards, not the first corner, backwards
 				const int32_t groups[2] = { std::max( 1, animAt<int32_t>( file.mdl, seq + 68 ) ), std::max( 1, animAt<int32_t>( file.mdl, seq + 72 ) ) };
 				int32_t pick[2] = { 0, 0 };
 				for ( int k = 0; k < 2; ++k ) {
@@ -1114,7 +1113,7 @@ namespace impl {
 				if ( !( animation.fps > 0.0f ) ) animation.fps = 30.0f;
 				animation.loop = ( descFlags & 0x0001 ) != 0;
 				animation.frames = frames;
-				// IK rules, in the model or the animation block (mstudioikrule_t, 152 bytes)
+				// IK rules in the model or the animation block: mstudioikrule_t, 152 bytes
 				{
 					const int32_t count = animAt<int32_t>( file.mdl, desc + 60 ), inModel = animAt<int32_t>( file.mdl, desc + 64 ), inBlock = animAt<int32_t>( file.mdl, desc + 68 ), block = animAt<int32_t>( file.mdl, desc + 52 );
 					const int32_t chains = animAt<int32_t>( file.mdl, 284 ), chainIndex = animAt<int32_t>( file.mdl, 288 );
@@ -1165,52 +1164,52 @@ namespace impl {
 uf::stl::string ext::valve::mdlVariant( const uf::stl::string& filename, int32_t body, int32_t skin ) {
 	return body == 0 && skin == 0 ? filename : FMT_FORMAT( "{}#body{}skin{}", filename, body, skin );
 }
-bool ext::valve::loadMdl( uf::graph::ImportContext& graph, const uf::stl::string& filename, int32_t body, int32_t skin, ModelBody* model ) {
-	if ( !impl::readMdl( graph, filename, impl::sourceToMeters, "", NULL, NULL, body, skin, model ) ) return false;
-	impl::readCollider( graph, filename, ext::valve::mdlVariant( filename, body, skin ), impl::sourceToMeters, model );
+bool ext::valve::loadMdl( uf::graph::ImportContext& import, const uf::stl::string& filename, int32_t body, int32_t skin, ModelBody* modelBody ) {
+	if ( !impl::readMdl( import, filename, impl::sourceToMeters, "", NULL, NULL, body, skin, modelBody ) ) return false;
+	impl::readCollider( import, filename, ext::valve::mdlVariant( filename, body, skin ), impl::sourceToMeters, modelBody );
 	return true;
 }
 
-void ext::valve::readMdl( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
-	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
+void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+	uf::graph::preprocess( import, filename );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
 
-	uf::stl::string key = graph.model->key;
+	uf::stl::string key = import.model->key;
 	if ( key != "" ) key += ":";
-	const auto& asked = graph.importer.valve;
+	const auto& asked = import.importer.valve;
 	float scale = !uf::property::isUnset( asked.scale ) ? asked.scale : impl::sourceToMeters;
 
 	uf::stl::vector<impl::MdlBone> bones;
 	uf::stl::vector<impl::MdlChain> chains;
-	int32_t meshID = (int32_t) made.meshes.size();
-	ext::valve::ModelBody model;
-	if ( !impl::readMdl( graph, filename, scale, key, &bones, &chains, asked.body, asked.skin, &model ) ) return;
-	impl::readCollider( graph, filename, key + filename, scale, &model );
-	if ( model.mass > 0.0f ) uf::graph::builderOf( graph ).set( "physics.mass", model.mass ); // (read where `physics.model mass` asks)
+	int32_t meshID = (int32_t) model.meshes.size();
+	ext::valve::ModelBody modelBody;
+	if ( !impl::readMdl( import, filename, scale, key, &bones, &chains, asked.body, asked.skin, &modelBody ) ) return;
+	impl::readCollider( import, filename, key + filename, scale, &modelBody );
+	if ( modelBody.mass > 0.0f ) uf::graph::builderOf( import ).set( "physics.mass", modelBody.mass ); // read where `physics.model mass` asks for it
 
-	// the nodes: bones each at its own index (the vertices' joints refer to it), then the model
+	// the nodes: each bone at its own index, which the vertices' joints refer to, then the model
 	const int32_t modelID = (int32_t) bones.size();
-	made.nodes.resize( bones.size() + 1 );
+	model.nodes.resize( bones.size() + 1 );
 	for ( int32_t i = 0; i < (int32_t) bones.size(); ++i ) {
-		auto& node = made.nodes[i];
+		auto& node = model.nodes[i];
 		node.parent = bones[i].parent;
-		uf::graph::builderOf( graph, i ).name( bones[i].name ).position( bones[i].position ).orientation( bones[i].orientation );
-		if ( node.parent < 0 ) made.root.children.emplace_back( i );
-		else made.nodes[node.parent].children.emplace_back( i );
+		uf::graph::builderOf( import, i ).name( bones[i].name ).position( bones[i].position ).orientation( bones[i].orientation );
+		if ( node.parent < 0 ) model.root.children.emplace_back( i );
+		else model.nodes[node.parent].children.emplace_back( i );
 	}
 	{
-		auto& node = made.nodes[modelID];
-		uf::graph::builderOf( graph, modelID ).name( uf::io::basename( filename ) );
+		auto& node = model.nodes[modelID];
+		uf::graph::builderOf( import, modelID ).name( uf::io::basename( filename ) );
 		node.parent = -1;
 		node.mesh = meshID;
 		node.skin = 0;
-		made.root.children.emplace_back( modelID );
+		model.root.children.emplace_back( modelID );
 	}
 
 	// every bone is a joint in bone order, the inverse bind is the inverse of the bone's place
 	{
-		auto& name = made.skins.emplace_back( key + filename + ":skin" );
+		auto& name = model.skins.emplace_back( key + filename + ":skin" );
 		auto& skin = resources.skins[name];
 		skin.name = filename;
 		skin.joints.resize( bones.size() );
@@ -1218,36 +1217,36 @@ void ext::valve::readMdl( uf::graph::ImportContext& graph, const uf::stl::string
 
 		for ( size_t i = 0; i < bones.size(); ++i ) {
 			skin.joints[i] = (int32_t) i;
-			skin.inverseBindMatrices[i] = uf::matrix::inverse( uf::graph::placeOf( graph, (int32_t) i ) );
+			skin.inverseBindMatrices[i] = uf::matrix::inverse( uf::graph::placeOf( import, (int32_t) i ) );
 		}
 	}
 
-	impl::loadMaterialImages( graph, resources );
-	if ( !model.surface.empty() ) for ( const auto& material : made.materials ) uf::graph::ofHolder<uf::sound::Surfaces>( graph ).byMaterial[material] = model.surface;
-	impl::describeSurfaces( graph );
+	impl::loadMaterialImages( import, resources );
+	if ( !modelBody.surface.empty() ) for ( const auto& material : model.materials ) uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial[material] = modelBody.surface;
+	impl::describeSurfaces( import );
 	pod::rig::Ragdoll ragdoll;
 	if ( impl::readPhy( filename, scale, ragdoll ) ) {
-		auto& builder = uf::graph::builderOf( graph );
+		auto& builder = uf::graph::builderOf( import );
 		builder.set( "graph.ragdoll.bodies", ragdoll.bodies );
 		builder.set( "graph.ragdoll.constraints", ragdoll.constraints );
 		builder.set( "graph.ragdoll.selfCollide", ragdoll.selfCollide );
 		builder.set( "graph.ragdoll.collide", ragdoll.collide );
 	} else UF_MSG_DEBUG_IN( Asset, "No physics for the model: {}", filename );
-	impl::describeRig( graph, bones, chains, scale, ragdoll );
+	impl::describeRig( import, bones, chains, scale, ragdoll );
 
-	// `valve.animations`: true for all sequences or a list (cheaper), and the ragdoll's starting one
+	// `valve.animations`: true for all sequences, or a cheaper list; plus the ragdoll's starting one
 	{
 		const bool all = asked.animations;
 		uf::stl::vector<uf::stl::string> wanted = asked.sequences;
-		uf::Animator::Rigging rigging; // (what its entity says of its ragdoll: the clip it starts in is read too)
-		uf::description::load( uf::graph::layersOf( graph ), uf::Animator::Rigging::properties(), &rigging );
+		uf::Animator::Rigging rigging; // the entity's ragdoll settings: its starting clip is read too
+		uf::description::load( uf::graph::layersOf( import ), uf::Animator::Rigging::properties(), &rigging );
 		if ( !rigging.ragdoll.animation.empty() ) wanted.emplace_back( rigging.ragdoll.animation );
 		if ( all || !wanted.empty() ) {
 			uf::stl::vector<impl::MdlAnimation> animations;
 			impl::readAnimations( filename, bones, scale, all, wanted, animations );
 			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::rig::Rule>> rules;
 			for ( auto& source : animations ) {
-				auto& name = made.animations.emplace_back( key + source.name );
+				auto& name = model.animations.emplace_back( key + source.name );
 				auto& animation = resources.animations[name];
 				animation.name = source.name;
 				// where a foot is on the ground, for rig foot locks: by animation, chain, cycle
@@ -1276,16 +1275,16 @@ void ext::valve::readMdl( uf::graph::ImportContext& graph, const uf::stl::string
 					}
 				}
 			}
-			if ( !rules.empty() ) uf::graph::builderOf( graph ).set( "graph.rig.rules", rules );
+			if ( !rules.empty() ) uf::graph::builderOf( import ).set( "graph.rig.rules", rules );
 		}
 	}
 
-	graph.importer.unwrap = uf::graph::Importer::NONE;
-	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false );
-	if ( filename.starts_with("valve://") && graph.exporter.path.empty() && graph.exporter.into.empty() ) graph.exporter.enabled = false; // (archives aren't written: only to `exporter.path` or into a pack)
+	import.importer.unwrap = uf::graph::Importer::NONE;
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false );
+	if ( filename.starts_with("valve://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives are written only to `exporter.path` or into a pack
 
-	uf::graph::postprocess( graph );
+	uf::graph::postprocess( import );
 }
 // read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( uf::graph::ImportContext& graph, const uf::stl::string& filename ) { ext::valve::readMdl( graph, filename ); } ); } );
+static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( uf::graph::ImportContext& import, const uf::stl::string& filename ) { ext::valve::readMdl( import, filename ); } ); } );
 #endif

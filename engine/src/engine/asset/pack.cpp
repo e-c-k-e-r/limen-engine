@@ -86,7 +86,7 @@ uf::pack::Name uf::pack::nameOf( const uf::stl::string& loose ) {
 	extension = ::extensionOf( file );
 	if ( extension == "json" ) name.format = Format::JSON;
 	else if ( extension == "msgpack" ) { name.format = Format::MSGPACK; file = ::withoutExtension( file ) + ".json"; extension = "json"; }
-	else if ( extension == "native" ) { name.format = Format::NATIVE; file = ::withoutExtension( file ) + ".json"; extension = "json"; } // (a description's bytes: graph.native is graph.json)
+	else if ( extension == "native" ) { name.format = Format::NATIVE; file = ::withoutExtension( file ) + ".json"; extension = "json"; } // a description's bytes: graph.native is graph.json
 
 	// a variant is a known word before the extension: lightmap.0.png is no one's variant
 	const uf::stl::string stem = ::withoutExtension( file );
@@ -126,7 +126,7 @@ uint32_t uf::pack::hashOf( const void* data, size_t size ) {
 bool uf::pack::Writer::put( const uf::stl::string& path, const void* data, size_t size, Format format, Compression compression, const uf::stl::string& variant, uint16_t flags ) {
 	auto it = m_index.find( ::keyOf( path, variant ) );
 	if ( it == m_index.end() ) return add( path, data, size, format, compression, variant, flags );
-	// (made as add makes it, then put in its place)
+	// built as add builds it, then swapped into place
 	Writer one;
 	if ( !one.add( path, data, size, format, compression, variant, flags ) ) return false;
 	m_items[it->second] = std::move( one.m_items.front() );
@@ -145,7 +145,7 @@ bool uf::pack::Writer::add( const uf::stl::string& path, const void* data, size_
 	item.entry.size = (uint32_t) size;
 	item.entry.hash = hashOf( data, size );
 
-	// read by parts: kept as it is; compressed only when it is smaller for it (and only LZ4 is written)
+	// ranged entries are stored as is; others compressed only when smaller, only LZ4 is written
 	if ( flags & flags::RANGED ) compression = Compression::NONE;
 #if UF_USE_LZ4
 	if ( compression == Compression::LZ4 && ext::lz4::compressToMemory( item.stored, data, size ) && item.stored.size() < size ) {
@@ -169,11 +169,11 @@ size_t uf::pack::Writer::addFolder( const uf::stl::string& folder ) {
 	if ( !relative.empty() && relative.back() != '/' ) relative += '/';
 	const uf::stl::string base = folder.back() == '/' ? folder : folder + "/";
 
-	// what is there, by what it would be in the pack (a file there as JSON and as msgpack: the msgpack, unless the JSON is newer)
+	// files by their pack key; of JSON and msgpack twins, the msgpack unless the JSON is newer
 	struct Found { uf::stl::string file; Name name; size_t mtime = 0; };
 	uf::stl::unordered_map<uf::stl::string, Found> found;
 	for ( const auto& listed : uf::vfs::list( folder, "", true ) ) {
-		if ( listed.compare( 0, relative.size(), relative ) != 0 ) continue; // (another mount's, by another base)
+		if ( listed.compare( 0, relative.size(), relative ) != 0 ) continue; // another mount's, under another base
 		Found candidate;
 		candidate.file = base + listed.substr( relative.size() );
 		candidate.name = nameOf( listed.substr( relative.size() ) );
@@ -181,11 +181,11 @@ size_t uf::pack::Writer::addFolder( const uf::stl::string& folder ) {
 		auto key = ::keyOf( candidate.name.path, candidate.name.variant );
 		auto it = found.find( key );
 		if ( it == found.end() ) { found[key] = candidate; continue; }
-		auto& kept = it->second;
-		if ( kept.file == candidate.file ) continue;
-		const bool binary = candidate.name.format == Format::MSGPACK && kept.name.format == Format::JSON && candidate.mtime >= kept.mtime;
-		const bool newer = candidate.name.format == Format::JSON && kept.name.format == Format::MSGPACK && candidate.mtime > kept.mtime;
-		if ( binary || newer ) kept = candidate;
+		auto& chosen = it->second;
+		if ( chosen.file == candidate.file ) continue;
+		const bool binary = candidate.name.format == Format::MSGPACK && chosen.name.format == Format::JSON && candidate.mtime >= chosen.mtime;
+		const bool newer = candidate.name.format == Format::JSON && chosen.name.format == Format::MSGPACK && candidate.mtime > chosen.mtime;
+		if ( binary || newer ) chosen = candidate;
 	}
 
 	uf::stl::vector<uf::stl::string> keys;
@@ -196,10 +196,10 @@ size_t uf::pack::Writer::addFolder( const uf::stl::string& folder ) {
 	for ( auto& key : keys ) {
 		auto& f = found[key];
 		uf::stl::vector<uint8_t> bytes;
-		// (decompressed by its name when the pack is to compress it again; a file read as it is, bvhs.lz4, kept as it is)
+		// decompressed by its name when the pack recompresses it; raw files like bvhs.lz4 stay as they are
 		const bool read = f.name.compression != Compression::NONE ? uf::io::readAsBuffer( bytes, f.file ) : uf::vfs::read( f.file, bytes );
 		if ( !read ) continue;
-		// (JSON that is a description or a graph's: its bytes)
+		// description or graph JSON is stored as bytes
 		if ( f.name.format == Format::JSON || f.name.format == Format::MSGPACK ) {
 			ext::json::Value json;
 			ext::json::DecodingSettings settings;
@@ -238,7 +238,7 @@ size_t uf::pack::unpack( const uf::stl::string& file, const uf::stl::string& fol
 			if ( entry.path == "pack.json" ) {
 				Manifest manifest;
 				if ( ::manifestFrom( bytes, manifest ) ) uf::property::save( Manifest::properties(), &manifest, json ), asJson = true;
-			} else for ( const auto& converter : ::converters() ) if ( converter.unpack && converter.unpack( entry.path, bytes, file + "/" + entry.path, json ) ) { asJson = true; break; } // (read where it is: what it names is there)
+			} else for ( const auto& converter : ::converters() ) if ( converter.unpack && converter.unpack( entry.path, bytes, file + "/" + entry.path, json ) ) { asJson = true; break; } // read in place: its relative names resolve there
 			if ( !asJson ) { UF_MSG_ERROR( "{}: {} is bytes nothing reads as JSON", file, entry.path ); continue; }
 		} else if ( entry.format == Format::MSGPACK ) {
 			ext::json::DecodingSettings settings;
@@ -292,7 +292,7 @@ uf::stl::vector<uint8_t> uf::pack::Writer::write() const {
 
 	// where each entry goes, in the order they were added; the same bytes stored once
 	uint64_t cursor = ::aligned( header.toc + header.tocSize );
-	uf::stl::unordered_map<uint64_t, uf::stl::vector<size_t>> same; // (hash, stored) -> the entries placed with them
+	uf::stl::unordered_map<uint64_t, uf::stl::vector<size_t>> same; // hash and stored size -> entries placed with them
 	uf::stl::vector<bool> placed( m_items.size(), false );
 	for ( size_t i = 0; i < m_items.size(); ++i ) {
 		const auto& item = m_items[i];
@@ -309,7 +309,7 @@ uf::stl::vector<uint8_t> uf::pack::Writer::write() const {
 	}
 
 	uf::stl::writer writer;
-	writer.write( header ); // (the hash is written over below)
+	writer.write( header ); // the hash is patched below
 	writer.write( entries.data(), entries.size() );
 	writer.bytes( strings.data(), strings.size() );
 	{
@@ -327,7 +327,7 @@ uf::stl::vector<uint8_t> uf::pack::Writer::write() const {
 }
 
 bool uf::pack::Writer::write( const uf::stl::string& filename ) const {
-	// (a file of a disk: as replace() puts it, so what reads it reads it as it is now, written within the second it was read in too)
+	// a disk file goes through replace() so its readers are repointed, even when written within the second it was read
 	if ( uf::vfs::isPhysical( filename ) ) return uf::pack::replace( filename, *this );
 	const auto bytes = write();
 	return uf::io::write( filename, bytes.data(), bytes.size() ) == bytes.size();
@@ -373,7 +373,7 @@ bool uf::pack::Reader::open( const uint8_t* data, size_t size ) {
 	return parse( head, toc );
 }
 
-// (m_memorySize is the file's size while this runs, to see that every entry is inside it)
+// m_memorySize holds the file's size while this runs, to bounds-check every entry
 bool uf::pack::Reader::parse( const uf::stl::vector<uint8_t>& head, const uf::stl::vector<uint8_t>& toc ) {
 	m_entries.clear(); m_index.clear(); m_directories.clear();
 	std::memcpy( &m_header, head.data(), sizeof(m_header) );
@@ -474,7 +474,7 @@ namespace {
 		uf::stl::string point; // where it is under its prefix (a container's: `dev/world.pack/`)
 	};
 	inline PackMount& stateOf( pod::Mount& mount ) { return uf::pointeredUserdata::get<PackMount>( mount.userdata ); }
-	// what a mount reads now (the async thread reads while a pack written again is given to its mounts: uf::pack::replace)
+	// a mount's current reader; the async thread reads while uf::pack::replace swaps it
 	std::mutex readersMutex;
 	inline std::shared_ptr<uf::pack::Reader> readerOf( pod::Mount& mount ) {
 		std::lock_guard<std::mutex> lock( readersMutex );
@@ -482,16 +482,16 @@ namespace {
 	}
 	// a path under the mount, from its point: false when it is not under it
 	inline bool inside( const PackMount& state, const uf::stl::string& path, uf::stl::string& out ) {
-		uf::stl::string relative = path; // (`dev//world.pack/x`, a folder's path joined to a name, is dev/world.pack/x)
+		uf::stl::string relative = path; // `dev//world.pack/x` from joining a folder to a name is dev/world.pack/x
 		for ( size_t at; ( at = relative.find( "//" ) ) != uf::stl::string::npos; ) relative.erase( at, 1 );
 		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
 		if ( state.point.empty() ) { out = relative; return true; }
 		if ( relative.compare( 0, state.point.size(), state.point ) == 0 ) { out = relative.substr( state.point.size() ); return true; }
-		if ( relative + "/" == state.point ) { out.clear(); return true; } // (the container itself, as a folder)
+		if ( relative + "/" == state.point ) { out.clear(); return true; } // the container itself, as a folder
 		return false;
 	}
 
-	// a name under the mount: only as the folder had it (meshes.min.bin; not graph.msgpack.lz4, whose entry is graph.json, read decompressed)
+	// names under the mount are the folder's: meshes.min.bin, but graph.json for graph.msgpack.lz4, read decompressed
 	const uf::pack::Entry* entryOf( pod::Mount& mount, const uf::pack::Reader& reader, const uf::stl::string& path ) {
 		auto& state = stateOf( mount );
 		uf::stl::string relative;
@@ -573,10 +573,10 @@ bool uf::pack::replace( const uf::stl::string& file, const Writer& writer ) {
 	std::error_code error;
 	std::filesystem::rename( uf::vfs::resolveBase( beside ).c_str(), uf::vfs::resolveBase( file ).c_str(), error );
 	if ( error ) { UF_MSG_ERROR( "{} could not be written: {}", file, error.message() ); return false; }
-	// (what reads it is given a reader of the new one: one still reading the old one keeps it until it is done)
+	// mounts get a reader of the new file; one mid-read keeps the old reader until done
 	auto fresh = std::make_shared<Reader>();
 	if ( !fresh->open( file ) ) { UF_MSG_ERROR( "{} written, but not read back: {}", file, fresh->why ); return false; }
-	// (where each reads from is asked of the VFS first, which asks the pack mounts: not while their lock is held)
+	// resolve each mount's file before taking the lock: the VFS calls back into the pack mounts
 	const auto written = uf::io::normalize( uf::vfs::resolveBase( file ) );
 	uf::stl::vector<PackMount*> readers;
 	for ( auto& mount : uf::vfs::mounts ) {
@@ -588,7 +588,7 @@ bool uf::pack::replace( const uf::stl::string& file, const Writer& writer ) {
 		std::lock_guard<std::mutex> lock( ::readersMutex );
 		for ( auto* state : readers ) state->reader = fresh;
 	}
-	::refreshContainers( written, fresh ); // (and what its path as a folder, `x.pack/...`, is read through)
+	::refreshContainers( written, fresh ); // and its `x.pack/...` folder view
 	return true;
 #endif
 }
@@ -599,8 +599,8 @@ size_t uf::pack::strip( const uf::stl::string& file, uint32_t targets, uf::stl::
 	const auto& entries = reader.entries();
 	const auto folderOf = []( const uf::stl::string& path ) { const auto at = path.rfind( '/' ); return at == uf::stl::string::npos ? uf::stl::string() : path.substr( 0, at + 1 ); };
 	const auto stemOf = []( const uf::stl::string& path ) { const auto slash = path.rfind( '/' ), dot = path.rfind( '.' ); return dot == uf::stl::string::npos || ( slash != uf::stl::string::npos && dot < slash ) ? path : path.substr( 0, dot ); };
-	// what its graphs say: which want their meshes whole, which images have their dtex (and which do not: a file both are in is kept)
-	uf::stl::unordered_set<uf::stl::string> whole, dtexed, kept;
+	// from its graphs: which want whole meshes, which images have a dtex and which don't; an image listed both ways stays
+	uf::stl::unordered_set<uf::stl::string> whole, dtexed, undtexed;
 	uf::stl::vector<uint8_t> bytes;
 	for ( const auto& entry : entries ) {
 		if ( !entry.variant.empty() || !( entry.path == "graph.json" || entry.path.ends_with( "/graph.json" ) ) || !reader.read( entry, bytes ) ) continue;
@@ -615,7 +615,7 @@ size_t uf::pack::strip( const uf::stl::string& file, uint32_t targets, uf::stl::
 			if ( !graph.fromJson( json ) ) continue;
 		}
 		const auto folder = folderOf( entry.path );
-		// (its import's `graph.renderer.minified` false: its meshes read whole)
+		// an import with `graph.renderer.minified` false reads its meshes whole
 		if ( graph.imported ) {
 			auto layers = graph.imported->chain();
 			std::reverse( layers.begin(), layers.end() );
@@ -624,7 +624,7 @@ size_t uf::pack::strip( const uf::stl::string& file, uint32_t targets, uf::stl::
 		}
 		for ( const auto& image : graph.images ) {
 			if ( image.filename.empty() || image.filename.find( "://" ) != uf::stl::string::npos ) continue;
-			( image.dtex ? dtexed : kept ).insert( folder + image.filename );
+			( image.dtex ? dtexed : undtexed ).insert( folder + image.filename );
 		}
 	}
 	const auto has = [&]( const uf::stl::string& path, const uf::stl::string& variant ) { return reader.find( path, { variant } ) != NULL; };
@@ -638,7 +638,7 @@ size_t uf::pack::strip( const uf::stl::string& file, uint32_t targets, uf::stl::
 			const auto name = uf::io::filename( entry.path );
 			if ( has( entry.path, "dtex" ) ) leave = true;
 			else if ( name.starts_with( "meshes" ) && has( entry.path, "min" ) && !whole.count( folderOf( entry.path ) ) ) leave = true;
-			else if ( dtexed.count( entry.path ) && !kept.count( entry.path ) ) leave = true;
+			else if ( dtexed.count( entry.path ) && !undtexed.count( entry.path ) ) leave = true;
 			else if ( ( extension == "png" || extension == "jpg" ) && has( stemOf( entry.path ) + ".dtex", "" ) ) leave = true;
 			else if ( ( extension == "ogg" || extension == "wav" ) && has( stemOf( entry.path ) + ".adp", "" ) ) leave = true;
 		}
@@ -657,10 +657,10 @@ uf::stl::string uf::pack::stripFolder( const uf::stl::string& folder, uint32_t t
 	uf::io::splitUri( folder, prefix, relative );
 	if ( !relative.empty() && relative.back() != '/' ) relative += '/';
 	size_t entries = 0, files = 0, packs = 0, before = 0, after = 0;
-	uf::stl::vector<uf::stl::string> said;
-	uf::stl::unordered_set<uf::stl::string> seen; // (a file listed by more than one mount)
+	uf::stl::vector<uf::stl::string> notes;
+	uf::stl::unordered_set<uf::stl::string> seen; // a file listed by more than one mount
 	for ( const auto& path : uf::vfs::list( folder, "", true ) ) {
-		if ( path.compare( 0, relative.size(), relative ) != 0 ) continue; // (another mount's, by another base)
+		if ( path.compare( 0, relative.size(), relative ) != 0 ) continue; // another mount's, under another base
 		const auto listed = path.substr( relative.size() );
 		if ( !seen.insert( listed ).second ) continue;
 		if ( listed.starts_with( "cache/" ) || listed.starts_with( "configs/" ) ) continue;
@@ -670,22 +670,22 @@ uf::stl::string uf::pack::stripFolder( const uf::stl::string& folder, uint32_t t
 			const size_t size = uf::vfs::size( file );
 			uf::stl::string why;
 			const size_t left = uf::pack::strip( file, targets, &why );
-			if ( !why.empty() ) said.emplace_back( FMT_FORMAT( "{}: {}", listed, why ) );
+			if ( !why.empty() ) notes.emplace_back( FMT_FORMAT( "{}: {}", listed, why ) );
 			if ( left ) { entries += left; ++packs; before += size; after += uf::vfs::size( file ); }
 			continue;
 		}
-		// (loose: its own beside it, or what the cache has of it, as the Dreamcast looks for it there (uf::io::preferred): the cache is staged)
+		// loose: dropped for a sibling or a cached conversion, where the Dreamcast looks per uf::io::preferred; the cache is staged
 		const bool image = extension == "png" || extension == "jpg", sound = extension == "ogg" || extension == "wav";
 		if ( !image && !sound ) continue;
 		const auto other = uf::io::replace_extension( listed, image ? "dtex" : "adp" );
 		const bool beside = uf::io::exists( base + other ), cached = uf::vfs::exists( uf::io::normalize( "cache://" + uf::io::locate( uf::vfs::uriOf( other ) ) ) ) && uf::io::exists( base + "cache/" );
 		if ( !beside && !cached ) continue;
 		const size_t size = uf::vfs::size( file );
-		if ( std::remove( uf::vfs::resolveBase( file ).c_str() ) != 0 ) { said.emplace_back( FMT_FORMAT( "{} could not be taken out", listed ) ); continue; }
+		if ( std::remove( uf::vfs::resolveBase( file ).c_str() ) != 0 ) { notes.emplace_back( FMT_FORMAT( "{} could not be taken out", listed ) ); continue; }
 		++files; before += size;
 	}
 	uf::stl::string out = FMT_FORMAT( "{} entries of {} packs ({} KiB to {} KiB) and {} loose files left out", entries, packs, before / 1024, after / 1024, files );
-	for ( const auto& s : said ) out += "\n  " + s;
+	for ( const auto& s : notes ) out += "\n  " + s;
 	return out;
 }
 bool uf::pack::update( const uf::stl::string& file, const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& files ) {
@@ -733,10 +733,10 @@ pod::Mount uf::pack::mount( const uf::stl::string& uri, const std::shared_ptr<Re
 
 uf::stl::vector<uf::vfs::Mount> uf::pack::mountRoot( const std::shared_ptr<Reader>& reader, int priority, bool temp ) {
 	uf::stl::vector<uf::vfs::Mount> mounted;
-	mounted.reserve( uf::vfs::schemes.size() ); // (a handle copied as the vector grows would unmount a temporary one)
+	mounted.reserve( uf::vfs::schemes.size() ); // a handle copied on growth would unmount a temporary one
 	for ( const auto& scheme : uf::vfs::schemes ) {
 		mounted.emplace_back( uf::vfs::mount( mount( scheme.prefix, reader, scheme.folder, scheme.folder.empty() ? priority - 50 : priority ) ) );
-		mounted.back().temp = temp; // (a temporary handle is copied in and destroyed: it would unmount it)
+		mounted.back().temp = temp; // set after the copy: the destroyed temporary would unmount it
 	}
 	return mounted;
 }
@@ -788,7 +788,7 @@ namespace {
 		size_t mtime = 0;
 	};
 	std::mutex containersMutex;
-	// by the pack's path; a container's mount is handed to the VFS by address, so one replaced (its file changed) is kept, not freed
+	// by the pack's path; the VFS holds a container's mount by address, so a replaced one is retired, not freed
 	uf::stl::unordered_map<uf::stl::string, std::unique_ptr<Container>> containers;
 	uf::stl::vector<std::unique_ptr<Container>> retired;
 
@@ -796,40 +796,40 @@ namespace {
 		std::lock_guard<std::mutex> lock( containersMutex );
 		auto it = containers.find( uri );
 	#if UF_ENV_DREAMCAST
-		if ( it != containers.end() ) return it->second.get(); // (a disc does not change)
+		if ( it != containers.end() ) return it->second.get(); // a disc does not change
 	#else
-		// (one not there, or not a pack, is looked at again once it is written: not one that is never read)
+		// a missing or non-pack file is opened again once it is written
 		if ( it != containers.end() && uf::vfs::mtime( uri ) == it->second->mtime ) return it->second.get();
 	#endif
-		auto made = std::make_unique<Container>();
-		made->mtime = uf::vfs::mtime( uri );
+		auto container = std::make_unique<Container>();
+		container->mtime = uf::vfs::mtime( uri );
 		auto reader = std::make_shared<uf::pack::Reader>();
 		if ( uf::vfs::exists( uri ) && reader->open( uri ) ) {
-			made->reader = reader;
-			made->mount = uf::pack::mount( uri, reader, "", 0 );
+			container->reader = reader;
+			container->mount = uf::pack::mount( uri, reader, "", 0 );
 		} else if ( uf::vfs::exists( uri ) ) {
 			UF_MSG_ERROR( "{} is not read as a pack: {}", uri, reader->why );
 		}
 		if ( it != containers.end() ) retired.emplace_back( std::move( it->second ) );
 		auto& slot = containers[uri];
-		slot = std::move( made );
+		slot = std::move( container );
 		return slot.get();
 	}
 
-	// a pack written over (uf::pack::replace): its container's reader, and its container's own mount's, are the new one
+	// after uf::pack::replace: the container's reader and its own mount's become the new one
 	void refreshContainers( const uf::stl::string& written, const std::shared_ptr<uf::pack::Reader>& fresh ) {
 		std::lock_guard<std::mutex> lock( containersMutex );
 		for ( auto& [ uri, container ] : containers ) {
 			if ( uf::io::normalize( uf::vfs::resolveBase( uri ) ) != written ) continue;
-			if ( !container->reader ) { container->mtime = 0; continue; } // (not a pack till now: looked at again as it is next asked)
+			if ( !container->reader ) { container->mtime = 0; continue; } // not a pack until now: reopened on next use
 			container->reader = fresh;
 			container->mtime = uf::vfs::mtime( uri );
 			std::lock_guard<std::mutex> readers( ::readersMutex );
-			::stateOf( container->mount ).reader = fresh; // (its mount is not the VFS's: what reads `x.pack/...` reads through it)
+			::stateOf( container->mount ).reader = fresh; // a private mount that `x.pack/...` reads go through
 		}
 	}
 	pod::Mount* resolveContainer( const uf::stl::string& prefix, const uf::stl::string& relative ) {
-		const size_t at = relative.find( ".pack/" ); // (`world.pack` alone is the file)
+		const size_t at = relative.find( ".pack/" ); // `world.pack` alone is the file
 		if ( at == uf::stl::string::npos ) return NULL;
 		auto* container = containerAt( uf::io::normalize( prefix + relative.substr( 0, at + 5 ) ) );
 		return container && container->reader ? &container->mount : NULL;
@@ -911,12 +911,12 @@ namespace {
 
 	size_t collect_write( pod::Mount& mount, const uf::stl::string& file, const void* data, size_t size ) {
 		auto& collector = collectorOf( mount );
-		// (`export0:///meshes.bin`: what is under it, without the slashes a folder's path joined to a name leaves)
+		// `export0:///meshes.bin`: the relative path, without slashes left by joining a folder to a name
 		uf::stl::string path = file;
 		while ( !path.empty() && path.front() == '/' ) path.erase( 0, 1 );
 		for ( size_t at; ( at = path.find( "//" ) ) != uf::stl::string::npos; ) path.erase( at, 1 );
 		const auto name = uf::pack::nameOf( path );
-		// (metadata written compressed has no size to decompress it to: the pack compresses it, so write it as it is)
+		// metadata written compressed has no size to decompress to; the pack compresses it itself
 		if ( name.compression != uf::pack::Compression::NONE ) { UF_MSG_ERROR( "{}: written compressed into a pack, which compresses it itself", path ); return 0; }
 		const bool buffer = name.path.ends_with( ".bin" );
 		const bool metadata = name.format == uf::pack::Format::JSON || name.format == uf::pack::Format::MSGPACK;

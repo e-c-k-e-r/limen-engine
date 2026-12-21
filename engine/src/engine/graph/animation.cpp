@@ -18,14 +18,14 @@
 namespace {
 	// lazy load animations if requested
 	void loadAnimation( uf::Object& root, const uf::stl::string& name ) {
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 
-		if ( storage.animations.map.count(name) == 0 ) return;
+		if ( resources.animations.map.count(name) == 0 ) return;
 		const auto& streams = uf::graph::modelOf( root ).streams.animations;
 		const auto found = streams.find( name );
 		if ( found == streams.end() ) return;
 
-		auto& animation = storage.animations.map[name];
+		auto& animation = resources.animations.map[name];
 		const auto& animStream = found->second;
 
 
@@ -50,24 +50,24 @@ namespace {
 		uf::asset::processIO( queue );
 	}
 
-	// whether an Animator other than this one plays a clip or has it queued (its data, its storage's, is theirs too)
+	// whether another Animator plays or queues a clip; clip data is shared
 	bool heldElsewhere( const uf::Animator* self, const uf::stl::string& name ) {
 		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
 			const auto* animator = entity->getComponentPointer<uf::Animator>();
 			if ( !animator || animator == self ) continue;
 			for ( const auto& player : animator->players ) if ( player.name == name ) return true;
-			for ( auto queued = animator->sequence; !queued.empty(); queued.pop() ) if ( queued.front() == name ) return true; // (a copy: a queue is not walked)
+			for ( auto queued = animator->sequence; !queued.empty(); queued.pop() ) if ( queued.front() == name ) return true; // a copy: a queue cannot be iterated
 		}
 		return false;
 	}
 
-	// (kept while another plays it)
+	// skipped while another Animator holds it
 	void unloadAnimation( uf::Object& root, const uf::stl::string& name ) {
 		if ( ::heldElsewhere( uf::animator::of( root ), name ) ) return;
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 
-		if ( storage.animations.map.count(name) == 0 ) return;
-		auto& animation = storage.animations.map[name];
+		if ( resources.animations.map.count(name) == 0 ) return;
+		auto& animation = resources.animations.map[name];
 
 		for ( auto& sampler : animation.samplers ) {
 			sampler.inputs.clear();
@@ -79,7 +79,7 @@ namespace {
 		}
 	}
 
-	// the inverse of its root entity's world (a ragdoll's joints are its bodies', in the world)
+	// inverse of the root's world matrix; ragdoll joints come from bodies in world space
 	pod::Matrix4f inverseRootOf( const uf::Object& root ) {
 		if ( !root.hasComponent<pod::Transform<>>() ) return uf::matrix::identity();
 		return uf::matrix::inverse( uf::transform::model( uf::transform::flatten( root.getComponent<pod::Transform<>>() ) ) );
@@ -92,18 +92,18 @@ namespace {
 		for ( int i = 0; i < 4; ++i ) if ( a.orientation[i] != b.orientation[i] ) return false;
 		return true;
 	}
-	// each skin joint that has an entity (a ragdoll's are its bodies': none) with it
+	// each skin joint with an entity; none while ragdolled, the bodies own them
 	template<typename F> void eachJointEntity( uf::Object& root, uf::Animator* animator, F&& f ) {
 		const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
 		if ( !animator || animator->ragdolled || !instance ) return;
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
-		for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : storage.skins[name].joints ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
 			auto* joint = uf::animator::jointOf( animator, index );
 			auto* entity = joint ? instance->entityOf( index ) : NULL;
 			if ( entity && !entity->hasComponent<pod::PhysicsBody>() ) f( *joint, entity->getComponent<pod::Transform<>>() );
 		}
 	}
-	// a joint's entity moved by something else (the editor, a script) holds its bone there: taken before the rig, which starts from it; whether one is held
+	// a joint entity moved by the editor or a script holds its bone there; read before the rig, which starts from it; whether any is held
 	bool takeHolds( uf::Object& root, uf::Animator* animator ) {
 		bool holding = false;
 		::eachJointEntity( root, animator, [&]( uf::Animator::Joint& joint, pod::Transform<>& transform ) {
@@ -114,8 +114,7 @@ namespace {
 		} );
 		return holding;
 	}
-	// skin joints' entities get the bone poses as the rig left them (what's parented to one follows; the editor shows it); a held pose is drawn even
-	// where nothing else would pose the skin
+	// skin joint entities get the bone poses the rig left, so children follow; a held pose redraws the skin even when nothing else moved
 	void givePoses( uf::Object& root, uf::Animator* animator, bool holding ) {
 		::eachJointEntity( root, animator, [&]( uf::Animator::Joint& joint, pod::Transform<>& transform ) {
 			transform.position = joint.pose.position; transform.orientation = joint.pose.orientation; transform.scale = joint.pose.scale;
@@ -124,13 +123,13 @@ namespace {
 		} );
 		if ( !holding ) return;
 		animator->rig.active = true;
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
-		for ( const auto& name : uf::graph::modelOf( root ).skins ) storage.skins[name].settled = false;
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		for ( const auto& name : uf::graph::modelOf( root ).skins ) resources.skins[name].settled = false;
 	}
 }
 
 namespace {
-	// puts the nodes where an animation has them at its time, finding the keys it is between instead of walking all of them like the queue
+	// poses the nodes at a time, binary searching the keys instead of walking them like the queue does
 	void sample( uf::Animator& animator, pod::Animation& animation, float time ) {
 		for ( auto& channel : animation.channels ) {
 			auto* joint = uf::animator::jointOf( &animator, channel.node );
@@ -149,11 +148,11 @@ namespace {
 		}
 	}
 
-	// each player at its own time (a frozen skin's waits)
+	// each player at its own time; a frozen skin's waits
 	void updatePlayers( uf::Object& root, uf::Animator& animator, float delta ) {
 		if ( animator.players.empty() ) return;
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
-		// by skin: one of its nodes is frozen
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		// per skin: one of its nodes is frozen
 	#if UF_ENV_DREAMCAST
 		static uf::stl::vector<uint8_t> frozen;
 	#else
@@ -167,13 +166,13 @@ namespace {
 		}
 		for ( auto& player : animator.players ) {
 			if ( 0 <= player.skin && (size_t) player.skin < frozen.size() && frozen[player.skin] ) continue;
-			auto it = storage.animations.map.find( player.name );
-			if ( it == storage.animations.map.end() ) continue;
+			auto it = resources.animations.map.find( player.name );
+			if ( it == resources.animations.map.end() ) continue;
 			auto& animation = it->second;
 			player.time += delta * player.speed;
 			if ( animation.end > 0.0f ) player.time = player.loop ? std::fmod( player.time, animation.end ) : std::min( player.time, animation.end );
 			::sample( animator, animation, player.time );
-			if ( 0 <= player.skin && player.skin < (int32_t) skins.size() ) storage.skins[skins[player.skin]].settled = false;
+			if ( 0 <= player.skin && player.skin < (int32_t) skins.size() ) resources.skins[skins[player.skin]].settled = false;
 		}
 	}
 }
@@ -207,7 +206,7 @@ bool uf::graph::letGo( uf::Object& entity ) {
 	auto* joint = node && root ? uf::animator::jointOf( uf::animator::of( *root ), (int32_t) ( node - uf::graph::modelOf( *root ).nodes.data() ) ) : nullptr;
 	if ( !joint || !joint->holding ) return false;
 	joint->holding = false;
-	joint->giving = false; // (what the entity is now is not a hold: the next update gives it the bone's)
+	joint->giving = false; // the entity's current transform is not a hold; the next update gives it the bone's
 	return true;
 }
 bool uf::graph::holding( uf::Object& entity ) {
@@ -218,14 +217,14 @@ bool uf::graph::holding( uf::Object& entity ) {
 }
 
 void uf::graph::override( uf::Object& root ) {
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto* animator = uf::animator::of( root );
 	if ( !animator ) return;
 
 	animator->blend.a = 0;
 	animator->blend.map.clear();
 	bool toNeutralPose = animator->sequence.empty();
-	// each joint's pose now, by its node; nothing to play: to its rest (where its description places it)
+	// each joint's current pose by node; with nothing queued, blend to the described rest
 	for ( const auto& joint : animator->joints ) {
 		auto& blend = animator->blend.map[joint.node];
 		blend.first = blend.second = joint.pose;
@@ -234,7 +233,7 @@ void uf::graph::override( uf::Object& root ) {
 	// set our destination transform per node
 	if ( !toNeutralPose ) {
 		uf::stl::string name = animator->sequence.front();
-		pod::Animation& animation = storage.animations.map[name];
+		pod::Animation& animation = resources.animations.map[name];
 
 		// load animation data
 		// if ( animation.channels.empty() || animation.samplers.empty() ) ::loadAnimation( root, name );
@@ -247,7 +246,7 @@ void uf::graph::override( uf::Object& root ) {
 			auto& override = animator->blend.map[channel.node];
 			auto& sampler = animation.samplers[channel.sampler];
 			if ( sampler.interpolator != "LINEAR" ) continue;
-			for ( size_t i = 0; i + 1 < sampler.inputs.size() && i + 1 < sampler.outputs.size(); ++i ) { // was `size() - 1`: an empty sampler wraps the bound to SIZE_MAX and the walk runs off the buffer
+			for ( size_t i = 0; i + 1 < sampler.inputs.size() && i + 1 < sampler.outputs.size(); ++i ) { // not `size() - 1`: an empty sampler wraps it to SIZE_MAX and runs off the buffer
 				if ( !(animation.start >= sampler.inputs[i] && animation.start <= sampler.inputs[i+1]) ) continue;
 				if ( channel.path == "translation" ) {
 					override.second.position = sampler.outputs[i];
@@ -262,7 +261,7 @@ void uf::graph::override( uf::Object& root ) {
 }
 
 void uf::graph::animate( uf::Object& root, const uf::stl::string& _name, float speed, bool immediate ) {
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 
 	if ( !uf::graph::skinned( root ) ) return;
 	auto* animator = uf::animator::of( root );
@@ -271,11 +270,11 @@ void uf::graph::animate( uf::Object& root, const uf::stl::string& _name, float s
 	if ( key != "" ) key += ":";
 	uf::stl::string name = key + _name;
 
-	if ( storage.animations.map.count( name ) == 0 ) {
+	if ( resources.animations.map.count( name ) == 0 ) {
 		::loadAnimation( root, name );
 	}
-	if ( storage.animations.map.count( name ) > 0 ) {
-		auto& animation = storage.animations.map[name];
+	if ( resources.animations.map.count( name ) > 0 ) {
+		auto& animation = resources.animations.map[name];
 
 		if ( !animation.samplers.empty() && animation.samplers[0].inputs.empty() ) {
 			::loadAnimation( root, name );
@@ -301,7 +300,7 @@ void uf::graph::animate( uf::Object& root, const uf::stl::string& _name, float s
 
 void uf::graph::updateAnimation( uf::Object& root, float delta ) {
 	// update our instances
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 
 	// no skins
 	if ( !uf::graph::skinned( root ) ) {
@@ -310,13 +309,13 @@ void uf::graph::updateAnimation( uf::Object& root, float delta ) {
 	auto* animator = uf::animator::of( root );
 
 	if ( !animator ) goto UPDATE;
-	if ( animator->blend.a >= 0 ) goto OVERRIDE; // (a blend to the rest goes on with nothing queued)
+	if ( animator->blend.a >= 0 ) goto OVERRIDE; // a blend to rest continues with nothing queued
 	if ( animator->sequence.empty() ) goto UPDATE;
 	{ UF_PROFILE_ZONE("graph: sample");
 		auto& sequence = animator->sequence;
 		uf::stl::string name = sequence.front();
-		pod::Animation* animation = &storage.animations.map[name];
-		// its own clock (instances share the clip)
+		pod::Animation* animation = &resources.animations.map[name];
+		// its own clock; instances share the clip
 		auto& time = animator->time;
 		if ( animator->timed != name ) { animator->timed = name; time = 0.0f; }
 		time += delta * animator->speed;
@@ -334,7 +333,7 @@ void uf::graph::updateAnimation( uf::Object& root, float delta ) {
 					goto OVERRIDE;
 				}
 				name = sequence.front();
-				animation = &storage.animations.map[name];
+				animation = &resources.animations.map[name];
 				animator->timed = name; time = 0.0f;
 			}
 		}
@@ -344,7 +343,7 @@ void uf::graph::updateAnimation( uf::Object& root, float delta ) {
 	}
 OVERRIDE:
 	{
-		// on towards what it blends to, ending on it
+		// advance the blend, ending on its target
 		const float a = std::min( 1.0f, animator->blend.a + delta * animator->blend.speed );
 		for ( const auto& [ index, blend ] : animator->blend.map ) {
 			auto* joint = uf::animator::jointOf( animator, index );
@@ -382,9 +381,9 @@ namespace {
 	void updateSkin( uf::Object& root, uf::Animator& animator, const uf::graph::Instance& instance, const uf::Animator::Skinned& skinned, const pod::Matrix4f& inverseRoot ) {
 		const auto& skins = uf::graph::modelOf( root ).skins;
 		if ( !( 0 <= skinned.skin && skinned.skin < skins.size() ) ) return;
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 		auto& skinName = skins[skinned.skin];
-		auto& skin = storage.skins[skinName];
+		auto& skin = resources.skins[skinName];
 		if ( skin.posed && skin.settled ) return; // a pose does not move
 
 		const int32_t skinnedNode = animator.joints[skinned.joint].node;
@@ -403,7 +402,7 @@ namespace {
 				auto transform = uf::transform::flatten( entity->getComponent<pod::Transform<>>() );
 				joints[i] = inverseTransform * ( inverseRoot * uf::transform::model( transform ) ) * skin.inverseBindMatrices[i];
 			} else if ( animator.ragdolled ) {
-				// one with no entity goes where the nearest above it that has one was put, as its pose has it under that one (none: as posed)
+				// no entity: follow the nearest ancestor that has one, by the pose under it; with none, as posed
 				const auto* joint = uf::animator::jointOf( &animator, nodeID );
 				uf::Object* above = NULL;
 				int32_t aboveNode = -1;
@@ -424,11 +423,11 @@ namespace {
 
 // separate function in the event something later might need it
 uf::stl::vector<pod::Bone> uf::graph::collectBones( uf::Object& root, const pod::Node& node ) {
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto& name = uf::graph::modelOf( root ).skins[node.skin];
-	auto& skin = storage.skins[name];
+	auto& skin = resources.skins[name];
 
-	// (as posed: graph space)
+	// posed, in graph space
 	auto* animator = uf::animator::of( root );
 	const auto at = [&]( int32_t index ) { return uf::matrix::multiply( uf::animator::world( animator, index ), pod::Vector3f{ 0, 0, 0 } ); };
 	uf::stl::vector<pod::Bone> bones( uf::graph::modelOf( root ).nodes.size() );
@@ -443,12 +442,12 @@ uf::stl::vector<pod::Bone> uf::graph::collectBones( uf::Object& root, const pod:
 uf::stl::vector<pod::OBB> uf::graph::obbFromSkin( uf::Object& root, const pod::Node& node ) {
 	const float wThresold = 0.15f;
 
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto& meshName = uf::graph::modelOf( root ).meshes[node.mesh];
 	auto& skinName = uf::graph::modelOf( root ).skins[node.skin];
 
-	auto& skin = storage.skins[skinName];
-	auto& mesh = storage.meshes[meshName];
+	auto& skin = resources.skins[skinName];
+	auto& mesh = resources.meshes[meshName];
 
 	uf::stl::vector<pod::AABB> aabbs(skin.joints.size(), {
 		pod::Vector3f{ FLT_MAX, FLT_MAX, FLT_MAX },
@@ -507,7 +506,7 @@ namespace {
 		bool skinned = false;
 	};
 
-	// how much of its speed a limb leaves a floor with: vphysics elasticity (surfaceproperties.txt, flesh 0.25, the two bodies' multiplied) gives a speed of its square root
+	// restitution from vphysics elasticity, surfaceproperties.txt with flesh 0.25: the two bodies' multiply, so each gives its square root
 	float restitutionOf( const uf::stl::string& surfaceprop ) {
 		static const uf::stl::unordered_map<uf::stl::string, float> elasticity = {
 			{ "player", 0.001f }, { "wood", 0.1f }, { "solidmetal", 0.1f }, { "ice", 0.1f }, { "concrete", 0.2f }, { "rubber", 0.2f }, { "tile", 0.3f }, { "carpet", 0.01f }, { "dirt", 0.01f }, { "metal", 0.25f },
@@ -516,7 +515,7 @@ namespace {
 		return std::sqrt( it != elasticity.end() ? it->second : 0.25f ); // flesh and everything else: the default
 	}
 
-	// meshes of the hulls a ragdoll is made of, kept for the program's life
+	// ragdoll hull meshes by key, at stable addresses for the program's life
 	uf::Mesh* hullMesh( const uf::stl::string& key, const pod::rig::Hull& hull, const pod::Vector3f& center ) {
 		static std::deque<uf::Mesh> meshes;
 		static uf::stl::unordered_map<uf::stl::string, uf::Mesh*> found;
@@ -541,14 +540,14 @@ namespace {
 		return found[key] = &mesh;
 	}
 
-	// which joints get a body and which body each follows, unless its settings' ragdoll says
+	// which joints get a body and which body each follows
 	struct Rig {
 		uf::stl::vector<bool> hasBody; // per joint of the skin
 		uf::stl::vector<int32_t> owner;
 		uf::stl::vector<int32_t> parent;
 		uf::stl::vector<pod::Vector3f> origin;
 	};
-	// a skin joint's name (its Animator joint's)
+	// a skin joint's name, from its Animator joint
 	const uf::stl::string& nameOf( uf::Animator& animator, int32_t node ) {
 		static const uf::stl::string none;
 		const auto* joint = uf::animator::jointOf( &animator, node );
@@ -578,7 +577,7 @@ namespace {
 			}
 		}
 
-		// the nearest joint above a node (itself included, or not) that has a body
+		// the nearest joint with a body at or above a node
 		auto above = [&]( int32_t nodeID, bool includingSelf ) {
 			const auto* self = uf::animator::jointOf( &animator, nodeID );
 			if ( !self ) return (int32_t) -1;
@@ -600,11 +599,11 @@ namespace {
 	}
 
 	uf::stl::vector<LimbShape> limbShapes( uf::Object& root, const pod::Node& node, const Rig& rig ) {
-		auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
-		auto& skin = storage.skins[uf::graph::modelOf( root ).skins[node.skin]];
-		auto& mesh = storage.meshes[uf::graph::modelOf( root ).meshes[node.mesh]];
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& skin = resources.skins[uf::graph::modelOf( root ).skins[node.skin]];
+		auto& mesh = resources.meshes[uf::graph::modelOf( root ).meshes[node.mesh]];
 
-		// vertices of each body in its joint's space (the joint that moves the vertex most)
+		// each body's vertices in its joint's space, by the joint weighting the vertex most
 		uf::stl::vector<uf::stl::vector<pod::Vector3f>> vertices( skin.joints.size() );
 		for ( const auto& view : mesh.buffer_views ) {
 			auto posView = view["position"];
@@ -688,9 +687,9 @@ namespace {
 }
 
 void uf::graph::rigRagdoll( uf::Object& root, const pod::Node& node, bool start ) {
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto& name = uf::graph::modelOf( root ).skins[node.skin];
-	auto& skin = storage.skins[name];
+	auto& skin = resources.skins[name];
 	auto* animator = uf::animator::of( root );
 	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
 	if ( !animator || !instance ) return;
@@ -699,24 +698,24 @@ void uf::graph::rigRagdoll( uf::Object& root, const pod::Node& node, bool start 
 	auto rig = ::makeRig( *animator, skin, described );
 	auto shapes = ::limbShapes( root, node, rig );
 
-	// what the model says about each body and joint, by the joint's name (the child's for a joint between two)
-	uf::stl::unordered_map<uf::stl::string, const pod::rig::Body*> said;
+	// described bodies and joint limits by joint name; a limit is keyed by its child joint
+	uf::stl::unordered_map<uf::stl::string, const pod::rig::Body*> bodyByJoint;
 	uf::stl::unordered_map<uf::stl::string, pod::Vector<float, 6>> limits;
-	for ( const auto& body : described.bodies ) said[body.name] = &body;
+	for ( const auto& body : described.bodies ) bodyByJoint[body.name] = &body;
 	const bool hulls = described.hulls;
 	for ( const auto& constraint : described.constraints ) {
 		auto& l = limits[constraint.child];
 		for ( auto k = 0; k < 6; ++k ) l[k] = constraint.limits[k];
 	}
 
-	UF_MSG_DEBUG_IN( Asset, "Ragdoll: {} joints, {} with a body ({} bodies and {} limits described)", skin.joints.size(), std::count( rig.hasBody.begin(), rig.hasBody.end(), true ), said.size(), limits.size() );
+	UF_MSG_DEBUG_IN( Asset, "Ragdoll: {} joints, {} with a body ({} bodies and {} limits described)", skin.joints.size(), std::count( rig.hasBody.begin(), rig.hasBody.end(), true ), bodyByJoint.size(), limits.size() );
 
-	// starting pose can be a frame of one of the graph's animations (as it is loaded: one made as it runs starts from where its joints are)
+	// on load, the starting pose can be a frame of one of its animations; a ragdoll enabled at runtime starts from the current pose
 	if ( start && !described.animation.empty() ) {
 		uf::stl::string key = uf::graph::modelOf( root ).key;
 		if ( key != "" ) key += ":";
-		auto found = storage.animations.map.find( key + described.animation );
-		if ( found == storage.animations.map.end() ) {
+		auto found = resources.animations.map.find( key + described.animation );
+		if ( found == resources.animations.map.end() ) {
 			UF_MSG_WARNING( "The ragdoll's start animation is not one of the graph's: {}", described.animation );
 		} else {
 			const float time = described.time;
@@ -746,8 +745,8 @@ void uf::graph::rigRagdoll( uf::Object& root, const pod::Node& node, bool start 
 			auto* jointEntity = instance->entityOf( skin.joints[i] );
 			if ( ::nameOf( *animator, skin.joints[i] ) != jointName || !jointEntity ) continue;
 			const float rad = (float) M_PI / 180.0f;
-			const pod::Vector3f said = angles * rad;
-			pod::Vector3f turn = { said.y, -said.z, -said.x };
+			const pod::Vector3f radians = angles * rad;
+			pod::Vector3f turn = { radians.y, -radians.z, -radians.x };
 			float angle = uf::vector::norm( turn );
 			if ( angle < 1.0e-6f ) break;
 			auto& transform = jointEntity->getComponent<pod::Transform<>>();
@@ -768,8 +767,8 @@ void uf::graph::rigRagdoll( uf::Object& root, const pod::Node& node, bool start 
 		auto& shape = shapes[i];
 		static const pod::rig::Body none;
 		const auto& jointName = ::nameOf( *animator, nodeID );
-		const auto known = said.find( jointName );
-		const auto& says = known != said.end() ? *known->second : none;
+		const auto known = bodyByJoint.find( jointName );
+		const auto& describedBody = known != bodyByJoint.end() ? *known->second : none;
 
 		float length = uf::vector::distance( shape.start, shape.end );
 		float radius = shape.radius;
@@ -778,33 +777,33 @@ void uf::graph::rigRagdoll( uf::Object& root, const pod::Node& node, bool start 
 		auto offset = ( shape.start + shape.end ) * 0.5f;
 
 		// mass from the model, or volume at density; 0 never moves
-		float mass = says.mass;
+		float mass = describedBody.mass;
 		if ( mass <= 0.0f ) mass = density * ( (float) M_PI * radius * radius * half * 2.0f + (4.0f / 3.0f) * (float) M_PI * radius * radius * radius );
 		mass = std::max( mass, 0.1f );
 
-		// the file's own shape for it, its points are about the solid's centre of mass, which is where the body is
+		// the file's own hull, its points about the solid's centre of mass, where the body goes
 		uf::Mesh* hull = NULL;
 		pod::Vector3f hullCenter = {};
-		if ( hulls && shape.skinned && !says.hull.points.empty() ) {
-			hullCenter = says.hull.center;
-			hull = ::hullMesh( uf::graph::modelOf( root ).uri + "|" + uf::graph::modelOf( root ).key + "|" + jointName, says.hull, hullCenter );
+		if ( hulls && shape.skinned && !describedBody.hull.points.empty() ) {
+			hullCenter = describedBody.hull.center;
+			hull = ::hullMesh( uf::graph::fileOf( root ) + "|" + uf::graph::modelOf( root ).key + "|" + jointName, describedBody.hull, hullCenter );
 			if ( hull ) offset = hullCenter;
 		}
 
 		auto& body = uf::physics::create( entity, mass, offset, uf::quaternion::identity() );
 		bodies[i] = &body;
 		// limbs don't bounce and grip; damping so a joint can sleep
-		body.linearDamping = says.damping >= 0.0f ? says.damping : 0.05f;
-		body.angularDamping = says.rotdamping >= 0.0f ? says.rotdamping : 0.15f;
-		body.material.restitution = says.surfaceprop.empty() ? 0.0f : ::restitutionOf( says.surfaceprop );
+		body.linearDamping = describedBody.damping >= 0.0f ? describedBody.damping : 0.05f;
+		body.angularDamping = describedBody.rotdamping >= 0.0f ? describedBody.rotdamping : 0.15f;
+		body.material.restitution = describedBody.surfaceprop.empty() ? 0.0f : ::restitutionOf( describedBody.surfaceprop );
 		body.material.staticFriction = 0.8f;
 		body.material.dynamicFriction = 0.6f;
 		body.material.rollingFriction = 0.02f;
 		body.material.spinningFriction = 0.01f;
-		// a joint no vertex follows (a bone that is only there for the others) has nothing to collide with
+		// a joint no vertex follows, a structural bone, collides with nothing
 		if ( !shape.skinned ) uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_NONE );
 		else {
-			// limbs collide with world and other ragdolls, with each other as the group below says
+			// limbs collide with the world and other ragdolls; with each other per the groups below
 			uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_RAGDOLL );
 			uf::physics::setColliderMask( body, pod::Collider::MASK_RAGDOLL );
 		}
@@ -851,7 +850,7 @@ void uf::graph::rigRagdoll( uf::Object& root, const pod::Node& node, bool start 
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) if ( bodies[i] ) index[i] = count++;
 		const bool grouped = count <= 64;
 		// vphysics rule: without rules every limb collides but the ones it's joined to, with rules only the named pairs
-		// a model with none (glTF) has fitted limbs overlapping at bends
+		// a model without rules, like glTF, has fitted limbs overlapping at bends
 		const uf::stl::string collideMode = !described.selfCollide.empty() ? described.selfCollide : !described.collide.empty() ? "pairs" : "none";
 		uf::stl::vector<uint64_t> ignores( skin.joints.size(), collideMode == "all" ? 0ull : ~0ull );
 		if ( collideMode == "pairs" ) for ( const auto& [ first, second ] : described.collide ) {
@@ -892,14 +891,14 @@ void uf::graph::ragdoll( uf::Object& root, bool on ) {
 		for ( const auto& node : uf::graph::modelOf( root ).nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::graph::rigRagdoll( root, node, false );
 		return;
 	}
-	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
-	for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : storage.skins[name].joints ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
 		auto* entity = instance->entityOf( index );
 		if ( !entity || !entity->hasComponent<pod::PhysicsBody>() ) continue;
 		uf::physics::destroy( *entity );
 		entity->deleteComponent<pod::PhysicsBody>();
 	}
-	for ( auto& joint : animator->joints ) joint.giving = joint.holding = false; // (where the bodies left its entities is not a hold)
+	for ( auto& joint : animator->joints ) joint.giving = joint.holding = false; // where the bodies left the entities is not a hold
 	animator->ragdolled = false;
-	for ( const auto& name : uf::graph::modelOf( root ).skins ) storage.skins[name].settled = false;
+	for ( const auto& name : uf::graph::modelOf( root ).skins ) resources.skins[name].settled = false;
 }

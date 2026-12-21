@@ -5,7 +5,7 @@
 
 namespace uf {
 	namespace procgen {
-		// a graph of boxes, ramps, stairs, planes and spheres said in JSON (*.shapes): see shapes.cpp
-		void UF_API loadShapes( uf::graph::ImportContext& graph, const uf::stl::string& filename );
+		// a graph of boxes, ramps, stairs, planes and spheres declared in JSON, *.shapes: see shapes.cpp
+		void UF_API loadShapes( uf::graph::ImportContext& import, const uf::stl::string& filename );
 	}
 }

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <uf/utils/memory/map.h>
+#include "../ext/light/behavior.h"
 
 namespace {
 	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
@@ -85,7 +86,7 @@ namespace {
 			return { centre.x + x, centre.y + y, centre.z + z };
 		}
 	};
-	// a shape made in a plot's own coordinates, so it is said the same for a plot that isn't turned
+	// shapes in a plot's own coordinates, so a turned plot is described like an unturned one
 	struct Local {
 		Shapes& shapes; Place place; const Terrain* terrain = NULL;
 		void quad( int32_t paint, const V& a, const V& b, const V& c, const V& d ) { shapes.quad( paint, place( a.x, a.y, a.z ), place( b.x, b.y, b.z ), place( c.x, c.y, c.z ), place( d.x, d.y, d.z ) ); }
@@ -167,9 +168,9 @@ namespace {
 	}
 }
 
-void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, float cell, float relief ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& model = uf::graph::ownModel( graph );
+void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, float cell, float relief ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
 	const size_t first = model.materials.size();
 	for ( const auto& paint : PAINT ) {
 		pod::Material material;
@@ -293,7 +294,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, f
 		for ( auto& n : named ) world.places.push_back( { n.name, n.rects } );
 	}
 
-	// the shapes as one mesh, a slice of the world to each chunk (the index of the graph's mesh)
+	// the shapes as one mesh, a world slice per chunk
 	auto compile = [&]( Shapes& shapes, const uf::stl::string& name ) {
 		uf::stl::vector<Meshlet> meshlets;
 		size_t primitiveID = 0;
@@ -321,17 +322,17 @@ void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, f
 
 	const auto nodeID = model.nodes.size();
 	auto& node = model.nodes.emplace_back();
-	uf::graph::builderOf( graph, node ).name( "worldspawn" );
+	uf::graph::builderOf( import, node ).name( "worldspawn" );
 	node.mesh = compile( shapes, "town_world" );
 	model.root.children.emplace_back( nodeID );
-	uf::graph::describeWorld( graph, node ); // (static body: walked on, nav built on it)
+	uf::graph::describeWorld( import, node ); // (static body: walked on, nav built on it)
 
 	// a point light under each house's ceiling (its graph's `graph.lights` scale it)
 	for ( auto& at : lights ) {
 		const auto id = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
-		uf::graph::builderOf( graph, node ).name( "town_light" ).position( at ).prefab( "/light.json" )
-			.set( "light.type", (int32_t) 1 ).set( "light.color", pod::Vector3f{ 1.0f, 0.86f, 0.62f } ).set( "light.power", 0.4f ).set( "light.range", 7.0f );
+		uf::graph::builderOf( import, node ).name( "town_light" ).position( at ).prefab( "/light.json" )
+			.set( "light.type", ext::LightBehavior::POINT ).set( "light.color", pod::Vector3f{ 1.0f, 0.86f, 0.62f } ).set( "light.power", 0.4f ).set( "light.range", 7.0f );
 		node.mesh = -1;
 		model.root.children.emplace_back( id );
 	}
@@ -345,7 +346,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, f
 			const auto id = model.nodes.size();
 			auto& node = model.nodes.emplace_back();
 			node.mesh = panelMesh;
-			uf::graph::builderOf( graph, node )
+			uf::graph::builderOf( import, node )
 				.name( "door" )
 				.position( door.hinge )
 				.orientation( uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ) ) // a quarter turn of a plot takes +x to +z
@@ -365,11 +366,11 @@ void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, f
 
 	world.build = 0.5f;
 	world.seeds = { V{ x0 + ( town.width / 2 + 0.5f ) * cell + 3.0f, base( town.width / 2, town.depth / 2 ) + 0.04f, z0 + ( town.depth / 2 + 0.5f ) * cell + 3.0f } };
-	uf::graph::builderOf( graph ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
-	graph.exporter.enabled = false;
-	graph.importer.unwrap = uf::graph::Importer::NONE;
-	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false );
-	// the sky cube map, made for noon and remade as the day goes (see ext::DaySkyBehavior)
+	uf::graph::builderOf( import ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
+	import.exporter.enabled = false;
+	import.importer.unwrap = uf::graph::Importer::NONE;
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false );
+	// the sky cube map, built for noon and rebuilt as the day goes, see ext::DaySkyBehavior
 	{
 		const uf::stl::string key = "skybox/town";
 		uf::stl::vector<uint8_t> pixels;
@@ -377,18 +378,18 @@ void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, f
 		model.images.emplace_back( key ); model.textures.emplace_back( key ); model.materials.emplace_back( key );
 		resources.textures[key].index = model.images.size() - 1;
 		resources.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
-		uf::graph::builderOf( graph ).set( "sky.image", key );
+		uf::graph::builderOf( import ).set( "sky.image", key );
 		resources.images[key].data.loadFromBuffer( pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
 		resources.images[key].kind = uf::renderer::TextureKind::CUBE;
 	}
 #if !UF_ENV_DREAMCAST
-	uf::graph::builderOf( graph ).set( "gi.cache", FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() ) );
+	uf::graph::builderOf( import ).set( "gi.cache", FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() ) );
 #endif
-	uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF );
+	uf::graph::builderOf( import ).set( "graph.lights.lightmap", uf::property::Toggle::OFF );
 }
 
-void uf::procgen::loadTown( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
-	uf::graph::preprocess( graph, filename );
+void uf::procgen::loadTown( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+	uf::graph::preprocess( import, filename );
 	uf::Serializer file;
 	file.readFromFile( filename );
 	TownSettings settings;
@@ -400,8 +401,8 @@ void uf::procgen::loadTown( uf::graph::ImportContext& graph, const uf::stl::stri
 	if ( !generate( settings, town ) ) { UF_MSG_ERROR( "Town: no plan with its roads joined and its houses in {} seeds from {}: the last is used", town.tried, settings.seed ); }
 	else { UF_MSG_INFO( "Town: seed {} ({} tried): {}x{} plots, {} houses, {} trees", town.seed, town.tried, town.width, town.depth, town.count( "house" ), town.count( "tree" ) ); }
 	if ( town.plots.empty() ) return;
-	makeTown( graph, town, cell, relief );
-	uf::graph::postprocess( graph );
+	makeTown( import, town, cell, relief );
+	uf::graph::postprocess( import );
 }
 // read as a graph by uf::graph::load and the asset system
 static uf::StaticInitialization townGraphReader( []{ uf::graph::registerReader( { "town" }, uf::procgen::loadTown ); } );

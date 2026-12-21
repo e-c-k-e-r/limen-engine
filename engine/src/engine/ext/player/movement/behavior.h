@@ -9,8 +9,8 @@
 
 namespace ext {
 	namespace PlayerMovementBehavior {
-		// what a change of a property makes again (uf::property)
-		enum Changes : uint32_t { NOCLIP = 1 }; // its body's gravity and what it collides with
+		// property change flags
+		enum Changes : uint32_t { NOCLIP = 1 }; // its body's gravity and collision
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
@@ -26,24 +26,24 @@ namespace ext {
 				bool strafe = true;
 				pod::Vector3f jump = {0, 8, 0};
 				float swim = 3.0f;
-				float climb = 3.0f; // m/s: how fast it climbs a ladder
+				float climb = 3.0f; // ladder speed, m/s
 			} settings;
 
 			bool walking = false;
 			bool running = false;
 			bool crouching = false;
 			bool floored = true;
-			bool noclipped = false; // (`system.noclipped`: it starts so, and it is set so)
+			bool noclipped = false; // `system.noclipped`: initial and current state
 			bool deltaCrouch = false;
 			bool swimming = false;
-			bool climbing = false; // it is on a ladder
-			pod::Vector3f ladder = {}; // the way the ladder it is on faces
+			bool climbing = false; // on a ladder
+			pod::Vector3f ladder = {}; // the ladder's facing
 			bool useHeld = false;
 			float mounting = 0.0f;
 			pod::Vector3f mountAt = {}, mountOther = {};
 			float release = 0.0f;
 			bool settling = false;
-			struct { size_t uid = 0; pod::Vector3f velocity = {}; } ground; // what it stood on the last tick (its entity's), and the velocity of that it went on top of
+			struct { size_t uid = 0; pod::Vector3f velocity = {}; } ground; // entity stood on last tick, and its velocity
 
 			static const uf::property::Table& properties();
 		);

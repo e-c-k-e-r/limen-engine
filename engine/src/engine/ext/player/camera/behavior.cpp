@@ -26,7 +26,7 @@
 #define ONE_OVER_SIXTY 0.016666f
 
 namespace {
-	// the mouse's settings (window.mouse, a block of uf::settings): how far the view turns with it, how much of its last turn a turn keeps
+	// mouse settings, uf::settings block window.mouse: view turn per unit, share of the last turn kept
 	struct Mouse {
 		pod::Vector2f sensitivity = { 50, 50 };
 		pod::Vector2f smoothing = { 0.25f, 0.25f };
@@ -41,7 +41,7 @@ namespace {
 	} mouse;
 	static uf::StaticInitialization mouseBlock( []{ uf::settings::add( "window.mouse", ::mouse ); } );
 
-	// its camera's projection as its lens says: an ortho's box, or its fov over its size (none: the window's)
+	// its camera's projection from its lens: an ortho box, or its fov over its size, 0: the window's
 	void projected( uf::Object& self ) {
 		const auto& lens = self.getComponent<ext::PlayerCameraBehavior::Metadata>().lens;
 		auto& camera = self.getComponent<uf::Camera>();
@@ -121,7 +121,7 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 	if ( this->hasComponent<ext::PlayerInputBehavior::Metadata>() ) {
 		auto& input = this->getComponent<ext::PlayerInputBehavior::Metadata>();
 
-		if ( input.look.x != 0 || input.look.y != 0 ) { // (either: a look straight across moves no way up or down)
+		if ( input.look.x != 0 || input.look.y != 0 ) { // either: a purely horizontal look has no y
 			metadata.queued.x += input.look.x * metadata.mouse.sensitivity.x;
 			metadata.queued.y += input.look.y * metadata.mouse.sensitivity.y;
 
@@ -248,7 +248,7 @@ const uf::property::Table& ext::PlayerCameraBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what a change of one of its properties makes again: its camera's projection, where its camera is on it
+	// a property change: its camera's projection, its camera's mount
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::PlayerCameraBehavior::Metadata>();
 		if ( !self.hasComponent<uf::Camera>() ) return;
@@ -264,8 +264,8 @@ namespace {
 }
 
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h), as Sol had it (its hooks only here: nothing else hands this type to Lua); Sol named all
-// four behaviors' metadata "Metadata", one global over the other, so there is no global, only the component
+// bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
+// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
 UF_LUA_NATIVE( ext::PlayerCameraBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::PlayerCameraBehavior::Metadata)
 namespace {

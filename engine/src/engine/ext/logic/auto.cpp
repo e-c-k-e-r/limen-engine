@@ -15,7 +15,7 @@ namespace {
 	using Metadata = ext::AutoBehavior::Metadata;
 	using Kind = uf::io::Kind;
 
-	// its scene has started: how it was made, then OnMapSpawn (and gone, where it goes: after what it fired, which is sent in turn)
+	// removal is queued after its fires, which are delivered in order
 	void start( uf::Entity& e ) {
 		auto& m = e.getComponent<Metadata>();
 		if ( m.run.fired ) return;
@@ -56,14 +56,14 @@ const uf::property::Table& ext::AutoBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: that it has fired (it is not fired again: a map starts once)
+// recorded once fired: a map starts once
 void ext::AutoBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.fired ) return;
 	writer.u8( 1 );
 }
 void ext::AutoBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
-	const uint8_t said = reader.u8();
+	const uint8_t fired = reader.u8();
 	if ( !reader.ok() ) return;
 	run.restored = true;
-	if ( said == 1 ) run.fired = true;
+	if ( fired == 1 ) run.fired = true;
 }

@@ -24,13 +24,13 @@ pod::Vector3f ext::PushBehavior::pushed( const pod::Vector3f& velocity, const po
 	const float along = uf::vector::dot( velocity, way );
 	return along < speed ? velocity + way * ( speed - along ) : velocity;
 }
-// what is in its trigger and moves goes its way at its speed at least, each tick it is in it
+// each tick, those inside with a body move its way at its speed at least
 void ext::PushBehavior::during( uf::Object& self ) {
 	const auto& m = this->getComponent<Metadata>();
 	const float n = uf::vector::norm( m.direction );
 	if ( n < 1.0e-6f || m.speed <= 0.0f ) return;
 	const auto& transform = this->getComponent<pod::Transform<>>();
-	const auto way = uf::quaternion::rotate( uf::transform::flatten( transform ).orientation, m.direction / n ); // (its own way, in the world)
+	const auto way = uf::quaternion::rotate( uf::transform::flatten( transform ).orientation, m.direction / n ); // its local direction in world space
 	for ( size_t uid : ext::TriggerBehavior::touching( self ) ) {
 		auto* other = uf::Entity::find( uid );
 		if ( !other || !other->hasComponent<pod::PhysicsBody>() ) continue;
@@ -59,6 +59,6 @@ const uf::property::Table& ext::PushBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing
+// nothing recorded
 void ext::PushBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::PushBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

@@ -20,7 +20,7 @@ namespace {
 	using Who = ext::TeleportBehavior::Who;
 	using Kind = uf::io::Kind;
 
-	// what a target names, as it would be told it (none said: itself)
+	// the target as an input would resolve it; empty: itself
 	uf::Entity* found( uf::Object& self, const uf::stl::string& target, size_t activator ) {
 		if ( target.empty() ) return &self;
 		auto* state = uf::io::stateOf( self );
@@ -29,7 +29,7 @@ namespace {
 		const auto all = uf::io::targets( *state, target, &self, message );
 		return all.empty() ? nullptr : all.front();
 	}
-	// what its signal links point at
+	// its signal links' targets
 	uf::stl::vector<uf::Entity*> linked( uf::Object& self ) {
 		uf::stl::vector<uf::Entity*> out;
 		auto* state = uf::io::stateOf( self );
@@ -39,7 +39,7 @@ namespace {
 			for ( auto* e : uf::io::targets( *state, link->target, &self ) ) if ( e && std::find( out.begin(), out.end(), e ) == out.end() ) out.emplace_back( e );
 		return out;
 	}
-	// what it is told to move: as it says who
+	// on input: moves its `who`
 	void told( uf::Object& self, const uf::io::Message& msg ) {
 		const auto& m = this->getComponent<Metadata>();
 		const auto destination = msg.parameter.kind == Kind::STRING ? msg.parameter.text : uf::stl::string();
@@ -66,7 +66,7 @@ bool ext::TeleportBehavior::teleport( uf::Object& self, uf::Entity& subject, con
 	const auto here = uf::transform::flatten( transform );
 	auto* body = subject.hasComponent<pod::PhysicsBody>() && subject.getComponent<pod::PhysicsBody>().world ? &subject.getComponent<pod::PhysicsBody>() : nullptr;
 	const bool player = body && ( body->collider.category & pod::Collider::CATEGORY_PLAYER );
-	// kept where it was from its landmark; else at the destination (the player's feet: its origin is its middle), facing as it does
+	// keeps its offset from the landmark; else at the destination, facing its way; the player's origin is its middle, so its feet go there
 	auto* landmark = m.landmark.empty() ? nullptr : ::found( self, m.landmark, subject.getUid() );
 	pod::Vector3f position = there.position;
 	pod::Quaternion<> orientation = here.orientation;
@@ -75,7 +75,7 @@ bool ext::TeleportBehavior::teleport( uf::Object& self, uf::Entity& subject, con
 		if ( player ) position.y += here.position.y - body->bounds.min.y;
 		if ( m.orient ) orientation = there.orientation;
 	}
-	// (in its parent's space: its body takes its entity's new place)
+	// in parent space; the body follows its entity
 	if ( transform.reference ) {
 		const auto parent = uf::transform::flatten( *transform.reference );
 		transform.position = uf::transform::applyInverse( parent, position );
@@ -99,7 +99,7 @@ void ext::TeleportBehavior::initialize( uf::Object& self ) {
 	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
 	auto& links = uf::io::attach( self );
 	uf::io::declare( self, uf::io::Input{ "Teleport", Kind::STRING, "what it moves is moved (to here, where a destination is said)", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
-	// (Dark's: what its links send it)
+	// Dark's: signals from its links
 	if ( !links.signals.empty() ) {
 		uf::io::declare( self, uf::io::Input{ "TurnOn", Kind::NONE, "as Teleport", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
 		uf::io::declare( self, uf::io::Input{ "Toggle", Kind::NONE, "as Teleport", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
@@ -120,6 +120,6 @@ const uf::property::Table& ext::TeleportBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing
+// nothing recorded
 void ext::TeleportBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::TeleportBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

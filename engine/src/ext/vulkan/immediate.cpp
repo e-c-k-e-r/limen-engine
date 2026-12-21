@@ -11,7 +11,7 @@
 #include <cstring>
 #include <mutex>
 
-// textures the engine asks for by id, and the 2D layer over everything (the Gui's render mode, made with the renderer)
+// textures by id, and the 2d layer over everything: the gui's render mode, created with the renderer
 namespace {
 	struct ImmediateVertex {
 		pod::Vector2f position;
@@ -36,7 +36,7 @@ namespace {
 	uf::stl::vector<Entry> textures( 1 ); // [0]: none
 	uf::stl::vector<uf::renderer::TextureId> unused;
 	bool valid( uf::renderer::TextureId id ) { return id > 0 && id < ::textures.size() && ::textures[id].live; }
-	// what it is made of, as its description has it (its layers, a cube's 6 faces, stacked down the image)
+	// layers, or a cube's 6 faces, are stacked down the image
 	void load( Entry& entry, const uf::Image& image ) {
 		const auto& desc = entry.desc;
 		entry.texture = ext::vulkan::Texture2D{};
@@ -48,7 +48,7 @@ namespace {
 		if ( !desc.mips ) entry.texture.mips = 0;
 		const auto size = image.getDimensions();
 		if ( desc.kind == uf::renderer::TextureKind::FLAT && desc.layers <= 1 && size.x > 1 && size.y == 1 ) {
-			// (one row high an image is made 1D, which the table's 2D slots cannot hold: the row twice is the same texture as 2D)
+			// a one-row image would load as 1d, which the table's 2d slots cannot hold; the row doubled samples the same
 			auto pixels = image.getPixels();
 			pixels.insert( pixels.end(), image.getPixels().begin(), image.getPixels().end() );
 			uf::Image twice;
@@ -56,7 +56,7 @@ namespace {
 			return entry.texture.loadFromImage( twice );
 		}
 		if ( desc.layers <= 1 || size.y % desc.layers != 0 ) return entry.texture.loadFromImage( image );
-		uf::Image layered; // (its pixels, a layer high: the texture is made of as many as it says, 6 a cube)
+		uf::Image layered; // one layer high; the texture takes desc.layers of them, 6 for a cube
 		layered.loadFromBuffer( image.getPixels(), { size.x, size.y / desc.layers }, image.getBpp() / std::max<size_t>( 1, image.getChannels() ), image.getChannels() );
 		entry.texture.layers = desc.layers;
 		entry.texture.loadFromImage( layered );
@@ -65,7 +65,7 @@ namespace {
 	ext::vulkan::RenderTargetRenderMode* gui = NULL;
 	ext::vulkan::Graphic* immediate = NULL;
 	uf::Mesh mesh;
-	// what its buffers have: a frame the same as the one before is not uploaded again
+	// the last upload: an identical frame is not uploaded again
 	uf::stl::vector<ImmediateVertex> drawnVertices;
 	uf::stl::vector<uint32_t> drawnIndices;
 	uf::stl::vector<std::pair<uf::renderer::TextureId, uint32_t>> bound; // the graphic's textures, as they were when bound
@@ -224,18 +224,18 @@ void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
 		auto& shader = ::gui->blitter.material.getShader( "fragment" );
 		shader.updateBuffer( (const void*) &uniforms, sizeof( uniforms ), shader.getUniformBuffer( "UBO" ) );
 	}
-	const bool made = ::immediate && ::immediate->initialized;
-	if ( frame.vertices.empty() && !made ) return;
+	const bool initialized = ::immediate && ::immediate->initialized;
+	if ( frame.vertices.empty() && !initialized ) return;
 
 	const pod::Vector2f size = { (float) ext::vulkan::settings::width, (float) ext::vulkan::settings::height };
 	uf::stl::vector<ImmediateVertex> vertices;
 	vertices.reserve( frame.vertices.size() );
 	for ( const auto& v : frame.vertices ) vertices.emplace_back( ImmediateVertex{ { v.position.x / size.x * 2.0f - 1.0f, v.position.y / size.y * 2.0f - 1.0f }, v.uv, v.color, v.style, v.shape } );
 	uf::stl::vector<uint32_t> indices = frame.indices;
-	// (a frame with nothing is a quad of no size: a draw with no buffers bound is not one to record)
+	// an empty frame is a zero-size quad: a draw with no buffers bound must not be recorded
 	const bool none = vertices.empty();
 	if ( none ) { vertices.resize( 4 ); indices = { 0, 1, 2, 0, 2, 3 }; }
-	const bool unchanged = made && indices == ::drawnIndices && std::equal( vertices.begin(), vertices.end(), ::drawnVertices.begin(), ::drawnVertices.end(), ::sameVertex );
+	const bool unchanged = initialized && indices == ::drawnIndices && std::equal( vertices.begin(), vertices.end(), ::drawnVertices.begin(), ::drawnVertices.end(), ::sameVertex );
 	if ( !unchanged ) {
 		::mesh.clear();
 		::mesh.bind<ImmediateVertex, uint32_t>();
@@ -248,7 +248,7 @@ void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
 	auto& graphic = *::immediate;
 	if ( !graphic.initialized ) {
 		if ( none ) return;
-		if ( !::gui->device || ::gui->renderTarget.passes.empty() ) return; // (its render mode is made on the renderer's first tick: something drawn from the first frame, the start menu, waits for it)
+		if ( !::gui->device || ::gui->renderTarget.passes.empty() ) return; // the render mode exists from the renderer's first tick; first-frame draws like the start menu wait
 		graphic.device = &ext::vulkan::device;
 		graphic.material.device = &ext::vulkan::device;
 		graphic.descriptor.depth.test = false;
@@ -380,7 +380,7 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 			graphic.descriptor.renderTarget = 1; // "forward"
 			graphic.descriptor.topology = ext::vulkan::enums::PrimitiveTopology::LINE_LIST;
 			graphic.descriptor.fill = ext::vulkan::enums::PolygonMode::LINE;
-			graphic.descriptor.lineWidth = frame.width; // (made with the scene's lines: a scale changed later is taken by the next scene)
+			graphic.descriptor.lineWidth = frame.width; // fixed at creation: a later scale change applies to the next scene
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );

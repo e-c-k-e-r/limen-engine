@@ -8,9 +8,9 @@ uf::stl::string impl::readString( std::ifstream& file ) {
 	return str;
 }
 
-size_t impl::addMaterial( uf::graph::ImportContext& graph, const uf::stl::string& name, int32_t& textureID ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& model = uf::graph::ownModel( graph );
+size_t impl::addMaterial( uf::graph::ImportContext& import, const uf::stl::string& name, int32_t& textureID ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
 
 	textureID = model.textures.size();
 	size_t imageID = model.images.size();

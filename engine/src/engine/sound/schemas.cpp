@@ -1,6 +1,5 @@
-// schema sounds (a graph's `sound.schemas`: Dark's schema database) for uf::sound: `schema:name`, and `tags:Event StateChange, ...` = the schema whose
-// tags the query matches best (each of its tags in the query, its value the schema's or a generic one; untagged ones never match), as the game's tag
-// database picks; ties go to the first by name
+// schema sounds from a graph's `sound.schemas`, Dark's schema database: `schema:name`, or `tags:Event StateChange, ...` for the best match
+// as the game's tag database picks: every schema tag must be in the query with its value or a generic one, untagged schemas never match, ties go by name
 #include <uf/engine/sound/sound.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/description/description.h>
@@ -51,7 +50,7 @@ uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> uf::sound::tagsOf( 
 }
 
 namespace {
-	// (path only: read from the graph's layers)
+	// path only: read from the graph's layers
 	static uf::StaticInitialization graphSounds( []{ uf::property::bind( { &uf::sound::GraphSounds::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 
 	using Schema = uf::sound::Schema;
@@ -67,19 +66,19 @@ namespace {
 		for ( const auto& piece : uf::string::split( schema, "|" ) ) if ( uf::string::trim( piece ) == query ) return true;
 		return false;
 	}
-	// the nearest instance's schemas over the entity, kept on its root (re-read on reimport)
+	// the nearest instance's schemas above the entity, cached on its root, re-read on reimport
 	const uf::stl::vector<Schema>* schemasOf( uf::Entity* at ) {
 		for ( uf::Entity* owner = at; owner; owner = owner->hasParent() ? &owner->getParent() : nullptr ) {
 			if ( !owner->hasComponent<uf::graph::Instance>() ) continue;
-			auto& kept = owner->getComponent<uf::sound::Schemas>();
+			auto& cached = owner->getComponent<uf::sound::Schemas>();
 			const auto& imported = uf::graph::modelOf( *owner ).imported;
-			if ( kept.from != imported || ( !kept.from && kept.list.empty() ) ) {
+			if ( cached.from != imported || ( !cached.from && cached.list.empty() ) ) {
 				uf::sound::GraphSounds sounds;
 				uf::description::load( uf::graph::layersOf( *owner ), uf::sound::GraphSounds::properties(), &sounds );
-				kept.list = std::move( sounds.schemas );
-				kept.from = imported;
+				cached.list = std::move( sounds.schemas );
+				cached.from = imported;
 			}
-			if ( !kept.list.empty() ) return &kept.list;
+			if ( !cached.list.empty() ) return &cached.list;
 		}
 		return nullptr;
 	}
@@ -92,17 +91,17 @@ namespace {
 		return !out.waves.empty();
 	}
 
-	bool byName( const uf::stl::string& said, uf::Entity* at, uf::sound::Resolved& out ) {
+	bool byName( const uf::stl::string& ref, uf::Entity* at, uf::sound::Resolved& out ) {
 		const auto* list = ::schemasOf( at );
 		if ( !list ) return false;
-		const auto name = uf::string::lowercase( uf::string::trim( said ) );
+		const auto name = uf::string::lowercase( uf::string::trim( ref ) );
 		for ( const auto& schema : *list ) if ( schema.name == name ) return ::resolved( schema, out );
 		return false;
 	}
-	bool byTags( const uf::stl::string& said, uf::Entity* at, uf::sound::Resolved& out ) {
+	bool byTags( const uf::stl::string& ref, uf::Entity* at, uf::sound::Resolved& out ) {
 		const auto* list = ::schemasOf( at );
 		if ( !list ) return false;
-		const auto query = uf::sound::tagsOf( said );
+		const auto query = uf::sound::tagsOf( ref );
 		const bool event = ::find( query, "event" ) != nullptr;
 		const Schema* best = nullptr;
 		int bestScore = -1;

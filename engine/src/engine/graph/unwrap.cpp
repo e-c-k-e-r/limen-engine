@@ -1,5 +1,5 @@
-// a graph's lightmap STs (uf::graph::unwrap): each page's triangles laid out by uf::mesh::unwrap where they are in the world, then each mesh made again with a
-// vertex for each chart it is on
+// a graph's lightmap STs, uf::graph::unwrap: each page's triangles laid out in world space by uf::mesh::unwrap, then each mesh rebuilt with a
+// vertex per chart it is on
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/mesh/unwrap.h>
 #include <uf/utils/math/transform.h>
@@ -8,21 +8,21 @@
 #include <uf/utils/memory/memcpy.h>
 
 namespace {
-	// what it is in the world: its node's and their parents' (the first node of it: a mesh of more draws in one place has one set of STs)
-	pod::Matrix4f worldOf( uf::graph::ImportContext& graph, int32_t mesh ) {
-		const auto& nodes = graph.model->nodes;
+	// its world matrix, from the first node using it: a mesh drawn in several places gets one set of STs
+	pod::Matrix4f worldOf( uf::graph::ImportContext& import, int32_t mesh ) {
+		const auto& nodes = import.model->nodes;
 		for ( size_t index = 0; index < nodes.size(); ++index ) {
 			if ( nodes[index].mesh != mesh ) continue;
-			return graph.importer.parented ? uf::graph::placeOf( graph, (int32_t) index ) : uf::transform::model( uf::graph::localOf( graph, (int32_t) index ) );
+			return import.importer.parented ? uf::graph::placeOf( import, (int32_t) index ) : uf::transform::model( uf::graph::localOf( import, (int32_t) index ) );
 		}
 		return uf::matrix::identity();
 	}
-	// a mesh is laid out: all of them (its importer's `unwrap`), else one its `meshes.<id>.unwrap` says
-	bool asks( uf::graph::ImportContext& graph, size_t index ) {
-		if ( graph.importer.unwrap == uf::graph::Importer::ALL ) return true;
-		if ( graph.importer.unwrap == uf::graph::Importer::NONE ) return false;
-		const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
-		return said && said->unwrap;
+	// whether a mesh is laid out: all with the importer's `unwrap`, else per `meshes.<id>.unwrap`
+	bool asks( uf::graph::ImportContext& import, size_t index ) {
+		if ( import.importer.unwrap == uf::graph::Importer::ALL ) return true;
+		if ( import.importer.unwrap == uf::graph::Importer::NONE ) return false;
+		const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) index );
+		return delta && delta->unwrap;
 	}
 	int32_t attributeOf( const uf::Mesh& mesh, const char* name ) {
 		for ( size_t i = 0; i < mesh.vertex.attributes.size(); ++i ) if ( mesh.vertex.attributes[i].descriptor.name == name ) return (int32_t) i;
@@ -30,27 +30,27 @@ namespace {
 	}
 }
 
-size_t uf::graph::unwrap( uf::graph::ImportContext& graph ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	const auto& model = *graph.model;
+size_t uf::graph::unwrap( uf::graph::ImportContext& import ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	const auto& model = *import.model;
 
-	// a draw's triangles' corners (its own vertices) and where they start in its page
+	// a draw's triangle corners, as its own vertex indices, and where they start in its page
 	struct Draw { size_t mesh = 0, view = 0, first = 0; uf::stl::vector<uint32_t> corners; };
 	struct Page { uf::stl::vector<pod::Vector3f> corners; uf::stl::vector<Draw> draws; pod::Unwrap result; bool laid = false; };
 	uf::stl::map<uint32_t, Page> pages;
 	for ( size_t index = 0; index < model.meshes.size(); ++index ) {
 		const auto& name = model.meshes[index];
-		if ( !asks( graph, index ) ) continue;
+		if ( !asks( import, index ) ) continue;
 		auto& mesh = resources.meshes[name];
 		if ( attributeOf( mesh, "st" ) < 0 || attributeOf( mesh, "position" ) < 0 ) { UF_MSG_WARNING( "unwrap: {} has no STs to lay out", name ); continue; }
 		const int32_t st = attributeOf( mesh, "st" );
 		if ( mesh.vertex.attributes[st].descriptor.type != uf::renderer::enums::Type::FLOAT || mesh.vertex.attributes[st].descriptor.components != 2 ) { UF_MSG_WARNING( "unwrap: {}'s STs are not two floats", name ); continue; }
 		if ( mesh.topology == uf::mesh::Topology::STRIP ) { UF_MSG_WARNING( "unwrap: {} is of strips", name ); continue; }
 		mesh.updateDescriptor();
-		// (its `meshes.<id>.lightmap scale`: its texels a unit to the rest's, 2 twice as fine; as its triangles are that much bigger where they are laid out)
-		const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
-		const float scale = said ? said->lightmapScale : 1.0f;
-		const pod::Matrix4f world = uf::matrix::multiply( uf::matrix::scale( uf::matrix::identity(), pod::Vector3f{ scale, scale, scale } ), worldOf( graph, (int32_t) index ) );
+		// `meshes.<id>.lightmap scale`: texel density relative to the rest, 2 twice as fine; applied by scaling its triangles as laid out
+		const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) index );
+		const float scale = delta ? delta->lightmapScale : 1.0f;
+		const pod::Matrix4f world = uf::matrix::multiply( uf::matrix::scale( uf::matrix::identity(), pod::Vector3f{ scale, scale, scale } ), worldOf( import, (int32_t) index ) );
 		const pod::DrawCommand* commands = mesh.indirect.count ? (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data() : NULL;
 		for ( size_t v = 0; v < mesh.buffer_views.size(); ++v ) {
 			const auto& view = mesh.buffer_views[v];
@@ -71,7 +71,7 @@ size_t uf::graph::unwrap( uf::graph::ImportContext& graph ) {
 	}
 	if ( pages.empty() ) return 0;
 
-	const auto& importer = graph.importer;
+	const auto& importer = import.importer;
 	pod::Unwrap::Settings settings;
 	settings.resolution = importer.page.x ? importer.page.x : 2048;
 	settings.padding = importer.unwrapping.padding;
@@ -84,20 +84,20 @@ size_t uf::graph::unwrap( uf::graph::ImportContext& graph ) {
 		UF_MSG_DEBUG( "unwrap: lightmap {}: {} triangles in {} charts at {:.2f} texels a unit, {:.0f}% of it charts, {:.0f}% faces", id, page.corners.size() / 3, page.result.count, page.result.texelsPerUnit, page.result.filled * 100.0f, page.result.covered * 100.0f );
 	}
 
-	// each mesh again: a draw's vertices once for each chart they are on (an unlaid draw's as they were), its indices of those
+	// each mesh rebuilt: a draw's vertices once per chart they are on, an unlaid draw's as they were, and indices into those
 	struct Rebuilt { uf::stl::vector<uint32_t> from; uf::stl::vector<pod::Vector2f> sts; uf::stl::vector<uint32_t> indices; bool laid = false; };
 	uf::stl::map<size_t, uf::stl::map<size_t, Rebuilt>> rebuilt; // [mesh][view]
 	for ( auto& [id, page] : pages ) for ( const auto& draw : page.draws ) {
 		auto& out = rebuilt[draw.mesh][draw.view];
 		if ( !page.laid ) continue;
 		out.laid = true;
-		uf::stl::unordered_map<uint64_t, uint32_t> made;
+		uf::stl::unordered_map<uint64_t, uint32_t> split;
 		for ( size_t i = 0; i < draw.corners.size(); ++i ) {
 			const size_t triangle = draw.first + i / 3;
 			const uint64_t key = ( (uint64_t) draw.corners[i] << 32 ) | page.result.charts[triangle];
-			auto it = made.find( key );
-			if ( it == made.end() ) {
-				it = made.emplace( key, (uint32_t) out.from.size() ).first;
+			auto it = split.find( key );
+			if ( it == split.end() ) {
+				it = split.emplace( key, (uint32_t) out.from.size() ).first;
 				out.from.emplace_back( draw.corners[i] );
 				out.sts.emplace_back( page.result.sts[draw.first * 3 + i] );
 			}
@@ -112,7 +112,7 @@ size_t uf::graph::unwrap( uf::graph::ImportContext& graph ) {
 		for ( size_t v = 0; v < source.buffer_views.size(); ++v ) {
 			auto& out = views[v];
 			if ( out.laid ) { if ( out.from.size() > most ) fits = false; continue; }
-			// (as it was)
+			// as it was
 			const auto& view = source.buffer_views[v];
 			const bool indexed = view.has( "index" ) && view["index"].valid() && view.index.count;
 			for ( size_t i = 0; i < view.vertex.count; ++i ) out.from.emplace_back( (uint32_t) i );

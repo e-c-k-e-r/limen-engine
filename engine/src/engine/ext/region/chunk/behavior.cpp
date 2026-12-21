@@ -34,7 +34,7 @@ namespace {
 		
 		// logic to load from disk here // logic to generate terrain here
 
-		this->getComponent<uf::Image>() = image; // (what attach gives its mesh as its albedo)
+		this->getComponent<uf::Image>() = image; // attach uses it as the mesh's albedo
 		{
 			mesh.bindIndirect<pod::DrawCommand>();
 			mesh.bind<uf::graph::mesh::Base, uint16_t>();

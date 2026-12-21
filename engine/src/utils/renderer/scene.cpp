@@ -65,7 +65,7 @@ namespace {
 		uf::stl::vector<ObjectId> objects;
 		uf::stl::vector<pod::DrawCommand> commands; // what its graphic draws
 		pod::Instance::Addresses addresses;
-		uf::renderer::DrawableId drawable = 0; // made while it is wanted and has objects
+		uf::renderer::DrawableId drawable = 0; // exists while wanted and it has objects
 		uf::renderer::DrawState state;
 		bool wanted = false;
 		pod::Vector4f sphere = { 0, 0, 0, -1 }; // its draws' bounds, w < 0 unknown
@@ -162,10 +162,10 @@ namespace {
 	// only what differs from `sent`, or all when not sent or resized
 	template<typename T>
 	bool sendDifferences( SceneId id, A array, uf::stl::vector<T>& sent, const uf::stl::vector<T>& fresh, bool known ) {
-		bool made = false;
+		bool reallocated = false;
 		const size_t bytes = fresh.size() * sizeof(T);
 		if ( !bytes ) { sent = fresh; return false; }
-		if ( !known || sent.size() != fresh.size() ) made = upload( id, array, fresh.data(), bytes );
+		if ( !known || sent.size() != fresh.size() ) reallocated = upload( id, array, fresh.data(), bytes );
 		else {
 			constexpr size_t block = 64;
 			const auto* a = (const uint8_t*) sent.data();
@@ -175,10 +175,10 @@ namespace {
 				const size_t length = std::min( block, bytes - at );
 				if ( std::memcmp( a + at, b + at, length ) != 0 ) spans.add( at, length );
 			}
-			if ( !spans.empty() ) { spans.join( 256 ); made = upload( id, array, fresh.data(), bytes, &spans ); }
+			if ( !spans.empty() ) { spans.join( 256 ); reallocated = upload( id, array, fresh.data(), bytes, &spans ); }
 		}
 		sent = fresh;
-		return made;
+		return reallocated;
 	}
 
 	// draws that glow, for the paths to pick from (`ptEmitterSample`): count and total weight, then row, triangles, cumulative weight, weight
@@ -556,13 +556,13 @@ bool uf::renderer::updateScene( SceneId id, bool emitters ) {
 		::layOut( s );
 		const auto send = [&]( A array, const auto& list, Spans& spans ) {
 			using T = typename std::decay_t<decltype( list )>::value_type;
-			bool made = false;
+			bool reallocated = false;
 			if ( !list.empty() ) {
-				if ( !s.uploaded ) made = ::upload( id, array, list.data(), list.size() * sizeof(T) );
-				else if ( !spans.empty() ) { spans.join( 256 ); made = ::upload( id, array, list.data(), list.size() * sizeof(T), &spans ); }
+				if ( !s.uploaded ) reallocated = ::upload( id, array, list.data(), list.size() * sizeof(T) );
+				else if ( !spans.empty() ) { spans.join( 256 ); reallocated = ::upload( id, array, list.data(), list.size() * sizeof(T), &spans ); }
 			}
 			spans.clear();
-			return made;
+			return reallocated;
 		};
 		rebuild = send( A::INSTANCES, s.instances, s.instanceSpans ) || rebuild;
 		rebuild = send( A::ADDRESSES, s.addresses, s.addressSpans ) || rebuild;

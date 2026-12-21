@@ -21,7 +21,7 @@ namespace {
 		auto& body = other->getComponent<pod::PhysicsBody>();
 		return body.world && body.inverseMass != 0.0f ? &body : nullptr;
 	}
-	// each one's own gravity back (what it gave stays where it keeps it)
+	// restores each one's gravity; with keep, nothing was saved to restore
 	void restore( uf::Object& self, Metadata& m ) {
 		for ( const auto& [ uid, had ] : m.run.had ) if ( auto* body = ::bodyOf( uid ) ) uf::physics::setGravity( *body, had );
 		m.run.had.clear();
@@ -36,7 +36,7 @@ void ext::GravityBehavior::entered( uf::Object& self, size_t uid ) {
 	auto* body = ::bodyOf( uid );
 	if ( !body ) return;
 	const auto own = uf::physics::getGravity( *body );
-	if ( !m.keep && !m.run.had.count( uid ) ) m.run.had[uid] = body->gravity; // (as it said it: none, the world's)
+	if ( !m.keep && !m.run.had.count( uid ) ) m.run.had[uid] = body->gravity; // its own setting, unset meaning the world's
 	uf::physics::setGravity( *body, ( m.keep ? body->world->gravity : own ) * m.scale );
 }
 void ext::GravityBehavior::left( uf::Object& self, size_t uid ) {
@@ -54,7 +54,7 @@ void ext::GravityBehavior::initialize( uf::Object& self ) {
 }
 void ext::GravityBehavior::tick( uf::Object& self ) {}
 void ext::GravityBehavior::render( uf::Object& self ) {}
-// (what is in it as it goes has its own back)
+// those inside get their own gravity back
 void ext::GravityBehavior::destroy( uf::Object& self ) { if ( this->hasComponent<Metadata>() ) ::restore( self, this->getComponent<Metadata>() ); }
 #undef this
 
@@ -66,6 +66,6 @@ const uf::property::Table& ext::GravityBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing (what is in it is seen again; it gives back what it changed as it goes)
+// nothing recorded: occupants are seen again, and their gravity is restored on destroy
 void ext::GravityBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::GravityBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

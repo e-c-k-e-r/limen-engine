@@ -12,14 +12,14 @@
 
 namespace {
 	struct Resolvers { std::mutex mutex; uf::stl::unordered_map<uf::stl::string, uf::sound::Resolver> map; };
-	Resolvers& resolvers() { static auto* kept = new Resolvers; return *kept; }
+	Resolvers& resolvers() { static auto* registry = new Resolvers; return *registry; }
 	float pick( const pod::Vector2f& range ) { return range.x == range.y ? range.x : range.x + ( range.y - range.x ) * ( (float) std::rand() / (float) RAND_MAX ); }
 }
 
 void uf::sound::resolver( const uf::stl::string& scheme, Resolver resolver ) {
-	auto& kept = ::resolvers();
-	std::lock_guard<std::mutex> lock( kept.mutex );
-	kept.map[uf::string::lowercase( scheme )] = resolver;
+	auto& registry = ::resolvers();
+	std::lock_guard<std::mutex> lock( registry.mutex );
+	registry.map[uf::string::lowercase( scheme )] = resolver;
 }
 bool uf::sound::resolve( const uf::stl::string& ref, uf::Entity* at, Resolved& out ) {
 	out = {};
@@ -33,10 +33,10 @@ bool uf::sound::resolve( const uf::stl::string& ref, uf::Entity* at, Resolved& o
 	}
 	Resolver resolver = nullptr;
 	{
-		auto& kept = ::resolvers();
-		std::lock_guard<std::mutex> lock( kept.mutex );
-		auto it = kept.map.find( uf::string::lowercase( ref.substr( 0, colon ) ) );
-		if ( it != kept.map.end() ) resolver = it->second;
+		auto& registry = ::resolvers();
+		std::lock_guard<std::mutex> lock( registry.mutex );
+		auto it = registry.map.find( uf::string::lowercase( ref.substr( 0, colon ) ) );
+		if ( it != registry.map.end() ) resolver = it->second;
 	}
 	auto rest = ref.substr( colon + 1 );
 	while ( !rest.empty() && rest.front() == ' ' ) rest.erase( rest.begin() );

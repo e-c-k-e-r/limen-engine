@@ -1,4 +1,4 @@
-// The lightmaps that change when their lights do (see lightmap.inl)
+// lightmaps that change with their lights, see lightmap.inl
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/math/quant.h>
 #include <uf/utils/time/time.h>
@@ -61,7 +61,7 @@ void uf::lightmap::dilate( pod::Image& image, size_t passes ) {
 			}
 			if ( !count ) continue;
 			uf::quant::encodeRGBE( { sum.x / count, sum.y / count, sum.z / count }, &pixels[at] );
-			if ( pixels[at + 3] == 0 ) pixels[at + 3] = 1; // (black, but drawn: the next pass takes it as it does a face's)
+			if ( pixels[at + 3] == 0 ) pixels[at + 3] = 1; // black but covered, so the next pass treats it as a face's
 			any = true;
 		}
 		if ( !any ) break;
@@ -131,7 +131,7 @@ size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resource
 	auto changed = std::move( lights.changed );
 	lights.changed.clear();
 
-	size_t made = 0;
+	size_t updated = 0;
 	uf::stl::vector<uint8_t> scratch;
 	for ( auto& [key, tiles] : lights.atlases ) {
 		auto found = resources.images.map.find( key );
@@ -152,7 +152,7 @@ size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resource
 			uf::lightmap::composite( tile, lights, scratch.data() );
 			for ( uint32_t y = 0; y < tile.size.y; ++y ) std::memcpy( pixels + ( ( (size_t) tile.coord.y + y ) * width + tile.coord.x ) * 4, scratch.data() + (size_t) y * tile.size.x * 4, (size_t) tile.size.x * 4 );
 
-			dirty = true; ++made;
+			dirty = true; ++updated;
 			low = { std::min( low.x, tile.coord.x ), std::min( low.y, tile.coord.y ) };
 			high = { std::max( high.x, tile.coord.x + tile.size.x ), std::max( high.y, tile.coord.y + tile.size.y ) };
 		}
@@ -169,38 +169,38 @@ size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resource
 			region.loadFromBuffer( scratch, { w, h }, 8, 4 );
 			uf::renderer::updateTextureRegion( texture, region, { low.x, low.y, w, h } );
 		} else {
-			// (GL writes it whole, in place; the Dreamcast's twiddled formats take no rectangle: what it draws is made of it again, as when it was given it)
+			// GL writes it whole in place; the Dreamcast's twiddled formats take no rectangle, so its drawn image is rebuilt as on first upload
 			uf::Image drawn;
 			uf::renderer::updateTexture( texture, graphdetail::drawnImage( image, found->second.desc, 0, drawn ) );
 		}
 	}
-	return made;
+	return updated;
 }
 
-// what a saved graph keeps of its light layers: structure in its export's, pixels in one blob after it (each tile's base, then its layers)
-bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, uf::graph::Manifest::LightLayers& said, uf::stl::vector<uint8_t>& blob ) {
-	using Said = uf::graph::Manifest::LightLayers;
+// saved light layers: structure in the export's manifest, pixels in one blob, each tile's base then its layers
+bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, uf::graph::Manifest::LightLayers& layout, uf::stl::vector<uint8_t>& blob ) {
+	using Layout = uf::graph::Manifest::LightLayers;
 	for ( auto& key : imageKeys ) {
 		auto it = lights.atlases.find( key );
 		if ( it == lights.atlases.end() || it->second.empty() ) continue;
-		auto& atlas = said.atlases.emplace_back();
+		auto& atlas = layout.atlases.emplace_back();
 		atlas.image = key;
 		for ( auto& tile : it->second ) {
-			auto& entry = atlas.tiles.emplace_back( Said::Tile{ tile.coord.x, tile.coord.y, tile.size.x, tile.size.y, tile.base.size() } );
+			auto& entry = atlas.tiles.emplace_back( Layout::Tile{ tile.coord.x, tile.coord.y, tile.size.x, tile.size.y, tile.base.size() } );
 			blob.insert( blob.end(), tile.base.begin(), tile.base.end() );
 			for ( auto& layer : tile.layers ) {
-				entry.layers.emplace_back( Said::Layer{ layer.id, layer.pixels.size() } );
+				entry.layers.emplace_back( Layout::Layer{ layer.id, layer.pixels.size() } );
 				blob.insert( blob.end(), layer.pixels.begin(), layer.pixels.end() );
 			}
 		}
 	}
-	if ( said.atlases.empty() ) return false;
-	for ( auto& pair : lights.levels ) said.levels.emplace_back( pair.first, pair.second );
-	said.presetStyles = lights.presetStyles;
+	if ( layout.atlases.empty() ) return false;
+	for ( auto& pair : lights.levels ) layout.levels.emplace_back( pair.first, pair.second );
+	layout.presetStyles = lights.presetStyles;
 	return true;
 }
-bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& said, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights ) {
-	if ( said.atlases.empty() ) return false;
+bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& layout, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights ) {
+	if ( layout.atlases.empty() ) return false;
 	pod::LightLayers loaded;
 	size_t at = 0;
 	const auto take = [&]( size_t length, uf::stl::vector<uint8_t>& out ) {
@@ -209,7 +209,7 @@ bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& said, const u
 		at += length;
 		return true;
 	};
-	for ( const auto& atlas : said.atlases ) {
+	for ( const auto& atlas : layout.atlases ) {
 		auto& tiles = loaded.atlases[keyPrefix + atlas.image];
 		for ( const auto& entry : atlas.tiles ) {
 			pod::LightmapTile tile;
@@ -225,8 +225,8 @@ bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& said, const u
 			tiles.emplace_back( std::move( tile ) );
 		}
 	}
-	for ( const auto& pair : said.levels ) loaded.levels[pair.first] = pair.second;
-	loaded.presetStyles = said.presetStyles;
+	for ( const auto& pair : layout.levels ) loaded.levels[pair.first] = pair.second;
+	loaded.presetStyles = layout.presetStyles;
 
 	for ( auto& pair : loaded.atlases ) lights.atlases[pair.first] = std::move( pair.second );
 	for ( auto& pair : loaded.levels ) lights.levels.emplace( pair.first, pair.second );

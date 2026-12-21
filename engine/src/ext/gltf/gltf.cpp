@@ -23,6 +23,7 @@
 
 #include <gltf/tiny_gltf.h>
 #include <uf/ext/gltf/gltf.h>
+#include "../../engine/ext/light/behavior.h"
 
 namespace {
 	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
@@ -48,7 +49,7 @@ namespace {
 		}
 	}
 
-	// a glTF value (`extras`: Blender's custom properties) as JSON
+	// a gltf value as json; blender's custom properties come as `extras`
 	ext::json::Value jsonOf( const tinygltf::Value& v ) {
 		ext::json::Value out;
 		if ( v.IsBool() ) out = v.Get<bool>();
@@ -61,27 +62,22 @@ namespace {
 	}
 
 
-	int32_t loadNode( const tinygltf::Model& model, uf::graph::ImportContext& graph, uf::graph::Model& made, int32_t nodeIndex, int32_t parentIndex );
+	int32_t loadNode( const tinygltf::Model& model, uf::graph::ImportContext& import, uf::graph::Model& graphModel, int32_t nodeIndex, int32_t parentIndex );
 
-	int32_t loadNodes( const tinygltf::Model& model, uf::graph::ImportContext& graph, uf::graph::Model& made, const std::vector<int>& nodes, int32_t nodeIndex ) {
-		made.nodes[nodeIndex].children.reserve( nodes.size() );
+	int32_t loadNodes( const tinygltf::Model& model, uf::graph::ImportContext& import, uf::graph::Model& graphModel, const std::vector<int>& nodes, int32_t nodeIndex ) {
+		graphModel.nodes[nodeIndex].children.reserve( nodes.size() );
 		for ( auto i : nodes ) {
-			int32_t childIndex = loadNode( model, graph, made, i, nodeIndex );
-			if ( 0 <= childIndex && childIndex < made.nodes.size() && childIndex != nodeIndex &&
-				std::find( made.nodes[nodeIndex].children.begin(), made.nodes[nodeIndex].children.end(), childIndex ) == made.nodes[nodeIndex].children.end()
+			int32_t childIndex = loadNode( model, import, graphModel, i, nodeIndex );
+			if ( 0 <= childIndex && childIndex < graphModel.nodes.size() && childIndex != nodeIndex &&
+				std::find( graphModel.nodes[nodeIndex].children.begin(), graphModel.nodes[nodeIndex].children.end(), childIndex ) == graphModel.nodes[nodeIndex].children.end()
 			 ) {
-				made.nodes[nodeIndex].children.emplace_back(childIndex);
+				graphModel.nodes[nodeIndex].children.emplace_back(childIndex);
 			}
 		}
 		return nodeIndex;
 	}
-	int32_t loadNode( const tinygltf::Model& model, uf::graph::ImportContext& graph, uf::graph::Model& made, int32_t nodeIndex, int32_t parentIndex ) {
-		if ( nodeIndex < 0 ) return nodeIndex;
-		auto& node = model.nodes[nodeIndex];
-
-		made.nodes[nodeIndex].parent = parentIndex;
-		made.nodes[nodeIndex].skin = node.skin;
-
+	// local transform; x mirrored with `renderer.invert`
+	pod::Transform<> transformOf( const tinygltf::Node& node, bool invert ) {
 		pod::Transform<> transform;
 		if ( node.translation.size() == 3 ) {
 			transform.position.x = node.translation[0];
@@ -90,7 +86,7 @@ namespace {
 		} else {
 			transform.position = { 0, 0, 0 };
 		}
-		if ( graph.importer.invert ) {
+		if ( invert ) {
 			transform.position.x *= -1;
 		}
 		if ( node.rotation.size() == 4 ) {
@@ -108,6 +104,16 @@ namespace {
 		} else {
 			transform.scale = { 1, 1, 1 };
 		}
+		return transform;
+	}
+	int32_t loadNode( const tinygltf::Model& model, uf::graph::ImportContext& import, uf::graph::Model& graphModel, int32_t nodeIndex, int32_t parentIndex ) {
+		if ( nodeIndex < 0 ) return nodeIndex;
+		auto& node = model.nodes[nodeIndex];
+
+		graphModel.nodes[nodeIndex].parent = parentIndex;
+		graphModel.nodes[nodeIndex].skin = node.skin;
+
+		const pod::Transform<> transform = ::transformOf( node, import.importer.invert );
 		/*
 		if ( node.matrix.size() == 16 ) {
 			for ( size_t i = 0; i < node.matrix.size(); ++i ) transform.model[i] = node.matrix[i];
@@ -115,24 +121,23 @@ namespace {
 			transform.model = uf::matrix::identity();
 		}
 		*/
-		uf::graph::builderOf( graph, nodeIndex ).name( node.name ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
+		uf::graph::builderOf( import, nodeIndex ).name( node.name ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
 		if ( node.children.size() > 0 ) {
-			loadNodes( model, graph, made, node.children, nodeIndex );
+			loadNodes( model, import, graphModel, node.children, nodeIndex );
 		}
 		if ( node.mesh > -1 ) {
-			made.nodes[nodeIndex].mesh = node.mesh;
+			graphModel.nodes[nodeIndex].mesh = node.mesh;
 		}
-		// its extras (Blender's custom properties) are its description: an entity file's keys (`id`, `behaviors`, `imports`, `assets`), a region's,
-		// the rest its properties (`physics`, `light`...)
-		if ( node.extras.IsObject() ) uf::graph::describeKeys( graph, nodeIndex, ::jsonOf( node.extras ) );
-		// its light (KHR_lights_punctual): a spot's cone in degrees from its axis (glTF's are radians), a sun without a range (glTF's range is for points and spots)
+		// extras are blender's custom properties: the node's description keys
+		if ( node.extras.IsObject() ) uf::graph::describeKeys( import, nodeIndex, ::jsonOf( node.extras ) );
+		// KHR_lights_punctual: cone angles are radians, the engine's degrees; range is for points and spots only
 		if ( 0 <= node.light && node.light < (int) model.lights.size() ) {
 			const auto& l = model.lights[node.light];
-			if ( graph.importer.print.lights ) UF_MSG_DEBUG_IN(Asset, "Light: {}", l.name );
-			constexpr int32_t POINT = 1, SPOT = 2, DIRECTIONAL = 4;
+			if ( import.importer.print.lights ) UF_MSG_DEBUG_IN(Asset, "Light: {}", l.name );
+			using ext::LightBehavior::POINT, ext::LightBehavior::SPOT, ext::LightBehavior::DIRECTIONAL;
 			constexpr double DEGREES = 180.0 / 3.14159265358979323846;
-			const int32_t type = l.type == "spot" ? SPOT : l.type == "directional" ? DIRECTIONAL : POINT;
-			auto& builder = uf::graph::builderOf( graph, nodeIndex ).prefab( "/light.json" );
+			const ext::LightBehavior::Type type = l.type == "spot" ? SPOT : l.type == "directional" ? DIRECTIONAL : POINT;
+			auto& builder = uf::graph::builderOf( import, nodeIndex ).prefab( "/light.json" );
 			builder.set( "light.type", type );
 			builder.set( "light.color", l.color.size() >= 3 ? pod::Vector3f{ (float) l.color[0], (float) l.color[1], (float) l.color[2] } : pod::Vector3f{ 1, 1, 1 } );
 			builder.set( "light.power", (float) l.intensity );
@@ -142,14 +147,45 @@ namespace {
 				builder.set( "light.cone.outer", outer );
 				builder.set( "light.cone.inner", std::min( (float) ( l.spot.innerConeAngle * DEGREES ), outer ) );
 			}
-			// glTF's lights face -z, the engine's +z: turned half about y, only where the node carries nothing else that would turn with it
+			// gltf lights face -z, the engine's +z: turned half about y only when nothing else on the node would turn with it
 			if ( type != POINT && node.mesh < 0 && node.children.empty() ) builder.orientation( uf::quaternion::multiply( transform.orientation, pod::Quaternion<>{ 0, 1, 0, 0 } ) );
 		}
 		return nodeIndex;
 	}
+	// skin joints outside the scene and their ancestors: named and parented for the animator, never entities
+	// other nodes outside the scene are not imported: gltf instances only its scene
+	void describeJointsOutside( const tinygltf::Model& model, uf::graph::ImportContext& import, uf::graph::Model& graphModel, const tinygltf::Scene& scene ) {
+		const int32_t count = (int32_t) model.nodes.size();
+		uf::stl::vector<int32_t> parents( count, -1 );
+		for ( int32_t index = 0; index < count; ++index ) for ( auto child : model.nodes[index].children ) if ( 0 <= child && child < count && child != index ) parents[child] = index;
+		uf::stl::vector<uint8_t> reached( count, 0 ), described( count, 0 );
+		uf::stl::vector<int32_t> stack( scene.nodes.begin(), scene.nodes.end() );
+		while ( !stack.empty() ) {
+			const int32_t at = stack.back();
+			stack.pop_back();
+			if ( at < 0 || at >= count || reached[at] ) continue;
+			reached[at] = 1;
+			for ( auto child : model.nodes[at].children ) stack.emplace_back( child );
+		}
+		// stops at a described node or a root, so a cycle ends
+		for ( const auto& skin : model.skins ) for ( const auto joint : skin.joints ) {
+			for ( int32_t at = joint; 0 <= at && at < count && !reached[at] && !described[at]; at = parents[at] ) {
+				described[at] = 1;
+				const auto& node = model.nodes[at];
+				const int32_t parent = parents[at];
+				graphModel.nodes[at].parent = parent;
+				if ( 0 <= parent && !reached[parent] ) {
+					auto& children = graphModel.nodes[parent].children;
+					if ( std::find( children.begin(), children.end(), at ) == children.end() ) children.emplace_back( at );
+				}
+				const auto transform = ::transformOf( node, import.importer.invert );
+				uf::graph::builderOf( import, at ).name( node.name ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
+			}
+		}
+	}
 
-	// VRM spring bones (0.x `VRM`, 1.0 `VRMC_springBone`) as the rig's metadata (rig.cpp): `colliders` and `springChains` by glTF node index
-	// 0.x vectors are Unity's, z the other way, and x in a node's space is turned over with `renderer.invert`
+	// vrm spring bones, 0.x `VRM` and 1.0 `VRMC_springBone`, as the rig's `colliders` and `springChains`
+	// 0.x vectors are unity's, z flipped; x in a node's space is mirrored with `renderer.invert`
 	// a 0.x bone group lists chain roots, every node below is a spring bone; `center` is unused
 	namespace vrm {
 		double number( const tinygltf::Value& v, double fallback = 0.0 ) { return v.IsNumber() ? v.GetNumberAsDouble() : fallback; }
@@ -174,14 +210,13 @@ namespace {
 		}
 	}
 
-	void describeSpringBones( const tinygltf::Model& model, uf::graph::ImportContext& graph ) {
-		const bool invert = graph.importer.invert;
-		// (the VRM extension's JSON, read as the rig's keys: `graph.colliders`, `graph.springChains`)
+	void describeSpringBones( const tinygltf::Model& model, uf::graph::ImportContext& import ) {
+		const bool invert = import.importer.invert;
 		ext::json::Value keys;
 		auto& colliders = keys["graph"]["colliders"] = ext::json::array();
 		auto& chains = keys["graph"]["springChains"] = ext::json::array();
-		// (a node by its name: what the rig reads them by)
-		const auto nameOf = [&]( int index ) { return uf::graph::nameOf( graph, index ); };
+		// the rig finds nodes by name
+		const auto nameOf = [&]( int index ) { return uf::graph::nameOf( import, index ); };
 
 		// VRM 0.x
 		if ( auto found = model.extensions.find( "VRM" ); found != model.extensions.end() ) {
@@ -276,10 +311,10 @@ namespace {
 				}
 			}
 		}
-		if ( !colliders.empty() || !chains.empty() ) uf::graph::builderOf( graph ).keys( keys, graph.model->uri );
+		if ( !colliders.empty() || !chains.empty() ) uf::graph::builderOf( import ).keys( keys, import.model->uri );
 	}
 
-	// an image of the file as the engine's: four channels, flipped as the graph says
+	// expanded to rgba, flipped per `renderer.flip textures`
 	void toImage( const tinygltf::Image& i, uf::Image& image, bool flip ) {
 		if ( i.component == 4 ) {
 			image.loadFromBuffer( &i.image[0], {i.width, i.height}, 8, i.component, flip );
@@ -309,8 +344,8 @@ namespace {
 		}
 		image.loadFromBuffer( &pixels[0], { i.width, i.height }, 8, 4, flip );
 	}
-	// the file's model (a .glb's binary, a .gltf's text)
-	bool openModel( tinygltf::Model& model, const uf::stl::string& filename ) { // (not `open`: MinGW declares the C library's in the global namespace, which `::open` finds first)
+	// .glb binary or .gltf text
+	bool openModel( tinygltf::Model& model, const uf::stl::string& filename ) { // not `open`: mingw puts the c library's in the global namespace, which `::open` finds first
 		tinygltf::TinyGLTF loader;
 		uf::stl::string warn, err;
 		const bool ret = uf::io::extension( filename ) == "glb" ? loader.LoadBinaryFromFile(&model, &err, &warn, uf::vfs::resolveBase(filename)) : loader.LoadASCIIFromFile(&model, &err, &warn, uf::vfs::resolveBase(filename));
@@ -327,45 +362,45 @@ namespace {
 	}
 }
 
-void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
+void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
 	uf::stl::string extension = uf::io::extension( filename );
 	if ( extension != "glb" && extension != "gltf" ) {
-		return uf::graph::load( graph, filename );
+		return uf::graph::load( import, filename );
 	}
 
 	tinygltf::Model model;
 	if ( !::openModel( model, filename ) ) return;
 
-	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's)
+	uf::graph::preprocess( import, filename );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& graphModel = uf::graph::ownModel( import );
 
-	uf::stl::string key = graph.model->key;
-	const auto& importer = graph.importer;
+	uf::stl::string key = import.model->key;
+	const auto& importer = import.importer;
 	if ( key != "" ) key += ":";
 
 	// load images
 	{
-		made.images.reserve(model.images.size());
+		graphModel.images.reserve(model.images.size());
 		resources.images.reserve(model.images.size());
 
 		for ( auto& i : model.images ) {
-			auto imageID = made.images.size();
-			auto keyName = made.images.emplace_back(key + i.name);
+			auto imageID = graphModel.images.size();
+			auto keyName = graphModel.images.emplace_back(key + i.name);
 			auto& image = resources.images[keyName].data;
 			if ( importer.print.images ) {
 				UF_MSG_DEBUG_IN(Asset, "Image: {}", i.name );
 			}
 
-			::toImage( i, image, graph.importer.flipTextures );
+			::toImage( i, image, import.importer.flipTextures );
 		}
 	}
 	// load samplers
 	{
 		resources.samplers.reserve(model.samplers.size());
 		for ( auto& s : model.samplers ) {
-			auto samplerID = made.samplers.size();
-			auto keyName = made.samplers.emplace_back(key + s.name);
+			auto samplerID = graphModel.samplers.size();
+			auto keyName = graphModel.samplers.emplace_back(key + s.name);
 			auto& sampler = resources.samplers[keyName];
 			if ( importer.print.samplers ) {
 				UF_MSG_DEBUG_IN(Asset, "Sampler: {}", s.name );
@@ -380,12 +415,12 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 	}
 	// load textures
 	{
-		made.textures.reserve(model.textures.size());
+		graphModel.textures.reserve(model.textures.size());
 		resources.textures.reserve(model.textures.size());
 
 		for ( auto& t : model.textures ) {
-			auto textureID = made.textures.size();
-			auto keyName = made.textures.emplace_back((t.name == "" ? made.images[t.source] : (key + t.name)));
+			auto textureID = graphModel.textures.size();
+			auto keyName = graphModel.textures.emplace_back((t.name == "" ? graphModel.images[t.source] : (key + t.name)));
 			auto& texture = resources.textures[keyName];
 			if ( importer.print.textures ) {
 				UF_MSG_DEBUG_IN(Asset, "Texture: {}", t.name );
@@ -397,12 +432,12 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 	}
 	// load materials
 	{
-		made.materials.reserve(model.materials.size());
+		graphModel.materials.reserve(model.materials.size());
 		resources.materials.reserve(model.materials.size());
 
 		for ( auto& m : model.materials ) {
-			auto materialID = made.materials.size();
-			auto keyName = made.materials.emplace_back(key + m.name);
+			auto materialID = graphModel.materials.size();
+			auto keyName = graphModel.materials.emplace_back(key + m.name);
 			auto& material = resources.materials[keyName];
 			if ( importer.print.materials ) {
 				UF_MSG_DEBUG_IN(Asset, "Material: {}", m.name );
@@ -455,13 +490,13 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 				material.colorEmissive.x *= strength; material.colorEmissive.y *= strength; material.colorEmissive.z *= strength;
 			}
 
-			const auto mode = uf::string::lowercase( graph.importer.alphaMode.empty() ? m.alphaMode : graph.importer.alphaMode );
+			const auto mode = uf::string::lowercase( import.importer.alphaMode.empty() ? m.alphaMode : import.importer.alphaMode );
 			if ( mode == "opaque" ) material.modeAlpha = 0;
 			else if ( mode == "blend" ) material.modeAlpha = 1;
 			else if ( mode == "mask" ) material.modeAlpha = 2;
 			else UF_MSG_WARNING("Invalid AlphaMode enum string specified: {}", mode);
 
-			// its extras (Blender's custom properties) as a material's delta says it (base, emissive, fRoughness...), which what places it says over by its index
+			// extras are a material delta: base, emissive, fRoughness...; a placer's delta by index overrides it
 			if ( m.extras.IsObject() ) {
 				uf::graph::Importer::Material extras;
 				uf::property::load( uf::graph::Importer::Material::properties(), &extras, ::jsonOf( m.extras ) );
@@ -473,17 +508,17 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 	{
 		size_t masterInstanceID = 0;
 
-		made.meshes.reserve(model.meshes.size());
+		graphModel.meshes.reserve(model.meshes.size());
 		resources.meshes.reserve(model.meshes.size());
 
 		for ( auto& m : model.meshes ) {
-			auto meshID = made.meshes.size();
-			auto keyName = made.meshes.emplace_back(key + m.name);
+			auto meshID = graphModel.meshes.size();
+			auto keyName = graphModel.meshes.emplace_back(key + m.name);
 			if ( importer.print.meshes ) {
 				UF_MSG_DEBUG_IN(Asset, "Mesh: {}", m.name );
 			}
 
-			made.primitives.emplace_back(keyName);
+			graphModel.primitives.emplace_back(keyName);
 
 			auto& primitives = resources.primitives[keyName];
 			auto& mesh = resources.meshes[keyName];
@@ -504,16 +539,16 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 				float simplify = 1.0f;
 			} meshopt;
 
-			// the model's grid (its `grid`: what the editor's Bake tab says), its own (`meshes.<id>.grid`) over it
-			if ( const auto& size = graph.importer.grid.size; size.x || size.y || size.z ) {
+			// the model's `grid`, overridden by the mesh's `meshes.<id>.grid`
+			if ( const auto& size = import.importer.grid.size; size.x || size.y || size.z ) {
 				meshgrid.grid.divisions = uf::vector::max( size, pod::Vector3ui{ 1, 1, 1 } );
 				meshgrid.eps = importer.grid.epsilon;
 				meshgrid.print = importer.grid.print;
 				meshgrid.clip = importer.grid.clip;
 				meshgrid.cleanup = importer.grid.cleanup;
 			}
-			if ( const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) meshID ); said && ( said->grid.size.x || said->grid.size.y || said->grid.size.z ) ) {
-				const auto& own = said->grid;
+			if ( const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) meshID ); delta && ( delta->grid.size.x || delta->grid.size.y || delta->grid.size.z ) ) {
+				const auto& own = delta->grid;
 				meshgrid.grid.divisions = own.size;
 				if ( !std::isnan( own.epsilon ) ) meshgrid.eps = own.epsilon;
 				if ( own.print != uf::property::Toggle::AUTO ) meshgrid.print = own.print == uf::property::Toggle::ON;
@@ -528,12 +563,12 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 	}
 	// load skins
 	{
-		made.skins.reserve( model.skins.size() );
+		graphModel.skins.reserve( model.skins.size() );
 		resources.skins.reserve( model.skins.size() );
 
 		for ( auto& s : model.skins ) {
-			auto skinID = made.skins.size();
-			auto keyName = made.skins.emplace_back(key + s.name);
+			auto skinID = graphModel.skins.size();
+			auto keyName = graphModel.skins.emplace_back(key + s.name);
 			auto& skin = resources.skins[keyName];
 			if ( importer.print.skins ) {
 				UF_MSG_DEBUG_IN(Asset, "Skin: {}", s.name );
@@ -557,12 +592,12 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 	}
 	// load animations
 	{
-		made.animations.reserve( model.animations.size() );
+		graphModel.animations.reserve( model.animations.size() );
 		resources.animations.reserve( model.animations.size() );
 
 		for ( auto& a : model.animations ) {
-			auto animationID = made.animations.size();
-			auto keyName = made.animations.emplace_back(key + a.name);
+			auto animationID = graphModel.animations.size();
+			auto keyName = graphModel.animations.emplace_back(key + a.name);
 			auto& animation = resources.animations[keyName];
 			if ( importer.print.animations ) {
 				UF_MSG_DEBUG_IN(Asset, "Animation: {}", a.name );
@@ -623,25 +658,26 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 	// load node information/meshes
 	{
 		const auto& scene = model.scenes[model.defaultScene > -1 ? model.defaultScene : 0];
-		made.nodes.resize( model.nodes.size() );
-		made.root.children.reserve( scene.nodes.size() );
+		graphModel.nodes.resize( model.nodes.size() );
+		graphModel.root.children.reserve( scene.nodes.size() );
 		for ( auto i : scene.nodes ) {
-			size_t childIndex = loadNode( model, graph, made, i, -1 );
-			made.root.children.emplace_back(childIndex);
+			size_t childIndex = loadNode( model, import, graphModel, i, -1 );
+			graphModel.root.children.emplace_back(childIndex);
 		}
-		::describeSpringBones( model, graph );
+		::describeJointsOutside( model, import, graphModel, scene );
+		::describeSpringBones( model, import );
 	}
 	// generate atlas
-	if ( graph.importer.atlas ) {
+	if ( import.importer.atlas ) {
 		auto atlasName = filename + "/" + "atlas";
-		auto& atlas = graph.atlases[atlasName];
-		auto atlasImageIndex = made.images.size();
-		auto atlasTextureIndex = made.textures.size();
+		auto& atlas = import.atlases[atlasName];
+		auto atlasImageIndex = graphModel.images.size();
+		auto atlasTextureIndex = graphModel.textures.size();
 	
-		for ( auto& keyName : made.images ) atlas.addImage( resources.images[keyName].data );
+		for ( auto& keyName : graphModel.images ) atlas.addImage( resources.images[keyName].data );
 		atlas.generate();
 
-		for ( auto& keyName : made.images ) {
+		for ( auto& keyName : graphModel.images ) {
 			auto& texture = resources.textures[keyName];
 			if ( texture.index < 0 ) continue;
 			auto& image = resources.images[keyName].data;
@@ -655,21 +691,22 @@ void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& fi
 		}
 
 		{
-			made.images.emplace_back(atlasName);
+			graphModel.images.emplace_back(atlasName);
 			auto& image = resources.images[atlasName].data;
 			image = atlas.getAtlas();
 
-			made.textures.emplace_back(atlasName);
+			graphModel.textures.emplace_back(atlasName);
 			auto& texture = resources.textures[atlasName];
 			texture.index = atlasImageIndex;
 		}
 	}
 
-	uf::graph::postprocess( graph );
+	uf::graph::postprocess( import );
 }
 // read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( { "glb", "gltf" }, []( uf::graph::ImportContext& graph, const uf::stl::string& filename ) { ext::gltf::load( graph, filename ); } ); } );
-// an image alone (uf::asset::load<uf::Image>): `model.glb#image/<index or name>`, flipped as a graph's are unless `#image/<n>/unflipped` (registered after the reader: a model is a graph when not asked as an image)
+static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( { "glb", "gltf" }, []( uf::graph::ImportContext& import, const uf::stl::string& filename ) { ext::gltf::load( import, filename ); } ); } );
+// one image of a file: `model.glb#image/<index or name>`, flipped unless `#image/<n>/unflipped`
+// registered after the graph reader, so a model without a selector is still a graph
 static uf::StaticInitialization gltfImageLoader( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "glb", "gltf" }, []( uf::Image& image, uf::asset::Payload& payload ) {
 		const auto parts = uf::string::split( payload.selector, "/" );

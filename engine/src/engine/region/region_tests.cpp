@@ -1,4 +1,4 @@
-// regions, the policies and the streamer (`test Region`)
+// regions, the policies and the streamer, `test Region`
 #include <uf/engine/region/region.h>
 #include <uf/engine/region/graph.h>
 #include <uf/utils/tests/tests.h>
@@ -30,7 +30,7 @@ namespace {
 	}
 	bool has( const uf::stl::vector<Id>& list, Id id ) { return std::find( list.begin(), list.end(), id ) != list.end(); }
 
-	// what is asked of it, and what it says: one that is done at once, or only when told
+	// records requests and reports completion at once, or only when told
 	struct Recorder : Provider {
 		Streamer* streamer = NULL;
 		bool immediate = true;
@@ -55,7 +55,7 @@ TEST(Region_ABoxKnowsWhatIsInItAndHowFarAPointIsFromIt, {
 	EXPECT_FLOAT_EQ( none.volume(), 0.0f );
 })
 
-TEST(Region_ABoxOverlapsAnotherThatHasAPointInCommonWithItAndTheMapSaysWhichOfItsRegionsDo, {
+TEST(Region_ABoxOverlapsAnotherThatHasAPointInCommonWithItAndTheMapFindsWhichOfItsRegionsDo, {
 	EXPECT_TRUE( box( 0, 0, 0, 2, 2, 2 ).bounds.overlaps( box( 1, 1, 1, 3, 3, 3 ).bounds ) );
 	EXPECT_TRUE( box( 0, 0, 0, 2, 2, 2 ).bounds.overlaps( box( 2, 0, 0, 4, 2, 2 ).bounds ) ); // touching is
 	EXPECT_FALSE( box( 0, 0, 0, 2, 2, 2 ).bounds.overlaps( box( 2.01f, 0, 0, 4, 2, 2 ).bounds ) );
@@ -192,7 +192,7 @@ TEST(Region_ByHopsTheViewersRegionIsZeroAndThoseThroughItsLinksCountUpToTheLimit
 	EXPECT_FLOAT_EQ( valueOf( out, f ), 0.0f );
 	EXPECT_FLOAT_EQ( valueOf( out, a ), -1.0f );
 
-	// a viewer that is in no region (and says none) wants nothing
+	// a viewer in no region, naming none, wants nothing
 	scoreByHops( map, { at( -50, 1, -50 ) }, 3, out );
 	EXPECT_TRUE( out.empty() );
 })
@@ -221,7 +221,7 @@ TEST(Region_AGridHasTheCellAPositionIsInAboutTheMiddleOfEachAndKeysThatComeBack,
 	EXPECT_TRUE( region.bounds.valid );
 })
 
-TEST(Region_TheCellsOfAGridAreMadeAsTheyComeIntoReachAndScoredByTheMostOfTheAxes, {
+TEST(Region_TheCellsOfAGridAreAddedAsTheyComeIntoReachAndScoredByTheMostOfTheAxes, {
 	Map map;
 	Grid grid;
 	grid.size = { 10, 10, 10 };
@@ -236,7 +236,7 @@ TEST(Region_TheCellsOfAGridAreMadeAsTheyComeIntoReachAndScoredByTheMostOfTheAxes
 	EXPECT_FLOAT_EQ( valueOf( out, map.find( grid.key( { 0, 1, 0 } ) ) ), 1.0f ); // at 5 m of 5
 	EXPECT_FLOAT_EQ( valueOf( out, map.find( grid.key( { 1, 1, 1 } ) ) ), 1.0f ); // the most of the axes
 
-	// the same cells are the same regions, and a viewer that moved makes the cells it comes to
+	// the same cells are the same regions, a viewer that moved adds the cells it reaches
 	scoreGrid( map, grid, { at( 0, 0, 0 ) }, { 10, 5, 10 }, 1.0f, out );
 	EXPECT_EQ( map.size(), size_t(27) );
 	EXPECT_EQ( map.find( grid.key( { 0, 0, 0 } ) ), middle );
@@ -244,7 +244,7 @@ TEST(Region_TheCellsOfAGridAreMadeAsTheyComeIntoReachAndScoredByTheMostOfTheAxes
 	EXPECT_EQ( map.size(), size_t(54) );
 	EXPECT_FLOAT_EQ( valueOf( out, middle ), -1.0f );
 
-	// a larger limit is a wider look (what the streamer keeps), by the same measure
+	// a larger limit looks wider by the same measure, as the streamer's keep does
 	scoreGrid( map, grid, { at( 0, 0, 0 ) }, { 10, 5, 10 }, 1.5f, out );
 	EXPECT_GT( out.size(), size_t(27) );
 	EXPECT_FLOAT_EQ( valueOf( out, middle ), 0.0f );
@@ -347,7 +347,7 @@ TEST(Region_AProviderThatIsNotDoneAtOnceHasTheRegionLoadingAndItIsNotAskedForAga
 	streamer.update( scores( { { 0, 1.0f } } ), provider );
 	EXPECT_EQ( provider.loads.size(), size_t(2) );
 
-	// what is said of a region that was not asked is not heeded
+	// reports for a region never requested are ignored
 	streamer.loaded( 7 ); streamer.unloaded( 7 );
 	EXPECT_EQ( streamer.state( 7 ), Streamer::UNLOADED );
 	streamer.unloaded( 0 ); // it is loading again
@@ -408,7 +408,7 @@ TEST(Region_TeleportingLetsGoOfTheOldRegionsAndLoadsTheNewOnesWithTheOldFirstAnd
 	EXPECT_TRUE( has( streamer.active(), lost ) );
 })
 
-TEST(Region_APortalIsWhereTheLinkWasMadeAndOtherwiseHalfwayBetweenTheCentres, {
+TEST(Region_APortalIsWhereTheLinkPutItAndOtherwiseHalfwayBetweenTheCentres, {
 	Map map;
 	const Id a = map.add( box( 0, 0, 0, 10, 4, 10 ) ), b = map.add( box( 10, 0, 0, 20, 4, 10 ) ), c = map.add( point( 30, 0, 0 ) );
 	EXPECT_FLOAT_EQ( map.at( a ).center().x, 5.0f );
@@ -419,7 +419,7 @@ TEST(Region_APortalIsWhereTheLinkWasMadeAndOtherwiseHalfwayBetweenTheCentres, {
 	EXPECT_FLOAT_EQ( map.portals( b )[0].z, 7.0f ); // the same portal from either side
 	EXPECT_FLOAT_EQ( map.portals( b )[1].x, 22.5f ); // halfway from 15 to 30
 	EXPECT_EQ( map.portals( c ).size(), map.neighbours( c ).size() );
-	map.link( b, a, { 99, 99, 99 } ); // made again: it keeps the portal it had
+	map.link( b, a, { 99, 99, 99 } ); // linked again: keeps its first portal
 	EXPECT_EQ( map.neighbours( a ).size(), size_t(1) );
 	EXPECT_FLOAT_EQ( map.portals( a )[0].z, 7.0f );
 })
@@ -481,7 +481,7 @@ TEST(Region_ByPathTheNearerViewerCountsAndARoomWithNoWayInIsNotReached, {
 	EXPECT_NEAR( valueOf( path, u.f ), 5.0f, 1.0e-3f ); // from c's portal to f: 5 m
 	EXPECT_NEAR( valueOf( path, u.b ), 5.0f, 1.0e-3f );
 	EXPECT_FLOAT_EQ( valueOf( path, island ), -1.0f );
-	// each is made once
+	// each is scored once
 	std::sort( path.begin(), path.end(), []( const Score& l, const Score& r ) { return l.id < r.id; } );
 	for ( size_t i = 1; i < path.size(); ++i ) EXPECT_TRUE( path[i].id != path[i - 1].id );
 	scoreByPath( u.map, {}, 30.0f, path );
@@ -493,7 +493,7 @@ TEST(Region_ByPathTheNearerViewerCountsAndARoomWithNoWayInIsNotReached, {
 	EXPECT_TRUE( path.empty() ); // too far from any
 })
 
-TEST(Region_APortalHasTheWidthItWasMadeWithAndAPlainLinkHasNone, {
+TEST(Region_APortalHasTheWidthItWasLinkedWithAndAPlainLinkHasNone, {
 	Map map;
 	const Id a = map.add( point( 0, 0, 0 ) ), b = map.add( point( 10, 0, 0 ) ), c = map.add( point( 20, 0, 0 ) );
 	map.link( a, b, { 5, 0, 0 }, 1.5f );
@@ -622,33 +622,33 @@ TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
 	EXPECT_TRUE( out.empty() );
 })
 
-// The regions that a graph says it has (`test RegionGraph`)
+// a graph's declared regions, `test RegionGraph`
 namespace {
-	// a node's region as its importer gives it (read when it is described: uf::graph::describe)
-	void say( uf::graph::ImportContext& import, const pod::Node& node, const char* json ) {
+	// a node's region as an importer declares it, read by uf::graph::describe
+	void declareRegion( uf::graph::ImportContext& import, const pod::Node& node, const char* json ) {
 		ext::json::Value keys;
 		ext::json::decode( keys["region"], uf::stl::string( json ) );
 		uf::graph::describeKeys( import, (int32_t) ( &node - import.model->nodes.data() ), keys );
 	}
-	// an instance of what an import made, on a root of its own (what the regions are read from)
+	// an instance of the imported model on its own root, which the regions are read from
 	void rooted( uf::graph::ImportContext& import, uf::Object& root ) { root.getComponent<uf::graph::Instance>().model = import.model; }
 }
 
-TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMembers, {
-	uf::graph::ImportContext graph;
+TEST(RegionGraph_TheNodesThatDeclareARegionAreRegionsAndTheNodesBelowThemAreTheirMembers, {
+	uf::graph::ImportContext import;
 	uf::Object root;
-	auto& model = uf::graph::ownModel( graph );
+	auto& model = uf::graph::ownModel( import );
 	model.nodes.resize( 8 );
 	model.nodes[0].children = { 3, 4 };
 	model.nodes[4].children = { 6 };
 	model.nodes[1].children = { 5 };
 	model.nodes[3].children = { 7 };
-	say( graph, model.nodes[0], R"({"id": 10, "bounds": [[0,0,0],[10,4,10]], "portals": [{"to": 20, "at": [10,2,5], "radius": 1.25}]})" );
-	say( graph, model.nodes[1], R"({"id": 20, "bounds": [[10,0,0],[20,4,10]], "portals": [{"to": 99}]})" ); // 99 is not a region
-	say( graph, model.nodes[7], R"({"id": 30, "anchor": [5, 1, 5]})" ); // a region of its own, with no box
-	say( graph, model.nodes[2], R"({"id": 40})" ); // no box and no anchor: not a region
-	uf::graph::describe( graph );
-	::rooted( graph, root );
+	declareRegion( import, model.nodes[0], R"({"id": 10, "bounds": [[0,0,0],[10,4,10]], "portals": [{"to": 20, "at": [10,2,5], "radius": 1.25}]})" );
+	declareRegion( import, model.nodes[1], R"({"id": 20, "bounds": [[10,0,0],[20,4,10]], "portals": [{"to": 99}]})" ); // 99 is not a region
+	declareRegion( import, model.nodes[7], R"({"id": 30, "anchor": [5, 1, 5]})" ); // a region of its own, with no box
+	declareRegion( import, model.nodes[2], R"({"id": 40})" ); // no box and no anchor: not a region
+	uf::graph::describe( import );
+	::rooted( import, root );
 
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
@@ -672,7 +672,7 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 	EXPECT_EQ( regions.members[b].size(), size_t(1) );
 	EXPECT_EQ( regions.members[c].size(), size_t(0) );
 
-	// the portal that one side said is both ways, where it was said, and the one to nothing is counted
+	// a portal declared by one side links both ways at its place, one to nothing is counted
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(1) );
 	EXPECT_EQ( regions.map.neighbours( a )[0], b );
 	EXPECT_EQ( regions.map.neighbours( b )[0], a );
@@ -685,10 +685,10 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(1) );
 })
 
-TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItAreItsMembers, {
-	uf::graph::ImportContext graph;
+TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesListedInItAreItsMembers, {
+	uf::graph::ImportContext import;
 	uf::Object root;
-	auto& model = uf::graph::ownModel( graph );
+	auto& model = uf::graph::ownModel( import );
 	model.nodes.resize( 6 );
 	ext::json::Value listed;
 	ext::json::decode( listed, uf::stl::string( R"([
@@ -697,15 +697,15 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItA
 		{"id": 2, "bounded": true, "min": [20,0,0], "max": [30,4,10]},
 		{"id": 2, "bounded": true, "min": [90,0,0], "max": [91,4,10]},
 		{"id": 7} ])" ) );
-	uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &graph.regions, listed ); // (as an importer lists them)
+	uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &import.regions, listed ); // as an importer lists them
 	model.nodes[0].children = { 3 };
-	auto& in = graph.in;
+	auto& in = import.in;
 	in.emplace_back( 1, 0 );
 	in.emplace_back( 2, 1 );
 	in.emplace_back( 0, 2 ); // and what is below it: 3
 	in.emplace_back( 4, 99 ); // a region that is not there
-	uf::graph::describe( graph );
-	::rooted( graph, root );
+	uf::graph::describe( import );
+	::rooted( import, root );
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
 	using uf::region::Id; using uf::region::NONE;
@@ -721,25 +721,25 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItA
 	// what each sees, by its runs, once each
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); EXPECT_EQ( regions.map.visible( b ).size(), size_t(2) ); EXPECT_EQ( regions.map.visible( c ).size(), size_t(0) );
 	EXPECT_TRUE( std::find( regions.map.visible( b ).begin(), regions.map.visible( b ).end(), c ) != regions.map.visible( b ).end() );
-	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(0) ); // no portals: they are not what a BSP says
+	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(0) ); // visibility runs are not portals
 	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); // reading again is not adding to
 })
 
 TEST(RegionGraph_ABoxGivenTheWrongWayAboutIsTheSameBoxAndTwoNodesOfOneIdAreOneRegion, {
-	uf::graph::ImportContext graph;
+	uf::graph::ImportContext import;
 	uf::Object root;
-	auto& model = uf::graph::ownModel( graph );
+	auto& model = uf::graph::ownModel( import );
 	model.nodes.resize( 2 );
-	say( graph, model.nodes[0], R"({"id": 1, "bounds": [[10,4,10],[0,0,0]]})" );
-	say( graph, model.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
-	uf::graph::describe( graph );
-	::rooted( graph, root );
+	declareRegion( import, model.nodes[0], R"({"id": 1, "bounds": [[10,4,10],[0,0,0]]})" );
+	declareRegion( import, model.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
+	uf::graph::describe( import );
+	::rooted( import, root );
 	uf::region::GraphRegions regions;
 	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(1) );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.lo.x, 0.0f );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.hi.x, 10.0f );
 	EXPECT_EQ( regions.node[0], 0 ); // the first
-	uf::Object none; // (roots no instance)
+	uf::Object none; // no instance on it
 	EXPECT_EQ( uf::region::fromGraph( none, regions ), size_t(0) );
 })

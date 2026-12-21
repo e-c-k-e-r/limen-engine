@@ -15,13 +15,13 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		// a character that walks where the nav mesh (ext::NavBehavior) lets it: finds the way to a point or place, follows it, plays walk and idle
-		// it is moved, not simulated: no body, so what the mesh doesn't know of is not in the way
+		// a character walking the nav mesh to a point or place, playing walk and idle
+		// moved, not simulated: no body, so what the mesh doesn't know of is not in the way
 		struct Stop { uf::stl::string place; float from = 0.0f, to = 24.0f; bool timed = false; };
-		// "random" (seeded by its name), or trait weights (the rest 1)
+		// "random", seeded by its name, or trait weights, the rest 1
 		struct Personality { bool random = false, weighted = false; uf::agent::Traits traits; };
-		// what a change of a property makes again (uf::property)
-		enum Changes : uint32_t { TRAITS = 1, WANDER = 2 }; // what it is like, its next wait
+		// property change flags
+		enum Changes : uint32_t { TRAITS = 1, WANDER = 2 }; // its character, its next wait
 		UF_BEHAVIOR_DEFINE_METADATA(
 			struct {
 				float speed = 1.4f;
@@ -33,58 +33,58 @@ namespace ext {
 				uf::stl::string bed, chair;
 				uf::stl::vector<uf::stl::string> idles;
 				uf::stl::string rest, gesture;
-				struct { bool enabled = false; pod::Vector2f pause = { 2.0f, 8.0f }; uf::stl::vector<uf::stl::string> places; uf::stl::vector<Stop> routine; } wander; // (pause: seconds, least and most)
+				struct { bool enabled = false; pod::Vector2f pause = { 2.0f, 8.0f }; uf::stl::vector<uf::stl::string> places; uf::stl::vector<Stop> routine; } wander; // pause: min, max seconds
 				uf::stl::string home;
 				uf::stl::string start; // "home": placed in its house once the mesh is there
-				bool voice = false; // says its lines aloud through llm:VALL-E.synthesize
+				bool voice = false; // speaks its lines through llm:VALL-E.synthesize
 				Personality personality;
 				struct {
 					bool enabled = false;
 					bool model = false;
 					float timeout = 30.0f;
-					bool traits = false, randomTraits = false; // (of its personality)
+					bool traits = false, randomTraits = false; // of its personality
 					uf::agent::Traits character;
 				} brain;
 				struct { float radius = 0.7f; } avoid;
 				struct { float range = 1.6f; float cooldown = 5.0f; } doors;
 			} settings;
-			uf::agent::Brain brain; // what it needs, remembers and has decided
-			uf::stl::string said;
-			double saidUntil = 0.0;
-			double restUntil = 0.0; // until when it rests
+			uf::agent::Brain brain; // needs, memory, decisions
+			uf::stl::string speech; // shown over its head
+			double speechUntil = 0.0;
+			double restUntil = 0.0;
 			uf::stl::string settled;
 			pod::Vector3f standAt = {}; float standYaw = 0.0f;
-			uf::stl::string idleNow; // the idle that it is standing in
+			uf::stl::string idleNow; // the idle it stands in
 			uint64_t request = 0;
 			double asked = 0.0;
 			bool characterSet = false;
-			double brainTime = -1.0; // the town's time that its needs are of
-			size_t stop = 0; // where it is in its routine
+			double brainTime = -1.0; // town time its needs are at
+			size_t stop = 0; // index into its routine
 			float waiting = -1.0f;
 			uint32_t random = 0;
 			uf::stl::unordered_map<size_t, double> opened;
 			double doorsLooked = 0.0;
 			uf::nav::Path path;
-			size_t next = 0; // the step that it is going to
-			pod::Vector3f from = {}; // where the leg that it is on began
+			size_t next = 0; // step it walks to
+			pod::Vector3f from = {}; // start of its current leg
 			pod::Vector3f goal = {};
 			bool moving = false;
-			bool grounded = false; // put on the floor of the mesh, once
+			bool grounded = false; // snapped to the mesh floor, once
 			bool yawKnown = false;
 			float yaw = 0.0f;
 			uf::stl::string status = "idle"; // idle | walking | arrived | no way
 			uf::stl::string playing = "";
 
-			void loaded(); // what its values make of it once they are read (its description's, as it is made)
+			void loaded(); // derived state, once its description is read
 			static const uf::property::Table& properties();
 		);
 
-		// To a point of the world; false when there is no way (no mesh, or an end that is not on it)
+		// false when there is no way: no mesh, or an end off it
 		bool UF_API goTo( uf::Object& agent, const pod::Vector3f& at );
-		// To the nearest area of a place of the map, by name
+		// to the nearest area of a named place of the map
 		bool UF_API goToPlace( uf::Object& agent, const uf::stl::string& place );
 		void UF_API stop( uf::Object& agent );
-		// Whether it goes to places of its own when it has nowhere to go (and `places`: only to these)
+		// picks its own places when idle; `places` limits them
 		void UF_API wander( uf::Object& agent, bool on );
 		float UF_API hour();
 		double UF_API time();
@@ -92,7 +92,7 @@ namespace ext {
 }
 namespace uf {
 	namespace property {
-		// a stop of a routine: its place's name, or { place, from, to } (the hours it is gone to between)
+		// a routine stop: a place name, or { place, from, to } hours
 		template<> struct CodecOf<ext::NavAgentBehavior::Stop> {
 			using T = ext::NavAgentBehavior::Stop;
 			static Codec make() { return { Kind::OTHER, "stop",

@@ -9,21 +9,20 @@ namespace uf { class Entity; }
 
 namespace uf {
 	namespace property {
-		// what of a scene's entities is unclaimed (what their descriptions said as they were built since the last scene started, uf::description::unclaimed):
-		// each key, one that says it
+		// description keys nothing claimed in a scene's entities built since the last scene started, see uf::description::unclaimed; an example value each
 		struct Unclaimed {
 			struct Seen { size_t count = 0; uf::stl::string example; };
-			uf::stl::string scene; // its name (what it was loaded as)
-			size_t entities = 0, saying = 0; // (saying: keys said, each by one description)
+			uf::stl::string scene; // the name it was loaded as
+			size_t entities = 0, occurrences = 0; // occurrences: unclaimed keys, once per description
 			uf::stl::map<uf::stl::string, Seen> keys;
 		};
 		Unclaimed UF_API unclaimedIn( uf::Entity& scene );
-		// what of a scene's entities is unclaimed, kept as it starts (dev builds), and said when engine.debug.properties.unclaimed says; the JSON made as it
-		// loaded (since uf::property::loading), said when engine.debug.properties.json says (any build)
+		// records a starting scene's unclaimed keys in dev builds, logged with engine.debug.properties.unclaimed;
+		// engine.debug.properties.json logs the JSON built since uf::property::loading, any build
 		void UF_API reportUnclaimed( uf::Entity& scene );
-		// a scene begins loading (uf::scene::loadScene)
+		// a scene begins loading, from uf::scene::loadScene
 		void UF_API loading();
-		// what was kept of each scene that started, in order (none but in dev builds)
+		// each started scene's report, in order; empty outside dev builds
 		const uf::stl::vector<Unclaimed>& UF_API unclaimedOfScenes();
 	}
 }

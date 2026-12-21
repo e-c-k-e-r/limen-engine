@@ -40,7 +40,7 @@ namespace {
 		auto& controller = uf::scene::getCurrentScene().getController();
 		return controller.hasComponent<pod::Transform<>>() ? uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position : pod::Vector3f{};
 	}
-	// where the map is, the mesh is measured from it
+	// the map's origin; the mesh is relative to it
 	pod::Vector3f originOf( const ext::NavBehavior::Metadata& metadata ) {
 		if ( auto* host = uf::Entity::find( metadata.host ); host && host->hasComponent<pod::Transform<>>() ) return uf::transform::flatten( host->getComponent<pod::Transform<>>() ).position;
 		return {};
@@ -55,9 +55,9 @@ namespace {
 			for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::nameOf( model, (int32_t) i ) == "worldspawn" ) { metadata.host = entity->getUid(); return; }
 		}
 	}
-	// source name of the graph's packed mesh (`nav.mesh`, uf::nav::pack)
+	// source name of the root's packed mesh, `nav.mesh` from uf::nav::pack
 	constexpr const char* GRAPH = "graph";
-	// places the graph says its world has (what its importer made: its `nav.places`), the first that has the point wins
+	// the root's `nav.places` from its importer; the first containing a point wins
 	struct Places { uf::stl::vector<uf::stl::string> names; uf::stl::vector<pod::Vector4f> rects; uf::stl::vector<int32_t> of; };
 	Places placesOf( const ext::NavBehavior::Metadata& metadata ) {
 		Places places;
@@ -114,8 +114,8 @@ namespace {
 		for ( auto& step : path.steps ) out << "  " << ( step.kind == uf::nav::LADDER ? "ladder " : "walk   " ) << step.at.x << " " << step.at.y << " " << step.at.z << " (area " << step.area << ")\n";
 		return out.str();
 	}
-	// what `nav build` asks of physics: standable floors at a place, and whether one point reaches another
-	// (a door agents open is passed through: a Mover that lets them)
+	// `nav build`'s physics queries: standable floors at a place, and whether one point reaches another
+	// agent-openable Movers are passed through
 	bool isDoor( const pod::PhysicsBody* body ) {
 		return body && body->object && body->object->hasComponent<ext::MoverBehavior::Metadata>() && body->object->getComponent<ext::MoverBehavior::Metadata>().npcs;
 	}
@@ -234,10 +234,10 @@ namespace {
 		}
 		if ( sub == "compare" ) {
 			const bool onGenerated = metadata.loaded == "generated";
-			auto& game = onGenerated ? metadata.generated : metadata.mesh; auto& made = onGenerated ? metadata.mesh : metadata.generated;
-			if ( game.areas.empty() || made.areas.empty() ) return "both meshes are needed (`nav build`; the map's own is the file's)";
-			size_t a, b, c, d; compare( game, made, a, b ); compare( made, game, c, d );
-			out << "of the game's mesh (" << game.areas.size() << " areas) " << a << " of " << b << " points (" << 100.0 * a / std::max<size_t>( b, 1 ) << "%) are on the generated one (" << made.areas.size() << " areas); of the generated, " << c << " of " << d << " (" << 100.0 * c / std::max<size_t>( d, 1 ) << "%) are on the game's\n";
+			auto& game = onGenerated ? metadata.generated : metadata.mesh; auto& built = onGenerated ? metadata.mesh : metadata.generated;
+			if ( game.areas.empty() || built.areas.empty() ) return "both meshes are needed (`nav build`; the map's own is the file's)";
+			size_t a, b, c, d; compare( game, built, a, b ); compare( built, game, c, d );
+			out << "of the game's mesh (" << game.areas.size() << " areas) " << a << " of " << b << " points (" << 100.0 * a / std::max<size_t>( b, 1 ) << "%) are on the generated one (" << built.areas.size() << " areas); of the generated, " << c << " of " << d << " (" << 100.0 * c / std::max<size_t>( d, 1 ) << "%) are on the game's\n";
 			return out.str();
 		}
 		if ( sub == "draw" ) { metadata.settings.debug.draw = arguments.size() > 1 ? arguments[1] != "off" : !metadata.settings.debug.draw; for ( auto* instance : instances() ) instance->wake(); return metadata.settings.debug.draw ? "draw on" : "draw off"; }
@@ -306,12 +306,12 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 		else metadata.source = metadata.world.file;
 	}
 	if ( metadata.loaded != metadata.source && metadata.error.empty() && !metadata.source.empty() ) load( metadata );
-	// a made world has no game nav file, build the mesh from the physics world (`nav.build` is cell size in metres)
+	// a generated world has no game nav file: build the mesh from the physics world, `nav.build` cell size in metres
 	if ( graphed && !metadata.builder && !metadata.autoBuilt && metadata.mesh.areas.empty() && metadata.source.empty() && ++metadata.waited >= 90 ) {
 		const float cell = metadata.world.build;
 		pod::Vector3f lo, hi;
 		if ( cell > 0.0f && worldBox( metadata, lo, hi ) ) { metadata.autoBuilt = true; startBuild( metadata, std::max( cell, 0.1f ), lo, hi ); }
-		else if ( cell <= 0.0f ) metadata.autoBuilt = true; // it was not asked
+		else if ( cell <= 0.0f ) metadata.autoBuilt = true; // not requested
 	}
 	if ( metadata.builder ) {
 		const bool done = metadata.builder->advance( [&]( float x, float z, uf::stl::vector<float>& floors ) { floorsAt( metadata, x, z, floors ); }, [&]( const pod::Vector3f& a, const pod::Vector3f& b ) { return blockedBetween( metadata, a, b ); }, 4.0 );
@@ -356,7 +356,7 @@ const uf::property::Table& ext::NavBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what a change of one of its properties makes again: its mesh, read again of another file; and a look (it sleeps once it has one)
+	// a property change rereads its mesh, and wakes it: it sleeps once it has one
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::NavBehavior::Metadata>();
 		if ( property.changes & ext::NavBehavior::MESH ) {

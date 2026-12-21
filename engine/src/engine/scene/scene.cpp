@@ -5,6 +5,7 @@
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/scene/behavior.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/gi/static.h>
 #include <uf/engine/scene/settings.h>
 #include <uf/utils/string/ext.h>
@@ -55,7 +56,7 @@ namespace {
 				return true;
 			}
 		};
-		// an entity with something to tick: where its tickers are (-1 none), numbered in the order the ticks run (uf::scene::Awake works in these)
+		// an entity with something to tick: its ticker indices, -1 none, numbered in tick order; uf::scene::Awake indexes these
 		struct Entry {
 			const uf::Component::WakeToken* wake = NULL;
 			int32_t serial = -1;
@@ -67,7 +68,7 @@ namespace {
 		uf::stl::vector<Entry> entries;
 		uf::stl::vector<Ticker> serial;
 		uf::stl::vector<Ticker> parallel;
-		// whether every tick of entry `i` is asleep (so the scheduler can park it)
+		// whether every tick of entry `i` is asleep, so the scheduler can park it
 		bool asleep( size_t i ) const {
 			const auto& entry = entries[i];
 			return ( entry.serial < 0 || serial[entry.serial].allAsleep() ) && ( entry.parallel < 0 || parallel[entry.parallel].allAsleep() );
@@ -226,10 +227,9 @@ uf::Scene::Graph uf::Scene::getGraph() {
 }
 
 namespace {
-	// after every entity's tick: each module on its own components of the scene, in this order (under the registry's lock from the lightmaps to the masks): the
-	// GI's grid follows the eye; changed lightmaps made before the draws that read them; the touched draws given (stale); where the drawables are now (their
-	// ambient light); the renderer's scene made; the GI's grid and movers sent when the draws were (stale); its masks; the graphs woken when an array was
-	// made again (they bind it)
+	// after every entity's tick, each module on its scene components in order, under the registry lock from lightmaps to masks:
+	// GI grid follows the eye; changed lightmaps before the draws that read them; touched draws when stale; drawables' places and ambient light;
+	// the renderer scene; GI grid and movers when the draws were stale; masks; graphs woken to rebind a rebuilt array
 	void lateTick( uf::Scene& scene ) {
 	#if !UF_ENV_DREAMCAST
 		uf::gi::followEye( scene );
@@ -267,7 +267,7 @@ namespace {
 			rebuild = uf::gi::growLightMasks( grid, drawn.scene ) || rebuild;
 			uf::gi::maskTick( grid, drawn.scene );
 		#endif
-			if ( rebuild ) uf::renderer::states::rebuild = true; // (what reads an array made again is bound again)
+			if ( rebuild ) uf::renderer::states::rebuild = true; // readers of a rebuilt array rebind it
 		}
 		drawn.shouldRebind = rebuild;
 		if ( rebuild ) uf::graph::wakeGraphs();
@@ -284,7 +284,7 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 
 	uf::stl::string filename = _filename;
 	if ( _filename == "" ) filename = FMT_FORMAT("/{}/scene.json", uf::string::lowercase(name));
-	// a scene's pack (a map's export, scene://<name>.pack): its manifest's `scene` read in it, what it has laid out as data/ is mounted over it while it is
+	// a scene's pack, a map's export at scene://<name>.pack: its manifest's `scene` is read from it, its data/ layout mounted over data/ while loaded
 	std::shared_ptr<uf::pack::Reader> pack;
 	uf::stl::string packFile;
 	uf::stl::vector<size_t> packed;
@@ -302,7 +302,7 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 			filename = packFile + "/" + file;
 		}
 	} else if ( uf::pack::Manifest manifest; uf::pack::manifestOf( uf::io::directory( filename ), manifest ) && !manifest.scene.empty() ) {
-		// (a pack unpacked: what it has laid out as data/ is, mounted as the pack's is)
+		// an unpacked pack: its data/ layout mounted as the pack's would be
 		for ( const auto& mounted : uf::vfs::mountRoot( uf::io::directory( filename ), 200 ) ) packed.emplace_back( mounted.hash );
 	}
 	scene->load(filename);
@@ -310,7 +310,7 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 	auto& metadata = scene->getComponent<uf::SceneBehavior::Metadata>();
 	auto& metadataObject = scene->getComponent<uf::ObjectBehavior::Metadata>();
 	if ( pack ) {
-		// (what has no scheme is read from the scene's folder: the pack)
+		// paths without a scheme read from the scene's folder, the pack
 		packed.emplace_back( uf::vfs::mount( uf::pack::mount( "://", pack, "", 200 ) ).hash );
 		metadata.mount.pack = packFile;
 		metadata.mount.packed = packed;
@@ -342,8 +342,8 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::Serializ
 void uf::scene::unloadScene() {
 	uf::Scene* current = uf::scene::scenes.back();
 	current->queueDeletion();
-	uf::io::forget( current->getUid() ); // (what its entities sent goes with it)
-	// its view is not drawn from now (the renderer destroys it a frame on): the next scene makes its own, and finds none
+	uf::io::forget( current->getUid() ); // drops its entities' pending sends
+	// its view stops drawing now and the renderer destroys it a frame later; the next scene creates its own
 	if ( current->hasComponent<pod::SceneView>() ) {
 		auto& view = current->getComponent<pod::SceneView>();
 		uf::renderer::destroyView( view.id );
@@ -469,6 +469,8 @@ void uf::scene::tick() {
 	{ UF_PROFILE_ZONE("scene awake"); awake.park( [&]( size_t i ){ return cache->asleep( i ); } ); }
 	// what its entities sent that is due, and what that sends that is due now
 	if ( auto* io = uf::io::stateOf( scene.getUid(), false ) ) { UF_PROFILE_ZONE("io"); uf::io::tick( *io ); }
+	// its instances' skeletons, all in one phase: what read their bones' entities this tick read last tick's, what draws them reads this tick's
+	{ UF_PROFILE_ZONE("graph: animation"); uf::animator::tick( scene, uf::physics::time::delta ); }
 	{ UF_PROFILE_ZONE("graph tick"); ::lateTick( scene ); }
 
 	uf::debug::draw( uf::time::delta );

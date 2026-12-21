@@ -64,7 +64,7 @@ const uf::property::Table& ext::PlayerModelBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what it is made of them: hidden again as it says, and on the player or not
+	// applies its settings: hidden again per `hide`, tracking the player or not
 	void given( uf::Entity& self ) {
 		auto& metadata = self.getComponent<ext::PlayerModelBehavior::Metadata>();
 		auto& transform = self.getComponent<pod::Transform<>>();
@@ -72,7 +72,7 @@ namespace {
 		metadata.set = false;
 		transform.reference = metadata.track ? metadata.reference : NULL;
 	}
-	// what a change of one of its properties makes again
+	// a property change reapplies its settings
 	void changed( uf::Entity& self, const uf::property::Property& ) { ::given( self ); }
 	static uf::StaticInitialization playerModelProperties( []{ uf::property::bind<ext::PlayerModelBehavior::Metadata>( ::changed ); } );
 }

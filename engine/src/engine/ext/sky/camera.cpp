@@ -13,7 +13,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::SkyCameraBehavior, ticks = false, renders = false, t
 #define this (&self)
 
 namespace {
-	// what there is of them, by uid (a scene asks for its own every frame: not a walk of its tree)
+	// live ones by uid: a scene asks every frame, so no tree walk
 	std::mutex mutex;
 	uf::stl::vector<size_t> cameras;
 

@@ -18,19 +18,19 @@ namespace {
 	using Song = ext::SongBehavior::Song;
 	using Section = ext::SongBehavior::Section;
 	using Event = ext::SongBehavior::Event;
-	constexpr float LOOK = 0.1f, WAIT = 0.5f; // seconds between its looks for the player, and while there is none
-	constexpr int PAST = 16; // sections of no sample gone past in a row at most (a song whose end goes back to one is not followed round)
+	constexpr float LOOK = 0.1f, WAIT = 0.5f; // seconds between polls for the player, and while there is none
+	constexpr int PAST = 16; // max sampleless sections skipped in a row: a song looping back to one is not followed round
 
 	const Song* songOf( const Metadata& m ) { const auto it = m.songs.find( m.song ); return it != m.songs.end() ? &it->second : nullptr; }
 	const Section* sectionOf( const Song& song, int32_t index ) { return 0 <= index && index < (int32_t) song.sections.size() ? &song.sections[index] : nullptr; }
-	// a section's sample (its first): songs/<sample>.wav of the game's sounds
+	// a section's first sample: songs/<sample>.wav of the game's sounds
 	uf::stl::string sampleOf( const Section& section ) {
 		if ( section.samples.empty() ) return "";
 		auto file = "SND://songs/" + uf::string::lowercase( section.samples.front() );
 		if ( !file.ends_with( ".wav" ) ) file += ".wav";
 		return file;
 	}
-	// the first event of a section of exactly a name, else of its song's
+	// a section's first event of exactly a name, else its song's
 	const Event* eventOf( const Song& song, int32_t index, const uf::stl::string& name, const uf::stl::string& also ) {
 		const auto find = [&]( const uf::stl::vector<Event>& events ) -> const Event* {
 			for ( const auto& event : events ) if ( event.event == name || event.event == also ) return &event;
@@ -39,7 +39,7 @@ namespace {
 		if ( const auto* section = sectionOf( song, index ) ) if ( const auto* found = find( section->events ) ) return found;
 		return find( song.events );
 	}
-	// what is likely to play after a section: itself again while its loops last, else the first place its end goes
+	// the likely next section: itself while its loops last, else its end event's first goto
 	bool next( const Song& song, int32_t index, uint32_t loop, int32_t& out ) {
 		const auto* section = sectionOf( song, index );
 		if ( !section ) return false;
@@ -58,7 +58,7 @@ namespace {
 	}
 
 	void event( uf::Object& self, Metadata& m, const Song& song, const uf::stl::string& name, int past = 0 );
-	// a section played now (what is likely next queued after it), or queued after what plays; one of no sample is gone past as its end says
+	// a section played now with the likely next queued, or queued after what plays; a sampleless one is skipped via its end event
 	void play( uf::Object& self, Metadata& m, const Song& song, int32_t index, bool queued, int past = 0 ) {
 		const auto* section = ::sectionOf( song, index );
 		if ( !section ) return;
@@ -73,7 +73,7 @@ namespace {
 		const auto queue = then ? ::sampleOf( *then ) : uf::stl::string();
 		if ( !queue.empty() ) ::track( self, "sound:QueueTrack.%UID%", queue, true );
 	}
-	// an event of what plays (its section's, else its song's): where it goes, by chance; a named one plays it now, a section's end queues it
+	// an event of the playing section, else its song, picks a goto by chance; a named event plays it now, a section end queues it
 	void event( uf::Object& self, Metadata& m, const Song& song, const uf::stl::string& name, int past ) {
 		const auto* found = ::eventOf( song, m.run.section, name, "theme " + name );
 		if ( !found || found->gotos.empty() ) return;
@@ -86,7 +86,7 @@ namespace {
 		if ( !name.empty() ) { m.run.loop = 0; ::play( self, m, song, target, false, past ); }
 		else ::play( self, m, song, target, true, past );
 	}
-	// where the player is: its begin once it is found, a theme as it comes into a marker's place (each again with its begin)
+	// polls the player: "begin" once found, a theme on entering a marker; markers it starts inside fire with the begin
 	void look( uf::Object& self ) {
 		auto& m = self.getComponent<Metadata>();
 		const auto* song = ::songOf( m );
@@ -111,9 +111,9 @@ namespace {
 void ext::SongBehavior::initialize( uf::Object& self ) {
 	auto& m = this->getComponent<Metadata>();
 	uf::description::load( self, m );
-	uf::record::allow( TYPE_HASH( Metadata ) ); // (what it plays follows the player: it begins again where it is made again)
+	uf::record::allow( TYPE_HASH( Metadata ) ); // it follows the player: a recreated song starts over
 	if ( !::songOf( m ) ) return;
-	// a section played to its end: again while its loops last, else where its end goes
+	// a section ended: again while its loops last, else its end event
 	this->addHook( "sound:TrackEnded.%UID%", [&]( ext::json::Value& ){
 		const auto* song = ::songOf( m );
 		const auto* section = song ? ::sectionOf( *song, m.run.section ) : nullptr;

@@ -1,4 +1,4 @@
-// The numbers of a record (`test Record`)
+// a record's encoding, `test Record`
 #include <uf/engine/record/record.h>
 #include <uf/utils/tests/tests.h>
 
@@ -57,7 +57,7 @@ TEST(Record_AReaderThatRunsPastTheEndIsNotOkAndReadsZerosAfterIt, {
 	EXPECT_FALSE( reader.ok() );
 	EXPECT_TRUE( reader.varint() == 0 && reader.u32() == 0 && reader.f32() == 0.0f && reader.string().empty() ); // and stays so
 	EXPECT_FALSE( reader.ok() );
-	// a string that says it is longer than what there is, and a varint that does not end
+	// a string whose length overruns the data, and a varint that does not end
 	uf::record::Writer lying; lying.varint( 1000 ); lying.u8( 1 );
 	uf::record::Reader liar( lying.data() ); EXPECT_TRUE( liar.string().empty() ); EXPECT_FALSE( liar.ok() );
 	const uint8_t endless[12] = { 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01 };
@@ -82,7 +82,7 @@ TEST(Record_AnOrientationIsSixBytesAndComesBackWithinAThousandthOfAComponent, {
 		EXPECT_NEAR( length, 1.0f, 2.0e-4f );
 	}
 	EXPECT_TRUE( worst < 1.0e-3f );
-	// q and -q are one rotation, and are said as one
+	// q and -q are one rotation and encode the same
 	uf::record::Writer a, b; a.quat( unit( 0.2f, 0.4f, -0.6f, 0.3f ) ); b.quat( unit( -0.2f, -0.4f, 0.6f, -0.3f ) );
 	EXPECT_TRUE( a.data() == b.data() );
 	uf::record::Writer big; big.quat( pod::Quaternion<float>{ 0, 0, 0, 5 } ); uf::record::Reader bigger( big.data() ); EXPECT_NEAR( bigger.quat().w, 1.0f, 1.0e-6f );
@@ -101,7 +101,7 @@ TEST(Record_AWindowIsASectionThatAReaderGoesPastWhateverIsReadOfIt, {
 	auto past = reader.window( 4 ); EXPECT_FALSE( reader.ok() ); EXPECT_TRUE( past.u8() == 0 );
 })
 
-// What an entity's record says (`test Record`)
+// an entity's record, `test Record`
 #include <uf/engine/record/entity.h>
 #include <uf/engine/object/behaviors/lua.h>
 #include <uf/ext/lua/record.h>
@@ -165,7 +165,7 @@ TEST(Record_ABodyThatMovesIsKeptByHowFastAndASleepingOneIsNot, {
 	uf::physics::destroy( entity ); uf::physics::destroy( again );
 })
 
-TEST(Record_AnEntityThatRunsABehaviorNotSaidToHoldNothingIsComplexUntilItIs, {
+TEST(Record_AnEntityThatRunsABehaviorNotAllowedAsStatelessIsComplexUntilItIs, {
 	uf::Object entity;
 	entity.addBehavior( pod::Behavior{ .type = TYPE( NoStateKnown ) } );
 	auto capture = uf::record::capture( entity, entity.getComponent<pod::Transform<>>() );
@@ -174,7 +174,7 @@ TEST(Record_AnEntityThatRunsABehaviorNotSaidToHoldNothingIsComplexUntilItIs, {
 	uf::record::allow( TYPE_HASH( NoStateKnown ) );
 	EXPECT_TRUE( uf::record::allowed( TYPE_HASH( NoStateKnown ) ) );
 	EXPECT_TRUE( uf::record::capture( entity, entity.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
-	uf::record::disallow( TYPE_HASH( NoStateKnown ) ); // (the set is the process's: run again, it would start allowed)
+	uf::record::disallow( TYPE_HASH( NoStateKnown ) ); // the set is process-wide: a second run would start allowed
 })
 
 #if UF_USE_LUA
@@ -197,26 +197,26 @@ TEST(Record_ATableOfAScriptIsReadBackAsItWasAndWhatIsNotAValueIsRefused, {
 	uf::record::Reader cut( writer.data().data(), 3 ); EXPECT_TRUE( ext::lua::unpack( cut, lua ).get_type() == sol::type::lua_nil ); EXPECT_FALSE( cut.ok() );
 })
 
-TEST(Record_AnEntityWhoseScriptsAllSaidWhatTheyHoldIsKeptByIt, {
+TEST(Record_AnEntityWhoseScriptsAllPackTheirStateIsRecordedWithIt, {
 	if ( !ext::lua::enabled ) return;
 	sol::state& lua = ext::lua::state;
 	lua.script( "record_test_state = 2; record_test_at = 0.75; function record_test_pack() return { state = record_test_state, at = record_test_at } end; function record_test_unpack( t ) record_test_state = t.state; record_test_at = t.at end; function record_test_nothing() end" );
 	uf::Object entity;
 	auto& metadata = entity.getComponent<uf::LuaBehavior::Metadata>();
-	// a script ran and said nothing of what it holds: not one that can be let go of
+	// a script ran without a pack: it cannot be unloaded
 	metadata.scripts = 1;
 	EXPECT_TRUE( uf::record::capture( entity, entity.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::COMPLEX );
-	// it says that it holds nothing
+	// its pack returns nothing
 	metadata.packs.push_back( { lua["record_test_nothing"], LUA_FUN() } );
 	EXPECT_TRUE( uf::record::capture( entity, entity.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
-	// a second says what it holds
+	// a second packs its state
 	metadata.scripts = 2;
 	metadata.packs.push_back( { lua["record_test_pack"], lua["record_test_unpack"] } );
 	auto capture = uf::record::capture( entity, entity.getComponent<pod::Transform<>>() );
 	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
 	EXPECT_TRUE( capture.bytes.size() < size_t(40) );
 
-	// what it said is what it is given when the entity is made again
+	// the packed state is handed back when the entity is respawned
 	lua.script( "record_test_state = 0; record_test_at = 0" );
 	EXPECT_TRUE( uf::record::ready( entity ) );
 	EXPECT_TRUE( uf::record::settle( entity, capture.bytes ) );
@@ -232,14 +232,14 @@ TEST(Record_AnEntityWhoseScriptsAllSaidWhatTheyHoldIsKeptByIt, {
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/property/entity.h>
 
-// what of what an entity is said to be is otherwise now (a counter's value changed in play) is what its record keeps of its properties, and it is what
-// one made again from the same description is given back; one back at what it was said to be keeps nothing (`test Record`)
+// a property changed in play, a counter's value, is recorded and restored on a respawn from the same description;
+// one changed back records nothing, `test Record`
 TEST(Record_APropertyChangedInPlayComesBack, {
 	auto& scene = uf::scene::getCurrentScene();
-	uf::Serializer said;
-	said.deserialize( uf::stl::string( R"({ "name": "zz counter", "behaviors": [ "CounterBehavior" ], "metadata": { "counter": { "value": 1, "max": 10 } } })" ) );
-	auto* counted = scene.loadChildPointer( said, true );
-	auto* again = scene.loadChildPointer( said, true );
+	uf::Serializer description;
+	description.deserialize( uf::stl::string( R"({ "name": "zz counter", "behaviors": [ "CounterBehavior" ], "metadata": { "counter": { "value": 1, "max": 10 } } })" ) );
+	auto* counted = scene.loadChildPointer( description, true );
+	auto* again = scene.loadChildPointer( description, true );
 	EXPECT_TRUE( counted && again );
 	if ( !counted || !again ) return;
 	EXPECT_TRUE( uf::record::capture( *counted, counted->getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
@@ -250,9 +250,135 @@ TEST(Record_APropertyChangedInPlayComesBack, {
 	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
 	EXPECT_TRUE( uf::record::settle( *again, capture.bytes ) );
 	EXPECT_NEAR( uf::property::get( *again, "counter.value" ).as<float>( -1.0f ), 7.0f, 1.0e-5f );
-	EXPECT_NEAR( uf::property::get( *again, "counter.max" ).as<float>( -1.0f ), 10.0f, 1.0e-5f ); // (what it says of what was not changed)
+	EXPECT_NEAR( uf::property::get( *again, "counter.max" ).as<float>( -1.0f ), 10.0f, 1.0e-5f ); // unchanged ones as described
 	uf::property::set( *counted, "counter.value", ext::json::Value( 1 ) );
 	EXPECT_TRUE( uf::record::capture( *counted, counted->getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
 	counted->queueDeletion();
 	again->queueDeletion();
+})
+
+#include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
+#include <uf/engine/record/archive.h>
+#include "../ext/baking/behavior.h"
+
+namespace {
+	// three joints under a skinned, meshed node, instanced on a root with its own store, the root a whole file `source` its parent lists;
+	// the import sets skinning and the ground margin, which are its built rig, not changes
+	struct Ragged {
+		uf::graph::ImportContext import;
+		uf::Object root, joints[3];
+		uf::description::Description file;
+		explicit Ragged( const uf::stl::string& source ) {
+			uf::graph::initialize( uf::graph::storeOf( import ).getComponent<uf::graph::Drawn>() );
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+			auto& model = uf::graph::ownModel( import );
+			model.nodes.resize( 4 );
+			resources.meshes["body"];
+			model.meshes = { "body" };
+			model.nodes[0].skin = 0; model.nodes[0].mesh = 0;
+			const char* names[] = { "", "shoulder", "elbow", "wrist" };
+			for ( int32_t i = 1; i < 4; ++i ) {
+				model.nodes[i].parent = i - 1;
+				uf::graph::builderOf( import, i ).name( names[i] ).position( i == 1 ? pod::Vector3f{ 0, 0, 0 } : pod::Vector3f{ 1, 0, 0 } );
+			}
+			model.skins.emplace_back( "skin" );
+			uf::graph::builderOf( import ).set( "graph.renderer.skinned", true ).set( "graph.rig.ground.margin", 0.25f );
+			uf::graph::describe( import );
+			file.source = source;
+			auto& origin = root.getComponent<uf::description::Origin>();
+			origin.description = &file;
+			origin.fromFile = true;
+			// the instance on its root by hand, its tables read as an instance's are when it enters
+			auto& instance = root.getComponent<uf::graph::Instance>();
+			instance.model = import.model;
+			instance.hold.home = &uf::graph::storeOf( import );
+			instance.hold.alive = resources.mutex;
+			for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( root, i, &joints[i - 1] );
+			auto& skin = resources.skins["skin"];
+			skin.joints = { 1, 2, 3 };
+			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( *import.model, i ) ) );
+			uf::description::load( uf::graph::layersOf( root ), uf::graph::DrawDefaults::properties(), &root.getComponent<uf::graph::DrawDefaults>() );
+			uf::description::load( uf::graph::layersOf( root ), uf::graph::LightDefaults::properties(), &root.getComponent<uf::graph::LightDefaults>() );
+			uf::animator::build( root );
+		}
+		~Ragged() {
+			for ( auto& joint : joints ) uf::physics::destroy( joint );
+			for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( root, i, NULL );
+			uf::graph::destroy( uf::graph::storeOf( import ) );
+		}
+		uf::Animator& animator() { return *uf::animator::of( root ); }
+		size_t bodies() { size_t n = 0; for ( auto& joint : joints ) n += joint.hasComponent<pod::PhysicsBody>() ? 1 : 0; return n; }
+	};
+	struct HoldsUnknown {};
+}
+
+// a save keeps a root's instance tables whatever runs on it: a rig ragged in play is ragged again when the save loads into the rebuilt scene,
+// the root found by its file's ID; the imported rig is not a change, `test Record`
+TEST(Record_ARootRaggedAsItRunsIsRaggedAgainWhenItsSaveIsLoaded, {
+	const uf::stl::string scope = "zz/records/scene.json", source = "zz/records/model.json";
+	// the scene, an instance root with nothing to record, and a file it lists that loads the model
+	uf::description::Description sceneFile;
+	sceneFile.source = scope;
+	uf::Object scene;
+	scene.getComponent<uf::description::Origin>().description = &sceneFile;
+	scene.getComponent<uf::graph::Instance>();
+	Ragged ragged( source );
+	scene.addChild( ragged.root );
+	ragged.root.addBehavior( pod::Behavior{ .type = TYPE( HoldsUnknown ) } );
+	const auto roots = uf::record::rootsOf( scene );
+	EXPECT_EQ( roots.size(), (size_t) 2 );
+	EXPECT_TRUE( roots.size() == 2 && roots[0].first == scope && roots[0].second == &scene && roots[1].first == source && roots[1].second == &ragged.root );
+	EXPECT_NEAR( ragged.animator().rigging.ground.margin, 0.25f, 0.0f );
+	EXPECT_TRUE( uf::record::captureRoot( ragged.root ).kind == uf::record::Kind::PRISTINE ); // imported rig and skinning are as built
+	// ragged as it runs
+	EXPECT_EQ( uf::property::set( ragged.root, "graph.physics.ragdoll", ext::json::Value( true ) ), uf::stl::string( "" ) );
+	EXPECT_TRUE( ragged.animator().ragdolled );
+	EXPECT_TRUE( uf::record::capture( ragged.root, pod::Transform<>{} ).kind == uf::record::Kind::COMPLEX ); // a full entity record cannot hold it
+	// saved: each root's record by its ID, in the file of the scene's records
+	uf::stl::vector<uf::record::Entry> saved;
+	for ( const auto& [ id, entity ] : roots ) {
+		auto capture = uf::record::captureRoot( *entity );
+		if ( capture.kind != uf::record::Kind::DIRTY ) continue;
+		auto& entry = saved.emplace_back();
+		entry.id = id;
+		entry.name = entity->getName();
+		entry.bytes = std::move( capture.bytes );
+	}
+	EXPECT_EQ( saved.size(), (size_t) 1 );
+	const auto bytes = uf::record::archive( scope, saved );
+	// loaded into the rebuilt scene: each root gets its record by ID
+	uf::Object again;
+	again.getComponent<uf::description::Origin>().description = &sceneFile;
+	again.getComponent<uf::graph::Instance>();
+	Ragged loaded( source );
+	again.addChild( loaded.root );
+	EXPECT_FALSE( loaded.animator().ragdolled );
+	uf::stl::vector<uf::record::Entry> read;
+	EXPECT_TRUE( uf::record::unarchive( bytes, scope, read ) );
+	size_t given = 0;
+	const auto rootsAgain = uf::record::rootsOf( again );
+	for ( const auto& entry : read ) for ( const auto& [ id, entity ] : rootsAgain ) {
+		if ( id != entry.id ) continue;
+		uf::record::apply( *entity, entry.bytes );
+		given += uf::record::settle( *entity, entry.bytes ) ? 1 : 0;
+	}
+	EXPECT_EQ( given, (size_t) 1 );
+	EXPECT_TRUE( loaded.animator().rigging.physics.ragdoll );
+	EXPECT_TRUE( loaded.animator().ragdolled );
+	EXPECT_EQ( loaded.bodies(), (size_t) 3 );
+	EXPECT_NEAR( loaded.animator().rigging.ground.margin, 0.25f, 0.0f ); // the imported value, unchanged
+	// unragged: as built, nothing recorded
+	EXPECT_EQ( uf::property::set( ragged.root, "graph.physics.ragdoll", ext::json::Value( false ) ), uf::stl::string( "" ) );
+	EXPECT_TRUE( uf::record::captureRoot( ragged.root ).kind == uf::record::Kind::PRISTINE );
+	scene.removeChild( ragged.root );
+	again.removeChild( loaded.root );
+})
+
+// a root with the baker's behavior is still recordable: its bakes are written beside its graph, `test Record`
+TEST(Record_ARootThatBakesIsStillRecordable, {
+	EXPECT_TRUE( uf::record::allowed( TYPE_HASH( ext::BakingBehavior::Metadata ) ) );
+	uf::Object root;
+	root.addBehavior( pod::Behavior{ .type = TYPE( ext::BakingBehavior::Metadata ) } );
+	EXPECT_TRUE( uf::record::capture( root, root.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
 })

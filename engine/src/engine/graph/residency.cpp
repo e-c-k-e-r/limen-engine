@@ -1,4 +1,4 @@
-// The data of a mesh given up and loaded again (see uf/engine/graph/residency.h)
+// mesh data evicted and loaded again, see uf/engine/graph/residency.h
 
 #include <uf/engine/description/description.h>
 #include <uf/engine/graph/residency.h>
@@ -26,7 +26,7 @@ namespace {
 		for ( auto& attribute : mesh.vertex.attributes ) if ( attribute.buffer >= 0 && seen.insert( attribute.buffer ).second ) each( (size_t) attribute.buffer );
 	}
 
-	bool say( uf::stl::string* why, const char* text ) {
+	bool refuse( uf::stl::string* why, const char* text ) {
 		if ( why ) *why = text;
 		return false;
 	}
@@ -59,38 +59,38 @@ uf::graph::MeshState uf::graph::meshState( uf::Object& root, int32_t meshID ) {
 
 bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string* why, const pod::World* world ) {
 	const auto& model = uf::graph::modelOf( root );
-	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() || meshID >= (int32_t) model.primitives.size() ) return say( why, "no such mesh" );
+	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() || meshID >= (int32_t) model.primitives.size() ) return refuse( why, "no such mesh" );
 	auto& holder = uf::graph::holderOf( root );
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *resources.mutex );
 	const auto& key = model.meshes[meshID];
-	if ( holder.getComponent<uf::graph::Residency>().meshes.count( key ) > 0 ) return say( why, "not resident" );
+	if ( holder.getComponent<uf::graph::Residency>().meshes.count( key ) > 0 ) return refuse( why, "not resident" );
 
 	auto meshIt = resources.meshes.map.find( key );
-	if ( meshIt == resources.meshes.map.end() ) return say( why, "no mesh" );
+	if ( meshIt == resources.meshes.map.end() ) return refuse( why, "no mesh" );
 	auto& mesh = meshIt->second;
 	auto streamIt = model.streams.meshes.find( key );
-	if ( streamIt == model.streams.meshes.end() || streamIt->second.buffers.empty() ) return say( why, "no source" );
+	if ( streamIt == model.streams.meshes.end() || streamIt->second.buffers.empty() ) return refuse( why, "no source" );
 	bool any = false, sourced = true;
 	dataBuffers( mesh, [&]( size_t buffer ) {
 		if ( buffer >= mesh.buffers.size() ) { sourced = false; return; }
 		if ( buffer >= streamIt->second.buffers.size() || streamIt->second.buffers[buffer].length == 0 ) sourced = false;
 		if ( !mesh.buffers[buffer].empty() ) any = true;
 	});
-	if ( !sourced ) return say( why, "no source for a buffer" );
-	if ( !any ) return say( why, "no data" );
+	if ( !sourced ) return refuse( why, "no source for a buffer" );
+	if ( !any ) return refuse( why, "no data" );
 
-	if ( 0 <= model.world && model.world < (int32_t) model.nodes.size() && model.nodes[model.world].mesh == meshID ) return say( why, "world" );
-	// what the nodes of this graph that have it are for: what reads its data while nothing draws it
+	if ( 0 <= model.world && model.world < (int32_t) model.nodes.size() && model.nodes[model.world].mesh == meshID ) return refuse( why, "world" );
+	// this graph's nodes using it: what reads its data while nothing draws it
 	for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 		const auto& node = model.nodes[index];
-		if ( node.mesh != meshID || uf::graph::despawned( root, (int32_t) index ) || uf::graph::gone( root, (int32_t) index ) ) continue; // (what is out needs it for nothing)
-		if ( uf::graph::isStaticWorld( root, node ) ) return say( why, uf::graph::nameOf( model, (int32_t) index ) == "worldspawn" ? "world" : "static" );
-		if ( 0 <= node.skin ) return say( why, "skinned" );
-		// a body of its mesh (one with a collision model is made of that)
+		if ( node.mesh != meshID || uf::graph::despawned( root, (int32_t) index ) || uf::graph::gone( root, (int32_t) index ) ) continue; // one taken out needs none
+		if ( uf::graph::isStaticWorld( root, node ) ) return refuse( why, uf::graph::nameOf( model, (int32_t) index ) == "worldspawn" ? "world" : "static" );
+		if ( 0 <= node.skin ) return refuse( why, "skinned" );
+		// a body built from its mesh; one with a collision model uses that
 		const auto* entity = uf::graph::entityOf( root, (int32_t) index );
 		const bool meshBody = entity && entity->hasComponent<uf::ObjectBehavior::Metadata>() && entity->getComponent<uf::ObjectBehavior::Metadata>().physics.ofItsMesh();
-		if ( meshBody && uf::graph::colliderOf( model, key ).empty() ) return say( why, "mesh body" );
+		if ( meshBody && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
 	}
 	// every object of it hidden, in any graph, none of the world or of what the grid and physics read
 	auto& drawables = uf::drawable::drawables();
@@ -99,16 +99,16 @@ bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string*
 		if ( !item.entity || !item.object ) continue;
 		auto& entity = *item.entity;
 		if ( entity.getComponent<pod::Drawable>().key != model.primitives[meshID] ) continue;
-		if ( !uf::renderer::isHidden( item.object ) ) return say( why, "shown" );
-		if ( entity.getName() == "worldspawn" || entity.getName() == "skybox" ) return say( why, "world" );
-		if ( entity.getComponent<pod::Drawable>().overrides.still ) return say( why, "static" );
-		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( model, key ).empty() ) return say( why, "mesh body" );
+		if ( !uf::renderer::isHidden( item.object ) ) return refuse( why, "shown" );
+		if ( entity.getName() == "worldspawn" || entity.getName() == "skybox" ) return refuse( why, "world" );
+		if ( entity.getComponent<pod::Drawable>().overrides.still ) return refuse( why, "static" );
+		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
 	}
-	// a body that has it for a collider, whatever made it: what the step reads triangles from
+	// a body using it as a collider, however created: the step reads its triangles
 	const pod::World* asked = world;
 	if ( !asked && !uf::scene::scenes.empty() && uf::scene::getCurrentScene().hasComponent<pod::World>() ) asked = &uf::scene::getCurrentScene().getComponent<pod::World>();
 	bool unknown = false;
-	if ( asked && uf::physics::references( *asked, mesh, &unknown ) ) return say( why, unknown ? "physics busy" : "mesh body" );
+	if ( asked && uf::physics::references( *asked, mesh, &unknown ) ) return refuse( why, unknown ? "physics busy" : "mesh body" );
 	return true;
 }
 
@@ -122,7 +122,7 @@ bool uf::graph::evictMesh( uf::Object& root, int32_t meshID ) {
 	const auto& key = model.meshes[meshID];
 	auto& mesh = resources.meshes.map[key];
 
-	// not drawn until asked for (its graphics freed when the frames that may use them are done); its objects keep their rows
+	// not drawn until requested, its graphics freed once frames using them are done; its objects keep their rows
 	if ( auto id = drawn.meshIds.find( key ); id != drawn.meshIds.end() ) uf::renderer::undrawMesh( id->second );
 	{
 		auto& drawables = uf::drawable::drawables();
@@ -212,7 +212,7 @@ void graphdetail::meshArrived( uf::Object& root, int32_t meshID ) {
 	auto& residency = holder.getComponent<uf::graph::Residency>();
 	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
 	residency.meshes.erase( model.meshes[meshID] );
-	// shown, the ones asked to be while it was away
+	// show those asked to be shown while it was away
 	if ( !residency.wanted.empty() ) {
 		auto& drawables = uf::drawable::drawables();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
@@ -282,17 +282,17 @@ bool uf::graph::setWorldDraws( uf::Object& root, const uf::stl::vector<int8_t>& 
 	std::lock_guard<std::mutex> lock( *resources.mutex );
 	auto world = worldMeshOf( root, resources );
 	if ( !world.primitives ) return false;
-	uf::stl::vector<int8_t> said( world.primitives->size(), -1 );
-	for ( size_t draw = 0; draw < said.size() && draw < levels.size(); ++draw ) {
+	uf::stl::vector<int8_t> clamped( world.primitives->size(), -1 );
+	for ( size_t draw = 0; draw < clamped.size() && draw < levels.size(); ++draw ) {
 		int level = std::min<int>( levels[draw], 3 );
 		if ( level < 0 ) continue;
 		const auto& lod = (*world.primitives)[draw].lod;
 		while ( level > 0 && lod.levels[level].indices == 0 ) --level;
-		said[draw] = (int8_t) level;
+		clamped[draw] = (int8_t) level;
 	}
 	auto& streams = root.getComponent<uf::graph::Streaming>();
-	if ( said == streams.draws ) return false;
-	streams.draws = std::move( said );
+	if ( clamped == streams.draws ) return false;
+	streams.draws = std::move( clamped );
 	return true;
 }
 

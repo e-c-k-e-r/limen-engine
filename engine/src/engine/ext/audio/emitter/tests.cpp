@@ -1,4 +1,4 @@
-// What a sound emitter is told by its file (`test Audio`)
+// a sound emitter's settings from its file (`test Audio`)
 #include "behavior.h"
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/property/property.h>
@@ -9,8 +9,8 @@ namespace {
 	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 }
 
-// an emitter's audio defaults (unset: NaN / auto) and music tracks (fade: true, a number or [ in, out ]; intros) read and saved back the same
-TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackAsTheyWereSaid, {
+// an emitter's audio defaults, NaN or auto when unset, and music tracks with intros, a fade true, a number or [ in, out ], read and saved back the same
+TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackTheSame, {
 	uf::Object self;
 	ext::AudioEmitterBehavior::Metadata metadata;
 	auto json = ::parsed( R"({ "audio": { "spatial": false, "loop": false, "volume": "sfx", "rolloffFactor": 2, "epsilon": 0.5 },
@@ -24,7 +24,7 @@ TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackAsTheyWereSaid, {
 	EXPECT_NEAR( audio.rolloffFactor, 2.0f, 1.0e-6f );
 	EXPECT_NEAR( audio.gain, 1.0f, 1.0e-6f ); EXPECT_NEAR( audio.epsilon, 0.5f, 1.0e-6f ); EXPECT_FALSE( audio.unique );
 
-	EXPECT_EQ( metadata.tracks.size(), size_t( 5 ) ); // (and the intro's)
+	EXPECT_EQ( metadata.tracks.size(), size_t( 5 ) ); // with the intro's
 	EXPECT_EQ( metadata.tracks["/a_intro.ogg"].filename, uf::stl::string( "/a.ogg" ) );
 	EXPECT_NEAR( metadata.tracks["/a.ogg"].fade.x, 0.25f, 1.0e-6f ); EXPECT_NEAR( metadata.tracks["/a.ogg"].fade.y, 0.25f, 1.0e-6f );
 	EXPECT_NEAR( metadata.tracks["/b.ogg"].fade.y, 3.0f, 1.0e-6f );
@@ -40,15 +40,15 @@ TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackAsTheyWereSaid, {
 	ext::AudioEmitterBehavior::Metadata again;
 	uf::description::read( saved, again );
 	again.loaded();
-	EXPECT_EQ( again.tracks.size(), size_t( 5 ) ); // (a round trip adds none)
+	EXPECT_EQ( again.tracks.size(), size_t( 5 ) ); // a round trip adds none
 	for ( const auto& property : ext::AudioEmitterBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 })
 
 #if UF_USE_LUA
 #include <uf/ext/lua/payload.h>
 
-// a script's sound:Emit table is an Emit (its properties read a field at a time, no JSON made of it), given to the hook's typed handler, not its JSON one;
-// what it does not say is not said (`test SoundEmit`)
+// a script's sound:Emit table becomes an Emit field by field, no JSON built, and goes to the hook's typed handler, not its JSON one;
+// fields it leaves out stay unset (`test SoundEmit`)
 TEST(SoundEmit_AScriptsTableIsAStructNotJSON, {
 	const auto* typed = ext::lua::payloadOf( "sound:Emit.%UID%" );
 	EXPECT_TRUE( typed != nullptr );
@@ -59,7 +59,7 @@ TEST(SoundEmit_AScriptsTableIsAStructNotJSON, {
 	table["pitch"] = 1.5;
 	table["loop"] = false;
 	table["wants loop"] = true;
-	table["unknown"] = 3; // (none of its: left out)
+	table["unknown"] = 3; // not a field: ignored
 	uf::Object entity;
 	entity.setUid();
 	ext::AudioEmitterBehavior::Emit heard;

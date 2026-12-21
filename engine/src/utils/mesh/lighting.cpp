@@ -1,6 +1,7 @@
 #include <uf/utils/mesh/lighting.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/math/matrix.h>
+#include "../../engine/ext/light/behavior.h"
 #include <algorithm>
 #include <cmath>
 
@@ -35,7 +36,7 @@ namespace {
 	float weightOf( const pod::Light& l, const pod::Vector3f& center, float radius ) {
 		if ( !( l.intensity > 0.0f ) ) return 0.0f;
 		float weight = std::max( { l.color.x, l.color.y, l.color.z } ) * l.intensity;
-		if ( std::abs( l.type ) == 4 ) return weight;
+		if ( std::abs( l.type ) == ext::LightBehavior::DIRECTIONAL ) return weight;
 		const pod::Vector3f to = l.position - center;
 		const float gap = std::max( std::sqrt( uf::mesh::lighting::dot( to, to ) ) - radius, 0.0f );
 		if ( l.range > 0.0f && gap >= l.range ) return 0.0f;
@@ -73,7 +74,7 @@ void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod:
 	for ( size_t i = 0; i < count; ++i ) {
 		const auto& l = all[i];
 		if ( moving && l.type >= 0 ) continue;
-		if ( std::abs( l.type ) == 4 && l.cascadeNear > 0.0f ) continue;
+		if ( std::abs( l.type ) == ext::LightBehavior::DIRECTIONAL && l.cascadeNear > 0.0f ) continue;
 		const float weight = ::weightOf( l, center, radius );
 		if ( !( weight > 0.0f ) ) continue;
 		size_t at = n < most ? n++ : most;

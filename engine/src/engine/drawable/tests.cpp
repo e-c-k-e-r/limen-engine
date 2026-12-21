@@ -54,15 +54,15 @@ TEST(Drawable_AnEntitysObjectIsPutWhereTheEntityIsAndWhereItWasIsKept, {
 
 TEST(Drawable_AnEntityRemovedOrOfAForgottenSceneIsReadNoLonger, {
 	Bench bench;
-	auto& kept = bench.entity( 301.0f );
+	auto& remaining = bench.entity( 301.0f );
 	auto& removed = bench.entity( 302.0f );
 	const auto count = [&]( uf::Object& entity ) { size_t n = 0; for ( auto& item : uf::drawable::drawables().items ) n += item.entity == &entity; return n; };
 	uf::drawable::remove( removed );
 	EXPECT_EQ( removed.getComponent<pod::Drawable>().object, uf::renderer::ObjectId(0) );
 	uf::drawable::tick( NULL );
 	EXPECT_EQ( count( removed ), size_t(0) );
-	EXPECT_EQ( count( kept ), size_t(1) );
+	EXPECT_EQ( count( remaining ), size_t(1) );
 	uf::drawable::forget( bench.scene );
 	uf::drawable::tick( NULL );
-	EXPECT_EQ( count( kept ), size_t(0) );
+	EXPECT_EQ( count( remaining ), size_t(0) );
 })

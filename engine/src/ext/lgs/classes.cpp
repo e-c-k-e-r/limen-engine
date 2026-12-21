@@ -14,7 +14,7 @@
 namespace {
 	using Link = ext::lgs::DarkObject::Link;
 	bool among( const uf::stl::string& name, std::initializer_list<const char*> names ) { return std::any_of( names.begin(), names.end(), [&]( const char* n ) { return name == n; } ); }
-	// set already (an export's before it)
+	// set already, e.g. by an export read first
 	bool isSet( const uf::description::Builder& builder, const char* name ) {
 		uf::description::Value value;
 		return uf::description::find( builder.description().values, uf::description::hashOf( name ), value );
@@ -34,10 +34,10 @@ namespace {
 	// a schema query by its class tags
 	uf::stl::string tagged( const uf::stl::string& tags, const char* rest ) { return "tags:" + ( tags.empty() ? uf::stl::string( rest ) : tags + ", " + rest ); }
 
-	// what a script makes of its object
+	// the engine role a script gives its object
 	enum Role : uint32_t {
 		STD_DOOR = 1u << 0, // a frob opens or shuts its door
-		MOMENTARY = 1u << 1, TOGGLE = 1u << 2, CARD = 1u << 3, // a Button (a card's locked unless Locked says not)
+		MOMENTARY = 1u << 1, TOGGLE = 1u << 2, CARD = 1u << 3, // a Button; a card's is locked unless Locked is false
 		GRAVITY_ROOM = 1u << 4,
 		REMOVE = 1u << 5, REMOVE_BY_NAME = 1u << 6, TELEPORT = 1u << 7,
 		QUEST = 1u << 8, QUEST_USE = 1u << 9,
@@ -47,7 +47,7 @@ namespace {
 		MESSAGE = 1u << 20,
 		TAKES_USE = 1u << 21, // its frob is its own: no Button of none
 	};
-	// dark's scripts (any case); unlisted ones make nothing
+	// dark's scripts, case-insensitive; unlisted ones have no role
 	struct Script { const char* name; uint32_t roles; };
 	constexpr Script SCRIPTS[] = {
 		{ "stddoor", STD_DOOR | TAKES_USE },
@@ -75,9 +75,9 @@ namespace {
 	}
 }
 
-bool ext::lgs::describeClass( uf::graph::ImportContext& graph, const pod::Node& node, const DarkObject& dark ) {
-	if ( dark.id < 0 || dark.room ) return false; // (a room's box is its room object's)
-	auto& builder = uf::graph::builderOf( graph, node );
+bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node& node, const DarkObject& dark ) {
+	if ( dark.id < 0 || dark.room ) return false; // a room's box belongs to its room object
+	auto& builder = uf::graph::builderOf( import, node );
 	bool wrote = false;
 	// signals go along these
 	if ( !::isSet( builder, "io.signals" ) ) {
@@ -110,26 +110,26 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& graph, const pod::Node& 
 	const auto runs = [&]( uint32_t role ) { return ( roles & role ) != 0; };
 	const auto& tags = dark.tags;
 	const bool locked = dark.locked.value_or( false );
-	const bool frobScript = ( dark.frob & 2 ) != 0; // (FrobInfo's Script: its scripts take the frob)
+	const bool frobScript = ( dark.frob & 2 ) != 0; // FrobInfo's Script: the scripts handle the frob
 
 	// door (RotDoor, TransDoor): a Mover, frobbed open by a StdDoor
 	const bool isDoor = dark.door.has_value();
 	if ( isDoor && !::isSet( builder, "mover.mode" ) ) {
 		const auto& door = *dark.door;
-		const pod::Vector3f local = door.axis == 0 ? pod::Vector3f{ 1, 0, 0 } : door.axis == 1 ? pod::Vector3f{ 0, 0, 1 } : pod::Vector3f{ 0, 1, 0 }; // (Dark's y is our z)
-		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( builder.description().transform.orientation, local ) ); // (parent space)
+		const pod::Vector3f local = door.axis == 0 ? pod::Vector3f{ 1, 0, 0 } : door.axis == 1 ? pod::Vector3f{ 0, 0, 1 } : pod::Vector3f{ 0, 1, 0 }; // dark's y is our z
+		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( builder.description().transform.orientation, local ) ); // parent space
 		if ( door.rotating ) {
 			builder.set( "mover.mode", "rotate" );
 			builder.set( "mover.axis", axis );
 			builder.set( "mover.angle", door.open - door.closed ); // degrees, signed by the importer
-			builder.set( "mover.turnSpeed", door.speed * 180.0f / 3.14159265358979f ); // (dark's is radians/s)
+			builder.set( "mover.turnSpeed", door.speed * 180.0f / 3.14159265358979f ); // dark's is radians/s
 		} else {
 			builder.set( "mover.mode", "slide" );
 			builder.set( "mover.direction", door.open >= door.closed ? axis : -axis );
 			builder.set( "mover.distance", std::abs( door.open - door.closed ) );
 			builder.set( "mover.speed", door.speed );
 		}
-		builder.set( "mover.position", door.status == 1 ? 1.0f : 0.0f ); // (1 open; 2-4 closing, opening, halted: shut)
+		builder.set( "mover.position", door.status == 1 ? 1.0f : 0.0f ); // 1 open; 2-4 closing, opening, halted start shut
 		builder.set( "mover.wait", -1.0f );
 		builder.set( "mover.use", runs( STD_DOOR ) );
 		builder.set( "mover.locked", locked );
@@ -192,7 +192,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& graph, const pod::Node& 
 		builder.behavior( "PathNodeBehavior" );
 		wrote = true;
 	}
-	// lift (MovingTerrain, or a TPathInit link): leg by leg from TPathInit along TPathNext, moving from the start when active, 2 m/s unless a TPath says
+	// lift (MovingTerrain, or a TPathInit link): leg by leg from TPathInit along TPathNext, moving from the start when active, 2 m/s unless a TPath sets a speed
 	// no path (a lift's walls): none
 	const auto* init = flavoured( dark.links, { "TPathInit" } );
 	const auto* first = init ? init : flavoured( dark.links, { "TPathNext" } );

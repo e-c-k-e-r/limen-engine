@@ -21,7 +21,7 @@ namespace ext {
 				bool ambient = true;
 			} settings;
 			int64_t stepped = -1;
-			float hour = 0.0f; // the hour that it was painted for
+			float hour = 0.0f; // hour last painted
 
 			static const uf::property::Table& properties();
 		);

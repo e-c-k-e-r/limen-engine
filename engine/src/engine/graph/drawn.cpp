@@ -1,4 +1,4 @@
-// the renderer's glue (uf::graph::Drawn): a mesh per key, an object per drawn entity, the draws, materials, textures and images it is given
+// renderer glue, uf::graph::Drawn: a mesh per key, an object per drawn entity, and the draws, materials, textures and images sent to it
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/visibility.h>
 #include <uf/engine/graph/residency.h>
@@ -13,9 +13,9 @@
 using namespace graphdetail;
 
 namespace {
-	std::mutex touchedMutex; // (touched from other threads than the tick's)
+	std::mutex touchedMutex; // touched off the tick's thread too
 
-	// each draw's box from its vertices: an importer's is its cell's, and a triangle in it by its middle can stick out (culling would drop it)
+	// each draw's box from its vertices: an importer's is its grid cell, which a triangle binned by its middle can stick out of and be culled
 	bool vertexBounds( const uf::Mesh& mesh, size_t draws, uf::stl::vector<pod::Instance::Bounds>& out ) {
 		if ( mesh.buffer_views.size() < draws ) return false;
 		out.assign( draws, pod::Instance::Bounds{} );
@@ -38,10 +38,10 @@ namespace {
 		return any;
 	}
 
-	// what it is drawn with, as its instance's draw defaults, its model's faces, its baker and its overrides say
+	// its draw state from its instance's draw defaults, its model's winding, its baker and its overrides
 	uf::renderer::DrawState stateOf( uf::Object& root, uf::Object& entity, const uf::stl::vector<pod::Primitive>& primitives ) {
 		const auto& materials = uf::graph::ofHolder<uf::graph::Resources>( root ).materials;
-		// (the renderer keeps a draw state per mesh: instances under one storage key share the one drawn last)
+		// the renderer keeps one draw state per mesh: instances of one resource key share the last one drawn
 		const auto& defaults = uf::graph::drawDefaultsOf( root );
 		const auto& name = entity.getName();
 		const auto& overrides = entity.getComponent<pod::Drawable>().overrides;
@@ -72,7 +72,7 @@ namespace {
 
 		// shaders
 		const auto& shaders = defaults.shaders;
-		const uf::stl::string folder = uf::io::directory( uf::graph::modelOf( root ).uri );
+		const uf::stl::string folder = uf::io::directory( uf::graph::fileOf( root ) ); // its own file's folder
 		uf::stl::string vertex = shaders.vertex;
 		if ( state.skinned ) vertex = uf::string::replace( vertex, "vert", "skinned.vert" );
 		if ( state.instanced ) vertex = uf::string::replace( vertex, "vert", "instanced.vert" );
@@ -86,7 +86,7 @@ namespace {
 		state.fragment = entity.resolveURI( fragment, folder );
 	#endif
 		state.depth = entity.resolveURI( shaders.depth, folder );
-		if ( !shaders.culling.empty() ) state.culling = entity.resolveURI( shaders.culling, folder ); // (none: the backend's)
+		if ( !shaders.culling.empty() ) state.culling = entity.resolveURI( shaders.culling, folder ); // none: the backend's
 		state.skinning = entity.resolveURI( shaders.skinning, folder );
 		return state;
 	}
@@ -148,12 +148,12 @@ size_t uf::graph::redraw( uf::Object& root ) {
 		const auto& drawable = entity->getComponent<pod::Drawable>();
 		if ( drawable.object && drawable.drawn ) drawers.emplace_back( entity );
 	}
-	for ( auto* entity : drawers ) uf::renderer::undrawMesh( entity->getComponent<pod::Drawable>().mesh ); // (made again with the state as it is now)
+	for ( auto* entity : drawers ) uf::renderer::undrawMesh( entity->getComponent<pod::Drawable>().mesh ); // drawn again with the current state
 	for ( auto* entity : drawers ) graphdetail::drawMesh( root, *entity );
 	return drawers.size();
 }
 
-// touched keys' draws given to the renderer (a copy, boxed by their vertices), and the materials and textures (registry locked)
+// touched keys' draws sent as copies boxed by their vertices, then the materials and textures; resources locked
 void uf::graph::sendDraws( uf::graph::Drawn& drawn, uf::graph::Resources& resources ) {
 	uf::stl::unordered_set<uf::stl::string> touched;
 	bool all = false;
@@ -188,7 +188,7 @@ void uf::graph::sendDraws( uf::graph::Drawn& drawn, uf::graph::Resources& resour
 	uf::renderer::setMaterials( drawn.scene, materials );
 	uf::renderer::setTextures( drawn.scene, textures );
 }
-// (each frame: the images are read unlocked, the sky's key under the lock)
+// each frame: images read unlocked, the sky's key under the lock
 void uf::graph::sendImages( const uf::graph::Drawn& drawn, uf::graph::Resources& resources, const uf::graph::Scenery& scenery ) {
 	static thread_local uf::stl::vector<uf::renderer::TextureId> flat, cubes;
 	flat.clear(); cubes.clear();

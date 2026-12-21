@@ -1,4 +1,4 @@
-// The sky of a made world through its day (`test Sky`)
+// a generated world's sky through its day, `test Sky`
 #include <uf/engine/procgen/sky.h>
 #include <uf/utils/tests/tests.h>
 #include <cmath>

@@ -19,10 +19,10 @@ UF_BEHAVIOR_TRAITS_CPP(ext::AudioEmitterBehavior, ticks = true, renders = false,
 namespace {
 	void tracked( ext::AudioEmitterBehavior::Metadata& );
 	struct Spoken { pod::AudioClip clip; };
-	// (hooks are told apart by their payload's size: an Emit is neither JSON nor a waveform)
+	// hooks dispatch by payload size: an Emit must differ from JSON and from a waveform
 	static_assert( sizeof( ext::AudioEmitterBehavior::Emit ) != sizeof( ext::json::Value ) && sizeof( ext::AudioEmitterBehavior::Emit ) != sizeof( pod::PCM ) );
 
-	// play an emit; what it doesn't say comes from the emitter's `audio`
+	// play an emit; unset fields come from the emitter's `audio`
 	void emitted( ext::AudioEmitterBehavior::Metadata& metadata, uf::SoundEmitter& emitter, ext::AudioEmitterBehavior::Emit emit ) {
 		using uf::property::isUnset;
 		using uf::property::Toggle;
@@ -111,7 +111,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 		uf::audio::play( source );
 	});
 
-	// a sound by its file: as a script says it (an Emit, ext/lua/payload.h), or as JSON says it
+	// a sound by file: from a script as an Emit, ext/lua/payload.h, or as JSON
 	this->addHook( "sound:Emit.%UID%", [&]( ext::AudioEmitterBehavior::Emit& emit ){
 		this->wake();
 		::emitted( metadata, emitter, emit );
@@ -192,7 +192,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 			metadata.current = payload.uri;
 			track.active = true;
 		} else {
-			ext::json::Value json; // (what it does not say, its `audio` says)
+			ext::json::Value json; // unset fields come from its `audio`
 			json["filename"] = payload.filename;
 			this->lazyCallHook("sound:Emit.%UID%", json);
 		}
@@ -230,7 +230,7 @@ void ext::AudioEmitterBehavior::tick( uf::Object& self ) {
 					float current = uf::audio::time(source);
 					float end = source.clip->info.duration;
 
-					bool fileChanged = !source.clip->filename.empty() && source.clip->filename != metadata.current; // (a clip of no file was not read: muted, it is none)
+					bool fileChanged = !source.clip->filename.empty() && source.clip->filename != metadata.current; // a clip without a file was never read, muted: not a change
 					bool timerWrapped = (metadata.tracks.count(metadata.current) && !metadata.tracks[metadata.current].active && current < 1.0f);
 
 					if ( fileChanged || timerWrapped ) {
@@ -343,18 +343,18 @@ const uf::property::Table& ext::AudioEmitterBehavior::Metadata::Track::propertie
 	return table;
 }
 namespace {
-	// its tracks as its bgm says them (each said is a track of its file, and its intro one of the same; what it has of them while they play is kept)
+	// its playable tracks from its bgm settings, an intro sharing its track's; playback state of existing ones is kept
 	void tracked( ext::AudioEmitterBehavior::Metadata& metadata ) {
-		for ( const auto& [ file, said ] : metadata.bgm.tracks ) {
+		for ( const auto& [ file, settings ] : metadata.bgm.tracks ) {
 			auto& track = metadata.tracks[file];
 			track.filename = file;
-			track.intro = said.intro;
-			track.epsilon = said.epsilon;
-			track.fade = said.fade;
+			track.intro = settings.intro;
+			track.epsilon = settings.epsilon;
+			track.fade = settings.fade;
 			if ( track.intro != "" ) metadata.tracks[track.intro] = track;
 		}
 	}
-	// what a file may say of a track's fade, as the table reads it: true (its epsilon each way), or one number (each way); none said so: none (it is read as it is)
+	// older files: a fade of true is its epsilon both ways, one number is both ways; other files are read as they are
 	bool older( const ext::json::Value& json ) {
 		if ( !json.is_object() || !json.contains( "bgm" ) || !json["bgm"].is_object() || !json["bgm"].contains( "tracks" ) || !json["bgm"]["tracks"].is_object() ) return false;
 		for ( const auto& [ file, track ] : json["bgm"]["tracks"].items() ) if ( track.is_object() && track.contains( "fade" ) && ( track["fade"].is_boolean() || track["fade"].is_number() ) ) return true;
@@ -370,7 +370,7 @@ namespace {
 			fade = ext::json::base_value::array( { each, each } );
 		}
 	}
-	// what a change of one of its properties makes again: its tracks, and what it plays (what it loads, else one of its tracks when it plays none)
+	// a property change: its tracks, and what it plays: `bgm.load`, else a track when none plays
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::AudioEmitterBehavior::Metadata>();
 		if ( property.changes & ext::AudioEmitterBehavior::TRACKS ) ::tracked( metadata );
@@ -385,7 +385,7 @@ namespace {
 	}
 	static uf::StaticInitialization audioEmitterProperties( []{ uf::property::bind<ext::AudioEmitterBehavior::Metadata>( ::changed, ::upgrade ); } );
 }
-// its tracks, and the one it plays as it is made
+// its tracks, and the one played on creation
 void ext::AudioEmitterBehavior::Metadata::loaded() {
 	::tracked( *this );
 	if ( !bgm.load.empty() ) current = bgm.load;

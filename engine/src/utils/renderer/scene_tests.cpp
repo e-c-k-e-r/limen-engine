@@ -11,7 +11,7 @@ namespace {
 	using uf::renderer::MeshId;
 	using uf::renderer::SceneArrays;
 
-	// a scene, and meshes to place objects of (registered only: no graphic is made)
+	// a scene and meshes to place objects of, registered only: no graphic is created
 	struct Bench {
 		uf::renderer::SceneId scene = uf::renderer::createScene();
 		std::deque<uf::Mesh> meshes;
@@ -202,15 +202,15 @@ TEST(RendererScene_DrawsGivenAgainAreLaidOutAgainInTheirRoom, {
 
 TEST(RendererScene_WhatIsLaidOutIsWhatWasPutWhateverCameAndWent, {
 	Bench bench;
-	struct Kept { MeshId mesh = 0; size_t draws = 0; uf::stl::vector<std::pair<ObjectId, float>> objects; uf::stl::unordered_map<ObjectId, bool> hidden; };
-	uf::stl::vector<Kept> kept( 6 );
-	for ( size_t k = 0; k < kept.size(); ++k ) kept[k].draws = 1 + k % 3;
+	struct Expected { MeshId mesh = 0; size_t draws = 0; uf::stl::vector<std::pair<ObjectId, float>> objects; uf::stl::unordered_map<ObjectId, bool> hidden; };
+	uf::stl::vector<Expected> expected( 6 );
+	for ( size_t k = 0; k < expected.size(); ++k ) expected[k].draws = 1 + k % 3;
 	uint32_t seed = 20261219;
 	const auto next = [&]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
 	float red = 10.0f;
 	for ( int step = 0; step < 300; ++step ) {
-		auto& k = kept[next() % kept.size()];
-		const uint32_t mark = uint32_t( &k - kept.data() ) + 1;
+		auto& k = expected[next() % expected.size()];
+		const uint32_t mark = uint32_t( &k - expected.data() ) + 1;
 		switch ( next() % 5 ) {
 			case 0: case 1: // an object
 				if ( !k.mesh ) k.mesh = bench.mesh( mark, k.draws );
@@ -243,11 +243,11 @@ TEST(RendererScene_WhatIsLaidOutIsWhatWasPutWhateverCameAndWent, {
 		}
 		const auto arrays = bench.update();
 		uf::stl::vector<Put> puts;
-		for ( size_t i = 0; i < kept.size(); ++i ) {
-			if ( !kept[i].mesh ) continue;
+		for ( size_t i = 0; i < expected.size(); ++i ) {
+			if ( !expected[i].mesh ) continue;
 			auto& put = puts.emplace_back();
-			put.mark = uint32_t( i ) + 1; put.draws = kept[i].draws;
-			for ( auto& [ id, r ] : kept[i].objects ) if ( !kept[i].hidden[id] ) put.reds.emplace_back( r );
+			put.mark = uint32_t( i ) + 1; put.draws = expected[i].draws;
+			for ( auto& [ id, r ] : expected[i].objects ) if ( !expected[i].hidden[id] ) put.reds.emplace_back( r );
 		}
 		const auto found = problem( arrays, puts );
 		EXPECT_EQ( found, uf::stl::string( "" ) );

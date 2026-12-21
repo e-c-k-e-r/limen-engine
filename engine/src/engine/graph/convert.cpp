@@ -15,8 +15,7 @@
 #endif
 
 namespace {
-	// an entity and those under it made nodes of the model its root's instance has (`model`, its import's too: what describes them), each of its own entity;
-	// those with a mesh in `drawers` (drawn once they are described: what is still is so by its name)
+	// an entity and its descendants as nodes of `model`, each bound to its entity; those with a mesh go in `drawers`, drawn once described
 	size_t process( uf::Object& object, uf::Object& root, uf::graph::ImportContext& import, uf::graph::Model& model, int32_t parent, uf::stl::vector<int32_t>& drawers ) {
 		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 
@@ -33,7 +32,7 @@ namespace {
 		node.mesh = -1;
 		node.skin = -1;
 
-		// an entity's mesh, and its image if it has one (a region chunk's) as the albedo of a material of its own
+		// an entity's mesh; an image, as a region chunk has, is the albedo of its own material
 		if ( object.hasComponent<uf::Mesh>() ) {
 			size_t materialID = model.materials.size();
 			if ( object.hasComponent<uf::Image>() ) {
@@ -123,8 +122,8 @@ namespace {
 		}
 
 		for ( auto* child : object.getChildren() ) {
-			const auto made = process( child->as<uf::Object>(), root, import, model, (int32_t) nodeID, drawers );
-			model.nodes[nodeID].children.emplace_back( made ); // (after: what it made moved the nodes)
+			const auto childID = process( child->as<uf::Object>(), root, import, model, (int32_t) nodeID, drawers );
+			model.nodes[nodeID].children.emplace_back( childID ); // not `node`: the child's nodes may have moved the vector
 		}
 
 		return nodeID;
@@ -159,7 +158,7 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool process, bool 
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *resources.mutex );
 	if ( unlessDeleted && object.hasComponent<uf::ObjectBehavior::Metadata>() && object.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return NULL;
-	// it is the root of its instance: its hold, its tables (as one loaded has them)
+	// the root of its instance: its hold and tables, as a loaded one has
 	auto& instance = object.getComponent<uf::graph::Instance>();
 	instance.hold.home = &holder;
 	instance.hold.alive = resources.mutex;
@@ -173,19 +172,19 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool process, bool 
 	built.uri = object.getName();
 	graphdetail::readDefaults( object );
 	built.root.parent = -1;
-	instance.entities.clear(); // (an instance made again: its nodes', as they are now)
+	instance.entities.clear(); // rebuilt from its nodes' current entities
 
-	// its nodes, it and what is under it, described as they are (its builders let go: one attached keeps no import of its own)
+	// its nodes, it and its descendants, described as they are; an attached one keeps no import
 	uf::graph::ImportContext import;
 	import.model = instance.model;
 	import.token = instance.hold.token;
 	uf::stl::vector<int32_t> drawers;
 	::process( object, object, import, built, -1, drawers );
-	instance.model = nullptr; // (its import's while it is described: its own, not a copy)
+	instance.model = nullptr; // the import owns it while described, not a copy
 	uf::graph::describe( import );
 	instance.model = import.model;
 	instance.hold.token = import.token;
-	// what draws given its object and drawn, in the order it was made
+	// drawers get their object and draw, in node order
 	for ( auto index : drawers ) {
 		auto& entity = *instance.entityOf( index );
 		pod::Instance::Object value;
@@ -253,7 +252,7 @@ uf::graph::Instance& uf::graph::convert( uf::Object& object, bool process ) {
 }
 
 bool uf::graph::attach( uf::Object& object ) {
-	// queued for deletion: gave back what it had, one registered now would stay in the storage
+	// queued for deletion: already released, registering it now would leak into the resources
 	if ( object.hasComponent<uf::ObjectBehavior::Metadata>() && object.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return false;
 	if ( auto* instance = uf::graph::instanceOf( object ) ) {
 		uf::graph::release( *instance );
@@ -262,59 +261,59 @@ bool uf::graph::attach( uf::Object& object ) {
 	return convertWith( object, false, true ) != NULL;
 }
 
-// a graph read from its source is not streamed (a saved one is, as readCache resolves its `stream.*`): from its import's start, so what its reader reads
-// as a saved graph's parts are read (a material asset's images, uf::graph::linkMaterial) is read now
+// a graph imported from source is not streamed, only a saved one per readCache's `stream.*`; set from the import's start so a material asset's
+// images, uf::graph::linkMaterial, load now
 void graphdetail::unstreamed( uf::graph::Streaming& streams ) {
 	streams.enabled = false;
 	streams.textures = false;
 	streams.animations = false;
 	streams.every = 0;
 }
-void uf::graph::preprocess( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
-	// (what it says of its nodes made again, reading into the store it has, else one of its own)
-	graph.graph = {};
-	graph.nodes.clear();
-	graph.absolute.clear();
-	graph.regions.clear();
-	graph.in.clear();
-	graph.described = false;
-	graph.atlases.clear();
-	if ( !graph.store ) graph.store = std::make_shared<uf::Component>();
-	if ( !filename.empty() ) uf::graph::ownModel( graph ).uri = filename;
-	uf::graph::ownModel( graph ).imported = nullptr;
-	graphdetail::unstreamed( graph.streams );
-	// how its source is read and written as its import ends, read once here from its description (its importer may say otherwise); its key on its model
-	const auto layers = uf::graph::layersOf( graph );
-	graph.importer = {};
-	uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
-	graph.exporter = {};
-	uf::description::load( layers, uf::graph::exporterTable(), &graph.exporter );
-	uf::graph::ownModel( graph ).key = graph.importer.key;
+void uf::graph::preprocess( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+	// node descriptions start over; reads into the store it has, else a new one of its own
+	import.imported = {};
+	import.nodes.clear();
+	import.absolute.clear();
+	import.regions.clear();
+	import.in.clear();
+	import.described = false;
+	import.atlases.clear();
+	if ( !import.store ) import.store = std::make_shared<uf::Component>();
+	if ( !filename.empty() ) uf::graph::ownModel( import ).uri = filename;
+	uf::graph::ownModel( import ).imported = nullptr;
+	graphdetail::unstreamed( import.streams );
+	// importer and exporter settings, read once from its description; the importer may override them; its key goes on its model
+	const auto layers = uf::graph::layersOf( import );
+	import.importer = {};
+	uf::description::load( layers, uf::graph::importerTable(), &import.importer );
+	import.exporter = {};
+	uf::description::load( layers, uf::graph::exporterTable(), &import.exporter );
+	uf::graph::ownModel( import ).key = import.importer.key;
 }
 
 // to-do: fix gltf importer again
-void uf::graph::postprocess( uf::graph::ImportContext& graph ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	uf::graph::describe( graph ); // (its importer's descriptions, under what its entity says)
-	uf::description::read( uf::graph::layersOf( graph ), "graph.lights.lightmap", graph.importer.lightmap ); // (its importer may say: a map that keeps its own)
+void uf::graph::postprocess( uf::graph::ImportContext& import ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	uf::graph::describe( import ); // the importer's descriptions, under its entity's
+	uf::description::read( uf::graph::layersOf( import ), "graph.lights.lightmap", import.importer.lightmap ); // again: the importer may set it, a map with its own
 	// post-processing
-	// generate STs (the engine's, or xatlas's where it is built and its importer's `unwrapper` says so): all of its meshes, or those its `meshes` says
-	if ( graph.importer.unwrap != uf::graph::Importer::NONE ) {
+	// generate STs with the engine's unwrapper, or xatlas where built and `unwrapper` picks it; all meshes or those `meshes` marks
+	if ( import.importer.unwrap != uf::graph::Importer::NONE ) {
 	#if UF_USE_XATLAS
-		if ( graph.importer.unwrapper == "xatlas" ) ext::xatlas::unwrap( graph );
+		if ( import.importer.unwrapper == "xatlas" ) ext::xatlas::unwrap( import );
 		else
 	#endif
-		uf::graph::unwrap( graph );
+		uf::graph::unwrap( import );
 	}
 #if UF_USE_MESHOPT
 	// cleanup if blender's exporter is poopy
-	// a mesh as its `meshes.<id>.optimize` says (false: not; true, or how), else as its importer's `optimize` says of all of them
+	// per mesh `meshes.<id>.optimize`, else the importer's `optimize`
 	{
-		const auto& all = graph.importer.optimize;
-		const auto& meshes = graph.model->meshes;
+		const auto& all = import.importer.optimize;
+		const auto& meshes = import.model->meshes;
 		for ( size_t index = 0; index < meshes.size(); ++index ) {
 			const auto& keyName = meshes[index];
-			const auto* delta = uf::graph::meshDeltaOf( graph, (int32_t) index );
+			const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) index );
 			const bool own = delta && delta->optimize.enabled != uf::property::Toggle::AUTO;
 			if ( own ? delta->optimize.enabled == uf::property::Toggle::OFF : !all.enabled ) continue;
 			const size_t level = own ? delta->optimize.level : all.level;
@@ -352,7 +351,7 @@ void uf::graph::postprocess( uf::graph::ImportContext& graph ) {
 #endif
 	{
 		// update primitive info
-		for ( const auto& keyName : graph.model->meshes ) {
+		for ( const auto& keyName : import.model->meshes ) {
 			auto& mesh = resources.meshes[keyName];
 			auto& primitives = resources.primitives[keyName];
 
@@ -366,20 +365,18 @@ void uf::graph::postprocess( uf::graph::ImportContext& graph ) {
 		}
 	}
 
-	uf::graph::readAmbient( graph ); // (its bake's probes: what reading it makes, so an export holds them)
+	uf::graph::readAmbient( import ); // its baked probes, so an export holds them
 
-	if ( graph.exporter.enabled ) {
+	if ( import.exporter.enabled ) {
 	#if !UF_ENV_DREAMCAST
-		// beside what it was read from, else at its `path` (a file's path from the working directory, as if it were the source: a game's archives are not written to)
-		const auto path = graph.exporter.path.empty() ? graph.model->uri : graph.exporter.path;
-		uf::graph::ownModel( graph ).uri = uf::graph::save( graph, graph.exporter, path );
+		// beside its source, else at `path` from the working directory: a game's archives are never written to
+		const auto path = import.exporter.path.empty() ? import.model->uri : import.exporter.path;
+		import.exported = uf::graph::save( import, import.exporter, path ); // its model is still as read
 	#endif
 	}
 
-	graphdetail::unstreamed( graph.streams );
-
-	// what it read merged into the scene's (unless it keeps a store of its own: `storage.own`, an icon's)
-	if ( !graph.importer.ownStorage ) uf::graph::import( graph );
+	graphdetail::unstreamed( import.streams );
+	// its store merges into the scene's as its instance enters, uf::graph::enter, unless `storage.own` keeps it apart, as an icon's
 }
 
 // an image of a name the target has is replaced, the old one is kept nowhere else and stayed on the GPU for good when a model is in a scene twice
@@ -397,7 +394,7 @@ size_t uf::graph::releaseReplacedImages( uf::graph::Resources& target, uf::graph
 		const auto& is = incoming.data;
 		if ( !incoming.texture && !is.getPixels().empty() && was.getDimensions() == is.getDimensions() && was.getChannels() == is.getChannels() && was.getBpp() == is.getBpp() && was.getPixels().size() == is.getPixels().size() && std::memcmp( was.getPixels().data(), is.getPixels().data(), is.getPixels().size() ) == 0 ) {
 			incoming.texture = previous;
-			incoming.kind = found->second.kind; incoming.desc = found->second.desc; // (how it was uploaded: the incoming one replaces it and is not processed, it has a texture)
+			incoming.kind = found->second.kind; incoming.desc = found->second.desc; // as uploaded: having a texture, the incoming one is not processed again
 			if ( shared ) ++*shared;
 			continue;
 		}
@@ -413,7 +410,7 @@ void uf::graph::import( uf::graph::ImportContext& import ) {
 	auto store = std::move( import.store );
 	uf::graph::import( uf::graph::currentHolder(), *store );
 }
-// (each kind into its own: its light layers, probes and surfaces with the registry's names)
+// each kind into its own: light layers, probes and surfaces along with the resources
 void uf::graph::import( uf::Component& to, uf::Component& from ) {
 	auto& target = to.getComponent<uf::graph::Resources>();
 	auto& source = from.getComponent<uf::graph::Resources>();

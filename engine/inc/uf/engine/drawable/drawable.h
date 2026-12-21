@@ -14,8 +14,8 @@ namespace pod {
 	struct UF_API Drawable {
 		uf::renderer::ObjectId object = 0;
 		uf::renderer::MeshId mesh = 0;
-		uf::stl::string key; // its mesh's, in storage
-		// (kept to be made again after a restart)
+		uf::stl::string key; // its mesh's key in the graph resources
+		// retained to rebuild it after a renderer restart
 		uf::renderer::DrawState state;
 		uint32_t joints = 0;
 		bool still = false, drawn = false;
@@ -53,7 +53,7 @@ namespace pod {
 			bool follows = false; // given its place's ambient light as it moves
 			pod::Vector3f ambientAt = {};
 			bool ambientValid = false;
-			bool hidden = false; // (kept over a renderer restart)
+			bool hidden = false; // survives a renderer restart
 		};
 		uf::stl::vector<Item> items;
 		std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
@@ -73,7 +73,7 @@ namespace uf {
 		void UF_API forget( uf::renderer::SceneId scene );
 		// each object put where its entity is: moved ones given to the renderer (probes: the light of their place, for those that follow it)
 		void UF_API tick( const pod::AmbientProbes* probes );
-		// the renderer went: objects forgotten (their hidden state kept); came back: added again in `scene`, as they were
+		// renderer restart: lost forgets objects but keeps their hidden state, gained re-adds them to `scene` as they were
 		void UF_API lost();
 		void UF_API gained( uf::renderer::SceneId scene );
 	}

@@ -12,12 +12,12 @@
 
 namespace uf { namespace record { class Writer; class Reader; } }
 
-// what touches a volume, what it lets in, what it does to what is in it, and health (Source's trigger_*, filter_*; Dark's tripwires and traps). Their importers
-// say them as these. A Trigger keeps who is in it and ticks only while someone is (a touch wakes it); its effects are behaviors of its entity that it tells
-// who comes and goes, and that it runs while it is awake
+// volumes, filters, their effects, and health; Source's trigger_* and filter_*, Dark's tripwires and traps; importers map game keys onto these
+// a Trigger tracks who is inside and ticks only while occupied, woken by a touch; its effects are behaviors on its entity, told of arrivals and departures
+// and run while it is awake
 namespace ext {
-	// what is in its body: who comes in and leaves (as `who` and its filter take them), OnTrigger at the first and again every `wait` while anyone is, and
-	// its signals as they come and go (Dark's: on, off along its links). Once: nothing more after its first OnTrigger
+	// arrivals and departures per `who` and filter; OnTrigger at the first and every `wait` while occupied; Dark's on and off signals along its links
+	// once: nothing after its first OnTrigger
 	namespace TriggerBehavior {
 		enum Who : uint32_t { PLAYERS = 1, NPCS = 2, PHYSICS = 8, ALL = 64 };
 		enum class Signal : uint8_t { ON, OFF, NONE };
@@ -26,18 +26,18 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			bool enabled = true;
-			uint32_t who = PLAYERS; // flags: players 1, npcs 2, physics 8 (what has a body with mass), all 64
-			uf::stl::string filter; // a Filter's name: only what it passes
-			float wait = 0.2f; // seconds between its OnTriggers while it is touched
-			bool once = false; // nothing more after its first OnTrigger
-			Signal enter = Signal::ON, exit = Signal::NONE; // the signal as something comes in, as it leaves
-			bool mono = false; // signals only as the first comes in and the last leaves
-			bool invert = false; // on signalled as off, off as on
+			uint32_t who = PLAYERS; // flags: players 1, npcs 2, physics 8 for bodies with mass, all 64
+			uf::stl::string filter; // a Filter's name
+			float wait = 0.2f; // seconds between OnTriggers while touched
+			bool once = false;
+			Signal enter = Signal::ON, exit = Signal::NONE;
+			bool mono = false; // signals only on the first arrival and the last departure
+			bool invert = false;
 
-			// what it is doing (not properties)
+			// runtime state, not properties
 			struct {
-				uf::stl::vector<size_t> touching; // (uids, in the order they came)
-				double next = -1.0; // when it may say OnTrigger again (the I/O clock)
+				uf::stl::vector<size_t> touching; // uids in arrival order
+				double next = -1.0; // earliest next OnTrigger, I/O clock
 				bool spent = false;
 			} run;
 
@@ -45,28 +45,28 @@ namespace ext {
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// what is in it now (uids), and what came in and left since it last looked (`through`): who came, who left, its outputs, signals and effects
+		// `inside`: uids now; `through`: those that entered and left since the last update; fires arrivals, departures, outputs, signals and effects
 		void update( uf::Object&, const uf::stl::vector<size_t>& inside, const uf::stl::vector<size_t>& through = {} );
-		// whether it takes something in: its kind of body per `who`, and its filter
+		// body kind per `who`, then its filter
 		bool takes( uf::Object&, uf::Entity& other );
-		// all leave (its outputs and effects told), as when it is disabled
+		// everyone leaves, outputs and effects told, as on disable
 		void empty( uf::Object& );
-		// who is in it (none: it is not a trigger)
+		// empty when not a trigger
 		const uf::stl::vector<size_t>& touching( uf::Object& );
-		// the collision mask of its body: what touches it per `who`
+		// its body's collision mask for `who`
 		uint32_t maskOf( uint32_t who );
 	}
 
-	// what is let in: by name, by class, by other filters (all of them, or any); negated. One with none set lets all in
+	// passes by name, class, or other filters, all or any; negatable; with none set, passes everything
 	namespace FilterBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
-			uf::stl::vector<uf::stl::string> names; // (any case, a trailing *)
+			uf::stl::vector<uf::stl::string> names; // case-insensitive, a trailing * is a wildcard
 			uf::stl::vector<uf::stl::string> classes;
 			uf::stl::vector<uf::stl::string> members; // other filters, by name
-			bool any = false; // one of its members passing is enough
+			bool any = false; // one member passing is enough
 			bool negate = false;
 
 			static const uf::property::Table& properties();
@@ -74,46 +74,46 @@ namespace ext {
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
 		bool passes( uf::Object& filter, uf::Entity& other, size_t depth = 0 );
-		// the Filter a name names, as `from` would find it (none: everything passes)
+		// the named Filter as `from` resolves it; no such filter passes everything
 		bool passes( uf::Entity& from, const uf::stl::string& name, uf::Entity& other );
 	}
 
-	// health: what damage takes (uf::damage::apply) and what heals; at 0 it is dead (one with none to begin with cannot be hurt)
+	// takes damage from uf::damage::apply and heals; dead at 0; one starting with none cannot be hurt
 	namespace HealthBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			float health = 0.0f;
-			float max = 0.0f; // the most it has (0: what it starts with)
+			float max = 0.0f; // 0: its initial health
 
 			struct {
 				bool dead = false;
-				std::function<void( uf::Object&, size_t )> died; // told as it dies, and by whom (a Breakable of it)
+				std::function<void( uf::Object&, size_t )> died; // with the killer; its Breakable listens
 			} run;
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// `amount` taken (less than 0: given, up to its most), of a kind, by `inflictor` for `attacker` (uids): false where it has none to take or give
+		// negative heals up to max; inflictor and attacker are uids; false when there is nothing to take or give
 		bool hurt( uf::Object&, float amount, uint32_t kind = 0, size_t inflictor = 0, size_t attacker = 0 );
-		// it has this much (its outputs fired; at 0 it dies)
+		// fires its outputs; dies at 0
 		void set( uf::Object&, float health, size_t activator = 0 );
 	}
 
-	// damage to what is in its trigger, `damage` a second taken each half second (Source's trigger_hurt); one that leaves before its first is hurt as it goes
+	// Source's trigger_hurt: `damage` a second, applied each half second to those inside; one leaving before its first hit is hurt on the way out
 	namespace HurtBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
-			float damage = 10.0f; // health a second (less than 0: given)
-			float cap = 0.0f; // (Source's damagecap: the most its doubling goes to; its doubling is not done)
-			uint32_t kind = 0; // uf::damage's kinds (Source's damagetype bits)
+			float damage = 10.0f; // health a second, negative heals
+			float cap = 0.0f; // Source's damagecap; its doubling is not implemented
+			uint32_t kind = 0; // uf::damage kinds, Source's damagetype bits
 
 			struct {
-				double next = -1.0; // when it hurts next
-				uf::stl::vector<size_t> hurt; // (those it hurt the last time)
+				double next = -1.0;
+				uf::stl::vector<size_t> hurt; // hurt last time
 			} run;
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
@@ -123,7 +123,7 @@ namespace ext {
 		void left( uf::Object&, size_t uid );
 	}
 
-	// what is in its trigger goes along `direction` at `speed` at least (in its own space: it turns with it)
+	// those inside move along `direction`, in its own space, at `speed` at least
 	namespace PushBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -136,21 +136,21 @@ namespace ext {
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// a velocity raised to go along a way at a speed (unit way)
+		// raises the velocity's component along the unit `way` to at least `speed`
 		pod::Vector3f pushed( const pod::Vector3f& velocity, const pod::Vector3f& way, float speed );
 		void during( uf::Object& );
 	}
 
-	// what comes into its trigger falls by its own gravity times `scale` (0: weightless), put back as it leaves; kept: the world's times `scale`, as it is after
+	// those inside fall by their own gravity times `scale`, 0 weightless, restored on leaving; with keep, the world's times `scale`, kept after leaving
 	namespace GravityBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			float scale = 1.0f;
-			bool keep = false; // what it gives stays as it leaves (Source's trigger_gravity)
+			bool keep = false; // Source's trigger_gravity
 
-			struct { uf::stl::unordered_map<size_t, pod::Vector3f> had; } run; // (each one's own gravity as it came in, by uid)
+			struct { uf::stl::unordered_map<size_t, pod::Vector3f> had; } run; // gravity on entering, by uid
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
@@ -159,8 +159,8 @@ namespace ext {
 		void left( uf::Object&, size_t uid );
 	}
 
-	// what is moved to its destination (a target; none: where it is), facing as it does (not with a landmark: kept where it was from the landmark):
-	// what comes into its trigger, or as it is told what began it, the player, or what its signal links point at (Dark's TrapTeleport)
+	// moves a subject to its destination target, else to itself, facing the destination's way; with a landmark, keeps its offset from it
+	// subjects: those entering its trigger, or on input the activator, the player, or its signal links' targets, Dark's TrapTeleport
 	namespace TeleportBehavior {
 		enum class Who : uint8_t { TOUCHERS, ACTIVATOR, PLAYER, LINKED };
 		UF_BEHAVIOR_DEFINE_TYPE();
@@ -170,19 +170,19 @@ namespace ext {
 			uf::stl::string destination;
 			uf::stl::string landmark;
 			Who who = Who::TOUCHERS;
-			bool orient = true; // it faces as its destination does
+			bool orient = true; // faces as its destination does
 
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// one moved (true: it had somewhere to go)
+		// false: nowhere to go
 		bool teleport( uf::Object&, uf::Entity& subject, const uf::stl::string& destination = "" );
 		void entered( uf::Object&, size_t uid );
 	}
 
-	// what is taken out of the world: what its targets name, or what its signal links point at (Dark's traps), as it is told; else what comes into its trigger.
-	// Only what has a body with mass where `dynamic`; never the player unless `player`
+	// removes from the world, on input, its targets or its signal links' targets as Dark's traps do; else those entering its trigger
+	// only bodies with mass when `dynamic`; never the player unless `player`
 	namespace RemoveBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -197,7 +197,6 @@ namespace ext {
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// whether it may take this out
 		bool removes( uf::Object&, uf::Entity& other );
 		void entered( uf::Object&, size_t uid );
 	}

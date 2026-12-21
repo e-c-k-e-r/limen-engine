@@ -18,7 +18,7 @@ namespace {
 		pod::Camera::Viewports viewports = {}; // what it is drawn from (written to its camera when it is drawn)
 		pod::Vector2ui size = {};
 		size_t views = 0;
-		bool owed = false; // asked for and not drawn yet
+		bool pending = false; // asked for and not drawn yet
 		bool drawn = false; // drawn at all: what it holds is the light's
 		uint64_t given = 0; // the setShadows it was last given in
 	};
@@ -95,10 +95,10 @@ void ext::vulkan::setShadows( uf::renderer::ViewId view, uf::stl::vector<uf::ren
 		auto& mode = *caster->mode;
 		caster->given = call;
 		// what was asked for the frame before was drawn when it ran
-		if ( caster->owed && mode.executed ) { caster->owed = false; caster->drawn = true; }
-		if ( shadow.due ) caster->owed = true;
-		mode.execute = mode.metadata.limiter.execute = caster->owed;
-		if ( caster->owed ) mode.executed = false;
+		if ( caster->pending && mode.executed ) { caster->pending = false; caster->drawn = true; }
+		if ( shadow.due ) caster->pending = true;
+		mode.execute = mode.metadata.limiter.execute = caster->pending;
+		if ( caster->pending ) mode.executed = false;
 		for ( size_t i = 0; i < shadow.views.size() && i < uf::camera::maxViews; ++i ) caster->viewports.matrices[i] = { shadow.views[i].view, ext::vulkan::clipped( shadow.views[i].projection ) };
 
 		shadow.map = -1;

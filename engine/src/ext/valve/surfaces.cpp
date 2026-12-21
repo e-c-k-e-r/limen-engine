@@ -1,6 +1,6 @@
-// what a Source material is to walk on and hit: its surface (a VMT's $surfaceprop, a model's own), and the sounds of each surface by event, from the
-// game's surfaceproperties (scripts/surfaceproperties*.txt: an event's sound script, a surface's base for what it does not say) and its sound scripts
-// (scripts/game_sounds*.txt: the waves, how loud, how high)
+// source material surfaces: a vmt's $surfaceprop or a model's own, and each surface's sounds by event
+// scripts/surfaceproperties*.txt maps an event to a sound script, a surface's base fills what it lacks
+// scripts/game_sounds*.txt has each script's waves, volume and pitch
 #include <uf/config.h>
 #if UF_USE_VALVE
 #include <uf/ext/valve/common.h>
@@ -14,7 +14,7 @@
 #include <mutex>
 
 namespace {
-	// what the game's files say, read once (the archives are mounted for as long as the program runs)
+	// the game's tables, read once: its archives stay mounted while the program runs
 	struct Tables {
 		bool read = false;
 		uf::stl::unordered_map<uf::stl::string, ext::valve::KeyValues> surfaces; // by name, lowercase
@@ -23,14 +23,14 @@ namespace {
 	std::mutex tablesMutex;
 	Tables tables;
 
-	// a file of a mount (an archive of a game), as its text
+	// a file of a game archive's mount as text
 	bool readOf( pod::Mount& mount, const uf::stl::string& file, uf::stl::string& text ) {
 		uf::stl::vector<uint8_t> bytes;
 		if ( !mount.exists || !mount.read || !mount.exists( mount, file ) || !mount.read( mount, file, bytes ) ) return false;
 		text.assign( bytes.begin(), bytes.end() );
 		return true;
 	}
-	// each top block of a file's text by its name (the first that has it: what was read before)
+	// each top block by name, the first read wins
 	void readBlocks( const uf::stl::string& text, uf::stl::unordered_map<uf::stl::string, ext::valve::KeyValues>& into ) {
 		ext::valve::KeyValues root;
 		ext::valve::parseKeyValues( root, text );
@@ -40,8 +40,8 @@ namespace {
 			if ( !into.count( name ) ) into[name] = std::move( block );
 		}
 	}
-	// the files every mounted game's manifest names under `key`, each read from that game's archives (a game made over another has a manifest of its own,
-	// which is not the other's: Counter-Strike's names none of Half-Life 2's level sounds), in the order the archives are mounted; then `fallback`, as found
+	// the files each mounted game's manifest lists under `keys`, read from that game's archives in mount order, then `fallback`
+	// per game: a derived game's manifest is its own, counter-strike's lists none of half-life 2's level sounds
 	void readGames( const char* manifest, const uf::stl::vector<uf::stl::string>& keys, const uf::stl::vector<uf::stl::string>& fallback, uf::stl::unordered_map<uf::stl::string, ext::valve::KeyValues>& into ) {
 		uf::stl::string prefix, relative;
 		uf::io::splitUri( "valve://scripts", prefix, relative );
@@ -59,7 +59,7 @@ namespace {
 				}
 			}
 			for ( const auto& file : files ) {
-				// (from its own archive, else any: a manifest of one archive names files of its game's others)
+				// its own archive first, else any: a manifest lists files in its game's other archives
 				text.clear();
 				if ( !::readOf( mount, file, text ) && uf::io::exists( "valve://" + file ) ) text = uf::io::readAsString( "valve://" + file );
 				if ( !text.empty() ) ::readBlocks( text, into );
@@ -78,10 +78,10 @@ namespace {
 		return tables;
 	}
 
-	// a sound script's number, or a range of two ("0.3, 0.5"), or a name it has (VOL_NORM, PITCH_LOW)
-	pod::Vector2f rangeOf( const uf::stl::string& said, float fallback, const uf::stl::unordered_map<uf::stl::string, float>& names ) {
+	// a sound script value: a number, a range "0.3, 0.5", or a name like VOL_NORM
+	pod::Vector2f rangeOf( const uf::stl::string& text, float fallback, const uf::stl::unordered_map<uf::stl::string, float>& names ) {
 		float low = fallback, high = fallback;
-		const auto parts = uf::string::split( said, "," );
+		const auto parts = uf::string::split( text, "," );
 		const auto valueOf = [&]( uf::stl::string part, float otherwise ) {
 			part = uf::string::trim( part );
 			if ( auto it = names.find( uf::string::uppercase( part ) ); it != names.end() ) return it->second;
@@ -89,10 +89,10 @@ namespace {
 			const float value = std::strtof( part.c_str(), &end );
 			return end != part.c_str() ? value : otherwise;
 		};
-		if ( !said.empty() && !parts.empty() ) { low = valueOf( parts[0], fallback ); high = parts.size() > 1 ? valueOf( parts[1], low ) : low; }
+		if ( !text.empty() && !parts.empty() ) { low = valueOf( parts[0], fallback ); high = parts.size() > 1 ? valueOf( parts[1], low ) : low; }
 		return { low, high };
 	}
-	// a sound script's waves (what is before a name to say how it is played left off), as archive paths, and how loud and how high (a factor)
+	// a sound script's waves as archive paths, their playback prefix characters stripped, and its volume and pitch factor
 	uf::sound::SurfaceSound soundOf( const ext::valve::KeyValues& script ) {
 		uf::sound::SurfaceSound sound;
 		const auto addWave = [&]( const uf::stl::string& wave ) {
@@ -113,13 +113,13 @@ namespace {
 
 namespace {
 	// a SoundRef `script:Name`: the sound script of that name
-	bool script( const uf::stl::string& said, uf::Entity*, uf::sound::Resolved& out ) {
+	bool script( const uf::stl::string& name, uf::Entity*, uf::sound::Resolved& out ) {
 		std::lock_guard<std::mutex> lock( ::tablesMutex );
 		auto& t = ::read();
-		auto found = t.scripts.find( uf::string::lowercase( uf::string::trim( said ) ) );
+		auto found = t.scripts.find( uf::string::lowercase( uf::string::trim( name ) ) );
 		if ( found == t.scripts.end() ) return false;
 		const auto sound = ::soundOf( found->second );
-		out.name = said;
+		out.name = name;
 		out.waves = sound.waves;
 		out.volume = sound.volume;
 		out.pitch = sound.pitch;
@@ -128,14 +128,15 @@ namespace {
 	static uf::StaticInitialization scriptSounds( []{ uf::sound::resolver( "script", &::script ); } );
 }
 
-void impl::describeSurfaces( uf::graph::ImportContext& graph ) {
+void impl::describeSurfaces( uf::graph::ImportContext& import ) {
 	static const char* EVENTS[] = { "stepleft", "stepright", "impactsoft", "impacthard", "scrapesmooth", "scraperough", "bulletimpact", "rolling", "break", "strain" };
 	uf::sound::SurfaceSounds sounds;
-	const auto& said = uf::graph::ofHolder<uf::sound::Surfaces>( graph ).byMaterial;
-	uf::stl::vector<uf::stl::string> surfaces; // (the ones its materials are: a surface's base is in its own, and "default" is what the engine says unless one of them is it)
-	for ( const auto& material : graph.model->materials ) {
-		const auto found = said.find( material );
-		if ( found == said.end() ) continue;
+	const auto& surfaceOf = uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial;
+	// only its materials' surfaces: a base is folded into its surface, and "default" is the engine's unless a material uses it
+	uf::stl::vector<uf::stl::string> surfaces;
+	for ( const auto& material : import.model->materials ) {
+		const auto found = surfaceOf.find( material );
+		if ( found == surfaceOf.end() ) continue;
 		const auto name = uf::string::lowercase( found->second );
 		if ( !name.empty() && std::find( surfaces.begin(), surfaces.end(), name ) == surfaces.end() ) surfaces.emplace_back( name );
 	}
@@ -143,7 +144,7 @@ void impl::describeSurfaces( uf::graph::ImportContext& graph ) {
 	auto& t = ::read();
 	for ( const auto& surface : surfaces ) {
 		for ( const char* event : EVENTS ) {
-			// (the surface's, else its base's, else the game's "default": one with no base is made over it, as the game's own lookup goes)
+			// the surface's, else its base's, else "default": a surface with no base derives from it, as in the game's lookup
 			uf::stl::string script, at = surface;
 			for ( int depth = 0; depth < 16 && script.empty() && !at.empty(); ++depth ) {
 				auto found = t.surfaces.find( at );
@@ -159,6 +160,6 @@ void impl::describeSurfaces( uf::graph::ImportContext& graph ) {
 			if ( !sound.waves.empty() ) sounds[surface][event] = sound;
 		}
 	}
-	if ( !sounds.empty() ) uf::graph::builderOf( graph ).set( "sound.surfaces", sounds );
+	if ( !sounds.empty() ) uf::graph::builderOf( import ).set( "sound.surfaces", sounds );
 }
 #endif

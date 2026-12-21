@@ -19,10 +19,10 @@ UF_BEHAVIOR_TRAITS_CPP(ext::HurtBehavior, ticks = false, renders = false, thread
 namespace {
 	using Metadata = ext::HurtBehavior::Metadata;
 	using Kind = uf::io::Kind;
-	constexpr float EVERY = 0.5f; // (seconds between its hurts)
+	constexpr float EVERY = 0.5f; // seconds between hits
 
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
-	// one hurt by `amount`: OnHurtPlayer or OnHurt where it took it
+	// OnHurtPlayer or OnHurt when the damage was taken
 	bool hurt( uf::Object& self, Metadata& m, size_t uid, float amount ) {
 		auto* other = uf::Entity::find( uid );
 		if ( !other || !uf::damage::apply( *other, amount, m.kind, self.getUid(), self.getUid() ) ) return false;
@@ -35,7 +35,7 @@ namespace {
 	static uf::StaticInitialization hurtProperties( []{ uf::property::bind<ext::HurtBehavior::Metadata>( ::changed ); } );
 }
 
-// each in its trigger hurt by half a second of its damage, every half second (the first as it comes)
+// half a second of damage every half second, the first on arrival
 void ext::HurtBehavior::during( uf::Object& self ) {
 	auto& m = this->getComponent<Metadata>();
 	const double at = ::now( self );
@@ -44,12 +44,12 @@ void ext::HurtBehavior::during( uf::Object& self ) {
 	m.run.hurt.clear();
 	for ( size_t uid : ext::TriggerBehavior::touching( self ) ) if ( ::hurt( self, m, uid, m.damage * EVERY ) ) m.run.hurt.emplace_back( uid );
 }
-// one that leaves before it was hurt is hurt as it goes
+// one leaving before its first hit is hurt on the way out
 void ext::HurtBehavior::left( uf::Object& self, size_t uid ) {
 	auto& m = this->getComponent<Metadata>();
 	if ( std::find( m.run.hurt.begin(), m.run.hurt.end(), uid ) == m.run.hurt.end() ) ::hurt( self, m, uid, m.damage * EVERY );
 	m.run.hurt.erase( std::remove( m.run.hurt.begin(), m.run.hurt.end(), uid ), m.run.hurt.end() );
-	if ( ext::TriggerBehavior::touching( self ).empty() ) m.run.next = -1.0; // (the next to come is hurt as it comes)
+	if ( ext::TriggerBehavior::touching( self ).empty() ) m.run.next = -1.0; // the next arrival is hit at once
 }
 
 void ext::HurtBehavior::initialize( uf::Object& self ) {
@@ -75,10 +75,10 @@ const uf::property::Table& ext::HurtBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps of it: nothing of its own (its damage, where SetDamage changed it: its record's properties); an older record's, its damage
+// nothing recorded beyond properties, which hold a SetDamage; version 1 held damage
 void ext::HurtBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::HurtBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
-	const float said = reader.f32();
-	if ( reader.ok() ) damage = said;
+	const float recorded = reader.f32();
+	if ( reader.ok() ) damage = recorded;
 }

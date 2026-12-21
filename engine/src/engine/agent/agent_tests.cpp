@@ -7,12 +7,12 @@ namespace {
 	struct World {
 		uf::agent::Brain brain;
 		uf::agent::Context context;
-		uf::stl::string went, spoken, spokenTo;
+		uf::stl::string destination, spoken, spokenTo;
 		World( float hour = 12.0f, const uf::stl::string& place = "Plaza" ) {
 			context.name = "Ann"; context.hour = hour; context.time = hour; context.place = place; context.home = "House 1";
 			context.places = { "Plaza", "Main Street", "House 1", "Shop 1", "Shop 2" };
 			context.needs = &brain.needs; context.memory = &brain.memory;
-			context.goTo = [this]( const uf::stl::string& p ) { went = p; return true; };
+			context.goTo = [this]( const uf::stl::string& p ) { destination = p; return true; };
 			context.say = [this]( const uf::stl::string& to, const uf::stl::string& words ) { spokenTo = to; spoken = words; };
 		}
 	};
@@ -103,7 +103,7 @@ TEST(Agent_AModelsPickIsCheckedAgainstTheSameChoicesAndDoneByTheSameCode, {
 	uf::stl::string error;
 	uf::Serializer arguments;
 	arguments["place"] = "The Moon";
-	EXPECT_TRUE( !world.brain.actAs( registry, "go_to", arguments, world.context, error ) ); EXPECT_TRUE( !error.empty() ); EXPECT_TRUE( world.went.empty() );
+	EXPECT_TRUE( !world.brain.actAs( registry, "go_to", arguments, world.context, error ) ); EXPECT_TRUE( !error.empty() ); EXPECT_TRUE( world.destination.empty() );
 	EXPECT_TRUE( !world.brain.actAs( registry, "fly", arguments, world.context, error ) );
 	uf::Serializer wrong; wrong["to"] = "Carol"; wrong["words"] = "hi";
 	EXPECT_TRUE( !world.brain.actAs( registry, "chat", wrong, world.context, error ) ); EXPECT_TRUE( world.spoken.empty() );
@@ -112,7 +112,7 @@ TEST(Agent_AModelsPickIsCheckedAgainstTheSameChoicesAndDoneByTheSameCode, {
 	EXPECT_TRUE( world.brain.log.empty() );
 	arguments["place"] = "Shop 1";
 	EXPECT_TRUE( world.brain.actAs( registry, "go_to", arguments, world.context, error ) );
-	EXPECT_EQ( world.went, uf::stl::string( "Shop 1" ) );
+	EXPECT_EQ( world.destination, uf::stl::string( "Shop 1" ) );
 	EXPECT_EQ( world.brain.log.back().source, uf::stl::string( "model" ) );
 	uf::Serializer right; right["to"] = "Bob"; right["words"] = "Lovely day.";
 	EXPECT_TRUE( world.brain.actAs( registry, "chat", right, world.context, error ) );
@@ -129,7 +129,7 @@ TEST(Agent_AWalkIsNotDoneUntilItArrivesWhereTheShopperIsServed, {
 	EXPECT_TRUE( world.brain.needs.get( "errand" ) > 0.8f ); // not served by setting out
 	world.context.place = "Main Street"; world.brain.arrive( registry, world.context ); // on the way
 	EXPECT_TRUE( world.brain.needs.get( "errand" ) > 0.8f );
-	world.context.place = world.went; world.brain.arrive( registry, world.context );
+	world.context.place = world.destination; world.brain.arrive( registry, world.context );
 	EXPECT_TRUE( world.brain.needs.get( "errand" ) < 0.2f ); EXPECT_TRUE( !world.brain.travelling() );
 	EXPECT_TRUE( world.brain.summary( world.context ).find( "shopped" ) != uf::stl::string::npos );
 })

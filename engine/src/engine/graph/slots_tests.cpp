@@ -1,4 +1,4 @@
-// What a material's texture is of (`test GraphPlace`)
+// the image a material's texture place resolves to: `test GraphPlace`
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/residency.h>
 #include <uf/utils/tests/tests.h>
@@ -27,7 +27,7 @@ TEST(GraphPlace_ATexturePlaceIsOfTheImageAtTheSlotOfItsTexture, {
 	EXPECT_EQ( uf::graph::imageOf( resources, slots, 2, true ), uf::stl::string( "d" ) );
 	EXPECT_EQ( uf::graph::imageOf( resources, slots, 3, false ), uf::stl::string( "a" ) );
 	EXPECT_EQ( uf::graph::imageOf( resources, slots, 4, false ), uf::stl::string( "c" ) );
-	// what says none: no place, a place past the textures, a slot past the images
+	// none for no place, a place past the textures, a slot past the images
 	resources.textures["tx"].index = 9;
 	resources.textures["ty"].index = -1;
 	slots = uf::graph::textureSlots( resources );
@@ -35,7 +35,7 @@ TEST(GraphPlace_ATexturePlaceIsOfTheImageAtTheSlotOfItsTexture, {
 	EXPECT_TRUE( uf::graph::imageOf( resources, slots, 40, false ).empty() );
 	EXPECT_TRUE( uf::graph::imageOf( resources, slots, 5, false ).empty() );
 	EXPECT_TRUE( uf::graph::imageOf( resources, slots, 6, false ).empty() );
-	// an image that was given back is a hole that keeps its slot: no image
+	// a released image is a hole that keeps its slot: no image
 	pod::ImageTexture hole;
 	hole.kind = flat;
 	resources.images.erase( "c", hole );

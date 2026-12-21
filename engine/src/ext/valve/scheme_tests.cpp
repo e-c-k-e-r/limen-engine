@@ -41,10 +41,10 @@ TEST(Scheme_ColoursByNameAndTheDefaultFont, {
 	EXPECT_EQ( skin["font"][1].as<uf::stl::string>( "" ), uf::stl::string( "/games/dejavusans.ttf" ) );
 })
 
-// Half-Life 2's, where Steam has it: its #base (platform/resource/sourceschemebase.res) read under it, and the game's DejaVu Sans for its Tahoma
+// half-life 2's from steam: its #base platform/resource/sourceschemebase.res under it, and the game's DejaVu Sans for Tahoma
 TEST(Scheme_HalfLife2sIsReadOverItsBase, {
 	const auto skin = ext::valve::loadScheme( "Half-Life 2/hl2/resource/sourcescheme.res" );
-	if ( !skin.is_object() ) return; // (no Half-Life 2 here)
+	if ( !skin.is_object() ) return; // no half-life 2 installed
 	EXPECT_TRUE( near( skin["colors"]["ground"], 160, 160, 160, 128 ) );
 	EXPECT_TRUE( near( skin["colors"]["text"], 221, 221, 221, 255 ) );
 	bool dejavu = false;

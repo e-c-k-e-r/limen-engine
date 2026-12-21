@@ -24,13 +24,13 @@ namespace {
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
 	void fire( uf::Object& self, const char* output, size_t activator ) { uf::io::fire( self, output, {}, activator ); }
 	void once( uf::Object& self, const uf::stl::string& ref ) { if ( !ref.empty() ) uf::sound::play( self, ref, { .loop = false, .spatial = true, .unique = true } ); }
-	// its motion: a Mover of its entity
+	// moved by a Mover on its entity
 	bool moves( uf::Object& self ) {
 		pod::Behavior mover; mover.type = TYPE(ext::MoverBehavior::Metadata);
 		return self.hasBehavior( mover );
 	}
 
-	// all the way in: OnIn, and back out after its wait (a momentary one's)
+	// fully in: OnIn; a momentary one returns after its wait
 	void in( uf::Object& self, Metadata& m ) {
 		auto& run = m.run;
 		run.state = State::IN;
@@ -49,7 +49,7 @@ namespace {
 		::fire( self, "OnOut", m.run.activator );
 		::fire( self, "OnUnpressed", m.run.activator );
 	}
-	// on its way in or out: its Mover sent, or (none) there at once
+	// sends its Mover, or arrives at once without one
 	void go( uf::Object& self, Metadata& m, bool inward ) {
 		++m.run.generation; m.run.returnAt = -1.0;
 		m.run.state = inward ? State::PRESSING : State::RETURNING;
@@ -69,7 +69,7 @@ void ext::ButtonBehavior::press( uf::Object& self, size_t activator ) {
 		::once( self, m.sounds.locked );
 		return;
 	}
-	if ( run.state == State::PRESSING || run.state == State::RETURNING ) return; // (on its way)
+	if ( run.state == State::PRESSING || run.state == State::RETURNING ) return; // moving
 	if ( activator ) run.activator = activator;
 	if ( run.state == State::OUT ) {
 		::fire( self, "OnPressed", run.activator );
@@ -78,7 +78,7 @@ void ext::ButtonBehavior::press( uf::Object& self, size_t activator ) {
 		::go( self, m, true );
 		return;
 	}
-	// in: a toggle comes out at its next press (a momentary one comes out by itself, or stays)
+	// in: only a toggle comes out on a press; a momentary one returns by itself or stays
 	if ( m.mode != Mode::TOGGLE ) return;
 	::fire( self, "OnPressed", run.activator );
 	::once( self, m.sounds.press );
@@ -104,7 +104,7 @@ void ext::ButtonBehavior::initialize( uf::Object& self ) {
 	uf::description::load( self, m );
 	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
 
-	// its Mover's ends are its own: in at open, out at shut
+	// its Mover's ends: in at open, out at shut
 	if ( ::moves( self ) ) {
 		auto& mover = this->getComponent<ext::MoverBehavior::Metadata>();
 		mover.run.arrived = []( uf::Object& self, ext::MoverBehavior::State state ) {
@@ -121,7 +121,7 @@ void ext::ButtonBehavior::initialize( uf::Object& self ) {
 	in( "PressIn", Kind::NONE, "in, if it is out", [=]( uf::Entity& e, const uf::io::Message& msg ) { pressIn( e.as<uf::Object>(), by( msg ) ); } );
 	in( "PressOut", Kind::NONE, "out, if it is in", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
-		// (its wait's return: one of a press since is dropped)
+		// its own wait's return; stale after another press
 		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == State::IN ) pressOut( e.as<uf::Object>(), 0 ); return; }
 		pressOut( e.as<uf::Object>(), by( msg ) );
 	} );
@@ -167,7 +167,7 @@ const uf::property::Table& ext::ButtonBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing while it is out; else where it is and its wait's rest
+// nothing recorded while out; else its state and wait left
 void ext::ButtonBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( run.state == State::OUT ) return;
 	writer.u8( 1 );

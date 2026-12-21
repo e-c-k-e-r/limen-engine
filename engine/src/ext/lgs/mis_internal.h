@@ -397,12 +397,12 @@ namespace impl {
 		bool hasLoopParams = false;
 	};
 
-	// an object's P$Scripts: up to four names, and whether its donors' are taken after them (Dark's "don't inherit" not set)
+	// P$Scripts: up to four names; inherit is dark's "don't inherit" unset, the donors' scripts follow
 	struct DarkScripts {
 		uf::stl::vector<uf::stl::string> names;
 		bool inherit = true;
 	};
-	// what an object takes what it does not say from: a MetaProp link's target, its priority (LD$MetaProp; its archetype's is 0)
+	// where an object inherits unset properties from: a MetaProp link's target and its LD$MetaProp priority; the archetype's is 0
 	struct DarkDonor {
 		int32_t id = 0;
 		int32_t priority = 0;
@@ -510,10 +510,10 @@ namespace impl {
 		uf::stl::unordered_map<uf::stl::string, impl::DarkDBInvItem> inventory;
 		uf::stl::vector<uf::stl::string> families;
 
-		uf::stl::unordered_map<int32_t, uf::stl::string> archetypes; // (SymName: an archetype's, a metaproperty's, an object's own)
-		// each object's donors, in the order a property is looked for in them: its metaproperties by descending priority, its archetype last
+		uf::stl::unordered_map<int32_t, uf::stl::string> archetypes; // SymName of archetypes, metaproperties and objects
+		// each object's donors in lookup order: metaproperties by descending priority, the archetype last
 		uf::stl::unordered_map<int32_t, uf::stl::vector<DarkDonor>> donorMap;
-		uf::stl::unordered_map<uint32_t, int32_t> metaPropPriority; // (LD$MetaProp, by link id)
+		uf::stl::unordered_map<uint32_t, int32_t> metaPropPriority; // LD$MetaProp by link id
 		uf::stl::unordered_map<int32_t, uf::stl::string> modelNames;
 		uf::stl::unordered_map<int32_t, uf::stl::string> customNames;
 		
@@ -542,16 +542,16 @@ namespace impl {
 			uf::stl::unordered_map<int32_t, uf::stl::string> schAction;
 
 			uf::stl::unordered_map<int32_t, int32_t> tripFlags;
-			uf::stl::unordered_map<int32_t, int32_t> locked; // (P$Locked: a door or a button that will not open)
-			uf::stl::unordered_map<int32_t, float> delayTime; // (P$DelayTime: a TrapDelay's, seconds)
-			uf::stl::unordered_map<int32_t, uf::stl::string> qbName; // (P$QBName: a quest bit's name)
-			uf::stl::unordered_map<int32_t, int32_t> qbVal; // (P$QBVal: what a quest bit is set to)
-			uf::stl::unordered_map<int32_t, int32_t> roomGrav; // (P$RoomGrav: a gravity room's share of gravity, in hundredths)
-			uf::stl::unordered_map<int32_t, PropertyMovingTerrain> movingTerrain; // (P$MovingTer: an elevator's)
-			
+			uf::stl::unordered_map<int32_t, int32_t> locked; // P$Locked: a door or button that will not open
+			uf::stl::unordered_map<int32_t, float> delayTime; // P$DelayTime: a TrapDelay's, seconds
+			uf::stl::unordered_map<int32_t, uf::stl::string> qbName; // P$QBName: quest bit name
+			uf::stl::unordered_map<int32_t, int32_t> qbVal; // P$QBVal: quest bit value
+			uf::stl::unordered_map<int32_t, int32_t> roomGrav; // P$RoomGrav: share of gravity, hundredths
+			uf::stl::unordered_map<int32_t, PropertyMovingTerrain> movingTerrain; // P$MovingTer: an elevator
+
 			uf::stl::unordered_map<int32_t, DarkScripts> script;
-			uf::stl::unordered_map<int32_t, uf::stl::string> useMsg; // (P$UseMsg: what a TrapMessage says, `name: "text"`)
-			uf::stl::unordered_map<int32_t, uf::stl::string> ai; // (P$AI: a creature's behaviour set; what has one is an AI)
+			uf::stl::unordered_map<int32_t, uf::stl::string> useMsg; // P$UseMsg: a TrapMessage's text, `name: "text"`
+			uf::stl::unordered_map<int32_t, uf::stl::string> ai; // P$AI: behaviour set; having one makes it an ai
 
 			uf::stl::unordered_map<int32_t, int32_t> hasRefs;
 			uf::stl::unordered_map<int32_t, float> renderAlpha;
@@ -566,7 +566,7 @@ namespace impl {
 		} properties;
 
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> fileDatabase;
-		uf::stl::unordered_map<uf::stl::string, uf::stl::string> useMessages; // (its game's: what a UseMsg names)
+		uf::stl::unordered_map<uf::stl::string, uf::stl::string> useMessages; // the game's strings a UseMsg names
 
 		uf::stl::unordered_map<int32_t, DarkSchema> schemas;
 		uf::stl::vector<DarkLinkData> links;
@@ -579,7 +579,7 @@ namespace impl {
 		uf::stl::unordered_map<int16_t, size_t> roomNodes;
 		uf::stl::vector<int32_t> roomEAX;
 		uf::stl::vector<DarkRoom> rooms;
-		// by node: what its object's properties and links say (its description is made of it)
+		// by node: its object's properties and links, the source of its description
 		uf::stl::unordered_map<size_t, ext::lgs::DarkObject> nodeObjects;
 
 		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> palettes;
@@ -590,14 +590,14 @@ namespace impl {
 			auto it = donorMap.find( objId );
 			return it != donorMap.end() ? it->second : none;
 		}
-		// its archetype: the donor that is not a metaproperty (0: none)
+		// the donor that is not a metaproperty, 0 if none
 		int32_t archetypeOf( int32_t objId ) const;
-		// its archetype's name, the first along its archetypes that has one ("": none)
+		// the first name up the archetype chain, "" if none
 		uf::stl::string archetypeName( int32_t objId ) const;
-		// its scripts: its own, then each donor's in turn (depth first), up to one that says its donors' are not taken; each once (any case)
+		// own scripts, then each donor's depth first until one does not inherit; each once, case-insensitive
 		uf::stl::vector<uf::stl::string> scriptsOf( int32_t objId ) const;
 
-		// its own value, else the first of its donors' (each with its own donors, depth first); none is merged
+		// own value, else the first donor's, depth first; values are not merged
 		template<typename T>
 		bool findInheritedProperty(int32_t objId, const uf::stl::unordered_map<int32_t, T>& propMap, T& outValue, int depth = 0) const {
 			auto it = propMap.find(objId);
@@ -605,7 +605,7 @@ namespace impl {
 				outValue = it->second;
 				return true;
 			}
-			if ( depth >= 64 ) return false; // (a loop)
+			if ( depth >= 64 ) return false; // a donor loop
 			for ( const auto& donor : donors( objId ) ) if ( findInheritedProperty( donor.id, propMap, outValue, depth + 1 ) ) return true;
 			return false;
 		}
@@ -617,7 +617,7 @@ namespace impl {
 	bool parseRoom(uf::stl::reader& reader, DarkRoom& outRoom);
 	void parseRoomEAX( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void parseRooms( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void processRooms( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void processRooms( uf::graph::ImportContext& import, impl::DarkContext& ctx );
 	void parseEnvSoundTree(
 		uf::stl::reader& reader,
 		const uf::stl::unordered_map<int32_t, uf::stl::string>& tagMap,
@@ -626,31 +626,32 @@ namespace impl {
 		impl::DarkContext& ctx
 	);
 	void parseSchSamp( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void parseObjVec( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void parseTextures( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	void parseObjVec( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	void parseTextures( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void parseSchemas( impl::DarkContext& ctx );
 	bool parseSong( const uf::stl::vector<uint8_t>& buffer, impl::Song& outSong );
-	void loadMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void loadMaterials( uf::graph::ImportContext& import, impl::DarkContext& ctx );
 	typedef uf::stl::unordered_map<uf::stl::string, uf::stl::string> FileDatabase;
 	typedef uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> Palettes;
-	// a material's texture by its name (`family/texture`, `texture`, a model's `name@how`), where the game's files have it: false, not found
-	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, uf::Image& image, uf::stl::string* path = NULL ); // (path: where it was found, read or not)
-	// a game's strings file (`name:"text"`, `//` comments): by name, lower case
+	// a texture by name: `family/texture`, `texture`, or a model's `name@how`; false if not found
+	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, uf::Image& image, uf::stl::string* path = NULL ); // path: where it was found, even if unreadable
+	// a strings file, `name:"text"` with `//` comments, keyed lower case
 	uf::stl::unordered_map<uf::stl::string, uf::stl::string> parseStrings( const uf::stl::string& text );
-	// what a UseMsg says (`name`, `name: "text"`): the game's text for its name, else its own text ("": none)
-	uf::stl::string useMessage( const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& messages, const uf::stl::string& said );
-	// the game's archives a mission's parts are in (FAM, MESH, BITMAP, OBJ, MOTIONS; the sounds' stay mounted) and the names in them: mounted with the first mission, kept while a model of one is (uf::graph::Model::source)
+	// a UseMsg's text, `name` or `name: "text"`: the game's string for the name, else its inline text
+	uf::stl::string useMessage( const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& messages, const uf::stl::string& useMsg );
+	// the game archives a mission reads: FAM, MESH, BITMAP, OBJ, MOTIONS; sounds stay mounted separately
+	// mounted with the first mission and held while a model holds it as uf::graph::Model::source
 	struct DarkGame {
 		uf::vfs::Mount fam, msh, bmp, obj, mot;
 		FileDatabase fileDatabase;
 		Palettes palettes;
-		uf::stl::unordered_map<uf::stl::string, uf::stl::string> useMessages; // (its strings' usemsg.str)
-		std::mutex mutex; // (what reads a texture alone uses the palettes too)
+		uf::stl::unordered_map<uf::stl::string, uf::stl::string> useMessages; // usemsg.str
+		std::mutex mutex; // standalone texture reads share the palettes
 	};
 	std::shared_ptr<DarkGame> darkGame();
-	void processMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
-	void parseWorld( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void loadObjects( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void processMaterials( uf::graph::ImportContext& import, impl::DarkContext& ctx );
+	void parseWorld( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	void loadObjects( uf::graph::ImportContext& import, impl::DarkContext& ctx );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	int32_t actorOfCreature( int32_t type ); // the database's actor for a creature type
 
@@ -663,15 +664,15 @@ namespace impl {
 		uf::stl::vector<std::pair<int32_t, uf::stl::vector<pod::Vector4f>>> rotations;
 	};
 	bool readClip( const uf::stl::string& motion, MotionClip& clip );
-	void playCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase );
+	void playCreature( uf::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase );
 	bool readPose( const uf::stl::string& motion, float fraction, uf::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
-	void buildCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose );
-	void processLinks( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
-	void processSongs( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
-	void processSchema( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void buildCreature( uf::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose );
+	void processLinks( uf::graph::ImportContext& import, impl::DarkContext& ctx );
+	void processSongs( uf::graph::ImportContext& import, impl::DarkContext& ctx );
+	void processSchema( uf::graph::ImportContext& import, impl::DarkContext& ctx );
 	uf::stl::unordered_map<int32_t, uf::stl::string> parseNameMap( uf::stl::reader& reader );
 	void readInventory( impl::DarkContext& ctx, const impl::DarkDBHeader& header );
-	// each object's donors, from the MetaProp links (found by name) and their priorities read so far
+	// each object's donors from the MetaProp links, by the priorities read so far
 	void bindDonors( impl::DarkContext& ctx );
 	void loadGam( impl::DarkContext& ctx, const uf::stl::string& filename );
 }

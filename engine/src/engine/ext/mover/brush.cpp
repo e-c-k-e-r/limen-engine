@@ -20,14 +20,14 @@ namespace {
 	using Solidity = ext::BrushBehavior::Solidity;
 	using Kind = uf::io::Kind;
 
-	// what it is shown and solid as, once it has them (its node's instance and its body may come after it): true when it is as it says
+	// applies shown and solid once its node's instance and body exist, which may come later; true once both match
 	bool applied( uf::Object& self, Metadata& m ) {
 		auto& run = m.run;
 		const int8_t shown = m.enabled ? 1 : 0;
 		if ( run.shown != shown ) {
 			uf::Object* root = NULL;
 			auto* node = uf::graph::nodeOf( self, &root );
-			if ( !node || !root ) run.shown = shown; // (no graph's node: nothing to hide)
+			if ( !node || !root ) run.shown = shown; // no graph node: nothing to hide
 			else if ( uf::graph::objectOf( &self ) ) { uf::graph::setHidden( *root, *node, !m.enabled ); run.shown = shown; }
 		}
 		const int8_t solid = m.solidity == Solidity::NEVER ? 0 : ( m.enabled || m.solidity == Solidity::ALWAYS ) ? 1 : 0;
@@ -35,7 +35,7 @@ namespace {
 			auto* body = self.hasComponent<pod::PhysicsBody>() && self.getComponent<pod::PhysicsBody>().world ? &self.getComponent<pod::PhysicsBody>() : nullptr;
 			const bool bodiless = self.hasComponent<uf::ObjectBehavior::Metadata>() && self.getComponent<uf::ObjectBehavior::Metadata>().physics.type == uf::ObjectBehavior::NONE;
 			if ( body ) {
-				if ( run.category == 0 && body->collider.category != pod::Collider::CATEGORY_NONE ) run.category = body->collider.category; // (its own, as it was made)
+				if ( run.category == 0 && body->collider.category != pod::Collider::CATEGORY_NONE ) run.category = body->collider.category; // its original category
 				uf::physics::setColliderCategory( *body, solid ? ( run.category ? run.category : (uint32_t) pod::Collider::CATEGORY_STATIC ) : (uint32_t) pod::Collider::CATEGORY_NONE );
 				run.solid = solid;
 			} else if ( bodiless ) run.solid = solid;
@@ -67,7 +67,7 @@ void ext::BrushBehavior::initialize( uf::Object& self ) {
 }
 void ext::BrushBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	if ( ::applied( self, this->getComponent<Metadata>() ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // (as it says: asleep until it is told)
+	if ( ::applied( self, this->getComponent<Metadata>() ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // applied: asleep until an input
 }
 static uf::StaticInitialization BrushBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::BrushBehavior::tick, uf::scene::SLEEP_MOVER ); } );
 void ext::BrushBehavior::render( uf::Object& self ) {}
@@ -82,7 +82,7 @@ const uf::property::Table& ext::BrushBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps of it: nothing of its own (whether it is there: its record's properties); an older record's, whether it was
+// nothing recorded beyond properties; version 1 held enabled
 void ext::BrushBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::BrushBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;

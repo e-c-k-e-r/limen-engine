@@ -18,14 +18,14 @@ uf::stl::unordered_map<uf::stl::string, ext::lua::GetComponent> ext::lua::compon
 uf::stl::unordered_map<uf::stl::string, ext::lua::HasComponent> ext::lua::componentCheckers;
 
 namespace binds {
-	// whether it has a component of the name, without making one (as getComponent does where there is none: a body on what has none is then a body)
+	// whether it has the named component, without creating one as getComponent would: a body created on an entity without one is a real body
 	bool hasComponent( uf::Object& self, const uf::stl::string& name ) {
 		const auto it = ext::lua::componentCheckers.find( name );
 		return it != ext::lua::componentCheckers.end() && it->second( self );
 	}
-	// one of its properties (uf::property) by its name, as get says it (a named one by its name; a list or an object a table), nil when it has none
+	// a uf::property by name as get returns it, named values by name, lists and objects as tables; nil when absent
 	sol::object property( uf::Object& self, const uf::stl::string& name ) { return ext::lua::fromJson( uf::property::get( self, name ) ); }
-	// "" or why not; what was set is made again by its behavior (its `changed`). nil is its default
+	// "" or why it failed; its behavior's `changed` applies it; nil sets the default
 	uf::stl::string setProperty( uf::Object& self, const uf::stl::string& name, sol::object value ) {
 		const auto type = value.get_type();
 		if ( type != sol::type::lua_nil && type != sol::type::boolean && type != sol::type::number && type != sol::type::string && type != sol::type::table ) return FMT_FORMAT( "a {} is not a value of {}", sol::type_name( ext::lua::state.lua_state(), type ), name );
@@ -38,10 +38,10 @@ namespace binds {
 	void wake( uf::Object& self ) {
 		self.wake();
 	}
-	// a joint's entity that holds its bone where it was put (a script moved it): let go, the bone the animation's again (false: it held none)
+	// releases a joint entity holding its bone where a script put it, back to the animation; false: it held none
 	bool letGo( uf::Object& self ) { return uf::graph::letGo( self ); }
 	bool holding( uf::Object& self ) { return uf::graph::holding( self ); }
-	// of the instance it is the root of: put a graph `ik` chain (a source "rfoot", "lhand") at a world place by `weight` from the animation pose
+	// on an instance root: blends a graph `ik` chain, like "rfoot" or "lhand", toward a world target by `weight` from the animation pose
 	bool ikTarget( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float weight ) {
 		return uf::graph::ikTarget( self, chain, target, weight );
 	}
@@ -51,7 +51,7 @@ namespace binds {
 	bool ikRelease( uf::Object& self, const uf::stl::string& chain ) {
 		return uf::graph::ikRelease( self, chain );
 	}
-	// the end of a chain of a ragdoll held at a place by the physics (what drags the ragdoll by a hand)
+	// pins a ragdoll chain's end to a point with a physics spring, to drag it by a hand
 	bool ragdollPin( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float frequency, float damping ) {
 		return uf::graph::ragdollPin( self, chain, target, frequency, damping );
 	}
@@ -131,7 +131,7 @@ namespace binds {
 		self.removeChild( child );
 		return self;
 	}
-	// from its file, or a definition (a table as an entity's JSON)
+	// from its file, or a table as an entity's JSON
 	uf::Object& loadChild( uf::Object& self, sol::object from, sol::optional<bool> init ) {
 		uf::Entity* pointer = NULL;
 		if ( from.get_type() == sol::type::table ) {
@@ -180,7 +180,7 @@ namespace binds {
 		#endif
 		});
 	}
-	// (a hook whose payload is a struct is given one: ext/lua/payload.h)
+	// a hook with a struct payload gets the struct, see ext/lua/payload.h
 	void callHook( uf::Object& self, const uf::stl::string& name, sol::table table = ext::lua::createTable() ) {
 		if ( const auto* typed = ext::lua::payloadOf( name ) ) { typed->call( self, name, table ); return; }
 		ext::json::Value payload = ext::lua::toSerializer(table);
@@ -191,7 +191,7 @@ namespace binds {
 		ext::json::Value payload = ext::lua::toSerializer(table);
 		self.lazyCallHook( name, payload );
 	}
-	// what its graph node draws left out of the draws, or put back (uf::graph::setHidden); false: it is no graph's node, or that has no instance yet
+	// hides or shows its graph node's draws, uf::graph::setHidden; false: not a graph node, or no instance yet
 	bool setHidden( uf::Object& self, bool hidden ) {
 		uf::Object* root = NULL;
 		auto* node = uf::graph::nodeOf( self, &root );
@@ -208,7 +208,7 @@ namespace binds {
 		return uf::string::toString( self );
 	}
 
-	// its Gui's panel of a name, or its Gui (a Panel entity's)
+	// its Gui's named panel, or the Gui's root panel
 	sol::object panel( uf::Object& self, sol::optional<uf::stl::string> name ) {
 		uf::gui::Panel* found = NULL;
 		if ( self.hasComponent<uf::gui::Root>() ) if ( auto* top = self.getComponent<uf::gui::Root>().panel ) found = name ? top->find( name.value() ) : top;
@@ -217,39 +217,38 @@ namespace binds {
 	}
 	size_t getUid( const uf::Object& o ) { return o.getUid(); }
 	uf::stl::string getName( const uf::Object& o ) { return o.getName(); }
-	// where its file is: what the names its file says are from (resolveURI's root)
+	// its file's folder: the root its relative names resolve from, see resolveURI
 	uf::stl::string root( uf::Object& self ) { return self.hasComponent<uf::ObjectBehavior::Metadata>() ? self.getComponent<uf::ObjectBehavior::Metadata>().system.root : uf::stl::string(); }
-	// one of the waves of a SoundRef (a file, `script:` a Source sound script, `schema:`, `tags:`: uf::sound) played by its emitter, as `options` says: loop,
-	// spatial, unique, volume (how loud: over what it resolves to), pitch (times what it resolves to), radius; its file ("": none)
+	// plays one wave of a SoundRef through its emitter: a file, `script:` a Source sound script, `schema:` or `tags:`, see uf::sound;
+	// options: loop, spatial, unique, volume replacing the resolved one, pitch multiplying it, radius; returns the file, "" none
 	uf::stl::string playSound( uf::Object& self, const uf::stl::string& ref, sol::optional<sol::table> options ) {
 		uf::sound::Resolved resolved;
 		if ( !uf::sound::resolve( ref, &self, resolved ) ) return "";
 		uf::sound::Play how;
 		if ( options ) {
-			const auto& said = options.value();
-			how.loop = said.get_or( "loop", how.loop );
-			how.spatial = said.get_or( "spatial", how.spatial );
-			how.unique = said.get_or( "unique", how.unique );
-			how.pitch = said.get_or( "pitch", how.pitch );
-			how.radius = said.get_or( "radius", how.radius );
-			if ( const auto volume = said.get<sol::optional<float>>( "volume" ) ) resolved.volume = { volume.value(), volume.value() };
+			const auto& table = options.value();
+			how.loop = table.get_or( "loop", how.loop );
+			how.spatial = table.get_or( "spatial", how.spatial );
+			how.unique = table.get_or( "unique", how.unique );
+			how.pitch = table.get_or( "pitch", how.pitch );
+			how.radius = table.get_or( "radius", how.radius );
+			if ( const auto volume = table.get<sol::optional<float>>( "volume" ) ) resolved.volume = { volume.value(), volume.value() };
 		}
 		return uf::sound::play( self, resolved, how );
 	}
-	// what plays of a file stopped
+	// stops a file's playback
 	void stopSound( uf::Object& self, const uf::stl::string& filename ) { uf::sound::stop( self, filename ); }
 }
 
 
 UF_LUA_REGISTER_COMPONENT(uf::Object)
-UF_LUA_NATIVE_REFERENCES_DEFINE( uf, Entity ) // (uf::Object)
+UF_LUA_NATIVE_REFERENCES_DEFINE( uf, Entity ) // uf::Object
 
-// bound by the Lua C API (native.h), as Sol had it
+// bound through the Lua C API, native.h, matching the Sol bindings
 namespace {
 	using namespace ext::lua::native;
-	// getComponent( name ): the name's getter from a table keyed by Lua's own (interned) string, upvalue 1, filled from
-	// componentGetters on a name's first use: no string made, no hash of it, no registry reference (Sol's way cost ~55 us
-	// a call on the Dreamcast)
+	// getComponent( name ): the getter cached in upvalue 1 keyed by Lua's interned string, filled from componentGetters on first use;
+	// no string, hash or registry reference per call: Sol's way cost ~55 us a call on the Dreamcast
 	int getComponent( lua_State* L ) {
 		uf::Object& self = check<uf::Object>( L, 1 );
 		size_t length = 0; const char* name = luaL_checklstring( L, 2, &length );
@@ -269,11 +268,11 @@ namespace {
 			lua_pushnil( L );
 			return 1;
 		}
-		lua_pushvalue( L, 2 ); lua_pushlightuserdata( L, &it->second ); lua_rawset( L, lua_upvalueindex( 1 ) ); // (a node's place: it stays)
+		lua_pushvalue( L, 2 ); lua_pushlightuserdata( L, &it->second ); lua_rawset( L, lua_upvalueindex( 1 ) ); // map nodes never move
 		it->second( L, self );
 		return 1;
 	}
-	// Object( a file or a table, init ): made in the userdata (Lua's to collect), as Sol's initializer did; nothing given is an error, as it was
+	// Object( file or table, init ): built in the userdata for Lua to collect, as Sol's initializer did; no argument is an error
 	int construct( lua_State* L ) {
 		if ( lua_isnone( L, 2 ) ) return luaL_error( L, "Object( file or table, init ) takes at least one argument" );
 		uf::Object& self = *push<uf::Object>( L );
@@ -300,7 +299,7 @@ namespace {
 				.method<&binds::playSound>( "playSound" )
 				.method<&binds::stopSound>( "stopSound" )
 				.method<&binds::formatHookName>( "formatHookName" )
-				.closure( "getComponent", &getComponent, ( lua_newtable( ext::lua::state.lua_state() ), 1 ) ) // (its one upvalue: a new table, the cache)
+				.closure( "getComponent", &getComponent, ( lua_newtable( ext::lua::state.lua_state() ), 1 ) ) // one upvalue: the getter cache
 				.method<&binds::hasComponent>( "hasComponent" )
 				.method<&binds::property>( "property" )
 				.method<&binds::setProperty>( "setProperty" )

@@ -11,7 +11,7 @@ namespace uf {
 		void UF_API initialize();
 		void UF_API tick();
 		void UF_API terminate();
-		void UF_API lost(); // a restart: its textures went with the renderer, rebuilt as they are drawn (files read again, given pixels from what it kept)
+		void UF_API lost(); // renderer restart: textures are rebuilt as drawn, files reread, given pixels from their retained copies
 
 		// immediate drawing: asked for each frame, in pixels from the top-left, drawn in the order asked (the last on top)
 		struct UF_API Style {

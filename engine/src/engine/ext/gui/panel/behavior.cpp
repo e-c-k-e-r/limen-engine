@@ -19,7 +19,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PanelBehavior, ticks = false, renders = false, threa
 #define this (&self)
 
 namespace {
-	// a definition's images (a button's icon) are where its entity's file says (the file named: what the renderer reads of it is chosen as it is drawn)
+	// a definition's images, a button's icon, resolve against its entity's root; the renderer picks the file's format when drawn
 	void resolve( ext::json::Value& definition, const uf::stl::string& root ) {
 		if ( !definition.is_object() ) return;
 		for ( const char* key : { "image", "icon" } ) if ( definition.contains( key ) && definition[key].is_string() ) definition[key] = uf::io::locate( definition[key].as<uf::stl::string>(), root );
@@ -33,15 +33,15 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 
 	auto& root = this->getComponent<uf::gui::Root>();
 	ext::json::Value definition = std::move( metadata.panel );
-	metadata.panel = ext::json::Value(); // (its panels are what it is from here)
+	metadata.panel = ext::json::Value(); // the panels are the truth from here
 	::resolve( definition, this->getComponent<uf::ObjectBehavior::Metadata>().system.root );
 	root.panel = definition.is_object() ? uf::gui::make( definition ) : NULL;
 	if ( !root.panel ) root.panel = uf::gui::make( "panel" );
 	root.layer = metadata.layer;
 	root.modal = metadata.modal;
-	// a definition closes its Gui with this (a window's `close`)
+	// a definition closes its Gui with this, a window's `close`
 	this->addHook( "gui:Close.%UID%", [&]( ext::json::Value& ){ self.queueDeletion(); } );
-	// what a definition says to do: a hook's name, or { name, payload, delay }, called on this (its %UID%), with the panel's name, the event and its value in an object payload
+	// a definition's action: a hook name, or { name, payload, delay }, called on this %UID% with the panel's name, the event and its value in an object payload
 	root.hook = [&self]( uf::gui::Panel& panel, const uf::gui::Event& event, const ext::json::Value& spec ) {
 		const bool full = spec.is_object();
 		const auto name = full ? ( spec.contains( "name" ) ? spec["name"].as<uf::stl::string>( "" ) : uf::stl::string() ) : spec.as<uf::stl::string>( "" );
@@ -51,7 +51,7 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 		if ( full && spec.contains( "delay" ) && spec["delay"].is_number() ) self.queueHook( name, payload, spec["delay"].as<float>() );
 		else self.callHook( name, payload );
 	};
-	// shown once what it loads is in (its scripts): one that starts it faded out has before its first frame
+	// shown once its loads, its scripts, are in, so one that starts faded out has done so before its first frame
 	const auto& load = this->getComponent<uf::ObjectBehavior::Metadata>().system.load;
 	if ( load.progress >= load.total ) uf::gui::attach( root );
 	else this->addHook( "asset:Parsed.%UID%", [&]( pod::payloads::assetLoad& ){
@@ -80,7 +80,7 @@ const uf::property::Table& ext::PanelBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what its Gui is given of it
+	// copies its settings to its Gui root
 	void given( uf::Entity& self ) {
 		if ( !self.hasComponent<uf::gui::Root>() ) return;
 		const auto& metadata = self.getComponent<ext::PanelBehavior::Metadata>();
@@ -88,7 +88,7 @@ namespace {
 		root.layer = metadata.layer;
 		root.modal = metadata.modal;
 	}
-	// what a change of one of its properties makes again: its Gui's
+	// a property change updates its Gui
 	void changed( uf::Entity& self, const uf::property::Property& ) { ::given( self ); }
 	static uf::StaticInitialization panelProperties( []{ uf::property::bind<ext::PanelBehavior::Metadata>( ::changed ); } );
 }

@@ -20,12 +20,12 @@ namespace {
 	using Metadata = ext::AmbientSoundBehavior::Metadata;
 	using Loop = ext::AmbientSoundBehavior::Loop;
 	using Kind = uf::io::Kind;
-	constexpr float STEP = 0.1f; // (a fade's)
+	constexpr float STEP = 0.1f; // fade step, seconds
 
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
-	// how loud and how high what plays is now
+	// applies the current volume and pitch
 	void adjusted( uf::Object& self, Metadata& m ) { uf::sound::adjust( self, m.run.file, std::max( 0.0f, m.run.volume ) * m.run.gain, m.run.pitch ); }
-	// its sound, from the start (what played of it before stopped)
+	// its sound from the start, stopping what played before
 	void start( uf::Object& self, Metadata& m ) {
 		uf::sound::Resolved resolved;
 		if ( !m.run.file.empty() ) { uf::sound::stop( self, m.run.file ); m.run.file.clear(); }
@@ -39,7 +39,7 @@ namespace {
 		uf::sound::stop( self, m.run.file );
 		m.run.file.clear();
 	}
-	// its fade: from a share of its volume to another over a while, a step a tenth of a second (one sent before is dropped)
+	// a fade between two gains over a duration, a step each tenth of a second; steps of an earlier fade are dropped
 	void step( uf::Object& self, Metadata& m ) {
 		uf::io::Message message;
 		message.input = "Ramp";
@@ -63,7 +63,7 @@ namespace {
 		::adjusted( self, m );
 		if ( t < 1.0f ) { ::step( self, m ); return; }
 		m.run.fading = 0.0f;
-		if ( m.run.to <= 0.0f ) ::silence( self, m ); // (faded out: it stops)
+		if ( m.run.to <= 0.0f ) ::silence( self, m ); // faded out: stop
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& property ) {
@@ -81,12 +81,12 @@ bool ext::AmbientSoundBehavior::loops( uf::Object& self ) {
 	auto& m = this->getComponent<Metadata>();
 	if ( m.loop != Loop::AUTO ) return m.loop == Loop::YES;
 	uf::sound::Resolved resolved;
-	return !uf::sound::resolve( m.sound, &self, resolved ) || resolved.loop != 0; // (as its file says: Source's, a sound that is on or off)
+	return !uf::sound::resolve( m.sound, &self, resolved ) || resolved.loop != 0; // per its file; unresolved counts as looping, Source's on-off sound
 }
 void ext::AmbientSoundBehavior::play( uf::Object& self ) {
 	auto& m = this->getComponent<Metadata>();
 	if ( loops( self ) ) {
-		if ( m.run.on && !m.run.file.empty() && m.run.to > 0.0f ) return; // (it sounds already)
+		if ( m.run.on && !m.run.file.empty() && m.run.to > 0.0f ) return; // already sounding
 		m.run.on = true;
 	}
 	const bool fading = m.fade.x > 0.0f;
@@ -148,7 +148,7 @@ void ext::AmbientSoundBehavior::initialize( uf::Object& self ) {
 		in( "TurnOn", Kind::NONE, "as PlaySound", []( uf::Entity& e, const uf::io::Message& ) { play( e.as<uf::Object>() ); } );
 		in( "TurnOff", Kind::NONE, "as StopSound", []( uf::Entity& e, const uf::io::Message& ) { stop( e.as<uf::Object>() ); } );
 	}
-	// (it sounds once everything is made, its emitter too; as its record says where it had one)
+	// starts once the scene is spawned, its emitter too, unless its record restored it
 	uf::io::atStart( self, []( uf::Entity& e ) { auto& m = e.getComponent<Metadata>(); if ( m.run.on && !m.run.restored && m.run.file.empty() ) play( e.as<uf::Object>() ); } );
 }
 void ext::AmbientSoundBehavior::tick( uf::Object& self ) {}
@@ -172,7 +172,7 @@ const uf::property::Table& ext::AmbientSoundBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing while it is as it was made; else whether it sounds (played again as it is made again, not what of it had played), how loud and high
+// a record keeps nothing while unchanged; else on, replayed from the start on restore, volume and pitch
 void ext::AmbientSoundBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( run.on == run.began.on && run.volume == run.began.volume && run.pitch == run.began.pitch ) return;
 	writer.u8( 1 );
@@ -191,7 +191,7 @@ void ext::AmbientSoundBehavior::Metadata::unpack( uf::Object& self, uf::record::
 }
 
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h): what it says, and whether it sounds and what plays
+// bound by the Lua C API, native.h: its settings, whether it sounds, and what plays
 UF_LUA_NATIVE( ext::AmbientSoundBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::AmbientSoundBehavior::Metadata)
 namespace {

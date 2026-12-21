@@ -7,7 +7,7 @@ namespace impl {
 		uf::stl::vector<uint8_t> buffer;
 		bool loaded = false;
 		uf::stl::string family = "";
-		// file is the name before an @, what follows is how a model has the texture (see `loadMm`)
+		// the file is the name before an @; after it, the model's alpha and glow, see `loadMm`
 		const uf::stl::string fileName = name.substr( 0, name.find('@') );
 		uf::stl::string texName = fileName;
 
@@ -60,12 +60,12 @@ namespace impl {
 		}
 		return loaded;
 	}
-	void loadMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
+	void loadMaterials( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		uf::stl::vector<uint8_t> buffer;
 
-		auto& model = uf::graph::ownModel( graph );
+		auto& model = uf::graph::ownModel( import );
 		for ( const auto& matName : model.materials ) {
 			auto& image = resources.images[matName].data;
 			if ( !image.getPixels().empty() ) continue; // already loaded
@@ -109,10 +109,10 @@ namespace impl {
 				material.modeAlpha = pod::Material::AlphaMode::MASK;
 			}
 		*/
-			// a model's material named for its see-through and glow (`name@a0.39e1.00`, bin.cpp)
+			// a model material's alpha and glow from its name, `name@a0.39e1.00`: see bin.cpp
 			if ( const auto at = matName.rfind( "@a" ); at != uf::stl::string::npos ) {
 				const auto e = matName.find( 'e', at + 2 );
-				// (up to the `e`: strtof would read "0.39e1" as an exponent)
+				// cut at the `e`: strtof would read "0.39e1" as an exponent
 				const float alpha = std::strtof( matName.substr( at + 2, e == uf::stl::string::npos ? uf::stl::string::npos : e - at - 2 ).c_str(), nullptr );
 				const float glow = e != uf::stl::string::npos ? std::strtof( matName.c_str() + e + 1, nullptr ) : 0.0f;
 				if ( alpha < 1.0f ) {
@@ -140,12 +140,12 @@ namespace impl {
 		}
 	}
 
-	void processMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
+	void processMaterials( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 
 		uf::stl::unordered_set<uf::stl::string> updated;
 
-		const auto& model = *graph.model;
+		const auto& model = *import.model;
 		for ( auto nodeID = 0; nodeID < model.nodes.size(); ++nodeID ) {
 			const auto& node = model.nodes[nodeID];
 			if ( !(0 <= node.mesh && node.mesh < model.meshes.size()) ) continue;
@@ -160,12 +160,12 @@ namespace impl {
 			if ( alpha >= 1.0f && selfIllum <= 0.0f && !unlit ) continue;
 
 			// Check if this node is a light (for tinting emissives)
-			const auto& name = uf::graph::nameOf( graph, nodeID );
-			const uf::stl::vector<const uf::description::Description*> said{ &uf::graph::builderOf( graph, nodeID ).description() };
+			const auto& name = uf::graph::nameOf( import, nodeID );
+			const uf::stl::vector<const uf::description::Description*> layers{ &uf::graph::builderOf( import, nodeID ).description() };
 			pod::Vector3f lightColor = { 1, 1, 1 };
 			float lightPower = 0.0f;
-			const bool hasLight = uf::description::read( said, "light.power", lightPower );
-			uf::description::read( said, "light.color", lightColor );
+			const bool hasLight = uf::description::read( layers, "light.power", lightPower );
+			uf::description::read( layers, "light.color", lightColor );
 
 			// Iterate primitives for materials
 			auto& primitives = resources.primitives.map[model.primitives[node.mesh]];

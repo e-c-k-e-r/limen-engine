@@ -418,6 +418,16 @@ void uf::description::put( Values& values, const Path& path, const void* field, 
 	path.property->codec->pack( field, w );
 	::encode( list, values );
 }
+void uf::description::put( Values& values, const Value& value ) {
+	auto list = ::records( values );
+	list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == value.hash; } ), list.end() );
+	auto& record = list.emplace_back();
+	record.path = ::pathOf( value.hash );
+	record.hash = value.hash;
+	record.mask = value.mask;
+	record.payload.assign( value.data, value.data + value.size );
+	::encode( list, values );
+}
 bool uf::description::erase( Values& values, uint32_t hash ) {
 	auto list = ::records( values );
 	const size_t was = list.size();

@@ -13,11 +13,11 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		// a Gui: the panels its metadata's `panel` defines (uf::gui::make), drawn by the immediate Gui while it lives; what a definition's `on` names is called on it (`ent:panel(name)` in Lua)
+		// a Gui of the panels its `panel` defines, drawn by the immediate Gui while it lives; a definition's `on` names are called on it, `ent:panel(name)` in Lua
 		UF_BEHAVIOR_DEFINE_METADATA(
-			int layer = 0; // over the Guis of a lower one
-			bool modal = false; // takes Up, Down, Enter, Escape (and a pad's) while it is shown
-			ext::json::Value panel; // its panels' definition: built into them as it starts, then let go (its panels are what it is)
+			int layer = 0; // drawn over lower layers
+			bool modal = false; // takes Up, Down, Enter, Escape and the pad's while shown
+			ext::json::Value panel; // definition, built on start then released: the panels are the truth
 
 			static const uf::property::Table& properties();
 		);

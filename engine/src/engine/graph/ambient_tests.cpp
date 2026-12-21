@@ -1,4 +1,4 @@
-// The ambient light an object is given (`test Ambient`)
+// an object's ambient light: `test Ambient`
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/description/description.h>
 #include <uf/utils/tests/tests.h>
@@ -17,9 +17,9 @@ namespace {
 	}
 }
 TEST(Ambient_AnObjectTakesSixColoursFromItsNodesDescription, {
-	ext::json::Value said;
-	for ( size_t i = 0; i < 6; ++i ) for ( size_t j = 0; j < 3; ++j ) said["ambient"][i][j] = 0.1f * (float) ( i + 1 ) + 0.01f * (float) j;
-	const auto drawn = ::drawnAs( said );
+	ext::json::Value keys;
+	for ( size_t i = 0; i < 6; ++i ) for ( size_t j = 0; j < 3; ++j ) keys["ambient"][i][j] = 0.1f * (float) ( i + 1 ) + 0.01f * (float) j;
+	const auto drawn = ::drawnAs( keys );
 	EXPECT_EQ( drawn.ambient.size(), (size_t) 6 );
 	if ( drawn.ambient.size() != 6 ) return;
 	pod::Instance::Object object;
@@ -34,7 +34,7 @@ TEST(Ambient_WhatIsNotSixColoursIsNoAmbient, {
 	EXPECT_TRUE( ::drawnAs( ext::json::Value() ).ambient.empty() );
 	ext::json::Value few;
 	for ( size_t i = 0; i < 5; ++i ) for ( size_t j = 0; j < 3; ++j ) few["ambient"][i][j] = 1.0f;
-	EXPECT_EQ( ::drawnAs( few ).ambient.size(), (size_t) 5 ); // (what is made of it: none, uf::graph::process)
+	EXPECT_EQ( ::drawnAs( few ).ambient.size(), (size_t) 5 ); // uf::graph::process gives it no ambient
 })
 
 namespace {
@@ -194,7 +194,7 @@ TEST(Ambient_ABakedFloorAndCeilingLightTheSidesOfTheProbeThatFaceThem, {
 
 #endif
 
-// an object's cube reads back as it was set, whichever way the platform keeps it (RGBE on the Dreamcast: to a 255th of its brightest channel)
+// an object's cube reads back as set; the Dreamcast keeps RGBE, good to a 255th of the brightest channel
 TEST(Ambient_ACubeReadsBackAsItWasSet, {
 	pod::Instance::Object object;
 	pod::Vector3f cube[6];
@@ -215,12 +215,10 @@ TEST(Ambient_ACubeReadsBackAsItWasSet, {
 	EXPECT_EQ( uf::quant::encodeRGBE( { 0, 0, 0 } ), 0u );
 })
 
-// a graph's probes are beside it; an export's (a pack's or a folder's graph.*) beside the export, where its source's bake left them, not in it
+// a graph's probes are beside it; a pack's or folder's graph.* uses its source's, beside the export, not in it
 TEST(Ambient_ProbesOfAnExportAreItsSources, {
-	uf::graph::Model model;
 	for ( const auto& [ name, probes ] : { std::pair<const char*, const char*>{ "scene://zz/room.geom", "scene://zz/room.probes" }, { "scene://zz/room.pack/graph.json", "scene://zz/room.probes" },
 		{ "scene://zz/room/graph.json", "scene://zz/room.probes" }, { "scene://zz/world.shapes", "scene://zz/world.probes" } } ) {
-		model.uri = name;
-		EXPECT_EQ( uf::graph::probesOf( model ), uf::stl::string( probes ) );
+		EXPECT_EQ( uf::graph::probesOf( name ), uf::stl::string( probes ) );
 	}
 })

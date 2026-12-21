@@ -26,6 +26,7 @@
 #endif
 #include <uf/engine/description/description.h>
 #include <uf/utils/singletons/pre_main.h>
+#include "../ext/light/behavior.h"
 
 const uf::property::Table& uf::gi::Cache::properties() {
 	using Self = uf::gi::Cache;
@@ -36,7 +37,7 @@ const uf::property::Table& uf::gi::Cache::properties() {
 }
 
 namespace {
-	// (path only: read from the graph's layers)
+	// path only: read from the graph's layers
 	static uf::StaticInitialization giCache( []{ uf::property::bind( { &uf::gi::Cache::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 
 
@@ -44,7 +45,7 @@ namespace {
 	// the box about the eye that is voxelized is set by `engine.scenes.gi.reach`
 	struct Clip { bool on = false; pod::Vector3f lo = {}, hi = {}; };
 	float reachOf() { return std::max( uf::scene::settings.gi.reach, 0.0f ); }
-	// the box that is made for a cell of the eye: the whole of the cell, and the reach about it
+	// the box for a cell of the eye: the whole cell plus the reach about it
 	Clip clipFor( const pod::Vector3i& cell, float reach ) {
 		const float step = reach * 0.5f;
 		Clip clip; clip.on = true;
@@ -112,11 +113,12 @@ size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) 
 	if ( reach > 0.0f && !world.centered ) return 0; // the eye is not known yet: see `follow`
 	const Clip clip = reach > 0.0f ? clipFor( world.center, reach ) : Clip{};
 
-	// masks are kept under its model's name, or its seed when the world is made
+	// masks are cached under the file's name, or the seed of a generated world
 	const auto& graphModel = uf::graph::modelOf( root );
 	uf::gi::Cache cache;
 	uf::description::load( uf::graph::layersOf( root ), uf::gi::Cache::properties(), &cache );
-	const uf::stl::string cacheName = !cache.name.empty() ? graphModel.uri + "#" + cache.name : graphModel.uri;
+	const auto file = uf::graph::fileOf( root );
+	const uf::stl::string cacheName = !cache.name.empty() ? file + "#" + cache.name : file;
 	size_t rebuilt = 0;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
@@ -153,24 +155,24 @@ size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) 
 			auto it = world.slices.find( key );
 			if ( it != world.slices.end() && it->second.signature == signature ) continue;
 
-			auto& made = world.slices[key];
-			if ( made.building != signature ) {
-				made.grid = BrickGrid( voxelSize, band );
-				made.grid.owner = [slice]( const pod::Vector3f& ) { return (uint32_t) slice; };
-				made.triangles = 0;
-				made.signature = 0;
-				made.building = signature; made.drawAt = 0; made.triangleAt = 0;
+			auto& target = world.slices[key];
+			if ( target.building != signature ) {
+				target.grid = BrickGrid( voxelSize, band );
+				target.grid.owner = [slice]( const pod::Vector3f& ) { return (uint32_t) slice; };
+				target.triangles = 0;
+				target.signature = 0;
+				target.building = signature; target.drawAt = 0; target.triangleAt = 0;
 			}
-			while ( made.drawAt < ids.size() ) {
-				const uint32_t id = ids[made.drawAt];
+			while ( target.drawAt < ids.size() ) {
+				const uint32_t id = ids[target.drawAt];
 				bool done = true;
-				made.triangles += addDraw( made.grid, mesh.buffer_views[id], model, primitives && id < primitives->size() && 0 <= (*primitives)[id].instance.materialID ? (uint32_t) (*primitives)[id].instance.materialID : 0, primitives && id < primitives->size() ? (*primitives)[id].instance.lightmapID : -1, clip, made.triangleAt, budgetMs > 0.0 ? &deadline : NULL, done );
+				target.triangles += addDraw( target.grid, mesh.buffer_views[id], model, primitives && id < primitives->size() && 0 <= (*primitives)[id].instance.materialID ? (uint32_t) (*primitives)[id].instance.materialID : 0, primitives && id < primitives->size() ? (*primitives)[id].instance.lightmapID : -1, clip, target.triangleAt, budgetMs > 0.0 ? &deadline : NULL, done );
 				if ( !done ) break;
-				made.triangleAt = 0; ++made.drawAt;
+				target.triangleAt = 0; ++target.drawAt;
 			}
 			++rebuilt;
-			if ( made.drawAt < ids.size() ) { world.more = true; break; }
-			made.signature = signature;
+			if ( target.drawAt < ids.size() ) { world.more = true; break; }
+			target.signature = signature;
 			if ( budgetMs > 0.0 && std::chrono::steady_clock::now() > deadline ) { world.more = true; break; }
 		}
 		uf::stl::vector<uf::stl::string> gone;
@@ -197,7 +199,7 @@ size_t uf::gi::follow( uf::Object& root, const pod::Vector3f& eye, double budget
 		std::lock_guard<std::mutex> lock( world.mutex );
 		const float step = reach * 0.5f;
 		const pod::Vector3i cell = { int32_t( std::floor( eye.x / step ) ), int32_t( std::floor( eye.y / step ) ), int32_t( std::floor( eye.z / step ) ) };
-		if ( world.centered && cell.x == world.center.x && cell.y == world.center.y && cell.z == world.center.z && !world.more ) return 0; // the same cell, and all of it made
+		if ( world.centered && cell.x == world.center.x && cell.y == world.center.y && cell.z == world.center.z && !world.more ) return 0; // the same cell, fully built
 		world.center = cell; world.centered = true;
 	}
 	const auto started = std::chrono::steady_clock::now();
@@ -259,7 +261,7 @@ uint32_t uf::gi::screenFactor() {
 }
 bool uf::gi::screenOn() {
 	if ( !uf::renderer::caps().gi ) return false;
-	// the pass makes it, the shading shader no longer carries a gather (msaa still does)
+	// the pass replaces the shading shader's gather, which msaa still uses
 	return uf::renderer::settings::msaa <= 1 && uf::scene::settings.gi.enabled;
 }
 
@@ -271,10 +273,11 @@ namespace {
 }
 
 namespace {
-	std::atomic<uint32_t> keptEpoch{ 0 };
-	std::atomic<size_t> keptUntil{ 0 };
-	constexpr size_t KEPT_FRAMES = 600;
-	// what a brick is for the masks: where it is and how far its voxels are from a surface
+	// the epoch of masks read from the cache, waited for until a frame
+	std::atomic<uint32_t> cachedEpoch{ 0 };
+	std::atomic<size_t> cachedUntil{ 0 };
+	constexpr size_t CACHE_WAIT_FRAMES = 600;
+	// a brick's mask key: its cell and its voxels' surface distances
 	uint64_t brickKeyOf( const uf::gi::Brick& brick ) {
 		uint64_t hash = uf::algo::fnv1a_bytes<uint64_t>( &brick.cell, sizeof(brick.cell) );
 		int16_t distances[uf::gi::BRICK_VOXELS];
@@ -282,7 +285,7 @@ namespace {
 		hash = uf::algo::fnv1a_bytes<uint64_t>( distances, sizeof(distances), hash );
 		return hash ? hash : 1ull;
 	}
-	// masks kept per graph: each brick's key and its block (epoch word, mask words per voxel)
+	// cached masks per graph: each brick's key and block, an epoch word then mask words per voxel
 	struct MaskFile { uint32_t words = 0, epoch = 0; uf::stl::vector<uint64_t> keys; uf::stl::vector<uint32_t> blocks; };
 	struct MaskHeader { uint32_t magic, version, words, epoch, bricks, pad; };
 	constexpr uint32_t MASK_MAGIC = 0x4B53414D;
@@ -331,15 +334,15 @@ void uf::gi::maskTick( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 	uf::stl::vector<uint32_t> masks( lightMaskBytes( grid.pass.bricks, grid.lightWords ) / sizeof(uint32_t), 0u );
 	if ( !uf::renderer::downloadArray( scene, uf::renderer::SceneArray::GI_LIGHT_MASK, masks.data(), masks.size() * sizeof(uint32_t) ) ) { grid.maskState = 0; return; }
 	const uint32_t words = grid.lightWords;
-	size_t made = 0;
-	for ( size_t base = GI_LIGHT_MASK_HEADER; base < masks.size(); base += words + 1 ) made += masks[base] == epoch;
-	if ( made < grid.pass.surface ) {
-		if ( ++grid.maskTries >= 3 ) grid.maskState = 0; // it does not get made: not kept
+	size_t ready = 0;
+	for ( size_t base = GI_LIGHT_MASK_HEADER; base < masks.size(); base += words + 1 ) ready += masks[base] == epoch;
+	if ( ready < grid.pass.surface ) {
+		if ( ++grid.maskTries >= 3 ) grid.maskState = 0; // never completes: not cached
 		return;
 	}
 	writeMasks( grid.world->name, words, epoch, grid.brickKeys, masks );
 	grid.maskState = 2;
-	UF_MSG_INFO( "GI static: the masks of the lights were saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", made, grid.pass.surface, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
+	UF_MSG_INFO( "GI static: the masks of the lights were saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", ready, grid.pass.surface, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
 #endif
 }
 
@@ -347,7 +350,7 @@ bool uf::gi::upload( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 	if ( !uf::renderer::caps().gi ) return false;
 	if ( !grid.dirty || !grid.world ) return false;
 	grid.dirty = false;
-	// what the shaders read is the slices merged (one grid: a brick two share is one)
+	// the shaders read the slices merged into one grid, a shared brick once
 	const auto started = std::chrono::steady_clock::now();
 	{
 		std::lock_guard<std::mutex> lock( grid.world->mutex );
@@ -380,14 +383,14 @@ bool uf::gi::upload( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 		return false;
 	}
 
-	// coarser lattice levels (cells of 2, 4, 8, 16 bricks), each a radiance level for cones too wide for the bricks
+	// coarser lattice levels of 2, 4, 8, 16 bricks a cell, radiance for cones too wide for the bricks
 	uint32_t latticeOffset[GI_LATTICE_LEVELS] = {}; uint32_t latticeCells[GI_LATTICE_LEVELS] = {}; uint64_t latticeEntries = 0;
 	for ( uint32_t k = 0; k < GI_LATTICE_LEVELS; ++k ) {
 		const uint64_t n = uint64_t( ( dims.x + ( 1u << ( k + 1 ) ) - 1 ) >> ( k + 1 ) ) * uint64_t( ( dims.y + ( 1u << ( k + 1 ) ) - 1 ) >> ( k + 1 ) ) * uint64_t( ( dims.z + ( 1u << ( k + 1 ) ) - 1 ) >> ( k + 1 ) );
 		latticeOffset[k] = uint32_t( latticeEntries ); latticeCells[k] = uint32_t( n ); latticeEntries += n;
 	}
 
-	// voxels at the surface bounce light, a radiance is made for them every frame
+	// voxels at the surface bounce light, their radiance is updated every frame
 	const int16_t surfaceLimit = int16_t( std::lround( 0.75f * merged.voxelSize() / merged.bandSize() * 32766.0f ) );
 	uf::stl::vector<uint32_t> surface;
 	uf::stl::vector<Voxel> voxels( bricks.size() * BRICK_VOXELS );
@@ -436,32 +439,32 @@ bool uf::gi::upload( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_SURFACE, (const void*) surface.data(), surface.size() * sizeof(uint32_t) ) || rebuild;
 	{
 		uint32_t words = lightMasksOn() ? lightWordsAsked.load( std::memory_order_relaxed ) : 0u;
-		MaskFile kept;
+		MaskFile cached;
 		grid.maskState = 0; grid.maskTries = 0; grid.maskTicks = 0; grid.brickKeys.clear();
 		if ( words && reach() <= 0.0f && !grid.world->name.empty() ) {
 			grid.brickKeys.resize( bricks.size() );
 			for ( size_t b = 0; b < bricks.size(); ++b ) grid.brickKeys[b] = brickKeyOf( bricks[b] );
-			if ( readMasks( grid.world->name, kept ) ) words = std::max( words, kept.words );
-			grid.maskState = 1; // to be saved when they are made
+			if ( readMasks( grid.world->name, cached ) ) words = std::max( words, cached.words );
+			grid.maskState = 1; // saved once built
 		}
 		while ( words > 1 && lightMaskBytes( bricks.size(), words ) > limit ) words >>= 1;
 		if ( words == 1 && lightMaskBytes( bricks.size(), words ) > limit ) words = 0;
 		grid.lightWords = words;
 		uf::stl::vector<uint32_t> masks( words ? lightMaskBytes( bricks.size(), words ) / sizeof(uint32_t) : 4, 0u );
-		if ( words && kept.words == words ) {
+		if ( words && cached.words == words ) {
 			uf::stl::unordered_map<uint64_t, uint32_t> where;
-			for ( size_t i = 0; i < kept.keys.size(); ++i ) where.emplace( kept.keys[i], uint32_t( i ) );
+			for ( size_t i = 0; i < cached.keys.size(); ++i ) where.emplace( cached.keys[i], uint32_t( i ) );
 			const size_t block = size_t( BRICK_VOXELS ) * ( words + 1 );
 			size_t found = 0;
 			for ( size_t b = 0; b < bricks.size(); ++b ) {
 				auto it = where.find( grid.brickKeys[b] );
 				if ( it == where.end() ) continue;
-				std::memcpy( &masks[GI_LIGHT_MASK_HEADER + b * block], &kept.blocks[size_t( it->second ) * block], block * sizeof(uint32_t) ); ++found;
+				std::memcpy( &masks[GI_LIGHT_MASK_HEADER + b * block], &cached.blocks[size_t( it->second ) * block], block * sizeof(uint32_t) ); ++found;
 			}
 			if ( found == bricks.size() ) grid.maskState = 2; // all of them: nothing to save
-			// masks are for the epoch they were made for, wait for the scene's lights
-			if ( found ) { keptEpoch.store( kept.epoch, std::memory_order_relaxed ); keptUntil.store( uf::time::frame + KEPT_FRAMES, std::memory_order_relaxed ); }
-			UF_MSG_INFO( "GI static: {} of {} bricks have their masks of the lights from the cache (made for the lights' epoch {:08X})", found, bricks.size(), kept.epoch );
+			// masks hold the epoch they were built for, wait for the scene's lights
+			if ( found ) { cachedEpoch.store( cached.epoch, std::memory_order_relaxed ); cachedUntil.store( uf::time::frame + CACHE_WAIT_FRAMES, std::memory_order_relaxed ); }
+			UF_MSG_INFO( "GI static: {} of {} bricks have their masks of the lights from the cache (made for the lights' epoch {:08X})", found, bricks.size(), cached.epoch );
 		}
 		masks[0] = words;
 		rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_LIGHT_MASK, (const void*) masks.data(), masks.size() * sizeof(uint32_t) ) || rebuild;
@@ -522,10 +525,10 @@ uint32_t uf::gi::lightEpoch( const pod::Light* lights, size_t count ) {
 	for ( size_t i = 0; i < count; ++i ) {
 		const pod::Light& light = lights[i];
 		// a moving light is a candidate for every voxel, end of the buffer is none
-		// a sun is where its static shadow is (the way it turns), not its frustum which follows the eye
-		if ( light.type <= 0 ) continue;
+		// a sun is placed by its static shadow's direction, not its frustum which follows the eye
+		if ( light.type <= ext::LightBehavior::NONE ) continue;
 		feed( &i, sizeof(i) ); feed( &light.type, sizeof(light.type) ); feed( &light.direction, sizeof(light.direction) );
-		if ( light.type == 4 ) continue;
+		if ( light.type == ext::LightBehavior::DIRECTIONAL ) continue;
 		feed( &light.position, sizeof(light.position) ); feed( &light.range, sizeof(light.range) ); feed( &light.cosOuter, sizeof(light.cosOuter) );
 	}
 	hash ^= hash >> 33; hash *= 0xFF51AFD7ED558CCDull; hash ^= hash >> 33;
@@ -548,10 +551,10 @@ uint32_t uf::gi::currentLightEpoch() {
 	static size_t guardFrame = size_t( -1 );
 	static uint32_t guarded = 0;
 	if ( guardFrame != uf::time::frame ) { guardFrame = uf::time::frame; guarded = guard.update( lightEpochNow.load( std::memory_order_relaxed ) ); }
-	// kept masks are waited for (a few seconds) instead of overwritten
-	const uint32_t kept = keptEpoch.load( std::memory_order_relaxed );
-	if ( kept ) {
-		if ( guarded == kept || uf::time::frame >= keptUntil.load( std::memory_order_relaxed ) ) keptEpoch.store( 0, std::memory_order_relaxed );
+	// cached masks are waited for a few seconds instead of overwritten
+	const uint32_t cached = cachedEpoch.load( std::memory_order_relaxed );
+	if ( cached ) {
+		if ( guarded == cached || uf::time::frame >= cachedUntil.load( std::memory_order_relaxed ) ) cachedEpoch.store( 0, std::memory_order_relaxed );
 		else return 0;
 	}
 	return guarded;
@@ -718,8 +721,8 @@ uint32_t uf::gi::gatherProxies( pod::Vector4f* center, pod::Vector4f* extent, po
 		}
 		p.albedo = { 0.5f, 0.5f, 0.5f, 1.0f };
 		if ( body->object && body->object->hasComponent<uf::ObjectBehavior::Metadata>() ) {
-			const auto& said = body->object->getComponent<uf::ObjectBehavior::Metadata>().gi.albedo; // (each not said: grey)
-			for ( size_t i = 0; i < 3; ++i ) if ( !uf::property::isUnset( said[i] ) ) p.albedo[i] = said[i];
+			const auto& declared = body->object->getComponent<uf::ObjectBehavior::Metadata>().gi.albedo; // unset channels stay grey
+			for ( size_t i = 0; i < 3; ++i ) if ( !uf::property::isUnset( declared[i] ) ) p.albedo[i] = declared[i];
 		}
 		const pod::Vector3f d = { p.center.x - eye.x, p.center.y - eye.y, p.center.z - eye.z };
 		p.distance = d.x * d.x + d.y * d.y + d.z * d.z;

@@ -85,7 +85,7 @@ namespace impl {
 			size_t len = entry->size - prefixSkip;
 			const char* data = reader.read< char >(len);
 
-			// four names of 32 bytes each, any of them empty, then a word: its donors' are not taken
+			// four 32-byte names, any empty, then a "don't inherit" word
 			if ( data ) {
 				constexpr size_t SLOT = 32;
 				auto& scripts = map[entry->objectId];
@@ -131,7 +131,7 @@ namespace impl {
 		}
 	}
 
-	// LD$MetaProp: its data's size (4), then each link's id and priority
+	// LD$MetaProp: the data size, 4, then each link's id and priority
 	void parseMetaPropPriorities( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
 		const auto* size = reader.read<uint32_t>();
@@ -156,7 +156,7 @@ namespace impl {
 		}
 	}
 
-	void parseObjVec( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	void parseObjVec( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* header = reader.read<DarkDBObjVec_Header>();
@@ -182,7 +182,7 @@ namespace impl {
 		}
 	}
 
-	void parseTextures( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	void parseTextures( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 	//	uf::stl::reader reader(ctx.buffer, item.start(), item.len()); // should be item.length?
 		uf::stl::reader reader(ctx.buffer, item.start(), item.length); // should be item.length?
 
@@ -199,8 +199,8 @@ namespace impl {
 			}
 		}
 
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-		auto& model = uf::graph::ownModel( graph );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		auto& model = uf::graph::ownModel( import );
 		ctx.textureToMaterialId.resize( header->txt_count, -1 );
 
 		uf::stl::vector<DarkDBTXLIST_texture> texs;
@@ -331,7 +331,7 @@ namespace impl {
 				impl::parseMetaPropPriorities( ctx, item );
 			}
 		}
-		// what each object takes from (its schemas' too)
+		// each object's donors, schemas' too
 		impl::bindDonors( ctx );
 
 		// parse schsamp
@@ -375,7 +375,7 @@ namespace impl {
 			auto it = ctx.metaPropPriority.find( link.id );
 			list.emplace_back( impl::DarkDonor{ link.destId, it != ctx.metaPropPriority.end() ? it->second : 0 } );
 		}
-		// (its archetype is 0: last)
+		// the archetype's priority is 0, so it sorts last
 		for ( auto& [ id, list ] : ctx.donorMap ) std::stable_sort( list.begin(), list.end(), []( const impl::DarkDonor& a, const impl::DarkDonor& b ) { return a.priority > b.priority; } );
 	}
 
@@ -423,13 +423,13 @@ uf::stl::unordered_map<uf::stl::string, uf::stl::string> impl::parseStrings( con
 	}
 	return strings;
 }
-uf::stl::string impl::useMessage( const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& messages, const uf::stl::string& said ) {
-	const auto colon = said.find( ':' );
-	const auto name = uf::string::lowercase( uf::string::trim( said.substr( 0, colon ) ) );
+uf::stl::string impl::useMessage( const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& messages, const uf::stl::string& useMsg ) {
+	const auto colon = useMsg.find( ':' );
+	const auto name = uf::string::lowercase( uf::string::trim( useMsg.substr( 0, colon ) ) );
 	if ( auto it = messages.find( name ); it != messages.end() ) return it->second;
 	if ( colon == uf::stl::string::npos ) return "";
-	const auto first = said.find( '"', colon ), last = said.rfind( '"' );
-	return first != uf::stl::string::npos && last > first ? said.substr( first + 1, last - first - 1 ) : "";
+	const auto first = useMsg.find( '"', colon ), last = useMsg.rfind( '"' );
+	return first != uf::stl::string::npos && last > first ? useMsg.substr( first + 1, last - first - 1 ) : "";
 }
 
 int32_t impl::DarkContext::archetypeOf( int32_t objId ) const {
@@ -454,7 +454,7 @@ uf::stl::vector<uf::stl::string> impl::DarkContext::scriptsOf( int32_t objId ) c
 			for ( const auto& name : it->second.names ) if ( seen.insert( uf::string::lowercase( name ) ).second ) scripts.emplace_back( name );
 			if ( !it->second.inherit ) return;
 		}
-		if ( depth >= 64 ) return; // (a loop)
+		if ( depth >= 64 ) return; // a donor loop
 		for ( const auto& donor : donors( id ) ) gather( gather, donor.id, depth + 1 );
 	};
 	gather( gather, objId, 0 );
@@ -463,8 +463,8 @@ uf::stl::vector<uf::stl::string> impl::DarkContext::scriptsOf( int32_t objId ) c
 
 namespace {
 	std::mutex darkGameMutex;
-	std::weak_ptr<impl::DarkGame> darkGameKept;
-	// a mission's: its game, and its texture families (read alone as `mission.mis#texture/<name>`)
+	std::weak_ptr<impl::DarkGame> sharedDarkGame;
+	// a mission's game and texture families, for standalone `mission.mis#texture/<name>` reads
 	struct DarkMission {
 		std::shared_ptr<impl::DarkGame> game;
 		uf::stl::vector<uf::stl::string> families;
@@ -474,10 +474,10 @@ namespace {
 }
 std::shared_ptr<impl::DarkGame> impl::darkGame() {
 	std::lock_guard<std::mutex> lock( ::darkGameMutex );
-	if ( auto shared = ::darkGameKept.lock() ) return shared;
+	if ( auto shared = ::sharedDarkGame.lock() ) return shared;
 	auto game = std::make_shared<impl::DarkGame>();
-	// (a mount's handle is copied into the game's; the one returned is let go without unmounting)
-	const auto keep = []( uf::vfs::Mount& into, uf::vfs::Mount made ) { into = made; made.temp = false; };
+	// the game holds the mount; the returned handle is released without unmounting
+	const auto keep = []( uf::vfs::Mount& into, uf::vfs::Mount mounted ) { into = mounted; mounted.temp = false; };
 	keep( game->fam, uf::vfs::mount(ext::zlib::createZipMount("FAM://", "game://Data/res/FAM.CRF", 1000), true) );
 	keep( game->msh, uf::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/MESH.CRF", 1000), true) );
 	keep( game->bmp, uf::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/BITMAP.CRF", 1000), true) );
@@ -550,10 +550,10 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 			}
 		}
 	}
-	::darkGameKept = game;
+	::sharedDarkGame = game;
 	return game;
 }
-void ext::lgs::loadMis( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
+void ext::lgs::loadMis( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
 	impl::DarkContext ctx;
 	auto& buffer = ctx.buffer;
 	if ( !uf::io::readAsBuffer( buffer, filename ) ) {
@@ -575,9 +575,9 @@ void ext::lgs::loadMis( uf::graph::ImportContext& graph, const uf::stl::string& 
 		UF_MSG_ERROR("Inventory offset is past EOF: {}", filename);
 		return;
 	}
-	uf::graph::preprocess( graph, filename );
+	uf::graph::preprocess( import, filename );
 
-	// the game's archives and the names in them: mounted with the first mission, kept while a graph of one is (the sounds' stay mounted)
+	// the game's archives and file index: mounted with the first mission, held while a mission model is; sounds stay mounted
 	auto game = impl::darkGame();
 	ctx.fileDatabase = game->fileDatabase;
 	ctx.useMessages = game->useMessages;
@@ -587,51 +587,52 @@ void ext::lgs::loadMis( uf::graph::ImportContext& graph, const uf::stl::string& 
 	impl::readInventory( ctx, *header );
 	// mission parsing
 	if ( ctx.inventory.count("TXLIST") > 0 ) {
-		impl::parseTextures( graph, ctx, ctx.inventory["TXLIST"] );
-		impl::loadMaterials( graph, ctx );
+		impl::parseTextures( import, ctx, ctx.inventory["TXLIST"] );
+		impl::loadMaterials( import, ctx );
 	}
 	if ( ctx.inventory.count("WRRGB") > 0 ) {
-		impl::parseWorld( graph, ctx, ctx.inventory["WRRGB"] );
+		impl::parseWorld( import, ctx, ctx.inventory["WRRGB"] );
 	}
-	if ( ctx.inventory.count("ROOM_EAX") > 0 ) { // (before the rooms: each is given its own)
+	if ( ctx.inventory.count("ROOM_EAX") > 0 ) { // before the rooms, which each take theirs
 		impl::parseRoomEAX( ctx, ctx.inventory["ROOM_EAX"] );
 	}
 	if ( ctx.inventory.count("ROOM_DB") > 0 ) {
 		impl::parseRooms( ctx, ctx.inventory["ROOM_DB"] );
 	}
 	if ( ctx.inventory.count("ObjVec") > 0 ) {
-		impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
-		impl::processRooms( graph, ctx );
-		impl::loadObjects( graph, ctx );
-		impl::loadMaterials( graph, ctx );
+		impl::parseObjVec( import, ctx, ctx.inventory["ObjVec"] );
+		impl::processRooms( import, ctx );
+		impl::loadObjects( import, ctx );
+		impl::loadMaterials( import, ctx );
 	}
-	impl::processLinks( graph, ctx );
-	// its objects as engine classes (a door's Mover, a Button)
-	const auto& nodes = graph.model->nodes;
-	for ( size_t index = 0; index < nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( graph, nodes[index], object->second );
-	impl::processSongs( graph, ctx );
-	impl::processSchema( graph, ctx );
-	impl::processMaterials( graph, ctx );
+	impl::processLinks( import, ctx );
+	// objects as engine classes: Mover, Button...
+	const auto& nodes = import.model->nodes;
+	for ( size_t index = 0; index < nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( import, nodes[index], object->second );
+	impl::processSongs( import, ctx );
+	impl::processSchema( import, ctx );
+	impl::processMaterials( import, ctx );
 
-	// kept while a graph of the mission is: the game's archives, and the mission's families (its textures read alone again)
+	// held by the model: the game's archives, and the families standalone texture reads need
 	{
 		auto mission = std::make_shared<::DarkMission>( ::DarkMission{ game, ctx.families } );
-		uf::graph::ownModel( graph ).source = mission;
+		uf::graph::ownModel( import ).source = mission;
 		std::lock_guard<std::mutex> lock( ::missionsMutex );
 		::missions[filename] = mission;
 	}
 
 	// disable postprocessing flags
-	if ( filename.starts_with("game://") && graph.exporter.path.empty() ) graph.exporter.enabled = false; // disable exporting if loaded from a game's archives (unless to an `exporter.path`)
-	graph.importer.unwrap = uf::graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
-	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false ); // disable lightmap baking (we already have those)
-	graph.importer.parented = false; // disable parenting node transforms
+	if ( filename.starts_with("game://") && import.exporter.path.empty() ) import.exporter.enabled = false; // no export from the game's archives without an `exporter.path`
+	import.importer.unwrap = uf::graph::Importer::NONE; // the mission has its lightmap uvs
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ); // and its lightmaps
+	import.importer.parented = false; // disable parenting node transforms
 
-	uf::graph::postprocess(graph);
+	uf::graph::postprocess(import);
 }
 // read as a graph by uf::graph::load and the asset system
 static uf::StaticInitialization misGraphReader( []{ uf::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
-// a loaded mission's texture alone (uf::asset::load<uf::Image>): `mission.mis#texture/<name>`, as its materials have it (registered after the reader: a mission is a graph when not asked as an image)
+// one texture of a loaded mission: `mission.mis#texture/<name>`, named as its materials are
+// registered after the graph reader, so a mission without a selector is still a graph
 static uf::StaticInitialization misTextureLoader( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "mis" }, []( uf::Image& image, uf::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "texture/" ) ) return false;
@@ -640,7 +641,7 @@ static uf::StaticInitialization misTextureLoader( []{
 			std::lock_guard<std::mutex> lock( ::missionsMutex );
 			if ( auto it = ::missions.find( payload.filename ); it != ::missions.end() ) mission = it->second.lock();
 		}
-		if ( !mission || !mission->game ) return false; // (not loaded: its game's archives are not mounted)
+		if ( !mission || !mission->game ) return false; // not loaded: the game's archives are not mounted
 		std::lock_guard<std::mutex> lock( mission->game->mutex );
 		return impl::readTexture( mission->game->fileDatabase, mission->families, mission->game->palettes, payload.selector.substr( 8 ), image );
 	} );

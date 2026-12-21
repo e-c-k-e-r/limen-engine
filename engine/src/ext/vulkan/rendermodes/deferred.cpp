@@ -555,7 +555,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			shader.aliasAttachment("depth_resolved", this, VK_IMAGE_LAYOUT_GENERAL, VK_FILTER_NEAREST, "samplerDepth");
 			shader.aliasAttachment("scratch", this, VK_IMAGE_LAYOUT_GENERAL, VK_FILTER_NEAREST, "imageBright");
 
-			// focus distance: a float made by the pass before the downsample, read by the downsample and upsample
+			// focus distance: a float written by the pass before the downsample, read by the downsample and upsample
 			{
 				const float zeros[4] = {};
 				this->postprocesses.dof.focus.initialize( (const void*) zeros, sizeof(zeros), ext::vulkan::enums::Buffer::STORAGE );
@@ -994,7 +994,7 @@ void ext::vulkan::DeferredRenderMode::tick() {
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
 	auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
 
-	// grid light is made for one pixel in four, 16 bytes each; a larger frame is a new buffer and rebinds
+	// grid light is computed for one pixel in four, 16 bytes each; a larger frame is a new buffer and rebinds
 	if ( uf::gi::screenOn() && this->gi.screen.buffer ) {
 		if ( this->gi.screen.update( nullptr, VkDeviceSize( ( width + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * VkDeviceSize( ( height + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * 16 ) ) rebuild = true;
 	}
@@ -1035,12 +1035,12 @@ void ext::vulkan::DeferredRenderMode::tick() {
 		forwardRenderTarget.initialize( *forwardRenderTarget.device );
 	}
 
-	// a bake's shading (display/deferred/comp/bake*.comp, common/bake.slangh): a pipeline of the shading's header, made when a bake first has texels to shade
-	// (with rays where the device traces them); its images and band are the bake's set
+	// bake shading, display/deferred/comp/bake*.comp and common/bake.slangh: created when a bake first has texels to shade,
+	// with rays where the device traces; its images and band are the bake's set
 	if ( settings::pipelines::deferred && blitter.initialized && !blitter.material.hasShader( "compute", "bake" ) ) {
 		const auto baking = ext::vulkan::bakeShading( this->scene );
 		if ( baking.width ) {
-			// (no rays: the static field, when the renderer has it made)
+			// without rays: the static field, once the renderer has built it
 			const bool field = !baking.traces && giReady && uf::scene::settings.gi.enabled;
 			const uf::stl::string filename = uf::io::root + "/shaders/display/deferred/comp/" + ( baking.traces ? "bake.rt.comp.spv" : field ? "bake.gi.comp.spv" : "bake.comp.spv" );
 			blitter.material.attachShader( uf::io::resolveURI( filename ), ext::vulkan::enums::Shader::COMPUTE, "bake" );
@@ -1188,7 +1188,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 	uf::stl::vector<RenderMode*> layers = ext::vulkan::getRenderModes(uf::stl::vector<uf::stl::string>{"RenderTarget", "Compute"}, false);
 	
 	auto& scene = uf::scene::getCurrentScene();
-	const auto& grid = uf::graph::ofCurrentScene<uf::gi::SceneGrid>(); // (read on the recording threads: made with the scene, the lookup makes none)
+	const auto& grid = uf::graph::ofCurrentScene<uf::gi::SceneGrid>(); // read on recording threads: created with the scene, so the lookup never adds one
 
 	auto& commands = getCommands();
 
@@ -1508,7 +1508,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 					vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &pathsDone, 0, nullptr, 0, nullptr );
 				}
 
-				// a bake's band (which, its set says)
+				// the bake's band, from its set
 				const auto baking = ext::vulkan::bakeShading( this->scene );
 				ext::vulkan::GraphicDescriptor bakeDescriptor = descriptor;
 				bakeDescriptor.pipeline = "bake";

@@ -457,6 +457,7 @@ TEST(PVRReference_PunchThroughTestsTheTexelTimesTheVertex, {
 // world text through the backend: an atlas's signed distances cut into its outline (black) and its fill (its colour), on the screen whatever is behind
 #include "backend.h"
 #include <uf/engine/graph/graph.h>
+#include "../../engine/ext/light/behavior.h"
 namespace {
 	// how many triangles of no area (under 0.01 px²) a list's strips have: one draws a bright line on the console
 	size_t flatTriangles( const ext::pvr::ParameterList& sent ) {
@@ -649,7 +650,7 @@ namespace {
 			if ( b.additive ) materials[i].modeAlpha = pod::Material::AlphaMode::ADDITIVE;
 		}
 		pod::Light lights[2] = {};
-		lights[0].type = 4; lights[0].direction = { 0, -1, 0 }; lights[0].color = { 1, 1, 1 }; lights[0].intensity = 1; lights[0].indexMap = pod::Light::CASTS;
+		lights[0].type = ext::LightBehavior::DIRECTIONAL; lights[0].direction = { 0, -1, 0 }; lights[0].color = { 1, 1, 1 }; lights[0].intensity = 1; lights[0].indexMap = pod::Light::CASTS;
 		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::INSTANCES, instances.data(), n * sizeof( pod::Instance ), {} );
 		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::OBJECTS, objects.data(), n * sizeof( pod::Instance::Object ), {} );
 		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::MATERIALS, materials.data(), n * sizeof( pod::Material ), {} );
@@ -833,7 +834,7 @@ TEST(PVRBackend_AShadowVolumeDarkensWhatIsBehindTheCaster, {
 	wall.modifier = true;
 	rectangle( frame, wall, 0, 0, 64, 64, 0.1f, 0xFFFFFFFF );
 	pod::Light sun = {};
-	sun.type = 4; sun.direction = { 0, 0, 1 }; sun.color = { 1, 1, 1 }; sun.intensity = 1;
+	sun.type = ext::LightBehavior::DIRECTIONAL; sun.direction = { 0, 0, 1 }; sun.color = { 1, 1, 1 }; sun.intensity = 1;
 	const pod::Matrix4f viewProjection = uf::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
 	EXPECT_GT( ext::pvr::volumeForTests( frame, viewProjection, { -3, -3, 2 }, { 3, 3, 3 }, sun, { 0, 0, 0 } ), (size_t) 0 );
 	EXPECT_EQ( flatTriangles( frame.lists[(uint8_t) ext::pvr::List::OP_MODIFIER] ), (size_t) 0 );
@@ -847,7 +848,7 @@ TEST(PVRBackend_AShadowVolumeDarkensWhatIsBehindTheCaster, {
 // a shadow map: what is under a caster, along the light, is not lit by it; what is beside it, or between it and the light, is
 TEST(PVRBackend_ADepthMapShadowsWhatIsUnderItsCasters, {
 	pod::Light sun = {};
-	sun.type = 4; sun.direction = { 0, -1, 0 }; sun.color = { 1, 1, 1 }; sun.intensity = 1; sun.indexMap = pod::Light::CASTS;
+	sun.type = ext::LightBehavior::DIRECTIONAL; sun.direction = { 0, -1, 0 }; sun.color = { 1, 1, 1 }; sun.intensity = 1; sun.indexMap = pod::Light::CASTS;
 	// (a 2 m square 2 m up, its two triangles)
 	const pod::Vector3f casters[6] = { { -1, 2, -1 }, { 1, 2, -1 }, { 1, 2, 1 }, { -1, 2, -1 }, { 1, 2, 1 }, { -1, 2, 1 } };
 	const pod::Vector3f at[4] = { { 0, 0, 0 }, { 0.5f, 0, -0.5f }, { 5, 0, 0 }, { 0, 3, 0 } };

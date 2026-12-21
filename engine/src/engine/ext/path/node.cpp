@@ -17,23 +17,23 @@ namespace {
 	using Kind = uf::io::Kind;
 
 	bool isNode( uf::Entity* e ) { return e && e->hasComponent<Metadata>(); }
-	// the node its first link of a relation names (found once for what it says: again when that changes or it is gone)
+	// the node named by the first link of a relation, resolved again when its target changes or the node is gone
 	uf::Object* linked( uf::Object& self, const uf::stl::string& relation, ext::PathNodeBehavior::Found& found ) {
 		if ( relation.empty() ) return nullptr;
 		const auto links = uf::io::linksOf( self, relation );
 		if ( links.empty() || links.front()->target.empty() ) { found = {}; return nullptr; }
-		const auto& said = links.front()->target;
-		if ( found.uid && found.said == said ) {
+		const auto& ref = links.front()->target;
+		if ( found.uid && found.ref == ref ) {
 			auto* e = uf::Entity::find( found.uid );
 			if ( ::isNode( e ) ) return &e->as<uf::Object>();
 		}
-		found = { said, 0 };
+		found = { ref, 0 };
 		auto* state = uf::io::stateOf( self );
 		if ( !state ) return nullptr;
-		for ( auto* e : uf::io::targets( *state, said, &self ) ) if ( e != &self && ::isNode( e ) ) { found.uid = e->getUid(); return &e->as<uf::Object>(); }
+		for ( auto* e : uf::io::targets( *state, ref, &self ) ) if ( e != &self && ::isNode( e ) ) { found.uid = e->getUid(); return &e->as<uf::Object>(); }
 		return nullptr;
 	}
-	// a node's alternate is the way on, or not (only one that has an alternate)
+	// only a node with an alternate can take it
 	void take( uf::Object& self, bool taken ) {
 		auto& m = this->getComponent<Metadata>();
 		m.alternateTaken = taken && linked( self, m.alternate, m.run.alternate ) != nullptr;
@@ -52,7 +52,7 @@ uf::Object* ext::PathNodeBehavior::nextOf( uf::Object& self, int way ) {
 uf::Object* ext::PathNodeBehavior::previousOf( uf::Object& self ) {
 	auto& m = this->getComponent<Metadata>();
 	for ( const auto& in : uf::io::incoming( self, m.next ) ) if ( in.source != &self && ::isNode( in.source ) ) return &in.source->as<uf::Object>();
-	// (one whose alternate it is, but its own alternate: Source's SetPrevious)
+	// Source's SetPrevious: one whose alternate it is, other than its own alternate
 	auto* own = ::linked( self, m.alternate, m.run.alternate );
 	for ( const auto& in : uf::io::incoming( self, m.alternate ) ) if ( in.source != &self && in.source != own && ::isNode( in.source ) ) return &in.source->as<uf::Object>();
 	return nullptr;
@@ -118,7 +118,7 @@ const uf::property::Table& ext::PathNodeBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing as it was made; else whether it is the end of the line, and whether its alternate is taken
+// nothing recorded while as created; else disabled and alternateTaken
 void ext::PathNodeBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( disabled == run.disabled && alternateTaken == run.alternateTaken ) return;
 	writer.u8( 1 );

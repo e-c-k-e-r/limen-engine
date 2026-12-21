@@ -1,4 +1,4 @@
-// what a scene's entities' descriptions said that nothing claims (no JSON at runtime: every key read after load has an owner), said once as it starts
+// description keys of a scene's entities that nothing claims, logged once as it starts: no JSON at runtime, so every key needs an owner
 #include <uf/engine/property/unclaimed.h>
 #include <uf/engine/property/property.h>
 #include <uf/engine/description/description.h>
@@ -32,16 +32,16 @@ namespace {
 }
 
 namespace {
-	ext::json::Built since; // (as the scene that starts next began loading)
+	ext::json::Built since; // when the next scene began loading
 }
 void uf::property::loading() { ::since = ext::json::built(); }
 
 namespace {
-	uf::stl::vector<uf::property::Unclaimed>& kept() { static uf::stl::vector<uf::property::Unclaimed> list; return list; }
+	uf::stl::vector<uf::property::Unclaimed>& reports() { static uf::stl::vector<uf::property::Unclaimed> list; return list; }
 	// what it was loaded as, else its name
 	uf::stl::string nameOf( uf::Entity& scene ) {
-		const auto* said = scene.hasComponent<uf::SceneBehavior::Metadata>() ? &scene.getComponent<uf::SceneBehavior::Metadata>().name : nullptr;
-		return said && !said->empty() ? *said : scene.getName();
+		const auto* loadedAs = scene.hasComponent<uf::SceneBehavior::Metadata>() ? &scene.getComponent<uf::SceneBehavior::Metadata>().name : nullptr;
+		return loadedAs && !loadedAs->empty() ? *loadedAs : scene.getName();
 	}
 }
 uf::property::Unclaimed uf::property::unclaimedIn( uf::Entity& scene ) {
@@ -53,15 +53,15 @@ uf::property::Unclaimed uf::property::unclaimedIn( uf::Entity& scene ) {
 	};
 	look( &scene );
 	scene.process( look );
-	// (what the descriptions its entities were made from said that nothing claims, as they were built: each once)
+	// unclaimed keys of the descriptions built, once per description
 	for ( const auto& [ key, example ] : uf::description::unclaimed() ) {
 		auto& seen = out.keys[key];
 		if ( !seen.count++ ) seen.example = example;
-		++out.saying;
+		++out.occurrences;
 	}
 	return out;
 }
-const uf::stl::vector<uf::property::Unclaimed>& uf::property::unclaimedOfScenes() { return ::kept(); }
+const uf::stl::vector<uf::property::Unclaimed>& uf::property::unclaimedOfScenes() { return ::reports(); }
 
 void uf::property::reportUnclaimed( uf::Entity& scene ) {
 #if UF_DEV_ENV
@@ -73,9 +73,9 @@ void uf::property::reportUnclaimed( uf::Entity& scene ) {
 		for ( const auto& [ key, seen ] : sorted ) text += FMT_FORMAT( "\n\t{} ({}: {})", key, seen.count, seen.example );
 		UF_MSG_INFO( "{}", text );
 	}
-	::kept().emplace_back( std::move( report ) );
+	::reports().emplace_back( std::move( report ) );
 #endif
-	// (any build)
+	// any build
 	if ( ::settings.json ) {
 		const auto now = ext::json::built();
 		UF_MSG_INFO( "JSON made as {} loaded: {} allocations, {} parses", ::nameOf( scene ), now.allocations - ::since.allocations, now.parses - ::since.parses );

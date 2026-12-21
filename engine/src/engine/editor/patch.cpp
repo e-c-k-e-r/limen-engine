@@ -175,7 +175,7 @@ bool uf::editor::append( uf::stl::string& text, const uf::stl::vector<uf::stl::s
 	return true;
 }
 namespace {
-	// an item (an array's value, an object's member) taken out with its comma, and its line when nothing else is on it
+	// an item (an array's value, an object's member) taken out with its comma, and its line when nothing else is on it (but a comment, its own)
 	void cut( uf::stl::string& text, const Span& span, size_t k ) {
 		const auto [ from, to ] = span.items[k];
 		// it and its comma; the last one's comma is the one before it (taken out after it, being before it)
@@ -188,11 +188,20 @@ namespace {
 		size_t lineEnd = text.find( '\n', end );
 		if ( lineEnd == uf::stl::string::npos ) lineEnd = text.size();
 		const auto blank = [&]( size_t a, size_t b ) { for ( size_t i = a; i < b; ++i ) if ( !std::isspace( (unsigned char) text[i] ) ) return false; return true; };
-		if ( blank( lineStart, begin ) && blank( end, lineEnd ) && lineEnd < text.size() ) { begin = lineStart; end = lineEnd + 1; }
+		const auto commented = [&]( size_t a, size_t b ) { while ( a < b && ( text[a] == ' ' || text[a] == '\t' ) ) ++a; return a + 1 < b && text[a] == '/' && text[a + 1] == '/'; };
+		if ( blank( lineStart, begin ) && ( blank( end, lineEnd ) || commented( end, lineEnd ) ) && lineEnd < text.size() ) { begin = lineStart; end = lineEnd + 1; }
 		else if ( before != uf::stl::string::npos ) { begin = before; before = uf::stl::string::npos; } // (on one line: from the comma)
 		else while ( end < lineEnd && ( text[end] == ' ' || text[end] == '\t' ) ) ++end; // (on one line: the space after its comma too)
 		text.erase( begin, end - begin );
 		if ( before != uf::stl::string::npos ) text.erase( before, 1 );
+	}
+	// the array at a path (an object's keys): its values where they are
+	bool arrayAt( const uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, Span& out ) {
+		size_t start = 0;
+		if ( !::valueAt( text, path, start ) ) return false;
+		Scanner scanner{ text, start };
+		out = {};
+		return ::array( scanner, out );
 	}
 }
 bool uf::editor::erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const std::function<bool( const ext::json::Value& )>& which ) {
@@ -262,10 +271,86 @@ namespace {
 		}
 		return (const ext::json::base_value&) a == (const ext::json::base_value&) b;
 	}
+	// an array's values made to be `after`'s from `before`'s where the text writes them value for value: what the two have in common, in order, kept; between
+	// it, what differs changed where it is, one for one, and the rest taken out or added there (its comments kept with what is kept and changed); false, nothing
+	// done: the text is not `before`'s, or nothing of it is kept
+	bool items( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const ext::json::Value& before, const ext::json::Value& after ) {
+		const size_t n = before.size(), m = after.size();
+		Span span;
+		if ( n * m > ( 1u << 20 ) || !::arrayAt( text, path, span ) || span.items.size() != n ) return false;
+		for ( size_t k = 0; k < n; ++k ) {
+			ext::json::Value item;
+			ext::json::decode( item, text.substr( span.items[k].first, span.items[k].second - span.items[k].first ) );
+			if ( !::same( item, before[k] ) ) return false;
+		}
+		// (the longest run of what both have, in order)
+		uf::stl::vector<uint32_t> common( ( n + 1 ) * ( m + 1 ), 0 );
+		const auto at = [&]( size_t i, size_t j ) -> uint32_t& { return common[i * ( m + 1 ) + j]; };
+		for ( size_t i = n; i-- > 0; ) for ( size_t j = m; j-- > 0; ) at( i, j ) = ::same( before[i], after[j] ) ? at( i + 1, j + 1 ) + 1 : std::max( at( i + 1, j ), at( i, j + 1 ) );
+		if ( n && !at( 0, 0 ) ) return false;
+		// (between what is kept: `before`'s [from, to) is `after`'s [into, until))
+		struct Gap { size_t from, to, into, until; };
+		uf::stl::vector<Gap> gaps;
+		for ( size_t i = 0, j = 0; i < n || j < m; ) {
+			Gap gap{ i, i, j, j };
+			while ( ( i < n || j < m ) && !( i < n && j < m && ::same( before[i], after[j] ) && at( i, j ) == at( i + 1, j + 1 ) + 1 ) ) {
+				if ( j >= m || ( i < n && at( i + 1, j ) >= at( i, j + 1 ) ) ) ++i; else ++j;
+			}
+			gap.to = i; gap.until = j;
+			if ( gap.to > gap.from || gap.until > gap.into ) gaps.emplace_back( gap );
+			if ( i < n && j < m ) { ++i; ++j; }
+		}
+		auto edited = text;
+		const bool multiline = n && edited.find( '\n', span.open ) < span.items.front().first;
+		const uf::stl::string newline = edited.find( "\r\n" ) != uf::stl::string::npos ? "\r\n" : "\n";
+		// (the last first: what is before it stays where it is)
+		for ( size_t g = gaps.size(); g-- > 0; ) {
+			const auto& gap = gaps[g];
+			const size_t changed = std::min( gap.to - gap.from, gap.until - gap.into );
+			if ( gap.until - gap.into > changed ) {
+				if ( gap.to == n ) for ( size_t j = gap.into + changed; j < gap.until; ++j ) {
+					Span now;
+					if ( !::arrayAt( edited, path, now ) ) return false;
+					::insert( edited, now, uf::editor::dump( after[j] ) );
+				} else {
+					// (before what follows, in its layout)
+					const size_t next = span.items[gap.to].first;
+					const size_t line = edited.rfind( '\n', next ) == uf::stl::string::npos ? 0 : edited.rfind( '\n', next ) + 1;
+					uf::stl::string added;
+					for ( size_t j = gap.into + changed; j < gap.until; ++j ) added += uf::editor::dump( after[j] ) + "," + ( multiline ? newline + edited.substr( line, next - line ) : uf::stl::string( " " ) );
+					edited.insert( next, added );
+				}
+			}
+			for ( size_t i = gap.to; i-- > gap.from + changed; ) ::cut( edited, span, i );
+			for ( size_t t = changed; t-- > 0; ) edited.replace( span.items[gap.from + t].first, span.items[gap.from + t].second - span.items[gap.from + t].first, uf::editor::dump( after[gap.into + t] ) );
+		}
+		text = std::move( edited );
+		return true;
+	}
+	// a member added to the object at `path` (its key last) as it is written there: an object of objects (entries by their IDs) over lines, each on one of its own,
+	// where that object is laid out over lines; else on one line
+	uf::stl::string added( const uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const ext::json::Value& value ) {
+		bool entries = value.is_object() && !value.empty();
+		if ( entries ) ext::json::forEach( value, [&]( const uf::stl::string&, const ext::json::Value& member, bool& stop ) { stop = !( entries = member.is_object() ); } );
+		size_t start = 0;
+		Members object;
+		if ( !entries || !::valueAt( text, { path.begin(), path.end() - 1 }, start ) ) return uf::editor::dump( value );
+		Scanner scanner{ text, start };
+		if ( !scanner.object( object ) || object.members.empty() || text.find( '\n', object.open ) > object.members.front().keyStart ) return uf::editor::dump( value );
+		const auto indentAt = [&]( size_t at ) { const size_t line = text.rfind( '\n', at ) == uf::stl::string::npos ? 0 : text.rfind( '\n', at ) + 1; size_t end = line; while ( end < at && ( text[end] == ' ' || text[end] == '\t' ) ) ++end; return text.substr( line, end - line ); };
+		const auto indent = indentAt( object.members.front().keyStart ), outer = indentAt( object.open );
+		const auto step = indent.size() > outer.size() && indent.starts_with( outer ) ? indent.substr( outer.size() ) : uf::stl::string( "\t" );
+		const uf::stl::string newline = text.find( "\r\n" ) != uf::stl::string::npos ? "\r\n" : "\n";
+		uf::stl::string out = "{";
+		bool first = true;
+		ext::json::forEach( value, [&]( const uf::stl::string& key, const ext::json::Value& member ) { out += ( first ? "" : "," ) + newline + indent + step + ::quoted( key ) + ": " + uf::editor::dump( member ); first = false; } );
+		return out + newline + indent + "}";
+	}
 	// the edits from `before` to `after` at `path`: members gone, then each member changed or added in `after`'s order
 	bool changes( uf::stl::string& text, uf::stl::vector<uf::stl::string>& path, const ext::json::Value& before, const ext::json::Value& after ) {
 		if ( ::same( before, after ) ) return true;
 		if ( !before.is_object() || !after.is_object() ) {
+			if ( !path.empty() && before.is_array() && after.is_array() && ::items( text, path, before, after ) ) return true;
 			if ( !path.empty() ) return uf::editor::patch( text, path, uf::editor::dump( after ) );
 			// (the whole document: its value, what is around it kept)
 			Scanner scanner{ text, 0 };
@@ -284,7 +369,7 @@ namespace {
 		} );
 		if ( done ) ext::json::forEach( after, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) {
 			path.emplace_back( key );
-			stop = !( done = before.contains( key ) ? ::changes( text, path, before[key], member ) : uf::editor::patch( text, path, uf::editor::dump( member ) ) );
+			stop = !( done = before.contains( key ) ? ::changes( text, path, before[key], member ) : uf::editor::patch( text, path, ::added( text, path, member ) ) );
 			path.pop_back();
 		} );
 		return done;

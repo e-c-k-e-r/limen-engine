@@ -107,9 +107,9 @@ TEST(Editor_ATextIsPatchedByWhatChangedFromWhatItSaid, {
 	// taken out with its comma, and its line when it is alone on it
 	EXPECT_EQ( patched( text, [&]( ext::json::Value& json ) { without( json, "name" ); without( json["metadata"]["light"], "range" ); } ),
 		uf::stl::string( "{\n\t// a light\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 6, \"color\": [ 1, 0.5, 0.25 ] }, // bright\n\t\t\"graph\": { \"renderer\": { \"cull mode\": \"none\" } }\n\t}\n}" ) );
-	// an array that differs written whole (what was in it, a comment too, gone with it)
+	// an array that differs changed value for value where it is written (Editor_AnArraysValuesArePatchedWhereTheyAre)
 	const uf::stl::string listed = "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t\"./b.json\"\n\t]\n}";
-	EXPECT_EQ( patched( listed, []( ext::json::Value& json ) { json["assets"][1] = "./c.json"; } ), uf::stl::string( "{\n\t\"assets\": [ \"./a.json\", \"./c.json\" ]\n}" ) );
+	EXPECT_EQ( patched( listed, []( ext::json::Value& json ) { json["assets"][1] = "./c.json"; } ), uf::stl::string( "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t\"./c.json\"\n\t]\n}" ) );
 	// a text that is not what `before` says is left as it was
 	ext::json::Value before, after;
 	ext::json::decode( before, uf::stl::string( R"({ "name": "Lamp", "gone": 1 })" ) );
@@ -119,18 +119,47 @@ TEST(Editor_ATextIsPatchedByWhatChangedFromWhatItSaid, {
 	EXPECT_EQ( out, text );
 })
 
+// an array that changed is changed value for value where its text writes what it said: one that differs where it is, one taken out with its comma (and its line
+// where nothing else is on it), one added after its last, the comments of what is kept kept; an object of entries added (entities by their IDs) is laid out over
+// lines where what it is added to is (`test Editor`)
+TEST(Editor_AnArraysValuesArePatchedWhereTheyAre, {
+	const auto patched = []( const uf::stl::string& text, const std::function<void( ext::json::Value& )>& change ) {
+		ext::json::Value before;
+		ext::json::decode( before, text );
+		auto after = before;
+		change( after );
+		auto out = text;
+		EXPECT_TRUE( uf::editor::patchChanges( out, before, after ) );
+		return out;
+	};
+	const uf::stl::string listed = "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t{ \"filename\": \"./b.json\", \"delay\": 2 }, // the second\n\t\t\"./c.json\"\n\t],\n\t\"position\": [ 0, 12, 2 ]\n}";
+	EXPECT_EQ( patched( listed, []( ext::json::Value& json ) { json["assets"][1]["filename"] = "./d.json"; json["position"][1] = 11; } ),
+		uf::stl::string( "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t{ \"delay\": 2, \"filename\": \"./d.json\" }, // the second\n\t\t\"./c.json\"\n\t],\n\t\"position\": [ 0, 11, 2 ]\n}" ) ); // (an object written whole: its keys in order)
+	EXPECT_EQ( patched( listed, []( ext::json::Value& json ) { ( (ext::json::base_value&) json["assets"] ).erase( 1 ); json["assets"].emplace_back( "./e.json" ); } ),
+		uf::stl::string( "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t\"./c.json\",\n\t\t\"./e.json\"\n\t],\n\t\"position\": [ 0, 12, 2 ]\n}" ) ); // (its comment with it)
+	// (nothing of it kept: written whole)
+	EXPECT_EQ( patched( listed, []( ext::json::Value& json ) { json["assets"] = ext::json::array(); json["assets"].emplace_back( "./z.json" ); } ),
+		uf::stl::string( "{\n\t\"assets\": [ \"./z.json\" ],\n\t\"position\": [ 0, 12, 2 ]\n}" ) );
+	const auto entries = []( ext::json::Value& json ) { json["entities"]["1"]["name"] = "Lamp"; json["entities"]["2"]["name"] = "Shade"; };
+	EXPECT_EQ( patched( "{\n\t\"name\": \"room\"\n}", entries ), uf::stl::string( "{\n\t\"name\": \"room\",\n\t\"entities\": {\n\t\t\"1\": { \"name\": \"Lamp\" },\n\t\t\"2\": { \"name\": \"Shade\" }\n\t}\n}" ) );
+	EXPECT_EQ( patched( "{ \"name\": \"room\" }", entries ), uf::stl::string( "{ \"name\": \"room\", \"entities\": { \"1\": { \"name\": \"Lamp\" }, \"2\": { \"name\": \"Shade\" } } }" ) );
+})
+
 #if UF_USE_IMGUI
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/object/object.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/spawn.h>
 #include <uf/engine/property/property.h>
+#include <uf/engine/property/declared.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/record/entity.h>
 #include <uf/utils/io/console.h>
 #include <uf/utils/io/vfs.h>
+#include <uf/utils/io/file.h>
 #include <uf/utils/io/fmt.h>
 #include <uf/engine/mapper/geom.h>
+#include <uf/engine/gui/panel.h>
 #include <uf/utils/image/image.h>
 #include <filesystem>
 #include <cmath>
@@ -144,10 +173,10 @@ namespace {
 		uf::graph::ImportContext import; // (what its model is made of: its importer's descriptions of its nodes)
 		uf::stl::string sceneFile, sceneRoot;
 		bool opened = false;
-		Bench() {
+		explicit Bench( const char* owned = "{\n\t\"name\": \"bench\"\n}\n" ) { // (its graph's file)
 			std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
 			uf::vfs::mkdir( folder );
-			write( "owner.json", "{\n\t\"name\": \"bench\"\n}\n" );
+			write( "owner.json", owned );
 			auto& scene = uf::scene::getCurrentScene();
 			auto& system = scene.getComponent<uf::ObjectBehavior::Metadata>().system;
 			sceneFile = system.filename;
@@ -167,8 +196,9 @@ namespace {
 			instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
 			uf::graph::tokenOf( *owner ); // (what it gives back is its own)
 			{
+				static size_t benches = 0;
 				auto& model = uf::graph::ownModel( import );
-				model.uri = folder + "bench";
+				model.uri = FMT_FORMAT( "{}bench{}", folder, ++benches ); // (its nodes' IDs its own: another bench's edits and history are not its)
 				model.root.children = { 0 };
 				uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "lamp" ).prefab( "/light.json" );
 			}
@@ -181,6 +211,8 @@ namespace {
 			light["cascades"].emplace_back( 1 ); // (a list)
 			light["cascades"].emplace_back( 2 );
 			auto& origin = owner->getComponent<uf::description::Origin>();
+			origin.description = uf::description::load( folder + "owner.json" ); // (a file placed whole: its ID its file, its nodes' its graph's)
+			origin.fromFile = true;
 			origin.own.emplace_back( std::make_shared<const uf::description::Description>( uf::description::fromJson( file ) ) );
 			origin.over.emplace_back( origin.own.back().get() );
 			uf::graph::process( *owner, 0, *owner );
@@ -200,10 +232,14 @@ namespace {
 			uf::vfs::write( folder + name, text.data(), text.size() );
 			uf::description::forget( folder + name ); // (another test's of the name, read within the same second, is not this one)
 		}
-		ext::json::Value read( const uf::stl::string& name ) {
+		uf::stl::string text( const uf::stl::string& name ) {
 			uf::stl::vector<uint8_t> bytes;
+			uf::vfs::read( folder + name, bytes );
+			return uf::stl::string( bytes.begin(), bytes.end() );
+		}
+		ext::json::Value read( const uf::stl::string& name ) {
 			ext::json::Value json;
-			if ( uf::vfs::read( folder + name, bytes ) ) ext::json::decode( json, uf::stl::string( bytes.begin(), bytes.end() ) );
+			ext::json::decode( json, text( name ) );
 			return json;
 		}
 		// its nodes the importer said since described, its instance's model that one
@@ -220,6 +256,13 @@ namespace {
 			auto merged = *layers.front();
 			for ( size_t i = 1; i < layers.size(); ++i ) uf::description::overlay( merged, *layers[i] );
 			return uf::description::toStream( merged );
+		}
+		// a file of its own under the scene, placed as a file that lists it places it
+		uf::Object* placed( const uf::stl::string& name ) {
+			auto& child = uf::scene::getCurrentScene().loadChild( folder + name, false );
+			child.getComponent<uf::description::Origin>().fromFile = true;
+			child.initialize();
+			return &child;
 		}
 		uf::stl::string run( const uf::stl::string& line ) { return uf::console::execute( "editor " + line ); }
 		void select( uf::Object& entity ) { run( FMT_FORMAT( "select {}", entity.getUid() ) ); }
@@ -305,6 +348,47 @@ TEST(Editor_ANodesEditIsKeptByItsID, {
 	const auto back = positionOf( *lamp ), kept = positionOf( *second );
 	EXPECT_NEAR( back.x, from.x, 1.0e-4f ); EXPECT_NEAR( back.y, from.y, 1.0e-4f ); EXPECT_NEAR( back.z, from.z, 1.0e-4f );
 	EXPECT_NEAR( kept.x, still.x, 1.0e-4f ); EXPECT_NEAR( kept.y, still.y, 1.0e-4f ); EXPECT_NEAR( kept.z, still.z, 1.0e-4f );
+})
+
+// what is changed is kept by its persistent ID: a node's graph read again with its nodes in another order has its edit, its undo, its redo and its revert
+// still its, the other node's untouched (`test Editor`)
+TEST(Editor_ANodesKeySurvivesItsReorder, {
+	Bench bench;
+	bench.run( "save" ); // (what earlier tests left of what is gone now: let go)
+	auto& root = bench.root();
+	{
+		auto& model = uf::graph::ownModel( bench.import );
+		uf::graph::builderOf( bench.import, model.nodes.emplace_back() ).name( "other" ).prefab( "/light.json" ).id( { uf::description::Id::SOURCE, 12 } );
+		model.root.children.emplace_back( 1 );
+	}
+	bench.described();
+	uf::graph::process( root, 1, root );
+	auto* lamp = bench.lamp();
+	auto* second = uf::graph::entityOf( root, 1 );
+	if ( !lamp || !second ) { EXPECT_TRUE( lamp && second ); return; }
+	second->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	const auto id = uf::description::idOf( *lamp );
+	EXPECT_TRUE( id.ends_with( "#" + uf::graph::idOf( uf::graph::modelOf( root ), 0 ) ) ); // (its graph's file's, then its node's)
+	const float power = powerOf( *lamp ), other = powerOf( *second );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 3" );
+	// (read again in another order, its entities with their nodes)
+	{ auto& nodes = uf::graph::ownModel( root ).nodes; std::swap( nodes[0], nodes[1] ); }
+	uf::graph::setEntity( root, 0, second ); uf::graph::setEntity( root, 1, lamp );
+	EXPECT_EQ( uf::description::idOf( *lamp ), id );
+	EXPECT_TRUE( bench.unsaved() );
+	bench.run( "undo" );
+	EXPECT_NEAR( powerOf( *lamp ), power, 1.0e-4f );
+	EXPECT_NEAR( powerOf( *second ), other, 1.0e-4f );
+	EXPECT_FALSE( bench.unsaved() );
+	bench.run( "redo" );
+	EXPECT_NEAR( powerOf( *lamp ), 3.0f, 1.0e-4f );
+	EXPECT_NEAR( powerOf( *second ), other, 1.0e-4f );
+	{ const auto* deltas = root.getComponentPointer<uf::graph::Deltas>(); EXPECT_TRUE( deltas && deltas->nodes.count( uf::description::split( id ).second ) ); } // (its delta by its node's ID)
+	bench.select( *lamp );
+	bench.run( "revert" );
+	EXPECT_NEAR( powerOf( *lamp ), power, 1.0e-4f );
+	EXPECT_FALSE( bench.unsaved() );
 })
 
 // a node of a graph a node holds (a prop's model in a map) is its by the IDs on the way to it: its edit kept where the outer graph makes that graph from
@@ -443,7 +527,7 @@ TEST(Editor_ASystemPropertySavedComesBack, {
 	Bench bench;
 	auto& scene = uf::scene::getCurrentScene();
 	bench.write( "lamp.json", "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"shadows\": false } }\n}\n" );
-	auto* lamp = scene.loadChildPointer( bench.folder + "lamp.json", true );
+	auto* lamp = bench.placed( "lamp.json" );
 	EXPECT_TRUE( lamp != NULL );
 	if ( !lamp ) return;
 	bench.select( *lamp );
@@ -504,7 +588,7 @@ TEST(Editor_AddWritesAnInlineEntityWithTheNextIdAndAnIdIsNotGivenTwice, {
 	bench.run( "set metadata/light/power 3" );
 	bench.run( "save" );
 	auto file = bench.read( scene );
-	EXPECT_EQ( file["entities"]["5"]["import"].as<uf::stl::string>( "" ), uf::stl::string( "/light.json" ) );
+	EXPECT_EQ( file["entities"]["5"]["imports"][0].as<uf::stl::string>( "" ), uf::io::resolveURI( "/light.json" ) ); // (as its description says it)
 	EXPECT_NEAR( file["entities"]["5"]["metadata"]["light"]["power"].as<float>( -1.0f ), 3.0f, 1.0e-4f );
 	EXPECT_TRUE( file["entities"].contains( "7" ) );
 	EXPECT_FALSE( file["entities"].contains( "6" ) );
@@ -529,7 +613,7 @@ TEST(Editor_DuplicateCopiesItsDeltas, {
 	EXPECT_EQ( uf::description::idOf( *copy ), bench.folder + scene + "#2" );
 	bench.run( "save" );
 	auto file = bench.read( scene );
-	EXPECT_EQ( file["entities"]["2"]["import"].as<uf::stl::string>( "" ), uf::stl::string( "/light.json" ) );
+	EXPECT_EQ( file["entities"]["2"]["imports"][0].as<uf::stl::string>( "" ), uf::io::resolveURI( "/light.json" ) );
 	EXPECT_NEAR( file["entities"]["2"]["metadata"]["light"]["power"].as<float>( -1.0f ), 4.0f, 1.0e-4f );
 	{
 		// (a block made where there was none: each of its entities on a line of its own)
@@ -548,10 +632,9 @@ TEST(Editor_DuplicateCopiesItsDeltas, {
 // (`test Editor`)
 TEST(Editor_AResetToThePrefabErasesTheKey, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
 	bench.write( "bulb.json", "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 50 } }\n}\n" );
 	bench.write( "lamp.json", "{\n\t\"import\": \"./bulb.json\",\n\t\"metadata\": { \"light\": { \"power\": 70, \"shadows\": false } }\n}\n" );
-	auto* lamp = scene.loadChildPointer( bench.folder + "lamp.json", true );
+	auto* lamp = bench.placed( "lamp.json" );
 	EXPECT_TRUE( lamp != NULL );
 	if ( !lamp ) return;
 	EXPECT_NEAR( powerOf( *lamp ), 70.0f, 1.0e-4f );
@@ -563,6 +646,136 @@ TEST(Editor_AResetToThePrefabErasesTheKey, {
 	EXPECT_FALSE( file["metadata"]["light"].contains( "power" ) );
 	EXPECT_FALSE( file["metadata"]["light"]["shadows"].as<bool>( true ) ); // (the rest kept)
 	lamp->queueDeletion();
+})
+
+// a property reset to what it inherits (what its file imports says) is at its default: its row's reset hidden, and what it says it goes back to is that, not
+// its table's default (`test Editor`)
+TEST(Editor_AResetRowIsAtWhatItInherits, {
+	Bench bench;
+	bench.write( "lamp.json", "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 70 } }\n}\n" );
+	auto* lamp = bench.placed( "lamp.json" );
+	EXPECT_TRUE( lamp != NULL );
+	if ( !lamp ) return;
+	bench.select( *lamp );
+	const auto reset = []() -> uf::gui::Panel* {
+		uf::editor::tick(); // (its inspector made, and showing it as it is)
+		for ( auto* root : uf::gui::roots() ) if ( auto* p = root && root->panel ? root->panel->find( "reset:light.power" ) : NULL ) return p;
+		return NULL;
+	};
+	auto* button = reset();
+	EXPECT_TRUE( button != NULL );
+	if ( button ) {
+		EXPECT_TRUE( button->visible ); // (70: what its file says over what it imports)
+		EXPECT_EQ( button->tooltip, uf::stl::string( "Back to its default: 100" ) ); // (light.json's)
+	}
+	bench.run( "reset metadata/light/power" );
+	EXPECT_NEAR( powerOf( *lamp ), 100.0f, 1.0e-4f );
+	button = reset();
+	EXPECT_TRUE( button && !button->visible );
+	bench.run( "undo" );
+	EXPECT_NEAR( powerOf( *lamp ), 70.0f, 1.0e-4f );
+	button = reset();
+	EXPECT_TRUE( button && button->visible );
+	lamp->queueDeletion();
+})
+
+// `editor get` of a group of properties (metadata/light) says each of its members as a file says them; a member's path says that one (`test Editor`)
+TEST(Editor_AGroupsGetSaysItsMembers, {
+	Bench bench;
+	auto* lamp = bench.lamp();
+	EXPECT_TRUE( lamp != NULL );
+	if ( !lamp ) return;
+	bench.select( *lamp );
+	ext::json::Value light;
+	ext::json::decode( light, bench.run( "get metadata/light" ) );
+	EXPECT_TRUE( ext::json::isObject( light ) );
+	if ( !ext::json::isObject( light ) ) return;
+	EXPECT_NEAR( light["power"].as<float>( -1.0f ), powerOf( *lamp ), 1.0e-4f );
+	EXPECT_EQ( light["type"].as<uf::stl::string>( "" ), uf::stl::string( "spot" ) ); // (by its name, as its file says it)
+	EXPECT_EQ( uf::editor::dump( light["cascades"] ), uf::stl::string( "[ 1, 2 ]" ) );
+	EXPECT_EQ( bench.run( "get metadata/light/cascades" ), uf::stl::string( "[ 1, 2 ]" ) );
+	EXPECT_EQ( bench.run( "get metadata/nothing" ), uf::stl::string( "null" ) );
+})
+
+// a property, a move and a node's delta undone and done again after a save are saved again as they are then: what was set set back as it was (`test Editor`)
+TEST(Editor_AnUndoAndARedoAfterASaveAreSaved, {
+	Bench bench;
+	bench.write( "lamp.json", "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 70 } }\n}\n" );
+	auto* lamp = bench.placed( "lamp.json" );
+	EXPECT_TRUE( lamp != NULL );
+	if ( !lamp ) return;
+	const auto from = positionOf( *lamp );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 3" );
+	bench.run( "set transform/position [ 1, 2, 3 ]" );
+	bench.run( "save" );
+	const auto saved = [&]( float power, float y ) {
+		auto file = bench.read( "lamp.json" );
+		EXPECT_NEAR( file["metadata"]["light"]["power"].as<float>( -1.0f ), power, 1.0e-4f );
+		EXPECT_NEAR( file["transform"]["position"][1].as<float>( -1.0f ), y, 1.0e-4f );
+	};
+	saved( 3.0f, 2.0f );
+	bench.run( "undo" ); // (the move)
+	bench.run( "undo" ); // (the power)
+	EXPECT_NEAR( powerOf( *lamp ), 70.0f, 1.0e-4f );
+	EXPECT_NEAR( positionOf( *lamp ).y, from.y, 1.0e-4f );
+	EXPECT_TRUE( bench.unsaved() );
+	bench.run( "save" );
+	saved( 70.0f, from.y );
+	bench.run( "redo" );
+	bench.run( "redo" );
+	EXPECT_NEAR( powerOf( *lamp ), 3.0f, 1.0e-4f );
+	bench.run( "save" );
+	saved( 3.0f, 2.0f );
+	EXPECT_FALSE( bench.unsaved() );
+	lamp->queueDeletion();
+
+	// a node's: its delta
+	auto* node = bench.lamp();
+	EXPECT_TRUE( node != NULL );
+	if ( !node ) return;
+	const float power = powerOf( *node );
+	const auto nodePower = [&]{ auto file = bench.read( "owner.json" ); auto& light = file["metadata"]["graph"]["nodes"]["n0"]["metadata"]["light"]; return ext::json::isObject( light ) && light.contains( "power" ) ? light["power"].as<float>( -1.0f ) : -1.0f; };
+	bench.select( *node );
+	bench.run( "set metadata/light/power 5" );
+	bench.run( "save" );
+	EXPECT_NEAR( nodePower(), 5.0f, 1.0e-4f );
+	bench.run( "undo" );
+	EXPECT_NEAR( powerOf( *node ), power, 1.0e-4f );
+	bench.run( "save" );
+	EXPECT_NEAR( nodePower(), -1.0f, 1.0e-4f ); // (its delta says none: taken out)
+	bench.run( "redo" );
+	bench.run( "save" );
+	EXPECT_NEAR( nodePower(), 5.0f, 1.0e-4f );
+	EXPECT_NEAR( powerOf( *node ), 5.0f, 1.0e-4f );
+
+	// an add and a take out: each undone and done again after a save, the file says it as it is then
+	const auto scene = ownScene( bench, "{\n\t\"name\": \"bench scene\",\n\t\"next id\": 1\n}\n" );
+	const auto listed = [&]{ auto json = bench.read( scene ); return ext::json::isObject( json["entities"] ) && json["entities"].contains( "1" ); };
+	EXPECT_TRUE( madeBy( bench.run( "add /light.json" ) ) != NULL );
+	bench.run( "save" );
+	EXPECT_TRUE( listed() );
+	bench.run( "delete" );
+	bench.run( "save" );
+	EXPECT_FALSE( listed() );
+	bench.run( "undo" ); // (the take out)
+	bench.run( "save" );
+	EXPECT_TRUE( listed() );
+	bench.run( "redo" );
+	bench.run( "save" );
+	EXPECT_FALSE( listed() );
+	bench.run( "undo" );
+	bench.run( "undo" ); // (the add)
+	bench.run( "save" );
+	EXPECT_FALSE( listed() );
+	bench.run( "redo" );
+	bench.run( "save" );
+	EXPECT_TRUE( listed() );
+	EXPECT_FALSE( bench.unsaved() );
+	const auto status = bench.run( "" );
+	const auto at = status.find( "selected=" );
+	auto* chosen = at == uf::stl::string::npos ? NULL : uf::scene::getCurrentScene().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
+	if ( chosen && chosen != (uf::Entity*) &uf::scene::getCurrentScene() ) chosen->as<uf::Object>().queueDeletion(); // (the add: not the scene's)
 })
 
 // a node taken out stays out as its region comes back (its delta leaves it out), and an undo puts it back (`test Editor`)
@@ -615,7 +828,7 @@ TEST(Editor_WhatIsUndoneAfterASaveIsSavedToo, {
 	bench.run( "undo" );
 	bench.run( "save" );
 	EXPECT_TRUE( listed() );
-	EXPECT_EQ( bench.read( scene )["entities"]["1"]["import"].as<uf::stl::string>( "" ), uf::stl::string( "/light.json" ) );
+	EXPECT_EQ( bench.read( scene )["entities"]["1"]["imports"][0].as<uf::stl::string>( "" ), uf::io::resolveURI( "/light.json" ) );
 	const auto status = bench.run( "" );
 	const auto at = status.find( "selected=" );
 	auto* chosen = at == uf::stl::string::npos ? NULL : uf::scene::getCurrentScene().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
@@ -642,10 +855,9 @@ TEST(Record_ANodeTheGameTookOutStaysOutAsItsRegionComesBack, {
 // (`test Editor`)
 TEST(Editor_AnExportedPrefabMakesTheSameEntity, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
 	ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
 	bench.write( "room.json", "{\n\t\"name\": \"room\",\n\t\"entities\": {\n\t\t\"1\": { \"name\": \"Lamp\", \"import\": \"/light.json\", \"metadata\": { \"light\": { \"power\": 9 } } },\n\t\t\"2\": { \"name\": \"Shade\", \"parent\": 1 }\n\t}\n}\n" );
-	auto* room = scene.loadChildPointer( bench.folder + "room.json", true );
+	auto* room = bench.placed( "room.json" );
 	EXPECT_TRUE( room != NULL );
 	if ( !room ) return;
 	uf::Object* lamp = NULL;
@@ -669,6 +881,293 @@ TEST(Editor_AnExportedPrefabMakesTheSameEntity, {
 	bench.select( *lamp );
 	bench.run( "revert" );
 	room->queueDeletion();
+})
+
+// a save of what is as its files say it leaves them byte for byte: nothing changed, a property set to what its file says, a move back where it was (`test Editor`)
+TEST(Editor_ASaveOfWhatIsAsItWasLeavesItsFilesAsTheyAre, {
+	Bench bench;
+	const uf::stl::string written = "{\n\t// a lamp, as a person wrote it\n\t\"import\": \"/light.json\",\n\t\"transform\": { \"position\": [ 0, 2, 0 ] },\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 70 } // bright\n\t}\n}\n";
+	bench.write( "lamp.json", written );
+	auto* lamp = bench.placed( "lamp.json" );
+	EXPECT_TRUE( lamp != NULL );
+	if ( !lamp ) return;
+	const auto owned = bench.text( "owner.json" );
+	EXPECT_EQ( bench.run( "save" ), uf::stl::string( "nothing to save" ) );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 70" );
+	bench.run( "set transform/position [ 0, 5, 0 ]" );
+	bench.run( "set transform/position [ 0, 2, 0 ]" );
+	EXPECT_TRUE( bench.unsaved() );
+	bench.run( "save" );
+	EXPECT_FALSE( bench.unsaved() );
+	EXPECT_EQ( bench.text( "lamp.json" ), written );
+	EXPECT_EQ( bench.text( "owner.json" ), owned );
+	lamp->queueDeletion();
+})
+
+// a property set, a move, an add, a take out and a node's delta, each saved into the file that says it (its comments, its layout and what was not changed as it
+// was written), and what the files are read as again is what was saved (`test Editor`)
+TEST(Editor_WhatIsSavedIsWhatTheFilesAreReadAsAgain, {
+	Bench bench;
+	const auto scene = ownScene( bench, "{\n\t// the bench's scene\n\t\"name\": \"bench scene\",\n\t\"next id\": 4\n}\n" );
+	bench.write( "lamp.json", "{\n\t// a lamp\n\t\"import\": \"/light.json\",\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 70, \"shadows\": false } // bright\n\t}\n}\n" );
+	bench.write( "room.json", "{\n\t\"name\": \"room\",\n\t\"entities\": {\n\t\t\"1\": { \"name\": \"Shelf\", \"transform\": { \"position\": [ 1, 0, 0 ] } }, // a shelf\n\t\t\"2\": { \"name\": \"Crate\" } // to go\n\t}\n}\n" );
+	auto* lamp = bench.placed( "lamp.json" );
+	auto* room = bench.placed( "room.json" );
+	auto* node = bench.lamp();
+	EXPECT_TRUE( lamp && room && node );
+	if ( !lamp || !room || !node ) return;
+	uf::Object* shelf = NULL, *crate = NULL;
+	room->process( [&]( uf::Entity* e ) { if ( e->getName() == "Shelf" ) shelf = &e->as<uf::Object>(); else if ( e->getName() == "Crate" ) crate = &e->as<uf::Object>(); } );
+	EXPECT_TRUE( shelf && crate );
+	if ( !shelf || !crate ) { lamp->queueDeletion(); room->queueDeletion(); return; }
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 9" );
+	bench.select( *shelf );
+	bench.run( "set transform/position [ 1, 3, 0 ]" );
+	bench.select( *crate );
+	bench.run( "delete" );
+	bench.select( *node );
+	bench.run( "set metadata/light/power 4" );
+	auto* added = madeBy( bench.run( "add /light.json" ) );
+	EXPECT_TRUE( added != NULL );
+	bench.run( "save" );
+	EXPECT_FALSE( bench.unsaved() );
+	// (each where it is written, the rest as it was written)
+	EXPECT_EQ( bench.text( "lamp.json" ), uf::stl::string( "{\n\t// a lamp\n\t\"import\": \"/light.json\",\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 9, \"shadows\": false } // bright\n\t}\n}\n" ) );
+	EXPECT_EQ( bench.text( "room.json" ), uf::stl::string( "{\n\t\"name\": \"room\",\n\t\"entities\": {\n\t\t\"1\": { \"name\": \"Shelf\", \"transform\": { \"position\": [ 1, 3, 0 ] } } // a shelf\n\t}\n}\n" ) );
+	EXPECT_TRUE( bench.text( scene ).starts_with( "{\n\t// the bench's scene\n\t\"name\": \"bench scene\",\n\t\"next id\": 5,\n\t\"entities\": {\n\t\t\"4\": " ) );
+	// (what they are read as again)
+	const auto* lampSaid = uf::description::load( bench.folder + "lamp.json" );
+	auto* again = uf::scene::getCurrentScene().loadChildPointer( bench.folder + "lamp.json", true );
+	EXPECT_TRUE( lampSaid && again );
+	if ( again ) { EXPECT_NEAR( powerOf( *again ), 9.0f, 1.0e-4f ); again->queueDeletion(); }
+	const auto* roomSaid = uf::description::load( bench.folder + "room.json" );
+	EXPECT_TRUE( roomSaid && roomSaid->entities.size() == 1 );
+	if ( roomSaid && roomSaid->entities.size() == 1 ) EXPECT_NEAR( roomSaid->entities.front().transform.position.y, 3.0f, 1.0e-4f );
+	const auto* sceneSaid = uf::description::load( bench.folder + scene );
+	const auto* four = sceneSaid && !sceneSaid->entities.empty() ? &sceneSaid->entities.front() : NULL;
+	EXPECT_TRUE( four && four->id.text() == "4" && four->prefabs.size() == 1 && four->prefabs.front()->source == uf::io::resolveURI( "/light.json" ) );
+	if ( sceneSaid ) EXPECT_EQ( sceneSaid->nextId, (uint32_t) 5 );
+	const auto* ownerSaid = uf::description::load( bench.folder + "owner.json" );
+	const auto* delta = ownerSaid ? ownerSaid->delta( uf::description::Id::of( uf::graph::idOf( uf::graph::modelOf( bench.root() ), 0 ) ) ) : NULL;
+	float power = -1.0f;
+	EXPECT_TRUE( delta && uf::description::read( { delta }, "light.power", power ) );
+	EXPECT_NEAR( power, 4.0f, 1.0e-4f );
+	if ( added ) added->queueDeletion();
+	lamp->queueDeletion();
+	room->queueDeletion();
+})
+
+// a turn of what its file says turned as an axis and an angle is saved as one, which is what is read of it (an orientation beside it is not), an entity's and a
+// node's; a move of what its file places by an offset from what is under it is saved placed outright (else read as that far again from it) (`test Editor`)
+TEST(Editor_ATurnAndAnOffsetAreSavedAsTheirFilesSayThem, {
+	Bench bench( "{\n\t\"name\": \"bench\",\n\t\"metadata\": { \"graph\": { \"nodes\": { \"n0\": { \"transform\": { \"rotation\": { \"axis\": [ 0, 1, 0 ], \"angle\": 0.5 } } } } } }\n}\n" );
+	bench.write( "bulb.json", "{\n\t\"import\": \"/light.json\",\n\t\"transform\": { \"position\": [ 0, 5, 0 ] }\n}\n" );
+	bench.write( "lamp.json", "{\n\t\"import\": \"./bulb.json\",\n\t\"transform\": { \"position\": [ 0, 1, 0 ], \"offset\": true, \"rotation\": { \"axis\": [ 1, 0, 0 ], \"angle\": 0.25 } }\n}\n" );
+	auto* lamp = bench.placed( "lamp.json" );
+	auto* node = bench.lamp();
+	EXPECT_TRUE( lamp && node );
+	if ( !lamp || !node ) return;
+	EXPECT_NEAR( positionOf( *lamp ).y, 6.0f, 1.0e-4f );
+	const auto yaw = []( const pod::Quaternion<>& q ) { return uf::editor::eulerOf( q ).y * 180.0f / 3.14159265f; };
+	bench.select( *lamp );
+	bench.run( "set transform/position [ 0, 7, 0 ]" );
+	bench.run( "set transform/rotation [ 0, 90, 0 ]" );
+	bench.select( *node );
+	bench.run( "set transform/rotation [ 0, 60, 0 ]" );
+	bench.run( "save" );
+	EXPECT_FALSE( bench.unsaved() );
+	auto file = bench.read( "lamp.json" );
+	EXPECT_FALSE( file["transform"].contains( "orientation" ) );
+	EXPECT_FALSE( file["transform"].contains( "offset" ) );
+	// (where it is made again; how it is turned as its file is read: a point light, as it starts, is not)
+	auto* again = uf::scene::getCurrentScene().loadChildPointer( bench.folder + "lamp.json", true );
+	EXPECT_TRUE( again != NULL );
+	if ( again ) { EXPECT_NEAR( positionOf( *again ).y, 7.0f, 1.0e-3f ); again->queueDeletion(); }
+	const auto* turned = uf::description::load( bench.folder + "lamp.json" );
+	EXPECT_TRUE( turned && ( turned->transformSet & uf::description::Description::ORIENTATION ) );
+	if ( turned ) EXPECT_NEAR( yaw( turned->transform.orientation ), 90.0f, 0.05f );
+	const auto owner = bench.read( "owner.json" );
+	EXPECT_FALSE( owner["metadata"]["graph"]["nodes"]["n0"]["transform"].contains( "orientation" ) );
+	const auto* said = uf::description::load( bench.folder + "owner.json" );
+	const auto* delta = said ? said->delta( uf::description::Id::of( "n0" ) ) : NULL;
+	EXPECT_TRUE( delta && ( delta->transformSet & uf::description::Description::ORIENTATION ) );
+	if ( delta ) EXPECT_NEAR( yaw( delta->transform.orientation ), 60.0f, 0.05f );
+	lamp->queueDeletion();
+})
+
+// a node its file places by an offset from where its importer put it, changed and made again as its region comes back, is where it was (the editor's delta puts
+// it there outright, not that far again); its file keeps the offset (`test Editor`)
+TEST(Editor_ANodePlacedByAnOffsetIsWhereItWasAsItIsMadeAgain, {
+	Bench bench( "{\n\t\"name\": \"bench\",\n\t\"metadata\": { \"graph\": { \"nodes\": { \"n0\": { \"transform\": { \"position\": [ 0, 1, 0 ], \"offset\": true } } } } }\n}\n" );
+	auto* lamp = bench.lamp();
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	const auto at = positionOf( *lamp );
+	EXPECT_NEAR( at.y, 1.0f, 1.0e-4f );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 3" );
+	bench.away();
+	bench.back();
+	lamp = bench.lamp();
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	EXPECT_NEAR( positionOf( *lamp ).y, at.y, 1.0e-4f );
+	bench.run( "save" );
+	const auto node = bench.read( "owner.json" )["metadata"]["graph"]["nodes"]["n0"];
+	EXPECT_TRUE( node["transform"]["offset"].as<bool>( false ) );
+	EXPECT_NEAR( node["transform"]["position"][1].as<float>( -1.0f ), 1.0f, 1.0e-4f );
+	EXPECT_NEAR( node["metadata"]["light"]["power"].as<float>( -1.0f ), 3.0f, 1.0e-4f );
+})
+
+// a node's delta is saved where its graph's root is said: under the entry of the file it is one of the entities of, not in a file of the root's own (`test Editor`)
+TEST(Editor_ANodesDeltaIsSavedWhereItsGraphsRootIsSaid, {
+	Bench bench;
+	bench.write( "room.json", "{\n\t\"name\": \"room\",\n\t\"entities\": {\n\t\t\"7\": { \"name\": \"bench\" }\n\t}\n}\n" );
+	const auto* room = uf::description::load( bench.folder + "room.json" );
+	if ( !room || room->entities.size() != 1 ) { EXPECT_TRUE( room && room->entities.size() == 1 ); return; }
+	// (the graph's root one of room.json's entities: room.json#7, its nodes' IDs under it)
+	auto& origin = bench.root().getComponent<uf::description::Origin>();
+	origin.description = &room->entities.front();
+	origin.scope = bench.folder + "room.json";
+	auto* lamp = bench.lamp();
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	EXPECT_EQ( uf::description::idOf( *lamp ), bench.folder + "room.json#7/" + uf::graph::idOf( uf::graph::modelOf( bench.root() ), 0 ) );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 3" );
+	bench.run( "save" );
+	EXPECT_FALSE( bench.unsaved() );
+	auto file = bench.read( "room.json" );
+	EXPECT_NEAR( file["entities"]["7"]["metadata"]["graph"]["nodes"]["n0"]["metadata"]["light"]["power"].as<float>( -1.0f ), 3.0f, 1.0e-4f );
+	EXPECT_FALSE( bench.read( "owner.json" ).contains( "metadata" ) );
+})
+
+// a node saying an ID another said first (it has none of its own) is changed and undone, taken out and put back, by its place in its graph's instance
+// (`test Editor`)
+TEST(Editor_ANodeOfNoIDOfItsOwnIsTakenOutAndPutBack, {
+	Bench bench;
+	auto& root = bench.root();
+	{
+		auto& model = uf::graph::ownModel( bench.import );
+		for ( const char* name : { "first", "again" } ) {
+			uf::graph::builderOf( bench.import, model.nodes.emplace_back() ).name( name ).prefab( "/light.json" ).id( { uf::description::Id::SOURCE, 12 } );
+			model.root.children.emplace_back( (int32_t) model.nodes.size() - 1 );
+		}
+	}
+	bench.described();
+	for ( int32_t index : { 1, 2 } ) uf::graph::process( root, index, root );
+	auto* again = uf::graph::entityOf( root, 2 );
+	if ( !again ) { EXPECT_TRUE( again != NULL ); return; }
+	again->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	EXPECT_EQ( uf::description::idOf( *again ), uf::stl::string( "" ) ); // (12 is the first's)
+	const float power = powerOf( *again );
+	bench.select( *again );
+	bench.run( "set metadata/light/power 3" );
+	EXPECT_NEAR( powerOf( *again ), 3.0f, 1.0e-4f );
+	bench.run( "undo" );
+	EXPECT_NEAR( powerOf( *again ), power, 1.0e-4f );
+	bench.run( "delete" );
+	EXPECT_TRUE( uf::graph::entityOf( root, 2 ) == NULL );
+	bench.run( "undo" );
+	EXPECT_TRUE( uf::graph::entityOf( root, 2 ) != NULL );
+	bench.run( "redo" );
+	EXPECT_TRUE( uf::graph::entityOf( root, 2 ) == NULL );
+	bench.run( "undo" );
+	EXPECT_TRUE( uf::graph::entityOf( root, 2 ) != NULL );
+})
+
+// what was changed of one made from a file other scenes have too (a template, outside the scene's folder) is saved into a file of the scene's own that imports
+// it, which the scene lists in its place; the scene's player (its world spawns it from its file, which is its ID) the same way, into the scene's own player
+// file (`test Editor`)
+TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
+	Bench bench;
+	auto& scene = uf::scene::getCurrentScene();
+	const uf::stl::string templates = "user://tmp/editor_test_templates/";
+	std::filesystem::remove_all( uf::vfs::resolveBase( templates ).c_str() );
+	uf::vfs::mkdir( templates );
+	const auto put = [&]( const char* name, const uf::stl::string& text ) { uf::vfs::write( templates + name, text.data(), text.size() ); uf::description::forget( templates + name ); };
+	const uf::stl::string lampText = "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 70 } }\n}\n";
+	put( "lamp.json", lampText );
+	put( "player.json", "{\n\t\"name\": \"Player\",\n\t\"import\": \"/light.json\"\n}\n" );
+	const auto listing = ownScene( bench, FMT_FORMAT( "{{\n\t\"name\": \"bench scene\",\n\t\"assets\": [\n\t\t{{ \"filename\": \"{}lamp.json\", \"delay\": 2 }}, // the lamp\n\t\t\"./other.json\"\n\t]\n}}\n", templates ).c_str() );
+	const auto made = [&]( const char* name ) {
+		auto& entity = scene.loadChild( templates + name, false );
+		entity.getComponent<uf::description::Origin>().fromFile = true; // (made as the file that lists it makes it; the player: as its world should spawn it)
+		entity.initialize();
+		return &entity;
+	};
+	auto* lamp = made( "lamp.json" );
+	bench.select( *lamp );
+	bench.run( "set metadata/light/power 9" );
+	bench.run( "save" );
+	EXPECT_FALSE( bench.unsaved() );
+	{
+		uf::stl::vector<uint8_t> bytes;
+		uf::vfs::read( templates + "lamp.json", bytes );
+		EXPECT_EQ( uf::stl::string( bytes.begin(), bytes.end() ), lampText ); // (the template as it was)
+	}
+	EXPECT_EQ( bench.text( listing ), uf::stl::string( "{\n\t\"name\": \"bench scene\",\n\t\"assets\": [\n\t\t{ \"delay\": 2, \"filename\": \"./lamp.json\" }, // the lamp\n\t\t\"./other.json\"\n\t]\n}\n" ) );
+	auto own = bench.read( "lamp.json" );
+	EXPECT_EQ( own["import"].as<uf::stl::string>( "" ), templates + "lamp.json" );
+	EXPECT_TRUE( bench.text( "lamp.json" ).find( '\r' ) == uf::stl::string::npos ); // (its lines ended as the data's are)
+	EXPECT_NEAR( own["metadata"]["light"]["power"].as<float>( -1.0f ), 9.0f, 1.0e-4f );
+	lamp->queueDeletion();
+	// (the player, where the scene has none other)
+	auto* player = made( "player.json" );
+	if ( &scene.getPlayer() == player ) {
+		EXPECT_EQ( uf::description::idOf( *player ), templates + "player.json" );
+		bench.select( *player );
+		bench.run( "set metadata/light/power 5" );
+		bench.run( "save" );
+		EXPECT_FALSE( bench.unsaved() );
+		auto file = bench.read( "player.json" );
+		EXPECT_EQ( file["import"].as<uf::stl::string>( "" ), templates + "player.json" );
+		EXPECT_NEAR( file["metadata"]["light"]["power"].as<float>( -1.0f ), 5.0f, 1.0e-4f );
+	}
+	player->queueDeletion();
+	std::filesystem::remove_all( uf::vfs::resolveBase( templates ).c_str() );
+})
+
+// a duplicate and an exported prefab carry what was changed of a script's properties (what nothing but it claims) as well as of a behavior's (`test Editor`)
+TEST(Editor_ADuplicateAndAPrefabCarryAScriptsProperties, {
+	Bench bench;
+	ownScene( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	static const uf::property::Declared* table = []{
+		uf::property::Declared made;
+		made.table.name = "zzbench";
+		ext::json::Value one; one = 1.0;
+		made.add( "zzbench.speed", "how fast", uf::property::Type::FLOAT, false, one );
+		return uf::property::declare( "test://editor_tests#zzbench", std::move( made ) );
+	}();
+	if ( !table ) { EXPECT_TRUE( table != NULL ); return; }
+	bench.write( "lamp.json", "{\n\t\"import\": \"/light.json\"\n}\n" );
+	auto* lamp = bench.placed( "lamp.json" );
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	uf::property::attach( *lamp, *table );
+	bench.select( *lamp );
+	bench.run( "set metadata/zzbench/speed 9" );
+	bench.run( "set metadata/light/power 4" );
+	const auto speedOf = [&]( uf::Object& entity ) { uf::property::attach( entity, *table ); return uf::property::get( entity, "zzbench.speed" ).as<float>( -1.0f ); };
+	auto* copy = madeBy( bench.run( "duplicate" ) );
+	EXPECT_TRUE( copy != NULL );
+	if ( copy ) {
+		EXPECT_NEAR( speedOf( *copy ), 9.0f, 1.0e-4f );
+		EXPECT_NEAR( powerOf( *copy ), 4.0f, 1.0e-4f );
+		bench.run( "undo" );
+	}
+	bench.select( *lamp );
+	const auto said = bench.run( "export prefab " + bench.folder + "prefabs" );
+	EXPECT_TRUE( said.find( bench.folder + "prefabs/" ) != uf::stl::string::npos );
+	const auto at = said.find( bench.folder + "prefabs/" ), end = said.find( ".pack", at );
+	auto* added = at != uf::stl::string::npos && end != uf::stl::string::npos ? madeBy( bench.run( "add " + said.substr( at, end + 5 - at ) ) ) : NULL;
+	EXPECT_TRUE( added != NULL );
+	if ( added ) {
+		EXPECT_NEAR( speedOf( *added ), 9.0f, 1.0e-4f );
+		EXPECT_NEAR( powerOf( *added ), 4.0f, 1.0e-4f );
+		bench.run( "undo" );
+	}
+	bench.select( *lamp );
+	bench.run( "revert" );
+	lamp->queueDeletion();
 })
 
 #endif
@@ -713,7 +1212,7 @@ TEST(Editor_TheMapperMapsIntoTheScenesMap, {
 	}
 	auto file = bench.read( scene );
 	EXPECT_TRUE( file["entities"].contains( "1" ) );
-	EXPECT_EQ( file["entities"]["1"]["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "./map.geom" ) );
+	EXPECT_EQ( file["entities"]["1"]["assets"][0]["filename"].as<uf::stl::string>( "" ), uf::stl::string( "./map.geom" ) ); // (as its description says it, from the scene's folder)
 	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) e->queueDeletion(); } );
 })
 

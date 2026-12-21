@@ -1,4 +1,5 @@
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/graph/spawn.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/gi/static.h>
 #include <uf/utils/math/physics.h>
@@ -42,7 +43,7 @@ namespace {
 	}
 }
 
-// (what every scene's graphs asked, and the start-up tests' before there is a scene: a restart lets all of it arrive)
+// reads outstanding across every scene, plus the start-up tests' before there is one; a restart waits for all of them
 size_t uf::graph::reading() {
 	size_t outstanding = 0;
 	for ( auto* scene : uf::scene::scenes ) if ( scene && scene->hasComponent<uf::graph::Residency>() ) outstanding += scene->getComponent<uf::graph::Residency>().outstanding;
@@ -53,7 +54,7 @@ void graphdetail::drawNode( uf::Object& root, const pod::Node& node, uf::Object&
 	if ( !uf::graph::drawDefaultsOf( root ).render ) return;
 	const auto& model = uf::graph::modelOf( root );
 	auto& drawable = entity.getComponent<pod::Drawable>();
-	// drawn already: its buffers again (bound again, its addresses again)
+	// drawn already: its buffers updated, rebound at new addresses
 	if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, uf::graph::ofHolder<uf::graph::Resources>( root ).meshes.map[model.meshes[node.mesh]] );
 	else graphdetail::drawMesh( root, entity );
 	uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( root ), model.primitives[node.mesh] );
@@ -61,21 +62,19 @@ void graphdetail::drawNode( uf::Object& root, const pod::Node& node, uf::Object&
 void uf::graph::reload( uf::Object& root, const pod::Node& node ) {
 	const auto& model = uf::graph::modelOf( root );
 	auto* drawn = uf::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
-	// one not set up yet: its body now, its draws as it is set up (uf::GraphNodeBehavior)
-	const bool early = drawn && !drawn->isValid();
-	if ( !early && !uf::graph::objectOf( drawn ) ) return;
+	// none if gone, released or not set up yet: draws and bodies are set up as its instance enters, uf::graph::enter
+	if ( !uf::graph::objectOf( drawn ) ) return;
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto& entity = *drawn;
 
 	auto meshName = model.meshes[node.mesh];
-	// (a mesh given up since it was asked for has no data)
+	// a mesh evicted since it was requested has no data
 	if ( uf::graph::ofHolder<uf::graph::Residency>( root ).meshes.count( meshName ) > 0 ) return;
 	auto& mesh = resources.meshes.map[meshName];
 
-	if ( !early ) graphdetail::drawNode( root, node, entity );
-	else if ( entity.hasComponent<uf::graph::Part>() ) entity.getComponent<uf::graph::Part>().meshIn = true;
+	graphdetail::drawNode( root, node, entity );
 
-	// its body, of its mesh or of its collision model, as its entity says (uf::ObjectBehavior; a shape's is made by the entity)
+	// its body from its mesh or collision model, per its entity's physics, uf::ObjectBehavior; the entity builds shape bodies itself
 	if ( const auto& physics = uf::ObjectBehavior::physicsOf( entity ); physics.ofItsMesh() ) {
 		const auto collider = uf::graph::colliderOf( model, meshName );
 		auto& bvh = resources.bvhs[collider.empty() ? meshName : collider];
@@ -103,8 +102,7 @@ void uf::graph::reload( uf::Object& root ) {
 	auto& scene = uf::scene::getCurrentScene();
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto& residency = uf::graph::ofHolder<uf::graph::Residency>( root );
-	// (what its reads find as they arrive, frames later: its instance and its streams, the same objects whether it is staged or entered, while it lives;
-	// its root is what its entities name then, graphdetail::rootOf; its registry, while it lives)
+	// reads arrive frames later: root, instance and streams are valid while `lives`, the resources while `registry`
 	auto& instance = root.getComponent<uf::graph::Instance>();
 	auto& streams = root.getComponent<uf::graph::Streaming>();
 	const std::weak_ptr<bool> lives = instance.lifetime;
@@ -113,9 +111,8 @@ void uf::graph::reload( uf::Object& root ) {
 	uf::stl::unordered_map<uf::stl::string, TextureDescriptor> textureDescriptors;
 	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<int32_t>> textureDeps;
 
-	// what a reload asked to be read (mesh draws, buffers, textures) is outstanding until it arrives, nothing of this instance is asked again meanwhile
-	// a count, since both kinds of work are in it; a texture only reload used to set a flag that a mesh's came back to clear. The instance's own: one
-	// reloaded once (not the world's, which is reloaded as it streams) was never made when another's reads held them all back
+	// a reload's reads, mesh draws, buffers and textures, are outstanding until they arrive; nothing of this instance is requested again meanwhile
+	// a count, not a flag: a texture-only reload's flag was cleared by a mesh's arrival; per instance, or one reloaded once could starve behind another's
 	auto& outstanding = streams.outstanding;
 	if ( outstanding > 0 ) {
 		if ( uf::time::current - streams.outstandingSince < 15.0 ) return;
@@ -197,7 +194,7 @@ void uf::graph::reload( uf::Object& root ) {
 		const int32_t index = (int32_t) place;
 		if ( !(0 <= node.mesh && node.mesh < model.meshes.size()) ) continue;
 		auto* spawned = instance.entityOf( index );
-		if ( !spawned ) continue;
+		if ( !spawned || uf::graph::despawned( root, index ) ) continue; // a detached one, its region away, needs none
 
 		auto& entity = *spawned;
 
@@ -215,8 +212,8 @@ void uf::graph::reload( uf::Object& root ) {
 			work.queuedLODs.resize( primitives.size(), -1 );
 		}
 
-		// (by the registry's key, not into its map: a key put in through the map is not its, and a release that gives the mesh back does not find the BVH
-		// to give back with it: the next mesh of that name would collide as that BVH's triangles)
+		// by the resources' key, not the raw map: a key added through the map is untracked, so a release would miss this BVH and the next mesh
+		// of that name would collide as its triangles
 		auto& bvh = resources.bvhs[meshName];
 		const auto& bvhStream = streamOf( model.streams.bvhs, meshName );
 		if ( bvh.indices.empty() && bvhStream.buffer.length > 0 ) {
@@ -245,7 +242,7 @@ void uf::graph::reload( uf::Object& root ) {
 				if ( mesh.buffers[attribute.buffer].empty() && !meshStream.buffers.empty() ) buffersEmpty = true;
 			}
 
-			// a given up mesh has no graphic until asked for (see uf/engine/graph/residency.h)
+			// an evicted mesh has no graphic until requested, see uf/engine/graph/residency.h
 			auto& meshes = residency.meshes;
 			auto given = meshes.find( meshName );
 			if ( !buffersEmpty && given != meshes.end() ) { meshes.erase( given ); given = meshes.end(); }
@@ -267,7 +264,7 @@ void uf::graph::reload( uf::Object& root ) {
 
 	if ( streams.textures ) for ( size_t place = 0; place < model.nodes.size(); ++place ) {
 		const auto& node = model.nodes[place];
-		if ( instance.entityOf( (int32_t) place ) || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
+		if ( ( instance.entityOf( (int32_t) place ) && !uf::graph::despawned( root, (int32_t) place ) ) || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
 		auto found = resources.primitives.map.find( model.primitives[node.mesh] );
 		if ( found == resources.primitives.map.end() ) continue;
 		for ( auto& primitive : found->second ) registerDraw( primitive, false, (int32_t) place );
@@ -287,7 +284,7 @@ void uf::graph::reload( uf::Object& root ) {
 
 
 	const int32_t loadBudget = streams.texturesPerReload;
-	int32_t startedLoads = 0, detailsMade = 0;
+	int32_t startedLoads = 0, detailsUpdated = 0;
 	for ( auto& [ key, descriptor ] : textureDescriptors ) {
 		auto& entry = resources.images[key];
 		auto& image = entry.data;
@@ -306,7 +303,7 @@ void uf::graph::reload( uf::Object& root ) {
 			size_t readLen = imgStream.buffer.length > 0 ? imgStream.buffer.length : uf::io::size(imgStream.buffer.filename);
 			if ( readLen <= 0 ) continue;
 
-			ctx->desc = entry.desc; // (decided at process: a cube's srgb as process has it, where this pass had it linear)
+			ctx->desc = entry.desc; // as decided at process: a cube's srgb, which this pass had linear
 			ctx->desc.kind = entry.kind;
 			ctx->key = key;
 			ctx->detail = target;
@@ -322,32 +319,32 @@ void uf::graph::reload( uf::Object& root ) {
 
 				uf::thread::queue( uf::thread::mainThreadName, [ctx, &resources, registry, arrived]() mutable {
 					arrived();
-					if ( registry.expired() ) return; // (its registry went with its scene)
+					if ( registry.expired() ) return; // the resources were destroyed with their scene
 					auto key = ctx->key;
 					resources.images[key].data = std::move(ctx->image);
 
 					auto& entry = resources.images[key];
 					const int level = detailFor( entry.data, ctx->detail );
-					const auto give = [&]( const uf::Image& made ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, made ); else entry.texture = uf::renderer::createTexture( made, ctx->desc ); };
+					const auto give = [&]( const uf::Image& scaled ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, scaled ); else entry.texture = uf::renderer::createTexture( scaled, ctx->desc ); };
 					uf::Image scratch;
 					give( drawnImage( entry.data, ctx->desc, level, scratch ) );
 					entry.detail = (uint8_t) level;
-					// (what draws with it: Vulkan's table is the view's, made of the scene's images each frame; GL's drawables are bound to the scene's images again when they change)
+					// no rebind here: Vulkan's view table is rebuilt from the scene's images each frame, GL rebinds its drawables when they change
 
 				#if UF_ENV_DREAMCAST
 					resources.images[key].data.clear();
 				#endif
 				});
 			});
-		} else if ( visible && entry.texture && target != entry.detail && !image.getPixels().empty() && detailsMade < streams.detailPerReload ) {
+		} else if ( visible && entry.texture && target != entry.detail && !image.getPixels().empty() && detailsUpdated < streams.detailPerReload ) {
 			const int level = detailFor( image, target );
 			if ( level == entry.detail ) continue;
-			++detailsMade;
+			++detailsUpdated;
 			uf::Image scratch;
-			uf::renderer::updateTexture( entry.texture, drawnImage( image, entry.desc, level, scratch ) ); // (made again as it was described)
+			uf::renderer::updateTexture( entry.texture, drawnImage( image, entry.desc, level, scratch ) ); // rebuilt per its descriptor
 			entry.detail = (uint8_t) level;
 		} else if ( !visible && entry.texture && !descriptor.cube && descriptor.layers <= 1 ) {
-			// plain 2D only (as it was when an evicted cube map took the 2D empty texture's place and shifted every slot after it: a cube keeps its kind now)
+			// plain 2D only: an evicted cube map once took the 2D empty texture's place, shifting every later slot
 			image.clear();
 			uf::renderer::destroyTexture( entry.texture );
 			entry.texture = 0;
@@ -364,10 +361,12 @@ void uf::graph::reload( uf::Object& root ) {
 		auto ctx = std::make_shared<LoadMeshContext>();
 
 		// lambda hell, would be nice to instead allow for a void* userdata argument, but for now this isn't every frame so the penalty is negligible
-		auto finalizeStream = [ctx, instance = &instance, &resources, holder = &uf::graph::holderOf( root ), lives, registry, arrived]() {
-			if ( lives.expired() || registry.expired() ) return arrived(); // (it went, or its registry did: what was read is no one's)
-			auto* root = graphdetail::rootOf( *instance ); // (none: none of its entities is left to draw it)
-			const auto meshKey = instance->model->meshes[ctx->meshID]; // (a copy: its model is made its own below, a shared one copied)
+		// its root, or none when no entity is left to draw it
+		const auto drawer = [root = &root, instance = &instance]() -> uf::Object* { for ( auto* entity : instance->entities ) if ( entity ) return root; return NULL; };
+		auto finalizeStream = [ctx, instance = &instance, &resources, holder = &uf::graph::holderOf( root ), lives, registry, arrived, drawer]() {
+			if ( lives.expired() || registry.expired() ) return arrived(); // it or its resources are gone: the data read is no one's
+			auto* root = drawer();
+			const auto meshKey = instance->model->meshes[ctx->meshID]; // a copy: ownModel below may replace a shared model
 			auto& mesh = resources.meshes.map[meshKey];
 			auto& primitives = resources.primitives.map[instance->model->primitives[ctx->meshID]];
 			auto& bvh = resources.bvhs[meshKey];
@@ -382,7 +381,7 @@ void uf::graph::reload( uf::Object& root ) {
 			bool rebuildBvh = false;
 			if ( !ctx->bvhRawBuffer.empty() ) {
 				if ( !uf::bvh::deserialize( bvh, ctx->bvhRawBuffer ) && root ) {
-					uf::graph::ownModel( *root ).streams.bvhs[meshKey].buffer.length = 0; // (not read again: made of its mesh)
+					uf::graph::ownModel( *root ).streams.bvhs[meshKey].buffer.length = 0; // not read again: built from its mesh
 				}
 				ctx->bvhRawBuffer.clear();
 				ctx->bvhRawBuffer.shrink_to_fit();
@@ -422,9 +421,9 @@ void uf::graph::reload( uf::Object& root ) {
 			arrived();
 		};
 
-		auto finalizeFullLoad = [ctx, instance = &instance, &resources, lives, registry, arrived]() {
-			if ( lives.expired() || registry.expired() ) return arrived(); // (it went, or its registry did: what was read is no one's)
-			auto* root = graphdetail::rootOf( *instance ); // (none: none of its entities is left to draw it)
+		auto finalizeFullLoad = [ctx, instance = &instance, &resources, lives, registry, arrived, drawer]() {
+			if ( lives.expired() || registry.expired() ) return arrived(); // it or its resources are gone: the data read is no one's
+			auto* root = drawer();
 			auto& meshKey = instance->model->meshes[ctx->meshID];
 			auto& mesh = resources.meshes.map[meshKey];
 			auto& bvh = resources.bvhs[meshKey];
@@ -672,11 +671,8 @@ void uf::graph::reload( uf::Object& root ) {
 				uf::thread::queue( uf::thread::mainThreadName, finalizeFullLoad );
 			}
 		} else if ( work.needsFallbackBinding ) {
-			uf::thread::queue( uf::thread::mainThreadName, [instance = &instance, lives, registry, deps = std::move(work.dependentNodes)]() {
-				if ( lives.expired() || registry.expired() ) return; // (it went before this came round)
-				auto* root = graphdetail::rootOf( *instance ); // (staged or entered: what its entities name now)
-				if ( root ) for ( auto nodeID : deps ) uf::graph::reload( *root, instance->model->nodes[nodeID] );
-			});
+			// in memory: drawn and given its body now, on the main thread
+			for ( auto nodeID : work.dependentNodes ) uf::graph::reload( root, model.nodes[nodeID] );
 		}
 	}
 

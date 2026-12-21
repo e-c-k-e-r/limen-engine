@@ -64,7 +64,7 @@ bool uf::procgen::generate( const TownSettings& settings, Town& out ) {
 	const uint32_t houses = settings.houses ? settings.houses : uint32_t( w * d / 24 );
 	out = Town(); out.settings = settings; out.width = w; out.depth = d;
 	for ( uint32_t attempt = 0; attempt < std::max<uint32_t>( settings.tries, 1 ); ++attempt ) {
-		// a road not joined to the ones across the middle is made again
+		// a road not joined to the ones across the middle is regenerated
 		uf::stl::vector<uint8_t> banned( size_t( w ) * d, 0 );
 		uf::stl::vector<uint32_t> others;
 		for ( uint32_t t = 0; t < set.tiles.tiles.size(); ++t ) if ( set.kind[t].compare( 0, 4, "road" ) != 0 ) others.emplace_back( t );

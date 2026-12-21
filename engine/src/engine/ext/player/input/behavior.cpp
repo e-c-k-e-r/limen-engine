@@ -16,7 +16,7 @@
 #define ONE_OVER_SIXTY 0.016666f
 
 namespace {
-	// the controls of this tick as a demo keeps them
+	// this tick's controls as a demo records them
 	pod::DemoInput demoInput( const ext::PlayerInputBehavior::Metadata& state ) {
 		pod::DemoInput input;
 		input.movement = state.movement; input.look = state.look; input.magnitude = state.magnitude;
@@ -70,7 +70,7 @@ void ext::PlayerInputBehavior::tick(uf::Object& self) {
 		return;
 	}
 
-	// the menu's key, pressed: seen out of control too (one still held as a menu closes is not one that opens the pause menu)
+	// the menu key's press, seen out of control too: one still held as a menu closes does not open the pause menu
 	const bool menuDown = uf::Window::focused && ( uf::inputs::kbm::states::Escape || ( spec::controller::connected() && uf::inputs::controller::states::START ) );
 	const bool menuPressed = menuDown && !state.menuHeld;
 	state.menuHeld = menuDown;
@@ -78,7 +78,7 @@ void ext::PlayerInputBehavior::tick(uf::Object& self) {
 	// not in control
 	if ( !state.control ) { uf::demo::recordInput( ::demoInput( state ) ); return; }
 
-	// the actions (the keys' and the pad's buttons' binds: configs/input.json, `bind`)
+	// actions bound to keys and pad buttons: configs/input.json, `bind`
 	if ( uf::Window::focused ) {
 		using uf::inputs::action;
 		if ( action( "forward" ) ) state.movement.y += 1.0f;
@@ -141,8 +141,8 @@ void ext::PlayerInputBehavior::destroy(uf::Object& self) {}
 #undef this
 
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h), as Sol had it (its hooks only here: nothing else hands this type to Lua); Sol named all
-// four behaviors' metadata "Metadata", one global over the other, so there is no global, only the component
+// bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
+// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
 UF_LUA_NATIVE( ext::PlayerInputBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::PlayerInputBehavior::Metadata)
 namespace {

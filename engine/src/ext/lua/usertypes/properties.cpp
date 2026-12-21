@@ -10,16 +10,16 @@ namespace {
 	using namespace ext::lua::native;
 	using Type = uf::property::Type;
 
-	// a script's view of an entity's values of a table: a name read is its value (typed: no JSON but a json one's), one set is set as any property is
-	// (checked, then told); a group of them is a view of its own
+	// a script's view of an entity's values of a table: reads are typed, JSON only for json properties; writes are checked and reported
+	// as any property set; a group is a view of its own
 	struct View {
 		uf::Entity* entity = nullptr;
 		const uf::property::Declared* declared = nullptr;
-		void* object = nullptr; // its slots (where they stay while it has them)
-		int names = LUA_NOREF; // (the registry's) its names: one to its slot, a group's to minus the reference of the group's names
+		void* object = nullptr; // its slots, stable while it has them
+		int names = LUA_NOREF; // registry ref of name -> slot, or a group's -ref of its own names
 	};
 
-	// a property's name past its table's ("door.sounds.open": sounds.open)
+	// a property's name relative to its table: "door.sounds.open" is sounds.open
 	uf::stl::string shortOf( const uf::property::Declared& declared, const uf::property::Property& property ) {
 		const auto& prefix = declared.table.name;
 		return property.name.size() > prefix.size() + 1 && property.name.compare( 0, prefix.size(), prefix ) == 0 && property.name[prefix.size()] == '.' ? property.name.substr( prefix.size() + 1 ) : property.name;
@@ -57,7 +57,7 @@ namespace {
 		return cached[&declared] = root;
 	}
 
-	// a value as Lua has it: a vec3 or vec4 a Vector3f or Vector4f, a vec2 or a list a table, json as a table, a named one its name, an unset one nil
+	// values to Lua: vec3 and vec4 as Vector3f and Vector4f, vec2 and lists as tables, json as a table, named ones by name, unset nil
 	void pushOf( lua_State* L, bool v ) { lua_pushboolean( L, v ); }
 	void pushOf( lua_State* L, int64_t v ) { lua_pushinteger( L, (lua_Integer) v ); }
 	void pushOf( lua_State* L, double v ) { lua_pushnumber( L, v ); }
@@ -76,7 +76,7 @@ namespace {
 		const auto& property = declared.table.properties[i];
 		const void* at = property.in( object );
 		const bool optional = declared.optional[i];
-		if ( !property.names.empty() && declared.types[i] == Type::INT && !optional ) { // (a named one by its name)
+		if ( !property.names.empty() && declared.types[i] == Type::INT && !optional ) { // named: by name
 			const int64_t number = *(const int64_t*) at;
 			for ( const auto& n : property.names ) if ( n.value == number ) { lua_pushstring( L, n.name ); return; }
 		}
@@ -93,7 +93,7 @@ namespace {
 			default: pushOf( L, *(const ext::json::Value*) at ); break;
 		}
 	}
-	// what Lua has as JSON, false when it is none (a function, an entity)
+	// a Lua value as JSON; false for functions, entities and other non-values
 	bool jsonOf( lua_State* L, int i, ext::json::Value& out ) {
 		switch ( lua_type( L, i ) ) {
 			case LUA_TNIL: case LUA_TNONE: out = ext::json::Value(); return true;
@@ -108,7 +108,7 @@ namespace {
 			default: return false;
 		}
 	}
-	// a name of a view: its slot (>= 0), a group's names (< 0), or none
+	// a view's name: a slot >= 0, a group's names < 0, or none
 	bool lookup( lua_State* L, const View& view, int key, lua_Integer& at ) {
 		lua_rawgeti( L, LUA_REGISTRYINDEX, view.names );
 		lua_pushvalue( L, key );
@@ -126,7 +126,7 @@ namespace {
 		else ::pushValue( L, *view->declared, (size_t) at, view->object );
 		return 1;
 	}
-	// set as uf::property sets (checked: its kind, values or range; nil its default), then what it is told of a change is (its changed)
+	// sets as uf::property does, checking kind, values or range, nil the default; then calls its changed
 	int viewNewIndex( lua_State* L ) {
 		const View* view = to<View>( L, 1 );
 		lua_Integer at = 0;
@@ -134,7 +134,7 @@ namespace {
 		if ( at < 0 ) return luaL_error( L, "%s is a group of properties", lua_tostring( L, 2 ) );
 		const auto& property = view->declared->table.properties[(size_t) at];
 		bool failed = false;
-		{ // (nothing of C++ left when a Lua error leaves)
+		{ // scoped: luaL_error longjmps past C++ destructors
 			ext::json::Value value;
 			const auto why = ::jsonOf( L, 3, value ) ? uf::property::set( view->declared->table, view->object, property.name, value ) : FMT_FORMAT( "a {} is not a value of {}", luaL_typename( L, 3 ), property.name );
 			if ( !why.empty() ) { lua_pushlstring( L, why.data(), why.size() ); failed = true; }
@@ -149,7 +149,7 @@ namespace {
 		return 1;
 	}
 
-	// a declaration's entries by their names (dotted below the table's, sorted: a table's own order is not kept), a group's walked into
+	// a declaration's entries by dotted name below the table's, sorted since Lua tables have no order; groups are walked into
 	struct Entry { uf::stl::string name; sol::object value; };
 	bool isGroup( const sol::object& value ) {
 		if ( value.get_type() != sol::type::table ) return false;
@@ -169,8 +169,8 @@ namespace {
 		}
 		return why;
 	}
-	// the type of a default (when no kind is given): a boolean, a number (a float: an int needs its kind), a string, two to four numbers a vector, numbers or
-	// strings a list, else json
+	// a type from `kind`, else from the default: boolean, number as float since int needs its kind, string, 2 to 4 numbers a vector,
+	// numbers or strings a list, else json
 	bool kindOf( const uf::stl::string& kind, const ext::json::Value& fallback, Type& type ) {
 		const auto first = fallback.is_array() && !fallback.empty() ? fallback[0] : ext::json::Value();
 		const size_t n = fallback.is_array() ? fallback.size() : 0;
@@ -196,7 +196,7 @@ namespace {
 		else type = Type::JSON;
 		return true;
 	}
-	// a declaration's entry as a property: { default, description, kind =, min =, max =, among =, named =, was = }, or its default alone; "" or why not
+	// a declaration entry as a property: { default, description, kind =, min =, max =, among =, named =, was = } or a bare default; "" or why it failed
 	uf::stl::string added( uf::property::Declared& building, const Entry& entry ) {
 		const bool described = entry.value.get_type() == sol::type::table;
 		const sol::table options = described ? entry.value.as<sol::table>() : sol::table();
@@ -222,7 +222,7 @@ namespace {
 			if ( !among.is_array() ) return FMT_FORMAT( "{}: what it is among is not a list", entry.name );
 			property.among( among );
 		}
-		if ( isNamed ) { // (by number, then name: a number's first name is the one it reads back as)
+		if ( isNamed ) { // sorted by number then name: a number reads back as its first name
 			uf::stl::vector<std::pair<int64_t, uf::stl::string>> names;
 			for ( const auto& [ k, n ] : named.as<sol::table>() ) {
 				if ( k.get_type() != sol::type::string || n.get_type() != sol::type::number ) return FMT_FORMAT( "{}: its names are not name = number", entry.name );
@@ -247,7 +247,7 @@ namespace {
 		for ( const auto& entry : entries ) if ( !( why = ::added( building, entry ) ).empty() ) return why;
 		return "";
 	}
-	// what it is told of a change of one: the script's function, given its name (past the table's) and its value
+	// change callback: the script's function, given the relative name and value
 	void tell( LUA_FUN function, uf::property::Values& values ) {
 		values.changed = [function]( uf::Entity&, const uf::property::Values& values, const uf::property::Property& property ) {
 			lua_State* L = function.lua_state();
@@ -283,14 +283,14 @@ int ext::lua::properties( lua_State* L ) {
 	const uf::property::Declared* declared = nullptr;
 	void* object = nullptr;
 	bool failed = false;
-	{ // (nothing of C++ left when a Lua error leaves)
+	{ // scoped: luaL_error longjmps past C++ destructors
 		const uf::stl::string name = lua_tostring( L, 2 );
 		if ( !declaring ) {
 			auto* declarations = uf::property::declarationsOf( self );
 			auto* values = declarations ? declarations->find( name ) : nullptr;
 			if ( values ) { declared = values->declared; object = values->object(); }
 		} else {
-			// one a script: by its file (its chunk's name) and its name
+			// one per script: keyed by its chunk name and the table name
 			lua_Debug ar;
 			uf::stl::string source;
 			if ( lua_getstack( L, 1, &ar ) && lua_getinfo( L, "S", &ar ) && ar.source ) source = ar.source;

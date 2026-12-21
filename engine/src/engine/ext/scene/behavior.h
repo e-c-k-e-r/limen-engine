@@ -14,7 +14,7 @@
 
 namespace ext {
 	namespace ExtSceneBehavior {
-		// what a change of a property makes again (uf::property): the view's scale, its sky box; the view's own (its noise, post passes, the PVR's modes) are taken when it is made again
+		// property change effects: view scale, sky box; view settings such as noise, post passes and PVR modes apply when the view is recreated
 		enum Changes : uint32_t { SCALE = 1, SKY = 2, VIEW = 4 };
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -29,7 +29,7 @@ namespace ext {
 				float gamma = 1.0f;
 				bool useLightmaps = true;
 			} light;
-			uf::stl::vector<pod::Light> lights; // its LIGHTS array as this frame gave it (gathered and filled each tick)
+			uf::stl::vector<pod::Light> lights; // this frame's LIGHTS array, rebuilt each tick
 			struct {
 				float threshold = 1.0f;
 				float smoothness = 1.0f;
@@ -56,14 +56,14 @@ namespace ext {
 				uint32_t refresh = 600;
 				bool cache = true;
 				uint32_t typeMap = 1;
-				// while a bake goes on: a sun that stays has its map of the world's bounds (what it bakes is lit over all of it, where its cascades are about the eye)
+				// during a bake a static sun's map covers the world's bounds, since the bake is lit everywhere, not just near the eye's cascades
 				struct { bool covers = false; pod::Vector3f min = {}, max = {}; } world;
 			} shadow;
 			struct {
 				uint32_t mode = 0;
 				uint32_t scalar = 0;
 				pod::Vector4f parameters = {0,0,0,0};
-				int8_t time = 3; // which of its parameters is the time (-1: none)
+				int8_t time = 3; // parameter index holding the time, -1: none
 				
 				bool invalidated = true;
 
@@ -84,7 +84,7 @@ namespace ext {
 					float multiplier = 5.0f;
 					float scale = 50.0f;
 				} density;
-				// by distance (`light.fog.distance`: from, to, most, color), else its graph's
+				// `light.fog.distance`: from, to, most, and color; else the graph's
 				pod::Vector3f distance = {};
 				pod::Vector3f distanceColor = { 1, 1, 1 };
 			} fog;
@@ -97,16 +97,16 @@ namespace ext {
 			struct {
 				float scale = 1.0f;
 			} framebuffer;
-			uf::renderer::RtSettings rt; // the path tracer's (over the settings' engine.scenes.rt)
-			decltype( uf::renderer::ViewDesc::noise ) noise; // what its view is made with
+			uf::renderer::RtSettings rt; // path tracer, over the settings' engine.scenes.rt
+			decltype( uf::renderer::ViewDesc::noise ) noise; // view creation settings
 			uf::stl::vector<uf::renderer::Post> post;
-			uf::stl::map<uf::stl::string, uf::stl::string> menus; // the Gui a menu of a name opens (one not said: /gui/<name>/main.json)
-			uf::stl::map<uf::stl::string, float> volumes; // the audio's volumes it sets, by name (bgm, sfx, voice: one the user set stays theirs)
+			uf::stl::map<uf::stl::string, uf::stl::string> menus; // Gui file per menu name, default /gui/<name>/main.json
+			uf::stl::map<uf::stl::string, float> volumes; // audio volumes by name: bgm, sfx, voice; a user-set one wins
 			decltype( uf::renderer::ViewDesc::pvr ) pvr;
-			uf::stl::vector<pod::Vector4f> clearValues; // a render target's attachments', in order (none: black)
-			// how its models are exported (the editor's Export tab): its `exporter`, its own table (uf::graph::Exporter), put over each model's; as one file unless it says not
+			uf::stl::vector<pod::Vector4f> clearValues; // per render target attachment, in order; none: black
+			// the editor's Export tab: `exporter`, a uf::graph::Exporter applied over each model's; packed into one file by default
 			uf::graph::Exporter exporter = []{ uf::graph::Exporter e; e.pack = true; return e; }();
-			// what a model of it is baked with (the editor's Bake tab): its lightmaps' size, paths a texel, bounces, the lights (and their shadows) at most
+			// the editor's Bake tab: lightmap size, paths per texel, bounces, max lights and shadows
 			struct { uint32_t resolution = 512; uint32_t samples = 64; uint32_t bounces = 3; uint32_t lights = 16; } bake;
 
 			static const uf::property::Table& properties();

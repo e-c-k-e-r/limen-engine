@@ -80,7 +80,7 @@ namespace {
 	// its children: its file's own entities now, files now or after their delay
 	// its file's entities: its own and its prefabs' (one a prefab has that it says again: its prefab's, what it says over it; one it leaves out is not made),
 	// each under the one its `parent` says (one whose parent is not there, under it), marked as placed before it starts (what it registers as: its I/O, its ID)
-	void makeEntities( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& overs ) {
+	void makeEntities( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& overs, bool start ) {
 		struct Placed { const Description* base = nullptr; uf::stl::vector<const Description*> over; bool made = false; };
 		uf::stl::vector<Placed> placed;
 		const auto add = [&]( const Description& entity ) {
@@ -107,7 +107,7 @@ namespace {
 			for ( const auto* over : p.over ) placement.over.emplace_back( std::shared_ptr<const Description>( std::shared_ptr<const Description>(), over ) ); // (its file's: not owned)
 			child.load( *p.base, std::move( placement ) );
 			child.getComponent<uf::description::Origin>().fromFile = true;
-			child.initialize();
+			if ( start ) child.initialize();
 			under( child, p.base->id );
 		};
 		under = [&]( uf::Object& parent, const uf::description::Id& id ) { for ( auto& p : placed ) if ( !p.made && parentOf( p ) == id ) make( parent, p ); };
@@ -123,14 +123,15 @@ namespace {
 			make( self, p );
 		}
 	}
-	void makeChildren( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& overs ) {
+	// (`start`: each started as it is made; else with what it is under, as that enters the scene)
+	void makeChildren( uf::Object& self, const Description& d, const uf::stl::vector<const Description*>& overs, bool start ) {
 		// (marked before it starts: what it registers as, its I/O, its ID)
-		const auto placed = []( uf::Entity& child ) {
+		const auto placed = [start]( uf::Entity& child ) {
 			auto& origin = child.getComponent<uf::description::Origin>();
 			origin.fromFile = true;
-			if ( origin.description ) child.initialize(); // (one left out is not made)
+			if ( origin.description && start ) child.initialize(); // (one left out is not made)
 		};
-		::makeEntities( self, d, overs );
+		::makeEntities( self, d, overs, start );
 		for ( const auto* link : d.chain() ) for ( const auto& child : link->children ) {
 			if ( child.file.empty() ) continue;
 			uf::asset::Payload payload = self.resolveToPayload( child.file );
@@ -309,7 +310,7 @@ bool uf::Object::load( const Description& d, uf::description::Placement&& placem
 	}
 
 	::queueAssets( self, d );
-	::makeChildren( self, d, overs );
+	::makeChildren( self, d, overs, placement.start );
 	return true;
 }
 
@@ -403,8 +404,7 @@ uf::stl::string uf::description::idOf( uf::Object& root, int32_t index ) {
 	const auto placer = idOf( root );
 	if ( placer.empty() ) return "";
 	// placed by a file: in the URI it says it by; else through what placed it
-	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
-	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( instance && !instance->uri.empty() ? instance->uri : model.uri, key );
+	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( uf::graph::fileOf( root ), key );
 	return placer + "/" + key;
 }
 uf::stl::string uf::description::idOf( uf::Entity& entity ) {

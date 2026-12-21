@@ -1,5 +1,7 @@
 
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/graph/spawn.h>
+#include <uf/engine/animation/animator.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/gi/static.h>
 #include <uf/utils/debug/profile.h>
@@ -33,7 +35,7 @@ const uf::property::Table& uf::graph::Scenery::properties() {
 	return table;
 }
 namespace {
-	// (path only: read from the graph's layers at process)
+	// paths only: read from the graph's layers at process
 	static uf::StaticInitialization sceneryProperties( []{ uf::property::bind( { &uf::graph::Scenery::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 }
 
@@ -59,7 +61,7 @@ pod::AABB uf::graph::bounds( uf::Object& root, const pod::Matrix4f& into ) {
 	for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 		const auto& node = model.nodes[index];
 		auto* entity = uf::graph::entityOf( root, (int32_t) index );
-		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity ) continue;
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity || uf::graph::despawned( root, (int32_t) index ) ) continue; // in the scene only
 		auto found = resources.primitives.map.find( model.primitives[node.mesh] );
 		if ( found == resources.primitives.map.end() ) continue;
 		const auto place = uf::matrix::multiply( into, uf::transform::model( entity->getComponent<pod::Transform<>>(), true ) );
@@ -78,20 +80,21 @@ void uf::graph::initialize() {
 	uf::graph::initialize( uf::scene::getCurrentScene() );
 }
 void uf::graph::initialize( uf::Object& scene ) {
-	// what it holds of its graphs, all made now: they are looked up from other threads after (one made by a lookup would change its components under them)
+	// its graph components, all created now: other threads look them up later, and a lookup creating one would change components under them
 	scene.getComponent<uf::graph::Resources>();
 	scene.getComponent<uf::graph::Residency>();
 	scene.getComponent<uf::graph::Scenery>();
 	scene.getComponent<pod::LightLayers>();
 	scene.getComponent<pod::AmbientProbes>();
 	scene.getComponent<uf::sound::Surfaces>();
+	scene.getComponent<uf::Animators>();
 #if !UF_ENV_DREAMCAST
 	scene.getComponent<uf::gi::SceneGrid>();
 #endif
 	uf::graph::initialize( scene.getComponent<uf::graph::Drawn>() );
 }
 void uf::graph::initialize( uf::graph::Drawn& drawn ) {
-	// what it is on the GPU is its renderer scene's: its arrays, the GI's, the path tracer's emitters (a view's own, a frame's size, are the view's)
+	// its GPU side is its renderer scene: its arrays, the GI's, the path tracer's emitters; frame-sized ones are the view's
 	if ( !drawn.scene ) drawn.scene = uf::renderer::createScene();
 }
 
@@ -111,8 +114,7 @@ const uf::Image& graphdetail::drawnImage( const uf::Image& image, const uf::rend
 		if ( detail <= 0 || packed ) return image;
 		return scratch = graphdetail::halvedTimes( image, detail );
 	}
-	// (one of a file, or named as one, is converted once, into the cache as the loader converts a file: cache://<file>.dtex, staged for the Dreamcast,
-	// which reads it there; a lightmap is its graph's)
+	// a file's image converts once into cache://<file>.dtex, as the loader converts files, staged for the Dreamcast to read there; a lightmap is its graph's
 	const auto& file = image.getFilename();
 	const auto extension = uf::string::lowercase( uf::io::extension( file ) );
 	const bool own = !desc.rgbe && ( extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "tga" || extension == "vtf" );
@@ -126,28 +128,28 @@ const uf::Image& graphdetail::drawnImage( const uf::Image& image, const uf::rend
 	if ( own ) uf::io::write( cached, bytes.data(), bytes.size() );
 	return scratch;
 #else
-	if ( desc.rgbe ) return image; // (the Dreamcast's lightmaps are its own already)
+	if ( desc.rgbe ) return image; // the Dreamcast's lightmaps are in its format already
 	const auto size = ext::texconv::dreamcastSize( image, false );
 	if ( size == image.getDimensions() ) return image;
 	return scratch = image.scale( size, "linear" );
 #endif
 }
 size_t uf::graph::reupload( uf::graph::Resources& resources ) {
-	size_t made = 0;
+	size_t uploaded = 0;
 	for ( auto& key : resources.images.keys ) {
 		auto& entry = resources.images.map[key];
-		entry.texture = 0; // (the renderer's, gone with it)
+		entry.texture = 0; // the renderer's, gone with it
 		const auto& image = entry.data;
-		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) { entry.detail = 0; continue; } // (streamed in again, or the empty one of its kind until then)
+		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) { entry.detail = 0; continue; } // streamed in again; the empty one of its kind until then
 		entry.desc.kind = entry.kind;
 		uf::Image scratch;
-		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, entry.desc, entry.detail, scratch ), entry.desc ); // (at the detail it was streamed at)
-		++made;
+		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, entry.desc, entry.detail, scratch ), entry.desc ); // at the detail it was streamed at
+		++uploaded;
 	}
-	return made;
+	return uploaded;
 }
 namespace {
-	// what holds graphs' components: every scene (one made: uf::graph::initialize), and the stores instances' imports kept of their own, each once
+	// each holder of graph components once: every initialized scene and every instance's own store
 	void eachHolder( const std::function<void( uf::Component& )>& fn ) {
 		uf::stl::vector<uf::Component*> seen;
 		const auto visit = [&]( uf::Component* holder ) {
@@ -170,20 +172,20 @@ namespace {
 	}
 }
 void uf::graph::lost() {
-	uf::drawable::lost(); // (what is hidden kept)
-	uf::renderer::forgetScenes(); // (objects and draws, added again when gained)
+	uf::drawable::lost(); // keeps what is hidden
+	uf::renderer::forgetScenes(); // objects and draws, added again on gained
 	::eachHolder( []( uf::Component& holder ) {
 		auto& drawn = holder.getComponent<uf::graph::Drawn>();
 		drawn.scene = 0;
-		for ( auto& [ key, entry ] : holder.getComponent<uf::graph::Resources>().images.map ) entry.texture = 0; // (its detail kept: made again at it)
+		for ( auto& [ key, entry ] : holder.getComponent<uf::graph::Resources>().images.map ) entry.texture = 0; // its detail kept, uploaded again at it
 		drawn.meshIds.clear();
 	#if !UF_ENV_DREAMCAST
-		holder.getComponent<uf::gi::SceneGrid>().dirty = true; // (its grid sent again)
+		holder.getComponent<uf::gi::SceneGrid>().dirty = true; // its grid sent again
 	#endif
 	} );
 }
 void uf::graph::gained() {
-	// (a swap: images read as the Dreamcast's layouts for the last renderer read as themselves for this one, before they are uploaded again)
+	// a swap: images read in the Dreamcast's layouts for the last renderer are read plainly for this one before upload
 	for ( auto* scene : uf::scene::scenes ) if ( scene ) scene->process( [&]( uf::Entity* entity ) {
 		if ( entity->hasComponent<uf::graph::Instance>() ) uf::graph::readImagesAgain( *entity );
 	} );
@@ -191,17 +193,17 @@ void uf::graph::gained() {
 		auto& drawn = holder.getComponent<uf::graph::Drawn>();
 		auto& resources = holder.getComponent<uf::graph::Resources>();
 		uf::graph::initialize( drawn );
-		const size_t made = uf::graph::reupload( resources );
-		UF_MSG_DEBUG_IN(Graph, "renderer gained: {} of {} images made again (the rest are streamed in again)", made, resources.images.keys.size() );
+		const size_t uploaded = uf::graph::reupload( resources );
+		UF_MSG_DEBUG_IN(Graph, "renderer gained: {} of {} images made again (the rest are streamed in again)", uploaded, resources.images.keys.size() );
 		uf::graph::touch( drawn );
 		drawn.stale = true;
 	} );
-	// objects added again, as they were, of their meshes registered again
+	// objects added again as they were, their meshes registered again
 	auto& drawn = uf::graph::ofCurrentScene<uf::graph::Drawn>();
 	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
 	::eachDrawable( [&]( uf::Object&, pod::Drawable& drawable ) { if ( !drawable.key.empty() ) drawable.mesh = graphdetail::meshIdOf( drawn, resources, drawable.key ); } );
 	uf::drawable::gained( drawn.scene );
-	// (a swap: meshes read for the last renderer's caps read again for this one's, before what draws them is made; the static GI's grid made for graphs read under a renderer without it)
+	// a swap: meshes read for the last renderer's caps are read again for this one's before drawing; graphs read without static GI get its grid
 #if !UF_ENV_DREAMCAST
 	uf::stl::vector<uf::Component*> withoutGI;
 	::eachHolder( [&]( uf::Component& holder ) { if ( !holder.getComponent<uf::gi::SceneGrid>().world ) withoutGI.emplace_back( &holder ); } );
@@ -213,7 +215,7 @@ void uf::graph::gained() {
 		if ( uf::renderer::caps().gi && std::find( withoutGI.begin(), withoutGI.end(), &uf::graph::holderOf( *entity ) ) != withoutGI.end() ) uf::gi::meshChanged( *entity );
 	#endif
 	} );
-	// drawn again, as they were (streamed out: drawn when streamed in)
+	// drawn again as they were; streamed-out ones once streamed in
 	::eachDrawable( [&]( uf::Object& entity, pod::Drawable& drawable ) {
 		if ( !drawable.drawn || !drawable.object ) return;
 		auto found = resources.meshes.map.find( drawable.key );
@@ -223,7 +225,7 @@ void uf::graph::gained() {
 		uf::renderer::drawMesh( drawn.scene, drawable.mesh, drawable.state );
 	} );
 }
-// (its BVHs, light layers, probes, surfaces, scenery and GI go with their components)
+// its BVHs, light layers, probes, surfaces, scenery and GI go with their components
 void uf::graph::destroy( uf::Component& holder ) {
 	auto& drawn = holder.getComponent<uf::graph::Drawn>();
 	auto& residency = holder.getComponent<uf::graph::Residency>();
@@ -277,7 +279,7 @@ uf::stl::string uf::graph::surfaceOf( int32_t materialID ) {
 }
 uf::graph::Sound uf::graph::soundOf( int32_t materialID, const uf::stl::string& event ) {
 	auto& sounds = uf::graph::ofCurrentScene<uf::sound::Surfaces>().sounds;
-	// (what the engine's own surfaces sound like, for what no graph says: read once, as a graph's are)
+	// the engine's own surface sounds, for surfaces no graph sets: read once
 	static std::mutex mutex;
 	static uf::sound::SurfaceSounds own;
 	static bool read = false;
@@ -316,7 +318,7 @@ uf::graph::Sound uf::graph::soundOf( int32_t materialID, const uf::stl::string& 
 pod::Material uf::graph::getMaterial( size_t materialID ) {
 	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
 	auto key = uf::graph::getMaterialName( materialID );
-	// looked for, not made: `map[key]` of a missing id inserts an entry with no key
+	// find, not `map[key]`: a missing id would insert an entry with no key
 	auto found = resources.materials.map.find( key );
 	return found == resources.materials.map.end() ? pod::Material{} : found->second;
 }

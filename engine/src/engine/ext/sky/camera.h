@@ -6,18 +6,18 @@
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/property/property.h>
 
-// the camera a map's 3D sky is seen from (Source's sky_camera): the sky's room is drawn as from where it is, moved by the eye's place over its scale
+// a map's 3D sky viewpoint, Source's sky_camera: the sky room is drawn from here, offset by the eye's position over its scale
 namespace ext {
 	namespace SkyCameraBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
-			float scale = 16.0f; // how much smaller the sky's room is than the world
+			float scale = 16.0f; // world size over sky room size
 
 			static const uf::property::Table& properties();
 		);
-		// a scene's (its first), none when it has none
+		// a scene's first, or null
 		uf::Entity* of( uf::Entity& scene );
 	}
 }

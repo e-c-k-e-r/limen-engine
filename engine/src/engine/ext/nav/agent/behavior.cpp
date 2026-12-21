@@ -42,12 +42,12 @@ namespace {
 		metadata.playing = name;
 		uf::graph::animate( self, name, speed );
 	}
-	// the town's day: a clock that goes from where it was set
+	// the town's day clock, running from where it was set
 	double& dayOffset() { static double offset = 0.0; return offset; }
-	bool inHours( float hour, float from, float to ) { return from <= to ? ( from <= hour && hour < to ) : ( hour >= from || hour < to ); } // a stop that goes over midnight: 22 to 7
+	bool inHours( float hour, float from, float to ) { return from <= to ? ( from <= hour && hour < to ) : ( hour >= from || hour < to ); } // wraps midnight: 22 to 7
 	bool active( const ext::NavAgentBehavior::Stop& stop, float hour ) { return !stop.timed || inHours( hour, stop.from, stop.to ); }
 	uf::stl::vector<uf::Object*>& instances();
-	float random( ext::NavAgentBehavior::Metadata& metadata ) { // (xorshift: [0, 1))
+	float random( ext::NavAgentBehavior::Metadata& metadata ) { // xorshift, [0, 1)
 		uint32_t& x = metadata.random;
 		x ^= x << 13; x ^= x >> 17; x ^= x << 5;
 		return ( x >> 8 ) * ( 1.0f / 16777216.0f );
@@ -66,7 +66,7 @@ namespace {
 		}
 		return push * radius;
 	}
-	// doors (Movers that let agents open them) found from time to time, not every frame
+	// agent-openable Movers, refound periodically, not every frame
 	const uf::stl::vector<uf::Object*>& doors( double now ) {
 		static uf::stl::vector<uf::Object*> list; static double found = -1.0e9; static void* scene = NULL;
 		void* current = &uf::scene::getCurrentScene();
@@ -99,9 +99,9 @@ namespace {
 		static auto* list = new uf::stl::vector<uf::Object*>;
 		return *list;
 	}
-	// speech as text over the head for as long as it takes to read, billboard, depth tested
+	// text over the head for as long as it takes to read: billboard, depth tested
 	void speak( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const uf::stl::string& words ) {
-		metadata.said = words; metadata.saidUntil = uf::physics::time::current + 3.0 + 0.06 * (double) words.size();
+		metadata.speech = words; metadata.speechUntil = uf::physics::time::current + 3.0 + 0.06 * (double) words.size();
 		self.wake();
 		if ( metadata.settings.voice ) {
 			ext::json::Value payload;
@@ -111,7 +111,7 @@ namespace {
 			uf::hooks.call( "llm:VALL-E.synthesize", payload );
 		}
 	}
-	// onto the bed or chair of its home, moved there and back to where it stood when done
+	// onto its home's bed or chair; unsettle puts it back where it stood
 	bool settle( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const uf::stl::string& kind ) {
 		if ( !metadata.settled.empty() ) return true;
 		const auto& pose = kind == "bed" ? metadata.settings.bed : metadata.settings.chair;
@@ -135,12 +135,12 @@ namespace {
 		transform.orientation = uf::quaternion::axisAngle<float>( pod::Vector3f{ 0, 1, 0 }, metadata.yaw );
 		metadata.settled.clear();
 	}
-	// one of the idles that it has, at random
+	// a random one of its idles
 	void pickIdle( ext::NavAgentBehavior::Metadata& metadata ) {
 		const auto& idles = metadata.settings.idles;
 		metadata.idleNow = idles.empty() ? metadata.settings.idle : idles[std::min<size_t>( idles.size() - 1, size_t( random( metadata ) * idles.size() ) )];
 	}
-	// what the brain is told of the world and what it can do: walk, say
+	// the brain's view of the world and its actions: walk, say
 	uf::agent::Context contextOf( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata ) {
 		uf::agent::Context context;
 		context.time = ext::NavAgentBehavior::time(); context.hour = ext::NavAgentBehavior::hour();
@@ -181,7 +181,7 @@ namespace {
 	}
 
 
-	// the town's HUD: the clock, and what one agent is (the one pinned, else the nearest to the camera)
+	// the town's HUD: the clock, and the state of the pinned agent, else the nearest to the camera
 	struct { bool shown = true; uf::stl::string pinned; } hud;
 	uf::stl::string clockOf( double hours ) {
 		const double h = std::fmod( std::max( hours, 0.0 ), 24.0 );
@@ -217,7 +217,7 @@ namespace {
 		const auto& brain = metadata.brain;
 		const float width = 380.0f, pad = 10.0f, line = uf::gui::lineHeight( small );
 		const size_t decisions = std::min<size_t>( brain.log.size(), 4 );
-		const float height = pad * 2 + 26 + line * ( 2 + brain.needs.names().size() + decisions ) + ( metadata.said.empty() ? 0 : line ) + 8;
+		const float height = pad * 2 + 26 + line * ( 2 + brain.needs.names().size() + decisions ) + ( metadata.speech.empty() ? 0 : line ) + 8;
 		const float x = 12, top = size.y - height - 12;
 		uf::gui::rect( { x, top, width, height }, panel );
 		uf::gui::rect( { x, top, width, 2 }, accent );
@@ -243,7 +243,7 @@ namespace {
 			uf::gui::text( { track.x + track.z + 8, y }, FMT_FORMAT( "{:.2f}", value ), small );
 			y += line;
 		}
-		// what it decided last, newest first
+		// recent decisions, newest first
 		for ( size_t i = 0; i < decisions; ++i ) {
 			const auto& d = brain.log[brain.log.size() - 1 - i];
 			uf::stl::string args;
@@ -252,7 +252,7 @@ namespace {
 			uf::gui::text( { x + pad, y }, FMT_FORMAT( "{} {:<6} {}{}", clockOf( d.time ), d.source.substr( 0, 6 ), d.action, args ), { .size = small.size, .color = color, .mono = true } );
 			y += line;
 		}
-		if ( !metadata.said.empty() ) uf::gui::text( { x + pad, y }, "\"" + metadata.said + "\"", { .size = 14.0f, .color = { 1, 1, 1, 1 } } );
+		if ( !metadata.speech.empty() ) uf::gui::text( { x + pad, y }, "\"" + metadata.speech + "\"", { .size = 14.0f, .color = { 1, 1, 1, 1 } } );
 		uf::gui::unclip();
 	}
 
@@ -374,9 +374,9 @@ void ext::NavAgentBehavior::tick( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::NavAgentBehavior::Metadata>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	const float dt = std::min( (float) uf::physics::time::delta, 0.1f );
-	if ( !metadata.said.empty() ) {
-		if ( uf::physics::time::current < metadata.saidUntil ) { const auto head = worldOf( self ); { uf::text::World text; text.string = metadata.said; text.position = { head.x, head.y + 2.1f, head.z }; text.size = 0.22f; text.width = 5.0f; text.range = 30.0f; uf::text::drawWorld( text ); } this->stayAwake( uf::scene::SLEEP_NAV ); }
-		else metadata.said.clear();
+	if ( !metadata.speech.empty() ) {
+		if ( uf::physics::time::current < metadata.speechUntil ) { const auto head = worldOf( self ); { uf::text::World text; text.string = metadata.speech; text.position = { head.x, head.y + 2.1f, head.z }; text.size = 0.22f; text.width = 5.0f; text.range = 30.0f; uf::text::drawWorld( text ); } this->stayAwake( uf::scene::SLEEP_NAV ); }
+		else metadata.speech.clear();
 	}
 
 	if ( !metadata.grounded ) {
@@ -400,7 +400,7 @@ void ext::NavAgentBehavior::tick( uf::Object& self ) {
 			const auto& rest = metadata.settings.rest, & gesture = metadata.settings.gesture;
 			play( self, metadata,
 				metadata.settled == "bed" ? metadata.settings.bed : metadata.settled == "chair" ? metadata.settings.chair :
-				now < metadata.saidUntil && !gesture.empty() ? gesture : now < metadata.restUntil && !rest.empty() ? rest : metadata.idleNow, 1.0f );
+				now < metadata.speechUntil && !gesture.empty() ? gesture : now < metadata.restUntil && !rest.empty() ? rest : metadata.idleNow, 1.0f );
 		}
 		const pod::Vector3f push = metadata.settings.avoid.radius > 0.0f ? separation( self, at, metadata.settings.avoid.radius * 0.5f ) : pod::Vector3f{};
 		if ( push.x != 0.0f || push.z != 0.0f ) {
@@ -455,16 +455,16 @@ void ext::NavAgentBehavior::tick( uf::Object& self ) {
 			const auto& places = metadata.settings.wander.places;
 			const float pick[3] = { random( metadata ), random( metadata ), random( metadata ) };
 			pod::Vector3f target;
-			// routine: places in order, repeated, by the hour. `@home` is where it lives, unknown places are passed
+			// routine: places in order, repeated, by the hour; `@home` is its house, unknown places are skipped
 			const auto& routine = metadata.settings.wander.routine;
 			const float now = ext::NavAgentBehavior::hour();
 			uf::stl::string place;
-			bool went = false;
-			for ( size_t tried = 0; !routine.empty() && tried < routine.size() && !went; ++tried ) {
+			bool routed = false;
+			for ( size_t tried = 0; !routine.empty() && tried < routine.size() && !routed; ++tried ) {
 				const auto& stop = routine[metadata.stop++ % routine.size()];
 				if ( !active( stop, now ) ) continue;
 				place = stop.place == "@home" ? metadata.settings.home : stop.place;
-				went = ext::NavBehavior::randomPoint( place, pick, target ) && ext::NavAgentBehavior::goTo( self, target );
+				routed = ext::NavBehavior::randomPoint( place, pick, target ) && ext::NavAgentBehavior::goTo( self, target );
 			}
 			if ( routine.empty() ) {
 				place = places.empty() ? uf::stl::string() : places[std::min<size_t>( places.size() - 1, size_t( random( metadata ) * places.size() ) )];
@@ -565,7 +565,7 @@ const uf::property::Table& ext::NavAgentBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// random ones are rolled from its name when it first thinks
+	// random traits are rolled from its name when it first thinks
 	void personalized( ext::NavAgentBehavior::Metadata& metadata ) {
 		const auto& personality = metadata.settings.personality;
 		auto& brain = metadata.settings.brain;
@@ -573,7 +573,7 @@ namespace {
 		brain.traits = personality.random || personality.weighted;
 		brain.character = personality.weighted ? personality.traits : uf::agent::Traits();
 	}
-	// what a change of one of its properties makes again: what it is like (given to its brain as it next thinks), its next wait; and a look (it sleeps while it has nothing to do)
+	// a property change: its character, given to its brain on its next think, its next wait; and a wake, it sleeps when idle
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::NavAgentBehavior::Metadata>();
 		if ( property.changes & ext::NavAgentBehavior::TRAITS ) { ::personalized( metadata ); metadata.characterSet = false; }
@@ -600,7 +600,7 @@ bool ext::NavAgentBehavior::goToPlace( uf::Object& agent, const uf::stl::string&
 	return goTo( agent, at );
 }
 namespace {
-	// the day's clock (engine.ext.nav.day, a block of uf::settings): how much faster than the world's it goes, and its hour at the start
+	// the day's clock, uf::settings block engine.ext.nav.day: speed over the world clock, starting hour
 	struct Day {
 		double scale = 60.0, start = 8.0;
 		static const uf::property::Table& properties() {
@@ -632,5 +632,5 @@ void ext::NavAgentBehavior::stop( uf::Object& agent ) {
 	agent.wake();
 }
 
-// what it is like, as its personality says
+// its character from its personality
 void ext::NavAgentBehavior::Metadata::loaded() { ::personalized( *this ); }

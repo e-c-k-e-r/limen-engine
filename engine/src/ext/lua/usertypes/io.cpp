@@ -12,7 +12,7 @@ namespace {
 	using namespace ext::lua::native;
 	using Kind = uf::io::Kind;
 
-	// a parameter as Lua has it, and back: nil none, a boolean, an integer, a number, a string, a Vector3f (a table of three numbers too)
+	// parameters to and from Lua: nil none, a boolean, an integer, a number, a string, a Vector3f or a table of three numbers
 	void pushParameter( lua_State* L, const uf::io::Parameter& p ) {
 		switch ( p.kind ) {
 			case Kind::BOOL: lua_pushboolean( L, p.boolean ); return;
@@ -83,7 +83,7 @@ namespace {
 		lua_setfield( L, -2, "data" );
 	}
 	uf::stl::string stringAt( lua_State* L, int i ) { size_t n = 0; const char* s = lua_type( L, i ) == LUA_TSTRING ? lua_tolstring( L, i, &n ) : nullptr; return s ? uf::stl::string( s, n ) : uf::stl::string(); }
-	// its scene's, as a script asks
+	// the current scene's
 	uf::io::State* currentState() { return uf::scene::scenes.empty() ? nullptr : uf::io::stateOf( uf::scene::getCurrentScene().getUid(), false ); }
 }
 
@@ -119,7 +119,7 @@ int ext::lua::io::inputs( lua_State* L ) {
 				uf::io::declare( self, input );
 			} else UF_MSG_ERROR( "Lua: the input {} of {} has no function", input.name, self.getName() );
 		}
-		lua_settop( L, value - 1 ); // (its key, for the next)
+		lua_settop( L, value - 1 ); // keep the key for lua_next
 	}
 	return 0;
 }
@@ -158,10 +158,10 @@ int ext::lua::io::broadcast( lua_State* L ) {
 	else if ( lua_type( L, 2 ) == LUA_TTABLE ) {
 		for ( int i = 1; ; ++i ) {
 			lua_rawgeti( L, 2, i );
-			const bool said = lua_type( L, -1 ) == LUA_TSTRING;
-			if ( said ) relations.emplace_back( stringAt( L, -1 ) );
+			const bool isString = lua_type( L, -1 ) == LUA_TSTRING;
+			if ( isString ) relations.emplace_back( stringAt( L, -1 ) );
 			lua_pop( L, 1 );
-			if ( !said ) break;
+			if ( !isString ) break;
 		}
 	}
 	const auto message = stringAt( L, 3 );
@@ -204,9 +204,9 @@ int ext::lua::io::link( lua_State* L ) {
 	json["relation"] = stringAt( L, 2 );
 	json["target"] = stringAt( L, 3 );
 	if ( lua_type( L, 4 ) == LUA_TTABLE ) json["data"] = ext::lua::toJson( sol::stack::get<sol::object>( L, 4 ) );
-	uf::io::Link made;
-	if ( !uf::io::linkOf( json, made ) ) return luaL_error( L, "link( relation, target, data ): a relation" );
-	uf::io::addLink( self, made );
+	uf::io::Link parsed;
+	if ( !uf::io::linkOf( json, parsed ) ) return luaL_error( L, "link( relation, target, data ): a relation" );
+	uf::io::addLink( self, parsed );
 	return 0;
 }
 int ext::lua::io::unlink( lua_State* L ) {
@@ -244,7 +244,7 @@ int ext::lua::io::find( lua_State* L ) {
 }
 int ext::lua::io::byId( lua_State* L ) {
 	auto* state = currentState();
-	auto* near = to<uf::Object>( L, 2 ); // ("#key": in its file, else any file's)
+	auto* near = to<uf::Object>( L, 2 ); // "#key" resolves in its file, else any file's
 	const auto id = near ? uf::io::idOf( *near ) : uf::stl::string();
 	auto* found = state ? uf::io::byId( *state, stringAt( L, 1 ), uf::description::split( id ).first ) : nullptr;
 	if ( found ) pushRef<uf::Entity>( L, found ); else lua_pushnil( L );

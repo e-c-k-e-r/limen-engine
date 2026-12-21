@@ -56,12 +56,12 @@ TEST(Lightmap_ALayerAddsItsLightByTheLevelOfItsLightNotBefore, {
 	uf::lightmap::composite( tile, lights, out.data() );
 	EXPECT_NEAR( at( out, 3 ).x, 0.4f, 0.01f );
 
-	// off: what is always on, exactly as it was
+	// off: exactly the base
 	lights.levels[32] = 0.0f;
 	uf::lightmap::composite( tile, lights, out.data() );
 	EXPECT_TRUE( std::memcmp( out.data(), tile.base.data(), 16 ) == 0 );
 
-	// the light of another is not this one's
+	// another light's level does not affect it
 	lights.levels[32] = 1.0f; lights.levels[33] = 0.0f;
 	uf::lightmap::composite( tile, lights, out.data() );
 	EXPECT_NEAR( at( out, 1 ).x, 0.6f, 0.01f );
@@ -71,7 +71,7 @@ TEST(Lightmap_AFaceLitOnlyBySwitchedLightsIsDarkWhenTheyAreOff, {
 	pod::LightLayers lights;
 	pod::LightmapTile tile;
 	tile.size = { 2, 1 };
-	tile.layers.push_back( layerOf( 40, 2, 0.5f, 0.5f, 0.5f ) ); // no base: its style 0 was none
+	tile.layers.push_back( layerOf( 40, 2, 0.5f, 0.5f, 0.5f ) ); // no base: no style 0 light reached it
 	uf::stl::vector<uint8_t> out( 8, 0xAA );
 
 	lights.levels[40] = 0.0f;
@@ -83,8 +83,8 @@ TEST(Lightmap_AFaceLitOnlyBySwitchedLightsIsDarkWhenTheyAreOff, {
 	EXPECT_NEAR( at( out, 0 ).x, 0.5f, 0.01f );
 })
 
-TEST(Lightmap_AChangeOfALightMakesAgainTheTilesThatHaveIt, {
-	// (an import's, in a store of its own: its levels set through it)
+TEST(Lightmap_AChangeOfALightRecompositesTheTilesThatHaveIt, {
+	// an import's own store, its levels set through it
 	uf::graph::ImportContext import;
 	auto& store = uf::graph::storeOf( import );
 	auto& resources = store.getComponent<uf::graph::Resources>();
@@ -106,7 +106,7 @@ TEST(Lightmap_AChangeOfALightMakesAgainTheTilesThatHaveIt, {
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.4f, 0.01f );
 	EXPECT_NEAR( texel( 5, 1 ).x, 0.4f, 0.01f );
 
-	// nothing has changed: nothing is made
+	// nothing changed: nothing recomposited
 	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 0 );
 
 	uf::graph::setLightLevel( store, 5, 0.0f );
@@ -114,9 +114,9 @@ TEST(Lightmap_AChangeOfALightMakesAgainTheTilesThatHaveIt, {
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.1f, 0.01f );
 	EXPECT_NEAR( texel( 2, 2 ).x, 0.1f, 0.01f );
 	EXPECT_NEAR( texel( 5, 1 ).x, 0.4f, 0.01f );
-	EXPECT_EQ( (int) image.getPixelsPtr()[3], 0 ); // a texel of the padding is still none
+	EXPECT_EQ( (int) image.getPixelsPtr()[3], 0 ); // padding stays empty
 
-	// said again, or not looked at again: nothing more is made
+	// the same level again, or no update: nothing more recomposited
 	uf::graph::setLightLevel( store, 5, 0.0f );
 	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 0 );
 
@@ -127,7 +127,7 @@ TEST(Lightmap_AChangeOfALightMakesAgainTheTilesThatHaveIt, {
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.4f, 0.01f );
 	EXPECT_NEAR( texel( 6, 2 ).x, 0.25f, 0.01f );
 
-	// a light that no tile has makes nothing
+	// a light no tile has changes nothing
 	uf::graph::setLightLevel( store, 99, 0.0f );
 	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 0 );
 })
@@ -138,7 +138,7 @@ TEST(Lightmap_TheStylesTheEngineRunsFollowTheirPatterns, {
 	EXPECT_NEAR( uf::lightmap::preset( 9, 0.79 ), 0.0f, 1.0e-6f );
 	EXPECT_NEAR( uf::lightmap::preset( 9, 0.81 ), 25.0f / 12.0f, 1.0e-5f );
 	EXPECT_NEAR( uf::lightmap::preset( 9, 1.61 ), 0.0f, 1.0e-6f ); // and round again
-	EXPECT_NEAR( uf::lightmap::preset( 0, 3.0 ), 1.0f, 1.0e-6f ); // 0 is steady, 'm' is what was baked
+	EXPECT_NEAR( uf::lightmap::preset( 0, 3.0 ), 1.0f, 1.0e-6f ); // 0 is steady, 'm' is as baked
 
 	uf::graph::ImportContext import;
 	auto& store = uf::graph::storeOf( import );
@@ -176,15 +176,15 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 	lights.presetStyles = true;
 
 	// only the atlases of the graph are saved
-	uf::graph::Manifest::LightLayers said;
+	uf::graph::Manifest::LightLayers layout;
 	uf::stl::vector<uint8_t> blob;
-	EXPECT_TRUE( uf::lightmap::pack( lights, { "lightmap.node_3", "lightmap.model_1", "an image with none" }, said, blob ) );
+	EXPECT_TRUE( uf::lightmap::pack( lights, { "lightmap.node_3", "lightmap.model_1", "an image with none" }, layout, blob ) );
 	EXPECT_GT( blob.size(), (size_t) 0 );
-	EXPECT_EQ( said.atlases.size(), (size_t) 2 );
+	EXPECT_EQ( layout.atlases.size(), (size_t) 2 );
 
-	// what comes back is what went (the keys have the graph's prefix in front)
+	// round trip, keys prefixed with the graph's
 	pod::LightLayers back;
-	EXPECT_TRUE( uf::lightmap::unpack( said, blob, "level:", back ) );
+	EXPECT_TRUE( uf::lightmap::unpack( layout, blob, "level:", back ) );
 	EXPECT_EQ( back.atlases.size(), (size_t) 2 );
 	EXPECT_EQ( back.atlases.count( "not a lightmap of this graph" ), (size_t) 0 );
 	auto& tiles = back.atlases["level:lightmap.node_3"];
@@ -212,16 +212,16 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 TEST(Lightmap_LayersThatAreNotWholeAreNotTaken, {
 	pod::LightLayers lights;
 	lights.atlases["a"] = { tileOf( 0, 0, 2, 2, 0.2f, 5, 0.1f ) };
-	uf::graph::Manifest::LightLayers said;
+	uf::graph::Manifest::LightLayers layout;
 	uf::stl::vector<uint8_t> blob;
-	EXPECT_TRUE( uf::lightmap::pack( lights, { "a" }, said, blob ) );
+	EXPECT_TRUE( uf::lightmap::pack( lights, { "a" }, layout, blob ) );
 
 	blob.resize( blob.size() - 5 );
 	pod::LightLayers back;
 	back.levels[1] = 0.25f;
-	EXPECT_FALSE( uf::lightmap::unpack( said, blob, "", back ) );
-	EXPECT_TRUE( back.atlases.empty() ); // nothing of it is kept
-	EXPECT_FLOAT_EQ( uf::lightmap::level( back, 1 ), 0.25f ); // and what it had is as it was
+	EXPECT_FALSE( uf::lightmap::unpack( layout, blob, "", back ) );
+	EXPECT_TRUE( back.atlases.empty() ); // a truncated blob adds nothing
+	EXPECT_FLOAT_EQ( uf::lightmap::level( back, 1 ), 0.25f ); // and the target is untouched
 
 	uf::graph::Manifest::LightLayers nothing;
 	uf::stl::vector<uint8_t> none;

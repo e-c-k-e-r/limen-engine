@@ -18,7 +18,7 @@ namespace {
 	using Metadata = ext::RemoveBehavior::Metadata;
 	using Kind = uf::io::Kind;
 
-	// what it is told to take out: what its targets name, what its signal links point at, else what is in its trigger
+	// on input: its targets, its signal links' targets, else those inside its trigger
 	void told( uf::Object& self, const uf::io::Message& msg ) {
 		const auto& m = this->getComponent<Metadata>();
 		uf::stl::vector<uf::Entity*> gone;
@@ -60,7 +60,7 @@ void ext::RemoveBehavior::initialize( uf::Object& self ) {
 	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
 	auto& links = uf::io::attach( self );
 	uf::io::declare( self, uf::io::Input{ "Remove", Kind::NONE, "what it takes out is taken out", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
-	// (Dark's: what its links send it)
+	// Dark's: signals from its links
 	if ( !links.signals.empty() ) {
 		uf::io::declare( self, uf::io::Input{ "TurnOn", Kind::NONE, "as Remove", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
 		uf::io::declare( self, uf::io::Input{ "Toggle", Kind::NONE, "as Remove", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
@@ -81,6 +81,6 @@ const uf::property::Table& ext::RemoveBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing
+// nothing recorded
 void ext::RemoveBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::RemoveBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

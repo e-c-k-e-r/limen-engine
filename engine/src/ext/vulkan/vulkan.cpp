@@ -569,8 +569,8 @@ void ext::vulkan::tick() {
 	}
 
 	{
-		// the world text's and the debug's, then the graph's drawables (the backend's): initialized once the render mode they name exists, not against
-		// the one a missing name falls back to (the debug's lines asked for the scene's view before it existed, got the Gui's pass, and kept it)
+		// world text, debug, then the backend's drawables: initialized once their named render mode exists, not against the fallback
+		// trap: debug lines that asked for the scene's view before it existed got the gui's pass and kept it
 		uf::stl::vector<ext::vulkan::Graphic*> pending;
 		ext::vulkan::immediateGraphics( pending, false );
 		ext::vulkan::drawableGraphics( pending, false );
@@ -799,24 +799,24 @@ void ext::vulkan::render() {
 	}
 	transient.ass.clear();
 
-	// what was retired: the structure first, then the memory it was in, once every frame that was in flight when it was retired is done
+	// retired structures, then their memory, once every frame in flight at retirement is done
 	{
 		ext::vulkan::mutex.lock();
 		auto retired = std::move( device.retired );
 		device.retired.clear();
 		ext::vulkan::mutex.unlock();
-		uf::stl::vector<ext::vulkan::Device::Retired> kept;
+		uf::stl::vector<ext::vulkan::Device::Retired> waiting;
 		for ( auto& r : retired ) {
-			if ( r.frames > 0 ) { --r.frames; kept.emplace_back( r ); continue; }
+			if ( r.frames > 0 ) { --r.frames; waiting.emplace_back( r ); continue; }
 			if ( r.handle != VK_NULL_HANDLE ) {
 				ext::vulkan::vkDestroyAccelerationStructureKHR(device, r.handle, nullptr);
 				VK_UNREGISTER_HANDLE( r.handle );
 			}
 			r.buffer.destroy(false);
 		}
-		if ( !kept.empty() ) {
+		if ( !waiting.empty() ) {
 			ext::vulkan::mutex.lock();
-			device.retired.insert( device.retired.end(), kept.begin(), kept.end() );
+			device.retired.insert( device.retired.end(), waiting.begin(), waiting.end() );
 			ext::vulkan::mutex.unlock();
 		}
 	}

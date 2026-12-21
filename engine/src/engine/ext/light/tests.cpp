@@ -60,7 +60,7 @@ TEST(Shadows_ABudgetOfNoneDrawsNone, {
 	EXPECT_EQ( ext::LightBehavior::chooseRedraws( candidates, 0, 1000, 30 ).size(), size_t( 0 ) );
 })
 
-TEST(Shadows_ASunsCascadesAreAsTheirMapsAreMade, {
+TEST(Shadows_ASunsCascadeKeyChangesOnlyAcrossATexelOrWithTheLight, {
 	const uf::stl::vector<float> cascades = { 6.0f, 20.0f };
 	const pod::Quaternion<> orientation = uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.8f );
 	const size_t resolution = 2048;
@@ -70,12 +70,12 @@ TEST(Shadows_ASunsCascadesAreAsTheirMapsAreMade, {
 	EXPECT_EQ( ext::LightBehavior::cascadeKey( cascades, orientation, pod::Vector3f{ 10.3f + 1.0e-5f, 2.0f, 5.1f }, resolution ), key );
 	// across a texel is another map
 	EXPECT_TRUE( ext::LightBehavior::cascadeKey( cascades, orientation, pod::Vector3f{ 10.3f + 0.5f, 2.0f, 5.1f }, resolution ) != key );
-	// and another light, or another turn of the sun, is another
+	// as are other cascades or another sun angle
 	EXPECT_TRUE( ext::LightBehavior::cascadeKey( cascades, uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.9f ), eye, resolution ) != key );
 	EXPECT_TRUE( ext::LightBehavior::cascadeKey( { 6.0f, 21.0f }, orientation, eye, resolution ) != key );
 })
 
-// while a bake goes on, a sun's maps are of the world's box: where the eye is says nothing of them, the box and the sun's turn do
+// during a bake a sun's maps cover the world box: they follow the box and the sun's angle, not the eye
 TEST(Shadows_ASunsMapsOfTheWorldDoNotFollowTheEye, {
 	const uf::stl::vector<float> cascades = { 6.0f, 20.0f };
 	const pod::Quaternion<> orientation = uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.8f );
@@ -88,9 +88,8 @@ TEST(Shadows_ASunsMapsOfTheWorldDoNotFollowTheEye, {
 	EXPECT_TRUE( ext::LightBehavior::cascadeKey( cascades, uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.9f ), pod::Vector3f{ 0, 2, 0 }, 2048, &world ) != key );
 })
 
-// how far a light reaches (the scene's range of it): `range`, or its shadow camera's planes when they are bounded; [ near, 0 ] (a far plane at
-// infinity, the default light's) leaves it as it was (`test Shadows`)
-TEST(Shadows_ALightReachesAsItsRangeOrItsBoundedPlanesSay, {
+// a light's reach: `range`, else its shadow camera's planes when bounded; [ near, 0 ], the default's far plane at infinity, keeps the default (`test Shadows`)
+TEST(Shadows_ALightReachesItsRangeElseItsBoundedPlanes, {
 	uf::Object self;
 	const auto reach = [&]( const char* text ) {
 		ext::LightBehavior::Metadata metadata;
@@ -100,14 +99,14 @@ TEST(Shadows_ALightReachesAsItsRangeOrItsBoundedPlanesSay, {
 		metadata.reached();
 		return std::max( metadata.radius.x, metadata.radius.y );
 	};
-	EXPECT_NEAR( reach( R"({ "light": { "radius": [ 0.5, 0 ] } })" ), 32.0f, 1.0e-4f ); // (unbounded: the default)
-	EXPECT_NEAR( reach( R"({ "light": { "radius": [ 12, 0.001 ] } })" ), 12.0f, 1.0e-4f ); // (an importer's: its range, its near)
+	EXPECT_NEAR( reach( R"({ "light": { "radius": [ 0.5, 0 ] } })" ), 32.0f, 1.0e-4f ); // unbounded: the default
+	EXPECT_NEAR( reach( R"({ "light": { "radius": [ 12, 0.001 ] } })" ), 12.0f, 1.0e-4f ); // an importer's range, near order
 	EXPECT_NEAR( reach( R"({ "light": { "radius": [ 0.5, 0 ], "range": 7 } })" ), 7.0f, 1.0e-4f );
 	EXPECT_NEAR( reach( R"({ "light": {} })" ), 32.0f, 1.0e-4f );
 })
 
-// a light's properties read an older file as the table does (a sun by its other name, a cone from its fov, a map's size as one number, an importer's bias
-// number said nothing of the map's), and a save writes only what differs, which reads back the same (`test Shadows`)
+// older files: "sun" for directional, a cone from its fov, a square map size as one number, an importer's plain bias number ignored;
+// a save writes only what differs and reads back the same (`test Shadows`)
 TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	uf::Object self;
 	ext::LightBehavior::Metadata metadata;
@@ -116,7 +115,7 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 		"system": { "renderer": { "mode": "once" } } })" ) );
 	uf::description::read( json, metadata );
 	metadata.reached();
-	EXPECT_EQ( metadata.type, 4 ); EXPECT_TRUE( metadata.dynamic );
+	EXPECT_EQ( metadata.type, ext::LightBehavior::DIRECTIONAL ); EXPECT_TRUE( metadata.dynamic );
 	EXPECT_NEAR( metadata.coneOuter, 30.0f, 1.0e-4f ); EXPECT_NEAR( metadata.coneInner, 22.5f, 1.0e-4f );
 	EXPECT_EQ( metadata.resolution.x, 512u ); EXPECT_EQ( metadata.resolution.y, 512u );
 	EXPECT_NEAR( metadata.map.constant, 0.00005f, 1.0e-7f ); EXPECT_NEAR( metadata.bias, 0.0f, 1.0e-7f );
@@ -125,7 +124,7 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	ext::json::Value saved;
 	uf::property::save( metadata, saved );
 	EXPECT_EQ( saved["light"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "directional" ) );
-	EXPECT_FALSE( saved["light"].contains( "global" ) ); // (its default)
+	EXPECT_FALSE( saved["light"].contains( "global" ) ); // default
 	EXPECT_FALSE( saved["light"].contains( "attenuation" ) );
 	ext::LightBehavior::Metadata again;
 	uf::Serializer back; (ext::json::Value&) back = saved;
@@ -133,7 +132,7 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	again.reached();
 	for ( const auto& property : ext::LightBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
-	// its shadow camera's planes are as written (a far of 0: at infinity, the template's), whatever its reach is
+	// its shadow camera's planes stay as written, a far of 0 at infinity, whatever its reach
 	ext::LightBehavior::Metadata planes;
 	uf::Serializer infinite; infinite.deserialize( uf::stl::string( R"({ "light": { "radius": [ 0.5, 0 ] } })" ) );
 	uf::description::read( infinite, planes );
@@ -142,7 +141,7 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	EXPECT_NEAR( std::max( planes.radius.x, planes.radius.y ), 32.0f, 1.0e-4f );
 })
 
-// an entity's light is set by its property's name, through what it is bound to; what it does not have is said (`test Shadows`)
+// an entity's light is set by property name through its binding; an unknown name is an error (`test Shadows`)
 TEST(Shadows_AnEntitysLightIsSetByItsPropertysName, {
 	uf::Object self;
 	auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();

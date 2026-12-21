@@ -1,6 +1,6 @@
-// a Source entity's keys as the engine's classes, at import: what Source's server makes of them (doors.cpp, buttons.cpp, bmodels.cpp, props.cpp,
+// source entity keys as the engine's classes at import, following the server's doors.cpp, buttons.cpp, bmodels.cpp, props.cpp,
 // func_movelinear.cpp, logicrelay.cpp, logicentities.cpp, logicauto.cpp, triggers.cpp, filters.cpp, trains.cpp, pathtrack.cpp, lights.cpp,
-// dynamiclight.cpp, sound.cpp, func_break.cpp), in metres, degrees and seconds
+// dynamiclight.cpp, sound.cpp, func_break.cpp; metres, degrees, seconds
 #include <uf/config.h>
 #if UF_USE_VALVE
 #include <uf/ext/valve/classes.h>
@@ -8,6 +8,7 @@
 #include <uf/engine/io/io.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/math/quaternion.h>
+#include "../../engine/ext/light/behavior.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,9 +36,9 @@ namespace {
 	using Entity = ext::valve::Entity;
 	using Builder = uf::description::Builder;
 	constexpr float RAD = 3.14159265358979f / 180.0f;
-	constexpr uint32_t PLAYERS = 1; // (a Trigger's `who`)
+	constexpr uint32_t PLAYERS = 1; // trigger `who`
 
-	// three numbers of a key ("p y r")
+	// three numbers of a key, "p y r"
 	pod::Vector3f triple( const Entity& keys, const char* name ) {
 		pod::Vector3f out = {};
 		const auto text = keys.text( name );
@@ -51,12 +52,12 @@ namespace {
 		}
 		return out;
 	}
-	// Source's AngleVectors forward (cp cy, cp sy, -sp), in the engine's axes
+	// source's AngleVectors forward, cp cy, cp sy, -sp, in engine axes
 	pod::Vector3f forward( float pitch, float yaw ) {
 		pitch *= RAD; yaw *= RAD;
 		return uf::vector::normalize( pod::Vector3f{ -( std::sin( yaw ) * std::cos( pitch ) ), -std::sin( pitch ), std::cos( yaw ) * std::cos( pitch ) } );
 	}
-	// a door's or button's way: movedir, else angle (-1 up, -2 down, else a yaw)
+	// a door's or button's direction: movedir, else angle: -1 up, -2 down, else a yaw
 	pod::Vector3f wayOf( const Entity& keys ) {
 		if ( !keys.text( "movedir" ).empty() ) { const auto pyr = ::triple( keys, "movedir" ); return ::forward( pyr.x, pyr.y ); }
 		if ( keys.has( "angle" ) ) {
@@ -67,12 +68,12 @@ namespace {
 		}
 		return ::forward( 0.0f, 0.0f );
 	}
-	// travel along its way: its size less 2 (Source's) less its lip, Source's units
+	// travel along its direction: its size less 2 as source does, less its lip; source units
 	float travel( const pod::Vector3f& way, const pod::Vector3f& size, float lip ) {
-		const pod::Vector3f s = { std::abs( size.y ) - 2.0f, std::abs( size.z ) - 2.0f, std::abs( size.x ) - 2.0f }; // (engine axes)
+		const pod::Vector3f s = { std::abs( size.y ) - 2.0f, std::abs( size.z ) - 2.0f, std::abs( size.x ) - 2.0f }; // engine axes
 		return std::abs( way.x * s.x ) + std::abs( way.y * s.y ) + std::abs( way.z * s.z ) - lip;
 	}
-	// turning axis: Source's z, else x (roll) or y (pitch) by a flag
+	// turning axis: source z, else x for roll or y for pitch by a flag
 	pod::Vector3f axisOf( int flags, int x, int y ) {
 		pod::Vector3f axis = { 0, 0, 1 };
 		if ( flags & x ) axis = { 1, 0, 0 };
@@ -82,7 +83,7 @@ namespace {
 	// a file under sound/, else a sound script
 	uf::stl::string sound( const uf::stl::string& key ) {
 		size_t at = 0;
-		while ( at < key.size() && uf::stl::string( "*#@<>^)($?!~%&}" ).find( key[at] ) != uf::stl::string::npos ) ++at; // (Source's sound prefixes)
+		while ( at < key.size() && uf::stl::string( "*#@<>^)($?!~%&}" ).find( key[at] ) != uf::stl::string::npos ) ++at; // source's playback prefixes
 		const auto name = uf::string::trim( key.substr( at ) );
 		if ( name.empty() ) return "";
 		const auto lower = uf::string::lowercase( name );
@@ -104,7 +105,7 @@ namespace {
 		b.set( "physics.center", impl::convertPos( ( bounds.min + bounds.max ) * 0.5f ) );
 		b.set( "physics.extent", pod::Vector3f{ std::abs( extent.x ), std::abs( extent.y ), std::abs( extent.z ) } );
 	}
-	// moves: pushes what it meets, massless, a box of its brush model (none: of its mesh)
+	// a mover: massless, pushes what it meets, boxed by its brush model or else its mesh
 	void moving( Builder& b, Entity& keys, const pod::AABB* bounds ) {
 		if ( keys.bodied ) return;
 		keys.bodied = true;
@@ -112,12 +113,12 @@ namespace {
 		b.set( "physics.mass", 0.0f );
 		if ( bounds ) ::boxed( b, *bounds );
 	}
-	// a func_breakable's break sound by material (Source's Die)
+	// a func_breakable's break sound by material, as source's Die
 	uf::stl::string breakSound( int material ) {
 		static const char* const SOUNDS[] = { "Breakable.Glass", "Breakable.Crate", "Breakable.Metal", "Breakable.Flesh", "Breakable.Concrete", "Breakable.Ceiling", "Breakable.Computer", "", "Breakable.Concrete", "Breakable.Flesh", "" };
 		return 0 <= material && material < (int) ( sizeof( SOUNDS ) / sizeof( *SOUNDS ) ) && *SOUNDS[material] ? uf::stl::string( "script:" ) + SOUNDS[material] : uf::stl::string();
 	}
-	// stays: its mesh, else (no faces: nodraw) a box of its brush model
+	// static: its mesh, or a box of its brush model when it has no faces, nodraw
 	void standing( Builder& b, Entity& keys, const pod::Node& node, const pod::AABB* bounds, const char* category ) {
 		if ( keys.bodied ) return;
 		keys.bodied = true;
@@ -125,10 +126,10 @@ namespace {
 		else b.set( "physics.type", "mesh" );
 		b.set( "physics.category", category );
 	}
-	// what every func_door says: when it comes back, what opens it, its sounds (true: it has one)
+	// keys every func_door has: return wait, what opens it, its sounds; true if it has a sound
 	bool doorKeys( const Entity& keys, Builder& b, int flags ) {
 		float wait = (float) keys.number( "wait", 4.0 );
-		if ( flags & 32 ) wait = -1.0f; // (toggle: stays)
+		if ( flags & 32 ) wait = -1.0f; // toggle: stays
 		b.set( "mover.wait", wait );
 		b.set( "mover.use", ( flags & 256 ) != 0 );
 		b.set( "mover.touch", ( flags & 1024 ) != 0 );
@@ -137,7 +138,7 @@ namespace {
 		b.set( "mover.blockDamage", (float) keys.number( "dmg", 0.0 ) );
 		b.set( "mover.forceClosed", keys.number( "forceclosed", 0.0 ) != 0.0 );
 		b.set( "mover.loopSound", keys.number( "loopmovesound", 0.0 ) != 0.0 );
-		if ( flags & 4096 ) return false; // (silent)
+		if ( flags & 4096 ) return false; // silent
 		const auto moves = ::sound( keys.text( "noise1" ) ), stops = ::sound( keys.text( "noise2" ) );
 		const auto closes = ::sound( keys.text( "startclosesound" ) ), shuts = ::sound( keys.text( "closesound" ) );
 		bool voiced = false;
@@ -149,7 +150,7 @@ namespace {
 		voiced |= ::put( b, "mover.sounds.unlocked", ::sound( keys.text( "unlocked_sound" ) ) );
 		return voiced;
 	}
-	// func_button, func_rot_button (true: it has a sound)
+	// func_button, func_rot_button; true if it has a sound
 	bool buttonKeys( const Entity& keys, Builder& b, int flags, bool used ) {
 		float wait = (float) keys.number( "wait", 1.0 );
 		if ( wait == 0.0f ) wait = 1.0f;
@@ -165,13 +166,13 @@ namespace {
 		voiced |= ::put( b, "button.sounds.unlocked", ::buttonSound( (int) keys.number( "unlocked_sound", 0.0 ) ) );
 		return voiced;
 	}
-	// what touches a trigger, from its flags (1 players, 2 npcs, 4 pushables and 8 physics: what has a body with mass, 64 all; none: `otherwise`)
+	// what touches a trigger by flags: 1 players, 2 npcs, 4 pushables and 8 physics both as bodies with mass, 64 all; none: `otherwise`
 	uint32_t whoOf( int flags, uint32_t otherwise ) {
 		uint32_t who = (uint32_t) flags & ( 1 | 2 | 64 );
 		if ( flags & ( 4 | 8 ) ) who |= 8;
 		return who ? who : otherwise;
 	}
-	// a trigger brush: its body a box of its brush model (faces or not), passed through
+	// a trigger brush: a box of its brush model, faces or not, passed through
 	void triggered( Builder& b, Entity& keys, int flags, const pod::AABB* bounds, uint32_t who ) {
 		b.set( "trigger.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
 		b.set( "trigger.who", who );
@@ -181,7 +182,7 @@ namespace {
 		if ( keys.bodied ) return;
 		keys.bodied = true;
 		if ( bounds ) ::boxed( b, *bounds );
-		else b.set( "physics.type", "bounding box" ); // (of its mesh)
+		else b.set( "physics.type", "bounding box" ); // of its mesh
 		b.set( "physics.mass", 0.0f );
 		b.set( "physics.category", "trigger" );
 	}
@@ -197,20 +198,20 @@ bool ext::valve::describesClass( const uf::stl::string& classname ) {
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" );
 }
 
-bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
+bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
 	if ( keys.keys.empty() ) return false;
 	const auto classname = keys.text( "classname" );
 	if ( !describesClass( classname ) && !touched ) return false;
-	auto& b = uf::graph::builderOf( graph, node );
+	auto& b = uf::graph::builderOf( import, node );
 	const int flags = (int) keys.number( "spawnflags", 0.0 );
 	const float units = impl::sourceToMeters;
 	const pod::Vector3f extent = bounds ? bounds->max - bounds->min : pod::Vector3f{};
 	const pod::Vector3f* size = bounds ? &extent : NULL;
-	bool voiced = false; // (a mover's, button's or follower's sound: AudioEmitterBehavior)
+	bool voiced = false; // a mover, button or follower sound: AudioEmitterBehavior
 
-	// a switched or patterned light (named, styled, patterned, or dark at first; the sun only when switched): its pattern a style's letters (1-12, as
-	// its lightmaps; else `pattern`, else its default style's), its lightmap layer its style from 32 (a named light's). light_dynamic starts lit (its
-	// flag 1 is not `Initially Dark`) and is in no lightmap
+	// a switched or patterned light: named, styled, patterned or initially dark; the sun only when switched
+	// its pattern is a style's letters, styles 1-12 as in its lightmaps, else `pattern`, else its default style's
+	// a named light's lightmap layer is its style from 32. light_dynamic starts lit, its flag 1 is not `Initially Dark`, and is in no lightmap
 	if ( classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" ) {
 		const bool dynamic = classname == "light_dynamic";
 		const int style = (int) keys.number( "style", 0.0 );
@@ -225,8 +226,8 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.behavior( "LightControlBehavior" );
 		return true;
 	}
-	// a place's sound: as loud as `health` (0-10), as high as `pitch` (100 as it is), heard to its radius; flags 1 everywhere, 16 silent at first, 32
-	// not looped (once each time told, never at the start: Source starts only what loops)
+	// a placed sound: volume `health` 0-10, `pitch` 100 is unchanged, heard to its radius; flags 1 everywhere, 16 initially silent
+	// 32 not looped: once per trigger, never at start, since source autostarts only looping sounds
 	if ( classname == "ambient_generic" ) {
 		const bool once = ( flags & 32 ) != 0;
 		b.set( "ambientSound.sound", ::sound( keys.text( "message" ) ) );
@@ -243,8 +244,8 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.behavior( "AudioEmitterBehavior" );
 		return true;
 	}
-	// what breaks: its health (none or 1: only by Break), hurt by impacts (not 0x400; 0x200 the first breaks it) scaled by physdamagescale, its
-	// material's sound; a physics prop that says its health (its model's prop data not read), at Source's prop scale, silent
+	// breakables: health, none or flag 1 breaks only by Break; impacts hurt unless 0x400, 0x200 breaks on the first, scaled by physdamagescale
+	// a func_breakable has its material's sound; a physics prop only with a health key, model prop data unread, at source's prop scale, silent
 	if ( classname == "func_breakable" || classname.starts_with( "prop_physics" ) ) {
 		const bool prop = classname != "func_breakable";
 		const float health = std::max( 0.0f, (float) keys.number( "health", 0.0 ) );
@@ -269,20 +270,20 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "mover.mode", "slide" );
 		b.set( "mover.direction", way );
 		b.set( "mover.units", units );
-		float distance = -1.0f; // (unknown: measured from its body)
+		float distance = -1.0f; // unknown: measured from its body
 		if ( classname == "func_door" ) {
 			const float lip = (float) keys.number( "lip", 0.0 );
 			b.set( "mover.lip", lip * units );
 			if ( size ) distance = std::max( 0.0f, ::travel( way, *size, lip ) ) * units;
 			b.set( "mover.speed", (float) ( keys.number( "speed", 100.0 ) == 0.0 ? 100.0 : keys.number( "speed", 100.0 ) ) * units );
 			voiced |= ::doorKeys( keys, b, flags );
-			// starts open: put there (its map has it shut)
+			// starts open: moved there, the map places it shut
 			if ( ( keys.number( "spawnpos", 0.0 ) == 1.0 || ( flags & 1 ) ) && distance > 0.0f ) {
 				b.position( b.description().transform.position + way * distance );
 				b.set( "mover.position", 1.0f );
 			}
 		} else {
-			// (where its map has it is `startposition` of the way)
+			// the map places it at `startposition` of its travel
 			distance = (float) keys.number( "movedistance", 100.0 ) * units;
 			b.set( "mover.speed", (float) keys.number( "speed", 100.0 ) * units );
 			b.set( "mover.position", std::clamp( (float) keys.number( "startposition", 0.0 ), 0.0f, 1.0f ) );
@@ -297,12 +298,12 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		}
 		if ( distance >= 0.0f ) b.set( "mover.distance", distance );
 		b.behavior( "MoverBehavior" );
-		if ( classname != "func_water_analog" ) ::moving( b, keys, bounds ); // (water is a volume)
+		if ( classname != "func_water_analog" ) ::moving( b, keys, bounds ); // water is a volume
 	}
 	// turns about its origin between two facings
 	else if ( classname == "func_door_rotating" ) {
 		const auto axis = ::axisOf( flags, 64, 128 );
-		// (Source turns the other way about the engine's axis: its axes are mirrored)
+		// negated: source's axes are mirrored against the engine's
 		float angle = -(float) keys.number( "distance", 90.0 );
 		if ( flags & 2 ) angle = -angle;
 		b.set( "mover.mode", "rotate" );
@@ -311,7 +312,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "mover.swing", ( flags & 16 ) ? "fixed" : "away" );
 		b.set( "mover.units", units );
 		voiced |= ::doorKeys( keys, b, flags );
-		// starts open: turned back to where its map has it (Source swaps its two facings)
+		// starts open: turned open and its angle flipped, as source swaps its two facings
 		if ( flags & 1 ) {
 			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.description().transform.orientation ) ) );
 			angle = -angle;
@@ -336,7 +337,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "mover.forceClosed", keys.number( "forceclosed", 0.0 ) != 0.0 );
 		b.set( "mover.blockDamage", (float) keys.number( "dmg", 0.0 ) );
 		b.set( "mover.units", units );
-		// none set: the stock door's (its hardware's are its model's, not read)
+		// unset: the stock door's; hardware sounds live in its model and are not read
 		const auto soundOr = [&]( const char* name, const char* otherwise ) { const auto s = ::sound( keys.text( name ) ); return s.empty() ? uf::stl::string( otherwise ) : s; };
 		voiced |= ::put( b, "mover.sounds.opening", soundOr( "soundmoveoverride", "valve://sound/doors/default_move.wav" ) );
 		voiced |= ::put( b, "mover.sounds.closing", soundOr( "soundmoveoverride", "valve://sound/doors/default_move.wav" ) );
@@ -344,7 +345,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		voiced |= ::put( b, "mover.sounds.closed", soundOr( "soundcloseoverride", "valve://sound/doors/default_stop.wav" ) );
 		voiced |= ::put( b, "mover.sounds.locked", soundOr( "soundlockedoverride", "valve://sound/doors/default_locked.wav" ) );
 		voiced |= ::put( b, "mover.sounds.unlocked", soundOr( "soundunlockedoverride", "" ) );
-		// starts open (forward, back): put there
+		// starts open forward or back: turned there
 		const int spawnpos = (int) keys.number( "spawnpos", 0.0 );
 		if ( spawnpos == 1 || spawnpos == 2 ) {
 			if ( spawnpos == 2 ) angle = -angle;
@@ -352,14 +353,14 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 			b.set( "mover.position", 1.0f );
 		}
 		b.set( "mover.angle", angle );
-		b.behavior( "MoverBehavior" ); // (its body is a prop's: its model's)
+		b.behavior( "MoverBehavior" ); // its body is the prop model's
 		b.set( "holdable", false );
 		keys.holdable = true;
 	}
-	// a pressed brush, sliding or turning (none: Don't move)
+	// a pressed brush, sliding or turning, or still with Don't move
 	else if ( classname == "func_button" || classname == "func_rot_button" ) {
 		const bool rotating = classname == "func_rot_button";
-		voiced |= ::buttonKeys( keys, b, flags, rotating || ( flags & 1024 ) != 0 ); // (a func_button is used only with its flag; a lever always)
+		voiced |= ::buttonKeys( keys, b, flags, rotating || ( flags & 1024 ) != 0 ); // a func_button is usable only with its flag, a lever always
 		double speed = keys.number( "speed", 40.0 );
 		if ( speed == 0.0 ) speed = 40.0;
 		bool moves = rotating || !( flags & 1 );
@@ -372,11 +373,11 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 			if ( lip == 0.0 ) lip = 4.0;
 			if ( size ) {
 				distance = ::travel( way, *size, (float) lip );
-				if ( distance < 1.0f ) moves = false; // (less than a unit: still)
+				if ( distance < 1.0f ) moves = false; // under a unit: still
 			}
 		}
 		if ( moves ) {
-			b.set( "mover.wait", -1.0f ); // (its button brings it back)
+			b.set( "mover.wait", -1.0f ); // the button brings it back
 			b.set( "mover.use", false );
 			b.set( "mover.npcs", false );
 			b.set( "mover.units", units );
@@ -405,7 +406,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "rotator.speed", (float) keys.number( "maxspeed", 100.0 ) );
 		b.set( "rotator.on", ( flags & 1 ) != 0 );
 		b.set( "rotator.reverse", ( flags & 2 ) != 0 );
-		// (to full speed: a fifth of it a tenth of a second times its friction, with Acc/Dcc)
+		// with Acc/Dcc, full speed after 0.5 s over its friction: a fifth of it per tenth of a second
 		double friction = keys.number( "fanfriction", 20.0 ) / 100.0;
 		if ( friction <= 0.0 ) friction = 1.0;
 		b.set( "rotator.spinUp", ( flags & 16 ) ? (float) ( 0.5 / friction ) : 0.0f );
@@ -413,7 +414,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		const bool sounded = ::put( b, "rotator.sound", ::sound( keys.text( "message" ) ) );
 		b.behavior( "RotatorBehavior" );
 		if ( sounded ) b.behavior( "AudioEmitterBehavior" );
-		::standing( b, keys, node, bounds, ( flags & 64 ) ? "trigger" : "static" ); // (64: not solid)
+		::standing( b, keys, node, bounds, ( flags & 64 ) ? "trigger" : "static" ); // 64: not solid
 	}
 	// turned off and on
 	else if ( classname == "func_brush" || classname == "func_wall_toggle" ) {
@@ -425,14 +426,14 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.behavior( "BrushBehavior" );
 		::standing( b, keys, node, bounds, "static" );
 	}
-	// passes on what it is told: once (1: Source removes it), again at once (2: else after its last output)
+	// relays its input: flag 1 once, as source removes it; flag 2 refires at once, else after its last output
 	else if ( classname == "logic_relay" ) {
 		b.set( "relay.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
 		b.set( "relay.once", ( flags & 1 ) != 0 );
 		b.set( "relay.refire", ( flags & 2 ) ? "fast" : "wait" );
 		b.behavior( "RelayBehavior" );
 	}
-	// OnTimer every RefireTime (0.01 the least), or a pick between its bounds; 1: High and Low by turns
+	// OnTimer every RefireTime, at least 0.01, or a random time between its bounds; flag 1: High and Low by turns
 	else if ( classname == "logic_timer" ) {
 		b.set( "timer.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
 		b.set( "timer.interval", std::max( 0.01f, (float) keys.number( "RefireTime", 0.0 ) ) );
@@ -440,7 +441,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "timer.oscillate", ( flags & 1 ) != 0 );
 		b.behavior( "TimerBehavior" );
 	}
-	// a number between its bounds (Source's a whole number)
+	// a number between its bounds; source's starts whole
 	else if ( classname == "math_counter" ) {
 		b.set( "counter.value", (float) (int) keys.number( "startvalue", 0.0 ) );
 		b.set( "counter.min", (float) keys.number( "min", 0.0 ) );
@@ -448,7 +449,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "counter.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
 		b.behavior( "CounterBehavior" );
 	}
-	// Case01 to Case16, to the last it says (one it does not say is none)
+	// Case01 to Case16 up to the last set one, unset ones empty
 	else if ( classname == "logic_case" ) {
 		uf::stl::vector<uf::stl::string> cases;
 		for ( int i = 1; i <= 16; ++i ) {
@@ -460,21 +461,21 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "case.cases", cases );
 		b.behavior( "CaseBehavior" );
 	}
-	// the map's start: 1, gone once it fired
+	// fires at map start; flag 1 removes it once fired
 	else if ( classname == "logic_auto" ) {
 		b.set( "auto.remove", ( flags & 1 ) != 0 );
 		const auto global = keys.text( "globalstate" );
 		if ( !global.empty() ) b.set( "auto.globalState", global );
 		b.behavior( "AutoBehavior" );
 	}
-	// touched more than once, after a wait (0: Source's 0.2; less than 0: once)
+	// retriggers after its wait: 0 is source's 0.2, below 0 once
 	else if ( classname == "trigger_multiple" || classname == "trigger_once" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		const float wait = (float) keys.number( "wait", 0.0 );
 		if ( classname == "trigger_once" || wait < 0.0f ) b.set( "trigger.once", true );
 		else b.set( "trigger.wait", wait == 0.0f ? 0.2f : wait );
 	}
-	// damage to what is in it (a second's worth a second, by halves), its kind and cap
+	// damage per second to what is in it, applied in halves, with its kind and cap
 	else if ( classname == "trigger_hurt" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		b.set( "hurt.damage", (float) keys.number( "damage", 10.0 ) );
@@ -482,7 +483,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "hurt.kind", (uint32_t) keys.number( "damagetype", 0.0 ) );
 		b.behavior( "HurtBehavior" );
 	}
-	// what is in it goes its way (pushdir, world angles: made its own space's) at its speed (0: Source's 100)
+	// pushes along pushdir, world angles turned into its local space, at its speed; 0 is source's 100
 	else if ( classname == "trigger_push" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		const auto pyr = ::triple( keys, "pushdir" );
@@ -491,7 +492,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "push.speed", (float) ( speed == 0.0 ? 100.0 : speed ) * units );
 		b.behavior( "PushBehavior" );
 	}
-	// moved to its target (kept where it was from its landmark; 32: its facing kept)
+	// moves to its target, keeping its offset from the landmark if any; flag 32 keeps its facing
 	else if ( classname == "trigger_teleport" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		b.set( "teleport.destination", keys.text( "target" ) );
@@ -500,22 +501,22 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "teleport.orient", ( flags & 32 ) == 0 );
 		b.behavior( "TeleportBehavior" );
 	}
-	// taken out (what its flags and filter let in; never the player)
+	// removes what its flags and filter let in, never the player
 	else if ( classname == "trigger_remove" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		b.set( "remove.dynamic", false );
 		b.behavior( "RemoveBehavior" );
 	}
-	// the player who comes in falls by the world's gravity times its own, and keeps it as it leaves
+	// scales the entering player's gravity, kept after it leaves
 	else if ( classname == "trigger_gravity" ) {
 		::triggered( b, keys, flags, bounds, ::PLAYERS );
 		b.set( "gravity.scale", (float) keys.number( "gravity", 1.0 ) );
 		b.set( "gravity.keep", true );
 		b.behavior( "GravityBehavior" );
 	}
-	// any other trigger: its outputs (the player's where its flags say none: Source's own touch)
+	// any other trigger: only its outputs, the player's if its flags set none, as source's own touch
 	else if ( classname.starts_with( "trigger_" ) ) ::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
-	// lets in by name, by class, by other filters (any: FilterType 1); Negated a number (Hammer's words are 0)
+	// passes by name, by class or by other filters, FilterType 1 for any; Negated is a number, hammer's words read as 0
 	else if ( classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi" ) {
 		uf::stl::vector<uf::stl::string> list;
 		const auto add = [&]( const char* key ) { const auto v = keys.text( key ); if ( !v.empty() ) list.emplace_back( v ); };
@@ -529,9 +530,9 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "filter.negate", keys.number( "Negated", 0.0 ) != 0.0 );
 		b.behavior( "FilterBehavior" );
 	}
-	// a train on its track: `speed` its start, `startspeed` its most (else its speed, else 100), origin `height` over the track, facing a point
-	// `wheels` on (orientationtype 0 never after it is put on, 2 and 3 its tracks' ways blended, 3 eased), its tracks' speeds blended (velocitytype);
-	// flags 1 no pitch, 2 not driven (its tracks' speeds), 8 not solid, 16 never turned
+	// a train on its track: `speed` initial, `startspeed` max else |speed| else 100, origin `height` over the track
+	// faces a point `wheels` ahead; orientationtype 0 never turns once placed, 2 and 3 blend its tracks' directions, 3 eased; velocitytype blends speeds
+	// flags 1 no pitch, 2 not driven: takes its tracks' speeds, 8 not solid, 16 never turned
 	else if ( classname == "func_tracktrain" ) {
 		const double speed = keys.number( "speed", 0.0 );
 		double most = keys.number( "startspeed", 0.0 );
@@ -561,8 +562,8 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; }
 		else ::moving( b, keys, bounds );
 	}
-	// goes along its corners at its speed (0: Source's 100), from the first by itself when it has no name (else when told), its box's centre on
-	// them, unturned; flag 8 not solid
+	// follows its corners at its speed, 0 is source's 100; starts by itself when unnamed, else when told
+	// its box's centre rides the corners, never turned; flag 8 not solid
 	else if ( classname == "func_train" ) {
 		double speed = keys.number( "speed", 0.0 );
 		if ( speed == 0.0 ) speed = 100.0;
@@ -579,17 +580,17 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; }
 		else ::moving( b, keys, bounds );
 	}
-	// a path's node: next (`target`) and alternate (`altpath`) as links, its speed; a track's flags 1 end of the line, 4 its alternate the way back,
-	// 8 a train that passes takes the tracks' speeds, 16 teleported to, 0x8000 its alternate taken; orientationtype 2 its own angles; a corner's wait
-	// (less than 0: until told), flags 1 waits until told, 2 teleported to
+	// a path node: `target` next and `altpath` alternate as links, and its speed
+	// a track's flags: 1 disabled, the end of the line, 4 alternate is the way back, 8 a passing train takes the track speeds, 16 teleport, 0x8000 alternate taken;
+	// orientationtype 2 uses its own angles. a corner's wait, below 0 until told; flags 1 waits until told, 2 teleport
 	else if ( classname == "path_track" || classname == "path_corner" ) {
 		b.set( "pathNode.speed", (float) std::abs( keys.number( "speed", 0.0 ) ) * units );
 		const auto link = [&]( const char* relation, const uf::stl::string& target ) {
 			if ( target.empty() ) return;
-			uf::io::Link made;
-			made.relation = relation;
-			made.target = target;
-			if ( std::find( keys.links.begin(), keys.links.end(), made ) == keys.links.end() ) keys.links.emplace_back( std::move( made ) );
+			uf::io::Link entry;
+			entry.relation = relation;
+			entry.target = target;
+			if ( std::find( keys.links.begin(), keys.links.end(), entry ) == keys.links.end() ) keys.links.emplace_back( std::move( entry ) );
 		};
 		link( "next", keys.text( "target" ) );
 		if ( classname == "path_track" ) {
@@ -608,22 +609,22 @@ bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node
 		b.set( "io.links", keys.links );
 		b.behavior( "PathNodeBehavior" );
 	}
-	// of the trigger material and no other class: a Trigger, its outputs (as its flags say, else the player)
+	// tools/toolstrigger with no other class: a trigger for its outputs, touched as its flags set, else by the player
 	else if ( touched ) ::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
 	if ( voiced ) b.behavior( "AudioEmitterBehavior" );
 	return true;
 }
 
-void ext::valve::describeEntity( uf::graph::ImportContext& graph, int32_t index, Entity& keys ) {
-	const auto& nodes = graph.model->nodes;
+void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index, Entity& keys ) {
+	const auto& nodes = import.model->nodes;
 	if ( index < 0 || index >= (int32_t) nodes.size() || keys.keys.empty() ) return;
 	const auto& node = nodes[index];
-	auto& b = uf::graph::builderOf( graph, node );
+	auto& b = uf::graph::builderOf( import, node );
 	const auto classname = keys.text( "classname" );
 	const int flags = (int) keys.number( "spawnflags", 0.0 );
-	const bool sky = keys.skyboxed; // (drawn by the 3D sky's camera)
+	const bool sky = keys.skyboxed; // drawn by the 3d sky's camera
 
-	// its name (a number too), its links: its classes' (a path node's next), then its outputs, each once; its ID its hammerid
+	// its name, which may be a number; its links, the classes' first then its outputs, each once; its id is its hammerid
 	if ( const auto* name = keys.key( "targetname" ) ) b.set( "io.name", *name );
 	if ( !keys.outputs.empty() ) {
 		for ( const auto& link : keys.outputs ) if ( std::find( keys.links.begin(), keys.links.end(), link ) == keys.links.end() ) keys.links.emplace_back( link );
@@ -631,28 +632,28 @@ void ext::valve::describeEntity( uf::graph::ImportContext& graph, int32_t index,
 	}
 	if ( keys.has( "hammerid" ) ) b.id( uf::description::Id::of( keys.text( "hammerid" ) ) );
 
-	// a file it is made of and its model, once
-	const auto made = [&]( const char* prefab, const uf::stl::string& asset ) {
+	// its prefab and model asset, once
+	const auto fromAsset = [&]( const char* prefab, const uf::stl::string& asset ) {
 		const auto& assets = b.description().assets;
 		if ( std::any_of( assets.begin(), assets.end(), [&]( const auto& a ) { return a.uri == asset; } ) ) return;
 		b.prefab( prefab );
 		b.asset( asset );
 	};
 	const auto model = keys.text( "model" );
-	// a dynamic prop that plays a sequence (DefaultAnim): its model a graph of its own, skinned, the sequence playing (of its body and skin)
+	// a dynamic prop playing its DefaultAnim: its model imported on its own, skinned, with its body and skin
 	if ( classname.starts_with( "prop_dynamic" ) && !keys.text( "DefaultAnim" ).empty() && model.ends_with( ".mdl" ) ) {
 		const auto sequence = keys.text( "DefaultAnim" );
-		made( "ent://animated.json", "valve://" + model );
+		fromAsset( "ent://animated.json", "valve://" + model );
 		b.set( "graph.key", FMT_FORMAT( "{}_{}", b.description().name, index ) );
 		b.set( "graph.animations.animation", sequence );
 		b.set( "graph.valve.sequences", uf::stl::vector<uf::stl::string>{ sequence } );
 		b.set( "graph.valve.body", (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ) );
 		b.set( "graph.valve.skin", (int32_t) keys.number( "skin", 0.0 ) );
 	}
-	// a prop's body: its collision model's (else a box) about its mass's centre, its model's mass; only prop_physics and func_physbox move (not with
-	// motion off, nor in the sky); held when it moves, is light enough and its flags let it (a door says it is not)
-	else if ( ( classname.starts_with( "prop_" ) || classname == "func_physbox" ) && 0 <= node.mesh && node.mesh < (int32_t) graph.model->meshes.size() ) {
-		const auto& meshName = graph.model->meshes[node.mesh];
+	// a prop's body: its collision model, else a box, about its centre of mass, with its model's mass
+	// only prop_physics and func_physbox move, unless motion is off or in the sky; holdable if it moves, is light and its flags allow; doors never
+	else if ( ( classname.starts_with( "prop_" ) || classname == "func_physbox" ) && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() ) {
+		const auto& meshName = import.model->meshes[node.mesh];
 		const bool motionDisabled = ( flags & 8 ) != 0, preventPickup = ( flags & 512 ) != 0;
 		const auto& model = keys.model;
 		const float baseMass = model.read ? model.mass : 1.0f;
@@ -662,19 +663,19 @@ void ext::valve::describeEntity( uf::graph::ImportContext& graph, int32_t index,
 		b.set( "physics.type", massScale ? "obb" : "mesh" );
 		b.set( "physics.mass", mass );
 		b.set( "physics.category", massScale ? "dynamic" : "static" );
-		if ( !uf::graph::colliderOf( *graph.model, meshName ).empty() ) {
+		if ( !uf::graph::colliderOf( *import.model, meshName ).empty() ) {
 			b.set( "physics.type", "hull" );
 			if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
 		}
 		keys.bodied = true;
-		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= 35.0f && !preventPickup ); keys.holdable = true; } // (still: none, its mass is none)
+		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= 35.0f && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0
 	}
 	// one of the game's four characters
-	else if ( classname == "hostage_entity" ) made( "ent://hostage.json", FMT_FORMAT( "valve://models/characters/hostage_0{}.mdl", 1 + index % 4 ) );
-	// a ladder: a volume that is climbed (its medium, from its brush), no body
+	else if ( classname == "hostage_entity" ) fromAsset( "ent://hostage.json", FMT_FORMAT( "valve://models/characters/hostage_0{}.mdl", 1 + index % 4 ) );
+	// a ladder: a climbed volume, its medium from its brush, no body
 	else if ( classname == "func_ladder" ) {}
-	// every other func_ brush is solid as the world is (func_wall, func_breakable_surf, func_lod unless its Solid says not, ...), but the volumes
-	// passed through: zones, clips of what is not the player, effects drawn in a volume
+	// every other func_ brush is solid like the world: func_wall, func_breakable_surf, func_lod unless Solid is off
+	// except the volumes passed through: zones, clips for what is not the player, effects drawn in a volume
 	else if ( classname.starts_with( "func_" ) && !keys.bodied ) {
 		static const char* volumes[] = {
 			"func_illusionary", "func_areaportal", "func_areaportalwindow", "func_occluder", "func_precipitation", "func_dustmotes",
@@ -689,26 +690,27 @@ void ext::valve::describeEntity( uf::graph::ImportContext& graph, int32_t index,
 	}
 
 	if ( sky && node.mesh >= 0 ) b.set( "sky", true );
-	// the 3D sky's camera: the sky seen from it, the world's place over its scale
+	// the 3d sky's camera: the sky is seen from it, the world placed over its scale
 	if ( classname == "sky_camera" ) {
 		b.set( "skyCamera.scale", (float) keys.number( "scale", 16.0 ) );
 		b.behavior( "SkyCameraBehavior" );
 	}
 
-	// a spot's cone (`_cone` degrees, all within `_inner_cone`, `_exponent` between: Hammer's 45, 30, 1), a sun (the map's first light_environment:
-	// its `_light`'s colour and brightness, the rest dark; SunSpreadAngle), each facing as its angles say (`pitch` turned over) unless parented
+	// a spot's cone: `_cone` degrees, full within `_inner_cone`, `_exponent` between; hammer defaults 45, 30, 1
+	// a sun: the map's first light_environment with its `_light` colour and brightness, later ones dark; SunSpreadAngle
+	// both face their angles, `pitch` negated, unless parented
 	if ( classname == "light_spot" || classname == "light_environment" ) {
 		if ( classname == "light_spot" ) {
 			const auto degrees = []( float angle ) { return std::round( angle * 1000.0f ) / 1000.0f; };
 			const float outer = degrees( (float) keys.number( "_cone", 45.0 ) );
 			const float inner = std::min( degrees( (float) keys.number( "_inner_cone", 30.0 ) ), outer );
-			b.set( "light.type", (int32_t) 2 );
+			b.set( "light.type", ext::LightBehavior::SPOT );
 			b.set( "light.cone.outer", outer );
 			b.set( "light.cone.inner", inner );
 			b.set( "light.cone.exponent", (float) keys.number( "_exponent", 1.0 ) );
 		} else {
 			int32_t first = -1;
-			for ( size_t i = 0; first < 0 && i < nodes.size(); ++i ) if ( uf::graph::nameOf( graph, (int32_t) i ) == "light_environment" ) first = (int32_t) i;
+			for ( size_t i = 0; first < 0 && i < nodes.size(); ++i ) if ( uf::graph::nameOf( import, (int32_t) i ) == "light_environment" ) first = (int32_t) i;
 			float rgba[4] = { 255.0f, 255.0f, 255.0f, 200.0f };
 			const auto colour = keys.text( "_light" );
 			const char* at = colour.c_str();
@@ -719,7 +721,7 @@ void ext::valve::describeEntity( uf::graph::ImportContext& graph, int32_t index,
 				rgba[i] = value;
 				at = end;
 			}
-			b.set( "light.type", (int32_t) 4 );
+			b.set( "light.type", ext::LightBehavior::DIRECTIONAL );
 			b.set( "light.color", pod::Vector3f{ std::pow( rgba[0] / 255.0f, 2.2f ), std::pow( rgba[1] / 255.0f, 2.2f ), std::pow( rgba[2] / 255.0f, 2.2f ) } );
 			b.set( "light.power", index == first ? rgba[3] / 255.0f : 0.0f );
 			b.set( "light.spread", (float) keys.number( "SunSpreadAngle", 0.0 ) );

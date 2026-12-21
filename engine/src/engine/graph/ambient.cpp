@@ -1,4 +1,4 @@
-// The ambient light of the place an object stands in (see common/ambient.slangh)
+// ambient light where an object stands, as common/ambient.slangh reads it
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/math/quant.h>
 #include <uf/utils/mesh/mesh.h>
@@ -68,7 +68,7 @@ void uf::graph::AmbientBake::add( const pod::Vector3f& middle, const pod::Vector
 	const auto cellOf = [&]( float v ) { return (int64_t) std::floor( v / cell ); };
 	auto& c = cells[pod::AmbientProbes::key( cellOf( at.x ), cellOf( at.y ), cellOf( at.z ) )];
 	c.at += at * area; c.weight += area;
-	// (the side of the cube that faces the surface: light from it comes the way it faces, -normal)
+	// a cube side facing the surface takes its light, which travels along -normal
 	for ( size_t i = 0; i < 6; ++i ) {
 		const float facing = std::max( 0.0f, -uf::vector::dot( AXES[i], normal ) ) * area;
 		if ( facing <= 0.0f ) continue;
@@ -76,7 +76,7 @@ void uf::graph::AmbientBake::add( const pod::Vector3f& middle, const pod::Vector
 	}
 }
 size_t uf::graph::AmbientBake::into( pod::AmbientProbes& probes, uint32_t owner ) const {
-	size_t made = 0;
+	size_t added = 0;
 	for ( const auto& [ key, c ] : cells ) {
 		if ( !( c.weight > 0.0f ) ) continue;
 		pod::Vector3f mean = {}; float weights = 0.0f;
@@ -85,14 +85,14 @@ size_t uf::graph::AmbientBake::into( pod::AmbientProbes& probes, uint32_t owner 
 		pod::Vector3f cube[6];
 		for ( size_t i = 0; i < 6; ++i ) cube[i] = c.sides[i] > 0.0f ? c.side[i] / c.sides[i] : mean;
 		probes.add( c.at / c.weight, cube, owner );
-		++made;
+		++added;
 	}
-	return made;
+	return added;
 }
-uf::stl::string uf::graph::probesOf( const uf::graph::Model& model ) {
-	auto file = uf::io::filename( model.uri );
-	auto directory = uf::io::directory( model.uri );
-	// (an export's, `<name>.pack/graph.json` or `<name>/graph.json`: its source's, `<name>.probes` beside it, not in it)
+uf::stl::string uf::graph::probesOf( const uf::stl::string& of ) {
+	auto file = uf::io::filename( of );
+	auto directory = uf::io::directory( of );
+	// an export's graph.json uses its source's <name>.probes, beside the pack, not in it
 	if ( file.starts_with( "graph." ) ) {
 		auto folder = directory;
 		while ( folder.ends_with( "/" ) ) folder.pop_back();
@@ -106,33 +106,33 @@ uf::stl::string uf::graph::probesOf( const uf::graph::Model& model ) {
 }
 size_t uf::graph::bakeAmbient( uf::Object& root, const uf::stl::vector<uf::Image>& layers ) {
 	pod::AmbientProbes probes;
-	const size_t made = uf::graph::ambientFromLightmaps( root, layers, probes );
+	const size_t baked = uf::graph::ambientFromLightmaps( root, layers, probes );
 	uf::stl::vector<uint8_t> blob;
-	if ( !made || !uf::graph::packAmbientProbes( probes, blob ) ) return 0;
-	const auto filename = uf::graph::probesOf( uf::graph::modelOf( root ) );
+	if ( !baked || !uf::graph::packAmbientProbes( probes, blob ) ) return 0;
+	const auto filename = uf::graph::probesOf( uf::graph::fileOf( root ) );
 	if ( !uf::io::write( filename, blob.data(), blob.size() ) ) { UF_MSG_ERROR( "{} could not be written", filename ); return 0; }
-	auto& used = uf::graph::ofHolder<pod::AmbientProbes>( root ); // (the ones of where it is)
+	auto& used = uf::graph::ofHolder<pod::AmbientProbes>( root ); // the scene's, in use
 	const uint32_t token = uf::graph::tokenOf( root );
 	used.remove( token );
 	uf::graph::unpackAmbientProbes( blob, used, token );
-	UF_MSG_DEBUG_IN( Graph, "Writing to {}: {} ambient probes", filename, made );
-	return made;
+	UF_MSG_DEBUG_IN( Graph, "Writing to {}: {} ambient probes", filename, baked );
+	return baked;
 }
 size_t uf::graph::bakeAmbient( uf::Object& root ) {
 	const auto& model = uf::graph::modelOf( root );
 	const size_t count = model.lightmaps.pages;
 	uf::stl::vector<uf::Image> layers( count );
 	for ( size_t i = 0; i < count; ++i ) {
-		const auto file = uf::io::locate( uf::string::replace( uf::graph::lightmapsOf( root ), "%i", FMT_FORMAT( "{}", i ) ), uf::io::directory( model.uri ) ); // (the baked one: RGBE, whatever draws)
+		const auto file = uf::io::locate( uf::string::replace( uf::graph::lightmapsOf( root ), "%i", FMT_FORMAT( "{}", i ) ), uf::io::directory( uf::graph::fileOf( root ) ) ); // the baked RGBE page, whatever the renderer draws
 		if ( !uf::io::exists( file ) || !layers[i].open( file, false ) ) return 0;
 	}
 	return uf::graph::bakeAmbient( root, layers );
 }
-size_t uf::graph::readAmbient( uf::graph::ImportContext& graph ) {
-	auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( graph );
-	const uint32_t token = uf::graph::tokenOf( graph );
+size_t uf::graph::readAmbient( uf::graph::ImportContext& import ) {
+	auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( import );
+	const uint32_t token = uf::graph::tokenOf( import );
 	if ( probes.count( token ) > 0 ) return 0;
-	const auto file = uf::io::resolveURI( uf::graph::probesOf( *graph.model ) );
+	const auto file = uf::io::resolveURI( uf::graph::probesOf( uf::graph::fileOf( import ) ) );
 	uf::stl::vector<uint8_t> blob;
 	if ( !uf::io::exists( file ) || !uf::io::readAsBuffer( blob, file ) ) return 0;
 	if ( !uf::graph::unpackAmbientProbes( blob, probes, token ) ) { UF_MSG_WARNING( "The ambient probes in {} are not whole", file ); return 0; }
@@ -142,7 +142,7 @@ size_t uf::graph::ambientFromLightmaps( uf::Object& root, const uf::stl::vector<
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	uf::graph::AmbientBake bake;
 	bake.cell = probes.cell;
-	// a lightmap's light at an st (RGBE, as baked)
+	// a lightmap's baked RGBE light at an st
 	const auto lightAt = [&]( const uf::Image& image, const pod::Vector2f& st ) {
 		const auto size = image.getDimensions();
 		const auto& pixels = image.getPixels();
@@ -182,11 +182,11 @@ size_t uf::graph::ambientFromLightmaps( uf::Object& root, const uf::stl::vector<
 				const float twice = std::sqrt( uf::vector::dot( n, n ) );
 				if ( !( twice > 1.0e-8f ) ) continue;
 				n = n / twice;
-				if ( normals ) { // (which way it faces as its normals say, whichever way it winds)
-					pod::Vector3f said = {};
-					for ( size_t k = 0; k < 3; ++k ) said += uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, view["normal"], at[k] );
-					said = uf::matrix::multiply( model, said, 0.0f );
-					if ( uf::vector::dot( said, n ) < 0.0f ) n = -n;
+				if ( normals ) { // face the way its normals point, whatever its winding
+					pod::Vector3f vertexNormal = {};
+					for ( size_t k = 0; k < 3; ++k ) vertexNormal += uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, view["normal"], at[k] );
+					vertexNormal = uf::matrix::multiply( model, vertexNormal, 0.0f );
+					if ( uf::vector::dot( vertexNormal, n ) < 0.0f ) n = -n;
 				}
 				bake.add( ( p[0] + p[1] + p[2] ) / 3.0f, n, twice * 0.5f, light );
 			}

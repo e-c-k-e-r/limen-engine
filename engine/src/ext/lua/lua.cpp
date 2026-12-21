@@ -302,7 +302,7 @@ namespace binds {
 			::fmt::print("\n");
 			fflush(stdout);
 		};
-		// a file by the name the engine's file system knows (`valve://scripts/...`, mounted archives too), "" if none
+		// a file by its vfs name, `valve://scripts/...` and mounted archives too; "" if none
 		uf::stl::string read( const uf::stl::string& uri ) {
 			uf::stl::string contents;
 			if ( !uf::io::readAsString( contents, uri ) ) return "";
@@ -311,8 +311,8 @@ namespace binds {
 		bool exists( const uf::stl::string& uri ) {
 			return uf::vfs::exists( uri );
 		};
-		// the files under a folder the file system knows (`valve://models/`: a mounted archive's), of an extension, in its folders too; each once, sorted
-		// a model's icon in the cache, made on the async thread when asked for (two at a time: ask again): its file, "" until then; and whether it could not be made
+		// files of an extension under a vfs folder like `valve://models/`, recursive, unique and sorted
+		// a model's cached icon, rendered on the async thread on request, two at a time so ask again: its file, "" until then, and whether it failed
 		std::tuple<uf::stl::string, bool> icon( const uf::stl::string& model, sol::optional<uint32_t> size ) {
 			bool failed = false;
 			auto file = uf::graph::icon( model, size.value_or( 128 ), &failed );
@@ -336,7 +336,7 @@ namespace binds {
 		double current(){ return uf::physics::time::current; };
 		double previous(){ return uf::physics::time::previous; };
 		double delta(){ return uf::physics::time::delta; };
-		double clock(){ return uf::profile::now() * 1.0e-9; } // (a steady clock in seconds, to time a script's work)
+		double clock(){ return uf::profile::now() * 1.0e-9; } // steady seconds, for timing script work
 	}
 	namespace physics {
 		pod::PhysicsBody& create( uf::Object& object, sol::optional<float> mass, sol::optional<pod::Vector3f> center ) {
@@ -372,9 +372,9 @@ namespace binds {
 			if ( on ) uf::inputs::focus( &owner, true ); else uf::inputs::release( &owner );
 		}
 	}
-	// the settings (uf::settings): what the menu shows, a value got and set by its name
+	// uf::settings for the menu: values got and set by name
 	namespace settings {
-		// (Lua's numbers are all doubles: a whole one is written as one, msaa 4 not 4.0)
+		// Lua numbers are all doubles: write whole ones as integers, msaa 4 not 4.0
 		void whole( ext::json::base_value& value ) {
 			if ( value.is_number_float() ) { const double d = value.get<double>(); if ( d == std::floor( d ) && std::fabs( d ) < 9.0e15 ) value = (int64_t) d; }
 			else if ( value.is_structured() ) for ( auto& child : value ) whole( child );
@@ -469,7 +469,7 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::entities::controller>( entities, "controller" );
 		ext::lua::native::set<&::binds::entities::destroy>( entities, "destroy" );
 		ext::lua::native::set<&::binds::entities::all>( entities, "all" );
-		// by name, class and place; by persistent ID (uf::io)
+		// by name, class and place; by persistent id, uf::io
 		entities.push();
 		lua_pushcfunction( state.lua_state(), &ext::lua::io::find ); lua_setfield( state.lua_state(), -2, "find" );
 		lua_pushcfunction( state.lua_state(), &ext::lua::io::byId ); lua_setfield( state.lua_state(), -2, "byId" );
@@ -485,7 +485,7 @@ void ext::lua::initialize() {
 	//	ext::lua::native::set<&uf::string::match>( string, "match" );
 		ext::lua::native::set<&uf::string::matched>( string, "matched" );
 	}
-	// `lightmaps` table: brightness of the lights that change a map's lightmaps (source light styles, dark's animated lights by object number), 1 as baked, 0 off
+	// `lightmaps` table: brightness of a map's switchable lightmap lights, Source light styles or Dark animated lights by object number; 1 as baked, 0 off
 	{
 		auto lightmaps = state["lightmaps"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::lightmaps::setLevel>( lightmaps, "setLevel" );
@@ -535,7 +535,7 @@ void ext::lua::initialize() {
 		auto window = state["window"].get_or_create<sol::table>();
 		ext::lua::native::set<&uf::Window::isKeyPressed>( window, "keyPressed" );
 	}
-	// the binds: an action held, the key that went down this frame, and the keys kept from what else reads them (a menu waiting for a key to bind)
+	// the binds: an action held, the key pressed this frame, and keys captured from other readers, as a menu waiting to bind a key does
 	{
 		auto inputs = state["inputs"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::inputs::action>( inputs, "action" );

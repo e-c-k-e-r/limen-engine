@@ -309,13 +309,13 @@ This implements `uf::Entity` and `uf::EntityBehavior`, the core for an entity in
 
 This system implements everything for rendering objects in a scene via indirection.
 
-A model file is read into a `uf::graph::Model` (its nodes, what its import said of it, the names it put in the scene's registry). An instance of it is components on its root, the entity whose description loads it (`uf::graph::Instance`: an entity per node, the model, its hold on the registry; its draw and light defaults, importer, exporter, streaming, Animator), with an entity per node under it. The loader builds an instance on a root of its own, out of the scene, and the entity takes it in one step as it enters it (`uf::graph::enter`).
+A model file is read into a `uf::graph::Model` (its nodes, what its import said of it, the names it put in the scene's registry). An instance of it is components on its root, the entity whose description loads it (`uf::graph::Instance`: an entity per node, the model, its hold on the registry; its draw and light defaults, importer, exporter, streaming, Animator), with an entity per node under it. The loader (on its own thread when `engine.debug.loader.async` says) reads the file into a store of its own and builds an instance on a root of its own, out of the scene, writing nothing the scene has; that is handed to the main thread with the load (`uf::asset::Payload::product`, a `uf::graph::Staged`), and the entity takes it in one step as it enters it (`uf::graph::enter`): the store merged into the scene's registry, the model's textures and places made there and the model published for others to share (`uf::graph::place`; a published model is never changed in place, `uf::graph::ownModel` copies it), the root components and node entities moved onto it, then its draws and bodies. The scene animates every instance root that has an Animator in one phase of its tick, after its entities' behaviours and before its late phase (`uf::animator::tick`, `uf::Animators`).
 
 *Anything* non-GUI that interfaces with the engine's world is expected to be registered through here. Having said that, the object system should handle the gorey details of passing an entity through here.
 
 Additional functions:
 * `uf::graph::convert` handles "importing" a naive entity scene graph into the `uf::graph` graph system (an instance rooted on the entity).
-* `uf::graph::load` reads a model file into an import (`uf::graph::ImportContext`); `uf::graph::process` makes an instance of it on a root.
+* `uf::graph::load` reads a model file into an import (`uf::graph::ImportContext`); `uf::graph::process` makes an instance of it on a root, out of the scene; `uf::graph::place` puts it in the scene's registry.
 * `uf::graph::save` handles saving an import to disk, as an exporter says.
 
 ### `engine/engine/instantiator/`

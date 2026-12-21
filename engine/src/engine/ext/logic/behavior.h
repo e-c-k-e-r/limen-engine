@@ -10,12 +10,10 @@
 
 namespace uf { namespace record { class Writer; class Reader; } }
 
-// what only passes messages on, counts, waits or picks: relays, quest bits, timers, counters, a map's start, cases (Source's logic_relay, math_counter,
-// logic_timer, logic_auto, logic_case; Dark's relay traps and quest bits). Their importers say them as these. None of them ticks: a wait is an input it
-// sends itself, ahead on the I/O clock, with a generation (one gone stale since is dropped)
+// logic entities: relays, quest bits, timers, counters, map start, cases; Source's logic_* and math_counter, Dark's relay traps and quest bits
+// none ticks: a wait is an input sent to itself on the I/O clock, tagged with a generation so a stale one is dropped
 namespace ext {
-	// a relay: what it is told it passes on (OnTrigger, and its signals: TurnOn, TurnOff along its links) when it is enabled, not spent, not waiting to
-	// pass again and what it requires holds, after its delay
+	// passes OnTrigger and its signals on when enabled, not spent, not waiting and its requirement holds, after its delay
 	namespace RelayBehavior {
 		enum class Refire : uint8_t { WAIT, FAST };
 		enum class Require : uint8_t { NONE, ALL, QUEST, NOT_QUEST };
@@ -29,28 +27,28 @@ namespace ext {
 			Refire refire = Refire::WAIT; // wait: it does not pass again until its outputs' longest delay has gone by
 			float delay = 0.0f; // seconds, on each of its links' own
 			bool invert = false; // on passes as off, off as on
-			Require require = Require::NONE; // all: each that links to it last sent on; quest: its quest bit is set (notQuest: is not)
+			Require require = Require::NONE; // all: every sender last sent on; quest: its quest bit is set; notQuest: unset
 			uf::stl::string quest;
-			bool forward = false; // Toggle is passed on (Dark's), not its enabled toggled
+			bool forward = false; // Dark's: Toggle is passed on instead of toggling enabled
 
-			// what it is doing (not properties)
+			// runtime state, not properties
 			struct {
 				bool spent = false, waiting = false, spawned = false;
-				bool on = false; // (all it requires sent on, the last it looked)
-				uint32_t generation = 0; // (of its passes: an EnableRefire it sent before another is dropped)
+				bool on = false; // every required input last sent on
+				uint32_t generation = 0; // of its passes: a stale EnableRefire is dropped
 				double refireAt = -1.0;
-				uf::stl::unordered_map<uf::stl::string, bool> said; // what each that links to it sent last, by its ID (require all)
+				uf::stl::unordered_map<uf::stl::string, bool> lastSent; // by sender ID, for require all
 			} run;
 
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// passed on, as its inputs do (activator: what began it); false: it did not pass
+		// false: it did not pass
 		bool pass( uf::Object&, Pass, size_t activator = 0 );
 	}
 
-	// a quest bit set and cleared (the I/O's quest bits: Dark's QBName), by its inputs or a use
+	// sets and clears an I/O quest bit, Dark's QBName, by input or use
 	namespace QuestBitBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -66,38 +64,38 @@ namespace ext {
 		);
 	}
 
-	// OnTimer every `interval` while it is enabled (or a pick between its random bounds; OnTimerLow and OnTimerHigh by turns when it oscillates)
+	// OnTimer every interval or random pick while enabled; OnTimerLow and OnTimerHigh by turns when oscillating
 	namespace TimerBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			bool enabled = true;
-			float interval = 10.0f; // seconds (0.01 the least)
-			pod::Vector2f random = { 0, 0 }; // a pick between x and y each time, where y is more than 0
+			float interval = 10.0f; // seconds, at least 0.01
+			pod::Vector2f random = { 0, 0 }; // picked between x and y when y > 0
 			bool oscillate = false;
 
 			struct {
-				bool high = false; // (its next is OnTimerHigh)
-				uint32_t generation = 0; // (of its fires: one sent before a reset is dropped)
-				double next = -1.0; // when it fires (the I/O clock; less than 0: not set)
+				bool high = false; // next is OnTimerHigh
+				uint32_t generation = 0; // of its fires: one from before a reset is dropped
+				double next = -1.0; // I/O clock, < 0: unset
 			} run;
 
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// what it fires next, from now: a pick between its bounds, else its interval
+		// seconds to the next fire: a random pick, else the interval
 		float interval( const Metadata& );
 	}
 
-	// a number added to, taken from, set: OutValue each time, OnHitMin / OnHitMax as it gets to its bounds (once until it leaves them; both 0: unbounded)
+	// a number: OutValue on each change, OnHitMin / OnHitMax once on reaching a bound until it leaves; both bounds 0: unbounded
 	namespace CounterBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
-			float value = 0.0f; // what it starts at, and is
+			float value = 0.0f; // initial and current
 			float min = 0.0f, max = 0.0f;
 			bool enabled = true;
 
@@ -109,18 +107,18 @@ namespace ext {
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// it is this now (held to its bounds), its outputs fired
+		// sets the value clamped to its bounds and fires its outputs
 		void update( uf::Object&, float value, size_t activator = 0 );
 	}
 
-	// its scene's start: OnNewGame (a fresh start) or OnLoadGame (loaded from a record), then OnMapSpawn, once
+	// at scene start, once: OnNewGame or OnLoadGame when restored from a record, then OnMapSpawn
 	namespace AutoBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
-			bool remove = false; // gone once it has fired
-			uf::stl::string globalState; // (Source's globalstate: there are no global states, it is not read)
+			bool remove = false; // removed once fired
+			uf::stl::string globalState; // Source's globalstate, unread: there are no global states
 
 			struct { bool fired = false, restored = false; } run;
 
@@ -130,27 +128,27 @@ namespace ext {
 		);
 	}
 
-	// a value to its case: OnCase01..16 of the one it is (any case), else OnDefault; or a case picked at random (a shuffle: none again until each has been)
+	// OnCase01..16 for the case-insensitive match of a value, else OnDefault; or a random case, a shuffle repeating none until all have fired
 	namespace CaseBehavior {
 		constexpr size_t CASES = 16;
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
-			uf::stl::vector<uf::stl::string> cases; // the nth is OnCase n+1's ("": none)
+			uf::stl::vector<uf::stl::string> cases; // nth is OnCase n+1, "": none
 
 			struct {
-				uf::stl::vector<uint8_t> shuffle; // the cases left of a shuffle
-				int32_t last = -1; // the last a shuffle picked
+				uf::stl::vector<uint8_t> shuffle; // cases left in the shuffle
+				int32_t last = -1;
 			} run;
 
 			static const uf::property::Table& properties();
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// the case a value is (-1: none)
+		// -1: no match
 		int32_t match( const Metadata&, const uf::stl::string& value );
-		// what PickRandomShuffle picks of the cases it has outputs of, given a random number (-1: none)
+		// PickRandomShuffle's pick among the cases with outputs; -1: none
 		int32_t shuffle( Metadata&, const uf::stl::vector<uint8_t>& cases, uint32_t random );
 	}
 }

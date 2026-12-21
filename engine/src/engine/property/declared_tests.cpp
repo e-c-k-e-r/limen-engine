@@ -10,25 +10,25 @@
 namespace {
 	using Type = uf::property::Type;
 	ext::json::Value json( const char* text ) { ext::json::Value v; ext::json::decode( v, uf::stl::string( text ) ); return v; }
-	// a door's, as a script would say it: kept for good (as a script's are)
+	// a door table as a script would declare it, interned for good like a script's
 	const uf::property::Declared& doorTable() {
-		static const uf::property::Declared* kept = []{
-			uf::property::Declared made;
-			made.table.name = "door";
-			made.add( "door.speed", "how fast it moves", Type::FLOAT, false, json( "100" ) ).min( 0 );
-			made.add( "door.mode", "how it moves", Type::STRING, false, json( "\"slide\"" ) ).among( { "slide", "rotate" } );
-			made.add( "door.axis", "what it turns about (none: it slides)", Type::VEC3, true, ext::json::Value() );
-			made.add( "door.kind", "what it is", Type::INT, false, json( "\"brush\"" ) ).named( { { "brush", 1 }, { "model", 2 } } );
-			made.add( "door.sounds.move", "what it plays", Type::STRING, false, json( "\"doors/default_move.wav\"" ) ).was( "valve.noise1" );
-			made.add( "door.stops", "where it stops", Type::NUMBERS, false, json( "[ 0, 0.5, 1 ]" ) );
-			return uf::property::declare( "test://declared_tests#door", std::move( made ) );
+		static const uf::property::Declared* door = []{
+			uf::property::Declared declaration;
+			declaration.table.name = "door";
+			declaration.add( "door.speed", "how fast it moves", Type::FLOAT, false, json( "100" ) ).min( 0 );
+			declaration.add( "door.mode", "how it moves", Type::STRING, false, json( "\"slide\"" ) ).among( { "slide", "rotate" } );
+			declaration.add( "door.axis", "what it turns about (none: it slides)", Type::VEC3, true, ext::json::Value() );
+			declaration.add( "door.kind", "what it is", Type::INT, false, json( "\"brush\"" ) ).named( { { "brush", 1 }, { "model", 2 } } );
+			declaration.add( "door.sounds.move", "what it plays", Type::STRING, false, json( "\"doors/default_move.wav\"" ) ).was( "valve.noise1" );
+			declaration.add( "door.stops", "where it stops", Type::NUMBERS, false, json( "[ 0, 0.5, 1 ]" ) );
+			return uf::property::declare( "test://declared_tests#door", std::move( declaration ) );
 		}();
-		return *kept;
+		return *door;
 	}
 	uf::stl::string text( const ext::json::Value& v ) { return v.as<uf::stl::string>( "" ); }
 }
 
-// a declared table's values are typed slots, its defaults as said; a set is checked as any table's, a save writes what differs (`test PropertyDeclared`)
+// a declared table's values are typed slots holding the declared defaults; a set is checked as any table's, a save writes what differs
 TEST(PropertyDeclared_ItsValuesAreItsTypesInSlotsAndASetIsChecked, {
 	const auto& door = doorTable();
 	const auto& table = door.table;
@@ -36,7 +36,7 @@ TEST(PropertyDeclared_ItsValuesAreItsTypesInSlotsAndASetIsChecked, {
 	void* object = values.object();
 	EXPECT_FLOAT_EQ( uf::property::get( table, object, "door.speed" ).as<double>( 0.0 ), 100.0 );
 	EXPECT_EQ( text( uf::property::get( table, object, "door.mode" ) ), uf::stl::string( "slide" ) );
-	EXPECT_TRUE( uf::property::get( table, object, "door.axis" ).is_null() ); // (not said)
+	EXPECT_TRUE( uf::property::get( table, object, "door.axis" ).is_null() ); // no default: unset
 	EXPECT_EQ( text( uf::property::get( table, object, "door.kind" ) ), uf::stl::string( "brush" ) );
 	EXPECT_EQ( *(const int64_t*) table.find( "door.kind" )->in( object ), (int64_t) 1 );
 	EXPECT_EQ( uf::property::get( table, object, "door.stops" ).size(), (size_t) 3 );
@@ -50,11 +50,11 @@ TEST(PropertyDeclared_ItsValuesAreItsTypesInSlotsAndASetIsChecked, {
 	const auto& axis = *(const uf::property::Optional<pod::Vector3f>*) table.find( "door.axis" )->in( object );
 	EXPECT_TRUE( axis.set ); EXPECT_FLOAT_EQ( axis.value.y, 1.0f );
 	EXPECT_FALSE( uf::property::isDefault( table, object, *table.find( "door.axis" ) ) );
-	EXPECT_EQ( uf::property::set( table, object, "door.axis", ext::json::Value() ), uf::stl::string( "" ) ); // (null: its default, nothing)
+	EXPECT_EQ( uf::property::set( table, object, "door.axis", ext::json::Value() ), uf::stl::string( "" ) ); // null: its default, unset
 	EXPECT_FALSE( axis.set );
 	EXPECT_EQ( uf::property::set( table, object, "door.kind", json( "\"model\"" ) ), uf::stl::string( "" ) );
 	EXPECT_EQ( uf::property::set( table, object, "door.speed", json( "5" ) ), uf::stl::string( "" ) );
-	EXPECT_EQ( uf::property::set( table, object, "valve.noise1", json( "\"doors/x.wav\"" ) ), uf::stl::string( "" ) ); // (by a name it was)
+	EXPECT_EQ( uf::property::set( table, object, "valve.noise1", json( "\"doors/x.wav\"" ) ), uf::stl::string( "" ) ); // by a former name
 
 	ext::json::Value saved = json( R"({ "valve": { "noise1": "old.wav", "classname": "func_door" } })" );
 	uf::property::save( table, object, saved );
@@ -62,23 +62,23 @@ TEST(PropertyDeclared_ItsValuesAreItsTypesInSlotsAndASetIsChecked, {
 	EXPECT_EQ( text( saved["door"]["kind"] ), uf::stl::string( "model" ) );
 	EXPECT_EQ( text( saved["door"]["sounds"]["move"] ), uf::stl::string( "doors/x.wav" ) );
 	EXPECT_FALSE( saved["door"].contains( "mode" ) ); EXPECT_FALSE( saved["door"].contains( "axis" ) ); EXPECT_FALSE( saved["door"].contains( "stops" ) );
-	EXPECT_FALSE( saved["valve"].contains( "noise1" ) ); // (said by its own name now)
+	EXPECT_FALSE( saved["valve"].contains( "noise1" ) ); // written under its own name now
 	EXPECT_EQ( text( saved["valve"]["classname"] ), uf::stl::string( "func_door" ) );
 
-	uf::property::Values copied = values; // (its own slots)
+	uf::property::Values copied = values; // its own slots
 	EXPECT_EQ( uf::property::set( table, copied.object(), "door.speed", json( "7" ) ), uf::stl::string( "" ) );
 	EXPECT_FLOAT_EQ( uf::property::get( table, object, "door.speed" ).as<double>( 0.0 ), 5.0 );
-	EXPECT_TRUE( uf::property::declare( "test://declared_tests#door", uf::property::Declared() ) == &door ); // (one a key)
+	EXPECT_TRUE( uf::property::declare( "test://declared_tests#door", uf::property::Declared() ) == &door ); // one per key
 })
 
-// an entity's are read from its description (a name it was too), bound as any table (of, find, get, set), and told of a change (`test PropertyDeclared`)
+// an entity's values are read from its description, former names too, bound as any table for of, find, get and set, and report changes
 TEST(PropertyDeclared_AnEntitysAreReadFromItsDescriptionAndBoundAsAnyTable, {
 	const auto& door = doorTable();
 	uf::Object entity;
 	entity.setUid();
 	uf::description::describe( entity, json( R"({ "door": { "speed": 5, "axis": [ 0, 0, 1 ] }, "valve": { "noise1": "doors/x.wav" } })" ) );
 	auto& values = uf::property::attach( entity, door );
-	EXPECT_TRUE( &uf::property::attach( entity, door ) == &values ); // (once)
+	EXPECT_TRUE( &uf::property::attach( entity, door ) == &values ); // once
 	EXPECT_FLOAT_EQ( uf::property::get( entity, "door.speed" ).as<double>( 0.0 ), 5.0 );
 	EXPECT_EQ( text( uf::property::get( entity, "door.sounds.move" ) ), uf::stl::string( "doors/x.wav" ) );
 	EXPECT_FLOAT_EQ( uf::property::get( entity, "door.axis" )[2].as<float>( 0.0f ), 1.0f );
@@ -94,14 +94,13 @@ TEST(PropertyDeclared_AnEntitysAreReadFromItsDescriptionAndBoundAsAnyTable, {
 	EXPECT_FALSE( uf::property::set( entity, "door.speed", json( "-9" ) ).empty() );
 	EXPECT_EQ( told.size(), (size_t) 1 ); EXPECT_TRUE( !told.empty() && told[0] == "door.speed" );
 
-	EXPECT_FALSE( uf::property::get( entity, "door.speed" ).is_null() ); // (what it holds is its values: no JSON of it is kept)
+	EXPECT_FALSE( uf::property::get( entity, "door.speed" ).is_null() ); // held as values, no JSON copy
 	EXPECT_FALSE( entity.hasComponent<uf::Serializer>() );
 })
 
 #if UF_USE_LUA
-// a script says its own (once a script: another entity's are of the same table), reads them typed, sets them checked, and is told of a change made
-// anywhere (`test PropertyDeclared`)
-TEST(PropertyDeclared_AScriptSaysItsOwnAndReadsAndSetsThem, {
+// a script declares its own table once, shared by every entity running it, reads values typed, sets them checked, and hears of changes from anywhere
+TEST(PropertyDeclared_AScriptDeclaresItsOwnAndReadsAndSetsThem, {
 	if ( !ext::lua::enabled ) return;
 	auto& lua = ext::lua::state;
 	const char* script = R"(
@@ -125,7 +124,7 @@ TEST(PropertyDeclared_AScriptSaysItsOwnAndReadsAndSetsThem, {
 	EXPECT_TRUE( result.valid() );
 	if ( !result.valid() ) { sol::error err = result; UF_MSG_ERROR( "{}", err.what() ); return; }
 	EXPECT_FLOAT_EQ( result.get<double>( 0 ), 5.0 );
-	EXPECT_TRUE( result.get<bool>( 1 ) ); // (old.on)
+	EXPECT_TRUE( result.get<bool>( 1 ) ); // old.on
 	EXPECT_FLOAT_EQ( result.get<double>( 2 ), 0.5 );
 	EXPECT_EQ( result.get<uf::stl::string>( 3 ), uf::stl::string( "point" ) );
 	EXPECT_EQ( result.get<uf::stl::string>( 4 ), uf::stl::string( "lamp" ) );
@@ -168,7 +167,7 @@ TEST(PropertyDeclared_AScriptSaysItsOwnAndReadsAndSetsThem, {
 	EXPECT_TRUE( result.valid() && result.get<double>( 0 ) == 1.0 );
 	const auto mine = uf::property::find( entity, "lamp.power" ), theirs = uf::property::find( other, "lamp.power" );
 	EXPECT_TRUE( mine.binding && mine.binding == theirs.binding && mine.object != theirs.object );
-	// a declaration that is not one says why
+	// an invalid declaration raises an error
 	result = lua.safe_script( "return pcall( function() ent:properties( 'broken', { speed = { 'fast', 'how fast', kind = 'float' } } ) end )", otherEnv, sol::script_pass_on_error, "@declared_tests.lua" );
 	EXPECT_TRUE( result.valid() && !result.get<bool>( 0 ) );
 })

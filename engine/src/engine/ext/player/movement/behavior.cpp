@@ -19,7 +19,7 @@
 #define ONE_OVER_SIXTY 0.016666f
 
 namespace {
-	// its body as its noclip says: no gravity and nothing it collides with, or a player's
+	// noclip: no gravity and no collisions, else a player's body
 	void noclip( pod::PhysicsBody& body, bool noclipped ) {
 		if ( noclipped ) uf::physics::setGravity( body, pod::Vector3f{0,0,0} );
 		else uf::physics::setGravity( body );
@@ -63,8 +63,8 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 		axes.forward = uf::vector::normalize( axes.forward );
 	}
 
-	// what it stands on carries it (a lift, a train): its velocity here is its own against that, which is given back as it is set. On what it stood on the
-	// tick before, what that did since carries it whole; on something else it is its own against that, which its friction slows as it would on the floor
+	// its ground carries it, a lift, a train: velocity here is relative to the ground's, added back when set
+	// on last tick's ground the ground's motion carries it whole; on a new ground it keeps its own relative velocity, slowed by friction as on the floor
 	const auto* on = physicsBody.object && !metadata.noclipped ? physicsBody.activity.referenceFrame : nullptr;
 	const size_t onUid = on && on->object ? on->object->getUid() : 0;
 	const pod::Vector3f ground = on ? uf::physics::groundVelocity( physicsBody ) : pod::Vector3f{};
@@ -97,7 +97,7 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 
 	currentSpeed *= input.magnitude;
 
-	float currentFriction = this->getComponent<uf::ObjectBehavior::Metadata>().physics.friction; // (its body's: how it slows on the floor)
+	float currentFriction = this->getComponent<uf::ObjectBehavior::Metadata>().physics.friction; // its body's floor friction
 	if ( metadata.noclipped ) currentSpeed *= 1.5f;
 	if ( !metadata.floored || metadata.noclipped ) currentFriction = 1.0f;
 	if ( metadata.noclipped ) physicsBody.velocity = {};
@@ -131,7 +131,7 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 	// ladders are taken by `use` or walking at them, as in Source: toward the face goes up
 	pod::Vector3f lookFlat = axes.forward; lookFlat.y = 0;
 	if ( uf::vector::norm(lookFlat) > 0 ) lookFlat = uf::vector::normalize(lookFlat);
-	pod::Vector3f wish = target; wish.y = 0; // the way that it is walked
+	pod::Vector3f wish = target; wish.y = 0; // walk direction
 	const bool wishing = uf::vector::norm(wish) > 0.5f;
 	if ( wishing ) wish = uf::vector::normalize(wish);
 	metadata.release = std::max( 0.0f, metadata.release - ONE_OVER_SIXTY );
@@ -229,7 +229,7 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 			} else if ( grounded && climb.y <= 0.0f ) {
 				metadata.climbing = false;
 			} else {
-				// steps add gravity to the velocity set here every tick, so give half back to hold the mean (it slid at 0.08 m/s without)
+				// steps add gravity to the velocity set here every tick, so give half back to hold the mean; it slid at 0.08 m/s without
 				const pod::Vector3f g = uf::physics::getGravity( physicsBody );
 				physicsBody.velocity = climb + pod::Vector3f{ 0, uf::vector::isValid( g ) ? -g.y * uf::physics::time::delta * 0.5f : 0.0f, 0 } - metadata.ladder * 0.3f;
 			}
@@ -467,7 +467,7 @@ const uf::property::Table& ext::PlayerMovementBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what a change of one of its properties makes again: its body, as its noclip says
+	// a property change reapplies noclip to its body
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::PlayerMovementBehavior::Metadata>();
 		if ( ( property.changes & ext::PlayerMovementBehavior::NOCLIP ) && self.hasComponent<pod::PhysicsBody>() ) ::noclip( self.getComponent<pod::PhysicsBody>(), metadata.noclipped );
@@ -476,8 +476,8 @@ namespace {
 }
 
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h), as Sol had it (its hooks only here: nothing else hands this type to Lua); Sol named all
-// four behaviors' metadata "Metadata", one global over the other, so there is no global, only the component
+// bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
+// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
 UF_LUA_NATIVE( ext::PlayerMovementBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::PlayerMovementBehavior::Metadata)
 namespace {

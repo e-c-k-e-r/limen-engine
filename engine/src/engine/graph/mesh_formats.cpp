@@ -1,4 +1,4 @@
-// vertex formats of a graph's meshes: what each attribute is in memory and how two vertices blend (for LODs)
+// vertex formats of a graph's meshes: each attribute's layout in memory and how two vertices blend for LODs
 
 #include <uf/engine/graph/graph.h>
 

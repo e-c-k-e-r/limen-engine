@@ -1,4 +1,4 @@
-// Tiles that fit one another, made into a grid (`test Wfc`)
+// tiles that fit one another, solved into a grid, `test Wfc`
 #include <uf/engine/procgen/wfc.h>
 #include <uf/utils/tests/tests.h>
 
@@ -79,7 +79,7 @@ TEST(Wfc_WhatIsFixedStaysAndWhatItForcesAroundItFollows, {
 	EXPECT_TRUE( valid( set, row, 9, 9 ) );
 })
 
-TEST(Wfc_WhatCannotBeSaidIsRefusedAndLeavesTheGridAsItWas, {
+TEST(Wfc_AnImpossibleFixIsRefusedAndLeavesTheGridAsItWas, {
 	const auto set = town();
 	uf::wfc::Settings settings; settings.width = 5; settings.depth = 5;
 	uf::wfc::Solver solver( set, settings );

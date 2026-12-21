@@ -4,6 +4,7 @@
 #include <uf/engine/graph/graph.h>
 #include <uf/utils/memory/unordered_set.h>
 #include <uf/utils/mesh/lighting.h>
+#include "../../engine/ext/light/behavior.h"
 #include <cmath>
 #if UF_USE_SH4ZAM
 #include <shz_xmtrx.h>
@@ -237,7 +238,7 @@ namespace {
 	int32_t projectionOf( Projection& p, const pod::Light* lights, size_t count, const pod::Vector3f& eye, float size, uint32_t side ) {
 		const int strongest = uf::mesh::Lighting::strongest( lights, count, eye, 0.0f, true );
 		if ( strongest < 0 ) return -1;
-		pod::Vector3f light = std::abs( lights[strongest].type ) == 4 ? lights[strongest].direction : eye - lights[strongest].position;
+		pod::Vector3f light = std::abs( lights[strongest].type ) == ext::LightBehavior::DIRECTIONAL ? lights[strongest].direction : eye - lights[strongest].position;
 		const float l = uf::vector::dot( light, light );
 		if ( !( l > 1.0e-8f ) ) return -1;
 		light = light * ( 1.0f / std::sqrt( l ) );
@@ -652,7 +653,7 @@ namespace {
 	// is darkened by another's, not its own). Pushed no further than the near plane; not sent when the eye is in it, which would turn it inside out (the PVR
 	// counts what is in front of a pixel; tested against the caster with its shadow, a convex whole), nor when it is off the screen
 	size_t volume( Frame& frame, const pod::Matrix4f& viewProjection, const pod::Matrix4f& model, const Shape& shape, const pod::Light& light, const pod::Vector3f& eye, float length, const Screen& screen ) {
-		const bool directional = std::abs( light.type ) == 4;
+		const bool directional = std::abs( light.type ) == ext::LightBehavior::DIRECTIONAL;
 		const uint8_t n = shape.count;
 		pod::Vector3f at[2 * Shape::CORNERS]; // (its corners where they are, then pushed)
 		pod::Vector3f middle = {};

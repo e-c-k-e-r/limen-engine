@@ -1,4 +1,4 @@
-// a material as an asset of its own (uf/engine/graph/graph.h: readMaterial, writeMaterial), and an image as the Dreamcast reads it
+// a material as an asset of its own, readMaterial and writeMaterial in graph.h, and an image in the Dreamcast's format
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/asset/pack.h>
 #include <uf/utils/io/file.h>
@@ -68,20 +68,20 @@ bool uf::graph::readMaterial( const uf::stl::string& path, pod::Material& materi
 	uf::pack::Manifest manifest;
 	uf::pack::manifestOf( path, manifest );
 	const auto dtexOf = [&]( const uf::stl::string& slot ) {
-		for ( const auto& said : manifest.dtex ) if ( said.starts_with( slot + ":" ) ) return said.substr( slot.size() + 1 );
+		for ( const auto& entry : manifest.dtex ) if ( entry.starts_with( slot + ":" ) ) return entry.substr( slot.size() + 1 );
 		return uf::stl::string( "ARGB4444" );
 	};
 	for ( const auto& slot : uf::graph::materialTextures() ) {
 		material.*slot.index = -1;
-		MaterialSlot made{ slot.name, path + "/" + slot.name + ".png", "", "", slot.index };
-		if ( !uf::io::exists( made.filename ) ) continue;
+		MaterialSlot texture{ slot.name, path + "/" + slot.name + ".png", "", "", slot.index };
+		if ( !uf::io::exists( texture.filename ) ) continue;
 		const uf::stl::string dtex = path + "/" + slot.name + ".dtex.png";
 		if ( uf::io::exists( dtex ) ) {
-			made.dtex = dtex;
-			made.dtexFormat = dtexOf( slot.name );
+			texture.dtex = dtex;
+			texture.dtexFormat = dtexOf( slot.name );
 		}
-		material.*slot.index = 0; // (which texture of the graph's it is is the reader's to say)
-		found.emplace_back( made );
+		material.*slot.index = 0; // the reader sets which of the graph's textures it is
+		found.emplace_back( texture );
 	}
 	return true;
 }
@@ -91,7 +91,7 @@ pod::Vector2f uf::graph::materialSize( const uf::stl::string& path ) {
 	uf::pack::Manifest manifest;
 	if ( path.empty() || ::isImage( path ) || !uf::pack::manifestOf( path, manifest ) ) return size;
 	size = manifest.size;
-	if ( !( size.x > 0 ) ) size.x = 1; // (none, or not a size: as one that says none)
+	if ( !( size.x > 0 ) ) size.x = 1; // unset or NaN: 1
 	if ( !( size.y > 0 ) ) size.y = 1;
 	return size;
 }
@@ -143,7 +143,7 @@ bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material&
 	return writer.write( path );
 }
 
-// (the one rule: ext::texconv::dreamcast)
+// the same rule as ext::texconv::dreamcast
 uf::stl::string uf::graph::dtexFormatOf( const uf::Image& image, const uf::stl::string& name ) {
 #if UF_USE_DC_TEXCONV
 	const bool lightmap = ext::texconv::lightmapOf( image, name );

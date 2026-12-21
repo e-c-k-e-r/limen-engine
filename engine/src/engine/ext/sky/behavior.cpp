@@ -28,15 +28,15 @@ namespace {
 		metadata.hour = hour;
 		bool complete = true;
 
-		// the cube map: each layer is a write of its own
+		// the cube map, a region write per layer
 		if ( uf::renderer::caps().regions && uf::graph::instanceOf( std::as_const( self ) ) ) {
 			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( self );
-			uf::stl::string key; { std::lock_guard<std::mutex> lock( *resources.mutex ); key = uf::graph::ofHolder<uf::graph::Scenery>( self ).sky; } // (the scene's sky)
+			uf::stl::string key; { std::lock_guard<std::mutex> lock( *resources.mutex ); key = uf::graph::ofHolder<uf::graph::Scenery>( self ).sky; } // the scene's sky
 			if ( !key.empty() && resources.images.map.count( key ) && resources.images.map[key].texture ) {
 				uf::stl::vector<uint8_t> pixels;
 				uf::procgen::paintSky( SIZE, sky, pixels );
-				auto& kept = resources.images.map[key].data.getPixels(); // (what an upload again is made from)
-				if ( kept.size() == pixels.size() ) kept.assign( pixels.begin(), pixels.end() );
+				auto& cpuPixels = resources.images.map[key].data.getPixels(); // a reupload's source
+				if ( cpuPixels.size() == pixels.size() ) cpuPixels.assign( pixels.begin(), pixels.end() );
 				const size_t layer = (size_t) SIZE * SIZE * 4;
 				uf::Image face;
 				for ( uint32_t i = 0; i < 6; ++i ) {
@@ -46,7 +46,7 @@ namespace {
 			} else complete = false;
 		}
 
-		// the sun (the moon when the sun has no light): the light travels from it
+		// the sun, or the moon when brighter; the light points away from it
 		if ( auto* sun = uf::scene::getCurrentScene().findByName( metadata.settings.sun ); sun && sun->hasComponent<ext::LightBehavior::Metadata>() ) {
 			const bool moon = sky.moonPower > sky.sunPower;
 			const auto& from = moon ? sky.moon : sky.sun;
@@ -107,7 +107,7 @@ const uf::property::Table& ext::DaySkyBehavior::Metadata::properties() {
 	return table;
 }
 namespace {
-	// what a change of one of its properties makes again: its sky, now
+	// a property change repaints its sky now
 	void changed( uf::Entity& self, const uf::property::Property& ) { self.getComponent<ext::DaySkyBehavior::Metadata>().stepped = -1; }
 	static uf::StaticInitialization daySkyProperties( []{ uf::property::bind<ext::DaySkyBehavior::Metadata>( ::changed ); } );
 }

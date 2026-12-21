@@ -33,9 +33,9 @@ void ext::TextMessageBehavior::initialize( uf::Object& self ) {
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
 	const auto by = []( const uf::io::Message& msg ) { return msg.activator ? msg.activator : msg.caller; };
 	in( "Display", Kind::NONE, "it is shown", [=]( uf::Entity& e, const uf::io::Message& msg ) { show( e.as<uf::Object>(), by( msg ) ); } );
-	// (Dark's: a frob; else a use is not its, and is the entity's OnUse)
+	// Dark's frob; otherwise a use is the entity's OnUse
 	if ( m.use ) in( "Use", Kind::NONE, "a use: it is shown", [=]( uf::Entity& e, const uf::io::Message& msg ) { show( e.as<uf::Object>(), by( msg ) ); } );
-	// (Dark's: what its links send it)
+	// Dark's link signals
 	if ( !links.signals.empty() ) in( "TurnOn", Kind::NONE, "as Display", [=]( uf::Entity& e, const uf::io::Message& msg ) { show( e.as<uf::Object>(), by( msg ) ); } );
 	uf::io::declare( self, uf::io::Output{ "OnShowMessage", Kind::STRING, "it is shown: its text" } );
 }
@@ -54,6 +54,6 @@ const uf::property::Table& ext::TextMessageBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing (it holds nothing that changes)
+// a record keeps nothing: no runtime state
 void ext::TextMessageBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
 void ext::TextMessageBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}

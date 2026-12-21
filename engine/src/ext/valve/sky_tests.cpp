@@ -25,7 +25,7 @@ TEST(Sky_AMarkOnAFaceIsWhereTheCubeMapHasIt, {
 	uf::stl::vector<uint8_t> cube;
 	EXPECT_TRUE( ext::valve::skyToCube( faces, W, cube ) );
 	EXPECT_EQ( cube.size(), (size_t) ( W * W * 6 * 4 ) );
-	// the redder texel of the -x layer (1), where it is
+	// where the reddest texel of the -x layer, layer 1, is
 	size_t bestX = 0, bestY = 0; int best = -1;
 	for ( uint32_t j = 0; j < W; ++j ) for ( uint32_t i = 0; i < W; ++i ) {
 		const uint8_t* p = &cube[( ( 1 * W + j ) * W + i ) * 4];
@@ -59,10 +59,10 @@ TEST(Sky_APaintedSkyIsAGradientFromTheHorizonWithASunWhereItIs, {
 	ext::valve::skyPaint( W, { 0, 0, 1 }, { 1, 1, 1 }, 1.0f, { 1, 0, 0 }, 30.0f, { 1, 0, 0 }, cube );
 	EXPECT_EQ( cube.size(), (size_t) ( W * W * 6 * 4 ) );
 	auto at = [&]( size_t layer, uint32_t i, uint32_t j ) { return &cube[( ( layer * W + j ) * W + i ) * 4]; };
-	// overhead (the +y layer, the middle): the top colour; below (the -y layer): the bottom one
+	// the middle of the +y layer is the top colour, of the -y layer the bottom one
 	EXPECT_TRUE( at( 2, 8, 8 )[0] < 40 && at( 2, 8, 8 )[2] > 200 );
 	EXPECT_TRUE( at( 3, 8, 8 )[0] > 200 && at( 3, 8, 8 )[1] > 200 );
-	// horizon of the -x side layer (Source +y, away from the sun): bottom colour at the middle line, blue above
+	// horizon of the -x layer, source +y away from the sun: bottom colour at the middle line, blue above
 	EXPECT_TRUE( at( 1, 8, 8 )[0] > 150 );
 	EXPECT_TRUE( at( 1, 8, 0 )[0] < at( 1, 8, 8 )[0] );
 	// the sun: the middle of the +z layer is red, the middle of the -z one is not

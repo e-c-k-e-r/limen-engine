@@ -8,8 +8,8 @@
 
 namespace uf {
 	namespace scene {
-		// the scenes' settings (engine.scenes, uf::settings' blocks): what the renderer's tables hold, the path tracer's and the GI's, read as they are set
-		// (a scene's lights and path tracer are these unless it says its own: ext::ExtSceneBehavior; engine.scenes.lights is the scene's own table's)
+		// engine.scenes as uf::settings blocks: the renderer tables, path tracer and GI, read as they are set
+		// a scene uses these lights and path tracer unless it sets its own, ext::ExtSceneBehavior; engine.scenes.lights is the scene's own table
 		struct UF_API Settings {
 			bool sky = true; // its sky box is drawn
 			struct { uint32_t textures2D = 4096, texturesCube = 256, textures3D = 128; } max; // the most images of each kind in the shaders' arrays (textures.max: the device may hold fewer)
@@ -33,7 +33,7 @@ namespace uf {
 				bool freeze = true;
 				uint32_t idle = 120;
 				bool dynamic = true;
-				// test bench: materials whose name has `match` get this roughness and metallic (NaN: kept)
+				// test bench: materials whose name has `match` get this roughness and metallic, nan leaves it
 				struct Glossy { uf::stl::string match; float roughness = NAN, metallic = NAN; static const uf::property::Table& properties(); };
 				struct { bool proxies = false; uint32_t compileDelay = 0; uf::stl::vector<Glossy> glossy; } debug;
 			} gi;

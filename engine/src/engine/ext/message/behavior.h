@@ -9,8 +9,8 @@
 
 namespace uf { namespace record { class Writer; class Reader; } }
 
-// a line of text for the player (Source's game_text, env_message; Dark's TrapMessage). There is no HUD line yet: shown, it fires OnShowMessage with its text,
-// and nothing draws it
+// a line of text for the player: Source's game_text, env_message, Dark's TrapMessage
+// no HUD line yet: showing fires OnShowMessage with its text and nothing draws it
 namespace ext {
 	namespace TextMessageBehavior {
 		UF_BEHAVIOR_DEFINE_TYPE();
@@ -18,7 +18,7 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			uf::stl::string text;
-			float time = 5.0f; // seconds it is shown for
+			float time = 5.0f; // seconds shown
 			pod::Vector3f colour = { 1, 1, 1 };
 			bool use = false; // a use shows it
 
@@ -26,7 +26,7 @@ namespace ext {
 			void pack( uf::Object&, uf::record::Writer& );
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
-		// shown: OnShowMessage with its text (activator: what began it)
+		// fires OnShowMessage with its text and activator
 		void show( uf::Object&, size_t activator = 0 );
 	}
 }

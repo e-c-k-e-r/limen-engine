@@ -23,9 +23,9 @@ namespace impl {
 		return pod::Vector3f{ -vertex.y, vertex.z, vertex.x } * scale;
 	}
 
-	ext::json::Value processValue( const uf::stl::string& v ); // (a VMT's value: a number where it is one)
+	ext::json::Value processValue( const uf::stl::string& v ); // a vmt value, as a number where it is one
 	uf::stl::string readString( std::ifstream& file );
-	size_t addMaterial( uf::graph::ImportContext& graph, const uf::stl::string& name, int32_t& textureID );
+	size_t addMaterial( uf::graph::ImportContext& import, const uf::stl::string& name, int32_t& textureID );
 	// the map's water volumes, fogged once their liquid's material is read; `sky`: the cube map its surface reflects
 	struct Water {
 		int32_t node = -1;
@@ -33,12 +33,11 @@ namespace impl {
 		uf::stl::vector<uint8_t> fogged;
 		uf::stl::string sky;
 	};
-	void loadMaterialImages( uf::graph::ImportContext& graph, uf::graph::Resources& resources, Water* water = NULL );
-	// `sound.surfaces` for its materials' surfaces (uf::sound::Surfaces: VMT $surfaceprop or the model's), per event, from the game's surfaceproperties
-	// and sound scripts (uf::graph::soundOf)
-	void describeSurfaces( uf::graph::ImportContext& graph );
-	inline size_t addMaterial( uf::graph::ImportContext& graph, const uf::stl::string& name ) {
+	void loadMaterialImages( uf::graph::ImportContext& import, uf::graph::Resources& resources, Water* water = NULL );
+	// `sound.surfaces`: per material surface and event, from the game's surfaceproperties and sound scripts
+	void describeSurfaces( uf::graph::ImportContext& import );
+	inline size_t addMaterial( uf::graph::ImportContext& import, const uf::stl::string& name ) {
 		int32_t textureID = -1;
-		return impl::addMaterial( graph, name, textureID );
+		return impl::addMaterial( import, name, textureID );
 	}
 }

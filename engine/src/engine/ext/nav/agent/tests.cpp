@@ -1,12 +1,12 @@
-// What a character that walks the navigation mesh is told by its file (`test Agent`)
+// a nav mesh character's settings from its file (`test Agent`)
 #include "behavior.h"
 #include <uf/engine/description/description.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/property/property.h>
 
-// a stop of its routine is a place's name or { place, from, to }, its pause is [ least, most ], its start "home", its personality what it is like or
-// "random"; each is written back as it was said, and a list as long as it is (`test Agent`)
-TEST(Agent_ACharactersFileIsReadAndWrittenBackAsItWasSaid, {
+// a routine stop is a place name or { place, from, to }, a pause [ min, max ], a start "home", a personality traits or "random";
+// each is written back in the form it was read, and a list at its own length (`test Agent`)
+TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	uf::Object self;
 	ext::NavAgentBehavior::Metadata metadata;
 	uf::Serializer json; json.deserialize( uf::stl::string( R"({ "agent": { "speed": 1.2, "idles": [ "a", "b" ], "start": "home", "home": "House 1",
@@ -46,26 +46,26 @@ TEST(Agent_ACharactersFileIsReadAndWrittenBackAsItWasSaid, {
 	again.loaded();
 	for ( const auto& property : ext::NavAgentBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
-	// a shorter list over what a longer one was written into is all there is of it
+	// a shorter list written over a longer one replaces it whole
 	ext::NavAgentBehavior::Metadata fewer;
 	fewer.settings.idles = { "c" };
 	uf::property::save( fewer, saved, true );
 	EXPECT_EQ( saved["agent"]["idles"].size(), size_t( 1 ) );
 	EXPECT_EQ( saved["agent"]["wander"]["routine"].size(), size_t( 0 ) );
 
-	// "random": made of its name as it first thinks
+	// "random": rolled from its name when it first thinks
 	ext::NavAgentBehavior::Metadata random;
-	uf::Serializer said; said.deserialize( uf::stl::string( R"({ "agent": { "personality": "random" } })" ) );
-	uf::description::read( said, random );
+	uf::Serializer randomJson; randomJson.deserialize( uf::stl::string( R"({ "agent": { "personality": "random" } })" ) );
+	uf::description::read( randomJson, random );
 	random.loaded();
 	EXPECT_TRUE( random.settings.brain.traits ); EXPECT_TRUE( random.settings.brain.randomTraits );
 	ext::json::Value written;
 	uf::property::save( random, written );
 	EXPECT_EQ( written["agent"]["personality"].as<uf::stl::string>( "" ), uf::stl::string( "random" ) );
-	EXPECT_FALSE( written["agent"].contains( "speed" ) ); // (its default)
+	EXPECT_FALSE( written["agent"].contains( "speed" ) ); // default
 })
 
-// a character's personality is set by its property's name, which makes what it is like again as it next thinks (`test Agent`)
+// a character's personality is set by property name, rebuilding its character on its next think (`test Agent`)
 TEST(Agent_ACharactersPersonalityIsSetByItsPropertysName, {
 	uf::Object self;
 	auto& metadata = self.getComponent<ext::NavAgentBehavior::Metadata>();

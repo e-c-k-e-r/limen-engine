@@ -8,10 +8,9 @@
 #include <uf/utils/audio/audio.h>
 #include <uf/utils/mesh/mesh.h>
 
-// what bodies of graphs sound like as they hit and slide along what they touch (graph.h)
+// impact and scrape sounds of graph bodies, see graph.h
 namespace {
-	// engine.audio.collisions (a block of uf::settings): how fast (m/s) a body meets what it hits for a sound (`minimum`), for its hard one, for its loudest, and how
-	// often one body sounds at most (s); how fast it slides along it for a scrape, for its rough one, for its loudest
+	// engine.audio.collisions: speeds in m/s, impactEvery in seconds
 	struct Settings {
 		float impactMinimum = 1.0f, impactHard = 4.0f, impactLoudest = 8.0f, impactEvery = 0.1f;
 		float scrapeMinimum = 0.5f, scrapeRough = 3.0f, scrapeLoudest = 5.0f;
@@ -31,7 +30,7 @@ namespace {
 	} settings;
 	static uf::StaticInitialization settingsBlock( []{ uf::settings::add( "engine.audio.collisions", ::settings ); } );
 
-	// a body's: the instance (its root) and material it sounds as (found once: -1 none), when it last sounded an impact, the scrape it plays
+	// per body: its instance root and material, -1 none, found once; its last impact time; its scrape
 	struct Held {
 		uf::Object* root = NULL;
 		int32_t material = -1;
@@ -55,8 +54,7 @@ namespace {
 		if ( found == held.end() || found->second.empty() ) return -1;
 		return (int32_t) found->second.front().instance.materialID;
 	}
-	// what a body is of when it is not a mesh: the node of an instance it is (its mesh's material; a node without one, a ragdoll's limb, its model's
-	// first), or an instance's root (its model's); none when it is neither (a player under a map's node)
+	// a non-mesh body's instance and material: its node's mesh's, else its model's first, as for a ragdoll limb; none if it is no node, like a player under a map
 	Held heldOf( const pod::PhysicsBody& body ) {
 		Held held;
 		if ( !body.object ) return held;
@@ -79,7 +77,7 @@ namespace {
 		return uf::graph::materialOf( uf::graph::ofHolder<uf::graph::Resources>( root ), *body.collider.mesh.mesh, feature );
 	}
 
-	// a sound of the body's entity, at it: one at a time under `key` when it is `unique` (a scrape: looped when its wave says it loops), none when its file is not there
+	// plays on the body's entity; `unique` keeps one per key, a scrape loops if its wave loops; null if the file is missing
 	pod::AudioSource* play( uf::Object& object, const uf::graph::Sound& sound, float loudness, const char* key, bool unique ) {
 		if ( sound.filename.empty() ) return NULL;
 		uf::stl::string filename = sound.filename;
@@ -101,7 +99,7 @@ namespace {
 			uf::audio::play( source );
 			UF_MSG_DEBUG_IN( Audio, "{}: {} at {}{}", object.getName(), filename, loudness, source.settings.loop ? " (looped)" : "" );
 		}
-		object.wake(); // (its emitter follows it, see uf::ObjectBehavior)
+		object.wake(); // uf::ObjectBehavior moves its emitter with it
 		return &source;
 	}
 	void stopScrape( uf::Object& object ) {
@@ -109,7 +107,7 @@ namespace {
 		auto& emitter = object.getComponent<uf::AudioEmitter>();
 		if ( !emitter.has( "scrape" ) ) return;
 		auto& source = emitter.get( "scrape" );
-		uf::audio::loop( source, false ); // (a stopped looping source is kept)
+		uf::audio::loop( source, false ); // a stopped source that still loops is kept
 		uf::audio::stop( source );
 		object.wake();
 		UF_MSG_DEBUG_IN( Audio, "{}: its scrape stops", object.getName() );
@@ -120,14 +118,14 @@ void uf::graph::soundCollisions( pod::World& world ) {
 	const auto& settings = ::settings;
 	static State state;
 	if ( state.world != &world || state.revision != world.bodiesRevision ) {
-		// bodies came or went: what was found of them is found again (a scrape of one that is gone went with its entity)
-		uf::stl::unordered_map<const pod::PhysicsBody*, Held> kept;
+		// bodies changed: found again, keeping the scrapes of those still here; a removed body's scrape was removed with its entity
+		uf::stl::unordered_map<const pod::PhysicsBody*, Held> scraping;
 		if ( state.world == &world ) for ( auto& [ body, held ] : state.held ) {
 			if ( !held.scraping || std::find( world.bodies.begin(), world.bodies.end(), body ) == world.bodies.end() ) continue;
-			auto& again = kept[body] = ::heldOf( *body );
+			auto& again = scraping[body] = ::heldOf( *body );
 			again.scraping = true;
 		}
-		state.held.swap( kept );
+		state.held.swap( scraping );
 		state.world = &world;
 		state.revision = world.bodiesRevision;
 	}
@@ -142,7 +140,7 @@ void uf::graph::soundCollisions( pod::World& world ) {
 
 	for ( const auto& event : events ) {
 		if ( event.state == pod::CollisionState::EXIT || !event.a || !event.b ) continue;
-		if ( !event.a->activity.awake && !event.b->activity.awake ) continue; // (a pair at rest, carried: what it touched it touched before)
+		if ( !event.a->activity.awake && !event.b->activity.awake ) continue; // a resting pair touched before
 		const pod::PhysicsBody* bodies[2] = { event.a, event.b };
 		const uint32_t features[2] = { event.featureA, event.featureB };
 		// how fast they slide along each other where they press on each other
@@ -157,7 +155,7 @@ void uf::graph::soundCollisions( pod::World& world ) {
 		if ( !impact && !scrape ) continue;
 		for ( int k = 0; k < 2; ++k ) {
 			const pod::PhysicsBody& body = *bodies[k];
-			// what moves sounds as itself (what is static or carried does not: the map a prop hits is the prop's to sound; a character's steps are its own)
+			// only a moving dynamic body sounds: a prop sounds its hit on the map; characters sound their own steps
 			if ( !body.object || !body.activity.awake || body.inverseMass <= 0.0f || body.activity.kinematic || ( body.collider.category & pod::Collider::CATEGORY_CHARACTER ) ) continue;
 			auto& held = heldOf( &body );
 			if ( !held.root ) continue;

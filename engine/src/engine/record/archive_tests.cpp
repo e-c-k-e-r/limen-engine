@@ -1,14 +1,14 @@
-// The file of records (`test Record`)
+// the file of records, `test Record`
 #include <uf/engine/record/archive.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/utils/io/fmt.h>
 
 namespace {
 	uf::record::Entry entry( int32_t node, const char* name, size_t size, uint8_t seed ) {
-		uf::record::Entry made;
-		made.id = FMT_FORMAT( "{}", node ); made.name = name;
-		for ( size_t i = 0; i < size; ++i ) made.bytes.push_back( (uint8_t) ( seed + i * 31 ) );
-		return made;
+		uf::record::Entry result;
+		result.id = FMT_FORMAT( "{}", node ); result.name = name;
+		for ( size_t i = 0; i < size; ++i ) result.bytes.push_back( (uint8_t) ( seed + i * 31 ) );
+		return result;
 	}
 	bool same( const uf::stl::vector<uf::record::Entry>& a, const uf::stl::vector<uf::record::Entry>& b ) {
 		if ( a.size() != b.size() ) return false;
@@ -20,7 +20,7 @@ namespace {
 	}
 }
 
-TEST(Record_AFileOfRecordsIsReadBackAsItWasMade, {
+TEST(Record_AFileOfRecordsIsReadBackAsItWasWritten, {
 	const auto entries = some();
 	const auto data = uf::record::archive( "game://Data/MEDSCI1.MIS", entries );
 	uf::stl::vector<uf::record::Entry> back;
@@ -61,8 +61,8 @@ TEST(Record_AFileThatIsCutShortOrChangedIsRefusedWhereverItIs, {
 	EXPECT_FALSE( uf::record::unarchive( {}, "g", back ) );
 })
 
-TEST(Record_AnArchiveThatSaysMoreEntriesThanItHasIsRefusedBeforeItIsGivenMemory, {
-	// a whole file (the checksum is right) of a count of 2^40 and nothing after it
+TEST(Record_AnArchiveThatCountsMoreEntriesThanItHasIsRefusedBeforeItIsGivenMemory, {
+	// a whole file with a valid checksum, a count of 2^40 and nothing after it
 	uf::record::Writer writer;
 	writer.u32( 0x31524655 ); writer.u8( 1 ); writer.string( "g" ); writer.varint( 1ull << 40 );
 	const uint32_t hash = uf::algo::fnv1a_bytes<uint32_t>( writer.data().data(), writer.data().size() );

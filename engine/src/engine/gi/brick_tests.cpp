@@ -1,4 +1,4 @@
-// The signed distance bricks of the world (`test Brick`)
+// the world's signed distance bricks, `test Brick`
 #include <uf/engine/gi/brick.h>
 #include <uf/utils/tests/tests.h>
 
@@ -62,7 +62,7 @@ TEST(Brick_AFloorIsAPlaneOfDistanceThatFlipsAtIt, {
 	EXPECT_FALSE( grid.distance( { 1.0f, 5.0f, 1.0f }, d ) ); // no brick
 })
 
-TEST(Brick_OnlyTheBricksNearASurfaceAreMade, {
+TEST(Brick_OnlyTheBricksNearASurfaceAreAllocated, {
 	uf::gi::BrickGrid grid( 0.25f, 3 ); // a brick is 2 m
 	floorOf( grid, 0, 0, 16, 16, 1.0f );
 	EXPECT_EQ( grid.bricks().size(), size_t( 100 ) );
@@ -129,7 +129,7 @@ TEST(Brick_AVoxelHasTheMaterialAndNormalOfTheNearestSurface, {
 	EXPECT_TRUE( grid.voxelAt( { 0.0f, 1.0f, 0.0f } ) == NULL ); // nothing near that
 })
 
-TEST(Brick_AMergeIsWhatAddingBothWouldHaveMade, {
+TEST(Brick_AMergeEqualsAddingBothToOneGrid, {
 	std::mt19937 rng( 11 ); std::uniform_real_distribution<float> at( -6.0f, 6.0f ), small( -1.2f, 1.2f );
 	std::vector<Triangle> all;
 	for ( int i = 0; i < 80; ++i ) {

@@ -10,14 +10,14 @@
 
 namespace ext {
 	namespace PlayerCameraBehavior {
-		// what a change of a property makes again (uf::property)
-		enum Changes : uint32_t { LENS = 1, EYE = 2 }; // its camera's projection, where its camera is on it
+		// property change flags
+		enum Changes : uint32_t { LENS = 1, EYE = 2 }; // its camera's projection, its camera's mount
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		UF_BEHAVIOR_DEFINE_METADATA(
 			struct {
-				pod::Vector3f current = {NAN, NAN, NAN}; // how far it has turned, radians (NaN: not counted, so not limited)
+				pod::Vector3f current = {NAN, NAN, NAN}; // radians turned; NaN: not tracked, so not limited
 				pod::Vector3f min = {NAN, NAN, NAN};
 				pod::Vector3f max = {NAN, NAN, NAN};
 			} limit;
@@ -29,7 +29,7 @@ namespace ext {
 
 			bool fixed = false;
 
-			// its camera as it is created: where it is on it, and its lens
+			// its camera on creation: mount and lens
 			struct {
 				pod::Vector3f position = {};
 				pod::Vector3f scale = { 1, 1, 1 };
@@ -39,7 +39,7 @@ namespace ext {
 				bool ortho = false;
 				float fov = 120.0f; // degrees
 				pod::Vector2f clip = { 0.1f, 64.0f };
-				pod::Vector2ui size = {}; // (none: the window's)
+				pod::Vector2ui size = {}; // 0: the window's
 				float left = 0.0f, right = 0.0f, bottom = 0.0f, top = 0.0f, nearPlane = 0.0f, farPlane = 0.0f; // an ortho's
 			} lens;
 

@@ -26,7 +26,7 @@ namespace {
 	using Lock = std::lock_guard<std::recursive_mutex>;
 
 	uf::stl::string lower( const uf::stl::string& s ) { return uf::string::lowercase( s ); }
-	// the same, case aside
+	// case-insensitive equality
 	bool alike( const uf::stl::string& a, const char* b ) {
 		const size_t n = std::strlen( b );
 		if ( a.size() != n ) return false;
@@ -34,12 +34,12 @@ namespace {
 		return true;
 	}
 	bool alike( const uf::stl::string& a, const uf::stl::string& b ) { return a.size() == b.size() && alike( a, b.c_str() ); }
-	// a name as a target says it (both lowercased): a trailing `*` is any rest
+	// a target pattern against a name, both lowercased: a trailing `*` matches any rest
 	bool matches( const uf::stl::string& pattern, const uf::stl::string& name ) {
 		if ( !pattern.empty() && pattern.back() == '*' ) return name.size() + 1 >= pattern.size() && name.compare( 0, pattern.size() - 1, pattern, 0, pattern.size() - 1 ) == 0;
 		return pattern == name;
 	}
-	// a number in a string, as Source reads one (what is not one is 0)
+	// a number parsed as Source does, 0 when not one
 	double numberIn( const uf::stl::string& s, bool* ok = nullptr ) {
 		const char* begin = s.c_str();
 		char* end = nullptr;
@@ -47,7 +47,7 @@ namespace {
 		if ( ok ) *ok = end != begin;
 		return end == begin ? 0.0 : v;
 	}
-	// a scalar as text: a string as it is, a number as it reads
+	// a scalar as text: strings verbatim, numbers formatted
 	uf::stl::string textOf( const ext::json::Value& v ) {
 		if ( v.is_string() ) return v.get<uf::stl::string>();
 		if ( v.is_boolean() ) return v.get<bool>() ? "1" : "0";
@@ -65,9 +65,9 @@ namespace {
 		if ( it->second.empty() ) map.erase( it );
 	}
 
-	// the scenes'
-	struct States { std::mutex mutex; uf::stl::unordered_map<size_t, uf::io::State*> map; uf::stl::vector<uf::io::State*> retired; }; // (a scene's let go of is freed at the next tick: a handler may have unloaded it during its own)
-	States& states() { static auto* kept = new States; return *kept; }
+	// per scene; a forgotten state is freed next tick since a handler may unload its scene during its own tick
+	struct States { std::mutex mutex; uf::stl::unordered_map<size_t, uf::io::State*> map; uf::stl::vector<uf::io::State*> retired; };
+	States& states() { static auto* instance = new States; return *instance; }
 	constexpr size_t NO_SCENE = (size_t) -1;
 	size_t sceneOf( uf::Entity& entity ) {
 		uf::Entity* at = &entity;
@@ -77,16 +77,16 @@ namespace {
 	}
 
 	uf::stl::string fullId( const uf::io::Links& links ) { return links.scope ? uf::description::join( uf::io::scopeText( links.scope ), links.key.text() ) : uf::stl::string(); }
-	// what an ID's key is in (a file, an instance's ID), and its key
+	// an id's scope: a file or an instance id
 	uf::stl::string fileOf( const uf::stl::string& id ) { return uf::description::split( id ).first; }
-	// an ID as the scene's map has it: what it is in and its key (false: nothing has its scope)
+	// an id as the scene's index keys it: scope and key; false: no scope known
 	bool knownOf( const uf::stl::string& id, uint32_t& scope, uf::description::Id& key ) {
-		const auto [ file, said ] = uf::description::split( id );
+		const auto [ file, keyText ] = uf::description::split( id );
 		scope = uf::io::scopeFound( file );
-		key = uf::description::Id::of( said );
-		return scope != 0 && ( said.empty() || key.valid() );
+		key = uf::description::Id::of( keyText );
+		return scope != 0 && ( keyText.empty() || key.valid() );
 	}
-	// what has an ID in the scene (0: nothing here); under its lock
+	// the uid holding an id in the scene, 0 none; under its lock
 	uf::stl::vector<uf::io::State::Known>& sortedOf( uf::io::State& state ) {
 		if ( !state.sorted ) { std::stable_sort( state.known.begin(), state.known.end() ); state.sorted = true; }
 		return state.known;
@@ -101,14 +101,14 @@ namespace {
 		uint32_t scope = 0; uf::description::Id key;
 		return id.empty() || !::knownOf( id, scope, key ) ? 0 : ::knownUid( state, scope, key );
 	}
-	// what has a key in any scope (the first)
+	// the first uid holding a key in any scope
 	size_t anyUid( uf::io::State& state, const uf::description::Id& key ) {
 		if ( !key.valid() ) return 0;
 		for ( const auto& k : state.known ) if ( k.uid && k.kind == key.kind && k.value == key.value ) return k.uid;
 		return 0;
 	}
 
-	// what a link's target is in the incoming index: an ID whole, a name or a class lowercased (a special: none, but !self)
+	// a link target's incoming index key: a whole id, or a lowercased name or class; specials have none but !self
 	uf::stl::string indexKeyOf( const uf::io::Links& links, const uf::stl::string& target ) {
 		if ( target.empty() ) return "";
 		if ( target[0] == '!' ) return alike( target, "!self" ) ? fullId( links ) : "";
@@ -134,19 +134,19 @@ namespace {
 		}
 	}
 
-	// what its description says of it: its name, its links, what links to it from what may not be here (`from`: a map's, by the source's ID), its class
-	// (not said: its name); its ID: a graph's node's (its file the graph's), or its own file's
-	void said( uf::Entity& entity, uf::io::Links& links ) {
+	// from its description: name, links, `from` links of the map by source id, class defaulting to its name;
+	// its id is its graph node's in the graph's file, or its own file's
+	void loadLinks( uf::Entity& entity, uf::io::Links& links ) {
 		uf::description::load( entity, uf::io::Links::properties(), &links );
 		links.fired.assign( links.links.size(), 0 );
 		if ( links.kind.empty() ) links.kind = entity.getName();
-		// its persistent ID (none: one a script or the game made, but in a file its maker put it in: code's, a test's)
+		// no persistent id for what a script or the game spawned, unless its spawner set a scope, as code and tests do
 		if ( const auto id = uf::description::idOf( entity ); !id.empty() ) {
 			const auto [ file, key ] = uf::description::split( id );
 			links.scope = uf::io::scopeOf( file ); links.key = uf::description::Id::of( key );
 		} else if ( links.scope ) {
-			const auto* made = uf::description::originOf( entity );
-			if ( made && made->description && made->description->id.valid() ) links.key = made->description->id;
+			const auto* origin = uf::description::originOf( entity );
+			if ( origin && origin->description && origin->description->id.valid() ) links.key = origin->description->id;
 		}
 	}
 
@@ -155,12 +155,12 @@ namespace {
 		const auto& load = entity.getComponent<uf::ObjectBehavior::Metadata>().system.load;
 		return load.progress >= load.total;
 	}
-	bool before( const uf::io::Pending& a, const uf::io::Pending& b ) { return a.time != b.time ? a.time > b.time : a.sequence > b.sequence; } // (a heap's: the soonest first)
+	bool before( const uf::io::Pending& a, const uf::io::Pending& b ) { return a.time != b.time ? a.time > b.time : a.sequence > b.sequence; } // heap order: soonest first
 	void queued( uf::io::State& state, uf::io::Pending&& pending ) {
 		state.queue.emplace_back( std::move( pending ) );
 		std::push_heap( state.queue.begin(), state.queue.end(), &::before );
 	}
-	uf::io::Pending made( uf::io::State& state, double time ) {
+	uf::io::Pending newPending( uf::io::State& state, double time ) {
 		uf::io::Pending pending;
 		pending.time = time;
 		pending.sequence = state.sequence++;
@@ -175,11 +175,11 @@ namespace {
 	void mailed( uf::io::State& state, const uf::stl::string& id, const uf::io::Pending& pending ) {
 		auto& box = state.mail[id];
 		if ( box.size() >= state.mailbox ) return;
-		auto& kept = box.emplace_back( pending );
-		kept.to = 0; kept.target.clear(); kept.toId = id;
+		auto& letter = box.emplace_back( pending );
+		letter.to = 0; letter.target.clear(); letter.toId = id;
 	}
 
-	// what the player looks at (the ray its use is)
+	// what the player looks at, along its use ray
 	size_t picked() {
 		auto& scene = uf::scene::getCurrentScene();
 		auto& player = scene.getPlayer();
@@ -189,7 +189,7 @@ namespace {
 		return query.hit && query.body && query.body->object ? query.body->object->getUid() : 0;
 	}
 
-	// whom a target names: here (uids), or away (their IDs: their mail)
+	// a target's recipients: present ones by uid, absent ones by id for mail
 	void resolve( uf::io::State& state, const uf::stl::string& target, size_t source, const uf::stl::string& sourceId, const uf::io::Message& message, uf::stl::vector<size_t>& here, uf::stl::vector<uf::stl::string>& away ) {
 		if ( target.empty() ) return;
 		if ( target[0] == '!' ) {
@@ -201,7 +201,7 @@ namespace {
 			return;
 		}
 		Lock lock( state.mutex );
-		// an ID: "#key" in what its sender's key is in (its file, its instance), or one whole ("file#key", "file#7/key")
+		// an id: "#key" in the sender's scope, its file or instance, or whole: "file#key", "file#7/key"
 		const auto hash = target.find( '#' );
 		if ( hash != uf::stl::string::npos ) {
 			const auto file = hash == 0 ? ::fileOf( sourceId ) : uf::stl::string();
@@ -213,7 +213,7 @@ namespace {
 			if ( const size_t uid = ::knownUid( state, id ) ) here.emplace_back( uid ); else away.emplace_back( id );
 			return;
 		}
-		// a name (a trailing `*` any rest), those of it taken out too; none: a class
+		// a name, trailing `*` any rest, absent holders too; no match: a class
 		const auto name = ::lower( target );
 		const bool pattern = name.back() == '*';
 		const auto gather = [&]( const uf::stl::unordered_map<uf::stl::string, uf::stl::vector<size_t>>& map ) {
@@ -227,10 +227,10 @@ namespace {
 	}
 
 	bool engine( uf::Entity& entity, const uf::io::Message& message );
-	// to its inputs that are said (its behaviors', then its scripts', as they said them), else the engine's; one that is neither is nothing to it
+	// to its declared inputs, behaviors' then scripts' in declaration order, else the engine's; unknown inputs are ignored
 	void deliver( uf::Entity& entity, const uf::io::Message& message ) {
 		if ( !entity.hasComponent<uf::io::Links>() ) { ::engine( entity, message ); return; }
-		uf::stl::vector<std::pair<Kind, uf::io::Handler>> handlers; // (a handler may say another: its list is not walked while they run)
+		uf::stl::vector<std::pair<Kind, uf::io::Handler>> handlers; // copied: a handler may declare another input while they run
 		for ( const auto& input : entity.getComponent<uf::io::Links>().inputs ) if ( input.handler && ::alike( input.name, message.input ) ) handlers.emplace_back( input.kind, input.handler );
 		if ( handlers.empty() ) { ::engine( entity, message ); return; }
 		for ( auto& [ kind, handler ] : handlers ) {
@@ -240,7 +240,7 @@ namespace {
 		}
 	}
 
-	// a value said as text (SetProperty's, AddOutput's): a number, true or false, a list or an object, else the text
+	// SetProperty and AddOutput values from text: a number, true or false, a list or object, else the text
 	ext::json::Value valueOf( const uf::stl::string& text ) {
 		ext::json::Value value;
 		if ( text == "true" || text == "false" ) { value = text == "true"; return value; }
@@ -261,17 +261,17 @@ namespace {
 		if ( in.size() == 9 && ::alike( in.substr( 0, 8 ), "FireUser" ) && in[8] >= '1' && in[8] <= '4' ) { uf::io::fire( entity, uf::stl::string( "OnUser" ) + in[8], message.parameter, message.activator ); return true; }
 		if ( ::alike( in, "AddOutput" ) ) { uf::io::addOutput( entity, message.parameter.string() ); return true; }
 		if ( ::alike( in, "SetProperty" ) ) {
-			const auto said = message.parameter.string();
-			const auto space = said.find( ' ' );
-			const auto name = said.substr( 0, space );
-			const auto value = space == uf::stl::string::npos ? uf::stl::string() : said.substr( space + 1 );
+			const auto command = message.parameter.string();
+			const auto space = command.find( ' ' );
+			const auto name = command.substr( 0, space );
+			const auto value = space == uf::stl::string::npos ? uf::stl::string() : command.substr( space + 1 );
 			const auto why = uf::property::set( entity, name, ::valueOf( value ) );
 			if ( !why.empty() ) UF_MSG_WARNING( "I/O: SetProperty {} of {}: {}", name, entity.getName(), why );
 			return true;
 		}
 		return false;
 	}
-	// one taken off the queue: to whom it is (here: given, or held until it is ready; away: its mail), or (a name that is nothing yet) again soon
+	// a dequeued send: delivered, or held until its recipient is ready, or mailed to an absent one; a name matching nothing yet is requeued
 	void process( uf::io::State& state, uf::io::Pending& pending, double now ) {
 		uf::stl::vector<size_t> here;
 		uf::stl::vector<uf::stl::string> away;
@@ -279,11 +279,11 @@ namespace {
 		else if ( !pending.toId.empty() ) { Lock lock( state.mutex ); if ( const size_t uid = ::knownUid( state, pending.toId ) ) here.emplace_back( uid ); else away.emplace_back( pending.toId ); }
 		else ::resolve( state, pending.target, pending.source, pending.sourceId, pending.message, here, away );
 		if ( here.empty() && away.empty() ) {
-			if ( pending.to || pending.target.empty() || pending.target[0] == '!' ) return; // (a special that is nothing: Source drops it)
+			if ( pending.to || pending.target.empty() || pending.target[0] == '!' ) return; // an empty special: Source drops it
 			if ( pending.first < 0.0 ) pending.first = now;
 			if ( now - pending.first >= state.patience ) { ::dropped( state, FMT_FORMAT( "{} names nothing: {} not delivered", pending.target, pending.message.input ) ); return; }
 			Lock lock( state.mutex );
-			pending.time = now + 0.1; // (an entity of its map may still be loading)
+			pending.time = now + 0.1; // an entity of its map may still be loading
 			::queued( state, std::move( pending ) );
 			return;
 		}
@@ -300,8 +300,8 @@ namespace {
 				if ( held != state.held.end() || ( !pending.waited && !state.waited.count( uid ) && !::ready( *entity ) ) ) {
 					auto& hold = state.held[uid];
 					if ( hold.pending.empty() ) hold.since = now;
-					auto& kept = hold.pending.emplace_back( pending );
-					kept.to = uid;
+					auto& heldPending = hold.pending.emplace_back( pending );
+					heldPending.to = uid;
 					continue;
 				}
 			}
@@ -335,10 +335,10 @@ namespace {
 		}
 		return p;
 	}
-	// an entity as a record says it: its ID (a uid is not kept)
+	// an entity in a record is its id: uids do not persist
 	uf::stl::string idIn( size_t uid ) { uf::Entity* e = uid ? uf::Entity::find( uid ) : nullptr; return e ? uf::io::idOf( *e ) : uf::stl::string(); }
 	size_t uidOf( uf::io::State& state, const uf::stl::string& id ) { if ( id.empty() ) return 0; Lock lock( state.mutex ); return ::knownUid( state, id ); }
-	// what waits, in a record: how long it has left, what it is to, what it says
+	// a pending send in a record: time left, recipient, message
 	void packed( uf::record::Writer& writer, const uf::io::Pending& p, double now ) {
 		writer.f32( (float) std::max( 0.0, p.time - now ) );
 		writer.u64( p.serial );
@@ -374,7 +374,7 @@ namespace {
 		return false;
 	}
 
-	// a change of its properties: its name registered again, its links indexed again
+	// a property change re-registers its name or class, or reindexes its links
 	void changed( uf::Entity& entity, const uf::property::Property& property ) {
 		auto& links = entity.getComponent<uf::io::Links>();
 		auto* state = links.scene ? uf::io::stateOf( links.scene, false ) : nullptr;
@@ -398,15 +398,15 @@ namespace {
 				it->second.erase( std::remove( it->second.begin(), it->second.end(), entity.getUid() ), it->second.end() );
 				it = it->second.empty() ? state->classes.erase( it ) : std::next( it );
 			}
-			if ( links.kind.empty() ) links.kind = entity.getName(); // (none said: its name)
+			if ( links.kind.empty() ) links.kind = entity.getName(); // unset: its name
 			::add( state->classes[::lower( links.kind )], entity.getUid() );
 		}
 	}
-	// an older file's links: its `connections` (Source's outputs, as an import before its importer said them so)
+	// an older file's `connections`: Source outputs from imports that predate io.links
 	void upgrade( ext::json::Value& json ) {
 		if ( !json.is_object() || !json.contains( "connections" ) ) return;
-		const bool said = json.contains( "io" ) && json["io"].is_object() && json["io"].contains( "links" );
-		if ( !said ) json["io"]["links"] = uf::io::jsonOf( uf::io::linksOf( json["connections"] ) );
+		const bool hasLinks = json.contains( "io" ) && json["io"].is_object() && json["io"].contains( "links" );
+		if ( !hasLinks ) json["io"]["links"] = uf::io::jsonOf( uf::io::linksOf( json["connections"] ) );
 		( (ext::json::base_value&) json ).erase( "connections" );
 	}
 	static uf::StaticInitialization ioProperties( []{ uf::property::bind<uf::io::Links>( &::changed, &::upgrade ); } );
@@ -483,7 +483,7 @@ uf::io::Parameter uf::io::Parameter::as( Kind to ) const {
 		case Kind::STRING: p.text = string(); break;
 		case Kind::VECTOR: {
 			if ( kind == Kind::STRING || kind == Kind::ANY ) {
-				// (three numbers, by spaces or commas)
+				// three numbers split by spaces or commas
 				const char* at = text.c_str();
 				for ( size_t i = 0; i < 3 && *at; ++i ) {
 					while ( *at == ' ' || *at == ',' || *at == '\t' ) ++at;
@@ -515,22 +515,22 @@ bool uf::io::Link::operator==( const Link& o ) const {
 }
 bool uf::io::linkOf( const ext::json::Value& json, Link& link ) {
 	if ( !json.is_object() ) return false;
-	Link made;
+	Link parsed;
 	const ext::json::Value* found = nullptr;
-	if ( ( found = ::member( json, "relation" ) ) || ( found = ::member( json, "output" ) ) || ( found = ::member( json, "flavor" ) ) ) made.relation = ::textOf( *found );
-	if ( made.relation.empty() ) return false;
-	if ( ( found = ::member( json, "target" ) ) ) made.target = ::textOf( *found ); // (Source's name; a number said is a name too)
-	else if ( ( found = ::member( json, "target_id" ) ) ) made.target = "#" + ::textOf( *found ); // (Dark's: an object's ID)
-	// what it delivers: under data, or beside it in older files
+	if ( ( found = ::member( json, "relation" ) ) || ( found = ::member( json, "output" ) ) || ( found = ::member( json, "flavor" ) ) ) parsed.relation = ::textOf( *found );
+	if ( parsed.relation.empty() ) return false;
+	if ( ( found = ::member( json, "target" ) ) ) parsed.target = ::textOf( *found ); // Source's name; a number is a name too
+	else if ( ( found = ::member( json, "target_id" ) ) ) parsed.target = "#" + ::textOf( *found ); // Dark's object id
+	// its payload: under data, or beside it in older files
 	const auto take = [&]( const ext::json::Value& from ) {
-		if ( ( found = ::member( from, "input" ) ) ) made.input = ::textOf( *found );
-		if ( ( found = ::member( from, "parameter" ) ) ) made.parameter = ::textOf( *found );
-		if ( ( found = ::member( from, "delay" ) ) ) made.delay = std::max( 0.0f, (float) ( found->is_number() ? found->get<double>() : ::numberIn( ::textOf( *found ) ) ) );
-		if ( ( found = ::member( from, "times" ) ) ) { bool ok = true; const double times = found->is_number() ? found->get<double>() : ::numberIn( ::textOf( *found ), &ok ); made.times = ok ? (int32_t) times : -1; }
+		if ( ( found = ::member( from, "input" ) ) ) parsed.input = ::textOf( *found );
+		if ( ( found = ::member( from, "parameter" ) ) ) parsed.parameter = ::textOf( *found );
+		if ( ( found = ::member( from, "delay" ) ) ) parsed.delay = std::max( 0.0f, (float) ( found->is_number() ? found->get<double>() : ::numberIn( ::textOf( *found ) ) ) );
+		if ( ( found = ::member( from, "times" ) ) ) { bool ok = true; const double times = found->is_number() ? found->get<double>() : ::numberIn( ::textOf( *found ), &ok ); parsed.times = ok ? (int32_t) times : -1; }
 	};
 	take( json );
 	if ( const auto* data = ::member( json, "data" ); data && data->is_object() ) take( *data );
-	link = std::move( made );
+	link = std::move( parsed );
 	return true;
 }
 ext::json::Value uf::io::jsonOf( const Link& link ) {
@@ -561,15 +561,15 @@ ext::json::Value uf::io::jsonOf( const uf::stl::vector<Link>& links ) {
 double uf::io::State::now() const { return clock ? *clock : uf::time::simulation::current; }
 
 uf::io::State* uf::io::stateOf( size_t scene, bool make ) {
-	auto& kept = ::states();
-	std::lock_guard<std::mutex> lock( kept.mutex );
-	auto it = kept.map.find( scene );
-	if ( it != kept.map.end() ) return it->second;
+	auto& states = ::states();
+	std::lock_guard<std::mutex> lock( states.mutex );
+	auto it = states.map.find( scene );
+	if ( it != states.map.end() ) return it->second;
 	if ( !make ) return nullptr;
 	auto* state = new State;
-	state->epoch = (uint64_t) std::chrono::system_clock::now().time_since_epoch().count() << 8; // (a record's serial is never one of this run's)
+	state->epoch = (uint64_t) std::chrono::system_clock::now().time_since_epoch().count() << 8; // so a record's serial never collides with this run's
 	state->key = scene;
-	kept.map[scene] = state;
+	states.map[scene] = state;
 	return state;
 }
 uf::io::State* uf::io::stateOf( uf::Entity& entity ) {
@@ -577,15 +577,15 @@ uf::io::State* uf::io::stateOf( uf::Entity& entity ) {
 	return stateOf( entity.getComponent<Links>().scene, false );
 }
 void uf::io::forget( size_t scene ) {
-	auto& kept = ::states();
+	auto& states = ::states();
 	State* state = nullptr;
 	{
-		std::lock_guard<std::mutex> lock( kept.mutex );
-		auto it = kept.map.find( scene );
-		if ( it == kept.map.end() ) return;
+		std::lock_guard<std::mutex> lock( states.mutex );
+		auto it = states.map.find( scene );
+		if ( it == states.map.end() ) return;
 		state = it->second;
-		kept.map.erase( it );
-		kept.retired.emplace_back( state );
+		states.map.erase( it );
+		states.retired.emplace_back( state );
 	}
 }
 
@@ -596,7 +596,7 @@ uf::io::Links& uf::io::attach( uf::Entity& entity, size_t scene ) {
 	if ( links.scene ) return links;
 	if ( !scene ) scene = ::sceneOf( entity );
 	auto& state = *stateOf( scene );
-	::said( entity, links );
+	::loadLinks( entity, links );
 	links.fired.resize( links.links.size(), 0 );
 	const size_t uid = entity.getUid();
 	const auto id = ::fullId( links );
@@ -609,9 +609,9 @@ uf::io::Links& uf::io::attach( uf::Entity& entity, size_t scene ) {
 			if ( auto it = state.away.find( name ); it != state.away.end() && !id.empty() ) { it->second.erase( id ); if ( it->second.empty() ) state.away.erase( it ); }
 		}
 		if ( !links.kind.empty() ) ::add( state.classes[::lower( links.kind )], uid );
-		if ( links.scope && !::knownUid( state, links.scope, links.key ) ) { state.known.push_back( { links.scope, links.key.kind, links.key.value, uid } ); state.sorted = false; } // (the first of an ID is it: what else says it is not)
+		if ( links.scope && !::knownUid( state, links.scope, links.key ) ) { state.known.push_back( { links.scope, links.key.kind, links.key.value, uid } ); state.sorted = false; } // the first claimant of an id keeps it
 		::indexLinks( state, uid, links );
-		// what was sent to it while it was not here: given when it is ready
+		// mail sent while it was absent, delivered when ready
 		if ( auto it = id.empty() ? state.mail.end() : state.mail.find( id ); it != state.mail.end() ) {
 			auto& hold = state.held[uid];
 			if ( hold.pending.empty() ) hold.since = state.now();
@@ -630,7 +630,7 @@ namespace {
 		if ( !links.name.empty() ) ::take( state.names, ::lower( links.name ), uid );
 		if ( !links.kind.empty() ) ::take( state.classes, ::lower( links.kind ), uid );
 		if ( links.scope ) {
-			// (left out: let go of once a fourth are)
+			// zeroed, compacted once a quarter are
 			const uf::io::State::Known look{ links.scope, links.key.kind, links.key.value, 0 };
 			auto& known = ::sortedOf( state );
 			for ( auto it = std::lower_bound( known.begin(), known.end(), look ); it != known.end() && !( look < *it ); ++it ) if ( it->uid == uid ) { it->uid = 0; ++state.gone; break; }
@@ -661,7 +661,7 @@ void uf::io::away( uf::Entity& entity ) {
 	const auto id = ::fullId( links );
 	Lock lock( state->mutex );
 	::unregister( *state, entity, links );
-	// what is sent to it by name or ID is kept for it, and what it was not ready for
+	// sends by name or id become its mail, held ones too
 	if ( !id.empty() ) {
 		if ( !links.name.empty() ) state->away[::lower( links.name )].insert( id );
 		if ( auto it = state->held.find( entity.getUid() ); it != state->held.end() ) for ( auto& pending : it->second.pending ) ::mailed( *state, id, pending );
@@ -673,16 +673,16 @@ void uf::io::away( uf::Entity& entity ) {
 uf::stl::string uf::io::idOf( uf::Entity& entity ) { return entity.hasComponent<Links>() ? ::fullId( entity.getComponent<Links>() ) : ""; }
 uf::stl::string uf::io::idOf( uf::Object& root, int32_t index ) { return uf::description::idOf( root, index ); }
 namespace {
-	// the scopes said this run: their numbers, kept (few: a file, an instance each)
+	// this run's scopes by number, never freed: few, a file or an instance each
 	struct Scopes { std::mutex mutex; uf::stl::vector<uf::stl::string> texts = { "" }; uf::stl::unordered_map<uf::stl::string, uint32_t> numbers; };
-	Scopes& scopes() { static auto* made = new Scopes; return *made; }
+	Scopes& scopes() { static auto* instance = new Scopes; return *instance; }
 }
 uint32_t uf::io::scopeOf( const uf::stl::string& text ) {
 	if ( text.empty() ) return 0;
 	auto& s = ::scopes();
 	std::lock_guard<std::mutex> lock( s.mutex );
-	auto [ it, made ] = s.numbers.emplace( text, (uint32_t) s.texts.size() );
-	if ( made ) s.texts.emplace_back( text );
+	auto [ it, inserted ] = s.numbers.emplace( text, (uint32_t) s.texts.size() );
+	if ( inserted ) s.texts.emplace_back( text );
 	return it->second;
 }
 uint32_t uf::io::scopeFound( const uf::stl::string& text ) {
@@ -717,8 +717,8 @@ uf::stl::vector<uf::Entity*> uf::io::find( State& state, const uf::stl::string& 
 	uf::stl::vector<size_t> uids;
 	{
 		Lock lock( state.mutex );
-		const auto gather = [&]( const uf::stl::unordered_map<uf::stl::string, uf::stl::vector<size_t>>& map, const uf::stl::string& said ) {
-			const auto n = ::lower( said );
+		const auto gather = [&]( const uf::stl::unordered_map<uf::stl::string, uf::stl::vector<size_t>>& map, const uf::stl::string& pattern ) {
+			const auto n = ::lower( pattern );
 			if ( n.back() != '*' ) { if ( auto it = map.find( n ); it != map.end() ) uids = it->second; return; }
 			for ( const auto& [ key, list ] : map ) if ( ::matches( n, key ) ) uids.insert( uids.end(), list.begin(), list.end() );
 		};
@@ -728,12 +728,12 @@ uf::stl::vector<uf::Entity*> uf::io::find( State& state, const uf::stl::string& 
 	}
 	std::sort( uids.begin(), uids.end() );
 	uids.erase( std::unique( uids.begin(), uids.end() ), uids.end() );
-	const auto kindSaid = ::lower( kind );
+	const auto kindPattern = ::lower( kind );
 	uf::stl::vector<uf::Entity*> found;
 	for ( size_t uid : uids ) {
 		auto* entity = uf::Entity::find( uid );
 		if ( !entity ) continue;
-		if ( !name.empty() && !kind.empty() && !( entity->hasComponent<Links>() && ::matches( kindSaid, ::lower( entity->getComponent<Links>().kind ) ) ) ) continue;
+		if ( !name.empty() && !kind.empty() && !( entity->hasComponent<Links>() && ::matches( kindPattern, ::lower( entity->getComponent<Links>().kind ) ) ) ) continue;
 		if ( radius >= 0.0f ) {
 			if ( !entity->hasComponent<pod::Transform<>>() ) continue;
 			const auto d = uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position - at;
@@ -747,7 +747,7 @@ uf::stl::vector<uf::Entity*> uf::io::find( State& state, const uf::stl::string& 
 void uf::io::declare( uf::Entity& entity, const Input& input ) { entity.getComponent<Links>().inputs.emplace_back( input ); }
 void uf::io::declare( uf::Entity& entity, const Output& output ) {
 	auto& links = entity.getComponent<Links>();
-	for ( auto& said : links.outputs ) if ( ::alike( said.name, output.name ) ) { said = output; return; }
+	for ( auto& declared : links.outputs ) if ( ::alike( declared.name, output.name ) ) { declared = output; return; }
 	links.outputs.emplace_back( output );
 }
 bool uf::io::takes( uf::Entity& entity, const uf::stl::string& name ) {
@@ -783,7 +783,7 @@ const uf::stl::vector<uf::io::Output>& uf::io::engineOutputs() {
 }
 
 namespace {
-	// along its links of these relations; `message` the input of those that name none
+	// queues along its links of these relations; `message` is the input of links naming none
 	void along( uf::Entity& source, const uf::stl::vector<uf::stl::string>& relations, const uf::io::Message& message, float delay = 0.0f ) {
 		auto& links = uf::io::attach( source );
 		if ( links.links.empty() ) return;
@@ -796,10 +796,10 @@ namespace {
 		for ( size_t i = 0; i < links.links.size(); ++i ) {
 			const auto& link = links.links[i];
 			if ( std::none_of( relations.begin(), relations.end(), [&]( const uf::stl::string& r ) { return ::alike( r, link.relation ); } ) ) continue;
-			if ( link.input.empty() && message.input.empty() ) continue; // (nothing to deliver)
+			if ( link.input.empty() && message.input.empty() ) continue; // nothing to deliver
 			if ( link.times >= 0 && links.fired[i] >= link.times ) continue;
 			++links.fired[i];
-			auto pending = ::made( *state, now + link.delay + std::max( 0.0f, delay ) );
+			auto pending = ::newPending( *state, now + link.delay + std::max( 0.0f, delay ) );
 			pending.target = link.target;
 			pending.source = source.getUid();
 			pending.sourceId = id;
@@ -810,7 +810,7 @@ namespace {
 			pending.message.broadcast = link.input.empty();
 			if ( !link.input.empty() ) {
 				pending.message.input = link.input;
-				if ( !link.parameter.empty() ) pending.message.parameter = uf::io::Parameter( link.parameter ); // (none: the output's)
+				if ( !link.parameter.empty() ) pending.message.parameter = uf::io::Parameter( link.parameter ); // else the output's
 			}
 			::queued( *state, std::move( pending ) );
 		}
@@ -822,16 +822,16 @@ void uf::io::fire( uf::Entity& source, const uf::stl::string& output, const Para
 	message.activator = activator;
 	::along( source, { output }, message );
 }
-void uf::io::broadcast( uf::Entity& source, const uf::stl::vector<uf::stl::string>& relations, const uf::stl::string& said, const Parameter& parameter, size_t activator, float delay ) {
+void uf::io::broadcast( uf::Entity& source, const uf::stl::vector<uf::stl::string>& relations, const uf::stl::string& text, const Parameter& parameter, size_t activator, float delay ) {
 	Message message;
-	message.input = said;
+	message.input = text;
 	message.parameter = parameter;
 	message.activator = activator;
 	::along( source, relations, message, delay );
 }
 void uf::io::signal( uf::Entity& source, bool on, size_t activator ) {
 	if ( !source.hasComponent<Links>() ) return;
-	const auto relations = source.getComponent<Links>().signals; // (a copy: what it is sent along may change them)
+	const auto relations = source.getComponent<Links>().signals; // copied: a delivery may change them
 	if ( relations.empty() ) return;
 	broadcast( source, relations, on ? "TurnOn" : "TurnOff", {}, activator );
 }
@@ -840,7 +840,7 @@ void uf::io::input( uf::Entity& target, const Message& message, float delay ) {
 	auto* state = stateOf( links.scene, false );
 	if ( !state ) return;
 	Lock lock( state->mutex );
-	auto pending = ::made( *state, state->now() + std::max( 0.0f, delay ) );
+	auto pending = ::newPending( *state, state->now() + std::max( 0.0f, delay ) );
 	pending.to = target.getUid();
 	pending.source = message.caller;
 	pending.sourceId = ::idIn( message.caller );
@@ -858,8 +858,7 @@ size_t uf::io::cancel( uf::Entity& source ) {
 	return before - state->queue.size();
 }
 namespace {
-	// its start, once everything in it is made and loaded (its scene's assets, its members' own; what was not waited for again aside), or what waits for
-	// it has waited its patience: what waits for it done, in the order it was asked for
+	// the scene's start, once it and its members are loaded, ignoring those given up on, or after its patience: runs onStart in request order
 	void start( uf::io::State& state, double now ) {
 		uf::stl::vector<std::pair<size_t, std::function<void( uf::Entity& )>>> due;
 		{
@@ -891,26 +890,26 @@ void uf::io::atStart( uf::Entity& entity, std::function<void( uf::Entity& )> the
 }
 void uf::io::tick( State& state ) {
 	{
-		auto& kept = ::states();
-		std::lock_guard<std::mutex> lock( kept.mutex );
-		for ( auto* retired : kept.retired ) if ( retired != &state ) delete retired;
-		kept.retired.erase( std::remove_if( kept.retired.begin(), kept.retired.end(), [&]( uf::io::State* s ) { return s != &state; } ), kept.retired.end() );
+		auto& states = ::states();
+		std::lock_guard<std::mutex> lock( states.mutex );
+		for ( auto* retired : states.retired ) if ( retired != &state ) delete retired;
+		states.retired.erase( std::remove_if( states.retired.begin(), states.retired.end(), [&]( uf::io::State* s ) { return s != &state; } ), states.retired.end() );
 	}
 	const double now = state.now();
 	::start( state, now );
-	// what waited for its entity: given once it is ready (its scripts have run), or has waited long enough, in the order it came
+	// held sends, in arrival order, once their entity is ready with scripts run, or after its patience
 	{
 		Lock lock( state.mutex );
 		for ( auto it = state.held.begin(); it != state.held.end(); ) {
 			auto* entity = uf::Entity::find( it->first );
 			const bool ready = entity && ::ready( *entity );
 			if ( entity && !ready && now - it->second.since < state.patience ) { ++it; continue; }
-			if ( entity && !ready ) state.waited.insert( it->first ); // (what it waits for is not coming)
+			if ( entity && !ready ) state.waited.insert( it->first ); // what it waits for is not coming
 			if ( entity ) for ( auto& pending : it->second.pending ) { pending.time = std::min( pending.time, now ); pending.waited = true; ::queued( state, std::move( pending ) ); }
 			it = state.held.erase( it );
 		}
 	}
-	// what is due, the soonest first; what it sends that is due now is given in this tick too, up to the cap
+	// due sends, soonest first; sends they trigger that are due now go out this tick too, up to the cap
 	for ( size_t delivered = 0; delivered < state.cap; ++delivered ) {
 		Pending pending;
 		{
@@ -981,9 +980,9 @@ uf::stl::vector<uf::io::Linked> uf::io::incoming( uf::Entity& entity, const uf::
 		if ( auto it = state->incoming.find( name ); it != state->incoming.end() ) gather( it->second );
 		for ( const auto& [ key, list ] : state->incoming ) if ( !key.empty() && key.back() == '*' && ::matches( key, name ) ) gather( list );
 	}
-	// (a class: what a target names when no name is it)
+	// a class matches only when no name does
 	if ( !kind.empty() && !state->names.count( kind ) ) if ( auto it = state->incoming.find( kind ); it != state->incoming.end() ) gather( it->second );
-	// what its map says links to it, from what is not here
+	// the map's links to it from absent sources
 	for ( const auto& link : links.from ) {
 		if ( !relation.empty() && !::alike( link.relation, relation ) ) continue;
 		const auto from = link.target.starts_with( "#" ) && links.scope ? uf::description::join( uf::io::scopeText( links.scope ), link.target.substr( 1 ) ) : link.target;
@@ -992,15 +991,15 @@ uf::stl::vector<uf::io::Linked> uf::io::incoming( uf::Entity& entity, const uf::
 	}
 	return found;
 }
-bool uf::io::addOutput( uf::Entity& entity, const uf::stl::string& said, Link* made ) {
-	auto text = said;
+bool uf::io::addOutput( uf::Entity& entity, const uf::stl::string& command, Link* added ) {
+	auto text = command;
 	while ( !text.empty() && ( text.front() == ' ' || text.front() == '\t' ) ) text.erase( text.begin() );
 	const auto space = text.find_first_of( " \t" );
 	if ( text.empty() || space == uf::stl::string::npos ) return false;
 	const auto name = text.substr( 0, space );
 	auto rest = text.substr( space + 1 );
 	while ( !rest.empty() && ( rest.front() == ' ' || rest.front() == '\t' ) ) rest.erase( rest.begin() );
-	// "OnX target:input:parameter:delay:times" (or by ESC, as a map's are)
+	// "OnX target:input:parameter:delay:times", or ESC-delimited as in maps
 	const char delimiter = rest.find( '\x1b' ) != uf::stl::string::npos ? '\x1b' : ':';
 	if ( rest.find( delimiter ) == uf::stl::string::npos ) {
 		const auto why = uf::property::set( entity, name, ::valueOf( rest ) );
@@ -1025,7 +1024,7 @@ bool uf::io::addOutput( uf::Entity& entity, const uf::stl::string& said, Link* m
 	bool ok = false;
 	const double times = ::numberIn( fields[4], &ok );
 	link.times = ok ? (int32_t) times : -1;
-	if ( made ) *made = link;
+	if ( added ) *added = link;
 	uf::io::addLink( entity, link );
 	return true;
 }
@@ -1039,7 +1038,7 @@ void uf::io::use( uf::Entity& entity, size_t user ) {
 	input( entity, message );
 }
 
-uint32_t uf::io::section() { return 0x494F4C4Bu; } // ("IOLK")
+uint32_t uf::io::section() { return 0x494F4C4Bu; } // "IOLK"
 namespace { enum : uint8_t { FIRED = 1, WAITING = 2, LINKED = 4, MAIL = 8 }; }
 bool uf::io::dirty( uf::Entity& entity ) {
 	if ( !entity.hasComponent<Links>() ) return false;
@@ -1062,7 +1061,7 @@ void uf::io::pack( uf::Entity& entity, uf::record::Writer& writer ) {
 	if ( !waiting.empty() ) flags |= WAITING;
 	if ( links.changed ) flags |= LINKED;
 	writer.u8( flags );
-	// (its links first: what the counts are of)
+	// links first: the fire counts index them
 	if ( flags & LINKED ) writer.string( ext::json::encode( jsonOf( links.links ) ) );
 	if ( flags & FIRED ) {
 		size_t count = 0;
@@ -1103,7 +1102,7 @@ void uf::io::unpack( uf::Entity& entity, uf::record::Reader& reader ) {
 		Lock lock( state->mutex );
 		for ( uint64_t i = 0; i < count && reader.ok(); ++i ) {
 			auto pending = ::unpacked( *state, reader, now );
-			if ( !reader.ok() || ::known( *state, pending.serial ) ) continue; // (it is here already: the record of one taken out a while)
+			if ( !reader.ok() || ::known( *state, pending.serial ) ) continue; // already queued: a record of one that was briefly away
 			pending.source = entity.getUid();
 			pending.sourceId = ::fullId( links );
 			if ( flags & MAIL ) { pending.to = entity.getUid(); pending.toId.clear(); auto& hold = state->held[entity.getUid()]; if ( hold.pending.empty() ) hold.since = now; hold.pending.emplace_back( std::move( pending ) ); }

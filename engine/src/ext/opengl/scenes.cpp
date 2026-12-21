@@ -5,7 +5,7 @@
 #include <uf/utils/camera/camera.h>
 #include <mutex>
 
-// a scene's GPU arrays (what its graph's draws read): the renderer's, made with it, freed a tick after it is let go (the frames in flight done with them)
+// a scene's gpu arrays that its draws read: owned by the renderer, freed a tick after release once frames in flight are done
 namespace {
 	constexpr size_t ARRAYS = (size_t) uf::renderer::SceneArray::COUNT;
 	struct Scene {
@@ -13,23 +13,23 @@ namespace {
 		ext::opengl::Buffer arrays[ARRAYS];
 		uf::stl::vector<uf::renderer::TextureId> flat, cubes; // its images (setImages)
 		int32_t skyPlace = -1;
-		uint32_t imagesVersion = 1; // (one more each time they are other than they were: its drawables' textures are bound again)
+		uint32_t imagesVersion = 1; // bumped when the images change, so drawables rebind their textures
 	};
 	std::mutex scenesMutex;
 	uf::stl::vector<Scene> scenes( 1 ); // [0]: none
 	uf::stl::vector<uf::renderer::SceneId> unused;
 	struct Retired { ext::opengl::Buffer arrays[ARRAYS]; uint8_t ticks = 1; };
 	uf::stl::vector<Retired> retired;
-	ext::opengl::Buffer none; // (what a scene that is not there has: nothing bound reads it)
+	ext::opengl::Buffer none; // a missing scene's arrays; bound but never read
 
-	// an id is its slot and the slot's generation (one more each time a scene there is let go): an id of one let go is no other's
+	// an id is a slot and its generation, bumped on release, so a released id never names a new scene
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
 	uf::stl::vector<uint32_t> generations( 1, 1 );
 	Scene* sceneOf( uf::renderer::SceneId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::scenes.size() && ::scenes[slot].live && ::generations[slot] == ( id >> SLOT_BITS ) ? &::scenes[slot] : NULL;
 	}
-	// what each is made as: the camera and the time are uniforms, the rest storage buffers of a first few elements
+	// camera and time are uniforms, the rest storage buffers of a few initial elements
 	void make( ext::opengl::Buffer& buffer, uf::renderer::SceneArray array ) {
 		using A = uf::renderer::SceneArray;
 		const size_t elements = uf::graph::initialBufferElements;

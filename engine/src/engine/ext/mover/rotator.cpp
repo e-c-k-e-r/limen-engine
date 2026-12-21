@@ -25,7 +25,6 @@ namespace {
 	constexpr float RAD = 3.14159265358979f / 180.0f;
 
 	pod::Vector3f unit( const pod::Vector3f& v ) { const float n = uf::vector::norm( v ); return n > 1.0e-6f ? v / n : pod::Vector3f{ 0, 1, 0 }; }
-	// toward a share of its speed (it wakes to get there)
 	void target( uf::Object& self, Metadata& m, float share ) {
 		m.run.target = std::clamp( share, 0.0f, 1.0f );
 		self.wake();
@@ -45,12 +44,11 @@ void ext::RotatorBehavior::advance( uf::Object& self, float dt ) {
 	auto& m = this->getComponent<Metadata>();
 	auto& run = m.run;
 	if ( dt <= 0.0f || ( run.share == 0.0f && run.target == 0.0f ) ) return;
-	// its share goes to its target over its spin up (none: at once)
+	// ramps over spinUp, at once without one
 	if ( m.spinUp > 0.0f ) {
 		const float step = dt / m.spinUp;
 		run.share = run.share < run.target ? std::min( run.target, run.share + step ) : std::max( run.target, run.share - step );
 	} else run.share = run.target;
-	// (a sound that loops while it turns)
 	if ( run.share > 0.0f && !run.started ) {
 		run.started = true;
 		if ( !m.sound.empty() ) run.sound = uf::sound::play( self, m.sound, { .loop = true, .spatial = true, .unique = true } );
@@ -60,11 +58,11 @@ void ext::RotatorBehavior::advance( uf::Object& self, float dt ) {
 		run.sound.clear();
 	}
 	if ( run.share == 0.0f ) return;
-	if ( m.blockDamage > 0.0f ) uf::damage::contacts( self, m.blockDamage * dt ); // (what it meets as it turns)
+	if ( m.blockDamage > 0.0f ) uf::damage::contacts( self, m.blockDamage * dt );
 	const float angle = m.speed * run.share * run.way * dt * RAD;
 	auto& transform = this->getComponent<pod::Transform<>>();
 	if ( self.hasComponent<pod::PhysicsBody>() && self.getComponent<pod::PhysicsBody>().world ) {
-		// (its body turns in the world: its axis is its parent's)
+		// bodies turn in world space; the axis is in parent space
 		const auto axis = transform.reference ? uf::quaternion::rotate( uf::transform::flatten( *transform.reference ).orientation, ::unit( m.axis ) ) : ::unit( m.axis );
 		uf::physics::applyRotation( self.getComponent<pod::PhysicsBody>(), uf::quaternion::axisAngle( axis, angle ) );
 	} else uf::transform::rotate( transform, uf::quaternion::axisAngle( ::unit( m.axis ), angle ) );
@@ -91,7 +89,7 @@ void ext::RotatorBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
 	auto& m = this->getComponent<Metadata>();
 	advance( self, uf::time::simulation::delta );
-	if ( m.run.share == 0.0f && m.run.target == 0.0f ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // (still: asleep until it is told)
+	if ( m.run.share == 0.0f && m.run.target == 0.0f ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // still: asleep until an input
 }
 static uf::StaticInitialization RotatorBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::RotatorBehavior::tick, uf::scene::SLEEP_MOVER ); } );
 void ext::RotatorBehavior::render( uf::Object& self ) {}
@@ -111,10 +109,10 @@ const uf::property::Table& ext::RotatorBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: nothing while it is as it was made; else its share, its target and its way
+// nothing recorded while as its properties set it; else share, target and way
 void ext::RotatorBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
-	const float made = on ? 1.0f : 0.0f;
-	if ( run.share == made && run.target == made && run.way == ( reverse ? -1.0f : 1.0f ) ) return;
+	const float initial = on ? 1.0f : 0.0f;
+	if ( run.share == initial && run.target == initial && run.way == ( reverse ? -1.0f : 1.0f ) ) return;
 	writer.u8( 1 );
 	writer.f32( run.share );
 	writer.f32( run.target );

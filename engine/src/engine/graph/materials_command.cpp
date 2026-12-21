@@ -19,7 +19,7 @@ namespace {
 		if ( place < 0 ) return "-";
 		const auto key = uf::graph::imageOf( resources, slots, place, false );
 		if ( key.empty() ) { problem = true; return "NO IMAGE (place " + std::to_string( place ) + ")"; }
-		// shader arrays are `engine.scenes.textures.max.2D` long, an image past it draws as the empty (white) texture
+		// shader arrays are `engine.scenes.textures.max.2D` long, an image past it draws as the empty white texture
 		const size_t limit = uf::scene::settings.max.textures2D;
 		const size_t slot = size_t( std::find( slots.flat.begin(), slots.flat.end(), key ) - slots.flat.begin() );
 		if ( slot >= limit ) problem = true;

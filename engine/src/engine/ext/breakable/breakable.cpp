@@ -29,11 +29,11 @@ namespace {
 		auto& body = entity.getComponent<pod::PhysicsBody>();
 		return body.world ? &body : nullptr;
 	}
-	// (what it is said to be: a body that is not in a world yet has its kind and its mass)
-	const pod::PhysicsBody* saidBody( uf::Entity& entity ) { return entity.hasComponent<pod::PhysicsBody>() ? &entity.getComponent<pod::PhysicsBody>() : nullptr; }
+	// its body in a world or not: one not yet added still has its category and mass
+	const pod::PhysicsBody* bodyComponent( uf::Entity& entity ) { return entity.hasComponent<pod::PhysicsBody>() ? &entity.getComponent<pod::PhysicsBody>() : nullptr; }
 	float massOf( const pod::PhysicsBody* body ) { return body && body->inverseMass > 0.0f ? 1.0f / body->inverseMass : 0.0f; }
 
-	// broken: not drawn, and out of the world's bodies, once its node's instance and its body are there (true: it is)
+	// broken: hidden and out of the physics world once its instance and body exist; true when done
 	bool gone( uf::Object& self, Metadata& m ) {
 		if ( m.run.shown == 0 ) return true;
 		bool hidden = true, unbodied = true;
@@ -41,7 +41,7 @@ namespace {
 		auto* node = uf::graph::nodeOf( self, &root );
 		if ( node && root && node->mesh >= 0 ) {
 			if ( uf::graph::objectOf( &self ) ) uf::graph::setHidden( *root, *node, true );
-			else hidden = false; // (its instance is to come)
+			else hidden = false; // its instance is still to come
 		}
 		if ( auto* body = ::bodyOf( self ) ) {
 			uf::physics::setColliderCategory( *body, (uint32_t) Collider::CATEGORY_NONE );
@@ -60,8 +60,8 @@ bool ext::BreakableBehavior::breaks( uf::Object& self, size_t breaker ) {
 	if ( m.run.broken ) return false;
 	m.run.broken = true;
 	m.run.breaker = breaker;
-	if ( this->hasComponent<ext::HealthBehavior::Metadata>() ) this->getComponent<ext::HealthBehavior::Metadata>().run.dead = true; // (none left to take)
-	// (as Source's: it is not solid as its OnBreak goes, gone after)
+	if ( this->hasComponent<ext::HealthBehavior::Metadata>() ) this->getComponent<ext::HealthBehavior::Metadata>().run.dead = true; // no health left
+	// as in Source: not solid during its OnBreak, gone after
 	::gone( self, m );
 	uf::io::fire( self, "OnBreak", {}, breaker );
 	if ( !m.sound.empty() ) uf::sound::play( self, m.sound, { .loop = false, .spatial = true, .unique = false } );
@@ -71,11 +71,11 @@ bool ext::BreakableBehavior::breaks( uf::Object& self, size_t breaker ) {
 bool ext::BreakableBehavior::hit( uf::Object& self, uf::Entity& other, float approach ) {
 	auto& m = this->getComponent<Metadata>();
 	if ( m.run.broken || !m.impact || &other == &self ) return false;
-	const auto* body = ::saidBody( other );
-	if ( body && ( body->collider.category & Collider::CATEGORY_PLAYER ) ) return false; // (the player walking or running into it does not break it)
-	// the mass that hit it: what moves, else its own (it moved into what does not)
+	const auto* body = ::bodyComponent( other );
+	if ( body && ( body->collider.category & Collider::CATEGORY_PLAYER ) ) return false; // the player walking or running into it does not break it
+	// the hitting mass: the other's if it moves, else its own, having moved into something static
 	float mass = ::massOf( body );
-	if ( mass <= 0.0f ) mass = ::massOf( ::saidBody( self ) );
+	if ( mass <= 0.0f ) mass = ::massOf( ::bodyComponent( self ) );
 	if ( mass <= 0.0f ) return false;
 	const size_t by = other.getUid();
 	if ( m.immediate ) {
@@ -92,7 +92,7 @@ void ext::BreakableBehavior::initialize( uf::Object& self ) {
 	uf::description::load( self, m );
 	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
-	// (what its health says: at none it breaks)
+	// breaks when its health runs out
 	if ( this->hasComponent<ext::HealthBehavior::Metadata>() ) this->getComponent<ext::HealthBehavior::Metadata>().run.died = []( uf::Object& e, size_t by ) { breaks( e, by ); };
 
 	uf::io::declare( self, uf::io::Input{ "Break", Kind::NONE, "it breaks", []( uf::Entity& e, const uf::io::Message& msg ) { breaks( e.as<uf::Object>(), msg.activator ? msg.activator : msg.caller ); } } );
@@ -101,9 +101,9 @@ void ext::BreakableBehavior::initialize( uf::Object& self ) {
 void ext::BreakableBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
 	auto& m = this->getComponent<Metadata>();
-	// (broken: gone as soon as its node's instance and its body are there; asleep after)
+	// broken: gone once its instance and body exist, asleep after
 	if ( m.run.broken ) { if ( ::gone( self, m ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); return; }
-	// what came to touch it since the physics last stepped: an impact each
+	// an impact per new contact since the last physics step
 	if ( auto* body = ::bodyOf( self ); body && m.impact && m.run.looked != uf::time::simulation::current ) {
 		m.run.looked = uf::time::simulation::current;
 		for ( const auto& event : uf::physics::getCollisionEvents( *body ) ) {
@@ -114,7 +114,7 @@ void ext::BreakableBehavior::tick( uf::Object& self ) {
 			if ( m.run.broken ) break;
 		}
 	}
-	this->sleepAt( uf::scene::SLEEP_MOVER, token ); // (asleep until it is touched or told)
+	this->sleepAt( uf::scene::SLEEP_MOVER, token ); // until touched or sent an input
 }
 static uf::StaticInitialization BreakableBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::BreakableBehavior::tick, uf::scene::SLEEP_MOVER ); } );
 void ext::BreakableBehavior::render( uf::Object& self ) {}
@@ -132,14 +132,14 @@ const uf::property::Table& ext::BreakableBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: that it is broken (made again so: gone, without its OnBreak or its sound)
+// a record keeps that it is broken: restored gone, without its OnBreak or sound
 void ext::BreakableBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.broken ) return;
 	writer.u8( 1 );
 }
 void ext::BreakableBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
-	const uint8_t said = reader.u8();
-	if ( !reader.ok() || said != 1 ) return;
+	const uint8_t flag = reader.u8();
+	if ( !reader.ok() || flag != 1 ) return;
 	run.broken = true;
 	run.shown = -1;
 	if ( self.hasComponent<ext::HealthBehavior::Metadata>() ) self.getComponent<ext::HealthBehavior::Metadata>().run.dead = true;
@@ -147,7 +147,7 @@ void ext::BreakableBehavior::Metadata::unpack( uf::Object& self, uf::record::Rea
 }
 
 #include <uf/ext/lua/component.h>
-// bound by the Lua C API (native.h): whether it is broken
+// bound by the Lua C API, native.h: broken
 UF_LUA_NATIVE( ext::BreakableBehavior, Metadata )
 UF_LUA_REGISTER_COMPONENT(ext::BreakableBehavior::Metadata)
 namespace {

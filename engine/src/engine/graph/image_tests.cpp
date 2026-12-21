@@ -55,10 +55,10 @@ TEST(Image_AnImageOfTheSamePixelsIsTheOneThatIsThereForBoth, {
 
 	size_t shared = 0;
 	EXPECT_EQ( uf::graph::releaseReplacedImages( target, incoming, &shared ), (size_t) 1 ); // the different one is freed...
-	EXPECT_EQ( shared, (size_t) 1 ); // ...and the same one is not made again
+	EXPECT_EQ( shared, (size_t) 1 ); // ...and the same one is not uploaded again
 	EXPECT_TRUE( incoming.images["same"].texture != 0 );
 	EXPECT_TRUE( incoming.images["same"].texture == target.images["same"].texture );
-	EXPECT_TRUE( incoming.images["same"].desc.srgb ); // (how it was uploaded goes with it: the merge puts the incoming one in its place)
+	EXPECT_TRUE( incoming.images["same"].desc.srgb ); // its upload settings go with it: the merge replaces the old one with the incoming
 	EXPECT_TRUE( incoming.images["different"].texture == 0 );
 	EXPECT_TRUE( target.images["different"].texture == 0 );
 
@@ -75,14 +75,14 @@ TEST(Image_TheRegistrysImagesAreUploadedAgainAsTheyWereDescribed, {
 	resources.images["cube"].kind = uf::renderer::TextureKind::CUBE; // six faces stacked down the image
 	resources.images["cube"].desc.layers = 6;
 	resources.images["cube"].data.loadFromBuffer( pod::Image::container_t( 4 * 24 * 4, 5 ), { 4, 24 }, 8, 4 );
-	resources.images["streamed"].texture = 77; // (pixels not here yet: what it had is gone with the renderer)
+	resources.images["streamed"].texture = 77; // pixels not loaded yet; its texture was lost with the renderer
 	resources.images["streamed"].detail = 2;
 
 	EXPECT_EQ( uf::graph::reupload( resources ), (size_t) 2 );
 	EXPECT_TRUE( resources.images["flat"].texture != 0 );
 	EXPECT_TRUE( resources.images["cube"].texture != 0 );
-	EXPECT_TRUE( resources.images["cube"].desc.kind == uf::renderer::TextureKind::CUBE ); // (its kind is what it is drawn as)
-	EXPECT_TRUE( resources.images["flat"].desc.srgb && resources.images["flat"].desc.filter == uf::renderer::TextureFilter::NEAREST ); // (as it was)
+	EXPECT_TRUE( resources.images["cube"].desc.kind == uf::renderer::TextureKind::CUBE ); // drawn as its kind
+	EXPECT_TRUE( resources.images["flat"].desc.srgb && resources.images["flat"].desc.filter == uf::renderer::TextureFilter::NEAREST ); // as it was
 	EXPECT_TRUE( resources.images["streamed"].texture == 0 );
 	EXPECT_EQ( (int) resources.images["streamed"].detail, 0 );
 

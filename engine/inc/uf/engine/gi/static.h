@@ -10,9 +10,9 @@ namespace uf {
 	namespace gi {
 		// `gi.cache`: what static GI masks are cached under (empty = the graph's name); a generated world's seed
 		struct UF_API Cache { uf::stl::string name; static const uf::property::Table& properties(); };
-		// the scene's static surfaces as signed distance bricks, as its shaders are given them (a component of the scene, under its graphs' registry lock)
+		// the scene's static surfaces as signed distance bricks for its shaders; a scene component under the graph registry lock
 		struct UF_API SceneGrid {
-			std::shared_ptr<BrickGrid> merged; // (the slices' merged, as it was sent)
+			std::shared_ptr<BrickGrid> merged; // the slices merged, as last sent
 			std::shared_ptr<StaticWorld> world; // the slices, by what streams together
 			bool dirty = false; // sent again on the next stale tick
 			// threads the radiance passes take
@@ -35,7 +35,7 @@ namespace uf {
 		constexpr uint32_t GI_CASCADE_ENTRIES = 32768 * 16 + 4096 * 64 + 512 * 256 + 64 * 1024 + GI_CASCADE_PROBE_COUNT + GI_PROXY_ENTRIES;
 		// how many passes there are: the cascades are an option
 		bool UF_API cascadesOn();
-		// which static lights each voxel can see (`engine.scenes.gi.lightmasks`), made a part a frame
+		// which static lights each voxel can see, `engine.scenes.gi.lightmasks`, built a part per frame
 		// stale epoch masks are not read, every light reaches
 		constexpr uint32_t GI_LIGHT_PASS = 22;
 		constexpr uint32_t GI_LIGHT_DONE_PASS = 23;
@@ -48,7 +48,7 @@ namespace uf {
 		void UF_API wantLightWords( size_t lights );
 		// words for the masks of `bricks` bricks: as many as the lights need, up to what `limit` bytes hold
 		uint32_t UF_API lightWordsToGrow( uint32_t current, uint64_t bricks, uint32_t wanted, uint64_t limit );
-		// masks are expensive for the first seconds, saved once made when the grid doesn't follow the eye
+		// masks are expensive for the first seconds, saved once built when the grid doesn't follow the eye
 		void UF_API maskTick( SceneGrid&, uf::renderer::SceneId );
 		bool UF_API growLightMasks( SceneGrid&, uf::renderer::SceneId );
 		// what the masks depend on: places, ranges and cones of lights that do not move. never 0
@@ -79,7 +79,7 @@ namespace uf {
 		// triangles of the moving world, shared out among threads
 		extern UF_API uint32_t dynamicTriangles;
 		constexpr uint32_t GI_DYNAMIC_LANES = 16;
-		// whether the moving volume is what the last frame made, so its build passes can be skipped
+		// whether the moving volume is the last frame's, so its build passes can be skipped
 		// nothing drawn moved for STILL_FRAMES; `changed` comes after the uniforms so a move shows a frame late
 		constexpr uint32_t STILL_FRAMES = 2;
 		struct UF_API DynamicStill {
@@ -88,9 +88,9 @@ namespace uf {
 			pod::Vector3i cell = {};
 			bool update( bool changed, const pod::Vector3f& eye, float voxelSize, bool warm );
 		};
-		// redo the volume when a draw moved, came or went, until it has been still a while
+		// redo the volume when a draw moved, appeared or vanished, until it has been still a while
 		void UF_API dynamicTouched();
-		// bumps when what is drawn moves, for what is kept of a still view (`rt.accumulate`)
+		// bumps when what is drawn moves; resets `rt.accumulate` of a still view
 		uint64_t UF_API dynamicVersion();
 		// whether nothing that lights the field changed for IDLE_FRAMES, so passes run at 1/IDLE_SPREAD
 		constexpr uint32_t IDLE_FRAMES = 120;
@@ -116,17 +116,17 @@ namespace uf {
 		// only triangles within `engine.scenes.gi.reach` of the eye are gridded (0 = no limit)
 		// rebuilt for the eye over the frames that follow, `budgetMs` of each
 		size_t UF_API follow( uf::Object& root, const pod::Vector3f& eye, double budgetMs = 8.0 );
-		// each of a scene's instances with a static world follows its controller's eye (`engine.scenes.gi.reach`; none: the grid stays as it was made)
+		// each instance with a static world follows the controller's eye, without `engine.scenes.gi.reach` the grid stays as built
 		void UF_API followEye( uf::Scene& scene );
-		// `engine.scenes.gi.reach`, in metres (0: the grid is not limited to what is near the eye)
+		// `engine.scenes.gi.reach`, metres, 0: the grid is not limited to near the eye
 		float UF_API reach();
-		// slices a graph made (by token) or one node's, taken out of the grid on release
+		// drops a graph's slices by token, or one node's, on release
 		size_t UF_API dropSlices( SceneGrid&, uint32_t token, int32_t node = -1 );
 		// whether a material's draws are there for light: masked/blended with no albedo texture and alpha under cutoff is not (tool brushes)
 		bool UF_API stopsLight( const uf::graph::Resources&, int32_t materialID );
 		// uploads the grid to the shaders, true when a buffer was remade
 		bool UF_API upload( SceneGrid&, uf::renderer::SceneId );
-		// frames left after a grid is made in which all its surface radiance is made each frame, so the field fills
+		// frames after a grid is built in which all its surface radiance is updated each frame, so the field fills
 		extern UF_API uint32_t warmFrames;
 		// dynamic bodies as shapes: up to `maxCount` nearest to `eye`
 		constexpr uint32_t PROXIES = 32;

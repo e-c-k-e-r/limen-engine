@@ -8,7 +8,7 @@
 #include <cstring>
 
 namespace {
-	// what is at a path, without making what is not there (a JSON read of a missing key makes it)
+	// the value at a path, null if missing: indexing json would insert it
 	const ext::json::Value* at( const ext::json::Value& json, const uf::stl::vector<uf::stl::string>& path ) {
 		const ext::json::Value* v = &json;
 		for ( const auto& key : path ) {
@@ -17,7 +17,7 @@ namespace {
 		}
 		return v;
 	}
-	ext::json::Value& made( ext::json::Value& json, const uf::stl::vector<uf::stl::string>& path ) {
+	ext::json::Value& ensure( ext::json::Value& json, const uf::stl::vector<uf::stl::string>& path ) {
 		ext::json::Value* v = &json;
 		for ( const auto& key : path ) {
 			if ( !v->is_object() ) *v = ext::json::Value();
@@ -25,7 +25,7 @@ namespace {
 		}
 		return *v;
 	}
-	// taken out, and what holds it when that leaves it empty (nothing else of its own is lost)
+	// erases the path and any parent it leaves empty; siblings stay
 	void erased( ext::json::Value& json, const uf::stl::vector<uf::stl::string>& path, size_t depth = 0 ) {
 		if ( !json.is_object() || depth >= path.size() || !json.contains( path[depth] ) ) return;
 		auto& base = (ext::json::base_value&) json;
@@ -39,14 +39,14 @@ namespace {
 		for ( size_t i = 0; i < b.size(); ++i ) if ( std::tolower( (unsigned char) a[i] ) != std::tolower( (unsigned char) b[i] ) ) return false;
 		return true;
 	}
-	// a named one's number from its name (any case), or what it is when it is a number
+	// a named property's number from its name in any case, or the number as is
 	bool unnamed( const uf::property::Property& property, const ext::json::Value& json, ext::json::Value& out ) {
 		if ( property.names.empty() || !json.is_string() ) { out = json; return true; }
 		const auto name = json.get<uf::stl::string>();
 		for ( const auto& n : property.names ) if ( same( n.name, name ) ) { out = n.value; return true; }
 		return false;
 	}
-	// (with a fallback, a set's: a null is the fallback's); read where it is, not a copy of it (a list's, an object's: each level below would copy its own again)
+	// with a fallback, a set's read: null takes the fallback; reads in place since copying a list or object would copy every level below again
 	bool readInto( const uf::property::Property& property, void* object, const ext::json::Value& json, const void* fallback = NULL ) {
 		ext::json::Value named;
 		const ext::json::Value* value = &json;
@@ -97,14 +97,14 @@ bool uf::property::Property::called( const uf::stl::string& as ) const {
 
 const uf::property::Property* uf::property::Table::find( const uf::stl::string& name ) const {
 	for ( const auto& property : properties ) if ( property.name == name ) return &property;
-	for ( const auto& property : properties ) if ( property.called( name ) ) return &property; // (a name it was)
+	for ( const auto& property : properties ) if ( property.called( name ) ) return &property; // a former name
 	return NULL;
 }
 
 void uf::property::load( const uf::property::Table& table, void* object, const ext::json::Value& json, const std::function<void(const Property&)>& changed ) {
 	for ( const auto& property : table.properties ) {
 		const auto* value = ::at( json, property.path );
-		for ( size_t i = 0; ( !value || value->is_null() ) && i < property.formerly.size(); ++i ) value = ::at( json, uf::string::split( property.formerly[i], "." ) ); // (what an older file says it as)
+		for ( size_t i = 0; ( !value || value->is_null() ) && i < property.formerly.size(); ++i ) value = ::at( json, uf::string::split( property.formerly[i], "." ) ); // an older file's name for it
 		if ( !value || value->is_null() ) continue;
 		if ( !changed ) { ::readInto( property, object, *value ); continue; }
 		const auto was = ::written( property, object );
@@ -114,19 +114,19 @@ void uf::property::load( const uf::property::Table& table, void* object, const e
 void uf::property::save( const uf::property::Table& table, const void* object, ext::json::Value& json, bool all ) {
 	for ( const auto& property : table.properties ) {
 		if ( !all && isDefault( table, object, property ) ) ::erased( json, property.path );
-		else ::made( json, property.path ) = ::written( property, object );
-		for ( const auto& older : property.formerly ) ::erased( json, uf::string::split( older, "." ) ); // (said by its own name now)
+		else ::ensure( json, property.path ) = ::written( property, object );
+		for ( const auto& older : property.formerly ) ::erased( json, uf::string::split( older, "." ) ); // written under its own name now
 	}
 }
 void uf::property::saveChanges( const uf::property::Table& table, const void* object, const void* base, ext::json::Value& json ) {
 	for ( const auto& property : table.properties ) {
 		if ( property.codec->equal( property.in( object ), property.in( base ) ) ) continue;
-		::made( json, property.path ) = ::written( property, object );
+		::ensure( json, property.path ) = ::written( property, object );
 		for ( const auto& older : property.formerly ) ::erased( json, uf::string::split( older, "." ) );
 	}
 }
 namespace {
-	// `from`'s field into the object's (a set's read of a null is the fallback's; one with none reads it as written)
+	// copies `from`'s field into the object's: an assign of null takes the fallback, else a write then a read
 	void copied( const uf::property::Property& property, void* object, const void* from ) {
 		if ( property.codec->assign ) { property.codec->assign( property.in( object ), property.in( from ), ext::json::Value() ); return; }
 		ext::json::Value json;
@@ -138,11 +138,11 @@ void uf::property::reload( const uf::property::Table& table, void* object, const
 	for ( const auto& property : table.properties ) {
 		const auto* value = ::at( json, property.path );
 		for ( size_t i = 0; ( !value || value->is_null() ) && i < property.formerly.size(); ++i ) value = ::at( json, uf::string::split( property.formerly[i], "." ) );
-		const bool said = value && !value->is_null();
-		if ( !said && !table.defaults ) continue;
+		const bool present = value && !value->is_null();
+		if ( !present && !table.defaults ) continue;
 		const auto was = changed ? ::written( property, object ) : ext::json::Value();
-		if ( table.defaults ) ::copied( property, object, table.defaults ); // (what it says is read over its default: a vector's fewer are the default's rest)
-		if ( said ) ::readInto( property, object, *value );
+		if ( table.defaults ) ::copied( property, object, table.defaults ); // read over the default: a short vector keeps the default's rest
+		if ( present ) ::readInto( property, object, *value );
 		if ( changed && ::written( property, object ) != was ) changed( property );
 	}
 }
@@ -200,7 +200,7 @@ void uf::property::bind( const uf::property::Binding& binding ) {
 uf::stl::vector<uf::property::Bound> uf::property::of( uf::Entity& entity ) {
 	uf::stl::vector<Bound> out;
 	for ( const auto& b : ::bindings() ) if ( void* object = b.of( entity ) ) out.push_back( { &b, object, NULL } );
-	if ( auto* declarations = uf::property::declarationsOf( entity ) ) for ( auto& values : declarations->tables ) if ( values.declared ) out.push_back( { &values.declared->binding, values.object(), NULL } ); // (a script's)
+	if ( auto* declarations = uf::property::declarationsOf( entity ) ) for ( auto& values : declarations->tables ) if ( values.declared ) out.push_back( { &values.declared->binding, values.object(), NULL } ); // a script's
 	return out;
 }
 uf::property::Bound uf::property::find( uf::Entity& entity, const uf::stl::string& name ) {
@@ -227,6 +227,22 @@ uf::stl::string uf::property::set( uf::Entity& entity, const uf::stl::string& na
 	if ( why.empty() && which && bound.binding->changed ) bound.binding->changed( entity, *which );
 	return why;
 }
+bool uf::property::pack( uf::Entity& entity, const uf::stl::string& name, uf::stl::vector<uint8_t>& out ) {
+	const auto bound = uf::property::find( entity, name );
+	out.clear();
+	if ( !bound.binding ) return false;
+	uf::stl::writer w( out );
+	bound.property->codec->pack( bound.property->in( bound.object ), w );
+	return true;
+}
+uf::stl::string uf::property::unpack( uf::Entity& entity, const uf::stl::string& name, const uf::stl::vector<uint8_t>& bytes ) {
+	const auto bound = uf::property::find( entity, name );
+	if ( !bound.binding ) return FMT_FORMAT( "it has no {}", name );
+	uf::stl::reader r( bytes.data(), bytes.size() );
+	if ( !bound.property->codec->unpack( bound.property->in( bound.object ), r ) ) return FMT_FORMAT( "its {} could not be read", name );
+	if ( bound.binding->changed ) bound.binding->changed( entity, *bound.property );
+	return "";
+}
 bool uf::property::isDefault( const uf::property::Table& table, const void* object, const uf::property::Property& property ) {
 	return table.defaults && property.codec->equal( property.in( object ), property.in( table.defaults ) );
 }
@@ -241,7 +257,7 @@ uf::stl::string uf::property::set( const uf::property::Table& table, void* objec
 	if ( which ) *which = NULL;
 	const auto* property = table.find( name );
 	if ( !property ) return FMT_FORMAT( "{} has no {}", table.name, name );
-	// what it may be: one of its values (by name), or a number within its range (a null: its default)
+	// one of its values, by name too, or a number within its range; null is its default
 	const auto& values = property->values;
 	if ( values.is_array() && !value.is_null() && ( property->names.empty() || value.is_string() ) ) {
 		ext::json::Value v;
@@ -278,12 +294,11 @@ bool uf::property::bytes::get( uf::stl::reader& r, ext::json::Value& json ) {
 	if ( !encoded.empty() ) ext::json::decode( json, encoded, settings );
 	return true;
 }
-// each one that is not its default: its name's hash, its bytes' length (a varint), its bytes, written from their own start (what a float pads to is the
-// same wherever they are put: its reader's window starts there too)
+// each non-default one: name hash, varint length, bytes; each packed from its own start so float padding matches the reader's window
 void uf::property::packAll( const uf::property::Table& table, const void* object, uf::stl::writer& w ) {
-	size_t said = 0;
-	for ( const auto& property : table.properties ) if ( !isDefault( table, object, property ) ) ++said;
-	w.varint( said );
+	size_t count = 0;
+	for ( const auto& property : table.properties ) if ( !isDefault( table, object, property ) ) ++count;
+	w.varint( count );
 	uf::stl::writer part;
 	for ( const auto& property : table.properties ) {
 		if ( isDefault( table, object, property ) ) continue;
@@ -295,10 +310,10 @@ void uf::property::packAll( const uf::property::Table& table, const void* object
 	}
 }
 bool uf::property::unpackAll( const uf::property::Table& table, void* object, uf::stl::reader& r ) {
-	if ( table.defaults ) uf::property::copy( table, object, table.defaults ); // (what is not said is its default, whatever it was)
+	if ( table.defaults ) uf::property::copy( table, object, table.defaults ); // absent ones are default, whatever they were
 	const size_t count = (size_t) r.varint();
 	const size_t size = table.properties.size();
-	size_t next = 0; // (looked for from the one after the last: they are written in its order)
+	size_t next = 0; // search from after the last match: they are written in table order
 	for ( size_t i = 0; i < count && r.ok(); ++i ) {
 		const uint32_t hash = r.u32();
 		const size_t length = (size_t) r.varint();

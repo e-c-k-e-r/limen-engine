@@ -62,7 +62,7 @@ namespace uf {
 
 		void setUid();
 		void unsetUid();
-		void hideUid(); // find() no longer gives it, its uid kept (taken out, not yet freed)
+		void hideUid(); // find() skips it but its uid stays: removed, not yet freed
 
 		void setParent();
 		void setParent( uf::Entity& parent );
@@ -98,9 +98,9 @@ namespace uf {
 		bool reload( bool = false );
 		bool load( const uf::stl::string&, bool = false );
 		bool load( const uf::Serializer& );
-		// made as a description says (instantiated, under its parent): its name, its transform (as said, whatever it was), its behaviors (its
-		// class's, its own, its prefabs'), its assets queued and its children made; its behaviors read their values from it as they initialize.
-		// the cache's (not owned), or one of its own; what is put over it (uf::description::Placement)
+		// instantiates a description under its parent: name, transform replacing the current one, behaviors of its class, itself and its prefabs,
+		// queued assets and children; behaviors read their values from it as they initialize
+		// the description is the cache's, not owned, or its own; uf::description::Placement is applied over it
 		bool load( const uf::description::Description& );
 		bool load( const uf::description::Description&, uf::description::Placement&& );
 		bool load( std::shared_ptr<const uf::description::Description>, uf::description::Placement&& );
@@ -115,7 +115,7 @@ namespace uf {
 		uf::Entity* loadChildPointer( const uf::stl::string&, bool = true );
 		std::size_t loadChildUid( const uf::stl::string&, bool = true );
 
-		// one made as a description says (the cache's, which it does not own; or one of its own)
+		// a child instantiated from a description, the cache's and not owned, or its own
 		uf::Entity& makeChild( const uf::description::Description&, bool = true );
 		uf::Entity& makeChild( std::shared_ptr<const uf::description::Description>, bool = true );
 		

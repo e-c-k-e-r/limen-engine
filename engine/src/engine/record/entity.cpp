@@ -5,6 +5,9 @@
 #include <uf/engine/object/behaviors/graph.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/property/entity.h>
+#include <uf/engine/graph/graph.h>
+#include <uf/engine/animation/animator.h>
+#include <uf/engine/object/freeze.h>
 #include <uf/ext/lua/record.h>
 #include <uf/utils/math/physics.h>
 #include <uf/utils/math/quaternion.h>
@@ -16,15 +19,15 @@
 #include <uf/utils/memory/unordered_set.h>
 
 namespace {
-	constexpr uint8_t VERSION = 3; // (1: no properties; 2's are refused: a struct's values were packed otherwise)
+	constexpr uint8_t VERSION = 3; // 1 had no properties; 2 is refused, it packed struct values differently
 	enum : uint8_t { POSE = 1, SCALE = 2, BODY = 4, SCRIPTS = 8, SECTIONS = 16, PROPERTIES = 32, GONE = 64 };
 
-	// how far from where the map put it counts as a difference (metres, radians, per second)
+	// thresholds from the map's placement that count as a difference: metres, radians, per second
 	constexpr float MOVED = 0.002f, TURNED = 1.0e-4f, SCALED = 1.0e-4f, MOVING = 0.02f, SPINNING = 0.02f;
 	constexpr float VELOCITY_STEP = 1.0f / 128, SPIN_STEP = 1.0f / 256;
 
 	uf::stl::unordered_set<TYPE_HASH_T>& allowedSet() {
-		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ), TYPE_HASH( uf::GraphNodeBehavior::Metadata ) }; // (a node's: made again with its node)
+		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ), TYPE_HASH( uf::GraphNodeBehavior::Metadata ) }; // a node's is rebuilt with its node
 		return *set;
 	}
 	std::mutex& allowedMutex() { static auto* mutex = new std::mutex; return *mutex; }
@@ -75,19 +78,28 @@ bool uf::record::allowed( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock(
 uint32_t uf::record::sectionOf( TYPE_HASH_T type ) { return (uint32_t) ( (uint64_t) type ^ ( (uint64_t) type >> 32 ) ); }
 
 namespace {
-	// what of its properties is not what it was made with (its description's layers over its tables' defaults): each table's (but what has a record
-	// of its own: its I/O's), each property's value as a description says it (uf::description::Values), what is derived aside
-	uf::description::Values propertiesOf( uf::Object& entity ) {
+	// a root's instance tables, recorded whatever runs on it
+	const uf::stl::vector<const uf::property::Table*>& rootTables() {
+		static const uf::stl::vector<const uf::property::Table*> tables{ &uf::Animator::Rigging::properties(), &uf::graph::DrawDefaults::properties(), &uf::graph::LightDefaults::properties() };
+		return tables;
+	}
+	// properties that differ from its description's layers over each table's defaults, as uf::description::Values; derived ones skipped
+	// a root's instance tables compare against its imported model's layers too, else every imported rig is a change
+	// I/O links have their own record; `only` limits it to those tables
+	uf::description::Values propertiesOf( uf::Object& entity, const uf::stl::vector<const uf::property::Table*>* only = nullptr ) {
 		uf::description::Values values;
-		const auto* made = uf::description::originOf( entity );
-		const auto layers = made ? made->layers() : uf::stl::vector<const uf::description::Description*>{};
+		const auto* origin = uf::description::originOf( entity );
+		const auto layers = origin ? origin->layers() : uf::stl::vector<const uf::description::Description*>{};
+		const auto rooted = uf::graph::instanceOf( std::as_const( entity ) ) ? uf::graph::layersOf( entity ) : layers;
+		const auto& tables = ::rootTables();
 		for ( const auto& bound : uf::property::of( entity ) ) {
 			const auto& table = *bound.binding->table;
 			if ( !table.construct || !bound.binding->recorded || &table == &uf::io::Links::properties() ) continue;
+			if ( only && std::find( only->begin(), only->end(), &table ) == only->end() ) continue;
 			const size_t align = std::max<size_t>( table.align, alignof( std::max_align_t ) );
 			void* as = ::operator new( table.size, std::align_val_t( align ) );
 			table.construct( as );
-			uf::description::load( layers, table, as );
+			uf::description::load( std::find( tables.begin(), tables.end(), &table ) != tables.end() ? rooted : layers, table, as );
 			for ( const auto& property : table.properties ) {
 				if ( property.derived || property.codec->equal( property.in( bound.object ), property.in( as ) ) ) continue;
 				if ( const auto* path = uf::description::path( property.name ) ) uf::description::put( values, *path, property.in( bound.object ) );
@@ -99,8 +111,8 @@ namespace {
 	}
 }
 void uf::record::taken( uf::Object& entity ) {
-	const auto* made = uf::description::originOf( entity );
-	if ( !made || !made->fromFile || !entity.hasParent() ) return; // a graph's node keeps its node's; a script-made one has nothing to keep
+	const auto* origin = uf::description::originOf( entity );
+	if ( !origin || !origin->fromFile || !entity.hasParent() ) return; // a graph node's is its node's; a scripted one has nothing to record
 	const auto id = uf::description::idOf( entity );
 	if ( id.empty() ) return;
 	uf::Entity* scene = &entity;
@@ -124,9 +136,33 @@ uf::stl::vector<uf::stl::string> uf::record::changedOf( uf::Object& entity ) {
 	}
 	return names;
 }
+uf::record::Capture uf::record::captureRoot( uf::Object& root ) {
+	Capture capture;
+	capture.kind = Kind::PRISTINE;
+	const auto values = ::propertiesOf( root, &::rootTables() );
+	if ( values.empty() ) return capture;
+	Writer out;
+	out.u8( VERSION ); out.u8( PROPERTIES );
+	out.varint( values.bytes.size() ); out.bytes( values.bytes.data(), values.bytes.size() );
+	capture.kind = Kind::DIRTY;
+	capture.bytes = out.data();
+	return capture;
+}
+uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> uf::record::rootsOf( uf::Object& scene ) {
+	uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> roots;
+	scene.process( [&]( uf::Entity* entity ) {
+		auto& object = entity->as<uf::Object>();
+		if ( !uf::graph::instanceOf( std::as_const( object ) ) || uf::graph::nodeOf( object ) || uf::object::persists( object ) ) return;
+		auto id = uf::description::idOf( object );
+		if ( id.empty() || id.find( '#' ) != uf::stl::string::npos ) return;
+		for ( const auto& [ seen, other ] : roots ) if ( seen == id ) return; // a file listed twice: the first
+		roots.emplace_back( std::move( id ), &object );
+	} );
+	return roots;
+}
 
 uf::record::Capture uf::record::capture( uf::Object& entity, const pod::Transform<>& baseline ) {
-	// what runs on it: a behavior that is not said to hold nothing is one that may
+	// a behavior not allowed as stateless may hold state
 	for ( auto& behavior : entity.getBehaviors() ) {
 		if ( allowed( hashOf( behavior.type ) ) ) continue;
 		const auto name = behavior.type.name();
@@ -158,7 +194,7 @@ uf::record::Capture uf::record::capture( uf::Object& entity, const pod::Transfor
 #if UF_USE_LUA
 	if ( entity.hasComponent<uf::LuaBehavior::Metadata>() ) {
 		auto& lua = entity.getComponent<uf::LuaBehavior::Metadata>();
-		// every script that ran says what it holds, or the entity's record isn't what it is
+		// every script that ran must pack its state, or the record is incomplete
 		if ( lua.packs.size() < lua.scripts ) return complex( "a script that does not say what it holds" );
 		bool any = false;
 		Writer values;
@@ -175,13 +211,13 @@ uf::record::Capture uf::record::capture( uf::Object& entity, const pod::Transfor
 		if ( any ) { flags |= SCRIPTS; scripts.varint( lua.packs.size() ); scripts.bytes( values.data().data(), values.size() ); }
 	}
 #endif
-	// what of what it is said to be is otherwise now (a light switched off, a counter's value)
+	// properties changed since load, like a light switched off or a counter's value
 	Writer properties;
 	if ( const auto values = ::propertiesOf( entity ); !values.empty() ) { flags |= PROPERTIES; properties.bytes( values.bytes.data(), values.bytes.size() ); }
 	{
 		Payload payload;
 		payload.writer = &sections;
-		// what of its links has changed, what it sent that waits (uf::io)
+		// changed links and pending sends, uf::io
 		if ( uf::io::dirty( entity ) ) payload.write( uf::io::section(), [&]( Writer& writer ){ uf::io::pack( entity, writer ); } );
 		entity.callHook( "record:Pack.%UID%", payload );
 		if ( payload.refused ) return complex( "a behavior that holds what a record cannot" );
@@ -263,7 +299,7 @@ bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& byt
 			const uint32_t id = parsed.sections.u32();
 			payload.sections.emplace_back( id, parsed.sections.window( (size_t) parsed.sections.varint() ) );
 		}
-		// (each of its I/O's: its own, and what was sent to it while it was away)
+		// its I/O, including mail sent to it while away
 		for ( auto& [ id, reader ] : payload.sections ) if ( id == uf::io::section() ) { Reader copy = reader; uf::io::unpack( entity, copy ); }
 		entity.callHook( "record:Unpack.%UID%", payload );
 	}
@@ -279,9 +315,9 @@ uf::stl::vector<uint8_t> uf::record::withSection( const uf::stl::vector<uint8_t>
 		out.u8( SECTIONS ); out.varint( added.size() ); out.bytes( added.data().data(), added.size() );
 		return out.data();
 	}
-	// (its sections are last: what is before them is kept as it is)
+	// sections are last: everything before them is copied as is
 	Reader reader( bytes );
-	if ( const uint8_t version = reader.u8(); version != VERSION && version != 1 ) return bytes; // (1's is this one's without properties)
+	if ( const uint8_t version = reader.u8(); version != VERSION && version != 1 ) return bytes; // 1 is this layout without properties
 	const uint8_t flags = reader.u8();
 	if ( flags & POSE ) { reader.vec3(); reader.quat(); }
 	if ( flags & SCALE ) reader.vec3();

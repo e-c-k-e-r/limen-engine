@@ -1,4 +1,4 @@
-// Packs (`test Pack`): what is added is read back as it was, alone and mounted as the folder it was made of
+// packs, `test Pack`: entries read back as added, alone and mounted as their source folder
 #include <uf/engine/asset/pack.h>
 #include <uf/engine/description/description.h>
 #include <uf/utils/serialize/serializer.h>
@@ -80,7 +80,7 @@ TEST(Pack_ACutChangedOrForeignFileIsRefused, {
 	EXPECT_FALSE( reader.open( foreign.data(), foreign.size() ) );
 })
 
-TEST(Pack_ALooseFilesNameSaysWhatItIsInAPack, {
+TEST(Pack_ALooseFilesNameGivesItsPathFormatAndVariantInAPack, {
 	auto name = uf::pack::nameOf( "models/x/graph.msgpack.lz4" );
 	EXPECT_TRUE( name.path == "models/x/graph.json" && name.variant.empty() && name.format == uf::pack::Format::MSGPACK && name.compression == uf::pack::Compression::LZ4 );
 	name = uf::pack::nameOf( "meshes.min.bin" );
@@ -108,7 +108,7 @@ TEST(Pack_APackLaidOutAsDataIsMountedOverItAndWhatItDoesNotHaveIsStillOnDisk, {
 		EXPECT_TRUE( uf::vfs::exists( "tex://pack_test_only.png" ) );
 		EXPECT_TRUE( uf::vfs::exists( "data://scripts/pack_test_only.lua" ) );
 		EXPECT_FALSE( uf::vfs::isPhysical( "lua://pack_test_only.lua" ) );
-		// (what is on disk below it is still said to be: by the mount that has it)
+		// files on disk below it still exist through their own mount
 		EXPECT_TRUE( uf::vfs::exists( "lua://main.lua" ) );
 		EXPECT_TRUE( uf::vfs::isPhysical( "lua://main.lua" ) );
 		EXPECT_TRUE( uf::io::resolveURI( "/scripts/pack_test_only.lua" ) == "lua://pack_test_only.lua" );
@@ -135,7 +135,7 @@ TEST(Pack_WhatIsWrittenUnderACollectorGoesIntoAPackAsItsFolderHadIt, {
 })
 
 #if !UF_ENV_DREAMCAST
-TEST(Pack_AMountedPackIsReadAsTheFolderItWasMadeOf, {
+TEST(Pack_AMountedPackIsReadAsItsSourceFolder, {
 	const uf::stl::string folder = "user://tmp/pack_test/";
 	const uf::stl::string file = "user://tmp/pack_test.pack";
 	const uf::stl::string disk = uf::vfs::resolveBase( folder ); // (where it is on disk, to clean up)
@@ -235,19 +235,19 @@ TEST(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, {
 	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
 })
 
-// a release's disc: what the Dreamcast never reads is left out of a pack (the full of what it has a variant of, a file beside its own, a graph's image it
-// has the dtex of), the rest as it was, and the header says for what
+// a release disc: what the Dreamcast never reads is dropped from a pack, full files it has a variant of, files with a sibling it reads,
+// graph images it has a dtex of; the rest stays and the header marks the target
 TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 	const uf::stl::string file = "user://tmp/strip_test.pack";
 	uf::pack::Writer writer;
 	writer.add( "models/a/graph.json", bytesOf( R"({ "images": [ { "name": "0", "filename": "image.0.png", "dtex": { "filename": "images.dtex.bin" } }, { "name": "1", "filename": "image.1.png" } ] })" ), uf::pack::Format::JSON, uf::pack::Compression::LZ4 );
-	writer.add( "models/a/image.0.png", repeated( 40 ) ); // (its dtex is in images.dtex.bin)
-	writer.add( "models/a/image.1.png", repeated( 41 ) ); // (none: kept)
+	writer.add( "models/a/image.0.png", repeated( 40 ) ); // its dtex is in images.dtex.bin
+	writer.add( "models/a/image.1.png", repeated( 41 ) ); // no dtex: retained
 	writer.add( "models/a/images.dtex.bin", repeated( 42 ) );
 	writer.add( "models/a/meshes.bin", repeated( 300 ) );
 	writer.add( "models/a/meshes.bin", repeated( 30 ), uf::pack::Format::RAW, uf::pack::Compression::NONE, "min" );
 	writer.add( "models/b/graph.json", bytesOf( R"({ "imported": { "metadata": { "graph": { "renderer": { "minified": false } } } } })" ), uf::pack::Format::JSON );
-	writer.add( "models/b/meshes.bin", repeated( 301 ) ); // (its graph wants it whole: kept)
+	writer.add( "models/b/meshes.bin", repeated( 301 ) ); // its graph wants it whole: retained
 	writer.add( "models/b/meshes.bin", repeated( 31 ), uf::pack::Format::RAW, uf::pack::Compression::NONE, "min" );
 	writer.add( "materials/c/albedo.png", repeated( 50 ) );
 	writer.add( "materials/c/albedo.png", repeated( 51 ), uf::pack::Format::RAW, uf::pack::Compression::NONE, "dtex" );
@@ -255,7 +255,7 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 	writer.add( "scenes/d/lightmap.0.dtex", repeated( 61 ) );
 	writer.add( "sounds/e.ogg", repeated( 70 ) );
 	writer.add( "sounds/e.adp", repeated( 71 ) );
-	writer.add( "sounds/f.ogg", repeated( 72 ) ); // (no adp: kept)
+	writer.add( "sounds/f.ogg", repeated( 72 ) ); // no adp: retained
 	EXPECT_TRUE( writer.write( file ) );
 
 	uf::stl::string why;
@@ -272,9 +272,9 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 	EXPECT_FALSE( has( "scenes/d/lightmap.0.png" ) ); EXPECT_TRUE( has( "scenes/d/lightmap.0.dtex" ) );
 	EXPECT_FALSE( has( "sounds/e.ogg" ) ); EXPECT_TRUE( has( "sounds/e.adp" ) ); EXPECT_TRUE( has( "sounds/f.ogg" ) );
 	uf::stl::vector<uint8_t> out;
-	const auto* kept = reader.find( "models/a/image.1.png" );
-	EXPECT_TRUE( kept && reader.read( *kept, out ) && out == repeated( 41 ) );
-	EXPECT_EQ( uf::pack::strip( file, uf::pack::targets::DREAMCAST ), (size_t) 0 ); // (nothing more)
+	const auto* retained = reader.find( "models/a/image.1.png" );
+	EXPECT_TRUE( retained && reader.read( *retained, out ) && out == repeated( 41 ) );
+	EXPECT_EQ( uf::pack::strip( file, uf::pack::targets::DREAMCAST ), (size_t) 0 ); // nothing more
 	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
 })
 
@@ -300,8 +300,8 @@ TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
 	EXPECT_TRUE( uf::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" && unpacked.size.y == 3 );
 	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
 })
-// a pack unpacks into the folder it was (its descriptions and manifest as JSON, what is beside a description said from there), and that folder packs
-// back into the same bytes for them
+// a pack unpacks into its folder, descriptions and manifest as JSON with sibling paths relative to them, and the folder packs back
+// into the same bytes
 TEST(Pack_APackUnpacksIntoItsFolderAndPacksBack, {
 	const uf::stl::string file = "user://tmp/unpack_test.pack", folder = "user://tmp/unpack_test";
 	ext::json::Value scene;

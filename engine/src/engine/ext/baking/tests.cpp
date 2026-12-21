@@ -1,4 +1,4 @@
-// What a baker is told by its file (`test Baking`)
+// a baker's settings from its file (`test Baking`)
 #include "behavior.h"
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/property/property.h>
@@ -8,9 +8,9 @@ namespace {
 	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 }
 
-// a resolution of one number is a square page, `trigger.quit` its quits (as a model's file says it), at least one layer; what is not said is the
-// renderer's own, and it is written back as the table says it (`test Baking`)
-TEST(Baking_ABakersFileIsReadAsTheTableSaysIt, {
+// a one-number resolution is a square page, `trigger.quit` is `quits` in a model's older file, at least one layer; unset fields are the
+// renderer's own, and it writes back in the table's forms (`test Baking`)
+TEST(Baking_ABakersFileIsReadAndWrittenInTheTablesForms, {
 	uf::Object self;
 	ext::BakingBehavior::Metadata metadata;
 	auto json = ::parsed( R"({ "baking": { "enabled": true, "resolution": 2048, "shadows": 8192, "layers": 0, "samples": 32, "rays": false,
@@ -34,10 +34,10 @@ TEST(Baking_ABakersFileIsReadAsTheTableSaysIt, {
 	again.loaded();
 	for ( const auto& property : ext::BakingBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
-	// `quits` said is what it is, over `quit`; nothing said of its resolution leaves it none (the renderer's)
+	// `quits` wins over `quit`; an unset resolution stays 0, the renderer's
 	ext::BakingBehavior::Metadata both;
-	auto said = ::parsed( R"({ "baking": { "trigger": { "quit": false, "quits": true } } })" );
-	uf::description::read( said, both );
+	auto bothJson = ::parsed( R"({ "baking": { "trigger": { "quit": false, "quits": true } } })" );
+	uf::description::read( bothJson, both );
 	both.loaded();
 	EXPECT_TRUE( both.trigger.quits ); EXPECT_EQ( both.size.x, 0u );
 })

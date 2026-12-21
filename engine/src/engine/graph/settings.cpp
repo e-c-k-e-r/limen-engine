@@ -1,4 +1,4 @@
-// a graph's tables (uf::property), each read by what consumes it (importer's on read, instance's on its root entity as made), and their changes for export
+// a graph's uf::property tables, each read by its consumer: the importer's at read, the instance's on its root; and their changes for export
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/animation/animator.h>
 #include <uf/engine/description/description.h>
@@ -7,7 +7,7 @@
 #include <algorithm>
 
 namespace {
-	// what a toggle may be
+	// a toggle's values
 	const ext::json::Value& toggles() {
 		static const ext::json::Value values = []{ ext::json::Value v; v.emplace_back( false ); v.emplace_back( true ); v.emplace_back( "auto" ); return v; }();
 		return values;
@@ -84,15 +84,15 @@ const uf::graph::Streaming& uf::graph::streamsOf( const uf::Object& root ) {
 
 uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::descriptionOf( uf::Object& entity ) {
 	uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
-	if ( const auto* made = uf::description::originOf( entity ) ) out = made->shared();
+	if ( const auto* origin = uf::description::originOf( entity ) ) out = origin->shared();
 	if ( uf::graph::instanceOf( entity ) ) {
 		const auto layers = uf::graph::layersOf( entity );
 		uf::description::Builder changed;
-		// each table where it differs from its layers (derived fields: not)
+		// each table where it differs from its layers, derived fields excepted
 		const auto diff = [&]( const uf::property::Table& table, const auto& now ) {
-			std::remove_cvref_t<decltype( now )> said;
-			uf::description::load( layers, table, &said );
-			for ( const auto& property : table.properties ) if ( !property.derived && !property.codec->equal( property.in( &now ), property.in( &said ) ) ) changed.set( property.name, *property.codec, property.in( &now ) );
+			std::remove_cvref_t<decltype( now )> layered;
+			uf::description::load( layers, table, &layered );
+			for ( const auto& property : table.properties ) if ( !property.derived && !property.codec->equal( property.in( &now ), property.in( &layered ) ) ) changed.set( property.name, *property.codec, property.in( &now ) );
 		};
 		if ( entity.hasComponent<uf::graph::Importer>() ) diff( uf::graph::importerTable(), entity.getComponent<uf::graph::Importer>() );
 		if ( entity.hasComponent<uf::graph::DrawDefaults>() ) diff( uf::graph::DrawDefaults::properties(), entity.getComponent<uf::graph::DrawDefaults>() );
@@ -109,7 +109,7 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 	if ( !described ) return out;
 	auto chain = described->chain();
 	std::reverse( chain.begin(), chain.end() );
-	for ( const auto* layer : chain ) out.emplace_back( std::shared_ptr<const uf::description::Description>(), layer ); // (the cache's: kept)
+	for ( const auto* layer : chain ) out.emplace_back( std::shared_ptr<const uf::description::Description>(), layer ); // owned by the cache, never freed
 	return out;
 }
 
@@ -192,7 +192,7 @@ const uf::property::Table& uf::graph::Importer::properties() {
 		UF_PROPERTY( parented, "debug.parent node transforms", "apply parent node transforms to meshes" ),
 		UF_PROPERTY( simple, "debug.simple", "only the world keeps its mesh" ),
 		UF_PROPERTY( key, "key", "storage name prefix" ),
-		UF_PROPERTY( ownStorage, "storage.own", "keeps its own storage (not the scene's)" ),
+		UF_PROPERTY( ownStore, "storage.own", "keeps its own storage (not the scene's)" ),
 		UF_PROPERTY( invert, "renderer.invert", "clockwise faces, x flipped (glTF); drawn so when front face is auto" ),
 		UF_PROPERTY( flipTextures, "renderer.flip textures", "flip images on import" ),
 		UF_PROPERTY( atlas, "renderer.atlas", "atlas images on import" ),

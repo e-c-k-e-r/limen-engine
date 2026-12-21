@@ -1,4 +1,4 @@
-// What a player is told by its file (`test Player`)
+// a player's settings from its file (`test Player`)
 #include "./movement/behavior.h"
 #include "./input/behavior.h"
 #include "./camera/behavior.h"
@@ -19,8 +19,8 @@ namespace {
 	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 }
 
-// a camera's limits say null where there is none ([ null, -1, null ]), its invert booleans; each is read as it was said, and written back so (a NaN as null) (`test Player`)
-TEST(Player_ACamerasLimitsAndInvertAreReadAndWrittenBackAsTheyWereSaid, {
+// a camera's limits are null where unset, [ null, -1, null ], its invert booleans; each is written back in the form it was read, a NaN as null (`test Player`)
+TEST(Player_ACamerasLimitsAndInvertAreWrittenBackInTheFormTheyWereRead, {
 	uf::Object self;
 	ext::PlayerCameraBehavior::Metadata camera;
 	auto json = ::parsed( R"({ "camera": { "position": [ 0, 0.75, 0 ], "invert": [ true, false, false ],
@@ -37,7 +37,7 @@ TEST(Player_ACamerasLimitsAndInvertAreReadAndWrittenBackAsTheyWereSaid, {
 
 	uf::Serializer saved;
 	uf::property::save( camera, saved, true );
-	auto back = ::parsed( ext::json::encode( saved ).c_str() ); // (as a file has it)
+	auto back = ::parsed( ext::json::encode( saved ).c_str() ); // as a file holds it
 	EXPECT_TRUE( back["camera"]["limit"]["minima"][0].is_null() );
 	EXPECT_TRUE( back["camera"]["invert"][0].is_boolean() );
 	ext::PlayerCameraBehavior::Metadata again;
@@ -47,7 +47,7 @@ TEST(Player_ACamerasLimitsAndInvertAreReadAndWrittenBackAsTheyWereSaid, {
 	EXPECT_NEAR( again.lens.fov, 90.0f, 1.0e-6f );
 })
 
-// a camera's invert is set by its property's name as booleans, its lens by its fov within its range (`test Player`)
+// a camera's invert is set by property name as booleans, its lens fov within its range (`test Player`)
 TEST(Player_ACamerasPropertiesAreSetByTheirNames, {
 	uf::Object self;
 	auto& camera = self.getComponent<ext::PlayerCameraBehavior::Metadata>();
@@ -59,8 +59,8 @@ TEST(Player_ACamerasPropertiesAreSetByTheirNames, {
 	EXPECT_FALSE( uf::property::set( self, "camera.settings.fov", ext::json::Value( 400.0 ) ).empty() );
 })
 
-// its movement is its file's, its friction its body's (`physics.friction`, uf::ObjectBehavior's: not written by its movement), and it starts noclipped as its
-// definition says; how it is crouched is not read (`test Player`)
+// movement settings come from its file, friction from its body's `physics.friction`, never written by movement; it starts noclipped per its
+// definition; crouch state is not read (`test Player`)
 TEST(Player_AMovementsSettingsAreReadAndItsFrictionIsItsBodys, {
 	uf::Object self;
 	ext::PlayerMovementBehavior::Metadata movement;
@@ -85,7 +85,7 @@ TEST(Player_AMovementsSettingsAreReadAndItsFrictionIsItsBodys, {
 	for ( const auto& property : ext::PlayerMovementBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &movement ), property.in( &again ) ) );
 })
 
-// a player model's track and hide, and how far a player reaches to use (`test Player`)
+// a player model's track and hide, and a player's use reach (`test Player`)
 TEST(Player_AModelsAndAUsesSettingsAreRead, {
 	uf::Object self;
 	ext::PlayerModelBehavior::Metadata model;
@@ -100,21 +100,21 @@ TEST(Player_AModelsAndAUsesSettingsAreRead, {
 	EXPECT_NEAR( saved["use"]["length"].as<float>( 0.0f ), 2.5f, 1.0e-6f );
 })
 
-// standing on what moves (a lift, a train: a massless body its velocities move), it goes with it: its movement is its own against its ground's (`test Player`)
+// standing on a moving massless body, a lift or train, it is carried: its movement is relative to its ground (`test Player`)
 TEST(Player_OnWhatMovesItIsCarried, {
 	pod::World world;
 	uf::Object platformObj, playerObj;
 	platformObj.setUid(); playerObj.setUid();
 	auto& platform = ::shaped( world, platformObj, pod::AABB{ { -3, -0.25f, -3 }, { 3, 0.25f, 3 } }, 0.0f );
 	uf::physics::update( platform );
-	playerObj.getComponent<ext::PlayerInputBehavior::Metadata>(); // (told nothing)
+	playerObj.getComponent<ext::PlayerInputBehavior::Metadata>(); // no input
 	playerObj.getComponent<ext::PlayerMovementBehavior::Metadata>();
-	playerObj.getComponent<uf::ObjectBehavior::Metadata>().physics.friction = 0.9f; // (the player's)
+	playerObj.getComponent<uf::ObjectBehavior::Metadata>().physics.friction = 0.9f; // the player's
 	auto& body = ::shaped( world, playerObj, pod::Capsule{ 0.4f, { 0, 0.5f, 0 } }, 80.0f );
 	body.transform->position = { 0, 1.2f, 0 };
 	uf::physics::update( body );
 	const float dt = uf::physics::settings.timestep;
-	for ( int i = 0; i < 30; ++i ) { ext::PlayerMovementBehavior::tick( playerObj ); uf::physics::step( world, dt ); } // (standing on it)
+	for ( int i = 0; i < 30; ++i ) { ext::PlayerMovementBehavior::tick( playerObj ); uf::physics::step( world, dt ); } // settle onto it
 	const float start = body.transform->position.x;
 	for ( int i = 0; i < 120; ++i ) {
 		uf::physics::setVelocity( platform, { 2, 0, 0 } );

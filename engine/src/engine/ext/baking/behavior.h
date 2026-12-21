@@ -16,12 +16,12 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_METADATA(
 			pod::Vector2ui size = {};
 
-			uf::stl::string file = ""; // where its lightmaps are written (%i: a layer's), from its root
+			uf::stl::string file = ""; // lightmap path under root, %i: the layer
 			uf::stl::string root = "";
-			uf::stl::string output = "./lightmap.png"; // (its file, from its root)
-			uf::renderer::BakeDesc desc; // what the renderer is asked for: its samples, bounces, frame and rays (its size and layers its own)
-			size_t dilate = 2; // texels its lightmaps are grown out by
-			uf::renderer::BakeId bake = 0; // the renderer's (uf::renderer::bake)
+			uf::stl::string output = "./lightmap.png"; // file under root
+			uf::renderer::BakeDesc desc; // samples, bounces, frame, rays; size and layers are set from this behaviour
+			size_t dilate = 2; // texels
+			uf::renderer::BakeId bake = 0; // from uf::renderer::bake
 			bool accumulated = false;
 
 			struct {
@@ -41,9 +41,9 @@ namespace ext {
 			struct {
 				bool map = false;
 			} initialized;
-			// when it starts: the scene's static lights are there (at least one, none came or went for `settle` seconds) and their shadow maps were drawn, `wait` seconds at most
+			// starts once the scene's static lights settle, at least one and none added or removed for `settle` seconds, and their shadow maps are drawn; `wait` seconds at most
 			struct {
-				double at = 0; // (2 s after it was created, at the soonest)
+				double at = 0; // 2 s after creation at the soonest
 				double changed = 0;
 				size_t lights = SIZE_MAX;
 				float settle = 1.0f;
@@ -51,14 +51,14 @@ namespace ext {
 				bool asked = false;
 			} start;
 			bool cull = false;
-			// a graph's (on its root entity): baked as said (`graph.baking.enabled`), and now (draws drawn into it; unless its model may not be baked)
+			// on a root: `graph.baking.enabled` as set, and active: draws baked into it, unless its model is not bakeable
 			bool enabled = true;
 			bool active = false;
 
-			void loaded(); // derived state once its values are read (its description's, as it starts)
-			enum Changes : uint32_t { BAKE = 1 }; // (a graph's `enabled`: redraws)
+			void loaded(); // derived state, once its description is read
+			enum Changes : uint32_t { BAKE = 1 }; // a root's `enabled`: redraws
 			static const uf::property::Table& properties();
-			// a graph's `graph.baking.*` and `enabled`; size, folder and layers its model's (`graph.baking.resolution` is its importer's alone)
+			// a root's `graph.baking.*` and `enabled`; size, folder and layers from its model; `graph.baking.resolution` is the importer's
 			static const uf::property::Table& ofGraph();
 		);
 	}

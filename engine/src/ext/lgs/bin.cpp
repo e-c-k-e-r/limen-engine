@@ -129,11 +129,11 @@ namespace impl {
 }
 
 namespace impl {
-	// the meshes of a model, one for each material, become the graph's mesh of that name
-	bool compileMeshlets( uf::graph::ImportContext& graph, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
+	// a meshlet per material, merged into one mesh named after the file
+	bool compileMeshlets( uf::graph::ImportContext& import, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 
-		auto& model = uf::graph::ownModel( graph );
+		auto& model = uf::graph::ownModel( import );
 		uf::stl::string meshName = filename;
 		model.meshes.emplace_back(meshName);
 		model.primitives.emplace_back(meshName);
@@ -237,7 +237,7 @@ namespace impl {
 		return true;
 	}
 
-	bool loadMm( uf::graph::ImportContext& graph, const uf::stl::string& filename, const uf::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
+	bool loadMm( uf::graph::ImportContext& import, const uf::stl::string& filename, const uf::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
 		impl::MmHeader header;
 		if ( buffer.size() < sizeof(header) ) { UF_MSG_ERROR("Failed to parse LGMM header: {}", filename); return false; }
 		memcpy( &header, buffer.data(), sizeof(header) );
@@ -321,8 +321,8 @@ namespace impl {
 			}
 		}
 
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-		auto& model = uf::graph::ownModel( graph );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		auto& model = uf::graph::ownModel( import );
 		const size_t smatrSize = ( header.smatseg_off - header.smatr_off ) / header.smatrs;
 		uf::stl::vector<int32_t> textureToMaterialId( header.smatrs, -1 );
 		for ( uint32_t i = 0; i < header.smatrs; ++i ) {
@@ -335,7 +335,7 @@ namespace impl {
 				std::transform( matName.begin(), matName.end(), matName.begin(), ::tolower );
 				std::replace( matName.begin(), matName.end(), '\\', '/' );
 			}
-			// version 2: see-through and glow, where its flags say; named `name@a0.39e1.00` (a model can have two of one name), read back by loadMaterials
+			// version 2: alpha and glow when its caps flag them; named `name@a0.39e1.00` since a model may use one texture twice, parsed by loadMaterials
 			if ( header.version == 2 && smatrSize >= 28 && at + 28 <= buffer.size() ) {
 				uint32_t caps; float alpha, illumination;
 				memcpy( &caps, &buffer[at + 16], 4 ); memcpy( &alpha, &buffer[at + 20], 4 ); memcpy( &illumination, &buffer[at + 24], 4 );
@@ -380,11 +380,11 @@ namespace impl {
 			return false;
 		}
 		if ( skeleton && skeletal ) *skeleton = std::move( bones );
-		return impl::compileMeshlets( graph, filename, meshlets );
+		return impl::compileMeshlets( import, filename, meshlets );
 	}
 }
 
-bool ext::lgs::loadBin( uf::graph::ImportContext& graph, const uf::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
+bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
 	uf::stl::vector<uint8_t> buffer;
 	if ( !uf::io::exists( filename ) ) {
 		UF_MSG_ERROR("BIN does not exist: {}", filename);
@@ -404,7 +404,7 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& graph, const uf::stl::string& 
 	}
 	impl::BinMainHeader mainHeader = *pMainHeader;
 
-	if ( strncmp(mainHeader.magic, "LGMM", 4) == 0 ) return impl::loadMm( graph, filename, buffer, skeleton );
+	if ( strncmp(mainHeader.magic, "LGMM", 4) == 0 ) return impl::loadMm( import, filename, buffer, skeleton );
 
 	if ( strncmp(mainHeader.magic, "LGMD", 4) != 0 ) {
 		UF_MSG_ERROR("Invalid BIN file magic (Expected LGMD): {}", filename);
@@ -426,8 +426,8 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& graph, const uf::stl::string& 
 		return false;
 	}
 
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
-	auto& model = uf::graph::ownModel( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
 	uf::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
 	uf::stl::vector<int32_t> textureToMaterialId( header.num_mats, -1 );
 
@@ -659,6 +659,6 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& graph, const uf::stl::string& 
 		return false;
 	}
 
-	return impl::compileMeshlets( graph, filename, meshlets );
+	return impl::compileMeshlets( import, filename, meshlets );
 }
 #endif

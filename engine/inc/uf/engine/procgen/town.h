@@ -31,7 +31,7 @@ namespace uf {
 			const Plot& at( int32_t x, int32_t z ) const { return plots[size_t( z ) * width + x]; }
 			size_t count( const uf::stl::string& kind ) const;
 		};
-		// false if no seed made a plan with joined roads and enough houses
+		// false if no seed gave a plan with joined roads and enough houses
 		bool UF_API generate( const TownSettings& settings, Town& out );
 	}
 }

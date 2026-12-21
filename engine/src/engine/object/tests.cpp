@@ -84,7 +84,7 @@ TEST(ObjectIdle_AHookQueuedForNowRunsWhileTheClockIsPaused, {
 	uf::Object o;
 	auto& metadata = o.getComponent<uf::ObjectBehavior::Metadata>();
 	const bool paused = uf::time::simulation::paused;
-	uf::time::simulation::paused = true; // (the editor's)
+	uf::time::simulation::paused = true; // as the editor pauses
 	int now = 0, later = 0;
 	o.addHook( "test:ObjectIdle.PausedNow", [&]{ ++now; } );
 	o.addHook( "test:ObjectIdle.PausedLater", [&]{ ++later; } );
@@ -93,7 +93,7 @@ TEST(ObjectIdle_AHookQueuedForNowRunsWhileTheClockIsPaused, {
 	uf::ObjectBehavior::tick( o );
 	uf::time::simulation::paused = paused;
 	EXPECT_EQ( now, 1 );
-	EXPECT_EQ( later, 0 ); // (one after a while waits on the clock)
+	EXPECT_EQ( later, 0 ); // a delayed one waits on the clock
 })
 
 TEST(ObjectIdle_ADueHookIsNotSleptThrough, {
@@ -170,7 +170,7 @@ TEST(Wake_ATimedWakeComesWhenItsTimeDoes, {
 	EXPECT_EQ( o.wakeToken(), token );
 })
 
-TEST(Wake_OnlyTheEarliestTimedWakeIsKept, {
+TEST(Wake_OnlyTheEarliestTimedWakeCounts, {
 	uf::Object o;
 	o.wakeAt( 100.0 );
 	auto pending = o.wakeBlock()->timer.load();
@@ -210,19 +210,18 @@ TEST(Wake_ATimedWakeOfAParkedEntityPutsItBackOnTheList, {
 	EXPECT_EQ( awake.entries().size(), 2 );
 })
 
-// ---- its body's description (uf::ObjectBehavior::Metadata::physics, medium) ----
+// ---- body description: uf::ObjectBehavior::Metadata::physics, medium ----
 namespace {
-	uf::Serializer said( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
+	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 	ext::json::Value text( const char* s ) { ext::json::Value v; v = uf::stl::string( s ); return v; }
 }
 
-// a body is read as its table says, an older file's forms too: a box by any of its names, its inertia as a vector (all 0: it does not turn), one volume as
-// an object, what it follows as a name, a plane's offset as a number (its distance); a box's size not said is not (its model's); a save reads back the
-// same (`test ObjectBody`)
-TEST(ObjectBody_ItsDescriptionIsReadAsItsTableSaysAndAnOlderFilesFormsToo, {
+// a body reads by its table and an older file's forms: a box by any of its names, an inertia vector, all 0 no rotation, a single medium object,
+// a track name, a numeric plane offset as distance; an unset box size stays unset for the model's; a save reads back the same
+TEST(ObjectBody_ItsDescriptionIsReadByItsTableAndAnOlderFilesFormsToo, {
 	uf::Object self;
 	uf::ObjectBehavior::Metadata metadata;
-	auto json = ::said( R"({ "physics": { "type": "Bounding Box", "mass": 25, "model mass": true, "inertia": [ 0, 0, 0 ], "frictionCombine": "multiply", "friction": 0.9,
+	auto json = ::parsed( R"({ "physics": { "type": "Bounding Box", "mass": 25, "model mass": true, "inertia": [ 0, 0, 0 ], "frictionCombine": "multiply", "friction": 0.9,
 		"gravity": [ 0, -14, 0 ], "category": "dynamic", "static": true },
 		"medium": { "kind": "ladder", "min": [ 0, 0, 0 ], "max": [ 1, 3, 0.2 ], "normal": [ 0, 0, 1 ] }, "system": { "transform": { "track": "parent" } } })" );
 	uf::description::read( json, metadata );
@@ -237,52 +236,52 @@ TEST(ObjectBody_ItsDescriptionIsReadAsItsTableSaysAndAnOlderFilesFormsToo, {
 	EXPECT_NEAR( metadata.medium[0].density, 1000.0f, 1.0e-3f );
 	EXPECT_TRUE( metadata.transform.trackParent );
 
-	uf::Serializer saved = json; // (written over what it was read from)
+	uf::Serializer saved = json; // written over its source
 	uf::property::save( metadata, saved, true );
 	EXPECT_EQ( saved["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
 	EXPECT_EQ( saved["physics"]["frictionCombine"].as<uf::stl::string>( "" ), uf::stl::string( "multiply" ) );
 	EXPECT_TRUE( saved["physics"]["center"][0].is_null() );
-	EXPECT_FALSE( saved["physics"].contains( "static" ) ); // (an older file's: said as its category now)
+	EXPECT_FALSE( saved["physics"].contains( "static" ) ); // an older file's: written as its category now
 	EXPECT_TRUE( saved["medium"].is_array() );
 	uf::ObjectBehavior::Metadata again;
 	uf::description::read( saved, again );
 	for ( const auto& property : uf::ObjectBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
-	uf::ObjectBehavior::Metadata still; // (a body that is `static`, an older file's: its category)
-	auto stillJson = ::said( R"({ "physics": { "type": "mesh", "static": true, "mass": 0 } })" );
+	uf::ObjectBehavior::Metadata still; // an older file's `static` body: its category
+	auto stillJson = ::parsed( R"({ "physics": { "type": "mesh", "static": true, "mass": 0 } })" );
 	uf::description::read( stillJson, still );
 	EXPECT_EQ( still.physics.category, uf::stl::string( "static" ) );
 
 	uf::ObjectBehavior::Metadata plane;
-	auto planeJson = ::said( R"({ "physics": { "type": "plane", "direction": [ 0, 1, 0 ], "offset": 2 } })" );
+	auto planeJson = ::parsed( R"({ "physics": { "type": "plane", "direction": [ 0, 1, 0 ], "offset": 2 } })" );
 	uf::description::read( planeJson, plane );
 	EXPECT_EQ( plane.physics.type, (uint8_t) uf::ObjectBehavior::PLANE );
 	EXPECT_NEAR( plane.physics.distance, 2.0f, 1.0e-6f ); EXPECT_NEAR( plane.physics.offset.y, 0.0f, 1.0e-6f );
 })
 
-// a description that has no `physics` has no body, and one made again from it without one has none (`test ObjectBody`)
-TEST(ObjectBody_WhatSaysNoBodyHasNone, {
+// a description without `physics` has no body, and reloading one without it removes the body
+TEST(ObjectBody_ADescriptionWithoutPhysicsHasNoBody, {
 	uf::ObjectBehavior::Metadata fresh;
-	uf::description::read( ::said( "{}" ), fresh );
+	uf::description::read( ::parsed( "{}" ), fresh );
 	EXPECT_EQ( fresh.physics.type, (uint8_t) uf::ObjectBehavior::NONE );
 	uf::Object self;
-	uf::description::describe( self, ::said( R"({ "physics": { "type": "sphere", "radius": 0.5, "mass": 2 } })" ) );
+	uf::description::describe( self, ::parsed( R"({ "physics": { "type": "sphere", "radius": 0.5, "mass": 2 } })" ) );
 	auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
 	uf::description::load( self, metadata );
 	EXPECT_EQ( metadata.physics.type, (uint8_t) uf::ObjectBehavior::SPHERE ); EXPECT_NEAR( metadata.physics.radius, 0.5f, 1.0e-6f );
-	const auto none = uf::description::fromKeys( ::said( "{}" ) );
+	const auto none = uf::description::fromKeys( ::parsed( "{}" ) );
 	uf::description::reload( self, *none );
 	EXPECT_EQ( metadata.physics.type, (uint8_t) uf::ObjectBehavior::NONE ); EXPECT_NEAR( metadata.physics.mass, 0.0f, 1.0e-6f );
 	EXPECT_FALSE( self.hasComponent<pod::PhysicsBody>() );
 })
 
-// a body is given its gravity, material, damping and turning as its description says, and what it does not say is as the physics makes a body (`test ObjectBody`)
-TEST(ObjectBody_ABodysMaterialIsAsItsDescriptionSays, {
+// a body takes its described gravity, material, damping and rotation; unset fields keep the physics defaults
+TEST(ObjectBody_ABodysMaterialIsAsDescribed, {
 	pod::World world;
 	uf::Object obj;
 	auto& body = uf::physics::initialize( uf::physics::create( world, obj, 1.0f ), pod::Sphere{ 0.5f } );
 	uf::ObjectBehavior::Metadata metadata;
-	auto json = ::said( R"({ "physics": { "type": "sphere", "friction": 1.5, "dynamicFriction": 1.1, "rollingFriction": 0.02, "spinningFriction": 0.03, "restitution": 0.6,
+	auto json = ::parsed( R"({ "physics": { "type": "sphere", "friction": 1.5, "dynamicFriction": 1.1, "rollingFriction": 0.02, "spinningFriction": 0.03, "restitution": 0.6,
 		"frictionCombine": "multiply", "restitutionCombine": "max", "linearDamping": 0.1, "angularDamping": 0.3, "gravity": [ 0, -2, 0 ], "inertia": false } })" );
 	uf::description::read( json, metadata );
 	uf::ObjectBehavior::configure( body, metadata.physics );
@@ -299,19 +298,19 @@ TEST(ObjectBody_ABodysMaterialIsAsItsDescriptionSays, {
 	EXPECT_NEAR( body.inverseInertiaTensor.x, 0.0f, 1e-9f );
 
 	auto& other = uf::physics::initialize( uf::physics::create( world, obj, 1.0f ), pod::Sphere{ 0.5f } );
-	const pod::PhysicsBody made{};
+	const pod::PhysicsBody defaults{};
 	uf::ObjectBehavior::configure( other, uf::ObjectBehavior::Metadata{}.physics );
-	EXPECT_NEAR( other.material.staticFriction, made.material.staticFriction, 1e-6f );
-	EXPECT_NEAR( other.material.dynamicFriction, made.material.dynamicFriction, 1e-6f );
-	EXPECT_NEAR( other.material.restitution, made.material.restitution, 1e-6f );
-	EXPECT_TRUE( other.material.frictionCombine == made.material.frictionCombine );
-	EXPECT_TRUE( other.material.restitutionCombine == made.material.restitutionCombine );
-	EXPECT_NEAR( other.linearDamping, made.linearDamping, 1e-6f ); EXPECT_NEAR( other.angularDamping, made.angularDamping, 1e-6f );
-	EXPECT_FALSE( uf::vector::isValid( other.gravity ) ); // (the world's)
+	EXPECT_NEAR( other.material.staticFriction, defaults.material.staticFriction, 1e-6f );
+	EXPECT_NEAR( other.material.dynamicFriction, defaults.material.dynamicFriction, 1e-6f );
+	EXPECT_NEAR( other.material.restitution, defaults.material.restitution, 1e-6f );
+	EXPECT_TRUE( other.material.frictionCombine == defaults.material.frictionCombine );
+	EXPECT_TRUE( other.material.restitutionCombine == defaults.material.restitutionCombine );
+	EXPECT_NEAR( other.linearDamping, defaults.linearDamping, 1e-6f ); EXPECT_NEAR( other.angularDamping, defaults.angularDamping, 1e-6f );
+	EXPECT_FALSE( uf::vector::isValid( other.gravity ) ); // the world's
 	EXPECT_TRUE( other.inverseInertiaTensor.x > 0.0f );
 })
 
-// an entity's body is set by its properties' names, through what it is bound to (one that has no shape has no body made); what it may not be is said (`test ObjectBody`)
+// an entity's body is set by property name through its binding, a shapeless one builds no body; invalid values are refused with a reason
 TEST(ObjectBody_AnEntitysBodyIsSetByItsPropertysName, {
 	uf::Object self;
 	auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();

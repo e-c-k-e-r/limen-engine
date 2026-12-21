@@ -22,7 +22,7 @@ namespace {
 	using ext::CaseBehavior::CASES;
 
 	uf::stl::string outputOf( size_t i ) { return FMT_FORMAT( "OnCase{:02}", i + 1 ); }
-	// the cases it has outputs of (Source's case map: what a pick picks among)
+	// the cases with outputs: what a random pick chooses among
 	uf::stl::vector<uint8_t> linked( uf::Object& self ) {
 		uf::stl::vector<uint8_t> cases;
 		for ( size_t i = 0; i < CASES; ++i ) if ( !uf::io::linksOf( self, ::outputOf( i ) ).empty() ) cases.emplace_back( (uint8_t) i );
@@ -34,18 +34,18 @@ namespace {
 }
 
 int32_t ext::CaseBehavior::match( const Metadata& m, const uf::stl::string& value ) {
-	const auto said = uf::string::lowercase( value );
-	for ( size_t i = 0; i < std::min( m.cases.size(), CASES ); ++i ) if ( !m.cases[i].empty() && uf::string::lowercase( m.cases[i] ) == said ) return (int32_t) i;
+	const auto lower = uf::string::lowercase( value );
+	for ( size_t i = 0; i < std::min( m.cases.size(), CASES ); ++i ) if ( !m.cases[i].empty() && uf::string::lowercase( m.cases[i] ) == lower ) return (int32_t) i;
 	return -1;
 }
-// Source's PickRandomShuffle: a batch of every case it has outputs of, none picked twice in it, nor the last of a batch first in the next
+// Source's PickRandomShuffle: each batch picks every linked case once, and never starts with the previous batch's last pick
 int32_t ext::CaseBehavior::shuffle( Metadata& m, const uf::stl::vector<uint8_t>& cases, uint32_t random ) {
 	auto& run = m.run;
 	size_t count = run.shuffle.size();
 	if ( count == 0 ) {
 		run.shuffle = cases;
 		count = run.shuffle.size();
-		// (the one picked last is out of this pick: at the end, past what is picked from)
+		// the last pick moves past the end, out of this pick
 		if ( count > 1 && run.last >= 0 ) for ( size_t i = 0; i < count; ++i ) if ( run.shuffle[i] == run.last ) { std::swap( run.shuffle[i], run.shuffle[count - 1] ); --count; break; }
 	}
 	if ( count == 0 ) return -1;
@@ -93,7 +93,7 @@ const uf::property::Table& ext::CaseBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-// what a record keeps: a shuffle's rest and its last pick
+// recorded: the shuffle's remaining cases and its last pick
 void ext::CaseBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( run.last < 0 && run.shuffle.empty() ) return;
 	writer.u8( 1 );
