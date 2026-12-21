@@ -152,9 +152,9 @@ size_t uf::graph::ambientFromLightmaps( uf::Object& root, const uf::stl::vector<
 	};
 	const auto& graphModel = uf::graph::modelOf( root );
 	for ( const auto& node : graphModel.nodes ) {
-		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
+		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() ) continue;
 		auto mesh = resources.meshes.map.find( graphModel.meshes[node.mesh] );
-		auto primitives = resources.primitives.map.find( graphModel.primitives[node.mesh] );
+		auto primitives = resources.primitives.map.find( graphModel.meshes[node.mesh] );
 		if ( mesh == resources.meshes.map.end() || primitives == resources.primitives.map.end() ) continue;
 		const int32_t index = (int32_t) ( &node - graphModel.nodes.data() );
 		auto* entity = uf::graph::entityOf( root, index );

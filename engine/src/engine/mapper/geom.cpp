@@ -237,7 +237,6 @@ void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& fi
 		}
 		const auto name = key + uf::graph::nameOf( import, index ) + FMT_FORMAT( "_{}", object.id );
 		model.meshes.emplace_back( name );
-		model.primitives.emplace_back( name );
 		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}

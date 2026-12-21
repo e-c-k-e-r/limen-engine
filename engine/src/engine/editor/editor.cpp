@@ -658,9 +658,9 @@ namespace {
 	bool meshBox( uf::Object& root, const pod::Node& node, const pod::Vector4f& colour ) {
 		const auto& model = uf::graph::modelOf( root );
 		auto* entity = uf::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
-		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity ) return false;
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() || !entity ) return false;
 		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-		auto it = resources.primitives.map.find( model.primitives[node.mesh] );
+		auto it = resources.primitives.map.find( model.meshes[node.mesh] );
 		if ( it == resources.primitives.map.end() || it->second.empty() ) return false;
 		pod::AABB bounds = { it->second.front().instance.bounds.min, it->second.front().instance.bounds.max };
 		for ( const auto& primitive : it->second ) { bounds.min = uf::vector::min( bounds.min, primitive.instance.bounds.min ); bounds.max = uf::vector::max( bounds.max, primitive.instance.bounds.max ); }
@@ -4352,9 +4352,9 @@ namespace {
 		if ( !::nodeOf( entity, owner, index ) || !owner ) return NULL;
 		const auto& model = uf::graph::modelOf( *owner );
 		const auto& node = model.nodes[index];
-		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) return owner;
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) return owner;
 		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
-		auto it = resources.primitives.map.find( model.primitives[node.mesh] );
+		auto it = resources.primitives.map.find( model.meshes[node.mesh] );
 		if ( it == resources.primitives.map.end() ) return owner;
 		for ( const auto& primitive : it->second ) {
 			const auto id = primitive.instance.materialID;
@@ -5218,7 +5218,6 @@ namespace {
 
 		uf::pack::Manifest manifest;
 		manifest.name = name;
-		manifest.kind = "scene";
 		manifest.scene = files.front().substr( folder.size() );
 		if ( !source.empty() ) manifest.root = "graph.json";
 		if ( packed ) {
@@ -5295,7 +5294,6 @@ namespace {
 		writer.add( stem + ".json", uf::description::toStream( prefab ), uf::pack::Format::NATIVE, uf::pack::Compression::NONE, "", uf::pack::flags::PREFAB );
 		uf::pack::Manifest manifest;
 		manifest.name = name;
-		manifest.kind = "prefab";
 		manifest.root = stem + ".json";
 		writer.add( "pack.json", uf::pack::bytesOf( manifest ), uf::pack::Format::NATIVE );
 		uf::io::mkdir( folder );

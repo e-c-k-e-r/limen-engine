@@ -47,8 +47,7 @@ namespace uf {
 			uf::stl::vector<pod::Node> nodes;
 			uf::stl::unordered_map<uint64_t, int32_t> nodeIds; // node index by description ID key, filled by uf::graph::describe
 
-			// Render information
-			uf::stl::vector<uf::stl::string> primitives;
+			// Render information: a mesh's draws are the registry's `primitives` under its name
 			uf::stl::vector<uf::stl::string> meshes;
 			// collision meshes, never drawn, each paired with a drawn mesh: uf::graph::colliderOf
 			uf::stl::vector<uf::stl::string> colliders;
@@ -180,11 +179,11 @@ namespace uf {
 			bool simple = false; // `debug.simple`: only the world keeps its mesh
 			uf::stl::string key = ""; // `key`: resource name prefix, recorded on the model
 			bool ownStore = false; // `storage.own`: its own resources, for icons and exports
-			// `renderer`: glTF winding and x flip `invert`, recorded on the model; image flip, atlas, alpha mode over the materials', default filter
+			// `renderer`: glTF winding and x flip `invert`, recorded on the model; image flip, atlas, alpha mode over the materials', a filter over the images'
 			// saved meshes are read as strips or minified where drawn so; `minify.normals` keeps octahedral normals
 			bool invert = true, flipTextures = true, atlas = false;
 			uf::stl::string alphaMode = "";
-			uf::renderer::TextureFilter filter = uf::renderer::TextureFilter::LINEAR;
+			uint8_t filter = 0xFF; // uf::renderer::TextureFilter over each image's own (a glTF sampler's); 0xFF: its own, else linear
 			bool strips = true, minified = true, minifyNormals = false;
 			uf::property::Toggle lightmap = uf::property::Toggle::AUTO; // `lights.lightmap`: draw baked lightmaps, auto unless stale
 			// `stream`: what a saved graph streams, auto: the renderer's choice, none without a radius; becomes its Streaming as it is read
@@ -236,7 +235,7 @@ namespace uf {
 			bool detail = false; // images drawn only at a coarser lod get a halved texture, rebuilt when they come nearer
 			int32_t detailPerReload = 16;
 			bool animations = true;
-			float every = 4.0f; // seconds between reloads
+			float every = 1.0f; // seconds between reloads, as the importer's `stream.every`
 			// level of each world mesh draw in memory, uf::graph::setWorldDraws, empty until set; its hash and time at the last reload
 			uf::stl::vector<int8_t> draws;
 			size_t hash = 0;
@@ -314,6 +313,11 @@ namespace uf {
 			std::shared_ptr<bool> lifetime = std::make_shared<bool>( true );
 			uf::Object* entityOf( int32_t node ) const { return 0 <= node && (size_t) node < entities.size() ? entities[node] : NULL; }
 		};
+		// what the game removed of an instance (its `gone`), kept on its root by uf::graph::unload for the instance its asset is read again as
+		struct UF_API Removed {
+			uf::stl::string uri; // the instance's
+			uf::stl::unordered_set<uint64_t> gone;
+		};
 		// a node's entity: the root holding its Instance, the loader's own root while staged and the entity once entered, and its node there
 		struct UF_API Part {
 			uf::Object* root = NULL;
@@ -376,7 +380,8 @@ namespace uf {
 			enum Changes : uint32_t { REDRAW = 1, SKIN = 2, WAKE = 4, FOLLOW = 8 }; // binding effects
 			static const uf::property::Table& properties();
 		};
-		// on the root: how imported lights become light nodes, `graph.lights.*` and `graph.debug.static`, read as each is created
+		// on the root: how imported lights become light nodes, `graph.lights.*` and `graph.debug.static`, read from its layers at load as each is made;
+		// load-only: not set by name after load nor recorded
 		struct UF_API LightDefaults {
 			float scale = 1.0f; // imported light power
 			bool shadows = true;
@@ -464,8 +469,8 @@ namespace uf {
 		// reads a graph file and stages an instance; layers, folder and URI set beforehand; runs on the loader thread, writing nothing of the scene's
 		// and reading the scene's registry under its lock
 		void UF_API stage( uf::graph::Staged&, const uf::stl::string& filename );
-		// a node and its subtree as entities under `parent`, skipping excluded nodes
-		void UF_API process( uf::Object& root, int32_t, uf::Object& parent );
+		// a node and its subtree as entities under `parent`, skipping excluded nodes; each made by uf::graph::make
+		void UF_API makeSubtree( uf::Object& root, int32_t node, uf::Object& parent );
 		// a node as an entity: its description under the instance's lights and its deltas, an anchor's under another node's entity, placed as they or the
 		// root say; its Part is set through setEntity and uf::GraphNodeBehavior sets it up as it starts
 		bool UF_API make( uf::Object& root, int32_t node, uf::Object& entity );
@@ -473,7 +478,7 @@ namespace uf {
 		// publishes the model, sets the hold; false and nothing done when the model was reused but its names have been released
 		bool UF_API place( uf::graph::ImportContext&, uf::Object& root );
 		// main thread, one step: places the staged instance, moves its root components and node entities onto the entity, applies sky, fog, surface sounds,
-		// skeleton and static grid, then starts it: node entities, the player at its spawn if the scene has none, ragdolls, draws and bodies
+		// skeleton and static grid, then starts it: node entities, the player at its spawn if it is the scene's own and the scene has none, ragdolls, draws and bodies
 		// false: nothing staged, or `again`
 		bool UF_API enter( uf::Object& root, uf::graph::Staged& );
 		// takes the instance off its root, as its asset is read again: releases its resources, removes node entities, despawn survivors and root components

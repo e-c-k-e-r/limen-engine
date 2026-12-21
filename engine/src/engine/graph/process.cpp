@@ -245,7 +245,7 @@ static void buildModel( uf::graph::ImportContext& import ) {
 			#endif
 			}
 		} else {
-			for ( const auto& name : import.model->primitives ) {
+			for ( const auto& name : import.model->meshes ) {
 				auto& primitives = resources.primitives[name];
 				for ( auto& primitive : primitives ) {
 					primitive.instance.auxID = -1;
@@ -261,7 +261,7 @@ static void buildModel( uf::graph::ImportContext& import ) {
 		uf::stl::unordered_map<size_t, size_t> lightmapIDs;
 		uint32_t lightmapCount = 0;
 
-		for ( const auto& name : import.model->primitives ) {
+		for ( const auto& name : import.model->meshes ) {
 			auto& primitives = resources.primitives[name];
 			for ( auto& primitive : primitives ) {
 				filenames[primitive.instance.auxID] = uf::string::replace( output, "%i", FMT_FORMAT( "{}", primitive.instance.auxID ) );
@@ -339,7 +339,7 @@ static void buildModel( uf::graph::ImportContext& import ) {
 			}
 		}
 				
-		for ( const auto& name : import.model->primitives ) {
+		for ( const auto& name : import.model->meshes ) {
 			auto& primitives = resources.primitives[name];
 			for ( auto& primitive : primitives ) {
 				if ( lightmapIDs.count( primitive.instance.auxID ) == 0 ) continue;
@@ -409,8 +409,10 @@ static void buildModel( uf::graph::ImportContext& import ) {
 		desc.layers = textureDescriptors[key].layers; // stacked vertically in the image
 		desc.srgb = textureDescriptors[key].srgb;
 		desc.rgbe = textureDescriptors[key].rgbe;
-		desc.filter = importer.filter; // the graph's, unless its delta overrides
-		if ( const auto* delta = uf::graph::imageDeltaOf( import, (int32_t) imageID ); delta && delta->filter != 0xFF ) desc.filter = (uf::renderer::TextureFilter) delta->filter;
+		// its delta's, else the graph's `renderer.filter`, else its source's own, else linear
+		uint8_t filter = importer.filter != 0xFF ? importer.filter : entry.filter != 0xFF ? entry.filter : (uint8_t) uf::renderer::TextureFilter::LINEAR;
+		if ( const auto* delta = uf::graph::imageDeltaOf( import, (int32_t) imageID ); delta && delta->filter != 0xFF ) filter = delta->filter;
+		desc.filter = (uf::renderer::TextureFilter) filter;
 	}
 
 	// patch materials/textures
@@ -517,7 +519,7 @@ void graphdetail::placeModel( uf::graph::ImportContext& import, uf::Component& h
 
 	// remap instance variables
 	UF_DEBUG_TIMER_MULTITRACE("Remapping instance -> material IDs");
-	for ( auto& name : model.primitives ) {
+	for ( auto& name : model.meshes ) {
 		for ( auto& primitive : resources.primitives[name] ) {
 			auto& instance = primitive.instance;
 			
@@ -584,7 +586,7 @@ static void makeInstance( uf::Object& root ) {
 
 	// process nodes
 	UF_DEBUG_TIMER_MULTITRACE("Processing nodes");
-	for ( auto index : model.root.children ) uf::graph::process( root, index, root );
+	for ( auto index : model.root.children ) uf::graph::makeSubtree( root, index, root );
 	UF_DEBUG_TIMER_MULTITRACE_END("Made an instance.");
 }
 // what an instance adds to the scene, released with it: map sky and fog, surface sounds, its skeleton before its entities start, its static grid slices
@@ -657,7 +659,7 @@ namespace {
 		return -1;
 	}
 }
-void uf::graph::process( uf::Object& root, int32_t index, uf::Object& parent ) {
+void uf::graph::makeSubtree( uf::Object& root, int32_t index, uf::Object& parent ) {
 	if ( !uf::graph::modelOf( root ).nodes[index].description ) ::describeRooted( root ); // a model turned into entities without being processed, as in tests
 	const auto& node = uf::graph::modelOf( root ).nodes[index];
 	const auto& name = uf::graph::nameOf( uf::graph::modelOf( root ), index );
@@ -674,7 +676,7 @@ void uf::graph::process( uf::Object& root, int32_t index, uf::Object& parent ) {
 
 	uf::graph::make( root, index, entity );
 
-	for ( auto childIndex : node.children ) uf::graph::process( root, childIndex, entity );
+	for ( auto childIndex : node.children ) uf::graph::makeSubtree( root, childIndex, entity );
 }
 bool uf::graph::make( uf::Object& root, int32_t index, uf::Object& entity ) {
 	if ( index < 0 || index >= (int32_t) uf::graph::modelOf( root ).nodes.size() ) return false;
@@ -854,7 +856,7 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 		graphdetail::addObject( root, node, self );
 
 		pod::Instance::Bounds bounds = {};
-		for ( auto& primitive : resources.primitives.map[model.primitives[node.mesh]] ) {
+		for ( auto& primitive : resources.primitives.map[model.meshes[node.mesh]] ) {
 			bounds.min = uf::vector::min( bounds.min, primitive.instance.bounds.min );
 			bounds.max = uf::vector::max( bounds.max, primitive.instance.bounds.max );
 		}

@@ -217,8 +217,8 @@ namespace {
 		const int32_t index = model.world;
 		if ( index < 0 || index >= (int32_t) model.nodes.size() ) return true;
 		const int32_t mesh = model.nodes[index].mesh;
-		if ( mesh < 0 || mesh >= (int32_t) model.primitives.size() ) return true;
-		auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives.map[model.primitives[mesh]];
+		if ( mesh < 0 || mesh >= (int32_t) model.meshes.size() ) return true;
+		auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives.map[model.meshes[mesh]];
 		return draw >= primitives.size() || primitives[draw].drawCommand.indices > 0 || primitives[draw].lod.levels[0].indices == 0;
 	}
 
@@ -720,7 +720,7 @@ namespace {
 				metadata.drawLevels = levels;
 				uf::graph::setWorldDraws( *root, levels );
 			#if !UF_ENV_DREAMCAST
-				uf::gi::follow( *root, at );
+				uf::gi::follow( *root, uf::transform::flatten( uf::scene::getCurrentScene().getController().getComponent<pod::Transform<>>() ).position ); // the eye in world space, as its grid is
 			#endif
 				if ( !uf::graph::worldDrawsApplied( *root ) ) uf::graph::reload( *root );
 				worldMissing = metadata.settings.world.arrival > 0.0f && missingNear( metadata, *root, at, metadata.settings.world.arrival ) > 0;
@@ -1037,10 +1037,8 @@ namespace {
 						auto& mesh = found->second;
 						for ( auto& attribute : mesh.vertex.attributes ) if ( attribute.buffer < mesh.buffers.size() ) worldVertex += mesh.buffers[attribute.buffer].size();
 						for ( auto& attribute : mesh.index.attributes ) if ( attribute.buffer < mesh.buffers.size() ) worldIndex += mesh.buffers[attribute.buffer].size();
-						if ( i < (int32_t) model.primitives.size() ) {
-							auto drawn = resources.primitives.map.find( model.primitives[i] );
-							if ( drawn != resources.primitives.map.end() ) for ( auto& primitive : drawn->second ) { triangles += primitive.lod.levels[0].indices; resident += primitive.drawCommand.indices; }
-						}
+						auto drawn = resources.primitives.map.find( model.meshes[i] );
+						if ( drawn != resources.primitives.map.end() ) for ( auto& primitive : drawn->second ) { triangles += primitive.lod.levels[0].indices; resident += primitive.drawCommand.indices; }
 					}
 				}
 				auto bvh = resources.bvhs.map.find( model.meshes[i] );
@@ -1062,8 +1060,8 @@ namespace {
 			if ( ring && 0 <= world && world < (int32_t) model.nodes.size() ) local = uf::matrix::multiply( uf::matrix::inverse( uf::graph::placeOf( model, world ) ), at, 1.0f );
 			size_t outDraws = 0, worldDraws = 0;
 			for ( const auto& node : model.nodes ) {
-				if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-				auto drawn = resources.primitives.map.find( model.primitives[node.mesh] );
+				if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
+				auto drawn = resources.primitives.map.find( model.meshes[node.mesh] );
 				if ( drawn == resources.primitives.map.end() ) continue;
 				for ( auto& primitive : drawn->second ) {
 					bool visible = primitive.drawCommand.instances > 0 && primitive.drawCommand.indices > 0;
@@ -1107,12 +1105,12 @@ namespace {
 			out << "texture streaming: enabled=" << streams.enabled << " textures=" << streams.textures << " every=" << streams.every << " s, hash=" << ( streams.hash != 0 ) << "\n";
 			{
 				size_t drawn = 0, whole = 0;
-				for ( int32_t i = 0; i < (int32_t) model.meshes.size() && i < (int32_t) model.primitives.size(); ++i ) {
+				for ( int32_t i = 0; i < (int32_t) model.meshes.size(); ++i ) {
 					if ( i == worldMesh ) continue;
-					auto prims = resources.primitives.map.find( model.primitives[i] );
+					auto prims = resources.primitives.map.find( model.meshes[i] );
 					if ( prims == resources.primitives.map.end() || prims->second.empty() ) continue;
 					size_t each = 0; // drawables using it
-					for ( auto& item : uf::drawable::drawables().items ) each += item.entity && item.entity->getComponent<pod::Drawable>().key == model.primitives[i];
+					for ( auto& item : uf::drawable::drawables().items ) each += item.entity && item.entity->getComponent<pod::Drawable>().key == model.meshes[i];
 					for ( auto& primitive : prims->second ) { drawn += primitive.drawCommand.indices / 3 * each; whole += primitive.lod.levels[0].indices / 3 * each; }
 				}
 				out << "props: triangles " << drawn << " of " << whole << " at level 0\n";

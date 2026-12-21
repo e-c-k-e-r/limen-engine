@@ -281,7 +281,7 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 // a manifest is bytes in a pack and JSON in a folder, read back the same
 TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
 	uf::pack::Manifest manifest;
-	manifest.name = "office"; manifest.kind = "scene"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
+	manifest.name = "office"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
 	manifest.dtex = { "albedo:RGB565" };
 	const uf::stl::string file = "user://tmp/manifest_test.pack";
 	uf::pack::Writer writer;
@@ -289,7 +289,7 @@ TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
 	EXPECT_TRUE( writer.write( file ) );
 	uf::pack::Manifest read;
 	EXPECT_TRUE( uf::pack::manifestOf( file, read ) );
-	EXPECT_TRUE( read.name == "office" && read.kind == "scene" && read.scene == "scene.json" && read.root == "graph.json" );
+	EXPECT_TRUE( read.name == "office" && read.scene == "scene.json" && read.root == "graph.json" );
 	EXPECT_TRUE( read.size.x == 2 && read.size.y == 3 && read.dtex.size() == 1 && read.dtex[0] == "albedo:RGB565" );
 	std::filesystem::remove( uf::vfs::resolveBase( file ).c_str() );
 	const uf::stl::string folder = "user://tmp/manifest_test";
@@ -308,7 +308,7 @@ TEST(Pack_APackUnpacksIntoItsFolderAndPacksBack, {
 	ext::json::decode( scene, uf::stl::string( R"({ "name": "Unpacked", "assets": [ "./thing.lua" ] })" ) );
 	const auto described = uf::description::streamOf( scene, file + "/scene.json" );
 	uf::pack::Manifest manifest;
-	manifest.kind = "scene"; manifest.scene = "scene.json";
+	manifest.scene = "scene.json";
 	uf::pack::Writer writer;
 	writer.add( "scene.json", described, uf::pack::Format::NATIVE );
 	writer.add( "thing.lua", bytesOf( "return 1" ) );

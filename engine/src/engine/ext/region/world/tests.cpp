@@ -96,7 +96,7 @@ namespace {
 			uf::graph::describe( import );
 			instance.model = import.model;
 			for ( int32_t node = 0; node < 2; ++node ) {
-				uf::graph::process( *root, node, *root );
+				uf::graph::makeSubtree( *root, node, *root );
 				if ( auto* entity = uf::graph::entityOf( *root, node ) ) entity->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 			}
 			auto& world = metadata();
@@ -274,7 +274,7 @@ TEST_WHEN(Region_AReloadedInstancesAwayRegionsAreTakenAgainAndTheirRecordsKept, 
 		instance.model = import.model;
 		uf::graph::tokenOf( *root );
 		for ( int32_t node = 0; node < 2; ++node ) {
-			uf::graph::process( *root, node, *root );
+			uf::graph::makeSubtree( *root, node, *root );
 			if ( auto* entity = uf::graph::entityOf( *root, node ) ) entity->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 		}
 	};
@@ -333,4 +333,30 @@ TEST(Region_ANodesFileChildTakenWithItsRegionIsNotRecordedRemoved, {
 	EXPECT_TRUE( child != NULL ); // made again with its node
 	uf::record::unmark( scene, id );
 	uf::vfs::remove( folder + "child.json" ); uf::vfs::remove( folder + "root.json" );
+})
+
+// an entity away with its region hears no hook said to everyone until it is back, kept detached or destroyed alike; a notification (a hook that says
+// nothing) said while it was kept detached reaches it once as it comes back
+TEST(Region_AnEntityAwayHearsNoHookSaidToEveryoneUntilItIsBack, {
+	int heard = 0, told = 0;
+	for ( const bool detach : { true, false } ) {
+		Away bench( detach );
+		auto* crate = bench.crate();
+		if ( !crate ) { EXPECT_TRUE( crate != NULL ); return; }
+		heard = told = 0;
+		crate->addHook( "test:Region.Said", [&]( ext::json::Value& ){ ++heard; } );
+		crate->addHook( "test:Region.Told", [&](){ ++told; } );
+		uf::hooks.call( "test:Region.Said", ext::json::Value() );
+		EXPECT_EQ( heard, 1 );
+		EXPECT_EQ( (int) ext::WorldRegionBehavior::despawn( bench.self, 0 ), 1 );
+		uf::hooks.call( "test:Region.Said", ext::json::Value() );
+		uf::hooks.call( "test:Region.Told" );
+		uf::hooks.call( "test:Region.Told" );
+		EXPECT_EQ( heard, 1 );
+		EXPECT_EQ( told, 0 );
+		EXPECT_EQ( ext::WorldRegionBehavior::spawn( bench.self, 0 ), size_t( 1 ) );
+		EXPECT_EQ( told, detach ? 1 : 0 ); // destroyed: the crate made again bound none
+		uf::hooks.call( "test:Region.Said", ext::json::Value() );
+		EXPECT_EQ( heard, detach ? 2 : 1 );
+	}
 })

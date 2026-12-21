@@ -35,6 +35,14 @@ namespace {
 			default: return uf::renderer::TextureAddress::REPEAT;
 		}
 	}
+	// a sampler filter's as a uf::renderer::TextureFilter, its base filter for a mipmapped one; 0xFF: none said
+	uint8_t filterOf( int32_t filter ) {
+		switch ( filter ) {
+			case 9728: case 9984: case 9986: return (uint8_t) uf::renderer::TextureFilter::NEAREST; // NEAREST, NEAREST_MIPMAP_*
+			case 9729: case 9985: case 9987: return (uint8_t) uf::renderer::TextureFilter::LINEAR; // LINEAR, LINEAR_MIPMAP_*
+			default: return 0xFF;
+		}
+	}
 
 	// a gltf value as json; blender's custom properties come as `extras`
 	ext::json::Value jsonOf( const tinygltf::Value& v ) {
@@ -405,8 +413,13 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 			}
 
 			texture.index = t.source;
-			// its sampler's wrap on its image, one address for u and v; its filters are the graph's `renderer.filter`
-			if ( 0 <= t.sampler && t.sampler < (int) model.samplers.size() && imaged ) resources.images[graphModel.images[t.source]].desc.address = getWrapMode( model.samplers[t.sampler].wrapS );
+			// its sampler's wrap on its image, one address for u and v, and its filter, under the graph's `renderer.filter` where one is said
+			if ( 0 <= t.sampler && t.sampler < (int) model.samplers.size() && imaged ) {
+				const auto& sampler = model.samplers[t.sampler];
+				auto& image = resources.images[graphModel.images[t.source]];
+				image.desc.address = getWrapMode( sampler.wrapS );
+				image.filter = filterOf( sampler.magFilter >= 0 ? sampler.magFilter : sampler.minFilter );
+			}
 		}
 	}
 	// load materials
@@ -496,8 +509,6 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 			if ( importer.print.meshes ) {
 				UF_MSG_DEBUG_IN(Asset, "Mesh: {}", m.name );
 			}
-
-			graphModel.primitives.emplace_back(keyName);
 
 			auto& primitives = resources.primitives[keyName];
 			auto& mesh = resources.meshes[keyName];

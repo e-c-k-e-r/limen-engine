@@ -24,6 +24,16 @@ size_t uf::Object::addHook( const size_t& name, T callback ) {
 	metadata.hooks.bound[name].emplace_back(id);
 	return id;
 }
+template<typename T>
+size_t uf::Object::addHook( const uf::stl::string& name, T callback ) {
+	const uf::Hooks::name_t hashed = this->formatHookName( name );
+	const size_t id = this->addHook( (size_t) hashed, callback );
+	if ( name.ends_with( "%UID%" ) || name.ends_with( "%P-UID%" ) ) return id;
+	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	hooks.global.insert( hashed );
+	if ( hooks.muted ) uf::hooks.mute( hashed, id, true );
+	return id;
+}
 
 template<typename K> inline void uf::Object::queueHook( const K& name, float d ) {
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();

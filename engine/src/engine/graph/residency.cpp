@@ -59,7 +59,7 @@ uf::graph::MeshState uf::graph::meshState( uf::Object& root, int32_t meshID ) {
 
 bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string* why, const pod::World* world ) {
 	const auto& model = uf::graph::modelOf( root );
-	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() || meshID >= (int32_t) model.primitives.size() ) return refuse( why, "no such mesh" );
+	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() ) return refuse( why, "no such mesh" );
 	auto& holder = uf::graph::holderOf( root );
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *resources.mutex );
@@ -98,7 +98,7 @@ bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string*
 	for ( auto& item : drawables.items ) {
 		if ( !item.entity || !item.object ) continue;
 		auto& entity = *item.entity;
-		if ( entity.getComponent<pod::Drawable>().key != model.primitives[meshID] ) continue;
+		if ( entity.getComponent<pod::Drawable>().key != model.meshes[meshID] ) continue;
 		if ( !uf::renderer::isHidden( item.object ) ) return refuse( why, "shown" );
 		if ( entity.getComponent<pod::Drawable>().still ) return refuse( why, "static" ); // the world's, the sky's, an overrides.still
 		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
@@ -126,13 +126,13 @@ bool uf::graph::evictMesh( uf::Object& root, int32_t meshID ) {
 	{
 		auto& drawables = uf::drawable::drawables();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
-		for ( auto& item : drawables.items ) if ( item.entity && item.entity->getComponent<pod::Drawable>().key == model.primitives[meshID] ) item.entity->getComponent<pod::Drawable>().drawn = false;
+		for ( auto& item : drawables.items ) if ( item.entity && item.entity->getComponent<pod::Drawable>().key == model.meshes[meshID] ) item.entity->getComponent<pod::Drawable>().drawn = false;
 	}
 	dataBuffers( mesh, [&]( size_t buffer ) { mesh.buffers[buffer].clear(); mesh.buffers[buffer].shrink_to_fit(); } );
 	mesh.updateDescriptor();
 
 	holder.getComponent<uf::graph::Residency>().meshes[key] = MESH_EVICTED;
-	uf::graph::touch( drawn, model.primitives[meshID] );
+	uf::graph::touch( drawn, model.meshes[meshID] );
 	uf::renderer::states::rebuild = true;
 	return true;
 }
@@ -206,7 +206,7 @@ size_t uf::graph::loadingMeshes( uf::Object& root ) {
 
 void graphdetail::meshArrived( uf::Object& root, int32_t meshID ) {
 	const auto& model = uf::graph::modelOf( root );
-	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() || meshID >= (int32_t) model.primitives.size() ) return;
+	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() ) return;
 	auto& holder = uf::graph::holderOf( root );
 	auto& residency = holder.getComponent<uf::graph::Residency>();
 	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
@@ -218,12 +218,12 @@ void graphdetail::meshArrived( uf::Object& root, int32_t meshID ) {
 		for ( auto& item : drawables.items ) {
 			if ( !item.entity || !item.object ) continue;
 			auto& drawable = item.entity->getComponent<pod::Drawable>();
-			if ( !drawable.wanted || drawable.key != model.primitives[meshID] ) continue;
+			if ( !drawable.wanted || drawable.key != model.meshes[meshID] ) continue;
 			drawable.wanted = false;
 			uf::renderer::setHidden( item.object, false );
 		}
 	}
-	uf::graph::touch( holder.getComponent<uf::graph::Drawn>(), model.primitives[meshID] );
+	uf::graph::touch( holder.getComponent<uf::graph::Drawn>(), model.meshes[meshID] );
 }
 
 namespace {
@@ -237,10 +237,10 @@ namespace {
 		const int32_t index = model.world;
 		if ( index < 0 || index >= (int32_t) model.nodes.size() ) return world;
 		const auto& node = model.nodes[index];
-		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() || node.mesh >= (int32_t) model.primitives.size() ) return world;
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) return world;
 		auto stream = model.streams.meshes.find( model.meshes[node.mesh] );
 		if ( stream == model.streams.meshes.end() || stream->second.buffers.empty() ) return world;
-		auto primitives = resources.primitives.map.find( model.primitives[node.mesh] );
+		auto primitives = resources.primitives.map.find( model.meshes[node.mesh] );
 		if ( primitives == resources.primitives.map.end() || primitives->second.empty() ) return world;
 		world.node = &node;
 		world.primitives = &primitives->second;

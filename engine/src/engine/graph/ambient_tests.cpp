@@ -34,7 +34,7 @@ TEST(Ambient_WhatIsNotSixColoursIsNoAmbient, {
 	EXPECT_TRUE( ::drawnAs( ext::json::Value() ).ambient.empty() );
 	ext::json::Value few;
 	for ( size_t i = 0; i < 5; ++i ) for ( size_t j = 0; j < 3; ++j ) few["ambient"][i][j] = 1.0f;
-	EXPECT_EQ( ::drawnAs( few ).ambient.size(), (size_t) 5 ); // uf::graph::process gives it no ambient
+	EXPECT_EQ( ::drawnAs( few ).ambient.size(), (size_t) 5 ); // its object is given none: graphdetail::addObject takes six
 })
 
 namespace {

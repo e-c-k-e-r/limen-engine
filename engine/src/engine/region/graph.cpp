@@ -61,8 +61,8 @@ namespace {
 		const auto boxOf = [&]( const pod::Node& node ) {
 			uf::region::Bounds box;
 			const auto placed = uf::graph::placeOf( model, (int32_t) ( &node - model.nodes.data() ) );
-			if ( 0 <= node.mesh && node.mesh < (int32_t) model.primitives.size() ) {
-				auto found = primitives.map.find( model.primitives[node.mesh] );
+			if ( 0 <= node.mesh && node.mesh < (int32_t) model.meshes.size() ) {
+				auto found = primitives.map.find( model.meshes[node.mesh] );
 				if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 					const auto& bounds = primitive.instance.bounds;
 					if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
@@ -98,8 +98,8 @@ namespace {
 			return id;
 		};
 		// the cells the world's draws overlap
-		if ( 0 <= world && world < (int32_t) model.nodes.size() && 0 <= model.nodes[world].mesh && model.nodes[world].mesh < (int32_t) model.primitives.size() ) {
-			auto found = primitives.map.find( model.primitives[model.nodes[world].mesh] );
+		if ( 0 <= world && world < (int32_t) model.nodes.size() && 0 <= model.nodes[world].mesh && model.nodes[world].mesh < (int32_t) model.meshes.size() ) {
+			auto found = primitives.map.find( model.meshes[model.nodes[world].mesh] );
 			const auto placed = uf::graph::placeOf( model, world );
 			if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 				const auto& bounds = primitive.instance.bounds;

@@ -51,6 +51,7 @@ namespace uf {
 				std::optional<Dtex> dtex;
 				bool cube = false, lightmap = false;
 				uf::renderer::TextureAddress address = uf::renderer::TextureAddress::REPEAT; // its TextureDesc's, a glTF sampler's wrap
+				uint8_t filter = 0xFF; // its source's own filter, a glTF sampler's: pod::ImageTexture::filter
 				static const uf::property::Table& properties();
 			};
 			// a mesh as uf::Mesh lays it out: input attributes and buffers

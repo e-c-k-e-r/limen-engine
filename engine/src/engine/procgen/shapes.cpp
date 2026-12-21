@@ -218,7 +218,12 @@ void uf::procgen::loadShapes( uf::graph::ImportContext& import, const uf::stl::s
 		}
 		cells = std::max<uint32_t>( 1, (uint32_t) dense.size() );
 	}
-	if ( lightmapped ) ::pack( parts, file["lightmap"]["size"].as<uint32_t>( 512 ), file["lightmap"]["density"].as<float>( 8.0f ), cells );
+	if ( lightmapped ) {
+		// pages of the graph's `baking.resolution`, else the file's `lightmap.size`: the page its baker bakes
+		const uint32_t page = import.importer.page.x ? import.importer.page.x : file["lightmap"]["size"].as<uint32_t>( 512 );
+		::pack( parts, page, file["lightmap"]["density"].as<float>( 8.0f ), cells );
+		model.lightmaps.page = { page, page };
+	}
 
 	// a mesh per node with a shape, a primitive per cell it has faces in
 	for ( auto& part : parts ) {
@@ -273,7 +278,6 @@ void uf::procgen::loadShapes( uf::graph::ImportContext& import, const uf::stl::s
 			uf::mesh::tangents( meshlet.vertices, meshlet.indices );
 		}
 		model.meshes.emplace_back( name );
-		model.primitives.emplace_back( name );
 		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}

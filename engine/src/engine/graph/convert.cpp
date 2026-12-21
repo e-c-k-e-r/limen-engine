@@ -51,7 +51,7 @@ namespace {
 
 			{
 				node.mesh = meshID;
-				auto& primitives = resources.primitives[model.primitives.emplace_back(keyName)];
+				auto& primitives = resources.primitives[keyName];
 				auto& mesh = (resources.meshes[model.meshes.emplace_back(keyName)] = object.getComponent<uf::Mesh>());
 				graphdetail::widenIndices( mesh );
 				if ( mesh.indirect.count == 0 ) mesh.generateIndirect();
@@ -215,7 +215,7 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted 
 		}
 	}
 
-	for ( const auto& name : model.primitives ) {
+	for ( const auto& name : model.meshes ) {
 		auto& primitives = resources.primitives[name];
 		for ( auto& primitive : primitives ) {
 			auto& instance = primitive.instance;

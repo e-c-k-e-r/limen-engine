@@ -315,7 +315,6 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 			meshlets.emplace_back( std::move( mlet ) );
 		}
 		model.meshes.emplace_back( name );
-		model.primitives.emplace_back( name );
 		auto& mesh = resources.meshes[name];
 		auto& primitives = resources.primitives[name];
 		mesh.compile( meshlets, primitives );

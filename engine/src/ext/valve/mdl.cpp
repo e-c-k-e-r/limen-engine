@@ -556,7 +556,6 @@ namespace impl {
 
 	auto meshName = prefix + ext::valve::mdlVariant( filename, body, skin );
 	model.meshes.emplace_back(meshName);
-	model.primitives.emplace_back(meshName);
 
 	auto& mesh = resources.meshes[meshName];
 	auto& primitives = resources.primitives[meshName];

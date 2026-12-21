@@ -39,8 +39,9 @@ namespace {
 	}
 
 	// an entity detached from the scene: its object, slices, bodies, volumes, animator listing and names released, nothing freed; messages to it
-	// queue; its spatial sounds pause until its emitter is near enough
+	// queue, hooks said to everyone are not heard; its spatial sounds pause until its emitter is near enough
 	void leave( uf::Object& entity ) {
+		entity.mute();
 		uf::Object* root = NULL;
 		if ( const auto* node = uf::graph::nodeOf( entity, &root ); node && root ) if ( auto* instance = uf::graph::instanceOf( *root ) ) graphdetail::releaseNode( *instance, *node, false );
 		if ( uf::graph::instanceOf( std::as_const( entity ) ) ) uf::animator::unlist( entity );
@@ -89,6 +90,7 @@ namespace {
 		uf::ObjectBehavior::media( entity );
 		if ( uf::animator::of( entity ) ) { uf::animator::list( entity ); animated.emplace_back( &entity ); }
 		uf::io::attach( entity );
+		entity.mute( false ); // a notification it missed, a renderer made again, it hears now
 		entity.wake();
 	}
 
@@ -245,7 +247,7 @@ size_t uf::graph::spawn( uf::Object& root, int32_t index ) {
 	auto& drawn = holder.getComponent<uf::graph::Drawn>();
 	uf::stl::vector<int32_t> nodes;
 	subtree( *out->model, index, nodes );
-	// each node's entity, top first: a detached one goes back under its parent's with its descendants, a missing one is processed again;
+	// each node's entity, top first: a detached one goes back under its parent's with its descendants, a missing one is made again;
 	// one whose parent is missing stays out, a detached one deleted
 	uf::stl::vector<uf::Object*> created, animated;
 	uf::stl::unordered_set<const uf::Entity*> back;
@@ -257,8 +259,8 @@ size_t uf::graph::spawn( uf::Object& root, int32_t index ) {
 		if ( entity && ( entity == &root || entity->hasParent() ) ) continue; // already in the scene with its ancestor
 		if ( !parent ) { if ( entity ) entity->queueDeletion(); continue; }
 		if ( entity ) { ::attach( *entity, *parent, back, animated ); continue; }
-		std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
-		uf::graph::process( root, each, *parent );
+		// not under the registry lock: making entities reads none of it, and a node's file children start here
+		uf::graph::makeSubtree( root, each, *parent );
 		if ( auto* top = uf::graph::entityOf( root, each ) ) created.emplace_back( top );
 	}
 	for ( auto* top : created ) top->process( []( uf::Entity* entity ) { if ( !entity->isValid() ) entity->initialize(); } );
@@ -275,8 +277,8 @@ size_t uf::graph::spawn( uf::Object& root, int32_t index ) {
 		if ( !entity ) continue;
 		++count;
 		if ( back.count( entity ) ) continue; // drawn as it was put back
-		if ( 0 <= n.mesh && n.mesh < (int32_t) model.primitives.size() ) {
-			uf::graph::touch( drawn, model.primitives[n.mesh] );
+		if ( 0 <= n.mesh && n.mesh < (int32_t) model.meshes.size() ) {
+			uf::graph::touch( drawn, model.meshes[n.mesh] );
 			uf::graph::reload( root, n );
 		}
 	}

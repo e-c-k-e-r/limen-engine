@@ -154,8 +154,8 @@ namespace {
 		bool any = false;
 		const auto& model = uf::graph::modelOf( *host );
 		for ( const auto& node : model.nodes ) {
-			if ( uf::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) ) != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-			auto it = primitives.map.find( model.primitives[node.mesh] );
+			if ( uf::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) ) != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
+			auto it = primitives.map.find( model.meshes[node.mesh] );
 			if ( it == primitives.map.end() ) continue;
 			for ( auto& primitive : it->second ) {
 				if ( !any ) { lo = primitive.instance.bounds.min; hi = primitive.instance.bounds.max; any = true; }

@@ -1088,8 +1088,8 @@ namespace impl {
 			bool known = false;
 			const auto origin = index < context.nodeEntities.size() ? context.nodeEntities[index].text( "origin" ) : uf::stl::string();
 			if ( !origin.empty() ) { at = impl::triple( origin ); known = true; }
-			else if ( 0 <= node.mesh && node.mesh < (int32_t) model.primitives.size() ) {
-				auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( import ).primitives[model.primitives[node.mesh]];
+			else if ( 0 <= node.mesh && node.mesh < (int32_t) model.meshes.size() ) {
+				auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( import ).primitives[model.meshes[node.mesh]];
 				if ( !primitives.empty() ) {
 					pod::Vector3f lo = primitives[0].instance.bounds.min, hi = primitives[0].instance.bounds.max;
 					for ( auto& primitive : primitives ) { lo = uf::vector::min( lo, primitive.instance.bounds.min ); hi = uf::vector::max( hi, primitive.instance.bounds.max ); }
@@ -1623,7 +1623,6 @@ namespace impl {
 		auto& model = uf::graph::ownModel( import );
 		auto meshName = FMT_FORMAT("model_{}_skybox", m);
 		model.meshes.emplace_back(meshName);
-		model.primitives.emplace_back(meshName);
 
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
@@ -1643,7 +1642,6 @@ namespace impl {
 		auto& model = uf::graph::ownModel( import );
 		const uf::stl::string meshName = "model_0_added";
 		model.meshes.emplace_back( meshName );
-		model.primitives.emplace_back( meshName );
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
 		impl::compileBrushModel( import, resources, context, "lightmap.model_0_added", faceLightmaps, addedMeshlets, mesh, primitives );
@@ -1658,7 +1656,6 @@ namespace impl {
 		auto& model = uf::graph::ownModel( import );
 		auto meshName = FMT_FORMAT("model_{}_water", m);
 		model.meshes.emplace_back(meshName);
-		model.primitives.emplace_back(meshName);
 
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
@@ -1767,7 +1764,6 @@ namespace impl {
 				context.modelToMesh[m] = model.meshes.size();
 
 				model.meshes.emplace_back(meshName);
-				model.primitives.emplace_back(meshName);
 
 				auto& mesh = resources.meshes[meshName];
 				auto& primitives = resources.primitives[meshName];
@@ -2044,7 +2040,6 @@ namespace impl {
 		UF_MSG_INFO( "Decals: {} of {} infodecals, {} of {} overlays laid on the world", decals, context.decals.size(), overlays, context.overlays.size() );
 		const uf::stl::string meshName = "model_0_decals";
 		model.meshes.emplace_back( meshName );
-		model.primitives.emplace_back( meshName );
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
 		impl::compileBrushModel( import, resources, context, "lightmap.model_0_decals", faceLightmaps, meshlets, mesh, primitives );
@@ -2188,7 +2183,6 @@ namespace impl {
 						entity.keys["origin"] = FMT_FORMAT("{} {} {}", origin.x, origin.y, origin.z);
 						entity.keys["angles"] = FMT_FORMAT("{} {} {}", angles.x, angles.y, angles.z);
 						if ( const int32_t skin = *(const int32_t*)(propData + 32); skin != 0 ) entity.keys["skin"] = FMT_FORMAT( "{}", skin ); // m_Skin, in every version since 4
-						impl::attachAmbient( context, builder, origin );
 						entity.skyboxed = impl::inSkyArea( context, origin );
 
 						model.root.children.emplace_back( nodeID );

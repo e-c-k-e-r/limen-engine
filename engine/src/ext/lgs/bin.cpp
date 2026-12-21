@@ -136,7 +136,6 @@ namespace impl {
 		auto& model = uf::graph::ownModel( import );
 		uf::stl::string meshName = filename;
 		model.meshes.emplace_back(meshName);
-		model.primitives.emplace_back(meshName);
 
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];

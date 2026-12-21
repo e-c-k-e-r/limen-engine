@@ -96,7 +96,6 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 		};
 		if ( entity.hasComponent<uf::graph::Importer>() ) diff( uf::graph::importerTable(), entity.getComponent<uf::graph::Importer>() );
 		if ( entity.hasComponent<uf::graph::DrawDefaults>() ) diff( uf::graph::DrawDefaults::properties(), entity.getComponent<uf::graph::DrawDefaults>() );
-		if ( entity.hasComponent<uf::graph::LightDefaults>() ) diff( uf::graph::LightDefaults::properties(), entity.getComponent<uf::graph::LightDefaults>() );
 		if ( entity.hasComponent<ext::BakingBehavior::Metadata>() ) diff( ext::BakingBehavior::Metadata::ofGraph(), entity.getComponent<ext::BakingBehavior::Metadata>() );
 		if ( const auto* animator = uf::animator::of( entity ) ) diff( uf::Animator::Rigging::properties(), animator->rigging );
 		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
@@ -190,7 +189,7 @@ const uf::property::Table& uf::graph::Importer::properties() {
 		UF_PROPERTY( flipTextures, "renderer.flip textures", "flip images on import" ),
 		UF_PROPERTY( atlas, "renderer.atlas", "atlas images on import" ),
 		UF_PROPERTY( alphaMode, "renderer.alpha mode", "blending override (opaque, blend, mask)" ),
-		UF_PROPERTY( filter, "renderer.filter", "default image filter" ).named( { { "linear", (int64_t) Filter::LINEAR }, { "nearest", (int64_t) Filter::NEAREST } } ),
+		UF_PROPERTY( filter, "renderer.filter", "image filter over each image's own; none = its own, else linear" ).named( { { "linear", (int64_t) Filter::LINEAR }, { "nearest", (int64_t) Filter::NEAREST }, { "none", 0xFF } } ),
 		UF_PROPERTY( strips, "renderer.strips", "read saved meshes as strips where drawn so" ),
 		UF_PROPERTY( minified, "renderer.minified", "read saved meshes minified where drawn so" ),
 		UF_PROPERTY( minifyNormals, "minify.normals", "minified meshes keep normals" ),

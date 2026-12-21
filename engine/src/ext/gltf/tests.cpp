@@ -176,6 +176,36 @@ TEST(Gltf_AnUnnamedOrRepeatedPartIsNamedByItsPlaceAndANodesMatrixPlacesIt, {
 	EXPECT_NEAR( x.x, 0.0f, 1.0e-5f ); EXPECT_NEAR( x.z, -1.0f, 1.0e-5f );
 })
 
+// a sampler's filter is its image's unless the graph's `renderer.filter` says one, and an image's own delta says over both; none said: linear
+TEST(Gltf_ASamplersFilterIsItsImagesUnlessTheGraphOrTheImagesDeltaSaysOne, {
+	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_filter_test_{}.gltf", (int) ( (size_t) &path & 0xFFFFFF ) );
+	const uf::stl::string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+	std::ofstream( path.c_str() ) << uf::stl::string( R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[]}],"images":[{"name":"near","uri":")" ) + png
+		+ R"("},{"name":"plain","uri":")" + png + R"("}],"samplers":[{"magFilter":9728,"minFilter":9728}],"textures":[{"source":0,"sampler":0},{"source":1}]})";
+	const auto filterOf = [&]( const char* graph, const char* image ) -> int {
+		uf::graph::ImportContext import;
+		ext::json::Value keys;
+		ext::json::decode( keys["graph"], uf::stl::string( graph ) );
+		keys["graph"]["exporter"]["enabled"] = false;
+		keys["graph"]["storage"]["own"] = true;
+		keys["graph"]["stream"]["enabled"] = false;
+		import.layers = { uf::description::fromKeys( keys ) };
+		ext::gltf::load( import, path );
+		uf::Object root;
+		uf::graph::instantiate( import, root );
+		const auto& images = uf::graph::ofHolder<uf::graph::Resources>( import ).images.map;
+		const auto found = images.find( image );
+		return found == images.end() ? -1 : (int) found->second.desc.filter;
+	};
+	const int nearest = (int) uf::renderer::TextureFilter::NEAREST, linear = (int) uf::renderer::TextureFilter::LINEAR;
+	EXPECT_EQ( filterOf( "{}", "near" ), nearest );
+	EXPECT_EQ( filterOf( "{}", "plain" ), linear );
+	EXPECT_EQ( filterOf( R"({ "renderer": { "filter": "linear" } })", "near" ), linear );
+	EXPECT_EQ( filterOf( R"({ "renderer": { "filter": "nearest" } })", "plain" ), nearest );
+	EXPECT_EQ( filterOf( R"({ "renderer": { "filter": "linear" }, "images": { "0": { "filter": "nearest" } } })", "near" ), nearest );
+	std::remove( path.c_str() );
+})
+
 // node extras are its description, material extras a delta; the description's deltas by id override them
 TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderTheDescriptionsById, {
 	uf::graph::ImportContext import;
@@ -211,7 +241,7 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderTheDescripti
 		EXPECT_NEAR( material.colorEmissive.y, 13.0f, 1.0e-5f );
 		uf::Object parent; // the instance root
 		::instance( import, parent );
-		uf::graph::process( parent, 0, parent );
+		uf::graph::makeSubtree( parent, 0, parent );
 		EXPECT_TRUE( uf::graph::entityOf( parent, 0 ) != NULL );
 		if ( auto* found = uf::graph::entityOf( parent, 0 ) ) {
 			auto& entity = *found;
@@ -256,7 +286,7 @@ TEST(Gltf_ASkinsJointsOutsideItsSceneAreJointsOfItsAnimatorAndNotEntities, {
 	EXPECT_NEAR( knee->rest.position.y, 0.5f, 1.0e-6f );
 	EXPECT_NEAR( uf::matrix::multiply<float>( uf::animator::world( animator, 2 ), pod::Vector3f{ 0, 0, 0 }, 1.0f ).y, 1.5f, 1.0e-5f );
 	// the scene's node is an entity, the joints are not
-	for ( auto index : model.root.children ) uf::graph::process( root, index, root );
+	for ( auto index : model.root.children ) uf::graph::makeSubtree( root, index, root );
 	EXPECT_TRUE( uf::graph::entityOf( root, 0 ) != NULL );
 	EXPECT_TRUE( uf::graph::entityOf( root, 1 ) == NULL && uf::graph::entityOf( root, 2 ) == NULL && uf::graph::entityOf( root, 3 ) == NULL );
 	for ( auto* child : uf::Entity::container_t( root.getChildren() ) ) { root.removeChild( *child ); delete (uf::Object*) child; }

@@ -107,6 +107,7 @@ const uf::property::Table& uf::graph::Manifest::Image::properties() {
 		UF_PROPERTY( cube, "cube", "a cube map" ),
 		UF_PROPERTY( lightmap, "lightmap", "its own lightmap" ),
 		UF_PROPERTY( address, "address", "wrap" ).named( { { "repeat", (int64_t) uf::renderer::TextureAddress::REPEAT }, { "mirrored", (int64_t) uf::renderer::TextureAddress::MIRRORED_REPEAT }, { "clamp", (int64_t) uf::renderer::TextureAddress::CLAMP_TO_EDGE } } ),
+		UF_PROPERTY( filter, "filter", "its own filter; none = the graph's, else linear" ).named( { { "linear", (int64_t) uf::renderer::TextureFilter::LINEAR }, { "nearest", (int64_t) uf::renderer::TextureFilter::NEAREST }, { "none", 0xFF } } ),
 	} );
 	return table;
 }
@@ -448,7 +449,6 @@ bool uf::graph::readManifest( const uf::stl::string& filename, Manifest& manifes
 		if ( refused ) *refused = true;
 		return false;
 	}
-	if ( has( json, "made" ) ) UF_MSG_WARNING( "{}: an export of an older form (what its importer made beside its parts apart from its description): its regions, ways and sounds are not read, export it again", filename );
 	return manifest.fromJson( json, folder );
 }
 

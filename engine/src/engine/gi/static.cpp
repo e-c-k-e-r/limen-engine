@@ -122,6 +122,8 @@ size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) 
 		const auto file = uf::graph::fileOf( root );
 		cacheName = !cache.name.empty() ? file + "#" + cache.name : file;
 	}
+	// voxelized where it is: the shaders sample the grid at world positions
+	const pod::Matrix4f placed = root.hasComponent<pod::Transform<>>() ? uf::transform::model( root.getComponent<pod::Transform<>>(), true ) : uf::matrix::identity();
 	size_t rebuilt = 0;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
@@ -132,12 +134,12 @@ size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) 
 		if ( world.name.empty() || cacheName < world.name ) world.name = cacheName;
 
 		auto meshIt = resources.meshes.map.find( graphModel.meshes[node.mesh] );
-		auto primitivesIt = resources.primitives.map.find( graphModel.primitives[node.mesh] );
+		auto primitivesIt = resources.primitives.map.find( graphModel.meshes[node.mesh] );
 		if ( meshIt == resources.meshes.map.end() ) continue;
 		auto& mesh = meshIt->second;
 		mesh.updateDescriptor();
 		const uf::stl::vector<pod::Primitive>* primitives = primitivesIt == resources.primitives.map.end() ? NULL : &primitivesIt->second;
-		const pod::Matrix4f model = uf::graph::placeOf( graphModel, (int32_t) index );
+		const pod::Matrix4f model = placed * uf::graph::placeOf( graphModel, (int32_t) index );
 
 		// the draws that are loaded, by the slice they are of
 		uf::stl::unordered_map<uint32_t, uf::stl::vector<uint32_t>> draws;
@@ -154,6 +156,7 @@ size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) 
 			const uf::stl::string key = FMT_FORMAT( "{}{}", prefix, slice );
 			uint64_t signature = uf::algo::fnv_constants<uint64_t>::basis;
 			for ( uint32_t id : ids ) for ( uint32_t word : { id, (uint32_t) mesh.buffer_views[id].index.count, (uint32_t) mesh.buffer_views[id].index.first } ) signature = uf::algo::fnv1a<uint64_t>( word, signature );
+			for ( size_t i = 0; i < 16; ++i ) { uint32_t word; std::memcpy( &word, &model[i], sizeof(word) ); signature = uf::algo::fnv1a<uint64_t>( word, signature ); } // its root moved: made again where it is
 			if ( clip.on ) for ( uint32_t word : { (uint32_t) world.center.x, (uint32_t) world.center.y, (uint32_t) world.center.z } ) signature = uf::algo::fnv1a<uint64_t>( word, signature ); // another place of the eye is another box
 			auto it = world.slices.find( key );
 			if ( it != world.slices.end() && it->second.signature == signature ) continue;
@@ -224,9 +227,7 @@ void uf::gi::followEye( uf::Scene& scene ) {
 		if ( model.nodes.empty() || instance->hold.released ) continue;
 		// asked each time: a node's `gi.static` may change
 		if ( std::none_of( model.nodes.begin(), model.nodes.end(), [&]( const pod::Node& node ) { return 0 <= node.mesh && uf::graph::isStaticWorld( *entity, node ); } ) ) continue;
-		pod::Vector3f at = eye;
-		if ( entity->hasComponent<pod::Transform<>>() ) at = at - uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
-		uf::gi::follow( *entity, at );
+		uf::gi::follow( *entity, eye ); // its grid is in world space
 	}
 }
 

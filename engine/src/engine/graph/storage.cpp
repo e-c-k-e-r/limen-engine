@@ -61,8 +61,8 @@ pod::AABB uf::graph::bounds( uf::Object& root, const pod::Matrix4f& into ) {
 	for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 		const auto& node = model.nodes[index];
 		auto* entity = uf::graph::entityOf( root, (int32_t) index );
-		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity || uf::graph::despawned( root, (int32_t) index ) ) continue; // in the scene only
-		auto found = resources.primitives.map.find( model.primitives[node.mesh] );
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() || !entity || uf::graph::despawned( root, (int32_t) index ) ) continue; // in the scene only
+		auto found = resources.primitives.map.find( model.meshes[node.mesh] );
 		if ( found == resources.primitives.map.end() ) continue;
 		const auto place = uf::matrix::multiply( into, uf::transform::model( entity->getComponent<pod::Transform<>>(), true ) );
 		for ( const auto& primitive : found->second ) {

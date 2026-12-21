@@ -84,7 +84,7 @@ uint32_t uf::record::sectionOf( TYPE_HASH_T type ) { return (uint32_t) ( (uint64
 namespace {
 	// a root's instance tables, recorded whatever runs on it
 	const uf::stl::vector<const uf::property::Table*>& rootTables() {
-		static const uf::stl::vector<const uf::property::Table*> tables{ &uf::Animator::Rigging::properties(), &uf::graph::DrawDefaults::properties(), &uf::graph::LightDefaults::properties() };
+		static const uf::stl::vector<const uf::property::Table*> tables{ &uf::Animator::Rigging::properties(), &uf::graph::DrawDefaults::properties() };
 		return tables;
 	}
 	// properties that differ from its description's layers over each table's defaults, as uf::description::Values; derived ones skipped

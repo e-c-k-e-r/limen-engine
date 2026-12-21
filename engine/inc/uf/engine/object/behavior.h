@@ -8,6 +8,7 @@
 #include <uf/utils/memory/string.h>
 #include <uf/utils/memory/vector.h>
 #include <uf/utils/memory/unordered_map.h>
+#include <uf/utils/memory/unordered_set.h>
 #include <uf/utils/hook/hook.h>
 #include <uf/engine/property/property.h>
 
@@ -81,6 +82,9 @@ namespace uf {
 			};
 			struct {
 				uf::stl::unordered_map<uf::Hooks::name_t, uf::stl::vector<size_t>> bound;
+				// of those, the names said to everyone (without its uid): muted while it is out of the scene, uf::Object::mute
+				uf::stl::unordered_set<uf::Hooks::name_t> global;
+				bool muted = false;
 				uf::stl::vector<Queued> queue;
 			} hooks;
 			struct {

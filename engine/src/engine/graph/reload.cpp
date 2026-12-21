@@ -57,7 +57,7 @@ void graphdetail::drawNode( uf::Object& root, const pod::Node& node, uf::Object&
 	// drawn already: its buffers updated, rebound at new addresses
 	if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, uf::graph::ofHolder<uf::graph::Resources>( root ).meshes.map[model.meshes[node.mesh]] );
 	else graphdetail::drawMesh( root, entity );
-	uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( root ), model.primitives[node.mesh] );
+	uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( root ), model.meshes[node.mesh] );
 }
 void uf::graph::reload( uf::Object& root, const pod::Node& node ) {
 	const auto& model = uf::graph::modelOf( root );
@@ -200,7 +200,7 @@ void uf::graph::reload( uf::Object& root ) {
 		auto meshName = model.meshes[node.mesh];
 		auto& mesh = resources.meshes.map[meshName];
 		const auto& meshStream = streamOf( model.streams.meshes, meshName );
-		auto& primitives = resources.primitives.map[model.primitives[node.mesh]];
+		auto& primitives = resources.primitives.map[meshName];
 
 		const bool streamed = index == model.world && !meshStream.buffers.empty() && !primitives.empty() && streams.draws.size() == primitives.size();
 
@@ -263,8 +263,8 @@ void uf::graph::reload( uf::Object& root ) {
 
 	if ( streams.textures ) for ( size_t place = 0; place < model.nodes.size(); ++place ) {
 		const auto& node = model.nodes[place];
-		if ( ( instance.entityOf( (int32_t) place ) && !uf::graph::despawned( root, (int32_t) place ) ) || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-		auto found = resources.primitives.map.find( model.primitives[node.mesh] );
+		if ( ( instance.entityOf( (int32_t) place ) && !uf::graph::despawned( root, (int32_t) place ) ) || node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
+		auto found = resources.primitives.map.find( model.meshes[node.mesh] );
 		if ( found == resources.primitives.map.end() ) continue;
 		for ( auto& primitive : found->second ) registerDraw( primitive, false, (int32_t) place );
 	}
@@ -353,7 +353,7 @@ void uf::graph::reload( uf::Object& root ) {
 		auto& mesh = resources.meshes.map[key];
 		const auto& meshStream = streamOf( model.streams.meshes, key );
 		const auto& bvhStream = streamOf( model.streams.bvhs, key );
-		auto& primitives = resources.primitives.map[model.primitives[meshID]];
+		auto& primitives = resources.primitives.map[key];
 
 		auto ctx = std::make_shared<LoadMeshContext>();
 
@@ -365,7 +365,7 @@ void uf::graph::reload( uf::Object& root ) {
 			auto* root = drawer();
 			const auto meshKey = instance->model->meshes[ctx->meshID]; // a copy: ownModel below may replace a shared model
 			auto& mesh = resources.meshes.map[meshKey];
-			auto& primitives = resources.primitives.map[instance->model->primitives[ctx->meshID]];
+			auto& primitives = resources.primitives.map[meshKey];
 			auto& bvh = resources.bvhs[meshKey];
 
 			for ( auto& [b, buf] : ctx->completedBuffers ) {

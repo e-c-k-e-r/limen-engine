@@ -1,6 +1,6 @@
 {
 	"import": "/model.json",
-	// the game's navigation mesh of the map, if it ships one (the importer says which: `graph.metadata.nav.file`)
+	// the game's navigation mesh of the map, if it ships one (the importer puts it on the map: `nav.mesh`, or `nav.file` where it cannot read it)
 	"behaviors": [ "NavBehavior" ],
 	"metadata": {
 		"graph": {

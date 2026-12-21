@@ -55,13 +55,25 @@ void uf::Object::queueDeletion() {
 	uf::physics::queueDestroy( *this );
 	// dispatch deletion hooks
 	this->callHook("entity:Destroy.%UID%");
+	this->mute(); // out of the game: it hears nothing said to everyone while it waits to be freed
 }
 
 void uf::Object::unhook() {
 	if ( !this->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
-	auto& bound = this->getComponent<uf::ObjectBehavior::Metadata>().hooks.bound;
-	for ( auto& [ name, ids ] : bound ) for ( auto id : ids ) uf::hooks.removeHook( name, id );
-	bound.clear();
+	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	for ( auto& [ name, ids ] : hooks.bound ) for ( auto id : ids ) uf::hooks.removeHook( name, id );
+	hooks.bound.clear();
+	hooks.global.clear();
+}
+void uf::Object::mute( bool muted ) {
+	if ( !this->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
+	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	if ( hooks.muted == muted ) return;
+	hooks.muted = muted;
+	// listed first: a notification said again as it is heard may bind hooks
+	uf::stl::vector<std::pair<uf::Hooks::name_t, size_t>> each;
+	for ( const auto& name : hooks.global ) if ( const auto found = hooks.bound.find( name ); found != hooks.bound.end() ) for ( auto id : found->second ) each.emplace_back( name, id );
+	for ( const auto& [ name, id ] : each ) uf::hooks.mute( name, id, muted );
 }
 
 bool uf::Object::load( const uf::stl::string& f, bool inheritRoot ) {

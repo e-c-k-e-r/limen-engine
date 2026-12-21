@@ -47,10 +47,10 @@ namespace {
 
 	// the first draw's material of a graph's mesh, -1 for none
 	int32_t materialOfMesh( uf::Object& root, int32_t mesh ) {
-		const auto& primitives = uf::graph::modelOf( root ).primitives;
-		if ( mesh < 0 || (size_t) mesh >= primitives.size() ) return -1;
+		const auto& meshes = uf::graph::modelOf( root ).meshes;
+		if ( mesh < 0 || (size_t) mesh >= meshes.size() ) return -1;
 		const auto& held = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives.map;
-		auto found = held.find( primitives[mesh] );
+		auto found = held.find( meshes[mesh] );
 		if ( found == held.end() || found->second.empty() ) return -1;
 		return (int32_t) found->second.front().instance.materialID;
 	}
@@ -66,7 +66,7 @@ namespace {
 			if ( !node && at != body.object ) return held;
 			held.root = at;
 			held.material = node ? ::materialOfMesh( *at, node->mesh ) : -1;
-			for ( size_t m = 0; held.material < 0 && m < model.primitives.size(); ++m ) held.material = ::materialOfMesh( *at, (int32_t) m );
+			for ( size_t m = 0; held.material < 0 && m < model.meshes.size(); ++m ) held.material = ::materialOfMesh( *at, (int32_t) m );
 			return held;
 		}
 		return held;

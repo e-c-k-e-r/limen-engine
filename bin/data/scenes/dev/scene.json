@@ -3,7 +3,7 @@
 		"/scene.json",
 		"./dev.json"
 	],
-	// the stations come after the world, which spawns the player (a graph that finds no player spawns its own)
+	// the stations come after the world, which spawns the player (the scene's own graph does, the stations' never)
 	"assets": [
 		{ "filename": "./light.json", "delay": 2 },
 		{ "filename": "./spot.json", "delay": 2 },

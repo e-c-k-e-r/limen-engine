@@ -39,6 +39,19 @@ void uf::Hooks::removeHook( const uf::Hooks::name_t& name, size_t uid ) {
 	if ( copy->empty() ) this->m_container.erase( found );
 	else list = std::move( copy );
 }
+void uf::Hooks::mute( const uf::Hooks::name_t& name, size_t uid, bool muted ) {
+	std::shared_ptr<Entry> entry; {
+		std::shared_lock lock( this->m_mutex );
+		auto found = this->m_container.find( name );
+		if ( found == this->m_container.end() ) return;
+		for ( auto& each : *found->second ) if ( each->hook.uid == uid ) { entry = each; break; }
+	}
+	if ( !entry ) return;
+	entry->muted.store( muted, std::memory_order_release );
+	if ( muted || !entry->missed.exchange( false, std::memory_order_acq_rel ) || entry->removed.load( std::memory_order_acquire ) ) return;
+	pod::Hook::userdata_t none;
+	entry->hook.callback( none );
+}
 void uf::Hooks::removeHooks() {
 	std::unique_lock lock( this->m_mutex );
 	for ( auto& [ name, list ] : this->m_container ) for ( auto& entry : *list ) entry->removed.store( true, std::memory_order_release );
@@ -60,6 +73,8 @@ uf::Hooks::return_t uf::Hooks::call( const uf::Hooks::name_t& name, const pod::H
 		if ( entry->removed.load( std::memory_order_acquire ) ) continue;
 		auto& hook = entry->hook;
 		if ( payload.size() != hook.type.size /*&& hook.type.size > 0*/ ) continue;
+		// out of the scene: a notification is said again as it comes back, anything else it never hears
+		if ( entry->muted.load( std::memory_order_acquire ) ) { if ( payload.size() == 0 ) entry->missed.store( true, std::memory_order_release ); continue; }
 
 		pod::Hook::userdata_t& unconst_payload = const_cast<pod::Hook::userdata_t&>(payload);
 		pod::Hook::userdata_t hookResult = hook.callback(unconst_payload);

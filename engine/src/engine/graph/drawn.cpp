@@ -103,14 +103,14 @@ uf::renderer::MeshId graphdetail::meshIdOf( uf::graph::Drawn& drawn, const uf::g
 
 uf::renderer::ObjectId graphdetail::addObject( uf::Object& root, const pod::Node& node, uf::Object& entity, const pod::Instance::Object& value, bool follows ) {
 	const auto& model = uf::graph::modelOf( root );
-	if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) return 0;
+	if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) return 0;
 	auto& holder = uf::graph::holderOf( root );
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	auto& drawn = holder.getComponent<uf::graph::Drawn>();
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	if ( drawable.object ) uf::drawable::remove( drawable.object );
 
-	drawable.key = model.primitives[node.mesh];
+	drawable.key = model.meshes[node.mesh];
 	drawable.joints = 0 <= node.skin && node.skin < (int32_t) model.skins.size() ? (uint32_t) resources.skins[model.skins[node.skin]].joints.size() : 0;
 	const auto& name = uf::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) );
 	drawable.still = name == "worldspawn" || name == "skybox" || drawable.overrides.still;
@@ -228,7 +228,7 @@ void uf::graph::touch( uf::Object& root ) {
 	auto& drawn = uf::graph::ofHolder<uf::graph::Drawn>( root );
 	{
 		std::lock_guard<std::mutex> lock( ::touchedMutex );
-		for ( const auto& name : uf::graph::modelOf( root ).primitives ) drawn.touched.insert( name );
+		for ( const auto& name : uf::graph::modelOf( root ).meshes ) drawn.touched.insert( name );
 	}
 	drawn.stale = true;
 }

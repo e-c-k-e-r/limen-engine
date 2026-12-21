@@ -129,9 +129,9 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 	const auto& graphModel = *import.model;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
-		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
+		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() ) continue;
 		auto mesh = resources.meshes.map.find( graphModel.meshes[node.mesh] );
-		auto primitives = resources.primitives.map.find( graphModel.primitives[node.mesh] );
+		auto primitives = resources.primitives.map.find( graphModel.meshes[node.mesh] );
 		if ( mesh == resources.meshes.map.end() ) continue;
 		const pod::Matrix4f place = uf::graph::placeOf( import, (int32_t) index );
 

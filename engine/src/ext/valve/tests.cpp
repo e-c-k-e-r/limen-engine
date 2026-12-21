@@ -1317,7 +1317,7 @@ TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
 	instance.model = import.model;
 	instance.hold.home = &uf::graph::holderOf( import );
 	instance.hold.alive = uf::graph::ofHolder<uf::graph::Resources>( import ).mutex;
-	for ( auto index : import.model->root.children ) uf::graph::process( root, index, root );
+	for ( auto index : import.model->root.children ) uf::graph::makeSubtree( root, index, root );
 	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) EXPECT_TRUE( uf::graph::entityOf( root, index ) != NULL );
 	uf::stl::vector<uf::Object*> spawned;
 	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) if ( auto* entity = uf::graph::entityOf( root, index ) ) spawned.emplace_back( entity );

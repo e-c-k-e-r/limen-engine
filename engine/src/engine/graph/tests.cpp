@@ -7,12 +7,15 @@
 #include <uf/engine/animation/animator.h>
 #include <uf/engine/graph/visibility.h>
 #include <uf/engine/graph/residency.h>
+#include <uf/engine/graph/spawn.h>
+#include <uf/engine/instantiator/instantiator.h>
 #include <uf/utils/math/physics/impl.h>
 #include <uf/utils/time/time.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/utils/tests/tests.h>
 #include <uf/utils/io/vfs.h>
 #include <uf/engine/asset/pack.h>
+#include <uf/engine/record/entity.h>
 #include <filesystem>
 
 #include "graph_internal.h"
@@ -108,6 +111,20 @@ TEST(GraphTables_AFileThatLoadsAModelSetsWhatItIsReadWith, {
 	EXPECT_EQ( uf::description::jsonOf( uf::graph::layersOf( import ), "graph.baking.shadows" ).as<int>( 0 ), 8192 ); // the template's
 })
 
+// an instance's light defaults are read as its light nodes are made: not set by name afterwards (editor, console, Lua), nor part of its record
+TEST(GraphTables_LightDefaultsAreReadAsItsLightsAreMadeAndAreNeitherSetNorRecordedAfter, {
+	uf::Object root;
+	root.getComponent<uf::graph::Instance>();
+	::describedAs( root, { ::graphLayer( R"({ "lights": { "scale": 2 } })" ) } );
+	graphdetail::readDefaults( root );
+	auto& lights = root.getComponent<uf::graph::LightDefaults>();
+	EXPECT_NEAR( lights.scale, 2.0f, 1.0e-6f );
+	EXPECT_FALSE( uf::property::set( root, "graph.lights.scale", ext::json::Value( 3.0f ) ).empty() );
+	EXPECT_NEAR( lights.scale, 2.0f, 1.0e-6f );
+	lights.scale = 3.0f; // as a change after load would leave it
+	EXPECT_TRUE( uf::record::captureRoot( root ).kind == uf::record::Kind::PRISTINE );
+})
+
 // an older key is its new name's property and is written under the new name, the old one removed
 TEST(GraphTables_AnOlderKeyIsTheSamePropertyAndIsWrittenByItsNewName, {
 	const auto& table = uf::graph::DrawDefaults::properties();
@@ -155,7 +172,7 @@ TEST(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, 
 	EXPECT_EQ( uf::property::set( o, "graph.ik", ext::json::Value() ), uf::stl::string( "" ) ); // default: none
 	EXPECT_TRUE( animator.rig.stale );
 	EXPECT_FALSE( uf::property::set( o, "graph.renderer.cull mode", ext::json::Value( "sideways" ) ).empty() );
-	EXPECT_EQ( uf::property::set( o, "graph.lights.scale", ext::json::Value( 3.0 ) ), uf::stl::string( "" ) );
+	EXPECT_FALSE( uf::property::set( o, "graph.lights.scale", ext::json::Value( 3.0 ) ).empty() ); // read as its lights are made: load-only
 	EXPECT_EQ( uf::property::set( o, "graph.baking.enabled", ext::json::Value( false ) ), uf::stl::string( "" ) );
 	EXPECT_FALSE( baker.active ); // follows the new setting
 	ext::json::Value grid; for ( const uint32_t cells : { 2u, 1u, 2u } ) grid.emplace_back( cells );
@@ -172,7 +189,7 @@ TEST(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, 
 	EXPECT_EQ( uf::description::jsonOf( layers, "graph.renderer.cull mode" ).as<uf::stl::string>( "" ), uf::stl::string( "front" ) );
 	const auto ik = uf::description::jsonOf( layers, "graph.ik" );
 	EXPECT_TRUE( ext::json::isArray( ik ) && ik.empty() ); // cleared, written as empty
-	EXPECT_NEAR( uf::description::jsonOf( layers, "graph.lights.scale" ).as<float>( 0.0f ), 3.0f, 1.0e-6f );
+	EXPECT_TRUE( ext::json::isNull( uf::description::jsonOf( layers, "graph.lights.scale" ) ) );
 	EXPECT_FALSE( uf::description::jsonOf( layers, "graph.baking.enabled" ).as<bool>( true ) );
 	auto cells = uf::description::jsonOf( layers, "graph.grid.size" );
 	EXPECT_TRUE( ext::json::isArray( cells ) && cells.size() == 3 && cells[0].as<uint32_t>( 0 ) == 2u );
@@ -523,6 +540,7 @@ TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
 	model.images = { "Man:skin", "Man:tiles" };
 	for ( const auto& key : model.images ) written.resources().images[key].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
 	written.resources().images["Man:tiles"].desc.address = uf::renderer::TextureAddress::CLAMP_TO_EDGE;
+	written.resources().images["Man:tiles"].filter = (uint8_t) uf::renderer::TextureFilter::NEAREST; // a sampler's
 	model.textures = { "Man:skin" };
 	written.resources().textures["Man:skin"].index = 0;
 	model.materials = { "Man:body" };
@@ -539,6 +557,8 @@ TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
 		const auto& images = read.resources().images.map;
 		EXPECT_TRUE( images.count( "Man:tiles" ) && images.at( "Man:tiles" ).desc.address == uf::renderer::TextureAddress::CLAMP_TO_EDGE );
 		EXPECT_TRUE( images.count( "Man:skin" ) && images.at( "Man:skin" ).desc.address == uf::renderer::TextureAddress::REPEAT );
+		EXPECT_TRUE( images.count( "Man:tiles" ) && images.at( "Man:tiles" ).filter == (uint8_t) uf::renderer::TextureFilter::NEAREST );
+		EXPECT_TRUE( images.count( "Man:skin" ) && images.at( "Man:skin" ).filter == 0xFF );
 	}
 })
 
@@ -601,7 +621,7 @@ TEST(GraphDeltas_ANodeIsBuiltWithItsDeltaByItsId, {
 	uf::Object parent;
 	held.on( parent );
 	::describedAs( parent, { ::graphLayer( R"({ "nodes": { "n0": { "metadata": { "physics": { "mass": 5 } }, "transform": { "position": [ 1, 2, 3 ] } }, "n3": { "ignore": true } } })" ) } );
-	for ( int32_t i = 0; i < (int32_t) import.model->nodes.size(); ++i ) uf::graph::process( parent, i, parent );
+	for ( int32_t i = 0; i < (int32_t) import.model->nodes.size(); ++i ) uf::graph::makeSubtree( parent, i, parent );
 	const auto entity = [&]( int32_t i ) { return uf::graph::entityOf( parent, i ); };
 	const auto valueOf = [&]( int32_t i, const char* name ) -> ext::json::Value { return entity( i ) ? uf::description::jsonOf( *entity( i ), name ) : ext::json::Value(); };
 	EXPECT_TRUE( entity( 0 ) && entity( 1 ) && entity( 2 ) );
@@ -1099,7 +1119,7 @@ namespace {
 		instance.hold.alive = f.resources().mutex;
 		auto& graphModel = uf::graph::ownModel( root );
 		graphModel.uri = model;
-		graphModel.meshes = { model }; graphModel.primitives = { model }; graphModel.materials = { model + ".mat" }; graphModel.images = { model + ".png" };
+		graphModel.meshes = { model }; graphModel.materials = { model + ".mat" }; graphModel.images = { model + ".png" };
 		if ( joints > 0 ) graphModel.skins = { model + ".skin" };
 		for ( size_t i = 0; i < objects; ++i ) {
 			auto& node = graphModel.nodes.emplace_back();
@@ -1755,10 +1775,62 @@ TEST(GraphHidden_ADrawThatEveryObjectIsHiddenInHasNothingAndIsDrawnAgainWhenOneI
 	EXPECT_TRUE( !rows.empty() && (int32_t) rows.front().objectID == slotOf( f, laid, root, 1 ) );
 })
 
+namespace {
+	// a behavior that sees, as it starts, whether a registry's lock is free
+	struct LockProbe {};
+	std::mutex* probedLock = NULL;
+	int probedFree = -1; // -1: not started since asked
+	void probeStart( uf::Object& ) { if ( !probedLock ) return; probedFree = probedLock->try_lock() ? 1 : 0; if ( probedFree == 1 ) probedLock->unlock(); }
+	void probeNothing( uf::Object& ) {}
+}
+// a node's file child starts as its node is made again with its registry free: one whose start takes the registry would otherwise wait on itself
+TEST(GraphSpawn_ANodesFileChildStartsWithItsRegistryFree, {
+	pod::Behavior probe;
+	probe.type = TYPE(LockProbe);
+	probe.traits.ticks = false;
+	probe.traits.renders = false;
+	probe.initialize = &::probeStart; probe.tick = &::probeNothing; probe.render = &::probeNothing; probe.destroy = &::probeNothing;
+	(*uf::instantiator::behaviors)["zzLockProbe"] = probe; // (left registered: the child's description, cached, points at it)
+	const uf::stl::string folder = "user://tmp/zz_graph_lock/", child = folder + "child.json";
+	uf::vfs::mkdir( folder );
+	const uf::stl::string text = "{\n\t\"name\": \"zz lock probe\",\n\t\"behaviors\": [ \"zzLockProbe\" ]\n}\n";
+	uf::vfs::write( child, text.data(), text.size() );
+	uf::description::forget( child );
+	auto& scene = uf::scene::getCurrentScene();
+	auto* root = new uf::Object;
+	scene.addChild( *root );
+	root->setName( "zz graph lock bench" );
+	root->initialize();
+	uf::graph::ImportContext import;
+	auto& instance = root->getComponent<uf::graph::Instance>();
+	auto& holder = uf::graph::holderOf( import );
+	instance.hold.home = &holder;
+	instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
+	uf::graph::tokenOf( *root );
+	{
+		auto& model = uf::graph::ownModel( import );
+		model.uri = "zz_graph_lock";
+		model.root.children = { 0 };
+		uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "post" ).child( child );
+	}
+	uf::graph::describe( import );
+	instance.model = import.model;
+	uf::graph::makeSubtree( *root, 0, *root );
+	if ( auto* post = uf::graph::entityOf( *root, 0 ) ) post->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+	::probedLock = uf::graph::ofHolder<uf::graph::Resources>( *root ).mutex.get();
+	EXPECT_TRUE( uf::graph::despawn( *root, 0 ) > 0 );
+	::probedFree = -1;
+	EXPECT_TRUE( uf::graph::spawn( *root, 0 ) > 0 );
+	EXPECT_EQ( ::probedFree, 1 );
+	::probedLock = NULL;
+	root->queueDeletion();
+	uf::vfs::remove( child );
+})
+
 TEST(GraphHidden_ANodeWithNoObjectOrNoDrawsIsNotHiddenAndAnObjectThatIsGivenBackIsNotHiddenAfter, {
 	uf::Object root, holder;
 	auto& model = uf::graph::ownModel( root );
-	model.meshes = { "a" }; model.primitives = { "a" };
+	model.meshes = { "a" };
 	model.nodes.resize( 1 );
 	pod::Node none;
 	EXPECT_FALSE( uf::graph::setHidden( root, none ) ); // no object, no mesh
@@ -2241,6 +2313,20 @@ TEST(GraphShare_AReadAskedWithoutTheScenesLightmapsIsAModelOfItsOwn, {
 	EXPECT_TRUE( lit.model() == again.model() );
 	EXPECT_TRUE( lit.model() != unlit.model() );
 })
+// a graph's load is asked with what its scene says of lightmaps, read on the main thread as its payload is made (the loader reads no scene); a load
+// made with no payload (an export, an icon) builds no model, so it has nothing to ask
+TEST_WHEN(GraphShare_AGraphsPayloadCarriesWhatItsSceneSaysOfLightmaps, uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps" ).is_boolean(), {
+	const auto path = ::shareable();
+	auto& scene = uf::scene::getCurrentScene();
+	const auto was = uf::property::get( scene, "light.lightmaps" );
+	for ( const bool lightmaps : { false, true } ) {
+		EXPECT_EQ( uf::property::set( scene, "light.lightmaps", ext::json::Value( lightmaps ) ), uf::stl::string( "" ) );
+		const auto payload = scene.resolveToPayload( path );
+		EXPECT_TRUE( payload.type == uf::asset::Type::GRAPH );
+		EXPECT_EQ( payload.sceneLightmaps, lightmaps );
+	}
+	uf::property::set( scene, "light.lightmaps", was );
+})
 // a page with no `baking.resolution` is the engine unwrapper's, for its baker as for its layout; one that is set is both's
 TEST(GraphLightmaps_APageOfNoResolutionIsTheUnwrappersForItsBakerToo, {
 	const auto path = ::shareable();
@@ -2251,6 +2337,23 @@ TEST(GraphLightmaps_APageOfNoResolutionIsTheUnwrappersForItsBakerToo, {
 	EXPECT_EQ( unset.root.getComponent<ext::BakingBehavior::Metadata>().size.x, uf::graph::Importer::PAGE );
 	EXPECT_EQ( set.model()->lightmaps.page.x, 512u );
 	EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 512u );
+})
+// a shapes file lays its faces out on pages of its `lightmap.size`: its pages are baked at that size, unless the graph's `baking.resolution` says one
+TEST(GraphLightmaps_AShapesFilesPageIsItsLightmapSizeForItsBakerToo, {
+	const uf::stl::string folder = "user://tmp/zz_graph_shapes/", path = folder + "room.shapes";
+	uf::vfs::mkdir( folder );
+	const uf::stl::string text = R"({ "lightmap": { "size": 256 }, "nodes": [ { "name": "floor", "box": [ 4, 0.2, 4 ], "at": [ 0, 0, 0 ] } ] })";
+	uf::vfs::write( path, text.data(), text.size() );
+	{
+		const auto store = std::make_shared<uf::Component>();
+		RendererScene drawn( *store );
+		SharedRead own( store, path, R"({ "key": "Own" })" ), set( store, path, R"({ "key": "Set", "baking": { "resolution": 512 } })" );
+		EXPECT_EQ( own.model()->lightmaps.page.x, 256u );
+		EXPECT_EQ( own.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 256u );
+		EXPECT_EQ( set.model()->lightmaps.page.x, 512u );
+		EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 512u );
+	}
+	uf::vfs::remove( path );
 })
 TEST(GraphShare_AReadUnderAnotherKeyOrWithASettingThatShapesTheBuildIsAModelOfItsOwn, {
 	const auto path = ::shareable();
@@ -2287,6 +2390,31 @@ TEST(GraphShare_ReleasingTheFirstGraphOfASharedModelKeepsTheSecondsAndReleasingB
 	EXPECT_TRUE( c.model() != b.model() );
 	EXPECT_EQ( ::heldOf( resources, *c.model() ), size_t(3) );
 })
+// the scene's player is spawned by the scene's own instance, its map: an instance entering under it, a prop or a map of another file, spawns none
+TEST_WHEN(GraphEnter_AnInstanceUnderTheSceneSpawnsNoPlayer, !uf::scene::getCurrentScene().findByName( "Player" ), {
+	auto& scene = uf::scene::getCurrentScene();
+	auto* root = new uf::Object;
+	scene.addChild( *root );
+	root->setName( "zz graph spawn bench" );
+	root->initialize();
+	uf::graph::Staged staged;
+	{
+		auto& model = uf::graph::ownModel( staged.import );
+		model.uri = "zz_graph_spawn";
+		model.root.children = { 0 };
+		uf::graph::builderOf( staged.import, model.nodes.emplace_back() ).name( "info_player_start" ).position( { 5, 0, 0 } );
+	}
+	uf::graph::describe( staged.import );
+	staged.root = new uf::Object;
+	uf::graph::instantiate( staged.import, *staged.root );
+	EXPECT_TRUE( uf::graph::enter( *root, staged ) );
+	scene.invalidateGraph();
+	auto* player = scene.findByName( "Player" );
+	EXPECT_TRUE( player == NULL );
+	if ( player ) player->queueDeletion();
+	root->queueDeletion();
+	scene.invalidateGraph();
+})
 // staging writes nothing of the scene's registry or shared models: the read stays in the import's store until placed, which builds and publishes the model
 TEST(GraphShare_AStagedInstanceWritesNothingOfTheScenesUntilItIsPlaced, {
 	const auto path = ::shareable();
@@ -2322,6 +2450,36 @@ TEST(GraphShare_APublishedModelIsChangedOnlyInACopy, {
 	EXPECT_EQ( shared->lightmaps.pages, 0u );
 	EXPECT_TRUE( &uf::graph::ownModel( b.root ) == &own ); // its own now: in place
 	EXPECT_EQ( b.model()->nodes.size(), shared->nodes.size() );
+})
+// what the game removed of an instance stays removed as its asset is read again (reloadAsset: unload, then the new instance enters), never started
+TEST(GraphShare_ANodeTheGameRemovedStaysRemovedAsItsAssetIsReadAgain, {
+	const auto path = ::shareable();
+	auto& scene = uf::scene::getCurrentScene();
+	uf::Object* viewer = scene.findByName( "Player" ) ? NULL : new uf::Object; // or the instance spawns the scene's player
+	if ( viewer ) { viewer->setName( "Player" ); scene.addChild( *viewer ); scene.invalidateGraph(); }
+	auto* root = new uf::Object;
+	scene.addChild( *root );
+	root->setName( "zz graph removed bench" );
+	root->initialize();
+	const auto read = [&]{
+		uf::graph::Staged staged;
+		staged.import.layers = { ::graphLayer( R"({ "key": "Removed", "stream": { "enabled": false } })" ) };
+		staged.import.uri = path;
+		uf::graph::stage( staged, path );
+		return uf::graph::enter( *root, staged );
+	};
+	EXPECT_TRUE( read() );
+	auto* lamp = uf::graph::entityOf( *root, 1 );
+	EXPECT_TRUE( lamp != NULL );
+	if ( lamp ) lamp->queueDeletion(); // the game takes it out
+	EXPECT_TRUE( uf::graph::gone( *root, 1 ) );
+	uf::graph::unload( *root );
+	EXPECT_TRUE( read() );
+	EXPECT_TRUE( uf::graph::gone( *root, 1 ) );
+	EXPECT_TRUE( uf::graph::entityOf( *root, 1 ) == NULL );
+	EXPECT_TRUE( uf::graph::entityOf( *root, 0 ) != NULL );
+	root->queueDeletion();
+	if ( viewer ) { viewer->queueDeletion(); scene.invalidateGraph(); }
 })
 TEST(GraphShare_AModelWhoseBuildPutAmbientProbesUnderItsBuildersTokenIsNotShared, {
 	const auto path = ::shareable( true );

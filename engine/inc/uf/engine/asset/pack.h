@@ -180,7 +180,7 @@ namespace uf {
 
 		// pack.json: bytes in a pack, JSON in a folder
 		struct UF_API Manifest {
-			uf::stl::string name, kind; // kind: scene, model, material, prefab
+			uf::stl::string name;
 			uf::stl::string root; // what loading it loads: its graph, prefab or material
 			uf::stl::string scene; // what loading it as a scene loads
 			uf::stl::string icon;

@@ -1,6 +1,7 @@
 // graph entry points of the frame: an instance entered, update, the instances woken
 
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/graph/spawn.h>
 #include <uf/engine/animation/animator.h>
 #include <uf/engine/instantiator/instantiator.h>
 #include <uf/engine/description/description.h>
@@ -65,10 +66,11 @@ namespace {
 		if ( !root.isValid() ) root.initialize();
 		for ( auto* entity : entered ) entity->process( []( uf::Entity* each ) { if ( !each->isValid() ) each->initialize(); } );
 
-		// the scene's player at its spawn, unless the scene has one; under the scene, so a rebuilt instance does not take it
+		// the scene's own instance, its map, spawns the scene's player at its spawn unless the scene has one (one under the scene, a prop or another
+		// file's map, spawns none); under the scene, so a rebuilt instance does not take it
 		const auto& model = uf::graph::modelOf( root );
 		auto& scene = uf::scene::getCurrentScene();
-		if ( !scene.findByName( "Player" ) ) {
+		if ( (const uf::Entity*) &root == (const uf::Entity*) &scene && !scene.findByName( "Player" ) ) {
 			int32_t spawnID = -1;
 			uf::stl::vector<int32_t> spawns;
 			for ( int32_t nodeID = 0; nodeID < (int32_t) model.nodes.size(); ++nodeID ) {
@@ -158,7 +160,7 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 	// its node entities move from the staging root to it, transforms re-parented
 	auto& from = stage.getComponent<pod::Transform<>>();
 	auto& to = root.getComponent<pod::Transform<>>();
-	const auto children = stage.getChildren();
+	auto children = stage.getChildren();
 	for ( auto* child : children ) {
 		root.moveChild( *child );
 		auto& transform = child->getComponent<pod::Transform<>>();
@@ -170,6 +172,16 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 		if ( part.root == &stage ) part.root = &root;
 	}
 	delete &stage; // emptied, never started, unreferenced
+	// what the game removed before its asset was read again stays out, never started
+	if ( const auto* removed = std::as_const( root ).getComponentPointer<uf::graph::Removed>() ) {
+		auto* instance = uf::graph::instanceOf( root );
+		if ( instance && removed->uri == instance->uri ) {
+			instance->gone.insert( removed->gone.begin(), removed->gone.end() );
+			for ( int32_t index = 0; index < (int32_t) instance->entities.size(); ++index ) if ( auto* entity = instance->entityOf( index ); entity && uf::graph::gone( root, index ) ) entity->queueDeletion();
+			std::erase_if( children, []( uf::Entity* child ) { return child->as<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion; } );
+		}
+		root.deleteComponent<uf::graph::Removed>();
+	}
 
 	{
 		std::lock_guard<std::mutex> lock( *uf::graph::ofHolder<uf::graph::Resources>( root ).mutex );
@@ -187,6 +199,8 @@ void uf::graph::unload( uf::Object& root ) {
 	if ( !instance ) return;
 	uf::animator::unlist( root );
 	uf::graph::release( *instance );
+	// what the game removed stays removed in the instance read again on it, uf::graph::enter
+	if ( !instance->gone.empty() ) root.getComponent<uf::graph::Removed>() = { instance->uri, std::move( instance->gone ) };
 	// only top entities: their descendants go with them, a detached one too
 	for ( auto* entity : instance->entities ) if ( entity && entity != &root && ( !entity->hasParent() || &entity->getParent() == &root ) ) entity->queueDeletion();
 	for ( auto uid : instance->survivors ) if ( auto* survivor = uf::Entity::find( uid ); survivor && survivor->hasParent() && &survivor->getParent() == &root ) survivor->queueDeletion();

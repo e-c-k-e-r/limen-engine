@@ -49,7 +49,7 @@ namespace {
 			auto& built = uf::graph::ownModel( import );
 			built.nodes.resize( 1 );
 			uf::graph::builderOf( import, 0 ).name( "worldspawn" ); built.nodes[0].mesh = 0;
-			built.meshes.emplace_back( "world" ); built.primitives.emplace_back( "world" );
+			built.meshes.emplace_back( "world" );
 			auto& resources = this->resources();
 			if ( squares > 0 ) resources.meshes["world"].compile( uf::stl::vector<Meshlet>{ gridOf( squares ) }, resources.primitives["world"] );
 			else resources.meshes["world"].compile( uf::stl::vector<Meshlet>{ floorOf( 0, 1 ), floorOf( 40, 2 ) }, resources.primitives["world"] );
@@ -80,6 +80,20 @@ TEST_WHEN(GiStatic_ASliceIsAGridOfItsOwnDraws, uf::renderer::caps().gi, {
 		for ( const auto& brick : slice.grid.bricks() ) { EXPECT_TRUE( brick.owner == 1 || brick.owner == 2 ); } // owned by its source slice
 	}
 	EXPECT_TRUE( world.grid().dirty );
+})
+
+// a static world under a root placed elsewhere is voxelized where it is: the grid is sampled at world positions
+TEST_WHEN(GiStatic_AWorldUnderAMovedRootIsVoxelizedWhereItIs, uf::renderer::caps().gi, {
+	World world;
+	world.root.getComponent<pod::Transform<>>().position = { 20, 0, 0 };
+	EXPECT_EQ( uf::gi::meshChanged( world.root ), size_t( 2 ) );
+	bool there = false, here = false;
+	for ( auto& [key, slice] : world.grid().world->slices ) {
+		there = there || slice.grid.find( slice.grid.cellOf( { 21, 0, 1 } ) ) != NULL;
+		here = here || slice.grid.find( slice.grid.cellOf( { 1, 0, 1 } ) ) != NULL;
+	}
+	EXPECT_TRUE( there );
+	EXPECT_FALSE( here );
 })
 
 TEST_WHEN(GiStatic_WithAReachOnlyWhatIsNearTheEyeIsInTheGridAndItFollowsTheEye, uf::renderer::caps().gi, {

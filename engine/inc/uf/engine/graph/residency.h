@@ -29,7 +29,7 @@ namespace uf {
 		size_t UF_API evictedMeshes( uf::Object& root );
 		size_t UF_API loadingMeshes( uf::Object& root );
 
-		// ids are places in the registry's `textures` after `process`, a texture's `index` is the image slot
+		// ids are places in the registry's `textures` once placed (uf::graph::place), a texture's `index` is the image slot
 		struct TextureSlots {
 			uf::stl::vector<uf::stl::string> flat, cube;
 		};

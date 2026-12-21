@@ -112,7 +112,7 @@ bool uf::graph::release( uf::graph::Instance& instance ) {
 		} );
 		giveBack( resources.meshes, model.colliders, [&]( const uf::stl::string& name, uf::Mesh& mesh ) { mesh.destroy(); resources.bvhs.erase( name ); return uf::Mesh{}; } );
 		giveBack( resources.meshes, instance.hulls, [&]( const uf::stl::string&, uf::Mesh& mesh ) { mesh.destroy(); return uf::Mesh{}; } );
-		giveBack( resources.primitives, model.primitives );
+		giveBack( resources.primitives, model.meshes ); // each mesh's draws, under its name
 		// a removed image leaves the empty texture of its kind, so later slots keep their place
 		giveBack( resources.images, model.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
 			uf::renderer::destroyTexture( image.texture );
@@ -156,7 +156,7 @@ namespace {
 		fn( resources.animations, model.animations );
 		fn( resources.meshes, model.meshes );
 		fn( resources.meshes, model.colliders );
-		fn( resources.primitives, model.primitives );
+		fn( resources.primitives, model.meshes );
 		fn( resources.images, model.images );
 	}
 }

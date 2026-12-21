@@ -109,6 +109,38 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	deleteChildren( scene );
 })
 
+// a file two nodes list is an entity under each, identified by the node it is under, still as a file (its edits are saved into it); a file its scene
+// lists is identified by the file alone (`test Identity`)
+TEST(Identity_AFileTwoNodesListIsIdentifiedByTheNodeItIsUnder, {
+	auto file = std::make_shared<const uf::description::Description>( uf::description::fromJson( parse( R"({})" ), "test://ids/scene.json" ) );
+	auto lamp = std::make_shared<const uf::description::Description>( uf::description::fromJson( parse( R"({ "name": "lamp" })" ), "test://ids/lamp.json" ) );
+	uf::Object scene;
+	scene.getComponent<uf::description::Origin>().description = file.get();
+	uf::graph::ImportContext world;
+	uf::graph::ownModel( world ).uri = "test://ids/world/graph.json";
+	describeNodes( world, { R"({ "io": { "id": 1 } })", R"({ "io": { "id": 2 } })" } );
+	auto& instance = scene.getComponent<uf::graph::Instance>();
+	instance.model = world.model;
+	instance.uri = "test://ids/world.bsp";
+	const auto listed = [&]( uf::Object& parent ) -> uf::Object& {
+		auto* child = new uf::Object;
+		parent.addChild( *child );
+		auto& origin = child->getComponent<uf::description::Origin>();
+		origin.description = lamp.get();
+		origin.fromFile = true;
+		return *child;
+	};
+	auto& one = listed( nodeEntity( scene, scene, 0 ) );
+	auto& two = listed( nodeEntity( scene, scene, 1 ) );
+	auto& placed = listed( scene );
+	const auto a = uf::description::idOf( one ), b = uf::description::idOf( two );
+	EXPECT_FALSE( a.empty() || b.empty() );
+	EXPECT_TRUE( a != b );
+	EXPECT_TRUE( a.starts_with( "test://ids/lamp.json" ) && a.find( '#' ) == uf::stl::string::npos );
+	EXPECT_EQ( uf::description::idOf( placed ), uf::stl::string( "test://ids/lamp.json" ) );
+	deleteChildren( scene );
+})
+
 // a record goes back to its node by ID wherever the node sits in a re-exported graph (`test Identity`)
 TEST(Identity_ARecordFollowsAReorderedNode, {
 	uf::graph::ImportContext before;

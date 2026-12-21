@@ -129,9 +129,8 @@ namespace uf {
 		inline size_t resolveHookKey( const uf::stl::string& name ) { return this->formatHookName(name); }
 	
 		template<typename T> size_t addHook( const size_t& name, T function );
-		template<typename T> inline size_t addHook( const uf::stl::string& name, T function ) {
-			return this->addHook( this->formatHookName( name ), function );
-		}
+		// a name without %UID% (or %P-UID%) is said to everyone: muted while it is out of the scene, mute
+		template<typename T> size_t addHook( const uf::stl::string& name, T function );
 
 		template<typename K> inline void queueHook( const K& name, float timeout = 0 );
 		template<typename K, typename V> inline void queueHook( const K& name, const V&, float = 0 );
@@ -153,6 +152,8 @@ namespace uf {
 
 		void queueDeletion();
 		void unhook(); // the hooks it bound (addHook) taken away
+		// its hooks said to everyone, muted as it leaves the scene (taken away by its region, queued for deletion) or heard again as it returns
+		void mute( bool muted = true );
 	};
 
 	typedef uf::Entity Object;

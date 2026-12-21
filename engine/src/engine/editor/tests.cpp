@@ -218,7 +218,7 @@ namespace {
 			origin.fromFile = true;
 			origin.own.emplace_back( std::make_shared<const uf::description::Description>( uf::description::fromJson( file ) ) );
 			origin.over.emplace_back( origin.own.back().get() );
-			uf::graph::process( *owner, 0, *owner );
+			uf::graph::makeSubtree( *owner, 0, *owner );
 			if ( lamp() ) lamp()->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 
 			closesEditor = !uf::editor::editing();
@@ -331,7 +331,7 @@ TEST(Editor_ANodesEditFollowsItsID, {
 		model.root.children.emplace_back( 1 );
 	}
 	bench.redescribe();
-	uf::graph::process( root, 1, root );
+	uf::graph::makeSubtree( root, 1, root );
 	auto* lamp = bench.lamp();
 	auto* second = uf::graph::entityOf( root, 1 );
 	if ( !lamp || !second ) { EXPECT_TRUE( lamp && second ); return; }
@@ -364,7 +364,7 @@ TEST(Editor_ANodesKeySurvivesItsReorder, {
 		model.root.children.emplace_back( 1 );
 	}
 	bench.redescribe();
-	uf::graph::process( root, 1, root );
+	uf::graph::makeSubtree( root, 1, root );
 	auto* lamp = bench.lamp();
 	auto* second = uf::graph::entityOf( root, 1 );
 	if ( !lamp || !second ) { EXPECT_TRUE( lamp && second ); return; }
@@ -414,7 +414,7 @@ TEST(Editor_ANestedNodesEditFollowsItsNodesIDs, {
 	instance.hold.home = &holder;
 	instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
 	uf::graph::tokenOf( *lamp );
-	uf::graph::process( *lamp, 0, *lamp );
+	uf::graph::makeSubtree( *lamp, 0, *lamp );
 	auto* bulb = uf::graph::entityOf( *lamp, 0 );
 	if ( !bulb ) { EXPECT_TRUE( bulb != NULL ); return; }
 	bulb->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
@@ -465,7 +465,7 @@ TEST(Editor_ANestedNodesUndoAfterItsOuterNodeWasMadeAgainLeavesNothingOfTheEdit,
 		instance.hold.home = &holder;
 		instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
 		uf::graph::tokenOf( *lamp );
-		uf::graph::process( *lamp, 0, *lamp );
+		uf::graph::makeSubtree( *lamp, 0, *lamp );
 		auto* bulb = uf::graph::entityOf( *lamp, 0 );
 		if ( bulb ) bulb->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
 		return bulb;
@@ -1055,8 +1055,8 @@ TEST(Editor_ANodePlacedByAnOffsetRespawnsInPlace, {
 	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
 	EXPECT_NEAR( positionOf( *lamp ).y, at.y, 1.0e-4f );
 	bench.run( "save" );
-	const auto node = bench.read( "owner.json" )["metadata"]["graph"]["nodes"]["n0"];
-	EXPECT_TRUE( node["transform"]["offset"].as<bool>( false ) );
+	auto node = bench.read( "owner.json" )["metadata"]["graph"]["nodes"]["n0"]; // (not const: a key it lacks fails the test, not the run)
+	UF_EXPECT_( node["transform"]["offset"].as<bool>( false ), "EXPECT", "the node's offset is not saved; owner.json reads:\n{}", bench.text( "owner.json" ) );
 	EXPECT_NEAR( node["transform"]["position"][1].as<float>( -1.0f ), 1.0f, 1.0e-4f );
 	EXPECT_NEAR( node["metadata"]["light"]["power"].as<float>( -1.0f ), 3.0f, 1.0e-4f );
 })
@@ -1156,7 +1156,7 @@ TEST(Editor_ANodeOfNoIDOfItsOwnIsRemovedAndRestored, {
 		}
 	}
 	bench.redescribe();
-	for ( int32_t index : { 1, 2 } ) uf::graph::process( root, index, root );
+	for ( int32_t index : { 1, 2 } ) uf::graph::makeSubtree( root, index, root );
 	auto* repeat = uf::graph::entityOf( root, 2 );
 	if ( !repeat ) { EXPECT_TRUE( repeat != NULL ); return; }
 	repeat->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );

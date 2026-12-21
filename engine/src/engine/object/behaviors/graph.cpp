@@ -175,7 +175,8 @@ namespace {
 		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), []( uf::Entity& ) -> void* { return nullptr; }, nullptr, ::upgradeExporter } ) );
 		// recorded: runtime changes, compared against the import's values too
 		uf::property::bind( { &uf::graph::DrawDefaults::properties(), &::rootsOf<uf::graph::DrawDefaults>, ::drawChanged } );
-		uf::property::bind( { &uf::graph::LightDefaults::properties(), &::rootsOf<uf::graph::LightDefaults> } );
+		// path only: read as each light node is made, never changed after load
+		uf::property::bind( ::unrecorded( { &uf::graph::LightDefaults::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ) );
 		// path only: read from its layers as the player is placed
 		uf::property::bind( { &uf::graph::PlayerSpawn::properties(), []( uf::Entity& ) -> void* { return nullptr; } } );
 	} );

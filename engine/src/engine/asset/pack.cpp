@@ -847,7 +847,6 @@ const uf::property::Table& uf::pack::Manifest::properties() {
 	using Self = uf::pack::Manifest;
 	static const auto table = uf::property::table<Self>( "manifest", {
 		UF_PROPERTY( name, "name", "its name" ),
-		UF_PROPERTY( kind, "kind", "scene, model, material, prefab" ),
 		UF_PROPERTY( root, "root", "what loading it loads" ),
 		UF_PROPERTY( scene, "scene", "what loading it as a scene loads" ),
 		UF_PROPERTY( icon, "icon", "its image" ),

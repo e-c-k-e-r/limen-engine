@@ -48,6 +48,30 @@ TEST(Hooks_RemoveDuringCall, {
 	uf::hooks.removeHook( "test:Hooks.Remove", a ); uf::hooks.removeHook( "test:Hooks.Remove", c );
 })
 
+// a muted hook is not called; heard again, a notification (a call that says nothing) it missed meanwhile is said to it once, nothing else is
+TEST(Hooks_AMutedHookHearsNothingAndHeardAgainANotificationItMissedOnce, {
+	int said = 0, told = 0;
+	auto a = uf::hooks.addHook( "test:Hooks.Said", [&]( ext::json::Value& ){ ++said; } );
+	auto b = uf::hooks.addHook( "test:Hooks.Told", [&]{ ++told; } );
+	uf::hooks.mute( "test:Hooks.Said", a, true );
+	uf::hooks.mute( "test:Hooks.Told", b, true );
+	uf::hooks.call( "test:Hooks.Said", ext::json::Value() );
+	uf::hooks.call( "test:Hooks.Told" );
+	uf::hooks.call( "test:Hooks.Told" );
+	EXPECT_EQ( said, 0 );
+	EXPECT_EQ( told, 0 );
+	uf::hooks.mute( "test:Hooks.Said", a, false );
+	uf::hooks.mute( "test:Hooks.Told", b, false );
+	EXPECT_EQ( said, 0 );
+	EXPECT_EQ( told, 1 );
+	uf::hooks.call( "test:Hooks.Said", ext::json::Value() );
+	uf::hooks.call( "test:Hooks.Told" );
+	EXPECT_EQ( said, 1 );
+	EXPECT_EQ( told, 2 );
+	uf::hooks.removeHook( "test:Hooks.Said", a );
+	uf::hooks.removeHook( "test:Hooks.Told", b );
+})
+
 TEST(Hooks_RemoveSelfDuringCall, {
 	int ran = 0;
 	size_t self = 0;

@@ -362,18 +362,20 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	});
 
 	tasks.queue([&]{
+		// each mesh's draws, under its name
 		uf::stl::vector<pod::Primitive> flatPrimitives;
 		size_t totalPrimitives = 0;
-		for ( auto& name : model.primitives ) {
-			totalPrimitives += resources.primitives.map.at(name).size();
+		for ( auto& name : model.meshes ) {
+			if ( const auto found = resources.primitives.map.find( name ); found != resources.primitives.map.end() ) totalPrimitives += found->second.size();
 		}
 		flatPrimitives.reserve(totalPrimitives);
 
-		saved.primitives.reserve( model.primitives.size() );
+		saved.primitives.reserve( model.meshes.size() );
 
-		for ( size_t i = 0; i < model.primitives.size(); ++i ) {
-			auto& name = model.primitives[i];
-			auto& primArray = resources.primitives.map.at(name);
+		for ( const auto& name : model.meshes ) {
+			const auto found = resources.primitives.map.find( name );
+			if ( found == resources.primitives.map.end() ) continue;
+			auto& primArray = found->second;
 
 			size_t byteOffset = flatPrimitives.size() * sizeof(pod::Primitive);
 
@@ -536,6 +538,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			out.cube = entry.kind == uf::renderer::TextureKind::CUBE;
 			out.lightmap = entry.lightmap;
 			out.address = entry.desc.address;
+			out.filter = entry.filter;
 
 			if ( auto apart = imagesApart.find( i ); apart != imagesApart.end() ) {
 				out.key = apart->second.key;
@@ -596,7 +599,6 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	if ( packed ) {
 		uf::pack::Manifest manifest;
 		manifest.name = uf::io::basename( filename );
-		manifest.kind = "model";
 		manifest.root = "graph.json";
 		const auto bytes = uf::pack::bytesOf( manifest );
 		collector->writer.put( "pack.json", bytes.data(), bytes.size(), uf::pack::Format::NATIVE );

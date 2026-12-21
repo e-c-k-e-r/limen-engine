@@ -90,6 +90,7 @@ namespace pod {
 		uint8_t detail = 0;
 		uf::renderer::TextureKind kind = uf::renderer::TextureKind::FLAT; // CUBE: an importer's exported cube map, else decided at process
 		bool lightmap = false; // an importer's own lightmap: RGBE, linear, the graph isn't baked
+		uint8_t filter = 0xFF; // its source's own filter (a glTF sampler's), uf::renderer::TextureFilter; 0xFF: none
 		uf::renderer::TextureDesc desc; // decided at process and kept so a streamed or restarted upload matches
 		uf::renderer::TextureId texture = 0; // the backend's
 		// the plain image when `data` holds the Dreamcast layout: for renderers that don't draw that layout, and exports

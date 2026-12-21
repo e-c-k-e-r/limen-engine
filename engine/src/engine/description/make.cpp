@@ -418,7 +418,13 @@ uf::stl::string uf::description::idOf( uf::Entity& entity ) {
 	// a whole file: a scene, or a child file its placed parent lists; not one a script or the game made from a template
 	if ( !d->source.empty() ) {
 		if ( !entity.hasParent() ) return d->source;
-		return origin->fromFile && !idOf( entity.getParent() ).empty() ? d->source : "";
+		if ( !origin->fromFile ) return "";
+		auto& parent = entity.getParent().as<uf::Object>();
+		const auto above = idOf( parent );
+		if ( above.empty() ) return "";
+		// under a node, which may list a file another node lists too: scoped by that node, and still a file's ID (no `#`: saved into its file)
+		if ( uf::graph::nodeOf( parent ) ) return FMT_FORMAT( "{}@{:016x}", d->source, uf::algo::fnv1a<uint64_t>( above ) );
+		return d->source;
 	}
 	// an inline entity: through its file's entity, or the scope its maker gave
 	if ( !d->id.valid() || !origin->fromFile ) return "";

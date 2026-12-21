@@ -633,13 +633,11 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			allPrimitives = reinterpret_cast<pod::Primitive*>(ioBuf.data());
 		}
 
-		model.primitives.reserve( count );
 		resources.primitives.reserve( count );
 
+		// each mesh's draws, under its name
 		for ( const auto& value : manifest.primitives ) {
 			auto name = key + value.name;
-
-			model.primitives.emplace_back(name);
 
 			if ( allPrimitives ) {
 				size_t startIndex = value.offset / sizeof(pod::Primitive);
@@ -666,6 +664,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			if ( value.cube ) entry.kind = uf::renderer::TextureKind::CUBE;
 			entry.lightmap = value.lightmap;
 			entry.desc.address = value.address;
+			entry.filter = value.filter;
 			model.images.emplace_back(name);
 		}
 
@@ -782,11 +781,11 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 	for ( const auto* names : { &model.meshes, &model.colliders } ) for ( const auto& name : *names ) resources.meshes[name].updateDescriptor();
 
 	// a strip mesh: its primitives' draws and lod 0, which streaming reads indices by, point at the strips
-	for ( size_t m = 0; m < model.meshes.size() && m < model.primitives.size(); ++m ) {
-		auto& mesh = resources.meshes[model.meshes[m]];
+	for ( const auto& name : model.meshes ) {
+		auto& mesh = resources.meshes[name];
 		if ( mesh.topology != uf::mesh::Topology::STRIP || mesh.indirect.count == 0 || mesh.getBuffer( mesh.indirect ).empty() ) continue;
 		const auto* commands = (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
-		auto& primitives = resources.primitives[model.primitives[m]];
+		auto& primitives = resources.primitives[name];
 		for ( size_t i = 0; i < primitives.size() && i < mesh.indirect.count; ++i ) {
 			primitives[i].drawCommand.indices = primitives[i].lod.levels[0].indices = commands[i].indices;
 			primitives[i].drawCommand.indexID = primitives[i].lod.levels[0].indexID = commands[i].indexID;

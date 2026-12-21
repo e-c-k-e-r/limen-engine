@@ -4,7 +4,7 @@
 	"assets": [ { "filename": "./world.shapes" } ],
 	"metadata": {
 		"graph": {
-			"baking": { "resolution": 512, "shadows": 16, "trigger": { "quits": false }, "output": "./lightmap.%i.png" }
+			"baking": { "shadows": 16, "trigger": { "quits": false }, "output": "./lightmap.%i.png" }
 		}
 	}
 }

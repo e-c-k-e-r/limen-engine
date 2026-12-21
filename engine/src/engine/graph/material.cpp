@@ -116,7 +116,6 @@ bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material&
 	uf::pack::Writer writer;
 	uf::pack::Manifest manifest;
 	manifest.root = "material.bin";
-	manifest.kind = "material";
 	manifest.size = size;
 
 	pod::Material written = material;

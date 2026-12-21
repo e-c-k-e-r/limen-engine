@@ -168,7 +168,7 @@ namespace impl {
 			uf::description::read( layers, "light.color", lightColor );
 
 			// Iterate primitives for materials
-			auto& primitives = resources.primitives.map[model.primitives[node.mesh]];
+			auto& primitives = resources.primitives.map[model.meshes[node.mesh]];
 			for ( auto& primitive : primitives ) {
 				auto materialID = primitive.instance.materialID;
 				if ( !(0 <= materialID && materialID < model.materials.size()) ) continue;

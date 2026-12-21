@@ -41,6 +41,8 @@ namespace uf {
 		struct Entry {
 			pod::Hook hook;
 			std::atomic<bool> removed{ false };
+			// muted: skipped by call(), its entity is out of the scene; missed: a notification (a call that says nothing) skipped meanwhile
+			std::atomic<bool> muted{ false }, missed{ false };
 		};
 		typedef uf::stl::vector<std::shared_ptr<Entry>> entries_t;
 		typedef uf::stl::unordered_map<name_t, std::shared_ptr<entries_t>> container_t;
@@ -59,6 +61,8 @@ namespace uf {
 		bool exists( const name_t& name );
 		void removeHook( const name_t& name, size_t uid );
 		void removeHooks();
+		// mutes a hook, or hears it again: then a notification it missed meanwhile is said to it once
+		void mute( const name_t& name, size_t uid, bool muted );
 
 		size_t addHook( const name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& = {UF_USERDATA_CTTI(void), 0} );
 		size_t addHook( const name_t& name, const std::function<void()>& callback );

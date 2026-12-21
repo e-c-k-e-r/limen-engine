@@ -40,8 +40,8 @@ namespace {
 			if ( model.uri.find( filter ) == uf::stl::string::npos ) continue;
 			auto& own = uf::graph::ofHolder<uf::graph::Resources>( *entity );
 			for ( const auto& node : model.nodes ) {
-				if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-				auto it = own.primitives.map.find( model.primitives[node.mesh] );
+				if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
+				auto it = own.primitives.map.find( model.meshes[node.mesh] );
 				if ( it == own.primitives.map.end() ) continue;
 				for ( size_t d = 0; d < it->second.size(); ++d ) {
 					const int32_t place = it->second[d].instance.materialID;
