@@ -23,7 +23,7 @@ namespace {
 	std::shared_ptr<const uf::description::Description> graphLayer( const ext::json::Value& graph ) { ext::json::Value keys; keys["graph"] = graph; return uf::description::fromKeys( keys ); }
 	std::shared_ptr<const uf::description::Description> graphLayer( const char* text ) { ext::json::Value graph; ext::json::decode( graph, uf::stl::string( text ) ); return graphLayer( graph ); }
 	// export settings entities/model.json gives every model
-	void plainly( uf::graph::ImportContext& import ) { auto& e = import.exporter; e.pretty = false; e.encoding = "json"; e.compression = "none"; e.quantize = false; e.precision = 4; e.combined = false; }
+	void plainly( uf::graph::ImportContext& import ) { import.exporter.compression = "none"; }
 	// saved at its model's uri with its exporter
 	uf::stl::string saved( uf::graph::ImportContext& import ) { return uf::graph::save( import, import.exporter, import.model->uri ); }
 	// a node description's keys
@@ -88,7 +88,7 @@ TEST(GraphTables_AnImportersLightmapsOffIsNotUndoneByTheModelTemplate, {
 	auto chain = entity->chain();
 	std::reverse( chain.begin(), chain.end() );
 	for ( const auto* layer : chain ) import.layers.emplace_back( layer == entity.get() ? entity : std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), layer ) );
-	EXPECT_EQ( uf::description::jsonOf( chain, "graph.renderer.cull mode" ).as<uf::stl::string>( "" ), uf::stl::string( "back" ) ); // the template is read
+	EXPECT_EQ( uf::description::jsonOf( chain, "graph.baking.shadows" ).as<int>( 0 ), 8192 ); // the template is read
 	uf::description::load( uf::graph::layersOf( import ), uf::graph::importerTable(), &import.importer );
 	EXPECT_TRUE( import.importer.lightmap == uf::property::Toggle::OFF );
 })
@@ -105,7 +105,7 @@ TEST(GraphTables_AFileThatLoadsAModelSetsWhatItIsReadWith, {
 	EXPECT_EQ( import.layers.size(), (size_t) 2 ); // the template, then the file
 	uf::description::load( uf::graph::layersOf( import ), uf::graph::importerTable(), &import.importer );
 	EXPECT_FALSE( import.importer.invert );
-	EXPECT_EQ( uf::description::jsonOf( uf::graph::layersOf( import ), "graph.renderer.cull mode" ).as<uf::stl::string>( "" ), uf::stl::string( "back" ) ); // the template's
+	EXPECT_EQ( uf::description::jsonOf( uf::graph::layersOf( import ), "graph.baking.shadows" ).as<int>( 0 ), 8192 ); // the template's
 })
 
 // an older key is its new name's property and is written under the new name, the old one removed
@@ -140,7 +140,6 @@ TEST(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, 
 	o.getComponent<uf::graph::Instance>();
 	uf::graph::ownModel( o ).imported = ::graphLayer( R"({ "renderer": { "cull mode": "front" }, "ik": [ { "name": "arm", "joints": [ "a", "b" ] } ] })" ); // the importer's ik
 	auto& importer = o.getComponent<uf::graph::Importer>();
-	o.getComponent<uf::graph::Exporter>();
 	graphdetail::readDefaults( o );
 	auto& baker = o.getComponent<ext::BakingBehavior::Metadata>();
 	baker.active = true;
@@ -285,19 +284,6 @@ TEST(GraphIdle_AStreamedGraphKeepsTickingASkinnedOneNeedNot, {
 	}
 })
 
-TEST(GraphIdle_ReallocatedBuffersKeepAGraphAwakeUntilTheyAreBound, {
-	uf::Object o;
-	GraphHolder holder;
-	holder.on( o );
-	settle( o );
-	uf::graph::ofHolder<uf::graph::Drawn>( o ).shouldRebind = true;
-	uf::ObjectBehavior::tick( o );
-	EXPECT_FALSE( o.sleeping( uf::scene::SLEEP_OBJECT ) );
-	uf::graph::ofHolder<uf::graph::Drawn>( o ).shouldRebind = false;
-	uf::ObjectBehavior::tick( o );
-	EXPECT_TRUE( o.sleeping( uf::scene::SLEEP_OBJECT ) );
-})
-
 // posed skins and players beside the queue
 namespace {
 	struct Creature {
@@ -351,19 +337,34 @@ TEST(GraphPose_APosedSkinMakesItsJointsOnceAndAgainWhenToldItMoved, {
 	uf::graph::updateAnimation( c.root, 0.0f );
 	auto point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, -1.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 1.0f, 1.0e-4f );
-	EXPECT_TRUE( c.skin->settled );
+	EXPECT_TRUE( animator.skinned[0].sent != 0 );
 
-	// settled: the joints are not recomputed for a node turned back
+	// sent: the joints are not recomputed for a node turned back
 	uf::animator::pose( &animator, 2 ).orientation = { 0, 0, 0, 1 };
 	uf::graph::updateAnimation( c.root, 0.0f );
 	point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, -1.0f, 1.0e-4f );
 
 	// until it is told
-	c.skin->settled = false;
+	animator.skinned[0].sent = 0;
 	uf::graph::updateAnimation( c.root, 0.0f );
 	point = c.through( 1, { 0, 2, 0 } );
 	EXPECT_NEAR( point.x, 0.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 2.0f, 1.0e-4f );
+})
+
+// a posed skin's joints are given to each instance's object: a second instance of the model, its skin the same, is posed too
+TEST(GraphPose_EachInstanceOfAPosedSkinIsGivenItsJoints, {
+	Creature a, b;
+	b.root.getComponent<uf::graph::Instance>().hold.home = a.holder.store.get(); // both in a's store: one skin
+	b.root.getComponent<uf::graph::Instance>().hold.alive = a.holder.resources().mutex;
+	a.skin->posed = true;
+	for ( auto* c : { &a, &b } ) {
+		auto& animator = c->animator();
+		uf::animator::pose( &animator, 2 ).orientation = { 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) }; // a quarter turn about z
+		uf::graph::updateAnimation( c->root, 0.0f );
+		const auto point = c->through( 1, { 0, 2, 0 } );
+		EXPECT_NEAR( point.x, -1.0f, 1.0e-4f ); EXPECT_NEAR( point.y, 1.0f, 1.0e-4f );
+	}
 })
 
 TEST(GraphAnimation_GraphsThatPlayTheSameAnimationEachGoThroughItAtItsOwnTimeAndNotAsManyTimesAsFast, {
@@ -508,32 +509,36 @@ TEST(GraphCache_AMaterialOfACacheFromBeforeTheTransmissionIsReadAsFarAsItWentAnd
 	EXPECT_TRUE( materials.size() == 1 && materials[0].indexMask == 4 && materials[0].maskTint == pod::Material::Mask::G && materials[0].indexBlendAlbedo == -1 && materials[0].maskBlend == pod::Material::Mask::NONE );
 })
 
-// samplers are cached as filter and address names, not a backend struct, and read back the same
+// a keyed model's parts are read back from its export under the names its source has, once keyed, and an image's wrap with them, as JSON and bytes
 #if !UF_ENV_DREAMCAST
-TEST(GraphCache_SamplersAreWrittenAsWhatTheyDoAndReadBackTheSame, {
-	const uf::stl::string base = "user://cache/tests/graph-samplers"; // overwritten each run
+TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
+	const uf::stl::string base = "user://cache/tests/graph-keyed"; // overwritten each run
 	uf::io::mkdir( base );
 	GraphHolder written;
-	uf::graph::ownModel( written.import ).uri = base + "/model.gltf";
+	auto& model = uf::graph::ownModel( written.import );
+	model.uri = base + "/model.gltf";
+	model.key = "Man";
 	::plainly( written.import );
-	uf::graph::ownModel( written.import ).samplers = { "pixels", "tiles" };
-	auto& pixels = written.resources().samplers[ "pixels" ];
-	pixels.min = pixels.mag = pod::TextureSampler::Filter::NEAREST;
-	pixels.u = pixels.v = pixels.w = pod::TextureSampler::Address::CLAMP_TO_EDGE;
-	auto& tiles = written.resources().samplers[ "tiles" ];
-	tiles.u = pod::TextureSampler::Address::MIRRORED_REPEAT;
-	tiles.v = pod::TextureSampler::Address::CLAMP_TO_EDGE;
-	const auto path = ::saved( written.import );
-
-	GraphHolder read;
-	read.import.layers = { ::graphLayer( R"({ "storage": { "own": true } })" ) }; // kept in the holder's store, not handed to the scene's
-	uf::graph::load( read.import, path );
-	EXPECT_EQ( read.import.model->samplers.size(), size_t(2) );
-	for ( size_t i = 0; i < read.import.model->samplers.size() && i < 2; ++i ) {
-		const auto& from = written.resources().samplers.map.at( written.import.model->samplers[i] );
-		const auto& to = read.resources().samplers.map.at( read.import.model->samplers[i] );
-		EXPECT_TRUE( to.min == from.min && to.mag == from.mag );
-		EXPECT_TRUE( to.u == from.u && to.v == from.v && to.w == from.w );
+	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
+	model.images = { "Man:skin", "Man:tiles" };
+	for ( const auto& key : model.images ) written.resources().images[key].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+	written.resources().images["Man:tiles"].desc.address = uf::renderer::TextureAddress::CLAMP_TO_EDGE;
+	model.textures = { "Man:skin" };
+	written.resources().textures["Man:skin"].index = 0;
+	model.materials = { "Man:body" };
+	written.resources().materials["Man:body"];
+	for ( const bool packed : { false, true } ) {
+		written.import.exporter.pack = packed;
+		const auto path = ::saved( written.import );
+		GraphHolder read;
+		read.import.layers = { ::graphLayer( R"({ "key": "Man", "storage": { "own": true } })" ) }; // kept in the holder's store, not handed to the scene's
+		uf::graph::load( read.import, path );
+		EXPECT_TRUE( read.import.model->images == model.images );
+		EXPECT_TRUE( read.import.model->textures == model.textures );
+		EXPECT_TRUE( read.import.model->materials == model.materials );
+		const auto& images = read.resources().images.map;
+		EXPECT_TRUE( images.count( "Man:tiles" ) && images.at( "Man:tiles" ).desc.address == uf::renderer::TextureAddress::CLAMP_TO_EDGE );
+		EXPECT_TRUE( images.count( "Man:skin" ) && images.at( "Man:skin" ).desc.address == uf::renderer::TextureAddress::REPEAT );
 	}
 })
 
@@ -738,14 +743,13 @@ TEST(GraphImport_TheImporterIsReadFromItsDescriptionInItsOlderFormsToo, {
 TEST(GraphExport_TheExporterIsReadFromItsDescriptionAndAScenesIsTheSameTable, {
 	const auto exporterOf = []( const char* text ) { const auto layer = ::graphLayer( text ); uf::graph::Exporter exporter; uf::description::load( { layer.get() }, uf::graph::exporterTable(), &exporter ); return exporter; };
 	const auto exporter = exporterOf( R"({ "exporter": { "enabled": true, "path": "out/model", "pack": true, "everything": false, "shared": "tex://shared",
-		"compression": false, "precision": 4, "strips": false, "target": "pc", "encode buffers": true, "conversion": "", "quit": true } })" );
+		"compression": false, "strips": false, "target": "pc" } })" );
 	EXPECT_TRUE( exporter.enabled && exporter.pack && !exporter.strips );
 	EXPECT_EQ( exporter.path, uf::stl::string( "out/model" ) );
 	EXPECT_FALSE( exporter.everything );
 	EXPECT_EQ( exporter.shared, uf::stl::string( "tex://shared" ) );
 	EXPECT_EQ( exporter.compression, uf::stl::string( "none" ) );
 	EXPECT_EQ( exporter.target, uf::stl::string( "pc" ) );
-	EXPECT_EQ( exporter.precision, (uint8_t) 4 );
 	EXPECT_EQ( exporterOf( R"({ "exporter": { "compression": true } })" ).compression, uf::stl::string( "auto" ) );
 	const auto none = exporterOf( R"({})" );
 	EXPECT_TRUE( !none.enabled && !none.pack && none.strips && none.everything && none.shared == "data://" && none.target == "both" );
@@ -766,7 +770,7 @@ TEST(GraphExport_ItsImportDescriptionIsInItsExportAndIsReadBackTheSame, {
 	uf::io::mkdir( base );
 	GraphHolder written;
 	uf::graph::ownModel( written.import ).uri = base + "/model.gltf";
-	written.import.exporter.encoding = "json"; written.import.exporter.compression = "none";
+	written.import.exporter.compression = "none";
 	ext::json::Value keys;
 	ext::json::decode( keys, uf::stl::string( R"({
 		"graph": { "renderer": { "cull mode": "none" } },
@@ -909,7 +913,7 @@ TEST(GraphExport_ItsTargetPicksWhichVariantsItHas, {
 		uf::io::mkdir( base );
 		GraphHolder written;
 		uf::graph::ownModel( written.import ).uri = base + "/model.gltf";
-		written.import.exporter.encoding = "json"; written.import.exporter.compression = "none"; written.import.exporter.target = target;
+		written.import.exporter.compression = "none"; written.import.exporter.target = target;
 		uf::stl::vector<uint8_t> pixels( 8 * 8 * 4, 200 );
 		uf::graph::ownModel( written.import ).images = { "checker" };
 		written.resources().images["checker"].data.loadFromBuffer( pixels, { 8, 8 }, 8, 4 );
@@ -1436,8 +1440,9 @@ TEST(GraphRelease_AGraphThatHadNoLightmapLayersLeavesTheLevelsAsTheyAre, {
 	EXPECT_EQ( f.store->getComponent<pod::LightLayers>().levels.count( 7 ), size_t(1) );
 })
 
-// a material's surface goes with its last holder; the surface sounds and fog a graph set go with its token, another's stay
-TEST(GraphRelease_AMaterialsSurfaceGoesWithItsLastHolderAndTheSoundsAndFogAGraphSetGoWithIt, {
+// a material's surface goes with its last holder, so does a surface sound with the last graph that declares it; the fog a graph set goes with
+// its token, another's stays
+TEST(GraphRelease_AMaterialsSurfaceAndASurfaceSoundGoWithTheirLastHolderAndTheFogAGraphSetGoesWithIt, {
 	Fixture f;
 	auto& a = make( f, "crate", 1 ); auto& b = make( f, "crate", 1 ); auto& c = make( f, "barrel", 1 ); // a and b hold crate.mat
 	auto& surfaces = f.store->getComponent<uf::sound::Surfaces>();
@@ -1445,17 +1450,21 @@ TEST(GraphRelease_AMaterialsSurfaceGoesWithItsLastHolderAndTheSoundsAndFogAGraph
 	surfaces.byMaterial["crate.mat"] = "wood";
 	surfaces.byMaterial["barrel.mat"] = "metal";
 	surfaces.sounds["wood"]["stepleft"].waves = { "a.wav" };
-	surfaces.soundsOf["wood/stepleft"] = uf::graph::tokenOf( a );
+	surfaces.soundsOf["wood/stepleft"] = { uf::graph::tokenOf( a ) };
+	surfaces.sounds["wood"]["impactsoft"].waves = { "b.wav" };
+	surfaces.soundsOf["wood/impactsoft"] = { uf::graph::tokenOf( a ), uf::graph::tokenOf( b ) }; // both declare it
 	surfaces.sounds["metal"]["impacthard"].waves = { "c.wav" };
-	surfaces.soundsOf["metal/impacthard"] = uf::graph::tokenOf( c );
+	surfaces.soundsOf["metal/impacthard"] = { uf::graph::tokenOf( c ) };
 	scenery.fog.distance = { 1, 40, 0.5f };
 	scenery.fogOf = uf::graph::tokenOf( a );
 
-	// crate.mat's first holder: the surface stays with b, its sounds and fog go
+	// crate.mat's first holder: the surface stays with b, a's own sound and fog go, the sound b declares too stays
 	EXPECT_TRUE( ::releaseInstance( a ) );
 	EXPECT_EQ( surfaces.byMaterial.count( "crate.mat" ), size_t(1) );
-	EXPECT_EQ( surfaces.sounds.count( "wood" ), size_t(0) );
+	EXPECT_EQ( surfaces.sounds["wood"].count( "stepleft" ), size_t(0) );
 	EXPECT_EQ( surfaces.soundsOf.count( "wood/stepleft" ), size_t(0) );
+	EXPECT_EQ( surfaces.sounds["wood"].count( "impactsoft" ), size_t(1) );
+	EXPECT_TRUE( surfaces.soundsOf["wood/impactsoft"] == uf::stl::unordered_set<uint32_t>( { uf::graph::tokenOf( b ) } ) );
 	EXPECT_TRUE( surfaces.sounds.count( "metal" ) && surfaces.sounds.at( "metal" ).count( "impacthard" ) ); // another's
 	EXPECT_EQ( scenery.fogOf, uint32_t(0) );
 	EXPECT_FLOAT_EQ( scenery.fog.distance.z, 0.0f );
@@ -1466,6 +1475,8 @@ TEST(GraphRelease_AMaterialsSurfaceGoesWithItsLastHolderAndTheSoundsAndFogAGraph
 	EXPECT_TRUE( ::releaseInstance( b ) );
 	EXPECT_EQ( surfaces.byMaterial.count( "crate.mat" ), size_t(0) );
 	EXPECT_EQ( surfaces.byMaterial.count( "barrel.mat" ), size_t(1) );
+	EXPECT_EQ( surfaces.sounds.count( "wood" ), size_t(0) ); // its last
+	EXPECT_EQ( surfaces.soundsOf.count( "wood/impactsoft" ), size_t(0) );
 	EXPECT_EQ( scenery.fogOf, uf::graph::tokenOf( c ) ); // another's fog stays
 	EXPECT_FLOAT_EQ( scenery.fog.distance.z, 0.25f );
 
@@ -1473,6 +1484,25 @@ TEST(GraphRelease_AMaterialsSurfaceGoesWithItsLastHolderAndTheSoundsAndFogAGraph
 	EXPECT_TRUE( surfaces.byMaterial.empty() );
 	EXPECT_TRUE( surfaces.sounds.empty() && surfaces.soundsOf.empty() );
 	EXPECT_EQ( scenery.fogOf, uint32_t(0) );
+})
+
+// `graph.ambient.follow` set on a root: its objects follow the light of where they move, or not, at once
+TEST(GraphDrawn_AnAmbientFollowSetOnARootIsItsObjectsAtOnce, {
+	Fixture f;
+	auto& root = make( f, "lamp", 2 );
+	root.getComponent<uf::graph::DrawDefaults>();
+	const auto following = [&]{
+		size_t n = 0;
+		auto& list = uf::drawable::drawables();
+		std::lock_guard<std::mutex> lock( *list.mutex );
+		for ( auto& item : list.items ) for ( int32_t i = 0; i < 2; ++i ) if ( item.object && item.object == uf::graph::objectOf( root, i ) ) n += item.follows;
+		return n;
+	};
+	EXPECT_EQ( following(), size_t(0) );
+	EXPECT_EQ( uf::property::set( root, "graph.ambient.follow", ext::json::Value( true ) ), uf::stl::string( "" ) );
+	EXPECT_EQ( following(), size_t(2) );
+	EXPECT_EQ( uf::property::set( root, "graph.ambient.follow", ext::json::Value( false ) ), uf::stl::string( "" ) );
+	EXPECT_EQ( following(), size_t(0) );
 })
 
 // a bake's lightmap path is its baking.output, else under its own name, so two graphs in a folder do not share lightmaps
@@ -1575,28 +1605,28 @@ TEST(GraphPlace_ANewImageTakesAPlaceThatWasGivenBackWhenItIsOfItsKindAndTheSlots
 TEST(GraphDrawn_ACopyOfTheRenderersOrStreamingsComponentStartsEmpty, {
 	uf::graph::Drawn a;
 	a.meshIds["crate"] = 7;
+	a.states["crate"].sky = true;
 	a.touched.insert( "crate" );
 	a.touchedAll = true;
 	a.bounds["crate"].emplace_back();
 	uf::graph::Drawn b = a;
 	EXPECT_EQ( a.meshIds.size(), size_t(1) );
 	EXPECT_TRUE( b.meshIds.empty() );
+	EXPECT_TRUE( b.states.empty() );
 	EXPECT_TRUE( b.touched.empty() );
 	EXPECT_FALSE( b.touchedAll );
 	EXPECT_TRUE( b.bounds.empty() );
 	uf::graph::Residency c;
 	c.meshes["crate"] = uf::graph::MESH_EVICTED;
-	c.wanted.insert( 3 );
 	uf::graph::Residency d = c;
 	EXPECT_EQ( c.meshes.size(), size_t(1) );
 	EXPECT_TRUE( d.meshes.empty() );
-	EXPECT_TRUE( d.wanted.empty() );
 	// assignment empties it too, as the renderer's release does
 	b = {};
 	a = b;
-	EXPECT_TRUE( a.meshIds.empty() && a.touched.empty() && !a.touchedAll && a.bounds.empty() );
+	EXPECT_TRUE( a.meshIds.empty() && a.states.empty() && a.touched.empty() && !a.touchedAll && a.bounds.empty() );
 	c = {};
-	EXPECT_TRUE( c.meshes.empty() && c.wanted.empty() );
+	EXPECT_TRUE( c.meshes.empty() );
 })
 
 // the shaders read 32 bit indices, shorter meshes are widened on attach
@@ -1673,8 +1703,8 @@ TEST(GraphHidden_WhatANodeDrawsIsLeftOutOfItsDrawsAndPutBackWhereItWasWithNothin
 
 	EXPECT_TRUE( uf::graph::setHidden( root, nodes[1] ) );
 	EXPECT_FALSE( uf::graph::setHidden( root, nodes[1] ) ); // it is
-	EXPECT_TRUE( uf::graph::isHidden( root, nodes[1] ) );
-	EXPECT_FALSE( uf::graph::isHidden( root, nodes[0] ) );
+	EXPECT_TRUE( uf::renderer::isHidden( uf::graph::objectOf( root, 1 ) ) );
+	EXPECT_FALSE( uf::renderer::isHidden( uf::graph::objectOf( root, 0 ) ) );
 	EXPECT_EQ( uf::graph::hiddenCount( f.drawn() ), size_t(1) );
 	laid = lay( f );
 	for ( uint32_t d = 0; d < 2; ++d ) {
@@ -1802,7 +1832,7 @@ TEST(GraphResidency_AMeshWithNoPlaceToLoadItFromOrThatIsTheWorldsOrAMeshBodysIsN
 	{
 		Fixture f;
 		auto& root = evictable( f, 1 );
-		f.entities.back().setName( "worldspawn" );
+		{ uf::description::Builder named; named.name( "worldspawn" ); uf::graph::ownModel( root ).nodes[0].description = std::make_shared<const uf::description::Description>( named.build() ); }
 		hideAll( root );
 		EXPECT_FALSE( uf::graph::canEvictMesh( root, 0, &why ) ); EXPECT_EQ( why, uf::stl::string( "world" ) );
 	}
@@ -1968,17 +1998,18 @@ TEST(GraphResidency_ShowingTheDrawsOfAnEvictedMeshAsksForItAndTheyAreShownWhenIt
 	auto& root = evictable( f, 2 );
 	hideAll( root );
 	EXPECT_TRUE( uf::graph::evictMesh( root, 0 ) );
-	auto& wanted = f.residency().wanted;
+	// remembered on the entity's drawable, which a renderer restart keeps
+	const auto wanted = [&]{ size_t n = 0; for ( auto& entity : f.entities ) n += entity.getComponent<pod::Drawable>().wanted; return n; };
 
 	// a show request loads the mesh and is remembered, but does not show yet
 	EXPECT_FALSE( uf::graph::setHidden( root, uf::graph::modelOf( root ).nodes[0], false ) );
-	EXPECT_TRUE( uf::graph::isHidden( root, uf::graph::modelOf( root ).nodes[0] ) );
+	EXPECT_TRUE( uf::renderer::isHidden( uf::graph::objectOf( root, 0 ) ) );
 	EXPECT_TRUE( uf::graph::meshState( root, 0 ) == uf::graph::MESH_LOADING );
 	EXPECT_EQ( uf::graph::loadingMeshes( root ), size_t(1) );
-	EXPECT_EQ( wanted.size(), size_t(1) );
+	EXPECT_EQ( wanted(), size_t(1) );
 	// a hide request withdraws it
-	uf::graph::setHidden( root, uf::graph::modelOf( root ).nodes[1], false ); EXPECT_EQ( wanted.size(), size_t(2) );
-	uf::graph::setHidden( root, uf::graph::modelOf( root ).nodes[1], true ); EXPECT_EQ( wanted.size(), size_t(1) );
+	uf::graph::setHidden( root, uf::graph::modelOf( root ).nodes[1], false ); EXPECT_EQ( wanted(), size_t(2) );
+	uf::graph::setHidden( root, uf::graph::modelOf( root ).nodes[1], true ); EXPECT_EQ( wanted(), size_t(1) );
 	// requesting what is evicted or loading is true, what is here is false
 	EXPECT_TRUE( uf::graph::requestMesh( root, 0 ) );
 
@@ -1986,9 +2017,9 @@ TEST(GraphResidency_ShowingTheDrawsOfAnEvictedMeshAsksForItAndTheyAreShownWhenIt
 	graphdetail::meshArrived( root, 0 );
 	EXPECT_TRUE( uf::graph::meshState( root, 0 ) == uf::graph::MESH_RESIDENT );
 	EXPECT_EQ( uf::graph::evictedMeshes( root ), size_t(0) );
-	EXPECT_FALSE( uf::graph::isHidden( root, uf::graph::modelOf( root ).nodes[0] ) );
-	EXPECT_TRUE( uf::graph::isHidden( root, uf::graph::modelOf( root ).nodes[1] ) );
-	EXPECT_TRUE( wanted.empty() );
+	EXPECT_FALSE( uf::renderer::isHidden( uf::graph::objectOf( root, 0 ) ) );
+	EXPECT_TRUE( uf::renderer::isHidden( uf::graph::objectOf( root, 1 ) ) );
+	EXPECT_EQ( wanted(), size_t(0) );
 	EXPECT_FALSE( uf::graph::requestMesh( root, 0 ) ); // it is here
 	// shown, it is not given up
 	EXPECT_FALSE( uf::graph::canEvictMesh( root, 0 ) );
@@ -2019,14 +2050,14 @@ TEST(GraphSounds_AMaterialSoundsAsItsSurfaceThenTheDefaults, {
 	auto& step = surfaces.sounds[metal]["stepleft"];
 	step.waves = { "a.wav", "b.wav" };
 	step.volume = { 0.5f, 0.5f };
-	EXPECT_TRUE( uf::graph::surfaceOf( floorID ) == metal );
-	EXPECT_TRUE( uf::graph::surfaceOf( unsetID ) == "default" );
-	const auto first = uf::graph::soundOf( floorID, "stepleft" ), second = uf::graph::soundOf( floorID, "stepleft" );
+	EXPECT_TRUE( uf::sound::surfaceOf( floorID ) == metal );
+	EXPECT_TRUE( uf::sound::surfaceOf( unsetID ) == "default" );
+	const auto first = uf::sound::waveOf( floorID, "stepleft" ), second = uf::sound::waveOf( floorID, "stepleft" );
 	EXPECT_TRUE( ( first.filename == "a.wav" || first.filename == "b.wav" ) && second.filename != first.filename );
 	EXPECT_NEAR( first.volume, 0.5f, 1.0e-6f );
 	EXPECT_NEAR( first.pitch, 1.0f, 1.0e-6f );
-	EXPECT_TRUE( uf::graph::soundOf( unsetID, "stepleft" ).filename.starts_with( "snd://footstep/" ) ); // the engine's default
-	EXPECT_TRUE( uf::graph::soundOf( floorID, "strain" ).filename.empty() );
+	EXPECT_TRUE( uf::sound::waveOf( unsetID, "stepleft" ).filename.starts_with( "snd://footstep/" ) ); // the engine's default
+	EXPECT_TRUE( uf::sound::waveOf( floorID, "strain" ).filename.empty() );
 	surfaces.byMaterial.erase( floor );
 	surfaces.sounds.erase( metal );
 	resources.materials.erase( floor );
@@ -2160,16 +2191,17 @@ namespace {
 	struct SharedRead {
 		uf::graph::ImportContext import;
 		uf::Object root;
-		SharedRead( const std::shared_ptr<uf::Component>& store, const uf::stl::string& path, const char* text ) {
+		SharedRead( const std::shared_ptr<uf::Component>& store, const uf::stl::string& path, const char* text, bool sceneLightmaps = true ) {
 			ext::json::Value keys;
 			ext::json::decode( keys, uf::stl::string( text ) );
 			keys["storage"]["own"] = true;
 			keys["stream"]["enabled"] = false;
 			import.store = store;
+			import.sceneLightmaps = sceneLightmaps;
 			import.layers = { ::graphLayer( keys ) };
 			::describedAs( root, import.layers );
 			uf::graph::load( import, path );
-			uf::graph::process( import, root );
+			uf::graph::instantiate( import, root );
 			uf::graph::place( import, root );
 		}
 		~SharedRead() {
@@ -2199,6 +2231,26 @@ TEST(GraphShare_TwoReadsOfAFileUnderTheSameKeyInAStoreHoldTheSameModel, {
 	// each its own instance and entities
 	EXPECT_TRUE( uf::graph::entityOf( a.root, 1 ) && uf::graph::entityOf( b.root, 1 ) && uf::graph::entityOf( a.root, 1 ) != uf::graph::entityOf( b.root, 1 ) );
 	EXPECT_EQ( store->getComponent<uf::graph::Resources>().materials.live(), size_t(1) );
+})
+// whether its scene draws lightmaps is what the load was asked with, not the live scene's: reads asked otherwise are models of their own
+TEST(GraphShare_AReadAskedWithoutTheScenesLightmapsIsAModelOfItsOwn, {
+	const auto path = ::shareable();
+	const auto store = std::make_shared<uf::Component>();
+	RendererScene drawn( *store );
+	SharedRead lit( store, path, R"({ "key": "Lit" })" ), again( store, path, R"({ "key": "Lit" })" ), unlit( store, path, R"({ "key": "Lit" })", false );
+	EXPECT_TRUE( lit.model() == again.model() );
+	EXPECT_TRUE( lit.model() != unlit.model() );
+})
+// a page with no `baking.resolution` is the engine unwrapper's, for its baker as for its layout; one that is set is both's
+TEST(GraphLightmaps_APageOfNoResolutionIsTheUnwrappersForItsBakerToo, {
+	const auto path = ::shareable();
+	const auto store = std::make_shared<uf::Component>();
+	RendererScene drawn( *store );
+	SharedRead unset( store, path, R"({ "key": "Unset" })" ), set( store, path, R"({ "key": "Set", "baking": { "resolution": 512 } })" );
+	EXPECT_EQ( unset.model()->lightmaps.page.x, uf::graph::Importer::PAGE );
+	EXPECT_EQ( unset.root.getComponent<ext::BakingBehavior::Metadata>().size.x, uf::graph::Importer::PAGE );
+	EXPECT_EQ( set.model()->lightmaps.page.x, 512u );
+	EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 512u );
 })
 TEST(GraphShare_AReadUnderAnotherKeyOrWithASettingThatShapesTheBuildIsAModelOfItsOwn, {
 	const auto path = ::shareable();

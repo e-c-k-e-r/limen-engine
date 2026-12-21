@@ -158,6 +158,7 @@ uf::asset::Payload uf::Object::resolveToPayload( const uf::stl::string& filename
 	auto payload = uf::asset::resolveToPayload( uf::asset::readable( this->resolveURI( filename ) ), mime );
 	payload.uri = filename;
 	payload.object = this->resolvable<>();
+	if ( payload.type == uf::asset::Type::GRAPH ) uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps", payload.sceneLightmaps );
 	return payload;
 }
 

@@ -150,6 +150,32 @@ TEST(Gltf_AMaterialHasWhatGoesThroughItAndWhatBendsItFromItsExtensions, {
 	EXPECT_TRUE( model[2].indexTransmission == 0 );
 })
 
+// a part with no name, or one an earlier part of its kind has, is named by its kind and place; a node given by a matrix is placed by it
+TEST(Gltf_AnUnnamedOrRepeatedPartIsNamedByItsPlaceAndANodesMatrixPlacesIt, {
+	uf::graph::ImportContext import;
+	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_names_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
+	// turned a quarter about y, twice as big, at 1 2 3
+	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+		"nodes":[{"name":"placed","matrix":[0,0,-2,0, 0,2,0,0, 2,0,0,0, 1,2,3,1]}],
+		"materials":[{},{},{"name":"brick"},{"name":"brick"}]})";
+	ext::json::Value keys;
+	keys["graph"]["exporter"]["enabled"] = false;
+	keys["graph"]["renderer"]["invert"] = false;
+	keys["graph"]["storage"]["own"] = true;
+	import.layers = { uf::description::fromKeys( keys ) };
+	ext::gltf::load( import, path );
+	std::remove( path.c_str() );
+	EXPECT_TRUE( import.model->materials == uf::stl::vector<uf::stl::string>( { "material/0", "material/1", "brick", "material/3" } ) );
+	EXPECT_EQ( uf::graph::ofHolder<uf::graph::Resources>( import ).materials.map.size(), (size_t) 4 );
+	EXPECT_TRUE( import.model->nodes.size() == 1 );
+	if ( import.model->nodes.size() != 1 ) return;
+	const auto local = uf::graph::localOf( import, 0 );
+	EXPECT_NEAR( local.position.x, 1.0f, 1.0e-5f ); EXPECT_NEAR( local.position.y, 2.0f, 1.0e-5f ); EXPECT_NEAR( local.position.z, 3.0f, 1.0e-5f );
+	EXPECT_NEAR( local.scale.x, 2.0f, 1.0e-5f ); EXPECT_NEAR( local.scale.y, 2.0f, 1.0e-5f ); EXPECT_NEAR( local.scale.z, 2.0f, 1.0e-5f );
+	const auto x = uf::quaternion::rotate( local.orientation, pod::Vector3f{ 1, 0, 0 } );
+	EXPECT_NEAR( x.x, 0.0f, 1.0e-5f ); EXPECT_NEAR( x.z, -1.0f, 1.0e-5f );
+})
+
 // node extras are its description, material extras a delta; the description's deltas by id override them
 TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderTheDescriptionsById, {
 	uf::graph::ImportContext import;

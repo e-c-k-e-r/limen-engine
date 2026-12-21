@@ -311,7 +311,6 @@ uf::renderer::DrawableId ext::vulkan::addDrawable( uf::renderer::SceneId scene, 
 	graphic.descriptor.cullMode = ::cullOf( state.cull );
 	if ( state.sky ) graphic.descriptor.aux = 1;
 	if ( state.forward ) graphic.descriptor.renderTarget = 1;
-	if ( state.giStatic ) graphic.material.metadata.json["gi"]["static"] = true;
 	::attachShaders( *d, mesh );
 	::bindBuffers( *d, mesh );
 	graphic.process = true;

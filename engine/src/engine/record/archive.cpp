@@ -2,7 +2,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x31524655; // "UFR1"
-	constexpr uint8_t VERSION = 2; // 1 keyed entries by node index and name
+	constexpr uint8_t VERSION = 2; // 1, entries by node index and name, is refused
 
 	uint32_t checksum( const uint8_t* data, size_t length ) {
 		return uf::algo::fnv1a_bytes<uint32_t>( data, length );
@@ -13,11 +13,11 @@ namespace {
 	}
 }
 
-uf::stl::vector<uint8_t> uf::record::archive( const uf::stl::string& graph, const uf::stl::vector<Entry>& entries ) {
+uf::stl::vector<uint8_t> uf::record::archive( const uf::stl::string& scope, const uf::stl::vector<Entry>& entries ) {
 	Writer writer;
 	writer.u32( MAGIC );
 	writer.u8( VERSION );
-	writer.string( graph );
+	writer.string( scope );
 	writer.varint( entries.size() );
 	for ( auto& entry : entries ) {
 		writer.string( entry.id );
@@ -29,7 +29,7 @@ uf::stl::vector<uint8_t> uf::record::archive( const uf::stl::string& graph, cons
 	return writer.data();
 }
 
-bool uf::record::unarchive( const uf::stl::vector<uint8_t>& data, const uf::stl::string& graph, uf::stl::vector<Entry>& out, uf::stl::string* why, const uf::stl::string& formerly ) {
+bool uf::record::unarchive( const uf::stl::vector<uint8_t>& data, const uf::stl::string& scope, uf::stl::vector<Entry>& out, uf::stl::string* why ) {
 	if ( data.size() < 4 + 1 + 1 + 1 + 4 ) return refuse( why, "too short to be a file of records" );
 	{
 		Reader tail( data.data() + data.size() - 4, 4 );
@@ -37,17 +37,15 @@ bool uf::record::unarchive( const uf::stl::vector<uint8_t>& data, const uf::stl:
 	}
 	Reader reader( data.data(), data.size() - 4 );
 	if ( reader.u32() != MAGIC ) return refuse( why, "not a file of records" );
-	const uint8_t version = reader.u8();
-	if ( version != VERSION && version != 1 ) return refuse( why, "a version of the format that is not this one's" );
-	if ( reader.string() != ( version == 1 && !formerly.empty() ? formerly : graph ) ) return refuse( why, "of another graph" );
+	if ( reader.u8() != VERSION ) return refuse( why, "a version of the format that is not this one's" );
+	if ( reader.string() != scope ) return refuse( why, "of another graph" );
 	const uint64_t count = reader.varint();
 	if ( !reader.ok() || count > reader.remaining() ) return refuse( why, "says more entries than it has" ); // an entry is more than a byte
 	uf::stl::vector<Entry> read;
 	read.reserve( (size_t) count );
 	for ( uint64_t i = 0; i < count; ++i ) {
 		Entry entry;
-		if ( version == 1 ) entry.node = (int32_t) reader.varint();
-		else entry.id = reader.string();
+		entry.id = reader.string();
 		entry.name = reader.string();
 		const uint64_t size = reader.varint();
 		if ( !reader.ok() || size > reader.remaining() ) return refuse( why, "an entry is longer than the file" );

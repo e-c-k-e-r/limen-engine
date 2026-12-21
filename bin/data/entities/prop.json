@@ -6,7 +6,6 @@
 	"metadata": {
 		"holdable": true,
 		"physics": {
-			"mass": 0,
 		//	"inertia": false,
 			"type": "bounding box"
 		//	"type": "mesh"

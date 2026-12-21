@@ -73,7 +73,7 @@ size_t uf::graph::unwrap( uf::graph::ImportContext& import ) {
 
 	const auto& importer = import.importer;
 	pod::Unwrap::Settings settings;
-	settings.resolution = importer.page.x ? importer.page.x : 2048;
+	settings.resolution = importer.page.x ? importer.page.x : uf::graph::Importer::PAGE;
 	settings.padding = importer.unwrapping.padding;
 	settings.texelsPerUnit = importer.unwrapping.texelsPerUnit;
 	settings.angle = importer.unwrapping.angle;

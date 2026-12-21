@@ -169,8 +169,8 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 	pod::LightmapTile b;
 	b.coord = { 7, 0 }; b.size = { 2, 1 };
 	b.layers.push_back( layerOf( 40, 2, 0.5f, 0.5f, 0.5f ) ); // no base
-	lights.atlases["lightmap.node_3"] = { a, b };
-	lights.atlases["lightmap.model_1"] = { tileOf( 0, 0, 2, 2, 0.2f, 5, 0.1f ) };
+	lights.atlases["level:lightmap.node_3"] = { a, b };
+	lights.atlases["level:lightmap.model_1"] = { tileOf( 0, 0, 2, 2, 0.2f, 5, 0.1f ) };
 	lights.atlases["not a lightmap of this graph"] = { tileOf( 0, 0, 1, 1, 0.2f, 9, 0.1f ) };
 	lights.levels[40] = 0.0f; lights.levels[33] = 0.5f;
 	lights.presetStyles = true;
@@ -178,11 +178,12 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 	// only the atlases of the graph are saved
 	uf::graph::Manifest::LightLayers layout;
 	uf::stl::vector<uint8_t> blob;
-	EXPECT_TRUE( uf::lightmap::pack( lights, { "lightmap.node_3", "lightmap.model_1", "an image with none" }, layout, blob ) );
+	EXPECT_TRUE( uf::lightmap::pack( lights, { "level:lightmap.node_3", "level:lightmap.model_1", "an image with none" }, "level:", layout, blob ) );
 	EXPECT_GT( blob.size(), (size_t) 0 );
 	EXPECT_EQ( layout.atlases.size(), (size_t) 2 );
+	EXPECT_EQ( layout.atlases[0].image, uf::stl::string( "lightmap.node_3" ) ); // saved without the graph's key
 
-	// round trip, keys prefixed with the graph's
+	// round trip, keys prefixed with the graph's once
 	pod::LightLayers back;
 	EXPECT_TRUE( uf::lightmap::unpack( layout, blob, "level:", back ) );
 	EXPECT_EQ( back.atlases.size(), (size_t) 2 );
@@ -214,7 +215,7 @@ TEST(Lightmap_LayersThatAreNotWholeAreNotTaken, {
 	lights.atlases["a"] = { tileOf( 0, 0, 2, 2, 0.2f, 5, 0.1f ) };
 	uf::graph::Manifest::LightLayers layout;
 	uf::stl::vector<uint8_t> blob;
-	EXPECT_TRUE( uf::lightmap::pack( lights, { "a" }, layout, blob ) );
+	EXPECT_TRUE( uf::lightmap::pack( lights, { "a" }, "", layout, blob ) );
 
 	blob.resize( blob.size() - 5 );
 	pod::LightLayers back;
@@ -225,7 +226,7 @@ TEST(Lightmap_LayersThatAreNotWholeAreNotTaken, {
 
 	uf::graph::Manifest::LightLayers nothing;
 	uf::stl::vector<uint8_t> none;
-	EXPECT_FALSE( uf::lightmap::pack( pod::LightLayers{}, { "a" }, nothing, none ) );
+	EXPECT_FALSE( uf::lightmap::pack( pod::LightLayers{}, { "a" }, "", nothing, none ) );
 	const uf::graph::Manifest::LightLayers empty;
 	EXPECT_FALSE( uf::lightmap::unpack( empty, none, "", back ) );
 })

@@ -115,10 +115,13 @@ size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) 
 
 	// masks are cached under the file's name, or the seed of a generated world
 	const auto& graphModel = uf::graph::modelOf( root );
-	uf::gi::Cache cache;
-	uf::description::load( uf::graph::layersOf( root ), uf::gi::Cache::properties(), &cache );
-	const auto file = uf::graph::fileOf( root );
-	const uf::stl::string cacheName = !cache.name.empty() ? file + "#" + cache.name : file;
+	auto& cacheName = world.caches[token];
+	if ( cacheName.empty() ) {
+		uf::gi::Cache cache;
+		uf::description::load( uf::graph::layersOf( root ), uf::gi::Cache::properties(), &cache );
+		const auto file = uf::graph::fileOf( root );
+		cacheName = !cache.name.empty() ? file + "#" + cache.name : file;
+	}
 	size_t rebuilt = 0;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
@@ -211,7 +214,6 @@ size_t uf::gi::follow( uf::Object& root, const pod::Vector3f& eye, double budget
 // `engine.scenes.gi.reach` makes the static grid follow the eye, the world ring tells it, else it's saved once
 void uf::gi::followEye( uf::Scene& scene ) {
 	if ( !uf::renderer::caps().gi || uf::gi::reach() <= 0.0f ) return;
-	static uf::stl::unordered_map<uint32_t, std::pair<size_t, bool>> known;
 	auto& controller = scene.getController();
 	if ( !controller.hasComponent<pod::Transform<>>() ) return;
 	const pod::Vector3f eye = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position;
@@ -220,12 +222,8 @@ void uf::gi::followEye( uf::Scene& scene ) {
 		if ( !instance ) continue;
 		const auto& model = *instance->model;
 		if ( model.nodes.empty() || instance->hold.released ) continue;
-		auto& seen = known[uf::graph::tokenOf( *entity )];
-		if ( seen.first != model.nodes.size() ) {
-			seen.first = model.nodes.size(); seen.second = false;
-			for ( const auto& node : model.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( *entity, node ) ) { seen.second = true; break; }
-		}
-		if ( !seen.second ) continue;
+		// asked each time: a node's `gi.static` may change
+		if ( std::none_of( model.nodes.begin(), model.nodes.end(), [&]( const pod::Node& node ) { return 0 <= node.mesh && uf::graph::isStaticWorld( *entity, node ); } ) ) continue;
 		pod::Vector3f at = eye;
 		if ( entity->hasComponent<pod::Transform<>>() ) at = at - uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
 		uf::gi::follow( *entity, at );
@@ -239,6 +237,7 @@ size_t uf::gi::dropSlices( uf::gi::SceneGrid& grid, uint32_t token, int32_t node
 	if ( !grid.world || token == 0 ) return 0;
 	const uf::stl::string prefix = node < 0 ? FMT_FORMAT( "{}:", token ) : FMT_FORMAT( "{}:{}:", token, node );
 	std::lock_guard<std::mutex> lock( grid.world->mutex );
+	if ( node < 0 ) grid.world->caches.erase( token );
 	size_t dropped = 0;
 	for ( auto it = grid.world->slices.begin(); it != grid.world->slices.end(); ) {
 		if ( !it->first.starts_with( prefix ) ) { ++it; continue; }

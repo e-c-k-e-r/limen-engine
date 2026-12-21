@@ -129,15 +129,12 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	// fill texels between charts and past slanted edges from their neighbours, `baking.dilate` texels out
 	for ( auto& image : images ) uf::lightmap::dilate( image, metadata.dilate );
 
-	// ambient probes for moving things, sampled from each model's lightmaps into `<model>.probes` beside it
+	// ambient probes for moving things, sampled from the lightmaps of each model these pages are its own of into `<model>.probes` beside it
 	// before the images are written: the Dreamcast conversion modifies them
-	{
-		const auto directory = uf::io::directory( metadata.output );
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
-			if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) return;
-			if ( uf::io::directory( uf::graph::fileOf( *entity ) ) == directory ) uf::graph::bakeAmbient( *entity, images );
-		});
-	}
+	uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
+		if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) return;
+		if ( uf::io::resolveURI( uf::graph::lightmapsOf( *entity ), uf::io::directory( uf::graph::fileOf( *entity ) ) ) == metadata.output ) uf::graph::bakeAmbient( *entity, images );
+	});
 
 #if UF_BAKER_SAVE_MULTITHREAD
 	auto tasks = uf::thread::schedule(true);
@@ -207,7 +204,6 @@ const uf::property::Table& ext::BakingBehavior::Metadata::properties() {
 		UF_PROPERTY( trigger.quits, "baking.trigger.quits", "quit after writing" ).was( "baking.trigger.quit" ),
 		UF_PROPERTY( start.settle, "baking.settle", "seconds lights must settle before baking" ).min( 0 ),
 		UF_PROPERTY( start.wait, "baking.wait", "max settle wait, seconds" ).min( 0 ),
-		UF_PROPERTY( cull, "baking.cull", "skip unseen" ),
 	} );
 	return table;
 }
@@ -225,7 +221,7 @@ namespace {
 		if ( json.contains( "baking" ) ) ::upgradeOf( json["baking"] );
 		if ( json.contains( "graph" ) && json["graph"].is_object() && json["graph"].contains( "baking" ) ) ::upgradeOf( json["graph"]["baking"] );
 	}
-	// a root's baker reads its `graph.baking`, present whether it bakes or not, see uf::graph::process; any other baker its own `baking`
+	// a root's baker reads its `graph.baking`, present whether it bakes or not, see uf::graph::instantiate; any other baker its own `baking`
 	static uf::StaticInitialization bakingProperties( []{
 		using Metadata = ext::BakingBehavior::Metadata;
 		// settings, not recorded

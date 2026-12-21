@@ -267,7 +267,6 @@ namespace uf {
 			bool clockwise = true; // its front faces wind clockwise
 			bool sky = false; // a map's sky geometry: drawn behind everything
 			bool forward = false; // blended: the forward pass
-			bool giStatic = false; // part of the static GI volume
 			bool skinned = false;
 			bool instanced = false;
 			bool baking = false; // drawn into baked lightmaps too
@@ -403,6 +402,7 @@ namespace uf {
 		inline void setGI( ViewId view, const ViewGI& gi ) { if ( backend->setGI ) backend->setGI( view, gi ); }
 
 		inline SceneId createScene() { return backend->createScene(); }
+		extern UF_API size_t initialBufferElements; // a scene's storage arrays' first size, elements: `engine.graph.initial buffer elements`
 		void UF_API destroyScene( SceneId scene ); // (its layout too, scene.cpp)
 		inline bool uploadArray( SceneId scene, SceneArray array, const void* data, size_t bytes, const uf::stl::vector<ByteRange>& changed = {} ) { return scene && backend->uploadArray( scene, array, data, bytes, changed ); }
 		inline bool downloadArray( SceneId scene, SceneArray array, void* data, size_t bytes ) { return scene && backend->downloadArray && backend->downloadArray( scene, array, data, bytes ); }

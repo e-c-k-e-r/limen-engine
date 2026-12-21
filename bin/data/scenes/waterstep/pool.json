@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "pool",
 	"metadata": {
 		"medium": { "kind": "water", "min": [ -40, -5, -40 ], "max": [ 40, 5, 40 ], "surface": 1.3 }

@@ -153,7 +153,7 @@ void graphdetail::widenIndices( uf::Mesh& mesh ) {
 	mesh.updateDescriptor();
 }
 
-static uf::graph::Instance* convertWith( uf::Object& object, bool process, bool unlessDeleted = false ) {
+static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted = false ) {
 	auto& holder = uf::graph::currentHolder();
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *resources.mutex );
@@ -164,7 +164,6 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool process, bool 
 	instance.hold.alive = resources.mutex;
 	instance.hold.released = false;
 	object.getComponent<uf::graph::Importer>();
-	object.getComponent<uf::graph::Exporter>();
 	object.getComponent<uf::graph::Streaming>();
 
 	object.wake();
@@ -192,12 +191,6 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool process, bool 
 		value.previous = value.model;
 		graphdetail::addObject( object, instance.model->nodes[index], entity, value, false );
 		graphdetail::drawMesh( object, entity );
-	}
-
-	if ( process ) {
-		for ( auto index : instance.model->root.children ) {
-			uf::graph::process( object, index, object );
-		}
 	}
 
 	const auto& model = *instance.model;
@@ -242,13 +235,12 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool process, bool 
 	}
 
 	uf::graph::touch( object );
-	uf::graph::reload();
 
 	return &object.getComponent<uf::graph::Instance>();
 }
 
-uf::graph::Instance& uf::graph::convert( uf::Object& object, bool process ) {
-	return *convertWith( object, process );
+uf::graph::Instance& uf::graph::convert( uf::Object& object ) {
+	return *convertWith( object );
 }
 
 bool uf::graph::attach( uf::Object& object ) {
@@ -258,10 +250,10 @@ bool uf::graph::attach( uf::Object& object ) {
 		uf::graph::release( *instance );
 		*instance = {};
 	}
-	return convertWith( object, false, true ) != NULL;
+	return convertWith( object, true ) != NULL;
 }
 
-// a graph imported from source is not streamed, only a saved one per readCache's `stream.*`; set from the import's start so a material asset's
+// a graph imported from source is not streamed, only a saved one per readExport's `stream.*`; set from the import's start so a material asset's
 // images, uf::graph::linkMaterial, load now
 void graphdetail::unstreamed( uf::graph::Streaming& streams ) {
 	streams.enabled = false;
@@ -276,7 +268,6 @@ void uf::graph::preprocess( uf::graph::ImportContext& import, const uf::stl::str
 	import.absolute.clear();
 	import.regions.clear();
 	import.in.clear();
-	import.described = false;
 	import.atlases.clear();
 	if ( !import.store ) import.store = std::make_shared<uf::Component>();
 	if ( !filename.empty() ) uf::graph::ownModel( import ).uri = filename;
@@ -437,7 +428,6 @@ void uf::graph::import( uf::Component& to, uf::Component& from ) {
 	target.images.merge(std::move(source.images));
 	target.materials.merge(std::move(source.materials));
 	target.textures.merge(std::move(source.textures));
-	target.samplers.merge(std::move(source.samplers));
 	target.skins.merge(std::move(source.skins));
 	target.animations.merge(std::move(source.animations));
 }

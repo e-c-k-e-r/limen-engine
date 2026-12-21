@@ -136,6 +136,12 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 		});
 	}
 	uf::thread::execute( tasks );
+	// no `baking.resolution`: the size xatlas picked is the page its baker bakes
+	if ( !import.importer.page.x ) {
+		pod::Vector2ui page = {};
+		for ( auto& pair : atlases ) page = { std::max( page.x, (uint32_t) pair.second.pointer->width ), std::max( page.y, (uint32_t) pair.second.pointer->height ) };
+		uf::graph::ownModel( import ).lightmaps.page = page;
+	}
 
 	for ( auto& pair : atlases ) {
 		auto& atlas = pair.second;

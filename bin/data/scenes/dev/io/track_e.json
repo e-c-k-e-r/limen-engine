@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "t_track_e",
 	"behaviors": [ "PathNodeBehavior" ],
 	"transform": {

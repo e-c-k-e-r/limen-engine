@@ -221,31 +221,11 @@ namespace impl {
 		char auxSchema2[16];
 	};
 
-	// ?
-	struct PropertyAnimLight {
-		uint32_t mode;
-		float millis;
-		pod::Vector3f color;
-		float brightness;
-		float radius;
-	};
-
 	struct PropertyFrobInfo {
 		uint32_t world_action;
 		uint32_t inv_action;
 		uint32_t tool_action;
 		uint32_t pad;
-	};
-
-	struct PropertyJointPos {
-		float el[6];
-	};
-
-	struct PropertyBitmapWorldspace {
-		float x_size;
-		float y_size;
-		float x_feet_per_tile;
-		float y_feet_per_tile;
 	};
 
 	enum PropertyRenderTypeEnum : int32_t {
@@ -553,16 +533,9 @@ namespace impl {
 			uf::stl::unordered_map<int32_t, uf::stl::string> useMsg; // P$UseMsg: a TrapMessage's text, `name: "text"`
 			uf::stl::unordered_map<int32_t, uf::stl::string> ai; // P$AI: behaviour set; having one makes it an ai
 
-			uf::stl::unordered_map<int32_t, int32_t> hasRefs;
 			uf::stl::unordered_map<int32_t, float> renderAlpha;
 			uf::stl::unordered_map<int32_t, float> selfIllum;
-			uf::stl::unordered_map<int32_t, int32_t> objShad;
 			uf::stl::unordered_map<int32_t, int32_t> renderType;
-			uf::stl::unordered_map<int32_t, int32_t> invisible;
-
-			uf::stl::unordered_map<int32_t, PropertyJointPos> jointPos;
-			uf::stl::unordered_map<int32_t, PropertyBitmapWorldspace> bitmapWorldspace;
-			uf::stl::unordered_map<int32_t, int32_t> bitmapAnimation;
 		} properties;
 
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> fileDatabase;

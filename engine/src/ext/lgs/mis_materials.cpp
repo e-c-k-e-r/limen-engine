@@ -171,7 +171,7 @@ namespace impl {
 			auto& primitives = resources.primitives.map[model.primitives[node.mesh]];
 			for ( auto& primitive : primitives ) {
 				auto materialID = primitive.instance.materialID;
-				if ( !(0 <= materialID && materialID <= model.materials.size()) ) continue;
+				if ( !(0 <= materialID && materialID < model.materials.size()) ) continue;
 
 				auto& materialName = model.materials[materialID];
 				auto& material = resources.materials[materialName];

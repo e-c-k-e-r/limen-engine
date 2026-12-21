@@ -1,7 +1,5 @@
 {
-	"type": "Object",
 	"name": "Craeture",
-	"ignore": false,
 	"import": "./craetureModel.json",
 	"assets": [
 	//	"lua://craeture.lua"
@@ -23,17 +21,7 @@
 		}
 	},
 	"metadata": {
-		"holdable": true,
-		"graph": {
-			"debug": {
-				"draw": {
-					"armature": false
-				}
-			},
-			"physics": {
-				"ragdoll": false
-			}
-		}
+		"holdable": true
 		/*
 		"physics": {
 			"gravity": [ 0, -9.81, 0 ],

@@ -244,7 +244,6 @@ TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
 	ctx.links.push_back( { 11, 12, 5 } ); // not a start
 	impl::processLinks( import, ctx );
 	EXPECT_TRUE( uf::graph::nameOf( import, 1 ) == "info_player_start" );
-	EXPECT_TRUE( ctx.nodeObjects[1].startingPoint == "Starting Point" ); // what it was called is kept
 	EXPECT_TRUE( uf::graph::nameOf( import, 0 ) == "object #11" && uf::graph::nameOf( import, 2 ) == "Second Start" );
 	EXPECT_TRUE( ctx.nodeObjects[0].links.size() == 1 );
 })

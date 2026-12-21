@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "Actor",
 	"import": "/model.json",
 	// HL2's male_02, not a ragdoll: it stands playing a sequence of the game's, and the chains its model describes (`rhand`, `lhand`, `rfoot`, `lfoot`: graph.metadata["ik"]) are put at a target
@@ -9,17 +8,16 @@
 	],
 	"transform": {
 		"position": [ 6, 0.75, -7.8 ],
-		"rotation": { "axis": [ 0, 1, 0 ], "angle": 1.5707963 },
-		"scale": [ 1, 1, 1 ]
+		"rotation": { "axis": [ 0, 1, 0 ], "angle": 1.5707963 }
 	},
 	"metadata": {
 		"graph": {
 			"key": "Actor",
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
 			"renderer": { "skinned": true },
 			"valve": { "animations": [ "idle_subtle" ] },
-			"animations": { "animation": "idle_subtle", "speed": 1.0 },
+			"animations": { "animation": "idle_subtle" },
 			"rig": { "ground": { "feet": [ "rfoot", "lfoot" ] } }
 		}
 	}

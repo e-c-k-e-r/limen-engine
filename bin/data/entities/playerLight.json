@@ -1,6 +1,5 @@
 {
 	"import": "/light.json",
-	"ignore": false,
 	"assets": [
 	],
 	"transform": {
@@ -15,7 +14,6 @@
 	"metadata": {
 		"light": {
 			"type": "spot",
-			"color": [1, 1, 1],
 			// (a Source flashlight: a 45 degree cone, soft at its edge, that reaches 750 units = 19 m (r_flashlightfov, r_flashlightfar); it is not a bright light, the pool it makes is what lets you see)
 			"power": 15,
 			"fov": 45,

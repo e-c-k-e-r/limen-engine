@@ -37,9 +37,8 @@ namespace pod {
 		uf::stl::vector<int32_t> joints;
 		uf::stl::vector<pod::Matrix4f> inverseBindMatrices;
 
-		// posed: joints follow their nodes; settled: matrices computed, clear to recompute
+		// posed: joints follow their nodes, given to each instance's object once and again when they move (uf::Animator::Skinned::sent)
 		bool posed = false;
-		bool settled = false;
 	};
 
 	struct UF_API Bone {
@@ -98,19 +97,6 @@ namespace pod {
 		pod::StreamRegion full;
 		size_t fullFormat = 0;
 	};
-
-	// glTF sampling, backend independent
-	struct UF_API TextureSampler {
-		using Filter = uf::renderer::TextureFilter;
-		using Address = uf::renderer::TextureAddress;
-
-		Filter min = Filter::LINEAR;
-		Filter mag = Filter::LINEAR;
-		Address u = Address::REPEAT;
-		Address v = Address::REPEAT;
-		Address w = Address::REPEAT;
-	};
-
 }
 
 namespace pod {

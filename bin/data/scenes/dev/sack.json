@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "Sack",
 	"import": "/model.json",
 	// Episode Two's hive web sack, which hangs from the ceiling and has a jiggle bone (graph.metadata["springs"]: the importer reads it from the model). Those are mounted from the config's VPKs: Half-Life 2/ep2
@@ -7,14 +6,12 @@
 		"valve://models/props_hive/websackceiling04.mdl"
 	],
 	"transform": {
-		"position": [ 2.5, 3, 0 ],
-		"rotation": { "axis": [ 0, 1, 0 ], "angle": 0 },
-		"scale": [ 1, 1, 1 ]
+		"position": [ 2.5, 3, 0 ]
 	},
 	"metadata": {
 		"graph": {
 			"key": "Sack",
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
 			"renderer": { "skinned": true }
 		}

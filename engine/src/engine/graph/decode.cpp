@@ -315,7 +315,7 @@ namespace {
 		static uf::stl::unordered_map<uf::stl::string, uf::graph::reader_t> map;
 		return map;
 	}
-	void readCache( uf::graph::ImportContext& import, const uf::stl::string& filename );
+	void readExport( uf::graph::ImportContext& import, const uf::stl::string& filename );
 
 	// what of a saved graph streams; auto: where the renderer streams, none with no radius
 	void readAsSaved( uf::graph::ImportContext& import ) {
@@ -341,8 +341,6 @@ namespace {
 	uf::stl::string sharedAs( const uf::graph::ImportContext& import, const uf::graph::Importer& importer, const uf::stl::string& filename ) {
 		uf::graph::Exporter exporter;
 		uf::description::load( uf::graph::layersOf( import ), uf::graph::exporterTable(), &exporter );
-		bool sceneLightmaps = true;
-		uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps", sceneLightmaps );
 		const auto& caps = uf::renderer::caps();
 		uf::stl::vector<uint8_t> bytes;
 		uf::stl::writer out( bytes );
@@ -351,7 +349,7 @@ namespace {
 		out.string( import.root );
 		uf::property::packAll( uf::graph::Importer::properties(), &importer, out );
 		uf::property::packAll( uf::graph::Exporter::ofGraph(), &exporter, out );
-		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, sceneLightmaps } ) out.u8( bit );
+		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, import.sceneLightmaps } ) out.u8( bit );
 		return uf::stl::string( bytes.begin(), bytes.end() );
 	}
 	// reuses a model the registry already built under that key; its importer is read again, its parts stream as its builder's did
@@ -388,16 +386,12 @@ bool uf::graph::registerReader( const uf::stl::vector<uf::stl::string>& keys, co
 		staged->import.layers = payload.layers;
 		staged->import.root = payload.root;
 		staged->import.uri = payload.parentUri;
+		staged->import.sceneLightmaps = payload.sceneLightmaps;
 		uf::graph::stage( *staged, payload.filename );
 		payload.product = std::move( staged );
 		return true;
 	} } );
 }
-namespace {
-	uf::stl::unordered_set<uf::stl::string>& editableKinds() { static uf::stl::unordered_set<uf::stl::string> set; return set; }
-}
-void uf::graph::keepSource( const uf::stl::vector<uf::stl::string>& extensions ) { for ( const auto& e : extensions ) ::editableKinds().insert( uf::string::lowercase( e ) ); }
-bool uf::graph::keepsSource( const uf::stl::string& filename ) { return ::editableKinds().count( uf::string::lowercase( uf::io::extension( filename, -1 ) ) ) > 0; }
 void uf::graph::load( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
 	uf::graph::Importer importer;
 	uf::description::load( uf::graph::layersOf( import ), uf::graph::importerTable(), &importer );
@@ -411,15 +405,15 @@ void uf::graph::load( uf::graph::ImportContext& import, const uf::stl::string& f
 	auto reader = ::readers().find( basename );
 	if ( reader == ::readers().end() ) reader = ::readers().find( uf::string::lowercase( uf::io::extension( filename ) ) );
 	if ( reader != ::readers().end() ) reader->second( import, filename );
-	else ::readCache( import, filename );
+	else ::readExport( import, filename );
 	// shared under sharedAs once built, in uf::graph::enter
 }
 // a graph saved by the exporter
-static uf::StaticInitialization graphCacheReader( []{
-	uf::graph::registerReader( { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, ::readCache );
+static uf::StaticInitialization graphExportReader( []{
+	uf::graph::registerReader( { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, ::readExport );
 } );
 // one image of a saved graph, `graph.json#image/<name>`; registered after the graph reader so an unselected load stays a graph
-static uf::StaticInitialization graphCacheImageLoader( []{
+static uf::StaticInitialization graphExportImageLoader( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( uf::Image& image, uf::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "image/" ) ) return false;
 		const uf::stl::string name = payload.selector.substr( 6 );
@@ -510,7 +504,7 @@ size_t uf::graph::readImagesAgain( uf::Object& root ) {
 	return read;
 }
 namespace {
-void readCache( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+void readExport( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
 	const uf::stl::string directory = uf::io::directory( filename ) + "/";
 	uf::graph::Manifest manifest;
 	UF_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
@@ -606,39 +600,6 @@ void readCache( uf::graph::ImportContext& import, const uf::stl::string& filenam
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading sampler information...");
-		const auto& node = manifest.samplers;
-		if ( !node.names.empty() ) {
-			auto filter = []( const uf::stl::string& name ) { return name == "nearest" ? pod::TextureSampler::Filter::NEAREST : pod::TextureSampler::Filter::LINEAR; };
-			auto address = []( const uf::stl::string& name ) {
-				return name == "clamp" ? pod::TextureSampler::Address::CLAMP_TO_EDGE : name == "mirrored" ? pod::TextureSampler::Address::MIRRORED_REPEAT : pod::TextureSampler::Address::REPEAT;
-			};
-			const auto& names = node.names;
-			// older caches wrote a backend's own structs to samplers.bin instead: those samplers keep the defaults
-			const auto& descriptors = node.descriptors;
-			bool described = descriptors.size() == names.size();
-
-			model.samplers.reserve(names.size());
-			resources.samplers.reserve(names.size());
-
-			for (size_t i = 0; i < names.size(); ++i) {
-				auto name = key + names[i];
-				auto& sampler = resources.samplers[name];
-				if ( described ) {
-					const auto& d = descriptors[i];
-					sampler.min = filter( d.min );
-					sampler.mag = filter( d.mag );
-					sampler.u = address( d.u );
-					sampler.v = address( d.v );
-					sampler.w = address( d.w );
-				}
-				model.samplers.emplace_back(name);
-			}
-		}
-		UF_DEBUG_TIMER_MULTITRACE("Read sampler information");
-	});
-
-	tasks.queue([&]{
 		const auto& node = manifest.ambientProbes;
 		if ( !node.buffer.empty() ) {
 			uf::stl::vector<uint8_t> blob;
@@ -704,6 +665,7 @@ void readCache( uf::graph::ImportContext& import, const uf::stl::string& filenam
 			auto& entry = resources.images[name] = decodeImage( value, import, model, name );
 			if ( value.cube ) entry.kind = uf::renderer::TextureKind::CUBE;
 			entry.lightmap = value.lightmap;
+			entry.desc.address = value.address;
 			model.images.emplace_back(name);
 		}
 
@@ -763,15 +725,10 @@ void readCache( uf::graph::ImportContext& import, const uf::stl::string& filenam
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading animation information...");
 		const auto& animations = manifest.animations;
-		// names saved under the old key prefix are rekeyed
-		uf::stl::string saved = manifest.key;
-		if ( !saved.empty() ) saved += ":";
-		const auto named = [&]( const uf::stl::string& name ) { return key + ( !saved.empty() && name.starts_with( saved ) ? name.substr( saved.size() ) : name ); };
-
 		if ( !animations.empty() ) {
 			resources.animations.reserve( animations.size() );
-			for ( const auto& [ rawName, value ] : animations ) {
-				auto name = named( rawName );
+			for ( const auto& [ saved, value ] : animations ) {
+				auto name = key + saved;
 				resources.animations[name] = decodeAnimation( value, import, model, name );
 				model.animations.emplace_back(name);
 			}
@@ -780,7 +737,7 @@ void readCache( uf::graph::ImportContext& import, const uf::stl::string& filenam
 		model.players.reserve( manifest.players.size() );
 		for ( const auto& value : manifest.players ) {
 			auto& player = model.players.emplace_back();
-			player.name = named( value.name );
+			player.name = key + value.name;
 			player.skin = value.skin; player.speed = value.speed; player.loop = !value.once;
 		}
 		UF_DEBUG_TIMER_MULTITRACE("Read animations");

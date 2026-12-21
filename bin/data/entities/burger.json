@@ -1,7 +1,5 @@
 {
-	"type": "Object",
 	"name": "Burger",
-	"ignore": false,
 	"import": "/model.json",
 	"assets": [
 	//	"/burger/burger.glb"
@@ -11,13 +9,8 @@
 	],
 	"behaviors": [],
 	"transform": {
-		"position": [ 25.7525, 5.17746, 16.5508 ],
+		"position": [ 25.7525, 5.17746, 16.5508 ]
 	//	"position": [ -4.66561, 0.0736207, -5.98057 ],
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
-		"scale": [ 1, 1, 1 ]
 	},
 	"system": {
 		"hot reload": {
@@ -29,10 +22,8 @@
 
 		"physics": {
 			"gravity": [ 0, -9.81, 0 ],
-			"inertia": null,
 			"mass": 10,
-			"type": "bounding box",
-			"recenter": false
+			"type": "bounding box"
 		},
 		"graph": {
 			"exporter": {

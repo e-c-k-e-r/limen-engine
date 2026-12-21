@@ -234,7 +234,7 @@ void UF_API uf::load( ext::json::Value& json ) {
 
 	// Graph settings
 	{
-		uf::graph::initialBufferElements = configEngineGraphJson["initial buffer elements"].as(uf::graph::initialBufferElements);
+		uf::renderer::initialBufferElements = configEngineGraphJson["initial buffer elements"].as(uf::renderer::initialBufferElements);
 	}
 
 	// Various debug settings
@@ -1057,10 +1057,7 @@ void UF_API uf::terminate() {
 	}
 #endif
 	{
-		uf::graph::destroy();
-	}
-	{
-		uf::scene::destroy();
+		uf::scene::destroy(); // each scene's graph components with it
 	}
 	/* Garbage collection: until nothing is left (freeing one takes out what was still under it) */ {
 		size_t collected = 0;

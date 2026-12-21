@@ -275,15 +275,9 @@ namespace impl {
 		impl::extractProperty( ctx, "SchAction", 		ctx.properties.schAction, 4 );
 		impl::extractProperty( ctx, "Scripts",			ctx.properties.script );
 
-		impl::extractProperty( ctx, "HasRefs", 			ctx.properties.hasRefs );
 		impl::extractProperty( ctx, "RenderAlpha", 		ctx.properties.renderAlpha );
 		impl::extractProperty( ctx, "SelfIllum", 		ctx.properties.selfIllum );
-		impl::extractProperty( ctx, "ObjShad", 			ctx.properties.objShad );
 		impl::extractProperty( ctx, "RenderType", 		ctx.properties.renderType );
-		impl::extractProperty( ctx, "INVISIBLE", 		ctx.properties.invisible );
-		impl::extractProperty( ctx, "JointPos", 		ctx.properties.jointPos );
-		impl::extractProperty( ctx, "BitmapWorld", 		ctx.properties.bitmapWorldspace );
-		impl::extractProperty( ctx, "BitmapAnimation", 	ctx.properties.bitmapAnimation );
 
 		impl::extractProperty( ctx, "Position", 		ctx.properties.position );
 		impl::extractProperty( ctx, "Light", 			ctx.properties.light );
@@ -625,7 +619,6 @@ void ext::lgs::loadMis( uf::graph::ImportContext& import, const uf::stl::string&
 	if ( filename.starts_with("game://") && import.exporter.path.empty() ) import.exporter.enabled = false; // no export from the game's archives without an `exporter.path`
 	import.importer.unwrap = uf::graph::Importer::NONE; // the mission has its lightmap uvs
 	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ); // and its lightmaps
-	import.importer.parented = false; // disable parenting node transforms
 
 	uf::graph::postprocess(import);
 }

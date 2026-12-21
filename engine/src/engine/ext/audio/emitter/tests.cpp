@@ -81,6 +81,15 @@ TEST(SoundEmit_AScriptsTableIsAStructNotJSON, {
 	typed->call( entity, "sound:Emit.%UID%", table );
 	EXPECT_FLOAT_EQ( heard.volume.value, 0.25f );
 	EXPECT_TRUE( heard.volume.mix.empty() );
-	EXPECT_TRUE( ext::lua::payloadOf( "sound:Stop.%UID%" ) == nullptr );
+	// a stop is a struct too
+	const auto* stopped = ext::lua::payloadOf( "sound:Stop.%UID%" );
+	EXPECT_TRUE( stopped != nullptr );
+	if ( !stopped ) return;
+	uf::stl::string which;
+	entity.addHook( "sound:Stop.%UID%", [&]( ext::AudioEmitterBehavior::Stop& stop ) { which = stop.filename; } );
+	sol::table stop = ext::lua::state.create_table();
+	stop["filename"] = "ui/x.ogg";
+	stopped->call( entity, "sound:Stop.%UID%", stop );
+	EXPECT_EQ( which, uf::stl::string( "ui/x.ogg" ) );
 })
 #endif

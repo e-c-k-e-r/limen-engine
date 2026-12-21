@@ -145,6 +145,9 @@ TEST(Record_AnEntityThatHasMovedIsDirtyAndItsRecordPutsItBackWithinWhatIsKept, {
 	uf::stl::vector<uint8_t> cut( capture.bytes.begin(), capture.bytes.begin() + 10 );
 	EXPECT_FALSE( uf::record::apply( again, cut ) );
 	EXPECT_FALSE( uf::record::apply( again, {} ) );
+	auto first = capture.bytes;
+	first[0] = 1; // the first version's: refused
+	EXPECT_FALSE( uf::record::apply( again, first ) );
 })
 
 TEST(Record_ABodyThatMovesIsKeptByHowFastAndASleepingOneIsNot, {

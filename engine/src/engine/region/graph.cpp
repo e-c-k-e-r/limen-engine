@@ -1,4 +1,4 @@
-// a graph's listed regions as a map and the nodes in each, see uf/engine/region/graph.h
+// an instance root's listed regions as a map and the nodes in each, see uf/engine/region/graph.h
 #include <uf/engine/region/graph.h>
 #include <uf/engine/description/description.h>
 #include <uf/utils/singletons/pre_main.h>
@@ -52,30 +52,30 @@ namespace {
 
 	// a graph cut by a grid with no regions of its own: a region per occupied cell, a top-level node and its subtree placed by its drawn centre,
 	// else its origin; the world belongs to none but its draws mark the cells they overlap
-	void gridRegions( uf::Object& root, uf::region::GraphRegions& out ) {
+	void gridRegions( uf::Object& root, uf::region::RootRegions& out ) {
 		const auto divisions = ::gridOf( root );
 		if ( divisions.x == 0 || divisions.x * divisions.y * divisions.z <= 1 ) return;
 		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives;
-		const auto& graphModel = uf::graph::modelOf( root );
-		const int32_t world = graphModel.world;
+		const auto& model = uf::graph::modelOf( root );
+		const int32_t world = model.world;
 		const auto boxOf = [&]( const pod::Node& node ) {
 			uf::region::Bounds box;
-			const auto model = uf::graph::placeOf( graphModel, (int32_t) ( &node - graphModel.nodes.data() ) );
-			if ( 0 <= node.mesh && node.mesh < (int32_t) graphModel.primitives.size() ) {
-				auto found = primitives.map.find( graphModel.primitives[node.mesh] );
+			const auto placed = uf::graph::placeOf( model, (int32_t) ( &node - model.nodes.data() ) );
+			if ( 0 <= node.mesh && node.mesh < (int32_t) model.primitives.size() ) {
+				auto found = primitives.map.find( model.primitives[node.mesh] );
 				if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 					const auto& bounds = primitive.instance.bounds;
 					if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
-					for ( int corner = 0; corner < 8; ++corner ) box.add( uf::matrix::multiply( model, pod::Vector3f{ corner & 1 ? bounds.max.x : bounds.min.x, corner & 2 ? bounds.max.y : bounds.min.y, corner & 4 ? bounds.max.z : bounds.min.z }, 1.0f ) );
+					for ( int corner = 0; corner < 8; ++corner ) box.add( uf::matrix::multiply( placed, pod::Vector3f{ corner & 1 ? bounds.max.x : bounds.min.x, corner & 2 ? bounds.max.y : bounds.min.y, corner & 4 ? bounds.max.z : bounds.min.z }, 1.0f ) );
 				}
 			}
-			if ( !box.valid ) box.add( uf::matrix::multiply( model, pod::Vector3f{}, 1.0f ) );
+			if ( !box.valid ) box.add( uf::matrix::multiply( placed, pod::Vector3f{}, 1.0f ) );
 			return box;
 		};
 		uf::region::Bounds whole;
-		uf::stl::vector<uf::region::Bounds> boxes( graphModel.nodes.size() );
-		for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
-			boxes[index] = boxOf( graphModel.nodes[index] );
+		uf::stl::vector<uf::region::Bounds> boxes( model.nodes.size() );
+		for ( size_t index = 0; index < model.nodes.size(); ++index ) {
+			boxes[index] = boxOf( model.nodes[index] );
 			whole.add( boxes[index].lo ); whole.add( boxes[index].hi );
 		}
 		if ( !whole.valid ) return;
@@ -98,34 +98,34 @@ namespace {
 			return id;
 		};
 		// the cells the world's draws overlap
-		if ( 0 <= world && world < (int32_t) graphModel.nodes.size() && 0 <= graphModel.nodes[world].mesh && graphModel.nodes[world].mesh < (int32_t) graphModel.primitives.size() ) {
-			auto found = primitives.map.find( graphModel.primitives[graphModel.nodes[world].mesh] );
-			const auto model = uf::graph::placeOf( graphModel, world );
+		if ( 0 <= world && world < (int32_t) model.nodes.size() && 0 <= model.nodes[world].mesh && model.nodes[world].mesh < (int32_t) model.primitives.size() ) {
+			auto found = primitives.map.find( model.primitives[model.nodes[world].mesh] );
+			const auto placed = uf::graph::placeOf( model, world );
 			if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 				const auto& bounds = primitive.instance.bounds;
 				if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
-				regionAt( cellOf( uf::matrix::multiply( model, ( bounds.min + bounds.max ) * 0.5f, 1.0f ) ) );
+				regionAt( cellOf( uf::matrix::multiply( placed, ( bounds.min + bounds.max ) * 0.5f, 1.0f ) ) );
 			}
 		}
-		for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
-			const auto& node = graphModel.nodes[index];
+		for ( size_t index = 0; index < model.nodes.size(); ++index ) {
+			const auto& node = model.nodes[index];
 			if ( node.parent >= 0 || (int32_t) index == world || out.regionOf[index] != uf::region::NONE ) continue;
 			const auto id = regionAt( cellOf( ( boxes[index].lo + boxes[index].hi ) * 0.5f ) );
 			uf::stl::vector<int32_t> stack{ (int32_t) index };
 			while ( !stack.empty() ) {
 				const int32_t at = stack.back(); stack.pop_back();
-				if ( at < 0 || at >= (int32_t) graphModel.nodes.size() || out.regionOf[at] != uf::region::NONE ) continue;
+				if ( at < 0 || at >= (int32_t) model.nodes.size() || out.regionOf[at] != uf::region::NONE ) continue;
 				out.regionOf[at] = id;
 				out.members[id].push_back( at );
-				for ( int32_t child : graphModel.nodes[at].children ) stack.push_back( child );
+				for ( int32_t child : model.nodes[at].children ) stack.push_back( child );
 			}
 		}
 		for ( auto& members : out.members ) std::sort( members.begin(), members.end() );
 	}
 }
 
-size_t uf::region::fromGraph( uf::Object& root, GraphRegions& out ) {
-	out = GraphRegions{};
+size_t uf::region::fromRoot( uf::Object& root, RootRegions& out ) {
+	out = RootRegions{};
 	const auto& nodes = uf::graph::modelOf( root ).nodes;
 	out.regionOf.assign( nodes.size(), NONE );
 

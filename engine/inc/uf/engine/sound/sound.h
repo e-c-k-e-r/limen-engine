@@ -4,6 +4,7 @@
 #include <uf/utils/memory/string.h>
 #include <uf/utils/memory/vector.h>
 #include <uf/utils/memory/unordered_map.h>
+#include <uf/utils/memory/unordered_set.h>
 #include <uf/utils/math/vector.h>
 #include <uf/engine/property/property.h>
 
@@ -59,16 +60,16 @@ namespace uf {
 		struct UF_API SurfaceSound { uf::stl::vector<uf::stl::string> waves; pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; static const uf::property::Table& properties(); };
 		typedef uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_map<uf::stl::string, SurfaceSound>> SurfaceSounds; // by surface, by event
 		// a scene component under the graph registry lock: each material key's surface, released with the material's last holder,
-		// and surface sounds by event, the first graph to declare one owns it until its token is given back
+		// and surface sounds by event, the first graph to declare one gives it; held by every graph that declares it, gone with the last
 		struct UF_API Surfaces {
 			uf::stl::unordered_map<uf::stl::string, uf::stl::string> byMaterial;
 			SurfaceSounds sounds;
-			uf::stl::unordered_map<uf::stl::string, uint32_t> soundsOf; // owning graph token by `<surface>/<event>`
-			// drops a graph's sounds; how many
+			uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_set<uint32_t>> soundsOf; // holding graph tokens by `<surface>/<event>`
+			// drops a graph's hold on its sounds; how many went with it
 			size_t giveBack( uint32_t token ) {
 				size_t given = 0;
 				for ( auto it = soundsOf.begin(); it != soundsOf.end(); ) {
-					if ( it->second != token ) { ++it; continue; }
+					if ( !it->second.erase( token ) || !it->second.empty() ) { ++it; continue; }
 					const auto slash = it->first.rfind( '/' );
 					const auto surface = it->first.substr( 0, slash );
 					if ( auto events = sounds.find( surface ); events != sounds.end() ) {
@@ -80,6 +81,13 @@ namespace uf {
 				return given;
 			}
 		};
+		// a material's surface by its registry place, "default" when its graph sets none; the current scene's
+		uf::stl::string UF_API surfaceOf( int32_t materialID );
+		// one of a surface's waves for an event, not the one picked last, with volume and pitch in its ranges: stepleft, stepright, impactsoft,
+		// impacthard, scrapesmooth, scraperough, bulletimpact, rolling, break, strain; falls back to the default surface, then snd://surfaces.json
+		// filename "" when none has one; the current scene's
+		struct Wave { uf::stl::string filename; float volume = 1.0f, pitch = 1.0f; };
+		Wave UF_API waveOf( int32_t materialID, const uf::stl::string& event );
 		// a graph's `sound.schemas` and `sound.surfaces`
 		struct UF_API GraphSounds {
 			uf::stl::vector<Schema> schemas;

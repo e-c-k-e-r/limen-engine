@@ -64,7 +64,7 @@ namespace graphdetail {
 	// the same from the entity's current state: place, colour, light and sky fog overrides; it follows when it can move: a body with mass, a skin,
 	// or its draw defaults; registry locked
 	uf::renderer::ObjectId addObject( uf::Object& root, const pod::Node& node, uf::Object& entity );
-	void removeObject( uf::graph::Residency& residency, uf::renderer::ObjectId object );
+	bool follows( const uf::Object& root, const pod::Node& node, uf::Object& entity );
 	// per the instance's draw defaults and the entity's overrides
 	void drawMesh( uf::Object& root, uf::Object& entity );
 	// already drawn: its buffers are uploaded again

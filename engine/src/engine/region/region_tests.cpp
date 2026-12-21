@@ -302,25 +302,6 @@ TEST(Region_ARegionIsKeptUntilItIsPastKeepAndOneThatWasNotThereIsNotLoadedInBetw
 	EXPECT_EQ( odd.state( 0 ), Streamer::RESIDENT );
 })
 
-TEST(Region_APinnedRegionIsNotLetGoOfWhateverItsScoreAndAnUnpinnedOneIsAgain, {
-	Streamer streamer; Recorder provider; provider.streamer = &streamer;
-	streamer.settings.load = 10.0f; streamer.settings.keep = 12.0f;
-	streamer.update( scores( { { 0, 1.0f }, { 1, 1.0f } } ), provider );
-	streamer.pin( 0 ); streamer.pin( 0 );
-	EXPECT_TRUE( streamer.pinned( 0 ) );
-	EXPECT_FALSE( streamer.pinned( 1 ) );
-	streamer.update( scores( {} ), provider );
-	EXPECT_EQ( streamer.state( 0 ), Streamer::RESIDENT );
-	EXPECT_EQ( streamer.state( 1 ), Streamer::UNLOADED );
-	streamer.unpin( 0 );
-	streamer.update( scores( {} ), provider );
-	EXPECT_EQ( streamer.state( 0 ), Streamer::RESIDENT ); // pins are counted: one is left
-	streamer.unpin( 0 ); streamer.unpin( 0 ); // and more than there were is nothing
-	EXPECT_FALSE( streamer.pinned( 0 ) );
-	streamer.update( scores( {} ), provider );
-	EXPECT_EQ( streamer.state( 0 ), Streamer::UNLOADED );
-})
-
 TEST(Region_AProviderThatIsNotDoneAtOnceHasTheRegionLoadingAndItIsNotAskedForAgain, {
 	Streamer streamer; Recorder provider; provider.streamer = &streamer; provider.immediate = false;
 	streamer.settings.load = 10.0f; streamer.settings.keep = 12.0f;
@@ -369,14 +350,6 @@ TEST(Region_ACapStartsTheNearestAndTheRestAreForTheNextUpdate, {
 	EXPECT_FALSE( plan.more ); // the last one fits
 	EXPECT_EQ( provider.loads.size(), size_t(5) );
 	EXPECT_EQ( streamer.count( Streamer::RESIDENT ), size_t(5) );
-
-	// the same for what goes, the farthest first
-	streamer.settings.maxUnloads = 2;
-	plan = streamer.update( scores( {} ), provider );
-	EXPECT_TRUE( plan.more );
-	EXPECT_EQ( provider.unloads.size(), size_t(2) );
-	EXPECT_EQ( provider.unloads[0], 0u ); // every one has no score: by id
-	EXPECT_EQ( streamer.count( Streamer::RESIDENT ), size_t(3) );
 })
 
 TEST(Region_TeleportingLetsGoOfTheOldRegionsAndLoadsTheNewOnesWithTheOldFirstAndItIsOneStepAtAtime, {
@@ -650,8 +623,8 @@ TEST(RegionGraph_TheNodesThatDeclareARegionAreRegionsAndTheNodesBelowThemAreThei
 	uf::graph::describe( import );
 	::rooted( import, root );
 
-	uf::region::GraphRegions regions;
-	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
+	uf::region::RootRegions regions;
+	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
 	using uf::region::Id; using uf::region::NONE;
 	const Id a = regions.map.find( 10 ), b = regions.map.find( 20 ), c = regions.map.find( 30 );
 	EXPECT_TRUE( a != NONE ); EXPECT_TRUE( b != NONE ); EXPECT_TRUE( c != NONE );
@@ -681,7 +654,7 @@ TEST(RegionGraph_TheNodesThatDeclareARegionAreRegionsAndTheNodesBelowThemAreThei
 	EXPECT_EQ( regions.unresolved, size_t(1) );
 
 	// reading again is not adding to
-	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
+	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(1) );
 })
 
@@ -706,8 +679,8 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesListedInItAreItsMem
 	in.emplace_back( 4, 99 ); // a region that is not there
 	uf::graph::describe( import );
 	::rooted( import, root );
-	uf::region::GraphRegions regions;
-	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
+	uf::region::RootRegions regions;
+	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
 	using uf::region::Id; using uf::region::NONE;
 	const Id a = regions.map.find( 0 ), b = regions.map.find( 1 ), c = regions.map.find( 2 );
 	EXPECT_TRUE( a != NONE && b != NONE && c != NONE );
@@ -722,7 +695,7 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesListedInItAreItsMem
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); EXPECT_EQ( regions.map.visible( b ).size(), size_t(2) ); EXPECT_EQ( regions.map.visible( c ).size(), size_t(0) );
 	EXPECT_TRUE( std::find( regions.map.visible( b ).begin(), regions.map.visible( b ).end(), c ) != regions.map.visible( b ).end() );
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(0) ); // visibility runs are not portals
-	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
+	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); // reading again is not adding to
 })
 
@@ -735,11 +708,11 @@ TEST(RegionGraph_ABoxGivenTheWrongWayAboutIsTheSameBoxAndTwoNodesOfOneIdAreOneRe
 	declareRegion( import, model.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
 	uf::graph::describe( import );
 	::rooted( import, root );
-	uf::region::GraphRegions regions;
-	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(1) );
+	uf::region::RootRegions regions;
+	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(1) );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.lo.x, 0.0f );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.hi.x, 10.0f );
 	EXPECT_EQ( regions.node[0], 0 ); // the first
 	uf::Object none; // no instance on it
-	EXPECT_EQ( uf::region::fromGraph( none, regions ), size_t(0) );
+	EXPECT_EQ( uf::region::fromRoot( none, regions ), size_t(0) );
 })

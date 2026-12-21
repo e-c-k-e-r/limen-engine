@@ -1,4 +1,4 @@
-// an entity's description: built from JSON, from its bytes or in code, the same bytes either way (see description.h)
+// an entity's description, built from JSON, bytes or code to the same bytes; see description.h
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/instantiator/instantiator.h>
@@ -27,22 +27,22 @@ namespace {
 	using uf::description::Id;
 	using uf::description::Path;
 
-	// every bound table's paths: by hash, by name (and each a property was), and each path a name is under
+	// every bound table's paths by hash and by name, former names too, and each dotted prefix of a name
 	struct Registry {
-		uf::stl::vector<Path> paths; // (by hash)
+		uf::stl::vector<Path> paths; // sorted by hash
 		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<const Path*>> names;
 		uf::stl::unordered_set<uf::stl::string> known;
 		size_t bound = 0;
 	};
 	std::mutex registryMutex;
 	const Registry& registry() {
-		static Registry made;
+		static Registry cached;
 		std::lock_guard<std::mutex> lock( registryMutex );
 		const auto& bindings = uf::property::bindings();
-		if ( made.bound == bindings.size() && !made.paths.empty() ) return made;
+		if ( cached.bound == bindings.size() && !cached.paths.empty() ) return cached;
 		Registry r;
 		r.bound = bindings.size();
-		// (tables sorted by name, then their first property's: the same order on every build that has them)
+		// tables sorted by name then first property: the same order on every build that has them
 		uf::stl::vector<const uf::property::Binding*> sorted;
 		for ( const auto& binding : bindings ) {
 			if ( !binding.table || binding.table->properties.empty() ) continue;
@@ -91,15 +91,15 @@ namespace {
 			for ( const auto& older : path.property->formerly ) r.names[older].emplace_back( &path );
 		}
 		for ( const auto& [ name, _ ] : r.names ) for ( size_t at = name.find( '.' ); at != uf::stl::string::npos; at = name.find( '.', at + 1 ) ) r.known.insert( name.substr( 0, at ) );
-		made = std::move( r );
-		return made;
+		cached = std::move( r );
+		return cached;
 	}
 
-	// a struct of a table's, made where it can be read into (its defaults)
+	// a default-constructed struct per table, to read values into
 	struct Scratch {
-		uf::stl::unordered_map<const uf::property::Table*, void*> made;
+		uf::stl::unordered_map<const uf::property::Table*, void*> structs;
 		void* of( const uf::property::Table& table ) {
-			auto& at = made[&table];
+			auto& at = structs[&table];
 			if ( !at ) {
 				at = ::operator new( table.size, std::align_val_t( std::max<size_t>( table.align, alignof( std::max_align_t ) ) ) );
 				table.construct( at );
@@ -107,14 +107,14 @@ namespace {
 			return at;
 		}
 		~Scratch() {
-			for ( auto& [ table, at ] : made ) {
+			for ( auto& [ table, at ] : structs ) {
 				table->destroy( at );
 				::operator delete( at, std::align_val_t( std::max<size_t>( table->align, alignof( std::max_align_t ) ) ) );
 			}
 		}
 	};
 
-	// a value as it is built: its path, its bytes, its components said
+	// a value being built: its path, bytes and which components are given
 	struct Record {
 		const Path* path = nullptr;
 		uint32_t hash = 0;
@@ -123,7 +123,7 @@ namespace {
 	};
 	bool before( const Record& a, const Record& b ) {
 		if ( a.path && b.path ) return a.path->rank != b.path->rank ? a.path->rank < b.path->rank : a.path->index < b.path->index;
-		if ( a.path != b.path ) return a.path != nullptr; // (what is not known last)
+		if ( a.path != b.path ) return a.path != nullptr; // unknown ones last
 		return a.hash < b.hash;
 	}
 	void encode( uf::stl::vector<Record>& records, uf::description::Values& values ) {
@@ -157,8 +157,8 @@ namespace {
 	}
 
 	const ext::json::Value& none() { static const ext::json::Value value; return value; }
-	// a dotted path made in JSON
-	ext::json::Value& made( ext::json::Value& json, const uf::stl::string& path ) {
+	// the member at a dotted path, objects made on the way
+	ext::json::Value& memberAt( ext::json::Value& json, const uf::stl::string& path ) {
 		ext::json::Value* v = &json;
 		for ( const auto& key : uf::string::split( path, "." ) ) {
 			if ( !ext::json::isObject( *v ) ) *v = ext::json::object();
@@ -167,15 +167,15 @@ namespace {
 		return *v;
 	}
 	const ext::json::Value& at( const ext::json::Value& json, const char* key ) { return ext::json::isObject( json ) && json.contains( key ) ? json[key] : ::none(); }
-	// whether it says anything (an object of nothing but nothings does not)
-	bool says( const ext::json::Value& value ) {
+	// false for null and for objects holding only nulls
+	bool nonEmpty( const ext::json::Value& value ) {
 		if ( ext::json::isNull( value ) ) return false;
 		if ( !ext::json::isObject( value ) ) return true;
 		bool any = false;
-		ext::json::forEach( value, [&]( const uf::stl::string&, const ext::json::Value& member ) { any = any || ::says( member ); } );
+		ext::json::forEach( value, [&]( const uf::stl::string&, const ext::json::Value& member ) { any = any || ::nonEmpty( member ); } );
 		return any;
 	}
-	// what a file says of itself, not of its entity's properties (what is left at its root is its system's)
+	// keys a file uses for itself; any other root key is a system property
 	const char* const FIELDS[] = { "name", "type", "behaviors", "assets", "import", "imports", "include", "includes", "metadata", "system", "source", "root", "ignore", "static", "id", "parent", "entities", "next id", "transform" };
 	const char* const TRANSFORM[] = { "position", "orientation", "scale", "rotation", "reference", "offset", "parent", "reorient" };
 	template<size_t N> bool among( const char* const (&list)[N], const uf::stl::string& key ) { for ( const char* k : list ) if ( key == k ) return true; return false; }
@@ -185,12 +185,12 @@ namespace {
 		else UF_MSG_WARNING( "{}", text );
 	}
 
-	// what the cache read that nothing claims (dev builds)
+	// unclaimed keys the cache read, dev builds
 	struct Unclaimed {
 		std::mutex mutex;
-		uf::stl::map<uf::stl::string, uf::stl::string> keys; // key -> one that says it
+		uf::stl::map<uf::stl::string, uf::stl::string> keys; // key -> a file that has it
 	};
-	Unclaimed& unclaimedKept() { static Unclaimed kept; return kept; }
+	Unclaimed& unclaimedStore() { static Unclaimed store; return store; }
 
 	uf::stl::vector<uf::stl::string> namesOf( const uf::stl::string& name ) {
 		uf::stl::vector<uf::stl::string> out;
@@ -208,8 +208,8 @@ namespace {
 		if ( uf::instantiator::behaviors ) for ( const auto& [ name, b ] : *uf::instantiator::behaviors ) if ( &b == behavior ) return name;
 		return "";
 	}
-	void addBehavior( Description& d, const uf::stl::string& said, uf::description::Report* report ) {
-		for ( const auto& name : ::namesOf( said ) ) {
+	void addBehavior( Description& d, const uf::stl::string& entry, uf::description::Report* report ) {
+		for ( const auto& name : ::namesOf( entry ) ) {
 			const auto* behavior = ::behaviorOf( name );
 			if ( !behavior ) { ::note( report, FMT_FORMAT( "no behavior named {}{}", name, d.source.empty() ? "" : FMT_FORMAT( " (in {})", d.source ) ) ); continue; }
 			if ( std::find( d.behaviors.begin(), d.behaviors.end(), behavior ) == d.behaviors.end() ) d.behaviors.emplace_back( behavior );
@@ -221,9 +221,9 @@ namespace {
 	void readTransform( Description& d, const ext::json::Value& json ) {
 		if ( !ext::json::isObject( json ) ) return;
 		auto& t = d.transform;
-		if ( ::says( ::at( json, "position" ) ) ) { t.position = ::vec3( json["position"], t.position ); d.transformSet |= Description::POSITION; }
-		if ( ::says( ::at( json, "scale" ) ) ) { t.scale = ::vec3( json["scale"], t.scale ); d.transformSet |= Description::SCALE; }
-		if ( ::says( ::at( json, "orientation" ) ) ) { t.orientation = uf::vector::decode<float, 4>( json["orientation"], t.orientation ); d.transformSet |= Description::ORIENTATION; }
+		if ( ::nonEmpty( ::at( json, "position" ) ) ) { t.position = ::vec3( json["position"], t.position ); d.transformSet |= Description::POSITION; }
+		if ( ::nonEmpty( ::at( json, "scale" ) ) ) { t.scale = ::vec3( json["scale"], t.scale ); d.transformSet |= Description::SCALE; }
+		if ( ::nonEmpty( ::at( json, "orientation" ) ) ) { t.orientation = uf::vector::decode<float, 4>( json["orientation"], t.orientation ); d.transformSet |= Description::ORIENTATION; }
 		const auto& rotation = ::at( json, "rotation" );
 		if ( ext::json::isObject( rotation ) && !ext::json::isNull( ::at( rotation, "axis" ) ) && !ext::json::isNull( ::at( rotation, "angle" ) ) ) {
 			t.orientation = uf::quaternion::axisAngle( ::vec3( rotation["axis"], {} ), rotation["angle"].as<float>( 0.0f ) );
@@ -248,7 +248,7 @@ namespace {
 		return json;
 	}
 
-	// an asset entry: a child (a JSON's), or what is loaded for it
+	// an asset entry: a JSON file is a child, anything else an asset to load
 	void readAsset( Description& d, const ext::json::Value& entry, const uf::stl::string& root, uf::description::Report* report ) {
 		const bool object = ext::json::isObject( entry );
 		const auto filename = object ? ::at( entry, "filename" ).as<uf::stl::string>( "" ) : entry.as<uf::stl::string>( "" );
@@ -272,23 +272,23 @@ namespace {
 	}
 	void readAssets( Description& d, const ext::json::Value& json, const uf::stl::string& root, uf::description::Report* report ) {
 		if ( ext::json::isArray( json ) ) ext::json::forEach( json, [&]( const ext::json::Value& entry ) { ::readAsset( d, entry, root, report ); } );
-		else if ( ext::json::isObject( json ) ) ext::json::forEach( json, [&]( const uf::stl::string&, const ext::json::Value& list ) { // (by type: { "json": [ ... ], "lua": [ ... ] })
+		else if ( ext::json::isObject( json ) ) ext::json::forEach( json, [&]( const uf::stl::string&, const ext::json::Value& list ) { // grouped by type: { "json": [ ... ], "lua": [ ... ] }
 			ext::json::forEach( list, [&]( const ext::json::Value& entry ) { ::readAsset( d, entry, root, report ); } );
 		});
 	}
 
-	// what a property says, read as its table reads it into a struct of its table's, as bytes; false: it is not one of its kind
-	bool recordOf( const Path& path, const ext::json::Value& said, Scratch& scratch, Record& record ) {
+	// a property's JSON read the way its table reads it, packed as bytes; false when the JSON is not its kind
+	bool recordOf( const Path& path, const ext::json::Value& json, Scratch& scratch, Record& record ) {
 		const auto& property = *path.property;
 		void* object = scratch.of( *path.binding->table );
-		if ( !uf::property::read( property, object, said ) ) return false;
+		if ( !uf::property::read( property, object, json ) ) return false;
 		record.path = &path;
 		record.hash = path.hash;
 		record.mask = 0;
-		if ( path.components && said.is_array() ) {
+		if ( path.components && json.is_array() ) {
 			uint8_t mask = 0;
-			for ( size_t i = 0; i < std::min<size_t>( path.components, said.size() ); ++i ) if ( !said[i].is_null() ) mask |= 1u << i;
-			if ( !mask ) return false; // (it says none of them)
+			for ( size_t i = 0; i < std::min<size_t>( path.components, json.size() ); ++i ) if ( !json[i].is_null() ) mask |= 1u << i;
+			if ( !mask ) return false; // no component given
 			if ( mask != ( 1u << path.components ) - 1 ) record.mask = mask;
 		}
 		uf::stl::writer w( record.payload );
@@ -296,29 +296,29 @@ namespace {
 		return true;
 	}
 
-	// walks what a description's keys say (`system` its root's): each property said, what holds them, and what nothing claims
+	// walks a description's keys, `system` being its root's: the properties found, the graph's nodes and ID, and unclaimed keys
 	struct Walk {
 		const Registry& r;
-		uf::stl::unordered_map<uf::stl::string, const ext::json::Value*> said; // name (or one it was) -> its value
+		uf::stl::unordered_map<uf::stl::string, const ext::json::Value*> found; // name or former name -> value
 		uf::stl::vector<uf::stl::string> unclaimed;
 		const ext::json::Value* nodes = nullptr;
 		const ext::json::Value* id = nullptr;
-		ext::json::Value left = ext::json::object(); // what nothing claims, as said
+		ext::json::Value left = ext::json::object(); // unclaimed keys, as written
 
 		void walk( const ext::json::Value& json, const uf::stl::string& prefix ) {
 			ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
 				const auto path = prefix.empty() ? key : prefix + "." + key;
-				// (an object where a property is a number and the properties under it are said: theirs, a scene's light.shadows.enabled past a light's light.shadows)
+				// an object under a scalar property's name holds deeper properties: a scene's light.shadows.enabled, not a light's light.shadows
 				if ( auto it = r.names.find( path ); it != r.names.end() ) {
 					const bool under = ext::json::isObject( value ) && r.known.count( path ) && it->second.front()->property->codec->kind != uf::property::Kind::OTHER;
-					if ( !under ) { said[path] = &value; return; }
+					if ( !under ) { found[path] = &value; return; }
 				}
 				if ( path == "graph.nodes" ) { nodes = &value; return; }
 				if ( path == "io.id" ) { id = &value; return; }
-				if ( !::says( value ) ) return;
+				if ( !::nonEmpty( value ) ) return;
 				if ( r.known.count( path ) && ext::json::isObject( value ) ) return walk( value, path );
 				unclaimed.emplace_back( ext::json::isObject( value ) && !r.known.count( path ) ? path + ".*" : path );
-				if ( !path.starts_with( "system." ) ) ::made( left, path ) = value;
+				if ( !path.starts_with( "system." ) ) ::memberAt( left, path ) = value;
 			});
 		}
 	};
@@ -430,9 +430,9 @@ void uf::description::put( Values& values, const Value& value ) {
 }
 bool uf::description::erase( Values& values, uint32_t hash ) {
 	auto list = ::records( values );
-	const size_t was = list.size();
+	const size_t count = list.size();
 	list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == hash; } ), list.end() );
-	if ( list.size() == was ) return false;
+	if ( list.size() == count ) return false;
 	::encode( list, values );
 	return true;
 }
@@ -514,36 +514,36 @@ const uf::description::Description* uf::description::Description::delta( const I
 }
 
 namespace {
-	// a file's own: what it says at its root (its `system` block's where its root does not), its entity's keys (metadata, and its root as `system`)
-	Description built( const ext::json::Value& file, const uf::stl::string& source, const uf::stl::string& root, uf::description::Report* report, bool nested, bool keep = false );
+	// one file's description: its root keys, its `system` block where the root lacks them, and its entity's keys (metadata, the root as `system`)
+	Description parseFile( const ext::json::Value& file, const uf::stl::string& source, const uf::stl::string& root, uf::description::Report* report, bool nested, bool keep = false );
 	void readEntities( Description& d, const ext::json::Value& json, const uf::stl::string& root, uf::description::Report* report, uf::stl::vector<Description>& into, bool ) {
 		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
 			if ( !ext::json::isObject( value ) ) return;
-			const auto id = Id::of( key ); // (a graph's nodes by their IDs: uf::graph::idOf)
+			const auto id = Id::of( key ); // graph nodes are keyed by uf::graph::idOf
 			if ( !id.valid() ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
-			auto entity = ::built( value, "", root, report, true );
+			auto entity = ::parseFile( value, "", root, report, true );
 			entity.id = id;
 			into.emplace_back( std::move( entity ) );
 		});
 		std::stable_sort( into.begin(), into.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	}
-	Description built( const ext::json::Value& file, const uf::stl::string& _source, const uf::stl::string& _root, uf::description::Report* report, bool nested, bool keep ) {
+	Description parseFile( const ext::json::Value& file, const uf::stl::string& _source, const uf::stl::string& _root, uf::description::Report* report, bool nested, bool keep ) {
 		Description d;
 		if ( !ext::json::isObject( file ) ) return d;
-		// (what is in its `system` block is at its root where that says nothing: a copy of it made only then)
-		bool merges = false;
-		ext::json::forEach( ::at( file, "system" ), [&]( const uf::stl::string& key, const ext::json::Value& ) { merges = merges || ext::json::isNull( ::at( file, key.c_str() ) ); } );
+		// the `system` block fills root keys the root lacks; copied only when it does
+		bool needsMerge = false;
+		ext::json::forEach( ::at( file, "system" ), [&]( const uf::stl::string& key, const ext::json::Value& ) { needsMerge = needsMerge || ext::json::isNull( ::at( file, key.c_str() ) ); } );
 		ext::json::Value merged;
-		if ( merges ) {
+		if ( needsMerge ) {
 			merged = file;
 			ext::json::forEach( ::at( file, "system" ), [&]( const uf::stl::string& key, const ext::json::Value& value ) { if ( ext::json::isNull( ::at( merged, key.c_str() ) ) ) merged[key] = value; } );
 		}
-		const ext::json::Value& json = merges ? merged : file;
+		const ext::json::Value& json = needsMerge ? merged : file;
 
 		d.source = !_source.empty() ? _source : ::at( json, "source" ).as<uf::stl::string>( "" );
 		const uf::stl::string root = !_root.empty() ? _root : !d.source.empty() ? uf::io::directory( d.source ) : ::at( json, "root" ).as<uf::stl::string>( "" );
 
-		// imports: its prefabs, in order (as a chain is read: import, include, then imports and includes)
+		// prefabs in chain order: import, include, then imports and includes
 		uf::stl::vector<uf::stl::string> imports;
 		for ( const char* key : { "import", "include" } ) if ( ::at( json, key ).is<uf::stl::string>() ) imports.emplace_back( json[key].as<uf::stl::string>() );
 		for ( const char* key : { "imports", "includes" } ) ext::json::forEach( ::at( json, key ), [&]( const ext::json::Value& v ) { if ( v.is<uf::stl::string>() ) imports.emplace_back( v.as<uf::stl::string>() ); } );
@@ -566,23 +566,23 @@ namespace {
 		::readTransform( d, ::at( json, "transform" ) );
 		::readAssets( d, ::at( json, "assets" ), root, report );
 
-		// its entity's keys: its metadata (a file's of its own, where it names one), its root as `system` (but what is the file's)
+		// its entity's keys: metadata (or the file metadata names), plus root keys that are not the file's own as `system`
 		ext::json::Value view = ext::json::object();
 		const auto& metadata = ::at( json, "metadata" );
 		if ( metadata.is<uf::stl::string>() ) {
-			uf::Serializer read;
-			if ( read.readFromFile( uf::io::resolveURI( metadata.as<uf::stl::string>(), root ) ) ) view = (const ext::json::Value&) read;
+			uf::Serializer metadataFile;
+			if ( metadataFile.readFromFile( uf::io::resolveURI( metadata.as<uf::stl::string>(), root ) ) ) view = (const ext::json::Value&) metadataFile;
 		} else if ( ext::json::isObject( metadata ) ) view = metadata;
 		ext::json::Value system = ext::json::object();
 		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
 			if ( !::among( ::FIELDS, key ) ) system[key] = value;
 		});
-		// (what its transform says that is not where it is: its system's, system.transform.track)
+		// non-placement transform keys are system ones, e.g. system.transform.track
 		ext::json::forEach( ::at( json, "transform" ), [&]( const uf::stl::string& key, const ext::json::Value& value ) { if ( !::among( ::TRANSFORM, key ) ) system["transform"][key] = value; } );
 		if ( !system.empty() ) view["system"] = system;
 		else if ( view.is_object() && view.contains( "system" ) ) ( (ext::json::base_value&) view ).erase( "system" );
 
-		// older keys made as its tables read them, of what it says itself
+		// tables upgrade older keys, from this file's own keys only
 		for ( const auto& binding : uf::property::bindings() ) if ( binding.upgrade ) binding.upgrade( view );
 
 		const auto& r = ::registry();
@@ -591,19 +591,19 @@ namespace {
 		Scratch scratch;
 		uf::stl::vector<Record> list;
 		uf::stl::unordered_set<uint32_t> done;
-		for ( const auto& [ name, value ] : walk.said ) {
-			const auto& found = r.names.at( name );
-			const auto* p = found.front();
+		for ( const auto& [ name, value ] : walk.found ) {
+			const auto& candidates = r.names.at( name );
+			const auto* p = candidates.front();
 			if ( done.count( p->hash ) ) continue;
-			// (its own name over one it was, and the first it was)
-			const ext::json::Value* said = nullptr;
-			if ( auto it = walk.said.find( p->property->name ); it != walk.said.end() && !ext::json::isNull( *it->second ) ) said = it->second;
-			for ( size_t i = 0; !said && i < p->property->formerly.size(); ++i ) if ( auto it = walk.said.find( p->property->formerly[i] ); it != walk.said.end() && !ext::json::isNull( *it->second ) ) said = it->second;
+			// its own name over a former one, the first former one over later ones
+			const ext::json::Value* chosen = nullptr;
+			if ( auto it = walk.found.find( p->property->name ); it != walk.found.end() && !ext::json::isNull( *it->second ) ) chosen = it->second;
+			for ( size_t i = 0; !chosen && i < p->property->formerly.size(); ++i ) if ( auto it = walk.found.find( p->property->formerly[i] ); it != walk.found.end() && !ext::json::isNull( *it->second ) ) chosen = it->second;
 			done.insert( p->hash );
-			if ( !said ) continue;
+			if ( !chosen ) continue;
 			Record record;
-			if ( ::recordOf( *p, *said, scratch, record ) ) list.emplace_back( std::move( record ) );
-			else if ( !said->is_array() || !p->components ) ::note( report, FMT_FORMAT( "{}: {} is not a {} ({})", d.source.empty() ? d.name : d.source, ext::json::encode( *said ), p->property->codec->type, p->property->name ) );
+			if ( ::recordOf( *p, *chosen, scratch, record ) ) list.emplace_back( std::move( record ) );
+			else if ( !chosen->is_array() || !p->components ) ::note( report, FMT_FORMAT( "{}: {} is not a {} ({})", d.source.empty() ? d.name : d.source, ext::json::encode( *chosen ), p->property->codec->type, p->property->name ) );
 		}
 		::encode( list, d.values );
 
@@ -614,21 +614,21 @@ namespace {
 		if ( walk.nodes ) ::readEntities( d, *walk.nodes, root, report, d.deltas, true );
 		if ( ext::json::isObject( ::at( json, "entities" ) ) ) ::readEntities( d, json["entities"], root, report, d.entities, false );
 
-		// what nothing claims: its scripts' to declare where it has some, else said (dev builds) and let go
+		// unclaimed keys: kept for its scripts to declare if it has any, else reported (dev builds) and dropped
 		if ( !walk.unclaimed.empty() ) {
-			const bool kept = keep || d.scripted();
-			if ( kept && !walk.left.empty() ) {
+			const bool forScripts = keep || d.scripted();
+			if ( forScripts && !walk.left.empty() ) {
 				uf::stl::writer w( d.pending );
 				uf::property::bytes::put( w, walk.left );
 			}
 			uf::stl::vector<uf::stl::string> keys;
-			for ( const auto& key : walk.unclaimed ) if ( !kept || key.starts_with( "system." ) ) keys.emplace_back( key );
+			for ( const auto& key : walk.unclaimed ) if ( !forScripts || key.starts_with( "system." ) ) keys.emplace_back( key );
 			if ( report ) report->unclaimed.insert( report->unclaimed.end(), keys.begin(), keys.end() );
 		#if UF_DEV_ENV
 			else if ( !keys.empty() ) {
-				auto& collected = ::unclaimedKept();
-				std::lock_guard<std::mutex> lock( collected.mutex );
-				for ( const auto& key : keys ) collected.keys.emplace( key, d.source.empty() ? d.name : d.source );
+				auto& store = ::unclaimedStore();
+				std::lock_guard<std::mutex> lock( store.mutex );
+				for ( const auto& key : keys ) store.keys.emplace( key, d.source.empty() ? d.name : d.source );
 			}
 		#endif
 		}
@@ -640,9 +640,9 @@ namespace {
 	void writeFloats( uf::stl::writer& w, const float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::put( w, v[i] ); }
 	void readFloats( uf::stl::reader& r, float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::get( r, v[i] ); }
 	constexpr uint32_t MAGIC = 0x53444655; // "UFDS"
-	constexpr uint16_t VERSION = 3; // (3: a struct's values packed without their defaults, others refused; 2: what is under its file's folder said from there, ./x)
+	constexpr uint16_t VERSION = 3; // 3 packs struct values without their defaults, older ones are refused; 2 wrote paths under the file's folder as ./x
 
-	// a path under `base` said from there (./x), so the bytes read the same wherever they are (a pack moved); and back
+	// a path under `base` written as ./x, so the bytes read the same wherever they are, a moved pack too; and back
 	uf::stl::string relativeTo( const uf::stl::string& uri, const uf::stl::string& base ) {
 		if ( base.empty() || !uri.starts_with( base ) || uri.size() == base.size() ) return uri;
 		return "./" + uri.substr( base.size() );
@@ -736,19 +736,19 @@ namespace {
 		r.pad( 4 );
 		const uint32_t size = r.u32();
 		if ( !r.ok() || size > r.remaining() ) return false;
-		uf::description::Values read;
-		read.bytes.resize( size );
-		r.bytes( read.bytes.data(), size );
-		// (what this build does not know passed over; the rest in this build's order)
-		auto list = ::records( read );
-		const size_t was = list.size();
+		uf::description::Values stored;
+		stored.bytes.resize( size );
+		r.bytes( stored.bytes.data(), size );
+		// properties this build lacks are skipped; the rest re-sorted into this build's order
+		auto list = ::records( stored );
+		const size_t count = list.size();
 		list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& record ) {
 			if ( record.path ) return false;
 			::note( report, FMT_FORMAT( "{}: a value of a property this build does not have ({:08x}) passed over", d.name, record.hash ) );
 			return true;
 		}), list.end() );
-		if ( list.size() != was || !std::is_sorted( list.begin(), list.end(), ::before ) ) ::encode( list, d.values );
-		else d.values = std::move( read );
+		if ( list.size() != count || !std::is_sorted( list.begin(), list.end(), ::before ) ) ::encode( list, d.values );
+		else d.values = std::move( stored );
 		const size_t pending = (size_t) r.varint();
 		if ( !r.ok() || pending > r.remaining() ) return false;
 		d.pending.resize( pending );
@@ -759,7 +759,7 @@ namespace {
 		return r.ok();
 	}
 
-	// what its values say as JSON, into an entity's keys (`system.*` at the file's root); what a vector does not say of its components, null
+	// values as JSON into an entity's keys, `system.*` at the file's root; a vector's components not given are null
 	void valuesInto( const uf::description::Values& values, ext::json::Value& metadata, ext::json::Value& root, const uf::stl::string& prefix = "" ) {
 		Scratch scratch;
 		for ( const auto& value : uf::description::valuesOf( values ) ) {
@@ -772,7 +772,7 @@ namespace {
 			if ( !p->property->codec->unpack( p->property->in( object ), reader ) ) continue;
 			auto json = uf::property::write( *p->property, object );
 			if ( !prefix.empty() ) {
-				auto& at = ::made( metadata, name.substr( prefix.size() + 1 ) );
+				auto& at = ::memberAt( metadata, name.substr( prefix.size() + 1 ) );
 				if ( value.mask && json.is_array() ) {
 					if ( !at.is_array() ) at = ext::json::array();
 					while ( at.size() < json.size() ) at.emplace_back();
@@ -781,8 +781,8 @@ namespace {
 				continue;
 			}
 			if ( value.mask && json.is_array() ) for ( size_t i = 0; i < json.size(); ++i ) if ( i >= 8 || !( value.mask & ( 1u << i ) ) ) json[i] = ext::json::Value();
-			if ( name.starts_with( "system." ) ) ::made( root, name.substr( 7 ) ) = json;
-			else ::made( metadata, name ) = json;
+			if ( name.starts_with( "system." ) ) ::memberAt( root, name.substr( 7 ) ) = json;
+			else ::memberAt( metadata, name ) = json;
 		}
 	}
 	ext::json::Value jsonOf( const Description& d, bool nested ) {
@@ -828,7 +828,7 @@ namespace {
 			if ( !ext::json::isObject( metadata ) ) metadata = ext::json::object();
 		}
 		::valuesInto( d.values, metadata, out );
-		for ( const auto& delta : d.deltas ) ::made( metadata, "graph.nodes" )[delta.id.text()] = ::jsonOf( delta, true );
+		for ( const auto& delta : d.deltas ) ::memberAt( metadata, "graph.nodes" )[delta.id.text()] = ::jsonOf( delta, true );
 		if ( !metadata.empty() ) out["metadata"] = metadata;
 		if ( !d.entities.empty() ) {
 			auto& entities = out["entities"] = ext::json::object();
@@ -838,7 +838,7 @@ namespace {
 		return out;
 	}
 
-	// the cache: each file's, by its name, read again once it changes (what is read before stays: others' prefabs point at it)
+	// descriptions by filename, re-read when the file changes; old ones are retired, not freed: other prefabs point at them
 	struct Cache {
 		std::recursive_mutex mutex;
 		struct Entry { size_t mtime = 0; std::unique_ptr<Description> description; };
@@ -846,11 +846,11 @@ namespace {
 		uf::stl::vector<std::unique_ptr<Description>> retired;
 		uf::stl::unordered_set<uf::stl::string> building;
 	};
-	Cache& cache() { static auto* kept = new Cache; return *kept; } // (never let go: entities' descriptions point into it)
+	Cache& cache() { static auto* instance = new Cache; return *instance; } // never freed: entities' descriptions point into it
 }
 
 uf::description::Description uf::description::fromJson( const ext::json::Value& json, const uf::stl::string& source, const uf::stl::string& root, Report* report, bool pending ) {
-	return ::built( json, source, root, report, false, pending );
+	return ::parseFile( json, source, root, report, false, pending );
 }
 void uf::description::toStream( const Description& d, uf::stl::writer& w ) {
 	w.u32( ::MAGIC );
@@ -868,7 +868,7 @@ bool uf::description::fromStream( Description& d, uf::stl::reader& r, Report* re
 	const uint16_t version = r.u16();
 	if ( version != ::VERSION ) { ::note( report, version > ::VERSION ? "a description from a newer build" : "a description from an older build (a struct's values were packed otherwise)" ); return false; }
 	r.u16();
-	const auto source = d.source; // (what it is read as: what ./x is from)
+	const auto source = d.source; // the base ./x paths resolve against
 	if ( !::body( d, r, report, 0, ::baseOf( source ) ) ) return false;
 	if ( !source.empty() ) d.source = source;
 	return true;
@@ -887,13 +887,13 @@ ext::json::Value uf::description::toJson( const Description& d ) { return ::json
 
 ext::json::Value uf::description::under( const uf::stl::vector<const Description*>& layers, const uf::stl::string& prefix ) {
 	ext::json::Value out, root;
-	static_cast<ext::json::base_value&>( out ) = ext::json::base_value::object(); // ({} when it says nothing: what reads it reads an object)
+	static_cast<ext::json::base_value&>( out ) = ext::json::base_value::object(); // {} when empty: readers expect an object
 	for ( const auto* layer : layers ) ::valuesInto( layer->values, out, root, prefix );
 	if ( prefix == "graph" ) {
 		uf::stl::unordered_set<uint32_t> written;
 		for ( auto it = layers.rbegin(); it != layers.rend(); ++it ) for ( const auto& delta : (*it)->deltas ) {
 			if ( !written.insert( delta.id.value ).second ) continue;
-			::made( out, "nodes" )[delta.id.text()] = ::jsonOf( delta, true );
+			::memberAt( out, "nodes" )[delta.id.text()] = ::jsonOf( delta, true );
 		}
 	}
 	return out;
@@ -905,7 +905,7 @@ ext::json::Value uf::description::under( const Description& d, const uf::stl::st
 }
 
 namespace {
-	// a value over the one under it: whole, or its components said over those under it
+	// a value over the one under it: whole, or only its given components
 	void valueOver( uf::stl::vector<Record>& list, const Record& record ) {
 		auto under = std::find_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } );
 		if ( under == list.end() ) { list.emplace_back( record ); return; }
@@ -927,28 +927,28 @@ namespace {
 		}
 		*under = record;
 	}
-	// where it is, as an entity's load composes the two: a part said replaces, an offset adds to what is under it (over none, it stays an offset). One transform can't
-	// say an offset of a part over one placed outright that says nothing of that part: it is taken as placed
+	// two transforms composed as an entity's load does: a given part replaces, an offset adds and stays an offset over nothing;
+	// an offset part over a placed transform lacking that part is taken as placed
 	void transformOver( Description& into, const Description& over ) {
 		constexpr uint8_t PARTS = Description::POSITION | Description::ORIENTATION | Description::SCALE;
 		into.transformSet |= over.transformSet & ( Description::REFERENCE | Description::REORIENT );
 		if ( !over.anchor.empty() ) into.anchor = over.anchor;
-		const uint8_t said = over.transformSet & PARTS;
-		if ( !said ) return;
+		const uint8_t parts = over.transformSet & PARTS;
+		if ( !parts ) return;
 		auto& t = into.transform;
 		const auto& o = over.transform;
 		if ( ( over.transformSet & Description::OFFSET ) && ( into.transformSet & PARTS ) ) {
-			if ( said & Description::POSITION ) t.position = ( into.transformSet & Description::POSITION ) ? t.position + o.position : o.position;
-			if ( said & Description::ORIENTATION ) t.orientation = ( into.transformSet & Description::ORIENTATION ) ? uf::quaternion::multiply( o.orientation, t.orientation ) : o.orientation;
-			into.transformSet |= said & ( Description::POSITION | Description::ORIENTATION ); // (an offset moves and turns, it does not scale)
+			if ( parts & Description::POSITION ) t.position = ( into.transformSet & Description::POSITION ) ? t.position + o.position : o.position;
+			if ( parts & Description::ORIENTATION ) t.orientation = ( into.transformSet & Description::ORIENTATION ) ? uf::quaternion::multiply( o.orientation, t.orientation ) : o.orientation;
+			into.transformSet |= parts & ( Description::POSITION | Description::ORIENTATION ); // an offset moves and turns, never scales
 			return;
 		}
-		if ( said & Description::POSITION ) t.position = o.position;
-		if ( said & Description::ORIENTATION ) t.orientation = o.orientation;
-		if ( said & Description::SCALE ) t.scale = o.scale;
-		into.transformSet = (uint8_t) ( ( into.transformSet & ~Description::OFFSET ) | said | ( over.transformSet & Description::OFFSET ) );
+		if ( parts & Description::POSITION ) t.position = o.position;
+		if ( parts & Description::ORIENTATION ) t.orientation = o.orientation;
+		if ( parts & Description::SCALE ) t.scale = o.scale;
+		into.transformSet = (uint8_t) ( ( into.transformSet & ~Description::OFFSET ) | parts | ( over.transformSet & Description::OFFSET ) );
 	}
-	// each over the one of its ID (one it has none of, added), in order of their IDs
+	// each over the one of its ID, or added; sorted by ID
 	void byIdOver( uf::stl::vector<Description>& into, const uf::stl::vector<Description>& over ) {
 		for ( const auto& d : over ) {
 			auto it = std::find_if( into.begin(), into.end(), [&]( const Description& e ) { return e.id == d.id; } );
@@ -972,7 +972,7 @@ void uf::description::overlay( Description& into, const Description& over ) {
 	::transformOver( into, over );
 	if ( over.flags & Description::IGNORE_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::IGNORE ) | ( over.flags & ( Description::IGNORE_SET | Description::IGNORE ) ) );
 	if ( over.flags & Description::STATIC_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::STATIC ) | ( over.flags & ( Description::STATIC_SET | Description::STATIC ) ) );
-	// (what it loads by its URI, what it makes by its file or ID: its entry over the one under it)
+	// assets by URI, children by file and ID: the upper entry replaces
 	for ( const auto& asset : over.assets ) {
 		auto it = std::find_if( into.assets.begin(), into.assets.end(), [&]( const uf::description::Asset& a ) { return a.uri == asset.uri; } );
 		if ( it != into.assets.end() ) *it = asset; else into.assets.emplace_back( asset );
@@ -981,14 +981,14 @@ void uf::description::overlay( Description& into, const Description& over ) {
 		auto it = std::find_if( into.children.begin(), into.children.end(), [&]( const uf::description::Child& c ) { return c.file == child.file && c.id == child.id; } );
 		if ( it != into.children.end() ) *it = child; else into.children.emplace_back( child );
 	}
-	// (what nothing claims: its scripts read the nearest over the farthest, as pendingOf does)
+	// unclaimed keys: nearest over farthest, as pendingOf reads them
 	if ( into.pending.empty() ) into.pending = over.pending;
 	else if ( !over.pending.empty() ) {
-		ext::json::Value under, said;
+		ext::json::Value under, upper;
 		uf::stl::reader a( into.pending.data(), into.pending.size() ), b( over.pending.data(), over.pending.size() );
 		uf::property::bytes::get( a, under );
-		uf::property::bytes::get( b, said );
-		ext::json::overlay( under, said );
+		uf::property::bytes::get( b, upper );
+		ext::json::overlay( under, upper );
 		into.pending.clear();
 		uf::stl::writer w( into.pending );
 		uf::property::bytes::put( w, under );
@@ -998,80 +998,80 @@ void uf::description::overlay( Description& into, const Description& over ) {
 	::byIdOver( into.deltas, over.deltas );
 }
 
-uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { built.name = v; return *this; }
-uf::description::Builder& uf::description::Builder::type( const uf::stl::string& v ) { built.type = v; return *this; }
-uf::description::Builder& uf::description::Builder::id( const Id& v ) { built.id = v; return *this; }
-uf::description::Builder& uf::description::Builder::parent( const Id& v ) { built.parent = v; return *this; }
+uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { draft.name = v; return *this; }
+uf::description::Builder& uf::description::Builder::type( const uf::stl::string& v ) { draft.type = v; return *this; }
+uf::description::Builder& uf::description::Builder::id( const Id& v ) { draft.id = v; return *this; }
+uf::description::Builder& uf::description::Builder::parent( const Id& v ) { draft.parent = v; return *this; }
 uf::description::Builder& uf::description::Builder::prefab( const uf::stl::string& uri ) {
-	const auto* prefab = uf::description::load( uri, &reported );
-	if ( prefab ) built.prefabs.emplace_back( prefab );
-	else reported.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
+	const auto* prefab = uf::description::load( uri, &notes );
+	if ( prefab ) draft.prefabs.emplace_back( prefab );
+	else notes.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::prefab( const Description* prefab ) { if ( prefab ) built.prefabs.emplace_back( prefab ); return *this; }
-uf::description::Builder& uf::description::Builder::behavior( const uf::stl::string& v ) { ::addBehavior( built, v, &reported ); return *this; }
+uf::description::Builder& uf::description::Builder::prefab( const Description* prefab ) { if ( prefab ) draft.prefabs.emplace_back( prefab ); return *this; }
+uf::description::Builder& uf::description::Builder::behavior( const uf::stl::string& v ) { ::addBehavior( draft, v, &notes ); return *this; }
 uf::description::Builder& uf::description::Builder::set( const uf::stl::string& name, const uf::property::Codec& codec, const void* value ) {
 	const auto* p = uf::description::path( name );
-	if ( !p ) { reported.messages.emplace_back( FMT_FORMAT( "nothing has a {}", name ) ); return *this; }
+	if ( !p ) { notes.messages.emplace_back( FMT_FORMAT( "nothing has a {}", name ) ); return *this; }
 	const auto& property = *p->property;
 	// a named number given by its name
 	if ( !property.names.empty() && codec.kind == uf::property::Kind::STRING && ( property.codec->kind == uf::property::Kind::INT || property.codec->kind == uf::property::Kind::UINT ) ) {
 		const auto& text = *(const uf::stl::string*) value;
-		const auto named = std::find_if( property.names.begin(), property.names.end(), [&]( const uf::property::Name& n ) { return text == n.name; } );
-		if ( named == property.names.end() ) { reported.messages.emplace_back( FMT_FORMAT( "{} is not a name of {}", text, name ) ); return *this; }
+		const auto match = std::find_if( property.names.begin(), property.names.end(), [&]( const uf::property::Name& n ) { return text == n.name; } );
+		if ( match == property.names.end() ) { notes.messages.emplace_back( FMT_FORMAT( "{} is not a name of {}", text, name ) ); return *this; }
 		uf::stl::writer w;
-		if ( property.codec->kind == uf::property::Kind::INT ) w.zigzag( named->value ); else w.varint( (uint64_t) named->value );
+		if ( property.codec->kind == uf::property::Kind::INT ) w.zigzag( match->value ); else w.varint( (uint64_t) match->value );
 		Scratch scratch;
 		void* field = property.in( scratch.of( *p->binding->table ) );
 		uf::stl::reader r( w.data().data(), w.data().size() );
 		if ( !property.codec->unpack( field, r ) ) return *this;
-		uf::description::put( built.values, *p, field );
+		uf::description::put( draft.values, *p, field );
 		return *this;
 	}
-	if ( property.codec->pack != codec.pack ) { reported.messages.emplace_back( FMT_FORMAT( "{} is a {}, not a {}", name, property.codec->type, codec.type ) ); return *this; }
-	uf::description::put( built.values, *p, value );
+	if ( property.codec->pack != codec.pack ) { notes.messages.emplace_back( FMT_FORMAT( "{} is a {}, not a {}", name, property.codec->type, codec.type ) ); return *this; }
+	uf::description::put( draft.values, *p, value );
 	return *this;
 }
 uf::description::Builder& uf::description::Builder::keys( const ext::json::Value& metadata, const uf::stl::string& source, const uf::stl::string& root ) {
 	if ( !ext::json::isObject( metadata ) || metadata.empty() ) return *this;
 	ext::json::Value file;
 	file["metadata"] = metadata;
-	auto read = uf::description::fromJson( file, source, root, &reported, built.scripted() ); // (what nothing claims kept for its scripts)
-	if ( built.pending.empty() ) built.pending = std::move( read.pending );
-	// its values over what was set
-	auto list = ::records( built.values );
-	for ( auto& record : ::records( read.values ) ) {
+	auto parsed = uf::description::fromJson( file, source, root, &notes, draft.scripted() ); // unclaimed keys kept for its scripts
+	if ( draft.pending.empty() ) draft.pending = std::move( parsed.pending );
+	// its values over those already set
+	auto list = ::records( draft.values );
+	for ( auto& record : ::records( parsed.values ) ) {
 		list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } ), list.end() );
 		list.emplace_back( std::move( record ) );
 	}
-	::encode( list, built.values );
-	if ( read.id.valid() && !built.id.valid() ) built.id = read.id;
-	built.behaviors.insert( built.behaviors.end(), read.behaviors.begin(), read.behaviors.end() );
+	::encode( list, draft.values );
+	if ( parsed.id.valid() && !draft.id.valid() ) draft.id = parsed.id;
+	draft.behaviors.insert( draft.behaviors.end(), parsed.behaviors.begin(), parsed.behaviors.end() );
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { built.transform.position = v; built.transformSet |= Description::POSITION; return *this; }
-uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { built.transform.orientation = v; built.transformSet |= Description::ORIENTATION; return *this; }
-uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { built.transform.scale = v; built.transformSet |= Description::SCALE; return *this; }
-uf::description::Builder& uf::description::Builder::referenced() { built.transformSet |= Description::REFERENCE; return *this; }
+uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { draft.transform.position = v; draft.transformSet |= Description::POSITION; return *this; }
+uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { draft.transform.orientation = v; draft.transformSet |= Description::ORIENTATION; return *this; }
+uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { draft.transform.scale = v; draft.transformSet |= Description::SCALE; return *this; }
+uf::description::Builder& uf::description::Builder::referenced() { draft.transformSet |= Description::REFERENCE; return *this; }
 uf::description::Builder& uf::description::Builder::asset( const uf::stl::string& uri, bool bind, float delay ) {
 	const auto payload = uf::asset::resolveToPayload( uri );
 	if ( payload.type == uf::asset::Type::JSON ) return child( uri, delay > 0.0f ? delay : -1.0f );
-	auto& asset = built.assets.emplace_back();
+	auto& asset = draft.assets.emplace_back();
 	asset.uri = uri;
 	asset.type = (uint8_t) payload.type;
 	asset.bind = bind;
 	asset.delay = delay;
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { built.children.push_back( { {}, file, delay } ); return *this; }
+uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { draft.children.push_back( { {}, file, delay } ); return *this; }
 uf::description::Builder& uf::description::Builder::entity( Description&& d ) {
-	built.entities.emplace_back( std::move( d ) );
-	std::stable_sort( built.entities.begin(), built.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	draft.entities.emplace_back( std::move( d ) );
+	std::stable_sort( draft.entities.begin(), draft.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	return *this;
 }
 uf::description::Builder& uf::description::Builder::delta( Description&& d ) {
-	built.deltas.emplace_back( std::move( d ) );
-	std::stable_sort( built.deltas.begin(), built.deltas.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	draft.deltas.emplace_back( std::move( d ) );
+	std::stable_sort( draft.deltas.begin(), draft.deltas.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	return *this;
 }
 
@@ -1080,7 +1080,7 @@ namespace {
 }
 uf::stl::string uf::description::nativeOf( const uf::stl::string& filename ) {
 	auto layout = uf::vfs::layoutOf( filename );
-	// (one not under data/: by its scheme and place, user/tmp/...)
+	// outside data/: by scheme and path, user/tmp/...
 	if ( layout.empty() ) {
 		uf::stl::string prefix, relative;
 		uf::io::splitUri( filename, prefix, relative );
@@ -1108,13 +1108,13 @@ bool uf::description::convert( const uf::stl::string& filename ) {
 size_t uf::description::convertAll( const uf::stl::string& folder ) {
 	uf::stl::string prefix, relative;
 	uf::io::splitUri( folder, prefix, relative );
-	size_t made = 0;
+	size_t converted = 0;
 	for ( const auto& file : uf::vfs::list( folder, ".json", true ) ) {
 		const auto path = prefix + file;
 		if ( path.find( "/zz_" ) != uf::stl::string::npos || uf::io::filename( path ) == "graph.json" || uf::io::filename( path ) == "pack.json" ) continue;
-		made += convert( path );
+		converted += convert( path );
 	}
-	return made;
+	return converted;
 }
 bool uf::description::readNative( const uf::stl::string& filename, Description& d, Report* report ) {
 	const auto native = nativeOf( filename );
@@ -1122,85 +1122,85 @@ bool uf::description::readNative( const uf::stl::string& filename, Description& 
 	uf::stl::vector<uint8_t> json, bytes;
 	if ( !uf::vfs::read( filename, json ) || !uf::vfs::read( native, bytes ) || bytes.size() < 8 ) return false;
 	uf::stl::reader r( bytes.data(), bytes.size() );
-	if ( r.u32() != ::NATIVE || r.u32() != uf::algo::fnv1a_bytes<uint32_t>( json.data(), json.size() ) ) return false; // (made of what its JSON was)
+	if ( r.u32() != ::NATIVE || r.u32() != uf::algo::fnv1a_bytes<uint32_t>( json.data(), json.size() ) ) return false; // stale once its JSON changes
 	d.source = filename;
 	return fromStream( d, r, report );
 }
 
 const uf::description::Description* uf::description::load( const uf::stl::string& filename, Report* report ) {
-	auto& kept = ::cache();
-	std::lock_guard<std::recursive_mutex> lock( kept.mutex );
+	auto& store = ::cache();
+	std::lock_guard<std::recursive_mutex> lock( store.mutex );
 	const size_t mtime = uf::io::mtime( filename );
-	auto it = kept.entries.find( filename );
-	// (kept while neither it nor what it imports changed: a template's change reaches what imports it)
+	auto it = store.entries.find( filename );
+	// cached while neither it nor its imports changed, so a template's change reaches what imports it
 	std::function<bool( const Description& )> fresh = [&]( const Description& d ) {
 		for ( const auto* prefab : d.prefabs ) {
 			if ( !prefab || prefab->source.empty() ) continue;
-			auto at = kept.entries.find( prefab->source );
-			if ( at == kept.entries.end() || at->second.description.get() != prefab || at->second.mtime != uf::io::mtime( prefab->source ) || !fresh( *prefab ) ) return false;
+			auto at = store.entries.find( prefab->source );
+			if ( at == store.entries.end() || at->second.description.get() != prefab || at->second.mtime != uf::io::mtime( prefab->source ) || !fresh( *prefab ) ) return false;
 		}
 		return true;
 	};
-	if ( it != kept.entries.end() && it->second.mtime == mtime && it->second.description && fresh( *it->second.description ) ) return it->second.description.get();
-	if ( kept.building.count( filename ) ) { ::note( report, FMT_FORMAT( "{} imports itself", filename ) ); return nullptr; }
-	kept.building.insert( filename );
-	std::unique_ptr<Description> made;
-	// (a pack's entry written as its bytes)
+	if ( it != store.entries.end() && it->second.mtime == mtime && it->second.description && fresh( *it->second.description ) ) return it->second.description.get();
+	if ( store.building.count( filename ) ) { ::note( report, FMT_FORMAT( "{} imports itself", filename ) ); return nullptr; }
+	store.building.insert( filename );
+	std::unique_ptr<Description> result;
+	// a pack entry stored as bytes
 	if ( uf::vfs::format( filename ) == "native" ) {
 		uf::stl::vector<uint8_t> bytes;
 		auto native = std::make_unique<Description>();
 		native->source = filename;
-		const bool read = uf::vfs::read( filename, bytes ) && !bytes.empty();
+		const bool haveBytes = uf::vfs::read( filename, bytes ) && !bytes.empty();
 		uf::stl::reader r( bytes.data(), bytes.size() );
-		if ( !read || !fromStream( *native, r, report ) ) { ::note( report, FMT_FORMAT( "{}: not a description's bytes", filename ) ); kept.building.erase( filename ); return nullptr; }
-		made = std::move( native );
+		if ( !haveBytes || !fromStream( *native, r, report ) ) { ::note( report, FMT_FORMAT( "{}: not a description's bytes", filename ) ); store.building.erase( filename ); return nullptr; }
+		result = std::move( native );
 	}
 #if UF_ENV_DREAMCAST
-	// (its bytes, where they are made of what its JSON is now: what this build lacks of them passed over quietly, a PC's own)
+	// its converted bytes while they match its JSON; values this build lacks are a PC build's, skipped quietly
 	{
 		auto native = std::make_unique<Description>();
 		Report quiet;
-		if ( !made && readNative( filename, *native, &quiet ) ) { made = std::move( native ); UF_MSG_DEBUG( "Description: {} read from its bytes ({} values this build passed over)", filename, quiet.messages.size() ); }
+		if ( !result && readNative( filename, *native, &quiet ) ) { result = std::move( native ); UF_MSG_DEBUG( "Description: {} read from its bytes ({} values this build passed over)", filename, quiet.messages.size() ); }
 	}
 #endif
-	if ( !made ) {
+	if ( !result ) {
 		uf::Serializer json;
-		if ( !json.readFromFile( filename ) || !ext::json::isObject( json ) ) { kept.building.erase( filename ); return nullptr; }
-		made = std::make_unique<Description>( ::built( json, filename, "", report, false ) );
+		if ( !json.readFromFile( filename ) || !ext::json::isObject( json ) ) { store.building.erase( filename ); return nullptr; }
+		result = std::make_unique<Description>( ::parseFile( json, filename, "", report, false ) );
 	}
-	kept.building.erase( filename );
-	auto& entry = kept.entries[filename];
-	if ( entry.description ) kept.retired.emplace_back( std::move( entry.description ) );
+	store.building.erase( filename );
+	auto& entry = store.entries[filename];
+	if ( entry.description ) store.retired.emplace_back( std::move( entry.description ) );
 	entry.mtime = mtime;
-	entry.description = std::move( made );
+	entry.description = std::move( result );
 	return entry.description.get();
 }
 void uf::description::clear() {
-	auto& kept = ::cache();
-	std::lock_guard<std::recursive_mutex> lock( kept.mutex );
-	for ( auto& [ name, entry ] : kept.entries ) if ( entry.description ) kept.retired.emplace_back( std::move( entry.description ) );
-	kept.entries.clear();
+	auto& store = ::cache();
+	std::lock_guard<std::recursive_mutex> lock( store.mutex );
+	for ( auto& [ name, entry ] : store.entries ) if ( entry.description ) store.retired.emplace_back( std::move( entry.description ) );
+	store.entries.clear();
 }
 void uf::description::forget( const uf::stl::string& filename ) {
-	auto& kept = ::cache();
-	std::lock_guard<std::recursive_mutex> lock( kept.mutex );
-	auto it = kept.entries.find( filename );
-	if ( it == kept.entries.end() ) return;
-	if ( it->second.description ) kept.retired.emplace_back( std::move( it->second.description ) );
-	kept.entries.erase( it );
+	auto& store = ::cache();
+	std::lock_guard<std::recursive_mutex> lock( store.mutex );
+	auto it = store.entries.find( filename );
+	if ( it == store.entries.end() ) return;
+	if ( it->second.description ) store.retired.emplace_back( std::move( it->second.description ) );
+	store.entries.erase( it );
 }
 uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> uf::description::unclaimed() {
-	auto& kept = ::unclaimedKept();
-	std::lock_guard<std::mutex> lock( kept.mutex );
-	uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> out( kept.keys.begin(), kept.keys.end() );
-	kept.keys.clear();
+	auto& store = ::unclaimedStore();
+	std::lock_guard<std::mutex> lock( store.mutex );
+	uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> out( store.keys.begin(), store.keys.end() );
+	store.keys.clear();
 	return out;
 }
 
-// a pack's description: a folder's JSON as its bytes (one that reads wholly as a description), and back (what is beside it said from there)
+// pack converter: a description's JSON packed as bytes when it reads fully as one; unpacked to JSON with paths beside it written as ./x
 namespace {
 	void relative( ext::json::Value& json, const uf::stl::string& base ) {
-		if ( json.is_string() ) { const auto said = json.as<uf::stl::string>(); if ( !base.empty() && said.starts_with( base ) && said.size() > base.size() ) json = "./" + said.substr( base.size() ); }
+		if ( json.is_string() ) { const auto text = json.as<uf::stl::string>(); if ( !base.empty() && text.starts_with( base ) && text.size() > base.size() ) json = "./" + text.substr( base.size() ); }
 		else if ( json.is_array() || json.is_object() ) ext::json::forEach( json, [&]( ext::json::Value& item ) { relative( item, base ); } );
 	}
 	static uf::StaticInitialization DescriptionConverter( []{

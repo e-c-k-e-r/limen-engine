@@ -14,12 +14,6 @@
 
 #if !UF_ENV_DREAMCAST
 namespace {
-	struct EncodingSettings : public ext::json::EncodingSettings {
-		bool combined = false;
-		uf::stl::string filename = "";
-	};
-
-
 	using Manifest = uf::graph::Manifest;
 
 	Manifest::Animation encode( const pod::Animation& animation, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
@@ -124,11 +118,8 @@ namespace {
 		}
 		return out;
 	}
-	Manifest::Node encode( const pod::Node& node, const uf::graph::ImportContext& import ) {
+	Manifest::Node encode( const pod::Node& node ) {
 		Manifest::Node out;
-		const auto& nodes = import.model->nodes;
-		const bool among = &node >= nodes.data() && &node < nodes.data() + nodes.size(); // else the root
-		out.index = among ? (int32_t) ( &node - nodes.data() ) : -1; // unread
 		out.skin = node.skin < 0 ? -1 : node.skin;
 		out.mesh = node.mesh < 0 ? -1 : node.mesh;
 		out.parent = node.parent < 0 ? -1 : node.parent;
@@ -139,7 +130,6 @@ namespace {
 }
 uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const uf::graph::Exporter& exporter, const uf::stl::string& filename ) {
 	uf::stl::string directory = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) ) + "/";
-	uf::stl::string target = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) + ".graph" );
 
 	const auto& model = *import.model;
 	// pack: the folder's files go into <name>.pack beside it instead, the graph as msgpack
@@ -160,38 +150,28 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 	Manifest saved;
 
-	::EncodingSettings settings;
-	settings.encoding = exporter.encoding;
-	settings.compression = exporter.compression;
-	settings.pretty = exporter.pretty;
-	settings.quantize = exporter.quantize;
-	settings.precision = exporter.precision;
-	settings.combined = exporter.combined;
-	settings.filename = uf::io::normalize( directory + "/graph.json" );
 	// dreamcast image and sound variants unless the target is pc; full images unless the target is dreamcast and a dtex exists
 	const bool dreamcastVariants = exporter.target != "pc";
 	const bool ownImages = exporter.target != "dreamcast";
-	
-	if ( settings.encoding == "auto" ) settings.encoding = ext::json::PREFERRED_ENCODING;
-	if ( settings.compression == "auto" ) settings.compression = ext::json::PREFERRED_COMPRESSION;
-	if ( collected ) {
-		settings.compression = "none"; // the pack compresses what is not read by range
-		settings.combined = false;
-	}
+	// the pack compresses what is not read by range
+	const uf::stl::string compression = collected ? "none" : exporter.compression == "auto" ? ext::json::PREFERRED_COMPRESSION : exporter.compression;
+	const uf::stl::string compressed = compression == "none" ? "bin" : compression; // buffers' extension
 
 	const bool materialsApart = !exporter.everything;
 	const uf::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
 	const uf::stl::string materialsRoot = shared + "materials/";
 	// a separate material's pack path: its name as a path, a glTF one under the model's name
 	const uf::stl::string keyPrefix = !import.model->key.empty() ? import.model->key + ":" : uf::stl::string();
+	// names are written without the key: the reader prefixes its own
+	const auto unkeyed = [&]( const uf::stl::string& name ) { return !keyPrefix.empty() && name.starts_with( keyPrefix ) ? name.substr( keyPrefix.size() ) : name; };
 	auto materialPathOf = [&]( const uf::stl::string& name ) {
-		uf::stl::string relative = !keyPrefix.empty() && name.starts_with( keyPrefix ) ? name.substr( keyPrefix.size() ) : name; // a Source material's path, shared by every map that uses it
+		uf::stl::string relative = unkeyed( name ); // a Source material's path, shared by every map that uses it
 		for ( auto& c : relative ) if ( c == ':' || c == '\\' ) c = '/'; else if ( !( std::isalnum( (unsigned char) c ) || c == '_' || c == '-' || c == '.' || c == '/' ) ) c = '_';
 		if ( relative.find( '/' ) == uf::stl::string::npos ) relative = uf::io::basename( filename ) + "/" + relative;
 		return uf::io::normalize( materialsRoot + ( materialsRoot.ends_with( "/" ) ? "" : "/" ) + relative + ".pack" );
 	};
 
-	if ( !settings.combined ) uf::io::mkdir(directory);
+	uf::io::mkdir(directory);
 
 	// strips for the PVR, with their BVH; skipped for a mesh with lods past the first, which index the triangle list
 	const bool stripsWanted = exporter.strips;
@@ -211,7 +191,6 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	};
 	// the import's description, not the loader's
 	saved.imported = model.imported;
-	saved.key = import.model->key;
 	// sound.surfaces waves from game archives are copied into the export's sounds/, or shared sounds/ when not everything is packed, plus .adp; data/ ones stay
 	const auto* surfacesPath = model.imported ? uf::description::path( "sound.surfaces" ) : nullptr;
 	uf::description::Value surfacesValue;
@@ -308,10 +287,8 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			uf::io::write(directory + "/" + binName, flatMaterials.data(), length);
 
 			auto& materials = saved.materials;
-			materials.names.assign( model.materials.begin(), model.materials.end() );
+			for ( const auto& name : model.materials ) materials.names.emplace_back( unkeyed( name ) );
 			materials.buffer = binName;
-			materials.count = flatMaterials.size();
-			materials.length = length;
 			// surfaces by material index, "" for none
 			uf::stl::vector<uf::stl::string> surfaces;
 			bool surfaced = false;
@@ -357,23 +334,8 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			uf::stl::string binName = "textures.bin";
 			uf::io::write(directory + "/" + binName, flatTextures.data(), length);
 
-			saved.textures.names.assign( model.textures.begin(), model.textures.end() );
+			for ( const auto& name : model.textures ) saved.textures.names.emplace_back( unkeyed( name ) );
 			saved.textures.buffer = binName;
-			saved.textures.count = flatTextures.size();
-			saved.textures.length = length;
-		}
-	});
-
-	tasks.queue([&]{
-		if ( model.samplers.empty() ) return;
-		static const char* filters[] = { "nearest", "linear" };
-		static const char* addresses[] = { "repeat", "mirrored", "clamp" };
-		auto& samplers = saved.samplers;
-		samplers.names.assign( model.samplers.begin(), model.samplers.end() );
-		samplers.descriptors.reserve( model.samplers.size() );
-		for ( auto& name : model.samplers ) {
-			auto& sampler = resources.samplers.map.at(name);
-			samplers.descriptors.emplace_back( Manifest::Sampler{ filters[(size_t) sampler.min], filters[(size_t) sampler.mag], addresses[(size_t) sampler.u], addresses[(size_t) sampler.v], addresses[(size_t) sampler.w] } );
 		}
 	});
 
@@ -383,7 +345,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		if ( uf::graph::packAmbientProbes( probes, blob, import.token ) ) {
 			uf::stl::string binName = "ambientprobes.bin";
 			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
-			saved.ambientProbes = { binName, blob.size() };
+			saved.ambientProbes = { binName };
 		}
 	});
 
@@ -391,11 +353,10 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	tasks.queue([&]{
 		uf::stl::vector<uint8_t> blob;
 		Manifest::LightLayers layout;
-		if ( uf::lightmap::pack( layers, model.images, layout, blob ) ) {
+		if ( uf::lightmap::pack( layers, model.images, keyPrefix, layout, blob ) ) {
 			uf::stl::string binName = "lightlayers.bin";
 			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
 			layout.buffer = binName;
-			layout.length = blob.size();
 			saved.lightLayers = std::move( layout );
 		}
 	});
@@ -415,11 +376,10 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			auto& primArray = resources.primitives.map.at(name);
 
 			size_t byteOffset = flatPrimitives.size() * sizeof(pod::Primitive);
-			size_t byteLength = primArray.size() * sizeof(pod::Primitive);
 
 			flatPrimitives.insert(flatPrimitives.end(), primArray.begin(), primArray.end());
 
-			saved.primitives.emplace_back( Manifest::Primitive{ name, primArray.size(), byteOffset, byteLength } );
+			saved.primitives.emplace_back( Manifest::Primitive{ unkeyed( name ), primArray.size(), byteOffset } );
 		}
 
 		if ( !flatPrimitives.empty() ) {
@@ -435,16 +395,16 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		uf::stl::vector<uint8_t> minBuffer;
 		uf::stl::vector<uint8_t> stripBuffer;
 
-		uf::stl::string binName = "meshes." + (settings.compression == "none" ? "bin" : settings.compression);
-		uf::stl::string minBinName = "meshes.min." + (settings.compression == "none" ? "bin" : settings.compression);
-		uf::stl::string stripBinName = "meshes.strip." + (settings.compression == "none" ? "bin" : settings.compression);
+		uf::stl::string binName = "meshes." + compressed;
+		uf::stl::string minBinName = "meshes.min." + compressed;
+		uf::stl::string stripBinName = "meshes.strip." + compressed;
 
 		for ( auto& name : model.meshes ) {
 			auto& mesh = resources.meshes.map.at(name);
 
 			auto& out = saved.meshes.emplace_back();
 			static_cast<Manifest::Body&>( out ) = encode( mesh, meshesBuffer, binName );
-			out.name = name;
+			out.name = unkeyed( name );
 
 			// to-do: properly flag this
 			if ( true ) {
@@ -469,13 +429,13 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 		// colliders, uf::graph::colliderOf: their own meshes, read whole
 		uf::stl::vector<uint8_t> colliderBuffer;
-		const uf::stl::string colliderBinName = "colliders." + (settings.compression == "none" ? "bin" : settings.compression);
+		const uf::stl::string colliderBinName = "colliders." + compressed;
 		for ( auto& name : model.colliders ) {
 			auto found = resources.meshes.map.find( name );
 			if ( found == resources.meshes.map.end() ) continue;
 			auto& out = saved.colliders.emplace_back();
 			static_cast<Manifest::Body&>( out ) = encode( found->second, colliderBuffer, colliderBinName );
-			out.name = name;
+			out.name = unkeyed( name );
 		}
 		if ( !colliderBuffer.empty() ) {
 			uf::io::write(directory + "/" + colliderBinName, colliderBuffer);
@@ -486,8 +446,8 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		saved.bvhs.reserve( model.meshes.size() );
 
 		uf::stl::vector<uint8_t> buffer, stripBuffer;
-		uf::stl::string binName = "bvhs." + (settings.compression == "none" ? "bin" : settings.compression);
-		uf::stl::string stripBinName = "bvhs.strip." + (settings.compression == "none" ? "bin" : settings.compression);
+		uf::stl::string binName = "bvhs." + compressed;
+		uf::stl::string stripBinName = "bvhs.strip." + compressed;
 
 		auto offset = 0;
 		size_t stripOffset = 0;
@@ -499,7 +459,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			auto length = uf::bvh::serialize( bvh, buffer, offset );
 
 			auto& out = saved.bvhs.emplace_back();
-			out.name = name;
+			out.name = unkeyed( name );
 			out.filename = binName;
 			out.offset = offset;
 			out.length = length;
@@ -529,16 +489,13 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		uf::stl::vector<uint8_t> animsBuffer;
 		uf::stl::string binName = "animations.bin";
 
-		// saved without the key prefix; the reader prefixes its own, as uf::graph::animate expects
-		uf::stl::string prefix = import.model->key;
-		if ( !prefix.empty() ) prefix += ":";
 		for ( auto& name : model.animations ) {
 			auto& animation = resources.animations.map.at(name);
-			saved.animations[!prefix.empty() && name.starts_with( prefix ) ? name.substr( prefix.size() ) : name] = encode( animation, animsBuffer, binName );
+			saved.animations[unkeyed( name )] = encode( animation, animsBuffer, binName );
 		}
 		// players: their clips by the names above
 		saved.players.reserve( model.players.size() );
-		for ( const auto& player : model.players ) saved.players.emplace_back( Manifest::Player{ !prefix.empty() && player.name.starts_with( prefix ) ? player.name.substr( prefix.size() ) : player.name, player.skin, player.speed, !player.loop } );
+		for ( const auto& player : model.players ) saved.players.emplace_back( Manifest::Player{ unkeyed( player.name ), player.skin, player.speed, !player.loop } );
 
 		if ( !animsBuffer.empty() ) {
 			uf::io::write(directory + "/" + binName, animsBuffer);
@@ -564,22 +521,21 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	tasks.queue([&]{
 		saved.images.reserve( model.images.size() );
 
-		uf::stl::vector<uint8_t> imagesBuffer;
 		uf::stl::vector<uint8_t> dtexBuffer;
-		uf::stl::string binName = "images.bin";
 		uf::stl::string dtexBinName = "images.dtex.bin";
 
 		for ( size_t i = 0; i < model.images.size(); ++i ) {
 			auto& name = model.images[i];
 			const auto& image = wholeImage( name );
 			auto& out = saved.images.emplace_back();
-			out.name = name;
+			out.name = unkeyed( name );
 			out.format = (int32_t) image.getFormat();
 			out.layers = image.layers;
 			// importer flags
 			const auto& entry = resources.images.map.at( name );
 			out.cube = entry.kind == uf::renderer::TextureKind::CUBE;
 			out.lightmap = entry.lightmap;
+			out.address = entry.desc.address;
 
 			if ( auto apart = imagesApart.find( i ); apart != imagesApart.end() ) {
 				out.key = apart->second.key;
@@ -599,20 +555,10 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		#if UF_USE_DC_TEXCONV
 			if ( dreamcastVariants ) uf::graph::dtexOf( image, name, dtexBytes, dtexFormat );
 		#endif
-			if ( !ownImages && !dtexBytes.empty() ) {
-				// dtex only
-			} else if ( !settings.combined ) {
+			if ( ownImages || dtexBytes.empty() ) { // else dtex only
 				uf::stl::string f = FMT_FORMAT("image.{}.png", i );
 				image.save(FMT_FORMAT("{}/{}", directory, f));
 				out.filename = f;
-			} else {
-				uf::stl::vector<uint8_t> pngBytes;
-				image.save( pngBytes );
-
-				out.filename = binName;
-				out.offset = imagesBuffer.size();
-				out.length = pngBytes.size();
-				imagesBuffer.insert(imagesBuffer.end(), pngBytes.begin(), pngBytes.end());
 			}
 
 			if ( dreamcastVariants && !dtexBytes.empty() ) {
@@ -625,10 +571,6 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			}
 		}
 
-		if ( settings.combined && !imagesBuffer.empty() ) {
-			uf::io::write(directory + "/" + binName, imagesBuffer);
-		}
-
 	#if UF_USE_DC_TEXCONV
 		if ( !dtexBuffer.empty() ) {
 			uf::io::write(directory + "/" + dtexBinName, dtexBuffer);
@@ -638,13 +580,13 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 	tasks.queue([&]{
 		saved.nodes.reserve( model.nodes.size() );
-		for ( auto& node : model.nodes ) saved.nodes.emplace_back( encode( node, import ) );
-		saved.root = encode( model.root, import );
+		for ( auto& node : model.nodes ) saved.nodes.emplace_back( encode( node ) );
+		saved.root = encode( model.root );
 	});
 
 	uf::thread::execute( tasks );
 
-	if ( !settings.combined ) target = uf::io::normalize( directory + "/graph.json" );
+	uf::stl::string target = uf::io::normalize( directory + "/graph.json" );
 	if ( collected ) {
 		// packed: native bytes, graph.native read as graph.json
 		const auto bytes = saved.toBytes();
@@ -692,9 +634,5 @@ uf::stl::string uf::graph::print( const uf::graph::ImportContext& import ) {
 	print( -1, 1 );
 #endif
 	return ss.str();
-}
-uf::Serializer uf::graph::stats( const uf::graph::ImportContext& import ) {
-	ext::json::Value json;
-	return json;
 }
 #endif

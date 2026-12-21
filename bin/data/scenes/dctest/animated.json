@@ -1,17 +1,15 @@
 // the skinned station: CesiumMan (where glTF is not read, as on the Dreamcast, from his export beside it: models/cesiumman/CesiumMan.pack, the editor's Export)
 {
-	"type": "Object",
 	"name": "Animated",
 	"import": "/model.json",
 	"assets": [ "mdl://cesiumman/CesiumMan.glb" ],
-	"transform": { "position": [ -3, 0, 2 ], "rotation": { "axis": [ 0, 1, 0 ], "angle": 0 }, "scale": [ 1, 1, 1 ] },
+	"transform": { "position": [ -3, 0, 2 ] },
 	"metadata": {
 		"graph": {
 			"key": "CesiumManTest",
-			"exporter": { "enabled": false },
 			"baking": { "enabled": false },
-			"renderer": { "cull mode": "front", "filter": "linear", "flip textures": false, "invert": false, "skinned": true },
-			"animations": { "animation": "Anim_0", "speed": 1.0 }
+			"renderer": { "cull mode": "front", "flip textures": false, "invert": false, "skinned": true },
+			"animations": { "animation": "Anim_0" }
 		}
 	}
 }

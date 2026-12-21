@@ -6,6 +6,7 @@
 #include <uf/utils/memory/map.h>
 #include <uf/engine/property/property.h>
 #include <uf/engine/description/description.h>
+#include <uf/utils/renderer/backend.h>
 
 #include <memory>
 #include <optional>
@@ -19,17 +20,15 @@ namespace uf {
 			// a span of a sibling file, length 0: all of it
 			struct UF_API Range { uf::stl::string filename; size_t offset = 0, length = 0; static const uf::property::Table& properties(); };
 			// names and the file of their structs; per entry, a separately written material's path and its surface, "" none
+			// names are written without the model's key, which the reader prefixes
 			struct UF_API Table {
 				uf::stl::vector<uf::stl::string> names;
 				uf::stl::string buffer;
-				size_t count = 0, length = 0;
 				uf::stl::vector<uf::stl::string> paths, surfaces;
 				static const uf::property::Table& properties();
 			};
-			struct UF_API Sampler { uf::stl::string min, mag, u, v, w; static const uf::property::Table& properties(); };
-			struct UF_API Samplers { uf::stl::vector<uf::stl::string> names; uf::stl::vector<Sampler> descriptors; static const uf::property::Table& properties(); };
 			// a whole file
-			struct UF_API Blob { uf::stl::string buffer; size_t length = 0; static const uf::property::Table& properties(); };
+			struct UF_API Blob { uf::stl::string buffer; static const uf::property::Table& properties(); };
 			// lightmap layers from uf::lightmap::pack: each atlas's tiles, pixel lengths in `buffer` order
 			struct UF_API LightLayers {
 				struct UF_API Layer { int32_t id = 0; size_t length = 0; static const uf::property::Table& properties(); };
@@ -39,10 +38,9 @@ namespace uf {
 				uf::stl::vector<std::pair<int32_t, float>> levels; // [ id, level ]
 				bool presetStyles = false;
 				uf::stl::string buffer;
-				size_t length = 0;
 				static const uf::property::Table& properties();
 			};
-			struct UF_API Primitive { uf::stl::string name; size_t count = 0, offset = 0, length = 0; static const uf::property::Table& properties(); };
+			struct UF_API Primitive { uf::stl::string name; size_t count = 0, offset = 0; static const uf::property::Table& properties(); };
 			struct UF_API Image {
 				struct UF_API Dtex : Range { uf::stl::string format; static const uf::property::Table& properties(); }; // Dreamcast layout
 				uf::stl::string name;
@@ -52,6 +50,7 @@ namespace uf {
 				size_t offset = 0, length = 0;
 				std::optional<Dtex> dtex;
 				bool cube = false, lightmap = false;
+				uf::renderer::TextureAddress address = uf::renderer::TextureAddress::REPEAT; // its TextureDesc's, a glTF sampler's wrap
 				static const uf::property::Table& properties();
 			};
 			// a mesh as uf::Mesh lays it out: input attributes and buffers
@@ -103,23 +102,21 @@ namespace uf {
 				static const uf::property::Table& properties();
 			};
 			struct UF_API Node {
-				int32_t index = -1, skin = -1, mesh = -1, parent = -1;
+				int32_t skin = -1, mesh = -1, parent = -1;
 				uf::stl::vector<int32_t> children;
 				std::shared_ptr<const uf::description::Description> description; // not a property: the manifest reads and writes it
 				static const uf::property::Table& properties();
 			};
 
 			std::shared_ptr<const uf::description::Description> imported; // the import's description, not a property
-			uf::stl::string key;
 			Table materials, textures;
-			Samplers samplers;
 			Blob ambientProbes;
 			LightLayers lightLayers;
 			uf::stl::vector<Primitive> primitives;
 			uf::stl::vector<Image> images;
 			uf::stl::vector<Mesh> meshes, colliders;
 			uf::stl::vector<Bvh> bvhs;
-			uf::stl::map<uf::stl::string, Animation> animations; // by name without the graph's key
+			uf::stl::map<uf::stl::string, Animation> animations; // by name
 			uf::stl::vector<Skin> skins;
 			uf::stl::vector<Player> players;
 			uf::stl::vector<Node> nodes;

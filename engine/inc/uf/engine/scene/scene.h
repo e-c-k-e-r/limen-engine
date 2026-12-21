@@ -5,8 +5,6 @@
 
 #include <memory>
 
-#define UF_SCENE_USE_GRAPH 1
-
 namespace uf {
 	class UF_API Scene : public uf::Object {
 	public:
@@ -51,12 +49,7 @@ namespace uf {
 	namespace scene {
 		extern UF_API uf::stl::vector<uf::Scene*> scenes;
 		extern UF_API bool printTaskCalls;
-	//	extern UF_API uf::stl::vector<uf::Entity*> graph;
-	//	extern UF_API bool queuedInvalidation;
-	//	extern UF_API bool useGraph;
-	//	void UF_API invalidateGraph();
-	//	uf::stl::vector<uf::Entity*> UF_API generateGraph( bool = false );
-		
+
 		void UF_API invalidateGraphs();
 
 		// behavior whose tick can sleep on one of the entity's channels (uf::Component::sleepChannels)

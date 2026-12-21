@@ -142,12 +142,6 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 		};
 	});
 
-	// I don't think this ever gets called
-	this->addHook( "world:Entity.LoadAsset", [&](pod::payloads::assetLoad& payload){
-		if ( !payload.object ) return;
-
-		uf::asset::load(this->formatHookName("asset:Load.%UID%", payload.object.uid), payload);
-	});
 	this->addHook( "shader:Update.%UID%", [&](ext::json::Value& json){
 		metadata.shader.mode = json["mode"].as<uint32_t>();
 		metadata.shader.scalar = json["scalar"].as<uint32_t>();
@@ -160,27 +154,6 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 			metadata.shader.parameters[metadata.shader.time] = uf::physics::time::current;
 		}
 	});
-	/* store viewport size */	
-	/* Spawn an entity */
-	this->addHook( "entity:Spawn", [&](pod::payloads::entitySpawn& payload){
-		if ( payload.parent.uid ) {
-			payload.parent.pointer = (uf::Object*) this->globalFindByUid(payload.parent.uid);
-		}
-		if ( !payload.parent.pointer ) payload.parent.pointer = this;
-
-		uf::Object* child = NULL;
-
-		if ( payload.filename != "" ) child = payload.parent.pointer->loadChildPointer( payload.filename );
-		else child = payload.parent.pointer->loadChildPointer( payload.metadata );
-
-
-		if ( !child ) return;
-		auto& transform = child->getComponent<pod::Transform<>>();
-		if ( payload.transform.position != pod::Vector3f{0,0,0} ) transform.position = payload.transform.position;
-		if ( payload.transform.orientation != uf::quaternion::identity() ) transform.orientation = payload.transform.orientation;
-		if ( !payload.transform.reference ) transform.reference = payload.transform.reference;
-	});
-
 	// renderer restart: the view and sky box are lost with it and recreated with the next
 	this->addHook( "renderer:Lost", [&](){
 		if ( !this->hasComponent<pod::SceneView>() ) return;

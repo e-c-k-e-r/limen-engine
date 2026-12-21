@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "Citizen",
 	"import": "/model.json",
 	// HL2's male_02 from the game's VPKs (the engine mounts them at start up): a skeleton of 56 bones and the skin that follows it
@@ -7,14 +6,12 @@
 		"valve://models/humans/group01/male_02.mdl"
 	],
 	"transform": {
-		"position": [ 3, 3, -6 ],
-		"rotation": { "axis": [ 0, 1, 0 ], "angle": 0 },
-		"scale": [ 1, 1, 1 ]
+		"position": [ 3, 3, -6 ]
 	},
 	"metadata": {
 		"graph": {
 			"key": "Citizen",
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
 			"renderer": { "skinned": true },
 			// the reference pose of a Source model is a T: the ragdoll starts in a frame of one of the game's own sequences instead (its animations are in the models it includes, and the loader reads the ones asked for)

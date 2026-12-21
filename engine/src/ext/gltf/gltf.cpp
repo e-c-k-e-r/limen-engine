@@ -28,24 +28,11 @@
 namespace {
 	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
 
-	pod::TextureSampler::Address getWrapMode(int32_t wrapMode) {
+	uf::renderer::TextureAddress getWrapMode(int32_t wrapMode) {
 		switch (wrapMode) {
-			case 10497: return pod::TextureSampler::Address::REPEAT;
-			case 33071: return pod::TextureSampler::Address::CLAMP_TO_EDGE;
-			case 33648: return pod::TextureSampler::Address::MIRRORED_REPEAT;
-			default: return pod::TextureSampler::Address::REPEAT;
-		}
-	}
-
-	pod::TextureSampler::Filter getFilterMode(int32_t filterMode) {
-		switch (filterMode) {
-			case 9728: return pod::TextureSampler::Filter::NEAREST;
-			case 9984: return pod::TextureSampler::Filter::NEAREST;
-			case 9985: return pod::TextureSampler::Filter::NEAREST;
-			case 9729: return pod::TextureSampler::Filter::LINEAR;
-			case 9986: return pod::TextureSampler::Filter::LINEAR;
-			case 9987: return pod::TextureSampler::Filter::LINEAR;
-			default: return pod::TextureSampler::Filter::LINEAR;
+			case 33071: return uf::renderer::TextureAddress::CLAMP_TO_EDGE;
+			case 33648: return uf::renderer::TextureAddress::MIRRORED_REPEAT;
+			default: return uf::renderer::TextureAddress::REPEAT;
 		}
 	}
 
@@ -79,6 +66,16 @@ namespace {
 	// local transform; x mirrored with `renderer.invert`
 	pod::Transform<> transformOf( const tinygltf::Node& node, bool invert ) {
 		pod::Transform<> transform;
+		// a matrix instead of translation, rotation and scale
+		if ( node.matrix.size() == 16 ) {
+			pod::Matrix4f matrix;
+			for ( size_t i = 0; i < 16; ++i ) matrix[i] = (float) node.matrix[i]; // column major, as glTF's
+			transform.position = uf::matrix::extractTranslation( matrix );
+			transform.orientation = uf::matrix::extractRotation( matrix );
+			transform.scale = uf::matrix::extractScale( matrix );
+			if ( invert ) transform.position.x *= -1;
+			return transform;
+		}
 		if ( node.translation.size() == 3 ) {
 			transform.position.x = node.translation[0];
 			transform.position.y = node.translation[1];
@@ -114,13 +111,6 @@ namespace {
 		graphModel.nodes[nodeIndex].skin = node.skin;
 
 		const pod::Transform<> transform = ::transformOf( node, import.importer.invert );
-		/*
-		if ( node.matrix.size() == 16 ) {
-			for ( size_t i = 0; i < node.matrix.size(); ++i ) transform.model[i] = node.matrix[i];
-		} else {
-			transform.model = uf::matrix::identity();
-		}
-		*/
 		uf::graph::builderOf( import, nodeIndex ).name( node.name ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
 		if ( node.children.size() > 0 ) {
 			loadNodes( model, import, graphModel, node.children, nodeIndex );
@@ -379,6 +369,11 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 	const auto& importer = import.importer;
 	if ( key != "" ) key += ":";
 
+	// a part's name, else when unnamed or an earlier part of its kind has it, its kind and place: names are what the registry keeps parts by
+	const auto partName = [&]( const uf::stl::vector<uf::stl::string>& taken, const uf::stl::string& named, const char* kind ) -> uf::stl::string {
+		if ( named != key && std::find( taken.begin(), taken.end(), named ) == taken.end() ) return named;
+		return key + FMT_FORMAT( "{}/{}", kind, taken.size() );
+	};
 	// load images
 	{
 		graphModel.images.reserve(model.images.size());
@@ -386,31 +381,13 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 
 		for ( auto& i : model.images ) {
 			auto imageID = graphModel.images.size();
-			auto keyName = graphModel.images.emplace_back(key + i.name);
+			auto keyName = graphModel.images.emplace_back( partName( graphModel.images, key + i.name, "image" ) );
 			auto& image = resources.images[keyName].data;
 			if ( importer.print.images ) {
 				UF_MSG_DEBUG_IN(Asset, "Image: {}", i.name );
 			}
 
 			::toImage( i, image, import.importer.flipTextures );
-		}
-	}
-	// load samplers
-	{
-		resources.samplers.reserve(model.samplers.size());
-		for ( auto& s : model.samplers ) {
-			auto samplerID = graphModel.samplers.size();
-			auto keyName = graphModel.samplers.emplace_back(key + s.name);
-			auto& sampler = resources.samplers[keyName];
-			if ( importer.print.samplers ) {
-				UF_MSG_DEBUG_IN(Asset, "Sampler: {}", s.name );
-			}
-
-			sampler.min = getFilterMode( s.minFilter );
-			sampler.mag = getFilterMode( s.magFilter );
-			sampler.u = getWrapMode( s.wrapS );
-			sampler.v = getWrapMode( s.wrapT );
-			sampler.w = sampler.v;
 		}
 	}
 	// load textures
@@ -420,14 +397,16 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 
 		for ( auto& t : model.textures ) {
 			auto textureID = graphModel.textures.size();
-			auto keyName = graphModel.textures.emplace_back((t.name == "" ? graphModel.images[t.source] : (key + t.name)));
+			const bool imaged = 0 <= t.source && t.source < (int) graphModel.images.size();
+			auto keyName = graphModel.textures.emplace_back( partName( graphModel.textures, t.name.empty() && imaged ? graphModel.images[t.source] : key + t.name, "texture" ) ); // unnamed: its image's
 			auto& texture = resources.textures[keyName];
 			if ( importer.print.textures ) {
 				UF_MSG_DEBUG_IN(Asset, "Texture: {}", t.name );
 			}
 
 			texture.index = t.source;
-			texture.sampler = t.sampler;
+			// its sampler's wrap on its image, one address for u and v; its filters are the graph's `renderer.filter`
+			if ( 0 <= t.sampler && t.sampler < (int) model.samplers.size() && imaged ) resources.images[graphModel.images[t.source]].desc.address = getWrapMode( model.samplers[t.sampler].wrapS );
 		}
 	}
 	// load materials
@@ -437,7 +416,7 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 
 		for ( auto& m : model.materials ) {
 			auto materialID = graphModel.materials.size();
-			auto keyName = graphModel.materials.emplace_back(key + m.name);
+			auto keyName = graphModel.materials.emplace_back( partName( graphModel.materials, key + m.name, "material" ) );
 			auto& material = resources.materials[keyName];
 			if ( importer.print.materials ) {
 				UF_MSG_DEBUG_IN(Asset, "Material: {}", m.name );
@@ -513,7 +492,7 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 
 		for ( auto& m : model.meshes ) {
 			auto meshID = graphModel.meshes.size();
-			auto keyName = graphModel.meshes.emplace_back(key + m.name);
+			auto keyName = graphModel.meshes.emplace_back( partName( graphModel.meshes, key + m.name, "mesh" ) );
 			if ( importer.print.meshes ) {
 				UF_MSG_DEBUG_IN(Asset, "Mesh: {}", m.name );
 			}
@@ -568,7 +547,7 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 
 		for ( auto& s : model.skins ) {
 			auto skinID = graphModel.skins.size();
-			auto keyName = graphModel.skins.emplace_back(key + s.name);
+			auto keyName = graphModel.skins.emplace_back( partName( graphModel.skins, key + s.name, "skin" ) );
 			auto& skin = resources.skins[keyName];
 			if ( importer.print.skins ) {
 				UF_MSG_DEBUG_IN(Asset, "Skin: {}", s.name );
@@ -597,7 +576,7 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 
 		for ( auto& a : model.animations ) {
 			auto animationID = graphModel.animations.size();
-			auto keyName = graphModel.animations.emplace_back(key + a.name);
+			auto keyName = graphModel.animations.emplace_back( partName( graphModel.animations, key + a.name, "animation" ) );
 			auto& animation = resources.animations[keyName];
 			if ( importer.print.animations ) {
 				UF_MSG_DEBUG_IN(Asset, "Animation: {}", a.name );

@@ -24,6 +24,7 @@ bool uf::renderer::states::resized = false;
 
 const uf::renderer::Backend* uf::renderer::backend = NULL; // constant-initialized, so set before any backend registers
 spec::uni::Window* uf::renderer::window = NULL;
+size_t uf::renderer::initialBufferElements = 1024;
 
 bool uf::renderer::select( const uf::stl::string& name ) {
 	for ( auto* table : registered() ) if ( name == table->name ) { uf::renderer::backend = table; return true; }

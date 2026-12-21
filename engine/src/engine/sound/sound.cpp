@@ -1,4 +1,5 @@
 #include <uf/engine/sound/sound.h>
+#include <uf/engine/graph/graph.h>
 #include <uf/engine/object/object.h>
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/string/ext.h>
@@ -66,8 +67,8 @@ uf::stl::string uf::sound::play( uf::Entity& entity, const uf::stl::string& ref,
 }
 void uf::sound::stop( uf::Entity& entity, const uf::stl::string& filename ) {
 	if ( filename.empty() ) return;
-	ext::json::Value payload;
-	payload["filename"] = filename;
+	ext::AudioEmitterBehavior::Stop payload;
+	payload.filename = filename;
 	entity.callHook( "sound:Stop.%UID%", payload );
 }
 void uf::sound::adjust( uf::Entity& entity, const uf::stl::string& filename, float volume, float pitch ) {
@@ -81,4 +82,49 @@ void uf::sound::adjust( uf::Entity& entity, const uf::stl::string& filename, flo
 	const float mix = uf::audio::volumes::sfx;
 #endif
 	for ( auto& source : found->second ) { uf::audio::gain( source, mix * std::max( 0.0f, volume ) ); uf::audio::pitch( source, std::max( 0.01f, pitch ) ); }
+}
+uf::stl::string uf::sound::surfaceOf( int32_t materialID ) {
+	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
+	if ( materialID < 0 || (size_t) materialID >= resources.materials.keys.size() ) return "default";
+	const auto& surfaces = uf::graph::ofCurrentScene<uf::sound::Surfaces>().byMaterial;
+	auto found = surfaces.find( resources.materials.keys[materialID] );
+	return found == surfaces.end() ? uf::stl::string( "default" ) : found->second;
+}
+uf::sound::Wave uf::sound::waveOf( int32_t materialID, const uf::stl::string& event ) {
+	auto& sounds = uf::graph::ofCurrentScene<uf::sound::Surfaces>().sounds;
+	// the engine's own surface sounds, for surfaces no graph sets: read once
+	static std::mutex mutex;
+	static uf::sound::SurfaceSounds own;
+	static bool read = false;
+	static uf::stl::unordered_map<uf::stl::string, size_t> last;
+	std::lock_guard<std::mutex> lock( mutex );
+	if ( !read ) {
+		read = true;
+		uf::Serializer file;
+		if ( uf::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) uf::property::codecOf<uf::sound::SurfaceSounds>().read( &own, file );
+	}
+	const auto surface = uf::sound::surfaceOf( materialID );
+	const uf::sound::SurfaceSound* sound = NULL;
+	for ( const auto* from : { &sounds, &own } ) {
+		for ( const auto& name : { surface, uf::stl::string( "default" ) } ) {
+			if ( sound ) continue;
+			const auto events = from->find( name );
+			if ( events == from->end() ) continue;
+			const auto candidate = events->second.find( event );
+			if ( candidate != events->second.end() && !candidate->second.waves.empty() ) sound = &candidate->second;
+		}
+	}
+	uf::sound::Wave chosen;
+	if ( !sound ) return chosen;
+	const auto& waves = sound->waves;
+	const size_t count = waves.size();
+	const auto at = surface + "/" + event;
+	size_t index = (size_t) std::rand() % count;
+	if ( count > 1 && last.count( at ) && index == last[at] ) index = ( index + 1 ) % count;
+	last[at] = index;
+	chosen.filename = waves[index];
+	const auto between = []( const pod::Vector2f& range ) { return range.x + ( range.y - range.x ) * ( (float) std::rand() / (float) RAND_MAX ); };
+	chosen.volume = between( sound->volume );
+	chosen.pitch = between( sound->pitch );
+	return chosen;
 }

@@ -23,17 +23,6 @@ UF_BEHAVIOR_TRAITS_CPP(uf::GraphBehavior, ticks = true, renders = false, thread 
 #define this (&self)
 void uf::GraphBehavior::initialize( uf::Object& self ) {
 	// its graph tables are its `graph.*` properties, bound below; a change rebuilds what it affects
-	this->addHook( "animation:Set.%UID%", [&](ext::json::Value& json){
-		auto name = json["name"].as<uf::stl::string>();
-		auto loop = json["loop"].as<bool>();
-		auto speed = json["speed"].as<float>();
-
-		pod::payloads::QueueAnimationPayload payload;
-		payload.name = name;
-		payload.loop = loop;
-		payload.speed = speed;
-		this->callHook( "animation:Set.%UID%", payload );
-	});
 	this->addHook( "animation:Set.%UID%", [&](pod::payloads::QueueAnimationPayload& payload){
 
 		if ( !uf::graph::instanceOf( self ) ) return;
@@ -63,8 +52,8 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 			}
 			if ( const auto& imported = uf::graph::modelOf( self ).imported; physics.modelMass && imported ) {
 				// the import's, a Source model's header mass
-				const auto mass = uf::description::jsonOf( { imported.get() }, "physics.mass" );
-				if ( mass.is_number() && mass.as<float>( 0.0f ) > 0.0f ) physics.mass = mass.as<float>( 0.0f );
+				float mass = 0.0f;
+				if ( uf::description::read( { imported.get() }, "physics.mass", mass ) && mass > 0.0f ) physics.mass = mass;
 			}
 			uf::ObjectBehavior::body( self );
 		}
@@ -166,6 +155,7 @@ namespace {
 		if ( !uf::graph::instanceOf( self ) ) return;
 		const auto changes = property.changes;
 		if ( changes & Changes::REDRAW ) uf::graph::redraw( self );
+		if ( changes & Changes::FOLLOW ) uf::graph::updateFollowing( self );
 		if ( auto* animator = uf::animator::of( self ); animator && ( changes & Changes::SKIN ) && uf::graph::skinned( self ) && !animator->rigging.animations.animation.empty() ) {
 			const auto animations = animator->rigging.animations;
 			uf::graph::animate( self, animations.animation, animations.speed );
@@ -181,7 +171,8 @@ namespace {
 	uf::property::Binding unrecorded( uf::property::Binding binding ) { binding.recorded = false; return binding; }
 	static uf::StaticInitialization graphProperties( []{
 		uf::property::bind( ::unrecorded( { &uf::graph::importerTable(), &::rootsOf<uf::graph::Importer>, nullptr, ::upgradeImporter } ) );
-		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), &::rootsOf<uf::graph::Exporter>, nullptr, ::upgradeExporter } ) );
+		// path only: an export reads it from the layers, uf::graph::exportFrom
+		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), []( uf::Entity& ) -> void* { return nullptr; }, nullptr, ::upgradeExporter } ) );
 		// recorded: runtime changes, compared against the import's values too
 		uf::property::bind( { &uf::graph::DrawDefaults::properties(), &::rootsOf<uf::graph::DrawDefaults>, ::drawChanged } );
 		uf::property::bind( { &uf::graph::LightDefaults::properties(), &::rootsOf<uf::graph::LightDefaults> } );

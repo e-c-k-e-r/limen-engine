@@ -185,7 +185,6 @@ void uf::graph::describe( uf::graph::ImportContext& import ) {
 	taken.absolute = std::exchange( import.absolute, {} );
 	taken.regions = std::exchange( import.regions, {} );
 	taken.in = std::exchange( import.in, {} );
-	import.described = true;
 	auto& model = uf::graph::ownModel( import );
 	// `regions.list`: node-declared regions first, `in` memberships applied
 	if ( !taken.regions.empty() ) {
@@ -221,9 +220,7 @@ static void buildModel( uf::graph::ImportContext& import ) {
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 	uf::graph::describe( import ); // models built in code are described here too
 
-	auto& scene = uf::scene::getCurrentScene();
-	bool sceneLightmaps = true;
-	uf::property::get( scene, "light.lightmaps", sceneLightmaps );
+	const bool sceneLightmaps = import.sceneLightmaps;
 
 	// stores temporary metadata for textures (that can be deduced at runtime)
 	uf::stl::unordered_map<uf::stl::string, TextureDescriptor> textureDescriptors;
@@ -352,7 +349,9 @@ static void buildModel( uf::graph::ImportContext& import ) {
 
 	{
 		auto& built = uf::graph::ownModel( import );
-		built.lightmaps = { bakeable, pages, importer.page };
+		// a page's size once: as set, else the unwrapper's, xatlas's own or the engine's
+		const pod::Vector2ui page = importer.page.x ? importer.page : built.lightmaps.page.x ? built.lightmaps.page : pod::Vector2ui{ uf::graph::Importer::PAGE, uf::graph::Importer::PAGE };
+		built.lightmaps = { bakeable, pages, page };
 		built.clockwise = importer.invert;
 		// parent links from children; `debug.simple` keeps only the world's mesh; the worldspawn index is read by reloads before its entity starts
 		auto& entries = built.nodes;
@@ -402,7 +401,9 @@ static void buildModel( uf::graph::ImportContext& import ) {
 
 		// how it is uploaded, now or when it is streamed in
 		auto& desc = entry.desc;
+		const auto address = desc.address; // the importer's or the export's: a glTF sampler's wrap
 		desc = {};
+		desc.address = address;
 		desc.kind = entry.kind;
 		desc.layers = textureDescriptors[key].layers; // stacked vertically in the image
 		desc.srgb = textureDescriptors[key].srgb;
@@ -605,10 +606,10 @@ void graphdetail::enterScene( uf::Object& root ) {
 		auto& surfaces = uf::graph::ofHolder<uf::sound::Surfaces>( root );
 		for ( const auto& [ surface, events ] : sounds.surfaces ) for ( const auto& [ event, sound ] : events ) {
 			auto& at = surfaces.sounds[surface];
-			if ( at.count( event ) ) continue; // first graph wins: a game's surfaces are the same in all of them
+			surfaces.soundsOf[surface + "/" + event].insert( uf::graph::tokenOf( root ) ); // held by each graph that declares it
+			if ( at.count( event ) ) continue; // first graph's: a game's surfaces are the same in all of them
 			auto& put = at[event] = sound;
 			for ( auto& wave : put.waves ) if ( wave.find( "://" ) == uf::stl::string::npos ) wave = directory + wave;
-			surfaces.soundsOf[surface + "/" + event] = uf::graph::tokenOf( root );
 		}
 	}
 
@@ -620,13 +621,12 @@ void graphdetail::enterScene( uf::Object& root ) {
 #endif
 }
 
-void uf::graph::process( uf::graph::ImportContext& import, uf::Object& root ) {
+void uf::graph::instantiate( uf::graph::ImportContext& import, uf::Object& root ) {
 	// its model, streaming and tables as imported; placement happens as it enters
 	auto& instance = root.getComponent<uf::graph::Instance>();
 	instance = {};
 	instance.uri = import.uri;
 	root.getComponent<uf::graph::Importer>() = import.importer;
-	root.getComponent<uf::graph::Exporter>() = import.exporter;
 	root.getComponent<uf::graph::Streaming>() = import.streams;
 
 	if ( !import.model->built ) ::buildModel( import );
@@ -643,9 +643,8 @@ void uf::graph::stage( uf::graph::Staged& staged, const uf::stl::string& filenam
 	auto& origin = root->getComponent<uf::description::Origin>();
 	for ( const auto& layer : import.layers ) if ( layer ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
 	staged.root = root;
-	uf::graph::process( import, *root );
+	uf::graph::instantiate( import, *root );
 #if !UF_ENV_DREAMCAST
-	if ( import.importer.print.stats ) UF_MSG_INFO("{}", uf::graph::stats( import ));
 	if ( import.importer.print.tree ) UF_MSG_INFO("{}", uf::graph::print( import ));
 #endif
 }
@@ -794,11 +793,25 @@ uf::renderer::ObjectId graphdetail::addObject( uf::Object& root, const pod::Node
 		}
 	}
 #endif
-	// ambient follows it as it moves: a body with mass, a skinned mesh, or the graph's `ambient.follow`
+	return graphdetail::addObject( root, node, entity, object, graphdetail::follows( root, node, entity ) );
+}
+// ambient follows it as it moves: a body with mass, a skinned mesh, or the graph's `ambient.follow`
+bool graphdetail::follows( const uf::Object& root, const pod::Node& node, uf::Object& entity ) {
 	const auto& body = uf::ObjectBehavior::physicsOf( entity );
 	const bool massive = body.type != uf::ObjectBehavior::NONE && body.mass > 0.0f;
-	const bool follows = body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || uf::graph::drawDefaultsOf( root ).ambientFollow;
-	return graphdetail::addObject( root, node, entity, object, follows );
+	return body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || uf::graph::drawDefaultsOf( root ).ambientFollow;
+}
+size_t uf::graph::updateFollowing( uf::Object& root ) {
+	const auto& model = uf::graph::modelOf( root );
+	size_t updated = 0;
+	for ( int32_t index = 0; index < (int32_t) model.nodes.size(); ++index ) {
+		auto* entity = uf::graph::entityOf( root, index );
+		const auto object = uf::graph::objectOf( entity );
+		if ( !object ) continue;
+		uf::drawable::follow( object, graphdetail::follows( root, model.nodes[index], *entity ) );
+		++updated;
+	}
+	return updated;
 }
 
 UF_BEHAVIOR_REGISTER_CPP(uf::GraphNodeBehavior)

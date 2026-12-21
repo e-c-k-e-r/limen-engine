@@ -29,7 +29,7 @@ const uf::property::Table& uf::graph::DrawDefaults::properties() {
 		UF_PROPERTY( shaders.depth, "graph.shaders.depth.fragment", "shadow map fragment shader" ).was( "graph.shaders.depth.fragmment" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.culling, "graph.shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ),
 		UF_PROPERTY( shaders.skinning, "graph.shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
-		UF_PROPERTY( ambientFollow, "graph.ambient.follow", "meshes lit by where they move" ),
+		UF_PROPERTY( ambientFollow, "graph.ambient.follow", "meshes lit by where they move" ).effects( FOLLOW ),
 		UF_PROPERTY( drawArmature, "graph.debug.draw.armature", "draw bones" ).effects( WAKE ),
 	} );
 	return table;
@@ -120,12 +120,7 @@ const uf::property::Table& uf::graph::Exporter::properties() {
 		UF_PROPERTY( everything, "exporter.everything", "pack everything (off: shared assets go to data/)" ),
 		UF_PROPERTY( shared, "exporter.shared", "where shared assets go" ),
 		UF_PROPERTY( target, "exporter.target", "platform variants: both, PC, Dreamcast" ).among( { "both", "pc", "dreamcast" } ),
-		UF_PROPERTY( encoding, "exporter.encoding", "JSON encoding (bson, cbor, msgpack...); auto = engine's" ),
 		UF_PROPERTY( compression, "exporter.compression", "compression; auto = engine's, none = off" ),
-		UF_PROPERTY( pretty, "exporter.pretty", "indent JSON" ),
-		UF_PROPERTY( quantize, "exporter.quantize", "quantize numbers" ),
-		UF_PROPERTY( precision, "exporter.precision", "decimal places; 0 = all" ),
-		UF_PROPERTY( combined, "exporter.combined", "buffers in one file" ),
 		UF_PROPERTY( strips, "exporter.strips", "also write strips (PVR)" ),
 	} );
 	return table;
@@ -180,14 +175,12 @@ const uf::property::Table& uf::graph::Importer::properties() {
 		UF_PROPERTY( grid.clip, "grid.clip", "clip triangles to cells" ),
 		UF_PROPERTY( grid.cleanup, "grid.cleanup", "remove what the cut leaves empty" ),
 		UF_PROPERTY( print.images, "debug.print.images", "print images (glTF)" ),
-		UF_PROPERTY( print.samplers, "debug.print.samplers", "print samplers" ),
 		UF_PROPERTY( print.textures, "debug.print.textures", "print textures" ),
 		UF_PROPERTY( print.materials, "debug.print.materials", "print materials" ),
 		UF_PROPERTY( print.meshes, "debug.print.meshes", "print meshes" ),
 		UF_PROPERTY( print.skins, "debug.print.skins", "print skins" ),
 		UF_PROPERTY( print.animations, "debug.print.animations", "print animations" ),
 		UF_PROPERTY( print.lights, "debug.print.lights", "print lights" ),
-		UF_PROPERTY( print.stats, "debug.print.stats", "print stats on load" ),
 		UF_PROPERTY( print.tree, "debug.print.tree", "print node tree on load" ),
 		UF_PROPERTY( parented, "debug.parent node transforms", "apply parent node transforms to meshes" ),
 		UF_PROPERTY( simple, "debug.simple", "only the world keeps its mesh" ),

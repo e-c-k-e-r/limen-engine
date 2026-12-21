@@ -1185,7 +1185,7 @@ void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::strin
 	int32_t meshID = (int32_t) model.meshes.size();
 	ext::valve::ModelBody modelBody;
 	if ( !impl::readMdl( import, filename, scale, key, &bones, &chains, asked.body, asked.skin, &modelBody ) ) return;
-	impl::readCollider( import, filename, key + filename, scale, &modelBody );
+	impl::readCollider( import, filename, key + ext::valve::mdlVariant( filename, asked.body, asked.skin ), scale, &modelBody ); // its mesh's name: the collider is paired by it
 	if ( modelBody.mass > 0.0f ) uf::graph::builderOf( import ).set( "physics.mass", modelBody.mass ); // read where `physics.model mass` asks for it
 
 	// the nodes: each bone at its own index, which the vertices' joints refer to, then the model
@@ -1221,7 +1221,8 @@ void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::strin
 		}
 	}
 
-	impl::loadMaterialImages( import, resources );
+	impl::Vmts vmts;
+	impl::loadMaterialImages( import, resources, vmts );
 	if ( !modelBody.surface.empty() ) for ( const auto& material : model.materials ) uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial[material] = modelBody.surface;
 	impl::describeSurfaces( import );
 	pod::rig::Ragdoll ragdoll;

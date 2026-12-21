@@ -219,6 +219,73 @@ TEST(GraphRig_ARagdollIsBuiltAndRemovedAsItsSettingIsSet, {
 	uf::graph::destroy( uf::graph::storeOf( import ) );
 })
 
+// a ragdoll body's hull is a mesh of its holder's by its model and joint: one for every instance of the model, given back with the last
+TEST(GraphRig_ARagdollsHullIsOneMeshOfItsHoldersGivenBackWithItsLastInstance, {
+	uf::graph::ImportContext import;
+	uf::Object roots[2], joints[2][3];
+	uf::graph::initialize( uf::graph::storeOf( import ).getComponent<uf::graph::Drawn>() ); // its own store
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& model = uf::graph::ownModel( import );
+	model.uri = "zz_rig_hull";
+	model.nodes.resize( 4 );
+	{
+		// the skin's mesh: eight points about the shoulder, all its
+		auto& mesh = resources.meshes["body"];
+		mesh.bind<uf::graph::mesh::Skinned, uint32_t>();
+		uf::stl::vector<uf::graph::mesh::Skinned> vertices( 8 );
+		for ( size_t i = 0; i < vertices.size(); ++i ) {
+			vertices[i].position = { i & 1 ? 0.9f : 0.1f, i & 2 ? 0.2f : -0.2f, i & 4 ? 0.2f : -0.2f };
+			vertices[i].weights = { 1, 0, 0, 0 };
+		}
+		mesh.insertVertices<uf::graph::mesh::Skinned>( vertices );
+		mesh.insertIndices<uint32_t>( { 0, 1, 2 } );
+		mesh.updateDescriptor();
+	}
+	model.meshes = { "body" };
+	model.nodes[0].skin = 0; model.nodes[0].mesh = 0;
+	const char* names[] = { "", "shoulder", "elbow", "wrist" };
+	for ( int32_t i = 1; i < 4; ++i ) {
+		model.nodes[i].parent = i - 1;
+		uf::graph::builderOf( import, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
+	}
+	model.skins.emplace_back( "skin" );
+	uf::graph::describe( import );
+	auto& skin = resources.skins["skin"];
+	skin.joints = { 1, 2, 3 };
+	for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( *import.model, i ) ) );
+	// the shoulder's body is its hull, a tetrahedron
+	pod::rig::Body body;
+	body.name = "shoulder";
+	body.hull.points = { 0, 0, 0, 0.5f, 0, 0, 0, 0.5f, 0, 0, 0, 0.5f };
+	body.hull.indices = { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 };
+	body.hull.center = { 0.125f, 0.125f, 0.125f };
+	for ( int r = 0; r < 2; ++r ) {
+		auto& instance = roots[r].getComponent<uf::graph::Instance>();
+		instance.model = import.model;
+		instance.hold.home = &uf::graph::storeOf( import );
+		instance.hold.alive = resources.mutex;
+		if ( r > 0 ) graphdetail::share( resources, model ); // a second instance of the model
+		roots[r].getComponent<uf::graph::DrawDefaults>().skinned = true;
+		for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( roots[r], i, &joints[r][i - 1] );
+		auto& animator = *uf::animator::build( roots[r] );
+		animator.rigging.ragdoll.bodies = { body };
+		uf::graph::ragdoll( roots[r], true );
+	}
+	const auto hullOf = []( uf::Object& joint ) -> const uf::Mesh* { return joint.hasComponent<pod::PhysicsBody>() && joint.getComponent<pod::PhysicsBody>().collider.type == pod::ShapeType::CONVEX_HULL ? joint.getComponent<pod::PhysicsBody>().collider.mesh.mesh : NULL; };
+	const auto held = [&]( const uf::Mesh* mesh ) { for ( const auto& [ key, each ] : resources.meshes.map ) if ( &each == mesh ) return true; return false; };
+	const auto* hull = hullOf( joints[0][0] );
+	EXPECT_TRUE( hull != NULL && hull == hullOf( joints[1][0] ) );
+	EXPECT_TRUE( held( hull ) );
+	for ( int r = 0; r < 2; ++r ) uf::graph::ragdoll( roots[r], false );
+	EXPECT_TRUE( uf::graph::release( *uf::graph::instanceOf( roots[0] ) ) );
+	EXPECT_TRUE( held( hull ) ); // the other's still
+	EXPECT_TRUE( uf::graph::release( *uf::graph::instanceOf( roots[1] ) ) );
+	EXPECT_EQ( resources.meshes.live(), size_t(0) );
+
+	for ( int r = 0; r < 2; ++r ) for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( roots[r], i, NULL );
+	uf::graph::destroy( uf::graph::storeOf( import ) );
+})
+
 // a joint's world matrix in graph space matches its node's placement, including a node the importer placed absolutely, like Dark's objects
 TEST(GraphRig_AJointsWorldIsWhereItsNodeIsPlacedOneInTheWorldsPlaceToo, {
 	Limb limb;
@@ -527,21 +594,20 @@ TEST(GraphRig_AClipAnotherStillPlaysIsNotLetGoWhenOneIsDoneWithIt, {
 	uf::graph::ownModel( limb.root ).animations.emplace_back( "clip" );
 	limb.root.getComponent<uf::graph::Streaming>().animations = true; // clips load on play and release after
 	limb.animator().loop = false;
-	// another Animator in the scene with it queued
-	auto& scene = uf::scene::getCurrentScene();
-	auto* other = new uf::Object;
-	scene.addChild( *other );
-	other->initialize();
-	scene.invalidateGraph();
-	other->getComponent<uf::Animator>().sequence.emplace( "clip" );
+	// another Animator of its holder with it queued
+	uf::Object other;
+	other.getComponent<uf::graph::Instance>().hold.home = &uf::graph::storeOf( limb.import );
+	other.getComponent<uf::graph::Instance>().hold.alive = limb.resources().mutex;
+	other.getComponent<uf::Animator>().sequence.emplace( "clip" );
+	uf::animator::list( other );
 	const auto play = [&]() { uf::graph::animate( limb.root, "clip" ); for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f ); };
 	play();
 	EXPECT_TRUE( limb.animator().sequence.empty() );
 	EXPECT_EQ( animation.samplers[0].inputs.size(), (size_t) 2 ); // still queued by the other
-	other->getComponent<uf::Animator>().sequence.pop();
+	other.getComponent<uf::Animator>().sequence.pop();
 	play();
 	EXPECT_TRUE( animation.samplers[0].inputs.empty() ); // no one plays it
-	other->queueDeletion();
+	uf::animator::unlist( other );
 })
 
 // a bone held by its entity is where the rig starts, so a chain through it solves from there

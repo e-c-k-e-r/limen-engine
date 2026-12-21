@@ -112,7 +112,7 @@ namespace uf {
 				uint32_t revision = (uint32_t) -1;
 				bool audioSource = false;
 				bool audioEmitter = false;
-				bool graph = false;
+				bool instance = false; // an instance root: uf::graph::Instance
 			} components;
 			bool deserialized = false; // its first load reports no changes
 

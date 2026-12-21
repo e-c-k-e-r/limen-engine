@@ -15,10 +15,9 @@ namespace pod {
 		uf::renderer::ObjectId object = 0;
 		uf::renderer::MeshId mesh = 0;
 		uf::stl::string key; // its mesh's key in the graph resources
-		// retained to rebuild it after a renderer restart
-		uf::renderer::DrawState state;
 		uint32_t joints = 0;
 		bool still = false, drawn = false;
+		bool wanted = false; // shown once its mesh is back: uf::graph::setHidden while its mesh was given up
 		// overrides of the graph's: sky room and its fog (from the sky eye; colour 0-1, metres), static GI, faces, cull, fragment shader, colour,
 		// ambient cube (+x -x +y -y +z -z; empty = probes)
 		struct Overrides {
@@ -69,6 +68,8 @@ namespace uf {
 		// its object given back; the tick reads it no longer
 		void UF_API remove( uf::Object& entity );
 		void UF_API remove( uf::renderer::ObjectId object );
+		// whether an object is lit by where it is as it moves
+		void UF_API follow( uf::renderer::ObjectId object, bool follows );
 		// a renderer scene that goes: its objects' entities read no longer
 		void UF_API forget( uf::renderer::SceneId scene );
 		// each object put where its entity is: moved ones given to the renderer (probes: the light of their place, for those that follow it)

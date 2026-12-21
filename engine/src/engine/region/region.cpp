@@ -394,14 +394,6 @@ uf::stl::vector<uf::region::Id> uf::region::Streamer::active() const {
 	for ( Id id = 0; id < states.size(); ++id ) if ( states[id] != UNLOADED ) out.push_back( id );
 	return out;
 }
-void uf::region::Streamer::pin( Id id ) {
-	if ( id >= pins.size() ) pins.resize( (size_t) id + 1, 0 );
-	if ( pins[id] < std::numeric_limits<uint16_t>::max() ) ++pins[id];
-}
-void uf::region::Streamer::unpin( Id id ) {
-	if ( id < pins.size() && pins[id] > 0 ) --pins[id];
-}
-
 uf::region::Streamer::Plan uf::region::Streamer::plan( const uf::stl::vector<Score>& scores ) const {
 	Plan plan;
 	const float keep = std::max( settings.keep, settings.load );
@@ -418,9 +410,8 @@ uf::region::Streamer::Plan uf::region::Streamer::plan( const uf::stl::vector<Sco
 	plan.load = std::move( wanted );
 
 	uf::stl::vector<Id> gone;
-	for ( Id id = 0; id < states.size(); ++id ) if ( states[id] == RESIDENT && value[id] > keep && !pinned( id ) ) gone.push_back( id );
+	for ( Id id = 0; id < states.size(); ++id ) if ( states[id] == RESIDENT && value[id] > keep ) gone.push_back( id );
 	std::sort( gone.begin(), gone.end(), [&]( Id l, Id r ) { return value[l] != value[r] ? value[l] > value[r] : l < r; } );
-	if ( settings.maxUnloads > 0 && gone.size() > settings.maxUnloads ) { gone.resize( settings.maxUnloads ); plan.more = true; }
 	plan.unload = std::move( gone );
 	return plan;
 }

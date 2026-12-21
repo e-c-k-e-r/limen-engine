@@ -1,11 +1,6 @@
 {
-	"type": "Object",
 	"name": "Light",
 	"behaviors": [ "LightBehavior" ],
-	"ignore": false,
-	"transform": {
-		"reference": true
-	},
 	"system": {
 		"renderer": {
 		//	"mode": "in-range"      // the nearest lights (lights.shadows.update of them), drawn every frame
@@ -19,10 +14,7 @@
 	},
 	"metadata": {
 		"light": {
-			"type": "point",
-			"color": [1, 1, 1],
 			"power": 100,
-			"fov": 90,
 			"bias": {
 				"constant": -1.25,
 				"slope": -3,

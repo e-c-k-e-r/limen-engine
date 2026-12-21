@@ -1,7 +1,5 @@
 {
-	"type": "Object",
 	"name": "Cesium Man Model",
-	"ignore": false,
 	"import": "/model.json",
 	"assets": [
 	//	"/cesiumMan/cesiumMan.glb"
@@ -9,12 +7,7 @@
 	],
 	"behaviors": [],
 	"transform": {
-		"position": [ -10, 1, -50 ],
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
-		"scale": [ 1.0, 1.0, 1.0 ]
+		"position": [ -10, 1, -50 ]
 	},
 	"system": {
 		"hot reload": {
@@ -27,15 +20,11 @@
 			"debug": {
 				"print": {
 					"animations": true
-				},
-				"draw": {
-					"armature": false
 				}
 			},
 			"exporter": {
 				"enabled": true,
-				"unwrap": false,
-				"optimize": false
+				"unwrap": false
 			},
 			"baking": {
 				"enabled": false
@@ -45,7 +34,6 @@
 			},
 			"renderer": {
 				"cull mode": "front",
-				"filter": "linear",
 				"flip textures": false,
 				"invert": false,
 				"skinned": true

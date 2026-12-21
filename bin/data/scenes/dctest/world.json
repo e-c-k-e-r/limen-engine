@@ -4,10 +4,7 @@
 	"assets": [ { "filename": "./world.shapes" } ],
 	"metadata": {
 		"graph": {
-			"renderer": { "separate": false },
-			"exporter": { "enabled": false },
-			"baking": { "enabled": true, "resolution": 512, "shadows": 16, "layers": 1, "trigger": { "mode": "rendered", "quits": false }, "output": "./lightmap.%i.png" },
-			"lights": { "lightmap": "auto", "shadows": true }
+			"baking": { "resolution": 512, "shadows": 16, "trigger": { "quits": false }, "output": "./lightmap.%i.png" }
 		}
 	}
 }

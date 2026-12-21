@@ -132,7 +132,6 @@ namespace uf {
 				float load = 1.0f;
 				float keep = 1.25f;
 				uint32_t maxLoads = 0;
-				uint32_t maxUnloads = 0;
 			} settings;
 			// what an update decides
 			struct Plan {
@@ -146,11 +145,6 @@ namespace uf {
 			// the regions that are in any state but unloaded, by id
 			uf::stl::vector<Id> active() const;
 
-			// pinned regions are never unloaded; pins are counted, unpin as many times
-			void pin( Id id );
-			void unpin( Id id );
-			bool pinned( Id id ) const { return id < pins.size() && pins[id] > 0; }
-
 			// what update would start for these scores, changing nothing
 			Plan plan( const uf::stl::vector<Score>& scores ) const;
 			Plan update( const uf::stl::vector<Score>& scores, Provider& provider );
@@ -163,7 +157,6 @@ namespace uf {
 			void ensure( Id id );
 
 			uf::stl::vector<uint8_t> states;
-			uf::stl::vector<uint16_t> pins;
 		};
 
 		// a region as an importer lists it, e.g. a bsp cluster or Dark room: box or anchor, visible id runs, its node and subtree, member nodes,

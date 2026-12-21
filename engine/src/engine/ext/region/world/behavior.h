@@ -24,7 +24,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		// a graph's regions, kept resident around the scene's controller by a policy
+		// an instance root's regions, its own entity's or above it, kept resident around the scene's controller by a policy
 		// config is under "regions", see uf/engine/region/graph.h
 		UF_BEHAVIOR_DEFINE_METADATA(
 			struct {
@@ -73,7 +73,7 @@ namespace ext {
 				} debug;
 			} settings;
 
-			uf::region::GraphRegions regions;
+			uf::region::RootRegions regions;
 			uf::region::Streamer streamer; // the draws'
 			uf::region::Streamer activity;
 			uf::region::Streamer geometry;
@@ -98,7 +98,6 @@ namespace ext {
 			uf::stl::vector<std::pair<uf::region::Id, size_t>> bringing;
 			struct {
 				size_t taken = 0, brought = 0, refused = 0; // regions
-				size_t recorded = 0, bytes = 0; // records and their size
 				double worst = 0.0, total = 0.0;
 				double worstNode = 0.0;
 				uf::stl::string worstName;
@@ -109,7 +108,8 @@ namespace ext {
 			pod::Vector3f lastAt = {};
 			bool holdGaveUp = false;
 			uf::stl::unordered_set<int32_t> evictRetry;
-			size_t host = 0;
+			size_t root = 0; // the instance root's uid
+			std::weak_ptr<bool> instance; // its Instance::lifetime as built: another is a reload's, every entity made anew
 			size_t nodes = 0;
 			bool built = false;
 			bool pending = false;

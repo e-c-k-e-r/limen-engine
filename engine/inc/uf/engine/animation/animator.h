@@ -21,7 +21,8 @@ namespace uf {
 		};
 		uf::stl::vector<Joint> joints;
 		uf::stl::vector<int32_t> jointOf; // by node, -1 not a joint
-		struct Skinned { int32_t joint = -1, skin = -1; };
+		// sent: the object a posed skin's joints were last given to, 0 to give them again
+		struct Skinned { int32_t joint = -1, skin = -1; uf::renderer::ObjectId sent = 0; };
 		uf::stl::vector<Skinned> skinned;
 		uint32_t pass = 1;
 

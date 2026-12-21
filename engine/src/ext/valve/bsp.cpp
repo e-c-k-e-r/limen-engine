@@ -30,12 +30,16 @@ namespace {
 	// engine.ext.valve settings for the map importer: the water shader, and how reflective materials gain gloss
 	struct ValveSettings {
 		uf::stl::string water = "/graph/water/frag.spv";
-		ext::json::Value envmap; // { roughness, metallic, shaders }, none: no added gloss
+		// reflective materials of these shaders made glossier
+		struct { bool enabled = false; float roughness = 0.35f, metallic = 2.0f; uf::stl::vector<uf::stl::string> shaders = { "vertexlitgeneric" }; } envmap;
 		static const uf::property::Table& properties() {
 			using Self = ValveSettings;
 			static const auto table = uf::property::table<Self>( "valve", {
 				UF_PROPERTY( water, "water.shader", "water fragment shader" ),
-				UF_PROPERTY( envmap, "envmap", "$envmap gloss: { roughness, metallic, shaders }; none = off" ),
+				UF_PROPERTY( envmap.enabled, "envmap.enabled", "$envmap gloss" ),
+				UF_PROPERTY( envmap.roughness, "envmap.roughness", "$envmap gloss: roughness" ),
+				UF_PROPERTY( envmap.metallic, "envmap.metallic", "$envmap gloss: metallic" ),
+				UF_PROPERTY( envmap.shaders, "envmap.shaders", "$envmap gloss: the vmt shaders it is for" ),
 			} );
 			return table;
 		}
@@ -375,7 +379,6 @@ namespace impl {
 		uf::stl::vector<int32_t> modelToMesh;
 		uf::stl::vector<int32_t> texdataToMaterial;
 		uf::stl::vector<int32_t> cubemapIDs;
-		pod::Atlas lightmapAtlas;
 
 		// each node's lump entity, empty for importer-created nodes; the world's water volumes
 		uf::stl::vector<ext::valve::Entity> nodeEntities;
@@ -384,6 +387,8 @@ namespace impl {
 			if ( nodeEntities.size() <= node ) nodeEntities.resize( node + 1 );
 			return nodeEntities[node];
 		}
+		impl::Vmts vmts;
+		const ext::valve::Vmt* vmtOf( const uf::stl::string& material ) { return vmts.of( material ); }
 	};
 
 	struct BSP_IO {
@@ -584,7 +589,6 @@ namespace impl {
 				vert.position = impl::convertPos( basePos + (dVert.vec * dVert.dist) );
 				vert.uv = finalUv;
 
-			//	vert.st = uf::atlas::mapUv( context.lightmapAtlas, finalSt, impl::faceHash( faceID ) );
 				vert.st = finalSt;
 				vert.color = { 255, 255, 255, dVert.alpha };
 			}
@@ -673,8 +677,6 @@ namespace impl {
 
 			v.st.x = (uf::vector::dot( vertex, info.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x) / (face.lightmapTextureSize.x + 1.0f);
 			v.st.y = (uf::vector::dot( vertex, info.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y) / (face.lightmapTextureSize.y + 1.0f);
-
-		//	v.st = uf::atlas::mapUv( context.lightmapAtlas, v.st, impl::faceHash( faceID ) );
 
 			pod::Vector3f t = uf::vector::normalize( impl::convertPos( info.textureVecs[0], 1.0f ) );
 			pod::Vector3f b = uf::vector::normalize( impl::convertPos( info.textureVecs[1], 1.0f ) );
@@ -874,7 +876,7 @@ namespace impl {
 		if ( skyname == "painted" ) {
 			for ( const auto& entity : context.nodeEntities ) {
 				if ( entity.text( "classname" ) != "env_skypaint" ) continue;
-				auto colour = [&]( const char* key, const char* fallback ) { return impl::str2vec<pod::Vector3f>( entity.text( key, fallback ) ); };
+				auto colour = [&]( const char* key, const char* fallback ) { return impl::triple( entity.text( key, fallback ) ); };
 				uf::stl::vector<uint8_t> pixels;
 				ext::valve::skyPaint( 128, colour( "topcolor", "0.2 0.5 1" ), colour( "bottomcolor", "0.8 1 1" ), (float) entity.number( "fadebias", 1.0 ), colour( "sunnormal", "0 0 1" ), (float) entity.number( "sunsize", 0.0 ) * 0.5f, colour( "suncolor", "0 0 0" ), pixels );
 				store( pixels, 128 );
@@ -890,8 +892,7 @@ namespace impl {
 		for ( size_t i = 0; i < 6; ++i ) {
 			const auto name = FMT_FORMAT( "skybox/{}{}", skyname, sides[i] );
 			uf::stl::string texture = name;
-			uf::Serializer vmt;
-			if ( ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", name ) ) && vmt["$basetexture"].is<uf::stl::string>() ) texture = uf::string::lowercase( vmt["$basetexture"].as<uf::stl::string>() );
+			if ( const auto* vmt = context.vmtOf( name ); vmt && !vmt->text( "$basetexture" ).empty() ) texture = vmt->text( "$basetexture" );
 			auto& image = images[i];
 			const bool loaded = ext::valve::loadVtf( image, FMT_FORMAT( "materials/{}.vtf", texture ) ) && image.channels == 4 && image.size.x != 0 && image.size.y != 0;
 			const size_t texels = (size_t) image.size.x * image.size.y;
@@ -1086,7 +1087,7 @@ namespace impl {
 			pod::Vector3f at = {};
 			bool known = false;
 			const auto origin = index < context.nodeEntities.size() ? context.nodeEntities[index].text( "origin" ) : uf::stl::string();
-			if ( !origin.empty() ) { at = impl::str2vec<pod::Vector3f>( origin ); known = true; }
+			if ( !origin.empty() ) { at = impl::triple( origin ); known = true; }
 			else if ( 0 <= node.mesh && node.mesh < (int32_t) model.primitives.size() ) {
 				auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( import ).primitives[model.primitives[node.mesh]];
 				if ( !primitives.empty() ) {
@@ -1116,7 +1117,7 @@ namespace impl {
 				.set( "light.fog.distance.from", (float) entity.number( "fogstart", 0.0 ) * impl::sourceToMeters )
 				.set( "light.fog.distance.to", (float) entity.number( "fogend", 0.0 ) * impl::sourceToMeters )
 				.set( "light.fog.distance.most", (float) entity.number( "fogmaxdensity", 1.0 ) )
-				.set( "light.fog.distance.color", impl::str2vec<pod::Vector3f>( entity.text( "fogcolor", "255 255 255" ) ) / 255.0f );
+				.set( "light.fog.distance.color", impl::triple( entity.text( "fogcolor", "255 255 255" ) ) / 255.0f );
 			return;
 		}
 	}
@@ -1127,11 +1128,11 @@ namespace impl {
 			if ( entity.text( "classname" ) != "sky_camera" ) continue;
 			auto originStr = entity.text( "origin" );
 			if ( originStr == "" ) continue;
-			skyCameraOrigin = impl::str2vec<pod::Vector3f>( originStr );
+			skyCameraOrigin = impl::triple( originStr );
 			if ( (int) entity.number( "fogenable", 0.0 ) != 0 ) {
 				auto& fog = context.skyFog;
 				fog.enabled = true;
-				fog.color = impl::str2vec<pod::Vector3f>( entity.text( "fogcolor", "255 255 255" ) ) / 255.0f;
+				fog.color = impl::triple( entity.text( "fogcolor", "255 255 255" ) ) / 255.0f;
 				fog.start = (float) entity.number( "fogstart", 0.0 ) * impl::sourceToMeters;
 				fog.end = (float) entity.number( "fogend", 0.0 ) * impl::sourceToMeters;
 			}
@@ -1174,10 +1175,10 @@ namespace impl {
 					if ( modelID <= 0 || modelID >= (int) context.models.size() ) continue;
 					const auto& bounds = context.models[modelID];
 					pod::Vector3f center = ( bounds.mins + bounds.maxs ) * 0.5f;
-					if ( originStr != "" ) center += impl::str2vec<pod::Vector3f>( originStr );
+					if ( originStr != "" ) center += impl::triple( originStr );
 					if ( inSky( center ) ) entity.skyboxed = true;
 				} else if ( originStr != "" ) {
-					if ( inSky( impl::str2vec<pod::Vector3f>( originStr ) ) ) entity.skyboxed = true;
+					if ( inSky( impl::triple( originStr ) ) ) entity.skyboxed = true;
 				}
 			}
 		}
@@ -1185,12 +1186,12 @@ namespace impl {
 
 	// a vmt's alpha mode: opaque by default since basealpha is often not opacity, $basealphaenvmapmask, $selfillum
 	// $translucent blends, $alphatest cuts, $selfillum emits, $additive adds over the rest; liquids have their own
-	int32_t alphaModeOf( uf::Serializer& vmt ) {
+	int32_t alphaModeOf( const ext::valve::Vmt& vmt ) {
 		int32_t mode = pod::Material::AlphaMode::OPAQUE;
-		if ( vmt["$translucent"].as<int>(0) == 1 ) mode = pod::Material::AlphaMode::BLEND;
-		if ( vmt["$alphatest"].as<int>(0) == 1 ) mode = pod::Material::AlphaMode::MASK;
-		if ( vmt["$selfillum"].as<int>(0) == 1 ) mode = pod::Material::AlphaMode::EMISSIVE;
-		if ( vmt["$additive"].as<int>(0) == 1 ) mode = pod::Material::AlphaMode::ADDITIVE;
+		if ( vmt.number( "$translucent" ) == 1 ) mode = pod::Material::AlphaMode::BLEND;
+		if ( vmt.number( "$alphatest" ) == 1 ) mode = pod::Material::AlphaMode::MASK;
+		if ( vmt.number( "$selfillum" ) == 1 ) mode = pod::Material::AlphaMode::EMISSIVE;
+		if ( vmt.number( "$additive" ) == 1 ) mode = pod::Material::AlphaMode::ADDITIVE;
 		return mode;
 	}
 
@@ -1203,8 +1204,8 @@ namespace impl {
 		const auto added = [&]( size_t materialID ) {
 			if ( materialID >= additive.size() ) return false;
 			if ( additive[materialID] < 0 ) {
-				uf::Serializer vmt;
-				additive[materialID] = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", graphModel.materials[materialID] ) ) && impl::alphaModeOf( vmt ) == pod::Material::AlphaMode::ADDITIVE;
+				const auto* vmt = context.vmtOf( graphModel.materials[materialID] );
+				additive[materialID] = vmt && impl::alphaModeOf( *vmt ) == pod::Material::AlphaMode::ADDITIVE;
 			}
 			return additive[materialID] == 1;
 		};
@@ -1796,7 +1797,7 @@ namespace impl {
 				material = (uint32_t) impl::addMaterial( import, name, textureID );
 				uf::graph::ofHolder<uf::graph::Resources>( import ).materials[name].indexAlbedo = textureID;
 			}
-			context.decals.push_back( { impl::str2vec<pod::Vector3f>( origin ), material } );
+			context.decals.push_back( { impl::triple( origin ), material } );
 		}
 	}
 	// infodecals laid as source does: on faces whose plane is within DECAL_PLANE units, sized by texture times $decalscale,
@@ -1900,8 +1901,8 @@ namespace impl {
 		const auto unlitOf = [&]( uint32_t material ) {
 			auto it = unlit.find( material );
 			if ( it != unlit.end() ) return it->second;
-			uf::Serializer vmt;
-			return unlit[material] = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", model.materials[material] ) ) && vmt["shader"].as<uf::stl::string>( "" ) == "unlitgeneric";
+			const auto* vmt = context.vmtOf( model.materials[material] );
+			return unlit[material] = vmt && vmt->text( "shader" ) == "unlitgeneric";
 		};
 		const auto lay = [&]( int32_t faceID, uint32_t material, float lift, auto&& uvOf ) {
 			if ( polygon.size() < 3 ) return false;
@@ -1930,11 +1931,8 @@ namespace impl {
 		size_t decals = 0, overlays = 0;
 		for ( const auto& decal : context.decals ) {
 			const auto& name = model.materials[decal.material];
-			uf::Serializer vmt;
-			float scale = 1.0f;
-			if ( ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", name ) ) ) {
-				scale = vmt["$decalscale"].as<float>( 1.0f );
-			}
+			const auto* vmt = context.vmtOf( name );
+			const float scale = vmt ? vmt->number( "$decalscale", 1.0f ) : 1.0f;
 			const auto size = resources.images[name].data.getDimensions();
 			if ( size.x == 0 || size.y == 0 ) continue;
 			const float hw = size.x * scale * 0.5f, hh = size.y * scale * 0.5f;
@@ -2292,14 +2290,14 @@ namespace impl {
 			// parse origin
 			auto origin = entity.text( "origin" );
 			if ( origin != "" ) {
-				auto position = impl::str2vec<pod::Vector3f>( origin );
+				auto position = impl::triple( origin );
 				builder.position( impl::convertPos( position ) );
 			}
 
 			// parse angles
 			auto angles = entity.text( "angles" );
 			if ( angles != "" ) {
-				auto pyr = impl::str2vec<pod::Vector3f>( angles ) * -DEG_2_RAD;
+				auto pyr = impl::triple( angles ) * -DEG_2_RAD;
 				builder.orientation( uf::quaternion::euler( pyr ) );
 			}
 
@@ -2307,7 +2305,7 @@ namespace impl {
 			auto model = entity.text( "model" );
 			if ( classname == "hostage_entity" ) model.clear();
 			if ( classname.starts_with( "prop_dynamic" ) && !entity.text( "DefaultAnim" ).empty() ) model.clear(); // an animated prop imports its model on its own, see describeEntity
-			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, builder, impl::str2vec<pod::Vector3f>( origin ) );
+			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, builder, impl::triple( origin ) );
 			if ( classname == "worldspawn" ) {
 				node.mesh = context.modelToMesh[0]; // implicitly bind to model 0
 				uf::graph::describeWorld( import, node ); // a static body of its mesh, its regions its clusters
@@ -2415,17 +2413,18 @@ namespace impl {
 		ext::valve::parentEntities( import, parentnames, targets );
 	}
 
-	void loadMaterialImages( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::Water* volumes ) {
+	void loadMaterialImages( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::Vmts& vmts, impl::Water* volumes ) {
 		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		auto& surfaces = uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial;
+		static const ext::valve::Vmt none;
 		// the loop adds materials, a range-for over a growing vector is a use after free
 		auto& model = uf::graph::ownModel( import );
 		const size_t materialCount = model.materials.size();
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
 			const auto matName = model.materials[materialIndex];
 			if ( matName.ends_with( impl::FULLBRIGHT ) ) continue; // a copy, finished later by fullbrightMaterials
-			uf::Serializer vmt;
-			auto vmtPath = FMT_FORMAT("materials/{}.vmt", matName);
+			const auto* read = vmts.of( matName );
+			const auto& vmt = read ? *read : none;
 			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 			auto& image = resources.images[matName].data;
 			auto& material = resources.materials[matName];
@@ -2434,30 +2433,30 @@ namespace impl {
 			// opaque unless the vmt sets a mode: basealpha is often not opacity, $basealphaenvmapmask, $selfillum
 			material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
 			bool liquid = false;
-			if ( !ext::valve::loadVmt( vmt, vmtPath ) ) goto PEETAH;
+			if ( !read ) goto PEETAH;
 			// its footstep and impact surface; a model's own wins, see loadMdl
-			if ( !surfaces.count( matName ) ) surfaces[matName] = vmt["$surfaceprop"].is<uf::stl::string>() ? uf::string::lowercase( vmt["$surfaceprop"].as<uf::stl::string>() ) : uf::stl::string( "default" ); // the game's fallback when unset
+			if ( !surfaces.count( matName ) ) surfaces[matName] = vmt.text( "$surfaceprop", "default" ); // the game's fallback when unset
 
-			material.factorMetallic = vmt["$metalness"].as<float>(0.0f);
-			material.factorRoughness = vmt["$roughness"].as<float>(1.0f);
+			material.factorMetallic = vmt.number( "$metalness", 0.0f );
+			material.factorRoughness = vmt.number( "$roughness", 1.0f );
 
-			if ( vmt["$phong"].as<int>(0) == 1 ) {
+			if ( vmt.number( "$phong" ) == 1 ) {
 				material.factorRoughness = std::min(material.factorRoughness, 0.5f);
 			}
 			material.modeAlpha = impl::alphaModeOf( vmt );
-			if ( material.modeAlpha == pod::Material::AlphaMode::MASK ) material.factorAlphaCutoff = vmt["$alphatestreference"].as<float>(0.5f);
-			if ( vmt["$nocull"].as<int>(0) == 1 ) {
+			if ( material.modeAlpha == pod::Material::AlphaMode::MASK ) material.factorAlphaCutoff = vmt.number( "$alphatestreference", 0.5f );
+			if ( vmt.number( "$nocull" ) == 1 ) {
 				material.modeCull = pod::Material::CullMode::NONE;
 			}
 			// tint, $color or a model's $color2, and opacity, $alpha, multiply its texture
 			for ( const char* key : { "$color", "$color2" } ) {
 				float tint[3];
-				if ( vmt[key].is<uf::stl::string>() && ext::valve::colorOf( vmt[key].as<uf::stl::string>(), tint ) ) for ( int i = 0; i < 3; ++i ) material.colorBase[i] *= tint[i];
+				if ( ext::valve::colorOf( vmt.text( key ), tint ) ) for ( int i = 0; i < 3; ++i ) material.colorBase[i] *= tint[i];
 			}
-			material.colorBase[3] *= std::clamp( vmt["$alpha"].as<float>(1.0f), 0.0f, 1.0f );
-			liquid = ext::valve::isWater( vmt["shader"].as<uf::stl::string>(""), vmt["%compilewater"].as<int>(0), !ext::json::isNull( vmt["$abovewater"] ) );
+			material.colorBase[3] *= std::clamp( vmt.number( "$alpha", 1.0f ), 0.0f, 1.0f );
+			liquid = ext::valve::isWater( vmt.text( "shader" ), (int) vmt.number( "%compilewater" ), vmt.has( "$abovewater" ) );
 			if ( liquid ) {
-				const auto water = ext::valve::water( vmt["$color"].as<uf::stl::string>(""), vmt["$fogcolor"].as<uf::stl::string>(""), vmt["$fogend"].as<float>(0.0f), vmt["$abovewater"].as<int>(1) != 0 );
+				const auto water = ext::valve::water( vmt.text( "$color" ), vmt.text( "$fogcolor" ), vmt.number( "$fogend", 0.0f ), vmt.number( "$abovewater", 1 ) != 0 );
 				// fog seen from within: `$fogcolor`, `$fogend` of the liquid beneath the surface, else the first that sets it
 				if ( volumes ) for ( size_t i = 0; i < volumes->media.size(); ++i ) {
 					if ( volumes->fogged[i] && water.above ) continue;
@@ -2484,21 +2483,15 @@ namespace impl {
 			// self-illuminated; an additive material's selfillum mask emits nothing
 			if ( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE ) material.colorEmissive = { 1.0f, 1.0f, 1.0f, 1.0f };
 			// cubemap
-			if ( vmt["$envmap"].as<uf::stl::string>() != "" ) {
-				// reflective materials are glossier, `engine.ext.valve.envmap` { roughness, metallic, shaders }
+			if ( !vmt.text( "$envmap" ).empty() ) {
+				// reflective materials are glossier, `engine.ext.valve.envmap`
 				const auto& envmap = ::valveSettings.envmap;
-				bool envmapShader = false;
-				if ( ext::json::isObject( envmap ) ) {
-					const auto shader = vmt["shader"].as<uf::stl::string>();
-					if ( envmap.contains( "shaders" ) && ext::json::isArray( envmap["shaders"] ) ) ext::json::forEach( envmap["shaders"], [&]( const ext::json::Value& value ) { if ( value.as<uf::stl::string>() == shader ) envmapShader = true; } );
-					else envmapShader = shader == "vertexlitgeneric";
-				}
-				if ( envmapShader ) {
-					const auto glossy = ext::valve::envmapMaterial( ext::valve::envmapTint( vmt["$envmaptint"].as<uf::stl::string>() ), envmap.contains( "roughness" ) ? envmap["roughness"].as<float>( 0.35f ) : 0.35f, envmap.contains( "metallic" ) ? envmap["metallic"].as<float>( 2.0f ) : 2.0f, material.factorRoughness, material.factorMetallic );
+				if ( envmap.enabled && std::find( envmap.shaders.begin(), envmap.shaders.end(), vmt.text( "shader" ) ) != envmap.shaders.end() ) {
+					const auto glossy = ext::valve::envmapMaterial( ext::valve::envmapTint( vmt.text( "$envmaptint" ) ), envmap.roughness, envmap.metallic, material.factorRoughness, material.factorMetallic );
 					material.factorRoughness = glossy.roughness;
 					material.factorMetallic = glossy.metallic;
 				}
-				auto matName = uf::string::lowercase(vmt["$envmap"].as<uf::stl::string>());
+				auto matName = vmt.text( "$envmap" );
 				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 
 				// retrieve
@@ -2519,11 +2512,11 @@ namespace impl {
 				}
 			}
 			// bumpmap
-			if ( vmt["$ssbump"].as<int>(0) == 1 ) {
+			if ( vmt.number( "$ssbump" ) == 1 ) {
 				// to-do: handle bumpmaps
 			// normal map
-			} else if ( liquid ? vmt["$normalmap"].is<uf::stl::string>() : vmt["$bumpmap"].is<uf::stl::string>() ) {
-				auto matName = uf::string::lowercase(vmt[liquid ? "$normalmap" : "$bumpmap"].as<uf::stl::string>());
+			} else if ( !vmt.text( liquid ? "$normalmap" : "$bumpmap" ).empty() ) {
+				auto matName = vmt.text( liquid ? "$normalmap" : "$bumpmap" );
 				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 
 				// retrieve
@@ -2540,8 +2533,8 @@ namespace impl {
 				}
 			}
 			// metallic/roughness/occlusion map
-			if ( vmt["$mrao"].is<uf::stl::string>() ) {
-				auto matName = uf::string::lowercase(vmt["$mrao"].as<uf::stl::string>());
+			if ( !vmt.text( "$mrao" ).empty() ) {
+				auto matName = vmt.text( "$mrao" );
 				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 
 				// retrieve
@@ -2556,10 +2549,10 @@ namespace impl {
 				}
 			}
 			// effect masks: reflection in the base's or normal map's alpha, or $envmapmask's red; tint by base alpha, a model's $blendtintbybasealpha
-			if ( vmt["$basealphaenvmapmask"].as<int>(0) == 1 ) material.maskReflection = pod::Material::Mask::ALBEDO_A;
-			else if ( vmt["$normalmapalphaenvmapmask"].as<int>(0) == 1 && material.indexNormal >= 0 ) material.maskReflection = pod::Material::Mask::NORMAL_A;
-			else if ( vmt["$envmapmask"].is<uf::stl::string>() ) {
-				auto maskName = uf::string::lowercase( vmt["$envmapmask"].as<uf::stl::string>() );
+			if ( vmt.number( "$basealphaenvmapmask" ) == 1 ) material.maskReflection = pod::Material::Mask::ALBEDO_A;
+			else if ( vmt.number( "$normalmapalphaenvmapmask" ) == 1 && material.indexNormal >= 0 ) material.maskReflection = pod::Material::Mask::NORMAL_A;
+			else if ( !vmt.text( "$envmapmask" ).empty() ) {
+				auto maskName = vmt.text( "$envmapmask" );
 				if ( resources.images.map.count( maskName ) > 0 ) material.indexMask = resources.textures[maskName].index;
 				else {
 					int32_t textureID = -1;
@@ -2568,11 +2561,11 @@ namespace impl {
 				}
 				if ( material.indexMask >= 0 ) material.maskReflection = pod::Material::Mask::R;
 			}
-			if ( vmt["$blendtintbybasealpha"].as<int>(0) == 1 ) material.maskTint = pod::Material::Mask::ALBEDO_A;
+			if ( vmt.number( "$blendtintbybasealpha" ) == 1 ) material.maskTint = pod::Material::Mask::ALBEDO_A;
 			// blended toward by vertex alpha, a displacement's $basetexture2 and $bumpmap2
 			for ( const auto& [ key, slot ] : { std::pair<const char*, int32_t pod::Material::*>{ "$basetexture2", &pod::Material::indexBlendAlbedo }, { "$bumpmap2", &pod::Material::indexBlendNormal } } ) {
-				if ( !vmt[key].is<uf::stl::string>() ) continue;
-				auto blendName = uf::string::lowercase( vmt[key].as<uf::stl::string>() );
+				const auto blendName = vmt.text( key );
+				if ( blendName.empty() ) continue;
 				if ( resources.images.map.count( blendName ) > 0 ) material.*slot = resources.textures[blendName].index;
 				else {
 					int32_t textureID = -1;
@@ -2581,8 +2574,8 @@ namespace impl {
 				}
 			}
 			// albedo map
-			if ( vmt["$basetexture"].is<uf::stl::string>() ) {
-				vtfPath = FMT_FORMAT("materials/{}.vtf", vmt["$basetexture"].as<uf::stl::string>());
+			if ( !vmt.text( "$basetexture" ).empty() ) {
+				vtfPath = FMT_FORMAT("materials/{}.vtf", vmt.text( "$basetexture" ));
 				if ( ext::valve::loadVtf( image, vtfPath ) ) {
 					continue;
 				}
@@ -2679,7 +2672,7 @@ void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::strin
 	impl::readStaticProps( import, context, buffer );
 	impl::processNodes( import, context );
 	impl::tagRegions( import, context );
-	impl::loadMaterialImages( import, resources, &context.water );
+	impl::loadMaterialImages( import, resources, context.vmts, &context.water );
 	if ( 0 <= context.water.node && context.water.node < (int32_t) import.model->nodes.size() ) uf::graph::builderOf( import, context.water.node ).set( "medium", context.water.media );
 	impl::compileDecals( import, resources, context, faceLightmaps );
 	impl::fullbrightMaterials( import, resources );

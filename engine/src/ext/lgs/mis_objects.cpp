@@ -358,7 +358,6 @@ namespace impl {
 			// the game takes the link whose data is the player's number, 0, or else one with none; the data isn't read
 			if ( flavor == "PlayerFactory" && !hasStart ) {
 				hasStart = true;
-				ctx.nodeObjects[sourceIdx].startingPoint = uf::graph::nameOf( import, (int32_t) sourceIdx );
 				uf::graph::builderOf( import, (int32_t) sourceIdx ).name( "info_player_start" );
 			}
 

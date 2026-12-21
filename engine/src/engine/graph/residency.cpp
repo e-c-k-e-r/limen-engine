@@ -100,8 +100,7 @@ bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string*
 		auto& entity = *item.entity;
 		if ( entity.getComponent<pod::Drawable>().key != model.primitives[meshID] ) continue;
 		if ( !uf::renderer::isHidden( item.object ) ) return refuse( why, "shown" );
-		if ( entity.getName() == "worldspawn" || entity.getName() == "skybox" ) return refuse( why, "world" );
-		if ( entity.getComponent<pod::Drawable>().overrides.still ) return refuse( why, "static" );
+		if ( entity.getComponent<pod::Drawable>().still ) return refuse( why, "static" ); // the world's, the sky's, an overrides.still
 		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
 	}
 	// a body using it as a collider, however created: the step reads its triangles
@@ -213,12 +212,15 @@ void graphdetail::meshArrived( uf::Object& root, int32_t meshID ) {
 	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
 	residency.meshes.erase( model.meshes[meshID] );
 	// show those asked to be shown while it was away
-	if ( !residency.wanted.empty() ) {
+	{
 		auto& drawables = uf::drawable::drawables();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
 		for ( auto& item : drawables.items ) {
-			if ( !item.entity || item.entity->getComponent<pod::Drawable>().key != model.primitives[meshID] ) continue;
-			if ( residency.wanted.erase( item.object ) > 0 ) uf::renderer::setHidden( item.object, false );
+			if ( !item.entity || !item.object ) continue;
+			auto& drawable = item.entity->getComponent<pod::Drawable>();
+			if ( !drawable.wanted || drawable.key != model.primitives[meshID] ) continue;
+			drawable.wanted = false;
+			uf::renderer::setHidden( item.object, false );
 		}
 	}
 	uf::graph::touch( holder.getComponent<uf::graph::Drawn>(), model.primitives[meshID] );

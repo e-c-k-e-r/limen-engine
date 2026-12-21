@@ -1,12 +1,11 @@
 {
-	"type": "Object",
 	"name": "Animated",
 	// a dynamic prop of a Source map that plays a sequence (its DefaultAnim): its model as a graph of its own, skinned (the importer gives the model as an
 	// asset of the node, and the sequence, body and skin in its graph's metadata)
 	"import": "/model.json",
 	"metadata": {
 		"graph": {
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
 			"renderer": { "skinned": true }
 		}

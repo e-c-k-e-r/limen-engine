@@ -99,7 +99,6 @@ void uf::graph::reload( uf::Object& root, const pod::Node& node ) {
 	}
 }
 void uf::graph::reload( uf::Object& root ) {
-	auto& scene = uf::scene::getCurrentScene();
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	auto& residency = uf::graph::ofHolder<uf::graph::Residency>( root );
 	// reads arrive frames later: root, instance and streams are valid while `lives`, the resources while `registry`
@@ -312,18 +311,16 @@ void uf::graph::reload( uf::Object& root ) {
 			if ( imgStream.buffer.filename.find(".dtex") != uf::stl::string::npos ) ctx->formatHint = "dtex";
 
 			begin();
-			uf::asset::read( readQueue, imgStream.buffer.filename, imgStream.buffer.offset, readLen, [ctx, &resources, registry, arrived](uf::stl::vector<uint8_t>&& buffer) mutable {
-				auto key = ctx->key;
-
+			uf::asset::read( readQueue, imgStream.buffer.filename, imgStream.buffer.offset, readLen, [ctx, &resources, registry, lives, arrived](uf::stl::vector<uint8_t>&& buffer) mutable {
 				uf::image::open( ctx->image, buffer, ctx->formatHint, false );
 
-				uf::thread::queue( uf::thread::mainThreadName, [ctx, &resources, registry, arrived]() mutable {
+				uf::thread::queue( uf::thread::mainThreadName, [ctx, &resources, registry, lives, arrived]() mutable {
 					arrived();
-					if ( registry.expired() ) return; // the resources were destroyed with their scene
-					auto key = ctx->key;
-					resources.images[key].data = std::move(ctx->image);
-
-					auto& entry = resources.images[key];
+					if ( lives.expired() || registry.expired() ) return; // it was released, or its resources destroyed with their scene
+					auto found = resources.images.map.find( ctx->key );
+					if ( found == resources.images.map.end() ) return; // its name given back
+					auto& entry = found->second;
+					entry.data = std::move(ctx->image);
 					const int level = detailFor( entry.data, ctx->detail );
 					const auto give = [&]( const uf::Image& scaled ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, scaled ); else entry.texture = uf::renderer::createTexture( scaled, ctx->desc ); };
 					uf::Image scratch;
@@ -332,7 +329,7 @@ void uf::graph::reload( uf::Object& root ) {
 					// no rebind here: Vulkan's view table is rebuilt from the scene's images each frame, GL rebinds its drawables when they change
 
 				#if UF_ENV_DREAMCAST
-					resources.images[key].data.clear();
+					entry.data.clear();
 				#endif
 				});
 			});
@@ -677,8 +674,4 @@ void uf::graph::reload( uf::Object& root ) {
 	}
 
 	uf::asset::processIO( readQueue, true, false ); // async, wait
-}
-
-void uf::graph::reload() {
-	uf::graph::ofCurrentScene<uf::graph::Drawn>().stale = true;
 }

@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "t_hurt",
 	"behaviors": [
 		"TriggerBehavior",

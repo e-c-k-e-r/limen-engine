@@ -9,7 +9,7 @@
 			"add": [
 				{ "name": "Light", "file": "/light.json" },
 				{ "name": "Citizen", "file": "/citizen.json" },
-				{ "name": "Oil drum", "definition": { "type": "Object", "name": "oildrum001", "import": "/model.json", "assets": [ "valve://models/props_c17/oildrum001.mdl" ], "metadata": { "holdable": true, "physics": { "type": "bounding box", "mass": 25, "model mass": true }, "graph": { "key": "valve://models/props_c17/oildrum001.mdl", "exporter": { "enabled": false, "unwrap": false, "optimize": false }, "baking": { "enabled": false } } } } }
+				{ "name": "Oil drum", "definition": { "name": "oildrum001", "import": "/model.json", "assets": [ "valve://models/props_c17/oildrum001.mdl" ], "metadata": { "holdable": true, "physics": { "type": "bounding box", "mass": 25, "model mass": true }, "graph": { "key": "valve://models/props_c17/oildrum001.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } } } } }
 			]
 		},
 		"gui": { "scale": "auto", "skin": "default" }, // how big the Gui is: a number, or "auto" (the height over 1080), `gui scale`; how its panels look: skins/<name>.json, `gui skin`

@@ -5,12 +5,7 @@
 		"AudioEmitterBehavior"
 	],
 	"transform": {
-		"position": [ -1.00137, 0.748778, -51.6508 ],
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
-		"scale": [ 1, 1, 1 ]
+		"position": [ -1.00137, 0.748778, -51.6508 ]
 	},
 	"metadata": {
 		"holdable": true

@@ -5,8 +5,7 @@
 	],
 	"metadata": {
 		"graph": {
-			"renderer": { "separate": false },
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false }
 		}
 	}

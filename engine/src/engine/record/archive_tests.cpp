@@ -64,11 +64,22 @@ TEST(Record_AFileThatIsCutShortOrChangedIsRefusedWhereverItIs, {
 TEST(Record_AnArchiveThatCountsMoreEntriesThanItHasIsRefusedBeforeItIsGivenMemory, {
 	// a whole file with a valid checksum, a count of 2^40 and nothing after it
 	uf::record::Writer writer;
-	writer.u32( 0x31524655 ); writer.u8( 1 ); writer.string( "g" ); writer.varint( 1ull << 40 );
+	writer.u32( 0x31524655 ); writer.u8( 2 ); writer.string( "g" ); writer.varint( 1ull << 40 );
 	const uint32_t hash = uf::algo::fnv1a_bytes<uint32_t>( writer.data().data(), writer.data().size() );
 	writer.u32( hash );
 	uf::stl::vector<uf::record::Entry> back;
 	uf::stl::string why;
 	EXPECT_FALSE( uf::record::unarchive( writer.data(), "g", back, &why ) );
 	EXPECT_FALSE( why.empty() );
+})
+
+TEST(Record_AFileOfTheFirstVersionIsRefused, {
+	// whole and checksummed: an entry by node index and name
+	uf::record::Writer writer;
+	writer.u32( 0x31524655 ); writer.u8( 1 ); writer.string( "g" ); writer.varint( 1 ); writer.varint( 3 ); writer.string( "Door" ); writer.varint( 0 );
+	writer.u32( uf::algo::fnv1a_bytes<uint32_t>( writer.data().data(), writer.data().size() ) );
+	uf::stl::vector<uf::record::Entry> back;
+	uf::stl::string why;
+	EXPECT_FALSE( uf::record::unarchive( writer.data(), "g", back, &why ) );
+	EXPECT_EQ( why, uf::stl::string( "a version of the format that is not this one's" ) );
 })

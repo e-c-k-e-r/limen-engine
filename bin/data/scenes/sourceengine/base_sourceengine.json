@@ -4,11 +4,9 @@
 	"behaviors": [ "NavBehavior" ],
 	"metadata": {
 		"graph": {
-			"renderer": { "separate": false },
 			"exporter": {
 				"optimize": { "simplify": 0, "lods": true, "print": true }
-			},
-			"baking": { "enabled": true }
-		}	
+			}
+		}
 	}
 }

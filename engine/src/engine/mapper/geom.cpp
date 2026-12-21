@@ -251,6 +251,5 @@ void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& fi
 #if !UF_ENV_DREAMCAST
 static uf::StaticInitialization geomGraphReader( []{
 	uf::graph::registerReader( { "geom" }, uf::geom::load );
-	uf::graph::keepSource( { "geom" } );
 } );
 #endif

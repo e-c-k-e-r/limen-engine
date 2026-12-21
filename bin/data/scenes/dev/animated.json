@@ -1,22 +1,19 @@
 {
-	"type": "Object",
 	"name": "Animated",
 	"import": "/model.json",
 	"assets": [
 		"/cesiumman/CesiumMan.glb"
 	],
 	"transform": {
-		"position": [ -3, 0, -6 ],
-		"rotation": { "axis": [ 0, 1, 0 ], "angle": 0 },
-		"scale": [ 1, 1, 1 ]
+		"position": [ -3, 0, -6 ]
 	},
 	"metadata": {
 		"graph": {
 			"key": "CesiumManAnimated",
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
-			"renderer": { "cull mode": "front", "filter": "linear", "flip textures": false, "invert": false, "skinned": true },
-			"animations": { "animation": "Anim_0", "speed": 1.0 }
+			"renderer": { "cull mode": "front", "flip textures": false, "invert": false, "skinned": true },
+			"animations": { "animation": "Anim_0" }
 		}
 	}
 }

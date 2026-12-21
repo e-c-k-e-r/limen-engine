@@ -41,7 +41,6 @@ namespace {
 	// its draw state from its instance's draw defaults, its model's winding, its baker and its overrides
 	uf::renderer::DrawState stateOf( uf::Object& root, uf::Object& entity, const uf::stl::vector<pod::Primitive>& primitives ) {
 		const auto& materials = uf::graph::ofHolder<uf::graph::Resources>( root ).materials;
-		// the renderer keeps one draw state per mesh: instances of one resource key share the last one drawn
 		const auto& defaults = uf::graph::drawDefaultsOf( root );
 		const auto& name = entity.getName();
 		const auto& overrides = entity.getComponent<pod::Drawable>().overrides;
@@ -50,7 +49,6 @@ namespace {
 		state.clockwise = uf::graph::modelOf( root ).clockwise;
 		state.cull = defaults.cull;
 		state.sky = name == "skybox" || overrides.sky;
-		state.giStatic = name == "worldspawn" || overrides.still;
 		const uint8_t face = overrides.face != 0xFF ? overrides.face : defaults.frontFace;
 		if ( face == uf::graph::DrawDefaults::CW ) state.clockwise = true;
 		else if ( face == uf::graph::DrawDefaults::CCW ) state.clockwise = false;
@@ -93,10 +91,6 @@ namespace {
 
 }
 
-void graphdetail::removeObject( uf::graph::Residency& residency, uf::renderer::ObjectId object ) {
-	uf::drawable::remove( object );
-	residency.wanted.erase( object );
-}
 
 uf::renderer::MeshId graphdetail::meshIdOf( uf::graph::Drawn& drawn, const uf::graph::Resources& resources, const uf::stl::string& key ) {
 	auto& id = drawn.meshIds[key];
@@ -114,7 +108,7 @@ uf::renderer::ObjectId graphdetail::addObject( uf::Object& root, const pod::Node
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	auto& drawn = holder.getComponent<uf::graph::Drawn>();
 	auto& drawable = entity.getComponent<pod::Drawable>();
-	if ( drawable.object ) graphdetail::removeObject( holder.getComponent<uf::graph::Residency>(), drawable.object );
+	if ( drawable.object ) uf::drawable::remove( drawable.object );
 
 	drawable.key = model.primitives[node.mesh];
 	drawable.joints = 0 <= node.skin && node.skin < (int32_t) model.skins.size() ? (uint32_t) resources.skins[model.skins[node.skin]].joints.size() : 0;
@@ -132,12 +126,17 @@ uf::renderer::ObjectId uf::graph::objectOf( const uf::Object* entity ) {
 void graphdetail::drawMesh( uf::Object& root, uf::Object& entity ) {
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	if ( !drawable.object || !drawable.mesh ) return;
-	const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives;
-	auto found = primitives.map.find( drawable.key );
-	static const uf::stl::vector<pod::Primitive> none;
-	drawable.state = ::stateOf( root, entity, found == primitives.map.end() ? none : found->second );
+	auto& drawn = uf::graph::ofHolder<uf::graph::Drawn>( root );
+	// the renderer draws a mesh one way: its key's first drawer's state, kept for the rest and a restart
+	auto [ state, first ] = drawn.states.try_emplace( drawable.key );
+	if ( first ) {
+		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives;
+		auto found = primitives.map.find( drawable.key );
+		static const uf::stl::vector<pod::Primitive> none;
+		state->second = ::stateOf( root, entity, found == primitives.map.end() ? none : found->second );
+	}
 	drawable.drawn = true;
-	uf::renderer::drawMesh( uf::graph::ofHolder<uf::graph::Drawn>( root ).scene, drawable.mesh, drawable.state );
+	uf::renderer::drawMesh( drawn.scene, drawable.mesh, state->second );
 }
 size_t uf::graph::redraw( uf::Object& root ) {
 	uf::stl::vector<uf::Object*> drawers;
@@ -148,7 +147,13 @@ size_t uf::graph::redraw( uf::Object& root ) {
 		const auto& drawable = entity->getComponent<pod::Drawable>();
 		if ( drawable.object && drawable.drawn ) drawers.emplace_back( entity );
 	}
-	for ( auto* entity : drawers ) uf::renderer::undrawMesh( entity->getComponent<pod::Drawable>().mesh ); // drawn again with the current state
+	// drawn again with the current state
+	auto& states = uf::graph::ofHolder<uf::graph::Drawn>( root ).states;
+	for ( auto* entity : drawers ) {
+		const auto& drawable = entity->getComponent<pod::Drawable>();
+		uf::renderer::undrawMesh( drawable.mesh );
+		states.erase( drawable.key );
+	}
 	for ( auto* entity : drawers ) graphdetail::drawMesh( root, *entity );
 	return drawers.size();
 }
@@ -230,28 +235,27 @@ void uf::graph::touch( uf::Object& root ) {
 
 bool uf::graph::setHidden( uf::Object& root, const pod::Node& node, bool hidden ) {
 	const auto& model = uf::graph::modelOf( root );
-	const auto object = uf::graph::objectOf( root, (int32_t) ( &node - model.nodes.data() ) );
+	auto* entity = uf::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
+	const auto object = uf::graph::objectOf( entity );
 	if ( !object || node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) return false;
 	auto& holder = uf::graph::holderOf( root );
 	auto& residency = holder.getComponent<uf::graph::Residency>();
+	auto& drawable = entity->getComponent<pod::Drawable>();
 	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
+	drawable.wanted = false;
 	if ( !hidden ) {
 		// shown once its mesh is back
 		auto given = residency.meshes.find( model.meshes[node.mesh] );
 		if ( given != residency.meshes.end() ) {
-			residency.wanted.insert( object );
+			drawable.wanted = true;
 			if ( given->second == uf::graph::MESH_EVICTED ) given->second = uf::graph::MESH_LOADING;
 			holder.getComponent<uf::graph::Drawn>().stale = true;
 			return false;
 		}
-	} else residency.wanted.erase( object );
+	}
 	if ( uf::renderer::isHidden( object ) == hidden ) return false;
 	uf::renderer::setHidden( object, hidden );
 	return true;
-}
-bool uf::graph::isHidden( uf::Object& root, const pod::Node& node ) {
-	const auto object = uf::graph::objectOf( root, (int32_t) ( &node - uf::graph::modelOf( root ).nodes.data() ) );
-	return object && uf::renderer::isHidden( object );
 }
 size_t uf::graph::hiddenCount( const uf::graph::Drawn& drawn ) {
 	return uf::renderer::hiddenObjects( drawn.scene );

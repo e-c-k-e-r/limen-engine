@@ -21,6 +21,11 @@ namespace ext {
 			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // -1: unset; wantsLoop: loop if the file does
 			static const uf::property::Table& properties();
 		};
+		// a sound:Stop payload: the file whose playback stops
+		struct Stop {
+			uf::stl::string filename;
+			static const uf::property::Table& properties();
+		};
 		// property change flags
 		enum Changes : uint32_t { TRACKS = 1, PLAY = 2 }; // its tracks, what it plays
 		UF_BEHAVIOR_DEFINE_TYPE();

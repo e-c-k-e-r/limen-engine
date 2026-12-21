@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "t_door",
 	"behaviors": [
 		"MoverBehavior"

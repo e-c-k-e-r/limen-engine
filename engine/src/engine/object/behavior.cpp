@@ -63,6 +63,8 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 	this->addHook( "asset:QueueLoad.%UID%", [&](pod::payloads::assetLoad& payload){
 		auto callback = this->formatHookName("asset:FinishedLoad.%UID%");
 		payload.object = this->resolvable<>();
+		// read again as it is queued: a scene's own map's payload is made before the scene has read its settings
+		if ( payload.type == uf::asset::Type::GRAPH ) uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps", payload.sceneLightmaps );
 		if ( payload.async ) {
 			uf::asset::load( callback, payload );
 		} else {
@@ -259,7 +261,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	if ( metadata.components.revision != this->componentRevision() ) {
 		metadata.components.audioSource = this->hasComponent<pod::AudioSource>();
 		metadata.components.audioEmitter = this->hasComponent<uf::AudioEmitter>();
-		metadata.components.graph = this->hasComponent<uf::graph::Instance>();
+		metadata.components.instance = this->hasComponent<uf::graph::Instance>();
 		metadata.components.revision = this->componentRevision();
 	}
 	// flattened transform walks the parents, so only compute it for the few entities that make sound
@@ -278,10 +280,10 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 		}
 	}
 	// its instance's streaming reload; animation is the scene's, uf::animator::tick
-	bool graphBusy = false;
-	if ( metadata.components.graph ) {
+	bool instanceBusy = false;
+	if ( metadata.components.instance ) {
 		uf::graph::update( self );
-		graphBusy = uf::graph::streamsOf( self ).enabled || uf::graph::ofHolder<uf::graph::Drawn>( self ).shouldRebind;
+		instanceBusy = uf::graph::streamsOf( self ).enabled;
 	}
 
 	// listen for metadata file changes
@@ -340,7 +342,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	}
 
 	// nothing to do until something wakes the entity, the behavior that starts a sound wakes it
-	bool idle = !hasSource && !graphBusy && !metadata.transform.trackParent;
+	bool idle = !hasSource && !instanceBusy && !metadata.transform.trackParent;
 	if ( idle && hasEmitter ) idle = this->getComponent<uf::AudioEmitter>().empty();
 	double wakeAt = 0;
 	if ( idle && metadata.system.hotReload.enabled ) wakeAt = metadata.system.hotReload.nextCheck;

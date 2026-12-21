@@ -1,7 +1,5 @@
 {
-	"type": "Object",
 	"name": "Cornell Box",
-	"ignore": false,
 	"import": "/model.json",
 	"assets": [
 	//	"/cornell/cornell.glb"
@@ -9,12 +7,7 @@
 	],
 	"behaviors": [],
 	"transform": {
-		"position": [ -0.23807, -0.984829, -30.4967 ],
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
-		"scale": [ 1, 1, 1 ]
+		"position": [ -0.23807, -0.984829, -30.4967 ]
 	},
 	"system": {
 		"hot reload": {
@@ -22,13 +15,9 @@
 		}
 	},
 	"metadata": {
-		"track": true,
-		"hide": true,
 		"graph": {
 			"exporter": {
-				"enabled": false,
-				"unwrap": false,
-				"optimize": false
+				"unwrap": false
 			},
 			"baking": {
 				"enabled": false

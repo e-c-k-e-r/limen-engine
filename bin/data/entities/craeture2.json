@@ -1,7 +1,5 @@
 {
-	"type": "Object",
 	"name": "Craeture2",
-	"ignore": false,
 	"assets": [
 		"./craetureModel2.json",
 		"lua://craeture.lua"
@@ -12,12 +10,7 @@
 	],
 	"transform": {
 		//"position": [ 0, 1.5, 21 ],
-		"position": [ 0.595603, 2.63543, -68.4572 ],
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
-		"scale": [ 1, 1, 1 ]
+		"position": [ 0.595603, 2.63543, -68.4572 ]
 	},
 	"system": {
 		"hot reload": {

@@ -54,8 +54,8 @@ namespace uf {
 		// the root's instance tables, rig and draw and light defaults, that differ from how it was built, as properties only; pristine if none
 		// a scene's behaviors hold what a record cannot
 		Capture UF_API captureRoot( uf::Object& root );
-		// roots of instances that are a whole file, the scene or a file its parent lists, by ID, once each: those no node record, placed `#` record
-		// or persistent entity like the player covers
+		// roots of instances that are a whole file, the scene or a file its parent lists, by ID, once each: those no node record or placed `#` record
+		// covers; not persistent ones or the player's
 		uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> UF_API rootsOf( uf::Object& scene );
 		// the properties a record keeps: those changed since it was built
 		uf::stl::vector<uf::stl::string> UF_API changedOf( uf::Object& entity );
@@ -65,6 +65,8 @@ namespace uf {
 		// IDs of placed entities the game removed from a scene, held by the scene, a node's by its graph until uf::graph::release, written in saves
 		// `taken`: as one goes, from uf::Object::queueDeletion; `unmark`: the editor removed it, saved by its file, or it was respawned
 		struct Gone { uf::stl::unordered_set<uf::stl::string> ids; };
+		// the scene's player or anything under it: the game's spawn, not placed by the scene's files, so never recorded
+		bool UF_API ofPlayer( uf::Entity& entity );
 		void UF_API taken( uf::Object& entity );
 		void UF_API mark( uf::Entity& scene, const uf::stl::string& id );
 		void UF_API unmark( uf::Entity& scene, const uf::stl::string& id );

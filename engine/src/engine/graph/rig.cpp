@@ -588,10 +588,7 @@ void uf::graph::solveRig( uf::Object& root, float delta ) {
 	// the groups of spring bones of the VRM kind
 	if ( !rig.groups.empty() ) ::stepGroups( root, delta );
 
-	if ( rig.active ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-		for ( const auto& name : uf::graph::modelOf( root ).skins ) resources.skins[name].settled = false;
-	}
+	if ( rig.active ) for ( auto& skinned : animator->skinned ) skinned.sent = 0;
 }
 
 namespace {

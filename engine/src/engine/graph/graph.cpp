@@ -25,8 +25,6 @@ using namespace graphdetail;
 
 // to-do: fix LOD1+ breaking
 
-size_t uf::graph::initialBufferElements = 1024;
-
 namespace {
 	// a published model may be read by other threads: change an unpublished copy; an unpublished one belongs to its import and instance, one thread
 	uf::graph::Model& own( std::shared_ptr<const uf::graph::Model>& model ) {
@@ -92,6 +90,7 @@ namespace {
 			auto flatten = spawnID >= 0 ? uf::transform::fromMatrix( uf::graph::placeOf( model, spawnID ) ) : pod::Transform<>{};
 			flatten.position.y += 1;
 			auto& player = scene.loadChild( playerFilename, false );
+			player.getComponent<uf::description::Origin>().fromFile = true; // its file is its ID: the editor saves it into the scene's own player.json
 			player.getComponent<pod::Transform<>>() = flatten;
 			player.initialize();
 		}
@@ -147,10 +146,11 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 	if ( !uf::graph::place( staged.import, *staged.root ) ) { staged.again = true; return false; }
 	uf::Object& stage = *std::exchange( staged.root, nullptr );
 
-	// its root components onto its entity; a second graph asset on one entity replaces the first's instance
+	// a second graph asset on one entity replaces the first's instance, which lets go of what it held and its node entities
+	if ( uf::graph::instanceOf( root ) ) uf::graph::unload( root );
+	// its root components onto its entity
 	::moveOnto<uf::graph::Instance>( stage, root );
 	::moveOnto<uf::graph::Importer>( stage, root );
-	::moveOnto<uf::graph::Exporter>( stage, root );
 	::moveOnto<uf::graph::Streaming>( stage, root );
 	::moveOnto<uf::graph::DrawDefaults>( stage, root );
 	::moveOnto<uf::graph::LightDefaults>( stage, root );
@@ -179,7 +179,6 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 	::start( root, children );
 	// its draws, bodies and mesh reads, now its node entities are set up; each is drawn and given a body once its mesh is in
 	uf::graph::reload( root );
-	uf::graph::reload();
 	return true;
 }
 
@@ -198,22 +197,13 @@ void uf::graph::unload( uf::Object& root ) {
 	}
 	root.deleteComponent<uf::graph::Instance>();
 	root.deleteComponent<uf::graph::Importer>();
-	root.deleteComponent<uf::graph::Exporter>();
 	root.deleteComponent<uf::graph::Streaming>();
 	root.deleteComponent<uf::graph::Deltas>();
 	root.deleteComponent<uf::graph::DrawDefaults>();
 	root.deleteComponent<uf::graph::LightDefaults>();
 	root.deleteComponent<ext::BakingBehavior::Metadata>();
 	root.deleteComponent<uf::Animator>();
-}
-
-void uf::graph::wakeGraphs() {
-	auto& holder = uf::graph::currentHolder();
-	auto graph = uf::scene::getCurrentScene().getGraph();
-	for ( auto* entity : graph ) {
-		if ( !entity->hasComponent<uf::graph::Instance>() ) continue;
-		if ( &uf::graph::holderOf( *entity ) == &holder ) entity->wake();
-	}
+	root.deleteComponent<uf::sound::Schemas>(); // holds the model's description
 }
 
 void uf::graph::update( uf::Object& root ) {

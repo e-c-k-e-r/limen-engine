@@ -24,13 +24,6 @@ namespace {
 uf::Entity uf::Entity::null;
 std::size_t uf::Entity::uids = 0;
 uf::MemoryPool uf::Entity::memoryPool;
-/*
-UF_OBJECT_REGISTER_BEGIN(uf::Entity)
-	UF_OBJECT_REGISTER_BEHAVIOR(uf::EntityBehavior)
-	UF_OBJECT_REGISTER_BEHAVIOR(uf::ObjectBehavior)
-UF_OBJECT_REGISTER_END()
-uf::Entity::Entity() UF_BEHAVIOR_ENTITY_CPP_ATTACH(uf::Entity)
-*/
 uf::Entity::~Entity(){
 	this->destroy();
 }

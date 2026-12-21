@@ -171,13 +171,14 @@ namespace {
 void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, float cell, float relief ) {
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 	auto& model = uf::graph::ownModel( import );
+	// names under its key or file, so a second town does not take the first's
+	const uf::stl::string scope = ( !import.model->key.empty() ? import.model->key : import.model->uri ) + "/";
 	const size_t first = model.materials.size();
 	for ( const auto& paint : PAINT ) {
 		pod::Material material;
 		material.colorBase = { paint.color.x, paint.color.y, paint.color.z, 1.0f };
 		material.factorRoughness = 0.9f;
-		model.materials.emplace_back( paint.name );
-		resources.materials[paint.name] = material;
+		resources.materials[model.materials.emplace_back( scope + paint.name )] = material;
 	}
 
 	Shapes shapes;
@@ -295,7 +296,8 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 	}
 
 	// the shapes as one mesh, a world slice per chunk
-	auto compile = [&]( Shapes& shapes, const uf::stl::string& name ) {
+	auto compile = [&]( Shapes& shapes, const uf::stl::string& part ) {
+		const uf::stl::string name = scope + part;
 		uf::stl::vector<Meshlet> meshlets;
 		size_t primitiveID = 0;
 		for ( auto& [key, mlet] : shapes.parts ) {
@@ -372,7 +374,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 	uf::graph::builderOf( import ).set( "graph.baking.enabled", false );
 	// the sky cube map, built for noon and rebuilt as the day goes, see ext::DaySkyBehavior
 	{
-		const uf::stl::string key = "skybox/town";
+		const uf::stl::string key = scope + "skybox";
 		uf::stl::vector<uint8_t> pixels;
 		uf::procgen::paintSky( uf::procgen::SKY_SIZE, uf::procgen::skyAt( 12.0f ), pixels );
 		model.images.emplace_back( key ); model.textures.emplace_back( key ); model.materials.emplace_back( key );

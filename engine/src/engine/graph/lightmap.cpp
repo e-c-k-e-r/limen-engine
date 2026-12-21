@@ -178,13 +178,13 @@ size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resource
 }
 
 // saved light layers: structure in the export's manifest, pixels in one blob, each tile's base then its layers
-bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, uf::graph::Manifest::LightLayers& layout, uf::stl::vector<uint8_t>& blob ) {
+bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, const uf::stl::string& keyPrefix, uf::graph::Manifest::LightLayers& layout, uf::stl::vector<uint8_t>& blob ) {
 	using Layout = uf::graph::Manifest::LightLayers;
 	for ( auto& key : imageKeys ) {
 		auto it = lights.atlases.find( key );
 		if ( it == lights.atlases.end() || it->second.empty() ) continue;
 		auto& atlas = layout.atlases.emplace_back();
-		atlas.image = key;
+		atlas.image = !keyPrefix.empty() && key.starts_with( keyPrefix ) ? key.substr( keyPrefix.size() ) : key;
 		for ( auto& tile : it->second ) {
 			auto& entry = atlas.tiles.emplace_back( Layout::Tile{ tile.coord.x, tile.coord.y, tile.size.x, tile.size.y, tile.base.size() } );
 			blob.insert( blob.end(), tile.base.begin(), tile.base.end() );

@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "Citizen",
 	// HL2's male_02 as a character that walks where the scene's navigation mesh lets it (see ext::NavAgentBehavior): the same rig as the hostages, standing in its idle, and going to the places of the map when it has nowhere to go
 	"import": "/model.json",
@@ -10,11 +9,11 @@
 	"metadata": {
 		"graph": {
 			"key": "Citizen",
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
 			"renderer": { "skinned": true },
 			"valve": { "animations": [ "idle_subtle", "walk_all", "Sit_Ground", "Wave", "laycouch1", "Sit_Chair", "plazaidle1", "plazaidle2", "plazaidle3", "plazaidle4" ] },
-			"animations": { "animation": "idle_subtle", "speed": 1.0 }
+			"animations": { "animation": "idle_subtle" }
 		},
 		"agent": { "speed": 1.4, "turn": 6, "arrive": 0.3, "idle": "idle_subtle", "walk": "walk_all", "rest": "Sit_Ground", "gesture": "Wave", "bed": "laycouch1", "chair": "Sit_Chair", "idles": [ "idle_subtle", "plazaidle1", "plazaidle2", "plazaidle3", "plazaidle4" ], "stride": 1.7, "wander": { "enabled": true, "pause": [ 2, 8 ] }, "avoid": { "radius": 0.7 }, "doors": { "range": 1.6 }, "start": "home", "voice": true }
 	}

@@ -57,7 +57,6 @@ namespace uf {
 			uf::stl::vector<uf::stl::string> images;
 			uf::stl::vector<uf::stl::string> materials;
 			uf::stl::vector<uf::stl::string> textures;
-			uf::stl::vector<uf::stl::string> samplers;
 
 			// Animations
 			uf::stl::vector<uf::stl::string> skins;
@@ -106,7 +105,6 @@ namespace uf {
 			uf::stl::KeyMap<pod::ImageTexture> images{ false };
 			uf::stl::KeyMap<pod::Material> materials;
 			uf::stl::KeyMap<pod::Texture> textures;
-			uf::stl::KeyMap<pod::TextureSampler> samplers; // only written to exports, never sent to the GPU
 			uf::stl::KeyMap<pod::Skin> skins;
 			uf::stl::KeyMap<pod::Animation> animations;
 			uf::stl::KeyMap<pod::BVH> bvhs;
@@ -124,29 +122,29 @@ namespace uf {
 			std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
 		};
 
-		// the scene's graphs on the renderer side: a renderer scene, a mesh per key, keys to resubmit next tick; not copied
+		// the scene's graphs on the renderer side: a renderer scene, a mesh per key and how it is drawn, keys to resubmit next tick; not copied
 		struct UF_API Drawn {
 			uf::renderer::SceneId scene = 0; // created by uf::graph::initialize, freed by destroy
 			uf::stl::unordered_map<uf::stl::string, uf::renderer::MeshId> meshIds; // by key
+			// by key: the renderer draws a mesh one way, its first drawer's, until redrawn; kept across a restart
+			uf::stl::unordered_map<uf::stl::string, uf::renderer::DrawState> states;
 			// keys to resubmit, uf::graph::touch; each draw's box, computed once its vertices are read
 			uf::stl::unordered_set<uf::stl::string> touched;
 			bool touchedAll = false;
 			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::Instance::Bounds>> bounds;
 			bool stale = false; // resubmit draws and the GI grid next tick
-			bool shouldRebind = false; // an array was reallocated last tick: graphs are woken to rebind it
 			Drawn() = default;
 			Drawn( const Drawn& ) {}
-			Drawn& operator=( const Drawn& ) { meshIds.clear(); touched.clear(); touchedAll = false; bounds.clear(); return *this; }
+			Drawn& operator=( const Drawn& ) { meshIds.clear(); states.clear(); touched.clear(); touchedAll = false; bounds.clear(); return *this; }
 		};
 
 		// which of the scene's graph meshes are in memory, see residency.h; not copied
 		struct UF_API Residency {
 			uf::stl::unordered_map<uf::stl::string, uint8_t> meshes; // by key, uf::graph::MeshState; absent: resident
-			uf::stl::unordered_set<uf::renderer::ObjectId> wanted; // shown when their mesh is back
 			size_t outstanding = 0; // reads requested by reloads not yet arrived; their last steps run on the main thread
 			Residency() = default;
 			Residency( const Residency& ) {}
-			Residency& operator=( const Residency& ) { meshes.clear(); wanted.clear(); return *this; }
+			Residency& operator=( const Residency& ) { meshes.clear(); return *this; }
 		};
 
 		// a map's sky, `sky.image`, and distance fog, `light.fog.distance`, used where the scene sets none; set as an instance is created
@@ -164,7 +162,8 @@ namespace uf {
 			enum Unwrap : uint8_t { NONE, ALL, MESHES };
 			uint8_t unwrap = MESHES; // `exporter.unwrap`: lightmap uvs for all meshes, none, or those with `meshes.<id>.unwrap`
 			uf::stl::string unwrapper = ""; // `baking.unwrapper`: "xatlas" where built in, else the engine's
-			pod::Vector2ui page = {}; // `baking.resolution`: lightmap page texels a side as laid out and baked; 0: 2048, xatlas picks its own
+			pod::Vector2ui page = {}; // `baking.resolution`: lightmap page texels a side as laid out and baked; 0: PAGE, xatlas picks its own
+			static constexpr uint32_t PAGE = 2048; // the engine unwrapper's page when none is set, and an export's
 			struct { uint32_t padding = 0; float texelsPerUnit = 0; float angle = 45; } unwrapping; // `baking.unwrap`: uf::mesh::unwrap's
 			// `baking.settings`: xatlas's
 			struct { bool useInputMeshUvs = false; uint32_t maxIterations = 1, maxChartSize = 0, padding = 0; float texelsPerUnit = 0; bool bilinear = true, blockAlign = false, bruteForce = false, createImage = false, rotateChartsToAxis = true, rotateCharts = true; } xatlas;
@@ -173,8 +172,8 @@ namespace uf {
 			struct { bool windingOrder = true, normals = false, tangents = false; } sanitizer; // `sanitizer`, glTF
 			// `grid`: cells along x, y, z for lightmaps, draws and regions, 0 none; and how meshes are cut by it
 			struct { pod::Vector3ui size = { 0, 0, 0 }; float epsilon = FLT_EPSILON; bool print = false, clip = true, cleanup = true; } grid;
-			// `debug.print`: glTF parts, stats and the node tree on load
-			struct { bool images = false, samplers = false, textures = false, materials = false, meshes = false, skins = false, animations = false, lights = false, stats = false, tree = false; } print;
+			// `debug.print`: glTF parts and the node tree on load
+			struct { bool images = false, textures = false, materials = false, meshes = false, skins = false, animations = false, lights = false, tree = false; } print;
 			bool parented = true; // `debug.parent node transforms`: meshes are laid out under their node's parents
 			bool simple = false; // `debug.simple`: only the world keeps its mesh
 			uf::stl::string key = ""; // `key`: resource name prefix, recorded on the model
@@ -263,6 +262,7 @@ namespace uf {
 			uf::stl::vector<std::shared_ptr<const uf::description::Description>> layers;
 			uf::stl::string root = ""; // the entity file's folder: node description paths resolve against it
 			uf::stl::string uri = ""; // the entity file's URI for it, the instance's uf::graph::Instance::uri
+			bool sceneLightmaps = true; // the scene's `light.lightmaps` as the load was asked for, uf::asset::Payload's: the loader reads no scene
 			// read from the description as the import starts, applied as it ends; the root keeps copies
 			Importer importer;
 			Exporter exporter;
@@ -280,7 +280,6 @@ namespace uf {
 			uf::stl::unordered_set<int32_t> absolute; // nodes placed in world space, not under their parent
 			uf::stl::vector<uf::region::Outline> regions;
 			uf::stl::vector<std::pair<int32_t, int64_t>> in; // node, region id
-			bool described = false;
 			// atlases the importer built of its images, glTF's `renderer.atlas`; the atlas image is among the images
 			uf::stl::KeyMap<uf::Atlas> atlases;
 			ImportContext() = default;
@@ -308,6 +307,7 @@ namespace uf {
 			uf::stl::string uri = ""; // the entity file's URI for it, not the export's; node IDs live under it, uf::description::idOf
 			// uids of entities a despawn moved from under node entities to the root, destroyed with them by uf::graph::unload
 			uf::stl::vector<size_t> survivors;
+			uf::stl::vector<uf::stl::string> hulls; // ragdoll hull meshes it holds in Resources::meshes, given back with it
 			// async work such as a reload's reads checks this to know the instance still exists; a reset replaces it
 			std::shared_ptr<bool> lifetime = std::make_shared<bool>( true );
 			uf::Object* entityOf( int32_t node ) const { return 0 <= node && (size_t) node < entities.size() ? entities[node] : NULL; }
@@ -330,12 +330,6 @@ namespace uf {
 			Staged& operator=( const Staged& ) = delete;
 			~Staged();
 		};
-	}
-}
-
-namespace uf {
-	namespace graph {
-		extern UF_API size_t initialBufferElements;
 	}
 }
 
@@ -381,7 +375,7 @@ namespace uf {
 			} shaders;
 			bool ambientFollow = false; // meshed nodes sample ambient light where they move
 			bool drawArmature = false; // bones drawn by the entity's tick
-			enum Changes : uint32_t { REDRAW = 1, SKIN = 2, WAKE = 4 }; // binding effects
+			enum Changes : uint32_t { REDRAW = 1, SKIN = 2, WAKE = 4, FOLLOW = 8 }; // binding effects
 			static const uf::property::Table& properties();
 		};
 		// on the root: how imported lights become light nodes, `graph.lights.*` and `graph.debug.static`, read as each is created
@@ -462,11 +456,13 @@ namespace uf {
 
 		// rebuilds each mesh's draws per the current draw defaults and baker; returns how many
 		size_t UF_API redraw( uf::Object& root );
+		// each meshed node's object lit by where it moves or not, as its body, skin and `graph.ambient.follow` say; how many
+		size_t UF_API updateFollowing( uf::Object& root );
 		// builds `imported` and each node's description, releasing the builders
 		void UF_API describe( uf::graph::ImportContext& );
 		// builds the model once into the import's store, nothing of the scene's; a model reused from another import stays as built
 		// then creates the instance on `root`: root components, node entities under it, not started; the loader's root is detached until its entity enters
-		void UF_API process( uf::graph::ImportContext&, uf::Object& root );
+		void UF_API instantiate( uf::graph::ImportContext&, uf::Object& root );
 		// reads a graph file and stages an instance; layers, folder and URI set beforehand; runs on the loader thread, writing nothing of the scene's
 		// and reading the scene's registry under its lock
 		void UF_API stage( uf::graph::Staged&, const uf::stl::string& filename );
@@ -507,8 +503,6 @@ namespace uf {
 		// from the scene, else the map's `scenery`
 		void UF_API sendDraws( uf::graph::Drawn&, uf::graph::Resources& );
 		void UF_API sendImages( const uf::graph::Drawn&, uf::graph::Resources&, const uf::graph::Scenery& );
-		// wakes the current scene's graphs so they rebind a reallocated array
-		void UF_API wakeGraphs();
 
 		// the root's own tick: a streaming reload every `every` seconds; animation runs in the scene's phase, uf::animator::tick
 		void UF_API update( uf::Object& root );
@@ -610,11 +604,9 @@ namespace uf {
 		// no change when already so; set through `graph.physics.ragdoll`
 		void UF_API ragdoll( uf::Object& root, bool on );
 
-		// creates the renderer scene for the current scene, a scene, or a Drawn; destroy frees it with the registry's holdings, for a scene or own store
-		void UF_API initialize();
+		// creates the renderer scene for a scene or a Drawn; destroy frees it with the registry's holdings, for a scene or own store
 		void UF_API initialize( uf::Object& scene );
 		void UF_API initialize( uf::graph::Drawn& );
-		void UF_API destroy();
 		void UF_API destroy( uf::Component& holder );
 		// after a renderer restart: uploads every image with pixels again per its `desc`; ones still held are not released; how many
 		size_t UF_API reupload( uf::graph::Resources& );
@@ -633,13 +625,9 @@ namespace uf {
 		// staging an instance for its entity: uf::graph::Staged
 		typedef std::function<void( uf::graph::ImportContext&, const uf::stl::string& filename )> reader_t;
 		bool UF_API registerReader( const uf::stl::vector<uf::stl::string>& keys, const reader_t& read );
-		// sources edited as they are, the mapper's .geom: a scene's one file keeps them beside its export
-		void UF_API keepSource( const uf::stl::vector<uf::stl::string>& extensions );
-		bool UF_API keepsSource( const uf::stl::string& filename );
 
 		// adds what an entity and its descendants draw to the registry as an instance of a model built from them, rooted on it
-		// `process`: also creates node entities under it
-		uf::graph::Instance& UF_API convert( uf::Object&, bool process = false );
+		uf::graph::Instance& UF_API convert( uf::Object& );
 		// adds what an entity draws to the registry, released with the entity
 		bool UF_API attach( uf::Object& );
 		// as an import starts: reads the importer and exporter from its layers, which the import keeps
@@ -656,19 +644,12 @@ namespace uf {
 		uf::stl::string UF_API save( const uf::graph::ImportContext&, const uf::graph::Exporter& exporter, const uf::stl::string& filename );
 
 		uf::stl::string UF_API print( const uf::graph::ImportContext& );
-		uf::Serializer UF_API stats( const uf::graph::ImportContext& );
 		void UF_API reload( uf::Object& root );
 		void UF_API reload( uf::Object& root, const pod::Node& node );
-		void UF_API reload();
 
 		// the current scene's registry: a material's name and material by place; a missing key gives an empty one
 		uf::stl::string UF_API getMaterialName( size_t id );
 		pod::Material UF_API getMaterial( size_t id );
-		// a material's surface, "default" when its graph sets none; soundOf picks one of the surface's waves for an event, not the last one picked, with volume
-		// and pitch in its ranges: stepleft, stepright, impactsoft, impacthard, scrapesmooth, scraperough, bulletimpact, rolling, break, strain
-		// falls back to the default surface, then sounds/surfaces.json; filename "" when none has one; the current scene's
-		struct Sound { uf::stl::string filename; float volume = 1.0f, pitch = 1.0f; };
-		uf::stl::string UF_API surfaceOf( int32_t materialID );
 		// `minify.normals` keeps octahedral normals for meshes lit by them
 		inline uf::Mesh::Minify minifyOf( const Importer& importer ) {
 			uf::Mesh::Minify options;
@@ -678,7 +659,6 @@ namespace uf {
 		// the resource name of a drawn mesh's collision model, "" if none; its body is built from that
 		uf::stl::string UF_API colliderOf( const Model&, const uf::stl::string& meshName );
 		inline uf::stl::string colliderNameOf( const uf::stl::string& meshName ) { return meshName + "#collider"; }
-		Sound UF_API soundOf( int32_t materialID, const uf::stl::string& event );
 		// sounds for moving graph bodies from the physics' last collisions, by material, a mesh's by the triangle touched: an impact on contact, hard or soft
 		// by speed and as loud as its square, and a scrape while sliding, rough or smooth by speed; engine.audio.collisions sets the speeds
 		void UF_API soundCollisions( pod::World& world );
@@ -696,8 +676,8 @@ namespace uf {
 		// a letter per tenth of a second: 'a' dark, 'm' as baked, 'z' two and a half times that; "" not a preset
 		const char* UF_API pattern( int32_t style );
 		void UF_API composite( const pod::LightmapTile&, const pod::LightLayers&, uint8_t* out );
-		// saved atlas layers: structure in the export's `lightLayers`, pixels in `blob`
-		bool UF_API pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, uf::graph::Manifest::LightLayers& layout, uf::stl::vector<uint8_t>& blob );
+		// saved atlas layers: structure in the export's `lightLayers`, pixels in `blob`; image keys saved without `keyPrefix`, which unpack puts back
+		bool UF_API pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, const uf::stl::string& keyPrefix, uf::graph::Manifest::LightLayers& layout, uf::stl::vector<uint8_t>& blob );
 		bool UF_API unpack( const uf::graph::Manifest::LightLayers& layout, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights );
 		// fills texels no face drew, alpha 0 between charts or past slanted edges, from drawn neighbours `passes` texels out, so chart edges sample their own light
 		void UF_API dilate( pod::Image& image, size_t passes );

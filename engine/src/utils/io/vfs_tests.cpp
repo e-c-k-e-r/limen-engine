@@ -20,4 +20,26 @@ TEST(Vfs_MkdirMakesEveryLevelAndAcceptsOneThatIsThere, {
 	EXPECT_TRUE( uf::io::mkdir( nested ) ); // already there
 	std::filesystem::remove_all( base );
 })
+
+#include <uf/utils/io/vfs.h>
+#include <atomic>
+#include <chrono>
+#include <thread>
+// a mount from another thread waits for a walk of the mounts to end: a loader thread mounts while others read
+TEST(Vfs_AMountFromAnotherThreadWaitsForAWalkOfTheMounts, {
+	std::atomic<bool> mounted{ false };
+	std::thread other;
+	{
+		uf::vfs::Lock walking;
+		other = std::thread( [&]{
+			const auto at = uf::vfs::mount( uf::vfs::createDiskMount( "zztest://", -1000 ), true );
+			mounted = true;
+			uf::vfs::unmount( at );
+		} );
+		std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
+		EXPECT_FALSE( mounted.load() );
+	}
+	other.join();
+	EXPECT_TRUE( mounted.load() );
+})
 #endif

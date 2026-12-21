@@ -34,7 +34,7 @@ namespace {
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://ambient" );
 			uf::io::attach( e, key );
 			e.addHook( "sound:Emit.%UID%", [this]( ext::AudioEmitterBehavior::Emit& emit ) { emitted.emplace_back( emit ); } );
-			e.addHook( "sound:Stop.%UID%", [this]( ext::json::Value& payload ) { stopped.emplace_back( payload["filename"].as<uf::stl::string>( "" ) ); } );
+			e.addHook( "sound:Stop.%UID%", [this]( ext::AudioEmitterBehavior::Stop& stop ) { stopped.emplace_back( stop.filename ); } );
 			uf::instantiator::bind( "AmbientSoundBehavior", e );
 			ext::AmbientSoundBehavior::initialize( e );
 			return e;

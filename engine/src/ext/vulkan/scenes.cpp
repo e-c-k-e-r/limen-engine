@@ -46,7 +46,7 @@ namespace {
 	// camera and time are uniforms, the rest storage buffers of a few initial elements
 	void make( ext::vulkan::Buffer& buffer, uf::renderer::SceneArray array ) {
 		using A = uf::renderer::SceneArray;
-		const size_t elements = uf::graph::initialBufferElements;
+		const size_t elements = uf::renderer::initialBufferElements;
 		size_t bytes = 0;
 		switch ( array ) {
 			case A::CAMERA: bytes = sizeof( pod::Camera::Viewports ); break;

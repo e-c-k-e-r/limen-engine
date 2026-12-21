@@ -8,8 +8,11 @@
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/animation/animator.h>
 #include <uf/engine/object/freeze.h>
+#include <uf/engine/scene/scene.h>
 #include <uf/ext/lua/record.h>
 #include <uf/utils/math/physics.h>
+#include "../ext/audio/emitter/behavior.h"
+#include "../ext/light/behavior.h"
 #include <uf/utils/math/quaternion.h>
 
 #include <algorithm>
@@ -19,15 +22,17 @@
 #include <uf/utils/memory/unordered_set.h>
 
 namespace {
-	constexpr uint8_t VERSION = 3; // 1 had no properties; 2 is refused, it packed struct values differently
+	constexpr uint8_t VERSION = 3; // 1 had no properties and 2 packed struct values differently: both refused
 	enum : uint8_t { POSE = 1, SCALE = 2, BODY = 4, SCRIPTS = 8, SECTIONS = 16, PROPERTIES = 32, GONE = 64 };
 
 	// thresholds from the map's placement that count as a difference: metres, radians, per second
 	constexpr float MOVED = 0.002f, TURNED = 1.0e-4f, SCALED = 1.0e-4f, MOVING = 0.02f, SPINNING = 0.02f;
 	constexpr float VELOCITY_STEP = 1.0f / 128, SPIN_STEP = 1.0f / 256;
 
+	// a node's is rebuilt with its node, a root's model with it; a sound restarts, a light relights
 	uf::stl::unordered_set<TYPE_HASH_T>& allowedSet() {
-		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ), TYPE_HASH( uf::GraphNodeBehavior::Metadata ) }; // a node's is rebuilt with its node
+		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ), TYPE_HASH( uf::GraphNodeBehavior::Metadata ),
+			TYPE_HASH( uf::GraphBehavior::Metadata ), TYPE_HASH( ext::AudioEmitterBehavior::Metadata ), TYPE_HASH( ext::LightBehavior::Metadata ) };
 		return *set;
 	}
 	std::mutex& allowedMutex() { static auto* mutex = new std::mutex; return *mutex; }
@@ -54,8 +59,7 @@ namespace {
 	Parsed parse( const uf::stl::vector<uint8_t>& bytes ) {
 		Parsed parsed;
 		uf::record::Reader reader( bytes );
-		const uint8_t version = reader.u8();
-		if ( version != VERSION && version != 1 ) return parsed;
+		if ( reader.u8() != VERSION ) return parsed;
 		parsed.flags = reader.u8();
 		if ( parsed.flags & POSE ) { parsed.position = reader.vec3(); parsed.orientation = reader.quat(); }
 		if ( parsed.flags & SCALE ) parsed.scale = reader.vec3();
@@ -110,11 +114,19 @@ namespace {
 		return values;
 	}
 }
+bool uf::record::ofPlayer( uf::Entity& entity ) {
+	if ( uf::scene::scenes.empty() ) return false;
+	auto& scene = uf::scene::getCurrentScene();
+	const uf::Entity* player = &scene.getPlayer();
+	if ( player == (const uf::Entity*) &scene ) return false; // no player
+	for ( uf::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) if ( at == player ) return true;
+	return false;
+}
 void uf::record::taken( uf::Object& entity ) {
 	const auto* origin = uf::description::originOf( entity );
 	if ( !origin || !origin->fromFile || !entity.hasParent() ) return; // a graph node's is its node's; a scripted one has nothing to record
 	const auto id = uf::description::idOf( entity );
-	if ( id.empty() ) return;
+	if ( id.empty() || uf::record::ofPlayer( entity ) ) return; // the player's HUD or menu closing is not a removal
 	uf::Entity* scene = &entity;
 	while ( scene->hasParent() ) scene = &scene->getParent();
 	mark( *scene, id );
@@ -154,7 +166,7 @@ uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> uf::record::rootsOf( uf
 		auto& object = entity->as<uf::Object>();
 		if ( !uf::graph::instanceOf( std::as_const( object ) ) || uf::graph::nodeOf( object ) || uf::object::persists( object ) ) return;
 		auto id = uf::description::idOf( object );
-		if ( id.empty() || id.find( '#' ) != uf::stl::string::npos ) return;
+		if ( id.empty() || id.find( '#' ) != uf::stl::string::npos || uf::record::ofPlayer( object ) ) return;
 		for ( const auto& [ seen, other ] : roots ) if ( seen == id ) return; // a file listed twice: the first
 		roots.emplace_back( std::move( id ), &object );
 	} );
@@ -317,7 +329,7 @@ uf::stl::vector<uint8_t> uf::record::withSection( const uf::stl::vector<uint8_t>
 	}
 	// sections are last: everything before them is copied as is
 	Reader reader( bytes );
-	if ( const uint8_t version = reader.u8(); version != VERSION && version != 1 ) return bytes; // 1 is this layout without properties
+	if ( reader.u8() != VERSION ) return bytes;
 	const uint8_t flags = reader.u8();
 	if ( flags & POSE ) { reader.vec3(); reader.quat(); }
 	if ( flags & SCALE ) reader.vec3();

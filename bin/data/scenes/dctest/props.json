@@ -4,8 +4,6 @@
 	"assets": [ { "filename": "./props.shapes" } ],
 	"metadata": {
 		"graph": {
-			"renderer": { "separate": false },
-			"exporter": { "enabled": false },
 			"baking": { "enabled": false }
 		}
 	}

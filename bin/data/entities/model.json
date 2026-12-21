@@ -1,56 +1,12 @@
 {
 	"name": "Graph",
-	"type": "Object",
-	"ignore": false,
 //	"behaviors": [ "LoadingBehavior" ],
-	"transform": {
-		"position": [ 0, 0, 0 ],
-		"rotation": { "axis": [ 0, 1, 0 ], "angle": 0 },
-		"scale": [ 1, 1, 1 ]
-	},
 	"metadata": {
 		"graph": {
-			"debug": {
-			//	"simple": true,
-				"print": {
-					"tree": false,
-					"stats": false,
-					"lights": false,
-					"meshes": false,
-					"materials": false,
-					"textures": false
-				}
-			},
-			"sanitizer": {
-				"winding order": true
-			},
-			"exporter": {
-				"enabled": false, // (the editor's Export writes them; a load does not)
-				"pretty": false,
-				"encoding": "auto",
-				"compression": "auto",
-				"quantize": false,
-				"precision": 4,
-				"combined": false,
-				"unwrap": "meshes", // (true: all of its meshes laid out for its lightmaps; else those its `meshes.<id>.unwrap` says)
-				"pack": false, // (true: written as one file, <name>.pack beside its source, read as a folder of that name or loaded by its manifest)
-				"everything": true // (false: its materials and sounds go to data/, referred to)
-			},
 			"baking": {
-				"enabled": true,
-				"resolution": 2048,
 				"shadows": 8192,
-				"layers": 1,
-				"samples": 64, // paths a texel, where the device traces rays (the lights that stay are lit with their shadows either way)
-				"bounces": 3, // places a path goes (0: the lights alone)
-				"frame": 50, // milliseconds a frame of it aims at (what it lights a frame, a band of a page, grows or shrinks to it)
-				"rays": true, // traced where the device can (false: the lights' shadow maps, and no paths)
-				"trigger": { "mode": "rendered", "quit": true },
 			//	"trigger": { "mode": "key", "value": "B" },
 			//	"output": "./lightmap.%i.png", // (none: its own name's, ./lightmap.<its file's name>.%i.png, so a graph does not take another's bake beside it)
-				// the engine's lightmap layout (uf::mesh::unwrap): texels between charts (a bake's surface pass covers what a face touches: none are needed), texels a unit
-				// (0: the most that fit the page), and the crease a chart ends at (degrees)
-				"unwrap": { "padding": 0, "texelsPerUnit": 0, "angle": 45 },
 				// xatlas's (baking.unwrapper "xatlas")
 				"settings": {
 					"useInputMeshUvs": true,
@@ -58,34 +14,9 @@
 				//	"maxChartSize": 0,
 					"padding": 2,
 				//	"texelsPerUnit": 0,
-					"bilinear": true,
 					"blockAlign": true,
-					"bruteForce": false,
-
-					"rotateChartsToAxis": false,
-					"rotateCharts": true
+					"rotateChartsToAxis": false
 				}
-			},
-			"renderer": {
-				"front face": "auto",
-				"cull mode": "back",
-				"filter": "linear",
-
-				"atlas": false,
-				"invert": true,
-				"skinned": false,
-				"render": true,
-				"separate": false
-			},
-			"lights": {
-				// (no `lightmap`: its default, auto, unless its importer says off; said here, it would be over the importer's)
-			//	"disable if lightmapped": false,
-				"shadows": true
-			},
-			"stream": {
-				"enabled": "auto",
-				"radius": 50,
-				"every": 1
 			}
 		}
 	}

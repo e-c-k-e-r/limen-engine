@@ -115,8 +115,8 @@ UF_LUA_NATIVE( pod, Primitive )
 namespace pod { struct Graph; struct Material; }
 UF_LUA_NATIVE_DECLARE( pod, Graph ) // (defined in usertypes/graph.cpp)
 UF_LUA_NATIVE_DECLARE( pod, Material )
-namespace uf { namespace graph { struct Sound; } }
-UF_LUA_NATIVE_DECLARE( uf::graph, Sound ) // (defined in usertypes/graph.cpp)
+namespace uf { namespace sound { struct Wave; } }
+UF_LUA_NATIVE_DECLARE( uf::sound, Wave ) // (defined in usertypes/graph.cpp)
 namespace uf { namespace gui { struct PanelHandle; } }
 UF_LUA_NATIVE_DECLARE( uf::gui, PanelHandle ) // (defined in usertypes/gui.cpp)
 namespace uf { class Entity; } // (uf::Object is this type)

@@ -50,7 +50,6 @@ namespace ext {
 				float wait = 30.0f;
 				bool asked = false;
 			} start;
-			bool cull = false;
 			// on a root: `graph.baking.enabled` as set, and active: draws baked into it, unless its model is not bakeable
 			bool enabled = true;
 			bool active = false;

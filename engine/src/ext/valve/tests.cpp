@@ -107,6 +107,23 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 	EXPECT_TRUE( distant == 0 );
 })
 
+// a model read in a skin of its own keeps its collision model, paired with its mesh by the mesh's name
+TEST(Mdl_AModelInAnotherSkinHasItsCollisionModel, {
+	const uf::stl::string barrel = "valve://models/props_c17/oildrum001.mdl";
+	if ( !uf::vfs::exists( barrel ) || !uf::vfs::exists( "valve://models/props_c17/oildrum001.phy" ) ) return;
+	ext::json::Value settings;
+	settings["graph"]["storage"]["own"] = true;
+	settings["graph"]["exporter"]["enabled"] = false;
+	settings["graph"]["valve"]["skin"] = 1;
+	uf::graph::ImportContext import;
+	import.layers = { uf::description::fromKeys( settings ) };
+	ext::valve::readMdl( import, barrel );
+	EXPECT_FALSE( import.model->meshes.empty() );
+	if ( import.model->meshes.empty() ) return;
+	EXPECT_TRUE( import.model->meshes[0].ends_with( "skin1" ) );
+	EXPECT_FALSE( uf::graph::colliderOf( *import.model, import.model->meshes[0] ).empty() );
+})
+
 TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
 	if ( !available() ) return;
 	Model model;
@@ -235,7 +252,8 @@ TEST(Mdl_AMaterialIsOpaqueUnlessItsVmtGivesAnotherAlphaMode, {
 	auto& import = model.import;
 	const char* names[] = { "models/props_vehicles/car005a_01", "effects/fogcards/fogcard_01a", "models/pigeon/pigeon_sheet", "glass/glasswindow007a" };
 	for ( auto name : names ) impl::addMaterial( import, name );
-	impl::loadMaterialImages( import, model.resources() );
+	impl::Vmts vmts;
+	impl::loadMaterialImages( import, model.resources(), vmts );
 	auto& materials = model.resources().materials;
 	EXPECT_TRUE( materials["models/props_vehicles/car005a_01"].modeAlpha == pod::Material::AlphaMode::OPAQUE );
 	EXPECT_TRUE( materials["glass/glasswindow007a"].modeAlpha == pod::Material::AlphaMode::BLEND );
@@ -417,7 +435,7 @@ TEST(KeyValues_ASteamLibraryFoldersFileHasItsPathsInItsNumberedBlocks, {
 
 // a VMT is a shader and a block of parameters, patches include a VMT with `insert` and `replace`
 TEST(Vmt_AMaterialIsItsParametersOfTheLevelThePcHas, {
-	uf::Serializer vmt;
+	ext::valve::Vmt vmt;
 	EXPECT_TRUE( ext::valve::parseVmt( vmt, R"vmt(
 "LightmappedGeneric"
 {
@@ -431,39 +449,41 @@ TEST(Vmt_AMaterialIsItsParametersOfTheLevelThePcHas, {
 	"Proxies" { "Sine" { "resultVar" "$alpha" "sinePeriod" "2" } }
 }
 )vmt" ) );
-	EXPECT_TRUE( vmt["shader"].as<uf::stl::string>("") == "lightmappedgeneric" );
-	EXPECT_TRUE( vmt["$basetexture"].as<uf::stl::string>("") == "brick/wall" ); // lower case, the separators of a path /
-	EXPECT_EQ( vmt["$alphatest"].as<int>(0), 1 );
-	EXPECT_TRUE( vmt["$bumpmap"].as<uf::stl::string>("") == "brick/wall_normal" );
-	EXPECT_TRUE( vmt["$fallback"].as<uf::stl::string>("none") == "none" );
-	EXPECT_TRUE( vmt["$envmap"].as<uf::stl::string>("") == "env_cubemap" );
-	EXPECT_EQ( vmt["$dx8only"].as<int>(-1), -1 );
-	EXPECT_TRUE( vmt["resultvar"].as<uf::stl::string>("none") == "none" );
-	EXPECT_TRUE( vmt["sineperiod"].as<uf::stl::string>("none") == "none" );
+	EXPECT_TRUE( vmt.text( "shader" ) == "lightmappedgeneric" );
+	EXPECT_TRUE( vmt.text( "$basetexture" ) == "brick/wall" ); // lower case, the separators of a path /
+	EXPECT_EQ( vmt.number( "$alphatest" ), 1.0f );
+	EXPECT_TRUE( vmt.text( "$alphatest", "a number" ) == "a number" ); // a number is not text
+	EXPECT_TRUE( vmt.text( "$bumpmap" ) == "brick/wall_normal" );
+	EXPECT_TRUE( vmt.text( "$fallback", "none" ) == "none" );
+	EXPECT_TRUE( vmt.text( "$envmap" ) == "env_cubemap" );
+	EXPECT_EQ( vmt.number( "$dx8only", -1 ), -1.0f );
+	EXPECT_EQ( vmt.number( "$envmap", -1 ), -1.0f ); // text is not a number
+	EXPECT_TRUE( vmt.text( "resultvar", "none" ) == "none" );
+	EXPECT_TRUE( vmt.text( "sineperiod", "none" ) == "none" );
 
-	uf::Serializer none;
+	ext::valve::Vmt none;
 	EXPECT_FALSE( ext::valve::parseVmt( none, "// nothing but a comment\n" ) );
 
-	uf::Serializer patch;
+	ext::valve::Vmt patch;
 	EXPECT_TRUE( ext::valve::parseVmt( patch, R"vmt(
 "patch" { "include" "materials/not/a/material.vmt" "insert" { "$color" "[1 0 0]" } "replace" { "$alphatest" 1 } }
 )vmt" ) );
-	EXPECT_TRUE( patch["$color"].as<uf::stl::string>("") == "[1 0 0]" );
-	EXPECT_EQ( patch["$alphatest"].as<int>(0), 1 );
-	EXPECT_TRUE( patch["shader"].as<uf::stl::string>("none") == "none" );
+	EXPECT_TRUE( patch.text( "$color" ) == "[1 0 0]" );
+	EXPECT_EQ( patch.number( "$alphatest" ), 1.0f );
+	EXPECT_TRUE( patch.text( "shader", "none" ) == "none" );
 })
 
 TEST(Vmt_APatchIsTheMaterialItIncludesWithItsOwnOverIt, {
 	if ( !available() ) return;
-	uf::Serializer vmt;
+	ext::valve::Vmt vmt;
 	EXPECT_TRUE( ext::valve::parseVmt( vmt, R"vmt(
 "patch" { "include" "materials/models/pigeon/pigeon_sheet.vmt" "insert" { "$color" "[1 0 0]" } "replace" { "$alphatestreference" 0.25 } }
 )vmt" ) );
-	EXPECT_EQ( vmt["$alphatest"].as<int>(0), 1 ); // the pigeon's
-	EXPECT_FALSE( vmt["$basetexture"].as<uf::stl::string>("").empty() );
-	EXPECT_FALSE( vmt["shader"].as<uf::stl::string>("").empty() );
-	EXPECT_TRUE( vmt["$color"].as<uf::stl::string>("") == "[1 0 0]" ); // its own
-	EXPECT_NEAR( vmt["$alphatestreference"].as<float>(0.0f), 0.25f, 1.0e-4f );
+	EXPECT_EQ( vmt.number( "$alphatest" ), 1.0f ); // the pigeon's
+	EXPECT_FALSE( vmt.text( "$basetexture" ).empty() );
+	EXPECT_FALSE( vmt.text( "shader" ).empty() );
+	EXPECT_TRUE( vmt.text( "$color" ) == "[1 0 0]" ); // its own
+	EXPECT_NEAR( vmt.number( "$alphatestreference" ), 0.25f, 1.0e-4f );
 })
 
 TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
@@ -1220,7 +1240,7 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	EXPECT_TRUE( descriptionOf( anim )["imports"][0].as<uf::stl::string>( "" ).ends_with( "animated.json" ) );
 	EXPECT_TRUE( uf::graph::builderOf( import, anim ).description().graphed() );
 	EXPECT_EQ( descriptionOf( anim )["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "valve://models/fan.mdl" ) );
-	EXPECT_EQ( descriptionOf( anim )["graph"]["key"].as<uf::stl::string>( "" ), FMT_FORMAT( "prop_dynamic_{}", anim ) );
+	EXPECT_EQ( descriptionOf( anim )["graph"]["key"].as<uf::stl::string>( "" ), uf::stl::string( "models/fan.mdl#body1skin2#spin" ) ); // by what shapes its model: props alike share it
 	EXPECT_EQ( descriptionOf( anim )["graph"]["animations"]["animation"].as<uf::stl::string>( "" ), uf::stl::string( "spin" ) );
 	EXPECT_EQ( descriptionOf( anim )["graph"]["valve"]["body"].as<int>( 0 ), 1 );
 	EXPECT_EQ( descriptionOf( anim )["graph"]["valve"]["skin"].as<int>( 0 ), 2 );

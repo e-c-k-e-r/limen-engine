@@ -40,8 +40,8 @@ namespace {
 			auto* entity = instance->entityOf( (int32_t) index );
 			if ( !uf::graph::objectOf( entity ) ) continue;
 			auto& drawable = entity->getComponent<pod::Drawable>();
-			graphdetail::removeObject( home.getComponent<uf::graph::Residency>(), drawable.object );
-			drawable.object = 0; drawable.drawn = false;
+			uf::drawable::remove( drawable.object );
+			drawable.object = 0; drawable.drawn = false; drawable.wanted = false;
 			++given;
 		}
 		if ( given ) home.getComponent<uf::graph::Drawn>().stale = true;
@@ -81,6 +81,8 @@ bool uf::graph::release( uf::graph::Instance& instance ) {
 	auto alive = hold.alive.lock();
 	if ( !alive ) return false;
 	hold.released = true;
+	instance.lifetime = std::make_shared<bool>( true ); // reads still to arrive are no one's
+
 	auto& home = *hold.home; // alive while its resources' lock is
 	auto& resources = home.getComponent<uf::graph::Resources>();
 	auto& drawn = home.getComponent<uf::graph::Drawn>();
@@ -98,17 +100,18 @@ bool uf::graph::release( uf::graph::Instance& instance ) {
 		// its named resources, a material's surface with it
 		giveBack( resources.materials, model.materials, [&]( const uf::stl::string& name, pod::Material& ) { surfaces.byMaterial.erase( name ); return pod::Material{}; } );
 		giveBack( resources.textures, model.textures );
-		giveBack( resources.samplers, model.samplers );
 		giveBack( resources.skins, model.skins );
 		giveBack( resources.animations, model.animations );
 		giveBack( resources.meshes, model.meshes, [&]( const uf::stl::string& name, uf::Mesh& mesh ) {
 			auto& meshIds = drawn.meshIds;
 			if ( auto id = meshIds.find( name ); id != meshIds.end() ) { uf::renderer::destroyMesh( id->second ); meshIds.erase( id ); }
 			drawn.bounds.erase( name );
+			drawn.states.erase( name );
 			residency.meshes.erase( name );
 			mesh.destroy(); resources.bvhs.erase( name ); return uf::Mesh{};
 		} );
 		giveBack( resources.meshes, model.colliders, [&]( const uf::stl::string& name, uf::Mesh& mesh ) { mesh.destroy(); resources.bvhs.erase( name ); return uf::Mesh{}; } );
+		giveBack( resources.meshes, instance.hulls, [&]( const uf::stl::string&, uf::Mesh& mesh ) { mesh.destroy(); return uf::Mesh{}; } );
 		giveBack( resources.primitives, model.primitives );
 		// a removed image leaves the empty texture of its kind, so later slots keep their place
 		giveBack( resources.images, model.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
@@ -149,7 +152,6 @@ namespace {
 	template<typename R, typename F> void eachNamed( R& resources, const uf::graph::Model& model, F&& fn ) {
 		fn( resources.materials, model.materials );
 		fn( resources.textures, model.textures );
-		fn( resources.samplers, model.samplers );
 		fn( resources.skins, model.skins );
 		fn( resources.animations, model.animations );
 		fn( resources.meshes, model.meshes );

@@ -14,27 +14,6 @@ namespace impl {
 		return -64.0f * std::floor(x / 64.0f);
 	};
 
-	inline pod::Vector3f hsvToRgb(float h, float s, float v) {
-		if (s <= 0.0f) return {v, v, v};
-
-		h = std::fmod(h, 1.0f) * 6.0f;
-		int i = (int)std::floor(h);
-		float f = h - (float)i;
-
-		float p = v * (1.0f - s);
-		float q = v * (1.0f - s * f);
-		float t = v * (1.0f - s * (1.0f - f));
-
-		switch (i) {
-			case 0: return {v, t, p};
-			case 1: return {q, v, p};
-			case 2: return {p, v, t};
-			case 3: return {p, q, v};
-			case 4: return {t, p, v};
-			default: return {v, p, q};
-		}
-	}
-
 	// light colour as the game computes it: portal_convert_hsb_to_rgb, ss2 branch
 	inline pod::Vector3f hsbToRgb( float hue, float saturation ) {
 		const float h = std::clamp( std::floor( ( hue + 1.0f / 48.0f ) * 24.0f ), 0.0f, 24.0f );

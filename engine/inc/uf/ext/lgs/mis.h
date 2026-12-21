@@ -37,7 +37,6 @@ namespace ext {
 			uf::stl::string ai; // ai behaviour set, empty: not an ai
 			int32_t frob = 0; // FrobInfo world action, 2: its scripts
 			bool trigger = false; // the body is an edge trigger
-			uf::stl::string startingPoint; // the name before it became the player start
 			// flavour and the other end's node name and id; for a TPath, the leg onward: speed m/s, pause s, path limit
 			struct Link { uf::stl::string flavor, node; std::optional<int32_t> object; float speed = 0, pause = 0; bool limit = true; };
 			uf::stl::vector<Link> links, from; // from: incoming links, `node` empty

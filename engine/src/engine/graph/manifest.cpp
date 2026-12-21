@@ -7,7 +7,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 8; // others are refused; 8: properties packed without their defaults
+	constexpr uint16_t VERSION = 9; // others are refused; 9: names without the model's key, an image's wrap, no samplers
 }
 
 const uf::property::Table& uf::graph::Manifest::Range::properties() {
@@ -24,29 +24,8 @@ const uf::property::Table& uf::graph::Manifest::Table::properties() {
 	static const auto table = uf::property::table<Self>( "table", {
 		UF_PROPERTY( names, "names", "names" ),
 		UF_PROPERTY( buffer, "buffer", "their structs' file" ),
-		UF_PROPERTY( count, "count", "how many" ),
-		UF_PROPERTY( length, "length", "bytes" ),
 		UF_PROPERTY( paths, "paths", "where each is written apart; \"\" = not" ),
 		UF_PROPERTY( surfaces, "surfaces", "each one's surface; \"\" = none" ),
-	} );
-	return table;
-}
-const uf::property::Table& uf::graph::Manifest::Sampler::properties() {
-	using Self = uf::graph::Manifest::Sampler;
-	static const auto table = uf::property::table<Self>( "sampler", {
-		UF_PROPERTY( min, "min", "minified filter" ),
-		UF_PROPERTY( mag, "mag", "magnified filter" ),
-		UF_PROPERTY( u, "u", "u address" ),
-		UF_PROPERTY( v, "v", "v address" ),
-		UF_PROPERTY( w, "w", "w address" ),
-	} );
-	return table;
-}
-const uf::property::Table& uf::graph::Manifest::Samplers::properties() {
-	using Self = uf::graph::Manifest::Samplers;
-	static const auto table = uf::property::table<Self>( "samplers", {
-		UF_PROPERTY( names, "names", "names" ),
-		UF_PROPERTY( descriptors, "descriptors", "each one, by place" ),
 	} );
 	return table;
 }
@@ -54,7 +33,6 @@ const uf::property::Table& uf::graph::Manifest::Blob::properties() {
 	using Self = uf::graph::Manifest::Blob;
 	static const auto table = uf::property::table<Self>( "blob", {
 		UF_PROPERTY( buffer, "buffer", "file" ),
-		UF_PROPERTY( length, "length", "bytes" ),
 	} );
 	return table;
 }
@@ -93,7 +71,6 @@ const uf::property::Table& uf::graph::Manifest::LightLayers::properties() {
 		UF_PROPERTY( levels, "levels", "[ light, level ]" ),
 		UF_PROPERTY( presetStyles, "presetStyles", "Source light styles" ),
 		UF_PROPERTY( buffer, "buffer", "pixels' file" ),
-		UF_PROPERTY( length, "length", "bytes" ),
 	} );
 	return table;
 }
@@ -103,7 +80,6 @@ const uf::property::Table& uf::graph::Manifest::Primitive::properties() {
 		UF_PROPERTY( name, "name", "name" ),
 		UF_PROPERTY( count, "count", "how many" ),
 		UF_PROPERTY( offset, "offset", "from, in primitives.bin" ),
-		UF_PROPERTY( length, "length", "bytes" ),
 	} );
 	return table;
 }
@@ -130,6 +106,7 @@ const uf::property::Table& uf::graph::Manifest::Image::properties() {
 		UF_PROPERTY( dtex, "dtex", "the Dreamcast's" ),
 		UF_PROPERTY( cube, "cube", "a cube map" ),
 		UF_PROPERTY( lightmap, "lightmap", "its own lightmap" ),
+		UF_PROPERTY( address, "address", "wrap" ).named( { { "repeat", (int64_t) uf::renderer::TextureAddress::REPEAT }, { "mirrored", (int64_t) uf::renderer::TextureAddress::MIRRORED_REPEAT }, { "clamp", (int64_t) uf::renderer::TextureAddress::CLAMP_TO_EDGE } } ),
 	} );
 	return table;
 }
@@ -301,7 +278,6 @@ const uf::property::Table& uf::graph::Manifest::Player::properties() {
 const uf::property::Table& uf::graph::Manifest::Node::properties() {
 	using Self = uf::graph::Manifest::Node;
 	static const auto table = uf::property::table<Self>( "node", {
-		UF_PROPERTY( index, "index", "its place (read by nothing)" ),
 		UF_PROPERTY( skin, "skin", "skin; -1 = none" ),
 		UF_PROPERTY( mesh, "mesh", "mesh; -1 = none" ),
 		UF_PROPERTY( parent, "parent", "parent; -1 = none" ),
@@ -312,10 +288,8 @@ const uf::property::Table& uf::graph::Manifest::Node::properties() {
 const uf::property::Table& uf::graph::Manifest::properties() {
 	using Self = uf::graph::Manifest;
 	static const auto table = uf::property::table<Self>( "graph manifest", {
-		UF_PROPERTY( key, "key", "its key when saved" ),
 		UF_PROPERTY( materials, "materials", "materials" ),
 		UF_PROPERTY( textures, "textures", "textures" ),
-		UF_PROPERTY( samplers, "samplers", "samplers" ),
 		UF_PROPERTY( ambientProbes, "ambientProbes", "ambient probes" ),
 		UF_PROPERTY( lightLayers, "lightLayers", "lightmaps' light layers" ),
 		UF_PROPERTY( primitives, "primitives", "primitives" ),
@@ -465,11 +439,11 @@ bool uf::graph::readManifest( const uf::stl::string& filename, Manifest& manifes
 	uf::Serializer serializer;
 	if ( !serializer.readFromFile( filename ) ) return false;
 	const ext::json::Value& json = serializer;
-	// refused: written before nodes were descriptions; reading it would lose its import description and unbaked state
+	// refused: written before nodes were descriptions, which would lose its import description and unbaked state; or with its names under its key
 	const auto& nodes = ::at( json, "nodes" );
 	const auto has = []( const ext::json::Value& v, const char* key ) { return ext::json::isObject( v ) && v.contains( key ); };
-	if ( has( json, "metadata" ) || ( ext::json::isArray( nodes ) && nodes.size() > 0 && has( nodes[0], "transform" ) ) ) {
-		UF_MSG_ERROR( "{}: an export of an older form (its nodes not wholly their descriptions): export it again from its source", filename );
+	if ( has( json, "metadata" ) || has( json, "key" ) || ( ext::json::isArray( nodes ) && nodes.size() > 0 && has( nodes[0], "transform" ) ) ) {
+		UF_MSG_ERROR( "{}: an export of an older form (its nodes not wholly their descriptions, or its names under its key): export it again from its source", filename );
 		if ( refused ) *refused = true;
 		return false;
 	}

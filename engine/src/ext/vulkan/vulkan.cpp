@@ -864,8 +864,6 @@ void ext::vulkan::destroy( bool soft ) {
 		VK_UNREGISTER_HANDLE( fence );
 	}
 
-	// uf::graph::destroy();
-
 	ext::vulkan::async::shutdown(); // (the workers do not outlive what they were compiling for)
 	ext::vulkan::scratchBuffer.destroy();
 	ext::vulkan::Pipeline::destroyShared(); // the graphics' aliased copies never destroy them (USE_SHARED_PIPELINES)

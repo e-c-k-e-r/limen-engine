@@ -1,21 +1,18 @@
 {
-	"type": "Object",
 	"name": "Ragdoll",
 	"import": "/model.json",
 	"assets": [
 		"/cesiumman/CesiumMan.glb"
 	],
 	"transform": {
-		"position": [ 0, 3, -6 ],
-		"rotation": { "axis": [ 0, 1, 0 ], "angle": 0 },
-		"scale": [ 1, 1, 1 ]
+		"position": [ 0, 3, -6 ]
 	},
 	"metadata": {
 		"graph": {
 			"key": "CesiumManRagdoll",
-			"exporter": { "enabled": false, "unwrap": false, "optimize": false },
+			"exporter": { "unwrap": false },
 			"baking": { "enabled": false },
-			"renderer": { "cull mode": "front", "filter": "linear", "flip textures": false, "invert": false, "skinned": true },
+			"renderer": { "cull mode": "front", "flip textures": false, "invert": false, "skinned": true },
 			"physics": { "ragdoll": true }
 		}
 	}

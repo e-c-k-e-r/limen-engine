@@ -82,6 +82,12 @@ void uf::drawable::remove( uf::renderer::ObjectId object ) {
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) if ( item.object == object ) { item.entity = NULL; item.object = 0; } // (dropped next tick)
 }
+void uf::drawable::follow( uf::renderer::ObjectId object, bool follows ) {
+	if ( !object ) return;
+	auto& list = uf::drawable::drawables();
+	std::lock_guard<std::mutex> lock( *list.mutex );
+	for ( auto& item : list.items ) if ( item.object == object ) { item.follows = follows; item.ambientValid = false; }
+}
 void uf::drawable::forget( uf::renderer::SceneId scene ) {
 	if ( !scene ) return;
 	auto& list = uf::drawable::drawables();

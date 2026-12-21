@@ -76,9 +76,6 @@ pod::AABB uf::graph::bounds( uf::Object& root, const pod::Matrix4f& into ) {
 	}
 	return out;
 }
-void uf::graph::initialize() {
-	uf::graph::initialize( uf::scene::getCurrentScene() );
-}
 void uf::graph::initialize( uf::Object& scene ) {
 	// its graph components, all created now: other threads look them up later, and a lookup creating one would change components under them
 	scene.getComponent<uf::graph::Resources>();
@@ -98,9 +95,6 @@ void uf::graph::initialize( uf::graph::Drawn& drawn ) {
 	if ( !drawn.scene ) drawn.scene = uf::renderer::createScene();
 }
 
-void uf::graph::destroy() {
-	uf::graph::destroy( uf::graph::currentHolder() );
-}
 uf::Image graphdetail::halvedTimes( const uf::Image& image, int times ) {
 	uf::Image out;
 	static_cast<pod::Image&>( out ) = image;
@@ -222,7 +216,9 @@ void uf::graph::gained() {
 		if ( found == resources.meshes.map.end() ) return;
 		const auto& mesh = found->second;
 		if ( mesh.vertex.attributes.empty() || mesh.vertex.attributes.front().buffer >= mesh.buffers.size() || mesh.buffers[mesh.vertex.attributes.front().buffer].empty() ) { drawable.drawn = false; return; }
-		uf::renderer::drawMesh( drawn.scene, drawable.mesh, drawable.state );
+		const auto state = drawn.states.find( drawable.key );
+		if ( state == drawn.states.end() ) { drawable.drawn = false; return; } // not drawn in this scene
+		uf::renderer::drawMesh( drawn.scene, drawable.mesh, state->second );
 	} );
 }
 // its BVHs, light layers, probes, surfaces, scenery and GI go with their components
@@ -248,7 +244,6 @@ void uf::graph::destroy( uf::Component& holder ) {
 	resources.images.clear();
 	resources.materials.clear();
 	resources.textures.clear();
-	resources.samplers.clear();
 	resources.skins.clear();
 	resources.animations.clear();
 
@@ -269,51 +264,6 @@ uf::stl::string uf::graph::colliderOf( const uf::graph::Model& model, const uf::
 	const auto name = uf::graph::colliderNameOf( meshName );
 	const auto& colliders = model.colliders;
 	return std::find( colliders.begin(), colliders.end(), name ) != colliders.end() ? name : uf::stl::string();
-}
-uf::stl::string uf::graph::surfaceOf( int32_t materialID ) {
-	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
-	if ( materialID < 0 || (size_t) materialID >= resources.materials.keys.size() ) return "default";
-	const auto& surfaces = uf::graph::ofCurrentScene<uf::sound::Surfaces>().byMaterial;
-	auto found = surfaces.find( resources.materials.keys[materialID] );
-	return found == surfaces.end() ? uf::stl::string( "default" ) : found->second;
-}
-uf::graph::Sound uf::graph::soundOf( int32_t materialID, const uf::stl::string& event ) {
-	auto& sounds = uf::graph::ofCurrentScene<uf::sound::Surfaces>().sounds;
-	// the engine's own surface sounds, for surfaces no graph sets: read once
-	static std::mutex mutex;
-	static uf::sound::SurfaceSounds own;
-	static bool read = false;
-	static uf::stl::unordered_map<uf::stl::string, size_t> last;
-	std::lock_guard<std::mutex> lock( mutex );
-	if ( !read ) {
-		read = true;
-		uf::Serializer file;
-		if ( uf::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) uf::property::codecOf<uf::sound::SurfaceSounds>().read( &own, file );
-	}
-	const auto surface = uf::graph::surfaceOf( materialID );
-	const uf::sound::SurfaceSound* sound = NULL;
-	for ( const auto* from : { &sounds, &own } ) {
-		for ( const auto& name : { surface, uf::stl::string( "default" ) } ) {
-			if ( sound ) continue;
-			const auto events = from->find( name );
-			if ( events == from->end() ) continue;
-			const auto candidate = events->second.find( event );
-			if ( candidate != events->second.end() && !candidate->second.waves.empty() ) sound = &candidate->second;
-		}
-	}
-	uf::graph::Sound chosen;
-	if ( !sound ) return chosen;
-	const auto& waves = sound->waves;
-	const size_t count = waves.size();
-	const auto at = surface + "/" + event;
-	size_t index = (size_t) std::rand() % count;
-	if ( count > 1 && last.count( at ) && index == last[at] ) index = ( index + 1 ) % count;
-	last[at] = index;
-	chosen.filename = waves[index];
-	const auto between = []( const pod::Vector2f& range ) { return range.x + ( range.y - range.x ) * ( (float) std::rand() / (float) RAND_MAX ); };
-	chosen.volume = between( sound->volume );
-	chosen.pitch = between( sound->pitch );
-	return chosen;
 }
 pod::Material uf::graph::getMaterial( size_t materialID ) {
 	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();

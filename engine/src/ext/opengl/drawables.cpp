@@ -134,7 +134,6 @@ uf::renderer::DrawableId ext::opengl::addDrawable( uf::renderer::SceneId scene, 
 	graphic.descriptor.cullMode = ::cullOf( state.cull );
 	if ( state.sky ) graphic.descriptor.aux = 1;
 	if ( state.forward ) graphic.descriptor.renderTarget = 1;
-	if ( state.giStatic ) graphic.material.metadata.json["gi"]["static"] = true;
 	::bindTextures( *d );
 	graphic.material.metadata.autoInitializeUniformBuffers = false;
 	graphic.material.attachShader( state.vertex, ext::opengl::enums::Shader::VERTEX );

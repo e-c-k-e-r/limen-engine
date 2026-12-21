@@ -31,7 +31,7 @@ TEST(Asset_TheFrontDoorReadsAFileOnceAsWhatItIs, {
 	const bool had = uf::asset::has( filename );
 	auto* json = uf::asset::load<uf::Serializer>( filename );
 	EXPECT_TRUE( json != NULL );
-	if ( json ) EXPECT_EQ( (*json)["type"].as<uf::stl::string>( "" ), uf::stl::string( "Object" ) );
+	if ( json ) EXPECT_EQ( (*json)["name"].as<uf::stl::string>( "" ), uf::stl::string( "Light" ) );
 	EXPECT_TRUE( uf::asset::load<uf::Serializer>( filename ) == json ); // (the map's, read once)
 	EXPECT_TRUE( uf::asset::load<uf::Image>( filename ) == NULL ); // (not read as what it is not)
 	EXPECT_TRUE( uf::asset::load<uf::Serializer>( uf::io::root + "uf_asset_front_door_missing.json" ) == NULL );
@@ -95,7 +95,7 @@ TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 	auto& resources = uf::graph::storeOf( written ).getComponent<uf::graph::Resources>();
 	uf::graph::ownModel( written ).uri = base + "/model.gltf";
 	auto& exporter = written.exporter;
-	exporter.encoding = "json"; exporter.compression = "none"; exporter.target = "pc";
+	exporter.compression = "none"; exporter.target = "pc";
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
 	uf::graph::ownModel( written ).images = { "checker" };
 	resources.images["checker"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );

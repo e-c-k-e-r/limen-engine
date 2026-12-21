@@ -1,11 +1,26 @@
 #if UF_USE_VALVE
 #include <uf/ext/valve/common.h>
 
-uf::stl::string impl::readString( std::ifstream& file ) {
-	uf::stl::string str;
-	char c;
-	while ( file.get(c) && c != '\0' ) str += c;
-	return str;
+const ext::valve::Vmt* impl::Vmts::of( const uf::stl::string& material ) {
+	auto found = read.find( material );
+	if ( found == read.end() ) {
+		ext::valve::Vmt vmt;
+		const bool loaded = ext::valve::loadVmt( vmt, FMT_FORMAT( "materials/{}.vmt", material ) );
+		found = read.emplace( material, loaded ? std::optional<ext::valve::Vmt>( std::move( vmt ) ) : std::nullopt ).first;
+	}
+	return found->second ? &*found->second : NULL;
+}
+pod::Vector3f impl::triple( const uf::stl::string& text ) {
+	pod::Vector3f out = {};
+	const char* at = text.c_str();
+	for ( size_t i = 0; i < 3 && *at; ++i ) {
+		while ( *at == ' ' || *at == ',' || *at == '\t' ) ++at;
+		char* end = nullptr;
+		out[i] = std::strtof( at, &end );
+		if ( end == at ) break;
+		at = end;
+	}
+	return out;
 }
 
 size_t impl::addMaterial( uf::graph::ImportContext& import, const uf::stl::string& name, int32_t& textureID ) {
@@ -33,18 +48,5 @@ size_t impl::addMaterial( uf::graph::ImportContext& import, const uf::stl::strin
 	material.indexCubemap = -1;
 	
 	return materialID;
-}
-
-ext::json::Value impl::processValue( const uf::stl::string& v ) {
-	if ( v.empty() ) return ext::json::Value(v);
-
-	char* end = nullptr;
-	long intVal = std::strtol( v.c_str(), &end, 10 );
-	if ( end == v.c_str() + v.size() ) return ext::json::Value( intVal );
-
-	float floatVal = std::strtof( v.c_str(), &end );
-	if ( end == v.c_str() + v.size() ) return ext::json::Value( floatVal );
-
-	return ext::json::Value( v );
 }
 #endif

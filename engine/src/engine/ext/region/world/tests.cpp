@@ -9,6 +9,8 @@
 #include <uf/engine/graph/spawn.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/object/behavior.h>
+#include <uf/engine/record/entity.h>
+#include <uf/utils/io/vfs.h>
 
 // `stream` is true, false or "auto", the renderer's choice, and round-trips as written; the rest round-trip too
 TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
@@ -66,13 +68,13 @@ TEST(Region_AScenesWorldIsSetToStreamByItsPropertysName, {
 })
 
 namespace {
-	// two regions of one node each, in a hand-built instance on its own root under the scene: region 0 a crate with a dynamic body, region 1 a plain
-	// node; the streaming behavior's metadata sits on a separate unbound entity, its functions called directly
+	// two regions of one node each, in a hand-built instance on its own root under the scene: region 0 a crate with a dynamic body (and a file child when
+	// given), region 1 a plain node; the streaming behavior's metadata sits on a separate unbound entity, its functions called directly
 	struct Away {
 		uf::graph::ImportContext import;
 		uf::Object* root = NULL;
 		uf::Object self;
-		explicit Away( bool detach ) {
+		explicit Away( bool detach, const uf::stl::string& child = "" ) {
 			auto& scene = uf::scene::getCurrentScene();
 			root = new uf::Object;
 			scene.addChild( *root );
@@ -87,7 +89,8 @@ namespace {
 				auto& model = uf::graph::ownModel( import );
 				model.uri = "zz_regions_away";
 				model.root.children = { 0, 1 };
-				uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "crate" ).set( "physics.type", "box" ).set( "physics.mass", 1.0f );
+				auto& crate = uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "crate" ).set( "physics.type", "box" ).set( "physics.mass", 1.0f );
+				if ( !child.empty() ) crate.child( child );
 				uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "post" );
 			}
 			uf::graph::describe( import );
@@ -105,7 +108,7 @@ namespace {
 				world.regions.map.add( region );
 				world.regions.members.push_back( { node } );
 			}
-			world.host = root->getUid();
+			world.root = root->getUid();
 			world.nodes = 2;
 			world.built = true;
 		}
@@ -118,7 +121,7 @@ namespace {
 		// a node's saved record, empty if none
 		uf::stl::vector<uint8_t> recordOf( int32_t node ) {
 			size_t complex = 0;
-			for ( auto& entry : ext::WorldRegionBehavior::recordsOf( self, complex ) ) if ( entry.node == node ) return entry.bytes;
+			for ( auto& entry : ext::WorldRegionBehavior::recordsOf( self, complex ) ) if ( entry.id == uf::graph::idOf( uf::graph::modelOf( *root ), node ) ) return entry.bytes;
 			return {};
 		}
 		static bool markedForDeletion( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion; }
@@ -227,7 +230,6 @@ TEST(Region_SetToDestroyWhileARegionIsAwayItsDetachedEntitiesAreRecordedAndDestr
 	EXPECT_EQ( (int) ext::WorldRegionBehavior::despawn( bench.self, 0 ), 1 );
 	uf::record::Entry entry;
 	entry.id = uf::graph::idOf( uf::graph::modelOf( *bench.root ), 0 );
-	entry.node = 0;
 	entry.bytes = moved;
 	ext::WorldRegionBehavior::place( bench.self, { entry } );
 	EXPECT_NEAR( again->getComponent<pod::Transform<>>().position.x, 0.0f, 1.0e-6f ); // not while away
@@ -235,4 +237,100 @@ TEST(Region_SetToDestroyWhileARegionIsAwayItsDetachedEntitiesAreRecordedAndDestr
 	EXPECT_EQ( ext::WorldRegionBehavior::spawn( bench.self, 0 ), size_t( 1 ) );
 	EXPECT_TRUE( bench.crate() == again );
 	EXPECT_EQ( bench.metadata().waiting.count( uf::graph::keyOf( uf::graph::modelOf( *bench.root ), 0 ) ), size_t( 1 ) );
+})
+
+// a reload makes its root a new instance with every node's entity: the streaming takes what is away from it again, and an away entity's record goes to
+// the entity it makes; streamed by its own tick, from a viewer far from both regions (a scene with a player of its own has no place for one)
+TEST_WHEN(Region_AReloadedInstancesAwayRegionsAreTakenAgainAndTheirRecordsKept, !uf::scene::getCurrentScene().findByName( "Player" ), {
+	auto& scene = uf::scene::getCurrentScene();
+	auto* viewer = new uf::Object;
+	viewer->setName( "Player" );
+	scene.addChild( *viewer );
+	viewer->getComponent<pod::Transform<>>().position = { 1000, 0, 0 };
+	scene.invalidateGraph();
+	auto* root = new uf::Object;
+	scene.addChild( *root );
+	root->setName( "zz regions reload bench" );
+	root->initialize();
+	// region 10 the crate's, 11 the post's, as an importer lists them
+	uf::graph::ImportContext import;
+	{
+		auto& model = uf::graph::ownModel( import );
+		model.uri = "zz_regions_reload";
+		model.root.children = { 0, 1 };
+		uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "crate" ).set( "physics.type", "box" ).set( "physics.mass", 1.0f );
+		uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "post" );
+		ext::json::Value listed;
+		ext::json::decode( listed, uf::stl::string( R"([ { "id": 10, "bounded": true, "min": [ 0, 0, 0 ], "max": [ 5, 5, 5 ] }, { "id": 11, "bounded": true, "min": [ 10, 0, 0 ], "max": [ 15, 5, 5 ] } ])" ) );
+		uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &import.regions, listed );
+		import.in = { { 0, 10 }, { 1, 11 } };
+	}
+	uf::graph::describe( import );
+	auto& holder = uf::graph::holderOf( import );
+	const auto instantiate = [&]{
+		auto& instance = root->getComponent<uf::graph::Instance>();
+		instance.hold.home = &holder;
+		instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
+		instance.model = import.model;
+		uf::graph::tokenOf( *root );
+		for ( int32_t node = 0; node < 2; ++node ) {
+			uf::graph::process( *root, node, *root );
+			if ( auto* entity = uf::graph::entityOf( *root, node ) ) entity->process( []( uf::Entity* e ) { if ( !e->isValid() ) e->initialize(); } );
+		}
+	};
+	instantiate();
+	auto& world = root->getComponent<ext::WorldRegionBehavior::Metadata>();
+	world.settings.despawn = true;
+	world.settings.cooldown = 0.0f;
+	const auto look = [&]{ world.checkTime = 0.0; ext::WorldRegionBehavior::tick( *root ); };
+	const auto key = uf::graph::keyOf( *import.model, 0 );
+	if ( auto* crate = uf::graph::entityOf( *root, 0 ) ) crate->getComponent<pod::Transform<>>().position = { 3, 0, 0 };
+	look();
+	EXPECT_TRUE( uf::graph::despawned( *root, 0 ) && uf::graph::despawned( *root, 1 ) );
+	const auto moved = world.records.count( key ) ? world.records[key] : uf::stl::vector<uint8_t>{};
+	EXPECT_FALSE( moved.empty() );
+
+	uf::graph::unload( *root ); // reloaded
+	instantiate();
+	EXPECT_FALSE( uf::graph::despawned( *root, 0 ) );
+	look();
+	EXPECT_TRUE( uf::graph::despawned( *root, 0 ) && uf::graph::despawned( *root, 1 ) ); // taken from the new instance
+	EXPECT_TRUE( world.records.count( key ) && world.records[key] == moved );
+	EXPECT_EQ( ext::WorldRegionBehavior::spawn( *root, 0 ), size_t( 1 ) );
+	EXPECT_TRUE( world.waiting.count( key ) && world.waiting[key].bytes == moved );
+
+	ext::WorldRegionBehavior::destroy( *root );
+	root->queueDeletion();
+	viewer->queueDeletion();
+	scene.invalidateGraph();
+})
+
+// a node's file child taken with its node's region is not recorded as removed by the game (its node lets go of its entity first, so the child has no ID
+// as it goes): it comes back with its node
+TEST(Region_ANodesFileChildTakenWithItsRegionIsNotRecordedRemoved, {
+	const uf::stl::string folder = "user://tmp/zz_region_child/";
+	uf::vfs::mkdir( folder );
+	const auto put = [&]( const char* name, const uf::stl::string& text ) { uf::vfs::write( folder + name, text.data(), text.size() ); uf::description::forget( folder + name ); };
+	put( "child.json", "{\n\t\"name\": \"zz region child\"\n}\n" );
+	put( "root.json", "{\n\t\"name\": \"zz regions away bench\"\n}\n" );
+	Away bench( false, folder + "child.json" );
+	// the root placed by a file: its nodes and their children have IDs
+	auto& origin = bench.root->getComponent<uf::description::Origin>();
+	origin.description = uf::description::load( folder + "root.json" );
+	origin.fromFile = true;
+	uf::Object* child = NULL;
+	if ( auto* crate = bench.crate() ) crate->process( [&]( uf::Entity* e ) { if ( e->getName() == "zz region child" ) child = &e->as<uf::Object>(); } );
+	EXPECT_TRUE( child != NULL );
+	if ( !child ) return;
+	const auto id = uf::description::idOf( *child );
+	EXPECT_FALSE( id.empty() );
+	auto& scene = uf::scene::getCurrentScene();
+	EXPECT_EQ( (int) ext::WorldRegionBehavior::despawn( bench.self, 0 ), 1 );
+	EXPECT_EQ( uf::record::goneOf( scene ).count( id ), size_t( 0 ) );
+	EXPECT_EQ( ext::WorldRegionBehavior::spawn( bench.self, 0 ), size_t( 1 ) );
+	child = NULL;
+	if ( auto* crate = bench.crate() ) crate->process( [&]( uf::Entity* e ) { if ( e->getName() == "zz region child" ) child = &e->as<uf::Object>(); } );
+	EXPECT_TRUE( child != NULL ); // made again with its node
+	uf::record::unmark( scene, id );
+	uf::vfs::remove( folder + "child.json" ); uf::vfs::remove( folder + "root.json" );
 })

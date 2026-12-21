@@ -1,5 +1,4 @@
 {
-	"type": "Object",
 	"name": "Player: Model",
 	"ignore": true,
 	"import": "/model.json",
@@ -11,14 +10,9 @@
 		"PlayerModelBehavior"
 	],
 	"transform": {
-		"position": [ 0, -1.0, 0 ],
+		"position": [ 0, -1.0, 0 ]
 	//	"position": [ 12.5715, 3.53811, 7.6238 ],
 	//	"position": [ 1.635, -0.384, -20.409 ], // -0.384
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
-		"scale": [ 1, 1, 1 ]
 	},
 	"metadata": {
 		"track": true,
@@ -31,8 +25,7 @@
 			},
 			"exporter": {
 				"enabled": true,
-				"unwrap": false,
-				"optimize": false
+				"unwrap": false
 			},
 			"baking": {
 				"enabled": false
@@ -42,14 +35,12 @@
 			},
 			"renderer": {
 				"cull mode": "front",
-				"filter": "linear",
 				"flip textures": false,
 				"invert": false,
 				"skinned": true
 			},
 			"animations": {
-				"animation": "wank",
-				"speed": 1.0
+				"animation": "wank"
 			}
 		}
 	}

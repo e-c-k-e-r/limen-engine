@@ -18,12 +18,7 @@ namespace uf {
 			bool everything = true; // else materials, sounds and models are written under `shared` and referenced
 			uf::stl::string shared = "data://"; // holds materials/, sounds/, models/
 			uf::stl::string target = "both"; // both, pc: no Dreamcast images or sounds, dreamcast: its images only
-			uf::stl::string encoding = "auto";
 			uf::stl::string compression = "auto";
-			bool pretty = false;
-			bool quantize = false;
-			uint8_t precision = 0;
-			bool combined = false; // buffers in one file
 			bool strips = true; // draws as strips too, for the PVR
 
 			static const uf::property::Table& properties(); // keyed `exporter.*`

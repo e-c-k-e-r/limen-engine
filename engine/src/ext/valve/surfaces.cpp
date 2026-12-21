@@ -45,6 +45,7 @@ namespace {
 	void readGames( const char* manifest, const uf::stl::vector<uf::stl::string>& keys, const uf::stl::vector<uf::stl::string>& fallback, uf::stl::unordered_map<uf::stl::string, ext::valve::KeyValues>& into ) {
 		uf::stl::string prefix, relative;
 		uf::io::splitUri( "valve://scripts", prefix, relative );
+		uf::vfs::Lock mounted; // the loader thread reads these while others mount
 		for ( auto& mount : uf::vfs::mounts ) {
 			uf::stl::string text;
 			if ( mount.prefix != prefix || !::readOf( mount, manifest, text ) ) continue;

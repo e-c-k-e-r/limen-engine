@@ -14,12 +14,12 @@ namespace binds {
 	int32_t getMaterialOf( const uf::Mesh& mesh, size_t feature ) {
 		return uf::graph::materialOf( uf::graph::ofCurrentScene<uf::graph::Resources>(), mesh, (uint32_t) feature );
 	}
-	// what a material is to walk on and hit, and a sound of it for an event (uf::graph::soundOf: `filename` "" when it has none)
+	// what a material is to walk on and hit, and a sound of it for an event (uf::sound::waveOf: `filename` "" when it has none)
 	uf::stl::string getSurface( int32_t id ) {
-		return uf::graph::surfaceOf( id );
+		return uf::sound::surfaceOf( id );
 	}
-	uf::graph::Sound getSound( int32_t id, const uf::stl::string& event ) {
-		return uf::graph::soundOf( id, event );
+	uf::sound::Wave getSound( int32_t id, const uf::stl::string& event ) {
+		return uf::sound::waveOf( id, event );
 	}
 }
 
@@ -29,7 +29,7 @@ UF_LUA_REGISTER_COMPONENT(pod::Instance)
 UF_LUA_REGISTER_COMPONENT(pod::Primitive)
 UF_LUA_REGISTER_COMPONENT(pod::Material)
 UF_LUA_NATIVE_DEFINE( pod, Material )
-UF_LUA_NATIVE_DEFINE( uf::graph, Sound )
+UF_LUA_NATIVE_DEFINE( uf::sound, Wave )
 
 // bound by the Lua C API (native.h), as Sol had them: no constructors but Sol's default `new`
 namespace {
@@ -68,8 +68,8 @@ namespace {
 				.method<&make<pod::Material>>( "new" )
 				.global( "Material" )
 				.done();
-			Class<uf::graph::Sound>( L, "GraphSound" )
-				.field<&uf::graph::Sound::filename>( "filename" ).field<&uf::graph::Sound::volume>( "volume" ).field<&uf::graph::Sound::pitch>( "pitch" )
+			Class<uf::sound::Wave>( L, "GraphSound" )
+				.field<&uf::sound::Wave::filename>( "filename" ).field<&uf::sound::Wave::volume>( "volume" ).field<&uf::sound::Wave::pitch>( "pitch" )
 				.done();
 			auto graph = ext::lua::state["graph"].get_or_create<sol::table>();
 			set<&binds::getMaterialName>( graph, "getMaterialName" );

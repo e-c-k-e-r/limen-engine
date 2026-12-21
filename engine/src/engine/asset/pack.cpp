@@ -578,13 +578,14 @@ bool uf::pack::replace( const uf::stl::string& file, const Writer& writer ) {
 	if ( !fresh->open( file ) ) { UF_MSG_ERROR( "{} written, but not read back: {}", file, fresh->why ); return false; }
 	// resolve each mount's file before taking the lock: the VFS calls back into the pack mounts
 	const auto written = uf::io::normalize( uf::vfs::resolveBase( file ) );
-	uf::stl::vector<PackMount*> readers;
-	for ( auto& mount : uf::vfs::mounts ) {
-		if ( mount.read != ::pack_read ) continue;
-		const auto reader = ::readerOf( mount );
-		if ( reader && !reader->filename().empty() && uf::io::normalize( uf::vfs::resolveBase( reader->filename() ) ) == written ) readers.emplace_back( &::stateOf( mount ) );
-	}
 	{
+		uf::vfs::Lock mounted; // the mounts walked and their readers swapped while none goes
+		uf::stl::vector<PackMount*> readers;
+		for ( auto& mount : uf::vfs::mounts ) {
+			if ( mount.read != ::pack_read ) continue;
+			const auto reader = ::readerOf( mount );
+			if ( reader && !reader->filename().empty() && uf::io::normalize( uf::vfs::resolveBase( reader->filename() ) ) == written ) readers.emplace_back( &::stateOf( mount ) );
+		}
 		std::lock_guard<std::mutex> lock( ::readersMutex );
 		for ( auto* state : readers ) state->reader = fresh;
 	}

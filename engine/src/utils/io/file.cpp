@@ -101,6 +101,7 @@ namespace {
 				laidOut = true;
 				break;
 			}
+			uf::vfs::Lock mounted;
 			for ( const auto& mount : uf::vfs::mounts ) {
 				if ( laidOut ) break;
 				if ( root != mount.prefix ) continue;

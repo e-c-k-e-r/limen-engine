@@ -17,31 +17,29 @@
 	#define UF_USE_KOS_FILE 1
 #endif
 
+#include <mutex>
 #if UF_USE_KOS_FILE
 	#include <kos/fs.h>
 	#include <kos/limits.h>
-	#include <mutex>
 #else
 	#include <filesystem>
 #endif
 
-#if UF_USE_KOS_FILE
-	namespace {
-		std::recursive_mutex g_kos_vfs_mutex;
-	}
-	
-	void uf::vfs::lock() { g_kos_vfs_mutex.lock(); }
-	void uf::vfs::unlock() { g_kos_vfs_mutex.unlock(); }
+namespace {
+	// the mounts and KOS's file calls: a loader thread mounts and unmounts while others read through them
+	// made on first use and never freed: other files' static initializers mount, and their destructors may read
+	std::recursive_mutex& vfsMutex() { static auto* mutex = new std::recursive_mutex; return *mutex; }
+}
+void uf::vfs::lock() { ::vfsMutex().lock(); }
+void uf::vfs::unlock() { ::vfsMutex().unlock(); }
 
+#if UF_USE_KOS_FILE
 	struct Guard {
 		file_t fd;
 		explicit Guard(file_t f) : fd(f) {}
 		~Guard() { if (fd != FILEHND_INVALID) fs_close(fd); }
 		bool is_valid() const { return fd != FILEHND_INVALID; }
 	};
-#else
-	void uf::vfs::lock() {}
-	void uf::vfs::unlock() {}
 #endif
 
 uf::vfs::Lock::Lock() { uf::vfs::lock(); }
@@ -471,6 +469,7 @@ uf::stl::vector<pod::Mount> uf::vfs::mounts;
 uf::vfs::Mount uf::vfs::mount( const pod::Mount& mount, bool temp ) {
 	size_t hash = {};
 	uf::hash( hash, mount.prefix, mount.path );
+	uf::vfs::Lock lock;
 
 	for ( const auto& m : mounts ) {
 		size_t hash2 = {};
@@ -487,6 +486,7 @@ uf::vfs::Mount uf::vfs::mount( const pod::Mount& mount, bool temp ) {
 }
 
 bool uf::vfs::unmount( size_t hash ) {
+	uf::vfs::Lock lock;
 	auto it = std::remove_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
 		size_t hash2 = {};
 		uf::hash( hash2, m.prefix, m.path );
@@ -513,6 +513,7 @@ bool uf::vfs::unmount( const uf::stl::string& prefix, const uf::stl::string& bas
 	size_t hash = {};
 	uf::hash( hash, prefix, cleanBase );
 
+	uf::vfs::Lock lock;
 	if ( uf::vfs::unmount( hash ) ) return true;
 
 	auto it = std::remove_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
@@ -534,6 +535,7 @@ bool uf::vfs::exists( const uf::stl::string& path ) {
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists( *c, relative );
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.exists( mount, relative ) ) return true;
@@ -549,6 +551,7 @@ uf::stl::vector<uf::stl::string> uf::vfs::list( const uf::stl::string& path, con
 	if ( !relative.empty() && relative.back() != '/' ) relative += '/';
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->list( *c, relative, extension, recursive );
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.list ) continue;
@@ -563,6 +566,7 @@ bool uf::vfs::mkdir( const uf::stl::string& path ) {
 	uf::io::splitUri(path, prefix, relative);
 	if ( ::containerFor( prefix, relative ) ) return false; // (read only)
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( mount.mkdir && mount.mkdir( mount, relative ) ) return true;
@@ -575,6 +579,7 @@ bool uf::vfs::remove( const uf::stl::string& path ) {
 	uf::io::splitUri(path, prefix, relative);
 	if ( ::containerFor( prefix, relative ) ) return false; // (read only)
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( mount.remove && mount.remove( mount, relative ) ) return true;
@@ -587,6 +592,7 @@ size_t uf::vfs::size( const uf::stl::string& path ) {
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists( *c, relative ) ? c->size( *c, relative ) : 0;
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.size && mount.exists( mount, relative ) ) return mount.size( mount, relative );
@@ -599,6 +605,7 @@ size_t uf::vfs::mtime( const uf::stl::string& path ) {
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->mtime( *c, relative );
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.mtime && mount.exists( mount, relative ) ) return mount.mtime( mount, relative );
@@ -611,6 +618,7 @@ bool uf::vfs::read( const uf::stl::string& path, uf::stl::vector<uint8_t>& buffe
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->read( *c, relative, buffer );
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.exists( mount, relative ) && mount.read( mount, relative, buffer ) ) return true;
@@ -623,6 +631,7 @@ size_t uf::vfs::write( const uf::stl::string& path, const void* buffer, size_t s
 	uf::io::splitUri(path, prefix, relative);
 	if ( ::containerFor( prefix, relative ) ) return 0; // (read only)
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( !mount.write ) continue;
@@ -640,6 +649,7 @@ bool uf::vfs::readRange( const uf::stl::string& path, size_t start, size_t len, 
 	uf::stl::string prefix, relative;
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->readRange( *c, relative, start, len, buffer );
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
@@ -664,6 +674,7 @@ bool uf::vfs::readRanges( const uf::stl::string& path, const uf::stl::vector<pod
 	uf::stl::string prefix, relative;
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->readRanges( *c, relative, ranges, buffer );
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
@@ -698,6 +709,7 @@ uf::stl::string uf::vfs::format( const uf::stl::string& path ) {
 	uf::stl::string prefix, relative;
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->format && c->exists( *c, relative ) ? c->format( *c, relative ) : "";
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
@@ -715,6 +727,7 @@ bool uf::vfs::stream( const uf::stl::string& path, size_t chunkSize, std::functi
 		for ( size_t offset = 0; offset < whole.size(); offset += chunkSize ) if ( !callback( whole.data() + offset, std::min( chunkSize, whole.size() - offset ) ) ) break;
 		return true;
 	}
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
@@ -753,6 +766,7 @@ pod::File uf::vfs::open( const uf::stl::string& path ) {
 		};
 	}
 
+	uf::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.open ) {
@@ -777,9 +791,8 @@ pod::File uf::vfs::open( const uf::stl::string& path ) {
 }
 
 namespace {
-	// the mount a path is read from: the first that has it, else (it is not anywhere yet) the first its prefix is
+	// the mount a path is read from: the first that has it, else (it is not anywhere yet) the first its prefix is; under the lock
 	const pod::Mount* mountOf( const uf::stl::string& prefix, const uf::stl::string& relative ) {
-		if ( auto* c = ::containerFor( prefix, relative ) ) return c;
 		const pod::Mount* first = NULL;
 		for ( auto& mount : uf::vfs::mounts ) {
 			if ( prefix.empty() && mount.priority < 0 ) continue;
@@ -794,6 +807,8 @@ namespace {
 uf::stl::string uf::vfs::resolveBase( const uf::stl::string& path ) {
 	uf::stl::string prefix, relative;
 	uf::io::splitUri(path, prefix, relative);
+	if ( auto* c = ::containerFor( prefix, relative ) ) return c->path + relative;
+	uf::vfs::Lock lock;
 	const auto* mount = ::mountOf( prefix, relative );
 	return mount ? mount->path + relative : path;
 }
@@ -802,6 +817,7 @@ int uf::vfs::priorityOf( const uf::stl::string& path ) {
 	uf::stl::string prefix, relative;
 	uf::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists( *c, relative ) ? c->priority : INT_MIN;
+	uf::vfs::Lock lock;
 	for ( auto& mount : uf::vfs::mounts ) {
 		if ( prefix.empty() && mount.priority < 0 ) continue;
 		if ( !::valid_prefix( mount, prefix ) ) continue;
@@ -813,6 +829,8 @@ int uf::vfs::priorityOf( const uf::stl::string& path ) {
 bool uf::vfs::isPhysical( const uf::stl::string& path ) {
 	uf::stl::string prefix, relative;
 	uf::io::splitUri(path, prefix, relative);
+	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists == ::vfs_exists;
+	uf::vfs::Lock lock;
 	const auto* mount = ::mountOf( prefix, relative );
 	return mount && mount->exists == ::vfs_exists;
 }

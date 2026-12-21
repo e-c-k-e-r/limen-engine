@@ -28,17 +28,17 @@
 #include <ranges>
 
 UF_OBJECT_REGISTER_BEGIN(uf::Scene)
-//	UF_OBJECT_REGISTER_BEHAVIOR(uf::EntityBehavior)
 	UF_OBJECT_REGISTER_BEHAVIOR(uf::ObjectBehavior)
 	UF_OBJECT_REGISTER_BEHAVIOR(uf::SceneBehavior)
 UF_OBJECT_REGISTER_END()
 uf::Scene::Scene() UF_BEHAVIOR_ENTITY_CPP_ATTACH(uf::Scene)
 
-#define UF_SCENE_GLOBAL_GRAPH 1
-
-#if UF_SCENE_GLOBAL_GRAPH
 namespace {
-	uf::SceneBehavior::Metadata metadata;
+	// the player by name and each controller's camera as of its frame, invalidated with the graph; there is one scene at a time
+	struct {
+		uf::stl::unordered_map<uf::stl::string, std::pair<uf::Entity*, size_t>> controllers;
+		uf::stl::unordered_map<size_t, pod::CachedCamera> cameras;
+	} cache;
 
 	// the entity list and the behaviours to tick on them, published together as one immutable snapshot
 	struct GraphCache {
@@ -87,29 +87,25 @@ namespace {
 	std::atomic<bool> graphInvalidated{false};
 	std::mutex graphRebuildMutex;
 
-	// called from main, render threads and async behaviors at once, these guard the caches in metadata.cache
+	// called from main, render threads and async behaviors at once, these guard `cache`
 	std::mutex controllerCacheMutex;
 	std::mutex cameraCacheMutex;
 }
-#endif
 
 uf::Entity& uf::Scene::getController() {
 	if ( auto* camera = uf::editor::camera() ) return *camera;
 	return this->getPlayer();
 }
 uf::Entity& uf::Scene::getPlayer() {
-#if !UF_SCENE_GLOBAL_GRAPH
-	auto& metadata = this->getComponent<uf::SceneBehavior::Metadata>();
-#endif
 	std::lock_guard<std::mutex> lock( controllerCacheMutex );
-	auto& cache = metadata.cache.controllers;
-	if ( auto it = cache.find(""); it != cache.end() && uf::Entity::alive( it->second.first, it->second.second ) ) {
+	auto& controllers = ::cache.controllers;
+	if ( auto it = controllers.find(""); it != controllers.end() && uf::Entity::alive( it->second.first, it->second.second ) ) {
 		return *(it->second.first);
 	}
 
 	auto controller = this->findByName("Player");
 	uf::Entity* chosen = controller ? controller : this;
-	cache[""] = { chosen, chosen->getUid() };
+	controllers[""] = { chosen, chosen->getUid() };
 	return *chosen;
 }
 const uf::Entity& uf::Scene::getController() const {
@@ -118,13 +114,10 @@ const uf::Entity& uf::Scene::getController() const {
 }
 
 uf::Camera& uf::Scene::getCamera( uf::Entity& controller ) {
-#if !UF_SCENE_GLOBAL_GRAPH
-	auto& metadata = this->getComponent<uf::SceneBehavior::Metadata>();
-#endif
 	// camera is in the map, rewritten once a frame under this lock
 	std::lock_guard<std::mutex> lock( cameraCacheMutex );
 	auto uid = controller.getUid();
-	auto& cache = metadata.cache.cameras[uid];
+	auto& cache = ::cache.cameras[uid];
 	auto& cachedCamera = cache.camera;
 	auto& lastFrame = cache.lastFrame;
 
@@ -175,9 +168,9 @@ const uf::Camera& uf::Scene::getCamera( const uf::Entity& controller ) const {
 
 void uf::Scene::invalidateGraph() {
 	graphInvalidated.store( true );
-	{ std::lock_guard<std::mutex> lock( controllerCacheMutex ); metadata.cache.controllers.clear(); }
+	{ std::lock_guard<std::mutex> lock( controllerCacheMutex ); ::cache.controllers.clear(); }
 	// not clear(): another thread may hold a cached camera, refresh each entry on next use
-	{ std::lock_guard<std::mutex> lock( cameraCacheMutex ); for ( auto& pair : metadata.cache.cameras ) pair.second.lastFrame = ~(decltype(pair.second.lastFrame)) 0; }
+	{ std::lock_guard<std::mutex> lock( cameraCacheMutex ); for ( auto& pair : ::cache.cameras ) pair.second.lastFrame = ~(decltype(pair.second.lastFrame)) 0; }
 }
 uf::Scene::Graph uf::Scene::getGraph() {
 	auto snapshot = graphCache.snapshot();
@@ -186,7 +179,7 @@ uf::Scene::Graph uf::Scene::getGraph() {
 		std::lock_guard<std::mutex> lock( graphRebuildMutex );
 		snapshot = graphCache.snapshot();
 		if ( graphInvalidated.exchange( false ) || snapshot->entities.empty() ) {
-			{ std::lock_guard<std::mutex> lock( controllerCacheMutex ); metadata.cache.controllers.clear(); }
+			{ std::lock_guard<std::mutex> lock( controllerCacheMutex ); ::cache.controllers.clear(); }
 
 			GraphCache next;
 
@@ -269,8 +262,6 @@ namespace {
 		#endif
 			if ( rebuild ) uf::renderer::states::rebuild = true; // readers of a rebuilt array rebind it
 		}
-		drawn.shouldRebind = rebuild;
-		if ( rebuild ) uf::graph::wakeGraphs();
 	}
 }
 
@@ -394,10 +385,6 @@ void uf::scene::tick() {
 	uf::profile::count( "entities in graph", graph.size() );
 	
 //	uf::physics::tick( scene );
-
-#if !UF_SCENE_GLOBAL_GRAPH
-	auto& metadata = scene.getComponent<uf::SceneBehavior::Metadata>();
-#endif
 
 	auto cache = graphCache.snapshot();
 	// entities that may have a tick: sleepers are parked after their tick until wake()

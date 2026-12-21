@@ -78,7 +78,7 @@ namespace {
 	}
 
 	// plays on the body's entity; `unique` keeps one per key, a scrape loops if its wave loops; null if the file is missing
-	pod::AudioSource* play( uf::Object& object, const uf::graph::Sound& sound, float loudness, const char* key, bool unique ) {
+	pod::AudioSource* play( uf::Object& object, const uf::sound::Wave& sound, float loudness, const char* key, bool unique ) {
 		if ( sound.filename.empty() ) return NULL;
 		uf::stl::string filename = sound.filename;
 		if ( !uf::asset::has( filename ) ) {
@@ -166,7 +166,7 @@ void uf::graph::soundCollisions( pod::World& world ) {
 			if ( impact && now - held.impacted >= settings.impactEvery ) {
 				held.impacted = now;
 				const float loudness = std::min( 1.0f, ( event.approach * event.approach ) / ( settings.impactLoudest * settings.impactLoudest ) );
-				::play( object, uf::graph::soundOf( material, event.approach >= settings.impactHard ? "impacthard" : "impactsoft" ), loudness, NULL, false );
+				::play( object, uf::sound::waveOf( material, event.approach >= settings.impactHard ? "impacthard" : "impactsoft" ), loudness, NULL, false );
 			}
 			if ( scrape ) {
 				const float loudness = std::min( 1.0f, sliding / settings.scrapeLoudest );
@@ -175,7 +175,7 @@ void uf::graph::soundCollisions( pod::World& world ) {
 					auto& source = object.getComponent<uf::AudioEmitter>().get( "scrape" );
 					if ( source.alSource.playing() ) { uf::audio::gain( source, loudness ); continue; }
 				}
-				held.scraping = ::play( object, uf::graph::soundOf( material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
+				held.scraping = ::play( object, uf::sound::waveOf( material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
 			}
 		}
 	}

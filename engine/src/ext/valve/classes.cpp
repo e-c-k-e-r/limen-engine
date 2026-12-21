@@ -39,19 +39,7 @@ namespace {
 	constexpr uint32_t PLAYERS = 1; // trigger `who`
 
 	// three numbers of a key, "p y r"
-	pod::Vector3f triple( const Entity& keys, const char* name ) {
-		pod::Vector3f out = {};
-		const auto text = keys.text( name );
-		const char* at = text.c_str();
-		for ( size_t i = 0; i < 3 && *at; ++i ) {
-			while ( *at == ' ' || *at == ',' || *at == '\t' ) ++at;
-			char* end = nullptr;
-			out[i] = std::strtof( at, &end );
-			if ( end == at ) break;
-			at = end;
-		}
-		return out;
-	}
+	pod::Vector3f triple( const Entity& keys, const char* name ) { return impl::triple( keys.text( name ) ); }
 	// source's AngleVectors forward, cp cy, cp sy, -sp, in engine axes
 	pod::Vector3f forward( float pitch, float yaw ) {
 		pitch *= RAD; yaw *= RAD;
@@ -643,12 +631,14 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 	// a dynamic prop playing its DefaultAnim: its model imported on its own, skinned, with its body and skin
 	if ( classname.starts_with( "prop_dynamic" ) && !keys.text( "DefaultAnim" ).empty() && model.ends_with( ".mdl" ) ) {
 		const auto sequence = keys.text( "DefaultAnim" );
+		const int32_t body = (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ), skin = (int32_t) keys.number( "skin", 0.0 );
 		fromAsset( "ent://animated.json", "valve://" + model );
-		b.set( "graph.key", FMT_FORMAT( "{}_{}", b.description().name, index ) );
+		// keyed by what shapes its model: props alike share one
+		b.set( "graph.key", ext::valve::mdlVariant( model, body, skin ) + "#" + sequence );
 		b.set( "graph.animations.animation", sequence );
 		b.set( "graph.valve.sequences", uf::stl::vector<uf::stl::string>{ sequence } );
-		b.set( "graph.valve.body", (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ) );
-		b.set( "graph.valve.skin", (int32_t) keys.number( "skin", 0.0 ) );
+		b.set( "graph.valve.body", body );
+		b.set( "graph.valve.skin", skin );
 	}
 	// a prop's body: its collision model, else a box, about its centre of mass, with its model's mass
 	// only prop_physics and func_physbox move, unless motion is off or in the sky; holdable if it moves, is light and its flags allow; doors never

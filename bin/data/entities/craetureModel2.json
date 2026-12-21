@@ -1,7 +1,5 @@
 {
-	"type": "Object",
 	"name": "Craeture Model",
-	"ignore": false,
 	"import": "/model.json",
 	"assets": [
 	//	"/player/ben.glb"
@@ -14,10 +12,6 @@
 		"position": [ 0, -2.5, 0 ],
 	//	"position": [ 12.5715, 3.53811, 7.6238 ],
 	//	"position": [ 1.635, -0.384, -20.409 ], // -0.384
-		"rotation": {
-			"axis": [ 0, 1, 0 ],
-			"angle": 0
-		},
 		"scale": [ 0.5, 0.5, 0.5 ],
 		"reference": "parent"
 	},
@@ -36,8 +30,7 @@
 			},
 			"exporter": {
 				"enabled": true,
-				"unwrap": false,
-				"optimize": false
+				"unwrap": false
 			},
 			"baking": {
 				"enabled": false
@@ -50,10 +43,8 @@
 			},
 			"renderer": {
 				"cull mode": "front",
-				"filter": "linear",
 				"flip textures": false,
-				"invert": false,
-				"skinned": false
+				"invert": false
 			},
 			"animations": {
 				"animation": "idle"

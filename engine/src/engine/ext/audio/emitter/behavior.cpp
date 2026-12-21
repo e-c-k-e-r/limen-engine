@@ -85,12 +85,11 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 
 	metadata.loaded();
 
-	this->addHook( "sound:Stop.%UID%", [&](ext::json::Value& json){
+	this->addHook( "sound:Stop.%UID%", [&]( ext::AudioEmitterBehavior::Stop& stop ){
 		this->wake();
-		uf::stl::string filename = json["filename"].as<uf::stl::string>();
 		auto& pools = emitter.get();
-		if ( pools.count(filename) > 0 ) {
-			for ( auto& source : pools[filename] ) uf::audio::stop( source );
+		if ( pools.count( stop.filename ) > 0 ) {
+			for ( auto& source : pools[stop.filename] ) uf::audio::stop( source );
 		}
 	});
 
@@ -409,6 +408,16 @@ const uf::property::Table& ext::AudioEmitterBehavior::Emit::properties() {
 	} );
 	return table;
 }
+const uf::property::Table& ext::AudioEmitterBehavior::Stop::properties() {
+	using Self = ext::AudioEmitterBehavior::Stop;
+	static const auto table = uf::property::table<Self>( "stop", {
+		UF_PROPERTY( filename, "filename", "the file whose playback stops" ),
+	} );
+	return table;
+}
 #if UF_USE_LUA
-static uf::StaticInitialization emitPayload( []{ ext::lua::payload<ext::AudioEmitterBehavior::Emit>( "sound:Emit" ); } );
+static uf::StaticInitialization emitPayload( []{
+	ext::lua::payload<ext::AudioEmitterBehavior::Emit>( "sound:Emit" );
+	ext::lua::payload<ext::AudioEmitterBehavior::Stop>( "sound:Stop" );
+} );
 #endif

@@ -277,7 +277,14 @@ namespace impl {
 namespace {
 	const int dxLevel = 95;
 
-	bool loadVmtAt( uf::Serializer& dict, const uf::stl::string& filename, size_t depth );
+	bool loadVmtAt( ext::valve::Vmt& dict, const uf::stl::string& filename, size_t depth );
+	// the whole of the text a number
+	bool numberIn( const uf::stl::string& text, float& out ) {
+		if ( text.empty() ) return false;
+		char* end = nullptr;
+		out = std::strtof( text.c_str(), &end );
+		return end == text.c_str() + text.size();
+	}
 
 	uf::stl::string lowercase( uf::stl::string string ) {
 		std::transform( string.begin(), string.end(), string.begin(), ::tolower );
@@ -305,7 +312,7 @@ namespace {
 		return dxLevel == level;
 	}
 
-	void flattenVmt( uf::Serializer& dict, const ext::valve::KeyValues& shader, size_t depth ) {
+	void flattenVmt( ext::valve::Vmt& dict, const ext::valve::KeyValues& shader, size_t depth ) {
 		for ( auto& entry : shader.children ) {
 			uf::stl::string key = lowercase( entry.key );
 			if ( entry.block ) {
@@ -317,25 +324,25 @@ namespace {
 			if ( key == "include" ) {
 				if ( depth < 8 ) loadVmtAt( dict, value, depth + 1 );
 			} else {
-				dict[key] = impl::processValue( value );
+				dict.values[key] = value;
 			}
 		}
 	}
 
-	bool parseVmtAt( uf::Serializer& dict, const uf::stl::string& text, size_t depth ) {
+	bool parseVmtAt( ext::valve::Vmt& dict, const uf::stl::string& text, size_t depth ) {
 		ext::valve::KeyValues vmt;
 		ext::valve::parseKeyValues( vmt, text );
 		for ( auto& shader : vmt.children ) {
 			if ( !shader.block ) continue;
 			uf::stl::string name = lowercase( shader.key );
-			if ( name != "patch" ) dict["shader"] = name;
+			if ( name != "patch" ) dict.values["shader"] = name;
 			flattenVmt( dict, shader, depth );
 			return true;
 		}
 		return false;
 	}
 
-	bool loadVmtAt( uf::Serializer& dict, const uf::stl::string& filename, size_t depth ) {
+	bool loadVmtAt( ext::valve::Vmt& dict, const uf::stl::string& filename, size_t depth ) {
 		uf::stl::string content;
 		if ( !uf::io::readAsString( content, filename ) ) return false;
 		parseVmtAt( dict, content, depth );
@@ -344,12 +351,22 @@ namespace {
 }
 
 // a vmt is a shader name and a block of `$` parameters: a dictionary by lowercase name, the shader under `shader`; a patch takes its material's
-bool ext::valve::parseVmt( uf::Serializer& dict, const uf::stl::string& text ) {
+bool ext::valve::parseVmt( ext::valve::Vmt& dict, const uf::stl::string& text ) {
 	return parseVmtAt( dict, text, 0 );
 }
 
-bool ext::valve::loadVmt( uf::Serializer& dict, const uf::stl::string& filename ) {
+bool ext::valve::loadVmt( ext::valve::Vmt& dict, const uf::stl::string& filename ) {
 	return loadVmtAt( dict, filename, 0 );
+}
+uf::stl::string ext::valve::Vmt::text( const uf::stl::string& key, const uf::stl::string& fallback ) const {
+	const auto found = values.find( key );
+	float number = 0;
+	return found == values.end() || ::numberIn( found->second, number ) ? fallback : found->second;
+}
+float ext::valve::Vmt::number( const uf::stl::string& key, float fallback ) const {
+	const auto found = values.find( key );
+	float number = 0;
+	return found != values.end() && ::numberIn( found->second, number ) ? number : fallback;
 }
 
 bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
@@ -537,11 +554,11 @@ static uf::StaticInitialization valveImageLoaders( []{
 		return ext::valve::loadVtf( image, payload.filename );
 	} );
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "vmt" }, []( uf::Image& image, uf::asset::Payload& payload ) {
-		uf::Serializer vmt;
-		if ( !ext::valve::loadVmt( vmt, payload.filename ) || !vmt["$basetexture"].is<uf::stl::string>() ) return false;
+		ext::valve::Vmt vmt;
+		if ( !ext::valve::loadVmt( vmt, payload.filename ) || vmt.text( "$basetexture" ).empty() ) return false;
 		const size_t at = uf::string::lowercase( payload.filename ).rfind( "materials/" );
 		const uf::stl::string root = at == uf::stl::string::npos ? "" : payload.filename.substr( 0, at );
-		return ext::valve::loadVtf( image, FMT_FORMAT( "{}materials/{}.vtf", root, uf::string::lowercase( vmt["$basetexture"].as<uf::stl::string>() ) ) );
+		return ext::valve::loadVtf( image, FMT_FORMAT( "{}materials/{}.vtf", root, vmt.text( "$basetexture" ) ) );
 	} );
 } );
 #endif

@@ -165,4 +165,3 @@ namespace uf {
 }
 
 #include "entity.inl"
-#include "behavior.h"

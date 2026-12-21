@@ -90,6 +90,7 @@ namespace uf {
 		struct UF_API StaticWorld {
 			std::mutex mutex;
 			uf::stl::string name;
+			uf::stl::unordered_map<uint32_t, uf::stl::string> caches; // each instance's mask cache name by its token, read once
 			uf::stl::unordered_map<uf::stl::string, StaticSlice> slices; // by the node, then the slice
 			// cell of the eye the slices were built for, in steps of half the reach
 			pod::Vector3i center = {};

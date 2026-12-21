@@ -1,10 +1,7 @@
 {
-	"type": "Object",
 	"name": "Sound Emitter",
-	"ignore": false,
 	"assets": [],
 	"behaviors": [ "AudioEmitterBehavior" ],
-	"transform": { "reference": true },
 	"system": {
 		"hot reload": { "enabled": true }
 	},
