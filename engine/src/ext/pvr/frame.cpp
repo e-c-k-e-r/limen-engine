@@ -1562,7 +1562,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				}
 				bool lit = false, offsetLit = false;
 				if ( seen && lightable && normals.data && !additive ) {
-					lighting.choose( lights, lightCount, object->model, center, radius, lightmap != NULL, uf::renderer::caps().lights );
+					lighting.choose( lights, lightCount, object->model, center, radius, lightmap != NULL, ext::pvr::LIGHTS );
 					// the light all around it (a lightmap has its own): its place's, else the scene's
 					if ( !lightmap ) {
 						pod::Vector3f world[6];

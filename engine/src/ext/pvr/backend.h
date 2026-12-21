@@ -82,6 +82,7 @@ namespace ext {
 			uf::renderer::DrawState state;
 			uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), read instead of the mesh's; none yet: not drawn
 		};
+		constexpr uint32_t LIGHTS = 4; // a draw's strongest, lit on its vertices: its caps' `lights`, the encoder's own whatever backend is current
 		// engine.ext.pvr, read before initialize
 		namespace settings {
 			extern bool strips; // a draw's triangles sent as strips (meshopt's), else as a list

@@ -2417,13 +2417,13 @@ namespace impl {
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
 			const auto matName = model.materials[materialIndex];
 			if ( matName.ends_with( impl::FULLBRIGHT ) ) continue; // a copy, finished later by fullbrightMaterials
-			const auto* read = vmts.of( matName );
-			const auto& vmt = read ? *read : none;
 			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 			auto& image = resources.images[matName].data;
 			auto& material = resources.materials[matName];
 
-			if ( !image.getPixels().empty() ) continue;
+			if ( !image.getPixels().empty() ) continue; // made already (the sky's cube, a cubemap): it has no vmt to read
+			const auto* read = vmts.of( matName );
+			const auto& vmt = read ? *read : none;
 			// opaque unless the vmt sets a mode: basealpha is often not opacity, $basealphaenvmapmask, $selfillum
 			material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
 			bool liquid = false;

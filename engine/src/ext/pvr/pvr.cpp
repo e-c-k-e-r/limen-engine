@@ -309,7 +309,7 @@ namespace {
 		.screenshot = screenshot,
 		.describe = describe,
 		.caps = {
-			.lights = 4, // (a draw's strongest, on its vertices)
+			.lights = ext::pvr::LIGHTS,
 			.streams = true,
 			.minified = true,
 			.strips = true,

@@ -486,6 +486,20 @@ TEST(Vmt_APatchIsTheMaterialItIncludesWithItsOwnOverIt, {
 	EXPECT_NEAR( vmt.number( "$alphatestreference" ), 0.25f, 1.0e-4f );
 })
 
+// a map's sky cube and its cubemaps are images made before the materials are read: they have no vmt, so none is looked for
+TEST(Vmt_AMaterialWhoseImageIsMadeAlreadyIsNotLookedUp, {
+	uf::graph::ImportContext import;
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	const uf::stl::string name = "skybox/zz_made_already";
+	impl::addMaterial( import, name );
+	const uf::stl::vector<uint8_t> pixels( 4, 255 );
+	resources.images[name].data.loadFromBuffer( pixels, { 1, 1 }, 8, 4 );
+	impl::Vmts vmts;
+	impl::loadMaterialImages( import, resources, vmts );
+	EXPECT_EQ( vmts.read.count( name ), (size_t) 0 );
+	EXPECT_EQ( resources.images[name].data.getPixels().size(), (size_t) 4 );
+})
+
 TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
 	if ( !available() ) return;
 	Model model;
