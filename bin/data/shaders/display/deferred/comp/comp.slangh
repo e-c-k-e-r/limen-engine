@@ -302,6 +302,7 @@ void postProcess() {
 }
 
 void populateSurface() {
+	surface = {}; // (a static is undefined until written)
 	const uint2 renderSize = uint2(imageSizeXY(imageColor));
 	if ( globalInvocationID.x >= renderSize.x || globalInvocationID.y >= renderSize.y /*|| globalInvocationID.z > PushConstant.pass*/ ) return;
 
@@ -356,9 +357,9 @@ void populateSurface() {
 	const uint2 ID = msaa.IDs[msaa.currentID];
 #endif
 
-	if ( ID.x == 0 || ID.y == 0 /*|| depth <= 0.0*/ ) {
-		USE_SKYBOX_ON_DIVERGENCE = true;
-	}
+	// nothing drawn here: no instance, none of its rows read (a scene's are unwritten until its draws are sent)
+	const bool drawn = ID.x != 0 && ID.y != 0;
+	if ( !drawn ) USE_SKYBOX_ON_DIVERGENCE = true;
 /*
 	if ( ID.x == 0 || ID.y == 0 || depth <= 0.0 ) {
 		if ( 0 <= ubo.settings.lighting.indexSkybox && ubo.settings.lighting.indexSkybox < CUBEMAPS ) {
@@ -367,9 +368,9 @@ void populateSurface() {
 		return;
 	}
 */
-	{
-		const uint triangleID = ID.x == 0 ? 0 : ID.x - 1;
-		const uint instanceID = ID.y == 0 ? 0 : ID.y - 1;
+	if ( drawn ) {
+		const uint triangleID = ID.x - 1;
+		const uint instanceID = ID.y - 1;
 		surface.subID = 1;
 
 	#if BARYCENTRIC
@@ -406,7 +407,7 @@ void populateSurface() {
 		previousLocal = mul(inverse(surface.object.model), float4(surface.position.world, 1)).xyz;
 	#endif
 		float4 previousWorld = float4(previousLocal, 1);
-		if ( ID.x == 0 || ID.y == 0 ) previousWorld = float4(surface.position.world, 1);
+		if ( !drawn ) previousWorld = float4(surface.position.world, 1);
 		else previousWorld = mul(surface.object.previous, previousWorld);
 		float4 pNDC = mul(ubo.eyes[surface.pass].previous, previousWorld);
 		float4 cNDC = mul(ubo.eyes[surface.pass].model, float4(surface.position.world, 1));
@@ -468,6 +469,9 @@ void directLighting() {
 		giStaticDebug();
 		return;
 	}
+#endif
+#if !MULTISAMPLING
+	if ( USE_SKYBOX_ON_DIVERGENCE ) return; // nothing drawn: no surface to light, the sky is put there after
 #endif
 
 	// paths already have sky and ambient, a flat ambient on top is light twice
