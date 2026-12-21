@@ -122,17 +122,17 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 	said.set( "graph.renderer.render", false );
 	graph.layers = { std::make_shared<const uf::description::Description>( said.build() ) };
 	uf::graph::load( graph, model );
-	if ( !graph.storage ) return false;
-	auto& storage = *graph.storage;
+	if ( !graph.importing || !graph.importing->store ) return false;
+	auto& resources = graph.importing->store->getComponent<uf::graph::Resources>(); // (the store its import kept of its own)
 
 	uf::stl::vector<Triangle> triangles;
 	const auto& graphModel = *graph.model;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
 		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
-		auto mesh = storage.meshes.map.find( graphModel.meshes[node.mesh] );
-		auto primitives = storage.primitives.map.find( graphModel.primitives[node.mesh] );
-		if ( mesh == storage.meshes.map.end() ) continue;
+		auto mesh = resources.meshes.map.find( graphModel.meshes[node.mesh] );
+		auto primitives = resources.primitives.map.find( graphModel.primitives[node.mesh] );
+		if ( mesh == resources.meshes.map.end() ) continue;
 		const pod::Matrix4f place = uf::graph::placeOf( graph, (int32_t) index );
 
 		const auto views = mesh->second.makeViews( { "position", "uv", "normal" } );
@@ -142,19 +142,19 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 			// its material (graph-local ids: it was not processed) and the image of its albedo
 			Triangle base;
 			const size_t draw = view.indirectIndex >= 0 ? (size_t) view.indirectIndex : v;
-			if ( primitives != storage.primitives.map.end() && draw < primitives->second.size() ) {
+			if ( primitives != resources.primitives.map.end() && draw < primitives->second.size() ) {
 				const int32_t materialID = primitives->second[draw].instance.materialID;
 				if ( 0 <= materialID && materialID < (int32_t) graphModel.materials.size() ) {
-					auto material = storage.materials.map.find( graphModel.materials[materialID] );
-					if ( material != storage.materials.map.end() ) {
+					auto material = resources.materials.map.find( graphModel.materials[materialID] );
+					if ( material != resources.materials.map.end() ) {
 						base.color = material->second.colorBase;
 						base.cutout = material->second.modeAlpha == pod::Material::AlphaMode::MASK || material->second.modeAlpha == pod::Material::AlphaMode::BLEND || material->second.modeAlpha == pod::Material::AlphaMode::ADDITIVE;
 						const int32_t texture = material->second.indexAlbedo;
 						if ( 0 <= texture && texture < (int32_t) graphModel.textures.size() ) {
-							auto found = storage.textures.map.find( graphModel.textures[texture] );
-							if ( found != storage.textures.map.end() && 0 <= found->second.index && found->second.index < (int32_t) graphModel.images.size() ) {
-								auto image = storage.images.map.find( graphModel.images[found->second.index] );
-								if ( image != storage.images.map.end() && !image->second.data.getPixels().empty() ) base.image = &image->second.data;
+							auto found = resources.textures.map.find( graphModel.textures[texture] );
+							if ( found != resources.textures.map.end() && 0 <= found->second.index && found->second.index < (int32_t) graphModel.images.size() ) {
+								auto image = resources.images.map.find( graphModel.images[found->second.index] );
+								if ( image != resources.images.map.end() && !image->second.data.getPixels().empty() ) base.image = &image->second.data;
 							}
 						}
 					}
@@ -177,8 +177,7 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 	}
 	// (from the front, its left and a little above: a Source model's front is +z here)
 	out = uf::graph::pictures::draw( triangles, size, { -1.0f, 0.75f, 1.25f } );
-	delete graph.storage; // (nothing of it is on the GPU: uf::graph::destroy would ask the renderer for a rebuild)
-	graph.storage = NULL;
+	graph.importing = nullptr; // (nothing of it is on the GPU: uf::graph::destroy would ask the renderer for a rebuild)
 	return !triangles.empty();
 }
 

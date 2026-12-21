@@ -90,6 +90,15 @@ namespace uf {
 				uf::stl::string name;
 				uf::stl::vector<int32_t> joints;
 				Matrices inverseBindMatrices;
+				bool posed = false; // (pod::Skin's)
+				static const uf::property::Table& properties();
+			};
+			// a clip its importer plays on one skin (uf::graph::Model::players); `once`: held at its end, else it loops (not `loop`: the JSON form drops a false)
+			struct UF_API Player {
+				uf::stl::string name; // (its animation's, as `animations` has it)
+				int32_t skin = -1;
+				float speed = 1.0f;
+				bool once = false;
 				static const uf::property::Table& properties();
 			};
 			struct UF_API Node {
@@ -111,6 +120,7 @@ namespace uf {
 			uf::stl::vector<Bvh> bvhs;
 			uf::stl::map<uf::stl::string, Animation> animations; // (by name, without the graph's key)
 			uf::stl::vector<Skin> skins;
+			uf::stl::vector<Player> players;
 			uf::stl::vector<Node> nodes;
 			Node root;
 			static const uf::property::Table& properties();

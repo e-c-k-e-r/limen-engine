@@ -24,7 +24,7 @@ namespace pod {
 		struct Overrides {
 			bool sky = false, still = false;
 			struct { bool enabled = false; pod::Vector3f color = {}; float start = 0, end = 0; } fog;
-			uint8_t face = 0xFF; // FrontFace; 0xFF: its graph's
+			uint8_t face = 0xFF; // uf::graph::DrawDefaults::FrontFace; 0xFF: its graph's
 			uint8_t cull = 0xFF; // uf::renderer::Cull; 0xFF: its graph's
 			pod::Vector4f color = { 1, 1, 1, 1 };
 			uf::stl::vector<pod::Vector3f> ambient;
@@ -32,6 +32,10 @@ namespace pod {
 			uf::stl::string fragment;
 		#endif
 			static const uf::property::Table& properties();
+			// its overrides of its graph's draw defaults (`graph.renderer.front face`, `cull mode`, `graph.shaders.fragment`); on an entity that loads a
+			// model of its own (loadsModel) those names are that model's uf::graph::DrawDefaults
+			static const uf::property::Table& ofDefaults();
+			static bool loadsModel( uf::Entity& );
 		} overrides;
 	};
 

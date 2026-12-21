@@ -20,10 +20,12 @@ namespace graphdetail {
 
 	bool releaseNode( pod::Graph& graph, const pod::Node& node, bool say );
 	// a share of each name a model lists (what uf::graph::release gives back), for another graph that takes it; none when one of them is gone from the
-	// storage (false); storage locked
-	bool share( pod::Graph::Storage& storage, const uf::graph::Model& model );
+	// registry (false); registry locked
+	bool share( uf::graph::Resources& resources, const uf::graph::Model& model );
 	// a graph read from its source streams none of it (a saved one's streams as said)
 	void unstreamed( pod::Graph& graph );
+	// its instance's draw and light defaults, on its root entity, as what it is said to be says them (what it does not say: their defaults)
+	void readDefaults( pod::Graph& graph );
 
 	// where a part of a model is in its files, by its name (none: an empty place, not one put in the model)
 	template<typename T>
@@ -34,10 +36,10 @@ namespace graphdetail {
 	}
 
 	// place of an image among its own kind (2D or cube), which is a texture's `index`
-	int32_t placeAmongKind( pod::Graph::Storage& storage, const uf::stl::string& image );
-	size_t imageSlots( pod::Graph::Storage& storage, uf::renderer::TextureKind kind );
+	int32_t placeAmongKind( uf::graph::Resources& resources, const uf::stl::string& image );
+	size_t imageSlots( uf::graph::Resources& resources, uf::renderer::TextureKind kind );
 	// where a new image goes: a given-back place of its kind, else after the last
-	pod::ImageTexture& putImage( pod::Graph::Storage& storage, const uf::stl::string& name, uf::renderer::TextureKind kind );
+	pod::ImageTexture& putImage( uf::graph::Resources& resources, const uf::stl::string& name, uf::renderer::TextureKind kind );
 
 	void widenIndices( uf::Mesh& mesh );
 	uf::Image halvedTimes( const uf::Image& image, int times ); // (a streamed image's detail level)
@@ -52,14 +54,12 @@ namespace graphdetail {
 
 	void meshArrived( pod::Graph& graph, int32_t meshID );
 	// the renderer's mesh of a key, registered on first ask
-	uf::renderer::MeshId meshIdOf( pod::Graph::Storage& storage, const uf::stl::string& key );
-	// a node entity's object (its mesh's draws given at the next tick), put where the entity is each tick; storage locked
+	uf::renderer::MeshId meshIdOf( uf::graph::Drawn& drawn, const uf::graph::Resources& resources, const uf::stl::string& key );
+	// a node entity's object (its mesh's draws given at the next tick), put where the entity is each tick; registry locked
 	uf::renderer::ObjectId addObject( pod::Graph& graph, const pod::Node& node, uf::Object& entity, const pod::Instance::Object& value, bool follows );
-	void removeObject( pod::Graph::Storage& storage, uf::renderer::ObjectId object );
-	// its mesh drawn in the scene, as its graph's settings and its overrides say
+	void removeObject( uf::graph::Residency& residency, uf::renderer::ObjectId object );
+	// its mesh drawn in the scene, as its graph's draw defaults and its overrides say
 	void drawMesh( pod::Graph& graph, uf::Object& entity );
 	// a node entity's mesh drawn as it is now (drawn already: its buffers again), where its graph draws; what of a reload is its object's
 	void drawNode( pod::Graph& graph, const pod::Node& node, uf::Object& entity );
-	// touched keys' draws, materials and textures given to the renderer; storage locked
-	void sendDraws( pod::Graph::Storage& storage );
 }

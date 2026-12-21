@@ -34,7 +34,6 @@
 using namespace graphdetail;
 
 namespace {
-	size_t outstanding = 0; // what every graph's reloads asked to be read and has not arrived (its last steps are the main thread's)
 	// image halved `times`, no fewer than 8 texels on the shorter side
 	int detailFor( const pod::Image& image, int wanted ) {
 		int level = std::max( wanted, 0 );
@@ -43,28 +42,33 @@ namespace {
 	}
 }
 
-size_t uf::graph::reading() { return ::outstanding; }
+// (what every scene's graphs asked, and the start-up tests' before there is a scene: a restart lets all of it arrive)
+size_t uf::graph::reading() {
+	size_t outstanding = 0;
+	for ( auto* scene : uf::scene::scenes ) if ( scene && scene->hasComponent<uf::graph::Residency>() ) outstanding += scene->getComponent<uf::graph::Residency>().outstanding;
+	if ( uf::Entity::null.hasComponent<uf::graph::Residency>() ) outstanding += uf::Entity::null.getComponent<uf::graph::Residency>().outstanding;
+	return outstanding;
+}
 void graphdetail::drawNode( pod::Graph& graph, const pod::Node& node, uf::Object& entity ) {
-	if ( !graph.settings.renderer.render ) return;
-	auto& storage = uf::graph::getStorage( graph );
+	if ( !uf::graph::drawDefaultsOf( graph ).render ) return;
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	// drawn already: its buffers again (bound again, its addresses again)
-	if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, storage.meshes.map[graph.model->meshes[node.mesh]] );
+	if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, uf::graph::ofGraph<uf::graph::Resources>( graph ).meshes.map[graph.model->meshes[node.mesh]] );
 	else graphdetail::drawMesh( graph, entity );
-	uf::graph::touch( storage, graph.model->primitives[node.mesh] );
+	uf::graph::touch( uf::graph::ofGraph<uf::graph::Drawn>( graph ), graph.model->primitives[node.mesh] );
 }
 void uf::graph::reload( pod::Graph& graph, const pod::Node& node ) {
 	auto* drawn = uf::graph::entityOf( graph, (int32_t) ( &node - graph.model->nodes.data() ) );
 	// one not set up yet: its body now, its draws as it is set up (uf::GraphNodeBehavior)
 	const bool early = drawn && !drawn->isValid();
 	if ( !early && !uf::graph::objectOf( drawn ) ) return;
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& entity = *drawn;
 
 	auto meshName = graph.model->meshes[node.mesh];
 	// (a mesh given up since it was asked for has no data)
-	if ( storage.drawn.residency.count( meshName ) > 0 ) return;
-	auto& mesh = storage.meshes.map[meshName];
+	if ( uf::graph::ofGraph<uf::graph::Residency>( graph ).meshes.count( meshName ) > 0 ) return;
+	auto& mesh = resources.meshes.map[meshName];
 
 	if ( !early ) graphdetail::drawNode( graph, node, entity );
 	else if ( entity.hasComponent<uf::graph::Part>() ) entity.getComponent<uf::graph::Part>().meshIn = true;
@@ -72,8 +76,8 @@ void uf::graph::reload( pod::Graph& graph, const pod::Node& node ) {
 	// its body, of its mesh or of its collision model, as its entity says (uf::ObjectBehavior; a shape's is made by the entity)
 	if ( const auto& physics = uf::ObjectBehavior::physicsOf( entity ); physics.ofItsMesh() ) {
 		const auto collider = uf::graph::colliderOf( graph, meshName );
-		auto& bvh = storage.bvhs[collider.empty() ? meshName : collider];
-		const uf::Mesh& shape = collider.empty() ? mesh : storage.meshes.map[collider];
+		auto& bvh = resources.bvhs[collider.empty() ? meshName : collider];
+		const uf::Mesh& shape = collider.empty() ? mesh : resources.meshes.map[collider];
 		auto created = entity.hasComponent<pod::PhysicsBody>();
 		auto& body = entity.getComponent<pod::PhysicsBody>();
 		if ( !created ) uf::physics::create( entity, physics.mass, uf::vector::isValid( physics.center ) ? physics.center : pod::Vector3f{} );
@@ -95,7 +99,8 @@ void uf::graph::reload( pod::Graph& graph, const pod::Node& node ) {
 }
 void uf::graph::reload( pod::Graph& graph ) {
 	auto& scene = uf::scene::getCurrentScene();
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& residency = uf::graph::ofGraph<uf::graph::Residency>( graph );
 
 	uf::stl::unordered_map<uf::stl::string, TextureDescriptor> textureDescriptors;
 	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<int32_t>> textureDeps;
@@ -107,13 +112,13 @@ void uf::graph::reload( pod::Graph& graph ) {
 	if ( outstanding > 0 ) {
 		if ( uf::time::current - graph.streams.outstandingSince < 15.0 ) return;
 		UF_MSG_WARNING( "Graph: what a reload of {} asked to be read has not arrived in 15 s: it is asked for again", graph.name );
-		::outstanding -= std::min( ::outstanding, outstanding );
+		residency.outstanding -= std::min( residency.outstanding, outstanding );
 		outstanding = 0;
 	}
-	auto begin = [&]() { if ( outstanding++ == 0 ) graph.streams.outstandingSince = uf::time::current; ++::outstanding; };
-	auto arrived = [&graph]() {
+	auto begin = [&]() { if ( outstanding++ == 0 ) graph.streams.outstandingSince = uf::time::current; ++residency.outstanding; };
+	auto arrived = [&graph, &residency]() {
 		if ( graph.streams.outstanding > 0 ) --graph.streams.outstanding;
-		if ( ::outstanding > 0 ) --::outstanding;
+		if ( residency.outstanding > 0 ) --residency.outstanding;
 	};
 
 	struct PendingMeshWork {
@@ -149,16 +154,16 @@ void uf::graph::reload( pod::Graph& graph ) {
 	uf::stl::unordered_map<int32_t, PendingMeshWork> pendingMeshes;
 	uf::asset::Read::container_t readQueue;
 
-	auto oldHash = graph.settings.stream.hash;
+	auto oldHash = graph.streams.hash;
 	auto newHash = oldHash;
 
-	const auto slots = uf::graph::textureSlots( storage );
+	const auto slots = uf::graph::textureSlots( resources );
 	int drawLevel = 0;
 	auto registerTexture = [&](int32_t texturePlace, bool isSRGB, bool visible, int32_t nodeIndex, bool cube = false) {
-		const auto imageKey = uf::graph::imageOf( storage, slots, texturePlace, cube );
+		const auto imageKey = uf::graph::imageOf( resources, slots, texturePlace, cube );
 		if ( imageKey.empty() ) return;
-		auto found = storage.images.map.find( imageKey );
-		if ( found == storage.images.map.end() ) return;
+		auto found = resources.images.map.find( imageKey );
+		if ( found == resources.images.map.end() ) return;
 		auto& desc = textureDescriptors[imageKey];
 		desc.srgb = isSRGB;
 		desc.references += visible ? 1 : 0;
@@ -171,9 +176,9 @@ void uf::graph::reload( pod::Graph& graph ) {
 		registerTexture(primitive.instance.lightmapID, false, visible, nodeIndex);
 		registerTexture(primitive.instance.cubemapID, false, visible, nodeIndex, true);
 		const auto place = primitive.instance.materialID;
-		if ( place < 0 || place >= (int32_t) storage.materials.keys.size() ) return;
-		auto material = storage.materials.map.find( storage.materials.keys[place] );
-		if ( material == storage.materials.map.end() ) return;
+		if ( place < 0 || place >= (int32_t) resources.materials.keys.size() ) return;
+		auto material = resources.materials.map.find( resources.materials.keys[place] );
+		if ( material == resources.materials.map.end() ) return;
 		for ( const auto& field : uf::graph::materialTextures() ) registerTexture( material->second.*field.index, field.index == &pod::Material::indexAlbedo, visible, nodeIndex );
 		registerTexture(material->second.indexCubemap, true, visible, nodeIndex, true);
 	};
@@ -189,11 +194,11 @@ void uf::graph::reload( pod::Graph& graph ) {
 		auto& entity = *spawned;
 
 		auto meshName = model.meshes[node.mesh];
-		auto& mesh = storage.meshes.map[meshName];
+		auto& mesh = resources.meshes.map[meshName];
 		const auto& meshStream = streamOf( model.streams.meshes, meshName );
-		auto& primitives = storage.primitives.map[model.primitives[node.mesh]];
+		auto& primitives = resources.primitives.map[model.primitives[node.mesh]];
 
-		const bool streamed = index == graph.settings.stream.world && !meshStream.buffers.empty() && !primitives.empty() && graph.settings.stream.draws.size() == primitives.size();
+		const bool streamed = index == graph.model->world && !meshStream.buffers.empty() && !primitives.empty() && graph.streams.draws.size() == primitives.size();
 
 		bool needsGraphicBinding = !entity.hasComponent<pod::Drawable>() || !entity.getComponent<pod::Drawable>().drawn;
 		auto& work = pendingMeshes[node.mesh];
@@ -202,19 +207,19 @@ void uf::graph::reload( pod::Graph& graph ) {
 			work.queuedLODs.resize( primitives.size(), -1 );
 		}
 
-		// (by the storage's key, not into its map: a key put in through the map is not its, and a release that gives the mesh back does not find the BVH
+		// (by the registry's key, not into its map: a key put in through the map is not its, and a release that gives the mesh back does not find the BVH
 		// to give back with it: the next mesh of that name would collide as that BVH's triangles)
-		auto& bvh = storage.bvhs[meshName];
+		auto& bvh = resources.bvhs[meshName];
 		const auto& bvhStream = streamOf( model.streams.bvhs, meshName );
 		if ( bvh.indices.empty() && bvhStream.buffer.length > 0 ) {
 			work.needsBvhLoad = true;
 		}
 
 		if ( streamed && mesh.indirect.count && mesh.indirect.count <= primitives.size() ) {
-			work.queuedLODs = graph.settings.stream.draws;
+			work.queuedLODs = graph.streams.draws;
 
 			auto drawCommandHash = uf::algo::fnv1a(work.queuedLODs);
-			graph.settings.stream.lastUpdate = uf::time::current;
+			graph.streams.lastUpdate = uf::time::current;
 
 			if ( drawCommandHash != oldHash ) {
 				work.needsSparseUpdate = true;
@@ -233,7 +238,7 @@ void uf::graph::reload( pod::Graph& graph ) {
 			}
 
 			// a given up mesh has no graphic until asked for (see uf/engine/graph/residency.h)
-			auto& meshes = storage.drawn.residency;
+			auto& meshes = residency.meshes;
 			auto given = meshes.find( meshName );
 			if ( !buffersEmpty && given != meshes.end() ) { meshes.erase( given ); given = meshes.end(); }
 			if ( buffersEmpty && given != meshes.end() && given->second == uf::graph::MESH_EVICTED ) {}
@@ -241,26 +246,26 @@ void uf::graph::reload( pod::Graph& graph ) {
 			else if ( needsGraphicBinding ) work.needsFallbackBinding = true;
 		}
 
-		if ( graph.settings.stream.textures ) {
+		if ( graph.streams.textures ) {
 			for ( size_t drawID = 0; drawID < primitives.size(); ++drawID ) {
 				auto& primitive = primitives[drawID];
 				bool visible = primitive.drawCommand.instances > 0 && primitive.drawCommand.indices > 0;
 
-				drawLevel = streamed && graph.settings.stream.detail && drawID < graph.settings.stream.draws.size() ? std::max<int>( graph.settings.stream.draws[drawID], 0 ) : 0;
+				drawLevel = streamed && graph.streams.detail && drawID < graph.streams.draws.size() ? std::max<int>( graph.streams.draws[drawID], 0 ) : 0;
 				registerDraw( primitive, visible, index );
 			}
 		}
 	}
 
-	if ( graph.settings.stream.textures ) for ( size_t place = 0; place < model.nodes.size(); ++place ) {
+	if ( graph.streams.textures ) for ( size_t place = 0; place < model.nodes.size(); ++place ) {
 		const auto& node = model.nodes[place];
 		if ( uf::graph::entityOf( graph, (int32_t) place ) || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-		auto found = storage.primitives.map.find( model.primitives[node.mesh] );
-		if ( found == storage.primitives.map.end() ) continue;
+		auto found = resources.primitives.map.find( model.primitives[node.mesh] );
+		if ( found == resources.primitives.map.end() ) continue;
 		for ( auto& primitive : found->second ) registerDraw( primitive, false, (int32_t) place );
 	}
 
-	graph.settings.stream.hash = newHash;
+	graph.streams.hash = newHash;
 	uf::graph::touch( graph );
 
 	struct LoadTextureContext {
@@ -273,16 +278,16 @@ void uf::graph::reload( pod::Graph& graph ) {
 	};
 
 
-	const int32_t loadBudget = graph.settings.stream.texturesPerReload;
+	const int32_t loadBudget = graph.streams.texturesPerReload;
 	int32_t startedLoads = 0, detailsMade = 0;
 	for ( auto& [ key, descriptor ] : textureDescriptors ) {
-		auto& entry = storage.images[key];
+		auto& entry = resources.images[key];
 		auto& image = entry.data;
 		bool visible = descriptor.references > 0;
 		auto ctx = std::make_shared<LoadTextureContext>();
 		int target = 0;
 	#if !UF_ENV_DREAMCAST
-		if ( graph.settings.stream.detail && !descriptor.cube && descriptor.layers <= 1 && descriptor.level != 255 ) target = std::min<int>( descriptor.level, 2 );
+		if ( graph.streams.detail && !descriptor.cube && descriptor.layers <= 1 && descriptor.level != 255 ) target = std::min<int>( descriptor.level, 2 );
 	#endif
 
 		if ( visible && !entry.texture ) {
@@ -303,18 +308,17 @@ void uf::graph::reload( pod::Graph& graph ) {
 
 			begin();
 			uf::asset::read( readQueue, imgStream.buffer.filename, imgStream.buffer.offset, readLen, [ctx, &graph, arrived](uf::stl::vector<uint8_t>&& buffer) mutable {
-				auto& storage = uf::graph::getStorage( graph );
 				auto key = ctx->key;
 
 				uf::image::open( ctx->image, buffer, ctx->formatHint, false );
 
 				uf::thread::queue( uf::thread::mainThreadName, [ctx, &graph, arrived]() mutable {
 					arrived();
-					auto& storage = uf::graph::getStorage( graph );
+					auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 					auto key = ctx->key;
-					storage.images[key].data = std::move(ctx->image);
+					resources.images[key].data = std::move(ctx->image);
 
-					auto& entry = storage.images[key];
+					auto& entry = resources.images[key];
 					const int level = detailFor( entry.data, ctx->detail );
 					const auto give = [&]( const uf::Image& made ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, made ); else entry.texture = uf::renderer::createTexture( made, ctx->desc ); };
 					uf::Image scratch;
@@ -323,11 +327,11 @@ void uf::graph::reload( pod::Graph& graph ) {
 					// (what draws with it: Vulkan's table is the view's, made of the scene's images each frame; GL's drawables are bound to the scene's images again when they change)
 
 				#if UF_ENV_DREAMCAST
-					storage.images[key].data.clear();
+					resources.images[key].data.clear();
 				#endif
 				});
 			});
-		} else if ( visible && entry.texture && target != entry.detail && !image.getPixels().empty() && detailsMade < graph.settings.stream.detailPerReload ) {
+		} else if ( visible && entry.texture && target != entry.detail && !image.getPixels().empty() && detailsMade < graph.streams.detailPerReload ) {
 			const int level = detailFor( image, target );
 			if ( level == entry.detail ) continue;
 			++detailsMade;
@@ -344,20 +348,20 @@ void uf::graph::reload( pod::Graph& graph ) {
 
 	for ( auto& [ meshID, work ] : pendingMeshes ) {
 		auto& key = model.meshes[meshID];
-		auto& mesh = storage.meshes.map[key];
+		auto& mesh = resources.meshes.map[key];
 		const auto& meshStream = streamOf( model.streams.meshes, key );
 		const auto& bvhStream = streamOf( model.streams.bvhs, key );
-		auto& primitives = storage.primitives.map[model.primitives[meshID]];
+		auto& primitives = resources.primitives.map[model.primitives[meshID]];
 
 		auto ctx = std::make_shared<LoadMeshContext>();
 
 		// lambda hell, would be nice to instead allow for a void* userdata argument, but for now this isn't every frame so the penalty is negligible
 		auto finalizeStream = [ctx, &graph, arrived]() {
-			auto& storage = uf::graph::getStorage(graph);
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 			const auto meshKey = graph.model->meshes[ctx->meshID]; // (a copy: its model is made its own below, a shared one copied)
-			auto& mesh = storage.meshes.map[meshKey];
-			auto& primitives = storage.primitives.map[graph.model->primitives[ctx->meshID]];
-			auto& bvh = storage.bvhs[meshKey];
+			auto& mesh = resources.meshes.map[meshKey];
+			auto& primitives = resources.primitives.map[graph.model->primitives[ctx->meshID]];
+			auto& bvh = resources.bvhs[meshKey];
 
 			for ( auto& [b, buf] : ctx->completedBuffers ) {
 				std::swap(mesh.buffers[b], buf);
@@ -404,16 +408,16 @@ void uf::graph::reload( pod::Graph& graph ) {
 			if ( uf::renderer::caps().retained ) {
 				// to-do: only rebuild rendermodes that are bound to this graphic?
 				uf::renderer::states::rebuild = true;
-				storage.stale = true;
+				uf::graph::ofGraph<uf::graph::Drawn>( graph ).stale = true;
 			}
 			arrived();
 		};
 
 		auto finalizeFullLoad = [ctx, &graph, arrived]() {
-			auto& storage = uf::graph::getStorage(graph);
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 			auto& meshKey = graph.model->meshes[ctx->meshID];
-			auto& mesh = storage.meshes.map[meshKey];
-			auto& bvh = storage.bvhs[meshKey];
+			auto& mesh = resources.meshes.map[meshKey];
+			auto& bvh = resources.bvhs[meshKey];
 
 			for ( auto& [b, buf] : ctx->completedBuffers ) {
 				std::swap(mesh.buffers[b], buf);
@@ -667,5 +671,5 @@ void uf::graph::reload( pod::Graph& graph ) {
 }
 
 void uf::graph::reload() {
-	uf::scene::getCurrentScene().getComponent<pod::Graph::Storage>().stale = true;
+	uf::graph::ofCurrentScene<uf::graph::Drawn>().stale = true;
 }

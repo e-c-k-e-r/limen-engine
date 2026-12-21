@@ -25,16 +25,16 @@ namespace uf {
 		// asks for an evicted mesh, true when it isn't resident
 		bool UF_API requestMesh( pod::Graph& graph, int32_t meshID );
 		size_t UF_API evictedBytes( pod::Graph& graph );
-		// How many meshes of the storage are evicted or loading
-		size_t UF_API evictedMeshes( pod::Graph::Storage& storage );
-		size_t UF_API loadingMeshes( pod::Graph::Storage& storage );
+		// How many meshes of where the graph is (uf::graph::ofGraph) are evicted or loading
+		size_t UF_API evictedMeshes( pod::Graph& graph );
+		size_t UF_API loadingMeshes( pod::Graph& graph );
 
-		// ids are places in `storage.textures` after `process`, a texture's `index` is the image slot
+		// ids are places in the registry's `textures` after `process`, a texture's `index` is the image slot
 		struct TextureSlots {
 			uf::stl::vector<uf::stl::string> flat, cube;
 		};
-		TextureSlots UF_API textureSlots( pod::Graph::Storage& storage );
-		uf::stl::string UF_API imageOf( pod::Graph::Storage& storage, const TextureSlots& slots, int32_t texture, bool cube );
+		TextureSlots UF_API textureSlots( const uf::graph::Resources& );
+		uf::stl::string UF_API imageOf( const uf::graph::Resources&, const TextureSlots& slots, int32_t texture, bool cube );
 
 		size_t UF_API worldDrawCount( pod::Graph& graph );
 		bool UF_API worldDrawBoxes( pod::Graph& graph, uf::stl::vector<pod::Vector3f>& lo, uf::stl::vector<pod::Vector3f>& hi, uf::stl::vector<uint32_t>* chunks = NULL ); // (and each draw's chunk, its auxID: what an importer cut the world into)

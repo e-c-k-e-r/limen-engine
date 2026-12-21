@@ -53,6 +53,6 @@ TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
 		const auto ahead = uf::quaternion::rotate( uf::graph::localOf( graph, 2 ).orientation, pod::Vector3f{ 0, 0, 1 } );
 		EXPECT_NEAR( ahead.z, -1.0f, 1.0e-4f );
 	}
-	if ( graph.storage ) delete graph.storage;
+	graph.importing = nullptr;
 })
 #endif

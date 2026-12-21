@@ -36,24 +36,27 @@ namespace {
 		meshlet.primitive.instance.materialID = 3;
 		return meshlet;
 	}
+	// a graph's world mesh in a store of its own, and its grid there
 	struct World {
-		pod::Graph::Storage storage;
 		pod::Graph graph;
 		bool was;
 		World( int squares = 0 ) {
-			graph.storage = &storage;
+			uf::graph::storeOf( graph );
 			was = uf::scene::settings.gi.enabled;
 			uf::scene::settings.gi.enabled = true;
 			auto& model = uf::graph::ownModel( graph );
 			model.nodes.resize( 1 );
 			uf::graph::builderOf( graph, 0 ).name( "worldspawn" ); model.nodes[0].mesh = 0;
 			model.meshes.emplace_back( "world" ); model.primitives.emplace_back( "world" );
-			if ( squares > 0 ) storage.meshes["world"].compile( uf::stl::vector<Meshlet>{ gridOf( squares ) }, storage.primitives["world"] );
-			else storage.meshes["world"].compile( uf::stl::vector<Meshlet>{ floorOf( 0, 1 ), floorOf( 40, 2 ) }, storage.primitives["world"] );
+			auto& resources = this->resources();
+			if ( squares > 0 ) resources.meshes["world"].compile( uf::stl::vector<Meshlet>{ gridOf( squares ) }, resources.primitives["world"] );
+			else resources.meshes["world"].compile( uf::stl::vector<Meshlet>{ floorOf( 0, 1 ), floorOf( 40, 2 ) }, resources.primitives["world"] );
 		}
 		~World() { uf::scene::settings.gi.enabled = was; }
-		pod::DrawCommand* draws() { auto& mesh = storage.meshes["world"]; return (pod::DrawCommand*) mesh.buffers[mesh.indirect.attributes.front().buffer].data(); }
-		size_t slices() { return storage.giWorld ? storage.giWorld->slices.size() : 0; }
+		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
+		uf::gi::SceneGrid& grid() { return uf::graph::ofGraph<uf::gi::SceneGrid>( graph ); }
+		pod::DrawCommand* draws() { auto& mesh = resources().meshes["world"]; return (pod::DrawCommand*) mesh.buffers[mesh.indirect.attributes.front().buffer].data(); }
+		size_t slices() { return grid().world ? grid().world->slices.size() : 0; }
 	};
 }
 
@@ -61,12 +64,12 @@ TEST_WHEN(GiStatic_ASliceIsAGridOfItsOwnDraws, uf::renderer::caps().gi, {
 	World world;
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 2 ) );
 	EXPECT_EQ( world.slices(), size_t( 2 ) );
-	for ( auto& [key, slice] : world.storage.giWorld->slices ) {
+	for ( auto& [key, slice] : world.grid().world->slices ) {
 		EXPECT_EQ( slice.triangles, size_t( 2 ) );
 		EXPECT_GT( slice.grid.bricks().size(), size_t( 0 ) );
 		for ( const auto& brick : slice.grid.bricks() ) { EXPECT_TRUE( brick.owner == 1 || brick.owner == 2 ); } // a brick is of the slice it came from
 	}
-	EXPECT_TRUE( world.storage.giStaticDirty );
+	EXPECT_TRUE( world.grid().dirty );
 })
 
 TEST_WHEN(GiStatic_WithAReachOnlyWhatIsNearTheEyeIsInTheGridAndItFollowsTheEye, uf::renderer::caps().gi, {
@@ -78,13 +81,13 @@ TEST_WHEN(GiStatic_WithAReachOnlyWhatIsNearTheEyeIsInTheGridAndItFollowsTheEye, 
 	// eye at the first floor, the floor 40 m away is out of reach
 	EXPECT_EQ( uf::gi::follow( world.graph, { 1, 1, 1 } ), size_t( 2 ) );
 	size_t near = 0, far = 0;
-	for ( auto& [key, slice] : world.storage.giWorld->slices ) ( key.ends_with( ":1" ) ? near : far ) += slice.triangles;
+	for ( auto& [key, slice] : world.grid().world->slices ) ( key.ends_with( ":1" ) ? near : far ) += slice.triangles;
 	EXPECT_EQ( near, size_t( 2 ) );
 	EXPECT_EQ( far, size_t( 0 ) );
 	EXPECT_EQ( uf::gi::follow( world.graph, { 1.5f, 1, 1.5f } ), size_t( 0 ) );
 	EXPECT_GT( uf::gi::follow( world.graph, { 41, 1, 1 } ), size_t( 0 ) );
 	near = far = 0;
-	for ( auto& [key, slice] : world.storage.giWorld->slices ) ( key.ends_with( ":1" ) ? near : far ) += slice.triangles;
+	for ( auto& [key, slice] : world.grid().world->slices ) ( key.ends_with( ":1" ) ? near : far ) += slice.triangles;
 	EXPECT_EQ( near, size_t( 0 ) );
 	EXPECT_EQ( far, size_t( 2 ) );
 	uf::scene::settings.gi.reach = was;
@@ -95,26 +98,26 @@ TEST_WHEN(GiStatic_AGridForTheEyeIsMadeOverTheCallsThatAreGivenABudget, uf::rend
 	const auto was = uf::scene::settings.gi.reach;
 	uf::scene::settings.gi.reach = 100.0f;
 	EXPECT_EQ( uf::gi::follow( world.graph, { 1, 1, 1 }, 1.0e-9 ), size_t( 1 ) );
-	EXPECT_TRUE( world.storage.giWorld->more );
+	EXPECT_TRUE( world.grid().world->more );
 	EXPECT_EQ( world.slices(), size_t( 1 ) );
 	EXPECT_EQ( uf::gi::follow( world.graph, { 1, 1, 1 }, 1.0e-9 ), size_t( 1 ) ); // the same cell: it goes on
 	EXPECT_EQ( world.slices(), size_t( 2 ) );
 	EXPECT_EQ( uf::gi::follow( world.graph, { 1, 1, 1 }, 1.0e-9 ), size_t( 0 ) ); // all of it is made: nothing
-	EXPECT_FALSE( world.storage.giWorld->more );
+	EXPECT_FALSE( world.grid().world->more );
 	uf::scene::settings.gi.reach = was;
 })
 
 TEST_WHEN(GiStatic_ASliceThatTakesMoreThanTheBudgetIsMadeOverTheCallsAndIsWhatItWouldHaveBeen, uf::renderer::caps().gi, {
 	World once( 12 ), over( 12 );
 	uf::gi::meshChanged( once.graph );
-	const auto& whole = once.storage.giWorld->slices.begin()->second;
+	const auto& whole = once.grid().world->slices.begin()->second;
 	EXPECT_EQ( whole.triangles, size_t( 288 ) );
 	const auto was = uf::scene::settings.gi.reach;
 	uf::scene::settings.gi.reach = 100.0f;
 	size_t calls = 0;
-	do { uf::gi::follow( over.graph, { 6, 1, 6 }, 1.0e-9 ); } while ( over.storage.giWorld->more && ++calls < 1000 );
+	do { uf::gi::follow( over.graph, { 6, 1, 6 }, 1.0e-9 ); } while ( over.grid().world->more && ++calls < 1000 );
 	EXPECT_GT( calls, size_t( 1 ) ); // one slice, and more than a call of it
-	const auto& made = over.storage.giWorld->slices.begin()->second;
+	const auto& made = over.grid().world->slices.begin()->second;
 	EXPECT_EQ( made.triangles, whole.triangles );
 	EXPECT_EQ( made.grid.bricks().size(), whole.grid.bricks().size() );
 	EXPECT_EQ( made.grid.known(), whole.grid.known() );
@@ -126,9 +129,9 @@ TEST_WHEN(GiStatic_ASliceThatTakesMoreThanTheBudgetIsMadeOverTheCallsAndIsWhatIt
 TEST_WHEN(GiStatic_WhatHasNotChangedIsNotMadeAgain, uf::renderer::caps().gi, {
 	World world;
 	uf::gi::meshChanged( world.graph );
-	world.storage.giStaticDirty = false;
+	world.grid().dirty = false;
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 0 ) );
-	EXPECT_FALSE( world.storage.giStaticDirty ); // nothing to upload
+	EXPECT_FALSE( world.grid().dirty ); // nothing to upload
 })
 
 TEST_WHEN(GiStatic_ASliceWhoseDrawsAreEvictedIsDroppedAndComesBack, uf::renderer::caps().gi, {
@@ -139,7 +142,7 @@ TEST_WHEN(GiStatic_ASliceWhoseDrawsAreEvictedIsDroppedAndComesBack, uf::renderer
 	world.draws()[0].indices = 0;
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 1 ) );
 	EXPECT_EQ( world.slices(), size_t( 1 ) );
-	for ( auto& [key, slice] : world.storage.giWorld->slices ) { EXPECT_TRUE( key.ends_with( ":2" ) ); }
+	for ( auto& [key, slice] : world.grid().world->slices ) { EXPECT_TRUE( key.ends_with( ":2" ) ); }
 	world.draws()[0] = before;
 	EXPECT_EQ( uf::gi::meshChanged( world.graph ), size_t( 1 ) );
 	EXPECT_EQ( world.slices(), size_t( 2 ) );
@@ -345,8 +348,8 @@ TEST_WHEN(GiStatic_AWorldThatIsMadeFromASeedKeepsItsMasksUnderTheSeed, uf::rende
 	const auto cacheOf = []( const char* name ) { ext::json::Value keys; keys["gi"]["cache"] = name; return uf::description::fromKeys( keys ); };
 	uf::graph::ownModel( seeded.graph ).imported = cacheOf( "seed 1" ); uf::graph::ownModel( other.graph ).imported = cacheOf( "seed 2" );
 	uf::gi::meshChanged( plain.graph ); uf::gi::meshChanged( seeded.graph ); uf::gi::meshChanged( other.graph );
-	EXPECT_EQ( plain.storage.giWorld->name, uf::stl::string( "a.town" ) );
-	EXPECT_TRUE( seeded.storage.giWorld->name != plain.storage.giWorld->name );
-	EXPECT_TRUE( seeded.storage.giWorld->name != other.storage.giWorld->name );
+	EXPECT_EQ( plain.grid().world->name, uf::stl::string( "a.town" ) );
+	EXPECT_TRUE( seeded.grid().world->name != plain.grid().world->name );
+	EXPECT_TRUE( seeded.grid().world->name != other.grid().world->name );
 })
 #endif

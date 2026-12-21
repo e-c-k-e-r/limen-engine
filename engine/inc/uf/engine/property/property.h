@@ -167,7 +167,8 @@ namespace uf {
 			t.destroy = []( void* at ) { ( (C*) at )->~C(); };
 			return t;
 		}
-		// each of its properties' bytes, by its name's hash (a table read with what it has lost or gained since: what it does not know is passed over)
+		// each of its properties' bytes that is not its default, by its name's hash and their length (a table read with what it has lost or gained since:
+		// what it does not know is passed over; what is not said is its default)
 		void UF_API packAll( const Table&, const void* object, uf::stl::writer& );
 		bool UF_API unpackAll( const Table&, void* object, uf::stl::reader& );
 

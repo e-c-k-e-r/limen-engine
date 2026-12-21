@@ -298,8 +298,8 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 		indices[index].insert( indices[index].end(), { at, at + 1, at + 2, at, at + 2, at + 3 } );
 	}
 
-	auto& scene = uf::scene::getCurrentScene();
-	auto* held = ext::vulkan::immediatesOf( uf::graph::getStorage( scene ).scene );
+	const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+	auto* held = ext::vulkan::immediatesOf( graphScene );
 	if ( !held ) return;
 	auto& graphics = *held;
 	for ( size_t index = 0; index < 4; ++index ) {
@@ -332,7 +332,7 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
-				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( uf::graph::getStorage( scene ).scene, uf::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 }, { "SCREEN", (uint32_t) ( screenSize ? 1 : 0 ) } });
 			}
 			graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
@@ -354,8 +354,8 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 
 void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 	if ( uf::scene::scenes.empty() ) return;
-	auto& scene = uf::scene::getCurrentScene();
-	auto* held = ext::vulkan::immediatesOf( uf::graph::getStorage( scene ).scene );
+	const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+	auto* held = ext::vulkan::immediatesOf( graphScene );
 	if ( !held ) return;
 	auto& graphics = *held;
 
@@ -387,7 +387,7 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
-				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( uf::graph::getStorage( scene ).scene, uf::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
 			}
 			graphic.initialize();
@@ -432,7 +432,7 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
-				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( uf::graph::getStorage( scene ).scene, uf::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
 			}
 			graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );

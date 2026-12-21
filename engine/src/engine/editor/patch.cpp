@@ -190,6 +190,7 @@ namespace {
 		const auto blank = [&]( size_t a, size_t b ) { for ( size_t i = a; i < b; ++i ) if ( !std::isspace( (unsigned char) text[i] ) ) return false; return true; };
 		if ( blank( lineStart, begin ) && blank( end, lineEnd ) && lineEnd < text.size() ) { begin = lineStart; end = lineEnd + 1; }
 		else if ( before != uf::stl::string::npos ) { begin = before; before = uf::stl::string::npos; } // (on one line: from the comma)
+		else while ( end < lineEnd && ( text[end] == ' ' || text[end] == '\t' ) ) ++end; // (on one line: the space after its comma too)
 		text.erase( begin, end - begin );
 		if ( before != uf::stl::string::npos ) text.erase( before, 1 );
 	}
@@ -242,6 +243,59 @@ bool uf::editor::patch( uf::stl::string& text, const uf::stl::vector<uf::stl::st
 		at = found->valueStart;
 	}
 	return false;
+}
+
+namespace {
+	// the same value; a number as a float where either is one (a file's 0.3, the float written of it)
+	bool same( const ext::json::Value& a, const ext::json::Value& b ) {
+		if ( a.is_number() && b.is_number() && ( a.is_number_float() || b.is_number_float() ) ) return (float) a.as<double>( 0 ) == (float) b.as<double>( 0 );
+		if ( a.is_object() && b.is_object() ) {
+			if ( a.size() != b.size() ) return false;
+			bool all = true;
+			ext::json::forEach( a, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) { stop = !( all = b.contains( key ) && ::same( member, b[key] ) ); } );
+			return all;
+		}
+		if ( a.is_array() && b.is_array() ) {
+			if ( a.size() != b.size() ) return false;
+			for ( size_t i = 0; i < a.size(); ++i ) if ( !::same( a[i], b[i] ) ) return false;
+			return true;
+		}
+		return (const ext::json::base_value&) a == (const ext::json::base_value&) b;
+	}
+	// the edits from `before` to `after` at `path`: members gone, then each member changed or added in `after`'s order
+	bool changes( uf::stl::string& text, uf::stl::vector<uf::stl::string>& path, const ext::json::Value& before, const ext::json::Value& after ) {
+		if ( ::same( before, after ) ) return true;
+		if ( !before.is_object() || !after.is_object() ) {
+			if ( !path.empty() ) return uf::editor::patch( text, path, uf::editor::dump( after ) );
+			// (the whole document: its value, what is around it kept)
+			Scanner scanner{ text, 0 };
+			scanner.skip();
+			const size_t start = scanner.i;
+			if ( !scanner.value() ) return false;
+			text.replace( start, scanner.i - start, uf::editor::dump( after ) );
+			return true;
+		}
+		bool done = true;
+		ext::json::forEach( before, [&]( const uf::stl::string& key, const ext::json::Value&, bool& stop ) {
+			if ( after.contains( key ) ) return;
+			path.emplace_back( key );
+			stop = !( done = uf::editor::erase( text, path ) );
+			path.pop_back();
+		} );
+		if ( done ) ext::json::forEach( after, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) {
+			path.emplace_back( key );
+			stop = !( done = before.contains( key ) ? ::changes( text, path, before[key], member ) : uf::editor::patch( text, path, uf::editor::dump( member ) ) );
+			path.pop_back();
+		} );
+		return done;
+	}
+}
+bool uf::editor::patchChanges( uf::stl::string& text, const ext::json::Value& before, const ext::json::Value& after ) {
+	uf::stl::string patched = text;
+	uf::stl::vector<uf::stl::string> path;
+	if ( !::changes( patched, path, before, after ) ) return false;
+	text = std::move( patched );
+	return true;
 }
 
 uf::stl::string uf::editor::dump( const ext::json::Value& value ) {

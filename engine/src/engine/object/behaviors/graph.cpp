@@ -21,8 +21,8 @@
 UF_BEHAVIOR_REGISTER_CPP(uf::GraphBehavior)
 UF_BEHAVIOR_TRAITS_CPP(uf::GraphBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)
-void uf::GraphBehavior::initialize( uf::Object& self ) {	
-	// (its graph's settings are its properties: `graph.*`, bound below, a change of one makes again what it is made into)
+void uf::GraphBehavior::initialize( uf::Object& self ) {
+	// (its graph's tables are its properties: `graph.*`, bound below, a change of one makes again what it is made into)
 	this->addHook( "animation:Set.%UID%", [&](ext::json::Value& json){
 		auto name = json["name"].as<uf::stl::string>();
 		auto loop = json["loop"].as<bool>();
@@ -82,9 +82,11 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 			uf::ObjectBehavior::body( self );
 		}
 
-		// its configured animation
-		const auto& configured = graph.settings.animations.configured;
-		if ( uf::graph::skinned( graph ) && !configured.animation.empty() ) uf::graph::animate( graph, configured.animation, configured.speed );
+		// what its Animator plays on load
+		if ( const auto* animator = uf::animator::of( graph ); animator && uf::graph::skinned( graph ) && !animator->rigging.animations.animation.empty() ) {
+			const auto said = animator->rigging.animations;
+			uf::graph::animate( graph, said.animation, said.speed );
+		}
 	});
 }
 void uf::GraphBehavior::destroy( uf::Object& self ) {}
@@ -94,16 +96,16 @@ void uf::GraphBehavior::tick( uf::Object& self ) {
 	if ( !this->hasComponent<pod::Graph>() ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
 	auto& graph = this->getComponent<pod::Graph>();
 	if ( !graph.rootEntity || !graph.rootEntity->isValid() ) return; // not ready: looks again next frame
-	if ( !graph.settings.debug.drawArmature ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
+	if ( !uf::graph::drawDefaultsOf( graph ).drawArmature ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
 	auto& transform = this->getComponent<pod::Transform<>>();
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	const auto& model = *graph.model;
 	for ( const auto& node : model.nodes ) {
 		if ( node.skin < 0 || node.mesh < 0 ) continue;
 		auto bones = uf::graph::collectBones( graph, node );
 		auto bounds = uf::graph::obbFromSkin( graph, node );
 		auto& skinName = model.skins[node.skin];
-		auto& skin = storage.skins[skinName];
+		auto& skin = resources.skins[skinName];
 		for ( auto bone : bones ) {
 			bone.start = uf::transform::apply( transform, bone.start );
 			bone.end = uf::transform::apply( transform, bone.end );
@@ -131,19 +133,12 @@ static uf::StaticInitialization GraphBehaviorSleeper( []{ uf::scene::registerSle
 namespace {
 	ext::json::Value* graphOf( ext::json::Value& json ) { return json.is_object() && json.contains( "graph" ) && json["graph"].is_object() ? &json["graph"] : nullptr; }
 	ext::json::Value* memberOf( ext::json::Value* json, const char* key ) { return json && json->contains( key ) ? &(*json)[key] : nullptr; }
-	// what an older file says, as the tables read it: a grid's size as one number (as many cells along each); a spring chain's bone as its node's name
-	void upgradeSettings( ext::json::Value& json ) {
+	// what an older file says, as the table reads it: a grid's size as one number (as many cells along each); a model's animations as a name or a list
+	// of them (its sequences); an `exporter.optimize` of how (an object) is on
+	void upgradeImporter( ext::json::Value& json ) {
 		auto* graph = ::graphOf( json );
 		auto* size = ::memberOf( ::memberOf( graph, "grid" ), "size" );
 		if ( size && size->is_number() ) { const auto d = size->as<uint32_t>( 0 ); *size = ext::json::array(); for ( int i = 0; i < 3; ++i ) size->emplace_back( d ); }
-		if ( auto* chains = ::memberOf( graph, "springChains" ); chains && chains->is_array() ) for ( auto& chain : *chains ) {
-			if ( !chain.is_object() || !chain.contains( "bones" ) || !chain["bones"].is_array() ) continue;
-			for ( auto& bone : chain["bones"] ) if ( bone.is_string() ) { const auto name = bone.get<uf::stl::string>(); bone = ext::json::base_value::object(); bone["node"] = name; }
-		}
-	}
-	// a model's animations as a name or a list of them (its sequences); an `exporter.optimize` of how (an object) is on
-	void upgradeImporter( ext::json::Value& json ) {
-		auto* graph = ::graphOf( json );
 		if ( auto* valve = ::memberOf( graph, "valve" ); valve && valve->is_object() && valve->contains( "animations" ) ) {
 			auto& animations = (*valve)["animations"];
 			if ( animations.is_string() || animations.is_array() ) {
@@ -182,27 +177,34 @@ namespace {
 		auto* compression = ::memberOf( ::memberOf( ::graphOf( json ), "exporter" ), "compression" );
 		if ( compression && compression->is_boolean() ) { const bool on = compression->as<bool>(); *compression = on ? "auto" : "none"; }
 	}
-	// what a change of one makes again: its drawables, its rig, what it plays, its tick
-	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		using Settings = pod::Graph::Settings;
+	// a draw default changed: redraw, replay its Animator's animation (the playing one keeps going, at its speed), wake its tick
+	void drawChanged( uf::Entity& self, const uf::property::Property& property ) {
+		using Changes = uf::graph::DrawDefaults::Changes;
 		if ( !self.hasComponent<pod::Graph>() ) return;
 		auto& graph = self.getComponent<pod::Graph>();
-		auto& settings = graph.settings;
 		const auto changes = property.changes;
-		if ( changes & Settings::BAKE ) settings.baking.active = settings.baking.enabled; // (said now: whatever its lightmaps made it)
-		if ( changes & ( Settings::REDRAW | Settings::BAKE ) ) uf::graph::redraw( graph );
-		const auto& configured = settings.animations.configured;
-		if ( ( changes & ( Settings::SKIN | Settings::ANIMATE ) ) && uf::graph::skinned( graph ) && !configured.animation.empty() ) {
-			uf::graph::animate( graph, configured.animation, configured.speed );
-			if ( auto* animator = uf::animator::of( graph ) ) animator->speed = configured.speed; // the playing one isn't restarted, only its speed changes
+		if ( changes & Changes::REDRAW ) uf::graph::redraw( graph );
+		if ( auto* animator = uf::animator::of( graph ); animator && ( changes & Changes::SKIN ) && uf::graph::skinned( graph ) && !animator->rigging.animations.animation.empty() ) {
+			const auto said = animator->rigging.animations;
+			uf::graph::animate( graph, said.animation, said.speed );
+			animator->speed = said.speed;
 		}
-		if ( changes & ( Settings::WAKE | Settings::ANIMATE ) ) self.wake();
+		if ( changes & Changes::WAKE ) self.wake();
+	}
+	// an instance's table on its graph's root entity, through the graph's entity
+	template<typename T> void* rootsOf( uf::Entity& entity ) {
+		if ( !entity.hasComponent<pod::Graph>() ) return nullptr;
+		auto* root = entity.getComponent<pod::Graph>().rootEntity;
+		return root && root->hasComponent<T>() ? (void*) &root->getComponent<T>() : nullptr;
 	}
 	// (a graph's description, made of its model too: not what a record of its entity keeps)
 	uf::property::Binding unrecorded( uf::property::Binding binding ) { binding.recorded = false; return binding; }
 	static uf::StaticInitialization graphProperties( []{
-		uf::property::bind( ::unrecorded( { &uf::graph::settingsTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().settings : nullptr; }, ::changed, ::upgradeSettings } ) );
 		uf::property::bind( ::unrecorded( { &uf::graph::importerTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().importer : nullptr; }, nullptr, ::upgradeImporter } ) );
 		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().exporter : nullptr; }, nullptr, ::upgradeExporter } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::DrawDefaults::properties(), &::rootsOf<uf::graph::DrawDefaults>, ::drawChanged } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::LightDefaults::properties(), &::rootsOf<uf::graph::LightDefaults> } ) );
+		// (path only: read off its layers as the player is put in the scene)
+		uf::property::bind( { &uf::graph::PlayerSpawn::properties(), []( uf::Entity& ) -> void* { return nullptr; } } );
 	} );
 }

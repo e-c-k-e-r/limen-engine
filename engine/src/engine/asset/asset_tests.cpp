@@ -91,17 +91,16 @@ TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 	// (a saved graph of one image, written for it where the asset system reads models: under data/)
 	const uf::stl::string base = uf::io::root + "zz_tests/asset-image";
 	uf::io::mkdir( base );
-	pod::Graph::Storage storage;
 	pod::Graph written;
-	written.storage = &storage;
+	auto& resources = uf::graph::storeOf( written ).getComponent<uf::graph::Resources>();
 	written.name = base + "/model.gltf";
 	auto& exporter = written.exporter;
 	exporter.encoding = "json"; exporter.compression = "none"; exporter.target = "pc";
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
 	uf::graph::ownModel( written ).images = { "checker" };
-	storage.images["checker"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+	resources.images["checker"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
 	const uf::stl::string graph = uf::graph::save( written, written.name );
-	written.storage = NULL;
+	written.importing = nullptr;
 	const uf::stl::string uri = graph + "#image/checker";
 	const bool had = uf::asset::has( uri );
 	auto* image = uf::asset::load<uf::Image>( uri );

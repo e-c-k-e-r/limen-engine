@@ -77,6 +77,48 @@ TEST(Editor_AnArrayIsAddedToAndTakenFrom, {
 	EXPECT_EQ( flat, uf::stl::string( "{ \"a\": 1, \"assets\": [ \"./x.json\", \"./y.json\" ] }" ) );
 })
 
+// a file's text is made to say what it should by what changed from what it said: a member changed, added or taken out where it is written, an object
+// recursed into, an array written whole; its comments and layout kept, and nothing of it touched where nothing changed (`test Editor`)
+TEST(Editor_ATextIsPatchedByWhatChangedFromWhatItSaid, {
+	const uf::stl::string text = "{\n\t// a light\n\t\"name\": \"Lamp\",\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 6, \"range\": 0.3, \"color\": [ 1, 0.5, 0.25 ] }, // bright\n\t\t\"graph\": { \"renderer\": { \"cull mode\": \"none\" } }\n\t}\n}";
+	// the text after what it says (parsed) is changed so
+	const auto patched = []( const uf::stl::string& text, const std::function<void( ext::json::Value& )>& change ) {
+		ext::json::Value before;
+		ext::json::decode( before, text );
+		auto after = before;
+		change( after );
+		auto out = text;
+		EXPECT_TRUE( uf::editor::patchChanges( out, before, after ) );
+		return out;
+	};
+	const auto without = []( ext::json::Value& object, const char* key ) { ( (ext::json::base_value&) object ).erase( key ); };
+	// unchanged, its numbers the floats they are written as too: byte for byte
+	EXPECT_EQ( patched( text, []( ext::json::Value& json ) {} ), text );
+	EXPECT_EQ( patched( text, []( ext::json::Value& json ) { json["metadata"]["light"]["range"] = 0.3f; json["metadata"]["light"]["power"] = 6.0f; } ), text );
+	// a scalar changed where it is
+	EXPECT_EQ( patched( text, []( ext::json::Value& json ) { json["metadata"]["light"]["power"] = 8; } ),
+		uf::stl::string( "{\n\t// a light\n\t\"name\": \"Lamp\",\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 8, \"range\": 0.3, \"color\": [ 1, 0.5, 0.25 ] }, // bright\n\t\t\"graph\": { \"renderer\": { \"cull mode\": \"none\" } }\n\t}\n}" ) );
+	// nested, by a key with spaces
+	EXPECT_EQ( patched( text, []( ext::json::Value& json ) { json["metadata"]["graph"]["renderer"]["cull mode"] = "front"; } ),
+		uf::stl::string( "{\n\t// a light\n\t\"name\": \"Lamp\",\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 6, \"range\": 0.3, \"color\": [ 1, 0.5, 0.25 ] }, // bright\n\t\t\"graph\": { \"renderer\": { \"cull mode\": \"front\" } }\n\t}\n}" ) );
+	// added after its object's last member, in its layout
+	EXPECT_EQ( patched( text, []( ext::json::Value& json ) { json["metadata"]["graph"]["renderer"]["flip textures"] = true; json["type"] = "Object"; } ),
+		uf::stl::string( "{\n\t// a light\n\t\"name\": \"Lamp\",\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 6, \"range\": 0.3, \"color\": [ 1, 0.5, 0.25 ] }, // bright\n\t\t\"graph\": { \"renderer\": { \"cull mode\": \"none\", \"flip textures\": true } }\n\t},\n\t\"type\": \"Object\"\n}" ) );
+	// taken out with its comma, and its line when it is alone on it
+	EXPECT_EQ( patched( text, [&]( ext::json::Value& json ) { without( json, "name" ); without( json["metadata"]["light"], "range" ); } ),
+		uf::stl::string( "{\n\t// a light\n\t\"metadata\": {\n\t\t\"light\": { \"power\": 6, \"color\": [ 1, 0.5, 0.25 ] }, // bright\n\t\t\"graph\": { \"renderer\": { \"cull mode\": \"none\" } }\n\t}\n}" ) );
+	// an array that differs written whole (what was in it, a comment too, gone with it)
+	const uf::stl::string listed = "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t\"./b.json\"\n\t]\n}";
+	EXPECT_EQ( patched( listed, []( ext::json::Value& json ) { json["assets"][1] = "./c.json"; } ), uf::stl::string( "{\n\t\"assets\": [ \"./a.json\", \"./c.json\" ]\n}" ) );
+	// a text that is not what `before` says is left as it was
+	ext::json::Value before, after;
+	ext::json::decode( before, uf::stl::string( R"({ "name": "Lamp", "gone": 1 })" ) );
+	ext::json::decode( after, uf::stl::string( R"({ "name": "Lamp" })" ) );
+	auto out = text;
+	EXPECT_FALSE( uf::editor::patchChanges( out, before, after ) );
+	EXPECT_EQ( out, text );
+})
+
 #if UF_USE_IMGUI
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/object/object.h>
@@ -119,9 +161,9 @@ namespace {
 			owner->getComponent<uf::ObjectBehavior::Metadata>().system.filename = folder + "owner.json";
 			auto& graph = owner->getComponent<pod::Graph>();
 			graph.name = folder + "bench";
-			auto& storage = uf::graph::getStorage( graph );
-			graph.home = &storage;
-			graph.homeAlive = storage.mutex;
+			auto& holder = uf::graph::holderOf( graph );
+			graph.home = &holder;
+			graph.homeAlive = holder.getComponent<uf::graph::Resources>().mutex;
 			uf::graph::tokenOf( graph ); // (what it gives back is its own)
 			graph.rootEntity = owner;
 			{
@@ -263,9 +305,9 @@ TEST(Editor_ANestedNodesEditIsKeptByItsNodesIDs, {
 	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
 	auto& inner = lamp->getComponent<pod::Graph>();
 	inner.name = bench.folder + "inner";
-	auto& storage = uf::graph::getStorage( inner );
-	inner.home = &storage;
-	inner.homeAlive = storage.mutex;
+	auto& holder = uf::graph::holderOf( inner );
+	inner.home = &holder;
+	inner.homeAlive = holder.getComponent<uf::graph::Resources>().mutex;
 	uf::graph::tokenOf( inner );
 	inner.rootEntity = lamp;
 	{
@@ -893,7 +935,6 @@ TEST(Editor_AMappedObjectIsItsColour, {
 	EXPECT_TRUE( map && map->hasComponent<pod::Graph>() );
 	if ( map && map->hasComponent<pod::Graph>() ) {
 		auto& graph = map->getComponent<pod::Graph>();
-		auto& storage = uf::graph::getStorage( graph );
 		const int32_t index = uf::graph::nodeOf( graph, "2" );
 		EXPECT_GE( index, 0 );
 		// its object as given to the renderer

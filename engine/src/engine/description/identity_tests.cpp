@@ -67,7 +67,7 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 
 	auto& world = scene.getComponent<pod::Graph>();
 	world.name = "test://ids/world/graph.json";
-	world.settings.placedUri = "test://ids/world.bsp";
+	world.placedUri = "test://ids/world.bsp";
 	world.rootEntity = &scene;
 	described( world, { R"({ "io": { "id": 1234 } })" } );
 	auto& door = nodeEntity( scene, world, 0 );
@@ -83,7 +83,7 @@ TEST(Identity_TheFileIsWhatPlacesIt, {
 	}
 	EXPECT_EQ( uf::description::idOf( *seven ), uf::stl::string( "test://ids/scene.json#7" ) );
 	auto& again = seven->getComponent<pod::Graph>();
-	again.settings.placedUri = "test://ids/world.bsp";
+	again.placedUri = "test://ids/world.bsp";
 	again.rootEntity = seven;
 	described( again, { R"({ "io": { "id": 1234 } })" } );
 	auto& inner = nodeEntity( *seven, again, 0 );

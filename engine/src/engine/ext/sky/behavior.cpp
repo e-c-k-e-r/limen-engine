@@ -31,18 +31,18 @@ namespace {
 		// the cube map: each layer is a write of its own
 		if ( uf::renderer::caps().regions && this->hasComponent<pod::Graph>() ) {
 			auto& graph = this->getComponent<pod::Graph>();
-			auto& storage = uf::graph::getStorage( graph );
-			uf::stl::string key; { std::lock_guard<std::mutex> lock( *storage.mutex ); key = storage.scenery.sky; } // (the scene's sky)
-			if ( !key.empty() && storage.images.map.count( key ) && storage.images.map[key].texture ) {
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+			uf::stl::string key; { std::lock_guard<std::mutex> lock( *resources.mutex ); key = uf::graph::ofGraph<uf::graph::Scenery>( graph ).sky; } // (the scene's sky)
+			if ( !key.empty() && resources.images.map.count( key ) && resources.images.map[key].texture ) {
 				uf::stl::vector<uint8_t> pixels;
 				uf::procgen::paintSky( SIZE, sky, pixels );
-				auto& kept = storage.images.map[key].data.getPixels(); // (what an upload again is made from)
+				auto& kept = resources.images.map[key].data.getPixels(); // (what an upload again is made from)
 				if ( kept.size() == pixels.size() ) kept.assign( pixels.begin(), pixels.end() );
 				const size_t layer = (size_t) SIZE * SIZE * 4;
 				uf::Image face;
 				for ( uint32_t i = 0; i < 6; ++i ) {
 					face.loadFromBuffer( pod::Image::container_t( pixels.begin() + layer * i, pixels.begin() + layer * ( i + 1 ) ), { SIZE, SIZE }, 8, 4 );
-					uf::renderer::updateTextureRegion( storage.images.map[key].texture, face, { 0, 0, SIZE, SIZE }, i );
+					uf::renderer::updateTextureRegion( resources.images.map[key].texture, face, { 0, 0, SIZE, SIZE }, i );
 				}
 			} else complete = false;
 		}

@@ -280,9 +280,9 @@ namespace binds {
 	namespace ambient {
 		sol::table at( const pod::Vector3f& position ) {
 			auto result = ext::lua::createTable();
-			auto& storage = uf::graph::getStorage( uf::scene::getCurrentScene() );
+			const auto& probes = uf::graph::ofCurrentScene<pod::AmbientProbes>();
 			pod::Vector3f cube[6];
-			if ( !storage.ambientProbes.sample( position, cube ) ) return result;
+			if ( !probes.sample( position, cube ) ) return result;
 			for ( size_t i = 0; i < 6; ++i ) {
 				auto color = ext::lua::createTable();
 				color[1] = cube[i].x; color[2] = cube[i].y; color[3] = cube[i].z;

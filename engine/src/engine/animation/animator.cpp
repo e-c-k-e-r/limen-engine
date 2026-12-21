@@ -7,6 +7,8 @@
 const uf::property::Table& uf::Animator::Rigging::properties() {
 	using Self = uf::Animator::Rigging;
 	static const auto table = uf::property::table<Self>( "rigging", {
+		UF_PROPERTY( animations.animation, "graph.animations.animation", "animation played" ).effects( ANIMATE ),
+		UF_PROPERTY( animations.speed, "graph.animations.speed", "playback speed" ).effects( ANIMATE ),
 		UF_PROPERTY( ik, "graph.ik", "IK chains: name, joints, pole, sole, limits" ),
 		UF_PROPERTY( springs, "graph.springs", "spring bones: bone, axes, length, gravity, yaw, pitch, along, limits, base, colliders" ),
 		UF_PROPERTY( springChains, "graph.springChains", "spring chains: name, bones, stiffness, drag, gravity, radius, colliders" ),
@@ -34,15 +36,32 @@ const uf::property::Table& uf::Animator::Rigging::properties() {
 }
 
 namespace {
-	// set through the graph's entity (its root's Animator): a change makes the rig again
+	// what an older file says, as the table reads it: a spring chain's bone as its node's name
+	void upgradeRigging( ext::json::Value& json ) {
+		if ( !json.is_object() || !json.contains( "graph" ) || !json["graph"].is_object() || !json["graph"].contains( "springChains" ) ) return;
+		auto& chains = json["graph"]["springChains"];
+		if ( chains.is_array() ) for ( auto& chain : chains ) {
+			if ( !chain.is_object() || !chain.contains( "bones" ) || !chain["bones"].is_array() ) continue;
+			for ( auto& bone : chain["bones"] ) if ( bone.is_string() ) { const auto name = bone.get<uf::stl::string>(); bone = ext::json::base_value::object(); bone["node"] = name; }
+		}
+	}
+	// set through the graph's entity (its root's Animator): a change remakes the rig, or plays what it says (the playing one keeps going, at the new speed)
 	static uf::StaticInitialization riggingProperties( []{
 		uf::property::Binding binding{ &uf::Animator::Rigging::properties(), []( uf::Entity& entity ) -> void* {
 			auto* animator = entity.hasComponent<pod::Graph>() ? uf::animator::of( entity.getComponent<pod::Graph>() ) : nullptr;
 			return animator ? (void*) &animator->rigging : nullptr;
-		}, []( uf::Entity& entity, const uf::property::Property& ) {
-			if ( auto* animator = entity.hasComponent<pod::Graph>() ? uf::animator::of( entity.getComponent<pod::Graph>() ) : nullptr ) animator->rig.stale = true;
+		}, []( uf::Entity& entity, const uf::property::Property& property ) {
+			auto* graph = entity.hasComponent<pod::Graph>() ? &entity.getComponent<pod::Graph>() : nullptr;
+			auto* animator = graph ? uf::animator::of( *graph ) : nullptr;
+			if ( animator && ( property.changes & uf::Animator::Rigging::ANIMATE ) ) {
+				const auto said = animator->rigging.animations;
+				if ( uf::graph::skinned( *graph ) && !said.animation.empty() ) {
+					uf::graph::animate( *graph, said.animation, said.speed );
+					animator->speed = said.speed;
+				}
+			} else if ( animator ) animator->rig.stale = true;
 			entity.wake();
-		} };
+		}, ::upgradeRigging };
 		binding.recorded = false; // (a graph's description, made of its model too)
 		uf::property::bind( binding );
 	} );
@@ -68,7 +87,7 @@ uf::Animator* uf::animator::build( pod::Graph& graph ) {
 	auto& animator = graph.rootEntity->getComponent<uf::Animator>();
 	animator = {};
 	uf::description::load( uf::graph::layersOf( graph ), uf::Animator::Rigging::properties(), &animator.rigging );
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	const auto& model = *graph.model;
 	const int32_t count = (int32_t) model.nodes.size();
 	animator.jointOf.assign( count, -1 );

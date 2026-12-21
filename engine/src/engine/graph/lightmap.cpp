@@ -105,21 +105,24 @@ void uf::lightmap::composite( const pod::LightmapTile& tile, const pod::LightLay
 	}
 }
 
-void uf::graph::setLightLevel( pod::Graph::Storage& storage, int32_t id, float level ) {
-	std::lock_guard<std::mutex> lock(*storage.mutex);
-	::setLevel( storage.lightLayers, id, level );
+void uf::graph::setLightLevel( pod::Graph& graph, int32_t id, float level ) {
+	auto& holder = uf::graph::holderOf( graph );
+	auto& layers = holder.getComponent<pod::LightLayers>();
+	std::lock_guard<std::mutex> lock(*holder.getComponent<uf::graph::Resources>().mutex);
+	::setLevel( layers, id, level );
 }
 void uf::graph::setLightLevel( int32_t id, float level ) {
-	uf::graph::setLightLevel( uf::graph::getStorage( uf::scene::getCurrentScene() ), id, level );
+	auto& layers = uf::graph::ofCurrentScene<pod::LightLayers>();
+	std::lock_guard<std::mutex> lock(*uf::graph::ofCurrentScene<uf::graph::Resources>().mutex);
+	::setLevel( layers, id, level );
 }
 float uf::graph::lightLevel( int32_t id ) {
-	auto& storage = uf::graph::getStorage( uf::scene::getCurrentScene() );
-	std::lock_guard<std::mutex> lock(*storage.mutex);
-	return levelOf( storage.lightLayers, id );
+	const auto& layers = uf::graph::ofCurrentScene<pod::LightLayers>();
+	std::lock_guard<std::mutex> lock(*uf::graph::ofCurrentScene<uf::graph::Resources>().mutex);
+	return levelOf( layers, id );
 }
 
-size_t uf::graph::updateLightmaps( pod::Graph::Storage& storage, bool upload ) {
-	auto& lights = storage.lightLayers;
+size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resources& resources, bool upload ) {
 	if ( lights.atlases.empty() ) return 0;
 	// the styles the engine runs itself
 	if ( lights.presetStyles ) for ( int32_t style = 1; style <= 12; ++style ) ::setLevel( lights, style, uf::lightmap::preset( style, uf::time::simulation::current ) );
@@ -132,8 +135,8 @@ size_t uf::graph::updateLightmaps( pod::Graph::Storage& storage, bool upload ) {
 	size_t made = 0;
 	uf::stl::vector<uint8_t> scratch;
 	for ( auto& [key, tiles] : lights.atlases ) {
-		auto found = storage.images.map.find( key );
-		if ( found == storage.images.map.end() ) continue;
+		auto found = resources.images.map.find( key );
+		if ( found == resources.images.map.end() ) continue;
 		auto& image = found->second.data;
 		const size_t width = image.size.x, height = image.size.y;
 		if ( image.getPixels().size() < width * height * 4 ) continue;

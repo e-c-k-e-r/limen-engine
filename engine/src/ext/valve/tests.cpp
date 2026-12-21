@@ -29,23 +29,19 @@ namespace {
 			graph.rootEntity = &root;
 			uf::animator::build( graph );
 		}
-		~Model() { graph.rootEntity = NULL; if ( graph.storage ) delete graph.storage; }
+		~Model() { graph.rootEntity = NULL; graph.importing = nullptr; }
 		uf::Animator& animator() { return *uf::animator::of( graph ); }
 		// a bone's place as posed (graph space)
 		pod::Vector3f where( const char* name ) {
 			for ( int32_t i = 0; i < (int32_t) graph.model->nodes.size(); ++i ) if ( uf::graph::nameOf( graph, i ) == name ) return uf::matrix::multiply<float>( uf::animator::world( uf::animator::of( graph ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
 			return pod::Vector3f{ NAN, NAN, NAN };
 		}
-		pod::Graph::Storage& storage() { return uf::graph::getStorage( graph ); }
-		// what its importer said of its rig and its ragdoll, as its settings say them
-		ext::json::Value settings() {
-			ext::json::Value said;
-			uf::property::save( pod::Graph::Settings::properties(), &graph.settings, said, true );
-			// (its rig's: its Animator's, by the same names)
+		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
+		// what its importer said of its rig and its ragdoll, as its Animator's table says them
+		ext::json::Value rigging() {
 			ext::json::Value rig;
 			uf::property::save( uf::Animator::Rigging::properties(), &animator().rigging, rig, true );
-			ext::json::forEach( rig["graph"], [&]( const uf::stl::string& key, const ext::json::Value& value ) { said[key] = value; } );
-			return said;
+			return rig["graph"];
 		}
 	};
 }
@@ -56,7 +52,7 @@ TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
 	auto& graph = model.graph;
 	EXPECT_TRUE( graph.model->nodes.size() == 57 ); // 56 bones, and the model
 	EXPECT_TRUE( graph.model->skins.size() == 1 );
-	auto& skin = model.storage().skins[graph.model->skins[0]];
+	auto& skin = model.resources().skins[graph.model->skins[0]];
 	EXPECT_TRUE( skin.joints.size() == 56 );
 	EXPECT_TRUE( skin.inverseBindMatrices.size() == 56 );
 	EXPECT_TRUE( graph.model->nodes[56].skin == 0 && graph.model->nodes[56].mesh == 0 );
@@ -80,8 +76,8 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 	if ( !available() ) return;
 	Model model;
 	auto& graph = model.graph;
-	auto& skin = model.storage().skins[graph.model->skins[0]];
-	auto& mesh = model.storage().meshes[graph.model->meshes[0]];
+	auto& skin = model.resources().skins[graph.model->skins[0]];
+	auto& mesh = model.resources().meshes[graph.model->meshes[0]];
 
 	size_t vertices = 0, distant = 0;
 	for ( const auto& view : mesh.buffer_views ) {
@@ -106,7 +102,7 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
 	if ( !available() ) return;
 	Model model;
-	auto description = model.settings()["ragdoll"];
+	auto description = model.rigging()["ragdoll"];
 	EXPECT_TRUE( description["bodies"].size() == 15 );
 	EXPECT_TRUE( description["constraints"].size() == 14 );
 	EXPECT_TRUE( description["collide"].size() == 13 );
@@ -139,9 +135,9 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 	if ( !available() ) return;
 	Model model;
 	auto& graph = model.graph;
-	auto& skin = model.storage().skins[graph.model->skins[0]];
-	auto& mesh = model.storage().meshes[graph.model->meshes[0]];
-	auto description = model.settings()["ragdoll"];
+	auto& skin = model.resources().skins[graph.model->skins[0]];
+	auto& mesh = model.resources().meshes[graph.model->meshes[0]];
+	auto description = model.rigging()["ragdoll"];
 
 	// the mean of the vertices a bone moves the most, in the space of that bone, for each bone
 	uf::stl::vector<pod::Vector3f> sum( skin.joints.size(), pod::Vector3f{} );
@@ -190,7 +186,7 @@ TEST(Mdl_ASequenceInTheModelItselfIsReadToo, {
 	auto& graph = model.graph;
 	EXPECT_TRUE( graph.model->animations.size() == 1 );
 	if ( graph.model->animations.size() != 1 ) return;
-	auto& animation = model.storage().animations[graph.model->animations[0]];
+	auto& animation = model.resources().animations[graph.model->animations[0]];
 	EXPECT_NEAR( animation.end, 100.0f / 30.0f, 1.0e-3f ); // 101 frames
 	bool found = false;
 	for ( auto& channel : animation.channels ) {
@@ -207,7 +203,7 @@ TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
 	auto& graph = model.graph;
 	EXPECT_TRUE( graph.model->animations.size() == 1 );
 	if ( graph.model->animations.size() != 1 ) return;
-	auto& animation = model.storage().animations[graph.model->animations[0]];
+	auto& animation = model.resources().animations[graph.model->animations[0]];
 	EXPECT_TRUE( animation.name == "idle_subtle" );
 	EXPECT_TRUE( animation.channels.size() == 112 );
 	EXPECT_NEAR( animation.end, 279.0f / 30.0f, 1.0e-3f ); // 280 frames
@@ -231,8 +227,8 @@ TEST(Mdl_AMaterialIsOpaqueUnlessItSaysItIsNot, {
 	auto& graph = model.graph;
 	const char* names[] = { "models/props_vehicles/car005a_01", "effects/fogcards/fogcard_01a", "models/pigeon/pigeon_sheet", "glass/glasswindow007a" };
 	for ( auto name : names ) impl::addMaterial( graph, name );
-	impl::loadMaterialImages( graph, model.storage() );
-	auto& materials = model.storage().materials;
+	impl::loadMaterialImages( graph, model.resources() );
+	auto& materials = model.resources().materials;
 	EXPECT_TRUE( materials["models/props_vehicles/car005a_01"].modeAlpha == pod::Material::AlphaMode::OPAQUE );
 	EXPECT_TRUE( materials["glass/glasswindow007a"].modeAlpha == pod::Material::AlphaMode::BLEND );
 	// `$additive` over `$translucent`, tinted by its `$color` ([.60 .45 .32])
@@ -465,7 +461,7 @@ TEST(Vmt_APatchIsTheMaterialItIncludesWithItsOwnOverIt, {
 TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
 	if ( !available() ) return;
 	Model model;
-	auto chains = model.settings()["ik"];
+	auto chains = model.rigging()["ik"];
 	EXPECT_TRUE( ext::json::isArray( chains ) && chains.size() == 4 );
 	uf::stl::unordered_map<uf::stl::string, ext::json::Value> byName;
 	ext::json::forEach( chains, [&]( ext::json::Value& chain ){ byName[chain["name"].as<uf::stl::string>( "" )] = chain; });
@@ -484,7 +480,7 @@ TEST(Mdl_ALegIsSolvedToATargetWithItsKneeForward, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& graph = model.graph;
-	graph.settings.renderer.skinned = true;
+	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
 	uf::graph::animate( graph, "idle_subtle" );
 	for ( int i = 0; i < 12; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
@@ -511,7 +507,7 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& graph = model.graph;
-	graph.settings.renderer.skinned = true;
+	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 	model.animator().rigging.ground.rate = 1000.0f;
 	model.animator().rig.stale = true;
@@ -546,7 +542,7 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 TEST(Mdl_AWalkingAnimationSaysWhenEachFootIsDown, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "walk_all" );
-	auto rules = model.settings()["rig"]["rules"]["walk_all"];
+	auto rules = model.rigging()["rig"]["rules"]["walk_all"];
 	EXPECT_TRUE( ext::json::isArray( rules ) && rules.size() == 2 );
 	if ( !ext::json::isArray( rules ) || rules.size() != 2 ) return;
 	for ( size_t i = 0; i < 2; ++i ) {
@@ -567,7 +563,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 	auto slide = [&]( bool lock ) {
 		Model model( "walk_all" );
 		auto& graph = model.graph;
-		graph.settings.renderer.skinned = true;
+		graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
 		model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 		model.animator().rigging.ground.lock = lock;
 		model.animator().rig.stale = true;
@@ -582,7 +578,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		auto& transform = entity.getComponent<pod::Transform<>>();
 		uf::graph::animate( graph, "walk_all" );
 		auto* animator = uf::animator::of( graph );
-		auto& animation = model.storage().animations[animator->sequence.front()];
+		auto& animation = model.resources().animations[animator->sequence.front()];
 		auto where = [&]( const char* name ) {
 			return model.where( name );
 			return pod::Vector3f{ NAN, NAN, NAN };
@@ -612,7 +608,7 @@ TEST(Mdl_AJiggleBoneIsASpringBoneWithTheModelsOwnNumbers, {
 	const uf::stl::string sack = "valve://models/props_hive/websackceiling04.mdl";
 	if ( !uf::vfs::exists( sack ) ) return;
 	Model model( NULL, sack );
-	auto springs = model.settings()["springs"];
+	auto springs = model.rigging()["springs"];
 	EXPECT_TRUE( ext::json::isArray( springs ) && springs.size() >= 1 );
 	if ( !ext::json::isArray( springs ) || springs.empty() ) return;
 	auto& spring = springs[0];
@@ -631,7 +627,7 @@ TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 	if ( !available() ) return;
 	Model model( "walk_all" );
 	auto& graph = model.graph;
-	graph.settings.renderer.skinned = true;
+	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
 	uf::graph::animate( graph, "walk_all" );
 	auto where = [&]( const char* name ) {

@@ -19,7 +19,7 @@ TEST(Image_HalvingAnImageTakesTheMeanOfEachTwoByTwo, {
 TEST(Image_AnImageThatOneOfTheSameNameReplacesIsFreed, {
 	if ( !uf::renderer::backend ) return; // no renderer to make a texture with
 
-	pod::Graph::Storage target, incoming;
+	uf::graph::Resources target, incoming;
 	uf::Image image;
 	image.loadFromBuffer( pod::Image::container_t( 4 * 4 * 4, 0 ), { 4, 4 }, 8, 4 );
 	for ( const char* name : { "replaced", "shared", "alone" } ) {
@@ -43,7 +43,7 @@ TEST(Image_AnImageThatOneOfTheSameNameReplacesIsFreed, {
 TEST(Image_AnImageOfTheSamePixelsIsTheOneThatIsThereForBoth, {
 	if ( !uf::renderer::backend ) return;
 
-	pod::Graph::Storage target, incoming;
+	uf::graph::Resources target, incoming;
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 7 ), other( 4 * 4 * 4, 9 );
 	for ( const char* name : { "same", "different" } ) {
 		target.images[name].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
@@ -65,29 +65,29 @@ TEST(Image_AnImageOfTheSamePixelsIsTheOneThatIsThereForBoth, {
 	uf::renderer::destroyTexture( target.images["same"].texture ); // the incoming one is the same
 })
 
-TEST(Image_AStoragesImagesAreUploadedAgainAsTheyWereDescribed, {
+TEST(Image_TheRegistrysImagesAreUploadedAgainAsTheyWereDescribed, {
 	if ( !uf::renderer::backend ) return;
 
-	pod::Graph::Storage storage;
-	storage.images["flat"].data.loadFromBuffer( pod::Image::container_t( 4 * 4 * 4, 3 ), { 4, 4 }, 8, 4 );
-	storage.images["flat"].desc.srgb = true;
-	storage.images["flat"].desc.filter = uf::renderer::TextureFilter::NEAREST;
-	storage.images["cube"].kind = uf::renderer::TextureKind::CUBE; // six faces stacked down the image
-	storage.images["cube"].desc.layers = 6;
-	storage.images["cube"].data.loadFromBuffer( pod::Image::container_t( 4 * 24 * 4, 5 ), { 4, 24 }, 8, 4 );
-	storage.images["streamed"].texture = 77; // (pixels not here yet: what it had is gone with the renderer)
-	storage.images["streamed"].detail = 2;
+	uf::graph::Resources resources;
+	resources.images["flat"].data.loadFromBuffer( pod::Image::container_t( 4 * 4 * 4, 3 ), { 4, 4 }, 8, 4 );
+	resources.images["flat"].desc.srgb = true;
+	resources.images["flat"].desc.filter = uf::renderer::TextureFilter::NEAREST;
+	resources.images["cube"].kind = uf::renderer::TextureKind::CUBE; // six faces stacked down the image
+	resources.images["cube"].desc.layers = 6;
+	resources.images["cube"].data.loadFromBuffer( pod::Image::container_t( 4 * 24 * 4, 5 ), { 4, 24 }, 8, 4 );
+	resources.images["streamed"].texture = 77; // (pixels not here yet: what it had is gone with the renderer)
+	resources.images["streamed"].detail = 2;
 
-	EXPECT_EQ( uf::graph::reupload( storage ), (size_t) 2 );
-	EXPECT_TRUE( storage.images["flat"].texture != 0 );
-	EXPECT_TRUE( storage.images["cube"].texture != 0 );
-	EXPECT_TRUE( storage.images["cube"].desc.kind == uf::renderer::TextureKind::CUBE ); // (its kind is what it is drawn as)
-	EXPECT_TRUE( storage.images["flat"].desc.srgb && storage.images["flat"].desc.filter == uf::renderer::TextureFilter::NEAREST ); // (as it was)
-	EXPECT_TRUE( storage.images["streamed"].texture == 0 );
-	EXPECT_EQ( (int) storage.images["streamed"].detail, 0 );
+	EXPECT_EQ( uf::graph::reupload( resources ), (size_t) 2 );
+	EXPECT_TRUE( resources.images["flat"].texture != 0 );
+	EXPECT_TRUE( resources.images["cube"].texture != 0 );
+	EXPECT_TRUE( resources.images["cube"].desc.kind == uf::renderer::TextureKind::CUBE ); // (its kind is what it is drawn as)
+	EXPECT_TRUE( resources.images["flat"].desc.srgb && resources.images["flat"].desc.filter == uf::renderer::TextureFilter::NEAREST ); // (as it was)
+	EXPECT_TRUE( resources.images["streamed"].texture == 0 );
+	EXPECT_EQ( (int) resources.images["streamed"].detail, 0 );
 
-	uf::renderer::destroyTexture( storage.images["flat"].texture );
-	uf::renderer::destroyTexture( storage.images["cube"].texture );
+	uf::renderer::destroyTexture( resources.images["flat"].texture );
+	uf::renderer::destroyTexture( resources.images["cube"].texture );
 })
 
 TEST(Image_ALightmapsRGBEIsShownToneMappedAndGammaCorrected, {

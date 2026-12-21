@@ -90,7 +90,7 @@ namespace {
 		} else {
 			transform.position = { 0, 0, 0 };
 		}
-		if ( graph.settings.renderer.invert ) {
+		if ( graph.importer.invert ) {
 			transform.position.x *= -1;
 		}
 		if ( node.rotation.size() == 4 ) {
@@ -175,7 +175,7 @@ namespace {
 	}
 
 	void describeSpringBones( const tinygltf::Model& model, pod::Graph& graph ) {
-		const bool invert = graph.settings.renderer.invert;
+		const bool invert = graph.importer.invert;
 		// (the VRM extension's JSON, read as the rig's keys: `graph.colliders`, `graph.springChains`)
 		ext::json::Value keys;
 		auto& colliders = keys["graph"]["colliders"] = ext::json::array();
@@ -337,36 +337,36 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	if ( !::openModel( model, filename ) ) return;
 
 	uf::graph::preprocess( graph, filename );
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's)
 
-	uf::stl::string key = graph.settings.key;
+	uf::stl::string key = graph.model->key;
 	const auto& importer = graph.importer;
 	if ( key != "" ) key += ":";
 
 	// load images
 	{
 		made.images.reserve(model.images.size());
-		storage.images.reserve(model.images.size());
+		resources.images.reserve(model.images.size());
 
 		for ( auto& i : model.images ) {
 			auto imageID = made.images.size();
 			auto keyName = made.images.emplace_back(key + i.name);
-			auto& image = storage.images[keyName].data;
+			auto& image = resources.images[keyName].data;
 			if ( importer.print.images ) {
 				UF_MSG_DEBUG_IN(Asset, "Image: {}", i.name );
 			}
 
-			::toImage( i, image, graph.settings.renderer.flipTextures );
+			::toImage( i, image, graph.importer.flipTextures );
 		}
 	}
 	// load samplers
 	{
-		storage.samplers.reserve(model.samplers.size());
+		resources.samplers.reserve(model.samplers.size());
 		for ( auto& s : model.samplers ) {
 			auto samplerID = made.samplers.size();
 			auto keyName = made.samplers.emplace_back(key + s.name);
-			auto& sampler = storage.samplers[keyName];
+			auto& sampler = resources.samplers[keyName];
 			if ( importer.print.samplers ) {
 				UF_MSG_DEBUG_IN(Asset, "Sampler: {}", s.name );
 			}
@@ -381,12 +381,12 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	// load textures
 	{
 		made.textures.reserve(model.textures.size());
-		storage.textures.reserve(model.textures.size());
+		resources.textures.reserve(model.textures.size());
 
 		for ( auto& t : model.textures ) {
 			auto textureID = made.textures.size();
 			auto keyName = made.textures.emplace_back((t.name == "" ? made.images[t.source] : (key + t.name)));
-			auto& texture = storage.textures[keyName];
+			auto& texture = resources.textures[keyName];
 			if ( importer.print.textures ) {
 				UF_MSG_DEBUG_IN(Asset, "Texture: {}", t.name );
 			}
@@ -398,12 +398,12 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	// load materials
 	{
 		made.materials.reserve(model.materials.size());
-		storage.materials.reserve(model.materials.size());
+		resources.materials.reserve(model.materials.size());
 
 		for ( auto& m : model.materials ) {
 			auto materialID = made.materials.size();
 			auto keyName = made.materials.emplace_back(key + m.name);
-			auto& material = storage.materials[keyName];
+			auto& material = resources.materials[keyName];
 			if ( importer.print.materials ) {
 				UF_MSG_DEBUG_IN(Asset, "Material: {}", m.name );
 			}
@@ -455,7 +455,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 				material.colorEmissive.x *= strength; material.colorEmissive.y *= strength; material.colorEmissive.z *= strength;
 			}
 
-			const auto mode = uf::string::lowercase( graph.settings.renderer.alphaMode.empty() ? m.alphaMode : graph.settings.renderer.alphaMode );
+			const auto mode = uf::string::lowercase( graph.importer.alphaMode.empty() ? m.alphaMode : graph.importer.alphaMode );
 			if ( mode == "opaque" ) material.modeAlpha = 0;
 			else if ( mode == "blend" ) material.modeAlpha = 1;
 			else if ( mode == "mask" ) material.modeAlpha = 2;
@@ -465,7 +465,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 			if ( m.extras.IsObject() ) {
 				pod::Graph::Importer::Material extras;
 				uf::property::load( pod::Graph::Importer::Material::properties(), &extras, ::jsonOf( m.extras ) );
-				uf::graph::applyMaterial( material, extras, storage );
+				uf::graph::applyMaterial( material, extras, resources );
 			}
 		}
 	}
@@ -474,7 +474,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 		size_t masterInstanceID = 0;
 
 		made.meshes.reserve(model.meshes.size());
-		storage.meshes.reserve(model.meshes.size());
+		resources.meshes.reserve(model.meshes.size());
 
 		for ( auto& m : model.meshes ) {
 			auto meshID = made.meshes.size();
@@ -485,8 +485,8 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 
 			made.primitives.emplace_back(keyName);
 
-			auto& primitives = storage.primitives[keyName];
-			auto& mesh = storage.meshes[keyName];
+			auto& primitives = resources.primitives[keyName];
+			auto& mesh = resources.meshes[keyName];
 			
 			struct {
 				uf::meshgrid::Grid grid;
@@ -505,7 +505,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 			} meshopt;
 
 			// the model's grid (its `grid`: what the editor's Bake tab says), its own (`meshes.<id>.grid`) over it
-			if ( const auto& size = graph.settings.grid.size; size.x || size.y || size.z ) {
+			if ( const auto& size = graph.importer.grid.size; size.x || size.y || size.z ) {
 				meshgrid.grid.divisions = uf::vector::max( size, pod::Vector3ui{ 1, 1, 1 } );
 				meshgrid.eps = importer.grid.epsilon;
 				meshgrid.print = importer.grid.print;
@@ -529,12 +529,12 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	// load skins
 	{
 		made.skins.reserve( model.skins.size() );
-		storage.skins.reserve( model.skins.size() );
+		resources.skins.reserve( model.skins.size() );
 
 		for ( auto& s : model.skins ) {
 			auto skinID = made.skins.size();
 			auto keyName = made.skins.emplace_back(key + s.name);
-			auto& skin = storage.skins[keyName];
+			auto& skin = resources.skins[keyName];
 			if ( importer.print.skins ) {
 				UF_MSG_DEBUG_IN(Asset, "Skin: {}", s.name );
 			}
@@ -558,12 +558,12 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	// load animations
 	{
 		made.animations.reserve( model.animations.size() );
-		storage.animations.reserve( model.animations.size() );
+		resources.animations.reserve( model.animations.size() );
 
 		for ( auto& a : model.animations ) {
 			auto animationID = made.animations.size();
 			auto keyName = made.animations.emplace_back(key + a.name);
-			auto& animation = storage.animations[keyName];
+			auto& animation = resources.animations[keyName];
 			if ( importer.print.animations ) {
 				UF_MSG_DEBUG_IN(Asset, "Animation: {}", a.name );
 			}
@@ -632,19 +632,19 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 		::describeSpringBones( model, graph );
 	}
 	// generate atlas
-	if ( graph.settings.renderer.atlas ) {
+	if ( graph.importer.atlas ) {
 		auto atlasName = filename + "/" + "atlas";
-		auto& atlas = storage.atlases[atlasName];
+		auto& atlas = uf::graph::importOf( graph ).atlases[atlasName];
 		auto atlasImageIndex = made.images.size();
 		auto atlasTextureIndex = made.textures.size();
 	
-		for ( auto& keyName : made.images ) atlas.addImage( storage.images[keyName].data );
+		for ( auto& keyName : made.images ) atlas.addImage( resources.images[keyName].data );
 		atlas.generate();
 
 		for ( auto& keyName : made.images ) {
-			auto& texture = storage.textures[keyName];
+			auto& texture = resources.textures[keyName];
 			if ( texture.index < 0 ) continue;
-			auto& image = storage.images[keyName].data;
+			auto& image = resources.images[keyName].data;
 
 			const auto& hash = image.getHash();
 			auto min = atlas.mapUv( {0, 0}, hash );
@@ -656,11 +656,11 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 
 		{
 			made.images.emplace_back(atlasName);
-			auto& image = storage.images[atlasName].data;
+			auto& image = resources.images[atlasName].data;
 			image = atlas.getAtlas();
 
 			made.textures.emplace_back(atlasName);
-			auto& texture = storage.textures[atlasName];
+			auto& texture = resources.textures[atlasName];
 			texture.index = atlasImageIndex;
 		}
 	}

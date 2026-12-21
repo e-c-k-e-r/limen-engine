@@ -283,7 +283,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	if ( metadata.components.graph ) {
 		auto& graph = this->getComponent<pod::Graph>();
 		uf::graph::update( graph );
-		graphBusy = uf::graph::skinned( graph ) || graph.settings.stream.enabled || uf::graph::getStorage( graph ).shouldRebind;
+		graphBusy = uf::graph::skinned( graph ) || graph.streams.enabled || uf::graph::ofGraph<uf::graph::Drawn>( graph ).shouldRebind;
 	}
 
 	// listen for metadata file changes

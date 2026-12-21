@@ -867,9 +867,9 @@ uf::stl::string impl::getMaterialName( const pod::PhysicsBody& body, uint32_t pa
 	if ( packedID == (uint32_t)(-1) ) return "";
 	if ( body.collider.type != pod::ShapeType::MESH ) return "";
 	if ( !body.collider.mesh.mesh ) return "";
-	auto& storage = uf::graph::getStorage( uf::scene::getCurrentScene() );
-	const int32_t material = uf::graph::materialOf( storage, *body.collider.mesh.mesh, packedID );
-	return 0 <= material && material < (int32_t) storage.materials.keys.size() ? storage.materials.keys[material] : "";
+	const auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
+	const int32_t material = uf::graph::materialOf( resources, *body.collider.mesh.mesh, packedID );
+	return 0 <= material && material < (int32_t) resources.materials.keys.size() ? resources.materials.keys[material] : "";
 }
 //
 // quantized AABBs

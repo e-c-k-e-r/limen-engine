@@ -43,9 +43,9 @@ namespace {
 	// (path only: read from the graph's layers)
 	static uf::StaticInitialization regionLayout( []{ uf::property::bind( { &uf::region::Layout::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 
-	// the cells along x, y and z of the grid a graph is cut by (its settings' `grid.size`), none: { 0, 0, 0 }
+	// the cells along x, y and z of the grid a graph is cut by (its importer's `grid.size`), none: { 0, 0, 0 }
 	pod::Vector3ui gridOf( pod::Graph& graph ) {
-		const auto& said = graph.settings.grid.size;
+		const auto& said = graph.importer.grid.size;
 		return said.x || said.y || said.z ? uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
 	}
 
@@ -54,15 +54,15 @@ namespace {
 	void gridRegions( pod::Graph& graph, uf::region::GraphRegions& out ) {
 		const auto divisions = ::gridOf( graph );
 		if ( divisions.x == 0 || divisions.x * divisions.y * divisions.z <= 1 ) return;
-		auto& storage = uf::graph::getStorage( graph );
+		const auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives;
 		const auto& graphModel = *graph.model;
-		const int32_t world = graph.settings.stream.world;
+		const int32_t world = graphModel.world;
 		const auto boxOf = [&]( const pod::Node& node ) {
 			uf::region::Bounds box;
 			const auto model = uf::graph::placeOf( graph, (int32_t) ( &node - graphModel.nodes.data() ) );
 			if ( 0 <= node.mesh && node.mesh < (int32_t) graphModel.primitives.size() ) {
-				auto found = storage.primitives.map.find( graphModel.primitives[node.mesh] );
-				if ( found != storage.primitives.map.end() ) for ( auto& primitive : found->second ) {
+				auto found = primitives.map.find( graphModel.primitives[node.mesh] );
+				if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 					const auto& bounds = primitive.instance.bounds;
 					if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
 					for ( int corner = 0; corner < 8; ++corner ) box.add( uf::matrix::multiply( model, pod::Vector3f{ corner & 1 ? bounds.max.x : bounds.min.x, corner & 2 ? bounds.max.y : bounds.min.y, corner & 4 ? bounds.max.z : bounds.min.z }, 1.0f ) );
@@ -98,9 +98,9 @@ namespace {
 		};
 		// (the world's draws: its cells, those its draws overlap)
 		if ( 0 <= world && world < (int32_t) graphModel.nodes.size() && 0 <= graphModel.nodes[world].mesh && graphModel.nodes[world].mesh < (int32_t) graphModel.primitives.size() ) {
-			auto found = storage.primitives.map.find( graphModel.primitives[graphModel.nodes[world].mesh] );
+			auto found = primitives.map.find( graphModel.primitives[graphModel.nodes[world].mesh] );
 			const auto model = uf::graph::placeOf( graph, world );
-			if ( found != storage.primitives.map.end() ) for ( auto& primitive : found->second ) {
+			if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 				const auto& bounds = primitive.instance.bounds;
 				if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
 				regionAt( cellOf( uf::matrix::multiply( model, ( bounds.min + bounds.max ) * 0.5f, 1.0f ) ) );

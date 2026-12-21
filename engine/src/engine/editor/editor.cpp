@@ -33,6 +33,7 @@
 #include <uf/engine/ext.h>
 #include <uf/engine/scene/view.h>
 #include <uf/engine/mapper/geom.h>
+#include "../ext/baking/behavior.h"
 
 #include <atomic>
 #include <cmath>
@@ -374,8 +375,8 @@ namespace {
 			auto& graph = entity->getComponent<pod::Graph>();
 			const auto& model = *graph.model;
 			if ( model.skins.empty() ) continue;
-			auto& storage = uf::graph::getStorage( graph );
-			for ( const auto& name : model.skins ) for ( auto index : storage.skins[name].joints ) if ( auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( graph, index ) : NULL ) ::joints.insert( joint );
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) if ( auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( graph, index ) : NULL ) ::joints.insert( joint );
 		}
 	}
 	template<typename F> void bodiless( F each ) {
@@ -418,8 +419,8 @@ namespace {
 			auto& graph = owner->getComponent<pod::Graph>();
 			const auto& model = *graph.model;
 			if ( model.skins.empty() ) continue;
-			auto& storage = uf::graph::getStorage( graph );
-			for ( const auto& name : model.skins ) for ( auto index : storage.skins[name].joints ) {
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) {
 				if ( index < 0 || index >= (int32_t) model.nodes.size() ) continue;
 				const auto& node = model.nodes[index];
 				auto* joint = uf::graph::entityOf( graph, index );
@@ -450,9 +451,9 @@ namespace {
 		if ( chosen->hasComponent<pod::Graph>() ) graph = &chosen->getComponent<pod::Graph>(); else uf::graph::nodeOf( *chosen, &graph );
 		if ( !graph || graph->model->skins.empty() ) return;
 		const auto& model = *graph->model;
-		auto& storage = uf::graph::getStorage( *graph );
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( *graph );
 		uf::stl::unordered_set<int32_t> in;
-		for ( const auto& name : model.skins ) for ( auto index : storage.skins[name].joints ) in.insert( index );
+		for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) in.insert( index );
 		for ( auto index : in ) {
 			auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( *graph, index ) : NULL;
 			if ( !joint ) continue;
@@ -644,9 +645,9 @@ namespace {
 		const auto& model = *graph.model;
 		auto* entity = uf::graph::entityOf( graph, (int32_t) ( &node - model.nodes.data() ) );
 		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity ) return false;
-		auto& storage = uf::graph::getStorage( graph );
-		auto it = storage.primitives.map.find( model.primitives[node.mesh] );
-		if ( it == storage.primitives.map.end() || it->second.empty() ) return false;
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto it = resources.primitives.map.find( model.primitives[node.mesh] );
+		if ( it == resources.primitives.map.end() || it->second.empty() ) return false;
 		pod::AABB bounds = { it->second.front().instance.bounds.min, it->second.front().instance.bounds.max };
 		for ( const auto& primitive : it->second ) { bounds.min = uf::vector::min( bounds.min, primitive.instance.bounds.min ); bounds.max = uf::vector::max( bounds.max, primitive.instance.bounds.max ); }
 		::turnedBox( ::grown( bounds ), uf::transform::flatten( entity->getComponent<pod::Transform<>>() ), colour );
@@ -2457,8 +2458,8 @@ namespace {
 		size_t skipped = 0, triangles = 0, unseen = 0;
 		const auto said = ::mapEdit( [&]() -> uf::stl::string {
 			auto& graph = model->getComponent<pod::Graph>();
-			auto& storage = uf::graph::getStorage( graph );
-			const auto slots = uf::graph::textureSlots( storage );
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+			const auto slots = uf::graph::textureSlots( resources );
 			const auto origin = ::worldOf( *model ).position;
 			const auto folder = ::directoryOf( ::mapper.file );
 			auto stem = uf::io::basename( graph.name.empty() ? model->getName() : graph.name );
@@ -2469,21 +2470,21 @@ namespace {
 			// (a material by its key: an asset's path as it is, else written as one, its slots' images those it is drawn with)
 			uf::stl::unordered_map<uf::stl::string, int32_t> materials;
 			const auto materialOf = [&]( int32_t place ) -> int32_t {
-				if ( place < 0 || place >= (int32_t) storage.materials.keys.size() ) return -1;
-				const auto& key = storage.materials.keys[place];
+				if ( place < 0 || place >= (int32_t) resources.materials.keys.size() ) return -1;
+				const auto& key = resources.materials.keys[place];
 				if ( auto it = materials.find( key ); it != materials.end() ) return it->second;
 				uf::stl::string path = key;
 				if ( key.find( "://" ) == uf::stl::string::npos ) {
 					auto name = key;
 					for ( auto& c : name ) if ( !std::isalnum( (unsigned char) c ) && c != '_' && c != '-' ) c = '_';
 					path = FMT_FORMAT( "./materials/{}/{}.pack", stem, name );
-					const auto& material = storage.materials.map[key];
+					const auto& material = resources.materials.map[key];
 					uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> images;
 					for ( const auto& texture : uf::graph::materialTextures() ) {
 						const int32_t index = material.*texture.index;
 						if ( index < 0 ) continue;
-						const auto image = storage.images.map.find( uf::graph::imageOf( storage, slots, index, false ) );
-						if ( image != storage.images.map.end() && !image->second.data.getPixels().empty() ) images.emplace_back( texture.name, &image->second.data );
+						const auto image = resources.images.map.find( uf::graph::imageOf( resources, slots, index, false ) );
+						if ( image != resources.images.map.end() && !image->second.data.getPixels().empty() ) images.emplace_back( texture.name, &image->second.data );
 						else ++unseen;
 					}
 					const auto file = uf::io::resolveURI( path, folder );
@@ -2504,8 +2505,8 @@ namespace {
 				if ( at.mesh < 0 || at.mesh >= (int32_t) graphModel.meshes.size() || !entity ) continue;
 				const pod::Matrix4f world = uf::transform::model( ::worldOf( *entity ) );
 				const auto& name = graphModel.meshes[at.mesh];
-				auto& mesh = storage.meshes[name];
-				const auto& primitives = storage.primitives[name];
+				auto& mesh = resources.meshes[name];
+				const auto& primitives = resources.primitives[name];
 				mesh.updateDescriptor();
 				for ( size_t v = 0; v < mesh.buffer_views.size(); ++v ) {
 					const auto& view = mesh.buffer_views[v];
@@ -4109,13 +4110,13 @@ namespace {
 		const auto& model = *graph.model;
 		const auto& node = model.nodes[index];
 		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) return owner;
-		auto& storage = uf::graph::getStorage( graph );
-		auto it = storage.primitives.map.find( model.primitives[node.mesh] );
-		if ( it == storage.primitives.map.end() ) return owner;
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto it = resources.primitives.map.find( model.primitives[node.mesh] );
+		if ( it == resources.primitives.map.end() ) return owner;
 		for ( const auto& primitive : it->second ) {
 			const auto id = primitive.instance.materialID;
-			if ( id < 0 || id >= (int32_t) storage.materials.keys.size() ) continue;
-			const auto& key = storage.materials.keys[id];
+			if ( id < 0 || id >= (int32_t) resources.materials.keys.size() ) continue;
+			const auto& key = resources.materials.keys[id];
 			if ( std::find( keys.begin(), keys.end(), key ) == keys.end() ) keys.emplace_back( key );
 		}
 		return owner;
@@ -4130,9 +4131,9 @@ namespace {
 	void materialChanged( size_t ownerUid, const uf::stl::string& key, const MaterialField& field, const ext::json::Value& value ) {
 		auto* owner = ::byUid( ownerUid );
 		if ( !owner || !owner->hasComponent<pod::Graph>() ) return;
-		auto& storage = uf::graph::getStorage( owner->getComponent<pod::Graph>() );
-		auto it = storage.materials.map.find( key );
-		if ( it == storage.materials.map.end() ) return;
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+		auto it = resources.materials.map.find( key );
+		if ( it == resources.materials.map.end() ) return;
 		if ( key.find( "://" ) == uf::stl::string::npos && !::materialOriginals.count( key ) ) ::materialOriginals[key] = { ownerUid, it->second };
 		auto* bytes = (uint8_t*) &it->second + field.offset;
 		ext::json::Value saved = value;
@@ -4140,7 +4141,7 @@ namespace {
 		else if ( field.kind == 3 ) { *(int32_t*) bytes = value.as<int32_t>( 0 ) - 1; saved = *(int32_t*) bytes; } // (the list's first is "default": -1)
 		else if ( field.kind == 4 ) { *(int32_t*) bytes = std::clamp( value.as<int32_t>( 0 ), 0, 6 ); saved = uf::stl::string( uf::graph::maskName( *(int32_t*) bytes ) ); }
 		else { auto& colour = *(pod::Vector4f*) bytes; colour = uf::vector::decode( value, colour ); }
-		uf::graph::touch( storage ); // (sent again with the next frame's)
+		uf::graph::touch( uf::graph::ofGraph<uf::graph::Drawn>( owner->getComponent<pod::Graph>() ) ); // (sent again with the next frame's)
 		if ( key.find( "://" ) != uf::stl::string::npos ) { ::materialsUnsaved.insert( key ); return; }
 		auto path = ::materialPath( *owner, key );
 		if ( path.empty() ) return; // (drawn with, not its graph's: not saved)
@@ -4153,9 +4154,9 @@ namespace {
 		for ( const auto& [ key, held ] : ::materialOriginals ) {
 			auto* owner = ::byUid( held.first );
 			if ( !owner || !owner->hasComponent<pod::Graph>() ) continue;
-			auto& storage = uf::graph::getStorage( owner->getComponent<pod::Graph>() );
-			auto it = storage.materials.map.find( key );
-			if ( it == storage.materials.map.end() ) continue;
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+			auto it = resources.materials.map.find( key );
+			if ( it == resources.materials.map.end() ) continue;
 			pod::Material material = held.second;
 			const auto path = ::materialPath( *owner, key );
 			const auto said = path.empty() ? ext::json::Value() : ::get( *owner, path );
@@ -4170,7 +4171,7 @@ namespace {
 			}
 			if ( std::memcmp( &material, &it->second, sizeof(pod::Material) ) == 0 ) continue;
 			it->second = material;
-			uf::graph::touch( storage );
+			uf::graph::touch( uf::graph::ofGraph<uf::graph::Drawn>( owner->getComponent<pod::Graph>() ) );
 		}
 	}
 	// the material editor's material of its own (the Materials tab's first section, `editor material`): a material asset (a pack or a folder), or a bare image to
@@ -4377,15 +4378,15 @@ namespace {
 		auto* owner = entity ? ::materialsOf( *entity, keys ) : NULL;
 		none->visible = ( !owner || keys.empty() ) && ::materialAsset.path.empty();
 		if ( !owner ) return;
-		auto& storage = uf::graph::getStorage( owner->getComponent<pod::Graph>() );
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
 		const size_t ownerUid = owner->getUid();
 		for ( const auto& key : keys ) {
-			auto it = storage.materials.map.find( key );
-			if ( it == storage.materials.map.end() ) continue;
+			auto it = resources.materials.map.find( key );
+			if ( it == resources.materials.map.end() ) continue;
 			const auto& material = it->second;
 			const bool apart = key.find( "://" ) != uf::stl::string::npos;
-			const size_t place = storage.materials.indices.count( key ) ? storage.materials.indices.at( key ) : 0;
-			const uint32_t shared = place < storage.materials.shares.size() ? storage.materials.shares[place] : 0;
+			const size_t place = resources.materials.indices.count( key ) ? resources.materials.indices.at( key ) : 0;
+			const uint32_t shared = place < resources.materials.shares.size() ? resources.materials.shares[place] : 0;
 			auto* section = (uf::gui::Section*) ::made( *list, R"({ "kind": "section", "padding": [ 8, 3, 0, 3 ], "margin": [ 0, 0, 0, 4 ] })" );
 			section->title = key.substr( key.find_last_of( ":/" ) == uf::stl::string::npos ? 0 : key.find_last_of( ":/" ) + 1 );
 			auto* about = ::made( *section, R"({ "kind": "label", "dock": "top", "wrap": true, "textColor": [ 0.55, 0.57, 0.62, 1 ], "margin": [ 0, 0, 0, 4 ] })" );
@@ -4419,9 +4420,9 @@ namespace {
 				write->on( "click", [ownerUid, key]( uf::gui::Panel&, const uf::gui::Event& ) {
 					auto* owner = ::byUid( ownerUid );
 					if ( !owner || !owner->hasComponent<pod::Graph>() ) return;
-					auto& storage = uf::graph::getStorage( owner->getComponent<pod::Graph>() );
-					auto it = storage.materials.map.find( key );
-					if ( it == storage.materials.map.end() ) return;
+					auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+					auto it = resources.materials.map.find( key );
+					if ( it == resources.materials.map.end() ) return;
 					const bool written = uf::graph::rewriteMaterial( key, it->second );
 					::saveStatus = written ? FMT_FORMAT( "wrote {}", key ) : FMT_FORMAT( "{} could not be written", key );
 					if ( written ) ::materialsUnsaved.erase( key );
@@ -4443,7 +4444,7 @@ namespace {
 	// the Bake tab: a model's lightmaps baked (the selection's, else the scene's own, else its first) with the scene's settings (its `bake.*` properties,
 	// rows of its table, saved into its file as any change is), as it is drawn now: by a baker of its own (ext::BakingBehavior), its drawing made again to
 	// draw into the bake if it was not; done when its lightmaps are written, then the scene loaded again to use them
-	struct { size_t baker = 0, layers = 0; uf::stl::string dir, result; size_t started = 0; bool reload = false; size_t owner = 0; bool restore = false, was = false; } baking;
+	struct { size_t baker = 0, layers = 0; uf::stl::string dir, output, result; size_t started = 0; bool reload = false; size_t owner = 0; bool restore = false, was = false; } baking;
 	// a tab's rows of the scene's table: the properties of one of its tables whose names begin so, made again for another scene
 	struct Rows { size_t uid = 0; uf::stl::vector<Bound> rows; };
 	void tableRows( Rows& rows, const char* container, const uf::stl::string& prefix, const uf::stl::vector<uf::stl::string>& only = {} ) {
@@ -4482,9 +4483,11 @@ namespace {
 		if ( !uf::vfs::isPhysical( graph.name ) ) return FMT_FORMAT( "{}: not baked, nothing can be written beside it (it is in an archive or a pack)", graph.name );
 		const size_t layers = graph.model->lightmaps.pages;
 		if ( !layers ) return FMT_FORMAT( "{}: not baked, it has no lightmap's UVs (its exporter.unwrap)", graph.name );
-		// (drawn into the bake only if what draws it was made to: a graph whose lightmaps were read was made not to; as it said once the bake is done)
-		if ( !graph.settings.baking.active ) {
-			::baking.was = graph.settings.baking.enabled;
+		// (drawn into the bake only if what draws it was made to, as its baker says: a graph whose lightmaps were read was made not to; as it said once the
+		// bake is done)
+		const auto* ownBaker = graph.rootEntity && graph.rootEntity->hasComponent<ext::BakingBehavior::Metadata>() ? &graph.rootEntity->getComponent<ext::BakingBehavior::Metadata>() : NULL;
+		if ( ownBaker && !ownBaker->active ) {
+			::baking.was = ownBaker->enabled;
 			uf::property::set( *owner, "graph.baking.enabled", ext::json::Value( true ) );
 			::baking.owner = owner->getUid();
 			::baking.restore = true;
@@ -4500,14 +4503,16 @@ namespace {
 		b["bounces"] = uf::property::get( scene, "bake.bounces" );
 		b["shadows"] = uf::property::get( scene, "bake.lights" );
 		b["layers"] = layers;
+		const auto output = uf::graph::lightmapsOf( graph ); // (where it reads them back from)
 		b["root"] = uf::io::directory( graph.name );
-		b["output"] = "./lightmap.%i.png";
+		b["output"] = output;
 		b["trigger"]["mode"] = "rendered";
 		b["trigger"]["quits"] = false;
 		auto& baker = uf::scene::getCurrentScene().loadChild( definition, true );
 		::baking.baker = baker.getUid();
 		::baking.layers = layers;
 		::baking.dir = uf::io::directory( graph.name );
+		::baking.output = uf::io::resolveURI( output, ::baking.dir );
 		::baking.started = (size_t) std::time( nullptr );
 		::baking.reload = false;
 		return FMT_FORMAT( "baking {} lightmaps of {} into {}...", layers, owner->getName(), uf::io::directory( graph.name ) );
@@ -4532,7 +4537,7 @@ namespace {
 	// the grid a model is cut into as it is read (`graph.grid.size`: cells along x, y and z, each a lightmap and a draw of its own; its importer's, glTF and
 	// shapes: Source and Dark maps are cut where the map is), [1, 1, 1] when it says none; it is read again for it to take (Reload Scene)
 	pod::Vector3ui gridOf( uf::Object& owner ) {
-		const auto said = owner.hasComponent<pod::Graph>() ? owner.getComponent<pod::Graph>().settings.grid.size : pod::Vector3ui{ 0, 0, 0 };
+		const auto said = owner.hasComponent<pod::Graph>() ? owner.getComponent<pod::Graph>().importer.grid.size : pod::Vector3ui{ 0, 0, 0 };
 		return uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } );
 	}
 	bool gridChanged = false;
@@ -4554,7 +4559,7 @@ namespace {
 		if ( ::baking.baker ) {
 			// (the files' times as they are: uf::io::mtime remembers the last it was asked)
 			bool written = true;
-			for ( size_t i = 0; i < ::baking.layers && written; ++i ) written = uf::vfs::mtime( uf::io::resolveURI( FMT_FORMAT( "{}/lightmap.{}.png", ::baking.dir, i ) ) ) >= ::baking.started;
+			for ( size_t i = 0; i < ::baking.layers && written; ++i ) written = uf::vfs::mtime( uf::io::resolveURI( uf::string::replace( ::baking.output, "%i", FMT_FORMAT( "{}", i ) ) ) ) >= ::baking.started;
 			auto* baker = ::byUid( ::baking.baker );
 			if ( written || !baker ) {
 				if ( baker ) baker->queueDeletion();

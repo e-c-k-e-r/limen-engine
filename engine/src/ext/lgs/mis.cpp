@@ -199,7 +199,7 @@ namespace impl {
 			}
 		}
 
-		auto& storage = uf::graph::getStorage(graph);
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 		ctx.textureToMaterialId.resize( header->txt_count, -1 );
 
@@ -222,7 +222,7 @@ namespace impl {
 				if ( it == model.materials.end() ) {
 					ctx.textureToMaterialId[i] = model.materials.size();
 					model.materials.emplace_back(matName);
-					storage.materials[matName].indexAlbedo = -1;
+					resources.materials[matName].indexAlbedo = -1;
 				} else {
 					ctx.textureToMaterialId[i] = std::distance(model.materials.begin(), it);
 				}
@@ -576,7 +576,6 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 		return;
 	}
 	uf::graph::preprocess( graph, filename );
-	auto& storage = uf::graph::getStorage( graph );
 
 	// the game's archives and the names in them: mounted with the first mission, kept while a graph of one is (the sounds' stay mounted)
 	auto game = impl::darkGame();

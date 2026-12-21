@@ -901,9 +901,6 @@ void UF_API uf::tick() {
 		UF_PROFILE_ZONE("physics dispatch");
 		uf::physics::dispatch();
 	}
-	/* Update graph */ {
-	//	uf::graph::tick();
-	}
 
 	/* Tick Main Thread Queue */ {
 		UF_PROFILE_ZONE("main thread queue");

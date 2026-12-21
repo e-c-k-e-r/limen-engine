@@ -168,7 +168,7 @@ namespace {
 }
 
 void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, float relief ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	const size_t first = model.materials.size();
 	for ( const auto& paint : PAINT ) {
@@ -176,7 +176,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		material.colorBase = { paint.color.x, paint.color.y, paint.color.z, 1.0f };
 		material.factorRoughness = 0.9f;
 		model.materials.emplace_back( paint.name );
-		storage.materials[paint.name] = material;
+		resources.materials[paint.name] = material;
 	}
 
 	Shapes shapes;
@@ -313,8 +313,8 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		}
 		model.meshes.emplace_back( name );
 		model.primitives.emplace_back( name );
-		auto& mesh = storage.meshes[name];
-		auto& primitives = storage.primitives[name];
+		auto& mesh = resources.meshes[name];
+		auto& primitives = resources.primitives[name];
 		mesh.compile( meshlets, primitives );
 		return (int32_t) ( model.meshes.size() - 1 );
 	};
@@ -375,11 +375,11 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 		uf::stl::vector<uint8_t> pixels;
 		uf::procgen::paintSky( uf::procgen::SKY_SIZE, uf::procgen::skyAt( 12.0f ), pixels );
 		model.images.emplace_back( key ); model.textures.emplace_back( key ); model.materials.emplace_back( key );
-		storage.textures[key].index = model.images.size() - 1;
-		storage.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
+		resources.textures[key].index = model.images.size() - 1;
+		resources.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
 		uf::graph::builderOf( graph ).set( "sky.image", key );
-		storage.images[key].data.loadFromBuffer( pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
-		storage.images[key].kind = uf::renderer::TextureKind::CUBE;
+		resources.images[key].data.loadFromBuffer( pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
+		resources.images[key].kind = uf::renderer::TextureKind::CUBE;
 	}
 #if !UF_ENV_DREAMCAST
 	uf::graph::builderOf( graph ).set( "gi.cache", FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() ) );

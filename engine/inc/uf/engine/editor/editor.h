@@ -37,6 +37,10 @@ namespace uf {
 		bool UF_API erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path, const std::function<bool( const ext::json::Value& )>& which );
 		// an object's member at `path` taken out the same way; false when it is not there
 		bool UF_API erase( uf::stl::string& text, const uf::stl::vector<uf::stl::string>& path );
+		// the text of what `before` says (it, parsed) made to say what `after` says by those edits: members changed, added or taken out, an object's
+		// recursed into, anything else (an array) written whole; what is the same is left as it is written. False, the text left alone: an edit found no
+		// place (the text is not what `before` says)
+		bool UF_API patchChanges( uf::stl::string& text, const ext::json::Value& before, const ext::json::Value& after );
 		// a value on one line as the scene files write it ({ "a": [ 1, 2 ] }), a float as the float it is
 		uf::stl::string UF_API dump( const ext::json::Value& );
 

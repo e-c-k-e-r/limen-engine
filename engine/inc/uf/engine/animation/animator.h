@@ -42,8 +42,10 @@ namespace uf {
 		uf::stl::vector<Player> players;
 
 		// its rig and ragdoll as its graph's description says them (`graph.ik`, `graph.springs`, `graph.springChains`, `graph.colliders`,
-		// `graph.rig.*`, `graph.ragdoll.*`, `graph.physics.ragdoll`): read as it is built, set through its graph's entity
+		// `graph.rig.*`, `graph.ragdoll.*`, `graph.physics.ragdoll`) and what it plays on load (`graph.animations.*`): read as it is built, set
+		// through its graph's entity
 		struct UF_API Rigging {
+			struct { uf::stl::string animation = ""; float speed = 1.0f; } animations;
 			uf::stl::vector<pod::rig::Chain> ik;
 			uf::stl::vector<pod::rig::Spring> springs;
 			uf::stl::vector<pod::rig::Group> springChains;
@@ -52,6 +54,7 @@ namespace uf {
 			pod::rig::Ground ground;
 			pod::rig::Ragdoll ragdoll;
 			struct { bool ragdoll = false; } physics; // its skinned, meshed nodes' bodies: a ragdoll
+			enum Changes : uint32_t { ANIMATE = 1 }; // (plays again; other changes remake the rig)
 			static const uf::property::Table& properties();
 		} rigging;
 		pod::Rig rig; // made of `rigging` by name (stale: made again)

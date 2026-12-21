@@ -409,7 +409,7 @@ uf::stl::string uf::description::idOf( const pod::Graph& graph, int32_t index ) 
 	const auto placer = owner ? idOf( *owner ) : uf::stl::string();
 	if ( placer.empty() ) return "";
 	// placed by a file: in the URI it says it by; else through what placed it
-	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( graph.settings.placedUri.empty() ? graph.name : graph.settings.placedUri, key );
+	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( graph.placedUri.empty() ? graph.name : graph.placedUri, key );
 	return placer + "/" + key;
 }
 uf::stl::string uf::description::idOf( uf::Entity& entity ) {

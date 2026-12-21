@@ -9,7 +9,7 @@ uf::stl::string impl::readString( std::ifstream& file ) {
 }
 
 size_t impl::addMaterial( pod::Graph& graph, const uf::stl::string& name, int32_t& textureID ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 
 	textureID = model.textures.size();
@@ -19,8 +19,8 @@ size_t impl::addMaterial( pod::Graph& graph, const uf::stl::string& name, int32_
 	model.images.emplace_back(name);
 	model.textures.emplace_back(name);
 	model.materials.emplace_back(name);
-	storage.textures[name].index = imageID;
-	auto& material = storage.materials[name];
+	resources.textures[name].index = imageID;
+	auto& material = resources.materials[name];
 	material.colorBase = {1.0f, 1.0f, 1.0f, 1.0f};
 	material.factorMetallic = 0.0f;
 	material.factorRoughness = 1.0f;

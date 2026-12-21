@@ -17,7 +17,7 @@
 namespace {
 	// lazy load animations if requested
 	void loadAnimation( pod::Graph& graph, const uf::stl::string& name ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 		if ( storage.animations.map.count(name) == 0 ) return;
 		const auto& streams = graph.model->streams.animations;
@@ -50,7 +50,7 @@ namespace {
 	}
 
 	void unloadAnimation( pod::Graph& graph, const uf::stl::string& name ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 		if ( storage.animations.map.count(name) == 0 ) return;
 		auto& animation = storage.animations.map[name];
@@ -83,7 +83,7 @@ namespace {
 	void bridge( pod::Graph& graph, uf::Animator* animator ) {
 		const auto* instance = uf::graph::instanceOf( std::as_const( graph ) );
 		if ( !animator || animator->ragdolled || !instance ) return;
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		const auto& skins = graph.model->skins;
 		bool holding = false;
 		for ( const auto& name : skins ) for ( auto index : storage.skins[name].joints ) {
@@ -130,7 +130,7 @@ namespace {
 	// each player at its own time (a frozen skin's waits)
 	void updatePlayers( pod::Graph& graph, uf::Animator& animator, float delta ) {
 		if ( animator.players.empty() ) return;
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		// by skin: one of its nodes is frozen
 	#if UF_ENV_DREAMCAST
 		static uf::stl::vector<uint8_t> frozen;
@@ -200,7 +200,7 @@ bool uf::graph::holding( uf::Object& entity ) {
 }
 
 void uf::graph::override( pod::Graph& graph ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto* animator = uf::animator::of( graph );
 	if ( !animator ) return;
 
@@ -248,12 +248,12 @@ void uf::graph::override( pod::Graph& graph ) {
 }
 
 void uf::graph::animate( pod::Graph& graph, const uf::stl::string& _name, float speed, bool immediate ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 	if ( !uf::graph::skinned( graph ) ) return;
 	auto* animator = uf::animator::of( graph );
 	if ( !animator ) return;
-	uf::stl::string key = graph.settings.key;
+	uf::stl::string key = graph.model->key;
 	if ( key != "" ) key += ":";
 	uf::stl::string name = key + _name;
 
@@ -273,7 +273,7 @@ void uf::graph::animate( pod::Graph& graph, const uf::stl::string& _name, float 
 		if ( immediate ) {
 			while ( !sequence.empty() ) {
 				// unload
-				if ( graph.settings.stream.animations ) ::unloadAnimation( graph, sequence.front() );
+				if ( graph.streams.animations ) ::unloadAnimation( graph, sequence.front() );
 				sequence.pop();
 			}
 		}
@@ -287,7 +287,7 @@ void uf::graph::animate( pod::Graph& graph, const uf::stl::string& _name, float 
 
 void uf::graph::updateAnimation( pod::Graph& graph, float delta ) {
 	// update our instances
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 	// no skins
 	if ( !uf::graph::skinned( graph ) ) {
@@ -310,7 +310,7 @@ void uf::graph::updateAnimation( pod::Graph& graph, float delta ) {
 			// go-to next animation
 			if ( !animator->loop ) {
 				// unload
-				if ( graph.settings.stream.animations ) ::unloadAnimation( graph, sequence.front() );
+				if ( graph.streams.animations ) ::unloadAnimation( graph, sequence.front() );
 				sequence.pop();
 
 				// out of animations, set to neutral pose
@@ -365,7 +365,7 @@ namespace {
 	void updateSkin( pod::Graph& graph, uf::Animator& animator, const uf::graph::Instance& instance, const uf::Animator::Skinned& skinned, const pod::Matrix4f& inverseRoot ) {
 		const auto& skins = graph.model->skins;
 		if ( !( 0 <= skinned.skin && skinned.skin < skins.size() ) ) return;
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		auto& skinName = skins[skinned.skin];
 		auto& skin = storage.skins[skinName];
 		if ( skin.posed && skin.settled ) return; // a pose does not move
@@ -398,7 +398,7 @@ namespace {
 
 // separate function in the event something later might need it
 uf::stl::vector<pod::Bone> uf::graph::collectBones( const pod::Graph& graph, const pod::Node& node ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& name = graph.model->skins[node.skin];
 	auto& skin = storage.skins[name];
 
@@ -417,7 +417,7 @@ uf::stl::vector<pod::Bone> uf::graph::collectBones( const pod::Graph& graph, con
 uf::stl::vector<pod::OBB> uf::graph::obbFromSkin( const pod::Graph& graph, const pod::Node& node ) {
 	const float wThresold = 0.15f;
 
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& meshName = graph.model->meshes[node.mesh];
 	auto& skinName = graph.model->skins[node.skin];
 
@@ -574,7 +574,7 @@ namespace {
 	}
 
 	uf::stl::vector<LimbShape> limbShapes( const pod::Graph& graph, const pod::Node& node, const Rig& rig ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		auto& skin = storage.skins[graph.model->skins[node.skin]];
 		auto& mesh = storage.meshes[graph.model->meshes[node.mesh]];
 
@@ -662,7 +662,7 @@ namespace {
 }
 
 void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& name = graph.model->skins[node.skin];
 	auto& skin = storage.skins[name];
 	auto* animator = uf::animator::of( graph );
@@ -687,7 +687,7 @@ void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
 
 	// starting pose can be a frame of one of the graph's animations
 	if ( !described.animation.empty() ) {
-		uf::stl::string key = graph.settings.key;
+		uf::stl::string key = graph.model->key;
 		if ( key != "" ) key += ":";
 		auto found = storage.animations.map.find( key + described.animation );
 		if ( found == storage.animations.map.end() ) {
@@ -761,7 +761,7 @@ void uf::graph::rigRagdoll( pod::Graph& graph, const pod::Node& node ) {
 		pod::Vector3f hullCenter = {};
 		if ( hulls && shape.skinned && !says.hull.points.empty() ) {
 			hullCenter = says.hull.center;
-			hull = ::hullMesh( graph.name + "|" + graph.settings.key + "|" + jointName, says.hull, hullCenter );
+			hull = ::hullMesh( graph.name + "|" + graph.model->key + "|" + jointName, says.hull, hullCenter );
 			if ( hull ) offset = hullCenter;
 		}
 

@@ -203,12 +203,12 @@ namespace {
 	}
 
 	bool drawInMemory( pod::Graph& graph, size_t draw ) {
-		const int32_t index = graph.settings.stream.world;
+		const int32_t index = graph.model->world;
 		const auto& model = *graph.model;
 		if ( index < 0 || index >= (int32_t) model.nodes.size() ) return true;
 		const int32_t mesh = model.nodes[index].mesh;
 		if ( mesh < 0 || mesh >= (int32_t) model.primitives.size() ) return true;
-		auto& primitives = uf::graph::getStorage( graph ).primitives.map[model.primitives[mesh]];
+		auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives.map[model.primitives[mesh]];
 		return draw >= primitives.size() || primitives[draw].drawCommand.indices > 0 || primitives[draw].lod.levels[0].indices == 0;
 	}
 
@@ -444,7 +444,7 @@ namespace {
 	// Where a graph's records are kept when no path is said
 	// (by the URI it is placed by: the same whichever form of it is read)
 	uf::stl::string savePathOf( const pod::Graph& graph ) {
-		uf::stl::string name = graph.settings.placedUri.empty() ? graph.name : graph.settings.placedUri;
+		uf::stl::string name = graph.placedUri.empty() ? graph.name : graph.placedUri;
 		for ( auto& c : name ) if ( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '.' || c == '-' ) ) c = '_';
 		return "user://saves/" + name + ".records";
 	}
@@ -581,7 +581,7 @@ namespace {
 			scoresOf( metadata, ring, at, here.load, std::max( here.keep, here.load ), wide );
 			GeometryProvider provider( metadata );
 			metadata.geometry.update( wide, provider );
-			bool loading = uf::graph::loadingMeshes( uf::graph::getStorage( *graph ) ) > 0;
+			bool loading = uf::graph::loadingMeshes( *graph ) > 0;
 			for ( uf::region::Id id = 0; id < metadata.regions.map.size(); ++id ) {
 				if ( metadata.geometry.state( id ) != uf::region::Streamer::LOADING ) continue;
 				bool all = true;
@@ -603,7 +603,7 @@ namespace {
 			if ( uf::graph::worldDrawCount( *graph ) != metadata.drawCount ) buildDraws( metadata, *graph );
 			if ( metadata.drawCount == 0 && !metadata.warnedStream && metadata.built ) {
 				metadata.warnedStream = true;
-				const char* why = graph->settings.stream.world < 0 ? "it has no world mesh (a worldspawn's) whose draws it gives up" : "its world mesh has no cache to be read from again (it was imported from its source), so none of its draws can be given up";
+				const char* why = graph->model->world < 0 ? "it has no world mesh (a worldspawn's) whose draws it gives up" : "its world mesh has no cache to be read from again (it was imported from its source), so none of its draws can be given up";
 				if ( metadata.settings.streaming == ext::WorldRegionBehavior::Streaming::AUTO ) { UF_MSG_DEBUG_IN( Scene, "Regions: `stream` has no effect on {}: {}", graph->name, why ); } // (every scene's, where the renderer streams)
 				else { UF_MSG_WARNING( "Regions: `stream` has no effect on {}: {}", graph->name, why ); }
 			}
@@ -886,7 +886,6 @@ namespace {
 				if ( id == uf::region::NONE ) return "no such region";
 				each( id );
 			}
-			auto& storage = uf::graph::getStorage( *graph );
 			const size_t after = here();
 			const size_t entities = gone ? before - std::min( before, after ) : after - std::min( after, before );
 			return arguments[0] + "ed nodes=" + std::to_string( nodes ) + " entities=" + std::to_string( entities ) + ( gone ? " regions_kept=" + std::to_string( kept ) : uf::stl::string() ) + " objects=" + std::to_string( uf::drawable::drawables().items.size() ) + "\n";
@@ -900,7 +899,7 @@ namespace {
 				size_t complex = 0;
 				auto entries = gatherRecords( metadata, *graph, complex );
 				::gatherPlaced( entries, complex );
-				const auto data = uf::record::archive( graph->settings.placedUri.empty() ? graph->name : graph->settings.placedUri, entries );
+				const auto data = uf::record::archive( graph->placedUri.empty() ? graph->name : graph->placedUri, entries );
 				uf::io::mkdir( uf::io::directory( path ) );
 				if ( uf::io::write( path, data ) != data.size() ) return "could not write " + path;
 				return "saved records=" + std::to_string( entries.size() ) + " bytes=" + std::to_string( data.size() ) + " not_said=" + std::to_string( complex ) + " to " + path;
@@ -909,7 +908,7 @@ namespace {
 			if ( !uf::io::readAsBuffer( data, path ) || data.empty() ) return "could not read " + path;
 			uf::stl::vector<uf::record::Entry> entries;
 			uf::stl::string why;
-			if ( !uf::record::unarchive( data, graph->settings.placedUri.empty() ? graph->name : graph->settings.placedUri, entries, &why, graph->name ) ) return path + " is not usable: " + why;
+			if ( !uf::record::unarchive( data, graph->placedUri.empty() ? graph->name : graph->placedUri, entries, &why, graph->name ) ) return path + " is not usable: " + why;
 			size_t toScene = 0, toRecords = 0, refused = 0;
 			placeRecords( metadata, *graph, entries, toScene, toRecords, refused );
 			metadata.pending = true;
@@ -917,7 +916,7 @@ namespace {
 		}
 		if ( !arguments.empty() && arguments[0] == "rebuild" ) {
 			// `regions rebuild`: rebind everything and lay the draws out again, a diagnostic
-			if ( auto* graph = graphOf( metadata ) ) uf::graph::getStorage( *graph ).stale = true;
+			if ( auto* graph = graphOf( metadata ) ) uf::graph::ofGraph<uf::graph::Drawn>( *graph ).stale = true;
 			uf::renderer::states::rebuild = true;
 			return "rebuild asked";
 		}
@@ -925,13 +924,13 @@ namespace {
 			// `regions memory [metres]`: what eviction could give back, in MiB
 			auto* graph = graphOf( metadata );
 			if ( !graph ) return "no graph";
-			auto& storage = uf::graph::getStorage( *graph );
+			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( *graph );
 			if ( arguments.size() > 1 && arguments[1] == "images" ) {
 				std::ostringstream list;
 				size_t place = 0;
-				for ( auto& key : storage.images.keys ) {
-					auto found = storage.images.map.find( key );
-					if ( found == storage.images.map.end() ) continue;
+				for ( auto& key : resources.images.keys ) {
+					auto found = resources.images.map.find( key );
+					if ( found == resources.images.map.end() ) continue;
 					auto& image = found->second;
 					const auto size = image.data.getDimensions();
 					list << place++ << " kind=" << (int) image.kind << " texture=" << image.texture << " detail=" << (int) image.detail << " " << size.x << "x" << size.y << " " << key << "\n";
@@ -940,13 +939,13 @@ namespace {
 			}
 			auto mib = []( size_t bytes ) { std::ostringstream s; s << std::fixed << std::setprecision( 2 ) << bytes / 1048576.0; return s.str(); };
 			size_t meshBytes = 0, bvhBytes = 0, worldBvh = 0, worldVertex = 0, worldIndex = 0, triangles = 0, resident = 0;
-			const int32_t world = graph->settings.stream.world;
+			const int32_t world = graph->model->world;
 			const auto& model = *graph->model;
 			const int32_t worldMesh = 0 <= world && world < (int32_t) model.nodes.size() ? model.nodes[world].mesh : -1;
 			auto bvhSize = []( const pod::BVH& bvh ) { return bvh.indices.size() * sizeof( pod::BVH::index_t ) + bvh.nodes.size() * sizeof( pod::BVH::Node ) + bvh.flatNodes.size() * sizeof( pod::BVH::FlatNode ) + bvh.bounds.size() * sizeof( pod::AABB ) + bvh.qBounds.size() * sizeof( pod::qAABB ); };
 			for ( int32_t i = 0; i < (int32_t) model.meshes.size(); ++i ) {
-				auto found = storage.meshes.map.find( model.meshes[i] );
-				if ( found != storage.meshes.map.end() ) {
+				auto found = resources.meshes.map.find( model.meshes[i] );
+				if ( found != resources.meshes.map.end() ) {
 					size_t bytes = 0;
 					for ( auto& buffer : found->second.buffers ) bytes += buffer.size();
 					meshBytes += bytes;
@@ -955,20 +954,20 @@ namespace {
 						for ( auto& attribute : mesh.vertex.attributes ) if ( attribute.buffer < mesh.buffers.size() ) worldVertex += mesh.buffers[attribute.buffer].size();
 						for ( auto& attribute : mesh.index.attributes ) if ( attribute.buffer < mesh.buffers.size() ) worldIndex += mesh.buffers[attribute.buffer].size();
 						if ( i < (int32_t) model.primitives.size() ) {
-							auto drawn = storage.primitives.map.find( model.primitives[i] );
-							if ( drawn != storage.primitives.map.end() ) for ( auto& primitive : drawn->second ) { triangles += primitive.lod.levels[0].indices; resident += primitive.drawCommand.indices; }
+							auto drawn = resources.primitives.map.find( model.primitives[i] );
+							if ( drawn != resources.primitives.map.end() ) for ( auto& primitive : drawn->second ) { triangles += primitive.lod.levels[0].indices; resident += primitive.drawCommand.indices; }
 						}
 					}
 				}
-				auto bvh = storage.bvhs.map.find( model.meshes[i] );
-				if ( bvh != storage.bvhs.map.end() ) { const size_t bytes = bvhSize( bvh->second ); bvhBytes += bytes; if ( i == worldMesh ) worldBvh = bytes; }
+				auto bvh = resources.bvhs.map.find( model.meshes[i] );
+				if ( bvh != resources.bvhs.map.end() ) { const size_t bytes = bvhSize( bvh->second ); bvhBytes += bytes; if ( i == worldMesh ) worldBvh = bytes; }
 			}
 			uf::stl::unordered_set<uf::stl::string> names( model.images.begin(), model.images.end() );
 			const size_t count = names.size();
 			uf::stl::unordered_map<uf::stl::string, uint8_t> state;
-			const auto slots = uf::graph::textureSlots( storage );
+			const auto slots = uf::graph::textureSlots( resources );
 			auto touch = [&]( int32_t place, bool visible, bool cube ) {
-				const auto key = uf::graph::imageOf( storage, slots, place, cube );
+				const auto key = uf::graph::imageOf( resources, slots, place, cube );
 				if ( key.empty() ) return;
 				auto& s = state[key];
 				if ( visible ) s = 2; else if ( s == 0 ) s = 1;
@@ -980,8 +979,8 @@ namespace {
 			size_t outDraws = 0, worldDraws = 0;
 			for ( const auto& node : model.nodes ) {
 				if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-				auto drawn = storage.primitives.map.find( model.primitives[node.mesh] );
-				if ( drawn == storage.primitives.map.end() ) continue;
+				auto drawn = resources.primitives.map.find( model.primitives[node.mesh] );
+				if ( drawn == resources.primitives.map.end() ) continue;
 				for ( auto& primitive : drawn->second ) {
 					bool visible = primitive.drawCommand.instances > 0 && primitive.drawCommand.indices > 0;
 					if ( ring && node.mesh == worldMesh ) {
@@ -992,9 +991,9 @@ namespace {
 					}
 					touch( primitive.instance.lightmapID, visible, false ); touch( primitive.instance.cubemapID, visible, true );
 					const auto id = primitive.instance.materialID;
-					if ( id < 0 || id >= (int32_t) storage.materials.keys.size() ) continue;
-					auto material = storage.materials.map.find( storage.materials.keys[id] );
-					if ( material == storage.materials.map.end() ) continue;
+					if ( id < 0 || id >= (int32_t) resources.materials.keys.size() ) continue;
+					auto material = resources.materials.map.find( resources.materials.keys[id] );
+					if ( material == resources.materials.map.end() ) continue;
 					for ( int32_t texture : { material->second.indexAlbedo, material->second.indexNormal, material->second.indexEmissive, material->second.indexOcclusion, material->second.indexMetallicRoughness, material->second.indexTransmission } ) touch( texture, visible, false );
 					touch( material->second.indexCubemap, visible, true );
 				}
@@ -1002,8 +1001,8 @@ namespace {
 			size_t cpu = 0, gpu = 0, onlyOut = 0, onlyOutCpu = 0, onlyOutGpu = 0, aliased = 0, resident2D = 0, missing = 0;
 			uf::stl::string missingNames;
 			for ( auto& key : names ) {
-				auto image = storage.images.map.find( key );
-				if ( image == storage.images.map.end() ) continue;
+				auto image = resources.images.map.find( key );
+				if ( image == resources.images.map.end() ) continue;
 				const auto found = state.find( key );
 				const uint8_t use = found == state.end() ? 0 : found->second;
 				const size_t pixels = image->second.data.getPixels().size();
@@ -1020,13 +1019,13 @@ namespace {
 			if ( ring ) out << "ring " << metres << " m: " << outDraws << " of " << worldDraws << " world draws are out\n";
 			out << "meshes: " << model.meshes.size() << " buffers " << mib( meshBytes ) << " MiB | world mesh: vertex " << mib( worldVertex ) << " index " << mib( worldIndex ) << " | its draws' triangles resident " << resident << " of " << triangles
 				<< " (" << ( triangles ? 100.0 * resident / triangles : 100.0 ) << "%) = about " << mib( (size_t) ( ( worldVertex + worldIndex ) * ( triangles ? (double) resident / triangles : 1.0 ) ) ) << " MiB of it needed now\n";
-			out << "texture streaming: enabled=" << graph->settings.stream.enabled << " textures=" << graph->settings.stream.textures << " every=" << graph->settings.stream.every << " s, hash=" << ( graph->settings.stream.hash != 0 ) << "\n";
+			out << "texture streaming: enabled=" << graph->streams.enabled << " textures=" << graph->streams.textures << " every=" << graph->streams.every << " s, hash=" << ( graph->streams.hash != 0 ) << "\n";
 			{
 				size_t drawn = 0, whole = 0;
 				for ( int32_t i = 0; i < (int32_t) model.meshes.size() && i < (int32_t) model.primitives.size(); ++i ) {
 					if ( i == worldMesh ) continue;
-					auto prims = storage.primitives.map.find( model.primitives[i] );
-					if ( prims == storage.primitives.map.end() || prims->second.empty() ) continue;
+					auto prims = resources.primitives.map.find( model.primitives[i] );
+					if ( prims == resources.primitives.map.end() || prims->second.empty() ) continue;
 					size_t each = 0; // (its objects)
 					for ( auto& item : uf::drawable::drawables().items ) each += item.entity && item.entity->getComponent<pod::Drawable>().key == model.primitives[i];
 					for ( auto& primitive : prims->second ) { drawn += primitive.drawCommand.indices / 3 * each; whole += primitive.lod.levels[0].indices / 3 * each; }
@@ -1188,7 +1187,7 @@ namespace {
 		size_t portals = 0;
 		for ( uf::region::Id id = 0; id < metadata.regions.map.size(); ++id ) portals += metadata.regions.map.neighbours( id ).size();
 		out << "policy=" << metadata.settings.policy << " load=" << metadata.streamer.settings.load << " keep=" << metadata.streamer.settings.keep << " regions=" << metadata.regions.map.size() << " portals=" << portals / 2 << " unresolved=" << metadata.regions.unresolved
-			<< " resident=" << metadata.streamer.count( uf::region::Streamer::RESIDENT ) << " viewer=" << ( viewer == uf::region::NONE ? -1 : (long long) metadata.regions.map.at( viewer ).key ) << " loads=" << metadata.stats.loads << " unloads=" << metadata.stats.unloads << " evict=" << ( metadata.settings.evict ? "on" : "off" ) << " evicted=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::evictedMeshes( uf::graph::getStorage( *graph ) ) : (size_t) 0; }() ) << " loading=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::loadingMeshes( uf::graph::getStorage( *graph ) ) : (size_t) 0; }() ) << " evicted_kib=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::evictedBytes( *graph ) / 1024 : (size_t) 0; }() ) << " freeze=" << ( metadata.settings.freeze ? "on" : "off" ) << " frozen=" << ( [&]{ auto* host = uf::Entity::find( metadata.host ); size_t n = 0; if ( host && host->hasComponent<pod::Graph>() ) { auto& graph = host->getComponent<pod::Graph>(); for ( auto& list : metadata.regions.members ) for ( int32_t node : list ) if ( auto* entity = uf::graph::entityOf( graph, node ) ) n += entity->frozen(); } return n; }() ) << " despawn=" << ( metadata.settings.despawn ? "on" : "off" ) << " taken=" << metadata.entityStats.taken << "/" << metadata.entityStats.refused << " brought=" << metadata.entityStats.brought << " bringing=" << metadata.bringing.size() << " made=" << metadata.entityStats.made << " bring_ms=" << metadata.entityStats.worst << "/" << metadata.entityStats.total << " node_ms=" << metadata.entityStats.worstNode << " node=" << metadata.entityStats.worstName << " records=" << metadata.records.size() << " waiting=" << metadata.waiting.size() << " stream=" << ( metadata.settings.stream ? "on" : "off" ) << " draws=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::worldDrawsResident( *graph ) : (size_t) 0; }() ) << "/" << metadata.drawCount << " orphans=" << metadata.orphans << " hide=" << ( metadata.settings.hide ? "on" : "off" ) << " hidden=" << ( [&]{ auto* host = uf::Entity::find( metadata.host ); return host && host->hasComponent<pod::Graph>() ? uf::graph::hiddenCount( uf::graph::getStorage( host->getComponent<pod::Graph>() ) ) : (size_t) 0; }() ) << "\n";
+			<< " resident=" << metadata.streamer.count( uf::region::Streamer::RESIDENT ) << " viewer=" << ( viewer == uf::region::NONE ? -1 : (long long) metadata.regions.map.at( viewer ).key ) << " loads=" << metadata.stats.loads << " unloads=" << metadata.stats.unloads << " evict=" << ( metadata.settings.evict ? "on" : "off" ) << " evicted=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::evictedMeshes( *graph ) : (size_t) 0; }() ) << " loading=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::loadingMeshes( *graph ) : (size_t) 0; }() ) << " evicted_kib=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::evictedBytes( *graph ) / 1024 : (size_t) 0; }() ) << " freeze=" << ( metadata.settings.freeze ? "on" : "off" ) << " frozen=" << ( [&]{ auto* host = uf::Entity::find( metadata.host ); size_t n = 0; if ( host && host->hasComponent<pod::Graph>() ) { auto& graph = host->getComponent<pod::Graph>(); for ( auto& list : metadata.regions.members ) for ( int32_t node : list ) if ( auto* entity = uf::graph::entityOf( graph, node ) ) n += entity->frozen(); } return n; }() ) << " despawn=" << ( metadata.settings.despawn ? "on" : "off" ) << " taken=" << metadata.entityStats.taken << "/" << metadata.entityStats.refused << " brought=" << metadata.entityStats.brought << " bringing=" << metadata.bringing.size() << " made=" << metadata.entityStats.made << " bring_ms=" << metadata.entityStats.worst << "/" << metadata.entityStats.total << " node_ms=" << metadata.entityStats.worstNode << " node=" << metadata.entityStats.worstName << " records=" << metadata.records.size() << " waiting=" << metadata.waiting.size() << " stream=" << ( metadata.settings.stream ? "on" : "off" ) << " draws=" << ( [&]{ auto* graph = graphOf( metadata ); return graph ? uf::graph::worldDrawsResident( *graph ) : (size_t) 0; }() ) << "/" << metadata.drawCount << " orphans=" << metadata.orphans << " hide=" << ( metadata.settings.hide ? "on" : "off" ) << " hidden=" << ( [&]{ auto* host = uf::Entity::find( metadata.host ); return host && host->hasComponent<pod::Graph>() ? uf::graph::hiddenCount( uf::graph::ofGraph<uf::graph::Drawn>( host->getComponent<pod::Graph>() ) ) : (size_t) 0; }() ) << "\n";
 		uf::stl::vector<uf::region::Score> resident;
 		for ( auto id : metadata.streamer.active() ) resident.push_back( { id, 0.0f } );
 		out << "resident:"; keys( resident ); out << "\n";

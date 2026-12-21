@@ -164,12 +164,12 @@ bool uf::geom::write( const uf::stl::string& filename, const pod::Geom& geom, bo
 
 void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	pod::Geom geom;
 	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
 	if ( uf::geom::held( filename ) ) uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ); // (its lightmaps are of what was saved)
-	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.settings.key.empty() ? graph.settings.key : filename ) + "/";
+	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.model->key.empty() ? graph.model->key : filename ) + "/";
 
 	// a material asset by its path: one material of the graph each, whoever names it (none, or one not read: a plain one)
 	uf::stl::unordered_map<uf::stl::string, int32_t> materials;
@@ -186,7 +186,7 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 		}
 		const int32_t index = (int32_t) model.materials.size();
 		model.materials.emplace_back( name );
-		storage.materials[name] = material;
+		resources.materials[name] = material;
 		return materials[asset] = index;
 	};
 
@@ -238,7 +238,7 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 		const auto name = key + uf::graph::nameOf( graph, index ) + FMT_FORMAT( "_{}", object.id );
 		model.meshes.emplace_back( name );
 		model.primitives.emplace_back( name );
-		storage.meshes[name].compile( meshlets, storage.primitives[name] );
+		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
 	uf::asset::processIO( graph.streams.queue, false, true ); // (its materials' images: read as a graph's are, queued by uf::graph::linkMaterial)

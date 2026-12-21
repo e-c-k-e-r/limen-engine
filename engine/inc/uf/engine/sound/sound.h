@@ -59,6 +59,29 @@ namespace uf {
 		// a surface's sound for an event: one of `waves`, volume and pitch picked between their two
 		struct UF_API SurfaceSound { uf::stl::vector<uf::stl::string> waves; pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; static const uf::property::Table& properties(); };
 		typedef uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_map<uf::stl::string, SurfaceSound>> SurfaceSounds; // by surface, by event
+		// what a scene's graphs say of their surfaces (a component of the scene, under its graphs' registry lock): each material's surface by its key (an
+		// importer's, exported beside the materials), given back with its material's last holder; the sounds by surface and event, each the first graph's to
+		// say it as its instance is made (uf::graph::soundOf), given back with that graph (by its token)
+		struct UF_API Surfaces {
+			uf::stl::unordered_map<uf::stl::string, uf::stl::string> byMaterial;
+			SurfaceSounds sounds;
+			uf::stl::unordered_map<uf::stl::string, uint32_t> soundsOf; // the graph that said each, by `<surface>/<event>`
+			// what a graph said given back; how many
+			size_t giveBack( uint32_t token ) {
+				size_t given = 0;
+				for ( auto it = soundsOf.begin(); it != soundsOf.end(); ) {
+					if ( it->second != token ) { ++it; continue; }
+					const auto slash = it->first.rfind( '/' );
+					const auto surface = it->first.substr( 0, slash );
+					if ( auto events = sounds.find( surface ); events != sounds.end() ) {
+						given += events->second.erase( it->first.substr( slash + 1 ) );
+						if ( events->second.empty() ) sounds.erase( events );
+					}
+					it = soundsOf.erase( it );
+				}
+				return given;
+			}
+		};
 		// a graph's `sound.schemas` and `sound.surfaces`
 		struct UF_API GraphSounds {
 			uf::stl::vector<Schema> schemas;

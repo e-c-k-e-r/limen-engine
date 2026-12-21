@@ -54,6 +54,7 @@ namespace {
 		Manifest::Skin said;
 		said.name = skin.name;
 		said.joints.assign( skin.joints.begin(), skin.joints.end() );
+		said.posed = skin.posed;
 
 		size_t matricesSize = skin.inverseBindMatrices.size() * sizeof(pod::Matrix4f);
 		said.inverseBindMatrices = { binFilename, skin.inverseBindMatrices.size(), outBuffer.size(), matricesSize };
@@ -185,7 +186,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	const uf::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
 	const uf::stl::string materialsRoot = shared + "materials/";
 	// where a material is written apart: its name as a path (a Source material's is one; a glTF model's under the model's name), a pack
-	const uf::stl::string keyPrefix = !graph.settings.key.empty() ? graph.settings.key + ":" : uf::stl::string();
+	const uf::stl::string keyPrefix = !graph.model->key.empty() ? graph.model->key + ":" : uf::stl::string();
 	auto materialPathOf = [&]( const uf::stl::string& name ) {
 		uf::stl::string relative = !keyPrefix.empty() && name.starts_with( keyPrefix ) ? name.substr( keyPrefix.size() ) : name; // (a Source material's own path: shared with the others that use it)
 		for ( auto& c : relative ) if ( c == ':' || c == '\\' ) c = '/'; else if ( !( std::isalnum( (unsigned char) c ) || c == '_' || c == '-' || c == '.' || c == '/' ) ) c = '_';
@@ -201,7 +202,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	auto stripsOf = [&]( const uf::stl::string& name, const uf::Mesh& mesh, uf::Mesh& strips ) -> bool {
 	#if UF_USE_MESHOPT
 		if ( !stripsWanted || mesh.topology != uf::mesh::Topology::TRIANGLES ) return false;
-		const auto& primitives = uf::graph::getStorage( graph ).primitives.map;
+		const auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives.map;
 		if ( auto found = primitives.find( name ); found != primitives.end() ) {
 			for ( const auto& primitive : found->second ) for ( size_t level = 1; level < 4; ++level ) if ( primitive.lod.levels[level].indices > 0 ) return false;
 		}
@@ -214,7 +215,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	};
 	// the import's description (not the loader's) and its key
 	saved.imported = model.imported;
-	saved.key = graph.settings.key;
+	saved.key = graph.model->key;
 	// `sound.surfaces` waves from game archives: copied into the export (sounds/), or data/sounds/ when not everything is packed, with .adp where
 	// possible; data/ ones stay as they are
 	const auto* surfacesPath = model.imported ? uf::description::path( "sound.surfaces" ) : nullptr;
@@ -263,7 +264,11 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 #else
 	auto tasks = uf::thread::schedule(false);
 #endif
-	auto& storage = uf::graph::getStorage( graph );
+	// (looked up before the tasks that read them)
+	const auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	const auto& byMaterial = uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial;
+	const auto& probes = uf::graph::ofGraph<pod::AmbientProbes>( graph );
+	const auto& layers = uf::graph::ofGraph<pod::LightLayers>( graph );
 
 	// what of the graph's images a material written apart has: kept there only, the graph's entry for it is where it is (`<path>/<slot>.png`,
 	// under the key the material's reader gives it, `<path>#<slot>`), so it is read once whichever reads it
@@ -271,11 +276,11 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	uf::stl::unordered_map<uf::stl::string, uf::Image> fullImages;
 	for ( const auto& name : model.images ) {
 		uf::Image full;
-		if ( uf::graph::readFull( storage.images.map.at( name ), full ) ) fullImages[name] = std::move( full );
+		if ( uf::graph::readFull( resources.images.map.at( name ), full ) ) fullImages[name] = std::move( full );
 	}
 	const auto wholeImage = [&]( const uf::stl::string& name ) -> const uf::Image& {
 		auto it = fullImages.find( name );
-		return it != fullImages.end() ? it->second : storage.images.map.at( name ).data;
+		return it != fullImages.end() ? it->second : resources.images.map.at( name ).data;
 	};
 
 	struct ImageApart { uf::stl::string key, filename, dtex, dtexFormat; };
@@ -283,12 +288,12 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	if ( materialsApart ) {
 		for ( const auto& name : model.materials ) {
 			const auto path = materialPathOf( name );
-			const auto& material = storage.materials.map.at( name );
+			const auto& material = resources.materials.map.at( name );
 			for ( const auto& field : uf::graph::materialTextures() ) {
 				const char* slot = field.name;
 				const int32_t index = material.*field.index;
 				if ( index < 0 || index >= (int32_t) model.textures.size() ) continue;
-				const auto& texture = storage.textures.map.at( model.textures[index] );
+				const auto& texture = resources.textures.map.at( model.textures[index] );
 				if ( texture.index < 0 || texture.index >= (int32_t) model.images.size() || imagesApart.count( texture.index ) ) continue;
 				const auto& image = wholeImage( model.images[texture.index] );
 				imagesApart[texture.index] = ImageApart{ path + "#" + slot, path + "/" + slot + ".png", path + "/" + slot + ".dtex.png", uf::graph::dtexFormatOf( image, slot ) };
@@ -300,7 +305,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::vector<pod::Material> flatMaterials;
 		flatMaterials.reserve(model.materials.size());
 		for ( auto& name : model.materials ) {
-			flatMaterials.emplace_back(storage.materials.map.at(name));
+			flatMaterials.emplace_back(resources.materials.map.at(name));
 		}
 
 		if (!flatMaterials.empty()) {
@@ -317,9 +322,9 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			uf::stl::vector<uf::stl::string> surfaces;
 			bool surfaced = false;
 			for ( const auto& name : model.materials ) {
-				const auto found = storage.surfaces.find( name );
-				surfaces.emplace_back( found != storage.surfaces.end() ? found->second : uf::stl::string() );
-				surfaced = surfaced || found != storage.surfaces.end();
+				const auto found = byMaterial.find( name );
+				surfaces.emplace_back( found != byMaterial.end() ? found->second : uf::stl::string() );
+				surfaced = surfaced || found != byMaterial.end();
 			}
 			if ( surfaced ) said.surfaces = surfaces;
 		}
@@ -329,13 +334,13 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			auto& paths = saved.materials.paths;
 			for ( size_t i = 0; i < model.materials.size(); ++i ) {
 				const auto path = materialPathOf( model.materials[i] );
-				const auto& material = storage.materials.map.at( model.materials[i] );
+				const auto& material = resources.materials.map.at( model.materials[i] );
 				uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> images;
 				for ( const auto& field : uf::graph::materialTextures() ) {
 					const char* slot = field.name;
 					const int32_t index = material.*field.index;
 					if ( index < 0 || index >= (int32_t) model.textures.size() ) continue;
-					const auto& texture = storage.textures.map.at( model.textures[index] );
+					const auto& texture = resources.textures.map.at( model.textures[index] );
 					if ( texture.index < 0 || texture.index >= (int32_t) model.images.size() ) continue;
 					images.emplace_back( slot, &wholeImage( model.images[texture.index] ) );
 				}
@@ -350,7 +355,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::vector<pod::Texture> flatTextures;
 		flatTextures.reserve(model.textures.size());
 		for ( auto& name : model.textures ) {
-			flatTextures.emplace_back(storage.textures.map.at(name));
+			flatTextures.emplace_back(resources.textures.map.at(name));
 		}
 
 		if (!flatTextures.empty()) {
@@ -373,7 +378,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		said.names.assign( model.samplers.begin(), model.samplers.end() );
 		said.descriptors.reserve( model.samplers.size() );
 		for ( auto& name : model.samplers ) {
-			auto& sampler = storage.samplers.map.at(name);
+			auto& sampler = resources.samplers.map.at(name);
 			said.descriptors.emplace_back( Manifest::Sampler{ filters[(size_t) sampler.min], filters[(size_t) sampler.mag], addresses[(size_t) sampler.u], addresses[(size_t) sampler.v], addresses[(size_t) sampler.w] } );
 		}
 	});
@@ -381,7 +386,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	// what is known of the light about places, for what moves
 	tasks.queue([&]{
 		uf::stl::vector<uint8_t> blob;
-		if ( uf::graph::packAmbientProbes( storage.ambientProbes, blob, graph.token ) ) {
+		if ( uf::graph::packAmbientProbes( probes, blob, graph.token ) ) {
 			uf::stl::string binName = "ambientprobes.bin";
 			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
 			saved.ambientProbes = { binName, blob.size() };
@@ -392,7 +397,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	tasks.queue([&]{
 		uf::stl::vector<uint8_t> blob;
 		Manifest::LightLayers said;
-		if ( uf::lightmap::pack( storage.lightLayers, model.images, said, blob ) ) {
+		if ( uf::lightmap::pack( layers, model.images, said, blob ) ) {
 			uf::stl::string binName = "lightlayers.bin";
 			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
 			said.buffer = binName;
@@ -405,7 +410,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::vector<pod::Primitive> flatPrimitives;
 		size_t totalPrimitives = 0;
 		for ( auto& name : model.primitives ) {
-			totalPrimitives += storage.primitives.map.at(name).size();
+			totalPrimitives += resources.primitives.map.at(name).size();
 		}
 		flatPrimitives.reserve(totalPrimitives);
 
@@ -413,7 +418,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 
 		for ( size_t i = 0; i < model.primitives.size(); ++i ) {
 			auto& name = model.primitives[i];
-			auto& primArray = storage.primitives.map.at(name);
+			auto& primArray = resources.primitives.map.at(name);
 
 			size_t byteOffset = flatPrimitives.size() * sizeof(pod::Primitive);
 			size_t byteLength = primArray.size() * sizeof(pod::Primitive);
@@ -441,7 +446,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::string stripBinName = "meshes.strip." + (settings.compression == "none" ? "bin" : settings.compression);
 
 		for ( auto& name : model.meshes ) {
-			auto& mesh = storage.meshes.map.at(name);
+			auto& mesh = resources.meshes.map.at(name);
 
 			auto& said = saved.meshes.emplace_back();
 			static_cast<Manifest::Body&>( said ) = encode( mesh, meshesBuffer, binName );
@@ -472,8 +477,8 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::vector<uint8_t> colliderBuffer;
 		const uf::stl::string colliderBinName = "colliders." + (settings.compression == "none" ? "bin" : settings.compression);
 		for ( auto& name : model.colliders ) {
-			auto found = storage.meshes.map.find( name );
-			if ( found == storage.meshes.map.end() ) continue;
+			auto found = resources.meshes.map.find( name );
+			if ( found == resources.meshes.map.end() ) continue;
 			auto& said = saved.colliders.emplace_back();
 			static_cast<Manifest::Body&>( said ) = encode( found->second, colliderBuffer, colliderBinName );
 			said.name = name;
@@ -493,7 +498,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		auto offset = 0;
 		size_t stripOffset = 0;
 		for ( auto& name : model.meshes ) {
-			auto& mesh = storage.meshes.map.at(name);
+			auto& mesh = resources.meshes.map.at(name);
 			pod::BVH bvh;
 			uf::bvh::build( bvh, mesh );
 
@@ -531,12 +536,15 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::string binName = "animations.bin";
 
 		// (saved by their own names: what reads it puts its key before them, as uf::graph::animate looks for them)
-		uf::stl::string prefix = graph.settings.key;
+		uf::stl::string prefix = graph.model->key;
 		if ( !prefix.empty() ) prefix += ":";
 		for ( auto& name : model.animations ) {
-			auto& animation = storage.animations.map.at(name);
+			auto& animation = resources.animations.map.at(name);
 			saved.animations[!prefix.empty() && name.starts_with( prefix ) ? name.substr( prefix.size() ) : name] = encode( animation, animsBuffer, binName );
 		}
+		// players: their clips by the names above
+		saved.players.reserve( model.players.size() );
+		for ( const auto& player : model.players ) saved.players.emplace_back( Manifest::Player{ !prefix.empty() && player.name.starts_with( prefix ) ? player.name.substr( prefix.size() ) : player.name, player.skin, player.speed, !player.loop } );
 
 		if ( !animsBuffer.empty() ) {
 			uf::io::write(directory + "/" + binName, animsBuffer);
@@ -550,7 +558,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 		uf::stl::string binName = "skins.bin";
 
 		for ( auto& name : model.skins ) {
-			auto& skin = storage.skins.map.at(name);
+			auto& skin = resources.skins.map.at(name);
 			saved.skins.emplace_back( encode( skin, skinsBuffer, binName ) );
 		}
 
@@ -575,7 +583,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			said.format = (int32_t) image.getFormat();
 			said.layers = image.layers;
 			// importer flags
-			const auto& entry = storage.images.map.at( name );
+			const auto& entry = resources.images.map.at( name );
 			said.cube = entry.kind == uf::renderer::TextureKind::CUBE;
 			said.lightmap = entry.lightmap;
 

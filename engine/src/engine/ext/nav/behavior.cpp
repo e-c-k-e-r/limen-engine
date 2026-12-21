@@ -151,13 +151,13 @@ namespace {
 		auto* host = uf::Entity::find( metadata.host );
 		if ( !host || !host->hasComponent<pod::Graph>() ) return false;
 		auto& graph = host->getComponent<pod::Graph>();
-		auto& storage = uf::graph::getStorage( graph );
+		const auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives;
 		bool any = false;
 		const auto& model = *graph.model;
 		for ( const auto& node : model.nodes ) {
 			if ( uf::graph::nameOf( graph, (int32_t) ( &node - model.nodes.data() ) ) != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
-			auto it = storage.primitives.map.find( model.primitives[node.mesh] );
-			if ( it == storage.primitives.map.end() ) continue;
+			auto it = primitives.map.find( model.primitives[node.mesh] );
+			if ( it == primitives.map.end() ) continue;
 			for ( auto& primitive : it->second ) {
 				if ( !any ) { lo = primitive.instance.bounds.min; hi = primitive.instance.bounds.max; any = true; }
 				lo = uf::vector::min( lo, primitive.instance.bounds.min ); hi = uf::vector::max( hi, primitive.instance.bounds.max );

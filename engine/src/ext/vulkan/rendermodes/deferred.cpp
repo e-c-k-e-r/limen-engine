@@ -712,9 +712,6 @@ void ext::vulkan::DeferredRenderMode::build( bool resized ) {
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
 	auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
 
-	auto& scene = uf::scene::getCurrentScene();
-	auto& storage = uf::graph::getStorage( scene );
-
 	// if resized (or initialized)
 	if ( resized ) {
 	#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
@@ -1191,7 +1188,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 	uf::stl::vector<RenderMode*> layers = ext::vulkan::getRenderModes(uf::stl::vector<uf::stl::string>{"RenderTarget", "Compute"}, false);
 	
 	auto& scene = uf::scene::getCurrentScene();
-	auto& storage = uf::graph::getStorage( scene );
+	const auto& grid = uf::graph::ofCurrentScene<uf::gi::SceneGrid>(); // (read on the recording threads: made with the scene, the lookup makes none)
 
 	auto& commands = getCommands();
 
@@ -1429,13 +1426,13 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				// radiance of the world's grid for this frame's lights and shadow maps
-				if ( giReady && uf::scene::settings.gi.enabled && storage.giPass.surface > 0 ) {
+				if ( giReady && uf::scene::settings.gi.enabled && grid.pass.surface > 0 ) {
 					const uint32_t P = uf::gi::GI_CASCADE_PROBES;
 					const bool dynamicNow = uf::gi::dynamicOn() && uf::gi::dynamicActive;
 					// dynamic bricks with any voxels, passes take GI_DYNAMIC_POOL threads and step on
 					const uint32_t dynamicBricks = dynamicNow ? uf::gi::GI_DYNAMIC_POOL * 512 : 1, dynamicTriangles = dynamicNow ? std::max( 1u, std::min( uf::gi::dynamicTriangles, uf::gi::GI_DYNAMIC_TRIANGLES ) ) * uf::gi::GI_DYNAMIC_LANES : 1;
 					const auto dynamicLevel = [&]( uint32_t level ) { return dynamicNow ? ( uf::gi::GI_DYNAMIC_VOXELS >> ( 3 * level ) ) : 1u; };
-					const uint32_t threads[uf::gi::GI_LIGHT_DONE_PASS] = { dynamicNow ? uf::gi::GI_DYNAMIC_BRICKS : 1, dynamicTriangles, dynamicBricks, storage.giPass.surface, dynamicBricks, storage.giPass.bricks * 73, storage.giPass.lattice[0], storage.giPass.lattice[1], storage.giPass.lattice[2], storage.giPass.lattice[3], dynamicNow ? uf::gi::GI_DYNAMIC_POOL * 73 : 1, dynamicLevel( 4 ), dynamicLevel( 5 ), dynamicLevel( 6 ), uf::gi::PROXIES * 6 * uf::gi::GI_PROXY_FACE, uf::gi::GI_CASCADE_PROBE_COUNT, ( P >> 3 ) * ( P >> 3 ) * ( P >> 3 ) * 1024, ( P >> 2 ) * ( P >> 2 ) * ( P >> 2 ) * 256, ( P >> 1 ) * ( P >> 1 ) * ( P >> 1 ) * 64, P * P * P * 16, ( ( width + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * ( ( height + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ), storage.giPass.bricks * ( 512 / uf::gi::GI_LIGHT_SPREAD ) * 8 * uf::gi::lightWordsMax() /* (22, the light masks: a thread for 4 lights of each of the voxels of a brick that have their turn in a frame, for the most words the masks can have: the buffer says how many it has, and its threads past them find no voxel, so the dispatch is the same whatever buffer the frame was recorded with) */, storage.giPass.bricks * ( 512 / uf::gi::GI_LIGHT_SPREAD ) /* (23: the voxels that had their turn) */ };
+					const uint32_t threads[uf::gi::GI_LIGHT_DONE_PASS] = { dynamicNow ? uf::gi::GI_DYNAMIC_BRICKS : 1, dynamicTriangles, dynamicBricks, grid.pass.surface, dynamicBricks, grid.pass.bricks * 73, grid.pass.lattice[0], grid.pass.lattice[1], grid.pass.lattice[2], grid.pass.lattice[3], dynamicNow ? uf::gi::GI_DYNAMIC_POOL * 73 : 1, dynamicLevel( 4 ), dynamicLevel( 5 ), dynamicLevel( 6 ), uf::gi::PROXIES * 6 * uf::gi::GI_PROXY_FACE, uf::gi::GI_CASCADE_PROBE_COUNT, ( P >> 3 ) * ( P >> 3 ) * ( P >> 3 ) * 1024, ( P >> 2 ) * ( P >> 2 ) * ( P >> 2 ) * 256, ( P >> 1 ) * ( P >> 1 ) * ( P >> 1 ) * 64, P * P * P * 16, ( ( width + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * ( ( height + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ), grid.pass.bricks * ( 512 / uf::gi::GI_LIGHT_SPREAD ) * 8 * uf::gi::lightWordsMax() /* (22, the light masks: a thread for 4 lights of each of the voxels of a brick that have their turn in a frame, for the most words the masks can have: the buffer says how many it has, and its threads past them find no voxel, so the dispatch is the same whatever buffer the frame was recorded with) */, grid.pass.bricks * ( 512 / uf::gi::GI_LIGHT_SPREAD ) /* (23: the voxels that had their turn) */ };
 					// passes in groups with no reads of another's writes: one barrier per group, may overlap
 					// 1 to 3 voxelize, 4 light static, 5 + 16 moving and probes, 15 shapes, 6 to 10 static levels, 11 to 14 dynamic, 17 to 20 cascades
 					static const uint32_t groups[][3] = { { 1, 0, 0 }, { 2, 0, 0 }, { 3, 0, 0 }, { 22, 0, 0 }, { 23, 0, 0 }, { 4, 0, 0 }, { 5, 16, 0 }, { 15, 0, 0 }, { 6, 11, 17 }, { 7, 12, 18 }, { 8, 13, 19 }, { 9, 14, 20 }, { 10, 0, 0 }, { 21, 0, 0 } };

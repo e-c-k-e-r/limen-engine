@@ -5,6 +5,8 @@
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/scene/behavior.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/gi/static.h>
+#include <uf/engine/scene/settings.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/camera/camera.h>
 #include <uf/utils/math/physics.h>
@@ -223,6 +225,55 @@ uf::Scene::Graph uf::Scene::getGraph() {
 	return Graph( std::shared_ptr<const Graph::container_t>( snapshot, &snapshot->entities ) );
 }
 
+namespace {
+	// after every entity's tick: each module on its own components of the scene, in this order (under the registry's lock from the lightmaps to the masks): the
+	// GI's grid follows the eye; changed lightmaps made before the draws that read them; the touched draws given (stale); where the drawables are now (their
+	// ambient light); the renderer's scene made; the GI's grid and movers sent when the draws were (stale); its masks; the graphs woken when an array was
+	// made again (they bind it)
+	void lateTick( uf::Scene& scene ) {
+	#if !UF_ENV_DREAMCAST
+		uf::gi::followEye( scene );
+	#endif
+		auto& resources = scene.getComponent<uf::graph::Resources>();
+		auto& drawn = scene.getComponent<uf::graph::Drawn>();
+		bool rebuild = false;
+		{
+			std::lock_guard<std::mutex> lock( *resources.mutex );
+		#if !UF_ENV_DREAMCAST
+			if ( uf::graph::updateLightmaps( scene.getComponent<pod::LightLayers>(), resources ) > 0 ) uf::gi::fieldTouched();
+		#else
+			uf::graph::updateLightmaps( scene.getComponent<pod::LightLayers>(), resources );
+		#endif
+			const bool stale = drawn.stale;
+			if ( stale ) {
+				UF_PROFILE_ZONE("graph tick: draws");
+				drawn.stale = false;
+				uf::graph::sendDraws( drawn, resources );
+			}
+			uf::drawable::tick( &scene.getComponent<pod::AmbientProbes>() );
+			{ UF_PROFILE_ZONE("graph tick: renderer scene");
+			rebuild = uf::renderer::updateScene( drawn.scene, uf::scene::settings.rt.emitters ) || rebuild;
+			}
+		#if !UF_ENV_DREAMCAST
+			auto& grid = scene.getComponent<uf::gi::SceneGrid>();
+			if ( stale ) {
+				UF_PROFILE_ZONE("graph tick: gi");
+				rebuild = uf::gi::upload( grid, drawn.scene ) || rebuild;
+				static thread_local uf::stl::vector<uint32_t> rows, triangles;
+				uf::renderer::dynamicRows( drawn.scene, rows, triangles );
+				rebuild = uf::gi::dynamics( drawn.scene, rows, triangles ) || rebuild;
+			}
+			if ( uf::renderer::movedLastUpdate( drawn.scene ) ) uf::gi::dynamicTouched();
+			rebuild = uf::gi::growLightMasks( grid, drawn.scene ) || rebuild;
+			uf::gi::maskTick( grid, drawn.scene );
+		#endif
+			if ( rebuild ) uf::renderer::states::rebuild = true; // (what reads an array made again is bound again)
+		}
+		drawn.shouldRebind = rebuild;
+		if ( rebuild ) uf::graph::wakeGraphs();
+	}
+}
+
 uf::stl::vector<uf::Scene*> uf::scene::scenes;
 bool uf::scene::printTaskCalls = false;
 
@@ -306,10 +357,8 @@ void uf::scene::unloadScene() {
 		metadataScene.mount.packed.clear();
 	}
 	
-	// destroy graph
-	if ( current->hasComponent<pod::Graph::Storage>() ) {
-		uf::graph::destroy( current->getComponent<pod::Graph::Storage>() );
-	}
+	// what it has of its graphs on the GPU
+	if ( current->hasComponent<uf::graph::Drawn>() ) uf::graph::destroy( *current );
 	// destroy physics state
 	if ( current->hasComponent<pod::World>() ) {
 		uf::physics::terminate( *current );
@@ -420,7 +469,7 @@ void uf::scene::tick() {
 	{ UF_PROFILE_ZONE("scene awake"); awake.park( [&]( size_t i ){ return cache->asleep( i ); } ); }
 	// what its entities sent that is due, and what that sends that is due now
 	if ( auto* io = uf::io::stateOf( scene.getUid(), false ) ) { UF_PROFILE_ZONE("io"); uf::io::tick( *io ); }
-	{ UF_PROFILE_ZONE("graph tick"); uf::graph::tick(); }
+	{ UF_PROFILE_ZONE("graph tick"); ::lateTick( scene ); }
 
 	uf::debug::draw( uf::time::delta );
 	uf::text::drawWorlds( uf::time::delta );

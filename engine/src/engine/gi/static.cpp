@@ -6,6 +6,7 @@
 #include <uf/utils/mesh/algorithms.h>
 #include <uf/engine/graph/residency.h>
 #include <uf/engine/graph/spawn.h>
+#include <uf/engine/scene/scene.h>
 #include <uf/utils/math/transform.h>
 #include <uf/utils/math/matrix.h>
 #include <uf/engine/ext.h>
@@ -85,22 +86,23 @@ namespace {
 	}
 }
 
-bool uf::gi::stopsLight( pod::Graph::Storage& storage, int32_t materialID ) {
-	if ( materialID < 0 || materialID >= (int32_t) storage.materials.keys.size() ) return true;
-	const auto it = storage.materials.map.find( storage.materials.keys[materialID] );
-	return it == storage.materials.map.end() || uf::renderer::stopsLight( it->second );
+bool uf::gi::stopsLight( const uf::graph::Resources& resources, int32_t materialID ) {
+	if ( materialID < 0 || materialID >= (int32_t) resources.materials.keys.size() ) return true;
+	const auto it = resources.materials.map.find( resources.materials.keys[materialID] );
+	return it == resources.materials.map.end() || uf::renderer::stopsLight( it->second );
 }
 
 size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs ) {
 	if ( !uf::renderer::caps().gi ) return 0;
 	if ( !uf::scene::settings.gi.enabled ) return 0;
 	if ( graph.released ) return 0;
-	auto& storage = uf::graph::getStorage( graph );
+	auto& grid = uf::graph::ofGraph<uf::gi::SceneGrid>( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	const uint32_t token = uf::graph::tokenOf( graph );
 	const float voxelSize = uf::scene::settings.gi.voxel;
 	const uint32_t band = uf::scene::settings.gi.band;
-	if ( !storage.giWorld ) storage.giWorld = std::make_shared<StaticWorld>();
-	auto& world = *storage.giWorld;
+	if ( !grid.world ) grid.world = std::make_shared<StaticWorld>();
+	auto& world = *grid.world;
 	std::lock_guard<std::mutex> lock( world.mutex );
 	const auto started = std::chrono::steady_clock::now();
 	world.more = false;
@@ -123,12 +125,12 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 		if ( !uf::graph::isStaticWorld( graph, node ) ) continue;
 		if ( world.name.empty() || cacheName < world.name ) world.name = cacheName;
 
-		auto meshIt = storage.meshes.map.find( graphModel.meshes[node.mesh] );
-		auto primitivesIt = storage.primitives.map.find( graphModel.primitives[node.mesh] );
-		if ( meshIt == storage.meshes.map.end() ) continue;
+		auto meshIt = resources.meshes.map.find( graphModel.meshes[node.mesh] );
+		auto primitivesIt = resources.primitives.map.find( graphModel.primitives[node.mesh] );
+		if ( meshIt == resources.meshes.map.end() ) continue;
 		auto& mesh = meshIt->second;
 		mesh.updateDescriptor();
-		const uf::stl::vector<pod::Primitive>* primitives = primitivesIt == storage.primitives.map.end() ? NULL : &primitivesIt->second;
+		const uf::stl::vector<pod::Primitive>* primitives = primitivesIt == resources.primitives.map.end() ? NULL : &primitivesIt->second;
 		const pod::Matrix4f model = uf::graph::placeOf( graph, (int32_t) index );
 
 		// the draws that are loaded, by the slice they are of
@@ -136,11 +138,11 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 		for ( size_t viewID = 0; viewID < mesh.buffer_views.size(); ++viewID ) {
 			const auto& view = mesh.buffer_views[viewID];
 			if ( !view.has( "position" ) || !view.has( "index" ) || !view["position"].valid() || !view["index"].valid() || view.index.count < 3 ) continue; // what is not loaded: a graph that streams
-			if ( primitives && viewID < primitives->size() && !uf::gi::stopsLight( storage, (*primitives)[viewID].instance.materialID ) ) continue;
+			if ( primitives && viewID < primitives->size() && !uf::gi::stopsLight( resources, (*primitives)[viewID].instance.materialID ) ) continue;
 			draws[primitives && viewID < primitives->size() ? (*primitives)[viewID].instance.auxID : 0].emplace_back( (uint32_t) viewID );
 		}
 
-		// slices are by token, node, slice: two graphs in a storage have nodes of the same number
+		// slices are by token, node, slice: two graphs in a scene have nodes of the same number
 		const uf::stl::string prefix = FMT_FORMAT( "{}:{}:", token, index );
 		for ( auto& [slice, ids] : draws ) {
 			const uf::stl::string key = FMT_FORMAT( "{}{}", prefix, slice );
@@ -178,7 +180,7 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 		for ( auto& key : gone ) { world.slices.erase( key ); ++rebuilt; }
 		if ( world.more ) break;
 	}
-	if ( rebuilt > 0 ) storage.giStaticDirty = true;
+	if ( rebuilt > 0 ) grid.dirty = true;
 	return rebuilt;
 }
 
@@ -186,10 +188,10 @@ size_t uf::gi::follow( pod::Graph& graph, const pod::Vector3f& eye, double budge
 	if ( !uf::renderer::caps().gi ) return 0;
 	const float reach = reachOf();
 	if ( reach <= 0.0f || !uf::scene::settings.gi.enabled || graph.released ) return 0;
-	auto& storage = uf::graph::getStorage( graph );
+	auto& grid = uf::graph::ofGraph<uf::gi::SceneGrid>( graph );
 	{
-		if ( !storage.giWorld ) storage.giWorld = std::make_shared<StaticWorld>();
-		auto& world = *storage.giWorld;
+		if ( !grid.world ) grid.world = std::make_shared<StaticWorld>();
+		auto& world = *grid.world;
 		std::lock_guard<std::mutex> lock( world.mutex );
 		const float step = reach * 0.5f;
 		const pod::Vector3i cell = { int32_t( std::floor( eye.x / step ) ), int32_t( std::floor( eye.y / step ) ), int32_t( std::floor( eye.z / step ) ) };
@@ -202,21 +204,44 @@ size_t uf::gi::follow( pod::Graph& graph, const pod::Vector3f& eye, double budge
 	if ( ms > 30.0 ) UF_MSG_INFO( "GI static: the grid was made again for the eye in {:.0f} ms ({} slices): the frame waited for it (a larger slice than the budget)", ms, rebuilt );
 	return rebuilt;
 }
+// `engine.scenes.gi.reach` makes the static grid follow the eye, the world ring tells it, else it's saved once
+void uf::gi::followEye( uf::Scene& scene ) {
+	if ( !uf::renderer::caps().gi || uf::gi::reach() <= 0.0f ) return;
+	static uf::stl::unordered_map<uint32_t, std::pair<size_t, bool>> known;
+	auto& controller = scene.getController();
+	if ( !controller.hasComponent<pod::Transform<>>() ) return;
+	const pod::Vector3f eye = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position;
+	for ( auto entity : scene.getGraph() ) {
+		if ( !entity->hasComponent<pod::Graph>() ) continue;
+		auto& graph = entity->getComponent<pod::Graph>();
+		const auto& model = *graph.model;
+		if ( model.nodes.empty() || graph.released ) continue;
+		auto& seen = known[uf::graph::tokenOf( graph )];
+		if ( seen.first != model.nodes.size() ) {
+			seen.first = model.nodes.size(); seen.second = false;
+			for ( const auto& node : model.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( graph, node ) ) { seen.second = true; break; }
+		}
+		if ( !seen.second ) continue;
+		pod::Vector3f at = eye;
+		if ( entity->hasComponent<pod::Transform<>>() ) at = at - uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
+		uf::gi::follow( graph, at );
+	}
+}
 
 float uf::gi::reach() { return reachOf(); }
 
-size_t uf::gi::dropSlices( pod::Graph::Storage& storage, uint32_t token, int32_t node ) {
+size_t uf::gi::dropSlices( uf::gi::SceneGrid& grid, uint32_t token, int32_t node ) {
 	if ( !uf::renderer::caps().gi ) return 0;
-	if ( !storage.giWorld || token == 0 ) return 0;
+	if ( !grid.world || token == 0 ) return 0;
 	const uf::stl::string prefix = node < 0 ? FMT_FORMAT( "{}:", token ) : FMT_FORMAT( "{}:{}:", token, node );
-	std::lock_guard<std::mutex> lock( storage.giWorld->mutex );
+	std::lock_guard<std::mutex> lock( grid.world->mutex );
 	size_t dropped = 0;
-	for ( auto it = storage.giWorld->slices.begin(); it != storage.giWorld->slices.end(); ) {
+	for ( auto it = grid.world->slices.begin(); it != grid.world->slices.end(); ) {
 		if ( !it->first.starts_with( prefix ) ) { ++it; continue; }
-		it = storage.giWorld->slices.erase( it );
+		it = grid.world->slices.erase( it );
 		++dropped;
 	}
-	if ( dropped > 0 ) storage.giStaticDirty = true;
+	if ( dropped > 0 ) grid.dirty = true;
 	return dropped;
 }
 
@@ -293,51 +318,51 @@ namespace {
 	}
 }
 
-void uf::gi::maskTick( pod::Graph::Storage& storage ) {
+void uf::gi::maskTick( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 #if UF_USE_LZ4
 	if ( !uf::renderer::caps().gi ) return;
-	if ( storage.giMaskState != 1 || storage.giBrickKeys.size() != storage.giPass.bricks || storage.giLightWords == 0 || !storage.giWorld ) return;
-	if ( ++storage.giMaskTicks < GI_LIGHT_SPREAD * 2 + 60 ) return;
+	if ( grid.maskState != 1 || grid.brickKeys.size() != grid.pass.bricks || grid.lightWords == 0 || !grid.world ) return;
+	if ( ++grid.maskTicks < GI_LIGHT_SPREAD * 2 + 60 ) return;
 	const uint32_t epoch = currentLightEpoch();
 	if ( !epoch ) return;
-	storage.giMaskTicks = GI_LIGHT_SPREAD;
-	uf::stl::vector<uint32_t> masks( lightMaskBytes( storage.giPass.bricks, storage.giLightWords ) / sizeof(uint32_t), 0u );
-	if ( !uf::renderer::downloadArray( storage.scene, uf::renderer::SceneArray::GI_LIGHT_MASK, masks.data(), masks.size() * sizeof(uint32_t) ) ) { storage.giMaskState = 0; return; }
-	const uint32_t words = storage.giLightWords;
+	grid.maskTicks = GI_LIGHT_SPREAD;
+	uf::stl::vector<uint32_t> masks( lightMaskBytes( grid.pass.bricks, grid.lightWords ) / sizeof(uint32_t), 0u );
+	if ( !uf::renderer::downloadArray( scene, uf::renderer::SceneArray::GI_LIGHT_MASK, masks.data(), masks.size() * sizeof(uint32_t) ) ) { grid.maskState = 0; return; }
+	const uint32_t words = grid.lightWords;
 	size_t made = 0;
 	for ( size_t base = GI_LIGHT_MASK_HEADER; base < masks.size(); base += words + 1 ) made += masks[base] == epoch;
-	if ( made < storage.giPass.surface ) {
-		if ( ++storage.giMaskTries >= 3 ) storage.giMaskState = 0; // it does not get made: not kept
+	if ( made < grid.pass.surface ) {
+		if ( ++grid.maskTries >= 3 ) grid.maskState = 0; // it does not get made: not kept
 		return;
 	}
-	writeMasks( storage.giWorld->name, words, epoch, storage.giBrickKeys, masks );
-	storage.giMaskState = 2;
-	UF_MSG_INFO( "GI static: the masks of the lights were saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", made, storage.giPass.surface, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
+	writeMasks( grid.world->name, words, epoch, grid.brickKeys, masks );
+	grid.maskState = 2;
+	UF_MSG_INFO( "GI static: the masks of the lights were saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", made, grid.pass.surface, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
 #endif
 }
 
-bool uf::gi::upload( pod::Graph::Storage& storage ) {
+bool uf::gi::upload( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 	if ( !uf::renderer::caps().gi ) return false;
-	if ( !storage.giStaticDirty || !storage.giWorld ) return false;
-	storage.giStaticDirty = false;
+	if ( !grid.dirty || !grid.world ) return false;
+	grid.dirty = false;
 	// what the shaders read is the slices merged (one grid: a brick two share is one)
 	const auto started = std::chrono::steady_clock::now();
 	{
-		std::lock_guard<std::mutex> lock( storage.giWorld->mutex );
+		std::lock_guard<std::mutex> lock( grid.world->mutex );
 		auto merged = std::make_shared<BrickGrid>( uf::scene::settings.gi.voxel, uf::scene::settings.gi.band );
-		for ( auto& [key, slice] : storage.giWorld->slices ) merged->merge( slice.grid );
-		storage.giStatic = merged;
+		for ( auto& [key, slice] : grid.world->slices ) merged->merge( slice.grid );
+		grid.merged = merged;
 	}
 	const double mergeMs = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - started ).count();
-	const auto& grid = *storage.giStatic;
-	const auto& bricks = grid.bricks();
+	const auto& merged = *grid.merged;
+	const auto& bricks = merged.bricks();
 	if ( bricks.empty() ) {
-		UF_MSG_INFO( "GI static: no bricks ({} slices): the shaders are told there is no grid", storage.giWorld->slices.size() );
+		UF_MSG_INFO( "GI static: no bricks ({} slices): the shaders are told there is no grid", grid.world->slices.size() );
 		static const uint32_t nothing[GI_HEADER_WORDS] = {};
-		const bool changed = storage.giPass.surface != 0 || storage.giPass.bricks != 0;
-		storage.giPass = {};
-		storage.giLightWords = 0;
-		return uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_PAGES, (const void*) nothing, sizeof(nothing) ) || changed;
+		const bool changed = grid.pass.surface != 0 || grid.pass.bricks != 0;
+		grid.pass = {};
+		grid.lightWords = 0;
+		return uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_PAGES, (const void*) nothing, sizeof(nothing) ) || changed;
 	}
 
 	pod::Vector3i lo = { INT_MAX, INT_MAX, INT_MAX }, hi = { INT_MIN, INT_MIN, INT_MIN };
@@ -361,7 +386,7 @@ bool uf::gi::upload( pod::Graph::Storage& storage ) {
 	}
 
 	// voxels at the surface bounce light, a radiance is made for them every frame
-	const int16_t surfaceLimit = int16_t( std::lround( 0.75f * grid.voxelSize() / grid.bandSize() * 32766.0f ) );
+	const int16_t surfaceLimit = int16_t( std::lround( 0.75f * merged.voxelSize() / merged.bandSize() * 32766.0f ) );
 	uf::stl::vector<uint32_t> surface;
 	uf::stl::vector<Voxel> voxels( bricks.size() * BRICK_VOXELS );
 	for ( size_t b = 0; b < bricks.size(); ++b ) {
@@ -379,7 +404,7 @@ bool uf::gi::upload( pod::Graph::Storage& storage ) {
 	pages[0] = 1;
 	pages[1] = bits( lo.x ); pages[2] = bits( lo.y ); pages[3] = bits( lo.z );
 	pages[4] = dims.x; pages[5] = dims.y; pages[6] = dims.z;
-	pages[7] = bits( grid.voxelSize() ); pages[8] = bits( grid.brickSize() ); pages[9] = bits( grid.bandSize() );
+	pages[7] = bits( merged.voxelSize() ); pages[8] = bits( merged.brickSize() ); pages[9] = bits( merged.bandSize() );
 	pages[10] = uint32_t( bricks.size() );
 	pages[11] = uint32_t( surface.size() );
 	pages[18] = cascadesOn() ? 1u : 0u;
@@ -402,24 +427,24 @@ bool uf::gi::upload( pod::Graph::Storage& storage ) {
 	if ( surface.empty() ) surface.emplace_back( 0 );
 
 	bool rebuild = false;
-	rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_PAGES, (const void*) pages.data(), pages.size() * sizeof(uint32_t) ) || rebuild;
-	rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_VOXELS, (const void*) voxels.data(), voxels.size() * sizeof(Voxel) ) || rebuild;
-	rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_RADIANCE, (const void*) radiance.data(), radiance.size() * sizeof(uint64_t) ) || rebuild;
-	rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_LATTICE, (const void*) lattice.data(), lattice.size() * sizeof(uint64_t) ) || rebuild;
-	rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_SURFACE, (const void*) surface.data(), surface.size() * sizeof(uint32_t) ) || rebuild;
+	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_PAGES, (const void*) pages.data(), pages.size() * sizeof(uint32_t) ) || rebuild;
+	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_VOXELS, (const void*) voxels.data(), voxels.size() * sizeof(Voxel) ) || rebuild;
+	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_RADIANCE, (const void*) radiance.data(), radiance.size() * sizeof(uint64_t) ) || rebuild;
+	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_LATTICE, (const void*) lattice.data(), lattice.size() * sizeof(uint64_t) ) || rebuild;
+	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_SURFACE, (const void*) surface.data(), surface.size() * sizeof(uint32_t) ) || rebuild;
 	{
 		uint32_t words = lightMasksOn() ? lightWordsAsked.load( std::memory_order_relaxed ) : 0u;
 		MaskFile kept;
-		storage.giMaskState = 0; storage.giMaskTries = 0; storage.giMaskTicks = 0; storage.giBrickKeys.clear();
-		if ( words && reach() <= 0.0f && !storage.giWorld->name.empty() ) {
-			storage.giBrickKeys.resize( bricks.size() );
-			for ( size_t b = 0; b < bricks.size(); ++b ) storage.giBrickKeys[b] = brickKeyOf( bricks[b] );
-			if ( readMasks( storage.giWorld->name, kept ) ) words = std::max( words, kept.words );
-			storage.giMaskState = 1; // to be saved when they are made
+		grid.maskState = 0; grid.maskTries = 0; grid.maskTicks = 0; grid.brickKeys.clear();
+		if ( words && reach() <= 0.0f && !grid.world->name.empty() ) {
+			grid.brickKeys.resize( bricks.size() );
+			for ( size_t b = 0; b < bricks.size(); ++b ) grid.brickKeys[b] = brickKeyOf( bricks[b] );
+			if ( readMasks( grid.world->name, kept ) ) words = std::max( words, kept.words );
+			grid.maskState = 1; // to be saved when they are made
 		}
 		while ( words > 1 && lightMaskBytes( bricks.size(), words ) > limit ) words >>= 1;
 		if ( words == 1 && lightMaskBytes( bricks.size(), words ) > limit ) words = 0;
-		storage.giLightWords = words;
+		grid.lightWords = words;
 		uf::stl::vector<uint32_t> masks( words ? lightMaskBytes( bricks.size(), words ) / sizeof(uint32_t) : 4, 0u );
 		if ( words && kept.words == words ) {
 			uf::stl::unordered_map<uint64_t, uint32_t> where;
@@ -427,30 +452,30 @@ bool uf::gi::upload( pod::Graph::Storage& storage ) {
 			const size_t block = size_t( BRICK_VOXELS ) * ( words + 1 );
 			size_t found = 0;
 			for ( size_t b = 0; b < bricks.size(); ++b ) {
-				auto it = where.find( storage.giBrickKeys[b] );
+				auto it = where.find( grid.brickKeys[b] );
 				if ( it == where.end() ) continue;
 				std::memcpy( &masks[GI_LIGHT_MASK_HEADER + b * block], &kept.blocks[size_t( it->second ) * block], block * sizeof(uint32_t) ); ++found;
 			}
-			if ( found == bricks.size() ) storage.giMaskState = 2; // all of them: nothing to save
+			if ( found == bricks.size() ) grid.maskState = 2; // all of them: nothing to save
 			// masks are for the epoch they were made for, wait for the scene's lights
 			if ( found ) { keptEpoch.store( kept.epoch, std::memory_order_relaxed ); keptUntil.store( uf::time::frame + KEPT_FRAMES, std::memory_order_relaxed ); }
 			UF_MSG_INFO( "GI static: {} of {} bricks have their masks of the lights from the cache (made for the lights' epoch {:08X})", found, bricks.size(), kept.epoch );
 		}
 		masks[0] = words;
-		rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_LIGHT_MASK, (const void*) masks.data(), masks.size() * sizeof(uint32_t) ) || rebuild;
+		rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_LIGHT_MASK, (const void*) masks.data(), masks.size() * sizeof(uint32_t) ) || rebuild;
 	}
 	{
 		uf::stl::vector<uint64_t> cascades( cascadesOn() ? GI_CASCADE_ENTRIES : GI_PROXY_ENTRIES, 0 );
-		rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_CASCADES, (const void*) cascades.data(), cascades.size() * sizeof(uint64_t) ) || rebuild;
+		rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_CASCADES, (const void*) cascades.data(), cascades.size() * sizeof(uint64_t) ) || rebuild;
 	}
 
-	pod::Graph::Storage::GIPass pass;
+	uf::gi::SceneGrid::Pass pass;
 	pass.surface = pages[11]; pass.bricks = uint32_t( bricks.size() );
 	for ( uint32_t k = 0; k < GI_LATTICE_LEVELS; ++k ) pass.lattice[k] = latticeCells[k];
-	rebuild = std::memcmp( &pass, &storage.giPass, sizeof(pass) ) != 0 || rebuild;
-	storage.giPass = pass;
+	rebuild = std::memcmp( &pass, &grid.pass, sizeof(pass) ) != 0 || rebuild;
+	grid.pass = pass;
 
-	UF_MSG_INFO( "GI static: {} slices, {} bricks, {} known voxels ({} at the surface), a lattice of {} x {} x {} cells, {:.1f} MiB of voxels and {:.1f} MiB of radiance (merged in {:.0f} ms)", storage.giWorld->slices.size(), bricks.size(), grid.known(), pages[11], dims.x, dims.y, dims.z, voxelBytes / 1048576.0, radianceBytes / 1048576.0, mergeMs );
+	UF_MSG_INFO( "GI static: {} slices, {} bricks, {} known voxels ({} at the surface), a lattice of {} x {} x {} cells, {:.1f} MiB of voxels and {:.1f} MiB of radiance (merged in {:.0f} ms)", grid.world->slices.size(), bricks.size(), merged.known(), pages[11], dims.x, dims.y, dims.z, voxelBytes / 1048576.0, radianceBytes / 1048576.0, mergeMs );
 	return rebuild;
 }
 bool uf::gi::lightMasksOn() {
@@ -477,16 +502,16 @@ uint32_t uf::gi::lightWordsToGrow( uint32_t current, uint64_t bricks, uint32_t w
 	while ( words > current && lightMaskBytes( bricks, words ) > limit ) words >>= 1;
 	return std::max( words, current );
 }
-bool uf::gi::growLightMasks( pod::Graph::Storage& storage ) {
+bool uf::gi::growLightMasks( uf::gi::SceneGrid& grid, uf::renderer::SceneId scene ) {
 	if ( !uf::renderer::caps().gi ) return false;
-	if ( storage.giLightWords == 0 || storage.giPass.bricks == 0 ) return false;
-	const uint32_t words = lightWordsToGrow( storage.giLightWords, storage.giPass.bricks, lightWordsAsked.load( std::memory_order_relaxed ), uf::renderer::arrayLimit() );
-	if ( words == storage.giLightWords ) return false;
-	uf::stl::vector<uint32_t> masks( lightMaskBytes( storage.giPass.bricks, words ) / sizeof(uint32_t), 0u );
+	if ( grid.lightWords == 0 || grid.pass.bricks == 0 ) return false;
+	const uint32_t words = lightWordsToGrow( grid.lightWords, grid.pass.bricks, lightWordsAsked.load( std::memory_order_relaxed ), uf::renderer::arrayLimit() );
+	if ( words == grid.lightWords ) return false;
+	uf::stl::vector<uint32_t> masks( lightMaskBytes( grid.pass.bricks, words ) / sizeof(uint32_t), 0u );
 	masks[0] = words;
-	const bool another = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_LIGHT_MASK, (const void*) masks.data(), masks.size() * sizeof(uint32_t) );
-	UF_MSG_INFO( "GI static: the masks of the lights have room for {} lights where they had {} ({:.1f} MiB)", words * 32, storage.giLightWords * 32, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
-	storage.giLightWords = words;
+	const bool another = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_LIGHT_MASK, (const void*) masks.data(), masks.size() * sizeof(uint32_t) );
+	UF_MSG_INFO( "GI static: the masks of the lights have room for {} lights where they had {} ({:.1f} MiB)", words * 32, grid.lightWords * 32, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
+	grid.lightWords = words;
 	return another;
 }
 uint32_t uf::gi::lightEpoch( const pod::Light* lights, size_t count ) {
@@ -609,7 +634,7 @@ bool uf::gi::dynamicOn() {
 	return uf::scene::settings.gi.enabled && uf::scene::settings.gi.dynamic;
 }
 
-bool uf::gi::dynamics( pod::Graph::Storage& storage, const uf::stl::vector<uint32_t>& instances, const uf::stl::vector<uint32_t>& triangles ) {
+bool uf::gi::dynamics( uf::renderer::SceneId scene, const uf::stl::vector<uint32_t>& instances, const uf::stl::vector<uint32_t>& triangles ) {
 	if ( !uf::renderer::caps().gi ) return false;
 	bool rebuild = false;
 	if ( !dynamicOn() ) return false;
@@ -627,14 +652,14 @@ bool uf::gi::dynamics( pod::Graph::Storage& storage, const uf::stl::vector<uint3
 	if ( total != dynamicTriangles ) warmFrames = std::max<uint32_t>( warmFrames, 120 );
 	dynamicActive = 0 < count;
 	dynamicTriangles = total;
-	rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_DYN_DRAWS, (const void*) list.data(), list.size() * sizeof(uint32_t) ) || rebuild;
+	rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_DYN_DRAWS, (const void*) list.data(), list.size() * sizeof(uint32_t) ) || rebuild;
 	static uf::stl::vector<uint32_t> field;
-	if ( uf::renderer::arrayBytes( storage.scene, uf::renderer::SceneArray::GI_DYNAMIC ) < GI_DYNAMIC_FIELD_WORDS * sizeof(uint32_t) ) {
+	if ( uf::renderer::arrayBytes( scene, uf::renderer::SceneArray::GI_DYNAMIC ) < GI_DYNAMIC_FIELD_WORDS * sizeof(uint32_t) ) {
 		field.assign( GI_DYNAMIC_FIELD_WORDS, 0u );
 		std::fill( field.begin(), field.begin() + GI_DYNAMIC_VOXELS, 0xFFFFFFFFu );
-		rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_DYNAMIC, (const void*) field.data(), field.size() * sizeof(uint32_t) ) || rebuild;
+		rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_DYNAMIC, (const void*) field.data(), field.size() * sizeof(uint32_t) ) || rebuild;
 		field.assign( GI_DYNAMIC_RADIANCE * 2u, 0u );
-		rebuild = uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::GI_DYN_RADIANCE, (const void*) field.data(), field.size() * sizeof(uint32_t) ) || rebuild;
+		rebuild = uf::renderer::uploadArray( scene, uf::renderer::SceneArray::GI_DYN_RADIANCE, (const void*) field.data(), field.size() * sizeof(uint32_t) ) || rebuild;
 		field.clear(); field.shrink_to_fit();
 	}
 	return rebuild;

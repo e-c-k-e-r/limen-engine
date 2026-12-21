@@ -135,11 +135,11 @@ namespace {
 
 void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	uf::Serializer file;
 	if ( !file.readFromFile( filename ) ) return;
-	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.settings.key.empty() ? graph.settings.key : filename ) + "/";
+	const uf::stl::string root = uf::io::directory( filename ), key = ( !graph.model->key.empty() ? graph.model->key : filename ) + "/";
 
 	// materials, and the textures they have
 	uf::stl::unordered_map<uf::stl::string, int32_t> materials;
@@ -158,13 +158,13 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 			const auto imageKey = key + name;
 			model.images.emplace_back( imageKey );
 			model.textures.emplace_back( imageKey );
-			storage.textures[imageKey].index = (int32_t) model.images.size() - 1;
-			storage.images[imageKey].data = std::move( image );
+			resources.textures[imageKey].index = (int32_t) model.images.size() - 1;
+			resources.images[imageKey].data = std::move( image );
 			material.indexAlbedo = (int32_t) model.textures.size() - 1;
 		}
 		materials[name] = (int32_t) model.materials.size();
 		model.materials.emplace_back( key + name );
-		storage.materials[key + name] = material;
+		resources.materials[key + name] = material;
 	});
 
 	// the nodes: a shape each (or none: `info_player_start`, a place), at its place and turn
@@ -194,7 +194,7 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 	// a draw of its own of each node with faces in it (none: one cell)
 	pod::Vector3ui divisions = { 1, 1, 1 };
 	uint32_t cells = 1;
-	if ( const auto& said = graph.settings.grid.size; said.x || said.y || said.z ) divisions = said;
+	if ( const auto& said = graph.importer.grid.size; said.x || said.y || said.z ) divisions = said;
 	divisions = uf::vector::max( divisions, pod::Vector3ui{ 1, 1, 1 } );
 	{
 		const auto middleOf = [&]( const Part& part, const Quad& f ) {
@@ -274,7 +274,7 @@ void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename
 		}
 		model.meshes.emplace_back( name );
 		model.primitives.emplace_back( name );
-		storage.meshes[name].compile( meshlets, storage.primitives[name] );
+		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
 

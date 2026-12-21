@@ -31,7 +31,7 @@ namespace {
 }
 
 size_t uf::graph::unwrap( pod::Graph& graph ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	const auto& model = *graph.model;
 
 	// a draw's triangles' corners (its own vertices) and where they start in its page
@@ -41,7 +41,7 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 	for ( size_t index = 0; index < model.meshes.size(); ++index ) {
 		const auto& name = model.meshes[index];
 		if ( !asks( graph, index ) ) continue;
-		auto& mesh = storage.meshes[name];
+		auto& mesh = resources.meshes[name];
 		if ( attributeOf( mesh, "st" ) < 0 || attributeOf( mesh, "position" ) < 0 ) { UF_MSG_WARNING( "unwrap: {} has no STs to lay out", name ); continue; }
 		const int32_t st = attributeOf( mesh, "st" );
 		if ( mesh.vertex.attributes[st].descriptor.type != uf::renderer::enums::Type::FLOAT || mesh.vertex.attributes[st].descriptor.components != 2 ) { UF_MSG_WARNING( "unwrap: {}'s STs are not two floats", name ); continue; }
@@ -105,7 +105,7 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 		}
 	}
 	for ( auto& [index, views] : rebuilt ) {
-		auto& mesh = storage.meshes[model.meshes[index]];
+		auto& mesh = resources.meshes[model.meshes[index]];
 		const uf::Mesh source = mesh;
 		const size_t most = mesh.index.size >= 4 ? SIZE_MAX : ( (size_t) 1 << ( mesh.index.size * 8 ) ) - 1;
 		bool fits = true;
@@ -127,7 +127,7 @@ size_t uf::graph::unwrap( pod::Graph& graph ) {
 		mesh.resizeIndices( indices );
 		if ( mesh.indirect.count ) {
 			auto* commands = (pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
-			auto& primitives = storage.primitives[model.meshes[index]];
+			auto& primitives = resources.primitives[model.meshes[index]];
 			size_t vertexID = 0, indexID = 0;
 			for ( size_t v = 0; v < source.buffer_views.size(); ++v ) {
 				const int32_t c = source.buffer_views[v].indirectIndex;

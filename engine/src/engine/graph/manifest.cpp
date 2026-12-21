@@ -7,7 +7,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 7; // (others are refused)
+	constexpr uint16_t VERSION = 8; // (others are refused; 8: its properties packed without their defaults)
 }
 
 const uf::property::Table& uf::graph::Manifest::Range::properties() {
@@ -284,6 +284,17 @@ const uf::property::Table& uf::graph::Manifest::Skin::properties() {
 		UF_PROPERTY( name, "name", "name" ),
 		UF_PROPERTY( joints, "joints", "joints' nodes" ),
 		UF_PROPERTY( inverseBindMatrices, "inverseBindMatrices", "inverse bind matrices" ),
+		UF_PROPERTY( posed, "posed", "a pose: joints where their nodes were put" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::graph::Manifest::Player::properties() {
+	using Self = uf::graph::Manifest::Player;
+	static const auto table = uf::property::table<Self>( "player", {
+		UF_PROPERTY( name, "name", "its animation" ),
+		UF_PROPERTY( skin, "skin", "skin; -1 = none" ),
+		UF_PROPERTY( speed, "speed", "speed" ),
+		UF_PROPERTY( once, "once", "held at its end, else it loops" ),
 	} );
 	return table;
 }
@@ -314,6 +325,7 @@ const uf::property::Table& uf::graph::Manifest::properties() {
 		UF_PROPERTY( bvhs, "bvhs", "meshes' BVHs" ),
 		UF_PROPERTY( animations, "animations", "animations, by name" ),
 		UF_PROPERTY( skins, "skins", "skins" ),
+		UF_PROPERTY( players, "players", "clips played on one skin each" ),
 		UF_PROPERTY( nodes, "nodes", "nodes" ),
 		UF_PROPERTY( root, "root", "its root" ),
 	} );

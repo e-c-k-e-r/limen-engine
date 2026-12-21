@@ -49,22 +49,24 @@ bool uf::graph::isStaticWorld( const pod::Graph& graph, const pod::Node& node ) 
 uf::graph::MeshState uf::graph::meshState( pod::Graph& graph, int32_t meshID ) {
 	const auto& meshes = graph.model->meshes;
 	if ( meshID < 0 || meshID >= (int32_t) meshes.size() ) return MESH_RESIDENT;
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto found = storage.drawn.residency.find( meshes[meshID] );
-	return found == storage.drawn.residency.end() ? MESH_RESIDENT : MeshState( found->second );
+	auto& holder = uf::graph::holderOf( graph );
+	const auto& residency = holder.getComponent<uf::graph::Residency>();
+	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
+	auto found = residency.meshes.find( meshes[meshID] );
+	return found == residency.meshes.end() ? MESH_RESIDENT : MeshState( found->second );
 }
 
 bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string* why, const pod::World* world ) {
 	const auto& model = *graph.model;
 	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() || meshID >= (int32_t) model.primitives.size() ) return say( why, "no such mesh" );
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
+	auto& holder = uf::graph::holderOf( graph );
+	auto& resources = holder.getComponent<uf::graph::Resources>();
+	std::lock_guard<std::mutex> lock( *resources.mutex );
 	const auto& key = model.meshes[meshID];
-	if ( storage.drawn.residency.count( key ) > 0 ) return say( why, "not resident" );
+	if ( holder.getComponent<uf::graph::Residency>().meshes.count( key ) > 0 ) return say( why, "not resident" );
 
-	auto meshIt = storage.meshes.map.find( key );
-	if ( meshIt == storage.meshes.map.end() ) return say( why, "no mesh" );
+	auto meshIt = resources.meshes.map.find( key );
+	if ( meshIt == resources.meshes.map.end() ) return say( why, "no mesh" );
 	auto& mesh = meshIt->second;
 	auto streamIt = model.streams.meshes.find( key );
 	if ( streamIt == model.streams.meshes.end() || streamIt->second.buffers.empty() ) return say( why, "no source" );
@@ -77,7 +79,7 @@ bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string
 	if ( !sourced ) return say( why, "no source for a buffer" );
 	if ( !any ) return say( why, "no data" );
 
-	if ( 0 <= graph.settings.stream.world && graph.settings.stream.world < (int32_t) model.nodes.size() && model.nodes[graph.settings.stream.world].mesh == meshID ) return say( why, "world" );
+	if ( 0 <= model.world && model.world < (int32_t) model.nodes.size() && model.nodes[model.world].mesh == meshID ) return say( why, "world" );
 	// what the nodes of this graph that have it are for: what reads its data while nothing draws it
 	for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 		const auto& node = model.nodes[index];
@@ -112,13 +114,15 @@ bool uf::graph::canEvictMesh( pod::Graph& graph, int32_t meshID, uf::stl::string
 bool uf::graph::evictMesh( pod::Graph& graph, int32_t meshID ) {
 	if ( !uf::graph::canEvictMesh( graph, meshID ) ) return false;
 	const auto& model = *graph.model;
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
+	auto& holder = uf::graph::holderOf( graph );
+	auto& resources = holder.getComponent<uf::graph::Resources>();
+	auto& drawn = holder.getComponent<uf::graph::Drawn>();
+	std::lock_guard<std::mutex> lock( *resources.mutex );
 	const auto& key = model.meshes[meshID];
-	auto& mesh = storage.meshes.map[key];
+	auto& mesh = resources.meshes.map[key];
 
 	// not drawn until asked for (its graphics freed when the frames that may use them are done); its objects keep their rows
-	if ( auto id = storage.drawn.meshIds.find( key ); id != storage.drawn.meshIds.end() ) uf::renderer::undrawMesh( id->second );
+	if ( auto id = drawn.meshIds.find( key ); id != drawn.meshIds.end() ) uf::renderer::undrawMesh( id->second );
 	{
 		auto& drawables = uf::drawable::drawables();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
@@ -127,8 +131,8 @@ bool uf::graph::evictMesh( pod::Graph& graph, int32_t meshID ) {
 	dataBuffers( mesh, [&]( size_t buffer ) { mesh.buffers[buffer].clear(); mesh.buffers[buffer].shrink_to_fit(); } );
 	mesh.updateDescriptor();
 
-	storage.drawn.residency[key] = MESH_EVICTED;
-	uf::graph::touch( storage, model.primitives[meshID] );
+	holder.getComponent<uf::graph::Residency>().meshes[key] = MESH_EVICTED;
+	uf::graph::touch( drawn, model.primitives[meshID] );
 	uf::renderer::states::rebuild = true;
 	return true;
 }
@@ -136,38 +140,43 @@ bool uf::graph::evictMesh( pod::Graph& graph, int32_t meshID ) {
 bool uf::graph::requestMesh( pod::Graph& graph, int32_t meshID ) {
 	const auto& meshes = graph.model->meshes;
 	if ( meshID < 0 || meshID >= (int32_t) meshes.size() ) return false;
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto found = storage.drawn.residency.find( meshes[meshID] );
-	if ( found == storage.drawn.residency.end() ) return false;
+	auto& holder = uf::graph::holderOf( graph );
+	auto& residency = holder.getComponent<uf::graph::Residency>();
+	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
+	auto found = residency.meshes.find( meshes[meshID] );
+	if ( found == residency.meshes.end() ) return false;
 	if ( found->second == MESH_EVICTED ) found->second = MESH_LOADING;
-	storage.stale = true;
+	holder.getComponent<uf::graph::Drawn>().stale = true;
 	return true;
 }
 
 size_t uf::graph::evictedBytes( pod::Graph& graph ) {
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
+	auto& holder = uf::graph::holderOf( graph );
+	auto& resources = holder.getComponent<uf::graph::Resources>();
+	const auto& residency = holder.getComponent<uf::graph::Residency>();
+	std::lock_guard<std::mutex> lock( *resources.mutex );
 	size_t bytes = 0;
 	const auto& streams = graph.model->streams.meshes;
-	for ( auto& pair : storage.drawn.residency ) {
-		auto meshIt = storage.meshes.map.find( pair.first );
+	for ( auto& pair : residency.meshes ) {
+		auto meshIt = resources.meshes.map.find( pair.first );
 		auto streamIt = streams.find( pair.first );
-		if ( meshIt == storage.meshes.map.end() || streamIt == streams.end() ) continue;
+		if ( meshIt == resources.meshes.map.end() || streamIt == streams.end() ) continue;
 		dataBuffers( meshIt->second, [&]( size_t buffer ) { if ( buffer < streamIt->second.buffers.size() ) bytes += streamIt->second.buffers[buffer].length; } );
 	}
 	return bytes;
 }
 
-size_t uf::graph::evictedMeshes( pod::Graph::Storage& storage ) {
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	return storage.drawn.residency.size();
+size_t uf::graph::evictedMeshes( pod::Graph& graph ) {
+	auto& holder = uf::graph::holderOf( graph );
+	const auto& residency = holder.getComponent<uf::graph::Residency>();
+	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
+	return residency.meshes.size();
 }
-uf::graph::TextureSlots uf::graph::textureSlots( pod::Graph::Storage& storage ) {
+uf::graph::TextureSlots uf::graph::textureSlots( const uf::graph::Resources& resources ) {
 	TextureSlots slots;
-	for ( auto& key : storage.images.keys ) {
-		auto found = storage.images.map.find( key );
-		if ( found == storage.images.map.end() ) continue;
+	for ( auto& key : resources.images.keys ) {
+		auto found = resources.images.map.find( key );
+		if ( found == resources.images.map.end() ) continue;
 		const auto kind = found->second.kind;
 		if ( kind == uf::renderer::TextureKind::CUBE ) slots.cube.emplace_back( key );
 		else if ( kind == uf::renderer::TextureKind::FLAT ) slots.flat.emplace_back( key );
@@ -175,10 +184,10 @@ uf::graph::TextureSlots uf::graph::textureSlots( pod::Graph::Storage& storage ) 
 	return slots;
 }
 
-uf::stl::string uf::graph::imageOf( pod::Graph::Storage& storage, const TextureSlots& slots, int32_t texture, bool cube ) {
-	if ( texture < 0 || texture >= (int32_t) storage.textures.keys.size() ) return {};
-	auto found = storage.textures.map.find( storage.textures.keys[texture] );
-	if ( found == storage.textures.map.end() ) return {};
+uf::stl::string uf::graph::imageOf( const uf::graph::Resources& resources, const TextureSlots& slots, int32_t texture, bool cube ) {
+	if ( texture < 0 || texture >= (int32_t) resources.textures.keys.size() ) return {};
+	auto found = resources.textures.map.find( resources.textures.keys[texture] );
+	if ( found == resources.textures.map.end() ) return {};
 	const auto& list = cube ? slots.cube : slots.flat;
 	const int32_t slot = found->second.index;
 	if ( slot < 0 || slot >= (int32_t) list.size() ) return {};
@@ -186,29 +195,32 @@ uf::stl::string uf::graph::imageOf( pod::Graph::Storage& storage, const TextureS
 	return list[slot];
 }
 
-size_t uf::graph::loadingMeshes( pod::Graph::Storage& storage ) {
-	std::lock_guard<std::mutex> lock( *storage.mutex );
+size_t uf::graph::loadingMeshes( pod::Graph& graph ) {
+	auto& holder = uf::graph::holderOf( graph );
+	const auto& residency = holder.getComponent<uf::graph::Residency>();
+	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
 	size_t n = 0;
-	for ( auto& pair : storage.drawn.residency ) n += pair.second == MESH_LOADING;
+	for ( auto& pair : residency.meshes ) n += pair.second == MESH_LOADING;
 	return n;
 }
 
 void graphdetail::meshArrived( pod::Graph& graph, int32_t meshID ) {
 	const auto& model = *graph.model;
 	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() || meshID >= (int32_t) model.primitives.size() ) return;
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	storage.drawn.residency.erase( model.meshes[meshID] );
+	auto& holder = uf::graph::holderOf( graph );
+	auto& residency = holder.getComponent<uf::graph::Residency>();
+	std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
+	residency.meshes.erase( model.meshes[meshID] );
 	// shown, the ones asked to be while it was away
-	if ( !storage.drawn.wanted.empty() ) {
+	if ( !residency.wanted.empty() ) {
 		auto& drawables = uf::drawable::drawables();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
 		for ( auto& item : drawables.items ) {
 			if ( !item.entity || item.entity->getComponent<pod::Drawable>().key != model.primitives[meshID] ) continue;
-			if ( storage.drawn.wanted.erase( item.object ) > 0 ) uf::renderer::setHidden( item.object, false );
+			if ( residency.wanted.erase( item.object ) > 0 ) uf::renderer::setHidden( item.object, false );
 		}
 	}
-	uf::graph::touch( storage, model.primitives[meshID] );
+	uf::graph::touch( holder.getComponent<uf::graph::Drawn>(), model.primitives[meshID] );
 }
 
 namespace {
@@ -216,17 +228,17 @@ namespace {
 		const pod::Node* node = NULL;
 		uf::stl::vector<pod::Primitive>* primitives = NULL;
 	};
-	WorldMesh worldMeshOf( pod::Graph& graph, pod::Graph::Storage& storage ) {
+	WorldMesh worldMeshOf( pod::Graph& graph, uf::graph::Resources& resources ) {
 		WorldMesh world;
 		const auto& model = *graph.model;
-		const int32_t index = graph.settings.stream.world;
+		const int32_t index = model.world;
 		if ( index < 0 || index >= (int32_t) model.nodes.size() ) return world;
 		const auto& node = model.nodes[index];
 		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() || node.mesh >= (int32_t) model.primitives.size() ) return world;
 		auto stream = model.streams.meshes.find( model.meshes[node.mesh] );
 		if ( stream == model.streams.meshes.end() || stream->second.buffers.empty() ) return world;
-		auto primitives = storage.primitives.map.find( model.primitives[node.mesh] );
-		if ( primitives == storage.primitives.map.end() || primitives->second.empty() ) return world;
+		auto primitives = resources.primitives.map.find( model.primitives[node.mesh] );
+		if ( primitives == resources.primitives.map.end() || primitives->second.empty() ) return world;
 		world.node = &node;
 		world.primitives = &primitives->second;
 		return world;
@@ -234,20 +246,20 @@ namespace {
 }
 
 size_t uf::graph::worldDrawCount( pod::Graph& graph ) {
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto world = worldMeshOf( graph, storage );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	std::lock_guard<std::mutex> lock( *resources.mutex );
+	auto world = worldMeshOf( graph, resources );
 	return world.primitives ? world.primitives->size() : 0;
 }
 
 bool uf::graph::worldDrawBoxes( pod::Graph& graph, uf::stl::vector<pod::Vector3f>& lo, uf::stl::vector<pod::Vector3f>& hi, uf::stl::vector<uint32_t>* chunks ) {
 	lo.clear(); hi.clear();
 	if ( chunks ) chunks->clear();
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto world = worldMeshOf( graph, storage );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	std::lock_guard<std::mutex> lock( *resources.mutex );
+	auto world = worldMeshOf( graph, resources );
 	if ( !world.primitives ) return false;
-	const auto model = uf::graph::placeOf( graph, graph.settings.stream.world );
+	const auto model = uf::graph::placeOf( graph, graph.model->world );
 	for ( auto& primitive : *world.primitives ) {
 		const auto& bounds = primitive.instance.bounds;
 		const bool valid = bounds.min.x <= bounds.max.x && bounds.min.y <= bounds.max.y && bounds.min.z <= bounds.max.z;
@@ -265,9 +277,9 @@ bool uf::graph::worldDrawBoxes( pod::Graph& graph, uf::stl::vector<pod::Vector3f
 }
 
 bool uf::graph::setWorldDraws( pod::Graph& graph, const uf::stl::vector<int8_t>& levels ) {
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto world = worldMeshOf( graph, storage );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	std::lock_guard<std::mutex> lock( *resources.mutex );
+	auto world = worldMeshOf( graph, resources );
 	if ( !world.primitives ) return false;
 	uf::stl::vector<int8_t> said( world.primitives->size(), -1 );
 	for ( size_t draw = 0; draw < said.size() && draw < levels.size(); ++draw ) {
@@ -277,19 +289,19 @@ bool uf::graph::setWorldDraws( pod::Graph& graph, const uf::stl::vector<int8_t>&
 		while ( level > 0 && lod.levels[level].indices == 0 ) --level;
 		said[draw] = (int8_t) level;
 	}
-	if ( said == graph.settings.stream.draws ) return false;
-	graph.settings.stream.draws = std::move( said );
+	if ( said == graph.streams.draws ) return false;
+	graph.streams.draws = std::move( said );
 	return true;
 }
 
 bool uf::graph::worldDrawsApplied( pod::Graph& graph ) {
-	return graph.settings.stream.draws.empty() || uf::algo::fnv1a( graph.settings.stream.draws ) == graph.settings.stream.hash;
+	return graph.streams.draws.empty() || uf::algo::fnv1a( graph.streams.draws ) == graph.streams.hash;
 }
 
 size_t uf::graph::worldDrawsResident( pod::Graph& graph ) {
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
-	auto world = worldMeshOf( graph, storage );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	std::lock_guard<std::mutex> lock( *resources.mutex );
+	auto world = worldMeshOf( graph, resources );
 	size_t resident = 0;
 	if ( world.primitives ) for ( auto& primitive : *world.primitives ) resident += primitive.drawCommand.indices > 0;
 	return resident;

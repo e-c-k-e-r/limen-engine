@@ -16,7 +16,7 @@
 #include <uf/utils/memory/unordered_set.h>
 
 namespace {
-	constexpr uint8_t VERSION = 2; // (1: no properties)
+	constexpr uint8_t VERSION = 3; // (1: no properties; 2's are refused: a struct's values were packed otherwise)
 	enum : uint8_t { POSE = 1, SCALE = 2, BODY = 4, SCRIPTS = 8, SECTIONS = 16, PROPERTIES = 32, GONE = 64 };
 
 	// how far from where the map put it counts as a difference (metres, radians, per second)
@@ -281,7 +281,7 @@ uf::stl::vector<uint8_t> uf::record::withSection( const uf::stl::vector<uint8_t>
 	}
 	// (its sections are last: what is before them is kept as it is)
 	Reader reader( bytes );
-	if ( const uint8_t version = reader.u8(); version != VERSION && version != 1 ) return bytes; // (1's is 2's without properties)
+	if ( const uint8_t version = reader.u8(); version != VERSION && version != 1 ) return bytes; // (1's is this one's without properties)
 	const uint8_t flags = reader.u8();
 	if ( flags & POSE ) { reader.vec3(); reader.quat(); }
 	if ( flags & SCALE ) reader.vec3();

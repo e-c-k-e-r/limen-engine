@@ -9,6 +9,7 @@
 #include <uf/utils/renderer/backend.h>
 #include <uf/engine/property/property.h>
 #include <uf/engine/graph/exporter.h>
+#include <uf/engine/graph/graph.h>
 #include <uf/utils/memory/map.h>
 
 namespace ext {
@@ -28,6 +29,7 @@ namespace ext {
 				float gamma = 1.0f;
 				bool useLightmaps = true;
 			} light;
+			uf::stl::vector<pod::Light> lights; // its LIGHTS array as this frame gave it (gathered and filled each tick)
 			struct {
 				float threshold = 1.0f;
 				float smoothness = 1.0f;

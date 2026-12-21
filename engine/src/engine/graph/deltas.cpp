@@ -17,9 +17,9 @@ namespace {
 		return true;
 	}
 	// a texture of a material as a delta says it: a texture's key (its texture's image), else its number
-	void textureOf( int32_t& index, const uf::stl::string& said, const pod::Graph::Storage& storage ) {
+	void textureOf( int32_t& index, const uf::stl::string& said, const uf::graph::Resources& resources ) {
 		if ( said.empty() ) return;
-		if ( const auto found = storage.textures.map.find( said ); found != storage.textures.map.end() ) index = found->second.index;
+		if ( const auto found = resources.textures.map.find( said ); found != resources.textures.map.end() ) index = found->second.index;
 		else ::numberOf( said, index );
 	}
 	// a part's delta by its place
@@ -79,7 +79,7 @@ const pod::Graph::Importer::Material* uf::graph::materialDeltaOf( const pod::Gra
 const pod::Graph::Importer::Mesh* uf::graph::meshDeltaOf( const pod::Graph& graph, int32_t index ) { return ::partOf( graph.importer.parts.meshes, index ); }
 const pod::Graph::Importer::Image* uf::graph::imageDeltaOf( const pod::Graph& graph, int32_t index ) { return ::partOf( graph.importer.parts.images, index ); }
 
-void uf::graph::applyMaterial( pod::Material& material, const pod::Graph::Importer::Material& delta, const pod::Graph::Storage& storage ) {
+void uf::graph::applyMaterial( pod::Material& material, const pod::Graph::Importer::Material& delta, const uf::graph::Resources& resources ) {
 	for ( size_t i = 0; i < 4; ++i ) {
 		if ( !std::isnan( delta.base[i] ) ) material.colorBase[i] = delta.base[i];
 		if ( !std::isnan( delta.emissive[i] ) ) material.colorEmissive[i] = delta.emissive[i];
@@ -102,7 +102,7 @@ void uf::graph::applyMaterial( pod::Material& material, const pod::Graph::Import
 		const auto* property = table.find( key );
 		return property ? *(const uf::stl::string*) property->in( &delta ) : none;
 	};
-	for ( const auto& field : uf::graph::materialTextures() ) ::textureOf( material.*field.index, said( "i", field.name ), storage );
+	for ( const auto& field : uf::graph::materialTextures() ) ::textureOf( material.*field.index, said( "i", field.name ), resources );
 	for ( const auto& mask : uf::graph::materialMasks() ) {
 		const auto& value = said( "m", mask.name );
 		if ( value.empty() ) continue;

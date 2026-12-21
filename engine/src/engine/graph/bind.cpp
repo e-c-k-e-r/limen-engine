@@ -28,22 +28,22 @@
 #include "graph_internal.h"
 
 namespace graphdetail {
-	int32_t placeAmongKind( pod::Graph::Storage& storage, const uf::stl::string& image ) {
-		auto found = storage.images.indices.find( image );
-		if ( found == storage.images.indices.end() ) return -1;
-		const auto kind = storage.images.map[image].kind;
+	int32_t placeAmongKind( uf::graph::Resources& resources, const uf::stl::string& image ) {
+		auto found = resources.images.indices.find( image );
+		if ( found == resources.images.indices.end() ) return -1;
+		const auto kind = resources.images.map[image].kind;
 		if ( kind != uf::renderer::TextureKind::FLAT && kind != uf::renderer::TextureKind::CUBE ) return -1;
 		int32_t place = 0;
-		for ( size_t i = 0; i < found->second; ++i ) if ( storage.images.map[storage.images.keys[i]].kind == kind ) ++place;
+		for ( size_t i = 0; i < found->second; ++i ) if ( resources.images.map[resources.images.keys[i]].kind == kind ) ++place;
 		return place;
 	}
-	size_t imageSlots( pod::Graph::Storage& storage, uf::renderer::TextureKind kind ) {
+	size_t imageSlots( uf::graph::Resources& resources, uf::renderer::TextureKind kind ) {
 		size_t slots = 0;
-		for ( auto& key : storage.images.keys ) if ( storage.images.map[key].kind == kind ) ++slots;
+		for ( auto& key : resources.images.keys ) if ( resources.images.map[key].kind == kind ) ++slots;
 		return slots;
 	}
-	pod::ImageTexture& putImage( pod::Graph::Storage& storage, const uf::stl::string& name, uf::renderer::TextureKind kind ) {
-		auto& images = storage.images;
+	pod::ImageTexture& putImage( uf::graph::Resources& resources, const uf::stl::string& name, uf::renderer::TextureKind kind ) {
+		auto& images = resources.images;
 		for ( size_t i = images.holes.size(); i-- > 0; ) {
 			const size_t at = images.holes[i];
 			if ( images.map[images.keys[at]].kind != kind ) continue;

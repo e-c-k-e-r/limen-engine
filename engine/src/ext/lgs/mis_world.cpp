@@ -177,7 +177,8 @@ namespace impl {
 		const auto* header = reader.read<impl::WRHeader>();
 		if ( !header ) return;
 
-		auto& storage = uf::graph::getStorage(graph);
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto& lightLayers = uf::graph::ofGraph<pod::LightLayers>( graph ); // (`layers` is a face's below)
 	#if !UF_ENV_DREAMCAST
 		uf::graph::builderOf( graph ).set( "graph.ambient.follow", true );
 	#endif
@@ -186,8 +187,8 @@ namespace impl {
 		model.meshes.emplace_back(meshName);
 		model.primitives.emplace_back(meshName);
 
-		auto& mesh = storage.meshes[meshName];
-		auto& primitives = storage.primitives[meshName];
+		auto& mesh = resources.meshes[meshName];
+		auto& primitives = resources.primitives[meshName];
 
 		struct ParsedCell {
 			uint32_t cellIdx;
@@ -357,8 +358,8 @@ namespace impl {
 				pod::Vector2f sh = pod::Vector2f{ (float)texInfo.u, (float)texInfo.v } / 4096.0f;
 
 				pod::Vector2f texSize = { 64.0f, 64.0f };
-				if ( !matName.empty() && storage.images.map.count(matName) ) {
-					const auto& img = storage.images[matName].data;
+				if ( !matName.empty() && resources.images.map.count(matName) ) {
+					const auto& img = resources.images[matName].data;
 					if ( img.size.x > 0 && img.size.y > 0 ) {
 						texSize = { (float)img.size.x, (float)img.size.y };
 					}
@@ -440,7 +441,7 @@ namespace impl {
 						centre = centre / (float) poly.count;
 						const pod::Vector3f normal = uf::vector::normalize( impl::convertPos_NewDark( plane.normal, 1.0f ) );
 						const pod::Vector3f cube[6] = { sum, sum, sum, sum, sum, sum };
-						storage.ambientProbes.add( centre + normal * 0.5f, cube, uf::graph::tokenOf( graph ) );
+						uf::graph::ofGraph<pod::AmbientProbes>( graph ).add( centre + normal * 0.5f, cube, uf::graph::tokenOf( graph ) );
 					}
 				}
 			#endif
@@ -494,7 +495,7 @@ namespace impl {
 							tile.base = entry.image.pixels;
 							tile.layers = layers->second;
 							uf::stl::vector<uint8_t> pixels( (size_t) tile.size.x * tile.size.y * 4 );
-							uf::lightmap::composite( tile, storage.lightLayers, pixels.data() );
+							uf::lightmap::composite( tile, lightLayers, pixels.data() );
 							pod::Image summed = entry.image;
 							summed.pixels = std::move( pixels );
 							uf::atlas::add( nodeAtlas, summed, entry.hash );
@@ -516,8 +517,8 @@ namespace impl {
 				auto& imageKey = model.images.emplace_back(lightmapKey);
 				auto& textureKey = model.textures.emplace_back(lightmapKey);
 
-				storage.images[imageKey].data = uf::atlas::get( nodeAtlas );
-				storage.textures[textureKey].index = imageID;
+				resources.images[imageKey].data = uf::atlas::get( nodeAtlas );
+				resources.textures[textureKey].index = imageID;
 
 				// where the polygons that have animated lights are in it
 				for ( uint32_t faceID : uniqueFaces ) {
@@ -531,9 +532,9 @@ namespace impl {
 					tile.size = tileIt->second.size;
 					tile.base = lightmaps->second.front().image.pixels;
 					tile.layers = layers->second;
-					storage.lightLayers.atlases[imageKey].emplace_back( std::move( tile ) );
+					lightLayers.atlases[imageKey].emplace_back( std::move( tile ) );
 				}
-				storage.images[lightmapKey].lightmap = true;
+				resources.images[lightmapKey].lightmap = true;
 			}
 
 			uf::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
@@ -581,15 +582,15 @@ namespace impl {
 
 		mesh.compile( finalPartitioned, primitives );
 
-		if ( !storage.lightLayers.empty() ) {
+		if ( !lightLayers.empty() ) {
 			size_t tiles = 0;
-			for ( auto& pair : storage.lightLayers.atlases ) tiles += pair.second.size();
+			for ( auto& pair : lightLayers.atlases ) tiles += pair.second.size();
 			uf::stl::vector<int32_t> ids;
-			for ( auto& pair : storage.lightLayers.atlases ) for ( auto& tile : pair.second ) for ( auto& layer : tile.layers ) if ( std::find( ids.begin(), ids.end(), layer.id ) == ids.end() ) ids.emplace_back( layer.id );
+			for ( auto& pair : lightLayers.atlases ) for ( auto& tile : pair.second ) for ( auto& layer : tile.layers ) if ( std::find( ids.begin(), ids.end(), layer.id ) == ids.end() ) ids.emplace_back( layer.id );
 			std::sort( ids.begin(), ids.end() );
 			uf::stl::string list;
 			for ( size_t i = 0; i < ids.size() && i < 16; ++i ) list += FMT_FORMAT( "{} ", ids[i] );
-			UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB, {} lights (objects {}...)", tiles, storage.lightLayers.atlases.size(), storage.lightLayers.bytes() / 1024.0, ids.size(), list);
+			UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB, {} lights (objects {}...)", tiles, lightLayers.atlases.size(), lightLayers.bytes() / 1024.0, ids.size(), list);
 		}
 
 		auto nodeID = model.nodes.size();

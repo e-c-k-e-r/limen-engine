@@ -26,6 +26,16 @@
 uf::stl::vector<uf::stl::string> uf::pack::variants = { "min", "strip", "dtex" };
 
 namespace {
+	// a pack.json's bytes: MAGIC, VERSION (others refused), its properties
+	constexpr uint32_t MANIFEST_MAGIC = 0x4D504655; // "UFPM"
+	constexpr uint16_t MANIFEST_VERSION = 1;
+	bool manifestFrom( const uf::stl::vector<uint8_t>& bytes, uf::pack::Manifest& manifest ) {
+		uf::stl::reader r( bytes.data(), bytes.size() );
+		if ( bytes.size() < 8 || r.u32() != MANIFEST_MAGIC || r.u16() != MANIFEST_VERSION ) return false;
+		r.u16();
+		return uf::property::unpackAll( uf::pack::Manifest::properties(), &manifest, r );
+	}
+
 	inline uint64_t aligned( uint64_t offset ) { return ( offset + uf::pack::ALIGNMENT - 1 ) / uf::pack::ALIGNMENT * uf::pack::ALIGNMENT; }
 	inline uf::stl::string keyOf( const uf::stl::string& path, const uf::stl::string& variant ) { return path + '\n' + variant; }
 
@@ -227,8 +237,7 @@ size_t uf::pack::unpack( const uf::stl::string& file, const uf::stl::string& fol
 		if ( entry.format == Format::NATIVE ) {
 			if ( entry.path == "pack.json" ) {
 				Manifest manifest;
-				uf::stl::reader r( bytes.data(), bytes.size() );
-				if ( uf::property::unpackAll( Manifest::properties(), &manifest, r ) ) uf::property::save( Manifest::properties(), &manifest, json ), asJson = true;
+				if ( ::manifestFrom( bytes, manifest ) ) uf::property::save( Manifest::properties(), &manifest, json ), asJson = true;
 			} else for ( const auto& converter : ::converters() ) if ( converter.unpack && converter.unpack( entry.path, bytes, file + "/" + entry.path, json ) ) { asJson = true; break; } // (read where it is: what it names is there)
 			if ( !asJson ) { UF_MSG_ERROR( "{}: {} is bytes nothing reads as JSON", file, entry.path ); continue; }
 		} else if ( entry.format == Format::MSGPACK ) {
@@ -856,8 +865,10 @@ bool uf::pack::manifestOf( const uf::stl::string& uri, Manifest& manifest ) {
 		format = (Format) entry->format;
 	} else if ( !uf::vfs::read( uri + "/pack.json", bytes ) ) return false;
 	if ( format == Format::NATIVE ) {
-		uf::stl::reader r( bytes.data(), bytes.size() );
-		return uf::property::unpackAll( Manifest::properties(), &manifest, r );
+		if ( ::manifestFrom( bytes, manifest ) ) return true;
+		UF_MSG_ERROR( "{}: its pack.json is of another form (its bytes are not this build's): export it again", uri );
+		manifest = Manifest{};
+		return false;
 	}
 	ext::json::Value json;
 	ext::json::DecodingSettings settings;
@@ -869,6 +880,9 @@ bool uf::pack::manifestOf( const uf::stl::string& uri, Manifest& manifest ) {
 }
 uf::stl::vector<uint8_t> uf::pack::bytesOf( const Manifest& manifest ) {
 	uf::stl::writer w;
+	w.u32( ::MANIFEST_MAGIC );
+	w.u16( ::MANIFEST_VERSION );
+	w.u16( 0 );
 	uf::property::packAll( Manifest::properties(), &manifest, w );
 	return w.data();
 }

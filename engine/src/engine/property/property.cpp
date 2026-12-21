@@ -46,12 +46,16 @@ namespace {
 		for ( const auto& n : property.names ) if ( same( n.name, name ) ) { out = n.value; return true; }
 		return false;
 	}
-	// (with a fallback, a set's: a null is the fallback's)
+	// (with a fallback, a set's: a null is the fallback's); read where it is, not a copy of it (a list's, an object's: each level below would copy its own again)
 	bool readInto( const uf::property::Property& property, void* object, const ext::json::Value& json, const void* fallback = NULL ) {
-		ext::json::Value value;
-		if ( !unnamed( property, json, value ) ) return false;
-		if ( fallback && property.codec->assign ) return property.codec->assign( property.in( object ), property.in( fallback ), value );
-		return property.codec->read( property.in( object ), value );
+		ext::json::Value named;
+		const ext::json::Value* value = &json;
+		if ( !property.names.empty() && json.is_string() ) {
+			if ( !unnamed( property, json, named ) ) return false;
+			value = &named;
+		}
+		if ( fallback && property.codec->assign ) return property.codec->assign( property.in( object ), property.in( fallback ), *value );
+		return property.codec->read( property.in( object ), *value );
 	}
 	ext::json::Value written( const uf::property::Property& property, const void* object ) {
 		ext::json::Value json;
@@ -274,31 +278,37 @@ bool uf::property::bytes::get( uf::stl::reader& r, ext::json::Value& json ) {
 	if ( !encoded.empty() ) ext::json::decode( json, encoded, settings );
 	return true;
 }
+// each one that is not its default: its name's hash, its bytes' length (a varint), its bytes, written from their own start (what a float pads to is the
+// same wherever they are put: its reader's window starts there too)
 void uf::property::packAll( const uf::property::Table& table, const void* object, uf::stl::writer& w ) {
-	w.varint( table.properties.size() );
+	size_t said = 0;
+	for ( const auto& property : table.properties ) if ( !isDefault( table, object, property ) ) ++said;
+	w.varint( said );
+	uf::stl::writer part;
 	for ( const auto& property : table.properties ) {
-		w.pad( 4 );
+		if ( isDefault( table, object, property ) ) continue;
+		part.clear();
+		property.codec->pack( property.in( object ), part );
 		w.u32( uf::algo::fnv1a<uint32_t>( property.name ) );
-		const uint32_t at = w.offset();
-		w.u32( 0 );
-		property.codec->pack( property.in( object ), w );
-		const uint32_t end = w.offset();
-		w.seek( at );
-		w.u32( end - at - 4 );
-		w.seek( end );
+		w.varint( part.size() );
+		w.bytes( part.data().data(), part.size() );
 	}
 }
 bool uf::property::unpackAll( const uf::property::Table& table, void* object, uf::stl::reader& r ) {
+	if ( table.defaults ) uf::property::copy( table, object, table.defaults ); // (what is not said is its default, whatever it was)
 	const size_t count = (size_t) r.varint();
+	const size_t size = table.properties.size();
+	size_t next = 0; // (looked for from the one after the last: they are written in its order)
 	for ( size_t i = 0; i < count && r.ok(); ++i ) {
-		r.pad( 4 );
 		const uint32_t hash = r.u32();
-		const uint32_t length = r.u32();
+		const size_t length = (size_t) r.varint();
+		if ( !r.ok() || length > r.remaining() ) return false;
 		auto inside = r.window( length );
-		if ( !r.ok() ) return false;
-		for ( const auto& property : table.properties ) {
+		for ( size_t k = 0; k < size; ++k ) {
+			const auto& property = table.properties[( next + k ) % size];
 			if ( uf::algo::fnv1a<uint32_t>( property.name ) != hash ) continue;
 			if ( !property.codec->unpack( property.in( object ), inside ) ) return false;
+			next = ( next + k + 1 ) % size;
 			break;
 		}
 	}

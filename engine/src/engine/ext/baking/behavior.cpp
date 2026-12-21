@@ -53,7 +53,7 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 		uf::renderer::BakeDesc desc = metadata.desc;
 		desc.size = metadata.size;
 		desc.layers = metadata.max.layers;
-		metadata.bake = uf::renderer::bake( uf::graph::getStorage( scene ).scene, desc );
+		metadata.bake = uf::renderer::bake( uf::graph::ofCurrentScene<uf::graph::Drawn>().scene, desc );
 		if ( !metadata.bake ) { UF_MSG_WARNING( "lightmap baking: the renderer did not start it" ); }
 		else { UF_MSG_DEBUG_IN(Scene, "Baking {} lightmaps", metadata.max.layers); }
 	});
@@ -224,7 +224,7 @@ namespace {
 		if ( json.contains( "baking" ) ) ::upgradeOf( json["baking"] );
 		if ( json.contains( "graph" ) && json["graph"].is_object() && json["graph"].contains( "baking" ) ) ::upgradeOf( json["graph"]["baking"] );
 	}
-	// a graph's baker (on its graph's root entity) is its graph's description's: its entity's `graph.baking` (kept whether it bakes or not: uf::graph::initialize);
+	// a graph's baker (on its graph's root entity) is its graph's description's: its entity's `graph.baking` (kept whether it bakes or not: uf::graph::process);
 	// another's its own `baking`
 	static uf::StaticInitialization bakingProperties( []{
 		using Metadata = ext::BakingBehavior::Metadata;
@@ -232,17 +232,34 @@ namespace {
 		uf::property::Binding own{ &Metadata::properties(), []( uf::Entity& e ) -> void* { return e.hasComponent<Metadata>() && !e.hasComponent<pod::Graph>() ? (void*) &e.getComponent<Metadata>() : nullptr; }, nullptr, ::upgrade };
 		own.recorded = false;
 		uf::property::bind( own );
+		// (`enabled` changed: active as it says now, whatever its lightmaps made it; redrawn)
 		uf::property::Binding graphs{ &Metadata::ofGraph(), []( uf::Entity& e ) -> void* {
 			if ( !e.hasComponent<pod::Graph>() ) return nullptr;
 			auto* root = e.getComponent<pod::Graph>().rootEntity;
 			return root && root->hasComponent<Metadata>() ? (void*) &root->getComponent<Metadata>() : nullptr;
-		}, nullptr };
+		}, []( uf::Entity& e, const uf::property::Property& property ) {
+			if ( !( property.changes & Metadata::BAKE ) || !e.hasComponent<pod::Graph>() ) return;
+			auto& graph = e.getComponent<pod::Graph>();
+			auto& metadata = graph.rootEntity->getComponent<Metadata>();
+			metadata.active = metadata.enabled;
+			uf::graph::redraw( graph );
+		} };
 		graphs.recorded = false;
 		uf::property::bind( graphs );
 	} );
 }
 
-const uf::property::Table& ext::BakingBehavior::Metadata::ofGraph() { static const auto table = uf::property::prefixed( properties(), "graph", "graph.baking" ); return table; }
+const uf::property::Table& ext::BakingBehavior::Metadata::ofGraph() {
+	using Self = ext::BakingBehavior::Metadata;
+	static const auto table = []{
+		auto t = uf::property::prefixed( properties(), "graph", "graph.baking" );
+		std::erase_if( t.properties, []( const uf::property::Property& property ) { return property.name == "graph.baking.resolution"; } );
+		for ( auto& property : t.properties ) if ( property.name == "graph.baking.root" || property.name == "graph.baking.layers" ) property.derive();
+		t.properties.emplace_back( UF_PROPERTY( enabled, "graph.baking.enabled", "bake it (unless lightmaps were loaded)" ).effects( BAKE ) );
+		return t;
+	}();
+	return table;
+}
 // at least one layer
 void ext::BakingBehavior::Metadata::loaded() {
 	max.layers = std::max<size_t>( max.layers, 1 );

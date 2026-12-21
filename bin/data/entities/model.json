@@ -47,7 +47,7 @@
 				"rays": true, // traced where the device can (false: the lights' shadow maps, and no paths)
 				"trigger": { "mode": "rendered", "quit": true },
 			//	"trigger": { "mode": "key", "value": "B" },
-				"output": "./lightmap.%i.png",
+			//	"output": "./lightmap.%i.png", // (none: its own name's, ./lightmap.<its file's name>.%i.png, so a graph does not take another's bake beside it)
 				// the engine's lightmap layout (uf::mesh::unwrap): texels between charts (a bake's surface pass covers what a face touches: none are needed), texels a unit
 				// (0: the most that fit the page), and the crease a chart ends at (degrees)
 				"unwrap": { "padding": 0, "texelsPerUnit": 0, "angle": 45 },
@@ -78,7 +78,7 @@
 				"separate": false
 			},
 			"lights": {
-				"lightmap": "auto",
+				// (no `lightmap`: its default, auto, unless its importer says off; said here, it would be over the importer's)
 			//	"disable if lightmapped": false,
 				"shadows": true
 			},

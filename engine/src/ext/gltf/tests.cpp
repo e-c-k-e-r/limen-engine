@@ -24,7 +24,7 @@ namespace {
 			graph.rootEntity = &root;
 			uf::animator::build( graph );
 		}
-		~Vrm() { graph.rootEntity = NULL; std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
+		~Vrm() { graph.rootEntity = NULL; std::remove( path.c_str() ); graph.importing = nullptr; }
 		uf::Animator& animator() { return *uf::animator::of( graph ); }
 		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( &animator(), node ); }
 	};
@@ -78,7 +78,7 @@ TEST(Vrm_ASpringBoneOfVersionOneHasItsJointsOwnNumbersAndItsColliderGroups, {
 TEST(Vrm_AModelsSpringBonesRunOnItsNodesAndHangFromTheirHead, {
 	Vrm model( R"({"VRM":{"secondaryAnimation":{"boneGroups":[{"stiffiness":0.2,"gravityPower":1.0,"gravityDir":{"x":0,"y":-1,"z":0},"dragForce":0.4,"hitRadius":0.0,"bones":[1],"colliderGroups":[]}],"colliderGroups":[]}}})" );
 	auto& graph = model.graph;
-	graph.settings.renderer.skinned = true;
+	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
 	auto& rig = model.animator().rig;
 	rig.stale = true;
 	// hair already hangs down, gravity and stiffness hold it: it does not move
@@ -104,8 +104,8 @@ namespace {
 			graph.layers = { uf::description::fromKeys( said ) };
 			ext::gltf::load( graph, path );
 		}
-		~Materials() { std::remove( path.c_str() ); if ( graph.storage ) delete graph.storage; }
-		pod::Material& operator[]( size_t i ) { return uf::graph::getStorage( graph ).materials[graph.model->materials[i]]; }
+		~Materials() { std::remove( path.c_str() ); graph.importing = nullptr; }
+		pod::Material& operator[]( size_t i ) { return uf::graph::ofGraph<uf::graph::Resources>( graph ).materials[graph.model->materials[i]]; }
 	};
 }
 
@@ -166,13 +166,13 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 		// (its ID: its extras' `id`, else its place)
 		EXPECT_EQ( uf::graph::idOf( graph, 0 ), uf::stl::string( "n0" ) );
 		EXPECT_EQ( uf::graph::idOf( graph, 1 ), uf::stl::string( "42" ) );
-		auto& storage = uf::graph::getStorage( graph );
-		auto& material = storage.materials[graph.model->materials[0]];
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto& material = resources.materials[graph.model->materials[0]];
 		EXPECT_NEAR( material.colorEmissive.x, 14.0f, 1.0e-5f ); // (its extras' radiance, over its factor of one)
 		EXPECT_NEAR( material.colorEmissive.w, 1.0f, 1.0e-6f );
 		EXPECT_NEAR( material.factorRoughness, 0.25f, 1.0e-6f );
 		// what places it, over them
-		if ( const auto* delta = uf::graph::materialDeltaOf( graph, 0 ) ) uf::graph::applyMaterial( material, *delta, storage );
+		if ( const auto* delta = uf::graph::materialDeltaOf( graph, 0 ) ) uf::graph::applyMaterial( material, *delta, resources );
 		EXPECT_NEAR( material.factorRoughness, 0.75f, 1.0e-6f );
 		EXPECT_NEAR( material.colorEmissive.y, 13.0f, 1.0e-5f );
 		uf::Object parent;
@@ -187,6 +187,6 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderWhatIsSaidBy
 		graph.rootEntity = NULL;
 		for ( auto* child : uf::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (uf::Object*) child; }
 	}
-	if ( graph.storage ) delete graph.storage;
+	graph.importing = nullptr;
 })
 #endif

@@ -520,9 +520,15 @@ namespace {
 	Description built( const ext::json::Value& file, const uf::stl::string& _source, const uf::stl::string& _root, uf::description::Report* report, bool nested, bool keep ) {
 		Description d;
 		if ( !ext::json::isObject( file ) ) return d;
-		// (what is in its `system` block is at its root where that says nothing)
-		ext::json::Value json = file;
-		ext::json::forEach( ::at( file, "system" ), [&]( const uf::stl::string& key, const ext::json::Value& value ) { if ( ext::json::isNull( ::at( json, key.c_str() ) ) ) json[key] = value; } );
+		// (what is in its `system` block is at its root where that says nothing: a copy of it made only then)
+		bool merges = false;
+		ext::json::forEach( ::at( file, "system" ), [&]( const uf::stl::string& key, const ext::json::Value& ) { merges = merges || ext::json::isNull( ::at( file, key.c_str() ) ); } );
+		ext::json::Value merged;
+		if ( merges ) {
+			merged = file;
+			ext::json::forEach( ::at( file, "system" ), [&]( const uf::stl::string& key, const ext::json::Value& value ) { if ( ext::json::isNull( ::at( merged, key.c_str() ) ) ) merged[key] = value; } );
+		}
+		const ext::json::Value& json = merges ? merged : file;
 
 		d.source = !_source.empty() ? _source : ::at( json, "source" ).as<uf::stl::string>( "" );
 		const uf::stl::string root = !_root.empty() ? _root : !d.source.empty() ? uf::io::directory( d.source ) : ::at( json, "root" ).as<uf::stl::string>( "" );
@@ -624,7 +630,7 @@ namespace {
 	void writeFloats( uf::stl::writer& w, const float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::put( w, v[i] ); }
 	void readFloats( uf::stl::reader& r, float* v, size_t n ) { for ( size_t i = 0; i < n; ++i ) uf::property::bytes::get( r, v[i] ); }
 	constexpr uint32_t MAGIC = 0x53444655; // "UFDS"
-	constexpr uint16_t VERSION = 2; // (2: what is under its file's folder said from there, ./x)
+	constexpr uint16_t VERSION = 3; // (3: a struct's values packed without their defaults, others refused; 2: what is under its file's folder said from there, ./x)
 
 	// a path under `base` said from there (./x), so the bytes read the same wherever they are (a pack moved); and back
 	uf::stl::string relativeTo( const uf::stl::string& uri, const uf::stl::string& base ) {
@@ -849,7 +855,8 @@ uf::stl::vector<uint8_t> uf::description::toStream( const Description& d ) {
 }
 bool uf::description::fromStream( Description& d, uf::stl::reader& r, Report* report ) {
 	if ( r.u32() != ::MAGIC ) return false;
-	if ( r.u16() > ::VERSION ) { ::note( report, "a description from a newer build" ); return false; }
+	const uint16_t version = r.u16();
+	if ( version != ::VERSION ) { ::note( report, version > ::VERSION ? "a description from a newer build" : "a description from an older build (a struct's values were packed otherwise)" ); return false; }
 	r.u16();
 	const auto source = d.source; // (what it is read as: what ./x is from)
 	if ( !::body( d, r, report, 0, ::baseOf( source ) ) ) return false;

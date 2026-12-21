@@ -131,7 +131,7 @@ namespace {
 void impl::describeSurfaces( pod::Graph& graph ) {
 	static const char* EVENTS[] = { "stepleft", "stepright", "impactsoft", "impacthard", "scrapesmooth", "scraperough", "bulletimpact", "rolling", "break", "strain" };
 	uf::sound::SurfaceSounds sounds;
-	const auto& said = uf::graph::getStorage( graph ).surfaces;
+	const auto& said = uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial;
 	uf::stl::vector<uf::stl::string> surfaces; // (the ones its materials are: a surface's base is in its own, and "default" is what the engine says unless one of them is it)
 	for ( const auto& material : graph.model->materials ) {
 		const auto found = said.find( material );

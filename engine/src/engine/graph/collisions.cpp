@@ -50,9 +50,9 @@ namespace {
 	int32_t materialOfMesh( pod::Graph& graph, int32_t mesh ) {
 		const auto& primitives = graph.model->primitives;
 		if ( mesh < 0 || (size_t) mesh >= primitives.size() ) return -1;
-		auto& storage = uf::graph::getStorage( graph );
-		auto found = storage.primitives.map.find( primitives[mesh] );
-		if ( found == storage.primitives.map.end() || found->second.empty() ) return -1;
+		const auto& held = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives.map;
+		auto found = held.find( primitives[mesh] );
+		if ( found == held.end() || found->second.empty() ) return -1;
 		return (int32_t) found->second.front().instance.materialID;
 	}
 	// what a body is of when it is not a mesh: the node of a graph it is (its mesh's material; a node without one, a ragdoll's limb, its graph's first), or a
@@ -77,7 +77,7 @@ namespace {
 	// a mesh's triangle's material, -1 for none
 	int32_t materialOfFeature( const pod::PhysicsBody& body, uint32_t feature, pod::Graph& graph ) {
 		if ( body.collider.type != pod::ShapeType::MESH || !body.collider.mesh.mesh ) return -1;
-		return uf::graph::materialOf( uf::graph::getStorage( graph ), *body.collider.mesh.mesh, feature );
+		return uf::graph::materialOf( uf::graph::ofGraph<uf::graph::Resources>( graph ), *body.collider.mesh.mesh, feature );
 	}
 
 	// a sound of the body's entity, at it: one at a time under `key` when it is `unique` (a scrape: looped when its wave says it loops), none when its file is not there

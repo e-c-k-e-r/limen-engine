@@ -37,12 +37,18 @@
 // to-do: fix LOD1+ breaking
 
 #include "graph_internal.h"
+#include "../ext/baking/behavior.h"
 
 using namespace graphdetail;
 
-pod::Graph::Import& uf::graph::importOf( pod::Graph& graph ) {
-	if ( !graph.import ) graph.import = std::make_shared<pod::Graph::Import>();
-	return *graph.import;
+uf::graph::ImportContext& uf::graph::importOf( pod::Graph& graph ) {
+	if ( !graph.importing ) graph.importing = std::make_shared<uf::graph::ImportContext>();
+	return *graph.importing;
+}
+uf::Component& uf::graph::storeOf( pod::Graph& graph ) {
+	auto& importing = uf::graph::importOf( graph );
+	if ( !importing.store ) importing.store = std::make_shared<uf::Component>();
+	return *importing.store;
 }
 uf::description::Builder& uf::graph::builderOf( pod::Graph& graph, const pod::Node& node ) {
 	const auto& nodes = graph.model->nodes;
@@ -66,7 +72,7 @@ namespace {
 		const auto& nodes = graph.model->nodes;
 		if ( index < 0 || index >= (int32_t) nodes.size() ) return nullptr;
 		if ( const auto& d = nodes[index].description ) return d.get();
-		if ( graph.import && index < (int32_t) graph.import->nodes.size() ) return &graph.import->nodes[index].description();
+		if ( graph.importing && index < (int32_t) graph.importing->nodes.size() ) return &graph.importing->nodes[index].description();
 		return nullptr;
 	}
 }
@@ -86,7 +92,7 @@ pod::Matrix4f uf::graph::placeOf( const pod::Graph& graph, int32_t index ) {
 	for ( size_t depth = 0; 0 <= index && index < (int32_t) nodes.size() && depth <= nodes.size(); ++depth ) {
 		matrix = uf::matrix::multiply( uf::transform::model( uf::graph::localOf( graph, index ) ), matrix );
 		const auto& described = nodes[index].description; // (one being imported: under its parent unless its importer put it in the world's)
-		const bool under = described ? ( described->transformSet & Description::REFERENCE ) != 0 : !( graph.import && graph.import->absolute.count( index ) );
+		const bool under = described ? ( described->transformSet & Description::REFERENCE ) != 0 : !( graph.importing && graph.importing->absolute.count( index ) );
 		const int32_t parent = nodes[index].parent;
 		if ( !under || parent == index ) break;
 		index = parent;
@@ -103,7 +109,7 @@ void uf::graph::describeKeys( pod::Graph& graph, int32_t index, ext::json::Value
 	if ( const auto id = take( "id" ); !id.is_null() ) builder.id( uf::description::Id::of( id ) );
 	ext::json::forEach( take( "behaviors" ), [&]( const ext::json::Value& name ) { if ( name.is<uf::stl::string>() ) builder.behavior( name.as<uf::stl::string>() ); } );
 	// (relative paths: from its graph's folder)
-	const auto resolved = [&]( const ext::json::Value& uri ) { return uf::io::resolveURI( uri.as<uf::stl::string>(), graph.settings.root ); };
+	const auto resolved = [&]( const ext::json::Value& uri ) { return uf::io::resolveURI( uri.as<uf::stl::string>(), graph.root ); };
 	ext::json::forEach( take( "imports" ), [&]( const ext::json::Value& uri ) { if ( uri.is<uf::stl::string>() ) builder.prefab( resolved( uri ) ); } );
 	const auto assets = take( "assets" );
 	ext::json::forEach( assets, [&]( const ext::json::Value& uri ) { if ( uri.is<uf::stl::string>() ) builder.asset( resolved( uri ) ); } );
@@ -132,12 +138,24 @@ void uf::graph::describeKeys( pod::Graph& graph, int32_t index, ext::json::Value
 	if ( !member( member( keys, "debug" ), "parent node transforms" ).as<bool>( true ) ) import.absolute.insert( index );
 	for ( const char* key : { "debug.parent node transforms", "system" } ) uf::property::erase( keys, key );
 	// the rest: its properties
-	builder.keys( keys, graph.name, graph.settings.root );
+	builder.keys( keys, graph.name, graph.root );
 }
 
 void uf::graph::describe( pod::Graph& graph ) {
-	const auto import = std::move( graph.import );
-	graph.import = nullptr;
+	// its builders taken: its import context let go with them, unless what it read is still to be merged (uf::graph::import lets it go then)
+	uf::graph::ImportContext taken;
+	uf::graph::ImportContext* import = NULL;
+	if ( graph.importing ) {
+		auto& context = *graph.importing;
+		taken.graph = std::exchange( context.graph, {} );
+		taken.nodes = std::exchange( context.nodes, {} );
+		taken.absolute = std::exchange( context.absolute, {} );
+		taken.regions = std::exchange( context.regions, {} );
+		taken.in = std::exchange( context.in, {} );
+		context.described = true;
+		if ( !context.store ) graph.importing = nullptr;
+		import = &taken;
+	}
 	auto& model = uf::graph::ownModel( graph );
 	// `regions.list`: node-declared regions first, `in` memberships applied
 	if ( import && !import->regions.empty() ) {
@@ -163,7 +181,7 @@ void uf::graph::describe( pod::Graph& graph ) {
 		// under its parent's place, unless its importer put it in the world's
 		if ( !( import && import->absolute.count( (int32_t) index ) ) ) builder.referenced();
 		auto description = builder.build();
-		if ( name != "worldspawn" && graph.settings.debug.simple ) { description.behaviors.clear(); description.prefabs.clear(); description.assets.clear(); description.children.clear(); }
+		if ( name != "worldspawn" && graph.importer.simple ) { description.behaviors.clear(); description.prefabs.clear(); description.assets.clear(); description.children.clear(); }
 		if ( !description.id.valid() ) description.id = { uf::description::Id::NODE, (uint32_t) index };
 		if ( !ids.emplace( keyOf( description.id ), (int32_t) index ).second ) {
 			if ( !again++ ) example = FMT_FORMAT( "{} ({}, as {} said first)", description.id.text(), name, uf::graph::nameOf( graph, ids[keyOf( description.id )] ) );
@@ -174,10 +192,16 @@ void uf::graph::describe( pod::Graph& graph ) {
 	if ( again ) UF_MSG_WARNING( "{}: {} of its nodes say an ID another said first, and have none (the first: {})", graph.name, again, example );
 }
 
-// what its storage holds of its model, made once (another graph that takes the model takes it as it is): its entries described, each under the one whose
-// child it is, as `debug.simple` leaves them; its lightmaps (its own, or those beside it put in its images); its images as they are uploaded; its
-// materials as its description says; its parts' places in the storage where its lists had them; storage locked
-static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
+uf::stl::string uf::graph::lightmapsOf( const pod::Graph& graph ) {
+	uf::stl::string output;
+	if ( uf::description::read( uf::graph::layersOf( graph ), "graph.baking.output", output ) && !output.empty() ) return output;
+	return "./lightmap." + uf::io::basename( uf::io::uncompressed( graph.name ) ) + ".%i.png";
+}
+
+// what the registry holds of its model, made once (another graph that takes the model takes it as it is): its entries described, each under the one
+// whose child it is, as `debug.simple` leaves them; its lightmaps (its own, or those its bake left beside it put in its images); its images as they are
+// uploaded; its materials as its description says; its parts' places in the registry where its lists had them; registry locked
+static void buildModel( pod::Graph& graph, uf::graph::Resources& resources ) {
 	UF_DEBUG_TIMER_MULTITRACE_START("Building {}", graph.name);
 	uf::graph::describe( graph ); // (one made in code: what it was said to be)
 
@@ -191,12 +215,12 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	// process lightmap
 	UF_DEBUG_TIMER_MULTITRACE("Parsing lightmaps");
 	// whether it may be baked, and its lightmaps drawn: unless what it has says otherwise (its model's lightmaps)
-	const auto& settings = graph.settings;
+	const auto& importer = graph.importer;
 	bool bakeable = true;
 	uint32_t pages = 0; // (as many as its draws say)
 	// its importer's own lightmaps (a map's, by cell)
 	uf::stl::vector<uf::stl::string> ownLightmaps;
-	for ( const auto& key : graph.model->images ) if ( const auto found = storage.images.map.find( key ); found != storage.images.map.end() && found->second.lightmap ) ownLightmaps.emplace_back( key );
+	for ( const auto& key : graph.model->images ) if ( const auto found = resources.images.map.find( key ); found != resources.images.map.end() && found->second.lightmap ) ownLightmaps.emplace_back( key );
 	if ( !ownLightmaps.empty() ) {
 		bakeable = false;
 		if ( sceneLightmaps ) {
@@ -208,7 +232,7 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 			}
 		} else {
 			for ( const auto& name : graph.model->primitives ) {
-				auto& primitives = storage.primitives[name];
+				auto& primitives = resources.primitives[name];
 				for ( auto& primitive : primitives ) {
 					primitive.instance.auxID = -1;
 					primitive.instance.lightmapID = -1;
@@ -216,24 +240,25 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 			}
 		}
 	} else {
-		constexpr const char* UF_GRAPH_DEFAULT_LIGHTMAP = "./lightmap.%i.png";
+		// (its own bake's, by page: where its baker writes them, from its file's folder)
+		const auto output = uf::graph::lightmapsOf( graph );
 		uf::stl::unordered_map<size_t, uf::stl::string> filenames;
 		uf::stl::unordered_map<size_t, size_t> lightmapIDs;
 		uint32_t lightmapCount = 0;
 
 		for ( const auto& name : graph.model->primitives ) {
-			auto& primitives = storage.primitives[name];
+			auto& primitives = resources.primitives[name];
 			for ( auto& primitive : primitives ) {
-				filenames[primitive.instance.auxID] = uf::string::replace(UF_GRAPH_DEFAULT_LIGHTMAP, "%i", FMT_FORMAT( "{}", primitive.instance.auxID ));
+				filenames[primitive.instance.auxID] = uf::string::replace( output, "%i", FMT_FORMAT( "{}", primitive.instance.auxID ) );
 
 				lightmapCount = std::max( lightmapCount, primitive.instance.auxID + 1 );
 			}
 		}
 
-		bool lightmapped = sceneLightmaps && settings.lights.lightmap != uf::property::Toggle::OFF;
-		if ( settings.lights.lightmap == uf::property::Toggle::OFF || !sceneLightmaps ) bakeable = false;
+		bool lightmapped = sceneLightmaps && importer.lightmap != uf::property::Toggle::OFF;
+		if ( importer.lightmap == uf::property::Toggle::OFF || !sceneLightmaps ) bakeable = false;
 
-		if ( lightmapped && settings.lights.lightmap == uf::property::Toggle::AUTO ) {
+		if ( lightmapped && importer.lightmap == uf::property::Toggle::AUTO ) {
 			uint32_t mtime = uf::io::mtime( graph.name );
 			// lightmaps are considered stale if they're older than the graph's source
 			bool stale = false;
@@ -272,13 +297,13 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 				auto textureID = model.textures.size();
 				auto imageID = model.images.size();
 
-				auto& texture = storage.textures[model.textures.emplace_back(f)];
-				auto& entry = storage.images[model.images.emplace_back(f)];
+				auto& texture = resources.textures[model.textures.emplace_back(f)];
+				auto& entry = resources.images[model.images.emplace_back(f)];
 				auto& image = entry.data;
 			#if !UF_ENV_DREAMCAST // (the Dreamcast's renderers all draw them)
 				if ( file != f && uf::io::extension( file ) == "dtex" ) entry.full = { f, 0, 0 }; // (the image itself, for what does not draw the Dreamcast's)
 			#endif
-				if ( !graph.settings.stream.textures ) {
+				if ( !graph.streams.textures ) {
 					image.open( file, false );
 				} else {
 					// (streamed in as its graph's images are, from that file: not in its images, it had none and stayed dark)
@@ -300,7 +325,7 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 		}
 				
 		for ( const auto& name : graph.model->primitives ) {
-			auto& primitives = storage.primitives[name];
+			auto& primitives = resources.primitives[name];
 			for ( auto& primitive : primitives ) {
 				if ( lightmapIDs.count( primitive.instance.auxID ) == 0 ) continue;
 				primitive.instance.lightmapID = lightmapIDs[primitive.instance.auxID];
@@ -310,23 +335,28 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 
 	{
 		auto& built = uf::graph::ownModel( graph );
-		built.lightmaps = { bakeable, pages };
-		// its entries: each under the one whose child it is; `debug.simple`: only the world keeps its mesh
+		built.lightmaps = { bakeable, pages, importer.page };
+		built.clockwise = importer.invert;
+		// its entries: each under the one whose child it is; `debug.simple`: only the world keeps its mesh; its worldspawn entry (read by reloads before
+		// its entity starts)
 		auto& entries = built.nodes;
+		built.world = -1;
 		for ( int32_t index = 0; index < (int32_t) entries.size(); ++index ) {
 			for ( auto child : entries[index].children ) if ( 0 <= child && child < (int32_t) entries.size() ) entries[child].parent = index;
-			if ( settings.debug.simple && uf::graph::nameOf( graph, index ) != "worldspawn" ) entries[index].mesh = -1;
+			const bool world = uf::graph::nameOf( graph, index ) == "worldspawn";
+			if ( world ) built.world = index;
+			if ( importer.simple && !world ) entries[index].mesh = -1;
 		}
 	}
 
 	const auto& model = *graph.model;
 	// importers' cube maps (exported)
-	for ( const auto& key : model.images ) if ( const auto found = storage.images.map.find( key ); found != storage.images.map.end() && found->second.kind == uf::renderer::TextureKind::CUBE ) textureDescriptors[key].layers = 6;
+	for ( const auto& key : model.images ) if ( const auto found = resources.images.map.find( key ); found != resources.images.map.end() && found->second.kind == uf::renderer::TextureKind::CUBE ) textureDescriptors[key].layers = 6;
 
 	// figure out what texture is what exactly
 	UF_DEBUG_TIMER_MULTITRACE("Determining format of textures");
 	for ( auto& key : model.materials ) {
-		auto& material = storage.materials[key];
+		auto& material = resources.materials[key];
 
 		if ( 0 <= material.indexCubemap && material.indexCubemap < model.textures.size() ) {
 			auto texName = model.textures[material.indexCubemap];
@@ -348,7 +378,7 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	UF_DEBUG_TIMER_MULTITRACE("Processing images...");
 	for ( size_t imageID = 0; imageID < model.images.size(); ++imageID ) {
 		const auto& key = model.images[imageID];
-		auto& entry = storage.images[key];
+		auto& entry = resources.images[key];
 		auto& image = entry.data;
 		if ( entry.texture ) continue;
 		// what it is drawn as is known before it is drawn: a streamed or pixel-less one keeps its slot among its kind (the backend's empty one of it until it is there)
@@ -361,10 +391,10 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 		desc.layers = textureDescriptors[key].layers; // (stacked down the image)
 		desc.srgb = textureDescriptors[key].srgb;
 		desc.rgbe = textureDescriptors[key].rgbe;
-		desc.filter = settings.renderer.filter; // (its graph's, unless its delta says its own)
+		desc.filter = importer.filter; // (its graph's, unless its delta says its own)
 		if ( const auto* delta = uf::graph::imageDeltaOf( graph, (int32_t) imageID ); delta && delta->filter != 0xFF ) desc.filter = (uf::renderer::TextureFilter) delta->filter;
 
-		if ( graph.settings.stream.textures ) continue;
+		if ( graph.streams.textures ) continue;
 		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) {
 			UF_MSG_WARNING("Image has no pixels, using the empty texture: {}", key);
 			continue;
@@ -372,7 +402,7 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 		uf::Image scratch;
 		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, desc, 0, scratch ), desc );
 	#if UF_ENV_DREAMCAST
-		if ( storage.lightLayers.atlases.count( key ) == 0 ) image.clear();
+		if ( uf::graph::ofGraph<pod::LightLayers>( graph ).atlases.count( key ) == 0 ) image.clear();
 	#endif
 	}
 
@@ -380,24 +410,24 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	UF_DEBUG_TIMER_MULTITRACE("Patching textures/materials");
 	for ( size_t materialID = 0; materialID < model.materials.size(); ++materialID ) {
 		const auto& name = model.materials[materialID];
-		auto& material = storage.materials[name];
+		auto& material = resources.materials[name];
 
 		// what its description says of it over what its importer made (`materials.<id>`)
-		if ( const auto* delta = uf::graph::materialDeltaOf( graph, (int32_t) materialID ) ) uf::graph::applyMaterial( material, *delta, storage );
+		if ( const auto* delta = uf::graph::materialDeltaOf( graph, (int32_t) materialID ) ) uf::graph::applyMaterial( material, *delta, resources );
 	}
 
 	// remap textures->images IDs
 	UF_DEBUG_TIMER_MULTITRACE("Remapping texture -> image IDs");
 
 	// separate texture2Ds and textureCubes from images
-	uf::stl::vector<int32_t> gpuIndex2D(storage.images.keys.size(), -1);
-	uf::stl::vector<int32_t> gpuIndexCube(storage.images.keys.size(), -1);
+	uf::stl::vector<int32_t> gpuIndex2D(resources.images.keys.size(), -1);
+	uf::stl::vector<int32_t> gpuIndexCube(resources.images.keys.size(), -1);
 
 	int32_t count2D = 0;
 	int32_t countCube = 0;
-	for ( size_t i = 0; i < storage.images.keys.size(); ++i ) {
-		auto& key = storage.images.keys[i];
-		const auto kind = storage.images.map[key].kind;
+	for ( size_t i = 0; i < resources.images.keys.size(); ++i ) {
+		auto& key = resources.images.keys[i];
+		const auto kind = resources.images.map[key].kind;
 
 		if ( kind == uf::renderer::TextureKind::CUBE ) {
 			gpuIndexCube[i] = countCube++;
@@ -409,16 +439,16 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	}
 
 	for ( auto& name : model.textures ) {
-		auto& texture = storage.textures[name];
-		auto& keys = storage.images.keys;
-		auto& indices = storage.images.indices;
+		auto& texture = resources.textures[name];
+		auto& keys = resources.images.keys;
+		auto& indices = resources.images.indices;
 
 		if ( !(0 <= texture.index && texture.index < model.images.size()) ) continue;
 
 		auto& needle = model.images[texture.index];
 		int32_t storageImageIndex = indices[needle];
 
-		if ( storage.images.map[keys[storageImageIndex]].kind == uf::renderer::TextureKind::CUBE ) {
+		if ( resources.images.map[keys[storageImageIndex]].kind == uf::renderer::TextureKind::CUBE ) {
 			texture.index = gpuIndexCube[storageImageIndex];
 		} else {
 			texture.index = gpuIndex2D[storageImageIndex];
@@ -429,21 +459,21 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	// shaders guard on id >= 0, else the bindless sampler array is indexed with -1 and the GPU faults
 	auto remapTextureID = [&]( int32_t& ID ) {
 		auto& needle = model.textures[ID];
-		ID = storage.textures[needle].index < 0 ? -1 : storage.textures.indices[needle];
+		ID = resources.textures[needle].index < 0 ? -1 : resources.textures.indices[needle];
 	};
 
 	// remap materials->texture IDs
 	UF_DEBUG_TIMER_MULTITRACE("Remapping material -> texture IDs");
 	for ( auto& name : model.materials ) {
-		auto& material = storage.materials[name];
+		auto& material = resources.materials[name];
 		// test bench: engine.scenes.gi.debug.glossy
 		for ( const auto& rule : uf::scene::settings.gi.debug.glossy ) {
 			if ( rule.match.empty() || name.find( rule.match ) == uf::stl::string::npos ) continue;
 			if ( !uf::property::isUnset( rule.roughness ) ) material.factorRoughness = rule.roughness;
 			if ( !uf::property::isUnset( rule.metallic ) ) material.factorMetallic = rule.metallic;
 		}
-		auto& keys = storage.textures.keys;
-		auto& indices = storage.textures.indices;
+		auto& keys = resources.textures.keys;
+		auto& indices = resources.textures.indices;
 		uf::stl::vector<int32_t*> IDs = { &material.indexCubemap };
 		for ( const auto& field : uf::graph::materialTextures() ) IDs.emplace_back( &( material.*field.index ) );
 		for ( auto* pointer : IDs ) {
@@ -456,12 +486,12 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	// remap instance variables
 	UF_DEBUG_TIMER_MULTITRACE("Remapping instance -> material IDs");
 	for ( auto& name : model.primitives ) {
-		for ( auto& primitive : storage.primitives[name] ) {
+		for ( auto& primitive : resources.primitives[name] ) {
 			auto& instance = primitive.instance;
 			
 			if ( 0 <= instance.materialID && instance.materialID < model.materials.size() ) {
-				auto& keys = storage.materials.keys;
-				auto& indices = storage.materials.indices;
+				auto& keys = resources.materials.keys;
+				auto& indices = resources.materials.indices;
 				
 				if ( !(0 <= instance.materialID && instance.materialID < model.materials.size()) ) continue;
 
@@ -469,16 +499,16 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 				instance.materialID = indices[needle];
 			}
 			if ( 0 <= instance.lightmapID && instance.lightmapID < model.textures.size() ) {
-				auto& keys = storage.textures.keys;
-				auto& indices = storage.textures.indices;
+				auto& keys = resources.textures.keys;
+				auto& indices = resources.textures.indices;
 
 				if ( !(0 <= instance.lightmapID && instance.lightmapID < model.textures.size()) ) continue;
 
 				remapTextureID( instance.lightmapID );
 			}
 			if ( 0 <= instance.cubemapID && instance.cubemapID < model.textures.size() ) {
-				auto& keys = storage.textures.keys;
-				auto& indices = storage.textures.indices;
+				auto& keys = resources.textures.keys;
+				auto& indices = resources.textures.indices;
 
 				if ( !(0 <= instance.cubemapID && instance.cubemapID < model.textures.size()) ) continue;
 
@@ -487,25 +517,52 @@ static void buildModel( pod::Graph& graph, pod::Graph::Storage& storage ) {
 		}
 	}
 
-	// done: another graph of its storage takes it as it is, unless what it made of what has no name is its builder's (by its token)
+	// done: another graph of its registry takes it as it is, unless what it made of what has no name is its builder's (by its token)
 	auto& built = uf::graph::ownModel( graph );
-	built.tagged = graph.token != 0 && storage.ambientProbes.count( graph.token ) > 0;
+	built.tagged = graph.token != 0 && uf::graph::ofGraph<pod::AmbientProbes>( graph ).count( graph.token ) > 0;
 	built.built = true;
 	UF_DEBUG_TIMER_MULTITRACE_END("Built graph.");
 }
-// an instance of its model: baked as its model's lightmaps let it, the sky and fog it gives its scene, its skeleton, its nodes' entities, the sounds of its
-// surfaces, its slices of the static grid (its token's), its draws given; storage locked
-static void makeInstance( pod::Graph& graph, pod::Graph::Storage& storage ) {
+void graphdetail::readDefaults( pod::Graph& graph ) {
+	auto* root = graph.rootEntity;
+	if ( !root ) return;
+	const auto layers = uf::graph::layersOf( graph );
+	auto& draws = root->getComponent<uf::graph::DrawDefaults>();
+	draws = {};
+	uf::description::load( layers, uf::graph::DrawDefaults::properties(), &draws );
+	auto& lights = root->getComponent<uf::graph::LightDefaults>();
+	lights = {};
+	uf::description::load( layers, uf::graph::LightDefaults::properties(), &lights );
+}
+// an instance of its model: its draw and light defaults, its baker, the sky and fog it gives its scene, its skeleton, its nodes' entities, the sounds of its
+// surfaces, its slices of the static grid (its token's), its draws given; registry locked
+static void makeInstance( pod::Graph& graph ) {
 	UF_DEBUG_TIMER_MULTITRACE_START("Making an instance of {}", graph.name);
 	const auto& model = *graph.model;
-	graph.settings.baking.active = graph.settings.baking.enabled && model.lightmaps.bakeable;
-
-	// sky and fog for the scene (Source `skyname`, env_fog_controller)
+	graphdetail::readDefaults( graph );
+	// its baker (`graph.baking.*`, on its root whether it bakes or not): its model's pages and page size, where its lightmaps go (none said: its own
+	// name's); active as said, unless its model may not be baked
 	{
-		pod::Graph::Storage::Scenery said;
-		uf::description::load( uf::graph::layersOf( graph ), pod::Graph::Storage::Scenery::properties(), &said );
-		if ( !said.sky.empty() ) storage.scenery.sky = said.sky;
-		if ( said.fog.distance.z > 0.0f ) storage.scenery.fog = said.fog;
+		using Baker = ext::BakingBehavior::Metadata;
+		const auto& table = Baker::ofGraph();
+		auto& baker = graph.rootEntity->getComponent<Baker>();
+		uf::property::copy( table, &baker, table.defaults ); // (what it does not say: its default)
+		uf::description::load( uf::graph::layersOf( graph ), table, &baker );
+		if ( baker.file.empty() ) baker.file = uf::graph::lightmapsOf( graph );
+		baker.root = uf::io::directory( graph.name );
+		baker.size = model.lightmaps.page;
+		baker.max.layers = model.lightmaps.pages;
+		baker.loaded();
+		baker.active = baker.enabled && model.lightmaps.bakeable;
+	}
+
+	// sky and fog for the scene (Source `skyname`, env_fog_controller): the fog its own, given back with it
+	{
+		uf::graph::Scenery read;
+		uf::description::load( uf::graph::layersOf( graph ), uf::graph::Scenery::properties(), &read );
+		auto& scenery = uf::graph::ofGraph<uf::graph::Scenery>( graph );
+		if ( !read.sky.empty() ) scenery.sky = read.sky;
+		if ( read.fog.distance.z > 0.0f ) { scenery.fog = read.fog; scenery.fogOf = uf::graph::tokenOf( graph ); }
 	}
 
 	// its skeleton (before the nodes: a spawn may hold a joint)
@@ -515,16 +572,18 @@ static void makeInstance( pod::Graph& graph, pod::Graph::Storage& storage ) {
 	UF_DEBUG_TIMER_MULTITRACE("Processing nodes");
 	for ( auto index : model.root.children ) uf::graph::process( graph, index, *graph.rootEntity );
 
-	// surface sounds into the storage (an export's waves are relative to its graph)
+	// surface sounds into the scene's (an export's waves are relative to its graph), given back with it
 	{
 		const uf::stl::string directory = uf::io::directory( graph.name );
 		uf::sound::GraphSounds sounds;
 		uf::description::load( uf::graph::layersOf( graph ), uf::sound::GraphSounds::properties(), &sounds );
+		auto& surfaces = uf::graph::ofGraph<uf::sound::Surfaces>( graph );
 		for ( const auto& [ surface, events ] : sounds.surfaces ) for ( const auto& [ event, sound ] : events ) {
-			auto& at = storage.sounds[surface];
+			auto& at = surfaces.sounds[surface];
 			if ( at.count( event ) ) continue; // (the first graph's: a game's surfaces are the same in all of them)
 			auto& put = at[event] = sound;
 			for ( auto& wave : put.waves ) if ( wave.find( "://" ) == uf::stl::string::npos ) wave = directory + wave;
+			surfaces.soundsOf[surface + "/" + event] = uf::graph::tokenOf( graph );
 		}
 	}
 
@@ -545,15 +604,16 @@ void uf::graph::process( pod::Graph& graph ) {
 	// root entity should already be bound, but just in case
 	if ( !graph.rootEntity ) graph.rootEntity = new uf::Object;
 
-	auto& storage = uf::graph::getStorage( graph );
-	graph.home = &storage;
-	graph.homeAlive = storage.mutex;
+	auto& holder = uf::graph::holderOf( graph );
+	auto& resources = holder.getComponent<uf::graph::Resources>();
+	graph.home = &holder;
+	graph.homeAlive = resources.mutex;
 	graph.released = false;
 
-	std::lock_guard<std::mutex> lock(*storage.mutex);
-	uf::graph::initialize( storage );
-	if ( !graph.model->built ) ::buildModel( graph, storage );
-	::makeInstance( graph, storage );
+	std::lock_guard<std::mutex> lock(*resources.mutex);
+	uf::graph::initialize( holder.getComponent<uf::graph::Drawn>() );
+	if ( !graph.model->built ) ::buildModel( graph, resources );
+	::makeInstance( graph );
 }
 namespace {
 	using Description = uf::description::Description;
@@ -577,9 +637,6 @@ void uf::graph::process( pod::Graph& graph, int32_t index, uf::Object& parent ) 
 	parent.addChild( entity );
 	uf::graph::setEntity( graph, index, &entity );
 
-	// worldspawn (its graph's reload reads it before its entity starts)
-	if ( name == "worldspawn" ) graph.settings.stream.world = index;
-
 	uf::graph::make( graph, index, entity );
 
 	for ( auto childIndex : node.children ) uf::graph::process( graph, childIndex, entity );
@@ -595,7 +652,7 @@ bool uf::graph::make( pod::Graph& graph, int32_t index, uf::Object& entity ) {
 	// its description (its importer's: its name and place too), under the light its graph makes of it and its deltas (its file's and the editor's); a
 	// delta's anchor puts it under another node's entity (by name; one not made yet: not)
 	uf::description::Placement placement;
-	placement.root = graph.settings.root;
+	placement.root = graph.root;
 	placement.anchor = [&graph]( pod::Transform<>& transform, const Description& layer ) {
 		auto* node = uf::graph::find( graph, layer.anchor );
 		auto* under = node ? uf::graph::entityOf( graph, (int32_t) ( node - graph.model->nodes.data() ) ) : NULL;
@@ -606,13 +663,15 @@ bool uf::graph::make( pod::Graph& graph, int32_t index, uf::Object& entity ) {
 
 	if ( const int still = ::nearest( deltas, Description::STATIC_SET, Description::STATIC ); still >= 0 ) metadata.system.ignoreGraph = still == 1; // (a light's is its graph's, below)
 
-	// as a light (its importer's: its description says its power): as bright as its graph says its importer's lights are (a sun: its own scale), out to where
-	// it is too dim to see (unless it says), its own falloff; a spot's cone, a sun's shadows (its cascades, as wide as it says it looks) and light everywhere
+	// as a light (its importer's: its description says its power): as bright as its graph's light defaults say (a sun: its own scale), out to where it
+	// is too dim to see (unless it says), its own falloff; a spot's cone, a sun's shadows (its cascades, as wide as it says it looks) and light everywhere
 	const uf::stl::vector<const Description*> said{ node.description.get() };
 	float power = 0.0f;
 	if ( uf::description::read( said, "light.power", power ) ) {
-		const auto& lights = graph.settings.lights;
-		metadata.system.ignoreGraph = !uf::renderer::caps().lights || graph.settings.debug.still; // (a renderer that lights with none leaves its lights alone)
+		static const uf::graph::LightDefaults none;
+		auto* root = graph.rootEntity;
+		const auto& lights = root && root->hasComponent<uf::graph::LightDefaults>() ? root->getComponent<uf::graph::LightDefaults>() : none;
+		metadata.system.ignoreGraph = !uf::renderer::caps().lights || lights.still; // (a renderer that lights with none leaves its lights alone)
 		constexpr int32_t SPOT = 2, DIRECTIONAL = 4;
 		const float LIGHT_POWER_CUTOFF = 0.005f;
 		int32_t type = 1;
@@ -689,19 +748,14 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 	const auto& model = *graph.model;
 	const auto& node = *entry;
 	const int32_t index = (int32_t) ( entry - model.nodes.data() );
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
-	// its draw overrides (one that loads a graph of its own: that graph's `graph.*`)
+	// its draw overrides; of its graph's draw defaults too, unless it loads a model of its own (its `graph.*` are that model's)
 	if ( node.mesh >= 0 ) {
 		auto& overrides = self.getComponent<pod::Drawable>().overrides;
 		overrides = {};
 		uf::description::load( self, pod::Drawable::Overrides::properties(), &overrides );
-		if ( node.description && node.description->graphed() ) {
-			overrides.face = overrides.cull = 0xFF;
-		#if !UF_ENV_DREAMCAST
-			overrides.fragment.clear();
-		#endif
-		}
+		if ( !pod::Drawable::Overrides::loadsModel( self ) ) uf::description::load( self, pod::Drawable::Overrides::ofDefaults(), &overrides );
 	}
 
 	// a joint a delta places (not by an offset or under another node) is held there over its animation: a bone the editor moved
@@ -718,7 +772,7 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 	}
 
 	if ( 0 <= node.mesh && node.mesh < model.meshes.size() ) {
-		std::lock_guard<std::mutex> lock( *storage.mutex );
+		std::lock_guard<std::mutex> lock( *resources.mutex );
 		const auto& overrides = self.getComponent<pod::Drawable>().overrides;
 		pod::Instance::Object object{ .model = uf::transform::model( transform ) };
 		object.previous = object.model;
@@ -739,11 +793,11 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 		// lit by where it is as it moves: a body with mass, a skinned one, or as its graph's `ambient.follow` says
 		const auto& body = uf::ObjectBehavior::physicsOf( self );
 		const bool massive = body.type != uf::ObjectBehavior::NONE && body.mass > 0.0f;
-		const bool follows = body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || graph.settings.ambientFollow;
+		const bool follows = body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || uf::graph::drawDefaultsOf( graph ).ambientFollow;
 		graphdetail::addObject( graph, node, self, object, follows );
 
 		pod::Instance::Bounds bounds = {};
-		for ( auto& primitive : storage.primitives.map[model.primitives[node.mesh]] ) {
+		for ( auto& primitive : resources.primitives.map[model.primitives[node.mesh]] ) {
 			bounds.min = uf::vector::min( bounds.min, primitive.instance.bounds.min );
 			bounds.max = uf::vector::max( bounds.max, primitive.instance.bounds.max );
 		}
@@ -766,7 +820,7 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 	auto& part = self.getComponent<uf::graph::Part>();
 	if ( part.meshIn ) {
 		part.meshIn = false;
-		if ( uf::graph::objectOf( &self ) && storage.drawn.residency.count( model.meshes[node.mesh] ) == 0 ) graphdetail::drawNode( graph, node, self );
+		if ( uf::graph::objectOf( &self ) && uf::graph::ofGraph<uf::graph::Residency>( graph ).meshes.count( model.meshes[node.mesh] ) == 0 ) graphdetail::drawNode( graph, node, self );
 	}
 }
 void uf::GraphNodeBehavior::tick( uf::Object& self ) {}

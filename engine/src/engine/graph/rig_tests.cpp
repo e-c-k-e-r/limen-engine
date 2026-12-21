@@ -11,32 +11,32 @@ namespace {
 	using Quat = pod::Quaternion<>;
 
 	struct Limb {
-		pod::Graph::Storage storage;
-		pod::Graph graph;
+		pod::Graph graph; // (in a store of its own, with a renderer scene of its own)
 		uf::Object root; // (its root entity: where the graph is put, its Animator's)
 		uf::Object body; // (its skinned node's entity: its drawable's object is where its joints go)
 		Limb() {
-			uf::graph::initialize( storage );
-			graph.storage = &storage;
-			graph.settings.renderer.skinned = true;
+			uf::graph::initialize( uf::graph::storeOf( graph ).getComponent<uf::graph::Drawn>() );
+			root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 			auto& model = uf::graph::ownModel( graph );
 			model.nodes.resize( 4 );
 			// its skin's object: where its joints are
-			storage.meshes["body"];
+			resources().meshes["body"];
 			graph.rootEntity = &root;
-			model.nodes[0].skin = 0; uf::graph::setEntity( graph, 0, &body ); body.getComponent<pod::Drawable>().object = uf::renderer::addObject( storage.scene, graphdetail::meshIdOf( storage, "body" ), 3 );
+			model.nodes[0].skin = 0; uf::graph::setEntity( graph, 0, &body ); body.getComponent<pod::Drawable>().object = uf::renderer::addObject( drawn().scene, graphdetail::meshIdOf( drawn(), resources(), "body" ), 3 );
 			const char* names[] = { "", "shoulder", "elbow", "wrist" };
 			for ( int32_t i = 1; i < 4; ++i ) {
 				model.nodes[i].parent = i - 1;
 				uf::graph::builderOf( graph, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
 			}
 			model.skins.emplace_back( "skin" );
-			auto& skin = storage.skins["skin"];
+			auto& skin = resources().skins["skin"];
 			skin.joints = { 1, 2, 3 };
 			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( graph, i ) ) );
 			uf::animator::build( graph );
 		}
-		~Limb() { graph.rootEntity = NULL; uf::graph::destroy( storage ); }
+		~Limb() { graph.rootEntity = NULL; uf::graph::destroy( uf::graph::storeOf( graph ) ); }
+		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
+		uf::graph::Drawn& drawn() { return uf::graph::ofGraph<uf::graph::Drawn>( graph ); }
 		uf::Animator& animator() { return *uf::animator::of( graph ); }
 		pod::Rig& rig() { return animator().rig; }
 		uf::Animator::Rigging& rigging() { return animator().rigging; }
@@ -51,8 +51,8 @@ namespace {
 		}
 		// where a point of the skin goes through a joint (the wrist is the third), as laid out
 		Vec through( size_t joint, const Vec& point ) {
-			uf::renderer::updateScene( storage.scene );
-			const auto joints = uf::renderer::sceneArrays( storage.scene ).joints;
+			uf::renderer::updateScene( drawn().scene );
+			const auto joints = uf::renderer::sceneArrays( drawn().scene ).joints;
 			return joint < joints.size() ? uf::matrix::multiply<float>( joints[joint], point, 1.0f ) : Vec{ 1.0e9f, 1.0e9f, 1.0e9f };
 		}
 		void arm() {
@@ -351,7 +351,7 @@ namespace {
 		// hip, knee and foot where they are laid out (bound there: the skin is as they are)
 		void stance( const Vec& hip, const Vec& knee, const Vec& foot ) {
 			uf::graph::builderOf( graph, 1 ).position( hip ); uf::graph::builderOf( graph, 2 ).position( knee ); uf::graph::builderOf( graph, 3 ).position( foot );
-			auto& skin = storage.skins["skin"];
+			auto& skin = resources().skins["skin"];
 			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices[i - 1] = uf::matrix::inverse( uf::graph::placeOf( graph, i ) );
 			repose();
 		}
@@ -462,7 +462,7 @@ TEST(GraphRig_AFootTheAnimationHasDownStaysWhereItWasPutWhileTheEntityGoesOn, {
 	leg.rigging().ground.lock = true;
 	leg.rigging().rules["walk"].push_back( { "leg", 3, 0.1f, 0.3f, 0.7f, 0.9f } );
 	leg.rig().stale = true;
-	auto& animation = leg.storage.animations["walk"];
+	auto& animation = leg.resources().animations["walk"];
 	animation.name = "walk"; animation.start = 0.0f; animation.end = 1.0f;
 	uf::graph::ownModel( leg.graph ).animations.emplace_back( "walk" );
 	auto& transform = leg.root.getComponent<pod::Transform<>>();
@@ -495,7 +495,7 @@ TEST(GraphRig_AFootGoesWithTheEntityWhenLockIsNotAskedFor, {
 	leg.stance( { 0, 1.2f, 0 }, { 0, -0.6f, 0 }, { 0, -0.6f, 0 } );
 	leg.rigging().rules["walk"].push_back( { "leg", 3, 0.1f, 0.3f, 0.7f, 0.9f } );
 	leg.rig().stale = true;
-	auto& animation = leg.storage.animations["walk"];
+	auto& animation = leg.resources().animations["walk"];
 	animation.name = "walk"; animation.end = 1.0f;
 	leg.animator().sequence.emplace( "walk" );
 	for ( int frame = 0; frame < 30; ++frame ) { leg.root.getComponent<pod::Transform<>>().position.z += 0.5f / 60.0f; uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f ); }

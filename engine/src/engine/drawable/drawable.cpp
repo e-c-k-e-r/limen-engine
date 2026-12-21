@@ -10,8 +10,6 @@
 
 const uf::property::Table& pod::Drawable::Overrides::properties() {
 	using Self = pod::Drawable::Overrides;
-	using Cull = uf::renderer::Cull;
-	using Settings = pod::Graph::Settings;
 	static const auto table = uf::property::table<Self>( "drawn", {
 		UF_PROPERTY( sky, "sky", "3D sky room (behind the world)" ),
 		UF_PROPERTY( fog.enabled, "fog.enabled", "3D sky room fogged" ),
@@ -19,21 +17,39 @@ const uf::property::Table& pod::Drawable::Overrides::properties() {
 		UF_PROPERTY( fog.start, "fog.start", "3D sky room fog start, metres" ),
 		UF_PROPERTY( fog.end, "fog.end", "3D sky room fog end, metres" ),
 		UF_PROPERTY( still, "gi.static", "part of the static GI world" ),
-		UF_PROPERTY( face, "graph.renderer.front face", "front face winding; none = its graph's" ).named( { { "auto", Settings::AUTO }, { "cw", Settings::CW }, { "ccw", Settings::CCW } } ),
-		UF_PROPERTY( cull, "graph.renderer.cull mode", "culled faces; none = its graph's" ).named( { { "back", (int64_t) Cull::BACK }, { "front", (int64_t) Cull::FRONT }, { "none", (int64_t) Cull::NONE }, { "both", (int64_t) Cull::BOTH } } ),
 		UF_PROPERTY( color, "color", "colour its draws are multiplied by" ),
 		UF_PROPERTY( ambient, "ambient", "light of its place, +x -x +y -y +z -z; none = where it stands" ),
+	} );
+	return table;
+}
+const uf::property::Table& pod::Drawable::Overrides::ofDefaults() {
+	using Self = pod::Drawable::Overrides;
+	using Cull = uf::renderer::Cull;
+	using Face = uf::graph::DrawDefaults;
+	static const auto table = uf::property::table<Self>( "drawn defaults", {
+		UF_PROPERTY( face, "graph.renderer.front face", "front face winding; none = its graph's" ).named( { { "auto", Face::AUTO }, { "cw", Face::CW }, { "ccw", Face::CCW } } ),
+		UF_PROPERTY( cull, "graph.renderer.cull mode", "culled faces; none = its graph's" ).named( { { "back", (int64_t) Cull::BACK }, { "front", (int64_t) Cull::FRONT }, { "none", (int64_t) Cull::NONE }, { "both", (int64_t) Cull::BOTH } } ),
 	#if !UF_ENV_DREAMCAST
 		UF_PROPERTY( fragment, "graph.shaders.fragment", "fragment shader; none = its graph's" ),
 	#endif
 	} );
 	return table;
 }
+bool pod::Drawable::Overrides::loadsModel( uf::Entity& entity ) {
+	const auto* origin = uf::description::originOf( entity );
+	if ( !origin ) return false;
+	for ( const auto* layer : origin->layers() ) if ( layer && layer->graphed() ) return true;
+	return false;
+}
 namespace {
 	static uf::StaticInitialization drawnProperties( []{
 		uf::property::Binding binding{ &pod::Drawable::Overrides::properties(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
 		binding.recorded = false; // (what it was made with, not what a record keeps)
 		uf::property::bind( binding );
+		// (not on one that loads a model of its own: the names are that model's draw defaults there)
+		uf::property::Binding defaults{ &pod::Drawable::Overrides::ofDefaults(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() && !pod::Drawable::Overrides::loadsModel( entity ) ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
+		defaults.recorded = false;
+		uf::property::bind( defaults );
 	} );
 }
 

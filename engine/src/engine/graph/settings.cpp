@@ -1,7 +1,8 @@
-// a graph's settings: its description's keys as properties (uf::property), read as it is loaded, written back into what an export reads it again with
+// a graph's tables (uf::property), each read by what consumes it (importer's on read, instance's on its root entity as made), and their changes for export
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/animation/animator.h>
 #include <uf/engine/description/description.h>
+#include "../ext/baking/behavior.h"
 
 namespace {
 	// what a toggle may be
@@ -11,59 +12,44 @@ namespace {
 	}
 }
 
-const uf::property::Table& pod::Graph::Settings::properties() {
-	using Self = pod::Graph::Settings;
+const uf::property::Table& uf::graph::DrawDefaults::properties() {
+	using Self = uf::graph::DrawDefaults;
 	using Cull = uf::renderer::Cull;
-	using Filter = uf::renderer::TextureFilter;
-	static const auto table = uf::property::table<Self>( "graph", {
-		UF_PROPERTY( renderer.invert, "renderer.invert", "clockwise faces (when front face is auto)" ).effects( REDRAW ),
-		UF_PROPERTY( renderer.frontFace, "renderer.front face", "front face winding; auto = invert's" ).named( { { "auto", AUTO }, { "cw", CW }, { "ccw", CCW } } ).effects( REDRAW ),
-		UF_PROPERTY( renderer.cull, "renderer.cull mode", "culled faces; none if a material culls none" ).named( { { "back", (int64_t) Cull::BACK }, { "front", (int64_t) Cull::FRONT }, { "none", (int64_t) Cull::NONE }, { "both", (int64_t) Cull::BOTH } } ).effects( REDRAW ),
-		UF_PROPERTY( renderer.skinned, "renderer.skinned", "skinned (animated)" ).effects( REDRAW | SKIN | WAKE ),
-		UF_PROPERTY( renderer.separate, "renderer.separate", "draw each mesh alone, not instanced" ).effects( REDRAW ),
-		UF_PROPERTY( renderer.render, "renderer.render", "draw its meshes" ).effects( REDRAW ),
-		UF_PROPERTY( renderer.filter, "renderer.filter", "default image filter" ).named( { { "linear", (int64_t) Filter::LINEAR }, { "nearest", (int64_t) Filter::NEAREST } } ),
-		UF_PROPERTY( renderer.strips, "renderer.strips", "read saved meshes as strips where drawn so" ),
-		UF_PROPERTY( renderer.minified, "renderer.minified", "read saved meshes minified where drawn so" ),
-		UF_PROPERTY( renderer.minifyNormals, "minify.normals", "minified meshes keep normals" ),
-		UF_PROPERTY( renderer.flipTextures, "renderer.flip textures", "flip images on import" ),
-		UF_PROPERTY( renderer.atlas, "renderer.atlas", "atlas images on import" ),
-		UF_PROPERTY( renderer.alphaMode, "renderer.alpha mode", "blending override (opaque, blend, mask)" ),
-		UF_PROPERTY( shaders.vertex, "shaders.vertex", "vertex shader (skinned./instanced. prefixed)" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.geometry, "shaders.geometry", "geometry shader; none = off" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.fragment, "shaders.fragment", "fragment shader; none = deferred's (forward's if blended)" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.depth, "shaders.depth.fragment", "shadow map fragment shader" ).was( "shaders.depth.fragmment" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.culling, "shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.skinning, "shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
-		UF_PROPERTY( animations.configured.animation, "animations.animation", "animation played" ).effects( ANIMATE ),
-		UF_PROPERTY( animations.configured.speed, "animations.speed", "playback speed" ).effects( ANIMATE ),
-		UF_PROPERTY( debug.drawArmature, "debug.draw.armature", "draw bones" ).effects( WAKE ),
-		UF_PROPERTY( debug.simple, "debug.simple", "only the world keeps its mesh" ),
-		UF_PROPERTY( debug.still, "debug.static", "lights ignore the graph" ),
-		UF_PROPERTY( debug.stats, "debug.print.stats", "print stats on load" ),
-		UF_PROPERTY( debug.tree, "debug.print.tree", "print node tree on load" ),
-		UF_PROPERTY( lights.lightmap, "lights.lightmap", "draw baked lightmaps; auto = unless stale" ).among( ::toggles() ),
-		UF_PROPERTY( lights.scale, "lights.scale", "imported light brightness scale" ).min( 0 ),
-		UF_PROPERTY( lights.shadows, "lights.shadows", "imported lights cast shadows" ),
-		UF_PROPERTY( lights.bias, "lights.bias", "imported lights' shadow bias; unset = own" ),
-		UF_PROPERTY( lights.sun.scale, "lights.sun.scale", "sun brightness" ).min( 0 ),
-		UF_PROPERTY( lights.sun.shadows, "lights.sun.shadows", "sun casts shadows" ),
-		UF_PROPERTY( lights.sun.resolution, "lights.sun.resolution", "sun shadow map size" ),
-		UF_PROPERTY( lights.sun.cascades, "lights.sun.cascades", "sun shadow cascades, metres; none = light's" ),
-		UF_PROPERTY( baking.enabled, "baking.enabled", "bake it (unless lightmaps were loaded)" ).effects( BAKE ),
-		UF_PROPERTY( ambientFollow, "ambient.follow", "meshes lit by where they move" ),
-		UF_PROPERTY( grid.size, "grid.size", "cells along x, y, z (each a lightmap, draw, region); 0 = off" ),
-		UF_PROPERTY( key, "key", "storage name prefix" ),
-		UF_PROPERTY( player, "player", "player file at info_player_start; none = player.json or stock" ),
-		UF_PROPERTY( ownStorage, "storage.own", "keeps its own storage (not the scene's)" ),
-		UF_PROPERTY( stream.configured.enabled, "stream.enabled", "stream nearby meshes and images; auto = renderer's" ).among( ::toggles() ),
-		UF_PROPERTY( stream.configured.textures, "stream.textures", "stream images" ),
-		UF_PROPERTY( stream.configured.texturesPerReload, "stream.textures per reload", "images read per reload; 0 = all" ).min( 0 ),
-		UF_PROPERTY( stream.configured.detail, "stream.detail", "read far-only images at half size" ),
-		UF_PROPERTY( stream.configured.detailPerReload, "stream.detail per reload", "images resized per reload" ).min( 0 ),
-		UF_PROPERTY( stream.configured.animations, "stream.animations", "stream animations as played" ),
-		UF_PROPERTY( stream.configured.radius, "stream.radius", "stream radius, metres; 0 = off" ).min( 0 ),
-		UF_PROPERTY( stream.configured.every, "stream.every", "stream check interval, seconds" ).min( 0 ),
+	static const auto table = uf::property::table<Self>( "draw defaults", {
+		UF_PROPERTY( frontFace, "graph.renderer.front face", "front face winding; auto = as its model's faces wind (renderer.invert)" ).named( { { "auto", AUTO }, { "cw", CW }, { "ccw", CCW } } ).effects( REDRAW ),
+		UF_PROPERTY( cull, "graph.renderer.cull mode", "culled faces; none if a material culls none" ).named( { { "back", (int64_t) Cull::BACK }, { "front", (int64_t) Cull::FRONT }, { "none", (int64_t) Cull::NONE }, { "both", (int64_t) Cull::BOTH } } ).effects( REDRAW ),
+		UF_PROPERTY( skinned, "graph.renderer.skinned", "skinned (animated)" ).effects( REDRAW | SKIN | WAKE ),
+		UF_PROPERTY( separate, "graph.renderer.separate", "draw each mesh alone, not instanced" ).effects( REDRAW ),
+		UF_PROPERTY( render, "graph.renderer.render", "draw its meshes" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.vertex, "graph.shaders.vertex", "vertex shader (skinned./instanced. prefixed)" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.geometry, "graph.shaders.geometry", "geometry shader; none = off" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.fragment, "graph.shaders.fragment", "fragment shader; none = deferred's (forward's if blended)" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.depth, "graph.shaders.depth.fragment", "shadow map fragment shader" ).was( "graph.shaders.depth.fragmment" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.culling, "graph.shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.skinning, "graph.shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
+		UF_PROPERTY( ambientFollow, "graph.ambient.follow", "meshes lit by where they move" ),
+		UF_PROPERTY( drawArmature, "graph.debug.draw.armature", "draw bones" ).effects( WAKE ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::graph::LightDefaults::properties() {
+	using Self = uf::graph::LightDefaults;
+	static const auto table = uf::property::table<Self>( "light defaults", {
+		UF_PROPERTY( scale, "graph.lights.scale", "imported light brightness scale" ).min( 0 ),
+		UF_PROPERTY( shadows, "graph.lights.shadows", "imported lights cast shadows" ),
+		UF_PROPERTY( bias, "graph.lights.bias", "imported lights' shadow bias; unset = own" ),
+		UF_PROPERTY( sun.scale, "graph.lights.sun.scale", "sun brightness" ).min( 0 ),
+		UF_PROPERTY( sun.shadows, "graph.lights.sun.shadows", "sun casts shadows" ),
+		UF_PROPERTY( sun.resolution, "graph.lights.sun.resolution", "sun shadow map size" ),
+		UF_PROPERTY( sun.cascades, "graph.lights.sun.cascades", "sun shadow cascades, metres; none = light's" ),
+		UF_PROPERTY( still, "graph.debug.static", "lights ignore the graph" ),
+	} );
+	return table;
+}
+const uf::property::Table& uf::graph::PlayerSpawn::properties() {
+	using Self = uf::graph::PlayerSpawn;
+	static const auto table = uf::property::table<Self>( "player spawn", {
+		UF_PROPERTY( player, "graph.player", "player file at info_player_start; none = player.json or stock" ),
 	} );
 	return table;
 }
@@ -74,40 +60,35 @@ uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const 
 	for ( const auto& layer : graph.layers ) if ( layer ) out.emplace_back( layer.get() );
 	return out;
 }
-const uf::property::Table& uf::graph::settingsTable() { static const auto table = uf::property::prefixed( pod::Graph::Settings::properties(), "graph", "graph" ); return table; }
 const uf::property::Table& uf::graph::importerTable() { static const auto table = uf::property::prefixed( pod::Graph::Importer::properties(), "graph", "importer" ); return table; }
 const uf::property::Table& uf::graph::exporterTable() { static const auto table = uf::property::prefixed( uf::graph::Exporter::ofGraph(), "graph", "exporter" ); return table; }
 
-void uf::graph::loadSettings( pod::Graph& graph ) {
-	auto& settings = graph.settings;
-	const auto& table = pod::Graph::Settings::properties();
-	uf::property::copy( table, &settings, table.defaults ); // (what it does not say: its default)
-	uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &settings );
-	settings.baking.active = false; // (until it is processed: what it has may say otherwise, uf::graph::process)
+const uf::graph::DrawDefaults& uf::graph::drawDefaultsOf( const pod::Graph& graph ) {
+	static const uf::graph::DrawDefaults none;
+	auto* root = graph.rootEntity;
+	return root && root->hasComponent<uf::graph::DrawDefaults>() ? root->getComponent<uf::graph::DrawDefaults>() : none;
 }
-void uf::graph::saveSettings( const pod::Graph& graph, ext::json::Value& into ) {
-	const auto& table = pod::Graph::Settings::properties();
-	pod::Graph::Settings said;
-	uf::description::load( uf::graph::layersOf( graph ), uf::graph::settingsTable(), &said );
-	uf::property::saveChanges( table, &graph.settings, &said, into );
-}
+
 uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::descriptionOf( uf::Object& entity ) {
 	uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
 	if ( const auto* made = uf::description::originOf( entity ) ) out = made->shared();
 	if ( entity.hasComponent<pod::Graph>() ) {
-		const auto& graph = entity.getComponent<pod::Graph>();
-		const auto& table = uf::graph::settingsTable();
-		pod::Graph::Settings said;
-		uf::description::load( uf::graph::layersOf( graph ), table, &said );
+		auto& graph = entity.getComponent<pod::Graph>();
+		const auto layers = uf::graph::layersOf( graph );
 		uf::description::Builder changed;
-		for ( const auto& property : table.properties ) if ( !property.codec->equal( property.in( &graph.settings ), property.in( &said ) ) ) changed.set( property.name, *property.codec, property.in( &graph.settings ) );
-		// (its rig's: its Animator's)
-		if ( const auto* animator = uf::animator::of( const_cast<pod::Graph&>( graph ) ) ) {
-			const auto& rigging = uf::Animator::Rigging::properties();
-			uf::Animator::Rigging was;
-			uf::description::load( uf::graph::layersOf( graph ), rigging, &was );
-			for ( const auto& property : rigging.properties ) if ( !property.codec->equal( property.in( &animator->rigging ), property.in( &was ) ) ) changed.set( property.name, *property.codec, property.in( &animator->rigging ) );
+		// each table where it differs from its layers (derived fields: not)
+		const auto diff = [&]( const uf::property::Table& table, const auto& now ) {
+			std::remove_cvref_t<decltype( now )> said;
+			uf::description::load( layers, table, &said );
+			for ( const auto& property : table.properties ) if ( !property.derived && !property.codec->equal( property.in( &now ), property.in( &said ) ) ) changed.set( property.name, *property.codec, property.in( &now ) );
+		};
+		diff( uf::graph::importerTable(), graph.importer );
+		if ( auto* root = graph.rootEntity ) {
+			if ( root->hasComponent<uf::graph::DrawDefaults>() ) diff( uf::graph::DrawDefaults::properties(), root->getComponent<uf::graph::DrawDefaults>() );
+			if ( root->hasComponent<uf::graph::LightDefaults>() ) diff( uf::graph::LightDefaults::properties(), root->getComponent<uf::graph::LightDefaults>() );
+			if ( root->hasComponent<ext::BakingBehavior::Metadata>() ) diff( ext::BakingBehavior::Metadata::ofGraph(), root->getComponent<ext::BakingBehavior::Metadata>() );
 		}
+		if ( const auto* animator = uf::animator::of( graph ) ) diff( uf::Animator::Rigging::properties(), animator->rigging );
 		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
 	}
 	return out;
@@ -146,6 +127,7 @@ const uf::property::Table& uf::graph::Exporter::ofGraph() {
 }
 const uf::property::Table& pod::Graph::Importer::properties() {
 	using Self = pod::Graph::Importer;
+	using Filter = uf::renderer::TextureFilter;
 	static const auto table = uf::property::table<Self>( "importer", {
 		UF_PROPERTY( unwrap, "exporter.unwrap", "lightmap unwrap; meshes = per meshes.<id>.unwrap" ).named( { { "none", NONE }, { "all", ALL }, { "meshes", MESHES }, { "tagged", MESHES } } ),
 		UF_PROPERTY( optimize.enabled, "exporter.optimize.enabled", "optimize meshes (meshopt; meshes.<id>.optimize overrides)" ).was( "exporter.optimize" ),
@@ -155,7 +137,7 @@ const uf::property::Table& pod::Graph::Importer::properties() {
 		UF_PROPERTY( optimize.indicesOnly, "exporter.optimize.indicesOnly", "optimize indices only" ),
 		UF_PROPERTY( optimize.lods, "exporter.optimize.lods", "make LODs" ),
 		UF_PROPERTY( unwrapper, "baking.unwrapper", "xatlas if built, else the engine's" ),
-		UF_PROPERTY( page, "baking.resolution", "lightmap page size, texels; 0 = 2048 (xatlas: its own)" ),
+		UF_PROPERTY( page, "baking.resolution", "lightmap page size, texels; 0 = 2048 (xatlas: its own); its baker's" ),
 		UF_PROPERTY( unwrapping.padding, "baking.unwrap.padding", "chart padding, texels (engine's unwrapper)" ),
 		UF_PROPERTY( unwrapping.texelsPerUnit, "baking.unwrap.texelsPerUnit", "texels per unit; 0 = fill the page" ),
 		UF_PROPERTY( unwrapping.angle, "baking.unwrap.angle", "chart crease angle, degrees" ),
@@ -173,6 +155,7 @@ const uf::property::Table& pod::Graph::Importer::properties() {
 		UF_PROPERTY( sanitizer.windingOrder, "sanitizer.winding order", "make face winding consistent (glTF)" ),
 		UF_PROPERTY( sanitizer.normals, "sanitizer.normals", "rebuild normals (glTF)" ),
 		UF_PROPERTY( sanitizer.tangents, "sanitizer.tangents", "rebuild tangents (glTF)" ),
+		UF_PROPERTY( grid.size, "grid.size", "cells along x, y, z (each a lightmap, draw, region); 0 = off" ),
 		UF_PROPERTY( grid.epsilon, "grid.epsilon", "grid cut snap distance" ),
 		UF_PROPERTY( grid.print, "grid.print", "print the grid cut" ),
 		UF_PROPERTY( grid.clip, "grid.clip", "clip triangles to cells" ),
@@ -185,7 +168,29 @@ const uf::property::Table& pod::Graph::Importer::properties() {
 		UF_PROPERTY( print.skins, "debug.print.skins", "print skins" ),
 		UF_PROPERTY( print.animations, "debug.print.animations", "print animations" ),
 		UF_PROPERTY( print.lights, "debug.print.lights", "print lights" ),
+		UF_PROPERTY( print.stats, "debug.print.stats", "print stats on load" ),
+		UF_PROPERTY( print.tree, "debug.print.tree", "print node tree on load" ),
 		UF_PROPERTY( parented, "debug.parent node transforms", "apply parent node transforms to meshes" ),
+		UF_PROPERTY( simple, "debug.simple", "only the world keeps its mesh" ),
+		UF_PROPERTY( key, "key", "storage name prefix" ),
+		UF_PROPERTY( ownStorage, "storage.own", "keeps its own storage (not the scene's)" ),
+		UF_PROPERTY( invert, "renderer.invert", "clockwise faces, x flipped (glTF); drawn so when front face is auto" ),
+		UF_PROPERTY( flipTextures, "renderer.flip textures", "flip images on import" ),
+		UF_PROPERTY( atlas, "renderer.atlas", "atlas images on import" ),
+		UF_PROPERTY( alphaMode, "renderer.alpha mode", "blending override (opaque, blend, mask)" ),
+		UF_PROPERTY( filter, "renderer.filter", "default image filter" ).named( { { "linear", (int64_t) Filter::LINEAR }, { "nearest", (int64_t) Filter::NEAREST } } ),
+		UF_PROPERTY( strips, "renderer.strips", "read saved meshes as strips where drawn so" ),
+		UF_PROPERTY( minified, "renderer.minified", "read saved meshes minified where drawn so" ),
+		UF_PROPERTY( minifyNormals, "minify.normals", "minified meshes keep normals" ),
+		UF_PROPERTY( lightmap, "lights.lightmap", "draw baked lightmaps; auto = unless stale" ).among( ::toggles() ),
+		UF_PROPERTY( stream.enabled, "stream.enabled", "stream nearby meshes and images; auto = renderer's" ).among( ::toggles() ),
+		UF_PROPERTY( stream.textures, "stream.textures", "stream images" ),
+		UF_PROPERTY( stream.texturesPerReload, "stream.textures per reload", "images read per reload; 0 = all" ).min( 0 ),
+		UF_PROPERTY( stream.detail, "stream.detail", "read far-only images at half size" ),
+		UF_PROPERTY( stream.detailPerReload, "stream.detail per reload", "images resized per reload" ).min( 0 ),
+		UF_PROPERTY( stream.animations, "stream.animations", "stream animations as played" ),
+		UF_PROPERTY( stream.radius, "stream.radius", "stream radius, metres; 0 = off" ).min( 0 ),
+		UF_PROPERTY( stream.every, "stream.every", "stream check interval, seconds" ).min( 0 ),
 		UF_PROPERTY( parts.materials, "materials", "material overrides by place" ),
 		UF_PROPERTY( parts.meshes, "meshes", "mesh overrides by place (unwrap, optimize, lightmap scale, grid)" ),
 		UF_PROPERTY( parts.images, "images", "image overrides by place (filter)" ),

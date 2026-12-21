@@ -33,8 +33,8 @@ namespace impl {
 		uf::stl::vector<uint8_t> fogged;
 		uf::stl::string sky;
 	};
-	void loadMaterialImages( pod::Graph& graph, pod::Graph::Storage& storage, Water* water = NULL );
-	// `sound.surfaces` for its materials' surfaces (storage.surfaces: VMT $surfaceprop or the model's), per event, from the game's surfaceproperties
+	void loadMaterialImages( pod::Graph& graph, uf::graph::Resources& resources, Water* water = NULL );
+	// `sound.surfaces` for its materials' surfaces (uf::sound::Surfaces: VMT $surfaceprop or the model's), per event, from the game's surfaceproperties
 	// and sound scripts (uf::graph::soundOf)
 	void describeSurfaces( pod::Graph& graph );
 	inline size_t addMaterial( pod::Graph& graph, const uf::stl::string& name ) {

@@ -84,48 +84,52 @@ TEST(Lightmap_AFaceLitOnlyBySwitchedLightsIsDarkWhenTheyAreOff, {
 })
 
 TEST(Lightmap_AChangeOfALightMakesAgainTheTilesThatHaveIt, {
-	pod::Graph::Storage storage;
+	// (a graph's, in a store of its own: its levels set through it)
+	pod::Graph graph;
+	auto& store = uf::graph::storeOf( graph );
+	auto& resources = store.getComponent<uf::graph::Resources>();
+	auto& layers = store.getComponent<pod::LightLayers>();
 	// an atlas of 8 x 4: a tile of 2 x 2 at (1, 1) with the light 5, another at (5, 1) with the light 6
 	const size_t width = 8, height = 4;
 	uf::stl::vector<uint8_t> atlas( width * height * 4, 0 );
-	auto& image = storage.images["atlas"].data;
+	auto& image = resources.images["atlas"].data;
 	pod::LightmapTile a = tileOf( 1, 1, 2, 2, 0.1f, 5, 0.3f ), b = tileOf( 5, 1, 2, 2, 0.1f, 6, 0.3f );
 	for ( auto* tile : { &a, &b } ) {
 		uf::stl::vector<uint8_t> out( 16 );
-		uf::lightmap::composite( *tile, storage.lightLayers, out.data() );
+		uf::lightmap::composite( *tile, layers, out.data() );
 		for ( uint32_t y = 0; y < 2; ++y ) std::memcpy( &atlas[( ( tile->coord.y + y ) * width + tile->coord.x ) * 4], &out[y * 8], 8 );
 	}
 	image.loadFromBuffer( atlas.data(), { (unsigned) width, (unsigned) height }, 8, 4 );
-	storage.lightLayers.atlases["atlas"] = { a, b };
+	layers.atlases["atlas"] = { a, b };
 	auto texel = [&]( size_t x, size_t y ) { return uf::quant::decodeRGBE( image.getPixelsPtr() + ( y * width + x ) * 4 ); };
 
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.4f, 0.01f );
 	EXPECT_NEAR( texel( 5, 1 ).x, 0.4f, 0.01f );
 
 	// nothing has changed: nothing is made
-	EXPECT_EQ( uf::graph::updateLightmaps( storage, false ), (size_t) 0 );
+	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 0 );
 
-	uf::graph::setLightLevel( storage, 5, 0.0f );
-	EXPECT_EQ( uf::graph::updateLightmaps( storage, false ), (size_t) 1 );
+	uf::graph::setLightLevel( graph, 5, 0.0f );
+	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 1 );
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.1f, 0.01f );
 	EXPECT_NEAR( texel( 2, 2 ).x, 0.1f, 0.01f );
 	EXPECT_NEAR( texel( 5, 1 ).x, 0.4f, 0.01f );
 	EXPECT_EQ( (int) image.getPixelsPtr()[3], 0 ); // a texel of the padding is still none
 
 	// said again, or not looked at again: nothing more is made
-	uf::graph::setLightLevel( storage, 5, 0.0f );
-	EXPECT_EQ( uf::graph::updateLightmaps( storage, false ), (size_t) 0 );
+	uf::graph::setLightLevel( graph, 5, 0.0f );
+	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 0 );
 
 	// on again, and half of the other
-	uf::graph::setLightLevel( storage, 5, 1.0f );
-	uf::graph::setLightLevel( storage, 6, 0.5f );
-	EXPECT_EQ( uf::graph::updateLightmaps( storage, false ), (size_t) 2 );
+	uf::graph::setLightLevel( graph, 5, 1.0f );
+	uf::graph::setLightLevel( graph, 6, 0.5f );
+	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 2 );
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.4f, 0.01f );
 	EXPECT_NEAR( texel( 6, 2 ).x, 0.25f, 0.01f );
 
 	// a light that no tile has makes nothing
-	uf::graph::setLightLevel( storage, 99, 0.0f );
-	EXPECT_EQ( uf::graph::updateLightmaps( storage, false ), (size_t) 0 );
+	uf::graph::setLightLevel( graph, 99, 0.0f );
+	EXPECT_EQ( uf::graph::updateLightmaps( layers, resources, false ), (size_t) 0 );
 })
 
 TEST(Lightmap_TheStylesTheEngineRunsFollowTheirPatterns, {
@@ -136,16 +140,19 @@ TEST(Lightmap_TheStylesTheEngineRunsFollowTheirPatterns, {
 	EXPECT_NEAR( uf::lightmap::preset( 9, 1.61 ), 0.0f, 1.0e-6f ); // and round again
 	EXPECT_NEAR( uf::lightmap::preset( 0, 3.0 ), 1.0f, 1.0e-6f ); // 0 is steady, 'm' is what was baked
 
-	pod::Graph::Storage storage;
-	storage.images["atlas"].data.loadFromBuffer( uf::stl::vector<uint8_t>( 16, 0 ).data(), { 2, 2 }, 8, 4 );
-	storage.lightLayers.atlases["atlas"] = { tileOf( 0, 0, 2, 2, 0.1f, 9, 0.3f ) };
-	storage.lightLayers.presetStyles = true;
-	uf::graph::updateLightmaps( storage, false );
-	EXPECT_NEAR( uf::lightmap::level( storage.lightLayers, 9 ), uf::lightmap::preset( 9, uf::time::simulation::current ), 1.0e-5f ); // the styles run on the simulation's clock
+	pod::Graph graph;
+	auto& store = uf::graph::storeOf( graph );
+	auto& resources = store.getComponent<uf::graph::Resources>();
+	auto& layers = store.getComponent<pod::LightLayers>();
+	resources.images["atlas"].data.loadFromBuffer( uf::stl::vector<uint8_t>( 16, 0 ).data(), { 2, 2 }, 8, 4 );
+	layers.atlases["atlas"] = { tileOf( 0, 0, 2, 2, 0.1f, 9, 0.3f ) };
+	layers.presetStyles = true;
+	uf::graph::updateLightmaps( layers, resources, false );
+	EXPECT_NEAR( uf::lightmap::level( layers, 9 ), uf::lightmap::preset( 9, uf::time::simulation::current ), 1.0e-5f ); // the styles run on the simulation's clock
 	// a style that is not a preset is not run
-	uf::graph::setLightLevel( storage, 40, 0.25f );
-	uf::graph::updateLightmaps( storage, false );
-	EXPECT_NEAR( uf::lightmap::level( storage.lightLayers, 40 ), 0.25f, 1.0e-6f );
+	uf::graph::setLightLevel( graph, 40, 0.25f );
+	uf::graph::updateLightmaps( layers, resources, false );
+	EXPECT_NEAR( uf::lightmap::level( layers, 40 ), 0.25f, 1.0e-6f );
 })
 
 TEST(Lightmap_TheLayersTakeWhatTheirPixelsDo, {

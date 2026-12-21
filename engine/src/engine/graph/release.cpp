@@ -1,4 +1,4 @@
-// a graph or node given back to its storage; shared things go with the last user, holes are left
+// a graph or node given back to what holds it (pod::Graph::home); shared things go with the last user, holes are left
 
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/spawn.h>
@@ -29,8 +29,8 @@ namespace {
 		giveBack( map, names, []( const uf::stl::string&, T& ) { return T{}; } );
 	}
 
-	// a graph's objects (or one node's) given back to the renderer; storage locked
-	size_t giveBackObjects( pod::Graph& graph, pod::Graph::Storage& storage, const pod::Node* only ) {
+	// a graph's objects (or one node's) given back to the renderer; registry locked
+	size_t giveBackObjects( pod::Graph& graph, uf::Component& home, const pod::Node* only ) {
 		const auto* instance = uf::graph::instanceOf( std::as_const( graph ) );
 		if ( !instance ) return 0;
 		const auto& nodes = graph.model->nodes;
@@ -40,11 +40,11 @@ namespace {
 			auto* entity = instance->entityOf( (int32_t) index );
 			if ( !uf::graph::objectOf( entity ) ) continue;
 			auto& drawable = entity->getComponent<pod::Drawable>();
-			graphdetail::removeObject( storage, drawable.object );
+			graphdetail::removeObject( home.getComponent<uf::graph::Residency>(), drawable.object );
 			drawable.object = 0; drawable.drawn = false;
 			++given;
 		}
-		if ( given ) storage.stale = true;
+		if ( given ) home.getComponent<uf::graph::Drawn>().stale = true;
 		return given;
 	}
 
@@ -73,31 +73,37 @@ bool uf::graph::release( pod::Graph& graph ) {
 	auto alive = graph.homeAlive.lock();
 	if ( !alive ) return false;
 	graph.released = true;
-	auto& storage = *graph.home;
+	auto& home = *graph.home; // (alive: its registry's lock is)
+	auto& resources = home.getComponent<uf::graph::Resources>();
+	auto& drawn = home.getComponent<uf::graph::Drawn>();
+	auto& residency = home.getComponent<uf::graph::Residency>();
+	auto& layers = home.getComponent<pod::LightLayers>();
+	auto& surfaces = home.getComponent<uf::sound::Surfaces>();
+	auto& scenery = home.getComponent<uf::graph::Scenery>();
 	const auto& model = *graph.model;
 
-	size_t given = 0, probes = 0, slices = 0, levels = 0;
+	size_t given = 0, probes = 0, slices = 0, levels = 0, sounds = 0;
 	{
 		std::lock_guard<std::mutex> lock( *alive );
-		given = giveBackObjects( graph, storage, NULL );
+		given = giveBackObjects( graph, home, NULL );
 
-		// what it named
-		giveBack( storage.materials, model.materials );
-		giveBack( storage.textures, model.textures );
-		giveBack( storage.samplers, model.samplers );
-		giveBack( storage.skins, model.skins );
-		giveBack( storage.animations, model.animations );
-		giveBack( storage.meshes, model.meshes, [&]( const uf::stl::string& name, uf::Mesh& mesh ) {
-			auto& meshIds = storage.drawn.meshIds;
+		// what it named (a material's surface with it)
+		giveBack( resources.materials, model.materials, [&]( const uf::stl::string& name, pod::Material& ) { surfaces.byMaterial.erase( name ); return pod::Material{}; } );
+		giveBack( resources.textures, model.textures );
+		giveBack( resources.samplers, model.samplers );
+		giveBack( resources.skins, model.skins );
+		giveBack( resources.animations, model.animations );
+		giveBack( resources.meshes, model.meshes, [&]( const uf::stl::string& name, uf::Mesh& mesh ) {
+			auto& meshIds = drawn.meshIds;
 			if ( auto id = meshIds.find( name ); id != meshIds.end() ) { uf::renderer::destroyMesh( id->second ); meshIds.erase( id ); }
-			storage.drawn.bounds.erase( name );
-			storage.drawn.residency.erase( name );
-			mesh.destroy(); storage.bvhs.erase( name ); return uf::Mesh{};
+			drawn.bounds.erase( name );
+			residency.meshes.erase( name );
+			mesh.destroy(); resources.bvhs.erase( name ); return uf::Mesh{};
 		} );
-		giveBack( storage.meshes, model.colliders, [&]( const uf::stl::string& name, uf::Mesh& mesh ) { mesh.destroy(); storage.bvhs.erase( name ); return uf::Mesh{}; } );
-		giveBack( storage.primitives, model.primitives );
+		giveBack( resources.meshes, model.colliders, [&]( const uf::stl::string& name, uf::Mesh& mesh ) { mesh.destroy(); resources.bvhs.erase( name ); return uf::Mesh{}; } );
+		giveBack( resources.primitives, model.primitives );
 		// a removed image leaves the empty texture of its kind, so later slots keep their place
-		giveBack( storage.images, model.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
+		giveBack( resources.images, model.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
 			uf::renderer::destroyTexture( image.texture );
 			image.data.clear();
 			pod::ImageTexture hole;
@@ -106,39 +112,42 @@ bool uf::graph::release( pod::Graph& graph ) {
 		} );
 		size_t layered = 0;
 		for ( const auto& name : model.images ) {
-			if ( storage.images.map.count( name ) > 0 ) continue;
-			layered += storage.lightLayers.atlases.erase( name );
-			storage.atlases.erase( name );
+			if ( resources.images.map.count( name ) > 0 ) continue;
+			layered += layers.atlases.erase( name );
 		}
-		if ( !storage.scenery.sky.empty() && storage.images.map.count( storage.scenery.sky ) == 0 ) storage.scenery.sky.clear();
+		if ( !scenery.sky.empty() && resources.images.map.count( scenery.sky ) == 0 ) scenery.sky.clear();
 
 		// what it made that has no name: tagged with its token
-		probes = storage.ambientProbes.remove( graph.token );
-		if ( layered > 0 ) levels = forgetLightLevels( storage.lightLayers );
+		probes = home.getComponent<pod::AmbientProbes>().remove( graph.token );
+		if ( layered > 0 ) levels = forgetLightLevels( layers );
+		if ( graph.token != 0 ) {
+			sounds = surfaces.giveBack( graph.token );
+			if ( scenery.fogOf == graph.token ) { scenery.fog = {}; scenery.fogOf = 0; }
+		}
 	#if !UF_ENV_DREAMCAST
-		slices = uf::gi::dropSlices( storage, graph.token );
+		slices = uf::gi::dropSlices( home.getComponent<uf::gi::SceneGrid>(), graph.token );
 		if ( probes > 0 ) uf::gi::fieldTouched();
 	#endif
 
-		storage.stale = true;
+		drawn.stale = true;
 	}
 	uf::renderer::states::rebuild = true;
-	UF_MSG_DEBUG_IN( Graph, "Released {}: {} of {} nodes' objects, {} ambient probes, {} slices of the static grid, {} levels of lightmap lights", graph.name, given, model.nodes.size(), probes, slices, levels );
+	UF_MSG_DEBUG_IN( Graph, "Released {}: {} of {} nodes' objects, {} ambient probes, {} slices of the static grid, {} levels of lightmap lights, {} surface sounds", graph.name, given, model.nodes.size(), probes, slices, levels, sounds );
 	return true;
 }
 
 // (the names release gives back, each as many times)
-bool graphdetail::share( pod::Graph::Storage& storage, const uf::graph::Model& model ) {
+bool graphdetail::share( uf::graph::Resources& resources, const uf::graph::Model& model ) {
 	const auto each = [&]( auto&& fn ) {
-		fn( storage.materials, model.materials );
-		fn( storage.textures, model.textures );
-		fn( storage.samplers, model.samplers );
-		fn( storage.skins, model.skins );
-		fn( storage.animations, model.animations );
-		fn( storage.meshes, model.meshes );
-		fn( storage.meshes, model.colliders );
-		fn( storage.primitives, model.primitives );
-		fn( storage.images, model.images );
+		fn( resources.materials, model.materials );
+		fn( resources.textures, model.textures );
+		fn( resources.samplers, model.samplers );
+		fn( resources.skins, model.skins );
+		fn( resources.animations, model.animations );
+		fn( resources.meshes, model.meshes );
+		fn( resources.meshes, model.colliders );
+		fn( resources.primitives, model.primitives );
+		fn( resources.images, model.images );
 	};
 	bool whole = true;
 	each( [&]( auto& map, const auto& names ) { for ( const auto& name : names ) whole = whole && map.map.count( name ) > 0; } );
@@ -156,7 +165,7 @@ bool graphdetail::releaseNode( pod::Graph& graph, const pod::Node& node, bool sa
 		std::lock_guard<std::mutex> lock( *alive );
 		given = giveBackObjects( graph, *graph.home, &node );
 	#if !UF_ENV_DREAMCAST
-		if ( given > 0 ) slices = uf::gi::dropSlices( *graph.home, graph.token, (int32_t) ( &node - graph.model->nodes.data() ) );
+		if ( given > 0 ) slices = uf::gi::dropSlices( graph.home->getComponent<uf::gi::SceneGrid>(), graph.token, (int32_t) ( &node - graph.model->nodes.data() ) );
 	#endif
 	}
 	if ( given == 0 ) return false;

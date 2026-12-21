@@ -11,7 +11,7 @@ namespace binds {
 	}
 	// material of a mesh's triangle (a collision's feature), -1 for none
 	int32_t getMaterialOf( pod::Graph& self, const uf::Mesh& mesh, size_t feature ) {
-		return uf::graph::materialOf( uf::graph::getStorage( self ), mesh, (uint32_t) feature );
+		return uf::graph::materialOf( uf::graph::ofGraph<uf::graph::Resources>( self ), mesh, (uint32_t) feature );
 	}
 	// what a material is to walk on and hit, and a sound of it for an event (uf::graph::soundOf: `filename` "" when it has none)
 	uf::stl::string getSurface( pod::Graph& self, int32_t id ) {

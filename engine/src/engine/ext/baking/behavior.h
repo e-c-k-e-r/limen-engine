@@ -51,10 +51,15 @@ namespace ext {
 				bool asked = false;
 			} start;
 			bool cull = false;
+			// a graph's (on its root entity): baked as said (`graph.baking.enabled`), and now (draws drawn into it; unless its model may not be baked)
+			bool enabled = true;
+			bool active = false;
 
 			void loaded(); // derived state once its values are read (its description's, as it starts)
+			enum Changes : uint32_t { BAKE = 1 }; // (a graph's `enabled`: redraws)
 			static const uf::property::Table& properties();
-			static const uf::property::Table& ofGraph(); // a graph's: its description's `graph.baking`
+			// a graph's `graph.baking.*` and `enabled`; size, folder and layers its model's (`graph.baking.resolution` is its importer's alone)
+			static const uf::property::Table& ofGraph();
 		);
 	}
 }

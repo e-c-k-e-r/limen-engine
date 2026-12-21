@@ -52,7 +52,7 @@ namespace {
 	void layered( uf::Object& self, int32_t layer, float level ) {
 		pod::Graph* graph = nullptr;
 		uf::graph::nodeOf( self, &graph );
-		if ( graph ) uf::graph::setLightLevel( uf::graph::getStorage( *graph ), layer, level );
+		if ( graph ) uf::graph::setLightLevel( *graph, layer, level );
 		else if ( !uf::scene::scenes.empty() ) uf::graph::setLightLevel( layer, level );
 	}
 

@@ -61,13 +61,13 @@ namespace impl {
 		return loaded;
 	}
 	void loadMaterials( pod::Graph& graph, impl::DarkContext& ctx ) {
-		auto& storage = uf::graph::getStorage(graph);
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		uf::stl::vector<uint8_t> buffer;
 
 		auto& model = uf::graph::ownModel( graph );
 		for ( const auto& matName : model.materials ) {
-			auto& image = storage.images[matName].data;
+			auto& image = resources.images[matName].data;
 			if ( !image.getPixels().empty() ) continue; // already loaded
 
 			uf::stl::string targetPath;
@@ -90,9 +90,9 @@ namespace impl {
 
 			model.images.emplace_back( matName );
 			model.textures.emplace_back( matName );
-			storage.textures[matName].index = imageID;
+			resources.textures[matName].index = imageID;
 
-			auto& material = storage.materials[matName];
+			auto& material = resources.materials[matName];
 			material.colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
 			material.factorRoughness = 1.0f;
 			material.factorMetallic = 0.0f;
@@ -141,7 +141,7 @@ namespace impl {
 	}
 
 	void processMaterials( pod::Graph& graph, impl::DarkContext& ctx ) {
-		auto& storage = uf::graph::getStorage(graph);
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 		uf::stl::unordered_set<uf::stl::string> updated;
 
@@ -168,13 +168,13 @@ namespace impl {
 			uf::description::read( said, "light.color", lightColor );
 
 			// Iterate primitives for materials
-			auto& primitives = storage.primitives.map[model.primitives[node.mesh]];
+			auto& primitives = resources.primitives.map[model.primitives[node.mesh]];
 			for ( auto& primitive : primitives ) {
 				auto materialID = primitive.instance.materialID;
 				if ( !(0 <= materialID && materialID <= model.materials.size()) ) continue;
 
 				auto& materialName = model.materials[materialID];
-				auto& material = storage.materials[materialName];
+				auto& material = resources.materials[materialName];
 
 				if ( updated.count( materialName ) ) continue;
 				updated.insert( materialName );

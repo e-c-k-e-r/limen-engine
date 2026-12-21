@@ -1,11 +1,9 @@
-// graph entry points of the frame: initialize, tick, render
+// graph entry points of the frame: initialize, update, the graphs woken
 
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/animation/animator.h>
 #include <uf/engine/description/description.h>
 #include <uf/engine/scene/scene.h>
-#include <uf/engine/gi/static.h>
-#include <uf/engine/graph/residency.h>
 #include <uf/utils/math/physics.h>
 #include <uf/utils/math/hash.h>
 #include <uf/utils/debug/profile.h>
@@ -34,16 +32,8 @@ uf::graph::Model& uf::graph::ownModel( pod::Graph& graph ) {
 }
 
 void uf::graph::initialize( pod::Graph& graph ) {
-	// its baker's settings: what it is said to be says of them (`graph.baking.*`, kept on its root entity whether it is baked or not), its pages as many
-	// as its draws have; baked: its baker is bound to it
-	{
-		if ( graph.settings.baking.active ) uf::instantiator::bind( "BakingBehavior", *graph.rootEntity );
-		auto& baker = graph.rootEntity->getComponent<ext::BakingBehavior::Metadata>();
-		uf::description::load( uf::graph::layersOf( graph ), ext::BakingBehavior::Metadata::ofGraph(), &baker );
-		baker.root = uf::io::directory( graph.name );
-		baker.max.layers = graph.model->lightmaps.pages;
-		baker.loaded();
-	}
+	// baked: its baker (read as its instance was made) is bound to its root
+	if ( auto* root = graph.rootEntity; root->hasComponent<ext::BakingBehavior::Metadata>() && root->getComponent<ext::BakingBehavior::Metadata>().active ) uf::instantiator::bind( "BakingBehavior", *root );
 
 	if ( !graph.rootEntity->isValid() ) graph.rootEntity->initialize();
 	graph.rootEntity->process([&]( uf::Entity* entity ) {
@@ -63,8 +53,10 @@ void uf::graph::initialize( pod::Graph& graph ) {
 		}
 		if ( spawnID == -1 && !spawns.empty() ) spawnID = uf::stl::random( spawns );
 		// graph's `player`, else the one next to the scene, else stock (a bare path hits every mount's cache)
+		uf::graph::PlayerSpawn said;
+		uf::description::load( uf::graph::layersOf( graph ), uf::graph::PlayerSpawn::properties(), &said );
 		uf::stl::string playerFilename = "ent://player.json";
-		if ( !graph.settings.player.empty() ) playerFilename = graph.settings.player;
+		if ( !said.player.empty() ) playerFilename = said.player;
 		else {
 			const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 			const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
@@ -83,69 +75,22 @@ void uf::graph::initialize( pod::Graph& graph ) {
 	scene.invalidateGraph();
 }
 
-namespace {
-	void wakeGraphs( pod::Graph::Storage& storage ) {
-		auto graph = uf::scene::getCurrentScene().getGraph();
-		for ( auto* entity : graph ) {
-			if ( !entity->hasComponent<pod::Graph>() ) continue;
-			if ( &uf::graph::getStorage( entity->getComponent<pod::Graph>() ) == &storage ) entity->wake();
-		}
+void uf::graph::wakeGraphs() {
+	auto& holder = uf::graph::currentHolder();
+	auto graph = uf::scene::getCurrentScene().getGraph();
+	for ( auto* entity : graph ) {
+		if ( !entity->hasComponent<pod::Graph>() ) continue;
+		if ( &uf::graph::holderOf( entity->getComponent<pod::Graph>() ) == &holder ) entity->wake();
 	}
-}
-
-#if !UF_ENV_DREAMCAST
-namespace {
-	// `engine.scenes.gi.reach` makes the static grid follow the eye, the world ring tells it, else it's saved once
-	void followEye( uf::Scene& scene ) {
-		if ( !uf::renderer::caps().gi || uf::gi::reach() <= 0.0f ) return;
-		static uf::stl::unordered_map<uint32_t, std::pair<size_t, bool>> known;
-		auto& controller = scene.getController();
-		if ( !controller.hasComponent<pod::Transform<>>() ) return;
-		const pod::Vector3f eye = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position;
-		for ( auto entity : scene.getGraph() ) {
-			if ( !entity->hasComponent<pod::Graph>() ) continue;
-			auto& graph = entity->getComponent<pod::Graph>();
-			const auto& model = *graph.model;
-			if ( model.nodes.empty() || graph.released ) continue;
-			auto& seen = known[uf::graph::tokenOf( graph )];
-			if ( seen.first != model.nodes.size() ) {
-				seen.first = model.nodes.size(); seen.second = false;
-				for ( const auto& node : model.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( graph, node ) ) { seen.second = true; break; }
-			}
-			if ( !seen.second ) continue;
-			pod::Vector3f at = eye;
-			if ( entity->hasComponent<pod::Transform<>>() ) at = at - uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
-			uf::gi::follow( graph, at );
-		}
-	}
-}
-#endif
-
-void uf::graph::tick() {
-	auto& scene = uf::scene::getCurrentScene();
-#if !UF_ENV_DREAMCAST
-	followEye( scene );
-#endif
-
-	return uf::graph::tick( scene ); // (the scene's storage, the one there is)
-}
-void uf::graph::tick( uf::Object& object ) {
-	auto& storage = uf::graph::getStorage( object );
-	// no graph component check, the scene ticks the shared storage
-	storage.shouldRebind = uf::graph::tick( storage );
-	if ( storage.shouldRebind ) ::wakeGraphs( storage );
 }
 
 void uf::graph::update( pod::Graph& graph ) {
 	return update( graph, uf::physics::time::delta );
 }
 void uf::graph::update( pod::Graph& graph, float delta ) {
-	auto& scene = uf::scene::getCurrentScene();
-	auto& storage = uf::graph::getStorage( graph );
-
 	// get last update time
-	if ( graph.settings.stream.enabled && graph.settings.stream.hash != 0 && uf::time::current - graph.settings.stream.lastUpdate > graph.settings.stream.every ) {
-		graph.settings.stream.lastUpdate = uf::time::current;
+	if ( graph.streams.enabled && graph.streams.hash != 0 && uf::time::current - graph.streams.lastUpdate > graph.streams.every ) {
+		graph.streams.lastUpdate = uf::time::current;
 		uf::graph::reload( graph );
 	}
 

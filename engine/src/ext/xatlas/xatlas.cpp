@@ -26,13 +26,13 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	uf::stl::unordered_map<size_t, size_t> sizesVertex;
 	uf::stl::unordered_map<size_t, size_t> sizesIndex;
 
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 	// copy source meshes
 	// create mesh decls for passing to xatlas
 	for ( auto index = 0; index < model.meshes.size(); ++index ) {
 		auto& name = model.meshes[index];
-		auto& mesh = /*graph.storage*/storage.meshes[name];
+		auto& mesh = resources.meshes[name];
 		auto& source = sources[index];
 
 		// all of them (its importer's `unwrap`), else one its `meshes.<id>.unwrap` says
@@ -155,7 +155,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	// resize vertices
 	for ( auto i = 0; i < model.meshes.size(); ++i ) {
 		auto& name = model.meshes[i];
-		auto& mesh = /*graph.storage*/storage.meshes[name];
+		auto& mesh = resources.meshes[name];
 		auto& source = sources[i];
 		if ( source.vertex.count == 0 ) continue;
 
@@ -175,7 +175,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 			auto& xmesh = atlas.pointer->meshes[i];
 			auto& entry = atlas.entries[i];
 			auto& name = model.meshes[entry.index];
-			auto& mesh = /*graph.storage*/storage.meshes[name];
+			auto& mesh = resources.meshes[name];
 			auto& source = sources[entry.index];
 
 			if ( source.vertex.count == 0 ) continue;
@@ -185,7 +185,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 			// draw commands
 			if ( !mesh.indirect.count ) continue;
 
-			auto& primitives = /*graph.storage*/storage.primitives[name];
+			auto& primitives = resources.primitives[name];
 			pod::DrawCommand* drawCommands = (pod::DrawCommand*) mesh.getBuffer(mesh.indirect).data();
 			
 			auto& primitive = primitives[entry.commandID];
@@ -199,13 +199,13 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	// update vertexID offsets for indirect commands
 	for ( auto index = 0; index < model.meshes.size(); ++index ) {
 		auto& name = model.meshes[index];
-		auto& mesh = /*graph.storage*/storage.meshes[name];
+		auto& mesh = resources.meshes[name];
 		auto& source = sources[index];
 
 		if ( source.vertex.count == 0 ) continue;
 		if ( !mesh.indirect.count ) continue;
 
-		auto& primitives = /*graph.storage*/storage.primitives[name];
+		auto& primitives = resources.primitives[name];
 		pod::DrawCommand* drawCommands = (pod::DrawCommand*) mesh.getBuffer(mesh.indirect).data();
 	
 		size_t vertexID = 0;
@@ -233,7 +233,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 			auto& entry = atlas.entries[i];
 
 			auto& name = model.meshes[entry.index];
-			auto& mesh = storage.meshes[name];
+			auto& mesh = resources.meshes[name];
 			auto& source = sources[entry.index];
 
 			if ( source.vertex.count == 0 ) continue;

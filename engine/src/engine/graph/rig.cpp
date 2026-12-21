@@ -317,7 +317,7 @@ namespace {
 
 	// foot lock: the animation says when the foot is down, then it's held where it was put
 	bool lockFoot( pod::Graph& graph, size_t index, pod::Rig::Chain& chain, Vec& target ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		const auto* animator = uf::animator::of( graph );
 		const bool playing = animator && !animator->sequence.empty();
 		chain.latched = chain.latched && playing;
@@ -589,7 +589,7 @@ void uf::graph::solveRig( pod::Graph& graph, float delta ) {
 	if ( !rig.groups.empty() ) ::stepGroups( graph, delta );
 
 	if ( rig.active ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		for ( const auto& name : graph.model->skins ) storage.skins[name].settled = false;
 	}
 }

@@ -5,10 +5,23 @@
 #include <uf/engine/graph/graph.h>
 
 #if !UF_ENV_DREAMCAST
+namespace uf { class Scene; }
 namespace uf {
 	namespace gi {
 		// `gi.cache`: what static GI masks are cached under (empty = the graph's name); a generated world's seed
 		struct UF_API Cache { uf::stl::string name; static const uf::property::Table& properties(); };
+		// the scene's static surfaces as signed distance bricks, as its shaders are given them (a component of the scene, under its graphs' registry lock)
+		struct UF_API SceneGrid {
+			std::shared_ptr<BrickGrid> merged; // (the slices' merged, as it was sent)
+			std::shared_ptr<StaticWorld> world; // the slices, by what streams together
+			bool dirty = false; // sent again on the next stale tick
+			// threads the radiance passes take
+			struct Pass { uint32_t surface = 0, bricks = 0; uint32_t lattice[4] = {}; } pass;
+			uint32_t lightWords = 0;
+			// mask file state: whether still to save or read, tries, ticks since; each brick's key
+			uint8_t maskState = 0; uint8_t maskTries = 0; uint32_t maskTicks = 0;
+			uf::stl::vector<uint64_t> brickKeys;
+		};
 		constexpr uint32_t GI_HEADER_WORDS = 32;
 		constexpr uint32_t GI_ENTRIES_PER_BRICK = 585;
 		constexpr uint32_t GI_LATTICE_LEVELS = 4;
@@ -36,8 +49,8 @@ namespace uf {
 		// words for the masks of `bricks` bricks: as many as the lights need, up to what `limit` bytes hold
 		uint32_t UF_API lightWordsToGrow( uint32_t current, uint64_t bricks, uint32_t wanted, uint64_t limit );
 		// masks are expensive for the first seconds, saved once made when the grid doesn't follow the eye
-		void UF_API maskTick( pod::Graph::Storage& storage );
-		bool UF_API growLightMasks( pod::Graph::Storage& storage );
+		void UF_API maskTick( SceneGrid&, uf::renderer::SceneId );
+		bool UF_API growLightMasks( SceneGrid&, uf::renderer::SceneId );
 		// what the masks depend on: places, ranges and cones of lights that do not move. never 0
 		uint32_t UF_API lightEpoch( const pod::Light* lights, size_t count );
 		// a light that keeps moving gets no masks until it stays put for 120 frames
@@ -97,20 +110,22 @@ namespace uf {
 		// whether this frame's volume is as the last, decided once a frame by the first to ask
 		bool UF_API dynamicFrozen( const pod::Vector3f& eye, bool warm );
 		// dynamic instances as the voxelizing pass reads them (count, total triangles, then per instance)
-		bool UF_API dynamics( pod::Graph::Storage& storage, const uf::stl::vector<uint32_t>& instances, const uf::stl::vector<uint32_t>& triangles );
+		bool UF_API dynamics( uf::renderer::SceneId, const uf::stl::vector<uint32_t>& instances, const uf::stl::vector<uint32_t>& triangles );
 		// grid of the static triangles per slice of the partition, as loaded now
 		size_t UF_API meshChanged( pod::Graph& graph, int32_t meshID = -1, double budgetMs = 0.0 );
 		// only triangles within `engine.scenes.gi.reach` of the eye are gridded (0 = no limit)
 		// rebuilt for the eye over the frames that follow, `budgetMs` of each
 		size_t UF_API follow( pod::Graph& graph, const pod::Vector3f& eye, double budgetMs = 8.0 );
+		// each of a scene's graphs with a static world follows its controller's eye (`engine.scenes.gi.reach`; none: the grid stays as it was made)
+		void UF_API followEye( uf::Scene& scene );
 		// `engine.scenes.gi.reach`, in metres (0: the grid is not limited to what is near the eye)
 		float UF_API reach();
 		// slices a graph made (by token) or one node's, taken out of the grid on release
-		size_t UF_API dropSlices( pod::Graph::Storage& storage, uint32_t token, int32_t node = -1 );
+		size_t UF_API dropSlices( SceneGrid&, uint32_t token, int32_t node = -1 );
 		// whether a material's draws are there for light: masked/blended with no albedo texture and alpha under cutoff is not (tool brushes)
-		bool UF_API stopsLight( pod::Graph::Storage& storage, int32_t materialID );
+		bool UF_API stopsLight( const uf::graph::Resources&, int32_t materialID );
 		// uploads the grid to the shaders, true when a buffer was remade
-		bool UF_API upload( pod::Graph::Storage& storage );
+		bool UF_API upload( SceneGrid&, uf::renderer::SceneId );
 		// frames left after a grid is made in which all its surface radiance is made each frame, so the field fills
 		extern UF_API uint32_t warmFrames;
 		// dynamic bodies as shapes: up to `maxCount` nearest to `eye`

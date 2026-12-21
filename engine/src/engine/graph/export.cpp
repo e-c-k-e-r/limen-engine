@@ -48,13 +48,12 @@ uf::stl::string uf::graph::exportFrom( const uf::stl::string& source, const uf::
 	said.set( "graph.stream.enabled", uf::property::Toggle::OFF );
 	for ( const auto& property : uf::graph::exporterTable().properties ) said.set( property.name, *property.codec, property.in( &exporter ) );
 
-	pod::Graph::Storage storage;
 	pod::Graph graph;
-	graph.storage = &storage;
+	uf::graph::storeOf( graph ); // (read into a store of its own, let go with it)
 	graph.layers = layers;
 	graph.layers.emplace_back( std::make_shared<const uf::description::Description>( said.build() ) );
 	uf::graph::load( graph, source );
-	graph.storage = NULL;
+	graph.importing = nullptr;
 	return graph.name != source ? graph.name : uf::stl::string();
 #endif
 }

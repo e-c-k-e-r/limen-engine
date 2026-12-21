@@ -131,15 +131,15 @@ namespace impl {
 namespace impl {
 	// the meshes of a model, one for each material, become the graph's mesh of that name
 	bool compileMeshlets( pod::Graph& graph, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 
 		auto& model = uf::graph::ownModel( graph );
 		uf::stl::string meshName = filename;
 		model.meshes.emplace_back(meshName);
 		model.primitives.emplace_back(meshName);
 
-		auto& mesh = storage.meshes[meshName];
-		auto& primitives = storage.primitives[meshName];
+		auto& mesh = resources.meshes[meshName];
+		auto& primitives = resources.primitives[meshName];
 
 		size_t primitiveID = 0;
 		for ( auto& [matID, meshlet] : meshlets ) {
@@ -321,7 +321,7 @@ namespace impl {
 			}
 		}
 
-		auto& storage = uf::graph::getStorage( graph );
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 		const size_t smatrSize = ( header.smatseg_off - header.smatr_off ) / header.smatrs;
 		uf::stl::vector<int32_t> textureToMaterialId( header.smatrs, -1 );
@@ -348,7 +348,7 @@ namespace impl {
 			} else {
 				textureToMaterialId[i] = (int32_t) model.materials.size();
 				model.materials.emplace_back( matName );
-				storage.materials[matName].indexAlbedo = -1;
+				resources.materials[matName].indexAlbedo = -1;
 			}
 		}
 
@@ -426,7 +426,7 @@ bool ext::lgs::loadBin( pod::Graph& graph, const uf::stl::string& filename, ext:
 		return false;
 	}
 
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	uf::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
 	uf::stl::vector<int32_t> textureToMaterialId( header.num_mats, -1 );
@@ -466,7 +466,7 @@ bool ext::lgs::loadBin( pod::Graph& graph, const uf::stl::string& filename, ext:
 				} else {
 					textureToMaterialId[matIndex] = model.materials.size();
 					model.materials.emplace_back(matName);
-					storage.materials[matName].indexAlbedo = -1;
+					resources.materials[matName].indexAlbedo = -1;
 				}
 			}
 		}

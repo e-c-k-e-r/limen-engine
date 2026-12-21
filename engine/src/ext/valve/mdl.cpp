@@ -280,7 +280,7 @@ namespace impl {
 	// a model's meshes: of each of its body parts the one `body` chooses (Source's: (body / the part's base) % its models), its materials those of skin
 	// family `skin`; named its file's (`prefix` before it), and `variant` after it when it is not the first body and skin
 	bool readMdl( pod::Graph& graph, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* model = NULL ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
 	uf::stl::vector<impl::Meshlet> meshlets;
 
@@ -530,7 +530,7 @@ namespace impl {
 				} else {
 					int32_t textureID = -1;
 					materialID = impl::addMaterial( graph, matName, textureID );
-					storage.materials[matName].indexAlbedo = textureID;
+					resources.materials[matName].indexAlbedo = textureID;
 				}
 
 				meshlet.primitive.instance.materialID = materialID;
@@ -559,8 +559,8 @@ namespace impl {
 	made.meshes.emplace_back(meshName);
 	made.primitives.emplace_back(meshName);
 
-	auto& mesh = storage.meshes[meshName];
-	auto& primitives = storage.primitives[meshName];
+	auto& mesh = resources.meshes[meshName];
+	auto& primitives = resources.primitives[meshName];
 
 	mesh.compile( meshlets, primitives );
 
@@ -796,9 +796,8 @@ namespace impl {
 		mesh.insertIndices<uint32_t>( indices );
 		mesh.updateDescriptor();
 
-		auto& storage = uf::graph::getStorage( graph );
 		const auto name = uf::graph::colliderNameOf( meshName );
-		storage.meshes[name] = std::move( mesh );
+		uf::graph::ofGraph<uf::graph::Resources>( graph ).meshes[name] = std::move( mesh );
 		auto& colliders = uf::graph::ownModel( graph ).colliders;
 		if ( std::find( colliders.begin(), colliders.end(), name ) == colliders.end() ) colliders.emplace_back( name );
 		if ( model ) {
@@ -1174,10 +1173,10 @@ bool ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, in
 
 void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
 
-	uf::stl::string key = graph.settings.key;
+	uf::stl::string key = graph.model->key;
 	if ( key != "" ) key += ":";
 	const auto& asked = graph.importer.valve;
 	float scale = !uf::property::isUnset( asked.scale ) ? asked.scale : impl::sourceToMeters;
@@ -1212,7 +1211,7 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 	// every bone is a joint in bone order, the inverse bind is the inverse of the bone's place
 	{
 		auto& name = made.skins.emplace_back( key + filename + ":skin" );
-		auto& skin = storage.skins[name];
+		auto& skin = resources.skins[name];
 		skin.name = filename;
 		skin.joints.resize( bones.size() );
 		skin.inverseBindMatrices.resize( bones.size() );
@@ -1223,8 +1222,8 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 		}
 	}
 
-	impl::loadMaterialImages( graph, storage );
-	if ( !model.surface.empty() ) for ( const auto& material : made.materials ) storage.surfaces[material] = model.surface;
+	impl::loadMaterialImages( graph, resources );
+	if ( !model.surface.empty() ) for ( const auto& material : made.materials ) uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial[material] = model.surface;
 	impl::describeSurfaces( graph );
 	pod::rig::Ragdoll ragdoll;
 	if ( impl::readPhy( filename, scale, ragdoll ) ) {
@@ -1249,7 +1248,7 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::rig::Rule>> rules;
 			for ( auto& source : animations ) {
 				auto& name = made.animations.emplace_back( key + source.name );
-				auto& animation = storage.animations[name];
+				auto& animation = resources.animations[name];
 				animation.name = source.name;
 				// where a foot is on the ground, for rig foot locks: by animation, chain, cycle
 				for ( auto& rule : source.rules ) {

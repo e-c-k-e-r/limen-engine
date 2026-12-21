@@ -16,7 +16,7 @@
 
 namespace {
 	size_t process( uf::Object& object, pod::Graph& graph, int32_t parent ) {
-		auto& storage = uf::graph::getStorage( graph );
+		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 
 		size_t nodeID = model.nodes.size();
@@ -40,9 +40,9 @@ namespace {
 				size_t texture2DID = model.images.size();
 
 				uf::stl::string subName = FMT_FORMAT("{}[0]", keyName);
-				auto& material = storage.materials[model.materials.emplace_back(subName)];
-				auto& texture = storage.textures[model.textures.emplace_back(subName)];
-				graphdetail::putImage( storage, model.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<uf::Image>();
+				auto& material = resources.materials[model.materials.emplace_back(subName)];
+				auto& texture = resources.textures[model.textures.emplace_back(subName)];
+				graphdetail::putImage( resources, model.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<uf::Image>();
 
 				material.indexAlbedo = textureID;
 				material.colorBase = {1, 1, 1, 1};
@@ -51,8 +51,8 @@ namespace {
 
 			{
 				node.mesh = meshID;
-				auto& primitives = storage.primitives[model.primitives.emplace_back(keyName)];
-				auto& mesh = (storage.meshes[model.meshes.emplace_back(keyName)] = object.getComponent<uf::Mesh>());
+				auto& primitives = resources.primitives[model.primitives.emplace_back(keyName)];
+				auto& mesh = (resources.meshes[model.meshes.emplace_back(keyName)] = object.getComponent<uf::Mesh>());
 				graphdetail::widenIndices( mesh );
 				if ( mesh.indirect.count == 0 ) mesh.generateIndirect();
 
@@ -134,7 +134,7 @@ namespace {
 	}
 }
 
-// an attached entity is registered in one piece under the storage's lock, so the tick and a delete's release see all or none
+// an attached entity is registered in one piece under the registry's lock, so the tick and a delete's release see all or none
 // one marked for deletion before the lock is left alone when `unlessDeleted`
 void graphdetail::widenIndices( uf::Mesh& mesh ) {
 	auto& input = mesh.index;
@@ -159,22 +159,24 @@ void graphdetail::widenIndices( uf::Mesh& mesh ) {
 
 static pod::Graph* convertWith( uf::Object& object, bool process, bool unlessDeleted = false ) {
 	auto& graph = object.getComponent<pod::Graph>();
-	auto& storage = uf::graph::getStorage( graph );
-	std::lock_guard<std::mutex> lock( *storage.mutex );
+	auto& holder = uf::graph::holderOf( graph );
+	auto& resources = holder.getComponent<uf::graph::Resources>();
+	std::lock_guard<std::mutex> lock( *resources.mutex );
 	if ( unlessDeleted && object.hasComponent<uf::ObjectBehavior::Metadata>() && object.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return NULL;
-	graph.home = &storage;
-	graph.homeAlive = storage.mutex;
+	graph.home = &holder;
+	graph.homeAlive = resources.mutex;
 	graph.released = false;
 
 	graph.name = object.getName();
 	if ( const auto* made = uf::description::originOf( object ) ) graph.layers = made->shared(); // (what its entity's description says of its graph)
-	uf::graph::loadSettings( graph );
 	object.wake();
 	graph.rootEntity = &object;
+	graphdetail::readDefaults( graph );
 	uf::graph::ownModel( graph ).root.parent = -1;
 	uf::graph::instanceOf( graph )->entities.clear(); // (a graph made again: its nodes', as they are now)
 
 	::process( object, graph, -1 );
+	uf::graph::describe( graph ); // (its builders let go: one attached keeps no import context)
 
 	if ( process ) {
 		for ( auto index : graph.model->root.children ) {
@@ -184,18 +186,17 @@ static pod::Graph* convertWith( uf::Object& object, bool process, bool unlessDel
 
 	const auto& model = *graph.model;
 	for ( const auto& name : model.textures ) {
-		auto& texture = storage.textures[name];
-		auto& indices = storage.images.indices;
+		auto& texture = resources.textures[name];
 
 		if ( !(0 <= texture.index && texture.index < model.images.size()) ) continue;
 
 		auto& needle = model.images[texture.index];
-		texture.index = graphdetail::placeAmongKind( storage, needle );
+		texture.index = graphdetail::placeAmongKind( resources, needle );
 	}
 
 	for ( const auto& name : model.materials ) {
-		auto& material = storage.materials[name];
-		auto& indices = storage.textures.indices;
+		auto& material = resources.materials[name];
+		auto& indices = resources.textures.indices;
 
 		for ( const auto& field : uf::graph::materialTextures() ) {
 			auto& ID = material.*field.index;
@@ -206,18 +207,18 @@ static pod::Graph* convertWith( uf::Object& object, bool process, bool unlessDel
 	}
 
 	for ( const auto& name : model.primitives ) {
-		auto& primitives = storage.primitives[name];
+		auto& primitives = resources.primitives[name];
 		for ( auto& primitive : primitives ) {
 			auto& instance = primitive.instance;
 
 			if ( 0 <= instance.materialID && instance.materialID < model.materials.size() ) {
-				auto& indices = storage.materials.indices;
+				auto& indices = resources.materials.indices;
 				auto& needle = model.materials[instance.materialID];
 				instance.materialID = indices[needle];
 			}
 
 			if ( 0 <= instance.lightmapID && instance.lightmapID < model.textures.size() ) {
-				auto& indices = storage.textures.indices;
+				auto& indices = resources.textures.indices;
 				auto& needle = model.textures[instance.lightmapID];
 				instance.lightmapID = indices[needle];
 			}
@@ -248,32 +249,34 @@ bool uf::graph::attach( uf::Object& object ) {
 // a graph read from its source is not streamed (a saved one is, as readCache resolves its `stream.*`): from its import's start, so what its reader reads
 // as a saved graph's parts are read (a material asset's images, uf::graph::linkMaterial) is read now
 void graphdetail::unstreamed( pod::Graph& graph ) {
-	graph.settings.stream.enabled = false;
-	graph.settings.stream.textures = false;
-	graph.settings.stream.animations = false;
-	graph.settings.stream.radius = 0;
-	graph.settings.stream.every = 0;
+	graph.streams.enabled = false;
+	graph.streams.textures = false;
+	graph.streams.animations = false;
+	graph.streams.every = 0;
 }
 void uf::graph::preprocess( pod::Graph& graph, const uf::stl::string& filename ) {
-	if ( !graph.storage ) graph.storage = new pod::Graph::Storage();
+	// (its import context made again, reading into the store it had, else one of its own)
+	std::shared_ptr<uf::Component> store;
+	if ( graph.importing ) store = std::move( graph.importing->store );
+	graph.importing = std::make_shared<uf::graph::ImportContext>();
+	graph.importing->store = store ? std::move( store ) : std::make_shared<uf::Component>();
 	if ( !filename.empty() ) graph.name = filename;
 	uf::graph::ownModel( graph ).imported = nullptr;
-	graph.import = std::make_shared<pod::Graph::Import>();
-	uf::graph::loadSettings( graph );
 	graphdetail::unstreamed( graph );
-	// how its source is read and written as its import ends, read once here from its description (its importer may say otherwise)
+	// how its source is read and written as its import ends, read once here from its description (its importer may say otherwise); its key on its model
 	const auto layers = uf::graph::layersOf( graph );
 	graph.importer = {};
 	uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
 	graph.exporter = {};
 	uf::description::load( layers, uf::graph::exporterTable(), &graph.exporter );
+	uf::graph::ownModel( graph ).key = graph.importer.key;
 }
 
 // to-do: fix gltf importer again
 void uf::graph::postprocess( pod::Graph& graph ) {
-	auto& storage = uf::graph::getStorage( graph );
+	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
 	uf::graph::describe( graph ); // (its importer's descriptions, under what its entity says)
-	uf::graph::loadSettings( graph );
+	uf::description::read( uf::graph::layersOf( graph ), "graph.lights.lightmap", graph.importer.lightmap ); // (its importer may say: a map that keeps its own)
 	// post-processing
 	// generate STs (the engine's, or xatlas's where it is built and its importer's `unwrapper` says so): all of its meshes, or those its `meshes` says
 	if ( graph.importer.unwrap != pod::Graph::Importer::NONE ) {
@@ -300,9 +303,9 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 			const bool indicesOnly = own ? delta->optimize.indicesOnly : all.indicesOnly;
 			const bool lods = own ? delta->optimize.lods : all.lods;
 
-			auto& mesh = storage.meshes[keyName];
-			auto& primitives = storage.primitives[keyName];
-			
+			auto& mesh = resources.meshes[keyName];
+			auto& primitives = resources.primitives[keyName];
+
 			if ( level ) {
 				//UF_MSG_DEBUG("Optimizing mesh at level {}: {}", level, keyName);
 				if ( !ext::meshopt::optimize( mesh, simplify, level, print ) ) {
@@ -330,9 +333,9 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 	{
 		// update primitive info
 		for ( const auto& keyName : graph.model->meshes ) {
-			auto& mesh = storage.meshes[keyName];
-			auto& primitives = storage.primitives[keyName];
-			
+			auto& mesh = resources.meshes[keyName];
+			auto& primitives = resources.primitives[keyName];
+
 			UF_ASSERT( primitives.size() == mesh.indirect.count );
 			auto& attribute = mesh.indirect.attributes.front();
 			auto& buffer = mesh.buffers[attribute.buffer];
@@ -354,33 +357,26 @@ void uf::graph::postprocess( pod::Graph& graph ) {
 
 	graphdetail::unstreamed( graph );
 
-	// migrate (unless it keeps a storage of its own: `storage.own`, an icon's)
-	if ( graph.storage && !graph.settings.ownStorage ) {
-		auto* pointer = graph.storage;
-		graph.storage = NULL;
-		auto& storage = *pointer;
-		auto& target = uf::graph::getStorage( graph );
-		uf::graph::import( target, storage );
-		delete pointer;
-	}
+	// what it read merged into the scene's (unless it keeps a store of its own: `storage.own`, an icon's)
+	if ( !graph.importer.ownStorage ) uf::graph::import( graph );
 
 	{
-		auto& where = uf::graph::getStorage( graph );
+		auto& where = uf::graph::holderOf( graph );
 		graph.home = &where;
-		graph.homeAlive = where.mutex;
+		graph.homeAlive = where.getComponent<uf::graph::Resources>().mutex;
 		graph.released = false;
 	}
 }
 
 // an image of a name the target has is replaced, the old one is kept nowhere else and stayed on the GPU for good when a model is in a scene twice
-size_t uf::graph::releaseReplacedImages( pod::Graph::Storage& target, pod::Graph::Storage& storage, size_t* shared ) {
+size_t uf::graph::releaseReplacedImages( uf::graph::Resources& target, uf::graph::Resources& from, size_t* shared ) {
 	size_t released = 0;
 	if ( shared ) *shared = 0;
-	for ( auto& key : storage.images.keys ) {
+	for ( auto& key : from.images.keys ) {
 		auto found = target.images.map.find( key );
 		if ( found == target.images.map.end() ) continue;
 		auto& previous = found->second.texture;
-		auto& incoming = storage.images.map.at( key );
+		auto& incoming = from.images.map.at( key );
 		if ( !previous || previous == incoming.texture ) continue;
 		// only the same pixels are shared, glTF image names are just their number
 		const auto& was = found->second.data;
@@ -398,49 +394,40 @@ size_t uf::graph::releaseReplacedImages( pod::Graph::Storage& target, pod::Graph
 	return released;
 }
 
-void uf::graph::import( pod::Graph::Storage& target, pod::Graph::Storage& storage, bool move ) {
-	std::lock_guard<std::mutex> lock(*target.mutex);
+void uf::graph::import( pod::Graph& graph ) {
+	if ( !graph.importing || !graph.importing->store ) return;
+	auto store = std::move( graph.importing->store );
+	if ( graph.importing->described ) graph.importing = nullptr; // (else when it is: uf::graph::describe)
+	uf::graph::import( uf::graph::currentHolder(), *store );
+}
+// (each kind into its own: its light layers, probes and surfaces with the registry's names)
+void uf::graph::import( uf::Component& to, uf::Component& from ) {
+	auto& target = to.getComponent<uf::graph::Resources>();
+	auto& source = from.getComponent<uf::graph::Resources>();
+	std::lock_guard<std::mutex> lock( *target.mutex );
 
-	for ( auto& pair : storage.lightLayers.atlases ) {
-		if ( move ) target.lightLayers.atlases[pair.first] = std::move( pair.second );
-		else target.lightLayers.atlases[pair.first] = pair.second;
-	}
-	for ( auto& pair : storage.lightLayers.levels ) target.lightLayers.levels.emplace( pair.first, pair.second );
-	for ( size_t i = 0; i < storage.ambientProbes.probes.size(); ++i ) target.ambientProbes.add( storage.ambientProbes.probes[i].position, storage.ambientProbes.probes[i].cube, storage.ambientProbes.ownerOf( i ) );
-	target.lightLayers.presetStyles = target.lightLayers.presetStyles || storage.lightLayers.presetStyles;
+	auto& layers = to.getComponent<pod::LightLayers>();
+	auto& readLayers = from.getComponent<pod::LightLayers>();
+	for ( auto& pair : readLayers.atlases ) layers.atlases[pair.first] = std::move( pair.second );
+	for ( auto& pair : readLayers.levels ) layers.levels.emplace( pair.first, pair.second );
+	auto& probes = to.getComponent<pod::AmbientProbes>();
+	const auto& readProbes = from.getComponent<pod::AmbientProbes>();
+	for ( size_t i = 0; i < readProbes.probes.size(); ++i ) probes.add( readProbes.probes[i].position, readProbes.probes[i].cube, readProbes.ownerOf( i ) );
+	layers.presetStyles = layers.presetStyles || readLayers.presetStyles;
 
 	size_t shared = 0;
-	uf::graph::releaseReplacedImages( target, storage, &shared );
+	uf::graph::releaseReplacedImages( target, source, &shared );
 	if ( shared > 0 ) UF_MSG_DEBUG_IN( Graph, "{} images of the graph are ones the scene has already", shared );
-	for ( const auto& [ material, surface ] : storage.surfaces ) target.surfaces[material] = surface;
+	auto& surfaces = to.getComponent<uf::sound::Surfaces>().byMaterial;
+	for ( const auto& [ material, surface ] : from.getComponent<uf::sound::Surfaces>().byMaterial ) surfaces[material] = surface;
 
-	if ( move ) {
-		target.primitives.merge(std::move(storage.primitives));
-		target.meshes.merge(std::move(storage.meshes));
-		target.bvhs.merge(std::move(storage.bvhs));
-		target.images.merge(std::move(storage.images));
-		target.materials.merge(std::move(storage.materials));
-		target.textures.merge(std::move(storage.textures));
-		target.samplers.merge(std::move(storage.samplers));
-		target.skins.merge(std::move(storage.skins));
-		target.animations.merge(std::move(storage.animations));
-		target.atlases.merge(std::move(storage.atlases));
-
-		target.lights.reserve(target.lights.size() + storage.lights.size());
-		for ( auto& v : storage.lights ) target.lights.emplace_back(std::move(v));
-	} else {
-		target.primitives.import(storage.primitives);
-		target.meshes.import(storage.meshes);
-		target.bvhs.import(storage.bvhs);
-		target.images.import(storage.images);
-		target.materials.import(storage.materials);
-		target.textures.import(storage.textures);
-		target.samplers.import(storage.samplers);
-		target.skins.import(storage.skins);
-		target.animations.import(storage.animations);
-		target.atlases.import(storage.atlases);
-
-		target.lights.reserve(target.lights.size() + storage.lights.size());
-		for ( auto& v :storage.lights ) target.lights.emplace_back(v);
-	}
+	target.primitives.merge(std::move(source.primitives));
+	target.meshes.merge(std::move(source.meshes));
+	target.bvhs.merge(std::move(source.bvhs));
+	target.images.merge(std::move(source.images));
+	target.materials.merge(std::move(source.materials));
+	target.textures.merge(std::move(source.textures));
+	target.samplers.merge(std::move(source.samplers));
+	target.skins.merge(std::move(source.skins));
+	target.animations.merge(std::move(source.animations));
 }

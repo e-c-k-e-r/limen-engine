@@ -5,10 +5,11 @@
 #include <uf/utils/tests/tests.h>
 
 namespace {
+	// a graph that reads into a store of its own (`storage.own`: kept)
 	struct GraphHolder {
-		pod::Graph::Storage storage;
 		pod::Graph graph;
-		GraphHolder() { graph.storage = &storage; }
+		GraphHolder() { uf::graph::storeOf( graph ); }
+		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
 	};
 	const uf::stl::string FOLDER = "user://tmp/geom_test/";
 	// what its importer said of a node: its description's keys
@@ -107,13 +108,13 @@ TEST(Geom_ReadAsAGraph, {
 		EXPECT_EQ( model.materials.size(), (size_t) 3 ); // (floor, wall, and the stairs' none)
 		const auto floor = uf::io::resolveURI( "./floor.png", uf::io::directory( file ) );
 		EXPECT_TRUE( std::find( model.materials.begin(), model.materials.end(), floor ) != model.materials.end() );
-		EXPECT_GT( holder.storage.images[floor + "#albedo"].data.getPixels().size(), (size_t) 0 );
-		EXPECT_EQ( holder.storage.materials[floor].indexAlbedo, 0 );
+		EXPECT_GT( holder.resources().images[floor + "#albedo"].data.getPixels().size(), (size_t) 0 );
+		EXPECT_EQ( holder.resources().materials[floor].indexAlbedo, 0 );
 		// (the stairs' none: a plain one, white and solid, not one of no colour drawn as nothing)
-		for ( const auto& name : model.materials ) if ( name.ends_with( "/default" ) ) { EXPECT_EQ( holder.storage.materials[name].colorBase.w, 1.0f ); EXPECT_EQ( holder.storage.materials[name].modeAlpha, pod::Material::AlphaMode::OPAQUE ); }
+		for ( const auto& name : model.materials ) if ( name.ends_with( "/default" ) ) { EXPECT_EQ( holder.resources().materials[name].colorBase.w, 1.0f ); EXPECT_EQ( holder.resources().materials[name].modeAlpha, pod::Material::AlphaMode::OPAQUE ); }
 		EXPECT_EQ( model.meshes.size(), (size_t) 2 );
-		EXPECT_EQ( holder.storage.primitives[model.meshes[model.nodes[0].mesh]].size(), (size_t) 2 );
-		EXPECT_EQ( holder.storage.primitives[model.meshes[model.nodes[1].mesh]].size(), (size_t) 1 );
+		EXPECT_EQ( holder.resources().primitives[model.meshes[model.nodes[0].mesh]].size(), (size_t) 2 );
+		EXPECT_EQ( holder.resources().primitives[model.meshes[model.nodes[1].mesh]].size(), (size_t) 1 );
 		EXPECT_EQ( (int) graph.importer.unwrap, (int) pod::Graph::Importer::ALL );
 	}
 })

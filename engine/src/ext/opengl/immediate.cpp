@@ -332,8 +332,8 @@ void ext::opengl::worldText( const uf::renderer::WorldText& frame ) {
 }
 void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 	if ( uf::scene::scenes.empty() ) return;
-	auto& scene = uf::scene::getCurrentScene();
-	auto* held = ext::opengl::immediatesOf( uf::graph::getStorage( scene ).scene );
+	const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+	auto* held = ext::opengl::immediatesOf( graphScene );
 	if ( !held ) return;
 	auto& graphics = *held;
 
@@ -361,7 +361,7 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
-			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( uf::graph::getStorage( scene ).scene, uf::renderer::SceneArray::CAMERA ) );
+			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
 			graphic.initialize();
 			graphic.initializeMesh( ::debugLines );
 		} else if ( graphic.updateMesh( ::debugLines ) ) ext::opengl::states::rebuild = true;
@@ -402,7 +402,7 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/textured/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
 			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/textured/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
-			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( uf::graph::getStorage( scene ).scene, uf::renderer::SceneArray::CAMERA ) );
+			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
 			graphic.material.textures.emplace_back().aliasTexture( texture );
 			graphic.initialize();
 			graphic.initializeMesh( ::debugLabels );

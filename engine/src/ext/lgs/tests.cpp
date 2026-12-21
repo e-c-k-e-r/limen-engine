@@ -59,9 +59,8 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	pod::Graph graph;
 	uf::graph::preprocess( graph, filename );
 	EXPECT_TRUE( ext::lgs::loadBin( graph, filename ) );
-	if ( graph.model->meshes.size() != 1 ) { if ( graph.storage ) delete graph.storage; return; }
-	auto& storage = uf::graph::getStorage( graph );
-	auto& mesh = storage.meshes[graph.model->meshes[0]];
+	if ( graph.model->meshes.size() != 1 ) { graph.importing = nullptr; return; }
+	auto& mesh = uf::graph::ofGraph<uf::graph::Resources>( graph ).meshes[graph.model->meshes[0]];
 
 	// height and width, a Dark unit is 0.3048 m, its z is up (our y)
 	pod::Vector3f lo = { 1.0e9f, 1.0e9f, 1.0e9f }, hi = { -1.0e9f, -1.0e9f, -1.0e9f };
@@ -92,7 +91,7 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	for ( const auto& material : graph.model->materials ) corpse = corpse || material == "corpse.gif";
 	EXPECT_TRUE( corpse );
 
-	if ( graph.storage ) delete graph.storage;
+	graph.importing = nullptr;
 })
 
 TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
@@ -124,7 +123,7 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 		EXPECT_TRUE( knots > 0 && knots % 2 == 0 );
 		uf::stl::unordered_map<int32_t, pod::Vector4f> rotations;
 		EXPECT_TRUE( impl::readPose( testCase.motion, testCase.fraction, rotations ) );
-		if ( skeleton.empty() || rotations.empty() ) { if ( graph.storage ) delete graph.storage; continue; }
+		if ( skeleton.empty() || rotations.empty() ) { graph.importing = nullptr; continue; }
 
 		uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( "creature" );
 		impl::buildCreature( graph, 0, skeleton, rotations );
@@ -157,7 +156,7 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 			EXPECT_TRUE( graph.model->nodes[1 + k].parent == graph.model->nodes[1 + real].parent );
 			EXPECT_NEAR( angle( uf::graph::localOf( graph, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( uf::graph::localOf( graph, 1 + (int32_t) real ).orientation ), 2.0e-3f );
 		}
-		if ( graph.storage ) delete graph.storage;
+		graph.importing = nullptr;
 	}
 })
 
@@ -217,18 +216,18 @@ TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 	EXPECT_TRUE( load( "OBJ://assassin.bin", assassin ) );
 	EXPECT_TRUE( has( assassin, "visor2_.gif@a1.00e1.00" ) );
 	if ( has( assassin, "visor2_.gif@a1.00e1.00" ) ) {
-		auto& material = uf::graph::getStorage( assassin ).materials["visor2_.gif@a1.00e1.00"];
+		auto& material = uf::graph::ofGraph<uf::graph::Resources>( assassin ).materials["visor2_.gif@a1.00e1.00"];
 		EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE );
 		EXPECT_NEAR( material.colorEmissive.x, 1.0f, 1.0e-4f );
 		EXPECT_NEAR( material.colorBase.w, 1.0f, 1.0e-4f );
 	}
-	if ( assassin.storage ) delete assassin.storage;
+	assassin.importing = nullptr;
 
 	pod::Graph rapier;
 	EXPECT_TRUE( load( "OBJ://rapier_h.bin", rapier ) );
 	EXPECT_TRUE( has( rapier, "rapier_h.gif@a1.00e1.00" ) && has( rapier, "rapier_h.gif@a0.39e1.00" ) ); // two materials of one name
-	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( uf::graph::getStorage( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
-	if ( rapier.storage ) delete rapier.storage;
+	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( uf::graph::ofGraph<uf::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
+	rapier.importing = nullptr;
 })
 
 // player begins at the mission's starting point: the marker with a `PlayerFactory` link

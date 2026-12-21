@@ -358,20 +358,7 @@ namespace {
 	// the graph's images the view draws with: by kind, in the order the materials' texture indices count in, and where the map's own sky is among the cubes (-1: the view's)
 	void feedImages( uf::Object& self ) {
 		if ( !this->hasComponent<pod::SceneView>() || !this->getComponent<pod::SceneView>().id ) return;
-		auto& storage = uf::graph::getStorage( *this );
-		static thread_local uf::stl::vector<uf::renderer::TextureId> flat, cubes;
-		flat.clear(); cubes.clear();
-		uf::stl::string skyKey; { std::lock_guard<std::mutex> lock( *storage.mutex ); skyKey = storage.scenery.sky; }
-		int32_t sky = -1;
-		for ( auto& key : storage.images.keys ) {
-			auto& image = storage.images.map[key];
-			if ( image.kind == uf::renderer::TextureKind::FLAT ) flat.emplace_back( image.texture );
-			else if ( image.kind == uf::renderer::TextureKind::CUBE ) {
-				if ( !skyKey.empty() && key == skyKey && image.texture ) sky = (int32_t) cubes.size();
-				cubes.emplace_back( image.texture );
-			}
-		}
-		uf::renderer::setImages( storage.scene, flat, cubes, sky );
+		uf::graph::sendImages( uf::graph::ofCurrentScene<uf::graph::Drawn>(), uf::graph::ofCurrentScene<uf::graph::Resources>(), uf::graph::ofCurrentScene<uf::graph::Scenery>() );
 	}
 
 	struct SceneLight {
@@ -401,14 +388,14 @@ namespace {
 	};
 
 	// the lights of the scene in the order of its graph, with what the shadow maps of the images already in the graph leave for them
-	void gatherSceneLights( uf::Object& self, pod::Graph::Storage& storage, SceneLights& lights ) {
+	void gatherSceneLights( uf::Object& self, SceneLights& lights ) {
 		auto graph = this->getGraph();
 		auto& controller = this->getController();
 		auto& controllerTransform = controller.getComponent<pod::Transform<>>();
 		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
 		auto& entities = lights.entities; entities.reserve(graph.size() / 2);
 
-		storage.lights.clear(); storage.lights.reserve(metadata.light.max);
+		metadata.lights.clear(); metadata.lights.reserve(metadata.light.max);
 
 		// The lights of the scene graph, in its order: they were found by walking the whole graph (every entity, a component lookup each) every frame to get at a couple of hundred.
 		// The list is made again when the scene graph is a new snapshot or a light is made or destroyed.
@@ -514,9 +501,9 @@ namespace {
 			if ( info.due ) lightMetadata.drawn.frame = std::max<size_t>( uf::time::frame, 1 ); // (when it was last asked for, as the in-range ones': the baker waits on it)
 		}
 		// A map is drawn again when what it holds could be different: it never was, the light moved (or, for a sun, its cascades followed the eye by a texel), something that is drawn changed in the reach of the light (an object moved
-		// there, or came or went, see `changed` of the graph's storage), or `refresh` frames have gone by (for whatever is not seen). As many of those are drawn in a frame as `update` says, the ones that never were first (until it is
+		// there, or came or went, see `changed` of the graphs' renderer scene), or `refresh` frames have gone by (for whatever is not seen). As many of those are drawn in a frame as `update` says, the ones that never were first (until it is
 		// drawn its light has no shadow) and then the ones that have gone the longest without; one whose map is as it was costs nothing, where each was drawn again every frame for the nearest few and never for the others
-		auto& storage = uf::graph::getStorage( *this );
+		const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
 		auto& scene = uf::scene::getCurrentScene();
 		const pod::Vector3f eye = uf::transform::flatten( scene.getCamera( scene.getController() ).getTransform() ).position;
 		const size_t now = uf::time::frame;
@@ -543,7 +530,7 @@ namespace {
 			}
 			auto& drawn = lightMetadata.drawn;
 			const bool never = drawn.frame == 0; // (asked for: the backend draws what it is asked for, if not that frame then the next)
-			if ( !metadata.shadow.cache || never || drawn.key != key || ( metadata.shadow.refresh > 0 && now - drawn.frame >= metadata.shadow.refresh ) || uf::renderer::changedWithin( storage.scene, reach ) ) drawn.dirty = true;
+			if ( !metadata.shadow.cache || never || drawn.key != key || ( metadata.shadow.refresh > 0 && now - drawn.frame >= metadata.shadow.refresh ) || uf::renderer::changedWithin( graphScene, reach ) ) drawn.dirty = true;
 			// (with the cache off every map is drawn every frame, the nearest first, as it was)
 			candidates.emplace_back( ext::LightBehavior::ShadowCandidate{ idx, never, drawn.dirty, metadata.shadow.cache ? uint64_t( drawn.frame ) : 0ull } );
 			drawn.key = key;
@@ -559,13 +546,13 @@ namespace {
 	}
 
 	// the light buffer: every light, and the shadow maps they ended up with (the backend's: it answers where they are)
-	void fillLightBuffer( uf::Object& self, pod::Graph::Storage& storage, SceneLights& lights ) {
+	void fillLightBuffer( uf::Object& self, SceneLights& lights ) {
 		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
 		auto& entities = lights.entities;
 		constexpr uint32_t MODE_SPLIT = 0;
 		// (the cap is of the lights that give light: the ones that are off are in the buffer too, up to what the shaders list for a tile)
 		size_t active = 0;
-		const auto room = [&]( float power ) { return storage.lights.size() < 256 && ( power <= 0.0f || active < metadata.light.max ); };
+		const auto room = [&]( float power ) { return metadata.lights.size() < 256 && ( power <= 0.0f || active < metadata.light.max ); };
 		uf::stl::vector<uf::renderer::Shadow> shadows;
 
 		for ( uint32_t i = 0; i < entities.size(); ++i ) {
@@ -576,13 +563,13 @@ namespace {
 			const uint32_t views = info.map ? lightMetadata.map.views : 1;
 			// a point light's 6 read as one entry, a cube (or, deprecated, as 6 2D maps); otherwise an entry a view
 			const uint32_t typeMap = info.map && metadata.shadow.typeMap > MODE_SPLIT && views == 6 ? metadata.shadow.typeMap : MODE_SPLIT;
-			const size_t first = storage.lights.size();
+			const size_t first = metadata.lights.size();
 
 			if ( info.map ) lightMetadata.renderer.rendered = true;
 			if ( room( info.intensity ) ) {
 				if ( typeMap > MODE_SPLIT ) {
 					if ( info.intensity > 0.0f ) ++active;
-					storage.lights.emplace_back(pod::Light{
+					metadata.lights.emplace_back(pod::Light{
 						.view = lightCamera.getView(0),
 						.projection = lightCamera.getProjection(0),
 						.position = info.position,
@@ -608,7 +595,7 @@ namespace {
 						const float cascadeFar = !cascades ? 0.0f : ( view + 1 < views && view < cascades->size() ? (*cascades)[view] : 1.0e9f );
 
 						if ( info.intensity > 0.0f ) ++active;
-						storage.lights.emplace_back(pod::Light{
+						metadata.lights.emplace_back(pod::Light{
 							.view = info.map ? lightCamera.getView(view) : uf::matrix::identity(),
 							.projection = info.map ? lightCamera.getProjection(view) : uf::matrix::identity(),
 							.position = info.position,
@@ -636,7 +623,7 @@ namespace {
 			auto& shadow = shadows.emplace_back( uf::renderer::Shadow{
 				.owner = entity->getUid(),
 				.light = (uint32_t) first,
-				.count = info.shadows ? (uint32_t) ( storage.lights.size() - first ) : 0u,
+				.count = info.shadows ? (uint32_t) ( metadata.lights.size() - first ) : 0u,
 				.typeMap = typeMap,
 				.size = lightMetadata.map.size,
 				.bias = { lightMetadata.map.constant, lightMetadata.map.slope, lightMetadata.map.clamp },
@@ -646,22 +633,22 @@ namespace {
 		}
 
 		// null-terminator
-		storage.lights.emplace_back(pod::Light{});
+		metadata.lights.emplace_back(pod::Light{});
 		if ( uf::renderer::caps().shadows && this->hasComponent<pod::SceneView>() && this->getComponent<pod::SceneView>().id ) {
 			uf::renderer::setShadows( this->getComponent<pod::SceneView>().id, shadows );
 			// (the last entry is the terminator)
-			for ( auto& shadow : shadows ) for ( uint32_t i = 0; i < shadow.count && shadow.light + i + 1 < storage.lights.size(); ++i )
-				storage.lights[shadow.light + i].indexMap = shadow.map >= 0 ? shadow.map + ( shadow.typeMap == MODE_SPLIT ? (int32_t) i : 0 ) : -1;
+			for ( auto& shadow : shadows ) for ( uint32_t i = 0; i < shadow.count && shadow.light + i + 1 < metadata.lights.size(); ++i )
+				metadata.lights[shadow.light + i].indexMap = shadow.map >= 0 ? shadow.map + ( shadow.typeMap == MODE_SPLIT ? (int32_t) i : 0 ) : -1;
 		}
 
-		uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::LIGHTS, (const void*) storage.lights.data(), storage.lights.size() * sizeof(pod::Light) );
+		uf::renderer::uploadArray( uf::graph::ofCurrentScene<uf::graph::Drawn>().scene, uf::renderer::SceneArray::LIGHTS, (const void*) metadata.lights.data(), metadata.lights.size() * sizeof(pod::Light) );
 	#if !UF_ENV_DREAMCAST
 		// (what the field is lit by: when the lights are not the ones of the frame before, whatever order they came in, it is looked at again, see uf::gi::fieldIdle)
 		{
 			static uint64_t before = 0;
-			uf::gi::setLightEpoch( uf::gi::lightEpoch( storage.lights.data(), storage.lights.size() ) ); // (what the masks of the grid are made for: the lights that do not move, and where they are in the buffer)
-			uf::gi::wantLightWords( storage.lights.size() ); // (and how many lights they are to have room for: the graph's tick makes the buffer bigger when it has not)
-			const uint64_t now = uf::gi::lightsHash( storage.lights.data(), storage.lights.size() );
+			uf::gi::setLightEpoch( uf::gi::lightEpoch( metadata.lights.data(), metadata.lights.size() ) ); // (what the masks of the grid are made for: the lights that do not move, and where they are in the buffer)
+			uf::gi::wantLightWords( metadata.lights.size() ); // (and how many lights they are to have room for: the graph's tick makes the buffer bigger when it has not)
+			const uint64_t now = uf::gi::lightsHash( metadata.lights.data(), metadata.lights.size() );
 			if ( now != before ) { before = now; uf::gi::fieldTouched(); }
 		}
 	#endif
@@ -671,11 +658,10 @@ namespace {
 	void updateLights( uf::Object& self ) {
 		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
 		if ( uf::renderer::caps().lights ) { // (a backend that lights with none has no light buffer)
-			auto& storage = uf::graph::getStorage( *this );
 			SceneLights lights;
-			gatherSceneLights( self, storage, lights );
+			gatherSceneLights( self, lights );
 			chooseShadowedLights( self, lights );
-			fillLightBuffer( self, storage, lights );
+			fillLightBuffer( self, lights );
 		}
 	}
 
@@ -686,10 +672,10 @@ namespace {
 		if ( !id ) return;
 		// what it draws: the scene's graph, its time
 		{
-			auto& storage = uf::graph::getStorage( *this );
-			uf::renderer::setScene( id, storage.scene );
+			const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+			uf::renderer::setScene( id, graphScene );
 			const float time[4] = { float( uf::physics::time::current ), uf::physics::time::delta, float( uf::time::frame & 0xFFFFFF ), 0.0f };
-			uf::renderer::uploadArray( storage.scene, uf::renderer::SceneArray::TIME, (const void*) time, sizeof( time ) );
+			uf::renderer::uploadArray( graphScene, uf::renderer::SceneArray::TIME, (const void*) time, sizeof( time ) );
 		}
 		auto& camera = this->getCamera( this->getController() );
 
@@ -724,9 +710,9 @@ namespace {
 		// (by distance: the scene's own, else its graph's)
 		if ( metadata.fog.distance.z > 0.0f ) { settings.fog.distance = metadata.fog.distance; settings.fog.distanceColor = metadata.fog.distanceColor; }
 		else {
-			auto& storage = uf::graph::getStorage( *this );
-			std::lock_guard<std::mutex> lock( *storage.mutex );
-			settings.fog.distance = storage.scenery.fog.distance; settings.fog.distanceColor = storage.scenery.fog.color;
+			const auto& scenery = uf::graph::ofCurrentScene<uf::graph::Scenery>();
+			std::lock_guard<std::mutex> lock( *uf::graph::ofCurrentScene<uf::graph::Resources>().mutex );
+			settings.fog.distance = scenery.fog.distance; settings.fog.distanceColor = scenery.fog.color;
 		}
 		{
 			// the water the eye is under: what the whole of the view is seen through

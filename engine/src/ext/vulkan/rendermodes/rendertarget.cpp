@@ -174,9 +174,6 @@ void ext::vulkan::RenderTargetRenderMode::build( bool resized ) {
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
 	auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
-	
-	auto& scene = uf::scene::getCurrentScene();
-	auto& storage = uf::graph::getStorage( scene );
 
 	// (re)initialize pipelines
 	if ( blitter.process ) {

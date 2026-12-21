@@ -117,11 +117,12 @@ size_t uf::graph::spawn( pod::Graph& graph, int32_t index ) {
 	if ( !parent ) parent = graph.rootEntity;
 	if ( !parent ) return 0;
 
-	auto& storage = uf::graph::getStorage( graph );
+	auto& holder = uf::graph::holderOf( graph );
+	auto& drawn = holder.getComponent<uf::graph::Drawn>();
 	uf::stl::vector<int32_t> nodes;
 	subtree( graph, index, nodes );
 	{
-		std::lock_guard<std::mutex> lock( *storage.mutex );
+		std::lock_guard<std::mutex> lock( *holder.getComponent<uf::graph::Resources>().mutex );
 		uf::graph::process( graph, index, *parent );
 	}
 	size_t made = 0;
@@ -136,11 +137,11 @@ size_t uf::graph::spawn( pod::Graph& graph, int32_t index ) {
 		if ( !instance.entityOf( each ) ) continue;
 		++made;
 		if ( 0 <= n.mesh && n.mesh < (int32_t) model.primitives.size() ) {
-			uf::graph::touch( storage, model.primitives[n.mesh] );
+			uf::graph::touch( drawn, model.primitives[n.mesh] );
 			uf::graph::reload( graph, n );
 		}
 	}
-	storage.stale = true;
+	drawn.stale = true;
 	uf::renderer::states::rebuild = true;
 	uf::scene::getCurrentScene().invalidateGraph();
 	return made;
