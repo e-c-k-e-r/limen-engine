@@ -30,7 +30,7 @@ const uf::property::Table& pod::Drawable::Overrides::ofDefaults() {
 		UF_PROPERTY( face, "graph.renderer.front face", "front face winding; none = its graph's" ).named( { { "auto", Face::AUTO }, { "cw", Face::CW }, { "ccw", Face::CCW } } ),
 		UF_PROPERTY( cull, "graph.renderer.cull mode", "culled faces; none = its graph's" ).named( { { "back", (int64_t) Cull::BACK }, { "front", (int64_t) Cull::FRONT }, { "none", (int64_t) Cull::NONE }, { "both", (int64_t) Cull::BOTH } } ),
 	#if !UF_ENV_DREAMCAST
-		UF_PROPERTY( fragment, "graph.shaders.fragment", "fragment shader; none = its graph's" ),
+		UF_PROPERTY( fragment, "graph.shaders.fragment", "fragment shader; none = its graph's" ).file(),
 	#endif
 	} );
 	return table;

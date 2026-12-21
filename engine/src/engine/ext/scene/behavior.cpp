@@ -59,17 +59,20 @@ namespace {
 	// last cursor-visibility we broadcast; hooks are state-change signals, not per-frame pulses
 	bool lastCursorVisible = false;
 
+	// a sky box's faces, as its file name's %d names them
+	const char* const FACES[6] = { "front", "back", "up", "down", "right", "left" };
+	// the files a sky box's name names: one per face
+	void facesOf( const void* field, const uf::property::Found& found ) { for ( const char* face : ::FACES ) found( uf::string::replace( *(const uf::stl::string*) field, "%d", face ) ); }
 	// faces front, back, up, down, right, left are the cube's +x -x +y -y +z -z, flipped and stacked vertically into one image
 	void skyBox( uf::Object& self, ext::ExtSceneBehavior::Metadata& metadata ) {
 		if ( !uf::scene::settings.sky ) return;
 		if ( this->hasComponent<pod::SceneView>() && this->getComponent<pod::SceneView>().id ) {
 			auto& view = this->getComponent<pod::SceneView>();
-			const char* names[6] = { "front", "back", "up", "down", "right", "left" };
 			pod::Image::container_t pixels;
 			pod::Vector2ui size = { 0, 0 };
 			size_t format = 0, bpp = 8, channels = 4;
 			bool whole = true;
-			for ( auto name : names ) {
+			for ( auto name : ::FACES ) {
 				// via the asset system: the PC writes a cache:// dtex as it reads a face, and the Dreamcast's resolveURI prefers that dtex
 				const auto filename = this->resolveURI( uf::string::replace( metadata.sky.box.filename, "%d", name ) );
 				uf::stl::string uri = filename;
@@ -801,7 +804,7 @@ const uf::property::Table& ext::ExtSceneBehavior::Metadata::properties() {
 		UF_PROPERTY( fog.distance.y, "light.fog.distance.to", "distance fog end, metres" ),
 		UF_PROPERTY( fog.distance.z, "light.fog.distance.most", "distance fog max; 0 = the graph's" ).range( 0, 1 ),
 		UF_PROPERTY( fog.distanceColor, "light.fog.distance.color", "distance fog colour" ),
-		UF_PROPERTY( sky.box.filename, "sky.box.filename", "skybox faces (%d: front, back, up, down, right, left)" ).effects( SKY ),
+		UF_PROPERTY( sky.box.filename, "sky.box.filename", "skybox faces (%d: front, back, up, down, right, left)" ).effects( SKY ).file( &::facesOf ),
 		UF_PROPERTY( shader.mode, "system.renderer.shader.mode", "debug shading mode" ),
 		UF_PROPERTY( shader.scalar, "system.renderer.shader.scalar", "shading mode scalar" ),
 		UF_PROPERTY( shader.parameters, "system.renderer.shader.parameters", "shading mode parameters" ),
@@ -838,7 +841,7 @@ const uf::property::Table& ext::ExtSceneBehavior::Metadata::properties() {
 		UF_PROPERTY( noise.size, "noise.size", "fog noise size" ).effects( VIEW ),
 		UF_PROPERTY( noise.coefficients, "noise.coefficients", "fog noise coefficients" ).effects( VIEW ),
 		UF_PROPERTY( post, "post", "post passes; override the renderer's by name" ).effects( VIEW ),
-		UF_PROPERTY( menus, "menus", "Gui per menu name; unset = /gui/<name>/main.json" ),
+		UF_PROPERTY( menus, "menus", "Gui per menu name; unset = /gui/<name>/main.json" ).file(),
 		UF_PROPERTY( volumes, "volumes", "audio volumes (bgm, sfx, voice); user's win" ),
 		UF_PROPERTY( pvr.lighting, "pvr.lighting", "PVR lighting overrides" ).effects( VIEW ),
 		UF_PROPERTY( pvr.shadows, "pvr.shadows", "PVR shadow overrides" ).effects( VIEW ),
@@ -887,7 +890,7 @@ const uf::property::Table& uf::renderer::Post::properties() {
 	using Self = uf::renderer::Post;
 	static const auto table = uf::property::table<Self>( "post", {
 		UF_PROPERTY( name, "name", "name (overrides the renderer's pass)" ),
-		UF_PROPERTY( shader, "shader", "compute shader; none = renderer's" ),
+		UF_PROPERTY( shader, "shader", "compute shader; none = renderer's" ).file(),
 		UF_PROPERTY( stage, "stage", "stage: lit (pre-tonemap), final; none = renderer's" ),
 		UF_PROPERTY( enabled, "enabled", "enabled; -1 = renderer's" ),
 		[]{ auto p = UF_PROPERTY( params, "params", "shader parameters by name: number or list" ); p.codec = &::postParamsCodec(); return p; }(),

@@ -573,9 +573,9 @@ const uf::property::Table& ext::PathFollowerBehavior::Metadata::properties() {
 		UF_PROPERTY( accel, "follower.accel", "acceleration, m/s^2; 0 = instant" ).min( 0 ),
 		UF_PROPERTY( decel, "follower.decel", "deceleration, m/s^2; 0 = instant" ).min( 0 ),
 		UF_PROPERTY( units, "follower.units", "metres per SetSpeedReal unit" ).min( 0 ),
-		UF_PROPERTY( sounds.move, "follower.sounds.move", "looped move sound (file, script:, schema:, tags:)" ),
-		UF_PROPERTY( sounds.start, "follower.sounds.start", "start sound" ),
-		UF_PROPERTY( sounds.stop, "follower.sounds.stop", "stop sound" ),
+		UF_PROPERTY( sounds.move, "follower.sounds.move", "looped move sound (file, script:, schema:, tags:)" ).file(),
+		UF_PROPERTY( sounds.start, "follower.sounds.start", "start sound" ).file(),
+		UF_PROPERTY( sounds.stop, "follower.sounds.stop", "stop sound" ).file(),
 	} );
 	return table;
 }

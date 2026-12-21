@@ -105,7 +105,7 @@ const uf::property::Table& ext::RotatorBehavior::Metadata::properties() {
 		UF_PROPERTY( reverse, "rotator.reverse", "reverse direction" ),
 		UF_PROPERTY( spinUp, "rotator.spinUp", "spin up/down time, seconds" ).min( 0 ),
 		UF_PROPERTY( blockDamage, "rotator.blockDamage", "damage/s to blockers" ).min( 0 ),
-		UF_PROPERTY( sound, "rotator.sound", "turning sound (file, script:, schema:, tags:)" ),
+		UF_PROPERTY( sound, "rotator.sound", "turning sound (file, script:, schema:, tags:)" ).file(),
 	} );
 	return table;
 }

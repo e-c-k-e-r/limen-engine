@@ -110,6 +110,11 @@ TEST(Editor_AnArraysValuesArePatchedWhereTheyAre, {
 
 #if UF_USE_IMGUI
 #include <uf/engine/scene/scene.h>
+#include <uf/engine/scene/behavior.h>
+#include <uf/engine/asset/pack.h>
+#if UF_USE_LUA
+#include <uf/ext/lua/lua.h>
+#endif
 #include <uf/engine/object/object.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/spawn.h>
@@ -1334,9 +1339,31 @@ TEST(Editor_AnImportedLightInheritsItsLightLayer, {
 		if ( button && button->visible ) UF_MSG_ERROR( "{} shows as changed", name );
 		EXPECT_TRUE( button && !button->visible );
 	}
+	const auto unsaved = bench.unsavedCount();
 	bench.run( "set metadata/light/dynamic true" );
 	bench.run( "reset metadata/light/dynamic" );
 	EXPECT_FALSE( uf::property::get( *light, "light.dynamic" ).as<bool>( true ) );
+	EXPECT_EQ( bench.unsavedCount(), unsaved ); // its file has no such key: nothing to save
+})
+
+// a reset is unsaved only when its file has the key to take out: one of a key the file lacks leaves the count as it was, one of a key it has counts one,
+// which the save takes out (`test Editor`)
+TEST(Editor_AResetIsUnsavedOnlyWhenItsFileHasTheKey, {
+	Bench bench;
+	bench.write( "lamp.json", "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 7 } }\n}\n" );
+	auto* lamp = bench.placeFile( "lamp.json" );
+	if ( !lamp ) { EXPECT_TRUE( lamp != NULL ); return; }
+	bench.select( *lamp );
+	const auto unsaved = bench.unsavedCount();
+	bench.run( "reset metadata/light/dynamic" ); // light.json's
+	EXPECT_EQ( bench.unsavedCount(), unsaved );
+	bench.run( "reset metadata/light/power" ); // the file's
+	EXPECT_EQ( bench.unsavedCount(), unsaved + 1 );
+	EXPECT_NEAR( powerOf( *lamp ), 100.0f, 1.0e-4f );
+	bench.run( "save" );
+	EXPECT_FALSE( bench.read( "lamp.json" )["metadata"]["light"].contains( "power" ) );
+	EXPECT_EQ( bench.unsavedCount(), unsaved );
+	lamp->queueDeletion();
 })
 
 // a mapped object's place set by value (the inspector, `editor set`) goes into the map as a drag's does, not into a node delta over it (`test Editor`)
@@ -1496,6 +1523,169 @@ TEST(Editor_AnEditOfWhatHasNoIDIsNotCountedUnsaved, {
 	EXPECT_EQ( bench.unsavedCount(), unsaved );
 	made.queueDeletion();
 })
+
+// a tab's rows are the scene's while something else is selected: a list's member row there sets the scene's list and shows it, and a table the scene
+// gains is shown (`test Editor`)
+TEST(Editor_ATabsMemberRowIsTheScenes, {
+	Bench bench;
+	static const uf::property::Declared* table = []{
+		uf::property::Declared declared;
+		declared.table.name = "zzregions";
+		ext::json::Value list = ext::json::array(); for ( const double x : { 1.0, 2.0, 3.0, 4.0, 5.0 } ) list.emplace_back( x ); // past a vector's four: rows of members
+		declared.add( "regions.zzlist", "a list", uf::property::Type::NUMBERS, false, list );
+		return uf::property::declare( "test://editor_tests#zzregions", std::move( declared ) );
+	}();
+	auto& scene = uf::scene::getCurrentScene();
+	auto* lamp = bench.lamp();
+	if ( !table || !lamp ) { EXPECT_TRUE( table && lamp ); return; }
+	uf::property::attach( scene, *table ); // the Stream tab's `regions.*`
+	bench.select( *lamp );
+	const auto member = []{
+		uf::editor::tick(); // the tab's rows built and synced
+		for ( auto* r : uf::gui::roots() ) if ( auto* p = r && r->panel ? r->panel->find( "property:regions.zzlist.1" ) : NULL ) return p;
+		return (uf::gui::Panel*) NULL;
+	};
+	auto* second = member();
+	EXPECT_TRUE( second != NULL );
+	if ( second ) {
+		uf::gui::Event event;
+		event.type = "change";
+		event.value = 7.0;
+		second->fire( event );
+	}
+	EXPECT_EQ( uf::editor::dump( uf::property::get( scene, "regions.zzlist" ) ), uf::stl::string( "[ 1, 7, 3, 4, 5 ]" ) );
+	EXPECT_TRUE( uf::property::get( *lamp, "regions.zzlist" ).is_null() );
+	bench.run( "undo" );
+	EXPECT_EQ( uf::editor::dump( uf::property::get( scene, "regions.zzlist" ) ), uf::stl::string( "[ 1, 2, 3, 4, 5 ]" ) );
+	// shown from the scene
+	ext::json::Value nine = ext::json::array(); for ( const double x : { 1.0, 9.0, 3.0, 4.0, 5.0 } ) nine.emplace_back( x );
+	uf::property::set( scene, "regions.zzlist", nine );
+	second = member();
+	EXPECT_NEAR( second ? second->get( "value" ).as<float>( -1.0f ) : -1.0f, 9.0f, 1.0e-4f );
+	auto& tables = scene.getComponent<uf::property::Declarations>().tables;
+	std::erase_if( tables, [&]( const uf::property::Values& values ) { return values.declared == table; } );
+	uf::editor::tick();
+})
+
+// a scene's export packs the files its descriptions name through file properties of each kind (a string, a list's and a map's values, a map's keys, a
+// struct's in a list or map, a gui definition's images, a sky box's faces, a lightmap's pages) and not a string that only looks like a path (`test Editor`)
+TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
+	Bench bench;
+	auto& scene = uf::scene::getCurrentScene();
+	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
+	const auto name = named;
+	const auto everything = uf::property::get( scene, "exporter.everything" );
+	named = "zz_editor_export_test"; // packed as scene://<name>.pack: the bench's graph has no file
+	ext::json::Value no; no = false;
+	uf::property::set( scene, "exporter.everything", no ); // the scene's own files only
+	const uf::stl::string pack = "scene://zz_editor_export_test.pack";
+	uf::vfs::remove( pack );
+	for ( const char* folder : { "music/", "shaders/", "sounds/", "images/", "sky/", "lights/" } ) uf::vfs::mkdir( bench.folder + folder );
+	for ( const char* file : { "music/track.ogg", "music/intro.ogg", "shaders/post.spv", "sounds/open.ogg", "sounds/wave.ogg", "images/panel.png", "decoy.png",
+		"sky/front.png", "sky/back.png", "sky/up.png", "sky/down.png", "sky/right.png", "sky/left.png", "lights/lm.0.png", "lights/lm.0.dtex", "lights/lm.1.png" } ) bench.write( file, "zz" );
+	bench.write( "menu.json", "{ \"name\": \"zz menu\" }\n" );
+	bench.write( "things.json", R"({
+	"name": "zz things",
+	"metadata": {
+		"mover": { "sounds": { "open": "./sounds/open.ogg" } },
+		"textMessage": { "text": "./decoy.png" },
+		"panel": { "children": [ { "kind": "image", "image": "./images/panel.png" } ] },
+		"graph": { "baking": { "output": "./lights/lm.%i.png" } }
+	},
+	"entities": { "1": { "name": "zz inline", "metadata": { "sound": { "schemas": [ { "name": "zz", "waves": [ "./sounds/wave.ogg" ] } ] } } } }
+}
+)" );
+	const auto sceneFile = useSceneFile( bench, R"({
+	"name": "bench scene",
+	"assets": [ "./things.json" ],
+	"metadata": {
+		"menus": { "pause": "./menu.json" },
+		"bgm": { "tracks": { "./music/track.ogg": { "intro": "./music/intro.ogg" } } },
+		"post": [ { "name": "zz", "shader": "./shaders/post.spv" } ],
+		"sky": { "box": { "filename": "./sky/%d.png" } }
+	}
+}
+)" );
+	const auto output = bench.run( "export" );
+	uf::stl::vector<uf::stl::string> entries;
+	{
+		uf::pack::Reader reader;
+		EXPECT_TRUE( reader.open( pack ) );
+		for ( const auto& entry : reader.entries() ) entries.emplace_back( entry.path );
+	}
+	std::sort( entries.begin(), entries.end() );
+	uf::stl::vector<uf::stl::string> expected = { "pack.json", sceneFile, "owner.json", "things.json", "menu.json", "music/track.ogg", "music/intro.ogg", "shaders/post.spv", "sounds/open.ogg", "sounds/wave.ogg", "images/panel.png",
+		"sky/front.png", "sky/back.png", "sky/up.png", "sky/down.png", "sky/right.png", "sky/left.png", "lights/lm.0.png", "lights/lm.0.dtex", "lights/lm.1.png" };
+	std::sort( expected.begin(), expected.end() );
+	const auto joined = []( const uf::stl::vector<uf::stl::string>& list ) { uf::stl::string out; for ( const auto& s : list ) out += s + " "; return out; };
+	EXPECT_EQ( joined( entries ), joined( expected ) );
+	EXPECT_TRUE( output.find( " 0 other files written to data/" ) != uf::stl::string::npos ); // the lamp's prefab (/light.json, as its builder gave it) is data/'s already
+	if ( joined( entries ) != joined( expected ) ) UF_MSG_ERROR( "the export said: {}", output );
+	uf::vfs::remove( pack );
+	named = name;
+	uf::property::set( scene, "exporter.everything", everything );
+})
+
+#if UF_USE_LUA
+// a script's declared properties name files as a behavior's do (`file`: its strings, a table's keys, or a finder): an export packs those, and not a
+// string of one that does not say so, nor what a finder leaves out (`test Editor`)
+TEST(Editor_AnExportPacksWhatAScriptsFilePropertiesName, {
+	Bench bench;
+	for ( const char* folder : { "sounds/", "music/" } ) uf::vfs::mkdir( bench.folder + folder );
+	for ( const char* file : { "sounds/use.ogg", "music/theme.ogg", "decoy.png" } ) bench.write( file, "zz" );
+	bench.write( "spawned.json", "{ \"name\": \"zz spawned\" }\n" );
+	bench.write( "scripted.json", "{ \"name\": \"zz scripted\" }\n" );
+	const auto sceneFile = useSceneFile( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
+	auto* scripted = bench.placeFile( "scripted.json" );
+	if ( !scripted ) { EXPECT_TRUE( scripted != NULL ); return; }
+	ext::lua::state["zzScripted"] = scripted;
+	const auto declared = ext::lua::state.safe_script( R"(
+		local spec = zzScripted:properties( "zzscript", {
+			sound = { "", "a sound", file = true },
+			tracks = { nil, "music by file", kind = "json", file = "keys" },
+			spawns = { nil, "what it spawns: each { name, file }", kind = "json", file = function( spawns )
+				local files = {}
+				for _, spawn in ipairs( spawns or {} ) do files[#files + 1] = spawn.file end
+				return files
+			end },
+			label = { "", "a label" },
+		} )
+		spec.sound = "./sounds/use.ogg"
+		spec.tracks = { ["./music/theme.ogg"] = { fade = 1 } }
+		spec.spawns = { { name = "./decoy.png", file = "./spawned.json" } }
+		spec.label = "./decoy.png"
+	)", sol::script_pass_on_error );
+	EXPECT_TRUE( declared.valid() );
+	auto& scene = uf::scene::getCurrentScene();
+	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
+	const auto name = named;
+	const auto everything = uf::property::get( scene, "exporter.everything" );
+	named = "zz_editor_export_test"; // packed as scene://<name>.pack: the bench's graph has no file
+	ext::json::Value no; no = false;
+	uf::property::set( scene, "exporter.everything", no ); // the scene's own files only
+	const uf::stl::string pack = "scene://zz_editor_export_test.pack";
+	uf::vfs::remove( pack );
+	const auto output = bench.run( "export" );
+	uf::stl::vector<uf::stl::string> entries;
+	{
+		uf::pack::Reader reader;
+		EXPECT_TRUE( reader.open( pack ) );
+		for ( const auto& entry : reader.entries() ) entries.emplace_back( entry.path );
+	}
+	std::sort( entries.begin(), entries.end() );
+	uf::stl::vector<uf::stl::string> expected = { "pack.json", sceneFile, "owner.json", "scripted.json", "spawned.json", "sounds/use.ogg", "music/theme.ogg" };
+	std::sort( expected.begin(), expected.end() );
+	const auto joined = []( const uf::stl::vector<uf::stl::string>& list ) { uf::stl::string out; for ( const auto& s : list ) out += s + " "; return out; };
+	EXPECT_EQ( joined( entries ), joined( expected ) );
+	EXPECT_TRUE( output.find( " 0 other files written to data/" ) != uf::stl::string::npos );
+	if ( joined( entries ) != joined( expected ) ) UF_MSG_ERROR( "the export said: {}", output );
+	uf::vfs::remove( pack );
+	named = name;
+	uf::property::set( scene, "exporter.everything", everything );
+	ext::lua::state["zzScripted"] = sol::lua_nil;
+	scripted->queueDeletion();
+})
+#endif
 
 // the undo of the map's add leaves its file to the next save, which takes it off with the map's entry (`test Editor`)
 TEST(Editor_UndoingTheMapsAddLeavesItsFileToTheSave, {

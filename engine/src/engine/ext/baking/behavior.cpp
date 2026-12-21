@@ -191,7 +191,7 @@ const uf::property::Table& ext::BakingBehavior::Metadata::properties() {
 	static const auto table = uf::property::table<Self>( "baking", {
 		UF_PROPERTY( size, "baking.resolution", "lightmap size, texels" ),
 		UF_PROPERTY( max.layers, "baking.layers", "lightmap count" ).min( 1 ),
-		UF_PROPERTY( file, "baking.output", "output path (%i = layer)" ),
+		UF_PROPERTY( file, "baking.output", "output path (%i = layer)" ).file(),
 		UF_PROPERTY( root, "baking.root", "output base folder (the graph's)" ),
 		UF_PROPERTY( desc.samples, "baking.samples", "paths per texel (ray tracing)" ),
 		UF_PROPERTY( desc.bounces, "baking.bounces", "bounces; 0 = direct only" ),

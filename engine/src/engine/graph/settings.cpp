@@ -23,12 +23,12 @@ const uf::property::Table& uf::graph::DrawDefaults::properties() {
 		UF_PROPERTY( skinned, "graph.renderer.skinned", "skinned (animated)" ).effects( REDRAW | SKIN | WAKE ),
 		UF_PROPERTY( separate, "graph.renderer.separate", "draw each mesh alone, not instanced" ).effects( REDRAW ),
 		UF_PROPERTY( render, "graph.renderer.render", "draw its meshes" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.vertex, "graph.shaders.vertex", "vertex shader (skinned./instanced. prefixed)" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.geometry, "graph.shaders.geometry", "geometry shader; none = off" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.fragment, "graph.shaders.fragment", "fragment shader; none = deferred's (forward's if blended)" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.depth, "graph.shaders.depth.fragment", "shadow map fragment shader" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.culling, "graph.shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ),
-		UF_PROPERTY( shaders.skinning, "graph.shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ),
+		UF_PROPERTY( shaders.vertex, "graph.shaders.vertex", "vertex shader (skinned./instanced. prefixed)" ).effects( REDRAW ).file(),
+		UF_PROPERTY( shaders.geometry, "graph.shaders.geometry", "geometry shader; none = off" ).effects( REDRAW ).file(),
+		UF_PROPERTY( shaders.fragment, "graph.shaders.fragment", "fragment shader; none = deferred's (forward's if blended)" ).effects( REDRAW ).file(),
+		UF_PROPERTY( shaders.depth, "graph.shaders.depth.fragment", "shadow map fragment shader" ).effects( REDRAW ).file(),
+		UF_PROPERTY( shaders.culling, "graph.shaders.culling.compute", "culling shader; none = renderer's" ).effects( REDRAW ).file(),
+		UF_PROPERTY( shaders.skinning, "graph.shaders.skinning.compute", "skinning shader for ray tracing" ).effects( REDRAW ).file(),
 		UF_PROPERTY( ambientFollow, "graph.ambient.follow", "meshes lit by where they move" ).effects( FOLLOW ),
 		UF_PROPERTY( drawArmature, "graph.debug.draw.armature", "draw bones" ).effects( WAKE ),
 	} );
@@ -51,7 +51,7 @@ const uf::property::Table& uf::graph::LightDefaults::properties() {
 const uf::property::Table& uf::graph::PlayerSpawn::properties() {
 	using Self = uf::graph::PlayerSpawn;
 	static const auto table = uf::property::table<Self>( "player spawn", {
-		UF_PROPERTY( player, "graph.player", "player file at info_player_start; none = player.json or stock" ),
+		UF_PROPERTY( player, "graph.player", "player file at info_player_start; none = player.json or stock" ).file(),
 	} );
 	return table;
 }

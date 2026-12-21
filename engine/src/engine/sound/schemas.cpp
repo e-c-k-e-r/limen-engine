@@ -13,7 +13,7 @@ const uf::property::Table& uf::sound::Schema::properties() {
 	static const auto table = uf::property::table<Self>( "schema", {
 		UF_PROPERTY( name, "name", "name" ),
 		UF_PROPERTY( tags, "tags", "tags, each [ key, value ]" ),
-		UF_PROPERTY( waves, "waves", "its waves, one played" ),
+		UF_PROPERTY( waves, "waves", "its waves, one played" ).file(),
 		UF_PROPERTY( volume, "volume", "volume" ),
 		UF_PROPERTY( radius, "radius", "heard to, metres" ),
 		UF_PROPERTY( once, "once", "played once (else looped)" ),
@@ -23,7 +23,7 @@ const uf::property::Table& uf::sound::Schema::properties() {
 const uf::property::Table& uf::sound::SurfaceSound::properties() {
 	using Self = uf::sound::SurfaceSound;
 	static const auto table = uf::property::table<Self>( "surface sound", {
-		UF_PROPERTY( waves, "waves", "its waves, one played" ),
+		UF_PROPERTY( waves, "waves", "its waves, one played" ).file(),
 		UF_PROPERTY( volume, "volume", "volume, between" ),
 		UF_PROPERTY( pitch, "pitch", "pitch, between" ),
 	} );

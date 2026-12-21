@@ -239,7 +239,7 @@ namespace uf {
 
 // links as JSON, through linkOf and jsonOf
 template<> struct uf::property::CodecOf<uf::io::Link> {
-	static Codec make() { return { Kind::OTHER, "link",
+	static Codec make() { Codec c = { Kind::OTHER, "link",
 		[]( void* f, const ext::json::Value& j ) { return uf::io::linkOf( j, *(uf::io::Link*) f ); },
 		[]( const void* f, ext::json::Value& j ) { j = uf::io::jsonOf( *(const uf::io::Link*) f ); },
 		[]( const void* a, const void* b ) { return *(const uf::io::Link*) a == *(const uf::io::Link*) b; }, &assignWhole<uf::io::Link>,
@@ -253,5 +253,7 @@ template<> struct uf::property::CodecOf<uf::io::Link> {
 			bytes::get( r, link.relation ); bytes::get( r, link.target ); bytes::get( r, link.input ); bytes::get( r, link.parameter );
 			bytes::get( r, link.delay );
 			return bytes::get( r, link.times );
-		} }; }
+		} };
+		c.shape = []( const void* ) -> size_t { return shape::OBJECT; }; // the I/O section's rows are the same for every link
+		return c; }
 };

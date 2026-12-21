@@ -120,6 +120,8 @@ namespace uf {
 		bool UF_API apply( const Value&, const Path&, void* field );
 		// set on the entity's property of that hash and its binding's `changed` called; "" or why not
 		uf::stl::string UF_API set( uf::Entity&, const Value& );
+		// each file its values name (uf::property::filesIn), as written: a relative one resolves against its file's folder
+		void UF_API filesOf( const Values&, const uf::property::Found& );
 
 		// what a build found: unclaimed keys, and problems
 		struct Report {

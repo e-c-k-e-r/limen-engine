@@ -128,7 +128,7 @@ const uf::property::Table& ext::BreakableBehavior::Metadata::properties() {
 		UF_PROPERTY( minSpeed, "breakable.minSpeed", "min impact speed, m/s" ).min( 0 ),
 		UF_PROPERTY( scale, "breakable.scale", "impact damage scale (speed x mass)" ).min( 0 ),
 		UF_PROPERTY( immediate, "breakable.immediate", "first impact breaks it" ),
-		UF_PROPERTY( sound, "breakable.sound", "break sound (file, script:, schema:, tags:)" ),
+		UF_PROPERTY( sound, "breakable.sound", "break sound (file, script:, schema:, tags:)" ).file(),
 	} );
 	return table;
 }

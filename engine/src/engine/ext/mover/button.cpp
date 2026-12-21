@@ -161,9 +161,9 @@ const uf::property::Table& ext::ButtonBehavior::Metadata::properties() {
 		UF_PROPERTY( touch, "button.touch", "player touch presses it" ),
 		UF_PROPERTY( damage, "button.damage", "damage presses it" ),
 		UF_PROPERTY( locked, "button.locked", "locked (only OnUseLocked)" ),
-		UF_PROPERTY( sounds.press, "button.sounds.press", "press sound (file, script:, schema:, tags:)" ),
-		UF_PROPERTY( sounds.locked, "button.sounds.locked", "locked press sound" ),
-		UF_PROPERTY( sounds.unlocked, "button.sounds.unlocked", "unlocked sound" ),
+		UF_PROPERTY( sounds.press, "button.sounds.press", "press sound (file, script:, schema:, tags:)" ).file(),
+		UF_PROPERTY( sounds.locked, "button.sounds.locked", "locked press sound" ).file(),
+		UF_PROPERTY( sounds.unlocked, "button.sounds.unlocked", "unlocked sound" ).file(),
 	} );
 	return table;
 }

@@ -299,3 +299,33 @@ TEST(Property_AMapIsAnObjectOfItsValues, {
 	uf::property::load( prefixed, &again, under );
 	EXPECT_EQ( again.menus.size(), (size_t) 2 );
 })
+
+// a field's shape, read typed, is its JSON's (kinds, lengths, keys, nulls): the same while only values change, another when its structure does
+TEST(Property_AShapeIsItsJsonsStructure, {
+	Mock m;
+	Holder h;
+	h.boxes.resize( 2 );
+	const auto& cascades = *Mock::properties().find( "light.cascades" );
+	const auto& gravity = *Holder::properties().find( "body.gravity" );
+	const auto& boxes = *Holder::properties().find( "boxes" );
+	const auto typed = []( const uf::property::Property& p, const void* object ) { return uf::property::shape::of( *p.codec, p.in( object ) ); };
+	const auto json = []( const uf::property::Property& p, const void* object ) { return uf::property::shape::of( uf::property::write( p, object ) ); };
+	EXPECT_EQ( typed( cascades, &m ), json( cascades, &m ) );
+	EXPECT_EQ( typed( gravity, &h ), json( gravity, &h ) ); // nulls
+	const auto before = typed( cascades, &m ), boxed = typed( boxes, &h ), unset = typed( gravity, &h );
+	m.cascades[0] = 99.0f; h.boxes[1].max.x = 4.0f; h.boxes[0].kind = "ladder";
+	EXPECT_EQ( typed( cascades, &m ), before );
+	EXPECT_EQ( typed( boxes, &h ), boxed );
+	m.cascades.emplace_back( 1.0f ); h.boxes.resize( 3 ); h.gravity.y = -9.8f;
+	EXPECT_TRUE( typed( cascades, &m ) != before );
+	EXPECT_TRUE( typed( boxes, &h ) != boxed );
+	EXPECT_TRUE( typed( gravity, &h ) != unset );
+	EXPECT_EQ( typed( cascades, &m ), json( cascades, &m ) );
+	uf::stl::map<uf::stl::string, uf::stl::string> menus = { { "pause", "/gui/pause.json" } };
+	const auto& codec = uf::property::codecOf<uf::stl::map<uf::stl::string, uf::stl::string>>();
+	const auto one = uf::property::shape::of( codec, &menus );
+	menus["pause"] = "/gui/other.json";
+	EXPECT_EQ( uf::property::shape::of( codec, &menus ), one );
+	menus["dialogue"] = "/gui/dialogue.json";
+	EXPECT_TRUE( uf::property::shape::of( codec, &menus ) != one );
+})

@@ -5,7 +5,11 @@ local spec = ent:properties( "spawn", {
 	mass = { 25.0, "a prop's mass when its model says none (its box is the model's)", min = 0 },
 	reach = { 12.0, "how far from the eye a spawn may be, metres", min = 0 },
 	icon = { 96, "a model's tile, pixels", min = 1 },
-	entities = { nil, "what the Entities tab spawns: each { name, file }", kind = "json" },
+	entities = { nil, "what the Entities tab spawns: each { name, file }", kind = "json", file = function( entities ) -- each one's file, which an export packs
+		local files = {}
+		for _, entity in ipairs( entities or {} ) do files[#files + 1] = entity.file end
+		return files
+	end },
 } )
 local player = ent:getParent()
 local menu = ent:panel()

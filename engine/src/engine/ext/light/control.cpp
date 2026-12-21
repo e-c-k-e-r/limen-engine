@@ -164,7 +164,7 @@ const uf::property::Table& ext::LightControlBehavior::Metadata::properties() {
 		UF_PROPERTY( layer, "lightControl.layer", "lightmap layer; -1 = none" ),
 		UF_PROPERTY( lights, "lightControl.lights", "lights driven: its own or its children's" ).named( { { "self", 0 }, { "children", 1 } } ),
 		UF_PROPERTY( use, "lightControl.use", "use toggles it and signals links" ),
-		UF_PROPERTY( sound, "lightControl.sound", "use sound (file, script:, schema:, tags:)" ),
+		UF_PROPERTY( sound, "lightControl.sound", "use sound (file, script:, schema:, tags:)" ).file(),
 	} );
 	return table;
 }

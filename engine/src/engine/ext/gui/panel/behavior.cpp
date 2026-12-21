@@ -19,12 +19,15 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PanelBehavior, ticks = false, renders = false, threa
 #define this (&self)
 
 namespace {
-	// a definition's images, a button's icon, resolve against its entity's root; the renderer picks the file's format when drawn
-	void resolve( ext::json::Value& definition, const uf::stl::string& root ) {
+	// each file a definition names, its images and a button's icon, and its children's
+	template<typename Json, typename Each> void forFiles( Json& definition, Each&& each ) {
 		if ( !definition.is_object() ) return;
-		for ( const char* key : { "image", "icon" } ) if ( definition.contains( key ) && definition[key].is_string() ) definition[key] = uf::io::locate( definition[key].as<uf::stl::string>(), root );
-		if ( definition.contains( "children" ) && definition["children"].is_array() ) for ( size_t i = 0; i < definition["children"].size(); ++i ) resolve( definition["children"][i], root );
+		for ( const char* key : { "image", "icon" } ) if ( definition.contains( key ) && definition[key].is_string() ) each( definition[key] );
+		if ( definition.contains( "children" ) && definition["children"].is_array() ) for ( size_t i = 0; i < definition["children"].size(); ++i ) forFiles( definition["children"][i], each );
 	}
+	// they resolve against its entity's root; the renderer picks the file's format when drawn
+	void resolve( ext::json::Value& definition, const uf::stl::string& root ) { ::forFiles( definition, [&]( ext::json::Value& name ) { name = uf::io::locate( name.as<uf::stl::string>(), root ); } ); }
+	void filesOf( const void* field, const uf::property::Found& found ) { ::forFiles( *(const ext::json::Value*) field, [&]( const ext::json::Value& name ) { found( name.as<uf::stl::string>() ); } ); }
 }
 
 void ext::PanelBehavior::initialize( uf::Object& self ) {
@@ -75,7 +78,7 @@ const uf::property::Table& ext::PanelBehavior::Metadata::properties() {
 	static const auto table = uf::property::table<Self>( "panel", {
 		UF_PROPERTY( layer, "layer", "draw order; higher over lower" ),
 		UF_PROPERTY( modal, "modal", "takes Up, Down, Enter, Escape while shown" ),
-		UF_PROPERTY( panel, "panel", "panel definition (uf::gui::make)" ).derive(),
+		UF_PROPERTY( panel, "panel", "panel definition (uf::gui::make)" ).derive().file( &::filesOf ),
 	} );
 	return table;
 }

@@ -77,7 +77,7 @@ namespace ext {
 }
 
 template<> struct uf::property::CodecOf<ext::AudioEmitterBehavior::Volume> {
-	static Codec make() { return { Kind::OTHER, "number or mix",
+	static Codec make() { Codec c = { Kind::OTHER, "number or mix",
 		[]( void* f, const ext::json::Value& j ) {
 			auto& v = *(ext::AudioEmitterBehavior::Volume*) f;
 			if ( j.is_number() ) { v.value = (float) j.get<double>(); v.mix.clear(); return true; }
@@ -88,5 +88,7 @@ template<> struct uf::property::CodecOf<ext::AudioEmitterBehavior::Volume> {
 		[]( const void* a, const void* b ) { const auto& x = *(const ext::AudioEmitterBehavior::Volume*) a; const auto& y = *(const ext::AudioEmitterBehavior::Volume*) b; return x.mix == y.mix && ( x.value == y.value || ( isUnset( x.value ) && isUnset( y.value ) ) ); },
 		&assignWhole<ext::AudioEmitterBehavior::Volume>,
 		[]( const void* f, uf::stl::writer& w ) { const auto& v = *(const ext::AudioEmitterBehavior::Volume*) f; bytes::put( w, v.value ); bytes::put( w, v.mix ); },
-		[]( void* f, uf::stl::reader& r ) { auto& v = *(ext::AudioEmitterBehavior::Volume*) f; bytes::get( r, v.value ); return bytes::get( r, v.mix ); } }; }
+		[]( void* f, uf::stl::reader& r ) { auto& v = *(ext::AudioEmitterBehavior::Volume*) f; bytes::get( r, v.value ); return bytes::get( r, v.mix ); } };
+		c.shape = []( const void* f ) { const auto& v = *(const ext::AudioEmitterBehavior::Volume*) f; return v.mix.empty() ? shape::number( v.value ) : (size_t) shape::STRING; };
+		return c; }
 };

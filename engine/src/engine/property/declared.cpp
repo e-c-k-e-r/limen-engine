@@ -13,7 +13,7 @@ namespace uf {
 	namespace property {
 		// optional values: the value's codec, null when unset; a set's null takes the fallback
 		template<typename T> struct CodecOf<Optional<T>> {
-			static Codec make() { return { codecOf<T>().kind, codecOf<T>().type,
+			static Codec make() { Codec c = { codecOf<T>().kind, codecOf<T>().type,
 				[]( void* f, const ext::json::Value& j ) {
 					auto& o = *(Optional<T>*) f;
 					if ( j.is_null() ) { o.set = false; return true; }
@@ -33,7 +33,10 @@ namespace uf {
 					return true;
 				},
 				[]( const void* f, uf::stl::writer& w ) { const auto& o = *(const Optional<T>*) f; bytes::put( w, o.set ); if ( o.set ) codecOf<T>().pack( &o.value, w ); },
-				[]( void* f, uf::stl::reader& r ) { auto& o = *(Optional<T>*) f; bytes::get( r, o.set ); return !o.set || codecOf<T>().unpack( &o.value, r ); } }; }
+				[]( void* f, uf::stl::reader& r ) { auto& o = *(Optional<T>*) f; bytes::get( r, o.set ); return !o.set || codecOf<T>().unpack( &o.value, r ); } };
+				c.shape = []( const void* f ) { const auto& o = *(const Optional<T>*) f; return o.set ? shape::of( codecOf<T>(), &o.value ) : (size_t) shape::NONE; };
+				c.files = []( const void* f, uint8_t files, const Found& found ) { const auto& o = *(const Optional<T>*) f; if ( const auto of = codecOf<T>().files; of && o.set ) of( &o.value, files, found ); };
+				return c; }
 		};
 	}
 }

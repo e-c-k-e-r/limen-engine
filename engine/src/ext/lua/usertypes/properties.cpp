@@ -72,15 +72,9 @@ namespace {
 		const auto& o = *(const uf::property::Optional<T>*) at;
 		if ( o.set ) pushOf( L, o.value ); else lua_pushnil( L );
 	}
-	void pushValue( lua_State* L, const uf::property::Declared& declared, size_t i, const void* object ) {
-		const auto& property = declared.table.properties[i];
-		const void* at = property.in( object );
-		const bool optional = declared.optional[i];
-		if ( !property.names.empty() && declared.types[i] == Type::INT && !optional ) { // named: by name
-			const int64_t number = *(const int64_t*) at;
-			for ( const auto& n : property.names ) if ( n.value == number ) { lua_pushstring( L, n.name ); return; }
-		}
-		switch ( declared.types[i] ) {
+	// a slot's value by its type
+	void pushSlot( lua_State* L, Type type, bool optional, const void* at ) {
+		switch ( type ) {
 			case Type::BOOL: pushAt<bool>( L, at, optional ); break;
 			case Type::INT: pushAt<int64_t>( L, at, optional ); break;
 			case Type::FLOAT: pushAt<double>( L, at, optional ); break;
@@ -92,6 +86,35 @@ namespace {
 			case Type::STRINGS: pushAt<uf::stl::vector<uf::stl::string>>( L, at, optional ); break;
 			default: pushOf( L, *(const ext::json::Value*) at ); break;
 		}
+	}
+	void pushValue( lua_State* L, const uf::property::Declared& declared, size_t i, const void* object ) {
+		const auto& property = declared.table.properties[i];
+		const void* at = property.in( object );
+		const bool optional = declared.optional[i];
+		if ( !property.names.empty() && declared.types[i] == Type::INT && !optional ) { // named: by name
+			const int64_t number = *(const int64_t*) at;
+			for ( const auto& n : property.names ) if ( n.value == number ) { lua_pushstring( L, n.name ); return; }
+		}
+		::pushSlot( L, declared.types[i], optional, at );
+	}
+	// a script's finder of the files a value names: its function, given the value, answers a file or a list of them
+	uf::property::Property::FileFinder finderOf( LUA_FUN function, Type type, bool optional ) {
+		return [function, type, optional]( const void* at, const uf::property::Found& found ) {
+			lua_State* L = function.lua_state();
+			::pushSlot( L, type, optional, at );
+			const auto value = sol::stack::pop<sol::object>( L );
+			auto result = function( value );
+		#if UF_LUA_PCALLS
+			if ( !result.valid() ) {
+				sol::error err = result;
+				UF_MSG_ERROR( "{}", err.what() );
+				return;
+			}
+		#endif
+			const sol::object answer = result;
+			if ( answer.get_type() == sol::type::string ) found( answer.as<uf::stl::string>() );
+			else if ( answer.get_type() == sol::type::table ) for ( const auto& [ _, file ] : answer.as<sol::table>() ) if ( file.get_type() == sol::type::string ) found( file.as<uf::stl::string>() );
+		};
 	}
 	// a Lua value as JSON; false for functions, entities and other non-values
 	bool jsonOf( lua_State* L, int i, ext::json::Value& out ) {
@@ -237,6 +260,12 @@ namespace {
 		}
 		if ( const auto v = options.get<sol::object>( "was" ); v.get_type() == sol::type::string ) property.was( v.as<uf::stl::string>().c_str() );
 		else if ( v.get_type() == sol::type::table ) for ( const auto& [ _, older ] : v.as<sol::table>() ) if ( older.get_type() == sol::type::string ) property.was( older.as<uf::stl::string>().c_str() );
+		// the files it names, as a C++ property's (uf::property::Property::files): true its strings, "keys" a table's keys, or a finder
+		// function given the value, answering a file or a list of them
+		if ( const auto v = options.get<sol::object>( "file" ); v.get_type() == sol::type::boolean ) { if ( v.as<bool>() ) property.file(); }
+		else if ( v.get_type() == sol::type::string && v.as<uf::stl::string>() == "keys" ) property.file( uf::property::Property::KEYS );
+		else if ( v.get_type() == sol::type::function ) property.file( ::finderOf( v.as<LUA_FUN>(), type, building.optional.back() != 0 ) );
+		else if ( v.valid() && v.get_type() != sol::type::lua_nil ) return FMT_FORMAT( "{}: its file is not true, \"keys\" or a function", entry.name );
 		return "";
 	}
 	uf::stl::string declaredFrom( const sol::table& declaration, uf::property::Declared& building ) {

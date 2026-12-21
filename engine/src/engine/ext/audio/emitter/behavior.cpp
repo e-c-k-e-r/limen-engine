@@ -327,15 +327,15 @@ const uf::property::Table& ext::AudioEmitterBehavior::Metadata::properties() {
 		UF_PROPERTY( audio.unique, "audio.unique", "one source per file (restarts, no overlap)" ),
 		UF_PROPERTY( audio.streamed, "audio.streamed", "stream (else read whole)" ),
 		UF_PROPERTY( audio.epsilon, "audio.epsilon", "end tracks this many seconds early" ).min( 0 ),
-		UF_PROPERTY( bgm.tracks, "bgm.tracks", "music by file: intro, epsilon, fade (seconds; true = epsilon)" ).effects( TRACKS ),
-		UF_PROPERTY( bgm.load, "bgm.load", "track to play; none = one of its tracks" ).effects( PLAY ),
+		UF_PROPERTY( bgm.tracks, "bgm.tracks", "music by file: intro, epsilon, fade (seconds; true = epsilon)" ).effects( TRACKS ).file( uf::property::Property::KEYS ),
+		UF_PROPERTY( bgm.load, "bgm.load", "track to play; none = one of its tracks" ).effects( PLAY ).file(),
 	} );
 	return table;
 }
 const uf::property::Table& ext::AudioEmitterBehavior::Metadata::Track::properties() {
 	using Self = ext::AudioEmitterBehavior::Metadata::Track;
 	static const auto table = uf::property::table<Self>( "track", {
-		UF_PROPERTY( intro, "intro", "played first" ),
+		UF_PROPERTY( intro, "intro", "played first" ).file(),
 		UF_PROPERTY( epsilon, "epsilon", "end this many seconds early" ).min( 0 ),
 		UF_PROPERTY( fade, "fade", "fade in and out, seconds" ),
 	} );

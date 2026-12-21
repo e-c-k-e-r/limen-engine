@@ -159,7 +159,7 @@ void ext::AmbientSoundBehavior::destroy( uf::Object& self ) {}
 const uf::property::Table& ext::AmbientSoundBehavior::Metadata::properties() {
 	using Self = ext::AmbientSoundBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "ambientSound", {
-		UF_PROPERTY( sound, "ambientSound.sound", "sound (file, script:, schema:, tags:)" ),
+		UF_PROPERTY( sound, "ambientSound.sound", "sound (file, script:, schema:, tags:)" ).file(),
 		UF_PROPERTY( on, "ambientSound.on", "playing at start" ),
 		UF_PROPERTY( loop, "ambientSound.loop", "loop; auto = as the file or schema says" ).named( { { "auto", 0 }, { "yes", 1 }, { "no", 2 } } ),
 		UF_PROPERTY( spatial, "ambientSound.spatial", "positional (else everywhere)" ),

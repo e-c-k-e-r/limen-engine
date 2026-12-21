@@ -31,7 +31,7 @@ const uf::property::Table& uf::nav::World::properties() {
 	using Self = uf::nav::World;
 	static const auto table = uf::property::table<Self>( "nav world", {
 		UF_PROPERTY( mesh, "nav.mesh", "nav mesh (base64)" ),
-		UF_PROPERTY( file, "nav.file", "nav mesh file" ),
+		UF_PROPERTY( file, "nav.file", "nav mesh file" ).file(),
 		UF_PROPERTY( build, "nav.build", "nav cell size, metres; 0 = none" ),
 		UF_PROPERTY( seeds, "nav.seeds", "nav build seeds" ),
 		UF_PROPERTY( places, "nav.places", "nav places" ),

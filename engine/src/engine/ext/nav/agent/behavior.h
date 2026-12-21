@@ -95,7 +95,7 @@ namespace uf {
 		// a routine stop: a place name, or { place, from, to } hours
 		template<> struct CodecOf<ext::NavAgentBehavior::Stop> {
 			using T = ext::NavAgentBehavior::Stop;
-			static Codec make() { return { Kind::OTHER, "stop",
+			static Codec make() { Codec c = { Kind::OTHER, "stop",
 				[]( void* f, const ext::json::Value& j ) {
 					T stop;
 					if ( j.is_object() ) {
@@ -117,12 +117,14 @@ namespace uf {
 				[]( const void* a, const void* b ) { const T& x = *(const T*) a; const T& y = *(const T*) b; return x.place == y.place && x.timed == y.timed && x.from == y.from && x.to == y.to; },
 				nullptr,
 				[]( const void* f, uf::stl::writer& w ) { const T& stop = *(const T*) f; bytes::put( w, stop.place ); bytes::put( w, stop.timed ); bytes::put( w, stop.from ); bytes::put( w, stop.to ); },
-				[]( void* f, uf::stl::reader& r ) { T& stop = *(T*) f; bytes::get( r, stop.place ); bytes::get( r, stop.timed ); bytes::get( r, stop.from ); return bytes::get( r, stop.to ); } }; }
+				[]( void* f, uf::stl::reader& r ) { T& stop = *(T*) f; bytes::get( r, stop.place ); bytes::get( r, stop.timed ); bytes::get( r, stop.from ); return bytes::get( r, stop.to ); } };
+				c.shape = []( const void* f ) -> size_t { return ( (const T*) f )->timed ? shape::OBJECT : shape::STRING; };
+				return c; }
 		};
 		// "random", or { sociable, hardy, errands, curious, diligent, persona }
 		template<> struct CodecOf<ext::NavAgentBehavior::Personality> {
 			using T = ext::NavAgentBehavior::Personality;
-			static Codec make() { return { Kind::OTHER, "random or traits",
+			static Codec make() { Codec c = { Kind::OTHER, "random or traits",
 				[]( void* f, const ext::json::Value& j ) {
 					T p;
 					if ( j.is_string() ) { if ( j.get<uf::stl::string>() != "random" ) return false; p.random = true; }
@@ -160,7 +162,15 @@ namespace uf {
 					bytes::get( r, p.random ); bytes::get( r, p.weighted );
 					bytes::get( r, p.traits.sociable ); bytes::get( r, p.traits.hardy ); bytes::get( r, p.traits.errands ); bytes::get( r, p.traits.curious ); bytes::get( r, p.traits.diligent );
 					return bytes::get( r, p.traits.persona );
-				} }; }
+				} };
+				c.shape = []( const void* f ) -> size_t {
+					const T& p = *(const T*) f;
+					if ( p.random || !p.weighted ) return p.random ? shape::STRING : shape::NONE;
+					size_t seed = shape::OBJECT; // traits, with a persona or not
+					if ( !p.traits.persona.empty() ) uf::hash( seed, uf::stl::string( "persona" ) );
+					return seed;
+				};
+				return c; }
 		};
 	}
 }

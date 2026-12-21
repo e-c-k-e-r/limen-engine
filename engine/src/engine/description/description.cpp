@@ -459,6 +459,15 @@ uf::stl::string uf::description::set( uf::Entity& entity, const Value& value ) {
 	if ( bound.binding->changed ) bound.binding->changed( entity, *bound.property );
 	return "";
 }
+void uf::description::filesOf( const Values& values, const uf::property::Found& found ) {
+	Scratch scratch;
+	for ( const auto& value : valuesOf( values ) ) {
+		const auto* p = ::pathOf( value.hash );
+		if ( !p || ( !p->property->findFiles && !p->property->codec->files ) ) continue; // names none
+		void* field = p->property->in( scratch.of( *p->binding->table ) );
+		if ( apply( value, *p, field ) ) uf::property::filesIn( *p->property, field, found );
+	}
+}
 ext::json::Value uf::description::json( const Values& values, const uf::stl::string& name ) {
 	const auto* p = path( name );
 	Value value;

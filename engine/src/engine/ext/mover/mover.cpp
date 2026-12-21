@@ -392,12 +392,12 @@ const uf::property::Table& ext::MoverBehavior::Metadata::properties() {
 		UF_PROPERTY( blockDamage, "mover.blockDamage", "damage/s to blockers" ).min( 0 ),
 		UF_PROPERTY( forceClosed, "mover.forceClosed", "blockers do not reverse it" ),
 		UF_PROPERTY( units, "mover.units", "metres per SetSpeed unit" ).min( 0 ),
-		UF_PROPERTY( sounds.opening, "mover.sounds.opening", "opening sound (file, script:, schema:, tags:)" ),
-		UF_PROPERTY( sounds.open, "mover.sounds.open", "opened sound" ),
-		UF_PROPERTY( sounds.closing, "mover.sounds.closing", "closing sound" ),
-		UF_PROPERTY( sounds.closed, "mover.sounds.closed", "closed sound" ),
-		UF_PROPERTY( sounds.locked, "mover.sounds.locked", "locked sound" ),
-		UF_PROPERTY( sounds.unlocked, "mover.sounds.unlocked", "unlocked sound" ),
+		UF_PROPERTY( sounds.opening, "mover.sounds.opening", "opening sound (file, script:, schema:, tags:)" ).file(),
+		UF_PROPERTY( sounds.open, "mover.sounds.open", "opened sound" ).file(),
+		UF_PROPERTY( sounds.closing, "mover.sounds.closing", "closing sound" ).file(),
+		UF_PROPERTY( sounds.closed, "mover.sounds.closed", "closed sound" ).file(),
+		UF_PROPERTY( sounds.locked, "mover.sounds.locked", "locked sound" ).file(),
+		UF_PROPERTY( sounds.unlocked, "mover.sounds.unlocked", "unlocked sound" ).file(),
 		UF_PROPERTY( loopSound, "mover.loopSound", "loop move sound until stopped" ),
 	} );
 	return table;

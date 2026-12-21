@@ -271,6 +271,23 @@ uf::stl::string uf::property::set( const uf::property::Table& table, void* objec
 	return "";
 }
 
+void uf::property::filesIn( const Property& property, const void* field, const Found& found ) {
+	if ( property.findFiles ) property.findFiles( field, found );
+	else if ( property.codec && property.codec->files ) property.codec->files( field, property.files, found );
+}
+void uf::property::filesOf( const ext::json::Value& value, uint8_t files, const Found& found ) {
+	if ( value.is_string() ) { if ( files & Property::STRINGS ) found( value.as<uf::stl::string>() ); return; }
+	if ( ext::json::isObject( value ) && ( files & Property::KEYS ) ) ext::json::forEach( value, [&]( const uf::stl::string& key, const ext::json::Value& ) { found( key ); } );
+	if ( ( files & Property::STRINGS ) && ( ext::json::isArray( value ) || ext::json::isObject( value ) ) ) ext::json::forEach( value, [&]( const ext::json::Value& member ) { filesOf( member, Property::STRINGS, found ); } );
+}
+size_t uf::property::shape::of( const ext::json::Value& value ) {
+	if ( ext::json::isArray( value ) ) return list( value.size(), [&]( size_t i ) { return of( value[i] ); } );
+	if ( !ext::json::isObject( value ) ) return value.is<bool>() ? BOOL : value.is<int64_t>( true ) ? INTEGER : value.is<double>( true ) ? FLOAT : value.is<uf::stl::string>() ? STRING : NONE;
+	size_t seed = OBJECT;
+	ext::json::forEach( value, [&]( const uf::stl::string& key, const ext::json::Value& member ) { uf::hash( seed, key, of( member ) ); } );
+	return seed;
+}
+
 void uf::property::bytes::put( uf::stl::writer& w, const ext::json::Value& json ) {
 	uf::stl::string encoded;
 	ext::json::EncodingSettings settings;
