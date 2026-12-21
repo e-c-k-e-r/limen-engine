@@ -56,27 +56,37 @@ const uf::property::Table& uf::graph::PlayerSpawn::properties() {
 	return table;
 }
 
-uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const pod::Graph& graph ) {
+uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const uf::graph::ImportContext& import ) {
 	uf::stl::vector<const uf::description::Description*> out;
-	if ( const auto& imported = graph.model->imported ) out.emplace_back( imported.get() );
-	for ( const auto& layer : graph.layers ) if ( layer ) out.emplace_back( layer.get() );
+	if ( const auto& imported = import.model->imported ) out.emplace_back( imported.get() );
+	for ( const auto& layer : import.layers ) if ( layer ) out.emplace_back( layer.get() );
 	return out;
 }
-const uf::property::Table& uf::graph::importerTable() { static const auto table = uf::property::prefixed( pod::Graph::Importer::properties(), "graph", "importer" ); return table; }
+uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const uf::Object& root ) {
+	uf::stl::vector<const uf::description::Description*> out;
+	if ( const auto& imported = uf::graph::modelOf( root ).imported ) out.emplace_back( imported.get() );
+	if ( const auto* origin = uf::description::originOf( root ) ) for ( const auto* layer : origin->layers() ) if ( layer ) out.emplace_back( layer );
+	return out;
+}
+const uf::property::Table& uf::graph::importerTable() { static const auto table = uf::property::prefixed( uf::graph::Importer::properties(), "graph", "importer" ); return table; }
 const uf::property::Table& uf::graph::exporterTable() { static const auto table = uf::property::prefixed( uf::graph::Exporter::ofGraph(), "graph", "exporter" ); return table; }
 
-const uf::graph::DrawDefaults& uf::graph::drawDefaultsOf( const pod::Graph& graph ) {
+const uf::graph::DrawDefaults& uf::graph::drawDefaultsOf( const uf::Object& root ) {
 	static const uf::graph::DrawDefaults none;
-	auto* root = graph.rootEntity;
-	return root && root->hasComponent<uf::graph::DrawDefaults>() ? root->getComponent<uf::graph::DrawDefaults>() : none;
+	const auto* defaults = root.getComponentPointer<uf::graph::DrawDefaults>();
+	return defaults ? *defaults : none;
+}
+const uf::graph::Streaming& uf::graph::streamsOf( const uf::Object& root ) {
+	static const uf::graph::Streaming none;
+	const auto* streams = root.getComponentPointer<uf::graph::Streaming>();
+	return streams ? *streams : none;
 }
 
 uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::descriptionOf( uf::Object& entity ) {
 	uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
 	if ( const auto* made = uf::description::originOf( entity ) ) out = made->shared();
-	if ( entity.hasComponent<pod::Graph>() ) {
-		auto& graph = entity.getComponent<pod::Graph>();
-		const auto layers = uf::graph::layersOf( graph );
+	if ( uf::graph::instanceOf( entity ) ) {
+		const auto layers = uf::graph::layersOf( entity );
 		uf::description::Builder changed;
 		// each table where it differs from its layers (derived fields: not)
 		const auto diff = [&]( const uf::property::Table& table, const auto& now ) {
@@ -84,13 +94,11 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 			uf::description::load( layers, table, &said );
 			for ( const auto& property : table.properties ) if ( !property.derived && !property.codec->equal( property.in( &now ), property.in( &said ) ) ) changed.set( property.name, *property.codec, property.in( &now ) );
 		};
-		diff( uf::graph::importerTable(), graph.importer );
-		if ( auto* root = graph.rootEntity ) {
-			if ( root->hasComponent<uf::graph::DrawDefaults>() ) diff( uf::graph::DrawDefaults::properties(), root->getComponent<uf::graph::DrawDefaults>() );
-			if ( root->hasComponent<uf::graph::LightDefaults>() ) diff( uf::graph::LightDefaults::properties(), root->getComponent<uf::graph::LightDefaults>() );
-			if ( root->hasComponent<ext::BakingBehavior::Metadata>() ) diff( ext::BakingBehavior::Metadata::ofGraph(), root->getComponent<ext::BakingBehavior::Metadata>() );
-		}
-		if ( const auto* animator = uf::animator::of( graph ) ) diff( uf::Animator::Rigging::properties(), animator->rigging );
+		if ( entity.hasComponent<uf::graph::Importer>() ) diff( uf::graph::importerTable(), entity.getComponent<uf::graph::Importer>() );
+		if ( entity.hasComponent<uf::graph::DrawDefaults>() ) diff( uf::graph::DrawDefaults::properties(), entity.getComponent<uf::graph::DrawDefaults>() );
+		if ( entity.hasComponent<uf::graph::LightDefaults>() ) diff( uf::graph::LightDefaults::properties(), entity.getComponent<uf::graph::LightDefaults>() );
+		if ( entity.hasComponent<ext::BakingBehavior::Metadata>() ) diff( ext::BakingBehavior::Metadata::ofGraph(), entity.getComponent<ext::BakingBehavior::Metadata>() );
+		if ( const auto* animator = uf::animator::of( entity ) ) diff( uf::Animator::Rigging::properties(), animator->rigging );
 		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
 	}
 	return out;
@@ -136,8 +144,8 @@ const uf::property::Table& uf::graph::Exporter::ofGraph() {
 	}();
 	return table;
 }
-const uf::property::Table& pod::Graph::Importer::properties() {
-	using Self = pod::Graph::Importer;
+const uf::property::Table& uf::graph::Importer::properties() {
+	using Self = uf::graph::Importer;
 	using Filter = uf::renderer::TextureFilter;
 	static const auto table = uf::property::table<Self>( "importer", {
 		UF_PROPERTY( unwrap, "exporter.unwrap", "lightmap unwrap; meshes = per meshes.<id>.unwrap" ).named( { { "none", NONE }, { "all", ALL }, { "meshes", MESHES }, { "tagged", MESHES } } ),

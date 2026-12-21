@@ -37,10 +37,10 @@ namespace {
 	pod::Vector3f worldOf( uf::Object& agent ) { return uf::transform::flatten( agent.getComponent<pod::Transform<>>() ).position; }
 	float wrap( float angle ) { while ( angle > 3.14159265f ) angle -= 6.2831853f; while ( angle < -3.14159265f ) angle += 6.2831853f; return angle; }
 	void play( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const uf::stl::string& name, float speed ) {
-		if ( !self.hasComponent<pod::Graph>() ) return;
+		if ( !uf::graph::instanceOf( std::as_const( self ) ) ) return;
 		if ( metadata.playing == name ) return;
 		metadata.playing = name;
-		uf::graph::animate( self.getComponent<pod::Graph>(), name, speed );
+		uf::graph::animate( self, name, speed );
 	}
 	// the town's day: a clock that goes from where it was set
 	double& dayOffset() { static double offset = 0.0; return offset; }

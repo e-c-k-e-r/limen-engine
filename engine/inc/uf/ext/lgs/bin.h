@@ -15,7 +15,7 @@ namespace ext {
 		};
 
 		// `skeleton`, if given, is filled for a model that has one
-		bool UF_API loadBin( pod::Graph& graph, const uf::stl::string& filename, Skeleton* skeleton = NULL );
+		bool UF_API loadBin( uf::graph::ImportContext& graph, const uf::stl::string& filename, Skeleton* skeleton = NULL );
 	}
 }
 #endif

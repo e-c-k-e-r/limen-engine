@@ -92,13 +92,14 @@ bool uf::gi::stopsLight( const uf::graph::Resources& resources, int32_t material
 	return it == resources.materials.map.end() || uf::renderer::stopsLight( it->second );
 }
 
-size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs ) {
+size_t uf::gi::meshChanged( uf::Object& root, int32_t meshID, double budgetMs ) {
 	if ( !uf::renderer::caps().gi ) return 0;
 	if ( !uf::scene::settings.gi.enabled ) return 0;
-	if ( graph.released ) return 0;
-	auto& grid = uf::graph::ofGraph<uf::gi::SceneGrid>( graph );
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	const uint32_t token = uf::graph::tokenOf( graph );
+	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	if ( !instance || instance->hold.released ) return 0;
+	auto& grid = uf::graph::ofHolder<uf::gi::SceneGrid>( root );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	const uint32_t token = uf::graph::tokenOf( root );
 	const float voxelSize = uf::scene::settings.gi.voxel;
 	const uint32_t band = uf::scene::settings.gi.band;
 	if ( !grid.world ) grid.world = std::make_shared<StaticWorld>();
@@ -111,18 +112,18 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 	if ( reach > 0.0f && !world.centered ) return 0; // the eye is not known yet: see `follow`
 	const Clip clip = reach > 0.0f ? clipFor( world.center, reach ) : Clip{};
 
-	// masks are kept under the graph's name, or its seed when the world is made
+	// masks are kept under its model's name, or its seed when the world is made
+	const auto& graphModel = uf::graph::modelOf( root );
 	uf::gi::Cache cache;
-	uf::description::load( uf::graph::layersOf( graph ), uf::gi::Cache::properties(), &cache );
-	const uf::stl::string cacheName = !cache.name.empty() ? graph.name + "#" + cache.name : graph.name;
+	uf::description::load( uf::graph::layersOf( root ), uf::gi::Cache::properties(), &cache );
+	const uf::stl::string cacheName = !cache.name.empty() ? graphModel.uri + "#" + cache.name : graphModel.uri;
 	size_t rebuilt = 0;
-	const auto& graphModel = *graph.model;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
 		if ( !( 0 <= node.mesh && node.mesh < (int32_t) graphModel.meshes.size() ) ) continue;
 		if ( 0 <= meshID && node.mesh != meshID ) continue;
-		if ( uf::graph::despawned( graph, (int32_t) index ) || uf::graph::gone( graph, (int32_t) index ) ) continue;
-		if ( !uf::graph::isStaticWorld( graph, node ) ) continue;
+		if ( uf::graph::despawned( root, (int32_t) index ) || uf::graph::gone( root, (int32_t) index ) ) continue;
+		if ( !uf::graph::isStaticWorld( root, node ) ) continue;
 		if ( world.name.empty() || cacheName < world.name ) world.name = cacheName;
 
 		auto meshIt = resources.meshes.map.find( graphModel.meshes[node.mesh] );
@@ -131,7 +132,7 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 		auto& mesh = meshIt->second;
 		mesh.updateDescriptor();
 		const uf::stl::vector<pod::Primitive>* primitives = primitivesIt == resources.primitives.map.end() ? NULL : &primitivesIt->second;
-		const pod::Matrix4f model = uf::graph::placeOf( graph, (int32_t) index );
+		const pod::Matrix4f model = uf::graph::placeOf( graphModel, (int32_t) index );
 
 		// the draws that are loaded, by the slice they are of
 		uf::stl::unordered_map<uint32_t, uf::stl::vector<uint32_t>> draws;
@@ -184,11 +185,12 @@ size_t uf::gi::meshChanged( pod::Graph& graph, int32_t meshID, double budgetMs )
 	return rebuilt;
 }
 
-size_t uf::gi::follow( pod::Graph& graph, const pod::Vector3f& eye, double budgetMs ) {
+size_t uf::gi::follow( uf::Object& root, const pod::Vector3f& eye, double budgetMs ) {
 	if ( !uf::renderer::caps().gi ) return 0;
 	const float reach = reachOf();
-	if ( reach <= 0.0f || !uf::scene::settings.gi.enabled || graph.released ) return 0;
-	auto& grid = uf::graph::ofGraph<uf::gi::SceneGrid>( graph );
+	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	if ( reach <= 0.0f || !uf::scene::settings.gi.enabled || !instance || instance->hold.released ) return 0;
+	auto& grid = uf::graph::ofHolder<uf::gi::SceneGrid>( root );
 	{
 		if ( !grid.world ) grid.world = std::make_shared<StaticWorld>();
 		auto& world = *grid.world;
@@ -199,7 +201,7 @@ size_t uf::gi::follow( pod::Graph& graph, const pod::Vector3f& eye, double budge
 		world.center = cell; world.centered = true;
 	}
 	const auto started = std::chrono::steady_clock::now();
-	const size_t rebuilt = uf::gi::meshChanged( graph, -1, budgetMs );
+	const size_t rebuilt = uf::gi::meshChanged( root, -1, budgetMs );
 	const double ms = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - started ).count();
 	if ( ms > 30.0 ) UF_MSG_INFO( "GI static: the grid was made again for the eye in {:.0f} ms ({} slices): the frame waited for it (a larger slice than the budget)", ms, rebuilt );
 	return rebuilt;
@@ -212,19 +214,19 @@ void uf::gi::followEye( uf::Scene& scene ) {
 	if ( !controller.hasComponent<pod::Transform<>>() ) return;
 	const pod::Vector3f eye = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position;
 	for ( auto entity : scene.getGraph() ) {
-		if ( !entity->hasComponent<pod::Graph>() ) continue;
-		auto& graph = entity->getComponent<pod::Graph>();
-		const auto& model = *graph.model;
-		if ( model.nodes.empty() || graph.released ) continue;
-		auto& seen = known[uf::graph::tokenOf( graph )];
+		const auto* instance = uf::graph::instanceOf( std::as_const( *entity ) );
+		if ( !instance ) continue;
+		const auto& model = *instance->model;
+		if ( model.nodes.empty() || instance->hold.released ) continue;
+		auto& seen = known[uf::graph::tokenOf( *entity )];
 		if ( seen.first != model.nodes.size() ) {
 			seen.first = model.nodes.size(); seen.second = false;
-			for ( const auto& node : model.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( graph, node ) ) { seen.second = true; break; }
+			for ( const auto& node : model.nodes ) if ( 0 <= node.mesh && uf::graph::isStaticWorld( *entity, node ) ) { seen.second = true; break; }
 		}
 		if ( !seen.second ) continue;
 		pod::Vector3f at = eye;
 		if ( entity->hasComponent<pod::Transform<>>() ) at = at - uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
-		uf::gi::follow( graph, at );
+		uf::gi::follow( *entity, at );
 	}
 }
 

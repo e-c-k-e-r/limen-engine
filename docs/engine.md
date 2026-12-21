@@ -309,14 +309,14 @@ This implements `uf::Entity` and `uf::EntityBehavior`, the core for an entity in
 
 This system implements everything for rendering objects in a scene via indirection.
 
-A `pod::Graph` contains all the information needed to render a scene, from its textures and material information, to meshes, instance information, animations, to draw calls and how additional entities are to be loaded.
+A model file is read into a `uf::graph::Model` (its nodes, what its import said of it, the names it put in the scene's registry). An instance of it is components on its root, the entity whose description loads it (`uf::graph::Instance`: an entity per node, the model, its hold on the registry; its draw and light defaults, importer, exporter, streaming, Animator), with an entity per node under it. The loader builds an instance on a root of its own, out of the scene, and the entity takes it in one step as it enters it (`uf::graph::enter`).
 
 *Anything* non-GUI that interfaces with the engine's world is expected to be registered through here. Having said that, the object system should handle the gorey details of passing an entity through here.
 
 Additional functions:
-* `uf::graph::convert` handles "importing" a naive entity scene graph into the `uf::graph` graph system.
-* `uf::graph::load` handles loading, from disk, a pre-processed scene graph into the engine.
-* `uf::graph::save` handles saving, to disk, a scene graph to disk.
+* `uf::graph::convert` handles "importing" a naive entity scene graph into the `uf::graph` graph system (an instance rooted on the entity).
+* `uf::graph::load` reads a model file into an import (`uf::graph::ImportContext`); `uf::graph::process` makes an instance of it on a root.
+* `uf::graph::save` handles saving an import to disk, as an exporter says.
 
 ### `engine/engine/instantiator/`
 

@@ -11,7 +11,6 @@
 #include <memory>
 
 namespace uf { class Entity; }
-namespace pod { struct Graph; }
 
 // what an entity is said to be: its name, its class, the prefabs it is an instance of (not flattened), its behaviors, the values of its properties
 // (typed: each its property's bytes, by its table's codec), its transform, its assets and children, and deltas on what it is an instance of (an asset's
@@ -245,7 +244,7 @@ namespace uf {
 		// file says: the URI it says; through what placed it when that is one of a file's entities or another graph's node: scene.json#7/1234,
 		// world.bsp#1234/n3). Each part's ID is its own file's: the same whichever form it is read from (its source, its export, a pack)
 		uf::stl::string UF_API idOf( uf::Entity& );
-		uf::stl::string UF_API idOf( const pod::Graph&, int32_t index ); // (a node's, whether its entity is here or not)
+		uf::stl::string UF_API idOf( uf::Object& root, int32_t index ); // (an instance's node's, whether its entity is here or not)
 		// what an ID's key is in (a file, or an instance's ID: scene.json#7) and its key; and the two again as one
 		std::pair<uf::stl::string, uf::stl::string> UF_API split( const uf::stl::string& id );
 		uf::stl::string UF_API join( const uf::stl::string& scope, const uf::stl::string& key );

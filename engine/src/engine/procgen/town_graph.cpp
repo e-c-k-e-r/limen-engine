@@ -167,8 +167,8 @@ namespace {
 	}
 }
 
-void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, float relief ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+void uf::procgen::makeTown( uf::graph::ImportContext& graph, const Town& town, float cell, float relief ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	const size_t first = model.materials.size();
 	for ( const auto& paint : PAINT ) {
@@ -367,7 +367,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 	world.seeds = { V{ x0 + ( town.width / 2 + 0.5f ) * cell + 3.0f, base( town.width / 2, town.depth / 2 ) + 0.04f, z0 + ( town.depth / 2 + 0.5f ) * cell + 3.0f } };
 	uf::graph::builderOf( graph ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
 	graph.exporter.enabled = false;
-	graph.importer.unwrap = pod::Graph::Importer::NONE;
+	graph.importer.unwrap = uf::graph::Importer::NONE;
 	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false );
 	// the sky cube map, made for noon and remade as the day goes (see ext::DaySkyBehavior)
 	{
@@ -387,7 +387,7 @@ void uf::procgen::makeTown( pod::Graph& graph, const Town& town, float cell, flo
 	uf::graph::builderOf( graph ).set( "graph.lights.lightmap", uf::property::Toggle::OFF );
 }
 
-void uf::procgen::loadTown( pod::Graph& graph, const uf::stl::string& filename ) {
+void uf::procgen::loadTown( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
 	uf::Serializer file;
 	file.readFromFile( filename );

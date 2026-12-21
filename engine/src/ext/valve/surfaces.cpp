@@ -128,10 +128,10 @@ namespace {
 	static uf::StaticInitialization scriptSounds( []{ uf::sound::resolver( "script", &::script ); } );
 }
 
-void impl::describeSurfaces( pod::Graph& graph ) {
+void impl::describeSurfaces( uf::graph::ImportContext& graph ) {
 	static const char* EVENTS[] = { "stepleft", "stepright", "impactsoft", "impacthard", "scrapesmooth", "scraperough", "bulletimpact", "rolling", "break", "strain" };
 	uf::sound::SurfaceSounds sounds;
-	const auto& said = uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial;
+	const auto& said = uf::graph::ofHolder<uf::sound::Surfaces>( graph ).byMaterial;
 	uf::stl::vector<uf::stl::string> surfaces; // (the ones its materials are: a surface's base is in its own, and "default" is what the engine says unless one of them is it)
 	for ( const auto& material : graph.model->materials ) {
 		const auto found = said.find( material );

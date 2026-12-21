@@ -105,8 +105,7 @@ void uf::lightmap::composite( const pod::LightmapTile& tile, const pod::LightLay
 	}
 }
 
-void uf::graph::setLightLevel( pod::Graph& graph, int32_t id, float level ) {
-	auto& holder = uf::graph::holderOf( graph );
+void uf::graph::setLightLevel( uf::Component& holder, int32_t id, float level ) {
 	auto& layers = holder.getComponent<pod::LightLayers>();
 	std::lock_guard<std::mutex> lock(*holder.getComponent<uf::graph::Resources>().mutex);
 	::setLevel( layers, id, level );

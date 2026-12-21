@@ -40,20 +40,25 @@ namespace {
 uf::Component& uf::graph::currentHolder() {
 	return uf::scene::getCurrentScene();
 }
-uf::Component& uf::graph::holderOf( pod::Graph& graph ) {
-	if ( graph.importing && graph.importing->store ) return *graph.importing->store;
+uf::Component& uf::graph::holderOf( const uf::graph::ImportContext& import ) {
+	if ( import.store ) return *import.store;
+	return uf::graph::currentHolder();
+}
+uf::Component& uf::graph::holderOf( const uf::Object& root ) {
+	const auto* instance = uf::graph::instanceOf( root );
+	if ( instance && instance->hold.home && !instance->hold.alive.expired() ) return *instance->hold.home;
 	return uf::graph::currentHolder();
 }
 
-pod::AABB uf::graph::bounds( pod::Graph& graph, const pod::Matrix4f& into ) {
+pod::AABB uf::graph::bounds( uf::Object& root, const pod::Matrix4f& into ) {
 	constexpr float big = std::numeric_limits<float>::max();
 	pod::AABB out{ .min = { big, big, big }, .max = { -big, -big, -big } };
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	std::lock_guard<std::mutex> lock( *resources.mutex );
-	const auto& model = *graph.model;
+	const auto& model = uf::graph::modelOf( root );
 	for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 		const auto& node = model.nodes[index];
-		auto* entity = uf::graph::entityOf( graph, (int32_t) index );
+		auto* entity = uf::graph::entityOf( root, (int32_t) index );
 		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity ) continue;
 		auto found = resources.primitives.map.find( model.primitives[node.mesh] );
 		if ( found == resources.primitives.map.end() ) continue;
@@ -142,7 +147,7 @@ size_t uf::graph::reupload( uf::graph::Resources& resources ) {
 	return made;
 }
 namespace {
-	// what holds graphs' components: every scene (one made: uf::graph::initialize), and the stores graphs' imports keep of their own (an icon's), each once
+	// what holds graphs' components: every scene (one made: uf::graph::initialize), and the stores instances' imports kept of their own, each once
 	void eachHolder( const std::function<void( uf::Component& )>& fn ) {
 		uf::stl::vector<uf::Component*> seen;
 		const auto visit = [&]( uf::Component* holder ) {
@@ -154,9 +159,7 @@ namespace {
 			if ( !scene ) continue;
 			if ( scene->hasComponent<uf::graph::Drawn>() ) visit( scene );
 			scene->process( [&]( uf::Entity* entity ) {
-				if ( !entity->hasComponent<pod::Graph>() ) return;
-				const auto& importing = entity->getComponent<pod::Graph>().importing;
-				if ( importing ) visit( importing->store.get() );
+				if ( const auto* instance = uf::graph::instanceOf( std::as_const( *entity ) ) ) visit( instance->hold.own.get() );
 			} );
 		}
 	}
@@ -182,7 +185,7 @@ void uf::graph::lost() {
 void uf::graph::gained() {
 	// (a swap: images read as the Dreamcast's layouts for the last renderer read as themselves for this one, before they are uploaded again)
 	for ( auto* scene : uf::scene::scenes ) if ( scene ) scene->process( [&]( uf::Entity* entity ) {
-		if ( entity->hasComponent<pod::Graph>() ) uf::graph::readImagesAgain( entity->getComponent<pod::Graph>() );
+		if ( entity->hasComponent<uf::graph::Instance>() ) uf::graph::readImagesAgain( *entity );
 	} );
 	::eachHolder( []( uf::Component& holder ) {
 		auto& drawn = holder.getComponent<uf::graph::Drawn>();
@@ -204,11 +207,10 @@ void uf::graph::gained() {
 	::eachHolder( [&]( uf::Component& holder ) { if ( !holder.getComponent<uf::gi::SceneGrid>().world ) withoutGI.emplace_back( &holder ); } );
 #endif
 	for ( auto* scene : uf::scene::scenes ) if ( scene ) scene->process( [&]( uf::Entity* entity ) {
-		if ( !entity->hasComponent<pod::Graph>() ) return;
-		auto& graph = entity->getComponent<pod::Graph>();
-		uf::graph::readMeshesAgain( graph );
+		if ( !entity->hasComponent<uf::graph::Instance>() ) return;
+		uf::graph::readMeshesAgain( *entity );
 	#if !UF_ENV_DREAMCAST
-		if ( uf::renderer::caps().gi && std::find( withoutGI.begin(), withoutGI.end(), &uf::graph::holderOf( graph ) ) != withoutGI.end() ) uf::gi::meshChanged( graph );
+		if ( uf::renderer::caps().gi && std::find( withoutGI.begin(), withoutGI.end(), &uf::graph::holderOf( *entity ) ) != withoutGI.end() ) uf::gi::meshChanged( *entity );
 	#endif
 	} );
 	// drawn again, as they were (streamed out: drawn when streamed in)
@@ -256,25 +258,25 @@ void uf::graph::destroy( uf::Component& holder ) {
 	uf::renderer::states::rebuild = true;
 }
 
-uf::stl::string uf::graph::getMaterialName( pod::Graph& graph, size_t materialID ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+uf::stl::string uf::graph::getMaterialName( size_t materialID ) {
+	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
 	if ( !(0 <= materialID && materialID < resources.materials.keys.size() ) ) return "";
 	return resources.materials.keys[materialID];
 }
-uf::stl::string uf::graph::colliderOf( const pod::Graph& graph, const uf::stl::string& meshName ) {
+uf::stl::string uf::graph::colliderOf( const uf::graph::Model& model, const uf::stl::string& meshName ) {
 	const auto name = uf::graph::colliderNameOf( meshName );
-	const auto& colliders = graph.model->colliders;
+	const auto& colliders = model.colliders;
 	return std::find( colliders.begin(), colliders.end(), name ) != colliders.end() ? name : uf::stl::string();
 }
-uf::stl::string uf::graph::surfaceOf( pod::Graph& graph, int32_t materialID ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+uf::stl::string uf::graph::surfaceOf( int32_t materialID ) {
+	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
 	if ( materialID < 0 || (size_t) materialID >= resources.materials.keys.size() ) return "default";
-	const auto& surfaces = uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial;
+	const auto& surfaces = uf::graph::ofCurrentScene<uf::sound::Surfaces>().byMaterial;
 	auto found = surfaces.find( resources.materials.keys[materialID] );
 	return found == surfaces.end() ? uf::stl::string( "default" ) : found->second;
 }
-uf::graph::Sound uf::graph::soundOf( pod::Graph& graph, int32_t materialID, const uf::stl::string& event ) {
-	auto& sounds = uf::graph::ofGraph<uf::sound::Surfaces>( graph ).sounds;
+uf::graph::Sound uf::graph::soundOf( int32_t materialID, const uf::stl::string& event ) {
+	auto& sounds = uf::graph::ofCurrentScene<uf::sound::Surfaces>().sounds;
 	// (what the engine's own surfaces sound like, for what no graph says: read once, as a graph's are)
 	static std::mutex mutex;
 	static uf::sound::SurfaceSounds own;
@@ -286,7 +288,7 @@ uf::graph::Sound uf::graph::soundOf( pod::Graph& graph, int32_t materialID, cons
 		uf::Serializer file;
 		if ( uf::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) uf::property::codecOf<uf::sound::SurfaceSounds>().read( &own, file );
 	}
-	const auto surface = uf::graph::surfaceOf( graph, materialID );
+	const auto surface = uf::graph::surfaceOf( materialID );
 	const uf::sound::SurfaceSound* sound = NULL;
 	for ( const auto* from : { &sounds, &own } ) {
 		for ( const auto& name : { surface, uf::stl::string( "default" ) } ) {
@@ -311,9 +313,9 @@ uf::graph::Sound uf::graph::soundOf( pod::Graph& graph, int32_t materialID, cons
 	chosen.pitch = between( sound->pitch );
 	return chosen;
 }
-pod::Material uf::graph::getMaterial( pod::Graph& graph, size_t materialID ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	auto key = uf::graph::getMaterialName( graph, materialID );
+pod::Material uf::graph::getMaterial( size_t materialID ) {
+	auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
+	auto key = uf::graph::getMaterialName( materialID );
 	// looked for, not made: `map[key]` of a missing id inserts an entry with no key
 	auto found = resources.materials.map.find( key );
 	return found == resources.materials.map.end() ? pod::Material{} : found->second;

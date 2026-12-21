@@ -36,37 +36,20 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 	});
 	this->addHook( "animation:Set.%UID%", [&](pod::payloads::QueueAnimationPayload& payload){
 
-		if ( !this->hasComponent<pod::Graph>() ) return;
-		auto& graph = this->getComponent<pod::Graph>();
+		if ( !uf::graph::instanceOf( self ) ) return;
 
-		if ( auto* animator = uf::animator::of( graph ) ) animator->loop = payload.loop;
-		uf::graph::animate( graph, payload.name, payload.speed );
+		if ( auto* animator = uf::animator::of( self ) ) animator->loop = payload.loop;
+		uf::graph::animate( self, payload.name, payload.speed );
 	});
 
 	this->addHook( "asset:Load.%UID%", [&](pod::payloads::assetLoad& payload){
 		if ( !uf::asset::isExpected( payload, uf::asset::Type::GRAPH ) ) return;
-		if ( !uf::asset::has( payload ) ) uf::asset::load( payload );
-		auto& graph = payload.asComponent ? this->getComponent<pod::Graph>() : uf::asset::get<pod::Graph>( payload );
-
-		if ( !payload.asComponent ) {
-			auto userdata = uf::asset::release( payload.filename );
-			this->moveComponent<pod::Graph>( userdata );
-		}
-
-		// bind graph's root entity to self if different
-		if ( graph.rootEntity && graph.rootEntity != this ) {
-			//UF_MSG_DEBUG("binding root transform to self");
-			auto& transform = this->getComponent<pod::Transform<>>();
-			auto& root = *graph.rootEntity;
-			root.getComponent<pod::Transform<>>().reference = &transform;
-			this->addChild(root.as<uf::Entity>());
-		}
-
-		uf::graph::initialize( graph );
+		// what its loader staged for it put on it in one step, and started (none staged: not one of its loads)
+		if ( !uf::graph::enter( self ) ) return;
 
 		// a box of no size given: its model's, now that it is in (and the model's own mass, asked for and said)
 		if ( uf::ObjectBehavior::fitsItsModel( self ) ) {
-			const auto bounds = uf::graph::bounds( graph, uf::matrix::inverse( uf::transform::model( this->getComponent<pod::Transform<>>(), true ) ) ); // (in its own space)
+			const auto bounds = uf::graph::bounds( self, uf::matrix::inverse( uf::transform::model( this->getComponent<pod::Transform<>>(), true ) ) ); // (in its own space)
 			auto& physics = this->getComponent<uf::ObjectBehavior::Metadata>().physics;
 			if ( bounds.min.x <= bounds.max.x ) {
 				physics.center = ( bounds.min + bounds.max ) * 0.5f;
@@ -74,7 +57,7 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 				physics.min = bounds.min;
 				physics.max = bounds.max;
 			}
-			if ( const auto& imported = graph.model->imported; physics.modelMass && imported ) {
+			if ( const auto& imported = uf::graph::modelOf( self ).imported; physics.modelMass && imported ) {
 				// (its import's: a Source model's header mass)
 				const auto said = uf::description::jsonOf( { imported.get() }, "physics.mass" );
 				if ( said.is_number() && said.as<float>( 0.0f ) > 0.0f ) physics.mass = said.as<float>( 0.0f );
@@ -83,9 +66,9 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 		}
 
 		// what its Animator plays on load
-		if ( const auto* animator = uf::animator::of( graph ); animator && uf::graph::skinned( graph ) && !animator->rigging.animations.animation.empty() ) {
+		if ( const auto* animator = uf::animator::of( self ); animator && uf::graph::skinned( self ) && !animator->rigging.animations.animation.empty() ) {
 			const auto said = animator->rigging.animations;
-			uf::graph::animate( graph, said.animation, said.speed );
+			uf::graph::animate( self, said.animation, said.speed );
 		}
 	});
 }
@@ -93,17 +76,15 @@ void uf::GraphBehavior::destroy( uf::Object& self ) {}
 void uf::GraphBehavior::tick( uf::Object& self ) {
 	const auto token = this->wakeToken();
 	this->stayAwake( uf::scene::SLEEP_GRAPH );
-	if ( !this->hasComponent<pod::Graph>() ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
-	auto& graph = this->getComponent<pod::Graph>();
-	if ( !graph.rootEntity || !graph.rootEntity->isValid() ) return; // not ready: looks again next frame
-	if ( !uf::graph::drawDefaultsOf( graph ).drawArmature ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
+	if ( !uf::graph::instanceOf( self ) ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
+	if ( !uf::graph::drawDefaultsOf( self ).drawArmature ) return this->sleepAt( uf::scene::SLEEP_GRAPH, token );
 	auto& transform = this->getComponent<pod::Transform<>>();
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	const auto& model = *graph.model;
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( self );
+	const auto& model = uf::graph::modelOf( self );
 	for ( const auto& node : model.nodes ) {
 		if ( node.skin < 0 || node.mesh < 0 ) continue;
-		auto bones = uf::graph::collectBones( graph, node );
-		auto bounds = uf::graph::obbFromSkin( graph, node );
+		auto bones = uf::graph::collectBones( self, node );
+		auto bounds = uf::graph::obbFromSkin( self, node );
 		auto& skinName = model.skins[node.skin];
 		auto& skin = resources.skins[skinName];
 		for ( auto bone : bones ) {
@@ -180,28 +161,25 @@ namespace {
 	// a draw default changed: redraw, replay its Animator's animation (the playing one keeps going, at its speed), wake its tick
 	void drawChanged( uf::Entity& self, const uf::property::Property& property ) {
 		using Changes = uf::graph::DrawDefaults::Changes;
-		if ( !self.hasComponent<pod::Graph>() ) return;
-		auto& graph = self.getComponent<pod::Graph>();
+		if ( !uf::graph::instanceOf( self ) ) return;
 		const auto changes = property.changes;
-		if ( changes & Changes::REDRAW ) uf::graph::redraw( graph );
-		if ( auto* animator = uf::animator::of( graph ); animator && ( changes & Changes::SKIN ) && uf::graph::skinned( graph ) && !animator->rigging.animations.animation.empty() ) {
+		if ( changes & Changes::REDRAW ) uf::graph::redraw( self );
+		if ( auto* animator = uf::animator::of( self ); animator && ( changes & Changes::SKIN ) && uf::graph::skinned( self ) && !animator->rigging.animations.animation.empty() ) {
 			const auto said = animator->rigging.animations;
-			uf::graph::animate( graph, said.animation, said.speed );
+			uf::graph::animate( self, said.animation, said.speed );
 			animator->speed = said.speed;
 		}
 		if ( changes & Changes::WAKE ) self.wake();
 	}
-	// an instance's table on its graph's root entity, through the graph's entity
+	// a table of an instance, on its root
 	template<typename T> void* rootsOf( uf::Entity& entity ) {
-		if ( !entity.hasComponent<pod::Graph>() ) return nullptr;
-		auto* root = entity.getComponent<pod::Graph>().rootEntity;
-		return root && root->hasComponent<T>() ? (void*) &root->getComponent<T>() : nullptr;
+		return entity.hasComponent<uf::graph::Instance>() && entity.hasComponent<T>() ? (void*) &entity.getComponent<T>() : nullptr;
 	}
 	// (a graph's description, made of its model too: not what a record of its entity keeps)
 	uf::property::Binding unrecorded( uf::property::Binding binding ) { binding.recorded = false; return binding; }
 	static uf::StaticInitialization graphProperties( []{
-		uf::property::bind( ::unrecorded( { &uf::graph::importerTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().importer : nullptr; }, nullptr, ::upgradeImporter } ) );
-		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Graph>() ? (void*) &entity.getComponent<pod::Graph>().exporter : nullptr; }, nullptr, ::upgradeExporter } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::importerTable(), &::rootsOf<uf::graph::Importer>, nullptr, ::upgradeImporter } ) );
+		uf::property::bind( ::unrecorded( { &uf::graph::exporterTable(), &::rootsOf<uf::graph::Exporter>, nullptr, ::upgradeExporter } ) );
 		uf::property::bind( ::unrecorded( { &uf::graph::DrawDefaults::properties(), &::rootsOf<uf::graph::DrawDefaults>, ::drawChanged } ) );
 		uf::property::bind( ::unrecorded( { &uf::graph::LightDefaults::properties(), &::rootsOf<uf::graph::LightDefaults> } ) );
 		// (path only: read off its layers as the player is put in the scene)

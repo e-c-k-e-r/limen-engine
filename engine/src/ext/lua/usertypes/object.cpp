@@ -41,6 +41,23 @@ namespace binds {
 	// a joint's entity that holds its bone where it was put (a script moved it): let go, the bone the animation's again (false: it held none)
 	bool letGo( uf::Object& self ) { return uf::graph::letGo( self ); }
 	bool holding( uf::Object& self ) { return uf::graph::holding( self ); }
+	// of the instance it is the root of: put a graph `ik` chain (a source "rfoot", "lhand") at a world place by `weight` from the animation pose
+	bool ikTarget( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float weight ) {
+		return uf::graph::ikTarget( self, chain, target, weight );
+	}
+	bool ikRotation( uf::Object& self, const uf::stl::string& chain, const pod::Quaternion<>& rotation, float weight ) {
+		return uf::graph::ikRotation( self, chain, rotation, weight );
+	}
+	bool ikRelease( uf::Object& self, const uf::stl::string& chain ) {
+		return uf::graph::ikRelease( self, chain );
+	}
+	// the end of a chain of a ragdoll held at a place by the physics (what drags the ragdoll by a hand)
+	bool ragdollPin( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float frequency, float damping ) {
+		return uf::graph::ragdollPin( self, chain, target, frequency, damping );
+	}
+	bool ragdollRelease( uf::Object& self, const uf::stl::string& chain ) {
+		return uf::graph::ragdollRelease( self, chain );
+	}
 	bool bind(uf::Object& self, const uf::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
 		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::Metadata)}) ) uf::instantiator::bind( "LuaBehavior", self );
 		pod::Behavior* behaviorPointer = NULL;
@@ -176,10 +193,10 @@ namespace binds {
 	}
 	// what its graph node draws left out of the draws, or put back (uf::graph::setHidden); false: it is no graph's node, or that has no instance yet
 	bool setHidden( uf::Object& self, bool hidden ) {
-		pod::Graph* graph = NULL;
-		auto* node = uf::graph::nodeOf( self, &graph );
-		if ( !node || !graph || !uf::graph::objectOf( &self ) ) return false;
-		uf::graph::setHidden( *graph, *node, hidden );
+		uf::Object* root = NULL;
+		auto* node = uf::graph::nodeOf( self, &root );
+		if ( !node || !root || !uf::graph::objectOf( &self ) ) return false;
+		uf::graph::setHidden( *root, *node, hidden );
 		return true;
 	}
 	void queueHook( uf::Object& self, const uf::stl::string& name, sol::table table, sol::optional<float> delay ) {
@@ -303,6 +320,11 @@ namespace {
 				.method<&binds::wake>( "wake" )
 				.method<&binds::letGo>( "letGo" )
 				.method<&binds::holding>( "holding" )
+				.method<&binds::ikTarget>( "ikTarget" )
+				.method<&binds::ikRotation>( "ikRotation" )
+				.method<&binds::ikRelease>( "ikRelease" )
+				.method<&binds::ragdollPin>( "ragdollPin" )
+				.method<&binds::ragdollRelease>( "ragdollRelease" )
 				.method<&binds::findByUid>( "findByUid" )
 				.method<&binds::findByName>( "findByName" )
 				.method<&binds::globalFindByUid>( "globalFindByUid" )

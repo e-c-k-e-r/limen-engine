@@ -130,8 +130,8 @@ namespace impl {
 
 namespace impl {
 	// the meshes of a model, one for each material, become the graph's mesh of that name
-	bool compileMeshlets( pod::Graph& graph, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	bool compileMeshlets( uf::graph::ImportContext& graph, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 
 		auto& model = uf::graph::ownModel( graph );
 		uf::stl::string meshName = filename;
@@ -237,7 +237,7 @@ namespace impl {
 		return true;
 	}
 
-	bool loadMm( pod::Graph& graph, const uf::stl::string& filename, const uf::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
+	bool loadMm( uf::graph::ImportContext& graph, const uf::stl::string& filename, const uf::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
 		impl::MmHeader header;
 		if ( buffer.size() < sizeof(header) ) { UF_MSG_ERROR("Failed to parse LGMM header: {}", filename); return false; }
 		memcpy( &header, buffer.data(), sizeof(header) );
@@ -321,7 +321,7 @@ namespace impl {
 			}
 		}
 
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 		const size_t smatrSize = ( header.smatseg_off - header.smatr_off ) / header.smatrs;
 		uf::stl::vector<int32_t> textureToMaterialId( header.smatrs, -1 );
@@ -384,7 +384,7 @@ namespace impl {
 	}
 }
 
-bool ext::lgs::loadBin( pod::Graph& graph, const uf::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
+bool ext::lgs::loadBin( uf::graph::ImportContext& graph, const uf::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
 	uf::stl::vector<uint8_t> buffer;
 	if ( !uf::io::exists( filename ) ) {
 		UF_MSG_ERROR("BIN does not exist: {}", filename);
@@ -426,7 +426,7 @@ bool ext::lgs::loadBin( pod::Graph& graph, const uf::stl::string& filename, ext:
 		return false;
 	}
 
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	uf::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
 	uf::stl::vector<int32_t> textureToMaterialId( header.num_mats, -1 );

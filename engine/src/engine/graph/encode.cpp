@@ -125,7 +125,7 @@ namespace {
 		}
 		return said;
 	}
-	Manifest::Node encode( const pod::Node& node, const pod::Graph& graph ) {
+	Manifest::Node encode( const pod::Node& node, const uf::graph::ImportContext& graph ) {
 		Manifest::Node said;
 		const auto& nodes = graph.model->nodes;
 		const bool among = &node >= nodes.data() && &node < nodes.data() + nodes.size(); // (else its root)
@@ -138,13 +138,12 @@ namespace {
 		return said;
 	}
 }
-uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string& filename ) {
+uf::stl::string uf::graph::save( const uf::graph::ImportContext& graph, const uf::graph::Exporter& exporter, const uf::stl::string& filename ) {
 	uf::stl::string directory = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) ) + "/";
 	uf::stl::string target = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) + ".graph" );
 
 	const auto& model = *graph.model;
-	// how it is written: its exporter's (its description's `exporter`, read as its import started)
-	const auto& exporter = graph.exporter;
+	// how it is written: as `exporter` says (an import's: its description's `exporter`, read as its import started)
 	// pack: what would be written into that folder goes into <name>.pack beside it instead (its graph as msgpack, compressed by the pack)
 	// into: a folder of a pack being made (uf::pack::collect), written into as packed
 	const uf::stl::string into = exporter.into;
@@ -202,7 +201,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	auto stripsOf = [&]( const uf::stl::string& name, const uf::Mesh& mesh, uf::Mesh& strips ) -> bool {
 	#if UF_USE_MESHOPT
 		if ( !stripsWanted || mesh.topology != uf::mesh::Topology::TRIANGLES ) return false;
-		const auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives.map;
+		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( graph ).primitives.map;
 		if ( auto found = primitives.find( name ); found != primitives.end() ) {
 			for ( const auto& primitive : found->second ) for ( size_t level = 1; level < 4; ++level ) if ( primitive.lod.levels[level].indices > 0 ) return false;
 		}
@@ -234,7 +233,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 				const uf::stl::string at = exporter.everything ? directory + "/" + to : to;
 				uf::stl::vector<uint8_t> bytes;
 				if ( !uf::vfs::read( from, bytes ) ) {
-					UF_MSG_WARNING( "{}: {} is not there, its sound is not in the export", graph.name, from );
+					UF_MSG_WARNING( "{}: {} is not there, its sound is not in the export", model.uri, from );
 					it = copied.emplace( from, from ).first;
 				} else {
 					uf::io::write( at, bytes.data(), bytes.size() );
@@ -265,10 +264,10 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	auto tasks = uf::thread::schedule(false);
 #endif
 	// (looked up before the tasks that read them)
-	const auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	const auto& byMaterial = uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial;
-	const auto& probes = uf::graph::ofGraph<pod::AmbientProbes>( graph );
-	const auto& layers = uf::graph::ofGraph<pod::LightLayers>( graph );
+	const auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
+	const auto& byMaterial = uf::graph::ofHolder<uf::sound::Surfaces>( graph ).byMaterial;
+	const auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( graph );
+	const auto& layers = uf::graph::ofHolder<pod::LightLayers>( graph );
 
 	// what of the graph's images a material written apart has: kept there only, the graph's entry for it is where it is (`<path>/<slot>.png`,
 	// under the key the material's reader gives it, `<path>#<slot>`), so it is read once whichever reads it
@@ -455,7 +454,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 			// to-do: properly flag this
 			if ( true ) {
 				uf::Mesh minMesh = mesh.copy();
-				minMesh.minify( uf::graph::minifyOf( graph ) );
+				minMesh.minify( uf::graph::minifyOf( graph.importer ) );
 
 				said.min = encode( minMesh, minBuffer, minBinName );
 			}
@@ -676,7 +675,7 @@ uf::stl::string uf::graph::save( const pod::Graph& graph, const uf::stl::string&
 	return target;
 }
 
-uf::stl::string uf::graph::print( const pod::Graph& graph ) {
+uf::stl::string uf::graph::print( const uf::graph::ImportContext& graph ) {
 	uf::stl::stringstream ss;
 	const auto& model = *graph.model;
 #if 1
@@ -699,7 +698,7 @@ uf::stl::string uf::graph::print( const pod::Graph& graph ) {
 #endif
 	return ss.str();
 }
-uf::Serializer uf::graph::stats( const pod::Graph& graph ) {
+uf::Serializer uf::graph::stats( const uf::graph::ImportContext& graph ) {
 	ext::json::Value json;
 	return json;
 }

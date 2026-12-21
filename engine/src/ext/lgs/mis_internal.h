@@ -617,7 +617,7 @@ namespace impl {
 	bool parseRoom(uf::stl::reader& reader, DarkRoom& outRoom);
 	void parseRoomEAX( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void parseRooms( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void processRooms( pod::Graph& graph, impl::DarkContext& ctx );
+	void processRooms( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
 	void parseEnvSoundTree(
 		uf::stl::reader& reader,
 		const uf::stl::unordered_map<int32_t, uf::stl::string>& tagMap,
@@ -626,11 +626,11 @@ namespace impl {
 		impl::DarkContext& ctx
 	);
 	void parseSchSamp( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void parseObjVec( pod::Graph& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void parseTextures( pod::Graph& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	void parseObjVec( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	void parseTextures( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void parseSchemas( impl::DarkContext& ctx );
 	bool parseSong( const uf::stl::vector<uint8_t>& buffer, impl::Song& outSong );
-	void loadMaterials( pod::Graph& graph, impl::DarkContext& ctx );
+	void loadMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
 	typedef uf::stl::unordered_map<uf::stl::string, uf::stl::string> FileDatabase;
 	typedef uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> Palettes;
 	// a material's texture by its name (`family/texture`, `texture`, a model's `name@how`), where the game's files have it: false, not found
@@ -639,7 +639,7 @@ namespace impl {
 	uf::stl::unordered_map<uf::stl::string, uf::stl::string> parseStrings( const uf::stl::string& text );
 	// what a UseMsg says (`name`, `name: "text"`): the game's text for its name, else its own text ("": none)
 	uf::stl::string useMessage( const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& messages, const uf::stl::string& said );
-	// the game's archives a mission's parts are in (FAM, MESH, BITMAP, OBJ, MOTIONS; the sounds' stay mounted) and the names in them: mounted with the first mission, kept while a graph of one is (pod::Graph::source)
+	// the game's archives a mission's parts are in (FAM, MESH, BITMAP, OBJ, MOTIONS; the sounds' stay mounted) and the names in them: mounted with the first mission, kept while a model of one is (uf::graph::Model::source)
 	struct DarkGame {
 		uf::vfs::Mount fam, msh, bmp, obj, mot;
 		FileDatabase fileDatabase;
@@ -648,9 +648,9 @@ namespace impl {
 		std::mutex mutex; // (what reads a texture alone uses the palettes too)
 	};
 	std::shared_ptr<DarkGame> darkGame();
-	void processMaterials( pod::Graph& graph, impl::DarkContext& ctx );
-	void parseWorld( pod::Graph& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
-	void loadObjects( pod::Graph& graph, impl::DarkContext& ctx );
+	void processMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void parseWorld( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	void loadObjects( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	int32_t actorOfCreature( int32_t type ); // the database's actor for a creature type
 
@@ -663,12 +663,12 @@ namespace impl {
 		uf::stl::vector<std::pair<int32_t, uf::stl::vector<pod::Vector4f>>> rotations;
 	};
 	bool readClip( const uf::stl::string& motion, MotionClip& clip );
-	void playCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase );
+	void playCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase );
 	bool readPose( const uf::stl::string& motion, float fraction, uf::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
-	void buildCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose );
-	void processLinks( pod::Graph& graph, impl::DarkContext& ctx );
-	void processSongs( pod::Graph& graph, impl::DarkContext& ctx );
-	void processSchema( pod::Graph& graph, impl::DarkContext& ctx );
+	void buildCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose );
+	void processLinks( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void processSongs( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
+	void processSchema( uf::graph::ImportContext& graph, impl::DarkContext& ctx );
 	uf::stl::unordered_map<int32_t, uf::stl::string> parseNameMap( uf::stl::reader& reader );
 	void readInventory( impl::DarkContext& ctx, const impl::DarkDBHeader& header );
 	// each object's donors, from the MetaProp links (found by name) and their priorities read so far

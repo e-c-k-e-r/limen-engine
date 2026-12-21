@@ -5,11 +5,11 @@
 #include <uf/utils/tests/tests.h>
 
 namespace {
-	// a graph that reads into a store of its own (`storage.own`: kept)
+	// an import that reads into a store of its own (`storage.own`: kept)
 	struct GraphHolder {
-		pod::Graph graph;
+		uf::graph::ImportContext graph;
 		GraphHolder() { uf::graph::storeOf( graph ); }
-		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
+		uf::graph::Resources& resources() { return uf::graph::ofHolder<uf::graph::Resources>( graph ); }
 	};
 	const uf::stl::string FOLDER = "user://tmp/geom_test/";
 	// what its importer said of a node: its description's keys
@@ -95,9 +95,9 @@ TEST(Geom_ReadAsAGraph, {
 		const auto& model = *graph.model;
 		EXPECT_EQ( model.nodes.size(), (size_t) 2 );
 		if ( model.nodes.size() != 2 ) continue;
-		EXPECT_EQ( uf::graph::idOf( graph, 0 ), uf::stl::string( "1" ) );
-		EXPECT_EQ( uf::graph::idOf( graph, 1 ), uf::stl::string( "2" ) );
-		EXPECT_EQ( uf::graph::nodeOf( graph, "2" ), 1 );
+		EXPECT_EQ( uf::graph::idOf( model, 0 ), uf::stl::string( "1" ) );
+		EXPECT_EQ( uf::graph::idOf( model, 1 ), uf::stl::string( "2" ) );
+		EXPECT_EQ( uf::graph::nodeOf( model, "2" ), 1 );
 		EXPECT_EQ( uf::graph::nameOf( graph, 0 ), uf::stl::string( "room" ) );
 		EXPECT_EQ( uf::graph::nameOf( graph, 1 ), uf::stl::string( "geom2" ) );
 		EXPECT_EQ( ::keysOf( model.nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
@@ -115,6 +115,6 @@ TEST(Geom_ReadAsAGraph, {
 		EXPECT_EQ( model.meshes.size(), (size_t) 2 );
 		EXPECT_EQ( holder.resources().primitives[model.meshes[model.nodes[0].mesh]].size(), (size_t) 2 );
 		EXPECT_EQ( holder.resources().primitives[model.meshes[model.nodes[1].mesh]].size(), (size_t) 1 );
-		EXPECT_EQ( (int) graph.importer.unwrap, (int) pod::Graph::Importer::ALL );
+		EXPECT_EQ( (int) graph.importer.unwrap, (int) uf::graph::Importer::ALL );
 	}
 })

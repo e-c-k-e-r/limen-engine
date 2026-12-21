@@ -37,10 +37,10 @@ namespace {
 	bool gone( uf::Object& self, Metadata& m ) {
 		if ( m.run.shown == 0 ) return true;
 		bool hidden = true, unbodied = true;
-		pod::Graph* graph = NULL;
-		auto* node = uf::graph::nodeOf( self, &graph );
-		if ( node && graph && node->mesh >= 0 ) {
-			if ( uf::graph::objectOf( &self ) ) uf::graph::setHidden( *graph, *node, true );
+		uf::Object* root = NULL;
+		auto* node = uf::graph::nodeOf( self, &root );
+		if ( node && root && node->mesh >= 0 ) {
+			if ( uf::graph::objectOf( &self ) ) uf::graph::setHidden( *root, *node, true );
 			else hidden = false; // (its instance is to come)
 		}
 		if ( auto* body = ::bodyOf( self ) ) {

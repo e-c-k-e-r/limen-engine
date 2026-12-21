@@ -31,9 +31,9 @@ namespace {
 	} settings;
 	static uf::StaticInitialization settingsBlock( []{ uf::settings::add( "engine.audio.collisions", ::settings ); } );
 
-	// a body's: the graph and material it sounds as (found once: -1 none), when it last sounded an impact, the scrape it plays
+	// a body's: the instance (its root) and material it sounds as (found once: -1 none), when it last sounded an impact, the scrape it plays
 	struct Held {
-		pod::Graph* graph = NULL;
+		uf::Object* root = NULL;
 		int32_t material = -1;
 		double impacted = -1.0;
 		bool scraping = false, slid = false;
@@ -47,37 +47,36 @@ namespace {
 	uf::Object* parentOf( uf::Object& object ) { return object.hasParent() ? &object.getParent().as<uf::Object>() : NULL; }
 
 	// the first draw's material of a graph's mesh, -1 for none
-	int32_t materialOfMesh( pod::Graph& graph, int32_t mesh ) {
-		const auto& primitives = graph.model->primitives;
+	int32_t materialOfMesh( uf::Object& root, int32_t mesh ) {
+		const auto& primitives = uf::graph::modelOf( root ).primitives;
 		if ( mesh < 0 || (size_t) mesh >= primitives.size() ) return -1;
-		const auto& held = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives.map;
+		const auto& held = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives.map;
 		auto found = held.find( primitives[mesh] );
 		if ( found == held.end() || found->second.empty() ) return -1;
 		return (int32_t) found->second.front().instance.materialID;
 	}
-	// what a body is of when it is not a mesh: the node of a graph it is (its mesh's material; a node without one, a ragdoll's limb, its graph's first), or a
-	// graph's own entity (its model's); none when it is neither (a player under a map's node)
+	// what a body is of when it is not a mesh: the node of an instance it is (its mesh's material; a node without one, a ragdoll's limb, its model's
+	// first), or an instance's root (its model's); none when it is neither (a player under a map's node)
 	Held heldOf( const pod::PhysicsBody& body ) {
 		Held held;
 		if ( !body.object ) return held;
 		for ( uf::Object* at = body.object; at; at = ::parentOf( *at ) ) {
-			if ( !at->hasComponent<pod::Graph>() ) continue;
-			auto& graph = at->getComponent<pod::Graph>();
-			const int32_t index = uf::graph::nodeIn( graph, *body.object );
-			const auto& model = *graph.model;
+			if ( !at->hasComponent<uf::graph::Instance>() ) continue;
+			const int32_t index = uf::graph::nodeIn( *at, *body.object );
+			const auto& model = uf::graph::modelOf( *at );
 			const pod::Node* node = index >= 0 ? &model.nodes[index] : NULL;
 			if ( !node && at != body.object ) return held;
-			held.graph = &graph;
-			held.material = node ? ::materialOfMesh( graph, node->mesh ) : -1;
-			for ( size_t m = 0; held.material < 0 && m < model.primitives.size(); ++m ) held.material = ::materialOfMesh( graph, (int32_t) m );
+			held.root = at;
+			held.material = node ? ::materialOfMesh( *at, node->mesh ) : -1;
+			for ( size_t m = 0; held.material < 0 && m < model.primitives.size(); ++m ) held.material = ::materialOfMesh( *at, (int32_t) m );
 			return held;
 		}
 		return held;
 	}
 	// a mesh's triangle's material, -1 for none
-	int32_t materialOfFeature( const pod::PhysicsBody& body, uint32_t feature, pod::Graph& graph ) {
+	int32_t materialOfFeature( const pod::PhysicsBody& body, uint32_t feature, uf::Object& root ) {
 		if ( body.collider.type != pod::ShapeType::MESH || !body.collider.mesh.mesh ) return -1;
-		return uf::graph::materialOf( uf::graph::ofGraph<uf::graph::Resources>( graph ), *body.collider.mesh.mesh, feature );
+		return uf::graph::materialOf( uf::graph::ofHolder<uf::graph::Resources>( root ), *body.collider.mesh.mesh, feature );
 	}
 
 	// a sound of the body's entity, at it: one at a time under `key` when it is `unique` (a scrape: looped when its wave says it loops), none when its file is not there
@@ -161,15 +160,15 @@ void uf::graph::soundCollisions( pod::World& world ) {
 			// what moves sounds as itself (what is static or carried does not: the map a prop hits is the prop's to sound; a character's steps are its own)
 			if ( !body.object || !body.activity.awake || body.inverseMass <= 0.0f || body.activity.kinematic || ( body.collider.category & pod::Collider::CATEGORY_CHARACTER ) ) continue;
 			auto& held = heldOf( &body );
-			if ( !held.graph ) continue;
-			int32_t material = ::materialOfFeature( body, features[k], *held.graph );
+			if ( !held.root ) continue;
+			int32_t material = ::materialOfFeature( body, features[k], *held.root );
 			if ( material < 0 ) material = held.material;
 			if ( material < 0 ) continue;
 			auto& object = *body.object;
 			if ( impact && now - held.impacted >= settings.impactEvery ) {
 				held.impacted = now;
 				const float loudness = std::min( 1.0f, ( event.approach * event.approach ) / ( settings.impactLoudest * settings.impactLoudest ) );
-				::play( object, uf::graph::soundOf( *held.graph, material, event.approach >= settings.impactHard ? "impacthard" : "impactsoft" ), loudness, NULL, false );
+				::play( object, uf::graph::soundOf( material, event.approach >= settings.impactHard ? "impacthard" : "impactsoft" ), loudness, NULL, false );
 			}
 			if ( scrape ) {
 				const float loudness = std::min( 1.0f, sliding / settings.scrapeLoudest );
@@ -178,7 +177,7 @@ void uf::graph::soundCollisions( pod::World& world ) {
 					auto& source = object.getComponent<uf::AudioEmitter>().get( "scrape" );
 					if ( source.alSource.playing() ) { uf::audio::gain( source, loudness ); continue; }
 				}
-				held.scraping = ::play( object, uf::graph::soundOf( *held.graph, material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
+				held.scraping = ::play( object, uf::graph::soundOf( material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
 			}
 		}
 	}

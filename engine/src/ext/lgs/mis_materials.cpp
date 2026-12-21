@@ -60,8 +60,8 @@ namespace impl {
 		}
 		return loaded;
 	}
-	void loadMaterials( pod::Graph& graph, impl::DarkContext& ctx ) {
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	void loadMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		uf::stl::vector<uint8_t> buffer;
 
@@ -140,8 +140,8 @@ namespace impl {
 		}
 	}
 
-	void processMaterials( pod::Graph& graph, impl::DarkContext& ctx ) {
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	void processMaterials( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 
 		uf::stl::unordered_set<uf::stl::string> updated;
 

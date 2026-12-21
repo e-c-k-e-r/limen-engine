@@ -197,7 +197,7 @@ bool ext::valve::describesClass( const uf::stl::string& classname ) {
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" );
 }
 
-bool ext::valve::describeClass( pod::Graph& graph, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
+bool ext::valve::describeClass( uf::graph::ImportContext& graph, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
 	if ( keys.keys.empty() ) return false;
 	const auto classname = keys.text( "classname" );
 	if ( !describesClass( classname ) && !touched ) return false;
@@ -614,7 +614,7 @@ bool ext::valve::describeClass( pod::Graph& graph, const pod::Node& node, Entity
 	return true;
 }
 
-void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys ) {
+void ext::valve::describeEntity( uf::graph::ImportContext& graph, int32_t index, Entity& keys ) {
 	const auto& nodes = graph.model->nodes;
 	if ( index < 0 || index >= (int32_t) nodes.size() || keys.keys.empty() ) return;
 	const auto& node = nodes[index];
@@ -662,7 +662,7 @@ void ext::valve::describeEntity( pod::Graph& graph, int32_t index, Entity& keys 
 		b.set( "physics.type", massScale ? "obb" : "mesh" );
 		b.set( "physics.mass", mass );
 		b.set( "physics.category", massScale ? "dynamic" : "static" );
-		if ( !uf::graph::colliderOf( graph, meshName ).empty() ) {
+		if ( !uf::graph::colliderOf( *graph.model, meshName ).empty() ) {
 			b.set( "physics.type", "hull" );
 			if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
 		}

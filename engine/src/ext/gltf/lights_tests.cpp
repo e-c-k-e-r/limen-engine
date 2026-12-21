@@ -8,7 +8,7 @@
 #include <fstream>
 
 TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_lights_test_{}.gltf", (int) ( (size_t) &graph & 0xFFFFFF ) );
 	// (a point; a spot of 15 and 30 degrees, turned to face down; a sun with a range glTF gives only points and spots)
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2]}],"extensionsUsed":["KHR_lights_punctual"],
@@ -53,6 +53,5 @@ TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
 		const auto ahead = uf::quaternion::rotate( uf::graph::localOf( graph, 2 ).orientation, pod::Vector3f{ 0, 0, 1 } );
 		EXPECT_NEAR( ahead.z, -1.0f, 1.0e-4f );
 	}
-	graph.importing = nullptr;
 })
 #endif

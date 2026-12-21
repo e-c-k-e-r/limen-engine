@@ -23,8 +23,7 @@ namespace {
 TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	uf::Object mission, door;
 	mission.setUid(); door.setUid();
-	auto& graph = mission.getComponent<pod::Graph>();
-	uf::graph::ownModel( graph ).imported = ::schemas();
+	uf::graph::ownModel( mission ).imported = ::schemas(); // (the root of an instance whose model says them)
 	mission.addChild( door );
 	uf::sound::Resolved found;
 	EXPECT_TRUE( uf::sound::resolve( "tags:DoorType Metal, Event StateChange, OpenState Opening, OldOpenState Closed", &door, found ) );
@@ -44,7 +43,7 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	EXPECT_TRUE( uf::sound::resolve( "game://snd/x.wav", &door, found ) && found.waves[0] == "game://snd/x.wav" ); // (a file is itself)
 	EXPECT_FALSE( uf::sound::resolve( "schema:cardfail", nullptr, found ) ); // (no graph over it: none)
 	mission.removeChild( door );
-	mission.deleteComponent<pod::Graph>(); // (no storage of its own to let go of)
+	mission.deleteComponent<uf::graph::Instance>(); // (no storage of its own to let go of)
 })
 
 // the description round-trips as bytes and as JSON

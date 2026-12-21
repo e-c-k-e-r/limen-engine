@@ -625,15 +625,18 @@ TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
 // The regions that a graph says it has (`test RegionGraph`)
 namespace {
 	// a node's region as its importer gives it (read when it is described: uf::graph::describe)
-	void say( pod::Graph& graph, const pod::Node& node, const char* json ) {
+	void say( uf::graph::ImportContext& import, const pod::Node& node, const char* json ) {
 		ext::json::Value keys;
 		ext::json::decode( keys["region"], uf::stl::string( json ) );
-		uf::graph::describeKeys( graph, (int32_t) ( &node - graph.model->nodes.data() ), keys );
+		uf::graph::describeKeys( import, (int32_t) ( &node - import.model->nodes.data() ), keys );
 	}
+	// an instance of what an import made, on a root of its own (what the regions are read from)
+	void rooted( uf::graph::ImportContext& import, uf::Object& root ) { root.getComponent<uf::graph::Instance>().model = import.model; }
 }
 
 TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMembers, {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
+	uf::Object root;
 	auto& model = uf::graph::ownModel( graph );
 	model.nodes.resize( 8 );
 	model.nodes[0].children = { 3, 4 };
@@ -645,9 +648,10 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 	say( graph, model.nodes[7], R"({"id": 30, "anchor": [5, 1, 5]})" ); // a region of its own, with no box
 	say( graph, model.nodes[2], R"({"id": 40})" ); // no box and no anchor: not a region
 	uf::graph::describe( graph );
+	::rooted( graph, root );
 
 	uf::region::GraphRegions regions;
-	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );
+	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
 	using uf::region::Id; using uf::region::NONE;
 	const Id a = regions.map.find( 10 ), b = regions.map.find( 20 ), c = regions.map.find( 30 );
 	EXPECT_TRUE( a != NONE ); EXPECT_TRUE( b != NONE ); EXPECT_TRUE( c != NONE );
@@ -677,12 +681,13 @@ TEST(RegionGraph_TheNodesThatSayRegionAreRegionsAndTheNodesBelowThemAreTheirMemb
 	EXPECT_EQ( regions.unresolved, size_t(1) );
 
 	// reading again is not adding to
-	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );
+	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(1) );
 })
 
 TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItAreItsMembers, {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
+	uf::Object root;
 	auto& model = uf::graph::ownModel( graph );
 	model.nodes.resize( 6 );
 	ext::json::Value listed;
@@ -692,16 +697,17 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItA
 		{"id": 2, "bounded": true, "min": [20,0,0], "max": [30,4,10]},
 		{"id": 2, "bounded": true, "min": [90,0,0], "max": [91,4,10]},
 		{"id": 7} ])" ) );
-	uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &uf::graph::importOf( graph ).regions, listed ); // (as an importer lists them)
+	uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &graph.regions, listed ); // (as an importer lists them)
 	model.nodes[0].children = { 3 };
-	auto& in = uf::graph::importOf( graph ).in;
+	auto& in = graph.in;
 	in.emplace_back( 1, 0 );
 	in.emplace_back( 2, 1 );
 	in.emplace_back( 0, 2 ); // and what is below it: 3
 	in.emplace_back( 4, 99 ); // a region that is not there
 	uf::graph::describe( graph );
+	::rooted( graph, root );
 	uf::region::GraphRegions regions;
-	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );
+	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
 	using uf::region::Id; using uf::region::NONE;
 	const Id a = regions.map.find( 0 ), b = regions.map.find( 1 ), c = regions.map.find( 2 );
 	EXPECT_TRUE( a != NONE && b != NONE && c != NONE );
@@ -716,22 +722,24 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesThatSayTheyAreInItA
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); EXPECT_EQ( regions.map.visible( b ).size(), size_t(2) ); EXPECT_EQ( regions.map.visible( c ).size(), size_t(0) );
 	EXPECT_TRUE( std::find( regions.map.visible( b ).begin(), regions.map.visible( b ).end(), c ) != regions.map.visible( b ).end() );
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(0) ); // no portals: they are not what a BSP says
-	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(3) );
+	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); // reading again is not adding to
 })
 
 TEST(RegionGraph_ABoxGivenTheWrongWayAboutIsTheSameBoxAndTwoNodesOfOneIdAreOneRegion, {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
+	uf::Object root;
 	auto& model = uf::graph::ownModel( graph );
 	model.nodes.resize( 2 );
 	say( graph, model.nodes[0], R"({"id": 1, "bounds": [[10,4,10],[0,0,0]]})" );
 	say( graph, model.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
 	uf::graph::describe( graph );
+	::rooted( graph, root );
 	uf::region::GraphRegions regions;
-	EXPECT_EQ( uf::region::fromGraph( graph, regions ), size_t(1) );
+	EXPECT_EQ( uf::region::fromGraph( root, regions ), size_t(1) );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.lo.x, 0.0f );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.hi.x, 10.0f );
 	EXPECT_EQ( regions.node[0], 0 ); // the first
-	pod::Graph none;
+	uf::Object none; // (roots no instance)
 	EXPECT_EQ( uf::region::fromGraph( none, regions ), size_t(0) );
 })

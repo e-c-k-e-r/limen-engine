@@ -8,8 +8,8 @@ uf::stl::string impl::readString( std::ifstream& file ) {
 	return str;
 }
 
-size_t impl::addMaterial( pod::Graph& graph, const uf::stl::string& name, int32_t& textureID ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+size_t impl::addMaterial( uf::graph::ImportContext& graph, const uf::stl::string& name, int32_t& textureID ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 
 	textureID = model.textures.size();

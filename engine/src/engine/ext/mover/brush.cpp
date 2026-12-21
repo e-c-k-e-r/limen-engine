@@ -25,10 +25,10 @@ namespace {
 		auto& run = m.run;
 		const int8_t shown = m.enabled ? 1 : 0;
 		if ( run.shown != shown ) {
-			pod::Graph* graph = NULL;
-			auto* node = uf::graph::nodeOf( self, &graph );
-			if ( !node || !graph ) run.shown = shown; // (no graph's node: nothing to hide)
-			else if ( uf::graph::objectOf( &self ) ) { uf::graph::setHidden( *graph, *node, !m.enabled ); run.shown = shown; }
+			uf::Object* root = NULL;
+			auto* node = uf::graph::nodeOf( self, &root );
+			if ( !node || !root ) run.shown = shown; // (no graph's node: nothing to hide)
+			else if ( uf::graph::objectOf( &self ) ) { uf::graph::setHidden( *root, *node, !m.enabled ); run.shown = shown; }
 		}
 		const int8_t solid = m.solidity == Solidity::NEVER ? 0 : ( m.enabled || m.solidity == Solidity::ALWAYS ) ? 1 : 0;
 		if ( run.solid != solid ) {

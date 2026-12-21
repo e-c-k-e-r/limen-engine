@@ -19,7 +19,7 @@ namespace uf {
 			size_t oneSided = 0;
 		};
 
-		// Reads the regions of a graph, replacing what `out` had. How many
-		size_t UF_API fromGraph( pod::Graph& graph, GraphRegions& out );
+		// Reads the regions of an instance (on its root), replacing what `out` had. How many
+		size_t UF_API fromGraph( uf::Object& root, GraphRegions& out );
 	}
 }

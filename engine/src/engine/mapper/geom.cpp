@@ -162,9 +162,9 @@ bool uf::geom::write( const uf::stl::string& filename, const pod::Geom& geom, bo
 	return uf::vfs::write( filename, w.data().data(), w.data().size() ) == w.data().size();
 }
 
-void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
+void uf::geom::load( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	pod::Geom geom;
 	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
@@ -241,9 +241,9 @@ void uf::geom::load( pod::Graph& graph, const uf::stl::string& filename ) {
 		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
-	uf::asset::processIO( graph.streams.queue, false, true ); // (its materials' images: read as a graph's are, queued by uf::graph::linkMaterial)
+	uf::asset::processIO( graph.reads, false, true ); // (its materials' images: read as a graph's are, queued by uf::graph::linkMaterial)
 	// (its lightmaps laid out: it has no STs of its own, so all of its meshes, unless what loads it says none; the stock "meshes", those tagged, is all of them)
-	if ( graph.importer.unwrap != pod::Graph::Importer::NONE ) graph.importer.unwrap = pod::Graph::Importer::ALL;
+	if ( graph.importer.unwrap != uf::graph::Importer::NONE ) graph.importer.unwrap = uf::graph::Importer::ALL;
 	uf::graph::postprocess( graph );
 }
 

@@ -279,8 +279,8 @@ namespace impl {
 	// reads the mesh into `graph`, bones too if given; prefix starts the mesh's name
 	// a model's meshes: of each of its body parts the one `body` chooses (Source's: (body / the part's base) % its models), its materials those of skin
 	// family `skin`; named its file's (`prefix` before it), and `variant` after it when it is not the first body and skin
-	bool readMdl( pod::Graph& graph, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* model = NULL ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	bool readMdl( uf::graph::ImportContext& graph, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* model = NULL ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
 	uf::stl::vector<impl::Meshlet> meshlets;
 
@@ -761,7 +761,7 @@ namespace impl {
 namespace impl {
 	// a model of one solid (a prop: a ragdoll's are its bones') collides as its .phy says rather than as it is drawn: its convex pieces' triangles as the
 	// graph's collision model of its mesh (uf::graph::colliderOf), about its mass centre (ModelBody::center)
-	bool readCollider( pod::Graph& graph, const uf::stl::string& filename, const uf::stl::string& meshName, float scale, ext::valve::ModelBody* model = NULL ) {
+	bool readCollider( uf::graph::ImportContext& graph, const uf::stl::string& filename, const uf::stl::string& meshName, float scale, ext::valve::ModelBody* model = NULL ) {
 		const uf::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
 		uf::stl::vector<uint8_t> buffer;
 		if ( !uf::vfs::exists( uf::io::normalize( phyPath ) ) || !uf::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false; // (as its other files are found: a map's in the game's archives; none: it is only seen)
@@ -797,7 +797,7 @@ namespace impl {
 		mesh.updateDescriptor();
 
 		const auto name = uf::graph::colliderNameOf( meshName );
-		uf::graph::ofGraph<uf::graph::Resources>( graph ).meshes[name] = std::move( mesh );
+		uf::graph::ofHolder<uf::graph::Resources>( graph ).meshes[name] = std::move( mesh );
 		auto& colliders = uf::graph::ownModel( graph ).colliders;
 		if ( std::find( colliders.begin(), colliders.end(), name ) == colliders.end() ) colliders.emplace_back( name );
 		if ( model ) {
@@ -811,7 +811,7 @@ namespace impl {
 namespace impl {
 	// IK chains and jiggle bones for the stage after the animation (`graph.ik`, `graph.springs`, see rig.cpp), engine axes and metres; a chain's pole
 	// the model's (`kneeDir`, the bone's own axes), its middle joints limited as its ragdoll's are
-	void describeRig( pod::Graph& graph, const uf::stl::vector<impl::MdlBone>& bones, const uf::stl::vector<impl::MdlChain>& chains, float scale, const pod::rig::Ragdoll& ragdoll ) {
+	void describeRig( uf::graph::ImportContext& graph, const uf::stl::vector<impl::MdlBone>& bones, const uf::stl::vector<impl::MdlChain>& chains, float scale, const pod::rig::Ragdoll& ragdoll ) {
 		// a bone's axes get the positions' swizzle, (x, y, z) -> (-y, z, x)
 		auto toEngine = []( const pod::Vector3f& v ) { return pod::Vector3f{ -v.y, v.z, v.x }; };
 
@@ -1165,15 +1165,15 @@ namespace impl {
 uf::stl::string ext::valve::mdlVariant( const uf::stl::string& filename, int32_t body, int32_t skin ) {
 	return body == 0 && skin == 0 ? filename : FMT_FORMAT( "{}#body{}skin{}", filename, body, skin );
 }
-bool ext::valve::loadMdl( pod::Graph& graph, const uf::stl::string& filename, int32_t body, int32_t skin, ModelBody* model ) {
+bool ext::valve::loadMdl( uf::graph::ImportContext& graph, const uf::stl::string& filename, int32_t body, int32_t skin, ModelBody* model ) {
 	if ( !impl::readMdl( graph, filename, impl::sourceToMeters, "", NULL, NULL, body, skin, model ) ) return false;
 	impl::readCollider( graph, filename, ext::valve::mdlVariant( filename, body, skin ), impl::sourceToMeters, model );
 	return true;
 }
 
-void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
+void ext::valve::readMdl( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's body)
 
 	uf::stl::string key = graph.model->key;
@@ -1223,7 +1223,7 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 	}
 
 	impl::loadMaterialImages( graph, resources );
-	if ( !model.surface.empty() ) for ( const auto& material : made.materials ) uf::graph::ofGraph<uf::sound::Surfaces>( graph ).byMaterial[material] = model.surface;
+	if ( !model.surface.empty() ) for ( const auto& material : made.materials ) uf::graph::ofHolder<uf::sound::Surfaces>( graph ).byMaterial[material] = model.surface;
 	impl::describeSurfaces( graph );
 	pod::rig::Ragdoll ragdoll;
 	if ( impl::readPhy( filename, scale, ragdoll ) ) {
@@ -1280,12 +1280,12 @@ void ext::valve::readMdl( pod::Graph& graph, const uf::stl::string& filename ) {
 		}
 	}
 
-	graph.importer.unwrap = pod::Graph::Importer::NONE;
+	graph.importer.unwrap = uf::graph::Importer::NONE;
 	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false );
 	if ( filename.starts_with("valve://") && graph.exporter.path.empty() && graph.exporter.into.empty() ) graph.exporter.enabled = false; // (archives aren't written: only to `exporter.path` or into a pack)
 
 	uf::graph::postprocess( graph );
 }
 // read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( pod::Graph& graph, const uf::stl::string& filename ) { ext::valve::readMdl( graph, filename ); } ); } );
+static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( uf::graph::ImportContext& graph, const uf::stl::string& filename ) { ext::valve::readMdl( graph, filename ); } ); } );
 #endif

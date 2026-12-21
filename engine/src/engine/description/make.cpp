@@ -367,13 +367,8 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 			payload.layers = origin->shared();
 			payload.root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 			payload.parentUri = asset.uri;
-			// (what it drew given back: its nodes are under its root, the entity's child, taken out with it)
-			if ( self.hasComponent<pod::Graph>() ) {
-				auto& graph = self.getComponent<pod::Graph>();
-				if ( graph.rootEntity && graph.rootEntity != &self ) graph.rootEntity->queueDeletion();
-				uf::graph::release( graph );
-				graph = pod::Graph{};
-			}
+			// (what it drew given back, its nodes' entities taken out: only its instance's, its other children are not)
+			uf::graph::unload( self );
 		}
 		// (now, not queued: what reads it reads it as it is called; a load of it still queued is this one, not read into it again after)
 		auto& queue = self.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
@@ -400,23 +395,23 @@ uf::stl::string uf::description::join( const uf::stl::string& scope, const uf::s
 	if ( scope.empty() ) return "";
 	return scope + ( scope.find( '#' ) == uf::stl::string::npos ? "#" : "/" ) + key;
 }
-uf::stl::string uf::description::idOf( const pod::Graph& graph, int32_t index ) {
-	const auto key = uf::graph::idOf( graph, index );
+uf::stl::string uf::description::idOf( uf::Object& root, int32_t index ) {
+	const auto& model = uf::graph::modelOf( root );
+	const auto key = uf::graph::idOf( model, index );
 	if ( key.empty() ) return "";
-	// (the entity it is of: its root's, or what holds its root)
-	uf::Entity* owner = graph.rootEntity;
-	while ( owner && !( owner->hasComponent<pod::Graph>() && &owner->getComponent<pod::Graph>() == &graph ) ) owner = owner->hasParent() ? &owner->getParent() : nullptr;
-	const auto placer = owner ? idOf( *owner ) : uf::stl::string();
+	// (the entity it is of: its instance's root)
+	const auto placer = idOf( root );
 	if ( placer.empty() ) return "";
 	// placed by a file: in the URI it says it by; else through what placed it
-	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( graph.placedUri.empty() ? graph.name : graph.placedUri, key );
+	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	if ( placer.find( '#' ) == uf::stl::string::npos ) return join( instance && !instance->uri.empty() ? instance->uri : model.uri, key );
 	return placer + "/" + key;
 }
 uf::stl::string uf::description::idOf( uf::Entity& entity ) {
-	// a graph's node: its graph's, then its node's (by its description's ID)
+	// an instance's node: its root's, then its node's (by its description's ID)
 	if ( entity.hasParent() ) {
-		pod::Graph* graph = nullptr;
-		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &graph ); node && graph ) return idOf( *graph, (int32_t) ( node - graph->model->nodes.data() ) );
+		uf::Object* root = nullptr;
+		if ( auto* node = uf::graph::nodeOf( entity.as<uf::Object>(), &root ); node && root ) return idOf( *root, (int32_t) ( node - uf::graph::modelOf( *root ).nodes.data() ) );
 	}
 	const auto* origin = originOf( entity );
 	if ( !origin || !origin->description ) return "";

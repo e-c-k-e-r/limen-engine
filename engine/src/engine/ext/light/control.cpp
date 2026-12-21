@@ -50,9 +50,9 @@ namespace {
 		for ( auto* child : self.getChildren() ) if ( child && child->hasComponent<ext::LightBehavior::Metadata>() ) f( child->getComponent<ext::LightBehavior::Metadata>() );
 	}
 	void layered( uf::Object& self, int32_t layer, float level ) {
-		pod::Graph* graph = nullptr;
-		uf::graph::nodeOf( self, &graph );
-		if ( graph ) uf::graph::setLightLevel( *graph, layer, level );
+		uf::Object* root = nullptr;
+		uf::graph::nodeOf( self, &root );
+		if ( root ) uf::graph::setLightLevel( uf::graph::holderOf( *root ), layer, level );
 		else if ( !uf::scene::scenes.empty() ) uf::graph::setLightLevel( layer, level );
 	}
 

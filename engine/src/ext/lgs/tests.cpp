@@ -56,11 +56,11 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	const uf::stl::string filename = "OBJ://corpmal1.bin";
 	if ( !uf::io::exists( filename ) ) return;
 
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	uf::graph::preprocess( graph, filename );
 	EXPECT_TRUE( ext::lgs::loadBin( graph, filename ) );
-	if ( graph.model->meshes.size() != 1 ) { graph.importing = nullptr; return; }
-	auto& mesh = uf::graph::ofGraph<uf::graph::Resources>( graph ).meshes[graph.model->meshes[0]];
+	if ( graph.model->meshes.size() != 1 ) return;
+	auto& mesh = uf::graph::ofHolder<uf::graph::Resources>( graph ).meshes[graph.model->meshes[0]];
 
 	// height and width, a Dark unit is 0.3048 m, its z is up (our y)
 	pod::Vector3f lo = { 1.0e9f, 1.0e9f, 1.0e9f }, hi = { -1.0e9f, -1.0e9f, -1.0e9f };
@@ -90,8 +90,6 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	bool corpse = false;
 	for ( const auto& material : graph.model->materials ) corpse = corpse || material == "corpse.gif";
 	EXPECT_TRUE( corpse );
-
-	graph.importing = nullptr;
 })
 
 TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
@@ -113,7 +111,7 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 
 	for ( const auto& testCase : cases ) {
 		const uf::stl::string filename = uf::stl::string( "OBJ://" ) + testCase.model + ".bin";
-		pod::Graph graph;
+		uf::graph::ImportContext graph;
 		uf::graph::preprocess( graph, filename );
 		ext::lgs::Skeleton skeleton;
 		EXPECT_TRUE( ext::lgs::loadBin( graph, filename, &skeleton ) );
@@ -123,7 +121,7 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 		EXPECT_TRUE( knots > 0 && knots % 2 == 0 );
 		uf::stl::unordered_map<int32_t, pod::Vector4f> rotations;
 		EXPECT_TRUE( impl::readPose( testCase.motion, testCase.fraction, rotations ) );
-		if ( skeleton.empty() || rotations.empty() ) { graph.importing = nullptr; continue; }
+		if ( skeleton.empty() || rotations.empty() ) continue;
 
 		uf::graph::builderOf( graph, uf::graph::ownModel( graph ).nodes.emplace_back() ).name( "creature" );
 		impl::buildCreature( graph, 0, skeleton, rotations );
@@ -156,7 +154,6 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 			EXPECT_TRUE( graph.model->nodes[1 + k].parent == graph.model->nodes[1 + real].parent );
 			EXPECT_NEAR( angle( uf::graph::localOf( graph, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( uf::graph::localOf( graph, 1 + (int32_t) real ).orientation ), 2.0e-3f );
 		}
-		graph.importing = nullptr;
 	}
 })
 
@@ -203,36 +200,36 @@ TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 	auto mount = uf::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
 	if ( !uf::io::exists( "OBJ://assassin.bin" ) || !uf::io::exists( "OBJ://rapier_h.bin" ) ) return;
 
-	auto load = []( const uf::stl::string& filename, pod::Graph& graph ) {
+	auto load = []( const uf::stl::string& filename, uf::graph::ImportContext& graph ) {
 		uf::graph::preprocess( graph, filename );
 		bool loaded = ext::lgs::loadBin( graph, filename );
 		impl::DarkContext ctx;
 		impl::loadMaterials( graph, ctx );
 		return loaded;
 	};
-	auto has = []( pod::Graph& graph, const uf::stl::string& name ) { for ( const auto& material : graph.model->materials ) if ( material == name ) return true; return false; };
+	auto has = []( uf::graph::ImportContext& graph, const uf::stl::string& name ) { for ( const auto& material : graph.model->materials ) if ( material == name ) return true; return false; };
 
-	pod::Graph assassin;
-	EXPECT_TRUE( load( "OBJ://assassin.bin", assassin ) );
-	EXPECT_TRUE( has( assassin, "visor2_.gif@a1.00e1.00" ) );
-	if ( has( assassin, "visor2_.gif@a1.00e1.00" ) ) {
-		auto& material = uf::graph::ofGraph<uf::graph::Resources>( assassin ).materials["visor2_.gif@a1.00e1.00"];
-		EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE );
-		EXPECT_NEAR( material.colorEmissive.x, 1.0f, 1.0e-4f );
-		EXPECT_NEAR( material.colorBase.w, 1.0f, 1.0e-4f );
+	{
+		uf::graph::ImportContext assassin;
+		EXPECT_TRUE( load( "OBJ://assassin.bin", assassin ) );
+		EXPECT_TRUE( has( assassin, "visor2_.gif@a1.00e1.00" ) );
+		if ( has( assassin, "visor2_.gif@a1.00e1.00" ) ) {
+			auto& material = uf::graph::ofHolder<uf::graph::Resources>( assassin ).materials["visor2_.gif@a1.00e1.00"];
+			EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE );
+			EXPECT_NEAR( material.colorEmissive.x, 1.0f, 1.0e-4f );
+			EXPECT_NEAR( material.colorBase.w, 1.0f, 1.0e-4f );
+		}
 	}
-	assassin.importing = nullptr;
 
-	pod::Graph rapier;
+	uf::graph::ImportContext rapier;
 	EXPECT_TRUE( load( "OBJ://rapier_h.bin", rapier ) );
 	EXPECT_TRUE( has( rapier, "rapier_h.gif@a1.00e1.00" ) && has( rapier, "rapier_h.gif@a0.39e1.00" ) ); // two materials of one name
-	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( uf::graph::ofGraph<uf::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
-	rapier.importing = nullptr;
+	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( uf::graph::ofHolder<uf::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
 })
 
 // player begins at the mission's starting point: the marker with a `PlayerFactory` link
 TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	impl::DarkContext ctx;
 	ctx.linkFlavorNames[5] = "Contains";
 	ctx.linkFlavorNames[9] = "PlayerFactory";
@@ -404,7 +401,7 @@ TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	const auto gam = game().bytes(), mis = mission().bytes();
 	impl::DarkContext ctx;
 	read( ctx, &gam, mis );
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( graph, ctx );
 	EXPECT_EQ( graph.model->nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
@@ -440,7 +437,7 @@ TEST(Lgs_AMissionWithoutItsGameStillReads, {
 	EXPECT_EQ( ctx.archetypeName( 5 ), uf::stl::string( "" ) );
 	uf::stl::string sound;
 	EXPECT_FALSE( ctx.findInheritedProperty( 5, ctx.properties.objSoundName, sound ) );
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	impl::parseObjVec( graph, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( graph, ctx );
 	EXPECT_EQ( graph.model->nodes.size(), (size_t) 3 );
@@ -556,9 +553,9 @@ namespace {
 	}
 	// a Dark object's node, a graph of its own: what its importer read of it, and its description
 	struct Object {
-		pod::Graph graph;
+		uf::graph::ImportContext graph;
 		ext::lgs::DarkObject dark;
-		Object() { uf::graph::ownModel( graph ).nodes.emplace_back(); }
+		Object( const ext::lgs::DarkObject& said ) : dark( said ) { uf::graph::ownModel( graph ).nodes.emplace_back(); }
 		const pod::Node& node() { return graph.model->nodes.front(); }
 		uf::description::Builder& builder() { return uf::graph::builderOf( graph, node() ); }
 		// a value of its description (null: none)
@@ -571,7 +568,7 @@ namespace {
 		}
 		const uf::stl::vector<const pod::Behavior*>& behaviors() { return builder().description().behaviors; }
 	};
-	Object object( const char* dark ) { Object o; o.dark = ::darkOf( dark ); return o; }
+	Object object( const char* dark ) { return Object( ::darkOf( dark ) ); } // (made where it is returned: an import is not copied)
 	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.graph, o.node(), o.dark ); }
 	bool lists( Object& node, const char* behavior ) {
 		const auto* named = ::behaviorNamed( behavior );
@@ -680,9 +677,9 @@ TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
 TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	const auto tripwire = []( int flags, const char* scripts = "[ \"TrapNewTripwire\" ]" ) {
-		auto node = object( FMT_FORMAT( R"({{ "id": 435, "scripts": {}, "trip_flags": {} }})", scripts, flags ).c_str() );
-		node.dark.trigger = true; // (its body an edge trigger)
-		return node;
+		auto said = ::darkOf( FMT_FORMAT( R"({{ "id": 435, "scripts": {}, "trip_flags": {} }})", scripts, flags ).c_str() );
+		said.trigger = true; // (its body an edge trigger)
+		return Object( said );
 	};
 	auto both = tripwire( 35 ); // (enter, exit, the player)
 	EXPECT_TRUE( ::describeClass( both ) );

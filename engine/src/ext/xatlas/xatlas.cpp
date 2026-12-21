@@ -5,7 +5,7 @@
 
 #define UF_XATLAS_UNWRAP_MULTITHREAD 1
 
-size_t ext::xatlas::unwrap( pod::Graph& graph ) {
+size_t ext::xatlas::unwrap( uf::graph::ImportContext& graph ) {
 	struct Entry {
 		size_t index = 0;
 		size_t commandID = 0;
@@ -26,7 +26,7 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 	uf::stl::unordered_map<size_t, size_t> sizesVertex;
 	uf::stl::unordered_map<size_t, size_t> sizesIndex;
 
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 
 	// copy source meshes
 	// create mesh decls for passing to xatlas
@@ -36,8 +36,8 @@ size_t ext::xatlas::unwrap( pod::Graph& graph ) {
 		auto& source = sources[index];
 
 		// all of them (its importer's `unwrap`), else one its `meshes.<id>.unwrap` says
-		bool should = graph.importer.unwrap == pod::Graph::Importer::ALL;
-		if ( !should && graph.importer.unwrap == pod::Graph::Importer::MESHES ) {
+		bool should = graph.importer.unwrap == uf::graph::Importer::ALL;
+		if ( !should && graph.importer.unwrap == uf::graph::Importer::MESHES ) {
 			const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
 			should = said && said->unwrap;
 		}

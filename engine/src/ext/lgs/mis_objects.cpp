@@ -8,7 +8,7 @@ namespace impl {
 		"fx_particle.bin",
 		"spark_.bin"
 	};
-	void loadObjects( pod::Graph& graph, impl::DarkContext& ctx ) {
+	void loadObjects( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
 		auto& mission = uf::graph::ownModel( graph );
 		for ( auto objectID = 0; objectID < ctx.objects.size(); ++objectID ) {
 			if ( !ctx.objects[objectID] ) continue; // inactive object
@@ -69,7 +69,7 @@ namespace impl {
 			}
 
 			if ( parentNodeID != -1 ) {
-				uf::graph::importOf( graph ).absolute.insert( (int32_t) nodeID ); // (its place is the world's, not its room's)
+				graph.absolute.insert( (int32_t) nodeID ); // (its place is the world's, not its room's)
 				mission.nodes[parentNodeID].children.emplace_back(nodeID);
 			} else {
 				mission.root.children.emplace_back(nodeID);
@@ -333,7 +333,7 @@ namespace impl {
 		}
 	}
 
-	void processLinks( pod::Graph& graph, impl::DarkContext& ctx ) {
+	void processLinks( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
 		uf::stl::unordered_map<int32_t, size_t> objectToNode;
 		for ( size_t i = 0, count = graph.model->nodes.size(); i < count; ++i ) {
 			auto object = ctx.nodeObjects.find( i );

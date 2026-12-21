@@ -127,17 +127,17 @@ void uf::ObjectBehavior::media( uf::Object& self ) {
 // graph, which reads it from here (physicsOf); its node keeps its mesh for it while it is one
 void uf::ObjectBehavior::rebody( uf::Object& self ) {
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
-	pod::Graph* graph = NULL;
-	auto* node = uf::graph::nodeOf( self, &graph );
+	uf::Object* root = NULL;
+	auto* node = uf::graph::nodeOf( self, &root );
 	if ( metadata.physics.type == NONE ) {
 		uf::physics::destroy( self );
 		return;
 	}
 	if ( metadata.physics.ofItsMesh() ) {
-		if ( !node || !graph ) return;
+		if ( !node || !root ) return;
 		uf::physics::destroy( self );
 		this->deleteComponent<pod::PhysicsBody>(); // (the graph makes one where there is none)
-		uf::graph::reload( *graph, *node );
+		uf::graph::reload( *root, *node );
 		return;
 	}
 	uf::physics::destroy( self );
@@ -238,10 +238,11 @@ void uf::ObjectBehavior::destroy( uf::Object& self ) {
 	//	this->deleteComponent<uf::AudioEmitter>();
 	}
 	uf::drawable::remove( self ); // (the renderer frees its graphic when the frames that may draw it are done)
-	if ( this->hasComponent<pod::Graph>() ) {
-		auto& graph = this->getComponent<pod::Graph>();
-		uf::graph::release( graph );
-	//	this->deleteComponent<pod::Graph>();
+	if ( auto* instance = uf::graph::instanceOf( self ) ) uf::graph::release( *instance );
+	// one staged for it and never entered: its root of its own goes with it
+	if ( this->hasComponent<uf::graph::Staged>() ) {
+		for ( auto* staged : this->getComponent<uf::graph::Staged>().roots ) staged->queueDeletion();
+		this->deleteComponent<uf::graph::Staged>();
 	}
 	if ( this->hasComponent<uf::Atlas>() ) {
 		auto& atlas = this->getComponent<uf::Atlas>();
@@ -261,7 +262,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	if ( metadata.components.revision != this->componentRevision() ) {
 		metadata.components.audioSource = this->hasComponent<pod::AudioSource>();
 		metadata.components.audioEmitter = this->hasComponent<uf::AudioEmitter>();
-		metadata.components.graph = this->hasComponent<pod::Graph>();
+		metadata.components.graph = this->hasComponent<uf::graph::Instance>();
 		metadata.components.revision = this->componentRevision();
 	}
 	// flattened transform walks the parents, so only compute it for the few entities that make sound
@@ -281,9 +282,8 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	}
 	bool graphBusy = false;
 	if ( metadata.components.graph ) {
-		auto& graph = this->getComponent<pod::Graph>();
-		uf::graph::update( graph );
-		graphBusy = uf::graph::skinned( graph ) || graph.streams.enabled || uf::graph::ofGraph<uf::graph::Drawn>( graph ).shouldRebind;
+		uf::graph::update( self );
+		graphBusy = uf::graph::skinned( self ) || uf::graph::streamsOf( self ).enabled || uf::graph::ofHolder<uf::graph::Drawn>( self ).shouldRebind;
 	}
 
 	// listen for metadata file changes

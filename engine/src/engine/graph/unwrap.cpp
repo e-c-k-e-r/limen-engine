@@ -9,7 +9,7 @@
 
 namespace {
 	// what it is in the world: its node's and their parents' (the first node of it: a mesh of more draws in one place has one set of STs)
-	pod::Matrix4f worldOf( pod::Graph& graph, int32_t mesh ) {
+	pod::Matrix4f worldOf( uf::graph::ImportContext& graph, int32_t mesh ) {
 		const auto& nodes = graph.model->nodes;
 		for ( size_t index = 0; index < nodes.size(); ++index ) {
 			if ( nodes[index].mesh != mesh ) continue;
@@ -18,9 +18,9 @@ namespace {
 		return uf::matrix::identity();
 	}
 	// a mesh is laid out: all of them (its importer's `unwrap`), else one its `meshes.<id>.unwrap` says
-	bool asks( pod::Graph& graph, size_t index ) {
-		if ( graph.importer.unwrap == pod::Graph::Importer::ALL ) return true;
-		if ( graph.importer.unwrap == pod::Graph::Importer::NONE ) return false;
+	bool asks( uf::graph::ImportContext& graph, size_t index ) {
+		if ( graph.importer.unwrap == uf::graph::Importer::ALL ) return true;
+		if ( graph.importer.unwrap == uf::graph::Importer::NONE ) return false;
 		const auto* said = uf::graph::meshDeltaOf( graph, (int32_t) index );
 		return said && said->unwrap;
 	}
@@ -30,8 +30,8 @@ namespace {
 	}
 }
 
-size_t uf::graph::unwrap( pod::Graph& graph ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+size_t uf::graph::unwrap( uf::graph::ImportContext& graph ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	const auto& model = *graph.model;
 
 	// a draw's triangles' corners (its own vertices) and where they start in its page

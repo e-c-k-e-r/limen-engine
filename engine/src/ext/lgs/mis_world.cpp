@@ -126,7 +126,7 @@ namespace impl {
 		return radius < big ? radius : 0.0f; // a portal that the edges did not close
 	}
 
-	void processRooms( pod::Graph& graph, impl::DarkContext& ctx ) {
+	void processRooms( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
 		auto& model = uf::graph::ownModel( graph );
 		for ( const auto& room : ctx.rooms ) {
 			auto nodeID = model.nodes.size();
@@ -147,7 +147,7 @@ namespace impl {
 			{
 				const pod::Vector3f centre = impl::convertPos_NewDark( room.center );
 				const pod::Vector3f half = uf::vector::abs( impl::convertPos_NewDark( localExtents ) );
-				auto& region = uf::graph::importOf( graph ).regions.emplace_back();
+				auto& region = graph.regions.emplace_back();
 				region.id = room.roomId;
 				region.node = (int32_t) nodeID;
 				region.bounded = true;
@@ -171,14 +171,14 @@ namespace impl {
 		}
 	}
 
-	void parseWorld( pod::Graph& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	void parseWorld( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* header = reader.read<impl::WRHeader>();
 		if ( !header ) return;
 
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-		auto& lightLayers = uf::graph::ofGraph<pod::LightLayers>( graph ); // (`layers` is a face's below)
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
+		auto& lightLayers = uf::graph::ofHolder<pod::LightLayers>( graph ); // (`layers` is a face's below)
 	#if !UF_ENV_DREAMCAST
 		uf::graph::builderOf( graph ).set( "graph.ambient.follow", true );
 	#endif
@@ -441,7 +441,7 @@ namespace impl {
 						centre = centre / (float) poly.count;
 						const pod::Vector3f normal = uf::vector::normalize( impl::convertPos_NewDark( plane.normal, 1.0f ) );
 						const pod::Vector3f cube[6] = { sum, sum, sum, sum, sum, sum };
-						uf::graph::ofGraph<pod::AmbientProbes>( graph ).add( centre + normal * 0.5f, cube, uf::graph::tokenOf( graph ) );
+						uf::graph::ofHolder<pod::AmbientProbes>( graph ).add( centre + normal * 0.5f, cube, uf::graph::tokenOf( graph ) );
 					}
 				}
 			#endif

@@ -111,19 +111,19 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 }
 
 bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t size ) {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	uf::description::Builder said;
 	said.set( "graph.storage.own", true ); // (not the scene's: nothing of it goes to the GPU, and it goes with it)
 	said.set( "graph.exporter.enabled", false );
-	said.set( "graph.exporter.unwrap", (uint8_t) pod::Graph::Importer::NONE );
+	said.set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE );
 	said.set( "graph.exporter.optimize.enabled", false );
 	said.set( "graph.baking.enabled", false );
 	said.set( "graph.stream.enabled", uf::property::Toggle::OFF ); // (its meshes read now: what it is drawn from)
 	said.set( "graph.renderer.render", false );
 	graph.layers = { std::make_shared<const uf::description::Description>( said.build() ) };
 	uf::graph::load( graph, model );
-	if ( !graph.importing || !graph.importing->store ) return false;
-	auto& resources = graph.importing->store->getComponent<uf::graph::Resources>(); // (the store its import kept of its own)
+	if ( !graph.store ) return false;
+	auto& resources = graph.store->getComponent<uf::graph::Resources>(); // (the store its import kept of its own)
 
 	uf::stl::vector<Triangle> triangles;
 	const auto& graphModel = *graph.model;
@@ -177,7 +177,6 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 	}
 	// (from the front, its left and a little above: a Source model's front is +z here)
 	out = uf::graph::pictures::draw( triangles, size, { -1.0f, 0.75f, 1.25f } );
-	graph.importing = nullptr; // (nothing of it is on the GPU: uf::graph::destroy would ask the renderer for a rebuild)
 	return !triangles.empty();
 }
 

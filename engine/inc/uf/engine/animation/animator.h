@@ -43,7 +43,7 @@ namespace uf {
 
 		// its rig and ragdoll as its graph's description says them (`graph.ik`, `graph.springs`, `graph.springChains`, `graph.colliders`,
 		// `graph.rig.*`, `graph.ragdoll.*`, `graph.physics.ragdoll`) and what it plays on load (`graph.animations.*`): read as it is built, set
-		// through its graph's entity
+		// through its root
 		struct UF_API Rigging {
 			struct { uf::stl::string animation = ""; float speed = 1.0f; } animations;
 			uf::stl::vector<pod::rig::Chain> ik;
@@ -62,13 +62,13 @@ namespace uf {
 	};
 
 	namespace animator {
-		// the graph's (its root entity's; none: NULL)
-		Animator* UF_API of( pod::Graph& );
-		// made again from the graph's skinned meshes, skins and clips, posed as their nodes are; on its root entity (none: NULL)
-		Animator* UF_API build( pod::Graph& );
+		// an instance's (on its root; none: NULL)
+		Animator* UF_API of( uf::Object& root );
+		// made again from its model's skinned meshes, skins and clips, posed as their nodes are; on its root (none: NULL)
+		Animator* UF_API build( uf::Object& root );
 		// a node's joint (NULL: not one); one made of it and what is above it, at rest as their descriptions place them (what a rig moves is one)
 		Animator::Joint* UF_API jointOf( Animator*, int32_t node );
-		Animator::Joint* UF_API add( pod::Graph&, Animator&, int32_t node );
+		Animator::Joint* UF_API add( const uf::graph::Model&, Animator&, int32_t node );
 		// a node's pose: its joint's (not a joint: a scratch, not kept)
 		pod::Transform<>& UF_API pose( Animator*, int32_t node );
 		// a node's world matrix this pass (graph space): its joint's, made once a pass (not a joint: identity)

@@ -41,8 +41,9 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 	sceneMetadata.shadow.world.covers = true; // (its box: the scene's models', as they come in, see the start)
 	UF_MSG_DEBUG_IN(Scene, "Temporarily altering shadow limits...");
 
-	// (read after the scene's limits are set: those are its defaults', not what its `shadows` says; its own `baking`, else its graph's)
-	if ( !uf::description::load( self, metadata ) ) uf::description::load( self, Metadata::ofGraph(), &metadata );
+	// (read after the scene's limits are set: those are its defaults', not what its `shadows` says; its own `baking`, else its graph's; an instance's root's
+	// was read as its instance was made, over what its import says too)
+	if ( !this->hasComponent<uf::graph::Instance>() && !uf::description::load( self, metadata ) ) uf::description::load( self, Metadata::ofGraph(), &metadata );
 	metadata.loaded();
 
 	this->addHook( "entity:PostInitialization.%UID%", [&](){
@@ -88,8 +89,8 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 			constexpr float big = std::numeric_limits<float>::max();
 			pod::AABB box{ .min = { big, big, big }, .max = { -big, -big, -big } };
 			uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
-				if ( !entity->hasComponent<pod::Graph>() ) return;
-				const auto bounds = uf::graph::bounds( entity->getComponent<pod::Graph>() );
+				if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) return;
+				const auto bounds = uf::graph::bounds( *entity );
 				if ( bounds.min.x <= bounds.max.x ) { box.min = uf::vector::min( box.min, bounds.min ); box.max = uf::vector::max( box.max, bounds.max ); }
 			});
 			if ( box.min.x <= box.max.x && ( world.min.x > world.max.x || uf::vector::norm( box.min - world.min ) + uf::vector::norm( box.max - world.max ) > 0.01f ) ) { world.min = box.min; world.max = box.max; metadata.start.changed = uf::time::current; }
@@ -132,9 +133,8 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	{
 		const auto directory = uf::io::directory( metadata.output );
 		uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
-			if ( !entity->hasComponent<pod::Graph>() ) return;
-			auto& graph = entity->getComponent<pod::Graph>();
-			if ( uf::io::directory( graph.name ) == directory ) uf::graph::bakeAmbient( graph, images );
+			if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) return;
+			if ( uf::io::directory( uf::graph::modelOf( *entity ).uri ) == directory ) uf::graph::bakeAmbient( *entity, images );
 		});
 	}
 
@@ -224,25 +224,22 @@ namespace {
 		if ( json.contains( "baking" ) ) ::upgradeOf( json["baking"] );
 		if ( json.contains( "graph" ) && json["graph"].is_object() && json["graph"].contains( "baking" ) ) ::upgradeOf( json["graph"]["baking"] );
 	}
-	// a graph's baker (on its graph's root entity) is its graph's description's: its entity's `graph.baking` (kept whether it bakes or not: uf::graph::process);
+	// an instance's baker (on its root) is its graph's description's: its entity's `graph.baking` (kept whether it bakes or not: uf::graph::process);
 	// another's its own `baking`
 	static uf::StaticInitialization bakingProperties( []{
 		using Metadata = ext::BakingBehavior::Metadata;
 		// (a baker's settings: not what a record keeps)
-		uf::property::Binding own{ &Metadata::properties(), []( uf::Entity& e ) -> void* { return e.hasComponent<Metadata>() && !e.hasComponent<pod::Graph>() ? (void*) &e.getComponent<Metadata>() : nullptr; }, nullptr, ::upgrade };
+		uf::property::Binding own{ &Metadata::properties(), []( uf::Entity& e ) -> void* { return e.hasComponent<Metadata>() && !e.hasComponent<uf::graph::Instance>() ? (void*) &e.getComponent<Metadata>() : nullptr; }, nullptr, ::upgrade };
 		own.recorded = false;
 		uf::property::bind( own );
 		// (`enabled` changed: active as it says now, whatever its lightmaps made it; redrawn)
 		uf::property::Binding graphs{ &Metadata::ofGraph(), []( uf::Entity& e ) -> void* {
-			if ( !e.hasComponent<pod::Graph>() ) return nullptr;
-			auto* root = e.getComponent<pod::Graph>().rootEntity;
-			return root && root->hasComponent<Metadata>() ? (void*) &root->getComponent<Metadata>() : nullptr;
+			return e.hasComponent<uf::graph::Instance>() && e.hasComponent<Metadata>() ? (void*) &e.getComponent<Metadata>() : nullptr;
 		}, []( uf::Entity& e, const uf::property::Property& property ) {
-			if ( !( property.changes & Metadata::BAKE ) || !e.hasComponent<pod::Graph>() ) return;
-			auto& graph = e.getComponent<pod::Graph>();
-			auto& metadata = graph.rootEntity->getComponent<Metadata>();
+			if ( !( property.changes & Metadata::BAKE ) || !e.hasComponent<uf::graph::Instance>() || !e.hasComponent<Metadata>() ) return;
+			auto& metadata = e.getComponent<Metadata>();
 			metadata.active = metadata.enabled;
-			uf::graph::redraw( graph );
+			uf::graph::redraw( e );
 		} };
 		graphs.recorded = false;
 		uf::property::bind( graphs );

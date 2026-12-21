@@ -34,7 +34,7 @@ namespace uf {
 			bool fromFile = false; // a child file its entity's description lists: what it makes is identified by that file
 
 			uf::Serializer metadata;
-			// what loads it: its description layers (a graph's: pod::Graph::layers), its files' folder, the URI its parent named it by
+			// what loads it: its description layers (a graph's: uf::graph::ImportContext::layers), its files' folder, the URI its parent named it by
 			uf::stl::vector<std::shared_ptr<const uf::description::Description>> layers;
 			uf::stl::string root, parentUri;
 

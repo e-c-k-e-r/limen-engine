@@ -227,7 +227,7 @@ namespace impl {
 		return true;
 	}
 
-	void processSongs( pod::Graph& graph, impl::DarkContext& ctx ) {
+	void processSongs( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
 		uf::stl::vector<uf::stl::string> songFiles = uf::vfs::list("SND://song/", ".snc");
 		if ( songFiles.empty() ) songFiles = uf::vfs::list("SND://", ".snc");
 
@@ -311,7 +311,7 @@ namespace impl {
 	}
 	// the mission's schemas -> `sound.schemas` (uf::sound `schema:`, `tags:`): volume from millibels, radius by the game's rule ((5000 + volume) / 55
 	// feet), once if flagged
-	void processSchema( pod::Graph& graph, impl::DarkContext& ctx ) {
+	void processSchema( uf::graph::ImportContext& graph, impl::DarkContext& ctx ) {
 		uf::stl::vector<uf::sound::Schema> schemas;
 		for ( const auto& [id, schema] : ctx.schemas ) {
 			if ( schema.wavs.empty() ) continue;

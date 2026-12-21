@@ -292,7 +292,7 @@ TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 	Bench b( 0x50A00006 );
 	// what its importer made of a Dark object: its description's keys, its id, its behaviours bound
 	const auto imported = [&]( const ext::lgs::DarkObject& dark, const char* name, const pod::Vector3f& place ) -> uf::Object& {
-		pod::Graph graph;
+		uf::graph::ImportContext graph;
 		const auto& node = uf::graph::ownModel( graph ).nodes.emplace_back();
 		ext::lgs::describeClass( graph, node, dark );
 		const auto& built = uf::graph::builderOf( graph, node ).description();

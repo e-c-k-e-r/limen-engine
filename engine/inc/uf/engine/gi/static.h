@@ -112,11 +112,11 @@ namespace uf {
 		// dynamic instances as the voxelizing pass reads them (count, total triangles, then per instance)
 		bool UF_API dynamics( uf::renderer::SceneId, const uf::stl::vector<uint32_t>& instances, const uf::stl::vector<uint32_t>& triangles );
 		// grid of the static triangles per slice of the partition, as loaded now
-		size_t UF_API meshChanged( pod::Graph& graph, int32_t meshID = -1, double budgetMs = 0.0 );
+		size_t UF_API meshChanged( uf::Object& root, int32_t meshID = -1, double budgetMs = 0.0 );
 		// only triangles within `engine.scenes.gi.reach` of the eye are gridded (0 = no limit)
 		// rebuilt for the eye over the frames that follow, `budgetMs` of each
-		size_t UF_API follow( pod::Graph& graph, const pod::Vector3f& eye, double budgetMs = 8.0 );
-		// each of a scene's graphs with a static world follows its controller's eye (`engine.scenes.gi.reach`; none: the grid stays as it was made)
+		size_t UF_API follow( uf::Object& root, const pod::Vector3f& eye, double budgetMs = 8.0 );
+		// each of a scene's instances with a static world follows its controller's eye (`engine.scenes.gi.reach`; none: the grid stays as it was made)
 		void UF_API followEye( uf::Scene& scene );
 		// `engine.scenes.gi.reach`, in metres (0: the grid is not limited to what is near the eye)
 		float UF_API reach();

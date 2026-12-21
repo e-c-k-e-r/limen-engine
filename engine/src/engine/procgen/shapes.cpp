@@ -133,9 +133,9 @@ namespace {
 	}
 }
 
-void uf::procgen::loadShapes( pod::Graph& graph, const uf::stl::string& filename ) {
+void uf::procgen::loadShapes( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	uf::Serializer file;
 	if ( !file.readFromFile( filename ) ) return;

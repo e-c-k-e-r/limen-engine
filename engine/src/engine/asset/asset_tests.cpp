@@ -16,7 +16,7 @@ TEST(Asset_AKindIsFoundByItsNameThenItsExtension, {
 	EXPECT_TRUE( json && json->type == uf::asset::Type::JSON );
 	// a graph saved by the exporter is a .json too, known by its name
 	const auto* graph = uf::asset::loaderOf( "maps/x/graph.json" );
-	EXPECT_TRUE( graph && graph->type == uf::asset::Type::GRAPH && graph->kind == TYPE_HASH(pod::Graph) );
+	EXPECT_TRUE( graph && graph->type == uf::asset::Type::GRAPH && graph->kind == TYPE_HASH(uf::graph::Staged) );
 	const auto* town = uf::asset::loaderOf( "a.town" );
 	EXPECT_TRUE( town && town->type == uf::asset::Type::GRAPH );
 	EXPECT_TRUE( uf::asset::loaderOf( "a.nothing" ) == NULL );
@@ -41,19 +41,19 @@ TEST(Asset_TheFrontDoorReadsAFileOnceAsWhatItIs, {
 
 TEST(Asset_AFileIsReadAsEachKindItsImportersRead, {
 #if UF_USE_GLTF
-	EXPECT_TRUE( uf::asset::loaderOf( "a.glb", TYPE_HASH(pod::Graph) ) != NULL );
-	EXPECT_TRUE( uf::asset::loaderOf( "a.glb" ) && uf::asset::loaderOf( "a.glb" )->kind == TYPE_HASH(pod::Graph) ); // (what a model is, asked as nothing)
+	EXPECT_TRUE( uf::asset::loaderOf( "a.glb", TYPE_HASH(uf::graph::Staged) ) != NULL );
+	EXPECT_TRUE( uf::asset::loaderOf( "a.glb" ) && uf::asset::loaderOf( "a.glb" )->kind == TYPE_HASH(uf::graph::Staged) ); // (what a model is, asked as nothing)
 	EXPECT_TRUE( uf::asset::loaderOf( "a.glb", TYPE_HASH(uf::Image) ) != NULL ); // (and its images, alone: #image/<n>)
 #endif
 #if UF_USE_VALVE
 	EXPECT_TRUE( uf::asset::loaderOf( "materials/a.vtf", TYPE_HASH(uf::Image) ) != NULL );
 	EXPECT_TRUE( uf::asset::loaderOf( "materials/a.vmt", TYPE_HASH(uf::Image) ) != NULL );
-	EXPECT_TRUE( uf::asset::loaderOf( "maps/a.bsp", TYPE_HASH(pod::Graph) ) != NULL );
+	EXPECT_TRUE( uf::asset::loaderOf( "maps/a.bsp", TYPE_HASH(uf::graph::Staged) ) != NULL );
 #endif
 #if UF_USE_LGS
 	EXPECT_TRUE( uf::asset::loaderOf( "fam/a.pcx", TYPE_HASH(uf::Image) ) != NULL );
 #endif
-	EXPECT_TRUE( uf::asset::loaderOf( "a.png", TYPE_HASH(pod::Graph) ) == NULL );
+	EXPECT_TRUE( uf::asset::loaderOf( "a.png", TYPE_HASH(uf::graph::Staged) ) == NULL );
 })
 
 #if UF_USE_VALVE
@@ -91,23 +91,22 @@ TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 	// (a saved graph of one image, written for it where the asset system reads models: under data/)
 	const uf::stl::string base = uf::io::root + "zz_tests/asset-image";
 	uf::io::mkdir( base );
-	pod::Graph written;
+	uf::graph::ImportContext written;
 	auto& resources = uf::graph::storeOf( written ).getComponent<uf::graph::Resources>();
-	written.name = base + "/model.gltf";
+	uf::graph::ownModel( written ).uri = base + "/model.gltf";
 	auto& exporter = written.exporter;
 	exporter.encoding = "json"; exporter.compression = "none"; exporter.target = "pc";
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
 	uf::graph::ownModel( written ).images = { "checker" };
 	resources.images["checker"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
-	const uf::stl::string graph = uf::graph::save( written, written.name );
-	written.importing = nullptr;
+	const uf::stl::string graph = uf::graph::save( written, written.exporter, written.model->uri );
 	const uf::stl::string uri = graph + "#image/checker";
 	const bool had = uf::asset::has( uri );
 	auto* image = uf::asset::load<uf::Image>( uri );
 	EXPECT_TRUE( image != NULL );
 	if ( image ) EXPECT_GT( image->getDimensions().x, 0u );
 	EXPECT_TRUE( uf::asset::load<uf::Image>( graph + "#image/nothing" ) == NULL );
-	EXPECT_TRUE( uf::asset::loaderOf( graph ) && uf::asset::loaderOf( graph )->kind == TYPE_HASH(pod::Graph) ); // (a saved graph is a graph when not asked as an image)
+	EXPECT_TRUE( uf::asset::loaderOf( graph ) && uf::asset::loaderOf( graph )->kind == TYPE_HASH(uf::graph::Staged) ); // (a saved graph is a graph when not asked as an image)
 	if ( !had ) uf::asset::remove( uri );
 	std::filesystem::remove_all( uf::vfs::resolveBase( uf::io::root + "zz_tests" ).c_str() );
 })
@@ -117,7 +116,7 @@ namespace {
 	// a graph of System Shock 2's MEDSCI1 in the scene (loaded by the dark scene)
 	bool medsciLoaded() {
 		if ( uf::scene::scenes.empty() ) return false;
-		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) if ( entity->hasComponent<pod::Graph>() && uf::string::lowercase( entity->getComponent<pod::Graph>().name ).ends_with( "medsci1.mis" ) ) return true;
+		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) if ( uf::graph::instanceOf( std::as_const( *entity ) ) && uf::string::lowercase( uf::graph::modelOf( *entity ).uri ).ends_with( "medsci1.mis" ) ) return true;
 		return false;
 	}
 }

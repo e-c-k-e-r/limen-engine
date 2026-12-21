@@ -371,12 +371,11 @@ namespace {
 		::joints.clear();
 		auto& scene = uf::scene::getCurrentScene();
 		for ( auto* entity : scene.getGraph() ) {
-			if ( !entity->hasComponent<pod::Graph>() ) continue;
-			auto& graph = entity->getComponent<pod::Graph>();
-			const auto& model = *graph.model;
+			if ( !uf::graph::instanceOf( *entity ) ) continue;
+			const auto& model = uf::graph::modelOf( *entity );
 			if ( model.skins.empty() ) continue;
-			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) if ( auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( graph, index ) : NULL ) ::joints.insert( joint );
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *entity );
+			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) if ( auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( *entity, index ) : NULL ) ::joints.insert( joint );
 		}
 	}
 	template<typename F> void bodiless( F each ) {
@@ -415,16 +414,15 @@ namespace {
 		float boned = 10.0f * uf::gui::scale();
 		const pod::Vector2f mouse = { at.x + 0.5f, at.y + 0.5f };
 		for ( auto* owner : scene.getGraph() ) {
-			if ( !owner->hasComponent<pod::Graph>() ) continue;
-			auto& graph = owner->getComponent<pod::Graph>();
-			const auto& model = *graph.model;
+			if ( !uf::graph::instanceOf( *owner ) ) continue;
+			const auto& model = uf::graph::modelOf( *owner );
 			if ( model.skins.empty() ) continue;
-			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
 			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) {
 				if ( index < 0 || index >= (int32_t) model.nodes.size() ) continue;
 				const auto& node = model.nodes[index];
-				auto* joint = uf::graph::entityOf( graph, index );
-				auto* above = node.parent < (int32_t) model.nodes.size() ? uf::graph::entityOf( graph, node.parent ) : NULL;
+				auto* joint = uf::graph::entityOf( *owner, index );
+				auto* above = node.parent < (int32_t) model.nodes.size() ? uf::graph::entityOf( *owner, node.parent ) : NULL;
 				if ( !joint || !above ) continue;
 				const auto head = ::placeOf( *above ), tail = ::placeOf( *joint );
 				const auto a = view.project( head ), b = view.project( tail );
@@ -447,19 +445,19 @@ namespace {
 		::skeleton.clear();
 		auto* chosen = ::selection();
 		if ( !chosen ) return;
-		pod::Graph* graph = NULL;
-		if ( chosen->hasComponent<pod::Graph>() ) graph = &chosen->getComponent<pod::Graph>(); else uf::graph::nodeOf( *chosen, &graph );
-		if ( !graph || graph->model->skins.empty() ) return;
-		const auto& model = *graph->model;
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( *graph );
+		uf::Object* root = NULL;
+		if ( uf::graph::instanceOf( *chosen ) ) root = chosen; else uf::graph::nodeOf( *chosen, &root );
+		if ( !root || uf::graph::modelOf( *root ).skins.empty() ) return;
+		const auto& model = uf::graph::modelOf( *root );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *root );
 		uf::stl::unordered_set<int32_t> in;
 		for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) in.insert( index );
 		for ( auto index : in ) {
-			auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( *graph, index ) : NULL;
+			auto* joint = index < (int32_t) model.nodes.size() ? uf::graph::entityOf( *root, index ) : NULL;
 			if ( !joint ) continue;
 			const auto& node = model.nodes[index];
 			Bone bone; bone.joint = joint;
-			if ( in.count( node.parent ) ) bone.parent = uf::graph::entityOf( *graph, node.parent );
+			if ( in.count( node.parent ) ) bone.parent = uf::graph::entityOf( *root, node.parent );
 			::skeleton.emplace_back( bone );
 		}
 	}
@@ -641,11 +639,11 @@ namespace {
 		}
 	}
 	// a node's mesh by its own box (the primitives', in its space), turned as its entity is
-	bool meshBox( pod::Graph& graph, const pod::Node& node, const pod::Vector4f& colour ) {
-		const auto& model = *graph.model;
-		auto* entity = uf::graph::entityOf( graph, (int32_t) ( &node - model.nodes.data() ) );
+	bool meshBox( uf::Object& root, const pod::Node& node, const pod::Vector4f& colour ) {
+		const auto& model = uf::graph::modelOf( root );
+		auto* entity = uf::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
 		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() || !entity ) return false;
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 		auto it = resources.primitives.map.find( model.primitives[node.mesh] );
 		if ( it == resources.primitives.map.end() || it->second.empty() ) return false;
 		pod::AABB bounds = { it->second.front().instance.bounds.min, it->second.front().instance.bounds.max };
@@ -664,12 +662,11 @@ namespace {
 			::box( { around.min - pod::Vector3f{ pad, pad, pad }, around.max + pod::Vector3f{ pad, pad, pad } }, colour );
 			return;
 		}
-		pod::Graph* graph = NULL;
-		if ( auto* node = uf::graph::nodeOf( entity, &graph ); node && graph && ::meshBox( *graph, *node, colour ) ) return;
-		if ( entity.hasComponent<pod::Graph>() ) {
-			auto& own = entity.getComponent<pod::Graph>();
+		uf::Object* root = NULL;
+		if ( auto* node = uf::graph::nodeOf( entity, &root ); node && root && ::meshBox( *root, *node, colour ) ) return;
+		if ( uf::graph::instanceOf( entity ) ) {
 			bool any = false;
-			for ( const auto& node : own.model->nodes ) any = ::meshBox( own, node, colour ) || any;
+			for ( const auto& node : uf::graph::modelOf( entity ).nodes ) any = ::meshBox( entity, node, colour ) || any;
 			if ( any ) return;
 		}
 		if ( entity.hasComponent<pod::Transform<>>() ) ::cross( uf::transform::flatten( entity.getComponent<pod::Transform<>>() ).position, 10.0f, colour );
@@ -710,14 +707,14 @@ namespace {
 	}
 	// the objects that draw an entity and what is under it, as many as the pass takes
 	void objectsOf( uf::Object& entity, uf::stl::vector<uf::renderer::ObjectId>& objects, size_t depth = 0 ) {
-		const auto add = [&]( const pod::Graph& graph, const pod::Node& node ) {
-			const auto object = uf::graph::objectOf( graph, (int32_t) ( &node - graph.model->nodes.data() ) );
+		const auto add = [&]( const uf::Object& root, const pod::Node& node ) {
+			const auto object = uf::graph::objectOf( root, (int32_t) ( &node - uf::graph::modelOf( root ).nodes.data() ) );
 			if ( node.mesh < 0 || !object || objects.size() >= 64 ) return;
 			if ( std::find( objects.begin(), objects.end(), object ) == objects.end() ) objects.emplace_back( object );
 		};
-		pod::Graph* graph = NULL;
-		if ( const auto* node = uf::graph::nodeOf( entity, &graph ) ) add( *graph, *node );
-		else if ( entity.hasComponent<pod::Graph>() ) { const auto& own = entity.getComponent<pod::Graph>(); for ( const auto& node : own.model->nodes ) add( own, node ); }
+		uf::Object* root = NULL;
+		if ( const auto* node = uf::graph::nodeOf( entity, &root ) ) add( *root, *node );
+		else if ( uf::graph::instanceOf( entity ) ) { for ( const auto& node : uf::graph::modelOf( entity ).nodes ) add( entity, node ); }
 		if ( depth < 8 ) for ( auto* child : entity.getChildren() ) ::objectsOf( *(uf::Object*) child, objects, depth + 1 );
 	}
 	size_t outlined = 0;
@@ -774,40 +771,38 @@ namespace {
 	bool nodeOf( uf::Object& entity, uf::Object*& owner, int32_t& index );
 	uf::Object* byUid( size_t uid );
 	// a node's ID in its graph ("#<index>": one that says another's ID, by its place while it is here: not kept by it)
-	uf::stl::string nodeIdOf( const pod::Graph& graph, int32_t index ) { const auto id = uf::graph::idOf( graph, index ); return id.empty() ? FMT_FORMAT( "#{}", index ) : id; }
-	int32_t nodeIndexOf( const pod::Graph& graph, const uf::stl::string& id ) {
-		if ( !id.starts_with( "#" ) ) return uf::graph::nodeOf( graph, id );
+	uf::stl::string nodeIdOf( const uf::Object& root, int32_t index ) { const auto id = uf::graph::idOf( uf::graph::modelOf( root ), index ); return id.empty() ? FMT_FORMAT( "#{}", index ) : id; }
+	int32_t nodeIndexOf( const uf::Object& root, const uf::stl::string& id ) {
+		const auto& model = uf::graph::modelOf( root );
+		if ( !id.starts_with( "#" ) ) return uf::graph::nodeOf( model, id );
 		const auto index = (int32_t) std::strtol( id.c_str() + 1, NULL, 10 );
-		return index >= 0 && index < (int32_t) graph.model->nodes.size() ? index : -1;
+		return index >= 0 && index < (int32_t) model.nodes.size() ? index : -1;
 	}
 	Key keyOf( uf::Object& entity ) {
 		uf::Object* owner = NULL; int32_t index = -1;
 		if ( !::nodeOf( entity, owner, index ) ) return { entity.getUid() };
 		Key key;
-		key.node.emplace_back( ::nodeIdOf( owner->getComponent<pod::Graph>(), index ) );
+		key.node.emplace_back( ::nodeIdOf( *owner, index ) );
 		uf::Object* at = owner;
-		for ( uf::Object* outer = NULL; ::nodeOf( *at, outer, index ); at = outer ) key.node.insert( key.node.begin(), ::nodeIdOf( outer->getComponent<pod::Graph>(), index ) );
+		for ( uf::Object* outer = NULL; ::nodeOf( *at, outer, index ); at = outer ) key.node.insert( key.node.begin(), ::nodeIdOf( *outer, index ) );
 		key.owner = at->getUid();
 		return key;
 	}
-	// where a node is now: its graph, its place there and that graph's entity (none: a node on the way is away), and the graph that is no node's
-	struct Place { pod::Graph* graph = NULL; int32_t index = -1; uf::Object* holder = NULL; pod::Graph* root = NULL; };
+	// where a node is now: the root of the instance it is of and its place there (none: a node on the way is away), and the root that is no node's
+	struct Place { uf::Object* root = NULL; int32_t index = -1; uf::Object* top = NULL; };
 	Place placeOf( const Key& key ) {
 		Place place;
 		auto* at = key.isNode() ? ::byUid( key.owner ) : NULL;
-		if ( !at || !at->hasComponent<pod::Graph>() ) return place;
-		place.root = &at->getComponent<pod::Graph>();
-		for ( size_t n = 0; at && at->hasComponent<pod::Graph>(); ++n ) {
-			auto& graph = at->getComponent<pod::Graph>();
-			const auto index = ::nodeIndexOf( graph, key.node[n] );
+		if ( !at || !uf::graph::instanceOf( *at ) ) return place;
+		place.top = at;
+		for ( size_t n = 0; at && uf::graph::instanceOf( *at ); ++n ) {
+			const auto index = ::nodeIndexOf( *at, key.node[n] );
 			if ( index < 0 ) break;
-			if ( n + 1 == key.node.size() ) { place.graph = &graph; place.index = index; place.holder = at; break; }
-			at = uf::graph::entityOf( graph, index );
+			if ( n + 1 == key.node.size() ) { place.root = at; place.index = index; break; }
+			at = uf::graph::entityOf( *at, index );
 		}
 		return place;
 	}
-	// a node's graph (NULL: its graph's entity is gone, or a node on the way is away)
-	pod::Graph* graphOf( const Key& key ) { return ::placeOf( key ).graph; }
 	bool under( uf::Entity& root, const uf::Entity* entity ) {
 		for ( auto* child : root.getChildren() ) if ( child == entity || ::under( *child, entity ) ) return true;
 		return false;
@@ -816,33 +811,34 @@ namespace {
 	uf::Object* entityOf( const Key& key ) {
 		if ( !key.isNode() ) return ::byUid( key.uid );
 		const auto place = ::placeOf( key );
-		auto* entity = place.graph ? uf::graph::entityOf( *place.graph, place.index ) : NULL;
-		// (one the game took out is still its node's: only one under its graph's entity is there)
-		return entity && ::under( *place.holder, entity ) ? entity : NULL;
+		auto* entity = place.root ? uf::graph::entityOf( *place.root, place.index ) : NULL;
+		// (one the game took out is still its node's: only one under its root is there)
+		return entity && ::under( *place.root, entity ) ? entity : NULL;
 	}
 	// whether a node is kept by its IDs (not: one that says another's ID, by its place)
 	bool keptById( const Key& key ) {
 		for ( const auto& id : key.node ) if ( id.starts_with( "#" ) ) return false;
 		return true;
 	}
-	// a node's delta in its graph: the editor's (made over what the rest say), else what its graph's layers say of it, as one
-	std::shared_ptr<const uf::description::Description> deltaIn( const pod::Graph& graph, int32_t index ) {
-		if ( index < 0 || index >= (int32_t) graph.model->nodes.size() ) return NULL;
-		if ( const auto found = graph.deltas.find( uf::graph::idOf( graph, index ) ); found != graph.deltas.end() && found->second ) return found->second;
-		const auto layers = uf::graph::deltasOf( graph, index );
+	// a node's delta in its instance: the editor's (made over what the rest say), else what its root's layers say of it, as one
+	std::shared_ptr<const uf::description::Description> deltaIn( const uf::Object& root, int32_t index ) {
+		const auto& model = uf::graph::modelOf( root );
+		if ( index < 0 || index >= (int32_t) model.nodes.size() ) return NULL;
+		if ( const auto* deltas = root.getComponentPointer<uf::graph::Deltas>() ) if ( const auto found = deltas->nodes.find( uf::graph::idOf( model, index ) ); found != deltas->nodes.end() && found->second ) return found->second;
+		const auto layers = uf::graph::deltasOf( root, index );
 		if ( layers.size() < 2 ) return layers.empty() ? NULL : layers.front();
 		auto merged = std::make_shared<uf::description::Description>( *layers.front() );
 		for ( size_t i = 1; i < layers.size(); ++i ) uf::description::overlay( *merged, *layers[i] );
 		return merged;
 	}
 	// a node's delta: what it is made with over what its importer made (what its file says, under what the editor says); what is changed of it is a delta
-	// made over it, the editor's, which it is made with again (and saved from). One of a graph a node holds is in that node's, among its `deltas`
+	// made over it, the editor's, which it is made with again (and saved from). One of an instance a node holds is in that node's, among its `deltas`
 	std::shared_ptr<const uf::description::Description> deltaOf( const Key& key ) {
 		const auto place = ::placeOf( key );
-		if ( place.graph ) return ::deltaIn( *place.graph, place.index );
-		// (a node of a graph of a node that is away: what the root's delta of that node says of it)
-		if ( !place.root || key.node.size() < 2 || !::keptById( key ) ) return NULL;
-		const auto outer = ::deltaIn( *place.root, uf::graph::nodeOf( *place.root, key.node.front() ) );
+		if ( place.root ) return ::deltaIn( *place.root, place.index );
+		// (a node of an instance of a node that is away: what the top root's delta of that node says of it)
+		if ( !place.top || key.node.size() < 2 || !::keptById( key ) ) return NULL;
+		const auto outer = ::deltaIn( *place.top, uf::graph::nodeOf( uf::graph::modelOf( *place.top ), key.node.front() ) );
 		const uf::description::Description* at = outer.get();
 		for ( size_t n = 1; at && n < key.node.size(); ++n ) at = at->delta( uf::description::Id::of( key.node[n] ) );
 		return at ? std::shared_ptr<const uf::description::Description>( outer, at ) : NULL; // (held by its outer's)
@@ -860,12 +856,13 @@ namespace {
 		const auto place = ::placeOf( key );
 		const auto id = uf::description::Id::of( key.node.back() );
 		if ( delta && delta->id != id ) { auto own = *delta; own.id = id; delta = std::make_shared<const uf::description::Description>( std::move( own ) ); }
-		if ( place.graph ) {
-			if ( delta ) place.graph->deltas[key.node.back()] = delta;
-			else place.graph->deltas.erase( key.node.back() );
+		if ( place.root ) {
+			auto& deltas = place.root->getComponent<uf::graph::Deltas>().nodes;
+			if ( delta ) deltas[key.node.back()] = delta;
+			else deltas.erase( key.node.back() );
 		}
-		// (kept where its graph is made from as its node is made again: among the deltas of the root's delta of that node)
-		if ( key.node.size() < 2 || !place.root ) return;
+		// (kept where its instance is made from as its node is made again: among the deltas of the top root's delta of that node)
+		if ( key.node.size() < 2 || !place.top ) return;
 		Key outer = key;
 		outer.node.resize( 1 );
 		const auto was = ::deltaOf( outer );
@@ -889,7 +886,7 @@ namespace {
 			if ( delta ) *it = *delta;
 			else at->deltas.erase( it );
 		}
-		place.root->deltas[key.node.front()] = std::make_shared<const uf::description::Description>( std::move( said ) );
+		place.top->getComponent<uf::graph::Deltas>().nodes[key.node.front()] = std::make_shared<const uf::description::Description>( std::move( said ) );
 	}
 
 	// where what is changed is written: an entity's own file, its entry in its file (one of a file's entities: `entities.<id>`), or the file of the graph
@@ -1074,7 +1071,7 @@ namespace {
 		if ( change.kind != Change::CHANGED ) { ::restructure( change, back ); to.emplace_back( std::move( change ) ); return; }
 		const bool node = change.key.isNode();
 		auto* entity = ::entityOf( change.key );
-		if ( !entity && !( node && ::placeOf( change.key ).root ) ) return; // (gone)
+		if ( !entity && !( node && ::placeOf( change.key ).top ) ) return; // (gone)
 		const bool first = !::edits.count( change.key );
 		auto& made = ::edited( change.key, entity );
 		const auto& now = back ? change.after : change.before; // (what one that is away is, as this finds it)
@@ -1154,10 +1151,9 @@ namespace {
 	}
 	// a graph's node that is an entity: its graph's entity and its index
 	bool nodeOf( uf::Object& entity, uf::Object*& owner, int32_t& index ) {
-		pod::Graph* graph = NULL;
-		const auto* node = uf::graph::nodeOf( entity, &graph, &owner );
+		const auto* node = uf::graph::nodeOf( entity, &owner );
 		if ( !node ) return false;
-		index = (int32_t) ( node - graph->model->nodes.data() );
+		index = (int32_t) ( node - uf::graph::modelOf( *owner ).nodes.data() );
 		return true;
 	}
 	// whether an asset entry of a file names another file (as it is read: from its folder)
@@ -1255,12 +1251,12 @@ namespace {
 		uf::Object* entity = NULL;
 		if ( made.node.isNode() ) {
 			const auto place = ::placeOf( made.node );
-			if ( !place.graph ) return NULL;
-			auto& graph = *place.graph;
+			if ( !place.root ) return NULL;
+			auto& root = *place.root;
 			::described( made.node, made.delta ); // (its delta as it was: no longer left out)
-			if ( !uf::graph::entityOf( graph, place.index ) ) if ( auto* instance = uf::graph::instanceOf( graph ) ) instance->despawned.insert( uf::graph::keyOf( graph, place.index ) ); // (left out as its region came back: not there either)
-			uf::graph::spawn( graph, place.index );
-			entity = uf::graph::entityOf( graph, place.index );
+			if ( !uf::graph::entityOf( root, place.index ) ) if ( auto* instance = uf::graph::instanceOf( root ) ) instance->despawned.insert( uf::graph::keyOf( *instance->model, place.index ) ); // (left out as its region came back: not there either)
+			uf::graph::spawn( root, place.index );
+			entity = uf::graph::entityOf( root, place.index );
 		} else {
 			auto* parent = ::byUid( made.parent );
 			if ( !parent ) parent = &scene;
@@ -1279,12 +1275,12 @@ namespace {
 	void takeOut( uf::Object& entity, const Made& made ) {
 		if ( ::selection() == &entity ) ::choose( NULL );
 		if ( made.node.isNode() ) {
-			if ( const auto place = ::placeOf( made.node ); place.graph ) {
+			if ( const auto place = ::placeOf( made.node ); place.root ) {
 				// (left out by its delta: not made again as its region comes back)
 				auto delta = made.delta ? *made.delta : uf::description::Description{};
 				delta.flags |= uf::description::Description::IGNORE_SET | uf::description::Description::IGNORE;
 				::described( made.node, std::make_shared<const uf::description::Description>( std::move( delta ) ) );
-				uf::graph::despawn( *place.graph, place.index );
+				uf::graph::despawn( *place.root, place.index );
 				return;
 			}
 		}
@@ -1412,7 +1408,7 @@ namespace {
 		if ( !added ) {
 			uf::Object* owner = NULL; int32_t index = -1;
 			if ( ::nodeOf( entity, owner, index ) ) {
-				made.node = ::keyOf( entity ); made.name = uf::graph::nameOf( owner->getComponent<pod::Graph>(), index );
+				made.node = ::keyOf( entity ); made.name = uf::graph::nameOf( uf::graph::modelOf( *owner ), index );
 				made.delta = ::deltaOf( made.node );
 			} else if ( ::entryOf( entity, made.listing, made.entry ) ) {
 				// one of a file's entities: what it is made of, to make it again (kept: one added and saved has it as its own), and its own entry there
@@ -1575,8 +1571,8 @@ namespace {
 		uf::Object* owner = NULL; int32_t index = -1;
 		if ( !::nodeOf( entity, owner, index ) || !owner ) return 0;
 		auto* map = ::findMap();
-		if ( owner != map || !owner->hasComponent<pod::Graph>() ) return 0;
-		const auto id = uf::graph::idOf( owner->getComponent<pod::Graph>(), index );
+		if ( owner != map || !uf::graph::instanceOf( *owner ) ) return 0;
+		const auto id = uf::graph::idOf( uf::graph::modelOf( *owner ), index );
 		const uint32_t said = (uint32_t) std::strtoul( id.c_str(), NULL, 10 );
 		return uf::geom::find( ::mapper.geom, said ) ? said : 0;
 	}
@@ -1603,13 +1599,13 @@ namespace {
 	uint32_t mapRay( const pod::Ray& ray, int32_t& face, float& t, pod::Vector3f& normal ) {
 		auto* map = ::findMap();
 		t = INFINITY;
-		if ( !map || !map->hasComponent<pod::Graph>() ) return 0;
-		auto& graph = map->getComponent<pod::Graph>();
+		if ( !map || !uf::graph::instanceOf( *map ) ) return 0;
+		const auto& model = uf::graph::modelOf( *map );
 		uint32_t best = 0;
-		for ( size_t i = 0, count = graph.model->nodes.size(); i < count; ++i ) {
-			auto* node = uf::graph::entityOf( graph, (int32_t) i );
+		for ( size_t i = 0, count = model.nodes.size(); i < count; ++i ) {
+			auto* node = uf::graph::entityOf( *map, (int32_t) i );
 			if ( !node ) continue;
-			const uint32_t id = (uint32_t) std::strtoul( uf::graph::idOf( graph, (int32_t) i ).c_str(), NULL, 10 );
+			const uint32_t id = (uint32_t) std::strtoul( uf::graph::idOf( model, (int32_t) i ).c_str(), NULL, 10 );
 			const auto* object = uf::geom::find( ::mapper.geom, id );
 			if ( !object ) continue;
 			const auto world = ::worldOf( *node );
@@ -1870,10 +1866,9 @@ namespace {
 		if ( ::mapper.choosing ) {
 			auto* map = ::byUid( ::mapper.uid );
 			if ( ++::mapper.waited > 600 ) ::mapper.choosing = 0; // (not made: let go)
-			else if ( map && map->hasComponent<pod::Graph>() ) {
-				auto& graph = map->getComponent<pod::Graph>();
-				const int32_t index = uf::graph::nodeOf( graph, FMT_FORMAT( "{}", ::mapper.choosing ) );
-				if ( auto* made = uf::graph::entityOf( graph, index ) ) { ::choose( made ); ::mapper.choosing = 0; }
+			else if ( map && uf::graph::instanceOf( *map ) ) {
+				const int32_t index = uf::graph::nodeOf( uf::graph::modelOf( *map ), FMT_FORMAT( "{}", ::mapper.choosing ) );
+				if ( auto* made = uf::graph::entityOf( *map, index ) ) { ::choose( made ); ::mapper.choosing = 0; }
 			}
 		}
 		::drawElements();
@@ -1912,10 +1907,9 @@ namespace {
 		pod::Transform<> world;
 		if ( const auto* object = uf::geom::find( ::mapper.geom, id ) ) world = object->transform;
 		auto* map = ::findMap();
-		if ( !map || !map->hasComponent<pod::Graph>() ) return world;
-		auto& graph = map->getComponent<pod::Graph>();
-		const int32_t index = uf::graph::nodeOf( graph, FMT_FORMAT( "{}", id ) );
-		auto* entity = uf::graph::entityOf( graph, index );
+		if ( !map || !uf::graph::instanceOf( *map ) ) return world;
+		const int32_t index = uf::graph::nodeOf( uf::graph::modelOf( *map ), FMT_FORMAT( "{}", id ) );
+		auto* entity = uf::graph::entityOf( *map, index );
 		return entity ? ::worldOf( *entity ) : world;
 	}
 	pod::Vector3f worldAt( const pod::Transform<>& world, const pod::Vector3f& p ) { return world.position + uf::quaternion::rotate( world.orientation, p * world.scale ); }
@@ -1977,8 +1971,8 @@ namespace {
 			return id;
 		}
 		auto* map = ::findMap();
-		if ( !map || !map->hasComponent<pod::Graph>() ) return 0;
-		auto& graph = map->getComponent<pod::Graph>();
+		if ( !map || !uf::graph::instanceOf( *map ) ) return 0;
+		const auto& model = uf::graph::modelOf( *map );
 		const auto view = ::view();
 		const pod::Vector2f at = { mouse.x + 0.5f, mouse.y + 0.5f };
 		float best = ( ::mapper.element == 1 ? 10.0f : 6.0f ) * uf::gui::scale(), depth = INFINITY;
@@ -1987,10 +1981,10 @@ namespace {
 			if ( !( off < best - 1.0f || ( off < best + 1.0f && z < depth ) ) ) return;
 			best = std::min( best, off ); depth = z; found = id; index = i;
 		};
-		for ( size_t n = 0, count = graph.model->nodes.size(); n < count; ++n ) {
-			auto* entity = uf::graph::entityOf( graph, (int32_t) n );
+		for ( size_t n = 0, count = model.nodes.size(); n < count; ++n ) {
+			auto* entity = uf::graph::entityOf( *map, (int32_t) n );
 			if ( !entity ) continue;
-			const uint32_t id = (uint32_t) std::strtoul( uf::graph::idOf( graph, (int32_t) n ).c_str(), NULL, 10 );
+			const uint32_t id = (uint32_t) std::strtoul( uf::graph::idOf( model, (int32_t) n ).c_str(), NULL, 10 );
 			const auto* object = uf::geom::find( ::mapper.geom, id );
 			if ( !object ) continue;
 			const auto world = ::worldOf( *entity );
@@ -2025,10 +2019,9 @@ namespace {
 		if ( !add ) chosen = { index };
 		else if ( it != chosen.end() ) chosen.erase( it );
 		else chosen.emplace_back( index );
-		if ( auto* map = ::findMap(); map && map->hasComponent<pod::Graph>() ) {
-			auto& graph = map->getComponent<pod::Graph>();
-			const int32_t node = uf::graph::nodeOf( graph, FMT_FORMAT( "{}", id ) );
-			if ( auto* entity = uf::graph::entityOf( graph, node ) ) ::choose( entity );
+		if ( auto* map = ::findMap(); map && uf::graph::instanceOf( *map ) ) {
+			const int32_t node = uf::graph::nodeOf( uf::graph::modelOf( *map ), FMT_FORMAT( "{}", id ) );
+			if ( auto* entity = uf::graph::entityOf( *map, node ) ) ::choose( entity );
 		}
 	}
 	// faces' textures the world's for the way each faces now, as big as they were (walls pulled out: made facing no way, by nothing)
@@ -2212,19 +2205,19 @@ namespace {
 	void drawElements() {
 		if ( !::mapper.on || !::mapper.element ) return;
 		auto* map = ::findMap();
-		if ( !map || !map->hasComponent<pod::Graph>() ) return;
+		if ( !map || !uf::graph::instanceOf( *map ) ) return;
 		::keepChosen();
-		auto& graph = map->getComponent<pod::Graph>();
+		const auto& model = uf::graph::modelOf( *map );
 		const auto view = ::view();
 		const float toGui = (float) uf::renderer::settings::width / ::viewport().x / uf::gui::scale();
 		const pod::Vector4f wire = { 0.5f, 0.55f, 0.65f, 1 }, bright = { 0.85f, 0.9f, 1.0f, 1 }, picked = { 1.0f, 0.55f, 0.1f, 1 }, lit = { 1.0f, 0.85f, 0.2f, 1 };
 		const auto screen = [&]( const pod::Vector3f& p, pod::Vector2f& out ) { const auto q = view.project( p ); out = { q.x * toGui, q.y * toGui }; return q.z > 0; };
 		const auto mark = [&]( const pod::Vector3f& p, float r, const pod::Vector4f& colour ) { pod::Vector2f s; if ( screen( p, s ) ) uf::gui::rect( { s.x - r, s.y - r, r * 2, r * 2 }, colour ); };
 		const auto line = [&]( const pod::Vector3f& a, const pod::Vector3f& b, float width, const pod::Vector4f& colour ) { pod::Vector2f s, t; if ( screen( a, s ) && screen( b, t ) ) uf::gui::line( s, t, width, colour ); };
-		for ( size_t n = 0, count = graph.model->nodes.size(); n < count; ++n ) {
-			auto* entity = uf::graph::entityOf( graph, (int32_t) n );
+		for ( size_t n = 0, count = model.nodes.size(); n < count; ++n ) {
+			auto* entity = uf::graph::entityOf( *map, (int32_t) n );
 			if ( !entity ) continue;
-			const uint32_t id = (uint32_t) std::strtoul( uf::graph::idOf( graph, (int32_t) n ).c_str(), NULL, 10 );
+			const uint32_t id = (uint32_t) std::strtoul( uf::graph::idOf( model, (int32_t) n ).c_str(), NULL, 10 );
 			const auto* object = uf::geom::find( ::mapper.geom, id );
 			if ( !object ) continue;
 			const auto world = ::worldOf( *entity );
@@ -2453,16 +2446,16 @@ namespace {
 	uf::stl::string mapConvert( uf::Object& chosen ) {
 		uf::Object* model = &chosen;
 		int32_t node = -1;
-		if ( !chosen.hasComponent<pod::Graph>() && !( ::nodeOf( chosen, model, node ) && model && model->hasComponent<pod::Graph>() ) ) return FMT_FORMAT( "error: {} is no model (nothing of it is drawn as a graph's)", chosen.getName() );
+		if ( !uf::graph::instanceOf( chosen ) && !( ::nodeOf( chosen, model, node ) && model && uf::graph::instanceOf( *model ) ) ) return FMT_FORMAT( "error: {} is no model (nothing of it is drawn as a graph's)", chosen.getName() );
 		uint32_t made = 0;
 		size_t skipped = 0, triangles = 0, unseen = 0;
 		const auto said = ::mapEdit( [&]() -> uf::stl::string {
-			auto& graph = model->getComponent<pod::Graph>();
-			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *model );
 			const auto slots = uf::graph::textureSlots( resources );
 			const auto origin = ::worldOf( *model ).position;
 			const auto folder = ::directoryOf( ::mapper.file );
-			auto stem = uf::io::basename( graph.name.empty() ? model->getName() : graph.name );
+			const auto& uri = uf::graph::modelOf( *model ).uri;
+			auto stem = uf::io::basename( uri.empty() ? model->getName() : uri );
 			for ( auto& c : stem ) if ( !std::isalnum( (unsigned char) c ) && c != '_' && c != '-' ) c = '_';
 			pod::Geom::Object object;
 			object.name = FMT_FORMAT( "{}_mesh", stem );
@@ -2498,10 +2491,10 @@ namespace {
 			uf::stl::vector<pod::Vector3f> positions;
 			uf::stl::vector<pod::Vector2f> uvs;
 			uf::stl::vector<int32_t> faced;
-			const auto& graphModel = *graph.model;
+			const auto& graphModel = uf::graph::modelOf( *model );
 			for ( size_t n = 0; n < graphModel.nodes.size(); ++n ) {
 				const auto& at = graphModel.nodes[n];
-				auto* entity = uf::graph::entityOf( graph, (int32_t) n );
+				auto* entity = uf::graph::entityOf( *model, (int32_t) n );
 				if ( at.mesh < 0 || at.mesh >= (int32_t) graphModel.meshes.size() || !entity ) continue;
 				const pod::Matrix4f world = uf::transform::model( ::worldOf( *entity ) );
 				const auto& name = graphModel.meshes[at.mesh];
@@ -3003,9 +2996,9 @@ namespace {
 			return target;
 		}
 		const auto place = ::placeOf( key );
-		if ( !place.root ) { target.why = "its graph is gone"; return target; }
+		if ( !place.top ) { target.why = "its graph is gone"; return target; }
 		target.owner = ::byUid( key.owner );
-		target.node = place.graph ? uf::graph::nameOf( *place.graph, place.index ) : key.node.back();
+		target.node = place.root ? uf::graph::nameOf( uf::graph::modelOf( *place.root ), place.index ) : key.node.back();
 		const auto& file = target.owner->hasComponent<uf::ObjectBehavior::Metadata>() ? target.owner->getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
 		if ( file.empty() ) { target.why = "its graph has no file"; return target; }
 		if ( !::keptById( key ) ) { target.why = "it says the ID of another of its graph's nodes"; return target; }
@@ -3127,7 +3120,7 @@ namespace {
 		for ( auto& [ key, edit ] : ::edits ) {
 			// (a node's is saved from its delta: whether its region is here or away)
 			auto* entity = !key.isNode() ? ::byUid( key.uid ) : NULL;
-			if ( !key.isNode() ? !entity : !::placeOf( key ).root ) { saved.emplace_back( key ); continue; } // (gone)
+			if ( !key.isNode() ? !entity : !::placeOf( key ).top ) { saved.emplace_back( key ); continue; } // (gone)
 			auto target = ::targetOf( key, entity );
 			const auto name = entity ? entity->getName() : target.node;
 			if ( target.file.empty() ) { said.emplace_back( FMT_FORMAT( "{}: not saved, {}", name, target.why ) ); continue; }
@@ -4098,19 +4091,17 @@ namespace {
 	// the entity whose graph it is (itself, or the model it is a node of), and the materials' keys
 	uf::Object* materialsOf( uf::Object& entity, uf::stl::vector<uf::stl::string>& keys ) {
 		keys.clear();
-		if ( entity.hasComponent<pod::Graph>() ) {
-			auto& graph = entity.getComponent<pod::Graph>();
-			for ( const auto& key : graph.model->materials ) if ( std::find( keys.begin(), keys.end(), key ) == keys.end() ) keys.emplace_back( key );
+		if ( uf::graph::instanceOf( entity ) ) {
+			for ( const auto& key : uf::graph::modelOf( entity ).materials ) if ( std::find( keys.begin(), keys.end(), key ) == keys.end() ) keys.emplace_back( key );
 			return &entity;
 		}
 		uf::Object* owner = NULL;
 		int32_t index = -1;
 		if ( !::nodeOf( entity, owner, index ) || !owner ) return NULL;
-		auto& graph = owner->getComponent<pod::Graph>();
-		const auto& model = *graph.model;
+		const auto& model = uf::graph::modelOf( *owner );
 		const auto& node = model.nodes[index];
 		if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) return owner;
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
 		auto it = resources.primitives.map.find( model.primitives[node.mesh] );
 		if ( it == resources.primitives.map.end() ) return owner;
 		for ( const auto& primitive : it->second ) {
@@ -4123,15 +4114,15 @@ namespace {
 	}
 	// where a model's own material's delta is in its entity's metadata (its index in its graph's list), empty when it is not its graph's
 	uf::stl::vector<uf::stl::string> materialPath( uf::Object& owner, const uf::stl::string& key ) {
-		const auto& materials = owner.getComponent<pod::Graph>().model->materials;
+		const auto& materials = uf::graph::modelOf( owner ).materials;
 		const auto found = std::find( materials.begin(), materials.end(), key );
 		if ( found == materials.end() ) return {};
 		return { "metadata", "graph", "materials", FMT_FORMAT( "{}", found - materials.begin() ) };
 	}
 	void materialChanged( size_t ownerUid, const uf::stl::string& key, const MaterialField& field, const ext::json::Value& value ) {
 		auto* owner = ::byUid( ownerUid );
-		if ( !owner || !owner->hasComponent<pod::Graph>() ) return;
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+		if ( !owner || !uf::graph::instanceOf( *owner ) ) return;
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
 		auto it = resources.materials.map.find( key );
 		if ( it == resources.materials.map.end() ) return;
 		if ( key.find( "://" ) == uf::stl::string::npos && !::materialOriginals.count( key ) ) ::materialOriginals[key] = { ownerUid, it->second };
@@ -4141,7 +4132,7 @@ namespace {
 		else if ( field.kind == 3 ) { *(int32_t*) bytes = value.as<int32_t>( 0 ) - 1; saved = *(int32_t*) bytes; } // (the list's first is "default": -1)
 		else if ( field.kind == 4 ) { *(int32_t*) bytes = std::clamp( value.as<int32_t>( 0 ), 0, 6 ); saved = uf::stl::string( uf::graph::maskName( *(int32_t*) bytes ) ); }
 		else { auto& colour = *(pod::Vector4f*) bytes; colour = uf::vector::decode( value, colour ); }
-		uf::graph::touch( uf::graph::ofGraph<uf::graph::Drawn>( owner->getComponent<pod::Graph>() ) ); // (sent again with the next frame's)
+		uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( *owner ) ); // (sent again with the next frame's)
 		if ( key.find( "://" ) != uf::stl::string::npos ) { ::materialsUnsaved.insert( key ); return; }
 		auto path = ::materialPath( *owner, key );
 		if ( path.empty() ) return; // (drawn with, not its graph's: not saved)
@@ -4153,8 +4144,8 @@ namespace {
 	void reapplyMaterials() {
 		for ( const auto& [ key, held ] : ::materialOriginals ) {
 			auto* owner = ::byUid( held.first );
-			if ( !owner || !owner->hasComponent<pod::Graph>() ) continue;
-			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+			if ( !owner || !uf::graph::instanceOf( *owner ) ) continue;
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
 			auto it = resources.materials.map.find( key );
 			if ( it == resources.materials.map.end() ) continue;
 			pod::Material material = held.second;
@@ -4171,7 +4162,7 @@ namespace {
 			}
 			if ( std::memcmp( &material, &it->second, sizeof(pod::Material) ) == 0 ) continue;
 			it->second = material;
-			uf::graph::touch( uf::graph::ofGraph<uf::graph::Drawn>( owner->getComponent<pod::Graph>() ) );
+			uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( *owner ) );
 		}
 	}
 	// the material editor's material of its own (the Materials tab's first section, `editor material`): a material asset (a pack or a folder), or a bare image to
@@ -4378,7 +4369,7 @@ namespace {
 		auto* owner = entity ? ::materialsOf( *entity, keys ) : NULL;
 		none->visible = ( !owner || keys.empty() ) && ::materialAsset.path.empty();
 		if ( !owner ) return;
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
 		const size_t ownerUid = owner->getUid();
 		for ( const auto& key : keys ) {
 			auto it = resources.materials.map.find( key );
@@ -4419,8 +4410,8 @@ namespace {
 				auto* write = ::made( *section, R"({ "kind": "button", "text": "Write to pack", "dock": "top", "height": 30, "margin": [ 0, 4, 0, 4 ], "tooltip": "Applies to every model using it" })" );
 				write->on( "click", [ownerUid, key]( uf::gui::Panel&, const uf::gui::Event& ) {
 					auto* owner = ::byUid( ownerUid );
-					if ( !owner || !owner->hasComponent<pod::Graph>() ) return;
-					auto& resources = uf::graph::ofGraph<uf::graph::Resources>( owner->getComponent<pod::Graph>() );
+					if ( !owner || !uf::graph::instanceOf( *owner ) ) return;
+					auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
 					auto it = resources.materials.map.find( key );
 					if ( it == resources.materials.map.end() ) return;
 					const bool written = uf::graph::rewriteMaterial( key, it->second );
@@ -4469,23 +4460,25 @@ namespace {
 	uf::Object* bakeTarget() {
 		uf::stl::vector<uf::stl::string> keys;
 		if ( auto* chosen = ::selection() ) if ( auto* owner = ::materialsOf( *chosen, keys ) ) return owner;
+		// (the map's root: the scene, else the first that roots an instance that is not the player)
 		auto& scene = uf::scene::getCurrentScene();
-		if ( scene.hasComponent<pod::Graph>() ) return &scene;
+		if ( uf::graph::instanceOf( scene ) ) return &scene;
 		uf::Object* first = NULL;
-		scene.process( [&]( uf::Entity* e ) { if ( !first && e->hasComponent<pod::Graph>() ) first = &e->as<uf::Object>(); } );
+		auto* player = &scene.getPlayer();
+		scene.process( [&]( uf::Entity* e ) { if ( !first && e != player && uf::graph::instanceOf( *e ) ) first = &e->as<uf::Object>(); } );
 		return first;
 	}
 	uf::stl::string bake() {
 		if ( !uf::renderer::caps().bake ) return "this renderer can't bake (Vulkan can)";
 		auto* owner = ::bakeTarget();
 		if ( !owner ) return "nothing to bake: no model in the scene";
-		auto& graph = owner->getComponent<pod::Graph>();
-		if ( !uf::vfs::isPhysical( graph.name ) ) return FMT_FORMAT( "{}: not baked, nothing can be written beside it (it is in an archive or a pack)", graph.name );
-		const size_t layers = graph.model->lightmaps.pages;
-		if ( !layers ) return FMT_FORMAT( "{}: not baked, it has no lightmap's UVs (its exporter.unwrap)", graph.name );
+		const auto& model = uf::graph::modelOf( *owner );
+		if ( !uf::vfs::isPhysical( model.uri ) ) return FMT_FORMAT( "{}: not baked, nothing can be written beside it (it is in an archive or a pack)", model.uri );
+		const size_t layers = model.lightmaps.pages;
+		if ( !layers ) return FMT_FORMAT( "{}: not baked, it has no lightmap's UVs (its exporter.unwrap)", model.uri );
 		// (drawn into the bake only if what draws it was made to, as its baker says: a graph whose lightmaps were read was made not to; as it said once the
 		// bake is done)
-		const auto* ownBaker = graph.rootEntity && graph.rootEntity->hasComponent<ext::BakingBehavior::Metadata>() ? &graph.rootEntity->getComponent<ext::BakingBehavior::Metadata>() : NULL;
+		const auto* ownBaker = owner->hasComponent<ext::BakingBehavior::Metadata>() ? &owner->getComponent<ext::BakingBehavior::Metadata>() : NULL;
 		if ( ownBaker && !ownBaker->active ) {
 			::baking.was = ownBaker->enabled;
 			uf::property::set( *owner, "graph.baking.enabled", ext::json::Value( true ) );
@@ -4503,41 +4496,41 @@ namespace {
 		b["bounces"] = uf::property::get( scene, "bake.bounces" );
 		b["shadows"] = uf::property::get( scene, "bake.lights" );
 		b["layers"] = layers;
-		const auto output = uf::graph::lightmapsOf( graph ); // (where it reads them back from)
-		b["root"] = uf::io::directory( graph.name );
+		const auto output = uf::graph::lightmapsOf( *owner ); // (where it reads them back from)
+		b["root"] = uf::io::directory( model.uri );
 		b["output"] = output;
 		b["trigger"]["mode"] = "rendered";
 		b["trigger"]["quits"] = false;
 		auto& baker = uf::scene::getCurrentScene().loadChild( definition, true );
 		::baking.baker = baker.getUid();
 		::baking.layers = layers;
-		::baking.dir = uf::io::directory( graph.name );
+		::baking.dir = uf::io::directory( model.uri );
 		::baking.output = uf::io::resolveURI( output, ::baking.dir );
 		::baking.started = (size_t) std::time( nullptr );
 		::baking.reload = false;
-		return FMT_FORMAT( "baking {} lightmaps of {} into {}...", layers, owner->getName(), uf::io::directory( graph.name ) );
+		return FMT_FORMAT( "baking {} lightmaps of {} into {}...", layers, owner->getName(), uf::io::directory( model.uri ) );
 	}
 	// the probes of the light about places (for what moves) of the Bake tab's model and those beside it, from their lightmaps as they are (a bake
 	// makes them with the lightmaps)
 	uf::stl::string probes() {
 		auto* owner = ::bakeTarget();
 		if ( !owner ) return "nothing to make them of: no model in the scene";
-		const auto directory = uf::io::directory( owner->getComponent<pod::Graph>().name );
-		if ( !uf::vfs::isPhysical( owner->getComponent<pod::Graph>().name ) ) return FMT_FORMAT( "{}: nothing can be written beside it (it is in an archive or a pack)", directory );
+		const auto directory = uf::io::directory( uf::graph::modelOf( *owner ).uri );
+		if ( !uf::vfs::isPhysical( uf::graph::modelOf( *owner ).uri ) ) return FMT_FORMAT( "{}: nothing can be written beside it (it is in an archive or a pack)", directory );
 		uf::stl::vector<uf::stl::string> said;
 		uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
-			if ( !entity->hasComponent<pod::Graph>() ) return;
-			auto& graph = entity->getComponent<pod::Graph>();
-			if ( uf::io::directory( graph.name ) != directory ) return;
-			const size_t made = uf::graph::bakeAmbient( graph );
-			said.emplace_back( FMT_FORMAT( "{}: {}", uf::io::filename( graph.name ), made ? FMT_FORMAT( "{} probes into {}", made, uf::io::filename( uf::graph::probesOf( graph ) ) ) : uf::stl::string( "none (no lightmaps baked, or none of its surfaces is lightmapped)" ) ) );
+			if ( !uf::graph::instanceOf( *entity ) ) return;
+			const auto uri = uf::graph::modelOf( *entity ).uri;
+			if ( uf::io::directory( uri ) != directory ) return;
+			const size_t made = uf::graph::bakeAmbient( *entity );
+			said.emplace_back( FMT_FORMAT( "{}: {}", uf::io::filename( uri ), made ? FMT_FORMAT( "{} probes into {}", made, uf::io::filename( uf::graph::probesOf( uf::graph::modelOf( *entity ) ) ) ) : uf::stl::string( "none (no lightmaps baked, or none of its surfaces is lightmapped)" ) ) );
 		});
 		return uf::string::join( said, "; " );
 	}
 	// the grid a model is cut into as it is read (`graph.grid.size`: cells along x, y and z, each a lightmap and a draw of its own; its importer's, glTF and
 	// shapes: Source and Dark maps are cut where the map is), [1, 1, 1] when it says none; it is read again for it to take (Reload Scene)
 	pod::Vector3ui gridOf( uf::Object& owner ) {
-		const auto said = owner.hasComponent<pod::Graph>() ? owner.getComponent<pod::Graph>().importer.grid.size : pod::Vector3ui{ 0, 0, 0 };
+		const auto said = owner.hasComponent<uf::graph::Importer>() ? owner.getComponent<uf::graph::Importer>().grid.size : pod::Vector3ui{ 0, 0, 0 };
 		return uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } );
 	}
 	bool gridChanged = false;
@@ -4573,7 +4566,7 @@ namespace {
 		const bool busy = ::baking.baker != 0;
 		if ( auto* p = ::widget<uf::gui::Label>( "bake.target" ) ) {
 			auto* owner = ::bakeTarget();
-			p->text = owner ? FMT_FORMAT( "Bakes {} ({}){}", owner->getName(), owner->getComponent<pod::Graph>().name, ::gridChanged ? ": its grid is read when the scene is loaded again" : "" ) : uf::stl::string( "Nothing in the scene to bake" );
+			p->text = owner ? FMT_FORMAT( "Bakes {} ({}){}", owner->getName(), uf::graph::modelOf( *owner ).uri, ::gridChanged ? ": its grid is read when the scene is loaded again" : "" ) : uf::stl::string( "Nothing in the scene to bake" );
 		}
 		if ( auto* p = ::widget<uf::gui::Label>( "bake.result" ) ) p->text = ::baking.result;
 		if ( auto* p = ::widget( "bake.go" ) ) p->enabled = !busy;
@@ -4739,9 +4732,9 @@ namespace {
 		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
 		const auto folder = ::directoryOf( sceneFile );
 		if ( folder.empty() ) return "not exported: the scene has no file";
-		// its map: the graph it is, else the first it loads
-		uf::Object* map = scene.hasComponent<pod::Graph>() ? &scene : NULL;
-		if ( !map ) scene.process( [&]( uf::Entity* e ) { if ( !map && e != &scene.getPlayer() && e->hasComponent<pod::Graph>() ) map = &e->as<uf::Object>(); } );
+		// its map: the instance it roots, else the first it loads
+		uf::Object* map = uf::graph::instanceOf( scene ) ? &scene : NULL;
+		if ( !map ) scene.process( [&]( uf::Entity* e ) { if ( !map && e != &scene.getPlayer() && uf::graph::instanceOf( *e ) ) map = &e->as<uf::Object>(); } );
 		uf::stl::string source;
 		if ( map ) {
 			auto list = uf::graph::sourcesOf( *map );
@@ -4886,8 +4879,8 @@ namespace {
 				if ( !layer->source.empty() ) reference( layer->source, "", "", true );
 				walk( uf::description::toJson( *layer ), layer->source.empty() ? uf::stl::string() : uf::io::directory( layer->source ), "" );
 			}
-			if ( !e->hasComponent<pod::Graph>() ) return;
-			for ( const auto& node : e->getComponent<pod::Graph>().model->nodes ) {
+			if ( !uf::graph::instanceOf( *e ) ) return;
+			for ( const auto& node : uf::graph::modelOf( *e ).nodes ) {
 				if ( node.description ) walk( uf::description::toJson( *node.description ), "", "" );
 			}
 		});
@@ -4931,7 +4924,7 @@ namespace {
 			uf::stl::vector<std::shared_ptr<const uf::description::Description>> out;
 			bool found = false;
 			scene.process( [&]( uf::Entity* e ) {
-				if ( found || !e->hasComponent<pod::Graph>() ) return;
+				if ( found || !uf::graph::instanceOf( *e ) ) return;
 				const auto sources = uf::graph::sourcesOf( e->as<uf::Object>() );
 				if ( std::find( sources.begin(), sources.end(), uri ) != sources.end() ) { out = uf::graph::descriptionOf( e->as<uf::Object>() ); found = true; }
 			});
@@ -5058,7 +5051,7 @@ namespace {
 		const auto exporter = ::exportSettings();
 		const auto graph = uf::graph::descriptionOf( *chosen );
 		uf::stl::vector<uf::stl::string> models;
-		if ( chosen->hasComponent<pod::Graph>() ) for ( const auto& source : uf::graph::sourcesOf( *chosen ) ) {
+		if ( uf::graph::instanceOf( *chosen ) ) for ( const auto& source : uf::graph::sourcesOf( *chosen ) ) {
 			const auto to = uf::graph::exportFrom( source, graph, ::exporterOf( exporter ) );
 			models.emplace_back( to.empty() ? FMT_FORMAT( "{} (not exported)", source ) : to );
 		}
@@ -5341,7 +5334,7 @@ namespace {
 		{
 			uf::Object* owner = NULL; int32_t index = -1;
 			auto* selected = ::selection();
-			enable( "map.convert", selected && ( selected->hasComponent<pod::Graph>() || ( ::nodeOf( *selected, owner, index ) && owner && owner->hasComponent<pod::Graph>() ) ) );
+			enable( "map.convert", selected && ( uf::graph::instanceOf( *selected ) || ( ::nodeOf( *selected, owner, index ) && owner && uf::graph::instanceOf( *owner ) ) ) );
 		}
 		if ( auto* p = ::widget<uf::gui::Label>( "map.status" ) ) {
 			const char* names[] = { "objects", "vertices", "edges", "faces" };

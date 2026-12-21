@@ -9,8 +9,8 @@
 
 namespace ext {
 	namespace gltf {		
-		void UF_API load( pod::Graph&, const uf::stl::string& );
-		void UF_API save( const uf::stl::string&, const pod::Graph& );
+		void UF_API load( uf::graph::ImportContext&, const uf::stl::string& );
+		void UF_API save( const uf::stl::string&, const uf::graph::ImportContext& );
 	}
 }
 #endif

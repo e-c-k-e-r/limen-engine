@@ -89,9 +89,9 @@ size_t uf::graph::AmbientBake::into( pod::AmbientProbes& probes, uint32_t owner 
 	}
 	return made;
 }
-uf::stl::string uf::graph::probesOf( const pod::Graph& graph ) {
-	auto file = uf::io::filename( graph.name );
-	auto directory = uf::io::directory( graph.name );
+uf::stl::string uf::graph::probesOf( const uf::graph::Model& model ) {
+	auto file = uf::io::filename( model.uri );
+	auto directory = uf::io::directory( model.uri );
 	// (an export's, `<name>.pack/graph.json` or `<name>/graph.json`: its source's, `<name>.probes` beside it, not in it)
 	if ( file.starts_with( "graph." ) ) {
 		auto folder = directory;
@@ -104,41 +104,42 @@ uf::stl::string uf::graph::probesOf( const pod::Graph& graph ) {
 	if ( !directory.ends_with( "/" ) ) directory += "/";
 	return directory + file + ".probes";
 }
-size_t uf::graph::bakeAmbient( pod::Graph& graph, const uf::stl::vector<uf::Image>& layers ) {
+size_t uf::graph::bakeAmbient( uf::Object& root, const uf::stl::vector<uf::Image>& layers ) {
 	pod::AmbientProbes probes;
-	const size_t made = uf::graph::ambientFromLightmaps( graph, layers, probes );
+	const size_t made = uf::graph::ambientFromLightmaps( root, layers, probes );
 	uf::stl::vector<uint8_t> blob;
 	if ( !made || !uf::graph::packAmbientProbes( probes, blob ) ) return 0;
-	const auto filename = uf::graph::probesOf( graph );
+	const auto filename = uf::graph::probesOf( uf::graph::modelOf( root ) );
 	if ( !uf::io::write( filename, blob.data(), blob.size() ) ) { UF_MSG_ERROR( "{} could not be written", filename ); return 0; }
-	auto& used = uf::graph::ofGraph<pod::AmbientProbes>( graph ); // (the ones of where it is)
-	const uint32_t token = uf::graph::tokenOf( graph );
+	auto& used = uf::graph::ofHolder<pod::AmbientProbes>( root ); // (the ones of where it is)
+	const uint32_t token = uf::graph::tokenOf( root );
 	used.remove( token );
 	uf::graph::unpackAmbientProbes( blob, used, token );
 	UF_MSG_DEBUG_IN( Graph, "Writing to {}: {} ambient probes", filename, made );
 	return made;
 }
-size_t uf::graph::bakeAmbient( pod::Graph& graph ) {
-	const size_t count = graph.model->lightmaps.pages;
+size_t uf::graph::bakeAmbient( uf::Object& root ) {
+	const auto& model = uf::graph::modelOf( root );
+	const size_t count = model.lightmaps.pages;
 	uf::stl::vector<uf::Image> layers( count );
 	for ( size_t i = 0; i < count; ++i ) {
-		const auto file = uf::io::locate( uf::string::replace( uf::graph::lightmapsOf( graph ), "%i", FMT_FORMAT( "{}", i ) ), uf::io::directory( graph.name ) ); // (the baked one: RGBE, whatever draws)
+		const auto file = uf::io::locate( uf::string::replace( uf::graph::lightmapsOf( root ), "%i", FMT_FORMAT( "{}", i ) ), uf::io::directory( model.uri ) ); // (the baked one: RGBE, whatever draws)
 		if ( !uf::io::exists( file ) || !layers[i].open( file, false ) ) return 0;
 	}
-	return uf::graph::bakeAmbient( graph, layers );
+	return uf::graph::bakeAmbient( root, layers );
 }
-size_t uf::graph::readAmbient( pod::Graph& graph ) {
-	auto& probes = uf::graph::ofGraph<pod::AmbientProbes>( graph );
+size_t uf::graph::readAmbient( uf::graph::ImportContext& graph ) {
+	auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( graph );
 	const uint32_t token = uf::graph::tokenOf( graph );
 	if ( probes.count( token ) > 0 ) return 0;
-	const auto file = uf::io::resolveURI( uf::graph::probesOf( graph ) );
+	const auto file = uf::io::resolveURI( uf::graph::probesOf( *graph.model ) );
 	uf::stl::vector<uint8_t> blob;
 	if ( !uf::io::exists( file ) || !uf::io::readAsBuffer( blob, file ) ) return 0;
 	if ( !uf::graph::unpackAmbientProbes( blob, probes, token ) ) { UF_MSG_WARNING( "The ambient probes in {} are not whole", file ); return 0; }
 	return probes.count( token );
 }
-size_t uf::graph::ambientFromLightmaps( pod::Graph& graph, const uf::stl::vector<uf::Image>& layers, pod::AmbientProbes& probes, uint32_t owner ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+size_t uf::graph::ambientFromLightmaps( uf::Object& root, const uf::stl::vector<uf::Image>& layers, pod::AmbientProbes& probes, uint32_t owner ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	uf::graph::AmbientBake bake;
 	bake.cell = probes.cell;
 	// a lightmap's light at an st (RGBE, as baked)
@@ -149,15 +150,15 @@ size_t uf::graph::ambientFromLightmaps( pod::Graph& graph, const uf::stl::vector
 		const uint32_t x = std::min<uint32_t>( size.x - 1, (uint32_t) std::max( 0.0f, st.x * size.x ) ), y = std::min<uint32_t>( size.y - 1, (uint32_t) std::max( 0.0f, st.y * size.y ) );
 		return uf::quant::decodeRGBE( &pixels[( (size_t) y * size.x + x ) * 4] );
 	};
-	const auto& graphModel = *graph.model;
+	const auto& graphModel = uf::graph::modelOf( root );
 	for ( const auto& node : graphModel.nodes ) {
 		if ( node.mesh < 0 || node.mesh >= (int32_t) graphModel.meshes.size() || node.mesh >= (int32_t) graphModel.primitives.size() ) continue;
 		auto mesh = resources.meshes.map.find( graphModel.meshes[node.mesh] );
 		auto primitives = resources.primitives.map.find( graphModel.primitives[node.mesh] );
 		if ( mesh == resources.meshes.map.end() || primitives == resources.primitives.map.end() ) continue;
 		const int32_t index = (int32_t) ( &node - graphModel.nodes.data() );
-		auto* entity = uf::graph::entityOf( graph, index );
-		const auto model = entity && entity->hasComponent<pod::Transform<>>() ? uf::transform::model( entity->getComponent<pod::Transform<>>(), true ) : uf::graph::placeOf( graph, index );
+		auto* entity = uf::graph::entityOf( root, index );
+		const auto model = entity && entity->hasComponent<pod::Transform<>>() ? uf::transform::model( entity->getComponent<pod::Transform<>>(), true ) : uf::graph::placeOf( graphModel, index );
 		for ( const auto& view : mesh->second.buffer_views ) {
 			if ( !view.has( "position" ) || !view.has( "index" ) || !view.has( "st" ) || view.indirectIndex >= primitives->second.size() ) continue;
 			const auto& instance = primitives->second[view.indirectIndex].instance;

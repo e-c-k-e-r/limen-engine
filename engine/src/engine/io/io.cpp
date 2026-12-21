@@ -671,7 +671,7 @@ void uf::io::away( uf::Entity& entity ) {
 }
 
 uf::stl::string uf::io::idOf( uf::Entity& entity ) { return entity.hasComponent<Links>() ? ::fullId( entity.getComponent<Links>() ) : ""; }
-uf::stl::string uf::io::idOf( const pod::Graph& graph, int32_t index ) { return uf::description::idOf( graph, index ); }
+uf::stl::string uf::io::idOf( uf::Object& root, int32_t index ) { return uf::description::idOf( root, index ); }
 namespace {
 	// the scopes said this run: their numbers, kept (few: a file, an instance each)
 	struct Scopes { std::mutex mutex; uf::stl::vector<uf::stl::string> texts = { "" }; uf::stl::unordered_map<uf::stl::string, uint32_t> numbers; };

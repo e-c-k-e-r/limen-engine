@@ -48,11 +48,11 @@ namespace {
 	void findHost( uf::Object& self, ext::NavBehavior::Metadata& metadata ) {
 		if ( uf::Entity::find( metadata.host ) ) return;
 		metadata.worldRead = false;
-		if ( self.hasComponent<pod::Graph>() ) { metadata.host = self.getUid(); return; }
+		if ( uf::graph::instanceOf( std::as_const( self ) ) ) { metadata.host = self.getUid(); return; }
 		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
-			if ( !entity->hasComponent<pod::Graph>() ) continue;
-			const auto& graph = entity->getComponent<pod::Graph>();
-			for ( size_t i = 0; i < graph.model->nodes.size(); ++i ) if ( uf::graph::nameOf( graph, (int32_t) i ) == "worldspawn" ) { metadata.host = entity->getUid(); return; }
+			if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) continue;
+			const auto& model = uf::graph::modelOf( *entity );
+			for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::nameOf( model, (int32_t) i ) == "worldspawn" ) { metadata.host = entity->getUid(); return; }
 		}
 	}
 	// source name of the graph's packed mesh (`nav.mesh`, uf::nav::pack)
@@ -149,13 +149,12 @@ namespace {
 	}
 	bool worldBox( ext::NavBehavior::Metadata& metadata, pod::Vector3f& lo, pod::Vector3f& hi ) {
 		auto* host = uf::Entity::find( metadata.host );
-		if ( !host || !host->hasComponent<pod::Graph>() ) return false;
-		auto& graph = host->getComponent<pod::Graph>();
-		const auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives;
+		if ( !host || !uf::graph::instanceOf( std::as_const( *host ) ) ) return false;
+		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( *host ).primitives;
 		bool any = false;
-		const auto& model = *graph.model;
+		const auto& model = uf::graph::modelOf( *host );
 		for ( const auto& node : model.nodes ) {
-			if ( uf::graph::nameOf( graph, (int32_t) ( &node - model.nodes.data() ) ) != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
+			if ( uf::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) ) != "worldspawn" || node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
 			auto it = primitives.map.find( model.primitives[node.mesh] );
 			if ( it == primitives.map.end() ) continue;
 			for ( auto& primitive : it->second ) {
@@ -295,10 +294,10 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::NavBehavior::Metadata>();
 	findHost( self, metadata );
 	auto* host = uf::Entity::find( metadata.host );
-	const bool graphed = host && host->hasComponent<pod::Graph>() && !host->getComponent<pod::Graph>().model->nodes.empty();
+	const bool graphed = host && uf::graph::instanceOf( std::as_const( *host ) ) && !uf::graph::modelOf( *host ).nodes.empty();
 	if ( graphed && !metadata.worldRead ) {
 		metadata.world = {};
-		uf::description::load( uf::graph::layersOf( host->getComponent<pod::Graph>() ), uf::nav::World::properties(), &metadata.world );
+		uf::description::load( uf::graph::layersOf( *host ), uf::nav::World::properties(), &metadata.world );
 		metadata.worldRead = true;
 	}
 	if ( metadata.source.empty() && !metadata.settings.file.empty() ) metadata.source = metadata.settings.file;

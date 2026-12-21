@@ -61,9 +61,9 @@ namespace {
 	}
 
 
-	int32_t loadNode( const tinygltf::Model& model, pod::Graph& graph, uf::graph::Model& made, int32_t nodeIndex, int32_t parentIndex );
+	int32_t loadNode( const tinygltf::Model& model, uf::graph::ImportContext& graph, uf::graph::Model& made, int32_t nodeIndex, int32_t parentIndex );
 
-	int32_t loadNodes( const tinygltf::Model& model, pod::Graph& graph, uf::graph::Model& made, const std::vector<int>& nodes, int32_t nodeIndex ) {
+	int32_t loadNodes( const tinygltf::Model& model, uf::graph::ImportContext& graph, uf::graph::Model& made, const std::vector<int>& nodes, int32_t nodeIndex ) {
 		made.nodes[nodeIndex].children.reserve( nodes.size() );
 		for ( auto i : nodes ) {
 			int32_t childIndex = loadNode( model, graph, made, i, nodeIndex );
@@ -75,7 +75,7 @@ namespace {
 		}
 		return nodeIndex;
 	}
-	int32_t loadNode( const tinygltf::Model& model, pod::Graph& graph, uf::graph::Model& made, int32_t nodeIndex, int32_t parentIndex ) {
+	int32_t loadNode( const tinygltf::Model& model, uf::graph::ImportContext& graph, uf::graph::Model& made, int32_t nodeIndex, int32_t parentIndex ) {
 		if ( nodeIndex < 0 ) return nodeIndex;
 		auto& node = model.nodes[nodeIndex];
 
@@ -174,7 +174,7 @@ namespace {
 		}
 	}
 
-	void describeSpringBones( const tinygltf::Model& model, pod::Graph& graph ) {
+	void describeSpringBones( const tinygltf::Model& model, uf::graph::ImportContext& graph ) {
 		const bool invert = graph.importer.invert;
 		// (the VRM extension's JSON, read as the rig's keys: `graph.colliders`, `graph.springChains`)
 		ext::json::Value keys;
@@ -276,7 +276,7 @@ namespace {
 				}
 			}
 		}
-		if ( !colliders.empty() || !chains.empty() ) uf::graph::builderOf( graph ).keys( keys, graph.name );
+		if ( !colliders.empty() || !chains.empty() ) uf::graph::builderOf( graph ).keys( keys, graph.model->uri );
 	}
 
 	// an image of the file as the engine's: four channels, flipped as the graph says
@@ -327,7 +327,7 @@ namespace {
 	}
 }
 
-void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
+void ext::gltf::load( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	uf::stl::string extension = uf::io::extension( filename );
 	if ( extension != "glb" && extension != "gltf" ) {
 		return uf::graph::load( graph, filename );
@@ -337,7 +337,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	if ( !::openModel( model, filename ) ) return;
 
 	uf::graph::preprocess( graph, filename );
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& made = uf::graph::ownModel( graph ); // (`model`: the file's)
 
 	uf::stl::string key = graph.model->key;
@@ -463,8 +463,8 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 
 			// its extras (Blender's custom properties) as a material's delta says it (base, emissive, fRoughness...), which what places it says over by its index
 			if ( m.extras.IsObject() ) {
-				pod::Graph::Importer::Material extras;
-				uf::property::load( pod::Graph::Importer::Material::properties(), &extras, ::jsonOf( m.extras ) );
+				uf::graph::Importer::Material extras;
+				uf::property::load( uf::graph::Importer::Material::properties(), &extras, ::jsonOf( m.extras ) );
 				uf::graph::applyMaterial( material, extras, resources );
 			}
 		}
@@ -634,7 +634,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	// generate atlas
 	if ( graph.importer.atlas ) {
 		auto atlasName = filename + "/" + "atlas";
-		auto& atlas = uf::graph::importOf( graph ).atlases[atlasName];
+		auto& atlas = graph.atlases[atlasName];
 		auto atlasImageIndex = made.images.size();
 		auto atlasTextureIndex = made.textures.size();
 	
@@ -668,7 +668,7 @@ void ext::gltf::load( pod::Graph& graph, const uf::stl::string& filename ) {
 	uf::graph::postprocess( graph );
 }
 // read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( { "glb", "gltf" }, []( pod::Graph& graph, const uf::stl::string& filename ) { ext::gltf::load( graph, filename ); } ); } );
+static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( { "glb", "gltf" }, []( uf::graph::ImportContext& graph, const uf::stl::string& filename ) { ext::gltf::load( graph, filename ); } ); } );
 // an image alone (uf::asset::load<uf::Image>): `model.glb#image/<index or name>`, flipped as a graph's are unless `#image/<n>/unflipped` (registered after the reader: a model is a graph when not asked as an image)
 static uf::StaticInitialization gltfImageLoader( []{
 	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "glb", "gltf" }, []( uf::Image& image, uf::asset::Payload& payload ) {

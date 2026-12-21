@@ -112,8 +112,8 @@ namespace impl {
 
 	// bones of a creature: a node per joint hanging from the one the game says, posed as given
 	// in the graph, not its tree, so none is an entity
-	void buildCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	void buildCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 		const size_t count = skeleton.ids.size();
 		const int32_t first = (int32_t) model.nodes.size();
@@ -148,8 +148,8 @@ namespace impl {
 	}
 
 	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
-	void playCreature( pod::Graph& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase ) {
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	void playCreature( uf::graph::ImportContext& graph, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase ) {
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 		const int32_t skinIndex = model.nodes[nodeID].skin;
 		if ( skinIndex < 0 || skinIndex >= (int32_t) model.skins.size() ) return;

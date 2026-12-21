@@ -7,9 +7,9 @@
 namespace uf {
 	namespace graph {
 		// (what is out is its instance's: uf::graph::Instance)
-		size_t UF_API despawn( pod::Graph& graph, int32_t index );
-		size_t UF_API spawn( pod::Graph& graph, int32_t index );
-		bool UF_API despawned( const pod::Graph& graph, int32_t index ); // (and not spawned since)
-		bool UF_API gone( const pod::Graph& graph, int32_t index );
+		size_t UF_API despawn( uf::Object& root, int32_t index );
+		size_t UF_API spawn( uf::Object& root, int32_t index );
+		bool UF_API despawned( const uf::Object& root, int32_t index ); // (and not spawned since)
+		bool UF_API gone( const uf::Object& root, int32_t index );
 	}
 }

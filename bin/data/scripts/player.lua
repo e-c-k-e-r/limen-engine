@@ -1,6 +1,4 @@
 local ent = ent
-local scene = entities.currentScene()
-local graph = scene:getComponent("Graph")
 local physicsBody = ent:getComponent("PhysicsBody")
 local camera = ent:getComponent("Camera")
 local cameraMetadata = ent:getComponent("PlayerCameraBehavior::Metadata")
@@ -195,7 +193,7 @@ local waterStepLeft = false
 local footstepLeft = false
 local playFootstepSound = function( materialID, isCrouching )
 	footstepLeft = not footstepLeft
-	local sound = graph:getSound( materialID, footstepLeft and "stepleft" or "stepright" )
+	local sound = graph.getSound( materialID, footstepLeft and "stepleft" or "stepright" )
 	if sound.filename == "" then return end
 	ent:callHook("sound:Emit.%UID%", {
 		filename = sound.filename,
@@ -217,7 +215,7 @@ local function getFloorMaterial()
 			local collider = other:getCollider()
 
 			if packedID ~= nil and collider.type == ShapeType.MESH then
-				return graph:getMaterialOf( collider:asMesh(), packedID )
+				return graph.getMaterialOf( collider:asMesh(), packedID )
 			end
 			break
 		end

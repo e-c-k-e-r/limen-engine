@@ -44,22 +44,23 @@ namespace {
 	static uf::StaticInitialization regionLayout( []{ uf::property::bind( { &uf::region::Layout::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
 
 	// the cells along x, y and z of the grid a graph is cut by (its importer's `grid.size`), none: { 0, 0, 0 }
-	pod::Vector3ui gridOf( pod::Graph& graph ) {
-		const auto& said = graph.importer.grid.size;
+	pod::Vector3ui gridOf( const uf::Object& root ) {
+		const auto* importer = root.getComponentPointer<uf::graph::Importer>();
+		const auto said = importer ? importer->grid.size : pod::Vector3ui{ 0, 0, 0 };
 		return said.x || said.y || said.z ? uf::vector::max( said, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
 	}
 
 	// a graph cut by a grid with no regions of its own: the cells it has anything in, each with what is in it (a node at the top and all below it, by the
 	// middle of what it draws, else where it is); its world is not in one, its draws are of the cells they overlap
-	void gridRegions( pod::Graph& graph, uf::region::GraphRegions& out ) {
-		const auto divisions = ::gridOf( graph );
+	void gridRegions( uf::Object& root, uf::region::GraphRegions& out ) {
+		const auto divisions = ::gridOf( root );
 		if ( divisions.x == 0 || divisions.x * divisions.y * divisions.z <= 1 ) return;
-		const auto& primitives = uf::graph::ofGraph<uf::graph::Resources>( graph ).primitives;
-		const auto& graphModel = *graph.model;
+		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives;
+		const auto& graphModel = uf::graph::modelOf( root );
 		const int32_t world = graphModel.world;
 		const auto boxOf = [&]( const pod::Node& node ) {
 			uf::region::Bounds box;
-			const auto model = uf::graph::placeOf( graph, (int32_t) ( &node - graphModel.nodes.data() ) );
+			const auto model = uf::graph::placeOf( graphModel, (int32_t) ( &node - graphModel.nodes.data() ) );
 			if ( 0 <= node.mesh && node.mesh < (int32_t) graphModel.primitives.size() ) {
 				auto found = primitives.map.find( graphModel.primitives[node.mesh] );
 				if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
@@ -99,7 +100,7 @@ namespace {
 		// (the world's draws: its cells, those its draws overlap)
 		if ( 0 <= world && world < (int32_t) graphModel.nodes.size() && 0 <= graphModel.nodes[world].mesh && graphModel.nodes[world].mesh < (int32_t) graphModel.primitives.size() ) {
 			auto found = primitives.map.find( graphModel.primitives[graphModel.nodes[world].mesh] );
-			const auto model = uf::graph::placeOf( graph, world );
+			const auto model = uf::graph::placeOf( graphModel, world );
 			if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 				const auto& bounds = primitive.instance.bounds;
 				if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
@@ -123,15 +124,15 @@ namespace {
 	}
 }
 
-size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
+size_t uf::region::fromGraph( uf::Object& root, GraphRegions& out ) {
 	out = GraphRegions{};
-	const auto& nodes = graph.model->nodes;
+	const auto& nodes = uf::graph::modelOf( root ).nodes;
 	out.regionOf.assign( nodes.size(), NONE );
 
 	// the regions it lists (what its importer made: a node that is one, with what is below it; a level not cut by them, a bsp's clusters), the nodes in
 	// them said so
 	uf::region::Layout layout;
-	uf::description::load( uf::graph::layersOf( graph ), uf::region::Layout::properties(), &layout );
+	uf::description::load( uf::graph::layersOf( root ), uf::region::Layout::properties(), &layout );
 	out.chunks = std::move( layout.chunks );
 	uf::stl::vector<std::pair<Id, const uf::region::Outline*>> listed;
 	for ( const auto& said : layout.regions ) {
@@ -193,6 +194,6 @@ size_t uf::region::fromGraph( pod::Graph& graph, GraphRegions& out ) {
 	for ( auto& [from, to] : said ) if ( !std::binary_search( said.begin(), said.end(), std::make_pair( to, from ) ) ) ++out.oneSided;
 
 	// none of its own: its grid's cells, when it is cut by one
-	if ( out.map.size() == 0 ) ::gridRegions( graph, out );
+	if ( out.map.size() == 0 ) ::gridRegions( root, out );
 	return out.map.size();
 }

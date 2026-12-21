@@ -12,43 +12,57 @@ namespace {
 	using Quat = pod::Quaternion<>;
 
 	struct Limb {
-		pod::Graph graph; // (in a store of its own, with a renderer scene of its own)
-		uf::Object root; // (its root entity: where the graph is put, its Animator's)
+		uf::graph::ImportContext import; // (its model, in a store of its own, with a renderer scene of its own)
+		uf::Object root; // (its instance's root: its Animator's)
 		uf::Object body; // (its skinned node's entity: its drawable's object is where its joints go)
+		// its joints' names and places under their parents (laid out by lay())
+		uf::stl::string names[4] = { "", "shoulder", "elbow", "wrist" };
+		Vec places[4] = { {}, { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0 } };
 		Limb() {
-			uf::graph::initialize( uf::graph::storeOf( graph ).getComponent<uf::graph::Drawn>() );
+			uf::graph::initialize( uf::graph::storeOf( import ).getComponent<uf::graph::Drawn>() );
 			root.getComponent<uf::graph::DrawDefaults>().skinned = true;
-			auto& model = uf::graph::ownModel( graph );
-			model.nodes.resize( 4 );
+			auto& made = uf::graph::ownModel( import );
+			made.nodes.resize( 4 );
 			// its skin's object: where its joints are
 			resources().meshes["body"];
-			graph.rootEntity = &root;
-			model.nodes[0].skin = 0; uf::graph::setEntity( graph, 0, &body ); body.getComponent<pod::Drawable>().object = uf::renderer::addObject( drawn().scene, graphdetail::meshIdOf( drawn(), resources(), "body" ), 3 );
-			const char* names[] = { "", "shoulder", "elbow", "wrist" };
-			for ( int32_t i = 1; i < 4; ++i ) {
-				model.nodes[i].parent = i - 1;
-				uf::graph::builderOf( graph, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
-			}
-			model.skins.emplace_back( "skin" );
+			made.nodes[0].skin = 0;
+			for ( int32_t i = 1; i < 4; ++i ) made.nodes[i].parent = i - 1;
+			made.skins.emplace_back( "skin" );
+			lay();
+			auto& instance = root.getComponent<uf::graph::Instance>();
+			instance.hold.home = &uf::graph::storeOf( import );
+			instance.hold.alive = resources().mutex;
+			uf::graph::setEntity( root, 0, &body ); body.getComponent<pod::Drawable>().object = uf::renderer::addObject( drawn().scene, graphdetail::meshIdOf( drawn(), resources(), "body" ), 3 );
 			auto& skin = resources().skins["skin"];
 			skin.joints = { 1, 2, 3 };
-			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( graph, i ) ) );
-			uf::animator::build( graph );
+			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( model(), i ) ) );
+			uf::animator::build( root );
 		}
-		~Limb() { graph.rootEntity = NULL; uf::graph::destroy( uf::graph::storeOf( graph ) ); }
-		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
-		uf::graph::Drawn& drawn() { return uf::graph::ofGraph<uf::graph::Drawn>( graph ); }
-		uf::Animator& animator() { return *uf::animator::of( graph ); }
+		~Limb() { uf::graph::destroy( uf::graph::storeOf( import ) ); }
+		// its joints described as `names` and `places` say (and its import's `absolute`), its instance's model that one
+		void lay() {
+			auto& laid = uf::graph::ownModel( import );
+			for ( int32_t i = 1; i < 4; ++i ) {
+				laid.nodes[i].description = nullptr;
+				uf::graph::builderOf( import, i ).name( names[i] ).position( places[i] );
+			}
+			uf::graph::describe( import );
+			root.getComponent<uf::graph::Instance>().model = import.model;
+		}
+		const uf::graph::Model& model() { return uf::graph::modelOf( root ); }
+		uf::graph::Resources& resources() { return uf::graph::ofHolder<uf::graph::Resources>( import ); }
+		uf::graph::Drawn& drawn() { return uf::graph::ofHolder<uf::graph::Drawn>( import ); }
+		uf::Animator& animator() { return *uf::animator::of( root ); }
 		pod::Rig& rig() { return animator().rig; }
 		uf::Animator::Rigging& rigging() { return animator().rigging; }
 		// a joint's pose (local)
 		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( &animator(), node ); }
 		// posed as its nodes are again (laid out again: its rig kept)
-		void repose() { for ( auto& joint : animator().joints ) joint.pose = joint.rest = uf::graph::localOf( graph, joint.node ); }
+		void repose() { for ( auto& joint : animator().joints ) joint.pose = joint.rest = uf::graph::localOf( model(), joint.node ); }
 		// a joint's place as posed (graph space): its Animator's, else its node's
 		Vec place( int32_t node, const Vec& at = {} ) {
-			if ( auto* animator = uf::animator::of( graph ) ) return uf::matrix::multiply<float>( uf::animator::world( animator, node ), at, 1.0f );
-			return uf::matrix::multiply<float>( uf::graph::placeOf( graph, node ), at, 1.0f );
+			if ( auto* animator = uf::animator::of( root ) ) return uf::matrix::multiply<float>( uf::animator::world( animator, node ), at, 1.0f );
+			return uf::matrix::multiply<float>( uf::graph::placeOf( model(), node ), at, 1.0f );
 		}
 		// where a point of the skin goes through a joint (the wrist is the third), as laid out
 		Vec through( size_t joint, const Vec& point ) {
@@ -70,9 +84,9 @@ namespace {
 TEST(GraphRig_AChainWithATargetIsTurnedToItAfterTheAnimation, {
 	Limb limb;
 	limb.arm();
-	EXPECT_FALSE( uf::graph::ikTarget( limb.graph, "leg", { 0, 0, 0 } ) ); // there is no such chain
-	EXPECT_TRUE( uf::graph::ikTarget( limb.graph, "arm", { 1, 1, 0 } ) );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	EXPECT_FALSE( uf::graph::ikTarget( limb.root, "leg", { 0, 0, 0 } ) ); // there is no such chain
+	EXPECT_TRUE( uf::graph::ikTarget( limb.root, "arm", { 1, 1, 0 } ) );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 1, 1, 0 } ), 0.0f, 1.0e-4f ); // the wrist is where it was sent
 	EXPECT_NEAR( limb.distance( limb.place( 2 ), { 1, 0, 0 } ), 0.0f, 1.0e-4f );
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), { 1, 1, 0 } ), 0.0f, 1.0e-4f );
@@ -81,15 +95,15 @@ TEST(GraphRig_AChainWithATargetIsTurnedToItAfterTheAnimation, {
 TEST(GraphRig_AReleasedChainIsBackInThePoseOfTheAnimation, {
 	Limb limb;
 	limb.arm();
-	uf::graph::ikTarget( limb.graph, "arm", { 1, 1, 0 } );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::ikTarget( limb.root, "arm", { 1, 1, 0 } );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_GT( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.5f );
-	EXPECT_TRUE( uf::graph::ikRelease( limb.graph, "arm" ) );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	EXPECT_TRUE( uf::graph::ikRelease( limb.root, "arm" ) );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-5f );
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), { 2, 0, 0 } ), 0.0f, 1.0e-5f ); // and its joints are the animation's again
 	EXPECT_TRUE( limb.rig().active );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_FALSE( limb.rig().active ); // and the one after has nothing to do
 })
 
@@ -99,18 +113,18 @@ TEST(GraphRig_AChainStartsEachFrameFromTheAnimationNotFromItsLastSolution, {
 	limb.arm();
 	auto& chain = limb.rig();
 	(void) chain;
-	uf::graph::ikTarget( limb.graph, "arm", { 1, 1, 0 }, 0.5f ); // half of the way from the pose
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::ikTarget( limb.root, "arm", { 1, 1, 0 }, 0.5f ); // half of the way from the pose
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	const Vec first = limb.place( 3 );
-	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( limb.graph, 0.016f );
+	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), first ), 0.0f, 1.0e-4f );
 
 	limb.pose( 1 ).orientation = uf::quaternion::axisAngle( Vec{ 0, 0, 1 }, 0.4f );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	const Vec second = limb.place( 3 );
 	EXPECT_GT( limb.distance( second, first ), 0.01f );
 	limb.pose( 1 ).orientation = uf::quaternion::axisAngle( Vec{ 0, 0, 1 }, 0.4f );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), second ), 0.0f, 1.0e-4f );
 })
 
@@ -119,9 +133,9 @@ TEST(GraphRig_AChainThatDoesNotNameJointsThatAreEachTheChildOfTheOneBeforeIsNotU
 	limb.rigging().ik.push_back( { "bad", { "shoulder", "wrist" } } ); // the wrist is the elbow's child
 	limb.rigging().ik.push_back( { "missing", { "shoulder", "nothing" } } );
 	limb.rig().stale = true;
-	EXPECT_FALSE( uf::graph::ikTarget( limb.graph, "bad", { 0, 1, 0 } ) );
-	EXPECT_FALSE( uf::graph::ikTarget( limb.graph, "missing", { 0, 1, 0 } ) );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	EXPECT_FALSE( uf::graph::ikTarget( limb.root, "bad", { 0, 1, 0 } ) );
+	EXPECT_FALSE( uf::graph::ikTarget( limb.root, "missing", { 0, 1, 0 } ) );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-6f );
 })
 
@@ -133,8 +147,8 @@ TEST(GraphRig_AJointsLimitsComeFromTheMetadata, {
 	limits.min = { 0, 0, 0 }; limits.max = { 0, 0, 2.5f };
 	limb.rigging().ik[0].pole.y = 1.0f;
 	limb.rig().stale = true;
-	uf::graph::ikTarget( limb.graph, "arm", { 1, -1, 0 } );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::ikTarget( limb.root, "arm", { 1, -1, 0 } );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 1, -1, 0 } ), 0.0f, 1.0e-3f );
 	Vec bend = uf::physics::ik::rotationVector( limb.pose( 2 ).orientation );
 	EXPECT_GE( bend.z, -1.0e-5f );
@@ -143,7 +157,7 @@ TEST(GraphRig_AJointsLimitsComeFromTheMetadata, {
 	// a hinge that cannot bend as far as the target needs: the end is short of it
 	limb.rigging().ik[0].limits["elbow"].max.z = 0.3f;
 	limb.rig().stale = true;
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_GT( limb.distance( limb.place( 3 ), { 1, -1, 0 } ), 0.3f );
 	EXPECT_LE( uf::physics::ik::rotationVector( limb.pose( 2 ).orientation ).z, 0.3f + 1.0e-4f );
 })
@@ -151,22 +165,21 @@ TEST(GraphRig_AJointsLimitsComeFromTheMetadata, {
 TEST(GraphRig_ARagdolledGraphIsLeftToItsBodies, {
 	Limb limb;
 	limb.arm();
-	uf::graph::ikTarget( limb.graph, "arm", { 1, 1, 0 } );
+	uf::graph::ikTarget( limb.root, "arm", { 1, 1, 0 } );
 	limb.animator().ragdolled = true;
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-6f );
 })
 
 // a graph's `graph.physics.ragdoll` set as it runs: its joints are given bodies where they are; set back, the bodies go and the animation has the
 // joints again, not held where the bodies left them (`test GraphRig`)
 TEST(GraphRig_ARagdollIsMadeAndUnmadeAsItsSettingIsSet, {
+	uf::graph::ImportContext import;
 	uf::Object root, joints[3];
-	auto& graph = root.getComponent<pod::Graph>();
-	uf::graph::initialize( uf::graph::storeOf( graph ).getComponent<uf::graph::Drawn>() ); // (a store of its own)
-	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	graph.rootEntity = &root;
+	uf::graph::initialize( uf::graph::storeOf( import ).getComponent<uf::graph::Drawn>() ); // (a store of its own)
+	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( import );
 	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
-	auto& model = uf::graph::ownModel( graph );
+	auto& model = uf::graph::ownModel( import );
 	model.nodes.resize( 4 );
 	storage.meshes["body"];
 	model.meshes = { "body" };
@@ -174,14 +187,20 @@ TEST(GraphRig_ARagdollIsMadeAndUnmadeAsItsSettingIsSet, {
 	const char* names[] = { "", "shoulder", "elbow", "wrist" };
 	for ( int32_t i = 1; i < 4; ++i ) {
 		model.nodes[i].parent = i - 1;
-		uf::graph::builderOf( graph, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
-		uf::graph::setEntity( graph, i, &joints[i - 1] );
+		uf::graph::builderOf( import, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
 	}
 	model.skins.emplace_back( "skin" );
+	uf::graph::describe( import );
+	// (its instance on its root, made by hand: its model, where it was put)
+	auto& instance = root.getComponent<uf::graph::Instance>();
+	instance.model = import.model;
+	instance.hold.home = &uf::graph::storeOf( import );
+	instance.hold.alive = storage.mutex;
+	for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( root, i, &joints[i - 1] );
 	auto& skin = storage.skins["skin"];
 	skin.joints = { 1, 2, 3 };
-	for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( graph, i ) ) );
-	auto& animator = *uf::animator::build( graph );
+	for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( *import.model, i ) ) );
+	auto& animator = *uf::animator::build( root );
 	const auto bodies = [&]() { size_t n = 0; for ( auto& joint : joints ) n += joint.hasComponent<pod::PhysicsBody>() ? 1 : 0; return n; };
 
 	EXPECT_EQ( uf::property::set( root, "graph.physics.ragdoll", ext::json::Value( true ) ), uf::stl::string( "" ) );
@@ -191,39 +210,39 @@ TEST(GraphRig_ARagdollIsMadeAndUnmadeAsItsSettingIsSet, {
 	EXPECT_EQ( uf::property::set( root, "graph.physics.ragdoll", ext::json::Value( false ) ), uf::stl::string( "" ) );
 	EXPECT_FALSE( animator.ragdolled );
 	EXPECT_EQ( bodies(), (size_t) 0 );
-	uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( root, 1.0f / 60.0f );
 	EXPECT_FALSE( uf::graph::holding( joints[1] ) );
 	const auto at = joints[1].getComponent<pod::Transform<>>().position;
 	EXPECT_NEAR( std::fabs( at.x - 1.0f ) + std::fabs( at.y ) + std::fabs( at.z ), 0.0f, 1.0e-6f );
 
 	for ( auto& joint : joints ) uf::physics::destroy( joint );
-	for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( graph, i, NULL );
-	graph.rootEntity = NULL;
-	uf::graph::destroy( uf::graph::storeOf( graph ) );
+	for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( root, i, NULL );
+	uf::graph::destroy( uf::graph::storeOf( import ) );
 })
 
 // a joint's world (its Animator's, graph space) is where its node is placed, as its entity is: one its importer put in the world's place (Dark's
 // objects) is not under its parent (`test GraphRig`)
 TEST(GraphRig_AJointsWorldIsWhereItsNodeIsPlacedOneInTheWorldsPlaceToo, {
 	Limb limb;
-	uf::graph::builderOf( limb.graph, 1 ).position( { 0, 1, 0 } );
-	uf::graph::importOf( limb.graph ).absolute.insert( 2 ); // (the elbow: where the world has it, not under the shoulder)
-	uf::animator::build( limb.graph );
-	for ( int32_t node = 1; node < 4; ++node ) EXPECT_NEAR( limb.distance( limb.place( node ), uf::matrix::multiply<float>( uf::graph::placeOf( limb.graph, node ), Vec{ 0, 0, 0 }, 1.0f ) ), 0.0f, 1.0e-5f );
+	limb.places[1] = { 0, 1, 0 };
+	limb.import.absolute.insert( 2 ); // (the elbow: where the world has it, not under the shoulder)
+	limb.lay();
+	uf::animator::build( limb.root );
+	for ( int32_t node = 1; node < 4; ++node ) EXPECT_NEAR( limb.distance( limb.place( node ), uf::matrix::multiply<float>( uf::graph::placeOf( limb.model(), node ), Vec{ 0, 0, 0 }, 1.0f ) ), 0.0f, 1.0e-5f );
 })
 
 // a ragdoll's joint that has no entity goes where the nearest above it that has one was put, as its pose has it under that one (`test GraphRig`)
 TEST(GraphRig_ARagdollsJointWithNoEntityGoesWithTheOneAboveIt, {
 	Limb limb;
 	uf::Object shoulder, elbow;
-	uf::graph::setEntity( limb.graph, 1, &shoulder ); uf::graph::setEntity( limb.graph, 2, &elbow );
+	uf::graph::setEntity( limb.root, 1, &shoulder ); uf::graph::setEntity( limb.root, 2, &elbow );
 	limb.animator().ragdolled = true;
 	auto& put = elbow.getComponent<pod::Transform<>>();
 	put.position = { 1, 1, 0 }; put.orientation = uf::quaternion::axisAngle( Vec{ 0, 0, 1 }, 1.5707963f ); // (where its body put it)
-	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.through( 1, { 1, 0, 0 } ), { 1, 1, 0 } ), 0.0f, 1.0e-4f );
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), { 1, 2, 0 } ), 0.0f, 1.0e-4f ); // the wrist: a metre along the elbow's turn, not where it was bound
-	uf::graph::setEntity( limb.graph, 1, NULL ); uf::graph::setEntity( limb.graph, 2, NULL );
+	uf::graph::setEntity( limb.root, 1, NULL ); uf::graph::setEntity( limb.root, 2, NULL );
 })
 
 namespace {
@@ -242,7 +261,7 @@ namespace {
 TEST(GraphRig_ASpringBoneSagsUnderItsGravityAndSettles, {
 	Limb limb;
 	jiggle( limb, 9.81f );
-	for ( int i = 0; i < 60 * 8; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 60 * 8; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.place( 3 ).y, -9.81f / 100.0f, 3.0e-3f );
 	EXPECT_NEAR( limb.distance( limb.place( 2 ), { 1, 0, 0 } ), 0.0f, 1.0e-4f );
 	EXPECT_NEAR( limb.distance( limb.through( 1, { 2, 0, 0 } ), limb.place( 3 ) ), 0.0f, 1.0e-3f ); // and the skin goes with it
@@ -251,9 +270,9 @@ TEST(GraphRig_ASpringBoneSagsUnderItsGravityAndSettles, {
 TEST(GraphRig_ASpringBoneThatWasMovedFarStartsAgainFromWhereItIs, {
 	Limb limb;
 	jiggle( limb, 0.0f );
-	for ( int i = 0; i < 30; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 30; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	limb.pose( 1 ).position = { 50, 0, 0 }; // carried off, in a frame
-	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 52, 0, 0 } ), 0.0f, 1.0e-3f );
 })
 
@@ -264,24 +283,24 @@ TEST(GraphRig_ASpringBoneGoesOnTheGoalInTheEntityWhenItMoves, {
 	float worst = 0.0f;
 	for ( int i = 0; i < 90; ++i ) {
 		limb.pose( 1 ).position = { 0, 0, i * 0.02f }; // two metres a second along z
-		uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+		uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 		worst = std::max( worst, std::fabs( limb.place( 3 ).z - limb.pose( 1 ).position.z ) );
 	}
 	EXPECT_GT( worst, 0.01f ); // it lagged
-	for ( int i = 0; i < 240; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 240; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.place( 3 ).z, limb.pose( 1 ).position.z, 2.0e-3f ); // and it is back
 })
 
 TEST(GraphRig_ASpringBoneAtRestIsNotSimulatedUntilTheGoalMoves, {
 	Limb limb;
 	jiggle( limb, 9.81f );
-	for ( int i = 0; i < 60 * 10; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 60 * 10; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_GE( limb.rig().springs[0].stillFrames, 15 );
 	const Vec rest = limb.place( 3 );
-	for ( int i = 0; i < 20; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 20; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), rest ), 0.0f, 1.0e-6f );
 	limb.pose( 1 ).position = { 0, 0, 0.1f }; // the goal moves: it is simulated again
-	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_LT( limb.rig().springs[0].stillFrames, 15 );
 })
 
@@ -293,8 +312,8 @@ TEST(GraphRig_ATargetIsInTheWorldAndTheEntityPutsTheGraphThere, {
 	transform.position = { 10, 0, 5 };
 	transform.orientation = uf::quaternion::axisAngle( Vec{ 0, 1, 0 }, (float) M_PI * 0.5f );
 	const Vec target = { 10.0f, 1.0f, 4.0f }; // the world's: the graph's (1, 1, 0)
-	uf::graph::ikTarget( limb.graph, "arm", target );
-	uf::graph::updateAnimation( limb.graph, 0.016f );
+	uf::graph::ikTarget( limb.root, "arm", target );
+	uf::graph::updateAnimation( limb.root, 0.016f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 1, 1, 0 } ), 0.0f, 1.0e-3f ); // in the graph's own space
 })
 
@@ -302,12 +321,12 @@ TEST(GraphRig_ASpringBoneLagsWhenItsEntityMovesAndNotWhenItDoesNot, {
 	Limb limb;
 	jiggle( limb, 0.0f );
 	auto& transform = limb.root.getComponent<pod::Transform<>>();
-	for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f ); // at rest
+	for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f ); // at rest
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-4f );
 	float worst = 0.0f;
 	for ( int i = 0; i < 60; ++i ) {
 		transform.position = { 0, 0, i * 0.05f };
-		uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+		uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 		worst = std::max( worst, -limb.place( 3 ).z );
 	}
 	EXPECT_GT( worst, 0.02f );
@@ -329,7 +348,7 @@ namespace {
 TEST(GraphRig_AGroupOfSpringBonesHangsWhereTheirPullsBalance, {
 	Limb limb;
 	strand( limb, 1.0f, 1.0f, { "shoulder", "elbow" } );
-	for ( int i = 0; i < 60 * 10; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 60 * 10; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.place( 2 ), { std::sqrt( 0.5f ), -std::sqrt( 0.5f ), 0 } ), 0.0f, 5.0e-3f );
 	EXPECT_NEAR( limb.distance( limb.place( 1 ), limb.place( 2 ) ), 1.0f, 1.0e-4f ); // and it is as long as it was
 	EXPECT_NEAR( limb.distance( limb.place( 2 ), limb.place( 3 ) ), 1.0f, 1.0e-4f );
@@ -339,11 +358,11 @@ TEST(GraphRig_AGroupOfSpringBonesHangsWhereTheirPullsBalance, {
 TEST(GraphRig_AGroupWithNoPullAndNoGravityIsLeftAsTheAnimationHasIt, {
 	Limb limb;
 	strand( limb, 1.0f, 0.0f, { "shoulder", "elbow" } );
-	for ( int i = 0; i < 120; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 120; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-4f );
 	// carried somewhere (a jump, not a swing): it starts again from there
 	limb.pose( 1 ).position = { 0, 80, 0 };
-	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 80, 0 } ), 0.0f, 1.0e-3f );
 })
 
@@ -359,7 +378,7 @@ TEST(GraphRig_AColliderOnANodeKeepsASpringBonesTipOutOfIt, {
 			limb.rigging().springs[0].colliders = { "ball" };
 			limb.rig().stale = true;
 		}
-		for ( int i = 0; i < 60 * 8; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+		for ( int i = 0; i < 60 * 8; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 		return limb.place( 3 ).y;
 	};
 	const float free = sag( false ), held = sag( true );
@@ -381,21 +400,21 @@ TEST(GraphRig_ARagdollsHandIsPinnedAndDragsTheRest, {
 		uf::physics::initialize( *bodies[i], pod::OBB{ .center = {}, .extent = { 0.1f, 0.1f, 0.1f } } );
 		bodies[i]->transform->position = { (float) i, 0, 0 };
 		bodies[i]->linearDamping = 0.6f; bodies[i]->angularDamping = 0.6f;
-		uf::graph::setEntity( limb.graph, i + 1, &objects[i] );
+		uf::graph::setEntity( limb.root, i + 1, &objects[i] );
 	}
 	for ( int i = 1; i < 3; ++i ) {
 		auto& joint = uf::physics::constrain( *bodies[i - 1], *bodies[i] );
 		uf::physics::constrainBallSocket( joint, pod::Vector3f{ i - 0.5f, 0, 0 } );
 	}
-	EXPECT_FALSE( uf::graph::ragdollPin( limb.graph, "nothing", { 0, 0, 0 } ) ); // no such chain
-	EXPECT_TRUE( uf::graph::ragdollPin( limb.graph, "arm", { 2.0f, 2.0f, 0.0f }, 8.0f ) );
+	EXPECT_FALSE( uf::graph::ragdollPin( limb.root, "nothing", { 0, 0, 0 } ) ); // no such chain
+	EXPECT_TRUE( uf::graph::ragdollPin( limb.root, "arm", { 2.0f, 2.0f, 0.0f }, 8.0f ) );
 	for ( int i = 0; i < 240; ++i ) uf::physics::substep( world, 1.0f / 60.0f, uf::physics::settings.substeps );
 	EXPECT_NEAR( bodies[2]->transform->position.y, 2.0f, 0.1f ); // the hand is where it was sent
 	EXPECT_GT( bodies[0]->transform->position.y, -0.5f );
 	EXPECT_TRUE( uf::physics::findPin( *bodies[2] ) != NULL );
-	EXPECT_TRUE( uf::graph::ragdollRelease( limb.graph, "arm" ) );
+	EXPECT_TRUE( uf::graph::ragdollRelease( limb.root, "arm" ) );
 	EXPECT_TRUE( uf::physics::findPin( *bodies[2] ) == NULL );
-	for ( int i = 0; i < 3; ++i ) { uf::graph::setEntity( limb.graph, i + 1, NULL ); uf::physics::destroy( objects[i] ); }
+	for ( int i = 0; i < 3; ++i ) { uf::graph::setEntity( limb.root, i + 1, NULL ); uf::physics::destroy( objects[i] ); }
 })
 
 namespace {
@@ -403,7 +422,7 @@ namespace {
 		pod::World world;
 		uf::Object floorObject, stepObject;
 		Leg() {
-			uf::graph::builderOf( graph, 1 ).name( "hip" ); uf::graph::builderOf( graph, 2 ).name( "knee" ); uf::graph::builderOf( graph, 3 ).name( "foot" );
+			names[1] = "hip"; names[2] = "knee"; names[3] = "foot";
 			stance( { 0, 1, 0 }, { 0, -0.5f, 0 }, { 0, -0.5f, 0 } );
 			auto& chain = rigging().ik.emplace_back();
 			chain.name = "leg";
@@ -420,9 +439,10 @@ namespace {
 		}
 		// hip, knee and foot where they are laid out (bound there: the skin is as they are)
 		void stance( const Vec& hip, const Vec& knee, const Vec& foot ) {
-			uf::graph::builderOf( graph, 1 ).position( hip ); uf::graph::builderOf( graph, 2 ).position( knee ); uf::graph::builderOf( graph, 3 ).position( foot );
+			places[1] = hip; places[2] = knee; places[3] = foot;
+			lay();
 			auto& skin = resources().skins["skin"];
-			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices[i - 1] = uf::matrix::inverse( uf::graph::placeOf( graph, i ) );
+			for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices[i - 1] = uf::matrix::inverse( uf::graph::placeOf( model(), i ) );
 			repose();
 		}
 		// a static block under the foot, its top at this height (and the world has its structures made)
@@ -439,7 +459,7 @@ namespace {
 TEST(GraphRig_AFootIsPutOnTheGroundUnderIt, {
 	Leg leg;
 	leg.ground( 0.25f );
-	uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
 	EXPECT_NEAR( leg.place( 3 ).y, 0.25f, 5.0e-3f );
 	EXPECT_NEAR( leg.place( 3 ).x, 0.0f, 5.0e-3f );
 	EXPECT_NEAR( leg.distance( leg.place( 1 ), leg.place( 2 ) ), 0.5f, 1.0e-3f ); // the bones are as long as they were
@@ -450,7 +470,7 @@ TEST(GraphRig_AFootIsPutOnTheGroundUnderIt, {
 TEST(GraphRig_ABodyIsLoweredToTheFootThatGoesLowestSoTheLegCanReach, {
 	Leg leg;
 	leg.ground( -0.4f );
-	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
 	EXPECT_NEAR( leg.place( 3 ).y, -0.4f, 5.0e-3f ); // the foot is on it
 	EXPECT_NEAR( leg.pose( 0 ).position.y, -0.4f, 5.0e-3f );
 })
@@ -458,7 +478,7 @@ TEST(GraphRig_ABodyIsLoweredToTheFootThatGoesLowestSoTheLegCanReach, {
 TEST(GraphRig_AFootWithNoGroundUnderItIsLeftToTheAnimation, {
 	Leg leg; // no ground: the ray finds nothing
 	uf::physics::substep( leg.world, 1.0f / 60.0f, 1 );
-	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
 	EXPECT_NEAR( leg.place( 3 ).y, 0.0f, 1.0e-4f );
 	EXPECT_NEAR( leg.pose( 0 ).position.y, 0.0f, 1.0e-4f );
 	EXPECT_FALSE( leg.rig().chains[0].grounded );
@@ -468,7 +488,7 @@ TEST(GraphRig_AFootTheAnimationHasInTheAirIsLeftToIt, {
 	Leg leg;
 	leg.pose( 1 ).orientation = uf::quaternion::axisAngle( Vec{ 1, 0, 0 }, -1.0f );
 	leg.ground( 0.25f );
-	uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
 	const Vec swung = leg.place( 3 );
 	EXPECT_GT( swung.y - 0.0f, 0.3f ); // more than the margin up
 	EXPECT_FALSE( leg.rig().chains[0].grounded );
@@ -480,20 +500,20 @@ TEST(GraphRig_AJointsEntityShowsItsBoneAndMovingItHoldsTheBone, {
 	Limb limb;
 	uf::Object elbow;
 	auto* animator = &limb.animator(); // (its pose and holds)
-	uf::graph::setEntity( limb.graph, 2, &elbow );
+	uf::graph::setEntity( limb.root, 2, &elbow );
 	elbow.getComponent<pod::Transform<>>().position = { 9, 9, 9 }; // (as it was made: what the bone is now is given over it)
-	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( elbow.getComponent<pod::Transform<>>().position, { 1, 0, 0 } ), 0.0f, 1.0e-6f );
 
 	const Quat turn = uf::quaternion::axisAngle( Vec{ 0, 0, 1 }, 0.5f );
 	elbow.getComponent<pod::Transform<>>().orientation = turn;
-	for ( int i = 0; i < 2; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 2; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_TRUE( uf::animator::jointOf( animator, 2 ) && uf::animator::jointOf( animator, 2 )->holding );
 	const Vec wrist = uf::quaternion::rotate( turn, Vec{ 1, 0, 0 } ) + Vec{ 1, 0, 0 };
 	EXPECT_NEAR( limb.distance( uf::matrix::multiply<float>( uf::animator::world( animator, 3 ), Vec{ 0, 0, 0 }, 1.0f ), wrist ), 0.0f, 1.0e-4f );
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), wrist ), 0.0f, 1.0e-4f ); // and the skin goes with it
 	EXPECT_NEAR( std::fabs( elbow.getComponent<pod::Transform<>>().orientation.w - turn.w ), 0.0f, 1.0e-6f );
-	uf::graph::setEntity( limb.graph, 2, NULL );
+	uf::graph::setEntity( limb.root, 2, NULL );
 })
 
 // a clip's data (its storage's, shared by the models of it) is let go when one is done playing it only where no other Animator plays it or has it
@@ -507,8 +527,8 @@ TEST(GraphRig_AClipAnotherStillPlaysIsNotLetGoWhenOneIsDoneWithIt, {
 	sampler.outputs = { pod::Vector4f{ 0, 0, 0, 1 }, pod::Vector4f{ 0, 0, 0, 1 } };
 	auto& channel = animation.channels.emplace_back();
 	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
-	uf::graph::ownModel( limb.graph ).animations.emplace_back( "clip" );
-	limb.graph.streams.animations = true; // (its clips read as they are played, and let go)
+	uf::graph::ownModel( limb.root ).animations.emplace_back( "clip" );
+	limb.root.getComponent<uf::graph::Streaming>().animations = true; // (its clips read as they are played, and let go)
 	limb.animator().loop = false;
 	// another that has it queued (an Animator of the scene's)
 	auto& scene = uf::scene::getCurrentScene();
@@ -517,7 +537,7 @@ TEST(GraphRig_AClipAnotherStillPlaysIsNotLetGoWhenOneIsDoneWithIt, {
 	other->initialize();
 	scene.invalidateGraph();
 	other->getComponent<uf::Animator>().sequence.emplace( "clip" );
-	const auto play = [&]() { uf::graph::animate( limb.graph, "clip" ); for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f ); };
+	const auto play = [&]() { uf::graph::animate( limb.root, "clip" ); for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f ); };
 	play();
 	EXPECT_TRUE( limb.animator().sequence.empty() );
 	EXPECT_EQ( animation.samplers[0].inputs.size(), (size_t) 2 ); // (the other's still)
@@ -532,15 +552,15 @@ TEST(GraphRig_AChainIsSolvedFromWhereAHeldBoneIs, {
 	Limb limb;
 	limb.arm();
 	uf::Object shoulder;
-	uf::graph::setEntity( limb.graph, 1, &shoulder );
-	uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f ); // (its entity is given its bone)
+	uf::graph::setEntity( limb.root, 1, &shoulder );
+	uf::graph::updateAnimation( limb.root, 1.0f / 60.0f ); // (its entity is given its bone)
 	shoulder.getComponent<pod::Transform<>>().position = { 0, 0.5f, 0 }; // held there
-	uf::graph::ikTarget( limb.graph, "arm", { 1, 1, 0 } );
-	for ( int i = 0; i < 2; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::ikTarget( limb.root, "arm", { 1, 1, 0 } );
+	for ( int i = 0; i < 2; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_NEAR( limb.distance( limb.place( 1 ), { 0, 0.5f, 0 } ), 0.0f, 1.0e-5f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 1, 1, 0 } ), 0.0f, 1.0e-3f ); // (solved from where the shoulder was, it misses)
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), { 1, 1, 0 } ), 0.0f, 1.0e-3f );
-	uf::graph::setEntity( limb.graph, 1, NULL );
+	uf::graph::setEntity( limb.root, 1, NULL );
 })
 
 // a clip that does not loop ends in the rest pose (each joint where its description places it), not with every joint at its parent's place (`test GraphRig`)
@@ -554,10 +574,10 @@ TEST(GraphRig_AClipThatEndsLeavesTheJointsAtRest, {
 	sampler.outputs = { pod::Vector4f{ 0, 0, 0, 1 }, pod::Vector4f{ turn.x, turn.y, turn.z, turn.w } };
 	auto& channel = animation.channels.emplace_back();
 	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
-	uf::graph::ownModel( limb.graph ).animations.emplace_back( "clip" );
+	uf::graph::ownModel( limb.root ).animations.emplace_back( "clip" );
 	limb.animator().loop = false;
-	uf::graph::animate( limb.graph, "clip" );
-	for ( int i = 0; i < 120; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	uf::graph::animate( limb.root, "clip" );
+	for ( int i = 0; i < 120; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	EXPECT_TRUE( limb.animator().sequence.empty() );
 	EXPECT_NEAR( limb.distance( limb.place( 2 ), { 1, 0, 0 } ), 0.0f, 1.0e-5f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-5f );
@@ -568,16 +588,16 @@ TEST(GraphRig_AClipThatEndsLeavesTheJointsAtRest, {
 TEST(GraphRig_NoTimeHoldsTheFeetAndTheSprings, {
 	Leg leg;
 	leg.ground( 0.25f );
-	uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
-	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( leg.graph, 0.0f );
+	uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
+	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( leg.root, 0.0f );
 	EXPECT_NEAR( leg.place( 3 ).y, 0.25f, 5.0e-3f );
 	EXPECT_TRUE( leg.rig().chains[0].grounded );
 
 	Limb limb;
 	jiggle( limb, 9.81f );
-	for ( int i = 0; i < 60 * 8; ++i ) uf::graph::updateAnimation( limb.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 60 * 8; ++i ) uf::graph::updateAnimation( limb.root, 1.0f / 60.0f );
 	const float sagged = limb.place( 3 ).y;
-	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( limb.graph, 0.0f );
+	for ( int i = 0; i < 5; ++i ) uf::graph::updateAnimation( limb.root, 0.0f );
 	EXPECT_NEAR( limb.place( 3 ).y, sagged, 1.0e-4f );
 	EXPECT_LT( sagged, -0.05f );
 })
@@ -587,10 +607,10 @@ TEST(GraphRig_AFootFollowsTheGroundNotAllAtOnce, {
 	leg.rigging().ground.rate = 6.0f; // a tenth of a second or so
 	leg.rig().stale = true;
 	leg.ground( 0.25f );
-	uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
+	uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
 	const float first = leg.place( 3 ).y;
 	EXPECT_GT( first, 0.0f ); EXPECT_LT( first, 0.2f ); // on its way
-	for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f );
+	for ( int i = 0; i < 60; ++i ) uf::graph::updateAnimation( leg.root, 1.0f / 60.0f );
 	EXPECT_NEAR( leg.place( 3 ).y, 0.25f, 5.0e-3f );
 })
 
@@ -602,7 +622,7 @@ TEST(GraphRig_AFootTheAnimationHasDownStaysWhereItWasPutWhileTheEntityGoesOn, {
 	leg.rig().stale = true;
 	auto& animation = leg.resources().animations["walk"];
 	animation.name = "walk"; animation.start = 0.0f; animation.end = 1.0f;
-	uf::graph::ownModel( leg.graph ).animations.emplace_back( "walk" );
+	uf::graph::ownModel( leg.root ).animations.emplace_back( "walk" );
 	auto& transform = leg.root.getComponent<pod::Transform<>>();
 	auto* animator = &leg.animator();
 	animator->sequence.emplace( "walk" );
@@ -611,7 +631,7 @@ TEST(GraphRig_AFootTheAnimationHasDownStaysWhereItWasPutWhileTheEntityGoesOn, {
 	float firstDown = NAN, worstDown = 0.0f, ahead = 0.0f;
 	for ( int frame = 0; frame < 55; ++frame ) {
 		transform.position.z += pace * dt;
-		uf::graph::updateAnimation( leg.graph, dt );
+		uf::graph::updateAnimation( leg.root, dt );
 		const float phase = animator->time;
 		const float world = transform.position.z + leg.place( 3 ).z;
 		if ( phase > 0.35f && phase < 0.65f ) {
@@ -624,7 +644,7 @@ TEST(GraphRig_AFootTheAnimationHasDownStaysWhereItWasPutWhileTheEntityGoesOn, {
 	EXPECT_LT( worstDown, 2.0e-3f );
 	EXPECT_NEAR( ahead, 0.0f, 2.0e-3f );
 	// and afterwards it is back with the entity (the rule has let go)
-	for ( int frame = 0; frame < 20; ++frame ) { transform.position.z += pace * dt; uf::graph::updateAnimation( leg.graph, dt ); }
+	for ( int frame = 0; frame < 20; ++frame ) { transform.position.z += pace * dt; uf::graph::updateAnimation( leg.root, dt ); }
 	EXPECT_NEAR( leg.place( 3 ).z, 0.0f, 2.0e-3f );
 })
 
@@ -636,6 +656,6 @@ TEST(GraphRig_AFootGoesWithTheEntityWhenLockIsNotAskedFor, {
 	auto& animation = leg.resources().animations["walk"];
 	animation.name = "walk"; animation.end = 1.0f;
 	leg.animator().sequence.emplace( "walk" );
-	for ( int frame = 0; frame < 30; ++frame ) { leg.root.getComponent<pod::Transform<>>().position.z += 0.5f / 60.0f; uf::graph::updateAnimation( leg.graph, 1.0f / 60.0f ); }
+	for ( int frame = 0; frame < 30; ++frame ) { leg.root.getComponent<pod::Transform<>>().position.z += 0.5f / 60.0f; uf::graph::updateAnimation( leg.root, 1.0f / 60.0f ); }
 	EXPECT_NEAR( leg.place( 3 ).z, 0.0f, 1.0e-3f );
 })

@@ -35,11 +35,10 @@ namespace {
 		const auto slots = uf::graph::textureSlots( uf::graph::ofCurrentScene<uf::graph::Resources>() );
 		std::ostringstream out;
 		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
-			if ( !entity->hasComponent<pod::Graph>() ) continue;
-			auto& graph = entity->getComponent<pod::Graph>();
-			if ( graph.name.find( filter ) == uf::stl::string::npos ) continue;
-			auto& own = uf::graph::ofGraph<uf::graph::Resources>( graph );
-			const auto& model = *graph.model;
+			if ( !entity->hasComponent<uf::graph::Instance>() ) continue;
+			const auto& model = uf::graph::modelOf( *entity );
+			if ( model.uri.find( filter ) == uf::stl::string::npos ) continue;
+			auto& own = uf::graph::ofHolder<uf::graph::Resources>( *entity );
 			for ( const auto& node : model.nodes ) {
 				if ( node.mesh < 0 || node.mesh >= (int32_t) model.primitives.size() ) continue;
 				auto it = own.primitives.map.find( model.primitives[node.mesh] );
@@ -53,7 +52,7 @@ namespace {
 						auto m = own.materials.map.find( name );
 						if ( m != own.materials.map.end() ) albedo = describeTexture( own, slots, m->second.indexAlbedo, problem );
 					}
-					out << graph.name << " node " << uf::graph::nameOf( graph, (int32_t) ( &node - model.nodes.data() ) ) << " draw " << d << " (" << it->second[d].drawCommand.indices << " indices): material place " << place << " " << name << ", albedo " << albedo << "\n";
+					out << model.uri << " node " << uf::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) ) << " draw " << d << " (" << it->second[d].drawCommand.indices << " indices): material place " << place << " " << name << ", albedo " << albedo << "\n";
 				}
 			}
 		}

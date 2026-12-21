@@ -12,8 +12,6 @@
 #include <functional>
 #include <mutex>
 
-namespace pod { struct Graph; }
-
 namespace uf { class Entity; namespace record { class Writer; class Reader; } }
 
 // an entity's inputs and outputs, and the links between entities: one model for both. A link is a relation from its entity to a target, with data:
@@ -232,7 +230,7 @@ namespace uf {
 		int32_t UF_API quest( State&, const uf::stl::string& name );
 		void UF_API quest( State&, const uf::stl::string& name, int32_t value );
 		// the persistent ID of a graph's node, as its entity's would be
-		uf::stl::string UF_API idOf( const pod::Graph&, int32_t index ); // (its description's)
+		uf::stl::string UF_API idOf( uf::Object& root, int32_t index ); // (an instance's node's, its description's)
 		// what an ID's key is in (a file, an instance's ID), as one number for the run (0: none); found (0: none was) without making one
 		uint32_t UF_API scopeOf( const uf::stl::string& );
 		uint32_t UF_API scopeFound( const uf::stl::string& );

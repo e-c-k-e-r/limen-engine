@@ -17,26 +17,32 @@ namespace {
 	bool available() { return uf::vfs::exists( citizen ) && uf::vfs::exists( "valve://models/humans/group01/male_02.phy" ); }
 
 	struct Model {
-		pod::Graph graph;
-		uf::Object root; // (its skeleton's: uf::Animator, as process gives it)
+		uf::graph::ImportContext import;
+		uf::Object root; // (its instance's: uf::Animator, as process gives it)
 		Model( const char* animation = NULL, const uf::stl::string& path = citizen ) {
 			ext::json::Value said;
 			said["graph"]["storage"]["own"] = true; // (not the scene's: what a run leaves there is found by the next)
 			if ( animation ) said["graph"]["valve"]["sequences"].emplace_back( animation );
 			said["graph"]["exporter"]["enabled"] = false;
-			graph.layers = { uf::description::fromKeys( said ) };
-			ext::valve::readMdl( graph, path );
-			graph.rootEntity = &root;
-			uf::animator::build( graph );
+			import.layers = { uf::description::fromKeys( said ) };
+			ext::valve::readMdl( import, path );
+			// its instance on its root, by hand: its model, where it was put, what it is said to be (as the loader's root has them)
+			auto& origin = root.getComponent<uf::description::Origin>();
+			for ( const auto& layer : import.layers ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
+			auto& instance = root.getComponent<uf::graph::Instance>();
+			instance.model = import.model;
+			instance.hold.home = &uf::graph::holderOf( import );
+			instance.hold.alive = resources().mutex;
+			uf::animator::build( root );
 		}
-		~Model() { graph.rootEntity = NULL; graph.importing = nullptr; }
-		uf::Animator& animator() { return *uf::animator::of( graph ); }
+		uf::Animator& animator() { return *uf::animator::of( root ); }
 		// a bone's place as posed (graph space)
 		pod::Vector3f where( const char* name ) {
-			for ( int32_t i = 0; i < (int32_t) graph.model->nodes.size(); ++i ) if ( uf::graph::nameOf( graph, i ) == name ) return uf::matrix::multiply<float>( uf::animator::world( uf::animator::of( graph ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
+			const auto& model = uf::graph::modelOf( root );
+			for ( int32_t i = 0; i < (int32_t) model.nodes.size(); ++i ) if ( uf::graph::nameOf( model, i ) == name ) return uf::matrix::multiply<float>( uf::animator::world( uf::animator::of( root ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
 			return pod::Vector3f{ NAN, NAN, NAN };
 		}
-		uf::graph::Resources& resources() { return uf::graph::ofGraph<uf::graph::Resources>( graph ); }
+		uf::graph::Resources& resources() { return uf::graph::ofHolder<uf::graph::Resources>( import ); }
 		// what its importer said of its rig and its ragdoll, as its Animator's table says them
 		ext::json::Value rigging() {
 			ext::json::Value rig;
@@ -49,7 +55,7 @@ namespace {
 TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
 	if ( !available() ) return;
 	Model model;
-	auto& graph = model.graph;
+	auto& graph = model.import;
 	EXPECT_TRUE( graph.model->nodes.size() == 57 ); // 56 bones, and the model
 	EXPECT_TRUE( graph.model->skins.size() == 1 );
 	auto& skin = model.resources().skins[graph.model->skins[0]];
@@ -75,7 +81,7 @@ TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
 TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 	if ( !available() ) return;
 	Model model;
-	auto& graph = model.graph;
+	auto& graph = model.import;
 	auto& skin = model.resources().skins[graph.model->skins[0]];
 	auto& mesh = model.resources().meshes[graph.model->meshes[0]];
 
@@ -134,7 +140,7 @@ TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
 TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 	if ( !available() ) return;
 	Model model;
-	auto& graph = model.graph;
+	auto& graph = model.import;
 	auto& skin = model.resources().skins[graph.model->skins[0]];
 	auto& mesh = model.resources().meshes[graph.model->meshes[0]];
 	auto description = model.rigging()["ragdoll"];
@@ -183,7 +189,7 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 TEST(Mdl_ASequenceInTheModelItselfIsReadToo, {
 	if ( !available() ) return;
 	Model model( "ragdoll" );
-	auto& graph = model.graph;
+	auto& graph = model.import;
 	EXPECT_TRUE( graph.model->animations.size() == 1 );
 	if ( graph.model->animations.size() != 1 ) return;
 	auto& animation = model.resources().animations[graph.model->animations[0]];
@@ -200,7 +206,7 @@ TEST(Mdl_ASequenceInTheModelItselfIsReadToo, {
 TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
-	auto& graph = model.graph;
+	auto& graph = model.import;
 	EXPECT_TRUE( graph.model->animations.size() == 1 );
 	if ( graph.model->animations.size() != 1 ) return;
 	auto& animation = model.resources().animations[graph.model->animations[0]];
@@ -224,7 +230,7 @@ TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
 TEST(Mdl_AMaterialIsOpaqueUnlessItSaysItIsNot, {
 	if ( !available() ) return;
 	Model model;
-	auto& graph = model.graph;
+	auto& graph = model.import;
 	const char* names[] = { "models/props_vehicles/car005a_01", "effects/fogcards/fogcard_01a", "models/pigeon/pigeon_sheet", "glass/glasswindow007a" };
 	for ( auto name : names ) impl::addMaterial( graph, name );
 	impl::loadMaterialImages( graph, model.resources() );
@@ -479,35 +485,35 @@ TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
 TEST(Mdl_ALegIsSolvedToATargetWithItsKneeForward, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
-	auto& graph = model.graph;
-	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
+	auto& root = model.root;
+	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
-	uf::graph::animate( graph, "idle_subtle" );
-	for ( int i = 0; i < 12; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+	uf::graph::animate( root, "idle_subtle" );
+	for ( int i = 0; i < 12; ++i ) uf::graph::updateAnimation( root, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	const auto hip = where( "ValveBiped.Bip01_R_Thigh" ), foot = where( "ValveBiped.Bip01_R_Foot" );
 	const pod::Vector3f target = { foot.x, foot.y + 0.25f, foot.z + 0.2f };
-	EXPECT_TRUE( uf::graph::ikTarget( graph, "rfoot", target ) );
-	uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+	EXPECT_TRUE( uf::graph::ikTarget( root, "rfoot", target ) );
+	uf::graph::updateAnimation( root, 1.0f / 60.0f );
 	const auto knee = where( "ValveBiped.Bip01_R_Calf" ), reached = where( "ValveBiped.Bip01_R_Foot" );
 	EXPECT_NEAR( uf::vector::norm( reached - target ), 0.0f, 0.01f );
 	const auto line = ( hip + reached ) * 0.5f;
 	EXPECT_GT( knee.z - line.z, 0.05f );
 
 	// and it is let go: the leg is as the animation has it
-	EXPECT_TRUE( uf::graph::ikRelease( graph, "rfoot" ) );
-	uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+	EXPECT_TRUE( uf::graph::ikRelease( root, "rfoot" ) );
+	uf::graph::updateAnimation( root, 1.0f / 60.0f );
 	EXPECT_NEAR( uf::vector::norm( where( "ValveBiped.Bip01_R_Foot" ) - foot ), 0.0f, 0.02f );
 })
 
 TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
-	auto& graph = model.graph;
-	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
+	auto& root = model.root;
+	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 	model.animator().rigging.ground.rate = 1000.0f;
 	model.animator().rig.stale = true;
@@ -523,8 +529,8 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	uf::physics::substep( world, 1.0f / 60.0f, 1 );
 	model.animator().rig.ground.world = &world;
 
-	uf::graph::animate( graph, "idle_subtle" );
-	for ( int i = 0; i < 30; ++i ) uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+	uf::graph::animate( root, "idle_subtle" );
+	for ( int i = 0; i < 30; ++i ) uf::graph::updateAnimation( root, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
@@ -562,8 +568,8 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	auto slide = [&]( bool lock ) {
 		Model model( "walk_all" );
-		auto& graph = model.graph;
-		graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
+		auto& root = model.root;
+		root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 		model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 		model.animator().rigging.ground.lock = lock;
 		model.animator().rig.stale = true;
@@ -576,8 +582,8 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		uf::physics::substep( world, 1.0f / 60.0f, 1 );
 		model.animator().rig.ground.world = &world;
 		auto& transform = entity.getComponent<pod::Transform<>>();
-		uf::graph::animate( graph, "walk_all" );
-		auto* animator = uf::animator::of( graph );
+		uf::graph::animate( root, "walk_all" );
+		auto* animator = uf::animator::of( root );
 		auto& animation = model.resources().animations[animator->sequence.front()];
 		auto where = [&]( const char* name ) {
 			return model.where( name );
@@ -586,7 +592,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		float worst = 0.0f, first = NAN;
 		for ( int frame = 0; frame < 120; ++frame ) {
 			transform.position.z += 0.3f / 60.0f; // the entity: 0.3 m a second
-			uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+			uf::graph::updateAnimation( root, 1.0f / 60.0f );
 			const float phase = animator->time / animation.end;
 			if ( phase < 0.5f ) first = NAN; // a step of its own in each cycle
 			if ( frame > 20 && phase > 0.74f && phase < 0.97f ) {
@@ -613,7 +619,7 @@ TEST(Mdl_AJiggleBoneIsASpringBoneWithTheModelsOwnNumbers, {
 	if ( !ext::json::isArray( springs ) || springs.empty() ) return;
 	auto& spring = springs[0];
 	bool named = false;
-	for ( int32_t i = 0; i < (int32_t) model.graph.model->nodes.size(); ++i ) named = named || uf::graph::nameOf( model.graph, i ) == spring["bone"].as<uf::stl::string>( "" );
+	for ( int32_t i = 0; i < (int32_t) model.import.model->nodes.size(); ++i ) named = named || uf::graph::nameOf( model.import, i ) == spring["bone"].as<uf::stl::string>( "" );
 	EXPECT_TRUE( named );
 	EXPECT_TRUE( ( spring["flags"].as<uint32_t>( 0 ) & ( pod::SpringBone::FLEXIBLE | pod::SpringBone::RIGID ) ) != 0 );
 	EXPECT_GT( spring["length"].as<float>( 0.0f ), 0.0f );
@@ -626,17 +632,17 @@ TEST(Mdl_AJiggleBoneIsASpringBoneWithTheModelsOwnNumbers, {
 TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 	if ( !available() ) return;
 	Model model( "walk_all" );
-	auto& graph = model.graph;
-	graph.rootEntity->getComponent<uf::graph::DrawDefaults>().skinned = true;
+	auto& root = model.root;
+	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
-	uf::graph::animate( graph, "walk_all" );
+	uf::graph::animate( root, "walk_all" );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	uf::stl::vector<pod::Vector3f> foot; uf::stl::vector<float> pelvis;
 	for ( int frame = 0; frame < 120; ++frame ) {
-		uf::graph::updateAnimation( graph, 1.0f / 60.0f );
+		uf::graph::updateAnimation( root, 1.0f / 60.0f );
 		if ( frame < 20 ) continue;
 		foot.emplace_back( where( "ValveBiped.Bip01_R_Foot" ) ); pelvis.emplace_back( where( "ValveBiped.Bip01_Pelvis" ).z );
 	}
@@ -692,14 +698,14 @@ namespace {
 	}
 	// a Source entity as its importer reads it: a node of a graph of its own, its keys
 	struct Entity {
-		pod::Graph graph;
+		uf::graph::ImportContext graph;
 		ext::valve::Entity keys;
 		ext::json::Value view; // (made again only when it changed: what was read of it stays)
-		Entity() { uf::graph::ownModel( graph ).nodes.emplace_back(); }
+		Entity( const ext::valve::Entity& said ) : keys( said ) { uf::graph::ownModel( graph ).nodes.emplace_back(); }
 		const pod::Node& node() { return graph.model->nodes.front(); }
 		ext::json::Value& said() { auto fresh = ::viewOf( uf::graph::builderOf( graph, node() ).description() ); if ( view != fresh ) view = fresh; return view; }
 	};
-	Entity entity( const char* keys ) { Entity e; e.keys = ::keysOf( keys ); return e; }
+	Entity entity( const char* keys ) { return Entity( ::keysOf( keys ) ); } // (made where it is returned: an import is not copied)
 	bool describeClass( Entity& e, const pod::AABB* bounds = NULL, bool touched = false ) { return ext::valve::describeClass( e.graph, e.node(), e.keys, bounds, touched ); }
 	bool lists( const ext::json::Value& said, const char* behavior ) {
 		if ( !said.contains( "behaviors" ) ) return false;
@@ -1165,7 +1171,7 @@ TEST(SourceClass_ABreakableIsHealthAndABreakable, {
 // (moved only as a prop_physics, held when light, not in the sky), a dynamic prop that plays a sequence and a hostage as models of their own, a brush's
 // body (a volume passed through, a ladder none), what is of the 3D sky, the sky's camera, a spot's cone and a sun's light and facing (`test SourceClass`)
 TEST(SourceClass_WhatElseAnEntityIsIsSaidAtImport, {
-	pod::Graph graph;
+	uf::graph::ImportContext graph;
 	uf::stl::vector<ext::valve::Entity> keyed;
 	uf::stl::unordered_map<int32_t, ext::json::Value> views;
 	const auto add = [&]( const char* keys ) -> int32_t { auto& node = uf::graph::ownModel( graph ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); uf::graph::builderOf( graph, node ).name( keyed.back().text( "classname" ) ); return (int32_t) graph.model->nodes.size() - 1; };

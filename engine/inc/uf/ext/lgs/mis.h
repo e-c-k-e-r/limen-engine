@@ -7,7 +7,7 @@
 
 namespace ext {
 	namespace lgs {
-		void UF_API loadMis( pod::Graph& graph, const uf::stl::string& filename );
+		void UF_API loadMis( uf::graph::ImportContext& graph, const uf::stl::string& filename );
 
 		// what a Dark object's properties and links say of it, as its importer reads them (not kept past import)
 		struct UF_API DarkObject {
@@ -45,7 +45,7 @@ namespace ext {
 
 		// a Dark object as the engine's classes (a RotDoor's or TransDoor's Mover, a button script's Button, the default frob's) into its node's
 		// description: its ID, its links and those to it, the relations its signals go along. False: nothing more was set (it had them, or is none)
-		bool UF_API describeClass( pod::Graph& graph, const pod::Node& node, const DarkObject& object );
+		bool UF_API describeClass( uf::graph::ImportContext& graph, const pod::Node& node, const DarkObject& object );
 	}
 }
 #endif

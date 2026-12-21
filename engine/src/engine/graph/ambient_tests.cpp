@@ -217,10 +217,10 @@ TEST(Ambient_ACubeReadsBackAsItWasSet, {
 
 // a graph's probes are beside it; an export's (a pack's or a folder's graph.*) beside the export, where its source's bake left them, not in it
 TEST(Ambient_ProbesOfAnExportAreItsSources, {
-	pod::Graph graph;
+	uf::graph::Model model;
 	for ( const auto& [ name, probes ] : { std::pair<const char*, const char*>{ "scene://zz/room.geom", "scene://zz/room.probes" }, { "scene://zz/room.pack/graph.json", "scene://zz/room.probes" },
 		{ "scene://zz/room/graph.json", "scene://zz/room.probes" }, { "scene://zz/world.shapes", "scene://zz/world.probes" } } ) {
-		graph.name = name;
-		EXPECT_EQ( uf::graph::probesOf( graph ), uf::stl::string( probes ) );
+		model.uri = name;
+		EXPECT_EQ( uf::graph::probesOf( model ), uf::stl::string( probes ) );
 	}
 })

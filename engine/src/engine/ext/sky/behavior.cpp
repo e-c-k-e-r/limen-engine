@@ -29,10 +29,9 @@ namespace {
 		bool complete = true;
 
 		// the cube map: each layer is a write of its own
-		if ( uf::renderer::caps().regions && this->hasComponent<pod::Graph>() ) {
-			auto& graph = this->getComponent<pod::Graph>();
-			auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-			uf::stl::string key; { std::lock_guard<std::mutex> lock( *resources.mutex ); key = uf::graph::ofGraph<uf::graph::Scenery>( graph ).sky; } // (the scene's sky)
+		if ( uf::renderer::caps().regions && uf::graph::instanceOf( std::as_const( self ) ) ) {
+			auto& resources = uf::graph::ofHolder<uf::graph::Resources>( self );
+			uf::stl::string key; { std::lock_guard<std::mutex> lock( *resources.mutex ); key = uf::graph::ofHolder<uf::graph::Scenery>( self ).sky; } // (the scene's sky)
 			if ( !key.empty() && resources.images.map.count( key ) && resources.images.map[key].texture ) {
 				uf::stl::vector<uint8_t> pixels;
 				uf::procgen::paintSky( SIZE, sky, pixels );

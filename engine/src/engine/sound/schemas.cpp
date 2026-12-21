@@ -67,16 +67,15 @@ namespace {
 		for ( const auto& piece : uf::string::split( schema, "|" ) ) if ( uf::string::trim( piece ) == query ) return true;
 		return false;
 	}
-	// the nearest graph's schemas over the entity (re-read on reimport)
+	// the nearest instance's schemas over the entity, kept on its root (re-read on reimport)
 	const uf::stl::vector<Schema>* schemasOf( uf::Entity* at ) {
 		for ( uf::Entity* owner = at; owner; owner = owner->hasParent() ? &owner->getParent() : nullptr ) {
-			if ( !owner->hasComponent<pod::Graph>() ) continue;
-			const auto& graph = owner->getComponent<pod::Graph>();
+			if ( !owner->hasComponent<uf::graph::Instance>() ) continue;
 			auto& kept = owner->getComponent<uf::sound::Schemas>();
-			const auto& imported = graph.model->imported;
+			const auto& imported = uf::graph::modelOf( *owner ).imported;
 			if ( kept.from != imported || ( !kept.from && kept.list.empty() ) ) {
 				uf::sound::GraphSounds sounds;
-				uf::description::load( uf::graph::layersOf( graph ), uf::sound::GraphSounds::properties(), &sounds );
+				uf::description::load( uf::graph::layersOf( *owner ), uf::sound::GraphSounds::properties(), &sounds );
 				kept.list = std::move( sounds.schemas );
 				kept.from = imported;
 			}

@@ -156,7 +156,7 @@ namespace impl {
 		}
 	}
 
-	void parseObjVec( pod::Graph& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	void parseObjVec( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* header = reader.read<DarkDBObjVec_Header>();
@@ -182,7 +182,7 @@ namespace impl {
 		}
 	}
 
-	void parseTextures( pod::Graph& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	void parseTextures( uf::graph::ImportContext& graph, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 	//	uf::stl::reader reader(ctx.buffer, item.start(), item.len()); // should be item.length?
 		uf::stl::reader reader(ctx.buffer, item.start(), item.length); // should be item.length?
 
@@ -199,7 +199,7 @@ namespace impl {
 			}
 		}
 
-		auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 		auto& model = uf::graph::ownModel( graph );
 		ctx.textureToMaterialId.resize( header->txt_count, -1 );
 
@@ -553,7 +553,7 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 	::darkGameKept = game;
 	return game;
 }
-void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
+void ext::lgs::loadMis( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	impl::DarkContext ctx;
 	auto& buffer = ctx.buffer;
 	if ( !uf::io::readAsBuffer( buffer, filename ) ) {
@@ -623,7 +623,7 @@ void ext::lgs::loadMis( pod::Graph& graph, const uf::stl::string& filename ) {
 
 	// disable postprocessing flags
 	if ( filename.starts_with("game://") && graph.exporter.path.empty() ) graph.exporter.enabled = false; // disable exporting if loaded from a game's archives (unless to an `exporter.path`)
-	graph.importer.unwrap = pod::Graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
+	graph.importer.unwrap = uf::graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
 	uf::graph::builderOf( graph ).set( "graph.baking.enabled", false ); // disable lightmap baking (we already have those)
 	graph.importer.parented = false; // disable parenting node transforms
 

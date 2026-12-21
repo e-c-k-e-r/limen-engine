@@ -143,8 +143,7 @@ void ext::CraetureBehavior::initialize( uf::Object& self ) {
 void ext::CraetureBehavior::tick( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::CraetureBehavior::Metadata>();
 
-	if ( this->hasComponent<pod::Graph>() && metadata.animation != "" ) {
-		auto& graph = this->getComponent<pod::Graph>();
+	if ( this->hasComponent<uf::graph::Instance>() && metadata.animation != "" ) {
 		pod::payloads::QueueAnimationPayload payload;
 		payload.name = metadata.animation;
 		this->queueHook("animation:Set.%UID%", payload);

@@ -8,8 +8,8 @@
 namespace uf {
 	namespace graph {
 		// hides or shows a node's draws, true when that changed something
-		bool UF_API setHidden( pod::Graph& graph, const pod::Node& node, bool hidden = true );
-		bool UF_API isHidden( pod::Graph& graph, const pod::Node& node );
+		bool UF_API setHidden( uf::Object& root, const pod::Node& node, bool hidden = true );
+		bool UF_API isHidden( uf::Object& root, const pod::Node& node );
 		// How many objects of a renderer scene of graphs are hidden
 		size_t UF_API hiddenCount( const uf::graph::Drawn& );
 	}

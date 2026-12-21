@@ -2,40 +2,24 @@
 #if UF_USE_LUA
 #include <uf/engine/graph/graph.h>
 
+// the `graph` table: what the current scene's registry has (its instances' methods are Object's: ikTarget, ragdollPin, ...)
 namespace binds {
-	uf::stl::string getMaterialName( pod::Graph& self, size_t id ) {
-		return uf::graph::getMaterialName( self, id );
+	uf::stl::string getMaterialName( size_t id ) {
+		return uf::graph::getMaterialName( id );
 	}
-	pod::Material getMaterial( pod::Graph& self, size_t id ) {
-		return uf::graph::getMaterial( self, id );
+	pod::Material getMaterial( size_t id ) {
+		return uf::graph::getMaterial( id );
 	}
 	// material of a mesh's triangle (a collision's feature), -1 for none
-	int32_t getMaterialOf( pod::Graph& self, const uf::Mesh& mesh, size_t feature ) {
-		return uf::graph::materialOf( uf::graph::ofGraph<uf::graph::Resources>( self ), mesh, (uint32_t) feature );
+	int32_t getMaterialOf( const uf::Mesh& mesh, size_t feature ) {
+		return uf::graph::materialOf( uf::graph::ofCurrentScene<uf::graph::Resources>(), mesh, (uint32_t) feature );
 	}
 	// what a material is to walk on and hit, and a sound of it for an event (uf::graph::soundOf: `filename` "" when it has none)
-	uf::stl::string getSurface( pod::Graph& self, int32_t id ) {
-		return uf::graph::surfaceOf( self, id );
+	uf::stl::string getSurface( int32_t id ) {
+		return uf::graph::surfaceOf( id );
 	}
-	uf::graph::Sound getSound( pod::Graph& self, int32_t id, const uf::stl::string& event ) {
-		return uf::graph::soundOf( self, id, event );
-	}
-	// put a graph `ik` chain (a source "rfoot", "lhand") at a world place by `weight` from the animation pose
-	bool ikTarget( pod::Graph& self, const uf::stl::string& chain, const pod::Vector3f& target, float weight ) {
-		return uf::graph::ikTarget( self, chain, target, weight );
-	}
-	bool ikRotation( pod::Graph& self, const uf::stl::string& chain, const pod::Quaternion<>& rotation, float weight ) {
-		return uf::graph::ikRotation( self, chain, rotation, weight );
-	}
-	bool ikRelease( pod::Graph& self, const uf::stl::string& chain ) {
-		return uf::graph::ikRelease( self, chain );
-	}
-	// the end of a chain of a ragdoll held at a place by the physics (what drags the ragdoll by a hand)
-	bool ragdollPin( pod::Graph& self, const uf::stl::string& chain, const pod::Vector3f& target, float frequency, float damping ) {
-		return uf::graph::ragdollPin( self, chain, target, frequency, damping );
-	}
-	bool ragdollRelease( pod::Graph& self, const uf::stl::string& chain ) {
-		return uf::graph::ragdollRelease( self, chain );
+	uf::graph::Sound getSound( int32_t id, const uf::stl::string& event ) {
+		return uf::graph::soundOf( id, event );
 	}
 }
 
@@ -44,8 +28,6 @@ UF_LUA_REGISTER_COMPONENT(pod::DrawCommand)
 UF_LUA_REGISTER_COMPONENT(pod::Instance)
 UF_LUA_REGISTER_COMPONENT(pod::Primitive)
 UF_LUA_REGISTER_COMPONENT(pod::Material)
-UF_LUA_REGISTER_COMPONENT(pod::Graph)
-UF_LUA_NATIVE_DEFINE( pod, Graph )
 UF_LUA_NATIVE_DEFINE( pod, Material )
 UF_LUA_NATIVE_DEFINE( uf::graph, Sound )
 
@@ -89,20 +71,12 @@ namespace {
 			Class<uf::graph::Sound>( L, "GraphSound" )
 				.field<&uf::graph::Sound::filename>( "filename" ).field<&uf::graph::Sound::volume>( "volume" ).field<&uf::graph::Sound::pitch>( "pitch" )
 				.done();
-			Class<pod::Graph>( L, "Graph" )
-				.method<&binds::getMaterialName>( "getMaterialName" )
-				.method<&binds::getSurface>( "getSurface" )
-				.method<&binds::getSound>( "getSound" )
-				.method<&binds::getMaterial>( "getMaterial" )
-				.method<&binds::getMaterialOf>( "getMaterialOf" )
-				.method<&binds::ikTarget>( "ikTarget" )
-				.method<&binds::ikRotation>( "ikRotation" )
-				.method<&binds::ikRelease>( "ikRelease" )
-				.method<&binds::ragdollPin>( "ragdollPin" )
-				.method<&binds::ragdollRelease>( "ragdollRelease" )
-				.method<&make<pod::Graph>>( "new" )
-				.global( "Graph" )
-				.done();
+			auto graph = ext::lua::state["graph"].get_or_create<sol::table>();
+			set<&binds::getMaterialName>( graph, "getMaterialName" );
+			set<&binds::getMaterial>( graph, "getMaterial" );
+			set<&binds::getMaterialOf>( graph, "getMaterialOf" );
+			set<&binds::getSurface>( graph, "getSurface" );
+			set<&binds::getSound>( graph, "getSound" );
 		} );
 	} );
 }

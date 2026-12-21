@@ -75,7 +75,7 @@ namespace {
 	}
 }
 
-bool ext::lgs::describeClass( pod::Graph& graph, const pod::Node& node, const DarkObject& dark ) {
+bool ext::lgs::describeClass( uf::graph::ImportContext& graph, const pod::Node& node, const DarkObject& dark ) {
 	if ( dark.id < 0 || dark.room ) return false; // (a room's box is its room object's)
 	auto& builder = uf::graph::builderOf( graph, node );
 	bool wrote = false;

@@ -49,19 +49,18 @@ namespace {
 	// or rags or unrags it
 	static uf::StaticInitialization riggingProperties( []{
 		uf::property::Binding binding{ &uf::Animator::Rigging::properties(), []( uf::Entity& entity ) -> void* {
-			auto* animator = entity.hasComponent<pod::Graph>() ? uf::animator::of( entity.getComponent<pod::Graph>() ) : nullptr;
+			auto* animator = uf::graph::instanceOf( entity ) ? uf::animator::of( entity ) : nullptr;
 			return animator ? (void*) &animator->rigging : nullptr;
 		}, []( uf::Entity& entity, const uf::property::Property& property ) {
-			auto* graph = entity.hasComponent<pod::Graph>() ? &entity.getComponent<pod::Graph>() : nullptr;
-			auto* animator = graph ? uf::animator::of( *graph ) : nullptr;
+			auto* animator = uf::graph::instanceOf( entity ) ? uf::animator::of( entity ) : nullptr;
 			if ( animator && ( property.changes & uf::Animator::Rigging::ANIMATE ) ) {
 				const auto said = animator->rigging.animations;
-				if ( uf::graph::skinned( *graph ) && !said.animation.empty() ) {
-					uf::graph::animate( *graph, said.animation, said.speed );
+				if ( uf::graph::skinned( entity ) && !said.animation.empty() ) {
+					uf::graph::animate( entity, said.animation, said.speed );
 					animator->speed = said.speed;
 				}
 			} else if ( animator && ( property.changes & uf::Animator::Rigging::RAGDOLL ) ) {
-				uf::graph::ragdoll( *graph, animator->rigging.physics.ragdoll );
+				uf::graph::ragdoll( entity, animator->rigging.physics.ragdoll );
 			} else if ( animator ) animator->rig.stale = true;
 			entity.wake();
 		}, ::upgradeRigging };
@@ -73,31 +72,29 @@ namespace {
 		return uf::matrix::translate( uf::matrix::identity(), transform.position ) * uf::quaternion::matrix( transform.orientation ) * uf::matrix::scale( uf::matrix::identity(), transform.scale );
 	}
 	// a node's parent (-1: none, itself, or one it is not under: its importer put it in the world's place, as uf::graph::placeOf and its entity have it)
-	int32_t parentOf( const pod::Graph& graph, int32_t node ) {
-		const auto& nodes = graph.model->nodes;
+	int32_t parentOf( const uf::graph::Model& model, int32_t node ) {
+		const auto& nodes = model.nodes;
 		const int32_t parent = nodes[node].parent;
 		const auto& described = nodes[node].description;
-		const bool under = described ? ( described->transformSet & uf::description::Description::REFERENCE ) != 0 : !( graph.importing && graph.importing->absolute.count( node ) );
+		const bool under = described ? ( described->transformSet & uf::description::Description::REFERENCE ) != 0 : true; // (not described: under its parent)
 		return under && parent != node && 0 <= parent && parent < (int32_t) nodes.size() ? parent : -1;
 	}
 }
 
-uf::Animator* uf::animator::of( pod::Graph& graph ) {
-	auto* root = graph.rootEntity;
-	return root && root->hasComponent<uf::Animator>() ? &root->getComponent<uf::Animator>() : nullptr;
+uf::Animator* uf::animator::of( uf::Object& root ) {
+	return root.hasComponent<uf::Animator>() ? &root.getComponent<uf::Animator>() : nullptr;
 }
 
-uf::Animator* uf::animator::build( pod::Graph& graph ) {
-	if ( !graph.rootEntity ) return nullptr;
-	auto& animator = graph.rootEntity->getComponent<uf::Animator>();
+uf::Animator* uf::animator::build( uf::Object& root ) {
+	auto& animator = root.getComponent<uf::Animator>();
 	animator = {};
-	uf::description::load( uf::graph::layersOf( graph ), uf::Animator::Rigging::properties(), &animator.rigging );
-	auto& storage = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	const auto& model = *graph.model;
+	uf::description::load( uf::graph::layersOf( root ), uf::Animator::Rigging::properties(), &animator.rigging );
+	auto& storage = uf::graph::ofHolder<uf::graph::Resources>( root );
+	const auto& model = uf::graph::modelOf( root );
 	const int32_t count = (int32_t) model.nodes.size();
 	animator.jointOf.assign( count, -1 );
-	const auto add = [&]( int32_t node ) { uf::animator::add( graph, animator, node ); };
-	for ( int32_t i = 0; i < count; ++i ) if ( model.nodes[i].skin >= 0 && uf::animator::add( graph, animator, i ) ) animator.skinned.emplace_back( uf::Animator::Skinned{ animator.jointOf[i], model.nodes[i].skin } );
+	const auto add = [&]( int32_t node ) { uf::animator::add( model, animator, node ); };
+	for ( int32_t i = 0; i < count; ++i ) if ( model.nodes[i].skin >= 0 && uf::animator::add( model, animator, i ) ) animator.skinned.emplace_back( uf::Animator::Skinned{ animator.jointOf[i], model.nodes[i].skin } );
 	for ( const auto& name : model.skins ) if ( const auto found = storage.skins.map.find( name ); found != storage.skins.map.end() ) for ( const auto joint : found->second.joints ) add( joint );
 	for ( const auto& name : model.animations ) if ( const auto found = storage.animations.map.find( name ); found != storage.animations.map.end() ) for ( const auto& channel : found->second.channels ) add( channel.node );
 	// its importer's players, each from where its clip was left (Dark's creatures' phases)
@@ -109,22 +106,22 @@ uf::Animator* uf::animator::build( pod::Graph& graph ) {
 	return &animator;
 }
 
-uf::Animator::Joint* uf::animator::add( pod::Graph& graph, Animator& animator, int32_t node ) {
-	const int32_t count = (int32_t) graph.model->nodes.size();
+uf::Animator::Joint* uf::animator::add( const uf::graph::Model& model, Animator& animator, int32_t node ) {
+	const int32_t count = (int32_t) model.nodes.size();
 	if ( node < 0 || node >= count ) return nullptr;
 	if ( animator.jointOf.size() < (size_t) count ) animator.jointOf.resize( count, -1 );
 	// it and what is above it, parents first
 	uf::stl::vector<int32_t> chain;
-	for ( int32_t at = node; 0 <= at && at < count && animator.jointOf[at] < 0 && chain.size() <= (size_t) count; at = ::parentOf( graph, at ) ) chain.emplace_back( at );
+	for ( int32_t at = node; 0 <= at && at < count && animator.jointOf[at] < 0 && chain.size() <= (size_t) count; at = ::parentOf( model, at ) ) chain.emplace_back( at );
 	for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) {
 		if ( animator.jointOf[*it] >= 0 ) continue; // (a cycle)
-		const int32_t parent = ::parentOf( graph, *it );
+		const int32_t parent = ::parentOf( model, *it );
 		animator.jointOf[*it] = (int32_t) animator.joints.size();
 		auto& joint = animator.joints.emplace_back();
 		joint.node = *it;
 		joint.parent = parent >= 0 ? animator.jointOf[parent] : -1; // made before it
-		joint.name = uf::graph::nameOf( graph, *it );
-		joint.pose = joint.rest = uf::graph::localOf( graph, *it );
+		joint.name = uf::graph::nameOf( model, *it );
+		joint.pose = joint.rest = uf::graph::localOf( model, *it );
 	}
 	return uf::animator::jointOf( &animator, node );
 }

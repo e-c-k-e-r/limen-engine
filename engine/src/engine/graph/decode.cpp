@@ -63,7 +63,7 @@ namespace {
 		return source;
 	}
 
-	pod::ImageTexture decodeImage( const Manifest::Image& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& key ) {
+	pod::ImageTexture decodeImage( const Manifest::Image& said, uf::graph::ImportContext& graph, uf::graph::Model& model, const uf::stl::string& key ) {
 		pod::ImageTexture entry;
 		auto& image = entry.data;
 		const ImageSource source = sourceOf( said );
@@ -72,7 +72,7 @@ namespace {
 		const uf::stl::string extension = source.extension;
 		const size_t offset = source.offset, length = source.length, format = source.format, layers = source.layers;
 
-		const auto pathOf = [&]( const uf::stl::string& filename ) { return filename.find( "://" ) != uf::stl::string::npos ? filename : uf::io::directory( graph.name ) + "/" + filename; }; // (a material's of its own: where it is)
+		const auto pathOf = [&]( const uf::stl::string& filename ) { return filename.find( "://" ) != uf::stl::string::npos ? filename : uf::io::directory( graph.model->uri ) + "/" + filename; }; // (a material's of its own: where it is)
 		uf::stl::string fullPath = pathOf( filename );
 	#if !UF_ENV_DREAMCAST // (the Dreamcast's renderers all draw them)
 		if ( extension == "dtex" ) { // (the image itself, for what does not draw the Dreamcast's)
@@ -86,8 +86,8 @@ namespace {
 		if ( !deferred ) {
 			size_t readLen = length > 0 ? length : uf::io::size( fullPath );
 			if ( readLen > 0 ) {
-				uf::asset::read( graph.streams.queue, fullPath, offset, readLen, [&graph, key, extension, layers]( uf::stl::vector<uint8_t>&& buffer ) {
-					auto& image = uf::graph::ofGraph<uf::graph::Resources>( graph ).images[key].data;
+				uf::asset::read( graph.reads, fullPath, offset, readLen, [&graph, key, extension, layers]( uf::stl::vector<uint8_t>&& buffer ) {
+					auto& image = uf::graph::ofHolder<uf::graph::Resources>( graph ).images[key].data;
 				
 					uf::image::open( image, buffer, extension, false );
 					uf::image::layers( image, layers );
@@ -101,7 +101,7 @@ namespace {
 		return entry;
 	}
 
-	pod::Animation decodeAnimation( const Manifest::Animation& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& animName ) {
+	pod::Animation decodeAnimation( const Manifest::Animation& said, uf::graph::ImportContext& graph, uf::graph::Model& model, const uf::stl::string& animName ) {
 		pod::Animation animation = {};
 		animation.name = said.name;
 		animation.start = said.start;
@@ -109,7 +109,7 @@ namespace {
 
 		uf::stl::string binPath = "";
 		if ( !said.buffer.empty() ) {
-			binPath = uf::io::directory(graph.name) + "/" + said.buffer;
+			binPath = uf::io::directory(graph.model->uri) + "/" + said.buffer;
 		}
 
 		auto& animStream = model.streams.animations[animName];
@@ -135,11 +135,11 @@ namespace {
 			if ( !deferred ) {
 				if ( inputsLen > 0 ) {
 					sampler.inputs.resize(inputsCount);
-					uf::asset::read( graph.streams.queue, binPath, inputsOffset, inputsLen, (uint8_t*)(sampler.inputs.data()) );
+					uf::asset::read( graph.reads, binPath, inputsOffset, inputsLen, (uint8_t*)(sampler.inputs.data()) );
 				}
 				if ( outputsLen > 0 ) {
 					sampler.outputs.resize(outputsCount);
-					uf::asset::read( graph.streams.queue, binPath, outputsOffset, outputsLen, (uint8_t*)(sampler.outputs.data()) );
+					uf::asset::read( graph.reads, binPath, outputsOffset, outputsLen, (uint8_t*)(sampler.outputs.data()) );
 				}
 			}
 		}
@@ -154,7 +154,7 @@ namespace {
 		return animation;
 	}
 
-	pod::Skin decodeSkin( const Manifest::Skin& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& skinName ) {
+	pod::Skin decodeSkin( const Manifest::Skin& said, uf::graph::ImportContext& graph, uf::graph::Model& model, const uf::stl::string& skinName ) {
 		pod::Skin skin;
 
 		skin.name = said.name;
@@ -166,7 +166,7 @@ namespace {
 			size_t count = matrices.count;
 			size_t offset = matrices.offset;
 			size_t length = matrices.length;
-			uf::stl::string binPath = uf::io::directory(graph.name) + "/" + matrices.buffer;
+			uf::stl::string binPath = uf::io::directory(graph.model->uri) + "/" + matrices.buffer;
 
 			auto& skinStream = model.streams.skins[skinName];
 			skinStream.inverseBindMatrices = { binPath, offset, length };
@@ -174,7 +174,7 @@ namespace {
 			// read even when streamed: nothing streams them in later, and the first pose needs them
 			if ( length > 0 ) {
 				skin.inverseBindMatrices.resize(count);
-				uf::asset::read( graph.streams.queue, binPath, offset, length, (uint8_t*)(skin.inverseBindMatrices.data()) );
+				uf::asset::read( graph.reads, binPath, offset, length, (uint8_t*)(skin.inverseBindMatrices.data()) );
 			}
 		}
 
@@ -182,7 +182,7 @@ namespace {
 	}
 
 	// (`whole`: read now whatever the graph streams: what a body is made of)
-	void decodeMesh( const Manifest::Strip& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& meshName, uf::Mesh& mesh, bool whole = false ) {
+	void decodeMesh( const Manifest::Strip& said, uf::graph::ImportContext& graph, uf::graph::Model& model, const uf::stl::string& meshName, uf::Mesh& mesh, bool whole = false ) {
 		const auto input = [&]( const Manifest::Input& from, uf::Mesh::Input& into ) {
 			into.attributes.reserve( from.attributes.size() );
 			into.count = from.count;
@@ -223,7 +223,7 @@ namespace {
 		bool deferred = !whole && DEFERRED(graph.streams.enabled);
 
 		for ( const auto& value : said.buffers ) {
-			uf::stl::string fullPath = uf::io::directory( graph.name ) + "/" + value.filename;
+			uf::stl::string fullPath = uf::io::directory( graph.model->uri ) + "/" + value.filename;
 
 			mesh.buffers.emplace_back();
 			meshStream.buffers.emplace_back(pod::StreamRegion{ fullPath, value.offset, value.length });
@@ -237,7 +237,7 @@ namespace {
 				if ( region.length == 0 ) continue;
 
 				mesh.buffers[attr.buffer].resize(region.length);
-				uf::asset::read( graph.streams.queue, region.filename, region.offset, region.length, mesh.buffers[attr.buffer].data() );
+				uf::asset::read( graph.reads, region.filename, region.offset, region.length, mesh.buffers[attr.buffer].data() );
 			}
 		};
 
@@ -251,22 +251,22 @@ namespace {
 		mesh.updateDescriptor();
 	}
 
-	void decodeBvh( const Manifest::Range& said, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& key, pod::BVH& bvh ) {
+	void decodeBvh( const Manifest::Range& said, uf::graph::ImportContext& graph, uf::graph::Model& model, const uf::stl::string& key, pod::BVH& bvh ) {
 		auto& bvhStream = model.streams.bvhs[key];
 
 		const uf::stl::string& filename = said.filename;
 		size_t offset = said.offset;
 		size_t length = said.length;
 
-		uf::stl::string fullPath = uf::io::directory( graph.name ) + "/" + filename;
+		uf::stl::string fullPath = uf::io::directory( graph.model->uri ) + "/" + filename;
 		bvhStream.buffer = pod::StreamRegion{ fullPath, offset, length };
 
 		bool deferred = DEFERRED(graph.streams.enabled);
 		if ( !deferred ) {
 			size_t readLen = length > 0 ? length : uf::io::size( fullPath );
 			if ( readLen > 0 ) {
-				uf::asset::read( graph.streams.queue, fullPath, offset, readLen, [&graph, key]( uf::stl::vector<uint8_t>&& buffer ) {
-					auto& bvh = uf::graph::ofGraph<uf::graph::Resources>( graph ).bvhs[key];
+				uf::asset::read( graph.reads, fullPath, offset, readLen, [&graph, key]( uf::stl::vector<uint8_t>&& buffer ) {
+					auto& bvh = uf::graph::ofHolder<uf::graph::Resources>( graph ).bvhs[key];
 					auto res = uf::bvh::deserialize( bvh, buffer );
 				} );
 			}
@@ -285,8 +285,8 @@ namespace {
 	}
 }
 
-void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, pod::Graph& graph, uf::graph::Model& model, const uf::stl::string& key ) {
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, uf::graph::ImportContext& graph, uf::graph::Model& model, const uf::stl::string& key ) {
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	model.skins.reserve( skins.size() );
 	resources.skins.reserve( skins.size() );
 
@@ -315,10 +315,10 @@ namespace {
 		static uf::stl::unordered_map<uf::stl::string, uf::graph::reader_t> map;
 		return map;
 	}
-	void readCache( pod::Graph& graph, const uf::stl::string& filename );
+	void readCache( uf::graph::ImportContext& graph, const uf::stl::string& filename );
 
 	// how a saved graph's parts are read, as its importer says: what streams ("auto": where the renderer streams, none with no radius)
-	void readAsSaved( pod::Graph& graph ) {
+	void readAsSaved( uf::graph::ImportContext& graph ) {
 		auto& stream = graph.streams;
 		const auto& said = graph.importer.stream;
 		stream.enabled = said.enabled == uf::property::Toggle::AUTO ? uf::renderer::caps().streams : said.enabled == uf::property::Toggle::ON;
@@ -334,13 +334,13 @@ namespace {
 
 	// what holds the registry a graph's parts are put in as it is read, when another graph's may be there: the scene, or the store of its own it was given
 	// (none: a store its import made as it is read, or one handed to the scene's)
-	uf::Component* sharedIn( pod::Graph& graph, const pod::Graph::Importer& said ) {
-		if ( said.ownStorage ) return graph.importing ? graph.importing->store.get() : NULL;
-		return graph.importing && graph.importing->store ? NULL : &uf::graph::holderOf( graph );
+	uf::Component* sharedIn( uf::graph::ImportContext& graph, const uf::graph::Importer& said ) {
+		if ( said.ownStorage ) return graph.store.get();
+		return graph.store ? NULL : &uf::graph::holderOf( graph );
 	}
 	// what a model read from a file is shared as among the graphs of a registry: the file and its mtime, its entity file's folder, its importer and exporter
 	// tables (its key among them), the renderer's caps that choose the form its parts are read in, whether the scene draws lightmaps
-	uf::stl::string sharedAs( const pod::Graph& graph, const pod::Graph::Importer& importer, const uf::stl::string& filename ) {
+	uf::stl::string sharedAs( const uf::graph::ImportContext& graph, const uf::graph::Importer& importer, const uf::stl::string& filename ) {
 		uf::graph::Exporter exporter;
 		uf::description::load( uf::graph::layersOf( graph ), uf::graph::exporterTable(), &exporter );
 		bool sceneLightmaps = true;
@@ -351,14 +351,14 @@ namespace {
 		out.string( filename );
 		out.varint( uf::io::mtime( filename ) );
 		out.string( graph.root );
-		uf::property::packAll( pod::Graph::Importer::properties(), &importer, out );
+		uf::property::packAll( uf::graph::Importer::properties(), &importer, out );
 		uf::property::packAll( uf::graph::Exporter::ofGraph(), &exporter, out );
 		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, sceneLightmaps } ) out.u8( bit );
 		return uf::stl::string( bytes.begin(), bytes.end() );
 	}
 	// a model its registry has built under what it is shared as, taken as it is: a share of each name it lists its own, its importer read as its builder's
 	// was (over what its import made, what its graph is said to be), its parts read as they are needed where its builder's were
-	bool take( pod::Graph& graph, uf::graph::Resources& resources, const uf::stl::string& as, const uf::stl::string& filename ) {
+	bool take( uf::graph::ImportContext& graph, uf::graph::Resources& resources, const uf::stl::string& as, const uf::stl::string& filename ) {
 		std::shared_ptr<const uf::graph::Model> model;
 		{
 			std::lock_guard<std::mutex> lock( *resources.mutex );
@@ -368,8 +368,7 @@ namespace {
 			// (one still being built, one whose builder's token has what it made, one a name of which went with the graphs that had it: built again)
 			if ( !model || !model->built || model->tagged || !graphdetail::share( resources, *model ) ) return false;
 		}
-		graph.model = std::move( model );
-		graph.name = filename;
+		graph.model = std::move( model ); // (named as its builder named it: its file, or its export once written)
 		const auto layers = uf::graph::layersOf( graph );
 		graph.importer = {};
 		uf::description::load( layers, uf::graph::importerTable(), &graph.importer );
@@ -377,7 +376,7 @@ namespace {
 		else {
 			graph.exporter = {};
 			uf::description::load( layers, uf::graph::exporterTable(), &graph.exporter );
-			graphdetail::unstreamed( graph );
+			graphdetail::unstreamed( graph.streams );
 		}
 		UF_MSG_DEBUG_IN( Graph, "{}: its model taken as built ({} nodes)", filename, graph.model->nodes.size() );
 		return true;
@@ -385,16 +384,24 @@ namespace {
 }
 bool uf::graph::registerReader( const uf::stl::vector<uf::stl::string>& keys, const uf::graph::reader_t& read ) {
 	for ( auto& key : keys ) ::readers()[uf::string::lowercase( key )] = read;
-	return uf::asset::registerLoader<pod::Graph>( uf::asset::Type::GRAPH, keys, []( pod::Graph& asset, uf::asset::Payload& payload ) {
-		asset.layers = payload.layers;
-		asset.root = payload.root;
-		asset.placedUri = payload.parentUri;
-		uf::graph::load( asset, payload.filename );
-		uf::graph::process( asset );
+	// (the loader's: read, then an instance of it made on a root of its own, out of the scene, which its entity takes as it enters it: uf::graph::enter)
+	return uf::asset::registerLoader<uf::graph::Staged>( uf::asset::Type::GRAPH, keys, []( uf::graph::Staged& staged, uf::asset::Payload& payload ) {
+		uf::graph::ImportContext import;
+		import.layers = payload.layers;
+		import.root = payload.root;
+		import.uri = payload.parentUri;
+		uf::graph::load( import, payload.filename );
+		// (its layers on its root's origin, as its entity's were as the load was asked: what its tables are read from until it enters)
+		auto* root = new uf::Object;
+		root->getComponent<uf::ObjectBehavior::Metadata>().system.root = import.root;
+		auto& origin = root->getComponent<uf::description::Origin>();
+		for ( const auto& layer : import.layers ) if ( layer ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
+		uf::graph::process( import, *root );
 	#if !UF_ENV_DREAMCAST
-		if ( asset.importer.print.stats ) UF_MSG_INFO("{}", uf::graph::stats( asset ));
-		if ( asset.importer.print.tree ) UF_MSG_INFO("{}", uf::graph::print( asset ));
+		if ( import.importer.print.stats ) UF_MSG_INFO("{}", uf::graph::stats( import ));
+		if ( import.importer.print.tree ) UF_MSG_INFO("{}", uf::graph::print( import ));
 	#endif
+		staged.roots.emplace_back( root );
 		return true;
 	} );
 }
@@ -403,9 +410,9 @@ namespace {
 }
 void uf::graph::keepSource( const uf::stl::vector<uf::stl::string>& extensions ) { for ( const auto& e : extensions ) ::kept().insert( uf::string::lowercase( e ) ); }
 bool uf::graph::keptSource( const uf::stl::string& filename ) { return ::kept().count( uf::string::lowercase( uf::io::extension( filename, -1 ) ) ) > 0; }
-void uf::graph::load( pod::Graph& graph, const uf::stl::string& filename ) {
+void uf::graph::load( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	// how it is read and built, as what it is said to be says (as its reader reads it)
-	pod::Graph::Importer said;
+	uf::graph::Importer said;
 	uf::description::load( uf::graph::layersOf( graph ), uf::graph::importerTable(), &said );
 	auto* holder = ::sharedIn( graph, said );
 	auto* resources = holder ? &holder->getComponent<uf::graph::Resources>() : NULL;
@@ -452,18 +459,22 @@ static uf::StaticInitialization graphCacheImageLoader( []{
 	} );
 } );
 // a swap: the meshes read minified for the last renderer read whole for one that does not draw them so; one in memory now, one streamed out when it comes in again (its regions are the whole one's)
-size_t uf::graph::readMeshesAgain( pod::Graph& graph ) {
-	if ( !graph.model->minified || uf::renderer::caps().minified ) return 0;
+size_t uf::graph::readMeshesAgain( uf::Object& root ) {
+	if ( !uf::graph::modelOf( root ).minified || uf::renderer::caps().minified ) return 0;
+	const auto folder = root.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 	uf::graph::Manifest manifest;
-	uf::graph::readManifest( graph.name, manifest, graph.root );
-	uf::stl::string key = graph.model->key;
+	uf::graph::readManifest( uf::graph::modelOf( root ).uri, manifest, folder );
+	uf::stl::string key = uf::graph::modelOf( root ).key;
 	if ( key != "" ) key += ":";
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	const auto& residency = uf::graph::ofGraph<uf::graph::Residency>( graph );
-	auto& model = uf::graph::ownModel( graph );
-	const bool streamed = graph.streams.enabled;
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	const auto& residency = uf::graph::ofHolder<uf::graph::Residency>( root );
+	auto& model = uf::graph::ownModel( root );
+	// (read as its import read them: from where it was read, as its streams say)
+	uf::graph::ImportContext again;
+	again.model = uf::graph::instanceOf( root )->model;
+	again.root = folder;
+	const bool streamed = uf::graph::streamsOf( root ).enabled;
 	size_t read = 0;
-	graph.streams.queue.clear(); // (the load's reads, done long ago: what they wrote into is let go below)
 	for ( const auto& said : manifest.meshes ) {
 		const auto name = key + said.name;
 		auto found = resources.meshes.map.find( name );
@@ -471,15 +482,13 @@ size_t uf::graph::readMeshesAgain( pod::Graph& graph ) {
 		found->second.destroy();
 		found->second = uf::Mesh{};
 		model.streams.meshes[name] = {};
-		graph.streams.enabled = streamed && residency.meshes.count( name ) > 0; // (not resident: left to be streamed in)
-		decodeMesh( said, graph, model, name, found->second );
+		again.streams.enabled = streamed && residency.meshes.count( name ) > 0; // (not resident: left to be streamed in)
+		decodeMesh( said, again, model, name, found->second );
 		++read;
 	}
-	graph.streams.enabled = streamed;
-	uf::asset::processIO( graph.streams.queue, false, true );
-	graph.streams.queue.clear();
+	uf::asset::processIO( again.reads, false, true );
 	model.minified = false;
-	UF_MSG_DEBUG_IN( Graph, "{}: {} meshes read whole again (they were minified)", graph.name, read );
+	UF_MSG_DEBUG_IN( Graph, "{}: {} meshes read whole again (they were minified)", model.uri, read );
 	return read;
 }
 bool uf::graph::readFull( const pod::ImageTexture& entry, uf::Image& image ) {
@@ -496,10 +505,10 @@ bool uf::graph::readFull( const pod::ImageTexture& entry, uf::Image& image ) {
 }
 // a swap: the images read as the Dreamcast's layouts for the last renderer read as themselves for one that does not draw those; one in memory now,
 // one streamed out when it comes in again
-size_t uf::graph::readImagesAgain( pod::Graph& graph ) {
+size_t uf::graph::readImagesAgain( uf::Object& root ) {
 	if ( uf::renderer::caps().dtex ) return 0;
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
-	auto& model = uf::graph::ownModel( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& model = uf::graph::ownModel( root );
 	size_t read = 0;
 	for ( const auto& key : model.images ) {
 		auto found = resources.images.map.find( key );
@@ -516,17 +525,17 @@ size_t uf::graph::readImagesAgain( pod::Graph& graph ) {
 		entry.full = {};
 		entry.fullFormat = 0;
 	}
-	if ( read ) UF_MSG_DEBUG_IN( Graph, "{}: {} images read as themselves again (they were the Dreamcast's)", graph.name, read );
+	if ( read ) UF_MSG_DEBUG_IN( Graph, "{}: {} images read as themselves again (they were the Dreamcast's)", model.uri, read );
 	return read;
 }
 namespace {
-void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
+void readCache( uf::graph::ImportContext& graph, const uf::stl::string& filename ) {
 	const uf::stl::string directory = uf::io::directory( filename ) + "/";
 	uf::graph::Manifest manifest;
 	UF_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
 	bool refused = false;
 	uf::graph::readManifest( filename, manifest, graph.root, &refused );
-	graph.name = filename;
+	uf::graph::ownModel( graph ).uri = filename;
 	// one of an older form (said by readManifest): not read (half of what it is would be lost: what its importer said of it, that a map is not baked),
 	// and nothing of it made, nor baked
 	if ( refused ) {
@@ -835,7 +844,7 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 		}
 	}
 	UF_DEBUG_TIMER_MULTITRACE("Processing IO");
-	uf::asset::processIO( graph.streams.queue, false, true );
+	uf::asset::processIO( graph.reads, false, true );
 	// (a mesh's views are of its draws, which were read only now: made again; a streamed one's again as its buffers come)
 	for ( const auto* names : { &model.meshes, &model.colliders } ) for ( const auto& name : *names ) resources.meshes[name].updateDescriptor();
 
@@ -854,7 +863,7 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	// process meshes that need to be minified because I can't easily tie it to the callback
 	UF_DEBUG_TIMER_MULTITRACE("Processing meshes for minification");
 	for ( auto& name : meshesToMinify ) {
-		resources.meshes[name].minify( uf::graph::minifyOf( graph ) );
+		resources.meshes[name].minify( uf::graph::minifyOf( graph.importer ) );
 	}
 
 
@@ -867,10 +876,10 @@ void readCache( pod::Graph& graph, const uf::stl::string& filename ) {
 	UF_DEBUG_TIMER_MULTITRACE_END("Loaded graph.");
 }
 }
-bool uf::graph::linkMaterial( pod::Graph& graph, const uf::stl::string& path, pod::Material& material ) {
+bool uf::graph::linkMaterial( uf::graph::ImportContext& graph, const uf::stl::string& path, pod::Material& material ) {
 	uf::stl::vector<uf::graph::MaterialSlot> slots;
 	if ( !uf::graph::readMaterial( path, material, slots ) ) return false;
-	auto& resources = uf::graph::ofGraph<uf::graph::Resources>( graph );
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( graph );
 	auto& model = uf::graph::ownModel( graph );
 	for ( auto& slot : slots ) {
 		const auto key = path + "#" + slot.slot;
