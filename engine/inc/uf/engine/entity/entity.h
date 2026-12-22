@@ -131,6 +131,11 @@ namespace uf {
 		template<typename T> size_t addHook( const size_t& name, T function );
 		// a name without %UID% (or %P-UID%) is said to everyone: muted while it is out of the scene, mute
 		template<typename T> size_t addHook( const uf::stl::string& name, T function );
+		// a hook of a given type: a script's, of any
+		size_t addHook( const uf::stl::string& name, const pod::Hook::function_t& function, const pod::Hook::Type& type );
+		// its hook's id kept to take it away (unhook), and one said to everyone muted as it is; 0 (refused) as it is
+		size_t bindHook( size_t name, size_t id );
+		size_t globalHook( const uf::stl::string& name, const uf::Hooks::name_t& hashed, size_t id );
 
 		template<typename K> inline void queueHook( const K& name, float timeout = 0 );
 		template<typename K, typename V> inline void queueHook( const K& name, const V&, float = 0 );

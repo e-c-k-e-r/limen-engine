@@ -4,6 +4,7 @@
 #include <uf/ext/lua/lua.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/object/object.h>
+#include <uf/engine/property/property.h>
 #include <uf/utils/tests/tests.h>
 
 namespace {
@@ -14,7 +15,86 @@ namespace {
 		if ( out ) *out = result.get<sol::object>();
 		return true;
 	}
+	bool yes( const char* code ) { sol::object out; return run( code, &out ) && out.is<bool>() && out.as<bool>(); }
+
+	// a payload as a script sees it: a group, a vector, a named number, an entity (named apart from the hook tests' own: CTTI hashes a type by
+	// its name, an anonymous namespace's too)
+	struct ScriptSaid {
+		uf::stl::string text;
+		int32_t count = 0;
+		pod::Vector3f at{};
+		struct { float weight = NAN; } heavy;
+		int32_t kind = 1;
+		pod::Resolvable<uf::Entity> who;
+		static const uf::property::Table& properties() {
+			using Self = ScriptSaid;
+			static const auto table = uf::property::table<Self>( "said", {
+				UF_PROPERTY( text, "text", "" ),
+				UF_PROPERTY( count, "count", "" ),
+				UF_PROPERTY( at, "at", "" ),
+				UF_PROPERTY( heavy.weight, "heavy.weight", "" ),
+				UF_PROPERTY( kind, "kind", "" ).named( { { "small", 1 }, { "large", 2 } } ),
+				UF_PROPERTY( who, "who", "" ),
+			} );
+			return table;
+		}
+	};
+	struct ScriptUnsaid { int32_t bytes = 0; }; // no table: C++'s only
 }
+
+// a hook's payload crosses to and from a script by its property table: a script's handler is given a plain table and what it writes there reaches
+// its caller; a script's call makes what the name's hooks take from its table; to a name no hook types, the script's value itself; a notification
+// carries nothing; a payload with no table never reaches a script (`test Lua`)
+TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
+	uf::Object entity;
+	entity.setUid();
+	ext::lua::state["zzHooked"] = &entity;
+	EXPECT_TRUE( run( R"(
+		zzHeard = {}
+		zzHooked:addHook( "test:Lua.Said.%UID%", function( said )
+			zzHeard = { text = said.text, count = said.count, y = said.at.y, weight = said.heavy.weight, kind = said.kind, who = said.who and said.who:uid() or 0 }
+			said.count = said.count + 1
+			said.kind = "large"
+		end )
+	)" ) );
+	ScriptSaid said{ "hello", 41, { 1, 2, 3 } };
+	said.who = entity.resolvable();
+	entity.callHook( "test:Lua.Said.%UID%", said );
+	EXPECT_TRUE( yes( "return zzHeard.text == 'hello' and zzHeard.count == 41 and zzHeard.y == 2 and zzHeard.weight == nil and zzHeard.kind == 'small' and zzHeard.who == zzHooked:uid()" ) );
+	EXPECT_EQ( said.count, 42 );
+	EXPECT_EQ( said.kind, 2 );
+	// typed by a C++ hook: a script's table made into it
+	ScriptSaid made;
+	auto typed = entity.addHook( "test:Lua.Said.%UID%", [&]( ScriptSaid& s ){ made = s; } );
+	EXPECT_TRUE( typed != 0 );
+	EXPECT_TRUE( run( "zzHooked:callHook( 'test:Lua.Said.%UID%', { text = 'back', at = { 4, 5, 6 }, who = zzHooked, count = 1, unknown = true } )" ) );
+	EXPECT_EQ( made.text, uf::stl::string( "back" ) );
+	EXPECT_FLOAT_EQ( made.at.z, 6.0f );
+	EXPECT_EQ( made.who.uid, entity.getUid() );
+	EXPECT_EQ( made.count, 2 ); // the script's handler heard it first
+	// script to script: the table itself, and a notification is nothing
+	EXPECT_TRUE( yes( R"(
+		zzHooked:addHook( "test:Lua.Script.%UID%", function( t ) zzScript = t end )
+		local sent = { value = 7 }
+		zzHooked:callHook( "test:Lua.Script.%UID%", sent )
+		zzHooked:addHook( "test:Lua.Told.%UID%", function( t ) zzTold = t == nil end )
+		zzHooked:callHook( "test:Lua.Told.%UID%" )
+		return zzScript == sent and zzTold == true
+	)" ) );
+	// a script's return
+	sol::object asked;
+	EXPECT_TRUE( run( "zzAsked = hooks.add( 'test:Lua.Asked', function( t ) return t.n * 2 end ) return hooks.call( 'test:Lua.Asked', { n = 21 } )", &asked ) );
+	EXPECT_TRUE( asked.is<double>() && asked.as<double>() == 42.0 );
+	// C++'s only: its script hooks are not called
+	EXPECT_TRUE( run( "zzUnsaid = false zzHooked:addHook( 'test:Lua.Unsaid.%UID%', function() zzUnsaid = true end )" ) );
+	entity.callHook( "test:Lua.Unsaid.%UID%", ScriptUnsaid{} );
+	EXPECT_TRUE( yes( "return zzUnsaid == false" ) );
+
+	sol::object uid = ext::lua::state["zzAsked"];
+	if ( uid.is<size_t>() ) uf::hooks.removeHook( "test:Lua.Asked", uid.as<size_t>() );
+	entity.unhook();
+	for ( const char* global : { "zzHooked", "zzHeard", "zzScript", "zzTold", "zzAsked", "zzUnsaid" } ) ext::lua::state[global] = sol::lua_nil;
+})
 
 // a script holding an entity, and one of its components, once the entity goes: using either is a Lua error, not freed memory; a lookup that finds
 // nothing is nil (`test Lua`)

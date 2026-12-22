@@ -13,9 +13,6 @@
 #define UF_OPENGL_CONTEXT_IN_WINDOW 0
 #include <uf/spec/context/context.h>
 
-#define UF_HOOK_USE_USERDATA 1
-#define UF_HOOK_USE_JSON 0
-
 namespace {
 	int windowCount 		= 0;
 	std::wstring className 	= L"uf::Window::Class";
@@ -885,35 +882,14 @@ void spec::win32::Window::processEvents() {
 				}
 			}
 		};
-	#if UF_HOOK_USE_JSON			
-		ext::json::Value json;	
-		json["type"] 							= FMT_FORMAT("{}.{}", event.type, (event.key.state == -1) ? "Pressed" : "Released");
-		json["invoker"] 						= event.invoker;
-		json["key"]["code"] 					= "";
-		json["key"]["raw"] 						= 0;
-		json["key"]["state"] 					= (event.key.state == -1) ? "Down" : "Up";
-		json["key"]["async"] 					= event.key.async;
-		json["key"]["modifier"]["alt"]			= event.key.modifier.alt;
-		json["key"]["modifier"]["control"] 		= event.key.modifier.ctrl;
-		json["key"]["modifier"]["shift"]		= event.key.modifier.shift;
-		json["key"]["modifier"]["system"]  		= event.key.modifier.sys;
-	#endif
 		for ( auto& key : keys ) {
 			const auto code = GetKeyName(key);
 			event.key.code 	= code;
 			event.key.raw  	= key;
 
-		auto eventName = FMT_FORMAT("{}.{}", event.type, code);
-		#if UF_HOOK_USE_USERDATA
+			auto eventName = FMT_FORMAT("{}.{}", event.type, code);
 			this->pushEvent(event.type, event);
 			this->pushEvent(eventName, event);
-		#endif
-		#if UF_HOOK_USE_JSON			
-			json["key"]["code"] = code;
-			json["key"]["raw"] = key;
-			this->pushEvent(event.type, json);
-			this->pushEvent(eventName, json);
-		#endif
 		}
 	}
 }
@@ -950,8 +926,6 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 	uf::stl::stringstream serializer;
 	bool labelAsDelta = true;
 
-	ext::json::Value json;
-
 	switch (message) {
 		case WM_DESTROY:
 			this->terminate();
@@ -964,15 +938,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 				"window:Closed",
 				"os",
 			};
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
-		#endif
-		#if UF_HOOK_USE_JSON
-			ext::json::Value json;
-			json["type"] = event.type;
-			json["invoker"] = event.invoker;
-			this->pushEvent(event.type, json);
-		#endif
 		} break;
 		case WM_SIZE: {
 			if (wParam == SIZE_MINIMIZED || this->m_resizing || this->m_lastSize == getSize()) break;
@@ -985,16 +951,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 				},
 				{ this->m_lastSize },
 			};
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
-		#endif
-		#if UF_HOOK_USE_JSON
-			ext::json::Value json;
-			json["type"] = event.type;
-			json["invoker"] = event.invoker;
-			json["window"]["size"] = uf::vector::encode(event.window.size);
-			this->pushEvent(event.type, json);
-		#endif
 			this->grabMouse(this->m_mouseGrabbed);
 		} break;
 		case WM_ENTERSIZEMOVE: {	
@@ -1013,30 +970,13 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 					},
 					{ this->m_lastSize },
 				};
-			#if UF_HOOK_USE_USERDATA
 				this->pushEvent(event.type, event);
-			#endif
-			#if UF_HOOK_USE_JSON
-				ext::json::Value json;
-				json["type"] = event.type;
-				json["invoker"] = event.invoker;
-				json["window"]["size"] = uf::vector::encode(event.window.size);
-				this->pushEvent(event.type, json);
-			#endif
 			} else {
 				pod::payloads::windowEvent event{
 					"window:Moved",
 					"os",
 				};
-			#if UF_HOOK_USE_USERDATA
 				this->pushEvent(event.type, event);
-			#endif
-			#if UF_HOOK_USE_JSON
-				ext::json::Value json;
-				json["type"] = event.type;
-				json["invoker"] = event.invoker;
-				this->pushEvent(event.type, json);
-			#endif
 			}
 			this->grabMouse(this->m_mouseGrabbed);
 		} break;
@@ -1069,19 +1009,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 					state
 				}
 			};
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
-		#endif
-		#if UF_HOOK_USE_JSON
-			ext::json::Value json;
-			json["type"] = event.type;
-			json["invoker"] = event.invoker;
-			switch ( message ) {
-				case WM_SETFOCUS: json["window"]["state"] = "Gained"; break;
-				case WM_KILLFOCUS: json["window"]["state"] =  "Lost"; break;
-			}
-			this->pushEvent(event.type, json);
-		#endif
 		} break;
 		// Text event
 		case WM_CHAR: if ( /*true ||*/ this->m_syncParse ) {
@@ -1100,9 +1028,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 			else if ( codepoint < 0x10000 ) { utf8 += (char) ( 0xE0 | ( codepoint >> 12 ) ); utf8 += (char) ( 0x80 | ( ( codepoint >> 6 ) & 0x3F ) ); utf8 += (char) ( 0x80 | ( codepoint & 0x3F ) ); }
 			else { utf8 += (char) ( 0xF0 | ( codepoint >> 18 ) ); utf8 += (char) ( 0x80 | ( ( codepoint >> 12 ) & 0x3F ) ); utf8 += (char) ( 0x80 | ( ( codepoint >> 6 ) & 0x3F ) ); utf8 += (char) ( 0x80 | ( codepoint & 0x3F ) ); }
 			pod::payloads::windowTextEntered event{ { "window:Text.Entered", "os" }, { codepoint, utf8 } };
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent( event.type, event );
-		#endif
 		} break;
 		case WM_KEYDOWN:
 		case WM_SYSKEYDOWN:
@@ -1138,27 +1064,8 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 					}
 				};
 				auto eventName = FMT_FORMAT("{}.{}", event.type, event.key.code);
-				#if UF_HOOK_USE_USERDATA
-					this->pushEvent(event.type, event);
-					this->pushEvent(eventName, event);
-				#endif
-				#if UF_HOOK_USE_JSON
-					ext::json::Value json;
-					json["type"] 							= FMT_FORMAT("{}.{}", event.type, (event.key.state == -1) ? "Pressed" : "Released");
-					json["invoker"] 						= event.invoker;
-					json["key"]["state"] 					= (event.key.state == -1) ? "Down" : "Up";
-					json["key"]["async"] 					= event.key.async;
-					json["key"]["modifier"]["alt"]			= event.key.modifier.alt;
-					json["key"]["modifier"]["control"] 		= event.key.modifier.ctrl;
-					json["key"]["modifier"]["shift"]		= event.key.modifier.shift;
-					json["key"]["modifier"]["system"]  		= event.key.modifier.sys;
-					
-					json["key"]["code"] 					= event.key.code;
-					json["key"]["raw"] 						= event.key.raw;
-					json["key"]["lparam"] 					= lParam;
-					this->pushEvent(event.type, json);
-					this->pushEvent(eventName, json);
-				#endif
+				this->pushEvent(event.type, event);
+				this->pushEvent(eventName, event);
 			} else if ( message == WM_KEYDOWN || message == WM_SYSKEYDOWN ) {
 				// the hooks don't get repeats (window.keyboard.repeat), but whatever has the keyboard does (a held Backspace)
 				uf::inputs::Event repeat; repeat.type = uf::inputs::Event::KEY; repeat.text = this->getKey(wParam, lParam); repeat.pressed = true;
@@ -1183,17 +1090,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 					::lastMouseWheel = delta,
 				}
 			};
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
-		#endif
-		#if UF_HOOK_USE_JSON
-			ext::json::Value json;
-			json["type"] = event.type;
-			json["invoker"] = event.invoker;
-			json["mouse"]["position"] = uf::vector::encode(event.mouse.position);
-			json["mouse"]["delta"] = event.mouse.delta;
-			this->pushEvent(event.type, json);
-		#endif
 		} break;
 		case WM_LBUTTONDOWN:
 		case WM_LBUTTONUP:
@@ -1248,22 +1145,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 					state
 				}
 			};
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
-		#endif
-		#if UF_HOOK_USE_JSON
-			ext::json::Value json;
-			json["type"] = event.type;
-			json["invoker"] = event.invoker;
-			json["mouse"]["position"] = uf::vector::encode(event.mouse.position);
-			json["mouse"]["delta"] = uf::vector::encode(event.mouse.delta);
-			json["mouse"]["button"] = event.mouse.button;
-			switch (event.mouse.state) {
-				case 1: json["mouse"]["state"] = "Up"; break;
-				case -1: json["mouse"]["state"] = "Down"; break;
-			}
-			this->pushEvent(event.type, json);
-		#endif
 
 			lastPosition = currentPosition;
 		} break;
@@ -1286,26 +1168,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 						-1
 					}
 				};
-			#if UF_HOOK_USE_USERDATA
 				this->pushEvent(event.type, event);
-			#endif
-			#if UF_HOOK_USE_JSON
-				ext::json::Value json;
-				json["type"] = event.type;
-				json["invoker"] = event.invoker;
-				switch (event.mouse.state) {
-					case 1:
-						json["mouse"]["state"] = "Entered";
-					break;
-					case -1:
-						json["mouse"]["state"] = "Left";
-					break;
-					default: 
-						json["mouse"]["state"] = "???";
-					break;
-				}
-				this->pushEvent(event.type, json);
-			#endif
 			}
 		break;
 		case WM_MOUSEMOVE: {
@@ -1353,31 +1216,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 					0
 				}
 			};
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
-		#endif
-		#if UF_HOOK_USE_JSON
-			ext::json::Value json;
-			json["type"] = event.type;
-			json["invoker"] = event.invoker;
-
-			json["window"]["size"] = uf::vector::encode(event.window.size);
-
-			json["mouse"]["position"] = uf::vector::encode(event.mouse.position);
-			json["mouse"]["delta"] = uf::vector::encode(event.mouse.delta);
-			switch (event.mouse.state) {
-				case 1:
-					json["mouse"]["state"] = "Entered";
-				break;
-				case -1:
-					json["mouse"]["state"] = "Left";
-				break;
-				default: 
-					json["mouse"]["state"] = "???";
-				break;
-			}
-			this->pushEvent(event.type, json);
-		#endif
 
 			lastPosition = currentPosition;
 		break;

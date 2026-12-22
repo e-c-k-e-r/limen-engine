@@ -39,8 +39,7 @@ void uf::LoadingBehavior::initialize( uf::Object& self ) {
 		});	
 		// queue destruction of parent
 		pod::payloads::Entity payload;
-		payload.uid = parent.getUid();
-		payload.pointer = (uf::Object*) &parent;
+		payload.entity = parent.resolvable();
 		scene.queueHook("system:Destroy", payload);
 	});
 }

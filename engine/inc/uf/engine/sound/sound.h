@@ -86,7 +86,10 @@ namespace uf {
 		// one of a surface's waves for an event, not the one picked last, with volume and pitch in its ranges: stepleft, stepright, impactsoft,
 		// impacthard, scrapesmooth, scraperough, bulletimpact, rolling, break, strain; falls back to the default surface, then snd://surfaces.json
 		// filename "" when none has one; the current scene's
-		struct Wave { uf::stl::string filename; float volume = 1.0f, pitch = 1.0f; };
+		struct UF_API Wave {
+			uf::stl::string filename; float volume = 1.0f, pitch = 1.0f;
+			static const uf::property::Table& properties();
+		};
 		Wave UF_API waveOf( int32_t materialID, const uf::stl::string& event );
 		// a graph's `sound.schemas` and `sound.surfaces`
 		struct UF_API GraphSounds {

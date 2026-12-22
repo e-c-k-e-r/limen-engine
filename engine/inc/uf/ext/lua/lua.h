@@ -99,7 +99,6 @@ UF_LUA_NATIVE( pod, Capsule )
 UF_LUA_NATIVE( pod, Plane )
 UF_LUA_NATIVE( pod, Ray )
 UF_LUA_NATIVE( pod, Collider )
-UF_LUA_NATIVE( pod, CollisionEvent )
 UF_LUA_NATIVE( pod, Constraint )
 UF_LUA_NATIVE( pod, PhysicsBody )
 #include <uf/utils/time/time.h>
@@ -111,8 +110,6 @@ UF_LUA_NATIVE( uf, Mesh )
 UF_LUA_NATIVE( uf, Mesh::View )
 namespace pod { struct Material; }
 UF_LUA_NATIVE_DECLARE( pod, Material ) // (defined in usertypes/graph.cpp)
-namespace uf { namespace sound { struct Wave; } }
-UF_LUA_NATIVE_DECLARE( uf::sound, Wave ) // (defined in usertypes/graph.cpp)
 namespace uf { namespace gui { struct PanelHandle; } }
 UF_LUA_NATIVE_DECLARE( uf::gui, PanelHandle ) // (defined in usertypes/gui.cpp)
 namespace uf { class Entity; } // (uf::Object is this type)

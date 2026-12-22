@@ -22,6 +22,7 @@ uf::stl::unordered_map<uf::stl::string, uf::stl::string> ext::lua::modules;
 #include <uf/utils/io/vfs.h>
 #include <uf/engine/settings/settings.h>
 #include <uf/ext/lua/io.h>
+#include <uf/ext/lua/hook.h>
 #include <algorithm>
 #include <cmath>
 
@@ -174,59 +175,18 @@ void ext::lua::onInitialization( const std::function<void()>& function ) {
 
 
 namespace binds {
+	// hooks of any payload, see ext/lua/hook.h
 	namespace hook {
-		void add( const uf::stl::string& name, sol::protected_function function ) {
-		uf::hooks.addHook( name, [function]( const pod::Hook::userdata_t& payload ) -> pod::Hook::userdata_t {
-			ext::json::Value jsonPayload;
-			if ( payload.is<ext::json::Value>() ) {
-				jsonPayload = payload.get<ext::json::Value>();
-			}
-			sol::table table = ext::lua::decode(jsonPayload).value_or(ext::lua::state.create_table());
-
-			auto result = function( table );
-
-		#if UF_LUA_PCALLS
-			if ( !result.valid() ) {
-				sol::error err = result;
-				UF_MSG_ERROR("{}", err.what());
-				return pod::Hook::userdata_t();
-			}
-		#endif
-
-			sol::object retObj = result;
-			if ( retObj.get_type() != sol::type::lua_nil && retObj.is<sol::table>() ) {
-				auto encodedOpt = ext::lua::encode(retObj.as<sol::table>());
-				if (encodedOpt.has_value()) {
-					pod::Hook::userdata_t ret;
-					ret.create<ext::json::Value>(encodedOpt.value());
-					return ret;
-				}
-			}
-
-			return pod::Hook::userdata_t();
-		}, pod::Hook::Type{UF_USERDATA_CTTI(ext::json::Value), sizeof(ext::json::Value)});
-	};
-
-	sol::object call( const uf::stl::string& name, sol::table table = ext::lua::createTable() ) {
-		auto encodedOpt = ext::lua::encode(table);
-		ext::json::Value payload = encodedOpt.has_value() ? encodedOpt.value() : ext::json::Value();
-
-		pod::Hook::userdata_t ud;
-		ud.create<ext::json::Value>(payload);
-
-		auto results = uf::hooks.call( name, ud );
-
-		if ( results.empty() ) return sol::lua_nil;
-
-		for ( auto& res : results ) {
-			if ( !res.is<ext::json::Value>() ) continue;
-			auto decodedOpt = ext::lua::decode( res.get<ext::json::Value>() );
-			if ( decodedOpt.has_value() ) {
-				return decodedOpt.value();
-			}
+		// its id
+		size_t add( const uf::stl::string& name, LUA_FUN function ) {
+			return uf::hooks.addHook( name, ext::lua::handler( function ), pod::Hook::Type{ .any = true } );
 		}
-		return sol::lua_nil;
-	};
+		// the first result a script can take, nil if none
+		sol::object call( const uf::stl::string& name, sol::object payload ) {
+			pod::Hook::userdata_t made;
+			if ( !ext::lua::payload( name, payload, made ) ) return sol::lua_nil;
+			return ext::lua::result( uf::hooks.call( name, made ) );
+		}
 	}
 	namespace entities {
 		uf::Object* get( const uint& uid ) { auto* found = uf::Entity::globalFindByUid( uid ); return found ? &found->as<uf::Object>() : NULL; } // nil when there is none

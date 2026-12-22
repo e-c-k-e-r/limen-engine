@@ -5059,8 +5059,8 @@ namespace {
 	uf::stl::string reloadScene() {
 		const auto saved = ::save();
 		if ( ::toSave() > 0 ) return "not reloaded, the save left changes unsaved: " + uf::string::replace( saved, "\n", "; " );
-		ext::json::Value payload;
-		payload["scene"] = ::sceneName();
+		pod::payloads::sceneLoad payload;
+		payload.scene = ::sceneName();
 		::baking.reload = false;
 		::baking.result.clear();
 		uf::hooks.call( "game:Scene.Load", payload );
@@ -5912,7 +5912,7 @@ void uf::editor::open( bool on ) {
 
 void uf::editor::initialize() {
 	// on scene load: forget the old scene, and unpause, since delayed loads such as the player's model wait on the clock
-	uf::hooks.addHook( "game:Scene.Load", []( ext::json::Value& ){
+	uf::hooks.addHook( "game:Scene.Load", []( pod::payloads::sceneLoad& ){
 		::forgetScene();
 		if ( uf::editor::editing() ) { uf::physics::time::paused = false; uf::physics::time::steps = 0; }
 	} );

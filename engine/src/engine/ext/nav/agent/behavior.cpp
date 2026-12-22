@@ -105,10 +105,10 @@ namespace {
 		metadata.speech = words; metadata.speechUntil = uf::physics::time::current + 3.0 + 0.06 * (double) words.size();
 		self.wake();
 		if ( metadata.settings.voice ) {
-			ext::json::Value payload;
-			payload["text"] = words;
-			payload["speaker"] = self.getName(); // the same voice each time
-			payload["callback"] = FMT_FORMAT( "sound:Emit.{}", self.getUid() ); // the same hash as "sound:Emit.%UID%"
+			pod::payloads::speech payload;
+			payload.text = words;
+			payload.speaker = self.getName(); // the same voice each time
+			payload.callback = FMT_FORMAT( "sound:Emit.{}", self.getUid() ); // the same hash as "sound:Emit.%UID%"
 			uf::hooks.call( "llm:VALL-E.synthesize", payload );
 		}
 	}

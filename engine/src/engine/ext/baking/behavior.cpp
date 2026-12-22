@@ -173,9 +173,8 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	});
 
 	if ( metadata.trigger.quits ) {
-		ext::json::Value payload;
-		payload["message"] = "Termination after lightmap baking requested.";
-		uf::scene::getCurrentScene().queueHook("system:Quit", payload);
+		UF_MSG_DEBUG_IN(Engine, "Termination after lightmap baking requested.");
+		uf::scene::getCurrentScene().queueHook("system:Quit");
 	}
 }
 void ext::BakingBehavior::render( uf::Object& self ){}

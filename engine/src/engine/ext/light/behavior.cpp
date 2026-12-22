@@ -247,7 +247,7 @@ void ext::LightBehavior::initialize( uf::Object& self ) {
 	static size_t roundRobinScene = 0;
 	if ( roundRobinScene != scene.getUid() ) {
 		roundRobinScene = scene.getUid();
-		scene.addHook("game:Frame.Start", [&]( ext::json::Value& payload ){
+		scene.addHook("game:Frame.Start", [&](){
 			if ( ++::roundRobin.current >= ::roundRobin.lights.size() ) ::roundRobin.current = 0;
 		});
 	}

@@ -512,19 +512,19 @@ TEST(Region_AnEntityAwayHearsNoHookSaidToEveryoneUntilItIsBack, {
 		auto* crate = bench.crate();
 		if ( !crate ) { EXPECT_TRUE( crate != NULL ); return; }
 		heard = told = 0;
-		crate->addHook( "test:Region.Said", [&]( ext::json::Value& ){ ++heard; } );
+		crate->addHook( "test:Region.Said", [&]( pod::payloads::sceneLoad& ){ ++heard; } ); // (a hook that says something)
 		crate->addHook( "test:Region.Told", [&](){ ++told; } );
-		uf::hooks.call( "test:Region.Said", ext::json::Value() );
+		uf::hooks.call( "test:Region.Said", pod::payloads::sceneLoad{} );
 		EXPECT_EQ( heard, 1 );
 		EXPECT_EQ( (int) ext::WorldRegionBehavior::despawn( bench.self, 0 ), 1 );
-		uf::hooks.call( "test:Region.Said", ext::json::Value() );
+		uf::hooks.call( "test:Region.Said", pod::payloads::sceneLoad{} );
 		uf::hooks.call( "test:Region.Told" );
 		uf::hooks.call( "test:Region.Told" );
 		EXPECT_EQ( heard, 1 );
 		EXPECT_EQ( told, 0 );
 		EXPECT_EQ( ext::WorldRegionBehavior::spawn( bench.self, 0 ), size_t( 1 ) );
 		EXPECT_EQ( told, detach ? 1 : 0 ); // destroyed: the crate made again bound none
-		uf::hooks.call( "test:Region.Said", ext::json::Value() );
+		uf::hooks.call( "test:Region.Said", pod::payloads::sceneLoad{} );
 		EXPECT_EQ( heard, detach ? 2 : 1 );
 	}
 })

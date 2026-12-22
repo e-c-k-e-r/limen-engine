@@ -71,14 +71,13 @@ namespace uf {
 		#if !UF_ENV_DREAMCAST
 			struct { pod::Vector3f albedo = { NAN, NAN, NAN }; } gi; // its colour to the GI as a moving body; unset: grey
 		#endif
+			// a hook called later, by its name or its hash; its payload a copy, none a notification
 			struct Queued {
 				uf::stl::string name = "";
 				size_t hash = 0;
 				double timeout = 0;
-				int type = 0;
 
 				pod::Hook::userdata_t userdata{};
-				ext::json::Value json{};
 			};
 			struct {
 				uf::stl::unordered_map<uf::Hooks::name_t, uf::stl::vector<size_t>> bound;

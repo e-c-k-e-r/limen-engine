@@ -1,6 +1,8 @@
 #include <uf/ext/lua/lua.h>
 #if UF_USE_LUA
+#include <uf/ext/lua/properties.h>
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/sound/sound.h>
 
 // the `graph` table: what the current scene's registry has (its instances' methods are Object's: ikTarget, ragdollPin, ...)
 namespace binds {
@@ -18,15 +20,18 @@ namespace binds {
 	uf::stl::string getSurface( int32_t id ) {
 		return uf::sound::surfaceOf( id );
 	}
-	uf::sound::Wave getSound( int32_t id, const uf::stl::string& event ) {
-		return uf::sound::waveOf( id, event );
+	// a plain table by its property table: filename, volume, pitch
+	sol::table getSound( int32_t id, const uf::stl::string& event ) {
+		const auto wave = uf::sound::waveOf( id, event );
+		lua_State* L = ext::lua::state.lua_state();
+		ext::lua::pushDescribed( L, uf::sound::Wave::properties(), &wave );
+		return sol::stack::pop<sol::table>( L );
 	}
 }
 
 #include <uf/ext/lua/component.h>
 UF_LUA_REGISTER_COMPONENT(pod::Material)
 UF_LUA_NATIVE_DEFINE( pod, Material )
-UF_LUA_NATIVE_DEFINE( uf::sound, Wave )
 
 // bound by the Lua C API (native.h), as Sol had them: no constructors but Sol's default `new`
 namespace {
@@ -47,9 +52,6 @@ namespace {
 				.field<&pod::Material::factorAbsorption>( "factorAbsorption" )
 				.method<&make<pod::Material>>( "new" )
 				.global( "Material" )
-				.done();
-			Class<uf::sound::Wave>( L, "GraphSound" )
-				.field<&uf::sound::Wave::filename>( "filename" ).field<&uf::sound::Wave::volume>( "volume" ).field<&uf::sound::Wave::pitch>( "pitch" )
 				.done();
 			auto graph = ext::lua::state["graph"].get_or_create<sol::table>();
 			set<&binds::getMaterialName>( graph, "getMaterialName" );

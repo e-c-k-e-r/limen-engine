@@ -9,7 +9,6 @@
 #include <mutex>
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/property/entity.h>
-#include <uf/ext/lua/payload.h>
 
 UF_BEHAVIOR_REGISTER_CPP(ext::AudioEmitterBehavior)
 // TICK IS NOW TRUE!
@@ -19,8 +18,6 @@ UF_BEHAVIOR_TRAITS_CPP(ext::AudioEmitterBehavior, ticks = true, renders = false,
 namespace {
 	void tracked( ext::AudioEmitterBehavior::Metadata& );
 	struct Spoken { pod::AudioClip clip; };
-	// hooks dispatch by payload size: an Emit must differ from JSON and from a waveform
-	static_assert( sizeof( ext::AudioEmitterBehavior::Emit ) != sizeof( ext::json::Value ) && sizeof( ext::AudioEmitterBehavior::Emit ) != sizeof( pod::PCM ) );
 
 	// play an emit; unset fields come from the emitter's `audio`
 	void emitted( ext::AudioEmitterBehavior::Metadata& metadata, uf::SoundEmitter& emitter, ext::AudioEmitterBehavior::Emit emit ) {
@@ -44,7 +41,7 @@ namespace {
 		if ( !uf::asset::has( filename ) ) {
 			auto payload = uf::asset::resolveToPayload(filename, "");
 			payload.type = uf::asset::Type::AUDIO;
-			payload.metadata["streamed"] = false; // emit.streamed
+			payload.audio.streamed = 0; // emit.streamed
 			filename = uf::asset::load( payload );
 		}
 		if ( filename.empty() ) return;
@@ -93,12 +90,13 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 		}
 	});
 
-	// a waveform from memory (speech): one at a time, a new one cuts the last
-	this->addHook( "sound:Emit.%UID%", [&]( pod::PCM& waveform ){
+	// a sound by file, or a waveform from memory (speech): one at a time, a new one cuts the last
+	this->addHook( "sound:Emit.%UID%", [&]( ext::AudioEmitterBehavior::Emit& emit ){
 		this->wake();
+		if ( emit.waveform.samples.empty() ) { ::emitted( metadata, emitter, emit ); return; }
 		auto& spoken = this->getComponent<Spoken>();
 		if ( emitter.has( "pcm" ) ) { auto& last = emitter.get( "pcm" ); uf::audio::stop( last ); last.alSource.set( AL_BUFFER, (ALint) 0 ); }
-		if ( !uf::audio::load( spoken.clip, waveform ) ) return;
+		if ( !uf::audio::load( spoken.clip, emit.waveform ) ) return;
 		pod::AudioSource& source = emitter.emit( "pcm", &spoken.clip, true );
 		uf::audio::spatial( source, metadata.audio.spatial != uf::property::Toggle::OFF );
 	#if UF_AUDIO_MAPPED_VOLUMES
@@ -110,33 +108,19 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 		uf::audio::play( source );
 	});
 
-	// a sound by file: from a script as an Emit, ext/lua/payload.h, or as JSON
-	this->addHook( "sound:Emit.%UID%", [&]( ext::AudioEmitterBehavior::Emit& emit ){
+	this->addHook( "sound:QueueTrack.%UID%", [&]( ext::AudioEmitterBehavior::Track& queued ){
 		this->wake();
-		::emitted( metadata, emitter, emit );
-	});
-	this->addHook( "sound:Emit.%UID%", [&]( ext::json::Value& json ){
-		this->wake();
-		ext::AudioEmitterBehavior::Emit emit;
-		uf::property::load( ext::AudioEmitterBehavior::Emit::properties(), &emit, json );
-		::emitted( metadata, emitter, emit );
-	});
-
-	this->addHook( "sound:QueueTrack.%UID%", [&](ext::json::Value& payload){
-		this->wake();
-		uf::stl::string filename = payload["filename"].as<uf::stl::string>();
-		int layer = payload["layer"].as<int>(1);
-		uf::stl::string channelName = FMT_FORMAT("managed_bgm_channel_{}", layer);
+		uf::stl::string channelName = FMT_FORMAT("managed_bgm_channel_{}", queued.layer);
 
 		if ( emitter.has( channelName ) ) {
 			auto& source = emitter.get(channelName);
-			uf::audio::queue( source, filename );
+			uf::audio::queue( source, queued.filename );
 		}
 	});
 
-	this->addHook( "sound:PlayTrack.%UID%", [&](ext::json::Value& payload){
+	this->addHook( "sound:PlayTrack.%UID%", [&]( ext::AudioEmitterBehavior::Track& played ){
 		this->wake();
-		auto filename = payload["filename"].as<uf::stl::string>();
+		auto filename = played.filename;
 
 		if ( filename == "" && !metadata.tracks.empty() ) {
 			filename = uf::stl::random_it( metadata.tracks.begin(), metadata.tracks.end() )->first;
@@ -152,11 +136,9 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 		track.epsilon = metadata.audio.epsilon;
 
 		auto pload = this->resolveToPayload( filename );
-		pload.metadata["layer"] = payload["layer"];
-		pload.metadata["streamed"] = payload["streamed"].as<bool>(true);
-
-		if ( payload["loop"].is<bool>() ) pload.metadata["loop"] = payload["loop"];
-		if ( payload["notify"].is<bool>() ) pload.metadata["notify"] = payload["notify"];
+		pload.audio.layer = played.layer;
+		pload.audio.streamed = played.streamed;
+		pload.audio.loop = played.loop;
 
 		this->callHook( "asset:QueueLoad.%UID%", pload );
 	});
@@ -169,8 +151,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 		if ( metadata.tracks.count(payload.uri) > 0 || metadata.tracks.count(metadata.current) > 0 ) {
 			auto& track = metadata.tracks[payload.uri];
 			pod::AudioClip* clip = &uf::asset::get<pod::AudioClip>( payload.filename );
-			int layer = payload.metadata["layer"].as<int>(1);
-			uf::stl::string channelName = FMT_FORMAT("managed_bgm_channel_{}", layer);
+			uf::stl::string channelName = FMT_FORMAT("managed_bgm_channel_{}", payload.audio.layer);
 
 			if ( emitter.has( channelName ) ) {
 				uf::audio::stop( emitter.get( channelName ) );
@@ -183,7 +164,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 			auto volume = uf::audio::volumes::bgm;
 		#endif
 
-			bool shouldLoop = payload.metadata["loop"].as<bool>(payload.uri != track.intro);
+			bool shouldLoop = payload.audio.loop >= 0 ? payload.audio.loop > 0 : payload.uri != track.intro;
 			uf::audio::gain(source, track.fade.x > 0 ? 0 : volume);
 			uf::audio::loop(source, shouldLoop);
 			uf::audio::play(source);
@@ -191,16 +172,16 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 			metadata.current = payload.uri;
 			track.active = true;
 		} else {
-			ext::json::Value json; // unset fields come from its `audio`
-			json["filename"] = payload.filename;
-			this->lazyCallHook("sound:Emit.%UID%", json);
+			ext::AudioEmitterBehavior::Emit emit; // unset fields come from its `audio`
+			emit.filename = payload.filename;
+			this->lazyCallHook("sound:Emit.%UID%", emit);
 		}
 	});
 
 	if ( !metadata.tracks.empty() || metadata.current != "" ) {
-		ext::json::Value payload;
-		payload["filename"] = metadata.current;
-		this->queueHook( "sound:PlayTrack.%UID%", payload );
+		ext::AudioEmitterBehavior::Track track;
+		track.filename = metadata.current;
+		this->queueHook( "sound:PlayTrack.%UID%", track );
 	}
 }
 
@@ -260,9 +241,9 @@ void ext::AudioEmitterBehavior::tick( uf::Object& self ) {
 									auto payload = this->resolveToPayload( track.filename );
 									this->callHook( "asset:QueueLoad.%UID%", payload );
 								} else if ( !source.settings.loop ) {
-									ext::json::Value msg;
-									msg["filename"] = metadata.current;
-									this->callHook("sound:TrackEnded.%UID%", msg);
+									ext::AudioEmitterBehavior::Track ended;
+									ended.filename = metadata.current;
+									this->callHook("sound:TrackEnded.%UID%", ended);
 								}
 							}
 						}
@@ -292,9 +273,9 @@ void ext::AudioEmitterBehavior::tick( uf::Object& self ) {
 				auto payload = this->resolveToPayload( track.filename );
 				this->callHook( "asset:QueueLoad.%UID%", payload );
 			} else {
-				ext::json::Value msg;
-				msg["filename"] = metadata.current;
-				this->callHook("sound:TrackEnded.%UID%", msg);
+				ext::AudioEmitterBehavior::Track ended;
+				ended.filename = metadata.current;
+				this->callHook("sound:TrackEnded.%UID%", ended);
 			}
 		}
 	}
@@ -377,9 +358,9 @@ namespace {
 		const bool any = ( property.changes & ext::AudioEmitterBehavior::TRACKS ) && metadata.current.empty() && !metadata.tracks.empty();
 		if ( loads ) metadata.current = metadata.bgm.load;
 		if ( !loads && !any ) return;
-		ext::json::Value payload;
-		payload["filename"] = metadata.current;
-		self.queueHook( "sound:PlayTrack.%UID%", payload );
+		ext::AudioEmitterBehavior::Track track;
+		track.filename = metadata.current;
+		self.queueHook( "sound:PlayTrack.%UID%", track );
 		self.wake();
 	}
 	static uf::StaticInitialization audioEmitterProperties( []{ uf::property::bind<ext::AudioEmitterBehavior::Metadata>( ::changed, ::upgrade ); } );
@@ -415,9 +396,13 @@ const uf::property::Table& ext::AudioEmitterBehavior::Stop::properties() {
 	} );
 	return table;
 }
-#if UF_USE_LUA
-static uf::StaticInitialization emitPayload( []{
-	ext::lua::payload<ext::AudioEmitterBehavior::Emit>( "sound:Emit" );
-	ext::lua::payload<ext::AudioEmitterBehavior::Stop>( "sound:Stop" );
-} );
-#endif
+const uf::property::Table& ext::AudioEmitterBehavior::Track::properties() {
+	using Self = ext::AudioEmitterBehavior::Track;
+	static const auto table = uf::property::table<Self>( "track", {
+		UF_PROPERTY( filename, "filename", "its file; none: one of the emitter's tracks" ),
+		UF_PROPERTY( layer, "layer", "its music channel" ),
+		UF_PROPERTY( streamed, "streamed", "read as it plays" ),
+		UF_PROPERTY( loop, "loop", "looped: 1, 0, or -1 unless it is an intro" ),
+	} );
+	return table;
+}

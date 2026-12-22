@@ -38,12 +38,12 @@ void ext::PlayerInputBehavior::initialize(uf::Object& self) {
 	this->addHook( "window:Mouse.CursorVisibility", [&](pod::payloads::windowMouseCursorVisibility& payload){
 		state.control = !payload.mouse.visible;
 	});
-	this->addHook( "system:Control.%UID%", [&]( ext::json::Value& value ){
-		state.control = value["control"].as<bool>(!state.control);
+	this->addHook( "system:Control.%UID%", [&]( ext::PlayerInputBehavior::Control& control ){
+		state.control = control.control == uf::property::Toggle::AUTO ? !state.control : control.control == uf::property::Toggle::ON;
 	});
 
-	ext::json::Value payload;
-	payload["uid"] = this->getUid();
+	pod::payloads::Entity payload;
+	payload.entity = this->resolvable();
 	this->queueHook("controller:Ready", payload, 0.0f );
 }
 
@@ -139,6 +139,13 @@ void ext::PlayerInputBehavior::tick(uf::Object& self) {
 void ext::PlayerInputBehavior::render(uf::Object& self) {}
 void ext::PlayerInputBehavior::destroy(uf::Object& self) {}
 #undef this
+const uf::property::Table& ext::PlayerInputBehavior::Control::properties() {
+	using Self = ext::PlayerInputBehavior::Control;
+	static const auto table = uf::property::table<Self>( "control", {
+		UF_PROPERTY( control, "control", "the player in control: true, false, or auto, the other" ),
+	} );
+	return table;
+}
 
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua

@@ -21,9 +21,6 @@ INIT_MALLOCSTATS 	-- Enable a call to malloc_stats() right before shutdown
 
 #include <kos.h>
 
-#define UF_HOOK_USE_USERDATA 1
-#define UF_HOOK_USE_JSON 0
-
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
 
 #if UF_USE_ROMDISK
@@ -599,34 +596,13 @@ void spec::dreamcast::Window::processEvents() {
 				}
 			}
 		};
-	#if UF_HOOK_USE_JSON			
-		ext::json::Value json;	
-		json["type"] 							= event.type + "." + ((event.key.state == -1)?"Pressed":"Released");
-		json["invoker"] 						= event.invoker;
-		json["key"]["code"] 					= "";
-		json["key"]["raw"] 						= 0;
-		json["key"]["state"] 					= (event.key.state == -1) ? "Down" : "Up";
-		json["key"]["async"] 					= event.key.async;
-		json["key"]["modifier"]["alt"]			= event.key.modifier.alt;
-		json["key"]["modifier"]["control"] 		= event.key.modifier.ctrl;
-		json["key"]["modifier"]["shift"]		= event.key.modifier.shift;
-		json["key"]["modifier"]["system"]  		= event.key.modifier.sys;
-	#endif
 		for ( auto& key : keys ) {
 			const auto code = GetKeyName(key);
 			event.key.code 	= code;
 			event.key.raw  	= key;
 
-		#if UF_HOOK_USE_USERDATA
 			this->pushEvent(event.type, event);
 			this->pushEvent(event.type + "." + code, event);
-		#endif
-		#if UF_HOOK_USE_JSON			
-			json["key"]["code"] = code;
-			json["key"]["raw"] = key;
-			this->pushEvent(event.type, json);
-			this->pushEvent(event.type + "." + code, json);
-		#endif
 		}
 	}
 }

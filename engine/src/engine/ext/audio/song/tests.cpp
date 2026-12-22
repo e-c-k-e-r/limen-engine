@@ -1,5 +1,6 @@
 #include <uf/engine/description/description.h>
 #include "behavior.h"
+#include "../emitter/behavior.h"
 
 #include <uf/utils/tests/tests.h>
 #include <uf/engine/object/object.h>
@@ -28,16 +29,16 @@ TEST_WHEN(Song_ItsSectionsPlayAsItsEventsGoAndAsThePlayerComesIntoAPlace, !uf::s
 	uf::instantiator::bind( "SongBehavior", *song );
 	song->initialize();
 	uf::stl::vector<uf::stl::string> played, queued; // its emitter's requests, hooks named by its uid, set once initialized
-	song->addHook( "sound:PlayTrack.%UID%", [&]( ext::json::Value& payload ){ played.emplace_back( payload["filename"].as<uf::stl::string>( "" ) ); } );
-	song->addHook( "sound:QueueTrack.%UID%", [&]( ext::json::Value& payload ){ queued.emplace_back( payload["filename"].as<uf::stl::string>( "" ) ); } );
+	song->addHook( "sound:PlayTrack.%UID%", [&]( ext::AudioEmitterBehavior::Track& track ){ played.emplace_back( track.filename ); } );
+	song->addHook( "sound:QueueTrack.%UID%", [&]( ext::AudioEmitterBehavior::Track& track ){ queued.emplace_back( track.filename ); } );
 
 	song->callHook( "song:Look.%UID%" ); // found: "begin"
 	EXPECT_EQ( played.size(), (size_t) 1 );
 	EXPECT_EQ( queued.size(), (size_t) 1 );
 	if ( played.size() == 1 ) EXPECT_EQ( played[0], uf::stl::string( "SND://songs/intro.wav" ) );
 	if ( queued.size() == 1 ) EXPECT_EQ( queued[0], uf::stl::string( "SND://songs/intro.wav" ) ); // its loop
-	song->callHook( "sound:TrackEnded.%UID%", ext::json::Value() ); // repeated
-	song->callHook( "sound:TrackEnded.%UID%", ext::json::Value() ); // its end: the next
+	song->callHook( "sound:TrackEnded.%UID%", ext::AudioEmitterBehavior::Track{} ); // repeated
+	song->callHook( "sound:TrackEnded.%UID%", ext::AudioEmitterBehavior::Track{} ); // its end: the next
 	EXPECT_EQ( queued.size(), (size_t) 3 );
 	if ( queued.size() == 3 ) { EXPECT_EQ( queued[1], uf::stl::string( "SND://songs/intro.wav" ) ); EXPECT_EQ( queued[2], uf::stl::string( "SND://songs/calm.wav" ) ); }
 	song->callHook( "song:Look.%UID%" ); // outside the marker: nothing

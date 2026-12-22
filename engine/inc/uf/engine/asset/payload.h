@@ -9,6 +9,7 @@
 namespace uf {
 	class UF_API Entity;
 	namespace description { struct Description; }
+	namespace property { struct Table; }
 
 	namespace asset {
 		enum Type {
@@ -33,7 +34,8 @@ namespace uf {
 			bool asComponent = false;
 			bool fromFile = false; // a child file its entity's description lists: what it makes is identified by that file
 
-			uf::Serializer metadata;
+			// a sound's: streamed rather than read whole, looped (-1: as its clip, or its track, says), its music channel
+			struct { int8_t streamed = -1, loop = -1; int32_t layer = 1; } audio;
 			// what loads it: its description layers (a graph's: uf::graph::ImportContext::layers), its files' folder, the URI its parent named it by
 			uf::stl::vector<std::shared_ptr<const uf::description::Description>> layers;
 			uf::stl::string root, parentUri;
@@ -44,6 +46,9 @@ namespace uf {
 			std::shared_ptr<void> product;
 
 			pod::Resolvable<uf::Entity> object;
+
+			// what scripts and the console see of it: what it is, where from, and for what entity; not what loads it nor what it made
+			static const uf::property::Table& properties();
 		};
 	}
 }

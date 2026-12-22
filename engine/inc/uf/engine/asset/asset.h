@@ -149,7 +149,7 @@ namespace uf {
 		// the front door: what `uri` is, read as a T now (once: what the map has under it is given again); NULL: no loader reads it as a T, or it failed
 		// `file#selector` is a part of a file its importer reads alone (a Source material's albedo, a model's image...)
 		template<typename T>
-		T* load( const uf::stl::string& uri, const uf::Serializer& metadata = {} ) {
+		T* load( const uf::stl::string& uri ) {
 			const size_t hash = uri.find( '#' );
 			auto payload = uf::asset::resolveToPayload( hash == uf::stl::string::npos ? uri : uri.substr( 0, hash ) );
 			if ( hash != uf::stl::string::npos ) payload.selector = uri.substr( hash + 1 );
@@ -159,7 +159,6 @@ namespace uf {
 			if ( uf::asset::has( key ) ) return &uf::asset::get<T>( key );
 			if ( !uf::asset::exists( payload.filename ) ) return NULL;
 			payload.type = loader->type;
-			payload.metadata = metadata;
 			payload.async = false;
 			if ( !loader->load( payload ) ) { uf::asset::remove( key ); return NULL; }
 			return &uf::asset::get<T>( key );

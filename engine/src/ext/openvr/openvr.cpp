@@ -11,6 +11,7 @@
 #endif
 #include <uf/utils/io/inputs.h>
 #include <uf/engine/scene/scene.h>
+#include <uf/engine/property/property.h>
 
 #include <stdlib.h>
 
@@ -178,10 +179,10 @@ bool ext::openvr::initialize() {
 			split = uf::string::split( shortname, "." );
 
 			if ( split.front() == "hapticVibration" ) {
-				uf::hooks.addHook( "VR:Haptics." + split.back(), [handle](ext::json::Value& json){
+				uf::hooks.addHook( "VR:Haptics." + split.back(), [handle]( pod::payloads::vrHaptics& haptics ){
 					vr::VRInput()->TriggerHapticVibrationAction(
-						handle, json["delay"].as<float>(), json["duration"].as<float>(),
-						json["frequency"].as<float>(), json["amplitude"].as<float>(),
+						handle, haptics.delay, haptics.duration,
+						haptics.frequency, haptics.amplitude,
 						vr::k_ulInvalidInputValueHandle
 					);
 				});
@@ -201,7 +202,7 @@ bool ext::openvr::initialize() {
 		g_vr.renderModelNames.emplace_back( name );
 	}
 
-	uf::hooks.addHook( "VR:Seat.Reset", [&](ext::json::Value& json){ resetPosition(); });
+	uf::hooks.addHook( "VR:Seat.Reset", [&](){ resetPosition(); });
 
 	g_vr.compositor = vr::VRCompositor();
 	if ( !g_vr.compositor ) {
@@ -287,8 +288,8 @@ void ext::openvr::tick() {
 			uf::image::load( image, queued.texture->rubTextureMapData, { queued.texture->unWidth, queued.texture->unHeight }, 8, 4 );
 		}
 
-		ext::json::Value payload;
-		payload["name"] = name;
+		pod::payloads::vrModelLoaded payload;
+		payload.name = name;
 		uf::hooks.call( "VR:Model.Loaded", payload );
 
 		vr::VRRenderModels()->FreeRenderModel( queued.model );
@@ -347,13 +348,13 @@ void ext::openvr::tick() {
 				}
 
 				if ( digitalData.bChanged ) {
-					ext::json::Value payload;
-					payload["name"] = actionStr;
-					payload["hand"] = handStr;
-					payload["full name"] = name;
-					payload["deltaTime"] = digitalData.fUpdateTime;
-					payload["state"] = digitalData.bState;
-					controller.state[actionStr] = payload;
+					pod::payloads::vrInputDigital payload;
+					payload.name = actionStr;
+					payload.hand = handStr;
+					payload.action = name;
+					payload.deltaTime = digitalData.fUpdateTime;
+					payload.state = digitalData.bState;
+					uf::property::save( payload, controller.state[actionStr], true );
 					uf::hooks.call( "VR:Input.Digital", payload );
 				}
 			}
@@ -381,14 +382,14 @@ void ext::openvr::tick() {
 				pod::Vector3f delta = { analogData.deltaX, analogData.deltaY, analogData.deltaZ };
 				pod::Vector3f position = { analogData.x, analogData.y, analogData.z };
 				if ( delta != pod::Vector3f{ 0, 0, 0 } ) {
-					ext::json::Value payload;
-					payload["name"] = actionStr;
-					payload["hand"] = handStr;
-					payload["full name"] = name;
-					payload["deltaTime"] = uf::time::delta;
-					payload["analog"]["position"] = uf::vector::encode( position );
-					payload["analog"]["delta"] = uf::vector::encode( delta );
-					controller.state[actionStr] = payload;
+					pod::payloads::vrInputAnalog payload;
+					payload.name = actionStr;
+					payload.hand = handStr;
+					payload.action = name;
+					payload.deltaTime = uf::time::delta;
+					payload.analog.position = position;
+					payload.analog.delta = delta;
+					uf::property::save( payload, controller.state[actionStr], true );
 					uf::hooks.call( "VR:Input.Analog", payload );
 				}
 			}

@@ -382,7 +382,7 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 		// loaded now, not queued, so the caller sees it on return; a queued load of the same file is dropped so it is not read twice
 		auto& queue = self.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
 		queue.erase( std::remove_if( queue.begin(), queue.end(), [&]( const uf::ObjectBehavior::Metadata::Queued& q ) {
-			return q.type == 1 && q.name == "asset:QueueLoad.%UID%" && q.userdata.is<uf::asset::Payload>() && q.userdata.get<uf::asset::Payload>().filename == payload.filename;
+			return q.name == "asset:QueueLoad.%UID%" && q.userdata.is<uf::asset::Payload>() && q.userdata.get<uf::asset::Payload>().filename == payload.filename;
 		} ), queue.end() );
 		payload.async = false;
 		if ( uf::asset::load( payload ).empty() ) return false; // into its component, as asset:Load expects

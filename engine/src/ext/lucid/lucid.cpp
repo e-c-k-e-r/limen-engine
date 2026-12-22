@@ -10,7 +10,7 @@ bool ext::lucid::linked = false;
 bool ext::lucid::initialize( const uf::stl::string& name ) {
 #if UF_USE_LUCID
 	linked = lucid_init( name.c_str() ) == 0;
-	if ( linked ) lucid_on_exit( [] { ext::json::Value payload; uf::hooks.call( "system:Quit", payload ); } );
+	if ( linked ) lucid_on_exit( [] { uf::hooks.call( "system:Quit" ); } );
 #endif
 	return linked;
 }

@@ -54,6 +54,7 @@
 #include <uf/engine/editor/editor.h>
 #include <uf/ext/vall_e/vall_e.h>
 #include <uf/ext/volta/volta.h>
+#include "audio/emitter/behavior.h"
 #include <uf/engine/gui/gui.h>
 #include <uf/utils/debug/draw.h>
 #include <uf/utils/text/world.h>
@@ -125,7 +126,7 @@ namespace {
 
 	struct {
 		int phase = -1;
-		uf::Serializer payload;
+		uf::stl::string scene;
 	} sceneTransition;
 }
 
@@ -155,20 +156,20 @@ namespace {
 		auto json = []( const char* text ) { ext::json::Value value; ext::json::decode( value, uf::stl::string( text ) ); return value; };
 		auto among = []( const uf::stl::vector<uf::stl::string>& names ) { ext::json::Value value = ext::json::array(); for ( auto& name : names ) value.emplace_back( name ); return value; };
 
-		uf::settings::declare( { "engine.renderer", "the renderer", Apply::RENDERER, among( uf::renderer::backends() ) }, []( ext::json::Value& json ){
-			uf::renderer::restart( json["value"].as<uf::stl::string>() );
+		uf::settings::declare( { "engine.renderer", "the renderer", Apply::RENDERER, among( uf::renderer::backends() ) }, []( uf::settings::Changed& changed ){
+			uf::renderer::restart( uf::settings::get( changed.name ).as<uf::stl::string>() );
 		} );
-		uf::settings::declare( { "engine.limiters.framerate", "frames a second at most (0: none, \"auto\": the display's)" }, []( ext::json::Value& json ){
+		uf::settings::declare( { "engine.limiters.framerate", "frames a second at most (0: none, \"auto\": the display's)" }, []( uf::settings::Changed& changed ){
 			ext::json::Value rate; rate = ::refreshRate;
-			::limitFramerate( json["value"], rate );
+			::limitFramerate( uf::settings::get( changed.name ), rate );
 		} );
-		uf::settings::declare( { "engine.audio.mute", "no sound", Apply::LIVE, json( "[true,false]" ) }, []( ext::json::Value& json ){
-			uf::audio::muted = json["value"].as<bool>();
+		uf::settings::declare( { "engine.audio.mute", "no sound", Apply::LIVE, json( "[true,false]" ) }, []( uf::settings::Changed& changed ){
+			uf::audio::muted = uf::settings::get( changed.name ).as<bool>();
 		} );
 		for ( const char* kind : { "sfx", "bgm", "voice" } ) {
 			const uf::stl::string name = uf::stl::string( "engine.audio.volumes." ) + kind;
-			uf::settings::declare( { name, FMT_FORMAT( "the {} volume (a scene's own does not change it once set)", kind ), Apply::LIVE, json( "{\"min\":0,\"max\":1}" ) }, [kind = uf::stl::string( kind )]( ext::json::Value& json ){
-				float volume = json["value"].as<float>();
+			uf::settings::declare( { name, FMT_FORMAT( "the {} volume (a scene's own does not change it once set)", kind ), Apply::LIVE, json( "{\"min\":0,\"max\":1}" ) }, [kind = uf::stl::string( kind )]( uf::settings::Changed& changed ){
+				float volume = uf::settings::get( changed.name ).as<float>();
 			#if UF_AUDIO_MAPPED_VOLUMES
 				uf::audio::volumes[kind] = volume;
 			#else
@@ -187,7 +188,7 @@ namespace {
 			uf::inputs::bind( binds );
 		};
 		rebind();
-		uf::hooks.addHook( "settings:Changed", [rebind]( ext::json::Value& json ){ if ( json["name"].as<uf::stl::string>( "" ).starts_with( "input.binds" ) ) rebind(); } );
+		uf::hooks.addHook( "settings:Changed", [rebind]( uf::settings::Changed& changed ){ if ( changed.name.starts_with( "input.binds" ) ) rebind(); } );
 		// quality, GI, path tracer and backend settings are their blocks' properties: uf::scene::Settings, ext::vulkan::Configuration
 	}
 }
@@ -711,26 +712,25 @@ void UF_API uf::initialize() {
 			return id ? FMT_FORMAT( "asked ({})", id ) : "not ready: " + ext::volta::status();
 		}
 		if ( arguments[0] == "speak" ) {
-			ext::json::Value payload;
-			payload["text"] = text;
-			payload["play"] = true;
+			pod::payloads::speech payload;
+			payload.text = text;
+			payload.play = true;
 			uf::hooks.call( "llm:VALL-E.synthesize", payload );
 			return "speaking";
 		}
 		return "unknown: " + arguments[0];
 	});
-	// speech, the vall_e.cpp hook's payload: {text, voice, play, callback}, `speaker` for a per-name voice, and any volta speech field
-	if ( ::config.engine.ext.volta.enabled ) uf::hooks.addHook( "llm:VALL-E.synthesize", [&](ext::json::Value& json){
-		uf::Serializer body = json;
-		const auto play = body["play"].as<bool>(false);
-		const auto callback = body["callback"].as<uf::stl::string>("");
-		const auto speaker = body["speaker"].as<uf::stl::string>("");
-		body["input"] = body["text"];
-		for ( auto key : { "text", "play", "callback", "prom", "speaker" } ) body.erase( key );
+	// speech, the vall_e.cpp hook's: a line, `speaker` for a per-name voice, played and/or given to a sound:Emit hook as its waveform
+	if ( ::config.engine.ext.volta.enabled ) uf::hooks.addHook( "llm:VALL-E.synthesize", [&](pod::payloads::speech& speech){
+		uf::Serializer body;
+		body["input"] = speech.text;
+		const auto play = speech.play;
+		const auto callback = speech.callback;
+		const auto speaker = speech.speaker;
 		const bool queued = ext::volta::speak( body.serialize(), [play, callback]( bool ok, const pod::PCM& pcm, const uf::stl::string& error ) {
 			if ( !ok ) { UF_MSG_ERROR( "[volta] speech failed: {}", error ); return; }
 			uf::thread::queue( uf::thread::mainThreadName, [pcm, play, callback]() {
-				if ( callback != "" ) { auto copy = pcm; uf::hooks.call( callback, copy ); }
+				if ( callback != "" ) { ext::AudioEmitterBehavior::Emit emit; emit.waveform = pcm; uf::hooks.call( callback, emit ); }
 				if ( play ) {
 					static pod::AudioClip clip;
 					static pod::AudioSource source;
@@ -749,22 +749,19 @@ void UF_API uf::initialize() {
 	});
 #endif
 	/* Add hooks */ {
-		uf::hooks.addHook( "game:Scene.Load", [&](ext::json::Value& json){
-			::sceneTransition.payload = json;
+		// a script or the console makes it even where nothing speaks
+		uf::hooks.declare<pod::payloads::speech>( "llm:VALL-E.synthesize" );
+		uf::hooks.addHook( "game:Scene.Load", [&](pod::payloads::sceneLoad& load){
+			::sceneTransition.scene = load.scene;
 			::sceneTransition.phase = 0;
 		});
-		uf::hooks.addHook( "system:Quit", [&](ext::json::Value& json){
-			if ( json["message"].is<uf::stl::string>() ) {
-				UF_MSG_DEBUG_IN(Engine, "{}", json["message"].as<uf::stl::string>() );
-			}
+		uf::hooks.addHook( "system:Quit", [&](){
 			uf::ready = false;
 		});
 	}
 
 	/* Initialize root scene*/ {
-		ext::json::Value payload;
-		payload["scene"] = uf::config["engine"]["scenes"]["start"];
-		::sceneTransition.payload = payload;
+		::sceneTransition.scene = uf::config["engine"]["scenes"]["start"].as<uf::stl::string>( "" );
 		::sceneTransition.phase = 0;
 	}
 	
@@ -809,7 +806,7 @@ void UF_API uf::tick() {
 #if 1
 	// skip the next tick to load the next scene to ensure nothing's happening
 	if ( ::sceneTransition.phase >= 0 ) {
-		auto target = ::sceneTransition.payload["scene"].as<uf::stl::string>();
+		auto target = ::sceneTransition.scene;
 		auto& phase = ::sceneTransition.phase;
 
 		++phase;

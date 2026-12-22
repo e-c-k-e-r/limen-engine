@@ -667,10 +667,12 @@ namespace uf {
 
 namespace pod {
 	namespace payloads {
-		struct QueueAnimationPayload {
+		// animation:Set: the animation an instance plays
+		struct UF_API QueueAnimationPayload {
 			bool loop = true;
 			float speed = 1.0f;
 			uf::stl::string name = "";
+			static const uf::property::Table& properties();
 		};
 	}
 }

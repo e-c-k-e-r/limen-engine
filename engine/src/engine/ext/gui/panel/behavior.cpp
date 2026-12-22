@@ -43,16 +43,28 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 	root.layer = metadata.layer;
 	root.modal = metadata.modal;
 	// a definition closes its Gui with this, a window's `close`
-	this->addHook( "gui:Close.%UID%", [&]( ext::json::Value& ){ self.queueDeletion(); } );
-	// a definition's action: a hook name, or { name, payload, delay }, called on this %UID% with the panel's name, the event and its value in an object payload
+	this->addHook( "gui:Close.%UID%", [&](){ self.queueDeletion(); } );
+	// a definition's action: a hook name, or { name, payload, delay }, called on this %UID%; what its hooks take is read from its payload
+	// through their type's table, and the panel's name, the event and its value where the type has them
 	root.hook = [&self]( uf::gui::Panel& panel, const uf::gui::Event& event, const ext::json::Value& spec ) {
 		const bool full = spec.is_object();
 		const auto name = full ? ( spec.contains( "name" ) ? spec["name"].as<uf::stl::string>( "" ) : uf::stl::string() ) : spec.as<uf::stl::string>( "" );
 		if ( name.empty() ) return;
-		ext::json::Value payload = full && spec.contains( "payload" ) ? (ext::json::Value) spec["payload"] : ext::json::Value();
-		if ( payload.is_null() || payload.is_object() ) { payload["panel"] = panel.name; payload["event"] = event.type; if ( !event.value.is_null() ) payload["value"] = event.value; }
-		if ( full && spec.contains( "delay" ) && spec["delay"].is_number() ) self.queueHook( name, payload, spec["delay"].as<float>() );
-		else self.callHook( name, payload );
+		const auto hashed = self.formatHookName( name );
+		pod::Hook::userdata_t payload;
+		if ( const auto* described = uf::hooks.payloadOf( hashed ).described ) {
+			ext::json::Value json = full && spec.contains( "payload" ) ? (ext::json::Value) spec["payload"] : ext::json::Value();
+			const auto& table = *described->properties;
+			if ( json.is_null() || json.is_object() ) {
+				if ( table.find( "panel" ) ) json["panel"] = panel.name;
+				if ( table.find( "event" ) ) json["event"] = event.type;
+				if ( table.find( "value" ) && !event.value.is_null() ) json["value"] = event.value;
+			}
+			const auto why = uf::hooks.fromJson( hashed, json, payload );
+			if ( !why.empty() ) { UF_MSG_ERROR( "{}: {}", name, why ); return; }
+		}
+		if ( full && spec.contains( "delay" ) && spec["delay"].is_number() ) self.queueHook( (size_t) hashed, payload, spec["delay"].as<float>() );
+		else self.callHook( (size_t) hashed, payload );
 	};
 	// shown once its loads, its scripts, are in, so one that starts faded out has done so before its first frame
 	const auto& load = this->getComponent<uf::ObjectBehavior::Metadata>().system.load;

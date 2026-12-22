@@ -34,6 +34,12 @@ namespace uf {
 			bool menu = true; // a menu shows it (declared)
 		};
 
+		// a change told: `settings:<name>` and `settings:Changed`'s payload, the setting by name; what it is now is the setting's (get), or its block's struct's
+		struct UF_API Changed {
+			uf::stl::string name;
+			static const uf::property::Table& properties();
+		};
+
 		// a struct of settings: its table's properties are the settings under its prefix ("engine.scenes.gi": its `static` is engine.scenes.gi.static)
 		struct UF_API Block {
 			uf::stl::string prefix;
@@ -65,8 +71,8 @@ namespace uf {
 		bool UF_API save();
 
 		// a setting of its own (no block has it): a block of one JSON value. One a block has is its property (its description, values and apply are the property's)
-		// `changed` is bound to its hook (`settings:<name>`, payload { name, value, previous }), and let go when it is declared again or undeclared
-		void UF_API declare( const Setting&, const std::function<void(ext::json::Value&)>& changed = {} );
+		// `changed` is bound to its hook (`settings:<name>`, a Changed), and let go when it is declared again or undeclared
+		void UF_API declare( const Setting&, const std::function<void(uf::settings::Changed&)>& changed = {} );
 		void UF_API undeclare( const uf::stl::string& name );
 		// a block's property's (NULL: none has it); the ones a menu shows
 		const Setting* UF_API find( const uf::stl::string& name );
@@ -76,7 +82,7 @@ namespace uf {
 		ext::json::Value UF_API get( const uf::stl::string& name );
 		ext::json::Value UF_API fallback( const uf::stl::string& name );
 		// "" or why not: written into uf::config, kept as the user's (saved) if `keep`, the blocks it is in read again, per their properties' apply (the view rebuilt or the renderer restarted),
-		// what changed told: its block's, its hook (`settings:<name>`, payload { name, value, previous }; then `settings:Changed`)
+		// what changed told: its block's, its hook (`settings:<name>`, a Changed; then `settings:Changed`)
 		uf::stl::string UF_API set( const uf::stl::string& name, const ext::json::Value& value, bool keep = true );
 		void UF_API reset( const uf::stl::string& name );
 		bool UF_API changed( const uf::stl::string& name ); // the user's

@@ -58,6 +58,21 @@ void uf::Object::queueDeletion() {
 	this->mute(); // out of the game: it hears nothing said to everyone while it waits to be freed
 }
 
+size_t uf::Object::addHook( const uf::stl::string& name, const pod::Hook::function_t& function, const pod::Hook::Type& type ) {
+	const uf::Hooks::name_t hashed = this->formatHookName( name );
+	return this->globalHook( name, hashed, this->bindHook( hashed, uf::hooks.addHook( hashed, function, type ) ) );
+}
+size_t uf::Object::bindHook( size_t name, size_t id ) {
+	if ( id ) this->getComponent<uf::ObjectBehavior::Metadata>().hooks.bound[name].emplace_back( id );
+	return id;
+}
+size_t uf::Object::globalHook( const uf::stl::string& name, const uf::Hooks::name_t& hashed, size_t id ) {
+	if ( !id || name.ends_with( "%UID%" ) || name.ends_with( "%P-UID%" ) ) return id;
+	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	hooks.global.insert( hashed );
+	if ( hooks.muted ) uf::hooks.mute( hashed, id, true );
+	return id;
+}
 void uf::Object::unhook() {
 	if ( !this->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
 	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;

@@ -1,4 +1,5 @@
 #include <uf/ext/discord/discord.h>
+#include <uf/engine/property/property.h>
 #if defined(UF_USE_DISCORD)
 #define _CRT_SECURE_NO_WARNINGS
 
@@ -190,28 +191,17 @@ void ext::discord::initialize(){
 
 
 
-	uf::hooks.addHook( "discord:Activity.Update", [&](ext::json::Value& json){
-		static uf::Serializer canonical; if ( ext::json::isNull( canonical["details"] ) ) {
-			canonical["large image"] = "icon";
-			canonical["large text"] = "Playing";
-		}
-
-		{
-			if ( json["details"].is<uf::stl::string>() ) canonical["details"] = json["details"];
-			if ( json["state"].is<uf::stl::string>() ) canonical["state"] = json["state"];
-			if ( json["small image"].is<uf::stl::string>() ) canonical["small image"] = json["small image"];
-			if ( json["small text"].is<uf::stl::string>() ) canonical["small text"] = json["small text"];
-			if ( json["large image"].is<uf::stl::string>() ) canonical["large image"] = json["large image"];
-			if ( json["large text"].is<uf::stl::string>() ) canonical["large text"] = json["large text"];
-		}
+	uf::hooks.addHook( "discord:Activity.Update", [&]( ext::discord::Activity& update ){
+		static ext::discord::Activity shown{ .largeImage = "icon", .largeText = "Playing" };
+		for ( auto [ into, from ] : { std::pair{ &shown.details, &update.details }, { &shown.state, &update.state }, { &shown.smallImage, &update.smallImage }, { &shown.smallText, &update.smallText }, { &shown.largeImage, &update.largeImage }, { &shown.largeText, &update.largeText } } ) if ( !from->empty() ) *into = *from;
 
 		::discord::Activity activity{};
-		if ( canonical["details"].is<uf::stl::string>() ) activity.SetDetails(canonical["details"].asCString());
-		if ( canonical["state"].is<uf::stl::string>() ) activity.SetState(canonical["state"].asCString());
-		if ( canonical["small image"].is<uf::stl::string>() ) activity.GetAssets().SetSmallImage(canonical["small image"].asCString());
-		if ( canonical["small text"].is<uf::stl::string>() ) activity.GetAssets().SetSmallText(canonical["small text"].asCString());
-		if ( canonical["large image"].is<uf::stl::string>() ) activity.GetAssets().SetLargeImage(canonical["large image"].asCString());
-		if ( canonical["large text"].is<uf::stl::string>() ) activity.GetAssets().SetLargeText(canonical["large text"].asCString());
+		if ( !shown.details.empty() ) activity.SetDetails( shown.details.c_str() );
+		if ( !shown.state.empty() ) activity.SetState( shown.state.c_str() );
+		if ( !shown.smallImage.empty() ) activity.GetAssets().SetSmallImage( shown.smallImage.c_str() );
+		if ( !shown.smallText.empty() ) activity.GetAssets().SetSmallText( shown.smallText.c_str() );
+		if ( !shown.largeImage.empty() ) activity.GetAssets().SetLargeImage( shown.largeImage.c_str() );
+		if ( !shown.largeText.empty() ) activity.GetAssets().SetLargeText( shown.largeText.c_str() );
 		activity.SetType(::discord::ActivityType::Playing);
 		state.core->ActivityManager().UpdateActivity(activity, [](::discord::Result result) {
 			std::cout << ((result == ::discord::Result::Ok) ? "Succeeded" : "Failed") << " updating activity!\n";
@@ -440,3 +430,15 @@ void ext::discord::initialize(){
 void ext::discord::tick(){
 }
 #endif
+const uf::property::Table& ext::discord::Activity::properties() {
+	using Self = ext::discord::Activity;
+	static const auto table = uf::property::table<Self>( "activity", {
+		UF_PROPERTY( details, "details", "what the player does" ),
+		UF_PROPERTY( state, "state", "where" ),
+		UF_PROPERTY( smallImage, "small image", "its small image's key" ),
+		UF_PROPERTY( smallText, "small text", "its small image's text" ),
+		UF_PROPERTY( largeImage, "large image", "its large image's key" ),
+		UF_PROPERTY( largeText, "large text", "its large image's text" ),
+	} );
+	return table;
+}

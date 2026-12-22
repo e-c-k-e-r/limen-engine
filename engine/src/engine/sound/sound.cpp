@@ -90,6 +90,15 @@ uf::stl::string uf::sound::surfaceOf( int32_t materialID ) {
 	auto found = surfaces.find( resources.materials.keys[materialID] );
 	return found == surfaces.end() ? uf::stl::string( "default" ) : found->second;
 }
+const uf::property::Table& uf::sound::Wave::properties() {
+	using Self = uf::sound::Wave;
+	static const auto table = uf::property::table<Self>( "wave", {
+		UF_PROPERTY( filename, "filename", "its file; \"\" none" ),
+		UF_PROPERTY( volume, "volume", "how loud" ),
+		UF_PROPERTY( pitch, "pitch", "its pitch" ),
+	} );
+	return table;
+}
 uf::sound::Wave uf::sound::waveOf( int32_t materialID, const uf::stl::string& event ) {
 	auto& sounds = uf::graph::ofCurrentScene<uf::sound::Surfaces>().sounds;
 	// the engine's own surface sounds, for surfaces no graph sets: read once

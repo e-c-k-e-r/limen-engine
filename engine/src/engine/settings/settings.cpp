@@ -102,7 +102,6 @@ namespace {
 	// what a block's properties are now, and what changed of them since
 	struct Change {
 		uf::stl::string name;
-		ext::json::Value value, previous;
 		uint32_t changes = 0;
 		uf::stl::string backend;
 		std::function<void(const uf::property::Property&)> changed;
@@ -135,7 +134,7 @@ namespace {
 			for ( size_t i = 0; i < properties.size(); ++i ) {
 				auto now = uf::property::get( *h.block.table, h.block.object, properties[i].name );
 				if ( now == b.values[i] ) continue;
-				changes.emplace_back( Change{ ::nameOf( h.block, properties[i] ), now, b.values[i], properties[i].changes, h.block.backend, h.block.changed, &properties[i] } );
+				changes.emplace_back( Change{ ::nameOf( h.block, properties[i] ), properties[i].changes, h.block.backend, h.block.changed, &properties[i] } );
 			}
 		}
 		return changes;
@@ -151,11 +150,8 @@ namespace {
 	}
 
 	// its hook, then everyone's (`settings:Changed`: a family of them, input.binds.*)
-	void changed( const uf::stl::string& name, const ext::json::Value& value, const ext::json::Value& previous ) {
-		ext::json::Value payload;
-		payload["name"] = name;
-		payload["value"] = value;
-		payload["previous"] = previous;
+	void changed( const uf::stl::string& name ) {
+		uf::settings::Changed payload{ name };
 		uf::hooks.call( "settings:" + name, payload );
 		uf::hooks.call( "settings:Changed", payload );
 	}
@@ -176,9 +172,9 @@ namespace {
 		for ( const auto& c : changes ) {
 			named = named || c.name == name;
 			if ( c.changed ) c.changed( *c.property );
-			::changed( c.name, c.value, c.previous );
+			::changed( c.name );
 		}
-		if ( !named && previous != value ) ::changed( name, value, previous );
+		if ( !named && previous != value ) ::changed( name );
 	}
 
 	uf::stl::string allowed( const uf::settings::Setting& setting, const ext::json::Value& value ) {
@@ -293,7 +289,14 @@ bool uf::settings::save() {
 	return uf::io::write( uf::settings::user, text.data(), text.size() ) == text.size();
 }
 
-void uf::settings::declare( const Setting& setting, const std::function<void(ext::json::Value&)>& changed ) {
+const uf::property::Table& uf::settings::Changed::properties() {
+	using Self = uf::settings::Changed;
+	static const auto table = uf::property::table<Self>( "changed", {
+		UF_PROPERTY( name, "name", "the setting changed, its path in the settings" ),
+	} );
+	return table;
+}
+void uf::settings::declare( const Setting& setting, const std::function<void(uf::settings::Changed&)>& changed ) {
 	uf::settings::undeclare( setting.name );
 	if ( !::propertyAt( setting.name ).property ) {
 		auto& own = *( ::owns()[setting.name] = std::make_unique<Own>() );

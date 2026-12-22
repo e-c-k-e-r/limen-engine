@@ -33,6 +33,7 @@
 #include <uf/ext/openvr/openvr.h>
 
 #include "../light/behavior.h"
+#include "../audio/emitter/behavior.h"
 #include "../sky/camera.h"
 
 #include <uf/engine/ext.h>
@@ -105,17 +106,11 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 //	auto& assetLoader = this->getComponent<uf::asset>();
 	auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
 
-	this->addHook( "system:Quit.%UID%", [&](ext::json::Value& payload){
+	this->addHook( "system:Quit.%UID%", [&](){
 		uf::renderer::settings::experimental::dedicatedThread = false;
 		uf::ready = false;
 	});
 
-	this->addHook( "menu:Open", [&](ext::json::Value& payload){
-		pod::payloads::menuOpen forward;
-		forward.name = payload["name"];
-		forward.metadata = payload["metadata"];
-		this->callHook("menu:Open", forward);
-	});
 	this->addHook( "menu:Open", [&](pod::payloads::menuOpen& payload){
 		// once per two seconds per menu, so a held key does not reopen it
 		static uf::stl::unordered_map<uf::stl::string, double> opened;
@@ -126,9 +121,11 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 			uf::stl::string key = payload.name;
 			const auto file = metadata.menus.find( key );
 			uf::Object& gui = this->loadChild( file != metadata.menus.end() ? file->second : "/gui/" + key + "/main.json", false );
-			// payload metadata layered over its file, e.g. a dialogue's line
-			if ( ext::json::isObject( payload.metadata ) ) if ( auto* origin = uf::description::originOf( gui ) ) {
-				auto layer = uf::description::fromKeys( payload.metadata, true );
+			// what the payload gives the menu, layered over its file as its keys: a dialogue's line
+			ext::json::Value keys;
+			uf::property::save( uf::property::under( pod::payloads::menuOpen::properties(), "metadata", "menu" ), &payload, keys );
+			if ( ext::json::isObject( keys ) && !keys.empty() ) if ( auto* origin = uf::description::originOf( gui ) ) {
+				auto layer = uf::description::fromKeys( keys, true );
 				origin->over.emplace_back( layer.get() );
 				origin->own.emplace_back( std::move( layer ) );
 			}
@@ -136,10 +133,9 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 
 			// an example to synthesize and playback speech
 		/*
-			ext::json::Value payload;
-			payload["text"] = "Opening menu.";
-			payload["prom"] = "./data/tmp/prom.wav";
-			payload["callback"] = this->formatHookName("sound:Emit.%UID%");
+			pod::payloads::speech payload;
+			payload.text = "Opening menu.";
+			payload.callback = FMT_FORMAT( "sound:Emit.{}", this->getUid() );
 			uf::hooks.call("llm:VALL-E.synthesize", payload);
 		*/
 		};
@@ -228,10 +224,10 @@ namespace {
 			auto& controller = this->getController().as<uf::Object>();
 			if ( controller.getUid() != this->getUid() ) {
 				lagged = false;
-				ext::json::Value payload;
-				payload["filename"] = "/ui/pl_drown1.ogg";
-				payload["volume"] = "sfx";
-				payload["spatial"] = true;
+				ext::AudioEmitterBehavior::Emit payload;
+				payload.filename = "/ui/pl_drown1.ogg";
+				payload.volume.mix = "sfx";
+				payload.spatial = 1;
 				controller.queueHook("sound:Emit.%UID%", payload);
 			}
 		}

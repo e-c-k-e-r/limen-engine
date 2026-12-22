@@ -9,6 +9,12 @@
 
 namespace ext {
 	namespace PlayerInteractionBehavior {
+		// entity:Use.%UID%, to what is used and to its user: who uses it, what (by uid, 0 none) and how far into it the use reached (-1 nothing)
+		struct Use {
+			size_t user = 0, uid = 0;
+			float depth = -1;
+			static const uf::property::Table& properties();
+		};
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();

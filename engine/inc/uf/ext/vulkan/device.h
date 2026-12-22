@@ -11,6 +11,11 @@
 
 namespace ext {
 	namespace vulkan {
+		// vulkan:Instance.ExtensionsEnabled, vulkan:Device.ExtensionsEnabled, vulkan:Device.FeaturesEnabled: what was enabled, by name
+		struct UF_API Enabled {
+			uf::stl::vector<uf::stl::string> names;
+			static const uf::property::Table& properties();
+		};
 		enum QueueEnum {
 			GRAPHICS,
 			PRESENT,

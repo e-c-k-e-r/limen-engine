@@ -119,7 +119,7 @@ void ext::RegionBehavior::initialize( uf::Object& self ) {
 		::update( self );
 	});
 
-	this->addHook( "controller:Ready", [&](ext::json::Value& payload){
+	this->addHook( "controller:Ready", [&](pod::payloads::Entity&){
 		metadata.ready = true;
 		UF_MSG_DEBUG_IN(Scene, "READY");
 		this->queueHook( "region:GenerateChunks.%UID%" );

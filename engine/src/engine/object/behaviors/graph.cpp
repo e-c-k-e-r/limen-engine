@@ -18,6 +18,16 @@
 #include <mutex>
 
 
+const uf::property::Table& pod::payloads::QueueAnimationPayload::properties() {
+	using Self = pod::payloads::QueueAnimationPayload;
+	static const auto table = uf::property::table<Self>( "animation", {
+		UF_PROPERTY( name, "name", "the animation" ),
+		UF_PROPERTY( loop, "loop", "played again as it ends" ),
+		UF_PROPERTY( speed, "speed", "how fast, 1 as made" ),
+	} );
+	return table;
+}
+
 UF_BEHAVIOR_REGISTER_CPP(uf::GraphBehavior)
 UF_BEHAVIOR_TRAITS_CPP(uf::GraphBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)

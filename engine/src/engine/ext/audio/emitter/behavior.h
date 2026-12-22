@@ -5,6 +5,7 @@
 #include <uf/engine/entity/entity.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/property/property.h>
+#include <uf/utils/audio/audio.h>
 #include <uf/utils/memory/map.h>
 
 #include <cmath>
@@ -13,17 +14,28 @@ namespace ext {
 	namespace AudioEmitterBehavior {
 		// how loud: a number, or a mix's name (sfx, bgm, voice); neither: unset
 		struct Volume { float value = NAN; uf::stl::string mix; };
-		// a sound:Emit payload, a script table or JSON: a file and how it plays; unset fields fall back to the emitter's `audio`
+		// a sound:Emit payload: a file and how it plays, unset fields falling back to the emitter's `audio`; or a waveform from memory
+		// (speech: one at a time, a new one cuts the last), no property of its table: a script gives none
 		struct Emit {
 			uf::stl::string filename;
 			Volume volume;
 			float pitch = NAN, gain = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN; // NaN: unset
 			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // -1: unset; wantsLoop: loop if the file does
+			pod::PCM waveform;
 			static const uf::property::Table& properties();
 		};
 		// a sound:Stop payload: the file whose playback stops
 		struct Stop {
 			uf::stl::string filename;
+			static const uf::property::Table& properties();
+		};
+		// a sound:PlayTrack or sound:QueueTrack payload, a music track: its file (none: one of its tracks), its channel, read streamed, looped
+		// (-1: unless it is an intro); and sound:TrackEnded's, the track that ended
+		struct Track {
+			uf::stl::string filename;
+			int32_t layer = 1;
+			bool streamed = true;
+			int8_t loop = -1;
 			static const uf::property::Table& properties();
 		};
 		// property change flags

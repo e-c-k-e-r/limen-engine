@@ -237,33 +237,14 @@ namespace {
 		return p == pattern.size();
 	}
 
+	// a described payload's properties as "payload", through its table; another, none
 	uf::stl::string buildEventPush( const uf::stl::string& name, const pod::Hook::userdata_t& payload ) {
-		auto typed = [ & ]( auto* tag ) -> bool {
-			using T = std::remove_pointer_t< decltype(tag) >;
-			return payload.type() == UF_USERDATA_CTTI( T ) && payload.size() == sizeof( T );
-		};
 		ext::json::Value event;
 		event["event"] = name;
 		event["frame"] = (uint64_t)uf::time::frame;
 		event["time"] = (double)uf::time::current;
-		if ( payload.size() > 0 ) {
-			if ( typed( (pod::payloads::windowResized*)nullptr ) ) {
-				const auto& data = payload.get<pod::payloads::windowResized>( false );
-				event["width"] = (uint64_t)data.window.size.x;
-				event["height"] = (uint64_t)data.window.size.y;
-			}
-			else if ( typed( (pod::payloads::windowFocusedChanged*)nullptr ) ) {
-				const auto& data = payload.get<pod::payloads::windowFocusedChanged>( false );
-				event["state"] = (int64_t)data.window.state;
-			}
-			else if ( typed( (pod::payloads::windowMouseCursorVisibility*)nullptr ) ) {
-				const auto& data = payload.get<pod::payloads::windowMouseCursorVisibility>( false );
-				event["visible"] = data.mouse.visible;
-			}
-			else if ( typed( (ext::json::Value*)nullptr ) ) {
-				event["payload"] = payload.get<ext::json::Value>( false );
-			}
-		}
+		ext::json::Value fields;
+		if ( uf::Hooks::toJson( payload, fields ) ) event["payload"] = fields;
 		return ext::json::encode( event );
 	}
 
@@ -631,7 +612,7 @@ namespace {
 		});
 	#endif
 
-		uf::console::registerCommand( "event", "Fires a hook (event <hookName> [json]); well-known window:* hooks get typed payloads, everything else receives the JSON object", [&]( const uf::stl::string& arguments ) -> uf::stl::string {
+		uf::console::registerCommand( "event", "Fires a hook (event <hookName> [json]): the JSON made into what its hooks take through its property table; none for a hook that takes nothing, or that no hook says what it takes of", [&]( const uf::stl::string& arguments ) -> uf::stl::string {
 			uf::stl::string arg = trimmed( arguments );
 			size_t space = arg.find( ' ' );
 			uf::stl::string name = space == uf::stl::string::npos ? arg : trimmed( arg.substr( 0, space ) );
@@ -646,32 +627,10 @@ namespace {
 				ext::json::decode( payloadJson, jsonArg );
 			}
 			bool listeners = uf::hooks.exists( name );
-
-			auto integer = []( const ext::json::Value& json, const char* key )->long long {
-				return json.isObject() && json.contains( key ) ? json[key].as<int64_t>() : 0;
-			};
-			if ( name == "window:Resized" ) {
-				pod::payloads::windowResized event;
-				event.type = name;
-				event.invoker = payloadJson.isObject() && payloadJson.contains( "invoker" ) ? payloadJson["invoker"].as<uf::stl::string>() : "agent";
-				event.window.size.x = (decltype(event.window.size.x))integer( payloadJson, "width" );
-				event.window.size.y = (decltype(event.window.size.y))integer( payloadJson, "height" );
-				uf::hooks.call( name, event );
-			} else if ( name == "window:Focus.Changed" ) {
-				pod::payloads::windowFocusedChanged event;
-				event.type = name;
-				event.invoker = payloadJson.isObject() && payloadJson.contains( "invoker" ) ? payloadJson["invoker"].as<uf::stl::string>() : "agent";
-				event.window.state = (int_fast8_t)integer( payloadJson, "state" );
-				uf::hooks.call( name, event );
-			} else if ( name == "window:Mouse.CursorVisibility" ) {
-				pod::payloads::windowMouseCursorVisibility event;
-				event.type = name;
-				event.invoker = payloadJson.isObject() && payloadJson.contains( "invoker" ) ? payloadJson["invoker"].as<uf::stl::string>() : "agent";
-				event.mouse.visible = payloadJson.isObject() && payloadJson.contains( "visible" ) ? payloadJson["visible"].as<bool>() : true;
-				uf::hooks.call( name, event );
-			} else {
-				uf::hooks.call( name, payloadJson );
-			}
+			pod::Hook::userdata_t payload;
+			const auto why = uf::hooks.fromJson( name, payloadJson, payload );
+			if ( !why.empty() ) return "error: " + name + ": " + why;
+			uf::hooks.call( name, payload );
 			return listeners ? "ok" : "ok (no listeners)";
 		});
 
@@ -815,9 +774,7 @@ void uf::console::initialize() {
 		return "";
 	});
 	uf::console::registerCommand("quit", "Quits the game", [&]()->uf::stl::string{
-		// to-do: allow for empty arg'd call dispatches to also dispatch an empty JSON payload
-		ext::json::Value payload;
-		uf::hooks.call("system:Quit", payload);
+		uf::hooks.call("system:Quit");
 		return "";
 	});
 	
@@ -837,7 +794,7 @@ void uf::console::initialize() {
 		return name + ": " + uf::console::commands[name].description;
 	});
 
-	uf::console::registerCommand("callHook", "Calls a hook, passing the arguments as a JSON object", [&]( const uf::stl::string& arguments )->uf::stl::string{
+	uf::console::registerCommand("callHook", "Calls a hook, the JSON object made into what its hooks take through its property table; its results' properties", [&]( const uf::stl::string& arguments )->uf::stl::string{
 		if ( arguments.empty() ) return "invalid invocation";
 
 		uf::stl::string hookName;
@@ -864,21 +821,19 @@ void uf::console::initialize() {
 			}
 		}
 
-		uf::stl::vector<pod::Hook::userdata_t> results;
-		if ( !jsonArgs.empty() ) {
-			ext::json::Value json;
-			ext::json::decode( json, jsonArgs );
-			results = uf::hooks.call( hookName, json );
-		} else {
-			results = uf::hooks.call( hookName );
-		}
+		ext::json::Value json;
+		if ( !jsonArgs.empty() && !ext::json::Value::accept( jsonArgs ) ) return "error: invalid json payload";
+		if ( !jsonArgs.empty() ) ext::json::decode( json, jsonArgs );
+		pod::Hook::userdata_t payload;
+		const auto why = uf::hooks.fromJson( hookName, json, payload );
+		if ( !why.empty() ) return "error: " + hookName + ": " + why;
+		const auto results = uf::hooks.call( hookName, payload );
 
 		uf::stl::string s_result = "";
 		for ( auto i = 0; i < results.size(); ++i ) {
-			auto& res = results[i];
-			if ( res.is<uf::stl::string>() ) s_result += FMT_FORMAT("\n[{}] => {}", i, res.as<uf::stl::string>());
-			else if ( res.is<ext::json::Value>() ) s_result += FMT_FORMAT("\n[{}] => {}", i, ext::json::encode( res.as<ext::json::Value>() ));
-			else s_result += FMT_FORMAT("\n[{}] => Userdata: {}", i, (void*) res);
+			ext::json::Value result;
+			if ( uf::Hooks::toJson( results[i], result ) ) s_result += FMT_FORMAT("\n[{}] => {}", i, ext::json::encode( result ));
+			else if ( results[i].size() > 0 ) s_result += FMT_FORMAT("\n[{}] => {}", i, uf::Hooks::nameOf( pod::Hook::Type{ results[i].type(), results[i].size() } ));
 		}
 
 		return "Hook executed: " + hookName + s_result;

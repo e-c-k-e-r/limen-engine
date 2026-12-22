@@ -10,6 +10,7 @@
 #include <uf/utils/math/hash.h>
 #include <uf/utils/memory/reader.h>
 #include <uf/utils/memory/writer.h>
+#include <uf/utils/resolvable/resolvable.h>
 
 #include <algorithm>
 #include <cstring>
@@ -43,7 +44,7 @@ namespace uf { class Entity; }
 
 namespace uf {
 	namespace property {
-		enum class Kind : uint8_t { BOOL, INT, UINT, FLOAT, STRING, VECTOR, LIST, OTHER };
+		enum class Kind : uint8_t { BOOL, INT, UINT, FLOAT, STRING, VECTOR, LIST, OTHER, ENTITY };
 		// is given each file a value names, as written
 		using Found = std::function<void( const uf::stl::string& )>;
 
@@ -66,6 +67,10 @@ namespace uf {
 			size_t (*shape)( const void* field ) = nullptr;
 			// each file it names: its strings, and a map's keys, as `files` (Property::Files) says; a struct's own file properties; none: names none
 			void (*files)( const void* field, uint8_t files, const Found& ) = nullptr;
+			// what its numbers are in memory, for a typed access with no JSON (a script's table): a number's (BOOL, INT, UINT, FLOAT) or a
+			// vector's components' kind, `width` bytes each; none: OTHER
+			Kind scalar = Kind::OTHER;
+			uint8_t width = 0;
 		};
 		template<typename T, typename = void> struct CodecOf; // specialized below for what can be a property
 		template<typename T> const Codec& codecOf() { static const Codec codec = CodecOf<T>::make(); return codec; }
@@ -284,6 +289,8 @@ namespace uf {
 				[]( const void* f, ext::json::Value& j ) { j = *(const bool*) f; },
 				[]( const void* a, const void* b ) { return *(const bool*) a == *(const bool*) b; }, &assignWhole<bool>, &packed<bool>, &unpacked<bool> };
 				c.shape = []( const void* ) -> size_t { return shape::BOOL; };
+				c.scalar = Kind::BOOL;
+				c.width = sizeof( bool );
 				return c; }
 		};
 		template<typename T> struct CodecOf<T, std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, bool>>> {
@@ -294,6 +301,8 @@ namespace uf {
 					[]( const void* f, ext::json::Value& j ) { if ( isUnset( *(const T*) f ) ) j = ext::json::Value(); else j = *(const T*) f; }, // unset: null
 					[]( const void* a, const void* b ) { return *(const T*) a == *(const T*) b || ( isUnset( *(const T*) a ) && isUnset( *(const T*) b ) ); }, &assignWhole<T>, &packed<T>, &unpacked<T> }; // NaNs compared by bits
 				c.shape = []( const void* f ) { return shape::number( *(const T*) f ); };
+				c.scalar = kind;
+				c.width = sizeof( T );
 				return c;
 			}
 		};
@@ -337,6 +346,10 @@ namespace uf {
 				codec.components = (uint8_t) std::min<size_t>( N, 8 );
 				codec.merge = []( void* f, const void* from, uint8_t mask ) { auto& v = *(pod::Vector<T,N>*) f; const auto& o = *(const pod::Vector<T,N>*) from; for ( size_t i = 0; i < N && i < 8; ++i ) if ( mask & ( 1u << i ) ) v[i] = o[i]; };
 				codec.shape = []( const void* f ) { const auto& v = *(const pod::Vector<T,N>*) f; return shape::list( N, [&]( size_t i ) { return shape::number( v[i] ); } ); };
+				if constexpr ( std::is_arithmetic_v<T> ) {
+					codec.scalar = codecOf<T>().scalar;
+					codec.width = sizeof( T );
+				}
 				return codec;
 			}
 		};
@@ -353,6 +366,22 @@ namespace uf {
 				[]( const void* f, ext::json::Value& j ) { const Toggle v = *(const Toggle*) f; if ( v == Toggle::AUTO ) j = "auto"; else j = v == Toggle::ON; },
 				[]( const void* a, const void* b ) { return *(const Toggle*) a == *(const Toggle*) b; }, &assignWhole<Toggle>, &packed<Toggle>, &unpacked<Toggle> };
 				c.shape = []( const void* f ) -> size_t { return *(const Toggle*) f == Toggle::AUTO ? shape::STRING : shape::BOOL; };
+				return c; }
+		};
+		// an entity by its uid (the authority; the pointer a cache that dangles once nothing has it): the uid as JSON, null none; a script's its Object
+		template<> struct CodecOf<pod::Resolvable<uf::Entity>> {
+			using Entity = pod::Resolvable<uf::Entity>;
+			static Codec make() { Codec c = { Kind::ENTITY, "entity",
+				[]( void* f, const ext::json::Value& j ) {
+					if ( !j.is_null() && !j.is_number() ) return false;
+					*(Entity*) f = Entity{ j.is_null() ? 0 : j.is_number_float() ? (size_t) j.get<double>() : (size_t) j.get<uint64_t>(), nullptr };
+					return true;
+				},
+				[]( const void* f, ext::json::Value& j ) { const size_t uid = ( (const Entity*) f )->uid; if ( uid ) j = (uint64_t) uid; else j = ext::json::Value(); },
+				[]( const void* a, const void* b ) { return ( (const Entity*) a )->uid == ( (const Entity*) b )->uid; }, &assignWhole<Entity>,
+				[]( const void* f, uf::stl::writer& w ) { w.varint( ( (const Entity*) f )->uid ); },
+				[]( void* f, uf::stl::reader& r ) { *(Entity*) f = Entity{ (size_t) r.varint(), nullptr }; return r.ok(); } };
+				c.shape = []( const void* f ) -> size_t { return ( (const Entity*) f )->uid ? shape::INTEGER : shape::NONE; };
 				return c; }
 		};
 		// raw json for what is a description rather than a value, like a post stack: stored verbatim

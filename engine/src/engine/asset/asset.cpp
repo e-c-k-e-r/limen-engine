@@ -13,6 +13,7 @@
 #include <uf/utils/string/io.h>
 #include <uf/utils/string/hash.h>
 #include <uf/utils/thread/thread.h>
+#include <uf/engine/property/property.h>
 #include <uf/ext/lua/lua.h>
 #include <uf/ext/zlib/zlib.h>
 #include <uf/ext/texconv/texconv.h>
@@ -365,7 +366,7 @@ static uf::StaticInitialization assetCoreLoaders( []{
 	uf::asset::registerLoader<pod::AudioClip>( uf::asset::Type::AUDIO, { "ogg", "wav", "adp" }, []( pod::AudioClip& asset, uf::asset::Payload& payload ) {
 		const uf::stl::string& filename = payload.filename;
 		[[maybe_unused]] const uf::stl::string extension = uf::string::lowercase( uf::io::extension( filename, -1 ) );
-		asset.streamed = payload.metadata["streamed"].as<bool>( asset.streamed );
+		if ( payload.audio.streamed >= 0 ) asset.streamed = payload.audio.streamed > 0;
 		uf::audio::load(asset, filename);
 		::convertAudio( filename );
 		return true;
@@ -460,6 +461,18 @@ uf::asset::Payload uf::asset::resolveToPayload( const uf::stl::string& _uri, con
 	if ( const auto* loader = uf::asset::loaderOf( uri ) ) payload.type = loader->type;
 
 	return payload;
+}
+
+const uf::property::Table& uf::asset::Payload::properties() {
+	using Self = uf::asset::Payload;
+	static const auto table = uf::property::table<Self>( "asset", {
+		UF_PROPERTY( type, "type", "what it is read as" ).named( { { "unknown", UNKNOWN }, { "image", IMAGE }, { "audio", AUDIO }, { "lua", LUA }, { "json", JSON }, { "graph", GRAPH } } ),
+		UF_PROPERTY( filename, "filename", "the file read" ),
+		UF_PROPERTY( uri, "uri", "the name it was asked by" ),
+		UF_PROPERTY( mime, "mime", "its mime type" ),
+		UF_PROPERTY( object, "object", "the entity it is for" ),
+	} );
+	return table;
 }
 
 bool uf::asset::isExpected( const uf::asset::Payload& payload, uf::asset::Type expected ) {

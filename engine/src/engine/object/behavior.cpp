@@ -50,10 +50,10 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 		}
 	}
 
-	this->addHook( "object:TransformReferenceController.%UID%", [&](ext::json::Value& json){
+	this->addHook( "object:TransformReferenceController.%UID%", [&](pod::payloads::transformReference& reference){
 		auto& transform = this->getComponent<pod::Transform<>>();
 		auto& controller = scene.getPlayer();
-		if ( json["target"].as<uf::stl::string>() == "camera" ) {
+		if ( reference.target == "camera" ) {
 			auto& camera = controller.getComponent<uf::Camera>();
 			transform.reference = &camera.getTransform();
 		} else {
@@ -322,21 +322,10 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 			else unprocessed.emplace_back(q);
 		}
 		size_t queuedBefore = queue.size(); // callbacks run below and queueHook appends to this same vector
+		// a hook queued by its hashed name or its own; with no payload, a notification
 		for ( auto& q : executeQueue ) {
-			if ( q.hash ) {
-				// a hook queued by its hashed name, this was behind a misspelled macro so the "unimplemented" branch was the one compiled
-				if ( q.type == 1 ) {
-					this->callHook( q.hash, static_cast<const pod::Hook::userdata_t&>(q.userdata) );
-				}
-				else if ( q.type == -1 ) this->callHook( q.hash, static_cast<const ext::json::Value&>(q.json) );
-				else this->callHook( q.hash );
-			} else {
-				if ( q.type == 1 ) {
-					this->callHook( q.name, static_cast<const pod::Hook::userdata_t&>(q.userdata) );
-				}
-				else if ( q.type == -1 ) this->callHook( q.name, static_cast<const ext::json::Value&>(q.json) );
-				else this->callHook( q.name );
-			}
+			if ( q.hash ) this->callHook( q.hash, static_cast<const pod::Hook::userdata_t&>(q.userdata) );
+			else this->callHook( q.name, static_cast<const pod::Hook::userdata_t&>(q.userdata) );
 		}
 		for ( size_t i = MIN(queuedBefore, queue.size()); i < queue.size(); ++i ) unprocessed.emplace_back( std::move(queue[i]) ); // the move below would drop them, and a queued output is a lost button press
 		queue = std::move(unprocessed);
@@ -480,5 +469,19 @@ namespace {
 	static uf::StaticInitialization objectProperties( []{ uf::property::bind<uf::ObjectBehavior::Metadata>( ::changed, ::upgrade ); } );
 }
 UF_BEHAVIOR_ENTITY_CPP_END(Object)
+const uf::property::Table& pod::payloads::Entity::properties() {
+	using Self = pod::payloads::Entity;
+	static const auto table = uf::property::table<Self>( "entity", {
+		UF_PROPERTY( entity, "entity", "the entity" ),
+	} );
+	return table;
+}
+const uf::property::Table& pod::payloads::transformReference::properties() {
+	using Self = pod::payloads::transformReference;
+	static const auto table = uf::property::table<Self>( "reference", {
+		UF_PROPERTY( target, "target", "what it follows: camera, the player's camera, else the player" ),
+	} );
+	return table;
+}
 // the scene skips this tick while it sleeps, uf::scene::registerSleeper
 static uf::StaticInitialization ObjectBehaviorSleeper( []{ uf::scene::registerSleeper( &uf::ObjectBehavior::tick, uf::scene::SLEEP_OBJECT ); } );

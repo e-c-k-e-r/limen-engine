@@ -19,20 +19,12 @@ T uf::Object::loadChild( const uf::stl::string& filename, bool initialize ) {
 
 template<typename T>
 size_t uf::Object::addHook( const size_t& name, T callback ) {
-	size_t id = uf::hooks.addHook( name, callback );
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
-	metadata.hooks.bound[name].emplace_back(id);
-	return id;
+	return this->bindHook( name, uf::hooks.addHook( name, callback ) );
 }
 template<typename T>
 size_t uf::Object::addHook( const uf::stl::string& name, T callback ) {
 	const uf::Hooks::name_t hashed = this->formatHookName( name );
-	const size_t id = this->addHook( (size_t) hashed, callback );
-	if ( name.ends_with( "%UID%" ) || name.ends_with( "%P-UID%" ) ) return id;
-	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
-	hooks.global.insert( hashed );
-	if ( hooks.muted ) uf::hooks.mute( hashed, id, true );
-	return id;
+	return this->globalHook( name, hashed, this->addHook( (size_t) hashed, callback ) );
 }
 
 template<typename K> inline void uf::Object::queueHook( const K& name, float d ) {
@@ -60,11 +52,6 @@ void uf::Object::queueHook( const K& name, const V& p, float d ) {
 	} else {
 		queue.name = name;
 	}
-	if constexpr ( std::is_same_v<std::decay_t<V>, ext::json::Value> ) {
-		queue.type = -1;
-		queue.json = p;
-	} else {
-		queue.type = 1;
-		queue.userdata.create<V>(p);
-	}
+	if constexpr ( std::is_same_v<std::decay_t<V>, pod::Hook::userdata_t> ) queue.userdata.copy( p ); // made already (a script's, a description's)
+	else queue.userdata = uf::Hooks::payload( p );
 }

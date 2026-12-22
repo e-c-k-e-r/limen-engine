@@ -2,7 +2,7 @@
 #include <uf/ext/lua/component.h>
 #include <uf/ext/lua/properties.h>
 #include <uf/ext/lua/io.h>
-#include <uf/ext/lua/payload.h>
+#include <uf/ext/lua/hook.h>
 #if UF_USE_LUA
 #include <uf/utils/math/transform.h>
 #include <uf/engine/object/behaviors/lua.h>
@@ -131,44 +131,19 @@ namespace binds {
 		return table;
 	}
 	uf::Object* getParent( uf::Object& self ) { return self.hasParent() ? &self.getParent().as<uf::Object>() : NULL; } // nil at the root
+	// hooks of any payload: what the name's hooks take made from a table, see ext/lua/hook.h
 	void addHook( uf::Object& self, const uf::stl::string& name, LUA_FUN fun ) {
-		self.addHook( name, [fun](ext::json::Value& json){
-			// cringe
-			if ( ext::json::isNull( json ) ) {
-				auto result = fun();
-			#if UF_LUA_PCALLS
-				if ( !result.valid() ) {
-					sol::error err = result;
-					UF_MSG_ERROR("{}", err.what());
-					return;
-				}
-			#endif
-				return;
-			}
-
-			auto decoded = ext::lua::decode( json );
-			if ( !decoded ) return;
-			sol::table table = decoded.value();
-			auto result = fun( table );
-		#if UF_LUA_PCALLS
-			if ( !result.valid() ) {
-				sol::error err = result;
-				UF_MSG_ERROR("{}", err.what());
-				return;
-			}
-		#endif
-		});
+		self.addHook( name, ext::lua::handler( fun ), pod::Hook::Type{ .any = true } );
 	}
-	// a hook with a struct payload gets the struct, see ext/lua/payload.h
-	void callHook( uf::Object& self, const uf::stl::string& name, sol::table table = ext::lua::createTable() ) {
-		if ( const auto* typed = ext::lua::payloadOf( name ) ) { typed->call( self, name, table ); return; }
-		ext::json::Value payload = ext::lua::toSerializer(table);
-		self.callHook( name, payload );
+	void callHook( uf::Object& self, const uf::stl::string& name, sol::object table ) {
+		const auto hashed = self.formatHookName( name );
+		pod::Hook::userdata_t payload;
+		if ( ext::lua::payload( hashed, table, payload ) ) self.callHook( (size_t) hashed, payload );
 	}
-	void lazyCallHook( uf::Object& self, const uf::stl::string& name, sol::table table = ext::lua::createTable() ) {
-		if ( const auto* typed = ext::lua::payloadOf( name ) ) { if ( uf::Object::deferLazyCalls ) typed->queue( self, name, table, 0.0f ); else typed->call( self, name, table ); return; }
-		ext::json::Value payload = ext::lua::toSerializer(table);
-		self.lazyCallHook( name, payload );
+	void lazyCallHook( uf::Object& self, const uf::stl::string& name, sol::object table ) {
+		const auto hashed = self.formatHookName( name );
+		pod::Hook::userdata_t payload;
+		if ( ext::lua::payload( hashed, table, payload ) ) self.lazyCallHook( (size_t) hashed, payload );
 	}
 	// hides or shows its graph node's draws, uf::graph::setHidden; false: not a graph node, or no instance yet
 	bool setHidden( uf::Object& self, bool hidden ) {
@@ -178,10 +153,10 @@ namespace binds {
 		uf::graph::setHidden( *root, *node, hidden );
 		return true;
 	}
-	void queueHook( uf::Object& self, const uf::stl::string& name, sol::table table, sol::optional<float> delay ) {
-		if ( const auto* typed = ext::lua::payloadOf( name ) ) { typed->queue( self, name, table, delay.value_or( 0.0f ) ); return; }
-		ext::json::Value payload = ext::lua::toSerializer(table);
-		self.queueHook( name, payload, delay.value_or(0.0f) );
+	void queueHook( uf::Object& self, const uf::stl::string& name, sol::object table, sol::optional<float> delay ) {
+		const auto hashed = self.formatHookName( name );
+		pod::Hook::userdata_t payload;
+		if ( ext::lua::payload( hashed, table, payload ) ) self.queueHook( (size_t) hashed, payload, delay.value_or( 0.0f ) );
 	}
 	uf::stl::string toString( uf::Object& self ) {
 		return uf::string::toString( self );

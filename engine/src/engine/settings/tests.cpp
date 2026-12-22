@@ -71,18 +71,19 @@ TEST(Settings_ASetIsKeptAndHookedAndAResetTakesItOut, {
 	uf::settings::user = "user://tmp/settings_test.cfg";
 
 	ext::json::Value heard;
-	size_t hook = uf::hooks.addHook( "settings:" + name, [&]( ext::json::Value& payload ){ heard = payload; } );
+	uf::stl::string told;
+	size_t hook = uf::hooks.addHook( "settings:" + name, [&]( uf::settings::Changed& changed ){ told = changed.name; heard = uf::settings::get( changed.name ); } );
 	EXPECT_EQ( uf::settings::set( name, ::json( 3 ) ), uf::stl::string( "" ) );
 	EXPECT_EQ( uf::settings::get( name ).as<int>(), 3 );
 	EXPECT_TRUE( ext::json::isNull( uf::settings::fallback( name ) ) );
 	EXPECT_TRUE( uf::settings::changed( name ) );
-	EXPECT_EQ( heard["value"].as<int>(), 3 ); EXPECT_TRUE( ext::json::isNull( heard["previous"] ) );
+	EXPECT_EQ( told, name ); EXPECT_EQ( heard.as<int>(), 3 ); // (its hook hears it once it is the setting's)
 	uf::stl::string saved; uf::io::readAsString( saved, uf::settings::user );
 	EXPECT_TRUE( saved.find( name + " 3\n" ) != uf::stl::string::npos );
 
 	// not kept: in uf::config only
 	EXPECT_EQ( uf::settings::set( name, ::json( 4 ), false ), uf::stl::string( "" ) );
-	EXPECT_EQ( uf::settings::get( name ).as<int>(), 4 ); EXPECT_EQ( heard["previous"].as<int>(), 3 );
+	EXPECT_EQ( uf::settings::get( name ).as<int>(), 4 ); EXPECT_EQ( heard.as<int>(), 4 );
 
 	uf::settings::reset( name );
 	EXPECT_TRUE( ext::json::isNull( uf::settings::get( name ) ) );
@@ -116,8 +117,8 @@ TEST(Settings_ADeclaredSettingTakesWhatItMayBe, {
 	// what it is bound to is called once a change, and let go when it is declared again or undeclared
 	int calls = 0;
 	ext::json::Value modes; ext::json::decode( modes, uf::stl::string( "[\"windowed\",\"fullscreen\"]" ) );
-	uf::settings::declare( { name, "a test's", uf::settings::Apply::LIVE, modes }, [&]( ext::json::Value& ){ calls += 100; } );
-	uf::settings::declare( { name, "a test's", uf::settings::Apply::LIVE, modes }, [&]( ext::json::Value& json ){ ++calls; EXPECT_EQ( json["value"].as<uf::stl::string>(), uf::stl::string( "fullscreen" ) ); } );
+	uf::settings::declare( { name, "a test's", uf::settings::Apply::LIVE, modes }, [&]( uf::settings::Changed& ){ calls += 100; } );
+	uf::settings::declare( { name, "a test's", uf::settings::Apply::LIVE, modes }, [&]( uf::settings::Changed& changed ){ ++calls; EXPECT_EQ( uf::settings::get( changed.name ).as<uf::stl::string>(), uf::stl::string( "fullscreen" ) ); } );
 	EXPECT_FALSE( uf::settings::set( name, ::json( "sideways" ) ).empty() );
 	EXPECT_EQ( uf::settings::set( name, ::json( "fullscreen" ) ), uf::stl::string( "" ) );
 	EXPECT_EQ( calls, 1 );
@@ -135,7 +136,7 @@ TEST(Settings_EveryChangeIsToldUnderChanged, {
 	const auto user = uf::settings::user;
 	uf::settings::user = "";
 	uf::stl::vector<uf::stl::string> heard;
-	size_t hook = uf::hooks.addHook( "settings:Changed", [&]( ext::json::Value& payload ){ heard.emplace_back( payload["name"].as<uf::stl::string>( "" ) + "=" + ext::json::encode( payload["value"] ) ); } );
+	size_t hook = uf::hooks.addHook( "settings:Changed", [&]( uf::settings::Changed& changed ){ heard.emplace_back( changed.name + "=" + ext::json::encode( uf::settings::get( changed.name ) ) ); } );
 	uf::settings::set( "tests.settings.family.a", ::json( 1 ) );
 	uf::settings::set( "tests.settings.family.a", ::json( 1 ) ); // (the same: nothing)
 	uf::settings::reset( "tests.settings.family.a" );
@@ -232,8 +233,8 @@ TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	uf::stl::vector<uf::stl::string> told;
 	uf::settings::add( { "tests.block", &Block::properties(), &block, "", [&]( const uf::property::Property& p ){ told.emplace_back( p.name ); } } );
 	uf::settings::add( { "tests.elsewhere", &Block::properties(), &elsewhere, "no such backend", {} } );
-	ext::json::Value heard;
-	size_t hook = uf::hooks.addHook( "settings:tests.block.apply.view", [&]( ext::json::Value& payload ){ heard = payload; } );
+	float heard = -1.0f;
+	size_t hook = uf::hooks.addHook( "settings:tests.block.apply.view", [&]( uf::settings::Changed& ){ heard = block.view; } ); // the struct is the truth
 	uf::stl::string name;
 	uf::renderer::restartAsked( name ); // (none asked before)
 
@@ -243,7 +244,7 @@ TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	EXPECT_TRUE( uf::renderer::states::resized );
 	EXPECT_FALSE( uf::renderer::restartAsked( name ) );
 	EXPECT_EQ( (int) told.size(), 1 ); if ( !told.empty() ) EXPECT_EQ( told[0], uf::stl::string( "apply.view" ) );
-	EXPECT_FLOAT_EQ( heard["value"].as<float>(), 1.0f ); EXPECT_FLOAT_EQ( heard["previous"].as<float>( -1.0f ), 0.0f );
+	EXPECT_FLOAT_EQ( heard, 1.0f );
 	uf::renderer::states::resized = false;
 	EXPECT_EQ( uf::settings::set( "tests.block.apply.renderer", ::json( 1 ), false ), uf::stl::string( "" ) );
 	EXPECT_TRUE( uf::renderer::restartAsked( name ) ); // (asked, and forgotten here)
@@ -264,7 +265,7 @@ TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	EXPECT_TRUE( number ); EXPECT_FALSE( other );
 	// a declared one a block has: its hook bound, the rest its property's
 	int calls = 0;
-	uf::settings::declare( { "tests.block.name", "another's" }, [&]( ext::json::Value& ){ ++calls; } );
+	uf::settings::declare( { "tests.block.name", "another's" }, [&]( uf::settings::Changed& ){ ++calls; } );
 	EXPECT_EQ( uf::settings::find( "tests.block.name" )->description, uf::stl::string( "a name" ) );
 	EXPECT_EQ( uf::settings::set( "tests.block.name", ::json( "x" ), false ), uf::stl::string( "" ) );
 	EXPECT_EQ( calls, 1 ); EXPECT_EQ( block.name, uf::stl::string( "x" ) );

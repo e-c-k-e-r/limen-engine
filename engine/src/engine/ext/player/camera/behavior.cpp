@@ -97,8 +97,8 @@ void ext::PlayerCameraBehavior::initialize( uf::Object& self ) {
 
 	metadata.mouse.sensitivity = ::mouse.sensitivity;
 	metadata.mouse.smoothing = ::mouse.smoothing;
-	this->addHook( "settings:window.mouse.sensitivity", [&]( ext::json::Value& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.sensitivity = ::mouse.sensitivity; });
-	this->addHook( "settings:window.mouse.smoothing", [&]( ext::json::Value& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.smoothing = ::mouse.smoothing; });
+	this->addHook( "settings:window.mouse.sensitivity", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.sensitivity = ::mouse.sensitivity; });
+	this->addHook( "settings:window.mouse.smoothing", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.smoothing = ::mouse.smoothing; });
 }
 
 void ext::PlayerCameraBehavior::tick( uf::Object& self ) {

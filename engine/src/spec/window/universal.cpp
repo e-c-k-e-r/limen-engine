@@ -10,86 +10,19 @@
 
 bool spec::uni::Window::focused = false;
 
+// each event to its own hook, of its own type
 void spec::uni::Window::dispatchEvents() {
 	while ( !this->m_events.empty() ) {
 		auto& event = this->m_events.front();
-		uf::hooks.call( "window:Event", event.payload );
 		uf::hooks.call( event.name, event.payload );
 		this->m_events.pop();
 	}
 }
-/*
-void spec::uni::Window::pushEvent( const uf::ReadableHook::name_t& name, const uf::ReadableHook::argument_t& argument ) {
-	if ( !uf::hooks.prefersReadable() ) return;
-	if ( !uf::hooks.exists(name) ) return;
-	this->m_events.readable.push({name, argument});
-}
-void spec::uni::Window::pushEvent( const uf::OptimalHook::name_t& name, const uf::OptimalHook::argument_t& argument ) {
-	if ( uf::hooks.prefersReadable() ) {
-		uf::userdata::destroy(argument);
-		return;
-	}
-	if ( !uf::hooks.exists(name) ) {
-		uf::userdata::destroy(argument);
-		return;
-	}
-	this->m_events.optimal.push({name});
-	this->m_events.optimal.back().argument = argument;
-}
-void spec::uni::Window::pushEvent( const uf::ReadableHook::argument_t& serialized ) {
-	if ( !uf::hooks.prefersReadable() ) return;
-	uf::Serializer json = serialized;
-	if ( !uf::hooks.exists(json["type"].as<uf::stl::string>()) ) return;
-	this->m_events.readable.push({json["type"].as<uf::stl::string>(), serialized});
-}
-void spec::uni::Window::pushEvent( const uf::OptimalHook::argument_t& userdata ) {
-	if ( uf::hooks.prefersReadable() ) return;
-	// Header userdata
-	struct Header {
-		uf::stl::string type;
-	};
-//	Header header = userdata.get<Header>();
-	const Header& header = uf::userdata::get<Header>(userdata);
-	this->m_events.optimal.push({header.type});
-	if ( !uf::hooks.exists(header.type) ) {
-		uf::userdata::destroy(userdata);
-		return;
-	}
-	this->m_events.optimal.back().argument = userdata;
-}
-*/
-/*
-void spec::uni::Window::pushEvent( const uf::Hooks::name_t& name, const uf::stl::string& payload ) {
-	auto& event = this->m_events.emplace();
-	event.name = name;
-	event.payload.create<ext::json::Value>( uf::Serializer(payload) );
-}
-void spec::uni::Window::pushEvent( const uf::Hooks::name_t& name, const ext::json::Value& payload ) {
-	auto& event = this->m_events.emplace();
-	event.name = name;
-	event.payload.create<ext::json::Value>( uf::Serializer(payload) );
-}
-void spec::uni::Window::pushEvent( const uf::Hooks::name_t& name, const uf::Serializer& payload ) {
-	auto& event = this->m_events.emplace();
-	event.name = name;
-	event.payload.create<ext::json::Value>( uf::Serializer(payload) );
-}
-*/
 void spec::uni::Window::pushEvent( const uf::Hooks::name_t& name, const pod::Hook::userdata_t& payload ) {
 	auto& event = this->m_events.emplace();
 	event.name = name;
-	event.payload = payload;
+	event.payload.copy( payload ); // (an assignment copies only into one made already)
 }
-/*
-void spec::uni::Window::pushEvent( const pod::Hook::userdata_t& payload ) {
-	struct Header {
-		uf::stl::string type;
-	};
-	const Header& header = payload.get<Header>();
-	if ( !uf::hooks.exists(header.type) ) return;
-	this->m_events.push({ header.type, std::move(payload) });
-}
-*/
 
 #include <uf/engine/ext.h>
 

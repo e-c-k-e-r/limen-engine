@@ -84,7 +84,7 @@ namespace {
 		if ( !uf::asset::has( filename ) ) {
 			auto payload = uf::asset::resolveToPayload( filename, "" );
 			payload.type = uf::asset::Type::AUDIO;
-			payload.metadata["streamed"] = false;
+			payload.audio.streamed = 0;
 			filename = uf::asset::load( payload );
 			if ( filename.empty() ) return NULL;
 		}

@@ -1,4 +1,5 @@
 #include "behavior.h"
+#include "../emitter/behavior.h"
 #include <uf/engine/description/description.h>
 
 #include <uf/engine/record/entity.h>
@@ -50,11 +51,10 @@ namespace {
 		return true;
 	}
 	void track( uf::Object& self, const char* hook, const uf::stl::string& file, bool loop ) {
-		ext::json::Value payload;
-		payload["filename"] = file;
-		payload["layer"] = 1;
-		if ( !loop ) payload["loop"] = false;
-		self.callHook( hook, payload );
+		ext::AudioEmitterBehavior::Track track;
+		track.filename = file;
+		if ( !loop ) track.loop = 0;
+		self.callHook( hook, track );
 	}
 
 	void event( uf::Object& self, Metadata& m, const Song& song, const uf::stl::string& name, int past = 0 );
@@ -114,7 +114,7 @@ void ext::SongBehavior::initialize( uf::Object& self ) {
 	uf::record::allow( TYPE_HASH( Metadata ) ); // it follows the player: a recreated song starts over
 	if ( !::songOf( m ) ) return;
 	// a section ended: again while its loops last, else its end event
-	this->addHook( "sound:TrackEnded.%UID%", [&]( ext::json::Value& ){
+	this->addHook( "sound:TrackEnded.%UID%", [&]( ext::AudioEmitterBehavior::Track& ){
 		const auto* song = ::songOf( m );
 		const auto* section = song ? ::sectionOf( *song, m.run.section ) : nullptr;
 		if ( !section ) return;

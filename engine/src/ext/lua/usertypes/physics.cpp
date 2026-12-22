@@ -1,7 +1,26 @@
 #include <uf/ext/lua/lua.h>
 #if UF_USE_LUA
+#include <uf/ext/lua/properties.h>
 #include <uf/utils/math/physics.h>
 #include <uf/utils/mesh/mesh.h>
+#include <uf/engine/object/object.h>
+
+namespace {
+	// a collision as a script reads it (its bodies, a and b, beside it)
+	const uf::property::Table& collisionProperties() {
+		using Self = pod::CollisionEvent;
+		static const auto table = uf::property::table<Self>( "collision", {
+			UF_PROPERTY( state, "state", "0 entered, 1 sustained, 2 exited" ),
+			UF_PROPERTY( point, "point", "where, in the world" ),
+			UF_PROPERTY( normal, "normal", "from a to b" ),
+			UF_PROPERTY( impulse, "impulse", "how hard" ),
+			UF_PROPERTY( approach, "approach", "how fast they met" ),
+			UF_PROPERTY( featureA, "featureA", "a's triangle or feature, its storage place; -1 none" ),
+			UF_PROPERTY( featureB, "featureB", "b's" ),
+		} );
+		return table;
+	}
+}
 
 namespace binds {
 	namespace body {
@@ -53,9 +72,21 @@ namespace binds {
 		auto getTouching( const pod::PhysicsBody& body ) {
 			return sol::as_table( uf::physics::getTouching( body ) );
 		}
-		auto getCollisionEvents( const pod::PhysicsBody& body ) {
-			auto events = uf::physics::getCollisionEvents( body );
-			return sol::as_table( std::move( events ) );
+		// each a plain table by its property table, its bodies beside it as a and b
+		sol::table getCollisionEvents( const pod::PhysicsBody& body ) {
+			lua_State* L = ext::lua::state.lua_state();
+			const auto events = uf::physics::getCollisionEvents( body );
+			lua_createtable( L, (int) events.size(), 0 );
+			for ( size_t i = 0; i < events.size(); ++i ) {
+				const auto& event = events[i];
+				ext::lua::pushDescribed( L, ::collisionProperties(), &event );
+				for ( const auto& [ key, of ] : { std::pair{ "a", event.a }, std::pair{ "b", event.b } } ) {
+					ext::lua::native::pushRef<pod::PhysicsBody>( L, of, of && of->object ? of->object->getUid() : 0 ); // (a reference into its entity: none once it is gone)
+					lua_setfield( L, -2, key );
+				}
+				lua_rawseti( L, -2, (int) i + 1 );
+			}
+			return sol::stack::pop<sol::table>( L );
 		}
 
 		std::tuple<uf::Object*, float> rayCast( pod::PhysicsBody& self, const pod::Vector3f& center, const pod::Vector3f& direction, sol::optional<uint32_t> mask ) {
@@ -196,7 +227,6 @@ namespace binds {
 }
 
 UF_LUA_REGISTER_COMPONENT(pod::Collider)
-UF_LUA_REGISTER_COMPONENT(pod::CollisionEvent)
 UF_LUA_REGISTER_COMPONENT(pod::AABB)
 UF_LUA_REGISTER_COMPONENT(pod::OBB)
 UF_LUA_REGISTER_COMPONENT(pod::Sphere)
@@ -222,15 +252,6 @@ namespace {
 				.method<&binds::collider::asMesh>( "asMesh" )
 				.method<&make<pod::Collider>>( "new" )
 				.global( "Collider" )
-				.done();
-			Class<pod::CollisionEvent>( L, "CollisionEvent" )
-				.field<&pod::CollisionEvent::state>( "state" )
-				.field<&pod::CollisionEvent::a>( "a" ).field<&pod::CollisionEvent::b>( "b" )
-				.field<&pod::CollisionEvent::point>( "point" ).field<&pod::CollisionEvent::normal>( "normal" )
-				.field<&pod::CollisionEvent::impulse>( "impulse" ).field<&pod::CollisionEvent::approach>( "approach" )
-				.field<&pod::CollisionEvent::featureA>( "featureA" ).field<&pod::CollisionEvent::featureB>( "featureB" )
-				.method<&make<pod::CollisionEvent>>( "new" )
-				.global( "CollisionEvent" )
 				.done();
 			Class<pod::AABB>( L, "AABB" )
 				.field<&pod::AABB::min>( "min" ).field<&pod::AABB::max>( "max" )

@@ -25,6 +25,10 @@ bool client::terminated = false;
 std::unique_ptr<uf::Window> client::window;
 uf::Serializer client::config;
 
+namespace {
+	uf::stl::string windowMode = "windowed"; // what window.mode the window is in, which a change leaves
+}
+
 void client::initialize() {
 	uf::load();
 
@@ -102,14 +106,11 @@ void client::initialize() {
 		uf::hooks.addHook( "window:Closed", [&]( pod::payloads::windowEvent& json ){
 			client::ready = false;
 		} );
-		uf::hooks.addHook( "window:Title.Changed", [&]( ext::json::Value& json ){
-			if ( json["invoker"] != "os" ) {
-				if ( !ext::json::isObject( json["window"] ) ) return;
-				uf::stl::string title = json["window"]["title"].as<std::string>();
-				client::window->setTitle(title);
-			}
+		uf::hooks.addHook( "window:Title.Changed", [&]( pod::payloads::windowTitleChanged& payload ){
+			if ( payload.invoker != "os" ) client::window->setTitle( payload.window.title );
 		} );
 		uf::hooks.addHook( "window:Resized", [&]( pod::payloads::windowResized& payload ){
+			if ( payload.window.size.x == 0 || payload.window.size.y == 0 ) return; // (nothing to draw into: a render target of none fails)
 			if ( payload.window.size.x == uf::renderer::settings::width && payload.window.size.y == uf::renderer::settings::height ) return;
 			
 			if ( payload.invoker != "os" ) client::window->setSize(payload.window.size);
@@ -129,23 +130,25 @@ void client::initialize() {
 	// the window's settings (uf::settings): its size is the picture's, which each render mode draws its own scale of
 	{
 		ext::json::Value modes; ext::json::decode( modes, uf::stl::string( R"(["windowed","borderless","fullscreen"])" ) );
-		uf::settings::declare( { "window.size", "the window's size in pixels ([w, h])" }, []( ext::json::Value& json ){
+		uf::settings::declare( { "window.size", "the window's size in pixels ([w, h])" }, []( uf::settings::Changed& changed ){
 			pod::payloads::windowResized event;
 			event.type = "window:Resized"; event.invoker = "settings";
-			event.window.size = uf::vector::decode( json["value"], event.window.size );
+			event.window.size = uf::vector::decode( uf::settings::get( changed.name ), event.window.size );
 			if ( event.window.size.x > 0 && event.window.size.y > 0 ) uf::hooks.call( "window:Resized", event );
 		});
-		uf::settings::declare( { "window.mode", "a window, a borderless one the size of the screen, or the screen's", uf::settings::Apply::LIVE, modes }, []( ext::json::Value& json ){
+		uf::settings::declare( { "window.mode", "a window, a borderless one the size of the screen, or the screen's", uf::settings::Apply::LIVE, modes }, []( uf::settings::Changed& changed ){
 			if ( client::headless::active() ) return;
-			const auto was = json["previous"].as<uf::stl::string>( "windowed" ), now = json["value"].as<uf::stl::string>();
+			const auto was = ::windowMode, now = uf::settings::get( changed.name ).as<uf::stl::string>( "windowed" );
 			if ( was != "windowed" ) client::window->toggleFullscreen( was == "borderless" ); // (out of it)
 			if ( now != "windowed" ) client::window->toggleFullscreen( now == "borderless" );
+			::windowMode = now;
 		});
 	}
 #if !UF_ENV_DREAMCAST
 	if ( !client::headless::active() ) {
-		if ( client::config["window"]["mode"].as<std::string>() == "fullscreen" ) client::window->toggleFullscreen();
-		else if ( client::config["window"]["mode"].as<std::string>() == "borderless" ) client::window->toggleFullscreen( true );
+		::windowMode = client::config["window"]["mode"].as<std::string>( "windowed" );
+		if ( ::windowMode == "fullscreen" ) client::window->toggleFullscreen();
+		else if ( ::windowMode == "borderless" ) client::window->toggleFullscreen( true );
 	}
 #endif
 

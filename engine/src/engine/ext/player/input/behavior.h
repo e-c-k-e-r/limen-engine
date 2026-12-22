@@ -5,9 +5,15 @@
 #include <uf/engine/entity/entity.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/utils/math/vector.h>
+#include <uf/engine/property/property.h>
 
 namespace ext {
 	namespace PlayerInputBehavior {
+		// system:Control.%UID%: the player in control or not; auto, the other
+		struct Control {
+			uf::property::Toggle control = uf::property::Toggle::AUTO;
+			static const uf::property::Table& properties();
+		};
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();

@@ -48,10 +48,10 @@ void ext::PlayerInteractionBehavior::tick(uf::Object& self) {
 		uf::Object* pointer = query.hit ? query.body->object : NULL;
 		float depth = query.hit ? query.contact.penetration : -1;
 
-		ext::json::Value payload;
-		payload["user"] = this->getUid();
-		payload["uid"] = pointer ? pointer->getUid() : 0;
-		payload["depth"] = depth;
+		ext::PlayerInteractionBehavior::Use payload;
+		payload.user = this->getUid();
+		payload.uid = pointer ? pointer->getUid() : 0;
+		payload.depth = depth;
 
 		if ( pointer ) {
 			pointer->lazyCallHook("entity:Use.%UID%", payload);
@@ -74,4 +74,13 @@ const uf::property::Table& ext::PlayerInteractionBehavior::Metadata::properties(
 }
 namespace {
 	static uf::StaticInitialization playerInteractionProperties( []{ uf::property::bind<ext::PlayerInteractionBehavior::Metadata>(); } );
+}
+const uf::property::Table& ext::PlayerInteractionBehavior::Use::properties() {
+	using Self = ext::PlayerInteractionBehavior::Use;
+	static const auto table = uf::property::table<Self>( "use", {
+		UF_PROPERTY( user, "user", "the uid of who uses it" ),
+		UF_PROPERTY( uid, "uid", "the uid of what is used, 0 none" ),
+		UF_PROPERTY( depth, "depth", "how far into it the use reached, -1 nothing" ),
+	} );
+	return table;
 }

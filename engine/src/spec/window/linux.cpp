@@ -11,10 +11,6 @@
 #define UF_OPENGL_CONTEXT_IN_WINDOW 0
 #include <uf/spec/context/context.h>
 
-#define UF_HOOK_USE_USERDATA 1
-#define UF_HOOK_USE_JSON 0
-
-
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrandr.h>

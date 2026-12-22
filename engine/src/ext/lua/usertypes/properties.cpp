@@ -5,6 +5,7 @@
 #include <uf/utils/io/fmt.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace {
 	using namespace ext::lua::native;
@@ -293,6 +294,117 @@ namespace {
 		};
 	}
 
+	// a described struct's fields, typed by their codecs' kinds and widths (Codec::scalar, width)
+	using Kind = uf::property::Kind;
+	template<typename T> T loaded( const void* at ) { T v; std::memcpy( &v, at, sizeof v ); return v; }
+	template<typename T> void stored( void* at, T v ) { std::memcpy( at, &v, sizeof v ); }
+	// a number `width` bytes wide; unset (NaN) nil
+	void pushNumber( lua_State* L, Kind kind, uint8_t width, const void* at ) {
+		switch ( kind ) {
+			case Kind::BOOL: lua_pushboolean( L, *(const bool*) at ); return;
+			case Kind::FLOAT: {
+				const double v = width == sizeof( double ) ? loaded<double>( at ) : (double) loaded<float>( at );
+				if ( uf::property::isUnset( v ) ) lua_pushnil( L ); else lua_pushnumber( L, v );
+			} return;
+			case Kind::INT: lua_pushinteger( L, (lua_Integer) ( width == 1 ? loaded<int8_t>( at ) : width == 2 ? loaded<int16_t>( at ) : width == 4 ? loaded<int32_t>( at ) : loaded<int64_t>( at ) ) ); return;
+			case Kind::UINT: lua_pushinteger( L, (lua_Integer) ( width == 1 ? loaded<uint8_t>( at ) : width == 2 ? loaded<uint16_t>( at ) : width == 4 ? loaded<uint32_t>( at ) : loaded<uint64_t>( at ) ) ); return;
+			default: lua_pushnil( L ); return;
+		}
+	}
+	// false: not a number nor a bool, left as it is
+	bool toNumber( lua_State* L, int i, Kind kind, uint8_t width, void* at ) {
+		const int type = lua_type( L, i );
+		if ( type != LUA_TNUMBER && type != LUA_TBOOLEAN ) return false;
+		const bool flag = type == LUA_TBOOLEAN && lua_toboolean( L, i );
+		if ( kind == Kind::BOOL ) { *(bool*) at = type == LUA_TBOOLEAN ? flag : lua_tonumber( L, i ) != 0; return true; }
+		if ( kind == Kind::FLOAT ) {
+			const double v = type == LUA_TBOOLEAN ? (double) flag : (double) lua_tonumber( L, i );
+			if ( width == sizeof( double ) ) stored<double>( at, v ); else stored<float>( at, (float) v );
+			return true;
+		}
+		int64_t v = flag;
+		if ( type == LUA_TNUMBER ) {
+		#if LUA_VERSION_NUM >= 503
+			v = lua_isinteger( L, i ) ? (int64_t) lua_tointeger( L, i ) : (int64_t) lua_tonumber( L, i ); // (an integer as one: a float's 24 bits would round one past 2^24)
+		#else
+			v = (int64_t) lua_tonumber( L, i );
+		#endif
+		}
+		switch ( width ) { // (two's complement: an unsigned one's bits as the signed one's)
+			case 1: stored<int8_t>( at, (int8_t) v ); break;
+			case 2: stored<int16_t>( at, (int16_t) v ); break;
+			case 4: stored<int32_t>( at, (int32_t) v ); break;
+			default: stored<int64_t>( at, v ); break;
+		}
+		return true;
+	}
+	// vec3 and vec4 of floats as Vector3f and Vector4f, as a declared one's; another vector a table of numbers
+	void pushVector( lua_State* L, const uf::property::Codec& codec, const void* at ) {
+		const bool floats = codec.scalar == Kind::FLOAT && codec.width == sizeof( float );
+		if ( floats && codec.components == 3 ) { push<pod::Vector3f>( L, *(const pod::Vector3f*) at ); return; }
+		if ( floats && codec.components == 4 ) { push<pod::Vector4f>( L, *(const pod::Vector4f*) at ); return; }
+		lua_createtable( L, codec.components, 0 );
+		for ( int c = 0; c < codec.components; ++c ) { ::pushNumber( L, codec.scalar, codec.width, (const uint8_t*) at + c * codec.width ); lua_rawseti( L, -2, c + 1 ); }
+	}
+	void toVector( lua_State* L, int i, const uf::property::Codec& codec, void* at ) {
+		const float* given = nullptr;
+		if ( const auto* v = to<pod::Vector3f>( L, i ) ) given = &v->x;
+		else if ( const auto* v = to<pod::Vector4f>( L, i ) ) given = &v->x;
+		if ( given ) {
+			const int n = to<pod::Vector3f>( L, i ) ? 3 : 4;
+			for ( int c = 0; c < codec.components && c < n; ++c ) { lua_pushnumber( L, given[c] ); ::toNumber( L, -1, codec.scalar, codec.width, (uint8_t*) at + c * codec.width ); lua_pop( L, 1 ); }
+			return;
+		}
+		if ( lua_type( L, i ) != LUA_TTABLE ) return;
+		for ( int c = 0; c < codec.components; ++c ) { lua_rawgeti( L, i, c + 1 ); ::toNumber( L, -1, codec.scalar, codec.width, (uint8_t*) at + c * codec.width ); lua_pop( L, 1 ); }
+	}
+	// an entity as its Object; one gone nil, said (LU1)
+	void pushEntity( lua_State* L, const pod::Resolvable<uf::Entity>& entity ) {
+		uf::Entity* found = entity.uid ? uf::Entity::find( entity.uid ) : entity.pointer;
+		if ( found ) { pushRef<uf::Entity>( L, found ); return; }
+		if ( entity.uid ) UF_MSG_ERROR( "entity {} is gone", entity.uid );
+		lua_pushnil( L );
+	}
+	void toEntity( lua_State* L, int i, pod::Resolvable<uf::Entity>& entity ) {
+		if ( auto* object = to<uf::Entity>( L, i ) ) { entity.uid = object->getUid(); entity.pointer = object; }
+		else if ( lua_type( L, i ) == LUA_TNUMBER ) { entity.uid = (size_t) lua_tonumber( L, i ); entity.pointer = NULL; }
+	}
+	void pushField( lua_State* L, const uf::property::Property& property, const void* object ) {
+		const auto& codec = *property.codec;
+		const void* at = property.in( object );
+		if ( !property.names.empty() && ( codec.kind == Kind::INT || codec.kind == Kind::UINT ) && codec.width ) { // named: by name
+			int64_t number = 0;
+			switch ( codec.width ) { case 1: number = codec.kind == Kind::INT ? loaded<int8_t>( at ) : loaded<uint8_t>( at ); break; case 2: number = codec.kind == Kind::INT ? loaded<int16_t>( at ) : loaded<uint16_t>( at ); break; case 4: number = codec.kind == Kind::INT ? loaded<int32_t>( at ) : loaded<uint32_t>( at ); break; default: number = loaded<int64_t>( at ); break; }
+			for ( const auto& n : property.names ) if ( n.value == number ) { lua_pushstring( L, n.name ); return; }
+		}
+		switch ( codec.kind ) {
+			case Kind::BOOL: case Kind::INT: case Kind::UINT: case Kind::FLOAT: if ( codec.width ) { ::pushNumber( L, codec.scalar, codec.width, at ); return; } break;
+			case Kind::STRING: ::pushOf( L, *(const uf::stl::string*) at ); return;
+			case Kind::VECTOR: if ( codec.width ) { ::pushVector( L, codec, at ); return; } break;
+			case Kind::ENTITY: ::pushEntity( L, *(const pod::Resolvable<uf::Entity>*) at ); return;
+			default: break;
+		}
+		::pushOf( L, uf::property::write( property, object ) );
+	}
+	void readField( lua_State* L, int i, const uf::property::Property& property, void* object ) {
+		const auto& codec = *property.codec;
+		void* at = property.in( object );
+		if ( lua_type( L, i ) == LUA_TSTRING && !property.names.empty() ) { // named: by name
+			ext::json::Value name; name = uf::stl::string( lua_tostring( L, i ) );
+			uf::property::read( property, object, name );
+			return;
+		}
+		switch ( codec.kind ) {
+			case Kind::BOOL: case Kind::INT: case Kind::UINT: case Kind::FLOAT: if ( codec.width ) { ::toNumber( L, i, codec.scalar, codec.width, at ); return; } break;
+			case Kind::STRING: if ( lua_type( L, i ) == LUA_TSTRING ) { size_t n = 0; const char* s = lua_tolstring( L, i, &n ); *(uf::stl::string*) at = uf::stl::string( s, n ); } return;
+			case Kind::VECTOR: if ( codec.width ) { ::toVector( L, i, codec, at ); return; } break;
+			case Kind::ENTITY: ::toEntity( L, i, *(pod::Resolvable<uf::Entity>*) at ); return;
+			default: break;
+		}
+		ext::json::Value value;
+		if ( ::jsonOf( L, i, value ) ) uf::property::read( property, object, value );
+	}
+
 	static uf::StaticInitialization nativeProperties( []{
 		ext::lua::onInitialization( []{
 			Class<View>( ext::lua::state.lua_state(), "Properties" )
@@ -347,5 +459,50 @@ int ext::lua::properties( lua_State* L ) {
 	if ( !declared ) { lua_pushnil( L ); return 1; }
 	push<View>( L, View{ &self, declared, object, ::namesOf( L, *declared ) } );
 	return 1;
+}
+
+void ext::lua::pushDescribed( lua_State* L, const uf::property::Table& table, const void* object ) {
+	lua_createtable( L, 0, (int) table.properties.size() );
+	const int root = lua_gettop( L );
+	for ( const auto& property : table.properties ) {
+		if ( property.path.empty() ) continue;
+		lua_pushvalue( L, root );
+		for ( size_t k = 0; k + 1 < property.path.size(); ++k ) { // its groups, made as they are first met
+			const auto& key = property.path[k];
+			lua_pushlstring( L, key.data(), key.size() );
+			lua_rawget( L, -2 );
+			if ( lua_type( L, -1 ) != LUA_TTABLE ) {
+				lua_pop( L, 1 );
+				lua_newtable( L );
+				lua_pushlstring( L, key.data(), key.size() );
+				lua_pushvalue( L, -2 );
+				lua_rawset( L, -4 );
+			}
+			lua_remove( L, -2 );
+		}
+		const auto& key = property.path.back();
+		lua_pushlstring( L, key.data(), key.size() );
+		::pushField( L, property, object );
+		lua_rawset( L, -3 );
+		lua_pop( L, 1 );
+	}
+}
+void ext::lua::fromTable( const uf::property::Table& table, void* object, const sol::table& from ) {
+	lua_State* L = from.lua_state();
+	from.push();
+	const int root = lua_gettop( L );
+	for ( const auto& property : table.properties ) {
+		lua_pushvalue( L, root );
+		bool reached = true;
+		for ( const auto& key : property.path ) {
+			if ( lua_type( L, -1 ) != LUA_TTABLE ) { reached = false; break; }
+			lua_pushlstring( L, key.data(), key.size() );
+			lua_rawget( L, -2 );
+			lua_remove( L, -2 );
+		}
+		if ( reached && !lua_isnil( L, -1 ) ) ::readField( L, lua_gettop( L ), property, object );
+		lua_pop( L, 1 );
+	}
+	lua_settop( L, root - 1 );
 }
 #endif

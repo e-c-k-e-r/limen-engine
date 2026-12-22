@@ -1250,10 +1250,8 @@ void ext::vulkan::Device::createInstance( const uf::stl::vector<uf::stl::string>
 	VK_REGISTER_HANDLE( this->instance );
 
 	{
-		ext::json::Value payload = ext::json::array();
-		for ( auto& s : instanceExtensions ) {
-			payload.emplace_back( s );
-		}
+		ext::vulkan::Enabled payload;
+		for ( auto& s : instanceExtensions ) payload.names.emplace_back( s );
 		uf::hooks.call("vulkan:Instance.ExtensionsEnabled", payload);
 	}
 }
@@ -1582,24 +1580,17 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 	} else UF_MSG_ERROR("Vulkan: no timeline semaphores: what is built from the buffers that were just uploaded is not waited for them");
 
 	{
-		ext::json::Value payload = ext::json::array();
-		for ( auto& s : deviceExtensions ) {
-			payload.emplace_back( s );
-		}
+		ext::vulkan::Enabled payload;
+		for ( auto& s : deviceExtensions ) payload.names.emplace_back( s );
 		uf::hooks.call("vulkan:Device.ExtensionsEnabled", payload);
 	}
 	{
-		ext::json::Value payload = retrieveDeviceFeatures( *this );
-		VK_VALIDATION_MESSAGE("{}", payload.dump());
+		const ext::json::Value features = retrieveDeviceFeatures( *this );
+		VK_VALIDATION_MESSAGE("{}", features.dump());
+		ext::vulkan::Enabled payload;
+		ext::json::forEach( features, [&]( const uf::stl::string& name, const ext::json::Value& feature ){ if ( feature["enabled"].as<bool>( false ) ) payload.names.emplace_back( name ); } );
 		uf::hooks.call("vulkan:Device.FeaturesEnabled", payload);
 	}
-/*
-	{
-		ext::json::Value payload = retrieveDeviceFeatures12( *this );
-		VK_VALIDATION_MESSAGE("{}", payload.dump());
-		uf::hooks.call("vulkan:Device.FeaturesEnabled", payload);
-	}
-*/
 }
 
 void ext::vulkan::Device::setupQueues() {
@@ -2116,6 +2107,14 @@ bool ext::vulkan::DescriptorAllocator::allocate( VkDescriptorSet* set, VkDescrip
 	}
 
 	return result == VK_SUCCESS;
+}
+
+const uf::property::Table& ext::vulkan::Enabled::properties() {
+	using Self = ext::vulkan::Enabled;
+	static const auto table = uf::property::table<Self>( "enabled", {
+		UF_PROPERTY( names, "names", "what was enabled, by name" ),
+	} );
+	return table;
 }
 
 #endif
