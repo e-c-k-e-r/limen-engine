@@ -385,9 +385,12 @@ static uf::StaticInitialization assetCoreLoaders( []{
 } );
 
 namespace {
+	// the importers' formats, whether or not this build has the importer (the Dreamcast reads none of them: their exports instead)
+	constexpr const char* IMPORTED[] = { "glb", "gltf", "bsp", "mdl", "mis" };
 	bool isGraph( const uf::stl::string& uri ) {
 		const auto* loader = uf::asset::loaderOf( uri );
 		const auto extension = uf::string::lowercase( uf::io::extension( uri, -1 ) );
+		if ( std::find( std::begin( IMPORTED ), std::end( IMPORTED ), extension ) != std::end( IMPORTED ) ) return true;
 		return ( loader && loader->type == uf::asset::Type::GRAPH ) || extension == "pack" || uf::io::filename( uri ).starts_with( "graph." );
 	}
 }
@@ -426,17 +429,18 @@ uf::stl::string uf::asset::readable( const uf::stl::string& uri ) {
 	if ( extension == "pack" || uf::io::filename( uri ).starts_with( "graph." ) || uri.find( '#' ) != uf::stl::string::npos ) return uri; // a pack, an export or a part of a file: as named
 	const auto* loader = uf::asset::loaderOf( uri );
 	const bool graph = loader && loader->type == uf::asset::Type::GRAPH;
-	if ( !graph && !uf::vfs::layoutOf( uri ).empty() ) return uri; // a data/ file is its own export
+	if ( loader && !graph && !uf::vfs::layoutOf( uri ).empty() ) return uri; // a data/ file this build reads is its own export
 	uf::stl::string exported;
 	int over = INT_MIN;
 	for ( const bool packed : { true, false } ) {
 		const auto candidate = uf::asset::exportOf( uri, packed );
 		const int priority = candidate.empty() ? INT_MIN : uf::vfs::priorityOf( candidate );
 		if ( priority > over ) { exported = candidate; over = priority; }
-		if ( !graph ) break;
+		if ( loader && !graph ) break;
 	}
 	if ( exported.empty() ) return uri;
-	return ( graph ? loader != NULL : true ) && uf::vfs::priorityOf( uri ) >= over ? uri : exported;
+	// what this build has no reader for (a glTF, a map on the Dreamcast) is its export
+	return loader && uf::vfs::priorityOf( uri ) >= over ? uri : exported;
 }
 uf::asset::Payload uf::asset::resolveToPayload( const uf::stl::string& _uri, const uf::stl::string& mime ) {
 	const auto uri = uf::asset::readable( _uri );

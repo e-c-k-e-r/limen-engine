@@ -92,7 +92,7 @@ $(EXT_EX_DLL): $(OBJS_EXT_DLL)
 $(TARGET): $(OBJS) #./bin/dreamcast/romdisk.o
 	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -o $(TARGET) $(OBJS) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
 	cp $(TARGET) $(TARGET).unstripped
-	$(KOS_STRIP) --strip-unneeded $(TARGET)
+	$(KOS_STRIP) --strip-debug $(TARGET) # (its function names kept: lucid's profile and crash reports name them; a disc loads only what is loaded)
 
 .PHONY: dc-stage
 dc-stage:

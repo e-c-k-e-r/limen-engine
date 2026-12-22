@@ -52,7 +52,10 @@ namespace {
 		for ( const auto* link : d.chain() ) for ( const auto& asset : link->assets ) {
 			const auto type = (uf::asset::Type) asset.type;
 			uf::asset::Payload payload = self.resolveToPayload( asset.uri );
-			if ( !uf::asset::isExpected( payload, type ) ) continue;
+			if ( !uf::asset::isExpected( payload, type ) ) {
+				if ( !payload.filename.empty() && !uf::asset::loaderOf( payload.filename ) ) UF_MSG_WARNING( "{}: {} is read by nothing in this build, and it has no export", self.getName(), payload.filename );
+				continue;
+			}
 			payload.object = self.resolvable<>();
 			payload.async = asset.async;
 			payload.asComponent = asset.component;

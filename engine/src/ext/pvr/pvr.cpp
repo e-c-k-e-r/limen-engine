@@ -4,6 +4,8 @@
 #include <uf/ext/pvr/reference.h>
 #include <uf/utils/debug/profile.h>
 #include <uf/utils/string/ext.h>
+#include <uf/utils/io/console.h>
+#include <uf/utils/singletons/pre_main.h>
 #include <uf/spec/window/window.h>
 #if UF_ENV_DREAMCAST
 #include <dc/pvr.h>
@@ -16,6 +18,8 @@
 bool ext::pvr::settings::strips = true;
 bool ext::pvr::settings::dma = false;
 uint32_t ext::pvr::settings::vertexBuffer = 640 * 1024;
+uint8_t ext::pvr::settings::bins[5] = { 32, 16, 32, 0, 32 };
+uint32_t ext::pvr::settings::binOverflow = 2;
 bool ext::pvr::settings::tileCut = false;
 ext::pvr::settings::Lighting ext::pvr::settings::lighting = ext::pvr::settings::Lighting::DIRECTIONAL;
 ext::pvr::settings::Shadows ext::pvr::settings::shadows = ext::pvr::settings::Shadows::VOLUMES;
@@ -197,7 +201,8 @@ namespace {
 	#if UF_ENV_DREAMCAST
 		// GLdc's sizes (opaque, translucent and punch-through bins of 32, two overflow bins; the translucent list sorted), bins of 16 for the opaque modifier
 		// volumes, and the vertex buffer settings::vertexBuffer
-		pvr_init_params_t params = { { PVR_BINSIZE_32, PVR_BINSIZE_16, PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_32 }, (int) ext::pvr::settings::vertexBuffer, 0, 0, 0, 2, 0 };
+		const auto& bins = ext::pvr::settings::bins;
+		pvr_init_params_t params = { { bins[0], bins[1], bins[2], bins[3], bins[4] }, (int) ext::pvr::settings::vertexBuffer, 0, 0, 0, (int) ext::pvr::settings::binOverflow, 0 };
 		if ( pvr_init( &params ) < 0 ) UF_MSG_ERROR( "pvr: pvr_init failed (initialized already?)" );
 		pvr_set_zclip( 0.0f ); // (the background's 1/w, KallistiOS's 0.0001: what is past 10 km, and the sky, would be behind it; the reference's is 0)
 		globals = {};
@@ -298,6 +303,12 @@ namespace {
 			ext::pvr::settings::dma = json["dma"].as<bool>( ext::pvr::settings::dma );
 			ext::pvr::settings::vertexBuffer = std::max<uint32_t>( 64, json["vertexBuffer"].as<uint32_t>( ext::pvr::settings::vertexBuffer / 1024 ) ) * 1024; // (KB)
 			ext::pvr::settings::tileCut = json["tileCut"].as<bool>( ext::pvr::settings::tileCut );
+			if ( json["bins"].is_array() && json["bins"].size() == 5 ) for ( uint32_t i = 0; i < 5; ++i ) {
+				const uint32_t words = json["bins"][i].as<uint32_t>( ext::pvr::settings::bins[i] );
+				if ( words == 0 || words == 8 || words == 16 || words == 32 ) ext::pvr::settings::bins[i] = (uint8_t) words;
+				else UF_MSG_WARNING( "pvr: a bin of {} words is none of 0, 8, 16, 32", words );
+			}
+			ext::pvr::settings::binOverflow = std::min<uint32_t>( 16, json["binOverflow"].as<uint32_t>( ext::pvr::settings::binOverflow ) );
 			ext::pvr::settings::lightingOf( json["lighting"].as<uf::stl::string>( "" ), ext::pvr::settings::lighting );
 			ext::pvr::settings::shadowsOf( json["shadows"].as<uf::stl::string>( "" ), ext::pvr::settings::shadows );
 			ext::pvr::settings::shadowScale = std::clamp( json["shadowScale"].as<float>( ext::pvr::settings::shadowScale ), 0.0f, 1.0f );
@@ -354,6 +365,30 @@ namespace {
 		.updateDraws = ext::pvr::updateDraws,
 	};
 	[[maybe_unused]] const bool registered = uf::renderer::registerBackend( backend );
+
+	// the modes a frame reads, switched as it runs (a renderer made again loses what it streamed: no comparison by it on a Dreamcast)
+	uf::stl::string command( const uf::stl::vector<uf::stl::string>& arguments ) {
+		if ( arguments.empty() || arguments[0].empty() ) return describe();
+		const auto& what = arguments[0];
+		if ( what == "textures" ) { // each one's place and form (what decides how the chip reads it)
+			auto& s = state();
+			uf::stl::string out;
+			s.textures.each( [&]( uint32_t id, Texture& t ) {
+				const auto& l = t.layout;
+				out += FMT_FORMAT( "\n{}: {}x{} {}{}{} at {:#x} (memory {}{})", id, l.width, l.height, l.vq ? "vq " : "", l.twiddled ? "twiddled " : "", l.mipmap ? "mipmapped" : "",
+					l.address, t.memory == vram::NONE ? "none" : FMT_FORMAT( "{:#x}", t.memory ), l.vq ? FMT_FORMAT( ", codebook {} of 2 KB", l.address % 2048 ) : "" );
+			} );
+			return FMT_FORMAT( "{} textures:{}", s.textures.size(), out );
+		}
+		const uf::stl::string value = arguments.size() > 1 ? arguments[1] : "";
+		if ( what == "shadows" ) return ext::pvr::settings::shadowsOf( value, ext::pvr::settings::shadows ) ? "shadows " + value : "error: shadows are off, blob, volumes, projected or maps";
+		if ( what == "lighting" ) return ext::pvr::settings::lightingOf( value, ext::pvr::settings::lighting ) ? "lighting " + value : "error: lighting is flat, ambient, directional or vertex";
+		if ( what == "scale" && !value.empty() ) { ext::pvr::settings::shadowScale = std::clamp( (float) std::atof( value.c_str() ), 0.0f, 1.0f ); return FMT_FORMAT( "shadow scale {}", ext::pvr::settings::shadowScale ); }
+		return "usage: pvr [shadows <mode> | lighting <mode> | scale <0..1>]";
+	}
+	static uf::StaticInitialization pvrCommand( []{
+		uf::console::registerCommand( "pvr", "The PVR backend: `pvr` (what it holds and its last frame), `pvr shadows off|blob|volumes|projected|maps`, `pvr lighting flat|ambient|directional|vertex`, `pvr scale <0..1>` (a shadow's darkness): the next frame's", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string { return ::command( arguments ); } );
+	} );
 }
 
 #endif

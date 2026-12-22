@@ -4,6 +4,20 @@
 
 #define INDEX( R, C, r, c ) COL_MAJOR_INDEX( R, C, r, c )
 
+#if UF_ENV_DREAMCAST
+namespace uf {
+	namespace matrix {
+		namespace impl {
+			// the SH4's paired moves (KallistiOS' mat_*, sh4.h's MATH_*_XMTRX) need a matrix 8-byte aligned, a pod::Matrix is a float's 4:
+			// a misaligned one is copied into `aligned` (an address error on the console otherwise, which Flycast lets through)
+			template<typename T> FORCE_INLINE const pod::Matrix<T,4,4>& paired( const pod::Matrix<T,4,4>& m, pod::Matrix<T,4,4>& aligned ) {
+				return ( (uintptr_t) &m[0] & 7 ) ? ( aligned = m ) : m;
+			}
+		}
+	}
+}
+#endif
+
 template<typename T, size_t R, size_t C>
 FORCE_INLINE T& pod::Matrix<T,R,C>::operator[](size_t i) {
 	return this->components[i];
@@ -105,8 +119,6 @@ template<typename T> FORCE_INLINE bool uf::matrix::equals( const T& left, const 
 	return result;
 }
 template<typename T> FORCE_INLINE pod::Matrix<T,4,4> uf::matrix::multiply( const pod::Matrix<T,4,4>& left, const pod::Matrix<T,4,4>& right ) {
-	pod::Matrix<T,4,4> res;
-
 #if UF_USE_SIMD
 	if constexpr (std::is_same_v<T,float>) {
 		return uf::simd::matMult( left, right );
@@ -114,15 +126,17 @@ template<typename T> FORCE_INLINE pod::Matrix<T,4,4> uf::matrix::multiply( const
 #endif
 #if UF_ENV_DREAMCAST
 // 	kallistios has dedicated SH4 asm for these or something
-	mat_load( (matrix_t*) &left[0] );
-	mat_apply( (matrix_t*) &right[0] );
-	mat_store( (matrix_t*) &res[0]);
+	alignas(8) pod::Matrix<T,4,4> l, r, out;
+	mat_load( (matrix_t*) &uf::matrix::impl::paired( left, l )[0] );
+	mat_apply( (matrix_t*) &uf::matrix::impl::paired( right, r )[0] );
+	mat_store( (matrix_t*) &out[0] );
+	return out;
 
 // 	gives very wrong output, not sure why
 //	MATH_Load_Matrix_Product( (ALL_FLOATS_STRUCT*) &left[0], (ALL_FLOATS_STRUCT*) &right[0] );
 //	MATH_Store_XMTRX( (ALL_FLOATS_STRUCT*) &res[0]);
-	return res;
 #else
+	pod::Matrix<T,4,4> res;
 	FOR_EACH_2D(4, 4, {
 		T sum = T{0};
 		for (size_t k = 0; k < 4; ++k) {
@@ -302,7 +316,8 @@ template<typename T> FORCE_INLINE pod::Vector4t<T> uf::matrix::multiply( const p
 	}
 #endif
 #if UF_ENV_DREAMCAST
-	MATH_Load_XMTRX( (ALL_FLOATS_STRUCT*) &mat[0] );
+	alignas(8) pod::Matrix4t<T> aligned;
+	MATH_Load_XMTRX( (ALL_FLOATS_STRUCT*) &uf::matrix::impl::paired( mat, aligned )[0] );
 	union {
 		RETURN_VECTOR_STRUCT i;
 		pod::Vector4t<T> o;

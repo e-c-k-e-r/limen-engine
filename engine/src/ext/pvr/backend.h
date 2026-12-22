@@ -88,6 +88,10 @@ namespace ext {
 			extern bool strips; // a draw's triangles sent as strips (meshopt's), else as a list
 			extern bool dma; // (Dreamcast) a list sent to the TA by DMA (ch2, waited on), else through the store queues (KallistiOS's list ends go through them either way)
 			extern uint32_t vertexBuffer; // (Dreamcast) the TA's vertex buffer, bytes (two of it: one filled while the other is drawn); what is past it is lost
+			// (Dreamcast) the object pointer buffers: words a tile's bin holds per list (opaque, opaque modifier, translucent, translucent modifier,
+			// punch-through: 0, 8, 16 or 32), and how many more sets of bins a tile takes when one fills (what is past the last is lost)
+			extern uint8_t bins[5];
+			extern uint32_t binOverflow;
 			extern bool tileCut; // (Dreamcast) a render target (the projected shadows' map) drawn through its own tiles, not the screen's
 			// how draws are lit: not at all (their textures as they are); by the light all around them (an ambient cube: their place's probes, the scene's
 			// ambient, their lights folded in); and their lights as directions from where they are; and each light at each vertex

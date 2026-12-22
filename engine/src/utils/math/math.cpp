@@ -24,7 +24,8 @@ uf::stl::vector<pod::Vector3f> uf::math::fibonacciSphere( int num ) {
 
 void uf::matrix::transformWeighted( const pod::Matrix4t<float>& matrix, const pod::Vector3t<float>* positions, const uint32_t* vertices, const float* weights, size_t count, pod::Vector3t<float>* out, float w ) {
 #if UF_ENV_DREAMCAST
-	MATH_Load_XMTRX( (ALL_FLOATS_STRUCT*) &matrix[0] );
+	alignas(8) pod::Matrix4t<float> aligned;
+	MATH_Load_XMTRX( (ALL_FLOATS_STRUCT*) &uf::matrix::impl::paired( matrix, aligned )[0] );
 	for ( size_t i = 0; i < count; ++i ) {
 		const auto& p = positions[vertices[i]];
 		const RETURN_VECTOR_STRUCT r = MATH_Matrix_Transform( p.x, p.y, p.z, w );
