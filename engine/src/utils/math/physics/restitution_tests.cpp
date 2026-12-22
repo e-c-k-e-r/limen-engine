@@ -1,36 +1,36 @@
 // What a body does when it meets something that does not move (run with `test Restitution`)
-#include <uf/utils/math/physics/impl.h>
-#include <uf/engine/object/object.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/engine/object/object.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
 	struct Bounce { float peak = 0; float leaving = 0; };
 	Bounce drop( float restitution, float height ) {
-		auto saved = uf::physics::settings;
+		auto saved = limen::physics::settings;
 		Bounce result;
 		{
-			uf::physics::World world;
+			limen::physics::World world;
 			world.gravity = { 0, -9.81f, 0 };
-			uf::Object floorObject, ballObject;
-			auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
-			uf::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
+			limen::Object floorObject, ballObject;
+			auto& floor = limen::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
+			limen::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
 			floor.transform->position = { 0, -0.5f, 0 };
 			floor.material.restitution = 1.0f;
-			auto& ball = uf::physics::create( world, ballObject, 1.0f, pod::Vector3f{} );
-			uf::physics::initialize( ball, pod::Sphere{ 0.2f } );
+			auto& ball = limen::physics::create( world, ballObject, 1.0f, pod::Vector3f{} );
+			limen::physics::initialize( ball, pod::Sphere{ 0.2f } );
 			ball.transform->position = { 0, 0.2f + height, 0 };
 			ball.material.restitution = restitution;
 			ball.linearDamping = 0.0f;
 			bool landed = false;
 			for ( int i = 0; i < 240; ++i ) {
-				uf::physics::substep( world, 1.0f / 60.0f, uf::physics::settings.substeps );
+				limen::physics::substep( world, 1.0f / 60.0f, limen::physics::settings.substeps );
 				if ( ball.velocity.y > 0.05f ) { landed = true; result.leaving = std::max( result.leaving, ball.velocity.y ); }
 				if ( landed ) result.peak = std::max( result.peak, ball.transform->position.y - 0.2f );
 			}
-			uf::physics::destroy( ballObject );
-			uf::physics::destroy( floorObject );
+			limen::physics::destroy( ballObject );
+			limen::physics::destroy( floorObject );
 		}
-		uf::physics::settings = saved;
+		limen::physics::settings = saved;
 		return result;
 	}
 }

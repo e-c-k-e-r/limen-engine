@@ -1,11 +1,11 @@
-#include <uf/utils/image/image.h>
-#include <uf/utils/math/quant.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/string/hash.h>
-#include <uf/utils/io/vfs.h>
+#include <limen/utils/image/image.h>
+#include <limen/utils/math/quant.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/string/hash.h>
+#include <limen/utils/io/vfs.h>
 #include <fstream>
-#include <uf/utils/memory/memcpy.h>
-#if UF_ENV_DREAMCAST
+#include <limen/utils/memory/memcpy.h>
+#if LIMEN_ENV_DREAMCAST
 
 #define STBI_NO_JPEG
 #define STBI_NO_BMP
@@ -17,14 +17,14 @@
 
 #endif
 
-#if UF_USE_ZLIB && !UF_ENV_DREAMCAST
-#include <uf/ext/zlib/zlib.h>
+#if LIMEN_USE_ZLIB && !LIMEN_ENV_DREAMCAST
+#include <limen/ext/zlib/zlib.h>
 #include <cstdlib>
 #include <cstring>
 // (a PNG's data deflated by zlib at its fastest: stb's own deflate takes three times as long for a bigger file, and zlib's slowest saves a few percent more)
 namespace {
 	unsigned char* zlibDeflate( unsigned char* data, int length, int* written, int ) {
-		uf::stl::vector<uint8_t> deflated;
+		limen::stl::vector<uint8_t> deflated;
 		if ( !ext::zlib::compress( deflated, data, (size_t) length, 1 ) ) return NULL;
 		auto* out = (unsigned char*) malloc( deflated.size() ); // (stb frees it)
 		if ( !out ) return NULL;
@@ -39,11 +39,11 @@ namespace {
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image.h>
 #include <stb/stb_image_write.h>
-#include <uf/utils/renderer/enums.h>
+#include <limen/utils/renderer/enums.h>
 
 namespace {
 	void stbi_buffer_write_func(void *context, void *data, int size) {
-		auto* buffer = static_cast<uf::stl::vector<uint8_t>*>(context);
+		auto* buffer = static_cast<limen::stl::vector<uint8_t>*>(context);
 		auto* bytes = static_cast<uint8_t*>(data);
 		buffer->insert(buffer->end(), bytes, bytes + size);
 	}
@@ -57,7 +57,7 @@ namespace {
 		exp = exp + (127 - 15);
 		uint32_t f = (exp << 23) | (mant << 13);
 		float val;
-		uf::stl::memcpy(&val, &f, sizeof(float));
+		limen::stl::memcpy(&val, &f, sizeof(float));
 
 		return (uint8_t)(std::min(std::max(val, 0.0f), 1.0f) * 255.0f);
 	}
@@ -70,7 +70,7 @@ namespace {
 		exp = exp + (127 - 15);
 		uint32_t f = (exp << 23) | (mant << 13);
 		float val;
-		uf::stl::memcpy(&val, &f, sizeof(float));
+		limen::stl::memcpy(&val, &f, sizeof(float));
 		return val;
 	}
 }
@@ -150,23 +150,23 @@ namespace impl {
 }
 
 
-bool uf::image::open( pod::Image& image, const uf::stl::string& filename, bool flip ) {
-	uf::stl::vector<uint8_t> buffer;
-	if ( !uf::io::readAsBuffer( buffer, filename ) ) {
+bool limen::image::open( pod::Image& image, const limen::stl::string& filename, bool flip ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::readAsBuffer( buffer, filename ) ) {
 		return false;
 	}
 
-	auto extension = uf::io::extension( filename );
-#if UF_ENV_DREAMCAST
+	auto extension = limen::io::extension( filename );
+#if LIMEN_ENV_DREAMCAST
 	if ( extension != "dtex" ) {
-		UF_MSG_WARNING("non-dtex loading is highly discouraged on this platform: {}", filename);
+		LIMEN_MSG_WARNING("non-dtex loading is highly discouraged on this platform: {}", filename);
 	}
 #endif
 
 	image.filename = filename;
-	return uf::image::open(image, buffer, extension, flip);
+	return limen::image::open(image, buffer, extension, flip);
 }
-bool uf::image::open( pod::Image& image, const uf::stl::vector<uint8_t>& buffer, const uf::stl::string& formatHint, bool flip ) {
+bool limen::image::open( pod::Image& image, const limen::stl::vector<uint8_t>& buffer, const limen::stl::string& formatHint, bool flip ) {
 	image.pixels.clear();
 	int width = 0, height = 0, channelsDud = 0, bpp = 8, channels = 4;
 
@@ -181,17 +181,17 @@ bool uf::image::open( pod::Image& image, const uf::stl::vector<uint8_t>& buffer,
 		} header;
 
 		if ( buffer.size() < sizeof(header) ) {
-			UF_EXCEPTION("IO error: DTEX buffer is too small to contain a header");
+			LIMEN_EXCEPTION("IO error: DTEX buffer is too small to contain a header");
 			return false;
 		}
-		uf::stl::memcpy(&header, buffer.data(), sizeof(header));
+		limen::stl::memcpy(&header, buffer.data(), sizeof(header));
 		if ( buffer.size() < sizeof(header) + header.size ) {
-			UF_EXCEPTION("IO error: DTEX buffer is truncated or corrupted");
+			LIMEN_EXCEPTION("IO error: DTEX buffer is truncated or corrupted");
 			return false;
 		}
 
 		image.pixels.resize(header.size);
-		uf::stl::memcpy( image.pixels.data(), buffer.data() + sizeof(header), header.size );
+		limen::stl::memcpy( image.pixels.data(), buffer.data() + sizeof(header), header.size );
 
 		// palette data:  buffer.data() + sizeof(header) + header.size
 
@@ -204,9 +204,9 @@ bool uf::image::open( pod::Image& image, const uf::stl::vector<uint8_t>& buffer,
 		height = header.height;
 
 		bpp = 4;
-		if ( format > 2 ) { UF_EXCEPTION("Image error: invalid texture format"); return false; }
-		if ( !compressed && !twiddled ) { UF_EXCEPTION("Unsupported configuration: compressed={}, twiddled={}, format={}", compressed, twiddled, format); return false; }
-		namespace Format = uf::renderer::enums::Format;
+		if ( format > 2 ) { LIMEN_EXCEPTION("Image error: invalid texture format"); return false; }
+		if ( !compressed && !twiddled ) { LIMEN_EXCEPTION("Unsupported configuration: compressed={}, twiddled={}, format={}", compressed, twiddled, format); return false; }
+		namespace Format = limen::renderer::enums::Format;
 		image.format = format + ( !compressed ? Format::PVR_ARGB1555_TWID : twiddled ? ( mipmapped ? Format::PVR_ARGB1555_VQ_MIPMAP_TWID : Format::PVR_ARGB1555_VQ_TWID ) : ( mipmapped ? Format::PVR_ARGB1555_VQ_MIPMAP : Format::PVR_ARGB1555_VQ ) );
 		if ( format == 1 ) channels = 3;
 	} else
@@ -219,13 +219,13 @@ bool uf::image::open( pod::Image& image, const uf::stl::vector<uint8_t>& buffer,
 		if ( stbi_is_hdr_from_memory( buffer.data(), buffer.size() ) ) {
 			float* stbi_pixels = stbi_loadf_from_memory( buffer.data(), buffer.size(), &width, &height, &channelsDud, STBI_rgb_alpha );
 			if ( !stbi_pixels ) {
-				UF_EXCEPTION("Image error: stb_image failed to decode HDR buffer");
+				LIMEN_EXCEPTION("Image error: stb_image failed to decode HDR buffer");
 				return false;
 			}
 
 			size_t len = width * height * 4 * sizeof(float);
 			image.pixels.resize( len );
-			uf::stl::memcpy( image.pixels.data(), stbi_pixels, len );
+			limen::stl::memcpy( image.pixels.data(), stbi_pixels, len );
 			stbi_image_free(stbi_pixels);
 
 			bpp = 32;
@@ -233,13 +233,13 @@ bool uf::image::open( pod::Image& image, const uf::stl::vector<uint8_t>& buffer,
 		} else {
 			uint8_t* stbi_pixels = stbi_load_from_memory( buffer.data(), buffer.size(), &width, &height, &channelsDud, STBI_rgb_alpha );
 			if ( !stbi_pixels ) {
-				UF_EXCEPTION("Image error: stb_image failed to decode buffer");
+				LIMEN_EXCEPTION("Image error: stb_image failed to decode buffer");
 				return false;
 			}
 
 			size_t len = width * height * 4;
 			image.pixels.resize( len );
-			uf::stl::memcpy( image.pixels.data(), stbi_pixels, len );
+			limen::stl::memcpy( image.pixels.data(), stbi_pixels, len );
 			stbi_image_free(stbi_pixels);
 
 			bpp = 8;
@@ -253,43 +253,43 @@ bool uf::image::open( pod::Image& image, const uf::stl::vector<uint8_t>& buffer,
 	image.channels = channels;
 	return true;
 }
-void uf::image::clear( pod::Image& image ) {
+void limen::image::clear( pod::Image& image ) {
 	image.pixels.clear();
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 	image.pixels.shrink_to_fit();
 #endif
 }
 
-void uf::image::load( pod::Image& image, const pod::Image::pixel_t::type_t* pointer, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip ) {
+void limen::image::load( pod::Image& image, const pod::Image::pixel_t::type_t* pointer, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip ) {
 	image.size = size;
 	image.bpp = bpp * channels;
 	image.channels = channels;
 
 	size_t len = size.x * size.y * channels;
-	UF_ASSERT( len > 0 );
+	LIMEN_ASSERT( len > 0 );
 	image.pixels.clear();
 	image.pixels.resize( len );
 
-	if ( pointer ) uf::stl::memcpy( &image.pixels[0], pointer, len );
+	if ( pointer ) limen::stl::memcpy( &image.pixels[0], pointer, len );
 	else memset( &image.pixels[0], 0, len );
 
-	if ( flip ) uf::image::flip( image );
+	if ( flip ) limen::image::flip( image );
 }
-void uf::image::load( pod::Image& image, const pod::Image::container_t& container, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip ) {
+void limen::image::load( pod::Image& image, const pod::Image::container_t& container, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip ) {
 	image.size = size;
 	image.bpp = bpp * channels;
 	image.channels = channels;
 	image.pixels = container;
 
-	if ( flip ) uf::image::flip( image );
+	if ( flip ) limen::image::flip( image );
 }
-bool uf::image::save( const pod::Image& image, const uf::stl::string& filename, bool flip ) {
-	uf::stl::vector<uint8_t> buffer;
-	uf::image::save( image, buffer, flip, uf::string::lowercase( uf::io::extension( filename ) ) );
+bool limen::image::save( const pod::Image& image, const limen::stl::string& filename, bool flip ) {
+	limen::stl::vector<uint8_t> buffer;
+	limen::image::save( image, buffer, flip, limen::string::lowercase( limen::io::extension( filename ) ) );
 	if ( buffer.empty() ) return false;
-	return uf::vfs::write( filename, buffer.data(), buffer.size() ) > 0;
+	return limen::vfs::write( filename, buffer.data(), buffer.size() ) > 0;
 }
-void uf::image::save( const pod::Image& image, uf::stl::vector<uint8_t>& buffer, bool flip, const uf::stl::string& format ) {
+void limen::image::save( const pod::Image& image, limen::stl::vector<uint8_t>& buffer, bool flip, const limen::stl::string& format ) {
 	buffer.clear();
 
 	if ( image.pixels.empty() ) return;
@@ -298,9 +298,9 @@ void uf::image::save( const pod::Image& image, uf::stl::vector<uint8_t>& buffer,
 	uint h = image.pixels.size() / (w * (image.bpp / 8));
 	auto* pixels = &image.pixels[0];
 	// (what it is written as: what was asked, else what its own name is when that is written here, else PNG; not what it was read from: a VTF, a dtex)
-	const auto writable = []( const uf::stl::string& e ) { return e == "png" || e == "jpg" || e == "jpeg" || e == "hdr"; };
-	const uf::stl::string own = uf::string::lowercase( uf::io::extension( image.filename ) );
-	const uf::stl::string extension = !format.empty() ? format : writable( own ) ? own : "png";
+	const auto writable = []( const limen::stl::string& e ) { return e == "png" || e == "jpg" || e == "jpeg" || e == "hdr"; };
+	const limen::stl::string own = limen::string::lowercase( limen::io::extension( image.filename ) );
+	const limen::stl::string extension = !format.empty() ? format : writable( own ) ? own : "png";
 	stbi_flip_vertically_on_write(flip);
 	
 	if ( extension == "hdr" ) {
@@ -309,31 +309,31 @@ void uf::image::save( const pod::Image& image, uf::stl::vector<uint8_t>& buffer,
 		} else if ( image.bpp == 64 ) {
 			size_t pixelCount = w * h * image.channels;
 			
-			uf::stl::vector<float> temp32(pixelCount);
+			limen::stl::vector<float> temp32(pixelCount);
 			const uint16_t* halfPixels = (const uint16_t*)pixels;
 			for ( size_t i = 0; i < pixelCount; ++i ) temp32[i] = ::halfToFloat(halfPixels[i]);
 			stbi_write_hdr_to_func(stbi_buffer_write_func, &buffer, w, h, image.channels, temp32.data());
 		} else {
-			UF_MSG_ERROR("Cannot save 8-bit image natively as HDR.");
+			LIMEN_MSG_ERROR("Cannot save 8-bit image natively as HDR.");
 		}
 	} else if ( extension == "png" ) {
 		stbi_write_png_to_func(stbi_buffer_write_func, &buffer, w, h, image.channels, pixels, w * image.channels);
 	} else if ( extension == "jpg" || extension == "jpeg" ) {
 		stbi_write_jpg_to_func(stbi_buffer_write_func, &buffer, w, h, image.channels, pixels, 90); // quality
 	} else {
-		UF_MSG_ERROR("Unsupported image save format: {}", extension);
+		LIMEN_MSG_ERROR("Unsupported image save format: {}", extension);
 	}
 }
-void uf::image::save( const pod::Image& image, std::ostream& stream ) {
+void limen::image::save( const pod::Image& image, std::ostream& stream ) {
 
 }
 
-void uf::image::layers( pod::Image& image, size_t layers ) {
+void limen::image::layers( pod::Image& image, size_t layers ) {
 	if ( image.layers != layers ) image.size.y /= MAX(1, layers);
 	image.layers = layers;
 }
 
-pod::Image::pixel_t uf::image::at( pod::Image& image, const pod::Vector2ui& at ) {
+pod::Image::pixel_t limen::image::at( pod::Image& image, const pod::Vector2ui& at ) {
 	size_t i = at.x * image.channels + image.size.x * image.channels * at.y;
 	return {
 		image.pixels[i++],
@@ -343,11 +343,11 @@ pod::Image::pixel_t uf::image::at( pod::Image& image, const pod::Vector2ui& at )
 	};
 }
 
-uf::stl::string uf::image::hash( const pod::Image& image ) {
-	return uf::string::sha256( image.pixels );
+limen::stl::string limen::image::hash( const pod::Image& image ) {
+	return limen::string::sha256( image.pixels );
 }
 
-void uf::image::flip( pod::Image& image ) {
+void limen::image::flip( pod::Image& image ) {
 	auto w = image.size.x;
 	auto h = image.size.y;
 	uint8_t* pixels = &image.pixels[0];
@@ -360,7 +360,7 @@ void uf::image::flip( pod::Image& image ) {
 		}
 	}
 }
-void uf::image::padToPowerOfTwo( pod::Image& image ) {
+void limen::image::padToPowerOfTwo( pod::Image& image ) {
 	pod::Vector2ui next = {
 		image.size.x,
 		image.size.y
@@ -406,24 +406,24 @@ void uf::image::padToPowerOfTwo( pod::Image& image ) {
 	image.pixels.insert( image.pixels.end(), (uint8_t*) buffer, buffer + len );
 	delete[] buffer;
 }
-void uf::image::convert( pod::Image& image, const uf::stl::string& from, const uf::stl::string& to ) {
+void limen::image::convert( pod::Image& image, const limen::stl::string& from, const limen::stl::string& to ) {
 /*
 	pod::Image::container_t pixels = std::move(image.pixels);
-	if ( uf::string::lowercase(to) != "rgba" ) {
+	if ( limen::string::lowercase(to) != "rgba" ) {
 	} else {
 		image.pixels.reserve(image.size.x * image.size.y * 4);
 		for ( size_t i = 0; i < image.size.x * image.size.y * image.channels; i += image.channels ) {
-			if ( uf::string::lowercase(from) == "r" ) {
+			if ( limen::string::lowercase(from) == "r" ) {
 				image.pixels.emplace_back( pixels[i] );
 				image.pixels.emplace_back( pixels[i] );
 				image.pixels.emplace_back( pixels[i] );
 				image.pixels.emplace_back( 0xFF );
-			} else if ( uf::string::lowercase(from) == "ra" ) {
+			} else if ( limen::string::lowercase(from) == "ra" ) {
 				image.pixels.emplace_back( pixels[i+0] );
 				image.pixels.emplace_back( pixels[i+0] );
 				image.pixels.emplace_back( pixels[i+0] );
 				image.pixels.emplace_back( pixels[i+1] );
-			} else if ( uf::string::lowercase(from) == "rgba" ) {
+			} else if ( limen::string::lowercase(from) == "rgba" ) {
 				image.pixels.emplace_back( pixels[i+0] );
 				image.pixels.emplace_back( pixels[i+1] );
 				image.pixels.emplace_back( pixels[i+2] );
@@ -439,7 +439,7 @@ void uf::image::convert( pod::Image& image, const uf::stl::string& from, const u
 	}
 */
 }
-pod::Image uf::image::overlay( const pod::Image& image, const pod::Image& top, const pod::Vector2ui& corner ) {
+pod::Image limen::image::overlay( const pod::Image& image, const pod::Image& top, const pod::Vector2ui& corner ) {
 	pod::Image out = image;
 	for (size_t y = 0; y < top.size.y; ++y) {
 		for (size_t x = 0; x < top.size.x; ++x) {
@@ -460,7 +460,7 @@ pod::Image uf::image::overlay( const pod::Image& image, const pod::Image& top, c
 	}
 	return out;
 }
-pod::Image uf::image::replace( const pod::Image& image, const pod::Image::pixel_t& from, const pod::Image::pixel_t& to ) {
+pod::Image limen::image::replace( const pod::Image& image, const pod::Image::pixel_t& from, const pod::Image::pixel_t& to ) {
 	pod::Image out = image;
 	for ( auto i = 0; i < out.pixels.size(); i += out.channels ) {
 		if (out.pixels[i]   == from[0] &&
@@ -475,7 +475,7 @@ pod::Image uf::image::replace( const pod::Image& image, const pod::Image::pixel_
 	}
 	return out;
 }
-pod::Image uf::image::crop( const pod::Image& image, const pod::Vector2ui& start, const pod::Vector2ui& end ) {
+pod::Image limen::image::crop( const pod::Image& image, const pod::Vector2ui& start, const pod::Vector2ui& end ) {
 	pod::Image out = image;
 	out.size = { end.x - start.x, end.y - start.y };
 	out.pixels.assign(out.size.x * out.size.y * image.channels, 0);
@@ -489,14 +489,14 @@ pod::Image uf::image::crop( const pod::Image& image, const pod::Vector2ui& start
 	}
 	return out;
 }
-pod::Image uf::image::scale( const pod::Image& image, const pod::Vector2ui& size, const uf::stl::string& _filter ) {
-	auto filter = uf::string::lowercase( _filter );
+pod::Image limen::image::scale( const pod::Image& image, const pod::Vector2ui& size, const limen::stl::string& _filter ) {
+	auto filter = limen::string::lowercase( _filter );
 	if ( filter == "nearest" ) return impl::scaleNearest( image, size );
 	if ( filter == "linear" || filter == "bilinear" ) return impl::scaleBilinear( image, size );\
-	UF_EXCEPTION("unrecognized scale filter: {}", filter );
+	LIMEN_EXCEPTION("unrecognized scale filter: {}", filter );
 }
 
-pod::Image uf::image::halve( const pod::Image& image ) {
+pod::Image limen::image::halve( const pod::Image& image ) {
 	if ( image.bpp != image.channels * 8 || image.channels == 0 || image.size.x < 2 || image.size.y < 2 || image.pixels.size() < (size_t) image.size.x * image.size.y * image.channels ) return image;
 	pod::Image out = image;
 	out.size = { std::max<uint32_t>( image.size.x / 2, 1 ), std::max<uint32_t>( image.size.y / 2, 1 ) };
@@ -512,7 +512,7 @@ pod::Image uf::image::halve( const pod::Image& image ) {
 	return out;
 }
 
-void uf::image::decodeRGBE( pod::Image& image ) {
+void limen::image::decodeRGBE( pod::Image& image ) {
 	if ( image.channels != 4 || image.pixels.size() != (size_t) image.size.x * image.size.y * 4 ) return; // (a byte a channel: a compressed one is handled on its own when exported; `bpp` is a pixel's bits or a channel's, as it was loaded)
 	auto* pixels = (pod::Vector4ub*) image.pixels.data();
 	auto& size = image.size;
@@ -524,13 +524,13 @@ void uf::image::decodeRGBE( pod::Image& image ) {
 		}
 
 		const float gamma = 1.0f / 2.2f;
-		auto linear = uf::quant::decodeRGBE( &pixel.x );
+		auto linear = limen::quant::decodeRGBE( &pixel.x );
 		// tone-map
 		FOR_EACH( 3, {
 			linear[i] = linear[i] / ( 1 + linear[i] );
 		});
 		// gamma correct
-		linear = uf::vector::pow( uf::vector::clamp( linear, 0.0f, 1.0f ), gamma );
+		linear = limen::vector::pow( limen::vector::clamp( linear, 0.0f, 1.0f ), gamma );
 		// 0-1 => 0-255
 		linear *= 255.0f;
 		pixel = { (uint8_t)(linear.x), (uint8_t)(linear.y), (uint8_t)(linear.z), 255 };

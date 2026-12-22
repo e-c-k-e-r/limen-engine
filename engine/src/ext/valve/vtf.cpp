@@ -1,13 +1,13 @@
-#if UF_USE_VALVE
-#include <uf/engine/asset/asset.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/ext/valve/bsp.h>
-#include <uf/ext/valve/mdl.h>
-#include <uf/ext/valve/vtf.h>
-#include <uf/ext/valve/vpk.h>
-#include <uf/ext/valve/common.h>
-#include <uf/ext/valve/keyvalues.h>
-#include <uf/utils/memory/memcpy.h>
+#if LIMEN_USE_VALVE
+#include <limen/engine/asset/asset.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/ext/valve/bsp.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/vpk.h>
+#include <limen/ext/valve/common.h>
+#include <limen/ext/valve/keyvalues.h>
+#include <limen/utils/memory/memcpy.h>
 
 namespace impl {
 	constexpr uint32_t IMAGE_FORMAT_RGBA8888 = 0;
@@ -149,7 +149,7 @@ namespace impl {
 		exp = exp + (127 - 15);
 		uint32_t f = (exp << 23) | (mant << 13);
 		float val;
-		uf::stl::memcpy(&val, &f, sizeof(float));
+		limen::stl::memcpy(&val, &f, sizeof(float));
 
 		return (uint8_t)(std::min(std::max(val, 0.0f), 1.0f) * 255.0f);
 	}
@@ -162,7 +162,7 @@ namespace impl {
 		exp = exp + (127 - 15);
 		uint32_t f = (exp << 23) | (mant << 13);
 		float val;
-		uf::stl::memcpy(&val, &f, sizeof(float));
+		limen::stl::memcpy(&val, &f, sizeof(float));
 		return val;
 	}
 
@@ -277,25 +277,25 @@ namespace impl {
 namespace {
 	const int dxLevel = 95;
 
-	bool loadVmtAt( ext::valve::Vmt& dict, const uf::stl::string& filename, size_t depth );
+	bool loadVmtAt( ext::valve::Vmt& dict, const limen::stl::string& filename, size_t depth );
 	// the whole of the text a number
-	bool numberIn( const uf::stl::string& text, float& out ) {
+	bool numberIn( const limen::stl::string& text, float& out ) {
 		if ( text.empty() ) return false;
 		char* end = nullptr;
 		out = std::strtof( text.c_str(), &end );
 		return end == text.c_str() + text.size();
 	}
 
-	uf::stl::string lowercase( uf::stl::string string ) {
+	limen::stl::string lowercase( limen::stl::string string ) {
 		std::transform( string.begin(), string.end(), string.begin(), ::tolower );
 		return string;
 	}
 
 	// `>=dx90`, `<dx90_20b`, `dx80` hold when the PC's level matches, a PC has all variants
 	// `lightmappedgeneric_dx9` is shader and level, levels 9, 90, 95 are in
-	bool dxBlockApplies( const uf::stl::string& name ) {
+	bool dxBlockApplies( const limen::stl::string& name ) {
 		size_t suffix = name.rfind( "_dx" );
-		if ( suffix != uf::stl::string::npos && suffix > 0 ) {
+		if ( suffix != limen::stl::string::npos && suffix > 0 ) {
 			int level = std::atoi( name.c_str() + suffix + 3 );
 			if ( level < 10 ) level *= 10; // `_DX9` is `_DX90`
 			return 90 <= level && level <= dxLevel;
@@ -304,7 +304,7 @@ namespace {
 		while ( at < name.size() && ( name[at] == '<' || name[at] == '>' || name[at] == '=' ) ) ++at;
 		if ( name.compare( at, 2, "dx" ) != 0 ) return false;
 		int level = std::atoi( name.c_str() + at + 2 );
-		uf::stl::string comparison = name.substr( 0, at );
+		limen::stl::string comparison = name.substr( 0, at );
 		if ( comparison == ">=" ) return dxLevel >= level;
 		if ( comparison == ">" ) return dxLevel > level;
 		if ( comparison == "<=" ) return dxLevel <= level;
@@ -314,12 +314,12 @@ namespace {
 
 	void flattenVmt( ext::valve::Vmt& dict, const ext::valve::KeyValues& shader, size_t depth ) {
 		for ( auto& entry : shader.children ) {
-			uf::stl::string key = lowercase( entry.key );
+			limen::stl::string key = lowercase( entry.key );
 			if ( entry.block ) {
 				if ( key == "insert" || key == "replace" || dxBlockApplies( key ) ) flattenVmt( dict, entry, depth );
 				continue;
 			}
-			uf::stl::string value = lowercase( entry.value );
+			limen::stl::string value = lowercase( entry.value );
 			std::replace( value.begin(), value.end(), '\\', '/' );
 			if ( key == "include" ) {
 				if ( depth < 8 ) loadVmtAt( dict, value, depth + 1 );
@@ -329,12 +329,12 @@ namespace {
 		}
 	}
 
-	bool parseVmtAt( ext::valve::Vmt& dict, const uf::stl::string& text, size_t depth ) {
+	bool parseVmtAt( ext::valve::Vmt& dict, const limen::stl::string& text, size_t depth ) {
 		ext::valve::KeyValues vmt;
 		ext::valve::parseKeyValues( vmt, text );
 		for ( auto& shader : vmt.children ) {
 			if ( !shader.block ) continue;
-			uf::stl::string name = lowercase( shader.key );
+			limen::stl::string name = lowercase( shader.key );
 			if ( name != "patch" ) dict.values["shader"] = name;
 			flattenVmt( dict, shader, depth );
 			return true;
@@ -342,36 +342,36 @@ namespace {
 		return false;
 	}
 
-	bool loadVmtAt( ext::valve::Vmt& dict, const uf::stl::string& filename, size_t depth ) {
-		uf::stl::string content;
-		if ( !uf::io::readAsString( content, filename ) ) return false;
+	bool loadVmtAt( ext::valve::Vmt& dict, const limen::stl::string& filename, size_t depth ) {
+		limen::stl::string content;
+		if ( !limen::io::readAsString( content, filename ) ) return false;
 		parseVmtAt( dict, content, depth );
 		return true;
 	}
 }
 
 // a vmt is a shader name and a block of `$` parameters: a dictionary by lowercase name, the shader under `shader`; a patch takes its material's
-bool ext::valve::parseVmt( ext::valve::Vmt& dict, const uf::stl::string& text ) {
+bool ext::valve::parseVmt( ext::valve::Vmt& dict, const limen::stl::string& text ) {
 	return parseVmtAt( dict, text, 0 );
 }
 
-bool ext::valve::loadVmt( ext::valve::Vmt& dict, const uf::stl::string& filename ) {
+bool ext::valve::loadVmt( ext::valve::Vmt& dict, const limen::stl::string& filename ) {
 	return loadVmtAt( dict, filename, 0 );
 }
-uf::stl::string ext::valve::Vmt::text( const uf::stl::string& key, const uf::stl::string& fallback ) const {
+limen::stl::string ext::valve::Vmt::text( const limen::stl::string& key, const limen::stl::string& fallback ) const {
 	const auto found = values.find( key );
 	float number = 0;
 	return found == values.end() || ::numberIn( found->second, number ) ? fallback : found->second;
 }
-float ext::valve::Vmt::number( const uf::stl::string& key, float fallback ) const {
+float ext::valve::Vmt::number( const limen::stl::string& key, float fallback ) const {
 	const auto found = values.find( key );
 	float number = 0;
 	return found != values.end() && ::numberIn( found->second, number ) ? number : fallback;
 }
 
-bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
-	uf::stl::vector<uint8_t> buffer;
-	if ( !uf::io::readAsBuffer(buffer, filename) ) return false;
+bool ext::valve::loadVtf( pod::Image& image, const limen::stl::string& filename ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::readAsBuffer(buffer, filename) ) return false;
 
 	const impl::VTFHeader* header = (const impl::VTFHeader*)(buffer.data());
 	if ( strncmp(header->signature, "VTF", 3) != 0 ) return false;
@@ -390,7 +390,7 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 			break;
 		}
 		default: {
-			UF_MSG_ERROR("VTF '{}' has unrecognized format: 0x{:x}", filename, header->highResImageFormat);
+			LIMEN_MSG_ERROR("VTF '{}' has unrecognized format: 0x{:x}", filename, header->highResImageFormat);
 		} break;
 	}
 
@@ -426,7 +426,7 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 	image.channels = 4;
 	image.bpp = 8 * bytesPerPixel;
 	image.layers = numFrames;
-	image.format = isHDR ? uf::renderer::enums::Format::R16G16B16A16_SFLOAT : uf::renderer::enums::Format::R8G8B8A8_UNORM;
+	image.format = isHDR ? limen::renderer::enums::Format::R16G16B16A16_SFLOAT : limen::renderer::enums::Format::R8G8B8A8_UNORM;
 	image.pixels.resize( header->width * header->height * bytesPerPixel * outputFaces * numFrames );
 
 	int faceSize = header->width * header->height;
@@ -505,17 +505,17 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 				}
 				offset += faceSize * 2;
 			} else if ( header->highResImageFormat == impl::IMAGE_FORMAT_RGBA16161616F ) {
-				uf::stl::memcpy(outPixels, data, faceSize * 8);
+				limen::stl::memcpy(outPixels, data, faceSize * 8);
 				offset += faceSize * 8;
 			} else {
-				UF_MSG_ERROR("VTF '{}' has unimplemented format: 0x{:x}", filename, header->highResImageFormat );
+				LIMEN_MSG_ERROR("VTF '{}' has unimplemented format: 0x{:x}", filename, header->highResImageFormat );
 			}
 
 			if ( isCubemap ) {
 				int mode = faceModes[mappedFace];
 				if ( mode == 0 ) continue;
-				uf::stl::vector<uint8_t> temp(faceSize * bytesPerPixel);
-				uf::stl::memcpy(temp.data(), outPixels, faceSize * bytesPerPixel);
+				limen::stl::vector<uint8_t> temp(faceSize * bytesPerPixel);
+				limen::stl::memcpy(temp.data(), outPixels, faceSize * bytesPerPixel);
 
 				int size = header->width;
 				int max = size - 1;
@@ -537,7 +537,7 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 						int srcIdx = (srcY * size + srcX) * bytesPerPixel;
 						int dstIdx = (y * size + x) * bytesPerPixel;
 
-						uf::stl::memcpy(&outPixels[dstIdx], &temp[srcIdx], bytesPerPixel);
+						limen::stl::memcpy(&outPixels[dstIdx], &temp[srcIdx], bytesPerPixel);
 					}
 				}
 			}
@@ -549,15 +549,15 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 }
 
 // image loaders: a vtf, and a vmt as its $basetexture from the same mount
-static uf::StaticInitialization valveImageLoaders( []{
-	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "vtf" }, []( pod::Image& image, uf::asset::Payload& payload ) {
+static limen::StaticInitialization valveImageLoaders( []{
+	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "vtf" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		return ext::valve::loadVtf( image, payload.filename );
 	} );
-	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "vmt" }, []( pod::Image& image, uf::asset::Payload& payload ) {
+	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "vmt" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		ext::valve::Vmt vmt;
 		if ( !ext::valve::loadVmt( vmt, payload.filename ) || vmt.text( "$basetexture" ).empty() ) return false;
-		const size_t at = uf::string::lowercase( payload.filename ).rfind( "materials/" );
-		const uf::stl::string root = at == uf::stl::string::npos ? "" : payload.filename.substr( 0, at );
+		const size_t at = limen::string::lowercase( payload.filename ).rfind( "materials/" );
+		const limen::stl::string root = at == limen::stl::string::npos ? "" : payload.filename.substr( 0, at );
 		return ext::valve::loadVtf( image, FMT_FORMAT( "{}materials/{}.vtf", root, vmt.text( "$basetexture" ) ) );
 	} );
 } );

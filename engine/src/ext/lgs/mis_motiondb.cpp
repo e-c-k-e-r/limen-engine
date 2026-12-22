@@ -1,19 +1,19 @@
 // the game's motion database (Data/motiondb.bin), see mis_internal.h; not a public header
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
 #include <cctype>
 
 namespace {
 	// a list of names: each a '+' and 16 bytes (0-padded), or none
-	void names( uf::stl::reader& in, uf::stl::vector<uf::stl::string>& out ) {
+	void names( limen::stl::reader& in, limen::stl::vector<limen::stl::string>& out ) {
 		in.u32(); in.u32();
 		const int32_t count = (int32_t) in.u32();
 		for ( int32_t i = 0; in.ok() && i < count && i < 100000; ++i ) {
-			uf::stl::string name;
+			limen::stl::string name;
 			if ( in.u8() == '+' ) {
 				char raw[16];
 				if ( !in.bytes( raw, sizeof(raw) ) ) break;
-				name = uf::stl::string( raw, strnlen( raw, sizeof(raw) ) );
+				name = limen::stl::string( raw, strnlen( raw, sizeof(raw) ) );
 				std::transform( name.begin(), name.end(), name.begin(), ::tolower );
 			}
 			out.emplace_back( std::move( name ) );
@@ -23,28 +23,28 @@ namespace {
 
 namespace impl {
 	// cMotionDatabase::Load: motion names and a record of each, flags skipped
-	bool MotionDatabase::load( const uf::stl::string& filename ) {
+	bool MotionDatabase::load( const limen::stl::string& filename ) {
 		if ( loaded ) return true;
 		if ( failed ) return false;
 		failed = true;
 
-		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::io::exists( filename ) || !uf::io::readAsBuffer( buffer, filename ) || buffer.size() < 276 ) return false;
-		const uint32_t inventory = uf::stl::reader( buffer ).u32();
+		limen::stl::vector<uint8_t> buffer;
+		if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( buffer, filename ) || buffer.size() < 276 ) return false;
+		const uint32_t inventory = limen::stl::reader( buffer ).u32();
 		if ( (size_t) inventory + 4 > buffer.size() ) return false;
-		uf::stl::reader entries( buffer.data() + inventory, buffer.size() - inventory );
+		limen::stl::reader entries( buffer.data() + inventory, buffer.size() - inventory );
 		size_t start = 0, end = 0;
 		for ( uint32_t i = 0, count = entries.u32(); i < count; ++i ) {
 			char raw[12];
 			if ( !entries.bytes( raw, sizeof(raw) ) ) break;
-			const uf::stl::string name( raw, strnlen( raw, sizeof(raw) ) );
+			const limen::stl::string name( raw, strnlen( raw, sizeof(raw) ) );
 			const uint32_t offset = entries.u32(), length = entries.u32();
 			if ( !entries.ok() ) break;
 			if ( name == "MotDBase" ) { start = (size_t) offset + 24; end = std::min( buffer.size(), start + length ); }
 		}
 		if ( start == 0 || end <= start ) return false;
 
-		uf::stl::reader c( buffer.data() + start, end - start );
+		limen::stl::reader c( buffer.data() + start, end - start );
 		names( c, motions );
 		c.skip( 24 * (size_t) c.u32() ); // how each motion is played
 		for ( uint32_t i = 0, n = c.u32(); c.ok() && i < n && i < 100000; ++i ) {
@@ -53,7 +53,7 @@ namespace impl {
 			int32_t components, flags; memcpy( &components, &record[96], 4 ); memcpy( &flags, &record[104], 4 );
 			c.skip( 12 * (size_t) std::max( 0, components ) + 8 * (size_t) std::max( 0, flags ) );
 		}
-		uf::stl::vector<uf::stl::string> archetypes, tagNames;
+		limen::stl::vector<limen::stl::string> archetypes, tagNames;
 		names( c, archetypes );
 		names( c, tagNames );
 		for ( size_t i = 0; i < tagNames.size(); ++i ) if ( !tagNames[i].empty() ) tags[tagNames[i]] = (uint32_t) i;
@@ -77,32 +77,32 @@ namespace impl {
 		for ( int32_t i = 0, n = (int32_t) c.u32(); c.ok() && i < n && i < 64; ++i ) roots.emplace_back( node( node, 0 ) );
 		for ( uint32_t i = 0, n = c.u32(); c.ok() && i < n && i < 100000; ++i ) {
 			c.skip( 20 );
-			uf::stl::vector<uint32_t> list( std::min<uint32_t>( c.u32(), 4096 ) );
+			limen::stl::vector<uint32_t> list( std::min<uint32_t>( c.u32(), 4096 ) );
 			for ( auto& motion : list ) motion = c.u32();
 			schemas.emplace_back( std::move( list ) );
 		}
-		if ( !c.ok() ) { UF_MSG_WARNING("The motion database is not what it was expected to be: {}", filename); return false; }
+		if ( !c.ok() ) { LIMEN_MSG_WARNING("The motion database is not what it was expected to be: {}", filename); return false; }
 		loaded = true; failed = false;
 		return true;
 	}
 
-	bool MotionDatabase::find( int32_t actor, const uf::stl::string& tagList, uf::stl::string& motion ) {
+	bool MotionDatabase::find( int32_t actor, const limen::stl::string& tagList, limen::stl::string& motion ) {
 		if ( !load() || actor < 0 || actor >= (int32_t) roots.size() ) return false;
 
 		struct Tag { uint32_t type; int32_t value; bool required; };
-		uf::stl::vector<Tag> query;
+		limen::stl::vector<Tag> query;
 		size_t from = 0;
 		while ( from <= tagList.size() ) {
 			size_t to = tagList.find( ',', from );
-			if ( to == uf::stl::string::npos ) to = tagList.size();
-			uf::stl::string item = tagList.substr( from, to - from );
+			if ( to == limen::stl::string::npos ) to = tagList.size();
+			limen::stl::string item = tagList.substr( from, to - from );
 			from = to + 1;
 			while ( !item.empty() && std::isspace( (unsigned char) item.front() ) ) item.erase( item.begin() );
 			while ( !item.empty() && std::isspace( (unsigned char) item.back() ) ) item.pop_back();
 			if ( item.empty() ) continue;
 			size_t split = 0;
 			while ( split < item.size() && !std::isspace( (unsigned char) item[split] ) ) ++split;
-			uf::stl::string name = item.substr( 0, split ), rest = item.substr( split );
+			limen::stl::string name = item.substr( 0, split ), rest = item.substr( split );
 			while ( !rest.empty() && std::isspace( (unsigned char) rest.front() ) ) rest.erase( rest.begin() );
 			std::transform( name.begin(), name.end(), name.begin(), ::tolower );
 			auto it = tags.find( name );
@@ -113,7 +113,7 @@ namespace impl {
 		}
 		std::sort( query.begin(), query.end(), []( const Tag& a, const Tag& b ) { return a.type != b.type ? a.type < b.type : a.value < b.value; } );
 
-		uf::stl::vector<std::pair<int32_t, float>> found;
+		limen::stl::vector<std::pair<int32_t, float>> found;
 		auto foundAllRequired = [&]( size_t index ) { for ( size_t i = index; i < query.size(); ++i ) if ( query[i].required ) return false; return true; };
 		auto walk = [&]( auto&& self, int32_t nodeIndex, size_t index ) -> bool {
 			const Node& n = nodes[nodeIndex];

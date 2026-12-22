@@ -1,81 +1,81 @@
-#include <uf/ext/lua/lua.h>
-#include <uf/ext/lua/component.h>
-#include <uf/ext/lua/properties.h>
-#include <uf/ext/lua/io.h>
-#include <uf/ext/lua/hook.h>
-#if UF_USE_LUA
-#include <uf/utils/math/transform.h>
-#include <uf/engine/object/behaviors/lua.h>
-#include <uf/engine/gui/panel.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/engine/graph/visibility.h>
-#include <uf/engine/property/property.h>
-#include <uf/engine/sound/sound.h>
-#include <uf/engine/object/behavior.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/ext/lua/lua.h>
+#include <limen/ext/lua/component.h>
+#include <limen/ext/lua/properties.h>
+#include <limen/ext/lua/io.h>
+#include <limen/ext/lua/hook.h>
+#if LIMEN_USE_LUA
+#include <limen/utils/math/transform.h>
+#include <limen/engine/object/behaviors/lua.h>
+#include <limen/engine/gui/panel.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/engine/graph/visibility.h>
+#include <limen/engine/property/property.h>
+#include <limen/engine/sound/sound.h>
+#include <limen/engine/object/behavior.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/io/fmt.h>
 
-uf::stl::unordered_map<uf::stl::string, ext::lua::GetComponent> ext::lua::componentGetters;
-uf::stl::unordered_map<uf::stl::string, ext::lua::HasComponent> ext::lua::componentCheckers;
+limen::stl::unordered_map<limen::stl::string, ext::lua::GetComponent> ext::lua::componentGetters;
+limen::stl::unordered_map<limen::stl::string, ext::lua::HasComponent> ext::lua::componentCheckers;
 
 namespace binds {
 	// whether it has the named component, without creating one as getComponent would: a body created on an entity without one is a real body
-	bool hasComponent( uf::Object& self, const uf::stl::string& name ) {
+	bool hasComponent( limen::Object& self, const limen::stl::string& name ) {
 		const auto it = ext::lua::componentCheckers.find( name );
 		return it != ext::lua::componentCheckers.end() && it->second( self );
 	}
-	// a uf::property by name as get returns it, named values by name, lists and objects as tables; nil when absent
-	sol::object property( uf::Object& self, const uf::stl::string& name ) { return ext::lua::fromJson( uf::property::get( self, name ) ); }
+	// a limen::property by name as get returns it, named values by name, lists and objects as tables; nil when absent
+	sol::object property( limen::Object& self, const limen::stl::string& name ) { return ext::lua::fromJson( limen::property::get( self, name ) ); }
 	// "" or why it failed; its behavior's `changed` applies it; nil sets the default
-	uf::stl::string setProperty( uf::Object& self, const uf::stl::string& name, sol::object value ) {
+	limen::stl::string setProperty( limen::Object& self, const limen::stl::string& name, sol::object value ) {
 		const auto type = value.get_type();
 		if ( type != sol::type::lua_nil && type != sol::type::boolean && type != sol::type::number && type != sol::type::string && type != sol::type::table ) return FMT_FORMAT( "a {} is not a value of {}", sol::type_name( ext::lua::state.lua_state(), type ), name );
-		return uf::property::set( self, name, ext::lua::toJson( value ) );
+		return limen::property::set( self, name, ext::lua::toJson( value ) );
 	}
-	uf::hashed_string formatHookName(uf::Object& self, const uf::stl::string n ){
+	limen::hashed_string formatHookName(limen::Object& self, const limen::stl::string n ){
 		return self.formatHookName(n);
 	}
 
-	void wake( uf::Object& self ) {
+	void wake( limen::Object& self ) {
 		self.wake();
 	}
 	// releases a joint entity holding its bone where a script put it, back to the animation; false: it held none
-	bool letGo( uf::Object& self ) { return uf::animator::letGo( self ); }
-	bool holding( uf::Object& self ) { return uf::animator::holding( self ); }
+	bool letGo( limen::Object& self ) { return limen::animator::letGo( self ); }
+	bool holding( limen::Object& self ) { return limen::animator::holding( self ); }
 	// on an instance root: blends a graph `ik` chain, like "rfoot" or "lhand", toward a world target by `weight` from the animation pose
-	bool ikTarget( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float weight ) {
-		return uf::animator::ikTarget( self, chain, target, weight );
+	bool ikTarget( limen::Object& self, const limen::stl::string& chain, const pod::Vector3f& target, float weight ) {
+		return limen::animator::ikTarget( self, chain, target, weight );
 	}
-	bool ikRotation( uf::Object& self, const uf::stl::string& chain, const pod::Quaternion<>& rotation, float weight ) {
-		return uf::animator::ikRotation( self, chain, rotation, weight );
+	bool ikRotation( limen::Object& self, const limen::stl::string& chain, const pod::Quaternion<>& rotation, float weight ) {
+		return limen::animator::ikRotation( self, chain, rotation, weight );
 	}
-	bool ikRelease( uf::Object& self, const uf::stl::string& chain ) {
-		return uf::animator::ikRelease( self, chain );
+	bool ikRelease( limen::Object& self, const limen::stl::string& chain ) {
+		return limen::animator::ikRelease( self, chain );
 	}
 	// pins a ragdoll chain's end to a point with a physics spring, to drag it by a hand
-	bool ragdollPin( uf::Object& self, const uf::stl::string& chain, const pod::Vector3f& target, float frequency, float damping ) {
-		return uf::animator::ragdollPin( self, chain, target, frequency, damping );
+	bool ragdollPin( limen::Object& self, const limen::stl::string& chain, const pod::Vector3f& target, float frequency, float damping ) {
+		return limen::animator::ragdollPin( self, chain, target, frequency, damping );
 	}
-	bool ragdollRelease( uf::Object& self, const uf::stl::string& chain ) {
-		return uf::animator::ragdollRelease( self, chain );
+	bool ragdollRelease( limen::Object& self, const limen::stl::string& chain ) {
+		return limen::animator::ragdollRelease( self, chain );
 	}
-	bool bind(uf::Object& self, const uf::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
-		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::State)}) ) uf::instantiator::attach( "LuaBehavior", self );
+	bool bind(limen::Object& self, const limen::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
+		if ( !self.hasBehavior({.type = TYPE(limen::LuaBehavior::State)}) ) limen::instantiator::attach( "LuaBehavior", self );
 		pod::Behavior* behaviorPointer = NULL;
 		auto& behaviors = self.getBehaviors();
 		for ( auto& b : behaviors ) {
-		//	if ( b.type != uf::LuaBehavior::type ) continue;
-			if ( b.type != TYPE(uf::LuaBehavior::State) ) continue;
+		//	if ( b.type != limen::LuaBehavior::type ) continue;
+			if ( b.type != TYPE(limen::LuaBehavior::State) ) continue;
 			behaviorPointer = &b;
 			break;
 		}
 		if ( !behaviorPointer ) return false;
 		pod::Behavior& behavior = *behaviorPointer;
 
-		auto& metadata = self.getComponent<uf::LuaBehavior::State>();
-		uf::stl::vector<LUA_FUN>* functionPointer = NULL;
+		auto& metadata = self.getComponent<limen::LuaBehavior::State>();
+		limen::stl::vector<LUA_FUN>* functionPointer = NULL;
 		if ( type == "initialize" ) functionPointer = &metadata.initialize;
 		else if ( type == "tick" ) { functionPointer = &metadata.tick; behavior.traits.ticks = true; behavior.traits.thread = ""; }
 		else if ( type == "render" ) { functionPointer = &metadata.render; behavior.traits.renders = true; }
@@ -100,93 +100,93 @@ namespace binds {
 	}
 
 	// lookups: nil when nothing is found
-	uf::Object* findByUid( uf::Object& self, size_t index ) { auto* found = self.findByUid( index ); return found ? &found->as<uf::Object>() : NULL; }
-	uf::Object* findByName( uf::Object& self, const uf::stl::string& index ) { auto* found = self.findByName( index ); return found ? &found->as<uf::Object>() : NULL; }
-	uf::Object* globalFindByUid( uf::Object& self, size_t index ) { auto* found = self.globalFindByUid( index ); return found ? &found->as<uf::Object>() : NULL; }
-	uf::Object* globalFindByName( uf::Object& self, const uf::stl::string& index ) { auto* found = self.globalFindByName( index ); return found ? &found->as<uf::Object>() : NULL; }
-	uf::Object& createChild( uf::Object& self, sol::optional<bool> init ) {
+	limen::Object* findByUid( limen::Object& self, size_t index ) { auto* found = self.findByUid( index ); return found ? &found->as<limen::Object>() : NULL; }
+	limen::Object* findByName( limen::Object& self, const limen::stl::string& index ) { auto* found = self.findByName( index ); return found ? &found->as<limen::Object>() : NULL; }
+	limen::Object* globalFindByUid( limen::Object& self, size_t index ) { auto* found = self.globalFindByUid( index ); return found ? &found->as<limen::Object>() : NULL; }
+	limen::Object* globalFindByName( limen::Object& self, const limen::stl::string& index ) { auto* found = self.globalFindByName( index ); return found ? &found->as<limen::Object>() : NULL; }
+	limen::Object& createChild( limen::Object& self, sol::optional<bool> init ) {
 		return self.createChild( init.value_or( true ) );
 	}
-	uf::Object& addChild( uf::Object& self, uf::Object& child ) {
+	limen::Object& addChild( limen::Object& self, limen::Object& child ) {
 		self.addChild( child );
 		return self;
 	}
-	uf::Object& removeChild( uf::Object& self, uf::Object& child ){
+	limen::Object& removeChild( limen::Object& self, limen::Object& child ){
 		self.removeChild( child );
 		return self;
 	}
 	// from its file, or a table as an entity's JSON; nil if it could not be made. A spawn: a save carries it and a load makes it again
-	// (uf::description::spawn), unless its script's first run made it
-	uf::Object* loadChild( uf::Object& self, sol::object from, sol::optional<bool> init ) {
-		uf::Entity* pointer = NULL;
+	// (limen::description::spawn), unless its script's first run made it
+	limen::Object* loadChild( limen::Object& self, sol::object from, sol::optional<bool> init ) {
+		limen::Entity* pointer = NULL;
 		if ( from.get_type() == sol::type::table ) {
 			auto encoded = ext::lua::encode( from.as<sol::table>() );
-			if ( encoded ) pointer = self.loadChildPointer( uf::Serializer( encoded.value() ), false );
-		} else pointer = self.loadChildPointer( from.is<uf::stl::string>() ? from.as<uf::stl::string>() : uf::stl::string(), false );
+			if ( encoded ) pointer = self.loadChildPointer( limen::Serializer( encoded.value() ), false );
+		} else pointer = self.loadChildPointer( from.is<limen::stl::string>() ? from.as<limen::stl::string>() : limen::stl::string(), false );
 		if ( !pointer ) return NULL;
-		const auto* origin = uf::description::originOf( *pointer );
-		if ( !origin || !origin->description ) return &pointer->as<uf::Object>(); // left out: not made
-		uf::description::spawn( *pointer );
+		const auto* origin = limen::description::originOf( *pointer );
+		if ( !origin || !origin->description ) return &pointer->as<limen::Object>(); // left out: not made
+		limen::description::spawn( *pointer );
 		if ( init.value_or( true ) ) pointer->initialize();
-		return &pointer->as<uf::Object>();
+		return &pointer->as<limen::Object>();
 	}
-	sol::table getChildren( uf::Object& self ){
+	sol::table getChildren( limen::Object& self ){
 		sol::table table = ext::lua::createTable();
 		for ( auto* child : self.getChildren() ) {
-			table.add(&child->as<uf::Object>());
+			table.add(&child->as<limen::Object>());
 		}
 		return table;
 	}
-	uf::Object* getParent( uf::Object& self ) { return self.hasParent() ? &self.getParent().as<uf::Object>() : NULL; } // nil at the root
+	limen::Object* getParent( limen::Object& self ) { return self.hasParent() ? &self.getParent().as<limen::Object>() : NULL; } // nil at the root
 	// hooks of any payload: what the name's hooks take made from a table, see ext/lua/hook.h
-	void addHook( uf::Object& self, const uf::stl::string& name, LUA_FUN fun ) {
+	void addHook( limen::Object& self, const limen::stl::string& name, LUA_FUN fun ) {
 		self.addHook( name, ext::lua::handler( fun ), pod::Hook::Type{ .any = true } );
 	}
-	void callHook( uf::Object& self, const uf::stl::string& name, sol::object table ) {
+	void callHook( limen::Object& self, const limen::stl::string& name, sol::object table ) {
 		const auto hashed = self.formatHookName( name );
 		pod::Hook::userdata_t payload;
 		if ( ext::lua::payload( hashed, table, payload ) ) self.callHook( (size_t) hashed, payload );
 	}
 	// queued by its name's text, which a load formats for the entity as it is then
-	void lazyCallHook( uf::Object& self, const uf::stl::string& name, sol::object table ) {
+	void lazyCallHook( limen::Object& self, const limen::stl::string& name, sol::object table ) {
 		const auto hashed = self.formatHookName( name );
 		pod::Hook::userdata_t payload;
 		if ( ext::lua::payload( hashed, table, payload ) ) self.lazyCallHook( name, payload );
 	}
-	// hides or shows its graph node's draws, uf::graph::setHidden; false: not a graph node, or no instance yet
-	bool setHidden( uf::Object& self, bool hidden ) {
-		uf::Object* root = NULL;
-		auto* node = uf::graph::nodeOf( self, &root );
-		if ( !node || !root || !uf::graph::objectOf( &self ) ) return false;
-		uf::graph::setHidden( *root, *node, hidden );
+	// hides or shows its graph node's draws, limen::graph::setHidden; false: not a graph node, or no instance yet
+	bool setHidden( limen::Object& self, bool hidden ) {
+		limen::Object* root = NULL;
+		auto* node = limen::graph::nodeOf( self, &root );
+		if ( !node || !root || !limen::graph::objectOf( &self ) ) return false;
+		limen::graph::setHidden( *root, *node, hidden );
 		return true;
 	}
-	void queueHook( uf::Object& self, const uf::stl::string& name, sol::object table, sol::optional<float> delay ) {
+	void queueHook( limen::Object& self, const limen::stl::string& name, sol::object table, sol::optional<float> delay ) {
 		const auto hashed = self.formatHookName( name );
 		pod::Hook::userdata_t payload;
 		if ( ext::lua::payload( hashed, table, payload ) ) self.queueHook( name, payload, delay.value_or( 0.0f ) );
 	}
-	uf::stl::string toString( uf::Object& self ) {
-		return uf::string::toString( self );
+	limen::stl::string toString( limen::Object& self ) {
+		return limen::string::toString( self );
 	}
 
 	// its Gui's named panel, or the Gui's root panel
-	sol::object panel( uf::Object& self, sol::optional<uf::stl::string> name ) {
-		uf::gui::Panel* found = NULL;
-		if ( self.hasComponent<uf::gui::Root>() ) if ( auto* top = self.getComponent<uf::gui::Root>().panel ) found = name ? top->find( name.value() ) : top;
+	sol::object panel( limen::Object& self, sol::optional<limen::stl::string> name ) {
+		limen::gui::Panel* found = NULL;
+		if ( self.hasComponent<limen::gui::Root>() ) if ( auto* top = self.getComponent<limen::gui::Root>().panel ) found = name ? top->find( name.value() ) : top;
 		if ( !found ) return sol::make_object( ext::lua::state, sol::lua_nil );
-		return sol::make_object( ext::lua::state, uf::gui::PanelHandle{ found->id } );
+		return sol::make_object( ext::lua::state, limen::gui::PanelHandle{ found->id } );
 	}
-	size_t uid( const uf::Object& o ) { return o.uid(); }
-	uf::stl::string name( const uf::Object& o ) { return o.name(); }
+	size_t uid( const limen::Object& o ) { return o.uid(); }
+	limen::stl::string name( const limen::Object& o ) { return o.name(); }
 	// its file's folder: the root its relative names resolve from, see resolveURI
-	uf::stl::string root( uf::Object& self ) { return self.hasComponent<uf::ObjectBehavior::State>() ? self.getComponent<uf::ObjectBehavior::State>().system.root : uf::stl::string(); }
-	// plays one wave of a SoundRef through its emitter: a file, `script:` a Source sound script, `schema:` or `tags:`, see uf::sound;
+	limen::stl::string root( limen::Object& self ) { return self.hasComponent<limen::ObjectBehavior::State>() ? self.getComponent<limen::ObjectBehavior::State>().system.root : limen::stl::string(); }
+	// plays one wave of a SoundRef through its emitter: a file, `script:` a Source sound script, `schema:` or `tags:`, see limen::sound;
 	// options: loop, spatial, unique, volume replacing the resolved one, pitch multiplying it, radius; returns the file, "" none
-	uf::stl::string playSound( uf::Object& self, const uf::stl::string& ref, sol::optional<sol::table> options ) {
-		uf::sound::Resolved resolved;
-		if ( !uf::sound::resolve( ref, &self, resolved ) ) return "";
-		uf::sound::Play how;
+	limen::stl::string playSound( limen::Object& self, const limen::stl::string& ref, sol::optional<sol::table> options ) {
+		limen::sound::Resolved resolved;
+		if ( !limen::sound::resolve( ref, &self, resolved ) ) return "";
+		limen::sound::Play how;
 		if ( options ) {
 			const auto& table = options.value();
 			how.loop = table.get_or( "loop", how.loop );
@@ -196,15 +196,15 @@ namespace binds {
 			how.radius = table.get_or( "radius", how.radius );
 			if ( const auto volume = table.get<sol::optional<float>>( "volume" ) ) resolved.volume = { volume.value(), volume.value() };
 		}
-		return uf::sound::play( self, resolved, how );
+		return limen::sound::play( self, resolved, how );
 	}
 	// stops a file's playback
-	void stopSound( uf::Object& self, const uf::stl::string& filename ) { uf::sound::stop( self, filename ); }
+	void stopSound( limen::Object& self, const limen::stl::string& filename ) { limen::sound::stop( self, filename ); }
 }
 
 
-UF_LUA_REGISTER_COMPONENT(uf::Object)
-UF_LUA_NATIVE_REFERENCES_DEFINE( uf, Entity ) // uf::Object
+LIMEN_LUA_REGISTER_COMPONENT(limen::Object)
+LIMEN_LUA_NATIVE_REFERENCES_DEFINE( limen, Entity ) // limen::Object
 
 // bound through the Lua C API, native.h, matching the Sol bindings
 namespace {
@@ -212,7 +212,7 @@ namespace {
 	// getComponent( name ): the getter cached in upvalue 1 keyed by Lua's interned string, filled from componentGetters on first use;
 	// no string, hash or registry reference per call: Sol's way cost ~55 us a call on the Dreamcast
 	int getComponent( lua_State* L ) {
-		uf::Object& self = check<uf::Object>( L, 1 );
+		limen::Object& self = check<limen::Object>( L, 1 );
 		size_t length = 0; const char* name = luaL_checklstring( L, 2, &length );
 		lua_pushvalue( L, 2 );
 		lua_rawget( L, lua_upvalueindex( 1 ) );
@@ -223,10 +223,10 @@ namespace {
 			return 1;
 		}
 		lua_pop( L, 1 );
-		const uf::stl::string type( name, length );
+		const limen::stl::string type( name, length );
 		auto it = ext::lua::componentGetters.find( type );
 		if ( it == ext::lua::componentGetters.end() ) {
-			UF_MSG_ERROR("Invalid component of {} requested for {}", type, uf::string::toString(self));
+			LIMEN_MSG_ERROR("Invalid component of {} requested for {}", type, limen::string::toString(self));
 			lua_pushnil( L );
 			return 1;
 		}
@@ -239,11 +239,11 @@ namespace {
 		if ( lua_isnone( L, 2 ) ) return luaL_error( L, "Object( file or table, init ) takes at least one argument" );
 		const auto arg = sol::stack::get<sol::object>( L, 2 );
 		const auto init = sol::stack::get<sol::optional<bool>>( L, 3 );
-		return put<uf::Object*>( L, binds::loadChild( uf::scene::current(), arg, init ) );
+		return put<limen::Object*>( L, binds::loadChild( limen::scene::current(), arg, init ) );
 	}
-	static uf::StaticInitialization nativeObject( []{
+	static limen::StaticInitialization nativeObject( []{
 		ext::lua::onInitialization( []{
-			Class<uf::Object>( ext::lua::state.lua_state(), "Object" )
+			Class<limen::Object>( ext::lua::state.lua_state(), "Object" )
 				.method<&binds::uid>( "uid" )
 				.method<&binds::name>( "name" )
 				.method<&binds::root>( "root" )

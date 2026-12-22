@@ -1,9 +1,9 @@
-#if UF_ENV_WINDOWS
-	#include <uf/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
+#if LIMEN_ENV_WINDOWS
+	#include <limen/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
 #endif
-#include <uf/spec/terminal/terminal.h>
+#include <limen/spec/terminal/terminal.h>
 
-#ifdef UF_ENV_WINDOWS
+#ifdef LIMEN_ENV_WINDOWS
 
 void spec::Terminal::clear() {
 	spec::uni::Terminal::clear();

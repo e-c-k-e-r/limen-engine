@@ -1,15 +1,15 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/rendermodes/base.h>
-#include <uf/ext/opengl/initializers.h>
-#include <uf/ext/opengl/graphic.h>
-#include <uf/ext/opengl/rendertarget.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/rendermodes/base.h>
+#include <limen/ext/opengl/initializers.h>
+#include <limen/ext/opengl/graphic.h>
+#include <limen/ext/opengl/rendertarget.h>
 
-const uf::stl::string ext::opengl::BaseRenderMode::getType() const {
+const limen::stl::string ext::opengl::BaseRenderMode::getType() const {
 	return "Swapchain";
 }
-void ext::opengl::BaseRenderMode::createCommandBuffers( const uf::stl::vector<ext::opengl::Graphic*>& graphics ) {
+void ext::opengl::BaseRenderMode::createCommandBuffers( const limen::stl::vector<ext::opengl::Graphic*>& graphics ) {
 
 }
 

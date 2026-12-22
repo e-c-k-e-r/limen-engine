@@ -1,6 +1,6 @@
-#if UF_USE_PVR
+#if LIMEN_USE_PVR
 
-#include <uf/ext/pvr/formats.h>
+#include <limen/ext/pvr/formats.h>
 #include <algorithm>
 #include <cmath>
 

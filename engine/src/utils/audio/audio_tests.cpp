@@ -1,35 +1,35 @@
-#include <uf/utils/audio/audio.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/audio/audio.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/tests/tests.h>
 #include <cmath>
 #include <filesystem>
 
-#if UF_USE_ADP && UF_USE_ADP_ENCODER
+#if LIMEN_USE_ADP && LIMEN_USE_ADP_ENCODER
 // a sound's loop goes into what the Dreamcast reads of it (.adp) and comes back out, begun where a byte does; one without a loop has none
 TEST(Audio_ALoopIsKeptThroughADPCM, {
-	const uf::stl::string folder = "user://tmp/audio_test/";
-	EXPECT_TRUE( uf::vfs::mkdir( folder ) );
+	const limen::stl::string folder = "user://tmp/audio_test/";
+	EXPECT_TRUE( limen::vfs::mkdir( folder ) );
 	pod::PCM pcm;
 	pcm.sampleRate = 22050; pcm.channels = 1;
 	pcm.samples.resize( 4000 );
 	for ( size_t i = 0; i < pcm.samples.size(); ++i ) pcm.samples[i] = (int16_t) ( std::sin( i * 0.05f ) * 8000.0f );
 	pcm.loop.has = true; pcm.loop.start = 1001; pcm.loop.end = 3900;
-	auto encoded = uf::audio::encode( "adp", pcm );
+	auto encoded = limen::audio::encode( "adp", pcm );
 	EXPECT_TRUE( !encoded.empty() );
-	EXPECT_TRUE( uf::io::write( folder + "looped.adp", encoded.data(), encoded.size() ) == encoded.size() );
+	EXPECT_TRUE( limen::io::write( folder + "looped.adp", encoded.data(), encoded.size() ) == encoded.size() );
 	pod::PCM back;
-	EXPECT_TRUE( uf::audio::decode( folder + "looped.adp", back ) );
+	EXPECT_TRUE( limen::audio::decode( folder + "looped.adp", back ) );
 	EXPECT_TRUE( back.loop.has );
 	EXPECT_EQ( back.loop.start, (uint32_t) 1000 ); // (where a byte begins: two samples a byte)
 	EXPECT_EQ( back.loop.end, (uint32_t) 3900 );
 	EXPECT_EQ( back.samples.size(), pcm.samples.size() ); // (the loop is not read as sound)
 	pcm.loop.has = false;
-	auto plain = uf::audio::encode( "adp", pcm );
-	EXPECT_TRUE( uf::io::write( folder + "plain.adp", plain.data(), plain.size() ) == plain.size() );
+	auto plain = limen::audio::encode( "adp", pcm );
+	EXPECT_TRUE( limen::io::write( folder + "plain.adp", plain.data(), plain.size() ) == plain.size() );
 	pod::PCM none;
-	EXPECT_TRUE( uf::audio::decode( folder + "plain.adp", none ) );
+	EXPECT_TRUE( limen::audio::decode( folder + "plain.adp", none ) );
 	EXPECT_FALSE( none.loop.has );
-	std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
+	std::filesystem::remove_all( limen::vfs::resolveBase( folder ).c_str() );
 })
 #endif

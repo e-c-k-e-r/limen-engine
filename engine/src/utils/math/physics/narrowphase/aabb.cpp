@@ -1,6 +1,6 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
 
 bool impl::aabbAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES(AABB, AABB);
@@ -11,7 +11,7 @@ bool impl::aabbAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	if ( !impl::aabbOverlap( A, B ) ) return false;
 
 	// calculate overlap extents
-	auto overlaps = uf::vector::min( A.max, B.max ) - uf::vector::max( A.min, B.min );
+	auto overlaps = limen::vector::min( A.max, B.max ) - limen::vector::max( A.min, B.min );
 
 	// determine collision axis = smallest overlap
 	auto axis = -1;
@@ -28,8 +28,8 @@ bool impl::aabbAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	normal[axis] = (delta[axis] < 0 ? -1.0f : 1.0f);
 
 	// build manifold contacts: overlap region corners on the separating axis
-	auto Min = uf::vector::max( A.min, B.min );
-	auto Max = uf::vector::min( A.max, B.max );
+	auto Min = limen::vector::max( A.min, B.min );
+	auto Max = limen::vector::min( A.max, B.max );
 
 	// on chosen axis, clamp to overlapped rectangle -> 4 potential points
 	if ( axis == 0 ) { // x-axis separation, so face-on overlap in YZ plane
@@ -82,27 +82,27 @@ void impl::drawAabb( const pod::PhysicsBody& body ) {
 	const auto& aabb = body.bounds;
 	auto transform = impl::getTransform( body );
 #if 1
-	uf::debug::drawShape( aabb, transform );
+	limen::debug::drawShape( aabb, transform );
 #else
 	pod::Vector3f corners[8];
 	impl::getCorners( aabb, corners );
 
-	uf::debug::drawLine( corners[0], corners[1] ); uf::debug::drawLine( corners[1], corners[2] );
-	uf::debug::drawLine( corners[2], corners[3] ); uf::debug::drawLine( corners[3], corners[0] );
+	limen::debug::drawLine( corners[0], corners[1] ); limen::debug::drawLine( corners[1], corners[2] );
+	limen::debug::drawLine( corners[2], corners[3] ); limen::debug::drawLine( corners[3], corners[0] );
 
-	uf::debug::drawLine( corners[4], corners[5] ); uf::debug::drawLine( corners[5], corners[6] );
-	uf::debug::drawLine( corners[6], corners[7] ); uf::debug::drawLine( corners[7], corners[4] );
+	limen::debug::drawLine( corners[4], corners[5] ); limen::debug::drawLine( corners[5], corners[6] );
+	limen::debug::drawLine( corners[6], corners[7] ); limen::debug::drawLine( corners[7], corners[4] );
 
-	uf::debug::drawLine( corners[0], corners[4] ); uf::debug::drawLine( corners[1], corners[5] );
-	uf::debug::drawLine( corners[2], corners[6] ); uf::debug::drawLine( corners[3], corners[7] );
+	limen::debug::drawLine( corners[0], corners[4] ); limen::debug::drawLine( corners[1], corners[5] );
+	limen::debug::drawLine( corners[2], corners[6] ); limen::debug::drawLine( corners[3], corners[7] );
 #endif
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const pod::AABB& aabb ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const pod::AABB& aabb ) {
 	body.collider.type = pod::ShapeType::AABB;
 	body.collider.aabb = aabb;
 	// aabb does not turn, rotating would make bounds bigger than the body; use an OBB to tumble
 	body.angularFactor = {};
-	uf::physics::update( body );
+	limen::physics::update( body );
 	return body;
 }

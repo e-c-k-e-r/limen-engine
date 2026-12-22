@@ -1,4 +1,4 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #include "graphic_internal.h"
 
@@ -103,19 +103,19 @@ void ext::vulkan::Graphic::initializeTopAccelerationStructure( size_t capacity )
 		const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
 
 		auto commandBuffer = device.fetchCommandBuffer( ext::vulkan::QueueEnum::COMPUTE, true );
-		device.UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "buildTLAS[empty]" );
+		device.LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "buildTLAS[empty]" );
 		ext::vulkan::vkCmdBuildAccelerationStructuresKHR( commandBuffer, 1, &buildInfo, &ranges );
 		device.flushCommandBuffer( commandBuffer );
 	}
 
 	ext::vulkan::getRenderMode( "", true ).rebuild = true;
-	uf::renderer::states::rebuild = true;
+	limen::renderer::states::rebuild = true;
 }
 
-void ext::vulkan::Graphic::updateTopAccelerationStructure( const uf::stl::vector<ext::vulkan::Graphic*>& graphics, const uf::stl::vector<pod::Instance>& instances, const uf::stl::vector<pod::Matrix4f>& modelMatrices, const uf::stl::vector<int32_t>& notOpaque ) {
+void ext::vulkan::Graphic::updateTopAccelerationStructure( const limen::stl::vector<ext::vulkan::Graphic*>& graphics, const limen::stl::vector<pod::Instance>& instances, const limen::stl::vector<pod::Matrix4f>& modelMatrices, const limen::stl::vector<int32_t>& notOpaque ) {
 	if ( this->accelerationStructures.tops.empty() || this->accelerationStructures.tops[0].handle == VK_NULL_HANDLE ) this->initializeTopAccelerationStructure( 16384 );
 
-	uf::stl::vector<VkAccelerationStructureInstanceKHR> instancesVK; instancesVK.reserve( instances.size() );
+	limen::stl::vector<VkAccelerationStructureInstanceKHR> instancesVK; instancesVK.reserve( instances.size() );
 	for ( auto& graphic : graphics ) {
 		for ( auto& blas : graphic->accelerationStructures.bottoms ) {
 			if ( blas.handle == VK_NULL_HANDLE ) continue;
@@ -126,10 +126,10 @@ void ext::vulkan::Graphic::updateTopAccelerationStructure( const uf::stl::vector
 				const auto& instance = instances[instanceID];
 				if ( instance.objectID >= modelMatrices.size() ) continue;
 				// matrices are kept by columns, a row of the transform is a row of the model
-				auto mat = uf::matrix::transpose( modelMatrices[instance.objectID] );
+				auto mat = limen::matrix::transpose( modelMatrices[instance.objectID] );
 
 				auto& instanceVK = instancesVK.emplace_back();
-				uf::stl::memcpy( &instanceVK.transform, &mat, sizeof(instanceVK.transform) );
+				limen::stl::memcpy( &instanceVK.transform, &mat, sizeof(instanceVK.transform) );
 				instanceVK.instanceCustomIndex 						= instanceID;
 				instanceVK.accelerationStructureReference			= blas.deviceAddress;
 				instanceVK.flags 									= instance.materialID < notOpaque.size() && notOpaque[instance.materialID] ? VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
@@ -149,7 +149,7 @@ void ext::vulkan::Graphic::updateTopAccelerationStructure( const uf::stl::vector
 	if ( this->accelerationStructures.instances != instancesVK.size() ) {
 		this->accelerationStructures.instances = uint32_t( instancesVK.size() );
 		size_t notOpaqueCount = 0; for ( auto& instance : instancesVK ) if ( instance.flags & VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR ) ++notOpaqueCount;
-		UF_MSG_DEBUG_IN(Render, "TLAS: {} instances of {} graphics, {} that are not opaque", instancesVK.size(), graphics.size(), notOpaqueCount);
+		LIMEN_MSG_DEBUG_IN(Render, "TLAS: {} instances of {} graphics, {} that are not opaque", instancesVK.size(), graphics.size(), notOpaqueCount);
 		ext::vulkan::getRenderMode( "", true ).rerecord = true;
 	}
 }
@@ -175,7 +175,7 @@ void ext::vulkan::Graphic::recordBottomAccelerationStructures( VkCommandBuffer c
 		buildInfo.scratchData.deviceAddress = scratch;
 
 		const VkAccelerationStructureBuildRangeInfoKHR* range = &as.refits[i].range;
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "refitBLAS" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "refitBLAS" );
 		ext::vulkan::vkCmdBuildAccelerationStructuresKHR( commandBuffer, 1, &buildInfo, &range );
 
 		VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -216,7 +216,7 @@ void ext::vulkan::Graphic::recordTopAccelerationStructure( VkCommandBuffer comma
 
 	VkAccelerationStructureBuildRangeInfoKHR range{ as.instances, 0, 0, 0 };
 	const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
-	device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "buildTLAS" );
+	device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "buildTLAS" );
 	ext::vulkan::vkCmdBuildAccelerationStructuresKHR( commandBuffer, 1, &buildInfo, &ranges );
 
 	VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};

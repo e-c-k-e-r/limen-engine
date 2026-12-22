@@ -1,7 +1,7 @@
-#include <uf/utils/mesh/unwrap.h>
-#include <uf/utils/math/quant.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/mesh/unwrap.h>
+#include <limen/utils/math/quant.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/tests/tests.h>
 #include <cmath>
 
 namespace {
@@ -9,11 +9,11 @@ namespace {
 	typedef pod::Vector2f V2;
 
 	// a quad's two triangles (a, b, c, d around it, facing out of its winding)
-	void quad( uf::stl::vector<V3>& corners, const V3& a, const V3& b, const V3& c, const V3& d ) {
+	void quad( limen::stl::vector<V3>& corners, const V3& a, const V3& b, const V3& c, const V3& d ) {
 		for ( const V3& p : { a, b, c, a, c, d } ) corners.emplace_back( p );
 	}
 	// a box of `size` at `at`, facing out
-	void box( uf::stl::vector<V3>& corners, const V3& at, const V3& size ) {
+	void box( limen::stl::vector<V3>& corners, const V3& at, const V3& size ) {
 		const float x0 = at.x, y0 = at.y, z0 = at.z, x1 = at.x + size.x, y1 = at.y + size.y, z1 = at.z + size.z;
 		quad( corners, { x0, y0, z1 }, { x1, y0, z1 }, { x1, y1, z1 }, { x0, y1, z1 } );
 		quad( corners, { x1, y0, z0 }, { x0, y0, z0 }, { x0, y1, z0 }, { x1, y1, z0 } );
@@ -57,18 +57,18 @@ namespace {
 
 // a box is six charts (one a face: no two of its faces are within the angle), each a rectangle along the page's sides, none over another
 TEST(Unwrap_ABoxIsSixRectanglesAlongThePage, {
-	uf::stl::vector<V3> corners;
+	limen::stl::vector<V3> corners;
 	box( corners, { -1, 0, 2 }, { 2, 1, 0.5f } );
 	pod::Unwrap::Settings settings;
 	settings.resolution = 128;
 	pod::Unwrap unwrap;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	EXPECT_EQ( unwrap.count, (uint32_t) 6 );
 	EXPECT_EQ( overlapping( unwrap ), (size_t) 0 );
 	EXPECT_TRUE( inside( unwrap ) );
 	for ( size_t face = 0; face < 6; ++face ) {
 		// (a face's six corners take two places along each side of the page)
-		uf::stl::vector<float> xs, ys;
+		limen::stl::vector<float> xs, ys;
 		for ( size_t i = 0; i < 6; ++i ) {
 			const auto& st = unwrap.sts[face * 6 + i];
 			bool x = false, y = false;
@@ -84,14 +84,14 @@ TEST(Unwrap_ABoxIsSixRectanglesAlongThePage, {
 
 // a face's edge texels' centres are on its edges (just inside): 3 m by 1 m at 10 texels a metre spans 30 texels by 10 from the centre of its first
 TEST(Unwrap_AFaceSpansFromItsFirstTexelsCentreToItsLasts, {
-	uf::stl::vector<V3> corners;
+	limen::stl::vector<V3> corners;
 	quad( corners, { 0, 0, 0 }, { 3, 0, 0 }, { 3, 1, 0 }, { 0, 1, 0 } );
 	pod::Unwrap::Settings settings;
 	settings.resolution = 64;
 	settings.texelsPerUnit = 10;
 	settings.padding = 1;
 	pod::Unwrap unwrap;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	float x0 = INFINITY, x1 = -INFINITY, y0 = INFINITY, y1 = -INFINITY;
 	for ( const auto& st : unwrap.sts ) { x0 = std::min( x0, st.x * 64 ); x1 = std::max( x1, st.x * 64 ); y0 = std::min( y0, st.y * 64 ); y1 = std::max( y1, st.y * 64 ); }
 	EXPECT_NEAR( x1 - x0, 30.0f + 2.0f / 256.0f, 1.0e-3f );
@@ -103,7 +103,7 @@ TEST(Unwrap_AFaceSpansFromItsFirstTexelsCentreToItsLasts, {
 
 // a sixteen-sided column (22.5 degrees a side) unrolls: one chart round it, but for where its two ends meet
 TEST(Unwrap_AColumnUnrolls, {
-	uf::stl::vector<V3> corners;
+	limen::stl::vector<V3> corners;
 	const int sides = 16;
 	for ( int i = 0; i < sides; ++i ) {
 		const float a = 6.28318531f * i / sides, b = 6.28318531f * ( i + 1 ) / sides;
@@ -113,23 +113,23 @@ TEST(Unwrap_AColumnUnrolls, {
 	settings.resolution = 256;
 	settings.angle = 30;
 	pod::Unwrap unwrap;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	EXPECT_GE( unwrap.count, (uint32_t) 1 );
 	EXPECT_LE( unwrap.count, (uint32_t) 2 );
 	// (and at the angle under its sides' turn: a chart a side)
 	settings.angle = 20;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	EXPECT_EQ( unwrap.count, (uint32_t) 16 );
 	EXPECT_EQ( overlapping( unwrap ), (size_t) 0 );
 	settings.angle = 30;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	EXPECT_EQ( overlapping( unwrap ), (size_t) 0 );
 	EXPECT_TRUE( inside( unwrap ) );
 })
 
 // a ramp that winds round twice (it curves two ways: what is unfolded of it does not close) is not laid over itself
 TEST(Unwrap_ASpiralIsNotLaidOverItself, {
-	uf::stl::vector<V3> corners;
+	limen::stl::vector<V3> corners;
 	const int steps = 48;
 	for ( int i = 0; i < steps; ++i ) {
 		const float a = 6.28318531f * 2 * i / steps, b = 6.28318531f * 2 * ( i + 1 ) / steps;
@@ -140,7 +140,7 @@ TEST(Unwrap_ASpiralIsNotLaidOverItself, {
 	settings.resolution = 256;
 	settings.angle = 45;
 	pod::Unwrap unwrap;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	EXPECT_GE( unwrap.count, (uint32_t) 2 );
 	EXPECT_EQ( overlapping( unwrap ), (size_t) 0 );
 	EXPECT_TRUE( inside( unwrap ) );
@@ -148,14 +148,14 @@ TEST(Unwrap_ASpiralIsNotLaidOverItself, {
 
 // boxes of all sizes fill the page: most of it is their charts' rectangles
 TEST(Unwrap_BoxesFillThePage, {
-	uf::stl::vector<V3> corners;
+	limen::stl::vector<V3> corners;
 	uint32_t seed = 12345;
 	auto next = [&]{ seed = seed * 1664525u + 1013904223u; return ( seed >> 8 ) / 16777216.0f; };
 	for ( int i = 0; i < 150; ++i ) box( corners, { i * 10.0f, 0, 0 }, { 0.2f + next() * 4.0f, 0.2f + next() * 3.0f, 0.2f + next() * 2.0f } );
 	pod::Unwrap::Settings settings;
 	settings.resolution = 512;
 	pod::Unwrap unwrap;
-	EXPECT_TRUE( uf::mesh::unwrap( corners, settings, unwrap ) );
+	EXPECT_TRUE( limen::mesh::unwrap( corners, settings, unwrap ) );
 	EXPECT_EQ( unwrap.count, (uint32_t) ( 150 * 6 ) );
 	EXPECT_GT( unwrap.filled, 0.85f );
 	EXPECT_LE( unwrap.filled, 1.0f );
@@ -168,17 +168,17 @@ TEST(Lightmap_DilateFillsWhatNoFaceDrewAndKeepsTheDark, {
 	image.size = { 8, 8 };
 	image.pixels.assign( 8 * 8 * 4, 0 );
 	auto at = [&]( int x, int y ) { return &image.pixels[( y * 8 + x ) * 4]; };
-	uf::quant::encodeRGBE( { 1.0f, 0.5f, 0.25f }, at( 2, 2 ) );
+	limen::quant::encodeRGBE( { 1.0f, 0.5f, 0.25f }, at( 2, 2 ) );
 	at( 5, 5 )[3] = 1;
-	uf::lightmap::dilate( image, 1 );
-	const auto lit = uf::quant::decodeRGBE( at( 3, 3 ) );
+	limen::lightmap::dilate( image, 1 );
+	const auto lit = limen::quant::decodeRGBE( at( 3, 3 ) );
 	EXPECT_NEAR( lit.x, 1.0f, 0.01f );
 	EXPECT_NEAR( lit.y, 0.5f, 0.01f );
 	EXPECT_NEAR( lit.z, 0.25f, 0.01f );
 	EXPECT_EQ( (int) at( 5, 5 )[3], 1 );
-	EXPECT_NEAR( uf::quant::decodeRGBE( at( 6, 6 ) ).x, 0.0f, 1.0e-6f );
+	EXPECT_NEAR( limen::quant::decodeRGBE( at( 6, 6 ) ).x, 0.0f, 1.0e-6f );
 	EXPECT_GT( (int) at( 6, 6 )[3], 0 );
 	EXPECT_EQ( (int) at( 0, 7 )[3], 0 ); // (two texels from anything: a second pass's)
-	uf::lightmap::dilate( image, 1 );
+	limen::lightmap::dilate( image, 1 );
 	EXPECT_GT( (int) at( 0, 0 )[3], 0 );
 })

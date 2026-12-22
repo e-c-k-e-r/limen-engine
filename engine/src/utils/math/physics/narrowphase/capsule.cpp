@@ -1,6 +1,6 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
 
 bool impl::capsuleCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( CAPSULE, CAPSULE );
@@ -12,13 +12,13 @@ bool impl::capsuleCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b,
 	float r = impl::radiusOf( a ) + impl::radiusOf( b );
 	
 	auto delta = pB - pA;
-	float dist2 = uf::vector::magnitude( delta );
+	float dist2 = limen::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
 	
 	auto contact = ( pA + pB ) * 0.5f;
 	auto between = ( B1 + B2 ) * 0.5f - ( A1 + A2 ) * 0.5f;
-	auto normal = impl::normalizeDelta( delta, dist, uf::vector::magnitude( between ) > EPS2 ? uf::vector::normalize( between ) : pod::Vector3f{ 1, 0, 0 } );
+	auto normal = impl::normalizeDelta( delta, dist, limen::vector::magnitude( between ) > EPS2 ? limen::vector::normalize( between ) : pod::Vector3f{ 1, 0, 0 } );
 	float penetration = r - dist;
 
 	manifold.points.emplace_back(pod::Contact{ contact, normal, penetration });
@@ -36,7 +36,7 @@ bool impl::capsuleAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, po
 	auto closestSegment = impl::closestPointOnSegment( closestPoint, p1, p2 );
 	
 	auto delta = closestPoint - closestSegment;
-	float dist2 = uf::vector::magnitude( delta );
+	float dist2 = limen::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
 
@@ -45,7 +45,7 @@ bool impl::capsuleAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, po
 		pod::Simplex simplex;
 		if ( impl::gjk( a, b, simplex ) ) {
 			auto result = impl::epa( a, b, simplex );
-			if ( uf::vector::isValid( result.point ) && impl::generateClippingManifold( a, b, result, manifold ) ) return true;
+			if ( limen::vector::isValid( result.point ) && impl::generateClippingManifold( a, b, result, manifold ) ) return true;
 		}
 	}
 
@@ -74,7 +74,7 @@ bool impl::capsulePlane( const pod::PhysicsBody& a, const pod::PhysicsBody& b, p
 	bool collided = false;
 
 	for ( const auto& p : { p1, p2 } ) {
-		float dist = uf::vector::dot( normal, p ) - o;
+		float dist = limen::vector::dot( normal, p ) - o;
 
 		if ( dist <= r ) {
 			auto contact = p - normal * ((dist + r) * 0.5f);
@@ -102,14 +102,14 @@ bool impl::capsuleSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, 
 	auto closest = impl::closestPointOnSegment( sphereCenter, p1, p2 );
 
 	auto delta = sphereCenter - closest;
-	float dist2 = uf::vector::magnitude( delta );
+	float dist2 = limen::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
 
 	float penetration = r - dist;
 	// sphere centre on the capsule axis: use middle of capsule to sphere, not a fixed up
 	auto between = sphereCenter - ( p1 + p2 ) * 0.5f;
-	auto normal = impl::normalizeDelta( delta, dist, uf::vector::magnitude( between ) > EPS2 ? uf::vector::normalize( between ) : pod::Vector3f{ 1, 0, 0 } );
+	auto normal = impl::normalizeDelta( delta, dist, limen::vector::magnitude( between ) > EPS2 ? limen::vector::normalize( between ) : pod::Vector3f{ 1, 0, 0 } );
 	auto contact = closest + normal * (capsuleRadius - penetration * 0.5f );
 
 	manifold.points.emplace_back(pod::Contact{ contact, normal, penetration });
@@ -128,7 +128,7 @@ void impl::drawCapsule( const pod::PhysicsBody& body ) {
 	auto transform = impl::getTransform(body);
 	const pod::Capsule capsule = { impl::radiusOf( body ), body.collider.capsule.up * transform.scale };
 #if 1
-	uf::debug::drawShape( capsule, transform );
+	limen::debug::drawShape( capsule, transform );
 #else
 	auto [p1, p2] = impl::getCapsuleSegment(body);
 	const int segments = 16;
@@ -143,42 +143,42 @@ void impl::drawCapsule( const pod::PhysicsBody& body ) {
 		float c2 = std::cos(theta2) * capsule.radius;
 		float s2 = std::sin(theta2) * capsule.radius;
 
-		pod::Vector3f xy1 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c1, s1, 0.0f});
-		pod::Vector3f xy2 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c2, s2, 0.0f});
+		pod::Vector3f xy1 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c1, s1, 0.0f});
+		pod::Vector3f xy2 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c2, s2, 0.0f});
 
-		pod::Vector3f xz1 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c1, 0.0f, s1});
-		pod::Vector3f xz2 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c2, 0.0f, s2});
+		pod::Vector3f xz1 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c1, 0.0f, s1});
+		pod::Vector3f xz2 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c2, 0.0f, s2});
 
-		pod::Vector3f yz1 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c1, s1});
-		pod::Vector3f yz2 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c2, s2});
+		pod::Vector3f yz1 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c1, s1});
+		pod::Vector3f yz2 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c2, s2});
 
-		uf::debug::drawLine( p1 + xy1, p1 + xy2 );
-		uf::debug::drawLine( p1 + xz1, p1 + xz2 );
-		uf::debug::drawLine( p1 + yz1, p1 + yz2 );
+		limen::debug::drawLine( p1 + xy1, p1 + xy2 );
+		limen::debug::drawLine( p1 + xz1, p1 + xz2 );
+		limen::debug::drawLine( p1 + yz1, p1 + yz2 );
 
-		uf::debug::drawLine( p2 + xy1, p2 + xy2 );
-		uf::debug::drawLine( p2 + xz1, p2 + xz2 );
-		uf::debug::drawLine( p2 + yz1, p2 + yz2 );
+		limen::debug::drawLine( p2 + xy1, p2 + xy2 );
+		limen::debug::drawLine( p2 + xz1, p2 + xz2 );
+		limen::debug::drawLine( p2 + yz1, p2 + yz2 );
 	}
 
-	pod::Vector3f rx = uf::quaternion::rotate(transform.orientation, pod::Vector3f{capsule.radius, 0.0f, 0.0f});
-	pod::Vector3f ry = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, capsule.radius, 0.0f});
-	pod::Vector3f rz = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, 0.0f, capsule.radius});
+	pod::Vector3f rx = limen::quaternion::rotate(transform.orientation, pod::Vector3f{capsule.radius, 0.0f, 0.0f});
+	pod::Vector3f ry = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, capsule.radius, 0.0f});
+	pod::Vector3f rz = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, 0.0f, capsule.radius});
 
-	uf::debug::drawLine( p1 + rx, p2 + rx );
-	uf::debug::drawLine( p1 - rx, p2 - rx );
+	limen::debug::drawLine( p1 + rx, p2 + rx );
+	limen::debug::drawLine( p1 - rx, p2 - rx );
 
-	uf::debug::drawLine( p1 + ry, p2 + ry );
-	uf::debug::drawLine( p1 - ry, p2 - ry );
+	limen::debug::drawLine( p1 + ry, p2 + ry );
+	limen::debug::drawLine( p1 - ry, p2 - ry );
 
-	uf::debug::drawLine( p1 + rz, p2 + rz );
-	uf::debug::drawLine( p1 - rz, p2 - rz );
+	limen::debug::drawLine( p1 + rz, p2 + rz );
+	limen::debug::drawLine( p1 - rz, p2 - rz );
 #endif
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const pod::Capsule& capsule ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const pod::Capsule& capsule ) {
 	body.collider.type = pod::ShapeType::CAPSULE;
 	body.collider.capsule = capsule;
-	uf::physics::update( body );
+	limen::physics::update( body );
 	return body;
 }

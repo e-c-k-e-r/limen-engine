@@ -1,5 +1,5 @@
-#include <uf/utils/math/vector.h>
-#if UF_USE_SIMD
+#include <limen/utils/math/vector.h>
+#if LIMEN_USE_SIMD
 
 #if SSE_INSTR_SET > 7                  // AVX2 and later
 	#pragma message "Using AVX2"

@@ -1,13 +1,13 @@
-#if UF_USE_PVR
+#if LIMEN_USE_PVR
 
 #include "backend.h"
-#include <uf/ext/pvr/reference.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/io/console.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/spec/window/window.h>
-#if UF_ENV_DREAMCAST
+#include <limen/ext/pvr/reference.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/io/console.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/spec/window/window.h>
+#if LIMEN_ENV_DREAMCAST
 #include <dc/pvr.h>
 #include <dc/pvr/pvr_dma.h>
 #include <dc/asic.h>
@@ -24,28 +24,28 @@ bool ext::pvr::settings::tileCut = false;
 ext::pvr::settings::Lighting ext::pvr::settings::lighting = ext::pvr::settings::Lighting::DIRECTIONAL;
 ext::pvr::settings::Shadows ext::pvr::settings::shadows = ext::pvr::settings::Shadows::VOLUMES;
 
-bool ext::pvr::settings::lightingOf( const uf::stl::string& name, Lighting& out ) {
+bool ext::pvr::settings::lightingOf( const limen::stl::string& name, Lighting& out ) {
 	static const struct { const char* name; Lighting mode; } names[] = { { "flat", Lighting::FLAT }, { "ambient", Lighting::AMBIENT }, { "directional", Lighting::DIRECTIONAL }, { "vertex", Lighting::VERTEX } };
 	for ( const auto& n : names ) if ( name == n.name ) { out = n.mode; return true; }
-	if ( !name.empty() ) UF_MSG_WARNING( "pvr: lighting \"{}\" is none of flat, ambient, directional, vertex", name );
+	if ( !name.empty() ) LIMEN_MSG_WARNING( "pvr: lighting \"{}\" is none of flat, ambient, directional, vertex", name );
 	return false;
 }
-bool ext::pvr::settings::shadowsOf( const uf::stl::string& name, Shadows& out ) {
+bool ext::pvr::settings::shadowsOf( const limen::stl::string& name, Shadows& out ) {
 	static const struct { const char* name; Shadows mode; } names[] = { { "off", Shadows::OFF }, { "blob", Shadows::BLOB }, { "volumes", Shadows::VOLUMES }, { "projected", Shadows::PROJECTED }, { "maps", Shadows::MAPS } };
 	for ( const auto& n : names ) if ( name == n.name ) { out = n.mode; return true; }
-	if ( !name.empty() ) UF_MSG_WARNING( "pvr: shadows \"{}\" is none of off, blob, volumes, projected, maps", name );
+	if ( !name.empty() ) LIMEN_MSG_WARNING( "pvr: shadows \"{}\" is none of off, blob, volumes, projected, maps", name );
 	return false;
 }
 float ext::pvr::settings::shadowScale = 0.5f;
 uint32_t ext::pvr::settings::skinFarEvery = 1;
 float ext::pvr::settings::skinFarDistance = 10.0f;
 
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 // the shadow map first, into its texture as the PVR writes one (16-bit rows), then the frame that reads it
-void ext::pvr::drawReference( State& s, const Frame& frame, uf::raster::Buffer<uint32_t>& image ) {
+void ext::pvr::drawReference( State& s, const Frame& frame, limen::raster::Buffer<uint32_t>& image ) {
 	if ( s.shadowMap.drawn ) {
-		static uf::raster::Buffer<uint32_t> map;
-		static uf::stl::vector<uint16_t> rows;
+		static limen::raster::Buffer<uint32_t> map;
+		static limen::stl::vector<uint16_t> rows;
 		reference::draw( s.shadowMap.frame, vram::memory(), map );
 		rows.resize( map.data.size() );
 		for ( size_t i = 0; i < rows.size(); ++i ) {
@@ -61,7 +61,7 @@ void ext::pvr::drawReference( State& s, const Frame& frame, uf::raster::Buffer<u
 namespace {
 	using namespace ext::pvr;
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 	// the scenes sent and the renders done, counted by KallistiOS's render-done event (its handler hooked, and called): what is drawing is waited for by
 	// polling these, where KallistiOS's own wait sleeps until its 100 Hz tick. Each render's region array is noted as it ends (KallistiOS renders through
 	// two in turn, one a TA buffer)
@@ -80,7 +80,7 @@ namespace {
 	void waitRendered() {
 		const uint64_t until = timer_ms_gettime64() + 100;
 		while ( rendered != scenes ) {
-			if ( timer_ms_gettime64() > until ) { UF_MSG_WARNING( "pvr: a render did not end ({} sent, {} done)", scenes, rendered ); rendered = scenes; break; }
+			if ( timer_ms_gettime64() > until ) { LIMEN_MSG_WARNING( "pvr: a render did not end ({} sent, {} done)", scenes, rendered ); rendered = scenes; break; }
 			thd_pass();
 		}
 	}
@@ -89,7 +89,7 @@ namespace {
 	// of ~3 ms on the console. Each of the two region arrays is read once (video memory is slow to read), when both are known and are as KallistiOS lays
 	// them out (a starting entry, then a column of tiles after another, six words each, the last marked); for the target's render, the entries of its
 	// tiles are put first (each with its own lists), the last of them marked, in both (which one it renders through is KallistiOS's), and put back after
-	struct RegionArray { uint32_t address = 0; uf::stl::vector<uint32_t> words; };
+	struct RegionArray { uint32_t address = 0; limen::stl::vector<uint32_t> words; };
 	struct { RegionArray arrays[2]; uint32_t columns = 0, rows = 0, cut = 0; bool read = false, refused = false; } tiles;
 	constexpr uint32_t LAST_REGION = 1u << 31;
 	volatile uint32_t* regionWords( uint32_t address ) { return (volatile uint32_t*) ( PVR_RAM_BASE + address ); }
@@ -108,7 +108,7 @@ namespace {
 				const uint32_t control = array.words[6 + 6 * k];
 				const bool last = k + 1 == tiles.columns * tiles.rows;
 				if ( ( control & 0x3FFCu ) != ( ( y << 8 ) | ( x << 2 ) ) || ( ( control & LAST_REGION ) != 0 ) != last ) {
-					UF_MSG_WARNING( "pvr: the region array at {:x} is not as KallistiOS lays it out (its tile {} {}): render targets are drawn through every tile", array.address, x, y );
+					LIMEN_MSG_WARNING( "pvr: the region array at {:x} is not as KallistiOS lays it out (its tile {} {}): render targets are drawn through every tile", array.address, x, y );
 					tiles.refused = true;
 					return false;
 				}
@@ -143,7 +143,7 @@ namespace {
 			const auto& parameters = frame.lists[(uint8_t) list];
 			pvr_list_begin( (pvr_list_t) list );
 			if ( !parameters.empty() ) {
-				if ( ext::pvr::settings::dma ) { if ( pvr_dma_load_ta( parameters.data(), parameters.size() * sizeof( Parameter ), true, NULL, NULL ) < 0 ) UF_MSG_WARNING( "pvr: a list's DMA failed" ); }
+				if ( ext::pvr::settings::dma ) { if ( pvr_dma_load_ta( parameters.data(), parameters.size() * sizeof( Parameter ), true, NULL, NULL ) < 0 ) LIMEN_MSG_WARNING( "pvr: a list's DMA failed" ); }
 				else pvr_prim( parameters.data(), parameters.size() * sizeof( Parameter ) );
 			}
 			pvr_list_finish();
@@ -156,7 +156,7 @@ namespace {
 	// its tiles, the arrays are cut once what was drawing is drawn, and put back once it is
 	void submitTexture( const Frame& frame, uint32_t address ) {
 		pvr_wait_ready();
-		const bool cutting = ext::pvr::settings::tileCut && ::readRegions( uf::renderer::settings::width, uf::renderer::settings::height );
+		const bool cutting = ext::pvr::settings::tileCut && ::readRegions( limen::renderer::settings::width, limen::renderer::settings::height );
 		if ( cutting ) { ::waitRendered(); ::cutTiles( frame.width, frame.height ); }
 		pvr_scene_begin_rtt( (pvr_ptr_t) ( PVR_RAM_INT_BASE + address ), frame.width, frame.height, frame.width );
 		::sendLists( frame, { List::OP, List::OP_MODIFIER, List::PT, List::TR } );
@@ -200,12 +200,12 @@ namespace {
 #endif
 
 	void initialize() {
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		// GLdc's sizes (opaque, translucent and punch-through bins of 32, two overflow bins; the translucent list sorted), bins of 16 for the opaque modifier
 		// volumes, and the vertex buffer settings::vertexBuffer
 		const auto& bins = ext::pvr::settings::bins;
 		pvr_init_params_t params = { { bins[0], bins[1], bins[2], bins[3], bins[4] }, (int) ext::pvr::settings::vertexBuffer, 0, 0, 0, (int) ext::pvr::settings::binOverflow, 0 };
-		if ( pvr_init( &params ) < 0 ) UF_MSG_ERROR( "pvr: pvr_init failed (initialized already?)" );
+		if ( pvr_init( &params ) < 0 ) LIMEN_MSG_ERROR( "pvr: pvr_init failed (initialized already?)" );
 		pvr_set_zclip( 0.0f ); // (the background's 1/w, KallistiOS's 0.0001: what is past 10 km, and the sky, would be behind it; the reference's is 0)
 		globals = {};
 		scenes = rendered = 0; regionArrays[0] = regionArrays[1] = 0; tiles.read = tiles.refused = false; tiles.cut = 0;
@@ -230,23 +230,23 @@ namespace {
 		const View* drawn = NULL;
 		s.views.each( [&]( uint32_t, View& v ) { if ( s.scenes.get( v.scene ) ) drawn = &v; } );
 		{
-			UF_PROFILE_ZONE( "pvr encode" );
+			LIMEN_PROFILE_ZONE( "pvr encode" );
 			begin( s, s.frame );
 			encodeOverlay( s, s.frame ); // (first in its list: see submit)
 			if ( drawn ) encode( s, *drawn, s.frame );
 			encodeWorld( s, drawn, s.frame );
 		}
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		{
-			UF_PROFILE_ZONE( "pvr submit" );
+			LIMEN_PROFILE_ZONE( "pvr submit" );
 			if ( s.shadowMap.drawn ) submitTexture( s.shadowMap.frame, s.shadowMap.layout.address );
 			submit( s.frame );
 		}
 	#else
 		{
-			UF_PROFILE_ZONE( "pvr reference" );
+			LIMEN_PROFILE_ZONE( "pvr reference" );
 			drawReference( s, s.frame, s.image );
-			if ( uf::renderer::window ) uf::renderer::window->blit( s.image.data.data(), { (int32_t) s.image.width, (int32_t) s.image.height } );
+			if ( limen::renderer::window ) limen::renderer::window->blit( s.image.data.data(), { (int32_t) s.image.width, (int32_t) s.image.height } );
 		}
 	#endif
 	}
@@ -254,7 +254,7 @@ namespace {
 	void destroy() {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		::waitRendered();
 		if ( tiles.cut ) ::uncutTiles();
 		for ( uint16_t code = ASIC_EVT_PVR_ISP_OUTOFMEM; code <= ASIC_EVT_PVR_TA_INPUT_OVERFLOW; ++code ) { asic_evt_disable( code, ASIC_IRQ_DEFAULT ); asic_evt_remove_handler( code ); }
@@ -262,32 +262,32 @@ namespace {
 	#endif
 		releaseAll();
 		vram::destroy();
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		pvr_shutdown();
 	#endif
 	}
-	pod::Image screenshot( uf::renderer::Capture ) {
+	pod::Image screenshot( limen::renderer::Capture ) {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
 		pod::Image image;
 		if ( s.image.data.empty() ) return image;
-		uf::stl::vector<uint8_t> pixels( s.image.data.size() * 4 );
+		limen::stl::vector<uint8_t> pixels( s.image.data.size() * 4 );
 		for ( size_t i = 0; i < s.image.data.size(); ++i ) {
 			const uint32_t c = s.image.data[i];
 			pixels[i * 4 + 0] = ( c >> 16 ) & 255; pixels[i * 4 + 1] = ( c >> 8 ) & 255; pixels[i * 4 + 2] = c & 255; pixels[i * 4 + 3] = 255;
 		}
-		uf::image::load( image, pixels, { s.image.width, s.image.height }, 8, 4 );
+		limen::image::load( image, pixels, { s.image.width, s.image.height }, 8, 4 );
 		return image;
 	}
-	uf::stl::string describe() {
+	limen::stl::string describe() {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
 		size_t resident = 0; // (the textures in video memory: not a data one's)
 		s.textures.each( [&]( uint32_t, Texture& t ) { resident += t.memory != vram::NONE || std::any_of( std::begin( t.faceMemory ), std::end( t.faceMemory ), []( uint32_t m ) { return m != vram::NONE; } ); } );
-		uf::stl::string out = FMT_FORMAT( "drawables={} textures={} ({} in video memory) video memory free={} KB, texels in main memory {:.1f} KB (most {:.1f} KB), last frame: draws={} headers={} vertices={} (opaque {}, punch-through {}, translucent {} parameters)",
+		limen::stl::string out = FMT_FORMAT( "drawables={} textures={} ({} in video memory) video memory free={} KB, texels in main memory {:.1f} KB (most {:.1f} KB), last frame: draws={} headers={} vertices={} (opaque {}, punch-through {}, translucent {} parameters)",
 			s.drawables.size(), s.textures.size(), resident, vram::available() / 1024, s.texels.now / 1024.0, s.texels.most / 1024.0, s.counts.items, s.counts.headers, s.counts.vertices,
 			s.frame.lists[(uint8_t) List::OP].size(), s.frame.lists[(uint8_t) List::PT].size(), s.frame.lists[(uint8_t) List::TR].size() );
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		// (the PVR's own times, not a timer about a pass; the vertex buffer's use is set when a registration ends, so the last is a frame behind)
 		pvr_stats_t stats;
 		if ( pvr_get_stats( &stats ) == 0 ) out += FMT_FORMAT( "; pvr: frame {:.2f} ms, registration {:.2f} ms, render {:.2f} ms, {:.1f} fps, vertex buffer {} KB (most {} of {} KB)",
@@ -298,7 +298,7 @@ namespace {
 		return out;
 	}
 
-	const uf::renderer::Backend backend = {
+	const limen::renderer::Backend backend = {
 		.name = "pvr",
 		.configure = []( ext::json::Value& json ) {
 			ext::pvr::settings::strips = json["strips"].as<bool>( ext::pvr::settings::strips );
@@ -308,11 +308,11 @@ namespace {
 			if ( json["bins"].is_array() && json["bins"].size() == 5 ) for ( uint32_t i = 0; i < 5; ++i ) {
 				const uint32_t words = json["bins"][i].as<uint32_t>( ext::pvr::settings::bins[i] );
 				if ( words == 0 || words == 8 || words == 16 || words == 32 ) ext::pvr::settings::bins[i] = (uint8_t) words;
-				else UF_MSG_WARNING( "pvr: a bin of {} words is none of 0, 8, 16, 32", words );
+				else LIMEN_MSG_WARNING( "pvr: a bin of {} words is none of 0, 8, 16, 32", words );
 			}
 			ext::pvr::settings::binOverflow = std::min<uint32_t>( 16, json["binOverflow"].as<uint32_t>( ext::pvr::settings::binOverflow ) );
-			ext::pvr::settings::lightingOf( json["lighting"].as<uf::stl::string>( "" ), ext::pvr::settings::lighting );
-			ext::pvr::settings::shadowsOf( json["shadows"].as<uf::stl::string>( "" ), ext::pvr::settings::shadows );
+			ext::pvr::settings::lightingOf( json["lighting"].as<limen::stl::string>( "" ), ext::pvr::settings::lighting );
+			ext::pvr::settings::shadowsOf( json["shadows"].as<limen::stl::string>( "" ), ext::pvr::settings::shadows );
 			ext::pvr::settings::shadowScale = std::clamp( json["shadowScale"].as<float>( ext::pvr::settings::shadowScale ), 0.0f, 1.0f );
 			ext::pvr::settings::skinFarEvery = std::max<uint32_t>( 1, json["skin"]["farEvery"].as<uint32_t>( ext::pvr::settings::skinFarEvery ) );
 			ext::pvr::settings::skinFarDistance = std::max( 0.0f, json["skin"]["farDistance"].as<float>( ext::pvr::settings::skinFarDistance ) );
@@ -335,24 +335,24 @@ namespace {
 		.createTexture = ext::pvr::createTexture,
 		.updateTexture = ext::pvr::updateTexture,
 		.destroyTexture = ext::pvr::destroyTexture,
-		.overlay = []( const uf::renderer::Overlay& frame ) {
+		.overlay = []( const limen::renderer::Overlay& frame ) {
 			auto& s = state();
 			std::lock_guard<std::mutex> lock( s.mutex );
 			s.overlay.vertices = frame.vertices; s.overlay.indices = frame.indices; s.overlay.textures = frame.textures;
 		},
-		.worldText = []( const uf::renderer::WorldText& frame ) {
+		.worldText = []( const limen::renderer::WorldText& frame ) {
 			auto& s = state();
 			std::lock_guard<std::mutex> lock( s.mutex );
 			s.worldText.glyphs = frame.glyphs; s.worldText.atlas = frame.atlas; s.worldText.view = frame.view; s.worldText.projection = frame.projection;
 		},
-		.debug = []( const uf::renderer::Debug& frame ) {
+		.debug = []( const limen::renderer::Debug& frame ) {
 			auto& s = state();
 			std::lock_guard<std::mutex> lock( s.mutex );
 			s.debug.lines = frame.lines; s.debug.labels = frame.labels; s.debug.atlas = frame.atlas; s.debug.depth = frame.depth; s.debug.width = frame.width;
 		},
 		.createView = ext::pvr::createView,
 		.destroyView = ext::pvr::destroyView,
-		.setScale = []( uf::renderer::ViewId, float ) {},
+		.setScale = []( limen::renderer::ViewId, float ) {},
 		.setCamera = ext::pvr::setCamera,
 		.setSettings = ext::pvr::setSettings,
 		.setSky = ext::pvr::setSky,
@@ -368,15 +368,15 @@ namespace {
 		.removeDrawable = ext::pvr::removeDrawable,
 		.updateDraws = ext::pvr::updateDraws,
 	};
-	[[maybe_unused]] const bool registered = uf::renderer::registerBackend( backend );
+	[[maybe_unused]] const bool registered = limen::renderer::registerBackend( backend );
 
 	// the modes a frame reads, switched as it runs (a renderer made again loses what it streamed: no comparison by it on a Dreamcast)
-	uf::stl::string command( const uf::stl::vector<uf::stl::string>& arguments ) {
+	limen::stl::string command( const limen::stl::vector<limen::stl::string>& arguments ) {
 		if ( arguments.empty() || arguments[0].empty() ) return describe();
 		const auto& what = arguments[0];
 		if ( what == "textures" ) { // each one's place and form (what decides how the chip reads it)
 			auto& s = state();
-			uf::stl::string out;
+			limen::stl::string out;
 			s.textures.each( [&]( uint32_t id, Texture& t ) {
 				const auto& l = t.layout;
 				out += FMT_FORMAT( "\n{}: {}x{} {}{}{} at {:#x} (memory {}{})", id, l.width, l.height, l.vq ? "vq " : "", l.twiddled ? "twiddled " : "", l.mipmap ? "mipmapped" : "",
@@ -384,7 +384,7 @@ namespace {
 			} );
 			return FMT_FORMAT( "{} textures:{}", s.textures.size(), out );
 		}
-		const uf::stl::string value = arguments.size() > 1 ? arguments[1] : "";
+		const limen::stl::string value = arguments.size() > 1 ? arguments[1] : "";
 		if ( what == "shadows" ) return ext::pvr::settings::shadowsOf( value, ext::pvr::settings::shadows ) ? "shadows " + value : "error: shadows are off, blob, volumes, projected or maps";
 		if ( what == "lighting" ) return ext::pvr::settings::lightingOf( value, ext::pvr::settings::lighting ) ? "lighting " + value : "error: lighting is flat, ambient, directional or vertex";
 		if ( what == "scale" && !value.empty() ) { ext::pvr::settings::shadowScale = std::clamp( (float) std::atof( value.c_str() ), 0.0f, 1.0f ); return FMT_FORMAT( "shadow scale {}", ext::pvr::settings::shadowScale ); }
@@ -395,8 +395,8 @@ namespace {
 		}
 		return "usage: pvr [shadows <mode> | lighting <mode> | scale <0..1> | skin <every> [<distance>]]";
 	}
-	static uf::StaticInitialization pvrCommand( []{
-		uf::console::registerCommand( "pvr", "The PVR backend: `pvr` (what it holds and its last frame), `pvr shadows off|blob|volumes|projected|maps`, `pvr lighting flat|ambient|directional|vertex`, `pvr scale <0..1>` (a shadow's darkness), `pvr skin <every> [<metres>]` (a skinned model past the metres skinned every so many frames): the next frame's", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string { return ::command( arguments ); } );
+	static limen::StaticInitialization pvrCommand( []{
+		limen::console::registerCommand( "pvr", "The PVR backend: `pvr` (what it holds and its last frame), `pvr shadows off|blob|volumes|projected|maps`, `pvr lighting flat|ambient|directional|vertex`, `pvr scale <0..1>` (a shadow's darkness), `pvr skin <every> [<metres>]` (a skinned model past the metres skinned every so many frames): the next frame's", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string { return ::command( arguments ); } );
 	} );
 }
 

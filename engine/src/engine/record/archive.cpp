@@ -1,19 +1,19 @@
-#include <uf/engine/record/archive.h>
+#include <limen/engine/record/archive.h>
 
 namespace {
 	constexpr uint32_t MAGIC = 0x31524655; // "UFR1"
 	constexpr uint8_t VERSION = 2; // 1, entries by node index and name, is refused
 
 	uint32_t checksum( const uint8_t* data, size_t length ) {
-		return uf::algo::fnv1a_bytes<uint32_t>( data, length );
+		return limen::algo::fnv1a_bytes<uint32_t>( data, length );
 	}
-	bool refuse( uf::stl::string* why, const char* what ) {
+	bool refuse( limen::stl::string* why, const char* what ) {
 		if ( why ) *why = what;
 		return false;
 	}
 }
 
-uf::stl::vector<uint8_t> uf::record::archive( const uf::stl::string& scope, const uf::stl::vector<Entry>& entries ) {
+limen::stl::vector<uint8_t> limen::record::archive( const limen::stl::string& scope, const limen::stl::vector<Entry>& entries ) {
 	Writer writer;
 	writer.u32( MAGIC );
 	writer.u8( VERSION );
@@ -29,7 +29,7 @@ uf::stl::vector<uint8_t> uf::record::archive( const uf::stl::string& scope, cons
 	return writer.data();
 }
 
-bool uf::record::unarchive( const uf::stl::vector<uint8_t>& data, const uf::stl::string& scope, uf::stl::vector<Entry>& out, uf::stl::string* why ) {
+bool limen::record::unarchive( const limen::stl::vector<uint8_t>& data, const limen::stl::string& scope, limen::stl::vector<Entry>& out, limen::stl::string* why ) {
 	if ( data.size() < 4 + 1 + 1 + 1 + 4 ) return refuse( why, "too short to be a file of records" );
 	{
 		Reader tail( data.data() + data.size() - 4, 4 );
@@ -41,7 +41,7 @@ bool uf::record::unarchive( const uf::stl::vector<uint8_t>& data, const uf::stl:
 	if ( reader.string() != scope ) return refuse( why, "of another graph" );
 	const uint64_t count = reader.varint();
 	if ( !reader.ok() || count > reader.remaining() ) return refuse( why, "says more entries than it has" ); // an entry is more than a byte
-	uf::stl::vector<Entry> read;
+	limen::stl::vector<Entry> read;
 	read.reserve( (size_t) count );
 	for ( uint64_t i = 0; i < count; ++i ) {
 		Entry entry;

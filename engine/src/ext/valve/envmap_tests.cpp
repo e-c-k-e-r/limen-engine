@@ -1,7 +1,7 @@
 // What a Source material's environment map makes of a PBR one (`test Envmap`)
-#if UF_USE_VALVE
-#include <uf/ext/valve/envmap.h>
-#include <uf/utils/tests/tests.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/envmap.h>
+#include <limen/utils/tests/tests.h>
 
 TEST(Envmap_TheTintIsTheMeanOfTheNumbers, {
 	EXPECT_FLOAT_EQ( ext::valve::envmapTint( "[.25 .25 .25]" ), 0.25f );

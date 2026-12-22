@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 //#include <iostream>
 
@@ -9,18 +9,18 @@
 #include <texconv/image.h>
 
 Image::Image() : w(0), h(0), indexedMode(false) {}
-Image::Image(int width, int height, const uf::stl::vector<RGBA>& pixels) : w(width), h(height), p(pixels), indexedMode(false) {
+Image::Image(int width, int height, const limen::stl::vector<RGBA>& pixels) : w(width), h(height), p(pixels), indexedMode(false) {
 	p.resize(w*h);
 }
 
-bool Image::loadFromBuffer(const uf::stl::vector<RGBA>& pixels, int width, int height) {
+bool Image::loadFromBuffer(const limen::stl::vector<RGBA>& pixels, int width, int height) {
 	w = width;
 	h = height;
 	p = pixels;
 
 	return true;
 }
-bool Image::loadFromFile(const uf::stl::string& path ) {
+bool Image::loadFromFile(const limen::stl::string& path ) {
 	int channels;
 	uint8_t* pixels = stbi_load(path.c_str(), &w, &h, &channels, STBI_rgb_alpha);
 
@@ -38,8 +38,8 @@ bool Image::loadFromFile(const uf::stl::string& path ) {
 }
 
 
-bool Image::saveToFile(const uf::stl::string& path) const {
-	uf::stl::vector<uint8_t> pixels(w*h*4);
+bool Image::saveToFile(const limen::stl::string& path) const {
+	limen::stl::vector<uint8_t> pixels(w*h*4);
 	for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
 		RGBA c=pixel(x,y);
 		int idx=(y*w+x)*4;
@@ -53,7 +53,7 @@ bool Image::saveToFile(const uf::stl::string& path) const {
 
 int Image::width() const { return w; }
 int Image::height() const { return h; }
-const uf::stl::vector<RGBA>& Image::pixels() const { return p; }
+const limen::stl::vector<RGBA>& Image::pixels() const { return p; }
 
 RGBA Image::pixel(int x,int y) const {
 	return p[y*w+x];

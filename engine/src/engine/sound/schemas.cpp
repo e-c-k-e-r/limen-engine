@@ -1,80 +1,80 @@
 // schema sounds from a graph's `sound.schemas`, Dark's schema database: `schema:name`, or `tags:Event StateChange, ...` for the best match
 // as the game's tag database picks: every schema tag must be in the query with its value or a generic one, untagged schemas never match, ties go by name
-#include <uf/engine/sound/sound.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/singletons/pre_main.h>
+#include <limen/engine/sound/sound.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/singletons/pre_main.h>
 
 #include <algorithm>
 
-const uf::property::Table& uf::sound::Schema::properties() {
-	using Self = uf::sound::Schema;
-	static const auto table = uf::property::table<Self>( "schema", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( tags, "tags", "tags, each [ key, value ]" ),
-		UF_PROPERTY( waves, "waves", "its waves, one played" ).file(),
-		UF_PROPERTY( volume, "volume", "volume" ),
-		UF_PROPERTY( radius, "radius", "heard to, metres" ),
-		UF_PROPERTY( once, "once", "played once (else looped)" ),
+const limen::property::Table& limen::sound::Schema::properties() {
+	using Self = limen::sound::Schema;
+	static const auto table = limen::property::table<Self>( "schema", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( tags, "tags", "tags, each [ key, value ]" ),
+		LIMEN_PROPERTY( waves, "waves", "its waves, one played" ).file(),
+		LIMEN_PROPERTY( volume, "volume", "volume" ),
+		LIMEN_PROPERTY( radius, "radius", "heard to, metres" ),
+		LIMEN_PROPERTY( once, "once", "played once (else looped)" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::sound::SurfaceSound::properties() {
-	using Self = uf::sound::SurfaceSound;
-	static const auto table = uf::property::table<Self>( "surface sound", {
-		UF_PROPERTY( waves, "waves", "its waves, one played" ).file(),
-		UF_PROPERTY( volume, "volume", "volume, between" ),
-		UF_PROPERTY( pitch, "pitch", "pitch, between" ),
+const limen::property::Table& limen::sound::SurfaceSound::properties() {
+	using Self = limen::sound::SurfaceSound;
+	static const auto table = limen::property::table<Self>( "surface sound", {
+		LIMEN_PROPERTY( waves, "waves", "its waves, one played" ).file(),
+		LIMEN_PROPERTY( volume, "volume", "volume, between" ),
+		LIMEN_PROPERTY( pitch, "pitch", "pitch, between" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::sound::GraphSounds::properties() {
-	using Self = uf::sound::GraphSounds;
-	static const auto table = uf::property::table<Self>( "sounds", {
-		UF_PROPERTY( schemas, "sound.schemas", "sounds by name and tags" ),
-		UF_PROPERTY( surfaces, "sound.surfaces", "sounds by surface, by event" ),
+const limen::property::Table& limen::sound::GraphSounds::properties() {
+	using Self = limen::sound::GraphSounds;
+	static const auto table = limen::property::table<Self>( "sounds", {
+		LIMEN_PROPERTY( schemas, "sound.schemas", "sounds by name and tags" ),
+		LIMEN_PROPERTY( surfaces, "sound.surfaces", "sounds by surface, by event" ),
 	} );
 	return table;
 }
-uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> uf::sound::tagsOf( const uf::stl::string& text ) {
-	uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> tags;
-	for ( auto part : uf::string::split( text, "," ) ) {
-		part = uf::string::lowercase( uf::string::trim( part ) );
+limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> limen::sound::tagsOf( const limen::stl::string& text ) {
+	limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> tags;
+	for ( auto part : limen::string::split( text, "," ) ) {
+		part = limen::string::lowercase( limen::string::trim( part ) );
 		if ( part.empty() ) continue;
 		const auto space = part.find_first_of( " \t" );
-		if ( space == uf::stl::string::npos ) tags.emplace_back( part, "" );
-		else tags.emplace_back( part.substr( 0, space ), uf::string::trim( part.substr( space + 1 ) ) );
+		if ( space == limen::stl::string::npos ) tags.emplace_back( part, "" );
+		else tags.emplace_back( part.substr( 0, space ), limen::string::trim( part.substr( space + 1 ) ) );
 	}
 	return tags;
 }
 
 namespace {
 	// path only: read from the graph's layers
-	static uf::StaticInitialization graphSounds( []{ uf::property::bind( { &uf::sound::GraphSounds::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::StaticInitialization graphSounds( []{ limen::property::bind( { &limen::sound::GraphSounds::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
-	using Schema = uf::sound::Schema;
-	using Tags = uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>>;
+	using Schema = limen::sound::Schema;
+	using Tags = limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>>;
 
-	const std::pair<uf::stl::string, uf::stl::string>* find( const Tags& tags, const uf::stl::string& key ) {
+	const std::pair<limen::stl::string, limen::stl::string>* find( const Tags& tags, const limen::stl::string& key ) {
 		for ( const auto& tag : tags ) if ( tag.first == key ) return &tag;
 		return nullptr;
 	}
 	// a schema's value matches a query's: the same, one of its `a|b`, or the schema's key alone
-	bool matches( const uf::stl::string& schema, const uf::stl::string& query ) {
+	bool matches( const limen::stl::string& schema, const limen::stl::string& query ) {
 		if ( schema.empty() || schema == query ) return true;
-		for ( const auto& piece : uf::string::split( schema, "|" ) ) if ( uf::string::trim( piece ) == query ) return true;
+		for ( const auto& piece : limen::string::split( schema, "|" ) ) if ( limen::string::trim( piece ) == query ) return true;
 		return false;
 	}
 	// the nearest instance's schemas above the entity, cached on its root, re-read on reimport
-	const uf::stl::vector<Schema>* schemasOf( uf::Entity* at ) {
-		for ( uf::Entity* owner = at; owner; owner = owner->hasParent() ? &owner->getParent() : nullptr ) {
-			if ( !owner->hasComponent<uf::graph::Instance>() ) continue;
-			auto& cached = owner->getComponent<uf::sound::Schemas>();
-			const auto& imported = uf::graph::modelOf( *owner ).imported;
+	const limen::stl::vector<Schema>* schemasOf( limen::Entity* at ) {
+		for ( limen::Entity* owner = at; owner; owner = owner->hasParent() ? &owner->getParent() : nullptr ) {
+			if ( !owner->hasComponent<limen::graph::Instance>() ) continue;
+			auto& cached = owner->getComponent<limen::sound::Schemas>();
+			const auto& imported = limen::graph::modelOf( *owner ).imported;
 			if ( cached.from != imported || ( !cached.from && cached.list.empty() ) ) {
-				uf::sound::GraphSounds sounds;
-				uf::description::load( uf::graph::layersOf( *owner ), uf::sound::GraphSounds::properties(), &sounds );
+				limen::sound::GraphSounds sounds;
+				limen::description::load( limen::graph::layersOf( *owner ), limen::sound::GraphSounds::properties(), &sounds );
 				cached.list = std::move( sounds.schemas );
 				cached.from = imported;
 			}
@@ -82,7 +82,7 @@ namespace {
 		}
 		return nullptr;
 	}
-	bool resolved( const Schema& schema, uf::sound::Resolved& out ) {
+	bool resolved( const Schema& schema, limen::sound::Resolved& out ) {
 		out.name = schema.name;
 		out.waves = schema.waves;
 		out.volume = { schema.volume, schema.volume };
@@ -91,17 +91,17 @@ namespace {
 		return !out.waves.empty();
 	}
 
-	bool byName( const uf::stl::string& ref, uf::Entity* at, uf::sound::Resolved& out ) {
+	bool byName( const limen::stl::string& ref, limen::Entity* at, limen::sound::Resolved& out ) {
 		const auto* list = ::schemasOf( at );
 		if ( !list ) return false;
-		const auto name = uf::string::lowercase( uf::string::trim( ref ) );
+		const auto name = limen::string::lowercase( limen::string::trim( ref ) );
 		for ( const auto& schema : *list ) if ( schema.name == name ) return ::resolved( schema, out );
 		return false;
 	}
-	bool byTags( const uf::stl::string& ref, uf::Entity* at, uf::sound::Resolved& out ) {
+	bool byTags( const limen::stl::string& ref, limen::Entity* at, limen::sound::Resolved& out ) {
 		const auto* list = ::schemasOf( at );
 		if ( !list ) return false;
-		const auto query = uf::sound::tagsOf( ref );
+		const auto query = limen::sound::tagsOf( ref );
 		const bool event = ::find( query, "event" ) != nullptr;
 		const Schema* best = nullptr;
 		int bestScore = -1;
@@ -120,8 +120,8 @@ namespace {
 		}
 		return best && ::resolved( *best, out );
 	}
-	static uf::StaticInitialization schemaSounds( []{
-		uf::sound::resolver( "schema", &::byName );
-		uf::sound::resolver( "tags", &::byTags );
+	static limen::StaticInitialization schemaSounds( []{
+		limen::sound::resolver( "schema", &::byName );
+		limen::sound::resolver( "tags", &::byTags );
 	} );
 }

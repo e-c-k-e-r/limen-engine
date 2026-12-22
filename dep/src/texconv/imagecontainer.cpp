@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 //#include <iostream>
 #include <algorithm>
@@ -7,23 +7,23 @@
 #include <texconv/imagecontainer.h>
 #include <texconv/common.h>
 
-bool ImageContainer::load(const uf::stl::vector<Image>& _images, int textureType, int mipmapFilter) {
+bool ImageContainer::load(const limen::stl::vector<Image>& _images, int textureType, int mipmapFilter) {
 	bool mipmapped = (textureType & FLAG_MIPMAPPED);
 
 	if ((_images.size() > 1) && !mipmapped) {
-		UF_MSG_ERROR("Only one input file may be specified if no mipmap flag is set.");
+		LIMEN_MSG_ERROR("Only one input file may be specified if no mipmap flag is set.");
 		return false;
 	}
 
 	
 	for (const auto& img : _images) {
 		if (!isValidSize(img.width(), img.height(), textureType)) {
-			UF_MSG_ERROR("Image has invalid texture size {}x{}", img.width(), img.height());
+			LIMEN_MSG_ERROR("Image has invalid texture size {}x{}", img.width(), img.height());
 			return false;
 		}
 
 		if (mipmapped && img.width() != img.height()) {
-			UF_MSG_ERROR("Image is not square. Mipmapped textures require square images.");
+			LIMEN_MSG_ERROR("Image is not square. Mipmapped textures require square images.");
 			return false;
 		}
 
@@ -31,14 +31,14 @@ bool ImageContainer::load(const uf::stl::vector<Image>& _images, int textureType
 		textureHeight = std::max(textureHeight, img.height());
 
 		images[img.width()] = img;  
-		//UF_MSG_DEBUG("[INFO] Loaded image");
+		//LIMEN_MSG_DEBUG("[INFO] Loaded image");
 	}
 
 	if (mipmapped) {
 		if (mipmapFilter == 0) { 
-			//UF_MSG_DEBUG("[INFO] Using nearest-neighbor filtering for mipmaps");
+			//LIMEN_MSG_DEBUG("[INFO] Using nearest-neighbor filtering for mipmaps");
 		} else {
-			//UF_MSG_DEBUG("[INFO] Using bilinear filtering for mipmaps");
+			//LIMEN_MSG_DEBUG("[INFO] Using bilinear filtering for mipmaps");
 		}
 
 		
@@ -47,13 +47,13 @@ bool ImageContainer::load(const uf::stl::vector<Image>& _images, int textureType
 				Image mipmap = images[size*2].scaled(size, size,
 														 mipmapFilter == 0); 
 				images[size] = mipmap;
-				//UF_MSG_DEBUG("[INFO] Generated {}x{} mipmap", size, size);
+				//LIMEN_MSG_DEBUG("[INFO] Generated {}x{} mipmap", size, size);
 			}
 		}
 	}
 
 	if (textureWidth < TEXTURE_SIZE_MIN || textureHeight < TEXTURE_SIZE_MIN) {
-		UF_MSG_ERROR("At least one input image must be 8x8 or larger.");
+		LIMEN_MSG_ERROR("At least one input image must be 8x8 or larger.");
 		return false;
 	}
 
@@ -64,13 +64,13 @@ bool ImageContainer::load(const uf::stl::vector<Image>& _images, int textureType
 
 	return true;
 }
-bool ImageContainer::load(const uf::stl::vector<uf::stl::string>& filenames, int textureType, int mipmapFilter) {
-	uf::stl::vector<Image> images;
+bool ImageContainer::load(const limen::stl::vector<limen::stl::string>& filenames, int textureType, int mipmapFilter) {
+	limen::stl::vector<Image> images;
 
 	for ( const auto& filename : filenames ) {
 		Image& img = images.emplace_back();
 		if (!img.loadFromFile(filename)) { 
-			UF_MSG_ERROR("Failed to load image: {}", filename);
+			LIMEN_MSG_ERROR("Failed to load image: {}", filename);
 			return false;
 		}
 	}

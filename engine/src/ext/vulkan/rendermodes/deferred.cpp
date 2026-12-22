@@ -1,40 +1,40 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/engine/property/property.h>
-#include <uf/ext/vulkan/configuration.h>
-#include <uf/engine/scene/settings.h>
+#include <limen/engine/property/property.h>
+#include <limen/ext/vulkan/configuration.h>
+#include <limen/engine/scene/settings.h>
 #include <thread>
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/ext/vulkan/async.h>
-#include <uf/ext/vulkan/rendermodes/deferred.h>
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/async.h>
+#include <limen/ext/vulkan/rendermodes/deferred.h>
 #include "../backend.h"
-#include <uf/ext/vulkan/rendermodes/rendertarget.h>
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/utils/window/window.h>
-#include <uf/utils/graphic/graphic.h>
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/camera/camera.h>
-#include <uf/utils/math/transform.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/io/console.h>
-#include <uf/utils/string/ext.h>
+#include <limen/ext/vulkan/rendermodes/rendertarget.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/utils/window/window.h>
+#include <limen/utils/graphic/graphic.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/io/console.h>
+#include <limen/utils/string/ext.h>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
 
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/gi/static.h>
-#include <uf/engine/ext.h>
-#include <uf/ext/ffx/fsr.h>
-#include <uf/ext/openvr/openvr.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/gi/static.h>
+#include <limen/engine/ext.h>
+#include <limen/ext/ffx/fsr.h>
+#include <limen/ext/openvr/openvr.h>
 
-#include <uf/ext/vulkan/rendermodes/deferred_defines.h>
-#define BARYCENTRIC UF_DEFERRED_BARYCENTRIC
+#include <limen/ext/vulkan/rendermodes/deferred_defines.h>
+#define BARYCENTRIC LIMEN_DEFERRED_BARYCENTRIC
 #if BARYCENTRIC
 	// 0 keeps a buffer for barycentric coordinates, 1 reconstructs in the deferred pass
 	// currently has issues with weird texture offsetting from movement; skinned meshes are reconstructed against their skinned triangles
-	#define BARYCENTRIC_CALCULATE UF_DEFERRED_BARYCENTRIC_CALCULATE
+	#define BARYCENTRIC_CALCULATE LIMEN_DEFERRED_BARYCENTRIC_CALCULATE
 #endif
 
 namespace {
@@ -72,7 +72,7 @@ namespace {
 	*/
 	}
 
-	void buildMippedViews( ext::vulkan::Shader& shader, ext::vulkan::Texture2D& source, uf::stl::vector<VkImageView>& views, size_t mips ) {
+	void buildMippedViews( ext::vulkan::Shader& shader, ext::vulkan::Texture2D& source, limen::stl::vector<VkImageView>& views, size_t mips ) {
 		auto& device = *shader.device;
 
 		for ( auto& view : views ) ::destroyImageView( device, view );
@@ -112,8 +112,8 @@ namespace {
 
 namespace {
 	// the graph's buffer a post pass's variable names
-	ext::vulkan::Buffer* graphBufferOf( uf::renderer::SceneId scene, const uf::stl::string& name ) {
-		using A = uf::renderer::SceneArray;
+	ext::vulkan::Buffer* graphBufferOf( limen::renderer::SceneId scene, const limen::stl::string& name ) {
+		using A = limen::renderer::SceneArray;
 		static const struct { const char* name; A array; } known[] = {
 			{ "camera", A::CAMERA }, { "sceneTime", A::TIME },
 			{ "drawCommands", A::DRAW_COMMANDS }, { "instances", A::INSTANCES }, { "addresses", A::ADDRESSES }, { "objects", A::OBJECTS },
@@ -125,7 +125,7 @@ namespace {
 	// what its passes' shaders read of the frame's scene and of its own, by the names they read them by: its scene's arrays, the GI's and the path tracer's, its
 	// own frame-sized ones (a shader is given what it declares of them)
 	void aliasArrays( ext::vulkan::Shader& shader, ext::vulkan::DeferredRenderMode& mode ) {
-		using A = uf::renderer::SceneArray;
+		using A = limen::renderer::SceneArray;
 		struct Array { const char* name; A array; ext::vulkan::Buffer* own; };
 		const Array arrays[] = {
 			{ "camera", A::CAMERA, NULL }, { "drawCommands", A::DRAW_COMMANDS, NULL }, { "instances", A::INSTANCES, NULL }, { "addresses", A::ADDRESSES, NULL }, { "objects", A::OBJECTS, NULL },
@@ -140,9 +140,9 @@ namespace {
 		for ( const auto& a : arrays ) shader.aliasBuffer( a.name, a.own ? *a.own : ext::vulkan::sceneArray( mode.scene, a.array ) );
 	}
 	// a shader's bindings of the first set, with the names of their variables (and a uniform's block's, what its own buffer is known by)
-	struct Binding { VkDescriptorType type; uf::stl::string name; uf::stl::string block; };
-	uf::stl::vector<Binding> bindingsOf( const ext::vulkan::Shader& shader ) {
-		uf::stl::vector<Binding> bindings;
+	struct Binding { VkDescriptorType type; limen::stl::string name; limen::stl::string block; };
+	limen::stl::vector<Binding> bindingsOf( const ext::vulkan::Shader& shader ) {
+		limen::stl::vector<Binding> bindings;
 		auto it = shader.descriptorSetLayoutBindings.find( 0 );
 		if ( it == shader.descriptorSetLayoutBindings.end() ) return bindings;
 		for ( const auto& layout : it->second ) {
@@ -155,7 +155,7 @@ namespace {
 		return bindings;
 	}
 	// a post pass's params into its uniform's bytes, by member name
-	void pack( const ext::vulkan::Shader::Metadata::Definition& definition, const uf::renderer::PostParams& params, uf::stl::vector<uint8_t>& bytes ) {
+	void pack( const ext::vulkan::Shader::Metadata::Definition& definition, const limen::renderer::PostParams& params, limen::stl::vector<uint8_t>& bytes ) {
 		for ( const auto& member : definition.members ) {
 			if ( !member.kind ) continue;
 			const auto found = params.find( member.name );
@@ -171,7 +171,7 @@ namespace {
 	}
 }
 
-const uf::stl::string ext::vulkan::DeferredRenderMode::getType() const {
+const limen::stl::string ext::vulkan::DeferredRenderMode::getType() const {
 	return "Deferred";
 }
 
@@ -220,7 +220,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 	
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
-	uint32_t mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+	uint32_t mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 	renderTarget.device = &device;
 	renderTarget.views = metadata.eyes;
@@ -396,7 +396,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 	}
 
 	{
-		uf::Mesh mesh;
+		limen::Mesh mesh;
 		mesh.vertex.count = 3;
 
 		blitter.descriptor.renderMode = "Swapchain";
@@ -411,24 +411,24 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		if ( settings::pipelines::rt && ( blitter.accelerationStructures.tops.empty() || blitter.accelerationStructures.tops[0].handle == VK_NULL_HANDLE ) ) blitter.initializeTopAccelerationStructure( 16384 );
 
 		{
-			uf::stl::string vertexShaderFilename = uf::io::root+"/shaders/display/renderTarget/vert.spv";
-			uf::stl::string fragmentShaderFilename = uf::io::root+"/shaders/display/renderTarget/frag.spv";
+			limen::stl::string vertexShaderFilename = limen::io::root+"/shaders/display/renderTarget/vert.spv";
+			limen::stl::string fragmentShaderFilename = limen::io::root+"/shaders/display/renderTarget/frag.spv";
 
-			const uf::stl::string postProcess = "postProcess.frag";
+			const limen::stl::string postProcess = "postProcess.frag";
 			{
-				std::pair<bool, uf::stl::string> settings[] = {
+				std::pair<bool, limen::stl::string> settings[] = {
 					{ settings::pipelines::postProcess /*&& !settings::pipelines::rt*/, postProcess },
 				//	{ msaa > 1, "msaa.frag" },
 				};
-				FOR_ARRAY( settings ) if ( settings[i].first ) fragmentShaderFilename = uf::string::replace( fragmentShaderFilename, "frag", settings[i].second );
+				FOR_ARRAY( settings ) if ( settings[i].first ) fragmentShaderFilename = limen::string::replace( fragmentShaderFilename, "frag", settings[i].second );
 			}
 			blitter.material.initializeShaders({
-				{uf::io::resolveURI(vertexShaderFilename), ext::vulkan::enums::Shader::VERTEX},
-				{uf::io::resolveURI(fragmentShaderFilename), ext::vulkan::enums::Shader::FRAGMENT}
+				{limen::io::resolveURI(vertexShaderFilename), ext::vulkan::enums::Shader::VERTEX},
+				{limen::io::resolveURI(fragmentShaderFilename), ext::vulkan::enums::Shader::FRAGMENT}
 			});
 
 			auto& shader = blitter.material.getShader("fragment");
-		#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+		#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 			if ( !settings::pipelines::fsr || !ext::fsr::frameUpscale )
 		#endif
 			{
@@ -438,23 +438,23 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 
 		if ( settings::pipelines::deferred ) {
 			const auto shadingFile = [&]( bool gi ) {
-				uf::stl::string filename = "comp.spv";
-				std::pair<bool, uf::stl::string> settings[] = {
+				limen::stl::string filename = "comp.spv";
+				std::pair<bool, limen::stl::string> settings[] = {
 					{ gi, "gi.comp" },
 					{ ext::vulkan::settings::pipelines::rt, "rt.comp" },
 					{ msaa > 1, "msaa.comp" },
 				};
-				FOR_ARRAY( settings ) if ( settings[i].first ) filename = uf::string::replace( filename, "comp", settings[i].second );
-				return uf::io::root+"/shaders/display/deferred/comp/" + filename;
+				FOR_ARRAY( settings ) if ( settings[i].first ) filename = limen::string::replace( filename, "comp", settings[i].second );
+				return limen::io::root+"/shaders/display/deferred/comp/" + filename;
 			};
-			uf::stl::string computeShaderFilename = shadingFile( false );
-			blitter.material.attachShader(uf::io::resolveURI(computeShaderFilename), ext::vulkan::enums::Shader::COMPUTE, "deferred");
-			UF_MSG_DEBUG_IN(Render, "Using deferred shader: {}", computeShaderFilename);
+			limen::stl::string computeShaderFilename = shadingFile( false );
+			blitter.material.attachShader(limen::io::resolveURI(computeShaderFilename), ext::vulkan::enums::Shader::COMPUTE, "deferred");
+			LIMEN_MSG_DEBUG_IN(Render, "Using deferred shader: {}", computeShaderFilename);
 
 			auto& shader = blitter.material.getShader("compute", "deferred");
 
-			const size_t maxTextures2D = uf::scene::settings.max.textures2D;
-			const size_t maxTexturesCube = uf::scene::settings.max.texturesCube;
+			const size_t maxTextures2D = limen::scene::settings.max.textures2D;
+			const size_t maxTexturesCube = limen::scene::settings.max.texturesCube;
 
 			shader.setSpecializationConstants({
 				{ "TEXTURES", maxTextures2D },
@@ -468,20 +468,20 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 				constexpr bool expectsUv = !BARYCENTRIC;
 				constexpr bool expectsNormal = !BARYCENTRIC;
 				if ( shader.hasTexture( "samplerBary" ) != expectsBary || shader.hasTexture( "samplerUv" ) != expectsUv || shader.hasTexture( "samplerNormal" ) != expectsNormal ) {
-					UF_MSG_ERROR("{} was built for other deferred modes than the renderer (UF_DEFERRED_BARYCENTRIC {}, UF_DEFERRED_BARYCENTRIC_CALCULATE {}, in uf/ext/vulkan/rendermodes/deferred_defines.h): rebuild the shaders (make shaders)", shader.filename, UF_DEFERRED_BARYCENTRIC, UF_DEFERRED_BARYCENTRIC_CALCULATE);
+					LIMEN_MSG_ERROR("{} was built for other deferred modes than the renderer (LIMEN_DEFERRED_BARYCENTRIC {}, LIMEN_DEFERRED_BARYCENTRIC_CALCULATE {}, in limen/ext/vulkan/rendermodes/deferred_defines.h): rebuild the shaders (make shaders)", shader.filename, LIMEN_DEFERRED_BARYCENTRIC, LIMEN_DEFERRED_BARYCENTRIC_CALCULATE);
 				}
 			}
 
 			::aliasShadingAttachments( shader, *this, msaa );
 
 			// the GI passes are a shader of their own, not the shading shader with a push constant
-			if ( uf::scene::settings.gi.enabled ) {
-			const struct { const char* name; uf::stl::string filename; } giShaders[] = {
+			if ( limen::scene::settings.gi.enabled ) {
+			const struct { const char* name; limen::stl::string filename; } giShaders[] = {
 				{ "deferred-gi", shadingFile( true ) },
-				{ "gi", uf::io::root+"/shaders/display/gi/comp.spv" }, // the passes that make the field
+				{ "gi", limen::io::root+"/shaders/display/gi/comp.spv" }, // the passes that make the field
 			};
 			for ( const auto& entry : giShaders ) {
-				blitter.material.attachShader( uf::io::resolveURI( entry.filename ), ext::vulkan::enums::Shader::COMPUTE, entry.name );
+				blitter.material.attachShader( limen::io::resolveURI( entry.filename ), ext::vulkan::enums::Shader::COMPUTE, entry.name );
 				auto& giShader = blitter.material.getShader("compute", entry.name);
 
 				giShader.setSpecializationConstants({
@@ -496,12 +496,12 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		
 		// paths for one pixel in `rt.sparse` by `rt.sparse` (ptPathsPass, display/pt/paths.comp.slang) before the shading, which gathers them
 		// a shader of its own like the GI's passes, same header
-		if ( settings::pipelines::rt && msaa <= 1 && metadata.eyes == 1 && uf::scene::settings.rt.temporal > 0 && uf::scene::settings.rt.sparse > 1 ) {
-			const bool giPaths = uf::scene::settings.gi.enabled;
-			blitter.material.attachShader(uf::io::resolveURI(uf::io::root+( giPaths ? "/shaders/display/pt/paths.gi.comp.spv" : "/shaders/display/pt/paths.comp.spv" )), ext::vulkan::enums::Shader::COMPUTE, "pt-paths");
+		if ( settings::pipelines::rt && msaa <= 1 && metadata.eyes == 1 && limen::scene::settings.rt.temporal > 0 && limen::scene::settings.rt.sparse > 1 ) {
+			const bool giPaths = limen::scene::settings.gi.enabled;
+			blitter.material.attachShader(limen::io::resolveURI(limen::io::root+( giPaths ? "/shaders/display/pt/paths.gi.comp.spv" : "/shaders/display/pt/paths.comp.spv" )), ext::vulkan::enums::Shader::COMPUTE, "pt-paths");
 			auto& shader = blitter.material.getShader("compute", "pt-paths");
-			const size_t maxTextures2D = uf::scene::settings.max.textures2D;
-			const size_t maxTexturesCube = uf::scene::settings.max.texturesCube;
+			const size_t maxTextures2D = limen::scene::settings.max.textures2D;
+			const size_t maxTexturesCube = limen::scene::settings.max.texturesCube;
 			shader.setSpecializationConstants({
 				{ "TEXTURES", maxTextures2D },
 				{ "CUBEMAPS", maxTexturesCube },
@@ -509,14 +509,14 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			::aliasShadingAttachments( shader, *this, 1 );
 		}
 
-		if ( settings::pipelines::rt && msaa <= 1 && uf::scene::settings.rt.temporal > 0 && uf::scene::settings.rt.filter > 0 ) {
-			blitter.material.attachShader(uf::io::resolveURI(uf::io::root+"/shaders/display/pt/filter.comp.spv"), ext::vulkan::enums::Shader::COMPUTE, "pt-filter");
+		if ( settings::pipelines::rt && msaa <= 1 && limen::scene::settings.rt.temporal > 0 && limen::scene::settings.rt.filter > 0 ) {
+			blitter.material.attachShader(limen::io::resolveURI(limen::io::root+"/shaders/display/pt/filter.comp.spv"), ext::vulkan::enums::Shader::COMPUTE, "pt-filter");
 			auto& shader = blitter.material.getShader("compute", "pt-filter");
 			shader.aliasAttachment("color", this, VK_IMAGE_LAYOUT_GENERAL);
 		}
 
 		if ( settings::pipelines::bloom ) {
-			uf::stl::string computeShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/bloom/down.comp.spv");
+			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/bloom/down.comp.spv");
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "bloom-down");
 
 			auto& shader = blitter.material.getShader("compute", "bloom-down");
@@ -527,7 +527,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		}
 
 		if ( settings::pipelines::bloom ) {
-			uf::stl::string computeShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/bloom/up.comp.spv");
+			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/bloom/up.comp.spv");
 			blitter.material.metadata.autoInitializeUniformBuffers = false;
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "bloom-up");
 			blitter.material.metadata.autoInitializeUniformBuffers = true;
@@ -546,7 +546,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		}
 
 		if ( settings::pipelines::dof ) {
-			uf::stl::string computeShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/dof/down.comp.spv");
+			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/dof/down.comp.spv");
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "dof-down");
 
 			auto& shader = blitter.material.getShader("compute", "dof-down");
@@ -564,7 +564,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		}
 
 		if ( settings::pipelines::dof ) {
-			uf::stl::string computeShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/dof/up.comp.spv");
+			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/dof/up.comp.spv");
 			blitter.material.metadata.autoInitializeUniformBuffers = false;
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "dof-up");
 			blitter.material.metadata.autoInitializeUniformBuffers = true;
@@ -585,7 +585,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		}
 
 		if ( settings::pipelines::dof ) {
-			uf::stl::string computeShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/dof/focus.comp.spv");
+			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/dof/focus.comp.spv");
 			blitter.material.metadata.autoInitializeUniformBuffers = false;
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "dof-focus");
 			blitter.material.metadata.autoInitializeUniformBuffers = true;
@@ -604,7 +604,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 		}
 
 		if ( settings::pipelines::occlusion ) {
-			uf::stl::string computeShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/depth-pyramid/comp.spv");
+			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/depth-pyramid/comp.spv");
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "depth-pyramid");
 
 			auto& shader = blitter.material.getShader("compute", "depth-pyramid");
@@ -628,9 +628,9 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			for ( const auto& [ key, values ] : entry.params ) post->params[key] = values;
 		}
 		for ( auto& post : posts ) {
-			const auto filename = uf::io::resolveURI( post.shader.starts_with( "/" ) ? uf::io::root + post.shader : post.shader );
-			if ( post.stage != "lit" && post.stage != "final" ) { UF_MSG_ERROR( "post {}: no stage {} (lit, final)", post.name, post.stage ); continue; }
-			if ( !uf::io::exists( filename ) ) { UF_MSG_ERROR( "post {}: no shader at {}", post.name, filename ); continue; }
+			const auto filename = limen::io::resolveURI( post.shader.starts_with( "/" ) ? limen::io::root + post.shader : post.shader );
+			if ( post.stage != "lit" && post.stage != "final" ) { LIMEN_MSG_ERROR( "post {}: no stage {} (lit, final)", post.name, post.stage ); continue; }
+			if ( !limen::io::exists( filename ) ) { LIMEN_MSG_ERROR( "post {}: no shader at {}", post.name, filename ); continue; }
 			const auto pipeline = "post-" + post.name;
 			blitter.material.attachShader( filename, ext::vulkan::enums::Shader::COMPUTE, pipeline );
 			auto& shader = blitter.material.getShader( "compute", pipeline );
@@ -640,22 +640,22 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 				case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
 				case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
 					const auto attachment = ext::vulkan::attachmentOf( binding.name );
-					if ( !this->hasAttachment( attachment ) ) { UF_MSG_ERROR( "post {}: {} is no attachment ({})", post.name, binding.name, attachment ); post.usable = false; break; }
+					if ( !this->hasAttachment( attachment ) ) { LIMEN_MSG_ERROR( "post {}: {} is no attachment ({})", post.name, binding.name, attachment ); post.usable = false; break; }
 					// (the geometry's are multisampled with MSAA, a pass reads them as one sample each)
-					if ( this->getAttachment( attachment ).descriptor.samples > 1 ) { UF_MSG_ERROR( "post {}: {} is multisampled", post.name, attachment ); post.usable = false; break; }
+					if ( this->getAttachment( attachment ).descriptor.samples > 1 ) { LIMEN_MSG_ERROR( "post {}: {} is multisampled", post.name, attachment ); post.usable = false; break; }
 					shader.aliasAttachment( attachment, this, binding.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_FILTER_NEAREST, binding.name );
 				} break;
 				case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
 				case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
 				case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 				case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC: break; // (the graph's are bound when it is built)
-				default: UF_MSG_ERROR( "post {}: {} is of a kind it cannot be given", post.name, binding.name ); post.usable = false; break;
+				default: LIMEN_MSG_ERROR( "post {}: {} is of a kind it cannot be given", post.name, binding.name ); post.usable = false; break;
 			}
 		}
-	#if UF_USE_OPENVR
+	#if LIMEN_USE_OPENVR
 		if ( ext::openvr::enabled ) {
-			uf::stl::string vertexShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/vr/stereo.vert.spv");
-			uf::stl::string fragmentShaderFilename = uf::io::resolveURI(uf::io::root+"/shaders/display/vr/stereo.frag.spv");
+			limen::stl::string vertexShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/vr/stereo.vert.spv");
+			limen::stl::string fragmentShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/vr/stereo.frag.spv");
 			blitter.material.attachShader(vertexShaderFilename, ext::vulkan::enums::Shader::VERTEX, "vr");
 			blitter.material.attachShader(fragmentShaderFilename, ext::vulkan::enums::Shader::FRAGMENT, "vr");
 
@@ -668,14 +668,14 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 	static bool registered = false;
 	if ( !registered ) {
 		registered = true;
-		uf::console::registerCommand( "post", "The post passes (`engine.ext.vulkan.post`, a scene's `post`): `post` (each: its stage, whether it is on), `post <name> on|off`, `post <name> set <member> <json>`", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
+		limen::console::registerCommand( "post", "The post passes (`engine.ext.vulkan.post`, a scene's `post`): `post` (each: its stage, whether it is on), `post <name> on|off`, `post <name> set <member> <json>`", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string {
 			if ( !ext::vulkan::hasRenderMode( "", true ) || ext::vulkan::getRenderMode( "", true ).getType() != "Deferred" ) return "error: no deferred render mode";
 			auto& mode = (ext::vulkan::DeferredRenderMode&) ext::vulkan::getRenderMode( "", true );
 			if ( arguments.empty() || arguments[0].empty() ) {
-				uf::stl::string out;
+				limen::stl::string out;
 				for ( const auto& post : mode.posts ) {
-					uf::stl::string params;
-					for ( const auto& [ key, values ] : post.params ) params += FMT_FORMAT( "{}{}={}", params.empty() ? "" : " ", key, uf::string::join( values, "," ) );
+					limen::stl::string params;
+					for ( const auto& [ key, values ] : post.params ) params += FMT_FORMAT( "{}{}={}", params.empty() ? "" : " ", key, limen::string::join( values, "," ) );
 					out += FMT_FORMAT( "{}{} ({}, {}{}) {}", out.empty() ? "" : "\n", post.name, post.stage, post.enabled ? "on" : "off", post.usable ? "" : ", unusable", params );
 				}
 				return out.empty() ? "none" : out;
@@ -683,11 +683,11 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			if ( !mode.post( arguments[0] ) ) return "error: no post pass " + arguments[0];
 			if ( arguments.size() >= 2 && ( arguments[1] == "on" || arguments[1] == "off" ) ) { mode.postEnable( arguments[0], arguments[1] == "on" ); return arguments[0] + " " + arguments[1]; }
 			if ( arguments.size() >= 4 && arguments[1] == "set" ) {
-				uf::stl::string text;
+				limen::stl::string text;
 				for ( size_t i = 3; i < arguments.size(); ++i ) text += ( i > 3 ? " " : "" ) + arguments[i];
 				// numbers, comma or space separated (true/false: 1/0)
-				uf::stl::vector<double> values;
-				for ( auto part : uf::string::split( uf::string::replace( uf::string::replace( uf::string::replace( text, "[", " " ), "]", " " ), ",", " " ), " " ) ) {
+				limen::stl::vector<double> values;
+				for ( auto part : limen::string::split( limen::string::replace( limen::string::replace( limen::string::replace( text, "[", " " ), "]", " " ), ",", " " ), " " ) ) {
 					if ( part.empty() ) continue;
 					if ( part == "true" || part == "false" ) { values.emplace_back( part == "true" ? 1.0 : 0.0 ); continue; }
 					char* end = nullptr;
@@ -696,7 +696,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 					values.emplace_back( v );
 				}
 				mode.postSet( arguments[0], arguments[2], values );
-				return arguments[0] + " " + arguments[2] + " = " + uf::string::join( values, "," );
+				return arguments[0] + " " + arguments[2] + " = " + limen::string::join( values, "," );
 			}
 			return "invalid invocation: post | post <name> on|off | post <name> set <member> <json>";
 		});
@@ -710,11 +710,11 @@ void ext::vulkan::DeferredRenderMode::build( bool resized ) {
 
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
-	auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+	auto mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 	// if resized (or initialized)
 	if ( resized ) {
-	#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+	#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 		if ( settings::pipelines::fsr && ext::fsr::frameUpscale ) {
 			auto& shader = blitter.material.getShader("fragment");
 			shader.textures.clear();
@@ -823,7 +823,7 @@ void ext::vulkan::DeferredRenderMode::build( bool resized ) {
 			if ( !uniform && binding.type != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER && binding.type != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC ) continue;
 			if ( auto* buffer = ::graphBufferOf( this->scene, binding.name ) ) shader.aliasBuffer( binding.name, *buffer );
 			else if ( uniform && shader.hasUniform( binding.block ) ) continue;
-			else { UF_MSG_ERROR( "post {}: {} is no buffer it can be given", post.name, binding.name ); post.usable = false; break; }
+			else { LIMEN_MSG_ERROR( "post {}: {} is no buffer it can be given", post.name, binding.name ); post.usable = false; break; }
 		}
 		post.writes = ext::vulkan::swapchain.buffers;
 	}
@@ -939,7 +939,7 @@ void ext::vulkan::DeferredRenderMode::build( bool resized ) {
 			descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
 			blitter.update( descriptor );
 		}
-	#if UF_USE_OPENVR
+	#if LIMEN_USE_OPENVR
 		if ( ext::openvr::enabled ) {
 			auto descriptor = blitter.descriptor;
 			descriptor.pipeline = "vr";
@@ -960,7 +960,7 @@ void ext::vulkan::DeferredRenderMode::giStart( const GraphicDescriptor& shading,
 	giTasks = 2;
 	giStarted = std::chrono::steady_clock::now();
 	// `engine.scenes.gi.debug.compile delay` in ms: a slow compile, to see the frame before the swap
-	const size_t delay = uf::scene::settings.gi.debug.compileDelay;
+	const size_t delay = limen::scene::settings.gi.debug.compileDelay;
 	for ( const auto& descriptor : { shading, passes } ) {
 		ext::vulkan::async::schedule( this, FMT_FORMAT("pipeline {}", descriptor.pipeline ), [this, descriptor, delay]{
 			if ( delay > 0 ) std::this_thread::sleep_for( std::chrono::milliseconds( delay ) );
@@ -973,14 +973,14 @@ void ext::vulkan::DeferredRenderMode::giDone( bool succeeded ) {
 	if ( giTasks > 0 && --giTasks > 0 ) return;
 	giPending = false;
 	if ( giFailed ) {
-		UF_MSG_ERROR("The GI's pipelines could not be made: it is not drawn with");
+		LIMEN_MSG_ERROR("The GI's pipelines could not be made: it is not drawn with");
 		return;
 	}
 	giReady = true;
 	if ( this->device ) this->device->savePipelineCacheAsync();
 	this->rebuild = true;
-	uf::gi::warmFrames = std::max<uint32_t>( uf::gi::warmFrames, 300 );
-	UF_MSG_DEBUG_IN(Render, "The GI's pipelines are compiled ({} ms): it is drawn with", std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - giStarted ).count());
+	limen::gi::warmFrames = std::max<uint32_t>( limen::gi::warmFrames, 300 );
+	LIMEN_MSG_DEBUG_IN(Render, "The GI's pipelines are compiled ({} ms): it is drawn with", std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - giStarted ).count());
 }
 
 void ext::vulkan::DeferredRenderMode::tick() {
@@ -992,26 +992,26 @@ void ext::vulkan::DeferredRenderMode::tick() {
 
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
-	auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+	auto mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 	// grid light is computed for one pixel in four, 16 bytes each; a larger frame is a new buffer and rebinds
-	if ( uf::gi::screenOn() && this->gi.screen.buffer ) {
-		if ( this->gi.screen.update( nullptr, VkDeviceSize( ( width + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * VkDeviceSize( ( height + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * 16 ) ) rebuild = true;
+	if ( limen::gi::screenOn() && this->gi.screen.buffer ) {
+		if ( this->gi.screen.update( nullptr, VkDeviceSize( ( width + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor() ) * VkDeviceSize( ( height + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor() ) * 16 ) ) rebuild = true;
 	}
 
 	// path history of a still view (`rt.accumulate`): a float per channel per pixel kept across frames, a buffer not an image since render target images are cleared each frame
 	// a larger frame is a new buffer, shaders are bound again
-	if ( ext::vulkan::settings::pipelines::rt && ext::vulkan::settings::msaa <= 1 && this->pt.history.buffer && uf::scene::settings.rt.accumulate ) {
+	if ( ext::vulkan::settings::pipelines::rt && ext::vulkan::settings::msaa <= 1 && this->pt.history.buffer && limen::scene::settings.rt.accumulate ) {
 		if ( this->pt.history.update( nullptr, VkDeviceSize( width ) * VkDeviceSize( height ) * VkDeviceSize( metadata.eyes ) * 16 ) ) rebuild = true;
 	}
 
-	if ( ext::vulkan::settings::pipelines::rt && ext::vulkan::settings::msaa <= 1 && this->pt.temporal.buffer && uf::scene::settings.rt.temporal > 0 ) {
+	if ( ext::vulkan::settings::pipelines::rt && ext::vulkan::settings::msaa <= 1 && this->pt.temporal.buffer && limen::scene::settings.rt.temporal > 0 ) {
 		if ( this->pt.temporal.update( nullptr, VkDeviceSize( width ) * VkDeviceSize( height ) * VkDeviceSize( metadata.eyes ) * 32 ) ) rebuild = true;
 		if ( this->pt.filter.update( nullptr, VkDeviceSize( width ) * VkDeviceSize( height ) * VkDeviceSize( metadata.eyes ) * 16 ) ) rebuild = true;
 		if ( this->pt.aux.update( nullptr, VkDeviceSize( width ) * VkDeviceSize( height ) * VkDeviceSize( metadata.eyes ) * 4 ) ) rebuild = true;
 		if ( this->pt.specular.update( nullptr, VkDeviceSize( width ) * VkDeviceSize( height ) * VkDeviceSize( metadata.eyes ) * 16 ) ) rebuild = true;
 		// the pass that makes paths for some pixels: 16 bytes for each of the n by n of the frame
-		const size_t screen = std::clamp<size_t>( uf::scene::settings.rt.sparse, 1, 4 );
+		const size_t screen = std::clamp<size_t>( limen::scene::settings.rt.sparse, 1, 4 );
 		if ( screen > 1 ) {
 			const VkDeviceSize cellsX = ( width + screen - 1 ) / screen, cellsY = ( height + screen - 1 ) / screen;
 			if ( this->pt.sparse.update( nullptr, ( cellsX * cellsY + ( ( cellsX + 15 ) / 16 ) * ( ( cellsY + 15 ) / 16 ) ) * 16 ) ) rebuild = true;
@@ -1041,16 +1041,16 @@ void ext::vulkan::DeferredRenderMode::tick() {
 		const auto baking = ext::vulkan::bakeShading( this->scene );
 		if ( baking.width ) {
 			// without rays: the static field, once the renderer has built it
-			const bool field = !baking.traces && giReady && uf::scene::settings.gi.enabled;
-			const uf::stl::string filename = uf::io::root + "/shaders/display/deferred/comp/" + ( baking.traces ? "bake.rt.comp.spv" : field ? "bake.gi.comp.spv" : "bake.comp.spv" );
-			blitter.material.attachShader( uf::io::resolveURI( filename ), ext::vulkan::enums::Shader::COMPUTE, "bake" );
+			const bool field = !baking.traces && giReady && limen::scene::settings.gi.enabled;
+			const limen::stl::string filename = limen::io::root + "/shaders/display/deferred/comp/" + ( baking.traces ? "bake.rt.comp.spv" : field ? "bake.gi.comp.spv" : "bake.comp.spv" );
+			blitter.material.attachShader( limen::io::resolveURI( filename ), ext::vulkan::enums::Shader::COMPUTE, "bake" );
 			auto& shader = blitter.material.getShader( "compute", "bake" );
 			shader.setSpecializationConstants({
-				{ "TEXTURES", uf::scene::settings.max.textures2D },
-				{ "CUBEMAPS", uf::scene::settings.max.texturesCube },
+				{ "TEXTURES", limen::scene::settings.max.textures2D },
+				{ "CUBEMAPS", limen::scene::settings.max.texturesCube },
 			});
 			::aliasShadingAttachments( shader, *this, 1 );
-			UF_MSG_DEBUG_IN(Render, "Using bake shader: {}", filename);
+			LIMEN_MSG_DEBUG_IN(Render, "Using bake shader: {}", filename);
 			rebuild = true;
 		}
 	}
@@ -1066,7 +1066,7 @@ void ext::vulkan::DeferredRenderMode::tick() {
 		auto& shader = blitter.material.getShader( "compute", "post-" + post.name );
 		for ( const auto& [ name, definition ] : shader.metadata.definitions.uniforms ) {
 			if ( ::graphBufferOf( this->scene, definition.variable ) ) continue;
-			uf::stl::vector<uint8_t> bytes( definition.size, 0 );
+			limen::stl::vector<uint8_t> bytes( definition.size, 0 );
 			::pack( definition, post.params, bytes );
 			shader.updateBuffer( (const void*) bytes.data(), bytes.size(), shader.getUniformBuffer( name ) );
 		}
@@ -1074,18 +1074,18 @@ void ext::vulkan::DeferredRenderMode::tick() {
 	}
 }
 
-ext::vulkan::DeferredRenderMode::Post* ext::vulkan::DeferredRenderMode::post( const uf::stl::string& name ) {
+ext::vulkan::DeferredRenderMode::Post* ext::vulkan::DeferredRenderMode::post( const limen::stl::string& name ) {
 	for ( auto& post : posts ) if ( post.name == name ) return &post;
 	return NULL;
 }
-void ext::vulkan::DeferredRenderMode::postEnable( const uf::stl::string& name, bool enabled ) {
+void ext::vulkan::DeferredRenderMode::postEnable( const limen::stl::string& name, bool enabled ) {
 	auto* post = this->post( name );
 	if ( !post || post->enabled == enabled ) return;
 	post->enabled = enabled;
 	post->writes = ext::vulkan::swapchain.buffers;
 	this->rerecord = true;
 }
-void ext::vulkan::DeferredRenderMode::postSet( const uf::stl::string& name, const uf::stl::string& key, const uf::stl::vector<double>& values ) {
+void ext::vulkan::DeferredRenderMode::postSet( const limen::stl::string& name, const limen::stl::string& key, const limen::stl::vector<double>& values ) {
 	auto* post = this->post( name );
 	if ( !post ) return;
 	const auto found = post->params.find( key );
@@ -1168,7 +1168,7 @@ ext::vulkan::GraphicDescriptor ext::vulkan::DeferredRenderMode::bindGraphicDescr
 	if ( descriptor.renderMode != "" ) descriptor.invalidated = true;
 	return descriptor;
 }
-void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vector<ext::vulkan::Graphic*>& graphics ) {
+void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics ) {
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
 
@@ -1185,22 +1185,22 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 	imageMemoryBarrier.subresourceRange.layerCount = 1;
 	imageMemoryBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 
-	uf::stl::vector<RenderMode*> layers = ext::vulkan::getRenderModes(uf::stl::vector<uf::stl::string>{"RenderTarget", "Compute"}, false);
+	limen::stl::vector<RenderMode*> layers = ext::vulkan::getRenderModes(limen::stl::vector<limen::stl::string>{"RenderTarget", "Compute"}, false);
 	
-	auto& scene = uf::scene::current();
-	const auto& grid = uf::graph::ofCurrentScene<uf::gi::SceneGrid>(); // read on recording threads: created with the scene, so the lookup never adds one
+	auto& scene = limen::scene::current();
+	const auto& grid = limen::graph::ofCurrentScene<limen::gi::SceneGrid>(); // read on recording threads: created with the scene, so the lookup never adds one
 
 	auto& commands = getCommands();
 
-	float depthClear = uf::matrix::reverseInfiniteProjection ? 0.0f : 1.0f;
+	float depthClear = limen::matrix::reverseInfiniteProjection ? 0.0f : 1.0f;
 	for ( auto graphic : graphics ) {
 		auto descriptor = bindGraphicDescriptor(graphic->descriptor);
 		depthClear = descriptor.depth.max;
 		break;
 	}
-	uf::stl::vector<VkClearValue> clearValues;
-	uf::stl::vector<pod::Vector4f> clears; // none: black
-	uf::property::get( scene, "system.renderer.clear values", clears );
+	limen::stl::vector<VkClearValue> clearValues;
+	limen::stl::vector<pod::Vector4f> clears; // none: black
+	limen::property::get( scene, "system.renderer.clear values", clears );
 	for ( auto& attachment : renderTarget.attachments ) {
 		pod::Vector4f clearColor = clearValues.size() < clears.size() ? clears[clearValues.size()] : pod::Vector4f{0, 0, 0, 0};
 		auto& clearValue = clearValues.emplace_back();
@@ -1215,7 +1215,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 	}
 	bool shouldRecord = true;
 	// the post passes of a stage, in their order
-	const auto recordPosts = [&]( VkCommandBuffer commandBuffer, size_t frame, const uf::stl::string& stage ) {
+	const auto recordPosts = [&]( VkCommandBuffer commandBuffer, size_t frame, const limen::stl::string& stage ) {
 		bool any = false;
 		for ( const auto& post : posts ) {
 			const auto pipeline = "post-" + post.name;
@@ -1231,7 +1231,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 			descriptor.subpass = 0;
 
 			::computeBarrier( commandBuffer );
-			device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT( "post[{}]", post.name ) );
+			device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT( "post[{}]", post.name ) );
 			::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 			blitter.record( commandBuffer, descriptor );
 			::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
@@ -1243,7 +1243,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 		auto commandBuffer = commands[frame];
 		VK_CHECK_RESULT( vkBeginCommandBuffer(commandBuffer, &cmdBufInfo) );
 		this->gpuTimestamp( commandBuffer, frame, true );
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "begin" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "begin" );
 
 		// Fill GBuffer
 		{
@@ -1284,7 +1284,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				subresourceRange.levelCount = attachment.descriptor.mips;
 				subresourceRange.layerCount = renderTarget.views;
 				subresourceRange.aspectMask = attachment.descriptor.usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				ext::vulkan::Texture::setImageLayout( commandBuffer, attachment.getImage(frame), VK_IMAGE_LAYOUT_UNDEFINED, attachment.descriptor.layout, subresourceRange );
 			}
 		#endif
@@ -1312,7 +1312,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 						descriptor.bind.depth = 1;
 						descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
 					}
-					device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", pipeline) );
+					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", pipeline) );
 					graphic->record( commandBuffer, descriptor, 0, metadata.eyes, frame );
 				}
 			}
@@ -1346,10 +1346,10 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 
 			// pre-renderpass commands
 			VK_COMMAND_BUFFER_CALLBACK( CALLBACK_BEGIN, commandBuffer, frame, {
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[begin]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[begin]" );
 			} );
 
-			device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "renderPass[begin]" ) ;
+			device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "renderPass[begin]" ) ;
 			vkCmdBeginRenderPass(commandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 				vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 				vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
@@ -1369,7 +1369,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 						if ( graphic->descriptor.renderTarget != 0 /*this->getName()*/ ) continue;
 						if ( graphic->descriptor.aux != 1 ) continue;
 						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
-						device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[skybox][{}]", currentDraw) );
+						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[skybox][{}]", currentDraw) );
 						graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
 					}
 					vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
@@ -1394,11 +1394,11 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 						if ( graphic->descriptor.renderTarget != 0 /*this->getName()*/ ) continue;
 						if ( graphic->descriptor.aux != 0 ) continue;
 						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
-						device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
+						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
 						graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
 					}
 				}
-			device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "renderPass[end]" );
+			device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "renderPass[end]" );
 			vkCmdEndRenderPass(commandBuffer);
 			this->gpuMark( commandBuffer, frame, "geometry" );
 
@@ -1422,30 +1422,30 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.subpass = 0;
 
 				// transition attachments to general attachments for imageStore
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				// radiance of the world's grid for this frame's lights and shadow maps
-				if ( giReady && uf::scene::settings.gi.enabled && grid.pass.surface > 0 ) {
-					const uint32_t P = uf::gi::GI_CASCADE_PROBES;
-					const bool dynamicNow = uf::gi::dynamicOn() && uf::gi::dynamicActive;
+				if ( giReady && limen::scene::settings.gi.enabled && grid.pass.surface > 0 ) {
+					const uint32_t P = limen::gi::GI_CASCADE_PROBES;
+					const bool dynamicNow = limen::gi::dynamicOn() && limen::gi::dynamicActive;
 					// dynamic bricks with any voxels, passes take GI_DYNAMIC_POOL threads and step on
-					const uint32_t dynamicBricks = dynamicNow ? uf::gi::GI_DYNAMIC_POOL * 512 : 1, dynamicTriangles = dynamicNow ? std::max( 1u, std::min( uf::gi::dynamicTriangles, uf::gi::GI_DYNAMIC_TRIANGLES ) ) * uf::gi::GI_DYNAMIC_LANES : 1;
-					const auto dynamicLevel = [&]( uint32_t level ) { return dynamicNow ? ( uf::gi::GI_DYNAMIC_VOXELS >> ( 3 * level ) ) : 1u; };
-					const uint32_t threads[uf::gi::GI_LIGHT_DONE_PASS] = { dynamicNow ? uf::gi::GI_DYNAMIC_BRICKS : 1, dynamicTriangles, dynamicBricks, grid.pass.surface, dynamicBricks, grid.pass.bricks * 73, grid.pass.lattice[0], grid.pass.lattice[1], grid.pass.lattice[2], grid.pass.lattice[3], dynamicNow ? uf::gi::GI_DYNAMIC_POOL * 73 : 1, dynamicLevel( 4 ), dynamicLevel( 5 ), dynamicLevel( 6 ), uf::gi::PROXIES * 6 * uf::gi::GI_PROXY_FACE, uf::gi::GI_CASCADE_PROBE_COUNT, ( P >> 3 ) * ( P >> 3 ) * ( P >> 3 ) * 1024, ( P >> 2 ) * ( P >> 2 ) * ( P >> 2 ) * 256, ( P >> 1 ) * ( P >> 1 ) * ( P >> 1 ) * 64, P * P * P * 16, ( ( width + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ) * ( ( height + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor() ), grid.pass.bricks * ( 512 / uf::gi::GI_LIGHT_SPREAD ) * 8 * uf::gi::lightWordsMax() /* (22, the light masks: a thread for 4 lights of each of the voxels of a brick that have their turn in a frame, for the most words the masks can have: the buffer says how many it has, and its threads past them find no voxel, so the dispatch is the same whatever buffer the frame was recorded with) */, grid.pass.bricks * ( 512 / uf::gi::GI_LIGHT_SPREAD ) /* (23: the voxels that had their turn) */ };
+					const uint32_t dynamicBricks = dynamicNow ? limen::gi::GI_DYNAMIC_POOL * 512 : 1, dynamicTriangles = dynamicNow ? std::max( 1u, std::min( limen::gi::dynamicTriangles, limen::gi::GI_DYNAMIC_TRIANGLES ) ) * limen::gi::GI_DYNAMIC_LANES : 1;
+					const auto dynamicLevel = [&]( uint32_t level ) { return dynamicNow ? ( limen::gi::GI_DYNAMIC_VOXELS >> ( 3 * level ) ) : 1u; };
+					const uint32_t threads[limen::gi::GI_LIGHT_DONE_PASS] = { dynamicNow ? limen::gi::GI_DYNAMIC_BRICKS : 1, dynamicTriangles, dynamicBricks, grid.pass.surface, dynamicBricks, grid.pass.bricks * 73, grid.pass.lattice[0], grid.pass.lattice[1], grid.pass.lattice[2], grid.pass.lattice[3], dynamicNow ? limen::gi::GI_DYNAMIC_POOL * 73 : 1, dynamicLevel( 4 ), dynamicLevel( 5 ), dynamicLevel( 6 ), limen::gi::PROXIES * 6 * limen::gi::GI_PROXY_FACE, limen::gi::GI_CASCADE_PROBE_COUNT, ( P >> 3 ) * ( P >> 3 ) * ( P >> 3 ) * 1024, ( P >> 2 ) * ( P >> 2 ) * ( P >> 2 ) * 256, ( P >> 1 ) * ( P >> 1 ) * ( P >> 1 ) * 64, P * P * P * 16, ( ( width + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor() ) * ( ( height + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor() ), grid.pass.bricks * ( 512 / limen::gi::GI_LIGHT_SPREAD ) * 8 * limen::gi::lightWordsMax() /* (22, the light masks: a thread for 4 lights of each of the voxels of a brick that have their turn in a frame, for the most words the masks can have: the buffer says how many it has, and its threads past them find no voxel, so the dispatch is the same whatever buffer the frame was recorded with) */, grid.pass.bricks * ( 512 / limen::gi::GI_LIGHT_SPREAD ) /* (23: the voxels that had their turn) */ };
 					// passes in groups with no reads of another's writes: one barrier per group, may overlap
 					// 1 to 3 voxelize, 4 light static, 5 + 16 moving and probes, 15 shapes, 6 to 10 static levels, 11 to 14 dynamic, 17 to 20 cascades
 					static const uint32_t groups[][3] = { { 1, 0, 0 }, { 2, 0, 0 }, { 3, 0, 0 }, { 22, 0, 0 }, { 23, 0, 0 }, { 4, 0, 0 }, { 5, 16, 0 }, { 15, 0, 0 }, { 6, 11, 17 }, { 7, 12, 18 }, { 8, 13, 19 }, { 9, 14, 20 }, { 10, 0, 0 }, { 21, 0, 0 } };
-					const uint32_t last = uf::gi::GI_PASSES + ( uf::gi::cascadesOn() ? uf::gi::GI_CASCADE_PASSES : 0 );
+					const uint32_t last = limen::gi::GI_PASSES + ( limen::gi::cascadesOn() ? limen::gi::GI_CASCADE_PASSES : 0 );
 					for ( const auto& group : groups ) {
 						uint32_t recorded[3] = { 0, 0, 0 }, count = 0;
 						for ( uint32_t pass : group ) {
 							if ( pass == 0 ) continue;
-							if ( pass == uf::gi::GI_SCREEN_PASS ) { if ( !uf::gi::screenOn() ) continue; } // after the cascades, which it reads
-							else if ( pass == uf::gi::GI_LIGHT_PASS || pass == uf::gi::GI_LIGHT_DONE_PASS ) { if ( !uf::gi::lightMasksOn() ) continue; }
+							if ( pass == limen::gi::GI_SCREEN_PASS ) { if ( !limen::gi::screenOn() ) continue; } // after the cascades, which it reads
+							else if ( pass == limen::gi::GI_LIGHT_PASS || pass == limen::gi::GI_LIGHT_DONE_PASS ) { if ( !limen::gi::lightMasksOn() ) continue; }
 							else if ( last < pass ) continue;
 							if ( !dynamicNow && ( pass <= 3 || pass == 5 || ( 11 <= pass && pass <= 14 ) ) ) continue;
-							if ( pass == 15 && !uf::scene::settings.gi.debug.proxies ) continue;
+							if ( pass == 15 && !limen::scene::settings.gi.debug.proxies ) continue;
 							recorded[count++] = pass;
 						}
 						if ( count == 0 ) continue;
@@ -1459,11 +1459,11 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 							ext::vulkan::GraphicDescriptor giDescriptor = descriptor;
 							giDescriptor.pipeline = "gi";
 							giDescriptor.constant = pass;
-							giDescriptor.bind.width = uf::gi::GI_PASS_WIDTH;
-							giDescriptor.bind.height = std::max<uint32_t>( 1, ( threads[pass - 1] + uf::gi::GI_PASS_WIDTH - 1 ) / uf::gi::GI_PASS_WIDTH );
-							if ( pass == uf::gi::GI_SCREEN_PASS ) { giDescriptor.bind.width = ( width + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor(); giDescriptor.bind.height = ( height + uf::gi::screenFactor() - 1 ) / uf::gi::screenFactor(); }
+							giDescriptor.bind.width = limen::gi::GI_PASS_WIDTH;
+							giDescriptor.bind.height = std::max<uint32_t>( 1, ( threads[pass - 1] + limen::gi::GI_PASS_WIDTH - 1 ) / limen::gi::GI_PASS_WIDTH );
+							if ( pass == limen::gi::GI_SCREEN_PASS ) { giDescriptor.bind.width = ( width + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor(); giDescriptor.bind.height = ( height + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor(); }
 							giDescriptor.bind.depth = 1;
-							device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "gi" );
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "gi" );
 							blitter.record(commandBuffer, giDescriptor, 0, 0, frame);
 						}
 						// `profile summary` zones: what moves voxelized (1 to 3), static voxels lit (4), what moves with the probes (5), levels with cascades (6 to 14, 17 to 20)
@@ -1487,7 +1487,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 
 				// paths of one pixel in `rt.sparse` by `rt.sparse`, before the shading
 				if ( blitter.material.hasShader("compute", "pt-paths") ) {
-					const uint32_t screen = std::clamp<uint32_t>( uf::scene::settings.rt.sparse, 2, 4 );
+					const uint32_t screen = std::clamp<uint32_t>( limen::scene::settings.rt.sparse, 2, 4 );
 					VkMemoryBarrier pathsBarrier = {};
 					pathsBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 					pathsBarrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -1498,7 +1498,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 					pathsDescriptor.bind.width = ( width + screen - 1 ) / screen;
 					pathsDescriptor.bind.height = ( height + screen - 1 ) / screen;
 					pathsDescriptor.bind.depth = 1;
-					device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "pt[paths]" );
+					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "pt[paths]" );
 					blitter.record(commandBuffer, pathsDescriptor, 0, 0, frame);
 					this->gpuMark( commandBuffer, frame, "pt paths" );
 					VkMemoryBarrier pathsDone = {};
@@ -1520,18 +1520,18 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 					before.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
 					before.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
 					vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr );
-					device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "bake" );
+					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "bake" );
 					blitter.record( commandBuffer, bakeDescriptor, 0, 0, frame );
 					this->gpuMark( commandBuffer, frame, "bake" );
 					this->bakeRecorded = true;
 				}
 
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "deferred" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "deferred" );
 				blitter.record(commandBuffer, descriptor, 0, 0, frame);
 				this->gpuMark( commandBuffer, frame, "deferred shading" );
 
 				// transition attachments back to shader read layouts
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 			}
 
@@ -1548,16 +1548,16 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.subpass = 0;
 
 				::computeBarrier( commandBuffer );
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
-				const uint32_t passes = std::min<uint32_t>( uf::scene::settings.rt.filter, 3 );
+				const uint32_t passes = std::min<uint32_t>( limen::scene::settings.rt.filter, 3 );
 				for ( uint32_t pass = 0; pass < passes; ++pass ) {
 					descriptor.constant = pass | ( pass + 1 == passes ? 0x100u : 0u );
-					device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "pt[filter]" );
+					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "pt[filter]" );
 					blitter.record( commandBuffer, descriptor );
 					::computeBarrier( commandBuffer );
 				}
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 				this->gpuMark( commandBuffer, frame, "pt filter" );
 			}
@@ -1565,7 +1565,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 			// construct depth pyramid, forward writes blended depth which hides nothing, next frame culls by it
 			if ( settings::pipelines::occlusion && blitter.material.hasShader("compute", "depth-pyramid") ) {
 				auto& shader = blitter.material.getShader("compute", "depth-pyramid");
-				auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+				auto mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 				uint32_t dispatchX = (width + 63) / 64;
 				uint32_t dispatchY = (height + 63) / 64;
@@ -1594,19 +1594,19 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				counterBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
 				vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &counterBarrier, 0, nullptr, 0, nullptr);
 
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				blitter.record(commandBuffer, descriptor);
 
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 			}
 
 			// forward+
 			{
 				{
-					device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "forward:setImageLayout" );
+					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "forward:setImageLayout" );
 
 					// Transition Color
 					VkImageSubresourceRange colorRange = {};
@@ -1656,7 +1656,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 							//if ( graphic->descriptor.pipeline != "forward" ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
 							//descriptor.renderTarget = 1;
-							device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
 							graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
 						}
 					}
@@ -1667,7 +1667,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 
 			if ( settings::pipelines::bloom && blitter.material.hasShader("compute", "bloom-down") ) {
 				auto& shader = blitter.material.getShader("compute", "bloom-down");
-				auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+				auto mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 				auto& pushConstant = shader.pushConstants.front().get<::PushConstants>();
 				pushConstant = {
@@ -1688,11 +1688,11 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.subpass = 0;
 
 				// transition attachments to general attachments for imageStore
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				// dispatch compute shader				
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "bloom[down]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "bloom[down]" );
 				blitter.record( commandBuffer, descriptor );
 				this->gpuMark( commandBuffer, frame, "bloom down" );
 			
@@ -1703,7 +1703,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 			*/
 
 				// transition attachments back to shader read layouts
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 			}
 
@@ -1719,14 +1719,14 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.subpass = 0;
 
 				// transition attachments to general attachments for imageStore
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				// dispatch compute shader				
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "bloom[up]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "bloom[up]" );
 				{
 					// levels after the first from the one above (one dispatch each), then the chain from the coarsest, then the frame's
-					const uint32_t levels = std::min<uint32_t>( uf::vector::mips( pod::Vector2ui{ width, height } ) - 1, ::postprocesses::BLOOM_LEVELS );
+					const uint32_t levels = std::min<uint32_t>( limen::vector::mips( pod::Vector2ui{ width, height } ) - 1, ::postprocesses::BLOOM_LEVELS );
 					for ( uint32_t level = 2; level <= levels; ++level ) {
 						descriptor.constant = ::postprocesses::UP_DOWN + level;
 						descriptor.bind.width = std::max<uint32_t>( width >> level, 1 );
@@ -1748,7 +1748,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				}
 
 				// transition attachments back to shader read layouts
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 				this->gpuMark( commandBuffer, frame, "bloom up" );
 			}
@@ -1765,18 +1765,18 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
 				descriptor.subpass = 0;
 
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "dof[focus]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "dof[focus]" );
 				blitter.record( commandBuffer, descriptor );
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 				::computeBarrier( commandBuffer );
 			}
 
 			if ( settings::pipelines::dof && blitter.material.hasShader("compute", "dof-down") ) {
 				auto& shader = blitter.material.getShader("compute", "dof-down");
-				auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+				auto mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 				auto& pushConstant = shader.pushConstants.front().get<::PushConstants>();
 				pushConstant = {
@@ -1797,11 +1797,11 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.subpass = 0;
 
 				// transition attachments to general attachments for imageStore
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				// dispatch compute shader				
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "dof[down]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "dof[down]" );
 				blitter.record( commandBuffer, descriptor );
 				this->gpuMark( commandBuffer, frame, "dof down" );
 			
@@ -1812,7 +1812,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 			*/
 
 				// transition attachments back to shader read layouts
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 			}
 
@@ -1828,13 +1828,13 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				descriptor.subpass = 0;
 
 				// transition attachments to general attachments for imageStore
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
 
 				// dispatch compute shader				
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "dof[up]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "dof[up]" );
 				{
-					const uint32_t top = std::min<uint32_t>( uf::vector::mips( pod::Vector2ui{ width, height } ) - 1, ::postprocesses::DOF_LEVELS );
+					const uint32_t top = std::min<uint32_t>( limen::vector::mips( pod::Vector2ui{ width, height } ) - 1, ::postprocesses::DOF_LEVELS );
 					for ( uint32_t level = 2; level <= top; ++level ) {
 						descriptor.constant = ::postprocesses::UP_DOWN + level;
 						descriptor.bind.width = std::max<uint32_t>( width >> level, 1 );
@@ -1856,7 +1856,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 				}
 
 				// transition attachments back to shader read layouts
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
 				this->gpuMark( commandBuffer, frame, "dof up" );
 			}
@@ -1865,12 +1865,12 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 
 			// post-renderpass commands
 			VK_COMMAND_BUFFER_CALLBACK( CALLBACK_END, commandBuffer, frame, {
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[end]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[end]" );
 			} );
 		#endif
 		}
 
-	#if UF_USE_OPENVR
+	#if LIMEN_USE_OPENVR
 		if ( metadata.eyes == 2 ) {
 			if ( ext::vulkan::hasRenderMode("VR") ) {
 			/*
@@ -1924,7 +1924,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 		}
 	#endif
 
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "end" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "end" );
 		this->gpuTimestamp( commandBuffer, frame, false );
 		VK_CHECK_RESULT(vkEndCommandBuffer(commandBuffer));
 	}

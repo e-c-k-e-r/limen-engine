@@ -1,30 +1,30 @@
 // dark objects as engine classes, at import: doors -> Mover, button scripts -> Button, traps -> Relay/Remove/Teleport/TextMessage/AmbientSound,
 // quest bits -> QuestBit, edge triggers -> Trigger, moving terrain -> a lift on its TPath nodes, switched lights -> LightControl
 // SwitchLink and ControlDevice carry signals; scripts of one class make one of it
-#include <uf/config.h>
-#if UF_USE_LGS
-#include <uf/ext/lgs/mis.h>
-#include <uf/engine/io/io.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/math/quaternion.h>
+#include <limen/config.h>
+#if LIMEN_USE_LGS
+#include <limen/ext/lgs/mis.h>
+#include <limen/engine/io/io.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/math/quaternion.h>
 
 #include <algorithm>
 #include <cmath>
 
 namespace {
 	using Link = ext::lgs::DarkObject::Link;
-	bool among( const uf::stl::string& name, std::initializer_list<const char*> names ) { return std::any_of( names.begin(), names.end(), [&]( const char* n ) { return name == n; } ); }
+	bool among( const limen::stl::string& name, std::initializer_list<const char*> names ) { return std::any_of( names.begin(), names.end(), [&]( const char* n ) { return name == n; } ); }
 	// set already, e.g. by an export read first
-	bool isSet( const uf::description::Builder& builder, const char* name ) {
-		uf::description::Value value;
-		return uf::description::find( builder.draft().values, uf::description::hashOf( name ), value );
+	bool isSet( const limen::description::Builder& builder, const char* name ) {
+		limen::description::Value value;
+		return limen::description::find( builder.draft().values, limen::description::hashOf( name ), value );
 	}
 	// dark links as engine links, deduplicated: flavor -> relation, the other end's id -> target
-	uf::stl::vector<uf::io::Link> linked( const uf::stl::vector<Link>& list ) {
-		uf::stl::vector<uf::io::Link> links;
+	limen::stl::vector<limen::io::Link> linked( const limen::stl::vector<Link>& list ) {
+		limen::stl::vector<limen::io::Link> links;
 		for ( const auto& from : list ) {
 			if ( !from.object ) continue;
-			uf::io::Link link;
+			limen::io::Link link;
 			link.relation = from.flavor;
 			link.target = FMT_FORMAT( "#{}", *from.object );
 			if ( std::find( links.begin(), links.end(), link ) == links.end() ) links.emplace_back( std::move( link ) );
@@ -32,7 +32,7 @@ namespace {
 		return links;
 	}
 	// a schema query by its class tags
-	uf::stl::string tagged( const uf::stl::string& tags, const char* rest ) { return "tags:" + ( tags.empty() ? uf::stl::string( rest ) : tags + ", " + rest ); }
+	limen::stl::string tagged( const limen::stl::string& tags, const char* rest ) { return "tags:" + ( tags.empty() ? limen::stl::string( rest ) : tags + ", " + rest ); }
 
 	// the engine role a script gives its object
 	enum Role : uint32_t {
@@ -65,23 +65,23 @@ namespace {
 		{ "trapsound", SOUND_TRAP }, { "trapsoundamb", SOUND_TRAP },
 		{ "trapmessage", MESSAGE | TAKES_USE },
 	};
-	uint32_t rolesOf( const uf::stl::vector<uf::stl::string>& scripts ) {
+	uint32_t rolesOf( const limen::stl::vector<limen::stl::string>& scripts ) {
 		uint32_t roles = 0;
 		for ( const auto& script : scripts ) {
-			const auto name = uf::string::lowercase( script );
+			const auto name = limen::string::lowercase( script );
 			for ( const auto& known : SCRIPTS ) if ( name == known.name ) roles |= known.roles;
 		}
 		return roles;
 	}
 }
 
-bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node& node, const DarkObject& dark ) {
+bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::Node& node, const DarkObject& dark ) {
 	if ( dark.id < 0 || dark.room ) return false; // a room's box belongs to its room object
-	auto& builder = uf::graph::builderOf( import, node );
+	auto& builder = limen::graph::builderOf( import, node );
 	bool wrote = false;
 	// signals go along these
 	if ( !::isSet( builder, "io.signals" ) ) {
-		builder.set( "io.signals", uf::stl::vector<uf::stl::string>{ "SwitchLink", "ControlDevice" } );
+		builder.set( "io.signals", limen::stl::vector<limen::stl::string>{ "SwitchLink", "ControlDevice" } );
 		wrote = true;
 	}
 	// target name: its own; class: its archetype's
@@ -95,7 +95,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node&
 	}
 	// id ("#id" targets), its links, and the links to it (RequireAll reads those)
 	if ( !builder.draft().id.valid() ) {
-		builder.id( uf::description::Id::of( std::to_string( dark.id ) ) );
+		builder.id( limen::description::Id::of( std::to_string( dark.id ) ) );
 		wrote = true;
 	}
 	if ( !dark.links.empty() && !::isSet( builder, "io.links" ) ) {
@@ -117,7 +117,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node&
 	if ( isDoor && !::isSet( builder, "mover.mode" ) ) {
 		const auto& door = *dark.door;
 		const pod::Vector3f local = door.axis == 0 ? pod::Vector3f{ 1, 0, 0 } : door.axis == 1 ? pod::Vector3f{ 0, 0, 1 } : pod::Vector3f{ 0, 1, 0 }; // dark's y is our z
-		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( builder.draft().transform.orientation, local ) ); // parent space
+		const pod::Vector3f axis = limen::vector::normalize( limen::quaternion::rotate( builder.draft().transform.orientation, local ) ); // parent space
 		if ( door.rotating ) {
 			builder.set( "mover.mode", "rotate" );
 			builder.set( "mover.axis", axis );
@@ -176,7 +176,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node&
 	}
 
 	// TerrPt (an end of TPath links): a path node; its TPath link on gives the leg's speed, the wait (pause) and the stop (path limit; none: stops)
-	const auto flavoured = [&]( const uf::stl::vector<Link>& list, std::initializer_list<const char*> flavors ) -> const Link* {
+	const auto flavoured = [&]( const limen::stl::vector<Link>& list, std::initializer_list<const char*> flavors ) -> const Link* {
 		for ( const auto& link : list ) if ( ::among( link.flavor, flavors ) ) return &link;
 		return nullptr;
 	};
@@ -266,7 +266,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node&
 	}
 	// sound trap (TrapSound, TrapSoundAmb): its SoundDescription link's schema, else ObjSoundName; once, everywhere, when turned on
 	if ( runs( SOUND_TRAP ) && !::isSet( builder, "ambientSound.sound" ) ) {
-		uf::stl::string schema;
+		limen::stl::string schema;
 		for ( const auto& link : dark.links ) {
 			if ( !schema.empty() ) break;
 			if ( link.flavor == "SoundDescription" && link.node != "UnknownSchema" ) schema = link.node;

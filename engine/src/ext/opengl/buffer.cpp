@@ -1,11 +1,11 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
 #define VMA_IMPLEMENTATION
 
-#include <uf/ext/opengl/buffer.h>
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/device.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/ext/opengl/buffer.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/device.h>
+#include <limen/utils/memory/memcpy.h>
 
 ext::opengl::Buffer ext::opengl::Buffer::alias() const {
 	ext::opengl::Buffer buffer;
@@ -55,7 +55,7 @@ void ext::opengl::Buffer::initialize( const void* data, GLsizeiptr length, GLenu
 bool ext::opengl::Buffer::update( const void* data, GLsizeiptr length ) const {
 	if ( !buffer || !data ) return false;
 	if ( length > allocationInfo.size ) {
-		UF_MSG_WARNING("Buffer update of {} exceeds buffer size of {}", length, allocationInfo.size);
+		LIMEN_MSG_WARNING("Buffer update of {} exceeds buffer size of {}", length, allocationInfo.size);
 
 		auto savedUsage = usage;
 		Buffer& self = const_cast<Buffer&>(*this);
@@ -64,7 +64,7 @@ bool ext::opengl::Buffer::update( const void* data, GLsizeiptr length ) const {
 
 		return true;
 	}
-#if !UF_USE_OPENGL_FIXED_FUNCTION
+#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 // GPU-bound buffer
 	GLenum usage;
 	if ( usage & enums::Buffer::STREAM ) {
@@ -88,19 +88,19 @@ bool ext::opengl::Buffer::update( const void* data, GLsizeiptr length ) const {
 #else
 // CPU-bound buffer
 	void* pointer = device->getBuffer( buffer );
-	if ( pointer && pointer != data ) uf::stl::memcpy( pointer, data, length );
+	if ( pointer && pointer != data ) limen::stl::memcpy( pointer, data, length );
 #endif
 	return false;
 }
 
-bool ext::opengl::Buffer::updateRanges( const void* data, GLsizeiptr length, const uf::stl::vector<std::pair<size_t, size_t>>& spans ) const {
-#if UF_USE_OPENGL_FIXED_FUNCTION
+bool ext::opengl::Buffer::updateRanges( const void* data, GLsizeiptr length, const limen::stl::vector<std::pair<size_t, size_t>>& spans ) const {
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 	if ( buffer && data && length <= allocationInfo.size ) {
 		void* pointer = device->getBuffer( buffer );
 		if ( pointer && pointer != data ) {
 			for ( const auto& [ offset, size ] : spans ) {
 				if ( offset >= static_cast<size_t>( length ) ) continue;
-				uf::stl::memcpy( static_cast<char*>( pointer ) + offset, static_cast<const char*>( data ) + offset, std::min<size_t>( size, length - offset ) );
+				limen::stl::memcpy( static_cast<char*>( pointer ) + offset, static_cast<const char*>( data ) + offset, std::min<size_t>( size, length - offset ) );
 			}
 		}
 		return false;

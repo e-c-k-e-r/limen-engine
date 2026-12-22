@@ -1,24 +1,24 @@
 // graph entry points of the frame: an instance entered, update, the instances woken
 
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/graph/spawn.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/engine/instantiator/instantiator.h>
-#include <uf/engine/description/description.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/math/hash.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/utils/string/base64.h>
-#include <uf/utils/memory/map.h>
-#include <uf/utils/memory/unordered_set.h>
-#include <uf/utils/memory/memcpy.h>
-#include <uf/ext/xatlas/xatlas.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/spawn.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/engine/instantiator/instantiator.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/math/hash.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/utils/string/base64.h>
+#include <limen/utils/memory/map.h>
+#include <limen/utils/memory/unordered_set.h>
+#include <limen/utils/memory/memcpy.h>
+#include <limen/ext/xatlas/xatlas.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
 
-#include <uf/engine/ext.h>
-#include "../ext/baking/behavior.h"
+#include <limen/engine/ext.h>
+#include "../baking/behavior.h"
 
 #include "graph_internal.h"
 
@@ -28,85 +28,85 @@ using namespace graphdetail;
 
 namespace {
 	// a published model may be read by other threads: change an unpublished copy; an unpublished one belongs to its import and instance, one thread
-	uf::graph::Model& own( std::shared_ptr<const uf::graph::Model>& model ) {
+	limen::graph::Model& own( std::shared_ptr<const limen::graph::Model>& model ) {
 		if ( model->published ) {
-			auto copy = std::make_shared<uf::graph::Model>( *model );
+			auto copy = std::make_shared<limen::graph::Model>( *model );
 			copy->published = false;
 			model = std::move( copy );
 		}
-		return const_cast<uf::graph::Model&>( *model ); // every model is created non-const
+		return const_cast<limen::graph::Model&>( *model ); // every model is created non-const
 	}
 }
-uf::graph::Model& uf::graph::ownModel( uf::graph::ImportContext& import ) { return ::own( import.model ); }
-uf::graph::Model& uf::graph::ownModel( uf::Object& root ) { return ::own( root.getComponent<uf::graph::Instance>().model ); }
+limen::graph::Model& limen::graph::ownModel( limen::graph::ImportContext& import ) { return ::own( import.model ); }
+limen::graph::Model& limen::graph::ownModel( limen::Object& root ) { return ::own( root.getComponent<limen::graph::Instance>().model ); }
 
-uf::graph::Staged::~Staged() {
+limen::graph::Staged::~Staged() {
 	if ( root ) root->queueDeletion(); // never entered, so nothing holds it; its store goes with its import
 }
 
 namespace {
 	// a staged root component moved onto the entity, the same object so pointers to it hold; the entity's own is destroyed
-	template<typename T> void moveOnto( uf::Object& from, uf::Object& to ) {
+	template<typename T> void moveOnto( limen::Object& from, limen::Object& to ) {
 		if ( !from.hasComponent<T>() ) return;
 		auto userdata = from.template detachComponent<T>();
 		to.moveComponent( userdata );
-		uf::userdata::destroy( uf::component::memoryPool, userdata ); // `to`'s old one, swapped out
+		limen::userdata::destroy( limen::component::memoryPool, userdata ); // `to`'s old one, swapped out
 	}
 	// starts the node entities that entered, in child order, not its other children like the player; spawns the scene's player if it has none; its ragdoll
-	void start( uf::Object& root, const uf::Entity::container_t& entered ) {
+	void start( limen::Object& root, const limen::Entity::container_t& entered ) {
 		// baked: bind its baker, read with its instance, to its root; an already started root starts it now
-		if ( root.hasComponent<ext::BakingBehavior::State>() && root.getComponent<ext::BakingBehavior::State>().active ) {
-			if ( const auto* found = uf::instantiator::behaviorOf( "BakingBehavior" ); found && !root.hasBehavior( *found ) ) {
+		if ( root.hasComponent<limen::BakingBehavior::State>() && root.getComponent<limen::BakingBehavior::State>().active ) {
+			if ( const auto* found = limen::instantiator::behaviorOf( "BakingBehavior" ); found && !root.hasBehavior( *found ) ) {
 				root.addBehavior( *found );
 				if ( root.isValid() ) found->initialize( root );
 			}
 		}
 
 		if ( !root.isValid() ) root.initialize();
-		for ( auto* entity : entered ) entity->process( []( uf::Entity* each ) { if ( !each->isValid() ) each->initialize(); } );
-		uf::animator::anchorAll( root ); // what an anchor puts under a bone, now the bone can be made
+		for ( auto* entity : entered ) entity->process( []( limen::Entity* each ) { if ( !each->isValid() ) each->initialize(); } );
+		limen::animator::anchorAll( root ); // what an anchor puts under a bone, now the bone can be made
 
 		// the scene's own instance, its map, spawns the scene's player at its spawn unless the scene has one (one under the scene, a prop or another
 		// file's map, spawns none); under the scene, so a rebuilt instance does not take it
-		const auto& model = uf::graph::modelOf( root );
-		auto& scene = uf::scene::current();
-		if ( (const uf::Entity*) &root == (const uf::Entity*) &scene && !scene.findByName( "Player" ) ) {
+		const auto& model = limen::graph::modelOf( root );
+		auto& scene = limen::scene::current();
+		if ( (const limen::Entity*) &root == (const limen::Entity*) &scene && !scene.findByName( "Player" ) ) {
 			int32_t spawnID = -1;
-			uf::stl::vector<int32_t> spawns;
+			limen::stl::vector<int32_t> spawns;
 			for ( int32_t nodeID = 0; nodeID < (int32_t) model.nodes.size(); ++nodeID ) {
-				const auto& name = uf::graph::nameOf( model, nodeID );
+				const auto& name = limen::graph::nameOf( model, nodeID );
 				if ( name == "info_player_start" ) spawnID = nodeID;
 				else if ( name.starts_with( "info_player_" ) ) spawns.emplace_back( nodeID );
 			}
-			if ( spawnID == -1 && !spawns.empty() ) spawnID = uf::stl::random( spawns );
+			if ( spawnID == -1 && !spawns.empty() ) spawnID = limen::stl::random( spawns );
 			// graph's `player`, else the one next to the scene, else stock; a bare path hits every mount's cache
-			uf::graph::PlayerSpawn playerSpawn;
-			uf::description::load( uf::graph::layersOf( root ), uf::graph::PlayerSpawn::properties(), &playerSpawn );
-			uf::stl::string playerFilename = "ent://player.json";
+			limen::graph::PlayerSpawn playerSpawn;
+			limen::description::load( limen::graph::layersOf( root ), limen::graph::PlayerSpawn::properties(), &playerSpawn );
+			limen::stl::string playerFilename = "ent://player.json";
 			if ( !playerSpawn.player.empty() ) playerFilename = playerSpawn.player;
 			else {
-				const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::State>().system.root;
-				const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
-				if ( !own.empty() && uf::io::exists( own ) ) playerFilename = own;
+				const limen::stl::string sceneRoot = scene.getComponent<limen::ObjectBehavior::State>().system.root;
+				const limen::stl::string own = sceneRoot.empty() ? limen::stl::string() : limen::io::resolveURI( "./player.json", sceneRoot );
+				if ( !own.empty() && limen::io::exists( own ) ) playerFilename = own;
 			}
-			auto flatten = spawnID >= 0 ? uf::transform::fromMatrix( uf::graph::placeOf( model, spawnID ) ) : pod::Transform<>{};
+			auto flatten = spawnID >= 0 ? limen::transform::fromMatrix( limen::graph::placeOf( model, spawnID ) ) : pod::Transform<>{};
 			flatten.position.y += 1;
 			auto& player = scene.loadChild( playerFilename, false );
-			player.getComponent<uf::description::Origin>().fromFile = true; // its file is its ID: the editor saves it into the scene's own player.json
+			player.getComponent<limen::description::Origin>().fromFile = true; // its file is its ID: the editor saves it into the scene's own player.json
 			player.getComponent<pod::Transform<>>() = flatten;
 			player.initialize();
 		}
 
 		// a ragdoll of its skinned, meshed nodes, when enabled
-		if ( auto* animator = uf::animator::of( root ); animator && animator->rigging.physics.ragdoll ) for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::animator::rigRagdoll( root, node );
+		if ( auto* animator = limen::animator::of( root ); animator && animator->rigging.physics.ragdoll ) for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) limen::animator::rigRagdoll( root, node );
 
 		scene.invalidateGraph();
 	}
 }
-bool uf::graph::place( uf::graph::ImportContext& import, uf::Object& root ) {
+bool limen::graph::place( limen::graph::ImportContext& import, limen::Object& root ) {
 	// the scene, or the import's own store
-	auto& holder = import.importer.ownStore && import.store ? *import.store : uf::graph::currentHolder();
-	auto& resources = holder.getComponent<uf::graph::Resources>();
+	auto& holder = import.importer.ownStore && import.store ? *import.store : limen::graph::currentHolder();
+	auto& resources = holder.getComponent<limen::graph::Resources>();
 	{
 		std::lock_guard<std::mutex> lock( *resources.mutex );
 		if ( import.taken ) {
@@ -124,39 +124,39 @@ bool uf::graph::place( uf::graph::ImportContext& import, uf::Object& root ) {
 		}
 	}
 	// what it read merged into the scene's, unless it keeps its own store
-	if ( !import.taken && &holder != import.store.get() ) uf::graph::import( import );
+	if ( !import.taken && &holder != import.store.get() ) limen::graph::import( import );
 	std::lock_guard<std::mutex> lock( *resources.mutex );
-	uf::graph::initialize( holder.getComponent<uf::graph::Drawn>() );
+	limen::graph::initialize( holder.getComponent<limen::graph::Drawn>() );
 	if ( !import.model->built ) graphdetail::placeModel( import, holder );
 	// built: shared, unless it read nothing
 	if ( !import.taken && !import.sharedAs.empty() && !import.model->nodes.empty() ) {
 		auto& models = resources.shared.models;
 		std::erase_if( models, []( const auto& pair ) { return pair.second.expired(); } );
-		uf::graph::ownModel( import ).published = true;
+		limen::graph::ownModel( import ).published = true;
 		models[import.sharedAs] = import.model;
 	}
 	// its hold: its holder, the resources' lock as a liveness token, and the import's own store if any
-	auto& instance = root.getComponent<uf::graph::Instance>();
+	auto& instance = root.getComponent<limen::graph::Instance>();
 	instance.model = import.model;
 	instance.hold.home = &holder;
 	instance.hold.alive = resources.mutex;
 	instance.hold.own = &holder == import.store.get() ? import.store : nullptr;
 	return true;
 }
-bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
+bool limen::graph::enter( limen::Object& root, limen::graph::Staged& staged ) {
 	if ( !staged.root ) return false;
-	if ( !uf::graph::place( staged.import, *staged.root ) ) { staged.again = true; return false; }
-	uf::Object& stage = *std::exchange( staged.root, nullptr );
+	if ( !limen::graph::place( staged.import, *staged.root ) ) { staged.again = true; return false; }
+	limen::Object& stage = *std::exchange( staged.root, nullptr );
 
 	// a second graph asset on one entity replaces the first's instance, which lets go of what it held and its node entities
-	if ( uf::graph::instanceOf( root ) ) uf::graph::unload( root );
+	if ( limen::graph::instanceOf( root ) ) limen::graph::unload( root );
 	// its root components onto its entity
-	::moveOnto<uf::graph::Instance>( stage, root );
-	::moveOnto<uf::graph::Importer>( stage, root );
-	::moveOnto<uf::graph::Streaming>( stage, root );
-	::moveOnto<uf::graph::DrawDefaults>( stage, root );
-	::moveOnto<uf::graph::LightDefaults>( stage, root );
-	::moveOnto<ext::BakingBehavior::State>( stage, root );
+	::moveOnto<limen::graph::Instance>( stage, root );
+	::moveOnto<limen::graph::Importer>( stage, root );
+	::moveOnto<limen::graph::Streaming>( stage, root );
+	::moveOnto<limen::graph::DrawDefaults>( stage, root );
+	::moveOnto<limen::graph::LightDefaults>( stage, root );
+	::moveOnto<limen::BakingBehavior::State>( stage, root );
 	// its node entities move from the staging root to it, transforms re-parented
 	auto& from = stage.getComponent<pod::Transform<>>();
 	auto& to = root.getComponent<pod::Transform<>>();
@@ -166,63 +166,63 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 		auto& transform = child->getComponent<pod::Transform<>>();
 		if ( transform.reference == &from ) transform.reference = &to;
 	}
-	if ( auto* instance = uf::graph::instanceOf( root ) ) for ( auto* entity : instance->entities ) {
-		if ( !entity || !entity->hasComponent<uf::graph::Part>() ) continue;
-		auto& part = entity->getComponent<uf::graph::Part>();
+	if ( auto* instance = limen::graph::instanceOf( root ) ) for ( auto* entity : instance->entities ) {
+		if ( !entity || !entity->hasComponent<limen::graph::Part>() ) continue;
+		auto& part = entity->getComponent<limen::graph::Part>();
 		if ( part.root == &stage ) part.root = &root;
 	}
 	delete &stage; // emptied, never started, unreferenced
 	// what the game removed before its asset was read again stays out, never started
-	if ( const auto* removed = std::as_const( root ).getComponentPointer<uf::graph::Removed>() ) {
-		auto* instance = uf::graph::instanceOf( root );
+	if ( const auto* removed = std::as_const( root ).getComponentPointer<limen::graph::Removed>() ) {
+		auto* instance = limen::graph::instanceOf( root );
 		if ( instance && removed->uri == instance->uri ) {
 			instance->gone.insert( removed->gone.begin(), removed->gone.end() );
-			for ( int32_t index = 0; index < (int32_t) instance->entities.size(); ++index ) if ( auto* entity = instance->entityOf( index ); entity && uf::graph::gone( root, index ) ) entity->queueDeletion();
-			std::erase_if( children, []( uf::Entity* child ) { return child->as<uf::Object>().getComponent<uf::ObjectBehavior::State>().system.markedForDeletion; } );
+			for ( int32_t index = 0; index < (int32_t) instance->entities.size(); ++index ) if ( auto* entity = instance->entityOf( index ); entity && limen::graph::gone( root, index ) ) entity->queueDeletion();
+			std::erase_if( children, []( limen::Entity* child ) { return child->as<limen::Object>().getComponent<limen::ObjectBehavior::State>().system.markedForDeletion; } );
 		}
-		root.deleteComponent<uf::graph::Removed>();
+		root.deleteComponent<limen::graph::Removed>();
 	}
 
 	{
-		std::lock_guard<std::mutex> lock( *uf::graph::ofHolder<uf::graph::Resources>( root ).mutex );
+		std::lock_guard<std::mutex> lock( *limen::graph::ofHolder<limen::graph::Resources>( root ).mutex );
 		graphdetail::enterScene( root );
 	}
-	if ( uf::animator::of( root ) ) uf::animator::list( root ); // animated with the scene's others, uf::animator::tick
+	if ( limen::animator::of( root ) ) limen::animator::list( root ); // animated with the scene's others, limen::animator::tick
 	::start( root, children );
 	// its draws, bodies and mesh reads, now its node entities are set up; each is drawn and given a body once its mesh is in
-	uf::graph::reload( root );
+	limen::graph::reload( root );
 	return true;
 }
 
-void uf::graph::unload( uf::Object& root ) {
-	auto* instance = uf::graph::instanceOf( root );
+void limen::graph::unload( limen::Object& root ) {
+	auto* instance = limen::graph::instanceOf( root );
 	if ( !instance ) return;
-	uf::animator::unlist( root );
-	uf::graph::release( *instance );
-	// what the game removed stays removed in the instance read again on it, uf::graph::enter
-	if ( !instance->gone.empty() ) root.getComponent<uf::graph::Removed>() = { instance->uri, std::move( instance->gone ) };
+	limen::animator::unlist( root );
+	limen::graph::release( *instance );
+	// what the game removed stays removed in the instance read again on it, limen::graph::enter
+	if ( !instance->gone.empty() ) root.getComponent<limen::graph::Removed>() = { instance->uri, std::move( instance->gone ) };
 	// only top entities: their descendants go with them, a detached one too
 	for ( auto* entity : instance->entities ) if ( entity && entity != &root && ( !entity->hasParent() || &entity->getParent() == &root ) ) entity->queueDeletion();
-	for ( auto uid : instance->survivors ) if ( auto* survivor = uf::Entity::find( uid ); survivor && survivor->hasParent() && &survivor->getParent() == &root ) survivor->queueDeletion();
+	for ( auto uid : instance->survivors ) if ( auto* survivor = limen::Entity::find( uid ); survivor && survivor->hasParent() && &survivor->getParent() == &root ) survivor->queueDeletion();
 	// its baker goes with it
-	if ( const auto* found = uf::instantiator::behaviorOf( "BakingBehavior" ); found && root.hasBehavior( *found ) ) {
+	if ( const auto* found = limen::instantiator::behaviorOf( "BakingBehavior" ); found && root.hasBehavior( *found ) ) {
 		if ( root.isValid() ) found->destroy( root );
 		root.removeBehavior( *found );
 	}
-	root.deleteComponent<uf::graph::Instance>();
-	root.deleteComponent<uf::graph::Importer>();
-	root.deleteComponent<uf::graph::Streaming>();
-	root.deleteComponent<uf::graph::DrawDefaults>();
-	root.deleteComponent<uf::graph::LightDefaults>();
-	root.deleteComponent<ext::BakingBehavior::State>();
-	root.deleteComponent<uf::Animator>();
-	root.deleteComponent<uf::sound::Schemas>(); // holds the model's description
+	root.deleteComponent<limen::graph::Instance>();
+	root.deleteComponent<limen::graph::Importer>();
+	root.deleteComponent<limen::graph::Streaming>();
+	root.deleteComponent<limen::graph::DrawDefaults>();
+	root.deleteComponent<limen::graph::LightDefaults>();
+	root.deleteComponent<limen::BakingBehavior::State>();
+	root.deleteComponent<limen::Animator>();
+	root.deleteComponent<limen::sound::Schemas>(); // holds the model's description
 }
 
-void uf::graph::update( uf::Object& root ) {
+void limen::graph::update( limen::Object& root ) {
 	// a streamed root reloads every `every` seconds
-	if ( const auto& streams = uf::graph::streamsOf( root ); streams.enabled && streams.hash != 0 && uf::time::current - streams.lastUpdate > streams.every ) {
-		root.getComponent<uf::graph::Streaming>().lastUpdate = uf::time::current;
-		uf::graph::reload( root );
+	if ( const auto& streams = limen::graph::streamsOf( root ); streams.enabled && streams.hash != 0 && limen::time::current - streams.lastUpdate > streams.every ) {
+		root.getComponent<limen::graph::Streaming>().lastUpdate = limen::time::current;
+		limen::graph::reload( root );
 	}
 }

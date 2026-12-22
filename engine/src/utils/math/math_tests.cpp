@@ -1,7 +1,7 @@
-#include <uf/utils/math/matrix.h>
-#include <uf/utils/math/vector.h>
-#include <uf/utils/math/quaternion.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/math/matrix.h>
+#include <limen/utils/math/vector.h>
+#include <limen/utils/math/quaternion.h>
+#include <limen/utils/tests/tests.h>
 
 // a comparison holds when it holds for every component, of a Vector2/3 as of a Vector4 (SSE's padding lane once turned < and > false)
 TEST(Math_AComparisonOfVectorsIsEachComponents, {
@@ -16,18 +16,18 @@ TEST(Math_AComparisonOfVectorsIsEachComponents, {
 // a 4x4 transposed is its rows as columns, and equals is within its epsilon
 TEST(Math_AMatrix4TransposedAndCompared, {
 	pod::Matrix4f m; for ( size_t i = 0; i < 16; ++i ) m[i] = float( i ) * 0.5f - 3.0f;
-	const pod::Matrix4f t = uf::matrix::transpose( m );
+	const pod::Matrix4f t = limen::matrix::transpose( m );
 	for ( size_t r = 0; r < 4; ++r ) for ( size_t c = 0; c < 4; ++c ) EXPECT_EQ( t(c, r), m(r, c) );
 	pod::Matrix4f near = m; near[5] += 1.0e-4f;
-	EXPECT_TRUE( uf::matrix::equals( m, near, 1.0e-3f ) ); EXPECT_FALSE( uf::matrix::equals( m, near, 1.0e-5f ) );
+	EXPECT_TRUE( limen::matrix::equals( m, near, 1.0e-3f ) ); EXPECT_FALSE( limen::matrix::equals( m, near, 1.0e-5f ) );
 })
 
 // a unit quaternion turns a vector as its matrix does, and a zeroed one (a component nobody set) leaves it as it is
 TEST(Math_AQuaternionRotatesAsItsMatrixAndAZeroedOneLeavesAVector, {
 	const pod::Vector3f v{ 1.5f, -2.0f, 0.25f };
-	const auto q = uf::quaternion::axisAngle( uf::vector::normalize( pod::Vector3f{ 0.3f, 1.0f, -0.5f } ), 0.9f );
-	const pod::Vector3f byQuaternion = uf::quaternion::rotate( q, v ), byMatrix = uf::matrix::multiply( uf::quaternion::matrix( q ), v, 0.0f );
+	const auto q = limen::quaternion::axisAngle( limen::vector::normalize( pod::Vector3f{ 0.3f, 1.0f, -0.5f } ), 0.9f );
+	const pod::Vector3f byQuaternion = limen::quaternion::rotate( q, v ), byMatrix = limen::matrix::multiply( limen::quaternion::matrix( q ), v, 0.0f );
 	EXPECT_NEAR( byQuaternion.x, byMatrix.x, 1.0e-4f ); EXPECT_NEAR( byQuaternion.y, byMatrix.y, 1.0e-4f ); EXPECT_NEAR( byQuaternion.z, byMatrix.z, 1.0e-4f );
-	const pod::Vector3f byZero = uf::quaternion::rotate( pod::Quaternion<>{ 0, 0, 0, 0 }, v );
+	const pod::Vector3f byZero = limen::quaternion::rotate( pod::Quaternion<>{ 0, 0, 0, 0 }, v );
 	EXPECT_EQ( byZero.x, v.x ); EXPECT_EQ( byZero.y, v.y ); EXPECT_EQ( byZero.z, v.z );
 })

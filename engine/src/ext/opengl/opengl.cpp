@@ -1,16 +1,16 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
+#include <limen/ext/opengl/opengl.h>
 #include "backend.h"
-#include <uf/utils/renderer/backend.h>
-#include <uf/ext/opengl/initializers.h>
-#include <uf/ext/opengl/graphic.h>
-#include <uf/ext/opengl/rendermode.h>
-#include <uf/utils/graphic/graphic.h>
+#include <limen/utils/renderer/backend.h>
+#include <limen/ext/opengl/initializers.h>
+#include <limen/ext/opengl/graphic.h>
+#include <limen/ext/opengl/rendermode.h>
+#include <limen/utils/graphic/graphic.h>
 
-#include <uf/ext/openvr/openvr.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/debug/profile.h>
+#include <limen/ext/openvr/openvr.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/debug/profile.h>
 
 #include <ostream>
 #include <fstream>
@@ -27,16 +27,16 @@ size_t ext::opengl::settings::scratchBufferAlignment = 0;
 size_t ext::opengl::settings::scratchBufferInitialSize = 256;
 size_t ext::opengl::settings::defaultTimeout = 100000000000;
 
-uf::stl::vector<uf::stl::string> ext::opengl::settings::requestedDeviceFeatures;
-uf::stl::vector<uf::stl::string> ext::opengl::settings::requestedDeviceExtensions;
-uf::stl::vector<uf::stl::string> ext::opengl::settings::requestedInstanceExtensions;
+limen::stl::vector<limen::stl::string> ext::opengl::settings::requestedDeviceFeatures;
+limen::stl::vector<limen::stl::string> ext::opengl::settings::requestedDeviceExtensions;
+limen::stl::vector<limen::stl::string> ext::opengl::settings::requestedInstanceExtensions;
 
 ext::opengl::enums::Filter::type_t ext::opengl::settings::swapchainUpscaleFilter = ext::opengl::enums::Filter::LINEAR;
 
 bool ext::opengl::settings::validation::enabled = false;
 bool ext::opengl::settings::validation::messages = false;
 bool ext::opengl::settings::validation::checkpoints = false;
-uf::stl::vector<uf::stl::string> ext::opengl::settings::validation::filters;
+limen::stl::vector<limen::stl::string> ext::opengl::settings::validation::filters;
 
 bool ext::opengl::settings::experimental::rebuildOnTickBegin = false;
 bool ext::opengl::settings::experimental::batchQueueSubmissions = false;
@@ -47,21 +47,21 @@ bool ext::opengl::settings::experimental::skipRenderOnRebuild = false;
 bool ext::opengl::settings::invariant::waitOnRenderEnd = false;
 bool ext::opengl::settings::invariant::individualPipelines = true;
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 bool ext::opengl::settings::invariant::multithreadedRecording = false;
 #else
 bool ext::opengl::settings::invariant::multithreadedRecording = true;
 #endif
 
-uf::stl::string ext::opengl::settings::invariant::deferredMode = "";
+limen::stl::string ext::opengl::settings::invariant::deferredMode = "";
 
 bool ext::opengl::settings::invariant::multiview = false;
 // pipelines
 bool ext::opengl::settings::pipelines::vsync = true;
 bool ext::opengl::settings::pipelines::culling = false;
 
-uf::stl::string ext::opengl::settings::pipelines::names::vsync = "vsync";
-uf::stl::string ext::opengl::settings::pipelines::names::culling = "culling";
+limen::stl::string ext::opengl::settings::pipelines::names::vsync = "vsync";
+limen::stl::string ext::opengl::settings::pipelines::names::culling = "culling";
 
 GLhandle(VkColorSpaceKHR) ext::opengl::settings::formats::colorSpace;
 ext::opengl::enums::Format::type_t ext::opengl::settings::formats::color = ext::opengl::enums::Format::R8G8B8A8_UNORM;
@@ -78,14 +78,14 @@ bool ext::opengl::states::frameAccumulateReset = false;
 namespace {
 	pod::Image* capture = NULL; // screenshot(): the frame being drawn, read before it is swapped in
 
-	uf::stl::vector<ext::opengl::RenderMode*> fetchRenderModes( bool initGraphics = false ) {
-		auto& scene = uf::scene::current(); 
+	limen::stl::vector<ext::opengl::RenderMode*> fetchRenderModes( bool initGraphics = false ) {
+		auto& scene = limen::scene::current(); 
 		auto graph = scene.getGraph();
 
-		uf::stl::vector<ext::opengl::RenderMode*> renderModes = ext::opengl::renderModes;
+		limen::stl::vector<ext::opengl::RenderMode*> renderModes = ext::opengl::renderModes;
 
 		// group by category
-		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<ext::opengl::RenderMode*>> renderModesMap;
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<ext::opengl::RenderMode*>> renderModesMap;
 		for ( auto* renderMode : renderModes ) {
 			renderModesMap[renderMode->getName()].emplace_back( renderMode );
 		}
@@ -94,7 +94,7 @@ namespace {
 		renderModes = {};
 
 		// order the end rendermodes in a specific way: Gui -> Deferred -> Swapchain
-		uf::stl::vector<ext::opengl::RenderMode*> end;
+		limen::stl::vector<ext::opengl::RenderMode*> end;
 
 		if ( renderModesMap.count("Gui") > 0 ) {
 			end.insert( end.end(), renderModesMap["Gui"].begin(), renderModesMap["Gui"].end() );
@@ -118,21 +118,21 @@ namespace {
 	}
 }
 
-uf::ThreadUnique<ext::opengl::RenderMode*> ext::opengl::currentRenderMode;
+limen::ThreadUnique<ext::opengl::RenderMode*> ext::opengl::currentRenderMode;
 
-uf::stl::vector<ext::opengl::RenderMode*> ext::opengl::renderModes = {
+limen::stl::vector<ext::opengl::RenderMode*> ext::opengl::renderModes = {
 	new ext::opengl::BaseRenderMode,
 };
 
-uf::stl::unordered_map<uf::stl::string, ext::opengl::RenderMode*> ext::opengl::renderModesMap;
+limen::stl::unordered_map<limen::stl::string, ext::opengl::RenderMode*> ext::opengl::renderModesMap;
 
-uf::stl::string ext::opengl::errorString() {
+limen::stl::string ext::opengl::errorString() {
 	return ext::opengl::errorString(glGetError());
 }
-uf::stl::string ext::opengl::errorString( GLenum error ) {
-	uf::stl::string str = "";
+limen::stl::string ext::opengl::errorString( GLenum error ) {
+	limen::stl::string str = "";
 	if (error == GL_NO_ERROR) return str;
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 #else
 	const GLubyte* bytes = gluErrorString(error);
 	str = reinterpret_cast<const char*>(bytes);
@@ -141,7 +141,7 @@ uf::stl::string ext::opengl::errorString( GLenum error ) {
 }
 
 /////
-bool ext::opengl::hasRenderMode( const uf::stl::string& name, bool isName ) {
+bool ext::opengl::hasRenderMode( const limen::stl::string& name, bool isName ) {
 	if ( isName && ext::opengl::renderModesMap.count(name) > 0 ) return true;
 	auto renderModes = ::fetchRenderModes();
 	for ( auto& renderMode: renderModes ) {
@@ -151,14 +151,14 @@ bool ext::opengl::hasRenderMode( const uf::stl::string& name, bool isName ) {
 	return false;
 }
 
-ext::opengl::RenderMode& ext::opengl::addRenderMode( ext::opengl::RenderMode* mode, const uf::stl::string& name ) {
+ext::opengl::RenderMode& ext::opengl::addRenderMode( ext::opengl::RenderMode* mode, const limen::stl::string& name ) {
 	mode->metadata.name = name;
 	renderModesMap[name] = renderModes.emplace_back(mode);
 	
 	ext::opengl::states::rebuild = true;
 	return *mode;
 }
-ext::opengl::RenderMode& ext::opengl::getRenderMode( const uf::stl::string& name, bool isName ) {
+ext::opengl::RenderMode& ext::opengl::getRenderMode( const limen::stl::string& name, bool isName ) {
 	if ( isName && renderModesMap.count(name) > 0 ) return *renderModesMap[name];
 	auto renderModes = ::fetchRenderModes();
 	RenderMode* target = renderModes[0];
@@ -179,12 +179,12 @@ ext::opengl::RenderMode& ext::opengl::getRenderMode( const uf::stl::string& name
 //	VK_VALIDATION_MESSAGE("Requesting RenderMode `" << name << "`, got `" << target->getName() << "` (" << target->getType() << ")");
 	return *target;
 }
-uf::stl::vector<ext::opengl::RenderMode*> ext::opengl::getRenderModes( const uf::stl::string& name, bool isName ) {
+limen::stl::vector<ext::opengl::RenderMode*> ext::opengl::getRenderModes( const limen::stl::string& name, bool isName ) {
 	if ( isName && renderModesMap.count(name) > 0 ) return { renderModesMap[name] };
-	return ext::opengl::getRenderModes(uf::stl::vector<uf::stl::string>{name}, isName);
+	return ext::opengl::getRenderModes(limen::stl::vector<limen::stl::string>{name}, isName);
 }
-uf::stl::vector<ext::opengl::RenderMode*> ext::opengl::getRenderModes( const uf::stl::vector<uf::stl::string>& names, bool isName ) {
-	uf::stl::vector<RenderMode*> targets;
+limen::stl::vector<ext::opengl::RenderMode*> ext::opengl::getRenderModes( const limen::stl::vector<limen::stl::string>& names, bool isName ) {
+	limen::stl::vector<RenderMode*> targets;
 	auto renderModes = ::fetchRenderModes();
 #if 1
 	// this way keeps the render mode ordered as requested
@@ -218,40 +218,40 @@ void ext::opengl::removeRenderMode( ext::opengl::RenderMode* mode, bool free ) {
 	if ( free ) delete mode;
 }
 ext::opengl::RenderMode* ext::opengl::getCurrentRenderMode() {
-	return getCurrentRenderMode( uf::thread::current_id() );
+	return getCurrentRenderMode( limen::thread::current_id() );
 }
-ext::opengl::RenderMode* ext::opengl::getCurrentRenderMode( uf::thread::id_t id ) {
+ext::opengl::RenderMode* ext::opengl::getCurrentRenderMode( limen::thread::id_t id ) {
 //	bool exists = ext::opengl::currentRenderMode.has(id);
 //	auto& currentRenderMode = ext::opengl::currentRenderMode.get(id);
 //	return currentRenderMode;
 	return ext::opengl::currentRenderMode.get(id);
 }
 void ext::opengl::setCurrentRenderMode( ext::opengl::RenderMode* renderMode ) {
-	return setCurrentRenderMode( renderMode, uf::thread::current_id() );
+	return setCurrentRenderMode( renderMode, limen::thread::current_id() );
 }
-void ext::opengl::setCurrentRenderMode( ext::opengl::RenderMode* renderMode, uf::thread::id_t id ) {
+void ext::opengl::setCurrentRenderMode( ext::opengl::RenderMode* renderMode, limen::thread::id_t id ) {
 	ext::opengl::currentRenderMode.get(id) = renderMode;
 }
 
 void ext::opengl::initialize() {
 	if ( ext::opengl::renderModes.empty() ) ext::opengl::renderModes.emplace_back( new ext::opengl::BaseRenderMode ); // (the swapchain's: recreated after a restart, destroy took it)
-	device.window = uf::renderer::window;
+	device.window = limen::renderer::window;
 	device.initialize();
 	ext::opengl::CommandBuffer::forgetState();
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 	ext::opengl::bindModules();
 #endif
 	// swapchain.initialize( device );
-	if ( uf::io::exists("tex://missing.png") ) {
+	if ( limen::io::exists("tex://missing.png") ) {
 		pod::Image image;
-		uf::image::open( image, "tex://missing.png" );
+		limen::image::open( image, "tex://missing.png" );
 
 		Texture2D::empty.sampler.descriptor.filter.min = ext::opengl::enums::Filter::NEAREST;
 		Texture2D::empty.sampler.descriptor.filter.mag = ext::opengl::enums::Filter::NEAREST;
 		Texture2D::empty.loadFromImage( image );
 	} else {
 		// hard coded missing texture if not provided
-		uf::stl::vector<uint8_t> pixels = { 
+		limen::stl::vector<uint8_t> pixels = { 
 			255,   0, 255, 255, 255,   0, 255, 255, 255,   0, 255, 255, 255,   0, 255, 255, 0,   0,   0, 255, 0,   0,   0, 255, 0,   0,   0, 255, 0,   0,   0, 255,
 			255,   0, 255, 255, 255,   0, 255, 255, 255,   0, 255, 255, 255,   0, 255, 255, 0,   0,   0, 255, 0,   0,   0, 255, 0,   0,   0, 255, 0,   0,   0, 255,
 			255,   0, 255, 255, 255,   0, 255, 255, 255,   0, 255, 255, 255,   0, 255, 255, 0,   0,   0, 255, 0,   0,   0, 255, 0,   0,   0, 255, 0,   0,   0, 255,
@@ -263,7 +263,7 @@ void ext::opengl::initialize() {
 		};
 		Texture2D::empty.sampler.descriptor.filter.min = ext::opengl::enums::Filter::NEAREST;
 		Texture2D::empty.sampler.descriptor.filter.mag = ext::opengl::enums::Filter::NEAREST;
-		Texture2D::empty.fromBuffers( (void*) &pixels[0], pixels.size(), uf::renderer::enums::Format::R8G8B8A8_UNORM, 2, 2 );
+		Texture2D::empty.fromBuffers( (void*) &pixels[0], pixels.size(), limen::renderer::enums::Format::R8G8B8A8_UNORM, 2, 2 );
 	}
 
 	for ( auto& renderMode : renderModes ) {
@@ -271,14 +271,14 @@ void ext::opengl::initialize() {
 		renderMode->initialize(device);
 	}
 	
-	auto tasks = uf::thread::schedule(settings::invariant::multithreadedRecording);
+	auto tasks = limen::thread::schedule(settings::invariant::multithreadedRecording);
 	for ( auto& renderMode : renderModes ) { if ( !renderMode ) continue;
 		tasks.queue([renderMode]{
 			if ( settings::invariant::individualPipelines ) renderMode->bindPipelines();
 			renderMode->createCommandBuffers();
 		});
 	}
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 
 	// bind shaders
 }
@@ -295,7 +295,7 @@ void ext::opengl::tick(){
 	}
 
 	auto renderModes = ::fetchRenderModes();
-	for ( auto& renderMode : renderModes ) { UF_PROFILE_ZONE("gl mode tick");
+	for ( auto& renderMode : renderModes ) { LIMEN_PROFILE_ZONE("gl mode tick");
 		if ( !renderMode ) continue;
 		if ( renderMode->executed && !renderMode->execute ) continue;
 		if ( !renderMode->device ) {
@@ -305,25 +305,25 @@ void ext::opengl::tick(){
 		renderMode->tick();
 	}
 
-	{ UF_PROFILE_ZONE("gl new graphics");
-		uf::stl::vector<ext::opengl::Graphic*> graphics;
+	{ LIMEN_PROFILE_ZONE("gl new graphics");
+		limen::stl::vector<ext::opengl::Graphic*> graphics;
 		ext::opengl::immediateGraphics( graphics, false );
 		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
 	}
 	{
 		// the graph's drawables, the backend's: as the entities' graphics
-		uf::stl::vector<ext::opengl::Graphic*> graphics;
+		limen::stl::vector<ext::opengl::Graphic*> graphics;
 		ext::opengl::drawableGraphics( graphics, false );
 		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
-	#if UF_USE_OPENGL_FIXED_FUNCTION
+	#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 		graphics.clear();
 		ext::opengl::drawableGraphics( graphics, true );
-		for ( auto* graphic : graphics ) for ( const auto& shader : graphic->material.shaders ) if ( shader.module ) { UF_PROFILE_ZONE("gl cpu shader"); shader.execute( *graphic ); }
+		for ( auto* graphic : graphics ) for ( const auto& shader : graphic->material.shaders ) if ( shader.module ) { LIMEN_PROFILE_ZONE("gl cpu shader"); shader.execute( *graphic ); }
 	#endif
 	}
 
-	UF_PROFILE_ZONE("gl record");
-	auto tasks = uf::thread::schedule( settings::invariant::multithreadedRecording );
+	LIMEN_PROFILE_ZONE("gl record");
+	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
 	for ( auto& renderMode : renderModes ) { if ( !renderMode || (renderMode->executed && !renderMode->execute) ) continue;
 		if ( ext::opengl::states::rebuild || renderMode->rebuild ) tasks.queue([renderMode]{
 			renderMode->bindPipelines();
@@ -334,7 +334,7 @@ void ext::opengl::tick(){
 		});
 	} 
 
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 
 //	if ( ext::opengl::states::rebuild && ext::opengl::settings::experimental::skipRenderOnRebuild ) ::skip = true;
 	
@@ -345,7 +345,7 @@ void ext::opengl::tick(){
 }
 void ext::opengl::render(){
 	ext::opengl::mutex.lock();
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 	ext::opengl::device.activateContext();
 #endif
 	auto transient = std::move(ext::opengl::device.transient);
@@ -357,16 +357,16 @@ void ext::opengl::render(){
 		if ( !renderMode || !renderMode->execute ) continue;
 		ext::opengl::setCurrentRenderMode( renderMode );
 
-		//uf::graph::render();
-		{ UF_PROFILE_ZONE("gl scene render"); uf::scene::render(); }
-		{ UF_PROFILE_ZONE("gl mode render"); renderMode->render(); }
+		//limen::graph::render();
+		{ LIMEN_PROFILE_ZONE("gl scene render"); limen::scene::render(); }
+		{ LIMEN_PROFILE_ZONE("gl mode render"); renderMode->render(); }
 
 		ext::opengl::setCurrentRenderMode(NULL);
 	}
 
 	if ( ext::opengl::settings::invariant::waitOnRenderEnd ) synchronize();
 
-#if !UF_USE_OPENGL_GLDC
+#if !LIMEN_USE_OPENGL_GLDC
 	if ( ::capture && device.window ) {
 		auto size = device.window->getSize();
 		if ( size.x > 0 && size.y > 0 ) {
@@ -375,15 +375,15 @@ void ext::opengl::render(){
 			glReadBuffer( GL_BACK );
 			glReadPixels( 0, 0, size.x, size.y, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data() );
 			for ( size_t i = 3; i < pixels.size(); i += 4 ) pixels[i] = 255; // cleared to 0 alpha
-			uf::image::load( *::capture, pixels, { (uint32_t) size.x, (uint32_t) size.y }, 8, 4, true );
+			limen::image::load( *::capture, pixels, { (uint32_t) size.x, (uint32_t) size.y }, 8, 4, true );
 		}
 		::capture = NULL;
 	}
 #endif
 
 	{
-	#if UF_ENV_DREAMCAST
-		#if UF_USE_OPENGL_GLDC
+	#if LIMEN_ENV_DREAMCAST
+		#if LIMEN_USE_OPENGL_GLDC
 			glKosSwapBuffers();
 		#else
 			glutSwapBuffers();
@@ -393,7 +393,7 @@ void ext::opengl::render(){
 	#endif
 	}
 
-#if UF_USE_OPENVR
+#if LIMEN_USE_OPENVR
 	// if ( ext::openvr::context ) ext::openvr::postSubmit();
 #endif
 
@@ -434,12 +434,12 @@ void ext::opengl::synchronize( uint8_t flag ) {
 		glFlush();
 	}
 }
-uf::stl::string ext::opengl::allocatorStats(){
+limen::stl::string ext::opengl::allocatorStats(){
 	return "";
 }
 pod::Image ext::opengl::screenshot() {
 	pod::Image image;
-#if !UF_USE_OPENGL_GLDC
+#if !LIMEN_USE_OPENGL_GLDC
 	if ( !device.window ) return image;
 	// a frame drawn now and read before its swap: a window's front buffer is not readable everywhere (Mesa)
 	::capture = &image;
@@ -448,8 +448,8 @@ pod::Image ext::opengl::screenshot() {
 #endif
 	return image;
 }
-ext::opengl::enums::Format::type_t ext::opengl::formatFromString( const uf::stl::string& string ) {
-	uf::stl::unordered_map<uf::stl::string,ext::opengl::enums::Format::type_t> table = {
+ext::opengl::enums::Format::type_t ext::opengl::formatFromString( const limen::stl::string& string ) {
+	limen::stl::unordered_map<limen::stl::string,ext::opengl::enums::Format::type_t> table = {
 		{ "UNDEFINED", ext::opengl::enums::Format::UNDEFINED },
 		{ "R4G4_UNORM_PACK8", ext::opengl::enums::Format::R4G4_UNORM_PACK8 },
 		{ "R4G4B4A4_UNORM_PACK16", ext::opengl::enums::Format::R4G4B4A4_UNORM_PACK16 },
@@ -660,7 +660,7 @@ namespace {
 		ext::opengl::settings::pipelines::culling = configRenderPipelinesJson["culling"].as( ext::opengl::settings::pipelines::culling );
 
 		if ( ext::json::isArray( configRenderJson["framebuffer"]["size"] ) ) {
-			uf::stl::string filter = uf::string::lowercase( configRenderJson["framebuffer"]["size"][2].as<uf::stl::string>() );
+			limen::stl::string filter = limen::string::lowercase( configRenderJson["framebuffer"]["size"][2].as<limen::stl::string>() );
 
 			if ( filter == "nearest" ) ext::opengl::settings::swapchainUpscaleFilter = ext::opengl::enums::Filter::NEAREST;
 			else if ( filter == "linear" ) ext::opengl::settings::swapchainUpscaleFilter = ext::opengl::enums::Filter::LINEAR;
@@ -668,21 +668,21 @@ namespace {
 	}
 
 
-	const uf::renderer::Backend backend = {
+	const limen::renderer::Backend backend = {
 		.name = "opengl",
 		.configure = configure,
 		.initialize = []{ ext::opengl::initialize(); ext::opengl::initializeOverlay(); },
-		.tick = []{ { UF_PROFILE_ZONE("gl drawables tick"); ext::opengl::tickDrawables(); ext::opengl::tickImmediates(); } ext::opengl::tick(); { UF_PROFILE_ZONE("gl views tick"); ext::opengl::tickViews(); } }, // (drawables rebound to arrays the engine's tick grew, before anything is recorded)
+		.tick = []{ { LIMEN_PROFILE_ZONE("gl drawables tick"); ext::opengl::tickDrawables(); ext::opengl::tickImmediates(); } ext::opengl::tick(); { LIMEN_PROFILE_ZONE("gl views tick"); ext::opengl::tickViews(); } }, // (drawables rebound to arrays the engine's tick grew, before anything is recorded)
 		.render = ext::opengl::render,
 		.synchronize = ext::opengl::synchronize,
 		.flush = []{},
 		.destroy = []{ ext::opengl::destroyOverlay(); ext::opengl::tickViews( true ); ext::opengl::destroy(); },
-		.screenshot = []( uf::renderer::Capture ) { return ext::opengl::screenshot(); }, // one framebuffer: the Gui's layer is not apart from the scene's
+		.screenshot = []( limen::renderer::Capture ) { return ext::opengl::screenshot(); }, // one framebuffer: the Gui's layer is not apart from the scene's
 		.describe = ext::opengl::describe,
 		.caps = { // (fixed function: none of the features yet)
 			.streams = true,
 			.minified = true,
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			.dtex = true, // (GLdc's)
 		#endif
 			.retained = true,
@@ -711,12 +711,12 @@ namespace {
 		.removeDrawable = ext::opengl::removeDrawable,
 		.updateDraws = ext::opengl::updateDraws,
 	};
-	[[maybe_unused]] const bool registered = uf::renderer::registerBackend( backend );
+	[[maybe_unused]] const bool registered = limen::renderer::registerBackend( backend );
 }
 
 // for the console: its passes
-uf::stl::string ext::opengl::describe() {
-	uf::stl::string names;
+limen::stl::string ext::opengl::describe() {
+	limen::stl::string names;
 	for ( auto* renderMode : ext::opengl::renderModes ) names += ( names.empty() ? "" : "," ) + renderMode->getName();
 	return FMT_FORMAT( "renderModes={}", names.empty() ? "none" : names );
 }

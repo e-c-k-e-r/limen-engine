@@ -1,14 +1,14 @@
 // a source navigation mesh as the engine's (`test ValveNav`)
-#if UF_USE_VALVE
-#include <uf/ext/valve/nav.h>
-#include <uf/utils/tests/tests.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/nav.h>
+#include <limen/utils/tests/tests.h>
 
 #include <cstring>
 
 namespace {
 	// a version 9 file as the game writes it: two areas side by side along x, 0-100 and 100-200 at heights 10 and 30, one place, a ladder
 	struct File {
-		uf::stl::vector<uint8_t> bytes;
+		limen::stl::vector<uint8_t> bytes;
 		template<typename T> void put( T value ) { const auto* p = (const uint8_t*) &value; bytes.insert( bytes.end(), p, p + sizeof( T ) ); }
 		void area( uint32_t id, float x0, float y0, float x1, float y1, float z0, float z1, uint32_t east, uint32_t west, uint16_t place ) {
 			put<uint32_t>( id ); put<uint16_t>( 0 );
@@ -40,7 +40,7 @@ namespace {
 
 TEST(ValveNav_AMapsNavigationMeshBecomesTheEnginesAreas, {
 	auto file = sample();
-	uf::nav::Mesh mesh; uf::stl::string error;
+	limen::nav::Mesh mesh; limen::stl::string error;
 	EXPECT_TRUE( ext::valve::loadNav( file.bytes, mesh, error, 0.01f ) );
 	EXPECT_EQ( mesh.areas.size(), size_t( 2 ) );
 	EXPECT_EQ( mesh.places.size(), size_t( 1 ) );
@@ -54,18 +54,18 @@ TEST(ValveNav_AMapsNavigationMeshBecomesTheEnginesAreas, {
 	EXPECT_NEAR( mesh.areas[1].z0, 1.0f, 1.0e-5f ); EXPECT_NEAR( mesh.areas[1].height( -0.5f, 1.5f ), 0.3f, 1.0e-5f );
 	EXPECT_EQ( mesh.areas[0].links.size() >= 1, true );
 	bool walk = false;
-	for ( auto& link : mesh.areas[0].links ) if ( link.kind == uf::nav::WALK && link.to == 1 ) { walk = true; EXPECT_NEAR( link.a.z, 1.0f, 1.0e-5f ); }
+	for ( auto& link : mesh.areas[0].links ) if ( link.kind == limen::nav::WALK && link.to == 1 ) { walk = true; EXPECT_NEAR( link.a.z, 1.0f, 1.0e-5f ); }
 	EXPECT_TRUE( walk );
-	auto path = uf::nav::find( mesh, { -0.5f, 0.1f, 0.5f }, { -0.5f, 0.3f, 1.5f } );
+	auto path = limen::nav::find( mesh, { -0.5f, 0.1f, 0.5f }, { -0.5f, 0.3f, 1.5f } );
 	EXPECT_TRUE( path.complete );
 	bool climbs = false;
-	for ( auto& link : mesh.areas[0].links ) climbs = climbs || link.kind == uf::nav::LADDER;
+	for ( auto& link : mesh.areas[0].links ) climbs = climbs || link.kind == limen::nav::LADDER;
 	EXPECT_TRUE( climbs );
 })
 
 TEST(ValveNav_AFileThatIsNotOneOrEndsTooSoonIsRefusedWithAReason, {
 	auto file = sample();
-	uf::nav::Mesh mesh; uf::stl::string error;
+	limen::nav::Mesh mesh; limen::stl::string error;
 	auto broken = file.bytes; broken[0] = 0;
 	EXPECT_FALSE( ext::valve::loadNav( broken, mesh, error ) );
 	EXPECT_FALSE( error.empty() );
@@ -78,7 +78,7 @@ TEST(ValveNav_AFileThatIsNotOneOrEndsTooSoonIsRefusedWithAReason, {
 })
 
 namespace {
-	uf::stl::vector<uint8_t> graph() {
+	limen::stl::vector<uint8_t> graph() {
 		File file;
 		file.put<uint32_t>( 37 ); file.put<uint32_t>( 1 ); file.put<uint32_t>( 4 );
 		auto node = [&]( float x, uint8_t type ) {
@@ -96,13 +96,13 @@ namespace {
 
 TEST(ValveNav_ANodeGraphBecomesAnAreaPerGroundNodeWithItsLinks, {
 	const auto bytes = graph();
-	uf::nav::Mesh mesh; uf::stl::string error;
+	limen::nav::Mesh mesh; limen::stl::string error;
 	EXPECT_TRUE( ext::valve::loadNav( bytes, mesh, error, 0.01f ) );
 	EXPECT_EQ( mesh.areas.size(), size_t( 3 ) ); // the node of the air is not one
 	if ( mesh.areas.size() != 3 ) return;
 	EXPECT_NEAR( mesh.areas[1].centre().z, 2.0f, 1.0e-4f ); EXPECT_NEAR( mesh.areas[1].height( mesh.areas[1].centre().x, 2.0f ), 0.16f, 1.0e-4f );
 	EXPECT_EQ( mesh.areas[0].links.size(), size_t( 1 ) );
-	auto path = uf::nav::find( mesh, mesh.areas[0].centre(), mesh.areas[2].centre() );
+	auto path = limen::nav::find( mesh, mesh.areas[0].centre(), mesh.areas[2].centre() );
 	EXPECT_TRUE( path.complete );
 	auto broken = bytes; broken[0] = 9;
 	EXPECT_FALSE( ext::valve::loadNav( broken, mesh, error ) );

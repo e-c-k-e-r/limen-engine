@@ -1,37 +1,37 @@
-#include <uf/utils/hook/hook.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/engine/property/property.h>
+#include <limen/utils/hook/hook.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/engine/property/property.h>
 
 #include <algorithm>
 #include <mutex>
 
 namespace {
 	struct Entry {
-		uf::hook::Hook hook;
+		limen::hook::Hook hook;
 		std::atomic<bool> removed{ false };
 		// muted: skipped by call(), its entity is out of the scene; missed: a notification (a call that says nothing) skipped meanwhile
 		std::atomic<bool> muted{ false }, missed{ false };
 	};
-	typedef uf::stl::vector<std::shared_ptr<Entry>> entries_t;
+	typedef limen::stl::vector<std::shared_ptr<Entry>> entries_t;
 	struct Name {
 		std::shared_ptr<entries_t> entries;
 		pod::Hook::Payload payload;
 		bool declared = false; // its payload is kept while it has no hooks
 	};
-	typedef uf::stl::unordered_map<uf::hook::name_t, Name> container_t;
+	typedef limen::stl::unordered_map<limen::hook::name_t, Name> container_t;
 
 	// the module's state: one registry, kept out of the header
 	struct Registry {
 		std::atomic<size_t> uids{ 0 };
 		container_t container;
 		mutable std::shared_mutex mutex;
-		std::function<void(const uf::hook::name_t&, const pod::Hook::userdata_t&)> callObserver;
+		std::function<void(const limen::hook::name_t&, const pod::Hook::userdata_t&)> callObserver;
 	};
 	Registry& registry() { static auto* instance = new Registry; return *instance; }
 
 	// described payload types by hash: a map's nodes stay where they are, so what describe returns does
-	struct Descriptions { std::shared_mutex mutex; uf::stl::unordered_map<UF_USERDATA_CTTI_TYPE, pod::Hook::Described> types; };
+	struct Descriptions { std::shared_mutex mutex; limen::stl::unordered_map<LIMEN_USERDATA_CTTI_TYPE, pod::Hook::Described> types; };
 	Descriptions& descriptions() { static auto* instance = new Descriptions; return *instance; }
 
 	// a name's payload set by a hook or a declaration; false (said) when it has another
@@ -40,27 +40,27 @@ namespace {
 		if ( !payload.known ) {
 			payload.known = true;
 			payload.type = type;
-			payload.described = type.none() ? nullptr : uf::hook::described( type.hash );
+			payload.described = type.none() ? nullptr : limen::hook::described( type.hash );
 			return true;
 		}
 		if ( payload.type.same( type ) ) return true;
-		UF_MSG_ERROR( "hook {}: a hook of {} refused, its hooks take {}", hash, uf::hook::nameOf( type ), uf::hook::nameOf( payload.type ) );
+		LIMEN_MSG_ERROR( "hook {}: a hook of {} refused, its hooks take {}", hash, limen::hook::nameOf( type ), limen::hook::nameOf( payload.type ) );
 		return false;
 	}
 }
 
-uf::stl::string uf::hook::nameOf( const pod::Hook::Type& type ) {
+limen::stl::string limen::hook::nameOf( const pod::Hook::Type& type ) {
 	if ( type.any ) return "any";
 	if ( type.none() ) return "nothing";
-	uf::stl::string name = uf::userdata::getTrait( type.hash ).name;
+	limen::stl::string name = limen::userdata::getTrait( type.hash ).name;
 	if ( name.empty() ) return FMT_FORMAT( "type {}", (size_t) type.hash );
-	constexpr uf::stl::string_view WITH = "[with T = "; // (CTTI's name of a type)
+	constexpr limen::stl::string_view WITH = "[with T = "; // (CTTI's name of a type)
 	if ( name.starts_with( WITH ) ) name = name.substr( WITH.size() );
 	if ( name.ends_with( "]" ) ) name.pop_back();
 	return name;
 }
-uf::stl::string uf::hook::fromJson( const uf::hook::name_t& name, const ext::json::Value& json, pod::Hook::userdata_t& out ) {
-	const auto expects = uf::hook::payloadOf( name );
+limen::stl::string limen::hook::fromJson( const limen::hook::name_t& name, const ext::json::Value& json, pod::Hook::userdata_t& out ) {
+	const auto expects = limen::hook::payloadOf( name );
 	const bool nothing = json.is_null() || ( json.is_object() && json.empty() );
 	if ( !expects.known ) return nothing ? "" : "none of its hooks says what it takes";
 	if ( expects.type.none() ) return nothing ? "" : "it takes no payload";
@@ -70,33 +70,33 @@ uf::stl::string uf::hook::fromJson( const uf::hook::name_t& name, const ext::jso
 	if ( !nothing ) { // what no property reads, refused: what is left once each one's path is taken out
 		ext::json::Value left = json;
 		for ( const auto& property : table.properties ) {
-			uf::property::erase( left, property.name );
-			for ( const auto& older : property.formerly ) uf::property::erase( left, older );
+			limen::property::erase( left, property.name );
+			for ( const auto& older : property.formerly ) limen::property::erase( left, older );
 		}
 		if ( left.is_object() && !left.empty() ) {
-			uf::stl::string keys;
+			limen::stl::string keys;
 			for ( const auto& [ key, value ] : ( (const ext::json::base_value&) left ).items() ) keys += ( keys.empty() ? "" : ", " ) + key;
-			return FMT_FORMAT( "{} {} none of its properties ({})", keys, keys.find( ',' ) == uf::stl::string::npos ? "is" : "are", table.name );
+			return FMT_FORMAT( "{} {} none of its properties ({})", keys, keys.find( ',' ) == limen::stl::string::npos ? "is" : "are", table.name );
 		}
 	}
 	out = expects.described->make();
-	uf::property::load( table, out.data().data, json );
+	limen::property::load( table, out.data().data, json );
 	return "";
 }
-bool uf::hook::toJson( const pod::Hook::userdata_t& payload, ext::json::Value& json ) {
-	const auto* described = payload.size() > 0 ? uf::hook::described( payload.type() ) : nullptr;
+bool limen::hook::toJson( const pod::Hook::userdata_t& payload, ext::json::Value& json ) {
+	const auto* described = payload.size() > 0 ? limen::hook::described( payload.type() ) : nullptr;
 	if ( !described ) return false;
-	uf::property::save( *described->properties, payload.data().data, json, true );
+	limen::property::save( *described->properties, payload.data().data, json, true );
 	return true;
 }
 
-const pod::Hook::Described* uf::hook::described( UF_USERDATA_CTTI_TYPE hash ) {
+const pod::Hook::Described* limen::hook::described( LIMEN_USERDATA_CTTI_TYPE hash ) {
 	auto& registry = ::descriptions();
 	std::shared_lock lock( registry.mutex );
 	auto it = registry.types.find( hash );
 	return it == registry.types.end() ? nullptr : &it->second;
 }
-const pod::Hook::Described* uf::hook::describe( UF_USERDATA_CTTI_TYPE hash, const pod::Hook::Described& described ) {
+const pod::Hook::Described* limen::hook::describe( LIMEN_USERDATA_CTTI_TYPE hash, const pod::Hook::Described& described ) {
 	auto& registry = ::descriptions();
 	std::unique_lock lock( registry.mutex );
 	return &registry.types.emplace( hash, described ).first->second; // a library's second registration of a type: the first
@@ -105,7 +105,7 @@ const pod::Hook::Described* uf::hook::describe( UF_USERDATA_CTTI_TYPE hash, cons
 // hooks are called from several threads while others add and remove, so a name's vector is never modified in place
 // a change swaps in a modified copy, call() walks its reference unlocked, removed hooks are flagged
 // in place looks safe but use_count() is relaxed: a data race (TSAN)
-size_t uf::hook::add( const uf::hook::name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& type ) {
+size_t limen::hook::add( const limen::hook::name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& type ) {
 	auto entry = std::make_shared<Entry>();
 	entry->hook.uid = ++registry().uids;
 	entry->hook.type = type;
@@ -124,7 +124,7 @@ size_t uf::hook::add( const uf::hook::name_t& name, const pod::Hook::function_t&
 	node.entries = std::move( next );
 	return uid;
 }
-bool uf::hook::declare( const uf::hook::name_t& name, const pod::Hook::Type& type ) {
+bool limen::hook::declare( const limen::hook::name_t& name, const pod::Hook::Type& type ) {
 	auto& reg = registry();
 	std::unique_lock lock( reg.mutex );
 	auto& node = reg.container[name];
@@ -132,13 +132,13 @@ bool uf::hook::declare( const uf::hook::name_t& name, const pod::Hook::Type& typ
 	node.declared = true;
 	return true;
 }
-pod::Hook::Payload uf::hook::payloadOf( const uf::hook::name_t& name ) {
+pod::Hook::Payload limen::hook::payloadOf( const limen::hook::name_t& name ) {
 	auto& reg = registry();
 	std::shared_lock lock( reg.mutex );
 	auto found = reg.container.find( name );
 	return found == reg.container.end() ? pod::Hook::Payload{} : found->second.payload;
 }
-void uf::hook::remove( const uf::hook::name_t& name, size_t uid ) {
+void limen::hook::remove( const limen::hook::name_t& name, size_t uid ) {
 	auto& reg = registry();
 	std::unique_lock lock( reg.mutex );
 	auto found = reg.container.find( name );
@@ -155,7 +155,7 @@ void uf::hook::remove( const uf::hook::name_t& name, size_t uid ) {
 	if ( copy->empty() && !found->second.declared ) reg.container.erase( found );
 	else list = std::move( copy );
 }
-void uf::hook::mute( const uf::hook::name_t& name, size_t uid, bool muted ) {
+void limen::hook::mute( const limen::hook::name_t& name, size_t uid, bool muted ) {
 	std::shared_ptr<Entry> entry; {
 		auto& reg = registry();
 		std::shared_lock lock( reg.mutex );
@@ -169,16 +169,16 @@ void uf::hook::mute( const uf::hook::name_t& name, size_t uid, bool muted ) {
 	pod::Hook::userdata_t none;
 	entry->hook.callback( none );
 }
-void uf::hook::removeAll() {
+void limen::hook::removeAll() {
 	auto& reg = registry();
 	std::unique_lock lock( reg.mutex );
 	for ( auto& [ name, node ] : reg.container ) if ( node.entries ) for ( auto& entry : *node.entries ) entry->removed.store( true, std::memory_order_release );
 	reg.container.clear();
 }
-uf::hook::return_t uf::hook::call( const uf::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
-	static char profileKey; static const bool profileNamed = ( uf::profile::behaviorName( &profileKey, "hooks: call (every name, nested included)" ), true );
-	const uint64_t profileStart = uf::profile::enabled ? uf::profile::now() : 0;
-	struct Profile { const uint64_t start; ~Profile() { if ( start ) uf::profile::behavior( &profileKey, uf::profile::now() - start ); } } profile{ profileStart };
+limen::hook::return_t limen::hook::call( const limen::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
+	static char profileKey; static const bool profileNamed = ( limen::profile::behaviorName( &profileKey, "hooks: call (every name, nested included)" ), true );
+	const uint64_t profileStart = limen::profile::enabled ? limen::profile::now() : 0;
+	struct Profile { const uint64_t start; ~Profile() { if ( start ) limen::profile::behavior( &profileKey, limen::profile::now() - start ); } } profile{ profileStart };
 	std::shared_ptr<entries_t> list;
 	pod::Hook::Payload expects; {
 		auto& reg = registry();
@@ -188,13 +188,13 @@ uf::hook::return_t uf::hook::call( const uf::hook::name_t& name, const pod::Hook
 		list = found->second.entries;
 		expects = found->second.payload;
 	}
-	const pod::Hook::Type given{ payload.size() > 0 ? payload.type() : UF_USERDATA_CTTI(void), payload.size() };
+	const pod::Hook::Type given{ payload.size() > 0 ? payload.type() : LIMEN_USERDATA_CTTI(void), payload.size() };
 	if ( !given.none() && expects.known && !expects.type.same( given ) ) {
-		UF_MSG_ERROR( "hook {}: a call with {} refused, its hooks take {}", (size_t) name, nameOf( given ), nameOf( expects.type ) );
+		LIMEN_MSG_ERROR( "hook {}: a call with {} refused, its hooks take {}", (size_t) name, nameOf( given ), nameOf( expects.type ) );
 		return {};
 	}
 	if ( !list || list->empty() ) return {};
-	uf::stl::vector<pod::Hook::userdata_t> results;
+	limen::stl::vector<pod::Hook::userdata_t> results;
 	results.reserve( list->size() );
 	for ( auto& entry : *list ) {
 		if ( entry->removed.load( std::memory_order_acquire ) ) continue;
@@ -215,21 +215,21 @@ uf::hook::return_t uf::hook::call( const uf::hook::name_t& name, const pod::Hook
 }
 
 // specialization: void function
-size_t uf::hook::add( const uf::hook::name_t& name, const std::function<void()>& callback ) {
-	return uf::hook::add( name, [=]( const pod::Hook::userdata_t& ){
+size_t limen::hook::add( const limen::hook::name_t& name, const std::function<void()>& callback ) {
+	return limen::hook::add( name, [=]( const pod::Hook::userdata_t& ){
 		callback();
 		pod::Hook::userdata_t ret;
 		return ret;
 	}, pod::Hook::Type{} );
 }
 
-bool uf::hook::exists( const uf::hook::name_t& name ) {
+bool limen::hook::exists( const limen::hook::name_t& name ) {
 	auto& reg = registry();
 	std::shared_lock lock( reg.mutex );
 	auto found = reg.container.find( name );
 	return found != reg.container.end() && found->second.entries && !found->second.entries->empty();
 }
 
-void uf::hook::observe( std::function<void(const uf::hook::name_t&, const pod::Hook::userdata_t&)> callback ) {
+void limen::hook::observe( std::function<void(const limen::hook::name_t&, const pod::Hook::userdata_t&)> callback ) {
 	registry().callObserver = std::move( callback );
 }

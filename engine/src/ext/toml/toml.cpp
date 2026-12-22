@@ -1,22 +1,22 @@
-#if UF_USE_TOML
+#if LIMEN_USE_TOML
 
 #define TOML_HEADER_ONLY 0
 #define TOML_ENABLE_FORMATTERS 1
 #define TOML_IMPLEMENTATION
 
-#if UF_EXCEPTIONS
+#if LIMEN_EXCEPTIONS
 	#define TOML_EXCEPTIONS 1
-#elif UF_NO_EXCEPTIONS
+#elif LIMEN_NO_EXCEPTIONS
 	#define TOML_EXCEPTIONS 0
 #else
 	#define TOML_EXCEPTIONS 0
 #endif
 #include <toml++/toml.h>
-#include <uf/ext/toml/toml.h>
+#include <limen/ext/toml/toml.h>
 
 
-#include <uf/ext/json/json.h>
-#include <uf/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
+#include <limen/utils/serialize/serializer.h>
 using namespace std::string_view_literals;
 
 TOML_NAMESPACE_START
@@ -47,11 +47,11 @@ TOML_NAMESPACE_START
 		if ( j.is_null() ) return;
 		
 		if( !j.is_object() ) {
-			UF_MSG_ERROR("ERROR: {}", j.dump());
+			LIMEN_MSG_ERROR("ERROR: {}", j.dump());
 			return;
 		}
 
-		ext::json::forEach(j, [&]( const uf::stl::string& k, const ext::json::Value& v ){
+		ext::json::forEach(j, [&]( const limen::stl::string& k, const ext::json::Value& v ){
 			if ( v.is<std::string>() ) insert_from_json<toml::value<std::string>>(tbl, k, v);
 			else if ( v.is<double>(true) ) insert_from_json<toml::value<double>>(tbl, k, v);
 			else if ( v.is<int64_t>() ) insert_from_json<toml::value<int64_t>>(tbl, k, v);
@@ -75,11 +75,11 @@ TOML_NAMESPACE_START
 }
 TOML_NAMESPACE_END;
 
-uf::stl::string ext::toml::fromJson( const uf::stl::string& source ) {
+limen::stl::string ext::toml::fromJson( const limen::stl::string& source ) {
 	ext::json::Value j;
 	ext::json::decode( j, source );
 
-#if UF_EXCEPTIONS
+#if LIMEN_EXCEPTIONS
 	try {
 #endif
 		::toml::table tbl;
@@ -87,69 +87,69 @@ uf::stl::string ext::toml::fromJson( const uf::stl::string& source ) {
 
 		std::stringstream ss; ss << tbl;
 		return ss.str();
-#if UF_EXCEPTIONS
+#if LIMEN_EXCEPTIONS
 	} catch ( const ::toml::parse_error& e ) {
-		UF_MSG_ERROR("TOML error: {}", e.what());
+		LIMEN_MSG_ERROR("TOML error: {}", e.what());
 	}
 	return "";
 #endif
 }
-uf::stl::vector<uint8_t> ext::toml::fromJson( const uf::stl::vector<uint8_t>& source ) {
+limen::stl::vector<uint8_t> ext::toml::fromJson( const limen::stl::vector<uint8_t>& source ) {
 	ext::json::Value j;
 	ext::json::decode( j, source );
 
-#if UF_EXCEPTIONS
+#if LIMEN_EXCEPTIONS
 	try {
 #endif
 		::toml::table tbl;
 		::toml::from_json( j, tbl );
 
 		std::stringstream ss; ss << tbl;
-		uf::stl::string str = ss.str();
-		return uf::stl::vector<uint8_t>{ str.begin(), str.end() };
-#if UF_EXCEPTIONS
+		limen::stl::string str = ss.str();
+		return limen::stl::vector<uint8_t>{ str.begin(), str.end() };
+#if LIMEN_EXCEPTIONS
 	} catch ( const ::toml::parse_error& e ) {
-		UF_MSG_ERROR("TOML error: {}", e.what());
+		LIMEN_MSG_ERROR("TOML error: {}", e.what());
 	}
 	return {};
 #endif
 }
-uf::stl::string ext::toml::toJson( const uf::stl::string& source ) {
-#if UF_EXCEPTIONS
+limen::stl::string ext::toml::toJson( const limen::stl::string& source ) {
+#if LIMEN_EXCEPTIONS
 	try {
 #endif
 	::toml::parse_result result = ::toml::parse( source );
 	if ( !result ) {
 		std::stringstream error; error << result.error();
-		UF_MSG_ERROR("TOML error: {}", error.str());
+		LIMEN_MSG_ERROR("TOML error: {}", error.str());
 		return "";
 	}
 	std::stringstream ss; ss << ::toml::json_formatter{ result };
 	return ss.str();
-#if UF_EXCEPTIONS
+#if LIMEN_EXCEPTIONS
 	} catch ( const ::toml::parse_error& e ) {
-		UF_MSG_ERROR("TOML error: {}", e.what());
+		LIMEN_MSG_ERROR("TOML error: {}", e.what());
 	}
 	return "";
 #endif
 }
-uf::stl::vector<uint8_t> ext::toml::toJson( const uf::stl::vector<uint8_t>& source ) {
-#if UF_EXCEPTIONS
+limen::stl::vector<uint8_t> ext::toml::toJson( const limen::stl::vector<uint8_t>& source ) {
+#if LIMEN_EXCEPTIONS
 	try {
 #endif
 	std::string_view source_view( (const char*) source.data(), source.size() );
 	::toml::parse_result result = ::toml::parse( source_view );
 	if ( !result ) {
 		std::stringstream error; error << result.error();
-		UF_MSG_ERROR("TOML error: {}", error.str());
+		LIMEN_MSG_ERROR("TOML error: {}", error.str());
 		return {};
 	}
 	std::stringstream ss; ss << ::toml::json_formatter{ result };
-	uf::stl::string str = ss.str();
-	return uf::stl::vector<uint8_t>{ str.begin(), str.end() };
-#if UF_EXCEPTIONS
+	limen::stl::string str = ss.str();
+	return limen::stl::vector<uint8_t>{ str.begin(), str.end() };
+#if LIMEN_EXCEPTIONS
 	} catch ( const ::toml::parse_error& e ) {
-		UF_MSG_ERROR("TOML error: {}", e.what());
+		LIMEN_MSG_ERROR("TOML error: {}", e.what());
 	}
 	return {};
 #endif

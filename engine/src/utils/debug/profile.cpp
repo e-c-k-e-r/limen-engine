@@ -1,7 +1,7 @@
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/time/time.h>
-#include <uf/utils/math/hash.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/math/hash.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,13 +20,13 @@
 	#include <cxxabi.h>
 #endif
 
-bool uf::profile::enabled = false;
+bool limen::profile::enabled = false;
 
 namespace {
 	struct Event { const char* name; uint64_t start, end; };
 
 	struct Buffer {
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		static constexpr size_t capacity = 1 << 13; // (a thread's ring: 24 bytes an event, of 16 MB)
 	#else
 		static constexpr size_t capacity = 1 << 14;
@@ -39,7 +39,7 @@ namespace {
 		AllocationRow allocations[allocationSlots];
 		// call stacks of one in every `sampleEvery` allocations, by hash
 		struct SiteRow { std::atomic<uint64_t> hash{ 0 }; std::atomic<uint64_t> samples{ 0 }, bytes{ 0 }; void* frames[16] = {}; const char* zone = nullptr; };
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		static constexpr size_t siteSlots = 1; // (no backtraces there)
 	#else
 		static constexpr size_t siteSlots = 512;
@@ -101,31 +101,31 @@ namespace {
 	}
 }
 
-uint64_t uf::profile::now() {
+uint64_t limen::profile::now() {
 	return std::chrono::duration_cast<std::chrono::nanoseconds>( std::chrono::steady_clock::now().time_since_epoch() ).count();
 }
 
-void uf::profile::record( const char* name, uint64_t start, uint64_t end ) {
+void limen::profile::record( const char* name, uint64_t start, uint64_t end ) {
 	auto& b = local();
 	std::lock_guard<std::mutex> lock( b.mutex );
 	b.events[b.head++ % Buffer::capacity] = { name, start, end };
 }
 
-uint64_t uf::profile::allocations() {
+uint64_t limen::profile::allocations() {
 	uint64_t total = 0;
 	std::lock_guard<std::mutex> lock( buffersMutex );
 	for ( auto* b : buffers ) for ( auto& row : b->allocations ) total += row.count.load( std::memory_order_relaxed );
 	return total;
 }
-const char* uf::profile::enter( const char* name ) {
+const char* limen::profile::enter( const char* name ) {
 	const char* previous = currentZone;
 	currentZone = name;
 	return previous;
 }
-void uf::profile::leave( const char* previous ) {
+void limen::profile::leave( const char* previous ) {
 	currentZone = previous;
 }
-void uf::profile::allocation( size_t bytes ) {
+void limen::profile::allocation( size_t bytes ) {
 	if ( !enabled ) return;
 	auto& b = local();
 	const char* zone = currentZone ? currentZone : "(outside any zone)";
@@ -144,7 +144,7 @@ void uf::profile::allocation( size_t bytes ) {
 		void* frames[18];
 		int count = backtrace( frames, 18 );
 		if ( count > 2 ) {
-			uint64_t hash = uf::algo::fnv1a_bytes<uint64_t>( frames + 2, ( count - 2 ) * sizeof( void* ) );
+			uint64_t hash = limen::algo::fnv1a_bytes<uint64_t>( frames + 2, ( count - 2 ) * sizeof( void* ) );
 			hash |= 1;
 			size_t at = hash % Buffer::siteSlots;
 			for ( size_t probe = 0; probe < Buffer::siteSlots; ++probe, at = ( at + 1 ) % Buffer::siteSlots ) {
@@ -161,7 +161,7 @@ void uf::profile::allocation( size_t bytes ) {
 #endif
 }
 
-const char* uf::profile::intern( const uf::stl::string& name ) {
+const char* limen::profile::intern( const limen::stl::string& name ) {
 	static std::mutex mutex; static std::map<std::string, std::unique_ptr<std::string>> names;
 	std::lock_guard<std::mutex> lock( mutex );
 	auto& slot = names[name.c_str()];
@@ -173,11 +173,11 @@ namespace {
 	std::mutex behaviorNamesMutex;
 	std::unordered_map<const void*, std::string> behaviorNames;
 }
-void uf::profile::behaviorName( const void* function, const char* name ) {
+void limen::profile::behaviorName( const void* function, const char* name ) {
 	std::lock_guard<std::mutex> lock( behaviorNamesMutex );
 	behaviorNames[function] = name;
 }
-void uf::profile::behavior( const void* function, uint64_t ns ) {
+void limen::profile::behavior( const void* function, uint64_t ns ) {
 	if ( !enabled ) return;
 	auto& b = local();
 	size_t slot = ( (uintptr_t) function >> 4 ) % Buffer::behaviorSlots;
@@ -192,7 +192,7 @@ void uf::profile::behavior( const void* function, uint64_t ns ) {
 	}
 }
 
-void uf::profile::gpu( const char* name, double ms ) {
+void limen::profile::gpu( const char* name, double ms ) {
 	if ( !enabled ) return;
 	static Buffer* track = [] { auto* b = new Buffer; std::lock_guard<std::mutex> lock( buffersMutex ); b->id = (int) buffers.size(); b->name = "gpu"; buffers.push_back( b ); return b; }();
 	uint64_t end = now(), dur = (uint64_t)( ms * 1e6 );
@@ -204,13 +204,13 @@ namespace {
 	std::mutex counterMutex;
 	std::map<std::string, int64_t> counters;
 }
-void uf::profile::count( const char* name, int64_t amount ) {
+void limen::profile::count( const char* name, int64_t amount ) {
 	if ( !enabled ) return;
 	std::lock_guard<std::mutex> lock( counterMutex );
 	counters[name] += amount;
 }
 
-void uf::profile::frame() {
+void limen::profile::frame() {
 	uint64_t t = now();
 	std::lock_guard<std::mutex> lock( frameMutex );
 	if ( latestFrame ) frameMs[frameHead++ % frameCapacity] = ( t - latestFrame ) / 1e6;
@@ -219,7 +219,7 @@ void uf::profile::frame() {
 	if ( enabled ) ++framesWhileEnabled;
 }
 
-void uf::profile::spans( uint64_t from, uint64_t to, const std::function<void( const uf::stl::string& thread, const Span& span )>& visit ) {
+void limen::profile::spans( uint64_t from, uint64_t to, const std::function<void( const limen::stl::string& thread, const Span& span )>& visit ) {
 	std::lock_guard<std::mutex> lock( buffersMutex );
 	for ( auto* b : buffers ) {
 		std::lock_guard<std::mutex> inner( b->mutex );
@@ -232,20 +232,20 @@ void uf::profile::spans( uint64_t from, uint64_t to, const std::function<void( c
 		}
 	}
 }
-uf::stl::vector<double> uf::profile::frameTimes( size_t count ) {
+limen::stl::vector<double> limen::profile::frameTimes( size_t count ) {
 	std::lock_guard<std::mutex> lock( frameMutex );
 	count = std::min( { count, frameHead, frameCapacity } );
-	uf::stl::vector<double> out;
+	limen::stl::vector<double> out;
 	out.reserve( count );
 	for ( size_t i = frameHead - count; i < frameHead; ++i ) out.emplace_back( frameMs[i % frameCapacity] );
 	return out;
 }
-void uf::profile::nameThread( const uf::stl::string& name ) {
+void limen::profile::nameThread( const limen::stl::string& name ) {
 	auto& b = local();
 	std::lock_guard<std::mutex> lock( buffersMutex );
 	b.name = name;
 }
-bool uf::profile::lastFrame( uint64_t& start, uint64_t& end ) {
+bool limen::profile::lastFrame( uint64_t& start, uint64_t& end ) {
 	std::lock_guard<std::mutex> lock( frameMutex );
 	if ( !frameBefore ) return false;
 	start = frameBefore; end = latestFrame;
@@ -407,7 +407,7 @@ namespace {
 	}
 
 	std::string dump( std::string path ) {
-		if ( path.empty() ) path = fmt::format( "profile_{}.json", uf::time::frame );
+		if ( path.empty() ) path = fmt::format( "profile_{}.json", limen::time::frame );
 		FILE* f = fopen( path.c_str(), "wb" );
 		if ( !f ) return "error: cannot open " + path;
 		uint64_t origin = ~0ull; size_t count = 0;
@@ -441,7 +441,7 @@ namespace {
 	}
 }
 
-uf::stl::string uf::profile::command( const uf::stl::string& arguments ) {
+limen::stl::string limen::profile::command( const limen::stl::string& arguments ) {
 	std::string a( arguments.c_str() );
 	std::string verb = a.substr( 0, a.find( ' ' ) ), rest = a.find( ' ' ) == std::string::npos ? "" : a.substr( a.find( ' ' ) + 1 );
 	if ( verb == "start" ) { reset(); enabled = true; return "profiling on"; }

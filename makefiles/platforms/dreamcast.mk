@@ -1,4 +1,4 @@
-FLAGS 				+= -DUF_ENV_DREAMCAST
+FLAGS 				+= -DLIMEN_ENV_DREAMCAST
 REQ_DEPS 			+= $(if $(filter pvr,$(RENDERER)),pvr sh4zam meshoptimizer,opengl gldc) json:nlohmann zlib lz4 lua simd ctti fmt ttf ogg wav adp aica # openal aldc
 
 INCS 				:= -I./dep/dreamcast/include $(INCS)
@@ -6,26 +6,26 @@ INCS 				:= -I./dep/dreamcast/include $(INCS)
 # Dependency Overrides
 ifneq (,$(findstring gldc,$(REQ_DEPS)))
 	DEPS 			+= -lGL
-	FLAGS 			+= -DUF_USE_OPENGL_GLDC
+	FLAGS 			+= -DLIMEN_USE_OPENGL_GLDC
 endif
 
 # SH4ZAM (kos-ports): the SH4's matrix and vector instructions
 ifneq (,$(findstring sh4zam,$(REQ_DEPS)))
 	INCS 			+= -I$(KOS_PORTS)/include/sh4zam
 	DEPS 			+= -lsh4zam
-	FLAGS 			+= -DUF_USE_SH4ZAM
+	FLAGS 			+= -DLIMEN_USE_SH4ZAM
 endif
 
 ifneq (,$(findstring aldc,$(REQ_DEPS)))
 	DEPS 			+= -lAL -lpthread
-	FLAGS 			+= -DUF_USE_OPENAL_ALDC -DUF_USE_ALUT
+	FLAGS 			+= -DLIMEN_USE_OPENAL_ALDC -DLIMEN_USE_ALUT
 endif
 ifneq (,$(findstring aica,$(REQ_DEPS)))
-	FLAGS 			+= -DUF_USE_AICA
+	FLAGS 			+= -DLIMEN_USE_AICA
 endif
 
 ifneq (,$(findstring ogg,$(REQ_DEPS)))
-	FLAGS 			+= -DUF_USE_TREMOR
+	FLAGS 			+= -DLIMEN_USE_TREMOR
 	DEPS 			+= -ltremor
 endif
 
@@ -35,7 +35,7 @@ ifneq (,$(findstring lua,$(REQ_DEPS)))
 endif
 
 ifneq (,$(findstring simd,$(REQ_DEPS)))
-	FLAGS 			+= -DUF_ENV_DREAMCAST_SIMD
+	FLAGS 			+= -DLIMEN_ENV_DREAMCAST_SIMD
 endif
 
 # lucid (its own project, ../dc-lucid by default): the console driven over its serial cable (a program's console, its files, shots, GDB)
@@ -46,7 +46,7 @@ ifneq (,$(wildcard $(LUCID_DIR)/build_dc/liblucid.a))
 	INCS 			+= -I$(LUCID_DIR)/include
 	LIBS 			+= -L$(LUCID_DIR)/build_dc
 	DEPS 			+= -llucid
-	FLAGS 			+= -DUF_USE_LUCID
+	FLAGS 			+= -DLIMEN_USE_LUCID
 endif
 endif
 
@@ -74,12 +74,12 @@ DC_STAGE_SKIP 		= ./demos ./shaders ./scenes ./configs/openvr
 
 $(PREFIX): $(TARGET) ./bin/dreamcast/$(TARGET_NAME).cdi
 
-$(EX_DLL): FLAGS += -DUF_EXPORTS
+$(EX_DLL): FLAGS += -DLIMEN_EXPORTS
 $(EX_DLL): $(OBJS_DLL)
 	#cp $@ $(ENGINE_LIB_DIR)/$(PREFIX_PATH)/$(BASE_DLL)
 
 $(EXT_EX_DLL): FLAGS += -DEXT_EXPORTS
-$(EXT_EX_DLL): $(OBJS_EXT_DLL)
+$(EXT_EX_DLL): $(EX_DLL) $(OBJS_EXT_DLL)
 	#cp $@ $(ENGINE_LIB_DIR)/$(PREFIX_PATH)/$(BASE_EXT_DLL)
 
 

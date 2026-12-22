@@ -3,7 +3,7 @@
 
 // Changelog:
 // - v0.10: Initial version. Added InputText() / InputTextMultiline() calls with std::string
-#if UF_USE_IMGUI
+#if LIMEN_USE_IMGUI
 #include "imgui.h"
 #include "imgui_stdlib.h"
 

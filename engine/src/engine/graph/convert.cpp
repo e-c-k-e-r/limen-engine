@@ -1,48 +1,48 @@
-#include <uf/engine/description/description.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/utils/string/base64.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/utils/string/base64.h>
 
 #include "graph_internal.h"
-#include <uf/engine/object/behavior.h>
+#include <limen/engine/object/behavior.h>
 
-#if UF_USE_MESHOPT
-	#include <uf/ext/meshopt/meshopt.h>
+#if LIMEN_USE_MESHOPT
+	#include <limen/ext/meshopt/meshopt.h>
 #endif
-#if UF_USE_XATLAS
-	#include <uf/ext/xatlas/xatlas.h>
+#if LIMEN_USE_XATLAS
+	#include <limen/ext/xatlas/xatlas.h>
 #endif
 
 namespace {
 	// an entity and its descendants as nodes of `model`, each bound to its entity; those with a mesh go in `drawers`, drawn once described
-	size_t process( uf::Object& object, uf::Object& root, uf::graph::ImportContext& import, uf::graph::Model& model, int32_t parent, uf::stl::vector<int32_t>& drawers ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	size_t process( limen::Object& object, limen::Object& root, limen::graph::ImportContext& import, limen::graph::Model& model, int32_t parent, limen::stl::vector<int32_t>& drawers ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 
 		size_t nodeID = model.nodes.size();
 		size_t meshID = model.meshes.size();
 
-		uf::stl::string keyName = FMT_FORMAT("{}[{}:{}]", model.uri, uf::graph::tokenOf( import ), nodeID);
+		limen::stl::string keyName = FMT_FORMAT("{}[{}:{}]", model.uri, limen::graph::tokenOf( import ), nodeID);
 
 		auto& node = model.nodes.emplace_back();
 		const auto& transform = object.getComponent<pod::Transform<>>();
-		uf::graph::builderOf( import, node ).name( object.name() ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
+		limen::graph::builderOf( import, node ).name( object.name() ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
 		node.parent = parent;
-		uf::graph::setEntity( root, (int32_t) nodeID, &object );
+		limen::graph::setEntity( root, (int32_t) nodeID, &object );
 		node.mesh = -1;
 		node.skin = -1;
 
 		// an entity's mesh; an image, as a region chunk has, is the albedo of its own material
-		if ( object.hasComponent<uf::Mesh>() ) {
+		if ( object.hasComponent<limen::Mesh>() ) {
 			size_t materialID = model.materials.size();
 			if ( object.hasComponent<pod::Image>() ) {
 				size_t textureID = model.textures.size();
 				size_t texture2DID = model.images.size();
 
-				uf::stl::string subName = FMT_FORMAT("{}[0]", keyName);
+				limen::stl::string subName = FMT_FORMAT("{}[0]", keyName);
 				auto& material = resources.materials[model.materials.emplace_back(subName)];
 				auto& texture = resources.textures[model.textures.emplace_back(subName)];
-				graphdetail::putImage( resources, model.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<pod::Image>();
+				graphdetail::putImage( resources, model.images.emplace_back(subName), limen::renderer::TextureKind::FLAT ).data = object.getComponent<pod::Image>();
 
 				material.indexAlbedo = textureID;
 				material.colorBase = {1, 1, 1, 1};
@@ -52,7 +52,7 @@ namespace {
 			{
 				node.mesh = meshID;
 				auto& primitives = resources.primitives[keyName];
-				auto& mesh = (resources.meshes[model.meshes.emplace_back(keyName)] = object.getComponent<uf::Mesh>());
+				auto& mesh = (resources.meshes[model.meshes.emplace_back(keyName)] = object.getComponent<limen::Mesh>());
 				graphdetail::widenIndices( mesh );
 				if ( mesh.indirect.count == 0 ) mesh.generateIndirect();
 
@@ -64,8 +64,8 @@ namespace {
 					if ( mesh.vertex.count > 0 && attribute.pointer ) {
 						for ( size_t i = 0; i < mesh.vertex.count; ++i ) {
 							auto& position = *(const pod::Vector3f*) ( attribute.pointer + attribute.stride * (mesh.vertex.first + i));
-							boundsMin = uf::vector::min( boundsMin, position );
-							boundsMax = uf::vector::max( boundsMax, position );
+							boundsMin = limen::vector::min( boundsMin, position );
+							boundsMax = limen::vector::max( boundsMax, position );
 						}
 					}
 				}
@@ -96,7 +96,7 @@ namespace {
 					instance.bounds.min = boundsMin;
 					instance.bounds.max = boundsMax;
 					instance.bounds.center = (boundsMax + boundsMin) * 0.5f;
-					instance.bounds.extent = uf::vector::abs(boundsMax - boundsMin) * 0.5f;
+					instance.bounds.extent = limen::vector::abs(boundsMax - boundsMin) * 0.5f;
 
 					if ( sourceDrawCommands ) {
 						drawCommand = sourceDrawCommands[drawCommandID];
@@ -122,7 +122,7 @@ namespace {
 		}
 
 		for ( auto* child : object.getChildren() ) {
-			const auto childID = process( child->as<uf::Object>(), root, import, model, (int32_t) nodeID, drawers );
+			const auto childID = process( child->as<limen::Object>(), root, import, model, (int32_t) nodeID, drawers );
 			model.nodes[nodeID].children.emplace_back( childID ); // not `node`: the child's nodes may have moved the vector
 		}
 
@@ -132,7 +132,7 @@ namespace {
 
 // an attached entity is registered in one piece under the registry's lock, so the tick and a delete's release see all or none
 // one marked for deletion before the lock is left alone when `unlessDeleted`
-void graphdetail::widenIndices( uf::Mesh& mesh ) {
+void graphdetail::widenIndices( limen::Mesh& mesh ) {
 	auto& input = mesh.index;
 	if ( input.attributes.empty() ) return;
 	auto& attribute = input.attributes.front();
@@ -141,11 +141,11 @@ void graphdetail::widenIndices( uf::Mesh& mesh ) {
 	if ( attribute.buffer < 0 || attribute.buffer >= (int32_t) mesh.buffers.size() ) return;
 	auto& buffer = mesh.buffers[attribute.buffer];
 	const size_t count = buffer.size() / size;
-	uf::stl::vector<uint8_t> widened( count * sizeof(uint32_t) );
-	for ( size_t i = 0; i < count; ++i ) reinterpret_cast<uint32_t*>( widened.data() )[i] = uint32_t( uf::mesh::fetchIndex( buffer.data(), size, i ) );
+	limen::stl::vector<uint8_t> widened( count * sizeof(uint32_t) );
+	for ( size_t i = 0; i < count; ++i ) reinterpret_cast<uint32_t*>( widened.data() )[i] = uint32_t( limen::mesh::fetchIndex( buffer.data(), size, i ) );
 	buffer = std::move( widened );
 	attribute.descriptor.size = sizeof(uint32_t);
-	attribute.descriptor.type = uf::renderer::typeToEnum<uint32_t>();
+	attribute.descriptor.type = limen::renderer::typeToEnum<uint32_t>();
 	attribute.stride = sizeof(uint32_t);
 	attribute.offset = attribute.offset / size * sizeof(uint32_t);
 	input.offset = input.offset / size * sizeof(uint32_t);
@@ -153,41 +153,41 @@ void graphdetail::widenIndices( uf::Mesh& mesh ) {
 	mesh.updateDescriptor();
 }
 
-static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted = false ) {
-	auto& holder = uf::graph::currentHolder();
-	auto& resources = holder.getComponent<uf::graph::Resources>();
+static limen::graph::Instance* convertWith( limen::Object& object, bool unlessDeleted = false ) {
+	auto& holder = limen::graph::currentHolder();
+	auto& resources = holder.getComponent<limen::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *resources.mutex );
-	if ( unlessDeleted && object.hasComponent<uf::ObjectBehavior::State>() && object.getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return NULL;
+	if ( unlessDeleted && object.hasComponent<limen::ObjectBehavior::State>() && object.getComponent<limen::ObjectBehavior::State>().system.markedForDeletion ) return NULL;
 	// the root of its instance: its hold and tables, as a loaded one has
-	auto& instance = object.getComponent<uf::graph::Instance>();
+	auto& instance = object.getComponent<limen::graph::Instance>();
 	instance.hold.home = &holder;
 	instance.hold.alive = resources.mutex;
 	instance.hold.released = false;
-	object.getComponent<uf::graph::Importer>();
-	object.getComponent<uf::graph::Streaming>();
+	object.getComponent<limen::graph::Importer>();
+	object.getComponent<limen::graph::Streaming>();
 
 	object.wake();
-	auto& built = uf::graph::ownModel( object );
+	auto& built = limen::graph::ownModel( object );
 	built.uri = object.name();
 	graphdetail::readDefaults( object );
 	built.root.parent = -1;
 	instance.entities.clear(); // rebuilt from its nodes' current entities
 
 	// its nodes, it and its descendants, described as they are; an attached one keeps no import
-	uf::graph::ImportContext import;
+	limen::graph::ImportContext import;
 	import.model = instance.model;
 	import.token = instance.hold.token;
-	uf::stl::vector<int32_t> drawers;
+	limen::stl::vector<int32_t> drawers;
 	::process( object, object, import, built, -1, drawers );
 	instance.model = nullptr; // the import owns it while described, not a copy
-	uf::graph::describe( import );
+	limen::graph::describe( import );
 	instance.model = import.model;
 	instance.hold.token = import.token;
 	// drawers get their object and draw, in node order
 	for ( auto index : drawers ) {
 		auto& entity = *instance.entityOf( index );
 		pod::Instance::Object value;
-		value.model = uf::transform::model( entity.getComponent<pod::Transform<>>() );
+		value.model = limen::transform::model( entity.getComponent<pod::Transform<>>() );
 		value.previous = value.model;
 		graphdetail::addObject( object, instance.model->nodes[index], entity, value, false );
 		graphdetail::drawMesh( object, entity );
@@ -207,7 +207,7 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted 
 		auto& material = resources.materials[name];
 		auto& indices = resources.textures.indices;
 
-		for ( const auto& field : uf::graph::materialTextures() ) {
+		for ( const auto& field : limen::graph::materialTextures() ) {
 			auto& ID = material.*field.index;
 			if ( !(0 <= ID && ID < model.textures.size()) ) continue;
 			auto& needle = model.textures[ID];
@@ -234,34 +234,34 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted 
 		}
 	}
 
-	uf::graph::touch( object );
+	limen::graph::touch( object );
 
-	return &object.getComponent<uf::graph::Instance>();
+	return &object.getComponent<limen::graph::Instance>();
 }
 
-uf::graph::Instance& uf::graph::convert( uf::Object& object ) {
+limen::graph::Instance& limen::graph::convert( limen::Object& object ) {
 	return *convertWith( object );
 }
 
-bool uf::graph::attach( uf::Object& object ) {
+bool limen::graph::attach( limen::Object& object ) {
 	// queued for deletion: already released, registering it now would leak into the resources
-	if ( object.hasComponent<uf::ObjectBehavior::State>() && object.getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return false;
-	if ( auto* instance = uf::graph::instanceOf( object ) ) {
-		uf::graph::release( *instance );
+	if ( object.hasComponent<limen::ObjectBehavior::State>() && object.getComponent<limen::ObjectBehavior::State>().system.markedForDeletion ) return false;
+	if ( auto* instance = limen::graph::instanceOf( object ) ) {
+		limen::graph::release( *instance );
 		*instance = {};
 	}
 	return convertWith( object, true ) != NULL;
 }
 
 // a graph imported from source is not streamed, only a saved one per readExport's `stream.*`; set from the import's start so a material asset's
-// images, uf::graph::linkMaterial, load now
-void graphdetail::unstreamed( uf::graph::Streaming& streams ) {
+// images, limen::graph::linkMaterial, load now
+void graphdetail::unstreamed( limen::graph::Streaming& streams ) {
 	streams.enabled = false;
 	streams.textures = false;
 	streams.animations = false;
 	streams.every = 0;
 }
-void uf::graph::preprocess( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+void limen::graph::preprocess( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	// node descriptions start over; reads into the store it has, else a new one of its own
 	import.imported = {};
 	import.nodes.clear();
@@ -269,34 +269,34 @@ void uf::graph::preprocess( uf::graph::ImportContext& import, const uf::stl::str
 	import.regions.clear();
 	import.in.clear();
 	import.atlases.clear();
-	if ( !import.store ) import.store = std::make_shared<uf::Component>();
-	if ( !filename.empty() ) uf::graph::ownModel( import ).uri = filename;
-	uf::graph::ownModel( import ).imported = nullptr;
+	if ( !import.store ) import.store = std::make_shared<limen::Component>();
+	if ( !filename.empty() ) limen::graph::ownModel( import ).uri = filename;
+	limen::graph::ownModel( import ).imported = nullptr;
 	graphdetail::unstreamed( import.streams );
 	// importer and exporter settings, read once from its description; the importer may override them; its key goes on its model
-	const auto layers = uf::graph::layersOf( import );
+	const auto layers = limen::graph::layersOf( import );
 	import.importer = {};
-	uf::description::load( layers, uf::graph::importerTable(), &import.importer );
+	limen::description::load( layers, limen::graph::importerTable(), &import.importer );
 	import.exporter = {};
-	uf::description::load( layers, uf::graph::exporterTable(), &import.exporter );
-	uf::graph::ownModel( import ).key = import.importer.key;
+	limen::description::load( layers, limen::graph::exporterTable(), &import.exporter );
+	limen::graph::ownModel( import ).key = import.importer.key;
 }
 
 // to-do: fix gltf importer again
-void uf::graph::postprocess( uf::graph::ImportContext& import ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	uf::graph::describe( import ); // the importer's descriptions, under its entity's
-	uf::description::read( uf::graph::layersOf( import ), "graph.lights.lightmap", import.importer.lightmap ); // again: the importer may set it, a map with its own
+void limen::graph::postprocess( limen::graph::ImportContext& import ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	limen::graph::describe( import ); // the importer's descriptions, under its entity's
+	limen::description::read( limen::graph::layersOf( import ), "graph.lights.lightmap", import.importer.lightmap ); // again: the importer may set it, a map with its own
 	// post-processing
 	// generate STs with the engine's unwrapper, or xatlas where built and `unwrapper` picks it; all meshes or those `meshes` marks
-	if ( import.importer.unwrap != uf::graph::Importer::NONE ) {
-	#if UF_USE_XATLAS
+	if ( import.importer.unwrap != limen::graph::Importer::NONE ) {
+	#if LIMEN_USE_XATLAS
 		if ( import.importer.unwrapper == "xatlas" ) ext::xatlas::unwrap( import );
 		else
 	#endif
-		uf::graph::unwrap( import );
+		limen::graph::unwrap( import );
 	}
-#if UF_USE_MESHOPT
+#if LIMEN_USE_MESHOPT
 	// cleanup if blender's exporter is poopy
 	// per mesh `meshes.<id>.optimize`, else the importer's `optimize`
 	{
@@ -304,9 +304,9 @@ void uf::graph::postprocess( uf::graph::ImportContext& import ) {
 		const auto& meshes = import.model->meshes;
 		for ( size_t index = 0; index < meshes.size(); ++index ) {
 			const auto& keyName = meshes[index];
-			const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) index );
-			const bool own = delta && delta->optimize.enabled != uf::property::Toggle::AUTO;
-			if ( own ? delta->optimize.enabled == uf::property::Toggle::OFF : !all.enabled ) continue;
+			const auto* delta = limen::graph::meshDeltaOf( import, (int32_t) index );
+			const bool own = delta && delta->optimize.enabled != limen::property::Toggle::AUTO;
+			if ( own ? delta->optimize.enabled == limen::property::Toggle::OFF : !all.enabled ) continue;
 			const size_t level = own ? delta->optimize.level : all.level;
 			const float simplify = own ? delta->optimize.simplify : all.simplify;
 			const bool print = own ? delta->optimize.print : all.print;
@@ -317,19 +317,19 @@ void uf::graph::postprocess( uf::graph::ImportContext& import ) {
 			auto& primitives = resources.primitives[keyName];
 
 			if ( level ) {
-				//UF_MSG_DEBUG("Optimizing mesh at level {}: {}", level, keyName);
+				//LIMEN_MSG_DEBUG("Optimizing mesh at level {}: {}", level, keyName);
 				if ( !ext::meshopt::optimize( mesh, simplify, level, print ) ) {
-					UF_MSG_ERROR("Mesh optimization failed: {}", keyName );
+					LIMEN_MSG_ERROR("Mesh optimization failed: {}", keyName );
 				}
 			}
 			if ( lods ) {
 				auto factors = ext::meshopt::computeLODs( mesh.index.count );
 				auto lodMetadata = ext::meshopt::generateLODs( mesh, factors, indicesOnly );
 				if ( lodMetadata.empty() ) {
-					UF_MSG_ERROR("LOD generation failed: {}", keyName );
+					LIMEN_MSG_ERROR("LOD generation failed: {}", keyName );
 				} else {
-					//UF_MSG_DEBUG("Generated {} LODs: {}", factors.size() - 1, keyName);
-					UF_ASSERT( primitives.size() == lodMetadata.size() );
+					//LIMEN_MSG_DEBUG("Generated {} LODs: {}", factors.size() - 1, keyName);
+					LIMEN_ASSERT( primitives.size() == lodMetadata.size() );
 					for ( auto i = 0; i < primitives.size(); ++i ) {
 						primitives[i].lod = lodMetadata[i];
 					}
@@ -337,7 +337,7 @@ void uf::graph::postprocess( uf::graph::ImportContext& import ) {
 			}
 		}
 
-		//UF_MSG_DEBUG( "Optimized mesh" );
+		//LIMEN_MSG_DEBUG( "Optimized mesh" );
 	}
 #endif
 	{
@@ -346,7 +346,7 @@ void uf::graph::postprocess( uf::graph::ImportContext& import ) {
 			auto& mesh = resources.meshes[keyName];
 			auto& primitives = resources.primitives[keyName];
 
-			UF_ASSERT( primitives.size() == mesh.indirect.count );
+			LIMEN_ASSERT( primitives.size() == mesh.indirect.count );
 			auto& attribute = mesh.indirect.attributes.front();
 			auto& buffer = mesh.buffers[attribute.buffer];
 			pod::DrawCommand* drawCommands = (pod::DrawCommand*) buffer.data();
@@ -356,22 +356,22 @@ void uf::graph::postprocess( uf::graph::ImportContext& import ) {
 		}
 	}
 
-	uf::graph::readAmbient( import ); // its baked probes, so an export holds them
+	limen::graph::readAmbient( import ); // its baked probes, so an export holds them
 
 	if ( import.exporter.enabled ) {
-	#if !UF_ENV_DREAMCAST
+	#if !LIMEN_ENV_DREAMCAST
 		// beside its source, else at `path` from the working directory: a game's archives are never written to
 		const auto path = import.exporter.path.empty() ? import.model->uri : import.exporter.path;
-		import.exported = uf::graph::save( import, import.exporter, path ); // its model is still as read
+		import.exported = limen::graph::save( import, import.exporter, path ); // its model is still as read
 	#endif
 	}
 
 	graphdetail::unstreamed( import.streams );
-	// its store merges into the scene's as its instance enters, uf::graph::enter, unless `storage.own` keeps it apart, as an icon's
+	// its store merges into the scene's as its instance enters, limen::graph::enter, unless `storage.own` keeps it apart, as an icon's
 }
 
 // an image of a name the target has is replaced, the old one is kept nowhere else and stayed on the GPU for good when a model is in a scene twice
-size_t uf::graph::releaseReplacedImages( uf::graph::Resources& target, uf::graph::Resources& from, size_t* shared ) {
+size_t limen::graph::releaseReplacedImages( limen::graph::Resources& target, limen::graph::Resources& from, size_t* shared ) {
 	size_t released = 0;
 	if ( shared ) *shared = 0;
 	for ( auto& key : from.images.keys ) {
@@ -389,22 +389,22 @@ size_t uf::graph::releaseReplacedImages( uf::graph::Resources& target, uf::graph
 			if ( shared ) ++*shared;
 			continue;
 		}
-		uf::renderer::destroyTexture( previous );
+		limen::renderer::destroyTexture( previous );
 		previous = 0;
 		++released;
 	}
 	return released;
 }
 
-void uf::graph::import( uf::graph::ImportContext& import ) {
+void limen::graph::import( limen::graph::ImportContext& import ) {
 	if ( !import.store ) return;
 	auto store = std::move( import.store );
-	uf::graph::import( uf::graph::currentHolder(), *store );
+	limen::graph::import( limen::graph::currentHolder(), *store );
 }
 // each kind into its own: light layers, probes and surfaces along with the resources
-void uf::graph::import( uf::Component& to, uf::Component& from ) {
-	auto& target = to.getComponent<uf::graph::Resources>();
-	auto& source = from.getComponent<uf::graph::Resources>();
+void limen::graph::import( limen::Component& to, limen::Component& from ) {
+	auto& target = to.getComponent<limen::graph::Resources>();
+	auto& source = from.getComponent<limen::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *target.mutex );
 
 	auto& layers = to.getComponent<pod::LightLayers>();
@@ -413,14 +413,14 @@ void uf::graph::import( uf::Component& to, uf::Component& from ) {
 	for ( auto& pair : readLayers.levels ) layers.levels.emplace( pair.first, pair.second );
 	auto& probes = to.getComponent<pod::AmbientProbes>();
 	const auto& readProbes = from.getComponent<pod::AmbientProbes>();
-	for ( size_t i = 0; i < readProbes.probes.size(); ++i ) uf::graph::ambient::add( probes, readProbes.probes[i].position, readProbes.probes[i].cube, uf::graph::ambient::ownerOf( readProbes, i ) );
+	for ( size_t i = 0; i < readProbes.probes.size(); ++i ) limen::graph::ambient::add( probes, readProbes.probes[i].position, readProbes.probes[i].cube, limen::graph::ambient::ownerOf( readProbes, i ) );
 	layers.presetStyles = layers.presetStyles || readLayers.presetStyles;
 
 	size_t shared = 0;
-	uf::graph::releaseReplacedImages( target, source, &shared );
-	if ( shared > 0 ) UF_MSG_DEBUG_IN( Graph, "{} images of the graph are ones the scene has already", shared );
-	auto& surfaces = to.getComponent<uf::sound::Surfaces>().byMaterial;
-	for ( const auto& [ material, surface ] : from.getComponent<uf::sound::Surfaces>().byMaterial ) surfaces[material] = surface;
+	limen::graph::releaseReplacedImages( target, source, &shared );
+	if ( shared > 0 ) LIMEN_MSG_DEBUG_IN( Graph, "{} images of the graph are ones the scene has already", shared );
+	auto& surfaces = to.getComponent<limen::sound::Surfaces>().byMaterial;
+	for ( const auto& [ material, surface ] : from.getComponent<limen::sound::Surfaces>().byMaterial ) surfaces[material] = surface;
 
 	target.primitives.merge(std::move(source.primitives));
 	target.meshes.merge(std::move(source.meshes));

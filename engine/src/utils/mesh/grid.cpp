@@ -1,4 +1,4 @@
-#include <uf/utils/mesh/grid.h>
+#include <limen/utils/mesh/grid.h>
 
 namespace {
 	inline bool isInside( const pod::Vector3f& p, const pod::Vector3f& min, const pod::Vector3f& max ) {
@@ -29,22 +29,22 @@ namespace {
 			pod::Vector3f e1 = tv2 - tv1;
 			pod::Vector3f e2 = tv0 - tv2;
 
-			pod::Vector3f triMin = uf::vector::min(uf::vector::min(tv0, tv1), tv2);
-			pod::Vector3f triMax = uf::vector::max(uf::vector::max(tv0, tv1), tv2);
+			pod::Vector3f triMin = limen::vector::min(limen::vector::min(tv0, tv1), tv2);
+			pod::Vector3f triMax = limen::vector::max(limen::vector::max(tv0, tv1), tv2);
 			if (triMin.x > boxExtents.x || triMax.x < -boxExtents.x) return false;
 			if (triMin.y > boxExtents.y || triMax.y < -boxExtents.y) return false;
 			if (triMin.z > boxExtents.z || triMax.z < -boxExtents.z) return false;
 
-			pod::Vector3f normal = uf::vector::cross(e0, e1);
-			float planeD = uf::vector::dot(normal, tv0);
+			pod::Vector3f normal = limen::vector::cross(e0, e1);
+			float planeD = limen::vector::dot(normal, tv0);
 			float r = boxExtents.x * std::abs(normal.x) + boxExtents.y * std::abs(normal.y) + boxExtents.z * std::abs(normal.z);
 			if (std::abs(planeD) > r) return false;
 
 			float p0, p1, p2, rad;
 			auto testAxis = [&](const pod::Vector3f& axis) {
-				p0 = uf::vector::dot(tv0, axis);
-				p1 = uf::vector::dot(tv1, axis);
-				p2 = uf::vector::dot(tv2, axis);
+				p0 = limen::vector::dot(tv0, axis);
+				p1 = limen::vector::dot(tv1, axis);
+				p2 = limen::vector::dot(tv2, axis);
 				rad = boxExtents.x * std::abs(axis.x) + boxExtents.y * std::abs(axis.y) + boxExtents.z * std::abs(axis.z);
 				return std::min({p0, p1, p2}) > rad || std::max({p0, p1, p2}) < -rad;
 			};
@@ -66,8 +66,8 @@ namespace {
 	}
 }
 
-void uf::meshgrid::print( const uf::meshgrid::Grid& grid ) {
-	UF_MSG_DEBUG_IN(Asset, "== == == ==");
+void limen::meshgrid::print( const limen::meshgrid::Grid& grid ) {
+	LIMEN_MSG_DEBUG_IN(Asset, "== == == ==");
 	float total = 0.0f;
 	for ( auto& pair : grid.nodes ) { auto& node = pair.second;
 		size_t indices = 0;
@@ -76,12 +76,12 @@ void uf::meshgrid::print( const uf::meshgrid::Grid& grid ) {
 		total += percentage;
 	}
 }
-void uf::meshgrid::cleanup( uf::meshgrid::Grid& grid ) {
-	uf::stl::vector<pod::Vector3ui> eraseNodes;
+void limen::meshgrid::cleanup( limen::meshgrid::Grid& grid ) {
+	limen::stl::vector<pod::Vector3ui> eraseNodes;
 
 	for ( auto& pair : grid.nodes ) { auto& node = pair.second;
 		
-		uf::stl::vector<size_t> eraseMeshlets;
+		limen::stl::vector<size_t> eraseMeshlets;
 		for ( auto& pair2 : node.meshlets ) { auto& meshlet = pair2.second;
 			if ( !meshlet.indices.empty() ) continue;
 			eraseMeshlets.emplace_back(pair2.first);
@@ -95,15 +95,15 @@ void uf::meshgrid::cleanup( uf::meshgrid::Grid& grid ) {
 	for ( auto& e : eraseNodes ) grid.nodes.erase(e);
 }
 
-void uf::meshgrid::calculate( uf::meshgrid::Grid& grid, int divisions, float padding ){
+void limen::meshgrid::calculate( limen::meshgrid::Grid& grid, int divisions, float padding ){
 	grid.divisions = {divisions, divisions, divisions};
 	return calculate( grid, padding );
 }
-void uf::meshgrid::calculate( uf::meshgrid::Grid& grid, const pod::Vector3ui& divisions, float padding ){
+void limen::meshgrid::calculate( limen::meshgrid::Grid& grid, const pod::Vector3ui& divisions, float padding ){
 	grid.divisions = divisions; 
 	return calculate( grid, padding );
 }
-void uf::meshgrid::calculate( uf::meshgrid::Grid& grid, float padding ){
+void limen::meshgrid::calculate( limen::meshgrid::Grid& grid, float padding ){
 	grid.extents.min -= pod::Vector3f{ padding, padding, padding };
 	grid.extents.max += pod::Vector3f{ padding, padding, padding };
 
@@ -126,7 +126,7 @@ void uf::meshgrid::calculate( uf::meshgrid::Grid& grid, float padding ){
 	}
 }
 
-void uf::meshgrid::partition(uf::meshgrid::Grid& grid,
+void limen::meshgrid::partition(limen::meshgrid::Grid& grid,
 	const void* pPointer, size_t pStride,
 	const void* iPointer, size_t iStride,
 	const pod::Primitive& primitive)
@@ -157,8 +157,8 @@ void uf::meshgrid::partition(uf::meshgrid::Grid& grid,
 			tri.points[v] = *(const pod::Vector3f*)(vtxBase + pStride * (pFirst + indices[v]));
 		}
 
-		pod::Vector3f triMin = uf::vector::min(uf::vector::min(tri.points[0], tri.points[1]), tri.points[2]);
-		pod::Vector3f triMax = uf::vector::max(uf::vector::max(tri.points[0], tri.points[1]), tri.points[2]);
+		pod::Vector3f triMin = limen::vector::min(limen::vector::min(tri.points[0], tri.points[1]), tri.points[2]);
+		pod::Vector3f triMax = limen::vector::max(limen::vector::max(tri.points[0], tri.points[1]), tri.points[2]);
 
 		pod::Vector3ui minCell = ::cellCoords(triMin, grid.extents.min, grid.extents.piece, grid.divisions);
 		pod::Vector3ui maxCell = ::cellCoords(triMax, grid.extents.min, grid.extents.piece, grid.divisions);
@@ -181,8 +181,8 @@ void uf::meshgrid::partition(uf::meshgrid::Grid& grid,
 					meshlet.indices.emplace_back(indices[2]);
 
 					for (int v = 0; v < 3; v++) {
-						node.effectiveExtents.min = uf::vector::min(node.effectiveExtents.min, tri.points[v]);
-						node.effectiveExtents.max = uf::vector::max(node.effectiveExtents.max, tri.points[v]);
+						node.effectiveExtents.min = limen::vector::min(node.effectiveExtents.min, tri.points[v]);
+						node.effectiveExtents.max = limen::vector::max(node.effectiveExtents.max, tri.points[v]);
 					}
 				}
 			}
@@ -191,15 +191,15 @@ void uf::meshgrid::partition(uf::meshgrid::Grid& grid,
 
 	grid.indices += iCount;
 }
-void uf::meshgrid::partition( uf::meshgrid::Grid& grid, uf::Mesh& mesh, const pod::Primitive& primitive ) {
-	uf::Mesh::Input vertexInput = mesh.vertex;
-	uf::Mesh::Input indexInput = mesh.index;
+void limen::meshgrid::partition( limen::meshgrid::Grid& grid, limen::Mesh& mesh, const pod::Primitive& primitive ) {
+	limen::Mesh::Input vertexInput = mesh.vertex;
+	limen::Mesh::Input indexInput = mesh.index;
 
-	uf::Mesh::Attribute vertexAttribute = mesh.vertex.attributes.front();
-	uf::Mesh::Attribute indexAttribute = mesh.index.attributes.front();
+	limen::Mesh::Attribute vertexAttribute = mesh.vertex.attributes.front();
+	limen::Mesh::Attribute indexAttribute = mesh.index.attributes.front();
 
 	for ( auto& attribute : mesh.vertex.attributes ) if ( attribute.descriptor.name == "position" ) { vertexAttribute = attribute; break; }
-	UF_ASSERT( vertexAttribute.descriptor.name == "position" );
+	LIMEN_ASSERT( vertexAttribute.descriptor.name == "position" );
 
 	return partition( grid, 
 		static_cast<uint8_t*>(vertexAttribute.pointer) + vertexAttribute.offset, vertexAttribute.stride,

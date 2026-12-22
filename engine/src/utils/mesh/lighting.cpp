@@ -1,19 +1,19 @@
-#include <uf/utils/mesh/lighting.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/math/matrix.h>
-#include "../../engine/ext/light/behavior.h"
+#include <limen/utils/mesh/lighting.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/math/matrix.h>
+#include "../../engine/light/behavior.h"
 #include <algorithm>
 #include <cmath>
 
-uint8_t uf::mesh::lighting::displayedTable[1024];
+uint8_t limen::mesh::lighting::displayedTable[1024];
 namespace {
 	struct Displayed {
 		Displayed() {
 			for ( int i = 0; i < 1024; ++i ) {
-				const float root = i / uf::mesh::lighting::DISPLAYED_STEPS, light = root * root;
-				uf::mesh::lighting::displayedTable[i] = (uint8_t) ( std::pow( light / ( 1.0f + light ), 1.0f / 2.2f ) * 255.0f + 0.5f );
+				const float root = i / limen::mesh::lighting::DISPLAYED_STEPS, light = root * root;
+				limen::mesh::lighting::displayedTable[i] = (uint8_t) ( std::pow( light / ( 1.0f + light ), 1.0f / 2.2f ) * 255.0f + 0.5f );
 			}
-			uf::mesh::lighting::displayedTable[1023] = 255; // (the last: all that is brighter, to its limit)
+			limen::mesh::lighting::displayedTable[1023] = 255; // (the last: all that is brighter, to its limit)
 		}
 	} const displayed;
 
@@ -36,15 +36,15 @@ namespace {
 	float weightOf( const pod::Light& l, const pod::Vector3f& center, float radius ) {
 		if ( !( l.intensity > 0.0f ) ) return 0.0f;
 		float weight = std::max( { l.color.x, l.color.y, l.color.z } ) * l.intensity;
-		if ( std::abs( l.type ) == ext::LightBehavior::DIRECTIONAL ) return weight;
+		if ( std::abs( l.type ) == limen::LightBehavior::DIRECTIONAL ) return weight;
 		const pod::Vector3f to = l.position - center;
-		const float gap = std::max( std::sqrt( uf::mesh::lighting::dot( to, to ) ) - radius, 0.0f );
+		const float gap = std::max( std::sqrt( limen::mesh::lighting::dot( to, to ) ) - radius, 0.0f );
 		if ( l.range > 0.0f && gap >= l.range ) return 0.0f;
 		return weight * ::falloff( l.attenuation, gap * gap ) * ::windowed( l.range * l.range, gap * gap );
 	}
 }
 
-int uf::mesh::Lighting::strongest( const pod::Light* all, size_t count, const pod::Vector3f& center, float radius, bool casting ) {
+int limen::mesh::Lighting::strongest( const pod::Light* all, size_t count, const pod::Vector3f& center, float radius, bool casting ) {
 	int best = -1;
 	float most = 0.0f;
 	for ( size_t i = 0; i < count; ++i ) {
@@ -56,7 +56,7 @@ int uf::mesh::Lighting::strongest( const pod::Light* all, size_t count, const po
 	return best;
 }
 
-void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod::Matrix4f& model, const pod::Vector3f& center, float radius, bool moving, size_t most ) {
+void limen::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod::Matrix4f& model, const pod::Vector3f& center, float radius, bool moving, size_t most ) {
 	lights.clear();
 	shadowed = -1;
 	cubed = false;
@@ -74,7 +74,7 @@ void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod:
 	for ( size_t i = 0; i < count; ++i ) {
 		const auto& l = all[i];
 		if ( moving && l.type >= 0 ) continue;
-		if ( std::abs( l.type ) == ext::LightBehavior::DIRECTIONAL && l.cascadeNear > 0.0f ) continue;
+		if ( std::abs( l.type ) == limen::LightBehavior::DIRECTIONAL && l.cascadeNear > 0.0f ) continue;
 		const float weight = ::weightOf( l, center, radius );
 		if ( !( weight > 0.0f ) ) continue;
 		size_t at = n < most ? n++ : most;
@@ -82,15 +82,15 @@ void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod:
 		if ( at < most ) chosen[at] = { i, weight };
 	}
 	if ( n == 0 ) return;
-	const pod::Matrix4f inverse = uf::matrix::inverse( model );
-	this->center = uf::matrix::multiply( inverse, center );
+	const pod::Matrix4f inverse = limen::matrix::inverse( model );
+	this->center = limen::matrix::multiply( inverse, center );
 	lights.reserve( n );
 	for ( size_t k = 0; k < n; ++k ) {
 		const auto& l = all[chosen[k].index];
 		Light light;
 		light.directional = std::abs( l.type ) == 4;
-		light.position = uf::matrix::multiply( inverse, l.position );
-		light.direction = uf::vector::normalize( uf::matrix::multiply( inverse, light.directional ? l.direction * -1.0f : l.direction, 0.0f ) );
+		light.position = limen::matrix::multiply( inverse, l.position );
+		light.direction = limen::vector::normalize( limen::matrix::multiply( inverse, light.directional ? l.direction * -1.0f : l.direction, 0.0f ) );
 		light.color = l.color * l.intensity;
 		light.inverseRadius2 = l.range > 0.0f ? 1.0f / ( l.range * l.range ) : 0.0f;
 		light.cosOuter = l.cosOuter; light.cosInner = l.cosInner; light.exponent = l.exponent;
@@ -101,7 +101,7 @@ void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod:
 	}
 }
 
-bool uf::mesh::Lighting::same( const Lighting& other ) const {
+bool limen::mesh::Lighting::same( const Lighting& other ) const {
 	if ( lights.size() != other.lights.size() || shadowed != other.shadowed || scale != other.scale || scale2 != other.scale2 || cubed != other.cubed ) return false;
 	for ( int f = 0; cubed && f < 6; ++f ) if ( cube[f] != other.cube[f] ) return false;
 	for ( size_t k = 0; k < lights.size(); ++k ) {
@@ -122,27 +122,27 @@ namespace {
 	}
 }
 
-void uf::mesh::Lighting::ambient( const pod::Vector3f world[6], const pod::Matrix4f& model ) {
+void limen::mesh::Lighting::ambient( const pod::Vector3f world[6], const pod::Matrix4f& model ) {
 	// (its object's axes in the world, each way: the world's cube read along them)
 	for ( int axis = 0; axis < 3; ++axis ) {
 		pod::Vector3f d = { model[axis * 4 + 0], model[axis * 4 + 1], model[axis * 4 + 2] };
-		d = uf::vector::normalize( d );
+		d = limen::vector::normalize( d );
 		cube[axis * 2 + 0] += ::readCube( world, d );
 		cube[axis * 2 + 1] += ::readCube( world, d * -1.0f );
 	}
 	cubed = true;
 }
-void uf::mesh::Lighting::ambient( const pod::Vector3f& color ) {
+void limen::mesh::Lighting::ambient( const pod::Vector3f& color ) {
 	for ( auto& face : cube ) face += color;
 	cubed = true;
 }
 
-void uf::mesh::Lighting::simplify( Mode mode ) {
+void limen::mesh::Lighting::simplify( Mode mode ) {
 	if ( mode == Mode::VERTEX ) return;
 	for ( auto& l : lights ) {
 		if ( l.directional ) continue;
 		const pod::Vector3f to = l.position - center;
-		const float o2 = uf::mesh::lighting::dot( to, to );
+		const float o2 = limen::mesh::lighting::dot( to, to );
 		const float d2 = o2 * scale2;
 		if ( mode == Mode::DIRECTIONAL && d2 < 4.0f * radius * radius ) continue; // (near: its light changes across the draw)
 		// what it gives the centre, from where it is
@@ -151,7 +151,7 @@ void uf::mesh::Lighting::simplify( Mode mode ) {
 		k *= l.falloff ? ::falloff( l.attenuation, d2 ) : 1.0f / ( 1.0f + d2 );
 		const float inv = o2 > 0.0f ? 1.0f / std::sqrt( o2 ) : 0.0f;
 		if ( l.cosOuter > -1.0f ) {
-			const float cosAngle = -uf::mesh::lighting::dot( to, l.direction ) * inv;
+			const float cosAngle = -limen::mesh::lighting::dot( to, l.direction ) * inv;
 			if ( cosAngle <= l.cosOuter ) k = 0.0f;
 			else if ( cosAngle < l.cosInner ) k *= std::pow( ( cosAngle - l.cosOuter ) / ( l.cosInner - l.cosOuter ), l.exponent );
 		}

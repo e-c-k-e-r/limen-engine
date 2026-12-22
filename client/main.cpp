@@ -1,25 +1,25 @@
 #include "main.h"
 #include "client/headless.h"
 
-#include <uf/utils/io/iostream.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/time/time.h>
-#include <uf/utils/window/payloads.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/window/payloads.h>
 
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/spec/renderer/universal.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/spec/renderer/universal.h>
 
 
 #include <filesystem>
 #include <signal.h>
 #include <cstdlib>
-#if UF_ENV_LINUX
+#if LIMEN_ENV_LINUX
 #include <execinfo.h>
 #include <unistd.h>
 #endif
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 #include <thread>
 #include <chrono>
 #endif
@@ -34,33 +34,33 @@ namespace {
 		}
 
 		void exit() {
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			arch_stk_trace(1);
 		#endif
 
 			std::ofstream output;
-			uf::vfs::mkdir( "user://logs" );
-			output.open(uf::vfs::resolveBase( "user://logs/crash.txt" ).c_str()); // (on disk, not through the VFS)
-			for ( const auto& str : uf::iostream.getHistory() ) output << str << "\n";
+			limen::vfs::mkdir( "user://logs" );
+			output.open(limen::vfs::resolveBase( "user://logs/crash.txt" ).c_str()); // (on disk, not through the VFS)
+			for ( const auto& str : limen::io::logHistory() ) output << str << "\n";
 			output.close();
 			
 			if ( client::terminated ) return;
-			UF_MSG_INFO("Termination via std::atexit()!");
+			LIMEN_MSG_INFO("Termination via std::atexit()!");
 			
 			client::ready = false;
 			//ext::ready = false;
-			uf::ready = false;
+			limen::ready = false;
 			
 			client::terminated = true;
 			
 			ext::terminate();
-			uf::terminate();
+			limen::terminate();
 			client::terminate();
 		}
 
 		// print the faulting thread's stack to stderr, pipe through c++filt
 		void backtrace() {
-		#if UF_ENV_LINUX
+		#if LIMEN_ENV_LINUX
 			void* frames[64];
 			int count = ::backtrace( frames, 64 );
 			::backtrace_symbols_fd( frames, count, STDERR_FILENO );
@@ -68,9 +68,9 @@ namespace {
 		}
 
 		void abrt( int sig ) {
-			UF_MSG_ERROR("Abort detected");
+			LIMEN_MSG_ERROR("Abort detected");
 			backtrace();
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			arch_stk_trace(1);
 			exit();
 		#else
@@ -84,9 +84,9 @@ namespace {
 		}
 
 		void segv( int sig ) {
-			UF_MSG_ERROR("Segfault detected");
+			LIMEN_MSG_ERROR("Segfault detected");
 			backtrace();
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			arch_stk_trace(1);
 			exit();
 		#else
@@ -102,21 +102,21 @@ namespace {
 }
 
 int main(int argc, char** argv){
-	uf::StaticInitialization::runAll();
+	limen::StaticInitialization::runAll();
 	for ( size_t i = 0; i < argc; ++i ) {
 		char* c_str = argv[i];
 		std::string string(argv[i]);
-		uf::arguments.emplace_back(string);
+		limen::arguments.emplace_back(string);
 	}
 
-	for ( int i = 1; i < argc; ++i ) if ( std::string( argv[i] ) == "--headless" ) uf::headless = true;
-	if ( const char* env = getenv( "UF_RENDERER" ) ) uf::rendererRequested = env;
-	for ( int i = 1; i + 1 < argc; ++i ) if ( std::string( argv[i] ) == "--renderer" ) uf::rendererRequested = argv[i + 1];
-	if ( const char* env = getenv( "UF_HEADLESS" ) ) if ( env[0] == '1' ) uf::headless = true;
+	for ( int i = 1; i < argc; ++i ) if ( std::string( argv[i] ) == "--headless" ) limen::headless = true;
+	if ( const char* env = getenv( "LIMEN_RENDERER" ) ) limen::rendererRequested = env;
+	for ( int i = 1; i + 1 < argc; ++i ) if ( std::string( argv[i] ) == "--renderer" ) limen::rendererRequested = argv[i + 1];
+	if ( const char* env = getenv( "LIMEN_HEADLESS" ) ) if ( env[0] == '1' ) limen::headless = true;
 	for ( int i = 1; i < argc; ++i ) if ( std::string( argv[i] ) == "--io-socket" ) {
-		uf::socketRequested = true;
-		if ( i + 1 < argc && std::string( argv[i+1] ) != "--headless" && argv[i+1][0] != '-' ) uf::socketPath = argv[++i];
-		else uf::socketPath = "engine.sock";
+		limen::socketRequested = true;
+		if ( i + 1 < argc && std::string( argv[i+1] ) != "--headless" && argv[i+1][0] != '-' ) limen::socketPath = argv[++i];
+		else limen::socketPath = "engine.sock";
 		break;
 	}
 	std::atexit(::handlers::exit);
@@ -126,73 +126,73 @@ int main(int argc, char** argv){
 	signal(SIGTERM, ::handlers::term);
 
 	client::initialize();
-	uf::initialize();
+	limen::initialize();
 	ext::initialize();
 
 	// For Multithreaded initialization
-	while ( !client::ready || !uf::ready ) {
+	while ( !client::ready || !limen::ready ) {
 		static pod::Timer<long long> timer(false);
 		static double next = 1;
 		if ( !timer.running() ) timer.start();
 
 		if ( timer.elapsed().asDouble() >= next ) {
-		//	UF_MSG_INFO("Waiting for " << ( client::ready ? "client" : "extension / engine" ) << " to initialize... Retrying in " << next << " seconds.");
-			UF_MSG_INFO("Waiting for {} to initialize; retrying in {} seconds", ( client::ready ? "client" : "extension / engine" ), next);
+		//	LIMEN_MSG_INFO("Waiting for " << ( client::ready ? "client" : "extension / engine" ) << " to initialize... Retrying in " << next << " seconds.");
+			LIMEN_MSG_INFO("Waiting for {} to initialize; retrying in {} seconds", ( client::ready ? "client" : "extension / engine" ), next);
 			next *= 2;
 		}
 	}
 
-	while ( client::ready && uf::ready && !signalExit ) {
-		if ( uf::paused && uf::stepBudget == 0 ) {
+	while ( client::ready && limen::ready && !signalExit ) {
+		if ( limen::paused && limen::stepBudget == 0 ) {
 			client::tick();
-		#if !UF_ENV_DREAMCAST
+		#if !LIMEN_ENV_DREAMCAST
 			std::this_thread::sleep_for( std::chrono::milliseconds( 2 ) );
 		#endif
 			continue;
 		}
-		if ( uf::paused ) --uf::stepBudget;
-		++uf::time::frame;
+		if ( limen::paused ) --limen::stepBudget;
+		++limen::time::frame;
 		
-	#if UF_EXCEPTIONS
+	#if LIMEN_EXCEPTIONS
 		try {	
 	#endif
-			if ( uf::renderer::settings::experimental::dedicatedThread /*&& !uf::renderer::states::rebuild*/ ) {
-			//	auto& thread = uf::thread::fetchWorker();
-				auto& thread = uf::thread::get("Render");
-				uf::thread::queue(thread, [&]{
+			if ( limen::renderer::settings::experimental::dedicatedThread /*&& !limen::renderer::states::rebuild*/ ) {
+			//	auto& thread = limen::thread::fetchWorker();
+				auto& thread = limen::thread::get("Render");
+				limen::thread::queue(thread, [&]{
 					ext::render();
-					uf::render();
+					limen::render();
 					client::render();
 				});
 				
 				client::tick();
 				ext::tick();
-				uf::tick();
+				limen::tick();
 
-				uf::thread::wait( thread );
+				limen::thread::wait( thread );
 			} else {
 				client::tick();
-				uf::tick();
+				limen::tick();
 				ext::tick();
 
 				ext::render();
-				uf::render();
+				limen::render();
 				client::render();
 			}
-	#if UF_EXCEPTIONS
+	#if LIMEN_EXCEPTIONS
 		} catch ( std::runtime_error& e ) {
-			UF_MSG_ERROR("RUNTIME ERROR: {}", e.what());
+			LIMEN_MSG_ERROR("RUNTIME ERROR: {}", e.what());
 			abort();
 		} catch ( std::exception& e ) {
-			UF_MSG_ERROR("EXCEPTION ERROR: {}", e.what());
+			LIMEN_MSG_ERROR("EXCEPTION ERROR: {}", e.what());
 			abort();
 		} catch ( bool handled ) {
 			if (!handled) {
-				UF_MSG_ERROR("UNHANDLED ERROR: {}", "???");
+				LIMEN_MSG_ERROR("UNHANDLED ERROR: {}", "???");
 				abort();
 			}
 		} catch ( ... ) {
-			UF_MSG_ERROR("UNKNOWN ERROR: {}", "???");
+			LIMEN_MSG_ERROR("UNKNOWN ERROR: {}", "???");
 			abort();
 		}
 	#endif
@@ -200,9 +200,9 @@ int main(int argc, char** argv){
 	client::headless::terminate();
 	if ( !client::terminated ) {
 		client::terminated = true;
-		UF_MSG_INFO("Natural termination!");
+		LIMEN_MSG_INFO("Natural termination!");
 		ext::terminate();
-		uf::terminate();
+		limen::terminate();
 		client::terminate();
 	}
 	return 0;

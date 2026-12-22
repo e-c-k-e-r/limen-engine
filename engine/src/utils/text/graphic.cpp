@@ -1,11 +1,11 @@
-#include <uf/utils/text/glyph.h>
-#include <uf/utils/text/graphic.h>
-#include <uf/utils/io/file.h>
+#include <limen/utils/text/glyph.h>
+#include <limen/utils/text/graphic.h>
+#include <limen/utils/io/file.h>
 
 
 namespace {
 	struct {
-	#if UF_ENV_DREAMCAST
+	#if LIMEN_ENV_DREAMCAST
 		pod::Vector2ui size = { 640, 480 };
 	#else
 		pod::Vector2ui size = { 1920, 1080 };
@@ -16,36 +16,36 @@ namespace {
 
 namespace {
 	struct {
-	#if UF_USE_TRUETYPE
-		uf::stl::unordered_map<uf::stl::string, ext::truetype::Font> faces; // one a font: a glyph of one font must not come from another's
-		uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_map<size_t, pod::Glyph>> cache;
+	#if LIMEN_USE_TRUETYPE
+		limen::stl::unordered_map<limen::stl::string, ext::truetype::Font> faces; // one a font: a glyph of one font must not come from another's
+		limen::stl::unordered_map<limen::stl::string, limen::stl::unordered_map<size_t, pod::Glyph>> cache;
 	#else
 		char glyph;
-		uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_map<size_t, char>> cache;
+		limen::stl::unordered_map<limen::stl::string, limen::stl::unordered_map<size_t, char>> cache;
 	#endif
 	} glyphs;
 
-#if UF_USE_TRUETYPE
-	ext::truetype::Font& face( const uf::stl::string& font ) {
+#if LIMEN_USE_TRUETYPE
+	ext::truetype::Font& face( const limen::stl::string& font ) {
 		auto it = ::glyphs.faces.find( font );
 		if ( it != ::glyphs.faces.end() ) return it->second;
 		auto& loaded = ::glyphs.faces[font];
 		const bool whole = !font.empty() && ( font[0] == '/' || ( font.size() > 1 && font[1] == ':' ) ); // (a path of its own: a game's font)
-		ext::truetype::initialize( loaded, whole ? font : uf::io::root + "/fonts/" + font );
+		ext::truetype::initialize( loaded, whole ? font : limen::io::root + "/fonts/" + font );
 		return loaded;
 	}
 #endif
 
-	float hexToFloat( const uf::stl::string& str ) {
+	float hexToFloat( const limen::stl::string& str ) {
 		int value;
-		uf::stl::stringstream stream;
+		limen::stl::stringstream stream;
 		stream << str;
 		stream >> std::hex >> value;
 		return value / 255.0f;
 	}
 
 	// default to left
-	pod::Vector2f parseAnchor( const uf::stl::string& anchor, const pod::Vector2f& def = {0.0f, 0.0f} ) {
+	pod::Vector2f parseAnchor( const limen::stl::string& anchor, const pod::Vector2f& def = {0.0f, 0.0f} ) {
 		if ( anchor == "top-center" || anchor == "top" ) return {0.5f, 0.0f};
 		if ( anchor == "top-left" ) return {0.0f, 0.0f};
 		if ( anchor == "top-right" ) return {1.0f, 0.0f};
@@ -62,22 +62,22 @@ namespace {
 	}
 }
 
-size_t uf::glyph::hashSettings( uint64_t c, const pod::GlyphSettings& metadata ) {
+size_t limen::glyph::hashSettings( uint64_t c, const pod::GlyphSettings& metadata ) {
 	size_t seed{};
-	uf::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font );
+	limen::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font );
 	return seed;
 }
-size_t uf::glyph::hashSettings( const uf::stl::string& c, const pod::GlyphSettings& metadata ) {
+size_t limen::glyph::hashSettings( const limen::stl::string& c, const pod::GlyphSettings& metadata ) {
 	size_t seed{};
-	uf::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font );
+	limen::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font );
 	return seed;
 }
 
 
 // parses a text for special tokens, associating strings with color
 // should maybe be utf8, but in theory it shouldn't matter since tags are ASCII
-uf::stl::vector<pod::TextToken> uf::glyph::parseTextTokens( const uf::stl::string& text, const pod::Vector4f& color ) {
-	uf::stl::vector<pod::TextToken> tokens;
+limen::stl::vector<pod::TextToken> limen::glyph::parseTextTokens( const limen::stl::string& text, const pod::Vector4f& color ) {
+	limen::stl::vector<pod::TextToken> tokens;
 
 	auto tagLength = 12; // hard-coded cringe
 	bool colorChanged = false;
@@ -90,7 +90,7 @@ uf::stl::vector<pod::TextToken> uf::glyph::parseTextTokens( const uf::stl::strin
 	while ( currentPos < textLength ) {
 		size_t tagStart = text.find("${#", currentPos);
 
-		if ( tagStart == uf::stl::string::npos ) {
+		if ( tagStart == limen::stl::string::npos ) {
 			currentToken.text += text.substr(currentPos);
 			if ( !currentToken.text.empty() || colorChanged ) {
 				tokens.emplace_back(currentToken);
@@ -106,10 +106,10 @@ uf::stl::vector<pod::TextToken> uf::glyph::parseTextTokens( const uf::stl::strin
 
 		// validate tag
 		if ( tagStart + tagLength <= textLength && text[tagStart + tagLength - 1] == '}' ) {
-			uf::stl::string rHex = text.substr(tagStart + 3, 2);
-			uf::stl::string gHex = text.substr(tagStart + 5, 2);
-			uf::stl::string bHex = text.substr(tagStart + 7, 2);
-			uf::stl::string aHex = text.substr(tagStart + 9, 2);
+			limen::stl::string rHex = text.substr(tagStart + 3, 2);
+			limen::stl::string gHex = text.substr(tagStart + 5, 2);
+			limen::stl::string bHex = text.substr(tagStart + 7, 2);
+			limen::stl::string aHex = text.substr(tagStart + 9, 2);
 
 			// change color
 			currentToken.color = { hexToFloat(rHex), hexToFloat(gHex), hexToFloat(bHex), hexToFloat(aHex) };
@@ -126,11 +126,11 @@ uf::stl::vector<pod::TextToken> uf::glyph::parseTextTokens( const uf::stl::strin
 	return tokens;
 }
 
-pod::Vector2ui uf::glyph::referenceSize() { return ::defaults.size; }
+pod::Vector2ui limen::glyph::referenceSize() { return ::defaults.size; }
 
 // compute the boxes for a given string and settings
-uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector<pod::TextToken>& tokens, const pod::GlyphSettings& metadata ) {
-	uf::stl::vector<pod::GlyphBox> layout;
+limen::stl::vector<pod::GlyphBox> limen::glyph::calculateLayout( const limen::stl::vector<pod::TextToken>& tokens, const pod::GlyphSettings& metadata ) {
+	limen::stl::vector<pod::GlyphBox> layout;
 	auto& cache = ::glyphs.cache[metadata.font];
 
 	auto& face = ::face( metadata.font );
@@ -150,14 +150,14 @@ uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector
 			uint64_t c = (uint8_t)(raw_c); // Safely cast byte
 			if ( c == '\n' || c == '\t' ) continue;
 
-			auto key = uf::glyph::hashSettings(c, metadata);
+			auto key = limen::glyph::hashSettings(c, metadata);
 			auto& glyph = cache[key];
 
 			// generate glyph
 			if ( glyph.buffer.empty() ) {
 				glyph.padding = { metadata.padding[0], metadata.padding[1] };
 				glyph.spread = metadata.spread;
-				uf::glyph::generate( glyph, face, c, metadata.size );
+				limen::glyph::generate( glyph, face, c, metadata.size );
 			}
 
 			float g_y = (float)(glyph.size.y);
@@ -171,7 +171,7 @@ uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector
 	if ( charCount > 0 ) averageTabWidth = (totalWidth / (float)(charCount)) * 4.0f;
 	// a space advances by the font's space glyph (it was a quarter of a tab of the string's average glyph: as wide as a letter)
 	float spaceWidth = averageTabWidth / 4.0f;
-	if ( const auto* space = uf::glyph::metrics( ' ', metadata ); space && space->advance.x > 0 ) spaceWidth = (float) space->advance.x;
+	if ( const auto* space = limen::glyph::metrics( ' ', metadata ); space && space->advance.x > 0 ) spaceWidth = (float) space->advance.x;
 	const float tabWidth = spaceWidth * 4.0f;
 	cursor.y = tallestGlyphY;
 
@@ -194,7 +194,7 @@ uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector
 			}
 
 			// retrieve glyph
-			auto key = uf::glyph::hashSettings(c, metadata);
+			auto key = limen::glyph::hashSettings(c, metadata);
 			auto& glyph = cache[key];
 
 			pod::GlyphBox newBox;
@@ -242,24 +242,24 @@ uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector
 }
 
 // generate the mesh and texture atlas
-bool uf::glyph::generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, const pod::GlyphSettings& metadata, pod::Atlas& atlas ) {
+bool limen::glyph::generateAtlas( const limen::stl::vector<pod::GlyphBox>& layout, const pod::GlyphSettings& metadata, pod::Atlas& atlas ) {
 	bool dirty = false;
 	auto& cache = ::glyphs.cache[metadata.font];
 
-#if UF_USE_TRUETYPE
+#if LIMEN_USE_TRUETYPE
 	// generate atlas
 	for ( const auto& g : layout ) {
-		auto key = uf::glyph::hashSettings( g.code, metadata );
+		auto key = limen::glyph::hashSettings( g.code, metadata );
 		auto hash = FMT_FORMAT( "{}", key );
 		auto& glyph = cache[key];
 
 		// already in atlas map
-		if ( uf::atlas::has( atlas, hash ) ) continue;
+		if ( limen::atlas::has( atlas, hash ) ) continue;
 		dirty = true;
 
 		pod::Image image;
 		if ( metadata.spread > 0 ) {
-			uf::image::load( image, glyph.buffer.data(), glyph.size, 8, 1 );
+			limen::image::load( image, glyph.buffer.data(), glyph.size, 8, 1 );
 		} else {
 			const uint8_t* buffer = glyph.buffer.data();
 			pod::Image::container_t pixels;
@@ -271,23 +271,23 @@ bool uf::glyph::generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, con
 				pixels[i * 4 + 2] = buffer[i]; // B
 				pixels[i * 4 + 3] = buffer[i]; // A
 			}
-			uf::image::load( image, &pixels[0], glyph.size, 8, 4 );
+			limen::image::load( image, &pixels[0], glyph.size, 8, 4 );
 		}
-		uf::atlas::add( atlas, image, hash );
+		limen::atlas::add( atlas, image, hash );
 	}
 	// (packed again only for what is new: it is every glyph's, each frame text was drawn it was a few ms)
-	if ( dirty || atlas.image.pixels.empty() ) uf::atlas::generate( atlas );
+	if ( dirty || atlas.image.pixels.empty() ) limen::atlas::generate( atlas );
 #endif
 	return dirty;
 }
-const pod::Glyph* uf::glyph::metrics( uint64_t c, const pod::GlyphSettings& metadata ) {
-#if UF_USE_TRUETYPE
+const pod::Glyph* limen::glyph::metrics( uint64_t c, const pod::GlyphSettings& metadata ) {
+#if LIMEN_USE_TRUETYPE
 	auto& face = ::face( metadata.font );
-	auto& glyph = ::glyphs.cache[metadata.font][uf::glyph::hashSettings( c, metadata )];
+	auto& glyph = ::glyphs.cache[metadata.font][limen::glyph::hashSettings( c, metadata )];
 	if ( glyph.buffer.empty() && glyph.advance.x == 0 ) {
 		glyph.padding = { (int) metadata.padding[0], (int) metadata.padding[1] };
 		glyph.spread = metadata.spread;
-		uf::glyph::generate( glyph, face, c, metadata.size );
+		limen::glyph::generate( glyph, face, c, metadata.size );
 	}
 	return &glyph;
 #else

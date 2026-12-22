@@ -1,14 +1,14 @@
-#include <uf/ext/lua/lua.h>
-#if UF_USE_LUA
-#include <uf/engine/entity/entity.h>
-#include <uf/utils/memory/unordered_set.h>
+#include <limen/ext/lua/lua.h>
+#if LIMEN_USE_LUA
+#include <limen/engine/entity/entity.h>
+#include <limen/utils/memory/unordered_set.h>
 
 namespace {
 	// the metatables of the types bound here, made once at initialization on the main thread
-	uf::stl::unordered_set<const void*>& natives() { static uf::stl::unordered_set<const void*> metas; return metas; }
+	limen::stl::unordered_set<const void*>& natives() { static limen::stl::unordered_set<const void*> metas; return metas; }
 }
-bool ext::lua::native::alive( size_t uid ) { return uf::Entity::find( uid ) != nullptr; }
-size_t ext::lua::native::uidOf( const uf::Entity* entity ) { return entity ? entity->uid() : 0; }
+bool ext::lua::native::alive( size_t uid ) { return limen::Entity::find( uid ) != nullptr; }
+size_t ext::lua::native::uidOf( const limen::Entity* entity ) { return entity ? entity->uid() : 0; }
 void ext::lua::native::markNative( const void* meta ) { ::natives().insert( meta ); }
 bool ext::lua::native::isNative( const void* meta ) { return ::natives().count( meta ) > 0; }
 

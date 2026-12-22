@@ -1,5 +1,5 @@
-#if UF_USE_IMGUI
-#if UF_ENV_WINDOWS
+#if LIMEN_USE_IMGUI
+#if LIMEN_ENV_WINDOWS
 // dear imgui: Platform Backend for Windows (standard windows API for 32 and 64 bits applications)
 // This needs to be used along with a Renderer (e.g. DirectX11, OpenGL3, Vulkan..)
 

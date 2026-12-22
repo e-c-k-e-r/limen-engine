@@ -1,28 +1,28 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #include <mutex>
-#include <uf/engine/scene/settings.h>
-#include <uf/engine/settings/settings.h>
+#include <limen/engine/scene/settings.h>
+#include <limen/engine/settings/settings.h>
 
 namespace {
 	std::mutex checkpointMutex;
 }
-#include <uf/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/vulkan.h>
 #include "backend.h"
-#include <uf/ext/vulkan/device.h>
-#include <uf/ext/vulkan/async.h>
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/utils/window/window.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/string/ext.h>
-#include <uf/ext/openvr/openvr.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/ext/vulkan/device.h>
+#include <limen/ext/vulkan/async.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/utils/window/window.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/string/ext.h>
+#include <limen/ext/openvr/openvr.h>
+#include <limen/utils/memory/memcpy.h>
 
 #include <set>
 #include <map>
 
-#include <uf/utils/serialize/serializer.h>
+#include <limen/utils/serialize/serializer.h>
 
 PFN_vkCmdSetCheckpointNV ext::vulkan::vkCmdSetCheckpointNV = NULL; // = reinterpret_cast<PFN_vkCreateRayTracingPipelinesKHR>(vkGetDeviceProcAddr(device, "vkCreateRayTracingPipelinesKHR"));
 PFN_vkGetQueueCheckpointDataNV ext::vulkan::vkGetQueueCheckpointDataNV = NULL; // = reinterpret_cast<PFN_vkCreateRayTracingPipelinesKHR>(vkGetDeviceProcAddr(device, "vkCreateRayTracingPipelinesKHR"));
@@ -154,14 +154,14 @@ namespace {
 		if ( !deviceFeatures.geometryShader ) return deviceInfo;
 		//
 		{
-			const uf::stl::vector<uf::stl::string> deviceExtensions = {
+			const limen::stl::vector<limen::stl::string> deviceExtensions = {
 				VK_KHR_SWAPCHAIN_EXTENSION_NAME
 			};
 			uint32_t extensionCount;
 			vkEnumerateDeviceExtensionProperties( physicalDevice, nullptr, &extensionCount, nullptr );
-			uf::stl::vector<VkExtensionProperties> availableExtensions( extensionCount );
+			limen::stl::vector<VkExtensionProperties> availableExtensions( extensionCount );
 			vkEnumerateDeviceExtensionProperties( physicalDevice, nullptr, &extensionCount, availableExtensions.data() );
-			std::set<uf::stl::string> requiredExtensions( deviceExtensions.begin(), deviceExtensions.end() );
+			std::set<limen::stl::string> requiredExtensions( deviceExtensions.begin(), deviceExtensions.end() );
 
 			for ( const auto& extension : availableExtensions )
 				requiredExtensions.erase( extension.extensionName );
@@ -173,8 +173,8 @@ namespace {
 			if ( device.surfaceless ) return deviceInfo;
 
 			VkSurfaceCapabilitiesKHR capabilities;
-			uf::stl::vector<VkSurfaceFormatKHR> formats;
-			uf::stl::vector<VkPresentModeKHR> presentModes;
+			limen::stl::vector<VkSurfaceFormatKHR> formats;
+			limen::stl::vector<VkPresentModeKHR> presentModes;
 
 			vkGetPhysicalDeviceSurfaceCapabilitiesKHR( physicalDevice, device.surface, &capabilities );
 
@@ -195,37 +195,37 @@ namespace {
 		return deviceInfo;
 	}
 
-#if UF_USE_OPENVR
-	void VRInstanceExtensions( uf::stl::vector<uf::stl::string>& requested ) {
+#if LIMEN_USE_OPENVR
+	void VRInstanceExtensions( limen::stl::vector<limen::stl::string>& requested ) {
 		if ( !vr::VRCompositor() ) return;
 		int32_t nBufferSize = vr::VRCompositor()->GetVulkanInstanceExtensionsRequired( nullptr, 0 );
 		if ( nBufferSize < 0 ) return;
 		char pExtensionStr[nBufferSize];
 		pExtensionStr[0] = 0;
 		vr::VRCompositor()->GetVulkanInstanceExtensionsRequired( pExtensionStr, nBufferSize );
-		uf::stl::vector<uf::stl::string> extensions = uf::string::split( pExtensionStr, " " );
+		limen::stl::vector<limen::stl::string> extensions = limen::string::split( pExtensionStr, " " );
 		for ( auto& str : extensions ) {
 			requested.emplace_back(str);
 		}
 		// requested.insert( requested.end(), extensions.begin(), extensions.end() );
 	}
-	void VRDeviceExtensions( VkPhysicalDevice_T* physicalDevice, uf::stl::vector<uf::stl::string>& requested ) {
+	void VRDeviceExtensions( VkPhysicalDevice_T* physicalDevice, limen::stl::vector<limen::stl::string>& requested ) {
 		if ( !vr::VRCompositor() ) return;
 		int32_t nBufferSize = vr::VRCompositor()->GetVulkanDeviceExtensionsRequired( physicalDevice, nullptr, 0 );
 		if ( nBufferSize < 0 ) return;
 		char pExtensionStr[nBufferSize];
 		pExtensionStr[0] = 0;
 		vr::VRCompositor()->GetVulkanDeviceExtensionsRequired( physicalDevice , pExtensionStr, nBufferSize );
-		uf::stl::vector<uf::stl::string> extensions = uf::string::split( pExtensionStr, " " );
+		limen::stl::vector<limen::stl::string> extensions = limen::string::split( pExtensionStr, " " );
 		for ( auto& str : extensions ) requested.emplace_back(str);
 		// requested.insert( requested.end(), extensions.begin(), extensions.end() );
 	}
 #endif
-	void validateRequestedExtensions( const uf::stl::vector<VkExtensionProperties>& extensionProperties, const uf::stl::vector<uf::stl::string>& requestedExtensions, uf::stl::vector<uf::stl::string>& supportedExtensions ) {
+	void validateRequestedExtensions( const limen::stl::vector<VkExtensionProperties>& extensionProperties, const limen::stl::vector<limen::stl::string>& requestedExtensions, limen::stl::vector<limen::stl::string>& supportedExtensions ) {
 		for ( auto& requestedExtension : requestedExtensions ) {
 			bool found = false;
 			for ( auto& extensionProperty : extensionProperties ) {
-				uf::stl::string extensionName = extensionProperty.extensionName;
+				limen::stl::string extensionName = extensionProperty.extensionName;
 				if ( requestedExtension != extensionName ) continue;
 				if ( std::find( supportedExtensions.begin(), supportedExtensions.end(), extensionName ) != supportedExtensions.end() ) {
 					found = true;
@@ -236,7 +236,7 @@ namespace {
 				supportedExtensions.emplace_back( extensionName );
 				break;
 			}
-			if ( !found ) UF_MSG_ERROR("Vulkan missing requested extension: {}", requestedExtension);
+			if ( !found ) LIMEN_MSG_ERROR("Vulkan missing requested extension: {}", requestedExtension);
 		}
 	}
 
@@ -603,7 +603,7 @@ uint32_t ext::vulkan::Device::getQueueFamilyIndex( VkQueueFlagBits queueFlags ) 
 		if ( queueFamilyProperties[i].queueFlags & queueFlags )
 			return i;
 	}
-	UF_EXCEPTION("Vulkan error: could not find a matching queue family index");
+	LIMEN_EXCEPTION("Vulkan error: could not find a matching queue family index");
 }
 uint32_t ext::vulkan::Device::getMemoryType( uint32_t typeBits, VkMemoryPropertyFlags properties, VkBool32 *memTypeFound ) {
 	for ( uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i ) {
@@ -619,13 +619,13 @@ uint32_t ext::vulkan::Device::getMemoryType( uint32_t typeBits, VkMemoryProperty
 		*memTypeFound = false;
 		return 0;
 	}
-	UF_EXCEPTION("Vulkan error: could not find a matching memory type");
+	LIMEN_EXCEPTION("Vulkan error: could not find a matching memory type");
 }
 
 VkCommandBuffer ext::vulkan::Device::createCommandBuffer( VkCommandBufferLevel level, QueueEnum queue, bool begin, bool singleton ){
 	VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
 	{
-		auto& pool = this->reusable.commandBuffers[queue][uf::thread::current_id()];
+		auto& pool = this->reusable.commandBuffers[queue][limen::thread::current_id()];
 		if ( !pool.empty() ) {
 			commandBuffer = pool.top();
 			pool.pop();
@@ -646,14 +646,14 @@ VkCommandBuffer ext::vulkan::Device::createCommandBuffer( VkCommandBufferLevel l
 		if ( singleton ) cmdBufInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
 		VK_CHECK_RESULT( vkBeginCommandBuffer( commandBuffer, &cmdBufInfo ) );
-		UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "begin" );
+		LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "begin" );
 	}
 	return commandBuffer;
 }
 void ext::vulkan::Device::flushCommandBuffer( VkCommandBuffer commandBuffer, QueueEnum queueType, bool immediate ) {
 	if ( commandBuffer == VK_NULL_HANDLE ) return;
 
-	UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "end" );
+	LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "end" );
 	VK_CHECK_RESULT( vkEndCommandBuffer( commandBuffer ) );
 
 	VkFence fence = this->getFence();
@@ -675,22 +675,22 @@ void ext::vulkan::Device::flushCommandBuffer( VkCommandBuffer commandBuffer, Que
 
 			this->destroyFence( fence );
 
-			this->reusable.commandBuffers[queueType][uf::thread::current_id()].emplace( commandBuffer );
+			this->reusable.commandBuffers[queueType][limen::thread::current_id()].emplace( commandBuffer );
 		} else {
 			ext::vulkan::mutex.lock();
-			auto& transient = this->transient.commandBuffers[queueType][uf::thread::current_id()];
+			auto& transient = this->transient.commandBuffers[queueType][limen::thread::current_id()];
 			transient.commandBuffers.emplace_back(commandBuffer);
 			transient.fences.emplace_back(fence);
 			ext::vulkan::mutex.unlock();
 		}
 	}
 }
-pod::Checkpoint* ext::vulkan::Device::markCommandBuffer( VkCommandBuffer commandBuffer, pod::Checkpoint::Type type, const uf::stl::string& name, const uf::stl::string& info ) {
+pod::Checkpoint* ext::vulkan::Device::markCommandBuffer( VkCommandBuffer commandBuffer, pod::Checkpoint::Type type, const limen::stl::string& name, const limen::stl::string& info ) {
 	if ( !ext::vulkan::settings::validation::checkpoints ) return NULL;
 
 	std::lock_guard<std::mutex> lock( ::checkpointMutex );
 	pod::Checkpoint* previous = checkpoints[commandBuffer];
-	pod::Checkpoint* pointer = uf::checkpoint::allocate( type, name, info, previous );
+	pod::Checkpoint* pointer = limen::checkpoint::allocate( type, name, info, previous );
 	if ( ext::vulkan::vkCmdSetCheckpointNV ) ext::vulkan::vkCmdSetCheckpointNV(commandBuffer, pointer);
 	checkpoints[commandBuffer] = pointer;
 	return pointer;	
@@ -704,14 +704,14 @@ ext::vulkan::CommandBuffer ext::vulkan::Device::fetchCommandBuffer( ext::vulkan:
 		.immediate = immediate,
 		.queueType = queueType,
 		.handle = this->createCommandBuffer( level, queueType, true, true ),
-		.threadId = uf::thread::current_id(),
+		.threadId = limen::thread::current_id(),
 	};
 }
 void ext::vulkan::Device::flushCommandBuffer( ext::vulkan::CommandBuffer& commandBuffer ) {
 //	return this->flushCommandBuffer( commandBuffer.handle, commandBuffer.queueType, commandBuffer.immediate );
 	if ( commandBuffer.handle == VK_NULL_HANDLE ) return;
 
-	UF_CHECKPOINT_MARK( commandBuffer.handle, pod::Checkpoint::END, "end" );
+	LIMEN_CHECKPOINT_MARK( commandBuffer.handle, pod::Checkpoint::END, "end" );
 	VK_CHECK_RESULT( vkEndCommandBuffer( commandBuffer.handle ) );
 
 	VkFence fence = this->getFence();
@@ -748,12 +748,12 @@ void ext::vulkan::Device::flushCommandBuffer( ext::vulkan::CommandBuffer& comman
 	}
 }
 
-pod::Checkpoint* ext::vulkan::Device::markCommandBuffer( CommandBuffer& commandBuffer, pod::Checkpoint::Type type, const uf::stl::string& name, const uf::stl::string& info ) {
+pod::Checkpoint* ext::vulkan::Device::markCommandBuffer( CommandBuffer& commandBuffer, pod::Checkpoint::Type type, const limen::stl::string& name, const limen::stl::string& info ) {
 	if ( !ext::vulkan::settings::validation::checkpoints ) return NULL;
 
 	std::lock_guard<std::mutex> lock( ::checkpointMutex );
 	pod::Checkpoint* previous = checkpoints[commandBuffer];
-	pod::Checkpoint* pointer = uf::checkpoint::allocate( type, name, info, previous );
+	pod::Checkpoint* pointer = limen::checkpoint::allocate( type, name, info, previous );
 	if ( ext::vulkan::vkCmdSetCheckpointNV ) ext::vulkan::vkCmdSetCheckpointNV(commandBuffer, pointer);
 	checkpoints[commandBuffer] = pointer;
 	return pointer;
@@ -804,7 +804,7 @@ void ext::vulkan::Device::signalUploads( VkSubmitInfo& submitInfo, UploadsSubmit
 void ext::vulkan::Device::submitAfterUploads( VkSubmitInfo& submitInfo, UploadsSubmit& uploads, VkPipelineStageFlags stage ) {
 	if ( this->uploads.semaphore == VK_NULL_HANDLE ) return;
 	if ( ( uploads.waitValue = this->uploads.submitted.last() ) == 0 ) return;
-	UF_ASSERT( submitInfo.waitSemaphoreCount == 0 );
+	LIMEN_ASSERT( submitInfo.waitSemaphoreCount == 0 );
 	uploads.waitStage = stage;
 	uploads.timeline.waitSemaphoreValueCount = 1;
 	uploads.timeline.pWaitSemaphoreValues = &uploads.waitValue;
@@ -846,7 +846,7 @@ VkResult ext::vulkan::Device::createBuffer(
 
 	if ( data != nullptr ) {
 		void* map = buffer.map();
-		uf::stl::memcpy(map, data, size);
+		limen::stl::memcpy(map, data, size);
 		buffer.unmap();
 	}
 
@@ -870,16 +870,16 @@ ext::vulkan::Buffer ext::vulkan::Device::fetchTransientBuffer(
 	return buffer.alias();
 }
 VkCommandPool ext::vulkan::Device::getCommandPool( ext::vulkan::QueueEnum queueEnum) {
-	return this->getCommandPool( queueEnum, uf::thread::current_id() );
+	return this->getCommandPool( queueEnum, limen::thread::current_id() );
 }
 VkQueue ext::vulkan::Device::getQueue( ext::vulkan::QueueEnum queueEnum ) {
-	return this->getQueue( queueEnum, uf::thread::current_id() );
+	return this->getQueue( queueEnum, limen::thread::current_id() );
 }
-VkCommandPool ext::vulkan::Device::getCommandPool( ext::vulkan::QueueEnum queueEnum, uf::thread::id_t id ) {
+VkCommandPool ext::vulkan::Device::getCommandPool( ext::vulkan::QueueEnum queueEnum, limen::thread::id_t id ) {
 	auto& device = *this;
 	
 	uint32_t index{0};
-	uf::ThreadUnique<VkCommandPool>* commandPool{NULL};
+	limen::ThreadUnique<VkCommandPool>* commandPool{NULL};
 
 	switch ( queueEnum ) {
 		case QueueEnum::GRAPHICS:
@@ -895,7 +895,7 @@ VkCommandPool ext::vulkan::Device::getCommandPool( ext::vulkan::QueueEnum queueE
 			commandPool = &this->commandPool.transfer;
 		break;
 	}
-	UF_ASSERT( commandPool );
+	LIMEN_ASSERT( commandPool );
 	auto guard = commandPool->guardMutex(id);
 	bool exists = commandPool->has(id);
 	VkCommandPool& pool = commandPool->get(id);
@@ -906,17 +906,17 @@ VkCommandPool ext::vulkan::Device::getCommandPool( ext::vulkan::QueueEnum queueE
 		cmdPoolInfo.queueFamilyIndex = index;
 		cmdPoolInfo.flags = createFlags;
 		if ( vkCreateCommandPool( this->logicalDevice, &cmdPoolInfo, nullptr, &pool ) != VK_SUCCESS )
-			UF_EXCEPTION("Vulkan error: failed to create command pool for graphics!");
+			LIMEN_EXCEPTION("Vulkan error: failed to create command pool for graphics!");
 		VK_REGISTER_HANDLE( pool );
 	}
 	return pool;
 }
-VkQueue ext::vulkan::Device::getQueue( ext::vulkan::QueueEnum queueEnum, uf::thread::id_t id ) {
+VkQueue ext::vulkan::Device::getQueue( ext::vulkan::QueueEnum queueEnum, limen::thread::id_t id ) {
 	auto& device = *this;
 
 	uint32_t familyIndex = 0;
 	uint32_t index = 0;
-	uf::ThreadUnique<VkQueue>* commandPool{NULL};
+	limen::ThreadUnique<VkQueue>* commandPool{NULL};
 	switch ( queueEnum ) {
 		case QueueEnum::GRAPHICS:
 			familyIndex = device.queueFamilyIndices.graphics;
@@ -944,7 +944,7 @@ VkQueue ext::vulkan::Device::getQueue( ext::vulkan::QueueEnum queueEnum, uf::thr
 			index = device.queueIndices.acquire;
 		break;
 	}
-	UF_ASSERT( commandPool );
+	LIMEN_ASSERT( commandPool );
 	auto guard = commandPool->guardMutex(id);
 	bool exists = commandPool->has(id);
 	VkQueue& queue = commandPool->get(id);
@@ -954,7 +954,7 @@ VkQueue ext::vulkan::Device::getQueue( ext::vulkan::QueueEnum queueEnum, uf::thr
 	return queue;
 }
 std::unique_lock<std::mutex> ext::vulkan::Device::lockQueue( VkQueue queue ) {
-	UF_ASSERT( this->queueLocks );
+	LIMEN_ASSERT( this->queueLocks );
 	std::lock_guard<std::mutex> guard( this->queueLocks->mutex );
 	auto& locks = this->queueLocks->locks;
 	auto it = locks.find( queue );
@@ -962,7 +962,7 @@ std::unique_lock<std::mutex> ext::vulkan::Device::lockQueue( VkQueue queue ) {
 	return std::unique_lock<std::mutex>( *it->second );
 }
 std::unique_lock<std::mutex> ext::vulkan::Device::lockPool( VkCommandPool pool ) {
-	UF_ASSERT( this->queueLocks );
+	LIMEN_ASSERT( this->queueLocks );
 	std::lock_guard<std::mutex> guard( this->queueLocks->mutex );
 	auto& locks = this->queueLocks->poolLocks;
 	auto it = locks.find( pool );
@@ -971,8 +971,8 @@ std::unique_lock<std::mutex> ext::vulkan::Device::lockPool( VkCommandPool pool )
 }
 
 namespace {
-	uf::stl::vector<uf::stl::string> requestInstanceLayers() {
-		uf::stl::vector<uf::stl::string> instanceLayers = {
+	limen::stl::vector<limen::stl::string> requestInstanceLayers() {
+		limen::stl::vector<limen::stl::string> instanceLayers = {
 		//	"VK_LAYER_KHRONOS_synchronization2",
 		};
 		// Assert validation layers
@@ -981,7 +981,7 @@ namespace {
 		{
 			uint32_t layerCount;
 			vkEnumerateInstanceLayerProperties(&layerCount, nullptr);
-			uf::stl::vector<VkLayerProperties> availableLayers(layerCount);
+			limen::stl::vector<VkLayerProperties> availableLayers(layerCount);
 			vkEnumerateInstanceLayerProperties(&layerCount, availableLayers.data());
 
 			for ( auto& layerName : instanceLayers ) {
@@ -994,7 +994,7 @@ namespace {
 				}
 				if ( layerFound ) {
 					VK_VALIDATION_MESSAGE("Vulkan layer enabled: {}", layerName);
-				} else UF_EXCEPTION("Vulkan error: layer requested, but not available: {}", layerName);
+				} else LIMEN_EXCEPTION("Vulkan error: layer requested, but not available: {}", layerName);
 			}
 		}
 		return instanceLayers;
@@ -1153,7 +1153,7 @@ namespace {
 		}
 
 		if ( ext::vulkan::settings::experimental::enableMultiGPU ) {
-			UF_MSG_DEBUG_IN(Render, "Multiple devices supported, using {} devices...", groupDeviceCreateInfo.physicalDeviceCount);
+			LIMEN_MSG_DEBUG_IN(Render, "Multiple devices supported, using {} devices...", groupDeviceCreateInfo.physicalDeviceCount);
 			accelerationStructureFeatures.pNext = &groupDeviceCreateInfo;
 		}
 	}
@@ -1163,18 +1163,18 @@ namespace {
 void ext::vulkan::Device::enumerateInstanceExtensions() {
 	[[maybe_unused]] auto& device = *this;
 	// Get extensions
-	uf::stl::vector<uf::stl::string> requestedExtensions = ext::vulkan::surfaceExtensions( window->native(), ext::vulkan::settings::validation::enabled );
+	limen::stl::vector<limen::stl::string> requestedExtensions = ext::vulkan::surfaceExtensions( window->native(), ext::vulkan::settings::validation::enabled );
 	// Load any requested extensions
 	requestedExtensions.insert( requestedExtensions.end(), ext::vulkan::settings::requested::instanceExtensions.begin(), ext::vulkan::settings::requested::instanceExtensions.end() );
 
-#if UF_USE_OPENVR
+#if LIMEN_USE_OPENVR
 	// OpenVR Support
 	if ( ext::openvr::enabled ) VRInstanceExtensions(requestedExtensions);
 #endif
 	{
 		if ( ext::vulkan::settings::validation::enabled )
 			for ( auto ext : requestedExtensions )
-				UF_MSG_INFO("Requested instance extension: {}", ext);
+				LIMEN_MSG_INFO("Requested instance extension: {}", ext);
 
 		uint32_t extensionsCount = 0;
 		uint32_t enabledExtensionsCount = 0;
@@ -1187,28 +1187,28 @@ void ext::vulkan::Device::enumerateInstanceExtensions() {
 	}
 	//
 	// headless mode can't create a headless surface; render offscreen with no VkSurfaceKHR and no swapchain
-	if ( uf::headless && std::find( extensions.supported.instance.begin(), extensions.supported.instance.end(), uf::stl::string( VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME ) ) == extensions.supported.instance.end() ) {
+	if ( limen::headless && std::find( extensions.supported.instance.begin(), extensions.supported.instance.end(), limen::stl::string( VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME ) ) == extensions.supported.instance.end() ) {
 		this->surfaceless = true;
-		UF_MSG_ERROR("Driver does not expose VK_EXT_headless_surface; continuing surfaceless");
+		LIMEN_MSG_ERROR("Driver does not expose VK_EXT_headless_surface; continuing surfaceless");
 		// un-request the surface extensions so the instance can be created without them
-		requestedExtensions.erase( std::remove( requestedExtensions.begin(), requestedExtensions.end(), uf::stl::string( VK_KHR_SURFACE_EXTENSION_NAME ) ), requestedExtensions.end() );
-		requestedExtensions.erase( std::remove( requestedExtensions.begin(), requestedExtensions.end(), uf::stl::string( VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME ) ), requestedExtensions.end() );
-		extensions.supported.instance.erase( std::remove( extensions.supported.instance.begin(), extensions.supported.instance.end(), uf::stl::string( VK_KHR_SURFACE_EXTENSION_NAME ) ), extensions.supported.instance.end() );
-		extensions.supported.instance.erase( std::remove( extensions.supported.instance.begin(), extensions.supported.instance.end(), uf::stl::string( VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME ) ), extensions.supported.instance.end() );
+		requestedExtensions.erase( std::remove( requestedExtensions.begin(), requestedExtensions.end(), limen::stl::string( VK_KHR_SURFACE_EXTENSION_NAME ) ), requestedExtensions.end() );
+		requestedExtensions.erase( std::remove( requestedExtensions.begin(), requestedExtensions.end(), limen::stl::string( VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME ) ), requestedExtensions.end() );
+		extensions.supported.instance.erase( std::remove( extensions.supported.instance.begin(), extensions.supported.instance.end(), limen::stl::string( VK_KHR_SURFACE_EXTENSION_NAME ) ), extensions.supported.instance.end() );
+		extensions.supported.instance.erase( std::remove( extensions.supported.instance.begin(), extensions.supported.instance.end(), limen::stl::string( VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME ) ), extensions.supported.instance.end() );
 	}
 }
 
-void ext::vulkan::Device::createInstance( const uf::stl::vector<uf::stl::string>& instanceLayers ) {
+void ext::vulkan::Device::createInstance( const limen::stl::vector<limen::stl::string>& instanceLayers ) {
 	[[maybe_unused]] auto& device = *this;
-	uf::stl::vector<uf::stl::string> instanceExtensions;
+	limen::stl::vector<limen::stl::string> instanceExtensions;
 	for ( auto& s : extensions.supported.instance ) {
 		VK_VALIDATION_MESSAGE("Enabled instance extension: {}", s);
 		instanceExtensions.emplace_back( s );
 		extensions.enabled.instance[s] = true;
 	}
 
-	auto cInstanceExtensions = uf::string::cStrings( instanceExtensions );
-	auto cInstanceLayers = uf::string::cStrings( instanceLayers );
+	auto cInstanceExtensions = limen::string::cStrings( instanceExtensions );
+	auto cInstanceLayers = limen::string::cStrings( instanceLayers );
 
 	VkApplicationInfo appInfo = {};
 	appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -1252,7 +1252,7 @@ void ext::vulkan::Device::createInstance( const uf::stl::vector<uf::stl::string>
 	{
 		ext::vulkan::Enabled payload;
 		for ( auto& s : instanceExtensions ) payload.names.emplace_back( s );
-		uf::hook::call("vulkan:Instance.ExtensionsEnabled", payload);
+		limen::hook::call("vulkan:Instance.ExtensionsEnabled", payload);
 	}
 }
 
@@ -1271,14 +1271,14 @@ void ext::vulkan::Device::setupDebugMessenger() {
 	}
 }
 
-void ext::vulkan::Device::pickPhysicalDevice( uf::stl::vector<VkPhysicalDevice>& physicalDevices ) {
+void ext::vulkan::Device::pickPhysicalDevice( limen::stl::vector<VkPhysicalDevice>& physicalDevices ) {
 	[[maybe_unused]] auto& device = *this;
 	
 	uint32_t deviceCount = 0;
-	uf::stl::vector<::DeviceInfo> deviceInfos; // defined outside if we want to "multi"-gpu
+	limen::stl::vector<::DeviceInfo> deviceInfos; // defined outside if we want to "multi"-gpu
 	{
 		vkEnumeratePhysicalDevices( this->instance, &deviceCount, nullptr );
-		if ( deviceCount == 0 ) UF_EXCEPTION("Vulkan error: failed to find GPUs with Vulkan support!");
+		if ( deviceCount == 0 ) LIMEN_EXCEPTION("Vulkan error: failed to find GPUs with Vulkan support!");
 
 
 		deviceInfos.reserve(deviceCount);
@@ -1356,16 +1356,16 @@ void ext::vulkan::Device::queryPhysicalDevice() {
 		uint32_t limit = std::min( { limits.maxPerStageDescriptorSampledImages, limits.maxPerStageDescriptorSamplers, limits.maxDescriptorSetSampledImages, limits.maxDescriptorSetSamplers } );
 		if ( vulkan12.maxPerStageDescriptorUpdateAfterBindSampledImages > 0 ) limit = std::min( { vulkan12.maxPerStageDescriptorUpdateAfterBindSampledImages, vulkan12.maxPerStageDescriptorUpdateAfterBindSamplers, vulkan12.maxDescriptorSetUpdateAfterBindSampledImages, vulkan12.maxDescriptorSetUpdateAfterBindSamplers } );
 		descriptorArrayLimit = limit;
-		const auto& max = uf::scene::settings.max;
+		const auto& max = limen::scene::settings.max;
 		struct { const char* key; const uint32_t& wanted; uint32_t share; } kinds[] = { { "2D", max.textures2D, 2 }, { "cube", max.texturesCube, 8 }, { "3D", max.textures3D, 8 } };
 		for ( auto& kind : kinds ) {
 			const uint32_t wanted = kind.wanted, allowed = std::max<uint32_t>( 1, limit / kind.share );
 			if ( wanted <= allowed ) continue;
-			UF_MSG_WARNING( "Vulkan: engine.scenes.textures.max.{} is {} and the device holds {} in an array: using that", kind.key, wanted, allowed );
+			LIMEN_MSG_WARNING( "Vulkan: engine.scenes.textures.max.{} is {} and the device holds {} in an array: using that", kind.key, wanted, allowed );
 			ext::json::Value value; value = allowed;
-			uf::settings::set( FMT_FORMAT( "engine.scenes.textures.max.{}", kind.key ), value, false ); // (this run's)
+			limen::settings::set( FMT_FORMAT( "engine.scenes.textures.max.{}", kind.key ), value, false ); // (this run's)
 		}
-		UF_MSG_DEBUG_IN( Render, "Descriptor arrays: the device holds {} sampled images a stage; the shaders' arrays are {} 2D, {} cube and {} 3D", limit, max.textures2D, max.texturesCube, max.textures3D );
+		LIMEN_MSG_DEBUG_IN( Render, "Descriptor arrays: the device holds {} sampled images a stage; the shaders' arrays are {} 2D, {} cube and {} 3D", limit, max.textures2D, max.texturesCube, max.textures3D );
 	}
 	// Queue family properties, used for setting up requested queues upon device creation
 	uint32_t queueFamilyCount;
@@ -1386,7 +1386,7 @@ void ext::vulkan::Device::queryPhysicalDevice() {
 	}
 }
 
-void ext::vulkan::Device::planQueues( VkQueueFlags requestedQueueTypes, uf::stl::vector<VkDeviceQueueCreateInfo>& queueCreateInfos, uf::stl::vector<uf::stl::vector<float>>& queuePriorities ) {
+void ext::vulkan::Device::planQueues( VkQueueFlags requestedQueueTypes, limen::stl::vector<VkDeviceQueueCreateInfo>& queueCreateInfos, limen::stl::vector<limen::stl::vector<float>>& queuePriorities ) {
 	[[maybe_unused]] auto& device = *this;
 	// Desired queues need to be requested upon logical device creation
 	// Due to differing queue family configurations of Vulkan implementations this can be a bit tricky, especially if the application
@@ -1466,7 +1466,7 @@ void ext::vulkan::Device::planQueues( VkQueueFlags requestedQueueTypes, uf::stl:
 		uint32_t maxSupported = queueFamilyProperties[familyIndex].queueCount;
 		uint32_t actualCount = std::min( requestedCount, maxSupported );
 
-		queuePriorities.emplace_back(uf::stl::vector<float>(actualCount, 1.0f));
+		queuePriorities.emplace_back(limen::stl::vector<float>(actualCount, 1.0f));
 
 		VkDeviceQueueCreateInfo queueInfo{};
 		queueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -1496,13 +1496,13 @@ void ext::vulkan::Device::planQueues( VkQueueFlags requestedQueueTypes, uf::stl:
 	}
 }
 
-void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalDevice>& physicalDevices ) {
+void ext::vulkan::Device::createLogicalDevice( const limen::stl::vector<VkPhysicalDevice>& physicalDevices ) {
 	[[maybe_unused]] auto& device = *this;
 	bool useSwapChain = true;
 	VkQueueFlags requestedQueueTypes = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
-	uf::stl::vector<uf::stl::string> requestedExtensions;
+	limen::stl::vector<limen::stl::string> requestedExtensions;
 	requestedExtensions.insert( requestedExtensions.end(), ext::vulkan::settings::requested::deviceExtensions.begin(), ext::vulkan::settings::requested::deviceExtensions.end() );
-#if UF_USE_OPENVR		
+#if LIMEN_USE_OPENVR		
 	// OpenVR Support
 	if ( ext::openvr::enabled ) {
 		VRDeviceExtensions( this->physicalDevice, requestedExtensions);
@@ -1521,7 +1521,7 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 		
 		validateRequestedExtensions( extensions.properties.device, requestedExtensions, extensions.supported.device );
 	}
-	uf::stl::vector<uf::stl::string> deviceExtensions;
+	limen::stl::vector<limen::stl::string> deviceExtensions;
 	if ( !surfaceless ) deviceExtensions.emplace_back( VK_KHR_SWAPCHAIN_EXTENSION_NAME );
 	for ( auto& s : extensions.supported.device ) {
 		// swapchain requires the surface instance extension, which surfaceless mode dropped
@@ -1532,8 +1532,8 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 	}
 
 
-	uf::stl::vector<VkDeviceQueueCreateInfo> queueCreateInfos{};
-	uf::stl::vector<uf::stl::vector<float>> queuePriorities; // what the queue create infos point at
+	limen::stl::vector<VkDeviceQueueCreateInfo> queueCreateInfos{};
+	limen::stl::vector<limen::stl::vector<float>> queuePriorities; // what the queue create infos point at
 	planQueues( requestedQueueTypes, queueCreateInfos, queuePriorities );
 
 	// Create the logical device representation
@@ -1544,7 +1544,7 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 
 	enableRequestedDeviceFeatures( *this );
 
-	auto cDeviceExtensions = uf::string::cStrings( deviceExtensions );
+	auto cDeviceExtensions = limen::string::cStrings( deviceExtensions );
 
 	VkDeviceCreateInfo deviceCreateInfo = {};
 	deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -1565,7 +1565,7 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 	DeviceFeatureStructs featureStructs;
 	chainDeviceFeatures( *this, featureStructs, deviceCreateInfo, groupDeviceCreateInfo );
 
-	if ( vkCreateDevice( this->physicalDevice, &deviceCreateInfo, nullptr, &this->logicalDevice) != VK_SUCCESS ) UF_EXCEPTION("Vulkan error: failed to create logical device!"); 
+	if ( vkCreateDevice( this->physicalDevice, &deviceCreateInfo, nullptr, &this->logicalDevice) != VK_SUCCESS ) LIMEN_EXCEPTION("Vulkan error: failed to create logical device!"); 
 	VK_REGISTER_HANDLE( this->logicalDevice );
 
 	// the timeline that the uploads signal (see `uploads`)
@@ -1577,19 +1577,19 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 		createInfo.pNext = &type;
 		VK_CHECK_RESULT( vkCreateSemaphore( this->logicalDevice, &createInfo, nullptr, &this->uploads.semaphore ) );
 		VK_REGISTER_HANDLE( this->uploads.semaphore );
-	} else UF_MSG_ERROR("Vulkan: no timeline semaphores: what is built from the buffers that were just uploaded is not waited for them");
+	} else LIMEN_MSG_ERROR("Vulkan: no timeline semaphores: what is built from the buffers that were just uploaded is not waited for them");
 
 	{
 		ext::vulkan::Enabled payload;
 		for ( auto& s : deviceExtensions ) payload.names.emplace_back( s );
-		uf::hook::call("vulkan:Device.ExtensionsEnabled", payload);
+		limen::hook::call("vulkan:Device.ExtensionsEnabled", payload);
 	}
 	{
 		const ext::json::Value features = retrieveDeviceFeatures( *this );
 		VK_VALIDATION_MESSAGE("{}", features.dump());
 		ext::vulkan::Enabled payload;
-		ext::json::forEach( features, [&]( const uf::stl::string& name, const ext::json::Value& feature ){ if ( feature["enabled"].as<bool>( false ) ) payload.names.emplace_back( name ); } );
-		uf::hook::call("vulkan:Device.FeaturesEnabled", payload);
+		ext::json::forEach( features, [&]( const limen::stl::string& name, const ext::json::Value& feature ){ if ( feature["enabled"].as<bool>( false ) ) payload.names.emplace_back( name ); } );
+		limen::hook::call("vulkan:Device.FeaturesEnabled", payload);
 	}
 }
 
@@ -1629,7 +1629,7 @@ void ext::vulkan::Device::chooseColorFormat() {
 		ext::vulkan::settings::formats::color = TARGET_FORMAT;
 		ext::vulkan::settings::formats::colorSpace = TARGET_COLORSPACE;
 	} else {
-		uf::stl::vector<VkSurfaceFormatKHR> formats;
+		limen::stl::vector<VkSurfaceFormatKHR> formats;
 		uint32_t formatCount; vkGetPhysicalDeviceSurfaceFormatsKHR( this->physicalDevice, device.surface, &formatCount, nullptr);
 		formats.resize( formatCount );
 		vkGetPhysicalDeviceSurfaceFormatsKHR( this->physicalDevice, device.surface, &formatCount, formats.data() );
@@ -1683,7 +1683,7 @@ void ext::vulkan::Device::chooseDepthFormat() {
 	[[maybe_unused]] auto& device = *this;
 	// Since all depth formats may be optional, we need to find a suitable depth format to use
 	// Start with the highest precision packed format
-	uf::stl::vector<VkFormat> depthFormats = {
+	limen::stl::vector<VkFormat> depthFormats = {
 		VK_FORMAT_D32_SFLOAT_S8_UINT,
 		VK_FORMAT_D32_SFLOAT,
 		VK_FORMAT_D24_UNORM_S8_UINT,
@@ -1714,7 +1714,7 @@ void ext::vulkan::Device::savePipelineCache() {
 	if ( size == 0 || size == this->pipelineCacheSaved ) return;
 
 	// pipelines are created meanwhile and the cache is internally synchronized: it grew since its size was asked (VK_INCOMPLETE, not an error), ask again with room
-	uf::stl::vector<uint8_t> data;
+	limen::stl::vector<uint8_t> data;
 	VkResult result = VK_INCOMPLETE;
 	for ( size_t attempt = 0; result == VK_INCOMPLETE && attempt < 8; ++attempt ) {
 		data.resize( size );
@@ -1725,9 +1725,9 @@ void ext::vulkan::Device::savePipelineCache() {
 	VK_CHECK_RESULT(result);
 	data.resize( size );
 
-	uf::io::write( "user://cache/vulkan/cache.bin", data );
+	limen::io::write( "user://cache/vulkan/cache.bin", data );
 	this->pipelineCacheSaved = size;
-	UF_MSG_DEBUG_IN(Render, "Saved the pipeline cache: {} MiB in {} ms", size >> 20, std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count());
+	LIMEN_MSG_DEBUG_IN(Render, "Saved the pipeline cache: {} MiB in {} ms", size >> 20, std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count());
 }
 void ext::vulkan::Device::savePipelineCacheAsync() {
 	if ( !this->pipelineCache ) return;
@@ -1742,10 +1742,10 @@ void ext::vulkan::Device::createPipelineCache() {
 	VkPipelineCacheCreateInfo pipelineCacheCreateInfo = {};
 	pipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
 	
-	uf::stl::vector<uint8_t> buffer;
+	limen::stl::vector<uint8_t> buffer;
 	// read from cache on disk
-	if ( uf::io::exists( "user://cache/vulkan/cache.bin" ) ) {
-		uf::io::readAsBuffer( buffer, "user://cache/vulkan/cache.bin" );
+	if ( limen::io::exists( "user://cache/vulkan/cache.bin" ) ) {
+		limen::io::readAsBuffer( buffer, "user://cache/vulkan/cache.bin" );
 		pipelineCacheCreateInfo.initialDataSize = buffer.size();
 		pipelineCacheCreateInfo.pInitialData	= buffer.data();
 	}
@@ -1788,11 +1788,11 @@ void ext::vulkan::Device::createAllocator() {
 		allocatorInfo.flags = 0;
 	}
 	if ( ext::vulkan::settings::experimental::memoryBudgetBit ) {
-		UF_MSG_DEBUG_IN(Render, "MEMORY BUDGET BIT SET");
+		LIMEN_MSG_DEBUG_IN(Render, "MEMORY BUDGET BIT SET");
 		allocatorInfo.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
 	}
 
-	UF_MSG_DEBUG_IN(Render, "Allocator flags: {}", allocatorInfo.flags);
+	LIMEN_MSG_DEBUG_IN(Render, "Allocator flags: {}", allocatorInfo.flags);
 	 
 	vmaCreateAllocator(&allocatorInfo, &allocator);
 	VK_REGISTER_HANDLE( allocator );
@@ -1832,7 +1832,7 @@ void ext::vulkan::Device::initialize() {
 	setupDebugMessenger();
 	if ( !surfaceless ) ext::vulkan::createSurface( instance, window->native(), surface );
 
-	uf::stl::vector<VkPhysicalDevice> physicalDevices;
+	limen::stl::vector<VkPhysicalDevice> physicalDevices;
 	pickPhysicalDevice( physicalDevices );
 	queryPhysicalDevice();
 	createLogicalDevice( physicalDevices );
@@ -1874,7 +1874,7 @@ void ext::vulkan::Device::destroy() {
 		for ( auto& [threadId, pool] : threadMap) {
 			VkCommandPool commandPool = getCommandPool(queueType, threadId);
 			if ( pool.empty() ) continue;
-			uf::stl::vector<VkCommandBuffer> buffersToFree;
+			limen::stl::vector<VkCommandBuffer> buffersToFree;
 			buffersToFree.reserve(pool.size());
 			while ( !pool.empty() ) {
 				VkCommandBuffer cmd = pool.top();
@@ -1944,7 +1944,7 @@ void ext::vulkan::Device::destroy() {
 		uint32_t allocationCount = 0;
 		for ( auto& detail : statistics.memoryType ) allocationCount += detail.statistics.allocationCount;
 		if ( allocationCount > 0 ) {
-			UF_MSG_DEBUG_IN(Memory, "VMA allocator still owns {} allocations at shutdown", allocationCount );
+			LIMEN_MSG_DEBUG_IN(Memory, "VMA allocator still owns {} allocations at shutdown", allocationCount );
 		}
 		vmaDestroyAllocator( allocator );
 		VK_UNREGISTER_HANDLE( allocator );
@@ -1987,7 +1987,7 @@ void ext::vulkan::Device::releaseCheckpoint( VkCommandBuffer commandBuffer ) {
 	std::lock_guard<std::mutex> lock( ::checkpointMutex );
 	auto it = this->checkpoints.find( commandBuffer );
 	if ( it == this->checkpoints.end() ) return;
-	uf::checkpoint::deallocate( it->second );
+	limen::checkpoint::deallocate( it->second );
 	this->checkpoints.erase( it );
 }
 
@@ -1999,19 +1999,19 @@ void ext::vulkan::DescriptorAllocator::initialize(VkDevice inDevice) {
 
 void ext::vulkan::DescriptorAllocator::reserve( const VkDescriptorSetLayoutBinding* bindings, size_t count ) {
 	std::lock_guard<std::mutex> lock( descriptorAllocatorMutex );
-	uf::stl::unordered_map<VkDescriptorType, uint32_t> total;
+	limen::stl::unordered_map<VkDescriptorType, uint32_t> total;
 	for ( size_t i = 0; i < count; ++i ) total[bindings[i].descriptorType] += bindings[i].descriptorCount;
 	for ( auto& [ type, n ] : total ) perSet[type] = std::max( perSet[type], n );
 }
 
-VkDescriptorSetLayout ext::vulkan::DescriptorLayoutCache::get( DescriptorAllocator& allocator, const uf::stl::vector<VkDescriptorSetLayoutBinding>& bindings, const uf::stl::vector<VkDescriptorBindingFlags>& flags, bool updateAfterBind ) {
-	uf::stl::vector<size_t> order( bindings.size() );
+VkDescriptorSetLayout ext::vulkan::DescriptorLayoutCache::get( DescriptorAllocator& allocator, const limen::stl::vector<VkDescriptorSetLayoutBinding>& bindings, const limen::stl::vector<VkDescriptorBindingFlags>& flags, bool updateAfterBind ) {
+	limen::stl::vector<size_t> order( bindings.size() );
 	for ( size_t i = 0; i < order.size(); ++i ) order[i] = i;
 	std::sort( order.begin(), order.end(), [&]( size_t a, size_t b ){ return bindings[a].binding < bindings[b].binding; } );
-	uf::stl::string key = updateAfterBind ? "u" : "n";
+	limen::stl::string key = updateAfterBind ? "u" : "n";
 	for ( size_t i : order ) {
 		const auto& b = bindings[i];
-		UF_ASSERT_MSG( !b.pImmutableSamplers, "descriptor layouts with immutable samplers are not cached" );
+		LIMEN_ASSERT_MSG( !b.pImmutableSamplers, "descriptor layouts with immutable samplers are not cached" );
 		const uint32_t words[5] = { b.binding, (uint32_t) b.descriptorType, b.descriptorCount, (uint32_t) b.stageFlags, (uint32_t) flags[i] };
 		key.append( (const char*) words, sizeof(words) );
 	}
@@ -2023,8 +2023,8 @@ VkDescriptorSetLayout ext::vulkan::DescriptorLayoutCache::get( DescriptorAllocat
 		if ( it != layouts.end() ) return it->second;
 	}
 
-	uf::stl::vector<VkDescriptorSetLayoutBinding> ordered; ordered.reserve( bindings.size() );
-	uf::stl::vector<VkDescriptorBindingFlags> orderedFlags; orderedFlags.reserve( bindings.size() );
+	limen::stl::vector<VkDescriptorSetLayoutBinding> ordered; ordered.reserve( bindings.size() );
+	limen::stl::vector<VkDescriptorBindingFlags> orderedFlags; orderedFlags.reserve( bindings.size() );
 	for ( size_t i : order ) { ordered.emplace_back( bindings[i] ); orderedFlags.emplace_back( flags[i] ); }
 
 	VkDescriptorSetLayoutBindingFlagsCreateInfo layoutBindingFlags = {};
@@ -2067,7 +2067,7 @@ VkDescriptorPool ext::vulkan::DescriptorAllocator::createPool() {
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT | VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
 	poolInfo.maxSets = 1000;
-	uf::stl::vector<VkDescriptorPoolSize> sizes = poolSizes;
+	limen::stl::vector<VkDescriptorPoolSize> sizes = poolSizes;
 	for ( auto& size : sizes ) {
 		auto it = perSet.find( size.type );
 		if ( it != perSet.end() ) size.descriptorCount = std::max( size.descriptorCount, it->second * SETS_PER_POOL_OF_LARGEST );
@@ -2109,10 +2109,10 @@ bool ext::vulkan::DescriptorAllocator::allocate( VkDescriptorSet* set, VkDescrip
 	return result == VK_SUCCESS;
 }
 
-const uf::property::Table& ext::vulkan::Enabled::properties() {
+const limen::property::Table& ext::vulkan::Enabled::properties() {
 	using Self = ext::vulkan::Enabled;
-	static const auto table = uf::property::table<Self>( "enabled", {
-		UF_PROPERTY( names, "names", "what was enabled, by name" ),
+	static const auto table = limen::property::table<Self>( "enabled", {
+		LIMEN_PROPERTY( names, "names", "what was enabled, by name" ),
 	} );
 	return table;
 }

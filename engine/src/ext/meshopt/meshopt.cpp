@@ -1,6 +1,6 @@
-#include <uf/ext/meshopt/meshopt.h>
+#include <limen/ext/meshopt/meshopt.h>
 
-#if UF_USE_MESHOPT
+#if LIMEN_USE_MESHOPT
 #include <meshoptimizer.h>
 #include <cfloat>
 
@@ -23,7 +23,7 @@ namespace {
 	}
 }
 
-bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verbose ) {
+bool ext::meshopt::optimize( limen::Mesh& mesh, float simplify, size_t o, bool verbose ) {
 	if ( o == 0 ) {
 		return false; // true, since theres no error technically?
 	}
@@ -35,10 +35,10 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 	pod::DrawCommand* drawCommands = mesh.indirect.count > 0 ? (pod::DrawCommand*) mesh.getBuffer(mesh.indirect).data() : nullptr;
 	const uint8_t* srcIndexData = mesh.index.count > 0 ? mesh.getBuffer(mesh.index).data() : nullptr;
 
-	uf::stl::vector<uint32_t> outIndices;
-	uf::stl::vector<uf::stl::vector<uint8_t>> outVertices(mesh.vertex.attributes.size());
+	limen::stl::vector<uint32_t> outIndices;
+	limen::stl::vector<limen::stl::vector<uint8_t>> outVertices(mesh.vertex.attributes.size());
 
-	uf::Mesh::Attribute positionAttribute;
+	limen::Mesh::Attribute positionAttribute;
 	for ( auto& attr : mesh.vertex.attributes ) if ( attr.descriptor.name == "position" ) positionAttribute = attr;
 
 	for ( size_t viewIdx = 0; viewIdx < views.size(); ++viewIdx ) {
@@ -53,7 +53,7 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 		if ( srcIndexCount == 0 ) continue;
 
 		// retrieve indices
-		uf::stl::vector<Index> localIndices(srcIndexCount);
+		limen::stl::vector<Index> localIndices(srcIndexCount);
 		if ( srcIndexData ) {
 			for ( size_t i = 0; i < srcIndexCount; ++i ) {
 				localIndices[i] = readIndex(srcIndexData, srcIndexOffset + i, mesh.index.size);
@@ -63,14 +63,14 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 		}
 
 		// setup streams
-		uf::stl::vector<meshopt_Stream> streams;
+		limen::stl::vector<meshopt_Stream> streams;
 		for ( auto& attr : mesh.vertex.attributes ) {
 			const uint8_t* basePtr = (const uint8_t*)attr.pointer + srcVertexOffset * attr.stride;
 			streams.emplace_back(meshopt_Stream{ basePtr, attr.descriptor.size, attr.stride });
 		}
 
 		// deduplicate vertices
-		uf::stl::vector<Index> remap(srcVertexCount);
+		limen::stl::vector<Index> remap(srcVertexCount);
 		size_t uniqueVertices = meshopt_generateVertexRemapMulti(
 			remap.data(), localIndices.data(), srcIndexCount,
 			srcVertexCount, streams.data(), streams.size()
@@ -78,7 +78,7 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 		meshopt_remapIndexBuffer(localIndices.data(), localIndices.data(), srcIndexCount, remap.data());
 
 		// copy position data
-		uf::stl::vector<uint8_t> tempPositions(uniqueVertices * positionAttribute.stride);
+		limen::stl::vector<uint8_t> tempPositions(uniqueVertices * positionAttribute.stride);
 		const uint8_t* srcPositions = (const uint8_t*)positionAttribute.pointer + srcVertexOffset * positionAttribute.stride;
 		meshopt_remapVertexBuffer(tempPositions.data(), srcPositions, srcVertexCount, positionAttribute.stride, remap.data());
 
@@ -89,7 +89,7 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 		// simplify
 		size_t optimizedIndexCount = srcIndexCount;
 		if ( 0.0f < simplify && simplify < 1.0f ) {
-			uf::stl::vector<Index> simplified(srcIndexCount);
+			limen::stl::vector<Index> simplified(srcIndexCount);
 			float targetError = FLT_MAX; // 1e-2f / simplify;
 			float realError = 0.0f;
 
@@ -99,13 +99,13 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 				srcIndexCount * simplify, targetError, meshopt_SimplifyLockBorder, &realError
 			);
 
-			//if ( verbose ) UF_MSG_DEBUG("[View {}] Simplified: {} -> {}", viewIdx, srcIndexCount, optimizedIndexCount);
+			//if ( verbose ) LIMEN_MSG_DEBUG("[View {}] Simplified: {} -> {}", viewIdx, srcIndexCount, optimizedIndexCount);
 			localIndices.swap(simplified);
 			localIndices.resize(optimizedIndexCount);
 		}
 
 		// optimize for vertex fetch
-		uf::stl::vector<Index> fetchRemap(uniqueVertices);
+		limen::stl::vector<Index> fetchRemap(uniqueVertices);
 		size_t finalVertices = meshopt_optimizeVertexFetchRemap(fetchRemap.data(), localIndices.data(), optimizedIndexCount, uniqueVertices);
 		meshopt_remapIndexBuffer(localIndices.data(), localIndices.data(), optimizedIndexCount, fetchRemap.data());
 
@@ -121,10 +121,10 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 			const uint8_t* basePtr = (const uint8_t*) attr.pointer + srcVertexOffset * attr.stride;
 
 			// double remap: source -> unique -> final
-			uf::stl::vector<uint8_t> tempBuf(uniqueVertices * attr.stride);
+			limen::stl::vector<uint8_t> tempBuf(uniqueVertices * attr.stride);
 			meshopt_remapVertexBuffer(tempBuf.data(), basePtr, srcVertexCount, attr.stride, remap.data());
 
-			uf::stl::vector<uint8_t> finalBuf(finalVertices * attr.stride);
+			limen::stl::vector<uint8_t> finalBuf(finalVertices * attr.stride);
 			meshopt_remapVertexBuffer(finalBuf.data(), tempBuf.data(), uniqueVertices, attr.stride, fetchRemap.data());
 
 			outVertices[a].insert(outVertices[a].end(), finalBuf.begin(), finalBuf.end());
@@ -163,8 +163,8 @@ bool ext::meshopt::optimize( uf::Mesh& mesh, float simplify, size_t o, bool verb
 	return true;
 }
 
-uf::stl::vector<float> ext::meshopt::computeLODs( size_t count, size_t maxLODs, size_t minIndices ) {
-	uf::stl::vector<float> factors;
+limen::stl::vector<float> ext::meshopt::computeLODs( size_t count, size_t maxLODs, size_t minIndices ) {
+	limen::stl::vector<float> factors;
 	factors.reserve(maxLODs);
 	factors.emplace_back(1.0f);
 
@@ -179,7 +179,7 @@ uf::stl::vector<float> ext::meshopt::computeLODs( size_t count, size_t maxLODs, 
 }
 
 // basically just optimize with a simplify factor anyways
-bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
+bool ext::meshopt::simplify( limen::Mesh& mesh, float simplifyFactor ) {
 	if ( simplifyFactor >= 1.0f || simplifyFactor <= 0.0f ) return false;
 
 	mesh.updateDescriptor();
@@ -189,8 +189,8 @@ bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
 	pod::DrawCommand* drawCommands = mesh.indirect.count > 0 ? (pod::DrawCommand*)mesh.getBuffer(mesh.indirect).data() : nullptr;
 	const uint8_t* srcIndexData = mesh.index.count > 0 ? mesh.getBuffer(mesh.index).data() : nullptr;
 
-	uf::stl::vector<uint32_t> outIndices;
-	uf::stl::vector<uf::stl::vector<uint8_t>> outVertices(mesh.vertex.attributes.size());
+	limen::stl::vector<uint32_t> outIndices;
+	limen::stl::vector<limen::stl::vector<uint8_t>> outVertices(mesh.vertex.attributes.size());
 
 	int posAttrIdx = -1;
 	for ( size_t i = 0; i < mesh.vertex.attributes.size(); ++i ) {
@@ -211,7 +211,7 @@ bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
 
 		if ( srcIndexCount == 0 ) continue;
 
-		uf::stl::vector<Index> localIndices(srcIndexCount);
+		limen::stl::vector<Index> localIndices(srcIndexCount);
 		if ( srcIndexData ) {
 			for ( size_t i = 0; i < srcIndexCount; ++i ) {
 				localIndices[i] = readIndex(srcIndexData, srcIndexOffset + i, mesh.index.size);
@@ -223,7 +223,7 @@ bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
 		auto& posAttr = mesh.vertex.attributes[posAttrIdx];
 		const float* srcPositions = (const float*)((const uint8_t*)posAttr.pointer + srcVertexOffset * posAttr.stride);
 
-		uf::stl::vector<Index> simplifiedIndices(srcIndexCount);
+		limen::stl::vector<Index> simplifiedIndices(srcIndexCount);
 		float targetError = FLT_MAX;
 		float realError = 0.0f;
 
@@ -234,7 +234,7 @@ bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
 		);
 		simplifiedIndices.resize(optimizedIndexCount);
 
-		uf::stl::vector<Index> fetchRemap(srcVertexCount);
+		limen::stl::vector<Index> fetchRemap(srcVertexCount);
 		size_t finalVertexCount = meshopt_optimizeVertexFetchRemap(fetchRemap.data(), simplifiedIndices.data(), optimizedIndexCount, srcVertexCount);
 		meshopt_remapIndexBuffer(simplifiedIndices.data(), simplifiedIndices.data(), optimizedIndexCount, fetchRemap.data());
 
@@ -249,7 +249,7 @@ bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
 			auto& attr = mesh.vertex.attributes[a];
 			const uint8_t* srcBase = (const uint8_t*)attr.pointer + srcVertexOffset * attr.stride;
 
-			uf::stl::vector<uint8_t> remapped(finalVertexCount * attr.stride);
+			limen::stl::vector<uint8_t> remapped(finalVertexCount * attr.stride);
 			meshopt_remapVertexBuffer(remapped.data(), srcBase, srcVertexCount, attr.stride, fetchRemap.data());
 
 			outVertices[a].insert(outVertices[a].end(), remapped.begin(), remapped.end());
@@ -279,8 +279,8 @@ bool ext::meshopt::simplify( uf::Mesh& mesh, float simplifyFactor ) {
 	return true;
 }
 
-uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, const uf::stl::vector<float>& lodFactors, bool indicesOnly ) { bool verbose = false;
-	uf::stl::vector<pod::LODMetadata> lodMetadata;
+limen::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( limen::Mesh& mesh, const limen::stl::vector<float>& lodFactors, bool indicesOnly ) { bool verbose = false;
+	limen::stl::vector<pod::LODMetadata> lodMetadata;
 	mesh.updateDescriptor();
 
 	const auto& views = mesh.buffer_views;
@@ -293,7 +293,7 @@ uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, co
 	if ( !drawCommands ) return lodMetadata;
 
 	// store LOD0 as-is
-	uf::stl::vector<uint32_t> outIndices(mesh.index.count);
+	limen::stl::vector<uint32_t> outIndices(mesh.index.count);
 	const uint8_t* srcIndexData = mesh.getBuffer(mesh.index).data();
 	for ( size_t i = 0; i < mesh.index.count; ++i ) {
 		outIndices[i] = readIndex(srcIndexData, i, mesh.index.size);
@@ -317,7 +317,7 @@ uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, co
 	}
 	if ( posAttrIdx == -1 ) return lodMetadata;
 
-	uf::stl::vector<uf::stl::vector<uint8_t>> outVertices;
+	limen::stl::vector<limen::stl::vector<uint8_t>> outVertices;
 	if ( !indicesOnly ) {
 		outVertices.resize(mesh.vertex.attributes.size());
 		for ( size_t a = 0; a < mesh.vertex.attributes.size(); ++a ) {
@@ -345,10 +345,10 @@ uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, co
 				float targetError = FLT_MAX;
 				float realError = 0.0f;
 				size_t currentIndicesCount = cmd0.indices;
-				uf::stl::vector<Index> baseIndices(cmd0.indices);
+				limen::stl::vector<Index> baseIndices(cmd0.indices);
 				for ( size_t i = 0; i < cmd0.indices; ++i ) baseIndices[i] = outIndices[cmd0.indexID + i];
 
-				uf::stl::vector<Index> lodIndices = baseIndices;
+				limen::stl::vector<Index> lodIndices = baseIndices;
 
 				const float* basePositions = nullptr;
 				if ( !indicesOnly ) {
@@ -385,7 +385,7 @@ uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, co
 					for ( size_t i = 0; i < currentIndicesCount; ++i ) outIndices.emplace_back(lodIndices[i]);
 
 				} else {
-					uf::stl::vector<Index> fetchRemap(cmd0.vertices);
+					limen::stl::vector<Index> fetchRemap(cmd0.vertices);
 					size_t uniqueVertices = meshopt_optimizeVertexFetchRemap(fetchRemap.data(), lodIndices.data(), currentIndicesCount, cmd0.vertices);
 					meshopt_remapIndexBuffer(lodIndices.data(), lodIndices.data(), currentIndicesCount, fetchRemap.data());
 
@@ -404,7 +404,7 @@ uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, co
 						auto& attr = mesh.vertex.attributes[a];
 						const uint8_t* srcPtr = outVertices[a].data() + cmd0.vertexID * attr.stride;
 
-						uf::stl::vector<uint8_t> packed(uniqueVertices * attr.stride);
+						limen::stl::vector<uint8_t> packed(uniqueVertices * attr.stride);
 						meshopt_remapVertexBuffer(packed.data(), srcPtr, cmd0.vertices, attr.stride, fetchRemap.data());
 						outVertices[a].insert(outVertices[a].end(), packed.begin(), packed.end());
 					}
@@ -431,28 +431,28 @@ uf::stl::vector<pod::LODMetadata> ext::meshopt::generateLODs( uf::Mesh& mesh, co
 	mesh.updateDescriptor();
 	return lodMetadata;
 }
-bool ext::meshopt::stripify( uf::Mesh& mesh ) {
-	if ( mesh.topology == uf::mesh::Topology::STRIP ) return false;
+bool ext::meshopt::stripify( limen::Mesh& mesh ) {
+	if ( mesh.topology == limen::mesh::Topology::STRIP ) return false;
 	mesh.updateDescriptor();
 	const auto& views = mesh.buffer_views;
 	if ( views.empty() || mesh.index.count == 0 ) return false; // (a mesh without draw commands is one draw)
 
 	const uint8_t* srcIndexData = mesh.getBuffer(mesh.index).data();
 	const size_t size = mesh.index.size;
-	const uint32_t restart = (uint32_t) uf::mesh::restartOf( size );
+	const uint32_t restart = (uint32_t) limen::mesh::restartOf( size );
 
 	// each draw's: its triangles in the order that makes the strips long, then strung together, every strip at an even place from where the draw's start
 	// (one more end before one that would not be), so a triangle's place tells how it turns
 	struct Range { uint32_t first = 0, count = 0; };
-	uf::stl::vector<Range> ranges( views.size() );
-	uf::stl::vector<uint32_t> outIndices;
+	limen::stl::vector<Range> ranges( views.size() );
+	limen::stl::vector<uint32_t> outIndices;
 	for ( size_t viewIdx = 0; viewIdx < views.size(); ++viewIdx ) {
 		const auto& view = views[viewIdx];
 		const size_t count = view.index.count - view.index.count % 3;
 		ranges[viewIdx].first = (uint32_t) outIndices.size();
 		if ( count == 0 ) continue;
 
-		uf::stl::vector<Index> list( count ), ordered( count );
+		limen::stl::vector<Index> list( count ), ordered( count );
 		uint32_t reached = 0;
 		for ( size_t i = 0; i < count; ++i ) {
 			list[i] = readIndex( srcIndexData, view.index.first + i, size );
@@ -460,7 +460,7 @@ bool ext::meshopt::stripify( uf::Mesh& mesh ) {
 		}
 		if ( reached > restart ) return false; // (its last index would read as an end)
 		meshopt_optimizeVertexCacheStrip( ordered.data(), list.data(), count, reached );
-		uf::stl::vector<Index> strips( meshopt_stripifyBound( count ) );
+		limen::stl::vector<Index> strips( meshopt_stripifyBound( count ) );
 		strips.resize( meshopt_stripify( strips.data(), ordered.data(), count, reached, ~0u ) );
 
 		const size_t first = outIndices.size();
@@ -490,7 +490,7 @@ bool ext::meshopt::stripify( uf::Mesh& mesh ) {
 	mesh.resizeIndices( mesh.index.count );
 	uint8_t* dstIdx = mesh.getBuffer(mesh.index).data();
 	for ( size_t i = 0; i < outIndices.size(); ++i ) writeIndex( dstIdx, i, size, outIndices[i] );
-	mesh.topology = uf::mesh::Topology::STRIP;
+	mesh.topology = limen::mesh::Topology::STRIP;
 	mesh.buffer_views.clear(); // (rebuilt: a mesh without draw commands would otherwise keep its one view as it was)
 	mesh.updateDescriptor();
 	return true;

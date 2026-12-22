@@ -1,6 +1,6 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
 
 namespace impl {
 	bool triangleGeneric( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
@@ -37,13 +37,13 @@ namespace impl {
 		};
 		for ( int i = 0; i < 3; i++ ) {
 			for ( int j = 0; j < 3; j++ ) {
-				auto axis = uf::vector::cross(edges[i], axes[j]);
+				auto axis = limen::vector::cross(edges[i], axes[j]);
 				if ( !impl::testSeparatingAxis( tri, box, axis, axes, minOverlap, bestAxis ) ) return false;
 			}
 		}
 
 		auto cT = impl::triangleCenter(tri);
-		if ( uf::vector::dot( bestAxis, box.center - cT ) < 0.0f ) bestAxis = -bestAxis;
+		if ( limen::vector::dot( bestAxis, box.center - cT ) < 0.0f ) bestAxis = -bestAxis;
 
 		int polyCount = 3;
 		pod::Vector3f poly[12]; // 3 vertices + up to 6 clip planes
@@ -51,25 +51,25 @@ namespace impl {
 		poly[1] = tri.points[1];
 		poly[2] = tri.points[2];
 
-		impl::clipPolygon( poly, polyCount, pod::Plane{  axes[0], box.extent.x + uf::vector::dot(axes[0], box.center) });
-		impl::clipPolygon( poly, polyCount, pod::Plane{ -axes[0], box.extent.x - uf::vector::dot(axes[0], box.center) });
-		impl::clipPolygon( poly, polyCount, pod::Plane{  axes[1], box.extent.y + uf::vector::dot(axes[1], box.center) });
-		impl::clipPolygon( poly, polyCount, pod::Plane{ -axes[1], box.extent.y - uf::vector::dot(axes[1], box.center) });
-		impl::clipPolygon( poly, polyCount, pod::Plane{  axes[2], box.extent.z + uf::vector::dot(axes[2], box.center) });
-		impl::clipPolygon( poly, polyCount, pod::Plane{ -axes[2], box.extent.z - uf::vector::dot(axes[2], box.center) });
+		impl::clipPolygon( poly, polyCount, pod::Plane{  axes[0], box.extent.x + limen::vector::dot(axes[0], box.center) });
+		impl::clipPolygon( poly, polyCount, pod::Plane{ -axes[0], box.extent.x - limen::vector::dot(axes[0], box.center) });
+		impl::clipPolygon( poly, polyCount, pod::Plane{  axes[1], box.extent.y + limen::vector::dot(axes[1], box.center) });
+		impl::clipPolygon( poly, polyCount, pod::Plane{ -axes[1], box.extent.y - limen::vector::dot(axes[1], box.center) });
+		impl::clipPolygon( poly, polyCount, pod::Plane{  axes[2], box.extent.z + limen::vector::dot(axes[2], box.center) });
+		impl::clipPolygon( poly, polyCount, pod::Plane{ -axes[2], box.extent.z - limen::vector::dot(axes[2], box.center) });
 
 		if ( polyCount == 0 ) return false;
 
 		pod::Vector3f boxSupport = box.center;
 
-		boxSupport -= axes[0] * std::copysign(box.extent.x, uf::vector::dot(bestAxis, axes[0]));
-		boxSupport -= axes[1] * std::copysign(box.extent.y, uf::vector::dot(bestAxis, axes[1]));
-		boxSupport -= axes[2] * std::copysign(box.extent.z, uf::vector::dot(bestAxis, axes[2]));
+		boxSupport -= axes[0] * std::copysign(box.extent.x, limen::vector::dot(bestAxis, axes[0]));
+		boxSupport -= axes[1] * std::copysign(box.extent.y, limen::vector::dot(bestAxis, axes[1]));
+		boxSupport -= axes[2] * std::copysign(box.extent.z, limen::vector::dot(bestAxis, axes[2]));
 
-		float referenceOffset = uf::vector::dot(bestAxis, boxSupport);
+		float referenceOffset = limen::vector::dot(bestAxis, boxSupport);
 
 		for ( auto i = 0; i < polyCount; i++ ) {
-			float penetration = uf::vector::dot(bestAxis, poly[i]) - referenceOffset;
+			float penetration = limen::vector::dot(bestAxis, poly[i]) - referenceOffset;
 			manifold.points.emplace_back( pod::Contact{ poly[i], bestAxis, penetration } );
 		}
 
@@ -78,7 +78,7 @@ namespace impl {
 }
 
 bool impl::triangleTriangle( const pod::TriangleWithNormal& a, const pod::TriangleWithNormal& b, pod::Manifold& manifold ) {
-	if ( uf::physics::settings.useGjk ) {
+	if ( limen::physics::settings.useGjk ) {
 		auto A = impl::physicsBodyTriView( a );
 		auto B = impl::physicsBodyTriView( b );
 
@@ -94,8 +94,8 @@ bool impl::triangleTriangle( const pod::TriangleWithNormal& a, const pod::Triang
 		auto ea = a.points[(i+1)%3] - a.points[i];
 		for ( auto j = 0; j < 3; j++ ) {
 			auto eb = b.points[(j+1)%3] - b.points[j];
-			auto axis = uf::vector::cross(ea, eb);
-			auto mag2 = uf::vector::magnitude( axis );
+			auto axis = limen::vector::cross(ea, eb);
+			auto mag2 = limen::vector::magnitude( axis );
 			if ( mag2 > EPS2 ) axes[axesCount++] = axis / std::sqrt(mag2);
 		}
 	}
@@ -106,21 +106,21 @@ bool impl::triangleTriangle( const pod::TriangleWithNormal& a, const pod::Triang
 
 	for ( auto i = 0; i < axesCount; i++ ) {
 		const auto& axis = axes[i];
-		auto nA = uf::vector::normalize( axis );
+		auto nA = limen::vector::normalize( axis );
 		auto pA = pod::Vector3f{
-			uf::vector::dot( a.points[0], nA ),
-			uf::vector::dot( a.points[1], nA ),
-			uf::vector::dot( a.points[2], nA )
+			limen::vector::dot( a.points[0], nA ),
+			limen::vector::dot( a.points[1], nA ),
+			limen::vector::dot( a.points[2], nA )
 		};
 
 		auto pB = pod::Vector3f{
-			uf::vector::dot( b.points[0], nA ),
-			uf::vector::dot( b.points[1], nA ),
-			uf::vector::dot( b.points[2], nA )
+			limen::vector::dot( b.points[0], nA ),
+			limen::vector::dot( b.points[1], nA ),
+			limen::vector::dot( b.points[2], nA )
 		};
 
-		auto projA = pod::Vector2f{ uf::vector::min( pA ), uf::vector::max( pA ) };
-		auto projB = pod::Vector2f{ uf::vector::min( pB ), uf::vector::max( pB ) };
+		auto projA = pod::Vector2f{ limen::vector::min( pA ), limen::vector::max( pA ) };
+		auto projB = pod::Vector2f{ limen::vector::min( pB ), limen::vector::max( pB ) };
 
 		float overlap = std::min(projA.y, projB.y) - std::max(projA.x, projB.x);
 		if ( overlap < 0 ) return false;
@@ -131,12 +131,12 @@ bool impl::triangleTriangle( const pod::TriangleWithNormal& a, const pod::Triang
 		}
 	}
 
-	if ( uf::vector::dot(bestAxis, impl::triangleCenter(b) - impl::triangleCenter(a)) < 0.0f ) bestAxis = -bestAxis;
+	if ( limen::vector::dot(bestAxis, impl::triangleCenter(b) - impl::triangleCenter(a)) < 0.0f ) bestAxis = -bestAxis;
 
 	auto nA = impl::triangleNormal( a );
 	auto nB = impl::triangleNormal( b );
 
-	bool isAReference = std::abs( uf::vector::dot( bestAxis, nA ) ) >= std::abs( uf::vector::dot( bestAxis, nB ) );
+	bool isAReference = std::abs( limen::vector::dot( bestAxis, nA ) ) >= std::abs( limen::vector::dot( bestAxis, nB ) );
 
 	const auto& refTri = isAReference ? a : b;
 	const auto& incTri = isAReference ? b : a;
@@ -153,21 +153,21 @@ bool impl::triangleTriangle( const pod::TriangleWithNormal& a, const pod::Triang
 		auto p1 = refTri.points[(i+1)%3];
 		auto edge = p1 - p0;
 
-		//auto edgeNormal = uf::vector::normalize( uf::vector::cross( refNormal, edge ) );
-		auto edgeNormal = uf::vector::normalize( uf::vector::cross( edge, refNormal ) );
-		impl::clipPolygon( poly, polyCount, pod::Plane{ edgeNormal, uf::vector::dot(edgeNormal, p0) } );
+		//auto edgeNormal = limen::vector::normalize( limen::vector::cross( refNormal, edge ) );
+		auto edgeNormal = limen::vector::normalize( limen::vector::cross( edge, refNormal ) );
+		impl::clipPolygon( poly, polyCount, pod::Plane{ edgeNormal, limen::vector::dot(edgeNormal, p0) } );
 		if ( polyCount == 0 ) return false;
 	}
 
-	float refOffset = uf::vector::dot(bestAxis, refTri.points[0]);
+	float refOffset = limen::vector::dot(bestAxis, refTri.points[0]);
 
 	// build manifold
 	for ( auto i = 0; i < polyCount; i++ ) {
 	#if 1
-		float pointProj = uf::vector::dot(bestAxis, poly[i]);
+		float pointProj = limen::vector::dot(bestAxis, poly[i]);
 		float penetration = isAReference ? (pointProj - refOffset) : (refOffset - pointProj);
 	#else
-		float penetration = uf::vector::dot(refNormal, refTri.points[0]) - uf::vector::dot(poly[i], refNormal);
+		float penetration = limen::vector::dot(refNormal, refTri.points[0]) - limen::vector::dot(poly[i], refNormal);
 	#endif
 
 		manifold.points.emplace_back(pod::Contact{ poly[i], bestAxis, penetration });
@@ -177,7 +177,7 @@ bool impl::triangleTriangle( const pod::TriangleWithNormal& a, const pod::Triang
 }
 
 bool impl::triangleAabb( const pod::TriangleWithNormal& tri, const pod::PhysicsBody& body, pod::Manifold& manifold ) {
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
 
 	auto box = impl::aabbToObb( body.bounds );
 	pod::Vector3f axes[3];
@@ -186,7 +186,7 @@ bool impl::triangleAabb( const pod::TriangleWithNormal& tri, const pod::PhysicsB
 	return impl::triangleBox( tri, box, axes, manifold );
 }
 bool impl::triangleObb( const pod::TriangleWithNormal& tri, const pod::PhysicsBody& body, pod::Manifold& manifold ) {
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
 
 	auto transform = impl::getTransform( body );
 	auto box = impl::worldObb( body.collider.obb, transform );
@@ -197,7 +197,7 @@ bool impl::triangleObb( const pod::TriangleWithNormal& tri, const pod::PhysicsBo
 	return impl::triangleBox( tri, box, axes, manifold );
 }
 bool impl::triangleSphere( const pod::TriangleWithNormal& tri, const pod::PhysicsBody& body, pod::Manifold& manifold ) {
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
 
 	const auto& sphere = body;
 
@@ -205,11 +205,11 @@ bool impl::triangleSphere( const pod::TriangleWithNormal& tri, const pod::Physic
 	auto center = impl::getPosition( sphere );
 	auto closest = impl::closestPointOnTriangle( center, tri.points[0], tri.points[1], tri.points[2] );
 
-	if ( !uf::vector::isValid( closest ) ) return false;
+	if ( !limen::vector::isValid( closest ) ) return false;
 
 	// to-do: derive proper delta
 	auto delta = center - closest;
-	float dist2 = uf::vector::magnitude( delta );
+	float dist2 = limen::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt(dist2);
 
@@ -217,17 +217,17 @@ bool impl::triangleSphere( const pod::TriangleWithNormal& tri, const pod::Physic
 	auto contact = ( center + closest ) * 0.5f;
 	auto normal = ( dist > EPS ) ? ( delta / dist ) : triNormal;
 	float penetration = r - dist;
-	if ( uf::vector::dot( normal, triNormal ) > 0.98f ) normal = triNormal;
+	if ( limen::vector::dot( normal, triNormal ) > 0.98f ) normal = triNormal;
 
 #if REORIENT_NORMALS_ON_CONTACT
-	if ( uf::vector::dot( normal, delta ) < 0.0f ) normal = -normal;
+	if ( limen::vector::dot( normal, delta ) < 0.0f ) normal = -normal;
 #endif
 
 	manifold.points.emplace_back(pod::Contact{ contact, normal, penetration });
 	return true;
 }
 bool impl::trianglePlane( const pod::TriangleWithNormal& tri, const pod::PhysicsBody& body, pod::Manifold& manifold ) {
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
 
 	const auto& plane = body;
 	auto normal = plane.collider.plane.normal;
@@ -236,7 +236,7 @@ bool impl::trianglePlane( const pod::TriangleWithNormal& tri, const pod::Physics
 	bool hit = false;
 	pod::Vector3f dist;
 	FOR_EACH(3, {
-		dist[i] = uf::vector::dot(normal, tri.points[i] ) - d;
+		dist[i] = limen::vector::dot(normal, tri.points[i] ) - d;
 	});
 
 	// completely on one side
@@ -275,7 +275,7 @@ bool impl::trianglePlane( const pod::TriangleWithNormal& tri, const pod::Physics
 	return hit;
 }
 bool impl::triangleCapsule( const pod::TriangleWithNormal& tri, const pod::PhysicsBody& body, pod::Manifold& manifold ) {
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( tri, body, manifold );
 
 	const auto& capsule = body;
 
@@ -287,7 +287,7 @@ bool impl::triangleCapsule( const pod::TriangleWithNormal& tri, const pod::Physi
 	pod::Vector3f closestSeg = {}, closest = {};
 	float dist2 = impl::segmentTriangleDistanceSq( p1, p2, tri, closestSeg, closest );
 
-	if ( !uf::vector::isValid( closest ) ) return false;
+	if ( !limen::vector::isValid( closest ) ) return false;
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
 	auto delta = ( closestSeg - closest );
@@ -298,11 +298,11 @@ bool impl::triangleCapsule( const pod::TriangleWithNormal& tri, const pod::Physi
 	if ( dist > EPS ) {
 		normal = delta / dist;
 		penetration = r - dist;
-		if ( uf::vector::dot( normal, triNormal ) > 0.98f ) normal = triNormal;
+		if ( limen::vector::dot( normal, triNormal ) > 0.98f ) normal = triNormal;
 	} else {
 		// axis goes through the triangle, closest points say nothing of direction
-		float d1 = uf::vector::dot( p1 - tri.points[0], triNormal );
-		float d2 = uf::vector::dot( p2 - tri.points[0], triNormal );
+		float d1 = limen::vector::dot( p1 - tri.points[0], triNormal );
+		float d2 = limen::vector::dot( p2 - tri.points[0], triNormal );
 		float out = r - std::min( d1, d2 );
 		float through = r + std::max( d1, d2 );
 		if ( out <= through ) { normal = triNormal; penetration = out; }
@@ -310,7 +310,7 @@ bool impl::triangleCapsule( const pod::TriangleWithNormal& tri, const pod::Physi
 	}
 
 #if REORIENT_NORMALS_ON_CONTACT
-	if ( uf::vector::dot( normal, delta ) < 0.0f ) normal = -normal;
+	if ( limen::vector::dot( normal, delta ) < 0.0f ) normal = -normal;
 #endif
 	auto contact = closest - normal * (penetration * 0.5f);
 
@@ -325,32 +325,32 @@ bool impl::triangleHull( const pod::TriangleWithNormal& tri, const pod::PhysicsB
 
 bool impl::triangleTriangle( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( TRIANGLE, TRIANGLE );
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
 	return impl::triangleTriangle( a.collider.triangle, b.collider.triangle, manifold );
 }
 bool impl::triangleAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( TRIANGLE, AABB );
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
 	return impl::triangleAabb( a.collider.triangle, b, manifold );
 }
 bool impl::triangleObb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( TRIANGLE, OBB );
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
 	return impl::triangleObb( a.collider.triangle, b, manifold );
 }
 bool impl::triangleSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( TRIANGLE, SPHERE );
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
 	return impl::triangleSphere( a.collider.triangle, b, manifold );
 }
 bool impl::trianglePlane( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( TRIANGLE, PLANE );
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
 	return impl::trianglePlane( a.collider.triangle, b, manifold );
 }
 bool impl::triangleCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( TRIANGLE, CAPSULE );
-	if ( uf::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
+	if ( limen::physics::settings.useGjk ) return impl::triangleGeneric( a, b, manifold );
 	return impl::triangleCapsule( a.collider.triangle, b, manifold );
 }
 bool impl::triangleHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
@@ -369,24 +369,24 @@ void impl::drawTriangle( const pod::PhysicsBody& body ) {
 	const auto& tri = body.collider.triangle;
 	auto transform = impl::getTransform(body);
 #if 1
-	uf::debug::drawShape( tri, transform );
+	limen::debug::drawShape( tri, transform );
 #else
 	auto v0 = impl::apply( transform, tri.points[0] );
 	auto v1 = impl::apply( transform, tri.points[1] );
 	auto v2 = impl::apply( transform, tri.points[2] );
 
-	uf::debug::drawLine( v0, v1 );
-	uf::debug::drawLine( v1, v2 );
-	uf::debug::drawLine( v2, v0 );
+	limen::debug::drawLine( v0, v1 );
+	limen::debug::drawLine( v1, v2 );
+	limen::debug::drawLine( v2, v0 );
 #endif
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const pod::TriangleWithNormal& tri ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const pod::TriangleWithNormal& tri ) {
 	body.collider.type = pod::ShapeType::TRIANGLE;
 	body.collider.triangle = tri;
-	if ( uf::vector::magnitude( body.collider.triangle.normal ) < 0.001f ) {
+	if ( limen::vector::magnitude( body.collider.triangle.normal ) < 0.001f ) {
 		body.collider.triangle.normal = impl::triangleNormal( (const pod::Triangle&) tri );
 	}
-	uf::physics::update( body );
+	limen::physics::update( body );
 	return body;
 }

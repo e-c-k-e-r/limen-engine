@@ -1,22 +1,22 @@
-#include <uf/ext/lua/lua.h>
-#if UF_USE_LUA
-#include <uf/ext/lua/properties.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/engine/object/object.h>
+#include <limen/ext/lua/lua.h>
+#if LIMEN_USE_LUA
+#include <limen/ext/lua/properties.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/engine/object/object.h>
 
 namespace {
 	// a collision as a script reads it (its bodies, a and b, beside it)
-	const uf::property::Table& collisionProperties() {
+	const limen::property::Table& collisionProperties() {
 		using Self = pod::CollisionEvent;
-		static const auto table = uf::property::table<Self>( "collision", {
-			UF_PROPERTY( state, "state", "0 entered, 1 sustained, 2 exited" ),
-			UF_PROPERTY( point, "point", "where, in the world" ),
-			UF_PROPERTY( normal, "normal", "from a to b" ),
-			UF_PROPERTY( impulse, "impulse", "how hard" ),
-			UF_PROPERTY( approach, "approach", "how fast they met" ),
-			UF_PROPERTY( featureA, "featureA", "a's triangle or feature, its storage place; -1 none" ),
-			UF_PROPERTY( featureB, "featureB", "b's" ),
+		static const auto table = limen::property::table<Self>( "collision", {
+			LIMEN_PROPERTY( state, "state", "0 entered, 1 sustained, 2 exited" ),
+			LIMEN_PROPERTY( point, "point", "where, in the world" ),
+			LIMEN_PROPERTY( normal, "normal", "from a to b" ),
+			LIMEN_PROPERTY( impulse, "impulse", "how hard" ),
+			LIMEN_PROPERTY( approach, "approach", "how fast they met" ),
+			LIMEN_PROPERTY( featureA, "featureA", "a's triangle or feature, its storage place; -1 none" ),
+			LIMEN_PROPERTY( featureB, "featureB", "b's" ),
 		} );
 		return table;
 	}
@@ -25,7 +25,7 @@ namespace {
 namespace binds {
 	namespace body {
 		bool initialized( pod::PhysicsBody& self ) { return !!self.world; }
-		uf::Object* getObject( pod::PhysicsBody& self ) { return self.object; }
+		limen::Object* getObject( pod::PhysicsBody& self ) { return self.object; }
 		pod::Collider& getCollider( pod::PhysicsBody& self ) { return self.collider; }
 		pod::Vector3f& getVelocity( pod::PhysicsBody& self ) { return self.velocity; }
 		pod::Vector3f& getAngularVelocity( pod::PhysicsBody& self ) { return self.angularVelocity; }
@@ -35,27 +35,27 @@ namespace binds {
 		bool isAwake( pod::PhysicsBody& self ) { return self.activity.awake; }
 		float getSleepTimer( pod::PhysicsBody& self ) { return self.activity.sleepTimer; }
 
-		void setVelocity( pod::PhysicsBody& self, const pod::Vector3f& v ) { uf::physics::setVelocity( self, v ); }
-		void setAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { uf::physics::setAngularVelocity( self, q, dt ); }
+		void setVelocity( pod::PhysicsBody& self, const pod::Vector3f& v ) { limen::physics::setVelocity( self, v ); }
+		void setAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { limen::physics::setAngularVelocity( self, q, dt ); }
 
-		void applyVelocity( pod::PhysicsBody& self, const pod::Vector3f& v ) { uf::physics::applyVelocity( self, v ); }
-		void applyAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { uf::physics::applyAngularVelocity( self, q, dt ); }
+		void applyVelocity( pod::PhysicsBody& self, const pod::Vector3f& v ) { limen::physics::applyVelocity( self, v ); }
+		void applyAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { limen::physics::applyAngularVelocity( self, q, dt ); }
 		
 		float getMass( const pod::PhysicsBody& self ) { return self.inverseMass == 0.0f ? 0.0f : 1.0f / self.inverseMass; }
 		void setMass( pod::PhysicsBody& self, float mass ) { self.inverseMass = ( mass == 0.0f ? 0.0f : 1.0f / mass );  }
 
 		void setGravity( pod::PhysicsBody& self, const pod::Vector3f& gravity ) {
-			uf::physics::setGravity( self, gravity );
+			limen::physics::setGravity( self, gravity );
 		}
 		void enableGravity( pod::PhysicsBody& self, bool s ) {
-			if ( s ) uf::physics::setGravity( self, pod::Vector3f{ 0, -9.81f, 0 } );
-			else uf::physics::setGravity( self );
+			if ( s ) limen::physics::setGravity( self, pod::Vector3f{ 0, -9.81f, 0 } );
+			else limen::physics::setGravity( self );
 		}
 		
-		// what it collides as, by name ("static", "dynamic", "trigger", "none", ...: uf::physics::setColliderCategory)
-		void setCategory( pod::PhysicsBody& self, const uf::stl::string& category ) { uf::physics::setColliderCategory( self, category ); }
+		// what it collides as, by name ("static", "dynamic", "trigger", "none", ...: limen::physics::setColliderCategory)
+		void setCategory( pod::PhysicsBody& self, const limen::stl::string& category ) { limen::physics::setColliderCategory( self, category ); }
 		void applyRotation( pod::PhysicsBody& self, const pod::Quaternion<>& q ) {
-			return uf::physics::applyRotation( self, q );
+			return limen::physics::applyRotation( self, q );
 		}
 
 		pod::Transform<> getTransform( pod::PhysicsBody& body ) {
@@ -63,19 +63,19 @@ namespace binds {
 			t.position = body.offsetPosition;
 			t.orientation = body.offsetOrientation;
 			t.reference = body.transform;
-			return uf::transform::flatten( t );
+			return limen::transform::flatten( t );
 		}
 
 		bool hasCollisionEvents( const pod::PhysicsBody& body ) {
-			return uf::physics::hasCollisionEvents( body );
+			return limen::physics::hasCollisionEvents( body );
 		}
 		auto getTouching( const pod::PhysicsBody& body ) {
-			return sol::as_table( uf::physics::getTouching( body ) );
+			return sol::as_table( limen::physics::getTouching( body ) );
 		}
 		// each a plain table by its property table, its bodies beside it as a and b
 		sol::table getCollisionEvents( const pod::PhysicsBody& body ) {
 			lua_State* L = ext::lua::state.lua_state();
-			const auto events = uf::physics::getCollisionEvents( body );
+			const auto events = limen::physics::getCollisionEvents( body );
 			lua_createtable( L, (int) events.size(), 0 );
 			for ( size_t i = 0; i < events.size(); ++i ) {
 				const auto& event = events[i];
@@ -89,9 +89,9 @@ namespace binds {
 			return sol::stack::pop<sol::table>( L );
 		}
 
-		std::tuple<uf::Object*, float> rayCast( pod::PhysicsBody& self, const pod::Vector3f& center, const pod::Vector3f& direction, sol::optional<uint32_t> mask ) {
-			pod::RayQuery query = uf::physics::rayCast( pod::Ray{center, uf::vector::normalize( direction )}, self, uf::vector::norm( direction ), mask.value_or(pod::Collider::MASK_PHYSICAL) );
-			uf::Object* object = query.hit ? query.body->object : NULL;
+		std::tuple<limen::Object*, float> rayCast( pod::PhysicsBody& self, const pod::Vector3f& center, const pod::Vector3f& direction, sol::optional<uint32_t> mask ) {
+			pod::RayQuery query = limen::physics::rayCast( pod::Ray{center, limen::vector::normalize( direction )}, self, limen::vector::norm( direction ), mask.value_or(pod::Collider::MASK_PHYSICAL) );
+			limen::Object* object = query.hit ? query.body->object : NULL;
 			float depth = query.hit ? query.contact.penetration : -1;		
 			return std::make_tuple( object, depth );
 		}
@@ -101,91 +101,91 @@ namespace binds {
 		}
 
 		pod::PhysicsBody& asAabb( pod::PhysicsBody& self, const pod::AABB& shape ) {
-			return uf::physics::initialize( self, shape );
+			return limen::physics::initialize( self, shape );
 		}
 		pod::PhysicsBody& asObb( pod::PhysicsBody& self, const pod::OBB& shape ) {
-			return uf::physics::initialize( self, shape );
+			return limen::physics::initialize( self, shape );
 		}
 		pod::PhysicsBody& asSphere( pod::PhysicsBody& self, const pod::Sphere& shape ) {
-			return uf::physics::initialize( self, shape );
+			return limen::physics::initialize( self, shape );
 		}
 		pod::PhysicsBody& asPlane( pod::PhysicsBody& self, const pod::Plane& shape ) {
-			return uf::physics::initialize( self, shape );
+			return limen::physics::initialize( self, shape );
 		}
 		pod::PhysicsBody& asCapsule( pod::PhysicsBody& self, const pod::Capsule& shape ) {
-			return uf::physics::initialize( self, shape );
+			return limen::physics::initialize( self, shape );
 		}
-		pod::PhysicsBody& asMesh( pod::PhysicsBody& self, const uf::Mesh& shape, sol::optional<bool> convex ) {
-			return uf::physics::initialize( self, shape, convex.value_or(false) );
+		pod::PhysicsBody& asMesh( pod::PhysicsBody& self, const limen::Mesh& shape, sol::optional<bool> convex ) {
+			return limen::physics::initialize( self, shape, convex.value_or(false) );
 		}
 
 		pod::Constraint& constrain( pod::PhysicsBody& a, pod::PhysicsBody& b ) {
-			return uf::physics::constrain( a, b );
+			return limen::physics::constrain( a, b );
 		}
 		void unconstrain( pod::PhysicsBody& body ) {
-			return uf::physics::unconstrain( body );
+			return limen::physics::unconstrain( body );
 		}
 	}
 	namespace collider {
 		const pod::AABB& asAabb( pod::Collider& self ) {
-			UF_ASSERT( self.type == pod::ShapeType::AABB );
+			LIMEN_ASSERT( self.type == pod::ShapeType::AABB );
 			return self.aabb;
 		}
 		const pod::OBB& asObb( pod::Collider& self ) {
-			UF_ASSERT( self.type == pod::ShapeType::OBB );
+			LIMEN_ASSERT( self.type == pod::ShapeType::OBB );
 			return self.obb;
 		}
 		const pod::Sphere& asSphere( pod::Collider& self ) {
-			UF_ASSERT( self.type == pod::ShapeType::SPHERE );
+			LIMEN_ASSERT( self.type == pod::ShapeType::SPHERE );
 			return self.sphere;
 		}
 		const pod::Plane& asPlane( pod::Collider& self ) {
-			UF_ASSERT( self.type == pod::ShapeType::PLANE );
+			LIMEN_ASSERT( self.type == pod::ShapeType::PLANE );
 			return self.plane;
 		}
 		const pod::Capsule& asCapsule( pod::Collider& self ) {
-			UF_ASSERT( self.type == pod::ShapeType::CAPSULE );
+			LIMEN_ASSERT( self.type == pod::ShapeType::CAPSULE );
 			return self.capsule;
 		}
-		const uf::Mesh* asMesh( pod::Collider& self ) { // returning a reference causes needless copies
-			UF_ASSERT( self.type == pod::ShapeType::MESH );
+		const limen::Mesh* asMesh( pod::Collider& self ) { // returning a reference causes needless copies
+			LIMEN_ASSERT( self.type == pod::ShapeType::MESH );
 			return self.mesh.mesh;
 		}
 	}
 	namespace constraint {
 		void setConstraintLimits( pod::Constraint& self, float lower, float upper ) {
-			return uf::physics::setConstraintLimits( self, lower, upper );
+			return limen::physics::setConstraintLimits( self, lower, upper );
 		}
 		pod::Constraint& constrainBallSocket( pod::Constraint& self, const pod::Vector3f& joint ) {
-			return uf::physics::constrainBallSocket( self, joint );
+			return limen::physics::constrainBallSocket( self, joint );
 		}
 		pod::Constraint& constrainConeTwist( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis, sol::optional<float> swingLimit, sol::optional<float> twistLimit ) {
-			return uf::physics::constrainConeTwist( self, joint, axis, swingLimit.value_or(M_PI / 4.0f), twistLimit.value_or(M_PI / 8.0f) );
+			return limen::physics::constrainConeTwist( self, joint, axis, swingLimit.value_or(M_PI / 4.0f), twistLimit.value_or(M_PI / 8.0f) );
 		}
 		pod::Constraint& constrainDistance( pod::Constraint& self, const pod::Vector3f& pA, const pod::Vector3f& pB, sol::optional<bool> isRope ) {
-			return uf::physics::constrainDistance( self, pA, pB, isRope.value_or(false) );
+			return limen::physics::constrainDistance( self, pA, pB, isRope.value_or(false) );
 		}
 		pod::Constraint& constrainHinge( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis ) {
-			return uf::physics::constrainHinge( self, joint, axis );
+			return limen::physics::constrainHinge( self, joint, axis );
 		}
 		pod::Constraint& constrainMotor( pod::Constraint& self, float targetVelocity, float maxForceOrTorque ) {
-			return uf::physics::constrainMotor( self, targetVelocity, maxForceOrTorque );
+			return limen::physics::constrainMotor( self, targetVelocity, maxForceOrTorque );
 		}
 		pod::Constraint& constrainSlider( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis, float lowerLimit, float upperLimit ) {
-			return uf::physics::constrainSlider( self, joint, axis, lowerLimit, upperLimit );
+			return limen::physics::constrainSlider( self, joint, axis, lowerLimit, upperLimit );
 		}
 		pod::Constraint& constrainSpring( pod::Constraint& self, const pod::Vector3f& pA, const pod::Vector3f& pB, float stiffness, float damping ) {
-			return uf::physics::constrainSpring( self, pA, pB, stiffness, damping );
+			return limen::physics::constrainSpring( self, pA, pB, stiffness, damping );
 		}
 		pod::Constraint& constrainWeld( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis ) {
-			return uf::physics::constrainWeld( self, joint, axis );
+			return limen::physics::constrainWeld( self, joint, axis );
 		}
 	}
 }
 
-#include <uf/ext/lua/component.h>
+#include <limen/ext/lua/component.h>
 
-UF_LUA_REGISTER_ENUM(pod::ShapeType,
+LIMEN_LUA_REGISTER_ENUM(pod::ShapeType,
 	"AABB",			pod::ShapeType::AABB,
 	"OBB",			pod::ShapeType::OBB,
 	"SPHERE",		pod::ShapeType::SPHERE,
@@ -205,10 +205,10 @@ namespace binds {
 		pod::OBB obb() { return {}; }
 		pod::OBB obbCopy( const pod::OBB& copy ) { return copy; }
 	#if OBB_EXTENT_CENTER
-		pod::OBB obbOfAabb( const pod::AABB& copy ) { return pod::OBB{ .extent = uf::vector::abs(copy.max - copy.min) * 0.5f, .center = (copy.max + copy.min) * 0.5f }; }
+		pod::OBB obbOfAabb( const pod::AABB& copy ) { return pod::OBB{ .extent = limen::vector::abs(copy.max - copy.min) * 0.5f, .center = (copy.max + copy.min) * 0.5f }; }
 		pod::OBB obbOf( const pod::Vector3f& extent, const pod::Vector3f& center ) { return pod::OBB{ .extent = extent, .center = center }; }
 	#else
-		pod::OBB obbOfAabb( const pod::AABB& copy ) { return pod::OBB{ .center = (copy.max + copy.min) * 0.5f, .extent = uf::vector::abs(copy.max - copy.min) * 0.5f }; }
+		pod::OBB obbOfAabb( const pod::AABB& copy ) { return pod::OBB{ .center = (copy.max + copy.min) * 0.5f, .extent = limen::vector::abs(copy.max - copy.min) * 0.5f }; }
 		pod::OBB obbOf( const pod::Vector3f& center, const pod::Vector3f& extent ) { return pod::OBB{ .center = center, .extent = extent }; }
 	#endif
 		pod::Sphere sphere() { return {}; }
@@ -226,20 +226,20 @@ namespace binds {
 	}
 }
 
-UF_LUA_REGISTER_COMPONENT(pod::Collider)
-UF_LUA_REGISTER_COMPONENT(pod::AABB)
-UF_LUA_REGISTER_COMPONENT(pod::OBB)
-UF_LUA_REGISTER_COMPONENT(pod::Sphere)
-UF_LUA_REGISTER_COMPONENT(pod::Capsule)
-UF_LUA_REGISTER_COMPONENT(pod::Plane)
-UF_LUA_REGISTER_COMPONENT(pod::Ray)
-UF_LUA_REGISTER_COMPONENT(pod::PhysicsBody)
-UF_LUA_REGISTER_COMPONENT(pod::Constraint)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Collider)
+LIMEN_LUA_REGISTER_COMPONENT(pod::AABB)
+LIMEN_LUA_REGISTER_COMPONENT(pod::OBB)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Sphere)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Capsule)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Plane)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Ray)
+LIMEN_LUA_REGISTER_COMPONENT(pod::PhysicsBody)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Constraint)
 
 // bound by the Lua C API (native.h), as Sol had them: the types without constructors have Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static uf::StaticInitialization nativePhysics( []{
+	static limen::StaticInitialization nativePhysics( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Collider>( L, "Collider" )
@@ -292,7 +292,7 @@ namespace {
 				.method<&binds::body::getSleepTimer>( "getSleepTimer" )
 				.method<&binds::body::setAngularVelocity>( "setAngularVelocity" )
 				.method<&binds::body::applyAngularVelocity>( "applyAngularVelocity" )
-				.method<&uf::physics::applyImpulse>( "applyImpulse" )
+				.method<&limen::physics::applyImpulse>( "applyImpulse" )
 				.method<&binds::body::applyRotation>( "applyRotation" )
 				.method<&binds::body::setCategory>( "setCategory" )
 				.method<&binds::body::getTransform>( "getTransform" )

@@ -1,14 +1,14 @@
 // description keys of a scene's entities that nothing claims, logged once as it starts: no JSON at runtime, so every key needs an owner
-#include <uf/engine/property/unclaimed.h>
-#include <uf/engine/property/property.h>
-#include <uf/engine/description/description.h>
-#include <uf/engine/settings/settings.h>
-#include <uf/engine/entity/entity.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/memory/map.h>
-#include <uf/utils/memory/unordered_set.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/engine/property/unclaimed.h>
+#include <limen/engine/property/property.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/settings/settings.h>
+#include <limen/engine/entity/entity.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/memory/map.h>
+#include <limen/utils/memory/unordered_set.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/io/fmt.h>
 
 #include <algorithm>
 #include <mutex>
@@ -18,53 +18,53 @@ namespace {
 	struct Settings {
 		bool unclaimed = false;
 		bool json = false;
-		static const uf::property::Table& properties() {
+		static const limen::property::Table& properties() {
 			using Self = Settings;
-			static const auto table = uf::property::table<Self>( "properties", {
-				UF_PROPERTY( unclaimed, "unclaimed", "log unclaimed description keys on start (dev)" ),
-				UF_PROPERTY( json, "json", "log JSON made as a scene loads" ),
+			static const auto table = limen::property::table<Self>( "properties", {
+				LIMEN_PROPERTY( unclaimed, "unclaimed", "log unclaimed description keys on start (dev)" ),
+				LIMEN_PROPERTY( json, "json", "log JSON made as a scene loads" ),
 			} );
 			return table;
 		}
 	} settings;
-	static uf::StaticInitialization settingsBlock( []{ uf::settings::add( "engine.debug.properties", ::settings ); } );
+	static limen::StaticInitialization settingsBlock( []{ limen::settings::add( "engine.debug.properties", ::settings ); } );
 
 }
 
 namespace {
 	ext::json::Built since; // when the next scene began loading
 }
-void uf::property::loading() { ::since = ext::json::built(); }
+void limen::property::loading() { ::since = ext::json::built(); }
 
 namespace {
-	uf::stl::vector<uf::property::Unclaimed>& reports() { static uf::stl::vector<uf::property::Unclaimed> list; return list; }
+	limen::stl::vector<limen::property::Unclaimed>& reports() { static limen::stl::vector<limen::property::Unclaimed> list; return list; }
 	// what it was loaded as, else its name
-	uf::stl::string nameOf( uf::Entity& scene ) {
-		const auto* loadedAs = scene.hasComponent<uf::SceneBehavior::State>() ? &scene.getComponent<uf::SceneBehavior::State>().name : nullptr;
+	limen::stl::string nameOf( limen::Entity& scene ) {
+		const auto* loadedAs = scene.hasComponent<limen::SceneBehavior::State>() ? &scene.getComponent<limen::SceneBehavior::State>().name : nullptr;
 		return loadedAs && !loadedAs->empty() ? *loadedAs : scene.name();
 	}
 }
-uf::property::Unclaimed uf::property::unclaimedIn( uf::Entity& scene ) {
+limen::property::Unclaimed limen::property::unclaimedIn( limen::Entity& scene ) {
 	Unclaimed out;
 	out.scene = ::nameOf( scene );
-	for ( const auto& [ key, file ] : uf::description::unclaimed() ) out.keys.emplace( key, file );
+	for ( const auto& [ key, file ] : limen::description::unclaimed() ) out.keys.emplace( key, file );
 	return out;
 }
-const uf::stl::vector<uf::property::Unclaimed>& uf::property::unclaimedOfScenes() { return ::reports(); }
+const limen::stl::vector<limen::property::Unclaimed>& limen::property::unclaimedOfScenes() { return ::reports(); }
 
-void uf::property::reportUnclaimed( uf::Entity& scene ) {
-#if UF_DEV_ENV
-	auto report = uf::property::unclaimedIn( scene );
+void limen::property::reportUnclaimed( limen::Entity& scene ) {
+#if LIMEN_DEV_ENV
+	auto report = limen::property::unclaimedIn( scene );
 	if ( ::settings.unclaimed ) {
-		uf::stl::string text = FMT_FORMAT( "Unclaimed keys as {} started: the descriptions read since say {} keys nothing claims", report.scene, report.keys.size() );
+		limen::stl::string text = FMT_FORMAT( "Unclaimed keys as {} started: the descriptions read since say {} keys nothing claims", report.scene, report.keys.size() );
 		for ( const auto& [ key, file ] : report.keys ) text += FMT_FORMAT( "\n\t{} ({})", key, file );
-		UF_MSG_INFO( "{}", text );
+		LIMEN_MSG_INFO( "{}", text );
 	}
 	::reports().emplace_back( std::move( report ) );
 #endif
 	// any build
 	if ( ::settings.json ) {
 		const auto now = ext::json::built();
-		UF_MSG_INFO( "JSON made as {} loaded: {} allocations, {} parses", ::nameOf( scene ), now.allocations - ::since.allocations, now.parses - ::since.parses );
+		LIMEN_MSG_INFO( "JSON made as {} loaded: {} allocations, {} parses", ::nameOf( scene ), now.allocations - ::since.allocations, now.parses - ::since.parses );
 	}
 }

@@ -1,8 +1,8 @@
-#if UF_USE_LGS
-#include <uf/engine/asset/asset.h>
+#if LIMEN_USE_LGS
+#include <limen/engine/asset/asset.h>
 #include "mis_internal.h"
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/utils/string/ext.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/string/ext.h>
 #include <cctype>
 
 namespace impl {
@@ -11,12 +11,12 @@ namespace impl {
 	}
 
 	template<typename T>
-	void extractProperty( impl::DarkContext& ctx, const uf::stl::string& name, uf::stl::unordered_map<int32_t, T>& map, size_t prefixSkip = 0 ) {
+	void extractProperty( impl::DarkContext& ctx, const limen::stl::string& name, limen::stl::unordered_map<int32_t, T>& map, size_t prefixSkip = 0 ) {
 		auto invName = FMT_FORMAT("P${}", name).substr(0, 11);
 		if ( ctx.inventory.count(invName) == 0 ) return;
 
 		const auto& item = ctx.inventory.at( invName );
-		uf::stl::reader reader( ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len());
 
 		while ( !reader.eof() ) {
 			const auto* entry = reader.read<PropertyEntry>();
@@ -31,7 +31,7 @@ namespace impl {
 			size_t len = std::min<size_t>(entry->size, sizeof(T));
 			const void* data = reader.read< char >(len);
 			if ( data ) {
-				uf::stl::memcpy(&copy, data, len);
+				limen::stl::memcpy(&copy, data, len);
 				map[entry->objectId] = copy;
 			}
 
@@ -42,13 +42,13 @@ namespace impl {
 	}
 
 	template<>
-	void extractProperty( impl::DarkContext& ctx, const uf::stl::string& propName, uf::stl::unordered_map<int32_t, uf::stl::string>& map, size_t prefixSkip ) {
+	void extractProperty( impl::DarkContext& ctx, const limen::stl::string& propName, limen::stl::unordered_map<int32_t, limen::stl::string>& map, size_t prefixSkip ) {
 		auto fullName = FMT_FORMAT("P${}", propName).substr(0, 11);
 		if (ctx.inventory.count(fullName) == 0) return;
 
 		const auto& item = ctx.inventory.at(fullName);
 
-		uf::stl::reader reader( ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len());
 
 		while ( !reader.eof() ) {
 			const auto* entry = reader.read<PropertyEntry>();
@@ -61,17 +61,17 @@ namespace impl {
 			reader.skip( prefixSkip );
 			size_t len = entry->size - prefixSkip;
 			const char* data = reader.read< char >(len);
-			if ( data ) map[entry->objectId] = uf::stl::string(data, strnlen(data, len));
+			if ( data ) map[entry->objectId] = limen::stl::string(data, strnlen(data, len));
 		}
 	}
 
 	template<>
-	void extractProperty( impl::DarkContext& ctx, const uf::stl::string& propName, uf::stl::unordered_map<int32_t, impl::DarkScripts>& map, size_t prefixSkip ) {
+	void extractProperty( impl::DarkContext& ctx, const limen::stl::string& propName, limen::stl::unordered_map<int32_t, impl::DarkScripts>& map, size_t prefixSkip ) {
 		auto fullName = FMT_FORMAT("P${}", propName).substr(0, 11);
 		if (ctx.inventory.count(fullName) == 0) return;
 
 		const auto& item = ctx.inventory.at(fullName);
-		uf::stl::reader reader( ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len());
 
 		while ( !reader.eof() ) {
 			const auto* entry = reader.read<PropertyEntry>();
@@ -92,12 +92,12 @@ namespace impl {
 				scripts = {};
 				for ( size_t s = 0; s < 4 && ( s + 1 ) * SLOT <= len; ++s ) {
 					const char* slot = data + s * SLOT;
-					const auto script = uf::stl::string( slot, strnlen( slot, SLOT ) );
+					const auto script = limen::stl::string( slot, strnlen( slot, SLOT ) );
 					if ( !script.empty() ) scripts.names.emplace_back( script );
 				}
 				if ( 4 * SLOT + sizeof(uint32_t) <= len ) {
 					uint32_t flag = 0;
-					uf::stl::memcpy( &flag, data + 4 * SLOT, sizeof(uint32_t) );
+					limen::stl::memcpy( &flag, data + 4 * SLOT, sizeof(uint32_t) );
 					scripts.inherit = flag == 0;
 				}
 			}
@@ -105,13 +105,13 @@ namespace impl {
 	}
 
 	void parseRelations( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		uint16_t flavorId = 1;
 		while ( reader.remaining() >= 32 ) {
 			const char* relNameData = reader.read< char >(32);
 			if ( relNameData ) {
-				uf::stl::string relName(relNameData, strnlen(relNameData, 32));
+				limen::stl::string relName(relNameData, strnlen(relNameData, 32));
 				if ( !relName.empty() ) ctx.linkFlavorNames[flavorId] = relName;
 			}
 			flavorId++;
@@ -119,10 +119,10 @@ namespace impl {
 	}
 
 	void parsePartitionedLinks( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		size_t count = item.len() / sizeof(impl::DarkPartitionedLink);
-		uf::stl::vector<impl::DarkPartitionedLink> chunkLinks;
+		limen::stl::vector<impl::DarkPartitionedLink> chunkLinks;
 
 		if ( reader.read(count, chunkLinks) ) {
 			for ( const auto& l : chunkLinks ) {
@@ -133,7 +133,7 @@ namespace impl {
 
 	// LD$MetaProp: the data size, 4, then each link's id and priority
 	void parseMetaPropPriorities( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 		const auto* size = reader.read<uint32_t>();
 		if ( !size || *size < sizeof(int32_t) ) return;
 		while ( reader.remaining() >= sizeof(uint32_t) + *size ) {
@@ -146,7 +146,7 @@ namespace impl {
 	}
 
 	void parseTerrainPaths( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 		if ( !reader.read<uint32_t>() ) return;
 		while ( reader.remaining() >= sizeof(uint32_t) + sizeof(impl::PropertyTerrainPath) ) {
 			const auto* id = reader.read<uint32_t>();
@@ -156,8 +156,8 @@ namespace impl {
 		}
 	}
 
-	void parseObjVec( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+	void parseObjVec( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* header = reader.read<DarkDBObjVec_Header>();
 		if ( !header || header->maxID <= 0 ) return;
@@ -182,38 +182,38 @@ namespace impl {
 		}
 	}
 
-	void parseTextures( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-	//	uf::stl::reader reader(ctx.buffer, item.start(), item.len()); // should be item.length?
-		uf::stl::reader reader(ctx.buffer, item.start(), item.length); // should be item.length?
+	void parseTextures( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+	//	limen::stl::reader reader(ctx.buffer, item.start(), item.len()); // should be item.length?
+		limen::stl::reader reader(ctx.buffer, item.start(), item.length); // should be item.length?
 
 		const auto* header = reader.read<DarkDBTXLIST_Header>();
 		if ( !header ) return;
 
-		uf::stl::vector<DarkDBTXLIST_fam> fams;
+		limen::stl::vector<DarkDBTXLIST_fam> fams;
 		if ( reader.read( header->fam_count, fams ) ) {
 			ctx.families.resize( header->fam_count );
 			for ( auto i = 0; i < header->fam_count; ++i ) {
-				ctx.families[i] = uf::stl::string(fams[i].name, strnlen(fams[i].name, 16));
+				ctx.families[i] = limen::stl::string(fams[i].name, strnlen(fams[i].name, 16));
 				std::transform(ctx.families[i].begin(), ctx.families[i].end(), ctx.families[i].begin(), ::tolower);
 				std::replace(ctx.families[i].begin(), ctx.families[i].end(), '\\', '/');
 			}
 		}
 
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-		auto& model = uf::graph::ownModel( import );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		auto& model = limen::graph::ownModel( import );
 		ctx.textureToMaterialId.resize( header->txt_count, -1 );
 
-		uf::stl::vector<DarkDBTXLIST_texture> texs;
+		limen::stl::vector<DarkDBTXLIST_texture> texs;
 		if ( reader.read( header->txt_count, texs ) ) {
 			for (uint32_t i = 0; i < texs.size() /*header->txt_count*/; ++i) {
 				const auto& tex = texs[i];
-				uf::stl::string texName(tex.name, strnlen(tex.name, 16));
+				limen::stl::string texName(tex.name, strnlen(tex.name, 16));
 				if (texName.empty() || texName == "null") continue;
 
 				std::transform(texName.begin(), texName.end(), texName.begin(), ::tolower);
 				std::replace(texName.begin(), texName.end(), '\\', '/');
 
-				uf::stl::string matName = texName;
+				limen::stl::string matName = texName;
 				if (tex.fam > 0 && tex.fam < ctx.families.size() && !ctx.families[tex.fam].empty()) {
 					matName = ctx.families[tex.fam] + "/" + texName;
 				}
@@ -230,8 +230,8 @@ namespace impl {
 		}
 	}
 
-	uf::stl::unordered_map<int32_t, uf::stl::string> parseNameMap( uf::stl::reader& reader ) {
-		uf::stl::unordered_map<int32_t, uf::stl::string> map;
+	limen::stl::unordered_map<int32_t, limen::stl::string> parseNameMap( limen::stl::reader& reader ) {
+		limen::stl::unordered_map<int32_t, limen::stl::string> map;
 
 		const auto* upperBound = reader.read<int32_t>();
 		const auto* lowerBound = reader.read<int32_t>();
@@ -244,9 +244,9 @@ namespace impl {
 			if (!flag) break;
 
 			if (*flag == '+') {
-				uf::stl::vector< char > text;
+				limen::stl::vector< char > text;
 				if (!reader.read(16, text)) break;
-				map[i + *lowerBound] = uf::stl::string(text.data(), strnlen(text.data(), 16));
+				map[i + *lowerBound] = limen::stl::string(text.data(), strnlen(text.data(), 16));
 			}
 		}
 		return map;
@@ -256,14 +256,14 @@ namespace impl {
 		auto& buffer = ctx.buffer;
 		auto& inventory = ctx.inventory;
 
-		uf::stl::reader reader(buffer, header.inv_offset, buffer.size() - header.inv_offset);
+		limen::stl::reader reader(buffer, header.inv_offset, buffer.size() - header.inv_offset);
 
 		const auto* chunkCount = reader.read<uint32_t>();
 		if ( chunkCount ) {
 			for ( uint32_t i = 0; i < *chunkCount; ++i ) {
 				const auto* item = reader.read<impl::DarkDBInvItem>();
 				if ( !item ) break;
-				uf::stl::string name = item->name;
+				limen::stl::string name = item->name;
 				inventory[name] = *item;
 			}
 		}
@@ -337,7 +337,7 @@ namespace impl {
 		// parse tags
 		if ( inventory.count("Speech_DB") > 0 ) {
 			const auto& item = inventory["Speech_DB"];
-			uf::stl::reader speechReader(ctx.buffer, item.start(), item.len());
+			limen::stl::reader speechReader(ctx.buffer, item.start(), item.len());
 
 			auto concepts = impl::parseNameMap(speechReader);
 			auto tags = impl::parseNameMap(speechReader);
@@ -345,7 +345,7 @@ namespace impl {
 
 			if ( inventory.count("ENV_SOUND") > 0 ) {
 				const auto& envItem = inventory["ENV_SOUND"];
-				uf::stl::reader envReader(ctx.buffer, envItem.start(), envItem.len());
+				limen::stl::reader envReader(ctx.buffer, envItem.start(), envItem.len());
 
 				const auto* numRequiredTags = envReader.read<int32_t>();
 				if ( numRequiredTags ) {
@@ -373,22 +373,22 @@ namespace impl {
 		for ( auto& [ id, list ] : ctx.donorMap ) std::stable_sort( list.begin(), list.end(), []( const impl::DarkDonor& a, const impl::DarkDonor& b ) { return a.priority > b.priority; } );
 	}
 
-	void loadGam( impl::DarkContext& ctx, const uf::stl::string& filename ) {
-		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::io::readAsBuffer( buffer, filename ) ) {
-			UF_MSG_WARNING("Failed to read Gamesys data: {}. Archetypes will be missing!", filename);
+	void loadGam( impl::DarkContext& ctx, const limen::stl::string& filename ) {
+		limen::stl::vector<uint8_t> buffer;
+		if ( !limen::io::readAsBuffer( buffer, filename ) ) {
+			LIMEN_MSG_WARNING("Failed to read Gamesys data: {}. Archetypes will be missing!", filename);
 			return;
 		}
 
-		uf::stl::reader reader(buffer, 0, buffer.size());
+		limen::stl::reader reader(buffer, 0, buffer.size());
 		const auto* header = reader.read<impl::DarkDBHeader>();
 		if ( !header ) return;
 		if ( header->dead_beef != 0xEFBEADDE ) {
-			UF_MSG_ERROR("Invalid DB in GAM: DEADBEEF not found.");
+			LIMEN_MSG_ERROR("Invalid DB in GAM: DEADBEEF not found.");
 			return;
 		}
 
-		uf::stl::unordered_map<uf::stl::string, impl::DarkDBInvItem> inventory;
+		limen::stl::unordered_map<limen::stl::string, impl::DarkDBInvItem> inventory;
 		std::swap( ctx.inventory, inventory );
 		std::swap( ctx.buffer, buffer );
 		impl::readInventory( ctx, *header );
@@ -397,33 +397,33 @@ namespace impl {
 	}
 }
 
-uf::stl::unordered_map<uf::stl::string, uf::stl::string> impl::parseStrings( const uf::stl::string& text ) {
-	uf::stl::unordered_map<uf::stl::string, uf::stl::string> strings;
+limen::stl::unordered_map<limen::stl::string, limen::stl::string> impl::parseStrings( const limen::stl::string& text ) {
+	limen::stl::unordered_map<limen::stl::string, limen::stl::string> strings;
 	size_t at = 0;
 	const auto space = [&]{ while ( at < text.size() && std::isspace( (unsigned char) text[at] ) ) ++at; };
 	while ( at < text.size() ) {
 		space();
-		if ( text.compare( at, 2, "//" ) == 0 ) { at = text.find( '\n', at ); if ( at == uf::stl::string::npos ) break; continue; }
+		if ( text.compare( at, 2, "//" ) == 0 ) { at = text.find( '\n', at ); if ( at == limen::stl::string::npos ) break; continue; }
 		const size_t colon = text.find( ':', at ), line = text.find( '\n', at );
-		if ( colon == uf::stl::string::npos || ( line != uf::stl::string::npos && line < colon ) ) { at = line == uf::stl::string::npos ? text.size() : line + 1; continue; }
-		const auto name = uf::string::lowercase( uf::string::trim( text.substr( at, colon - at ) ) );
+		if ( colon == limen::stl::string::npos || ( line != limen::stl::string::npos && line < colon ) ) { at = line == limen::stl::string::npos ? text.size() : line + 1; continue; }
+		const auto name = limen::string::lowercase( limen::string::trim( text.substr( at, colon - at ) ) );
 		at = colon + 1;
 		space();
 		if ( at >= text.size() || text[at] != '"' ) continue;
 		const size_t end = text.find( '"', at + 1 );
-		if ( end == uf::stl::string::npos ) break;
+		if ( end == limen::stl::string::npos ) break;
 		if ( !name.empty() ) strings[name] = text.substr( at + 1, end - at - 1 );
 		at = end + 1;
 	}
 	return strings;
 }
-uf::stl::string impl::useMessage( const uf::stl::unordered_map<uf::stl::string, uf::stl::string>& messages, const uf::stl::string& useMsg ) {
+limen::stl::string impl::useMessage( const limen::stl::unordered_map<limen::stl::string, limen::stl::string>& messages, const limen::stl::string& useMsg ) {
 	const auto colon = useMsg.find( ':' );
-	const auto name = uf::string::lowercase( uf::string::trim( useMsg.substr( 0, colon ) ) );
+	const auto name = limen::string::lowercase( limen::string::trim( useMsg.substr( 0, colon ) ) );
 	if ( auto it = messages.find( name ); it != messages.end() ) return it->second;
-	if ( colon == uf::stl::string::npos ) return "";
+	if ( colon == limen::stl::string::npos ) return "";
 	const auto first = useMsg.find( '"', colon ), last = useMsg.rfind( '"' );
-	return first != uf::stl::string::npos && last > first ? useMsg.substr( first + 1, last - first - 1 ) : "";
+	return first != limen::stl::string::npos && last > first ? useMsg.substr( first + 1, last - first - 1 ) : "";
 }
 
 int32_t impl::DarkContext::archetypeOf( int32_t objId ) const {
@@ -431,7 +431,7 @@ int32_t impl::DarkContext::archetypeOf( int32_t objId ) const {
 	for ( auto it = list.rbegin(); it != list.rend(); ++it ) if ( it->priority == 0 ) return it->id;
 	return 0;
 }
-uf::stl::string impl::DarkContext::archetypeName( int32_t objId ) const {
+limen::stl::string impl::DarkContext::archetypeName( int32_t objId ) const {
 	int32_t id = archetypeOf( objId );
 	for ( int depth = 0; id != 0 && depth < 64; ++depth, id = archetypeOf( id ) ) {
 		auto it = archetypes.find( id );
@@ -439,13 +439,13 @@ uf::stl::string impl::DarkContext::archetypeName( int32_t objId ) const {
 	}
 	return "";
 }
-uf::stl::vector<uf::stl::string> impl::DarkContext::scriptsOf( int32_t objId ) const {
-	uf::stl::vector<uf::stl::string> scripts;
-	uf::stl::unordered_set<uf::stl::string> seen;
+limen::stl::vector<limen::stl::string> impl::DarkContext::scriptsOf( int32_t objId ) const {
+	limen::stl::vector<limen::stl::string> scripts;
+	limen::stl::unordered_set<limen::stl::string> seen;
 	const auto gather = [&]( const auto& gather, int32_t id, int depth ) -> void {
 		auto it = properties.script.find( id );
 		if ( it != properties.script.end() ) {
-			for ( const auto& name : it->second.names ) if ( seen.insert( uf::string::lowercase( name ) ).second ) scripts.emplace_back( name );
+			for ( const auto& name : it->second.names ) if ( seen.insert( limen::string::lowercase( name ) ).second ) scripts.emplace_back( name );
 			if ( !it->second.inherit ) return;
 		}
 		if ( depth >= 64 ) return; // a donor loop
@@ -461,49 +461,49 @@ namespace {
 	// a mission's game and texture families, for standalone `mission.mis#texture/<name>` reads
 	struct DarkMission {
 		std::shared_ptr<impl::DarkGame> game;
-		uf::stl::vector<uf::stl::string> families;
+		limen::stl::vector<limen::stl::string> families;
 	};
 	std::mutex missionsMutex;
-	uf::stl::unordered_map<uf::stl::string, std::weak_ptr<DarkMission>> missions;
+	limen::stl::unordered_map<limen::stl::string, std::weak_ptr<DarkMission>> missions;
 }
 std::shared_ptr<impl::DarkGame> impl::darkGame() {
 	std::lock_guard<std::mutex> lock( ::darkGameMutex );
 	if ( auto shared = ::sharedDarkGame.lock() ) return shared;
 	auto game = std::make_shared<impl::DarkGame>();
 	// the game holds the mount; the returned handle is released without unmounting
-	const auto keep = []( uf::vfs::Mount& into, uf::vfs::Mount mounted ) { into = mounted; mounted.temp = false; };
-	keep( game->fam, uf::vfs::mount(ext::zlib::createZipMount("FAM://", "game://Data/res/FAM.CRF", 1000), true) );
-	keep( game->msh, uf::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/MESH.CRF", 1000), true) );
-	keep( game->bmp, uf::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/BITMAP.CRF", 1000), true) );
-	keep( game->obj, uf::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/OBJ.CRF", 1000), true) );
-	keep( game->mot, uf::vfs::mount(ext::zlib::createZipMount("MOT://", "game://Data/res/MOTIONS.CRF", 1000), true) ); // the poses of the creatures
+	const auto keep = []( limen::vfs::Mount& into, limen::vfs::Mount mounted ) { into = mounted; mounted.temp = false; };
+	keep( game->fam, limen::vfs::mount(ext::zlib::createZipMount("FAM://", "game://Data/res/FAM.CRF", 1000), true) );
+	keep( game->msh, limen::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/MESH.CRF", 1000), true) );
+	keep( game->bmp, limen::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/BITMAP.CRF", 1000), true) );
+	keep( game->obj, limen::vfs::mount(ext::zlib::createZipMount("OBJ://", "game://Data/res/OBJ.CRF", 1000), true) );
+	keep( game->mot, limen::vfs::mount(ext::zlib::createZipMount("MOT://", "game://Data/res/MOTIONS.CRF", 1000), true) ); // the poses of the creatures
 
 	// the game's messages, what a UseMsg names
 	{
-		auto strings = uf::vfs::mount( ext::zlib::createZipMount( "STR://", "game://Data/res/STRINGS.CRF", 1000 ), true );
-		uf::stl::vector<uint8_t> text;
-		if ( uf::io::exists( "STR://usemsg.str" ) && uf::io::readAsBuffer( text, "STR://usemsg.str" ) ) game->useMessages = impl::parseStrings( uf::stl::string( text.begin(), text.end() ) );
+		auto strings = limen::vfs::mount( ext::zlib::createZipMount( "STR://", "game://Data/res/STRINGS.CRF", 1000 ), true );
+		limen::stl::vector<uint8_t> text;
+		if ( limen::io::exists( "STR://usemsg.str" ) && limen::io::readAsBuffer( text, "STR://usemsg.str" ) ) game->useMessages = impl::parseStrings( limen::stl::string( text.begin(), text.end() ) );
 	}
 
-	auto sndMount = uf::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SND.CRF", 1000)); // not temp
-	auto snd2Mount = uf::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SND2.CRF", 1000)); // not temp
-	auto songMount = uf::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SONG.CRF", 1000)); // not temp
+	auto sndMount = limen::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SND.CRF", 1000)); // not temp
+	auto snd2Mount = limen::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SND2.CRF", 1000)); // not temp
+	auto songMount = limen::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SONG.CRF", 1000)); // not temp
 
 	// the names in them: a sound or a texture by its file name, a texture also by its family
 	{
-		auto wavs = uf::vfs::list( "SND://", ".wav", true );
-		uf::stl::vector<uf::stl::string> imgExts = { ".png", ".dds", ".tga", ".pcx", ".gif", ".bmp" };
-		uf::stl::vector<uf::stl::string> texMounts = { "FAM://", "OBJ://" };
+		auto wavs = limen::vfs::list( "SND://", ".wav", true );
+		limen::stl::vector<limen::stl::string> imgExts = { ".png", ".dds", ".tga", ".pcx", ".gif", ".bmp" };
+		limen::stl::vector<limen::stl::string> texMounts = { "FAM://", "OBJ://" };
 
 		for ( const auto& path : wavs ) {
-			uf::stl::string filename = path;
+			limen::stl::string filename = path;
 
 			size_t slashPos = filename.find_last_of('/');
-			if (slashPos != uf::stl::string::npos) filename = filename.substr(slashPos + 1);
+			if (slashPos != limen::stl::string::npos) filename = filename.substr(slashPos + 1);
 
 			std::transform(filename.begin(), filename.end(), filename.begin(), ::tolower);
 
-			uf::stl::string absolutePath = path;
+			limen::stl::string absolutePath = path;
 			if ( !absolutePath.starts_with("SND://") && !absolutePath.starts_with("snd://") ) {
 				if ( absolutePath.starts_with("/") ) absolutePath = "SND:/" + absolutePath;
 				else absolutePath = "SND://" + absolutePath;
@@ -515,15 +515,15 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 
 		for ( const auto& mount : texMounts ) {
 			for ( const auto& ext : imgExts ) {
-				auto files = uf::vfs::list(mount, ext, true);
+				auto files = limen::vfs::list(mount, ext, true);
 				for ( const auto& path : files ) {
-					uf::stl::string lowerPath = path;
+					limen::stl::string lowerPath = path;
 					std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), ::tolower);
 
-					uf::stl::string filename = lowerPath;
+					limen::stl::string filename = lowerPath;
 					size_t slashPos = filename.find_last_of('/');
-					if (slashPos != uf::stl::string::npos) filename = filename.substr(slashPos + 1);
-					uf::stl::string baseName = filename.substr(0, filename.find_last_of('.'));
+					if (slashPos != limen::stl::string::npos) filename = filename.substr(slashPos + 1);
+					limen::stl::string baseName = filename.substr(0, filename.find_last_of('.'));
 
 					if (game->fileDatabase.count(baseName) == 0) {
 						game->fileDatabase[baseName] = path;
@@ -535,8 +535,8 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 
 					if (lowerPath.starts_with("fam://")) {
 						size_t famEnd = lowerPath.find('/', 6);
-						if (famEnd != uf::stl::string::npos) {
-							uf::stl::string family = lowerPath.substr(6, famEnd - 6);
+						if (famEnd != limen::stl::string::npos) {
+							limen::stl::string family = lowerPath.substr(6, famEnd - 6);
 							game->fileDatabase[family + "/" + baseName] = path;
 						}
 					}
@@ -547,29 +547,29 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 	::sharedDarkGame = game;
 	return game;
 }
-void ext::lgs::loadMis( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
+void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	impl::DarkContext ctx;
 	auto& buffer = ctx.buffer;
-	if ( !uf::io::readAsBuffer( buffer, filename ) ) {
-		UF_MSG_ERROR("Failed to read MIS data: {}", filename);
+	if ( !limen::io::readAsBuffer( buffer, filename ) ) {
+		LIMEN_MSG_ERROR("Failed to read MIS data: {}", filename);
 		return;
 	}
 
-	uf::stl::reader reader(buffer, 0, buffer.size());
+	limen::stl::reader reader(buffer, 0, buffer.size());
 	const auto* header = reader.read<impl::DarkDBHeader>();
 	if ( !header ) {
-		UF_MSG_ERROR("Failed to read DB header: {}", filename);
+		LIMEN_MSG_ERROR("Failed to read DB header: {}", filename);
 		return;
 	}
 	if ( header->dead_beef != 0xEFBEADDE ) {
-		UF_MSG_ERROR("Invalid DB: DEADBEEF not found: {}", filename);
+		LIMEN_MSG_ERROR("Invalid DB: DEADBEEF not found: {}", filename);
 		return;
 	}
 	if ( header->inv_offset >= buffer.size() ) {
-		UF_MSG_ERROR("Inventory offset is past EOF: {}", filename);
+		LIMEN_MSG_ERROR("Inventory offset is past EOF: {}", filename);
 		return;
 	}
-	uf::graph::preprocess( import, filename );
+	limen::graph::preprocess( import, filename );
 
 	// the game's archives and file index: mounted with the first mission, held while a mission model is; sounds stay mounted
 	auto game = impl::darkGame();
@@ -577,7 +577,7 @@ void ext::lgs::loadMis( uf::graph::ImportContext& import, const uf::stl::string&
 	ctx.useMessages = game->useMessages;
 
 	// load initial data
-	impl::loadGam( ctx, /*metadata["game"].as<uf::stl::string>*/("game://Data/SHOCK2.GAM") ); // to-do: deduce path from metadata
+	impl::loadGam( ctx, /*metadata["game"].as<limen::stl::string>*/("game://Data/SHOCK2.GAM") ); // to-do: deduce path from metadata
 	impl::readInventory( ctx, *header );
 	// mission parsing
 	if ( ctx.inventory.count("TXLIST") > 0 ) {
@@ -610,24 +610,24 @@ void ext::lgs::loadMis( uf::graph::ImportContext& import, const uf::stl::string&
 	// held by the model: the game's archives, and the families standalone texture reads need
 	{
 		auto mission = std::make_shared<::DarkMission>( ::DarkMission{ game, ctx.families } );
-		uf::graph::ownModel( import ).source = mission;
+		limen::graph::ownModel( import ).source = mission;
 		std::lock_guard<std::mutex> lock( ::missionsMutex );
 		::missions[filename] = mission;
 	}
 
 	// disable postprocessing flags
 	if ( filename.starts_with("game://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives are written only to `exporter.path` or into a pack
-	import.importer.unwrap = uf::graph::Importer::NONE; // the mission has its lightmap uvs
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // and its lightmaps; said, so its export reads back the same
+	import.importer.unwrap = limen::graph::Importer::NONE; // the mission has its lightmap uvs
+	limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE ); // and its lightmaps; said, so its export reads back the same
 
-	uf::graph::postprocess(import);
+	limen::graph::postprocess(import);
 }
-// read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization misGraphReader( []{ uf::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
+// read as a graph by limen::graph::load and the asset system
+static limen::StaticInitialization misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
 // one texture of a loaded mission: `mission.mis#texture/<name>`, named as its materials are
 // registered after the graph reader, so a mission without a selector is still a graph
-static uf::StaticInitialization misTextureLoader( []{
-	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "mis" }, []( pod::Image& image, uf::asset::Payload& payload ) {
+static limen::StaticInitialization misTextureLoader( []{
+	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "mis" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "texture/" ) ) return false;
 		std::shared_ptr<::DarkMission> mission;
 		{

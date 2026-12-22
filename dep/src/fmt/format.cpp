@@ -1,5 +1,5 @@
 // fmt's compiled part (its src/format.cc, for the vendored version): where fmt.h does not use fmt header-only, it is compiled once, here
-#if UF_USE_FMT && ( UF_ENV_DREAMCAST || UF_ENV_LINUX )
+#if LIMEN_USE_FMT && ( LIMEN_ENV_DREAMCAST || LIMEN_ENV_LINUX )
 #include <fmt/format-inl.h>
 
 FMT_BEGIN_NAMESPACE

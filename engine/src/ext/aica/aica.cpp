@@ -1,13 +1,13 @@
-#include <uf/config.h>
+#include <limen/config.h>
 
-#if UF_ENV_DREAMCAST && UF_USE_AICA
-#include <uf/ext/aica/aica.h>
+#if LIMEN_ENV_DREAMCAST && LIMEN_USE_AICA
+#include <limen/ext/aica/aica.h>
 #include <kos.h>
 #include <dc/sound/sound.h>
 #include <dc/sound/sfxmgr.h>
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/string/io.h>
-#include <uf/utils/audio/audio.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/string/io.h>
+#include <limen/utils/audio/audio.h>
 #include <math.h>
 #include <kos/mutex.h>
 #include <dc/cache.h>
@@ -24,7 +24,7 @@ typedef struct snd_effect {
 	LIST_ENTRY(snd_effect)  list;
 } snd_effect_t;
 
-#define UF_AICA_THREADED 0
+#define LIMEN_AICA_THREADED 0
 
 namespace impl {
 	typedef int (*fill_callback_t)(void* user_data, uint8_t* buffer, int req_bytes);
@@ -97,7 +97,7 @@ namespace impl {
 		auto it = g_activeStreams.find(hnd);
 		if ( it == g_activeStreams.end() ) {
 			*bytes_returned = 0;
-			UF_MSG_DEBUG_IN(Audio, "[AICA] No active stream found: {}", hnd);
+			LIMEN_MSG_DEBUG_IN(Audio, "[AICA] No active stream found: {}", hnd);
 			return nullptr;
 		}
 
@@ -123,7 +123,7 @@ namespace impl {
 				impl::sources[i] = {
 					.active = true,
 				};
-				UF_MSG_DEBUG_IN(Audio, "Assigning Source index: {}", i);
+				LIMEN_MSG_DEBUG_IN(Audio, "Assigning Source index: {}", i);
 				return i;
 			}
 		}
@@ -136,7 +136,7 @@ namespace impl {
 				impl::buffers[i] = {
 					.active = true,
 				};
-				UF_MSG_DEBUG_IN(Audio, "Assigning Buffer index: {}", i);
+				LIMEN_MSG_DEBUG_IN(Audio, "Assigning Buffer index: {}", i);
 				return i;
 			}
 		}
@@ -144,16 +144,16 @@ namespace impl {
 	}
 
 	pod::Vector3f spatial( const impl::Source& source, impl::Listener& listener ) {
-		if ( !uf::vector::isValid( source.position ) || !uf::vector::isValid( listener.position ) ) {
+		if ( !limen::vector::isValid( source.position ) || !limen::vector::isValid( listener.position ) ) {
 			return { 0, 0, 0 };
 		}
 		pod::Vector3f d = source.position - listener.position;
-		float dist = uf::vector::norm( d );
+		float dist = limen::vector::norm( d );
 		if ( dist > EPS ) d /= dist;
 
 		float pan_factor = 0.0f;
 		if ( dist > 0.001f ) {
-			pan_factor = uf::vector::dot( listener.right, d );
+			pan_factor = limen::vector::dot( listener.right, d );
 		}
 
 		int pan = (int)((pan_factor + 1.0f) * 127.5f);
@@ -239,7 +239,7 @@ namespace impl {
 		}
 
 		if ( victim_buf && victim_src ) {
-			UF_MSG_DEBUG_IN(Audio, "[AICA] Evicting active stream handle {} to release hardware slot", victim_buf->stream_hnd);
+			LIMEN_MSG_DEBUG_IN(Audio, "[AICA] Evicting active stream handle {} to release hardware slot", victim_buf->stream_hnd);
 			snd_stream_stop( victim_buf->stream_hnd );
 
 			mutex_lock(&impl::g_streamMutex);
@@ -337,12 +337,12 @@ namespace impl {
 			buffer.stream_buffer = (uint8_t*)(memalign(32, impl::STREAM_BUFFER_SIZE));
 		}
 		if ( !buffer.stream_buffer ) {
-			UF_MSG_ERROR("[AICA] Failed to allocate {} bytes", impl::STREAM_BUFFER_SIZE);
+			LIMEN_MSG_ERROR("[AICA] Failed to allocate {} bytes", impl::STREAM_BUFFER_SIZE);
 			return;
 		}
 		buffer.stream_hnd = impl::allocateStreamSlot();
 		if ( buffer.stream_hnd == SND_STREAM_INVALID ) {
-			UF_MSG_ERROR("[AICA] Failed to allocate streaming slot context");
+			LIMEN_MSG_ERROR("[AICA] Failed to allocate streaming slot context");
 			return;
 		}
 		mutex_lock(&impl::g_streamMutex);
@@ -355,7 +355,7 @@ namespace impl {
 
 		buffer.sfx_effect = (snd_effect_t*)malloc(sizeof(snd_effect_t));
 		if ( !buffer.sfx_effect ) {
-			UF_MSG_ERROR("[AICA] Out of host memory for static sound descriptor");
+			LIMEN_MSG_ERROR("[AICA] Out of host memory for static sound descriptor");
 			return;
 		}
 		std::memset(buffer.sfx_effect, 0, sizeof(snd_effect_t));
@@ -379,7 +379,7 @@ namespace impl {
 		if ( !aica_addr ) {
 			free(buffer.sfx_effect);
 			buffer.sfx_effect = nullptr;
-			UF_MSG_ERROR("[AICA] Failed to allocate SPU RAM ({} bytes)", alloc_size);
+			LIMEN_MSG_ERROR("[AICA] Failed to allocate SPU RAM ({} bytes)", alloc_size);
 			return;
 		}
 
@@ -392,7 +392,7 @@ namespace impl {
 			spu_memload(aica_addr, (void*)data, size);
 		}
 
-		UF_MSG_DEBUG_IN(Audio, "[AICA] Static Buffer ID {} allocated {} bytes at SPU addr 0x{:X}", index, alloc_size, aica_addr);
+		LIMEN_MSG_DEBUG_IN(Audio, "[AICA] Static Buffer ID {} allocated {} bytes at SPU addr 0x{:X}", index, alloc_size, aica_addr);
 	}
 
 	void update( impl::Source& src, impl::Buffer& buffer ) {
@@ -439,7 +439,7 @@ namespace impl {
 		}
 	}
 
-#if UF_AICA_THREADED
+#if LIMEN_AICA_THREADED
 	kthread_t* thread_handle = nullptr;
 
 	void* audio_thread( void* param ) {
@@ -457,18 +457,18 @@ namespace impl {
 void ext::al::initialize() {
 	snd_init();
 	snd_stream_init();
-#if UF_AICA_THREADED
+#if LIMEN_AICA_THREADED
 	impl::thread_handle = thd_create(0, impl::audio_thread, NULL);
 #endif
 
-	UF_MSG_DEBUG_IN(Audio, "Initialized AICA.");
+	LIMEN_MSG_DEBUG_IN(Audio, "Initialized AICA.");
 }
 
 void ext::al::destroy() {
 	snd_shutdown();
 }
 
-uf::stl::string ext::al::getError( ALenum error ) {
+limen::stl::string ext::al::getError( ALenum error ) {
 	return "AL_NO_ERROR";
 }
 
@@ -483,7 +483,7 @@ void ext::al::Listener::set( ALenum name, const ALfloat* values ) {
 		pod::Vector3f forward{values[0], values[1], values[2]};
 		pod::Vector3f up{values[3], values[4], values[5]};
 
-		impl::listener.right = uf::vector::normalize(uf::vector::cross(forward, up));
+		impl::listener.right = limen::vector::normalize(limen::vector::cross(forward, up));
 	}
 }
 
@@ -545,7 +545,7 @@ void ext::al::Source::get( ALenum name, ALfloat& x ) const {
 void ext::al::Source::get( ALenum name, ALint& x ) const {
 	x = 0;
 	if ( !this->m_index ) return;
-#if !UF_AICA_THREADED
+#if !LIMEN_AICA_THREADED
 	impl::update( impl::sources[this->m_index] );
 #endif
 	if ( name == AL_SOURCE_STATE ) x = impl::sources[this->m_index].state;
@@ -559,15 +559,15 @@ void ext::al::Source::get( ALenum name, ALint* f ) const {
 
 void ext::al::Source::set( ALenum name, ALint x, ALint y, ALint z ) {}
 
-void ext::al::Source::set( const uf::stl::string& string, ALfloat x, ALfloat y, ALfloat z ) {
+void ext::al::Source::set( const limen::stl::string& string, ALfloat x, ALfloat y, ALfloat z ) {
 	if ( string == "POSITION" ) this->set( AL_POSITION, x, y, z );
 }
-void ext::al::Source::set( const uf::stl::string& string, ALfloat x ) {
+void ext::al::Source::set( const limen::stl::string& string, ALfloat x ) {
 	if ( string == "GAIN" ) this->set( AL_GAIN, x );
 	if ( string == "MAX_DISTANCE" ) this->set( AL_MAX_DISTANCE, x );
 	if ( string == "PITCH" ) this->set( AL_PITCH, x );
 }
-void ext::al::Source::set( const uf::stl::string& string, ALint x ) {
+void ext::al::Source::set( const limen::stl::string& string, ALint x ) {
 	if ( string == "SOURCE_STATE" && this->m_index ) this->set( AL_SOURCE_STATE, x );
 	else if ( string == "LOOPING" ) this->set( AL_LOOPING, x );
 	else if ( string == "BUFFER" ) this->set( AL_BUFFER, x );
@@ -670,7 +670,7 @@ void ext::al::Source::stop() {
 
 bool ext::al::Source::playing() const {
 	if ( !this->m_index ) return false;
-#if !UF_AICA_THREADED
+#if !LIMEN_AICA_THREADED
 	impl::update( impl::sources[this->m_index] );
 #endif
 	return impl::sources[this->m_index].state == AL_PLAYING;
@@ -757,7 +757,7 @@ ALuint& ext::al::Buffer::getIndex( size_t i ) { return this->m_indices[i]; }
 ALuint ext::al::Buffer::getIndex( size_t i ) const { return this->m_indices[i]; }
 
 void ext::al::Buffer::poll( size_t i ) {
-#if !UF_AICA_THREADED
+#if !LIMEN_AICA_THREADED
 	if ( !this->initialized() ) return;
 	ALuint index = this->m_indices[i];
 	if ( !(0 < index && index < impl::MAX_VIRTUAL_BUFFERS) ) return;
@@ -822,7 +822,7 @@ void ext::al::Buffer::buffer( ALuint index, ALenum format, const ALvoid* data, A
 	if ( data && size ) {
 		impl::loadStaticBuffer(buffer, index, format, data, size, frequency);
 	} else {
-		UF_EXCEPTION("[AICA] invalid invocation");
+		LIMEN_EXCEPTION("[AICA] invalid invocation");
 	}
 }
 

@@ -1,10 +1,10 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/scheme.h>
-#include <uf/ext/valve/vpk.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/math/vector.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/scheme.h>
+#include <limen/ext/valve/vpk.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/math/vector.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -12,13 +12,13 @@
 
 namespace {
 	using ext::valve::KeyValues;
-	bool same( const uf::stl::string& a, const uf::stl::string& b ) { return uf::string::lowercase( a ) == uf::string::lowercase( b ); }
+	bool same( const limen::stl::string& a, const limen::stl::string& b ) { return limen::string::lowercase( a ) == limen::string::lowercase( b ); }
 	// a scheme block, Colors, BaseSettings or Fonts, under its Scheme block or at its root
 	const KeyValues* section( const KeyValues& root, const char* name ) {
 		if ( const auto* scheme = root.find( "Scheme" ) ) if ( const auto* s = scheme->find( name ) ) return s;
 		return root.find( name );
 	}
-	bool numbers( const uf::stl::string& text, pod::Vector4f& out ) {
+	bool numbers( const limen::stl::string& text, pod::Vector4f& out ) {
 		float c[4] = { 0, 0, 0, 255 };
 		int n = 0;
 		const char* at = text.c_str();
@@ -34,7 +34,7 @@ namespace {
 		return true;
 	}
 	// a setting's colour: its numbers, a Colors name, or another setting's
-	bool colour( const KeyValues& root, const uf::stl::string& value, pod::Vector4f& out, int depth = 0 ) {
+	bool colour( const KeyValues& root, const limen::stl::string& value, pod::Vector4f& out, int depth = 0 ) {
 		if ( numbers( value, out ) ) return true;
 		if ( depth > 8 ) return false;
 		for ( const char* from : { "Colors", "BaseSettings" } ) if ( const auto* s = section( root, from ) ) {
@@ -52,36 +52,36 @@ namespace {
 			else into.children.emplace_back( c );
 		}
 	}
-	uf::stl::string directoryOf( const uf::stl::string& path ) { const auto at = path.find_last_of( '/' ); return at == uf::stl::string::npos ? uf::stl::string( "." ) : path.substr( 0, at ); }
-	bool whole( const uf::stl::string& path ) { return !path.empty() && ( path[0] == '/' || ( path.size() > 1 && path[1] == ':' ) ); }
+	limen::stl::string directoryOf( const limen::stl::string& path ) { const auto at = path.find_last_of( '/' ); return at == limen::stl::string::npos ? limen::stl::string( "." ) : path.substr( 0, at ); }
+	bool whole( const limen::stl::string& path ) { return !path.empty() && ( path[0] == '/' || ( path.size() > 1 && path[1] == ':' ) ); }
 	// a file on disk as written, else with its name lowercased: the game finds its files in any case
-	uf::stl::string onDisk( const uf::stl::string& path ) {
-		if ( uf::io::exists( path ) ) return path;
+	limen::stl::string onDisk( const limen::stl::string& path ) {
+		if ( limen::io::exists( path ) ) return path;
 		const auto at = path.find_last_of( '/' );
-		const auto lower = at == uf::stl::string::npos ? uf::string::lowercase( path ) : path.substr( 0, at + 1 ) + uf::string::lowercase( path.substr( at + 1 ) );
-		return uf::io::exists( lower ) ? lower : uf::stl::string();
+		const auto lower = at == limen::stl::string::npos ? limen::string::lowercase( path ) : path.substr( 0, at + 1 ) + limen::string::lowercase( path.substr( at + 1 ) );
+		return limen::io::exists( lower ) ? lower : limen::stl::string();
 	}
 	// a file's text: from the VFS, or under a Steam library's games; `where`: where it was
-	bool readText( const uf::stl::string& path, uf::stl::string& text, uf::stl::string& where ) {
+	bool readText( const limen::stl::string& path, limen::stl::string& text, limen::stl::string& where ) {
 		if ( whole( path ) ) {
 			where = onDisk( path );
-			return !where.empty() && uf::io::readAsString( text, where );
+			return !where.empty() && limen::io::readAsString( text, where );
 		}
-		uf::stl::vector<uint8_t> bytes;
-		if ( uf::vfs::exists( path ) && uf::vfs::read( path, bytes ) ) { text.assign( bytes.begin(), bytes.end() ); where = path; return true; }
+		limen::stl::vector<uint8_t> bytes;
+		if ( limen::vfs::exists( path ) && limen::vfs::read( path, bytes ) ) { text.assign( bytes.begin(), bytes.end() ); where = path; return true; }
 		for ( const auto& library : ext::valve::steamLibraries() ) {
 			// the game folder as written, the rest lowercased
 			const auto slash = path.find( '/' );
-			for ( const auto& tried : { path, slash == uf::stl::string::npos ? path : path.substr( 0, slash + 1 ) + uf::string::lowercase( path.substr( slash + 1 ) ) } ) {
+			for ( const auto& tried : { path, slash == limen::stl::string::npos ? path : path.substr( 0, slash + 1 ) + limen::string::lowercase( path.substr( slash + 1 ) ) } ) {
 				where = onDisk( library + "/" + tried );
-				if ( !where.empty() && uf::io::readAsString( text, where ) ) return true;
+				if ( !where.empty() && limen::io::readAsString( text, where ) ) return true;
 			}
 		}
 		return false;
 	}
 	// a scheme over its #base files, bases first; the game searches each file's parent folder, hl2/, platform/
-	bool gather( const uf::stl::string& path, uf::stl::vector<KeyValues>& files, uf::stl::vector<uf::stl::string>& searched, int depth ) {
-		uf::stl::string text, where;
+	bool gather( const limen::stl::string& path, limen::stl::vector<KeyValues>& files, limen::stl::vector<limen::stl::string>& searched, int depth ) {
+		limen::stl::string text, where;
 		if ( depth > 4 || !readText( path, text, where ) ) return false;
 		KeyValues root;
 		ext::valve::parseKeyValues( root, text );
@@ -90,10 +90,10 @@ namespace {
 			// beside it, or in platform/resource where source keeps SourceSchemeBase.res
 			bool found = false;
 			for ( const auto& tried : { dir + "/" + c.value, directoryOf( directoryOf( dir ) ) + "/platform/resource/" + c.value } ) {
-				if ( whole( tried ) || uf::io::exists( directoryOf( tried ) ) ) found = gather( tried, files, searched, depth + 1 );
+				if ( whole( tried ) || limen::io::exists( directoryOf( tried ) ) ) found = gather( tried, files, searched, depth + 1 );
 				if ( found ) break;
 			}
-			if ( !found ) UF_MSG_WARNING( "valve: the scheme {} is over {}, which is not there", where, c.value );
+			if ( !found ) LIMEN_MSG_WARNING( "valve: the scheme {} is over {}, which is not there", where, c.value );
 		}
 		const auto parent = directoryOf( dir );
 		if ( std::find( searched.begin(), searched.end(), parent ) == searched.end() ) searched.emplace_back( parent );
@@ -102,7 +102,7 @@ namespace {
 	}
 }
 
-ext::json::Value ext::valve::schemeToSkin( const KeyValues& root, const uf::stl::vector<uf::stl::string>& fonts ) {
+ext::json::Value ext::valve::schemeToSkin( const KeyValues& root, const limen::stl::vector<limen::stl::string>& fonts ) {
 	ext::json::Value skin;
 	skin["style"] = "bevel";
 	if ( const auto* settings = section( root, "BaseSettings" ) ) {
@@ -129,28 +129,28 @@ ext::json::Value ext::valve::schemeToSkin( const KeyValues& root, const uf::stl:
 	const KeyValues* first = NULL;
 	if ( defaults ) for ( const auto& c : defaults->children ) if ( c.block ) { first = &c; break; }
 	ext::json::Value files;
-	if ( first && !first->get( "name" ).empty() ) files.emplace_back( uf::string::lowercase( first->get( "name" ) ) + ".ttf" );
+	if ( first && !first->get( "name" ).empty() ) files.emplace_back( limen::string::lowercase( first->get( "name" ) ) + ".ttf" );
 	for ( const auto& file : fonts ) files.emplace_back( file );
 	if ( !files.empty() ) skin["font"] = files;
 	if ( first && !first->get( "tall" ).empty() ) skin["size"] = (float) std::atof( first->get( "tall" ).c_str() );
 	return skin;
 }
 
-ext::json::Value ext::valve::loadScheme( const uf::stl::string& path ) {
-	uf::stl::vector<KeyValues> files;
-	uf::stl::vector<uf::stl::string> searched;
+ext::json::Value ext::valve::loadScheme( const limen::stl::string& path ) {
+	limen::stl::vector<KeyValues> files;
+	limen::stl::vector<limen::stl::string> searched;
 	if ( !::gather( path, files, searched, 0 ) ) return {};
 	KeyValues scheme;
 	scheme.block = true;
 	for ( const auto& file : files ) ::merge( scheme, file );
 	// its custom fonts that exist: a regular sans face stands in for the Default font
-	uf::stl::vector<uf::stl::string> fonts;
+	limen::stl::vector<limen::stl::string> fonts;
 	if ( const auto* custom = section( scheme, "CustomFontFiles" ) ) for ( const auto& c : custom->children ) {
 		const auto file = c.block ? c.get( "font" ) : c.value;
-		const auto name = uf::string::lowercase( file.substr( file.find_last_of( '/' ) + 1 ) );
-		if ( name.find( "sans" ) == uf::stl::string::npos || name.find( "bold" ) != uf::stl::string::npos || name.find( "oblique" ) != uf::stl::string::npos || name.find( "italic" ) != uf::stl::string::npos ) continue;
+		const auto name = limen::string::lowercase( file.substr( file.find_last_of( '/' ) + 1 ) );
+		if ( name.find( "sans" ) == limen::stl::string::npos || name.find( "bold" ) != limen::stl::string::npos || name.find( "oblique" ) != limen::stl::string::npos || name.find( "italic" ) != limen::stl::string::npos ) continue;
 		for ( const auto& folder : searched ) {
-			const auto found = ::whole( folder ) ? ::onDisk( folder + "/" + file ) : uf::stl::string();
+			const auto found = ::whole( folder ) ? ::onDisk( folder + "/" + file ) : limen::stl::string();
 			if ( !found.empty() && std::find( fonts.begin(), fonts.end(), found ) == fonts.end() ) { fonts.emplace_back( found ); break; }
 		}
 	}

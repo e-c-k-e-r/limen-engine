@@ -1,7 +1,7 @@
-#if UF_USE_VALL_E
-#include <uf/ext/vall_e/vall_e.h>
-#include <uf/utils/time/time.h>
-#include <uf/ext/audio/pcm.h>
+#if LIMEN_USE_VALL_E
+#include <limen/ext/vall_e/vall_e.h>
+#include <limen/utils/time/time.h>
+#include <limen/ext/audio/pcm.h>
 
 namespace {
 	vall_e_context_t* ctx = NULL;
@@ -18,7 +18,7 @@ void ext::vall_e::initialize( const std::string& model_path, const std::string& 
 
 	::ctx = vall_e_load( params );
 	if ( !::ctx || !::ctx->llama.model || !::ctx->llama.ctx || !::ctx->encodec.ctx  ) {
-		UF_MSG_ERROR("failed to initialize vall_e.cpp");
+		LIMEN_MSG_ERROR("failed to initialize vall_e.cpp");
 		return;
 	}
 }

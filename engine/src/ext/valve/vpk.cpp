@@ -1,15 +1,15 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/bsp.h>
-#include <uf/ext/valve/mdl.h>
-#include <uf/ext/valve/vtf.h>
-#include <uf/ext/valve/vpk.h>
-#include <uf/ext/valve/common.h>
-#include <uf/ext/valve/keyvalues.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/bsp.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/vpk.h>
+#include <limen/ext/valve/common.h>
+#include <limen/ext/valve/keyvalues.h>
 
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/userdata/userdata.h>
-#include <uf/engine/asset/asset.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/userdata/userdata.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/utils/memory/memcpy.h>
 
 #if defined(_WIN32)
 	#include <windows.h>
@@ -19,9 +19,9 @@
 #include <fstream>
 
 namespace impl {
-	uf::stl::vector<uf::stl::string> getSteamLibraries() {
-		uf::stl::vector<uf::stl::string> libraries;
-		uf::stl::string steamPath = "";
+	limen::stl::vector<limen::stl::string> getSteamLibraries() {
+		limen::stl::vector<limen::stl::string> libraries;
+		limen::stl::string steamPath = "";
 
 	#if defined(_WIN32)
 		HKEY hKey;
@@ -37,35 +37,35 @@ namespace impl {
 		const char* home = std::getenv("HOME");
 		if (home) {
 		#if defined(__APPLE__)
-			steamPath = uf::stl::string(home) + "/Library/Application Support/Steam";
+			steamPath = limen::stl::string(home) + "/Library/Application Support/Steam";
 		#else
-			steamPath = uf::stl::string(home) + "/.steam/steam"; // or ~/.local/share/Steam
+			steamPath = limen::stl::string(home) + "/.steam/steam"; // or ~/.local/share/Steam
 		#endif
 		}
 	#endif
 
 		if ( steamPath.empty() ) {
-			UF_MSG_WARNING("Could not locate base Steam installation.");
+			LIMEN_MSG_WARNING("Could not locate base Steam installation.");
 			return libraries;
 		}
 
 		libraries.emplace_back(steamPath + "/steamapps/common");
 
-		uf::stl::string vdfPath = steamPath + "/steamapps/libraryfolders.vdf";
+		limen::stl::string vdfPath = steamPath + "/steamapps/libraryfolders.vdf";
 		std::ifstream file(vdfPath);
 		if ( !file.is_open() ) return libraries;
 
 		ext::valve::KeyValuesOptions options;
 		options.escapes = true;
 		ext::valve::KeyValues vdf;
-		ext::valve::parseKeyValues( vdf, uf::stl::string( std::istreambuf_iterator<char>( file ), std::istreambuf_iterator<char>() ), options );
+		ext::valve::parseKeyValues( vdf, limen::stl::string( std::istreambuf_iterator<char>( file ), std::istreambuf_iterator<char>() ), options );
 		if ( auto* folders = vdf.find( "libraryfolders" ) ) for ( auto& folder : folders->children ) {
 			if ( !folder.block ) continue;
-			uf::stl::string value = folder.get( "path" );
+			limen::stl::string value = folder.get( "path" );
 			if ( value.empty() ) continue;
 
 			std::replace( value.begin(), value.end(), '\\', '/' );
-			value = uf::string::replace(value, "//", "/");
+			value = limen::string::replace(value, "//", "/");
 
 			libraries.emplace_back(value + "/steamapps/common");
 		}
@@ -76,8 +76,8 @@ namespace impl {
 
 namespace {
 	struct VpkMountState {
-		uf::stl::string path;
-		uf::stl::string name;
+		limen::stl::string path;
+		limen::stl::string name;
 
 		bool loaded = false;
 		pod::VpkArchive* archive = NULL;
@@ -86,53 +86,53 @@ namespace {
 			if ( !loaded ) {
 				loaded = true;
 		
-				archive = &uf::asset::add<pod::VpkArchive>(name);
+				archive = &limen::asset::add<pod::VpkArchive>(name);
 				ext::valve::loadVpk( *archive, path );
 			}
 			return archive;
 		}
 	};
 
-	bool exists( pod::Mount& mount, const uf::stl::string& path ) {
-		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	bool exists( pod::Mount& mount, const limen::stl::string& path ) {
+		auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
-		return archive && archive->files.count( uf::string::lowercase( path ) ) > 0;
+		return archive && archive->files.count( limen::string::lowercase( path ) ) > 0;
 	};
-	size_t size( pod::Mount& mount, const uf::stl::string& path ) {
-		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	size_t size( pod::Mount& mount, const limen::stl::string& path ) {
+		auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		if ( !archive ) return 0;
-		auto it = archive->files.find( uf::string::lowercase( path ) );
+		auto it = archive->files.find( limen::string::lowercase( path ) );
 		return it != archive->files.end() ? (it->second.metadata.preloadBytes + it->second.metadata.entryLength) : 0;
 	};
-	size_t mtime( pod::Mount& mount, const uf::stl::string& ) {
+	size_t mtime( pod::Mount& mount, const limen::stl::string& ) {
 		return 0;
 	};
-	bool _read( pod::Mount& mount, const uf::stl::string& path, uf::stl::vector<uint8_t>& buffer) {
-		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	bool _read( pod::Mount& mount, const limen::stl::string& path, limen::stl::vector<uint8_t>& buffer) {
+		auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
-		return archive && ext::valve::readVpk(*archive, uf::string::lowercase( path ), buffer);
+		return archive && ext::valve::readVpk(*archive, limen::string::lowercase( path ), buffer);
 	};
-	bool readRange( pod::Mount& mount, const uf::stl::string& path, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer) {
-		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	bool readRange( pod::Mount& mount, const limen::stl::string& path, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer) {
+		auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
-		return archive && ext::valve::readVpkRange(*archive, uf::string::lowercase( path ), start, len, buffer);
+		return archive && ext::valve::readVpkRange(*archive, limen::string::lowercase( path ), start, len, buffer);
 	};
-	uf::stl::vector<uf::stl::string> list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension = "", bool recursive = false ) {
-		uf::stl::vector<uf::stl::string> results;
-		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	limen::stl::vector<limen::stl::string> list( pod::Mount& mount, const limen::stl::string& dir, const limen::stl::string& extension = "", bool recursive = false ) {
+		limen::stl::vector<limen::stl::string> results;
+		auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		if ( !archive ) return results;
 
-		uf::stl::string searchDir = uf::string::lowercase(dir);
-		uf::stl::string searchExt = uf::string::lowercase(extension);
+		limen::stl::string searchDir = limen::string::lowercase(dir);
+		limen::stl::string searchExt = limen::string::lowercase(extension);
 
 		for ( const auto& [filePath, entry] : archive->files ) {
 			if ( !searchDir.empty() && !filePath.starts_with(searchDir) ) continue;
 
 			if ( !recursive ) {
-				uf::stl::string remainder = filePath.substr(searchDir.length());
-				if ( remainder.find('/') != uf::stl::string::npos ) continue;
+				limen::stl::string remainder = filePath.substr(searchDir.length());
+				if ( remainder.find('/') != limen::stl::string::npos ) continue;
 			}
 
 			if ( !searchExt.empty() && !filePath.ends_with(searchExt) ) continue;
@@ -166,7 +166,7 @@ namespace {
 
 		if (ctx->cursor < ctx->preloadBytes) {
 			size_t preloadRead = std::min(bytesToRead, ctx->preloadBytes - ctx->cursor);
-			uf::stl::memcpy(out, ctx->preloadData + ctx->cursor, preloadRead);
+			limen::stl::memcpy(out, ctx->preloadData + ctx->cursor, preloadRead);
 
 			ctx->cursor += preloadRead;
 			out += preloadRead;
@@ -212,12 +212,12 @@ namespace {
 		delete ctx;
 	}
 
-	pod::File open(pod::Mount& mount, const uf::stl::string& path) {
-		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	pod::File open(pod::Mount& mount, const limen::stl::string& path) {
+		auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		if ( !archive ) return pod::File{};
 
-		auto it = archive->files.find( uf::string::lowercase(path) );
+		auto it = archive->files.find( limen::string::lowercase(path) );
 		if ( it == archive->files.end() ) return pod::File{};
 
 		const auto& entry = it->second;
@@ -229,7 +229,7 @@ namespace {
 		ctx->cursor = 0;
 
 		if ( ctx->entryLength > 0 ) {
-			uf::stl::string archivePath;
+			limen::stl::string archivePath;
 
 			if ( entry.metadata.archiveIndex == 0x7FFF ) {
 				archivePath = archive->basePath + "_dir.vpk";
@@ -241,7 +241,7 @@ namespace {
 
 			ctx->chunkHandle = fopen(archivePath.c_str(), "rb");
 			if ( !ctx->chunkHandle ) {
-				UF_MSG_ERROR("Failed to open VPK chunk for streaming: {}", archivePath);
+				LIMEN_MSG_ERROR("Failed to open VPK chunk for streaming: {}", archivePath);
 				delete ctx;
 				return pod::File{};
 			}
@@ -257,16 +257,16 @@ namespace {
 	}
 }
 
-pod::Mount ext::valve::createVpkMount( const uf::stl::string& uri, int priority ) {
-	uf::stl::string prefix;
-	uf::stl::string path;
-	uf::io::splitUri( uri, prefix, path );
+pod::Mount ext::valve::createVpkMount( const limen::stl::string& uri, int priority ) {
+	limen::stl::string prefix;
+	limen::stl::string path;
+	limen::io::splitUri( uri, prefix, path );
 
 	pod::Mount mount;
 	mount.prefix = prefix;
 	mount.path = path;
 	mount.priority = priority;
-	mount.userdata = uf::userdata::create<VpkMountState>();
+	mount.userdata = limen::userdata::create<VpkMountState>();
 	mount.exists = ::exists;
 	mount.size = ::size;
 	mount.list = ::list;
@@ -275,11 +275,11 @@ pod::Mount ext::valve::createVpkMount( const uf::stl::string& uri, int priority 
 	mount.read = ::_read;
 	mount.readRange = ::readRange;
 	
-	auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
+	auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
 	auto libraries = impl::getSteamLibraries();
 	for ( const auto& lib : libraries ) {
-		uf::stl::string fullPath = lib + "/" + path;
-		if ( !uf::io::exists(fullPath) ) {
+		limen::stl::string fullPath = lib + "/" + path;
+		if ( !limen::io::exists(fullPath) ) {
 			continue;
 		}
 		state.path = fullPath;
@@ -287,34 +287,34 @@ pod::Mount ext::valve::createVpkMount( const uf::stl::string& uri, int priority 
 	}
 
 	if ( state.path.empty() ) {
-		UF_MSG_WARNING("Could not resolve VPK path: {}", path);
+		LIMEN_MSG_WARNING("Could not resolve VPK path: {}", path);
 		state.path = path;
 	} else {
-		UF_MSG_DEBUG_IN(Asset, "Mounted VPK: {}", state.path);
+		LIMEN_MSG_DEBUG_IN(Asset, "Mounted VPK: {}", state.path);
 	}
 	state.name = FMT_FORMAT("vpk://{}", path);
 
 	return mount;
 }
-bool ext::valve::loadVpk( pod::VpkArchive& vpk, const uf::stl::string& path ) {
-	uf::stl::vector<uint8_t> buffer;
-	if ( !uf::io::readAsBuffer(buffer, path) ) return false;
+bool ext::valve::loadVpk( pod::VpkArchive& vpk, const limen::stl::string& path ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::readAsBuffer(buffer, path) ) return false;
 
 	size_t dirPos = path.find("_dir.vpk");
-	if ( dirPos == uf::stl::string::npos ) return false;
+	if ( dirPos == limen::stl::string::npos ) return false;
 	vpk.basePath = path.substr(0, dirPos);
 
 	size_t offset = 0;
 
 	auto readBytes = [&](void* dest, size_t len) -> bool {
 		if (offset + len > buffer.size()) return false;
-		uf::stl::memcpy(dest, buffer.data() + offset, len);
+		limen::stl::memcpy(dest, buffer.data() + offset, len);
 		offset += len;
 		return true;
 	};
 
-	auto readString = [&]() -> uf::stl::string {
-		uf::stl::string str;
+	auto readString = [&]() -> limen::stl::string {
+		limen::stl::string str;
 		while (offset < buffer.size()) {
 			char c = (char)buffer[offset++];
 			if (c == '\0') break;
@@ -335,26 +335,26 @@ bool ext::valve::loadVpk( pod::VpkArchive& vpk, const uf::stl::string& path ) {
 	uint32_t headerSize = (version == 1) ? 12 : 28;
 
 	while ( true ) {
-		uf::stl::string ext = readString();
+		limen::stl::string ext = readString();
 		if ( ext.empty() ) break;
 
 		while ( true ) {
-			uf::stl::string dir = readString();
+			limen::stl::string dir = readString();
 			if ( dir.empty() ) break;
 
 			while ( true ) {
-				uf::stl::string name = readString();
+				limen::stl::string name = readString();
 				if ( name.empty() ) break;
 
 				// construct path
-				uf::stl::string fullPath = dir == " " ? "" : (dir + "/");
+				limen::stl::string fullPath = dir == " " ? "" : (dir + "/");
 				fullPath += name + "." + ext;
 				std::replace( fullPath.begin(), fullPath.end(), '\\', '/' );
 				std::transform( fullPath.begin(), fullPath.end(), fullPath.begin(), ::tolower );
 
 				// read data
 				auto& entry = vpk.files[fullPath];
-				//UF_MSG_DEBUG("path={}, entry={}", path, fullPath);
+				//LIMEN_MSG_DEBUG("path={}, entry={}", path, fullPath);
 				if ( !readBytes(&entry.metadata, sizeof(pod::VpkData)) ) return false;
 
 				if ( entry.metadata.preloadBytes > 0 ) {
@@ -369,7 +369,7 @@ bool ext::valve::loadVpk( pod::VpkArchive& vpk, const uf::stl::string& path ) {
 	return true;
 }
 
-bool ext::valve::readVpk( const pod::VpkArchive& vpk, const uf::stl::string& path, uf::stl::vector<uint8_t>& buffer ) {
+bool ext::valve::readVpk( const pod::VpkArchive& vpk, const limen::stl::string& path, limen::stl::vector<uint8_t>& buffer ) {
 	auto it = vpk.files.find( path );
 	if ( it == vpk.files.end() ) return false;
 
@@ -378,12 +378,12 @@ bool ext::valve::readVpk( const pod::VpkArchive& vpk, const uf::stl::string& pat
 
 	// copy preload
 	if ( entry.metadata.preloadBytes > 0 ) {
-		uf::stl::memcpy(buffer.data(), entry.preloadData.data(), entry.metadata.preloadBytes);
+		limen::stl::memcpy(buffer.data(), entry.preloadData.data(), entry.metadata.preloadBytes);
 	}
 
 	// read payload from disk
 	if ( entry.metadata.entryLength > 0 ) {
-		uf::stl::string archivePath;
+		limen::stl::string archivePath;
 		size_t fileOffset = 0;
 
 		if ( entry.metadata.archiveIndex == 0x7FFF ) {
@@ -402,7 +402,7 @@ bool ext::valve::readVpk( const pod::VpkArchive& vpk, const uf::stl::string& pat
 			file.read((char*)(buffer.data() + entry.metadata.preloadBytes), entry.metadata.entryLength);
 		} else {
 			buffer.clear();
-			UF_MSG_ERROR("Failed to open VPK chunk: {}", archivePath);
+			LIMEN_MSG_ERROR("Failed to open VPK chunk: {}", archivePath);
 			return false;
 		}
 	}
@@ -410,28 +410,28 @@ bool ext::valve::readVpk( const pod::VpkArchive& vpk, const uf::stl::string& pat
 	return true;
 }
 
-uf::vfs::Mount ext::valve::mountVpk( const uf::stl::string& uri, bool temp ) {
-	return uf::vfs::mount( ext::valve::createVpkMount( FMT_FORMAT( "valve://{}", uri ), 10 ), temp );
+limen::vfs::Mount ext::valve::mountVpk( const limen::stl::string& uri, bool temp ) {
+	return limen::vfs::mount( ext::valve::createVpkMount( FMT_FORMAT( "valve://{}", uri ), 10 ), temp );
 }
-uf::stl::vector<uf::stl::string> ext::valve::steamLibraries() { return impl::getSteamLibraries(); }
-uf::vfs::Mount ext::valve::mountGame( const uf::stl::string& uri, bool temp ) {
-	uf::stl::string path = "";
+limen::stl::vector<limen::stl::string> ext::valve::steamLibraries() { return impl::getSteamLibraries(); }
+limen::vfs::Mount ext::valve::mountGame( const limen::stl::string& uri, bool temp ) {
+	limen::stl::string path = "";
 	auto libraries = impl::getSteamLibraries();
 	for ( const auto& lib : libraries ) {
-		uf::stl::string fullPath = lib + "/" + uri;
-		if ( !uf::io::exists(fullPath) ) {
+		limen::stl::string fullPath = lib + "/" + uri;
+		if ( !limen::io::exists(fullPath) ) {
 			continue;
 		}
 		path = fullPath;
 		break;
 	}
 	if ( path.empty() ) {
-		UF_MSG_ERROR("Failed to mount game: {}", uri);
+		LIMEN_MSG_ERROR("Failed to mount game: {}", uri);
 		return { 0 };
 	}
-	return uf::vfs::mount( uf::vfs::createDiskMount( FMT_FORMAT( "game://{}", path ), 11 ), temp ); // for some reason a lower priority makes the footstep sound CS:S's
+	return limen::vfs::mount( limen::vfs::createDiskMount( FMT_FORMAT( "game://{}", path ), 11 ), temp ); // for some reason a lower priority makes the footstep sound CS:S's
 }
-bool ext::valve::readVpkRange( const pod::VpkArchive& vpk, const uf::stl::string& path, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer ) {
+bool ext::valve::readVpkRange( const pod::VpkArchive& vpk, const limen::stl::string& path, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer ) {
 	auto it = vpk.files.find( path );
 	if ( it == vpk.files.end() ) return false;
 
@@ -450,7 +450,7 @@ bool ext::valve::readVpkRange( const pod::VpkArchive& vpk, const uf::stl::string
 
 	if ( start < entry.metadata.preloadBytes ) {
 		size_t preloadRead = std::min(len, (size_t)entry.metadata.preloadBytes - start);
-		uf::stl::memcpy(buffer.data(), entry.preloadData.data() + start, preloadRead);
+		limen::stl::memcpy(buffer.data(), entry.preloadData.data() + start, preloadRead);
 
 		bufferOffset += preloadRead;
 		start += preloadRead;
@@ -460,7 +460,7 @@ bool ext::valve::readVpkRange( const pod::VpkArchive& vpk, const uf::stl::string
 	if ( len > 0 ) {
 		size_t diskStart = start - entry.metadata.preloadBytes;
 
-		uf::stl::string archivePath;
+		limen::stl::string archivePath;
 		size_t fileOffset = 0;
 
 		if ( entry.metadata.archiveIndex == 0x7FFF ) {
@@ -486,7 +486,7 @@ bool ext::valve::readVpkRange( const pod::VpkArchive& vpk, const uf::stl::string
 			}
 		} else {
 			buffer.clear();
-			UF_MSG_ERROR("Failed to open VPK chunk for ranged read: {}", archivePath);
+			LIMEN_MSG_ERROR("Failed to open VPK chunk for ranged read: {}", archivePath);
 			return false;
 		}
 	}

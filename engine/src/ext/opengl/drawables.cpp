@@ -1,42 +1,42 @@
-#if UF_USE_OPENGL
-#include <uf/ext/opengl/opengl.h>
+#if LIMEN_USE_OPENGL
+#include <limen/ext/opengl/opengl.h>
 #include "backend.h"
-#include <uf/ext/opengl/graphic.h>
-#include <uf/utils/debug/profile.h>
+#include <limen/ext/opengl/graphic.h>
+#include <limen/utils/debug/profile.h>
 #include <mutex>
 
 // drawables: a registered mesh (the engine's, by reference: GL draws from its arrays) drawn in a scene; the graphic is ours
 namespace {
 	constexpr uint8_t BURIED_TICKS = 8; // destroyed once nothing recorded uses it
-	using A = uf::renderer::SceneArray;
+	using A = limen::renderer::SceneArray;
 
-	struct Mesh { uf::Mesh* mesh = NULL; bool live = false; };
+	struct Mesh { limen::Mesh* mesh = NULL; bool live = false; };
 	struct Held {
-		uf::renderer::SceneId scene = 0;
-		uf::renderer::MeshId mesh = 0;
-		uf::renderer::DrawState state;
+		limen::renderer::SceneId scene = 0;
+		limen::renderer::MeshId mesh = 0;
+		limen::renderer::DrawState state;
 		ext::opengl::Graphic graphic;
-		uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), what it draws instead of the mesh's
-		uf::stl::vector<uint64_t> bound; // scene arrays as bound
+		limen::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), what it draws instead of the mesh's
+		limen::stl::vector<uint64_t> bound; // scene arrays as bound
 		uint32_t images = 0; // scene images version as bound
 	};
 	std::mutex drawablesMutex;
-	uf::stl::vector<Mesh> meshes( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::MeshId> unusedMeshes;
-	uf::stl::vector<Held*> drawables( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::DrawableId> unusedDrawables;
+	limen::stl::vector<Mesh> meshes( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::MeshId> unusedMeshes;
+	limen::stl::vector<Held*> drawables( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::DrawableId> unusedDrawables;
 	struct Buried { Held* drawable = NULL; uint8_t ticks = BURIED_TICKS; };
-	uf::stl::vector<Buried> graveyard;
+	limen::stl::vector<Buried> graveyard;
 
 	// id = slot | generation << SLOT_BITS, so a stale id (an entity collected a frame after its scene) names nothing
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
-	uf::stl::vector<uint32_t> drawableGenerations( 1, 1 ), meshGenerations( 1, 1 );
+	limen::stl::vector<uint32_t> drawableGenerations( 1, 1 ), meshGenerations( 1, 1 );
 	uint32_t nextGeneration( uint32_t g ) { const uint32_t n = ( g + 1 ) & ( ~0u >> SLOT_BITS ); return n ? n : 1; }
-	Held* drawableOf( uf::renderer::DrawableId id ) {
+	Held* drawableOf( limen::renderer::DrawableId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::drawables.size() && ::drawableGenerations[slot] == ( id >> SLOT_BITS ) ? ::drawables[slot] : NULL;
 	}
-	Mesh* meshOf( uf::renderer::MeshId id ) {
+	Mesh* meshOf( limen::renderer::MeshId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::meshes.size() && ::meshes[slot].live && ::meshGenerations[slot] == ( id >> SLOT_BITS ) ? &::meshes[slot] : NULL;
 	}
@@ -45,7 +45,7 @@ namespace {
 
 	// textures: the scene's images, 2D then cubes (index = place among its kind); fixed function draws no cube, those stay empty
 	void bindTextures( Held& d ) {
-		static thread_local uf::stl::vector<uf::renderer::TextureId> flat, cubes;
+		static thread_local limen::stl::vector<limen::renderer::TextureId> flat, cubes;
 		int32_t sky = -1;
 		if ( !ext::opengl::sceneImages( d.scene, flat, cubes, sky ) ) { flat.clear(); cubes.clear(); }
 		d.images = ext::opengl::sceneImagesVersion( d.scene );
@@ -92,25 +92,25 @@ namespace {
 		attribute.length = d.commands.size() * sizeof(pod::DrawCommand);
 		indirect.count = d.commands.size();
 	}
-	ext::opengl::enums::CullMode::type_t cullOf( uf::renderer::Cull cull ) {
+	ext::opengl::enums::CullMode::type_t cullOf( limen::renderer::Cull cull ) {
 		switch ( cull ) {
-			case uf::renderer::Cull::NONE: return ext::opengl::enums::CullMode::NONE;
-			case uf::renderer::Cull::FRONT: return ext::opengl::enums::CullMode::FRONT;
-			case uf::renderer::Cull::BOTH: return ext::opengl::enums::CullMode::BOTH;
+			case limen::renderer::Cull::NONE: return ext::opengl::enums::CullMode::NONE;
+			case limen::renderer::Cull::FRONT: return ext::opengl::enums::CullMode::FRONT;
+			case limen::renderer::Cull::BOTH: return ext::opengl::enums::CullMode::BOTH;
 			default: return ext::opengl::enums::CullMode::BACK;
 		}
 	}
 }
 
-uf::renderer::MeshId ext::opengl::registerMesh( const uf::Mesh& mesh ) {
+limen::renderer::MeshId ext::opengl::registerMesh( const limen::Mesh& mesh ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	uint32_t slot;
 	if ( !::unusedMeshes.empty() ) { slot = ::unusedMeshes.back(); ::unusedMeshes.pop_back(); }
 	else { slot = (uint32_t) ::meshes.size(); ::meshes.emplace_back(); ::meshGenerations.emplace_back( 1 ); }
-	::meshes[slot] = { const_cast<uf::Mesh*>( &mesh ), true };
+	::meshes[slot] = { const_cast<limen::Mesh*>( &mesh ), true };
 	return ( ::meshGenerations[slot] << SLOT_BITS ) | slot;
 }
-void ext::opengl::destroyMesh( uf::renderer::MeshId id ) {
+void ext::opengl::destroyMesh( limen::renderer::MeshId id ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	if ( !::meshOf( id ) ) return;
 	const uint32_t slot = id & SLOT_MASK;
@@ -118,7 +118,7 @@ void ext::opengl::destroyMesh( uf::renderer::MeshId id ) {
 	::meshGenerations[slot] = ::nextGeneration( ::meshGenerations[slot] );
 	::unusedMeshes.emplace_back( slot );
 }
-uf::renderer::DrawableId ext::opengl::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId meshId, const uf::renderer::DrawState& state ) {
+limen::renderer::DrawableId ext::opengl::addDrawable( limen::renderer::SceneId scene, limen::renderer::MeshId meshId, const limen::renderer::DrawState& state ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
 	if ( !held ) return 0;
@@ -148,7 +148,7 @@ uf::renderer::DrawableId ext::opengl::addDrawable( uf::renderer::SceneId scene, 
 	::drawables[slot] = d;
 	return ( ::drawableGenerations[slot] << SLOT_BITS ) | slot;
 }
-void ext::opengl::removeDrawable( uf::renderer::DrawableId id ) {
+void ext::opengl::removeDrawable( limen::renderer::DrawableId id ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* d = ::drawableOf( id );
 	if ( !d ) return;
@@ -160,11 +160,11 @@ void ext::opengl::removeDrawable( uf::renderer::DrawableId id ) {
 	ext::opengl::states::rebuild = true;
 }
 // GL draws from the mesh's arrays as it records: pointed at them again (they may have moved), recorded again
-bool ext::opengl::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given ) {
+bool ext::opengl::updateMesh( limen::renderer::MeshId meshId, const limen::Mesh& given ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
 	if ( !held ) return false;
-	held->mesh = const_cast<uf::Mesh*>( &given );
+	held->mesh = const_cast<limen::Mesh*>( &given );
 	bool rebuilt = false;
 	for ( auto* d : ::drawables ) {
 		if ( !d || d->mesh != meshId ) continue;
@@ -174,7 +174,7 @@ bool ext::opengl::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given
 	if ( rebuilt ) ext::opengl::states::rebuild = true;
 	return rebuilt;
 }
-void ext::opengl::updateDraws( uf::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
+void ext::opengl::updateDraws( limen::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* d = ::drawableOf( id );
 	if ( !d ) return;
@@ -182,9 +182,9 @@ void ext::opengl::updateDraws( uf::renderer::DrawableId id, const pod::DrawComma
 	::useCommands( *d );
 	ext::opengl::states::rebuild = true;
 }
-void ext::opengl::drawableGraphics( uf::stl::vector<ext::opengl::Graphic*>& out, bool initialized ) {
+void ext::opengl::drawableGraphics( limen::stl::vector<ext::opengl::Graphic*>& out, bool initialized ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
-	uf::renderer::SceneId scene = 0; bool live = false; // asked again only for another scene: each ask takes the scenes' lock
+	limen::renderer::SceneId scene = 0; bool live = false; // asked again only for another scene: each ask takes the scenes' lock
 	for ( auto* d : ::drawables ) {
 		if ( !d || !d->graphic.process || d->graphic.initialized != initialized || !::meshOf( d->mesh ) ) continue;
 		if ( d->scene != scene ) { scene = d->scene; live = ext::opengl::sceneLive( scene ); }
@@ -196,10 +196,10 @@ void ext::opengl::drawableGraphics( uf::stl::vector<ext::opengl::Graphic*>& out,
 void ext::opengl::tickDrawables( bool all ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	// each scene asked once a tick, not per drawable: each ask takes the scenes' lock, which was most of the Dreamcast's renderer tick
-	struct Seen { uf::renderer::SceneId scene = 0; bool live = false; uint32_t images = 0; uint64_t arrays[(size_t) A::COUNT] = {}; };
-	static uf::stl::vector<Seen> seen; // (the renderer's tick is one thread's)
+	struct Seen { limen::renderer::SceneId scene = 0; bool live = false; uint32_t images = 0; uint64_t arrays[(size_t) A::COUNT] = {}; };
+	static limen::stl::vector<Seen> seen; // (the renderer's tick is one thread's)
 	seen.clear();
-	auto seenOf = []( uf::renderer::SceneId id ) -> const Seen& {
+	auto seenOf = []( limen::renderer::SceneId id ) -> const Seen& {
 		for ( auto& s : seen ) if ( s.scene == id ) return s;
 		auto& s = seen.emplace_back();
 		s.scene = id;

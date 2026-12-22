@@ -1,8 +1,8 @@
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
-#include "../../engine/ext/audio/song/behavior.h"
-#include <uf/utils/string/ext.h>
-#include <uf/engine/sound/sound.h>
+#include "../../engine/audio/song/behavior.h"
+#include <limen/utils/string/ext.h>
+#include <limen/engine/sound/sound.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,10 +10,10 @@
 
 namespace impl {
 	void parseEnvSoundTree(
-		uf::stl::reader& reader,
-		const uf::stl::unordered_map<int32_t, uf::stl::string>& tagMap,
-		const uf::stl::unordered_map<int32_t, uf::stl::string>& valueMap,
-		uf::stl::string currentTags,
+		limen::stl::reader& reader,
+		const limen::stl::unordered_map<int32_t, limen::stl::string>& tagMap,
+		const limen::stl::unordered_map<int32_t, limen::stl::string>& valueMap,
+		limen::stl::string currentTags,
 		impl::DarkContext& ctx
 	) {
 		const auto* dataSize = reader.read<int32_t>();
@@ -32,11 +32,11 @@ namespace impl {
 			const auto* key = reader.read<cTagDBKey>();
 			if (!key) return;
 
-			uf::stl::string newTags = currentTags;
+			limen::stl::string newTags = currentTags;
 			if (!newTags.empty()) newTags += ", ";
 
-			uf::stl::string tagName = tagMap.count(key->type) ? tagMap.at(key->type) : FMT_FORMAT("UnknownTag_{}", key->type);
-			uf::stl::string valueNames = "";
+			limen::stl::string tagName = tagMap.count(key->type) ? tagMap.at(key->type) : FMT_FORMAT("UnknownTag_{}", key->type);
+			limen::stl::string valueNames = "";
 
 			bool isEnum = false;
 			for (int v = 0; v < 8; ++v) {
@@ -60,7 +60,7 @@ namespace impl {
 	}
 
 	void parseSchSamp( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		while ( !reader.eof() ) {
 			const auto* pObjId = reader.read<int32_t>();
@@ -79,7 +79,7 @@ namespace impl {
 				const char* strData = reader.read< char >(strLen);
 				if ( !strData ) break;
 
-				uf::stl::string sampleName(strData, strnlen(strData, strLen));
+				limen::stl::string sampleName(strData, strnlen(strData, strLen));
 
 				const auto* pFreq = reader.read<uint8_t>();
 				if ( !pFreq ) break;
@@ -95,7 +95,7 @@ namespace impl {
 
 	void parseSchemas( impl::DarkContext& ctx ) {
 		for ( const auto& [objId, wavs] : ctx.properties.schSamps ) {
-			uf::stl::string schemaName;
+			limen::stl::string schemaName;
 
 			if ( ctx.customNames.count(objId) ) {
 				schemaName = ctx.customNames.at(objId);
@@ -116,17 +116,17 @@ namespace impl {
 			ctx.findInheritedProperty(objId, ctx.properties.schAction, schema.action);
 
 			for ( const auto& sample : wavs ) {
-				uf::stl::string wavLower = sample.name;
+				limen::stl::string wavLower = sample.name;
 				std::transform(wavLower.begin(), wavLower.end(), wavLower.begin(), ::tolower);
 				if (!wavLower.ends_with(".wav")) wavLower += ".wav";
 
-				uf::stl::string baseName = wavLower;
+				limen::stl::string baseName = wavLower;
 				size_t slashPos = baseName.find_last_of('/');
-				if (slashPos != uf::stl::string::npos) {
+				if (slashPos != limen::stl::string::npos) {
 					baseName = baseName.substr(slashPos + 1);
 				}
 
-				uf::stl::string resolvedPath = "SND://" + baseName;
+				limen::stl::string resolvedPath = "SND://" + baseName;
 				if ( ctx.fileDatabase.count(baseName) ) {
 					resolvedPath = ctx.fileDatabase[baseName];
 				}
@@ -142,18 +142,18 @@ namespace impl {
 		}
 	}
 
-	bool parseSong( const uf::stl::vector<uint8_t>& buffer, impl::Song& outSong ) {
-		uf::stl::reader reader(buffer, 0, buffer.size());
+	bool parseSong( const limen::stl::vector<uint8_t>& buffer, impl::Song& outSong ) {
+		limen::stl::reader reader(buffer, 0, buffer.size());
 
 		const auto* fileVersion = reader.read<uint32_t>();
 		if ( !fileVersion ) return false;
 		if ( *fileVersion != 1) {
-			UF_MSG_WARNING("Song file version mismatch (expected 1, got {})", *fileVersion);
+			LIMEN_MSG_WARNING("Song file version mismatch (expected 1, got {})", *fileVersion);
 		}
 
 		const auto* songInfo = reader.read<impl::sSongInfo>();
 		if ( !songInfo ) return false;
-		outSong.id = uf::stl::string(songInfo->id, strnlen(songInfo->id, kSONG_MaxStringLen));
+		outSong.id = limen::stl::string(songInfo->id, strnlen(songInfo->id, kSONG_MaxStringLen));
 
 		const auto* numGlobalEvents = reader.read<uint32_t>();
 		if ( !numGlobalEvents ) return false;
@@ -162,10 +162,10 @@ namespace impl {
 			const auto* evtInfo = reader.read<impl::sSongEventInfo>();
 			if ( !evtInfo ) break;
 
-			UF_MSG_DEBUG_IN(Asset, "Song Global Event: {}, flags: {}", evtInfo->eventString, evtInfo->flags);
+			LIMEN_MSG_DEBUG_IN(Asset, "Song Global Event: {}, flags: {}", evtInfo->eventString, evtInfo->flags);
 
 			auto& evt = outSong.globalEvents.emplace_back();
-			evt.eventString = uf::stl::string(evtInfo->eventString, strnlen(evtInfo->eventString, kSONG_MaxStringLen));
+			evt.eventString = limen::stl::string(evtInfo->eventString, strnlen(evtInfo->eventString, kSONG_MaxStringLen));
 			evt.flags = evtInfo->flags;
 
 			const auto* numGotos = reader.read<uint32_t>();
@@ -174,7 +174,7 @@ namespace impl {
 			for ( uint32_t j = 0; j < *numGotos; ++j ) {
 				const auto* gotoInfo = reader.read<impl::sSongGotoInfo>();
 				if ( !gotoInfo ) break;
-				UF_MSG_DEBUG_IN(Asset, "  -> Goto section: {}, prob: {}", gotoInfo->sectionIndex, gotoInfo->probability);
+				LIMEN_MSG_DEBUG_IN(Asset, "  -> Goto section: {}, prob: {}", gotoInfo->sectionIndex, gotoInfo->probability);
 				evt.gotos.emplace_back(SongGoto{ gotoInfo->sectionIndex, gotoInfo->probability });
 			}
 		}
@@ -187,7 +187,7 @@ namespace impl {
 			if ( !secInfo ) break;
 
 			auto& sec = outSong.sections.emplace_back();
-			sec.id = uf::stl::string(secInfo->id, strnlen(secInfo->id, kSONG_MaxStringLen));
+			sec.id = limen::stl::string(secInfo->id, strnlen(secInfo->id, kSONG_MaxStringLen));
 			sec.volume = secInfo->volume;
 			sec.loopCount = secInfo->loopCount;
 
@@ -198,7 +198,7 @@ namespace impl {
 				const auto* sampInfo = reader.read<impl::sSongSampleInfo>();
 				if ( !sampInfo ) break;
 
-				uf::stl::string sampleName = uf::stl::string(sampInfo->name, strnlen(sampInfo->name, kSONG_MaxStringLen));
+				limen::stl::string sampleName = limen::stl::string(sampInfo->name, strnlen(sampInfo->name, kSONG_MaxStringLen));
 				sec.samples.emplace_back(SongSample{ sampleName });
 			}
 
@@ -210,7 +210,7 @@ namespace impl {
 				if ( !evtInfo ) break;
 
 				auto& evt = sec.events.emplace_back();
-				evt.eventString = uf::stl::string(evtInfo->eventString, strnlen(evtInfo->eventString, kSONG_MaxStringLen));
+				evt.eventString = limen::stl::string(evtInfo->eventString, strnlen(evtInfo->eventString, kSONG_MaxStringLen));
 				evt.flags = evtInfo->flags;
 
 				const auto* numGotos = reader.read<uint32_t>();
@@ -227,40 +227,40 @@ namespace impl {
 		return true;
 	}
 
-	void processSongs( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		uf::stl::vector<uf::stl::string> songFiles = uf::vfs::list("SND://song/", ".snc");
-		if ( songFiles.empty() ) songFiles = uf::vfs::list("SND://", ".snc");
+	void processSongs( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		limen::stl::vector<limen::stl::string> songFiles = limen::vfs::list("SND://song/", ".snc");
+		if ( songFiles.empty() ) songFiles = limen::vfs::list("SND://", ".snc");
 
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 
 		model.root.children.emplace_back( nodeID );
-		auto& builder = uf::graph::builderOf( import, node );
+		auto& builder = limen::graph::builderOf( import, node );
 		builder.name( "Song" );
 
-		uf::stl::string missionSong = "";
+		limen::stl::string missionSong = "";
 		if ( ctx.inventory.count("SONGPARAMS") > 0 ) {
 			const auto& item = ctx.inventory.at("SONGPARAMS");
-			uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+			limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 			size_t readLen = std::min<size_t>(item.len(), 32);
 			const char* songData = reader.read< char >(readLen);
 
 			if ( songData ) {
-				missionSong = uf::stl::string(songData, strnlen(songData, readLen));
+				missionSong = limen::stl::string(songData, strnlen(songData, readLen));
 			}
 		}
-		// ext::SongBehavior's `music`: the mission's song, the theme markers, the songs
+		// limen::SongBehavior's `music`: the mission's song, the theme markers, the songs
 		builder.set( "music.song", missionSong );
 
 		// theme markers: ambient sounds with AmbientHacked flag 16
-		uf::stl::vector<ext::SongBehavior::Marker> markers;
+		limen::stl::vector<limen::SongBehavior::Marker> markers;
 		for ( size_t other = 0; other < model.nodes.size(); ++other ) {
 			auto object = ctx.nodeObjects.find( other );
 			if ( object == ctx.nodeObjects.end() || !object->second.ambient || !( object->second.ambient->flags & 16 ) ) continue;
 			auto& marker = markers.emplace_back();
-			marker.position = uf::graph::localOf( import, (int32_t) other ).position;
+			marker.position = limen::graph::localOf( import, (int32_t) other ).position;
 			marker.radius = object->second.ambient->radius;
 			marker.theme = object->second.ambient->schema;
 		}
@@ -268,26 +268,26 @@ namespace impl {
 
 		// the game's song as the player's
 		const auto eventOf = []( const impl::SongEvent& from ) {
-			ext::SongBehavior::Event event;
+			limen::SongBehavior::Event event;
 			event.event = from.eventString;
 			event.flags = from.flags;
-			for ( const auto& to : from.gotos ) event.gotos.emplace_back( ext::SongBehavior::Goto{ to.sectionIndex, to.probability } );
+			for ( const auto& to : from.gotos ) event.gotos.emplace_back( limen::SongBehavior::Goto{ to.sectionIndex, to.probability } );
 			return event;
 		};
-		uf::stl::map<uf::stl::string, ext::SongBehavior::Song> songs;
+		limen::stl::map<limen::stl::string, limen::SongBehavior::Song> songs;
 		for ( const auto& sncPath : songFiles ) {
-			uf::stl::vector<uint8_t> sncBuf;
+			limen::stl::vector<uint8_t> sncBuf;
 			impl::Song song;
 
-			if ( !uf::io::readAsBuffer( sncBuf, sncPath ) || !impl::parseSong( sncBuf, song ) ) continue;
+			if ( !limen::io::readAsBuffer( sncBuf, sncPath ) || !impl::parseSong( sncBuf, song ) ) continue;
 
-			uf::stl::string songId = sncPath;
+			limen::stl::string songId = sncPath;
 
 			size_t slashPos = songId.find_last_of('/');
-			if ( slashPos != uf::stl::string::npos ) songId = songId.substr(slashPos + 1);
+			if ( slashPos != limen::stl::string::npos ) songId = songId.substr(slashPos + 1);
 
 			size_t dotPos = songId.find_last_of('.');
-			if ( dotPos != uf::stl::string::npos ) songId = songId.substr(0, dotPos);
+			if ( dotPos != limen::stl::string::npos ) songId = songId.substr(0, dotPos);
 
 			std::transform(songId.begin(), songId.end(), songId.begin(), ::tolower);
 
@@ -309,15 +309,15 @@ namespace impl {
 			builder.behavior( "SongBehavior" );
 		}
 	}
-	// the mission's schemas as `sound.schemas` for uf::sound's `schema:` and `tags:`: volume from millibels,
+	// the mission's schemas as `sound.schemas` for limen::sound's `schema:` and `tags:`: volume from millibels,
 	// radius by the game's rule, 5000 + volume over 55 feet; once if flagged
-	void processSchema( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		uf::stl::vector<uf::sound::Schema> schemas;
+	void processSchema( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		limen::stl::vector<limen::sound::Schema> schemas;
 		for ( const auto& [id, schema] : ctx.schemas ) {
 			if ( schema.wavs.empty() ) continue;
 			auto& converted = schemas.emplace_back();
-			converted.name = uf::string::lowercase( schema.name );
-			converted.tags = uf::sound::tagsOf( schema.classTag );
+			converted.name = limen::string::lowercase( schema.name );
+			converted.tags = limen::sound::tagsOf( schema.classTag );
 			for ( const auto& wav : schema.wavs ) converted.waves.emplace_back( wav.name );
 			const float volume = schema.hasPlayParams ? (float) schema.playParams.volume : 0.0f;
 			converted.volume = std::pow( 10.0f, volume / 2000.0f );
@@ -325,9 +325,9 @@ namespace impl {
 			converted.once = schema.hasPlayParams && ( schema.playParams.flags & impl::PropertySchPlayParams::SCH_PLAY_ONCE ) != 0;
 		}
 		// sorted by name: the game's tie-break is unknown, this one is stable
-		std::sort( schemas.begin(), schemas.end(), []( const uf::sound::Schema& a, const uf::sound::Schema& b ) { return a.name < b.name; } );
-		if ( !schemas.empty() ) uf::graph::builderOf( import ).set( "sound.schemas", schemas );
-		UF_MSG_DEBUG_IN(Asset, "Processed schema: {}", schemas.size());
+		std::sort( schemas.begin(), schemas.end(), []( const limen::sound::Schema& a, const limen::sound::Schema& b ) { return a.name < b.name; } );
+		if ( !schemas.empty() ) limen::graph::builderOf( import ).set( "sound.schemas", schemas );
+		LIMEN_MSG_DEBUG_IN(Asset, "Processed schema: {}", schemas.size());
 	}
 }
 

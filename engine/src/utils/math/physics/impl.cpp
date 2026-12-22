@@ -1,66 +1,66 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/engine/settings/settings.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/engine/settings/settings.h>
 
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
-#include <uf/utils/math/physics/broadphase.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/solvers.h>
-#include <uf/utils/math/physics/constraints.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/broadphase.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/solvers.h>
+#include <limen/utils/math/physics/constraints.h>
 
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/time/time.h>
-#include <uf/engine/graph/graph.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/time/time.h>
+#include <limen/engine/graph/graph.h>
 
 #include <future>
 #include <mutex>
 #include <optional>
-#include <uf/utils/debug/profile.h>
+#include <limen/utils/debug/profile.h>
 #include <memory>
 
 
 namespace {
 	// step is profiled (`profile start`, `profile summary`): stage() ends the previous zone, begins the next
 	struct Stages {
-		std::optional<uf::profile::Zone> zone;
+		std::optional<limen::profile::Zone> zone;
 		void next( const char* name ) { zone.reset(); zone.emplace( name ); }
 		void end() { zone.reset(); }
 	};
 }
 
-pod::PhysicsSettings uf::physics::settings;
+pod::PhysicsSettings limen::physics::settings;
 
 // Bindings
-void uf::physics::initialize() {
-	uf::physics::initialize( uf::scene::current() );
+void limen::physics::initialize() {
+	limen::physics::initialize( limen::scene::current() );
 }
-void uf::physics::initialize( uf::Object& object ) {
-	uf::physics::initialize( object.getComponent<uf::physics::World>() );
+void limen::physics::initialize( limen::Object& object ) {
+	limen::physics::initialize( object.getComponent<limen::physics::World>() );
 }
-void uf::physics::initialize( uf::physics::World& world ) {
+void limen::physics::initialize( limen::physics::World& world ) {
 	// to-do: any additional initialization (since it's not needed right now)
 }
-void uf::physics::tick() {
-	uf::physics::tick( uf::scene::current() );
+void limen::physics::tick() {
+	limen::physics::tick( limen::scene::current() );
 }
-void uf::physics::tick( uf::Object& scene ) {
+void limen::physics::tick( limen::Object& scene ) {
 	// the frame's clock, then the simulation's
-	uf::time::previous = uf::time::current;
-	uf::time::current = uf::time::clock.elapsed();
-	uf::time::delta = uf::time::current - uf::time::previous;
-	if ( uf::time::delta > uf::time::clamp ) uf::time::delta = uf::time::clamp;
+	limen::time::previous = limen::time::current;
+	limen::time::current = limen::time::clock.elapsed();
+	limen::time::delta = limen::time::current - limen::time::previous;
+	if ( limen::time::delta > limen::time::clamp ) limen::time::delta = limen::time::clamp;
 
-	auto& dt = uf::physics::time::delta;
-	if ( !uf::physics::time::paused ) dt = uf::time::delta;
-	else if ( uf::physics::time::steps > 0 ) { --uf::physics::time::steps; dt = uf::physics::settings.timestep > 0 ? uf::physics::settings.timestep : 1.0f / 60.0f; }
+	auto& dt = limen::physics::time::delta;
+	if ( !limen::physics::time::paused ) dt = limen::time::delta;
+	else if ( limen::physics::time::steps > 0 ) { --limen::physics::time::steps; dt = limen::physics::settings.timestep > 0 ? limen::physics::settings.timestep : 1.0f / 60.0f; }
 	else dt = 0;
-	uf::physics::time::previous = uf::physics::time::current;
-	uf::physics::time::current += dt;
+	limen::physics::time::previous = limen::physics::time::current;
+	limen::physics::time::current += dt;
 
 	// async: the steps run later in the frame, see dispatch() / join()
-	if ( uf::physics::settings.async ) return;
-	uf::physics::tick( scene, uf::physics::time::delta );
+	if ( limen::physics::settings.async ) return;
+	limen::physics::tick( scene, limen::physics::time::delta );
 }
 namespace {
 	// bodies are created and destroyed from loader threads and the main thread while a step may run, which holds worldMutex throughout
@@ -68,10 +68,10 @@ namespace {
 	// destroy() waits, nothing may point at a freed body, main thread outside the step only; queueDestroy() only records, nothing is touched until sync()
 	std::mutex worldMutex;
 	std::mutex pendingMutex;
-	uf::stl::vector<std::pair<uf::physics::World*, pod::PhysicsBody*>> pendingBodies;
-	uf::stl::vector<uf::Object*> pendingReleases;
+	limen::stl::vector<std::pair<limen::physics::World*, pod::PhysicsBody*>> pendingBodies;
+	limen::stl::vector<limen::Object*> pendingReleases;
 
-	void insertBody( uf::physics::World& world, pod::PhysicsBody& body ) { // worldMutex held
+	void insertBody( limen::physics::World& world, pod::PhysicsBody& body ) { // worldMutex held
 		if ( std::find( world.bodies.begin(), world.bodies.end(), &body ) == world.bodies.end() ) { world.bodies.emplace_back( &body ); ++world.bodiesRevision; }
 		( body.inverseMass == 0.0f ? world.staticBvh : world.dynamicBvh ).dirty = true;
 	}
@@ -87,7 +87,7 @@ namespace {
 		auto wakeOther = [&]( pod::PhysicsBody* other ) { if ( other && other != &body && other->inverseMass != 0.0f ) impl::wakeBody( *other ); };
 		for ( auto& pair : world.activeCollisions ) { if ( pair.a == &body ) wakeOther( pair.b ); else if ( pair.b == &body ) wakeOther( pair.a ); }
 		for ( auto* constraint : world.constraints ) { if ( constraint->a == &body ) wakeOther( constraint->b ); else if ( constraint->b == &body ) wakeOther( constraint->a ); }
-		uf::physics::unconstrain( body );
+		limen::physics::unconstrain( body );
 
 		auto it = std::find( world.bodies.begin(), world.bodies.end(), &body );
 		if ( it != world.bodies.end() ) world.bodies.erase( it );
@@ -117,7 +117,7 @@ namespace {
 		}
 	}
 	// every body of an object (worldMutex held), compound extras are heap allocated and go with it
-	void destroyChain( uf::Object& object ) {
+	void destroyChain( limen::Object& object ) {
 		if ( !object.hasComponent<pod::PhysicsBody>() ) return;
 		auto& root = object.getComponent<pod::PhysicsBody>();
 		auto* current = &root;
@@ -145,7 +145,7 @@ namespace {
 	}
 
 	bool interpolating() {
-		return uf::physics::settings.interpolate;
+		return limen::physics::settings.interpolate;
 	}
 	bool same( const pod::Vector3f& a, const pod::Vector3f& b ) { return a[0] == b[0] && a[1] == b[1] && a[2] == b[2]; }
 	bool same( const pod::Quaternion<>& a, const pod::Quaternion<>& b ) { return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3]; }
@@ -165,10 +165,10 @@ namespace {
 			pod::Transform<> was = sim;
 			was.position = moved.position; was.orientation = moved.orientation;
 			const pod::Transform<> offset = { .position = body.offsetPosition, .orientation = body.offsetOrientation, .scale = { 1, 1, 1 }, .reference = &was };
-			const auto before = uf::transform::flatten( offset ), now = impl::getTransform( body );
+			const auto before = limen::transform::flatten( offset ), now = impl::getTransform( body );
 			moved.velocity = ( now.position - before.position ) / dt;
 			if ( turned ) {
-				auto dq = uf::quaternion::multiply( now.orientation, uf::quaternion::inverse( before.orientation ) );
+				auto dq = limen::quaternion::multiply( now.orientation, limen::quaternion::inverse( before.orientation ) );
 				if ( dq.w < 0.0f ) dq = dq * -1.0f;
 				const float s = std::sqrt( std::max( 0.0f, 1.0f - dq.w * dq.w ) );
 				if ( s > 1.0e-6f ) moved.angularVelocity = pod::Vector3f{ dq.x, dq.y, dq.z } / s * ( 2.0f * std::acos( std::min( 1.0f, dq.w ) ) / dt );
@@ -193,7 +193,7 @@ namespace {
 	uint32_t bridgePass = 0; // under worldMutex
 
 	// the body whose entity transform `body`'s is parented under, when there is one
-	pod::PhysicsBody* parentOf( uf::physics::World& world, pod::PhysicsBody& body ) {
+	pod::PhysicsBody* parentOf( limen::physics::World& world, pod::PhysicsBody& body ) {
 		const pod::Transform<>* reference = body.entityTransform->reference;
 		const bool stale = reference != body.parentSeen || ( !body.parent && reference && body.parentRevision != world.bodiesRevision );
 		if ( stale ) {
@@ -216,18 +216,18 @@ namespace {
 	pod::Transform<> toWorld( const pod::Transform<>& parent, const pod::Transform<>& local ) {
 		pod::Transform<> combined = local;
 		combined.reference = NULL;
-		combined.position = parent.position + uf::quaternion::rotate( parent.orientation, local.position * parent.scale );
-		combined.orientation = uf::quaternion::multiply( parent.orientation, local.orientation );
+		combined.position = parent.position + limen::quaternion::rotate( parent.orientation, local.position * parent.scale );
+		combined.orientation = limen::quaternion::multiply( parent.orientation, local.orientation );
 		combined.scale = local.scale * parent.scale;
 		return combined;
 	}
 	void toLocal( const pod::Transform<>& parent, const pod::Vector3f& worldPosition, const pod::Quaternion<>& worldOrientation, pod::Vector3f& position, pod::Quaternion<>& orientation ) {
 		position = impl::applyInverse( parent, worldPosition );
-		orientation = uf::quaternion::multiply( uf::quaternion::inverse( parent.orientation ), worldOrientation );
+		orientation = limen::quaternion::multiply( limen::quaternion::inverse( parent.orientation ), worldOrientation );
 	}
 
 	// sync(): adopt what the engine wrote to the entity's transform and derive the sim transform where the sim follows it, parent's body first
-	void importBody( uf::physics::World& world, pod::PhysicsBody& body ) {
+	void importBody( limen::physics::World& world, pod::PhysicsBody& body ) {
 		auto& pose = body.pose;
 		if ( pose.pass == bridgePass ) return;
 		pose.pass = bridgePass;
@@ -257,7 +257,7 @@ namespace {
 
 		// what it is under, in the world
 		pod::Transform<> outer;
-		if ( transform.reference ) outer = parent ? parent->sim : uf::transform::flatten( *transform.reference );
+		if ( transform.reference ) outer = parent ? parent->sim : limen::transform::flatten( *transform.reference );
 		// a step never scales it: a scale other than its sim's was set (the editor), its own or what it is under
 		const bool rescaled = !first && !same( transform.reference ? transform.scale * outer.scale : transform.scale, body.sim.scale );
 
@@ -279,13 +279,13 @@ namespace {
 
 		// its shapes take the scale where they are, bounds and inertia; a massless one has moved for what it now reaches
 		if ( rescaled ) for ( auto* each = &body; each; each = each->next ) {
-			uf::physics::update( *each );
+			limen::physics::update( *each );
 			activate( *each );
 			if ( each->inverseMass == 0.0f ) each->moved.still = 0;
 		}
 	}
 	// the state at the start of a fixed step is what the presented pose interpolates from
-	void latch( uf::physics::World& world ) {
+	void latch( limen::physics::World& world ) {
 		if ( !interpolating() ) return;
 		for ( auto* body : world.bodies ) {
 			if ( !bridged( *body ) ) continue;
@@ -295,7 +295,7 @@ namespace {
 		}
 	}
 	// after a fixed step hand the sim transform back in the parent's space, a dynamic body under a parent too when it moves
-	void capture( uf::physics::World& world ) {
+	void capture( limen::physics::World& world ) {
 		for ( auto* pointer : world.bodies ) {
 			auto& body = *pointer;
 			if ( !bridged( body ) || !body.pose.valid ) continue;
@@ -308,33 +308,33 @@ namespace {
 				continue;
 			}
 			pod::PhysicsBody* parent = parentOf( world, body );
-			toLocal( parent ? parent->sim : uf::transform::flatten( *transform.reference ), body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
+			toLocal( parent ? parent->sim : limen::transform::flatten( *transform.reference ), body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
 		}
 	}
 
 namespace {
 	bool keepEvents = false;
 }
-	void advance( uf::physics::World& world, float dt ) {
+	void advance( limen::physics::World& world, float dt ) {
 		std::lock_guard<std::mutex> lock( worldMutex );
-		if ( !uf::physics::settings.fixedStep ) {
+		if ( !limen::physics::settings.fixedStep ) {
 			latch( world );
-			if ( uf::physics::settings.substeps > 0 ) uf::physics::substep( world, dt, uf::physics::settings.substeps );
-			else uf::physics::step( world, dt );
+			if ( limen::physics::settings.substeps > 0 ) limen::physics::substep( world, dt, limen::physics::settings.substeps );
+			else limen::physics::step( world, dt );
 			capture( world );
 			world.timeAccumulator = 0.0f;
 			return;
 		}
-		float timestep = uf::physics::settings.timestep;
+		float timestep = limen::physics::settings.timestep;
 		world.timeAccumulator += dt;
 		keepEvents = false;
 		// (as many as `maxSteps`: what a slow frame left over is let go, its fraction kept for the interpolation)
-		if ( uf::physics::settings.maxSteps > 0 && world.timeAccumulator >= timestep * ( uf::physics::settings.maxSteps + 1 ) ) world.timeAccumulator = timestep * uf::physics::settings.maxSteps + std::fmod( world.timeAccumulator, timestep );
+		if ( limen::physics::settings.maxSteps > 0 && world.timeAccumulator >= timestep * ( limen::physics::settings.maxSteps + 1 ) ) world.timeAccumulator = timestep * limen::physics::settings.maxSteps + std::fmod( world.timeAccumulator, timestep );
 		while ( world.timeAccumulator >= timestep ) {
-			UF_PROFILE_ZONE("physics: fixed step");
+			LIMEN_PROFILE_ZONE("physics: fixed step");
 			latch( world );
-			if ( uf::physics::settings.substeps > 0 ) uf::physics::substep( world, timestep, uf::physics::settings.substeps );
-			else uf::physics::step( world, timestep );
+			if ( limen::physics::settings.substeps > 0 ) limen::physics::substep( world, timestep, limen::physics::settings.substeps );
+			else limen::physics::step( world, timestep );
 			capture( world );
 			world.timeAccumulator -= timestep;
 			keepEvents = true; // and the ones after it keep its events
@@ -344,14 +344,14 @@ namespace {
 
 	struct {
 		std::future<void> future;
-		uf::physics::World* world = NULL;
+		limen::physics::World* world = NULL;
 		float dt = 0;
 	} inFlight;
 }
-void uf::physics::sync( uf::physics::World& world ) {
+void limen::physics::sync( limen::physics::World& world ) {
 	std::lock_guard<std::mutex> lock( ::worldMutex );
 	{
-		uf::stl::vector<uf::Object*> releases;
+		limen::stl::vector<limen::Object*> releases;
 		{
 			std::lock_guard<std::mutex> pendingLock( ::pendingMutex );
 			for ( auto it = pendingBodies.begin(); it != pendingBodies.end(); ) {
@@ -366,56 +366,56 @@ void uf::physics::sync( uf::physics::World& world ) {
 	++::bridgePass;
 	for ( auto* body : world.bodies ) if ( ::bridged( *body ) ) ::importBody( world, *body );
 }
-void uf::physics::present( uf::physics::World& world ) {
-	const float alpha = ::interpolating() && uf::physics::settings.fixedStep ? std::clamp( world.timeAccumulator / uf::physics::settings.timestep, 0.0f, 1.0f ) : 1.0f;
+void limen::physics::present( limen::physics::World& world ) {
+	const float alpha = ::interpolating() && limen::physics::settings.fixedStep ? std::clamp( world.timeAccumulator / limen::physics::settings.timestep, 0.0f, 1.0f ) : 1.0f;
 	for ( auto* pointer : world.bodies ) {
 		auto& body = *pointer;
 		if ( !::bridged( body ) || !body.pose.valid ) continue;
 		auto& pose = body.pose;
 		auto& transform = *body.entityTransform;
 		const bool lerped = alpha < 1.0f && ( !::same( pose.prevPosition, pose.currPosition ) || !::same( pose.prevOrientation, pose.currOrientation ) );
-		auto position = lerped ? uf::vector::lerp( pose.prevPosition, pose.currPosition, (double) alpha ) : pose.currPosition;
-		auto orientation = lerped ? uf::quaternion::slerp( pose.prevOrientation, pose.currOrientation, alpha ) : pose.currOrientation;
+		auto position = lerped ? limen::vector::lerp( pose.prevPosition, pose.currPosition, (double) alpha ) : pose.currPosition;
+		auto orientation = lerped ? limen::quaternion::slerp( pose.prevOrientation, pose.currOrientation, alpha ) : pose.currOrientation;
 		if ( !::same( transform.position, position ) ) transform.position = position;
 		if ( !::same( transform.orientation, orientation ) ) transform.orientation = orientation;
 		pose.presentedPosition = position;
 		pose.presentedOrientation = orientation;
 	}
-	if ( uf::physics::settings.fixedStep && uf::physics::settings.debugDraw.mask != pod::Collider::CATEGORY_NONE ) impl::draw( world, uf::physics::time::delta );
+	if ( limen::physics::settings.fixedStep && limen::physics::settings.debugDraw.mask != pod::Collider::CATEGORY_NONE ) impl::draw( world, limen::physics::time::delta );
 }
-void uf::physics::dispatch() {
-	if ( !uf::physics::settings.async || uf::scene::scenes.empty() ) return;
-	uf::physics::join();
-	auto& world = uf::physics::getWorld();
-	uf::physics::sync( world );
+void limen::physics::dispatch() {
+	if ( !limen::physics::settings.async || limen::scene::scenes.empty() ) return;
+	limen::physics::join();
+	auto& world = limen::physics::getWorld();
+	limen::physics::sync( world );
 	// steps only touch the world's own state so they run while the renderer ticks, join() waits before anything reads the result
 	auto promise = std::make_shared<std::promise<void>>();
 	inFlight.future = promise->get_future();
 	inFlight.world = &world;
-	float dt = uf::physics::time::delta;
-	uf::thread::queue( "Physics", [&world, dt, promise](){
+	float dt = limen::physics::time::delta;
+	limen::thread::queue( "Physics", [&world, dt, promise](){
 		advance( world, dt );
 		promise->set_value();
 	});
 }
-void uf::physics::join() {
+void limen::physics::join() {
 	if ( !inFlight.world ) return;
 	inFlight.future.wait();
 	auto* world = inFlight.world;
 	inFlight.world = NULL;
-	uf::physics::present( *world );
+	limen::physics::present( *world );
 }
-void uf::physics::tick( float dt ) {
-	uf::physics::tick( uf::scene::current(), dt );
+void limen::physics::tick( float dt ) {
+	limen::physics::tick( limen::scene::current(), dt );
 }
-void uf::physics::tick( uf::Object& object, float dt ) {
-	uf::physics::tick( object.getComponent<uf::physics::World>(), dt );
+void limen::physics::tick( limen::Object& object, float dt ) {
+	limen::physics::tick( object.getComponent<limen::physics::World>(), dt );
 }
 namespace {
 	// a body outside the world (NaN or kilometres under) is logged once with what was left of the world
-	void watch( uf::physics::World& world ) {
+	void watch( limen::physics::World& world ) {
 		static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
-		static uf::stl::unordered_set<const pod::PhysicsBody*> logged;
+		static limen::stl::unordered_set<const pod::PhysicsBody*> logged;
 		const auto now = std::chrono::steady_clock::now();
 		if ( now - last < std::chrono::seconds( 4 ) ) return;
 		last = now;
@@ -427,46 +427,46 @@ namespace {
 			const bool finite = std::isfinite( p.x ) && std::isfinite( p.y ) && std::isfinite( p.z ) && std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z );
 			if ( finite && p.y > -500.0f ) continue;
 			logged.insert( body );
-			UF_MSG_WARNING( "Physics: `{}` is out of the world, at {:.1f} {:.1f} {:.1f} with velocity {:.1f} {:.1f} {:.1f} ({}, {} of {} dynamic bodies awake, {} bodies)", body->object ? body->object->name() : uf::stl::string( "?" ), p.x, p.y, p.z, v.x, v.y, v.z, finite ? "finite" : "NOT A NUMBER", awake, dynamic, world.bodies.size() );
+			LIMEN_MSG_WARNING( "Physics: `{}` is out of the world, at {:.1f} {:.1f} {:.1f} with velocity {:.1f} {:.1f} {:.1f} ({}, {} of {} dynamic bodies awake, {} bodies)", body->object ? body->object->name() : limen::stl::string( "?" ), p.x, p.y, p.z, v.x, v.y, v.z, finite ? "finite" : "NOT A NUMBER", awake, dynamic, world.bodies.size() );
 		}
 	}
 }
 namespace {
 	// first stage of a step where a body is not a number, logged with its state
-	bool checkStage( const char* stage, const uf::stl::vector<pod::PhysicsBody*>& bodies ) {
-		static const bool on = uf::settings::get( "engine.physics.watch" ).as<bool>( true ); // (once)
+	bool checkStage( const char* stage, const limen::stl::vector<pod::PhysicsBody*>& bodies ) {
+		static const bool on = limen::settings::get( "engine.physics.watch" ).as<bool>( true ); // (once)
 		if ( !on ) return true;
-		static uf::stl::unordered_set<const pod::PhysicsBody*> logged;
+		static limen::stl::unordered_set<const pod::PhysicsBody*> logged;
 		bool all = true;
 		for ( auto* body : bodies ) {
 			if ( !body || body->inverseMass == 0.0f ) continue;
 			const auto& p = body->sim.position; const auto& q = body->sim.orientation; const auto& v = body->velocity; const auto& w = body->angularVelocity;
-			if ( uf::vector::isValid( p ) && uf::vector::isValid( q ) && uf::vector::isValid( v ) && uf::vector::isValid( w ) ) continue;
+			if ( limen::vector::isValid( p ) && limen::vector::isValid( q ) && limen::vector::isValid( v ) && limen::vector::isValid( w ) ) continue;
 			all = false;
 			if ( !logged.insert( body ).second ) continue;
-			UF_MSG_WARNING( "Physics: `{}` is not a number after `{}`: position {:.3f} {:.3f} {:.3f}, orientation {:.3f} {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}, awake {}, collider {}", body->object ? body->object->name() : uf::stl::string( "?" ), stage, p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z, body->inverseMass, body->activity.awake, int( body->collider.type ) );
+			LIMEN_MSG_WARNING( "Physics: `{}` is not a number after `{}`: position {:.3f} {:.3f} {:.3f}, orientation {:.3f} {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}, awake {}, collider {}", body->object ? body->object->name() : limen::stl::string( "?" ), stage, p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z, body->inverseMass, body->activity.awake, int( body->collider.type ) );
 		}
 		return all;
 	}
 }
-void uf::physics::tick( uf::physics::World& world, float dt ) {
+void limen::physics::tick( limen::physics::World& world, float dt ) {
 	// everything on the calling thread: adopt, simulate, present
-	uf::physics::sync( world );
+	limen::physics::sync( world );
 	advance( world, dt );
-	uf::physics::present( world );
+	limen::physics::present( world );
 	watch( world );
 }
-void uf::physics::terminate() {
-	uf::physics::terminate( uf::scene::current() );
+void limen::physics::terminate() {
+	limen::physics::terminate( limen::scene::current() );
 }
-void uf::physics::terminate( uf::Object& object ) {
-	uf::physics::terminate( object.getComponent<uf::physics::World>() );
+void limen::physics::terminate( limen::Object& object ) {
+	limen::physics::terminate( object.getComponent<limen::physics::World>() );
 }
-void uf::physics::terminate( uf::physics::World& world ) {
-	if ( inFlight.world == &world ) uf::physics::join();
+void limen::physics::terminate( limen::physics::World& world ) {
+	if ( inFlight.world == &world ) limen::physics::join();
 	std::lock_guard<std::mutex> lock( ::worldMutex );
 	// storage belongs to the object (first body inline, rest of a compound heap allocated), go through objects
-	uf::stl::vector<uf::Object*> objects;
+	limen::stl::vector<limen::Object*> objects;
 	{
 		std::lock_guard<std::mutex> pendingLock( ::pendingMutex );
 		for ( auto it = pendingBodies.begin(); it != pendingBodies.end(); ) {
@@ -490,16 +490,16 @@ void uf::physics::terminate( uf::physics::World& world ) {
 }
 
 // Implementation
-void uf::physics::substep( uf::physics::World& world, float dt, int substeps ) {
+void limen::physics::substep( limen::physics::World& world, float dt, int substeps ) {
 	float h = dt / substeps;
 	const bool kept = keepEvents;
 	for ( auto i = 0; i < substeps; ++i ) {
 		if ( i > 0 ) keepEvents = true;
-		uf::physics::step( world, h );
+		limen::physics::step( world, h );
 	}
 	keepEvents = kept;
 }
-void uf::physics::step( uf::physics::World& world, float dt ) {
+void limen::physics::step( limen::physics::World& world, float dt ) {
 	Stages stage;
 	stage.next("physics: integrate");
 	auto& bodies = world.bodies;
@@ -522,12 +522,12 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 		return;
 	}
 
-	++uf::physics::settings.frameCounter;
+	++limen::physics::settings.frameCounter;
 
 	activeCollisions.reserve(previousCollisions.size());
 
-	uf::profile::count( "physics: bodies", bodies.size() );
-	uf::profile::count( "physics: steps" );
+	limen::profile::count( "physics: bodies", bodies.size() );
+	limen::profile::count( "physics: steps" );
 
 	checkStage( "the start of a step (what was adopted from the entities, and what the step before left)", bodies );
 	for ( auto* body : bodies ) ::moving( *body, dt );
@@ -543,7 +543,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 		auto& moved = body->moved;
 		moved.ownVelocity = body->velocity; moved.ownAngularVelocity = body->angularVelocity;
 		body->velocity += moved.velocity; body->angularVelocity += moved.angularVelocity;
-		bool moving = body->activity.awake && ( uf::vector::magnitude( body->velocity ) > 0.0f || uf::vector::magnitude( body->angularVelocity ) > 0.0f || ( moved.valid && moved.still < ::STILL_AFTER ) );
+		bool moving = body->activity.awake && ( limen::vector::magnitude( body->velocity ) > 0.0f || limen::vector::magnitude( body->angularVelocity ) > 0.0f || ( moved.valid && moved.still < ::STILL_AFTER ) );
 		kinematicMoving |= moving;
 		if ( moving || body->activity.kinematic ) body->bounds = impl::computeAABB( *body );
 		if ( moving == body->activity.kinematic ) continue;
@@ -553,21 +553,21 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 	stage.next("physics: bvh update");
 
 	// rebuild static bvh if dirty
-	if ( staticBvh.dirty && uf::physics::settings.useSplitBvhs ) {
-		uf::profile::count( "physics: static bvh rebuilds" );
-		impl::buildBroadphaseBVH( staticBvh, bodies, uf::physics::settings.broadphaseBvhCapacity, uf::physics::settings.useSplitBvhs, true ); // (re)build
+	if ( staticBvh.dirty && limen::physics::settings.useSplitBvhs ) {
+		limen::profile::count( "physics: static bvh rebuilds" );
+		impl::buildBroadphaseBVH( staticBvh, bodies, limen::physics::settings.broadphaseBvhCapacity, limen::physics::settings.useSplitBvhs, true ); // (re)build
 	}
 
-	auto decision = impl::decideBVHUpdate( dynamicBvh, bodies, uf::physics::settings.bvhUpdatePolicy, uf::physics::settings.frameCounter );
+	auto decision = impl::decideBVHUpdate( dynamicBvh, bodies, limen::physics::settings.bvhUpdatePolicy, limen::physics::settings.frameCounter );
 	// leaf lags a quarter of its size, fine for falling but not a closing door: exact while moving
 	if ( decision == pod::BVH::UpdatePolicy::Decision::NONE && kinematicMoving ) decision = pod::BVH::UpdatePolicy::Decision::REFIT;
 	switch ( decision ) {
 		case pod::BVH::UpdatePolicy::Decision::REBUILD: {
-			uf::profile::count( "physics: dynamic bvh rebuilds" );
-			impl::buildBroadphaseBVH( dynamicBvh, bodies, uf::physics::settings.broadphaseBvhCapacity, uf::physics::settings.useSplitBvhs, false ); // (re)build
+			limen::profile::count( "physics: dynamic bvh rebuilds" );
+			impl::buildBroadphaseBVH( dynamicBvh, bodies, limen::physics::settings.broadphaseBvhCapacity, limen::physics::settings.useSplitBvhs, false ); // (re)build
 		} break;
 		case pod::BVH::UpdatePolicy::Decision::REFIT: {
-			uf::profile::count( "physics: dynamic bvh refits" );
+			limen::profile::count( "physics: dynamic bvh refits" );
 			impl::refitBVH( dynamicBvh, bodies ); // refit
 		} break;
 		case pod::BVH::UpdatePolicy::Decision::NONE:
@@ -581,30 +581,30 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 	// query for overlaps
 	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, pairs);
 	impl::queryOverlaps( dynamicBvh, pairs );
-	if ( uf::physics::settings.useSplitBvhs ) {
+	if ( limen::physics::settings.useSplitBvhs ) {
 		impl::queryOverlaps( dynamicBvh, staticBvh, pairs );
 	}
 
 	stage.next("physics: islands");
 
 	// build islands from overlaps
-	static thread_local uf::stl::vector<pod::Island> islands;
+	static thread_local limen::stl::vector<pod::Island> islands;
 	impl::buildIslands( pairs, bodies, constraints, islands );
 
 	stage.next("physics: narrowphase & solvers");
 
-	if ( uf::physics::settings.warmupSolver ) impl::prepareManifoldCache( uf::physics::settings.manifoldsCache, islands, bodies );
+	if ( limen::physics::settings.warmupSolver ) impl::prepareManifoldCache( limen::physics::settings.manifoldsCache, islands, bodies );
 
 	// iterate islands
 	//#pragma omp parallel for schedule(dynamic)
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 	bool multithread = false;
 #else
 	bool multithread = true;
 #endif
-	auto tasks = uf::thread::schedule(multithread, true);
+	auto tasks = limen::thread::schedule(multithread, true);
 	for ( auto& island : islands ) tasks.queue([&]{
-		UF_PROFILE_ZONE("physics: island task");
+		LIMEN_PROFILE_ZONE("physics: island task");
 		auto& manifolds = island.manifolds;
 		auto& constraints = island.constraints;
 		auto& active = island.active;
@@ -617,7 +617,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 		if ( !island.awake ) return;
 
 		// pairs of bodies that shouldn't ever collide
-		uf::stl::unordered_set<size_t> ignorePairs;
+		limen::stl::unordered_set<size_t> ignorePairs;
 		// mark constraining objects as non-colliding (to-do: add a flag)
 		for ( auto& constraint : constraints ) {
 			ignorePairs.insert( impl::makePairKey( *constraint->a, *constraint->b ) );
@@ -625,8 +625,8 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 
 		// a body that comes inside something still (a map's prop put in another's solid) starts asleep where it was put, until something that moves
 		// wakes it (not a character's, nor what a joint holds: they are placed to move); its contacts with what is still are not solved this step
-		uf::stl::vector<const pod::PhysicsBody*> putToSleep;
-		if ( uf::physics::settings.startAsleepInside > 0.0f ) for ( auto& [ ia, ib ] : island.pairs ) {
+		limen::stl::vector<const pod::PhysicsBody*> putToSleep;
+		if ( limen::physics::settings.startAsleepInside > 0.0f ) for ( auto& [ ia, ib ] : island.pairs ) {
 			auto& a = *bodies[ia];
 			auto& b = *bodies[ib];
 			auto still = []( const pod::PhysicsBody& x ) { return x.inverseMass == 0.0f && !x.activity.kinematic && !( x.collider.category & pod::Collider::CATEGORY_TRIGGER ); };
@@ -637,7 +637,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 			if ( !impl::generateManifold( a, b, probe, dt ) ) continue;
 			float deepest = 0.0f;
 			for ( const auto& c : probe.points ) deepest = std::max( deepest, c.penetration );
-			if ( deepest <= uf::physics::settings.startAsleepInside ) continue;
+			if ( deepest <= limen::physics::settings.startAsleepInside ) continue;
 			impl::sleepBody( *placed );
 			putToSleep.emplace_back( placed );
 		}
@@ -648,7 +648,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 
 		// iterate overlap pairs
 		{
-		UF_PROFILE_ZONE("physics: manifolds");
+		LIMEN_PROFILE_ZONE("physics: manifolds");
 		for ( auto& [ ia, ib ] : island.pairs ) {
 			auto& a = *bodies[ia];
 			auto& b = *bodies[ib];
@@ -670,9 +670,9 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 			// narrowphase normals point from A to B (checked per shape pair), no flipping needed
 			impl::computeLocalManifold( manifold );
 			// retrieve accumulated impulses
-			if ( uf::physics::settings.warmupSolver ) {
-				auto it = uf::physics::settings.manifoldsCache.find( pairKey );
-				if ( it != uf::physics::settings.manifoldsCache.end() ) impl::retrieveManifold( manifold, it->second );
+			if ( limen::physics::settings.warmupSolver ) {
+				auto it = limen::physics::settings.manifoldsCache.find( pairKey );
+				if ( it != limen::physics::settings.manifoldsCache.end() ) impl::retrieveManifold( manifold, it->second );
 			}
 			// merge similar contacts from a mesh to ensure continuity
 			if ( a.collider.type == pod::ShapeType::MESH || b.collider.type == pod::ShapeType::MESH ) {
@@ -688,7 +688,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 			// mark as grounded
 			bool isTrigger = (a.collider.category & pod::Collider::CATEGORY_TRIGGER) || (b.collider.category & pod::Collider::CATEGORY_TRIGGER);
 			if ( !isTrigger ) for ( auto& c : manifold.points ) {
-				if ( std::fabs(uf::vector::dot(c.normal, pod::Vector3f{0,1,0})) > uf::physics::settings.groundedThreshold ) {
+				if ( std::fabs(limen::vector::dot(c.normal, pod::Vector3f{0,1,0})) > limen::physics::settings.groundedThreshold ) {
 					// only mark if contact point is below body, and only bodies of this island, islands run in parallel
 					if ( a.inverseMass != 0.0f && c.point.y < impl::getPosition(a).y ) {
 						a.activity.grounded = true;
@@ -707,13 +707,13 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 		}
 		for ( auto index : island.indices ) bodies[index]->activity.settled = true;
 		// pass manifolds to solver
-		{ UF_PROFILE_ZONE("physics: velocity solver"); impl::solveIsland( manifolds, constraints, dt ); }
+		{ LIMEN_PROFILE_ZONE("physics: velocity solver"); impl::solveIsland( manifolds, constraints, dt ); }
 		// do position correction
-		{ UF_PROFILE_ZONE("physics: position solver"); impl::solvePositions( manifolds, dt ); }
+		{ LIMEN_PROFILE_ZONE("physics: position solver"); impl::solvePositions( manifolds, dt ); }
 		// cache manifold positions
-		{ UF_PROFILE_ZONE("physics: manifold cache"); impl::updateManifoldCache( island, previousCollisions, uf::physics::settings.manifoldsCache ); }
+		{ LIMEN_PROFILE_ZONE("physics: manifold cache"); impl::updateManifoldCache( island, previousCollisions, limen::physics::settings.manifoldsCache ); }
 	});
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 	checkStage( "the contacts and the joints (narrowphase, the velocity and position solvers)", bodies );
 	stage.next("physics: events");
 
@@ -730,7 +730,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 		activeCollisions.reserve(totalActive);
 		collisionEvents.reserve(collisionEvents.size() + totalEvents);
 
-		// touching something wakes the entities (see uf::scene::registerSleeper), a pair carried at rest below does not: nothing about it changed,
+		// touching something wakes the entities (see limen::scene::registerSleeper), a pair carried at rest below does not: nothing about it changed,
 		// and a script that reads it while it rests stays awake itself (waking them every step kept every entity resting on another awake)
 		auto wake = []( const pod::CollisionEvent& event ) {
 			if ( event.a && event.a->object ) event.a->object->wake();
@@ -748,7 +748,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 
 		auto itPrev = previousCollisions.begin();
 		auto itAct = activeCollisions.begin();
-		STATIC_THREAD_LOCAL(uf::stl::vector<pod::PairState>, carried);
+		STATIC_THREAD_LOCAL(limen::stl::vector<pod::PairState>, carried);
 
 		while ( itPrev != previousCollisions.end() ) {
 			// not found this step
@@ -774,7 +774,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 						.b = itPrev->b,
 					}) );
 
-					if ( uf::physics::settings.warmupSolver ) uf::physics::settings.manifoldsCache.erase(itPrev->pairKey);
+					if ( limen::physics::settings.warmupSolver ) limen::physics::settings.manifoldsCache.erase(itPrev->pairKey);
 				}
 				++itPrev;
 			}
@@ -794,7 +794,7 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 		}
 		world.eventIndex.valid = false;
 		//for ( auto& event : collisionEvents ) {
-		//	UF_MSG_DEBUG("event: state={}, a={}, b={}, point={}, normal={}, impulse={}", (int) event.state, uf::string::toString( *event.a->object ), uf::string::toString( *event.b->object ), uf::string::toString( event.point ), uf::string::toString( event.normal ), event.impulse );
+		//	LIMEN_MSG_DEBUG("event: state={}, a={}, b={}, point={}, normal={}, impulse={}", (int) event.state, limen::string::toString( *event.a->object ), limen::string::toString( *event.b->object ), limen::string::toString( event.point ), limen::string::toString( event.normal ), event.impulse );
 		//}
 
 	}
@@ -809,61 +809,61 @@ void uf::physics::step( uf::physics::World& world, float dt ) {
 	stage.end();
 }
 
-void uf::physics::setMass( pod::PhysicsBody& body, float mass ) {
+void limen::physics::setMass( pod::PhysicsBody& body, float mass ) {
 	body.inverseMass = 1.0f / mass;
-	uf::physics::updateInertia( body );
+	limen::physics::updateInertia( body );
 }
 
-void uf::physics::setColliderCategory( pod::PhysicsBody& body, uint32_t category ) {
+void limen::physics::setColliderCategory( pod::PhysicsBody& body, uint32_t category ) {
 	body.collider.category = category;
 }
-void uf::physics::setColliderCategory( pod::PhysicsBody& body, const uf::stl::string& category ) {
-	auto c = uf::string::uppercase( category );
-	if ( c == "NONE" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_NONE );
-	if ( c == "STATIC" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_STATIC );
-	if ( c == "DYNAMIC" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_DYNAMIC );
-	if ( c == "PLAYER" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_PLAYER );
-	if ( c == "NPC" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_NPC );
-	if ( c == "TRIGGER" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_TRIGGER );
-	if ( c == "PROJECTILE" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_PROJECTILE );
-	if ( c == "INTERACTABLE" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_INTERACTABLE );
-	if ( c == "CHARACTER" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_CHARACTER );
-	if ( c == "ALL" ) return uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_ALL );
+void limen::physics::setColliderCategory( pod::PhysicsBody& body, const limen::stl::string& category ) {
+	auto c = limen::string::uppercase( category );
+	if ( c == "NONE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_NONE );
+	if ( c == "STATIC" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_STATIC );
+	if ( c == "DYNAMIC" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_DYNAMIC );
+	if ( c == "PLAYER" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_PLAYER );
+	if ( c == "NPC" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_NPC );
+	if ( c == "TRIGGER" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_TRIGGER );
+	if ( c == "PROJECTILE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_PROJECTILE );
+	if ( c == "INTERACTABLE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_INTERACTABLE );
+	if ( c == "CHARACTER" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_CHARACTER );
+	if ( c == "ALL" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_ALL );
 }
-void uf::physics::setColliderMask( pod::PhysicsBody& body, uint32_t mask ) {
+void limen::physics::setColliderMask( pod::PhysicsBody& body, uint32_t mask ) {
 	body.collider.mask = mask;
 }
-void uf::physics::setColliderGroup( pod::PhysicsBody& body, uint32_t group, uint32_t index, uint64_t ignores ) {
+void limen::physics::setColliderGroup( pod::PhysicsBody& body, uint32_t group, uint32_t index, uint64_t ignores ) {
 	body.collider.group = group;
 	body.collider.groupIndex = index & 63;
 	body.collider.groupIgnores = ignores;
 }
-void uf::physics::setColliderMask( pod::PhysicsBody& body, const uf::stl::string& mask ) {
-	auto m = uf::string::uppercase( mask );
-	if ( m == "NONE" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_NONE );
-	if ( m == "STATIC" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_STATIC );
-	if ( m == "DYNAMIC" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_DYNAMIC );
-	if ( m == "PLAYER" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_PLAYER );
-	if ( m == "NPC" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_NPC );
-	if ( m == "TRIGGER" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_TRIGGER );
-	if ( m == "PROJECTILE" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_PROJECTILE );
-	if ( m == "CHARACTER" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_CHARACTER );
-	if ( m == "PHYSICAL" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_PHYSICAL );
-	if ( m == "ALL" ) return uf::physics::setColliderMask( body, pod::Collider::MASK_ALL );
+void limen::physics::setColliderMask( pod::PhysicsBody& body, const limen::stl::string& mask ) {
+	auto m = limen::string::uppercase( mask );
+	if ( m == "NONE" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_NONE );
+	if ( m == "STATIC" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_STATIC );
+	if ( m == "DYNAMIC" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_DYNAMIC );
+	if ( m == "PLAYER" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_PLAYER );
+	if ( m == "NPC" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_NPC );
+	if ( m == "TRIGGER" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_TRIGGER );
+	if ( m == "PROJECTILE" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_PROJECTILE );
+	if ( m == "CHARACTER" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_CHARACTER );
+	if ( m == "PHYSICAL" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_PHYSICAL );
+	if ( m == "ALL" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_ALL );
 }
-void uf::physics::setGravity( pod::PhysicsBody& body, const pod::Vector3f& gravity ) {
-	const auto was = uf::physics::getGravity( body );
+void limen::physics::setGravity( pod::PhysicsBody& body, const pod::Vector3f& gravity ) {
+	const auto was = limen::physics::getGravity( body );
 	body.gravity = gravity;
 	// (one asleep that now falls another way has to move)
-	if ( body.inverseMass != 0.0f && body.world && !( was == uf::physics::getGravity( body ) ) ) ::activate( body );
+	if ( body.inverseMass != 0.0f && body.world && !( was == limen::physics::getGravity( body ) ) ) ::activate( body );
 }
-pod::Vector3f uf::physics::getGravity( pod::PhysicsBody& body ) {
-	return uf::vector::isValid( body.gravity ) ? body.gravity : ( body.world ? body.world->gravity : pod::Vector3f{} );
+pod::Vector3f limen::physics::getGravity( pod::PhysicsBody& body ) {
+	return limen::vector::isValid( body.gravity ) ? body.gravity : ( body.world ? body.world->gravity : pod::Vector3f{} );
 }
 
-void uf::physics::update( pod::PhysicsBody& body ) {
+void limen::physics::update( pod::PhysicsBody& body ) {
 	body.bounds = impl::computeAABB( body );
-	uf::physics::updateInertia( body );
+	limen::physics::updateInertia( body );
 
 	if ( !body.world ) return; // destroyed
 	if ( body.inverseMass == 0.0f ) {
@@ -872,7 +872,7 @@ void uf::physics::update( pod::PhysicsBody& body ) {
 		body.world->dynamicBvh.dirty = true;
 	}
 }
-void uf::physics::updateInertia( pod::PhysicsBody& body ) {
+void limen::physics::updateInertia( pod::PhysicsBody& body ) {
 	if ( body.inverseMass == 0.0f ) {
 		body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
 		return;
@@ -884,17 +884,17 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 	const auto scale = impl::getTransform( body ).scale;
 	switch ( body.collider.type ) {
 		case pod::ShapeType::AABB: {
-			pod::Vector3f dims = (body.collider.aabb.max - body.collider.aabb.min) * uf::vector::abs( scale );
+			pod::Vector3f dims = (body.collider.aabb.max - body.collider.aabb.min) * limen::vector::abs( scale );
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
-			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );
+			inertiaTensor = limen::vector::max( inertiaTensor, { EPS, EPS, EPS } );
 			body.inverseInertiaTensor = 1.0f / inertiaTensor;
 		} break;
 		case pod::ShapeType::OBB: {
 			pod::Vector3f dims = impl::scaledObb( body.collider.obb, scale ).extent * 2.0f;
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
-			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );
+			inertiaTensor = limen::vector::max( inertiaTensor, { EPS, EPS, EPS } );
 			body.inverseInertiaTensor = 1.0f / inertiaTensor;
 		} break;
 		case pod::ShapeType::SPHERE: {
@@ -906,7 +906,7 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 		} break;
 		case pod::ShapeType::CAPSULE: {
 			float r = impl::scaledRadius( body.collider.capsule.radius, scale );
-			float h = uf::vector::norm( body.collider.capsule.up * scale ) * 2.0f; // full cyl height
+			float h = limen::vector::norm( body.collider.capsule.up * scale ) * 2.0f; // full cyl height
 
 			float Ixx = 0.25f * mass * r * r + (1.0f/12.0f) * mass * h * h;
 			float Iyy = 0.5f * mass * r * r;
@@ -921,10 +921,10 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 
 		#if 1
 			// use local-space bounds (body.bounds is world-space and depends on the body's rotation), scaled as its points are (impl::apply)
-			pod::Vector3f dims = (bvh.rootBounds.max - bvh.rootBounds.min) * uf::vector::abs( scale );
+			pod::Vector3f dims = (bvh.rootBounds.max - bvh.rootBounds.min) * limen::vector::abs( scale );
 			pod::Vector3f dimsSq = dims * dims;
 			inertiaTensor = pod::Vector3f{ dimsSq.y + dimsSq.z, dimsSq.x + dimsSq.z, dimsSq.x + dimsSq.y } * (mass / 12.0f);
-			inertiaTensor = uf::vector::max( inertiaTensor, { EPS, EPS, EPS } );
+			inertiaTensor = limen::vector::max( inertiaTensor, { EPS, EPS, EPS } );
 			body.inverseInertiaTensor = 1.0f / inertiaTensor;
 		#else
 			pod::Matrix3f inertia = {};
@@ -964,10 +964,10 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 					// parallel axis theorem
 					pod::Vector3f center = (box.min + box.max) * 0.5f;
 					pod::Vector3f d = center; // relative to mesh COM (assume COM at origin for now)
-					float dist2 = uf::vector::magnitude( d );
+					float dist2 = limen::vector::magnitude( d );
 
-					pod::Matrix3f pat = uf::matrix::identityi<pod::Matrix3f>() * (mass * dist2);
-					pat -= uf::matrix::outerProduct(d, d) * mass;
+					pod::Matrix3f pat = limen::matrix::identityi<pod::Matrix3f>() * (mass * dist2);
+					pat -= limen::matrix::outerProduct(d, d) * mass;
 
 					inertia += Ibox + pat;
 				}
@@ -982,41 +982,41 @@ void uf::physics::updateInertia( pod::PhysicsBody& body ) {
 		} break;
 	}
 }
-void uf::physics::applyForce( pod::PhysicsBody& body, const pod::Vector3f& force ) {
+void limen::physics::applyForce( pod::PhysicsBody& body, const pod::Vector3f& force ) {
 	if ( body.inverseMass == 0.0f ) return;
 	::activate( body );
 	body.forceAccumulator += force;
 }
-void uf::physics::applyForceAtPoint( pod::PhysicsBody& body, const pod::Vector3f& force, const pod::Vector3f& point ) {
+void limen::physics::applyForceAtPoint( pod::PhysicsBody& body, const pod::Vector3f& force, const pod::Vector3f& point ) {
 	if ( body.inverseMass == 0.0f ) return;
 	::activate( body );
 	// linear force
 	body.forceAccumulator += force;
 	// angular force
 	pod::Vector3f r = point - impl::getPosition( body );
-	body.torqueAccumulator += uf::vector::cross( r, force );
+	body.torqueAccumulator += limen::vector::cross( r, force );
 }
-void uf::physics::applyImpulse( pod::PhysicsBody& body, const pod::Vector3f& impulse ) {
+void limen::physics::applyImpulse( pod::PhysicsBody& body, const pod::Vector3f& impulse ) {
 	if ( body.inverseMass == 0.0f ) return; ::activate( body );
 	body.velocity += impulse * body.inverseMass;
 }
-void uf::physics::applyTorque( pod::PhysicsBody& body, const pod::Vector3f& torque ) {
+void limen::physics::applyTorque( pod::PhysicsBody& body, const pod::Vector3f& torque ) {
 	if ( body.inverseMass == 0.0f ) return; ::activate( body );
 	body.torqueAccumulator += torque;
 }
-void uf::physics::setVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
+void limen::physics::setVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );
 	body.velocity = v;
 }
-pod::Vector3f uf::physics::groundVelocity( const pod::PhysicsBody& body ) {
+pod::Vector3f limen::physics::groundVelocity( const pod::PhysicsBody& body ) {
 	// (what its last step found it on: a massless body, and that body's velocities, which are its own between steps)
 	const auto* ground = body.activity.referenceFrame;
 	if ( !ground || ground->inverseMass != 0.0f || !ground->transform || !body.transform ) return {};
 	pod::Vector3f velocity = ground->velocity;
-	if ( uf::vector::magnitude( ground->angularVelocity ) > EPS2 ) velocity += uf::vector::cross( ground->angularVelocity, body.transform->position - ground->transform->position );
+	if ( limen::vector::magnitude( ground->angularVelocity ) > EPS2 ) velocity += limen::vector::cross( ground->angularVelocity, body.transform->position - ground->transform->position );
 	return velocity;
 }
-void uf::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
+void limen::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 	for ( pod::PhysicsBody* each = &body; each; each = each->next ) {
 		if ( frozen ) {
 			if ( each->activity.frozen || each->inverseMass == 0.0f ) continue;
@@ -1041,17 +1041,17 @@ void uf::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 		}
 	}
 }
-void uf::physics::applyVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
+void limen::physics::applyVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );
 	body.velocity += v;
 }
-void uf::physics::setAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
+void limen::physics::setAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );
 	body.angularVelocity = v;
 }
-void uf::physics::setAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt ) {
-	if ( !dt ) dt = uf::physics::time::delta;
-	auto nq = uf::quaternion::normalize( q );
+void limen::physics::setAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt ) {
+	if ( !dt ) dt = limen::physics::time::delta;
+	auto nq = limen::quaternion::normalize( q );
 	// the short way around: -q is the same turn, its axis the other way (w < 0 would give an angle > PI)
 	if ( nq.w < 0.0f ) nq = nq * -1.0f;
 	float angle = 2.0f * std::acos( std::clamp( nq.w, 0.0f, 1.0f ) );
@@ -1067,13 +1067,13 @@ void uf::physics::setAngularVelocity( pod::PhysicsBody& body, const pod::Quatern
 	::activate( body );
 	body.angularVelocity = axis * ( angle / dt );
 }
-void uf::physics::applyAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
+void limen::physics::applyAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );
 	body.angularVelocity += v;
 }
-void uf::physics::applyAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt ) {
-	if ( !dt ) dt = uf::physics::time::delta;
-	auto nq = uf::quaternion::normalize( q );
+void limen::physics::applyAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt ) {
+	if ( !dt ) dt = limen::physics::time::delta;
+	auto nq = limen::quaternion::normalize( q );
 	// the short way around: -q is the same turn, its axis the other way (w < 0 would give an angle > PI)
 	if ( nq.w < 0.0f ) nq = nq * -1.0f;
 	float angle = 2.0f * std::acos( std::clamp( nq.w, 0.0f, 1.0f ) );
@@ -1089,26 +1089,26 @@ void uf::physics::applyAngularVelocity( pod::PhysicsBody& body, const pod::Quate
 	::activate( body );
 	body.angularVelocity += axis * ( angle / dt );
 }
-void uf::physics::applyRotation( pod::PhysicsBody& body, const pod::Quaternion<>& q ) {
+void limen::physics::applyRotation( pod::PhysicsBody& body, const pod::Quaternion<>& q ) {
 	::activate( body );
-	uf::transform::rotate( *body.transform, q );
+	limen::transform::rotate( *body.transform, q );
 	( body.owner ? body.owner : &body )->simTouched = true;
 }
-void uf::physics::applyRotation( pod::PhysicsBody& body, const pod::Vector3f& axis, float angle ) {
-	uf::physics::applyRotation( body, uf::quaternion::axisAngle( axis, angle ) );
+void limen::physics::applyRotation( pod::PhysicsBody& body, const pod::Vector3f& axis, float angle ) {
+	limen::physics::applyRotation( body, limen::quaternion::axisAngle( axis, angle ) );
 }
-uf::physics::World& uf::physics::getWorld() {
-	auto& scene = uf::scene::current();
-	return scene.getComponent<uf::physics::World>();
+limen::physics::World& limen::physics::getWorld() {
+	auto& scene = limen::scene::current();
+	return scene.getComponent<limen::physics::World>();
 }
-const pod::CollisionEvent::events_t& uf::physics::getCollisionEvents( const uf::physics::World& world ) {
+const pod::CollisionEvent::events_t& limen::physics::getCollisionEvents( const limen::physics::World& world ) {
 	return world.collisionEvents;
 }
 namespace {
 	// entries of `body` in the world's event index, [first, last), valid while `index.mutex` is held
 	template<typename F> void withEventsOf( const pod::PhysicsBody& body, F&& fun ) {
 		const auto& world = *body.world;
-		const auto& events = uf::physics::getCollisionEvents( world );
+		const auto& events = limen::physics::getCollisionEvents( world );
 		auto& index = world.eventIndex;
 		std::lock_guard<std::mutex> lock( index.mutex );
 		if ( !index.valid || index.data != events.data() || index.size != events.size() ) {
@@ -1128,13 +1128,13 @@ namespace {
 		fun( events, first, last );
 	}
 }
-bool uf::physics::hasCollisionEvents( const pod::PhysicsBody& body ) {
+bool limen::physics::hasCollisionEvents( const pod::PhysicsBody& body ) {
 	if ( !body.world ) return false; // destroyed
 	bool any = false;
 	withEventsOf( body, [&]( const auto& events, auto first, auto last ) { any = first != last; } );
 	return any;
 }
-pod::CollisionEvent::events_t uf::physics::getCollisionEvents( const pod::PhysicsBody& body ) {
+pod::CollisionEvent::events_t limen::physics::getCollisionEvents( const pod::PhysicsBody& body ) {
 	pod::CollisionEvent::events_t res;
 	if ( !body.world ) return res; // destroyed
 	withEventsOf( body, [&]( const auto& events, auto first, auto last ) {
@@ -1143,8 +1143,8 @@ pod::CollisionEvent::events_t uf::physics::getCollisionEvents( const pod::Physic
 	});
 	return res;
 }
-uf::stl::vector<size_t> uf::physics::getTouching( const pod::PhysicsBody& body ) {
-	uf::stl::vector<size_t> res;
+limen::stl::vector<size_t> limen::physics::getTouching( const pod::PhysicsBody& body ) {
+	limen::stl::vector<size_t> res;
 	if ( !body.world ) return res; // destroyed
 	withEventsOf( body, [&]( const auto& events, auto first, auto last ) {
 		res.reserve( last - first );
@@ -1156,7 +1156,7 @@ uf::stl::vector<size_t> uf::physics::getTouching( const pod::PhysicsBody& body )
 	});
 	return res;
 }
-uf::stl::string uf::physics::getCollisionMaterialName( const pod::CollisionEvent& event ) {
+limen::stl::string limen::physics::getCollisionMaterialName( const pod::CollisionEvent& event ) {
 	// featureA belongs to body a and featureB to body b, use the one from the mesh body
 	auto* mesh = event.a->collider.type == pod::ShapeType::MESH ? event.a : event.b;
 	auto triID = ( mesh == event.a ) ? event.featureA : event.featureB;
@@ -1164,7 +1164,7 @@ uf::stl::string uf::physics::getCollisionMaterialName( const pod::CollisionEvent
 }
 
 // body creation
-pod::PhysicsBody& uf::physics::create( uf::physics::World& world, uf::Object& object, float mass, const pod::Vector3f& positionOffset, const pod::Quaternion<>& orientationOffset ) {
+pod::PhysicsBody& limen::physics::create( limen::physics::World& world, limen::Object& object, float mass, const pod::Vector3f& positionOffset, const pod::Quaternion<>& orientationOffset ) {
 	auto& root = object.getComponent<pod::PhysicsBody>();
 	auto isRoot = !root.world;
 	auto& body = isRoot ? root : *(new pod::PhysicsBody);
@@ -1174,7 +1174,7 @@ pod::PhysicsBody& uf::physics::create( uf::physics::World& world, uf::Object& ob
 	body.entityTransform = &object.getComponent<pod::Transform<>>();
 	body.owner = isRoot ? &body : &root;
 	body.transform = &root.sim;
-	if ( isRoot ) { body.sim = uf::transform::flatten( *body.entityTransform ); body.sim.reference = NULL; }
+	if ( isRoot ) { body.sim = limen::transform::flatten( *body.entityTransform ); body.sim.reference = NULL; }
 	body.offsetPosition = positionOffset;
 	body.offsetOrientation = orientationOffset;
 	body.inverseMass = mass == 0.0f ? 0.0f : 1.0f / mass;
@@ -1192,12 +1192,12 @@ pod::PhysicsBody& uf::physics::create( uf::physics::World& world, uf::Object& ob
 	}
 
 	if ( body.inverseMass == 0.0f ) {
-		uf::physics::setColliderCategory(body, "STATIC");
-		uf::physics::setColliderMask(body, "STATIC");
+		limen::physics::setColliderCategory(body, "STATIC");
+		limen::physics::setColliderMask(body, "STATIC");
 		world.staticBvh.dirty = true; // mark as dirty
 	} else {
-		uf::physics::setColliderCategory(body, "DYNAMIC");
-		uf::physics::setColliderMask(body, "DYNAMIC");
+		limen::physics::setColliderCategory(body, "DYNAMIC");
+		limen::physics::setColliderMask(body, "DYNAMIC");
 		world.dynamicBvh.dirty = true; // mark as dirty
 	}
 
@@ -1215,11 +1215,11 @@ pod::PhysicsBody& uf::physics::create( uf::physics::World& world, uf::Object& ob
 	return body;
 }
 
-pod::PhysicsBody& uf::physics::create( uf::Object& object, float mass, const pod::Vector3f& positionOffset, const pod::Quaternion<>& orientationOffset ) {
+pod::PhysicsBody& limen::physics::create( limen::Object& object, float mass, const pod::Vector3f& positionOffset, const pod::Quaternion<>& orientationOffset ) {
 	return create( getWorld(), object, mass, positionOffset, orientationOffset );
 }
 
-void uf::physics::destroy( uf::Object& object ) {
+void limen::physics::destroy( limen::Object& object ) {
 	if ( !object.hasComponent<pod::PhysicsBody>() ) return;
 	std::lock_guard<std::mutex> lock( ::worldMutex );
 	{
@@ -1228,14 +1228,14 @@ void uf::physics::destroy( uf::Object& object ) {
 	}
 	destroyChain( object );
 }
-void uf::physics::destroy( pod::PhysicsBody& body ) {
+void limen::physics::destroy( pod::PhysicsBody& body ) {
 	if ( !body.world ) return;
 	std::lock_guard<std::mutex> lock( ::worldMutex );
 	detach( body );
 	freeCollider( body );
 	body.world = NULL;
 }
-bool uf::physics::references( const uf::physics::World& world, const uf::Mesh& mesh, bool* unknown ) {
+bool limen::physics::references( const limen::physics::World& world, const limen::Mesh& mesh, bool* unknown ) {
 	std::unique_lock<std::mutex> lock( ::worldMutex, std::try_to_lock );
 	if ( !lock.owns_lock() ) {
 		if ( unknown ) *unknown = true;
@@ -1249,7 +1249,7 @@ bool uf::physics::references( const uf::physics::World& world, const uf::Mesh& m
 	for ( auto& pair : pendingBodies ) if ( pair.first == &world && uses( pair.second ) ) return true;
 	return false;
 }
-void uf::physics::queueDestroy( uf::Object& object ) {
+void limen::physics::queueDestroy( limen::Object& object ) {
 	if ( !object.hasComponent<pod::PhysicsBody>() ) return;
 	if ( !object.getComponent<pod::PhysicsBody>().world ) return;
 	std::lock_guard<std::mutex> pendingLock( ::pendingMutex );

@@ -1,14 +1,14 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/engine/scene/settings.h>
-#include <uf/ext/vulkan/sharedsets.h>
-#include <uf/ext/vulkan/shader.h>
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/ext/openvr/openvr.h>
-#include <uf/utils/memory/memcpy.h>
-#include <uf/engine/ext.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/engine/scene/settings.h>
+#include <limen/ext/vulkan/sharedsets.h>
+#include <limen/ext/vulkan/shader.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/ext/openvr/openvr.h>
+#include <limen/utils/memory/memcpy.h>
+#include <limen/engine/ext.h>
 #include <cctype>
 
 #include <spirv_cross/spirv_cross.hpp>
@@ -22,7 +22,7 @@
 
 namespace {
 	// slang appends the layout to block names (UBO -> UBO_std140), strip it
-	uf::stl::string normalizeResourceName( const uf::stl::string& name ) {
+	limen::stl::string normalizeResourceName( const limen::stl::string& name ) {
 		static const char* suffixes[] = { "_std140", "_std430", "_scalar" };
 		for ( auto* suffix : suffixes ) {
 			size_t length = strlen(suffix);
@@ -32,14 +32,14 @@ namespace {
 	}
 }
 
-#define UF_SHADER_PARSE_AS_JSON 0
-#if UF_SHADER_PARSE_AS_JSON
+#define LIMEN_SHADER_PARSE_AS_JSON 0
+#if LIMEN_SHADER_PARSE_AS_JSON
 ext::json::Value ext::vulkan::definitionToJson(/*const*/ ext::json::Value& definition ) {
 	ext::json::Value member;
 	// is object
 	if ( !ext::json::isNull(definition["members"]) ) {
 		ext::json::forEach(definition["members"], [&](/*const*/ ext::json::Value& value){
-			uf::stl::string key = uf::string::split(value["name"].as<uf::stl::string>(), " ").back();
+			limen::stl::string key = limen::string::split(value["name"].as<limen::stl::string>(), " ").back();
 			member[key] = ext::vulkan::definitionToJson(value);
 		});
 	// is primitive
@@ -71,23 +71,23 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 	uint8_t* byteBufferStart = byteBuffer;
 	uint8_t* byteBufferEnd = byteBuffer + bufferLen;
 
-#if UF_JSON_NLOHMANN_ORDERED
+#if LIMEN_JSON_NLOHMANN_ORDERED
 	// JSON is ordered, we can just push directly
-#define UF_SHADER_TRACK_NAMES 0
-#if UF_SHADER_TRACK_NAMES
-	uf::stl::vector<uf::stl::string> variableName;	
+#define LIMEN_SHADER_TRACK_NAMES 0
+#if LIMEN_SHADER_TRACK_NAMES
+	limen::stl::vector<limen::stl::string> variableName;	
 #endif
 	std::function<void(const ext::json::Value&)> parse = [&]( const ext::json::Value& value ){
 		// is array or object
-	#if UF_SHADER_TRACK_NAMES
+	#if LIMEN_SHADER_TRACK_NAMES
 		if ( ext::json::isObject(value) ) {
-			ext::json::forEach(value, [&]( const uf::stl::string& name, const ext::json::Value& member ){
-			#if UF_SHADER_TRACK_NAMES
+			ext::json::forEach(value, [&]( const limen::stl::string& name, const ext::json::Value& member ){
+			#if LIMEN_SHADER_TRACK_NAMES
 				variableName.emplace_back(name);
 			#endif
 				parse(member);
 			});
-			#if UF_SHADER_TRACK_NAMES
+			#if LIMEN_SHADER_TRACK_NAMES
 				if ( !variableName.empty() ) variableName.pop_back();
 			#endif
 			return;
@@ -97,7 +97,7 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 				variableName.emplace_back(FMT_FORMAT("[{}]", i));
 				parse(element);
 			});
-			#if UF_SHADER_TRACK_NAMES
+			#if LIMEN_SHADER_TRACK_NAMES
 				if ( !variableName.empty() ) variableName.pop_back();
 			#endif
 			return;
@@ -108,157 +108,157 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 			return;
 		}
 	#endif
-	#if UF_SHADER_TRACK_NAMES
-		uf::stl::string path = uf::string::join(variableName, ".");
-		path = uf::string::replace( path, ".[", "[" );
+	#if LIMEN_SHADER_TRACK_NAMES
+		limen::stl::string path = limen::string::join(variableName, ".");
+		path = limen::string::replace( path, ".[", "[" );
 		//VK_VALIDATION_MESSAGE("[" << (byteBuffer - byteBufferStart) << " / "<< (byteBufferEnd - byteBuffer) <<"]\tInserting: " << path << " = " << value.dump());
 	#endif
 		// is strictly an int
 		if ( value.is<int>(true) ) {
 			size_t size = sizeof(int32_t);
 			auto get = value.as<int32_t>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		// is strictly an unsigned int
 		} else if ( value.is<size_t>(true) ) {
 			size_t size = sizeof(uint32_t);
 			auto get = value.as<uint32_t>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		// is strictly a float
 		} else if ( value.is<float>(true) ) {
 			size_t size = sizeof(float);
 			auto get = value.as<float>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		}
-	#if UF_SHADER_TRACK_NAMES
+	#if LIMEN_SHADER_TRACK_NAMES
 		if ( !variableName.empty() ) variableName.pop_back();
 	#endif
 	};
-#if UF_SHADER_TRACK_NAMES
+#if LIMEN_SHADER_TRACK_NAMES
 	//VK_VALIDATION_MESSAGE("Updating {} in {}", name, filename);
 //	VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
 #endif
 	parse(payload);
-#if UF_SHADER_TRACK_NAMES
+#if LIMEN_SHADER_TRACK_NAMES
 //	VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
 #endif
 #else
-	auto pushValue = [&]( const uf::stl::string& primitive, const ext::json::Value& input ){
+	auto pushValue = [&]( const limen::stl::string& primitive, const ext::json::Value& input ){
 		if ( primitive == "bool" ) {
 			size_t size = sizeof(bool); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 			auto get = input.as<bool>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "int8_t" ) {
 			size_t size = sizeof(int8_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 	
 		//	auto get = input.as<int8_t>();
-		//	uf::stl::memcpy( byteBuffer, &get, size );
+		//	limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "uint8_t" ) {
 			size_t size = sizeof(uint8_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 		//	auto get = input.as<uint8_t>();
-		//	uf::stl::memcpy( byteBuffer, &get, size );
+		//	limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "int16_t" ) {
 			size_t size = sizeof(int16_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 		//	auto get = input.as<int16_t>();
-		//	uf::stl::memcpy( byteBuffer, &get, size );
+		//	limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "uint16_t" ) {
 			size_t size = sizeof(uint16_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 		//	auto get = input.as<uint16_t>();
-		//	uf::stl::memcpy( byteBuffer, &get, size );
+		//	limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "int32_t" ) {
 			size_t size = sizeof(int32_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 			auto get = input.as<int32_t>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "uint32_t" ) {
 			size_t size = sizeof(uint32_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 			auto get = input.as<int32_t>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "int64_t" ) {
 			size_t size = sizeof(int64_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 			auto get = input.as<uint64_t>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "uint64_t" ) {
 			size_t size = sizeof(uint64_t); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 			auto get = input.as<uint64_t>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "half" ) {
 			size_t size = sizeof(float); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 		//	auto get = input.as<float>();
-		//	uf::stl::memcpy( byteBuffer, &get, size );
+		//	limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "float" ) {
 			size_t size = sizeof(float); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
 			auto get = input.as<float>();
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		} else if ( primitive == "double" ) {
 			auto get = input.as<double>();
 			size_t size = sizeof(double); // v["size"].as<size_t>();
 			if ( byteBufferEnd < byteBuffer + size ) return false; // overflow
-			uf::stl::memcpy( byteBuffer, &get, size );
+			limen::stl::memcpy( byteBuffer, &get, size );
 			byteBuffer += size;
 		}
 		return true;
 	};
-	#define UF_SHADER_TRACK_NAMES 0
-	#if UF_SHADER_TRACK_NAMES
+	#define LIMEN_SHADER_TRACK_NAMES 0
+	#if LIMEN_SHADER_TRACK_NAMES
 		bool SKIP_ADD = false;
-		uf::stl::vector<uf::stl::string> variableName;
+		limen::stl::vector<limen::stl::string> variableName;
 	#endif
 	std::function<void(const ext::json::Value&, const ext::json::Value&)> parseDefinition = [&](const ext::json::Value& input, const ext::json::Value& definition ){
-	#if UF_SHADER_TRACK_NAMES
+	#if LIMEN_SHADER_TRACK_NAMES
 		if ( SKIP_ADD ) {
 			SKIP_ADD = false;
 		} else {
-			auto split = uf::string::split(definition["name"].as<uf::stl::string>(), " ");
-			uf::stl::string type = split.front();
-			uf::stl::string name = split.back();
+			auto split = limen::string::split(definition["name"].as<limen::stl::string>(), " ");
+			limen::stl::string type = split.front();
+			limen::stl::string name = split.back();
 			variableName.emplace_back(name);
 		}
 	#endif
 		// is object
 		if ( !ext::json::isNull(definition["members"]) ) {
 			ext::json::forEach(definition["members"], [&](const ext::json::Value& member){
-				uf::stl::string key = uf::string::split(member["name"].as<uf::stl::string>(), " ").back();
+				limen::stl::string key = limen::string::split(member["name"].as<limen::stl::string>(), " ").back();
 				parseDefinition(input[key], member);
 			});
 		// is array or primitive
 		} else if ( !ext::json::isNull(definition["value"]) ) {
 			// is object
-			auto split = uf::string::split(definition["name"].as<uf::stl::string>(), " ");
-			uf::stl::string type = split.front();
-			uf::stl::string name = split.back();
+			auto split = limen::string::split(definition["name"].as<limen::stl::string>(), " ");
+			limen::stl::string type = split.front();
+			limen::stl::string name = split.back();
 			std::regex regex("^(?:(.+?)\\<)?(.+?)(?:\\>)?(?:\\[(\\d+)\\])?$");
 			std::smatch match;
 			if ( !std::regex_search( type, match, regex ) ) {
-				UF_MSG_ERROR("Ill formatted typename: {}", definition["name"].as<uf::stl::string>());
+				LIMEN_MSG_ERROR("Ill formatted typename: {}", definition["name"].as<limen::stl::string>());
 				return;
 			}
-			uf::stl::string vectorMatrix = match[1].str();
-			uf::stl::string primitive = match[2].str();
-			uf::stl::string arraySize = match[3].str();	
+			limen::stl::string vectorMatrix = match[1].str();
+			limen::stl::string primitive = match[2].str();
+			limen::stl::string arraySize = match[3].str();	
 			if ( ext::json::isObject(input) ) {
 				ext::json::Value cloned;
 				cloned["name"] = definition["name"];
@@ -269,7 +269,7 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 			// is array
 			else if ( ext::json::isArray(input) ) {
 				ext::json::forEach( input, [&]( size_t i, const ext::json::Value& value){
-				#if UF_SHADER_TRACK_NAMES
+				#if LIMEN_SHADER_TRACK_NAMES
 					variableName.emplace_back(FMT_FORMAT("[{}]", i));
 					SKIP_ADD = true;
 				#endif
@@ -278,46 +278,46 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 			}
 			// is primitive
 			else {
-			#if UF_SHADER_TRACK_NAMES
-				uf::stl::string path = uf::string::join(variableName, ".");
-				path = uf::string::replace( path, ".[", "[" );
+			#if LIMEN_SHADER_TRACK_NAMES
+				limen::stl::string path = limen::string::join(variableName, ".");
+				path = limen::string::replace( path, ".[", "[" );
 				//VK_VALIDATION_MESSAGE("[" << (byteBuffer - byteBufferStart) << " / "<< (byteBufferEnd - byteBuffer) <<"]\tInserting: " << path << " = (" << primitive << ") " << input.dump());
 			#endif
 				pushValue( primitive, input );
 			}
 		}
-	#if UF_SHADER_TRACK_NAMES
+	#if LIMEN_SHADER_TRACK_NAMES
 		if ( !variableName.empty() ) variableName.pop_back();
 	#endif
 	};
 	auto& definitions = metadata.json["definitions"]["uniforms"][name];
-#if UF_SHADER_TRACK_NAMES
+#if LIMEN_SHADER_TRACK_NAMES
 	//VK_VALIDATION_MESSAGE("Updating " << name << " in " << filename);
 	//VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
 #endif
 	parseDefinition(payload, definitions);
-#if UF_SHADER_TRACK_NAMES
+#if LIMEN_SHADER_TRACK_NAMES
 	//VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
 #endif
 #endif
 	return userdata;
 }
 #endif
-void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl::string& filename, VkShaderStageFlagBits stage ) {
+void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const limen::stl::string& filename, VkShaderStageFlagBits stage ) {
 	struct LoadLog {
-		const uf::stl::string& name;
+		const limen::stl::string& name;
 		bool big = false;
 		std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-		~LoadLog() { if ( big ) UF_MSG_DEBUG_IN(Render, "Loaded shader {} in {} ms", name, std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count()); }
+		~LoadLog() { if ( big ) LIMEN_MSG_DEBUG_IN(Render, "Loaded shader {} in {} ms", name, std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count()); }
 	} loadLog{ filename };
 	this->device = &device;
 	ext::vulkan::Buffers::initialize( device );
 	
-	uf::stl::string spirv;
-	uf::io::readAsString( spirv, this->filename = filename );
-	if ( spirv.empty() ) UF_EXCEPTION("Error: Could not open shader file: {}", filename);
-	UF_ASSERT(spirv.size() > 0);
-	if ( ( loadLog.big = spirv.size() > 128 * 1024 ) ) UF_MSG_DEBUG_IN(Render, "Loading shader {} ({} KiB)", filename, spirv.size() / 1024);
+	limen::stl::string spirv;
+	limen::io::readAsString( spirv, this->filename = filename );
+	if ( spirv.empty() ) LIMEN_EXCEPTION("Error: Could not open shader file: {}", filename);
+	LIMEN_ASSERT(spirv.size() > 0);
+	if ( ( loadLog.big = spirv.size() > 128 * 1024 ) ) LIMEN_MSG_DEBUG_IN(Render, "Loading shader {} ({} KiB)", filename, spirv.size() / 1024);
 	
 	{
 	
@@ -328,7 +328,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 
 		VK_CHECK_RESULT(vkCreateShaderModule(device, &moduleCreateInfo, NULL, &module));
 		VK_REGISTER_HANDLE( module );
-		//UF_MSG_DEBUG("Shader: {}", filename);
+		//LIMEN_MSG_DEBUG("Shader: {}", filename);
 	}
 	
 	{
@@ -352,14 +352,14 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 		for ( auto i = 0; i < 3; ++i ) 
 			metadata.definitions.localSize[i] = comp.get_execution_mode_argument( spv::ExecutionModeLocalSize, i );
 
-	#if UF_SHADER_PARSE_AS_JSON
+	#if LIMEN_SHADER_PARSE_AS_JSON
 		std::function<ext::json::Value(spirv_cross::TypeID)> parseMembers = [&]( spirv_cross::TypeID type_id ) {
 			auto parseMember = [&]( auto type_id ){
-				uf::Serializer payload;
+				limen::Serializer payload;
 				
 				auto type = comp.get_type(type_id);
 
-				uf::stl::string name = "";
+				limen::stl::string name = "";
 				size_t size = 1;
 				ext::json::Value value;
 				switch ( type.basetype ) {
@@ -418,19 +418,19 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				payload["value"] = value;
 				return payload;
 			};
-			uf::Serializer payload = ext::json::array();
+			limen::Serializer payload = ext::json::array();
 			const auto& type = comp.get_type(type_id);
 			if ( type.member_types.empty() ) {
 				payload = parseMember( type_id );
 			} else for ( auto& member_type_id : type.member_types ) {
 				const auto& member_type = comp.get_type(member_type_id);
-				uf::stl::string name = comp.get_member_name(type.type_alias, payload.size());
+				limen::stl::string name = comp.get_member_name(type.type_alias, payload.size());
 				if ( name == "" ) name = comp.get_member_name(type.parent_type, payload.size());
 				if ( name == "" ) name = comp.get_member_name(type_id, payload.size());
 				
 				auto& entry = payload.emplace_back();
 				auto parsed = parseMember(member_type_id);
-				uf::stl::string type_name = parsed["name"];
+				limen::stl::string type_name = parsed["name"];
 				entry["name"] = type_name + " " + name; 
 				if ( member_type.basetype == spirv_cross::SPIRType::BaseType::Struct ) {
 					entry["struct"] = true;
@@ -471,15 +471,15 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				return false;
 			}
 
-			uf::stl::string name = normalizeResourceName( resource.name );
+			limen::stl::string name = normalizeResourceName( resource.name );
 			if ( descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER && !comp.get_name( resource.id ).empty() ) name = comp.get_name( resource.id );
-			const uf::stl::string variable = comp.get_name( resource.id ).empty() ? name : comp.get_name( resource.id );
+			const limen::stl::string variable = comp.get_name( resource.id ).empty() ? name : comp.get_name( resource.id );
 			size_t arraySize = 1;
 			if ( !type.array.empty() ) {
 				arraySize = type.array[0];
 				// a runtime array has no length in the shader: it has `engine.scenes.textures.max` until `setDescriptorCounts` gives another
 				if ( arraySize == 0 ) {
-					const auto& max = uf::scene::settings.max;
+					const auto& max = limen::scene::settings.max;
 					switch ( type.image.dim ) {
 						case spv::Dim::DimCube: arraySize = max.texturesCube; break;
 						case spv::Dim::Dim3D: arraySize = max.textures3D; break;
@@ -492,7 +492,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
 				case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
 				case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
-					uf::stl::string tname = "";
+					limen::stl::string tname = "";
 					ext::vulkan::enums::Image::viewType_t etype{};
 					switch ( type.image.dim ) {
 						case spv::Dim::Dim1D: tname = "1D"; etype = ext::vulkan::enums::Image::VIEW_TYPE_1D; break;
@@ -503,8 +503,8 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 						case spv::Dim::DimBuffer: tname = "Buffer"; break;
 						case spv::Dim::DimSubpassData: tname = "SubpassData"; break;
 					}
-					uf::stl::string key = FMT_FORMAT("{}", binding);
-				#if UF_SHADER_PARSE_AS_JSON
+					limen::stl::string key = FMT_FORMAT("{}", binding);
+				#if LIMEN_SHADER_PARSE_AS_JSON
 					metadata.json["definitions"]["textures"][key]["name"] = name;
 					metadata.json["definitions"]["textures"][key]["index"] = index;
 					metadata.json["definitions"]["textures"][key]["set"] = set;
@@ -552,7 +552,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 					//	uniform.create( bufferSize );
 					}
 					// generate definition to JSON
-				#if UF_SHADER_PARSE_AS_JSON
+				#if LIMEN_SHADER_PARSE_AS_JSON
 					{
 						metadata.json["definitions"]["uniforms"][name]["name"] = name;
 						metadata.json["definitions"]["uniforms"][name]["index"] = index;
@@ -606,7 +606,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 				case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC: {
 					// generate definition to JSON
-				#if UF_SHADER_PARSE_AS_JSON
+				#if LIMEN_SHADER_PARSE_AS_JSON
 					{
 						metadata.json["definitions"]["storage"][name]["name"] = name;
 						metadata.json["definitions"]["storage"][name]["index"] = index;
@@ -626,7 +626,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				} break;
 				case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
 					// generate definition to JSON
-				#if UF_SHADER_PARSE_AS_JSON
+				#if LIMEN_SHADER_PARSE_AS_JSON
 					{
 						metadata.json["definitions"]["accelerationStructure"][name]["name"] = name;
 						metadata.json["definitions"]["accelerationStructure"][name]["index"] = index;
@@ -667,7 +667,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 	
 		{
 			uniforms.reserve( metadata.definitions.uniforms.size() );
-			uf::stl::vector<uf::stl::string> remap( metadata.definitions.uniforms.size() );
+			limen::stl::vector<limen::stl::string> remap( metadata.definitions.uniforms.size() );
 			for ( auto pair : metadata.definitions.uniforms ) {
 				remap[pair.second.index] = pair.second.name;
 			}
@@ -693,10 +693,10 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 			const auto& type = comp.get_type(resource.type_id);
 			const auto& base_type = comp.get_type(resource.base_type_id);
 			const size_t binding = comp.get_decoration(resource.id, spv::DecorationBinding);
-			const uf::stl::string name = resource.name;
+			const limen::stl::string name = resource.name;
 			size_t size = 0; // comp.get_declared_struct_size(type);
 			// generate definition to JSON
-		#if UF_SHADER_PARSE_AS_JSON
+		#if LIMEN_SHADER_PARSE_AS_JSON
 			{
 				metadata.json["definitions"]["inputs"][name]["name"] = name;
 				metadata.json["definitions"]["inputs"][name]["index"] = i;
@@ -720,10 +720,10 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 			const auto& type = comp.get_type(resource.type_id);
 			const auto& base_type = comp.get_type(resource.base_type_id);
 			const size_t binding = comp.get_decoration(resource.id, spv::DecorationBinding);
-			const uf::stl::string name = resource.name;
+			const limen::stl::string name = resource.name;
 			size_t size = 0; // comp.get_declared_struct_size(type);
 			// generate definition to JSON
-		#if UF_SHADER_PARSE_AS_JSON
+		#if LIMEN_SHADER_PARSE_AS_JSON
 			{
 				metadata.json["definitions"]["outputs"][name]["name"] = name;
 				metadata.json["definitions"]["outputs"][name]["index"] = i;
@@ -746,7 +746,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 			const auto& type = comp.get_type(resource.type_id);
 			const auto& base_type = comp.get_type(resource.base_type_id);
 			const size_t binding = comp.get_decoration(resource.id, spv::DecorationBinding);
-			const uf::stl::string name = resource.name;
+			const limen::stl::string name = resource.name;
 			size_t size = comp.get_declared_struct_size(type);
 			if ( size <= 0 ) continue;
 			// not a multiple of 4, for some reason
@@ -767,7 +767,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				pushConstant.create( size );
 			}
 			// generate definition to JSON
-		#if UF_SHADER_PARSE_AS_JSON
+		#if LIMEN_SHADER_PARSE_AS_JSON
 			{
 				metadata.json["definitions"]["pushConstants"][name]["name"] = name;
 				metadata.json["definitions"]["pushConstants"][name]["index"] = pushConstants.size() - 1;
@@ -788,13 +788,13 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 		}
 		
 		size_t specializationSize = 0;
-		uf::stl::vector<VkSpecializationMapEntry> specializationRemap;
+		limen::stl::vector<VkSpecializationMapEntry> specializationRemap;
 		specializationRemap.resize( comp.get_specialization_constants().size() );
 
 		for ( const auto& constant : comp.get_specialization_constants() ) {
 			const auto& value = comp.get_constant(constant.id);
 			const auto& type = comp.get_type(value.constant_type);
-			uf::stl::string name = comp.get_name (constant.id);
+			limen::stl::string name = comp.get_name (constant.id);
 			size_t size = 4; //comp.get_declared_struct_size(type);
 
 			auto& specializationMapEntry = specializationRemap[constant.constant_id];
@@ -813,13 +813,13 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 
 			uint8_t* s = (uint8_t*) (void*) specializationConstants;
 			size_t offset = 0;
-		#if UF_SHADER_PARSE_AS_JSON
+		#if LIMEN_SHADER_PARSE_AS_JSON
 			metadata.json["specializationConstants"] = ext::json::array();
 		#endif
 			for ( const auto& constant : comp.get_specialization_constants() ) {
 				const auto& value = comp.get_constant(constant.id);
 				const auto& type = comp.get_type(value.constant_type);
-				uf::stl::string name = comp.get_name (constant.id);
+				limen::stl::string name = comp.get_name (constant.id);
 
 
 				size_t size = 4;
@@ -829,18 +829,18 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 				auto& definition = metadata.definitions.specializationConstants[name];
 				definition.name = name;
 				definition.index = offset / size;
-			#if UF_SHADER_PARSE_AS_JSON
+			#if LIMEN_SHADER_PARSE_AS_JSON
 				ext::json::Value member;
 			#endif
 				switch ( type.basetype ) {
 					case spirv_cross::SPIRType::UInt: {
 						auto v = value.scalar();
-					#if UF_SHADER_PARSE_AS_JSON
+					#if LIMEN_SHADER_PARSE_AS_JSON
 						member["type"] = "uint32_t";
 						member["value"] = v;
 						member["validate"] = true;
 					#endif
-						uf::stl::memcpy( &buffer[0], &v, sizeof(v) );
+						limen::stl::memcpy( &buffer[0], &v, sizeof(v) );
 
 						definition.type = "uint32_t";
 						definition.value.ui = v;
@@ -848,11 +848,11 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 					} break;
 					case spirv_cross::SPIRType::Int: {
 						auto v = value.scalar_i32();
-					#if UF_SHADER_PARSE_AS_JSON
+					#if LIMEN_SHADER_PARSE_AS_JSON
 						member["type"] = "int32_t";
 						member["value"] = v;
 					#endif
-						uf::stl::memcpy( &buffer[0], &v, sizeof(v) );
+						limen::stl::memcpy( &buffer[0], &v, sizeof(v) );
 
 						definition.type = "int32_t";
 						definition.value.i = v;
@@ -860,11 +860,11 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 					} break;
 					case spirv_cross::SPIRType::Float: {
 						auto v = value.scalar_f32();
-					#if UF_SHADER_PARSE_AS_JSON
+					#if LIMEN_SHADER_PARSE_AS_JSON
 						member["type"] = "float";
 						member["value"] = v;
 					#endif
-						uf::stl::memcpy( &buffer[0], &v, sizeof(v) );
+						limen::stl::memcpy( &buffer[0], &v, sizeof(v) );
 
 						definition.type = "float";
 						definition.value.f = v;
@@ -872,11 +872,11 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 					} break;
 					case spirv_cross::SPIRType::Boolean: {
 						auto v = value.scalar()!=0;
-					#if UF_SHADER_PARSE_AS_JSON
+					#if LIMEN_SHADER_PARSE_AS_JSON
 						member["type"] = "bool";
 						member["value"] = v;
 					#endif
-						uf::stl::memcpy( &buffer[0], &v, sizeof(v) );
+						limen::stl::memcpy( &buffer[0], &v, sizeof(v) );
 
 						definition.type = "bool";
 						definition.value.ui = v;
@@ -886,15 +886,15 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const uf::stl
 						VK_DEBUG_VALIDATION_MESSAGE("Unregistered specialization constant type at offset {} for shader {}", offset, filename );
 					} break;
 				}
-			#if UF_SHADER_PARSE_AS_JSON
+			#if LIMEN_SHADER_PARSE_AS_JSON
 				member["name"] = name;
 				member["size"] = size;
 				member["default"] = member["value"];
 				metadata.json["specializationConstants"].emplace_back(member);
-				//VK_DEBUG_VALIDATION_MESSAGE("Specialization constant: " << member["type"].as<uf::stl::string>() << " " << name << " = " << member["value"].dump() << "; at offset " << offset << " for shader " << filename );
+				//VK_DEBUG_VALIDATION_MESSAGE("Specialization constant: " << member["type"].as<limen::stl::string>() << " " << name << " = " << member["value"].dump() << "; at offset " << offset << " for shader " << filename );
 			#endif
 
-				uf::stl::memcpy( &s[offset], &buffer, size );
+				limen::stl::memcpy( &s[offset], &buffer, size );
 				offset += size;
 			}
 		}
@@ -955,7 +955,7 @@ bool ext::vulkan::Shader::validate() {
 	return valid;
 }
 
-bool ext::vulkan::Shader::hasAttachment( const uf::stl::string& name ) {
+bool ext::vulkan::Shader::hasAttachment( const limen::stl::string& name ) {
 	for ( auto& attachment : metadata.aliases.attachments ) {
 		if ( attachment.name == name ) return true;
 	}
@@ -964,16 +964,16 @@ bool ext::vulkan::Shader::hasAttachment( const uf::stl::string& name ) {
 void ext::vulkan::Shader::aliasAttachment( const ext::vulkan::Shader::Metadata::AttachmentDescriptor& descriptor ) {
 	metadata.aliases.attachments.emplace_back(descriptor);
 }
-void ext::vulkan::Shader::aliasAttachment( const uf::stl::string& name, const ext::vulkan::RenderMode* renderMode, VkImageLayout layout, VkFilter filter, const uf::stl::string& variable ) {
+void ext::vulkan::Shader::aliasAttachment( const limen::stl::string& name, const ext::vulkan::RenderMode* renderMode, VkImageLayout layout, VkFilter filter, const limen::stl::string& variable ) {
 	return aliasAttachment({ name, renderMode, layout, filter, variable });
 }
-ext::vulkan::Texture2D& ext::vulkan::Shader::addTexture( const uf::stl::string& variable ) {
+ext::vulkan::Texture2D& ext::vulkan::Shader::addTexture( const limen::stl::string& variable ) {
 	return textures.emplace_back( NamedTexture{ variable } ).texture;
 }
-uf::stl::string ext::vulkan::attachmentOf( const uf::stl::string& variable ) {
-	uf::stl::string name = variable;
-	for ( const uf::stl::string prefix : { "image", "sampler" } ) if ( name.size() > prefix.size() && name.starts_with( prefix ) && std::isupper( (unsigned char) name[prefix.size()] ) ) { name = name.substr( prefix.size() ); break; }
-	uf::stl::string out;
+limen::stl::string ext::vulkan::attachmentOf( const limen::stl::string& variable ) {
+	limen::stl::string name = variable;
+	for ( const limen::stl::string prefix : { "image", "sampler" } ) if ( name.size() > prefix.size() && name.starts_with( prefix ) && std::isupper( (unsigned char) name[prefix.size()] ) ) { name = name.substr( prefix.size() ); break; }
+	limen::stl::string out;
 	for ( size_t i = 0; i < name.size(); ++i ) {
 		const unsigned char c = name[i];
 		if ( std::isupper( c ) ) { if ( i > 0 ) out += '_'; out += (char) std::tolower( c ); } else out += (char) c;
@@ -981,7 +981,7 @@ uf::stl::string ext::vulkan::attachmentOf( const uf::stl::string& variable ) {
 	return out;
 }
 
-bool ext::vulkan::Shader::hasBuffer( const uf::stl::string& name ) {
+bool ext::vulkan::Shader::hasBuffer( const limen::stl::string& name ) {
 	for ( auto& attachment : metadata.aliases.buffers ) {
 		if ( attachment.name == name ) return true;
 	}
@@ -991,7 +991,7 @@ void ext::vulkan::Shader::aliasBuffer( const ext::vulkan::Shader::Metadata::Buff
 	metadata.aliases.buffers.emplace_back(descriptor);
 }
 // aliases by name
-void ext::vulkan::Shader::aliasBuffer( const uf::stl::string& name, const ext::vulkan::Buffer& fallback, const ext::vulkan::RenderMode* renderMode, VkBufferUsageFlags flags ) {
+void ext::vulkan::Shader::aliasBuffer( const limen::stl::string& name, const ext::vulkan::Buffer& fallback, const ext::vulkan::RenderMode* renderMode, VkBufferUsageFlags flags ) {
 	return aliasBuffer({ name, fallback.alias(), renderMode, flags });
 }
 // aliases directly
@@ -999,78 +999,78 @@ void ext::vulkan::Shader::aliasBuffer( const ext::vulkan::Buffer& buffer ) {
 	return aliasBuffer({ "", buffer.alias(), NULL, buffer.usage });
 }
 
-bool ext::vulkan::Shader::hasUniform( const uf::stl::string& name ) const {
+bool ext::vulkan::Shader::hasUniform( const limen::stl::string& name ) const {
 	return metadata.definitions.uniforms.count(name) > 0;
 }
-ext::vulkan::Buffer& ext::vulkan::Shader::getUniformBuffer( const uf::stl::string& name ) {
-	UF_ASSERT( hasUniform(name) );
+ext::vulkan::Buffer& ext::vulkan::Shader::getUniformBuffer( const limen::stl::string& name ) {
+	LIMEN_ASSERT( hasUniform(name) );
 	size_t uniformIndex = metadata.definitions.uniforms[name].index;
 	for ( size_t bufferIndex = 0, uniformCounter = 0; bufferIndex < buffers.size(); ++bufferIndex ) {
 		if ( !(buffers[bufferIndex].usage & ext::vulkan::enums::Buffer::UNIFORM) ) continue;
 		if ( uniformCounter++ != uniformIndex ) continue;
 		return buffers[bufferIndex];
 	}
-	UF_EXCEPTION("buffer not found: {}", name);
+	LIMEN_EXCEPTION("buffer not found: {}", name);
 }
-const ext::vulkan::Buffer& ext::vulkan::Shader::getUniformBuffer( const uf::stl::string& name ) const {
-	UF_ASSERT( hasUniform(name) );
+const ext::vulkan::Buffer& ext::vulkan::Shader::getUniformBuffer( const limen::stl::string& name ) const {
+	LIMEN_ASSERT( hasUniform(name) );
 	size_t uniformIndex = metadata.definitions.uniforms.at(name).index;
 	for ( size_t bufferIndex = 0, uniformCounter = 0; bufferIndex < buffers.size(); ++bufferIndex ) {
 		if ( !(buffers.at(bufferIndex).usage & ext::vulkan::enums::Buffer::UNIFORM) ) continue;
 		if ( uniformCounter++ != uniformIndex ) continue;
 		return buffers.at(bufferIndex);
 	}
-	UF_EXCEPTION("buffer not found: {}", name);
+	LIMEN_EXCEPTION("buffer not found: {}", name);
 }
-ext::vulkan::userdata_t& ext::vulkan::Shader::getUniform( const uf::stl::string& name ) {
-	UF_EXCEPTION("[DEPRECATED] {} {}", filename, name);
-	UF_ASSERT( hasUniform(name) );
+ext::vulkan::userdata_t& ext::vulkan::Shader::getUniform( const limen::stl::string& name ) {
+	LIMEN_EXCEPTION("[DEPRECATED] {} {}", filename, name);
+	LIMEN_ASSERT( hasUniform(name) );
 	return uniforms[metadata.definitions.uniforms[name].index];
 }
-const ext::vulkan::userdata_t& ext::vulkan::Shader::getUniform( const uf::stl::string& name ) const {
-	UF_EXCEPTION("[DEPRECATED] {} {}", filename, name);
-	UF_ASSERT( hasUniform(name) );
+const ext::vulkan::userdata_t& ext::vulkan::Shader::getUniform( const limen::stl::string& name ) const {
+	LIMEN_EXCEPTION("[DEPRECATED] {} {}", filename, name);
+	LIMEN_ASSERT( hasUniform(name) );
 	return uniforms.at(metadata.definitions.uniforms.at(name).index);
 }
-bool ext::vulkan::Shader::updateUniform( const uf::stl::string& name, const void* data, size_t size ) const {
+bool ext::vulkan::Shader::updateUniform( const limen::stl::string& name, const void* data, size_t size ) const {
 	if ( !hasUniform(name) ) return false;
 	updateBuffer( data, size, getUniformBuffer(name) );
 	return true;
 }
 //
-bool ext::vulkan::Shader::hasStorage( const uf::stl::string& name ) const {
+bool ext::vulkan::Shader::hasStorage( const limen::stl::string& name ) const {
 	return metadata.definitions.storage.count(name) > 0;
 }
-bool ext::vulkan::Shader::hasTexture( const uf::stl::string& name ) const {
+bool ext::vulkan::Shader::hasTexture( const limen::stl::string& name ) const {
 	return metadata.definitions.textures.count(name) > 0;
 }
-ext::vulkan::Buffer& ext::vulkan::Shader::getStorageBuffer( const uf::stl::string& name ) {
-	UF_ASSERT( hasStorage(name) );
+ext::vulkan::Buffer& ext::vulkan::Shader::getStorageBuffer( const limen::stl::string& name ) {
+	LIMEN_ASSERT( hasStorage(name) );
 	size_t storageIndex = metadata.definitions.storage[name].index;
 	for ( size_t bufferIndex = 0, storageCounter = 0; bufferIndex < buffers.size(); ++bufferIndex ) {
 		if ( !(buffers[bufferIndex].usage & ext::vulkan::enums::Buffer::STORAGE) ) continue;
 		if ( storageCounter++ != storageIndex ) continue;
 		return buffers[bufferIndex];
 	}
-	UF_EXCEPTION("buffer not found: {}", name);
+	LIMEN_EXCEPTION("buffer not found: {}", name);
 }
-const ext::vulkan::Buffer& ext::vulkan::Shader::getStorageBuffer( const uf::stl::string& name ) const {
-	UF_ASSERT( hasStorage(name) );
+const ext::vulkan::Buffer& ext::vulkan::Shader::getStorageBuffer( const limen::stl::string& name ) const {
+	LIMEN_ASSERT( hasStorage(name) );
 	size_t storageIndex = metadata.definitions.storage.at(name).index;
 	for ( size_t bufferIndex = 0, storageCounter = 0; bufferIndex < buffers.size(); ++bufferIndex ) {
 		if ( !(buffers.at(bufferIndex).usage & ext::vulkan::enums::Buffer::STORAGE) ) continue;
 		if ( storageCounter++ != storageIndex ) continue;
 		return buffers.at(bufferIndex);
 	}
-	UF_EXCEPTION("buffer not found: {}", name);
+	LIMEN_EXCEPTION("buffer not found: {}", name);
 }
-bool ext::vulkan::Shader::updateStorage( const uf::stl::string& name, const void* data, size_t size ) const {
+bool ext::vulkan::Shader::updateStorage( const limen::stl::string& name, const void* data, size_t size ) const {
 	if ( !hasStorage(name) ) return false;
 	updateBuffer( data, size, getStorageBuffer(name) );
 	return true;
 }
 
-void ext::vulkan::Shader::setSpecializationConstants( const uf::stl::unordered_map<uf::stl::string, uint32_t>& values ) {
+void ext::vulkan::Shader::setSpecializationConstants( const limen::stl::unordered_map<limen::stl::string, uint32_t>& values ) {
 	uint32_t* specializationConstants = (uint32_t*) (void*) this->specializationConstants;
 	for ( auto pair : this->metadata.definitions.specializationConstants ) {
 		auto& sc = pair.second;
@@ -1078,7 +1078,7 @@ void ext::vulkan::Shader::setSpecializationConstants( const uf::stl::unordered_m
 		sc.value.ui = (specializationConstants[sc.index] = values.at(sc.name));
 	}
 }
-void ext::vulkan::Shader::setDescriptorCounts( const uf::stl::unordered_map<uf::stl::string, uint32_t>& values ) {
+void ext::vulkan::Shader::setDescriptorCounts( const limen::stl::unordered_map<limen::stl::string, uint32_t>& values ) {
 	// to-do: expand for all descriptors, but technically only textures are used for this
 	for ( auto& [ _, tx ] : this->metadata.definitions.textures ) {
 		if ( values.count(tx.name) == 0 ) continue;
@@ -1092,7 +1092,7 @@ void ext::vulkan::Shader::setDescriptorCounts( const uf::stl::unordered_map<uf::
 	}
 }
 
-ext::vulkan::Shader::Metadata::Definition ext::vulkan::Shader::getDefinition( const uf::stl::string& name ) {
+ext::vulkan::Shader::Metadata::Definition ext::vulkan::Shader::getDefinition( const limen::stl::string& name ) {
 	#define SEARCH_DEFINITION(definition) for ( auto& [ _, def ] : definition ) if ( def.name == name ) return def;
 
 	SEARCH_DEFINITION(metadata.definitions.inputs);

@@ -1,34 +1,34 @@
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/memory/alignment.h>
-#include <uf/utils/memory/allocator.h>
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/utils/userdata/userdata.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/memory/alignment.h>
+#include <limen/utils/memory/allocator.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/utils/userdata/userdata.h>
 
 #include <cstring>
 #include <sstream>
-#include <uf/utils/serialize/serializer.h>
-#include <uf/utils/thread/perthread.h>
+#include <limen/utils/serialize/serializer.h>
+#include <limen/utils/thread/perthread.h>
 
 // ASAN can't see blocks inside a pool (one big malloc) so under -fsanitize=address the pool poisons freed blocks itself
 // its own functions keep free lists inside freed blocks so they are exempt from instrumentation
 #if defined(__SANITIZE_ADDRESS__)
 	#include <sanitizer/asan_interface.h>
-	#define UF_POOL_POISON( p, n ) ASAN_POISON_MEMORY_REGION( (void*) (p), (n) )
-	#define UF_POOL_UNPOISON( p, n ) ASAN_UNPOISON_MEMORY_REGION( (void*) (p), (n) )
-	#define UF_POOL_NO_ASAN __attribute__((no_sanitize("address")))
+	#define LIMEN_POOL_POISON( p, n ) ASAN_POISON_MEMORY_REGION( (void*) (p), (n) )
+	#define LIMEN_POOL_UNPOISON( p, n ) ASAN_UNPOISON_MEMORY_REGION( (void*) (p), (n) )
+	#define LIMEN_POOL_NO_ASAN __attribute__((no_sanitize("address")))
 #else
-	#define UF_POOL_POISON( p, n )
-	#define UF_POOL_UNPOISON( p, n )
-	#define UF_POOL_NO_ASAN
+	#define LIMEN_POOL_POISON( p, n )
+	#define LIMEN_POOL_UNPOISON( p, n )
+	#define LIMEN_POOL_NO_ASAN
 #endif
 
 // bookkeeping validator: every live block with its stack, reports double free, wild pointer, wrong size
-#if defined(__SANITIZE_ADDRESS__) && !defined(UF_POOL_TRACK) && UF_ENV_LINUX
-	#define UF_POOL_TRACK 1
+#if defined(__SANITIZE_ADDRESS__) && !defined(LIMEN_POOL_TRACK) && LIMEN_ENV_LINUX
+	#define LIMEN_POOL_TRACK 1
 #endif
-#if UF_POOL_TRACK
+#if LIMEN_POOL_TRACK
 #include <map>
 #include <cstdio>
 #include <execinfo.h>
@@ -51,7 +51,7 @@ namespace {
 		}
 	}
 	// a free block must lie in the pool on a block boundary, report what's in it if not
-	UF_POOL_NO_ASAN void trackCheckFreeBlock( const uf::MemoryPool& pool, void* block, size_t level ) {
+	LIMEN_POOL_NO_ASAN void trackCheckFreeBlock( const limen::MemoryPool& pool, void* block, size_t level ) {
 		auto valid = [&]( void* p ) {
 			uintptr_t base = (uintptr_t) pool.memory, a = (uintptr_t) p;
 			return a >= base && a < base + pool.capacity && ((a - base) % pool.state.buddy.minBlockSize) == 0;
@@ -79,7 +79,7 @@ namespace {
 			}
 		}
 	}
-	void trackAllocate( const uf::MemoryPool& pool, uintptr_t pointer, size_t requested, size_t block ) {
+	void trackAllocate( const limen::MemoryPool& pool, uintptr_t pointer, size_t requested, size_t block ) {
 		std::lock_guard<std::mutex> lock( trackMutex );
 		auto& blocks = liveBlocks();
 		auto key = std::make_pair( (const void*) &pool, pointer );
@@ -93,23 +93,23 @@ namespace {
 		live.frames = backtrace( live.stack, 12 );
 		blocks[key] = live;
 	}
-	void trackFree( const uf::MemoryPool& pool, uintptr_t pointer, size_t size ) {
+	void trackFree( const limen::MemoryPool& pool, uintptr_t pointer, size_t size ) {
 		std::lock_guard<std::mutex> lock( trackMutex );
 		auto& blocks = liveBlocks();
 		auto it = blocks.find( std::make_pair( (const void*) &pool, pointer ) );
 		if ( it == blocks.end() ) { trackReport( "free of a block that is not live (double free / wild pointer)", &pool, pointer, size, 0, nullptr ); return; }
-		if ( pool.strategy != uf::MemoryPool::Strategy::POOL && it->second.requested != size ) trackReport( "free size differs from allocation size", &pool, pointer, it->second.requested, size, &it->second );
+		if ( pool.strategy != limen::MemoryPool::Strategy::POOL && it->second.requested != size ) trackReport( "free size differs from allocation size", &pool, pointer, it->second.requested, size, &it->second );
 		blocks.erase( it );
 	}
 }
 #else
-	#define UF_POOL_TRACK 0
+	#define LIMEN_POOL_TRACK 0
 #endif
 
-#define UF_MEMORYPOOL_TEST 0
+#define LIMEN_MEMORYPOOL_TEST 0
 
 namespace {
-	inline size_t getBucketIndex( size_t size, size_t currentSize, size_t levels = UF_MAX_BUCKETS - 1 ) {
+	inline size_t getBucketIndex( size_t size, size_t currentSize, size_t levels = LIMEN_MAX_BUCKETS - 1 ) {
 		size_t index = 0;
 		while ( currentSize < size && index < levels ) {
 			currentSize <<= 1;
@@ -117,7 +117,7 @@ namespace {
 		}
 		return index;
 	}
-	inline size_t getTargetLevel( size_t size, size_t& currentSize, size_t levels = UF_MAX_BUCKETS - 1 ) {
+	inline size_t getTargetLevel( size_t size, size_t& currentSize, size_t levels = LIMEN_MAX_BUCKETS - 1 ) {
 		size_t index = 0;
 		while ( currentSize < size && index < levels ) {
 			currentSize <<= 1;
@@ -150,10 +150,10 @@ namespace {
 
 	// free blocks of a level are a doubly linked list through the blocks (next, prev), with a bit in freeBlockBitset
 	// a free finds its buddy by that bit, not by walking the list
-	inline size_t buddyNode( const uf::MemoryPool& pool, void* block, size_t level ) {
+	inline size_t buddyNode( const limen::MemoryPool& pool, void* block, size_t level ) {
 		return getTreeNodeIndex( (uintptr_t) block - (uintptr_t) pool.memory, level, pool.state.buddy.maxLevel, pool.state.buddy.minBlockSize );
 	}
-	UF_POOL_NO_ASAN inline void buddyPush( uf::MemoryPool& pool, void* block, size_t level ) {
+	LIMEN_POOL_NO_ASAN inline void buddyPush( limen::MemoryPool& pool, void* block, size_t level ) {
 		void** links = reinterpret_cast<void**>( block );
 		void* head = pool.state.buddy.freeLists[level];
 		links[0] = head;
@@ -162,7 +162,7 @@ namespace {
 		pool.state.buddy.freeLists[level] = block;
 		setBit( pool.state.buddy.freeBlockBitset, buddyNode( pool, block, level ) );
 	}
-	UF_POOL_NO_ASAN inline void buddyRemove( uf::MemoryPool& pool, void* block, size_t level ) {
+	LIMEN_POOL_NO_ASAN inline void buddyRemove( limen::MemoryPool& pool, void* block, size_t level ) {
 		void** links = reinterpret_cast<void**>( block );
 		void* next = links[0];
 		void* prev = links[1];
@@ -175,31 +175,31 @@ namespace {
 	size_t subpoolSizes = 0;
 }
 
-bool uf::memory_pool::subPool = true;
-uint8_t uf::memory_pool::alignment = 64;
-uf::MemoryPool uf::memory_pool::global;
+bool limen::memory_pool::subPool = true;
+uint8_t limen::memory_pool::alignment = 64;
+limen::MemoryPool limen::memory_pool::global;
 
-UF_POOL_NO_ASAN void uf::memory_pool::initialize( uf::MemoryPool& pool, size_t size, uf::MemoryPool::Strategy strategy, size_t chunkSize ) {
+LIMEN_POOL_NO_ASAN void limen::memory_pool::initialize( limen::MemoryPool& pool, size_t size, limen::MemoryPool::Strategy strategy, size_t chunkSize ) {
 	if ( size <= 0 ) return;
-	if ( uf::memory_pool::size( pool ) > 0 ) uf::memory_pool::destroy( pool );
+	if ( limen::memory_pool::size( pool ) > 0 ) limen::memory_pool::destroy( pool );
 
 	pool.capacity = size;
 	pool.strategy = strategy;
-	if ( uf::memory_pool::subPool && &pool != &uf::memory_pool::global ) {
+	if ( limen::memory_pool::subPool && &pool != &limen::memory_pool::global ) {
 		subpoolSizes += size;
-		pool.memory = uf::memory_pool::global.alloc( size );
+		pool.memory = limen::memory_pool::alloc( limen::memory_pool::global,  size );
 	} else {
-		pool.memory = uf::allocator::malloc_m( size );
+		pool.memory = limen::allocator::malloc_m( size );
 	}
-	UF_ASSERT( pool.memory );
+	LIMEN_ASSERT( pool.memory );
 
 	switch ( pool.strategy ) {
-		case uf::MemoryPool::Strategy::LINEAR: {
+		case limen::MemoryPool::Strategy::LINEAR: {
 			pool.state.linear.offset = 0;
 			break;
 		}
-		case uf::MemoryPool::Strategy::POOL: {
-			UF_ASSERT(chunkSize > 0 && chunkSize >= sizeof(void*));
+		case limen::MemoryPool::Strategy::POOL: {
+			LIMEN_ASSERT(chunkSize > 0 && chunkSize >= sizeof(void*));
 
 			pool.state.pool.fixedChunkSize = chunkSize;
 			pool.state.pool.freeListHead = pool.memory;
@@ -214,22 +214,22 @@ UF_POOL_NO_ASAN void uf::memory_pool::initialize( uf::MemoryPool& pool, size_t s
 			*lastChunk = nullptr;
 			break;
 		}
-		case uf::MemoryPool::Strategy::SEGREGATED: {
-			UF_ASSERT(chunkSize >= sizeof(void*));
+		case limen::MemoryPool::Strategy::SEGREGATED: {
+			LIMEN_ASSERT(chunkSize >= sizeof(void*));
 
 			pool.state.segregated.minChunkSize = chunkSize;
 			pool.state.segregated.offset = 0;
-			for (int i = 0; i < UF_MAX_BUCKETS; ++i) {
+			for (int i = 0; i < LIMEN_MAX_BUCKETS; ++i) {
 				pool.state.segregated.freeListHeads[i] = nullptr;
 			}
 			break;
 		}
-		case uf::MemoryPool::Strategy::BUDDY: {
+		case limen::MemoryPool::Strategy::BUDDY: {
 			// to-do: pick a better fallback
 			if ( !chunkSize ) chunkSize = 128;
 
-			UF_ASSERT(chunkSize >= 2 * sizeof(void*));
-			UF_ASSERT((size & (size - 1)) == 0); // is power of 2
+			LIMEN_ASSERT(chunkSize >= 2 * sizeof(void*));
+			LIMEN_ASSERT((size & (size - 1)) == 0); // is power of 2
 
 			pool.state.buddy.minBlockSize = chunkSize;
 			for (int i = 0; i < 32; ++i) pool.state.buddy.freeLists[i] = nullptr;
@@ -245,36 +245,36 @@ UF_POOL_NO_ASAN void uf::memory_pool::initialize( uf::MemoryPool& pool, size_t s
 			// to-do: make it at the end of the allocation instead
 			size_t totalNodes = (1 << (maxLevel + 1)) - 1;
 			size_t bitsetSize = (totalNodes + 7) / 8; // round up to nearest byte
-			pool.state.buddy.splitBlockBitset = (uint8_t*) uf::allocator::malloc_m(bitsetSize);
+			pool.state.buddy.splitBlockBitset = (uint8_t*) limen::allocator::malloc_m(bitsetSize);
 			memset(pool.state.buddy.splitBlockBitset, 0, bitsetSize);
-			pool.state.buddy.freeBlockBitset = (uint8_t*) uf::allocator::malloc_m(bitsetSize);
+			pool.state.buddy.freeBlockBitset = (uint8_t*) limen::allocator::malloc_m(bitsetSize);
 			memset(pool.state.buddy.freeBlockBitset, 0, bitsetSize);
 
 			buddyPush( pool, pool.memory, maxLevel );
 			break;
 		}
 		default: {
-			UF_EXCEPTION("invalid strategy: {}", pool.strategy);
+			LIMEN_EXCEPTION("invalid strategy: {}", pool.strategy);
 			break;
 		}
 	}
-	UF_POOL_POISON( pool.memory, pool.capacity ); // everything starts out free
+	LIMEN_POOL_POISON( pool.memory, pool.capacity ); // everything starts out free
 }
-UF_POOL_NO_ASAN void uf::memory_pool::destroy( uf::MemoryPool& pool ) {
-	if ( uf::memory_pool::size( pool ) <= 0 || !pool.memory ) goto CLEAR;
-	if ( uf::memory_pool::subPool && &pool != &uf::memory_pool::global ) {
+LIMEN_POOL_NO_ASAN void limen::memory_pool::destroy( limen::MemoryPool& pool ) {
+	if ( limen::memory_pool::size( pool ) <= 0 || !pool.memory ) goto CLEAR;
+	if ( limen::memory_pool::subPool && &pool != &limen::memory_pool::global ) {
 		subpoolSizes -= pool.capacity;
-		uf::memory_pool::global.free( pool.memory, pool.capacity );
+		limen::memory_pool::free( limen::memory_pool::global,  pool.memory, pool.capacity );
 	} else {
-		uf::allocator::free_m( pool.memory, pool.capacity );
+		limen::allocator::free_m( pool.memory, pool.capacity );
 	}
 
 	// per-pool destruction
 	switch ( pool.strategy ) {
-		case uf::MemoryPool::Strategy::BUDDY: {
-			uf::allocator::free_m(pool.state.buddy.splitBlockBitset);
+		case limen::MemoryPool::Strategy::BUDDY: {
+			limen::allocator::free_m(pool.state.buddy.splitBlockBitset);
 			pool.state.buddy.splitBlockBitset = NULL;
-			uf::allocator::free_m(pool.state.buddy.freeBlockBitset);
+			limen::allocator::free_m(pool.state.buddy.freeBlockBitset);
 			pool.state.buddy.freeBlockBitset = NULL;
 			break;
 		}
@@ -285,23 +285,23 @@ CLEAR:
 	pool.memory = NULL;
 }
 
-UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool, size_t size, size_t alignment ) {
+LIMEN_POOL_NO_ASAN pod::Allocation limen::memory_pool::allocate( limen::MemoryPool& pool, size_t size, size_t alignment ) {
 	pod::Allocation alloc;
-#if UF_MEMORYPOOL_MUTEX
+#if LIMEN_MEMORYPOOL_MUTEX
 	std::lock_guard<std::mutex> lock(pool.mutex);
 #endif
 
 	if ( pool.memory == nullptr || pool.capacity == 0 ) goto MANUAL_MALLOC; // dead pool (e.g. statically destructed already): malloc instead of walking stale buddy state
 
 	switch ( pool.strategy ) {
-		case uf::MemoryPool::Strategy::LINEAR: {
+		case limen::MemoryPool::Strategy::LINEAR: {
 			// get next free space
 			uintptr_t currentPtr = (uintptr_t) pool.memory + pool.state.linear.offset;
 
 			// realign
 			size_t padding = 0;
 			if ( alignment > 0 ) {
-				uintptr_t a = uf::alignment((void*) currentPtr, alignment);
+				uintptr_t a = limen::alignment((void*) currentPtr, alignment);
 				padding = a == 0 ? 0 : alignment - a;
 			}
 
@@ -318,7 +318,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool,
 			pool.state.linear.offset += padding + size;
 			goto RETURN;
 		}
-		case uf::MemoryPool::Strategy::POOL: {
+		case limen::MemoryPool::Strategy::POOL: {
 			// oom
 			if ( size > pool.state.pool.fixedChunkSize || pool.state.pool.freeListHead == nullptr ) {
 				goto MANUAL_MALLOC;
@@ -332,7 +332,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool,
 			pool.state.pool.freeListHead = *reinterpret_cast<void**>(pool.state.pool.freeListHead); // ???
 			goto RETURN;
 		}
-		case uf::MemoryPool::Strategy::SEGREGATED: {
+		case limen::MemoryPool::Strategy::SEGREGATED: {
 			// find bucket level
 			size_t bucketIdx = getBucketIndex(size, pool.state.segregated.minChunkSize);
 			size_t bucketSize = pool.state.segregated.minChunkSize << bucketIdx;
@@ -358,7 +358,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool,
 			pool.state.segregated.offset += bucketSize;
 			goto RETURN;
 		}
-		case uf::MemoryPool::Strategy::BUDDY: {
+		case limen::MemoryPool::Strategy::BUDDY: {
 			// realign
 			size_t requestedSize = size;
 			if ( alignment > 0 && size < alignment ) requestedSize = alignment;
@@ -380,7 +380,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool,
 
 			// pop the block from the higher level
 			void* block = pool.state.buddy.freeLists[allocLevel];
-#if UF_POOL_TRACK
+#if LIMEN_POOL_TRACK
 			trackCheckFreeBlock( pool, block, allocLevel );
 #endif
 			buddyRemove( pool, block, allocLevel ); // it is the head of its list
@@ -407,56 +407,56 @@ UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool,
 			goto RETURN;
 		}
 		default: {
-			UF_EXCEPTION("invalid strategy: {}", pool.strategy);
+			LIMEN_EXCEPTION("invalid strategy: {}", pool.strategy);
 			break;
 		}
 	}
 MANUAL_MALLOC:
-#if UF_MEMORYPOOL_INVALID_MALLOC
+#if LIMEN_MEMORYPOOL_INVALID_MALLOC
 	alloc.size = 0; // orphaned
-	alloc.pointer = (uintptr_t) uf::allocator::malloc_m(size);
-	//UF_MSG_DEBUG("allocating orphan: {} bytes at {}", size, (void*) alloc.pointer);
+	alloc.pointer = (uintptr_t) limen::allocator::malloc_m(size);
+	//LIMEN_MSG_DEBUG("allocating orphan: {} bytes at {}", size, (void*) alloc.pointer);
 
-#if UF_MEMORYPOOL_STORE_ORPHANS
+#if LIMEN_MEMORYPOOL_STORE_ORPHANS
 	pool.orphaned.emplace_back( alloc );
 #endif
 #else
-	UF_EXCEPTION("cannot malloc: {}", size );
+	LIMEN_EXCEPTION("cannot malloc: {}", size );
 #endif
 
 RETURN:
 	pool.used += alloc.size;
-	if ( alloc.size ) UF_POOL_UNPOISON( alloc.pointer, alloc.size ); // orphans (size 0) came from malloc
-#if UF_POOL_TRACK
+	if ( alloc.size ) LIMEN_POOL_UNPOISON( alloc.pointer, alloc.size ); // orphans (size 0) came from malloc
+#if LIMEN_POOL_TRACK
 	if ( alloc.size ) trackAllocate( pool, alloc.pointer, size, alloc.size );
 #endif
-	UF_ASSERT(alloc.pointer);
+	LIMEN_ASSERT(alloc.pointer);
 	return alloc;
 }
 
-UF_POOL_NO_ASAN bool uf::memory_pool::free( uf::MemoryPool& pool, void* pointer, size_t size ) {
+LIMEN_POOL_NO_ASAN bool limen::memory_pool::free( limen::MemoryPool& pool, void* pointer, size_t size ) {
 	if ( !pointer ) return false;
 	if ( pool.memory == nullptr || pool.capacity == 0 ) return false; // dead pool: dropping the free (leak) beats std::free()-ing a pointer into a freed arena
-#if UF_MEMORYPOOL_MUTEX
+#if LIMEN_MEMORYPOOL_MUTEX
 	std::lock_guard<std::mutex> lock(pool.mutex);
 #endif
 	bool oob = !exists( pool, pointer, size );
 	if ( oob ) goto MANUAL_FREE;
 
 	switch ( pool.strategy ) {
-		case uf::MemoryPool::Strategy::LINEAR: {
-			UF_EXCEPTION("cannot free individual allocation");
+		case limen::MemoryPool::Strategy::LINEAR: {
+			LIMEN_EXCEPTION("cannot free individual allocation");
 			return false;
 		}
 
-		case uf::MemoryPool::Strategy::POOL: {
+		case limen::MemoryPool::Strategy::POOL: {
 			void** chunk = reinterpret_cast<void**>(pointer);
 			*chunk = pool.state.pool.freeListHead; // point freed chunk to current head
 			pool.state.pool.freeListHead = pointer; // freed chunk is now the new head
 			goto RETURN;
 		}
-		case uf::MemoryPool::Strategy::SEGREGATED: {
-			UF_ASSERT(size > 0);
+		case limen::MemoryPool::Strategy::SEGREGATED: {
+			LIMEN_ASSERT(size > 0);
 			size_t bucketIdx = getBucketIndex(size, pool.state.segregated.minChunkSize);
 
 			void** chunk = reinterpret_cast<void**>(pointer);
@@ -464,8 +464,8 @@ UF_POOL_NO_ASAN bool uf::memory_pool::free( uf::MemoryPool& pool, void* pointer,
 			pool.state.segregated.freeListHeads[bucketIdx] = pointer; // freed chunk is now the new head
 			goto RETURN;
 		}
-		case uf::MemoryPool::Strategy::BUDDY: {
-			UF_ASSERT( size > 0 );
+		case limen::MemoryPool::Strategy::BUDDY: {
+			LIMEN_ASSERT( size > 0 );
 			void* block = pointer;
 
 			// attempt to merge with buddies
@@ -491,12 +491,12 @@ UF_POOL_NO_ASAN bool uf::memory_pool::free( uf::MemoryPool& pool, void* pointer,
 			goto RETURN;
 		}
 		default: {
-			UF_EXCEPTION("invalid strategy: {}", pool.strategy);
+			LIMEN_EXCEPTION("invalid strategy: {}", pool.strategy);
 			break;
 		}
 	}
 MANUAL_FREE:
-#if UF_MEMORYPOOL_STORE_ORPHANS
+#if LIMEN_MEMORYPOOL_STORE_ORPHANS
 	if ( oob ) {
 		auto it = pool.orphaned.begin();
 		for ( ; it != pool.orphaned.end(); ++it ) {
@@ -504,64 +504,64 @@ MANUAL_FREE:
 		}
 
 		if ( it != pool.orphaned.end() ) {
-			//UF_MSG_DEBUG("manually freeing orphan {}", pointer);
-			uf::allocator::free_m( pointer );
+			//LIMEN_MSG_DEBUG("manually freeing orphan {}", pointer);
+			limen::allocator::free_m( pointer );
 			pool.orphaned.erase(it);
 			return true;
 		}
 	}
 #endif
 
-#if UF_MEMORYPOOL_INVALID_FREE
-	//UF_MSG_DEBUG("memory pool {}: manually freeing {}", (void*) &pool, pointer );
-	uf::allocator::free_m(pointer);
+#if LIMEN_MEMORYPOOL_INVALID_FREE
+	//LIMEN_MSG_DEBUG("memory pool {}: manually freeing {}", (void*) &pool, pointer );
+	limen::allocator::free_m(pointer);
 	return true;
 #else
-	UF_ASSERT("cannot free: {}", pointer);
+	LIMEN_ASSERT("cannot free: {}", pointer);
 	return false;
 #endif
 
 RETURN:
 	pool.used -= size;
-#if UF_POOL_TRACK
+#if LIMEN_POOL_TRACK
 	trackFree( pool, (uintptr_t) pointer, size );
 #endif
-	UF_POOL_POISON( pointer, size );
+	LIMEN_POOL_POISON( pointer, size );
 	return true;
 }
-size_t uf::memory_pool::size( const uf::MemoryPool& pool ) {
+size_t limen::memory_pool::size( const limen::MemoryPool& pool ) {
 	return pool.capacity;
 }
-void* uf::memory_pool::alloc( uf::MemoryPool& pool, size_t size, size_t alignment ) {
-	auto allocation = uf::memory_pool::allocate( pool, size, alignment );
+void* limen::memory_pool::alloc( limen::MemoryPool& pool, size_t size, size_t alignment ) {
+	auto allocation = limen::memory_pool::allocate( pool, size, alignment );
 	return (void*) allocation.pointer;
 }
-UF_POOL_NO_ASAN bool uf::memory_pool::exists( uf::MemoryPool& pool, void* pointer, size_t size ) {
+LIMEN_POOL_NO_ASAN bool limen::memory_pool::exists( limen::MemoryPool& pool, void* pointer, size_t size ) {
 	// if pointer lies before the start of the pool, or if it lies after the end of the pool
 	return pool.memory <= pointer && pointer < (void*) ((uintptr_t) pool.memory + pool.capacity);
 }
 
-size_t uf::memory_pool::allocated( const uf::MemoryPool& pool ) {
+size_t limen::memory_pool::allocated( const limen::MemoryPool& pool ) {
 	return pool.used;
 }
-uf::stl::string uf::memory_pool::stats( const uf::MemoryPool& pool, bool readable ) {
-	uf::Serializer metadata;
+limen::stl::string limen::memory_pool::stats( const limen::MemoryPool& pool, bool readable ) {
+	limen::Serializer metadata;
 	auto size = pool.capacity;
 	auto used = pool.used;
 	auto free = pool.capacity - pool.used;
 	if ( readable ) {
-		uf::stl::string strategy;
+		limen::stl::string strategy;
 		switch ( pool.strategy ) {
-			case uf::MemoryPool::Strategy::LINEAR: {
+			case limen::MemoryPool::Strategy::LINEAR: {
 				strategy = "linear";
 			} break;
-			case uf::MemoryPool::Strategy::POOL: {
+			case limen::MemoryPool::Strategy::POOL: {
 				strategy = "pool";
 			} break;
-			case uf::MemoryPool::Strategy::SEGREGATED: {
+			case limen::MemoryPool::Strategy::SEGREGATED: {
 				strategy = "segregated";
 			} break;
-			case uf::MemoryPool::Strategy::BUDDY: {
+			case limen::MemoryPool::Strategy::BUDDY: {
 				strategy = "buddy";
 			} break;
 			default: {
@@ -569,15 +569,15 @@ uf::stl::string uf::memory_pool::stats( const uf::MemoryPool& pool, bool readabl
 			} break;
 		}
 		// if global pool, offset by subpool sizes
-		if ( &pool == &uf::memory_pool::global ) {
+		if ( &pool == &limen::memory_pool::global ) {
 			size -= subpoolSizes;
 			used -= subpoolSizes;
 			free -= subpoolSizes;
 		}
 
-		metadata["size"] = uf::string::si( size, "B" );
-		metadata["used"] = uf::string::si( used, "B" );
-		metadata["free"] = uf::string::si( free, "B" );
+		metadata["size"] = limen::string::si( size, "B" );
+		metadata["used"] = limen::string::si( used, "B" );
+		metadata["free"] = limen::string::si( free, "B" );
 		metadata["strategy"] = strategy;
 	} else {
 		metadata["size"] = size;
@@ -588,22 +588,22 @@ uf::stl::string uf::memory_pool::stats( const uf::MemoryPool& pool, bool readabl
 	return metadata;
 }
 /*
-pod::Allocation& uf::memory_pool::fetch( uf::MemoryPool& pool, void* pointer, size_t size ) {
-	UF_EXCEPTION("unimplemented");
+pod::Allocation& limen::memory_pool::fetch( limen::MemoryPool& pool, void* pointer, size_t size ) {
+	LIMEN_EXCEPTION("unimplemented");
 }
-const uf::MemoryPool::allocations_t& uf::memory_pool::allocations( const uf::MemoryPool& pool ) {
-	UF_EXCEPTION("unimplemented")
+const limen::MemoryPool::allocations_t& limen::memory_pool::allocations( const limen::MemoryPool& pool ) {
+	LIMEN_EXCEPTION("unimplemented")
 }
 */
 //
-uf::MemoryPool::MemoryPool( size_t size ) {
-	if ( size > 0 ) this->initialize( size );
+limen::MemoryPool::MemoryPool( size_t size ) {
+	if ( size > 0 ) limen::memory_pool::initialize( *this, size );
 }
-uf::MemoryPool::~MemoryPool( ) {
-	if ( this == &uf::memory_pool::global ) return; // intentional leak: engine-wide statics (vfs::mounts, log history, ...) allocate from global and may statically destruct *after* us — static destruction order across TUs is undefined, and unmapping the arena under them is a teardown-time SIGSEGV. The OS reclaims it anyway.
-	this->destroy();
+limen::MemoryPool::~MemoryPool( ) {
+	if ( this == &limen::memory_pool::global ) return; // intentional leak: engine-wide statics (vfs::mounts, log history, ...) allocate from global and may statically destruct *after* us — static destruction order across TUs is undefined, and unmapping the arena under them is a teardown-time SIGSEGV. The OS reclaims it anyway.
+	limen::memory_pool::destroy( *this );
 }
 
-#if UF_MEMORYPOOL_TEST
+#if LIMEN_MEMORYPOOL_TEST
 	#include "tests.inl"
 #endif

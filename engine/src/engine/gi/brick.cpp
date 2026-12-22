@@ -1,6 +1,6 @@
-#include <uf/engine/gi/brick.h>
+#include <limen/engine/gi/brick.h>
 
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 #include <cmath>
 #include <algorithm>
 
@@ -8,15 +8,15 @@ namespace {
 	// Ericson, Real-Time Collision Detection, 5.1.5
 	pod::Vector3f closest( const pod::Vector3f& p, const pod::Vector3f& a, const pod::Vector3f& b, const pod::Vector3f& c ) {
 		const pod::Vector3f ab = b - a, ac = c - a, ap = p - a;
-		const float d1 = uf::vector::dot( ab, ap ), d2 = uf::vector::dot( ac, ap );
+		const float d1 = limen::vector::dot( ab, ap ), d2 = limen::vector::dot( ac, ap );
 		if ( d1 <= 0 && d2 <= 0 ) return a;
 		const pod::Vector3f bp = p - b;
-		const float d3 = uf::vector::dot( ab, bp ), d4 = uf::vector::dot( ac, bp );
+		const float d3 = limen::vector::dot( ab, bp ), d4 = limen::vector::dot( ac, bp );
 		if ( d3 >= 0 && d4 <= d3 ) return b;
 		const float vc = d1 * d4 - d3 * d2;
 		if ( vc <= 0 && d1 >= 0 && d3 <= 0 ) return a + ab * ( d1 / ( d1 - d3 ) );
 		const pod::Vector3f cp = p - c;
-		const float d5 = uf::vector::dot( ab, cp ), d6 = uf::vector::dot( ac, cp );
+		const float d5 = limen::vector::dot( ab, cp ), d6 = limen::vector::dot( ac, cp );
 		if ( d6 >= 0 && d5 <= d6 ) return c;
 		const float vb = d5 * d2 - d1 * d6;
 		if ( vb <= 0 && d2 >= 0 && d6 <= 0 ) return a + ac * ( d2 / ( d2 - d6 ) );
@@ -34,11 +34,11 @@ namespace {
 	}
 }
 
-pod::Vector3f uf::gi::closestPoint( const pod::Vector3f& point, const pod::Vector3f& a, const pod::Vector3f& b, const pod::Vector3f& c ) {
+pod::Vector3f limen::gi::closestPoint( const pod::Vector3f& point, const pod::Vector3f& a, const pod::Vector3f& b, const pod::Vector3f& c ) {
 	return closest( point, a, b, c );
 }
 
-uint16_t uf::gi::packNormal( const pod::Vector3f& normal ) {
+uint16_t limen::gi::packNormal( const pod::Vector3f& normal ) {
 	// octahedral: sphere folded onto the square (Cigolle et al.)
 	const float l1 = std::abs( normal.x ) + std::abs( normal.y ) + std::abs( normal.z );
 	float x = l1 > 0 ? normal.x / l1 : 0, y = l1 > 0 ? normal.y / l1 : 1, z = l1 > 0 ? normal.z / l1 : 0;
@@ -51,7 +51,7 @@ uint16_t uf::gi::packNormal( const pod::Vector3f& normal ) {
 	return byte( x ) | ( byte( y ) << 8 );
 }
 
-pod::Vector3f uf::gi::unpackNormal( uint16_t packed ) {
+pod::Vector3f limen::gi::unpackNormal( uint16_t packed ) {
 	const float x = float( packed & 0xFF ) / 255.0f * 2.0f - 1.0f, y = float( packed >> 8 ) / 255.0f * 2.0f - 1.0f;
 	float nx = x, ny = y, nz = 1.0f - std::abs( x ) - std::abs( y );
 	if ( nz < 0 ) {
@@ -62,25 +62,25 @@ pod::Vector3f uf::gi::unpackNormal( uint16_t packed ) {
 	return l > 0 ? pod::Vector3f{ nx / l, ny / l, nz / l } : pod::Vector3f{ 0, 1, 0 };
 }
 
-uf::gi::BrickGrid::BrickGrid( float voxelSize, uint32_t band ) : m_voxelSize( voxelSize ), m_band( band ) {}
+limen::gi::BrickGrid::BrickGrid( float voxelSize, uint32_t band ) : m_voxelSize( voxelSize ), m_band( band ) {}
 
-void uf::gi::BrickGrid::clear() {
+void limen::gi::BrickGrid::clear() {
 	this->m_bricks.clear();
 	this->m_index.clear();
 	this->m_known = 0;
 }
 
-const uf::gi::Brick* uf::gi::BrickGrid::find( const pod::Vector3i& cell ) const {
+const limen::gi::Brick* limen::gi::BrickGrid::find( const pod::Vector3i& cell ) const {
 	auto it = this->m_index.find( key( cell ) );
 	return it == this->m_index.end() ? NULL : &this->m_bricks[it->second];
 }
 
-pod::Vector3i uf::gi::BrickGrid::cellOf( const pod::Vector3f& point ) const {
+pod::Vector3i limen::gi::BrickGrid::cellOf( const pod::Vector3f& point ) const {
 	const float inv = 1.0f / this->brickSize();
 	return { int32_t( std::floor( point.x * inv ) ), int32_t( std::floor( point.y * inv ) ), int32_t( std::floor( point.z * inv ) ) };
 }
 
-uf::gi::Brick& uf::gi::BrickGrid::obtain( const pod::Vector3i& cell ) {
+limen::gi::Brick& limen::gi::BrickGrid::obtain( const pod::Vector3i& cell ) {
 	auto it = this->m_index.find( key( cell ) );
 	if ( it != this->m_index.end() ) return this->m_bricks[it->second];
 	this->m_index[key( cell )] = uint32_t( this->m_bricks.size() );
@@ -93,7 +93,7 @@ uf::gi::Brick& uf::gi::BrickGrid::obtain( const pod::Vector3i& cell ) {
 	return brick;
 }
 
-const uf::gi::Voxel* uf::gi::BrickGrid::voxelAt( const pod::Vector3f& point ) const {
+const limen::gi::Voxel* limen::gi::BrickGrid::voxelAt( const pod::Vector3f& point ) const {
 	const auto cell = this->cellOf( point );
 	const Brick* brick = this->find( cell );
 	if ( !brick ) return NULL;
@@ -103,19 +103,19 @@ const uf::gi::Voxel* uf::gi::BrickGrid::voxelAt( const pod::Vector3f& point ) co
 	return voxel.distance == VOXEL_UNKNOWN ? NULL : &voxel;
 }
 
-bool uf::gi::BrickGrid::distance( const pod::Vector3f& point, float& distance ) const {
+bool limen::gi::BrickGrid::distance( const pod::Vector3f& point, float& distance ) const {
 	const Voxel* voxel = this->voxelAt( point );
 	if ( !voxel ) return false;
 	distance = float( voxel->distance ) / SCALE * this->bandSize();
 	return true;
 }
 
-bool uf::gi::BrickGrid::replaces( int16_t q, int16_t existing ) {
+bool limen::gi::BrickGrid::replaces( int16_t q, int16_t existing ) {
 	if ( existing == VOXEL_UNKNOWN ) return true;
 	return std::abs( q ) < std::abs( existing ) || ( std::abs( q ) == std::abs( existing ) && q > existing );
 }
 
-void uf::gi::BrickGrid::merge( const BrickGrid& other ) {
+void limen::gi::BrickGrid::merge( const BrickGrid& other ) {
 	if ( other.m_voxelSize != this->m_voxelSize || other.m_band != this->m_band ) return;
 	for ( const auto& source : other.m_bricks ) {
 		Brick* brick = NULL;
@@ -135,22 +135,22 @@ void uf::gi::BrickGrid::merge( const BrickGrid& other ) {
 	}
 }
 
-void uf::gi::BrickGrid::add( const Triangle& triangle ) {
+void limen::gi::BrickGrid::add( const Triangle& triangle ) {
 	const pod::Vector3f& a = triangle.points[0], &b = triangle.points[1], &c = triangle.points[2], &n = triangle.normal;
 	const float vs = this->m_voxelSize, bs = this->brickSize(), band = this->bandSize();
 	const float band2 = band * band;
 	const uint16_t packed = packNormal( triangle.normal );
 	const pod::Vector3f e0 = b - a, e1 = c - a;
-	const float d00 = uf::vector::dot( e0, e0 ), d01 = uf::vector::dot( e0, e1 ), d11 = uf::vector::dot( e1, e1 );
+	const float d00 = limen::vector::dot( e0, e0 ), d01 = limen::vector::dot( e0, e1 ), d11 = limen::vector::dot( e1, e1 );
 	const float denominator = d00 * d11 - d01 * d01;
 	const bool hasLightmap = triangle.lightmap >= 0 && std::abs( denominator ) > 1.0e-12f;
 	const float radius = std::sqrt( 3.0f ) * bs * 0.5f; // of the sphere about a brick
 	// a voxel is at least that far from the plane and the box, skip the triangle past the band; a sliver has no plane
-	const pod::Vector3f cut = uf::vector::cross( e0, e1 );
-	const float cutLength = std::sqrt( uf::vector::dot( cut, cut ) );
+	const pod::Vector3f cut = limen::vector::cross( e0, e1 );
+	const float cutLength = std::sqrt( limen::vector::dot( cut, cut ) );
 	const bool plane = cutLength > 1.0e-10f;
 	const pod::Vector3f up = plane ? cut / cutLength : pod::Vector3f{ 0, 1, 0 };
-	const pod::Vector3f boxLo = uf::vector::min( uf::vector::min( a, b ), c ), boxHi = uf::vector::max( uf::vector::max( a, b ), c );
+	const pod::Vector3f boxLo = limen::vector::min( limen::vector::min( a, b ), c ), boxHi = limen::vector::max( limen::vector::max( a, b ), c );
 	const pod::Vector3f none = { 0, 0, 0 };
 
 	const pod::Vector3f margin = { band, band, band };
@@ -160,9 +160,9 @@ void uf::gi::BrickGrid::add( const Triangle& triangle ) {
 	for ( int32_t cy = cellLo.y; cy <= cellHi.y; ++cy )
 	for ( int32_t cx = cellLo.x; cx <= cellHi.x; ++cx ) {
 		const pod::Vector3f centre = { ( cx + 0.5f ) * bs, ( cy + 0.5f ) * bs, ( cz + 0.5f ) * bs };
-		if ( plane && std::abs( uf::vector::dot( up, centre - a ) ) > band + radius ) continue;
+		if ( plane && std::abs( limen::vector::dot( up, centre - a ) ) > band + radius ) continue;
 		const pod::Vector3f gap = centre - closest( centre, a, b, c );
-		if ( uf::vector::dot( gap, gap ) > ( band + radius ) * ( band + radius ) ) continue;
+		if ( limen::vector::dot( gap, gap ) > ( band + radius ) * ( band + radius ) ) continue;
 
 		auto reach = [&]( float lo, float hi, int32_t cell, int32_t& first, int32_t& last ) {
 			first = std::max( 0, int32_t( std::floor( ( lo - band ) / vs - 0.5f ) ) - cell * int32_t( BRICK_SIZE ) );
@@ -176,9 +176,9 @@ void uf::gi::BrickGrid::add( const Triangle& triangle ) {
 		for ( int32_t y = y0; y <= y1; ++y )
 		for ( int32_t x = x0; x <= x1; ++x ) {
 			const pod::Vector3f p = { ( cx * int32_t( BRICK_SIZE ) + x + 0.5f ) * vs, ( cy * int32_t( BRICK_SIZE ) + y + 0.5f ) * vs, ( cz * int32_t( BRICK_SIZE ) + z + 0.5f ) * vs };
-			const float height = plane ? uf::vector::dot( up, p - a ) : 0.0f;
-			const pod::Vector3f outside = uf::vector::max( uf::vector::max( boxLo - p, p - boxHi ), none );
-			const float least2 = std::max( height * height, uf::vector::dot( outside, outside ) );
+			const float height = plane ? limen::vector::dot( up, p - a ) : 0.0f;
+			const pod::Vector3f outside = limen::vector::max( limen::vector::max( boxLo - p, p - boxHi ), none );
+			const float least2 = std::max( height * height, limen::vector::dot( outside, outside ) );
 			if ( least2 > band2 ) continue;
 			if ( brick ) {
 				const int16_t had = brick->voxels[x + BRICK_SIZE * ( y + BRICK_SIZE * z )].distance;
@@ -186,10 +186,10 @@ void uf::gi::BrickGrid::add( const Triangle& triangle ) {
 			}
 			const pod::Vector3f nearest = closest( p, a, b, c );
 			const pod::Vector3f away = p - nearest;
-			const float d2 = uf::vector::dot( away, away );
+			const float d2 = limen::vector::dot( away, away );
 			if ( d2 > band2 ) continue;
 			const float d = std::sqrt( d2 );
-			const int16_t q = int16_t( std::lround( ( uf::vector::dot( n, away ) >= 0 ? d : -d ) / band * SCALE ) );
+			const int16_t q = int16_t( std::lround( ( limen::vector::dot( n, away ) >= 0 ? d : -d ) / band * SCALE ) );
 
 			if ( !brick ) brick = &this->obtain( { cx, cy, cz } );
 			auto& voxel = brick->voxels[x + BRICK_SIZE * ( y + BRICK_SIZE * z )];
@@ -201,7 +201,7 @@ void uf::gi::BrickGrid::add( const Triangle& triangle ) {
 			voxel.lightmap = 0; voxel.s = 0; voxel.t = 0;
 			if ( hasLightmap ) {
 				const pod::Vector3f e2 = nearest - a;
-				const float d20 = uf::vector::dot( e2, e0 ), d21 = uf::vector::dot( e2, e1 );
+				const float d20 = limen::vector::dot( e2, e0 ), d21 = limen::vector::dot( e2, e1 );
 				const float v = ( d11 * d20 - d01 * d21 ) / denominator, w = ( d00 * d21 - d01 * d20 ) / denominator, u = 1.0f - v - w;
 				const float s = u * triangle.st[0].x + v * triangle.st[1].x + w * triangle.st[2].x, t = u * triangle.st[0].y + v * triangle.st[1].y + w * triangle.st[2].y;
 				voxel.lightmap = uint16_t( std::min<int64_t>( int64_t( triangle.lightmap ) + 1, 0xFFFF ) );

@@ -1,7 +1,7 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/common.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/common.h>
 
-const ext::valve::Vmt* impl::Vmts::of( const uf::stl::string& material ) {
+const ext::valve::Vmt* impl::Vmts::of( const limen::stl::string& material ) {
 	auto found = read.find( material );
 	if ( found == read.end() ) {
 		ext::valve::Vmt vmt;
@@ -10,7 +10,7 @@ const ext::valve::Vmt* impl::Vmts::of( const uf::stl::string& material ) {
 	}
 	return found->second ? &*found->second : NULL;
 }
-pod::Vector3f impl::triple( const uf::stl::string& text ) {
+pod::Vector3f impl::triple( const limen::stl::string& text ) {
 	pod::Vector3f out = {};
 	const char* at = text.c_str();
 	for ( size_t i = 0; i < 3 && *at; ++i ) {
@@ -23,9 +23,9 @@ pod::Vector3f impl::triple( const uf::stl::string& text ) {
 	return out;
 }
 
-size_t impl::addMaterial( uf::graph::ImportContext& import, const uf::stl::string& name, int32_t& textureID ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
+size_t impl::addMaterial( limen::graph::ImportContext& import, const limen::stl::string& name, int32_t& textureID ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
 
 	textureID = model.textures.size();
 	size_t imageID = model.images.size();

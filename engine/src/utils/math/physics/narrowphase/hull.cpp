@@ -1,6 +1,6 @@
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
 
 namespace impl {
 	bool hullGeneric( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
@@ -12,13 +12,13 @@ namespace impl {
 
 		// transform to local space for BVH query
 		auto bounds = impl::transformAabbToLocal( body.bounds, impl::getTransform( hull ) );
-		STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+		STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 		impl::queryBVH( bvh, bounds, candidates );
 
 		bool hit = false;
 		const size_t firstPoint = manifold.points.size();
 		// collide per hull: candidate triangles packed with their view's id, the view is collided
-		uf::stl::vector<pod::BVH::index_t> views;
+		limen::stl::vector<pod::BVH::index_t> views;
 		for ( auto candidate : candidates ) {
 			auto viewID = pod::BVH::unpackID( candidate ).first;
 			if ( std::find( views.begin(), views.end(), viewID ) == views.end() ) views.emplace_back( viewID );
@@ -77,7 +77,7 @@ bool impl::hullHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	const size_t firstPoint = manifold.points.size();
 
 	// BVH ids pack the view, collide the views once per pair
-	uf::stl::vector<std::pair<pod::BVH::index_t, pod::BVH::index_t>> collided;
+	limen::stl::vector<std::pair<pod::BVH::index_t, pod::BVH::index_t>> collided;
 	for (auto [ packedA, packedB ] : pairs ) {
 		const auto viewIdA = pod::BVH::unpackID( packedA ).first;
 		const auto viewIdB = pod::BVH::unpackID( packedB ).first;
@@ -104,26 +104,26 @@ bool impl::hullHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 }
 
 void impl::drawHull( const pod::PhysicsBody& body ) {
-	const uf::Mesh* meshData = body.collider.convexHull.mesh;
+	const limen::Mesh* meshData = body.collider.convexHull.mesh;
 	auto transform = impl::getTransform( body );
 	if ( !meshData ) return;
 
 	size_t totalTriangles = 0;
-	for ( const auto& view : meshData->buffer_views ) totalTriangles += uf::mesh::triangleSlots( view );
+	for ( const auto& view : meshData->buffer_views ) totalTriangles += limen::mesh::triangleSlots( view );
 
 	for ( size_t i = 0; i < totalTriangles; ++i ) {
-		if ( !uf::mesh::isTriangle( *meshData, i ) ) continue;
-		auto tri = uf::mesh::fetchTriangle( *meshData, i );
+		if ( !limen::mesh::isTriangle( *meshData, i ) ) continue;
+		auto tri = limen::mesh::fetchTriangle( *meshData, i );
 	#if 1
-		uf::debug::drawShape( tri, transform );
+		limen::debug::drawShape( tri, transform );
 	#else
 		auto v0 = impl::apply( transform, tri.points[0] );
 		auto v1 = impl::apply( transform, tri.points[1] );
 		auto v2 = impl::apply( transform, tri.points[2] );
 
-		uf::debug::drawLine( v0, v1 );
-		uf::debug::drawLine( v1, v2 );
-		uf::debug::drawLine( v2, v0 );
+		limen::debug::drawLine( v0, v1 );
+		limen::debug::drawLine( v1, v2 );
+		limen::debug::drawLine( v2, v0 );
 	#endif
 	}
 }

@@ -5,15 +5,15 @@
 class Image {
 public:
 	Image();
-	Image(int width, int height, const uf::stl::vector<RGBA>& = {} );
+	Image(int width, int height, const limen::stl::vector<RGBA>& = {} );
 
-	bool loadFromBuffer(const uf::stl::vector<RGBA>& buffer, int width, int height);
-	bool loadFromFile(const uf::stl::string& path);
-	bool saveToFile(const uf::stl::string& path) const;
+	bool loadFromBuffer(const limen::stl::vector<RGBA>& buffer, int width, int height);
+	bool loadFromFile(const limen::stl::string& path);
+	bool saveToFile(const limen::stl::string& path) const;
 
 	int width() const;
 	int height() const;
-	const uf::stl::vector<RGBA>& pixels() const;
+	const limen::stl::vector<RGBA>& pixels() const;
 
 	RGBA pixel(int x,int y) const;
 
@@ -30,6 +30,6 @@ public:
 private:
 	int w, h;
 	bool indexedMode;
-	uf::stl::vector<RGBA> p;
-	uf::stl::vector<uint8_t> indexed;
+	limen::stl::vector<RGBA> p;
+	limen::stl::vector<uint8_t> indexed;
 };

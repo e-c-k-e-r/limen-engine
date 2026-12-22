@@ -1,24 +1,24 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/commands.h>
-#include <uf/ext/opengl/graphic.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/commands.h>
+#include <limen/ext/opengl/graphic.h>
 
-#include <uf/utils/memory/vector.h>
+#include <limen/utils/memory/vector.h>
 #include <bitset>
 
-#include <uf/utils/mesh/mesh.h>
+#include <limen/utils/mesh/mesh.h>
 
 namespace {
 	inline bool isReverseZProjection( const pod::Matrix4f& proj ) {
 		return proj(2,2) <= 0.0f && proj(2,3) > 0.0f;
 	}
 
-	void patch_commands( uf::stl::vector<ext::opengl::CommandBuffer::userdata_t>& infos ) {
+	void patch_commands( limen::stl::vector<ext::opengl::CommandBuffer::userdata_t>& infos ) {
 		// modify state as necessary
 		bool isReverseZ = false;
 		for ( auto& info : infos ) {
-		#if UF_COMMAND_BUFFER_USERDATA
+		#if LIMEN_COMMAND_BUFFER_USERDATA
 			auto* header = (ext::opengl::CommandBuffer::Info*) (void*) info;
 		#else
 			auto* header = (ext::opengl::CommandBuffer::Info*) info;
@@ -32,7 +32,7 @@ namespace {
 
 		if ( isReverseZ ) {
 			for ( auto& info : infos ) {
-			#if UF_COMMAND_BUFFER_USERDATA
+			#if LIMEN_COMMAND_BUFFER_USERDATA
 				auto* header = (ext::opengl::CommandBuffer::Info*) (void*) info;
 			#else
 				auto* header = (ext::opengl::CommandBuffer::Info*) info;
@@ -59,7 +59,7 @@ namespace {
 
 	bool matrix_equals( const pod::Matrix4f* a, const pod::Matrix4f* b ) {
 		if ( !a || !b ) return false;
-		return uf::matrix::equals( *a, *b );
+		return limen::matrix::equals( *a, *b );
 	}
 	struct State {
 		bool initialized = false;
@@ -70,9 +70,9 @@ namespace {
 		const pod::Matrix4f* lastViewPtr = nullptr;
 		const pod::Matrix4f* lastModelPtr = nullptr;
 
-		pod::Matrix4f projection = uf::matrix::identity();
-		pod::Matrix4f modelView = uf::matrix::identity();
-		pod::Matrix4f ndc = uf::matrix::identity();
+		pod::Matrix4f projection = limen::matrix::identity();
+		pod::Matrix4f modelView = limen::matrix::identity();
+		pod::Matrix4f ndc = limen::matrix::identity();
 
 		bool modelViewDirty = true;
 		bool projectionDirty = true;
@@ -176,14 +176,14 @@ namespace {
 		}
 
 		void update( const ext::opengl::CommandBuffer::InfoDraw::Matrices& matrices ) {
-			pod::Matrix4f inProj = matrices.projection ? *matrices.projection : uf::matrix::identity();
-			pod::Matrix4f inView = matrices.view ? *matrices.view : uf::matrix::identity();
-			pod::Matrix4f inModel = matrices.model ? *matrices.model : uf::matrix::identity();
+			pod::Matrix4f inProj = matrices.projection ? *matrices.projection : limen::matrix::identity();
+			pod::Matrix4f inView = matrices.view ? *matrices.view : limen::matrix::identity();
+			pod::Matrix4f inModel = matrices.model ? *matrices.model : limen::matrix::identity();
 
-			bool projectionChanged = !uf::matrix::equals(projection, inProj);
+			bool projectionChanged = !limen::matrix::equals(projection, inProj);
 
 			pod::Matrix4f inModelView = inView * inModel;
-			bool modelViewChanged = !uf::matrix::equals(modelView, inModelView);
+			bool modelViewChanged = !limen::matrix::equals(modelView, inModelView);
 
 			if ( projectionChanged || modelViewChanged ) {
 				if ( projectionChanged ) {
@@ -214,20 +214,20 @@ namespace {
 				mat(3,2) + s * mat(i,2)
 			};
 			float w = mat(3,3) + s * mat(i,3);
-			float r = uf::vector::dot( instance.bounds.extent, uf::vector::abs( normal ) );
-			float d = uf::vector::dot( instance.bounds.center, normal ) + w;
+			float r = limen::vector::dot( instance.bounds.extent, limen::vector::abs( normal ) );
+			float d = limen::vector::dot( instance.bounds.center, normal ) + w;
 			if ( d < -r ) return false;
 		}
 
 		return true;
 	}
 
-	// an attribute as the floats it stands for (uf::mesh::read: halves, the engine's 16-bit quantizations)
-	void remapAttribute( uint8_t*& ptr, size_t& stride, GLenum& type, uf::stl::vector<float>& remapBuffer, const uf::renderer::AttributeDescriptor& descriptor, size_t vertexCount ) {
-		const size_t compCount = descriptor.encoding == uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ? 3 : descriptor.components;
+	// an attribute as the floats it stands for (limen::mesh::read: halves, the engine's 16-bit quantizations)
+	void remapAttribute( uint8_t*& ptr, size_t& stride, GLenum& type, limen::stl::vector<float>& remapBuffer, const limen::renderer::AttributeDescriptor& descriptor, size_t vertexCount ) {
+		const size_t compCount = descriptor.encoding == limen::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ? 3 : descriptor.components;
 		remapBuffer.assign( vertexCount * compCount, 0.0f );
 		size_t inStride = stride > 0 ? stride : descriptor.size;
-		for ( size_t v = 0; v < vertexCount; ++v ) uf::mesh::read( descriptor, ptr + v * inStride, remapBuffer.data() + v * compCount, compCount );
+		for ( size_t v = 0; v < vertexCount; ++v ) limen::mesh::read( descriptor, ptr + v * inStride, remapBuffer.data() + v * compCount, compCount );
 		ptr = (uint8_t*) remapBuffer.data();
 		type = GL_FLOAT;
 		stride = 0;
@@ -264,7 +264,7 @@ void ext::opengl::CommandBuffer::record( const CommandBuffer::Info& header ) {
 	switch ( header.type ) {
 		case ext::opengl::enums::Command::CLEAR: {
 			InfoClear* info = (InfoClear*) &header;
-		#if UF_COMMAND_BUFFER_USERDATA
+		#if LIMEN_COMMAND_BUFFER_USERDATA
 			auto& userdata = infos.emplace_back();
 			userdata.create<InfoClear>( *info );
 			info = &userdata.get<InfoClear>();
@@ -279,7 +279,7 @@ void ext::opengl::CommandBuffer::record( const CommandBuffer::Info& header ) {
 			InfoViewport* info = (InfoViewport*) &header;
 			if ( info->size.x == 0 ) info->size.x = ext::opengl::settings::width;
 			if ( info->size.y == 0 ) info->size.y = ext::opengl::settings::height;
-		#if UF_COMMAND_BUFFER_USERDATA
+		#if LIMEN_COMMAND_BUFFER_USERDATA
 			auto& userdata = infos.emplace_back();
 			userdata.create<InfoViewport>( *info );
 			info = &userdata.get<InfoViewport>();
@@ -292,7 +292,7 @@ void ext::opengl::CommandBuffer::record( const CommandBuffer::Info& header ) {
 		} break;
 		case ext::opengl::enums::Command::VARIANT: {
 			InfoVariant* info = (InfoVariant*) &header;
-		#if UF_COMMAND_BUFFER_USERDATA
+		#if LIMEN_COMMAND_BUFFER_USERDATA
 			auto& userdata = infos.emplace_back();
 			userdata.create<InfoVariant>( *info );
 			info = &userdata.get<InfoVariant>();
@@ -305,7 +305,7 @@ void ext::opengl::CommandBuffer::record( const CommandBuffer::Info& header ) {
 		} break;
 		case ext::opengl::enums::Command::DRAW: {
 			InfoDraw* info = (InfoDraw*) &header;
-		#if UF_COMMAND_BUFFER_USERDATA
+		#if LIMEN_COMMAND_BUFFER_USERDATA
 			auto& userdata = infos.emplace_back();
 			userdata.create<InfoDraw>( *info );
 			info = &userdata.get<InfoDraw>();
@@ -356,7 +356,7 @@ void ext::opengl::CommandBuffer::submit() {
 	::patch_commands( infos );
 
 	for ( auto& info : infos ) {
-	#if UF_COMMAND_BUFFER_USERDATA
+	#if LIMEN_COMMAND_BUFFER_USERDATA
 		CommandBuffer::Info* header = (CommandBuffer::Info*) (void*) info;
 	#else
 		CommandBuffer::Info* header = (CommandBuffer::Info*) info;
@@ -404,7 +404,7 @@ void ext::opengl::CommandBuffer::submit() {
 }
 void ext::opengl::CommandBuffer::flush() {
 	mutex->lock();
-	#if !UF_COMMAND_BUFFER_USERDATA
+	#if !LIMEN_COMMAND_BUFFER_USERDATA
 	for ( auto& info : infos ) {
 		CommandBuffer::Info* header = (CommandBuffer::Info*) info;
 		switch ( header->type ) {
@@ -438,7 +438,7 @@ size_t ext::opengl::CommandBuffer::size() const {
 }
 
 pod::Matrix4f ext::opengl::CommandBuffer::bindUniform( const ext::opengl::Buffer::Descriptor& descriptor ) {
-	return uf::matrix::identity();
+	return limen::matrix::identity();
 }
 
 void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::InfoDraw& drawInfo ) {
@@ -542,7 +542,7 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 	pod::Vector4f color = {1,1,1,1};
 	if ( drawInfo.color.enabled ) {
 		color = drawInfo.color.pointer ? *drawInfo.color.pointer : drawInfo.color.value;
-		color = uf::vector::clamp( color, pod::Vector4f{0,0,0,0}, pod::Vector4f{1, 1, 1, 1}  );
+		color = limen::vector::clamp( color, pod::Vector4f{0,0,0,0}, pod::Vector4f{1, 1, 1, 1}  );
 	}
 	if ( color != ::shadowState.color ) {
 		GL_ERROR_CHECK(glColor4f( color[0], color[1], color[2], color[3] ));
@@ -551,64 +551,64 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 	
 	GLenum vertexType = GL_FLOAT;
 	switch ( drawInfo.attributes.position.descriptor.type ) {
-		case uf::renderer::enums::Type::SHORT: vertexType = GL_SHORT; break;
+		case limen::renderer::enums::Type::SHORT: vertexType = GL_SHORT; break;
 	#if GL_QUANTIZED_SHORT
-		case uf::renderer::enums::Type::USHORT: vertexType = GL_QUANTIZED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: vertexType = GL_QUANTIZED_SHORT; break;
 	#else
-		case uf::renderer::enums::Type::USHORT: vertexType = GL_UNSIGNED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: vertexType = GL_UNSIGNED_SHORT; break;
 	#endif
 
 	#if GL_HALF_FLOAT
-		case uf::renderer::enums::Type::HALF: vertexType = GL_HALF_FLOAT; break;
+		case limen::renderer::enums::Type::HALF: vertexType = GL_HALF_FLOAT; break;
 	#endif
-	//	case uf::renderer::enums::Type::BFLOAT: vertexType = GL_HALF_FLOAT; break; // 
-		case uf::renderer::enums::Type::FLOAT: vertexType = GL_FLOAT; break;
+	//	case limen::renderer::enums::Type::BFLOAT: vertexType = GL_HALF_FLOAT; break; // 
+		case limen::renderer::enums::Type::FLOAT: vertexType = GL_FLOAT; break;
 	}
 
 	GLenum normalType = GL_FLOAT;
 	switch ( drawInfo.attributes.normal.descriptor.type ) {
-		case uf::renderer::enums::Type::SHORT: normalType = GL_SHORT; break;
+		case limen::renderer::enums::Type::SHORT: normalType = GL_SHORT; break;
 	#if GL_QUANTIZED_SHORT
-		case uf::renderer::enums::Type::USHORT: normalType = GL_QUANTIZED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: normalType = GL_QUANTIZED_SHORT; break;
 	#else
-		case uf::renderer::enums::Type::USHORT: normalType = GL_UNSIGNED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: normalType = GL_UNSIGNED_SHORT; break;
 	#endif
 	#if GL_HALF_FLOAT
-		case uf::renderer::enums::Type::HALF: normalType = GL_HALF_FLOAT; break;
+		case limen::renderer::enums::Type::HALF: normalType = GL_HALF_FLOAT; break;
 	#endif
-	//	case uf::renderer::enums::Type::BFLOAT: normalType = GL_HALF_FLOAT; break; // 
-		case uf::renderer::enums::Type::FLOAT: normalType = GL_FLOAT; break;
+	//	case limen::renderer::enums::Type::BFLOAT: normalType = GL_HALF_FLOAT; break; // 
+		case limen::renderer::enums::Type::FLOAT: normalType = GL_FLOAT; break;
 	}
 
 	GLenum uvType = GL_FLOAT;
 	switch ( drawInfo.attributes.uv.descriptor.type ) {
-		case uf::renderer::enums::Type::SHORT: uvType = GL_SHORT; break;
+		case limen::renderer::enums::Type::SHORT: uvType = GL_SHORT; break;
 	#if GL_QUANTIZED_SHORT
-		case uf::renderer::enums::Type::USHORT: uvType = GL_QUANTIZED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: uvType = GL_QUANTIZED_SHORT; break;
 	#else
-		case uf::renderer::enums::Type::USHORT: uvType = GL_UNSIGNED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: uvType = GL_UNSIGNED_SHORT; break;
 	#endif
 
 	#if GL_HALF_FLOAT
-		case uf::renderer::enums::Type::HALF: uvType = GL_HALF_FLOAT; break;
+		case limen::renderer::enums::Type::HALF: uvType = GL_HALF_FLOAT; break;
 	#endif
-	//	case uf::renderer::enums::Type::BFLOAT: uvType = GL_HALF_FLOAT; break; // 
-		case uf::renderer::enums::Type::FLOAT: uvType = GL_FLOAT; break;
+	//	case limen::renderer::enums::Type::BFLOAT: uvType = GL_HALF_FLOAT; break; // 
+		case limen::renderer::enums::Type::FLOAT: uvType = GL_FLOAT; break;
 	}
 
 	GLenum stType = GL_FLOAT;
 	switch ( drawInfo.attributes.st.descriptor.type ) {
-		case uf::renderer::enums::Type::SHORT: stType = GL_SHORT; break;
+		case limen::renderer::enums::Type::SHORT: stType = GL_SHORT; break;
 	#if GL_QUANTIZED_SHORT
-		case uf::renderer::enums::Type::USHORT: stType = GL_QUANTIZED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: stType = GL_QUANTIZED_SHORT; break;
 	#else
-		case uf::renderer::enums::Type::USHORT: stType = GL_UNSIGNED_SHORT; break;
+		case limen::renderer::enums::Type::USHORT: stType = GL_UNSIGNED_SHORT; break;
 	#endif
 	#if GL_HALF_FLOAT
-		case uf::renderer::enums::Type::HALF: stType = GL_HALF_FLOAT; break;
+		case limen::renderer::enums::Type::HALF: stType = GL_HALF_FLOAT; break;
 	#endif
-	//	case uf::renderer::enums::Type::BFLOAT: stType = GL_HALF_FLOAT; break; // 
-		case uf::renderer::enums::Type::FLOAT: stType = GL_FLOAT; break;
+	//	case limen::renderer::enums::Type::BFLOAT: stType = GL_HALF_FLOAT; break; // 
+		case limen::renderer::enums::Type::FLOAT: stType = GL_FLOAT; break;
 	}
 
 	GLenum indicesType = GL_UNSIGNED_INT;
@@ -631,15 +631,15 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 	auto uvStride = drawInfo.attributes.uv.stride;
 	auto stStride = drawInfo.attributes.st.stride;
 
-	STATIC_THREAD_LOCAL(uf::stl::vector<float>, vertexBufferRemap);
-	STATIC_THREAD_LOCAL(uf::stl::vector<float>, normalBufferRemap);
-	STATIC_THREAD_LOCAL(uf::stl::vector<float>, uvBufferRemap);
-	STATIC_THREAD_LOCAL(uf::stl::vector<float>, stBufferRemap);
+	STATIC_THREAD_LOCAL(limen::stl::vector<float>, vertexBufferRemap);
+	STATIC_THREAD_LOCAL(limen::stl::vector<float>, normalBufferRemap);
+	STATIC_THREAD_LOCAL(limen::stl::vector<float>, uvBufferRemap);
+	STATIC_THREAD_LOCAL(limen::stl::vector<float>, stBufferRemap);
 
 	// my copy of GLdc is already patched to handle these without needing a preprocessed buffer (not a quantized attribute's scale and offset)
-	auto remapped = []( const uf::renderer::AttributeDescriptor& descriptor, GLenum type ) {
-		const bool encoded = descriptor.quantized() || descriptor.encoding != uf::renderer::AttributeDescriptor::Encoding::PLAIN;
-	#if UF_ENV_DREAMCAST
+	auto remapped = []( const limen::renderer::AttributeDescriptor& descriptor, GLenum type ) {
+		const bool encoded = descriptor.quantized() || descriptor.encoding != limen::renderer::AttributeDescriptor::Encoding::PLAIN;
+	#if LIMEN_ENV_DREAMCAST
 		return encoded;
 	#else
 		return type != GL_FLOAT || encoded;
@@ -667,7 +667,7 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 			::shadowState.colorArrayEnabled = true;
 		}
 		GLenum colorType = GL_FLOAT;
-		if ( drawInfo.attributes.color.descriptor.type == uf::renderer::enums::Type::UBYTE || drawInfo.attributes.color.descriptor.size == sizeof(uint8_t)) {
+		if ( drawInfo.attributes.color.descriptor.type == limen::renderer::enums::Type::UBYTE || drawInfo.attributes.color.descriptor.size == sizeof(uint8_t)) {
 			colorType = GL_UNSIGNED_BYTE;
 		}
 		GL_ERROR_CHECK(glColorPointer(drawInfo.attributes.color.descriptor.components, colorType, drawInfo.attributes.color.stride, colorPtr));

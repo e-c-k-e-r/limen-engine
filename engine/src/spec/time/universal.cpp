@@ -1,5 +1,5 @@
-#include <uf/spec/time/time.h>
-#if UF_ENV_DREAMCAST
+#include <limen/spec/time/time.h>
+#if LIMEN_ENV_DREAMCAST
 #include <sys/time.h>
 #include <stddef.h>
 

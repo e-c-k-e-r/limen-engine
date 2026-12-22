@@ -1,33 +1,33 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/vulkan.h>
 #include "backend.h"
-#include <uf/ext/vulkan/rendermode.h>
-#include <uf/utils/debug/profile.h>
+#include <limen/ext/vulkan/rendermode.h>
+#include <limen/utils/debug/profile.h>
 #include <mutex>
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/ext/vulkan/graphic.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/ext/vulkan/graphic.h>
 
-#include <uf/ext/vulkan/rendertarget.h>
-#include <uf/utils/memory/memcpy.h>
-#include <uf/utils/serialize/serializer.h>
+#include <limen/ext/vulkan/rendertarget.h>
+#include <limen/utils/memory/memcpy.h>
+#include <limen/utils/serialize/serializer.h>
 
-#include <uf/ext/openvr/openvr.h>
+#include <limen/ext/openvr/openvr.h>
 
 ext::vulkan::RenderMode::~RenderMode() {
 	++ext::vulkan::renderModeRevision;
 	this->destroy();
 }
-const uf::stl::string ext::vulkan::RenderMode::getType() const {
+const limen::stl::string ext::vulkan::RenderMode::getType() const {
 	return "";
 }
-const uf::stl::string ext::vulkan::RenderMode::getDisplayName() const {
+const limen::stl::string ext::vulkan::RenderMode::getDisplayName() const {
 	auto name = this->getName();
 	return name.empty() ? this->getType() : name;
 }
-const uf::stl::string ext::vulkan::RenderMode::getName() const {
-//	auto& metadata = *const_cast<uf::Serializer*>(&this->metadata);
-//	return metadata["name"].as<uf::stl::string>();
+const limen::stl::string ext::vulkan::RenderMode::getName() const {
+//	auto& metadata = *const_cast<limen::Serializer*>(&this->metadata);
+//	return metadata["name"].as<limen::stl::string>();
 	return metadata.name;
 }
 ext::vulkan::Graphic& ext::vulkan::RenderMode::getBlitter() {
@@ -36,12 +36,12 @@ ext::vulkan::Graphic& ext::vulkan::RenderMode::getBlitter() {
 ext::vulkan::RenderTarget& ext::vulkan::RenderMode::getRenderTarget( size_t i ) {
 	return renderTarget;
 }
-const uf::stl::string ext::vulkan::RenderMode::getTarget() const {
-//	auto& metadata = *const_cast<uf::Serializer*>(&this->metadata);
-//	return metadata["target"].as<uf::stl::string>();
+const limen::stl::string ext::vulkan::RenderMode::getTarget() const {
+//	auto& metadata = *const_cast<limen::Serializer*>(&this->metadata);
+//	return metadata["target"].as<limen::stl::string>();
 	return metadata.target;
 }
-void ext::vulkan::RenderMode::setTarget( const uf::stl::string& target ) {
+void ext::vulkan::RenderMode::setTarget( const limen::stl::string& target ) {
 //	this->metadata["target"] = target;
 	metadata.target = target;
 }
@@ -51,24 +51,24 @@ void ext::vulkan::RenderMode::bindCallback( int32_t subpass, const ext::vulkan::
 }
 
 
-bool ext::vulkan::RenderMode::hasAttachment( const uf::stl::string& name ) const {
+bool ext::vulkan::RenderMode::hasAttachment( const limen::stl::string& name ) const {
 	return metadata.attachments.count(name) > 0;
 }
-const ext::vulkan::RenderTarget::Attachment& ext::vulkan::RenderMode::getAttachment( const uf::stl::string& name ) const {
-	UF_ASSERT_MSG( hasAttachment( name ), "attachment in `{}`: {} not found: {}", this->getName(), this->getType(), name );
+const ext::vulkan::RenderTarget::Attachment& ext::vulkan::RenderMode::getAttachment( const limen::stl::string& name ) const {
+	LIMEN_ASSERT_MSG( hasAttachment( name ), "attachment in `{}`: {} not found: {}", this->getName(), this->getType(), name );
 	return renderTarget.attachments[metadata.attachments.at(name)];
 }
-size_t ext::vulkan::RenderMode::getAttachmentIndex( const uf::stl::string& name ) const {
+size_t ext::vulkan::RenderMode::getAttachmentIndex( const limen::stl::string& name ) const {
 	return hasAttachment( name ) ? metadata.attachments.at(name) : SIZE_MAX;
 }
-bool ext::vulkan::RenderMode::hasBuffer( const uf::stl::string& name ) const {
+bool ext::vulkan::RenderMode::hasBuffer( const limen::stl::string& name ) const {
 	return metadata.buffers.count(name) > 0;
 }
-const ext::vulkan::Buffer& ext::vulkan::RenderMode::getBuffer( const uf::stl::string& name ) const {
-	UF_ASSERT_MSG( hasBuffer( name ), "attachment in `{}`: {} not found: {}", this->getName(), this->getType(), name );
+const ext::vulkan::Buffer& ext::vulkan::RenderMode::getBuffer( const limen::stl::string& name ) const {
+	LIMEN_ASSERT_MSG( hasBuffer( name ), "attachment in `{}`: {} not found: {}", this->getName(), this->getType(), name );
 	return this->buffers[metadata.buffers.at(name)];
 }
-size_t ext::vulkan::RenderMode::getBufferIndex( const uf::stl::string& name ) const {
+size_t ext::vulkan::RenderMode::getBufferIndex( const limen::stl::string& name ) const {
 	return hasBuffer( name ) ? metadata.buffers.at(name) : SIZE_MAX;
 }
 
@@ -83,13 +83,13 @@ pod::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t laye
 	// the frame loop ("performs a layout transition on presentable VkImage ... not acquired"). Touching
 	// it here reads nothing and wedges the GPU, so capture a scene attachment (`output`) instead.
 	if ( attachment.descriptor.aliased || attachment.descriptor.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ) {
-		UF_MSG_WARNING("screenshot: attachment {} of `{}` is a swapchain image; capture the scene `output` attachment", attachmentID, getName());
+		LIMEN_MSG_WARNING("screenshot: attachment {} of `{}` is a swapchain image; capture the scene `output` attachment", attachmentID, getName());
 		return image;
 	}
 
 	if ( !(attachment.descriptor.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ) {
 		// RADV lets this through, the spec does not: the attachment has to be created transfer-source.
-		UF_MSG_WARNING("screenshot: attachment {} of `{}` was not created with TRANSFER_SRC usage; the copy is undefined behaviour", attachmentID, getName());
+		LIMEN_MSG_WARNING("screenshot: attachment {} of `{}` was not created with TRANSFER_SRC usage; the copy is undefined behaviour", attachmentID, getName());
 	}
 
 	if ( !readback::usable(device->physicalDevice, attachment.descriptor.format) ) return image;
@@ -98,7 +98,7 @@ pod::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t laye
 	uint32_t width = attachment.descriptor.width ? attachment.descriptor.width : renderTarget.width;
 	uint32_t height = attachment.descriptor.height ? attachment.descriptor.height : renderTarget.height;
 	if ( !width || !height ) {
-		UF_MSG_WARNING("screenshot: attachment {} of `{}` has no extent yet ({}x{})", attachmentID, getName(), width, height);
+		LIMEN_MSG_WARNING("screenshot: attachment {} of `{}` has no extent yet ({}x{})", attachmentID, getName(), width, height);
 		return image;
 	}
 
@@ -112,7 +112,7 @@ pod::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t laye
 	allocationCreateInfo.usage = VMA_MEMORY_USAGE_GPU_TO_CPU;
 	VkResult created = vmaCreateImage(allocator, &imageCreateInfo, &allocationCreateInfo, &temporary, &allocation, &allocationInfo);
 	if ( created != VK_SUCCESS ) { // a failed screenshot must not take the engine down with it
-		UF_MSG_WARNING("screenshot: readback image failed to create ({}) at {}x{} format {}", (int)created, width, height, (uint32_t)attachment.descriptor.format);
+		LIMEN_MSG_WARNING("screenshot: readback image failed to create ({}) at {}x{} format {}", (int)created, width, height, (uint32_t)attachment.descriptor.format);
 		return image;
 	}
 	VK_REGISTER_HANDLE( temporary );
@@ -203,8 +203,8 @@ pod::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t laye
 	// where they share a queue) keeps the compute queue from writing the attachment mid-copy.
 	{
 		VkQueue queue = device->getQueue( QueueEnum::GRAPHICS );
-		uf::stl::vector<VkQueue> locked;
-		uf::stl::vector<std::unique_lock<std::mutex>> guards;
+		limen::stl::vector<VkQueue> locked;
+		limen::stl::vector<std::unique_lock<std::mutex>> guards;
 		for ( auto family : { QueueEnum::GRAPHICS, QueueEnum::PRESENT, QueueEnum::COMPUTE, QueueEnum::TRANSFER, QueueEnum::ACQUIRE } ) {
 			VkQueue other = device->getQueue( family );
 			if ( !other || std::find( locked.begin(), locked.end(), other ) != locked.end() ) continue;
@@ -220,7 +220,7 @@ pod::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t laye
 		VK_CHECK_RESULT( vkQueueSubmit( queue, 1, &submitInfo, fence ) );
 		VK_CHECK_RESULT( vkWaitForFences( *device, 1, &fence, VK_TRUE, VK_DEFAULT_FENCE_TIMEOUT ) );
 		device->destroyFence( fence );
-		device->reusable.commandBuffers[QueueEnum::GRAPHICS][uf::thread::current_id()].emplace( commandBuffer.handle );
+		device->reusable.commandBuffers[QueueEnum::GRAPHICS][limen::thread::current_id()].emplace( commandBuffer.handle );
 	}
 
 	const uint8_t* data;
@@ -240,7 +240,7 @@ ext::vulkan::GraphicDescriptor ext::vulkan::RenderMode::bindGraphicDescriptor( c
 	descriptor.bind.height = this->height ? this->height : settings::height;
 	descriptor.bind.depth = metadata.eyes;
 	descriptor.bind.point = VK_PIPELINE_BIND_POINT_GRAPHICS;
-	if ( uf::matrix::reverseInfiniteProjection ) {
+	if ( limen::matrix::reverseInfiniteProjection ) {
 		descriptor.depth.operation = ext::vulkan::enums::Compare::GREATER_OR_EQUAL;
 		descriptor.depth.min = 1.0f;
 		descriptor.depth.max = 0.0f;
@@ -271,7 +271,7 @@ ext::vulkan::GraphicDescriptor ext::vulkan::RenderMode::bindGraphicDescriptor( c
 }
 
 void ext::vulkan::RenderMode::createCommandBuffers() {
-	STATIC_THREAD_LOCAL(uf::stl::vector<ext::vulkan::Graphic*>, graphics);
+	STATIC_THREAD_LOCAL(limen::stl::vector<ext::vulkan::Graphic*>, graphics);
 	
 	ext::vulkan::immediateGraphics( graphics ); // (the world text's and the debug's, the backend's)
 	ext::vulkan::drawableGraphics( graphics ); // (the graph's, the backend's)
@@ -284,12 +284,12 @@ void ext::vulkan::RenderMode::createCommandBuffers() {
 	createCommandBuffers( graphics );
 	//unlockMutex();
 
-	this->mostRecentCommandPoolId = uf::thread::current_id();
+	this->mostRecentCommandPoolId = limen::thread::current_id();
 	this->rebuild = false;
 	this->rerecord = false;
 	this->execute = true;
 }
-ext::vulkan::RenderMode::commands_container_t& ext::vulkan::RenderMode::getCommands( uf::thread::id_t id ) {
+ext::vulkan::RenderMode::commands_container_t& ext::vulkan::RenderMode::getCommands( limen::thread::id_t id ) {
 	bool exists = this->commands.has(id); //this->commands.count(id) > 0;
 	auto& commands = this->commands.get(id); //this->commands[id];
 	if ( !exists ) {
@@ -309,16 +309,16 @@ ext::vulkan::RenderMode::commands_container_t& ext::vulkan::RenderMode::getComma
 	}
 	return commands;
 }
-void ext::vulkan::RenderMode::lockMutex( uf::thread::id_t id ) {
+void ext::vulkan::RenderMode::lockMutex( limen::thread::id_t id ) {
 	this->commands.lockMutex( id );
 }
-bool ext::vulkan::RenderMode::tryMutex( uf::thread::id_t id ) {
+bool ext::vulkan::RenderMode::tryMutex( limen::thread::id_t id ) {
 	return this->commands.tryMutex( id );
 }
-void ext::vulkan::RenderMode::unlockMutex( uf::thread::id_t id ) {
+void ext::vulkan::RenderMode::unlockMutex( limen::thread::id_t id ) {
 	this->commands.unlockMutex( id );
 }
-std::lock_guard<std::mutex> ext::vulkan::RenderMode::guardMutex( uf::thread::id_t id ) {
+std::lock_guard<std::mutex> ext::vulkan::RenderMode::guardMutex( limen::thread::id_t id ) {
 	return this->commands.guardMutex( id );
 }
 void ext::vulkan::RenderMode::cleanupAllCommands() {
@@ -349,7 +349,7 @@ void ext::vulkan::RenderMode::cleanupAllCommands() {
 	}
 	container.clear();
 }
-void ext::vulkan::RenderMode::cleanupCommands( uf::thread::id_t id ) {
+void ext::vulkan::RenderMode::cleanupCommands( limen::thread::id_t id ) {
 	auto& container = this->commands.container();
 	for ( auto& [ threadID, commandBuffers ] : container ) {
 		if ( threadID == id ) continue;
@@ -379,17 +379,17 @@ void ext::vulkan::RenderMode::cleanupCommands( uf::thread::id_t id ) {
 	}
 	this->commands.cleanup( id );
 }
-void ext::vulkan::RenderMode::createCommandBuffers( const uf::stl::vector<ext::vulkan::Graphic*>& graphics ) {
+void ext::vulkan::RenderMode::createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics ) {
 
 }
 void ext::vulkan::RenderMode::bindPipelines() {
-	uf::stl::vector<ext::vulkan::Graphic*> graphics;
+	limen::stl::vector<ext::vulkan::Graphic*> graphics;
 	ext::vulkan::drawableGraphics( graphics );
 	//this->synchronize();
 	this->bindPipelines( graphics );
 	this->execute = true;
 }
-void ext::vulkan::RenderMode::bindPipelines( const uf::stl::vector<ext::vulkan::Graphic*>& graphics ) {
+void ext::vulkan::RenderMode::bindPipelines( const limen::stl::vector<ext::vulkan::Graphic*>& graphics ) {
 	//lockMutex();
 	for ( auto* pointer : graphics ) {
 		auto& graphic = *pointer;
@@ -459,19 +459,19 @@ void ext::vulkan::RenderMode::gpuCollect( size_t frame ) {
 	uint32_t bit = 1u << frame;
 	bool pending = gpuQueryPending & bit;
 	gpuQueryPending |= bit;
-	if ( pending && uf::profile::enabled ) {
+	if ( pending && limen::profile::enabled ) {
 		uint64_t ticks[gpuQuerySlots] = {};
 		const size_t count = gpuMarkCount[frame];
 		// no WAIT flag: a set that hasn't landed is simply skipped
 		if ( count >= 2 && vkGetQueryPoolResults( *device, gpuQueryPool, frame * gpuQuerySlots, count, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT ) == VK_SUCCESS && ticks[count - 1] >= ticks[0] ) {
 			const double toMs = (double) device->properties.limits.timestampPeriod / 1e6;
-			const uf::stl::string name = this->getDisplayName();
-			uf::profile::gpu( uf::profile::intern( "gpu: " + name ), ( ticks[count - 1] - ticks[0] ) * toMs );
+			const limen::stl::string name = this->getDisplayName();
+			limen::profile::gpu( limen::profile::intern( "gpu: " + name ), ( ticks[count - 1] - ticks[0] ) * toMs );
 			// sections the render mode marked, the last is the end's, which is the whole when there are none
 			if ( count > 2 ) for ( size_t i = 1; i < count; ++i ) {
 				const char* label = gpuMarkLabels[frame][i];
 				if ( !label || ticks[i] < ticks[i - 1] ) continue;
-				uf::profile::gpu( uf::profile::intern( "gpu: " + name + ": " + label ), ( ticks[i] - ticks[i - 1] ) * toMs );
+				limen::profile::gpu( limen::profile::intern( "gpu: " + name + ": " + label ), ( ticks[i] - ticks[i - 1] ) * toMs );
 			}
 		}
 	}
@@ -549,7 +549,7 @@ void ext::vulkan::RenderMode::build( bool resized ) {
 
 }
 void ext::vulkan::RenderMode::tick() {
-	if ( ext::vulkan::states::resized || uf::renderer::states::rebuild || rebuild ) {
+	if ( ext::vulkan::states::resized || limen::renderer::states::rebuild || rebuild ) {
 		synchronize();
 		cleanupAllCommands();
 	}
@@ -559,7 +559,7 @@ void ext::vulkan::RenderMode::tick() {
 			metadata.limiter.timer = 0;
 			metadata.limiter.execute = true;
 		} else {
-			metadata.limiter.timer = metadata.limiter.timer + uf::time::delta;
+			metadata.limiter.timer = metadata.limiter.timer + limen::time::delta;
 			metadata.limiter.execute = false;
 		}
 	}

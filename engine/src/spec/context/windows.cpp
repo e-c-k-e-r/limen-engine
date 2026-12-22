@@ -1,10 +1,10 @@
-#if UF_ENV_WINDOWS
-	#include <uf/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
+#if LIMEN_ENV_WINDOWS
+	#include <limen/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
 #endif
-#include <uf/spec/context/context.h>
+#include <limen/spec/context/context.h>
 
 
-#if UF_ENV_WINDOWS && UF_USE_OPENGL && !UF_USE_OPENGL_GLDC
+#if LIMEN_ENV_WINDOWS && LIMEN_USE_OPENGL && !LIMEN_USE_OPENGL_GLDC
 #include <GL/wglext.h> // (WGL's: only here)
 spec::win32::Context::Context( uni::Context* shared, const Context::Settings& settings ) : 
 	uni::Context( NULL, true, settings ),

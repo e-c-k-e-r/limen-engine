@@ -1,11 +1,11 @@
-#include <uf/ext/valve/envmap.h>
+#include <limen/ext/valve/envmap.h>
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
 
-float ext::valve::envmapTint( const uf::stl::string& value ) {
+float ext::valve::envmapTint( const limen::stl::string& value ) {
 	if ( value.empty() ) return 1.0f;
-	const bool bytes = value.find( '{' ) != uf::stl::string::npos; // {64 64 64}: of 255
+	const bool bytes = value.find( '{' ) != limen::stl::string::npos; // {64 64 64}: of 255
 	float sum = 0.0f; int count = 0;
 	const char* at = value.c_str();
 	while ( *at ) {

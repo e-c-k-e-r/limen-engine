@@ -1,7 +1,7 @@
 /*
-#include <uf/utils/string/rle.h>
+#include <limen/utils/string/rle.h>
 
-pod::RLE::string_t uf::rle::encode( const uf::stl::vector<uint16_t>& source ) {
+pod::RLE::string_t limen::rle::encode( const limen::stl::vector<uint16_t>& source ) {
 	pod::RLE::string_t destination;
 	destination.reserve( source.size() );
 
@@ -15,8 +15,8 @@ pod::RLE::string_t uf::rle::encode( const uf::stl::vector<uint16_t>& source ) {
 	return destination;
 }
 
-uf::stl::vector<uint16_t> uf::rle::decode( const pod::RLE::string_t& source ) {
-	uf::stl::vector<uint16_t> destination;
+limen::stl::vector<uint16_t> limen::rle::decode( const pod::RLE::string_t& source ) {
+	limen::stl::vector<uint16_t> destination;
 
 	for ( auto& s : source ) {
 		destination.reserve( destination.size() + s.length );
@@ -27,7 +27,7 @@ uf::stl::vector<uint16_t> uf::rle::decode( const pod::RLE::string_t& source ) {
 	return destination;
 }
 
-pod::RLE::string_t uf::rle::wrap( const uf::stl::vector<uint16_t>& source ) {
+pod::RLE::string_t limen::rle::wrap( const limen::stl::vector<uint16_t>& source ) {
 	pod::RLE::string_t destination;
 	destination.reserve( source.size() / 2 );
 
@@ -45,8 +45,8 @@ pod::RLE::string_t uf::rle::wrap( const uf::stl::vector<uint16_t>& source ) {
 	return destination;
 }
 
-uf::stl::vector<uint16_t> uf::rle::unwrap( const pod::RLE::string_t& source ) {
-	uf::stl::vector<uint16_t> destination;
+limen::stl::vector<uint16_t> limen::rle::unwrap( const pod::RLE::string_t& source ) {
+	limen::stl::vector<uint16_t> destination;
 	destination.reserve( source.size() * 2 );
 	for ( auto& s : source ) {
 		destination.push_back( s.length );

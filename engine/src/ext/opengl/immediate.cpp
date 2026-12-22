@@ -1,12 +1,12 @@
-#if UF_USE_OPENGL
-#include <uf/ext/opengl/opengl.h>
+#if LIMEN_USE_OPENGL
+#include <limen/ext/opengl/opengl.h>
 #include "backend.h"
-#include <uf/ext/opengl/rendermodes/rendertarget.h>
-#include <uf/ext/opengl/commands.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/io/file.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/graph/graph.h>
+#include <limen/ext/opengl/rendermodes/rendertarget.h>
+#include <limen/ext/opengl/commands.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/io/file.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/graph/graph.h>
 #include <mutex>
 
 // textures by id, and the 2d layer over everything: the gui's render mode, created with the renderer
@@ -14,14 +14,14 @@
 namespace {
 	struct Entry {
 		ext::opengl::Texture2D texture;
-		uf::stl::vector<ext::opengl::Texture2D> layers; // (a layered one's, a cube's faces: GL samples no cube map, they are drawn as textures of their own)
-		uf::renderer::TextureDesc desc;
+		limen::stl::vector<ext::opengl::Texture2D> layers; // (a layered one's, a cube's faces: GL samples no cube map, they are drawn as textures of their own)
+		limen::renderer::TextureDesc desc;
 		bool live = false;
 	};
 	std::mutex texturesMutex;
-	uf::stl::vector<Entry> textures( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::TextureId> unused;
-	bool valid( uf::renderer::TextureId id ) { return id > 0 && id < ::textures.size() && ::textures[id].live; }
+	limen::stl::vector<Entry> textures( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::TextureId> unused;
+	bool valid( limen::renderer::TextureId id ) { return id > 0 && id < ::textures.size() && ::textures[id].live; }
 	void unload( Entry& entry ) {
 		entry.texture.destroy( false );
 		for ( auto& layer : entry.layers ) layer.destroy( false );
@@ -29,37 +29,37 @@ namespace {
 	}
 	void load( Entry& entry, const pod::Image& image ) {
 		entry.texture = ext::opengl::Texture2D{};
-		if ( entry.desc.usage == uf::renderer::TextureUsage::DATA ) return; // (fixed function samples base colours, blend textures and lightmaps only: none made, drawn as no texture)
+		if ( entry.desc.usage == limen::renderer::TextureUsage::DATA ) return; // (fixed function samples base colours, blend textures and lightmaps only: none made, drawn as no texture)
 		const auto size = image.size;
 		if ( entry.desc.layers > 1 && size.y % entry.desc.layers == 0 ) {
 			// (its layers stacked down the image)
 			const auto& pixels = image.pixels;
-			const bool packed = uf::renderer::enums::Format::PVR_ARGB1555_TWID <= image.format && image.format <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP; // (a PVR one's: twiddled or compressed, a layer is its share of the bytes)
+			const bool packed = limen::renderer::enums::Format::PVR_ARGB1555_TWID <= image.format && image.format <= limen::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP; // (a PVR one's: twiddled or compressed, a layer is its share of the bytes)
 			const size_t channels = std::max<size_t>( 1, image.channels ), height = size.y / entry.desc.layers, bytes = packed ? pixels.size() / entry.desc.layers : (size_t) size.x * height * image.bpp / 8;
 			for ( uint32_t i = 0; i < entry.desc.layers && bytes * ( i + 1 ) <= pixels.size(); ++i ) {
 				pod::Image layer;
-				uf::image::load( layer, pod::Image::container_t( pixels.begin() + bytes * i, pixels.begin() + bytes * ( i + 1 ) ), { size.x, (uint32_t) height }, image.bpp / channels, channels );
+				limen::image::load( layer, pod::Image::container_t( pixels.begin() + bytes * i, pixels.begin() + bytes * ( i + 1 ) ), { size.x, (uint32_t) height }, image.bpp / channels, channels );
 				if ( packed ) layer.format = image.format;
 				entry.layers.emplace_back().loadFromImage( layer );
 			}
 			return;
 		}
-		if ( entry.desc.usage != uf::renderer::TextureUsage::COVERAGE ) return entry.texture.loadFromImage( image );
+		if ( entry.desc.usage != limen::renderer::TextureUsage::COVERAGE ) return entry.texture.loadFromImage( image );
 		// white with its coverage (red: a glyph's signed distances are only that) in alpha, drawn modulated by the vertices' colour
 		const auto& in = image.pixels;
 		const size_t channels = std::max<size_t>( 1, image.channels ), count = (size_t) image.size.x * image.size.y;
 		pod::Image::container_t out( count * 4, 255 );
 		for ( size_t i = 0; i < count && i * channels < in.size(); ++i ) out[i * 4 + 3] = in[i * channels];
 		pod::Image white;
-		uf::image::load( white, out, image.size, 8, 4 );
+		limen::image::load( white, out, image.size, 8, 4 );
 		entry.texture.loadFromImage( white );
 	}
 
 	struct FlatVertex { pod::Vector3f position; pod::Vector2f uv; pod::Vector4f color; };
-	struct Run { uf::renderer::TextureId texture = 0; uint32_t first = 0, count = 0; }; // a draw: its indices
+	struct Run { limen::renderer::TextureId texture = 0; uint32_t first = 0, count = 0; }; // a draw: its indices
 	ext::opengl::RenderTargetRenderMode* gui = NULL;
-	uf::stl::vector<FlatVertex> flatVertices;
-	uf::stl::vector<uint32_t> flatIndices;
+	limen::stl::vector<FlatVertex> flatVertices;
+	limen::stl::vector<uint32_t> flatIndices;
 	ext::opengl::CommandBuffer commands; // the frame's draws, which the Gui render mode's overlay runs
 	bool overlaid = false;
 
@@ -67,10 +67,10 @@ namespace {
 	// drawn by the gui render mode's overlays after the scene, its depth still bound, before the gui's own
 	const float EDGE = 0.30f, FILL = 0.5f;
 	struct WorldRun { uint32_t first = 0, count = 0; bool depth = true, edge = false; };
-	uf::stl::vector<FlatVertex> worldVertices;
-	uf::stl::vector<uint32_t> worldIndices;
+	limen::stl::vector<FlatVertex> worldVertices;
+	limen::stl::vector<uint32_t> worldIndices;
 	ext::opengl::CommandBuffer worldCommands;
-	pod::Matrix4f worldView = uf::matrix::identity(), worldProjection = uf::matrix::identity(); // the frame's eye's, which the draws point at
+	pod::Matrix4f worldView = limen::matrix::identity(), worldProjection = limen::matrix::identity(); // the frame's eye's, which the draws point at
 	bool worldOverlaid = false;
 }
 
@@ -79,42 +79,42 @@ namespace {
 	struct DebugLineVertex {
 		pod::Vector3f position;
 		pod::Vector4f color;
-		static uf::stl::vector<uf::renderer::AttributeDescriptor> descriptor;
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
 	};
 	struct DebugLabelVertex {
 		pod::Vector3f position;
 		pod::Vector2f uv;
 		pod::Vector4ub color;
-		static uf::stl::vector<uf::renderer::AttributeDescriptor> descriptor;
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
 	};
 }
-UF_VERTEX_DESCRIPTOR(DebugLineVertex,
-	UF_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32_SFLOAT, position)
-	UF_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32A32_SFLOAT, color)
+LIMEN_VERTEX_DESCRIPTOR(DebugLineVertex,
+	LIMEN_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32_SFLOAT, position)
+	LIMEN_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32A32_SFLOAT, color)
 )
-UF_VERTEX_DESCRIPTOR(DebugLabelVertex,
-	UF_VERTEX_DESCRIPTION(DebugLabelVertex, R32G32B32_SFLOAT, position)
-	UF_VERTEX_DESCRIPTION(DebugLabelVertex, R32G32_SFLOAT, uv)
-	UF_VERTEX_DESCRIPTION(DebugLabelVertex, R8G8B8A8_UNORM, color)
+LIMEN_VERTEX_DESCRIPTOR(DebugLabelVertex,
+	LIMEN_VERTEX_DESCRIPTION(DebugLabelVertex, R32G32B32_SFLOAT, position)
+	LIMEN_VERTEX_DESCRIPTION(DebugLabelVertex, R32G32_SFLOAT, uv)
+	LIMEN_VERTEX_DESCRIPTION(DebugLabelVertex, R8G8B8A8_UNORM, color)
 )
 namespace {
-	uf::Mesh debugLines, debugLabels;
+	limen::Mesh debugLines, debugLabels;
 	bool debugLinesNone = false, debugLabelsNone = true; // what their graphics last got was nothing (sent once)
-	uf::renderer::TextureId debugBound = 0;
+	limen::renderer::TextureId debugBound = 0;
 }
 
 // what GL draws of an image: a lightmap's RGBE as colour (fixed function does not decode it), the image itself otherwise
-static const pod::Image& drawnOf( const uf::renderer::TextureDesc& desc, const pod::Image& image, pod::Image& converted ) {
+static const pod::Image& drawnOf( const limen::renderer::TextureDesc& desc, const pod::Image& image, pod::Image& converted ) {
 	if ( !desc.rgbe ) return image;
 	converted = image;
-	uf::image::decodeRGBE( converted );
+	limen::image::decodeRGBE( converted );
 	return converted;
 }
-uf::renderer::TextureId ext::opengl::createTexture( const pod::Image& image, const uf::renderer::TextureDesc& desc ) {
+limen::renderer::TextureId ext::opengl::createTexture( const pod::Image& image, const limen::renderer::TextureDesc& desc ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
-	uf::renderer::TextureId id;
+	limen::renderer::TextureId id;
 	if ( !::unused.empty() ) { id = ::unused.back(); ::unused.pop_back(); }
-	else { id = (uf::renderer::TextureId) ::textures.size(); ::textures.emplace_back(); }
+	else { id = (limen::renderer::TextureId) ::textures.size(); ::textures.emplace_back(); }
 	auto& entry = ::textures[id];
 	entry.desc = desc;
 	pod::Image converted;
@@ -122,13 +122,13 @@ uf::renderer::TextureId ext::opengl::createTexture( const pod::Image& image, con
 	entry.live = true;
 	return id;
 }
-bool ext::opengl::textureOf( uf::renderer::TextureId id, ext::opengl::Texture& alias ) {
+bool ext::opengl::textureOf( limen::renderer::TextureId id, ext::opengl::Texture& alias ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) || !::textures[id].layers.empty() || !::textures[id].texture.generated() ) return false; // (a layered one, a cube, is not drawn by fixed function)
 	alias.aliasTexture( ::textures[id].texture );
 	return true;
 }
-bool ext::opengl::textureOf( uf::renderer::TextureId id, uint32_t layer, ext::opengl::Texture::Descriptor& descriptor ) {
+bool ext::opengl::textureOf( limen::renderer::TextureId id, uint32_t layer, ext::opengl::Texture::Descriptor& descriptor ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return false;
 	const auto& entry = ::textures[id];
@@ -137,7 +137,7 @@ bool ext::opengl::textureOf( uf::renderer::TextureId id, uint32_t layer, ext::op
 	descriptor = texture->descriptor;
 	return true;
 }
-void ext::opengl::updateTexture( uf::renderer::TextureId id, const pod::Image& image ) {
+void ext::opengl::updateTexture( limen::renderer::TextureId id, const pod::Image& image ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
@@ -145,14 +145,14 @@ void ext::opengl::updateTexture( uf::renderer::TextureId id, const pod::Image& i
 	const auto& drawn = ::drawnOf( entry.desc, image, converted );
 	// the same size and kind: in place, as what is bound to it (a graph's graphics) keeps its name
 	const auto size = drawn.size;
-	if ( entry.layers.empty() && entry.desc.usage == uf::renderer::TextureUsage::COLOR && entry.texture.generated() && entry.texture.width == size.x && entry.texture.height == size.y ) {
+	if ( entry.layers.empty() && entry.desc.usage == limen::renderer::TextureUsage::COLOR && entry.texture.generated() && entry.texture.width == size.x && entry.texture.height == size.y ) {
 		auto& pixels = const_cast<pod::Image&>( drawn );
 		return entry.texture.update( pixels );
 	}
 	::unload( entry ); // (the frame's draws are recorded again before they run)
 	::load( entry, drawn );
 }
-void ext::opengl::destroyTexture( uf::renderer::TextureId id ) {
+void ext::opengl::destroyTexture( limen::renderer::TextureId id ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
@@ -189,7 +189,7 @@ void ext::opengl::destroyOverlay() {
 	::gui = NULL;
 }
 
-void ext::opengl::overlay( const uf::renderer::Overlay& frame ) {
+void ext::opengl::overlay( const limen::renderer::Overlay& frame ) {
 	if ( !::gui ) return;
 	if ( frame.vertices.empty() && !::overlaid ) return;
 	if ( !::overlaid ) {
@@ -206,11 +206,11 @@ void ext::opengl::overlay( const uf::renderer::Overlay& frame ) {
 	for ( const auto& v : frame.vertices ) ::flatVertices.emplace_back( FlatVertex{ { v.position.x / size.x * 2.0f - 1.0f, 1.0f - v.position.y / size.y * 2.0f, 0.0f }, v.uv, v.color } ); // (GL's y is up)
 	::flatIndices = frame.indices;
 	// a draw for each texture in a row: an image's (style 4, its slot) or the glyphs'
-	uf::stl::vector<Run> runs;
+	limen::stl::vector<Run> runs;
 	for ( size_t t = 0; t + 2 < ::flatIndices.size(); t += 3 ) {
 		const auto& style = frame.vertices[::flatIndices[t]].style;
 		const size_t slot = style.x > 3.5f && style.x < 4.5f ? (size_t) ( style.y + 0.5f ) : 0;
-		const uf::renderer::TextureId texture = slot < frame.textures.size() ? frame.textures[slot] : 0;
+		const limen::renderer::TextureId texture = slot < frame.textures.size() ? frame.textures[slot] : 0;
 		if ( runs.empty() || runs.back().texture != texture ) runs.emplace_back( Run{ texture, (uint32_t) t } );
 	}
 	for ( size_t r = 0; r < runs.size(); ++r ) runs[r].count = ( r + 1 < runs.size() ? runs[r + 1].first : (uint32_t) ::flatIndices.size() ) - runs[r].first;
@@ -225,8 +225,8 @@ void ext::opengl::overlay( const uf::renderer::Overlay& frame ) {
 		base.descriptor.cullMode = ext::opengl::enums::CullMode::NONE;
 		base.descriptor.inputs.vertex.count = ::flatVertices.size();
 		const auto attribute = []( const char* name, size_t components, size_t offset ) {
-			uf::Mesh::Attribute a;
-			a.descriptor.name = name; a.descriptor.components = components; a.descriptor.type = uf::renderer::enums::Type::FLOAT;
+			limen::Mesh::Attribute a;
+			a.descriptor.name = name; a.descriptor.components = components; a.descriptor.type = limen::renderer::enums::Type::FLOAT;
 			a.descriptor.size = components * sizeof( float ); a.descriptor.offset = offset;
 			a.stride = sizeof( FlatVertex ); a.length = ::flatVertices.size() * sizeof( FlatVertex );
 			a.pointer = (uint8_t*) ::flatVertices.data() + offset;
@@ -251,7 +251,7 @@ void ext::opengl::overlay( const uf::renderer::Overlay& frame ) {
 	}
 	::commands.end();
 }
-void ext::opengl::worldText( const uf::renderer::WorldText& frame ) {
+void ext::opengl::worldText( const limen::renderer::WorldText& frame ) {
 	if ( frame.glyphs.empty() && !::worldOverlaid ) return;
 	if ( !::gui || !::gui->device ) return;
 	if ( !::worldOverlaid ) {
@@ -267,7 +267,7 @@ void ext::opengl::worldText( const uf::renderer::WorldText& frame ) {
 
 	// depth tested ones first, each kind's edges under its fills
 	::worldVertices.clear(); ::worldIndices.clear();
-	uf::stl::vector<WorldRun> runs;
+	limen::stl::vector<WorldRun> runs;
 	for ( bool depth : { true, false } ) for ( bool edge : { true, false } ) {
 		WorldRun run; run.first = (uint32_t) ::worldIndices.size(); run.depth = depth; run.edge = edge;
 		for ( const auto& g : frame.glyphs ) {
@@ -303,8 +303,8 @@ void ext::opengl::worldText( const uf::renderer::WorldText& frame ) {
 		base.descriptor.cullMode = ext::opengl::enums::CullMode::NONE;
 		base.descriptor.inputs.vertex.count = ::worldVertices.size();
 		const auto attribute = []( const char* name, size_t components, size_t offset ) {
-			uf::Mesh::Attribute a;
-			a.descriptor.name = name; a.descriptor.components = components; a.descriptor.type = uf::renderer::enums::Type::FLOAT;
+			limen::Mesh::Attribute a;
+			a.descriptor.name = name; a.descriptor.components = components; a.descriptor.type = limen::renderer::enums::Type::FLOAT;
 			a.descriptor.size = components * sizeof( float ); a.descriptor.offset = offset;
 			a.stride = sizeof( FlatVertex ); a.length = ::worldVertices.size() * sizeof( FlatVertex );
 			a.pointer = (uint8_t*) ::worldVertices.data() + offset;
@@ -331,16 +331,16 @@ void ext::opengl::worldText( const uf::renderer::WorldText& frame ) {
 	}
 	::worldCommands.end();
 }
-void ext::opengl::debug( const uf::renderer::Debug& frame ) {
-	if ( uf::scene::scenes.empty() ) return;
-	const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+void ext::opengl::debug( const limen::renderer::Debug& frame ) {
+	if ( limen::scene::scenes.empty() ) return;
+	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;
 	auto* held = ext::opengl::immediatesOf( graphScene );
 	if ( !held ) return;
 	auto& graphics = *held;
 
 	if ( !( frame.lines.empty() && ::debugLinesNone ) ) {
 		::debugLinesNone = frame.lines.empty();
-		uf::stl::vector<DebugLineVertex> vertices;
+		limen::stl::vector<DebugLineVertex> vertices;
 		vertices.reserve( std::max<size_t>( 2, frame.lines.size() ) );
 		for ( const auto& v : frame.lines ) vertices.emplace_back( DebugLineVertex{ v.position, v.color } );
 		if ( vertices.empty() ) vertices.resize( 2 ); // (a line of no length)
@@ -359,10 +359,10 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 			graphic.descriptor.fill = ext::opengl::enums::PolygonMode::LINE;
 			graphic.descriptor.lineWidth = frame.width; // fixed at creation: a later scale change applies to the next scene
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/line/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/line/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
-			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
+			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
 			graphic.initialize();
 			graphic.initializeMesh( ::debugLines );
 		} else if ( graphic.updateMesh( ::debugLines ) ) ext::opengl::states::rebuild = true;
@@ -370,8 +370,8 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 
 	if ( !( frame.labels.empty() && ::debugLabelsNone ) ) {
 		::debugLabelsNone = frame.labels.empty();
-		uf::stl::vector<DebugLabelVertex> vertices;
-		uf::stl::vector<uint32_t> indices;
+		limen::stl::vector<DebugLabelVertex> vertices;
+		limen::stl::vector<uint32_t> indices;
 		for ( const auto& g : frame.labels ) {
 			const pod::Vector4ub color = { (uint8_t) ( std::clamp( g.color.x, 0.0f, 1.0f ) * 255 ), (uint8_t) ( std::clamp( g.color.y, 0.0f, 1.0f ) * 255 ), (uint8_t) ( std::clamp( g.color.z, 0.0f, 1.0f ) * 255 ), (uint8_t) ( std::clamp( g.color.w, 0.0f, 1.0f ) * 255 ) };
 			auto at = [&]( float x, float y ) { return pod::Vector3f{ g.anchor.x + x, g.anchor.y + y, g.anchor.z }; };
@@ -400,10 +400,10 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 			graphic.descriptor.blend.enabled = true;
 			graphic.descriptor.cullMode = ext::opengl::enums::CullMode::NONE;
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/textured/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/textured/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/textured/vert.spv" ), ext::opengl::enums::Shader::VERTEX );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/textured/frag.spv" ), ext::opengl::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
-			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
+			graphic.material.getShader( "vertex" ).aliasBuffer( "camera", ext::opengl::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
 			graphic.material.textures.emplace_back().aliasTexture( texture );
 			graphic.initialize();
 			graphic.initializeMesh( ::debugLabels );
@@ -423,12 +423,12 @@ void ext::opengl::debug( const uf::renderer::Debug& frame ) {
 }
 // the world text's and the debug's graphics: the backend's, a set for each scene whose camera they read; a scene let go of takes its set with it, a few ticks on (frames in flight)
 namespace {
-	uf::stl::unordered_map<uf::renderer::SceneId, ext::opengl::Graphics> immediates;
+	limen::stl::unordered_map<limen::renderer::SceneId, ext::opengl::Graphics> immediates;
 	struct Gone { ext::opengl::Graphics graphics; uint8_t ticks = 8; };
-	uf::stl::vector<Gone> gone;
+	limen::stl::vector<Gone> gone;
 }
-ext::opengl::Graphics* ext::opengl::immediatesOf( uf::renderer::SceneId scene ) { return scene ? &::immediates[scene] : NULL; }
-void ext::opengl::immediateGraphics( uf::stl::vector<ext::opengl::Graphic*>& out, bool initialized ) {
+ext::opengl::Graphics* ext::opengl::immediatesOf( limen::renderer::SceneId scene ) { return scene ? &::immediates[scene] : NULL; }
+void ext::opengl::immediateGraphics( limen::stl::vector<ext::opengl::Graphic*>& out, bool initialized ) {
 	for ( auto& [ scene, graphics ] : ::immediates ) {
 		if ( !ext::opengl::sceneLive( scene ) ) continue;
 		for ( auto& [ _, graphic ] : graphics ) if ( graphic.initialized == initialized && graphic.process ) out.emplace_back( &graphic );

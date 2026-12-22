@@ -1,23 +1,23 @@
-#include <uf/engine/scene/awake.h>
-#include <uf/engine/object/object.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/engine/scene/awake.h>
+#include <limen/engine/object/object.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
-	typedef uf::stl::vector<uint32_t> Entries;
-	uf::stl::vector<const uf::Component::WakeToken*> tokensOf( uf::Object& a, uf::Object& b, uf::Object& c ) {
+	typedef limen::stl::vector<uint32_t> Entries;
+	limen::stl::vector<const limen::Component::WakeToken*> tokensOf( limen::Object& a, limen::Object& b, limen::Object& c ) {
 		return { a.wakeBlock(), b.wakeBlock(), c.wakeBlock() };
 	}
-	bool sleepingAt0( uf::Object& o ) { return o.sleeping( 0 ); }
+	bool sleepingAt0( limen::Object& o ) { return o.sleeping( 0 ); }
 }
 
 TEST(Awake_AParkedEntityIsNotVisitedUntilItIsWoken, {
-	uf::scene::Awake awake;
-	uf::Object a, b, c;
+	limen::scene::Awake awake;
+	limen::Object a, b, c;
 	awake.reset( tokensOf( a, b, c ) );
 	EXPECT_TRUE( awake.entries() == (Entries{ 0, 1, 2 } ) );
 
 	a.sleepAt( 0, a.wakeToken() ); c.sleepAt( 0, c.wakeToken() ); // a and c have nothing to do, b does
-	uf::Object* objects[] = { &a, &b, &c };
+	limen::Object* objects[] = { &a, &b, &c };
 	awake.park( [&]( size_t i ){ return sleepingAt0( *objects[i] ); } );
 	EXPECT_TRUE( awake.entries() == (Entries{ 1 } ) );
 
@@ -33,8 +33,8 @@ TEST(Awake_AParkedEntityIsNotVisitedUntilItIsWoken, {
 })
 
 TEST(Awake_WakingAnEntityThatIsNotParkedQueuesNothing, {
-	uf::scene::Awake awake;
-	uf::Object a, b, c;
+	limen::scene::Awake awake;
+	limen::Object a, b, c;
 	awake.reset( tokensOf( a, b, c ) );
 	b.wake(); b.wake();
 	awake.drain();
@@ -42,11 +42,11 @@ TEST(Awake_WakingAnEntityThatIsNotParkedQueuesNothing, {
 })
 
 TEST(Awake_AnEntityWokenTwiceWhileParkedIsListedOnce, {
-	uf::scene::Awake awake;
-	uf::Object a, b, c;
+	limen::scene::Awake awake;
+	limen::Object a, b, c;
 	awake.reset( tokensOf( a, b, c ) );
 	b.sleepAt( 0, b.wakeToken() );
-	uf::Object* objects[] = { &a, &b, &c };
+	limen::Object* objects[] = { &a, &b, &c };
 	awake.park( [&]( size_t i ){ return sleepingAt0( *objects[i] ); } );
 	EXPECT_TRUE( awake.entries() == (Entries{ 0, 2 } ) );
 	b.wake(); b.wake(); b.wake();
@@ -56,11 +56,11 @@ TEST(Awake_AnEntityWokenTwiceWhileParkedIsListedOnce, {
 
 // a wake between the asleep check and the park is missed by both
 TEST(Awake_AWakeBetweenTheCheckAndTheParkKeepsTheEntityOnTheList, {
-	uf::scene::Awake awake;
-	uf::Object a, b, c;
+	limen::scene::Awake awake;
+	limen::Object a, b, c;
 	awake.reset( tokensOf( a, b, c ) );
 	a.sleepAt( 0, a.wakeToken() );
-	uf::Object* objects[] = { &a, &b, &c };
+	limen::Object* objects[] = { &a, &b, &c };
 	bool woke = false;
 	awake.park( [&]( size_t i ){
 		bool asleep = sleepingAt0( *objects[i] );
@@ -75,13 +75,13 @@ TEST(Awake_AWakeBetweenTheCheckAndTheParkKeepsTheEntityOnTheList, {
 })
 
 TEST(Awake_AnEntityDestroyedWhileParkedLeavesTheQueue, {
-	uf::scene::Awake awake;
-	uf::Object a, c;
+	limen::scene::Awake awake;
+	limen::Object a, c;
 	{
-		uf::Object b;
+		limen::Object b;
 		awake.reset( tokensOf( a, b, c ) );
 		b.sleepAt( 0, b.wakeToken() );
-		uf::Object* objects[] = { &a, &b, &c };
+		limen::Object* objects[] = { &a, &b, &c };
 		awake.park( [&]( size_t i ){ return sleepingAt0( *objects[i] ); } );
 		b.wake(); // queued...
 	} // ...and gone before the scheduler looks
@@ -90,11 +90,11 @@ TEST(Awake_AnEntityDestroyedWhileParkedLeavesTheQueue, {
 })
 
 TEST(Awake_StartingOverForgetsTheOldList, {
-	uf::scene::Awake awake;
-	uf::Object a, b, c;
+	limen::scene::Awake awake;
+	limen::Object a, b, c;
 	awake.reset( tokensOf( a, b, c ) );
 	a.sleepAt( 0, a.wakeToken() );
-	uf::Object* objects[] = { &a, &b, &c };
+	limen::Object* objects[] = { &a, &b, &c };
 	awake.park( [&]( size_t i ){ return sleepingAt0( *objects[i] ); } );
 	a.wake(); // queued under the old list
 	awake.reset( tokensOf( c, b, a ) );
@@ -106,7 +106,7 @@ TEST(Awake_StartingOverForgetsTheOldList, {
 
 // a frozen entity is not ticked whatever wakes it (`test Freeze`)
 TEST(Freeze_AnEntityIsFrozenUntilItIsThawedAndThawingWakesIt, {
-	uf::Object a;
+	limen::Object a;
 	EXPECT_FALSE( a.frozen() );
 	const uint32_t token = a.wakeToken();
 	a.freeze();
@@ -118,6 +118,6 @@ TEST(Freeze_AnEntityIsFrozenUntilItIsThawedAndThawingWakesIt, {
 	a.freeze( false );
 	EXPECT_FALSE( a.frozen() );
 	EXPECT_TRUE( a.wakeToken() != woken ); // thawing does: it takes up where it was
-	uf::Object b;
+	limen::Object b;
 	EXPECT_FALSE( b.frozen() );
 })

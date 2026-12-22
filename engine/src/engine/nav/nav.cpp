@@ -1,7 +1,7 @@
-#include <uf/engine/nav/nav.h>
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/utils/singletons/pre_main.h>
+#include <limen/engine/nav/nav.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/utils/singletons/pre_main.h>
 
 #include <algorithm>
 #include <chrono>
@@ -10,41 +10,41 @@
 #include <limits>
 #include <queue>
 
-const uf::property::Table& uf::nav::World::Place::properties() {
-	using Self = uf::nav::World::Place;
-	static const auto table = uf::property::table<Self>( "place", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( rects, "rects", "rects [ x, z, width, depth ]" ),
+const limen::property::Table& limen::nav::World::Place::properties() {
+	using Self = limen::nav::World::Place;
+	static const auto table = limen::property::table<Self>( "place", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( rects, "rects", "rects [ x, z, width, depth ]" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::nav::World::House::properties() {
-	using Self = uf::nav::World::House;
-	static const auto table = uf::property::table<Self>( "house", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( yaw, "yaw", "facing, degrees" ),
-		UF_PROPERTY( furniture, "furniture", "furniture by kind" ),
+const limen::property::Table& limen::nav::World::House::properties() {
+	using Self = limen::nav::World::House;
+	static const auto table = limen::property::table<Self>( "house", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( yaw, "yaw", "facing, degrees" ),
+		LIMEN_PROPERTY( furniture, "furniture", "furniture by kind" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::nav::World::properties() {
-	using Self = uf::nav::World;
-	static const auto table = uf::property::table<Self>( "nav world", {
-		UF_PROPERTY( mesh, "nav.mesh", "nav mesh (base64)" ),
-		UF_PROPERTY( file, "nav.file", "nav mesh file" ).file(),
-		UF_PROPERTY( build, "nav.build", "nav cell size, metres; 0 = none" ),
-		UF_PROPERTY( seeds, "nav.seeds", "nav build seeds" ),
-		UF_PROPERTY( places, "nav.places", "nav places" ),
-		UF_PROPERTY( houses, "town.houses", "houses" ),
+const limen::property::Table& limen::nav::World::properties() {
+	using Self = limen::nav::World;
+	static const auto table = limen::property::table<Self>( "nav world", {
+		LIMEN_PROPERTY( mesh, "nav.mesh", "nav mesh (base64)" ),
+		LIMEN_PROPERTY( file, "nav.file", "nav mesh file" ).file(),
+		LIMEN_PROPERTY( build, "nav.build", "nav cell size, metres; 0 = none" ),
+		LIMEN_PROPERTY( seeds, "nav.seeds", "nav build seeds" ),
+		LIMEN_PROPERTY( places, "nav.places", "nav places" ),
+		LIMEN_PROPERTY( houses, "town.houses", "houses" ),
 	} );
 	return table;
 }
 
 namespace {
 	// (path only: read from the graph's layers)
-	static uf::StaticInitialization navWorld( []{ uf::property::bind( { &uf::nav::World::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::StaticInitialization navWorld( []{ limen::property::bind( { &limen::nav::World::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
-	using uf::nav::Area; using uf::nav::Link; using uf::nav::Mesh;
+	using limen::nav::Area; using limen::nav::Link; using limen::nav::Mesh;
 
 	int64_t cellKey( int32_t x, int32_t z ) { return ( int64_t( x ) << 32 ) ^ int64_t( uint32_t( z ) ); }
 	float lengthOf( const pod::Vector3f& a, const pod::Vector3f& b ) { const pod::Vector3f d = a - b; return std::sqrt( d.x * d.x + d.y * d.y + d.z * d.z ); }
@@ -80,7 +80,7 @@ namespace {
 	}
 
 	struct Portal { pod::Vector3f left, right; int32_t area; };
-	void funnel( const pod::Vector3f& from, const pod::Vector3f& to, int32_t toArea, uf::stl::vector<Portal> portals, uf::stl::vector<std::pair<pod::Vector3f, int32_t>>& out ) {
+	void funnel( const pod::Vector3f& from, const pod::Vector3f& to, int32_t toArea, limen::stl::vector<Portal> portals, limen::stl::vector<std::pair<pod::Vector3f, int32_t>>& out ) {
 		portals.push_back( { to, to, toArea } );
 		pod::Vector3f apex = from, left = from, right = from;
 		int32_t leftAt = 0, rightAt = 0, apexAt = 0;
@@ -109,32 +109,32 @@ namespace {
 	}
 }
 
-float uf::nav::Area::height( float x, float z ) const {
+float limen::nav::Area::height( float x, float z ) const {
 	const float u = x1 > x0 ? std::clamp( ( x - x0 ) / ( x1 - x0 ), 0.0f, 1.0f ) : 0.0f, v = z1 > z0 ? std::clamp( ( z - z0 ) / ( z1 - z0 ), 0.0f, 1.0f ) : 0.0f;
 	return y[0] * ( 1 - u ) * ( 1 - v ) + y[1] * u * ( 1 - v ) + y[2] * ( 1 - u ) * v + y[3] * u * v;
 }
-bool uf::nav::Area::contains( float x, float z, float margin ) const {
+bool limen::nav::Area::contains( float x, float z, float margin ) const {
 	return x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin;
 }
-pod::Vector3f uf::nav::Area::centre() const {
+pod::Vector3f limen::nav::Area::centre() const {
 	const float x = ( x0 + x1 ) * 0.5f, z = ( z0 + z1 ) * 0.5f;
 	return { x, height( x, z ), z };
 }
 
-uint32_t uf::nav::Mesh::add( const Area& area ) {
+uint32_t limen::nav::Mesh::add( const Area& area ) {
 	areas.emplace_back( area );
 	keys[area.key] = (uint32_t) areas.size() - 1;
 	finished = false;
 	return (uint32_t) areas.size() - 1;
 }
-void uf::nav::Mesh::link( uint32_t from, uint32_t to, bool both ) {
+void limen::nav::Mesh::link( uint32_t from, uint32_t to, bool both ) {
 	if ( from >= areas.size() || to >= areas.size() || from == to ) return;
 	auto exists = [&]( uint32_t a, uint32_t b ) { for ( auto& l : areas[a].links ) if ( l.to == b && l.kind == WALK ) return true; return false; };
 	Link forward; forward.to = to; portalOf( areas[from], areas[to], forward.a, forward.b );
 	if ( !exists( from, to ) ) areas[from].links.emplace_back( forward );
 	if ( both && !exists( to, from ) ) { Link back; back.to = from; portalOf( areas[to], areas[from], back.a, back.b ); areas[to].links.emplace_back( back ); }
 }
-void uf::nav::Mesh::linkAcross( uint32_t from, uint32_t to, const pod::Vector3f& a, const pod::Vector3f& b, bool both ) {
+void limen::nav::Mesh::linkAcross( uint32_t from, uint32_t to, const pod::Vector3f& a, const pod::Vector3f& b, bool both ) {
 	if ( from >= areas.size() || to >= areas.size() || from == to ) return;
 	auto add = [&]( uint32_t at, uint32_t other ) {
 		const auto& area = areas[at];
@@ -146,13 +146,13 @@ void uf::nav::Mesh::linkAcross( uint32_t from, uint32_t to, const pod::Vector3f&
 	add( from, to );
 	if ( both ) add( to, from );
 }
-void uf::nav::Mesh::ladder( uint32_t from, uint32_t to, const pod::Vector3f& on, const pod::Vector3f& off, bool both ) {
+void limen::nav::Mesh::ladder( uint32_t from, uint32_t to, const pod::Vector3f& on, const pod::Vector3f& off, bool both ) {
 	if ( from >= areas.size() || to >= areas.size() || from == to ) return;
 	Link up; up.to = to; up.a = up.b = on; up.exit = off; up.kind = LADDER;
 	areas[from].links.emplace_back( up );
 	if ( both ) { Link down; down.to = from; down.a = down.b = off; down.exit = on; down.kind = LADDER; areas[to].links.emplace_back( down ); }
 }
-void uf::nav::Mesh::finish() {
+void limen::nav::Mesh::finish() {
 	grid.clear(); keys.clear();
 	for ( uint32_t i = 0; i < areas.size(); ++i ) {
 		keys[areas[i].key] = i;
@@ -162,16 +162,16 @@ void uf::nav::Mesh::finish() {
 	}
 	finished = true;
 }
-int32_t uf::nav::Mesh::index( uint32_t key ) const {
+int32_t limen::nav::Mesh::index( uint32_t key ) const {
 	auto it = keys.find( key );
 	return it == keys.end() ? -1 : (int32_t) it->second;
 }
-size_t uf::nav::Mesh::links() const {
+size_t limen::nav::Mesh::links() const {
 	size_t n = 0;
 	for ( auto& a : areas ) n += a.links.size();
 	return n;
 }
-void uf::nav::Mesh::bounds( pod::Vector3f& lo, pod::Vector3f& hi ) const {
+void limen::nav::Mesh::bounds( pod::Vector3f& lo, pod::Vector3f& hi ) const {
 	lo = { std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max() };
 	hi = { -lo.x, -lo.y, -lo.z };
 	for ( auto& a : areas ) {
@@ -179,7 +179,7 @@ void uf::nav::Mesh::bounds( pod::Vector3f& lo, pod::Vector3f& hi ) const {
 		for ( float y : a.y ) { lo.y = std::min( lo.y, y ); hi.y = std::max( hi.y, y ); }
 	}
 }
-int32_t uf::nav::Mesh::locate( const pod::Vector3f& at, float above, float below ) const {
+int32_t limen::nav::Mesh::locate( const pod::Vector3f& at, float above, float below ) const {
 	int32_t best = -1; float bestDistance = std::numeric_limits<float>::max();
 	auto look = [&]( uint32_t i ) {
 		const auto& a = areas[i];
@@ -194,7 +194,7 @@ int32_t uf::nav::Mesh::locate( const pod::Vector3f& at, float above, float below
 	if ( it != grid.end() ) for ( uint32_t i : it->second ) look( i );
 	return best;
 }
-int32_t uf::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod::Vector3f* where ) const {
+int32_t limen::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod::Vector3f* where ) const {
 	int32_t best = -1; float bestDistance = distance;
 	auto look = [&]( uint32_t i ) {
 		const auto& a = areas[i];
@@ -212,7 +212,7 @@ int32_t uf::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod::Ve
 	return best;
 }
 
-uf::nav::Path uf::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, const pod::Vector3f& toIn, const Query& query ) {
+limen::nav::Path limen::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, const pod::Vector3f& toIn, const Query& query ) {
 	Path path;
 	pod::Vector3f from = fromIn, to = toIn;
 	auto place = [&]( pod::Vector3f& at ) -> int32_t {
@@ -236,7 +236,7 @@ uf::nav::Path uf::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, cons
 
 	// the search: from the portal that an area was got into by (its middle) to the next
 	struct Node { float g = std::numeric_limits<float>::max(); pod::Vector3f entry = {}; int32_t parent = -1, via = -1; bool closed = false; };
-	uf::stl::vector<Node> nodes( mesh.areas.size() );
+	limen::stl::vector<Node> nodes( mesh.areas.size() );
 	typedef std::pair<float, int32_t> Open;
 	std::priority_queue<Open, std::vector<Open>, std::greater<Open>> open;
 	nodes[start].g = 0.0f; nodes[start].entry = from;
@@ -270,16 +270,16 @@ uf::nav::Path uf::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, cons
 	if ( !reached ) to = nodes[last].entry;
 
 	// the chain of areas, and the link that was taken into each
-	uf::stl::vector<int32_t> chain;
+	limen::stl::vector<int32_t> chain;
 	for ( int32_t at = last; 0 <= at; at = nodes[at].parent ) chain.push_back( at );
 	std::reverse( chain.begin(), chain.end() );
 
 	// straighten the way between ladders, a ladder is a point to go to and one to come out at
 	path.steps.push_back( stepOf( from, start, WALK ) );
 	pod::Vector3f cursor = from; int32_t cursorArea = start;
-	uf::stl::vector<Portal> portals;
+	limen::stl::vector<Portal> portals;
 	auto flush = [&]( const pod::Vector3f& end, int32_t endArea ) {
-		uf::stl::vector<std::pair<pod::Vector3f, int32_t>> points;
+		limen::stl::vector<std::pair<pod::Vector3f, int32_t>> points;
 		funnel( cursor, end, endArea, portals, points );
 		for ( auto& [point, area] : points ) path.steps.push_back( stepOf( point, area, WALK ) );
 		portals.clear();
@@ -307,21 +307,21 @@ uf::nav::Path uf::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, cons
 
 // ---- a mesh built for a world that has none ----
 
-uf::nav::Builder::Builder( float x0, float z0, float x1, float z1, const Settings& settings ) : m_settings( settings ), m_x0( x0 ), m_z0( z0 ) {
+limen::nav::Builder::Builder( float x0, float z0, float x1, float z1, const Settings& settings ) : m_settings( settings ), m_x0( x0 ), m_z0( z0 ) {
 	m_width = std::max<int32_t>( 1, (int32_t) std::ceil( ( x1 - x0 ) / settings.cell ) );
 	m_depth = std::max<int32_t>( 1, (int32_t) std::ceil( ( z1 - z0 ) / settings.cell ) );
 	m_first.reserve( size_t( m_width ) * m_depth + 1 );
 }
-float uf::nav::Builder::progress() const {
+float limen::nav::Builder::progress() const {
 	if ( m_phase == 0 ) return 0.5f * m_row / m_depth;
 	if ( m_phase == 1 ) return 0.5f + 0.5f * m_row / m_depth;
 	return 1.0f;
 }
-bool uf::nav::Builder::advance( const Floors& floors, const Blocked& blocked, double budgetMs ) {
+bool limen::nav::Builder::advance( const Floors& floors, const Blocked& blocked, double budgetMs ) {
 	const auto started = std::chrono::steady_clock::now();
 	const float cell = m_settings.cell;
 	auto over = [&]() { return std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - started ).count() >= budgetMs; };
-	uf::stl::vector<float> found;
+	limen::stl::vector<float> found;
 	while ( m_phase == 0 && m_row < m_depth ) {
 		const float z = m_z0 + ( m_row + 0.5f ) * cell;
 		for ( int32_t ix = 0; ix < m_width; ++ix ) {
@@ -356,18 +356,18 @@ bool uf::nav::Builder::advance( const Floors& floors, const Blocked& blocked, do
 	}
 	return m_phase == 2;
 }
-void uf::nav::Builder::finish( Mesh& out, const uf::stl::vector<pod::Vector3f>& seeds, const Regions& regions ) const {
+void limen::nav::Builder::finish( Mesh& out, const limen::stl::vector<pod::Vector3f>& seeds, const Regions& regions ) const {
 	out = Mesh();
 	if ( m_phase < 2 ) return;
 	const size_t count = m_nodes.size();
 	const float cell = m_settings.cell;
 	auto columnOf = [&]( uint32_t node ) { return size_t( std::upper_bound( m_first.begin(), m_first.end(), node ) - m_first.begin() ) - 1; };
 	// what the seeds can walk to (the links go one way in the arrays: the graph is walked both ways)
-	uf::stl::vector<uint8_t> keep( count, seeds.empty() ? 1 : 0 );
+	limen::stl::vector<uint8_t> keep( count, seeds.empty() ? 1 : 0 );
 	if ( !seeds.empty() ) {
-		uf::stl::vector<uf::stl::vector<uint32_t>> back( count );
+		limen::stl::vector<limen::stl::vector<uint32_t>> back( count );
 		for ( uint32_t n = 0; n < count; ++n ) { if ( 0 <= m_nodes[n].east ) back[m_nodes[n].east].push_back( n ); if ( 0 <= m_nodes[n].north ) back[m_nodes[n].north].push_back( n ); }
-		uf::stl::vector<uint32_t> stack;
+		limen::stl::vector<uint32_t> stack;
 		for ( auto& seed : seeds ) {
 			const int32_t ix = (int32_t) std::floor( ( seed.x - m_x0 ) / cell ), iz = (int32_t) std::floor( ( seed.z - m_z0 ) / cell );
 			if ( ix < 0 || iz < 0 || ix >= m_width || iz >= m_depth ) continue;
@@ -383,21 +383,21 @@ void uf::nav::Builder::finish( Mesh& out, const uf::stl::vector<pod::Vector3f>& 
 			for ( uint32_t m : back[n] ) if ( !keep[m] ) { keep[m] = 1; stack.push_back( m ); }
 		}
 	}
-	uf::stl::vector<int32_t> place( count, -1 );
+	limen::stl::vector<int32_t> place( count, -1 );
 	if ( regions ) for ( uint32_t n = 0; n < count; ++n ) { if ( !keep[n] ) continue; const size_t column = columnOf( n ); place[n] = regions( m_x0 + ( column % m_width + 0.5f ) * cell, m_z0 + ( column / m_width + 0.5f ) * cell ); }
 	// rectangles: from the first free cell east while linked and flat, then north while every cell of the row is, linked to the one before and the row below
-	uf::stl::vector<int32_t> area( count, -1 );
+	limen::stl::vector<int32_t> area( count, -1 );
 	for ( uint32_t n = 0; n < count; ++n ) {
 		if ( !keep[n] || 0 <= area[n] ) continue;
 		const size_t column = columnOf( n );
 		const int32_t ix = (int32_t) ( column % m_width ), iz = (int32_t) ( column / m_width );
 		const float reference = m_nodes[n].y;
 		auto fits = [&]( int32_t m ) { return 0 <= m && keep[m] && area[m] < 0 && place[m] == place[n] && std::abs( m_nodes[m].y - reference ) <= m_settings.flat; };
-		uf::stl::vector<uint32_t> row = { n };
+		limen::stl::vector<uint32_t> row = { n };
 		while ( fits( m_nodes[row.back()].east ) ) row.push_back( (uint32_t) m_nodes[row.back()].east );
-		uf::stl::vector<uf::stl::vector<uint32_t>> rows = { row };
+		limen::stl::vector<limen::stl::vector<uint32_t>> rows = { row };
 		for ( ;; ) {
-			uf::stl::vector<uint32_t> next;
+			limen::stl::vector<uint32_t> next;
 			bool whole = true;
 			for ( size_t i = 0; i < rows.back().size() && whole; ++i ) {
 				const int32_t up = m_nodes[rows.back()[i]].north;
@@ -418,7 +418,7 @@ void uf::nav::Builder::finish( Mesh& out, const uf::stl::vector<pod::Vector3f>& 
 	}
 	// links across crossed cell edges that are not a wall
 	struct Edge { float x0, z0, x1, z1; };
-	uf::stl::unordered_map<uint64_t, Edge> edges;
+	limen::stl::unordered_map<uint64_t, Edge> edges;
 	for ( uint32_t n = 0; n < count; ++n ) {
 		if ( area[n] < 0 ) continue;
 		const size_t column = columnOf( n );
@@ -442,9 +442,9 @@ namespace {
 	constexpr uint32_t PACK_VERSION = 1;
 }
 
-uf::stl::vector<uint8_t> uf::nav::pack( const Mesh& mesh ) {
-	uf::stl::vector<uint8_t> bytes;
-	uf::stl::writer out( bytes );
+limen::stl::vector<uint8_t> limen::nav::pack( const Mesh& mesh ) {
+	limen::stl::vector<uint8_t> bytes;
+	limen::stl::writer out( bytes );
 	out.u32( PACK_MAGIC ); out.u32( PACK_VERSION );
 	out.u32( (uint32_t) mesh.places.size() );
 	for ( auto& place : mesh.places ) { out.u16( (uint16_t) place.size() ); out.bytes( place.data(), place.size() ); }
@@ -460,16 +460,16 @@ uf::stl::vector<uint8_t> uf::nav::pack( const Mesh& mesh ) {
 	return bytes;
 }
 
-bool uf::nav::unpack( const uint8_t* data, size_t size, Mesh& out, uf::stl::string& error ) {
+bool limen::nav::unpack( const uint8_t* data, size_t size, Mesh& out, limen::stl::string& error ) {
 	out = Mesh();
-	uf::stl::reader in( data, size );
+	limen::stl::reader in( data, size );
 	auto fail = [&]( const char* why ) { out = Mesh(); error = why; return false; };
 	if ( in.u32() != PACK_MAGIC ) return fail( "not a packed navigation mesh" );
 	if ( in.u32() != PACK_VERSION ) return fail( "a version of packed navigation mesh that is not read" );
 	const uint32_t places = in.u32();
 	if ( places > size ) return fail( "a packed navigation mesh that is cut short" );
 	for ( uint32_t i = 0; i < places && in.ok(); ++i ) {
-		uf::stl::string place( in.u16(), '\0' );
+		limen::stl::string place( in.u16(), '\0' );
 		if ( !in.bytes( place.data(), place.size() ) ) return fail( "a packed navigation mesh that is cut short" );
 		out.places.emplace_back( std::move( place ) );
 	}

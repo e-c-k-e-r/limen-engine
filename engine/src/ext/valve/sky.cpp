@@ -1,5 +1,5 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/sky.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/sky.h>
 #include <algorithm>
 #include <cmath>
 
@@ -32,7 +32,7 @@ namespace {
 	}
 }
 
-void ext::valve::skyPaint( uint32_t size, const pod::Vector3f& top, const pod::Vector3f& bottom, float fadeBias, const pod::Vector3f& sunDirection, float sunSize, const pod::Vector3f& sun, uf::stl::vector<uint8_t>& pixels ) {
+void ext::valve::skyPaint( uint32_t size, const pod::Vector3f& top, const pod::Vector3f& bottom, float fadeBias, const pod::Vector3f& sunDirection, float sunSize, const pod::Vector3f& sun, limen::stl::vector<uint8_t>& pixels ) {
 	pixels.assign( (size_t) size * size * 6 * 4, 255 );
 	const float sunLength = std::sqrt( sunDirection.x * sunDirection.x + sunDirection.y * sunDirection.y + sunDirection.z * sunDirection.z );
 	const float sunCos = std::cos( std::max( sunSize, 0.0f ) * 0.5f * 3.14159265f / 180.0f );
@@ -50,7 +50,7 @@ void ext::valve::skyPaint( uint32_t size, const pod::Vector3f& top, const pod::V
 	}
 }
 
-void ext::valve::skyNarrow( const uint16_t* rgba, size_t texels, uf::stl::vector<uint8_t>& pixels ) {
+void ext::valve::skyNarrow( const uint16_t* rgba, size_t texels, limen::stl::vector<uint8_t>& pixels ) {
 	auto half = []( uint16_t h ) {
 		if ( h & 0x8000 ) return 0.0f;
 		const int exponent = ( h >> 10 ) & 31, mantissa = h & 1023;
@@ -63,7 +63,7 @@ void ext::valve::skyNarrow( const uint16_t* rgba, size_t texels, uf::stl::vector
 	}
 }
 
-bool ext::valve::skyToCube( const SkyFace faces[6], uint32_t size, uf::stl::vector<uint8_t>& pixels ) {
+bool ext::valve::skyToCube( const SkyFace faces[6], uint32_t size, limen::stl::vector<uint8_t>& pixels ) {
 	if ( size == 0 ) return false;
 	for ( size_t i = 0; i < 6; ++i ) if ( !faces[i].pixels || faces[i].width == 0 || faces[i].height == 0 ) return false;
 	pixels.assign( (size_t) size * size * 6 * 4, 255 );

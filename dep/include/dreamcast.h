@@ -8,13 +8,13 @@
 // to-do: check if this is necessary
 
 namespace std {
-#ifndef UF_OVERRIDE_STD_TOSTRING
-	#define UF_OVERRIDE_STD_TOSTRING 1
+#ifndef LIMEN_OVERRIDE_STD_TOSTRING
+	#define LIMEN_OVERRIDE_STD_TOSTRING 1
 #endif
 
 #define RP3D_NO_EXCEPTIONS 1
 
-#if UF_OVERRIDE_STD_TOSTRING
+#if LIMEN_OVERRIDE_STD_TOSTRING
 	#ifdef RP3D_DEFINE_TOSTRING
 		#undef RP3D_DEFINE_TOSTRING
 	#endif

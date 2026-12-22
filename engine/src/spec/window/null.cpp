@@ -1,4 +1,4 @@
-#include <uf/spec/window/window.h>
+#include <limen/spec/window/window.h>
 
 
 
@@ -66,7 +66,7 @@ namespace spec {
 		void Window::setMouseGrabbed( bool state ) {
 		}
 
-		bool Window::isKeyPressed_v( const uf::stl::string& key ) {
+		bool Window::isKeyPressed_v( const limen::stl::string& key ) {
 			return false;
 		}
 

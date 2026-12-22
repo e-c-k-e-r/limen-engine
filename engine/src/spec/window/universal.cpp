@@ -1,10 +1,10 @@
-#if UF_ENV_WINDOWS
-	#include <uf/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
+#if LIMEN_ENV_WINDOWS
+	#include <limen/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
 #endif
-#include <uf/spec/window/window.h>
-#include <uf/utils/hook/hook.h>
+#include <limen/spec/window/window.h>
+#include <limen/utils/hook/hook.h>
 
-#include <uf/utils/serialize/serializer.h>
+#include <limen/utils/serialize/serializer.h>
 #include <sstream>
 
 bool spec::uni::Window::focused = false;
@@ -13,17 +13,17 @@ bool spec::uni::Window::focused = false;
 void spec::uni::Window::dispatchEvents() {
 	while ( !this->m_events.empty() ) {
 		auto& event = this->m_events.front();
-		uf::hook::call( event.name, event.payload );
+		limen::hook::call( event.name, event.payload );
 		this->m_events.pop();
 	}
 }
-void spec::uni::Window::pushEvent( const uf::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
+void spec::uni::Window::pushEvent( const limen::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
 	auto& event = this->m_events.emplace();
 	event.name = name;
 	event.payload = payload;
 }
 
-#include <uf/engine/ext.h>
+#include <limen/engine/ext.h>
 
 spec::uni::Window* spec::uni::Window::live = nullptr;
 
@@ -34,7 +34,7 @@ spec::uni::Window::~Window() {
 	if ( live == this ) live = nullptr;
 }
 
-bool spec::uni::Window::isKeyPressed( const uf::stl::string& key ) {
+bool spec::uni::Window::isKeyPressed( const limen::stl::string& key ) {
 	if ( live ) return live->isKeyPressed_v( key );
 	return false;
 }
@@ -49,12 +49,12 @@ spec::uni::Window* spec::uni::Window::get() {
 }
 
 spec::uni::Window* spec::uni::Window::create_instance( const vector_t& size, const title_t& title ) {
-	if ( uf::headless ) return new spec::null::Window( size, title );
-#if UF_ENV_LINUX
+	if ( limen::headless ) return new spec::null::Window( size, title );
+#if LIMEN_ENV_LINUX
 	return new spec::x11::Window( size, title );
-#elif UF_ENV_WINDOWS
+#elif LIMEN_ENV_WINDOWS
 	return new spec::win32::Window( size, title ); // win32 audited against the current uni::Window interface; first MSYS2 compile is still pending
-#elif UF_ENV_DREAMCAST
+#elif LIMEN_ENV_DREAMCAST
 	// (its keyboard is read here: the null window had none; not run yet, there is no Dreamcast/Flycast harness)
 	auto* window = new spec::dreamcast::Window();
 	window->create( size, title );

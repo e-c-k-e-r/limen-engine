@@ -1,15 +1,15 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/rendermodes/deferred.h>
-#include <uf/ext/opengl/rendermodes/rendertarget.h>
-#include <uf/ext/opengl/initializers.h>
-#include <uf/ext/opengl/graphic.h>
-#include <uf/utils/camera/camera.h>
-#include <uf/utils/math/transform.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/rendermodes/deferred.h>
+#include <limen/ext/opengl/rendermodes/rendertarget.h>
+#include <limen/ext/opengl/initializers.h>
+#include <limen/ext/opengl/graphic.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/math/transform.h>
 
 
-const uf::stl::string ext::opengl::DeferredRenderMode::getType() const {
+const limen::stl::string ext::opengl::DeferredRenderMode::getType() const {
 	return "Deferred";
 }
 
@@ -35,7 +35,7 @@ ext::opengl::GraphicDescriptor ext::opengl::DeferredRenderMode::bindGraphicDescr
 	descriptor.depth.test = true;
 	return descriptor;
 }
-void ext::opengl::DeferredRenderMode::createCommandBuffers( const uf::stl::vector<ext::opengl::Graphic*>& graphics ) {
+void ext::opengl::DeferredRenderMode::createCommandBuffers( const limen::stl::vector<ext::opengl::Graphic*>& graphics ) {
 	float width = this->width > 0 ? this->width : ext::opengl::settings::width;
 	float height = this->height > 0 ? this->height : ext::opengl::settings::height;
 

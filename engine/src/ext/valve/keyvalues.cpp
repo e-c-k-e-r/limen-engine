@@ -1,10 +1,10 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/keyvalues.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/keyvalues.h>
 #include <cctype>
 #include <cstring>
 
 namespace {
-	bool equalsAnyCase( const uf::stl::string& a, const uf::stl::string& b ) {
+	bool equalsAnyCase( const limen::stl::string& a, const limen::stl::string& b ) {
 		if ( a.size() != b.size() ) return false;
 		for ( size_t i = 0; i < a.size(); ++i ) if ( std::tolower( (unsigned char) a[i] ) != std::tolower( (unsigned char) b[i] ) ) return false;
 		return true;
@@ -19,7 +19,7 @@ namespace {
 		bool whole = true; // false once something was not right
 
 		// next token: string, brace, condition text, or end (text end or NUL)
-		Token next( uf::stl::string& text ) {
+		Token next( limen::stl::string& text ) {
 			text.clear();
 			while ( at < end && *at ) {
 				if ( std::isspace( (unsigned char) *at ) ) { ++at; continue; }
@@ -70,7 +70,7 @@ namespace {
 
 	// `$A`, `!$A`, `&&`, `||` over defined names, true for nothing not understood
 	struct Condition {
-		const uf::stl::string& text;
+		const limen::stl::string& text;
 		const ext::valve::KeyValuesOptions& options;
 		size_t at = 0;
 
@@ -88,7 +88,7 @@ namespace {
 			if ( !match( "$" ) ) { ok = false; at = text.size(); return false; }
 			size_t start = at;
 			while ( at < text.size() && ( std::isalnum( (unsigned char) text[at] ) || text[at] == '_' ) ) ++at;
-			uf::stl::string name = text.substr( start, at - start );
+			limen::stl::string name = text.substr( start, at - start );
 			for ( auto& define : options.defines ) if ( equalsAnyCase( define, name ) ) return true;
 			return false;
 		}
@@ -102,7 +102,7 @@ namespace {
 		using ext::valve::KeyValues;
 		if ( depth > 64 ) { reader.whole = false; return false; }
 
-		uf::stl::string text;
+		limen::stl::string text;
 		while ( true ) {
 			Token token = reader.next( text );
 			if ( token == Token::END ) return depth == 0; // a block that is not closed
@@ -146,17 +146,17 @@ namespace {
 	}
 }
 
-const ext::valve::KeyValues* ext::valve::KeyValues::find( const uf::stl::string& name ) const {
+const ext::valve::KeyValues* ext::valve::KeyValues::find( const limen::stl::string& name ) const {
 	for ( auto& child : children ) if ( equalsAnyCase( child.key, name ) ) return &child;
 	return NULL;
 }
 
-uf::stl::string ext::valve::KeyValues::get( const uf::stl::string& name, const uf::stl::string& fallback ) const {
+limen::stl::string ext::valve::KeyValues::get( const limen::stl::string& name, const limen::stl::string& fallback ) const {
 	for ( auto it = children.rbegin(); it != children.rend(); ++it ) if ( !it->block && equalsAnyCase( it->key, name ) ) return it->value;
 	return fallback;
 }
 
-bool ext::valve::parseKeyValues( ext::valve::KeyValues& root, const uf::stl::string& text, const ext::valve::KeyValuesOptions& options ) {
+bool ext::valve::parseKeyValues( ext::valve::KeyValues& root, const limen::stl::string& text, const ext::valve::KeyValuesOptions& options ) {
 	root = ext::valve::KeyValues{};
 	root.block = true;
 	Reader reader{ text.data(), text.data() + text.size(), options };

@@ -1,13 +1,13 @@
-#if UF_USE_FREETYPE
-#include <uf/ext/freetype/freetype.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/memory/unordered_map.h>
+#if LIMEN_USE_FREETYPE
+#include <limen/ext/freetype/freetype.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/memory/unordered_map.h>
 
 namespace impl {
 	FT_Library ft_library;
-	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> ftCache;
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<uint8_t>> ftCache;
 
-	uf::stl::string error( int error ) {
+	limen::stl::string error( int error ) {
 		#undef FTERRORS_H_
 		#define FT_ERRORDEF( e, v, s )  { e, s },
 		#define FT_ERROR_START_LIST 	{
@@ -27,7 +27,7 @@ namespace impl {
 	}
 
 	uint64_t first_codepoint(const std::u8string& str) {
-		if ( str.empty() ) UF_EXCEPTION("Empty string");
+		if ( str.empty() ) LIMEN_EXCEPTION("Empty string");
 
 		const uint8_t* bytes = reinterpret_cast<const uint8_t*>(str.data());
 		uint8_t b0 = bytes[0];
@@ -46,12 +46,12 @@ namespace impl {
 			codepoint = b0 & 0x07;
 			extra_bytes = 3;
 		} else {
-			UF_EXCEPTION("Invalid UTF-8 start byte");
+			LIMEN_EXCEPTION("Invalid UTF-8 start byte");
 		}
 
 		for (int i = 0; i < extra_bytes; ++i) {
 			uint8_t bx = bytes[i+1];
-			if ((bx >> 6) != 0x2) UF_EXCEPTION("Invalid continuation byte");
+			if ((bx >> 6) != 0x2) LIMEN_EXCEPTION("Invalid continuation byte");
 			codepoint = (codepoint << 6) | (bx & 0x3F);
 		}
 
@@ -65,7 +65,7 @@ ext::freetype::Glyph::~Glyph() {
 
 bool ext::freetype::initialize() {
 	if ( auto error = FT_Init_FreeType( &impl::ft_library ) ) {
-		UF_MSG_ERROR("FreeType failed to initialize: {}", impl::error( error ));
+		LIMEN_MSG_ERROR("FreeType failed to initialize: {}", impl::error( error ));
 		return false;
 	}
 	return true;
@@ -75,12 +75,12 @@ void ext::freetype::terminate() {
 	impl::ftCache.clear();
 }
 
-bool ext::freetype::initialize( ext::freetype::Glyph& g, const uf::stl::string& filename ) {
+bool ext::freetype::initialize( ext::freetype::Glyph& g, const limen::stl::string& filename ) {
 	// yucky yuck
 	if ( impl::ftCache.find(filename) == impl::ftCache.end() ) {
-		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::io::readAsBuffer( buffer, filename ) ) {
-			UF_MSG_ERROR("FreeType failed to read file: {}", filename);
+		limen::stl::vector<uint8_t> buffer;
+		if ( !limen::io::readAsBuffer( buffer, filename ) ) {
+			LIMEN_MSG_ERROR("FreeType failed to read file: {}", filename);
 			return false;
 		}
 		impl::ftCache[filename] = std::move(buffer);
@@ -88,11 +88,11 @@ bool ext::freetype::initialize( ext::freetype::Glyph& g, const uf::stl::string& 
 
 	const auto& buffer = impl::ftCache[filename];
 	if ( auto error = FT_New_Memory_Face( impl::ft_library, buffer.data(), (FT_Long) buffer.size(), 0, &g.face ) ) {
-		UF_MSG_ERROR("FreeType failed to load font memory '{}': {}", filename, impl::error( error ));
+		LIMEN_MSG_ERROR("FreeType failed to load font memory '{}': {}", filename, impl::error( error ));
 		return false;
 	}
 	if ( auto error = FT_Select_Charmap( g.face, FT_ENCODING_UNICODE ) ) {
-		UF_MSG_ERROR("FreeType failed to load charmap '{}': {}", filename, impl::error( error ));
+		LIMEN_MSG_ERROR("FreeType failed to load charmap '{}': {}", filename, impl::error( error ));
 		return false;
 	}
 	return true;
@@ -114,14 +114,14 @@ void ext::freetype::setRenderMode( ext::freetype::Glyph& g, FT_Render_Mode mode 
 
 bool ext::freetype::load( ext::freetype::Glyph& g, uint64_t c ) {
 	if ( auto error = FT_Load_Char(g.face, c, FT_LOAD_RENDER) ) {
-		UF_MSG_ERROR("FreeType failed to load glyph '{}': {}", c, impl::error( error ));
+		LIMEN_MSG_ERROR("FreeType failed to load glyph '{}': {}", c, impl::error( error ));
 		return false;
 	}
 	return true;
 }
-bool ext::freetype::load( ext::freetype::Glyph& g, const uf::stl::string& string ) {
-#if UF_USE_DEPRECATED_STRING
-	uint64_t c = string.translate<uf::locale::Utf32>().at(0);
+bool ext::freetype::load( ext::freetype::Glyph& g, const limen::stl::string& string ) {
+#if LIMEN_USE_DEPRECATED_STRING
+	uint64_t c = string.translate<limen::locale::Utf32>().at(0);
 #else
 	uint64_t c = impl::first_codepoint( std::u8string( string.begin(), string.end() ) );
 #endif

@@ -1,37 +1,37 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/utils/debug/profile.h>
-#include <uf/ext/vulkan/vulkan.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/ext/vulkan/vulkan.h>
 #include "backend.h"
-#include <uf/utils/renderer/backend.h>
-#include <uf/engine/ext.h>
-#include <uf/ext/vulkan/texturetable.h>
-#include <uf/ext/vulkan/async.h>
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/ext/vulkan/rendermode.h>
-#include <uf/utils/graphic/graphic.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/ext/vulkan/configuration.h>
-#include <uf/engine/settings/settings.h>
-#include <uf/utils/singletons/pre_main.h>
+#include <limen/utils/renderer/backend.h>
+#include <limen/engine/ext.h>
+#include <limen/ext/vulkan/texturetable.h>
+#include <limen/ext/vulkan/async.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/ext/vulkan/rendermode.h>
+#include <limen/utils/graphic/graphic.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/ext/vulkan/configuration.h>
+#include <limen/engine/settings/settings.h>
+#include <limen/utils/singletons/pre_main.h>
 
-#include <uf/ext/openvr/openvr.h>
-#if UF_USE_OPENVR
-#include <uf/ext/vulkan/rendermodes/vr.h>
+#include <limen/ext/openvr/openvr.h>
+#if LIMEN_USE_OPENVR
+#include <limen/ext/vulkan/rendermodes/vr.h>
 #endif
-#include <uf/ext/ffx/fsr.h>
+#include <limen/ext/ffx/fsr.h>
 
 #include <ostream>
 #include <fstream>
 #include <atomic>
 #include <optional>
 
-#if UF_USE_CPPTRACE
+#if LIMEN_USE_CPPTRACE
 #define VK_REGISTER_HANDLE( handle ) if ( ext::vulkan::settings::validation::checkpoints ) {\
 	VK_VALIDATION_MESSAGE("Registered handle: {}: {}", TYPE_NAME(decltype(handle)), (void*) handle);\
-	uf::stl::string id = cpptrace::generate_trace().to_string();\
+	limen::stl::string id = cpptrace::generate_trace().to_string();\
 	ext::vulkan::Resource<std::remove_cvref_t<decltype(handle)>>::add( handle, id ); \
 }
 #else
@@ -40,8 +40,8 @@
 
 namespace {
 	struct AuxFences {
-		uf::stl::vector<VkFence> graphics;
-		uf::stl::vector<VkFence> compute;
+		limen::stl::vector<VkFence> graphics;
+		limen::stl::vector<VkFence> compute;
 	} auxFences;
 }
 
@@ -63,12 +63,12 @@ VkFilter ext::vulkan::settings::swapchainUpscaleFilter = VK_FILTER_LINEAR;
 bool ext::vulkan::settings::validation::enabled = false;
 bool ext::vulkan::settings::validation::messages = false;
 bool ext::vulkan::settings::validation::checkpoints = false;
-uf::stl::vector<uf::stl::string> ext::vulkan::settings::validation::filters;
+limen::stl::vector<limen::stl::string> ext::vulkan::settings::validation::filters;
 
-uf::stl::vector<uf::stl::string> ext::vulkan::settings::requested::deviceFeatures;
-uf::stl::vector<uf::stl::string> ext::vulkan::settings::requested::deviceExtensions;
-uf::stl::vector<uf::stl::string> ext::vulkan::settings::requested::instanceExtensions;
-uf::Serializer ext::vulkan::settings::requested::featureChain;
+limen::stl::vector<limen::stl::string> ext::vulkan::settings::requested::deviceFeatures;
+limen::stl::vector<limen::stl::string> ext::vulkan::settings::requested::deviceExtensions;
+limen::stl::vector<limen::stl::string> ext::vulkan::settings::requested::instanceExtensions;
+limen::Serializer ext::vulkan::settings::requested::featureChain;
 
 // these go hand in hand for the above
 bool ext::vulkan::settings::experimental::batchQueueSubmissions = true;
@@ -85,7 +85,7 @@ bool ext::vulkan::settings::invariant::individualPipelines = true;
 bool ext::vulkan::settings::invariant::multithreadedRecording = true;
 bool ext::vulkan::settings::invariant::deviceAddressing = false;
 
-uf::stl::string ext::vulkan::settings::invariant::deferredMode = "";
+limen::stl::string ext::vulkan::settings::invariant::deferredMode = "";
 
 bool ext::vulkan::settings::invariant::multiview = true;
 // pipelines
@@ -100,15 +100,15 @@ bool ext::vulkan::settings::pipelines::rt = false;
 bool ext::vulkan::settings::pipelines::postProcess = false;
 bool ext::vulkan::settings::pipelines::fsr = false;
 
-uf::stl::string ext::vulkan::settings::pipelines::names::deferred = "deferred";
-uf::stl::string ext::vulkan::settings::pipelines::names::vsync = "vsync";
-uf::stl::string ext::vulkan::settings::pipelines::names::hdr = "hdr";
-uf::stl::string ext::vulkan::settings::pipelines::names::culling = "culling";
-uf::stl::string ext::vulkan::settings::pipelines::names::bloom = "bloom";
-uf::stl::string ext::vulkan::settings::pipelines::names::dof = "dof";
-uf::stl::string ext::vulkan::settings::pipelines::names::rt = "rt";
-uf::stl::string ext::vulkan::settings::pipelines::names::postProcess = "postprocess";
-uf::stl::string ext::vulkan::settings::pipelines::names::fsr = "fsr";
+limen::stl::string ext::vulkan::settings::pipelines::names::deferred = "deferred";
+limen::stl::string ext::vulkan::settings::pipelines::names::vsync = "vsync";
+limen::stl::string ext::vulkan::settings::pipelines::names::hdr = "hdr";
+limen::stl::string ext::vulkan::settings::pipelines::names::culling = "culling";
+limen::stl::string ext::vulkan::settings::pipelines::names::bloom = "bloom";
+limen::stl::string ext::vulkan::settings::pipelines::names::dof = "dof";
+limen::stl::string ext::vulkan::settings::pipelines::names::rt = "rt";
+limen::stl::string ext::vulkan::settings::pipelines::names::postProcess = "postprocess";
+limen::stl::string ext::vulkan::settings::pipelines::names::fsr = "fsr";
 
 VkColorSpaceKHR ext::vulkan::settings::formats::colorSpace;
 ext::vulkan::enums::Format::type_t ext::vulkan::settings::formats::color = ext::vulkan::enums::Format::R8G8B8A8_UNORM;
@@ -128,29 +128,29 @@ uint32_t ext::vulkan::states::frameSkip = 0;
 std::atomic<bool> ext::vulkan::states::lost{ false };
 bool ext::vulkan::deviceLost( VkResult res ) {
 	if ( res != VK_ERROR_DEVICE_LOST && res != VK_TIMEOUT ) return false;
-	if ( !ext::vulkan::states::lost.exchange( true ) ) UF_MSG_ERROR( "Vulkan: the device was lost ({}): the renderer is made again at the next frame", ext::vulkan::errorString( res ) );
+	if ( !ext::vulkan::states::lost.exchange( true ) ) LIMEN_MSG_ERROR( "Vulkan: the device was lost ({}): the renderer is made again at the next frame", ext::vulkan::errorString( res ) );
 	return true;
 }
 
-uf::ThreadUnique<ext::vulkan::RenderMode*> ext::vulkan::currentRenderMode;
+limen::ThreadUnique<ext::vulkan::RenderMode*> ext::vulkan::currentRenderMode;
 
 ext::vulkan::Buffer ext::vulkan::scratchBuffer;
 
-uf::stl::vector<ext::vulkan::RenderMode*> ext::vulkan::renderModes = {
+limen::stl::vector<ext::vulkan::RenderMode*> ext::vulkan::renderModes = {
 	new ext::vulkan::BaseRenderMode,
 };
-uf::stl::unordered_map<uf::stl::string, ext::vulkan::RenderMode*> ext::vulkan::renderModesMap;
+limen::stl::unordered_map<limen::stl::string, ext::vulkan::RenderMode*> ext::vulkan::renderModesMap;
 std::atomic<size_t> ext::vulkan::renderModeRevision{ 0 };
 
 namespace {
-	const uf::stl::vector<ext::vulkan::RenderMode*>& fetchRenderModesCached();
+	const limen::stl::vector<ext::vulkan::RenderMode*>& fetchRenderModesCached();
 	// (a copy: for the callers that keep the list or change what is in it while they use it)
-	uf::stl::vector<ext::vulkan::RenderMode*> fetchRenderModes( bool initGraphics = false ) {
+	limen::stl::vector<ext::vulkan::RenderMode*> fetchRenderModes( bool initGraphics = false ) {
 		return fetchRenderModesCached();
 	}
 	// The list itself, good until this thread asks again: for the ones that only look through it
-	const uf::stl::vector<ext::vulkan::RenderMode*>& fetchRenderModesCached() {
-		auto& scene = uf::scene::current(); 
+	const limen::stl::vector<ext::vulkan::RenderMode*>& fetchRenderModesCached() {
+		auto& scene = limen::scene::current(); 
 		auto graph = scene.getGraph();
 
 		// What this builds (the registered modes and the ones entities carry as components, grouped and ordered) only changes when a render mode is created, copied or destroyed
@@ -159,20 +159,20 @@ namespace {
 		struct Cache {
 			size_t revision = (size_t) -1;
 			std::optional<decltype(graph)> snapshot;
-			uf::stl::vector<ext::vulkan::RenderMode*> registered, result;
-			uf::stl::vector<uf::stl::string> names; // (of `result`)
+			limen::stl::vector<ext::vulkan::RenderMode*> registered, result;
+			limen::stl::vector<limen::stl::string> names; // (of `result`)
 		};
 		static thread_local Cache cache;
 		const size_t revision = ext::vulkan::renderModeRevision.load();
 		bool valid = cache.revision == revision && cache.snapshot && &cache.snapshot->get() == &graph.get() && cache.registered == ext::vulkan::renderModes;
 		for ( size_t i = 0; valid && i < cache.result.size(); ++i ) valid = cache.result[i]->metadata.name == cache.names[i];
 		if ( valid ) return cache.result;
-		UF_PROFILE_ZONE("renderer: render mode list rebuilt");
+		LIMEN_PROFILE_ZONE("renderer: render mode list rebuilt");
 
-		uf::stl::vector<ext::vulkan::RenderMode*> renderModes = ext::vulkan::renderModes;
+		limen::stl::vector<ext::vulkan::RenderMode*> renderModes = ext::vulkan::renderModes;
 
 		// group by category
-		uf::stl::unordered_map<uf::stl::string, uf::stl::vector<ext::vulkan::RenderMode*>> renderModesMap;
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<ext::vulkan::RenderMode*>> renderModesMap;
 		for ( auto* renderMode : renderModes ) {
 			renderModesMap[renderMode->getName()].emplace_back( renderMode );
 		}
@@ -181,7 +181,7 @@ namespace {
 		renderModes = {};
 
 		// order the end rendermodes in a specific way: Gui -> Deferred -> Swapchain
-		uf::stl::vector<ext::vulkan::RenderMode*> end;
+		limen::stl::vector<ext::vulkan::RenderMode*> end;
 
 		if ( renderModesMap.count("Gui") > 0 ) {
 			end.insert( end.end(), renderModesMap["Gui"].begin(), renderModesMap["Gui"].end() );
@@ -226,31 +226,31 @@ VKAPI_ATTR VkBool32 VKAPI_CALL ext::vulkan::debugCallback(
 ) {
 	if ( !(messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ) return VK_FALSE;
 
-	uf::stl::string message = pCallbackData->pMessage;
+	limen::stl::string message = pCallbackData->pMessage;
 	for ( auto& filter : ext::vulkan::settings::validation::filters ) {
-		if ( message.find(FMT_FORMAT("MessageID = {}", filter)) != uf::stl::string::npos ) return VK_FALSE;
+		if ( message.find(FMT_FORMAT("MessageID = {}", filter)) != limen::stl::string::npos ) return VK_FALSE;
 	}
-	UF_MSG_ERROR("[Validation Layer] {}", message);
+	LIMEN_MSG_ERROR("[Validation Layer] {}", message);
 	return VK_FALSE;
 }
 
-uf::stl::string ext::vulkan::retrieveCheckpoint( VkQueue queue ) {
+limen::stl::string ext::vulkan::retrieveCheckpoint( VkQueue queue ) {
 	if ( !ext::vulkan::settings::validation::checkpoints || !vkGetQueueCheckpointDataNV ) return "";
 	uint32_t size = 0;
 	vkGetQueueCheckpointDataNV(queue, &size, 0);
 
-	uf::stl::vector<VkCheckpointDataNV> checkpoints(size, { VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV });
+	limen::stl::vector<VkCheckpointDataNV> checkpoints(size, { VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV });
 	vkGetQueueCheckpointDataNV(queue, &size, checkpoints.data());
 
-	uf::stl::vector<uf::stl::string> strings;
+	limen::stl::vector<limen::stl::string> strings;
 
 	for ( auto& checkpoint : checkpoints ) {
-		strings.emplace_back(FMT_FORMAT( "{} | {} | {}:\n{}", ::fmt::ptr(queue), checkpoint.stage, ::fmt::ptr(checkpoint.pCheckpointMarker), uf::checkpoint::traverse( (pod::Checkpoint*) checkpoint.pCheckpointMarker )));
+		strings.emplace_back(FMT_FORMAT( "{} | {} | {}:\n{}", ::fmt::ptr(queue), checkpoint.stage, ::fmt::ptr(checkpoint.pCheckpointMarker), limen::checkpoint::traverse( (pod::Checkpoint*) checkpoint.pCheckpointMarker )));
 	}
 
-	return uf::string::join( strings, "\n" );
+	return limen::string::join( strings, "\n" );
 }
-uf::stl::string ext::vulkan::errorString( VkResult result ) {
+limen::stl::string ext::vulkan::errorString( VkResult result ) {
 	switch ( result ) {
 #define STR(r) case VK_ ##r: return #r
 		STR(NOT_READY);
@@ -293,7 +293,7 @@ VkSampleCountFlagBits ext::vulkan::sampleCount( uint8_t count ) {
 	if ( counts & VK_SAMPLE_COUNT_2_BIT  ) return VK_SAMPLE_COUNT_2_BIT;
 	return VK_SAMPLE_COUNT_1_BIT;
 }
-bool ext::vulkan::hasRenderMode( const uf::stl::string& name, bool isName ) {
+bool ext::vulkan::hasRenderMode( const limen::stl::string& name, bool isName ) {
 	if ( isName && ext::vulkan::renderModesMap.count(name) > 0 ) return true;
 	auto& renderModes = ::fetchRenderModesCached();
 	for ( auto& renderMode: renderModes ) {
@@ -303,7 +303,7 @@ bool ext::vulkan::hasRenderMode( const uf::stl::string& name, bool isName ) {
 	return false;
 }
 
-ext::vulkan::RenderMode& ext::vulkan::addRenderMode( ext::vulkan::RenderMode* mode, const uf::stl::string& name ) {
+ext::vulkan::RenderMode& ext::vulkan::addRenderMode( ext::vulkan::RenderMode* mode, const limen::stl::string& name ) {
 	mode->metadata.name = name;
 	renderModesMap[name] = renderModes.emplace_back(mode);
 	
@@ -331,9 +331,9 @@ ext::vulkan::RenderMode& ext::vulkan::addRenderMode( ext::vulkan::RenderMode* mo
 	ext::vulkan::states::rebuild = true;
 	return *mode;
 }
-ext::vulkan::RenderMode& ext::vulkan::getRenderMode( const uf::stl::string& name, bool isName ) {
+ext::vulkan::RenderMode& ext::vulkan::getRenderMode( const limen::stl::string& name, bool isName ) {
 	if ( isName && renderModesMap.count(name) > 0 ) return *renderModesMap[name];
-	UF_PROFILE_ZONE("renderer: getRenderMode (not in the map)");
+	LIMEN_PROFILE_ZONE("renderer: getRenderMode (not in the map)");
 	auto& renderModes = ::fetchRenderModesCached();
 	RenderMode* target = renderModes[0];
 	for ( auto& renderMode: renderModes ) {
@@ -353,12 +353,12 @@ ext::vulkan::RenderMode& ext::vulkan::getRenderMode( const uf::stl::string& name
 //	VK_VALIDATION_MESSAGE("Requesting RenderMode `" << name << "`, got `" << target->getName() << "` (" << target->getType() << ")");
 	return *target;
 }
-uf::stl::vector<ext::vulkan::RenderMode*> ext::vulkan::getRenderModes( const uf::stl::string& name, bool isName ) {
+limen::stl::vector<ext::vulkan::RenderMode*> ext::vulkan::getRenderModes( const limen::stl::string& name, bool isName ) {
 	if ( isName && renderModesMap.count(name) > 0 ) return { renderModesMap[name] };
-	return ext::vulkan::getRenderModes(uf::stl::vector<uf::stl::string>{name}, isName);
+	return ext::vulkan::getRenderModes(limen::stl::vector<limen::stl::string>{name}, isName);
 }
-uf::stl::vector<ext::vulkan::RenderMode*> ext::vulkan::getRenderModes( const uf::stl::vector<uf::stl::string>& names, bool isName ) {
-	uf::stl::vector<RenderMode*> targets;
+limen::stl::vector<ext::vulkan::RenderMode*> ext::vulkan::getRenderModes( const limen::stl::vector<limen::stl::string>& names, bool isName ) {
+	limen::stl::vector<RenderMode*> targets;
 	auto& renderModes = ::fetchRenderModesCached();
 #if 1
 	// this way keeps the render mode ordered as requested
@@ -392,18 +392,18 @@ void ext::vulkan::removeRenderMode( ext::vulkan::RenderMode* mode, bool free ) {
 	if ( free ) delete mode;
 }
 ext::vulkan::RenderMode* ext::vulkan::getCurrentRenderMode() {
-	return getCurrentRenderMode( uf::thread::current_id() );
+	return getCurrentRenderMode( limen::thread::current_id() );
 }
-ext::vulkan::RenderMode* ext::vulkan::getCurrentRenderMode( uf::thread::id_t id ) {
+ext::vulkan::RenderMode* ext::vulkan::getCurrentRenderMode( limen::thread::id_t id ) {
 //	bool exists = ext::vulkan::currentRenderMode.has(id);
 //	auto& currentRenderMode = ext::vulkan::currentRenderMode.get(id);
 //	return currentRenderMode;
 	return ext::vulkan::currentRenderMode.get(id);
 }
 void ext::vulkan::setCurrentRenderMode( ext::vulkan::RenderMode* renderMode ) {
-	return setCurrentRenderMode( renderMode, uf::thread::current_id() );
+	return setCurrentRenderMode( renderMode, limen::thread::current_id() );
 }
-void ext::vulkan::setCurrentRenderMode( ext::vulkan::RenderMode* renderMode, uf::thread::id_t id ) {
+void ext::vulkan::setCurrentRenderMode( ext::vulkan::RenderMode* renderMode, limen::thread::id_t id ) {
 	ext::vulkan::currentRenderMode.get(id) = renderMode;
 }
 
@@ -416,17 +416,17 @@ void ext::vulkan::initialize( bool soft ) {
 	ext::vulkan::states::lost = false;
 //	ext::vulkan::mutex.lock();
 	if ( ext::vulkan::renderModes.empty() ) { ext::vulkan::renderModes.emplace_back( new ext::vulkan::BaseRenderMode ); ++ext::vulkan::renderModeRevision; } // (the swapchain's: recreated after a restart, destroy took it)
-#if UF_USE_OPENVR
+#if LIMEN_USE_OPENVR
 	if ( !ext::vulkan::renderModesMap.count( "VR" ) ) ext::vulkan::addRenderMode( new ext::vulkan::VrRenderMode(), "VR" ); // (the eyes': created with the renderer each time, destroy takes it)
 #endif
-	device.window = uf::renderer::window;
+	device.window = limen::renderer::window;
 	if ( !soft ) {
 		device.initialize();
 		swapchain.initialize( device );
 	}
 	// (its shading traces rays where the device does: elsewhere as it would without)
 	if ( ext::vulkan::settings::pipelines::rt && !ext::vulkan::canTrace() ) {
-		UF_MSG_WARNING( "Vulkan: rt is on, but the device does not trace rays (ray queries, acceleration structures): drawn without" );
+		LIMEN_MSG_WARNING( "Vulkan: rt is on, but the device does not trace rays (ray queries, acceleration structures): drawn without" );
 		ext::vulkan::settings::pipelines::rt = false;
 	}
 
@@ -437,16 +437,16 @@ void ext::vulkan::initialize( bool soft ) {
 		);
 	}
 	
-	if ( uf::io::exists("tex://missing.png") ) {
+	if ( limen::io::exists("tex://missing.png") ) {
 		pod::Image image;
-		uf::image::open( image, "tex://missing.png" );
+		limen::image::open( image, "tex://missing.png" );
 
 		Texture2D::empty.sampler.descriptor.filter.min = ext::vulkan::enums::Filter::NEAREST;
 		Texture2D::empty.sampler.descriptor.filter.mag = ext::vulkan::enums::Filter::NEAREST;
 		Texture2D::empty.loadFromImage( image );
 	} else {
 		// hard coded missing texture if not provided
-		uf::stl::vector<uint8_t> pixels = { 
+		limen::stl::vector<uint8_t> pixels = { 
 			255,   0, 255, 255,	  0,   0,   0, 255,
 			  0,   0,   0, 255,	255,   0, 255, 255,
 		};
@@ -455,7 +455,7 @@ void ext::vulkan::initialize( bool soft ) {
 		Texture2D::empty.fromBuffers( (void*) &pixels[0], pixels.size(), ext::vulkan::enums::Format::R8G8B8A8_UNORM, 2, 2, ext::vulkan::device, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_LAYOUT_GENERAL );
 	}
 	{
-		uf::stl::vector<uint8_t> pixels = { 
+		limen::stl::vector<uint8_t> pixels = { 
 			255,   0, 255, 255,	  0,   0,   0, 255,
 			  0,   0,   0, 255,	255,   0, 255, 255,
 
@@ -467,7 +467,7 @@ void ext::vulkan::initialize( bool soft ) {
 		Texture3D::empty.fromBuffers( (void*) &pixels[0], pixels.size(), ext::vulkan::enums::Format::R8G8B8A8_UNORM, 2, 2, 2, 1, ext::vulkan::device, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_LAYOUT_GENERAL );
 	}
 	{
-		uf::stl::vector<uint8_t> pixels = { 
+		limen::stl::vector<uint8_t> pixels = { 
 			255,   0, 255, 255,	  0,   0,   0, 255,
 			  0,   0,   0, 255,	255,   0, 255, 255,
 			
@@ -492,7 +492,7 @@ void ext::vulkan::initialize( bool soft ) {
 	}
 	{
 		// (a uniform has a copy per frame: 16 KB each, room for a block up to that at a dynamic binding's offsets)
-		const uf::stl::vector<uint8_t> zeros( 16 * 1024, 0 );
+		const limen::stl::vector<uint8_t> zeros( 16 * 1024, 0 );
 		Buffer::empty.initialize( (const void*) zeros.data(), zeros.size(), ext::vulkan::enums::Buffer::UNIFORM | ext::vulkan::enums::Buffer::STORAGE );
 	}
 
@@ -523,16 +523,16 @@ void ext::vulkan::initialize( bool soft ) {
 		renderMode->initialize(device);
 	}
 
-	auto tasks = uf::thread::schedule( settings::invariant::multithreadedRecording );
+	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
 	for ( auto& renderMode : renderModes ) { if ( !renderMode ) continue;
 		tasks.queue([renderMode]{
 			if ( settings::invariant::individualPipelines ) renderMode->bindPipelines();
 			renderMode->createCommandBuffers();
 		});
 	}
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 
-#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 	if ( settings::pipelines::fsr ) {
 		ext::fsr::initialize();
 	}
@@ -553,7 +553,7 @@ void ext::vulkan::tick() {
 		ext::vulkan::states::rebuild = true;
 	}
 
-#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 	ext::fsr::tick();
 #endif
 	
@@ -571,7 +571,7 @@ void ext::vulkan::tick() {
 	{
 		// world text, debug, then the backend's drawables: initialized once their named render mode exists, not against the fallback
 		// trap: debug lines that asked for the scene's view before it existed got the gui's pass and kept it
-		uf::stl::vector<ext::vulkan::Graphic*> pending;
+		limen::stl::vector<ext::vulkan::Graphic*> pending;
 		ext::vulkan::immediateGraphics( pending, false );
 		ext::vulkan::drawableGraphics( pending, false );
 		for ( auto* graphic : pending ) {
@@ -581,13 +581,13 @@ void ext::vulkan::tick() {
 		}
 	}
 
-	auto tasks = uf::thread::schedule( settings::invariant::multithreadedRecording );
+	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
 	for ( auto& renderMode : renderModes ) { if ( !renderMode || (renderMode->executed && !renderMode->execute) ) continue;
 		// (`profile counters`: which render modes are rebuilt or re-recorded, and why: the global flag, their own, or a re-record)
-		if ( uf::profile::enabled ) {
-			if ( ext::vulkan::states::rebuild ) uf::profile::count( FMT_FORMAT( "renderer rebuild (global flag): {}", renderMode->getDisplayName() ).c_str() );
-			else if ( renderMode->rebuild ) uf::profile::count( FMT_FORMAT( "renderer rebuild (its own flag): {}", renderMode->getDisplayName() ).c_str() );
-			else if ( renderMode->rerecord ) uf::profile::count( FMT_FORMAT( "renderer re-record: {}", renderMode->getDisplayName() ).c_str() );
+		if ( limen::profile::enabled ) {
+			if ( ext::vulkan::states::rebuild ) limen::profile::count( FMT_FORMAT( "renderer rebuild (global flag): {}", renderMode->getDisplayName() ).c_str() );
+			else if ( renderMode->rebuild ) limen::profile::count( FMT_FORMAT( "renderer rebuild (its own flag): {}", renderMode->getDisplayName() ).c_str() );
+			else if ( renderMode->rerecord ) limen::profile::count( FMT_FORMAT( "renderer re-record: {}", renderMode->getDisplayName() ).c_str() );
 		}
 		if ( ext::vulkan::states::rebuild || renderMode->rebuild ) tasks.queue([renderMode]{
 			renderMode->synchronize();
@@ -602,7 +602,7 @@ void ext::vulkan::tick() {
 		});
 	} 
 
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 
 	if ( ext::vulkan::states::rebuild && ext::vulkan::settings::experimental::skipRenderOnRebuild ) ::skip = true;
 	
@@ -613,7 +613,7 @@ void ext::vulkan::tick() {
 //	ext::vulkan::mutex.unlock();
 }
 void ext::vulkan::render() {
-	UF_PROFILE_ZONE("renderer render");
+	LIMEN_PROFILE_ZONE("renderer render");
 	if ( ext::vulkan::states::lost ) return;
 //	ext::vulkan::mutex.lock();
 	ext::vulkan::flushCommandBuffers();
@@ -637,8 +637,8 @@ void ext::vulkan::render() {
 
 	auto renderModes = ::fetchRenderModes();
 	if ( settings::experimental::batchQueueSubmissions ) {
-		uf::stl::vector<RenderMode*> auxRenderModes; auxRenderModes.reserve( renderModes.size() );
-		uf::stl::vector<RenderMode*> specialRenderModes; specialRenderModes.reserve( renderModes.size() );
+		limen::stl::vector<RenderMode*> auxRenderModes; auxRenderModes.reserve( renderModes.size() );
+		limen::stl::vector<RenderMode*> specialRenderModes; specialRenderModes.reserve( renderModes.size() );
 		RenderMode* swapchainRenderMode = nullptr;
 
 		for ( auto renderMode : renderModes ) {
@@ -659,8 +659,8 @@ void ext::vulkan::render() {
 			static_cast<BaseRenderMode*>(swapchainRenderMode)->_acquire();
 		}
 
-		uf::stl::vector<VkSubmitInfo> submitsGraphics; submitsGraphics.reserve( auxRenderModes.size() );
-		uf::stl::vector<VkSubmitInfo> submitsCompute; submitsCompute.reserve( auxRenderModes.size() );
+		limen::stl::vector<VkSubmitInfo> submitsGraphics; submitsGraphics.reserve( auxRenderModes.size() );
+		limen::stl::vector<VkSubmitInfo> submitsCompute; submitsCompute.reserve( auxRenderModes.size() );
 
 		// stuff we can batch
 		for ( auto renderMode : auxRenderModes ) {
@@ -672,7 +672,7 @@ void ext::vulkan::render() {
 
 			ext::vulkan::setCurrentRenderMode(renderMode);
 			if ( renderMode->getType() != "Swapchain" && !ext::vulkan::isShadowCaster( renderMode ) ) {
-				uf::scene::render();
+				limen::scene::render();
 			}
 			ext::vulkan::setCurrentRenderMode(NULL);
 		}
@@ -681,14 +681,14 @@ void ext::vulkan::render() {
 			if ( renderMode == swapchainRenderMode ) continue;
 			ext::vulkan::setCurrentRenderMode(renderMode);
 			if ( renderMode->getType() != "Swapchain" && !ext::vulkan::isShadowCaster( renderMode ) ) {
-				uf::scene::render();
+				limen::scene::render();
 			}
 			ext::vulkan::setCurrentRenderMode(NULL);
 		}
 
 		// wait and reset only aux fences with pending work, then submit
 		{
-			uf::stl::vector<VkFence> fences;
+			limen::stl::vector<VkFence> fences;
 			if ( !submitsCompute.empty() ) fences.emplace_back( ::auxFences.compute[states::currentBuffer] );
 			if ( !submitsGraphics.empty() ) fences.emplace_back( ::auxFences.graphics[states::currentBuffer] );
 			if ( !fences.empty() ) {
@@ -720,7 +720,7 @@ void ext::vulkan::render() {
 		// submit swapchain (record + submit + present) last
 		if ( swapchainRenderMode ) {
 			ext::vulkan::setCurrentRenderMode(swapchainRenderMode);
-		#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+		#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 			if ( settings::pipelines::fsr && ext::fsr::initialized ) {
 				//ext::fsr::tick();
 				ext::fsr::render();
@@ -739,7 +739,7 @@ void ext::vulkan::render() {
 				continue;
 			}
 
-		#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+		#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 			if ( renderMode->getType() == "Swapchain" && settings::pipelines::fsr && ext::fsr::initialized ) {
 				//ext::fsr::tick();
 				ext::fsr::render();
@@ -749,7 +749,7 @@ void ext::vulkan::render() {
 
 			ext::vulkan::setCurrentRenderMode(renderMode);
 			if ( renderMode->getType() != "Swapchain" && !ext::vulkan::isShadowCaster( renderMode ) ) {
-				uf::scene::render();
+				limen::scene::render();
 			}
 			renderMode->render();
 			ext::vulkan::setCurrentRenderMode(NULL);
@@ -757,7 +757,7 @@ void ext::vulkan::render() {
 		}
 	}
 
-	#if UF_USE_OPENVR
+	#if LIMEN_USE_OPENVR
 		if ( ext::openvr::enabled ) {
 			ext::openvr::submit();
 		}
@@ -805,7 +805,7 @@ void ext::vulkan::render() {
 		auto retired = std::move( device.retired );
 		device.retired.clear();
 		ext::vulkan::mutex.unlock();
-		uf::stl::vector<ext::vulkan::Device::Retired> waiting;
+		limen::stl::vector<ext::vulkan::Device::Retired> waiting;
 		for ( auto& r : retired ) {
 			if ( r.frames > 0 ) { --r.frames; waiting.emplace_back( r ); continue; }
 			if ( r.handle != VK_NULL_HANDLE ) {
@@ -830,7 +830,7 @@ void ext::vulkan::destroy( bool soft ) {
 //	ext::vulkan::mutex.lock();
 	synchronize(0b11);
 
-#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 	if ( settings::pipelines::fsr ) {
 		ext::fsr::terminate();
 	}
@@ -881,11 +881,11 @@ void ext::vulkan::destroy( bool soft ) {
 
 	// check for any leaked resources
 	if ( ext::vulkan::settings::validation::checkpoints ) {
-		UF_MSG_DEBUG_IN(Memory, "Leaked resources:");
+		LIMEN_MSG_DEBUG_IN(Memory, "Leaked resources:");
 
 		auto report = [&]<typename T>() {
 			for ( auto& resource : ext::vulkan::Resource<T>::handles ) {
-				UF_MSG_DEBUG_IN(Memory, "Orphaned resource: {}: {} (owned by: {})", TYPE_NAME(T), (void*) resource.handle, resource.id );
+				LIMEN_MSG_DEBUG_IN(Memory, "Orphaned resource: {}: {} (owned by: {})", TYPE_NAME(T), (void*) resource.handle, resource.id );
 			}
 		};
 		report.template operator()<VkBuffer_T*>();
@@ -925,7 +925,7 @@ void ext::vulkan::synchronize( uint8_t flag ) {
 		vkDeviceWaitIdle( device );
 }
 void ext::vulkan::synchronizeBatched() {
-	uf::stl::vector<VkFence> fences;
+	limen::stl::vector<VkFence> fences;
 	for ( auto& fence : ::auxFences.graphics ) if ( fence ) fences.emplace_back( fence );
 	for ( auto& fence : ::auxFences.compute ) if ( fence ) fences.emplace_back( fence );
 	if ( fences.empty() ) return;
@@ -958,16 +958,16 @@ void ext::vulkan::flushCommandBuffers() {
 }
 }
 
-uf::stl::string ext::vulkan::allocatorStats() {
+limen::stl::string ext::vulkan::allocatorStats() {
 	char* statsString = nullptr;
 	vmaBuildStatsString(ext::vulkan::allocator, &statsString, true);
-	uf::stl::string result = statsString;
+	limen::stl::string result = statsString;
 	vmaFreeStatsString(ext::vulkan::allocator, statsString);
 	return result;
 }
 
-ext::vulkan::enums::Format::type_t ext::vulkan::formatFromString( const uf::stl::string& string ) {
-	uf::stl::unordered_map<uf::stl::string,ext::vulkan::enums::Format::type_t> table = {
+ext::vulkan::enums::Format::type_t ext::vulkan::formatFromString( const limen::stl::string& string ) {
+	limen::stl::unordered_map<limen::stl::string,ext::vulkan::enums::Format::type_t> table = {
 		{ "UNDEFINED", ext::vulkan::enums::Format::UNDEFINED },
 		{ "R4G4_UNORM_PACK8", ext::vulkan::enums::Format::R4G4_UNORM_PACK8 },
 		{ "R4G4B4A4_UNORM_PACK16", ext::vulkan::enums::Format::R4G4B4A4_UNORM_PACK16 },
@@ -1251,56 +1251,56 @@ ext::vulkan::enums::Format::type_t ext::vulkan::formatFromString( const uf::stl:
 	return table[string];
 }
 
-UF_API ext::vulkan::Configuration ext::vulkan::configuration;
+LIMEN_API ext::vulkan::Configuration ext::vulkan::configuration;
 
-const uf::property::Table& ext::vulkan::Configuration::properties() {
+const limen::property::Table& ext::vulkan::Configuration::properties() {
 	using Self = ext::vulkan::Configuration;
-	using uf::settings::MENU;
-	using uf::settings::RENDERER_AGAIN;
-	const auto json = []( const char* text ) { ext::json::Value value; ext::json::decode( value, uf::stl::string( text ) ); return value; };
-	static const auto table = uf::property::table<Self>( "vulkan", {
-		UF_PROPERTY( version, "version", "Vulkan version (a key of versions)" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( gpu, "gpu", "device ID; auto = best match" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( timeout, "timeout", "GPU wait timeout, seconds; 0 = forever" ).min( 0 ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( validation.enabled, "validation.enabled", "validation layer" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( validation.messages, "validation.messages", "print validation messages" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( validation.checkpoints, "validation.checkpoints", "command buffer checkpoints (device-lost info)" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( validation.filters, "validation.filters", "validation message IDs to hide" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( framebuffer.msaa, "framebuffer.msaa", "MSAA samples" ).among( json( "[1,2,4,8]" ) ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( framebuffer.size, "framebuffer.size", "render size: window scale or [ w, h, filter ]" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( experimental.rebuildOnTickBegin, "experimental.rebuild on tick begin", "rebuild command buffers each tick" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( experimental.batchQueueSubmissions, "experimental.batch queue submissions", "batch a frame's submissions" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( experimental.memoryBudget, "experimental.memory budget", "memory budget extension" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( experimental.registerRenderModes, "experimental.register render modes", "register render modes at start" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( experimental.skipRenderOnRebuild, "experimental.skip render on rebuild", "skip frames that rebuild" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.stageBuffers, "invariant.default stage buffers", "stage buffer writes" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.deferBufferDestroy, "invariant.default defer buffer destroy", "defer buffer destroy until unused" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.commandBufferImmediate, "invariant.default command buffer immediate", "wait on one-off command buffers" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.nBufferedUniform, "invariant.n-buffered uniform", "a uniform buffer per frame in flight" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.multithreadedRecording, "invariant.multithreaded recording", "record render modes on threads" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.waitOnRenderEnd, "invariant.wait on render end", "CPU waits for each frame" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.individualPipelines, "invariant.individual pipelines", "pipelines per graphic" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( invariant.deferredMode, "invariant.deferred mode", "deferred pass mode; none = default" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( pipelines.deferred, "pipelines.deferred", "deferred shading" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( pipelines.vsync, "pipelines.vsync", "vsync" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( pipelines.hdr, "pipelines.hdr", "HDR with tonemapping" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( pipelines.culling, "pipelines.culling", "cull multi-draw graphics per view" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( pipelines.occlusion, "pipelines.occlusion", "occlusion culling (needs culling)" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( pipelines.bloom, "pipelines.bloom", "bloom" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( pipelines.dof, "pipelines.dof", "depth of field" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( pipelines.rt, "pipelines.rt", "ray traced shadows and GI (RT devices)" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
-		UF_PROPERTY( pipelines.fsr, "pipelines.fsr", "FSR upscaling" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( pipelines.postProcess, "pipelines.postProcess", "post process (shader name or true)" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( formats.color, "formats.color", "colour attachment format; none = default" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( formats.depth, "formats.depth", "depth attachment format; none = default" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( versions, "versions", "per version: extensions, features, feature chain" ).effects( RENDERER_AGAIN ),
-		UF_PROPERTY( post, "post", "post passes in order; a scene's override by name" ).effects( uf::settings::VIEW_AGAIN ),
+	using limen::settings::MENU;
+	using limen::settings::RENDERER_AGAIN;
+	const auto json = []( const char* text ) { ext::json::Value value; ext::json::decode( value, limen::stl::string( text ) ); return value; };
+	static const auto table = limen::property::table<Self>( "vulkan", {
+		LIMEN_PROPERTY( version, "version", "Vulkan version (a key of versions)" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( gpu, "gpu", "device ID; auto = best match" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( timeout, "timeout", "GPU wait timeout, seconds; 0 = forever" ).min( 0 ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( validation.enabled, "validation.enabled", "validation layer" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( validation.messages, "validation.messages", "print validation messages" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( validation.checkpoints, "validation.checkpoints", "command buffer checkpoints (device-lost info)" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( validation.filters, "validation.filters", "validation message IDs to hide" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( framebuffer.msaa, "framebuffer.msaa", "MSAA samples" ).among( json( "[1,2,4,8]" ) ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( framebuffer.size, "framebuffer.size", "render size: window scale or [ w, h, filter ]" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( experimental.rebuildOnTickBegin, "experimental.rebuild on tick begin", "rebuild command buffers each tick" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( experimental.batchQueueSubmissions, "experimental.batch queue submissions", "batch a frame's submissions" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( experimental.memoryBudget, "experimental.memory budget", "memory budget extension" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( experimental.registerRenderModes, "experimental.register render modes", "register render modes at start" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( experimental.skipRenderOnRebuild, "experimental.skip render on rebuild", "skip frames that rebuild" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.stageBuffers, "invariant.default stage buffers", "stage buffer writes" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.deferBufferDestroy, "invariant.default defer buffer destroy", "defer buffer destroy until unused" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.commandBufferImmediate, "invariant.default command buffer immediate", "wait on one-off command buffers" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.nBufferedUniform, "invariant.n-buffered uniform", "a uniform buffer per frame in flight" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.multithreadedRecording, "invariant.multithreaded recording", "record render modes on threads" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.waitOnRenderEnd, "invariant.wait on render end", "CPU waits for each frame" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.individualPipelines, "invariant.individual pipelines", "pipelines per graphic" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( invariant.deferredMode, "invariant.deferred mode", "deferred pass mode; none = default" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( pipelines.deferred, "pipelines.deferred", "deferred shading" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( pipelines.vsync, "pipelines.vsync", "vsync" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( pipelines.hdr, "pipelines.hdr", "HDR with tonemapping" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( pipelines.culling, "pipelines.culling", "cull multi-draw graphics per view" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( pipelines.occlusion, "pipelines.occlusion", "occlusion culling (needs culling)" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( pipelines.bloom, "pipelines.bloom", "bloom" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( pipelines.dof, "pipelines.dof", "depth of field" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( pipelines.rt, "pipelines.rt", "ray traced shadows and GI (RT devices)" ).among( json( "[true,false]" ) ).effects( RENDERER_AGAIN | MENU ),
+		LIMEN_PROPERTY( pipelines.fsr, "pipelines.fsr", "FSR upscaling" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( pipelines.postProcess, "pipelines.postProcess", "post process (shader name or true)" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( formats.color, "formats.color", "colour attachment format; none = default" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( formats.depth, "formats.depth", "depth attachment format; none = default" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( versions, "versions", "per version: extensions, features, feature chain" ).effects( RENDERER_AGAIN ),
+		LIMEN_PROPERTY( post, "post", "post passes in order; a scene's override by name" ).effects( limen::settings::VIEW_AGAIN ),
 	} );
 	return table;
 }
 
 namespace {
-	static uf::StaticInitialization configurationBlock( []{ uf::settings::add( "engine.ext.vulkan", ext::vulkan::configuration, "vulkan" ); } );
+	static limen::StaticInitialization configurationBlock( []{ limen::settings::add( "engine.ext.vulkan", ext::vulkan::configuration, "vulkan" ); } );
 
 	// the renderer's settings from engine.ext.vulkan (ext::vulkan::configuration), as it starts
 	void configure( ext::json::Value& ) {
@@ -1326,10 +1326,10 @@ namespace {
 		settings::invariant::waitOnRenderEnd = config.invariant.waitOnRenderEnd;
 		settings::invariant::individualPipelines = config.invariant.individualPipelines;
 		settings::invariant::deferredMode = config.invariant.deferredMode;
-		uf::renderer::settings::msaa = config.framebuffer.msaa;
+		limen::renderer::settings::msaa = config.framebuffer.msaa;
 
-		if ( ext::json::isArray( config.framebuffer.size ) && config.framebuffer.size.size() > 2 && config.framebuffer.size[2].is<uf::stl::string>() ) {
-			const uf::stl::string filter = uf::string::lowercase( config.framebuffer.size[2].as<uf::stl::string>() );
+		if ( ext::json::isArray( config.framebuffer.size ) && config.framebuffer.size.size() > 2 && config.framebuffer.size[2].is<limen::stl::string>() ) {
+			const limen::stl::string filter = limen::string::lowercase( config.framebuffer.size[2].as<limen::stl::string>() );
 			if ( filter == "nearest" ) settings::swapchainUpscaleFilter = ext::vulkan::enums::Filter::NEAREST;
 			else if ( filter == "linear" ) settings::swapchainUpscaleFilter = ext::vulkan::enums::Filter::LINEAR;
 		}
@@ -1342,11 +1342,11 @@ namespace {
 		settings::requested::instanceExtensions.clear();
 		settings::requested::deviceFeatures.clear();
 		settings::requested::featureChain = ext::json::object();
-		const auto strings = []( const ext::json::Value& level, const char* key, const char* inner, uf::stl::vector<uf::stl::string>& into ) {
+		const auto strings = []( const ext::json::Value& level, const char* key, const char* inner, limen::stl::vector<limen::stl::string>& into ) {
 			if ( !ext::json::isObject( level ) || !level.contains( key ) ) return;
 			const ext::json::Value* list = &level[key];
 			if ( inner ) { if ( !ext::json::isObject( *list ) || !list->contains( inner ) ) return; list = &(*list)[inner]; }
-			ext::json::forEach( *list, [&]( const ext::json::Value& name ) { if ( name.is<uf::stl::string>() ) into.emplace_back( name.as<uf::stl::string>() ); } );
+			ext::json::forEach( *list, [&]( const ext::json::Value& name ) { if ( name.is<limen::stl::string>() ) into.emplace_back( name.as<limen::stl::string>() ); } );
 		};
 		for ( const char* version : { "1.0", "1.1", "1.2", "1.3" } ) {
 			if ( std::atof( version ) > settings::version || !ext::json::isObject( config.versions ) || !config.versions.contains( version ) ) continue;
@@ -1354,7 +1354,7 @@ namespace {
 			strings( level, "extensions", "device", settings::requested::deviceExtensions );
 			strings( level, "extensions", "instance", settings::requested::instanceExtensions );
 			strings( level, "features", NULL, settings::requested::deviceFeatures );
-			uf::stl::vector<uf::stl::string> chain;
+			limen::stl::vector<limen::stl::string> chain;
 			strings( level, "featureChain", NULL, chain );
 			for ( const auto& key : chain ) settings::requested::featureChain[key] = true;
 		}
@@ -1369,37 +1369,37 @@ namespace {
 		settings::pipelines::bloom = config.pipelines.bloom;
 		settings::pipelines::dof = config.pipelines.dof;
 		settings::pipelines::rt = config.pipelines.rt;
-		settings::pipelines::postProcess = config.pipelines.postProcess.is<uf::stl::string>() || config.pipelines.postProcess.as<bool>( false );
-	#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+		settings::pipelines::postProcess = config.pipelines.postProcess.is<limen::stl::string>() || config.pipelines.postProcess.as<bool>( false );
+	#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 		settings::pipelines::fsr = config.pipelines.fsr;
 	#endif
 
-		for ( const auto& [format, into] : { std::pair<const uf::stl::string*, ext::vulkan::enums::Format::type_t*>{ &config.formats.color, &settings::formats::color }, { &config.formats.depth, &settings::formats::depth } } ) {
+		for ( const auto& [format, into] : { std::pair<const limen::stl::string*, ext::vulkan::enums::Format::type_t*>{ &config.formats.color, &settings::formats::color }, { &config.formats.depth, &settings::formats::depth } } ) {
 			if ( format->empty() ) continue;
-			*into = ext::vulkan::formatFromString( uf::string::replace( uf::string::uppercase( *format ), " ", "_" ) );
+			*into = ext::vulkan::formatFromString( limen::string::replace( limen::string::uppercase( *format ), " ", "_" ) );
 		}
 
-	#if UF_USE_OPENVR
+	#if LIMEN_USE_OPENVR
 		// VR: its resolution is the window's before the renderer starts; its runtime is started once a process (it stops with the engine), its render mode is created with the renderer (initialize)
 		static bool vrStarted = false;
 		if ( !vrStarted ) {
 			vrStarted = true;
-			auto& configVrJson = uf::config["engine"]["ext"]["vr"];
+			auto& configVrJson = limen::config["engine"]["ext"]["vr"];
 			ext::openvr::enabled = configVrJson["enable"].as( ext::openvr::enabled );
 			if ( ext::openvr::enabled && (ext::openvr::enabled = ext::openvr::initialize())) {
-				ext::openvr::recommendedResolution( uf::renderer::settings::width, uf::renderer::settings::height );
-				UF_MSG_DEBUG_IN(Render, "VR Resolution: {}, {}", uf::renderer::settings::width, uf::renderer::settings::height);
+				ext::openvr::recommendedResolution( limen::renderer::settings::width, limen::renderer::settings::height );
+				LIMEN_MSG_DEBUG_IN(Render, "VR Resolution: {}, {}", limen::renderer::settings::width, limen::renderer::settings::height);
 			}
 		}
 	#endif
 	}
 
-	pod::Image captureFrame( uf::renderer::Capture capture ) {
+	pod::Image captureFrame( limen::renderer::Capture capture ) {
 		if ( !ext::vulkan::states::initialized ) return {};
-		if ( capture == uf::renderer::Capture::SWAPCHAIN ) return ext::vulkan::getRenderMode( "Swapchain", true ).screenshot( ext::vulkan::states::currentBuffer ? 0 : 1 );
+		if ( capture == limen::renderer::Capture::SWAPCHAIN ) return ext::vulkan::getRenderMode( "Swapchain", true ).screenshot( ext::vulkan::states::currentBuffer ? 0 : 1 );
 		// the scene render mode composites out of `output`; with no scene up, the Gui's `color` is what is on screen
 		auto* renderMode = &ext::vulkan::getRenderMode( "Deferred", false ); // by type, not name: the scene mode is unnamed
-		size_t attachment = capture == uf::renderer::Capture::GUI ? SIZE_MAX : renderMode->getAttachmentIndex( "output" );
+		size_t attachment = capture == limen::renderer::Capture::GUI ? SIZE_MAX : renderMode->getAttachmentIndex( "output" );
 		if ( attachment == SIZE_MAX ) {
 			renderMode = &ext::vulkan::getRenderMode( "Gui", true );
 			attachment = renderMode->getAttachmentIndex( "color" );
@@ -1409,7 +1409,7 @@ namespace {
 	}
 
 
-	const uf::renderer::Backend backend = {
+	const limen::renderer::Backend backend = {
 		.name = "vulkan",
 		.configure = configure,
 		.initialize = []{ ext::vulkan::initialize(); ext::vulkan::initializeOverlay(); },
@@ -1431,10 +1431,10 @@ namespace {
 			.rt = true,
 			.gi = true,
 			.post = true,
-		#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+		#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 			.upscale = true,
 		#endif
-		#if UF_USE_OPENVR
+		#if LIMEN_USE_OPENVR
 			.vr = true,
 		#endif
 			.bake = true,
@@ -1477,12 +1477,12 @@ namespace {
 		.bakedLayer = ext::vulkan::bakedLayer,
 		.destroyBake = ext::vulkan::destroyBake,
 	};
-	[[maybe_unused]] const bool registered = uf::renderer::registerBackend( backend );
+	[[maybe_unused]] const bool registered = limen::renderer::registerBackend( backend );
 }
 
 // for the console: its passes, and whether it draws to a window
-uf::stl::string ext::vulkan::describe() {
-	uf::stl::string names;
+limen::stl::string ext::vulkan::describe() {
+	limen::stl::string names;
 	for ( auto* renderMode : ext::vulkan::renderModes ) names += ( names.empty() ? "" : "," ) + renderMode->getName();
 	return FMT_FORMAT( "renderModes={} surfaceless={}", names.empty() ? "none" : names, ext::vulkan::device.surfaceless );
 }

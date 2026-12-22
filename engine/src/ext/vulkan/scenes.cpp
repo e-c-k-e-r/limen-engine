@@ -1,52 +1,52 @@
-#if UF_USE_VULKAN
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/engine/scene/settings.h>
+#if LIMEN_USE_VULKAN
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/engine/scene/settings.h>
 #include "backend.h"
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/camera/camera.h>
-#include <uf/engine/ext.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/engine/ext.h>
 #include <cstring>
 #include <mutex>
 
 // a scene's gpu arrays that its draws read: owned by the renderer, freed a tick after release once frames in flight are done
 namespace {
-	constexpr size_t ARRAYS = (size_t) uf::renderer::SceneArray::COUNT;
+	constexpr size_t ARRAYS = (size_t) limen::renderer::SceneArray::COUNT;
 	struct Scene {
 		bool live = false;
 		ext::vulkan::Buffer arrays[ARRAYS];
-		uf::stl::vector<uf::renderer::TextureId> flat, cubes; // its images (setImages)
+		limen::stl::vector<limen::renderer::TextureId> flat, cubes; // its images (setImages)
 		int32_t skyPlace = -1;
-		uf::stl::vector<uint8_t> traced[3]; // INSTANCES, OBJECTS and MATERIALS as last sent, the tlas input when tracing
+		limen::stl::vector<uint8_t> traced[3]; // INSTANCES, OBJECTS and MATERIALS as last sent, the tlas input when tracing
 		uint64_t tracedVersion = 0;
 		size_t sent[ARRAYS] = {}; // the bytes each was last sent
 		uint64_t versions[ARRAYS] = {}; // bumped per send; with rt, LIGHTS only when its contents differ
-		uf::stl::vector<uint8_t> lights; // last LIGHTS, to compare against
+		limen::stl::vector<uint8_t> lights; // last LIGHTS, to compare against
 		ext::vulkan::Texture3D noise; // the view's, aliased: see setSceneNoise
 		ext::vulkan::Buffer settings; // the deferred pass's uniforms, aliased: see setSceneSettings
 	};
 	std::mutex scenesMutex;
-	uf::stl::vector<Scene> scenes( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::SceneId> unused;
+	limen::stl::vector<Scene> scenes( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::SceneId> unused;
 	struct Retired { ext::vulkan::Buffer arrays[ARRAYS]; uint8_t ticks = 1; };
-	uf::stl::vector<Retired> retired;
+	limen::stl::vector<Retired> retired;
 	ext::vulkan::Buffer none; // a missing scene's arrays; bound but never read
-	int tracedOf( uf::renderer::SceneArray array ) {
-		using A = uf::renderer::SceneArray;
+	int tracedOf( limen::renderer::SceneArray array ) {
+		using A = limen::renderer::SceneArray;
 		if ( !ext::vulkan::canTrace() ) return -1; // copied even with rt off: a bake may trace
 		return array == A::INSTANCES ? 0 : array == A::OBJECTS ? 1 : array == A::MATERIALS ? 2 : -1;
 	}
 
 	// an id is a slot and its generation, bumped on release, so a released id never names a new scene
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
-	uf::stl::vector<uint32_t> generations( 1, 1 );
-	Scene* sceneOf( uf::renderer::SceneId id ) {
+	limen::stl::vector<uint32_t> generations( 1, 1 );
+	Scene* sceneOf( limen::renderer::SceneId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::scenes.size() && ::scenes[slot].live && ::generations[slot] == ( id >> SLOT_BITS ) ? &::scenes[slot] : NULL;
 	}
 	// camera and time are uniforms, the rest storage buffers of a few initial elements
-	void make( ext::vulkan::Buffer& buffer, uf::renderer::SceneArray array ) {
-		using A = uf::renderer::SceneArray;
-		const size_t elements = uf::renderer::initialBufferElements;
+	void make( ext::vulkan::Buffer& buffer, limen::renderer::SceneArray array ) {
+		using A = limen::renderer::SceneArray;
+		const size_t elements = limen::renderer::initialBufferElements;
 		size_t bytes = 0;
 		switch ( array ) {
 			case A::CAMERA: bytes = sizeof( pod::Camera::Viewports ); break;
@@ -73,19 +73,19 @@ namespace {
 	}
 }
 
-uf::renderer::SceneId ext::vulkan::createScene() {
+limen::renderer::SceneId ext::vulkan::createScene() {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	uint32_t slot;
 	if ( !::unused.empty() ) { slot = ::unused.back(); ::unused.pop_back(); }
 	else { slot = (uint32_t) ::scenes.size(); ::scenes.emplace_back(); ::generations.emplace_back( 1 ); }
-	const uf::renderer::SceneId id = ( ::generations[slot] << SLOT_BITS ) | slot;
+	const limen::renderer::SceneId id = ( ::generations[slot] << SLOT_BITS ) | slot;
 	auto& scene = ::scenes[slot];
 	scene = Scene{};
-	for ( size_t i = 0; i < ARRAYS; ++i ) ::make( scene.arrays[i], (uf::renderer::SceneArray) i );
+	for ( size_t i = 0; i < ARRAYS; ++i ) ::make( scene.arrays[i], (limen::renderer::SceneArray) i );
 	scene.live = true;
 	return id;
 }
-void ext::vulkan::destroyScene( uf::renderer::SceneId id ) {
+void ext::vulkan::destroyScene( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene ) return;
@@ -96,21 +96,21 @@ void ext::vulkan::destroyScene( uf::renderer::SceneId id ) {
 	::generations[slot] = ( ::generations[slot] + 1 ) & ( ~0u >> SLOT_BITS ) ? ( ::generations[slot] + 1 ) & ( ~0u >> SLOT_BITS ) : 1;
 	::unused.emplace_back( slot );
 }
-bool ext::vulkan::uploadArray( uf::renderer::SceneId id, uf::renderer::SceneArray array, const void* data, size_t bytes, const uf::stl::vector<uf::renderer::ByteRange>& changed ) {
+bool ext::vulkan::uploadArray( limen::renderer::SceneId id, limen::renderer::SceneArray array, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) return false;
 	auto& buffer = scene->arrays[(size_t) array];
 	scene->sent[(size_t) array] = bytes;
 	// the lights' projections, as the views' (backend.h, clipped)
-	static thread_local uf::stl::vector<uint8_t> converted;
-	if ( array == uf::renderer::SceneArray::LIGHTS && data && bytes ) {
+	static thread_local limen::stl::vector<uint8_t> converted;
+	if ( array == limen::renderer::SceneArray::LIGHTS && data && bytes ) {
 		converted.assign( (const uint8_t*) data, (const uint8_t*) data + bytes );
 		auto* lights = (pod::Light*) converted.data();
 		for ( size_t i = 0; i < bytes / sizeof( pod::Light ); ++i ) lights[i].projection = ext::vulkan::clipped( lights[i].projection );
 		data = converted.data();
 	}
-	if ( array == uf::renderer::SceneArray::LIGHTS && ext::vulkan::settings::pipelines::rt ) {
+	if ( array == limen::renderer::SceneArray::LIGHTS && ext::vulkan::settings::pipelines::rt ) {
 		if ( scene->lights.size() != bytes || std::memcmp( scene->lights.data(), data, bytes ) != 0 ) {
 			scene->lights.assign( (const uint8_t*) data, (const uint8_t*) data + bytes );
 			++scene->versions[(size_t) array];
@@ -125,12 +125,12 @@ bool ext::vulkan::uploadArray( uf::renderer::SceneId id, uf::renderer::SceneArra
 		++scene->tracedVersion;
 	}
 	if ( changed.empty() ) return buffer.update( data, bytes );
-	static thread_local uf::stl::vector<std::pair<size_t, size_t>> ranges;
+	static thread_local limen::stl::vector<std::pair<size_t, size_t>> ranges;
 	ranges.clear();
 	for ( auto& range : changed ) ranges.emplace_back( range.offset, range.length );
 	return buffer.updateRanges( data, bytes, ranges );
 }
-void ext::vulkan::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf::renderer::TextureId>& flat, const uf::stl::vector<uf::renderer::TextureId>& cubes, int32_t sky ) {
+void ext::vulkan::setImages( limen::renderer::SceneId id, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t sky ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene ) return;
@@ -139,13 +139,13 @@ void ext::vulkan::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf:
 	scene->skyPlace = sky;
 	// the shaders read up to engine.scenes.textures.max.2D; warned once per count past it
 	static size_t told = 0;
-	const size_t limit = uf::scene::settings.max.textures2D;
+	const size_t limit = limen::scene::settings.max.textures2D;
 	if ( flat.size() > limit && flat.size() != told ) {
 		told = flat.size();
-		UF_MSG_ERROR( "The scene has {} 2D images and the shaders read {} (engine.scenes.textures.max.2D): the {} that are past it draw as white. Raise it (`materials` of the console says which)", flat.size(), limit, flat.size() - limit );
+		LIMEN_MSG_ERROR( "The scene has {} 2D images and the shaders read {} (engine.scenes.textures.max.2D): the {} that are past it draw as white. Raise it (`materials` of the console says which)", flat.size(), limit, flat.size() - limit );
 	}
 }
-bool ext::vulkan::sceneImages( uf::renderer::SceneId id, uf::stl::vector<uf::renderer::TextureId>& flat, uf::stl::vector<uf::renderer::TextureId>& cubes, int32_t& sky ) {
+bool ext::vulkan::sceneImages( limen::renderer::SceneId id, limen::stl::vector<limen::renderer::TextureId>& flat, limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t& sky ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene ) return false;
@@ -153,7 +153,7 @@ bool ext::vulkan::sceneImages( uf::renderer::SceneId id, uf::stl::vector<uf::ren
 	return true;
 }
 // the scene's tlas input as last sent; false if unchanged since `version`
-bool ext::vulkan::sceneTraced( uf::renderer::SceneId id, uint64_t& version, uf::stl::vector<pod::Instance>& instances, uf::stl::vector<pod::Matrix4f>& models, uf::stl::vector<int32_t>& notOpaque ) {
+bool ext::vulkan::sceneTraced( limen::renderer::SceneId id, uint64_t& version, limen::stl::vector<pod::Instance>& instances, limen::stl::vector<pod::Matrix4f>& models, limen::stl::vector<int32_t>& notOpaque ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene || scene->tracedVersion == version ) return false;
@@ -175,7 +175,7 @@ bool ext::vulkan::sceneTraced( uf::renderer::SceneId id, uint64_t& version, uf::
 	}
 	return true;
 }
-bool ext::vulkan::downloadArray( uf::renderer::SceneId id, uf::renderer::SceneArray array, void* data, size_t bytes ) {
+bool ext::vulkan::downloadArray( limen::renderer::SceneId id, limen::renderer::SceneArray array, void* data, size_t bytes ) {
 	ext::vulkan::Buffer* buffer = NULL;
 	{
 		std::lock_guard<std::mutex> lock( ::scenesMutex );
@@ -185,43 +185,43 @@ bool ext::vulkan::downloadArray( uf::renderer::SceneId id, uf::renderer::SceneAr
 	}
 	return buffer->download( data, bytes ); // (it waits for the GPU: not under the lock)
 }
-size_t ext::vulkan::arrayBytes( uf::renderer::SceneId id, uf::renderer::SceneArray array ) {
+size_t ext::vulkan::arrayBytes( limen::renderer::SceneId id, limen::renderer::SceneArray array ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	return scene && (size_t) array < ARRAYS ? scene->arrays[(size_t) array].allocationInfo.size : 0;
 }
 size_t ext::vulkan::arrayLimit() { return ext::vulkan::device.properties.limits.maxStorageBufferRange; }
 // what an array was last sent: its bytes, and a version (see Scene::versions)
-size_t ext::vulkan::arraySent( uf::renderer::SceneId id, uf::renderer::SceneArray array, uint64_t* version ) {
+size_t ext::vulkan::arraySent( limen::renderer::SceneId id, limen::renderer::SceneArray array, uint64_t* version ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) { if ( version ) *version = 0; return 0; }
 	if ( version ) *version = scene->versions[(size_t) array];
 	return scene->sent[(size_t) array];
 }
-bool ext::vulkan::sceneLive( uf::renderer::SceneId id ) {
+bool ext::vulkan::sceneLive( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	return ::sceneOf( id ) != NULL;
 }
-void ext::vulkan::setSceneNoise( uf::renderer::SceneId id, const ext::vulkan::Texture3D& noise ) {
+void ext::vulkan::setSceneNoise( limen::renderer::SceneId id, const ext::vulkan::Texture3D& noise ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	if ( auto* scene = ::sceneOf( id ) ) scene->noise.aliasTexture( noise );
 }
-void ext::vulkan::setSceneSettings( uf::renderer::SceneId id, const ext::vulkan::Buffer& settings ) {
+void ext::vulkan::setSceneSettings( limen::renderer::SceneId id, const ext::vulkan::Buffer& settings ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	if ( auto* scene = ::sceneOf( id ) ) scene->settings.aliasBuffer( settings );
 }
-const ext::vulkan::Buffer& ext::vulkan::sceneSettings( uf::renderer::SceneId id ) {
+const ext::vulkan::Buffer& ext::vulkan::sceneSettings( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	const auto* scene = ::sceneOf( id );
 	return scene && scene->settings.buffer ? scene->settings : ext::vulkan::Buffer::empty;
 }
-ext::vulkan::Texture3D ext::vulkan::sceneNoise( uf::renderer::SceneId id ) {
+ext::vulkan::Texture3D ext::vulkan::sceneNoise( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	const auto* scene = ::sceneOf( id );
 	return scene && scene->noise.image ? scene->noise : ext::vulkan::Texture3D::empty;
 }
-ext::vulkan::Buffer& ext::vulkan::sceneArray( uf::renderer::SceneId id, uf::renderer::SceneArray array ) {
+ext::vulkan::Buffer& ext::vulkan::sceneArray( limen::renderer::SceneId id, limen::renderer::SceneArray array ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) return ::none;

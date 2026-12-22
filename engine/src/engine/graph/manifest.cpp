@@ -1,310 +1,310 @@
 // an export's graph.json: JSON in a folder, bytes in a pack, both through its property tables
-#include <uf/engine/graph/manifest.h>
-#include <uf/engine/asset/pack.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/io/file.h>
+#include <limen/engine/graph/manifest.h>
+#include <limen/engine/asset/pack.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/io/file.h>
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
 	constexpr uint16_t VERSION = 11; // others are refused; 9: names without the model's key, an image's wrap, no samplers; 10: a player's start time; 11: names left unkeyed
 }
 
-const uf::property::Table& uf::graph::Manifest::Range::properties() {
-	using Self = uf::graph::Manifest::Range;
-	static const auto table = uf::property::table<Self>( "range", {
-		UF_PROPERTY( filename, "filename", "file, beside it" ),
-		UF_PROPERTY( offset, "offset", "from" ),
-		UF_PROPERTY( length, "length", "bytes; 0 = all" ),
+const limen::property::Table& limen::graph::Manifest::Range::properties() {
+	using Self = limen::graph::Manifest::Range;
+	static const auto table = limen::property::table<Self>( "range", {
+		LIMEN_PROPERTY( filename, "filename", "file, beside it" ),
+		LIMEN_PROPERTY( offset, "offset", "from" ),
+		LIMEN_PROPERTY( length, "length", "bytes; 0 = all" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Table::properties() {
-	using Self = uf::graph::Manifest::Table;
-	static const auto table = uf::property::table<Self>( "table", {
-		UF_PROPERTY( names, "names", "names" ),
-		UF_PROPERTY( buffer, "buffer", "their structs' file" ),
-		UF_PROPERTY( paths, "paths", "where each is written apart; \"\" = not" ),
-		UF_PROPERTY( surfaces, "surfaces", "each one's surface; \"\" = none" ),
+const limen::property::Table& limen::graph::Manifest::Table::properties() {
+	using Self = limen::graph::Manifest::Table;
+	static const auto table = limen::property::table<Self>( "table", {
+		LIMEN_PROPERTY( names, "names", "names" ),
+		LIMEN_PROPERTY( buffer, "buffer", "their structs' file" ),
+		LIMEN_PROPERTY( paths, "paths", "where each is written apart; \"\" = not" ),
+		LIMEN_PROPERTY( surfaces, "surfaces", "each one's surface; \"\" = none" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Blob::properties() {
-	using Self = uf::graph::Manifest::Blob;
-	static const auto table = uf::property::table<Self>( "blob", {
-		UF_PROPERTY( buffer, "buffer", "file" ),
+const limen::property::Table& limen::graph::Manifest::Blob::properties() {
+	using Self = limen::graph::Manifest::Blob;
+	static const auto table = limen::property::table<Self>( "blob", {
+		LIMEN_PROPERTY( buffer, "buffer", "file" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::LightLayers::Layer::properties() {
-	using Self = uf::graph::Manifest::LightLayers::Layer;
-	static const auto table = uf::property::table<Self>( "light layer", {
-		UF_PROPERTY( id, "id", "light" ),
-		UF_PROPERTY( length, "length", "pixels' bytes" ),
+const limen::property::Table& limen::graph::Manifest::LightLayers::Layer::properties() {
+	using Self = limen::graph::Manifest::LightLayers::Layer;
+	static const auto table = limen::property::table<Self>( "light layer", {
+		LIMEN_PROPERTY( id, "id", "light" ),
+		LIMEN_PROPERTY( length, "length", "pixels' bytes" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::LightLayers::Tile::properties() {
-	using Self = uf::graph::Manifest::LightLayers::Tile;
-	static const auto table = uf::property::table<Self>( "light tile", {
-		UF_PROPERTY( x, "x", "x" ),
-		UF_PROPERTY( y, "y", "y" ),
-		UF_PROPERTY( w, "w", "width" ),
-		UF_PROPERTY( h, "h", "height" ),
-		UF_PROPERTY( base, "base", "base pixels' bytes" ),
-		UF_PROPERTY( layers, "layers", "each light's" ),
+const limen::property::Table& limen::graph::Manifest::LightLayers::Tile::properties() {
+	using Self = limen::graph::Manifest::LightLayers::Tile;
+	static const auto table = limen::property::table<Self>( "light tile", {
+		LIMEN_PROPERTY( x, "x", "x" ),
+		LIMEN_PROPERTY( y, "y", "y" ),
+		LIMEN_PROPERTY( w, "w", "width" ),
+		LIMEN_PROPERTY( h, "h", "height" ),
+		LIMEN_PROPERTY( base, "base", "base pixels' bytes" ),
+		LIMEN_PROPERTY( layers, "layers", "each light's" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::LightLayers::Atlas::properties() {
-	using Self = uf::graph::Manifest::LightLayers::Atlas;
-	static const auto table = uf::property::table<Self>( "light atlas", {
-		UF_PROPERTY( image, "image", "its image" ),
-		UF_PROPERTY( tiles, "tiles", "tiles" ),
+const limen::property::Table& limen::graph::Manifest::LightLayers::Atlas::properties() {
+	using Self = limen::graph::Manifest::LightLayers::Atlas;
+	static const auto table = limen::property::table<Self>( "light atlas", {
+		LIMEN_PROPERTY( image, "image", "its image" ),
+		LIMEN_PROPERTY( tiles, "tiles", "tiles" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::LightLayers::properties() {
-	using Self = uf::graph::Manifest::LightLayers;
-	static const auto table = uf::property::table<Self>( "light layers", {
-		UF_PROPERTY( atlases, "atlases", "atlases" ),
-		UF_PROPERTY( levels, "levels", "[ light, level ]" ),
-		UF_PROPERTY( presetStyles, "presetStyles", "Source light styles" ),
-		UF_PROPERTY( buffer, "buffer", "pixels' file" ),
+const limen::property::Table& limen::graph::Manifest::LightLayers::properties() {
+	using Self = limen::graph::Manifest::LightLayers;
+	static const auto table = limen::property::table<Self>( "light layers", {
+		LIMEN_PROPERTY( atlases, "atlases", "atlases" ),
+		LIMEN_PROPERTY( levels, "levels", "[ light, level ]" ),
+		LIMEN_PROPERTY( presetStyles, "presetStyles", "Source light styles" ),
+		LIMEN_PROPERTY( buffer, "buffer", "pixels' file" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Primitive::properties() {
-	using Self = uf::graph::Manifest::Primitive;
-	static const auto table = uf::property::table<Self>( "primitive", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( count, "count", "how many" ),
-		UF_PROPERTY( offset, "offset", "from, in primitives.bin" ),
+const limen::property::Table& limen::graph::Manifest::Primitive::properties() {
+	using Self = limen::graph::Manifest::Primitive;
+	static const auto table = limen::property::table<Self>( "primitive", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( count, "count", "how many" ),
+		LIMEN_PROPERTY( offset, "offset", "from, in primitives.bin" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Image::Dtex::properties() {
-	using Self = uf::graph::Manifest::Image::Dtex;
-	static const auto table = uf::property::table<Self>( "dtex", {
-		UF_PROPERTY( filename, "filename", "file, beside it" ),
-		UF_PROPERTY( offset, "offset", "from" ),
-		UF_PROPERTY( length, "length", "bytes; 0 = all" ),
-		UF_PROPERTY( format, "format", "ARGB4444, RGB565, ..." ),
+const limen::property::Table& limen::graph::Manifest::Image::Dtex::properties() {
+	using Self = limen::graph::Manifest::Image::Dtex;
+	static const auto table = limen::property::table<Self>( "dtex", {
+		LIMEN_PROPERTY( filename, "filename", "file, beside it" ),
+		LIMEN_PROPERTY( offset, "offset", "from" ),
+		LIMEN_PROPERTY( length, "length", "bytes; 0 = all" ),
+		LIMEN_PROPERTY( format, "format", "ARGB4444, RGB565, ..." ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Image::properties() {
-	using Self = uf::graph::Manifest::Image;
-	static const auto table = uf::property::table<Self>( "image", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( format, "format", "format" ),
-		UF_PROPERTY( layers, "layers", "layers" ),
-		UF_PROPERTY( key, "key", "key of a material's written apart" ),
-		UF_PROPERTY( filename, "filename", "file, beside it" ),
-		UF_PROPERTY( offset, "offset", "from" ),
-		UF_PROPERTY( length, "length", "bytes; 0 = all" ),
-		UF_PROPERTY( dtex, "dtex", "the Dreamcast's" ),
-		UF_PROPERTY( cube, "cube", "a cube map" ),
-		UF_PROPERTY( lightmap, "lightmap", "its own lightmap" ),
-		UF_PROPERTY( address, "address", "wrap" ).named( { { "repeat", (int64_t) uf::renderer::TextureAddress::REPEAT }, { "mirrored", (int64_t) uf::renderer::TextureAddress::MIRRORED_REPEAT }, { "clamp", (int64_t) uf::renderer::TextureAddress::CLAMP_TO_EDGE } } ),
-		UF_PROPERTY( filter, "filter", "its own filter; none = the graph's, else linear" ).named( { { "linear", (int64_t) uf::renderer::TextureFilter::LINEAR }, { "nearest", (int64_t) uf::renderer::TextureFilter::NEAREST }, { "none", 0xFF } } ),
+const limen::property::Table& limen::graph::Manifest::Image::properties() {
+	using Self = limen::graph::Manifest::Image;
+	static const auto table = limen::property::table<Self>( "image", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( format, "format", "format" ),
+		LIMEN_PROPERTY( layers, "layers", "layers" ),
+		LIMEN_PROPERTY( key, "key", "key of a material's written apart" ),
+		LIMEN_PROPERTY( filename, "filename", "file, beside it" ),
+		LIMEN_PROPERTY( offset, "offset", "from" ),
+		LIMEN_PROPERTY( length, "length", "bytes; 0 = all" ),
+		LIMEN_PROPERTY( dtex, "dtex", "the Dreamcast's" ),
+		LIMEN_PROPERTY( cube, "cube", "a cube map" ),
+		LIMEN_PROPERTY( lightmap, "lightmap", "its own lightmap" ),
+		LIMEN_PROPERTY( address, "address", "wrap" ).named( { { "repeat", (int64_t) limen::renderer::TextureAddress::REPEAT }, { "mirrored", (int64_t) limen::renderer::TextureAddress::MIRRORED_REPEAT }, { "clamp", (int64_t) limen::renderer::TextureAddress::CLAMP_TO_EDGE } } ),
+		LIMEN_PROPERTY( filter, "filter", "its own filter; none = the graph's, else linear" ).named( { { "linear", (int64_t) limen::renderer::TextureFilter::LINEAR }, { "nearest", (int64_t) limen::renderer::TextureFilter::NEAREST }, { "none", 0xFF } } ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Descriptor::Quantization::properties() {
-	using Self = uf::graph::Manifest::Descriptor::Quantization;
-	static const auto table = uf::property::table<Self>( "quantization", {
-		UF_PROPERTY( scale, "scale", "q * scale + offset" ),
-		UF_PROPERTY( offset, "offset", "q * scale + offset" ),
+const limen::property::Table& limen::graph::Manifest::Descriptor::Quantization::properties() {
+	using Self = limen::graph::Manifest::Descriptor::Quantization;
+	static const auto table = limen::property::table<Self>( "quantization", {
+		LIMEN_PROPERTY( scale, "scale", "q * scale + offset" ),
+		LIMEN_PROPERTY( offset, "offset", "q * scale + offset" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Descriptor::properties() {
-	using Self = uf::graph::Manifest::Descriptor;
-	static const auto table = uf::property::table<Self>( "attribute descriptor", {
-		UF_PROPERTY( offset, "offset", "in a vertex" ),
-		UF_PROPERTY( size, "size", "bytes" ),
-		UF_PROPERTY( format, "format", "format" ),
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( type, "type", "component type" ),
-		UF_PROPERTY( components, "components", "components" ),
-		UF_PROPERTY( quantization, "quantization", "quantized" ),
-		UF_PROPERTY( encoding, "encoding", "octahedral, else plain" ),
+const limen::property::Table& limen::graph::Manifest::Descriptor::properties() {
+	using Self = limen::graph::Manifest::Descriptor;
+	static const auto table = limen::property::table<Self>( "attribute descriptor", {
+		LIMEN_PROPERTY( offset, "offset", "in a vertex" ),
+		LIMEN_PROPERTY( size, "size", "bytes" ),
+		LIMEN_PROPERTY( format, "format", "format" ),
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( type, "type", "component type" ),
+		LIMEN_PROPERTY( components, "components", "components" ),
+		LIMEN_PROPERTY( quantization, "quantization", "quantized" ),
+		LIMEN_PROPERTY( encoding, "encoding", "octahedral, else plain" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Attribute::properties() {
-	using Self = uf::graph::Manifest::Attribute;
-	static const auto table = uf::property::table<Self>( "attribute", {
-		UF_PROPERTY( descriptor, "descriptor", "descriptor" ),
-		UF_PROPERTY( buffer, "buffer", "buffer, by place" ),
-		UF_PROPERTY( offset, "offset", "in it" ),
-		UF_PROPERTY( stride, "stride", "stride" ),
-		UF_PROPERTY( length, "length", "bytes" ),
+const limen::property::Table& limen::graph::Manifest::Attribute::properties() {
+	using Self = limen::graph::Manifest::Attribute;
+	static const auto table = limen::property::table<Self>( "attribute", {
+		LIMEN_PROPERTY( descriptor, "descriptor", "descriptor" ),
+		LIMEN_PROPERTY( buffer, "buffer", "buffer, by place" ),
+		LIMEN_PROPERTY( offset, "offset", "in it" ),
+		LIMEN_PROPERTY( stride, "stride", "stride" ),
+		LIMEN_PROPERTY( length, "length", "bytes" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Input::properties() {
-	using Self = uf::graph::Manifest::Input;
-	static const auto table = uf::property::table<Self>( "input", {
-		UF_PROPERTY( count, "count", "elements" ),
-		UF_PROPERTY( first, "first", "first" ),
-		UF_PROPERTY( size, "size", "an element's bytes" ),
-		UF_PROPERTY( offset, "offset", "in its buffer" ),
-		UF_PROPERTY( attributes, "attributes", "attributes" ),
+const limen::property::Table& limen::graph::Manifest::Input::properties() {
+	using Self = limen::graph::Manifest::Input;
+	static const auto table = limen::property::table<Self>( "input", {
+		LIMEN_PROPERTY( count, "count", "elements" ),
+		LIMEN_PROPERTY( first, "first", "first" ),
+		LIMEN_PROPERTY( size, "size", "an element's bytes" ),
+		LIMEN_PROPERTY( offset, "offset", "in its buffer" ),
+		LIMEN_PROPERTY( attributes, "attributes", "attributes" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Inputs::properties() {
-	using Self = uf::graph::Manifest::Inputs;
-	static const auto table = uf::property::table<Self>( "inputs", {
-		UF_PROPERTY( vertex, "vertex", "vertices" ),
-		UF_PROPERTY( index, "index", "indices" ),
-		UF_PROPERTY( instance, "instance", "instances" ),
-		UF_PROPERTY( indirect, "indirect", "draw commands" ),
+const limen::property::Table& limen::graph::Manifest::Inputs::properties() {
+	using Self = limen::graph::Manifest::Inputs;
+	static const auto table = limen::property::table<Self>( "inputs", {
+		LIMEN_PROPERTY( vertex, "vertex", "vertices" ),
+		LIMEN_PROPERTY( index, "index", "indices" ),
+		LIMEN_PROPERTY( instance, "instance", "instances" ),
+		LIMEN_PROPERTY( indirect, "indirect", "draw commands" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Strip::properties() {
-	using Self = uf::graph::Manifest::Strip;
-	static const auto table = uf::property::table<Self>( "strip", {
-		UF_PROPERTY( topology, "topology", "strip, else triangles" ),
-		UF_PROPERTY( inputs, "inputs", "inputs" ),
-		UF_PROPERTY( buffers, "buffers", "buffers" ),
+const limen::property::Table& limen::graph::Manifest::Strip::properties() {
+	using Self = limen::graph::Manifest::Strip;
+	static const auto table = limen::property::table<Self>( "strip", {
+		LIMEN_PROPERTY( topology, "topology", "strip, else triangles" ),
+		LIMEN_PROPERTY( inputs, "inputs", "inputs" ),
+		LIMEN_PROPERTY( buffers, "buffers", "buffers" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Body::properties() {
-	using Self = uf::graph::Manifest::Body;
-	static const auto table = uf::property::table<Self>( "mesh body", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( topology, "topology", "strip, else triangles" ),
-		UF_PROPERTY( inputs, "inputs", "inputs" ),
-		UF_PROPERTY( buffers, "buffers", "buffers" ),
+const limen::property::Table& limen::graph::Manifest::Body::properties() {
+	using Self = limen::graph::Manifest::Body;
+	static const auto table = limen::property::table<Self>( "mesh body", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( topology, "topology", "strip, else triangles" ),
+		LIMEN_PROPERTY( inputs, "inputs", "inputs" ),
+		LIMEN_PROPERTY( buffers, "buffers", "buffers" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Mesh::properties() {
-	using Self = uf::graph::Manifest::Mesh;
-	static const auto table = uf::property::table<Self>( "mesh", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( topology, "topology", "strip, else triangles" ),
-		UF_PROPERTY( inputs, "inputs", "inputs" ),
-		UF_PROPERTY( buffers, "buffers", "buffers" ),
-		UF_PROPERTY( min, "min", "minified" ),
-		UF_PROPERTY( strip, "strip", "its strips" ),
+const limen::property::Table& limen::graph::Manifest::Mesh::properties() {
+	using Self = limen::graph::Manifest::Mesh;
+	static const auto table = limen::property::table<Self>( "mesh", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( topology, "topology", "strip, else triangles" ),
+		LIMEN_PROPERTY( inputs, "inputs", "inputs" ),
+		LIMEN_PROPERTY( buffers, "buffers", "buffers" ),
+		LIMEN_PROPERTY( min, "min", "minified" ),
+		LIMEN_PROPERTY( strip, "strip", "its strips" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Bvh::properties() {
-	using Self = uf::graph::Manifest::Bvh;
-	static const auto table = uf::property::table<Self>( "bvh", {
-		UF_PROPERTY( name, "name", "its mesh" ),
-		UF_PROPERTY( filename, "filename", "file, beside it" ),
-		UF_PROPERTY( offset, "offset", "from" ),
-		UF_PROPERTY( length, "length", "bytes" ),
-		UF_PROPERTY( strip, "strip", "its strips'" ),
+const limen::property::Table& limen::graph::Manifest::Bvh::properties() {
+	using Self = limen::graph::Manifest::Bvh;
+	static const auto table = limen::property::table<Self>( "bvh", {
+		LIMEN_PROPERTY( name, "name", "its mesh" ),
+		LIMEN_PROPERTY( filename, "filename", "file, beside it" ),
+		LIMEN_PROPERTY( offset, "offset", "from" ),
+		LIMEN_PROPERTY( length, "length", "bytes" ),
+		LIMEN_PROPERTY( strip, "strip", "its strips'" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Animation::Count::properties() {
-	using Self = uf::graph::Manifest::Animation::Count;
-	static const auto table = uf::property::table<Self>( "animation values", {
-		UF_PROPERTY( count, "count", "how many" ),
-		UF_PROPERTY( offset, "offset", "from" ),
-		UF_PROPERTY( length, "length", "bytes" ),
+const limen::property::Table& limen::graph::Manifest::Animation::Count::properties() {
+	using Self = limen::graph::Manifest::Animation::Count;
+	static const auto table = limen::property::table<Self>( "animation values", {
+		LIMEN_PROPERTY( count, "count", "how many" ),
+		LIMEN_PROPERTY( offset, "offset", "from" ),
+		LIMEN_PROPERTY( length, "length", "bytes" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Animation::Sampler::properties() {
-	using Self = uf::graph::Manifest::Animation::Sampler;
-	static const auto table = uf::property::table<Self>( "animation sampler", {
-		UF_PROPERTY( interpolator, "interpolator", "interpolator" ),
-		UF_PROPERTY( inputs, "inputs", "times" ),
-		UF_PROPERTY( outputs, "outputs", "values" ),
+const limen::property::Table& limen::graph::Manifest::Animation::Sampler::properties() {
+	using Self = limen::graph::Manifest::Animation::Sampler;
+	static const auto table = limen::property::table<Self>( "animation sampler", {
+		LIMEN_PROPERTY( interpolator, "interpolator", "interpolator" ),
+		LIMEN_PROPERTY( inputs, "inputs", "times" ),
+		LIMEN_PROPERTY( outputs, "outputs", "values" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Animation::Channel::properties() {
-	using Self = uf::graph::Manifest::Animation::Channel;
-	static const auto table = uf::property::table<Self>( "animation channel", {
-		UF_PROPERTY( path, "path", "what it moves" ),
-		UF_PROPERTY( node, "node", "node" ),
-		UF_PROPERTY( sampler, "sampler", "sampler" ),
+const limen::property::Table& limen::graph::Manifest::Animation::Channel::properties() {
+	using Self = limen::graph::Manifest::Animation::Channel;
+	static const auto table = limen::property::table<Self>( "animation channel", {
+		LIMEN_PROPERTY( path, "path", "what it moves" ),
+		LIMEN_PROPERTY( node, "node", "node" ),
+		LIMEN_PROPERTY( sampler, "sampler", "sampler" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Animation::properties() {
-	using Self = uf::graph::Manifest::Animation;
-	static const auto table = uf::property::table<Self>( "animation", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( start, "start", "start" ),
-		UF_PROPERTY( end, "end", "end" ),
-		UF_PROPERTY( buffer, "buffer", "file" ),
-		UF_PROPERTY( samplers, "samplers", "samplers" ),
-		UF_PROPERTY( channels, "channels", "channels" ),
+const limen::property::Table& limen::graph::Manifest::Animation::properties() {
+	using Self = limen::graph::Manifest::Animation;
+	static const auto table = limen::property::table<Self>( "animation", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( start, "start", "start" ),
+		LIMEN_PROPERTY( end, "end", "end" ),
+		LIMEN_PROPERTY( buffer, "buffer", "file" ),
+		LIMEN_PROPERTY( samplers, "samplers", "samplers" ),
+		LIMEN_PROPERTY( channels, "channels", "channels" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Skin::Matrices::properties() {
-	using Self = uf::graph::Manifest::Skin::Matrices;
-	static const auto table = uf::property::table<Self>( "skin matrices", {
-		UF_PROPERTY( buffer, "buffer", "file" ),
-		UF_PROPERTY( count, "count", "how many" ),
-		UF_PROPERTY( offset, "offset", "from" ),
-		UF_PROPERTY( length, "length", "bytes" ),
+const limen::property::Table& limen::graph::Manifest::Skin::Matrices::properties() {
+	using Self = limen::graph::Manifest::Skin::Matrices;
+	static const auto table = limen::property::table<Self>( "skin matrices", {
+		LIMEN_PROPERTY( buffer, "buffer", "file" ),
+		LIMEN_PROPERTY( count, "count", "how many" ),
+		LIMEN_PROPERTY( offset, "offset", "from" ),
+		LIMEN_PROPERTY( length, "length", "bytes" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Skin::properties() {
-	using Self = uf::graph::Manifest::Skin;
-	static const auto table = uf::property::table<Self>( "skin", {
-		UF_PROPERTY( name, "name", "name" ),
-		UF_PROPERTY( joints, "joints", "joints' nodes" ),
-		UF_PROPERTY( inverseBindMatrices, "inverseBindMatrices", "inverse bind matrices" ),
-		UF_PROPERTY( posed, "posed", "a pose: joints where their nodes were put" ),
+const limen::property::Table& limen::graph::Manifest::Skin::properties() {
+	using Self = limen::graph::Manifest::Skin;
+	static const auto table = limen::property::table<Self>( "skin", {
+		LIMEN_PROPERTY( name, "name", "name" ),
+		LIMEN_PROPERTY( joints, "joints", "joints' nodes" ),
+		LIMEN_PROPERTY( inverseBindMatrices, "inverseBindMatrices", "inverse bind matrices" ),
+		LIMEN_PROPERTY( posed, "posed", "a pose: joints where their nodes were put" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Player::properties() {
-	using Self = uf::graph::Manifest::Player;
-	static const auto table = uf::property::table<Self>( "player", {
-		UF_PROPERTY( name, "name", "its animation" ),
-		UF_PROPERTY( skin, "skin", "skin; -1 = none" ),
-		UF_PROPERTY( speed, "speed", "speed" ),
-		UF_PROPERTY( time, "time", "start, seconds" ),
-		UF_PROPERTY( once, "once", "held at its end, else it loops" ),
+const limen::property::Table& limen::graph::Manifest::Player::properties() {
+	using Self = limen::graph::Manifest::Player;
+	static const auto table = limen::property::table<Self>( "player", {
+		LIMEN_PROPERTY( name, "name", "its animation" ),
+		LIMEN_PROPERTY( skin, "skin", "skin; -1 = none" ),
+		LIMEN_PROPERTY( speed, "speed", "speed" ),
+		LIMEN_PROPERTY( time, "time", "start, seconds" ),
+		LIMEN_PROPERTY( once, "once", "held at its end, else it loops" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::Node::properties() {
-	using Self = uf::graph::Manifest::Node;
-	static const auto table = uf::property::table<Self>( "node", {
-		UF_PROPERTY( skin, "skin", "skin; -1 = none" ),
-		UF_PROPERTY( mesh, "mesh", "mesh; -1 = none" ),
-		UF_PROPERTY( parent, "parent", "parent; -1 = none" ),
-		UF_PROPERTY( children, "children", "children" ),
+const limen::property::Table& limen::graph::Manifest::Node::properties() {
+	using Self = limen::graph::Manifest::Node;
+	static const auto table = limen::property::table<Self>( "node", {
+		LIMEN_PROPERTY( skin, "skin", "skin; -1 = none" ),
+		LIMEN_PROPERTY( mesh, "mesh", "mesh; -1 = none" ),
+		LIMEN_PROPERTY( parent, "parent", "parent; -1 = none" ),
+		LIMEN_PROPERTY( children, "children", "children" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Manifest::properties() {
-	using Self = uf::graph::Manifest;
-	static const auto table = uf::property::table<Self>( "graph manifest", {
-		UF_PROPERTY( materials, "materials", "materials" ),
-		UF_PROPERTY( textures, "textures", "textures" ),
-		UF_PROPERTY( ambientProbes, "ambientProbes", "ambient probes" ),
-		UF_PROPERTY( lightLayers, "lightLayers", "lightmaps' light layers" ),
-		UF_PROPERTY( primitives, "primitives", "primitives" ),
-		UF_PROPERTY( images, "images", "images" ),
-		UF_PROPERTY( meshes, "meshes", "meshes" ),
-		UF_PROPERTY( colliders, "colliders", "collision models" ),
-		UF_PROPERTY( bvhs, "bvhs", "meshes' BVHs" ),
-		UF_PROPERTY( animations, "animations", "animations, by name" ),
-		UF_PROPERTY( skins, "skins", "skins" ),
-		UF_PROPERTY( players, "players", "clips played on one skin each" ),
-		UF_PROPERTY( nodes, "nodes", "nodes" ),
-		UF_PROPERTY( root, "root", "its root" ),
-		UF_PROPERTY( shared, "shared", "names read as they are, not under the reader's key" ),
+const limen::property::Table& limen::graph::Manifest::properties() {
+	using Self = limen::graph::Manifest;
+	static const auto table = limen::property::table<Self>( "graph manifest", {
+		LIMEN_PROPERTY( materials, "materials", "materials" ),
+		LIMEN_PROPERTY( textures, "textures", "textures" ),
+		LIMEN_PROPERTY( ambientProbes, "ambientProbes", "ambient probes" ),
+		LIMEN_PROPERTY( lightLayers, "lightLayers", "lightmaps' light layers" ),
+		LIMEN_PROPERTY( primitives, "primitives", "primitives" ),
+		LIMEN_PROPERTY( images, "images", "images" ),
+		LIMEN_PROPERTY( meshes, "meshes", "meshes" ),
+		LIMEN_PROPERTY( colliders, "colliders", "collision models" ),
+		LIMEN_PROPERTY( bvhs, "bvhs", "meshes' BVHs" ),
+		LIMEN_PROPERTY( animations, "animations", "animations, by name" ),
+		LIMEN_PROPERTY( skins, "skins", "skins" ),
+		LIMEN_PROPERTY( players, "players", "clips played on one skin each" ),
+		LIMEN_PROPERTY( nodes, "nodes", "nodes" ),
+		LIMEN_PROPERTY( root, "root", "its root" ),
+		LIMEN_PROPERTY( shared, "shared", "names read as they are, not under the reader's key" ),
 	} );
 	return table;
 }
@@ -315,7 +315,7 @@ namespace {
 	// null, "", false, [] or an object of blanks: a default-constructed manifest field
 	bool blank( const ext::json::Value& v ) {
 		if ( v.is_null() ) return true;
-		if ( v.is_string() ) return v.as<uf::stl::string>( "" ).empty();
+		if ( v.is_string() ) return v.as<limen::stl::string>( "" ).empty();
 		if ( v.is_boolean() ) return !v.as<bool>( false );
 		if ( v.is_array() ) return v.empty();
 		if ( !v.is_object() ) return false;
@@ -327,8 +327,8 @@ namespace {
 	void lean( ext::json::Value& json ) {
 		if ( json.is_array() ) { ext::json::forEach( json, []( ext::json::Value& element ) { ::lean( element ); } ); return; }
 		if ( !json.is_object() ) return;
-		uf::stl::vector<uf::stl::string> left;
-		ext::json::forEach( json, [&]( const uf::stl::string& key, ext::json::Value& member ) {
+		limen::stl::vector<limen::stl::string> left;
+		ext::json::forEach( json, [&]( const limen::stl::string& key, ext::json::Value& member ) {
 			::lean( member );
 			if ( ::blank( member ) ) left.emplace_back( key );
 		});
@@ -340,7 +340,7 @@ namespace {
 		if ( original.is_object() ) {
 			if ( !written.is_object() ) return false;
 			bool all = true;
-			ext::json::forEach( original, [&]( const uf::stl::string& key, const ext::json::Value& member, bool& stop ) {
+			ext::json::forEach( original, [&]( const limen::stl::string& key, const ext::json::Value& member, bool& stop ) {
 				if ( key == "imported" || key == "description" ) return;
 				stop = !( all = ::covers( ::at( written, key.c_str() ), member ) );
 			});
@@ -355,49 +355,49 @@ namespace {
 		return (const ext::json::base_value&) original == (const ext::json::base_value&) written;
 	}
 
-	using Described = std::shared_ptr<const uf::description::Description>;
+	using Described = std::shared_ptr<const limen::description::Description>;
 	// a description's bytes without its source folder; paths stay as written
-	void put( uf::stl::writer& w, const Described& description ) {
+	void put( limen::stl::writer& w, const Described& description ) {
 		if ( !description ) { w.varint( 0 ); return; }
-		uf::stl::vector<uint8_t> bytes;
-		if ( description->source.empty() ) bytes = uf::description::toStream( *description );
+		limen::stl::vector<uint8_t> bytes;
+		if ( description->source.empty() ) bytes = limen::description::toStream( *description );
 		else {
 			auto apart = *description;
 			apart.source.clear();
-			bytes = uf::description::toStream( apart );
+			bytes = limen::description::toStream( apart );
 		}
 		w.varint( bytes.size() );
 		w.bytes( bytes.data(), bytes.size() );
 	}
-	bool get( uf::stl::reader& r, Described& description ) {
+	bool get( limen::stl::reader& r, Described& description ) {
 		const size_t size = (size_t) r.varint();
 		if ( !r.ok() || size > r.remaining() ) return false;
 		if ( size == 0 ) { description = nullptr; return true; }
-		uf::stl::vector<uint8_t> bytes( size );
+		limen::stl::vector<uint8_t> bytes( size );
 		r.bytes( bytes.data(), size );
 		if ( !r.ok() ) return false;
-		description = std::make_shared<const uf::description::Description>( uf::description::fromStream( bytes ) );
+		description = std::make_shared<const limen::description::Description>( limen::description::fromStream( bytes ) );
 		return true;
 	}
 }
 
-ext::json::Value uf::graph::Manifest::toJson() const {
+ext::json::Value limen::graph::Manifest::toJson() const {
 	ext::json::Value json;
-	uf::property::save( properties(), this, json );
+	limen::property::save( properties(), this, json );
 	::lean( json );
 	if ( !ext::json::isObject( json ) ) json = ext::json::object();
-	if ( imported ) json["imported"] = uf::description::toJson( *imported );
-	for ( size_t i = 0; i < nodes.size(); ++i ) if ( nodes[i].description ) json["nodes"][i]["description"] = uf::description::toJson( *nodes[i].description );
-	if ( root.description ) json["root"]["description"] = uf::description::toJson( *root.description );
+	if ( imported ) json["imported"] = limen::description::toJson( *imported );
+	for ( size_t i = 0; i < nodes.size(); ++i ) if ( nodes[i].description ) json["nodes"][i]["description"] = limen::description::toJson( *nodes[i].description );
+	if ( root.description ) json["root"]["description"] = limen::description::toJson( *root.description );
 	return json;
 }
-bool uf::graph::Manifest::fromJson( const ext::json::Value& json, const uf::stl::string& folder ) {
+bool limen::graph::Manifest::fromJson( const ext::json::Value& json, const limen::stl::string& folder ) {
 	*this = {};
 	if ( !ext::json::isObject( json ) ) return false;
-	uf::property::load( properties(), this, json );
+	limen::property::load( properties(), this, json );
 	// unclaimed keys are kept for scripts, as the bytes keep them
 	const auto described = [&]( const ext::json::Value& value ) -> ::Described {
-		return ext::json::isObject( value ) ? std::make_shared<const uf::description::Description>( uf::description::fromJson( value, "", folder, NULL, true ) ) : nullptr;
+		return ext::json::isObject( value ) ? std::make_shared<const limen::description::Description>( limen::description::fromJson( value, "", folder, NULL, true ) ) : nullptr;
 	};
 	imported = described( ::at( json, "imported" ) );
 	const auto& entries = ::at( json, "nodes" );
@@ -405,12 +405,12 @@ bool uf::graph::Manifest::fromJson( const ext::json::Value& json, const uf::stl:
 	root.description = described( ::at( ::at( json, "root" ), "description" ) );
 	return true;
 }
-uf::stl::vector<uint8_t> uf::graph::Manifest::toBytes() const {
-	uf::stl::writer w;
+limen::stl::vector<uint8_t> limen::graph::Manifest::toBytes() const {
+	limen::stl::writer w;
 	w.u32( ::MAGIC );
 	w.u16( ::VERSION );
 	w.u16( 0 );
-	uf::property::packAll( properties(), this, w );
+	limen::property::packAll( properties(), this, w );
 	// descriptions after: the import's, each node's, the root's; 0 for none
 	::put( w, imported );
 	w.varint( nodes.size() );
@@ -418,35 +418,35 @@ uf::stl::vector<uint8_t> uf::graph::Manifest::toBytes() const {
 	::put( w, root.description );
 	return w.data();
 }
-bool uf::graph::Manifest::fromBytes( const uf::stl::vector<uint8_t>& bytes ) {
+bool limen::graph::Manifest::fromBytes( const limen::stl::vector<uint8_t>& bytes ) {
 	*this = {};
-	uf::stl::reader r( bytes.data(), bytes.size() );
+	limen::stl::reader r( bytes.data(), bytes.size() );
 	if ( bytes.size() < 8 || r.u32() != ::MAGIC || r.u16() != ::VERSION ) return false;
 	r.u16();
-	if ( !uf::property::unpackAll( properties(), this, r ) || !::get( r, imported ) ) return false;
+	if ( !limen::property::unpackAll( properties(), this, r ) || !::get( r, imported ) ) return false;
 	if ( (size_t) r.varint() != nodes.size() ) return false;
 	for ( auto& node : nodes ) if ( !::get( r, node.description ) ) return false;
 	return ::get( r, root.description ) && r.ok();
 }
-bool uf::graph::readManifest( const uf::stl::string& filename, Manifest& manifest, const uf::stl::string& folder, bool* refused ) {
+bool limen::graph::readManifest( const limen::stl::string& filename, Manifest& manifest, const limen::stl::string& folder, bool* refused ) {
 	manifest = {};
 	if ( refused ) *refused = false;
-	if ( uf::vfs::format( filename ) == "native" ) {
-		uf::stl::vector<uint8_t> bytes;
-		if ( !uf::vfs::read( filename, bytes ) ) return false;
+	if ( limen::vfs::format( filename ) == "native" ) {
+		limen::stl::vector<uint8_t> bytes;
+		if ( !limen::vfs::read( filename, bytes ) ) return false;
 		if ( manifest.fromBytes( bytes ) ) return true;
-		UF_MSG_ERROR( "{}: an export of another form (its bytes are not this build's, version {}): export it again from its source", filename, ::VERSION );
+		LIMEN_MSG_ERROR( "{}: an export of another form (its bytes are not this build's, version {}): export it again from its source", filename, ::VERSION );
 		if ( refused ) *refused = true;
 		return false;
 	}
-	uf::Serializer serializer;
+	limen::Serializer serializer;
 	if ( !serializer.readFromFile( filename ) ) return false;
 	const ext::json::Value& json = serializer;
 	// refused: written before nodes were descriptions, which would lose its import description and unbaked state; or with its names under its key
 	const auto& nodes = ::at( json, "nodes" );
 	const auto has = []( const ext::json::Value& v, const char* key ) { return ext::json::isObject( v ) && v.contains( key ); };
 	if ( has( json, "metadata" ) || has( json, "key" ) || ( ext::json::isArray( nodes ) && nodes.size() > 0 && has( nodes[0], "transform" ) ) ) {
-		UF_MSG_ERROR( "{}: an export of an older form (its nodes not wholly their descriptions, or its names under its key): export it again from its source", filename );
+		LIMEN_MSG_ERROR( "{}: an export of an older form (its nodes not wholly their descriptions, or its names under its key): export it again from its source", filename );
 		if ( refused ) *refused = true;
 		return false;
 	}
@@ -454,20 +454,20 @@ bool uf::graph::readManifest( const uf::stl::string& filename, Manifest& manifes
 }
 
 // a pack's graph.json as bytes when they lose nothing of its JSON, else kept as JSON; read back as JSON
-static uf::StaticInitialization graphManifestConverter( []{
-	uf::pack::Converter converter;
-	converter.pack = []( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string&, uf::stl::vector<uint8_t>& bytes ) {
-		if ( uf::io::filename( path ) != "graph.json" ) return false;
-		uf::graph::Manifest manifest;
+static limen::StaticInitialization graphManifestConverter( []{
+	limen::pack::Converter converter;
+	converter.pack = []( const limen::stl::string& path, const ext::json::Value& json, const limen::stl::string&, limen::stl::vector<uint8_t>& bytes ) {
+		if ( limen::io::filename( path ) != "graph.json" ) return false;
+		limen::graph::Manifest manifest;
 		if ( !manifest.fromJson( json ) || !::covers( manifest.toJson(), json ) ) return false;
 		bytes = manifest.toBytes();
 		return true;
 	};
-	converter.unpack = []( const uf::stl::string& path, const uf::stl::vector<uint8_t>& bytes, const uf::stl::string&, ext::json::Value& json ) {
-		uf::graph::Manifest manifest;
-		if ( uf::io::filename( path ) != "graph.json" || !manifest.fromBytes( bytes ) ) return false;
+	converter.unpack = []( const limen::stl::string& path, const limen::stl::vector<uint8_t>& bytes, const limen::stl::string&, ext::json::Value& json ) {
+		limen::graph::Manifest manifest;
+		if ( limen::io::filename( path ) != "graph.json" || !manifest.fromBytes( bytes ) ) return false;
 		json = manifest.toJson();
 		return true;
 	};
-	uf::pack::registerConverter( converter );
+	limen::pack::registerConverter( converter );
 } );

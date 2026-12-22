@@ -1,20 +1,20 @@
-#include <uf/engine/demo/demo.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/entity/entity.h>
-#include <uf/engine/ext.h>
-#include <uf/ext/ext.h>
-#include <uf/utils/camera/camera.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/io/console.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/math/transform.h>
-#include <uf/utils/serialize/serializer.h>
-#include <uf/utils/renderer/renderer.h>
-#include <uf/utils/memory/unordered_map.h>
-#include "../ext/player/camera/behavior.h"
+#include <limen/engine/demo/demo.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/entity/entity.h>
+#include <limen/engine/ext.h>
+#include <limen/ext/ext.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/io/console.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/serialize/serializer.h>
+#include <limen/utils/renderer/renderer.h>
+#include <limen/utils/memory/unordered_map.h>
+#include "../player/camera/behavior.h"
 
 #include <algorithm>
 #include <array>
@@ -23,7 +23,7 @@
 #include <cmath>
 #include <mutex>
 #include <sstream>
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 #include <filesystem>
 #include <fstream>
 #endif
@@ -45,29 +45,29 @@ namespace {
 	double rounded( float value, double scale ) { return std::round( double( value ) * scale ) / scale; }
 	// `data://` goes through the virtual file system, host paths as they are, not the file layer cache (a fresh demo isn't in it)
 	// what is recorded (and benchmarks' numbers) goes in user/; what is shipped is in data/
-	uf::stl::string demosDirectory() { return "user://demos"; }
-	uf::stl::string shippedDemosDirectory() { return uf::io::root + "demos"; }
-	bool isUri( const uf::stl::string& path ) { return path.find( "://" ) != uf::stl::string::npos; }
-	uf::stl::string parentOf( const uf::stl::string& path ) { auto slash = path.rfind( '/' ); return slash == uf::stl::string::npos ? uf::stl::string( "" ) : path.substr( 0, slash ); }
-	bool fileExists( const uf::stl::string& path ) {
-		if ( uf::vfs::exists( path ) ) return true;
-	#if !UF_ENV_DREAMCAST
+	limen::stl::string demosDirectory() { return "user://demos"; }
+	limen::stl::string shippedDemosDirectory() { return limen::io::root + "demos"; }
+	bool isUri( const limen::stl::string& path ) { return path.find( "://" ) != limen::stl::string::npos; }
+	limen::stl::string parentOf( const limen::stl::string& path ) { auto slash = path.rfind( '/' ); return slash == limen::stl::string::npos ? limen::stl::string( "" ) : path.substr( 0, slash ); }
+	bool fileExists( const limen::stl::string& path ) {
+		if ( limen::vfs::exists( path ) ) return true;
+	#if !LIMEN_ENV_DREAMCAST
 		std::error_code code;
 		return std::filesystem::is_regular_file( std::filesystem::path( path.c_str() ), code );
 	#else
 		return false;
 	#endif
 	}
-	bool readText( const uf::stl::string& path, uf::stl::string& text ) {
-		uf::stl::vector<uint8_t> buffer;
-		if ( uf::vfs::read( path, buffer ) ) {
+	bool readText( const limen::stl::string& path, limen::stl::string& text ) {
+		limen::stl::vector<uint8_t> buffer;
+		if ( limen::vfs::read( path, buffer ) ) {
 			text.assign( (const char*) buffer.data(), buffer.size() );
 			return true;
 		}
-	#if !UF_ENV_DREAMCAST
+	#if !LIMEN_ENV_DREAMCAST
 		std::ifstream file( path.c_str(), std::ios::binary );
 		if ( !file ) return false;
-		uf::stl::stringstream stream;
+		limen::stl::stringstream stream;
 		stream << file.rdbuf();
 		text = stream.str();
 		return true;
@@ -75,8 +75,8 @@ namespace {
 		return false;
 	#endif
 	}
-	bool writeText( const uf::stl::string& path, const uf::stl::string& text ) {
-	#if !UF_ENV_DREAMCAST
+	bool writeText( const limen::stl::string& path, const limen::stl::string& text ) {
+	#if !LIMEN_ENV_DREAMCAST
 		if ( !isUri( path ) ) {
 			std::error_code code;
 			auto parent = std::filesystem::path( path.c_str() ).parent_path();
@@ -87,19 +87,19 @@ namespace {
 			return !!file;
 		}
 	#endif
-		uf::vfs::mkdir( parentOf( path ) );
-		return uf::vfs::write( path, text.data(), text.size() ) == text.size();
+		limen::vfs::mkdir( parentOf( path ) );
+		return limen::vfs::write( path, text.data(), text.size() ) == text.size();
 	}
-	uf::stl::string timestamp() {
+	limen::stl::string timestamp() {
 		std::time_t t = std::time( nullptr );
 		char buffer[32] = {};
 		std::strftime( buffer, sizeof( buffer ), "%Y-%m-%d_%H-%M-%S", std::localtime( &t ) );
 		return buffer;
 	}
-	bool fail( uf::stl::string* error, const uf::stl::string& what ) { if ( error ) *error = what; return false; }
+	bool fail( limen::stl::string* error, const limen::stl::string& what ) { if ( error ) *error = what; return false; }
 	ext::json::Value emptyArray() {
 		ext::json::Value value;
-	#if defined(UF_JSON_USE_NLOHMANN)
+	#if defined(LIMEN_JSON_USE_NLOHMANN)
 		static_cast<ext::json::base_value&>( value ) = ext::json::base_value::array();
 	#else
 		value = ext::json::array();
@@ -107,8 +107,8 @@ namespace {
 		return value;
 	}
 	// the json decoder throws on non json, which aborts without exceptions, so check first
-	bool validJson( const uf::stl::string& text ) {
-	#if defined(UF_JSON_USE_NLOHMANN)
+	bool validJson( const limen::stl::string& text ) {
+	#if defined(LIMEN_JSON_USE_NLOHMANN)
 		return nlohmann::json::accept( text.c_str(), true );
 	#else
 		return true;
@@ -117,7 +117,7 @@ namespace {
 }
 
 
-float uf::demo::duration( const pod::Demo& demo ) {
+float limen::demo::duration( const pod::Demo& demo ) {
 	float end = demo.length;
 	if ( !demo.camera.empty() ) end = std::max( end, demo.camera.back().t );
 	if ( !demo.input.empty() ) end = std::max( end, demo.input.back().t );
@@ -125,7 +125,7 @@ float uf::demo::duration( const pod::Demo& demo ) {
 	return end;
 }
 
-pod::DemoPose uf::demo::sample( const pod::Demo& demo, float t ) {
+pod::DemoPose limen::demo::sample( const pod::Demo& demo, float t ) {
 	const auto& c = demo.camera;
 	if ( c.empty() ) return {};
 	if ( c.size() == 1 || t <= c.front().t ) return c.front();
@@ -160,7 +160,7 @@ pod::DemoPose uf::demo::sample( const pod::Demo& demo, float t ) {
 	return pose;
 }
 
-pod::DemoEntityState uf::demo::sample( const pod::DemoEntity& entity, float t ) {
+pod::DemoEntityState limen::demo::sample( const pod::DemoEntity& entity, float t ) {
 	const auto& s = entity.samples;
 	if ( s.empty() ) return {};
 	if ( s.size() == 1 || t <= s.front().t ) return s.front();
@@ -173,25 +173,25 @@ pod::DemoEntityState uf::demo::sample( const pod::DemoEntity& entity, float t ) 
 	state.t = t;
 	state.position = a.position + ( b.position - a.position ) * u;
 	// shorter way round, q and -q are the same turn
-	const float sign = uf::vector::dot( a.orientation, b.orientation ) < 0.0f ? -1.0f : 1.0f;
+	const float sign = limen::vector::dot( a.orientation, b.orientation ) < 0.0f ? -1.0f : 1.0f;
 	pod::Quaternion<> q = a.orientation + ( b.orientation * sign - a.orientation ) * u;
-	const float length = std::sqrt( uf::vector::dot( q, q ) );
+	const float length = std::sqrt( limen::vector::dot( q, q ) );
 	state.orientation = length > 1.0e-6f ? q / length : a.orientation;
 	return state;
 }
 
-pod::Quaternion<> uf::demo::yawOrientation( float degrees ) { return uf::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, degrees * DEGREES ); }
-pod::Quaternion<> uf::demo::pitchOrientation( float degrees ) { return uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, degrees * DEGREES ); }
-float uf::demo::yawOf( const pod::Quaternion<>& q ) {
-	auto forward = uf::quaternion::rotate( q, pod::Vector3f{ 0, 0, 1 } );
+pod::Quaternion<> limen::demo::yawOrientation( float degrees ) { return limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, degrees * DEGREES ); }
+pod::Quaternion<> limen::demo::pitchOrientation( float degrees ) { return limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, degrees * DEGREES ); }
+float limen::demo::yawOf( const pod::Quaternion<>& q ) {
+	auto forward = limen::quaternion::rotate( q, pod::Vector3f{ 0, 0, 1 } );
 	return std::atan2( forward.x, forward.z ) / DEGREES;
 }
-float uf::demo::pitchOf( const pod::Quaternion<>& q ) {
-	auto forward = uf::quaternion::rotate( q, pod::Vector3f{ 0, 0, 1 } );
+float limen::demo::pitchOf( const pod::Quaternion<>& q ) {
+	auto forward = limen::quaternion::rotate( q, pod::Vector3f{ 0, 0, 1 } );
 	return std::atan2( -forward.y, forward.z ) / DEGREES;
 }
 
-pod::DemoStatistics uf::demo::statistics( uf::stl::vector<float> milliseconds ) {
+pod::DemoStatistics limen::demo::statistics( limen::stl::vector<float> milliseconds ) {
 	pod::DemoStatistics result;
 	result.frames = milliseconds.size();
 	if ( milliseconds.empty() ) return result;
@@ -207,14 +207,14 @@ pod::DemoStatistics uf::demo::statistics( uf::stl::vector<float> milliseconds ) 
 	return result;
 }
 
-ext::json::Value uf::demo::toJson( const pod::Demo& demo ) {
+ext::json::Value limen::demo::toJson( const pod::Demo& demo ) {
 	ext::json::Value json;
 	json["version"] = 1;
 	json["name"] = demo.name;
 	json["scene"] = demo.scene;
 	json["step"] = rounded( demo.step, 1.0e6 );
 	json["warmup"] = rounded( demo.warmup, 1.0e4 );
-	json["length"] = rounded( uf::demo::duration( demo ), 1.0e4 );
+	json["length"] = rounded( limen::demo::duration( demo ), 1.0e4 );
 	json["smooth"] = demo.smooth;
 
 	ext::json::Value camera = emptyArray();
@@ -270,12 +270,12 @@ ext::json::Value uf::demo::toJson( const pod::Demo& demo ) {
 	return json;
 }
 
-bool uf::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, uf::stl::string* error ) {
+bool limen::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, limen::stl::string* error ) {
 	if ( !source.isObject() ) return fail( error, "a demo is a JSON object" );
 	ext::json::Value json = source;
 	demo = {};
-	demo.name = json["name"].as<uf::stl::string>( "" );
-	demo.scene = json["scene"].as<uf::stl::string>( "" );
+	demo.name = json["name"].as<limen::stl::string>( "" );
+	demo.scene = json["scene"].as<limen::stl::string>( "" );
 	demo.step = json["step"].as<float>( demo.step );
 	demo.warmup = json["warmup"].as<float>( 0.0f );
 	demo.length = json["length"].as<float>( 0.0f );
@@ -295,13 +295,13 @@ bool uf::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, uf::st
 			if ( !position.isArray() || position.size() < 3 ) return fail( error, FMT_FORMAT( "camera[{}]: \"position\" is [ x, y, z ]", i ) );
 			pose.t = row["t"].as<float>( 0.0f ); pose.position = { number( position, 0 ), number( position, 1 ), number( position, 2 ) }; pose.yaw = row["yaw"].as<float>( 0.0f ); pose.pitch = row["pitch"].as<float>( 0.0f ); pose.cut = row["cut"].as<bool>( false );
 		} else return fail( error, FMT_FORMAT( "camera[{}]: a keyframe is an object or a row", i ) );
-		if ( !std::isfinite( pose.t ) || !uf::vector::isValid( pose.position ) || !std::isfinite( pose.yaw ) || !std::isfinite( pose.pitch ) ) return fail( error, FMT_FORMAT( "camera[{}]: not a number", i ) );
+		if ( !std::isfinite( pose.t ) || !limen::vector::isValid( pose.position ) || !std::isfinite( pose.yaw ) || !std::isfinite( pose.pitch ) ) return fail( error, FMT_FORMAT( "camera[{}]: not a number", i ) );
 		demo.camera.emplace_back( pose );
 	}
 	if ( json["marks"].isArray() ) for ( size_t i = 0; i < json["marks"].size(); ++i ) {
 		auto& row = json["marks"][i];
 		if ( !row.isObject() ) return fail( error, FMT_FORMAT( "marks[{}]: a mark is {{ \"t\": seconds, \"name\": \"...\" }}", i ) );
-		demo.marks.emplace_back( pod::DemoMark{ row["t"].as<float>( 0.0f ), row["name"].as<uf::stl::string>( "" ), std::max( 0.0f, row["settle"].as<float>( 0.0f ) ) } );
+		demo.marks.emplace_back( pod::DemoMark{ row["t"].as<float>( 0.0f ), row["name"].as<limen::stl::string>( "" ), std::max( 0.0f, row["settle"].as<float>( 0.0f ) ) } );
 	}
 	if ( json["input"].isArray() ) for ( size_t i = 0; i < json["input"].size(); ++i ) {
 		auto& row = json["input"][i];
@@ -315,7 +315,7 @@ bool uf::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, uf::st
 		if ( !row.isObject() ) return fail( error, FMT_FORMAT( "entities[{}]: an entity is {{ \"uid\", \"name\", \"samples\" }}", i ) );
 		pod::DemoEntity entity;
 		entity.uid = row["uid"].as<size_t>( 0 );
-		entity.name = row["name"].as<uf::stl::string>( "" );
+		entity.name = row["name"].as<limen::stl::string>( "" );
 		if ( row["samples"].isArray() ) for ( size_t j = 0; j < row["samples"].size(); ++j ) {
 			auto& sample = row["samples"][j];
 			if ( !sample.isArray() || sample.size() < 8 ) return fail( error, FMT_FORMAT( "entities[{}].samples[{}]: a row is [ t, x, y, z, qx, qy, qz, qw ]", i, j ) );
@@ -334,27 +334,27 @@ bool uf::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, uf::st
 	return true;
 }
 
-bool uf::demo::load( pod::Demo& demo, const uf::stl::string& requested, uf::stl::string* error ) {
-	const uf::stl::string name = uf::string::trim( requested );
+bool limen::demo::load( pod::Demo& demo, const limen::stl::string& requested, limen::stl::string* error ) {
+	const limen::stl::string name = limen::string::trim( requested );
 	if ( name.empty() ) return fail( error, "no demo named" );
-	const uf::stl::string candidates[] = { name, name + ".json", demosDirectory() + "/" + name, demosDirectory() + "/" + name + ".json", shippedDemosDirectory() + "/" + name, shippedDemosDirectory() + "/" + name + ".json" };
-	uf::stl::string found;
+	const limen::stl::string candidates[] = { name, name + ".json", demosDirectory() + "/" + name, demosDirectory() + "/" + name + ".json", shippedDemosDirectory() + "/" + name, shippedDemosDirectory() + "/" + name + ".json" };
+	limen::stl::string found;
 	for ( auto& candidate : candidates ) if ( fileExists( candidate ) ) { found = candidate; break; }
 	if ( found.empty() ) return fail( error, FMT_FORMAT( "no such demo: {} (looked for it as it is, and in {}/ and {}/)", name, demosDirectory(), shippedDemosDirectory() ) );
-	uf::stl::string text;
+	limen::stl::string text;
 	if ( !readText( found, text ) ) return fail( error, "cannot read " + found );
 	if ( !validJson( text ) ) return fail( error, found + ": not valid JSON" );
-	uf::Serializer serializer( text );
+	limen::Serializer serializer( text );
 	if ( !fromJson( demo, serializer, error ) ) { if ( error ) *error = found + ": " + *error; return false; }
 	if ( demo.name.empty() ) {
-		auto leaf = found.substr( found.rfind( '/' ) == uf::stl::string::npos ? 0 : found.rfind( '/' ) + 1 );
+		auto leaf = found.substr( found.rfind( '/' ) == limen::stl::string::npos ? 0 : found.rfind( '/' ) + 1 );
 		demo.name = leaf.size() > 5 && leaf.substr( leaf.size() - 5 ) == ".json" ? leaf.substr( 0, leaf.size() - 5 ) : leaf;
 	}
 	return true;
 }
 
-bool uf::demo::save( const pod::Demo& demo, const uf::stl::string& path ) {
-	return writeText( path, uf::Serializer( uf::demo::toJson( demo ) ).serialize( ext::json::EncodingSettings{ .pretty = false } ) );
+bool limen::demo::save( const pod::Demo& demo, const limen::stl::string& path ) {
+	return writeText( path, limen::Serializer( limen::demo::toJson( demo ) ).serialize( ext::json::EncodingSettings{ .pretty = false } ) );
 }
 
 // the session
@@ -375,10 +375,10 @@ namespace {
 		pod::Vector3f gravity = {};
 	};
 	struct Segment {
-		uf::stl::string name;
+		limen::stl::string name;
 		float from = 0.0f, settle = 0.0f;
 		pod::DemoStatistics stats;
-		uf::stl::string profile;
+		limen::stl::string profile;
 	};
 	struct Session {
 		std::atomic<Phase> phase{ Phase::Idle };
@@ -389,11 +389,11 @@ namespace {
 		bool loop = false, restore = true, first = true;
 		std::chrono::steady_clock::time_point last;
 		float wallMs = 0.0f;
-		uf::stl::string path;
-		uf::stl::string filter;
-		uf::stl::string shots;
+		limen::stl::string path;
+		limen::stl::string filter;
+		limen::stl::string shots;
 		size_t shotCount = 0;
-		uf::stl::unordered_map<size_t, size_t> tracks;
+		limen::stl::unordered_map<size_t, size_t> tracks;
 		Saved saved;
 
 		std::mutex mutex;
@@ -407,51 +407,51 @@ namespace {
 		float limiter = 0.0f;
 		int segment = -2;
 		bool settling = false;
-		uf::stl::vector<float> frames;
-		uf::stl::vector<Segment> segments;
+		limen::stl::vector<float> frames;
+		limen::stl::vector<Segment> segments;
 	} session;
 
-	uf::Entity* controller() {
-		if ( uf::scene::scenes.empty() ) return NULL;
-		auto& entity = uf::scene::current().getPlayer();
+	limen::Entity* controller() {
+		if ( limen::scene::scenes.empty() ) return NULL;
+		auto& entity = limen::scene::current().getPlayer();
 		return entity.hasComponent<pod::Transform<>>() && entity.hasComponent<pod::Camera>() ? &entity : NULL;
 	}
 
 	// name the scene was loaded under (`game:Scene.Load`), not its entity's name
-	uf::stl::string sceneName() {
-		auto& scene = uf::scene::current();
-		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::State>() ? scene.getComponent<uf::SceneBehavior::State>().name : uf::stl::string( "" );
+	limen::stl::string sceneName() {
+		auto& scene = limen::scene::current();
+		limen::stl::string name = scene.hasComponent<limen::SceneBehavior::State>() ? scene.getComponent<limen::SceneBehavior::State>().name : limen::stl::string( "" );
 		return name.empty() ? scene.name() : name;
 	}
 
-	pod::DemoPose poseOf( uf::Entity& player ) {
+	pod::DemoPose poseOf( limen::Entity& player ) {
 		pod::DemoPose pose;
 		auto& transform = player.getComponent<pod::Transform<>>();
 		pose.position = transform.position;
-		pose.yaw = uf::demo::yawOf( transform.orientation );
-		pose.pitch = uf::demo::pitchOf( player.getComponent<pod::Camera>().transform.orientation );
+		pose.yaw = limen::demo::yawOf( transform.orientation );
+		pose.pitch = limen::demo::pitchOf( player.getComponent<pod::Camera>().transform.orientation );
 		return pose;
 	}
-	void place( uf::Entity& player, const pod::DemoPose& pose ) {
+	void place( limen::Entity& player, const pod::DemoPose& pose ) {
 		auto& transform = player.getComponent<pod::Transform<>>();
 		transform.position = pose.position;
-		transform.orientation = uf::demo::yawOrientation( pose.yaw );
-		player.getComponent<pod::Camera>().transform.orientation = uf::demo::pitchOrientation( pose.pitch );
+		transform.orientation = limen::demo::yawOrientation( pose.yaw );
+		player.getComponent<pod::Camera>().transform.orientation = limen::demo::pitchOrientation( pose.pitch );
 		if ( player.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = player.getComponent<pod::PhysicsBody>();
 			if ( body.world ) { body.velocity = {}; body.angularVelocity = {}; }
 		}
 	}
-	void savePlayer( uf::Entity& player ) {
+	void savePlayer( limen::Entity& player ) {
 		auto& transform = player.getComponent<pod::Transform<>>();
 		session.saved.valid = true;
 		session.saved.position = transform.position;
 		session.saved.orientation = transform.orientation;
 		session.saved.cameraOrientation = player.getComponent<pod::Camera>().transform.orientation;
-		if ( player.hasComponent<ext::PlayerCameraBehavior::State>() ) session.saved.limit = player.getComponent<ext::PlayerCameraBehavior::State>().limit.current;
+		if ( player.hasComponent<limen::PlayerCameraBehavior::State>() ) session.saved.limit = player.getComponent<limen::PlayerCameraBehavior::State>().limit.current;
 	}
 	// demo puts the player each frame: body collides with nothing and has no gravity, else physics jitters the camera
-	void detachPlayer( uf::Entity& player ) {
+	void detachPlayer( limen::Entity& player ) {
 		if ( !player.hasComponent<pod::PhysicsBody>() ) return;
 		auto& body = player.getComponent<pod::PhysicsBody>();
 		if ( !session.saved.detached ) { session.saved.detached = true; session.saved.category = body.collider.category; session.saved.gravity = body.gravity; }
@@ -459,7 +459,7 @@ namespace {
 		body.gravity = { 0, 0, 0 };
 		body.velocity = {}; body.angularVelocity = {};
 	}
-	void attachPlayer( uf::Entity& player ) {
+	void attachPlayer( limen::Entity& player ) {
 		if ( !session.saved.detached ) return;
 		session.saved.detached = false;
 		if ( !player.hasComponent<pod::PhysicsBody>() ) return;
@@ -468,13 +468,13 @@ namespace {
 		body.gravity = session.saved.gravity;
 		body.velocity = {}; body.angularVelocity = {};
 	}
-	void restorePlayer( uf::Entity& player ) {
+	void restorePlayer( limen::Entity& player ) {
 		if ( !session.saved.valid ) return;
 		auto& transform = player.getComponent<pod::Transform<>>();
 		transform.position = session.saved.position;
 		transform.orientation = session.saved.orientation;
 		player.getComponent<pod::Camera>().transform.orientation = session.saved.cameraOrientation;
-		if ( player.hasComponent<ext::PlayerCameraBehavior::State>() ) player.getComponent<ext::PlayerCameraBehavior::State>().limit.current = session.saved.limit;
+		if ( player.hasComponent<limen::PlayerCameraBehavior::State>() ) player.getComponent<limen::PlayerCameraBehavior::State>().limit.current = session.saved.limit;
 		if ( player.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = player.getComponent<pod::PhysicsBody>();
 			if ( body.world ) { body.velocity = {}; body.angularVelocity = {}; }
@@ -483,7 +483,7 @@ namespace {
 	}
 
 	// which bodies a recording follows: dynamic, all with a body, none, or names containing a word
-	bool followed( uf::Entity& entity, uf::Entity* player ) {
+	bool followed( limen::Entity& entity, limen::Entity* player ) {
 		if ( &entity == player || !entity.hasComponent<pod::PhysicsBody>() || !entity.hasComponent<pod::Transform<>>() ) return false;
 		auto& body = entity.getComponent<pod::PhysicsBody>();
 		if ( !body.world ) return false;
@@ -494,9 +494,9 @@ namespace {
 		size_t from = 0;
 		while ( from <= filter.size() ) {
 			size_t to = filter.find( ',', from );
-			if ( to == uf::stl::string::npos ) to = filter.size();
-			auto word = uf::string::trim( filter.substr( from, to - from ) );
-			if ( !word.empty() && entity.name().find( word ) != uf::stl::string::npos ) return true;
+			if ( to == limen::stl::string::npos ) to = filter.size();
+			auto word = limen::string::trim( filter.substr( from, to - from ) );
+			if ( !word.empty() && entity.name().find( word ) != limen::stl::string::npos ) return true;
 			from = to + 1;
 		}
 		return false;
@@ -510,10 +510,10 @@ namespace {
 		return std::clamp( elapsed, 0.0f, 0.1f );
 	}
 
-	uf::stl::string fileFor( const uf::stl::string& requested ) {
+	limen::stl::string fileFor( const limen::stl::string& requested ) {
 		if ( requested.empty() ) return demosDirectory() + "/" + timestamp() + ".json";
-		const bool bare = requested.find( '/' ) == uf::stl::string::npos && requested.find( '\\' ) == uf::stl::string::npos;
-		uf::stl::string path = bare ? demosDirectory() + "/" + requested : requested;
+		const bool bare = requested.find( '/' ) == limen::stl::string::npos && requested.find( '\\' ) == limen::stl::string::npos;
+		limen::stl::string path = bare ? demosDirectory() + "/" + requested : requested;
 		if ( path.size() < 5 || path.substr( path.size() - 5 ) != ".json" ) path += ".json";
 		return path;
 	}
@@ -529,7 +529,7 @@ namespace {
 		session.demo.camera.emplace_back( pose );
 
 		if ( session.filter == "none" ) return;
-		for ( auto* entity : uf::scene::current().getGraph() ) {
+		for ( auto* entity : limen::scene::current().getGraph() ) {
 			if ( !entity || !followed( *entity, player ) ) continue;
 			auto& transform = entity->getComponent<pod::Transform<>>();
 			pod::DemoEntityState state;
@@ -540,16 +540,16 @@ namespace {
 				session.demo.entities.emplace_back( pod::DemoEntity{ entity->uid(), entity->name(), {} } );
 			}
 			auto& samples = session.demo.entities[it->second].samples;
-			if ( !samples.empty() && uf::vector::equals( samples.back().position, state.position ) && uf::vector::equals( samples.back().orientation, state.orientation ) ) continue;
+			if ( !samples.empty() && limen::vector::equals( samples.back().position, state.position ) && limen::vector::equals( samples.back().orientation, state.orientation ) ) continue;
 			samples.emplace_back( state );
 		}
 	}
 
 	void applyEntities( float t ) {
 		for ( auto& track : session.demo.entities ) {
-			auto* entity = uf::Entity::globalFindByUid( track.uid );
+			auto* entity = limen::Entity::globalFindByUid( track.uid );
 			if ( !entity || entity->name() != track.name || !entity->hasComponent<pod::Transform<>>() ) continue;
-			auto state = uf::demo::sample( track, t );
+			auto state = limen::demo::sample( track, t );
 			auto& transform = entity->getComponent<pod::Transform<>>();
 			transform.position = state.position;
 			transform.orientation = state.orientation;
@@ -566,7 +566,7 @@ namespace {
 		for ( size_t i = 0; i < session.demo.marks.size(); ++i ) if ( session.demo.marks[i].t <= t ) index = int( i ); else break;
 		return index;
 	}
-	uf::stl::string segmentName( int index ) { return index < 0 ? "start" : session.demo.marks[index].name; }
+	limen::stl::string segmentName( int index ) { return index < 0 ? "start" : session.demo.marks[index].name; }
 
 	float settleOf( int segment ) { return segment < 0 ? 0.0f : session.demo.marks[segment].settle; }
 	float startOf( int segment ) { return segment < 0 ? 0.0f : session.demo.marks[segment].t; }
@@ -576,19 +576,19 @@ namespace {
 		Segment segment;
 		segment.name = segmentName( session.segment );
 		segment.from = startOf( session.segment ); segment.settle = settleOf( session.segment );
-		segment.stats = uf::demo::statistics( session.frames );
-		segment.profile = uf::profile::command( "summary" ).c_str();
+		segment.stats = limen::demo::statistics( session.frames );
+		segment.profile = limen::profile::command( "summary" ).c_str();
 		session.segments.emplace_back( std::move( segment ) );
 		session.frames.clear();
-		uf::profile::command( "reset" );
+		limen::profile::command( "reset" );
 	}
 
 	void benchFrame( float t, float wallMs ) {
 		if ( t < session.demo.warmup ) return;
 		if ( !session.measuring ) {
 			session.measuring = true;
-			uf::profile::command( "reset" );
-			uf::profile::command( "start" );
+			limen::profile::command( "reset" );
+			limen::profile::command( "start" );
 			session.segment = segmentAt( t );
 			session.settling = settleOf( session.segment ) > 0.0f;
 			session.frames.clear();
@@ -599,15 +599,15 @@ namespace {
 		if ( session.settling ) {
 			if ( t - startOf( segment ) < settleOf( segment ) ) return;
 			session.settling = false;
-			uf::profile::command( "reset" );
+			limen::profile::command( "reset" );
 		}
 		session.frames.emplace_back( wallMs );
 	}
 
-	uf::stl::string benchReport() {
+	limen::stl::string benchReport() {
 		closeSegment();
-		uf::profile::command( session.profileWasOn ? "start" : "stop" );
-		if ( !session.keepLimiter ) uf::frameLimiter = session.limiter;
+		limen::profile::command( session.profileWasOn ? "start" : "stop" );
+		if ( !session.keepLimiter ) limen::frameLimiter = session.limiter;
 
 		ext::json::Value json;
 		json["demo"] = session.demo.name;
@@ -615,9 +615,9 @@ namespace {
 		json["when"] = timestamp();
 		json["step"] = rounded( session.step, 1.0e6 );
 		json["warmup"] = rounded( session.demo.warmup, 1.0e4 );
-		json["resolution"] = FMT_FORMAT( "{}x{}", uf::renderer::settings::width, uf::renderer::settings::height );
+		json["resolution"] = FMT_FORMAT( "{}x{}", limen::renderer::settings::width, limen::renderer::settings::height );
 		ext::json::Value segments = ext::json::array();
-		uf::stl::string text = FMT_FORMAT( "bench {}: {}x{}, step {:.5f} s, {:.1f} s not measured\n", session.demo.name, uf::renderer::settings::width, uf::renderer::settings::height, session.step, session.demo.warmup );
+		limen::stl::string text = FMT_FORMAT( "bench {}: {}x{}, step {:.5f} s, {:.1f} s not measured\n", session.demo.name, limen::renderer::settings::width, limen::renderer::settings::height, session.step, session.demo.warmup );
 		for ( auto& s : session.segments ) {
 			ext::json::Value row;
 			row["name"] = s.name; row["from"] = rounded( s.from, 1.0e4 ); row["settle"] = rounded( s.settle, 1.0e3 );
@@ -629,26 +629,26 @@ namespace {
 			text += FMT_FORMAT( "  {:<16} {:>6} frames  avg {:>7.3f} ms ({:>6.1f} fps)  median {:>7.3f}  p95 {:>7.3f}  p99 {:>7.3f}  worst {:>7.3f}\n", s.name, s.stats.frames, s.stats.average, s.stats.average > 0.0f ? 1000.0f / s.stats.average : 0.0f, s.stats.median, s.stats.p95, s.stats.p99, s.stats.worst );
 		}
 		json["segments"] = segments;
-		const uf::stl::string path = demosDirectory() + "/bench_" + session.demo.name + "_" + timestamp() + ".json";
-		text += writeText( path, uf::Serializer( json ).serialize( ext::json::EncodingSettings{ .pretty = true } ) ) ? "written to " + path : "could not write " + path;
+		const limen::stl::string path = demosDirectory() + "/bench_" + session.demo.name + "_" + timestamp() + ".json";
+		text += writeText( path, limen::Serializer( json ).serialize( ext::json::EncodingSettings{ .pretty = true } ) ) ? "written to " + path : "could not write " + path;
 		return text;
 	}
 
 	void finish( const char* why ) {
-		uf::stl::string report;
+		limen::stl::string report;
 		if ( session.bench ) report = benchReport();
 		if ( auto* player = controller() ) { attachPlayer( *player ); if ( session.restore ) restorePlayer( *player ); }
 		session.phase = Phase::Idle;
 		session.bench = false; session.measuring = false;
-		UF_MSG_INFO( "Demo: {} {}{}{}", session.demo.name, why, report.empty() ? "" : "\n", report );
+		LIMEN_MSG_INFO( "Demo: {} {}{}{}", session.demo.name, why, report.empty() ? "" : "\n", report );
 	}
 
 	void playFrame( float dt ) {
 		auto* player = controller();
 		if ( !player ) return;
 		// what the tick before drew, from the pose it put the player at, so a locked play is the same every run
-		if ( !session.shots.empty() && !session.first ) uf::console::execute( FMT_FORMAT( "screenshot {}/{:05}.png", session.shots, session.shotCount++ ) );
-		const float end = uf::demo::duration( session.demo );
+		if ( !session.shots.empty() && !session.first ) limen::console::execute( FMT_FORMAT( "screenshot {}/{:05}.png", session.shots, session.shotCount++ ) );
+		const float end = limen::demo::duration( session.demo );
 		float t = session.time;
 		if ( session.first ) session.first = false; else t += session.step > 0.0f ? session.step : dt;
 		if ( t > end ) {
@@ -665,43 +665,43 @@ namespace {
 			if ( t == 0.0f && !session.demo.camera.empty() ) place( *player, session.demo.camera.front() );
 			return;
 		}
-		if ( !session.demo.camera.empty() ) place( *player, uf::demo::sample( session.demo, t ) );
+		if ( !session.demo.camera.empty() ) place( *player, limen::demo::sample( session.demo, t ) );
 		if ( session.mode == Mode::State ) applyEntities( t );
 	}
 
-	uf::stl::vector<uf::stl::string> words( const uf::stl::string& arguments ) {
-		uf::stl::vector<uf::stl::string> result;
-		uf::stl::stringstream stream( arguments );
-		uf::stl::string word;
+	limen::stl::vector<limen::stl::string> words( const limen::stl::string& arguments ) {
+		limen::stl::vector<limen::stl::string> result;
+		limen::stl::stringstream stream( arguments );
+		limen::stl::string word;
 		while ( stream >> word ) result.emplace_back( word );
 		return result;
 	}
-	bool keyValue( const uf::stl::string& word, uf::stl::string& key, uf::stl::string& value ) {
+	bool keyValue( const limen::stl::string& word, limen::stl::string& key, limen::stl::string& value ) {
 		auto equals = word.find( '=' );
-		if ( equals == uf::stl::string::npos || equals == 0 ) return false;
+		if ( equals == limen::stl::string::npos || equals == 0 ) return false;
 		key = word.substr( 0, equals ); value = word.substr( equals + 1 );
 		return true;
 	}
-	bool truthy( const uf::stl::string& value ) { return value == "1" || value == "true" || value == "on" || value == "yes"; }
+	bool truthy( const limen::stl::string& value ) { return value == "1" || value == "true" || value == "on" || value == "yes"; }
 }
 
-bool uf::demo::recording() { return session.phase.load() == Phase::Record; }
-bool uf::demo::playing() { return session.phase.load() == Phase::Play; }
-bool uf::demo::overridesInput() { return playing(); }
+bool limen::demo::recording() { return session.phase.load() == Phase::Record; }
+bool limen::demo::playing() { return session.phase.load() == Phase::Play; }
+bool limen::demo::overridesInput() { return playing(); }
 
-void uf::demo::tick() {
+void limen::demo::tick() {
 	const Phase phase = session.phase.load();
 	if ( phase == Phase::Idle ) return;
 	const float dt = wallStep();
 	if ( phase == Phase::Record ) recordFrame( dt ); else playFrame( dt );
 }
 
-void uf::demo::recordInput( const pod::DemoInput& input ) {
+void limen::demo::recordInput( const pod::DemoInput& input ) {
 	if ( !recording() ) return;
 	std::lock_guard<std::mutex> lock( session.mutex );
 	const auto& last = session.lastRecorded;
 	const bool moved = input.look.x != 0.0f || input.look.y != 0.0f;
-	const bool changed = !session.anyRecorded || input.keys != last.keys || !uf::vector::equals( input.movement, last.movement ) || input.magnitude != last.magnitude;
+	const bool changed = !session.anyRecorded || input.keys != last.keys || !limen::vector::equals( input.movement, last.movement ) || input.magnitude != last.magnitude;
 	if ( !moved && !changed ) return;
 	pod::DemoInput recorded = input;
 	recorded.t = session.time;
@@ -710,7 +710,7 @@ void uf::demo::recordInput( const pod::DemoInput& input ) {
 	session.anyRecorded = true;
 }
 
-pod::DemoInput uf::demo::playInput() {
+pod::DemoInput limen::demo::playInput() {
 	pod::DemoInput input;
 	if ( !playing() || session.mode != Mode::Input ) return input;
 	std::lock_guard<std::mutex> lock( session.mutex );
@@ -727,48 +727,48 @@ pod::DemoInput uf::demo::playInput() {
 	return input;
 }
 
-uf::stl::string uf::demo::command( const uf::stl::string& arguments ) {
+limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 	auto args = words( arguments );
 	if ( args.empty() ) return "demo record [path] [entities=dynamic|all|none|name,name] | stop | mark <name> | play <path> [mode=camera|state|input] [step=s] [loop=1] [restore=0] [shots=dir] | bench <path> [step=s] [warmup=s] [limiter=keep] | status | list";
-	const uf::stl::string verb = args[0];
-	uf::stl::vector<uf::stl::string> positional;
-	uf::stl::unordered_map<uf::stl::string, uf::stl::string> options;
-	for ( size_t i = 1; i < args.size(); ++i ) { uf::stl::string key, value; if ( keyValue( args[i], key, value ) ) options[key] = value; else positional.emplace_back( args[i] ); }
+	const limen::stl::string verb = args[0];
+	limen::stl::vector<limen::stl::string> positional;
+	limen::stl::unordered_map<limen::stl::string, limen::stl::string> options;
+	for ( size_t i = 1; i < args.size(); ++i ) { limen::stl::string key, value; if ( keyValue( args[i], key, value ) ) options[key] = value; else positional.emplace_back( args[i] ); }
 
 	if ( verb == "status" ) {
 		switch ( session.phase.load() ) {
 			case Phase::Idle: return "idle";
 			case Phase::Record: return FMT_FORMAT( "recording {:.2f} s: {} camera samples, {} input events, {} bodies", session.time.load(), session.demo.camera.size(), session.demo.input.size(), session.demo.entities.size() );
-			case Phase::Play: return FMT_FORMAT( "{} {} at {:.2f} of {:.2f} s ({})", session.bench ? "benchmarking" : "playing", session.demo.name, session.time.load(), uf::demo::duration( session.demo ), session.mode == Mode::Camera ? "camera" : session.mode == Mode::State ? "state" : "input" );
+			case Phase::Play: return FMT_FORMAT( "{} {} at {:.2f} of {:.2f} s ({})", session.bench ? "benchmarking" : "playing", session.demo.name, session.time.load(), limen::demo::duration( session.demo ), session.mode == Mode::Camera ? "camera" : session.mode == Mode::State ? "state" : "input" );
 		}
 		return "idle";
 	}
 	if ( verb == "list" ) {
-		uf::stl::string result;
-		for ( const auto& directory : { demosDirectory(), shippedDemosDirectory() } ) for ( auto& name : uf::vfs::list( directory, ".json" ) ) result += ( result.empty() ? "" : "\n" ) + name;
+		limen::stl::string result;
+		for ( const auto& directory : { demosDirectory(), shippedDemosDirectory() } ) for ( auto& name : limen::vfs::list( directory, ".json" ) ) result += ( result.empty() ? "" : "\n" ) + name;
 		return result.empty() ? "no demos in " + demosDirectory() + " or " + shippedDemosDirectory() : result;
 	}
 	if ( verb == "mark" ) {
-		if ( !uf::demo::recording() ) return "error: not recording";
+		if ( !limen::demo::recording() ) return "error: not recording";
 		if ( positional.empty() ) return "error: demo mark <name>";
 		session.demo.marks.emplace_back( pod::DemoMark{ session.time.load(), positional[0] } );
 		return FMT_FORMAT( "marked {:.2f} s: {}", session.time.load(), positional[0] );
 	}
 	if ( verb == "stop" ) {
-		if ( uf::demo::playing() ) { finish( "stopped" ); return "stopped"; }
-		if ( !uf::demo::recording() ) return "error: nothing to stop";
+		if ( limen::demo::playing() ) { finish( "stopped" ); return "stopped"; }
+		if ( !limen::demo::recording() ) return "error: nothing to stop";
 		session.phase = Phase::Idle;
 		session.demo.length = session.time.load();
 		session.demo.smooth = false;
 		{
 			std::lock_guard<std::mutex> lock( session.mutex );
-			if ( !uf::demo::save( session.demo, session.path ) ) return "error: could not write " + session.path;
+			if ( !limen::demo::save( session.demo, session.path ) ) return "error: could not write " + session.path;
 		}
 		return FMT_FORMAT( "recorded {:.2f} s ({} camera samples, {} input events, {} bodies) to {}", session.demo.length, session.demo.camera.size(), session.demo.input.size(), session.demo.entities.size(), session.path );
 	}
 
-	if ( uf::demo::recording() || uf::demo::playing() ) return "error: a demo is " + uf::stl::string( uf::demo::recording() ? "being recorded" : "playing" ) + " (demo stop)";
-	if ( uf::scene::scenes.empty() || !controller() ) return "error: no scene with a player is up";
+	if ( limen::demo::recording() || limen::demo::playing() ) return "error: a demo is " + limen::stl::string( limen::demo::recording() ? "being recorded" : "playing" ) + " (demo stop)";
+	if ( limen::scene::scenes.empty() || !controller() ) return "error: no scene with a player is up";
 
 	if ( verb == "record" ) {
 		{
@@ -781,7 +781,7 @@ uf::stl::string uf::demo::command( const uf::stl::string& arguments ) {
 		session.demo.scene = sceneName();
 		session.path = fileFor( positional.empty() ? "" : positional[0] );
 		{
-			auto leaf = session.path.substr( session.path.rfind( '/' ) == uf::stl::string::npos ? 0 : session.path.rfind( '/' ) + 1 );
+			auto leaf = session.path.substr( session.path.rfind( '/' ) == limen::stl::string::npos ? 0 : session.path.rfind( '/' ) + 1 );
 			session.demo.name = leaf.size() > 5 ? leaf.substr( 0, leaf.size() - 5 ) : leaf;
 		}
 		session.filter = options.count( "entities" ) ? options["entities"] : "dynamic";
@@ -794,8 +794,8 @@ uf::stl::string uf::demo::command( const uf::stl::string& arguments ) {
 	if ( verb == "play" || verb == "bench" ) {
 		if ( positional.empty() ) return "error: demo " + verb + " <path>";
 		pod::Demo demo;
-		uf::stl::string error;
-		if ( !uf::demo::load( demo, positional[0], &error ) ) return "error: " + error;
+		limen::stl::string error;
+		if ( !limen::demo::load( demo, positional[0], &error ) ) return "error: " + error;
 		const bool bench = verb == "bench";
 		Mode mode = Mode::Camera;
 		if ( options.count( "mode" ) ) {
@@ -819,9 +819,9 @@ uf::stl::string uf::demo::command( const uf::stl::string& arguments ) {
 		session.step = bench ? session.demo.step : 0.0f;
 		if ( options.count( "step" ) ) session.step = std::max( 0.0f, float( std::atof( options["step"].c_str() ) ) );
 		if ( bench && options.count( "warmup" ) ) session.demo.warmup = std::max( 0.0f, float( std::atof( options["warmup"].c_str() ) ) );
-		session.shots = options.count( "shots" ) ? options["shots"] : uf::stl::string();
+		session.shots = options.count( "shots" ) ? options["shots"] : limen::stl::string();
 		session.shotCount = 0;
-	#if !UF_ENV_DREAMCAST
+	#if !LIMEN_ENV_DREAMCAST
 		if ( !session.shots.empty() && !bench ) { std::error_code ignored; std::filesystem::create_directories( session.shots.c_str(), ignored ); }
 		else session.shots.clear();
 	#else
@@ -834,17 +834,17 @@ uf::stl::string uf::demo::command( const uf::stl::string& arguments ) {
 		session.frames.clear(); session.segments.clear();
 		session.keepLimiter = options.count( "limiter" ) && options["limiter"] == "keep";
 		if ( bench ) {
-			session.limiter = uf::frameLimiter;
-			if ( !session.keepLimiter ) uf::frameLimiter = 0.0f;
-			session.profileWasOn = uf::profile::enabled;
+			session.limiter = limen::frameLimiter;
+			if ( !session.keepLimiter ) limen::frameLimiter = 0.0f;
+			session.profileWasOn = limen::profile::enabled;
 		}
 		savePlayer( *controller() );
 		if ( mode != Mode::Input ) detachPlayer( *controller() );
 		const auto current = sceneName();
-		uf::stl::string note;
+		limen::stl::string note;
 		if ( !session.demo.scene.empty() && session.demo.scene != current ) note = FMT_FORMAT( " (it was made in `{}`, this is `{}`)", session.demo.scene, current );
 		session.phase = Phase::Play;
-		return FMT_FORMAT( "{} {}: {:.1f} s{}{}", bench ? "benchmarking" : "playing", session.demo.name, uf::demo::duration( session.demo ), session.step > 0.0f ? FMT_FORMAT( ", {:.5f} s a frame", session.step ) : ", in real time", note );
+		return FMT_FORMAT( "{} {}: {:.1f} s{}{}", bench ? "benchmarking" : "playing", session.demo.name, limen::demo::duration( session.demo ), session.step > 0.0f ? FMT_FORMAT( ", {:.5f} s a frame", session.step ) : ", in real time", note );
 	}
 	return "error: unknown demo command `" + verb + "` (demo with no arguments says what there is)";
 }

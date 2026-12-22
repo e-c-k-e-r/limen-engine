@@ -1,25 +1,25 @@
-#include <uf/utils/mesh/skinning.h>
-#include <uf/utils/math/matrix.h>
+#include <limen/utils/mesh/skinning.h>
+#include <limen/utils/math/matrix.h>
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 
 namespace {
-	// a vertex's attribute as what it stands for (uf::mesh::read): floats, or integers (joints)
-	template<typename T, size_t N> void readAttribute( const uf::Mesh::Attribute& attribute, size_t vertex, T* out ) {
+	// a vertex's attribute as what it stands for (limen::mesh::read): floats, or integers (joints)
+	template<typename T, size_t N> void readAttribute( const limen::Mesh::Attribute& attribute, size_t vertex, T* out ) {
 		if constexpr ( std::is_integral_v<T> ) {
 			uint32_t values[N] = {};
-			uf::mesh::readIntegers( attribute, vertex, values, N );
+			limen::mesh::readIntegers( attribute, vertex, values, N );
 			for ( size_t i = 0; i < N; ++i ) out[i] = (T) values[i];
 		} else {
 			float values[N] = {};
-			uf::mesh::read( attribute, vertex, values, N );
+			limen::mesh::read( attribute, vertex, values, N );
 			for ( size_t i = 0; i < N; ++i ) out[i] = (T) values[i];
 		}
 	}
 }
 
-bool uf::mesh::Skin::prepare( const uf::Mesh::Attribute& position, const uf::Mesh::Attribute& jointsOf, const uf::Mesh::Attribute& weights, const pod::DrawCommand* commands, size_t drawCount, size_t vertexCount, const uf::Mesh::Attribute* normal ) {
+bool limen::mesh::Skin::prepare( const limen::Mesh::Attribute& position, const limen::Mesh::Attribute& jointsOf, const limen::Mesh::Attribute& weights, const pod::DrawCommand* commands, size_t drawCount, size_t vertexCount, const limen::Mesh::Attribute* normal ) {
 	// (the attributes as they are stored, quantized or interleaved, read and turned once, not each frame)
 	const bool wantsNormals = normal && normal->pointer;
 	if ( source == position.pointer && count == vertexCount && draws.size() == drawCount && ( !wantsNormals || normals.size() == vertexCount ) ) return false;
@@ -41,7 +41,7 @@ bool uf::mesh::Skin::prepare( const uf::Mesh::Attribute& position, const uf::Mes
 		auto& draw = draws[d];
 		draw.first = std::min<size_t>( commands[d].vertexID, vertexCount );
 		const size_t end = std::min<size_t>( (size_t) commands[d].vertexID + commands[d].vertices, vertexCount );
-		uf::stl::vector<pod::Vector3f> byJoint; // (each joint's vertices' box)
+		limen::stl::vector<pod::Vector3f> byJoint; // (each joint's vertices' box)
 		pod::Vector3f unweighted[2] = { none[0], none[1] };
 		draw.boxed = true;
 		draw.counts.reserve( end - draw.first );
@@ -79,7 +79,7 @@ bool uf::mesh::Skin::prepare( const uf::Mesh::Attribute& position, const uf::Mes
 	return true;
 }
 
-bool uf::mesh::Skin::bounds( size_t d, const pod::Matrix4f* joints, size_t jointCount, size_t base, pod::Vector3f& min, pod::Vector3f& max ) const {
+bool limen::mesh::Skin::bounds( size_t d, const pod::Matrix4f* joints, size_t jointCount, size_t base, pod::Vector3f& min, pod::Vector3f& max ) const {
 	if ( d >= draws.size() || !draws[d].boxed ) return false;
 	const auto& draw = draws[d];
 	// (the unweighted's, as they are: none, a box whose least is past its most)
@@ -109,11 +109,11 @@ bool uf::mesh::Skin::bounds( size_t d, const pod::Matrix4f* joints, size_t joint
 }
 
 namespace {
-	using Influence = uf::mesh::Skin::Draw::Influence;
+	using Influence = limen::mesh::Skin::Draw::Influence;
 	struct alignas(8) Held { pod::Matrix4f m; }; // (a joint copied for the SH4's paired moves)
 
 	// a joint's matrix over a place (w 1) and its normal (w 0), weighted into their sums
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 	// (one block: XMTRX by paired moves, the place in FV8 and the normal in FV4 through ftrv, fmac's FR0 the weight: nothing moved out of FR0 and back as
 	// with sh4.h's FV0, no call as sh4zam's load is at -Os)
 	template<bool TURNING> FORCE_INLINE void weigh( const pod::Matrix4f& m, const pod::Vector3f& p, const pod::Vector3f& q, float w, float& ox, float& oy, float& oz, float& tx, float& ty, float& tz ) {
@@ -150,11 +150,11 @@ namespace {
 	}
 #else
 	template<bool TURNING> FORCE_INLINE void weigh( const pod::Matrix4f& m, const pod::Vector3f& p, const pod::Vector3f& q, float w, float& ox, float& oy, float& oz, float& tx, float& ty, float& tz ) {
-	#if UF_USE_SIMD
-		const uf::simd::matrix_value<float> s = m;
-		const pod::Vector4t<float> r = uf::simd::matMult( s, uf::simd::vector<float>( p.x, p.y, p.z, 1.0f ) );
+	#if LIMEN_USE_SIMD
+		const limen::simd::matrix_value<float> s = m;
+		const pod::Vector4t<float> r = limen::simd::matMult( s, limen::simd::vector<float>( p.x, p.y, p.z, 1.0f ) );
 		ox += r.x * w; oy += r.y * w; oz += r.z * w;
-		if constexpr ( TURNING ) { const pod::Vector4t<float> n = uf::simd::matMult( s, uf::simd::vector<float>( q.x, q.y, q.z, 0.0f ) ); tx += n.x * w; ty += n.y * w; tz += n.z * w; }
+		if constexpr ( TURNING ) { const pod::Vector4t<float> n = limen::simd::matMult( s, limen::simd::vector<float>( q.x, q.y, q.z, 0.0f ) ); tx += n.x * w; ty += n.y * w; tz += n.z * w; }
 	#else
 		ox += ( p.x * m(0,0) + p.y * m(0,1) + p.z * m(0,2) + m(0,3) ) * w;
 		oy += ( p.x * m(1,0) + p.y * m(1,1) + p.z * m(1,2) + m(1,3) ) * w;
@@ -181,18 +181,18 @@ namespace {
 	}
 }
 
-void uf::mesh::Skin::apply( size_t d, const pod::Matrix4f* joints, size_t jointCount, size_t base, pod::Vector3f* out, size_t outCount, pod::Vector3f* normalsOut ) const {
+void limen::mesh::Skin::apply( size_t d, const pod::Matrix4f* joints, size_t jointCount, size_t base, pod::Vector3f* out, size_t outCount, pod::Vector3f* normalsOut ) const {
 	if ( d >= draws.size() || positions.size() > outCount ) return;
 	const auto& draw = draws[d];
 	// the instance's joints where they are, else copied: zero past those given (they move nothing), 8-byte aligned for the SH4's paired moves
 	const size_t given = base < jointCount ? jointCount - base : 0;
 	const pod::Matrix4f* matrices = given ? joints + base : NULL;
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 	const bool misaligned = ( (uintptr_t) matrices & 7 ) != 0;
 #else
 	const bool misaligned = false;
 #endif
-	uf::stl::vector<Held> held;
+	limen::stl::vector<Held> held;
 	if ( draw.top && ( draw.top > given || misaligned ) ) {
 		held.resize( draw.top );
 		for ( size_t j = 0; j < std::min<size_t>( given, draw.top ); ++j ) held[j].m = matrices[j];

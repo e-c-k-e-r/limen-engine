@@ -1,4 +1,4 @@
-// same detection as uf/config.h; winsock2 must land before anything pulls in <windows.h> (the engine does, constantly)
+// same detection as limen/config.h; winsock2 must land before anything pulls in <windows.h> (the engine does, constantly)
 // win64.mk's WIN32_LEAN_AND_MEAN already keeps winsock1 out of windows.h, but this TU doesn't rely on that
 #if defined(_WIN32) || defined(__WIN32__) || defined(__CYGWIN__)
 	#ifndef _WIN32_WINNT // winsock2.h lands before config.h can set these; WSAPoll wants Vista+
@@ -8,31 +8,31 @@
 		#define WINVER 0x0600
 	#endif
 	#include <winsock2.h>
-	#include <uf/spec/windows.h> // MultiByteToWideChar for the AF_UNIX wide-path bind (windows.h, its clashing macros undone)
+	#include <limen/spec/windows.h> // MultiByteToWideChar for the AF_UNIX wide-path bind (windows.h, its clashing macros undone)
 	#include <io.h>      // _unlink
 #endif
 
-#include <uf/utils/io/socket.h>
+#include <limen/utils/io/socket.h>
 
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/memory/vector.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/memory/vector.h>
 
 #include <cstring>
 #include <cstdlib>
 #include <csignal>
 
-uf::io::socket::line_handler_t uf::io::socket::onLine = nullptr;
-uf::io::socket::disconnect_handler_t uf::io::socket::onDisconnect = nullptr;
+limen::io::socket::line_handler_t limen::io::socket::onLine = nullptr;
+limen::io::socket::disconnect_handler_t limen::io::socket::onDisconnect = nullptr;
 
-#if UF_ENV_DREAMCAST
-bool uf::io::socket::start( const uf::stl::string& ) { return false; }
-void uf::io::socket::stop() {}
-bool uf::io::socket::listening() { return false; }
-const uf::stl::string& uf::io::socket::getPath() { static const uf::stl::string path; return path; }
-void uf::io::socket::poll() {}
-bool uf::io::socket::send( size_t, const uf::stl::string& ) { return false; }
-void uf::io::socket::broadcast( const uf::stl::string& ) {}
-#elif !UF_ENV_WINDOWS
+#if LIMEN_ENV_DREAMCAST
+bool limen::io::socket::start( const limen::stl::string& ) { return false; }
+void limen::io::socket::stop() {}
+bool limen::io::socket::listening() { return false; }
+const limen::stl::string& limen::io::socket::getPath() { static const limen::stl::string path; return path; }
+void limen::io::socket::poll() {}
+bool limen::io::socket::send( size_t, const limen::stl::string& ) { return false; }
+void limen::io::socket::broadcast( const limen::stl::string& ) {}
+#elif !LIMEN_ENV_WINDOWS
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -42,13 +42,13 @@ void uf::io::socket::broadcast( const uf::stl::string& ) {}
 namespace {
 	struct Client {
 		int fd = -1;
-		uf::stl::string inbound;
-		uf::stl::string outbound;
+		limen::stl::string inbound;
+		limen::stl::string outbound;
 	};
 	struct Server {
 		int fd = -1;
-		uf::stl::string path;
-		uf::stl::vector<Client> clients;
+		limen::stl::string path;
+		limen::stl::vector<Client> clients;
 	};
 	Server server;
 
@@ -73,46 +73,46 @@ namespace {
 	}
 
 	void acceptClients() {
-		for ( size_t accepted = 0; accepted < uf::io::socket::maxClients; ++accepted ) {
+		for ( size_t accepted = 0; accepted < limen::io::socket::maxClients; ++accepted ) {
 			int fd = ::accept4( server.fd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK );
 			if ( fd < 0 ) break;
 			size_t slot = SIZE_MAX;
 			for ( size_t i = 0; i < server.clients.size(); ++i ) if ( server.clients[ i ].fd < 0 ) { slot = i; break; }
 			if ( slot == SIZE_MAX ) {
-				if ( server.clients.size() >= uf::io::socket::maxClients ) { ::close( fd ); break; }
+				if ( server.clients.size() >= limen::io::socket::maxClients ) { ::close( fd ); break; }
 				server.clients.emplace_back();
 				slot = server.clients.size() - 1;
 			}
 			Client& fresh = server.clients[ slot ];
 			fresh = Client{};
 			fresh.fd = fd;
-			UF_MSG_INFO("Socket: client connected (fd {})", fd);
+			LIMEN_MSG_INFO("Socket: client connected (fd {})", fd);
 		}
 	}
 }
 
-bool uf::io::socket::start( const uf::stl::string& path ) {
+bool limen::io::socket::start( const limen::stl::string& path ) {
 	// writing to a vanished client must kill nothing; write() returns EPIPE and flushClient drops the slot
 	std::signal( SIGPIPE, SIG_IGN );
 
-	uf::stl::string resolved = path.empty() ? "engine.sock" : path;
+	limen::stl::string resolved = path.empty() ? "engine.sock" : path;
 	int fd = ::socket( AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0 );
 	if ( fd < 0 ) {
-		UF_MSG_ERROR("Socket: cannot create socket: {}", strerror(errno));
+		LIMEN_MSG_ERROR("Socket: cannot create socket: {}", strerror(errno));
 		return false;
 	}
 	sockaddr_un address;
 	std::memset( &address, 0, sizeof(address) );
 	address.sun_family = AF_UNIX;
 	if ( resolved.size() >= sizeof(address.sun_path) ) {
-		UF_MSG_ERROR("Socket: path too long: {}", resolved);
+		LIMEN_MSG_ERROR("Socket: path too long: {}", resolved);
 		::close( fd );
 		return false;
 	}
 	::strncpy( address.sun_path, resolved.c_str(), sizeof(address.sun_path) - 1 );
 	::unlink( resolved.c_str() );
 	if ( ::bind( fd, (sockaddr*)&address, sizeof(sa_family_t) + resolved.size() ) < 0 || ::listen( fd, (int)maxClients ) < 0 ) {
-		UF_MSG_ERROR("Socket: cannot bind {}: {}", resolved, strerror(errno) );
+		LIMEN_MSG_ERROR("Socket: cannot bind {}: {}", resolved, strerror(errno) );
 		::close( fd );
 		return false;
 	}
@@ -121,7 +121,7 @@ bool uf::io::socket::start( const uf::stl::string& path ) {
 	return true;
 }
 
-void uf::io::socket::stop() {
+void limen::io::socket::stop() {
 	for ( auto& client : server.clients ) closeClient( client );
 	server.clients.clear();
 	if ( server.fd >= 0 ) {
@@ -134,15 +134,15 @@ void uf::io::socket::stop() {
 	}
 }
 
-bool uf::io::socket::listening() {
+bool limen::io::socket::listening() {
 	return server.fd >= 0;
 }
 
-const uf::stl::string& uf::io::socket::getPath() {
+const limen::stl::string& limen::io::socket::getPath() {
 	return server.path;
 }
 
-void uf::io::socket::poll() {
+void limen::io::socket::poll() {
 	if ( server.fd < 0 ) return;
 	acceptClients();
 
@@ -157,9 +157,9 @@ void uf::io::socket::poll() {
 			ssize_t n = ::read( client.fd, buffer, sizeof(buffer) );
 			if ( n > 0 ) {
 				client.inbound.append( buffer, (size_t)n );
-				uf::stl::string::size_type newline;
-				while ( ( newline = client.inbound.find( '\n' ) ) != uf::stl::string::npos ) {
-					uf::stl::string line = client.inbound.substr( 0, newline );
+				limen::stl::string::size_type newline;
+				while ( ( newline = client.inbound.find( '\n' ) ) != limen::stl::string::npos ) {
+					limen::stl::string line = client.inbound.substr( 0, newline );
 					client.inbound.erase( 0, newline + 1 );
 					if ( !line.empty() && line.back() == '\r' ) line.pop_back(); // windows insistence on \r
 					if ( line.empty() ) continue;
@@ -186,7 +186,7 @@ void uf::io::socket::poll() {
 	}
 }
 
-bool uf::io::socket::send( size_t index, const uf::stl::string& text ) {
+bool limen::io::socket::send( size_t index, const limen::stl::string& text ) {
 	if ( index >= server.clients.size() ) return false;
 	Client& client = server.clients[ index ];
 	if ( client.fd < 0 ) return false;
@@ -195,7 +195,7 @@ bool uf::io::socket::send( size_t index, const uf::stl::string& text ) {
 	return true;
 }
 
-void uf::io::socket::broadcast( const uf::stl::string& text ) {
+void limen::io::socket::broadcast( const limen::stl::string& text ) {
 	for ( size_t i = 0; i < server.clients.size(); ++i ) if ( server.clients[ i ].fd >= 0 ) send( i, text );
 }
 
@@ -209,13 +209,13 @@ void uf::io::socket::broadcast( const uf::stl::string& text ) {
 namespace {
 	struct Client {
 		SOCKET fd = INVALID_SOCKET;
-		uf::stl::string inbound;
-		uf::stl::string outbound;
+		limen::stl::string inbound;
+		limen::stl::string outbound;
 	};
 	struct Server {
 		SOCKET fd = INVALID_SOCKET;
-		uf::stl::string path;
-		uf::stl::vector<Client> clients;
+		limen::stl::string path;
+		limen::stl::vector<Client> clients;
 		bool wsaStarted = false;
 	};
 	Server server;
@@ -249,7 +249,7 @@ namespace {
 
 	void acceptClients() {
 		if ( !readable( server.fd ) ) return;
-		for ( size_t accepted = 0; accepted < uf::io::socket::maxClients; ++accepted ) {
+		for ( size_t accepted = 0; accepted < limen::io::socket::maxClients; ++accepted ) {
 			SOCKET fd = ::accept( server.fd, nullptr, nullptr ); // no accept4 flags on winsock
 			if ( fd == INVALID_SOCKET ) break;
 			unsigned long nonBlocking = 1;
@@ -257,30 +257,30 @@ namespace {
 			size_t slot = SIZE_MAX;
 			for ( size_t i = 0; i < server.clients.size(); ++i ) if ( server.clients[ i ].fd == INVALID_SOCKET ) { slot = i; break; }
 			if ( slot == SIZE_MAX ) {
-				if ( server.clients.size() >= uf::io::socket::maxClients ) { ::closesocket( fd ); break; }
+				if ( server.clients.size() >= limen::io::socket::maxClients ) { ::closesocket( fd ); break; }
 				server.clients.emplace_back();
 				slot = server.clients.size() - 1;
 			}
 			Client& fresh = server.clients[ slot ];
 			fresh = Client{};
 			fresh.fd = fd;
-			UF_MSG_INFO("Socket: client connected (socket {})", (unsigned long long)fd);
+			LIMEN_MSG_INFO("Socket: client connected (socket {})", (unsigned long long)fd);
 		}
 	}
 }
 
-bool uf::io::socket::start( const uf::stl::string& path ) {
+bool limen::io::socket::start( const limen::stl::string& path ) {
 	WSADATA wsaData;
 	if ( ::WSAStartup( MAKEWORD( 2, 2 ), &wsaData ) != 0 ) {
-		UF_MSG_ERROR("Socket: WSAStartup failed: {}", ::WSAGetLastError());
+		LIMEN_MSG_ERROR("Socket: WSAStartup failed: {}", ::WSAGetLastError());
 		return false;
 	}
 	server.wsaStarted = true;
 
-	uf::stl::string resolved = path.empty() ? "engine.sock" : path;
+	limen::stl::string resolved = path.empty() ? "engine.sock" : path;
 	SOCKET fd = ::socket( AF_UNIX, SOCK_STREAM, 0 );
 	if ( fd == INVALID_SOCKET ) {
-		UF_MSG_ERROR("Socket: cannot create socket: WSA error {} (AF_UNIX needs Windows 10 1803+)", ::WSAGetLastError());
+		LIMEN_MSG_ERROR("Socket: cannot create socket: WSA error {} (AF_UNIX needs Windows 10 1803+)", ::WSAGetLastError());
 		::WSACleanup();
 		server.wsaStarted = false;
 		return false;
@@ -296,7 +296,7 @@ bool uf::io::socket::start( const uf::stl::string& path ) {
 	} address;
 	address.sun_family = AF_UNIX;
 	if ( resolved.size() + 1 > sizeof(address.sun_path) / sizeof( wchar_t ) ) {
-		UF_MSG_ERROR("Socket: path too long: {}", resolved);
+		LIMEN_MSG_ERROR("Socket: path too long: {}", resolved);
 		::closesocket( fd );
 		::WSACleanup();
 		server.wsaStarted = false;
@@ -304,7 +304,7 @@ bool uf::io::socket::start( const uf::stl::string& path ) {
 	}
 	int wideChars = ::MultiByteToWideChar( CP_UTF8, 0, resolved.c_str(), -1, address.sun_path, 512 ); // -1: NUL-terminated input; the NUL is counted into the output
 	if ( wideChars <= 0 ) {
-		UF_MSG_ERROR("Socket: cannot convert path to UTF-16: {}", resolved);
+		LIMEN_MSG_ERROR("Socket: cannot convert path to UTF-16: {}", resolved);
 		::closesocket( fd );
 		::WSACleanup();
 		server.wsaStarted = false;
@@ -313,7 +313,7 @@ bool uf::io::socket::start( const uf::stl::string& path ) {
 	int addressLength = (int)( sizeof( address.sun_family ) + (size_t)wideChars * sizeof( wchar_t ) ); // addrlen counts wide bytes, terminator included
 	::_unlink( resolved.c_str() ); // stale socket files can survive a crashed process; windows auto-deletes on last close anyway, so this is cheap insurance
 	if ( ::bind( fd, (SOCKADDR*)&address, addressLength ) == SOCKET_ERROR || ::listen( fd, (int)maxClients ) == SOCKET_ERROR ) {
-		UF_MSG_ERROR("Socket: cannot bind {}: WSA error {}", resolved, ::WSAGetLastError() );
+		LIMEN_MSG_ERROR("Socket: cannot bind {}: WSA error {}", resolved, ::WSAGetLastError() );
 		::closesocket( fd );
 		::WSACleanup();
 		server.wsaStarted = false;
@@ -324,7 +324,7 @@ bool uf::io::socket::start( const uf::stl::string& path ) {
 	return true;
 }
 
-void uf::io::socket::stop() {
+void limen::io::socket::stop() {
 	for ( auto& client : server.clients ) closeClient( client );
 	server.clients.clear();
 	if ( server.fd != INVALID_SOCKET ) {
@@ -341,15 +341,15 @@ void uf::io::socket::stop() {
 	}
 }
 
-bool uf::io::socket::listening() {
+bool limen::io::socket::listening() {
 	return server.fd != INVALID_SOCKET;
 }
 
-const uf::stl::string& uf::io::socket::getPath() {
+const limen::stl::string& limen::io::socket::getPath() {
 	return server.path;
 }
 
-void uf::io::socket::poll() {
+void limen::io::socket::poll() {
 	if ( server.fd == INVALID_SOCKET ) return;
 	acceptClients();
 
@@ -365,9 +365,9 @@ void uf::io::socket::poll() {
 			int n = ::recv( client.fd, buffer, sizeof(buffer), 0 );
 			if ( n > 0 ) {
 				client.inbound.append( buffer, (size_t)n );
-				uf::stl::string::size_type newline;
-				while ( ( newline = client.inbound.find( '\n' ) ) != uf::stl::string::npos ) {
-					uf::stl::string line = client.inbound.substr( 0, newline );
+				limen::stl::string::size_type newline;
+				while ( ( newline = client.inbound.find( '\n' ) ) != limen::stl::string::npos ) {
+					limen::stl::string line = client.inbound.substr( 0, newline );
 					client.inbound.erase( 0, newline + 1 );
 					if ( !line.empty() && line.back() == '\r' ) line.pop_back(); // windows insistence on \r
 					if ( line.empty() ) continue;
@@ -394,7 +394,7 @@ void uf::io::socket::poll() {
 	}
 }
 
-bool uf::io::socket::send( size_t index, const uf::stl::string& text ) {
+bool limen::io::socket::send( size_t index, const limen::stl::string& text ) {
 	if ( index >= server.clients.size() ) return false;
 	Client& client = server.clients[ index ];
 	if ( client.fd == INVALID_SOCKET ) return false;
@@ -403,7 +403,7 @@ bool uf::io::socket::send( size_t index, const uf::stl::string& text ) {
 	return true;
 }
 
-void uf::io::socket::broadcast( const uf::stl::string& text ) {
+void limen::io::socket::broadcast( const limen::stl::string& text ) {
 	for ( size_t i = 0; i < server.clients.size(); ++i ) if ( server.clients[ i ].fd != INVALID_SOCKET ) send( i, text );
 }
 

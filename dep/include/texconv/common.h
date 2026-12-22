@@ -62,6 +62,6 @@ class Palette;
 void convert16BPP(std::ostream& stream, const ImageContainer& images, int textureType);
 Palette convertPaletted(std::ostream& stream, const ImageContainer& images, int textureType);
 
-void convertPaletted(std::ostream& stream, const ImageContainer& images, int textureType, const uf::stl::string& palFilename);
+void convertPaletted(std::ostream& stream, const ImageContainer& images, int textureType, const limen::stl::string& palFilename);
 
-bool generatePreview(const uf::stl::string& textureFilename, const uf::stl::string& paletteFilename, const uf::stl::string& previewFilename, const uf::stl::string& codeUsageFilename);
+bool generatePreview(const limen::stl::string& textureFilename, const limen::stl::string& paletteFilename, const limen::stl::string& previewFilename, const limen::stl::string& codeUsageFilename);

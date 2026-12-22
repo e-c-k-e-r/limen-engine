@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 #include <cmath>
 //#include <iostream>
@@ -109,7 +109,7 @@ uint16_t to16BPP(const RGBA& argb, int pixelFormat) {
 	case PIXELFORMAT_BUMPMAP:
 		return toSpherical(argb);
 	default:
-		UF_MSG_ERROR("Unsupported format {} in to16BPP", pixelFormat);
+		LIMEN_MSG_ERROR("Unsupported format {} in to16BPP", pixelFormat);
 		return 0xFFFF;
 	}
 }

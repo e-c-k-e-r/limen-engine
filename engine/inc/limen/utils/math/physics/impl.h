@@ -1,0 +1,97 @@
+#pragma once
+
+#include <limen/config.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/math/quant.h>
+
+#include "structs.h"
+#include "narrowphase.h"
+#include "constraints.h"
+
+namespace limen {
+	namespace physics {
+		void LIMEN_API initialize();
+		void LIMEN_API initialize( limen::Object& );
+		void LIMEN_API initialize( limen::physics::World& );
+		
+		// frame loop calls tick() at the start; with settings.async steps run between dispatch() and join()
+		void LIMEN_API tick();
+		void LIMEN_API tick( limen::Object& );
+		void LIMEN_API dispatch();
+		void LIMEN_API join();
+
+		void LIMEN_API tick( float );
+		void LIMEN_API tick( limen::Object&, float );
+		void LIMEN_API tick( limen::physics::World&, float );
+
+		void LIMEN_API terminate();
+		void LIMEN_API terminate( limen::Object& );
+		void LIMEN_API terminate( limen::physics::World& );
+
+		void LIMEN_API sync( limen::physics::World& );
+		void LIMEN_API present( limen::physics::World& );
+		void LIMEN_API step( limen::physics::World&, float dt );
+		void LIMEN_API substep( limen::physics::World&, float dt, int substeps );
+
+		void LIMEN_API setMass( pod::PhysicsBody& body, float mass = 0.0f );
+		void LIMEN_API setColliderCategory( pod::PhysicsBody&, uint32_t category = pod::Collider::CATEGORY_ALL );
+		void LIMEN_API setColliderCategory( pod::PhysicsBody&, const limen::stl::string& );
+		void LIMEN_API setColliderMask( pod::PhysicsBody&, uint32_t mask = pod::Collider::MASK_ALL );
+		void LIMEN_API setColliderMask( pod::PhysicsBody&, const limen::stl::string& );
+		void LIMEN_API setColliderGroup( pod::PhysicsBody&, uint32_t group, uint32_t index, uint64_t ignores = 0 );
+		void LIMEN_API setGravity( pod::PhysicsBody&, const pod::Vector3f& = { NAN, NAN, NAN } );
+		pod::Vector3f LIMEN_API getGravity( pod::PhysicsBody& );
+
+		void LIMEN_API update( pod::PhysicsBody& body );
+		void LIMEN_API updateInertia( pod::PhysicsBody& body );
+
+		uint32_t LIMEN_API addMedium( limen::physics::World&, const pod::Medium& );
+		uint32_t LIMEN_API addMedium( limen::Object&, pod::Medium );
+		void LIMEN_API removeMedium( limen::physics::World&, uint32_t id );
+		void LIMEN_API removeMedia( limen::physics::World&, const void* owner );
+		void LIMEN_API removeMedia( limen::Object& );
+		// the nearest ladder a body could grab, by box distance under `reach` and feet from half a metre under to a metre and a half over, copied to `out`
+		bool LIMEN_API findLadder( const pod::PhysicsBody&, float reach, pod::Medium& out );
+		// water a point is under (or over by less than `above`) copied into `out`, false in air
+		bool LIMEN_API waterAt( const limen::physics::World&, const pod::Vector3f& point, pod::Medium& out, float above = 0.0f );
+		float LIMEN_API volume( const pod::PhysicsBody& body );
+
+		void LIMEN_API applyForce( pod::PhysicsBody& body, const pod::Vector3f& force );
+		void LIMEN_API applyForceAtPoint( pod::PhysicsBody& body, const pod::Vector3f& force, const pod::Vector3f& point );
+		void LIMEN_API applyImpulse( pod::PhysicsBody& body, const pod::Vector3f& impulse );
+		void LIMEN_API applyTorque( pod::PhysicsBody& body, const pod::Vector3f& torque );
+
+		// frozen body: not simulated, nothing wakes it, others stop against it
+		void LIMEN_API freeze( pod::PhysicsBody& body, bool frozen = true );
+
+		// whether a body has this mesh for a collider; unknown while a step runs, it doesn't wait
+		bool LIMEN_API references( const limen::physics::World& world, const limen::Mesh& mesh, bool* unknown = NULL );
+
+		void LIMEN_API setVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
+		void LIMEN_API applyVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
+		// the velocity of what it stands on where it stands (a massless body its velocities move: a lift, a train, a door), none on what is still: what a
+		// controller that sets its own velocity goes on top of, so what it stands on carries it
+		pod::Vector3f LIMEN_API groundVelocity( const pod::PhysicsBody& body );
+
+		void LIMEN_API setAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
+		void LIMEN_API setAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt = 0 );
+		void LIMEN_API applyAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
+		void LIMEN_API applyAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt = 0 );
+
+		void LIMEN_API applyRotation( pod::PhysicsBody& body, const pod::Quaternion<>& q );
+		void LIMEN_API applyRotation( pod::PhysicsBody& body, const pod::Vector3f& axis, float angle );
+
+		limen::physics::World& LIMEN_API getWorld();
+		const pod::CollisionEvent::events_t& LIMEN_API getCollisionEvents( const limen::physics::World& world );
+		pod::CollisionEvent::events_t LIMEN_API getCollisionEvents( const pod::PhysicsBody& body );
+		limen::stl::vector<size_t> LIMEN_API getTouching( const pod::PhysicsBody& body );
+		bool LIMEN_API hasCollisionEvents( const pod::PhysicsBody& body );
+		limen::stl::string LIMEN_API getCollisionMaterialName( const pod::CollisionEvent& event );
+
+		pod::PhysicsBody& LIMEN_API create( limen::Object&, float mass = 0.0f, const pod::Vector3f& = {}, const pod::Quaternion<>& = {0,0,0,1} );
+		pod::PhysicsBody& LIMEN_API create( limen::physics::World&, limen::Object&, float mass = 0.0f, const pod::Vector3f& = {}, const pod::Quaternion<>& = {0,0,0,1} );
+		void LIMEN_API destroy( limen::Object& );
+		void LIMEN_API destroy( pod::PhysicsBody& );
+		void LIMEN_API queueDestroy( limen::Object& );
+	}
+}

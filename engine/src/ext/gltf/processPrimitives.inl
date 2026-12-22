@@ -22,26 +22,26 @@ if ( import.importer.sanitizer.tangents ) {
 	sanitizer.tangents.should = true;
 }
 
-uf::stl::vector<::Meshlet> meshlets;
+limen::stl::vector<::Meshlet> meshlets;
 
 for ( auto& p : m.primitives ) {
 	size_t primitiveID = meshlets.size();
 	auto& meshlet = meshlets.emplace_back();
 
 	struct Attribute {
-		uf::stl::string name = "";
+		limen::stl::string name = "";
 		size_t components = 0;
 		size_t length = 0;
 		size_t stride = 0;
 		uint8_t* buffer = NULL;
 
-		uf::stl::vector<float> floats;
-		uf::stl::vector<uint8_t> int8s;
-		uf::stl::vector<uint16_t> int16s;
-		uf::stl::vector<uint32_t> int32s;
+		limen::stl::vector<float> floats;
+		limen::stl::vector<uint8_t> int8s;
+		limen::stl::vector<uint16_t> int16s;
+		limen::stl::vector<uint32_t> int32s;
 	};
 
-	uf::stl::unordered_map<uf::stl::string, Attribute> attributes =  {
+	limen::stl::unordered_map<limen::stl::string, Attribute> attributes =  {
 		{"POSITION", {}},
 		{"TEXCOORD_0", {}},
 		{"COLOR_0", {}},
@@ -94,7 +94,7 @@ for ( auto& p : m.primitives ) {
 				attribute.length = accessor.count * attribute.components;
 				attribute.floats.assign( &buffer[0], &buffer[attribute.length] );
 			} break;
-			default: UF_MSG_ERROR("Unsupported component type");
+			default: LIMEN_MSG_ERROR("Unsupported component type");
 		}
 	}
 
@@ -139,8 +139,8 @@ for ( auto& p : m.primitives ) {
 			vertex.normal.x = -vertex.normal.x;
 			vertex.tangent.x = -vertex.tangent.x;
 
-			meshlet.primitive.instance.bounds.min = uf::vector::min( meshlet.primitive.instance.bounds.min, vertex.position );
-			meshlet.primitive.instance.bounds.max = uf::vector::max( meshlet.primitive.instance.bounds.max, vertex.position );
+			meshlet.primitive.instance.bounds.min = limen::vector::min( meshlet.primitive.instance.bounds.min, vertex.position );
+			meshlet.primitive.instance.bounds.max = limen::vector::max( meshlet.primitive.instance.bounds.max, vertex.position );
 		}
 	}
 
@@ -187,18 +187,18 @@ for ( auto& p : m.primitives ) {
 	meshlet.primitive.drawCommand.vertices = meshlet.vertices.size();
 
 	meshlet.primitive.instance.bounds.center = (meshlet.primitive.instance.bounds.max + meshlet.primitive.instance.bounds.min) * 0.5f;
-	meshlet.primitive.instance.bounds.extent = uf::vector::abs(meshlet.primitive.instance.bounds.max - meshlet.primitive.instance.bounds.min) * 0.5f;
+	meshlet.primitive.instance.bounds.extent = limen::vector::abs(meshlet.primitive.instance.bounds.max - meshlet.primitive.instance.bounds.min) * 0.5f;
 
 	/* detect winding order */ if ( sanitizer.windingOrder.should ) {
-		sanitizer.windingOrder.corrected += uf::mesh::windingOrder( meshlet.vertices, meshlet.indices );
+		sanitizer.windingOrder.corrected += limen::mesh::windingOrder( meshlet.vertices, meshlet.indices );
 		sanitizer.windingOrder.total += meshlet.indices.empty() ? meshlet.vertices.size() : meshlet.indices.size();
 	}
 	/* calculate normals */ if ( sanitizer.normals.should ) {
-		uf::mesh::normals( meshlet.vertices, meshlet.indices );
+		limen::mesh::normals( meshlet.vertices, meshlet.indices );
 	}
 	/* calculate tangents */ if ( sanitizer.tangents.should ) {
 	#if 1
-		uf::mesh::tangents( meshlet.vertices, meshlet.indices );
+		limen::mesh::tangents( meshlet.vertices, meshlet.indices );
 	#else
 		if ( !meshlet.indices.empty() ) {
 			for ( size_t i = 0; i < meshlet.indices.size() / 3; ++i ) {
@@ -234,9 +234,9 @@ for ( auto& p : m.primitives ) {
 				for ( auto j = 0; j < 3; ++j ) {
 					auto& normal = meshlet.vertices[indices[j]].normal;
 					auto& tangent = meshlet.vertices[indices[j]].tangent;
-					tangent = uf::vector::normalize(tangent_tri - normal * uf::vector::dot(normal, tangent_tri));
+					tangent = limen::vector::normalize(tangent_tri - normal * limen::vector::dot(normal, tangent_tri));
 
-					if ( uf::vector::dot(uf::vector::cross(normal, tangent), bitangent_tri) < 0.0f )
+					if ( limen::vector::dot(limen::vector::cross(normal, tangent), bitangent_tri) < 0.0f )
 						tangent = tangent * -1.0f;
 				}
 			}
@@ -274,9 +274,9 @@ for ( auto& p : m.primitives ) {
 				for ( auto j = 0; j < 3; ++j ) {
 					auto& normal = meshlet.vertices[indices[j]].normal;
 					auto& tangent = meshlet.vertices[indices[j]].tangent;
-					tangent = uf::vector::normalize(tangent_tri - normal * uf::vector::dot(normal, tangent_tri));
+					tangent = limen::vector::normalize(tangent_tri - normal * limen::vector::dot(normal, tangent_tri));
 
-					if (uf::vector::dot(uf::vector::cross(normal, tangent), bitangent_tri) < 0.0f)
+					if (limen::vector::dot(limen::vector::cross(normal, tangent), bitangent_tri) < 0.0f)
 						tangent = tangent * -1.0f;
 				}
 			}
@@ -286,20 +286,20 @@ for ( auto& p : m.primitives ) {
 }
 
 if ( sanitizer.windingOrder.should && !import.importer.invert ) {
-	UF_MSG_DEBUG_IN(Asset, "Winding order correction: {:.3f}%", ( (float) sanitizer.windingOrder.corrected / (float) sanitizer.windingOrder.total ) * 100.0f );
+	LIMEN_MSG_DEBUG_IN(Asset, "Winding order correction: {:.3f}%", ( (float) sanitizer.windingOrder.corrected / (float) sanitizer.windingOrder.total ) * 100.0f );
 	if ( sanitizer.windingOrder.corrected * 2 > sanitizer.windingOrder.total ) {
-		UF_MSG_DEBUG_IN(Asset, "Consider enablind renderer.invert for mesh: {}", m.name);
+		LIMEN_MSG_DEBUG_IN(Asset, "Consider enablind renderer.invert for mesh: {}", m.name);
 	}
 }
 
 
 if ( meshgrid.grid.divisions.x > 1 || meshgrid.grid.divisions.y > 1 || meshgrid.grid.divisions.z > 1 ) {
-	auto partitioned = uf::meshgrid::partition( meshgrid.grid, meshlets, meshgrid.eps, meshgrid.clip, meshgrid.cleanup );
-	if ( meshgrid.print ) UF_MSG_DEBUG_IN(Asset, "Draw commands: {}: {} -> {} | Partitions: {} -> {}", m.name, meshlets.size(), partitioned.size(), 
+	auto partitioned = limen::meshgrid::partition( meshgrid.grid, meshlets, meshgrid.eps, meshgrid.clip, meshgrid.cleanup );
+	if ( meshgrid.print ) LIMEN_MSG_DEBUG_IN(Asset, "Draw commands: {}: {} -> {} | Partitions: {} -> {}", m.name, meshlets.size(), partitioned.size(), 
 		(meshgrid.grid.divisions.x * meshgrid.grid.divisions.y * meshgrid.grid.divisions.z), meshgrid.grid.nodes.size()
 	);
 	for ( auto& meshlet : partitioned ) {
-		uf::mesh::tangents( meshlet.vertices, meshlet.indices );
+		limen::mesh::tangents( meshlet.vertices, meshlet.indices );
 	}
 	mesh.compile( partitioned, primitives );
 } else {

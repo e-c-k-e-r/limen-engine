@@ -1,26 +1,26 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
 
 bool impl::rayTriangleIntersect( const pod::Ray& ray, const pod::Triangle& tri, float& t, float& u, float& v ) {
 	auto edge1 = tri.points[1] - tri.points[0];
 	auto edge2 = tri.points[2] - tri.points[0];
-	auto h = uf::vector::cross( ray.direction, edge2 );
-	float a = uf::vector::dot( edge1, h );
+	auto h = limen::vector::cross( ray.direction, edge2 );
+	float a = limen::vector::dot( edge1, h );
 	
 	if ( fabs(a) < EPS ) return false;
 	
 	float f = 1.0f / a;
 	auto s = ray.origin - tri.points[0];
-	u = f * uf::vector::dot( s, h );
+	u = f * limen::vector::dot( s, h );
 	if ( u < 0.0f || u > 1.0f ) return false;
 	
-	auto q = uf::vector::cross( s, edge1 );
-	v = f * uf::vector::dot( ray.direction, q );
+	auto q = limen::vector::cross( s, edge1 );
+	v = f * limen::vector::dot( ray.direction, q );
 	if (v < 0.0f || u + v > 1.0f) return false;
 	
-	t = f * uf::vector::dot( edge2, q );
+	t = f * limen::vector::dot( edge2, q );
 	return ( t > EPS );
 }
 
@@ -71,7 +71,7 @@ bool impl::rayAabb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQ
 
 		auto local = rayHit.contact.point - (body.bounds.min + body.bounds.max) * 0.5f;
 		auto extents = (body.bounds.max - body.bounds.min) * 0.5f;
-		auto absLocal = uf::vector::abs( local );
+		auto absLocal = limen::vector::abs( local );
 
 		if ( tMin <= 0.0f ) {
 			// starts inside: hits where it starts (distance 0, see raySphere) and has no face, so the normal is back along the ray
@@ -94,7 +94,7 @@ bool impl::rayObb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQu
 	turned.scale = { 1, 1, 1 };
 	pod::Ray localRay;
 	localRay.origin = impl::applyInverse( turned, ray.origin );
-	localRay.direction = uf::quaternion::rotate( uf::quaternion::inverse(tA.orientation), ray.direction );
+	localRay.direction = limen::quaternion::rotate( limen::quaternion::inverse(tA.orientation), ray.direction );
 
 	const auto obb = impl::scaledObb( body.collider.obb, tA.scale );
 	auto box = impl::obbToAabb( obb );
@@ -111,14 +111,14 @@ bool impl::rayObb( const pod::Ray& ray, const pod::PhysicsBody& body, pod::RayQu
 
 		auto localPoint = localRay.origin + localRay.direction * tMin;
 		auto localDelta = localPoint - obb.center;
-		auto absDelta = uf::vector::abs( localDelta / obb.extent );
+		auto absDelta = limen::vector::abs( localDelta / obb.extent );
 
 		pod::Vector3f localNormal = {0,0,0};
 		if ( absDelta.x > absDelta.y && absDelta.x > absDelta.z ) localNormal.x = localDelta.x > 0 ? 1.0f : -1.0f;
 		else if ( absDelta.y > absDelta.z ) localNormal.y = localDelta.y > 0 ? 1.0f : -1.0f;
 		else localNormal.z = localDelta.z > 0 ? 1.0f : -1.0f;
 
-		rayHit.contact.normal = tMin <= 0.0f ? -ray.direction : uf::vector::normalize( uf::quaternion::rotate( tA.orientation, localNormal ) ); // inside: see rayAabb
+		rayHit.contact.normal = tMin <= 0.0f ? -ray.direction : limen::vector::normalize( limen::quaternion::rotate( tA.orientation, localNormal ) ); // inside: see rayAabb
 	}
 	return true;
 }
@@ -129,9 +129,9 @@ bool impl::raySphere( const pod::Ray& ray, const pod::PhysicsBody& body, pod::Ra
 	// vector from sphere center to ray origin
 	auto oc = ray.origin - center;
 
-	float a = uf::vector::dot( ray.direction, ray.direction );
-	float b = 2.0f * uf::vector::dot( oc, ray.direction );
-	float c = uf::vector::dot( oc, oc ) - r*r;
+	float a = limen::vector::dot( ray.direction, ray.direction );
+	float b = 2.0f * limen::vector::dot( oc, ray.direction );
+	float c = limen::vector::dot( oc, oc ) - r*r;
 
 	// ray starting inside hits at distance 0 with the way back as normal
 	if ( c <= 0.0f ) {
@@ -163,7 +163,7 @@ bool impl::raySphere( const pod::Ray& ray, const pod::PhysicsBody& body, pod::Ra
 	rayHit.hit = true;
 	rayHit.body = &body;
 	rayHit.contact.point = ray.origin + ray.direction*t;
-	rayHit.contact.normal = uf::vector::normalize( rayHit.contact.point - center );
+	rayHit.contact.normal = limen::vector::normalize( rayHit.contact.point - center );
 	rayHit.contact.penetration = t;
 	return true;
 }
@@ -171,10 +171,10 @@ bool impl::rayPlane( const pod::Ray& ray, const pod::PhysicsBody& body, pod::Ray
 	auto& normal = body.collider.plane.normal;
 	float offset = body.collider.plane.offset;
 
-	float denom = uf::vector::dot( normal, ray.direction );
+	float denom = limen::vector::dot( normal, ray.direction );
 	if ( fabs(denom) < EPS ) return false; // parallel
 
-	float t = (offset - uf::vector::dot( normal, ray.origin )) / denom;
+	float t = (offset - limen::vector::dot( normal, ray.origin )) / denom;
 	if ( t < 0.0f ) return false; // behind ray start
 	if ( t >= rayHit.contact.penetration ) return false; // existing hit is closer
 
@@ -196,7 +196,7 @@ bool impl::rayCapsule( const pod::Ray& ray, const pod::PhysicsBody& body, pod::R
 
 	{
 		auto closest = impl::closestPointOnSegment( ray.origin, p1, p2 );
-		if ( uf::vector::magnitude( ray.origin - closest ) <= r * r ) {
+		if ( limen::vector::magnitude( ray.origin - closest ) <= r * r ) {
 			if ( 0.0f >= rayHit.contact.penetration ) return false;
 			rayHit.hit = true;
 			rayHit.body = &body;
@@ -207,16 +207,16 @@ bool impl::rayCapsule( const pod::Ray& ray, const pod::PhysicsBody& body, pod::R
 		}
 	}
 
-	float md = uf::vector::dot(m, d);
-	float nd = uf::vector::dot(n, d);
-	float dd = uf::vector::dot(d, d);
+	float md = limen::vector::dot(m, d);
+	float nd = limen::vector::dot(n, d);
+	float dd = limen::vector::dot(d, d);
 
 	// coeffs for intersection with infinite cylinder
 	float a = dd - nd*nd;
-	float k = uf::vector::dot(m, m) - r*r;
+	float k = limen::vector::dot(m, m) - r*r;
 	float c = dd * k - md*md;
 
-	float b = dd * uf::vector::dot(m,n) - nd*md;
+	float b = dd * limen::vector::dot(m,n) - nd*md;
 	float discr = b*b - a*c;
 	if ( fabs(a) < EPS || discr < 0.0f ) return false;
 
@@ -233,8 +233,8 @@ bool impl::rayCapsule( const pod::Ray& ray, const pod::PhysicsBody& body, pod::R
 
 		for ( auto center : {p1, p2} ) {
 			auto oc = ray.origin - center;
-			float b = uf::vector::dot(oc, n);
-			float c = uf::vector::dot(oc, oc) - r*r;
+			float b = limen::vector::dot(oc, n);
+			float c = limen::vector::dot(oc, oc) - r*r;
 			float disc = b*b - c;
 			if ( disc >= 0 ) {
 				float tTmp = -b - std::sqrt(disc);
@@ -258,7 +258,7 @@ bool impl::rayCapsule( const pod::Ray& ray, const pod::PhysicsBody& body, pod::R
 
 		// normal: from capsule axis to hit point
 		auto closest = impl::closestPointOnSegment( rayHit.contact.point, p1, p2 );
-		auto normal = uf::vector::normalize( rayHit.contact.point - closest );
+		auto normal = limen::vector::normalize( rayHit.contact.point - closest );
 		rayHit.contact.normal = normal;
 	}
 	return true;
@@ -273,15 +273,15 @@ bool impl::rayMesh( const pod::Ray& r, const pod::PhysicsBody& body, pod::RayQue
 	// the ray in the mesh's own space, its direction scaled as its origin is: a point along it at t is the world's at t
 	pod::Ray ray;
 	ray.origin	= impl::applyInverse( transform, r.origin );
-	ray.direction = uf::quaternion::rotate( uf::quaternion::inverse( transform.orientation ), r.direction ) / transform.scale;
+	ray.direction = limen::quaternion::rotate( limen::quaternion::inverse( transform.orientation ), r.direction ) / transform.scale;
 
-	thread_local uf::stl::vector<pod::BVH::index_t> candidates;
+	thread_local limen::stl::vector<pod::BVH::index_t> candidates;
 	candidates.clear();
 	impl::queryBVH( bvh, ray, candidates );
 
 	for ( auto packedID : candidates ) {
 		auto [ viewID, triID ] = pod::BVH::unpackID( packedID );
-		auto tri = uf::mesh::fetchTriangle( meshData, viewID, triID );
+		auto tri = limen::mesh::fetchTriangle( meshData, viewID, triID );
 
 		float t, u, v;
 		if ( !impl::rayTriangleIntersect( ray, tri, t, u, v ) ) continue;
@@ -292,7 +292,7 @@ bool impl::rayMesh( const pod::Ray& r, const pod::PhysicsBody& body, pod::RayQue
 
 		// push back to world
 		auto p = impl::apply( transform, l);
-		n = uf::quaternion::rotate( transform.orientation, n );
+		n = limen::quaternion::rotate( transform.orientation, n );
 
 		rayHit.hit = true;
 		rayHit.body = &body;
@@ -316,9 +316,9 @@ bool impl::rayHull( const pod::Ray& r, const pod::PhysicsBody& body, pod::RayQue
 	// the ray in the hull's own space, its direction scaled as its origin is: a point along it at t is the world's at t
 	pod::Ray ray;
 	ray.origin	= impl::applyInverse( transform, r.origin );
-	ray.direction = uf::quaternion::rotate( uf::quaternion::inverse( transform.orientation ), r.direction ) / transform.scale;
+	ray.direction = limen::quaternion::rotate( limen::quaternion::inverse( transform.orientation ), r.direction ) / transform.scale;
 
-	thread_local uf::stl::vector<pod::BVH::index_t> candidates;
+	thread_local limen::stl::vector<pod::BVH::index_t> candidates;
 	candidates.clear();
 	impl::queryBVH( bvh, ray, candidates );
 
@@ -329,21 +329,21 @@ bool impl::rayHull( const pod::Ray& r, const pod::PhysicsBody& body, pod::RayQue
 		auto& positions = view["position"];
 		if ( view.vertex.count == 0 ) continue;
 		pod::Vector3f middle = {};
-		for ( size_t i = 0; i < view.vertex.count; ++i ) middle += uf::mesh::fetchVertex( view, positions, i );
+		for ( size_t i = 0; i < view.vertex.count; ++i ) middle += limen::mesh::fetchVertex( view, positions, i );
 		middle /= (float) view.vertex.count;
 
 		float enter = -FLT_MAX, leave = FLT_MAX;
 		pod::Vector3f entered = {};
 		bool faces = false, outside = false;
-		for ( size_t i = 0, slots = uf::mesh::triangleSlots( view ); i < slots && !outside; ++i ) {
-			if ( !uf::mesh::isTriangle( view, indices, i ) ) continue;
-			const auto tri = uf::mesh::fetchTriangle( view, indices, positions, i );
-			auto n = uf::vector::cross( tri.points[1] - tri.points[0], tri.points[2] - tri.points[0] );
-			const float length = uf::vector::norm( n );
+		for ( size_t i = 0, slots = limen::mesh::triangleSlots( view ); i < slots && !outside; ++i ) {
+			if ( !limen::mesh::isTriangle( view, indices, i ) ) continue;
+			const auto tri = limen::mesh::fetchTriangle( view, indices, positions, i );
+			auto n = limen::vector::cross( tri.points[1] - tri.points[0], tri.points[2] - tri.points[0] );
+			const float length = limen::vector::norm( n );
 			if ( length < 1.0e-12f ) continue;
 			n /= length;
-			if ( uf::vector::dot( n, middle - tri.points[0] ) > 0.0f ) n = -n;
-			const float away = uf::vector::dot( n, ray.origin - tri.points[0] ), toward = uf::vector::dot( n, ray.direction );
+			if ( limen::vector::dot( n, middle - tri.points[0] ) > 0.0f ) n = -n;
+			const float away = limen::vector::dot( n, ray.origin - tri.points[0] ), toward = limen::vector::dot( n, ray.direction );
 			faces = true;
 			if ( std::fabs( toward ) < 1.0e-12f ) { outside = away > 0.0f; continue; } // (along the face: out of the piece if on its outside)
 			const float t = -away / toward;
@@ -358,7 +358,7 @@ bool impl::rayHull( const pod::Ray& r, const pod::PhysicsBody& body, pod::RayQue
 		rayHit.hit = true;
 		rayHit.body = &body;
 		rayHit.contact.point = r.origin + r.direction * t;
-		rayHit.contact.normal = inside ? -r.direction : uf::vector::normalize( uf::quaternion::rotate( transform.orientation, entered / transform.scale ) );
+		rayHit.contact.normal = inside ? -r.direction : limen::vector::normalize( limen::quaternion::rotate( transform.orientation, entered / transform.scale ) );
 		rayHit.contact.penetration = t;
 		rayHit.contact.featureA = viewID;
 	}
@@ -370,16 +370,16 @@ void impl::drawRay( const pod::Ray& ray, const pod::RayQuery& query ) {
 	auto& start = ray.origin;
 	auto  end = ray.origin + ray.direction * query.contact.penetration;
 
-	uf::debug::addLine( start, end, query.hit ? pod::Vector4f{ 0, 1, 0, 1 } : pod::Vector4f{ 1, 0, 0, 1 } );
+	limen::debug::addLine( start, end, query.hit ? pod::Vector4f{ 0, 1, 0, 1 } : pod::Vector4f{ 1, 0, 0, 1 } );
 }
 
-pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const pod::PhysicsBody& body, float maxDistance, uint32_t mask ) {
-	return rayCast( ray, body.world ? *body.world : uf::physics::getWorld(), &body, maxDistance, mask );
+pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const pod::PhysicsBody& body, float maxDistance, uint32_t mask ) {
+	return rayCast( ray, body.world ? *body.world : limen::physics::getWorld(), &body, maxDistance, mask );
 }
-pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const uf::physics::World& world, float maxDistance, uint32_t mask ) {
+pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, float maxDistance, uint32_t mask ) {
 	return rayCast( ray, world, NULL, maxDistance, mask );
 }
-pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const uf::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
+pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
 	pod::RayQuery rayHit;
 	rayHit.invoker = body;
 	rayHit.contact.penetration = maxDistance;
@@ -388,9 +388,9 @@ pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const uf::physics::Worl
 	auto& staticBvh = world.staticBvh;
 	auto& bodies = world.bodies;
 
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	impl::queryBVH( dynamicBvh, ray, candidates );
-	if ( uf::physics::settings.useSplitBvhs ) impl::queryBVH( staticBvh, ray, candidates );
+	if ( limen::physics::settings.useSplitBvhs ) impl::queryBVH( staticBvh, ray, candidates );
 
 
 	for ( auto i : candidates ) {
@@ -411,14 +411,14 @@ pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const uf::physics::Worl
 		}
 	}
 	
-	if ( uf::physics::settings.debugDraw.rays ) impl::drawRay( ray, rayHit );
+	if ( limen::physics::settings.debugDraw.rays ) impl::drawRay( ray, rayHit );
 
 	return rayHit;
 }
 
-float uf::physics::occlusion( const pod::Vector3f& to, const pod::Vector3f& from ) {
+float limen::physics::occlusion( const pod::Vector3f& to, const pod::Vector3f& from ) {
 	pod::Vector3f dir = from - to;
-	float mag = uf::vector::magnitude( dir );
+	float mag = limen::vector::magnitude( dir );
 	if ( mag <= EPS ) return 1.0f;
 	float dist = std::sqrt( mag );
 	dir /= dist;
@@ -427,29 +427,29 @@ float uf::physics::occlusion( const pod::Vector3f& to, const pod::Vector3f& from
 	ray.origin = from;
 	ray.direction = dir;
 
-	pod::RayQuery hit = uf::physics::rayCast( ray, uf::physics::getWorld(), dist, pod::Collider::MASK_PHYSICAL );
+	pod::RayQuery hit = limen::physics::rayCast( ray, limen::physics::getWorld(), dist, pod::Collider::MASK_PHYSICAL );
 
 	if ( hit.contact.penetration >= dist ) return 1.0f;
 
-	auto materialName = uf::physics::getRayMaterialName( hit );
+	auto materialName = limen::physics::getRayMaterialName( hit );
 	return impl::getMaterialTransmittance( materialName );
 }
-uf::stl::string uf::physics::getRayMaterialName( const pod::RayQuery& query ) {
+limen::stl::string limen::physics::getRayMaterialName( const pod::RayQuery& query ) {
 	return impl::getMaterialName( *query.body, query.contact.featureA );
 }
 
-pod::AcousticBounce uf::physics::acousticReflection( const pod::Vector3f& sourcePos, const pod::Vector3f& rayDirection, const pod::Vector3f& listenerPos, float maxDistance ) {
+pod::AcousticBounce limen::physics::acousticReflection( const pod::Vector3f& sourcePos, const pod::Vector3f& rayDirection, const pod::Vector3f& listenerPos, float maxDistance ) {
 	pod::AcousticBounce result;
 
 	pod::Ray primaryRay;
 	primaryRay.origin = sourcePos;
 	primaryRay.direction = rayDirection;
 
-	pod::RayQuery firstHit = uf::physics::rayCast( primaryRay, uf::physics::getWorld(), maxDistance, pod::Collider::MASK_PHYSICAL );
+	pod::RayQuery firstHit = limen::physics::rayCast( primaryRay, limen::physics::getWorld(), maxDistance, pod::Collider::MASK_PHYSICAL );
 
 	if ( firstHit.contact.penetration >= maxDistance ) return result;
 
-	auto materialName = uf::physics::getRayMaterialName( firstHit );
+	auto materialName = limen::physics::getRayMaterialName( firstHit );
 	float transmittance = impl::getMaterialTransmittance( materialName );
 
 	float reflectance = 1.0f - transmittance;
@@ -457,19 +457,19 @@ pod::AcousticBounce uf::physics::acousticReflection( const pod::Vector3f& source
 	pod::Vector3f N = firstHit.contact.normal;
 	pod::Vector3f D = rayDirection;
 
-	float dotProduct = uf::vector::dot( D, N );
+	float dotProduct = limen::vector::dot( D, N );
 	pod::Vector3f reflectDir = D - (N * (2.0f * dotProduct));
-	uf::vector::normalize( reflectDir );
+	limen::vector::normalize( reflectDir );
 
 	pod::Vector3f bounceOrigin = firstHit.contact.point + (N * EPS);
 	pod::Vector3f toListener = listenerPos - bounceOrigin;
-	float distToListener = uf::vector::magnitude( toListener );
+	float distToListener = limen::vector::magnitude( toListener );
 
 	pod::Ray secondaryRay;
 	secondaryRay.origin = bounceOrigin;
 	secondaryRay.direction = toListener / distToListener;
 
-	pod::RayQuery secondHit = uf::physics::rayCast( secondaryRay, uf::physics::getWorld(), distToListener, pod::Collider::MASK_PHYSICAL );
+	pod::RayQuery secondHit = limen::physics::rayCast( secondaryRay, limen::physics::getWorld(), distToListener, pod::Collider::MASK_PHYSICAL );
 
 	if ( secondHit.contact.penetration >= distToListener ) {
 		result.valid = true;

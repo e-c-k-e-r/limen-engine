@@ -1,8 +1,8 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/solvers/block.h>
-#include <uf/utils/math/physics/solvers/iterativeImpulse.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/solvers/block.h>
+#include <limen/utils/math/physics/solvers/iterativeImpulse.h>
 
 namespace impl {
 	template<size_t N, typename T = float>
@@ -24,7 +24,7 @@ namespace impl {
 				K(i,j) = impl::computeMassMatrixLine( ctxA, ctxB, rowI, rowJ );
 			}
 
-			K(i,i) += uf::physics::settings.contactCFM * ( 1.0f + ctxA.invM + ctxB.invM );
+			K(i,i) += limen::physics::settings.contactCFM * ( 1.0f + ctxA.invM + ctxB.invM );
 		}
 
 		pod::Vector<T,N> rhs = {};
@@ -33,19 +33,19 @@ namespace impl {
 		for ( auto i = 0; i < N; i++ ) {
 			auto& contact = manifold.points[i];
 
-			pod::Vector3f vA = a.velocity + uf::vector::cross( a.angularVelocity, contact.point - pA );
-			pod::Vector3f vB = b.velocity + uf::vector::cross( b.angularVelocity, contact.point - pB );
-			float vRel = uf::vector::dot((vB - vA), contact.normal);
+			pod::Vector3f vA = a.velocity + limen::vector::cross( a.angularVelocity, contact.point - pA );
+			pod::Vector3f vB = b.velocity + limen::vector::cross( b.angularVelocity, contact.point - pB );
+			float vRel = limen::vector::dot((vB - vA), contact.normal);
 
 			rhs[i] = -vRel + contact.restitutionVelocity;
 			K_lambda[i] = contact.accumulatedNormalImpulse;
 		}
 
-		pod::Matrix<T,N> Kinv = uf::matrix::inverse( K );
+		pod::Matrix<T,N> Kinv = limen::matrix::inverse( K );
 
 		// change in impulse that takes relative normal velocities to their targets
 		// they already include the accumulated impulse, K^-1 (rhs - K lambda) took it out twice
-		pod::Vector<T,N> dLambda = uf::matrix::multiply( Kinv, rhs );
+		pod::Vector<T,N> dLambda = limen::matrix::multiply( Kinv, rhs );
 
 		{
 			float residual = 0.0f, scale = 1.0f;
@@ -72,7 +72,7 @@ namespace impl {
 		if ( invalidContactIndex != -1 ) {
 			bool success = false;
 			// reduce the manifold
-			if ( uf::physics::settings.resolveBlockContact && N > 1 ) {
+			if ( limen::physics::settings.resolveBlockContact && N > 1 ) {
 			#if 1
 				pod::Manifold reducedManifold = manifold;
 				reducedManifold.points.erase( reducedManifold.points.begin() + invalidContactIndex );
@@ -110,13 +110,13 @@ namespace impl {
 				impl::applyImpulseTo( a, b, rA, rB, contact.normal, jN, contact.accumulatedNormalImpulse );
 			}
 			// pseudo impulse
-			if ( !uf::physics::settings.ngsPositionSolver ) {
-				float penetrationBias = std::max(contact.penetration - uf::physics::settings.baumgarteCorrectionSlop, 0.0f) * (uf::physics::settings.baumgarteCorrectionPercent / dt);
-				penetrationBias = std::min(penetrationBias, uf::physics::settings.maxLinearCorrection / dt);
+			if ( !limen::physics::settings.ngsPositionSolver ) {
+				float penetrationBias = std::max(contact.penetration - limen::physics::settings.baumgarteCorrectionSlop, 0.0f) * (limen::physics::settings.baumgarteCorrectionPercent / dt);
+				penetrationBias = std::min(penetrationBias, limen::physics::settings.maxLinearCorrection / dt);
 
-				pod::Vector3f pseudoVa = a.pseudoVelocity + uf::vector::cross(a.pseudoAngularVelocity, rA);
-				pod::Vector3f pseudoVb = b.pseudoVelocity + uf::vector::cross(b.pseudoAngularVelocity, rB);
-				float pseudoVelAlongNormal = uf::vector::dot(pseudoVb - pseudoVa, contact.normal);
+				pod::Vector3f pseudoVa = a.pseudoVelocity + limen::vector::cross(a.pseudoAngularVelocity, rA);
+				pod::Vector3f pseudoVb = b.pseudoVelocity + limen::vector::cross(b.pseudoAngularVelocity, rB);
+				float pseudoVelAlongNormal = limen::vector::dot(pseudoVb - pseudoVa, contact.normal);
 
 				float invMassN = impl::computeEffectiveMass(a, b, rA, rB, contact.normal);
 				float jP = (penetrationBias - pseudoVelAlongNormal) / invMassN;

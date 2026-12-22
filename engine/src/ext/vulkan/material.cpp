@@ -1,14 +1,14 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #include "graphic_internal.h"
 
-uf::stl::vector<const ext::vulkan::Shader*> ext::vulkan::Material::getShaders( const uf::stl::string& type ) const {
-	uf::stl::vector<const ext::vulkan::Shader*> res;
+limen::stl::vector<const ext::vulkan::Shader*> ext::vulkan::Material::getShaders( const limen::stl::string& type ) const {
+	limen::stl::vector<const ext::vulkan::Shader*> res;
 	this->getShaders( type, res );
 	return res;
 }
 // shaders by type (last attached wins), sorted so the same set is the same list, shared pipelines key on it
-void ext::vulkan::Material::getShaders( const uf::stl::string& type, uf::stl::vector<const ext::vulkan::Shader*>& res ) const {
+void ext::vulkan::Material::getShaders( const limen::stl::string& type, limen::stl::vector<const ext::vulkan::Shader*>& res ) const {
 	res.clear();
 	bool isCompute = false;
 	for ( auto& shader : shaders ) {
@@ -35,10 +35,10 @@ void ext::vulkan::Material::destroy() {
 	shaders.clear();
 	textures.clear();
 }
-ext::vulkan::Texture2D& ext::vulkan::Material::addTexture( const uf::stl::string& variable ) {
+ext::vulkan::Texture2D& ext::vulkan::Material::addTexture( const limen::stl::string& variable ) {
 	return textures.emplace_back( NamedTexture{ variable } ).texture;
 }
-void ext::vulkan::Material::attachShader( const uf::stl::string& filename, VkShaderStageFlagBits stage, const uf::stl::string& pipeline ) {
+void ext::vulkan::Material::attachShader( const limen::stl::string& filename, VkShaderStageFlagBits stage, const limen::stl::string& pipeline ) {
 	auto& shader = shaders.emplace_back();
 	shader.metadata.json = metadata.json["shader"];
 	shader.metadata.autoInitializeUniformBuffers = metadata.autoInitializeUniformBuffers;
@@ -64,7 +64,7 @@ void ext::vulkan::Material::attachShader( const uf::stl::string& filename, VkSha
 	}
 	*/
 	
-	uf::stl::string type = "unknown";
+	limen::stl::string type = "unknown";
 	switch ( stage ) {
 		case VK_SHADER_STAGE_VERTEX_BIT: type = "vertex"; break;
 		case VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT: type = "tessellation:control"; break;
@@ -82,23 +82,23 @@ void ext::vulkan::Material::attachShader( const uf::stl::string& filename, VkSha
 	metadata.json["shaders"][pipeline][type]["filename"] = filename;
 	metadata.shaders[pipeline+":"+type] = shaders.size() - 1;
 
-	uf::hash( metadata.hashes[pipeline], filename );
+	limen::hash( metadata.hashes[pipeline], filename );
 }
-void ext::vulkan::Material::initializeShaders( const uf::stl::vector<std::pair<uf::stl::string, VkShaderStageFlagBits>>& layout, const uf::stl::string& pipeline ) {
+void ext::vulkan::Material::initializeShaders( const limen::stl::vector<std::pair<limen::stl::string, VkShaderStageFlagBits>>& layout, const limen::stl::string& pipeline ) {
 	shaders.clear(); shaders.reserve( layout.size() );
 	for ( auto& request : layout ) {
 		attachShader( request.first, request.second, pipeline );
 	}
 }
-bool ext::vulkan::Material::hasShader( const uf::stl::string& type, const uf::stl::string& pipeline ) const {
+bool ext::vulkan::Material::hasShader( const limen::stl::string& type, const limen::stl::string& pipeline ) const {
 	return metadata.shaders.count(pipeline+":"+type) > 0;
 }
-ext::vulkan::Shader& ext::vulkan::Material::getShader( const uf::stl::string& type, const uf::stl::string& pipeline ) {
-	UF_ASSERT( hasShader(type, pipeline) );
+ext::vulkan::Shader& ext::vulkan::Material::getShader( const limen::stl::string& type, const limen::stl::string& pipeline ) {
+	LIMEN_ASSERT( hasShader(type, pipeline) );
 	return shaders.at( metadata.shaders[pipeline+":"+type] );
 }
-const ext::vulkan::Shader& ext::vulkan::Material::getShader( const uf::stl::string& type, const uf::stl::string& pipeline ) const {
-	UF_ASSERT( hasShader(type, pipeline) );
+const ext::vulkan::Shader& ext::vulkan::Material::getShader( const limen::stl::string& type, const limen::stl::string& pipeline ) const {
+	LIMEN_ASSERT( hasShader(type, pipeline) );
 	return shaders.at( metadata.shaders.at(pipeline+":"+type) );
 }
 bool ext::vulkan::Material::validate() {

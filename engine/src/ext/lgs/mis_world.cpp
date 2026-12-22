@@ -1,10 +1,10 @@
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
-#include <uf/utils/math/quant.h>
-#include <uf/utils/mesh/algorithms.h>
+#include <limen/utils/math/quant.h>
+#include <limen/utils/mesh/algorithms.h>
 
 namespace impl {
-	bool parseRoom(uf::stl::reader& reader, DarkRoom& outRoom) {
+	bool parseRoom(limen::stl::reader& reader, DarkRoom& outRoom) {
 		const auto* pObjId = reader.read<int32_t>();
 		const auto* pRoomId = reader.read<int16_t>();
 		// reader.skip(2);
@@ -60,14 +60,14 @@ namespace impl {
 
 	// each room's reverb (EAX environment), by room id
 	void parseRoomEAX( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* versionMajor = reader.read<int32_t>();
 		const auto* versionMinor = reader.read<int32_t>();
 
 		const auto* size = reader.read<int32_t>();
 		if ( !size || *size <= 0 || *size > 10000 ) {
-			UF_MSG_ERROR("Invalid EAX size");
+			LIMEN_MSG_ERROR("Invalid EAX size");
 			return;
 		}
 
@@ -75,7 +75,7 @@ namespace impl {
 	}
 
 	void parseRooms( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* roomsOK = reader.read<int32_t>();
 		if ( !roomsOK || *roomsOK == 0 ) return;
@@ -89,9 +89,9 @@ namespace impl {
 				ctx.rooms.emplace_back( room );
 			} else {
 				if ( i == *numRooms - 1 ) {
-					//UF_MSG_DEBUG("Room {} truncated at EOF", i);
+					//LIMEN_MSG_DEBUG("Room {} truncated at EOF", i);
 				} else {
-					UF_MSG_WARNING("Failed to parse room {} of {}", i, *numRooms);
+					LIMEN_MSG_WARNING("Failed to parse room {} of {}", i, *numRooms);
 				}
 				break;
 			}
@@ -102,19 +102,19 @@ namespace impl {
 	float portalRadius( const impl::DarkRoomPortal& portal ) {
 		if ( portal.edgePlanes.empty() ) return 0.0f;
 		const pod::Vector3f center = portal.center;
-		const pod::Vector3f n = uf::vector::normalize( portal.portalPlane.normal );
-		const pod::Vector3f u = uf::vector::normalize( uf::vector::cross( n, std::abs( n.x ) < 0.9f ? pod::Vector3f{ 1, 0, 0 } : pod::Vector3f{ 0, 1, 0 } ) );
-		const pod::Vector3f v = uf::vector::cross( n, u );
+		const pod::Vector3f n = limen::vector::normalize( portal.portalPlane.normal );
+		const pod::Vector3f u = limen::vector::normalize( limen::vector::cross( n, std::abs( n.x ) < 0.9f ? pod::Vector3f{ 1, 0, 0 } : pod::Vector3f{ 0, 1, 0 } ) );
+		const pod::Vector3f v = limen::vector::cross( n, u );
 		constexpr float big = 4096.0f;
-		uf::stl::vector<pod::Vector3f> polygon = { center + u * big + v * big, center - u * big + v * big, center - u * big - v * big, center + u * big - v * big };
+		limen::stl::vector<pod::Vector3f> polygon = { center + u * big + v * big, center - u * big + v * big, center - u * big - v * big, center + u * big - v * big };
 		for ( const auto& edge : portal.edgePlanes ) {
-			const float side = uf::vector::dot( edge.normal, center ) + edge.d;
+			const float side = limen::vector::dot( edge.normal, center ) + edge.d;
 			if ( std::abs( side ) < 1.0e-4f ) continue;
 			const float sign = side < 0.0f ? 1.0f : -1.0f;
-			uf::stl::vector<pod::Vector3f> clipped;
+			limen::stl::vector<pod::Vector3f> clipped;
 			for ( size_t i = 0; i < polygon.size(); ++i ) {
 				const pod::Vector3f a = polygon[i], b = polygon[( i + 1 ) % polygon.size()];
-				const float da = sign * ( uf::vector::dot( edge.normal, a ) + edge.d ), db = sign * ( uf::vector::dot( edge.normal, b ) + edge.d );
+				const float da = sign * ( limen::vector::dot( edge.normal, a ) + edge.d ), db = sign * ( limen::vector::dot( edge.normal, b ) + edge.d );
 				if ( da <= 0.0f ) clipped.push_back( a );
 				if ( ( da < 0.0f && db > 0.0f ) || ( da > 0.0f && db < 0.0f ) ) clipped.push_back( a + ( b - a ) * ( da / ( da - db ) ) );
 			}
@@ -122,19 +122,19 @@ namespace impl {
 			if ( polygon.size() < 3 ) return 0.0f;
 		}
 		float radius = 0.0f;
-		for ( const auto& corner : polygon ) radius = std::max( radius, uf::vector::norm( corner - center ) );
+		for ( const auto& corner : polygon ) radius = std::max( radius, limen::vector::norm( corner - center ) );
 		return radius < big ? radius : 0.0f; // a portal that the edges did not close
 	}
 
-	void processRooms( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		auto& model = uf::graph::ownModel( import );
+	void processRooms( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& model = limen::graph::ownModel( import );
 		for ( const auto& room : ctx.rooms ) {
 			auto nodeID = model.nodes.size();
 			model.root.children.emplace_back(nodeID);
 			auto& node = model.nodes.emplace_back();
 			ctx.roomNodes[room.roomId] = nodeID;
 
-			uf::graph::builderOf( import, node ).name( FMT_FORMAT("room_{}", room.roomId) ).position( impl::convertPos_NewDark( room.center ) );
+			limen::graph::builderOf( import, node ).name( FMT_FORMAT("room_{}", room.roomId) ).position( impl::convertPos_NewDark( room.center ) );
 
 			pod::Vector3f localExtents = room.getSize();
 
@@ -146,7 +146,7 @@ namespace impl {
 			// room as a region: its box and where a viewer goes from it into portal rooms
 			{
 				const pod::Vector3f centre = impl::convertPos_NewDark( room.center );
-				const pod::Vector3f half = uf::vector::abs( impl::convertPos_NewDark( localExtents ) );
+				const pod::Vector3f half = limen::vector::abs( impl::convertPos_NewDark( localExtents ) );
 				auto& region = import.regions.emplace_back();
 				region.id = room.roomId;
 				region.node = (int32_t) nodeID;
@@ -161,29 +161,29 @@ namespace impl {
 				}
 			}
 
-			auto& builder = uf::graph::builderOf( import, node );
+			auto& builder = limen::graph::builderOf( import, node );
 			builder.set( "physics.type", "obb" );
 			builder.set( "physics.category", "trigger" );
 			builder.set( "physics.inertia", false );
 			builder.set( "physics.mass", 0.0f );
 			// extents seem wrong......
-			builder.set( "physics.extent", uf::vector::abs( impl::convertPos_NewDark( localExtents ) ) );
+			builder.set( "physics.extent", limen::vector::abs( impl::convertPos_NewDark( localExtents ) ) );
 		}
 	}
 
-	void parseWorld( uf::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader(ctx.buffer, item.start(), item.len());
+	void parseWorld( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+		limen::stl::reader reader(ctx.buffer, item.start(), item.len());
 
 		const auto* header = reader.read<impl::WRHeader>();
 		if ( !header ) return;
 
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-		auto& lightLayers = uf::graph::ofHolder<pod::LightLayers>( import ); // not `layers`: that is a face's below
-	#if !UF_ENV_DREAMCAST
-		uf::graph::builderOf( import ).set( "graph.ambient.follow", true );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		auto& lightLayers = limen::graph::ofHolder<pod::LightLayers>( import ); // not `layers`: that is a face's below
+	#if !LIMEN_ENV_DREAMCAST
+		limen::graph::builderOf( import ).set( "graph.ambient.follow", true );
 	#endif
-		auto& model = uf::graph::ownModel( import );
-		uf::stl::string meshName = "worldspawn";
+		auto& model = limen::graph::ownModel( import );
+		limen::stl::string meshName = "worldspawn";
 		model.meshes.emplace_back(meshName);
 
 		auto& mesh = resources.meshes[meshName];
@@ -192,14 +192,14 @@ namespace impl {
 		struct ParsedCell {
 			uint32_t cellIdx;
 			impl::WRCellHeader header;
-			uf::stl::vector<pod::Vector3f> vertices;
-			uf::stl::vector<impl::WRPolygon> polys;
-			uf::stl::vector<impl::WRPolygonTexturing> texInfo;
-			uf::stl::vector<uf::stl::vector<uint8_t>> polyIndices;
-			uf::stl::vector<impl::WRPlane> planes;
-			uf::stl::vector<impl::WRLightInfo> lmInfos;
-			uf::stl::vector<int16_t> animLightList;
-			uf::stl::vector<uint16_t> lightIndices;
+			limen::stl::vector<pod::Vector3f> vertices;
+			limen::stl::vector<impl::WRPolygon> polys;
+			limen::stl::vector<impl::WRPolygonTexturing> texInfo;
+			limen::stl::vector<limen::stl::vector<uint8_t>> polyIndices;
+			limen::stl::vector<impl::WRPlane> planes;
+			limen::stl::vector<impl::WRLightInfo> lmInfos;
+			limen::stl::vector<int16_t> animLightList;
+			limen::stl::vector<uint16_t> lightIndices;
 		};
 
 		struct Lightmap {
@@ -207,9 +207,9 @@ namespace impl {
 			pod::Atlas::hash_t hash;
 		};
 
-		uf::stl::vector<ParsedCell> cells( header->numCells );
-		uf::stl::unordered_map<uint32_t, uf::stl::vector<Lightmap>> faceLightmaps;
-		uf::stl::unordered_map<uint32_t, uf::stl::vector<pod::LightmapTile::Layer>> faceLayers;
+		limen::stl::vector<ParsedCell> cells( header->numCells );
+		limen::stl::unordered_map<uint32_t, limen::stl::vector<Lightmap>> faceLightmaps;
+		limen::stl::unordered_map<uint32_t, limen::stl::vector<pod::LightmapTile::Layer>> faceLayers;
 
 		for ( uint32_t c = 0; c < cells.size(); ++c ) {
 			auto& cell = cells[c];
@@ -251,7 +251,7 @@ namespace impl {
 				uint32_t totalLmBytes = lmSizeBytes * lmCount;
 
 				if ( lmSizeBytes > 0 && reader.remaining() >= totalLmBytes ) {
-					uf::stl::vector<uint16_t> samples;
+					limen::stl::vector<uint16_t> samples;
 					reader.read( w * h * lmCount, samples );
 
 					uint32_t faceID = (c << 16) | i;
@@ -272,8 +272,8 @@ namespace impl {
 									(float)((sample   ) & 0x1F),
 								} / 31.0f;
 
-								color = uf::vector::pow( color, 2.2f );
-								uf::quant::encodeRGBE( color, &image.pixels[(y * w + x) * 4] );
+								color = limen::vector::pow( color, 2.2f );
+								limen::quant::encodeRGBE( color, &image.pixels[(y * w + x) * 4] );
 							}
 						}
 
@@ -314,10 +314,10 @@ namespace impl {
 			}
 		}
 
-		uf::stl::vector<impl::Meshlet> unpartitionedMeshlets;
-		uf::stl::vector<uint32_t> indices;
-		uf::stl::vector<pod::Vector2f> uvs;
-		uf::stl::vector<pod::Vector2f> sts;
+		limen::stl::vector<impl::Meshlet> unpartitionedMeshlets;
+		limen::stl::vector<uint32_t> indices;
+		limen::stl::vector<pod::Vector2f> uvs;
+		limen::stl::vector<pod::Vector2f> sts;
 
 		for ( const auto& cell : cells ) {
 			uint8_t solidPolys = cell.header.numPolygons - cell.header.numPortals;
@@ -334,7 +334,7 @@ namespace impl {
 				sts.clear(); sts.resize(poly.count);
 
 				int32_t materialID = -1;
-				uf::stl::string matName = "";
+				limen::stl::string matName = "";
 				if ( texInfo.txt < ctx.textureToMaterialId.size() ) {
 					materialID = ctx.textureToMaterialId[texInfo.txt];
 					if ( materialID >= 0 && materialID < model.materials.size() ) {
@@ -351,8 +351,8 @@ namespace impl {
 
 				pod::Vector3f origin = cell.vertices[cell.polyIndices[p][texInfo.originVertex]];
 
-				pod::Vector2f mag2 = { uf::vector::dot(texInfo.axisU, texInfo.axisU), uf::vector::dot(texInfo.axisV, texInfo.axisV) };
-				float dotp = uf::vector::dot( texInfo.axisU, texInfo.axisV );
+				pod::Vector2f mag2 = { limen::vector::dot(texInfo.axisU, texInfo.axisU), limen::vector::dot(texInfo.axisV, texInfo.axisV) };
+				float dotp = limen::vector::dot( texInfo.axisU, texInfo.axisV );
 
 				pod::Vector2f sh = pod::Vector2f{ (float)texInfo.u, (float)texInfo.v } / 4096.0f;
 
@@ -383,7 +383,7 @@ namespace impl {
 					pod::Vector3f pos = cell.vertices[cell.polyIndices[p][v]];
 					pod::Vector3f vrel = pos - origin;
 
-					pod::Vector2f pr = { uf::vector::dot(texInfo.axisU, vrel), uf::vector::dot(texInfo.axisV, vrel) };
+					pod::Vector2f pr = { limen::vector::dot(texInfo.axisU, vrel), limen::vector::dot(texInfo.axisV, vrel) };
 					pod::Vector2f proj;
 
 					if ( dotp == 0.0f ) {
@@ -396,7 +396,7 @@ namespace impl {
 					uvs[v] = (proj + sh) / rs;
 					sts[v] = (proj * 4.0f) + lsh;
 
-					minSt = uf::vector::min(minSt, sts[v]);
+					minSt = limen::vector::min(minSt, sts[v]);
 				}
 
 				pod::Vector2f lmSh = {
@@ -426,21 +426,21 @@ namespace impl {
 					meshlet.indices.emplace_back(indices[t + 1]);
 				}
 
-			#if !UF_ENV_DREAMCAST
-				// a polygon's lightmap average as an ambient probe half a metre along its normal, for uf::graph::followAmbient
+			#if !LIMEN_ENV_DREAMCAST
+				// a polygon's lightmap average as an ambient probe half a metre along its normal, for limen::graph::followAmbient
 				if ( auto it = faceLightmaps.find( faceID ); it != faceLightmaps.end() && !it->second.empty() ) {
 					const auto& pixels = it->second.front().image.pixels;
 					pod::Vector3f sum = { 0, 0, 0 };
 					const size_t texels = pixels.size() / 4;
-					for ( size_t k = 0; k < texels; ++k ) sum += uf::quant::decodeRGBE( &pixels[k * 4] );
+					for ( size_t k = 0; k < texels; ++k ) sum += limen::quant::decodeRGBE( &pixels[k * 4] );
 					if ( texels > 0 ) {
 						sum = sum / (float) texels;
 						pod::Vector3f centre = { 0, 0, 0 };
 						for ( uint8_t v = 0; v < poly.count; ++v ) centre += meshlet.vertices[indices[v]].position;
 						centre = centre / (float) poly.count;
-						const pod::Vector3f normal = uf::vector::normalize( impl::convertPos_NewDark( plane.normal, 1.0f ) );
+						const pod::Vector3f normal = limen::vector::normalize( impl::convertPos_NewDark( plane.normal, 1.0f ) );
 						const pod::Vector3f cube[6] = { sum, sum, sum, sum, sum, sum };
-						uf::graph::ambient::add( uf::graph::ofHolder<pod::AmbientProbes>( import ), centre + normal * 0.5f, cube, uf::graph::tokenOf( import ) );
+						limen::graph::ambient::add( limen::graph::ofHolder<pod::AmbientProbes>( import ), centre + normal * 0.5f, cube, limen::graph::tokenOf( import ) );
 					}
 				}
 			#endif
@@ -451,7 +451,7 @@ namespace impl {
 
 		if ( unpartitionedMeshlets.empty() ) return;
 
-		uf::meshgrid::Grid grid;
+		limen::meshgrid::Grid grid;
 		grid.divisions = {8, 1, 8};
 
 		for ( size_t i = 0; i < unpartitionedMeshlets.size(); ++i ) {
@@ -459,22 +459,22 @@ namespace impl {
 			mlet.primitive.drawCommand.indices = mlet.indices.size();
 			mlet.primitive.drawCommand.vertices = mlet.vertices.size();
 			mlet.primitive.instance.primitiveID = (uint32_t)i;
-			mlet.primitive.instance.bounds = uf::mesh::bounds( mlet.vertices );
+			mlet.primitive.instance.bounds = limen::mesh::bounds( mlet.vertices );
 
-			uf::mesh::tangents( mlet.vertices, mlet.indices );
+			limen::mesh::tangents( mlet.vertices, mlet.indices );
 		}
 
-		auto partitioned = uf::meshgrid::partition( grid, unpartitionedMeshlets, EPS, true, true );
+		auto partitioned = limen::meshgrid::partition( grid, unpartitionedMeshlets, EPS, true, true );
 
-		uf::stl::unordered_map<size_t, uf::stl::vector<impl::Meshlet>> nodeGroups;
+		limen::stl::unordered_map<size_t, limen::stl::vector<impl::Meshlet>> nodeGroups;
 		for ( auto& slice : partitioned ) {
 			nodeGroups[slice.primitive.instance.auxID].emplace_back(std::move(slice));
 		}
 
-		uf::stl::vector<impl::Meshlet> finalPartitioned;
+		limen::stl::vector<impl::Meshlet> finalPartitioned;
 
 		for ( auto& [nodeID, slices] : nodeGroups ) {
-			uf::stl::unordered_set<uint32_t> uniqueFaces;
+			limen::stl::unordered_set<uint32_t> uniqueFaces;
 			for ( const auto& slice : slices ) {
 				if ( slice.primitive.instance.lightmapID != -1 ) {
 					uniqueFaces.insert(slice.primitive.instance.lightmapID);
@@ -493,13 +493,13 @@ namespace impl {
 							tile.size = { (uint32_t) entry.image.size.x, (uint32_t) entry.image.size.y };
 							tile.base = entry.image.pixels;
 							tile.layers = layers->second;
-							uf::stl::vector<uint8_t> pixels( (size_t) tile.size.x * tile.size.y * 4 );
-							uf::lightmap::composite( tile, lightLayers, pixels.data() );
+							limen::stl::vector<uint8_t> pixels( (size_t) tile.size.x * tile.size.y * 4 );
+							limen::lightmap::composite( tile, lightLayers, pixels.data() );
 							pod::Image summed = entry.image;
 							summed.pixels = std::move( pixels );
-							uf::atlas::add( nodeAtlas, summed, entry.hash );
+							limen::atlas::add( nodeAtlas, summed, entry.hash );
 						} else {
-							uf::atlas::add( nodeAtlas, entry.image, entry.hash );
+							limen::atlas::add( nodeAtlas, entry.image, entry.hash );
 						}
 					}
 				}
@@ -512,11 +512,11 @@ namespace impl {
 
 				auto lightmapKey = FMT_FORMAT("lightmap.node_{}", nodeID);
 
-				uf::atlas::generate(nodeAtlas, 1);
+				limen::atlas::generate(nodeAtlas, 1);
 				auto& imageKey = model.images.emplace_back(lightmapKey);
 				auto& textureKey = model.textures.emplace_back(lightmapKey);
 
-				resources.images[imageKey].data = uf::atlas::get( nodeAtlas );
+				resources.images[imageKey].data = limen::atlas::get( nodeAtlas );
 				resources.textures[textureKey].index = imageID;
 
 				// where the polygons that have animated lights are in it
@@ -536,7 +536,7 @@ namespace impl {
 				resources.images[lightmapKey].lightmap = true;
 			}
 
-			uf::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
+			limen::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
 
 			for ( auto& slice : slices ) {
 				uint32_t matID = slice.primitive.instance.materialID;
@@ -558,7 +558,7 @@ namespace impl {
 						uint32_t c = faceID >> 16;
 						uint32_t p = faceID & 0xFFFF;
 						pod::Atlas::hash_t hash = FMT_FORMAT("c_{}_p_{}", c, p);
-						vert.st = uf::atlas::mapUv(nodeAtlas, vert.st, hash);
+						vert.st = limen::atlas::mapUv(nodeAtlas, vert.st, hash);
 					}
 					merged.vertices.emplace_back(std::move(vert));
 				}
@@ -574,9 +574,9 @@ namespace impl {
 			mlet.primitive.drawCommand.indices = mlet.indices.size();
 			mlet.primitive.drawCommand.vertices = mlet.vertices.size();
 			mlet.primitive.instance.primitiveID = primitiveID++;
-			mlet.primitive.instance.bounds = uf::mesh::bounds( mlet.vertices );
+			mlet.primitive.instance.bounds = limen::mesh::bounds( mlet.vertices );
 
-			uf::mesh::tangents( mlet.vertices, mlet.indices );
+			limen::mesh::tangents( mlet.vertices, mlet.indices );
 		}
 
 		mesh.compile( finalPartitioned, primitives );
@@ -584,19 +584,19 @@ namespace impl {
 		if ( !lightLayers.empty() ) {
 			size_t tiles = 0;
 			for ( auto& pair : lightLayers.atlases ) tiles += pair.second.size();
-			uf::stl::vector<int32_t> ids;
+			limen::stl::vector<int32_t> ids;
 			for ( auto& pair : lightLayers.atlases ) for ( auto& tile : pair.second ) for ( auto& layer : tile.layers ) if ( std::find( ids.begin(), ids.end(), layer.id ) == ids.end() ) ids.emplace_back( layer.id );
 			std::sort( ids.begin(), ids.end() );
-			uf::stl::string list;
+			limen::stl::string list;
 			for ( size_t i = 0; i < ids.size() && i < 16; ++i ) list += FMT_FORMAT( "{} ", ids[i] );
-			UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB, {} lights (objects {}...)", tiles, lightLayers.atlases.size(), lightLayers.bytes() / 1024.0, ids.size(), list);
+			LIMEN_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB, {} lights (objects {}...)", tiles, lightLayers.atlases.size(), lightLayers.bytes() / 1024.0, ids.size(), list);
 		}
 
 		auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
-		uf::graph::builderOf( import, node ).name( "worldspawn" );
+		limen::graph::builderOf( import, node ).name( "worldspawn" );
 		node.mesh = (int32_t)(model.meshes.size() - 1);
-		uf::graph::describeWorld( import, node ); // a static body of its mesh; its regions are the rooms
+		limen::graph::describeWorld( import, node ); // a static body of its mesh; its regions are the rooms
 		model.root.children.emplace_back(nodeID);
 	}
 }

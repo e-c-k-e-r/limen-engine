@@ -1,30 +1,30 @@
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
-#include "../../engine/ext/light/behavior.h"
+#include "../../engine/light/behavior.h"
 
 namespace impl {
 	// do not load these
-	uf::stl::unordered_set<uf::stl::string> modelBlacklist = {
+	limen::stl::unordered_set<limen::stl::string> modelBlacklist = {
 		"playbox.bin",
 		"fx_particle.bin",
 		"spark_.bin"
 	};
-	void loadObjects( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		auto& mission = uf::graph::ownModel( import );
+	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& mission = limen::graph::ownModel( import );
 		for ( auto objectID = 0; objectID < ctx.objects.size(); ++objectID ) {
 			if ( !ctx.objects[objectID] ) continue; // inactive object
 			if ( ctx.properties.position.count(objectID) == 0 ) continue; // no position bound
 
 			auto nodeID = mission.nodes.size();
 			auto& node = mission.nodes.emplace_back();
-			auto& builder = uf::graph::builderOf( import, node );
+			auto& builder = limen::graph::builderOf( import, node );
 			auto& object = ctx.nodeObjects[nodeID];
 
 			// bind name: own, else the archetype's
-			const uf::stl::string archetype = ctx.archetypeName( objectID );
+			const limen::stl::string archetype = ctx.archetypeName( objectID );
 			const auto own = ctx.archetypes.find( objectID );
 			if ( ctx.customNames.count(objectID) ) {
-				builder.name( uf::stl::string(ctx.customNames.at(objectID).c_str()) );
+				builder.name( limen::stl::string(ctx.customNames.at(objectID).c_str()) );
 			} else if ( own != ctx.archetypes.end() && !own->second.empty() ) {
 				builder.name( own->second );
 				object.name = own->second;
@@ -45,11 +45,11 @@ namespace impl {
 				auto facing = pod::Vector3f{ position.facing[0], position.facing[2], position.facing[1] } * -M_PI / 32768.0f;
 				if ( hasPose ) facing.x = facing.z = 0.0f;
 
-				auto qPitch   = uf::quaternion::axisAngle(pod::Vector3f{1.0f, 0.0f, 0.0f}, facing.x);
-				auto qHeading = uf::quaternion::axisAngle(pod::Vector3f{0.0f, 1.0f, 0.0f}, facing.y);
-				auto qBank	  = uf::quaternion::axisAngle(pod::Vector3f{0.0f, 0.0f, 1.0f}, facing.z);
+				auto qPitch   = limen::quaternion::axisAngle(pod::Vector3f{1.0f, 0.0f, 0.0f}, facing.x);
+				auto qHeading = limen::quaternion::axisAngle(pod::Vector3f{0.0f, 1.0f, 0.0f}, facing.y);
+				auto qBank	  = limen::quaternion::axisAngle(pod::Vector3f{0.0f, 0.0f, 1.0f}, facing.z);
 
-				builder.position( impl::convertPos_NewDark( position.position ) ).orientation( uf::quaternion::multiply(qHeading, uf::quaternion::multiply(qBank, qPitch)) );
+				builder.position( impl::convertPos_NewDark( position.position ) ).orientation( limen::quaternion::multiply(qHeading, limen::quaternion::multiply(qBank, qPitch)) );
 			}
 
 			// bind the model's scale along the object's x, y, z; ours are x, z, y
@@ -77,14 +77,14 @@ namespace impl {
 			}
 
 			// bind model
-			uf::stl::string modelName, meshPath;
+			limen::stl::string modelName, meshPath;
 			if ( ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) {
-				uf::stl::string model = uf::stl::string(modelName.c_str());
+				limen::stl::string model = limen::stl::string(modelName.c_str());
 				std::transform( model.begin(), model.end(), model.begin(), ::tolower );
 
 				if ( !model.ends_with(".bin") ) model += ".bin";
 
-				uf::stl::string path = "OBJ://" + model;
+				limen::stl::string path = "OBJ://" + model;
 				meshPath = path;
 				auto it = std::find( mission.meshes.begin(), mission.meshes.end(), path );
 				if ( it != mission.meshes.end() ) {
@@ -136,7 +136,7 @@ namespace impl {
 			PropertyAmbient ambient;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.ambient, ambient ) ) {
 				auto& sound = object.ambient.emplace();
-				sound.schema = uf::stl::string( ambient.schemaName, strnlen( ambient.schemaName, 16 ) );
+				sound.schema = limen::stl::string( ambient.schemaName, strnlen( ambient.schemaName, 16 ) );
 				sound.volume = ambient.override_volume;
 				sound.radius = ambient.radius * impl::darkToMeters;
 				sound.flags = ambient.flags;
@@ -146,7 +146,7 @@ namespace impl {
 			object.scripts = ctx.scriptsOf( objectID );
 
 			// bind UseMsg: the game's string for its name, else its inline text
-			uf::stl::string useMsg;
+			limen::stl::string useMsg;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.useMsg, useMsg ) ) object.message = impl::useMessage( ctx.useMessages, useMsg );
 
 			// bind render states: unlit, see-through, self-lit
@@ -189,7 +189,7 @@ namespace impl {
 			PropertyPhysType physType;
 			// to-do: optimize this as it incurs ~1.5ms even with everything being marked as static
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.physType, physType ) && physType.type != impl::PropertyPhysType::NONE ) {
-				auto& physics = uf::graph::builderOf( import, node );
+				auto& physics = limen::graph::builderOf( import, node );
 
 				if ( physType.type == impl::PropertyPhysType::OBB ) {
 					physics.set( "physics.type", "obb" );
@@ -234,10 +234,10 @@ namespace impl {
 				if ( ctx.findInheritedProperty( objectID, ctx.properties.physDims, physDims ) ) {
 					if ( physType.type == impl::PropertyPhysType::OBB ) {
 						pod::Vector3f center = impl::convertPos_NewDark( physDims.offset[0] ) * physicalScale;
-						pod::Vector3f extent = impl::convertPos_NewDark( uf::vector::abs( physDims.size ) ) * 0.5f * physicalScale;
+						pod::Vector3f extent = impl::convertPos_NewDark( limen::vector::abs( physDims.size ) ) * 0.5f * physicalScale;
 
 						// a unit of slack in the world: the player is 1.2 wide; the dims are the model's, its scale scales them
-						if ( physAttr.edge_trigger != 0 ) extent += uf::vector::divide( impl::darkToMeters, uf::vector::abs( builder.draft().transform.scale ) );
+						if ( physAttr.edge_trigger != 0 ) extent += limen::vector::divide( impl::darkToMeters, limen::vector::abs( builder.draft().transform.scale ) );
 						if ( extent > 0.f ) physics.set( "physics.extent", extent );
 						if ( !(center == 0.f) ) physics.set( "physics.center", center );
 					} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {
@@ -256,7 +256,7 @@ namespace impl {
 					if ( !(angVel == 0.f) ) physics.set( "physics.angularVelocity", angVel );
 				}
 			} else if ( node.mesh != -1 && (isDoor || isFrobbable) ) {
-				auto& physics = uf::graph::builderOf( import, node );
+				auto& physics = limen::graph::builderOf( import, node );
 				physics.set( "physics.type", "obb" );
 				physics.set( "physics.mass", 0.0f );
 			}
@@ -280,8 +280,8 @@ namespace impl {
 				float radiusFactor = 1.2f * ratio;
 				float intensityFactor = 0.05f * ratio * ratio;
 				// in the host's space, undoing the host's model scale; a point light as bright as its source, the import scales it
-				auto& lit = uf::graph::builderOf( import, (int32_t) lightNodeID ).name( lightNodeName ).position( impl::convertPos_NewDark( light.offset ) / hostScale ).prefab( "/light.json" )
-					.set( "light.type", ext::LightBehavior::POINT ).set( "light.color", impl::hsbToRgb( lightColor.hue, lightColor.saturation ) ).set( "light.power", light.brightness * intensityFactor );
+				auto& lit = limen::graph::builderOf( import, (int32_t) lightNodeID ).name( lightNodeName ).position( impl::convertPos_NewDark( light.offset ) / hostScale ).prefab( "/light.json" )
+					.set( "light.type", limen::LightBehavior::POINT ).set( "light.color", impl::hsbToRgb( lightColor.hue, lightColor.saturation ) ).set( "light.power", light.brightness * intensityFactor );
 				if ( light.radius * radiusFactor > 0.0f ) lit.set( "light.range", light.radius * radiusFactor );
 				mission.nodes[nodeID].children.emplace_back(lightNodeID);
 
@@ -291,11 +291,11 @@ namespace impl {
 			// a creature in a pose: bones and pose on them, after the others since they add nodes and earlier references are bad past here
 			// the pose is a motion by name or the database's for some tags, at a frame; none is where the mission saved it
 			if ( hasPose && mission.nodes[nodeID].mesh >= 0 && ctx.skeletons.count( meshPath ) ) {
-				uf::stl::unordered_map<int32_t, pod::Vector4f> rotations;
+				limen::stl::unordered_map<int32_t, pod::Vector4f> rotations;
 				bool posed = false;
 				if ( hasCretPose ) {
-					uf::stl::string motion = cretPose.type == 1 ? uf::stl::string( cretPose.motion, strnlen( cretPose.motion, 80 ) ) : uf::stl::string();
-					if ( cretPose.type == 0 ) ctx.motions.find( hasSaved ? impl::actorOfCreature( ctx.creatures.at( objectID ).type ) : 0, uf::stl::string( cretPose.motion, strnlen( cretPose.motion, 80 ) ), motion );
+					limen::stl::string motion = cretPose.type == 1 ? limen::stl::string( cretPose.motion, strnlen( cretPose.motion, 80 ) ) : limen::stl::string();
+					if ( cretPose.type == 0 ) ctx.motions.find( hasSaved ? impl::actorOfCreature( ctx.creatures.at( objectID ).type ) : 0, limen::stl::string( cretPose.motion, strnlen( cretPose.motion, 80 ) ), motion );
 					posed = !motion.empty() && impl::readPose( motion, cretPose.frac, rotations );
 				}
 				// no pose and no turned joint means not started, plays its idle unless `dark.creatures.idle` is false
@@ -305,10 +305,10 @@ namespace impl {
 					for ( const auto& q : ctx.creatures.at( objectID ).rotations ) turned += std::abs( q.x ) + std::abs( q.y ) + std::abs( q.z );
 					living = turned < 1.0e-3f;
 				}
-				uf::stl::string idle;
+				limen::stl::string idle;
 				impl::MotionClip clip;
 				if ( living ) {
-					uf::stl::string tags;
+					limen::stl::string tags;
 					ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );
 					tags += tags.empty() ? "stand" : ", stand";
 					if ( import.importer.dark.idle && ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, idle ) && impl::readClip( idle, clip ) ) {
@@ -322,21 +322,21 @@ namespace impl {
 					posed = !rotations.empty();
 				}
 				if ( posed ) {
-					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.draft().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
+					LIMEN_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.draft().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
-					uf::graph::builderOf( import ).set( "graph.renderer.skinned", true );
+					limen::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 				} else {
-					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, builder.draft().name );
+					LIMEN_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, builder.draft().name );
 				}
 			} else if ( hasPose ) {
-				UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): {} {}", objectID, builder.draft().name, mission.nodes[nodeID].mesh < 0 ? "no mesh" : "no skeleton for", meshPath );
+				LIMEN_MSG_DEBUG_IN( Asset, "Creature {} ({}): {} {}", objectID, builder.draft().name, mission.nodes[nodeID].mesh < 0 ? "no mesh" : "no skeleton for", meshPath );
 			}
 		}
 	}
 
-	void processLinks( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		uf::stl::unordered_map<int32_t, size_t> objectToNode;
+	void processLinks( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		limen::stl::unordered_map<int32_t, size_t> objectToNode;
 		for ( size_t i = 0, count = import.model->nodes.size(); i < count; ++i ) {
 			auto object = ctx.nodeObjects.find( i );
 			if ( object != ctx.nodeObjects.end() && object->second.id >= 0 ) objectToNode[object->second.id] = i;
@@ -346,7 +346,7 @@ namespace impl {
 		for ( const auto& link : ctx.links ) {
 			if ( !objectToNode.count(link.sourceId) ) continue;
 
-			uf::stl::string flavor = "";
+			limen::stl::string flavor = "";
 			if ( ctx.linkFlavorNames.count(link.flavor) ) {
 				flavor = ctx.linkFlavorNames.at(link.flavor);
 			} else {
@@ -359,7 +359,7 @@ namespace impl {
 			// the game takes the link whose data is the player's number, 0, or else one with none; the data isn't read
 			if ( flavor == "PlayerFactory" && !hasStart ) {
 				hasStart = true;
-				uf::graph::builderOf( import, (int32_t) sourceIdx ).name( "info_player_start" );
+				limen::graph::builderOf( import, (int32_t) sourceIdx ).name( "info_player_start" );
 			}
 
 			if ( !objectToNode.count(link.destId) ) continue;
@@ -367,7 +367,7 @@ namespace impl {
 			size_t destIdx  = objectToNode[link.destId];
 			auto& connection = ctx.nodeObjects[sourceIdx].links.emplace_back();
 			connection.flavor = flavor;
-			connection.node = uf::graph::nameOf( import, (int32_t) destIdx );
+			connection.node = limen::graph::nameOf( import, (int32_t) destIdx );
 			connection.object = link.destId;
 
 			auto& inConnection = ctx.nodeObjects[destIdx].from.emplace_back();

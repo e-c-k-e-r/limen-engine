@@ -1,11 +1,11 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 #include <bitset>
-#include <uf/ext/vulkan/texture.h>
-#include <uf/ext/vulkan/texturetable.h>
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/utils/image/image.h>
+#include <limen/ext/vulkan/texture.h>
+#include <limen/ext/vulkan/texturetable.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/utils/image/image.h>
 #include "./readback.inl" // shared with RenderMode::screenshot: same readback, same traps
-#include <uf/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/vulkan.h>
 
 ext::vulkan::Texture2D ext::vulkan::Texture2D::empty;
 ext::vulkan::Texture3D ext::vulkan::Texture3D::empty;
@@ -13,7 +13,7 @@ ext::vulkan::TextureCube ext::vulkan::TextureCube::empty;
 
 VkFormat ext::vulkan::Texture::DefaultFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
-uf::stl::vector<ext::vulkan::Sampler> ext::vulkan::Sampler::samplers;
+limen::stl::vector<ext::vulkan::Sampler> ext::vulkan::Sampler::samplers;
 
 namespace {
 	void enforceFilterFromFormat( ext::vulkan::Sampler::Descriptor& descriptor, VkFormat format ) {
@@ -387,8 +387,8 @@ void ext::vulkan::Texture::setImageLayout(
 	setImageLayout(cmdbuffer, image, oldImageLayout, newImageLayout, subresourceRange);
 }
 void ext::vulkan::Texture::loadFromFile(
-	const uf::stl::string& filename, 
-	uf::renderer::enums::Format::type_t neutralFormat,
+	const limen::stl::string& filename, 
+	limen::renderer::enums::Format::type_t neutralFormat,
 	VkImageUsageFlags usage,
 	VkImageLayout layout,
 	VkImageCreateFlags flags
@@ -397,21 +397,21 @@ void ext::vulkan::Texture::loadFromFile(
 	return loadFromFile( filename, ext::vulkan::device, format, usage, layout, flags );
 }
 void ext::vulkan::Texture::loadFromFile(
-	const uf::stl::string& filename, 
+	const limen::stl::string& filename, 
 	Device& device,
-	uf::renderer::enums::Format::type_t neutralFormat,
+	limen::renderer::enums::Format::type_t neutralFormat,
 	VkImageUsageFlags usage,
 	VkImageLayout layout,
 	VkImageCreateFlags flags
 ) {
 	VkFormat format = (VkFormat) neutralFormat;
 	pod::Image image;
-	uf::image::open( image, filename );
+	limen::image::open( image, filename );
 	return loadFromImage( image, device, format, usage, layout, flags );
 }
 void ext::vulkan::Texture::loadFromImage(
 	const pod::Image& image,
-	uf::renderer::enums::Format::type_t neutralFormat,
+	limen::renderer::enums::Format::type_t neutralFormat,
 	VkImageUsageFlags usage,
 	VkImageLayout layout,
 	VkImageCreateFlags flags
@@ -422,7 +422,7 @@ void ext::vulkan::Texture::loadFromImage(
 void ext::vulkan::Texture::loadFromImage(
 	const pod::Image& image,
 	Device& device,
-	uf::renderer::enums::Format::type_t neutralFormat,
+	limen::renderer::enums::Format::type_t neutralFormat,
 	VkImageUsageFlags usage,
 	VkImageLayout layout,
 	VkImageCreateFlags flags
@@ -436,7 +436,7 @@ void ext::vulkan::Texture::loadFromImage(
 				case 8:  format = srgb ? VK_FORMAT_R8_SRGB : VK_FORMAT_R8_UNORM; break;
 				case 16: format = VK_FORMAT_R16_SFLOAT; break;
 				case 32: format = VK_FORMAT_R32_SFLOAT; break;
-				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		// RG
@@ -445,7 +445,7 @@ void ext::vulkan::Texture::loadFromImage(
 				case 16: format = srgb ? VK_FORMAT_R8G8_SRGB : VK_FORMAT_R8G8_UNORM; break;
 				case 32: format = VK_FORMAT_R16G16_SFLOAT; break;
 				case 64: format = VK_FORMAT_R32G32_SFLOAT; break;
-				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		// RGB
@@ -454,7 +454,7 @@ void ext::vulkan::Texture::loadFromImage(
 				case 24: format = srgb ? VK_FORMAT_R8G8B8_SRGB : VK_FORMAT_R8G8B8_UNORM; break;
 				case 48: format = VK_FORMAT_R16G16B16_SFLOAT; break;
 				case 96: format = VK_FORMAT_R32G32B32_SFLOAT; break;
-				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		// RGBA
@@ -463,11 +463,11 @@ void ext::vulkan::Texture::loadFromImage(
 				case 32:  format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM; break;
 				case 64:  format = VK_FORMAT_R16G16B16A16_SFLOAT; break; // 16-bit HDR
 				case 128: format = VK_FORMAT_R32G32B32A32_SFLOAT; break; // 32-bit HDR
-				default:  UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default:  LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		default:
-			UF_EXCEPTION("Vulkan error: unsupported channels of {}", image.channels );
+			LIMEN_EXCEPTION("Vulkan error: unsupported channels of {}", image.channels );
 		break;
 	}
 
@@ -489,7 +489,7 @@ void ext::vulkan::Texture::loadFromImage(
 void ext::vulkan::Texture::fromBuffers(
 	void* buffer,
 	VkDeviceSize bufferSize,
-	uf::renderer::enums::Format::type_t neutralFormat,
+	limen::renderer::enums::Format::type_t neutralFormat,
 	uint32_t texWidth,
 	uint32_t texHeight,
 	uint32_t texDepth,
@@ -506,7 +506,7 @@ void ext::vulkan::Texture::fromBuffers(
 void ext::vulkan::Texture::fromBuffers(
 	void* data,
 	VkDeviceSize bufferSize,
-	uf::renderer::enums::Format::type_t neutralFormat,
+	limen::renderer::enums::Format::type_t neutralFormat,
 	uint32_t texWidth,
 	uint32_t texHeight,
 	uint32_t texDepth,
@@ -525,7 +525,7 @@ void ext::vulkan::Texture::fromBuffers(
 	if ( this->mips == 0 ) {
 		this->mips = 1;
 	} else {
-		this->mips = uf::vector::mips( pod::Vector3ui{ texWidth, texHeight, texDepth } );
+		this->mips = limen::vector::mips( pod::Vector3ui{ texWidth, texHeight, texDepth } );
 		// cringe override for 3D textures that explicitly request mipmapping
 		if ( texDepth <= 1 ) {
 			VkFormatProperties formatProperties;
@@ -537,7 +537,7 @@ void ext::vulkan::Texture::fromBuffers(
 		}
 	}
 
-	uf::stl::vector<uint32_t> queueFamilyIndices = {};
+	limen::stl::vector<uint32_t> queueFamilyIndices = {};
 	if ( std::find( queueFamilyIndices.begin(), queueFamilyIndices.end(), device.queueFamilyIndices.graphics ) == queueFamilyIndices.end() ) queueFamilyIndices.emplace_back(device.queueFamilyIndices.graphics);
 	if ( std::find( queueFamilyIndices.begin(), queueFamilyIndices.end(), device.queueFamilyIndices.present ) == queueFamilyIndices.end() ) queueFamilyIndices.emplace_back(device.queueFamilyIndices.present);
 	if ( std::find( queueFamilyIndices.begin(), queueFamilyIndices.end(), device.queueFamilyIndices.compute ) == queueFamilyIndices.end() ) queueFamilyIndices.emplace_back(device.queueFamilyIndices.compute);
@@ -604,7 +604,7 @@ void ext::vulkan::Texture::fromBuffers(
 
 	{
 		auto commandBuffer = device.fetchCommandBuffer(ext::vulkan::QueueEnum::GRAPHICS);
-		device.UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+		device.LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 		ext::vulkan::Texture::setImageLayout( commandBuffer, image, VK_IMAGE_LAYOUT_UNDEFINED, (this->layout = layout), viewCreateInfo.subresourceRange );
 		device.flushCommandBuffer(commandBuffer);
 	}
@@ -644,7 +644,7 @@ void ext::vulkan::Texture::fromBuffers(
 	this->updateDescriptors();
 }
 
-void ext::vulkan::Texture::asRenderTarget( Device& device, uint32_t width, uint32_t height, uf::renderer::enums::Format::type_t neutralFormat ) {
+void ext::vulkan::Texture::asRenderTarget( Device& device, uint32_t width, uint32_t height, limen::renderer::enums::Format::type_t neutralFormat ) {
 	VkFormat format = (VkFormat) neutralFormat;
 	// Prepare blit target texture
 	this->initialize( device, width, height );
@@ -852,7 +852,7 @@ void ext::vulkan::Texture::update( void* data, VkDeviceSize bufferSize, VkImageL
 		subresourceRange
 	);
 	// Copy mip levels from staging buffer
-	device.UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffer" );
+	device.LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffer" );
 	vkCmdCopyBufferToImage(
 		commandBuffer,
 		staging.buffer,
@@ -918,7 +918,7 @@ void ext::vulkan::Texture::generateMipmaps( VkCommandBuffer commandBuffer, uint3
 	VkFormatProperties formatProperties;
 	vkGetPhysicalDeviceFormatProperties(device.physicalDevice, format, &formatProperties);
 	if (!(formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
-		UF_MSG_ERROR("Texture image format does not support linear blitting: {}", format);
+		LIMEN_MSG_ERROR("Texture image format does not support linear blitting: {}", format);
 		blitting = false;
 	}
 
@@ -979,7 +979,7 @@ void ext::vulkan::Texture::generateMipmaps( VkCommandBuffer commandBuffer, uint3
 			blit.dstSubresource.baseArrayLayer = layer;
 			blit.dstSubresource.layerCount = 1;
 
-			device.UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "blitImage" );
+			device.LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "blitImage" );
 			vkCmdBlitImage(
 				commandBuffer,
 				image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -988,7 +988,7 @@ void ext::vulkan::Texture::generateMipmaps( VkCommandBuffer commandBuffer, uint3
 				filter
 			);
 		} else {
-			UF_MSG_ERROR("mipmapping not supported without blitting");
+			LIMEN_MSG_ERROR("mipmapping not supported without blitting");
 		}
 
 		// transition previous layer back
@@ -1013,16 +1013,16 @@ void ext::vulkan::Texture::generateMipmaps( VkCommandBuffer commandBuffer, uint3
 pod::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
 	pod::Image image;
 	if ( !device ) {
-		UF_MSG_DEBUG_IN(Render, "no device attached");
+		LIMEN_MSG_DEBUG_IN(Render, "no device attached");
 		return image;
 	}
 	if ( !this->image || !this->width || !this->height ) return image;
 	if ( !readback::usable(device->physicalDevice, this->format) ) {
-		UF_MSG_WARNING("screenshot: texture format {} cannot be staged for readback", (uint32_t)this->format);
+		LIMEN_MSG_WARNING("screenshot: texture format {} cannot be staged for readback", (uint32_t)this->format);
 		return image;
 	}
 	if ( !(this->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ) { // the copy reads nothing, and RADV is the generous one here
-		UF_MSG_WARNING("screenshot: a {}x{} texture was not created with TRANSFER_SRC usage", this->width, this->height);
+		LIMEN_MSG_WARNING("screenshot: a {}x{} texture was not created with TRANSFER_SRC usage", this->width, this->height);
 		return image;
 	}
 
@@ -1035,7 +1035,7 @@ pod::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
 	VmaAllocationCreateInfo allocationCreateInfo = {};
 	allocationCreateInfo.usage = VMA_MEMORY_USAGE_GPU_TO_CPU;
 	if ( vmaCreateImage(allocator, &imageCreateInfo, &allocationCreateInfo, &temporary, &allocation, &allocationInfo) != VK_SUCCESS ) { // a screenshot must not kill the session
-		UF_MSG_WARNING("screenshot: readback image failed to create at {}x{} format {}", this->width, this->height, (uint32_t)this->format);
+		LIMEN_MSG_WARNING("screenshot: readback image failed to create at {}x{} format {}", this->width, this->height, (uint32_t)this->format);
 		return image;
 	}
 	VK_REGISTER_HANDLE( temporary );
@@ -1054,7 +1054,7 @@ pod::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
 	region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 	region.extent = { this->width, this->height, 1 };
 
-	device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyImage" );
+	device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyImage" );
 	vkCmdCopyImage( commandBuffer, this->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, temporary, VK_IMAGE_LAYOUT_GENERAL, 1, &region );
 
 	readback::subresource(staging, temporary, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
@@ -1075,20 +1075,20 @@ pod::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
 pod::Image ext::vulkan::Texture3D::screenshot( uint32_t layerID ) {
 	pod::Image image;
 	if ( !device ) {
-		UF_MSG_DEBUG_IN(Render, "no device attached");
+		LIMEN_MSG_DEBUG_IN(Render, "no device attached");
 		return image;
 	}
 	if ( !this->image || !this->width || !this->height ) return image;
 	if ( !readback::usable(device->physicalDevice, this->format) ) {
-		UF_MSG_WARNING("screenshot: volume format {} cannot be staged for readback", (uint32_t)this->format);
+		LIMEN_MSG_WARNING("screenshot: volume format {} cannot be staged for readback", (uint32_t)this->format);
 		return image;
 	}
 	if ( !(this->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ) {
-		UF_MSG_WARNING("screenshot: a volume texture was not created with TRANSFER_SRC usage");
+		LIMEN_MSG_WARNING("screenshot: a volume texture was not created with TRANSFER_SRC usage");
 		return image;
 	}
 	if ( this->depth && layerID >= this->depth ) {
-		UF_MSG_WARNING("screenshot: volume slice {} is out of range ({})", layerID, this->depth);
+		LIMEN_MSG_WARNING("screenshot: volume slice {} is out of range ({})", layerID, this->depth);
 		return image;
 	}
 
@@ -1102,7 +1102,7 @@ pod::Image ext::vulkan::Texture3D::screenshot( uint32_t layerID ) {
 	VmaAllocationCreateInfo allocationCreateInfo = {};
 	allocationCreateInfo.usage = VMA_MEMORY_USAGE_GPU_TO_CPU;
 	if ( vmaCreateImage(allocator, &imageCreateInfo, &allocationCreateInfo, &temporary, &allocation, &allocationInfo) != VK_SUCCESS ) {
-		UF_MSG_WARNING("screenshot: volume readback image failed to create at {}x{}", this->width, this->height);
+		LIMEN_MSG_WARNING("screenshot: volume readback image failed to create at {}x{}", this->width, this->height);
 		return image;
 	}
 	VK_REGISTER_HANDLE( temporary );
@@ -1121,7 +1121,7 @@ pod::Image ext::vulkan::Texture3D::screenshot( uint32_t layerID ) {
 	region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 	region.extent = { this->width, this->height, 1 };
 
-	device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyImage" );
+	device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyImage" );
 	vkCmdCopyImage( commandBuffer, this->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, temporary, VK_IMAGE_LAYOUT_GENERAL, 1, &region );
 
 	readback::subresource(staging, temporary, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);

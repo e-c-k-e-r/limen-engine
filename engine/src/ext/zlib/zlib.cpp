@@ -1,14 +1,14 @@
-#if UF_USE_ZLIB
-#include <uf/ext/zlib/zlib.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/userdata/userdata.h>
-#include <uf/utils/memory/memcpy.h>
+#if LIMEN_USE_ZLIB
+#include <limen/ext/zlib/zlib.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/userdata/userdata.h>
+#include <limen/utils/memory/memcpy.h>
 #include <cstring>
 #include <algorithm>
 #include <fstream>
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 #include <zlib/zlib.h>
 #else
 #include <zlib.h>
@@ -17,10 +17,10 @@
 
 size_t ext::zlib::bufferSize = 16384; // 16K
 
-bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::stl::string& filename, int flag ) {
-	size_t fileSize = uf::vfs::size(filename);
+bool ext::zlib::decompressFromFile( limen::stl::vector<uint8_t>& buffer, const limen::stl::string& filename, int flag ) {
+	size_t fileSize = limen::vfs::size(filename);
 	if (fileSize == 0) {
-		UF_MSG_ERROR("Zlib: file not found or empty: {}", filename);
+		LIMEN_MSG_ERROR("Zlib: file not found or empty: {}", filename);
 		return false;
 	}
 
@@ -29,7 +29,7 @@ bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::
 
 	uint8_t outBuffer[ext::zlib::bufferSize];
 
-	bool success = uf::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
+	bool success = limen::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
 		strm.avail_in = (uInt)size;
 		strm.next_in = (Bytef*)data;
 
@@ -51,8 +51,8 @@ bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::
 	return success;
 }
 
-bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::stl::string& filename, size_t start, size_t len, int flag ) {
-	size_t fileSize = uf::vfs::size(filename);
+bool ext::zlib::decompressFromFile( limen::stl::vector<uint8_t>& buffer, const limen::stl::string& filename, size_t start, size_t len, int flag ) {
+	size_t fileSize = limen::vfs::size(filename);
 	if (fileSize == 0) return false;
 
 	z_stream strm{};
@@ -61,7 +61,7 @@ bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::
 	size_t uncompressedOffset = 0;
 	uint8_t outBuffer[ext::zlib::bufferSize];
 
-	bool success = uf::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
+	bool success = limen::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
 		strm.avail_in = (uInt)size;
 		strm.next_in = (Bytef*)data;
 
@@ -97,13 +97,13 @@ bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::
 	return success;
 }
 
-bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::stl::string& filename, const uf::stl::vector<pod::Range>& ranges, int flag ) {
+bool ext::zlib::decompressFromFile( limen::stl::vector<uint8_t>& buffer, const limen::stl::string& filename, const limen::stl::vector<pod::Range>& ranges, int flag ) {
 	if ( ranges.empty() ) return false;
 
-	uf::stl::vector<pod::Range> sortedRanges = ranges;
+	limen::stl::vector<pod::Range> sortedRanges = ranges;
 	std::sort( sortedRanges.begin(), sortedRanges.end(), [](const pod::Range& a, const pod::Range& b) { return a.start < b.start; } );
 
-	size_t fileSize = uf::vfs::size(filename);
+	size_t fileSize = limen::vfs::size(filename);
 	if (fileSize == 0) return false;
 
 	z_stream strm{};
@@ -113,7 +113,7 @@ bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::
 	size_t currentRangeIdx = 0;
 	uint8_t outBuffer[ext::zlib::bufferSize];
 
-	bool success = uf::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
+	bool success = limen::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
 		strm.avail_in = (uInt)size;
 		strm.next_in = (Bytef*)data;
 
@@ -150,7 +150,7 @@ bool ext::zlib::decompressFromFile( uf::stl::vector<uint8_t>& buffer, const uf::
 	return success;
 }
 
-bool ext::zlib::decompressFromMemory( uf::stl::vector<uint8_t>& dst, const void* src, size_t size, size_t usize, int flag ) {
+bool ext::zlib::decompressFromMemory( limen::stl::vector<uint8_t>& dst, const void* src, size_t size, size_t usize, int flag ) {
 	if (size == 0) return false;
 
 	z_stream strm{};
@@ -167,12 +167,12 @@ bool ext::zlib::decompressFromMemory( uf::stl::vector<uint8_t>& dst, const void*
 	inflateEnd(&strm);
 
 	if ( ret != Z_STREAM_END && ret != Z_OK ) {
-		UF_MSG_ERROR("Decompress encountered error: {}", ret);
+		LIMEN_MSG_ERROR("Decompress encountered error: {}", ret);
 	}
 	return true;
 }
 
-bool ext::zlib::decompressScatter( const uf::stl::string& filename, uf::stl::vector<pod::ScatterRequest>& requests, int flag ) {
+bool ext::zlib::decompressScatter( const limen::stl::string& filename, limen::stl::vector<pod::ScatterRequest>& requests, int flag ) {
 	if ( requests.empty() ) return true;
 
 	std::sort(requests.begin(), requests.end(), [](const pod::ScatterRequest& a, const pod::ScatterRequest& b) {
@@ -186,7 +186,7 @@ bool ext::zlib::decompressScatter( const uf::stl::string& filename, uf::stl::vec
 	size_t currentReqIdx = 0;
 	uint8_t outBuffer[ext::zlib::bufferSize];
 
-	bool success = uf::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
+	bool success = limen::vfs::stream(filename, ext::zlib::bufferSize, [&](const uint8_t* data, size_t size) -> bool {
 		strm.avail_in = (uInt)size;
 		strm.next_in = (Bytef*)data;
 
@@ -210,7 +210,7 @@ bool ext::zlib::decompressScatter( const uf::stl::string& filename, uf::stl::vec
 					size_t copyLen = std::min(have - copyStart, (req.start + req.len) - (chunkStart + copyStart));
 					size_t destOffset = (chunkStart + copyStart) - req.start;
 
-					uf::stl::memcpy(req.dest + destOffset, outBuffer + copyStart, copyLen);
+					limen::stl::memcpy(req.dest + destOffset, outBuffer + copyStart, copyLen);
 				}
 			}
 
@@ -231,8 +231,8 @@ bool ext::zlib::decompressScatter( const uf::stl::string& filename, uf::stl::vec
 	return success;
 }
 
-#if !UF_ENV_DREAMCAST
-size_t ext::zlib::compressToFile( const uf::stl::string& filename, const void* data, size_t size ) {
+#if !LIMEN_ENV_DREAMCAST
+size_t ext::zlib::compressToFile( const limen::stl::string& filename, const void* data, size_t size ) {
 	z_stream strm{};
 	// 31 means gzip format
 	if (deflateInit2(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY) != Z_OK) return 0;
@@ -240,7 +240,7 @@ size_t ext::zlib::compressToFile( const uf::stl::string& filename, const void* d
 	strm.avail_in = (uInt)size;
 	strm.next_in = (Bytef*)data;
 
-	uf::stl::vector<uint8_t> compressedData;
+	limen::stl::vector<uint8_t> compressedData;
 	uint8_t outBuffer[ext::zlib::bufferSize];
 	int ret;
 	do {
@@ -254,9 +254,9 @@ size_t ext::zlib::compressToFile( const uf::stl::string& filename, const void* d
 
 	deflateEnd(&strm);
 
-	return uf::vfs::write( filename, compressedData.data(), compressedData.size() );
+	return limen::vfs::write( filename, compressedData.data(), compressedData.size() );
 }
-bool ext::zlib::compress( uf::stl::vector<uint8_t>& out, const void* data, size_t size, int level ) {
+bool ext::zlib::compress( limen::stl::vector<uint8_t>& out, const void* data, size_t size, int level ) {
 	uLongf length = compressBound( (uLong) size );
 	out.resize( length );
 	if ( compress2( out.data(), &length, (const Bytef*) data, (uLong) size, std::clamp( level, 1, 9 ) ) != Z_OK ) { out.clear(); return false; }
@@ -265,7 +265,7 @@ bool ext::zlib::compress( uf::stl::vector<uint8_t>& out, const void* data, size_
 }
 #endif
 
-bool ext::zlib::directory( const uf::stl::vector<uint8_t>& buffer, uf::stl::unordered_map<uf::stl::string, pod::ZipEntry>& entries ) {
+bool ext::zlib::directory( const limen::stl::vector<uint8_t>& buffer, limen::stl::unordered_map<limen::stl::string, pod::ZipEntry>& entries ) {
 	if ( buffer.size() < 22 ) return false;
 
 	int eocdOffset = -1;
@@ -277,7 +277,7 @@ bool ext::zlib::directory( const uf::stl::vector<uint8_t>& buffer, uf::stl::unor
 	}
 
 	if ( eocdOffset == -1 ) {
-		UF_MSG_ERROR("ZIP Parse: Could not find End of Central Directory!");
+		LIMEN_MSG_ERROR("ZIP Parse: Could not find End of Central Directory!");
 		return false;
 	}
 
@@ -303,7 +303,7 @@ bool ext::zlib::directory( const uf::stl::vector<uint8_t>& buffer, uf::stl::unor
 		uint16_t commentLen		= *(const uint16_t*)(cdHeader + 32);
 		uint32_t localHeaderOffset = *(const uint32_t*)(cdHeader + 42);
 
-		uf::stl::string filename((const char*)(cdHeader + 46), nameLen);
+		limen::stl::string filename((const char*)(cdHeader + 46), nameLen);
 
 		std::replace(filename.begin(), filename.end(), '\\', '/');
 		std::transform(filename.begin(), filename.end(), filename.begin(), ::tolower);
@@ -335,15 +335,15 @@ bool ext::zlib::directory( const uf::stl::vector<uint8_t>& buffer, uf::stl::unor
 //
 namespace {
 	struct ZipMountState {
-		uf::stl::vector<uint8_t> buffer;
-		uf::stl::unordered_map<uf::stl::string, pod::ZipEntry> entries;
+		limen::stl::vector<uint8_t> buffer;
+		limen::stl::unordered_map<limen::stl::string, pod::ZipEntry> entries;
 	};
 
 	struct ZipFileStream {
 		const uint8_t* data = nullptr;
 		size_t size = 0;
 		size_t cursor = 0;
-		uf::stl::vector<uint8_t> decompressedBuffer;
+		limen::stl::vector<uint8_t> decompressedBuffer;
 	};
 
 	size_t zip_file_read(void* handle, void* buffer, size_t bytes) {
@@ -352,7 +352,7 @@ namespace {
 		size_t toRead = (bytes > bytesLeft) ? bytesLeft : bytes;
 
 		if (toRead > 0) {
-			uf::stl::memcpy(buffer, stream->data + stream->cursor, toRead);
+			limen::stl::memcpy(buffer, stream->data + stream->cursor, toRead);
 			stream->cursor += toRead;
 		}
 		return toRead;
@@ -382,17 +382,17 @@ namespace {
 		delete stream;
 	}
 
-	bool vfs_exists( pod::Mount& mount, const uf::stl::string& file ){
-		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
+	bool vfs_exists( pod::Mount& mount, const limen::stl::string& file ){
+		auto& state = limen::userdata::get<ZipMountState>( mount.userdata );
 		return state.entries.find(file) != state.entries.end();
 	};
-	size_t vfs_size( pod::Mount& mount, const uf::stl::string& file ){
-		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
+	size_t vfs_size( pod::Mount& mount, const limen::stl::string& file ){
+		auto& state = limen::userdata::get<ZipMountState>( mount.userdata );
 		auto it = state.entries.find(file);
 		return (it != state.entries.end()) ? it->second.uncompressedSize : 0;
 	};
-	bool vfs_read( pod::Mount& mount, const uf::stl::string& file, uf::stl::vector<uint8_t>& buffer ){
-		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
+	bool vfs_read( pod::Mount& mount, const limen::stl::string& file, limen::stl::vector<uint8_t>& buffer ){
+		auto& state = limen::userdata::get<ZipMountState>( mount.userdata );
 		auto it = state.entries.find( file );
 		if ( it == state.entries.end() ) return false;
 
@@ -409,16 +409,16 @@ namespace {
 		// ID for lz4
 		return false;
 	};
-	uf::stl::vector<uf::stl::string> vfs_list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension = "", bool recursive = false ) {
-		uf::stl::vector<uf::stl::string> files;
-		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
+	limen::stl::vector<limen::stl::string> vfs_list( pod::Mount& mount, const limen::stl::string& dir, const limen::stl::string& extension = "", bool recursive = false ) {
+		limen::stl::vector<limen::stl::string> files;
+		auto& state = limen::userdata::get<ZipMountState>( mount.userdata );
 
 		for ( const auto& [filepath, entry] : state.entries ) {
 			if ( !dir.empty() && !filepath.starts_with(dir) ) continue;
 
 			if ( !recursive ) {
-				uf::stl::string remainder = filepath.substr(dir.length());
-				if ( remainder.find('/') != uf::stl::string::npos ) continue;
+				limen::stl::string remainder = filepath.substr(dir.length());
+				if ( remainder.find('/') != limen::stl::string::npos ) continue;
 			}
 
 			if ( !extension.empty() && !filepath.ends_with(extension) ) continue;
@@ -429,8 +429,8 @@ namespace {
 		return files;
 	}
 
-	pod::File vfs_open(pod::Mount& mount, const uf::stl::string& file) {
-		auto& state = uf::userdata::get<ZipMountState>(mount.userdata);
+	pod::File vfs_open(pod::Mount& mount, const limen::stl::string& file) {
+		auto& state = limen::userdata::get<ZipMountState>(mount.userdata);
 		auto it = state.entries.find(file);
 		if (it == state.entries.end()) return pod::File{};
 
@@ -466,43 +466,43 @@ namespace {
 	}
 }
 
-pod::Mount ext::zlib::createZipMount( const uf::stl::string& uri, uf::stl::vector<uint8_t>& buffer, int priority ) {
+pod::Mount ext::zlib::createZipMount( const limen::stl::string& uri, limen::stl::vector<uint8_t>& buffer, int priority ) {
 	return ext::zlib::createZipMount(uri, std::move(buffer), priority);
 }
 
-pod::Mount ext::zlib::createZipMount( const uf::stl::string& uri, uf::stl::vector<uint8_t>&& buffer, int priority ) {
-	uf::stl::string prefix;
-	uf::stl::string path;
-	uf::io::splitUri( uri, prefix, path );
+pod::Mount ext::zlib::createZipMount( const limen::stl::string& uri, limen::stl::vector<uint8_t>&& buffer, int priority ) {
+	limen::stl::string prefix;
+	limen::stl::string path;
+	limen::io::splitUri( uri, prefix, path );
 
 	pod::Mount mount;
 	mount.prefix = prefix;
 	mount.path = path;
 	mount.priority = priority;
-	mount.userdata = uf::userdata::create<ZipMountState>();
+	mount.userdata = limen::userdata::create<ZipMountState>();
 	mount.exists = ::vfs_exists;
 	mount.size = ::vfs_size;
 	mount.read = ::vfs_read;
 	mount.list = ::vfs_list;
 	mount.open = ::vfs_open;
 	
-	auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
+	auto& state = limen::userdata::get<ZipMountState>( mount.userdata );
 	state.buffer = buffer;
 	ext::zlib::directory( state.buffer, state.entries );
 
 	if ( mount.path.empty() ) mount.path = FMT_FORMAT( "{}/{}", uri, (void*) state.buffer.data() );
-//	for ( auto& [ k, v ] : state.entries ) UF_MSG_DEBUG("{} => {}/{}", mount.path, uri, k);
+//	for ( auto& [ k, v ] : state.entries ) LIMEN_MSG_DEBUG("{} => {}/{}", mount.path, uri, k);
 
 	return mount;
 }
 
-pod::Mount ext::zlib::createZipMount( const uf::stl::string& uri, const uf::stl::string& filename, int priority ) {
-	uf::stl::vector<uint8_t> buffer;
-	if ( !uf::io::exists( filename ) ) {
-		UF_MSG_ERROR("Does not exist: {}", filename);
+pod::Mount ext::zlib::createZipMount( const limen::stl::string& uri, const limen::stl::string& filename, int priority ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::exists( filename ) ) {
+		LIMEN_MSG_ERROR("Does not exist: {}", filename);
 	}
-	if ( !uf::io::readAsBuffer(buffer, filename) ) {
-		UF_MSG_ERROR("Failed to load ZIP mount from disk: {}", filename);
+	if ( !limen::io::readAsBuffer(buffer, filename) ) {
+		LIMEN_MSG_ERROR("Failed to load ZIP mount from disk: {}", filename);
 		return pod::Mount{};
 	}
 

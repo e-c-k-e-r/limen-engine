@@ -1,8 +1,8 @@
 // the render mode list is cached against renderModeRevision (`test Vulkan`)
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/tests/tests.h>
 
-#if UF_USE_VULKAN
-#include <uf/ext/vulkan/rendermode.h>
+#if LIMEN_USE_VULKAN
+#include <limen/ext/vulkan/rendermode.h>
 
 TEST(Vulkan_RenderModeRevisionFollowsItsLifecycle, {
 	const size_t start = ext::vulkan::renderModeRevision.load();

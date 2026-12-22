@@ -1,14 +1,14 @@
-#include <uf/ext/valve/water.h>
+#include <limen/ext/valve/water.h>
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
 
-bool ext::valve::isWater( const uf::stl::string& shader, int compileWater, bool hasAboveWater ) {
+bool ext::valve::isWater( const limen::stl::string& shader, int compileWater, bool hasAboveWater ) {
 	return shader == "water" || compileWater != 0 || hasAboveWater;
 }
 
-bool ext::valve::colorOf( const uf::stl::string& value, float out[3] ) {
-	const bool bytes = value.find( '{' ) != uf::stl::string::npos; // {25 25 15}: of 255
+bool ext::valve::colorOf( const limen::stl::string& value, float out[3] ) {
+	const bool bytes = value.find( '{' ) != limen::stl::string::npos; // {25 25 15}: of 255
 	int count = 0;
 	const char* at = value.c_str();
 	while ( *at && count < 3 ) {
@@ -23,7 +23,7 @@ bool ext::valve::colorOf( const uf::stl::string& value, float out[3] ) {
 	return count == 3;
 }
 
-ext::valve::Water ext::valve::water( const uf::stl::string& color, const uf::stl::string& fogColor, float fogEnd, bool above ) {
+ext::valve::Water ext::valve::water( const limen::stl::string& color, const limen::stl::string& fogColor, float fogEnd, bool above ) {
 	Water result;
 	result.above = above;
 	float c[3];

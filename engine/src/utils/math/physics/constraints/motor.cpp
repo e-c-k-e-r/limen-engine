@@ -1,16 +1,16 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/constraints.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/constraints.h>
 
 void impl::solve1DLinearMotor(
 	pod::PhysicsBody& a, pod::PhysicsBody& b,
 	const pod::Vector3f& rA, const pod::Vector3f& rB, const pod::Vector3f& axis,
 	float targetVelocity, float maxForce, float& accumulatedImpulse, float dt
 ) {
-	auto vA = (a.velocity + uf::vector::cross(a.angularVelocity, rA));
-	auto vB = (b.velocity + uf::vector::cross(b.angularVelocity, rB));
+	auto vA = (a.velocity + limen::vector::cross(a.angularVelocity, rA));
+	auto vB = (b.velocity + limen::vector::cross(b.angularVelocity, rB));
 	auto relVel = vB - vA;
-	float currentSpeed = uf::vector::dot(relVel, axis);
+	float currentSpeed = limen::vector::dot(relVel, axis);
 	float invMassN = impl::computeEffectiveMass( a, b, rA, rB, axis );
 
 	if ( invMassN <= EPS ) return;
@@ -27,7 +27,7 @@ void impl::solve1DAngularMotor(
 	float& accumulatedImpulse, float dt
 ) {
 	auto relAngularVel = b.angularVelocity - a.angularVelocity;
-	float currentSpeed = uf::vector::dot(relAngularVel, axis);
+	float currentSpeed = limen::vector::dot(relAngularVel, axis);
 	
 	auto ctxA = impl::solverBodyContext( a );
 	auto ctxB = impl::solverBodyContext( b );
@@ -39,11 +39,11 @@ void impl::solve1DAngularMotor(
 	auto jDelta = impl::accumulateImpulseTo( j, accumulatedImpulse, -maxImpulse, maxImpulse  );
 
 	pod::Vector3f impulse = axis * jDelta;
-	if ( a.inverseMass != 0.0f ) a.angularVelocity -= uf::matrix::multiply( ctxA.invI, impulse );
-	if ( b.inverseMass != 0.0f ) b.angularVelocity += uf::matrix::multiply( ctxB.invI, impulse );
+	if ( a.inverseMass != 0.0f ) a.angularVelocity -= limen::matrix::multiply( ctxA.invI, impulse );
+	if ( b.inverseMass != 0.0f ) b.angularVelocity += limen::matrix::multiply( ctxB.invI, impulse );
 }
 
-pod::Constraint& uf::physics::constrainMotor( pod::Constraint& constraint, float targetVelocity, float maxForceOrTorque ) {
+pod::Constraint& limen::physics::constrainMotor( pod::Constraint& constraint, float targetVelocity, float maxForceOrTorque ) {
 	auto& motor = constraint.motor;
 
 	motor.enabled = true;

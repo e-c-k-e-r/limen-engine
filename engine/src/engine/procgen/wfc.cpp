@@ -1,20 +1,20 @@
-#include <uf/engine/procgen/wfc.h>
+#include <limen/engine/procgen/wfc.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-uint32_t uf::wfc::TileSet::add( const Tile& tile ) {
+uint32_t limen::wfc::TileSet::add( const Tile& tile ) {
 	this->tiles.emplace_back( tile );
 	return (uint32_t) this->tiles.size() - 1;
 }
-uint32_t uf::wfc::TileSet::add( const uf::stl::string& name, float weight, uint32_t px, uint32_t nx, uint32_t py, uint32_t ny, uint32_t pz, uint32_t nz ) {
+uint32_t limen::wfc::TileSet::add( const limen::stl::string& name, float weight, uint32_t px, uint32_t nx, uint32_t py, uint32_t ny, uint32_t pz, uint32_t nz ) {
 	Tile tile; tile.name = name; tile.weight = weight;
 	tile.sockets[PX] = px; tile.sockets[NX] = nx; tile.sockets[PY] = py; tile.sockets[NY] = ny; tile.sockets[PZ] = pz; tile.sockets[NZ] = nz;
 	return this->add( tile );
 }
-uf::stl::vector<uint32_t> uf::wfc::TileSet::rotated( uint32_t index ) {
-	uf::stl::vector<uint32_t> added;
+limen::stl::vector<uint32_t> limen::wfc::TileSet::rotated( uint32_t index ) {
+	limen::stl::vector<uint32_t> added;
 	if ( index >= this->tiles.size() ) return added;
 	const Tile base = this->tiles[index];
 	Tile turned = base;
@@ -35,11 +35,11 @@ uf::stl::vector<uint32_t> uf::wfc::TileSet::rotated( uint32_t index ) {
 	}
 	return added;
 }
-bool uf::wfc::TileSet::fits( uint32_t a, Side side, uint32_t b ) const {
+bool limen::wfc::TileSet::fits( uint32_t a, Side side, uint32_t b ) const {
 	return a < this->tiles.size() && b < this->tiles.size() && this->tiles[a].sockets[side] == this->tiles[b].sockets[side ^ 1];
 }
 
-uf::wfc::Solver::Solver( const TileSet& tiles, const Settings& settings ) : m_set( tiles ), m_settings( settings ) {
+limen::wfc::Solver::Solver( const TileSet& tiles, const Settings& settings ) : m_set( tiles ), m_settings( settings ) {
 	m_settings.width = std::max<int32_t>( m_settings.width, 1 ); m_settings.height = std::max<int32_t>( m_settings.height, 1 ); m_settings.depth = std::max<int32_t>( m_settings.depth, 1 );
 	m_cells = size_t( m_settings.width ) * m_settings.height * m_settings.depth;
 	const size_t count = tiles.tiles.size();
@@ -56,14 +56,14 @@ uf::wfc::Solver::Solver( const TileSet& tiles, const Settings& settings ) : m_se
 	for ( size_t c = 0; c < m_cells; ++c ) measure( c );
 	m_baseline = m_domain;
 }
-uint64_t uf::wfc::Solver::next() {
+uint64_t limen::wfc::Solver::next() {
 	uint64_t z = ( m_state += 0x9E3779B97F4A7C15ull );
 	z = ( z ^ ( z >> 30 ) ) * 0xBF58476D1CE4E5B9ull; z = ( z ^ ( z >> 27 ) ) * 0x94D049BB133111EBull;
 	return z ^ ( z >> 31 );
 }
-bool uf::wfc::Solver::inside( int32_t x, int32_t y, int32_t z ) const { return 0 <= x && x < m_settings.width && 0 <= y && y < m_settings.height && 0 <= z && z < m_settings.depth; }
-size_t uf::wfc::Solver::index( int32_t x, int32_t y, int32_t z ) const { return ( size_t( y ) * m_settings.depth + z ) * m_settings.width + x; }
-void uf::wfc::Solver::measure( size_t cell ) {
+bool limen::wfc::Solver::inside( int32_t x, int32_t y, int32_t z ) const { return 0 <= x && x < m_settings.width && 0 <= y && y < m_settings.height && 0 <= z && z < m_settings.depth; }
+size_t limen::wfc::Solver::index( int32_t x, int32_t y, int32_t z ) const { return ( size_t( y ) * m_settings.depth + z ) * m_settings.width + x; }
+void limen::wfc::Solver::measure( size_t cell ) {
 	uint32_t count = 0; double sum = 0, sumLog = 0;
 	for ( size_t w = 0; w < m_words; ++w ) {
 		uint64_t bits = m_domain[cell * m_words + w];
@@ -75,7 +75,7 @@ void uf::wfc::Solver::measure( size_t cell ) {
 	}
 	m_count[cell] = count; m_sum[cell] = sum; m_sumLog[cell] = sumLog;
 }
-bool uf::wfc::Solver::narrow( size_t cell, const uint64_t* allowed ) {
+bool limen::wfc::Solver::narrow( size_t cell, const uint64_t* allowed ) {
 	bool changed = false, any = false;
 	for ( size_t w = 0; w < m_words; ++w ) {
 		const uint64_t was = m_domain[cell * m_words + w], now = was & allowed[w];
@@ -86,9 +86,9 @@ bool uf::wfc::Solver::narrow( size_t cell, const uint64_t* allowed ) {
 	if ( changed ) { measure( cell ); if ( !m_queued[cell] ) { m_queued[cell] = 1; m_stack.emplace_back( cell ); } }
 	return true;
 }
-bool uf::wfc::Solver::propagate() {
+bool limen::wfc::Solver::propagate() {
 	static const int32_t D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
-	uf::stl::vector<uint64_t> allowed( m_words );
+	limen::stl::vector<uint64_t> allowed( m_words );
 	while ( !m_stack.empty() ) {
 		const size_t cell = m_stack.back(); m_stack.pop_back(); m_queued[cell] = 0;
 		const int32_t x = int32_t( cell % m_settings.width ), z = int32_t( ( cell / m_settings.width ) % m_settings.depth ), y = int32_t( cell / ( size_t( m_settings.width ) * m_settings.depth ) );
@@ -112,9 +112,9 @@ bool uf::wfc::Solver::propagate() {
 	}
 	return true;
 }
-bool uf::wfc::Solver::allow( int32_t x, int32_t y, int32_t z, const uf::stl::vector<uint32_t>& tiles ) {
+bool limen::wfc::Solver::allow( int32_t x, int32_t y, int32_t z, const limen::stl::vector<uint32_t>& tiles ) {
 	if ( !inside( x, y, z ) ) return false;
-	uf::stl::vector<uint64_t> mask( m_words, 0 );
+	limen::stl::vector<uint64_t> mask( m_words, 0 );
 	for ( uint32_t t : tiles ) if ( t < m_set.tiles.size() ) mask[t / 64] |= 1ull << ( t % 64 );
 	const auto domain = m_domain, baseline = m_baseline; // put back where it does not fit
 	bool ok = narrow( index( x, y, z ), mask.data() ) && propagate();
@@ -126,13 +126,13 @@ bool uf::wfc::Solver::allow( int32_t x, int32_t y, int32_t z, const uf::stl::vec
 	m_baseline = m_domain;
 	return true;
 }
-bool uf::wfc::Solver::fix( int32_t x, int32_t y, int32_t z, uint32_t tile ) { return allow( x, y, z, { tile } ); }
-void uf::wfc::Solver::reset() {
+bool limen::wfc::Solver::fix( int32_t x, int32_t y, int32_t z, uint32_t tile ) { return allow( x, y, z, { tile } ); }
+void limen::wfc::Solver::reset() {
 	m_domain = m_baseline;
 	for ( size_t c = 0; c < m_cells; ++c ) measure( c );
 	m_contradiction = false; ++m_attempt;
 }
-bool uf::wfc::Solver::step() {
+bool limen::wfc::Solver::step() {
 	if ( m_contradiction ) return true;
 	size_t best = m_cells; double least = 1.0e300;
 	for ( size_t c = 0; c < m_cells; ++c ) {
@@ -152,11 +152,11 @@ bool uf::wfc::Solver::step() {
 			if ( pick < 0 ) { done = true; break; }
 		}
 	}
-	uf::stl::vector<uint64_t> mask( m_words, 0 ); mask[chosen / 64] |= 1ull << ( chosen % 64 );
+	limen::stl::vector<uint64_t> mask( m_words, 0 ); mask[chosen / 64] |= 1ull << ( chosen % 64 );
 	if ( !narrow( best, mask.data() ) || !propagate() ) m_contradiction = true;
 	return true;
 }
-bool uf::wfc::Solver::run() {
+bool limen::wfc::Solver::run() {
 	if ( m_set.tiles.empty() ) return false;
 	for ( ;; ) {
 		while ( step() ) {
@@ -167,11 +167,11 @@ bool uf::wfc::Solver::run() {
 		return true;
 	}
 }
-int32_t uf::wfc::Solver::tile( int32_t x, int32_t y, int32_t z ) const {
+int32_t limen::wfc::Solver::tile( int32_t x, int32_t y, int32_t z ) const {
 	if ( !inside( x, y, z ) ) return -1;
 	const size_t cell = index( x, y, z );
 	if ( m_count[cell] != 1 ) return -1;
 	for ( size_t w = 0; w < m_words; ++w ) if ( m_domain[cell * m_words + w] ) return int32_t( w * 64 + size_t( __builtin_ctzll( m_domain[cell * m_words + w] ) ) );
 	return -1;
 }
-uint32_t uf::wfc::Solver::options( int32_t x, int32_t y, int32_t z ) const { return inside( x, y, z ) ? m_count[index( x, y, z )] : 0; }
+uint32_t limen::wfc::Solver::options( int32_t x, int32_t y, int32_t z ) const { return inside( x, y, z ) ? m_count[index( x, y, z )] : 0; }

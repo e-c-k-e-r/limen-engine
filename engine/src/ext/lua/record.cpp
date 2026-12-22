@@ -1,22 +1,22 @@
-#include <uf/ext/lua/record.h>
+#include <limen/ext/lua/record.h>
 
-#if UF_USE_LUA
-#include <uf/engine/entity/entity.h>
+#if LIMEN_USE_LUA
+#include <limen/engine/entity/entity.h>
 #include <cmath>
 
 namespace {
 	enum : uint8_t { NIL = 0, FALSE_ = 1, TRUE_ = 2, INTEGER = 3, NUMBER = 4, STRING = 5, TABLE = 6, ARRAY = 7, ENTITY = 8 };
 	// an Object's entity, null for any other value
-	uf::Entity* entityOf( const sol::object& value ) {
+	limen::Entity* entityOf( const sol::object& value ) {
 		lua_State* L = value.lua_state();
 		value.push( L );
-		auto* entity = ext::lua::native::to<uf::Entity>( L, -1 );
+		auto* entity = ext::lua::native::to<limen::Entity>( L, -1 );
 		lua_pop( L, 1 );
 		return entity;
 	}
 }
 
-bool ext::lua::pack( const sol::object& value, uf::record::Writer& writer, int depth ) {
+bool ext::lua::pack( const sol::object& value, limen::record::Writer& writer, int depth ) {
 	switch ( value.get_type() ) {
 		case sol::type::none:
 		case sol::type::lua_nil:
@@ -63,7 +63,7 @@ bool ext::lua::pack( const sol::object& value, uf::record::Writer& writer, int d
 	}
 }
 
-sol::object ext::lua::unpack( uf::record::Reader& reader, sol::state_view state, int depth ) {
+sol::object ext::lua::unpack( limen::record::Reader& reader, sol::state_view state, int depth ) {
 	const uint8_t tag = reader.u8();
 	if ( !reader.ok() ) return sol::make_object( state, sol::lua_nil );
 	switch ( tag ) {
@@ -88,7 +88,7 @@ sol::object ext::lua::unpack( uf::record::Reader& reader, sol::state_view state,
 			return table;
 		}
 		case ENTITY: {
-			auto* entity = uf::Entity::find( reader.entity() );
+			auto* entity = limen::Entity::find( reader.entity() );
 			return entity ? sol::make_object( state, entity ) : sol::make_object( state, sol::lua_nil );
 		}
 		default: return sol::make_object( state, sol::lua_nil );

@@ -1,7 +1,7 @@
-#include <uf/spec/terminal/terminal.h>
-#include <uf/utils/string/locale.h>
+#include <limen/spec/terminal/terminal.h>
+#include <limen/utils/string/locale.h>
 
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 #include <locale>
 #include <clocale>
 #endif
@@ -19,7 +19,7 @@ void spec::uni::Terminal::hide() {
 void spec::uni::Terminal::show() {
 }
 void spec::uni::Terminal::setLocale() {
-#if UF_USE_DEPRECATED_STRING
+#if LIMEN_USE_DEPRECATED_STRING
 	const char* locales[4] = {
 		"", "C.utf8", "C", "POSIX"
 	};
@@ -28,10 +28,10 @@ void spec::uni::Terminal::setLocale() {
 		try {	
 			std::setlocale(LC_ALL, name);
 			std::locale::global(std::locale(name));
-			uf::locale::current = name;
+			limen::locale::current = name;
 			break;
 		} catch ( ... ) {
-			UF_MSG_ERROR("Attempted to set invalid locale: {}", name);
+			LIMEN_MSG_ERROR("Attempted to set invalid locale: {}", name);
 			continue;
 		}
 	}

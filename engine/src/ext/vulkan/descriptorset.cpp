@@ -1,9 +1,9 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #include "graphic_internal.h"
-#include <uf/ext/vulkan/sharedsets.h>
+#include <limen/ext/vulkan/sharedsets.h>
 #include "backend.h"
-#include <uf/utils/memory/unordered_set.h>
+#include <limen/utils/memory/unordered_set.h>
 #include <mutex>
 
 VkDescriptorSetLayout ext::vulkan::sharedSetLayout( uint32_t set ) {
@@ -21,12 +21,12 @@ namespace {
 	// (a shader's binding: true the first time its error is reported, so each is logged once)
 	bool firstReport( const ext::vulkan::Shader& shader, uint32_t set, uint32_t binding ) {
 		static std::mutex mutex;
-		static uf::stl::unordered_set<uf::stl::string> reported;
+		static limen::stl::unordered_set<limen::stl::string> reported;
 		std::lock_guard<std::mutex> lock( mutex );
 		return reported.emplace( FMT_FORMAT( "{}:{}:{}", shader.filename, set, binding ) ).second;
 	}
 	// the definition of a shader's binding (its variable's name, what it is given by)
-	const ext::vulkan::Shader::Metadata::Definition* definitionAt( const uf::stl::unordered_map<uf::stl::string, ext::vulkan::Shader::Metadata::Definition>& definitions, uint32_t set, uint32_t binding ) {
+	const ext::vulkan::Shader::Metadata::Definition* definitionAt( const limen::stl::unordered_map<limen::stl::string, ext::vulkan::Shader::Metadata::Definition>& definitions, uint32_t set, uint32_t binding ) {
 		for ( const auto& [ _, definition ] : definitions ) if ( definition.set == set && definition.binding == binding ) return &definition;
 		return NULL;
 	}
@@ -40,17 +40,17 @@ namespace {
 	// an image as it is to be written, and its kind
 	struct Image { VkDescriptorImageInfo info; VkImageViewType type; };
 	// whether an attachment it aliases is for a variable: one aliased for it, else one it is named after (see ext::vulkan::attachmentOf; `name[layer]`: its layer's)
-	bool aliasedFor( const ext::vulkan::Shader::Metadata::AttachmentDescriptor& alias, const uf::stl::string& variable ) {
+	bool aliasedFor( const ext::vulkan::Shader::Metadata::AttachmentDescriptor& alias, const limen::stl::string& variable ) {
 		if ( !alias.variable.empty() ) return alias.variable == variable;
 		const size_t bracket = alias.name.find( '[' );
-		return ( bracket == uf::stl::string::npos ? alias.name : alias.name.substr( 0, bracket ) ) == ext::vulkan::attachmentOf( variable );
+		return ( bracket == limen::stl::string::npos ? alias.name : alias.name.substr( 0, bracket ) ) == ext::vulkan::attachmentOf( variable );
 	}
 	// the images a shader's image binding is given, by the name of its variable, into `out` (where they begin is returned): the attachments aliased for it, its own
 	// images for it, its material's for it (an array's elements in that order), the rest (and one not created yet) the empty image of its kind; none for it, or one of
 	// another kind: logged once
-	size_t imagesOf( const ext::vulkan::Shader& shader, const ext::vulkan::Graphic& graphic, const uf::stl::vector<::Image>& attached, uint32_t set, const VkDescriptorSetLayoutBinding& layout, uf::stl::vector<VkDescriptorImageInfo>& out ) {
+	size_t imagesOf( const ext::vulkan::Shader& shader, const ext::vulkan::Graphic& graphic, const limen::stl::vector<::Image>& attached, uint32_t set, const VkDescriptorSetLayoutBinding& layout, limen::stl::vector<VkDescriptorImageInfo>& out ) {
 		const auto* definition = ::definitionAt( shader.metadata.definitions.textures, set, layout.binding );
-		const uf::stl::string variable = definition ? definition->variable : "";
+		const limen::stl::string variable = definition ? definition->variable : "";
 		const VkImageViewType wanted = definition ? (VkImageViewType) definition->type : VK_IMAGE_VIEW_TYPE_2D;
 		const bool sampler = layout.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER;
 		const size_t first = out.size();
@@ -68,8 +68,8 @@ namespace {
 			for ( const auto& material : graphic.material.textures ) if ( material.variable == variable ) take( material.texture.descriptor, material.texture.viewType );
 		}
 		if ( ( named == 0 || otherKind > 0 ) && ::firstReport( shader, set, layout.binding ) ) {
-			if ( named == 0 ) { UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given no image: none is aliased for it or named after it", shader.filename, layout.binding, set, variable.empty() ? "no variable" : variable ); }
-			else { UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given an image of another kind", shader.filename, layout.binding, set, variable ); }
+			if ( named == 0 ) { LIMEN_MSG_ERROR( "{}: binding {} of set {} ({}) is given no image: none is aliased for it or named after it", shader.filename, layout.binding, set, variable.empty() ? "no variable" : variable ); }
+			else { LIMEN_MSG_ERROR( "{}: binding {} of set {} ({}) is given an image of another kind", shader.filename, layout.binding, set, variable ); }
 		}
 		while ( out.size() - first < layout.descriptorCount ) out.emplace_back( ::emptyOf( wanted ) );
 		return first;
@@ -80,7 +80,7 @@ namespace {
 		const auto* definition = ::definitionAt( shader.metadata.definitions.uniforms, set, binding );
 		const bool uniform = definition != NULL;
 		if ( !definition ) definition = ::definitionAt( shader.metadata.definitions.storage, set, binding );
-		const uf::stl::string name = definition ? definition->variable : "";
+		const limen::stl::string name = definition ? definition->variable : "";
 		if ( definition ) {
 			for ( const auto& alias : shader.metadata.aliases.buffers ) {
 				if ( alias.name != name ) continue;
@@ -94,7 +94,7 @@ namespace {
 			}
 			if ( auto it = graphic.metadata.buffers.find( name ); it != graphic.metadata.buffers.end() && it->second < graphic.buffers.size() ) return &graphic.buffers[it->second];
 		}
-		if ( ::firstReport( shader, set, binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} ({}) is given no buffer: none is aliased by its name", shader.filename, binding, set, name.empty() ? "no variable" : name );
+		if ( ::firstReport( shader, set, binding ) ) LIMEN_MSG_ERROR( "{}: binding {} of set {} ({}) is given no buffer: none is aliased by its name", shader.filename, binding, set, name.empty() ? "no variable" : name );
 		return NULL;
 	}
 }
@@ -114,19 +114,19 @@ void ext::vulkan::DescriptorSets::initialize( const Graphic& graphic, const Grap
 	for( auto i = 0; i < pipeline.descriptorSetLayouts.size(); ++i ) {
 		if ( pipeline.descriptorSetLayouts[i] == VK_NULL_HANDLE ) continue;
 		if ( ext::vulkan::sharedSetLayout( i ) == pipeline.descriptorSetLayouts[i] ) continue; // (its owner's)
-		UF_ASSERT(device->descriptorAllocator.allocate( &descriptorSets[i], pipeline.descriptorSetLayouts[i] ));
+		LIMEN_ASSERT(device->descriptorAllocator.allocate( &descriptorSets[i], pipeline.descriptorSetLayouts[i] ));
 	}
 }
 void ext::vulkan::DescriptorSets::record( const Graphic& graphic, VkCommandBuffer commandBuffer, size_t pass, size_t draw, size_t offset ) const {
 	return record( graphic, descriptor, commandBuffer, pass, draw, offset );
 }
 void ext::vulkan::DescriptorSets::record( const Graphic& graphic, const GraphicDescriptor& descriptor, VkCommandBuffer commandBuffer, size_t pass, size_t draw, size_t offset ) const {
-	STATIC_THREAD_LOCAL(uf::stl::vector<const Shader*>, shaders);
+	STATIC_THREAD_LOCAL(limen::stl::vector<const Shader*>, shaders);
 	graphic.material.getShaders( descriptor.pipeline, shaders );
 	auto& pipeline = graphic.getPipeline( descriptor );
 
 	// create dynamic offset ranges
-	STATIC_THREAD_LOCAL(uf::stl::vector<uint32_t>, dynamicOffsets);
+	STATIC_THREAD_LOCAL(limen::stl::vector<uint32_t>, dynamicOffsets);
 	static thread_local std::map<uint32_t, uint32_t> bindingStrides; bindingStrides.clear();
 
 	RenderMode& renderMode = ext::vulkan::getRenderMode(descriptor.renderMode, true);
@@ -158,10 +158,10 @@ void ext::vulkan::DescriptorSets::record( const Graphic& graphic, const GraphicD
 
 	// no matching bind point for shaders, skip
 	if ( !bound ) {
-		UF_MSG_DEBUG_IN(Render, "No shaders found to bind...: {} | {}", shaders.size(), descriptor.pipeline);
+		LIMEN_MSG_DEBUG_IN(Render, "No shaders found to bind...: {} | {}", shaders.size(), descriptor.pipeline);
 	}
 
-	STATIC_THREAD_LOCAL(uf::stl::vector<VkDescriptorSet>, sets);
+	STATIC_THREAD_LOCAL(limen::stl::vector<VkDescriptorSet>, sets);
 	sets.assign( descriptorSets.begin(), descriptorSets.end() );
 	for ( size_t i = 0; i < sets.size() && i < pipeline.descriptorSetLayouts.size(); ++i ) if ( VkDescriptorSet shared = ext::vulkan::sharedSetOf( pipeline.descriptorSetLayouts[i] ) ) sets[i] = shared;
 
@@ -171,7 +171,7 @@ void ext::vulkan::DescriptorSets::record( const Graphic& graphic, const GraphicD
 void ext::vulkan::DescriptorSets::update( const Graphic& graphic ) {
 	return this->update( graphic, descriptor );
 }
-void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicDescriptor& descriptor, const uf::stl::vector<Shader::Metadata::Definition>& filter ) {
+void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicDescriptor& descriptor, const limen::stl::vector<Shader::Metadata::Definition>& filter ) {
 	//
 	if ( descriptorSets.empty() ) this->initialize( graphic, descriptor );
 	this->descriptor = descriptor;
@@ -181,18 +181,18 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 
 	auto shaders = graphic.material.getShaders( descriptor.pipeline );
 	
-	STATIC_THREAD_LOCAL(uf::stl::vector<VkWriteDescriptorSet>, writeDescriptorSets);
+	STATIC_THREAD_LOCAL(limen::stl::vector<VkWriteDescriptorSet>, writeDescriptorSets);
 
 	struct Infos {
-		uf::stl::vector<VkDescriptorBufferInfo> buffers; // (each binding's, by its name)
-		uf::stl::vector<VkDescriptorImageInfo> images; // (each binding's, by its name)
-		uf::stl::vector<::Image> attached; // (the attachments it aliases, in that order)
-		uf::stl::vector<VkDescriptorBufferInfo> accelerationStructure;
-		uf::stl::vector<VkWriteDescriptorSetAccelerationStructureKHR> accelerationStructureInfos;
-		uf::stl::vector<VkDescriptorImageInfo> input; // (the subpass's inputs, by their index)
-		uf::stl::vector<ext::vulkan::AccelerationStructure> tlases;
+		limen::stl::vector<VkDescriptorBufferInfo> buffers; // (each binding's, by its name)
+		limen::stl::vector<VkDescriptorImageInfo> images; // (each binding's, by its name)
+		limen::stl::vector<::Image> attached; // (the attachments it aliases, in that order)
+		limen::stl::vector<VkDescriptorBufferInfo> accelerationStructure;
+		limen::stl::vector<VkWriteDescriptorSetAccelerationStructureKHR> accelerationStructureInfos;
+		limen::stl::vector<VkDescriptorImageInfo> input; // (the subpass's inputs, by their index)
+		limen::stl::vector<ext::vulkan::AccelerationStructure> tlases;
 	};
-	STATIC_THREAD_LOCAL(uf::stl::vector<Infos>, INFOS);
+	STATIC_THREAD_LOCAL(limen::stl::vector<Infos>, INFOS);
 	INFOS.reserve( shaders.size() );
 
 	for ( auto* shader : shaders ) {
@@ -214,12 +214,12 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 			texture.sampler.descriptor.filter.min = descriptor.filter;
 			texture.sampler.descriptor.filter.mag = descriptor.filter;
 
-			uf::stl::string name = descriptor.name;
+			limen::stl::string name = descriptor.name;
 			int view = -1;
 			size_t bOpen = name.find_last_of('[');
 			size_t bClose = name.find_last_of(']');
 
-			if ( bOpen != uf::stl::string::npos && bClose != uf::stl::string::npos && bClose > bOpen ) {
+			if ( bOpen != limen::stl::string::npos && bClose != limen::stl::string::npos && bClose > bOpen ) {
 				view = std::stoi(name.substr(bOpen + 1, bClose - bOpen - 1));
 				name = name.substr(0, bOpen);
 			}
@@ -289,7 +289,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 		for ( const auto& [setIndex, bindings] : shader->descriptorSetLayoutBindings ) {
 			if ( ext::vulkan::isSharedSet( setIndex ) ) continue; // (its owner's)
 			VkDescriptorSet descriptorSet = descriptorSets[setIndex];
-			UF_ASSERT( descriptorSet != VK_NULL_HANDLE );
+			LIMEN_ASSERT( descriptorSet != VK_NULL_HANDLE );
 
 			for ( auto& layout : bindings ) {
 				// an empty array has nothing to write
@@ -317,7 +317,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 					case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT: {
 						const auto* definition = ::definitionAt( shader->metadata.definitions.textures, setIndex, layout.binding );
 						if ( !definition || definition->index + layout.descriptorCount > infos.input.size() ) {
-							if ( ::firstReport( *shader, setIndex, layout.binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} reads an input the subpass does not have", shader->filename, layout.binding, setIndex );
+							if ( ::firstReport( *shader, setIndex, layout.binding ) ) LIMEN_MSG_ERROR( "{}: binding {} of set {} reads an input the subpass does not have", shader->filename, layout.binding, setIndex );
 							break;
 						}
 						if ( shouldWrite ) writeDescriptorSets.emplace_back(ext::vulkan::initializers::writeDescriptorSet(
@@ -336,7 +336,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 						const bool uniform = layout.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER || layout.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 						const Buffer* buffer = ::bufferOf( *shader, renderMode, graphic, setIndex, layout.binding );
 						if ( buffer && buffer->buffer && !( buffer->usage & ( uniform ? ext::vulkan::enums::Buffer::UNIFORM : ext::vulkan::enums::Buffer::STORAGE ) ) ) {
-							if ( ::firstReport( *shader, setIndex, layout.binding ) ) UF_MSG_ERROR( "{}: binding {} of set {} is a {} buffer, and what is aliased by its name is not", shader->filename, layout.binding, setIndex, uniform ? "uniform" : "storage" );
+							if ( ::firstReport( *shader, setIndex, layout.binding ) ) LIMEN_MSG_ERROR( "{}: binding {} of set {} is a {} buffer, and what is aliased by its name is not", shader->filename, layout.binding, setIndex, uniform ? "uniform" : "storage" );
 							buffer = NULL;
 						}
 						if ( !buffer || !buffer->buffer ) buffer = &Buffer::empty;
@@ -351,7 +351,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 						));
 					} break;
 					case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
-						UF_ASSERT_BREAK_MSG( accelerationStructureInfo != infos.accelerationStructure.end(), "Filename: {}\tCount: {}", shader->filename, layout.descriptorCount )
+						LIMEN_ASSERT_BREAK_MSG( accelerationStructureInfo != infos.accelerationStructure.end(), "Filename: {}\tCount: {}", shader->filename, layout.descriptorCount )
 						if ( shouldWrite ) {
 							auto& writeDescriptorSet = writeDescriptorSets.emplace_back(ext::vulkan::initializers::writeDescriptorSet(
 								descriptorSet,
@@ -409,7 +409,7 @@ void ext::vulkan::DescriptorSets::update( const Graphic& graphic, const GraphicD
 PIPELINE_UPDATE_INVALID:
 //	graphic.process = false;
 	VK_DEBUG_VALIDATION_MESSAGE("Pipeline update invalid, updating next tick...");
-	uf::thread::queue( uf::thread::get(uf::thread::mainThreadName), [&]{
+	limen::thread::queue( limen::thread::get(limen::thread::mainThreadName), [&]{
 		this->update( graphic, descriptor );
 	});
 	return;

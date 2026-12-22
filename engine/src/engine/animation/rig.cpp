@@ -1,32 +1,32 @@
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/math/physics/narrowphase/ray.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/math/physics/narrowphase/ray.h>
 
 #include <utility>
 
-// the rig stage after animation: ik chains, spring bones and feet, from uf::Animator::Rigging by node name
+// the rig stage after animation: ik chains, spring bones and feet, from limen::Animator::Rigging by node name
 namespace {
 	using Vec = pod::Vector3f;
 	using Quat = pod::Quaternion<>;
 
 
 	// a node's pose; every node the rig reads or moves is a joint
-	pod::Transform<>& poseOf( uf::Object& root, int32_t index ) { return uf::animator::pose( uf::animator::of( root ), index ); }
+	pod::Transform<>& poseOf( limen::Object& root, int32_t index ) { return limen::animator::pose( limen::animator::of( root ), index ); }
 	// callers have an animator
-	pod::Rig& rigOf( uf::Object& root ) { return uf::animator::of( root )->rig; }
+	pod::Rig& rigOf( limen::Object& root ) { return limen::animator::of( root )->rig; }
 
 	// a node's joint, its parent joint, and that joint's node; -1 if none
-	int32_t jointIn( const uf::Animator& animator, int32_t node ) { return 0 <= node && node < (int32_t) animator.jointOf.size() ? animator.jointOf[node] : -1; }
-	int32_t jointAbove( const uf::Animator& animator, int32_t node ) { const int32_t joint = ::jointIn( animator, node ); return joint >= 0 ? animator.joints[joint].parent : -1; }
-	int32_t nodeAbove( const uf::Animator& animator, int32_t node ) { const int32_t above = ::jointAbove( animator, node ); return above >= 0 ? animator.joints[above].node : -1; }
+	int32_t jointIn( const limen::Animator& animator, int32_t node ) { return 0 <= node && node < (int32_t) animator.jointOf.size() ? animator.jointOf[node] : -1; }
+	int32_t jointAbove( const limen::Animator& animator, int32_t node ) { const int32_t joint = ::jointIn( animator, node ); return joint >= 0 ? animator.joints[joint].parent : -1; }
+	int32_t nodeAbove( const limen::Animator& animator, int32_t node ) { const int32_t above = ::jointAbove( animator, node ); return above >= 0 ? animator.joints[above].node : -1; }
 
 	// a joint's world frame: the root's transform, then each joint down to it; scale is taken as uniform, its x
-	pod::Transform<> armature( uf::Object& root ) {
+	pod::Transform<> armature( limen::Object& root ) {
 		if ( !root.hasComponent<pod::Transform<>>() ) return {};
-		return uf::transform::flatten( root.getComponent<pod::Transform<>>() );
+		return limen::transform::flatten( root.getComponent<pod::Transform<>>() );
 	}
-	pod::Transform<> frameAt( uf::Object& root, const uf::Animator& animator, int32_t joint ) {
+	pod::Transform<> frameAt( limen::Object& root, const limen::Animator& animator, int32_t joint ) {
 		int32_t path[96];
 		size_t depth = 0;
 		for ( int32_t i = joint; i >= 0 && depth < 96; i = animator.joints[i].parent ) path[depth++] = i;
@@ -34,26 +34,26 @@ namespace {
 		while ( depth > 0 ) {
 			pod::Transform<> local = animator.joints[path[--depth]].pose;
 			local.reference = &f;
-			f = uf::transform::flatten( local, 1 );
+			f = limen::transform::flatten( local, 1 );
 		}
 		return f;
 	}
 	// a node's frame, and its parent's
-	pod::Transform<> frameOf( uf::Object& root, int32_t node ) { const auto& animator = *uf::animator::of( root ); return ::frameAt( root, animator, ::jointIn( animator, node ) ); }
-	pod::Transform<> parentFrameOf( uf::Object& root, int32_t node ) { const auto& animator = *uf::animator::of( root ); return ::frameAt( root, animator, ::jointAbove( animator, node ) ); }
+	pod::Transform<> frameOf( limen::Object& root, int32_t node ) { const auto& animator = *limen::animator::of( root ); return ::frameAt( root, animator, ::jointIn( animator, node ) ); }
+	pod::Transform<> parentFrameOf( limen::Object& root, int32_t node ) { const auto& animator = *limen::animator::of( root ); return ::frameAt( root, animator, ::jointAbove( animator, node ) ); }
 
 	// a node by name, -1 if none
-	int32_t nodeRef( const uf::stl::string& name, const uf::stl::unordered_map<uf::stl::string, int32_t>& names ) {
+	int32_t nodeRef( const limen::stl::string& name, const limen::stl::unordered_map<limen::stl::string, int32_t>& names ) {
 		auto it = names.find( name );
 		return it == names.end() ? -1 : it->second;
 	}
 
 	// chains and spring bones resolved to nodes, keeping existing targets; rebuilt when rig.stale
-	bool resolve( uf::Object& root ) {
+	bool resolve( limen::Object& root ) {
 		auto& rig = ::rigOf( root );
 		if ( !rig.stale ) return false;
 		rig.stale = false;
-		auto& animator = *uf::animator::of( root );
+		auto& animator = *limen::animator::of( root );
 		const auto& settings = animator.rigging;
 		auto old = std::move( rig.chains );
 		rig.chains.clear();
@@ -75,20 +75,20 @@ namespace {
 		rig.colliders.clear();
 		rig.groups.clear();
 		rig.rules.clear();
-		const uf::physics::World* world = rig.ground.world;
+		const limen::physics::World* world = rig.ground.world;
 		float drop = rig.ground.drop;
 		rig.ground = pod::Rig::Ground{};
 		rig.ground.world = world;
 		rig.ground.drop = drop;
 		if ( !hasChains && !hasSprings && !hasGroups ) return restored;
 
-		uf::stl::unordered_map<uf::stl::string, int32_t> nodes;
-		for ( int32_t i = (int32_t) uf::graph::modelOf( root ).nodes.size() - 1; i >= 0; --i ) nodes[uf::graph::nameOf( uf::graph::modelOf( root ), i )] = i; // the first of a name
-		uf::stl::unordered_map<int32_t, size_t> driven;
+		limen::stl::unordered_map<limen::stl::string, int32_t> nodes;
+		for ( int32_t i = (int32_t) limen::graph::modelOf( root ).nodes.size() - 1; i >= 0; --i ) nodes[limen::graph::nameOf( limen::graph::modelOf( root ), i )] = i; // the first of a name
+		limen::stl::unordered_map<int32_t, size_t> driven;
 		auto drive = [&]( int32_t node ) {
 			auto it = driven.find( node );
 			if ( it != driven.end() ) return it->second;
-			uf::animator::add( uf::graph::modelOf( root ), animator, node ); // what it moves must be a joint
+			limen::animator::add( limen::graph::modelOf( root ), animator, node ); // what it moves must be a joint
 			auto& d = rig.driven.emplace_back();
 			d.node = node;
 			return driven[node] = rig.driven.size() - 1;
@@ -99,8 +99,8 @@ namespace {
 			pod::Rig::Collider collider;
 			collider.name = entry.name;
 			collider.node = ::nodeRef( entry.node, nodes );
-			if ( collider.node < 0 ) { UF_MSG_WARNING( "Collider '{}' is on a node that the graph does not have: not used", collider.name ); continue; }
-			uf::animator::add( uf::graph::modelOf( root ), animator, collider.node ); // its place is read each frame
+			if ( collider.node < 0 ) { LIMEN_MSG_WARNING( "Collider '{}' is on a node that the graph does not have: not used", collider.name ); continue; }
+			limen::animator::add( limen::graph::modelOf( root ), animator, collider.node ); // its place is read each frame
 			collider.local.capsule = entry.shape == "capsule";
 			collider.local.inside = entry.inside;
 			collider.local.head = entry.offset;
@@ -109,8 +109,8 @@ namespace {
 			collider.world = collider.local;
 			rig.colliders.emplace_back( std::move( collider ) );
 		}
-		auto collidersOf = [&]( const uf::stl::vector<uf::stl::string>& names ) {
-			uf::stl::vector<size_t> found;
+		auto collidersOf = [&]( const limen::stl::vector<limen::stl::string>& names ) {
+			limen::stl::vector<size_t> found;
 			for ( const auto& name : names ) for ( size_t i = 0; i < rig.colliders.size(); ++i ) if ( rig.colliders[i].name == name ) found.emplace_back( i );
 			return found;
 		};
@@ -122,12 +122,12 @@ namespace {
 			if ( ok ) for ( const auto& name : entry.joints ) {
 				auto it = nodes.find( name );
 				if ( it == nodes.end() ) { ok = false; break; }
-				uf::animator::add( uf::graph::modelOf( root ), animator, it->second );
+				limen::animator::add( limen::graph::modelOf( root ), animator, it->second );
 				if ( !chain.joints.empty() && ::nodeAbove( animator, it->second ) != chain.joints.back() ) { ok = false; break; } // each is the child of the one before
 				chain.joints.emplace_back( it->second );
 			}
 			if ( !ok ) {
-				UF_MSG_WARNING( "IK chain '{}' does not name joints that are each the child of the one before: not used", chain.name );
+				LIMEN_MSG_WARNING( "IK chain '{}' does not name joints that are each the child of the one before: not used", chain.name );
 				continue;
 			}
 			chain.pole = entry.pole;
@@ -136,11 +136,11 @@ namespace {
 			for ( size_t i = 0; i < chain.joints.size(); ++i ) {
 				auto& limit = chain.limits[i];
 				limit.rest = ::poseOf( root, chain.joints[i] ).orientation;
-				if ( const auto found = entry.limits.find( uf::graph::nameOf( uf::graph::modelOf( root ), chain.joints[i] ) ); found != entry.limits.end() ) {
+				if ( const auto found = entry.limits.find( limen::graph::nameOf( limen::graph::modelOf( root ), chain.joints[i] ) ); found != entry.limits.end() ) {
 					const auto& is = found->second;
 					limit.limited = true;
 					limit.minimum = is.min; limit.maximum = is.max;
-					if ( !std::isnan( is.rest.x ) ) limit.rest = uf::quaternion::normalize( Quat{ is.rest.x, is.rest.y, is.rest.z, is.rest.w } );
+					if ( !std::isnan( is.rest.x ) ) limit.rest = limen::quaternion::normalize( Quat{ is.rest.x, is.rest.y, is.rest.z, is.rest.w } );
 				}
 				chain.driven.emplace_back( drive( chain.joints[i] ) );
 			}
@@ -154,7 +154,7 @@ namespace {
 		for ( const auto& entry : settings.springs ) {
 			auto it = nodes.find( entry.bone );
 			if ( it == nodes.end() ) {
-				UF_MSG_WARNING( "Spring bone '{}' is not a node of the graph: not used", entry.bone );
+				LIMEN_MSG_WARNING( "Spring bone '{}' is not a node of the graph: not used", entry.bone );
 				continue;
 			}
 			pod::Rig::Spring spring;
@@ -212,19 +212,19 @@ namespace {
 				float distance = 0.0f;
 				for ( size_t child = joint + 1; child < animator.joints.size(); ++child ) if ( animator.joints[child].parent == joint ) {
 					toward = animator.joints[child].pose.position;
-					distance = uf::vector::norm( toward );
+					distance = limen::vector::norm( toward );
 					break;
 				}
 				// a child that is not a joint, VRM 1.0's end: its rest position
-				if ( const auto& children = uf::graph::modelOf( root ).nodes[bone.node].children; distance < 1.0e-6f && !children.empty() ) {
-					toward = uf::graph::localOf( uf::graph::modelOf( root ), children[0] ).position;
-					distance = uf::vector::norm( toward );
+				if ( const auto& children = limen::graph::modelOf( root ).nodes[bone.node].children; distance < 1.0e-6f && !children.empty() ) {
+					toward = limen::graph::localOf( limen::graph::modelOf( root ), children[0] ).position;
+					distance = limen::vector::norm( toward );
 				}
 				if ( distance < 1.0e-6f ) {
 					distance = 0.07f;
-					toward = uf::vector::norm( transform.position ) > 1.0e-6f ? uf::quaternion::rotate( uf::quaternion::conjugate( transform.orientation ), transform.position ) : Vec{ 0, 1, 0 };
+					toward = limen::vector::norm( transform.position ) > 1.0e-6f ? limen::quaternion::rotate( limen::quaternion::conjugate( transform.orientation ), transform.position ) : Vec{ 0, 1, 0 };
 				}
-				bone.axis = toward * ( 1.0f / std::max( uf::vector::norm( toward ), 1.0e-9f ) );
+				bone.axis = toward * ( 1.0f / std::max( limen::vector::norm( toward ), 1.0e-9f ) );
 				bone.length = distance;
 			}
 			if ( !group.bones.empty() ) rig.groups.emplace_back( std::move( group ) );
@@ -260,17 +260,17 @@ namespace {
 			if ( ground.body >= 0 ) ground.bodyDriven = drive( ground.body );
 			ground.enabled = !ground.feet.empty();
 		}
-		UF_MSG_DEBUG_IN( Asset, "Rig: {} chains and {} spring bones ({} nodes of them)", rig.chains.size(), rig.springs.size(), rig.driven.size() );
+		LIMEN_MSG_DEBUG_IN( Asset, "Rig: {} chains and {} spring bones ({} nodes of them)", rig.chains.size(), rig.springs.size(), rig.driven.size() );
 		return restored;
 	}
 
-	bool ragdolled( const uf::graph::Instance* instance, int32_t node ) {
+	bool ragdolled( const limen::graph::Instance* instance, int32_t node ) {
 		const auto* entity = instance ? instance->entityOf( node ) : NULL;
 		return entity && entity->hasComponent<pod::PhysicsBody>();
 	}
 
 	// drives a node: the animation's pose saved as its base, the stage's result written
-	void drive( uf::Object& root, size_t index, const Quat& rotation, const Vec* position = NULL ) {
+	void drive( limen::Object& root, size_t index, const Quat& rotation, const Vec* position = NULL ) {
 		auto& d = ::rigOf( root ).driven[index];
 		auto& transform = ::poseOf( root, d.node );
 		if ( !d.valid ) { d.base = transform.orientation; d.basePosition = transform.position; }
@@ -303,22 +303,22 @@ namespace {
 			const float s = std::sqrt( 1.0f + m[2][2] - m[0][0] - m[1][1] ) * 2.0f;
 			q = { ( m[0][2] + m[2][0] ) / s, ( m[1][2] + m[2][1] ) / s, 0.25f * s, ( m[1][0] - m[0][1] ) / s };
 		}
-		return uf::quaternion::normalize( q );
+		return limen::quaternion::normalize( q );
 	}
 
 	bool sameFrame( const pod::SpringFrame& a, const pod::SpringFrame& b, float tolerance ) {
-		return uf::vector::norm( a.position - b.position ) <= tolerance && uf::vector::norm( a.forward - b.forward ) <= 1.0e-5f && uf::vector::norm( a.up - b.up ) <= 1.0e-5f && uf::vector::norm( a.left - b.left ) <= 1.0e-5f;
+		return limen::vector::norm( a.position - b.position ) <= tolerance && limen::vector::norm( a.forward - b.forward ) <= 1.0e-5f && limen::vector::norm( a.up - b.up ) <= 1.0e-5f && limen::vector::norm( a.left - b.left ) <= 1.0e-5f;
 	}
 }
 
 namespace {
-	void claim( uf::Object& root, size_t index );
-	void commit( uf::Object& root, size_t index );
+	void claim( limen::Object& root, size_t index );
+	void commit( limen::Object& root, size_t index );
 
 	// foot lock: while the animation's rule has the foot down, it is held where it landed
-	bool lockFoot( uf::Object& root, size_t index, pod::Rig::Chain& chain, Vec& target ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-		const auto* animator = uf::animator::of( root );
+	bool lockFoot( limen::Object& root, size_t index, pod::Rig::Chain& chain, Vec& target ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+		const auto* animator = limen::animator::of( root );
 		const bool playing = animator && !animator->sequence.empty();
 		chain.latched = chain.latched && playing;
 		if ( !playing ) return false;
@@ -339,7 +339,7 @@ namespace {
 				weight = a * a * ( 3.0f - 2.0f * a );
 			}
 			if ( !chain.latched || weight <= 0.0f ) { chain.latched = false; return false; }
-			if ( uf::vector::norm( chain.latch - target ) > 0.75f ) { chain.latched = false; return false; }
+			if ( limen::vector::norm( chain.latch - target ) > 0.75f ) { chain.latched = false; return false; }
 			target = target + ( chain.latch - target ) * weight;
 			return true;
 		}
@@ -348,13 +348,13 @@ namespace {
 	}
 
 	// feet on the ground: where the ground is under each foot, lower the body to the lowest
-	void groundFeet( uf::Object& root, float delta ) {
+	void groundFeet( limen::Object& root, float delta ) {
 		auto& rig = ::rigOf( root );
 		auto& ground = rig.ground;
 		const pod::Transform<> armature = ::armature( root );
 		const float floor = armature.position.y - ground.floor * armature.scale.x; // the floor the animation was authored on
 		const float follow = 1.0f - std::exp( -ground.rate * delta );
-		const uf::physics::World& world = ground.world ? *ground.world : uf::physics::getWorld();
+		const limen::physics::World& world = ground.world ? *ground.world : limen::physics::getWorld();
 		float lowest = 0.0f;
 		for ( auto index : ground.feet ) {
 			auto& chain = rig.chains[index];
@@ -367,7 +367,7 @@ namespace {
 			float lift = 0.0f, weight = 0.0f;
 			Vec normal = { 0, 1, 0 };
 			// ground under it: from above the foot to below
-			const pod::RayQuery hit = uf::physics::rayCast( pod::Ray{ Vec{ foot.position.x, foot.position.y + ground.probe, foot.position.z }, Vec{ 0, -1, 0 } }, world, NULL, ground.probe * 2.0f, pod::Collider::CATEGORY_STATIC | pod::Collider::CATEGORY_DYNAMIC );
+			const pod::RayQuery hit = limen::physics::rayCast( pod::Ray{ Vec{ foot.position.x, foot.position.y + ground.probe, foot.position.z }, Vec{ 0, -1, 0 } }, world, NULL, ground.probe * 2.0f, pod::Collider::CATEGORY_STATIC | pod::Collider::CATEGORY_DYNAMIC );
 			if ( hit.hit ) {
 				const float level = hit.contact.point.y;
 				weight = std::clamp( 1.0f - clearance / std::max( ground.margin, 1.0e-4f ), 0.0f, 1.0f );
@@ -377,7 +377,7 @@ namespace {
 			chain.lift += ( lift - chain.lift ) * follow;
 			chain.groundWeight += ( weight - chain.groundWeight ) * follow;
 			chain.normal = { chain.normal.x + ( normal.x - chain.normal.x ) * follow, chain.normal.y + ( normal.y - chain.normal.y ) * follow, chain.normal.z + ( normal.z - chain.normal.z ) * follow };
-			const float size = uf::vector::norm( chain.normal );
+			const float size = limen::vector::norm( chain.normal );
 			if ( size > 1.0e-6f ) chain.normal = chain.normal * ( 1.0f / size ); else chain.normal = { 0, 1, 0 };
 			lowest = std::min( lowest, chain.lift );
 			Vec target = { foot.position.x, foot.position.y + chain.lift, foot.position.z };
@@ -386,10 +386,10 @@ namespace {
 
 			chain.grounded = true;
 			chain.groundTarget = target;
-			const Quat toSlope = uf::quaternion::unitVectors( Vec{ 0, 1, 0 }, chain.normal );
+			const Quat toSlope = limen::quaternion::unitVectors( Vec{ 0, 1, 0 }, chain.normal );
 			const float w = std::clamp( chain.groundWeight, 0.0f, 1.0f );
-			const Quat part = uf::quaternion::normalize( Quat{ toSlope.x * w, toSlope.y * w, toSlope.z * w, 1.0f + ( toSlope.w - 1.0f ) * w } );
-			chain.groundRotation = uf::quaternion::normalize( uf::quaternion::multiply( part, foot.orientation ) );
+			const Quat part = limen::quaternion::normalize( Quat{ toSlope.x * w, toSlope.y * w, toSlope.z * w, 1.0f + ( toSlope.w - 1.0f ) * w } );
+			chain.groundRotation = limen::quaternion::normalize( limen::quaternion::multiply( part, foot.orientation ) );
 		}
 		// the body goes down to the lowest foot and never up, the capsule is on the highest ground
 		ground.drop += ( lowest - ground.drop ) * follow;
@@ -397,19 +397,19 @@ namespace {
 			::claim( root, ground.bodyDriven );
 			const pod::Transform<> parent = ::parentFrameOf( root, ground.body );
 			auto& pose = ::poseOf( root, ground.body );
-			pose.position = pose.position + uf::quaternion::rotate( uf::quaternion::conjugate( parent.orientation ), Vec{ 0, ground.drop, 0 } ) * ( 1.0f / parent.scale.x );
+			pose.position = pose.position + limen::quaternion::rotate( limen::quaternion::conjugate( parent.orientation ), Vec{ 0, ground.drop, 0 } ) * ( 1.0f / parent.scale.x );
 			::commit( root, ground.bodyDriven );
 		}
 	}
 
 	// claims a node for the stage without moving it, saving the animation's pose as its base
-	void claim( uf::Object& root, size_t index ) {
+	void claim( limen::Object& root, size_t index ) {
 		auto& d = ::rigOf( root ).driven[index];
 		auto& transform = ::poseOf( root, d.node );
 		if ( !d.valid ) { d.base = transform.orientation; d.basePosition = transform.position; d.valid = true; }
 		::rigOf( root ).active = true;
 	}
-	void commit( uf::Object& root, size_t index ) {
+	void commit( limen::Object& root, size_t index ) {
 		auto& d = ::rigOf( root ).driven[index];
 		auto& transform = ::poseOf( root, d.node );
 		d.written = transform.orientation;
@@ -417,7 +417,7 @@ namespace {
 	}
 
 	// vrm spring bones: verlet tails in 1/60 s steps, the bone turned to point at the tail
-	void stepGroups( uf::Object& root, float delta ) {
+	void stepGroups( limen::Object& root, float delta ) {
 		auto& rig = ::rigOf( root );
 		const float tick = 1.0f / 60.0f;
 		for ( auto& group : rig.groups ) {
@@ -436,7 +436,7 @@ namespace {
 			if ( group.hasLast ) {
 				float reach = 0.0f;
 				for ( auto& bone : group.bones ) reach += bone.length;
-				restart = restart || uf::vector::norm( top.position - group.lastRoot ) > std::max( 1.0f, reach * top.scale.x * 2.0f );
+				restart = restart || limen::vector::norm( top.position - group.lastRoot ) > std::max( 1.0f, reach * top.scale.x * 2.0f );
 			}
 			group.lastRoot = top.position;
 			group.hasLast = true;
@@ -449,15 +449,15 @@ namespace {
 					auto& pose = ::poseOf( root, bone.node );
 					const pod::Transform<> parent = ::parentFrameOf( root, bone.node );
 					const Quat base = rig.driven[bone.driven].base;
-					const Quat restWorld = uf::quaternion::normalize( uf::quaternion::multiply( parent.orientation, base ) );
-					const Vec origin = uf::transform::apply( parent, pose.position );
-					const Vec direction = uf::quaternion::rotate( restWorld, bone.axis );
+					const Quat restWorld = limen::quaternion::normalize( limen::quaternion::multiply( parent.orientation, base ) );
+					const Vec origin = limen::transform::apply( parent, pose.position );
+					const Vec direction = limen::quaternion::rotate( restWorld, bone.axis );
 					const float size = bone.length * parent.scale.x * ( std::fabs( pose.scale.x ) > 1.0e-6f ? pose.scale.x : 1.0f );
 					if ( simulate ) {
-						const Vec tail = uf::physics::spring::step( bone.link, bone.tail, origin, direction, size, touched, touching, tick );
-						bone.delta = uf::quaternion::unitVectors( direction, tail - origin );
+						const Vec tail = limen::physics::spring::step( bone.link, bone.tail, origin, direction, size, touched, touching, tick );
+						bone.delta = limen::quaternion::unitVectors( direction, tail - origin );
 					}
-					pose.orientation = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), bone.delta ), parent.orientation ), base ) );
+					pose.orientation = limen::quaternion::normalize( limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::conjugate( parent.orientation ), bone.delta ), parent.orientation ), base ) );
 				}
 			}
 			for ( auto& bone : group.bones ) ::commit( root, bone.driven );
@@ -465,14 +465,14 @@ namespace {
 	}
 }
 
-void uf::animator::solveRig( uf::Object& root, float delta ) {
-	auto* animator = uf::animator::of( root );
+void limen::animator::solveRig( limen::Object& root, float delta ) {
+	auto* animator = limen::animator::of( root );
 	if ( !animator ) return;
 	auto& rig = animator->rig;
 	rig.active = ::resolve( root );
 	if ( rig.driven.empty() ) return;
 	if ( animator->ragdolled ) return; // the joints are the bodies'
-	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 
 	// put a node back where the animation had it if it is as the stage left it
 	for ( auto& d : rig.driven ) {
@@ -506,14 +506,14 @@ void uf::animator::solveRig( uf::Object& root, float delta ) {
 		}
 		// chain is solved in the space of its root's parent
 		const pod::Transform<> base = ::parentFrameOf( root, chain.joints[0] );
-		const Vec target = uf::transform::applyInverse( base, asked ? chain.target : chain.groundTarget );
-		const Vec pole = uf::quaternion::rotate( ik.joints[0].rotation, chain.pole );
-		const Quat tip = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::conjugate( base.orientation ), asked ? chain.rotation : chain.groundRotation ) );
-		uf::physics::ik::Options options;
+		const Vec target = limen::transform::applyInverse( base, asked ? chain.target : chain.groundTarget );
+		const Vec pole = limen::quaternion::rotate( ik.joints[0].rotation, chain.pole );
+		const Quat tip = limen::quaternion::normalize( limen::quaternion::multiply( limen::quaternion::conjugate( base.orientation ), asked ? chain.rotation : chain.groundRotation ) );
+		limen::physics::ik::Options options;
 		options.weight = asked ? chain.weight : 1.0f;
 		if ( asked && chain.rotated ) { options.tipRotation = &tip; options.tipWeight = chain.rotationWeight; }
 		else if ( !asked && rig.ground.align ) { options.tipRotation = &tip; options.tipWeight = 1.0f; }
-		uf::physics::ik::solve( ik, target, pole, options );
+		limen::physics::ik::solve( ik, target, pole, options );
 		for ( size_t i = 0; i < chain.joints.size(); ++i ) ::drive( root, chain.driven[i], ik.joints[i].rotation );
 	}
 
@@ -521,8 +521,8 @@ void uf::animator::solveRig( uf::Object& root, float delta ) {
 		const pod::Transform<> f = ::frameOf( root, collider.node );
 		collider.world.capsule = collider.local.capsule;
 		collider.world.inside = collider.local.inside;
-		collider.world.head = uf::transform::apply( f, collider.local.head );
-		collider.world.tail = uf::transform::apply( f, collider.local.tail );
+		collider.world.head = limen::transform::apply( f, collider.local.head );
+		collider.world.tail = limen::transform::apply( f, collider.local.tail );
 		collider.world.radius = collider.local.radius * f.scale.x;
 	}
 
@@ -536,16 +536,16 @@ void uf::animator::solveRig( uf::Object& root, float delta ) {
 			auto& bone = spring.bone;
 			pod::SpringFrame goal;
 			goal.position = world.position;
-			goal.left = uf::quaternion::rotate( world.orientation, bone.left ); goal.up = uf::quaternion::rotate( world.orientation, bone.up ); goal.forward = uf::quaternion::rotate( world.orientation, bone.forward );
+			goal.left = limen::quaternion::rotate( world.orientation, bone.left ); goal.up = limen::quaternion::rotate( world.orientation, bone.up ); goal.forward = limen::quaternion::rotate( world.orientation, bone.forward );
 
 			const float jump = std::max( 1.0f, bone.length * world.scale.x * 10.0f );
-			if ( spring.hasLast && uf::vector::norm( goal.position - spring.lastGoal.position ) > jump ) spring.state.initialized = false;
+			if ( spring.hasLast && limen::vector::norm( goal.position - spring.lastGoal.position ) > jump ) spring.state.initialized = false;
 			if ( delta > 0.5f ) spring.state.initialized = false;
 			const bool resting = spring.stillFrames >= 15 && spring.hasLast && ::sameFrame( goal, spring.lastGoal, 1.0e-6f );
 
 			pod::SpringFrame out = goal;
 			if ( !spring.state.initialized ) {
-				uf::physics::spring::reset( bone, spring.state, goal, world.scale.x );
+				limen::physics::spring::reset( bone, spring.state, goal, world.scale.x );
 				spring.stillFrames = 0;
 				spring.delta = { 0, 0, 0, 1 };
 				spring.offset = {};
@@ -563,9 +563,9 @@ void uf::animator::solveRig( uf::Object& root, float delta ) {
 						const float a = (float) k / steps;
 						g.position = spring.lastGoal.position + ( goal.position - spring.lastGoal.position ) * a;
 					}
-					out = uf::physics::spring::step( bone, spring.state, g, world.scale.x, down, h, touched, touching );
+					out = limen::physics::spring::step( bone, spring.state, g, world.scale.x, down, h, touched, touching );
 				}
-				spring.stillFrames = uf::physics::spring::still( spring.state, 1.0e-3f ) ? spring.stillFrames + 1 : 0;
+				spring.stillFrames = limen::physics::spring::still( spring.state, 1.0e-3f ) ? spring.stillFrames + 1 : 0;
 				spring.delta = ::turnBetween( goal, out );
 				spring.offset = out.position - goal.position;
 			}
@@ -575,9 +575,9 @@ void uf::animator::solveRig( uf::Object& root, float delta ) {
 			// the result as the node's rotation, in its parent's space, and position
 			const pod::Transform<> parent = ::parentFrameOf( root, spring.node );
 			const auto& pose = ::poseOf( root, spring.node );
-			const Quat local = uf::quaternion::normalize( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::multiply( uf::quaternion::conjugate( parent.orientation ), spring.delta ), parent.orientation ), pose.orientation ) );
+			const Quat local = limen::quaternion::normalize( limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::conjugate( parent.orientation ), spring.delta ), parent.orientation ), pose.orientation ) );
 			if ( bone.flags & pod::SpringBone::BASE ) {
-				const Vec position = pose.position + uf::quaternion::rotate( uf::quaternion::conjugate( parent.orientation ), spring.offset ) * ( 1.0f / parent.scale.x );
+				const Vec position = pose.position + limen::quaternion::rotate( limen::quaternion::conjugate( parent.orientation ), spring.offset ) * ( 1.0f / parent.scale.x );
 				::drive( root, spring.driven, local, &position );
 			} else {
 				::drive( root, spring.driven, local );
@@ -592,15 +592,15 @@ void uf::animator::solveRig( uf::Object& root, float delta ) {
 }
 
 namespace {
-	pod::Rig::Chain* chainOf( uf::Object& root, const uf::stl::string& name ) {
-		if ( !uf::animator::of( root ) ) return NULL;
+	pod::Rig::Chain* chainOf( limen::Object& root, const limen::stl::string& name ) {
+		if ( !limen::animator::of( root ) ) return NULL;
 		if ( ::resolve( root ) ) ::rigOf( root ).active = true;
 		for ( auto& chain : ::rigOf( root ).chains ) if ( chain.name == name ) return &chain;
 		return NULL;
 	}
 }
 
-bool uf::animator::ikTarget( uf::Object& root, const uf::stl::string& name, const pod::Vector3f& world, float weight ) {
+bool limen::animator::ikTarget( limen::Object& root, const limen::stl::string& name, const pod::Vector3f& world, float weight ) {
 	auto* chain = ::chainOf( root, name );
 	if ( !chain ) return false;
 	chain->targeted = true;
@@ -609,7 +609,7 @@ bool uf::animator::ikTarget( uf::Object& root, const uf::stl::string& name, cons
 	return true;
 }
 
-bool uf::animator::ikRotation( uf::Object& root, const uf::stl::string& name, const pod::Quaternion<>& world, float weight ) {
+bool limen::animator::ikRotation( limen::Object& root, const limen::stl::string& name, const pod::Quaternion<>& world, float weight ) {
 	auto* chain = ::chainOf( root, name );
 	if ( !chain ) return false;
 	chain->rotated = true;
@@ -619,9 +619,9 @@ bool uf::animator::ikRotation( uf::Object& root, const uf::stl::string& name, co
 }
 
 namespace {
-	pod::PhysicsBody* bodyOf( uf::Object& root, int32_t node ) {
-		const auto& animator = *uf::animator::of( root );
-		const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	pod::PhysicsBody* bodyOf( limen::Object& root, int32_t node ) {
+		const auto& animator = *limen::animator::of( root );
+		const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 		if ( !instance ) return NULL;
 		for ( int32_t joint = ::jointIn( animator, node ); joint >= 0; joint = animator.joints[joint].parent ) {
 			auto* entity = instance->entityOf( animator.joints[joint].node );
@@ -631,15 +631,15 @@ namespace {
 	}
 }
 
-bool uf::animator::ragdollPin( uf::Object& root, const uf::stl::string& name, const pod::Vector3f& world, float frequency, float damping, float maxForce ) {
+bool limen::animator::ragdollPin( limen::Object& root, const limen::stl::string& name, const pod::Vector3f& world, float frequency, float damping, float maxForce ) {
 	auto* chain = ::chainOf( root, name );
 	if ( !chain || chain->joints.empty() ) return false;
 	const int32_t node = chain->joints.back();
 	auto* body = ::bodyOf( root, node );
 	if ( !body ) return false;
-	auto* pin = uf::physics::findPin( *body );
+	auto* pin = limen::physics::findPin( *body );
 	if ( !pin ) {
-		const auto& instance = *uf::graph::instanceOf( std::as_const( root ) ); // bodyOf found a body through it
+		const auto& instance = *limen::graph::instanceOf( std::as_const( root ) ); // bodyOf found a body through it
 		float mass = 0.0f;
 		for ( auto* other : instance.entities ) if ( other && other->hasComponent<pod::PhysicsBody>() ) {
 			auto& b = other->getComponent<pod::PhysicsBody>();
@@ -648,30 +648,30 @@ bool uf::animator::ragdollPin( uf::Object& root, const uf::stl::string& name, co
 		auto* entity = instance.entityOf( node );
 		const bool own = entity && entity->hasComponent<pod::PhysicsBody>() && &entity->getComponent<pod::PhysicsBody>() == body;
 		Vec joint = world;
-		if ( own && body->transform ) joint = uf::transform::flatten( *body->transform ).position; // the joint is the body's origin
-		else joint = uf::matrix::multiply<float>( uf::animator::worldOf( root, node ), Vec{ 0, 0, 0 }, 1.0f ); // its entity's, else where it hangs under the body above
-		pin = &uf::physics::pin( *body, joint, frequency, damping, mass, maxForce );
+		if ( own && body->transform ) joint = limen::transform::flatten( *body->transform ).position; // the joint is the body's origin
+		else joint = limen::matrix::multiply<float>( limen::animator::worldOf( root, node ), Vec{ 0, 0, 0 }, 1.0f ); // its entity's, else where it hangs under the body above
+		pin = &limen::physics::pin( *body, joint, frequency, damping, mass, maxForce );
 	}
 	pin->pin.frequency = frequency;
 	pin->pin.damping = damping;
 	pin->pin.maxForce = maxForce;
-	uf::physics::pinTarget( *pin, world );
+	limen::physics::pinTarget( *pin, world );
 	return true;
 }
 
-bool uf::animator::ragdollRelease( uf::Object& root, const uf::stl::string& name ) {
-	if ( !uf::animator::of( root ) ) return false;
+bool limen::animator::ragdollRelease( limen::Object& root, const limen::stl::string& name ) {
+	if ( !limen::animator::of( root ) ) return false;
 	::resolve( root );
 	bool found = false;
 	for ( auto& chain : ::rigOf( root ).chains ) if ( !chain.joints.empty() && ( name.empty() || chain.name == name ) ) {
 		auto* body = ::bodyOf( root, chain.joints.back() );
-		if ( body && uf::physics::findPin( *body ) ) { uf::physics::unpin( *body ); found = true; }
+		if ( body && limen::physics::findPin( *body ) ) { limen::physics::unpin( *body ); found = true; }
 	}
 	return found;
 }
 
-bool uf::animator::ikRelease( uf::Object& root, const uf::stl::string& name ) {
-	if ( !uf::animator::of( root ) ) return false;
+bool limen::animator::ikRelease( limen::Object& root, const limen::stl::string& name ) {
+	if ( !limen::animator::of( root ) ) return false;
 	if ( ::resolve( root ) ) ::rigOf( root ).active = true;
 	bool found = false;
 	for ( auto& chain : ::rigOf( root ).chains ) if ( name.empty() || chain.name == name ) {
@@ -682,62 +682,62 @@ bool uf::animator::ikRelease( uf::Object& root, const uf::stl::string& name ) {
 }
 
 // property tables of the rig description's list entries
-const uf::property::Table& pod::rig::Limit::properties() {
+const limen::property::Table& pod::rig::Limit::properties() {
 	using Self = pod::rig::Limit;
-	static const auto table = uf::property::table<Self>( "limit", { UF_PROPERTY( min, "min", "min about each axis, degrees" ), UF_PROPERTY( max, "max", "max about each axis, degrees" ), UF_PROPERTY( rest, "rest", "rest (quaternion); none = its node's" ) } );
+	static const auto table = limen::property::table<Self>( "limit", { LIMEN_PROPERTY( min, "min", "min about each axis, degrees" ), LIMEN_PROPERTY( max, "max", "max about each axis, degrees" ), LIMEN_PROPERTY( rest, "rest", "rest (quaternion); none = its node's" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Chain::properties() {
+const limen::property::Table& pod::rig::Chain::properties() {
 	using Self = pod::rig::Chain;
-	static const auto table = uf::property::table<Self>( "chain", { UF_PROPERTY( name, "name", "name" ), UF_PROPERTY( joints, "joints", "joints, each the child of the one before" ), UF_PROPERTY( pole, "pole", "pole direction" ), UF_PROPERTY( sole, "sole", "sole height, metres" ), UF_PROPERTY( limits, "limits", "limits by joint" ) } );
+	static const auto table = limen::property::table<Self>( "chain", { LIMEN_PROPERTY( name, "name", "name" ), LIMEN_PROPERTY( joints, "joints", "joints, each the child of the one before" ), LIMEN_PROPERTY( pole, "pole", "pole direction" ), LIMEN_PROPERTY( sole, "sole", "sole height, metres" ), LIMEN_PROPERTY( limits, "limits", "limits by joint" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Spring::properties() {
+const limen::property::Table& pod::rig::Spring::properties() {
 	using Self = pod::rig::Spring;
-	static const auto table = uf::property::table<Self>( "spring", {
-		UF_PROPERTY( bone, "bone", "bone" ), UF_PROPERTY( flags, "flags", "flags (pod::SpringBone)" ),
-		UF_PROPERTY( left, "axes.left", "left axis" ), UF_PROPERTY( up, "axes.up", "up axis" ), UF_PROPERTY( forward, "axes.forward", "forward axis" ),
-		UF_PROPERTY( length, "length", "length" ), UF_PROPERTY( gravity, "gravity", "gravity" ), UF_PROPERTY( angle, "angle", "angle limit, radians" ),
-		UF_PROPERTY( yaw, "yaw", "yaw stiffness, damping" ), UF_PROPERTY( pitch, "pitch", "pitch stiffness, damping" ), UF_PROPERTY( along, "along", "along stiffness, damping" ),
-		UF_PROPERTY( yawLimit, "yawLimit", "yaw min, max, radians" ), UF_PROPERTY( pitchLimit, "pitchLimit", "pitch min, max, radians" ),
-		UF_PROPERTY( base.gravity, "base.gravity", "base gravity" ), UF_PROPERTY( base.stiffness, "base.stiffness", "base stiffness" ), UF_PROPERTY( base.damping, "base.damping", "base damping" ),
-		UF_PROPERTY( base.min, "base.min", "base min" ), UF_PROPERTY( base.max, "base.max", "base max" ), UF_PROPERTY( base.friction, "base.friction", "base friction" ),
-		UF_PROPERTY( colliders, "colliders", "colliders by name" ),
+	static const auto table = limen::property::table<Self>( "spring", {
+		LIMEN_PROPERTY( bone, "bone", "bone" ), LIMEN_PROPERTY( flags, "flags", "flags (pod::SpringBone)" ),
+		LIMEN_PROPERTY( left, "axes.left", "left axis" ), LIMEN_PROPERTY( up, "axes.up", "up axis" ), LIMEN_PROPERTY( forward, "axes.forward", "forward axis" ),
+		LIMEN_PROPERTY( length, "length", "length" ), LIMEN_PROPERTY( gravity, "gravity", "gravity" ), LIMEN_PROPERTY( angle, "angle", "angle limit, radians" ),
+		LIMEN_PROPERTY( yaw, "yaw", "yaw stiffness, damping" ), LIMEN_PROPERTY( pitch, "pitch", "pitch stiffness, damping" ), LIMEN_PROPERTY( along, "along", "along stiffness, damping" ),
+		LIMEN_PROPERTY( yawLimit, "yawLimit", "yaw min, max, radians" ), LIMEN_PROPERTY( pitchLimit, "pitchLimit", "pitch min, max, radians" ),
+		LIMEN_PROPERTY( base.gravity, "base.gravity", "base gravity" ), LIMEN_PROPERTY( base.stiffness, "base.stiffness", "base stiffness" ), LIMEN_PROPERTY( base.damping, "base.damping", "base damping" ),
+		LIMEN_PROPERTY( base.min, "base.min", "base min" ), LIMEN_PROPERTY( base.max, "base.max", "base max" ), LIMEN_PROPERTY( base.friction, "base.friction", "base friction" ),
+		LIMEN_PROPERTY( colliders, "colliders", "colliders by name" ),
 	} );
 	return table;
 }
-const uf::property::Table& pod::rig::Bone::properties() {
+const limen::property::Table& pod::rig::Bone::properties() {
 	using Self = pod::rig::Bone;
-	static const auto table = uf::property::table<Self>( "bone", { UF_PROPERTY( node, "node", "node" ), UF_PROPERTY( stiffness, "stiffness", "stiffness; none = its chain's" ), UF_PROPERTY( drag, "drag", "drag" ), UF_PROPERTY( gravity, "gravity", "gravity" ), UF_PROPERTY( gravityDir, "gravityDir", "gravity direction" ), UF_PROPERTY( radius, "radius", "tail radius" ) } );
+	static const auto table = limen::property::table<Self>( "bone", { LIMEN_PROPERTY( node, "node", "node" ), LIMEN_PROPERTY( stiffness, "stiffness", "stiffness; none = its chain's" ), LIMEN_PROPERTY( drag, "drag", "drag" ), LIMEN_PROPERTY( gravity, "gravity", "gravity" ), LIMEN_PROPERTY( gravityDir, "gravityDir", "gravity direction" ), LIMEN_PROPERTY( radius, "radius", "tail radius" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Group::properties() {
+const limen::property::Table& pod::rig::Group::properties() {
 	using Self = pod::rig::Group;
-	static const auto table = uf::property::table<Self>( "group", { UF_PROPERTY( name, "name", "name" ), UF_PROPERTY( colliders, "colliders", "colliders by name" ), UF_PROPERTY( stiffness, "stiffness", "stiffness" ), UF_PROPERTY( drag, "drag", "drag" ), UF_PROPERTY( gravity, "gravity", "gravity" ), UF_PROPERTY( gravityDir, "gravityDir", "gravity direction" ), UF_PROPERTY( radius, "radius", "tail radius" ), UF_PROPERTY( bones, "bones", "bones" ) } );
+	static const auto table = limen::property::table<Self>( "group", { LIMEN_PROPERTY( name, "name", "name" ), LIMEN_PROPERTY( colliders, "colliders", "colliders by name" ), LIMEN_PROPERTY( stiffness, "stiffness", "stiffness" ), LIMEN_PROPERTY( drag, "drag", "drag" ), LIMEN_PROPERTY( gravity, "gravity", "gravity" ), LIMEN_PROPERTY( gravityDir, "gravityDir", "gravity direction" ), LIMEN_PROPERTY( radius, "radius", "tail radius" ), LIMEN_PROPERTY( bones, "bones", "bones" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Collider::properties() {
+const limen::property::Table& pod::rig::Collider::properties() {
 	using Self = pod::rig::Collider;
-	static const auto table = uf::property::table<Self>( "collider", { UF_PROPERTY( name, "name", "name" ), UF_PROPERTY( node, "node", "node" ), UF_PROPERTY( shape, "shape", "sphere or capsule" ), UF_PROPERTY( inside, "inside", "kept inside" ), UF_PROPERTY( offset, "offset", "offset" ), UF_PROPERTY( tail, "tail", "capsule tail" ), UF_PROPERTY( radius, "radius", "radius" ) } );
+	static const auto table = limen::property::table<Self>( "collider", { LIMEN_PROPERTY( name, "name", "name" ), LIMEN_PROPERTY( node, "node", "node" ), LIMEN_PROPERTY( shape, "shape", "sphere or capsule" ), LIMEN_PROPERTY( inside, "inside", "kept inside" ), LIMEN_PROPERTY( offset, "offset", "offset" ), LIMEN_PROPERTY( tail, "tail", "capsule tail" ), LIMEN_PROPERTY( radius, "radius", "radius" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Rule::properties() {
+const limen::property::Table& pod::rig::Rule::properties() {
 	using Self = pod::rig::Rule;
-	static const auto table = uf::property::table<Self>( "rule", { UF_PROPERTY( chain, "chain", "chain" ), UF_PROPERTY( type, "type", "type" ), UF_PROPERTY( start, "start", "start" ), UF_PROPERTY( peak, "peak", "peak" ), UF_PROPERTY( tail, "tail", "tail" ), UF_PROPERTY( end, "end", "end" ) } );
+	static const auto table = limen::property::table<Self>( "rule", { LIMEN_PROPERTY( chain, "chain", "chain" ), LIMEN_PROPERTY( type, "type", "type" ), LIMEN_PROPERTY( start, "start", "start" ), LIMEN_PROPERTY( peak, "peak", "peak" ), LIMEN_PROPERTY( tail, "tail", "tail" ), LIMEN_PROPERTY( end, "end", "end" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Hull::properties() {
+const limen::property::Table& pod::rig::Hull::properties() {
 	using Self = pod::rig::Hull;
-	static const auto table = uf::property::table<Self>( "hull", { UF_PROPERTY( center, "center", "centre" ), UF_PROPERTY( points, "points", "points, x y z each" ), UF_PROPERTY( indices, "indices", "triangles" ) } );
+	static const auto table = limen::property::table<Self>( "hull", { LIMEN_PROPERTY( center, "center", "centre" ), LIMEN_PROPERTY( points, "points", "points, x y z each" ), LIMEN_PROPERTY( indices, "indices", "triangles" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Body::properties() {
+const limen::property::Table& pod::rig::Body::properties() {
 	using Self = pod::rig::Body;
-	static const auto table = uf::property::table<Self>( "body", { UF_PROPERTY( name, "name", "joint" ), UF_PROPERTY( mass, "mass", "mass, kg" ), UF_PROPERTY( damping, "damping", "damping; < 0 = default" ), UF_PROPERTY( rotdamping, "rotdamping", "rotation damping; < 0 = default" ), UF_PROPERTY( surfaceprop, "surfaceprop", "surface" ), UF_PROPERTY( hull, "hull", "hull" ) } );
+	static const auto table = limen::property::table<Self>( "body", { LIMEN_PROPERTY( name, "name", "joint" ), LIMEN_PROPERTY( mass, "mass", "mass, kg" ), LIMEN_PROPERTY( damping, "damping", "damping; < 0 = default" ), LIMEN_PROPERTY( rotdamping, "rotdamping", "rotation damping; < 0 = default" ), LIMEN_PROPERTY( surfaceprop, "surfaceprop", "surface" ), LIMEN_PROPERTY( hull, "hull", "hull" ) } );
 	return table;
 }
-const uf::property::Table& pod::rig::Constraint::properties() {
+const limen::property::Table& pod::rig::Constraint::properties() {
 	using Self = pod::rig::Constraint;
-	static const auto table = uf::property::table<Self>( "constraint", { UF_PROPERTY( child, "child", "child joint" ), UF_PROPERTY( limits, "limits", "min, max about x, y, z, degrees" ) } );
+	static const auto table = limen::property::table<Self>( "constraint", { LIMEN_PROPERTY( child, "child", "child joint" ), LIMEN_PROPERTY( limits, "limits", "min, max about x, y, z, degrees" ) } );
 	return table;
 }

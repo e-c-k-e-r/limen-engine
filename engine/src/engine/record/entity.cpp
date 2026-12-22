@@ -1,33 +1,33 @@
-#include <uf/engine/record/entity.h>
-#include <uf/engine/io/io.h>
-#include <uf/engine/object/behavior.h>
-#include <uf/engine/object/behaviors/lua.h>
-#include <uf/engine/object/behaviors/graph.h>
-#include <uf/engine/description/description.h>
-#include <uf/engine/property/entity.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/engine/object/freeze.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/property/declared.h>
-#include <uf/engine/asset/asset.h>
-#include <uf/ext/lua/record.h>
-#include <uf/ext/lua/hook.h>
-#include <uf/utils/hook/hook.h>
-#include <uf/utils/time/time.h>
-#include <uf/utils/math/physics.h>
-#include "../ext/audio/emitter/behavior.h"
-#include "../ext/light/behavior.h"
-#include <uf/utils/math/quaternion.h>
+#include <limen/engine/record/entity.h>
+#include <limen/engine/io/io.h>
+#include <limen/engine/object/behavior.h>
+#include <limen/engine/object/behaviors/lua.h>
+#include <limen/engine/object/behaviors/graph.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/property/entity.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/engine/object/freeze.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/property/declared.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/ext/lua/record.h>
+#include <limen/ext/lua/hook.h>
+#include <limen/utils/hook/hook.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/math/physics.h>
+#include "../audio/emitter/behavior.h"
+#include "../light/behavior.h"
+#include <limen/utils/math/quaternion.h>
 
 #include <algorithm>
 #include <cmath>
 #include <mutex>
 #include <new>
-#include <uf/utils/memory/unordered_set.h>
+#include <limen/utils/memory/unordered_set.h>
 
 namespace {
-	constexpr uint8_t VERSION = 4; // 1 had no properties, 2 packed struct values differently, 3 keyed sections by the state type's hash: all refused
+	constexpr uint8_t VERSION = 5; // 1 had no properties, 2 packed struct values differently, 3 keyed sections by the state type's hash, 4 the queue's and the declared properties' still by theirs: all refused
 	// REFERENCES: the persistent IDs of the entities its values refer to, read before them
 	enum : uint8_t { POSE = 1, SCALE = 2, BODY = 4, SCRIPTS = 8, SECTIONS = 16, PROPERTIES = 32, GONE = 64, REFERENCES = 128 };
 
@@ -36,21 +36,21 @@ namespace {
 	constexpr float VELOCITY_STEP = 1.0f / 128, SPIN_STEP = 1.0f / 256;
 
 	// a node's is rebuilt with its node, a root's model with it; a sound restarts, a light relights
-	uf::stl::unordered_set<TYPE_HASH_T>& allowedSet() {
-		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::State ), TYPE_HASH( uf::LuaBehavior::State ), TYPE_HASH( uf::GraphNodeBehavior::State ),
-			TYPE_HASH( uf::GraphBehavior::State ), TYPE_HASH( ext::AudioEmitterBehavior::State ), TYPE_HASH( ext::LightBehavior::State ) };
+	limen::stl::unordered_set<TYPE_HASH_T>& allowedSet() {
+		static auto* set = new limen::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( limen::ObjectBehavior::State ), TYPE_HASH( limen::LuaBehavior::State ), TYPE_HASH( limen::GraphNodeBehavior::State ),
+			TYPE_HASH( limen::GraphBehavior::State ), TYPE_HASH( limen::AudioEmitterBehavior::State ), TYPE_HASH( limen::LightBehavior::State ) };
 		return *set;
 	}
 	std::mutex& allowedMutex() { static auto* mutex = new std::mutex; return *mutex; }
 
-	uf::record::Capture complex( const uf::stl::string& why ) {
-		uf::record::Capture capture;
-		capture.kind = uf::record::Kind::COMPLEX;
+	limen::record::Capture complex( const limen::stl::string& why ) {
+		limen::record::Capture capture;
+		capture.kind = limen::record::Kind::COMPLEX;
 		capture.why = why;
 		return capture;
 	}
 	float apart( const pod::Quaternion<float>& a, const pod::Quaternion<float>& b ) {
-		const float sign = uf::quaternion::dot( a, b ) < 0.0f ? -1.0f : 1.0f;
+		const float sign = limen::quaternion::dot( a, b ) < 0.0f ? -1.0f : 1.0f;
 		return std::max( std::max( std::fabs( a.x - sign * b.x ), std::fabs( a.y - sign * b.y ) ), std::max( std::fabs( a.z - sign * b.z ), std::fabs( a.w - sign * b.w ) ) );
 	}
 
@@ -59,12 +59,12 @@ namespace {
 		pod::Vector3f position = {}, scale = { 1, 1, 1 }, velocity = {}, spin = {};
 		pod::Quaternion<float> orientation = { 0, 0, 0, 1 };
 		bool awake = true;
-		uf::record::References references;
-		uf::record::Reader scripts, properties, sections; // reading its references
+		limen::record::References references;
+		limen::record::Reader scripts, properties, sections; // reading its references
 		bool ok = false;
 	};
-	bool parse( const uf::stl::vector<uint8_t>& bytes, Parsed& parsed ) {
-		uf::record::Reader reader( bytes );
+	bool parse( const limen::stl::vector<uint8_t>& bytes, Parsed& parsed ) {
+		limen::record::Reader reader( bytes );
 		if ( reader.u8() != VERSION ) return false;
 		parsed.flags = reader.u8();
 		if ( parsed.flags & POSE ) { parsed.position = reader.vec3(); parsed.orientation = reader.quat(); }
@@ -87,43 +87,43 @@ namespace {
 		return parsed.ok;
 	}
 	// each referred entity's uid in the current scene now, 0 for one not in
-	void resolve( uf::record::References& references ) {
+	void resolve( limen::record::References& references ) {
 		references.uids.assign( references.ids.size(), 0 );
-		if ( references.ids.empty() || uf::scene::scenes.empty() ) return;
-		uf::scene::current().process( [&]( uf::Entity* each ) {
-			const auto id = uf::description::idOf( *each );
+		if ( references.ids.empty() || limen::scene::scenes.empty() ) return;
+		limen::scene::current().process( [&]( limen::Entity* each ) {
+			const auto id = limen::description::idOf( *each );
 			if ( id.empty() ) return;
 			for ( size_t i = 0; i < references.ids.size(); ++i ) if ( !references.uids[i] && references.ids[i] == id ) references.uids[i] = each->uid();
 		} );
 	}
 
-	// the hook queue's section (ObjectBehavior's metadata holds the queue) and the scripts' declared properties'
-	uint32_t queueSection() { return uf::record::sectionOf( TYPE_HASH( uf::ObjectBehavior::State ) ); }
-	uint32_t declaredSection() { return uf::record::sectionOf( TYPE_HASH( uf::property::Declarations ) ); }
-	using Entity = pod::Resolvable<uf::Entity>;
-	bool refers( const uf::property::Property& property ) { return property.codec == &uf::property::codecOf<Entity>(); }
+	// the hook queue's section and the scripts' declared properties', by names no behavior has, so renaming a type leaves them where they are
+	uint32_t queueSection() { return limen::record::sectionOf( (TYPE_HASH_T) limen::hashed_string( "hook queue" ) ); }
+	uint32_t declaredSection() { return limen::record::sectionOf( (TYPE_HASH_T) limen::hashed_string( "declared properties" ) ); }
+	using Entity = pod::Resolvable<limen::Entity>;
+	bool refers( const limen::property::Property& property ) { return property.codec == &limen::property::codecOf<Entity>(); }
 
 	// a described struct's properties, each its name's hash and its bytes, an entity by reference
-	void packStruct( const uf::property::Table& table, const void* object, uf::record::Writer& out ) {
+	void packStruct( const limen::property::Table& table, const void* object, limen::record::Writer& out ) {
 		out.varint( table.properties.size() );
 		for ( const auto& property : table.properties ) {
-			uf::record::Writer part;
+			limen::record::Writer part;
 			part.references = out.references;
 			if ( ::refers( property ) ) part.entity( ( (const Entity*) property.in( object ) )->uid );
 			else property.codec->pack( property.in( object ), part );
-			out.u32( uf::description::hashOf( property.name ) );
+			out.u32( limen::description::hashOf( property.name ) );
 			out.varint( part.size() ); out.bytes( part.data().data(), part.size() );
 		}
 	}
 	// one this build lacks passed over
-	bool unpackStruct( const uf::property::Table& table, void* object, uf::record::Reader& in ) {
+	bool unpackStruct( const limen::property::Table& table, void* object, limen::record::Reader& in ) {
 		const uint64_t count = in.varint();
 		for ( uint64_t i = 0; i < count && in.ok(); ++i ) {
 			const uint32_t hash = in.u32();
 			auto value = in.window( (size_t) in.varint() );
 			for ( const auto& property : table.properties ) {
-				if ( uf::description::hashOf( property.name ) != hash ) continue;
-				if ( ::refers( property ) ) { const size_t uid = value.entity(); *(Entity*) property.in( object ) = Entity{ uid, uid ? uf::Entity::find( uid ) : nullptr }; }
+				if ( limen::description::hashOf( property.name ) != hash ) continue;
+				if ( ::refers( property ) ) { const size_t uid = value.entity(); *(Entity*) property.in( object ) = Entity{ uid, uid ? limen::Entity::find( uid ) : nullptr }; }
 				else if ( !property.codec->unpack( property.in( object ), value ) ) return false;
 				break;
 			}
@@ -133,12 +133,12 @@ namespace {
 
 	// a queued hook as a record says it, its time aside: its name (its text, else its hash) and its payload (nothing, a described one's properties, a
 	// script's value); false: a payload a record cannot say, C++'s with no property table
-	using Queued = uf::ObjectBehavior::State::Queued;
+	using Queued = limen::ObjectBehavior::State::Queued;
 	enum : uint8_t { BY_NAME = 1, DESCRIBED = 2, SCRIPTED = 4 };
-	bool said( const Queued& q, uf::record::Writer& out ) {
+	bool said( const Queued& q, limen::record::Writer& out ) {
 		const auto& payload = q.userdata;
-		const auto* described = payload.size() > 0 ? uf::hook::described( payload.type() ) : nullptr;
-	#if UF_USE_LUA
+		const auto* described = payload.size() > 0 ? limen::hook::described( payload.type() ) : nullptr;
+	#if LIMEN_USE_LUA
 		const bool scripted = payload.size() > 0 && payload.is<ext::lua::Reference>();
 	#else
 		const bool scripted = false;
@@ -147,30 +147,30 @@ namespace {
 		out.u8( ( q.hash ? 0 : BY_NAME ) | ( described ? DESCRIBED : 0 ) | ( scripted ? SCRIPTED : 0 ) );
 		if ( q.hash ) out.u64( q.hash ); else out.string( q.name );
 		if ( described ) { out.u64( (uint64_t) payload.type() ); ::packStruct( *described->properties, payload.data().data, out ); }
-	#if UF_USE_LUA
+	#if LIMEN_USE_LUA
 		if ( scripted ) return ext::lua::pack( payload.get<ext::lua::Reference>( false ).value, out );
 	#endif
 		return true;
 	}
 	// what `said` wrote; false: a payload of a type this run has not described
-	bool heard( uf::record::Reader& in, Queued& q ) {
+	bool heard( limen::record::Reader& in, Queued& q ) {
 		const uint8_t kind = in.u8();
 		if ( kind & BY_NAME ) q.name = in.string(); else q.hash = (size_t) in.u64();
 		if ( kind & DESCRIBED ) {
-			const auto* described = uf::hook::described( (UF_USERDATA_CTTI_TYPE) in.u64() );
+			const auto* described = limen::hook::described( (LIMEN_USERDATA_CTTI_TYPE) in.u64() );
 			if ( !described ) return false;
 			q.userdata = described->make();
 			if ( !::unpackStruct( *described->properties, q.userdata.data().data, in ) ) return false;
 		}
-	#if UF_USE_LUA
+	#if LIMEN_USE_LUA
 		if ( kind & SCRIPTED ) q.userdata.create<ext::lua::Reference>( ext::lua::Reference{ ext::lua::unpack( in, sol::state_view( ext::lua::state ) ) } );
 	#endif
 		return in.ok();
 	}
 	// what a queued hook says, the entities it names by ID: two that say the same are one
-	bool keyOf( const Queued& q, uf::stl::vector<uint8_t>& key ) {
-		uf::record::References references;
-		uf::record::Writer out;
+	bool keyOf( const Queued& q, limen::stl::vector<uint8_t>& key ) {
+		limen::record::References references;
+		limen::record::Writer out;
 		out.references = &references;
 		if ( !::said( q, out ) ) return false;
 		for ( const auto& id : references.ids ) out.string( id );
@@ -179,18 +179,18 @@ namespace {
 	}
 	// its hook queue: each queued hook's time left and what it says; an asset's load is its making's, queued again as it is made. False: one says what
 	// a record cannot (a spawned one's left out)
-	bool packQueue( uf::Object& entity, uf::record::Writer& out, bool spawned ) {
-		if ( !entity.hasComponent<uf::ObjectBehavior::State>() ) return true;
-		const auto& queue = entity.getComponent<uf::ObjectBehavior::State>().hooks.queue;
-		uf::record::Writer entries;
+	bool packQueue( limen::Object& entity, limen::record::Writer& out, bool spawned ) {
+		if ( !entity.hasComponent<limen::ObjectBehavior::State>() ) return true;
+		const auto& queue = entity.getComponent<limen::ObjectBehavior::State>().hooks.queue;
+		limen::record::Writer entries;
 		entries.references = out.references;
 		size_t count = 0;
 		for ( const auto& q : queue ) {
-			if ( q.userdata.is<uf::asset::Payload>() ) continue;
-			uf::record::Writer entry;
+			if ( q.userdata.is<limen::asset::Payload>() ) continue;
+			limen::record::Writer entry;
 			entry.references = out.references;
 			if ( !::said( q, entry ) ) { if ( !spawned ) return false; continue; }
-			entries.f32( (float) ( q.timeout - uf::time::simulation::current ) );
+			entries.f32( (float) ( q.timeout - limen::time::simulation::current ) );
 			entries.varint( entry.size() ); entries.bytes( entry.data().data(), entry.size() );
 			++count;
 		}
@@ -201,10 +201,10 @@ namespace {
 	}
 	// a record's hook queue queued again, each with its time left; one it holds already (its making queued it again, or the record was given before)
 	// is not queued twice
-	void requeue( uf::Object& entity, uf::record::Reader& in ) {
-		auto& queue = entity.getComponent<uf::ObjectBehavior::State>().hooks.queue;
-		uf::stl::vector<uf::stl::vector<uint8_t>> held;
-		for ( const auto& q : queue ) if ( uf::stl::vector<uint8_t> key; ::keyOf( q, key ) ) held.emplace_back( std::move( key ) );
+	void requeue( limen::Object& entity, limen::record::Reader& in ) {
+		auto& queue = entity.getComponent<limen::ObjectBehavior::State>().hooks.queue;
+		limen::stl::vector<limen::stl::vector<uint8_t>> held;
+		for ( const auto& q : queue ) if ( limen::stl::vector<uint8_t> key; ::keyOf( q, key ) ) held.emplace_back( std::move( key ) );
 		const uint64_t count = in.varint();
 		bool any = false;
 		for ( uint64_t i = 0; i < count && in.ok(); ++i ) {
@@ -212,8 +212,8 @@ namespace {
 			auto entry = in.window( (size_t) in.varint() );
 			Queued q;
 			if ( !::heard( entry, q ) ) continue;
-			if ( uf::stl::vector<uint8_t> key; ::keyOf( q, key ) ) if ( const auto at = std::find( held.begin(), held.end(), key ); at != held.end() ) { held.erase( at ); continue; }
-			q.timeout = uf::time::simulation::current + left;
+			if ( limen::stl::vector<uint8_t> key; ::keyOf( q, key ) ) if ( const auto at = std::find( held.begin(), held.end(), key ); at != held.end() ) { held.erase( at ); continue; }
+			q.timeout = limen::time::simulation::current + left;
 			queue.emplace_back( std::move( q ) );
 			any = true;
 		}
@@ -221,29 +221,29 @@ namespace {
 	}
 
 	// its scripts' declared properties that differ from how it was made (their defaults under its description's keys), by table; an entity by reference
-	void packDeclared( uf::Object& entity, uf::record::Writer& out ) {
-		auto* declarations = uf::property::declarationsOf( entity );
+	void packDeclared( limen::Object& entity, limen::record::Writer& out ) {
+		auto* declarations = limen::property::declarationsOf( entity );
 		if ( !declarations || declarations->tables.empty() ) return;
-		const auto keys = uf::description::pendingOf( entity );
-		uf::record::Writer tables;
+		const auto keys = limen::description::pendingOf( entity );
+		limen::record::Writer tables;
 		tables.references = out.references;
 		size_t count = 0;
 		for ( const auto& values : declarations->tables ) {
 			if ( !values.declared ) continue;
 			const auto& declared = *values.declared;
-			uf::property::Values made( declared, &declared.defaults );
-			uf::property::load( declared.table, made.object(), keys );
-			uf::record::Writer changed;
+			limen::property::Values made( declared, &declared.defaults );
+			limen::property::load( declared.table, made.object(), keys );
+			limen::record::Writer changed;
 			changed.references = out.references;
 			size_t changes = 0;
 			for ( size_t i = 0; i < declared.table.properties.size(); ++i ) {
 				const auto& property = declared.table.properties[i];
 				if ( property.codec->equal( property.in( values.object() ), property.in( made.object() ) ) ) continue;
-				uf::record::Writer part;
+				limen::record::Writer part;
 				part.references = out.references;
-				if ( declared.types[i] == uf::property::Type::ENTITY ) part.entity( ( (const Entity*) property.in( values.object() ) )->uid );
+				if ( declared.types[i] == limen::property::Type::ENTITY ) part.entity( ( (const Entity*) property.in( values.object() ) )->uid );
 				else property.codec->pack( property.in( values.object() ), part );
-				changed.u32( uf::description::hashOf( property.name ) );
+				changed.u32( limen::description::hashOf( property.name ) );
 				changed.varint( part.size() ); changed.bytes( part.data().data(), part.size() );
 				++changes;
 			}
@@ -258,8 +258,8 @@ namespace {
 		out.bytes( tables.data().data(), tables.size() );
 	}
 	// set as the script would, its change callback told
-	void unpackDeclared( uf::Object& entity, uf::record::Reader& in ) {
-		auto* declarations = uf::property::declarationsOf( entity );
+	void unpackDeclared( limen::Object& entity, limen::record::Reader& in ) {
+		auto* declarations = limen::property::declarationsOf( entity );
 		const uint64_t count = in.varint();
 		for ( uint64_t t = 0; t < count && in.ok(); ++t ) {
 			const auto name = in.string();
@@ -272,8 +272,8 @@ namespace {
 				const auto& declared = *values->declared;
 				for ( size_t i = 0; i < declared.table.properties.size(); ++i ) {
 					const auto& property = declared.table.properties[i];
-					if ( uf::description::hashOf( property.name ) != hash ) continue;
-					if ( declared.types[i] == uf::property::Type::ENTITY ) { const size_t uid = value.entity(); *(Entity*) property.in( values->object() ) = Entity{ uid, uid ? uf::Entity::find( uid ) : nullptr }; }
+					if ( limen::description::hashOf( property.name ) != hash ) continue;
+					if ( declared.types[i] == limen::property::Type::ENTITY ) { const size_t uid = value.entity(); *(Entity*) property.in( values->object() ) = Entity{ uid, uid ? limen::Entity::find( uid ) : nullptr }; }
 					else if ( !property.codec->unpack( property.in( values->object() ), value ) ) break;
 					if ( declared.binding.changed ) declared.binding.changed( entity, property );
 					break;
@@ -283,37 +283,37 @@ namespace {
 	}
 }
 
-void uf::record::allow( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock( allowedMutex() ); allowedSet().insert( type ); }
-void uf::record::disallow( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock( allowedMutex() ); allowedSet().erase( type ); }
-bool uf::record::allowed( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock( allowedMutex() ); return allowedSet().count( type ) > 0; }
-uint32_t uf::record::sectionOf( TYPE_HASH_T type ) { return (uint32_t) ( (uint64_t) type ^ ( (uint64_t) type >> 32 ) ); }
+void limen::record::allow( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock( allowedMutex() ); allowedSet().insert( type ); }
+void limen::record::disallow( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock( allowedMutex() ); allowedSet().erase( type ); }
+bool limen::record::allowed( TYPE_HASH_T type ) { std::lock_guard<std::mutex> lock( allowedMutex() ); return allowedSet().count( type ) > 0; }
+uint32_t limen::record::sectionOf( TYPE_HASH_T type ) { return (uint32_t) ( (uint64_t) type ^ ( (uint64_t) type >> 32 ) ); }
 
 namespace {
 	// a root's instance tables, recorded whatever runs on it
-	const uf::stl::vector<const uf::property::Table*>& rootTables() {
-		static const uf::stl::vector<const uf::property::Table*> tables{ &uf::Animator::Rigging::properties(), &uf::graph::DrawDefaults::properties() };
+	const limen::stl::vector<const limen::property::Table*>& rootTables() {
+		static const limen::stl::vector<const limen::property::Table*> tables{ &limen::Animator::Rigging::properties(), &limen::graph::DrawDefaults::properties() };
 		return tables;
 	}
-	// properties that differ from its description's layers over each table's defaults, as uf::description::Values; derived ones skipped
+	// properties that differ from its description's layers over each table's defaults, as limen::description::Values; derived ones skipped
 	// a root's instance tables compare against its imported model's layers too, else every imported rig is a change
 	// I/O links have their own record; `only` limits it to those tables
-	uf::description::Values propertiesOf( uf::Object& entity, const uf::stl::vector<const uf::property::Table*>* only = nullptr ) {
-		uf::description::Values values;
-		const auto* origin = uf::description::originOf( entity );
-		const auto layers = origin ? origin->layers() : uf::stl::vector<const uf::description::Description*>{};
-		const auto rooted = uf::graph::instanceOf( std::as_const( entity ) ) ? uf::graph::layersOf( entity ) : layers;
+	limen::description::Values propertiesOf( limen::Object& entity, const limen::stl::vector<const limen::property::Table*>* only = nullptr ) {
+		limen::description::Values values;
+		const auto* origin = limen::description::originOf( entity );
+		const auto layers = origin ? origin->layers() : limen::stl::vector<const limen::description::Description*>{};
+		const auto rooted = limen::graph::instanceOf( std::as_const( entity ) ) ? limen::graph::layersOf( entity ) : layers;
 		const auto& tables = ::rootTables();
-		for ( const auto& bound : uf::property::of( entity ) ) {
+		for ( const auto& bound : limen::property::of( entity ) ) {
 			const auto& table = *bound.binding->table;
-			if ( !table.construct || !bound.binding->recorded || &table == &uf::io::Links::properties() ) continue;
+			if ( !table.construct || !bound.binding->recorded || &table == &limen::io::Links::properties() ) continue;
 			if ( only && std::find( only->begin(), only->end(), &table ) == only->end() ) continue;
 			const size_t align = std::max<size_t>( table.align, alignof( std::max_align_t ) );
 			void* as = ::operator new( table.size, std::align_val_t( align ) );
 			table.construct( as );
-			uf::description::load( std::find( tables.begin(), tables.end(), &table ) != tables.end() ? rooted : layers, table, as );
+			limen::description::load( std::find( tables.begin(), tables.end(), &table ) != tables.end() ? rooted : layers, table, as );
 			for ( const auto& property : table.properties ) {
 				if ( property.derived || property.codec->equal( property.in( bound.object ), property.in( as ) ) ) continue;
-				if ( const auto* path = uf::description::path( property.name ) ) uf::description::put( values, *path, property.in( bound.object ) );
+				if ( const auto* path = limen::description::path( property.name ) ) limen::description::put( values, *path, property.in( bound.object ) );
 			}
 			table.destroy( as );
 			::operator delete( as, std::align_val_t( align ) );
@@ -321,56 +321,57 @@ namespace {
 		return values;
 	}
 }
-bool uf::record::ofPlayer( uf::Entity& entity ) {
-	if ( uf::scene::scenes.empty() ) return false;
-	auto& scene = uf::scene::current();
-	const uf::Entity* player = &scene.getPlayer();
-	if ( player == (const uf::Entity*) &scene ) return false; // no player
-	for ( uf::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) if ( at == player ) return true;
+bool limen::record::ofPlayer( limen::Entity& entity ) {
+	if ( limen::scene::scenes.empty() ) return false;
+	auto& scene = limen::scene::current();
+	const limen::Entity* player = &scene.getPlayer();
+	if ( player == (const limen::Entity*) &scene ) return false; // no player
+	for ( limen::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) if ( at == player ) return true;
 	return false;
 }
-void uf::record::taken( uf::Object& entity ) {
-	const auto* origin = uf::description::originOf( entity );
+void limen::record::taken( limen::Object& entity ) {
+	const auto* origin = limen::description::originOf( entity );
 	if ( !origin || !entity.hasParent() ) return;
-	uf::Entity* scene = &entity;
+	limen::Entity* scene = &entity;
 	while ( scene->hasParent() ) scene = &scene->getParent();
 	// a spawn: a save leaves it out once it is gone, and what of it the game removed with it
 	if ( origin->spawn ) {
-		const auto spawn = uf::description::idOf( entity );
+		const auto spawn = limen::description::idOf( entity );
 		if ( spawn.empty() || !scene->hasComponent<Gone>() ) return;
-		std::erase_if( scene->getComponent<Gone>().ids, [&]( const uf::stl::string& id ) { return id.size() > spawn.size() && id.starts_with( spawn ) && id[spawn.size()] == '/'; } );
+		std::erase_if( scene->getComponent<Gone>().ids, [&]( const limen::stl::string& id ) { return id.size() > spawn.size() && id.starts_with( spawn ) && id[spawn.size()] == '/'; } );
 		return;
 	}
 	if ( !origin->fromFile ) return; // a graph node's is its node's; a scripted one has nothing to record
 	// a spawn's part going with it
-	for ( uf::Entity* at = &entity.getParent(); at; at = at->hasParent() ? &at->getParent() : nullptr ) {
-		const auto* above = uf::description::originOf( *at );
+	for ( limen::Entity* at = &entity.getParent(); at; at = at->hasParent() ? &at->getParent() : nullptr ) {
+		const auto* above = limen::description::originOf( *at );
 		if ( !above || !above->spawn ) continue;
-		if ( at->hasComponent<uf::ObjectBehavior::State>() && at->getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return;
+		if ( at->hasComponent<limen::ObjectBehavior::State>() && at->getComponent<limen::ObjectBehavior::State>().system.markedForDeletion ) return;
 		break;
 	}
-	const auto id = uf::description::idOf( entity );
-	if ( id.empty() || uf::record::ofPlayer( entity ) ) return; // the player's HUD or menu closing is not a removal
+	const auto id = limen::description::idOf( entity );
+	if ( id.empty() || limen::record::ofPlayer( entity ) ) return; // the player's HUD or menu closing is not a removal
 	mark( *scene, id );
 }
-void uf::record::mark( uf::Entity& scene, const uf::stl::string& id ) { scene.getComponent<Gone>().ids.insert( id ); }
-void uf::record::unmark( uf::Entity& scene, const uf::stl::string& id ) { if ( scene.hasComponent<Gone>() ) scene.getComponent<Gone>().ids.erase( id ); }
-const uf::stl::unordered_set<uf::stl::string>& uf::record::goneOf( uf::Entity& scene ) {
-	static const uf::stl::unordered_set<uf::stl::string> none;
+void limen::record::mark( limen::Entity& scene, const limen::stl::string& id ) { scene.getComponent<Gone>().ids.insert( id ); }
+void limen::record::unmark( limen::Entity& scene, const limen::stl::string& id ) { if ( scene.hasComponent<Gone>() ) scene.getComponent<Gone>().ids.erase( id ); }
+const limen::stl::unordered_set<limen::stl::string>& limen::record::goneOf( limen::Entity& scene ) {
+	static const limen::stl::unordered_set<limen::stl::string> none;
 	return scene.hasComponent<Gone>() ? scene.getComponent<Gone>().ids : none;
 }
-uf::stl::vector<uint8_t> uf::record::gone() { Writer out; out.u8( VERSION ); out.u8( GONE ); return out.data(); }
-bool uf::record::isGone( const uf::stl::vector<uint8_t>& bytes ) { return bytes.size() >= 2 && bytes[0] == VERSION && ( bytes[1] & GONE ); }
-uf::stl::vector<uf::stl::string> uf::record::changedOf( uf::Object& entity ) {
-	uf::stl::vector<uf::stl::string> names;
+limen::stl::vector<uint8_t> limen::record::gone() { Writer out; out.u8( VERSION ); out.u8( GONE ); return out.data(); }
+bool limen::record::isGone( const limen::stl::vector<uint8_t>& bytes ) { return bytes.size() >= 2 && bytes[0] == VERSION && ( bytes[1] & GONE ); }
+bool limen::record::readable( const limen::stl::vector<uint8_t>& bytes ) { return !bytes.empty() && bytes[0] == VERSION; }
+limen::stl::vector<limen::stl::string> limen::record::changedOf( limen::Object& entity ) {
+	limen::stl::vector<limen::stl::string> names;
 	const auto values = ::propertiesOf( entity );
-	for ( const auto& value : uf::description::valuesOf( values ) ) {
-		const auto paths = uf::description::paths( value.hash );
+	for ( const auto& value : limen::description::valuesOf( values ) ) {
+		const auto paths = limen::description::paths( value.hash );
 		if ( !paths.empty() ) names.emplace_back( paths.front()->property->name );
 	}
 	return names;
 }
-uf::record::Capture uf::record::captureRoot( uf::Object& root ) {
+limen::record::Capture limen::record::captureRoot( limen::Object& root ) {
 	Capture capture;
 	capture.kind = Kind::PRISTINE;
 	const auto values = ::propertiesOf( root, &::rootTables() );
@@ -382,13 +383,13 @@ uf::record::Capture uf::record::captureRoot( uf::Object& root ) {
 	capture.bytes = out.data();
 	return capture;
 }
-uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> uf::record::rootsOf( uf::Object& scene ) {
-	uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> roots;
-	scene.process( [&]( uf::Entity* entity ) {
-		auto& object = entity->as<uf::Object>();
-		if ( !uf::graph::instanceOf( std::as_const( object ) ) || uf::graph::nodeOf( object ) || uf::object::persists( object ) ) return;
-		auto id = uf::description::idOf( object );
-		if ( id.empty() || id.find( '#' ) != uf::stl::string::npos || uf::record::ofPlayer( object ) ) return;
+limen::stl::vector<std::pair<limen::stl::string, limen::Object*>> limen::record::rootsOf( limen::Object& scene ) {
+	limen::stl::vector<std::pair<limen::stl::string, limen::Object*>> roots;
+	scene.process( [&]( limen::Entity* entity ) {
+		auto& object = entity->as<limen::Object>();
+		if ( !limen::graph::instanceOf( std::as_const( object ) ) || limen::graph::nodeOf( object ) || limen::object::persists( object ) ) return;
+		auto id = limen::description::idOf( object );
+		if ( id.empty() || id.find( '#' ) != limen::stl::string::npos || limen::record::ofPlayer( object ) ) return;
 		for ( const auto& [ seen, other ] : roots ) if ( seen == id ) return; // a file listed twice: the first
 		roots.emplace_back( std::move( id ), &object );
 	} );
@@ -396,15 +397,15 @@ uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> uf::record::rootsOf( uf
 }
 
 // against where it was placed; a spawned one (`at` null) against nothing, and what it holds that is not said is left out
-static uf::record::Capture take( uf::Object& entity, const pod::Transform<>* at ) {
-	using namespace uf::record;
+static limen::record::Capture take( limen::Object& entity, const pod::Transform<>* at ) {
+	using namespace limen::record;
 	const bool spawned = !at;
 	const pod::Transform<> baseline = at ? *at : pod::Transform<>{};
 	// a behavior not allowed as stateless may hold state
 	if ( !spawned ) for ( auto& behavior : entity.getBehaviors() ) {
 		if ( allowed( hashOf( behavior.type ) ) ) continue;
 		const auto name = behavior.type.name();
-		return complex( "behavior " + uf::stl::string( name.begin(), name.end() ) );
+		return complex( "behavior " + limen::stl::string( name.begin(), name.end() ) );
 	}
 
 	uint8_t flags = 0;
@@ -431,9 +432,9 @@ static uf::record::Capture take( uf::Object& entity, const pod::Transform<>* at 
 			motion.u8( body.activity.awake ? 1 : 0 );
 		}
 	}
-#if UF_USE_LUA
-	if ( entity.hasComponent<uf::LuaBehavior::State>() ) {
-		auto& lua = entity.getComponent<uf::LuaBehavior::State>();
+#if LIMEN_USE_LUA
+	if ( entity.hasComponent<limen::LuaBehavior::State>() ) {
+		auto& lua = entity.getComponent<limen::LuaBehavior::State>();
 		// every script that ran must pack its state, or the record is incomplete (a spawned one's: what they say is said)
 		if ( lua.packs.size() < lua.scripts && !spawned ) return complex( "a script that does not say what it holds" );
 		bool any = false, said = true;
@@ -458,8 +459,8 @@ static uf::record::Capture take( uf::Object& entity, const pod::Transform<>* at 
 	{
 		Payload payload;
 		payload.writer = &sections;
-		// changed links and pending sends, uf::io
-		if ( uf::io::dirty( entity ) ) payload.write( uf::io::section(), [&]( Writer& writer ){ uf::io::pack( entity, writer ); } );
+		// changed links and pending sends, limen::io
+		if ( limen::io::dirty( entity ) ) payload.write( limen::io::section(), [&]( Writer& writer ){ limen::io::pack( entity, writer ); } );
 		// its scripts' declared properties as changed, and its hook queue
 		payload.write( ::declaredSection(), [&]( Writer& writer ){ ::packDeclared( entity, writer ); } );
 		bool queueSaid = true;
@@ -488,10 +489,10 @@ static uf::record::Capture take( uf::Object& entity, const pod::Transform<>* at 
 	capture.bytes = out.data();
 	return capture;
 }
-uf::record::Capture uf::record::capture( uf::Object& entity, const pod::Transform<>& baseline ) { return ::take( entity, &baseline ); }
-uf::record::Capture uf::record::captureSpawned( uf::Object& entity ) { return ::take( entity, nullptr ); }
+limen::record::Capture limen::record::capture( limen::Object& entity, const pod::Transform<>& baseline ) { return ::take( entity, &baseline ); }
+limen::record::Capture limen::record::captureSpawned( limen::Object& entity ) { return ::take( entity, nullptr ); }
 
-bool uf::record::apply( uf::Object& entity, const uf::stl::vector<uint8_t>& bytes ) {
+bool limen::record::apply( limen::Object& entity, const limen::stl::vector<uint8_t>& bytes ) {
 	Parsed parsed;
 	if ( !::parse( bytes, parsed ) ) return false;
 	if ( entity.hasComponent<pod::Transform<>>() ) {
@@ -501,49 +502,49 @@ bool uf::record::apply( uf::Object& entity, const uf::stl::vector<uint8_t>& byte
 	}
 	if ( ( parsed.flags & BODY ) && entity.hasComponent<pod::PhysicsBody>() ) {
 		auto& body = entity.getComponent<pod::PhysicsBody>();
-		uf::physics::setVelocity( body, parsed.velocity );
-		uf::physics::setAngularVelocity( body, parsed.spin );
+		limen::physics::setVelocity( body, parsed.velocity );
+		limen::physics::setAngularVelocity( body, parsed.spin );
 		if ( !parsed.awake ) body.activity.awake = false;
 	}
 	return true;
 }
 
-bool uf::record::ready( uf::Object& entity ) {
-#if UF_USE_LUA
-	if ( entity.hasComponent<uf::LuaBehavior::State>() ) {
-		auto& lua = entity.getComponent<uf::LuaBehavior::State>();
+bool limen::record::ready( limen::Object& entity ) {
+#if LIMEN_USE_LUA
+	if ( entity.hasComponent<limen::LuaBehavior::State>() ) {
+		auto& lua = entity.getComponent<limen::LuaBehavior::State>();
 		return lua.scripts > 0 && lua.packs.size() >= lua.scripts;
 	}
 #endif
 	return true;
 }
 
-bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& bytes ) {
+bool limen::record::settle( limen::Object& entity, const limen::stl::vector<uint8_t>& bytes ) {
 	Parsed parsed;
 	if ( !::parse( bytes, parsed ) ) return false;
 	::resolve( parsed.references );
-#if UF_USE_LUA
+#if LIMEN_USE_LUA
 	if ( parsed.flags & SCRIPTS ) {
-		if ( !entity.hasComponent<uf::LuaBehavior::State>() ) return false;
-		auto& lua = entity.getComponent<uf::LuaBehavior::State>();
+		if ( !entity.hasComponent<limen::LuaBehavior::State>() ) return false;
+		auto& lua = entity.getComponent<limen::LuaBehavior::State>();
 		const uint64_t count = parsed.scripts.varint();
 		for ( uint64_t i = 0; i < count && parsed.scripts.ok(); ++i ) {
 			if ( parsed.scripts.u8() == 0 ) continue;
 			sol::object value = ext::lua::unpack( parsed.scripts, sol::state_view( ext::lua::state ) );
 			if ( i >= lua.packs.size() || !lua.packs[i].unpack.valid() ) continue;
 			auto result = lua.packs[i].unpack( value );
-			if ( !result.valid() ) { sol::error err = result; UF_MSG_ERROR( "{}", err.what() ); }
+			if ( !result.valid() ) { sol::error err = result; LIMEN_MSG_ERROR( "{}", err.what() ); }
 		}
 	}
 #endif
 	// properties first, then the classes' own sections
 	if ( parsed.flags & PROPERTIES ) {
-		uf::description::Values values;
+		limen::description::Values values;
 		values.bytes.resize( parsed.properties.remaining() );
 		parsed.properties.bytes( values.bytes.data(), values.bytes.size() );
-		for ( const auto& value : uf::description::valuesOf( values ) ) {
-			if ( uf::description::paths( value.hash ).empty() ) continue; // property gone from this build
-			if ( const auto why = uf::description::set( entity, value ); !why.empty() ) UF_MSG_WARNING( "{}: record not restored: {}", entity.name(), why );
+		for ( const auto& value : limen::description::valuesOf( values ) ) {
+			if ( limen::description::paths( value.hash ).empty() ) continue; // property gone from this build
+			if ( const auto why = limen::description::set( entity, value ); !why.empty() ) LIMEN_MSG_WARNING( "{}: record not restored: {}", entity.name(), why );
 		}
 	}
 	if ( parsed.flags & SECTIONS ) {
@@ -555,7 +556,7 @@ bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& byt
 		// its I/O, including mail sent to it while away, and its scripts' declared properties
 		for ( auto& [ id, reader ] : payload.sections ) {
 			Reader copy = reader;
-			if ( id == uf::io::section() ) uf::io::unpack( entity, copy );
+			if ( id == limen::io::section() ) limen::io::unpack( entity, copy );
 			else if ( id == ::declaredSection() ) ::unpackDeclared( entity, copy );
 		}
 		entity.callHook( "record:Unpack.%UID%", payload );
@@ -565,13 +566,13 @@ bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& byt
 	return true;
 }
 
-uf::stl::vector<uf::stl::string> uf::record::referencesOf( const uf::stl::vector<uint8_t>& bytes ) {
+limen::stl::vector<limen::stl::string> limen::record::referencesOf( const limen::stl::vector<uint8_t>& bytes ) {
 	Parsed parsed;
 	if ( !::parse( bytes, parsed ) ) return {};
 	return std::move( parsed.references.ids );
 }
 
-uf::stl::vector<uint8_t> uf::record::withSection( const uf::stl::vector<uint8_t>& bytes, uint32_t id, const uf::stl::vector<uint8_t>& section ) {
+limen::stl::vector<uint8_t> limen::record::withSection( const limen::stl::vector<uint8_t>& bytes, uint32_t id, const limen::stl::vector<uint8_t>& section ) {
 	Writer added;
 	added.u32( id ); added.varint( section.size() ); added.bytes( section.data(), section.size() );
 	Writer out;
@@ -591,7 +592,7 @@ uf::stl::vector<uint8_t> uf::record::withSection( const uf::stl::vector<uint8_t>
 	if ( flags & SCRIPTS ) reader.skip( (size_t) reader.varint() );
 	if ( flags & PROPERTIES ) reader.skip( (size_t) reader.varint() );
 	const size_t head = reader.offset();
-	uf::stl::vector<uint8_t> sections;
+	limen::stl::vector<uint8_t> sections;
 	if ( flags & SECTIONS ) { sections.resize( (size_t) reader.varint() ); reader.bytes( sections.data(), sections.size() ); }
 	if ( !reader.ok() ) return bytes;
 	out.u8( flags | SECTIONS );

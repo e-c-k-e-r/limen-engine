@@ -1,8 +1,8 @@
-#include <uf/utils/memory/key_map.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/memory/key_map.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
-	typedef uf::stl::KeyMap<int> Ints;
+	typedef limen::stl::KeyMap<int> Ints;
 	Ints numbered( std::initializer_list<const char*> names, bool reuse = true ) {
 		Ints map( reuse );
 		int value = 0;
@@ -61,7 +61,7 @@ TEST(KeyMap_AMapThatDoesNotReuseAddsAfterTheLastKeyAndPlacesWhereItIsTold, {
 	EXPECT_EQ( map.claim(), size_t(1) );
 	map.place( 1, "x" ) = 9;
 	EXPECT_EQ( map.indices["x"], size_t(1) );
-	EXPECT_EQ( map.keys[1], uf::stl::string( "x" ) );
+	EXPECT_EQ( map.keys[1], limen::stl::string( "x" ) );
 	EXPECT_FALSE( map.isHole( 1 ) );
 	EXPECT_TRUE( map.holes.empty() );
 	// with no hole it is the one after the last
@@ -83,11 +83,11 @@ TEST(KeyMap_ErasingWhatIsNotThereOrIsAHoleDoesNothing, {
 })
 
 TEST(KeyMap_AHoleKeepsTheSizeOfWhatWasThere, {
-	uf::stl::KeyMap<uf::stl::vector<float>> joints( false );
-	joints["0"] = uf::stl::vector<float>( 3, 1.0f );
-	joints["1"] = uf::stl::vector<float>( 2, 1.0f );
-	joints["2"] = uf::stl::vector<float>( 4, 1.0f );
-	joints.erase( "1", uf::stl::vector<float>( joints["1"].size(), 0.0f ) );
+	limen::stl::KeyMap<limen::stl::vector<float>> joints( false );
+	joints["0"] = limen::stl::vector<float>( 3, 1.0f );
+	joints["1"] = limen::stl::vector<float>( 2, 1.0f );
+	joints["2"] = limen::stl::vector<float>( 4, 1.0f );
+	joints.erase( "1", limen::stl::vector<float>( joints["1"].size(), 0.0f ) );
 	size_t before2 = 0;
 	for ( auto& key : joints.keys ) { if ( key == "2" ) break; before2 += joints.map[key].size(); }
 	EXPECT_EQ( before2, size_t(5) );

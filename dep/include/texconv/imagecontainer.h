@@ -5,8 +5,8 @@
 class ImageContainer {
 public:
 	
-	bool load( const uf::stl::vector<Image>& images, int textureType, int mipmapFilter );
-	bool load( const uf::stl::vector<uf::stl::string>& filenames, int textureType, int mipmapFilter );
+	bool load( const limen::stl::vector<Image>& images, int textureType, int mipmapFilter );
+	bool load( const limen::stl::vector<limen::stl::string>& filenames, int textureType, int mipmapFilter );
 
 	void unloadAll();
 
@@ -23,6 +23,6 @@ public:
 private:
 	int textureWidth = 0;
 	int textureHeight = 0;
-	uf::stl::unordered_map<int, Image> images;   
-	uf::stl::vector<int> keys;			 
+	limen::stl::unordered_map<int, Image> images;   
+	limen::stl::vector<int> keys;			 
 };

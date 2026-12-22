@@ -1,23 +1,23 @@
-#if UF_USE_OPENVR
-#include <uf/ext/openvr/openvr.h>
+#if LIMEN_USE_OPENVR
+#include <limen/ext/openvr/openvr.h>
 
-#include <uf/utils/string/ext.h>
-#include <uf/utils/string/io.h>
-#include <uf/utils/renderer/renderer.h>
-#if UF_USE_VULKAN
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/ext/vulkan/rendermodes/deferred.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/string/io.h>
+#include <limen/utils/renderer/renderer.h>
+#if LIMEN_USE_VULKAN
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/rendermodes/deferred.h>
 #endif
-#include <uf/utils/io/controller.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/property/property.h>
+#include <limen/utils/io/controller.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/property/property.h>
 
 #include <stdlib.h>
 
 namespace {
 	// the manifest's actions (configs/openvr/openvr_manifest.json, "<action>.<hand>") as a hand's buttons, and as its axes (a vector2's x, its y the next)
-	uint32_t handButton( const uf::stl::string& action ) {
-		namespace button = uf::controller::button;
+	uint32_t handButton( const limen::stl::string& action ) {
+		namespace button = limen::controller::button;
 		if ( action == "a" ) return button::A;
 		if ( action == "b" ) return button::B;
 		if ( action == "thumbclick" ) return button::STICK;
@@ -26,8 +26,8 @@ namespace {
 		if ( action == "clickpad" ) return button::TRACKPAD;
 		return 0;
 	}
-	int handAxis( const uf::stl::string& action ) {
-		namespace axis = uf::controller::axis;
+	int handAxis( const limen::stl::string& action ) {
+		namespace axis = limen::controller::axis;
 		if ( action == "trigger" ) return axis::TRIGGER;
 		if ( action == "grip" ) return axis::GRIP;
 		if ( action == "thumbstick" ) return axis::STICK_X;
@@ -38,12 +38,12 @@ namespace {
 
 #define VR_CHECK_INPUT_RESULT(f)\
 	if ( (err = (f)) != vr::VRInputError_None ) {\
-		UF_MSG_ERROR("VR Error: {}", err);\
+		LIMEN_MSG_ERROR("VR Error: {}", err);\
 		return false;\
 	}
 
 #define VR_CHECK_COMPOSITOR_RESULT(f)\
-	if ( (err = (f)) != vr::VRCompositorError_None ) UF_MSG_ERROR("VR Error: {}", err);
+	if ( (err = (f)) != vr::VRCompositorError_None ) LIMEN_MSG_ERROR("VR Error: {}", err);
 
 namespace {
 	struct VRContext {
@@ -51,11 +51,11 @@ namespace {
 		vr::IVRCompositor* compositor = nullptr;
 
 		struct Driver {
-			uf::stl::string name;
-			uf::stl::string serial;
-			uf::stl::string manifest = "./data/configs/openvr/openvr_manifest.json"; // (its bindings beside it)
+			limen::stl::string name;
+			limen::stl::string serial;
+			limen::stl::string manifest = "./data/configs/openvr/openvr_manifest.json"; // (its bindings beside it)
 			vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
-			uf::stl::string types[vr::k_unMaxTrackedDeviceCount];
+			limen::stl::string types[vr::k_unMaxTrackedDeviceCount];
 			vr::IVRRenderModels* renderModels;
 		} driver;
 
@@ -72,27 +72,27 @@ namespace {
 			struct ControllerState {
 				uint32_t index;
 				bool active;
-				uf::Serializer state;
+				limen::Serializer state;
 				pod::Matrix4t<> matrix;
 				pod::Matrix4t<> tip;
 			} left, right;
 		} devices;
 
 		struct {
-			uf::stl::unordered_map<uf::stl::string, vr::VRActionHandle_t> actions;
-			uf::stl::unordered_map<uf::stl::string, vr::VRActionSetHandle_t> actionSets;
-			uf::stl::vector<vr::VRActiveActionSet_t> activeActionSets;
+			limen::stl::unordered_map<limen::stl::string, vr::VRActionHandle_t> actions;
+			limen::stl::unordered_map<limen::stl::string, vr::VRActionSetHandle_t> actionSets;
+			limen::stl::vector<vr::VRActiveActionSet_t> activeActionSets;
 		} handles;
 
 		struct QueuedRenderModel {
 			vr::RenderModel_t* model = nullptr;
 			vr::RenderModel_TextureMap_t* texture = nullptr;
 		};
-		uf::stl::unordered_map<uf::stl::string, QueuedRenderModel> queuedRenderModels;
-		uf::stl::unordered_map<uf::stl::string, uf::Mesh> renderModels;
-		uf::stl::unordered_map<uf::stl::string, pod::Image> renderTextures;
+		limen::stl::unordered_map<limen::stl::string, QueuedRenderModel> queuedRenderModels;
+		limen::stl::unordered_map<limen::stl::string, limen::Mesh> renderModels;
+		limen::stl::unordered_map<limen::stl::string, pod::Image> renderTextures;
 
-		uf::stl::vector<uf::stl::string> renderModelNames;
+		limen::stl::vector<limen::stl::string> renderModelNames;
 	} g_vr;
 
 	inline pod::Matrix4t<> convertMatrix(const vr::HmdMatrix34_t& mat) {
@@ -104,11 +104,11 @@ namespace {
 		};
 	}
 
-	inline uf::stl::string getTrackedDeviceString(vr::IVRSystem *pHmd, vr::TrackedDeviceIndex_t unDevice, vr::TrackedDeviceProperty prop, vr::TrackedPropertyError *peError = nullptr) {
+	inline limen::stl::string getTrackedDeviceString(vr::IVRSystem *pHmd, vr::TrackedDeviceIndex_t unDevice, vr::TrackedDeviceProperty prop, vr::TrackedPropertyError *peError = nullptr) {
 		uint32_t requiredBufferLen = pHmd->GetStringTrackedDeviceProperty(unDevice, prop, nullptr, 0, peError);
 		if( requiredBufferLen == 0 ) return "";
 
-		uf::stl::string sResult;
+		limen::stl::string sResult;
 		sResult.resize(requiredBufferLen);
 		pHmd->GetStringTrackedDeviceProperty(unDevice, prop, sResult.data(), requiredBufferLen, peError);
 
@@ -116,7 +116,7 @@ namespace {
 		return sResult;
 	}
 
-	inline uf::stl::string getTrackedDeviceClassString(vr::ETrackedDeviceClass klass) {
+	inline limen::stl::string getTrackedDeviceClassString(vr::ETrackedDeviceClass klass) {
 		switch ( klass ) {
 			case vr::TrackedDeviceClass_HMD: return "hmd";
 			case vr::TrackedDeviceClass_Controller: return "controller";
@@ -135,14 +135,14 @@ bool ext::openvr::initialize() {
 	}
 
 	if ( !vr::VR_IsHmdPresent() || !vr::VR_IsRuntimeInstalled() ) {
-		UF_MSG_ERROR("VR Error: HMD not present or runtime missing.");
+		LIMEN_MSG_ERROR("VR Error: HMD not present or runtime missing.");
 		return false;
 	}
 
 	vr::HmdError err;
 	g_vr.system = vr::VR_Init( &err, vr::EVRApplicationType::VRApplication_Scene );
 	if ( err != vr::VRInitError_None || !g_vr.system ) {
-		UF_MSG_ERROR("Error initializing SteamVR: {}", vr::VR_GetVRInitErrorAsEnglishDescription(err));
+		LIMEN_MSG_ERROR("Error initializing SteamVR: {}", vr::VR_GetVRInitErrorAsEnglishDescription(err));
 		return false;
 	}
 
@@ -152,10 +152,10 @@ bool ext::openvr::initialize() {
 		if ( !g_vr.system->IsTrackedDeviceConnected(i) ) continue;
 
 		vr::ETrackedDeviceClass trackedClass = g_vr.system->GetTrackedDeviceClass(i);
-		uf::stl::string typeName = getTrackedDeviceClassString(trackedClass);
+		limen::stl::string typeName = getTrackedDeviceClassString(trackedClass);
 		g_vr.driver.types[i] = typeName;
 
-		UF_MSG_DEBUG_IN(Render, "Tracking device {} connected ({}): {}", i, typeName, getTrackedDeviceString(g_vr.system, i, vr::Prop_TrackingSystemName_String));
+		LIMEN_MSG_DEBUG_IN(Render, "Tracking device {} connected ({}): {}", i, typeName, getTrackedDeviceString(g_vr.system, i, vr::Prop_TrackingSystemName_String));
 
 		if ( trackedClass == vr::ETrackedDeviceClass::TrackedDeviceClass_TrackingReference ) {
 			++baseStations;
@@ -171,36 +171,36 @@ bool ext::openvr::initialize() {
 		}
 	}
 
-	UF_MSG_DEBUG_IN(Render, "HMD name={}, serial={}", g_vr.driver.name, g_vr.driver.serial);
+	LIMEN_MSG_DEBUG_IN(Render, "HMD name={}, serial={}", g_vr.driver.name, g_vr.driver.serial);
 
 	// load manifest and action handles
 	{
 		vr::EVRInputError err;
-		VR_CHECK_INPUT_RESULT( vr::VRInput()->SetActionManifestPath( uf::io::absolute(g_vr.driver.manifest).c_str() ) );
+		VR_CHECK_INPUT_RESULT( vr::VRInput()->SetActionManifestPath( limen::io::absolute(g_vr.driver.manifest).c_str() ) );
 
-		uf::Serializer manifest;
+		limen::Serializer manifest;
 		manifest.readFromFile(g_vr.driver.manifest);
 
 		for ( auto i = 0; i < manifest["action_sets"].size(); ++i ) {
-			uf::stl::string name = manifest["action_sets"][i]["name"].as<uf::stl::string>();
+			limen::stl::string name = manifest["action_sets"][i]["name"].as<limen::stl::string>();
 			vr::VRActionSetHandle_t handle;
 			VR_CHECK_INPUT_RESULT( vr::VRInput()->GetActionSetHandle( name.c_str(), &handle ) );
 			g_vr.handles.actionSets[name] = handle;
 		}
 
 		for ( auto i = 0; i < manifest["actions"].size(); ++i ) {
-			uf::stl::string name = manifest["actions"][i]["name"].as<uf::stl::string>();
+			limen::stl::string name = manifest["actions"][i]["name"].as<limen::stl::string>();
 			vr::VRActionHandle_t handle;
 			VR_CHECK_INPUT_RESULT( vr::VRInput()->GetActionHandle( name.c_str(), &handle ) );
 			g_vr.handles.actions[name] = handle;
 
 			// add haptics to hooks
-			uf::stl::vector<uf::stl::string> split = uf::string::split( name, "/" );
-			uf::stl::string shortname = split.back();
-			split = uf::string::split( shortname, "." );
+			limen::stl::vector<limen::stl::string> split = limen::string::split( name, "/" );
+			limen::stl::string shortname = split.back();
+			split = limen::string::split( shortname, "." );
 
 			if ( split.front() == "hapticVibration" ) {
-				uf::hook::add( "VR:Haptics." + split.back(), [handle]( pod::payloads::vrHaptics& haptics ){
+				limen::hook::add( "VR:Haptics." + split.back(), [handle]( pod::payloads::vrHaptics& haptics ){
 					vr::VRInput()->TriggerHapticVibrationAction(
 						handle, haptics.delay, haptics.duration,
 						haptics.frequency, haptics.amplitude,
@@ -217,17 +217,17 @@ bool ext::openvr::initialize() {
 	for ( size_t i = 0; i < count; ++i ) {
 		size_t strlen = vr::VRRenderModels()->GetRenderModelName( i, nullptr, 0 );
 		if ( strlen == 0 ) continue;
-		uf::stl::string name(strlen, '\0');
+		limen::stl::string name(strlen, '\0');
 		vr::VRRenderModels()->GetRenderModelName( i, name.data(), strlen );
 		name.pop_back();
 		g_vr.renderModelNames.emplace_back( name );
 	}
 
-	uf::hook::add( "VR:Seat.Reset", [&](){ resetPosition(); });
+	limen::hook::add( "VR:Seat.Reset", [&](){ resetPosition(); });
 
 	g_vr.compositor = vr::VRCompositor();
 	if ( !g_vr.compositor ) {
-		UF_MSG_ERROR("VR Error: Failed to initialize VR Compositor!");
+		LIMEN_MSG_ERROR("VR Error: Failed to initialize VR Compositor!");
 		vr::VR_Shutdown();
 		g_vr.system = nullptr;
 		return false;
@@ -252,7 +252,7 @@ void ext::openvr::tick() {
 
 	// process queued render models
 	for ( auto it = g_vr.queuedRenderModels.begin(); it != g_vr.queuedRenderModels.end(); ) {
-		uf::stl::string name = it->first;
+		limen::stl::string name = it->first;
 		auto& queued = it->second;
 
 		if ( !queued.model ) {
@@ -276,8 +276,8 @@ void ext::openvr::tick() {
 
 		// process mesh
 		{
-			uf::stl::vector<pod::Vertex_3F2F3F> vertices;
-			uf::stl::vector<uint16_t> indices;
+			limen::stl::vector<pod::Vertex_3F2F3F> vertices;
+			limen::stl::vector<uint16_t> indices;
 
 			vertices.reserve( queued.model->unVertexCount );
 			indices.reserve(queued.model->unTriangleCount * 3);
@@ -306,12 +306,12 @@ void ext::openvr::tick() {
 		// process texture
 		{
 			auto& image = g_vr.renderTextures[name];
-			uf::image::load( image, queued.texture->rubTextureMapData, { queued.texture->unWidth, queued.texture->unHeight }, 8, 4 );
+			limen::image::load( image, queued.texture->rubTextureMapData, { queued.texture->unWidth, queued.texture->unHeight }, 8, 4 );
 		}
 
 		pod::payloads::vrModelLoaded payload;
 		payload.name = name;
-		uf::hook::call( "VR:Model.Loaded", payload );
+		limen::hook::call( "VR:Model.Loaded", payload );
 
 		vr::VRRenderModels()->FreeRenderModel( queued.model );
 		vr::VRRenderModels()->FreeTexture( queued.texture );
@@ -331,18 +331,18 @@ void ext::openvr::tick() {
 	vr::VRInput()->UpdateActionState( g_vr.handles.activeActionSets.data(), sizeof(vr::VRActiveActionSet_t), g_vr.handles.activeActionSets.size() );
 
 	for ( const auto& pair : g_vr.handles.actions ) {
-		uf::stl::string name = pair.first;
+		limen::stl::string name = pair.first;
 		auto& handle = pair.second;
 
-		uf::stl::vector<uf::stl::string> split = uf::string::split( name, "/" );
-		uf::stl::string shortname = split.back();
-		split = uf::string::split( shortname, "." );
+		limen::stl::vector<limen::stl::string> split = limen::string::split( name, "/" );
+		limen::stl::string shortname = split.back();
+		split = limen::string::split( shortname, "." );
 		auto actionStr = split.front();
 		auto handStr = split.back();
 
 		auto& controller = (handStr == "left") ? g_vr.devices.left : g_vr.devices.right;
 		// the hand as a device of its own: the manifest's actions (configs/openvr/openvr_manifest.json) as its buttons and axes
-		auto& hand = uf::controller::at( handStr == "left" ? uf::controller::LEFT_HAND : uf::controller::RIGHT_HAND );
+		auto& hand = limen::controller::at( handStr == "left" ? limen::controller::LEFT_HAND : limen::controller::RIGHT_HAND );
 
 		vr::InputDigitalActionData_t digitalData;
 		if ( vr::VRInputError_None == vr::VRInput()->GetDigitalActionData(handle, &digitalData, sizeof(digitalData), vr::k_ulInvalidInputValueHandle) ) {
@@ -356,8 +356,8 @@ void ext::openvr::tick() {
 					payload.action = name;
 					payload.deltaTime = digitalData.fUpdateTime;
 					payload.state = digitalData.bState;
-					uf::property::save( payload, controller.state[actionStr], true );
-					uf::hook::call( "VR:Input.Digital", payload );
+					limen::property::save( payload, controller.state[actionStr], true );
+					limen::hook::call( "VR:Input.Digital", payload );
 				}
 			}
 		}
@@ -367,7 +367,7 @@ void ext::openvr::tick() {
 			if ( analogData.bActive ) {
 				const int axis = ::handAxis( actionStr );
 				if ( axis >= 0 ) hand.axes[axis] = analogData.x;
-				if ( axis == uf::controller::axis::STICK_X || axis == uf::controller::axis::TRACKPAD_X ) hand.axes[axis + 1] = analogData.y;
+				if ( axis == limen::controller::axis::STICK_X || axis == limen::controller::axis::TRACKPAD_X ) hand.axes[axis + 1] = analogData.y;
 
 				pod::Vector3f delta = { analogData.deltaX, analogData.deltaY, analogData.deltaZ };
 				pod::Vector3f position = { analogData.x, analogData.y, analogData.z };
@@ -376,11 +376,11 @@ void ext::openvr::tick() {
 					payload.name = actionStr;
 					payload.hand = handStr;
 					payload.action = name;
-					payload.deltaTime = uf::time::delta;
+					payload.deltaTime = limen::time::delta;
 					payload.analog.position = position;
 					payload.analog.delta = delta;
-					uf::property::save( payload, controller.state[actionStr], true );
-					uf::hook::call( "VR:Input.Analog", payload );
+					limen::property::save( payload, controller.state[actionStr], true );
+					limen::hook::call( "VR:Input.Analog", payload );
 				}
 			}
 		}
@@ -392,13 +392,13 @@ void ext::openvr::tick() {
 				// tracked: connected, with what an Index controller has (SteamVR keeps the system button)
 				if ( poseData.bActive && !hand.connected ) {
 					const auto kind = hand.kind;
-					uf::controller::disconnect( hand );
+					limen::controller::disconnect( hand );
 					hand.connected = true;
-					for ( const auto& control : uf::controller::controls( (uf::controller::Kind) kind ) ) {
-						if ( control.button != uf::controller::button::SYSTEM ) hand.has |= control.button;
+					for ( const auto& control : limen::controller::controls( (limen::controller::Kind) kind ) ) {
+						if ( control.button != limen::controller::button::SYSTEM ) hand.has |= control.button;
 						if ( control.axis >= 0 ) for ( uint8_t i = 0; i < control.axes; ++i ) hand.analogs |= 1u << ( control.axis + i );
 					}
-				} else if ( !poseData.bActive && hand.connected ) uf::controller::disconnect( hand );
+				} else if ( !poseData.bActive && hand.connected ) limen::controller::disconnect( hand );
 			}
 			if ( poseData.bActive ) {
 				pod::Matrix4t<> res = convertMatrix(poseData.pose.mDeviceToAbsoluteTracking);
@@ -408,7 +408,7 @@ void ext::openvr::tick() {
 		}
 	}
 }
-bool ext::openvr::requestRenderModel( const uf::stl::string& name ) {
+bool ext::openvr::requestRenderModel( const limen::stl::string& name ) {
 	if ( std::find( g_vr.renderModelNames.begin(), g_vr.renderModelNames.end(), name ) == g_vr.renderModelNames.end() ) return false;
 	if ( g_vr.renderModels.count(name) == 1 ) return true;
 	g_vr.queuedRenderModels[name];
@@ -418,10 +418,10 @@ void ext::openvr::submit() {
 	if ( !g_vr.system ) {
 		return;
 	}
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 	bool invert = g_vr.swapEyes;
 
-	auto& scene = uf::scene::current();
+	auto& scene = limen::scene::current();
 	ext::vulkan::RenderMode* renderModePointer = nullptr;
 	if ( ext::vulkan::hasRenderMode("VR") ) {
 		renderModePointer = &ext::vulkan::getRenderMode("VR");
@@ -434,8 +434,8 @@ void ext::openvr::submit() {
 		return;
 	}
 	auto& renderMode = *renderModePointer;
-	float width = renderMode.width > 0 ? renderMode.width : uf::renderer::settings::width;
-	float height = renderMode.height > 0 ? renderMode.height : uf::renderer::settings::height;
+	float width = renderMode.width > 0 ? renderMode.width : limen::renderer::settings::width;
+	float height = renderMode.height > 0 ? renderMode.height : limen::renderer::settings::height;
 
 	if ( !renderMode.hasAttachment("left") || !renderMode.hasAttachment("right") ) {
 		return;
@@ -499,7 +499,7 @@ float ext::openvr::updateTracking(float additional) {
 
 	if ( g_vr.driver.poses[vr::k_unTrackedDeviceIndex_Hmd].bDeviceIsConnected && g_vr.driver.poses[vr::k_unTrackedDeviceIndex_Hmd].bPoseIsValid ) {
 		g_vr.devices.hmd.matrix = convertMatrix(g_vr.driver.poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking);
-		g_vr.devices.hmd.matrix = uf::matrix::inverse(g_vr.devices.hmd.matrix);
+		g_vr.devices.hmd.matrix = limen::matrix::inverse(g_vr.devices.hmd.matrix);
 	}
 	return fPredicted;
 }
@@ -513,10 +513,10 @@ pod::Matrix4t<> ext::openvr::hmdHeadPositionMatrix() {
 	return g_vr.devices.hmd.matrix;
 }
 pod::Matrix4t<> ext::openvr::hmdEyePositionMatrix( vr::Hmd_Eye eye ) {
-	return uf::matrix::inverse( convertMatrix(g_vr.system->GetEyeToHeadTransform( eye )) );
+	return limen::matrix::inverse( convertMatrix(g_vr.system->GetEyeToHeadTransform( eye )) );
 }
 pod::Matrix4t<> ext::openvr::hmdViewTranslationMatrix() {
-	return uf::matrix::translate( uf::matrix::identity(), hmdPosition() );
+	return limen::matrix::translate( limen::matrix::identity(), hmdPosition() );
 }
 pod::Matrix4t<> ext::openvr::hmdViewRotationMatrix() {
 	pod::Matrix4t<> mat = hmdHeadPositionMatrix();
@@ -541,19 +541,19 @@ pod::Vector3f ext::openvr::hmdPosition( vr::Hmd_Eye eye ) {
 	return hmdPosition() + hmdEyePosition( eye );
 }
 pod::Quaternion<> ext::openvr::hmdQuaternion() {
-	return uf::quaternion::fromMatrix( hmdHeadPositionMatrix() );
+	return limen::quaternion::fromMatrix( hmdHeadPositionMatrix() );
 }
 pod::Matrix4t<> ext::openvr::hmdViewMatrix( vr::Hmd_Eye eye, const pod::Matrix4f& view ) {
 	return hmdEyePositionMatrix( eye ) *
-		uf::matrix::translate( uf::matrix::identity(), hmdPosition() ) *
-		uf::matrix::inverse( uf::quaternion::matrix( hmdQuaternion() * pod::Vector4f{ 1, 1, -1, 1 } ) ) *
+		limen::matrix::translate( limen::matrix::identity(), hmdPosition() ) *
+		limen::matrix::inverse( limen::quaternion::matrix( hmdQuaternion() * pod::Vector4f{ 1, 1, -1, 1 } ) ) *
 		view;
 }
 pod::Matrix4t<> ext::openvr::hmdProjectionMatrix( vr::Hmd_Eye eye, float zNear, float zFar ) {
 	float left, right, top, bottom;
 	g_vr.system->GetProjectionRaw( eye, &left, &right, &top, &bottom );
 
-	pod::Matrix4t<> m = uf::matrix::identity();
+	pod::Matrix4t<> m = limen::matrix::identity();
 
 	float idx = 1.0f / (right - left);
 	float idy = 1.0f / (bottom - top);
@@ -597,7 +597,7 @@ pod::Matrix4t<> ext::openvr::hmdProjectionMatrix( vr::Hmd_Eye eye, float zNear, 
 
 	return m;
 }
-uf::Serializer ext::openvr::controllerState( vr::Controller_Hand hand, const uf::stl::string& key ) {
+limen::Serializer ext::openvr::controllerState( vr::Controller_Hand hand, const limen::stl::string& key ) {
 	auto& state = ( hand == vr::Controller_Hand::Hand_Left ) ? g_vr.devices.left.state : g_vr.devices.right.state;
 	return key == "" ? state : state[key];
 }
@@ -610,45 +610,45 @@ pod::Vector3f ext::openvr::controllerPosition( vr::Controller_Hand hand, bool ti
 	};
 }
 pod::Quaternion<> ext::openvr::controllerQuaternion( vr::Controller_Hand hand, bool tip ) {
-	pod::Quaternion<> q = uf::quaternion::fromMatrix( controllerMatrix( hand, tip ) );
+	pod::Quaternion<> q = limen::quaternion::fromMatrix( controllerMatrix( hand, tip ) );
 	q.w *= -1;
 	return q;
 }
 pod::Matrix4t<> ext::openvr::controllerTranslationMatrix( vr::Controller_Hand hand, bool tip ) {
-	return uf::matrix::translate( uf::matrix::identity(), controllerPosition( hand, tip ) );
+	return limen::matrix::translate( limen::matrix::identity(), controllerPosition( hand, tip ) );
 }
 pod::Matrix4t<> ext::openvr::controllerRotationMatrix( vr::Controller_Hand hand, bool tip ) {
 	pod::Matrix4t<> mat = controllerMatrix( hand, tip );
 	mat(3,0) = 0;
 	mat(3,1) = 0;
 	mat(3,2) = 0;
-	return uf::matrix::inverse( mat );
+	return limen::matrix::inverse( mat );
 }
 pod::Matrix4t<> ext::openvr::controllerModelMatrix( vr::Controller_Hand hand, bool tip ) {
-	return uf::matrix::translate( uf::matrix::identity(), controllerPosition( hand, tip ) ) * uf::quaternion::matrix( controllerQuaternion( hand, tip ) );
+	return limen::matrix::translate( limen::matrix::identity(), controllerPosition( hand, tip ) ) * limen::quaternion::matrix( controllerQuaternion( hand, tip ) );
 }
 pod::Matrix4t<> ext::openvr::controllerMatrix( vr::Controller_Hand hand, bool tip ) {
 	if ( hand == vr::Controller_Hand::Hand_Left ) return tip ? g_vr.devices.left.tip : g_vr.devices.left.matrix;
 	else if ( hand == vr::Controller_Hand::Hand_Right ) return tip ? g_vr.devices.right.tip : g_vr.devices.right.matrix;
-	return uf::matrix::identity();
+	return limen::matrix::identity();
 }
 bool ext::openvr::controllerActive( vr::Controller_Hand hand ) {
 	return ( hand == vr::Controller_Hand::Hand_Left ) ? g_vr.devices.left.active : g_vr.devices.right.active;
 }
-uf::Mesh& ext::openvr::getRenderModel( const uf::stl::string& name ) {
+limen::Mesh& ext::openvr::getRenderModel( const limen::stl::string& name ) {
 	return g_vr.renderModels[name];
 }
-uf::Mesh& ext::openvr::controllerRenderModel( vr::Controller_Hand hand ) {
+limen::Mesh& ext::openvr::controllerRenderModel( vr::Controller_Hand hand ) {
 	if ( hand == vr::Controller_Hand::Hand_Left ) return g_vr.renderModels["{indexcontroller}valve_controller_knu_1_0_left"];
 	else if ( hand == vr::Controller_Hand::Hand_Right ) return g_vr.renderModels["{indexcontroller}valve_controller_knu_1_0_right"];
-	UF_EXCEPTION("OpenVR error: invalid hand requested");
+	LIMEN_EXCEPTION("OpenVR error: invalid hand requested");
 }
-pod::Image& ext::openvr::getRenderTexture( const uf::stl::string& name ) {
+pod::Image& ext::openvr::getRenderTexture( const limen::stl::string& name ) {
 	return g_vr.renderTextures[name];
 }
 pod::Image& ext::openvr::controllerRenderTexture( vr::Controller_Hand hand ) {
 	if ( hand == vr::Controller_Hand::Hand_Left ) return g_vr.renderTextures["{indexcontroller}valve_controller_knu_1_0_left"];
 	else if ( hand == vr::Controller_Hand::Hand_Right ) return g_vr.renderTextures["{indexcontroller}valve_controller_knu_1_0_right"];
-	UF_EXCEPTION("OpenVR error: invalid hand requested");
+	LIMEN_EXCEPTION("OpenVR error: invalid hand requested");
 }
 #endif

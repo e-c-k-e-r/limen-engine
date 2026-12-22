@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 #include <fstream>
 #include <iostream>
@@ -7,7 +7,7 @@
 #include <texconv/palette.h>
 #include <texconv/imagecontainer.h>
 
-#include <uf/utils/memory/vector_stream.h>
+#include <limen/utils/memory/vector_stream.h>
 
 Palette::Palette(const ImageContainer& images) {
 	for (int i=0;i<images.imageCount();i++) {
@@ -37,10 +37,10 @@ uint32_t Palette::colorAt(int index) const {
 	return 0xFF000000; 
 }
 
-bool Palette::save(const uf::stl::string& filename) const {
+bool Palette::save(const limen::stl::string& filename) const {
 	std::ofstream out(filename,std::ios::binary);
 	if (!out.is_open()) {
-		UF_MSG_ERROR("Failed to open {} for writing", filename);
+		LIMEN_MSG_ERROR("Failed to open {} for writing", filename);
 		return false;
 	}
 
@@ -57,16 +57,16 @@ bool Palette::save(const uf::stl::string& filename) const {
 	return true;
 }
 
-bool Palette::load(const uf::stl::string& filename) {
+bool Palette::load(const limen::stl::string& filename) {
 	std::ifstream in(filename,std::ios::binary);
 	if (!in.is_open()) {
-		UF_MSG_ERROR("Failed to open {} for reading", filename);
+		LIMEN_MSG_ERROR("Failed to open {} for reading", filename);
 		return false;
 	}
 	char magic[4];
 	in.read(magic,4);
 	if (memcmp(magic,PALETTE_MAGIC,4)!=0) {
-		UF_MSG_ERROR("{} is not a valid palette file", filename);
+		LIMEN_MSG_ERROR("{} is not a valid palette file", filename);
 		return false;
 	}
 	int32_t numColors=0;
@@ -81,9 +81,9 @@ bool Palette::load(const uf::stl::string& filename) {
 	return true;
 }
 
-uf::stl::vector<uint8_t> Palette::encode() const {
-	uf::stl::vector<uint8_t> data;
-	uf::stl::vector_stream out(data);
+limen::stl::vector<uint8_t> Palette::encode() const {
+	limen::stl::vector<uint8_t> data;
+	limen::stl::vector_stream out(data);
 
 	
 	out.write(TEXTURE_MAGIC,4); 

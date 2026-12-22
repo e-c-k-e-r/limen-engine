@@ -1,17 +1,17 @@
-#if UF_USE_PVR
+#if LIMEN_USE_PVR
 
-#include <uf/ext/pvr/vram.h>
-#include <uf/utils/memory/map.h>
-#include <uf/utils/memory/vector.h>
+#include <limen/ext/pvr/vram.h>
+#include <limen/utils/memory/map.h>
+#include <limen/utils/memory/vector.h>
 #include <cstring>
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 #include <dc/pvr.h>
 #include <dc/sq.h>
 // KallistiOS's, after pvr_init: an offset is the place's address within video memory, as a header has it
 namespace {
 	struct Taken { pvr_ptr_t pointer; uint32_t size; };
-	uf::stl::map<uint32_t, Taken> taken;
+	limen::stl::map<uint32_t, Taken> taken;
 	size_t inUse = 0;
 }
 void ext::pvr::vram::initialize() {}
@@ -55,9 +55,9 @@ size_t ext::pvr::vram::used() { return ::inUse; }
 #else
 // the PC's: first fit over 8 MB, neighbours merged when let go
 namespace {
-	uf::stl::vector<uint8_t> arena;
-	uf::stl::map<uint32_t, uint32_t> holes; // offset: size
-	uf::stl::map<uint32_t, uint32_t> taken;
+	limen::stl::vector<uint8_t> arena;
+	limen::stl::map<uint32_t, uint32_t> holes; // offset: size
+	limen::stl::map<uint32_t, uint32_t> taken;
 }
 
 void ext::pvr::vram::initialize() {

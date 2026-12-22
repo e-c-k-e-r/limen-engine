@@ -1,16 +1,16 @@
-#if UF_USE_LGS
-#include <uf/engine/asset/asset.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/utils/image/image.h>
-#include <uf/ext/lgs/common.h>
-#include <uf/ext/lgs/pcx.h>
+#if LIMEN_USE_LGS
+#include <limen/engine/asset/asset.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/image/image.h>
+#include <limen/ext/lgs/common.h>
+#include <limen/ext/lgs/pcx.h>
 
-bool ext::lgs::loadPalette( const uf::stl::string& family, uf::stl::vector<uint8_t>& palette ) {
+bool ext::lgs::loadPalette( const limen::stl::string& family, limen::stl::vector<uint8_t>& palette ) {
 	if ( family.empty() ) return false;
 	if ( !palette.empty() ) return true;
 
-	uf::stl::vector<uint8_t> buffer;
-	if ( uf::io::readAsBuffer(buffer, "FAM://" + family + "/full.pcx")) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( limen::io::readAsBuffer(buffer, "FAM://" + family + "/full.pcx")) {
 		if ( buffer.size() >= 769 && buffer[buffer.size() - 769] == 0x0C ) {
 			palette.assign(buffer.end() - 768, buffer.end());
 			return true;
@@ -18,7 +18,7 @@ bool ext::lgs::loadPalette( const uf::stl::string& family, uf::stl::vector<uint8
 		buffer.clear();
 	}
 
-	if ( !uf::io::readAsBuffer(buffer, "FAM://" + family + "/full.gif") )
+	if ( !limen::io::readAsBuffer(buffer, "FAM://" + family + "/full.gif") )
 		return false;
 	if ( buffer.size() < 13 || buffer[0] != 'G' || buffer[1] != 'I' || buffer[2] != 'F')
 		return false;
@@ -36,7 +36,7 @@ bool ext::lgs::loadPalette( const uf::stl::string& family, uf::stl::vector<uint8
 	return true;
 }
 
-bool ext::lgs::loadPcx( pod::Image& image, const uf::stl::vector<uint8_t>& buffer, const uint8_t* paletteData ) {
+bool ext::lgs::loadPcx( pod::Image& image, const limen::stl::vector<uint8_t>& buffer, const uint8_t* paletteData ) {
 	if ( buffer.size() < 128 ) return false;
 	if ( buffer[0] != 10 || buffer[2] != 1 ) return false;
 
@@ -49,7 +49,7 @@ bool ext::lgs::loadPcx( pod::Image& image, const uf::stl::vector<uint8_t>& buffe
 	int height = ymax - ymin + 1;
 	uint16_t bytesPerLine = buffer[66] | (buffer[67] << 8);
 
-	uf::stl::vector<uint8_t> indices(bytesPerLine * height);
+	limen::stl::vector<uint8_t> indices(bytesPerLine * height);
 	size_t offset = 128;
 	size_t dest = 0;
 
@@ -99,11 +99,11 @@ bool ext::lgs::loadPcx( pod::Image& image, const uf::stl::vector<uint8_t>& buffe
 	return true;
 }
 
-// read alone (uf::asset::load<pod::Image>): with a family's palette when asked for (`file.pcx#<family>`), else its own
-static uf::StaticInitialization lgsImageLoaders( []{
-	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "pcx" }, []( pod::Image& image, uf::asset::Payload& payload ) {
-		uf::stl::vector<uint8_t> buffer, palette;
-		if ( !uf::io::readAsBuffer( buffer, payload.filename ) ) return false;
+// read alone (limen::asset::load<pod::Image>): with a family's palette when asked for (`file.pcx#<family>`), else its own
+static limen::StaticInitialization lgsImageLoaders( []{
+	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "pcx" }, []( pod::Image& image, limen::asset::Payload& payload ) {
+		limen::stl::vector<uint8_t> buffer, palette;
+		if ( !limen::io::readAsBuffer( buffer, payload.filename ) ) return false;
 		if ( !payload.selector.empty() ) ext::lgs::loadPalette( payload.selector, palette );
 		return ext::lgs::loadPcx( image, buffer, palette.empty() ? NULL : palette.data() );
 	} );

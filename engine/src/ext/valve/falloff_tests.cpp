@@ -1,7 +1,7 @@
 // How a Source light falls off (`test Falloff`)
-#if UF_USE_VALVE
-#include <uf/ext/valve/falloff.h>
-#include <uf/utils/tests/tests.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/falloff.h>
+#include <limen/utils/tests/tests.h>
 #include <cmath>
 
 TEST(Falloff_TheEditorsDefaultIsTheEnginesOwn, {

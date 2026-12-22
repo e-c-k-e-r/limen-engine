@@ -1,24 +1,24 @@
-#if UF_ENV_WINDOWS
-	#include <uf/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
+#if LIMEN_ENV_WINDOWS
+	#include <limen/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
 #endif
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/string/hash.h>
-#include <uf/utils/math/hash.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/string/hash.h>
+#include <limen/utils/math/hash.h>
 #include <algorithm>
 #include <climits>
 #include <sys/stat.h>
-#include <uf/utils/memory/memcpy.h>
-#include <uf/ext/zlib/zlib.h>
-#include <uf/ext/lz4/lz4.h>
+#include <limen/utils/memory/memcpy.h>
+#include <limen/ext/zlib/zlib.h>
+#include <limen/ext/lz4/lz4.h>
 
-#if UF_ENV_DREAMCAST
-	#define UF_USE_KOS_FILE 1
+#if LIMEN_ENV_DREAMCAST
+	#define LIMEN_USE_KOS_FILE 1
 #endif
 
 #include <mutex>
-#if UF_USE_KOS_FILE
+#if LIMEN_USE_KOS_FILE
 	#include <kos/fs.h>
 	#include <kos/limits.h>
 #else
@@ -30,10 +30,10 @@ namespace {
 	// made on first use and never freed: other files' static initializers mount, and their destructors may read
 	std::recursive_mutex& vfsMutex() { static auto* mutex = new std::recursive_mutex; return *mutex; }
 }
-void uf::vfs::lock() { ::vfsMutex().lock(); }
-void uf::vfs::unlock() { ::vfsMutex().unlock(); }
+void limen::vfs::lock() { ::vfsMutex().lock(); }
+void limen::vfs::unlock() { ::vfsMutex().unlock(); }
 
-#if UF_USE_KOS_FILE
+#if LIMEN_USE_KOS_FILE
 	struct Guard {
 		file_t fd;
 		explicit Guard(file_t f) : fd(f) {}
@@ -42,18 +42,18 @@ void uf::vfs::unlock() { ::vfsMutex().unlock(); }
 	};
 #endif
 
-uf::vfs::Lock::Lock() { uf::vfs::lock(); }
-uf::vfs::Lock::~Lock() { uf::vfs::unlock(); }
+limen::vfs::Lock::Lock() { limen::vfs::lock(); }
+limen::vfs::Lock::~Lock() { limen::vfs::unlock(); }
 
-pod::Mount* (*uf::vfs::container)( const uf::stl::string& prefix, const uf::stl::string& relative ) = NULL;
+pod::Mount* (*limen::vfs::container)( const limen::stl::string& prefix, const limen::stl::string& relative ) = NULL;
 
 namespace {
 	// a path inside a container file (`world.pack/graph.json`): the mount that reads it from the container, NULL when it is not inside one
-	inline pod::Mount* containerFor( const uf::stl::string& prefix, const uf::stl::string& relative ) {
-		return uf::vfs::container ? uf::vfs::container( prefix, relative ) : NULL;
+	inline pod::Mount* containerFor( const limen::stl::string& prefix, const limen::stl::string& relative ) {
+		return limen::vfs::container ? limen::vfs::container( prefix, relative ) : NULL;
 	}
 
-	inline bool valid_prefix( const pod::Mount& mount, const uf::stl::string& prefix, bool e = false ) {
+	inline bool valid_prefix( const pod::Mount& mount, const limen::stl::string& prefix, bool e = false ) {
 		if ( e ) {
 			if ( prefix.empty() ) {
 				if ( !mount.prefix.empty() ) return false;
@@ -67,10 +67,10 @@ namespace {
 		return prefix.empty() || mount.prefix == prefix;
 	}
 
-#if UF_USE_KOS_FILE
-	void ls_kos( const uf::stl::string& basePath, const uf::stl::string& currentSubDir, const uf::stl::string& extension, bool recursive, uf::stl::vector<uf::stl::string>& files ) {
-		uf::vfs::Lock lock;
-		uf::stl::string fullPath = basePath + currentSubDir;
+#if LIMEN_USE_KOS_FILE
+	void ls_kos( const limen::stl::string& basePath, const limen::stl::string& currentSubDir, const limen::stl::string& extension, bool recursive, limen::stl::vector<limen::stl::string>& files ) {
+		limen::vfs::Lock lock;
+		limen::stl::string fullPath = basePath + currentSubDir;
 
 		Guard guard(fs_open(fullPath.c_str(), O_DIR | O_RDONLY));
 		if (!guard.is_valid()) return;
@@ -81,8 +81,8 @@ namespace {
 				continue;
 			}
 
-			uf::stl::string fname = entry->name;
-			uf::stl::string relPath = currentSubDir.empty() ? fname : currentSubDir + "/" + fname;
+			limen::stl::string fname = entry->name;
+			limen::stl::string relPath = currentSubDir.empty() ? fname : currentSubDir + "/" + fname;
 			bool isDir = (entry->size < 0) || (entry->attr & O_DIR);
 			if ( isDir ) {
 				if ( recursive ) {
@@ -97,10 +97,10 @@ namespace {
 	}
 #endif
 
-	bool vfs_exists( pod::Mount& mount, const uf::stl::string& file ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
-		#if UF_USE_KOS_FILE
+	bool vfs_exists( pod::Mount& mount, const limen::stl::string& file ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
+		#if LIMEN_USE_KOS_FILE
 			Guard guard(fs_open(path.c_str(), O_RDONLY));
 			return guard.is_valid();
 		#else
@@ -109,25 +109,25 @@ namespace {
 		#endif
 	}
 
-	size_t vfs_size( pod::Mount& mount, const uf::stl::string& file ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	size_t vfs_size( pod::Mount& mount, const limen::stl::string& file ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 		std::ifstream is(path, std::ios::binary | std::ios::in | std::ios::ate);
 		if ( !is.is_open() ) return 0;
 		return is.tellg();
 	}
 
-	size_t vfs_mtime( pod::Mount& mount, const uf::stl::string& file ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	size_t vfs_mtime( pod::Mount& mount, const limen::stl::string& file ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 		static thread_local struct stat buffer;
 		if ( stat(path.c_str(), &buffer) != 0 ) return 0;
 		return buffer.st_mtime;
 	}
 
-	bool vfs_read( pod::Mount& mount, const uf::stl::string& file, uf::stl::vector<uint8_t>& buffer ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	bool vfs_read( pod::Mount& mount, const limen::stl::string& file, limen::stl::vector<uint8_t>& buffer ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 		std::ifstream is(path, std::ios::binary | std::ios::ate);
 		if (!is.is_open()) return false;
 
@@ -139,10 +139,10 @@ namespace {
 		return true;
 	}
 
-	size_t vfs_write( pod::Mount& mount, const uf::stl::string& file, const void* buffer, size_t size ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
-	#if !UF_USE_KOS_FILE
+	size_t vfs_write( pod::Mount& mount, const limen::stl::string& file, const void* buffer, size_t size ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
+	#if !LIMEN_USE_KOS_FILE
 		// (into a folder that is not there yet: created)
 		std::error_code error;
 		const auto parent = std::filesystem::path( path.c_str() ).parent_path();
@@ -154,12 +154,12 @@ namespace {
 		return size;
 	}
 
-	uf::stl::vector<uf::stl::string> vfs_list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension = "", bool recursive = false ) {
-		uf::vfs::Lock lock;
-		uf::stl::vector<uf::stl::string> files;
-		uf::stl::string path = mount.path + dir;
+	limen::stl::vector<limen::stl::string> vfs_list( pod::Mount& mount, const limen::stl::string& dir, const limen::stl::string& extension = "", bool recursive = false ) {
+		limen::vfs::Lock lock;
+		limen::stl::vector<limen::stl::string> files;
+		limen::stl::string path = mount.path + dir;
 
-	#if UF_USE_KOS_FILE
+	#if LIMEN_USE_KOS_FILE
 		if ( !path.ends_with("/") ) path += "/";
 		::ls_kos( path, "", extension, recursive, files );
 	#else
@@ -167,9 +167,9 @@ namespace {
 
 		auto process_entry = [&](const auto& entry) {
 			if ( entry.is_regular_file() ) {
-				uf::stl::string fname = entry.path().filename().string();
+				limen::stl::string fname = entry.path().filename().string();
 				if ( extension.empty() || fname.ends_with(extension) ) {
-					uf::stl::string relPath = entry.path().string().substr(mount.path.length());
+					limen::stl::string relPath = entry.path().string().substr(mount.path.length());
 					std::replace(relPath.begin(), relPath.end(), '\\', '/');
 					files.emplace_back(relPath);
 				}
@@ -185,10 +185,10 @@ namespace {
 		return files;
 	}
 
-	bool vfs_mkdir( pod::Mount& mount, const uf::stl::string& file ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
-		#if UF_ENV_DREAMCAST
+	bool vfs_mkdir( pod::Mount& mount, const limen::stl::string& file ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
+		#if LIMEN_ENV_DREAMCAST
 			return false;
 		#else
 			std::error_code error;
@@ -197,10 +197,10 @@ namespace {
 		#endif
 	}
 
-	bool vfs_remove( pod::Mount& mount, const uf::stl::string& file ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
-		#if UF_ENV_DREAMCAST
+	bool vfs_remove( pod::Mount& mount, const limen::stl::string& file ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
+		#if LIMEN_ENV_DREAMCAST
 			return false;
 		#else
 			std::error_code error;
@@ -208,10 +208,10 @@ namespace {
 		#endif
 	}
 
-	bool vfs_readRange( pod::Mount& mount, const uf::stl::string& file, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer ) {
-	#if UF_USE_KOS_FILE
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	bool vfs_readRange( pod::Mount& mount, const limen::stl::string& file, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer ) {
+	#if LIMEN_USE_KOS_FILE
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 
 		Guard guard(fs_open(path.c_str(), O_RDONLY));
 		if (!guard.is_valid()) return false;
@@ -228,7 +228,7 @@ namespace {
 		buffer.resize(static_cast<size_t>(readBytes));
 		return true;
 	#else
-		uf::stl::string path = mount.path + file;
+		limen::stl::string path = mount.path + file;
 		std::ifstream is(path, std::ios::binary);
 		if (!is.is_open()) return false;
 
@@ -240,10 +240,10 @@ namespace {
 	#endif
 	}
 
-	bool vfs_readRanges( pod::Mount& mount, const uf::stl::string& file, const uf::stl::vector<pod::Range>& ranges, uf::stl::vector<uint8_t>& buffer ) {
-	#if UF_USE_KOS_FILE
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	bool vfs_readRanges( pod::Mount& mount, const limen::stl::string& file, const limen::stl::vector<pod::Range>& ranges, limen::stl::vector<uint8_t>& buffer ) {
+	#if LIMEN_USE_KOS_FILE
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 
 		Guard guard(fs_open(path.c_str(), O_RDONLY));
 		if (!guard.is_valid()) return false;
@@ -263,7 +263,7 @@ namespace {
 		buffer.resize(currentOffset);
 		return true;
 	#else
-		uf::stl::string path = mount.path + file;
+		limen::stl::string path = mount.path + file;
 		std::ifstream is(path, std::ios::binary);
 		if (!is.is_open()) return false;
 
@@ -283,15 +283,15 @@ namespace {
 	#endif
 	}
 
-	bool vfs_stream( pod::Mount& mount, const uf::stl::string& file, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) {
-	#if UF_USE_KOS_FILE
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	bool vfs_stream( pod::Mount& mount, const limen::stl::string& file, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) {
+	#if LIMEN_USE_KOS_FILE
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 
 		Guard guard(fs_open(path.c_str(), O_RDONLY));
 		if (!guard.is_valid()) return false;
 
-		uf::stl::vector<uint8_t> buffer(chunkSize);
+		limen::stl::vector<uint8_t> buffer(chunkSize);
 		while (true) {
 			ssize_t bytesRead = fs_read(guard.fd, buffer.data(), chunkSize);
 			if (bytesRead <= 0) break;
@@ -302,11 +302,11 @@ namespace {
 		}
 		return true;
 	#else
-		uf::stl::string path = mount.path + file;
+		limen::stl::string path = mount.path + file;
 		std::ifstream is(path, std::ios::binary);
 		if ( !is.is_open() ) return false;
 
-		uf::stl::vector<uint8_t> buffer(chunkSize);
+		limen::stl::vector<uint8_t> buffer(chunkSize);
 		while ( is.good() ) {
 			is.read((char*)buffer.data(), chunkSize);
 			size_t bytesRead = is.gcount();
@@ -319,13 +319,13 @@ namespace {
 	}
 
 	size_t disk_file_read(void* handle, void* buffer, size_t bytes) {
-		uf::vfs::Lock lock;
+		limen::vfs::Lock lock;
 		return fread(buffer, 1, bytes, (FILE*)handle);
 	}
 
 	size_t disk_file_stream(void* handle, void* buffer, size_t bytes, size_t chunkSize) {
-		uf::vfs::Lock lock;
-	#if UF_USE_KOS_FILE
+		limen::vfs::Lock lock;
+	#if LIMEN_USE_KOS_FILE
 		if ( bytes > chunkSize ) {
 			uint8_t* destPtr = reinterpret_cast<uint8_t*>(buffer);
 			size_t remaining = bytes;
@@ -349,23 +349,23 @@ namespace {
 	}
 
 	bool disk_file_seek(void* handle, long offset, int origin) {
-		uf::vfs::Lock lock;
+		limen::vfs::Lock lock;
 		return fseek((FILE*)handle, offset, origin) == 0;
 	}
 
 	size_t disk_file_tell(void* handle) {
-		uf::vfs::Lock lock;
+		limen::vfs::Lock lock;
 		return ftell((FILE*)handle);
 	}
 
 	void disk_file_close(void* handle) {
-		uf::vfs::Lock lock;
+		limen::vfs::Lock lock;
 		if (handle) fclose((FILE*)handle);
 	}
 
-	pod::File vfs_open( pod::Mount& mount, const uf::stl::string& file ) {
-		uf::vfs::Lock lock;
-		uf::stl::string path = mount.path + file;
+	pod::File vfs_open( pod::Mount& mount, const limen::stl::string& file ) {
+		limen::vfs::Lock lock;
+		limen::stl::string path = mount.path + file;
 		FILE* f = fopen(path.c_str(), "rb");
 		if ( !f ) return pod::File{};
 
@@ -381,16 +381,16 @@ namespace {
 
 	struct FallbackFileState {
 		pod::Mount* mount;
-		uf::stl::string relativePath;
+		limen::stl::string relativePath;
 		size_t offset = 0;
 		size_t totalSize = 0;
 
-		FallbackFileState(pod::Mount* m, const uf::stl::string& path, size_t size)
+		FallbackFileState(pod::Mount* m, const limen::stl::string& path, size_t size)
 			: mount(m), relativePath(path), totalSize(size) {}
 	};
 
 	size_t fallback_file_read(void* handle, void* buffer, size_t bytes) {
-		uf::vfs::Lock lock;
+		limen::vfs::Lock lock;
 		auto* state = static_cast<FallbackFileState*>(handle);
 		if (!state || !state->mount || !state->mount->readRange) return 0;
 
@@ -398,9 +398,9 @@ namespace {
 		size_t toRead = std::min(bytes, bytesLeft);
 		if (toRead == 0) return 0;
 
-		uf::stl::vector<uint8_t> tempBuffer;
+		limen::stl::vector<uint8_t> tempBuffer;
 		if (state->mount->readRange(*state->mount, state->relativePath, state->offset, toRead, tempBuffer)) {
-			uf::stl::memcpy(buffer, tempBuffer.data(), tempBuffer.size());
+			limen::stl::memcpy(buffer, tempBuffer.data(), tempBuffer.size());
 			state->offset += tempBuffer.size();
 			return tempBuffer.size();
 		}
@@ -412,7 +412,7 @@ namespace {
 	}
 
 	bool fallback_file_seek(void* handle, long offset, int origin) {
-		uf::vfs::Lock lock;
+		limen::vfs::Lock lock;
 		auto* state = static_cast<FallbackFileState*>(handle);
 		if (!state) return false;
 
@@ -435,60 +435,60 @@ namespace {
 	}
 
 	// a disk mount at a point under its prefix: a path is the folder's from the point on, else not the mount's
-	struct FolderPoint { uf::stl::string point; };
-	bool within( const pod::Mount& mount, const uf::stl::string& path, uf::stl::string& out ) {
-		const auto& point = uf::userdata::get<FolderPoint>( mount.userdata ).point;
-		uf::stl::string relative = path;
-		for ( size_t at; ( at = relative.find( "//" ) ) != uf::stl::string::npos; ) relative.erase( at, 1 );
+	struct FolderPoint { limen::stl::string point; };
+	bool within( const pod::Mount& mount, const limen::stl::string& path, limen::stl::string& out ) {
+		const auto& point = limen::userdata::get<FolderPoint>( mount.userdata ).point;
+		limen::stl::string relative = path;
+		for ( size_t at; ( at = relative.find( "//" ) ) != limen::stl::string::npos; ) relative.erase( at, 1 );
 		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
 		if ( relative.compare( 0, point.size(), point ) == 0 ) { out = relative.substr( point.size() ); return true; }
 		if ( relative + "/" == point ) { out.clear(); return true; }
 		return false;
 	}
-	bool point_exists( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_exists( mount, in ); }
-	size_t point_size( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_size( mount, in ) : 0; }
-	size_t point_mtime( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_mtime( mount, in ) : 0; }
-	bool point_read( pod::Mount& mount, const uf::stl::string& file, uf::stl::vector<uint8_t>& buffer ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_read( mount, in, buffer ); }
-	size_t point_write( pod::Mount& mount, const uf::stl::string& file, const void* buffer, size_t size ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_write( mount, in, buffer, size ) : 0; }
-	bool point_mkdir( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_mkdir( mount, in ); }
-	bool point_remove( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_remove( mount, in ); }
-	bool point_stream( pod::Mount& mount, const uf::stl::string& file, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_stream( mount, in, chunkSize, callback ); }
-	pod::File point_open( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_open( mount, in ) : pod::File{}; }
-	bool point_readRange( pod::Mount& mount, const uf::stl::string& file, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_readRange( mount, in, start, len, buffer ); }
-	bool point_readRanges( pod::Mount& mount, const uf::stl::string& file, const uf::stl::vector<pod::Range>& ranges, uf::stl::vector<uint8_t>& buffer ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_readRanges( mount, in, ranges, buffer ); }
+	bool point_exists( pod::Mount& mount, const limen::stl::string& file ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_exists( mount, in ); }
+	size_t point_size( pod::Mount& mount, const limen::stl::string& file ) { limen::stl::string in; return ::within( mount, file, in ) ? ::vfs_size( mount, in ) : 0; }
+	size_t point_mtime( pod::Mount& mount, const limen::stl::string& file ) { limen::stl::string in; return ::within( mount, file, in ) ? ::vfs_mtime( mount, in ) : 0; }
+	bool point_read( pod::Mount& mount, const limen::stl::string& file, limen::stl::vector<uint8_t>& buffer ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_read( mount, in, buffer ); }
+	size_t point_write( pod::Mount& mount, const limen::stl::string& file, const void* buffer, size_t size ) { limen::stl::string in; return ::within( mount, file, in ) ? ::vfs_write( mount, in, buffer, size ) : 0; }
+	bool point_mkdir( pod::Mount& mount, const limen::stl::string& file ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_mkdir( mount, in ); }
+	bool point_remove( pod::Mount& mount, const limen::stl::string& file ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_remove( mount, in ); }
+	bool point_stream( pod::Mount& mount, const limen::stl::string& file, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_stream( mount, in, chunkSize, callback ); }
+	pod::File point_open( pod::Mount& mount, const limen::stl::string& file ) { limen::stl::string in; return ::within( mount, file, in ) ? ::vfs_open( mount, in ) : pod::File{}; }
+	bool point_readRange( pod::Mount& mount, const limen::stl::string& file, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_readRange( mount, in, start, len, buffer ); }
+	bool point_readRanges( pod::Mount& mount, const limen::stl::string& file, const limen::stl::vector<pod::Range>& ranges, limen::stl::vector<uint8_t>& buffer ) { limen::stl::string in; return ::within( mount, file, in ) && ::vfs_readRanges( mount, in, ranges, buffer ); }
 	// listed as under the prefix, the point first
-	uf::stl::vector<uf::stl::string> point_list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension, bool recursive ) {
-		uf::stl::string in;
+	limen::stl::vector<limen::stl::string> point_list( pod::Mount& mount, const limen::stl::string& dir, const limen::stl::string& extension, bool recursive ) {
+		limen::stl::string in;
 		if ( !::within( mount, dir, in ) ) return {};
 		auto files = ::vfs_list( mount, in, extension, recursive );
-		const auto& point = uf::userdata::get<FolderPoint>( mount.userdata ).point;
+		const auto& point = limen::userdata::get<FolderPoint>( mount.userdata ).point;
 		for ( auto& file : files ) file = point + file;
 		return files;
 	}
 	// the mount answers for a path: a point mount only under its point
-	bool covers( const pod::Mount& mount, const uf::stl::string& relative ) {
-		uf::stl::string in;
+	bool covers( const pod::Mount& mount, const limen::stl::string& relative ) {
+		limen::stl::string in;
 		return mount.exists != ::point_exists || ::within( mount, relative, in );
 	}
 	// where a path the mount answers is on disk
-	uf::stl::string onDisk( const pod::Mount& mount, const uf::stl::string& relative ) {
-		uf::stl::string in;
+	limen::stl::string onDisk( const pod::Mount& mount, const limen::stl::string& relative ) {
+		limen::stl::string in;
 		return mount.exists == ::point_exists && ::within( mount, relative, in ) ? mount.path + in : mount.path + relative;
 	}
 }
 
-uf::vfs::Mount::~Mount() {
-	if ( temp ) uf::vfs::unmount( hash );
+limen::vfs::Mount::~Mount() {
+	if ( temp ) limen::vfs::unmount( hash );
 }
 
-pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority, const uf::stl::string& point ) {
-	uf::stl::string prefix;
-	uf::stl::string path;
-	uf::io::splitUri( uri, prefix, path );
+pod::Mount limen::vfs::createDiskMount( const limen::stl::string& uri, int priority, const limen::stl::string& point ) {
+	limen::stl::string prefix;
+	limen::stl::string path;
+	limen::io::splitUri( uri, prefix, path );
 	if ( !path.empty() && path.back() != '/' && path.back() != '\\' ) path += '/';
 
 	if ( !point.empty() ) {
-		uf::stl::string at = point;
+		limen::stl::string at = point;
 		while ( !at.empty() && at.front() == '/' ) at.erase( 0, 1 );
 		if ( !at.empty() && at.back() != '/' ) at += '/';
 		pod::Mount mount{
@@ -508,7 +508,7 @@ pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority, c
 			.readRange = ::point_readRange,
 			.readRanges = ::point_readRanges,
 		};
-		mount.userdata = uf::userdata::create<::FolderPoint>( ::FolderPoint{ at } );
+		mount.userdata = limen::userdata::create<::FolderPoint>( ::FolderPoint{ at } );
 		return mount;
 	}
 	return pod::Mount{
@@ -530,17 +530,17 @@ pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority, c
 	};
 }
 
-uf::stl::vector<pod::Mount> uf::vfs::mounts;
+limen::stl::vector<pod::Mount> limen::vfs::mounts;
 
-uf::vfs::Mount uf::vfs::mount( const pod::Mount& mount, bool temp ) {
+limen::vfs::Mount limen::vfs::mount( const pod::Mount& mount, bool temp ) {
 	size_t hash = {};
-	uf::hash( hash, mount.prefix, mount.path );
-	uf::vfs::Lock lock;
+	limen::hash( hash, mount.prefix, mount.path );
+	limen::vfs::Lock lock;
 
 	for ( const auto& m : mounts ) {
 		size_t hash2 = {};
-		uf::hash( hash2, m.prefix, m.path );
-		if ( hash == hash2 ) return uf::vfs::Mount{ hash, nullptr, false };
+		limen::hash( hash2, m.prefix, m.path );
+		if ( hash == hash2 ) return limen::vfs::Mount{ hash, nullptr, false };
 	}
 
 	mounts.emplace_back( mount );
@@ -548,39 +548,39 @@ uf::vfs::Mount uf::vfs::mount( const pod::Mount& mount, bool temp ) {
 		return a.priority > b.priority;
 	});
 
-	return uf::vfs::Mount{ hash, &mount, temp };
+	return limen::vfs::Mount{ hash, &mount, temp };
 }
 
-bool uf::vfs::unmount( size_t hash ) {
-	uf::vfs::Lock lock;
+bool limen::vfs::unmount( size_t hash ) {
+	limen::vfs::Lock lock;
 	auto it = std::remove_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
 		size_t hash2 = {};
-		uf::hash( hash2, m.prefix, m.path );
+		limen::hash( hash2, m.prefix, m.path );
 		return hash == hash2;
 	});
 
 	if ( it == mounts.end() ) return false;
 
 	if ( it->userdata.len ) {
-		uf::userdata::destroy( it->userdata );
+		limen::userdata::destroy( it->userdata );
 	}
 	mounts.erase( it, mounts.end() );
 	return true;
 }
 
-bool uf::vfs::unmount( const uf::vfs::Mount& mount ) {
-	return uf::vfs::unmount( mount.hash );
+bool limen::vfs::unmount( const limen::vfs::Mount& mount ) {
+	return limen::vfs::unmount( mount.hash );
 }
 
-bool uf::vfs::unmount( const uf::stl::string& prefix, const uf::stl::string& base ) {
-	uf::stl::string cleanBase = base;
+bool limen::vfs::unmount( const limen::stl::string& prefix, const limen::stl::string& base ) {
+	limen::stl::string cleanBase = base;
 	if ( !cleanBase.empty() && cleanBase.back() != '/' && cleanBase.back() != '\\' ) cleanBase += '/';
 
 	size_t hash = {};
-	uf::hash( hash, prefix, cleanBase );
+	limen::hash( hash, prefix, cleanBase );
 
-	uf::vfs::Lock lock;
-	if ( uf::vfs::unmount( hash ) ) return true;
+	limen::vfs::Lock lock;
+	if ( limen::vfs::unmount( hash ) ) return true;
 
 	auto it = std::remove_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
 		return m.prefix == prefix && m.path == cleanBase;
@@ -589,19 +589,19 @@ bool uf::vfs::unmount( const uf::stl::string& prefix, const uf::stl::string& bas
 	if ( it == mounts.end() ) return false;
 
 	if ( it->userdata.len ) {
-		uf::userdata::destroy( it->userdata );
+		limen::userdata::destroy( it->userdata );
 	}
 
 	mounts.erase( it, mounts.end() );
 	return true;
 }
 
-bool uf::vfs::exists( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::exists( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists( *c, relative );
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.exists( mount, relative ) ) return true;
@@ -609,15 +609,15 @@ bool uf::vfs::exists( const uf::stl::string& path ) {
 	return false;
 }
 
-uf::stl::vector<uf::stl::string> uf::vfs::list( const uf::stl::string& path, const uf::stl::string& extension, bool recursive ) {
-	uf::stl::vector<uf::stl::string> results;
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+limen::stl::vector<limen::stl::string> limen::vfs::list( const limen::stl::string& path, const limen::stl::string& extension, bool recursive ) {
+	limen::stl::vector<limen::stl::string> results;
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 
 	if ( !relative.empty() && relative.back() != '/' ) relative += '/';
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->list( *c, relative, extension, recursive );
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.list ) continue;
@@ -627,12 +627,12 @@ uf::stl::vector<uf::stl::string> uf::vfs::list( const uf::stl::string& path, con
 	return results;
 }
 
-bool uf::vfs::mkdir( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::mkdir( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( ::containerFor( prefix, relative ) ) return false; // (read only)
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( mount.mkdir && mount.mkdir( mount, relative ) ) return true;
@@ -640,12 +640,12 @@ bool uf::vfs::mkdir( const uf::stl::string& path ) {
 	return false;
 }
 
-bool uf::vfs::remove( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::remove( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( ::containerFor( prefix, relative ) ) return false; // (read only)
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( mount.remove && mount.remove( mount, relative ) ) return true;
@@ -653,12 +653,12 @@ bool uf::vfs::remove( const uf::stl::string& path ) {
 	return false;
 }
 
-size_t uf::vfs::size( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+size_t limen::vfs::size( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists( *c, relative ) ? c->size( *c, relative ) : 0;
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.size && mount.exists( mount, relative ) ) return mount.size( mount, relative );
@@ -666,12 +666,12 @@ size_t uf::vfs::size( const uf::stl::string& path ) {
 	return 0;
 }
 
-size_t uf::vfs::mtime( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+size_t limen::vfs::mtime( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->mtime( *c, relative );
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.mtime && mount.exists( mount, relative ) ) return mount.mtime( mount, relative );
@@ -679,12 +679,12 @@ size_t uf::vfs::mtime( const uf::stl::string& path ) {
 	return 0;
 }
 
-bool uf::vfs::read( const uf::stl::string& path, uf::stl::vector<uint8_t>& buffer ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::read( const limen::stl::string& path, limen::stl::vector<uint8_t>& buffer ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->read( *c, relative, buffer );
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.exists( mount, relative ) && mount.read( mount, relative, buffer ) ) return true;
@@ -692,12 +692,12 @@ bool uf::vfs::read( const uf::stl::string& path, uf::stl::vector<uint8_t>& buffe
 	return false;
 }
 
-size_t uf::vfs::write( const uf::stl::string& path, const void* buffer, size_t size ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+size_t limen::vfs::write( const limen::stl::string& path, const void* buffer, size_t size ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( ::containerFor( prefix, relative ) ) return 0; // (read only)
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix, true ) ) continue;
 		if ( !mount.write ) continue;
@@ -707,22 +707,22 @@ size_t uf::vfs::write( const uf::stl::string& path, const void* buffer, size_t s
 	return 0;
 }
 
-size_t uf::vfs::write( const uf::stl::string& path, uf::stl::vector<uint8_t>& buffer ) {
-	return uf::vfs::write( path, buffer.data(), buffer.size() );
+size_t limen::vfs::write( const limen::stl::string& path, limen::stl::vector<uint8_t>& buffer ) {
+	return limen::vfs::write( path, buffer.data(), buffer.size() );
 }
 
-bool uf::vfs::readRange( const uf::stl::string& path, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::readRange( const limen::stl::string& path, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->readRange( *c, relative, start, len, buffer );
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
 		if ( mount.readRange ) return mount.readRange( mount, relative, start, len, buffer );
 		if ( !mount.read ) continue;
 
-		uf::stl::vector<uint8_t> fullBuffer;
+		limen::stl::vector<uint8_t> fullBuffer;
 		if ( !mount.read( mount, relative, fullBuffer ) ) continue;
 
 		if ( start < fullBuffer.size() ) {
@@ -736,18 +736,18 @@ bool uf::vfs::readRange( const uf::stl::string& path, size_t start, size_t len, 
 	return false;
 }
 
-bool uf::vfs::readRanges( const uf::stl::string& path, const uf::stl::vector<pod::Range>& ranges, uf::stl::vector<uint8_t>& buffer ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::readRanges( const limen::stl::string& path, const limen::stl::vector<pod::Range>& ranges, limen::stl::vector<uint8_t>& buffer ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->readRanges( *c, relative, ranges, buffer );
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
 		if ( mount.readRanges ) return mount.readRanges( mount, relative, ranges, buffer );
 		if ( !mount.read ) continue;
 
-		uf::stl::vector<uint8_t> fullBuffer;
+		limen::stl::vector<uint8_t> fullBuffer;
 		if ( !mount.read( mount, relative, fullBuffer ) ) continue;
 
 		size_t totalBytes = 0;
@@ -771,11 +771,11 @@ bool uf::vfs::readRanges( const uf::stl::string& path, const uf::stl::vector<pod
 	return false;
 }
 
-uf::stl::string uf::vfs::format( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+limen::stl::string limen::vfs::format( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->format && c->exists( *c, relative ) ? c->format( *c, relative ) : "";
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
@@ -784,16 +784,16 @@ uf::stl::string uf::vfs::format( const uf::stl::string& path ) {
 	return "";
 }
 
-bool uf::vfs::stream( const uf::stl::string& path, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::stream( const limen::stl::string& path, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) {
-		uf::stl::vector<uint8_t> whole;
+		limen::stl::vector<uint8_t> whole;
 		if ( !c->read( *c, relative, whole ) ) return false;
 		for ( size_t offset = 0; offset < whole.size(); offset += chunkSize ) if ( !callback( whole.data() + offset, std::min( chunkSize, whole.size() - offset ) ) ) break;
 		return true;
 	}
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( !mount.exists( mount, relative ) ) continue;
@@ -801,7 +801,7 @@ bool uf::vfs::stream( const uf::stl::string& path, size_t chunkSize, std::functi
 
 		if ( !mount.read ) continue;
 
-		uf::stl::vector<uint8_t> fullBuffer;
+		limen::stl::vector<uint8_t> fullBuffer;
 		if ( !mount.read( mount, relative, fullBuffer ) ) continue;
 
 		size_t offset = 0;
@@ -817,9 +817,9 @@ bool uf::vfs::stream( const uf::stl::string& path, size_t chunkSize, std::functi
 	return false;
 }
 
-pod::File uf::vfs::open( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+pod::File limen::vfs::open( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) {
 		if ( !c->exists( *c, relative ) ) return pod::File{};
 		return pod::File{
@@ -832,7 +832,7 @@ pod::File uf::vfs::open( const uf::stl::string& path ) {
 		};
 	}
 
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	for ( auto& mount : mounts ) {
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.open ) {
@@ -858,9 +858,9 @@ pod::File uf::vfs::open( const uf::stl::string& path ) {
 
 namespace {
 	// the mount a path is read from: the first that has it, else (it is not anywhere yet) the first its prefix is; under the lock
-	const pod::Mount* mountOf( const uf::stl::string& prefix, const uf::stl::string& relative ) {
+	const pod::Mount* mountOf( const limen::stl::string& prefix, const limen::stl::string& relative ) {
 		const pod::Mount* first = NULL;
-		for ( auto& mount : uf::vfs::mounts ) {
+		for ( auto& mount : limen::vfs::mounts ) {
 			if ( prefix.empty() && mount.priority < 0 ) continue;
 			if ( !::valid_prefix( mount, prefix ) || !::covers( mount, relative ) ) continue;
 			if ( !first ) first = &mount;
@@ -870,21 +870,21 @@ namespace {
 	}
 }
 
-uf::stl::string uf::vfs::resolveBase( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+limen::stl::string limen::vfs::resolveBase( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->path + relative;
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	const auto* mount = ::mountOf( prefix, relative );
 	return mount ? ::onDisk( *mount, relative ) : path;
 }
 
-int uf::vfs::priorityOf( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+int limen::vfs::priorityOf( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists( *c, relative ) ? c->priority : INT_MIN;
-	uf::vfs::Lock lock;
-	for ( auto& mount : uf::vfs::mounts ) {
+	limen::vfs::Lock lock;
+	for ( auto& mount : limen::vfs::mounts ) {
 		if ( prefix.empty() && mount.priority < 0 ) continue;
 		if ( !::valid_prefix( mount, prefix ) ) continue;
 		if ( mount.exists && mount.exists( mount, relative ) ) return mount.priority;
@@ -892,16 +892,16 @@ int uf::vfs::priorityOf( const uf::stl::string& path ) {
 	return INT_MIN;
 }
 
-bool uf::vfs::isPhysical( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri(path, prefix, relative);
+bool limen::vfs::isPhysical( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists == ::vfs_exists;
-	uf::vfs::Lock lock;
+	limen::vfs::Lock lock;
 	const auto* mount = ::mountOf( prefix, relative );
 	return mount && ( mount->exists == ::vfs_exists || mount->exists == ::point_exists );
 }
 
-uf::stl::vector<uf::vfs::Scheme> uf::vfs::schemes = {
+limen::stl::vector<limen::vfs::Scheme> limen::vfs::schemes = {
 	{ "mdl://", "models" },
 	{ "scene://", "scenes" },
 	{ "ent://", "entities" },
@@ -912,17 +912,17 @@ uf::stl::vector<uf::vfs::Scheme> uf::vfs::schemes = {
 	{ "data://", "" },
 };
 
-uf::stl::string uf::vfs::layoutOf( const uf::stl::string& path ) {
-	uf::stl::string prefix, relative;
-	uf::io::splitUri( path, prefix, relative );
+limen::stl::string limen::vfs::layoutOf( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri( path, prefix, relative );
 	for ( const auto& scheme : schemes ) {
 		if ( scheme.prefix != prefix ) continue;
 		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
-		return uf::io::normalize( scheme.folder.empty() ? relative : scheme.folder + "/" + relative );
+		return limen::io::normalize( scheme.folder.empty() ? relative : scheme.folder + "/" + relative );
 	}
 	return "";
 }
-uf::stl::string uf::vfs::uriOf( const uf::stl::string& layout ) {
+limen::stl::string limen::vfs::uriOf( const limen::stl::string& layout ) {
 	const Scheme* root = NULL;
 	for ( const auto& scheme : schemes ) {
 		if ( scheme.folder.empty() ) { root = &scheme; continue; }
@@ -931,18 +931,18 @@ uf::stl::string uf::vfs::uriOf( const uf::stl::string& layout ) {
 	return root ? root->prefix + layout : layout;
 }
 
-uf::stl::vector<uf::vfs::Mount> uf::vfs::mountRoot( const uf::stl::string& root, int priority, bool temp ) {
-	uf::stl::vector<uf::vfs::Mount> mounted;
+limen::stl::vector<limen::vfs::Mount> limen::vfs::mountRoot( const limen::stl::string& root, int priority, bool temp ) {
+	limen::stl::vector<limen::vfs::Mount> mounted;
 	mounted.reserve( schemes.size() ); // (a handle copied as the vector grows would unmount a temporary one)
-	const uf::stl::string base = root.empty() || root.back() == '/' ? root : root + "/";
+	const limen::stl::string base = root.empty() || root.back() == '/' ? root : root + "/";
 	for ( const auto& scheme : schemes ) {
-		mounted.emplace_back( uf::vfs::mount( uf::vfs::createDiskMount( scheme.prefix + base + scheme.folder, scheme.folder.empty() ? priority - 50 : priority ) ) );
+		mounted.emplace_back( limen::vfs::mount( limen::vfs::createDiskMount( scheme.prefix + base + scheme.folder, scheme.folder.empty() ? priority - 50 : priority ) ) );
 		mounted.back().temp = temp; // (a temporary handle is copied in and destroyed: it would unmount it)
 	}
 	return mounted;
 }
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 	#define VFS_BASE "/cd/"
 	#define VFS_USER "/cd/" // (nothing is written: what the disc was staged with, its cache)
 #else
@@ -951,23 +951,23 @@ uf::stl::vector<uf::vfs::Mount> uf::vfs::mountRoot( const uf::stl::string& root,
 #endif
 
 // sys:// is the filesystem itself, on unix the mount's base has to be `/` or lookups go relative to the cwd
-#if UF_ENV_WINDOWS
-UF_VFS_MOUNT_CPP( uf::vfs::createDiskMount, "sys://", 999 );
+#if LIMEN_ENV_WINDOWS
+LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "sys://", 999 );
 #else
-UF_VFS_MOUNT_CPP( uf::vfs::createDiskMount, "sys:///", 999 );
+LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "sys:///", 999 );
 #endif
 // what is shipped (read only), as `schemes` lays it out; addons and packs mount over it the same way
 namespace {
-	static uf::StaticInitialization VFS_BASE_ROOT( []{ uf::vfs::mountRoot( VFS_BASE, 100 ); } );
+	static limen::StaticInitialization VFS_BASE_ROOT( []{ limen::vfs::mountRoot( VFS_BASE, 100 ); } );
 }
 // what the engine writes: its cache, logs, screenshots, saves, recorded demos, the user's settings
-UF_VFS_MOUNT_CPP( uf::vfs::createDiskMount, "user://" VFS_USER, 100 );
-UF_VFS_MOUNT_CPP( uf::vfs::createDiskMount, "", 0 );
+LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "user://" VFS_USER, 100 );
+LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "", 0 );
 
 
 namespace {
 	pod::Mount* find_physical_cache_mount() {
-		for ( auto& m : uf::vfs::mounts ) {
+		for ( auto& m : limen::vfs::mounts ) {
 			if ( m.prefix.starts_with("$") ) {
 				return &m;
 			}
@@ -975,72 +975,72 @@ namespace {
 		return nullptr;
 	}
 
-	uf::stl::string cached_path( const uf::stl::string& path ) {
+	limen::stl::string cached_path( const limen::stl::string& path ) {
 		size_t last_slash = path.find_last_of('/');
-		size_t name_start = (last_slash == uf::stl::string::npos) ? 0 : last_slash + 1;
+		size_t name_start = (last_slash == limen::stl::string::npos) ? 0 : last_slash + 1;
 
 		size_t first_dot = path.find('.', name_start);
 
-		uf::stl::string p = path;
-		uf::stl::string ext = "";
+		limen::stl::string p = path;
+		limen::stl::string ext = "";
 
-		if (first_dot != uf::stl::string::npos) {
+		if (first_dot != limen::stl::string::npos) {
 			p = path.substr(0, first_dot);
 			ext = path.substr(first_dot + 1);
 		}
 
-		auto hash = uf::algo::fnv1a<uint32_t>( p );
+		auto hash = limen::algo::fnv1a<uint32_t>( p );
 
 		if ( ext.empty() ) return FMT_FORMAT("{}", hash);
 		return FMT_FORMAT("{}.{}", hash, ext);
 	}
 
-	bool cache_exists( pod::Mount& mount, const uf::stl::string& file ) {
+	bool cache_exists( pod::Mount& mount, const limen::stl::string& file ) {
 		auto* phys = find_physical_cache_mount();
 		if ( !phys || !phys->exists ) return false;
 
 		return phys->exists( *phys, cached_path( file ) );
 	}
 
-	size_t cache_size( pod::Mount& mount, const uf::stl::string& file ) {
+	size_t cache_size( pod::Mount& mount, const limen::stl::string& file ) {
 		auto* phys = find_physical_cache_mount();
 		if ( !phys || !phys->size ) return 0;
 
 		return phys->size( *phys, cached_path( file ) );
 	}
 
-	size_t cache_mtime(pod::Mount& mount, const uf::stl::string& file) {
+	size_t cache_mtime(pod::Mount& mount, const limen::stl::string& file) {
 		auto* phys = find_physical_cache_mount();
 		if ( !phys || !phys->mtime ) return 0;
 
 		return phys->mtime( *phys, cached_path( file ) );
 	}
 
-	bool cache_read(pod::Mount& mount, const uf::stl::string& file, uf::stl::vector<uint8_t>& buffer) {
+	bool cache_read(pod::Mount& mount, const limen::stl::string& file, limen::stl::vector<uint8_t>& buffer) {
 		auto* phys = find_physical_cache_mount();
 		if ( !phys || !phys->read ) return false;
 
 		return phys->read( *phys, cached_path( file ), buffer );
 	}
 
-	size_t cache_write( pod::Mount& mount, const uf::stl::string& file, const void* buffer, size_t size ) {
+	size_t cache_write( pod::Mount& mount, const limen::stl::string& file, const void* buffer, size_t size ) {
 		auto* phys = find_physical_cache_mount();
 		if ( !phys || !phys->write ) return 0;
 
 		return phys->write( *phys, cached_path( file ), buffer, size );
 	}
 
-	pod::File cache_open( pod::Mount& mount, const uf::stl::string& file ) {
+	pod::File cache_open( pod::Mount& mount, const limen::stl::string& file ) {
 		auto* phys = find_physical_cache_mount();
 		if ( !phys || !phys->open ) return {};
 
 		return phys->open( *phys, cached_path( file ) );
 	}
 
-	pod::Mount createCacheMount( const uf::stl::string& uri, int priority) {
-		uf::stl::string prefix;
-		uf::stl::string path;
-		uf::io::splitUri( uri, prefix, path );
+	pod::Mount createCacheMount( const limen::stl::string& uri, int priority) {
+		limen::stl::string prefix;
+		limen::stl::string path;
+		limen::io::splitUri( uri, prefix, path );
 
 		return pod::Mount{
 			.prefix = prefix,
@@ -1056,5 +1056,5 @@ namespace {
 	}
 }
 
-UF_VFS_MOUNT_CPP( ::createCacheMount, "cache://", 2000 );
-UF_VFS_MOUNT_CPP( uf::vfs::createDiskMount, "$://" VFS_USER "cache", -1000 );
+LIMEN_VFS_MOUNT_CPP( ::createCacheMount, "cache://", 2000 );
+LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "$://" VFS_USER "cache", -1000 );

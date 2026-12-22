@@ -1,21 +1,21 @@
 // regions, the policies and the streamer, `test Region`
-#include <uf/engine/region/region.h>
-#include <uf/engine/region/graph.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/engine/region/region.h>
+#include <limen/engine/region/graph.h>
+#include <limen/utils/tests/tests.h>
 
 #include <algorithm>
 #include <cmath>
 
 namespace {
-	using namespace uf::region;
+	using namespace limen::region;
 
-	uf::region::Region box( float x0, float y0, float z0, float x1, float y1, float z1 ) {
-		uf::region::Region region;
+	limen::region::Region box( float x0, float y0, float z0, float x1, float y1, float z1 ) {
+		limen::region::Region region;
 		region.bounds.lo = { x0, y0, z0 }; region.bounds.hi = { x1, y1, z1 }; region.bounds.valid = true;
 		return region;
 	}
-	uf::region::Region point( float x, float y, float z ) {
-		uf::region::Region region;
+	limen::region::Region point( float x, float y, float z ) {
+		limen::region::Region region;
 		region.anchor = { x, y, z };
 		return region;
 	}
@@ -24,21 +24,21 @@ namespace {
 		viewpoint.position = { x, y, z }; viewpoint.region = region;
 		return viewpoint;
 	}
-	float valueOf( const uf::stl::vector<Score>& scores, Id id ) {
+	float valueOf( const limen::stl::vector<Score>& scores, Id id ) {
 		for ( auto& score : scores ) if ( score.id == id ) return score.value;
 		return -1.0f;
 	}
-	bool has( const uf::stl::vector<Id>& list, Id id ) { return std::find( list.begin(), list.end(), id ) != list.end(); }
+	bool has( const limen::stl::vector<Id>& list, Id id ) { return std::find( list.begin(), list.end(), id ) != list.end(); }
 
 	// records requests and reports completion at once, or only when told
 	struct Recorder : Provider {
 		Streamer* streamer = NULL;
 		bool immediate = true;
-		uf::stl::vector<Id> loads, unloads;
+		limen::stl::vector<Id> loads, unloads;
 		void load( Id id ) override { loads.push_back( id ); if ( immediate && streamer ) streamer->loaded( id ); }
 		void unload( Id id ) override { unloads.push_back( id ); if ( immediate && streamer ) streamer->unloaded( id ); }
 	};
-	uf::stl::vector<Score> scores( std::initializer_list<Score> list ) { return uf::stl::vector<Score>( list ); }
+	limen::stl::vector<Score> scores( std::initializer_list<Score> list ) { return limen::stl::vector<Score>( list ); }
 }
 
 TEST(Region_ABoxKnowsWhatIsInItAndHowFarAPointIsFromIt, {
@@ -65,7 +65,7 @@ TEST(Region_ABoxOverlapsAnotherThatHasAPointInCommonWithItAndTheMapFindsWhichOfI
 	Map map;
 	const Id a = map.add( box( 0, 0, 0, 10, 10, 10 ) ), b = map.add( box( 10, 0, 0, 20, 10, 10 ) ), c = map.add( box( 30, 0, 0, 40, 10, 10 ) );
 	map.add( point( 5, 5, 5 ) );
-	uf::stl::vector<Id> found;
+	limen::stl::vector<Id> found;
 	map.overlapping( box( 8, 2, 2, 12, 4, 4 ).bounds, found );
 	EXPECT_EQ( found.size(), size_t(2) ); EXPECT_TRUE( found.size() == 2 && found[0] == a && found[1] == b );
 	map.overlapping( box( 35, 2, 2, 36, 4, 4 ).bounds, found );
@@ -75,16 +75,16 @@ TEST(Region_ABoxOverlapsAnotherThatHasAPointInCommonWithItAndTheMapFindsWhichOfI
 })
 
 TEST(Region_ByOverlapABoxHasTheLowestScoreOfTheRegionsItOverlapsAndNoneWhenThoseHaveNone, {
-	const uf::stl::vector<uf::stl::vector<Id>> overlapped = { { 0, 1 }, { 2 }, {}, { 3 } };
-	const uf::stl::vector<Score> scores = { { 0, 5.0f }, { 1, 2.0f }, { 2, 7.0f } };
-	uf::stl::vector<Score> out;
-	uf::region::scoreByOverlap( 4, overlapped, scores, out );
+	const limen::stl::vector<limen::stl::vector<Id>> overlapped = { { 0, 1 }, { 2 }, {}, { 3 } };
+	const limen::stl::vector<Score> scores = { { 0, 5.0f }, { 1, 2.0f }, { 2, 7.0f } };
+	limen::stl::vector<Score> out;
+	limen::region::scoreByOverlap( 4, overlapped, scores, out );
 	EXPECT_EQ( out.size(), size_t(2) );
 	EXPECT_NEAR( valueOf( out, 0 ), 2.0f, 1.0e-6f );
 	EXPECT_NEAR( valueOf( out, 1 ), 7.0f, 1.0e-6f );
 	EXPECT_NEAR( valueOf( out, 2 ), -1.0f, 1.0e-6f );
 	EXPECT_NEAR( valueOf( out, 3 ), -1.0f, 1.0e-6f );
-	uf::region::scoreByOverlap( 2, overlapped, { { 9, 1.0f } }, out );
+	limen::region::scoreByOverlap( 2, overlapped, { { 9, 1.0f } }, out );
 	EXPECT_TRUE( out.empty() );
 })
 
@@ -154,7 +154,7 @@ TEST(Region_ByDistanceTheNearestViewpointCountsAndARegionWithoutABoxIsMeasuredFr
 	const Id near = map.add( box( 15, 0, 0, 30, 10, 10 ) );
 	const Id far = map.add( box( 100, 0, 0, 110, 10, 10 ) );
 	const Id anchored = map.add( point( 0, 0, 40 ) );
-	uf::stl::vector<Score> out;
+	limen::stl::vector<Score> out;
 	scoreByDistance( map, { at( 5, 5, 5 ) }, 20.0f, out );
 	EXPECT_FLOAT_EQ( valueOf( out, inside ), 0.0f );
 	EXPECT_FLOAT_EQ( valueOf( out, near ), 10.0f );
@@ -175,7 +175,7 @@ TEST(Region_ByHopsTheViewersRegionIsZeroAndThoseThroughItsLinksCountUpToTheLimit
 	const Id a = map.add( box( 0, 0, 0, 10, 4, 10 ) ), b = map.add( box( 10, 0, 0, 20, 4, 10 ) ), c = map.add( box( 20, 0, 0, 30, 4, 10 ) ), d = map.add( box( 30, 0, 0, 40, 4, 10 ) );
 	const Id e = map.add( box( 10, 0, 10, 20, 4, 20 ) ), f = map.add( box( 100, 0, 0, 110, 4, 10 ) );
 	map.link( a, b ); map.link( b, c ); map.link( c, d ); map.link( b, e );
-	uf::stl::vector<Score> out;
+	limen::stl::vector<Score> out;
 	scoreByHops( map, { at( 5, 1, 5 ) }, 2, out ); // in a, by its box
 	EXPECT_FLOAT_EQ( valueOf( out, a ), 0.0f );
 	EXPECT_FLOAT_EQ( valueOf( out, b ), 1.0f );
@@ -225,7 +225,7 @@ TEST(Region_TheCellsOfAGridAreAddedAsTheyComeIntoReachAndScoredByTheMostOfTheAxe
 	Map map;
 	Grid grid;
 	grid.size = { 10, 10, 10 };
-	uf::stl::vector<Score> out;
+	limen::stl::vector<Score> out;
 	// a reach of 10 m along x and z and 5 along y: the cells whose face is no further than that
 	scoreGrid( map, grid, { at( 0, 0, 0 ) }, { 10, 5, 10 }, 1.0f, out );
 	EXPECT_EQ( out.size(), size_t(27) );
@@ -356,7 +356,7 @@ TEST(Region_TeleportingLetsGoOfTheOldRegionsAndLoadsTheNewOnesWithTheOldFirstAnd
 	Map map; Grid grid; grid.size = { 10, 10, 10 };
 	Streamer streamer; Recorder provider; provider.streamer = &streamer;
 	streamer.settings.load = 1.0f; streamer.settings.keep = 1.25f;
-	uf::stl::vector<Score> out;
+	limen::stl::vector<Score> out;
 	scoreGrid( map, grid, { at( 0, 0, 0 ) }, { 10, 10, 10 }, streamer.settings.keep, out );
 	streamer.update( out, provider );
 	const size_t before = streamer.count( Streamer::RESIDENT );
@@ -421,7 +421,7 @@ namespace {
 
 TEST(Region_ByPathARoomThatIsNearThroughAWallIsAsFarAsTheWayRoundAndNotAsNearAsTheWall, {
 	U u;
-	uf::stl::vector<Score> path, distance, hops;
+	limen::stl::vector<Score> path, distance, hops;
 	scoreByPath( u.map, { at( 5, 2, 5 ) }, 30.0f, path );
 	EXPECT_FLOAT_EQ( valueOf( path, u.a ), 0.0f );
 	EXPECT_NEAR( valueOf( path, u.b ), 5.0f, 1.0e-3f ); // to the portal
@@ -447,7 +447,7 @@ TEST(Region_ByPathARoomThatIsNearThroughAWallIsAsFarAsTheWayRoundAndNotAsNearAsT
 TEST(Region_ByPathTheNearerViewerCountsAndARoomWithNoWayInIsNotReached, {
 	U u;
 	const Id island = u.map.add( box( 100, 0, 0, 110, 4, 10 ) ); // no portal
-	uf::stl::vector<Score> path;
+	limen::stl::vector<Score> path;
 	scoreByPath( u.map, { at( 5, 2, 5 ), at( 5, 2, 15 ) }, 30.0f, path );
 	EXPECT_FLOAT_EQ( valueOf( path, u.a ), 0.0f );
 	EXPECT_FLOAT_EQ( valueOf( path, u.c ), 0.0f );
@@ -490,7 +490,7 @@ namespace {
 
 TEST(Region_ByViewTheRoomsInLineThroughThePortalsAreSeenAndASideRoomOfTheNextOneIsNotFromTheEnd, {
 	Corridor corridor;
-	uf::stl::vector<Score> view;
+	limen::stl::vector<Score> view;
 	scoreByView( corridor.map, { at( 0, 2, 5 ) }, 100.0f, view );
 	EXPECT_FLOAT_EQ( valueOf( view, corridor.a ), 0.0f );
 	EXPECT_NEAR( valueOf( view, corridor.b ), 9.0f, 1.0e-3f );
@@ -500,7 +500,7 @@ TEST(Region_ByViewTheRoomsInLineThroughThePortalsAreSeenAndASideRoomOfTheNextOne
 	EXPECT_NEAR( valueOf( view, corridor.c ), std::sqrt( 50.0f ) - 1.0f, 1.0e-3f );
 	// the side room of b is a door far to the side of the line through the first: not seen from here, the portals reach it
 	EXPECT_FLOAT_EQ( valueOf( view, corridor.e ), -1.0f );
-	uf::stl::vector<Score> path;
+	limen::stl::vector<Score> path;
 	scoreByPath( corridor.map, { at( 0, 2, 5 ) }, 100.0f, path );
 	EXPECT_TRUE( valueOf( path, corridor.e ) >= 0.0f );
 
@@ -516,7 +516,7 @@ TEST(Region_ByViewTheRoomsInLineThroughThePortalsAreSeenAndASideRoomOfTheNextOne
 
 TEST(Region_ByViewAWideDoorSeesTheSideRoomAndAViewerInTheDoorwaySeesAllRound, {
 	Corridor wide( 4.0f );
-	uf::stl::vector<Score> view;
+	limen::stl::vector<Score> view;
 	scoreByView( wide.map, { at( 0, 2, 5 ) }, 100.0f, view );
 	EXPECT_TRUE( valueOf( view, wide.e ) >= 0.0f );
 
@@ -532,7 +532,7 @@ TEST(Region_ByViewARoomSeenByTwoWaysIsAtTheNearer, {
 	// a viewer in a, and x that is seen through b (far) and through c (near)
 	const Id a = map.add( box( 0, 0, 0, 10, 4, 10 ) ), b = map.add( box( 10, 0, 0, 40, 4, 10 ) ), c = map.add( box( 0, 0, 10, 10, 4, 20 ) ), x = map.add( box( 10, 0, 10, 40, 4, 20 ) );
 	map.link( a, b, { 10, 2, 5 }, 1 ); map.link( b, x, { 30, 2, 10 }, 6 ); map.link( a, c, { 5, 2, 10 }, 1 ); map.link( c, x, { 6, 2, 12 }, 1 );
-	uf::stl::vector<Score> view;
+	limen::stl::vector<Score> view;
 	scoreByView( map, { at( 5, 2, 5 ) }, 100.0f, view );
 	// c: portal 7.07 m, 1 m wide; b: 25.5 m, 6 m wide (19.5); c is nearer
 	EXPECT_NEAR( valueOf( view, x ), std::sqrt( 50.0f ) - 1.0f, 1.0e-3f );
@@ -541,13 +541,13 @@ TEST(Region_ByViewARoomSeenByTwoWaysIsAtTheNearer, {
 TEST(Region_ByViewARegionThatIsReachedByManyWaysIsLookedAtAFewTimesAndNotOnceForEach, {
 	constexpr int N = 12;
 	Map map;
-	uf::stl::vector<Id> ids;
+	limen::stl::vector<Id> ids;
 	for ( int y = 0; y < N; ++y ) for ( int x = 0; x < N; ++x ) ids.push_back( map.add( box( x * 5.0f, 0, y * 5.0f, x * 5.0f + 5.0f, 4, y * 5.0f + 5.0f ) ) );
 	for ( int y = 0; y < N; ++y ) for ( int x = 0; x < N; ++x ) {
 		if ( x + 1 < N ) map.link( ids[y * N + x], ids[y * N + x + 1], { x * 5.0f + 5.0f, 2, y * 5.0f + 2.5f }, 1.2f );
 		if ( y + 1 < N ) map.link( ids[y * N + x], ids[( y + 1 ) * N + x], { x * 5.0f + 2.5f, 2, y * 5.0f + 5.0f }, 1.2f );
 	}
-	uf::stl::vector<Score> view;
+	limen::stl::vector<Score> view;
 	scoreByView( map, { at( 2.5f, 2, 2.5f ) }, 1000.0f, view );
 	EXPECT_GT( view.size(), size_t(20) );
 	EXPECT_FLOAT_EQ( valueOf( view, ids[0] ), 0.0f );
@@ -563,7 +563,7 @@ TEST(Region_ByPvsWhatIsSeenFromTheRegionsThatHaveTheViewpointIsScoredByHowFarItI
 	map.see( a, c ); map.see( b, d ); map.see( c, a );
 	map.see( a, c ); // again: once
 	EXPECT_EQ( map.visible( a ).size(), size_t(1) );
-	uf::stl::vector<Score> out;
+	limen::stl::vector<Score> out;
 	scoreByPvs( map, { at( 2, 5, 5 ) }, 1000.0f, out );
 	EXPECT_EQ( out.size(), size_t(2) ); // a, and c that it sees
 	EXPECT_FLOAT_EQ( valueOf( out, a ), 0.0f ); EXPECT_FLOAT_EQ( valueOf( out, c ), 38.0f ); EXPECT_FLOAT_EQ( valueOf( out, b ), -1.0f );
@@ -585,7 +585,7 @@ TEST(Region_ByPvsWhatIsSeenFromTheRegionsThatHaveTheViewpointIsScoredByHowFarItI
 })
 
 TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
-	uf::stl::vector<Score> out;
+	limen::stl::vector<Score> out;
 	mergeScores( scores( { { 1, 5.0f }, { 2, 10.0f } } ), scores( { { 2, 2.0f }, { 3, 4.0f } } ), 2.5f, out );
 	EXPECT_EQ( out.size(), size_t(3) );
 	EXPECT_FLOAT_EQ( valueOf( out, 1 ), 5.0f );
@@ -597,20 +597,20 @@ TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
 
 // a graph's declared regions, `test RegionGraph`
 namespace {
-	// a node's region as an importer declares it, read by uf::graph::describe
-	void declareRegion( uf::graph::ImportContext& import, const pod::Node& node, const char* json ) {
+	// a node's region as an importer declares it, read by limen::graph::describe
+	void declareRegion( limen::graph::ImportContext& import, const pod::Node& node, const char* json ) {
 		ext::json::Value keys;
-		ext::json::decode( keys["region"], uf::stl::string( json ) );
-		uf::graph::describeKeys( import, (int32_t) ( &node - import.model->nodes.data() ), keys );
+		ext::json::decode( keys["region"], limen::stl::string( json ) );
+		limen::graph::describeKeys( import, (int32_t) ( &node - import.model->nodes.data() ), keys );
 	}
 	// an instance of the imported model on its own root, which the regions are read from
-	void rooted( uf::graph::ImportContext& import, uf::Object& root ) { root.getComponent<uf::graph::Instance>().model = import.model; }
+	void rooted( limen::graph::ImportContext& import, limen::Object& root ) { root.getComponent<limen::graph::Instance>().model = import.model; }
 }
 
 TEST(RegionGraph_TheNodesThatDeclareARegionAreRegionsAndTheNodesBelowThemAreTheirMembers, {
-	uf::graph::ImportContext import;
-	uf::Object root;
-	auto& model = uf::graph::ownModel( import );
+	limen::graph::ImportContext import;
+	limen::Object root;
+	auto& model = limen::graph::ownModel( import );
 	model.nodes.resize( 8 );
 	model.nodes[0].children = { 3, 4 };
 	model.nodes[4].children = { 6 };
@@ -620,12 +620,12 @@ TEST(RegionGraph_TheNodesThatDeclareARegionAreRegionsAndTheNodesBelowThemAreThei
 	declareRegion( import, model.nodes[1], R"({"id": 20, "bounds": [[10,0,0],[20,4,10]], "portals": [{"to": 99}]})" ); // 99 is not a region
 	declareRegion( import, model.nodes[7], R"({"id": 30, "anchor": [5, 1, 5]})" ); // a region of its own, with no box
 	declareRegion( import, model.nodes[2], R"({"id": 40})" ); // no box and no anchor: not a region
-	uf::graph::describe( import );
+	limen::graph::describe( import );
 	::rooted( import, root );
 
-	uf::region::RootRegions regions;
-	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
-	using uf::region::Id; using uf::region::NONE;
+	limen::region::RootRegions regions;
+	EXPECT_EQ( limen::region::fromRoot( root, regions ), size_t(3) );
+	using limen::region::Id; using limen::region::NONE;
 	const Id a = regions.map.find( 10 ), b = regions.map.find( 20 ), c = regions.map.find( 30 );
 	EXPECT_TRUE( a != NONE ); EXPECT_TRUE( b != NONE ); EXPECT_TRUE( c != NONE );
 	EXPECT_EQ( regions.map.find( 40 ), NONE );
@@ -654,34 +654,34 @@ TEST(RegionGraph_TheNodesThatDeclareARegionAreRegionsAndTheNodesBelowThemAreThei
 	EXPECT_EQ( regions.unresolved, size_t(1) );
 
 	// reading again is not adding to
-	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
+	EXPECT_EQ( limen::region::fromRoot( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(1) );
 })
 
 TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesListedInItAreItsMembers, {
-	uf::graph::ImportContext import;
-	uf::Object root;
-	auto& model = uf::graph::ownModel( import );
+	limen::graph::ImportContext import;
+	limen::Object root;
+	auto& model = limen::graph::ownModel( import );
 	model.nodes.resize( 6 );
 	ext::json::Value listed;
-	ext::json::decode( listed, uf::stl::string( R"([
+	ext::json::decode( listed, limen::stl::string( R"([
 		{"id": 0, "bounded": true, "min": [0,0,0], "max": [10,4,10], "visible": [[0, 2]]},
 		{"id": 1, "bounded": true, "min": [10,0,0], "max": [20,4,10], "visible": [[0, 0], [2, 2]]},
 		{"id": 2, "bounded": true, "min": [20,0,0], "max": [30,4,10]},
 		{"id": 2, "bounded": true, "min": [90,0,0], "max": [91,4,10]},
 		{"id": 7} ])" ) );
-	uf::property::codecOf<uf::stl::vector<uf::region::Outline>>().read( &import.regions, listed ); // as an importer lists them
+	limen::property::codecOf<limen::stl::vector<limen::region::Outline>>().read( &import.regions, listed ); // as an importer lists them
 	model.nodes[0].children = { 3 };
 	auto& in = import.in;
 	in.emplace_back( 1, 0 );
 	in.emplace_back( 2, 1 );
 	in.emplace_back( 0, 2 ); // and what is below it: 3
 	in.emplace_back( 4, 99 ); // a region that is not there
-	uf::graph::describe( import );
+	limen::graph::describe( import );
 	::rooted( import, root );
-	uf::region::RootRegions regions;
-	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
-	using uf::region::Id; using uf::region::NONE;
+	limen::region::RootRegions regions;
+	EXPECT_EQ( limen::region::fromRoot( root, regions ), size_t(3) );
+	using limen::region::Id; using limen::region::NONE;
 	const Id a = regions.map.find( 0 ), b = regions.map.find( 1 ), c = regions.map.find( 2 );
 	EXPECT_TRUE( a != NONE && b != NONE && c != NONE );
 	EXPECT_EQ( regions.node[a], -1 ); EXPECT_EQ( regions.node[c], -1 );
@@ -695,24 +695,24 @@ TEST(RegionGraph_ARegionThatTheGraphListsHasNoNodeAndTheNodesListedInItAreItsMem
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); EXPECT_EQ( regions.map.visible( b ).size(), size_t(2) ); EXPECT_EQ( regions.map.visible( c ).size(), size_t(0) );
 	EXPECT_TRUE( std::find( regions.map.visible( b ).begin(), regions.map.visible( b ).end(), c ) != regions.map.visible( b ).end() );
 	EXPECT_EQ( regions.map.neighbours( a ).size(), size_t(0) ); // visibility runs are not portals
-	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(3) );
+	EXPECT_EQ( limen::region::fromRoot( root, regions ), size_t(3) );
 	EXPECT_EQ( regions.map.visible( a ).size(), size_t(3) ); // reading again is not adding to
 })
 
 TEST(RegionGraph_ABoxGivenTheWrongWayAboutIsTheSameBoxAndTwoNodesOfOneIdAreOneRegion, {
-	uf::graph::ImportContext import;
-	uf::Object root;
-	auto& model = uf::graph::ownModel( import );
+	limen::graph::ImportContext import;
+	limen::Object root;
+	auto& model = limen::graph::ownModel( import );
 	model.nodes.resize( 2 );
 	declareRegion( import, model.nodes[0], R"({"id": 1, "bounds": [[10,4,10],[0,0,0]]})" );
 	declareRegion( import, model.nodes[1], R"({"id": 1, "bounds": [[50,0,0],[60,4,10]]})" );
-	uf::graph::describe( import );
+	limen::graph::describe( import );
 	::rooted( import, root );
-	uf::region::RootRegions regions;
-	EXPECT_EQ( uf::region::fromRoot( root, regions ), size_t(1) );
+	limen::region::RootRegions regions;
+	EXPECT_EQ( limen::region::fromRoot( root, regions ), size_t(1) );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.lo.x, 0.0f );
 	EXPECT_FLOAT_EQ( regions.map.at( 0 ).bounds.hi.x, 10.0f );
 	EXPECT_EQ( regions.node[0], 0 ); // the first
-	uf::Object none; // no instance on it
-	EXPECT_EQ( uf::region::fromRoot( none, regions ), size_t(0) );
+	limen::Object none; // no instance on it
+	EXPECT_EQ( limen::region::fromRoot( none, regions ), size_t(0) );
 })

@@ -1,6 +1,6 @@
-#include <uf/ext/discord/discord.h>
-#include <uf/engine/property/property.h>
-#if defined(UF_USE_DISCORD)
+#include <limen/ext/discord/discord.h>
+#include <limen/engine/property/property.h>
+#if defined(LIMEN_USE_DISCORD)
 #define _CRT_SECURE_NO_WARNINGS
 
 #include <array>
@@ -9,10 +9,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
-#include <uf/utils/memory/vector.h>
+#include <limen/utils/memory/vector.h>
 
-#include <uf/utils/hook/hook.h>
-#include <uf/utils/serialize/serializer.h>
+#include <limen/utils/hook/hook.h>
+#include <limen/utils/serialize/serializer.h>
 
 #if defined(_WIN32)
 #pragma pack(push, 1)
@@ -95,7 +95,7 @@ void ext::discord::initialize(){
 				::discord::ImageDimensions dims{};
 				state.core->ImageManager().GetDimensions(handle, &dims);
 				std::cout << "Fetched " << dims.GetWidth() << "x" << dims.GetHeight() << " avatar!\n";
-				uf::stl::vector<uint8_t> data;
+				limen::stl::vector<uint8_t> data;
 				data.reserve(dims.GetWidth() * dims.GetHeight() * 4);
 				uint8_t* d = data.data();
 				state.core->ImageManager().GetData(handle, d, data.size());
@@ -171,7 +171,7 @@ void ext::discord::initialize(){
 														  std::int64_t userId,
 														  std::uint8_t* payload,
 														  std::uint32_t payloadLength) {
-		uf::stl::vector<uint8_t> buffer{};
+		limen::stl::vector<uint8_t> buffer{};
 		buffer.resize(payloadLength);
 		memcpy(buffer.data(), payload, payloadLength);
 		std::cout << "Lobby message " << lobbyId << " from " << userId << " of length "
@@ -191,7 +191,7 @@ void ext::discord::initialize(){
 
 
 
-	uf::hook::add( "discord:Activity.Update", [&]( ext::discord::Activity& update ){
+	limen::hook::add( "discord:Activity.Update", [&]( ext::discord::Activity& update ){
 		static ext::discord::Activity shown{ .largeImage = "icon", .largeText = "Playing" };
 		for ( auto [ into, from ] : { std::pair{ &shown.details, &update.details }, { &shown.state, &update.state }, { &shown.smallImage, &update.smallImage }, { &shown.smallText, &update.smallText }, { &shown.largeImage, &update.largeImage }, { &shown.largeText, &update.largeText } } ) if ( !from->empty() ) *into = *from;
 
@@ -430,15 +430,15 @@ void ext::discord::initialize(){
 void ext::discord::tick(){
 }
 #endif
-const uf::property::Table& ext::discord::Activity::properties() {
+const limen::property::Table& ext::discord::Activity::properties() {
 	using Self = ext::discord::Activity;
-	static const auto table = uf::property::table<Self>( "activity", {
-		UF_PROPERTY( details, "details", "what the player does" ),
-		UF_PROPERTY( state, "state", "where" ),
-		UF_PROPERTY( smallImage, "small image", "its small image's key" ),
-		UF_PROPERTY( smallText, "small text", "its small image's text" ),
-		UF_PROPERTY( largeImage, "large image", "its large image's key" ),
-		UF_PROPERTY( largeText, "large text", "its large image's text" ),
+	static const auto table = limen::property::table<Self>( "activity", {
+		LIMEN_PROPERTY( details, "details", "what the player does" ),
+		LIMEN_PROPERTY( state, "state", "where" ),
+		LIMEN_PROPERTY( smallImage, "small image", "its small image's key" ),
+		LIMEN_PROPERTY( smallText, "small text", "its small image's text" ),
+		LIMEN_PROPERTY( largeImage, "large image", "its large image's key" ),
+		LIMEN_PROPERTY( largeText, "large text", "its large image's text" ),
 	} );
 	return table;
 }

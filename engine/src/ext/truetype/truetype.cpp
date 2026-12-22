@@ -1,17 +1,17 @@
-#if UF_USE_TRUETYPE
-#include <uf/ext/truetype/truetype.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/memory/unordered_map.h>
+#if LIMEN_USE_TRUETYPE
+#include <limen/ext/truetype/truetype.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/memory/unordered_map.h>
 
 #include <stb_rect_pack.h> // (before stb_truetype: else it declares its own stbrp_* types, another definition of the ones atlas.cpp implements)
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
 
 namespace impl {
-	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> fontCache;
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<uint8_t>> fontCache;
 
 	uint64_t first_codepoint(const std::u8string& str) {
-		if ( str.empty() ) UF_EXCEPTION("Empty string");
+		if ( str.empty() ) LIMEN_EXCEPTION("Empty string");
 
 		const uint8_t* bytes = reinterpret_cast<const uint8_t*>(str.data());
 		uint8_t b0 = bytes[0];
@@ -30,12 +30,12 @@ namespace impl {
 			codepoint = b0 & 0x07;
 			extra_bytes = 3;
 		} else {
-			UF_EXCEPTION("Invalid UTF-8 start byte");
+			LIMEN_EXCEPTION("Invalid UTF-8 start byte");
 		}
 
 		for (int i = 0; i < extra_bytes; ++i) {
 			uint8_t bx = bytes[i+1];
-			if ((bx >> 6) != 0x2) UF_EXCEPTION("Invalid continuation byte");
+			if ((bx >> 6) != 0x2) LIMEN_EXCEPTION("Invalid continuation byte");
 			codepoint = (codepoint << 6) | (bx & 0x3F);
 		}
 
@@ -57,11 +57,11 @@ void ext::truetype::terminate() {
 	impl::fontCache.clear();
 }
 
-bool ext::truetype::initialize( ext::truetype::Font& g, const uf::stl::string& filename ) {
+bool ext::truetype::initialize( ext::truetype::Font& g, const limen::stl::string& filename ) {
 	if ( impl::fontCache.find(filename) == impl::fontCache.end() ) {
-		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::io::readAsBuffer( buffer, filename ) ) {
-			UF_MSG_ERROR("stb_truetype failed to read file: {}", filename);
+		limen::stl::vector<uint8_t> buffer;
+		if ( !limen::io::readAsBuffer( buffer, filename ) ) {
+			LIMEN_MSG_ERROR("stb_truetype failed to read file: {}", filename);
 			return false;
 		}
 		impl::fontCache[filename] = std::move(buffer);
@@ -73,7 +73,7 @@ bool ext::truetype::initialize( ext::truetype::Font& g, const uf::stl::string& f
 	stbtt_fontinfo* info = static_cast<stbtt_fontinfo*>(g.info);
 
 	if ( !stbtt_InitFont(info, buffer.data(), stbtt_GetFontOffsetForIndex(buffer.data(), 0)) ) {
-		UF_MSG_ERROR("stb_truetype failed to initialize font memory '{}'", filename);
+		LIMEN_MSG_ERROR("stb_truetype failed to initialize font memory '{}'", filename);
 		delete info;
 		g.info = nullptr;
 		return false;
@@ -98,9 +98,9 @@ bool ext::truetype::load( ext::truetype::Font& g, uint64_t c ) {
 	return true;
 }
 
-bool ext::truetype::load( ext::truetype::Font& g, const uf::stl::string& string ) {
-#if UF_USE_DEPRECATED_STRING
-	uint64_t c = string.translate<uf::locale::Utf32>().at(0);
+bool ext::truetype::load( ext::truetype::Font& g, const limen::stl::string& string ) {
+#if LIMEN_USE_DEPRECATED_STRING
+	uint64_t c = string.translate<limen::locale::Utf32>().at(0);
 #else
 	uint64_t c = impl::first_codepoint( std::u8string( string.begin(), string.end() ) );
 #endif

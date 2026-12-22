@@ -1,15 +1,15 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/texture.h>
-#include <uf/ext/opengl/initializers.h>
-#include <uf/utils/image/image.h>
-#include <uf/ext/opengl/opengl.h>
+#include <limen/ext/opengl/texture.h>
+#include <limen/ext/opengl/initializers.h>
+#include <limen/utils/image/image.h>
+#include <limen/ext/opengl/opengl.h>
 
 #include <cmath>
 
 ext::opengl::Texture2D ext::opengl::Texture2D::empty;
 
-#if UF_USE_OPENGL_GLDC
+#if LIMEN_USE_OPENGL_GLDC
 namespace {
 	// GLdc's own enum for a PVR layout (a .dtex's), 0 for any other format
 	GLenum nativeOf( ext::opengl::enums::Format::type_t format ) {
@@ -109,7 +109,7 @@ void ext::opengl::Texture::destroy( bool defer ) {
 	image = GL_NULL_HANDLE;
 }
 void ext::opengl::Texture::loadFromFile(
-	const uf::stl::string& filename, 
+	const limen::stl::string& filename, 
 	enums::Format::type_t format
 ) {
 	return loadFromFile( filename, ext::opengl::device, format );
@@ -121,12 +121,12 @@ void ext::opengl::Texture::loadFromImage(
 	return loadFromImage( image, ext::opengl::device, format );
 }
 void ext::opengl::Texture::loadFromFile(
-	const uf::stl::string& filename, 
+	const limen::stl::string& filename, 
 	Device& device,
 	enums::Format::type_t format
 ) {
 	pod::Image image;
-	uf::image::open( image, filename );
+	limen::image::open( image, filename );
 	return loadFromImage( image, device, format );
 }
 void ext::opengl::Texture::loadFromImage(
@@ -143,7 +143,7 @@ void ext::opengl::Texture::loadFromImage(
 		break;
 	}
 
-#if UF_USE_OPENGL_GLDC
+#if LIMEN_USE_OPENGL_GLDC
 	internalFormat = ::nativeOf( image.format );
 #endif
 	if ( image.format == 0 ) {
@@ -155,7 +155,7 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8_SRGB : enums::Format::R8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
@@ -166,7 +166,7 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8_SRGB : enums::Format::R8G8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
@@ -177,7 +177,7 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8B8_SRGB : enums::Format::R8G8B8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
@@ -191,12 +191,12 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8B8A8_SRGB : enums::Format::R8G8B8A8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
 			default:
-			UF_EXCEPTION("OpenGL error: unsupported channels of {}", image.channels );
+			LIMEN_EXCEPTION("OpenGL error: unsupported channels of {}", image.channels );
 			break;
 		}
 	}
@@ -256,7 +256,7 @@ void ext::opengl::Texture::fromBuffers(
 	device.activateContext();
 	GL_MUTEX_LOCK();
 	GL_ERROR_CHECK(glGenTextures(1, &image));
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 	// fixed function has 2D textures only (the other view types are no GL targets): a cube (an envmap) is named, so it reads as created, and never filled
 	if ( viewType != enums::Image::VIEW_TYPE_2D ) {
 		GL_MUTEX_UNLOCK();
@@ -304,10 +304,10 @@ void ext::opengl::Texture::update( pod::Image& image, uint32_t layer ) {
 	return this->update( (void*) image.pixels.data(), image.pixels.size(), layer );
 }
 void ext::opengl::Texture::update( void* data, size_t bufferSize, uint32_t layer ) {
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 	if ( viewType != enums::Image::VIEW_TYPE_2D ) return;
 #endif
-#if UF_ENV_DREAMCAST || UF_USE_OPENGL_GLDC
+#if LIMEN_ENV_DREAMCAST || LIMEN_USE_OPENGL_GLDC
 	if ( internalFormat > 0 ) {
 		bool compressed = false;
 		switch ( internalFormat ) {
@@ -363,7 +363,7 @@ void ext::opengl::Texture::update( void* data, size_t bufferSize, uint32_t layer
 		case enums::Format::R8_UNORM:
 		case enums::Format::R8_SRGB:
 			format = GL_LUMINANCE;
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			internalFormat = format;
 		#else
 			internalFormat = GL_R8;
@@ -372,7 +372,7 @@ void ext::opengl::Texture::update( void* data, size_t bufferSize, uint32_t layer
 		case enums::Format::R8G8_UNORM:
 		case enums::Format::R8G8_SRGB:
 			format = GL_LUMINANCE_ALPHA;
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			internalFormat = format;
 		#else
 			internalFormat = GL_RG8;
@@ -404,7 +404,7 @@ void ext::opengl::Texture::update( void* data, size_t bufferSize, uint32_t layer
 	GL_ERROR_CHECK(glBindTexture(viewType, image));
 	switch ( viewType ) {
 		case enums::Image::VIEW_TYPE_2D: { GL_ERROR_CHECK(glTexImage2D(viewType, 0, internalFormat, width, height, 0, format, type, data)); } break;
-	#if !UF_USE_OPENGL_FIXED_FUNCTION
+	#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 		case enums::Image::VIEW_TYPE_3D: { GL_ERROR_CHECK(glTexImage3D(viewType, 0, internalFormat, width, height, depth, 0, format, type, data)); } break;
 	#endif
 	}

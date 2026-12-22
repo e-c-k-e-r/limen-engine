@@ -1,6 +1,6 @@
-#include <uf/spec/terminal/terminal.h>
+#include <limen/spec/terminal/terminal.h>
 
-#ifdef UF_ENV_LINUX
+#ifdef LIMEN_ENV_LINUX
 
 #include <locale>
 #include <unistd.h>

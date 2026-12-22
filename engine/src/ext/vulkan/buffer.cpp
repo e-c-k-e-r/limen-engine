@@ -1,13 +1,13 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #define VMA_VULKAN_VERSION 1002000
 #define VMA_DEFAULT_LARGE_HEAP_BLOCK_SIZE (200ull * 1024 * 1024)
 #define VMA_IMPLEMENTATION
 
-#include <uf/ext/vulkan/buffer.h>
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/ext/vulkan/device.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/ext/vulkan/buffer.h>
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/device.h>
+#include <limen/utils/memory/memcpy.h>
 
 void ext::vulkan::Buffer::swap( ext::vulkan::Buffer& buffer ) {
 	std::swap(this->aliased, buffer.aliased);
@@ -86,7 +86,7 @@ void ext::vulkan::Buffer::allocate( VkBufferCreateInfo bufferCreateInfo ) {
 }
 
 size_t ext::vulkan::Buffer::getAddress() const {
-//	if ( !(usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) ) UF_MSG_DEBUG("CALLING GETADDRESS ON BUFFER WITHOUT ADDRESS BIT: {}", fmt::ptr(this->buffer));
+//	if ( !(usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) ) LIMEN_MSG_DEBUG("CALLING GETADDRESS ON BUFFER WITHOUT ADDRESS BIT: {}", fmt::ptr(this->buffer));
 	if ( this->address ) return this->address;
 
 	VkBufferDeviceAddressInfoKHR info{};
@@ -160,7 +160,7 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 
 	// to-do: fix this because it's a thorn in my side when a mesh needs to update
 	if ( length > allocationInfo.size ) {
-		//UF_MSG_WARNING("Buffer update of {} exceeds buffer size of {}", length, allocationInfo.size);
+		//LIMEN_MSG_WARNING("Buffer update of {} exceeds buffer size of {}", length, allocationInfo.size);
 
 		auto savedUsage = usage;
 		auto savedMemProps = memoryProperties;
@@ -179,7 +179,7 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 	bool broadcast = !this->written;
 	this->written = true;
 
-	STATIC_THREAD_LOCAL(uf::stl::vector<VkBufferCopy>, regions);
+	STATIC_THREAD_LOCAL(limen::stl::vector<VkBufferCopy>, regions);
 
 	if ( broadcast && this->count > 1 ) {
 		for ( size_t i = 0; i < this->count; i++ ) {
@@ -201,7 +201,7 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 	if ( !this->staged ) {
 		auto* self = const_cast<ext::vulkan::Buffer*>(this);
 		void* map = self->map(length);
-		for ( const auto& region : regions ) uf::stl::memcpy(static_cast<char*>(map) + region.dstOffset, data, length);
+		for ( const auto& region : regions ) limen::stl::memcpy(static_cast<char*>(map) + region.dstOffset, data, length);
 		self->unmap();
 		return false;
 	}
@@ -213,7 +213,7 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 	);
 	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER ); // waits on finish
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffer" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffer" );
 		vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer, regions.size(), regions.data());
 	device->flushCommandBuffer(commandBuffer);
 	return false;
@@ -224,7 +224,7 @@ bool ext::vulkan::Buffer::download( void* data, VkDeviceSize length ) const {
 	ext::vulkan::synchronize();
 	if ( !this->staged && this->memoryProperties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT ) {
 		auto* self = const_cast<ext::vulkan::Buffer*>(this);
-		uf::stl::memcpy( data, self->map( length ), length );
+		limen::stl::memcpy( data, self->map( length ), length );
 		self->unmap();
 		return true;
 	}
@@ -245,18 +245,18 @@ bool ext::vulkan::Buffer::download( void* data, VkDeviceSize length ) const {
 	const bool ok = vmaMapMemory( allocator, allocation, &mapped ) == VK_SUCCESS;
 	if ( ok ) {
 		vmaInvalidateAllocation( allocator, allocation, 0, length );
-		uf::stl::memcpy( data, mapped, length );
+		limen::stl::memcpy( data, mapped, length );
 		vmaUnmapMemory( allocator, allocation );
 	}
 	vmaDestroyBuffer( allocator, staging, allocation );
 	return ok;
 }
-bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, const uf::stl::vector<std::pair<size_t, size_t>>& spans ) const {
+bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, const limen::stl::vector<std::pair<size_t, size_t>>& spans ) const {
 	if ( !length || !buffer ) return false;
 	if ( length > allocationInfo.size || !this->written || this->count != 1 ) return update( data, length );
 	if ( !data || spans.empty() ) return false;
 
-	uf::stl::vector<VkBufferCopy> regions;
+	limen::stl::vector<VkBufferCopy> regions;
 	regions.reserve( spans.size() );
 	size_t packed = 0;
 	for ( const auto& [ offset, size ] : spans ) {
@@ -274,13 +274,13 @@ bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, c
 	if ( !this->staged ) {
 		auto* self = const_cast<ext::vulkan::Buffer*>(this);
 		char* map = static_cast<char*>( self->map( length ) );
-		for ( const auto& region : regions ) uf::stl::memcpy( map + region.dstOffset, static_cast<const char*>( data ) + region.dstOffset, region.size );
+		for ( const auto& region : regions ) limen::stl::memcpy( map + region.dstOffset, static_cast<const char*>( data ) + region.dstOffset, region.size );
 		self->unmap();
 		return false;
 	}
 
-	uf::stl::vector<uint8_t> blob( packed );
-	for ( const auto& region : regions ) uf::stl::memcpy( blob.data() + region.srcOffset, static_cast<const char*>( data ) + region.dstOffset, region.size );
+	limen::stl::vector<uint8_t> blob( packed );
+	for ( const auto& region : regions ) limen::stl::memcpy( blob.data() + region.srcOffset, static_cast<const char*>( data ) + region.dstOffset, region.size );
 
 	ext::vulkan::Device* device = this->device ? this->device : &ext::vulkan::device;
 	Buffer staging = device->fetchTransientBuffer(
@@ -288,7 +288,7 @@ bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, c
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 	);
 	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER ); // waits on finish
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBufferRanges" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBufferRanges" );
 		vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer, regions.size(), regions.data());
 	device->flushCommandBuffer(commandBuffer);
 	return false;

@@ -1,7 +1,7 @@
 // How a Source map's skybox becomes the sky (`test Sky`)
-#if UF_USE_VALVE
-#include <uf/ext/valve/sky.h>
-#include <uf/utils/tests/tests.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/sky.h>
+#include <limen/utils/tests/tests.h>
 
 TEST(Sky_TheAxesAreTheFacesAsSourceNamesThem, {
 	float s = 9, t = 9;
@@ -17,12 +17,12 @@ TEST(Sky_TheAxesAreTheFacesAsSourceNamesThem, {
 
 TEST(Sky_AMarkOnAFaceIsWhereTheCubeMapHasIt, {
 	constexpr uint32_t W = 8;
-	uf::stl::vector<uint8_t> grey[6];
+	limen::stl::vector<uint8_t> grey[6];
 	for ( auto& g : grey ) g.assign( W * W * 4, 40 );
 	grey[0][( 4 * W + 7 ) * 4 + 0] = 255; grey[0][( 4 * W + 7 ) * 4 + 1] = 0; grey[0][( 4 * W + 7 ) * 4 + 2] = 0;
 	ext::valve::SkyFace faces[6];
 	for ( size_t i = 0; i < 6; ++i ) faces[i] = { grey[i].data(), W, W };
-	uf::stl::vector<uint8_t> cube;
+	limen::stl::vector<uint8_t> cube;
 	EXPECT_TRUE( ext::valve::skyToCube( faces, W, cube ) );
 	EXPECT_EQ( cube.size(), (size_t) ( W * W * 6 * 4 ) );
 	// where the reddest texel of the -x layer, layer 1, is
@@ -46,7 +46,7 @@ TEST(Sky_AMarkOnAFaceIsWhereTheCubeMapHasIt, {
 
 TEST(Sky_AnHdrPictureIsHeldBetweenBlackAndWhite, {
 	const uint16_t texel[8] = { 0x0000, 0x3800, 0x3C00, 0x3C00, 0x4400, 0xBC00, 0x3800, 0x3C00 };
-	uf::stl::vector<uint8_t> out;
+	limen::stl::vector<uint8_t> out;
 	ext::valve::skyNarrow( texel, 2, out );
 	EXPECT_EQ( out.size(), (size_t) 8 );
 	EXPECT_EQ( (int) out[0], 0 ); EXPECT_EQ( (int) out[1], 128 ); EXPECT_EQ( (int) out[2], 255 ); EXPECT_EQ( (int) out[3], 255 );
@@ -55,7 +55,7 @@ TEST(Sky_AnHdrPictureIsHeldBetweenBlackAndWhite, {
 
 TEST(Sky_APaintedSkyIsAGradientFromTheHorizonWithASunWhereItIs, {
 	constexpr uint32_t W = 16;
-	uf::stl::vector<uint8_t> cube;
+	limen::stl::vector<uint8_t> cube;
 	ext::valve::skyPaint( W, { 0, 0, 1 }, { 1, 1, 1 }, 1.0f, { 1, 0, 0 }, 30.0f, { 1, 0, 0 }, cube );
 	EXPECT_EQ( cube.size(), (size_t) ( W * W * 6 * 4 ) );
 	auto at = [&]( size_t layer, uint32_t i, uint32_t j ) { return &cube[( ( layer * W + j ) * W + i ) * 4]; };

@@ -1,7 +1,7 @@
 // A Source game's VGUI scheme as a Gui skin (`test Scheme`)
-#if UF_USE_VALVE
-#include <uf/ext/valve/scheme.h>
-#include <uf/utils/tests/tests.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/scheme.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
 	bool near( const ext::json::Value& v, float r, float g, float b, float a ) {
@@ -28,7 +28,7 @@ TEST(Scheme_ColoursByNameAndTheDefaultFont, {
 		}
 	)" );
 	const auto skin = ext::valve::schemeToSkin( scheme, { "/games/dejavusans.ttf" } );
-	EXPECT_EQ( skin["style"].as<uf::stl::string>( "" ), uf::stl::string( "bevel" ) );
+	EXPECT_EQ( skin["style"].as<limen::stl::string>( "" ), limen::stl::string( "bevel" ) );
 	EXPECT_TRUE( near( skin["colors"]["ground"], 160, 160, 160, 128 ) );
 	EXPECT_TRUE( near( skin["colors"]["accent"], 255, 155, 0, 255 ) );
 	EXPECT_TRUE( near( skin["colors"]["selection"], 255, 155, 0, 255 ) );
@@ -37,8 +37,8 @@ TEST(Scheme_ColoursByNameAndTheDefaultFont, {
 	EXPECT_FALSE( skin["colors"].contains( "hover" ) );
 	EXPECT_NEAR( skin["size"].as<float>( 0 ), 16.0f, 1e-6f );
 	EXPECT_EQ( skin["font"].size(), (size_t) 2 );
-	EXPECT_EQ( skin["font"][0].as<uf::stl::string>( "" ), uf::stl::string( "tahoma.ttf" ) );
-	EXPECT_EQ( skin["font"][1].as<uf::stl::string>( "" ), uf::stl::string( "/games/dejavusans.ttf" ) );
+	EXPECT_EQ( skin["font"][0].as<limen::stl::string>( "" ), limen::stl::string( "tahoma.ttf" ) );
+	EXPECT_EQ( skin["font"][1].as<limen::stl::string>( "" ), limen::stl::string( "/games/dejavusans.ttf" ) );
 })
 
 // half-life 2's from steam: its #base platform/resource/sourceschemebase.res under it, and the game's DejaVu Sans for Tahoma
@@ -48,7 +48,7 @@ TEST(Scheme_HalfLife2sIsReadOverItsBase, {
 	EXPECT_TRUE( near( skin["colors"]["ground"], 160, 160, 160, 128 ) );
 	EXPECT_TRUE( near( skin["colors"]["text"], 221, 221, 221, 255 ) );
 	bool dejavu = false;
-	for ( size_t i = 0; i < skin["font"].size(); ++i ) dejavu = dejavu || skin["font"][i].as<uf::stl::string>( "" ).find( "dejavusans.ttf" ) != uf::stl::string::npos;
+	for ( size_t i = 0; i < skin["font"].size(); ++i ) dejavu = dejavu || skin["font"][i].as<limen::stl::string>( "" ).find( "dejavusans.ttf" ) != limen::stl::string::npos;
 	EXPECT_TRUE( dejavu );
 })
 #endif

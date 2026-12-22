@@ -1,5 +1,5 @@
-#include <uf/engine/procgen/town.h>
-#include <uf/engine/procgen/wfc.h>
+#include <limen/engine/procgen/town.h>
+#include <limen/engine/procgen/wfc.h>
 
 #include <algorithm>
 
@@ -8,8 +8,8 @@ namespace {
 	enum : uint32_t { G = 1, R = 2, S = 3 };
 
 	struct Set {
-		uf::wfc::TileSet tiles;
-		uf::stl::vector<uf::stl::string> kind; // by tile
+		limen::wfc::TileSet tiles;
+		limen::stl::vector<limen::stl::string> kind; // by tile
 		void add( const char* name, float weight, uint32_t px, uint32_t nx, uint32_t pz, uint32_t nz, bool turns ) {
 			const uint32_t tile = tiles.add( name, weight, px, nx, G, G, pz, nz );
 			if ( turns ) tiles.rotated( tile );
@@ -34,10 +34,10 @@ namespace {
 	}
 
 	// the road plots that are joined to the one at `start`
-	uf::stl::vector<uint8_t> reachedFrom( const uf::procgen::Town& town, size_t start ) {
+	limen::stl::vector<uint8_t> reachedFrom( const limen::procgen::Town& town, size_t start ) {
 		const int32_t w = town.width, d = town.depth;
-		uf::stl::vector<uint8_t> seen( town.plots.size(), 0 );
-		uf::stl::vector<size_t> stack;
+		limen::stl::vector<uint8_t> seen( town.plots.size(), 0 );
+		limen::stl::vector<size_t> stack;
 		if ( start < town.plots.size() && town.plots[start].road() ) { stack.emplace_back( start ); seen[start] = 1; }
 		while ( !stack.empty() ) {
 			const size_t at = stack.back(); stack.pop_back();
@@ -54,29 +54,29 @@ namespace {
 	}
 }
 
-size_t uf::procgen::Town::count( const uf::stl::string& kind ) const {
+size_t limen::procgen::Town::count( const limen::stl::string& kind ) const {
 	size_t n = 0; for ( auto& plot : plots ) if ( plot.kind == kind ) ++n; return n;
 }
 
-bool uf::procgen::generate( const TownSettings& settings, Town& out ) {
+bool limen::procgen::generate( const TownSettings& settings, Town& out ) {
 	const Set set = make();
 	const int32_t w = std::max<int32_t>( settings.width, 3 ), d = std::max<int32_t>( settings.depth, 3 );
 	const uint32_t houses = settings.houses ? settings.houses : uint32_t( w * d / 24 );
 	out = Town(); out.settings = settings; out.width = w; out.depth = d;
 	for ( uint32_t attempt = 0; attempt < std::max<uint32_t>( settings.tries, 1 ); ++attempt ) {
 		// a road not joined to the ones across the middle is regenerated
-		uf::stl::vector<uint8_t> banned( size_t( w ) * d, 0 );
-		uf::stl::vector<uint32_t> others;
+		limen::stl::vector<uint8_t> banned( size_t( w ) * d, 0 );
+		limen::stl::vector<uint32_t> others;
 		for ( uint32_t t = 0; t < set.tiles.tiles.size(); ++t ) if ( set.kind[t].compare( 0, 4, "road" ) != 0 ) others.emplace_back( t );
 		for ( uint32_t round = 0; round < 24; ++round ) {
-			uf::wfc::Settings wfc; wfc.width = w; wfc.depth = d; wfc.height = 1; wfc.seed = ( settings.seed + attempt * 0x9E3779B97F4A7C15ull ) ^ round;
-			uf::wfc::Solver solver( set.tiles, wfc );
+			limen::wfc::Settings wfc; wfc.width = w; wfc.depth = d; wfc.height = 1; wfc.seed = ( settings.seed + attempt * 0x9E3779B97F4A7C15ull ) ^ round;
+			limen::wfc::Solver solver( set.tiles, wfc );
 			// roads across the middle, along x on the middle row and z on the middle column
-			uf::stl::vector<uint32_t> along, across;
+			limen::stl::vector<uint32_t> along, across;
 			for ( uint32_t t = 0; t < set.tiles.tiles.size(); ++t ) {
 				const auto& s = set.tiles.tiles[t].sockets;
-				if ( s[uf::wfc::PX] == R && s[uf::wfc::NX] == R ) along.emplace_back( t );
-				if ( s[uf::wfc::PZ] == R && s[uf::wfc::NZ] == R ) across.emplace_back( t );
+				if ( s[limen::wfc::PX] == R && s[limen::wfc::NX] == R ) along.emplace_back( t );
+				if ( s[limen::wfc::PZ] == R && s[limen::wfc::NZ] == R ) across.emplace_back( t );
 			}
 			bool pinned = true;
 			for ( int32_t x = 0; x < w && pinned; ++x ) pinned = solver.allow( x, 0, d / 2, along );

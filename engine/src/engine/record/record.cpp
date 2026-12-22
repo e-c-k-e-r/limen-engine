@@ -1,18 +1,18 @@
-#include <uf/engine/record/record.h>
-#include <uf/engine/entity/entity.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/engine/record/record.h>
+#include <limen/engine/entity/entity.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/io/fmt.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-void uf::record::Writer::vec3( const pod::Vector3f& value ) { f32( value.x ); f32( value.y ); f32( value.z ); }
+void limen::record::Writer::vec3( const pod::Vector3f& value ) { f32( value.x ); f32( value.y ); f32( value.z ); }
 
-void uf::record::Writer::entity( size_t uid ) {
-	auto* found = uid ? uf::Entity::find( uid ) : nullptr;
+void limen::record::Writer::entity( size_t uid ) {
+	auto* found = uid ? limen::Entity::find( uid ) : nullptr;
 	if ( !found ) { varint( 0 ); return; } // none, or gone
-	const auto id = uf::description::idOf( *found );
+	const auto id = limen::description::idOf( *found );
 	if ( id.empty() || !references ) {
 		if ( references && references->unsaid.empty() ) references->unsaid = FMT_FORMAT( "a reference to {}, which has no persistent ID", found->name() );
 		varint( 0 );
@@ -24,13 +24,13 @@ void uf::record::Writer::entity( size_t uid ) {
 	varint( (uint64_t) at + 1 );
 }
 
-size_t uf::record::Reader::entity() {
+size_t limen::record::Reader::entity() {
 	const uint64_t at = varint();
 	if ( !at || !references || at > references->uids.size() ) return 0;
 	return references->uids[(size_t) at - 1];
 }
 
-void uf::record::Writer::quat( const pod::Quaternion<float>& value ) {
+void limen::record::Writer::quat( const pod::Quaternion<float>& value ) {
 	float c[4] = { value.x, value.y, value.z, value.w };
 	const float length = std::sqrt( c[0] * c[0] + c[1] * c[1] + c[2] * c[2] + c[3] * c[3] );
 	if ( length > 0.0f ) for ( float& v : c ) v /= length; else c[3] = 1.0f;
@@ -53,9 +53,9 @@ void uf::record::Writer::quat( const pod::Quaternion<float>& value ) {
 	bytes( raw, 6 );
 }
 
-pod::Vector3f uf::record::Reader::vec3() { pod::Vector3f value; value.x = f32(); value.y = f32(); value.z = f32(); return value; }
+pod::Vector3f limen::record::Reader::vec3() { pod::Vector3f value; value.x = f32(); value.y = f32(); value.z = f32(); return value; }
 
-pod::Quaternion<float> uf::record::Reader::quat() {
+pod::Quaternion<float> limen::record::Reader::quat() {
 	uint8_t raw[6] = {};
 	if ( !bytes( raw, 6 ) ) return pod::Quaternion<float>{ 0, 0, 0, 1 };
 	uint64_t bits = 0;

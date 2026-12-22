@@ -1,8 +1,8 @@
-// a lightmap page's layout (uf::mesh::unwrap): charts unfolded over joined faces, each turned to its smallest rectangle, packed by their shapes at the most
+// a lightmap page's layout (limen::mesh::unwrap): charts unfolded over joined faces, each turned to its smallest rectangle, packed by their shapes at the most
 // texels a unit that fit
-#include <uf/utils/mesh/unwrap.h>
-#include <uf/utils/memory/unordered_map.h>
-#include <uf/utils/thread/thread.h>
+#include <limen/utils/mesh/unwrap.h>
+#include <limen/utils/memory/unordered_map.h>
+#include <limen/utils/thread/thread.h>
 #include <algorithm>
 #include <cmath>
 #include <climits>
@@ -36,8 +36,8 @@ namespace {
 	// a chart's triangles by where they are on its plane, for what a face to be added may lie over: a few are looked at all, more by the cells they are in
 	struct Cells {
 		float size = 0;
-		uf::stl::unordered_map<uint64_t, uf::stl::vector<uint32_t>> cells;
-		uf::stl::vector<uint32_t> loose; // (before there are cells, and the ones too big for them)
+		limen::stl::unordered_map<uint64_t, limen::stl::vector<uint32_t>> cells;
+		limen::stl::vector<uint32_t> loose; // (before there are cells, and the ones too big for them)
 		bool gridded = false;
 
 		static uint64_t keyOf( int64_t x, int64_t y ) { return ( (uint64_t) (uint32_t) x << 32 ) | (uint64_t) (uint32_t) y; }
@@ -60,7 +60,7 @@ namespace {
 	};
 }
 
-bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod::Unwrap::Settings& settings, pod::Unwrap& out ) {
+bool limen::mesh::unwrap( const limen::stl::vector<pod::Vector3f>& corners, const pod::Unwrap::Settings& settings, pod::Unwrap& out ) {
 	const size_t triangles = corners.size() / 3;
 	out = {};
 	out.sts.assign( triangles * 3, V2{} );
@@ -73,15 +73,15 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 		lo = { std::min( lo.x, p.x ), std::min( lo.y, p.y ), std::min( lo.z, p.z ) };
 		hi = { std::max( hi.x, p.x ), std::max( hi.y, p.y ), std::max( hi.z, p.z ) };
 	}
-	const float scale = std::max( uf::vector::norm( hi - lo ), 1.0e-6f );
+	const float scale = std::max( limen::vector::norm( hi - lo ), 1.0e-6f );
 	const float weld = scale * 1.0e-6f;
 	const float touching = scale * 1.0e-5f;
 
 	// corners welded by where they are (a vertex split for its normals or its UVs is one place)
-	uf::stl::vector<uint32_t> welded( corners.size() );
+	limen::stl::vector<uint32_t> welded( corners.size() );
 	{
 		struct Key { int64_t x, y, z; bool operator==( const Key& o ) const { return x == o.x && y == o.y && z == o.z; } };
-		uf::stl::unordered_map<Key, uint32_t> places;
+		limen::stl::unordered_map<Key, uint32_t> places;
 		places.reserve( corners.size() );
 		for ( size_t i = 0; i < corners.size(); ++i ) {
 			const Key key = { std::llround( corners[i].x / weld ), std::llround( corners[i].y / weld ), std::llround( corners[i].z / weld ) };
@@ -90,21 +90,21 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	}
 
 	// each face's normal and area
-	uf::stl::vector<V3> normals( triangles );
-	uf::stl::vector<float> areas( triangles );
+	limen::stl::vector<V3> normals( triangles );
+	limen::stl::vector<float> areas( triangles );
 	const float none = scale * scale * 1.0e-12f;
 	for ( size_t t = 0; t < triangles; ++t ) {
-		const V3 n = uf::vector::cross( corners[t * 3 + 1] - corners[t * 3], corners[t * 3 + 2] - corners[t * 3] );
-		const float l = uf::vector::norm( n );
+		const V3 n = limen::vector::cross( corners[t * 3 + 1] - corners[t * 3], corners[t * 3 + 2] - corners[t * 3] );
+		const float l = limen::vector::norm( n );
 		areas[t] = l * 0.5f;
 		normals[t] = l > 0 ? V3{ n.x / l, n.y / l, n.z / l } : V3{};
 	}
 	auto degenerate = [&]( size_t t ) { return areas[t] <= none || welded[t * 3] == welded[t * 3 + 1] || welded[t * 3 + 1] == welded[t * 3 + 2] || welded[t * 3] == welded[t * 3 + 2]; };
 
 	// the faces each shares an edge with (an edge of more than eight faces joins none of them: a fan of clutter, not a surface)
-	uf::stl::vector<uint32_t> offsets( triangles + 1, 0 ), neighbours;
+	limen::stl::vector<uint32_t> offsets( triangles + 1, 0 ), neighbours;
 	{
-		uf::stl::vector<std::pair<uint64_t, uint32_t>> edges;
+		limen::stl::vector<std::pair<uint64_t, uint32_t>> edges;
 		edges.reserve( triangles * 3 );
 		for ( size_t t = 0; t < triangles; ++t ) for ( int e = 0; e < 3; ++e ) {
 			const uint32_t a = welded[t * 3 + e], b = welded[t * 3 + ( e + 1 ) % 3];
@@ -112,7 +112,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 			edges.emplace_back( ( (uint64_t) std::min( a, b ) << 32 ) | std::max( a, b ), (uint32_t) t );
 		}
 		std::sort( edges.begin(), edges.end() );
-		uf::stl::vector<std::pair<uint32_t, uint32_t>> pairs;
+		limen::stl::vector<std::pair<uint32_t, uint32_t>> pairs;
 		for ( size_t i = 0; i < edges.size(); ) {
 			size_t j = i;
 			while ( j < edges.size() && edges[j].first == edges[i].first ) ++j;
@@ -130,10 +130,10 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	// shape as it is, so what curves one way, a column, an arch, a curtain, lies flat whole), up to a crease sharper than `angle`, a face whose corner is
 	// already somewhere else in the chart (it curves two ways), or one over another
 	const float creased = std::cos( std::clamp( settings.angle, 0.0f, 179.0f ) * 3.14159265f / 180.0f );
-	uf::stl::vector<int32_t> chartOf( triangles, -1 );
-	uf::stl::vector<V2> planar( triangles * 3 );
+	limen::stl::vector<int32_t> chartOf( triangles, -1 );
+	limen::stl::vector<V2> planar( triangles * 3 );
 	size_t charts = 0;
-	uf::stl::vector<uint32_t> order( triangles );
+	limen::stl::vector<uint32_t> order( triangles );
 	for ( size_t t = 0; t < triangles; ++t ) order[t] = (uint32_t) t;
 	std::stable_sort( order.begin(), order.end(), [&]( uint32_t a, uint32_t b ) { return areas[a] > areas[b]; } );
 
@@ -143,18 +143,18 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	// (where a welded corner lies in the chart being grown, when `placedIn` holds that chart)
 	size_t places = 0;
 	for ( const uint32_t w : welded ) places = std::max<size_t>( places, w + 1 );
-	uf::stl::vector<V2> placed( places );
-	uf::stl::vector<int32_t> placedIn( places, -1 );
+	limen::stl::vector<V2> placed( places );
+	limen::stl::vector<int32_t> placedIn( places, -1 );
 
 	// where a face's third corner lies, laid against its edge a-b where they are: its own lengths, on the side that keeps its winding
 	auto unfold = [&]( size_t t, int ka, int kb, const V2& a2, const V2& b2 ) {
 		const int kc = 3 - ka - kb;
 		const V3 A = corners[t * 3 + ka], B = corners[t * 3 + kb], C = corners[t * 3 + kc];
 		const V3 e = B - A;
-		const float l = uf::vector::norm( e );
-		const float along = l > 0 ? uf::vector::dot( C - A, e ) / l : 0;
+		const float l = limen::vector::norm( e );
+		const float along = l > 0 ? limen::vector::dot( C - A, e ) / l : 0;
 		const V3 off = C - A - V3{ e.x * along / l, e.y * along / l, e.z * along / l };
-		const float h = uf::vector::norm( off );
+		const float h = limen::vector::norm( off );
 		const V2 d = { b2.x - a2.x, b2.y - a2.y };
 		const float d2 = std::sqrt( d.x * d.x + d.y * d.y );
 		const V2 u = d2 > 0 ? V2{ d.x / d2, d.y / d2 } : V2{ 1, 0 };
@@ -167,7 +167,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	};
 
 	Cells cells;
-	uf::stl::vector<uint32_t> members, queue, stamps( triangles, 0 );
+	limen::stl::vector<uint32_t> members, queue, stamps( triangles, 0 );
 	uint32_t stamp = 0;
 	double memberArea = 0;
 	for ( const uint32_t seed : order ) {
@@ -216,7 +216,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 
 		// (the first along its first edge)
 		planar[seed * 3] = { 0, 0 };
-		planar[seed * 3 + 1] = { uf::vector::norm( corners[seed * 3 + 1] - corners[seed * 3] ), 0 };
+		planar[seed * 3 + 1] = { limen::vector::norm( corners[seed * 3 + 1] - corners[seed * 3] ), 0 };
 		planar[seed * 3 + 2] = unfold( seed, 0, 1, planar[seed * 3], planar[seed * 3 + 1] );
 		add( seed );
 		for ( size_t head = 0; head < queue.size(); ++head ) {
@@ -224,7 +224,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 			for ( uint32_t i = offsets[t]; i < offsets[t + 1]; ++i ) {
 				const uint32_t next = neighbours[i];
 				if ( chartOf[next] != -1 || degenerate( next ) ) continue;
-				if ( uf::vector::dot( normals[next], normals[t] ) < creased ) continue;
+				if ( limen::vector::dot( normals[next], normals[t] ) < creased ) continue;
 				// (the edge they share: two of its corners already in the chart)
 				int ka = -1, kb = -1;
 				for ( int k = 0; k < 3; ++k ) if ( placedIn[welded[next * 3 + k]] == chart ) { if ( ka < 0 ) ka = k; else if ( kb < 0 ) kb = k; }
@@ -241,7 +241,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 						const V2& p = planar[next * 3 + e];
 						const V2& q = planar[next * 3 + ( e + 1 ) % 3];
 						const float flat = std::sqrt( ( q.x - p.x ) * ( q.x - p.x ) + ( q.y - p.y ) * ( q.y - p.y ) );
-						const float real = uf::vector::norm( corners[next * 3 + ( e + 1 ) % 3] - corners[next * 3 + e] );
+						const float real = limen::vector::norm( corners[next * 3 + ( e + 1 ) % 3] - corners[next * 3 + e] );
 						near = std::abs( flat - real ) <= real * STRETCH + touching;
 					}
 					if ( !near ) continue;
@@ -266,23 +266,23 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 		for ( int k = 0; k < 3; ++k ) {
 			if ( placedIn[welded[t * 3 + k]] == chart ) planar[t * 3 + k] = placed[welded[t * 3 + k]];
 			else if ( found ) planar[t * 3 + k] = any;
-			else planar[t * 3 + k] = { uf::vector::norm( corners[t * 3 + k] - corners[t * 3] ), 0 };
+			else planar[t * 3 + k] = { limen::vector::norm( corners[t * 3 + k] - corners[t * 3] ), 0 };
 		}
 	}
 	out.count = (uint32_t) charts;
 	for ( size_t t = 0; t < triangles; ++t ) out.charts[t] = (uint32_t) chartOf[t];
 
 	// each chart turned to its smallest rectangle (an edge of its outline along a side), wider than tall, at its corner
-	uf::stl::vector<uint32_t> firsts( charts + 1, 0 ), byChart( triangles );
+	limen::stl::vector<uint32_t> firsts( charts + 1, 0 ), byChart( triangles );
 	for ( size_t t = 0; t < triangles; ++t ) ++firsts[chartOf[t] + 1];
 	for ( size_t c = 0; c < charts; ++c ) firsts[c + 1] += firsts[c];
 	{
-		uf::stl::vector<uint32_t> at( firsts.begin(), firsts.end() - 1 );
+		limen::stl::vector<uint32_t> at( firsts.begin(), firsts.end() - 1 );
 		for ( size_t t = 0; t < triangles; ++t ) byChart[at[chartOf[t]]++] = (uint32_t) t;
 	}
-	uf::stl::vector<V2> extents( charts );
+	limen::stl::vector<V2> extents( charts );
 	{
-		uf::stl::vector<V2> points, hull;
+		limen::stl::vector<V2> points, hull;
 		for ( size_t c = 0; c < charts; ++c ) {
 			points.clear();
 			for ( uint32_t i = firsts[c]; i < firsts[c + 1]; ++i ) for ( int k = 0; k < 3; ++k ) points.emplace_back( planar[byChart[i] * 3 + k] );
@@ -341,9 +341,9 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	// first, each at the first place along the page's rows where it meets none before it (so the small ones go in what the big ones leave)
 	const int32_t resolution = (int32_t) std::max<uint32_t>( settings.resolution, 1 );
 	const int32_t padding = (int32_t) settings.padding;
-	struct Mask { int32_t nw = 0, nh = 0, w = 0, h = 0, words = 0, run = 1; uf::stl::vector<uint64_t> bits; uf::stl::vector<int32_t> counts, runs, order; int32_t x = 0, y = 0; };
+	struct Mask { int32_t nw = 0, nh = 0, w = 0, h = 0, words = 0, run = 1; limen::stl::vector<uint64_t> bits; limen::stl::vector<int32_t> counts, runs, order; int32_t x = 0, y = 0; };
 	// (a pack at a density: its charts' masks (where each went, when it fit), its page and what it knows of the page's rows)
-	struct Attempt { float density = 0; bool fit = false; uf::stl::vector<Mask> masks; uf::stl::vector<uint64_t> page; uf::stl::vector<int32_t> spare, longest, needs; uf::stl::vector<uint32_t> sorted; };
+	struct Attempt { float density = 0; bool fit = false; limen::stl::vector<Mask> masks; limen::stl::vector<uint64_t> page; limen::stl::vector<int32_t> spare, longest, needs; limen::stl::vector<uint32_t> sorted; };
 	const float inset = 1.0f / 256.0f; // (a rasterizer's step: its edge texels' centres are its, by any rule)
 	auto spans = [&]( float density, size_t c, int32_t& nw, int32_t& nh ) {
 		// (under half a texel: one texel that way, its centre in the chart, which the bake's conservative surface pass draws)
@@ -359,7 +359,7 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	auto shape = [&]( Mask& m, size_t c, float density ) {
 		spans( density, c, m.nw, m.nh );
 		const int32_t cw = m.nw + 1, ch = m.nh + 1;
-		uf::stl::vector<uint8_t> touched( (size_t) cw * ch, 0 );
+		limen::stl::vector<uint8_t> touched( (size_t) cw * ch, 0 );
 		for ( uint32_t i = firsts[c]; i < firsts[c + 1]; ++i ) {
 			const uint32_t t = byChart[i];
 			const V2 q[3] = { texelOf( m, c, planar[t * 3] ), texelOf( m, c, planar[t * 3 + 1] ), texelOf( m, c, planar[t * 3 + 2] ) };
@@ -412,11 +412,11 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 	// (each chart's shape at a density, a share of them a worker when it is not one itself; and how many texels they are)
 	auto shapes = [&]( Attempt& at, float density, bool threads ) {
 		at.masks.resize( charts );
-		if ( threads && uf::thread::available() > 0 ) {
-			auto tasks = uf::thread::schedule( charts > 256 );
+		if ( threads && limen::thread::available() > 0 ) {
+			auto tasks = limen::thread::schedule( charts > 256 );
 			const size_t share = std::max<size_t>( 64, charts / 32 );
 			for ( size_t from = 0; from < charts; from += share ) tasks.queue( [&, from]{ for ( size_t c = from; c < std::min( charts, from + share ); ++c ) shape( at.masks[c], c, density ); } );
-			uf::thread::execute( tasks );
+			limen::thread::execute( tasks );
 		} else for ( size_t c = 0; c < charts; ++c ) shape( at.masks[c], c, density );
 		double texels = 0;
 		for ( const auto& m : at.masks ) for ( const int32_t n : m.counts ) texels += n;
@@ -473,10 +473,10 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 			longest[y] = most;
 		};
 		// (where the last chart of a shape went: one of the same shape cannot go before it, the page only fills)
-		uf::stl::unordered_map<uint64_t, std::pair<int32_t, int32_t>> after;
+		limen::stl::unordered_map<uint64_t, std::pair<int32_t, int32_t>> after;
 		for ( size_t i = 0; i < charts; ++i ) {
 			auto& m = masks[sorted[i]];
-			const uint64_t key = uf::algo::fnv1a<uint64_t>( m.bits, uf::algo::fnv1a<uint64_t>( (uint64_t) m.w << 32 | (uint32_t) m.h ) );
+			const uint64_t key = limen::algo::fnv1a<uint64_t>( m.bits, limen::algo::fnv1a<uint64_t>( (uint64_t) m.w << 32 | (uint32_t) m.h ) );
 			const auto was = after.find( key );
 			const int32_t fromY = was != after.end() ? was->second.first : 0, fromX = was != after.end() ? was->second.second : 0;
 			while ( top < resolution && longest[top] < needs[i] ) ++top;
@@ -535,19 +535,19 @@ bool uf::mesh::unwrap( const uf::stl::vector<pod::Vector3f>& corners, const pod:
 			auto at = [&]( double fill ) { return (float) ( ( -edges + std::sqrt( edges * edges + 4.0 * area * fill * page ) ) / ( 2.0 * area ) ); };
 			lo = at( 0.85 ); hi = at( 1.02 );
 		}
-		const size_t side = std::max<size_t>( uf::thread::available(), 1 );
+		const size_t side = std::max<size_t>( limen::thread::available(), 1 );
 		float least = 0, most = hi;
 		for ( int round = 0; round < 16 && ( least <= 0 || most / least > 1.005f ); ++round ) {
 			// (the first round from `lo` up, a later one between the most that fit and the least that did not; none fit yet: from under the least that did not)
-			uf::stl::vector<Attempt> attempts( side );
+			limen::stl::vector<Attempt> attempts( side );
 			if ( least > 0 ) for ( size_t k = 0; k < side; ++k ) attempts[k].density = least * std::pow( most / least, float( k + 1 ) / float( side + 1 ) );
 			else {
 				const float from = round == 0 ? lo : most * 0.85f;
 				for ( size_t k = 0; k < side; ++k ) attempts[k].density = from * std::pow( most / from, float( k ) / float( side ) );
 			}
-			auto tasks = uf::thread::schedule( uf::thread::available() > 0 );
+			auto tasks = limen::thread::schedule( limen::thread::available() > 0 );
 			for ( auto& at : attempts ) tasks.queue( [&]{ at.fit = pack( at, at.density, false ); } );
-			uf::thread::execute( tasks );
+			limen::thread::execute( tasks );
 			for ( auto& at : attempts ) {
 				if ( at.fit && at.density > least ) { least = at.density; best = std::move( at ); }
 				else if ( !at.fit && at.density < most ) most = at.density;

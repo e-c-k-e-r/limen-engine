@@ -1,6 +1,6 @@
-#include <uf/spec/context/context.h>
+#include <limen/spec/context/context.h>
 
-#if UF_ENV_LINUX && UF_USE_OPENGL && !UF_USE_OPENGL_GLDC
+#if LIMEN_ENV_LINUX && LIMEN_USE_OPENGL && !LIMEN_USE_OPENGL_GLDC
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -18,7 +18,7 @@ spec::x11::Context::Context( uni::Context* shared, const Context::Settings& sett
 {
 	m_display = XOpenDisplay(NULL);
 	if (!m_display) {
-		UF_MSG_ERROR("Failed to open X display");
+		LIMEN_MSG_ERROR("Failed to open X display");
 		return;
 	}
 
@@ -65,7 +65,7 @@ void spec::x11::Context::create( uni::Context* shared ) {
 	int scr = DefaultScreen(m_display);
 	XVisualInfo* vi = glXChooseVisual(m_display, scr, attribs);
 	if (!vi) {
-		UF_MSG_ERROR("Failed to choose visual");
+		LIMEN_MSG_ERROR("Failed to choose visual");
 		return;
 	}
 
@@ -73,7 +73,7 @@ void spec::x11::Context::create( uni::Context* shared ) {
 	m_context = glXCreateContext(m_display, vi, sharedCtx, True);
 
 	if (!m_context) {
-		UF_MSG_ERROR("glXCreateContext failed");
+		LIMEN_MSG_ERROR("glXCreateContext failed");
 	}
 }
 

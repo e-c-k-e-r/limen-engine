@@ -1,11 +1,11 @@
-#include <uf/engine/mapper/geom.h>
-#include <uf/engine/asset/asset.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/singletons/pre_main.h>
+#include <limen/engine/mapper/geom.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/singletons/pre_main.h>
 
 #include <algorithm>
 #include <cmath>
@@ -14,24 +14,24 @@
 namespace {
 	constexpr uint32_t MAGIC = 0x45474655; // "UFGE"
 	constexpr uint16_t VERSION = 2; // 1 had no colour
-	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
+	typedef limen::Meshlet_T<limen::graph::mesh::Skinned, uint32_t> Meshlet;
 
 	const char* collisionName( uint8_t collision ) { return collision == pod::Geom::NONE ? "none" : collision == pod::Geom::HULL ? "hull" : "mesh"; }
-	uint8_t collisionOf( const uf::stl::string& name ) { return name == "none" ? pod::Geom::NONE : name == "hull" ? pod::Geom::HULL : pod::Geom::MESH; }
+	uint8_t collisionOf( const limen::stl::string& name ) { return name == "none" ? pod::Geom::NONE : name == "hull" ? pod::Geom::HULL : pod::Geom::MESH; }
 }
 
-uint32_t uf::geom::add( pod::Geom& geom, pod::Geom::Object&& object ) {
+uint32_t limen::geom::add( pod::Geom& geom, pod::Geom::Object&& object ) {
 	object.id = geom.next++;
 	geom.objects.emplace_back( std::move( object ) );
 	return geom.objects.back().id;
 }
-pod::Geom::Object* uf::geom::find( pod::Geom& geom, uint32_t id ) {
+pod::Geom::Object* limen::geom::find( pod::Geom& geom, uint32_t id ) {
 	for ( auto& object : geom.objects ) if ( object.id == id ) return &object;
 	return NULL;
 }
 
-// header, the next ID, then each object: ID, name, transform, body, region, mesh as uf::polymesh bytes
-void uf::geom::toStream( const pod::Geom& geom, uf::stl::writer& w ) {
+// header, the next ID, then each object: ID, name, transform, body, region, mesh as limen::polymesh bytes
+void limen::geom::toStream( const pod::Geom& geom, limen::stl::writer& w ) {
 	w.u32( ::MAGIC );
 	w.u16( ::VERSION );
 	w.u16( 0 );
@@ -45,10 +45,10 @@ void uf::geom::toStream( const pod::Geom& geom, uf::stl::writer& w ) {
 		w.u8( object.collision );
 		w.string( object.region );
 		for ( int i = 0; i < 4; ++i ) w.f32( object.color[i] );
-		uf::polymesh::toStream( object.mesh, w );
+		limen::polymesh::toStream( object.mesh, w );
 	}
 }
-bool uf::geom::fromStream( uf::stl::reader& r, pod::Geom& geom ) {
+bool limen::geom::fromStream( limen::stl::reader& r, pod::Geom& geom ) {
 	geom = {};
 	if ( r.u32() != ::MAGIC || !r.ok() ) return false;
 	const uint16_t version = r.u16();
@@ -69,12 +69,12 @@ bool uf::geom::fromStream( uf::stl::reader& r, pod::Geom& geom ) {
 		object.collision = r.u8();
 		object.region = r.string();
 		if ( version >= 2 ) for ( int i = 0; i < 4; ++i ) object.color[i] = r.f32();
-		if ( !r.ok() || !uf::polymesh::fromStream( r, object.mesh ) ) return false;
+		if ( !r.ok() || !limen::polymesh::fromStream( r, object.mesh ) ) return false;
 		geom.next = std::max( geom.next, object.id + 1 );
 	}
 	return r.ok();
 }
-ext::json::Value uf::geom::encode( const pod::Geom& geom ) {
+ext::json::Value limen::geom::encode( const pod::Geom& geom ) {
 	ext::json::Value json;
 	json["next"] = geom.next;
 	const auto numbers = []( std::initializer_list<float> values ) { ext::json::Value array = ext::json::array(); for ( const auto v : values ) array.emplace_back( v ); return array; };
@@ -89,12 +89,12 @@ ext::json::Value uf::geom::encode( const pod::Geom& geom ) {
 		entry["collision"] = ::collisionName( object.collision );
 		if ( !object.region.empty() ) entry["region"] = object.region;
 		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) entry["color"] = numbers( { object.color.x, object.color.y, object.color.z, object.color.w } );
-		entry["mesh"] = uf::polymesh::encode( object.mesh );
+		entry["mesh"] = limen::polymesh::encode( object.mesh );
 		json["objects"].emplace_back( entry );
 	}
 	return json;
 }
-bool uf::geom::decode( const ext::json::Value& json, pod::Geom& geom ) {
+bool limen::geom::decode( const ext::json::Value& json, pod::Geom& geom ) {
 	geom = {};
 	if ( !json.is_object() ) return false;
 	if ( json.contains( "next" ) ) geom.next = json["next"].as<uint32_t>( 1 );
@@ -105,15 +105,15 @@ bool uf::geom::decode( const ext::json::Value& json, pod::Geom& geom ) {
 		if ( !entry.is_object() ) return false;
 		auto& object = geom.objects.emplace_back();
 		object.id = entry.contains( "id" ) ? entry["id"].as<uint32_t>( 0 ) : 0;
-		if ( entry.contains( "name" ) ) object.name = entry["name"].as<uf::stl::string>( "" );
+		if ( entry.contains( "name" ) ) object.name = entry["name"].as<limen::stl::string>( "" );
 		auto& t = object.transform;
 		if ( entry.contains( "position" ) ) t.position = { number( entry["position"], 0, 0 ), number( entry["position"], 1, 0 ), number( entry["position"], 2, 0 ) };
 		if ( entry.contains( "orientation" ) ) t.orientation = { number( entry["orientation"], 0, 0 ), number( entry["orientation"], 1, 0 ), number( entry["orientation"], 2, 0 ), number( entry["orientation"], 3, 1 ) };
 		if ( entry.contains( "scale" ) ) t.scale = { number( entry["scale"], 0, 1 ), number( entry["scale"], 1, 1 ), number( entry["scale"], 2, 1 ) };
-		if ( entry.contains( "collision" ) ) object.collision = ::collisionOf( entry["collision"].as<uf::stl::string>( "mesh" ) );
-		if ( entry.contains( "region" ) ) object.region = entry["region"].as<uf::stl::string>( "" );
-		if ( entry.contains( "color" ) ) object.color = uf::vector::decode( entry["color"], pod::Vector4f{ 1, 1, 1, 1 } );
-		if ( entry.contains( "mesh" ) && !uf::polymesh::decode( entry["mesh"], object.mesh ) ) return false;
+		if ( entry.contains( "collision" ) ) object.collision = ::collisionOf( entry["collision"].as<limen::stl::string>( "mesh" ) );
+		if ( entry.contains( "region" ) ) object.region = entry["region"].as<limen::stl::string>( "" );
+		if ( entry.contains( "color" ) ) object.color = limen::vector::decode( entry["color"], pod::Vector4f{ 1, 1, 1, 1 } );
+		if ( entry.contains( "mesh" ) && !limen::polymesh::decode( entry["mesh"], object.mesh ) ) return false;
 	}
 	// a hand-written object without an ID or with a taken one gets the next free
 	for ( auto& object : geom.objects ) geom.next = std::max( geom.next, object.id + 1 );
@@ -127,62 +127,62 @@ bool uf::geom::decode( const ext::json::Value& json, pod::Geom& geom ) {
 }
 namespace {
 	std::mutex holding;
-	uf::stl::unordered_map<uf::stl::string, pod::Geom> holds;
-	uf::stl::string heldKey( const uf::stl::string& filename ) { const auto layout = uf::vfs::layoutOf( filename ); return layout.empty() ? uf::io::normalize( filename ) : layout; }
+	limen::stl::unordered_map<limen::stl::string, pod::Geom> holds;
+	limen::stl::string heldKey( const limen::stl::string& filename ) { const auto layout = limen::vfs::layoutOf( filename ); return layout.empty() ? limen::io::normalize( filename ) : layout; }
 }
-void uf::geom::hold( const uf::stl::string& filename, const pod::Geom* geom ) {
+void limen::geom::hold( const limen::stl::string& filename, const pod::Geom* geom ) {
 	std::lock_guard<std::mutex> lock( ::holding );
 	if ( geom ) ::holds[::heldKey( filename )] = *geom;
 	else ::holds.erase( ::heldKey( filename ) );
 }
-bool uf::geom::held( const uf::stl::string& filename ) {
+bool limen::geom::held( const limen::stl::string& filename ) {
 	std::lock_guard<std::mutex> lock( ::holding );
 	return ::holds.count( ::heldKey( filename ) ) > 0;
 }
-bool uf::geom::read( const uf::stl::string& filename, pod::Geom& geom ) {
+bool limen::geom::read( const limen::stl::string& filename, pod::Geom& geom ) {
 	{
 		std::lock_guard<std::mutex> lock( ::holding );
 		if ( auto it = ::holds.find( ::heldKey( filename ) ); it != ::holds.end() ) { geom = it->second; return true; }
 	}
-	uf::stl::vector<uint8_t> bytes;
-	if ( !uf::vfs::read( filename, bytes ) || bytes.empty() ) return false;
-	uf::stl::reader r( bytes.data(), bytes.size() );
-	if ( bytes.size() >= 4 && *r.peek<uint32_t>() == ::MAGIC ) return uf::geom::fromStream( r, geom );
+	limen::stl::vector<uint8_t> bytes;
+	if ( !limen::vfs::read( filename, bytes ) || bytes.empty() ) return false;
+	limen::stl::reader r( bytes.data(), bytes.size() );
+	if ( bytes.size() >= 4 && *r.peek<uint32_t>() == ::MAGIC ) return limen::geom::fromStream( r, geom );
 	ext::json::Value json;
 	ext::json::decode( json, bytes );
-	return uf::geom::decode( json, geom );
+	return limen::geom::decode( json, geom );
 }
-bool uf::geom::write( const uf::stl::string& filename, const pod::Geom& geom, bool json ) {
+bool limen::geom::write( const limen::stl::string& filename, const pod::Geom& geom, bool json ) {
 	if ( json ) {
-		const auto text = ext::json::encode( uf::geom::encode( geom ), ext::json::EncodingSettings{ .pretty = true } );
-		return uf::vfs::write( filename, text.data(), text.size() ) == text.size();
+		const auto text = ext::json::encode( limen::geom::encode( geom ), ext::json::EncodingSettings{ .pretty = true } );
+		return limen::vfs::write( filename, text.data(), text.size() ) == text.size();
 	}
-	uf::stl::writer w;
-	uf::geom::toStream( geom, w );
-	return uf::vfs::write( filename, w.data().data(), w.data().size() ) == w.data().size();
+	limen::stl::writer w;
+	limen::geom::toStream( geom, w );
+	return limen::vfs::write( filename, w.data().data(), w.data().size() ) == w.data().size();
 }
 
-void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
-	uf::graph::preprocess( import, filename );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
+void limen::geom::load( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	limen::graph::preprocess( import, filename );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
 	pod::Geom geom;
-	if ( !uf::geom::read( filename, geom ) ) { UF_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
-	if ( uf::geom::held( filename ) ) uf::graph::builderOf( import ).set( "graph.lights.lightmap", uf::property::Toggle::OFF ); // its lightmaps belong to the saved file
-	const uf::stl::string root = uf::io::directory( filename ), key = ( !import.model->key.empty() ? import.model->key : filename ) + "/";
+	if ( !limen::geom::read( filename, geom ) ) { LIMEN_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
+	if ( limen::geom::held( filename ) ) limen::graph::builderOf( import ).set( "graph.lights.lightmap", limen::property::Toggle::OFF ); // its lightmaps belong to the saved file
+	const limen::stl::string root = limen::io::directory( filename ), key = ( !import.model->key.empty() ? import.model->key : filename ) + "/";
 
 	// one graph material per material asset path, shared by every user; a plain one when unnamed or unreadable
-	uf::stl::unordered_map<uf::stl::string, int32_t> materials;
-	const auto materialOf = [&]( const uf::stl::string& asset ) -> int32_t {
+	limen::stl::unordered_map<limen::stl::string, int32_t> materials;
+	const auto materialOf = [&]( const limen::stl::string& asset ) -> int32_t {
 		if ( auto it = materials.find( asset ); it != materials.end() ) return it->second;
 		pod::Material material;
 		material.colorBase = { 1, 1, 1, 1 }; // plain white and opaque; a material's own default draws nothing
 		material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
-		uf::stl::string name = key + ( asset.empty() ? "default" : asset );
+		limen::stl::string name = key + ( asset.empty() ? "default" : asset );
 		if ( !asset.empty() ) {
-			const auto path = uf::io::resolveURI( asset, root );
-			if ( uf::graph::linkMaterial( import, path, material ) ) name = path;
-			else UF_MSG_WARNING( "{}: material {} is not read", filename, asset );
+			const auto path = limen::io::resolveURI( asset, root );
+			if ( limen::graph::linkMaterial( import, path, material ) ) name = path;
+			else LIMEN_MSG_WARNING( "{}: material {} is not read", filename, asset );
 		}
 		const int32_t index = (int32_t) model.materials.size();
 		model.materials.emplace_back( name );
@@ -195,21 +195,21 @@ void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& fi
 		const int32_t index = (int32_t) model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = -1;
-		auto& builder = uf::graph::builderOf( import, node );
+		auto& builder = limen::graph::builderOf( import, node );
 		builder.name( object.name.empty() ? FMT_FORMAT( "geom{}", object.id ) : object.name ).position( object.transform.position ).orientation( object.transform.orientation ).scale( object.transform.scale );
-		builder.id( { uf::description::Id::SOURCE, object.id } );
+		builder.id( { limen::description::Id::SOURCE, object.id } );
 		if ( object.color != pod::Vector4f{ 1, 1, 1, 1 } ) builder.set( "color", object.color );
-		if ( object.collision == pod::Geom::MESH ) builder.set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.category", uf::stl::string( "static" ) ).set( "physics.mass", 0.0f );
-		else if ( object.collision == pod::Geom::HULL ) builder.set( "physics.type", uf::stl::string( "hull" ) );
+		if ( object.collision == pod::Geom::MESH ) builder.set( "physics.type", limen::stl::string( "mesh" ) ).set( "physics.category", limen::stl::string( "static" ) ).set( "physics.mass", 0.0f );
+		else if ( object.collision == pod::Geom::HULL ) builder.set( "physics.type", limen::stl::string( "hull" ) );
 		model.root.children.emplace_back( index );
 
 		// a draw each material its faces have
-		uf::polymesh::triangulate( object.mesh, triangles );
+		limen::polymesh::triangulate( object.mesh, triangles );
 		if ( triangles.indices.empty() ) continue;
-		uf::stl::vector<Meshlet> meshlets;
+		limen::stl::vector<Meshlet> meshlets;
 		for ( const auto& part : triangles.parts ) {
 			auto& meshlet = meshlets.emplace_back();
-			uf::stl::unordered_map<uint32_t, uint32_t> corners;
+			limen::stl::unordered_map<uint32_t, uint32_t> corners;
 			for ( uint32_t i = part.first; i < part.first + part.count; ++i ) {
 				const uint32_t corner = triangles.indices[i];
 				auto [ it, added ] = corners.emplace( corner, (uint32_t) meshlet.vertices.size() );
@@ -224,34 +224,34 @@ void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& fi
 				meshlet.indices.emplace_back( it->second );
 			}
 			const auto& names = object.mesh.materials;
-			meshlet.primitive.instance.materialID = (uint32_t) materialOf( part.material >= 0 && part.material < (int32_t) names.size() ? names[part.material] : uf::stl::string() );
+			meshlet.primitive.instance.materialID = (uint32_t) materialOf( part.material >= 0 && part.material < (int32_t) names.size() ? names[part.material] : limen::stl::string() );
 			meshlet.primitive.instance.lightmapID = -1;
 			meshlet.primitive.instance.primitiveID = (uint32_t) meshlets.size() - 1;
 			meshlet.primitive.drawCommand.indices = meshlet.indices.size();
 			meshlet.primitive.drawCommand.vertices = meshlet.vertices.size();
 			auto& bounds = meshlet.primitive.instance.bounds;
-			bounds = uf::mesh::bounds( meshlet.vertices );
+			bounds = limen::mesh::bounds( meshlet.vertices );
 			bounds.center = ( bounds.max + bounds.min ) * 0.5f;
-			bounds.extent = uf::vector::abs( bounds.max - bounds.min ) * 0.5f;
-			uf::mesh::tangents( meshlet.vertices, meshlet.indices );
+			bounds.extent = limen::vector::abs( bounds.max - bounds.min ) * 0.5f;
+			limen::mesh::tangents( meshlet.vertices, meshlet.indices );
 		}
-		const auto name = key + uf::graph::nameOf( import, index ) + FMT_FORMAT( "_{}", object.id );
+		const auto name = key + limen::graph::nameOf( import, index ) + FMT_FORMAT( "_{}", object.id );
 		model.meshes.emplace_back( name );
 		resources.meshes[name].compile( meshlets, resources.primitives[name] );
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
-	uf::asset::processIO( import.reads, false, true ); // material images queued by uf::graph::linkMaterial
+	limen::asset::processIO( import.reads, false, true ); // material images queued by limen::graph::linkMaterial
 	// no STs of its own: unwrap every mesh unless the loader sets none; the stock "meshes" means all of them here
-	if ( import.importer.unwrap != uf::graph::Importer::NONE ) {
-		import.importer.unwrap = uf::graph::Importer::ALL;
-		uf::graph::builderOf( import ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::ALL ); // (said, so its export reads back the same)
+	if ( import.importer.unwrap != limen::graph::Importer::NONE ) {
+		import.importer.unwrap = limen::graph::Importer::ALL;
+		limen::graph::builderOf( import ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::ALL ); // (said, so its export reads back the same)
 	}
-	uf::graph::postprocess( import );
+	limen::graph::postprocess( import );
 }
 
-// read as a graph by uf::graph::load and the asset system; the Dreamcast reads its export instead
-#if !UF_ENV_DREAMCAST
-static uf::StaticInitialization geomGraphReader( []{
-	uf::graph::registerReader( { "geom" }, uf::geom::load );
+// read as a graph by limen::graph::load and the asset system; the Dreamcast reads its export instead
+#if !LIMEN_ENV_DREAMCAST
+static limen::StaticInitialization geomGraphReader( []{
+	limen::graph::registerReader( { "geom" }, limen::geom::load );
 } );
 #endif

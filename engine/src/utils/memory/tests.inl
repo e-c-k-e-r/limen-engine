@@ -1,89 +1,89 @@
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/tests/tests.h>
 
 TEST(MemoryPool_LinearStrategy, {
-	uf::MemoryPool pool;
-	uf::memory_pool::initialize(pool, 1024, uf::MemoryPool::Strategy::LINEAR, 0);
+	limen::MemoryPool pool;
+	limen::memory_pool::initialize(pool, 1024, limen::MemoryPool::Strategy::LINEAR, 0);
 
-	auto alloc1 = uf::memory_pool::allocate(pool, 100, 0);
+	auto alloc1 = limen::memory_pool::allocate(pool, 100, 0);
 	EXPECT_TRUE(alloc1.pointer != 0);
 	EXPECT_EQ(alloc1.size, 100);
 
-	auto alloc2 = uf::memory_pool::allocate(pool, 200, 0);
+	auto alloc2 = limen::memory_pool::allocate(pool, 200, 0);
 	EXPECT_TRUE(alloc2.pointer != 0);
 	EXPECT_EQ(alloc2.size, 200);
 	EXPECT_EQ(alloc2.pointer, alloc1.pointer + 100);
 
-	auto oom_alloc = uf::memory_pool::allocate(pool, 800, 0);
+	auto oom_alloc = limen::memory_pool::allocate(pool, 800, 0);
 
 	EXPECT_TRUE(oom_alloc.size == 0);
 	EXPECT_TRUE(oom_alloc.pointer != 0);
 
-	uf::memory_pool::destroy(pool);
+	limen::memory_pool::destroy(pool);
 })
 
 TEST(MemoryPool_PoolStrategy, {
-	uf::MemoryPool pool;
-	uf::memory_pool::initialize(pool, 1024, uf::MemoryPool::Strategy::POOL, 64);
+	limen::MemoryPool pool;
+	limen::memory_pool::initialize(pool, 1024, limen::MemoryPool::Strategy::POOL, 64);
 
-	auto alloc1 = uf::memory_pool::allocate(pool, 64, 0);
+	auto alloc1 = limen::memory_pool::allocate(pool, 64, 0);
 	EXPECT_TRUE(alloc1.pointer != 0);
 	EXPECT_EQ(alloc1.size, 64);
 
-	auto alloc2 = uf::memory_pool::allocate(pool, 64, 0);
+	auto alloc2 = limen::memory_pool::allocate(pool, 64, 0);
 	EXPECT_TRUE(alloc2.pointer != 0);
 
-	bool freed = uf::memory_pool::free(pool, (void*)alloc1.pointer, 64);
+	bool freed = limen::memory_pool::free(pool, (void*)alloc1.pointer, 64);
 	EXPECT_TRUE(freed);
 
-	auto alloc3 = uf::memory_pool::allocate(pool, 64, 0);
+	auto alloc3 = limen::memory_pool::allocate(pool, 64, 0);
 	EXPECT_EQ(alloc3.pointer, alloc1.pointer);
 
-	uf::memory_pool::destroy(pool);
+	limen::memory_pool::destroy(pool);
 })
 
 TEST(MemoryPool_SegregatedStrategy, {
-	uf::MemoryPool pool;
-	uf::memory_pool::initialize(pool, 1024, uf::MemoryPool::Strategy::SEGREGATED, 16);
+	limen::MemoryPool pool;
+	limen::memory_pool::initialize(pool, 1024, limen::MemoryPool::Strategy::SEGREGATED, 16);
 
-	auto alloc1 = uf::memory_pool::allocate(pool, 20, 0);
+	auto alloc1 = limen::memory_pool::allocate(pool, 20, 0);
 	EXPECT_EQ(alloc1.size, 32);
 
-	auto alloc2 = uf::memory_pool::allocate(pool, 60, 0);
+	auto alloc2 = limen::memory_pool::allocate(pool, 60, 0);
 	EXPECT_EQ(alloc2.size, 64);
 
-	EXPECT_TRUE(uf::memory_pool::free(pool, (void*)alloc1.pointer, 32));
+	EXPECT_TRUE(limen::memory_pool::free(pool, (void*)alloc1.pointer, 32));
 
-	auto alloc3 = uf::memory_pool::allocate(pool, 30, 0);
+	auto alloc3 = limen::memory_pool::allocate(pool, 30, 0);
 	EXPECT_EQ(alloc3.size, 32);
 	EXPECT_EQ(alloc3.pointer, alloc1.pointer);
 
-	uf::memory_pool::destroy(pool);
+	limen::memory_pool::destroy(pool);
 })
 
 TEST(MemoryPool_BuddyStrategy, {
-	uf::MemoryPool pool;
-	uf::memory_pool::initialize(pool, 1024, uf::MemoryPool::Strategy::BUDDY, 64);
+	limen::MemoryPool pool;
+	limen::memory_pool::initialize(pool, 1024, limen::MemoryPool::Strategy::BUDDY, 64);
 
-	auto alloc1 = uf::memory_pool::allocate(pool, 100, 0);
+	auto alloc1 = limen::memory_pool::allocate(pool, 100, 0);
 	EXPECT_EQ(alloc1.size, 128);
 
-	auto alloc2 = uf::memory_pool::allocate(pool, 128, 0);
+	auto alloc2 = limen::memory_pool::allocate(pool, 128, 0);
 	EXPECT_EQ(alloc2.size, 128);
 
-	EXPECT_TRUE(uf::memory_pool::free(pool, (void*)alloc1.pointer, 128));
-	EXPECT_TRUE(uf::memory_pool::free(pool, (void*)alloc2.pointer, 128));
+	EXPECT_TRUE(limen::memory_pool::free(pool, (void*)alloc1.pointer, 128));
+	EXPECT_TRUE(limen::memory_pool::free(pool, (void*)alloc2.pointer, 128));
 
 
-	auto alloc3 = uf::memory_pool::allocate(pool, 256, 0);
+	auto alloc3 = limen::memory_pool::allocate(pool, 256, 0);
 	EXPECT_EQ(alloc3.size, 256);
 	EXPECT_EQ(alloc3.pointer, alloc1.pointer);
 
-	uf::memory_pool::destroy(pool);
+	limen::memory_pool::destroy(pool);
 })
 
 TEST(ReaderWriter_BasicTypes, {
-	uf::stl::vector<uint8_t> buffer;
-	uf::stl::writer writer(buffer, 0, false);
+	limen::stl::vector<uint8_t> buffer;
+	limen::stl::writer writer(buffer, 0, false);
 
 	uint32_t magic = 0xDEADBEEF;
 	float pi = 3.14159f;
@@ -95,7 +95,7 @@ TEST(ReaderWriter_BasicTypes, {
 
 	EXPECT_EQ(buffer.size(), sizeof(magic) + sizeof(pi) + sizeof(flag));
 
-	uf::stl::reader reader(buffer, 0, buffer.size(), true, false);
+	limen::stl::reader reader(buffer, 0, buffer.size(), true, false);
 
 	EXPECT_FALSE(reader.eof());
 	EXPECT_EQ(*reader.read<uint32_t>(), magic);
@@ -105,16 +105,16 @@ TEST(ReaderWriter_BasicTypes, {
 })
 
 TEST(ReaderWriter_Arrays, {
-	uf::stl::vector<uint8_t> buffer;
-	uf::stl::writer writer(buffer, 0, false);
+	limen::stl::vector<uint8_t> buffer;
+	limen::stl::writer writer(buffer, 0, false);
 
-	uf::stl::vector<int32_t> outData = { 10, 20, 30, 40, 50 };
+	limen::stl::vector<int32_t> outData = { 10, 20, 30, 40, 50 };
 	writer.write(outData);
 
 	EXPECT_EQ(buffer.size(), outData.size() * sizeof(int32_t));
 
-	uf::stl::reader reader(buffer, 0, buffer.size(), true, false);
-	uf::stl::vector<int32_t> inData;
+	limen::stl::reader reader(buffer, 0, buffer.size(), true, false);
+	limen::stl::vector<int32_t> inData;
 	bool success = reader.read(5, inData);
 
 	EXPECT_TRUE(success);
@@ -125,8 +125,8 @@ TEST(ReaderWriter_Arrays, {
 })
 
 TEST(ReaderWriter_SeekSkipReserve, {
-	uf::stl::vector<uint8_t> buffer;
-	uf::stl::writer writer(buffer, 0, false);
+	limen::stl::vector<uint8_t> buffer;
+	limen::stl::writer writer(buffer, 0, false);
 
 	uint32_t* reserved = writer.reserve<uint32_t>();
 	writer.skip(4);
@@ -138,7 +138,7 @@ TEST(ReaderWriter_SeekSkipReserve, {
 	writer.seek(0);
 	writer.write<uint32_t>(0xCAFEBABE);
 
-	uf::stl::reader reader(buffer, 0, buffer.size(), true, false);
+	limen::stl::reader reader(buffer, 0, buffer.size(), true, false);
 	EXPECT_EQ(*reader.read<uint32_t>(), 0xCAFEBABE);
 
 	reader.skip(4);
@@ -146,11 +146,11 @@ TEST(ReaderWriter_SeekSkipReserve, {
 })
 
 TEST(Reader_PeekAndZeroCopy, {
-	uf::stl::vector<uint8_t> buffer;
-	uf::stl::writer writer(buffer, 0, false);
+	limen::stl::vector<uint8_t> buffer;
+	limen::stl::writer writer(buffer, 0, false);
 	writer.write<uint64_t>(123456789012345);
 
-	uf::stl::reader readerZC(buffer, 0, buffer.size(), true, false);
+	limen::stl::reader readerZC(buffer, 0, buffer.size(), true, false);
 	const uint64_t* peekPtr = readerZC.peek<uint64_t>();
 	EXPECT_TRUE(peekPtr != nullptr);
 	EXPECT_EQ(*peekPtr, 123456789012345);
@@ -159,7 +159,7 @@ TEST(Reader_PeekAndZeroCopy, {
 	const uint64_t* readPtrZC = readerZC.read<uint64_t>();
 	EXPECT_EQ((uintptr_t)(peekPtr), (uintptr_t)(readPtrZC)); // fmt does NOT like this line
 
-	uf::stl::reader readerNZC(buffer, 0, buffer.size(), false, false);
+	limen::stl::reader readerNZC(buffer, 0, buffer.size(), false, false);
 	const uint64_t* readPtrNZC = readerNZC.read<uint64_t>();
 	EXPECT_TRUE(readPtrNZC != nullptr);
 	EXPECT_TRUE(readPtrNZC != (const uint64_t*)buffer.data());
@@ -167,9 +167,9 @@ TEST(Reader_PeekAndZeroCopy, {
 })
 
 TEST(ReaderWriter_Alignment, {
-	uf::stl::vector<uint8_t> buffer;
+	limen::stl::vector<uint8_t> buffer;
 
-	uf::stl::writer writer(buffer, 0, true);
+	limen::stl::writer writer(buffer, 0, true);
 
 	uint8_t smallByte = 0xAA;
 	uint32_t largeInt = 0xDEADBEEF;
@@ -180,22 +180,22 @@ TEST(ReaderWriter_Alignment, {
 	EXPECT_EQ(buffer.size(), 8);
 	EXPECT_EQ(writer.offset(), 8);
 
-	uf::stl::reader reader(buffer, 0, buffer.size(), true, true);
+	limen::stl::reader reader(buffer, 0, buffer.size(), true, true);
 
 	EXPECT_EQ(*reader.read<uint8_t>(), 0xAA);
 	EXPECT_EQ(*reader.read<uint32_t>(), 0xDEADBEEF);
 })
 
 TEST(ReaderWriter_BoundsChecking, {
-	uf::stl::vector<uint8_t> buffer;
-	uf::stl::writer writer(buffer, 0, false);
+	limen::stl::vector<uint8_t> buffer;
+	limen::stl::writer writer(buffer, 0, false);
 
 	writer.write<uint32_t>(100);
 	writer.write<uint32_t>(200);
 
 	EXPECT_EQ(buffer.size(), 8);
 
-	uf::stl::reader reader(buffer, 0, buffer.size(), true, false);
+	limen::stl::reader reader(buffer, 0, buffer.size(), true, false);
 
 	EXPECT_EQ(*reader.read<uint32_t>(), 100);
 	EXPECT_EQ(reader.remaining(), 4);
@@ -210,15 +210,15 @@ TEST(ReaderWriter_BoundsChecking, {
 })
 
 TEST(Reader_ArrayNonZeroCopy, {
-	uf::stl::vector<uint8_t> buffer;
-	uf::stl::writer writer(buffer, 0, false);
+	limen::stl::vector<uint8_t> buffer;
+	limen::stl::writer writer(buffer, 0, false);
 
-	uf::stl::vector<float> outData = { 1.1f, 2.2f, 3.3f, 4.4f };
+	limen::stl::vector<float> outData = { 1.1f, 2.2f, 3.3f, 4.4f };
 	writer.write(outData);
 
-	uf::stl::reader reader(buffer, 0, buffer.size(), false, false);
+	limen::stl::reader reader(buffer, 0, buffer.size(), false, false);
 
-	uf::stl::vector<float> inData;
+	limen::stl::vector<float> inData;
 	bool success = reader.read(4, inData);
 
 	EXPECT_TRUE(success);

@@ -1,19 +1,19 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/device.h>
-#include <uf/ext/opengl/initializers.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/memory/pool.h>
-#include <uf/ext/openvr/openvr.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/device.h>
+#include <limen/ext/opengl/initializers.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/ext/openvr/openvr.h>
+#include <limen/utils/memory/memcpy.h>
 
 #include <set>
 #include <map>
 
-#include <uf/utils/serialize/serializer.h>
+#include <limen/utils/serialize/serializer.h>
 
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 namespace {
 	namespace buffers {
 		struct Pair {
@@ -21,9 +21,9 @@ namespace {
 			size_t index = 0;
 			size_t size = 0;
 		};
-		uf::stl::vector<void*> local;
-		uf::stl::vector<void*> aliases;
-		uf::stl::vector<::buffers::Pair> type;
+		limen::stl::vector<void*> local;
+		limen::stl::vector<void*> aliases;
+		limen::stl::vector<::buffers::Pair> type;
 	}
 }
 #endif
@@ -37,7 +37,7 @@ void ext::opengl::Device::HandlePool::allocate( size_t count ) {
 	available.resize(initial + count);
 	switch ( type ) {
 		case enums::Command::GENERATE_TEXTURE: GL_ERROR_CHECK(glGenTextures(count, &available[initial])); break;
-	#if !UF_USE_OPENGL_FIXED_FUNCTION
+	#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 		case enums::Command::GENERATE_BUFFER: GL_ERROR_CHECK(glGenBuffers(count, &available[initial])); break;
 	#endif
 	}
@@ -45,7 +45,7 @@ void ext::opengl::Device::HandlePool::allocate( size_t count ) {
 void ext::opengl::Device::HandlePool::clear() {
 	switch ( type ) {
 		case enums::Command::GENERATE_TEXTURE: GL_ERROR_CHECK(glDeleteTextures(available.size(), &available[0])); break;
-	#if !UF_USE_OPENGL_FIXED_FUNCTION
+	#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 		case enums::Command::GENERATE_BUFFER: GL_ERROR_CHECK(glDeleteBuffers(available.size(), &available[0])); break;
 	#endif
 	}
@@ -58,7 +58,7 @@ bool ext::opengl::Device::HandlePool::used( ext::opengl::Device::HandlePool::han
 size_t ext::opengl::Device::HandlePool::alloc( ext::opengl::Device::HandlePool::handle_t& target ) {
 	switch ( type ) {
 		case enums::Command::GENERATE_TEXTURE: if ( glIsTexture(target) ) return SIZE_MAX; break;
-	#if !UF_USE_OPENGL_FIXED_FUNCTION
+	#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 		case enums::Command::GENERATE_BUFFER: if ( glIsBuffer(target) ) return SIZE_MAX; break;
 	#endif
 	}
@@ -80,7 +80,7 @@ void ext::opengl::Device::HandlePool::free( ext::opengl::Device::HandlePool::han
 
 	switch ( type ) {
 		case enums::Command::GENERATE_TEXTURE: if ( glIsTexture(index) ) glDeleteTextures(1, &index); break;
-	#if !UF_USE_OPENGL_FIXED_FUNCTION
+	#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 		case enums::Command::GENERATE_BUFFER: if ( glIsBuffer(index) ) glDeleteBuffers(1, &index); break;
 	#endif
 	}
@@ -90,21 +90,21 @@ void ext::opengl::Device::initialize() {
 	spec::Context::globalInit();
 	activateContext();
 
-#if UF_USE_OPENGL_GLDC
+#if LIMEN_USE_OPENGL_GLDC
 	GLdcConfig config;
 	glKosInitConfig(&config);
 	config.fsaa_enabled = GL_FALSE;
 	glKosInitEx(&config);
-#elif UF_ENV_DREAMCAST
+#elif LIMEN_ENV_DREAMCAST
 	glKosInit();
 #else
 	glewExperimental = GL_TRUE;
 	GLenum error;
 	if ( (error = glewInit()) != GLEW_OK ) {
-		UF_EXCEPTION("ERROR: {}", (const char*) glewGetErrorString(error));
+		LIMEN_EXCEPTION("ERROR: {}", (const char*) glewGetErrorString(error));
 	}
 #endif
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 	{
 		::buffers::type.emplace_back(::buffers::Pair{.aliased = false, .index = 0, .size = 0});
 		::buffers::local.emplace_back((void*) NULL);
@@ -133,14 +133,14 @@ void ext::opengl::Device::destroy() {
 	spec::Context::globalCleanup();
 }
 spec::Context& ext::opengl::Device::activateContext() {
-	return activateContext( uf::thread::current_id() );
+	return activateContext( limen::thread::current_id() );
 }
-spec::Context& ext::opengl::Device::activateContext( uf::thread::id_t id ) {
+spec::Context& ext::opengl::Device::activateContext( limen::thread::id_t id ) {
 	bool exists = this->contexts.has(id);
 	auto& context = this->contexts.get(id);
 	if ( !exists ) {
 		// the platform's window is the only one a context can be created in (the headless window has nothing to draw into)
-		if ( this->window->native().kind == uf::Window::Native::Kind::Headless ) UF_EXCEPTION("OpenGL needs a window to draw into, and this one is headless");
+		if ( this->window->native().kind == limen::Window::Native::Kind::Headless ) LIMEN_EXCEPTION("OpenGL needs a window to draw into, and this one is headless");
 		context = (spec::Context*) spec::uni::Context::create( contextSettings, static_cast<const spec::Context::window_t&>( *this->window ) );
 	}
 	context->setActive(true);
@@ -150,7 +150,7 @@ spec::Context& ext::opengl::Device::activateContext( uf::thread::id_t id ) {
 GLuint ext::opengl::Device::createBuffer( enums::Buffer::type_t usage, GLsizeiptr size, void* data, bool aliased ) {
 	GLuint index = 0;
 // GPU-based buffer
-#if !UF_USE_OPENGL_FIXED_FUNCTION
+#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 	GLenum usage;
 	if ( usage & enums::Buffer::STREAM ) {
 		if ( usage & enums::Buffer::DRAW ) usage = GL_STREAM_DRAW;
@@ -185,19 +185,19 @@ GLuint ext::opengl::Device::createBuffer( enums::Buffer::type_t usage, GLsizeipt
 
 	auto& buffer = ::buffers::local.emplace_back();
 	size_t requestedSize = (size_t) size;
-#if UF_MEMORYPOOL_INVALID_MALLOC
-	buffer = uf::memory_pool::global.alloc( requestedSize );
+#if LIMEN_MEMORYPOOL_INVALID_MALLOC
+	buffer = limen::memory_pool::alloc( limen::memory_pool::global,  requestedSize );
 #else
-	uf::MemoryPool* memoryPool = uf::memory_pool::global.size() > 0 ? &uf::memory_pool::global : NULL;
+	limen::MemoryPool* memoryPool = limen::memory_pool::size( limen::memory_pool::global ) > 0 ? &limen::memory_pool::global : NULL;
 	if ( memoryPool ) buffer = memoryPool->alloc( requestedSize );
-	else buffer = uf::allocator::malloc_m( requestedSize ); // allocate data for the userdata struct, and then some
+	else buffer = limen::allocator::malloc_m( requestedSize ); // allocate data for the userdata struct, and then some
 #endif
-	if ( data ) uf::stl::memcpy( buffer, data, requestedSize );
+	if ( data ) limen::stl::memcpy( buffer, data, requestedSize );
 	else memset( buffer, 0, requestedSize );
 #endif
 	return index;
 }
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 void* ext::opengl::Device::getBuffer( GLuint index ) {
 	if ( !index || index >= ::buffers::type.size() ) return NULL;
 	const auto& type = ::buffers::type.at(index);
@@ -205,7 +205,7 @@ void* ext::opengl::Device::getBuffer( GLuint index ) {
 }
 #endif
 void ext::opengl::Device::destroyBuffer( GLuint& index ) {
-#if !UF_USE_OPENGL_FIXED_FUNCTION
+#if !LIMEN_USE_OPENGL_FIXED_FUNCTION
 // glDeleteBuffers
 	//if ( glIsBuffer(index) ) GL_ERROR_CHECK(glDeleteBuffers(1, index));
 	buffers.free(index);
@@ -218,10 +218,10 @@ void ext::opengl::Device::destroyBuffer( GLuint& index ) {
 
 	auto& buffer = ::buffers::local[type.index];
 	if ( buffer ) {
-	#if UF_MEMORYPOOL_INVALID_FREE
-		uf::memory_pool::global.free( buffer, type.size );
+	#if LIMEN_MEMORYPOOL_INVALID_FREE
+		limen::memory_pool::free( limen::memory_pool::global,  buffer, type.size );
 	#else
-		uf::MemoryPool* memoryPool = uf::memory_pool::global.size() > 0 ? &uf::memory_pool::global : NULL;
+		limen::MemoryPool* memoryPool = limen::memory_pool::size( limen::memory_pool::global ) > 0 ? &limen::memory_pool::global : NULL;
 		if ( memoryPool ) memoryPool->free( buffer, type.size );
 		else free( buffer, type.size );
 	#endif

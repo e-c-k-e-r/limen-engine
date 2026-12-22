@@ -1,16 +1,16 @@
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/utils/mesh/skinning.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/utils/mesh/skinning.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/tests/tests.h>
 #include <cmath>
 
 namespace {
 	// a skinned mesh of `count` vertices: positions over tens of metres, UVs tiled past 1, STs in 0-1, four joints of 40 and weights summing to 1
-	uf::Mesh skinnedOf( size_t count, uint32_t indexBase = 0 ) {
-		uf::Mesh mesh;
-		mesh.bind<uf::graph::mesh::Skinned, uint32_t>();
-		uf::stl::vector<uf::graph::mesh::Skinned> vertices( count );
+	limen::Mesh skinnedOf( size_t count, uint32_t indexBase = 0 ) {
+		limen::Mesh mesh;
+		mesh.bind<limen::graph::mesh::Skinned, uint32_t>();
+		limen::stl::vector<limen::graph::mesh::Skinned> vertices( count );
 		for ( size_t i = 0; i < count; ++i ) {
 			auto& v = vertices[i];
 			const float t = (float) i / (float) count;
@@ -22,8 +22,8 @@ namespace {
 			const float a = 0.1f + 0.8f * t, b = ( 1.0f - a ) * 0.7f;
 			v.weights = { a, b, ( 1.0f - a - b ) * 0.5f, ( 1.0f - a - b ) * 0.5f };
 		}
-		mesh.insertVertices<uf::graph::mesh::Skinned>( vertices );
-		uf::stl::vector<uint32_t> indices;
+		mesh.insertVertices<limen::graph::mesh::Skinned>( vertices );
+		limen::stl::vector<uint32_t> indices;
 		for ( size_t i = 0; i + 2 < count; ++i ) { indices.emplace_back( indexBase + (uint32_t) i ); indices.emplace_back( indexBase + (uint32_t) i + 1 ); indices.emplace_back( indexBase + (uint32_t) i + 2 ); }
 		mesh.insertIndices<uint32_t>( indices );
 		mesh.updateDescriptor();
@@ -34,8 +34,8 @@ namespace {
 // a minified mesh keeps what draws it (positions, UVs, STs as 16-bit integers over their range, a skin's joints and weights as bytes, 16-bit indices) and
 // reads back as it was, to half a step of its range
 TEST(Mesh_MinifiedReadsBackAsItWasToHalfAStep, {
-	const uf::Mesh whole = skinnedOf( 500 );
-	uf::Mesh minified = whole.copy();
+	const limen::Mesh whole = skinnedOf( 500 );
+	limen::Mesh minified = whole.copy();
 	minified.minify();
 	EXPECT_EQ( minified.buffer_views.size(), (size_t) 1 );
 	if ( minified.buffer_views.size() != 1 || whole.buffer_views.size() != 1 ) return;
@@ -43,54 +43,54 @@ TEST(Mesh_MinifiedReadsBackAsItWasToHalfAStep, {
 	const auto& to = minified.buffer_views.front();
 	EXPECT_FALSE( to.has( "normal" ) );
 	EXPECT_FALSE( to.has( "tangent" ) );
-	EXPECT_EQ( to["position"].type(), uf::renderer::enums::Type::SHORT );
+	EXPECT_EQ( to["position"].type(), limen::renderer::enums::Type::SHORT );
 	EXPECT_TRUE( to["position"].attribute.descriptor.quantized() );
-	EXPECT_EQ( to["uv"].type(), uf::renderer::enums::Type::SHORT );
-	EXPECT_EQ( to["joints"].type(), uf::renderer::enums::Type::UBYTE );
-	EXPECT_EQ( to["weights"].type(), uf::renderer::enums::Type::UBYTE );
+	EXPECT_EQ( to["uv"].type(), limen::renderer::enums::Type::SHORT );
+	EXPECT_EQ( to["joints"].type(), limen::renderer::enums::Type::UBYTE );
+	EXPECT_EQ( to["weights"].type(), limen::renderer::enums::Type::UBYTE );
 	EXPECT_EQ( to["index"].stride(), sizeof( uint16_t ) );
 	// (positions over 120 m: a step of 120 / 65534 m)
 	const float positionStep = 120.0f / 65534.0f, uvStep = 15.0f / 65534.0f;
 	for ( size_t i = 0; i < whole.vertex.count; ++i ) {
-		const auto p = uf::mesh::fetchVertexAttribute<pod::Vector3f>( from, from["position"], i ), q = uf::mesh::fetchVertexAttribute<pod::Vector3f>( to, to["position"], i );
+		const auto p = limen::mesh::fetchVertexAttribute<pod::Vector3f>( from, from["position"], i ), q = limen::mesh::fetchVertexAttribute<pod::Vector3f>( to, to["position"], i );
 		EXPECT_NEAR( p.x, q.x, positionStep * 0.51f );
 		EXPECT_NEAR( p.y, q.y, positionStep * 0.51f );
 		EXPECT_NEAR( p.z, q.z, positionStep * 0.51f );
-		const auto u = uf::mesh::fetchVertexAttribute<pod::Vector2f>( from, from["uv"], i ), w = uf::mesh::fetchVertexAttribute<pod::Vector2f>( to, to["uv"], i );
+		const auto u = limen::mesh::fetchVertexAttribute<pod::Vector2f>( from, from["uv"], i ), w = limen::mesh::fetchVertexAttribute<pod::Vector2f>( to, to["uv"], i );
 		EXPECT_NEAR( u.x, w.x, uvStep * 0.51f );
 		EXPECT_NEAR( u.y, w.y, uvStep * 0.51f );
-		const auto s = uf::mesh::fetchVertexAttribute<pod::Vector2f>( from, from["st"], i ), t = uf::mesh::fetchVertexAttribute<pod::Vector2f>( to, to["st"], i );
+		const auto s = limen::mesh::fetchVertexAttribute<pod::Vector2f>( from, from["st"], i ), t = limen::mesh::fetchVertexAttribute<pod::Vector2f>( to, to["st"], i );
 		EXPECT_NEAR( s.x, t.x, 1.0f / 65534.0f );
-		const auto j = uf::mesh::fetchVertexAttribute<pod::Vector4us>( from, from["joints"], i ), k = uf::mesh::fetchVertexAttribute<pod::Vector4us>( to, to["joints"], i );
+		const auto j = limen::mesh::fetchVertexAttribute<pod::Vector4us>( from, from["joints"], i ), k = limen::mesh::fetchVertexAttribute<pod::Vector4us>( to, to["joints"], i );
 		for ( int c = 0; c < 4; ++c ) EXPECT_EQ( j[c], k[c] );
-		const auto a = uf::mesh::fetchVertexAttribute<pod::Vector4f>( from, from["weights"], i ), b = uf::mesh::fetchVertexAttribute<pod::Vector4f>( to, to["weights"], i );
+		const auto a = limen::mesh::fetchVertexAttribute<pod::Vector4f>( from, from["weights"], i ), b = limen::mesh::fetchVertexAttribute<pod::Vector4f>( to, to["weights"], i );
 		float sum = 0;
 		for ( int c = 0; c < 4; ++c ) { EXPECT_NEAR( a[c], b[c], 1.0f / 255.0f ); sum += b[c]; }
 		EXPECT_NEAR( sum, 1.0f, 1.0e-5f );
 	}
-	for ( size_t t = 0; t < whole.index.count; ++t ) EXPECT_EQ( uf::mesh::fetchIndex( from, from["index"], t ), uf::mesh::fetchIndex( to, to["index"], t ) );
+	for ( size_t t = 0; t < whole.index.count; ++t ) EXPECT_EQ( limen::mesh::fetchIndex( from, from["index"], t ), limen::mesh::fetchIndex( to, to["index"], t ) );
 })
 
 // indices past 16 bits stay 32-bit (all ones of 16 bits ends a strip)
 TEST(Mesh_IndicesPastSixteenBitsStayWide, {
-	uf::Mesh mesh = skinnedOf( 8, 0xFFFF - 4 );
+	limen::Mesh mesh = skinnedOf( 8, 0xFFFF - 4 );
 	mesh.narrowIndices();
 	EXPECT_EQ( mesh.index.attributes.front().descriptor.size, sizeof( uint32_t ) );
-	uf::Mesh narrow = skinnedOf( 8, 0xFFFF - 10 );
+	limen::Mesh narrow = skinnedOf( 8, 0xFFFF - 10 );
 	narrow.narrowIndices();
 	EXPECT_EQ( narrow.index.attributes.front().descriptor.size, sizeof( uint16_t ) );
 })
 
 // a minified mesh that keeps its normals keeps them octahedral, in two bytes, within a couple of degrees
 TEST(Mesh_MinifiedNormalsAreOctahedralToACoupleOfDegrees, {
-	uf::Mesh whole = skinnedOf( 200 );
+	limen::Mesh whole = skinnedOf( 200 );
 	auto& view = whole.buffer_views.front();
 	auto* normals = (pod::Vector3f*) const_cast<void*>( view["normal"].data() );
 	for ( size_t i = 0; i < whole.vertex.count; ++i ) {
 		const float a = i * 0.731f, b = i * 0.377f;
 		normals[i] = { std::cos( a ) * std::sin( b ), std::cos( b ), std::sin( a ) * std::sin( b ) };
 	}
-	uf::Mesh minified = whole.copy();
+	limen::Mesh minified = whole.copy();
 	minified.minify( { .normals = true } );
 	const auto& from = whole.buffer_views.front();
 	const auto& to = minified.buffer_views.front();
@@ -98,17 +98,17 @@ TEST(Mesh_MinifiedNormalsAreOctahedralToACoupleOfDegrees, {
 	if ( !to.has( "normal" ) ) return;
 	EXPECT_EQ( to["normal"].attribute.descriptor.size, (size_t) 2 );
 	for ( size_t i = 0; i < whole.vertex.count; ++i ) {
-		const auto n = uf::mesh::fetchVertexAttribute<pod::Vector3f>( from, from["normal"], i ), m = uf::mesh::fetchVertexAttribute<pod::Vector3f>( to, to["normal"], i );
-		EXPECT_NEAR( uf::vector::norm( m ), 1.0f, 1.0e-4f );
-		EXPECT_GT( uf::vector::dot( n, m ), std::cos( 2.0f * 3.14159265f / 180.0f ) );
+		const auto n = limen::mesh::fetchVertexAttribute<pod::Vector3f>( from, from["normal"], i ), m = limen::mesh::fetchVertexAttribute<pod::Vector3f>( to, to["normal"], i );
+		EXPECT_NEAR( limen::vector::norm( m ), 1.0f, 1.0e-4f );
+		EXPECT_GT( limen::vector::dot( n, m ), std::cos( 2.0f * 3.14159265f / 180.0f ) );
 	}
 })
 
 // a skin's bounds hold each of its vertices as its joints move them (turned, scaled, moved), worked out from the joints alone; none for weights that do
 // not sum to one
 TEST(Skin_BoundsHoldWhatItsJointsMove, {
-	uf::Mesh mesh = skinnedOf( 300 );
-	const uf::Mesh::Attribute* position = NULL, * joints = NULL, * weights = NULL;
+	limen::Mesh mesh = skinnedOf( 300 );
+	const limen::Mesh::Attribute* position = NULL, * joints = NULL, * weights = NULL;
 	for ( const auto& attribute : mesh.vertex.attributes ) {
 		if ( attribute.descriptor.name == "position" ) position = &attribute;
 		else if ( attribute.descriptor.name == "joints" ) joints = &attribute;
@@ -118,14 +118,14 @@ TEST(Skin_BoundsHoldWhatItsJointsMove, {
 	if ( !position || !joints || !weights ) return;
 	pod::DrawCommand command = {};
 	command.vertices = (uint32_t) mesh.vertex.count;
-	uf::mesh::Skin skin;
+	limen::mesh::Skin skin;
 	skin.prepare( *position, *joints, *weights, &command, 1, mesh.vertex.count );
-	uf::stl::vector<pod::Matrix4f> matrices( 40 );
-	uf::stl::vector<pod::Vector3f> out( mesh.vertex.count );
+	limen::stl::vector<pod::Matrix4f> matrices( 40 );
+	limen::stl::vector<pod::Vector3f> out( mesh.vertex.count );
 	for ( int pose = 0; pose < 4; ++pose ) {
 		for ( size_t j = 0; j < matrices.size(); ++j ) {
 			const float a = 0.37f * j + pose, s = 0.5f + 0.05f * ( ( j + pose ) % 9 );
-			auto& m = matrices[j] = uf::quaternion::matrix( uf::quaternion::axisAngle( uf::vector::normalize( pod::Vector3f{ std::sin( a ), 1.0f, std::cos( 2 * a ) } ), a ) );
+			auto& m = matrices[j] = limen::quaternion::matrix( limen::quaternion::axisAngle( limen::vector::normalize( pod::Vector3f{ std::sin( a ), 1.0f, std::cos( 2 * a ) } ), a ) );
 			for ( int c = 0; c < 12; ++c ) m[c] *= s;
 			m[12] = 3.0f * std::sin( a * 3 ); m[13] = pose - 2.0f; m[14] = 10.0f * std::cos( a );
 		}
@@ -139,7 +139,7 @@ TEST(Skin_BoundsHoldWhatItsJointsMove, {
 	}
 	// (one vertex's weights not summing to one)
 	( (float*) ( (uint8_t*) weights->pointer + weights->stride * 7 ) )[0] += 0.25f;
-	uf::mesh::Skin off;
+	limen::mesh::Skin off;
 	off.prepare( *position, *joints, *weights, &command, 1, mesh.vertex.count );
 	pod::Vector3f min, max;
 	EXPECT_FALSE( off.bounds( 0, matrices.data(), matrices.size(), 0, min, max ) );
@@ -148,8 +148,8 @@ TEST(Skin_BoundsHoldWhatItsJointsMove, {
 // a skin applied is each vertex's joints' matrices over it, weighted and summed in its joints' order (its normal by their turns), as the mesh's attributes
 // say: one with no weight is where it is, a joint past those given moves nothing, each draw writes its own vertices
 TEST(Skin_AppliedIsEachVertexsJointsWeighted, {
-	uf::Mesh mesh = skinnedOf( 300 );
-	const uf::Mesh::Attribute* position = NULL, * joints = NULL, * weights = NULL, * normal = NULL;
+	limen::Mesh mesh = skinnedOf( 300 );
+	const limen::Mesh::Attribute* position = NULL, * joints = NULL, * weights = NULL, * normal = NULL;
 	for ( const auto& attribute : mesh.vertex.attributes ) {
 		if ( attribute.descriptor.name == "position" ) position = &attribute;
 		else if ( attribute.descriptor.name == "joints" ) joints = &attribute;
@@ -171,24 +171,24 @@ TEST(Skin_AppliedIsEachVertexsJointsWeighted, {
 	pod::DrawCommand commands[2] = {};
 	commands[0].vertices = 120;
 	commands[1].vertexID = 120; commands[1].vertices = (uint32_t) mesh.vertex.count - 120;
-	uf::mesh::Skin skin;
+	limen::mesh::Skin skin;
 	skin.prepare( *position, *joints, *weights, commands, 2, mesh.vertex.count, normal );
 	// (two instances' joints, the second's at 40)
-	uf::stl::vector<pod::Matrix4f> matrices( 80 );
+	limen::stl::vector<pod::Matrix4f> matrices( 80 );
 	for ( size_t j = 0; j < matrices.size(); ++j ) {
 		const float a = 0.37f * j, s = 0.5f + 0.05f * ( j % 9 );
-		auto& m = matrices[j] = uf::quaternion::matrix( uf::quaternion::axisAngle( uf::vector::normalize( pod::Vector3f{ std::sin( a ), 1.0f, std::cos( 2 * a ) } ), a ) );
+		auto& m = matrices[j] = limen::quaternion::matrix( limen::quaternion::axisAngle( limen::vector::normalize( pod::Vector3f{ std::sin( a ), 1.0f, std::cos( 2 * a ) } ), a ) );
 		for ( int c = 0; c < 12; ++c ) m[c] *= s;
 		m[12] = 3.0f * std::sin( a * 3 ); m[13] = 1.0f - 0.1f * j; m[14] = 10.0f * std::cos( a );
 	}
 	for ( const size_t given : { (size_t) 80, (size_t) 70 } ) { // (70: the second instance's joints 30 to 39 not given)
-		uf::stl::vector<pod::Vector3f> out( mesh.vertex.count ), turned( mesh.vertex.count );
+		limen::stl::vector<pod::Vector3f> out( mesh.vertex.count ), turned( mesh.vertex.count );
 		for ( size_t d = 0; d < 2; ++d ) skin.apply( d, matrices.data(), given, 40, out.data(), out.size(), turned.data() );
 		size_t wrong = 0;
 		for ( size_t v = 0; v < mesh.vertex.count; ++v ) {
-			const auto j = uf::mesh::fetchVertexAttribute<pod::Vector4us>( view, view["joints"], v );
-			const auto w = uf::mesh::fetchVertexAttribute<pod::Vector4f>( view, view["weights"], v );
-			const auto p = uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, view["position"], v );
+			const auto j = limen::mesh::fetchVertexAttribute<pod::Vector4us>( view, view["joints"], v );
+			const auto w = limen::mesh::fetchVertexAttribute<pod::Vector4f>( view, view["weights"], v );
+			const auto p = limen::mesh::fetchVertexAttribute<pod::Vector3f>( view, view["position"], v );
 			int order[4] = { 0, 1, 2, 3 };
 			std::stable_sort( order, order + 4, [&]( int a, int b ) { return j[a] < j[b]; } );
 			pod::Vector3f expected = {}, expectedNormal = {};
@@ -198,8 +198,8 @@ TEST(Skin_AppliedIsEachVertexsJointsWeighted, {
 				moved = true;
 				if ( 40 + j[k] >= given ) continue;
 				const auto& m = matrices[40 + j[k]];
-				expected += uf::matrix::multiply( m, p, 1.0f ) * w[k];
-				expectedNormal += uf::matrix::multiply( m, normals[v], 0.0f ) * w[k];
+				expected += limen::matrix::multiply( m, p, 1.0f ) * w[k];
+				expectedNormal += limen::matrix::multiply( m, normals[v], 0.0f ) * w[k];
 			}
 			if ( !moved ) { expected = p; expectedNormal = normals[v]; }
 			for ( int c = 0; c < 3; ++c ) {
@@ -213,7 +213,7 @@ TEST(Skin_AppliedIsEachVertexsJointsWeighted, {
 
 // a draw command or index given by its address is what is there, not the address's own bytes (the value templates take no pointers)
 TEST(Mesh_AnInsertGivenAnAddressTakesWhatIsThere, {
-	uf::Mesh mesh;
+	limen::Mesh mesh;
 	mesh.bindIndirect<pod::DrawCommand>();
 	mesh.bind<pod::Vertex_3F, uint32_t>();
 	pod::DrawCommand command = {};

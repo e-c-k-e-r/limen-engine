@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 #include <texconv/twiddler.h>
 

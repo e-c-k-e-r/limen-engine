@@ -1,6 +1,6 @@
-#include <uf/ext/lua/lua.h>
-#if UF_USE_LUA
-#include <uf/utils/math/physics.h>
+#include <limen/ext/lua/lua.h>
+#if LIMEN_USE_LUA
+#include <limen/utils/math/physics.h>
 
 namespace binds {
 	double elapsed( pod::Timer<>& self ) { return self.elapsed().asDouble(); }
@@ -16,13 +16,13 @@ namespace binds {
 	void startNow( pod::Timer<>& self ) { self.start(); }
 }
 
-#include <uf/ext/lua/component.h>
-UF_LUA_REGISTER_COMPONENT(pod::Timer<>)
+#include <limen/ext/lua/component.h>
+LIMEN_LUA_REGISTER_COMPONENT(pod::Timer<>)
 
 // bound by the Lua C API (native.h), as Sol had it: no constructor but Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static uf::StaticInitialization nativeTimer( []{
+	static limen::StaticInitialization nativeTimer( []{
 		ext::lua::onInitialization( []{
 			Class<pod::Timer<>>( ext::lua::state.lua_state(), "Timer" )
 				.method<&binds::elapsed>( "elapsed" )

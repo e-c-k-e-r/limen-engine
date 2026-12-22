@@ -1,14 +1,14 @@
-// The engine's binary stream (`test Stream`): what uf::stl::writer writes, byte for byte, and uf::stl::reader reads back
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/utils/tests/tests.h>
+// The engine's binary stream (`test Stream`): what limen::stl::writer writes, byte for byte, and limen::stl::reader reads back
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
-	bool bytesAre( const uf::stl::vector<uint8_t>& got, const uf::stl::vector<uint8_t>& want ) { return got == want; }
+	bool bytesAre( const limen::stl::vector<uint8_t>& got, const limen::stl::vector<uint8_t>& want ) { return got == want; }
 }
 
 TEST(Stream_ValuesAreWrittenAsTheirLittleEndianBytesAndVarintsSevenBitsAByte, {
-	uf::stl::writer writer;
+	limen::stl::writer writer;
 	writer.u32( 0x01020304 );
 	writer.u16( 0xBEEF );
 	writer.varint( 300 );
@@ -18,7 +18,7 @@ TEST(Stream_ValuesAreWrittenAsTheirLittleEndianBytesAndVarintsSevenBitsAByte, {
 	writer.f32( 1.0f );
 	EXPECT_TRUE( bytesAre( writer.data(), { 0x04, 0x03, 0x02, 0x01, 0xEF, 0xBE, 0xAC, 0x02, 0x01, 0x02, 0x02, 'a', 'b', 0x00, 0x00, 0x80, 0x3F } ) );
 
-	uf::stl::reader reader( writer.data() );
+	limen::stl::reader reader( writer.data() );
 	EXPECT_EQ( reader.u32(), 0x01020304u );
 	EXPECT_EQ( reader.u16(), (uint16_t) 0xBEEF );
 	EXPECT_EQ( reader.varint(), (uint64_t) 300 );
@@ -30,14 +30,14 @@ TEST(Stream_ValuesAreWrittenAsTheirLittleEndianBytesAndVarintsSevenBitsAByte, {
 })
 
 TEST(Stream_AnAlignedWriterPadsWithZerosAndAnAlignedReaderSkipsThem, {
-	uf::stl::writer aligned( true );
+	limen::stl::writer aligned( true );
 	aligned.u8( 0xAA );
 	aligned.u32( 0xDEADBEEF );
 	aligned.u8( 0xBB );
 	aligned.u16( 0x1234 );
 	EXPECT_TRUE( bytesAre( aligned.data(), { 0xAA, 0, 0, 0, 0xEF, 0xBE, 0xAD, 0xDE, 0xBB, 0, 0x34, 0x12 } ) );
 
-	uf::stl::reader reader( aligned.data().data(), aligned.size(), true, true );
+	limen::stl::reader reader( aligned.data().data(), aligned.size(), true, true );
 	EXPECT_EQ( reader.u8(), (uint8_t) 0xAA );
 	EXPECT_EQ( reader.u32(), 0xDEADBEEFu );
 	EXPECT_EQ( *reader.read<uint8_t>(), (uint8_t) 0xBB );
@@ -45,7 +45,7 @@ TEST(Stream_AnAlignedWriterPadsWithZerosAndAnAlignedReaderSkipsThem, {
 	EXPECT_TRUE( reader.eof() && reader.ok() );
 
 	// unaligned, as records are: nothing between
-	uf::stl::writer packed;
+	limen::stl::writer packed;
 	packed.u8( 0xAA );
 	packed.u32( 0xDEADBEEF );
 	EXPECT_EQ( packed.size(), (size_t) 5 );
@@ -56,41 +56,41 @@ TEST(Stream_AnAlignedWriterPadsWithZerosAndAnAlignedReaderSkipsThem, {
 })
 
 TEST(Stream_AWriterOwnsItsBufferAndACopyOwnsACopy, {
-	uf::stl::writer writer;
+	limen::stl::writer writer;
 	writer.u32( 5 );
-	uf::stl::writer copy = writer;
+	limen::stl::writer copy = writer;
 	copy.u8( 1 );
 	EXPECT_EQ( writer.size(), (size_t) 4 );
 	EXPECT_EQ( copy.size(), (size_t) 5 );
 
-	uf::stl::writer moved = std::move( copy );
+	limen::stl::writer moved = std::move( copy );
 	moved.u8( 2 );
 	EXPECT_EQ( moved.size(), (size_t) 6 );
 
 	// an array by a pointer that is not const: its elements, not the pointer
 	uint16_t values[3] = { 1, 2, 3 };
 	uint16_t* pointer = values;
-	uf::stl::writer array;
+	limen::stl::writer array;
 	array.write( pointer, 3 );
 	EXPECT_TRUE( bytesAre( array.data(), { 1, 0, 2, 0, 3, 0 } ) );
 
 	// one given a buffer writes into it, at its offset
-	uf::stl::vector<uint8_t> buffer( 2, 0xFF );
-	uf::stl::writer into( buffer, 2u );
+	limen::stl::vector<uint8_t> buffer( 2, 0xFF );
+	limen::stl::writer into( buffer, 2u );
 	into.u16( 0x0102 );
 	EXPECT_TRUE( bytesAre( buffer, { 0xFF, 0xFF, 0x02, 0x01 } ) );
-	uf::stl::writer alias = into;
+	limen::stl::writer alias = into;
 	alias.u8( 3 );
 	EXPECT_EQ( buffer.size(), (size_t) 5 );
 })
 
 TEST(Stream_AReaderPastItsEndReadsZerosIsNotOkAndAWindowIsReadFromItsOwnStart, {
-	uf::stl::writer writer;
+	limen::stl::writer writer;
 	writer.u8( 7 );
 	writer.u32( 0x11223344 );
 	writer.u8( 9 );
 
-	uf::stl::reader reader( writer.data() );
+	limen::stl::reader reader( writer.data() );
 	EXPECT_EQ( reader.u8(), (uint8_t) 7 );
 	auto window = reader.window( 4 );
 	EXPECT_EQ( window.offset(), 0u );
@@ -104,8 +104,8 @@ TEST(Stream_AReaderPastItsEndReadsZerosIsNotOkAndAWindowIsReadFromItsOwnStart, {
 	EXPECT_EQ( reader.remaining(), 0u );
 
 	// a length past the buffer's end is cut to it
-	uf::stl::vector<uint8_t> buffer = { 1, 2, 3, 4, 5, 6 };
-	uf::stl::reader cut( buffer, 4, 1000 );
+	limen::stl::vector<uint8_t> buffer = { 1, 2, 3, 4, 5, 6 };
+	limen::stl::reader cut( buffer, 4, 1000 );
 	EXPECT_EQ( cut.remaining(), 2u );
 	EXPECT_TRUE( cut.read<uint32_t>() == nullptr );
 	EXPECT_FALSE( cut.ok() );

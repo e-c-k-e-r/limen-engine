@@ -1,14 +1,14 @@
-#include <uf/engine/object/freeze.h>
+#include <limen/engine/object/freeze.h>
 
-#include <uf/utils/math/physics.h>
-#include <uf/engine/object/behavior.h>
+#include <limen/utils/math/physics.h>
+#include <limen/engine/object/behavior.h>
 
-void uf::object::freeze( uf::Object& entity, bool frozen ) {
+void limen::object::freeze( limen::Object& entity, bool frozen ) {
 	if ( entity.frozen() == frozen ) return;
 	entity.freeze( frozen );
-	if ( entity.hasComponent<pod::PhysicsBody>() ) uf::physics::freeze( entity.getComponent<pod::PhysicsBody>(), frozen );
+	if ( entity.hasComponent<pod::PhysicsBody>() ) limen::physics::freeze( entity.getComponent<pod::PhysicsBody>(), frozen );
 }
 
-bool uf::object::persists( uf::Object& entity ) {
-	return entity.hasComponent<uf::ObjectBehavior::State>() && entity.getComponent<uf::ObjectBehavior::State>().region.persist;
+bool limen::object::persists( limen::Object& entity ) {
+	return entity.hasComponent<limen::ObjectBehavior::State>() && entity.getComponent<limen::ObjectBehavior::State>().region.persist;
 }

@@ -1,11 +1,11 @@
 #pragma once
 // what the panels' files share: a definition's values, and drawing in a skin
-#include <uf/engine/gui/panel.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/engine/gui/panel.h>
+#include <limen/utils/io/fmt.h>
 #include <algorithm>
 #include <cmath>
 
-namespace uf {
+namespace limen {
 	namespace gui {
 		namespace values {
 			inline pod::Vector2f pair( const ext::json::Value& v, const pod::Vector2f& fallback ) {
@@ -28,19 +28,19 @@ namespace uf {
 			// a point named ("center", "top left", "bottom", ...) or given
 			inline pod::Vector2f point( const ext::json::Value& v, const pod::Vector2f& fallback ) {
 				if ( !v.is_string() ) return pair( v, fallback );
-				const auto s = v.as<uf::stl::string>();
+				const auto s = v.as<limen::stl::string>();
 				pod::Vector2f p = { 0.5f, 0.5f };
-				if ( s.find( "left" ) != uf::stl::string::npos ) p.x = 0.0f;
-				if ( s.find( "right" ) != uf::stl::string::npos ) p.x = 1.0f;
-				if ( s.find( "top" ) != uf::stl::string::npos ) p.y = 0.0f;
-				if ( s.find( "bottom" ) != uf::stl::string::npos ) p.y = 1.0f;
+				if ( s.find( "left" ) != limen::stl::string::npos ) p.x = 0.0f;
+				if ( s.find( "right" ) != limen::stl::string::npos ) p.x = 1.0f;
+				if ( s.find( "top" ) != limen::stl::string::npos ) p.y = 0.0f;
+				if ( s.find( "bottom" ) != limen::stl::string::npos ) p.y = 1.0f;
 				return p;
 			}
 			// a size's: pixels, or "N%" of the parent's inside
 			inline void sized( const ext::json::Value& v, float& pixels, float& part ) {
 				if ( v.is_number() ) { pixels = v.get<float>(); part = 0.0f; return; }
 				if ( !v.is_string() ) return;
-				const auto s = v.as<uf::stl::string>();
+				const auto s = v.as<limen::stl::string>();
 				if ( !s.empty() && s.back() == '%' ) { part = (float) std::atof( s.c_str() ) / 100.0f; pixels = 0.0f; }
 				else { pixels = (float) std::atof( s.c_str() ); part = 0.0f; }
 			}
@@ -64,30 +64,30 @@ namespace uf {
 				const float x0 = std::max( a.x, b.x ), y0 = std::max( a.y, b.y ), x1 = std::min( a.x + a.z, b.x + b.z ), y1 = std::min( a.y + a.w, b.y + b.w );
 				return { x0, y0, std::max( 0.0f, x1 - x0 ), std::max( 0.0f, y1 - y0 ) };
 			}
-			inline void clip( const pod::Vector4f& box ) { if ( box.z >= 0 ) uf::gui::clip( box ); else uf::gui::unclip(); }
+			inline void clip( const pod::Vector4f& box ) { if ( box.z >= 0 ) limen::gui::clip( box ); else limen::gui::unclip(); }
 		}
 		// what the widgets' files share (widgets.cpp)
 		namespace widgets {
 			// how much bigger it is drawn than it is laid out
 			inline float scaleOf( const Panel& p ) { return p.box.z > 0.0f ? p.drawn.z / p.box.z : p.box.w > 0.0f ? p.drawn.w / p.box.w : 1.0f; }
 			// an event of its own, with a value
-			inline void tell( Panel& p, const uf::stl::string& type, const ext::json::Value& value, bool keys = false ) {
+			inline void tell( Panel& p, const limen::stl::string& type, const ext::json::Value& value, bool keys = false ) {
 				Event e{ type };
 				e.value = value; e.keys = keys;
 				p.fire( e );
 			}
 			// a line of text in a box: across by `align`, in its middle down
-			void words( const Skin& skin, const pod::Vector4f& box, const uf::stl::string& text, float align, float scale, const pod::Vector4f& colour, float pad = 0.0f, bool mono = false );
+			void words( const Skin& skin, const pod::Vector4f& box, const limen::stl::string& text, float align, float scale, const pod::Vector4f& colour, float pad = 0.0f, bool mono = false );
 			// a small triangle in a box, pointing down (or right)
 			void arrow( const pod::Vector4f& box, bool down, const pod::Vector4f& colour );
 			// an image, all of it in a box, its aspect kept
-			void contain( const pod::Vector4f& box, const uf::stl::string& image, const pod::Vector4f& colour );
+			void contain( const pod::Vector4f& box, const limen::stl::string& image, const pod::Vector4f& colour );
 		}
 		// a popup's root (a dropdown's list): detached now, deleted the next frame (what this frame holds of it stays whole)
 		void bury( Root* root ); // (again: nothing)
 		bool buried( const Root* root );
 		// imgui's demo in a window of the Gui, or closed (`gui imgui`: imgui.cpp)
-		uf::stl::string imguiDemo();
+		limen::stl::string imguiDemo();
 		// the keyboard, held by a field (panel.cpp): what is typed from the next frame on is its
 		namespace keyboard {
 			void take( Panel& panel );
@@ -107,7 +107,7 @@ namespace uf {
 			void cross( const pod::Vector4f& box, float width, const pod::Vector4f& colour ); // an X in a box (a close box)
 			void check( const pod::Vector4f& box, float width, const pod::Vector4f& colour ); // a tick in a box
 			// a skin's image for a part, in a box (false: it has none, draw it by colours)
-			bool part( const Skin& skin, const uf::stl::string& name, const pod::Vector4f& box, float scale, const pod::Vector4f& tint, float alpha );
+			bool part( const Skin& skin, const limen::stl::string& name, const pod::Vector4f& box, float scale, const pod::Vector4f& tint, float alpha );
 			// a box cut in nine by its edges (its corners kept as they are), and the image's uvs cut by its own: left to right, top to bottom
 			void slices( const pod::Vector4f& box, const pod::Vector4f& edges, const pod::Vector4f& uv, const pod::Vector4f& edgesUv, pod::Vector4f boxes[9], pod::Vector4f uvs[9] );
 		}

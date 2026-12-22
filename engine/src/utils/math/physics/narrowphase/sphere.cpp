@@ -1,6 +1,6 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
 
 bool impl::sphereSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( SPHERE, SPHERE );
@@ -9,7 +9,7 @@ bool impl::sphereSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, p
 	const float radiusA = impl::radiusOf( a );
 	float r = radiusA + impl::radiusOf( b );
 
-	float dist2 = uf::vector::magnitude( delta );
+	float dist2 = limen::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
 
@@ -37,7 +37,7 @@ bool impl::sphereAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	};
 
 	auto delta = closest - center;
-	float dist2 = uf::vector::magnitude( delta );
+	float dist2 = limen::vector::magnitude( delta );
 	if ( dist2 > r * r ) return false;
 	float dist = std::sqrt( dist2 );
 
@@ -88,7 +88,7 @@ void impl::drawSphere( const pod::PhysicsBody& body ) {
 	const pod::Sphere sphere = { impl::radiusOf( body ) };
 	auto transform = impl::getTransform(body);
 #if 1
-	uf::debug::drawShape( sphere, transform );
+	limen::debug::drawShape( sphere, transform );
 #else
 	const int segments = 16;
 	const float angleIncrement = (2.0f * M_PI) / segments;
@@ -101,25 +101,25 @@ void impl::drawSphere( const pod::PhysicsBody& body ) {
 		float c2 = std::cos(theta2) * sphere.radius;
 		float s2 = std::sin(theta2) * sphere.radius;
 
-		pod::Vector3f xy1 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c1, s1, 0.0f});
-		pod::Vector3f xy2 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c2, s2, 0.0f});
+		pod::Vector3f xy1 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c1, s1, 0.0f});
+		pod::Vector3f xy2 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c2, s2, 0.0f});
 
-		pod::Vector3f xz1 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c1, 0.0f, s1});
-		pod::Vector3f xz2 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{c2, 0.0f, s2});
+		pod::Vector3f xz1 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c1, 0.0f, s1});
+		pod::Vector3f xz2 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{c2, 0.0f, s2});
 
-		pod::Vector3f yz1 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c1, s1});
-		pod::Vector3f yz2 = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c2, s2});
+		pod::Vector3f yz1 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c1, s1});
+		pod::Vector3f yz2 = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0.0f, c2, s2});
 
-		uf::debug::drawLine( transform.position + xy1, transform.position + xy2 );
-		uf::debug::drawLine( transform.position + xz1, transform.position + xz2 );
-		uf::debug::drawLine( transform.position + yz1, transform.position + yz2 );
+		limen::debug::drawLine( transform.position + xy1, transform.position + xy2 );
+		limen::debug::drawLine( transform.position + xz1, transform.position + xz2 );
+		limen::debug::drawLine( transform.position + yz1, transform.position + yz2 );
 	}
 #endif
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const pod::Sphere& sphere ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const pod::Sphere& sphere ) {
 	body.collider.type = pod::ShapeType::SPHERE;
 	body.collider.sphere = sphere;
-	uf::physics::update( body );
+	limen::physics::update( body );
 	return body;
 }

@@ -1,7 +1,7 @@
 // regression: deleteComponent left the entry so hasComponent stayed true
-#include <uf/utils/component/component.h>
-#include <uf/engine/object/object.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/component/component.h>
+#include <limen/engine/object/object.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
 	struct ComponentProbe { int value = 7; };
@@ -9,7 +9,7 @@ namespace {
 }
 
 TEST(Component_DeleteRemovesTheEntry, {
-	uf::Object o;
+	limen::Object o;
 	EXPECT_FALSE( o.hasComponent<ComponentProbe>() );
 	o.deleteComponent<ComponentProbe>(); // nothing to delete: fine
 	o.addComponent<ComponentProbe>().value = 9;

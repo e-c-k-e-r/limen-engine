@@ -1,22 +1,22 @@
-#include <uf/engine/description/description.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/utils/string/base64.h>
-#include <uf/ext/xatlas/xatlas.h>
-#include <uf/ext/texconv/texconv.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
-#include <uf/engine/asset/pack.h>
-#include <uf/engine/asset/asset.h>
-#include <uf/ext/meshopt/meshopt.h>
-#include <uf/utils/audio/audio.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/utils/string/base64.h>
+#include <limen/ext/xatlas/xatlas.h>
+#include <limen/ext/texconv/texconv.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
+#include <limen/engine/asset/pack.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/ext/meshopt/meshopt.h>
+#include <limen/utils/audio/audio.h>
 #include <atomic>
 
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 namespace {
-	using Manifest = uf::graph::Manifest;
+	using Manifest = limen::graph::Manifest;
 
-	Manifest::Animation encode( const pod::Animation& animation, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+	Manifest::Animation encode( const pod::Animation& animation, limen::stl::vector<uint8_t>& outBuffer, const limen::stl::string& binFilename ) {
 		Manifest::Animation out;
 		out.name = animation.name;
 		out.start = animation.start;
@@ -44,7 +44,7 @@ namespace {
 		for ( auto& channel : animation.channels ) out.channels.emplace_back( Manifest::Animation::Channel{ channel.path, channel.node, channel.sampler } );
 		return out;
 	}
-	Manifest::Skin encode( const pod::Skin& skin, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+	Manifest::Skin encode( const pod::Skin& skin, limen::stl::vector<uint8_t>& outBuffer, const limen::stl::string& binFilename ) {
 		Manifest::Skin out;
 		out.name = skin.name;
 		out.joints.assign( skin.joints.begin(), skin.joints.end() );
@@ -60,7 +60,7 @@ namespace {
 	}
 
 	// a mesh input's manifest entry; buffer maps an attribute's buffer to its index in the written list
-	Manifest::Input encode( const uf::Mesh::Input& in, const std::function<int32_t( int32_t )>& buffer, bool full = true ) {
+	Manifest::Input encode( const limen::Mesh::Input& in, const std::function<int32_t( int32_t )>& buffer, bool full = true ) {
 		Manifest::Input out;
 		out.count = in.count;
 		out.first = in.first;
@@ -81,7 +81,7 @@ namespace {
 				auto& quantized = d.quantization.emplace();
 				for ( size_t i = 0; i < 4; ++i ) { quantized.scale.emplace_back( q.scale[i] ); quantized.offset.emplace_back( q.offset[i] ); }
 			}
-			if ( full && attribute.descriptor.encoding == uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ) d.encoding = "octahedral";
+			if ( full && attribute.descriptor.encoding == limen::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ) d.encoding = "octahedral";
 			a.buffer = buffer( attribute.buffer );
 			a.offset = attribute.offset;
 			a.stride = attribute.stride;
@@ -89,7 +89,7 @@ namespace {
 		}
 		return out;
 	}
-	Manifest::Body encode( const uf::Mesh& mesh, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+	Manifest::Body encode( const limen::Mesh& mesh, limen::stl::vector<uint8_t>& outBuffer, const limen::stl::string& binFilename ) {
 		Manifest::Body out;
 		const auto same = []( int32_t buffer ) { return buffer; };
 		out.inputs = { encode( mesh.vertex, same ), encode( mesh.index, same ), encode( mesh.instance, same ), encode( mesh.indirect, same ) };
@@ -101,10 +101,10 @@ namespace {
 		return out;
 	}
 	// a mesh's stripified index and draw inputs with their buffers; read over the whole or minified mesh, whose vertices are in the same order
-	Manifest::Strip encodeStrips( const uf::Mesh& mesh, uf::stl::vector<uint8_t>& outBuffer, const uf::stl::string& binFilename ) {
+	Manifest::Strip encodeStrips( const limen::Mesh& mesh, limen::stl::vector<uint8_t>& outBuffer, const limen::stl::string& binFilename ) {
 		Manifest::Strip out;
 		out.topology = "strip";
-		uf::stl::vector<int32_t> written; // mesh buffer indices, in written order
+		limen::stl::vector<int32_t> written; // mesh buffer indices, in written order
 		const auto place = [&]( int32_t buffer ) {
 			auto at = std::find( written.begin(), written.end(), buffer );
 			if ( at == written.end() ) at = written.insert( written.end(), buffer );
@@ -124,27 +124,27 @@ namespace {
 		out.mesh = node.mesh < 0 ? -1 : node.mesh;
 		out.parent = node.parent < 0 ? -1 : node.parent;
 		out.children.assign( node.children.begin(), node.children.end() );
-		if ( node.description ) out.description = std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), node.description ); // its entity's description, name and transform included; kept alive by the model
+		if ( node.description ) out.description = std::shared_ptr<const limen::description::Description>( std::shared_ptr<const limen::description::Description>(), node.description ); // its entity's description, name and transform included; kept alive by the model
 		return out;
 	}
 }
-uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const uf::graph::Exporter& exporter, const uf::stl::string& filename ) {
-	uf::stl::string directory = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename(filename) ) + "/";
+limen::stl::string limen::graph::save( const limen::graph::ImportContext& import, const limen::graph::Exporter& exporter, const limen::stl::string& filename ) {
+	limen::stl::string directory = limen::io::normalize( limen::io::directory( filename ) + "/" + limen::io::basename(filename) ) + "/";
 
 	const auto& model = *import.model;
 	// pack: the folder's files go into <name>.pack beside it instead, the graph as msgpack
 	// into: a folder of a pack being collected, written as packed
-	const uf::stl::string into = exporter.into;
+	const limen::stl::string into = exporter.into;
 	const bool packed = into.empty() && exporter.pack;
 	const bool collected = packed || !into.empty();
 	if ( !into.empty() ) directory = into.ends_with( "/" ) ? into : into + "/";
-	std::shared_ptr<uf::pack::Collector> collector;
+	std::shared_ptr<limen::pack::Collector> collector;
 	size_t collecting = 0;
 	if ( packed ) {
 		static std::atomic<size_t> exports = 0;
 		const auto uri = FMT_FORMAT( "export{}://", exports++ ); // unique, so concurrent exports do not collide
-		collector = std::make_shared<uf::pack::Collector>();
-		collecting = uf::vfs::mount( uf::pack::collect( uri, collector ) ).hash;
+		collector = std::make_shared<limen::pack::Collector>();
+		collecting = limen::vfs::mount( limen::pack::collect( uri, collector ) ).hash;
 		directory = uri;
 	}
 
@@ -154,44 +154,44 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	const bool dreamcastVariants = exporter.target != "pc";
 	const bool ownImages = exporter.target != "dreamcast";
 	// the pack compresses what is not read by range
-	const uf::stl::string compression = collected ? "none" : exporter.compression == "auto" ? ext::json::PREFERRED_COMPRESSION : exporter.compression;
-	const uf::stl::string compressed = compression == "none" ? "bin" : compression; // buffers' extension
+	const limen::stl::string compression = collected ? "none" : exporter.compression == "auto" ? ext::json::PREFERRED_COMPRESSION : exporter.compression;
+	const limen::stl::string compressed = compression == "none" ? "bin" : compression; // buffers' extension
 
 	const bool materialsApart = !exporter.everything;
-	const uf::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
-	const uf::stl::string materialsRoot = shared + "materials/";
+	const limen::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
+	const limen::stl::string materialsRoot = shared + "materials/";
 	// a separate material's pack path: its name as a path, a glTF one under its model's own path (scene://dev/world.glb's under scene/dev/world/), so two
 	// models never share a folder and one model's are the same wherever it is exported from
-	const uf::stl::string keyPrefix = !import.model->key.empty() ? import.model->key + ":" : uf::stl::string();
+	const limen::stl::string keyPrefix = !import.model->key.empty() ? import.model->key + ":" : limen::stl::string();
 	// names are written without the key: the reader prefixes its own
-	const auto unkeyed = [&]( const uf::stl::string& name ) { return !keyPrefix.empty() && name.starts_with( keyPrefix ) ? name.substr( keyPrefix.size() ) : name; };
-	const auto asPath = []( const uf::stl::string& name ) {
-		uf::stl::string relative = uf::string::replace( name, "://", "/", false ); // a scheme a folder
+	const auto unkeyed = [&]( const limen::stl::string& name ) { return !keyPrefix.empty() && name.starts_with( keyPrefix ) ? name.substr( keyPrefix.size() ) : name; };
+	const auto asPath = []( const limen::stl::string& name ) {
+		limen::stl::string relative = limen::string::replace( name, "://", "/", false ); // a scheme a folder
 		for ( auto& c : relative ) if ( c == ':' || c == '\\' ) c = '/'; else if ( !( std::isalnum( (unsigned char) c ) || c == '_' || c == '-' || c == '.' || c == '/' ) ) c = '_';
 		return relative;
 	};
-	const auto modelFolder = asPath( uf::asset::exportBase( model.uri.empty() ? filename : model.uri ) );
-	auto materialPathOf = [&]( const uf::stl::string& name ) {
-		uf::stl::string relative = asPath( unkeyed( name ) ); // a Source material's path, shared by every map that uses it
-		if ( relative.find( '/' ) == uf::stl::string::npos ) relative = modelFolder + "/" + relative;
-		return uf::io::normalize( materialsRoot + ( materialsRoot.ends_with( "/" ) ? "" : "/" ) + relative + ".pack" );
+	const auto modelFolder = asPath( limen::asset::exportBase( model.uri.empty() ? filename : model.uri ) );
+	auto materialPathOf = [&]( const limen::stl::string& name ) {
+		limen::stl::string relative = asPath( unkeyed( name ) ); // a Source material's path, shared by every map that uses it
+		if ( relative.find( '/' ) == limen::stl::string::npos ) relative = modelFolder + "/" + relative;
+		return limen::io::normalize( materialsRoot + ( materialsRoot.ends_with( "/" ) ? "" : "/" ) + relative + ".pack" );
 	};
 	// names the source left without the key (a game's material paths): the reader keeps them as they are
 	if ( !keyPrefix.empty() ) {
-		uf::stl::unordered_set<uf::stl::string> noted;
-		const auto note = [&]( const uf::stl::string& name ) { if ( !name.starts_with( keyPrefix ) && noted.insert( name ).second ) saved.shared.emplace_back( name ); };
+		limen::stl::unordered_set<limen::stl::string> noted;
+		const auto note = [&]( const limen::stl::string& name ) { if ( !name.starts_with( keyPrefix ) && noted.insert( name ).second ) saved.shared.emplace_back( name ); };
 		for ( const auto* names : { &model.materials, &model.textures, &model.images, &model.meshes, &model.colliders, &model.animations, &model.skins } ) for ( const auto& name : *names ) note( name );
 		for ( const auto& player : model.players ) note( player.name );
 	}
 
-	uf::io::mkdir(directory);
+	limen::io::mkdir(directory);
 
 	// strips for the PVR, with their BVH; skipped for a mesh with lods past the first, which index the triangle list
 	const bool stripsWanted = exporter.strips;
-	auto stripsOf = [&]( const uf::stl::string& name, const uf::Mesh& mesh, uf::Mesh& strips ) -> bool {
-	#if UF_USE_MESHOPT
-		if ( !stripsWanted || mesh.topology != uf::mesh::Topology::TRIANGLES ) return false;
-		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( import ).primitives.map;
+	auto stripsOf = [&]( const limen::stl::string& name, const limen::Mesh& mesh, limen::Mesh& strips ) -> bool {
+	#if LIMEN_USE_MESHOPT
+		if ( !stripsWanted || mesh.topology != limen::mesh::Topology::TRIANGLES ) return false;
+		const auto& primitives = limen::graph::ofHolder<limen::graph::Resources>( import ).primitives.map;
 		if ( auto found = primitives.find( name ); found != primitives.end() ) {
 			for ( const auto& primitive : found->second ) for ( size_t level = 1; level < 4; ++level ) if ( primitive.lod.levels[level].indices > 0 ) return false;
 		}
@@ -205,31 +205,31 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	// the import's description, not the loader's
 	saved.imported = model.imported;
 	// sound.surfaces waves from game archives are copied into the export's sounds/, or shared sounds/ when not everything is packed, plus .adp; data/ ones stay
-	const auto* surfacesPath = model.imported ? uf::description::path( "sound.surfaces" ) : nullptr;
-	uf::description::Value surfacesValue;
-	uf::sound::SurfaceSounds surfaceSounds;
-	if ( surfacesPath && uf::description::find( model.imported->values, surfacesPath->hash, surfacesValue ) && uf::description::apply( surfacesValue, *surfacesPath, &surfaceSounds ) ) {
-		uf::stl::unordered_map<uf::stl::string, uf::stl::string> copied; // source path -> exported path
+	const auto* surfacesPath = model.imported ? limen::description::path( "sound.surfaces" ) : nullptr;
+	limen::description::Value surfacesValue;
+	limen::sound::SurfaceSounds surfaceSounds;
+	if ( surfacesPath && limen::description::find( model.imported->values, surfacesPath->hash, surfacesValue ) && limen::description::apply( surfacesValue, *surfacesPath, &surfaceSounds ) ) {
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> copied; // source path -> exported path
 		bool moved = false;
 		for ( auto& events : surfaceSounds ) for ( auto& sound : events.second ) for ( auto& wave : sound.second.waves ) {
 			const auto from = wave;
-			if ( from.find( "://" ) == uf::stl::string::npos || !uf::vfs::layoutOf( from ).empty() ) continue;
+			if ( from.find( "://" ) == limen::stl::string::npos || !limen::vfs::layoutOf( from ).empty() ) continue;
 			auto it = copied.find( from );
 			if ( it == copied.end() ) {
-				const auto layout = uf::asset::exportLayoutOf( from ); // sounds/<path>
-				const uf::stl::string to = exporter.everything ? layout : shared + layout;
-				const uf::stl::string at = exporter.everything ? directory + "/" + to : to;
-				uf::stl::vector<uint8_t> bytes;
-				if ( !uf::vfs::read( from, bytes ) ) {
-					UF_MSG_WARNING( "{}: {} is not there, its sound is not in the export", model.uri, from );
+				const auto layout = limen::asset::exportLayoutOf( from ); // sounds/<path>
+				const limen::stl::string to = exporter.everything ? layout : shared + layout;
+				const limen::stl::string at = exporter.everything ? directory + "/" + to : to;
+				limen::stl::vector<uint8_t> bytes;
+				if ( !limen::vfs::read( from, bytes ) ) {
+					LIMEN_MSG_WARNING( "{}: {} is not there, its sound is not in the export", model.uri, from );
 					it = copied.emplace( from, from ).first;
 				} else {
-					uf::io::write( at, bytes.data(), bytes.size() );
-				#if UF_USE_ADP_ENCODER
+					limen::io::write( at, bytes.data(), bytes.size() );
+				#if LIMEN_USE_ADP_ENCODER
 					pod::PCM pcm;
-					if ( dreamcastVariants && uf::audio::decode( from, pcm ) ) {
-						const auto adp = uf::audio::encode( "adp", pcm );
-						if ( !adp.empty() ) uf::io::write( uf::io::replace_extension( at, "adp" ), adp.data(), adp.size() );
+					if ( dreamcastVariants && limen::audio::decode( from, pcm ) ) {
+						const auto adp = limen::audio::encode( "adp", pcm );
+						if ( !adp.empty() ) limen::io::write( limen::io::replace_extension( at, "adp" ), adp.data(), adp.size() );
 					}
 				#endif
 					it = copied.emplace( from, to ).first;
@@ -240,55 +240,55 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		}
 		// the description with the waves' new paths
 		if ( moved ) {
-			auto rewritten = std::make_shared<uf::description::Description>( *model.imported );
-			uf::description::put( rewritten->values, *surfacesPath, &surfaceSounds );
+			auto rewritten = std::make_shared<limen::description::Description>( *model.imported );
+			limen::description::put( rewritten->values, *surfacesPath, &surfaceSounds );
 			saved.imported = rewritten;
 		}
 	}
 
-#if UF_GRAPH_LOAD_MULTITHREAD
-	auto tasks = uf::thread::schedule(true);
+#if LIMEN_GRAPH_LOAD_MULTITHREAD
+	auto tasks = limen::thread::schedule(true);
 #else
-	auto tasks = uf::thread::schedule(false);
+	auto tasks = limen::thread::schedule(false);
 #endif
 	// looked up before the tasks that read them
-	const auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	const auto& byMaterial = uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial;
-	const auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( import );
-	const auto& layers = uf::graph::ofHolder<pod::LightLayers>( import );
+	const auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	const auto& byMaterial = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
+	const auto& probes = limen::graph::ofHolder<pod::AmbientProbes>( import );
+	const auto& layers = limen::graph::ofHolder<pod::LightLayers>( import );
 
 	// a separate material's images live only beside it, `<path>/<slot>.png` keyed `<path>#<slot>`, so they are read once
 	// an image held as dtex is written from its full file
-	uf::stl::unordered_map<uf::stl::string, pod::Image> fullImages;
+	limen::stl::unordered_map<limen::stl::string, pod::Image> fullImages;
 	for ( const auto& name : model.images ) {
 		pod::Image full;
-		if ( uf::graph::readFull( resources.images.map.at( name ), full ) ) fullImages[name] = std::move( full );
+		if ( limen::graph::readFull( resources.images.map.at( name ), full ) ) fullImages[name] = std::move( full );
 	}
-	const auto wholeImage = [&]( const uf::stl::string& name ) -> const pod::Image& {
+	const auto wholeImage = [&]( const limen::stl::string& name ) -> const pod::Image& {
 		auto it = fullImages.find( name );
 		return it != fullImages.end() ? it->second : resources.images.map.at( name ).data;
 	};
 
-	struct ImageApart { uf::stl::string key, filename, dtex, dtexFormat; };
-	uf::stl::unordered_map<size_t, ImageApart> imagesApart;
+	struct ImageApart { limen::stl::string key, filename, dtex, dtexFormat; };
+	limen::stl::unordered_map<size_t, ImageApart> imagesApart;
 	if ( materialsApart ) {
 		for ( const auto& name : model.materials ) {
 			const auto path = materialPathOf( name );
 			const auto& material = resources.materials.map.at( name );
-			for ( const auto& field : uf::graph::materialTextures() ) {
+			for ( const auto& field : limen::graph::materialTextures() ) {
 				const char* slot = field.name;
 				const int32_t index = material.*field.index;
 				if ( index < 0 || index >= (int32_t) model.textures.size() ) continue;
 				const auto& texture = resources.textures.map.at( model.textures[index] );
 				if ( texture.index < 0 || texture.index >= (int32_t) model.images.size() || imagesApart.count( texture.index ) ) continue;
 				const auto& image = wholeImage( model.images[texture.index] );
-				imagesApart[texture.index] = ImageApart{ path + "#" + slot, path + "/" + slot + ".png", path + "/" + slot + ".dtex.png", uf::graph::dtexFormatOf( image, slot ) };
+				imagesApart[texture.index] = ImageApart{ path + "#" + slot, path + "/" + slot + ".png", path + "/" + slot + ".dtex.png", limen::graph::dtexFormatOf( image, slot ) };
 			}
 		}
 	}
 
 	tasks.queue([&]{
-		uf::stl::vector<pod::Material> flatMaterials;
+		limen::stl::vector<pod::Material> flatMaterials;
 		flatMaterials.reserve(model.materials.size());
 		for ( auto& name : model.materials ) {
 			flatMaterials.emplace_back(resources.materials.map.at(name));
@@ -296,18 +296,18 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 		if (!flatMaterials.empty()) {
 			size_t length = flatMaterials.size() * sizeof(pod::Material);
-			uf::stl::string binName = "materials.bin";
-			uf::io::write(directory + "/" + binName, flatMaterials.data(), length);
+			limen::stl::string binName = "materials.bin";
+			limen::io::write(directory + "/" + binName, flatMaterials.data(), length);
 
 			auto& materials = saved.materials;
 			for ( const auto& name : model.materials ) materials.names.emplace_back( unkeyed( name ) );
 			materials.buffer = binName;
 			// surfaces by material index, "" for none
-			uf::stl::vector<uf::stl::string> surfaces;
+			limen::stl::vector<limen::stl::string> surfaces;
 			bool surfaced = false;
 			for ( const auto& name : model.materials ) {
 				const auto found = byMaterial.find( name );
-				surfaces.emplace_back( found != byMaterial.end() ? found->second : uf::stl::string() );
+				surfaces.emplace_back( found != byMaterial.end() ? found->second : limen::stl::string() );
 				surfaced = surfaced || found != byMaterial.end();
 			}
 			if ( surfaced ) materials.surfaces = surfaces;
@@ -319,8 +319,8 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			for ( size_t i = 0; i < model.materials.size(); ++i ) {
 				const auto path = materialPathOf( model.materials[i] );
 				const auto& material = resources.materials.map.at( model.materials[i] );
-				uf::stl::vector<std::pair<uf::stl::string, const pod::Image*>> images;
-				for ( const auto& field : uf::graph::materialTextures() ) {
+				limen::stl::vector<std::pair<limen::stl::string, const pod::Image*>> images;
+				for ( const auto& field : limen::graph::materialTextures() ) {
 					const char* slot = field.name;
 					const int32_t index = material.*field.index;
 					if ( index < 0 || index >= (int32_t) model.textures.size() ) continue;
@@ -328,15 +328,15 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 					if ( texture.index < 0 || texture.index >= (int32_t) model.images.size() ) continue;
 					images.emplace_back( slot, &wholeImage( model.images[texture.index] ) );
 				}
-				const bool written = uf::graph::writeMaterial( path, material, images );
-				if ( !written ) UF_MSG_ERROR( "material {} could not be written to {}", model.materials[i], path );
-				paths.emplace_back( written ? path : uf::stl::string() );
+				const bool written = limen::graph::writeMaterial( path, material, images );
+				if ( !written ) LIMEN_MSG_ERROR( "material {} could not be written to {}", model.materials[i], path );
+				paths.emplace_back( written ? path : limen::stl::string() );
 			}
 		}
 	});
 
 	tasks.queue([&]{
-		uf::stl::vector<pod::Texture> flatTextures;
+		limen::stl::vector<pod::Texture> flatTextures;
 		flatTextures.reserve(model.textures.size());
 		for ( auto& name : model.textures ) {
 			flatTextures.emplace_back(resources.textures.map.at(name));
@@ -344,8 +344,8 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 		if (!flatTextures.empty()) {
 			size_t length = flatTextures.size() * sizeof(pod::Texture);
-			uf::stl::string binName = "textures.bin";
-			uf::io::write(directory + "/" + binName, flatTextures.data(), length);
+			limen::stl::string binName = "textures.bin";
+			limen::io::write(directory + "/" + binName, flatTextures.data(), length);
 
 			for ( const auto& name : model.textures ) saved.textures.names.emplace_back( unkeyed( name ) );
 			saved.textures.buffer = binName;
@@ -354,21 +354,21 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 	// ambient probes, lighting for what moves
 	tasks.queue([&]{
-		uf::stl::vector<uint8_t> blob;
-		if ( uf::graph::packAmbientProbes( probes, blob, import.token ) ) {
-			uf::stl::string binName = "ambientprobes.bin";
-			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
+		limen::stl::vector<uint8_t> blob;
+		if ( limen::graph::packAmbientProbes( probes, blob, import.token ) ) {
+			limen::stl::string binName = "ambientprobes.bin";
+			limen::io::write(directory + "/" + binName, blob.data(), blob.size());
 			saved.ambientProbes = { binName };
 		}
 	});
 
 	// switchable lightmap layers, Source styles and Dark animated lights; without them a loaded graph has nothing to switch
 	tasks.queue([&]{
-		uf::stl::vector<uint8_t> blob;
+		limen::stl::vector<uint8_t> blob;
 		Manifest::LightLayers layout;
-		if ( uf::lightmap::pack( layers, model.images, keyPrefix, layout, blob ) ) {
-			uf::stl::string binName = "lightlayers.bin";
-			uf::io::write(directory + "/" + binName, blob.data(), blob.size());
+		if ( limen::lightmap::pack( layers, model.images, keyPrefix, layout, blob ) ) {
+			limen::stl::string binName = "lightlayers.bin";
+			limen::io::write(directory + "/" + binName, blob.data(), blob.size());
 			layout.buffer = binName;
 			saved.lightLayers = std::move( layout );
 		}
@@ -376,7 +376,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 	tasks.queue([&]{
 		// each mesh's draws, under its name
-		uf::stl::vector<pod::Primitive> flatPrimitives;
+		limen::stl::vector<pod::Primitive> flatPrimitives;
 		size_t totalPrimitives = 0;
 		for ( auto& name : model.meshes ) {
 			if ( const auto found = resources.primitives.map.find( name ); found != resources.primitives.map.end() ) totalPrimitives += found->second.size();
@@ -398,21 +398,21 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		}
 
 		if ( !flatPrimitives.empty() ) {
-			uf::stl::string binName = "primitives.bin";
-			uf::io::write(directory + "/" + binName, flatPrimitives.data(), flatPrimitives.size() * sizeof(pod::Primitive));
+			limen::stl::string binName = "primitives.bin";
+			limen::io::write(directory + "/" + binName, flatPrimitives.data(), flatPrimitives.size() * sizeof(pod::Primitive));
 		}
 	});
 
 	tasks.queue([&]{
 		saved.meshes.reserve( model.meshes.size() );
 
-		uf::stl::vector<uint8_t> meshesBuffer;
-		uf::stl::vector<uint8_t> minBuffer;
-		uf::stl::vector<uint8_t> stripBuffer;
+		limen::stl::vector<uint8_t> meshesBuffer;
+		limen::stl::vector<uint8_t> minBuffer;
+		limen::stl::vector<uint8_t> stripBuffer;
 
-		uf::stl::string binName = "meshes." + compressed;
-		uf::stl::string minBinName = "meshes.min." + compressed;
-		uf::stl::string stripBinName = "meshes.strip." + compressed;
+		limen::stl::string binName = "meshes." + compressed;
+		limen::stl::string minBinName = "meshes.min." + compressed;
+		limen::stl::string stripBinName = "meshes.strip." + compressed;
 
 		for ( auto& name : model.meshes ) {
 			auto& mesh = resources.meshes.map.at(name);
@@ -423,28 +423,28 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 			// to-do: properly flag this
 			if ( true ) {
-				uf::Mesh minMesh = mesh.copy();
-				minMesh.minify( uf::graph::minifyOf( import.importer ) );
+				limen::Mesh minMesh = mesh.copy();
+				minMesh.minify( limen::graph::minifyOf( import.importer ) );
 
 				out.min = encode( minMesh, minBuffer, minBinName );
 			}
-			uf::Mesh strips;
+			limen::Mesh strips;
 			if ( stripsOf( name, mesh, strips ) ) out.strip = encodeStrips( strips, stripBuffer, stripBinName );
 		}
 
 		if ( !meshesBuffer.empty() ) {
-			uf::io::write(directory + "/" + binName, meshesBuffer);
+			limen::io::write(directory + "/" + binName, meshesBuffer);
 		}
 		if ( !minBuffer.empty() ) {
-			uf::io::write(directory + "/" + minBinName, minBuffer);
+			limen::io::write(directory + "/" + minBinName, minBuffer);
 		}
 		if ( !stripBuffer.empty() ) {
-			uf::io::write(directory + "/" + stripBinName, stripBuffer);
+			limen::io::write(directory + "/" + stripBinName, stripBuffer);
 		}
 
-		// colliders, uf::graph::colliderOf: their own meshes, read whole
-		uf::stl::vector<uint8_t> colliderBuffer;
-		const uf::stl::string colliderBinName = "colliders." + compressed;
+		// colliders, limen::graph::colliderOf: their own meshes, read whole
+		limen::stl::vector<uint8_t> colliderBuffer;
+		const limen::stl::string colliderBinName = "colliders." + compressed;
 		for ( auto& name : model.colliders ) {
 			auto found = resources.meshes.map.find( name );
 			if ( found == resources.meshes.map.end() ) continue;
@@ -453,25 +453,25 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			out.name = unkeyed( name );
 		}
 		if ( !colliderBuffer.empty() ) {
-			uf::io::write(directory + "/" + colliderBinName, colliderBuffer);
+			limen::io::write(directory + "/" + colliderBinName, colliderBuffer);
 		}
 	});
 
 	tasks.queue([&]{
 		saved.bvhs.reserve( model.meshes.size() );
 
-		uf::stl::vector<uint8_t> buffer, stripBuffer;
-		uf::stl::string binName = "bvhs." + compressed;
-		uf::stl::string stripBinName = "bvhs.strip." + compressed;
+		limen::stl::vector<uint8_t> buffer, stripBuffer;
+		limen::stl::string binName = "bvhs." + compressed;
+		limen::stl::string stripBinName = "bvhs.strip." + compressed;
 
 		auto offset = 0;
 		size_t stripOffset = 0;
 		for ( auto& name : model.meshes ) {
 			auto& mesh = resources.meshes.map.at(name);
 			pod::BVH bvh;
-			uf::bvh::build( bvh, mesh );
+			limen::bvh::build( bvh, mesh );
 
-			auto length = uf::bvh::serialize( bvh, buffer, offset );
+			auto length = limen::bvh::serialize( bvh, buffer, offset );
 
 			auto& out = saved.bvhs.emplace_back();
 			out.name = unkeyed( name );
@@ -480,11 +480,11 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			out.length = length;
 
 			// stripified again as the meshes were: the same strips
-			uf::Mesh strips;
+			limen::Mesh strips;
 			if ( stripsOf( name, mesh, strips ) ) {
 				pod::BVH stripBvh;
-				uf::bvh::build( stripBvh, strips );
-				auto stripLength = uf::bvh::serialize( stripBvh, stripBuffer, stripOffset );
+				limen::bvh::build( stripBvh, strips );
+				auto stripLength = limen::bvh::serialize( stripBvh, stripBuffer, stripOffset );
 				out.strip = Manifest::Range{ stripBinName, stripOffset, (size_t) stripLength };
 				stripOffset += stripLength;
 			}
@@ -493,16 +493,16 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		}
 
 		if ( !buffer.empty() ) {
-			uf::io::write(directory + "/" + binName, buffer);
+			limen::io::write(directory + "/" + binName, buffer);
 		}
 		if ( !stripBuffer.empty() ) {
-			uf::io::write(directory + "/" + stripBinName, stripBuffer);
+			limen::io::write(directory + "/" + stripBinName, stripBuffer);
 		}
 	});
 
 	tasks.queue([&]{
-		uf::stl::vector<uint8_t> animsBuffer;
-		uf::stl::string binName = "animations.bin";
+		limen::stl::vector<uint8_t> animsBuffer;
+		limen::stl::string binName = "animations.bin";
 
 		for ( auto& name : model.animations ) {
 			auto& animation = resources.animations.map.at(name);
@@ -513,15 +513,15 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		for ( const auto& player : model.players ) saved.players.emplace_back( Manifest::Player{ .name = unkeyed( player.name ), .skin = player.skin, .speed = player.speed, .time = player.time, .once = !player.loop } );
 
 		if ( !animsBuffer.empty() ) {
-			uf::io::write(directory + "/" + binName, animsBuffer);
+			limen::io::write(directory + "/" + binName, animsBuffer);
 		}
 	});
 
 	tasks.queue([&]{
 		saved.skins.reserve( model.skins.size() );
 
-		uf::stl::vector<uint8_t> skinsBuffer;
-		uf::stl::string binName = "skins.bin";
+		limen::stl::vector<uint8_t> skinsBuffer;
+		limen::stl::string binName = "skins.bin";
 
 		for ( auto& name : model.skins ) {
 			auto& skin = resources.skins.map.at(name);
@@ -529,15 +529,15 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		}
 
 		if ( !skinsBuffer.empty() ) {
-			uf::io::write(directory + "/" + binName, skinsBuffer);
+			limen::io::write(directory + "/" + binName, skinsBuffer);
 		}
 	});
 
 	tasks.queue([&]{
 		saved.images.reserve( model.images.size() );
 
-		uf::stl::vector<uint8_t> dtexBuffer;
-		uf::stl::string dtexBinName = "images.dtex.bin";
+		limen::stl::vector<uint8_t> dtexBuffer;
+		limen::stl::string dtexBinName = "images.dtex.bin";
 
 		for ( size_t i = 0; i < model.images.size(); ++i ) {
 			auto& name = model.images[i];
@@ -548,7 +548,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			out.layers = image.layers;
 			// importer flags
 			const auto& entry = resources.images.map.at( name );
-			out.cube = entry.kind == uf::renderer::TextureKind::CUBE;
+			out.cube = entry.kind == limen::renderer::TextureKind::CUBE;
 			out.lightmap = entry.lightmap;
 			out.address = entry.desc.address;
 			out.filter = entry.filter;
@@ -556,7 +556,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			if ( auto apart = imagesApart.find( i ); apart != imagesApart.end() ) {
 				out.key = apart->second.key;
 				out.filename = apart->second.filename;
-			#if UF_USE_DC_TEXCONV
+			#if LIMEN_USE_DC_TEXCONV
 				if ( dreamcastVariants ) {
 					auto& dtex = out.dtex.emplace(); // whole file
 					dtex.filename = apart->second.dtex;
@@ -566,14 +566,14 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 				continue;
 			}
 
-			uf::stl::vector<uint8_t> dtexBytes;
-			uf::stl::string dtexFormat;
-		#if UF_USE_DC_TEXCONV
-			if ( dreamcastVariants ) uf::graph::dtexOf( image, name, dtexBytes, dtexFormat );
+			limen::stl::vector<uint8_t> dtexBytes;
+			limen::stl::string dtexFormat;
+		#if LIMEN_USE_DC_TEXCONV
+			if ( dreamcastVariants ) limen::graph::dtexOf( image, name, dtexBytes, dtexFormat );
 		#endif
 			if ( ownImages || dtexBytes.empty() ) { // else dtex only
-				uf::stl::string f = FMT_FORMAT("image.{}.png", i );
-				uf::image::save( image, FMT_FORMAT("{}/{}", directory, f) );
+				limen::stl::string f = FMT_FORMAT("image.{}.png", i );
+				limen::image::save( image, FMT_FORMAT("{}/{}", directory, f) );
 				out.filename = f;
 			}
 
@@ -587,9 +587,9 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			}
 		}
 
-	#if UF_USE_DC_TEXCONV
+	#if LIMEN_USE_DC_TEXCONV
 		if ( !dtexBuffer.empty() ) {
-			uf::io::write(directory + "/" + dtexBinName, dtexBuffer);
+			limen::io::write(directory + "/" + dtexBinName, dtexBuffer);
 		}
 	#endif
 	});
@@ -600,35 +600,35 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		saved.root = encode( model.root );
 	});
 
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 
-	uf::stl::string target = uf::io::normalize( directory + "/graph.json" );
+	limen::stl::string target = limen::io::normalize( directory + "/graph.json" );
 	if ( collected ) {
 		// packed: native bytes, graph.native read as graph.json
 		const auto bytes = saved.toBytes();
-		uf::io::write( uf::io::replace_extension( target, "native" ), bytes.data(), bytes.size() );
-	} else uf::Serializer( saved.toJson() ).writeToFile( target );
+		limen::io::write( limen::io::replace_extension( target, "native" ), bytes.data(), bytes.size() );
+	} else limen::Serializer( saved.toJson() ).writeToFile( target );
 
 	if ( packed ) {
-		uf::pack::Manifest manifest;
-		manifest.name = uf::io::basename( filename );
+		limen::pack::Manifest manifest;
+		manifest.name = limen::io::basename( filename );
 		manifest.root = "graph.json";
-		const auto bytes = uf::pack::bytesOf( manifest );
-		collector->writer.put( "pack.json", bytes.data(), bytes.size(), uf::pack::Format::NATIVE );
-		uf::vfs::unmount( collecting );
+		const auto bytes = limen::pack::bytesOf( manifest );
+		collector->writer.put( "pack.json", bytes.data(), bytes.size(), limen::pack::Format::NATIVE );
+		limen::vfs::unmount( collecting );
 
-		const auto file = uf::io::normalize( uf::io::directory( filename ) + "/" + uf::io::basename( filename ) + ".pack" );
-		if ( !collector->writer.write( file ) ) UF_MSG_ERROR( "{} could not be written", file );
+		const auto file = limen::io::normalize( limen::io::directory( filename ) + "/" + limen::io::basename( filename ) + ".pack" );
+		if ( !collector->writer.write( file ) ) LIMEN_MSG_ERROR( "{} could not be written", file );
 		target = file + "/graph.json";
 	}
-	UF_MSG_DEBUG_IN(Graph, "Saved graph to {}", target);
+	LIMEN_MSG_DEBUG_IN(Graph, "Saved graph to {}", target);
 
 
 	return target;
 }
 
-uf::stl::string uf::graph::print( const uf::graph::ImportContext& import ) {
-	uf::stl::stringstream ss;
+limen::stl::string limen::graph::print( const limen::graph::ImportContext& import ) {
+	limen::stl::stringstream ss;
 	const auto& model = *import.model;
 #if 1
 	ss << "Graph Data:"
@@ -643,7 +643,7 @@ uf::stl::string uf::graph::print( const uf::graph::ImportContext& import ) {
 	std::function<void(int32_t, size_t)> print = [&]( int32_t at, size_t indent ) {
 		const auto& node = at < 0 ? model.root : model.nodes[at];
 		for ( size_t i = 0; i < indent; ++i ) ss << "\t";
-		ss << "Node[" << at << "] " << uf::graph::nameOf( import, at ) << ":\n";
+		ss << "Node[" << at << "] " << limen::graph::nameOf( import, at ) << ":\n";
 		for ( auto index : node.children ) print( index, indent + 1 );
 	};
 	print( -1, 1 );

@@ -1,14 +1,14 @@
-#if UF_USE_ADP
-#include <uf/config.h>
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/ext/audio/adp.h>
-#include <uf/utils/io/vfs.h>
-#if UF_USE_OPENAL
-#include <uf/ext/openal/openal.h>
+#if LIMEN_USE_ADP
+#include <limen/config.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/ext/audio/adp.h>
+#include <limen/utils/io/vfs.h>
+#if LIMEN_USE_OPENAL
+#include <limen/ext/openal/openal.h>
 #endif
-#if UF_USE_AICA
-#include <uf/ext/aica/aica.h>
+#if LIMEN_USE_AICA
+#include <limen/ext/aica/aica.h>
 #endif
 
 namespace {
@@ -88,7 +88,7 @@ namespace {
 		// (what is read again, looped: its loop, or all of it; read to its data's end, not past it to its loop chunk)
 		const bool looping = source->settings.loop && ctx->loopEnd > ctx->loopStart;
 		const size_t end = looping ? ctx->loopEnd : ctx->header.dataSize;
-	#if UF_USE_AICA
+	#if LIMEN_USE_AICA
 		int bytesRead = 0;
 		while ( bytesRead < req_bytes ) {
 			if ( ctx->position >= end ) {
@@ -144,7 +144,7 @@ namespace {
 	#endif
 	}
 
-	bool decode( const AdpHeader& header, const uf::stl::vector<uint8_t>& rawAdp, pod::PCM& pcm ) {
+	bool decode( const AdpHeader& header, const limen::stl::vector<uint8_t>& rawAdp, pod::PCM& pcm ) {
 		pcm.channels = header.channels;
 		pcm.sampleRate = header.sampleRate;
 		pcm.samples.resize(header.totalSamples * header.channels);
@@ -152,7 +152,7 @@ namespace {
 		AdpState decState[2] = { {0, 127}, {0, 127} };
 		size_t sampleIdx = 0;
 
-		uf::stl::reader reader(rawAdp, 0, rawAdp.size());
+		limen::stl::reader reader(rawAdp, 0, rawAdp.size());
 		const uint8_t* adpData = reader.read<uint8_t>(header.dataSize);
 		if ( !adpData ) return false;
 
@@ -175,9 +175,9 @@ namespace {
 
 void ext::adp::load( pod::AudioClip& clip ) {
 	AdpVfsContext* ctx = new AdpVfsContext();
-	ctx->file = uf::vfs::open(clip.filename);
+	ctx->file = limen::vfs::open(clip.filename);
 	if ( !ctx->file ) {
-		UF_MSG_ERROR("ADP: Failed to open file: {}", clip.filename);
+		LIMEN_MSG_ERROR("ADP: Failed to open file: {}", clip.filename);
 		delete ctx; return;
 	}
 
@@ -192,18 +192,18 @@ void ext::adp::load( pod::AudioClip& clip ) {
 	clip.info.loop.has = ::readLoop( ctx->file, ctx->header, clip.info.loop.start, clip.info.loop.end );
 
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	clip.info.format = (ctx->header.channels == 2) ? AL_FORMAT_STEREO_ADPCM_SEGA : AL_FORMAT_MONO_ADPCM_SEGA;
 #else
 	clip.info.format = (ctx->header.channels == 2) ? AL_FORMAT_STEREO16 : AL_FORMAT_MONO16;
 #endif
 
-	UF_MSG_DEBUG_IN(Audio, "filename={}, streamed={}", clip.filename, clip.streamed);
+	LIMEN_MSG_DEBUG_IN(Audio, "filename={}, streamed={}", clip.filename, clip.streamed);
 	if ( !clip.streamed ) {
-		uf::stl::vector<uint8_t> rawAdp(ctx->header.dataSize);
+		limen::stl::vector<uint8_t> rawAdp(ctx->header.dataSize);
 		ctx->file.read(ctx->file.handle, rawAdp.data(), ctx->header.dataSize);
 
-	#if UF_USE_AICA
+	#if LIMEN_USE_AICA
 		clip.alBuffer.buffer(clip.info.format, rawAdp.data(), (ALsizei)rawAdp.size(), clip.info.frequency);
 	#else
 		pod::PCM pcm;
@@ -227,9 +227,9 @@ void ext::adp::open( pod::AudioSource& source ) {
 	source.streamBuffers.initialize(source.settings.buffers);
 
 	AdpVfsContext* ctx = new AdpVfsContext();
-	ctx->file = uf::vfs::open(clip->filename);
+	ctx->file = limen::vfs::open(clip->filename);
 	if ( !ctx->file ) {
-		UF_MSG_ERROR("ADP: Failed to open streaming file: {}", clip->filename);
+		LIMEN_MSG_ERROR("ADP: Failed to open streaming file: {}", clip->filename);
 		delete ctx; return;
 	}
 
@@ -241,17 +241,17 @@ void ext::adp::open( pod::AudioSource& source ) {
 
 	source.streamState.handle = (void*)ctx;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.set( AL_STREAM_FILL_CALLBACK, (ALint*)(::fill_buffer) );
 	source.streamBuffers.set( AL_STREAM_USER_DATA, (ALint*)(&source) );
 	source.alSource.set(AL_BUFFER, (ALint)(source.streamBuffers.getIndex(0)));
 	source.streamBuffers.buffer( clip->info.format, NULL, 0, clip->info.frequency );
 #else
-	uint8_t buffer[uf::audio::bufferSize];
+	uint8_t buffer[limen::audio::bufferSize];
 	uint8_t queuedBuffers = 0;
 
 	for ( ; queuedBuffers < source.settings.buffers; ++queuedBuffers ) {
-		int totalRead = ::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		int totalRead = ::fill_buffer(&source, buffer, limen::audio::bufferSize);
 		if ( totalRead == 0 ) break;
 
 		ext::al::Buffer::buffer( source.streamBuffers.getIndex(queuedBuffers), clip->info.format, buffer, totalRead, clip->info.frequency);
@@ -264,7 +264,7 @@ void ext::adp::update( pod::AudioSource& source ) {
 	pod::AudioClip* clip = source.clip;
 	if ( !clip || !clip->streamed || !source.streamState.handle ) return;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.poll();
 #else
 	AdpVfsContext* ctx = (AdpVfsContext*)source.streamState.handle;
@@ -277,8 +277,8 @@ void ext::adp::update( pod::AudioSource& source ) {
 	bool hasData = ctx->position < ctx->header.dataSize || !source.info.pending.empty() || source.settings.loop;
 
 	auto fillAndQueueBuffer = [&](ALuint index) -> bool {
-		uint8_t buffer[uf::audio::bufferSize];
-		int totalRead = ::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		uint8_t buffer[limen::audio::bufferSize];
+		int totalRead = ::fill_buffer(&source, buffer, limen::audio::bufferSize);
 
 		if ( totalRead > 0 ) {
 			ext::al::Buffer::buffer(index, clip->info.format, buffer, totalRead, clip->info.frequency);
@@ -314,7 +314,7 @@ void ext::adp::close( pod::AudioClip& clip ) {}
 void ext::adp::close( pod::AudioSource& source ) {
 	if ( !source.clip || !source.clip->streamed ) return;
 
-#if !UF_USE_AICA
+#if !LIMEN_USE_AICA
 	ALint queued;
 	source.alSource.get(AL_BUFFERS_QUEUED, queued);
 	while ( queued-- ) {
@@ -332,10 +332,10 @@ void ext::adp::close( pod::AudioSource& source ) {
 	}
 }
 
-bool ext::adp::decode( const uf::stl::string& filename, pod::PCM& pcm ) {
-	pod::File file = uf::vfs::open(filename);
+bool ext::adp::decode( const limen::stl::string& filename, pod::PCM& pcm ) {
+	pod::File file = limen::vfs::open(filename);
 	if ( !file ) {
-		UF_MSG_ERROR("ADP Decoder: Failed to open file: {}", filename);
+		LIMEN_MSG_ERROR("ADP Decoder: Failed to open file: {}", filename);
 		return false;
 	}
 
@@ -343,21 +343,21 @@ bool ext::adp::decode( const uf::stl::string& filename, pod::PCM& pcm ) {
 	file.read(file.handle, &header, sizeof(AdpHeader));
 
 	if ( std::strncmp(header.magic, "ADPF", 4) != 0 ) {
-		UF_MSG_ERROR("ADP Decoder: Invalid file format magic in: {}", filename);
+		LIMEN_MSG_ERROR("ADP Decoder: Invalid file format magic in: {}", filename);
 		file.close(file.handle);
 		return false;
 	}
 
 	pcm.loop.start = 0; pcm.loop.end = header.totalSamples;
 	pcm.loop.has = ::readLoop( file, header, pcm.loop.start, pcm.loop.end );
-	uf::stl::vector<uint8_t> rawAdp(header.dataSize);
+	limen::stl::vector<uint8_t> rawAdp(header.dataSize);
 	file.read(file.handle, rawAdp.data(), header.dataSize);
 	file.close(file.handle);
 
 	return ::decode(header, rawAdp, pcm);
 }
 
-#if UF_USE_ADP_ENCODER
+#if LIMEN_USE_ADP_ENCODER
 namespace {
 	uint8_t adp_encode_sample(int16_t sample, AdpState& state) {
 		int32_t diff = sample - state.predictor;
@@ -408,12 +408,12 @@ namespace {
 	}
 }
 
-uf::stl::vector<uint8_t> ext::adp::encode( const pod::PCM& pcm ) {
-	uf::stl::vector<uint8_t> output;
+limen::stl::vector<uint8_t> ext::adp::encode( const pod::PCM& pcm ) {
+	limen::stl::vector<uint8_t> output;
 	if ( pcm.samples.empty() ) return output;
 
 	AdpHeader header;
-	uf::stl::memcpy(header.magic, "ADPF", 4);
+	limen::stl::memcpy(header.magic, "ADPF", 4);
 	header.channels = pcm.channels;
 	header.sampleRate = pcm.sampleRate;
 
@@ -421,7 +421,7 @@ uf::stl::vector<uint8_t> ext::adp::encode( const pod::PCM& pcm ) {
 	header.totalSamples = totalFrames;
 	header.dataSize = (totalFrames * pcm.channels + 1) / 2;
 
-	uf::stl::writer writer(output);
+	limen::stl::writer writer(output);
 	writer.write(header);
 
 	uint8_t* adpData = writer.reserve<uint8_t>(header.dataSize);
@@ -449,7 +449,7 @@ uf::stl::vector<uint8_t> ext::adp::encode( const pod::PCM& pcm ) {
 	}
 	if ( loops ) {
 		AdpLoop loop;
-		uf::stl::memcpy( loop.tag, "LOOP", 4 );
+		limen::stl::memcpy( loop.tag, "LOOP", 4 );
 		loop.start = loopStart;
 		loop.end = pcm.loop.end;
 		writer.write( loop );

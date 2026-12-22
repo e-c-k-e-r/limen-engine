@@ -1,7 +1,7 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/solvers/iterativeImpulse.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/solvers/iterativeImpulse.h>
 
 void impl::iterativeImpulseSolver( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Contact& contact, float dt ) {
 	const auto& rA = contact.rA;
@@ -10,23 +10,23 @@ void impl::iterativeImpulseSolver( pod::PhysicsBody& a, pod::PhysicsBody& b, pod
 
 	// normal impulse
 	{
-		auto vA = a.velocity + uf::vector::cross(a.angularVelocity, rA);
-		auto vB = b.velocity + uf::vector::cross(b.angularVelocity, rB);
+		auto vA = a.velocity + limen::vector::cross(a.angularVelocity, rA);
+		auto vB = b.velocity + limen::vector::cross(b.angularVelocity, rB);
 		auto rv = vB - vA;
 
-		float velAlongNormal = uf::vector::dot(rv, contact.normal);
+		float velAlongNormal = limen::vector::dot(rv, contact.normal);
 
 		float jN = (contact.restitutionVelocity - velAlongNormal) / invMassN;
 		impl::applyImpulseTo(a, b, rA, rB, contact.normal, jN, contact.accumulatedNormalImpulse, 0 );
 	}
 	// pseudo impulse
-	if ( !uf::physics::settings.ngsPositionSolver ) {
-		float penetrationBias = std::max(contact.penetration - uf::physics::settings.baumgarteCorrectionSlop, 0.0f) * (uf::physics::settings.baumgarteCorrectionPercent / dt);
-		penetrationBias = std::min(penetrationBias, uf::physics::settings.maxLinearCorrection / dt);
+	if ( !limen::physics::settings.ngsPositionSolver ) {
+		float penetrationBias = std::max(contact.penetration - limen::physics::settings.baumgarteCorrectionSlop, 0.0f) * (limen::physics::settings.baumgarteCorrectionPercent / dt);
+		penetrationBias = std::min(penetrationBias, limen::physics::settings.maxLinearCorrection / dt);
 
-		auto pseudoVa = a.pseudoVelocity + uf::vector::cross(a.pseudoAngularVelocity, rA);
-		auto pseudoVb = b.pseudoVelocity + uf::vector::cross(b.pseudoAngularVelocity, rB);
-		float pseudoVelAlongNormal = uf::vector::dot(pseudoVb - pseudoVa, contact.normal);
+		auto pseudoVa = a.pseudoVelocity + limen::vector::cross(a.pseudoAngularVelocity, rA);
+		auto pseudoVb = b.pseudoVelocity + limen::vector::cross(b.pseudoAngularVelocity, rB);
+		float pseudoVelAlongNormal = limen::vector::dot(pseudoVb - pseudoVa, contact.normal);
 
 		float jP = (penetrationBias - pseudoVelAlongNormal) / invMassN;
 		impl::applyPseudoImpulseTo(a, b, rA, rB, contact.normal, jP, contact.accumulatedPseudoImpulse, 0 );
@@ -43,19 +43,19 @@ void impl::prepareRestitution( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Co
 
 	auto rA = contact.point - impl::getPosition( a, true );
 	auto rB = contact.point - impl::getPosition( b, true );
-	auto vA = a.velocity + uf::vector::cross( a.angularVelocity, rA );
-	auto vB = b.velocity + uf::vector::cross( b.angularVelocity, rB );
-	float velAlongNormal = uf::vector::dot( vB - vA, contact.normal );
+	auto vA = a.velocity + limen::vector::cross( a.angularVelocity, rA );
+	auto vB = b.velocity + limen::vector::cross( b.angularVelocity, rB );
+	float velAlongNormal = limen::vector::dot( vB - vA, contact.normal );
 	if ( velAlongNormal < 0.0f ) contact.approach = -velAlongNormal;
 
 	float e = impl::combineMaterial( a.material.restitutionCombine, b.material.restitutionCombine, a.material.restitution, b.material.restitution );
 	if ( e <= 0.0f ) return;
 
 	// gravity and settling are not impacts, nothing bounces under the threshold
-	auto gA = uf::physics::getGravity( a );
-	auto gB = uf::physics::getGravity( b );
-	float vSlop = std::sqrt( std::max( uf::vector::magnitude( gA ), uf::vector::magnitude( gB ) ) ) * dt;
-	if ( velAlongNormal < -std::max( vSlop, uf::physics::settings.restitutionThreshold ) ) contact.restitutionVelocity = -e * velAlongNormal;
+	auto gA = limen::physics::getGravity( a );
+	auto gB = limen::physics::getGravity( b );
+	float vSlop = std::sqrt( std::max( limen::vector::magnitude( gA ), limen::vector::magnitude( gB ) ) ) * dt;
+	if ( velAlongNormal < -std::max( vSlop, limen::physics::settings.restitutionThreshold ) ) contact.restitutionVelocity = -e * velAlongNormal;
 }
 
 void impl::prepareFriction( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Contact& contact ) {
@@ -63,17 +63,17 @@ void impl::prepareFriction( const pod::PhysicsBody& a, const pod::PhysicsBody& b
 
 	// friction is two impulses accumulated along two fixed directions kept in a cone together, so the directions can't change between iterations or steps
 	// they used to be rebuilt from the instantaneous sliding direction each iteration
-	auto t1 = contact.tangent - n * uf::vector::dot( n, contact.tangent );
-	float t1Length2 = uf::vector::magnitude( t1 );
+	auto t1 = contact.tangent - n * limen::vector::dot( n, contact.tangent );
+	float t1Length2 = limen::vector::magnitude( t1 );
 	if ( t1Length2 < 0.25f ) {
 		// new contact or one whose normal turned: start along the slide so the important constraint is solved best
 		auto rA = contact.point - impl::getPosition( a, true );
 		auto rB = contact.point - impl::getPosition( b, true );
-		auto vA = a.velocity + uf::vector::cross( a.angularVelocity, rA );
-		auto vB = b.velocity + uf::vector::cross( b.angularVelocity, rB );
+		auto vA = a.velocity + limen::vector::cross( a.angularVelocity, rA );
+		auto vB = b.velocity + limen::vector::cross( b.angularVelocity, rB );
 		auto rv = vB - vA;
-		t1 = rv - n * uf::vector::dot( rv, n );
-		t1Length2 = uf::vector::magnitude( t1 );
+		t1 = rv - n * limen::vector::dot( rv, n );
+		t1Length2 = limen::vector::magnitude( t1 );
 		t1 = t1Length2 > EPS2 ? t1 / std::sqrt( t1Length2 ) : impl::computeTangent( n );
 		contact.tangent2 = {};
 		contact.accumulatedTangentImpulse = 0.0f;
@@ -85,10 +85,10 @@ void impl::prepareFriction( const pod::PhysicsBody& a, const pod::PhysicsBody& b
 		t1 = t1 / std::sqrt( t1Length2 );
 	}
 	// second direction follows the old one, a flipped normal must not flip it
-	auto t2 = contact.tangent2 - n * uf::vector::dot( n, contact.tangent2 ) - t1 * uf::vector::dot( t1, contact.tangent2 );
-	float t2Length2 = uf::vector::magnitude( t2 );
+	auto t2 = contact.tangent2 - n * limen::vector::dot( n, contact.tangent2 ) - t1 * limen::vector::dot( t1, contact.tangent2 );
+	float t2Length2 = limen::vector::magnitude( t2 );
 	if ( t2Length2 < 0.25f ) {
-		t2 = uf::vector::cross( n, t1 );
+		t2 = limen::vector::cross( n, t1 );
 		contact.accumulatedTangentImpulse2 = 0.0f;
 		contact.accumulatedRollingImpulse2 = 0.0f;
 	} else {
@@ -110,8 +110,8 @@ void impl::prepareFriction( const pod::PhysicsBody& a, const pod::PhysicsBody& b
 }
 
 void impl::solveFriction( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Vector3f& rA, const pod::Vector3f& rB, pod::Contact& contact ) {
-	auto vA = a.velocity + uf::vector::cross( a.angularVelocity, rA );
-	auto vB = b.velocity + uf::vector::cross( b.angularVelocity, rB );
+	auto vA = a.velocity + limen::vector::cross( a.angularVelocity, rA );
+	auto vB = b.velocity + limen::vector::cross( b.angularVelocity, rB );
 	auto rv = vB - vA;
 
 	const float invMass1 = contact.inverseMassTangent;
@@ -119,8 +119,8 @@ void impl::solveFriction( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::V
 	if ( invMass1 <= 0.0f || invMass2 <= 0.0f ) return; // nothing here can move
 
 	// what the accumulated friction would have to be to stop the slip along each direction...
-	float next1 = contact.accumulatedTangentImpulse - uf::vector::dot( rv, contact.tangent ) / invMass1;
-	float next2 = contact.accumulatedTangentImpulse2 - uf::vector::dot( rv, contact.tangent2 ) / invMass2;
+	float next1 = contact.accumulatedTangentImpulse - limen::vector::dot( rv, contact.tangent ) / invMass1;
+	float next2 = contact.accumulatedTangentImpulse2 - limen::vector::dot( rv, contact.tangent2 ) / invMass2;
 
 	// kept inside Coulomb's cone: up to mu_s * N holds, past it slips with mu_d * N
 	// coefficients combined by the bodies' material modes, average by default
@@ -151,7 +151,7 @@ void impl::solveFriction( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::V
 			const auto& axis = *axes[i];
 			float invMass = impl::computeAngularMassMatrixLine( ctxA, ctxB, axis, axis );
 			if ( invMass <= EPS ) { *accumulated[i] = 0.0f; continue; } // nothing here can roll
-			float relative = uf::vector::dot( b.angularVelocity - a.angularVelocity, axis );
+			float relative = limen::vector::dot( b.angularVelocity - a.angularVelocity, axis );
 			float next = std::clamp( *accumulated[i] - relative / invMass, -limit, limit );
 			float delta = next - *accumulated[i];
 			*accumulated[i] = next;
@@ -170,7 +170,7 @@ void impl::solveFriction( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::V
 			contact.accumulatedSpinImpulse = 0.0f; // nothing here can spin
 		} else {
 			float limit = mu_spin * normalImpulse;
-			float relative = uf::vector::dot( b.angularVelocity - a.angularVelocity, contact.normal );
+			float relative = limen::vector::dot( b.angularVelocity - a.angularVelocity, contact.normal );
 			float next = std::clamp( contact.accumulatedSpinImpulse - relative / invMass, -limit, limit );
 			float delta = next - contact.accumulatedSpinImpulse;
 			contact.accumulatedSpinImpulse = next;
@@ -180,6 +180,6 @@ void impl::solveFriction( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::V
 }
 
 void impl::applyAngularImpulseTo( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Vector3f& angularImpulse ) {
-	if ( a.inverseMass != 0.0f ) a.angularVelocity -= uf::matrix::multiply( impl::computeWorldInverseInertia( a ), angularImpulse );
-	if ( b.inverseMass != 0.0f ) b.angularVelocity += uf::matrix::multiply( impl::computeWorldInverseInertia( b ), angularImpulse );
+	if ( a.inverseMass != 0.0f ) a.angularVelocity -= limen::matrix::multiply( impl::computeWorldInverseInertia( a ), angularImpulse );
+	if ( b.inverseMass != 0.0f ) b.angularVelocity += limen::matrix::multiply( impl::computeWorldInverseInertia( b ), angularImpulse );
 }

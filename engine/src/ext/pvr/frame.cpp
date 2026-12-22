@@ -1,15 +1,15 @@
-#if UF_USE_PVR
+#if LIMEN_USE_PVR
 
 #include "backend.h"
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/memory/unordered_set.h>
-#include <uf/utils/mesh/lighting.h>
-#include "../../engine/ext/light/behavior.h"
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/memory/unordered_set.h>
+#include <limen/utils/mesh/lighting.h>
+#include "../../engine/light/behavior.h"
 #include <cmath>
-#if UF_USE_SH4ZAM
+#if LIMEN_USE_SH4ZAM
 #include <shz_xmtrx.h>
 #endif
-#if UF_USE_MESHOPT
+#if LIMEN_USE_MESHOPT
 #include <meshoptimizer.h>
 #endif
 
@@ -18,14 +18,14 @@
 // then a triangle is a few tests and three copies: off the screen or facing away it is not sent, across the near plane it is cut there
 namespace {
 	using namespace ext::pvr;
-	using A = uf::renderer::SceneArray;
-	namespace Type = uf::renderer::enums::Type;
+	using A = limen::renderer::SceneArray;
+	namespace Type = limen::renderer::enums::Type;
 
 	enum : uint8_t { NEAR_PLANE = 1, LEFT = 2, RIGHT = 4, BELOW = 8, ABOVE = 16, OUTSIDE = LEFT | RIGHT | BELOW | ABOVE }; // (past the near plane, past an edge of the screen)
 
 	// (the hot ones always inlined: at -Os they were calls)
-	// how far inside the near plane, as the platform's projection has it (uf::matrix::perspective)
-#if UF_ENV_DREAMCAST
+	// how far inside the near plane, as the platform's projection has it (limen::matrix::perspective)
+#if LIMEN_ENV_DREAMCAST
 	FORCE_INLINE float inside( float z, float w ) { return z + w; } // GL's: depth -1 at the near plane
 #else
 	FORCE_INLINE float inside( float z, float w ) { return w - z; } // reversed: depth 1 at the near plane
@@ -57,9 +57,9 @@ namespace {
 		m.flags = codes;
 		if ( !( codes & NEAR_PLANE ) ) ::project( m, cx, cy, cw, screen );
 	}
-	FORCE_INLINE pod::Vector4f clipOf( const pod::Matrix4f& m, const pod::Vector3f& p ) { return uf::matrix::multiply( m, pod::Vector4f{ p.x, p.y, p.z, 1.0f } ); }
+	FORCE_INLINE pod::Vector4f clipOf( const pod::Matrix4f& m, const pod::Vector3f& p ) { return limen::matrix::multiply( m, pod::Vector4f{ p.x, p.y, p.z, 1.0f } ); }
 
-	// a mesh attribute of a draw (from its first vertex), read as the floats it stands for as uf::mesh::read does: a quantized one's integers through its
+	// a mesh attribute of a draw (from its first vertex), read as the floats it stands for as limen::mesh::read does: a quantized one's integers through its
 	// scale and offset, the engine's older 16-bit quantization (unsigned, not quantized) and halves as IEEE halves, bytes over 255
 	struct Attribute {
 		const uint8_t* data = NULL;
@@ -68,7 +68,7 @@ namespace {
 		bool quantized = false, octahedral = false;
 		float scale[4] = { 1, 1, 1, 1 }, offset[4] = {};
 	};
-	Attribute attributeOf( const uf::Mesh::View& view, const char* name, size_t first ) {
+	Attribute attributeOf( const limen::Mesh::View& view, const char* name, size_t first ) {
 		Attribute a;
 		for ( const auto& attribute : view.attributes ) {
 			if ( attribute.attribute.descriptor.name != name || !attribute.valid() ) continue;
@@ -78,7 +78,7 @@ namespace {
 			a.components = (uint32_t) attribute.components();
 			const auto& descriptor = attribute.attribute.descriptor;
 			a.quantized = descriptor.quantized();
-			a.octahedral = descriptor.encoding == uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL;
+			a.octahedral = descriptor.encoding == limen::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL;
 			if ( a.quantized ) for ( int c = 0; c < 4; ++c ) { a.scale[c] = descriptor.quantization->scale[c]; a.offset[c] = descriptor.quantization->offset[c]; }
 			break;
 		}
@@ -87,7 +87,7 @@ namespace {
 	// a quantized position's: its integers as they are, the matrix given them turning them into what they stand for (dequantizing(): times it)
 	Attribute integersOf( const Attribute& a ) { Attribute raw = a; raw.quantized = false; return raw; }
 	pod::Matrix4f dequantizing( const Attribute& a ) {
-		pod::Matrix4f m = uf::matrix::identity();
+		pod::Matrix4f m = limen::matrix::identity();
 		m[0] = a.scale[0]; m[5] = a.scale[1]; m[10] = a.scale[2];
 		m[12] = a.offset[0]; m[13] = a.offset[1]; m[14] = a.offset[2];
 		return m;
@@ -105,10 +105,10 @@ namespace {
 	}
 	FORCE_INLINE void fetch( const Attribute& a, size_t i, float* out, uint32_t n ) {
 		const uint8_t* p = a.data + a.stride * i;
-		if ( a.octahedral ) { // (a normal folded onto an octahedron: uf::mesh::unfold)
+		if ( a.octahedral ) { // (a normal folded onto an octahedron: limen::mesh::unfold)
 			float v[3];
-			if ( a.type == Type::SHORT ) uf::mesh::unfold( ( (const int16_t*) p )[0] * ( 1.0f / 32767.0f ), ( (const int16_t*) p )[1] * ( 1.0f / 32767.0f ), v );
-			else uf::mesh::unfold( ( (const int8_t*) p )[0] * ( 1.0f / 127.0f ), ( (const int8_t*) p )[1] * ( 1.0f / 127.0f ), v );
+			if ( a.type == Type::SHORT ) limen::mesh::unfold( ( (const int16_t*) p )[0] * ( 1.0f / 32767.0f ), ( (const int16_t*) p )[1] * ( 1.0f / 32767.0f ), v );
+			else limen::mesh::unfold( ( (const int8_t*) p )[0] * ( 1.0f / 127.0f ), ( (const int8_t*) p )[1] * ( 1.0f / 127.0f ), v );
 			for ( uint32_t c = 0; c < n && c < 3; ++c ) out[c] = v[c];
 			return;
 		}
@@ -162,7 +162,7 @@ namespace {
 			default: return ( (const uint32_t*) indices )[i];
 		}
 	}
-	// a draw's next triangle from `t` on, its corners in `i`: three indices each, or along its strips (uf::mesh::Topology::STRIP: none across an end or with
+	// a draw's next triangle from `t` on, its corners in `i`: three indices each, or along its strips (limen::mesh::Topology::STRIP: none across an end or with
 	// two corners the same, every other one turned back, a strip starting at an even place); false past its last
 	FORCE_INLINE bool nextTriangle( const Attribute& indices, size_t n, bool strips, size_t& t, uint32_t i[3] ) {
 		if ( !strips ) {
@@ -171,7 +171,7 @@ namespace {
 			t += 3;
 			return true;
 		}
-		const uint32_t end = (uint32_t) uf::mesh::restartOf( indices.stride );
+		const uint32_t end = (uint32_t) limen::mesh::restartOf( indices.stride );
 		for ( ; t + 2 < n; ++t ) {
 			const uint32_t a = ::indexAt( indices.data, indices.stride, t ), b = ::indexAt( indices.data, indices.stride, t + 1 ), c = ::indexAt( indices.data, indices.stride, t + 2 );
 			if ( a == end || b == end || c == end || a == b || b == c || a == c ) continue;
@@ -214,7 +214,7 @@ namespace {
 
 	// a map's square in the world along a light (its axes across the light, where its middle is along them, its side): render-to-texture shadows' and shadow maps'
 	struct Projection { pod::Vector3f u = {}, v = {}, light = {}; float u0 = 0, v0 = 0, size = 16; };
-	FORCE_INLINE pod::Vector2f onMap( const Projection& p, const pod::Vector3f& w ) { return { ( uf::vector::dot( w, p.u ) - p.u0 ) / p.size + 0.5f, ( uf::vector::dot( w, p.v ) - p.v0 ) / p.size + 0.5f }; }
+	FORCE_INLINE pod::Vector2f onMap( const Projection& p, const pod::Vector3f& w ) { return { ( limen::vector::dot( w, p.u ) - p.u0 ) / p.size + 0.5f, ( limen::vector::dot( w, p.v ) - p.v0 ) / p.size + 0.5f }; }
 	// the same from an object's space (its model matrix, column by column), `scale` times: the two rows that take a place there straight to it, and the
 	// light's way there (how a normal there looks at it, unturned: n . (M^T l) = (M n) . l)
 	struct ObjectOnMap { float s[4], t[4]; pod::Vector3f light; };
@@ -236,29 +236,29 @@ namespace {
 	// along the light casting shadows that gives `eye` the most (a sun's way, or from the light to the eye), `size` metres round the eye, snapped to its texels
 	// so what it shows does not crawl as the eye moves; the light's place in LIGHTS, -1: none
 	int32_t projectionOf( Projection& p, const pod::Light* lights, size_t count, const pod::Vector3f& eye, float size, uint32_t side ) {
-		const int strongest = uf::mesh::Lighting::strongest( lights, count, eye, 0.0f, true );
+		const int strongest = limen::mesh::Lighting::strongest( lights, count, eye, 0.0f, true );
 		if ( strongest < 0 ) return -1;
-		pod::Vector3f light = std::abs( lights[strongest].type ) == ext::LightBehavior::DIRECTIONAL ? lights[strongest].direction : eye - lights[strongest].position;
-		const float l = uf::vector::dot( light, light );
+		pod::Vector3f light = std::abs( lights[strongest].type ) == limen::LightBehavior::DIRECTIONAL ? lights[strongest].direction : eye - lights[strongest].position;
+		const float l = limen::vector::dot( light, light );
 		if ( !( l > 1.0e-8f ) ) return -1;
 		light = light * ( 1.0f / std::sqrt( l ) );
 		const pod::Vector3f across = std::fabs( light.y ) > 0.9f ? pod::Vector3f{ 0, 0, 1 } : pod::Vector3f{ 0, 1, 0 };
-		p.u = uf::vector::normalize( uf::vector::cross( light, across ) );
-		p.v = uf::vector::cross( p.u, light );
+		p.u = limen::vector::normalize( limen::vector::cross( light, across ) );
+		p.v = limen::vector::cross( p.u, light );
 		p.light = light;
 		p.size = size;
 		const float texel = size / side;
-		p.u0 = std::floor( uf::vector::dot( eye, p.u ) / texel ) * texel;
-		p.v0 = std::floor( uf::vector::dot( eye, p.v ) / texel ) * texel;
+		p.u0 = std::floor( limen::vector::dot( eye, p.u ) / texel ) * texel;
+		p.v0 = std::floor( limen::vector::dot( eye, p.v ) / texel ) * texel;
 		return strongest;
 	}
 
-	// shadow maps: the depth along the strongest light of what is nearest it, in a map round the eye drawn by the SH4 (uf::raster), filled as a frame's casters
+	// shadow maps: the depth along the strongest light of what is nearest it, in a map round the eye drawn by the SH4 (limen::raster), filled as a frame's casters
 	// are drawn and read by the next frame's vertices (two: one drawn while the other is read)
 	// (depths as 16 bits over RANGE metres either side of the eye along the light: a few millimetres a step, half a float map's memory)
 	struct DepthMap {
 		static constexpr float RANGE = 64.0f;
-		uf::raster::Buffer<uint16_t> depth;
+		limen::raster::Buffer<uint16_t> depth;
 		Projection projection;
 		float near = 0, scale = 1; // (a depth along the light: ( d - near ) * scale)
 		int32_t light = -1;
@@ -275,7 +275,7 @@ namespace {
 		map.valid = false;
 		if ( ( map.light = ::projectionOf( map.projection, lights, count, eye, MAP_SIZE, DEPTH_SIDE ) ) < 0 ) return false;
 		map.depth.resize( DEPTH_SIDE, DEPTH_SIDE, 0xFFFF );
-		map.near = uf::vector::dot( eye, map.projection.light ) - DepthMap::RANGE;
+		map.near = limen::vector::dot( eye, map.projection.light ) - DepthMap::RANGE;
 		map.scale = 65535.0f / ( 2.0f * DepthMap::RANGE );
 		map.bias = 2.0f * MAP_SIZE / DEPTH_SIDE;
 		return map.valid = true;
@@ -286,12 +286,12 @@ namespace {
 		const float side = (float) map.depth.width, x = st.x * side - 0.5f, y = st.y * side - 0.5f;
 		if ( !( x >= 0.0f && y >= 0.0f && x < side - 1.0f && y < side - 1.0f ) ) return 1.0f;
 		const int ix = (int) x, iy = (int) y;
-		const float fx = x - ix, fy = y - iy, d = map.stepOf( uf::vector::dot( w, map.projection.light ) - map.bias );
+		const float fx = x - ix, fy = y - iy, d = map.stepOf( limen::vector::dot( w, map.projection.light ) - map.bias );
 		const float a = d <= map.depth.at( ix, iy ) ? 1.0f : 0.0f, b = d <= map.depth.at( ix + 1, iy ) ? 1.0f : 0.0f;
 		const float c = d <= map.depth.at( ix, iy + 1 ) ? 1.0f : 0.0f, e = d <= map.depth.at( ix + 1, iy + 1 ) ? 1.0f : 0.0f;
 		return ( a + ( b - a ) * fx ) * ( 1.0f - fy ) + ( c + ( e - c ) * fx ) * fy;
 	}
-	// a triangle (its corners in the world) drawn into a map: its depth along the light, the nearest kept. Floats stepped over its bounds, not uf::raster's
+	// a triangle (its corners in the world) drawn into a map: its depth along the light, the nearest kept. Floats stepped over its bounds, not limen::raster's
 	// 64-bit edges (the SH4 multiplies those in software, and a map's triangles are a few texels each, their shared edges drawn twice no harm to a minimum)
 	void rasterize( DepthMap& map, const pod::Vector3f& wa, const pod::Vector3f& wb, const pod::Vector3f& wc ) {
 		const float side = (float) map.depth.width;
@@ -299,7 +299,7 @@ namespace {
 		const pod::Vector3f* w[3] = { &wa, &wb, &wc };
 		for ( int k = 0; k < 3; ++k ) {
 			const pod::Vector2f st = ::onMap( map.projection, *w[k] );
-			x[k] = st.x * side; y[k] = st.y * side; z[k] = map.stepOf( uf::vector::dot( *w[k], map.projection.light ) );
+			x[k] = st.x * side; y[k] = st.y * side; z[k] = map.stepOf( limen::vector::dot( *w[k], map.projection.light ) );
 		}
 		const float area = ( x[1] - x[0] ) * ( y[2] - y[0] ) - ( y[1] - y[0] ) * ( x[2] - x[0] );
 		if ( !( std::fabs( area ) > 1.0e-6f ) ) return;
@@ -325,7 +325,7 @@ namespace {
 
 	struct Shade {
 		Attribute from, turned;
-		const uf::mesh::Lighting* lighting = NULL;
+		const limen::mesh::Lighting* lighting = NULL;
 		bool lit = false;
 		bool floats = false; // (both read as they are: floats, three or more)
 		const DepthMap* map = NULL; // (the shadowed light's, and where the object is in the world)
@@ -333,11 +333,11 @@ namespace {
 		uint32_t* kept = NULL; // (its vertices' light as lit before, KEPT once it is: read instead of lit again, written as it is lit)
 	};
 	enum : uint32_t { KEPT = 0xFF000000u }; // (over a kept light's RGB)
-	// a vertex given its light (uf::mesh::displayedRGB): its colour lit, or (a lightmap's) its offset colour
+	// a vertex given its light (limen::mesh::displayedRGB): its colour lit, or (a lightmap's) its offset colour
 	FORCE_INLINE void shine( Transformed& m, uint32_t rgb, bool lit ) {
 		Vertex& v = *(Vertex*) &m;
-		if ( lit ) v.argb = uf::mesh::lit( v.argb, rgb );
-		else v.oargb |= uf::mesh::lit( 0x00FFFFFFu, rgb );
+		if ( lit ) v.argb = limen::mesh::lit( v.argb, rgb );
+		else v.oargb |= limen::mesh::lit( 0x00FFFFFFu, rgb );
 	}
 	void light( Transformed& m, uint32_t index, const Shade& shade ) {
 		m.words[0] &= ~UNLIT;
@@ -356,7 +356,7 @@ namespace {
 			const pod::Vector4f w = ::clipOf( *shade.model, p );
 			visibility = ::visibilityOf( *shade.map, { w.x, w.y, w.z } );
 		}
-		const uint32_t rgb = uf::mesh::displayedRGB( shade.lighting->at( p, n, visibility ) );
+		const uint32_t rgb = limen::mesh::displayedRGB( shade.lighting->at( p, n, visibility ) );
 		if ( shade.kept ) shade.kept[index] = rgb | KEPT;
 		::shine( m, rgb, shade.lit );
 	}
@@ -406,7 +406,7 @@ namespace {
 			if ( d[e] >= 0 ) out[m++] = in[e];
 			if ( ( d[e] >= 0 ) == ( d[f] >= 0 ) ) continue;
 			const float t = d[e] / ( d[e] - d[f] );
-			out[m++] = { uf::vector::mix( in[e].clip, in[f].clip, t ), uf::vector::mix( in[e].uv, in[f].uv, t ), uf::vector::mix( in[e].st, in[f].st, t ), uf::vector::mix( in[e].color, in[f].color, t ), uf::vector::mix( in[e].offset, in[f].offset, t ) };
+			out[m++] = { limen::vector::mix( in[e].clip, in[f].clip, t ), limen::vector::mix( in[e].uv, in[f].uv, t ), limen::vector::mix( in[e].st, in[f].st, t ), limen::vector::mix( in[e].color, in[f].color, t ), limen::vector::mix( in[e].offset, in[f].offset, t ) };
 		}
 		return m;
 	}
@@ -523,10 +523,10 @@ namespace {
 	}
 
 	// the engine's clockwise is as a screen with y down sees it (Vulkan's), and so is the PVR's: the back faces of clockwise fronts wind counter-clockwise (GLdc's mapping too)
-	Cull cullOf( const uf::renderer::DrawState& state ) {
+	Cull cullOf( const limen::renderer::DrawState& state ) {
 		switch ( state.cull ) {
-			case uf::renderer::Cull::BACK: return state.clockwise ? Cull::CCW : Cull::CW;
-			case uf::renderer::Cull::FRONT: return state.clockwise ? Cull::CW : Cull::CCW;
+			case limen::renderer::Cull::BACK: return state.clockwise ? Cull::CCW : Cull::CW;
+			case limen::renderer::Cull::FRONT: return state.clockwise ? Cull::CW : Cull::CCW;
 			default: return Cull::NONE;
 		}
 	}
@@ -543,19 +543,19 @@ namespace {
 		const auto* t = s.textures.get( scene.flat[texture->index] );
 		return t && t->memory != vram::NONE ? t : NULL;
 	}
-	void sample( HeaderDesc& desc, const TextureLayout& layout, const uf::renderer::TextureDesc& from, Shading shading ) {
+	void sample( HeaderDesc& desc, const TextureLayout& layout, const limen::renderer::TextureDesc& from, Shading shading ) {
 		desc.texture.enabled = true;
 		desc.texture.layout = layout;
 		desc.texture.shading = shading;
-		desc.texture.filter = from.filter == uf::renderer::TextureFilter::NEAREST ? Filter::NEAREST : Filter::BILINEAR;
-		desc.texture.clampU = desc.texture.clampV = from.address == uf::renderer::TextureAddress::CLAMP_TO_EDGE;
-		desc.texture.flipU = desc.texture.flipV = from.address == uf::renderer::TextureAddress::MIRRORED_REPEAT;
+		desc.texture.filter = from.filter == limen::renderer::TextureFilter::NEAREST ? Filter::NEAREST : Filter::BILINEAR;
+		desc.texture.clampU = desc.texture.clampV = from.address == limen::renderer::TextureAddress::CLAMP_TO_EDGE;
+		desc.texture.flipU = desc.texture.flipV = from.address == limen::renderer::TextureAddress::MIRRORED_REPEAT;
 	}
 	void sample( HeaderDesc& desc, const Texture& t, Shading shading ) { ::sample( desc, t.layout, t.desc, shading ); }
 
 	// scratch for the vertices transformed each frame (the renderer's thread's: grown, never shrunk)
-	uf::stl::vector<Transformed> transformed;
-	uf::stl::vector<Extra> extra;
+	limen::stl::vector<Transformed> transformed;
+	limen::stl::vector<Extra> extra;
 	void reserve( size_t n ) { if ( transformed.size() < n ) { transformed.resize( n ); extra.resize( n ); } }
 
 	// the sky: the cube's faces, each a quad round the eye where GL's sky (and the deferred shader's ray) has it, behind everything
@@ -570,7 +570,7 @@ namespace {
 		static const pod::Vector2f corners[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 		pod::Matrix4f turn = view.camera.eyes[0].view;
 		turn[12] = turn[13] = turn[14] = 0; // (its turn only: the sky is as far as anything)
-		const pod::Matrix4f clip = uf::matrix::multiply( view.camera.eyes[0].projection, turn );
+		const pod::Matrix4f clip = limen::matrix::multiply( view.camera.eyes[0].projection, turn );
 		Screen screen = base;
 		screen.depth = 1.0e-6f; // (behind anything the scene has nearer than 500 km, and the map's sky geometry nearer than 500 m to its camera; its own 1/w kept in proportion)
 		auto& out = frame.lists[(uint8_t) List::OP];
@@ -664,7 +664,7 @@ namespace {
 	// is darkened by another's, not its own). Pushed no further than the near plane; not sent when the eye is in it, which would turn it inside out (the PVR
 	// counts what is in front of a pixel; tested against the caster with its shadow, a convex whole), nor when it is off the screen
 	size_t volume( Frame& frame, const pod::Matrix4f& viewProjection, const pod::Matrix4f& model, const Shape& shape, const pod::Light& light, const pod::Vector3f& eye, float length, const Screen& screen ) {
-		const bool directional = std::abs( light.type ) == ext::LightBehavior::DIRECTIONAL;
+		const bool directional = std::abs( light.type ) == limen::LightBehavior::DIRECTIONAL;
 		const uint8_t n = shape.count;
 		pod::Vector3f at[2 * Shape::CORNERS]; // (its corners where they are, then pushed)
 		pod::Vector3f middle = {};
@@ -677,7 +677,7 @@ namespace {
 		pod::Vector3f away[Shape::CORNERS];
 		for ( uint8_t i = 0; i < n; ++i ) {
 			away[i] = directional ? light.direction : at[i] - light.position;
-			const float l = uf::vector::dot( away[i], away[i] );
+			const float l = limen::vector::dot( away[i], away[i] );
 			if ( !( l > 0.0f ) ) return 0;
 			away[i] = away[i] * ( 1.0f / std::sqrt( l ) );
 			const pod::Vector4f c = ::clipOf( viewProjection, at[i] ), d = ::clipOf( viewProjection, at[i] + away[i] );
@@ -694,8 +694,8 @@ namespace {
 			for ( uint8_t k = 0; k < shape.sizes[f]; ++k ) centre += at[shape.faces[f][k]] * ( 1.0f / shape.sizes[f] );
 			const pod::Vector3f toward = directional ? light.direction * -1.0f : light.position - centre, out = centre - middle;
 			// (one edge on, a wall under a sun overhead, counts as looking at it: it adds nothing, and its sweep would lie on the sides, which the PVR counts twice)
-			const float lengths = uf::vector::dot( out, out ) * uf::vector::dot( toward, toward );
-			const float facing = uf::vector::dot( out, toward );
+			const float lengths = limen::vector::dot( out, out ) * limen::vector::dot( toward, toward );
+			const float facing = limen::vector::dot( out, toward );
 			lit[f] = facing >= 0.0f || facing * facing < 1.0e-6f * lengths;
 		}
 		// (the faces of one kind, `o` along: 0 where they are, n pushed)
@@ -729,9 +729,9 @@ namespace {
 		bool inside = true;
 		for ( size_t t = 0; t < count && inside; ++t ) {
 			const pod::Vector3f& a = at[triangles[t][0]];
-			const pod::Vector3f normal = uf::vector::cross( at[triangles[t][1]] - a, at[triangles[t][2]] - a );
-			const float side = uf::vector::dot( normal, centroid - a );
-			if ( side != 0.0f && side * uf::vector::dot( normal, eye - a ) < 0.0f ) inside = false;
+			const pod::Vector3f normal = limen::vector::cross( at[triangles[t][1]] - a, at[triangles[t][2]] - a );
+			const float side = limen::vector::dot( normal, centroid - a );
+			if ( side != 0.0f && side * limen::vector::dot( normal, eye - a ) < 0.0f ) inside = false;
 		}
 		if ( inside ) return 0;
 		count = pushed;
@@ -924,9 +924,9 @@ namespace {
 	// where it is along the light, and how it looks at it (below 0 toward it), worked out as a triangle shown on the screen first needs it (`from` its
 	// places, `turned` its normals, if it has them)
 	size_t projected( ParameterList& out, const Header& header, const Transformed* transformed, const Extra* extra, const Screen& screen, const ObjectOnMap& map, const Attribute& from, const Attribute& turned, uint32_t reached, const Attribute& indices, size_t n, bool strips, Cull cull, const pod::Vector4f* casters, size_t count ) {
-		static uf::stl::vector<pod::Vector2f> onMaps;
-		static uf::stl::vector<float> facings;
-		static uf::stl::vector<uint32_t> stamps; // (a vertex's is `stamp` when it is worked out for this draw)
+		static limen::stl::vector<pod::Vector2f> onMaps;
+		static limen::stl::vector<float> facings;
+		static limen::stl::vector<uint32_t> stamps; // (a vertex's is `stamp` when it is worked out for this draw)
 		static uint32_t stamp = 0;
 		if ( stamps.size() < reached ) { onMaps.resize( reached ); facings.resize( reached ); stamps.resize( reached, 0 ); }
 		if ( ++stamp == 0 ) { std::fill( stamps.begin(), stamps.end(), 0 ); stamp = 1; }
@@ -974,23 +974,23 @@ namespace {
 		if ( held.silhouettes.size() != draws ) held.silhouettes.assign( draws, {} );
 		auto& silhouette = held.silhouettes[draw];
 		if ( !silhouette.triangles.empty() ) return silhouette;
-		uf::stl::vector<uint32_t> list;
+		limen::stl::vector<uint32_t> list;
 		list.reserve( count );
 		uint32_t corners[3];
 		for ( size_t t = 0; ::nextTriangle( indices, count, strips, t, corners ); ) list.insert( list.end(), { corners[0], corners[1], corners[2] } );
-	#if UF_USE_MESHOPT
+	#if LIMEN_USE_MESHOPT
 		constexpr size_t MOST = 256 * 3;
 		if ( list.size() > MOST ) {
-			uf::stl::vector<float> at( (size_t) reached * 3 );
+			limen::stl::vector<float> at( (size_t) reached * 3 );
 			for ( uint32_t v = 0; v < reached; ++v ) ::fetch( positions, v, &at[v * 3], 3 );
-			uf::stl::vector<uint32_t> fewer( list.size() );
+			limen::stl::vector<uint32_t> fewer( list.size() );
 			fewer.resize( meshopt_simplify( fewer.data(), list.data(), list.size(), at.data(), reached, sizeof( float ) * 3, MOST, 1.0f, 0, NULL ) );
 			// (seams keep a mesh from going as far as asked: a silhouette need not keep them)
 			if ( fewer.size() > MOST ) fewer.resize( meshopt_simplifySloppy( fewer.data(), list.data(), list.size(), at.data(), reached, sizeof( float ) * 3, MOST, 1.0f ) );
 			if ( !fewer.empty() ) list.swap( fewer );
 		}
 	#endif
-		uf::stl::unordered_map<uint32_t, uint32_t> corner;
+		limen::stl::unordered_map<uint32_t, uint32_t> corner;
 		for ( auto v : list ) {
 			auto it = corner.find( v );
 			if ( it == corner.end() ) { it = corner.emplace( v, (uint32_t) silhouette.corners.size() ).first; silhouette.corners.push_back( v ); }
@@ -1012,7 +1012,7 @@ namespace {
 	}
 
 	// world text's masks, rebuilt when its atlas is: 1 bit of alpha, white, where the signed distance is past the outline's edge and the fill's (GL's 0.30 and 0.5)
-	bool textMasks( State& s, const Texture& atlas, uf::renderer::TextureId id ) {
+	bool textMasks( State& s, const Texture& atlas, limen::renderer::TextureId id ) {
 		auto& m = s.textMasks;
 		if ( m.atlas == id && m.version == atlas.version && m.edgeMemory != vram::NONE ) return true;
 		if ( m.edgeMemory != vram::NONE ) s.retired.push_back( { m.edgeMemory } );
@@ -1021,8 +1021,8 @@ namespace {
 		m.atlas = id; m.version = atlas.version;
 		const uint32_t w = atlas.layout.width, h = atlas.layout.height;
 		if ( atlas.alpha.size() != (size_t) w * h ) return false;
-		static uf::stl::vector<uint8_t> rgba;
-		static uf::stl::vector<uint16_t> texels;
+		static limen::stl::vector<uint8_t> rgba;
+		static limen::stl::vector<uint16_t> texels;
 		rgba.resize( (size_t) w * h * 4 ); texels.resize( (size_t) w * h );
 		for ( int which = 0; which < 2; ++which ) {
 			const uint8_t edge = which == 0 ? 77 : 128; // (0.30, 0.5 of 255)
@@ -1046,7 +1046,7 @@ namespace {
 	struct Kept {
 		DepthMap map, next; // (the one used, the one being drawn)
 		bool building = false;
-		uf::renderer::SceneId scene = 0;
+		limen::renderer::SceneId scene = 0;
 		uint32_t drawn = 0; // (State::drawn when the one being drawn was begun)
 		uint32_t slot = 1, command = 0, instance = 0; // (where the making is: a drawable's slot, its draw, its instance, its triangle)
 		size_t triangle = 0;
@@ -1072,7 +1072,7 @@ namespace {
 		float fogScale = 0;
 	};
 	// how a place or a UV is stored: the kinds read straight (floats; 16-bit integers, a quantized one's through its scale and offset), the rest as
-	// uf::mesh::read reads them (and none)
+	// limen::mesh::read reads them (and none)
 	enum class Kind : uint8_t { NONE, FLOATS, SHORTS, OTHER };
 	Kind kindOf( const Attribute& a, uint32_t n ) {
 		if ( !a.data ) return Kind::NONE;
@@ -1102,7 +1102,7 @@ namespace {
 		for ( uint32_t v = 0; v < reached; ++v, place += placeStride, uv += uvStride ) {
 			float p[3] = { 0, 0, 0 };
 			::readAs<P, 3>( place, places, placeScale, placeOffset, v, p );
-		#if UF_USE_SH4ZAM
+		#if LIMEN_USE_SH4ZAM
 			shz_vec4_t in; in.x = p[0]; in.y = p[1]; in.z = p[2]; in.w = 1.0f;
 			const shz_vec4_t c = shz_xmtrx_transform_vec4( in );
 		#else
@@ -1131,7 +1131,7 @@ namespace {
 		}
 	}
 	void prepare( const Source& source, const pod::Matrix4f& clip, uint32_t reached, const Screen& screen, Transformed* transformed, Extra* extra ) {
-	#if UF_USE_SH4ZAM
+	#if LIMEN_USE_SH4ZAM
 		shz_xmtrx_load_unaligned_4x4( &clip[0] );
 	#endif
 		const Kind p = ::kindOf( source.places, 3 ), u = ::kindOf( source.uvs, 2 );
@@ -1148,7 +1148,7 @@ namespace {
 		const auto& b = instance.bounds;
 		if ( !( b.min.x <= b.max.x ) ) return true;
 		const float scale2 = object.model[0] * object.model[0] + object.model[1] * object.model[1] + object.model[2] * object.model[2];
-		return uf::vector::dot( b.extent, b.extent ) * scale2 > CASTER_RADIUS * CASTER_RADIUS;
+		return limen::vector::dot( b.extent, b.extent ) * scale2 > CASTER_RADIUS * CASTER_RADIUS;
 	}
 	// up to `budget` more of the static occluders' triangles into the map being drawn, from where the last call stopped; true when it is done
 	bool keep( State& s, const Scene& scene, size_t budget ) {
@@ -1158,10 +1158,10 @@ namespace {
 			const auto& slot = slots[k.slot];
 			if ( !slot.live ) continue;
 			const Drawable& d = slot.value;
-			if ( d.scene != k.scene || d.state.sky || d.state.cull == uf::renderer::Cull::BOTH ) continue;
+			if ( d.scene != k.scene || d.state.sky || d.state.cull == limen::renderer::Cull::BOTH ) continue;
 			const auto* held = s.meshes.get( d.mesh );
 			if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) continue;
-			const uf::Mesh& mesh = *held->mesh;
+			const limen::Mesh& mesh = *held->mesh;
 			if ( d.commands.size() < mesh.indirect.count ) continue; // not laid out yet
 			const auto* commands = d.commands.data();
 			for ( ; k.command < mesh.indirect.count && k.command < mesh.buffer_views.size(); ++k.command, k.instance = 0, k.triangle = 0 ) {
@@ -1171,7 +1171,7 @@ namespace {
 				const Attribute indices = ::attributeOf( mv, "index", mv.index.first );
 				if ( !positions.data || !indices.data || command.indices < 3 ) continue;
 				const bool sts = ::attributeOf( mv, "st", mv.vertex.first ).data != NULL;
-				const bool strips = mv.topology == uf::mesh::Topology::STRIP;
+				const bool strips = mv.topology == limen::mesh::Topology::STRIP;
 				for ( ; k.instance < command.instances; ++k.instance, k.triangle = 0 ) {
 					const auto* instance = element<pod::Instance>( scene, A::INSTANCES, command.instanceID + k.instance );
 					const auto* object = instance ? element<pod::Instance::Object>( scene, A::OBJECTS, instance->objectID ) : NULL;
@@ -1206,15 +1206,15 @@ namespace {
 		return true;
 	}
 	// a frame's map begun: the kept one's copy when there is one along its light, redrawn (a part a frame) when it is behind; else round `ahead`
-	void beginMap( State& s, const Scene& scene, uf::renderer::SceneId id, DepthMap& making, const pod::Light* lights, size_t count, const pod::Vector3f& ahead ) {
+	void beginMap( State& s, const Scene& scene, limen::renderer::SceneId id, DepthMap& making, const pod::Light* lights, size_t count, const pod::Vector3f& ahead ) {
 		auto& k = kept;
 		Projection wanted;
 		const int32_t light = ::projectionOf( wanted, lights, count, ahead, MAP_SIZE, DEPTH_SIDE );
 		if ( light < 0 ) { making.valid = false; return; }
 		const auto away = [&]( const DepthMap& map ) {
-			if ( !map.valid || map.light != light || uf::vector::dot( map.projection.light, wanted.light ) < 0.9999f ) return true;
-			const float du = uf::vector::dot( ahead, map.projection.u ) - map.projection.u0, dv = uf::vector::dot( ahead, map.projection.v ) - map.projection.v0;
-			const float along = uf::vector::dot( ahead, map.projection.light ) - ( map.near + DepthMap::RANGE );
+			if ( !map.valid || map.light != light || limen::vector::dot( map.projection.light, wanted.light ) < 0.9999f ) return true;
+			const float du = limen::vector::dot( ahead, map.projection.u ) - map.projection.u0, dv = limen::vector::dot( ahead, map.projection.v ) - map.projection.v0;
+			const float along = limen::vector::dot( ahead, map.projection.light ) - ( map.near + DepthMap::RANGE );
 			return std::fabs( du ) > MAP_SIZE * 0.25f || std::fabs( dv ) > MAP_SIZE * 0.25f || std::fabs( along ) > DepthMap::RANGE * 0.5f;
 		};
 		// (another scene, or its drawables changed: what was kept, or is being drawn, is not what is there)
@@ -1239,8 +1239,8 @@ void ext::pvr::forgetMaps() {
 }
 void ext::pvr::begin( State& s, Frame& frame ) {
 	frame.clear();
-	frame.width = uf::renderer::settings::width;
-	frame.height = uf::renderer::settings::height;
+	frame.width = limen::renderer::settings::width;
+	frame.height = limen::renderer::settings::height;
 	frame.background = 0xFF000000;
 	frame.punchThrough = 128; // (unless a cut material sets another: world text's masks are 0 or 1)
 	s.counts = {};
@@ -1300,7 +1300,7 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 	const auto& text = s.worldText;
 	const auto* atlas = text.glyphs.empty() ? NULL : s.textures.get( text.atlas );
 	if ( atlas && ::textMasks( s, *atlas, text.atlas ) ) {
-		const pod::Matrix4f clip = uf::matrix::multiply( text.projection, text.view );
+		const pod::Matrix4f clip = limen::matrix::multiply( text.projection, text.view );
 		const pod::Vector3f right = { text.view(0,0), text.view(0,1), text.view(0,2) }, up = { text.view(1,0), text.view(1,1), text.view(1,2) };
 		auto& out = frame.lists[(uint8_t) List::PT];
 		for ( bool depth : { true, false } ) for ( bool edge : { true, false } ) {
@@ -1336,7 +1336,7 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 
 	const auto& debug = s.debug;
 	if ( ( debug.lines.empty() && debug.labels.empty() ) || !view || view->camera.count == 0 ) return;
-	const pod::Matrix4f clip = uf::matrix::multiply( view->camera.eyes[0].projection, view->camera.eyes[0].view );
+	const pod::Matrix4f clip = limen::matrix::multiply( view->camera.eyes[0].projection, view->camera.eyes[0].view );
 	auto& out = frame.lists[(uint8_t) List::TR];
 	// (not hidden: nearer than the scene, under the Gui's layer)
 	Screen screen2 = screen;
@@ -1436,12 +1436,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	frame.shadows = shadowing;
 	frame.shadowScale = (uint8_t) std::min( 255.0f, ext::pvr::settings::shadowScale * 256.0f );
 	// the maps' middle: ahead of the eye by 3/8 of their side, so what it looks at is in them more than what is behind it
-	const pod::Vector3f ahead = view.camera.position + uf::vector::normalize( pod::Vector3f{ view.camera.eyes[0].view[2], view.camera.eyes[0].view[6], view.camera.eyes[0].view[10] } ) * ( MAP_SIZE * 0.375f );
+	const pod::Vector3f ahead = view.camera.position + limen::vector::normalize( pod::Vector3f{ view.camera.eyes[0].view[2], view.camera.eyes[0].view[6], view.camera.eyes[0].view[10] } ) * ( MAP_SIZE * 0.375f );
 	// render-to-texture shadows: one map a frame, along the light that gives that place the most, MAP_SIZE metres square round it (snapped to its texels, so
 	// shadows do not crawl as the eye moves): white, the casters drawn flat into it, a white edge (past the square is lit); what is under a caster in it and
 	// looks at the light drawn again multiplied by it
 	Projection projection;
-	static uf::stl::vector<pod::Vector4f> shadowed; // (each caster's square in the map: s, t from, s, t to)
+	static limen::stl::vector<pod::Vector4f> shadowed; // (each caster's square in the map: s, t from, s, t to)
 	shadowed.clear();
 	auto& shadowMap = s.shadowMap;
 	shadowMap.drawn = false;
@@ -1467,14 +1467,14 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	const bool shadowRead = mapping && reading.valid;
 	// blobs: where each caster stands, gathered first so that what is under it is drawn again as it comes (no light needed); a map's casters' squares likewise
 	constexpr float BLOB_BELOW = 2.0f;
-	static uf::stl::vector<Blob> blobs; // (the renderer's thread's)
+	static limen::stl::vector<Blob> blobs; // (the renderer's thread's)
 	blobs.clear();
 	const bool blobbing = shadowsMode == S::BLOB && ::blobTexture( s, frame.shadowScale );
 	if ( blobbing || projecting ) s.drawables.each( [&]( uint32_t, Drawable& d ) {
-		if ( d.scene != view.scene || d.state.sky || d.state.cull == uf::renderer::Cull::BOTH ) return;
+		if ( d.scene != view.scene || d.state.sky || d.state.cull == limen::renderer::Cull::BOTH ) return;
 		auto* held = s.meshes.get( d.mesh );
 		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return;
-		const uf::Mesh& mesh = *held->mesh;
+		const limen::Mesh& mesh = *held->mesh;
 		if ( d.commands.size() < mesh.indirect.count ) return; // not laid out yet
 		const auto* commands = d.commands.data();
 		for ( size_t i = 0; i < mesh.indirect.count && i < mesh.buffer_views.size(); ++i ) {
@@ -1493,7 +1493,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				}
 				const pod::Vector3f half = ( hi - lo ) * 0.5f;
 				const float scale = std::sqrt( object->model[0] * object->model[0] + object->model[1] * object->model[1] + object->model[2] * object->model[2] );
-				if ( uf::vector::dot( bounds.extent, bounds.extent ) * scale * scale > CASTER_RADIUS * CASTER_RADIUS ) continue; // (as the draw's own loop measures it)
+				if ( limen::vector::dot( bounds.extent, bounds.extent ) * scale * scale > CASTER_RADIUS * CASTER_RADIUS ) continue; // (as the draw's own loop measures it)
 				if ( blobbing ) blobs.push_back( { ( lo.x + hi.x ) * 0.5f, ( lo.z + hi.z ) * 0.5f, std::max( half.x, half.z ) * 1.1f, lo.y } );
 				if ( projecting ) {
 					pod::Vector4f square = { 1e30f, 1e30f, -1e30f, -1e30f };
@@ -1506,20 +1506,20 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 			}
 		}
 	} );
-	static uf::stl::vector<pod::Vector3f> skinned, skinnedNormals; // (the renderer's thread's)
+	static limen::stl::vector<pod::Vector3f> skinned, skinnedNormals; // (the renderer's thread's)
 	static uint32_t encoded = 0, staggered = 0; // (frames encoded; skinned models kept anew)
 	++encoded;
-	static uf::mesh::Lighting lighting;
+	static limen::mesh::Lighting lighting;
 
 	s.drawables.each( [&]( uint32_t, Drawable& d ) {
-		if ( d.scene != view.scene || d.state.cull == uf::renderer::Cull::BOTH ) return;
+		if ( d.scene != view.scene || d.state.cull == limen::renderer::Cull::BOTH ) return;
 		auto* held = s.meshes.get( d.mesh );
 		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return;
-		const uf::Mesh& mesh = *held->mesh;
+		const limen::Mesh& mesh = *held->mesh;
 		if ( d.commands.size() < mesh.indirect.count ) return; // not laid out yet
 		const auto* commands = d.commands.data();
 		const auto& eye = view.camera.eyes[0];
-		const pod::Matrix4f viewProjection = uf::matrix::multiply( eye.projection, d.state.sky ? view.camera.sky[0] : eye.view );
+		const pod::Matrix4f viewProjection = limen::matrix::multiply( eye.projection, d.state.sky ? view.camera.sky[0] : eye.view );
 		const Cull cull = ::cullOf( d.state );
 		const bool fogged = ( underwater || distant ) && !d.state.sky, hued = underwater && !d.state.sky; // (by the table; in the water's hue)
 		// a map's sky geometry (seen by the sky's camera) behind the world and in front of the sky's cube: its 1/w scaled down as the cube's is, less
@@ -1527,7 +1527,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		if ( d.state.sky ) placed.depth = 1.0e-3f;
 		if ( held->reached.size() != mesh.indirect.count ) held->reached.assign( mesh.indirect.count, ~0u );
 		// what skins it, when an instance of it has joints (the mesh's positions, joints and weights)
-		const uf::Mesh::Attribute* skinPosition = NULL, * skinJoints = NULL, * skinWeights = NULL, * skinNormal = NULL;
+		const limen::Mesh::Attribute* skinPosition = NULL, * skinJoints = NULL, * skinWeights = NULL, * skinNormal = NULL;
 		for ( const auto& attribute : mesh.vertex.attributes ) {
 			if ( !attribute.pointer ) continue;
 			if ( attribute.descriptor.name == "position" ) skinPosition = &attribute;
@@ -1539,11 +1539,11 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		const bool skinnable = skinPosition && skinJoints && skinWeights && !jointBytes.empty();
 		const bool lightable = lighted && !d.state.sky && lightingMode != ext::pvr::settings::Lighting::FLAT; // (the sky's geometry is as it is painted)
 		// lit with no normals (a minified mesh: they are left out): its geometry's, built once
-		uf::Mesh::Attribute geometryNormal;
+		limen::Mesh::Attribute geometryNormal;
 		if ( lightable && !skinNormal && mesh.vertex.count > 0 ) {
-			if ( held->normals.size() != mesh.vertex.count ) uf::mesh::normalsOf( mesh, held->normals );
+			if ( held->normals.size() != mesh.vertex.count ) limen::mesh::normalsOf( mesh, held->normals );
 			geometryNormal.descriptor.name = "normal";
-			geometryNormal.descriptor.type = uf::renderer::enums::Type::FLOAT;
+			geometryNormal.descriptor.type = limen::renderer::enums::Type::FLOAT;
 			geometryNormal.descriptor.components = 3;
 			geometryNormal.stride = sizeof( pod::Vector3f );
 			geometryNormal.pointer = (uint8_t*) held->normals.data();
@@ -1566,11 +1566,11 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 			if ( !positions.data || !indices.data ) continue;
 
 			// as many vertices as its indices reach (a draw's vertex count is not kept by every mesh), found once
-			const bool stripMesh = mv.topology == uf::mesh::Topology::STRIP; // (strips already: an export's)
+			const bool stripMesh = mv.topology == limen::mesh::Topology::STRIP; // (strips already: an export's)
 			uint32_t& reached = held->reached[i];
 			if ( reached == ~0u ) {
 				reached = 0;
-				const uint32_t end = stripMesh ? (uint32_t) uf::mesh::restartOf( indices.stride ) : ~0u;
+				const uint32_t end = stripMesh ? (uint32_t) limen::mesh::restartOf( indices.stride ) : ~0u;
 				for ( size_t t = 0; t < command.indices; ++t ) {
 					const uint32_t index = ::indexAt( indices.data, indices.stride, t );
 					if ( !stripMesh || index != end ) reached = std::max( reached, index + 1 );
@@ -1588,19 +1588,19 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					if ( held->strips.size() != mesh.indirect.count ) held->strips.assign( mesh.indirect.count, {} );
 					auto& own = held->strips[i];
 					if ( own.empty() ) {
-						const uint32_t end = (uint32_t) uf::mesh::restartOf( indices.stride );
+						const uint32_t end = (uint32_t) limen::mesh::restartOf( indices.stride );
 						own.resize( command.indices );
 						for ( size_t t = 0; t < command.indices; ++t ) { const uint32_t index = ::indexAt( indices.data, indices.stride, t ); own[t] = index == end ? ~0u : index; }
 					}
 					strip = own.data(); stripLength = own.size();
 				}
 			}
-		#if UF_USE_MESHOPT
+		#if LIMEN_USE_MESHOPT
 			if ( !stripMesh && ext::pvr::settings::strips ) {
 				if ( held->strips.size() != mesh.indirect.count ) held->strips.assign( mesh.indirect.count, {} );
 				auto& stripped = held->strips[i];
 				if ( stripped.empty() ) {
-					uf::stl::vector<uint32_t> list( command.indices - command.indices % 3 ), ordered( list.size() );
+					limen::stl::vector<uint32_t> list( command.indices - command.indices % 3 ), ordered( list.size() );
 					for ( size_t t = 0; t < list.size(); ++t ) list[t] = ::indexAt( indices.data, indices.stride, t );
 					meshopt_optimizeVertexCacheStrip( ordered.data(), list.data(), list.size(), reached );
 					stripped.resize( meshopt_stripifyBound( ordered.size() ) );
@@ -1653,7 +1653,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				bool seen = true;
 				uint8_t past = NEAR_PLANE | OUTSIDE;
 				if ( boxed ) {
-					const pod::Matrix4f toClip = uf::matrix::multiply( viewProjection, object->model );
+					const pod::Matrix4f toClip = limen::matrix::multiply( viewProjection, object->model );
 					uint8_t all = NEAR_PLANE | OUTSIDE;
 					past = 0;
 					for ( int c = 0; c < 8; ++c ) {
@@ -1674,12 +1674,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					// the light all around it (a lightmap has its own): its place's, else the scene's
 					if ( !lightmap ) {
 						pod::Vector3f world[6];
-						if ( uf::graph::ambientOf( *object, world ) ) lighting.ambient( world, object->model );
+						if ( limen::graph::ambientOf( *object, world ) ) lighting.ambient( world, object->model );
 						else lighting.ambient( view.settings.ambient );
 					}
 					using L = ext::pvr::settings::Lighting;
 					const auto mode = lightingMode;
-					lighting.simplify( mode == L::AMBIENT ? uf::mesh::Lighting::Mode::AMBIENT : mode == L::DIRECTIONAL ? uf::mesh::Lighting::Mode::DIRECTIONAL : uf::mesh::Lighting::Mode::VERTEX );
+					lighting.simplify( mode == L::AMBIENT ? limen::mesh::Lighting::Mode::AMBIENT : mode == L::DIRECTIONAL ? limen::mesh::Lighting::Mode::DIRECTIONAL : limen::mesh::Lighting::Mode::VERTEX );
 					if ( shadowRead ) lighting.shadow( reading.light );
 					lit = lightmap == NULL;
 					offsetLit = lightmap != NULL && !lighting.empty();
@@ -1692,8 +1692,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					const uint8_t reference = (uint8_t) std::clamp( std::ceil( std::fabs( material->factorAlphaCutoff ) * 255.0f - 1.0e-3f ), 0.0f, 255.0f );
 					if ( !cutoff ) { frame.punchThrough = reference; cutoff = true; }
 					else if ( reference != frame.punchThrough ) {
-						static uf::stl::unordered_set<uint32_t> warned;
-						if ( warned.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) UF_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
+						static limen::stl::unordered_set<uint32_t> warned;
+						if ( warned.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) LIMEN_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
 					}
 				}
 				Pass passes[3];
@@ -1771,7 +1771,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					pod::Vector3f* into = NULL, * intoNormals = NULL;
 					size_t room = 0;
 					bool skin = true;
-					if ( every > 1 && uf::vector::dot( away, away ) > beyond * beyond ) {
+					if ( every > 1 && limen::vector::dot( away, away ) > beyond * beyond ) {
 						if ( d.posed.size() <= place ) d.posed.resize( place + 1 );
 						auto& kept = d.posed[place];
 						const bool same = kept.version == held->version && kept.draw == i && kept.turned == turning && kept.positions.size() >= mesh.vertex.count;
@@ -1811,7 +1811,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				// its vertices, transformed once for all its passes (quantized positions' integers taken as they are, the clip matrix dequantizing them)
 				const bool integers = from.quantized;
 				const Attribute places = integers ? ::integersOf( from ) : from;
-				const pod::Matrix4f clip = integers ? uf::matrix::multiply( uf::matrix::multiply( viewProjection, object->model ), ::dequantizing( from ) ) : uf::matrix::multiply( viewProjection, object->model );
+				const pod::Matrix4f clip = integers ? limen::matrix::multiply( limen::matrix::multiply( viewProjection, object->model ), ::dequantizing( from ) ) : limen::matrix::multiply( viewProjection, object->model );
 				::reserve( reached );
 				if ( seen ) {
 					Source source;
@@ -1843,14 +1843,14 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 						lo = { std::min( lo.x, p.x ), std::min( lo.y, p.y ), std::min( lo.z, p.z ) }; hi = { std::max( hi.x, p.x ), std::max( hi.y, p.y ), std::max( hi.z, p.z ) };
 					}
 					// the blobs that reach it, then its vertices in the world, then its triangles under them
-					static uf::stl::vector<const Blob*> reaching;
+					static limen::stl::vector<const Blob*> reaching;
 					reaching.clear();
 					for ( const auto& blob : blobs ) {
 						if ( bounded && ( hi.x < blob.x - blob.radius || lo.x > blob.x + blob.radius || hi.z < blob.z - blob.radius || lo.z > blob.z + blob.radius || lo.y > blob.bottom + 0.1f || hi.y < blob.bottom - BLOB_BELOW ) ) continue;
 						reaching.push_back( &blob );
 					}
 					if ( !reaching.empty() ) {
-						static uf::stl::vector<pod::Vector3f> worlds;
+						static limen::stl::vector<pod::Vector3f> worlds;
 						if ( worlds.size() < reached ) worlds.resize( reached );
 						for ( uint32_t v = 0; v < reached; ++v ) {
 							float p[3] = { 0, 0, 0 };
@@ -1868,7 +1868,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					}
 				}
 				// the map's casters over it, as a receiver (its vertices along the light, how each looks at it)
-				static uf::stl::vector<pod::Vector4f> squares; // (the casters' squares its bounds are under)
+				static limen::stl::vector<pod::Vector4f> squares; // (the casters' squares its bounds are under)
 				squares.clear();
 				if ( seen && projecting && !caster && !d.state.sky && list != List::TR && !shadowed.empty() ) {
 					// (its bounds along the light first: under no caster's square, nothing to do)
@@ -1894,8 +1894,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				if ( caster && projecting && known ) {
 					const auto& silhouette = ::silhouetteOf( *held, i, mesh.indirect.count, positions, indices, command.indices, stripMesh, reached );
 					// each corner along the light, flat, and which edges of the map it is past (a triangle wholly past one not sent)
-					static uf::stl::vector<pod::Vector2f> pixels;
-					static uf::stl::vector<uint8_t> past;
+					static limen::stl::vector<pod::Vector2f> pixels;
+					static limen::stl::vector<uint8_t> past;
 					if ( pixels.size() < silhouette.corners.size() ) { pixels.resize( silhouette.corners.size() ); past.resize( silhouette.corners.size() ); }
 					const ObjectOnMap toPixels = ::onMapOf( projection, object->model, (float) MAP_SIDE );
 					for ( size_t k = 0; k < silhouette.corners.size(); ++k ) {
@@ -1927,7 +1927,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				// its silhouette's depth in this frame's shadow map
 				if ( caster && mapping && making.valid && known ) {
 					const auto& silhouette = ::silhouetteOf( *held, i, mesh.indirect.count, positions, indices, command.indices, stripMesh, reached );
-					static uf::stl::vector<pod::Vector3f> corners;
+					static limen::stl::vector<pod::Vector3f> corners;
 					if ( corners.size() < silhouette.corners.size() ) corners.resize( silhouette.corners.size() );
 					for ( size_t k = 0; k < silhouette.corners.size(); ++k ) {
 						float p[3] = { 0, 0, 0 };
@@ -1939,7 +1939,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				}
 				// its shadow
 				if ( caster && shadowing ) {
-					const int strongest = uf::mesh::Lighting::strongest( lights, lightCount, center, radius, true );
+					const int strongest = limen::mesh::Lighting::strongest( lights, lightCount, center, radius, true );
 					if ( strongest >= 0 ) s.counts.vertices += ::volume( frame, viewProjection, object->model, ::shapeOf( bounds.min, bounds.max, instance->jointID >= 0 ), lights[strongest], view.camera.position, VOLUME_LENGTH, placed );
 				}
 				++s.counts.items;
@@ -1956,7 +1956,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 }
 
 size_t ext::pvr::volumeForTests( Frame& frame, const pod::Matrix4f& viewProjection, const pod::Vector3f& min, const pod::Vector3f& max, const pod::Light& light, const pod::Vector3f& eye ) {
-	return ::volume( frame, viewProjection, uf::matrix::identity(), ::shapeOf( min, max, false ), light, eye, 20.0f, Screen{ frame.width * 0.5f, frame.height * 0.5f } );
+	return ::volume( frame, viewProjection, limen::matrix::identity(), ::shapeOf( min, max, false ), light, eye, 20.0f, Screen{ frame.width * 0.5f, frame.height * 0.5f } );
 }
 bool ext::pvr::visibilityForTests( const pod::Light* lights, size_t count, const pod::Vector3f& eye, const pod::Vector3f* casters, size_t corners, const pod::Vector3f* at, float* seen, size_t places ) {
 	DepthMap map;

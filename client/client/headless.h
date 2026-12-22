@@ -1,19 +1,19 @@
 #pragma once
 
-#include <uf/utils/math/vector.h>
-#include <uf/engine/ext.h>
-#include <uf/ext/lucid/lucid.h>
+#include <limen/utils/math/vector.h>
+#include <limen/engine/ext.h>
+#include <limen/ext/lucid/lucid.h>
 
 namespace client {
 	namespace headless {
 		// yuck
 		inline bool active() {
-			return uf::headless;
+			return limen::headless;
 		}
 
 		// agentic I/O is decoupled from the render mode: --io-socket drives a headful game too, and lucid's link a Dreamcast
 		inline bool ioActive() {
-			return uf::headless || uf::socketRequested || ext::lucid::linked;
+			return limen::headless || limen::socketRequested || ext::lucid::linked;
 		}
 
 		inline constexpr pod::Vector2i defaultSize = { 1280, 720 };

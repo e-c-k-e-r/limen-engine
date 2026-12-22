@@ -1,16 +1,16 @@
-#include <uf/utils/time/time.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/tests/tests.h>
 
 #include <cmath>
 
 TEST(Time_ConversionsAgreeWithPow, {
 	for ( int e = -10; e <= 10; ++e ) {
-		EXPECT_TRUE( uf::time_detail::pow10d( e ) == std::pow( (int) 10, e ) );
-		EXPECT_TRUE( uf::time_detail::pow10f( e ) == std::pow( 10.0f, (float) e ) );
+		EXPECT_TRUE( limen::time_detail::pow10d( e ) == std::pow( (int) 10, e ) );
+		EXPECT_TRUE( limen::time_detail::pow10f( e ) == std::pow( 10.0f, (float) e ) );
 	}
 	// outside the table the answer is still right
-	EXPECT_NEAR( uf::time_detail::pow10d( 12 ), 1.0e12, 1.0e-3 );
-	EXPECT_NEAR( uf::time_detail::pow10d( -12 ), 1.0e-12, 1.0e-24 );
+	EXPECT_NEAR( limen::time_detail::pow10d( 12 ), 1.0e12, 1.0e-3 );
+	EXPECT_NEAR( limen::time_detail::pow10d( -12 ), 1.0e-12, 1.0e-24 );
 })
 
 TEST(Time_UnitsConvertBetweenEachOther, {

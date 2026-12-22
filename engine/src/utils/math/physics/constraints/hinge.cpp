@@ -1,7 +1,7 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/constraints.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/constraints.h>
 
 void impl::solveHingeConstraint( pod::Constraint& constraint, float dt ) {
 	auto& a = *constraint.a;
@@ -18,13 +18,13 @@ void impl::solveHingeConstraint( pod::Constraint& constraint, float dt ) {
 	auto ctxA = impl::solverBodyContext( a );
 	auto ctxB = impl::solverBodyContext( b );
 
-	auto waA = uf::quaternion::rotate( tA.orientation, joint.localAxisA );
-	auto waB = uf::quaternion::rotate( tB.orientation, joint.localAxisB );
-	auto angularError = uf::vector::cross( waA, waB );
+	auto waA = limen::quaternion::rotate( tA.orientation, joint.localAxisA );
+	auto waB = limen::quaternion::rotate( tB.orientation, joint.localAxisB );
+	auto angularError = limen::vector::cross( waA, waB );
 
 	pod::Vector3f tangents[2];
 	tangents[0] = impl::computeTangent( waA );
-	tangents[1] = uf::vector::cross( waA, tangents[0] );
+	tangents[1] = limen::vector::cross( waA, tangents[0] );
 
 	auto relAngularVel = b.angularVelocity - a.angularVelocity;
 
@@ -33,22 +33,22 @@ void impl::solveHingeConstraint( pod::Constraint& constraint, float dt ) {
 		for ( auto j = 0; j < 2; ++j ) {
 			K(i, j) = impl::computeAngularMassMatrixLine( ctxA, ctxB, tangents[i], tangents[j]);
 		}
-		K(i,i) += uf::physics::settings.jointCFM * ( 1.0f + ctxA.invM + ctxB.invM );
+		K(i,i) += limen::physics::settings.jointCFM * ( 1.0f + ctxA.invM + ctxB.invM );
 	}
 
-	pod::Matrix2f Kinv = uf::matrix::inverse(K);
+	pod::Matrix2f Kinv = limen::matrix::inverse(K);
 	pod::Vector2f rhs = {};
 	FOR_EACH( 2, {
-		rhs[i] = -(uf::vector::dot(relAngularVel, tangents[i]) + (uf::physics::settings.baumgarteCorrectionPercent / dt) * uf::vector::dot(angularError, tangents[i]));
+		rhs[i] = -(limen::vector::dot(relAngularVel, tangents[i]) + (limen::physics::settings.baumgarteCorrectionPercent / dt) * limen::vector::dot(angularError, tangents[i]));
 	});
 
-	pod::Vector2f impulse = uf::matrix::multiply(Kinv, rhs);
+	pod::Vector2f impulse = limen::matrix::multiply(Kinv, rhs);
 
 	for ( auto i = 0; i < 2; ++i ) {
 		auto jDelta = impl::accumulateImpulseTo( impulse[i], joint.accumulatedAngularImpulse[i] );
 		auto j = tangents[i] * jDelta;
-		if ( a.inverseMass != 0.0f ) a.angularVelocity -= uf::matrix::multiply( ctxA.invI, j );
-		if ( b.inverseMass != 0.0f ) b.angularVelocity += uf::matrix::multiply( ctxB.invI, j );
+		if ( a.inverseMass != 0.0f ) a.angularVelocity -= limen::matrix::multiply( ctxA.invI, j );
+		if ( b.inverseMass != 0.0f ) b.angularVelocity += limen::matrix::multiply( ctxB.invI, j );
 	}
 
 	if ( motor.enabled ) {
@@ -56,18 +56,18 @@ void impl::solveHingeConstraint( pod::Constraint& constraint, float dt ) {
 	}
 }
 
-pod::Constraint& uf::physics::constrainHinge( pod::Constraint& constraint, const pod::Vector3f& p, const pod::Vector3f& a ) {
+pod::Constraint& limen::physics::constrainHinge( pod::Constraint& constraint, const pod::Vector3f& p, const pod::Vector3f& a ) {
 	auto tA = impl::getTransform( *constraint.a );
 	auto tB = impl::getTransform( *constraint.b );
-	auto axis = uf::vector::normalize( a );
+	auto axis = limen::vector::normalize( a );
 
 	auto& joint = constraint.hinge;
 	constraint.type = pod::ConstraintType::HINGE;
 	joint.localAnchorA = impl::applyInverse( tA, p );
 	joint.localAnchorB = impl::applyInverse( tB, p );
 	joint.accumulatedImpulse = {};
-	joint.localAxisA = uf::quaternion::rotate( uf::quaternion::inverse( tA.orientation ), axis );
-	joint.localAxisB = uf::quaternion::rotate( uf::quaternion::inverse( tB.orientation ), axis );
+	joint.localAxisA = limen::quaternion::rotate( limen::quaternion::inverse( tA.orientation ), axis );
+	joint.localAxisB = limen::quaternion::rotate( limen::quaternion::inverse( tB.orientation ), axis );
 	joint.accumulatedAngularImpulse = {};
 
 	return constraint;
@@ -83,12 +83,12 @@ void impl::drawHinge( const pod::Constraint& constraint ) {
 	auto pA = impl::apply( tA, joint.localAnchorA );
 	auto pB = impl::apply( tB, joint.localAnchorB );
 
-	auto aA = uf::quaternion::rotate( tA.orientation, joint.localAxisA );
-	auto aB = uf::quaternion::rotate( tB.orientation, joint.localAxisB );
+	auto aA = limen::quaternion::rotate( tA.orientation, joint.localAxisA );
+	auto aB = limen::quaternion::rotate( tB.orientation, joint.localAxisB );
 
-	uf::debug::drawLine( pA, pB );
+	limen::debug::drawLine( pA, pB );
 
 	float pin = 0.5f;
-	uf::debug::drawLine( pA - pod::Vector3f{aA.x * pin, aA.y * pin, aA.z * pin}, pA + pod::Vector3f{aA.x * pin, aA.y * pin, aA.z * pin} );
-	uf::debug::drawLine( pB - pod::Vector3f{aB.x * pin, aB.y * pin, aB.z * pin}, pB + pod::Vector3f{aB.x * pin, aB.y * pin, aB.z * pin} );
+	limen::debug::drawLine( pA - pod::Vector3f{aA.x * pin, aA.y * pin, aA.z * pin}, pA + pod::Vector3f{aA.x * pin, aA.y * pin, aA.z * pin} );
+	limen::debug::drawLine( pB - pod::Vector3f{aB.x * pin, aB.y * pin, aB.z * pin}, pB + pod::Vector3f{aB.x * pin, aB.y * pin, aB.z * pin} );
 }

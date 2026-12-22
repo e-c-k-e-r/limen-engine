@@ -1,35 +1,35 @@
-#include <uf/ext/lua/lua.h>
-#if UF_USE_LUA
-#include <uf/utils/math/transform.h>
+#include <limen/ext/lua/lua.h>
+#if LIMEN_USE_LUA
+#include <limen/utils/math/transform.h>
 
 namespace binds {
 	void move( pod::Transform<>& self, sol::variadic_args va ) {
 		auto it = va.begin();
 		if ( va.size() == 1 ) {
 			pod::Vector3f delta = *it++;
-			self = uf::transform::move( self, delta );
+			self = limen::transform::move( self, delta );
 		} else if ( va.size() == 2 ) {
 			pod::Vector3f axis = *it++;
 			double delta = *it++;
-			self = uf::transform::move( self, axis, delta );
+			self = limen::transform::move( self, axis, delta );
 		}
 	}
 	void rotate( pod::Transform<>& self, sol::variadic_args va ) {
 		auto it = va.begin();
 		if ( va.size() == 1 ) {
 			pod::Quaternion<> delta = *it++;
-			self = uf::transform::rotate( self, delta );
+			self = limen::transform::rotate( self, delta );
 		} else if ( va.size() == 2 ) {
 			pod::Vector3f axis = *it++;
 			double delta = *it++;
-			self = uf::transform::rotate( self, axis, delta );
+			self = limen::transform::rotate( self, axis, delta );
 		}
 	}
 	pod::Transform<> flatten( const pod::Transform<>& t ) {
-		return uf::transform::flatten( t );
+		return limen::transform::flatten( t );
 	}
 	pod::Axes axes( const pod::Transform<>& t, sol::optional<pod::Vector3f> at ) {
-		return uf::transform::axes( t, at.value_or(pod::Vector3f{}) );
+		return limen::transform::axes( t, at.value_or(pod::Vector3f{}) );
 	}
 	pod::Transform<> getReference( pod::Transform<>& t ) {
 		return t.reference ? *t.reference : t;
@@ -42,32 +42,32 @@ namespace binds {
 	}
 	pod::Transform<> lookAt( const pod::Transform<>& t, pod::Vector3f& at ) {
 		auto transform = t;
-		return uf::transform::lookAt( transform, at );
+		return limen::transform::lookAt( transform, at );
 	}
 	pod::Matrix4f model( const pod::Transform<>& t ) {
-		return uf::transform::model( t );
+		return limen::transform::model( t );
 	}
 
 	pod::Transform<> fromMatrix( const pod::Matrix4f& matrix ) {
-		return uf::transform::fromMatrix( matrix );
+		return limen::transform::fromMatrix( matrix );
 	}
 	pod::Transform<>& reference( pod::Transform<>& transform, const pod::Transform<>& parent, sol::optional<bool> reorient ) {
-		return uf::transform::reference( transform, parent, reorient.value_or(true) );
+		return limen::transform::reference( transform, parent, reorient.value_or(true) );
 	}
 	pod::Transform<> interpolate( const pod::Transform<>& from, const pod::Transform<>& to, float factor ) {
-		return uf::transform::interpolate( from, to, factor );
+		return limen::transform::interpolate( from, to, factor );
 	}
 	pod::Transform<> inverse(const pod::Transform<>& t) {
-		return uf::transform::inverse( t );
+		return limen::transform::inverse( t );
 	}
 	pod::Vector3f apply( const pod::Transform<>& transform, const pod::Vector3f& point ) {
-		return uf::transform::apply( transform, point );
+		return limen::transform::apply( transform, point );
 	}
 	pod::Vector3f applyInverse(const pod::Transform<>& t, const pod::Vector3f& worldPoint) {
-		return uf::transform::applyInverse( t, worldPoint );
+		return limen::transform::applyInverse( t, worldPoint );
 	}
 	pod::Transform<> relative(const pod::Transform<>& a, const pod::Transform<>& b) {
-		return uf::transform::relative( a, b );
+		return limen::transform::relative( a, b );
 	}
 }
 
@@ -76,14 +76,14 @@ namespace binds {
 	pod::Axes axesCopy( const pod::Axes& a ) { return a; }
 }
 
-#include <uf/ext/lua/component.h>
-UF_LUA_REGISTER_COMPONENT(pod::Axes)
-UF_LUA_REGISTER_COMPONENT(pod::Transform<>)
+#include <limen/ext/lua/component.h>
+LIMEN_LUA_REGISTER_COMPONENT(pod::Axes)
+LIMEN_LUA_REGISTER_COMPONENT(pod::Transform<>)
 
 // bound by the Lua C API (native.h), as Sol had them: Transform has no constructor but `new` (Sol's own default)
 namespace {
 	using namespace ext::lua::native;
-	static uf::StaticInitialization nativeTransform( []{
+	static limen::StaticInitialization nativeTransform( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Axes>( L, "Axes" )

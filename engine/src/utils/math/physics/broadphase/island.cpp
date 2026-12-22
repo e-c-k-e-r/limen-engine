@@ -1,10 +1,10 @@
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/broadphase/island.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/broadphase/island.h>
 
 namespace impl {
 	struct UnionFind {
-		uf::stl::vector<pod::BVH::index_t> parent;
-		uf::stl::vector<pod::BVH::index_t> rank;
+		limen::stl::vector<pod::BVH::index_t> parent;
+		limen::stl::vector<pod::BVH::index_t> rank;
 
 		UnionFind() = default;
 		void reset( pod::BVH::index_t n ) {
@@ -38,13 +38,13 @@ namespace impl {
 }
 
 // to-do: rewrite this, I'm pretty sure it's faulty
-void impl::buildIslands( const pod::BVH::pairs_t& pairs, const uf::stl::vector<pod::PhysicsBody*>& bodies, const uf::stl::vector<pod::Constraint*>& constraints, uf::stl::vector<pod::Island>& islands ) {
+void impl::buildIslands( const pod::BVH::pairs_t& pairs, const limen::stl::vector<pod::PhysicsBody*>& bodies, const limen::stl::vector<pod::Constraint*>& constraints, limen::stl::vector<pod::Island>& islands ) {
 	static thread_local UnionFind unionizer;
 	unionizer.reset( bodies.size() );
 
 	// islands are reused between steps: a body is nearly an island of its own with six vectors, making them fresh was most of the step's allocation
 	// last step's go to a pool and come out emptied when needed
-	static thread_local uf::stl::vector<pod::Island> spare;
+	static thread_local limen::stl::vector<pod::Island> spare;
 	for ( auto& island : islands ) spare.emplace_back( std::move( island ) );
 	islands.clear();
 	auto makeIsland = [&]() -> pod::Island& {
@@ -58,7 +58,7 @@ void impl::buildIslands( const pod::BVH::pairs_t& pairs, const uf::stl::vector<p
 	};
 
 	// map bodies to indices, only built when there are constraints
-	typedef uf::stl::unordered_map<pod::PhysicsBody*, pod::BVH::index_t> bodyMap_t;
+	typedef limen::stl::unordered_map<pod::PhysicsBody*, pod::BVH::index_t> bodyMap_t;
 	STATIC_THREAD_LOCAL(bodyMap_t, bodyToIndex);
 	if ( !constraints.empty() ) {
 		bodyToIndex.reserve( bodies.size() );
@@ -100,7 +100,7 @@ void impl::buildIslands( const pod::BVH::pairs_t& pairs, const uf::stl::vector<p
 
 	// root (a body index) to island index, NONE if none
 	constexpr pod::BVH::index_t NONE = (pod::BVH::index_t) -1;
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, rootToIsland);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, rootToIsland);
 	rootToIsland.assign( bodies.size(), NONE );
 
 	islands.reserve(bodies.size());
@@ -119,7 +119,7 @@ void impl::buildIslands( const pod::BVH::pairs_t& pairs, const uf::stl::vector<p
 	}
 
 	// islands touched by a moving kinematic body (door, lift) can't sleep, else they'd wake again next step
-	STATIC_THREAD_LOCAL(uf::stl::vector<uint8_t>, pinned);
+	STATIC_THREAD_LOCAL(limen::stl::vector<uint8_t>, pinned);
 	pinned.assign( islands.size(), 0 );
 
 	// collect pairs per island

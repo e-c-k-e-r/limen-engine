@@ -1,38 +1,38 @@
-#include <uf/utils/component/component.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/utils/component/component.h>
+#include <limen/utils/io/fmt.h>
 
 #include <mutex>
 #include <cmath>
 #include <algorithm>
 
-uf::MemoryPool uf::component::memoryPool;
-void uf::Component::WakeQueue::push( const WakeToken* token ) {
+limen::MemoryPool limen::component::memoryPool;
+void limen::Component::WakeQueue::push( const WakeToken* token ) {
 	std::lock_guard<std::mutex> lock( m_mutex );
 	m_list.emplace_back( token );
 }
-void uf::Component::WakeQueue::take( uf::stl::vector<const WakeToken*>& out ) {
+void limen::Component::WakeQueue::take( limen::stl::vector<const WakeToken*>& out ) {
 	out.clear();
 	std::lock_guard<std::mutex> lock( m_mutex );
 	out.swap( m_list );
 }
-void uf::Component::WakeQueue::forget( const WakeToken* token ) {
+void limen::Component::WakeQueue::forget( const WakeToken* token ) {
 	std::lock_guard<std::mutex> lock( m_mutex );
 	m_list.erase( std::remove( m_list.begin(), m_list.end(), token ), m_list.end() );
 }
-void uf::Component::WakeQueue::clear() {
+void limen::Component::WakeQueue::clear() {
 	std::lock_guard<std::mutex> lock( m_mutex );
 	m_list.clear();
 }
 namespace {
-	struct Timer { uint32_t at; uf::Component::WakeToken* token; };
+	struct Timer { uint32_t at; limen::Component::WakeToken* token; };
 	bool later( const Timer& a, const Timer& b ) { return (int32_t) ( a.at - b.at ) > 0; }
 	std::mutex timersMutex;
-	uf::stl::vector<Timer>& timers() {
-		static auto& list = *new uf::stl::vector<Timer>(); // never destroyed, like the queue above
+	limen::stl::vector<Timer>& timers() {
+		static auto& list = *new limen::stl::vector<Timer>(); // never destroyed, like the queue above
 		return list;
 	}
 }
-void uf::Component::wakeAt( double seconds ) {
+void limen::Component::wakeAt( double seconds ) {
 	uint32_t at = (uint32_t) std::ceil( seconds * 1000.0 );
 	if ( at == 0 ) at = 1;
 	const uint32_t pending = m_wake.timer.load( std::memory_order_relaxed );
@@ -43,9 +43,9 @@ void uf::Component::wakeAt( double seconds ) {
 	list.push_back( { at, &m_wake } );
 	std::push_heap( list.begin(), list.end(), later );
 }
-void uf::Component::wakeDue( double seconds ) {
+void limen::Component::wakeDue( double seconds ) {
 	const uint32_t now = (uint32_t) ( seconds * 1000.0 );
-	uf::stl::vector<WakeToken*> due;
+	limen::stl::vector<WakeToken*> due;
 	{
 		std::lock_guard<std::mutex> lock( timersMutex );
 		auto& list = timers();
@@ -60,7 +60,7 @@ void uf::Component::wakeDue( double seconds ) {
 		token->wake();
 	}
 }
-uf::Component::~Component() {
+limen::Component::~Component() {
 	if ( m_wake.timer.load( std::memory_order_relaxed ) ) {
 		std::lock_guard<std::mutex> lock( timersMutex );
 		auto& list = timers();
@@ -75,16 +75,16 @@ uf::Component::~Component() {
 	this->destroyComponents();
 }
 
-pod::Userdata uf::Component::addComponent( pod::Userdata& userdata ) {
+pod::Userdata limen::Component::addComponent( pod::Userdata& userdata ) {
 	pod::Component::id_t id = userdata.type;
 	componentsChanged();
 	pod::Component& component = this->m_container[id];
-	if ( component.userdata.len > 0 ) uf::userdata::destroy( uf::component::memoryPool, component.userdata ); // an add replaces what was there
+	if ( component.userdata.len > 0 ) limen::userdata::destroy( limen::component::memoryPool, component.userdata ); // an add replaces what was there
 	component.id = id;
-	component.userdata = uf::userdata::copy( uf::component::memoryPool, userdata ); // the pool destroyComponents frees it into
+	component.userdata = limen::userdata::copy( limen::component::memoryPool, userdata ); // the pool destroyComponents frees it into
 	return component.userdata;
 }
-pod::Userdata uf::Component::moveComponent( pod::Userdata& userdata ) {
+pod::Userdata limen::Component::moveComponent( pod::Userdata& userdata ) {
 	pod::Component::id_t id = userdata.type;
 	componentsChanged();
 	pod::Component& component = this->m_container[id];
@@ -101,11 +101,11 @@ pod::Userdata uf::Component::moveComponent( pod::Userdata& userdata ) {
 */
 }
 
-void uf::Component::destroyComponents() {
+void limen::Component::destroyComponents() {
 	componentsChanged();
 	for ( auto& kv : this->m_container ) {
 		pod::Component& component = kv.second;
-		uf::userdata::destroy(uf::component::memoryPool, component.userdata);
+		limen::userdata::destroy(limen::component::memoryPool, component.userdata);
 	}
 	this->m_container.clear();
 }

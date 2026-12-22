@@ -1,23 +1,23 @@
-#include <uf/utils/text/glyph.h>
+#include <limen/utils/text/glyph.h>
 #include <stb_truetype.h>
 #include <cmath>
 #include <algorithm>
 
-#if UF_USE_TRUETYPE
+#if LIMEN_USE_TRUETYPE
 
-uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g, uint64_t c, size_t size ) {
+uint8_t* limen::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g, uint64_t c, size_t size ) {
 	ext::truetype::setPixelSizes( g, size );
 	if ( !ext::truetype::load( g, c ) ) return NULL;
-	return uf::glyph::generate( glyph, g );
+	return limen::glyph::generate( glyph, g );
 }
 
-uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g, const uf::stl::string& s, size_t size ) {
+uint8_t* limen::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g, const limen::stl::string& s, size_t size ) {
 	ext::truetype::setPixelSizes( g, size );
 	if ( !ext::truetype::load( g, s ) ) return NULL;
-	return uf::glyph::generate( glyph, g );
+	return limen::glyph::generate( glyph, g );
 }
 
-uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g ) {
+uint8_t* limen::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g ) {
 	if ( !g.info ) return nullptr;
 	stbtt_fontinfo* info = static_cast<stbtt_fontinfo*>(g.info);
 	int c = static_cast<int>(g.current_codepoint);
@@ -30,7 +30,7 @@ uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g ) {
 
 	// this should never ever be called because I'll probably never get around to implementing SDFs in pure fixed-function OpenGL
 	// but this causes issues with -flto on it
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 	if ( glyph.spread > 0 ) {
 		bitmap = stbtt_GetCodepointSDF(info, g.scale, c, glyph.padding.x, 128, static_cast<float>(glyph.spread), &width, &height, &xoff, &yoff);
 	} else 
@@ -63,14 +63,14 @@ uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g ) {
 
 	glyph.size = size_padded;
 
-#if UF_ENV_DREAMCAST
-	//if ( glyph.spread > 0 ) uf::glyph::generateSdf( glyph );
+#if LIMEN_ENV_DREAMCAST
+	//if ( glyph.spread > 0 ) limen::glyph::generateSdf( glyph );
 #endif
 
 	return glyph.buffer.data();
 }
 
-void uf::glyph::generateSdf( pod::Glyph& glyph ) {
+void limen::glyph::generateSdf( pod::Glyph& glyph ) {
 	auto* buffer = glyph.buffer.data();
 	auto size = glyph.size;
 
@@ -97,7 +97,7 @@ void uf::glyph::generateSdf( pod::Glyph& glyph ) {
 		Point other = Get( g, x+offsetx, y+offsety );
 		other.x += offsetx;
 		other.y += offsety;
-		if (uf::vector::magnitude(other) < uf::vector::magnitude(p)) p = other;
+		if (limen::vector::magnitude(other) < limen::vector::magnitude(p)) p = other;
 	};
 	auto GenerateSDF = [&]( Grid &g )->void{
 		// Pass 0
@@ -150,8 +150,8 @@ void uf::glyph::generateSdf( pod::Glyph& glyph ) {
 	int highest = 0;
 	for ( uint y = 0; y < HEIGHT; ++y ) {
 		for ( uint x = 0; x < WIDTH; ++x ) {
-			int dist1 = (int)( sqrt( (double)uf::vector::magnitude( Get( grid1, x, y ) ) ) );
-			int dist2 = (int)( sqrt( (double)uf::vector::magnitude( Get( grid2, x, y ) ) ) );
+			int dist1 = (int)( sqrt( (double)limen::vector::magnitude( Get( grid1, x, y ) ) ) );
+			int dist2 = (int)( sqrt( (double)limen::vector::magnitude( Get( grid2, x, y ) ) ) );
 			int dist = dist1 - dist2;
 
 			lowest = std::min( lowest, dist );

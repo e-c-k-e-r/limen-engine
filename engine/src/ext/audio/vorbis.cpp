@@ -1,23 +1,23 @@
-#include <uf/config.h>
-#if UF_USE_VORBIS
+#include <limen/config.h>
+#if LIMEN_USE_VORBIS
 
-#if UF_USE_OPENAL
-#include <uf/ext/openal/openal.h>
+#if LIMEN_USE_OPENAL
+#include <limen/ext/openal/openal.h>
 #endif
-#if UF_USE_AICA
-#include <uf/ext/aica/aica.h>
+#if LIMEN_USE_AICA
+#include <limen/ext/aica/aica.h>
 #endif
 
-#include <uf/ext/audio/vorbis.h>
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/string/ext.h>
+#include <limen/ext/audio/vorbis.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/string/ext.h>
 #include <vector>
 #include <cstring>
 
-#if UF_USE_TREMOR
+#if LIMEN_USE_TREMOR
 	#define OV_READ( file, buffer, len, endian, _x, _y, bitStream ) ov_read( file, buffer, len, bitStream )
 #else
 	#define OV_READ( file, buffer, len, endian, _x, _y, bitStream ) ov_read( file, buffer, len, endian, _x, _y, bitStream )
@@ -99,18 +99,18 @@ namespace {
 				if ( result <= 0 ) {
 					if ( result == 0 ) {
 						if ( !source->info.pending.empty() ) {
-							uf::stl::string nextFile = source->info.pending.front();
+							limen::stl::string nextFile = source->info.pending.front();
 							source->info.pending.erase(source->info.pending.begin());
 
 							ov_clear(vorbisFile);
 
 							VorbisVfsContext* nextCtx = new VorbisVfsContext();
-							nextCtx->file = uf::vfs::open(nextFile);
+							nextCtx->file = limen::vfs::open(nextFile);
 
 							ov_callbacks callbacks = { funs::read, funs::seek, funs::close, funs::tell };
 
 							if ( ov_open_callbacks((void*) nextCtx, vorbisFile, NULL, -1, callbacks) < 0 ) {
-								UF_MSG_ERROR("Gapless Vorbis transition failed! Could not open: {}", nextFile);
+								LIMEN_MSG_ERROR("Gapless Vorbis transition failed! Could not open: {}", nextFile);
 								delete nextCtx;
 								break;
 							}
@@ -139,7 +139,7 @@ namespace {
 				}
 				totalRead += result;
 			}
-		#if UF_USE_AICA
+		#if LIMEN_USE_AICA
 			int alignedBytes = (totalRead + 31) & ~31;
 			if ( alignedBytes > req_bytes ) alignedBytes = req_bytes;
 			if ( alignedBytes > totalRead ) {
@@ -157,7 +157,7 @@ namespace {
 		else if (channels == 2 && bitDepth == 8) clip.info.format = AL_FORMAT_STEREO8;
 		else if (channels == 2 && bitDepth == 16) clip.info.format = AL_FORMAT_STEREO16;
 		else {
-			UF_MSG_ERROR("Vorbis: unrecognized OGG format: {} channels, {} bps", channels, bitDepth);
+			LIMEN_MSG_ERROR("Vorbis: unrecognized OGG format: {} channels, {} bps", channels, bitDepth);
 			return false;
 		}
 		return true;
@@ -173,9 +173,9 @@ void ext::vorbis::open( pod::AudioSource& source ) {
 	source.streamState.bitStream = 0;
 
 	VorbisVfsContext* ctx = new VorbisVfsContext();
-	ctx->file = uf::vfs::open(clip->filename);
+	ctx->file = limen::vfs::open(clip->filename);
 	if ( !ctx->file ) {
-		UF_MSG_ERROR("Vorbis: failed to open file: {}", clip->filename);
+		LIMEN_MSG_ERROR("Vorbis: failed to open file: {}", clip->filename);
 		delete ctx;
 		return;
 	}
@@ -184,7 +184,7 @@ void ext::vorbis::open( pod::AudioSource& source ) {
 	ov_callbacks callbacks = { funs::read, funs::seek, funs::close, funs::tell };
 
 	if ( ov_open_callbacks((void*) ctx, vorbisFile, NULL, 0, callbacks) < 0 ) {
-		UF_MSG_ERROR("Vorbis: failed to open file: {}", clip->filename);
+		LIMEN_MSG_ERROR("Vorbis: failed to open file: {}", clip->filename);
 		delete ctx; delete vorbisFile;
 		return;
 	}
@@ -192,18 +192,18 @@ void ext::vorbis::open( pod::AudioSource& source ) {
 	source.streamState.context = (void*) ctx;
 	source.streamState.handle = (void*) vorbisFile;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.set( AL_STREAM_FILL_CALLBACK, (ALint*)(funs::fill_buffer) );
 	source.streamBuffers.set( AL_STREAM_USER_DATA, (ALint*)(&source) );
 	source.alSource.set( AL_BUFFER, (ALint)(source.streamBuffers.getIndex(0)) );
 	source.streamBuffers.buffer( clip->info.format, NULL, 0, clip->info.frequency );
 #else
-	char buffer[uf::audio::bufferSize];
+	char buffer[limen::audio::bufferSize];
 	uint8_t queuedBuffers = 0;
 	for ( ; queuedBuffers < source.settings.buffers; ++queuedBuffers ) {
 		int totalRead = 0;
-		while (totalRead < uf::audio::bufferSize) {
-			int result = OV_READ(vorbisFile, buffer + totalRead, uf::audio::bufferSize - totalRead, endian, 2, 1, &source.streamState.bitStream);
+		while (totalRead < limen::audio::bufferSize) {
+			int result = OV_READ(vorbisFile, buffer + totalRead, limen::audio::bufferSize - totalRead, endian, 2, 1, &source.streamState.bitStream);
 			if ( result <= 0 ) {
 				if ( result == 0 && source.settings.loop ) {
 					uint32_t seekTarget = clip->info.loop.has ? clip->info.loop.start : 0;
@@ -233,8 +233,8 @@ namespace {
 		vorbis_comment* vc = ov_comment( vorbisFile, -1 );
 		if ( !vc ) return;
 		for ( auto i = 0; i < vc->comments; ++i ) {
-			uf::stl::string comment( vc->user_comments[i], vc->comment_lengths[i] );
-			uf::stl::string upperComment = uf::string::uppercase( comment );
+			limen::stl::string comment( vc->user_comments[i], vc->comment_lengths[i] );
+			limen::stl::string upperComment = limen::string::uppercase( comment );
 			if ( upperComment.starts_with( "LOOPSTART=" ) ) { start = std::stoul( comment.substr( 10 ) ); has = true; }
 			else if ( upperComment.starts_with( "LOOPLENGTH=" ) ) end = start + std::stoul( comment.substr( 11 ) );
 			else if ( upperComment.starts_with( "LOOPEND=" ) ) end = std::stoul( comment.substr( 8 ) );
@@ -244,9 +244,9 @@ namespace {
 
 void ext::vorbis::load( pod::AudioClip& clip ) {
 	VorbisVfsContext* ctx = new VorbisVfsContext();
-	ctx->file = uf::vfs::open(clip.filename);
+	ctx->file = limen::vfs::open(clip.filename);
 	if ( !ctx->file ) {
-		UF_MSG_ERROR("Vorbis: failed to open file: {}", clip.filename);
+		LIMEN_MSG_ERROR("Vorbis: failed to open file: {}", clip.filename);
 		delete ctx;
 		return;
 	}
@@ -255,7 +255,7 @@ void ext::vorbis::load( pod::AudioClip& clip ) {
 	ov_callbacks callbacks = { funs::read, funs::seek, funs::close, funs::tell };
 
 	if ( ov_open_callbacks((void*) ctx, vorbisFile, NULL, 0, callbacks) < 0 ) {
-		UF_MSG_ERROR("Vorbis: failed call to ov_open_callbacks: {}", clip.filename);
+		LIMEN_MSG_ERROR("Vorbis: failed call to ov_open_callbacks: {}", clip.filename);
 		delete ctx; delete vorbisFile;
 		return;
 	}
@@ -296,7 +296,7 @@ void ext::vorbis::update( pod::AudioSource& source ) {
 	pod::AudioClip* clip = source.clip;
 	if ( !clip || !clip->streamed || !source.streamState.handle ) return;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.poll();
 #else
 	OggVorbis_File* vorbisFile = (OggVorbis_File*) source.streamState.handle;
@@ -310,8 +310,8 @@ void ext::vorbis::update( pod::AudioSource& source ) {
 	bool hasData = (ctx->file.tell(ctx->file.handle) < clip->info.size) || !source.info.pending.empty() || source.settings.loop;
 
 	auto fillAndQueueBuffer = [&](ALuint index) -> bool {
-		uint8_t buffer[uf::audio::bufferSize];
-		int totalRead = funs::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		uint8_t buffer[limen::audio::bufferSize];
+		int totalRead = funs::fill_buffer(&source, buffer, limen::audio::bufferSize);
 		if ( totalRead > 0 ) {
 			ext::al::Buffer::buffer(index, clip->info.format, buffer, totalRead, clip->info.frequency);
 			source.alSource.queue( 1, &index );
@@ -356,7 +356,7 @@ void ext::vorbis::close( pod::AudioClip& clip ) {
 void ext::vorbis::close( pod::AudioSource& source ) {
 	if ( !source.clip || !source.clip->streamed ) return;
 
-#if !UF_USE_AICA
+#if !LIMEN_USE_AICA
 	ALint queued;
 	source.alSource.get(AL_BUFFERS_QUEUED, queued);
 	while ( queued-- ) {
@@ -376,9 +376,9 @@ void ext::vorbis::close( pod::AudioSource& source ) {
 	}
 }
 
-bool ext::vorbis::decode( const uf::stl::string& filename, pod::PCM& outPcm ) {
+bool ext::vorbis::decode( const limen::stl::string& filename, pod::PCM& outPcm ) {
 	VorbisVfsContext* ctx = new VorbisVfsContext();
-	ctx->file = uf::vfs::open(filename);
+	ctx->file = limen::vfs::open(filename);
 	if ( !ctx->file ) {
 		delete ctx; return false;
 	}
@@ -398,11 +398,11 @@ bool ext::vorbis::decode( const uf::stl::string& filename, pod::PCM& outPcm ) {
 	return result;
 }
 
-#if UF_USE_VORBIS_ENCODER
+#if LIMEN_USE_VORBIS_ENCODER
 #include <vorbis/vorbisenc.h>
 
-uf::stl::vector<uint8_t> ext::vorbis::encode( const pod::PCM& pcm ) {
-	uf::stl::vector<uint8_t> output;
+limen::stl::vector<uint8_t> ext::vorbis::encode( const pod::PCM& pcm ) {
+	limen::stl::vector<uint8_t> output;
 
 	if ( pcm.samples.empty() ) return output;
 
@@ -411,7 +411,7 @@ uf::stl::vector<uint8_t> ext::vorbis::encode( const pod::PCM& pcm ) {
 
 	int ret = vorbis_encode_init_vbr(&vi, pcm.channels, pcm.sampleRate, 0.4f);
 	if ( ret < 0 ) {
-		UF_MSG_ERROR("Vorbis Encoder: Initialization failed.");
+		LIMEN_MSG_ERROR("Vorbis Encoder: Initialization failed.");
 		vorbis_info_clear(&vi);
 		return output;
 	}
@@ -426,7 +426,7 @@ uf::stl::vector<uint8_t> ext::vorbis::encode( const pod::PCM& pcm ) {
 
 	vorbis_comment vc;
 	vorbis_comment_init(&vc);
-	vorbis_comment_add_tag(&vc, "ENCODER", "uf::audio pipeline");
+	vorbis_comment_add_tag(&vc, "ENCODER", "limen::audio pipeline");
 
 	ogg_packet header_packet;
 	ogg_packet header_comm;
@@ -438,7 +438,7 @@ uf::stl::vector<uint8_t> ext::vorbis::encode( const pod::PCM& pcm ) {
 	ogg_stream_packetin(&os, &header_code);
 
 	// Instantiate the writer!
-	uf::stl::writer writer(output);
+	limen::stl::writer writer(output);
 
 	auto flush_ogg_pages = [&](bool force) {
 		ogg_page og;

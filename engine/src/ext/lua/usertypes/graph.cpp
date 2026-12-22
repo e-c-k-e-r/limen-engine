@@ -1,49 +1,49 @@
-#include <uf/ext/lua/lua.h>
-#if UF_USE_LUA
-#include <uf/ext/lua/properties.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/graph/icon.h>
-#include <uf/engine/sound/sound.h>
+#include <limen/ext/lua/lua.h>
+#if LIMEN_USE_LUA
+#include <limen/ext/lua/properties.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/icon.h>
+#include <limen/engine/sound/sound.h>
 
 // the `graph` table: what the current scene's registry has (its instances' methods are Object's: ikTarget, ragdollPin, ...)
 namespace binds {
-	uf::stl::string getMaterialName( size_t id ) {
-		return uf::graph::getMaterialName( id );
+	limen::stl::string getMaterialName( size_t id ) {
+		return limen::graph::getMaterialName( id );
 	}
 	pod::Material getMaterial( size_t id ) {
-		return uf::graph::getMaterial( id );
+		return limen::graph::getMaterial( id );
 	}
 	// material of a mesh's triangle (a collision's feature), -1 for none
-	int32_t materialOf( const uf::Mesh& mesh, size_t feature ) {
-		return uf::graph::materialOf( uf::graph::ofCurrentScene<uf::graph::Resources>(), mesh, (uint32_t) feature );
+	int32_t materialOf( const limen::Mesh& mesh, size_t feature ) {
+		return limen::graph::materialOf( limen::graph::ofCurrentScene<limen::graph::Resources>(), mesh, (uint32_t) feature );
 	}
-	// what a material is to walk on and hit, and a sound of it for an event (uf::sound::waveOf: `filename` "" when it has none)
-	uf::stl::string surfaceOf( int32_t id ) {
-		return uf::sound::surfaceOf( id );
+	// what a material is to walk on and hit, and a sound of it for an event (limen::sound::waveOf: `filename` "" when it has none)
+	limen::stl::string surfaceOf( int32_t id ) {
+		return limen::sound::surfaceOf( id );
 	}
 	// a plain table by its property table: filename, volume, pitch
-	sol::table waveOf( int32_t id, const uf::stl::string& event ) {
-		const auto wave = uf::sound::waveOf( id, event );
+	sol::table waveOf( int32_t id, const limen::stl::string& event ) {
+		const auto wave = limen::sound::waveOf( id, event );
 		lua_State* L = ext::lua::state.lua_state();
-		ext::lua::pushDescribed( L, uf::sound::Wave::properties(), &wave );
+		ext::lua::pushDescribed( L, limen::sound::Wave::properties(), &wave );
 		return sol::stack::pop<sol::table>( L );
 	}
 	// a model's cached icon, drawn on the async thread two at a time so ask again: its file, "" until then, and whether it failed
-	std::tuple<uf::stl::string, bool> icon( const uf::stl::string& model, sol::optional<uint32_t> size ) {
+	std::tuple<limen::stl::string, bool> icon( const limen::stl::string& model, sol::optional<uint32_t> size ) {
 		bool failed = false;
-		auto file = uf::graph::icon( model, size.value_or( 128 ), &failed );
+		auto file = limen::graph::icon( model, size.value_or( 128 ), &failed );
 		return { file, failed };
 	}
 }
 
-#include <uf/ext/lua/component.h>
-UF_LUA_REGISTER_COMPONENT(pod::Material)
-UF_LUA_NATIVE_DEFINE( pod, Material )
+#include <limen/ext/lua/component.h>
+LIMEN_LUA_REGISTER_COMPONENT(pod::Material)
+LIMEN_LUA_NATIVE_DEFINE( pod, Material )
 
 // bound by the Lua C API (native.h), as Sol had them: no constructors but Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static uf::StaticInitialization nativeGraph( []{
+	static limen::StaticInitialization nativeGraph( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Material>( L, "Material" )

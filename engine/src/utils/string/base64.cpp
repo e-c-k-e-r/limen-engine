@@ -1,4 +1,4 @@
-#include <uf/utils/string/base64.h>
+#include <limen/utils/string/base64.h>
 
 
 static const int B64index[256] = { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
@@ -12,7 +12,7 @@ static const int B64index[256] = { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0
 static const uint8_t base64_table[65] =
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-uf::stl::string uf::base64::encode( const uint8_t* src, size_t len ) {
+limen::stl::string limen::base64::encode( const uint8_t* src, size_t len ) {
 	uint8_t *out, *pos;
 	const uint8_t *end, *in;
 
@@ -21,9 +21,9 @@ uf::stl::string uf::base64::encode( const uint8_t* src, size_t len ) {
 	olen = 4*((len + 2) / 3);
 
 	if (olen < len)
-		return uf::stl::string();
+		return limen::stl::string();
 
-	uf::stl::string outStr;
+	limen::stl::string outStr;
 	outStr.resize(olen);
 	out = (uint8_t*)&outStr[0];
 
@@ -55,13 +55,13 @@ uf::stl::string uf::base64::encode( const uint8_t* src, size_t len ) {
 	return outStr;
 }
 
-// uf::stl::vector<uint8_t> uf::base64::decode( const uint8_t* data, size_t len ) {
-uf::stl::vector<uint8_t> uf::base64::decode( const uf::stl::string& data ) {
+// limen::stl::vector<uint8_t> limen::base64::decode( const uint8_t* data, size_t len ) {
+limen::stl::vector<uint8_t> limen::base64::decode( const limen::stl::string& data ) {
 	size_t len = data.size();
 	uint8_t* p = (uint8_t*) &data[0];
 	int pad = len > 0 && (len % 4 || p[len - 1] == '=');
 	const size_t L = ((len + 3) / 4 - pad) * 4;
-	uf::stl::vector<uint8_t> str(L / 4 * 3 + pad, '\0');
+	limen::stl::vector<uint8_t> str(L / 4 * 3 + pad, '\0');
 
 	for (size_t i = 0, j = 0; i < L; i += 4)
 	{
@@ -84,17 +84,17 @@ uf::stl::vector<uint8_t> uf::base64::decode( const uf::stl::string& data ) {
 	return str;
 }
 
-uf::stl::string uf::string::base64::encode( const uf::stl::string& input ) {
-	return uf::base64::encode( input );
+limen::stl::string limen::string::base64::encode( const limen::stl::string& input ) {
+	return limen::base64::encode( input );
 }
-uf::stl::string uf::string::base64::decode( const uf::stl::string& input ) {
-	auto v = uf::base64::decode( input );
-	return uf::stl::string( v.begin(), v.end() );
+limen::stl::string limen::string::base64::decode( const limen::stl::string& input ) {
+	auto v = limen::base64::decode( input );
+	return limen::stl::string( v.begin(), v.end() );
 }
 
 /*
 
-static const uf::stl::string base64_chars = 
+static const limen::stl::string base64_chars = 
 			 "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 			 "abcdefghijklmnopqrstuvwxyz"
 			 "0123456789+/";
@@ -104,8 +104,8 @@ static inline bool is_base64(uint8_t c) {
   return (isalnum(c) || (c == '+') || (c == '/'));
 }
 
-uf::stl::string uf::base64::encode(const uint8_t* buf, std::size_t bufLen) {
-  uf::stl::string ret;
+limen::stl::string limen::base64::encode(const uint8_t* buf, std::size_t bufLen) {
+  limen::stl::string ret;
   int i = 0;
   int j = 0;
   uint8_t char_array_3[3];
@@ -145,13 +145,13 @@ uf::stl::string uf::base64::encode(const uint8_t* buf, std::size_t bufLen) {
   return ret;
 }
 
-uf::stl::vector<uint8_t> uf::base64::decode(const uf::stl::string& encoded_string) {
+limen::stl::vector<uint8_t> limen::base64::decode(const limen::stl::string& encoded_string) {
   int in_len = encoded_string.size();
   int i = 0;
   int j = 0;
   int in_ = 0;
   uint8_t char_array_4[4], char_array_3[3];
-  uf::stl::vector<uint8_t> ret;
+  limen::stl::vector<uint8_t> ret;
 
   while (in_len-- && ( encoded_string[in_] != '=') && is_base64(encoded_string[in_])) {
 	char_array_4[i++] = encoded_string[in_]; in_++;

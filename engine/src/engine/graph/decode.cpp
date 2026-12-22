@@ -1,40 +1,40 @@
-#include <uf/engine/description/description.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/ext/xatlas/xatlas.h>
-#include <uf/ext/valve/bsp.h>
-#include <uf/ext/valve/mdl.h>
-#include <uf/ext/lgs/mis.h>
-#include <uf/engine/procgen/town_graph.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/ext/xatlas/xatlas.h>
+#include <limen/ext/valve/bsp.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/ext/lgs/mis.h>
+#include <limen/engine/procgen/town_graph.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
 
 #include "graph_internal.h"
 
-#define UF_GRAPH_LOAD_MULTITHREAD 0
+#define LIMEN_GRAPH_LOAD_MULTITHREAD 0
 
-#if UF_ENV_DREAMCAST
-	#define UF_DEBUG_TIMER_MULTITRACE_START(...) UF_TIMER_MULTITRACE_START(__VA_ARGS__)
-	#define UF_DEBUG_TIMER_MULTITRACE(...) UF_TIMER_MULTITRACE(__VA_ARGS__);
-	#define UF_DEBUG_TIMER_MULTITRACE_END(...) UF_TIMER_MULTITRACE_END(__VA_ARGS__)
+#if LIMEN_ENV_DREAMCAST
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_START(...) LIMEN_TIMER_MULTITRACE_START(__VA_ARGS__)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE(...) LIMEN_TIMER_MULTITRACE(__VA_ARGS__);
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_END(...) LIMEN_TIMER_MULTITRACE_END(__VA_ARGS__)
 #else
-	#define UF_DEBUG_TIMER_MULTITRACE_START(...)
-	#define UF_DEBUG_TIMER_MULTITRACE(...)
-	#define UF_DEBUG_TIMER_MULTITRACE_END(...)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_START(...)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE(...)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_END(...)
 #endif
 
 // to force deferred loading
 #define DEFERRED(...) __VA_ARGS__
 
 namespace {
-	using Manifest = uf::graph::Manifest;
+	using Manifest = limen::graph::Manifest;
 
 	// a saved name under the reader's key, but one its source left without the key as it is
-	graphdetail::Keyed keyedBy( const Manifest& manifest, const uf::stl::string& key ) {
+	graphdetail::Keyed keyedBy( const Manifest& manifest, const limen::stl::string& key ) {
 		const auto prefix = key.empty() ? key : key + ":";
-		return [prefix, shared = uf::stl::unordered_set<uf::stl::string>( manifest.shared.begin(), manifest.shared.end() )]( const uf::stl::string& name ) { return shared.count( name ) ? name : prefix + name; };
+		return [prefix, shared = limen::stl::unordered_set<limen::stl::string>( manifest.shared.begin(), manifest.shared.end() )]( const limen::stl::string& name ) { return shared.count( name ) ? name : prefix + name; };
 	}
 
 	// a node whose body is made of its mesh, `physics.type` mesh or hull, as its description says
@@ -42,23 +42,23 @@ namespace {
 		if ( !node.description ) return false;
 		auto layers = node.description->chain();
 		std::reverse( layers.begin(), layers.end() );
-		const auto type = uf::description::jsonOf( layers, "physics.type" );
-		const auto name = type.is_string() ? type.as<uf::stl::string>( "" ) : uf::stl::string();
+		const auto type = limen::description::jsonOf( layers, "physics.type" );
+		const auto name = type.is_string() ? type.as<limen::stl::string>( "" ) : limen::stl::string();
 		return name == "mesh" || name == "hull";
 	}
 
-	size_t deduceFormat( const uf::stl::string& format ) {
-		if ( format == "ARGB4444" ) return uf::renderer::enums::Format::R4G4B4A4_UNORM_PACK16;
-		if ( format == "RGB565" ) return uf::renderer::enums::Format::R5G6B5_UNORM_PACK16;
+	size_t deduceFormat( const limen::stl::string& format ) {
+		if ( format == "ARGB4444" ) return limen::renderer::enums::Format::R4G4B4A4_UNORM_PACK16;
+		if ( format == "RGB565" ) return limen::renderer::enums::Format::R5G6B5_UNORM_PACK16;
 		return 0;
 	}
 
 	// a saved image's file region; the dtex one when it has one and the renderer draws dtex
 	struct ImageSource {
-		uf::stl::string filename = "", extension = "";
+		limen::stl::string filename = "", extension = "";
 		size_t offset = 0, length = 0, format = 0, layers = 1;
 	};
-	ImageSource sourceOf( const Manifest::Image& stored, bool dtex = uf::renderer::caps().dtex ) {
+	ImageSource sourceOf( const Manifest::Image& stored, bool dtex = limen::renderer::caps().dtex ) {
 		ImageSource source;
 		source.layers = stored.layers;
 		source.format = (size_t) stored.format;
@@ -72,25 +72,25 @@ namespace {
 		}
 		if ( !stored.filename.empty() ) {
 			source.filename = stored.filename;
-			source.extension = uf::io::extension( source.filename );
+			source.extension = limen::io::extension( source.filename );
 			source.offset = stored.offset;
 			source.length = stored.length;
 		}
 		return source;
 	}
 
-	pod::ImageTexture decodeImage( const Manifest::Image& stored, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& key ) {
+	pod::ImageTexture decodeImage( const Manifest::Image& stored, limen::graph::ImportContext& import, limen::graph::Model& model, const limen::stl::string& key ) {
 		pod::ImageTexture entry;
 		auto& image = entry.data;
 		const ImageSource source = sourceOf( stored );
 		if ( source.filename.empty() ) return entry; // dtex only, and this renderer does not draw it
-		const uf::stl::string& filename = source.filename;
-		const uf::stl::string extension = source.extension;
+		const limen::stl::string& filename = source.filename;
+		const limen::stl::string extension = source.extension;
 		const size_t offset = source.offset, length = source.length, format = source.format, layers = source.layers;
 
-		const auto pathOf = [&]( const uf::stl::string& filename ) { return filename.find( "://" ) != uf::stl::string::npos ? filename : uf::io::directory( import.model->uri ) + "/" + filename; }; // a separate material's image is absolute
-		uf::stl::string fullPath = pathOf( filename );
-	#if !UF_ENV_DREAMCAST // every dreamcast renderer draws dtex
+		const auto pathOf = [&]( const limen::stl::string& filename ) { return filename.find( "://" ) != limen::stl::string::npos ? filename : limen::io::directory( import.model->uri ) + "/" + filename; }; // a separate material's image is absolute
+		limen::stl::string fullPath = pathOf( filename );
+	#if !LIMEN_ENV_DREAMCAST // every dreamcast renderer draws dtex
 		if ( extension == "dtex" ) { // the full image, for a renderer that does not draw dtex
 			const ImageSource full = sourceOf( stored, false );
 			if ( !full.filename.empty() ) { entry.full = { pathOf( full.filename ), full.offset, full.length }; entry.fullFormat = full.format; }
@@ -100,13 +100,13 @@ namespace {
 
 		bool deferred = DEFERRED(import.streams.textures);
 		if ( !deferred ) {
-			size_t readLen = length > 0 ? length : uf::io::size( fullPath );
+			size_t readLen = length > 0 ? length : limen::io::size( fullPath );
 			if ( readLen > 0 ) {
-				uf::asset::read( import.reads, fullPath, offset, readLen, [&import, key, extension, layers]( uf::stl::vector<uint8_t>&& buffer ) {
-					auto& image = uf::graph::ofHolder<uf::graph::Resources>( import ).images[key].data;
+				limen::asset::read( import.reads, fullPath, offset, readLen, [&import, key, extension, layers]( limen::stl::vector<uint8_t>&& buffer ) {
+					auto& image = limen::graph::ofHolder<limen::graph::Resources>( import ).images[key].data;
 				
-					uf::image::open( image, buffer, extension, false );
-					uf::image::layers( image, layers );
+					limen::image::open( image, buffer, extension, false );
+					limen::image::layers( image, layers );
 				} );
 			}
 		}
@@ -117,15 +117,15 @@ namespace {
 		return entry;
 	}
 
-	pod::Animation decodeAnimation( const Manifest::Animation& stored, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& animName ) {
+	pod::Animation decodeAnimation( const Manifest::Animation& stored, limen::graph::ImportContext& import, limen::graph::Model& model, const limen::stl::string& animName ) {
 		pod::Animation animation = {};
 		animation.name = stored.name;
 		animation.start = stored.start;
 		animation.end = stored.end;
 
-		uf::stl::string binPath = "";
+		limen::stl::string binPath = "";
 		if ( !stored.buffer.empty() ) {
-			binPath = uf::io::directory(import.model->uri) + "/" + stored.buffer;
+			binPath = limen::io::directory(import.model->uri) + "/" + stored.buffer;
 		}
 
 		auto& animStream = model.streams.animations[animName];
@@ -151,11 +151,11 @@ namespace {
 			if ( !deferred ) {
 				if ( inputsLen > 0 ) {
 					sampler.inputs.resize(inputsCount);
-					uf::asset::read( import.reads, binPath, inputsOffset, inputsLen, (uint8_t*)(sampler.inputs.data()) );
+					limen::asset::read( import.reads, binPath, inputsOffset, inputsLen, (uint8_t*)(sampler.inputs.data()) );
 				}
 				if ( outputsLen > 0 ) {
 					sampler.outputs.resize(outputsCount);
-					uf::asset::read( import.reads, binPath, outputsOffset, outputsLen, (uint8_t*)(sampler.outputs.data()) );
+					limen::asset::read( import.reads, binPath, outputsOffset, outputsLen, (uint8_t*)(sampler.outputs.data()) );
 				}
 			}
 		}
@@ -170,7 +170,7 @@ namespace {
 		return animation;
 	}
 
-	pod::Skin decodeSkin( const Manifest::Skin& stored, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& skinName ) {
+	pod::Skin decodeSkin( const Manifest::Skin& stored, limen::graph::ImportContext& import, limen::graph::Model& model, const limen::stl::string& skinName ) {
 		pod::Skin skin;
 
 		skin.name = stored.name;
@@ -182,7 +182,7 @@ namespace {
 			size_t count = matrices.count;
 			size_t offset = matrices.offset;
 			size_t length = matrices.length;
-			uf::stl::string binPath = uf::io::directory(import.model->uri) + "/" + matrices.buffer;
+			limen::stl::string binPath = limen::io::directory(import.model->uri) + "/" + matrices.buffer;
 
 			auto& skinStream = model.streams.skins[skinName];
 			skinStream.inverseBindMatrices = { binPath, offset, length };
@@ -190,7 +190,7 @@ namespace {
 			// read even when streamed: nothing streams them in later, and the first pose needs them
 			if ( length > 0 ) {
 				skin.inverseBindMatrices.resize(count);
-				uf::asset::read( import.reads, binPath, offset, length, (uint8_t*)(skin.inverseBindMatrices.data()) );
+				limen::asset::read( import.reads, binPath, offset, length, (uint8_t*)(skin.inverseBindMatrices.data()) );
 			}
 		}
 
@@ -198,8 +198,8 @@ namespace {
 	}
 
 	// whole: read now even when the graph streams, for a collider
-	void decodeMesh( const Manifest::Strip& stored, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& meshName, uf::Mesh& mesh, bool whole = false ) {
-		const auto input = [&]( const Manifest::Input& from, uf::Mesh::Input& into ) {
+	void decodeMesh( const Manifest::Strip& stored, limen::graph::ImportContext& import, limen::graph::Model& model, const limen::stl::string& meshName, limen::Mesh& mesh, bool whole = false ) {
+		const auto input = [&]( const Manifest::Input& from, limen::Mesh::Input& into ) {
 			into.attributes.reserve( from.attributes.size() );
 			into.count = from.count;
 			into.first = from.first;
@@ -210,17 +210,17 @@ namespace {
 				const auto& descriptor = value.descriptor;
 				attribute.descriptor.offset = descriptor.offset;
 				attribute.descriptor.size = descriptor.size;
-				attribute.descriptor.format = (uf::renderer::enums::Format::type_t) descriptor.format;
+				attribute.descriptor.format = (limen::renderer::enums::Format::type_t) descriptor.format;
 				attribute.descriptor.name = descriptor.name;
-				attribute.descriptor.type = (uf::renderer::enums::Type::type_t) descriptor.type;
+				attribute.descriptor.type = (limen::renderer::enums::Type::type_t) descriptor.type;
 				attribute.descriptor.components = descriptor.components;
 				if ( descriptor.quantization ) {
-					uf::renderer::AttributeDescriptor::Quantization q;
+					limen::renderer::AttributeDescriptor::Quantization q;
 					for ( size_t i = 0; i < 4 && i < descriptor.quantization->scale.size(); ++i ) q.scale[i] = descriptor.quantization->scale[i];
 					for ( size_t i = 0; i < 4 && i < descriptor.quantization->offset.size(); ++i ) q.offset[i] = descriptor.quantization->offset[i];
-					attribute.descriptor.quantization = uf::renderer::AttributeDescriptor::intern( q );
+					attribute.descriptor.quantization = limen::renderer::AttributeDescriptor::intern( q );
 				}
-				if ( descriptor.encoding == "octahedral" ) attribute.descriptor.encoding = uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL;
+				if ( descriptor.encoding == "octahedral" ) attribute.descriptor.encoding = limen::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL;
 				attribute.buffer = value.buffer;
 				attribute.offset = value.offset;
 				attribute.stride = value.stride;
@@ -231,7 +231,7 @@ namespace {
 		input( stored.inputs.index, mesh.index );
 		input( stored.inputs.instance, mesh.instance );
 		input( stored.inputs.indirect, mesh.indirect );
-		mesh.topology = stored.topology == "strip" ? uf::mesh::Topology::STRIP : uf::mesh::Topology::TRIANGLES;
+		mesh.topology = stored.topology == "strip" ? limen::mesh::Topology::STRIP : limen::mesh::Topology::TRIANGLES;
 
 		auto& meshStream = model.streams.meshes[meshName];
 
@@ -239,7 +239,7 @@ namespace {
 		bool deferred = !whole && DEFERRED(import.streams.enabled);
 
 		for ( const auto& value : stored.buffers ) {
-			uf::stl::string fullPath = uf::io::directory( import.model->uri ) + "/" + value.filename;
+			limen::stl::string fullPath = limen::io::directory( import.model->uri ) + "/" + value.filename;
 
 			mesh.buffers.emplace_back();
 			meshStream.buffers.emplace_back(pod::StreamRegion{ fullPath, value.offset, value.length });
@@ -253,7 +253,7 @@ namespace {
 				if ( region.length == 0 ) continue;
 
 				mesh.buffers[attr.buffer].resize(region.length);
-				uf::asset::read( import.reads, region.filename, region.offset, region.length, mesh.buffers[attr.buffer].data() );
+				limen::asset::read( import.reads, region.filename, region.offset, region.length, mesh.buffers[attr.buffer].data() );
 			}
 		};
 
@@ -267,29 +267,29 @@ namespace {
 		mesh.updateDescriptor();
 	}
 
-	void decodeBvh( const Manifest::Range& stored, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& key, pod::BVH& bvh ) {
+	void decodeBvh( const Manifest::Range& stored, limen::graph::ImportContext& import, limen::graph::Model& model, const limen::stl::string& key, pod::BVH& bvh ) {
 		auto& bvhStream = model.streams.bvhs[key];
 
-		const uf::stl::string& filename = stored.filename;
+		const limen::stl::string& filename = stored.filename;
 		size_t offset = stored.offset;
 		size_t length = stored.length;
 
-		uf::stl::string fullPath = uf::io::directory( import.model->uri ) + "/" + filename;
+		limen::stl::string fullPath = limen::io::directory( import.model->uri ) + "/" + filename;
 		bvhStream.buffer = pod::StreamRegion{ fullPath, offset, length };
 
 		bool deferred = DEFERRED(import.streams.enabled);
 		if ( !deferred ) {
-			size_t readLen = length > 0 ? length : uf::io::size( fullPath );
+			size_t readLen = length > 0 ? length : limen::io::size( fullPath );
 			if ( readLen > 0 ) {
-				uf::asset::read( import.reads, fullPath, offset, readLen, [&import, key]( uf::stl::vector<uint8_t>&& buffer ) {
-					auto& bvh = uf::graph::ofHolder<uf::graph::Resources>( import ).bvhs[key];
-					auto res = uf::bvh::deserialize( bvh, buffer );
+				limen::asset::read( import.reads, fullPath, offset, readLen, [&import, key]( limen::stl::vector<uint8_t>&& buffer ) {
+					auto& bvh = limen::graph::ofHolder<limen::graph::Resources>( import ).bvhs[key];
+					auto res = limen::bvh::deserialize( bvh, buffer );
 				} );
 			}
 		}
 	}
 
-	pod::Node decodeNode( const Manifest::Node& stored, uf::graph::Model& model ) {
+	pod::Node decodeNode( const Manifest::Node& stored, limen::graph::Model& model ) {
 		pod::Node node = pod::Node{
 			.parent = stored.parent,
 			.mesh = stored.mesh,
@@ -304,8 +304,8 @@ namespace {
 	}
 }
 
-void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, uf::graph::ImportContext& import, uf::graph::Model& model, const Keyed& keyed ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+void graphdetail::decodeSkins( const limen::stl::vector<limen::graph::Manifest::Skin>& skins, limen::graph::ImportContext& import, limen::graph::Model& model, const Keyed& keyed ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 	model.skins.reserve( skins.size() );
 	resources.skins.reserve( skins.size() );
 
@@ -319,8 +319,8 @@ void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>&
 // material size in caches from before transmission, ior and thickness
 static constexpr size_t LEGACY_MATERIAL_SIZE = 80;
 static_assert( sizeof(pod::Material) >= LEGACY_MATERIAL_SIZE && offsetof(pod::Material, factorTransmission) == LEGACY_MATERIAL_SIZE, "what a material has after the fields of the cache before it is what the reader leaves as the defaults" );
-uf::stl::vector<pod::Material> uf::graph::unpackMaterials( const uint8_t* data, size_t bytes, size_t count ) {
-	uf::stl::vector<pod::Material> materials;
+limen::stl::vector<pod::Material> limen::graph::unpackMaterials( const uint8_t* data, size_t bytes, size_t count ) {
+	limen::stl::vector<pod::Material> materials;
 	if ( count == 0 || bytes / count < LEGACY_MATERIAL_SIZE ) return materials;
 	const size_t stride = bytes / count;
 	materials.resize( count );
@@ -330,17 +330,17 @@ uf::stl::vector<pod::Material> uf::graph::unpackMaterials( const uint8_t* data, 
 
 // graph readers by file name, else extension; anything else is read as a saved graph
 namespace {
-	uf::stl::unordered_map<uf::stl::string, uf::graph::reader_t>& readers() {
-		static uf::stl::unordered_map<uf::stl::string, uf::graph::reader_t> map;
+	limen::stl::unordered_map<limen::stl::string, limen::graph::reader_t>& readers() {
+		static limen::stl::unordered_map<limen::stl::string, limen::graph::reader_t> map;
 		return map;
 	}
-	void readExport( uf::graph::ImportContext& import, const uf::stl::string& filename );
+	void readExport( limen::graph::ImportContext& import, const limen::stl::string& filename );
 
 	// what of a saved graph streams; auto: where the renderer streams, none with no radius
-	void readAsSaved( uf::graph::ImportContext& import ) {
+	void readAsSaved( limen::graph::ImportContext& import ) {
 		auto& stream = import.streams;
 		const auto& settings = import.importer.stream;
-		stream.enabled = settings.enabled == uf::property::Toggle::AUTO ? uf::renderer::caps().streams : settings.enabled == uf::property::Toggle::ON;
+		stream.enabled = settings.enabled == limen::property::Toggle::AUTO ? limen::renderer::caps().streams : settings.enabled == limen::property::Toggle::ON;
 		if ( stream.enabled && settings.radius <= 0.0f ) stream.enabled = false;
 
 		stream.textures = stream.enabled && settings.textures;
@@ -352,28 +352,28 @@ namespace {
 	}
 
 	// the holder of the registry a load shares with other graphs: the scene, or the store it was given; null when it reads into a store of its own
-	uf::Component* sharedIn( uf::graph::ImportContext& import, const uf::graph::Importer& importer ) {
+	limen::Component* sharedIn( limen::graph::ImportContext& import, const limen::graph::Importer& importer ) {
 		if ( importer.ownStore ) return import.store.get();
-		return import.store ? NULL : &uf::graph::holderOf( import );
+		return import.store ? NULL : &limen::graph::holderOf( import );
 	}
 	// a model's share key in a registry: file and mtime, root folder, importer and exporter tables, the renderer caps that pick its read form, scene lightmaps
-	uf::stl::string sharedAs( const uf::graph::ImportContext& import, const uf::graph::Importer& importer, const uf::stl::string& filename ) {
-		uf::graph::Exporter exporter;
-		uf::description::load( uf::graph::layersOf( import ), uf::graph::exporterTable(), &exporter );
-		const auto& caps = uf::renderer::caps();
-		uf::stl::vector<uint8_t> bytes;
-		uf::stl::writer out( bytes );
+	limen::stl::string sharedAs( const limen::graph::ImportContext& import, const limen::graph::Importer& importer, const limen::stl::string& filename ) {
+		limen::graph::Exporter exporter;
+		limen::description::load( limen::graph::layersOf( import ), limen::graph::exporterTable(), &exporter );
+		const auto& caps = limen::renderer::caps();
+		limen::stl::vector<uint8_t> bytes;
+		limen::stl::writer out( bytes );
 		out.string( filename );
-		out.varint( uf::io::mtime( filename ) );
+		out.varint( limen::io::mtime( filename ) );
 		out.string( import.root );
-		uf::property::packAll( uf::graph::Importer::properties(), &importer, out );
-		uf::property::packAll( uf::graph::Exporter::ofExport(), &exporter, out );
+		limen::property::packAll( limen::graph::Importer::properties(), &importer, out );
+		limen::property::packAll( limen::graph::Exporter::ofExport(), &exporter, out );
 		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, import.sceneLightmaps } ) out.u8( bit );
-		return uf::stl::string( bytes.begin(), bytes.end() );
+		return limen::stl::string( bytes.begin(), bytes.end() );
 	}
 	// reuses a model the registry already built under that key; its importer is read again, its parts stream as its builder's did
-	bool take( uf::graph::ImportContext& import, uf::graph::Resources& resources, const uf::stl::string& as, const uf::stl::string& filename ) {
-		std::shared_ptr<const uf::graph::Model> model;
+	bool take( limen::graph::ImportContext& import, limen::graph::Resources& resources, const limen::stl::string& as, const limen::stl::string& filename ) {
+		std::shared_ptr<const limen::graph::Model> model;
 		{
 			std::lock_guard<std::mutex> lock( *resources.mutex );
 			const auto found = resources.shared.models.find( as );
@@ -384,124 +384,124 @@ namespace {
 		}
 		import.model = std::move( model ); // published: never changed again
 		import.taken = true;
-		const auto layers = uf::graph::layersOf( import );
+		const auto layers = limen::graph::layersOf( import );
 		import.importer = {};
-		uf::description::load( layers, uf::graph::importerTable(), &import.importer );
+		limen::description::load( layers, limen::graph::importerTable(), &import.importer );
 		if ( import.model->saved ) ::readAsSaved( import );
 		else {
 			import.exporter = {};
-			uf::description::load( layers, uf::graph::exporterTable(), &import.exporter );
+			limen::description::load( layers, limen::graph::exporterTable(), &import.exporter );
 			graphdetail::unstreamed( import.streams );
 		}
-		UF_MSG_DEBUG_IN( Graph, "{}: its model taken as built ({} nodes)", filename, import.model->nodes.size() );
+		LIMEN_MSG_DEBUG_IN( Graph, "{}: its model taken as built ({} nodes)", filename, import.model->nodes.size() );
 		return true;
 	}
 }
-bool uf::graph::registerReader( const uf::stl::vector<uf::stl::string>& keys, const uf::graph::reader_t& read ) {
-	for ( auto& key : keys ) ::readers()[uf::string::lowercase( key )] = read;
-	// the loader thread stages an instance off-scene; its entity takes it on the main thread in uf::graph::enter
-	return uf::asset::registerLoader( keys, uf::asset::Loader{ uf::asset::Type::GRAPH, TYPE_HASH(uf::graph::Staged), []( uf::asset::Payload& payload ) {
-		auto staged = std::make_shared<uf::graph::Staged>();
+bool limen::graph::registerReader( const limen::stl::vector<limen::stl::string>& keys, const limen::graph::reader_t& read ) {
+	for ( auto& key : keys ) ::readers()[limen::string::lowercase( key )] = read;
+	// the loader thread stages an instance off-scene; its entity takes it on the main thread in limen::graph::enter
+	return limen::asset::registerLoader( keys, limen::asset::Loader{ limen::asset::Type::GRAPH, TYPE_HASH(limen::graph::Staged), []( limen::asset::Payload& payload ) {
+		auto staged = std::make_shared<limen::graph::Staged>();
 		staged->import.layers = payload.layers;
 		staged->import.root = payload.root;
 		staged->import.uri = payload.parentUri;
 		staged->import.sceneLightmaps = payload.sceneLightmaps;
-		uf::graph::stage( *staged, payload.filename );
+		limen::graph::stage( *staged, payload.filename );
 		payload.product = std::move( staged );
 		return true;
 	} } );
 }
-void uf::graph::load( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
-	uf::graph::Importer importer;
-	uf::description::load( uf::graph::layersOf( import ), uf::graph::importerTable(), &importer );
+void limen::graph::load( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	limen::graph::Importer importer;
+	limen::description::load( limen::graph::layersOf( import ), limen::graph::importerTable(), &importer );
 	auto* holder = ::sharedIn( import, importer );
-	auto* resources = holder ? &holder->getComponent<uf::graph::Resources>() : NULL;
-	import.sharedAs = resources ? ::sharedAs( import, importer, filename ) : uf::stl::string();
+	auto* resources = holder ? &holder->getComponent<limen::graph::Resources>() : NULL;
+	import.sharedAs = resources ? ::sharedAs( import, importer, filename ) : limen::stl::string();
 	import.taken = false;
 	if ( resources && ::take( import, *resources, import.sharedAs, filename ) ) return;
 
-	const uf::stl::string basename = uf::string::lowercase( uf::io::uncompressed( uf::io::filename( filename ) ) );
+	const limen::stl::string basename = limen::string::lowercase( limen::io::uncompressed( limen::io::filename( filename ) ) );
 	auto reader = ::readers().find( basename );
-	if ( reader == ::readers().end() ) reader = ::readers().find( uf::string::lowercase( uf::io::extension( filename ) ) );
+	if ( reader == ::readers().end() ) reader = ::readers().find( limen::string::lowercase( limen::io::extension( filename ) ) );
 	if ( reader != ::readers().end() ) reader->second( import, filename );
 	else ::readExport( import, filename );
-	// shared under sharedAs once built, in uf::graph::enter
+	// shared under sharedAs once built, in limen::graph::enter
 }
 // a graph saved by the exporter
-static uf::StaticInitialization graphExportReader( []{
-	uf::graph::registerReader( { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, ::readExport );
+static limen::StaticInitialization graphExportReader( []{
+	limen::graph::registerReader( { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, ::readExport );
 } );
 // one image of a saved graph, `graph.json#image/<name>`; registered after the graph reader so an unselected load stays a graph
-static uf::StaticInitialization graphExportImageLoader( []{
-	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( pod::Image& image, uf::asset::Payload& payload ) {
+static limen::StaticInitialization graphExportImageLoader( []{
+	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "image/" ) ) return false;
-		const uf::stl::string name = payload.selector.substr( 6 );
-		uf::graph::Manifest manifest;
-		uf::graph::readManifest( payload.filename, manifest );
+		const limen::stl::string name = payload.selector.substr( 6 );
+		limen::graph::Manifest manifest;
+		limen::graph::readManifest( payload.filename, manifest );
 		const auto found = std::find_if( manifest.images.begin(), manifest.images.end(), [&]( const Manifest::Image& image ) { return image.name == name; } );
 		if ( found == manifest.images.end() ) return false;
 		const auto source = ::sourceOf( *found );
 		if ( source.filename.empty() ) return false;
-		uf::stl::vector<uint8_t> buffer;
-		const uf::stl::string path = source.filename.find( "://" ) != uf::stl::string::npos ? source.filename : uf::io::directory( payload.filename ) + "/" + source.filename;
-		const size_t length = source.length > 0 ? source.length : uf::io::size( path );
-		if ( length == 0 || !uf::io::readAsBuffer( buffer, path, source.offset, length ) ) return false;
-		uf::image::open( image, buffer, source.extension, false );
-		uf::image::layers( image, source.layers );
+		limen::stl::vector<uint8_t> buffer;
+		const limen::stl::string path = source.filename.find( "://" ) != limen::stl::string::npos ? source.filename : limen::io::directory( payload.filename ) + "/" + source.filename;
+		const size_t length = source.length > 0 ? source.length : limen::io::size( path );
+		if ( length == 0 || !limen::io::readAsBuffer( buffer, path, source.offset, length ) ) return false;
+		limen::image::open( image, buffer, source.extension, false );
+		limen::image::layers( image, source.layers );
 		image.filename = path;
 		image.format = source.format;
 		return !image.pixels.empty();
 	} );
 } );
 // renderer swap: minified meshes read whole again; a streamed-out one is left to stream in with the whole regions
-size_t uf::graph::readMeshesAgain( uf::Object& root ) {
-	if ( !uf::graph::modelOf( root ).minified || uf::renderer::caps().minified ) return 0;
-	const auto folder = root.getComponent<uf::ObjectBehavior::State>().system.root;
-	uf::graph::Manifest manifest;
-	uf::graph::readManifest( uf::graph::modelOf( root ).uri, manifest, folder );
-	const auto keyed = ::keyedBy( manifest, uf::graph::modelOf( root ).key );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	const auto& residency = uf::graph::ofHolder<uf::graph::Residency>( root );
-	auto& model = uf::graph::ownModel( root );
+size_t limen::graph::readMeshesAgain( limen::Object& root ) {
+	if ( !limen::graph::modelOf( root ).minified || limen::renderer::caps().minified ) return 0;
+	const auto folder = root.getComponent<limen::ObjectBehavior::State>().system.root;
+	limen::graph::Manifest manifest;
+	limen::graph::readManifest( limen::graph::modelOf( root ).uri, manifest, folder );
+	const auto keyed = ::keyedBy( manifest, limen::graph::modelOf( root ).key );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	const auto& residency = limen::graph::ofHolder<limen::graph::Residency>( root );
+	auto& model = limen::graph::ownModel( root );
 	// read as the import did, from the same folder and streams
-	uf::graph::ImportContext again;
-	again.model = uf::graph::instanceOf( root )->model;
+	limen::graph::ImportContext again;
+	again.model = limen::graph::instanceOf( root )->model;
 	again.root = folder;
-	const bool streamed = uf::graph::streamsOf( root ).enabled;
+	const bool streamed = limen::graph::streamsOf( root ).enabled;
 	size_t read = 0;
 	for ( const auto& value : manifest.meshes ) {
 		const auto name = keyed( value.name );
 		auto found = resources.meshes.map.find( name );
 		if ( found == resources.meshes.map.end() ) continue;
 		found->second.destroy();
-		found->second = uf::Mesh{};
+		found->second = limen::Mesh{};
 		model.streams.meshes[name] = {};
 		again.streams.enabled = streamed && residency.meshes.count( name ) > 0; // not resident: left to stream in
 		decodeMesh( value, again, model, name, found->second );
 		++read;
 	}
-	uf::asset::processIO( again.reads, false, true );
+	limen::asset::processIO( again.reads, false, true );
 	model.minified = false;
-	UF_MSG_DEBUG_IN( Graph, "{}: {} meshes read whole again (they were minified)", model.uri, read );
+	LIMEN_MSG_DEBUG_IN( Graph, "{}: {} meshes read whole again (they were minified)", model.uri, read );
 	return read;
 }
-bool uf::graph::readFull( const pod::ImageTexture& entry, pod::Image& image ) {
+bool limen::graph::readFull( const pod::ImageTexture& entry, pod::Image& image ) {
 	const auto& full = entry.full;
 	if ( full.filename.empty() ) return false;
-	uf::stl::vector<uint8_t> buffer;
-	const size_t length = full.length > 0 ? full.length : uf::io::size( full.filename );
-	if ( length == 0 || !uf::io::readAsBuffer( buffer, full.filename, full.offset, length ) ) { UF_MSG_ERROR( "{} cannot be read (the image {} is of)", full.filename, entry.data.filename ); return false; }
-	if ( !uf::image::open( image, buffer, uf::io::extension( full.filename ), false ) ) return false;
-	uf::image::layers( image, std::max<size_t>( 1, entry.data.layers ) );
+	limen::stl::vector<uint8_t> buffer;
+	const size_t length = full.length > 0 ? full.length : limen::io::size( full.filename );
+	if ( length == 0 || !limen::io::readAsBuffer( buffer, full.filename, full.offset, length ) ) { LIMEN_MSG_ERROR( "{} cannot be read (the image {} is of)", full.filename, entry.data.filename ); return false; }
+	if ( !limen::image::open( image, buffer, limen::io::extension( full.filename ), false ) ) return false;
+	limen::image::layers( image, std::max<size_t>( 1, entry.data.layers ) );
 	image.filename = full.filename;
 	image.format = entry.fullFormat;
 	return true;
 }
 // renderer swap: dtex images read as full images again; a streamed-out one when it streams in
-size_t uf::graph::readImagesAgain( uf::Object& root ) {
-	if ( uf::renderer::caps().dtex ) return 0;
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	auto& model = uf::graph::ownModel( root );
+size_t limen::graph::readImagesAgain( limen::Object& root ) {
+	if ( limen::renderer::caps().dtex ) return 0;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto& model = limen::graph::ownModel( root );
 	size_t read = 0;
 	for ( const auto& key : model.images ) {
 		auto found = resources.images.map.find( key );
@@ -510,7 +510,7 @@ size_t uf::graph::readImagesAgain( uf::Object& root ) {
 		if ( auto stream = model.streams.images.find( key ); stream != model.streams.images.end() ) stream->second.buffer = entry.full;
 		if ( !entry.data.pixels.empty() ) {
 			pod::Image full;
-			if ( uf::graph::readFull( entry, full ) ) { entry.data = std::move( full ); ++read; }
+			if ( limen::graph::readFull( entry, full ) ) { entry.data = std::move( full ); ++read; }
 		} else {
 			entry.data.filename = entry.full.filename;
 			entry.data.format = entry.fullFormat;
@@ -518,76 +518,76 @@ size_t uf::graph::readImagesAgain( uf::Object& root ) {
 		entry.full = {};
 		entry.fullFormat = 0;
 	}
-	if ( read ) UF_MSG_DEBUG_IN( Graph, "{}: {} images read as themselves again (they were the Dreamcast's)", model.uri, read );
+	if ( read ) LIMEN_MSG_DEBUG_IN( Graph, "{}: {} images read as themselves again (they were the Dreamcast's)", model.uri, read );
 	return read;
 }
 namespace {
-void readExport( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
-	const uf::stl::string directory = uf::io::directory( filename ) + "/";
-	uf::graph::Manifest manifest;
-	UF_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
+void readExport( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	const limen::stl::string directory = limen::io::directory( filename ) + "/";
+	limen::graph::Manifest manifest;
+	LIMEN_DEBUG_TIMER_MULTITRACE_START("Reading {}", filename);
 	bool refused = false;
-	uf::graph::readManifest( filename, manifest, import.root, &refused );
-	uf::graph::ownModel( import ).uri = filename;
+	limen::graph::readManifest( filename, manifest, import.root, &refused );
+	limen::graph::ownModel( import ).uri = filename;
 	// an older form readManifest refused: reading it would lose its import description, so nothing is built or baked
 	if ( refused ) {
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		model.lightmaps.bakeable = false;
 		model.built = true;
 		return;
 	}
 	// taken before the tasks start: each fills one of its lists
-	auto& model = uf::graph::ownModel( import );
+	auto& model = limen::graph::ownModel( import );
 	model.saved = true;
 	model.imported = manifest.imported;
 	import.importer = {};
-	uf::description::load( uf::graph::layersOf( import ), uf::graph::importerTable(), &import.importer );
+	limen::description::load( limen::graph::layersOf( import ), limen::graph::importerTable(), &import.importer );
 	model.key = import.importer.key;
 	// its meshes' minified variant where the renderer reads them so and the export says it carries it (its import's `renderer.minified`, as
-	// uf::pack::strip reads it): a loading entity's say cannot ask a pack for what stripping left out
+	// limen::pack::strip reads it): a loading entity's say cannot ask a pack for what stripping left out
 	bool minified = true;
 	if ( model.imported ) {
 		auto layers = model.imported->chain();
 		std::reverse( layers.begin(), layers.end() );
-		uf::description::read( layers, "graph.renderer.minified", minified );
+		limen::description::read( layers, "graph.renderer.minified", minified );
 	}
-	model.minified = uf::renderer::caps().minified && minified;
+	model.minified = limen::renderer::caps().minified && minified;
 
-#if UF_GRAPH_LOAD_MULTITHREAD
-	auto tasks = uf::thread::schedule(true);
+#if LIMEN_GRAPH_LOAD_MULTITHREAD
+	auto tasks = limen::thread::schedule(true);
 #else
-	auto tasks = uf::thread::schedule(false);
+	auto tasks = limen::thread::schedule(false);
 #endif
 
 	// read into its own store, merged into the scene's on enter; components created before the tasks write into them
-	auto& store = uf::graph::storeOf( import );
-	auto& resources = store.getComponent<uf::graph::Resources>();
+	auto& store = limen::graph::storeOf( import );
+	auto& resources = store.getComponent<limen::graph::Resources>();
 	auto& probes = store.getComponent<pod::AmbientProbes>();
 	auto& layers = store.getComponent<pod::LightLayers>();
-	auto& surfaced = store.getComponent<uf::sound::Surfaces>().byMaterial; // each material's surface
+	auto& surfaced = store.getComponent<limen::sound::Surfaces>().byMaterial; // each material's surface
 
 
 	::readAsSaved( import );
 	const auto keyed = ::keyedBy( manifest, model.key );
 
-	uf::stl::vector<uf::stl::string> meshesToMinify;
+	limen::stl::vector<limen::stl::string> meshesToMinify;
 	// a strip renderer reads a mesh's strip indices and draw commands over its vertices, and the strips' BVH
-	const bool preferStrips = uf::renderer::caps().strips && import.importer.strips;
+	const bool preferStrips = limen::renderer::caps().strips && import.importer.strips;
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading material information...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading material information...");
 		const auto& node = manifest.materials;
 		if ( !node.buffer.empty() ) {
-			const uf::stl::string& binName = node.buffer;
-			uf::stl::vector<uint8_t> ioBuf;
+			const limen::stl::string& binName = node.buffer;
+			limen::stl::vector<uint8_t> ioBuf;
 
-			if (uf::io::readAsBuffer(ioBuf, directory + binName)) {
+			if (limen::io::readAsBuffer(ioBuf, directory + binName)) {
 				const auto& names = node.names;
 
 				model.materials.reserve(names.size());
 				resources.materials.reserve(names.size());
 
-				const auto materials = uf::graph::unpackMaterials( ioBuf.data(), ioBuf.size(), names.size() );
-				if ( materials.size() != names.size() ) UF_MSG_WARNING("The materials of {} are not whole", directory);
+				const auto materials = limen::graph::unpackMaterials( ioBuf.data(), ioBuf.size(), names.size() );
+				if ( materials.size() != names.size() ) LIMEN_MSG_WARNING("The materials of {} are not whole", directory);
 				const auto& surfaces = node.surfaces;
 				for (size_t i = 0; i < materials.size(); ++i) {
 					auto name = keyed( names[i] );
@@ -597,17 +597,17 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 				}
 			}
 		}
-		UF_DEBUG_TIMER_MULTITRACE("Read material information");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read material information");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading texture information...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading texture information...");
 		const auto& node = manifest.textures;
 		if ( !node.buffer.empty() ) {
-			const uf::stl::string& binName = node.buffer;
-			uf::stl::vector<uint8_t> ioBuf;
+			const limen::stl::string& binName = node.buffer;
+			limen::stl::vector<uint8_t> ioBuf;
 
-			if (uf::io::readAsBuffer(ioBuf, directory + binName)) {
+			if (limen::io::readAsBuffer(ioBuf, directory + binName)) {
 				pod::Texture* rawTextures = reinterpret_cast<pod::Texture*>(ioBuf.data());
 				const auto& names = node.names;
 
@@ -621,40 +621,40 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 				}
 			}
 		}
-		UF_DEBUG_TIMER_MULTITRACE("Read texture information");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read texture information");
 	});
 
 	tasks.queue([&]{
 		const auto& node = manifest.ambientProbes;
 		if ( !node.buffer.empty() ) {
-			uf::stl::vector<uint8_t> blob;
-			if ( uf::io::readAsBuffer( blob, directory + node.buffer ) ) {
-				if ( !uf::graph::unpackAmbientProbes( blob, probes, uf::graph::tokenOf( import ) ) ) UF_MSG_WARNING("The ambient probes of {} are not whole", directory);
+			limen::stl::vector<uint8_t> blob;
+			if ( limen::io::readAsBuffer( blob, directory + node.buffer ) ) {
+				if ( !limen::graph::unpackAmbientProbes( blob, probes, limen::graph::tokenOf( import ) ) ) LIMEN_MSG_WARNING("The ambient probes of {} are not whole", directory);
 			}
 		}
 	});
 	tasks.queue([&]{
 		const auto& node = manifest.lightLayers;
 		if ( !node.buffer.empty() ) {
-			uf::stl::vector<uint8_t> blob;
-			if ( uf::io::readAsBuffer( blob, directory + node.buffer ) ) {
-				if ( uf::lightmap::unpack( node, blob, keyed, layers ) ) {
-					UF_MSG_INFO("Lightmaps with lights that change, from {}: {} atlases, {:.1f} KiB", directory, layers.atlases.size(), layers.bytes() / 1024.0);
+			limen::stl::vector<uint8_t> blob;
+			if ( limen::io::readAsBuffer( blob, directory + node.buffer ) ) {
+				if ( limen::lightmap::unpack( node, blob, keyed, layers ) ) {
+					LIMEN_MSG_INFO("Lightmaps with lights that change, from {}: {} atlases, {:.1f} KiB", directory, layers.atlases.size(), layers.bytes() / 1024.0);
 				} else {
-					UF_MSG_WARNING("The light layers of {} are not whole: the lightmaps stay as they were saved", directory);
+					LIMEN_MSG_WARNING("The light layers of {} are not whole: the lightmaps stay as they were saved", directory);
 				}
 			}
 		}
 	});
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading primitives...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading primitives...");
 
-		uf::stl::string binName = "primitives.bin";
-		uf::stl::vector<uint8_t> ioBuf;
+		limen::stl::string binName = "primitives.bin";
+		limen::stl::vector<uint8_t> ioBuf;
 		pod::Primitive* allPrimitives = nullptr;
 
 		auto count = manifest.primitives.size();
-		if ( count && uf::io::readAsBuffer(ioBuf, directory + binName) ) {
+		if ( count && limen::io::readAsBuffer(ioBuf, directory + binName) ) {
 			allPrimitives = reinterpret_cast<pod::Primitive*>(ioBuf.data());
 		}
 
@@ -668,14 +668,14 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 				size_t startIndex = value.offset / sizeof(pod::Primitive);
 				resources.primitives[name].assign(&allPrimitives[startIndex], &allPrimitives[startIndex + value.count]);
 			} else {
-				UF_MSG_WARNING("Primitive '{}' missing binary data: {} not read", name, binName);
+				LIMEN_MSG_WARNING("Primitive '{}' missing binary data: {} not read", name, binName);
 			}
 		}
-		UF_DEBUG_TIMER_MULTITRACE("Read primitives.");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read primitives.");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading images...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading images...");
 		auto count = manifest.images.size();
 		model.images.reserve( count );
 		resources.images.reserve( count );
@@ -684,28 +684,28 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			// a separate material's image: under its material reader's key, shared by every graph that uses it
 			auto name = !value.key.empty() ? value.key : keyed( value.name );
 
-			//UF_DEBUG_TIMER_MULTITRACE("Reading image={}", name);
+			//LIMEN_DEBUG_TIMER_MULTITRACE("Reading image={}", name);
 			auto& entry = resources.images[name] = decodeImage( value, import, model, name );
-			if ( value.cube ) entry.kind = uf::renderer::TextureKind::CUBE;
+			if ( value.cube ) entry.kind = limen::renderer::TextureKind::CUBE;
 			entry.lightmap = value.lightmap;
 			entry.desc.address = value.address;
 			entry.filter = value.filter;
 			model.images.emplace_back(name);
 		}
 
-		UF_DEBUG_TIMER_MULTITRACE("Read images");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read images");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading meshes...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading meshes...");
 		model.meshes.reserve( manifest.meshes.size() );
 		resources.meshes.reserve( manifest.meshes.size() );
 
 		const bool preferMinified = model.minified;
 		// read whole as its source's are where meshes stream, what reads them as they enter: a skinned mesh (a ragdoll's limbs are fitted to it) and
 		// one a body is made of (what lands on it would fall through until it streamed in); never evicted either. Not the world's: its draws stream, what
-		// is away from them frozen (ext::WorldRegionBehavior::freezes)
-		uf::stl::unordered_set<int32_t> wholes;
+		// is away from them frozen (limen::WorldRegionBehavior::freezes)
+		limen::stl::unordered_set<int32_t> wholes;
 		for ( const auto& node : manifest.nodes ) {
 			if ( node.mesh < 0 ) continue;
 			if ( node.skin >= 0 || ( ::madeOfItsMesh( node ) && node.description->name != "worldspawn" ) ) wholes.insert( node.mesh );
@@ -741,22 +741,22 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			model.colliders.emplace_back( name );
 		}
 
-		UF_DEBUG_TIMER_MULTITRACE("Read meshes");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read meshes");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading BVHs...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading BVHs...");
 		resources.bvhs.reserve( manifest.bvhs.size() );
 		for ( const auto& value : manifest.bvhs ) {
 			auto name = keyed( value.name );
 			decodeBvh( preferStrips && value.strip ? *value.strip : (const Manifest::Range&) value, import, model, name, resources.bvhs[name] );
 		}
 
-		UF_DEBUG_TIMER_MULTITRACE("Read BVHs");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read BVHs");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading animation information...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading animation information...");
 		const auto& animations = manifest.animations;
 		if ( !animations.empty() ) {
 			resources.animations.reserve( animations.size() );
@@ -773,26 +773,26 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			player.name = keyed( value.name );
 			player.skin = value.skin; player.speed = value.speed; player.time = value.time; player.loop = !value.once;
 		}
-		UF_DEBUG_TIMER_MULTITRACE("Read animations");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read animations");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading skinning information...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading skinning information...");
 		graphdetail::decodeSkins( manifest.skins, import, model, keyed );
-		UF_DEBUG_TIMER_MULTITRACE("Read skins");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read skins");
 	});
 
 	tasks.queue([&]{
-		UF_DEBUG_TIMER_MULTITRACE("Reading nodes...");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Reading nodes...");
 		model.nodes.reserve( manifest.nodes.size() );
 		model.descriptions.reserve( manifest.nodes.size() + 1 );
 		for ( const auto& value : manifest.nodes ) model.nodes.emplace_back( decodeNode( value, model ) );
 		model.root = decodeNode( manifest.root, model );
-		UF_DEBUG_TIMER_MULTITRACE("Read nodes");
+		LIMEN_DEBUG_TIMER_MULTITRACE("Read nodes");
 	});
 
-	UF_DEBUG_TIMER_MULTITRACE("Executing tasks");
-	uf::thread::execute( tasks );
+	LIMEN_DEBUG_TIMER_MULTITRACE("Executing tasks");
+	limen::thread::execute( tasks );
 
 	// separate material assets: keyed by path, their images and textures by `<path>#<slot>` so graphs share them; an unreadable one keeps the graph's copy
 	{
@@ -801,8 +801,8 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			const auto& path = paths[i];
 			if ( path.empty() ) continue;
 			pod::Material material;
-			if ( !uf::graph::linkMaterial( import, path, material ) ) {
-				UF_MSG_WARNING( "material {} is not read: {} cannot be (its copy in {} is used)", model.materials[i], path, filename );
+			if ( !limen::graph::linkMaterial( import, path, material ) ) {
+				LIMEN_MSG_WARNING( "material {} is not read: {} cannot be (its copy in {} is used)", model.materials[i], path, filename );
 				continue;
 			}
 			resources.materials.erase( model.materials[i] );
@@ -810,15 +810,15 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 			resources.materials[path] = material;
 		}
 	}
-	UF_DEBUG_TIMER_MULTITRACE("Processing IO");
-	uf::asset::processIO( import.reads, false, true );
+	LIMEN_DEBUG_TIMER_MULTITRACE("Processing IO");
+	limen::asset::processIO( import.reads, false, true );
 	// the views depend on draws only read now; a streamed mesh updates again as its buffers arrive
 	for ( const auto* names : { &model.meshes, &model.colliders } ) for ( const auto& name : *names ) resources.meshes[name].updateDescriptor();
 
 	// a strip mesh: its primitives' draws and lod 0, which streaming reads indices by, point at the strips
 	for ( const auto& name : model.meshes ) {
 		auto& mesh = resources.meshes[name];
-		if ( mesh.topology != uf::mesh::Topology::STRIP || mesh.indirect.count == 0 || mesh.getBuffer( mesh.indirect ).empty() ) continue;
+		if ( mesh.topology != limen::mesh::Topology::STRIP || mesh.indirect.count == 0 || mesh.getBuffer( mesh.indirect ).empty() ) continue;
 		const auto* commands = (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data();
 		auto& primitives = resources.primitives[name];
 		for ( size_t i = 0; i < primitives.size() && i < mesh.indirect.count; ++i ) {
@@ -828,23 +828,23 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 	}
 
 	// process meshes that need to be minified because I can't easily tie it to the callback
-	UF_DEBUG_TIMER_MULTITRACE("Processing meshes for minification");
+	LIMEN_DEBUG_TIMER_MULTITRACE("Processing meshes for minification");
 	for ( auto& name : meshesToMinify ) {
-		resources.meshes[name].minify( uf::graph::minifyOf( import.importer ) );
+		resources.meshes[name].minify( limen::graph::minifyOf( import.importer ) );
 	}
 
 
-	uf::graph::readAmbient( import ); // a bake's probes beside it, when it holds none
-	// merged into the scene's in uf::graph::enter
+	limen::graph::readAmbient( import ); // a bake's probes beside it, when it holds none
+	// merged into the scene's in limen::graph::enter
 
-	UF_DEBUG_TIMER_MULTITRACE_END("Loaded graph.");
+	LIMEN_DEBUG_TIMER_MULTITRACE_END("Loaded graph.");
 }
 }
-bool uf::graph::linkMaterial( uf::graph::ImportContext& import, const uf::stl::string& path, pod::Material& material ) {
-	uf::stl::vector<uf::graph::MaterialSlot> slots;
-	if ( !uf::graph::readMaterial( path, material, slots ) ) return false;
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
+bool limen::graph::linkMaterial( limen::graph::ImportContext& import, const limen::stl::string& path, pod::Material& material ) {
+	limen::stl::vector<limen::graph::MaterialSlot> slots;
+	if ( !limen::graph::readMaterial( path, material, slots ) ) return false;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
 	for ( auto& slot : slots ) {
 		const auto key = path + "#" + slot.slot;
 		auto image = std::find( model.images.begin(), model.images.end(), key );
@@ -855,7 +855,7 @@ bool uf::graph::linkMaterial( uf::graph::ImportContext& import, const uf::stl::s
 			if ( !slot.dtex.empty() ) {
 				auto& dtex = stored.dtex.emplace();
 				dtex.filename = slot.dtex;
-				dtex.length = uf::io::size( slot.dtex );
+				dtex.length = limen::io::size( slot.dtex );
 				dtex.format = slot.dtexFormat;
 			}
 			resources.images[key] = ::decodeImage( stored, import, model, key );

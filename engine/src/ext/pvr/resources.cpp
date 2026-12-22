@@ -1,7 +1,7 @@
-#if UF_USE_PVR
+#if LIMEN_USE_PVR
 
 #include "backend.h"
-#include <uf/utils/renderer/enums.h>
+#include <limen/utils/renderer/enums.h>
 #include <cstring>
 
 ext::pvr::State& ext::pvr::state() {
@@ -13,7 +13,7 @@ ext::pvr::State& ext::pvr::state() {
 // (never sampled) not kept at all
 namespace {
 	using namespace ext::pvr;
-	namespace Format = uf::renderer::enums::Format;
+	namespace Format = limen::renderer::enums::Format;
 
 	uint32_t power( uint32_t n ) { uint32_t p = 8; while ( p < n && p < 1024 ) p <<= 1; return p; }
 	// images held in main memory, more or fewer bytes (State::texels)
@@ -35,12 +35,12 @@ namespace {
 			t.faces[f] = {};
 		}
 		::hold( s, -(ptrdiff_t) t.alpha.size() );
-		uf::stl::vector<uint8_t>().swap( t.alpha );
+		limen::stl::vector<uint8_t>().swap( t.alpha );
 	}
 
 	// one flat image into video memory: a PVR layout as it is (a .dtex's), anything else 16-bit and twiddled at a power of two from 8 to `largest`
 	// (8-bit RGB or RGBA; a coverage one white, its alpha kept when asked for)
-	bool place( State& s, TextureLayout& layout, uint32_t& memory, const uint8_t* pixels, size_t bytes, pod::Vector2ui size, size_t format, size_t channels, const uf::renderer::TextureDesc& desc, uint32_t largest, uf::stl::vector<uint8_t>* alpha ) {
+	bool place( State& s, TextureLayout& layout, uint32_t& memory, const uint8_t* pixels, size_t bytes, pod::Vector2ui size, size_t format, size_t channels, const limen::renderer::TextureDesc& desc, uint32_t largest, limen::stl::vector<uint8_t>* alpha ) {
 		if ( size.x == 0 || size.y == 0 || !pixels ) return false;
 		if ( format >= Format::PVR_ARGB1555_TWID && format <= Format::PVR_ARGB4444_VQ_MIPMAP ) {
 			const uint32_t f = (uint32_t) format - Format::PVR_ARGB1555_TWID;
@@ -50,22 +50,22 @@ namespace {
 			layout.mipmap = ( format >= Format::PVR_ARGB1555_VQ_MIPMAP_TWID && format <= Format::PVR_ARGB4444_VQ_MIPMAP_TWID ) || format >= Format::PVR_ARGB1555_VQ_MIPMAP;
 			layout.width = (uint16_t) size.x; layout.height = (uint16_t) size.y;
 			memory = vram::allocate( bytes );
-			if ( memory == vram::NONE ) { UF_MSG_ERROR( "pvr: no video memory for a {}x{} texture", size.x, size.y ); return false; }
+			if ( memory == vram::NONE ) { LIMEN_MSG_ERROR( "pvr: no video memory for a {}x{} texture", size.x, size.y ); return false; }
 			vram::write( memory, pixels, bytes & ~(size_t) 1 );
 			layout.address = memory;
 			return true;
 		}
-		if ( channels != 3 && channels != 4 ) { UF_MSG_WARNING( "pvr: a texture of {} channels is not drawn", channels ); return false; }
+		if ( channels != 3 && channels != 4 ) { LIMEN_MSG_WARNING( "pvr: a texture of {} channels is not drawn", channels ); return false; }
 
 		uint32_t w = ::power( size.x ), h = ::power( size.y );
 		while ( w > largest ) w >>= 1;
 		while ( h > largest ) h >>= 1;
 		// (its conversion's scratch, let go once it is in video memory)
-		uf::stl::vector<uint8_t> rgba( (size_t) w * h * 4 );
-		uf::stl::vector<uint16_t> texels( (size_t) w * h );
+		limen::stl::vector<uint8_t> rgba( (size_t) w * h * 4 );
+		limen::stl::vector<uint16_t> texels( (size_t) w * h );
 		const Held scratch( s, rgba.size() + texels.size() * 2 );
 		bool opaque = true;
-		const bool coverage = desc.usage == uf::renderer::TextureUsage::COVERAGE;
+		const bool coverage = desc.usage == limen::renderer::TextureUsage::COVERAGE;
 		if ( alpha ) { ::hold( s, -(ptrdiff_t) alpha->size() ); alpha->resize( coverage ? (size_t) w * h : 0 ); ::hold( s, (ptrdiff_t) alpha->size() ); }
 		for ( uint32_t y = 0; y < h; ++y ) for ( uint32_t x = 0; x < w; ++x ) {
 			const uint8_t* p = pixels + ( (size_t) ( y * size.y / h ) * size.x + ( x * size.x / w ) ) * channels; // (nearest, to the power of two)
@@ -79,7 +79,7 @@ namespace {
 		layout.width = (uint16_t) w; layout.height = (uint16_t) h;
 		ext::pvr::convert( rgba.data(), w, h, layout.pixel, true, texels.data() );
 		memory = vram::allocate( texels.size() * 2 );
-		if ( memory == vram::NONE ) { UF_MSG_ERROR( "pvr: no video memory for a {}x{} texture", w, h ); return false; }
+		if ( memory == vram::NONE ) { LIMEN_MSG_ERROR( "pvr: no video memory for a {}x{} texture", w, h ); return false; }
 		vram::write( memory, texels.data(), texels.size() * 2 );
 		layout.address = memory;
 		return true;
@@ -87,28 +87,28 @@ namespace {
 
 	void upload( State& s, Texture& t, const pod::Image& source ) {
 		++t.version;
-		if ( t.desc.usage == uf::renderer::TextureUsage::DATA ) return; // (never sampled: nothing kept, drawn as no texture)
+		if ( t.desc.usage == limen::renderer::TextureUsage::DATA ) return; // (never sampled: nothing kept, drawn as no texture)
 		// a lightmap's RGBE as colour (the PVR does not decode it as it draws; its .dtex is colour already)
 		const pod::Image* image = &source;
 		pod::Image decoded;
 		const bool packed = source.format >= Format::PVR_ARGB1555_TWID && source.format <= Format::PVR_ARGB4444_VQ_MIPMAP;
-		if ( t.desc.rgbe && !packed ) { decoded = source; uf::image::decodeRGBE( decoded ); image = &decoded; }
+		if ( t.desc.rgbe && !packed ) { decoded = source; limen::image::decodeRGBE( decoded ); image = &decoded; }
 		const Held decoding( s, decoded.pixels.size() );
 		const auto size = image->size;
 		const size_t format = image->format;
 		const size_t channels = image->channels;
-		if ( !packed && image->bpp != 8 * channels ) { UF_MSG_WARNING( "pvr: a texture of {} bits a pixel is not drawn", image->bpp ); return; }
+		if ( !packed && image->bpp != 8 * channels ) { LIMEN_MSG_WARNING( "pvr: a texture of {} bits a pixel is not drawn", image->bpp ); return; }
 		const auto& pixels = image->pixels;
 
 		switch ( t.desc.kind ) {
-			case uf::renderer::TextureKind::FLAT:
+			case limen::renderer::TextureKind::FLAT:
 				::place( s, t.layout, t.memory, pixels.data(), pixels.size(), size, format, channels, t.desc, 1024, &t.alpha );
 				break;
 			// six faces stacked down the image, each its own texture; on the PC no bigger than the Dreamcast's (the .dtex converter's 64), whose are read as .dtex
-			case uf::renderer::TextureKind::CUBE: {
+			case limen::renderer::TextureKind::CUBE: {
 				const pod::Vector2ui face = { size.x, size.y / 6 };
 				const size_t bytes = pixels.size() / 6;
-			#if UF_ENV_DREAMCAST
+			#if LIMEN_ENV_DREAMCAST
 				const uint32_t largest = 1024;
 			#else
 				const uint32_t largest = 64;
@@ -120,7 +120,7 @@ namespace {
 	}
 }
 
-uf::renderer::TextureId ext::pvr::createTexture( const pod::Image& image, const uf::renderer::TextureDesc& desc ) {
+limen::renderer::TextureId ext::pvr::createTexture( const pod::Image& image, const limen::renderer::TextureDesc& desc ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	Texture t;
@@ -128,7 +128,7 @@ uf::renderer::TextureId ext::pvr::createTexture( const pod::Image& image, const 
 	::upload( s, t, image );
 	return s.textures.add( t );
 }
-void ext::pvr::updateTexture( uf::renderer::TextureId id, const pod::Image& image ) {
+void ext::pvr::updateTexture( limen::renderer::TextureId id, const pod::Image& image ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* t = s.textures.get( id );
@@ -136,7 +136,7 @@ void ext::pvr::updateTexture( uf::renderer::TextureId id, const pod::Image& imag
 	::release( s, *t );
 	::upload( s, *t, image );
 }
-void ext::pvr::destroyTexture( uf::renderer::TextureId id ) {
+void ext::pvr::destroyTexture( limen::renderer::TextureId id ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* t = s.textures.get( id );
@@ -173,7 +173,7 @@ void ext::pvr::releaseAll() {
 }
 
 // views: a camera and what it draws
-uf::renderer::ViewId ext::pvr::createView( const uf::renderer::ViewDesc& desc ) {
+limen::renderer::ViewId ext::pvr::createView( const limen::renderer::ViewDesc& desc ) {
 	View view;
 	// (the scene's own modes, over the settings')
 	view.ownLighting = !desc.pvr.lighting.empty() && settings::lightingOf( desc.pvr.lighting, view.lighting );
@@ -182,45 +182,45 @@ uf::renderer::ViewId ext::pvr::createView( const uf::renderer::ViewDesc& desc ) 
 	std::lock_guard<std::mutex> lock( s.mutex );
 	return s.views.add( view );
 }
-void ext::pvr::setSky( uf::renderer::ViewId id, uf::renderer::TextureId cube ) {
+void ext::pvr::setSky( limen::renderer::ViewId id, limen::renderer::TextureId cube ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* v = s.views.get( id ) ) v->sky = cube;
 }
-void ext::pvr::destroyView( uf::renderer::ViewId id ) {
+void ext::pvr::destroyView( limen::renderer::ViewId id ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	s.views.remove( id );
 }
-void ext::pvr::setCamera( uf::renderer::ViewId id, const uf::renderer::Camera& camera ) {
+void ext::pvr::setCamera( limen::renderer::ViewId id, const limen::renderer::Camera& camera ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* v = s.views.get( id ) ) v->camera = camera;
 }
-void ext::pvr::setSettings( uf::renderer::ViewId id, const uf::renderer::ViewSettings& settings ) {
+void ext::pvr::setSettings( limen::renderer::ViewId id, const limen::renderer::ViewSettings& settings ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* v = s.views.get( id ) ) v->settings = settings;
 }
-void ext::pvr::setScene( uf::renderer::ViewId id, uf::renderer::SceneId scene ) {
+void ext::pvr::setScene( limen::renderer::ViewId id, limen::renderer::SceneId scene ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* v = s.views.get( id ) ) v->scene = scene;
 }
 
 // scenes: copies of the arrays the frame reads (the rest, the GI's and the like, are not kept)
-uf::renderer::SceneId ext::pvr::createScene() {
+limen::renderer::SceneId ext::pvr::createScene() {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	return s.scenes.add( Scene{} );
 }
-void ext::pvr::destroyScene( uf::renderer::SceneId id ) {
+void ext::pvr::destroyScene( limen::renderer::SceneId id ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	s.scenes.remove( id );
 }
-bool ext::pvr::uploadArray( uf::renderer::SceneId id, uf::renderer::SceneArray array, const void* data, size_t bytes, const uf::stl::vector<uf::renderer::ByteRange>& changed ) {
-	using A = uf::renderer::SceneArray;
+bool ext::pvr::uploadArray( limen::renderer::SceneId id, limen::renderer::SceneArray array, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed ) {
+	using A = limen::renderer::SceneArray;
 	if ( array != A::INSTANCES && array != A::OBJECTS && array != A::MATERIALS && array != A::TEXTURES && array != A::JOINTS && array != A::LIGHTS ) return false;
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
@@ -236,7 +236,7 @@ bool ext::pvr::uploadArray( uf::renderer::SceneId id, uf::renderer::SceneArray a
 	}
 	return false; // (nothing is bound to it that would need binding again)
 }
-void ext::pvr::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf::renderer::TextureId>& flat, const uf::stl::vector<uf::renderer::TextureId>& cubes, int32_t ) {
+void ext::pvr::setImages( limen::renderer::SceneId id, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* scene = s.scenes.get( id );
@@ -246,23 +246,23 @@ void ext::pvr::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf::re
 }
 
 // meshes (the engine's, by reference) and what draws them
-uf::renderer::MeshId ext::pvr::registerMesh( const uf::Mesh& mesh ) {
+limen::renderer::MeshId ext::pvr::registerMesh( const limen::Mesh& mesh ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	return s.meshes.add( Mesh{ &mesh } );
 }
-bool ext::pvr::updateMesh( uf::renderer::MeshId id, const uf::Mesh& mesh ) {
+bool ext::pvr::updateMesh( limen::renderer::MeshId id, const limen::Mesh& mesh ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* m = s.meshes.get( id ) ) { m->mesh = &mesh; m->reached.clear(); m->normals.clear(); m->strips.clear(); m->silhouettes.clear(); ++m->version; ++s.drawn; }
 	return false; // (each frame reads it as it is: nothing recorded)
 }
-void ext::pvr::destroyMesh( uf::renderer::MeshId id ) {
+void ext::pvr::destroyMesh( limen::renderer::MeshId id ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	s.meshes.remove( id );
 }
-uf::renderer::DrawableId ext::pvr::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId mesh, const uf::renderer::DrawState& drawState ) {
+limen::renderer::DrawableId ext::pvr::addDrawable( limen::renderer::SceneId scene, limen::renderer::MeshId mesh, const limen::renderer::DrawState& drawState ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( !s.meshes.get( mesh ) ) return 0;
@@ -271,12 +271,12 @@ uf::renderer::DrawableId ext::pvr::addDrawable( uf::renderer::SceneId scene, uf:
 	++s.drawn;
 	return s.drawables.add( d );
 }
-void ext::pvr::removeDrawable( uf::renderer::DrawableId id ) {
+void ext::pvr::removeDrawable( limen::renderer::DrawableId id ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( s.drawables.remove( id ) ) ++s.drawn;
 }
-void ext::pvr::updateDraws( uf::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
+void ext::pvr::updateDraws( limen::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* d = s.drawables.get( id );

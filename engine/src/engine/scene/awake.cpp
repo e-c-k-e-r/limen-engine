@@ -1,6 +1,6 @@
-#include <uf/engine/scene/awake.h>
+#include <limen/engine/scene/awake.h>
 
-void uf::scene::Awake::reset( const uf::stl::vector<const token_t*>& tokens ) {
+void limen::scene::Awake::reset( const limen::stl::vector<const token_t*>& tokens ) {
 	m_tokens = tokens;
 	m_list.resize( m_tokens.size() );
 	for ( size_t i = 0; i < m_tokens.size(); ++i ) {
@@ -10,7 +10,7 @@ void uf::scene::Awake::reset( const uf::stl::vector<const token_t*>& tokens ) {
 	}
 	m_queue.clear();
 }
-void uf::scene::Awake::drain() {
+void limen::scene::Awake::drain() {
 	m_queue.take( m_woken );
 	if ( m_woken.empty() ) return;
 	m_added.clear();

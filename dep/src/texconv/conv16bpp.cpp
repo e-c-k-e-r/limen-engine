@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 //#include <iostream>
 
@@ -119,8 +119,8 @@ uint64_t packQuad(RGBA topLeft, RGBA topRight, RGBA bottomLeft, RGBA bottomRight
 // It will keep counting blocks even if the block count exceeds maxCodes for the sole
 // purpose of reporting it back to the user.
 // Returns number of unique 2x2 16BPP pixel blocks in all images.
-int encodeLossless(const ImageContainer& images, int pixelFormat, uf::stl::vector<Image>& indexedImages, uf::stl::vector<uint64_t>& codebook, int maxCodes) {
-	uf::stl::unordered_map<uint64_t, int> uniqueQuads; // Quad <=> index
+int encodeLossless(const ImageContainer& images, int pixelFormat, limen::stl::vector<Image>& indexedImages, limen::stl::vector<uint64_t>& codebook, int maxCodes) {
+	limen::stl::unordered_map<uint64_t, int> uniqueQuads; // Quad <=> index
 
 	for (int i=0; i<images.imageCount(); i++) {
 		const Image& img = images.getByIndex(i);
@@ -170,7 +170,7 @@ int encodeLossless(const ImageContainer& images, int pixelFormat, uf::stl::vecto
 
 // Divides the image into 2x2 pixel blocks and stores them as 12-dimensional
 // vectors, (R, G, B) * 4.
-void vectorizeRGB(const ImageContainer& images, uf::stl::vector<Vec<12>>& vectors) {
+void vectorizeRGB(const ImageContainer& images, limen::stl::vector<Vec<12>>& vectors) {
 	for (int i=0; i<images.imageCount(); i++) {
 		const Image& img = images.getByIndex(i);
 
@@ -200,7 +200,7 @@ void vectorizeRGB(const ImageContainer& images, uf::stl::vector<Vec<12>>& vector
 
 // Divides the image into 2x2 pixel blocks and stores them as 16-dimensional
 // vectors, (A, R, G, B) * 4.
-static void vectorizeARGB(const ImageContainer& images, uf::stl::vector<Vec<16>>& vectors) {
+static void vectorizeARGB(const ImageContainer& images, limen::stl::vector<Vec<16>>& vectors) {
 	for (int i=0; i<images.imageCount(); i++) {
 		const Image& img = images.getByIndex(i);
 
@@ -228,7 +228,7 @@ static void vectorizeARGB(const ImageContainer& images, uf::stl::vector<Vec<16>>
 	}
 }
 
-static void devectorizeRGB(const ImageContainer& srcImages, const uf::stl::vector<Vec<12>>& vectors, const VectorQuantizer<12>& vq, int pixelFormat, uf::stl::vector<Image>& indexedImages, uf::stl::vector<uint64_t>& codebook) {
+static void devectorizeRGB(const ImageContainer& srcImages, const limen::stl::vector<Vec<12>>& vectors, const VectorQuantizer<12>& vq, int pixelFormat, limen::stl::vector<Image>& indexedImages, limen::stl::vector<uint64_t>& codebook) {
 	int vindex = 0;
 
 	for (int i=0; i<srcImages.imageCount(); i++) {
@@ -261,7 +261,7 @@ static void devectorizeRGB(const ImageContainer& srcImages, const uf::stl::vecto
 	}
 }
 
-static void devectorizeARGB(const ImageContainer& srcImages, const uf::stl::vector<Vec<16>>& vectors, const VectorQuantizer<16>& vq, int format, uf::stl::vector<Image>& indexedImages, uf::stl::vector<uint64_t>& codebook) {
+static void devectorizeARGB(const ImageContainer& srcImages, const limen::stl::vector<Vec<16>>& vectors, const VectorQuantizer<16>& vq, int format, limen::stl::vector<Image>& indexedImages, limen::stl::vector<uint64_t>& codebook) {
 	int vindex = 0;
 
 	for (int i=0; i<srcImages.imageCount(); i++) {
@@ -295,22 +295,22 @@ static void devectorizeARGB(const ImageContainer& srcImages, const uf::stl::vect
 }
 
 void writeCompressedData(std::ostream& stream, const ImageContainer& images, int pixelFormat) {
-	uf::stl::vector<Image> indexedImages;
-	uf::stl::vector<uint64_t> codebook;
+	limen::stl::vector<Image> indexedImages;
+	limen::stl::vector<uint64_t> codebook;
 
 	const int numQuads = encodeLossless(images, pixelFormat, indexedImages, codebook, 256);
 
-	//UF_MSG_DEBUG("Source images contain {} unique quads", numQuads);
+	//LIMEN_MSG_DEBUG("Source images contain {} unique quads", numQuads);
 
 	if (numQuads > 256) {
 		if ((pixelFormat != PIXELFORMAT_ARGB1555) && (pixelFormat != PIXELFORMAT_ARGB4444)) {
-			uf::stl::vector<Vec<12>> vectors;
+			limen::stl::vector<Vec<12>> vectors;
 			VectorQuantizer<12> vq;
 			vectorizeRGB(images, vectors);
 			vq.compress(vectors, 256);
 			devectorizeRGB(images, vectors, vq, pixelFormat, indexedImages, codebook);
 		} else {
-			uf::stl::vector<Vec<16>> vectors;
+			limen::stl::vector<Vec<16>> vectors;
 			VectorQuantizer<16> vq;
 			vectorizeARGB(images, vectors);
 			vq.compress(vectors, 256);

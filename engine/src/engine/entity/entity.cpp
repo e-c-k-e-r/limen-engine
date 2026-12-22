@@ -1,10 +1,10 @@
-#include <uf/engine/entity/entity.h>
+#include <limen/engine/entity/entity.h>
 
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/instantiator/instantiator.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/memory/unordered_map.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/instantiator/instantiator.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/memory/unordered_map.h>
 
 #include <shared_mutex>
 
@@ -12,7 +12,7 @@ namespace {
 	// uid -> entity, never destroyed since entities are freed in static destruction
 	struct UidIndex {
 		std::shared_mutex mutex;
-		uf::stl::unordered_map<size_t, uf::Entity*> map;
+		limen::stl::unordered_map<size_t, limen::Entity*> map;
 	};
 	UidIndex& uidIndex() {
 		static UidIndex* index = new UidIndex;
@@ -20,168 +20,168 @@ namespace {
 	}
 }
 
-uf::Entity uf::Entity::null;
-std::size_t uf::Entity::uids = 0;
-uf::MemoryPool uf::Entity::memoryPool;
-uf::Entity::~Entity(){
+limen::Entity limen::Entity::null;
+std::size_t limen::Entity::uids = 0;
+limen::MemoryPool limen::Entity::memoryPool;
+limen::Entity::~Entity(){
 	this->destroy();
 }
-bool uf::Entity::isValid() const {
+bool limen::Entity::isValid() const {
 	if ( (uintptr_t)(this) == 0x0 ) return false; // technically this == NULL is UB
-	return (0 < this->m_uid && this->m_uid <= uf::Entity::uids);
+	return (0 < this->m_uid && this->m_uid <= limen::Entity::uids);
 }
-bool uf::Entity::operator==( const uf::Entity& e ) const {
+bool limen::Entity::operator==( const limen::Entity& e ) const {
 	return this == &e;
 }
-void uf::Entity::setUid() {
-	uf::scene::invalidateGraphs();
+void limen::Entity::setUid() {
+	limen::scene::invalidateGraphs();
 	auto& index = uidIndex();
 	std::unique_lock lock( index.mutex );
 	if ( this->m_uid ) index.map.erase( this->m_uid );
-	this->m_uid = ++uf::Entity::uids;
+	this->m_uid = ++limen::Entity::uids;
 	index.map[this->m_uid] = this;
 }
-void uf::Entity::unsetUid() {
-	uf::scene::invalidateGraphs();
+void limen::Entity::unsetUid() {
+	limen::scene::invalidateGraphs();
 	if ( !this->m_uid ) return;
 	auto& index = uidIndex();
 	std::unique_lock lock( index.mutex );
 	index.map.erase( this->m_uid );
 	this->m_uid = 0;
 }
-void uf::Entity::hideUid() {
+void limen::Entity::hideUid() {
 	if ( !this->m_uid ) return;
 	auto& index = uidIndex();
 	std::unique_lock lock( index.mutex );
 	auto it = index.map.find( this->m_uid );
 	if ( it != index.map.end() && it->second == this ) index.map.erase( it );
 }
-uf::Entity* uf::Entity::find( size_t uid ) {
+limen::Entity* limen::Entity::find( size_t uid ) {
 	if ( !uid ) return NULL;
 	auto& index = uidIndex();
 	std::shared_lock lock( index.mutex );
 	auto it = index.map.find( uid );
 	return it != index.map.end() ? it->second : NULL;
 }
-bool uf::Entity::alive( const uf::Entity* pointer, size_t uid ) {
-	return pointer && uid && uf::Entity::find( uid ) == pointer;
+bool limen::Entity::alive( const limen::Entity* pointer, size_t uid ) {
+	return pointer && uid && limen::Entity::find( uid ) == pointer;
 }
-bool uf::Entity::hasParent() const {
+bool limen::Entity::hasParent() const {
 	return this->m_parent;
 }
-void uf::Entity::setParent() {
+void limen::Entity::setParent() {
 	this->m_parent = NULL;
 }
-void uf::Entity::setParent( uf::Entity& parent ) {
-	this->m_parent = &parent == &uf::Entity::null ? NULL : &parent;
+void limen::Entity::setParent( limen::Entity& parent ) {
+	this->m_parent = &parent == &limen::Entity::null ? NULL : &parent;
 }
-uf::Entity& uf::Entity::addChild( uf::Entity& child ) {
+limen::Entity& limen::Entity::addChild( limen::Entity& child ) {
 	this->m_children.emplace_back(&child);
 	child.setParent(*this);
 	return child;
 }
-void uf::Entity::addChild( uf::Entity* child ) {
+void limen::Entity::addChild( limen::Entity* child ) {
 	if ( !child ) return;
 	this->m_children.emplace_back(child);
 	child->setParent(*this);
 }
-void uf::Entity::removeChild( uf::Entity& child ) {
+void limen::Entity::removeChild( limen::Entity& child ) {
 	auto it = std::find( this->m_children.begin(), this->m_children.end(), &child );
 	if ( it == this->m_children.end() ) return;
 	this->m_children.erase(it);
 	child.setParent();
 }
-void uf::Entity::moveChild( uf::Entity& child ) {
+void limen::Entity::moveChild( limen::Entity& child ) {
 	if ( !child.m_parent ) return;
-	uf::Entity& parent = *child.m_parent;
+	limen::Entity& parent = *child.m_parent;
 	parent.removeChild( child );
 	this->addChild( child );
 }
-uf::Entity::container_t& uf::Entity::getChildren() {
+limen::Entity::container_t& limen::Entity::getChildren() {
 	return this->m_children;
 }
-const uf::Entity::container_t& uf::Entity::getChildren() const {
+const limen::Entity::container_t& limen::Entity::getChildren() const {
 	return this->m_children;
 }
-const uf::stl::string& uf::Entity::name() const {
+const limen::stl::string& limen::Entity::name() const {
 	return this->m_name;
 }
-void uf::Entity::setName( const uf::stl::string& name ) {
+void limen::Entity::setName( const limen::stl::string& name ) {
 	this->m_name = name;
 }
-std::size_t uf::Entity::uid() const {
+std::size_t limen::Entity::uid() const {
 	return this->m_uid;
 }
 
-void* uf::Entity::operator new(size_t size, const uf::stl::string& type ) {
-	return type != "" && size == sizeof(uf::Entity) ? &uf::instantiator::instantiate( type ) : uf::instantiator::alloc( size );
+void* limen::Entity::operator new(size_t size, const limen::stl::string& type ) {
+	return type != "" && size == sizeof(limen::Entity) ? &limen::instantiator::instantiate( type ) : limen::instantiator::alloc( size );
 }
-void uf::Entity::operator delete( void* pointer ) {
-	uf::instantiator::release( (uf::Entity*) pointer ); // (`delete` ran the destructor: free() ran it again, on what it had given back)
+void limen::Entity::operator delete( void* pointer ) {
+	limen::instantiator::release( (limen::Entity*) pointer ); // (`delete` ran the destructor: free() ran it again, on what it had given back)
 }
 
-uf::Entity* uf::Entity::findByName( const uf::stl::string& name ) {
-	for ( uf::Entity* entity : this->m_children ) {
+limen::Entity* limen::Entity::findByName( const limen::stl::string& name ) {
+	for ( limen::Entity* entity : this->m_children ) {
 		if ( entity->name() == name ) return entity;
-		uf::Entity* p = entity->findByName(name);
+		limen::Entity* p = entity->findByName(name);
 		if ( p ) return p;
 	}
-	return (uf::Entity*) NULL;
+	return (limen::Entity*) NULL;
 };
-uf::Entity* uf::Entity::findByUid( std::size_t id ) {
-	for ( uf::Entity* entity : this->m_children ) {
+limen::Entity* limen::Entity::findByUid( std::size_t id ) {
+	for ( limen::Entity* entity : this->m_children ) {
 		if ( entity->uid() == id ) return entity;
-		uf::Entity* p = entity->findByUid(id);
+		limen::Entity* p = entity->findByUid(id);
 		if ( p ) return p;
 	}
-	return (uf::Entity*) NULL;
+	return (limen::Entity*) NULL;
 };
 
-const uf::Entity* uf::Entity::findByName( const uf::stl::string& name ) const {
-	for ( uf::Entity* entity : this->m_children ) {
+const limen::Entity* limen::Entity::findByName( const limen::stl::string& name ) const {
+	for ( limen::Entity* entity : this->m_children ) {
 		if ( entity->name() == name ) return entity;
-		uf::Entity* p = entity->findByName(name);
+		limen::Entity* p = entity->findByName(name);
 		if ( p ) return p;
 	}
-	return (uf::Entity*) NULL;
+	return (limen::Entity*) NULL;
 };
-const uf::Entity* uf::Entity::findByUid( std::size_t id ) const {
-	for ( const uf::Entity* entity : this->m_children ) {
+const limen::Entity* limen::Entity::findByUid( std::size_t id ) const {
+	for ( const limen::Entity* entity : this->m_children ) {
 		if ( entity->uid() == id ) return entity;
-		const uf::Entity* p = entity->findByUid(id);
+		const limen::Entity* p = entity->findByUid(id);
 		if ( p ) return p;
 	}
-	return (const uf::Entity*) NULL;
+	return (const limen::Entity*) NULL;
 };
 
-void uf::Entity::process( std::function<void(uf::Entity*)> fn ) {
+void limen::Entity::process( std::function<void(limen::Entity*)> fn ) {
 	fn(this);
-	for ( uf::Entity* entity : this->m_children ) {
+	for ( limen::Entity* entity : this->m_children ) {
 		if ( !entity ) continue;
 		entity->process(fn);
 	}
 }
-void uf::Entity::process( std::function<void(uf::Entity*, int)> fn, int depth ) {
+void limen::Entity::process( std::function<void(limen::Entity*, int)> fn, int depth ) {
 	fn(this, depth);
-	for ( uf::Entity* entity : this->m_children ) {
+	for ( limen::Entity* entity : this->m_children ) {
 		if ( !entity ) continue;
 		entity->process(fn, depth + 1);
 	}
 }
-uf::Entity* uf::Entity::globalFindByUid( size_t uid ) {
-	return uf::Entity::find( uid );
+limen::Entity* limen::Entity::globalFindByUid( size_t uid ) {
+	return limen::Entity::find( uid );
 }
-uf::Entity* uf::Entity::globalFindByName( const uf::stl::string& name ) {
+limen::Entity* limen::Entity::globalFindByName( const limen::stl::string& name ) {
 	{
-		auto& scene = uf::scene::current();
+		auto& scene = limen::scene::current();
 		auto graph = scene.getGraph();
-		for ( uf::Entity* entity : graph ) {
+		for ( limen::Entity* entity : graph ) {
 			if ( entity->name() == name ) return entity;
 		}
 	}
 	return NULL;
 }
 
-uf::stl::string uf::string::toString( const uf::Entity& entity ) {
+limen::stl::string limen::string::toString( const limen::Entity& entity ) {
 	return FMT_FORMAT("({}): {}", entity.uid(), entity.name());
 }

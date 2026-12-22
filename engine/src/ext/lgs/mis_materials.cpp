@@ -1,23 +1,23 @@
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
 #include <cstdlib>
 
 namespace impl {
-	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, pod::Image& image, uf::stl::string* path ) {
-		uf::stl::vector<uint8_t> buffer;
+	bool readTexture( const FileDatabase& fileDatabase, const limen::stl::vector<limen::stl::string>& families, Palettes& palettes, const limen::stl::string& name, pod::Image& image, limen::stl::string* path ) {
+		limen::stl::vector<uint8_t> buffer;
 		bool loaded = false;
-		uf::stl::string family = "";
+		limen::stl::string family = "";
 		// the file is the name before an @; after it, the model's alpha and glow, see `loadMm`
-		const uf::stl::string fileName = name.substr( 0, name.find('@') );
-		uf::stl::string texName = fileName;
+		const limen::stl::string fileName = name.substr( 0, name.find('@') );
+		limen::stl::string texName = fileName;
 
 		size_t slashPos = fileName.find('/');
-		if ( slashPos != uf::stl::string::npos ) {
+		if ( slashPos != limen::stl::string::npos ) {
 			family = fileName.substr(0, slashPos);
 			texName = fileName.substr(slashPos + 1);
 		}
 
-		uf::stl::string targetPath = "";
+		limen::stl::string targetPath = "";
 		if ( fileDatabase.count(fileName) ) {
 			targetPath = fileDatabase.at(fileName);
 		} else {
@@ -34,47 +34,47 @@ namespace impl {
 		}
 		if ( targetPath.empty() ) {
 			size_t dot = texName.find_last_of('.');
-			if ( dot != uf::stl::string::npos && fileDatabase.count(texName.substr(0, dot)) ) targetPath = fileDatabase.at(texName.substr(0, dot));
+			if ( dot != limen::stl::string::npos && fileDatabase.count(texName.substr(0, dot)) ) targetPath = fileDatabase.at(texName.substr(0, dot));
 		}
 		if ( path ) *path = targetPath;
 
-		if ( !targetPath.empty() && uf::io::readAsBuffer( buffer, targetPath ) ) {
-			uf::stl::string lowerTarget = targetPath;
+		if ( !targetPath.empty() && limen::io::readAsBuffer( buffer, targetPath ) ) {
+			limen::stl::string lowerTarget = targetPath;
 			std::transform(lowerTarget.begin(), lowerTarget.end(), lowerTarget.begin(), ::tolower);
 
 			if ( lowerTarget.ends_with(".pcx") ) {
 				if ( !family.empty() ) ext::lgs::loadPalette( family, palettes[family] );
 				const uint8_t* palette = (!family.empty() && !palettes[family].empty()) ? palettes[family].data() : nullptr;
 				if ( !ext::lgs::loadPcx( image, buffer, palette ) ) {
-					UF_MSG_ERROR("Failed to load PCX: {}", targetPath);
+					LIMEN_MSG_ERROR("Failed to load PCX: {}", targetPath);
 				} else {
 					loaded = true;
 				}
-			} else if ( uf::image::open(image, buffer, targetPath ) ) {
+			} else if ( limen::image::open(image, buffer, targetPath ) ) {
 				loaded = true;
 			}
 
-			if ( loaded && lowerTarget.find("/anim/") != uf::stl::string::npos ) {
-				UF_MSG_DEBUG_IN(Asset, "Animated texture found: {}", targetPath);
+			if ( loaded && lowerTarget.find("/anim/") != limen::stl::string::npos ) {
+				LIMEN_MSG_DEBUG_IN(Asset, "Animated texture found: {}", targetPath);
 			}
 		}
 		return loaded;
 	}
-	void loadMaterials( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
-		uf::stl::vector<uint8_t> buffer;
+	void loadMaterials( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		limen::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
+		limen::stl::vector<uint8_t> buffer;
 
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		for ( const auto& matName : model.materials ) {
 			auto& image = resources.images[matName].data;
 			if ( !image.pixels.empty() ) continue; // already loaded
 
-			uf::stl::string targetPath;
+			limen::stl::string targetPath;
 			const bool loaded = impl::readTexture( ctx.fileDatabase, ctx.families, ctx.palettes, matName, image, &targetPath );
 			if ( !loaded ) {
-				UF_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
-				uf::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
+				LIMEN_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
+				limen::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
 			}
 			bool hasTransparency = false;
 			if ( image.channels == 4 && !image.pixels.empty() ) {
@@ -110,11 +110,11 @@ namespace impl {
 			}
 		*/
 			// a model material's alpha and glow from its name, `name@a0.39e1.00`: see bin.cpp
-			if ( const auto at = matName.rfind( "@a" ); at != uf::stl::string::npos ) {
+			if ( const auto at = matName.rfind( "@a" ); at != limen::stl::string::npos ) {
 				const auto e = matName.find( 'e', at + 2 );
 				// cut at the `e`: strtof would read "0.39e1" as an exponent
-				const float alpha = std::strtof( matName.substr( at + 2, e == uf::stl::string::npos ? uf::stl::string::npos : e - at - 2 ).c_str(), nullptr );
-				const float glow = e != uf::stl::string::npos ? std::strtof( matName.c_str() + e + 1, nullptr ) : 0.0f;
+				const float alpha = std::strtof( matName.substr( at + 2, e == limen::stl::string::npos ? limen::stl::string::npos : e - at - 2 ).c_str(), nullptr );
+				const float glow = e != limen::stl::string::npos ? std::strtof( matName.c_str() + e + 1, nullptr ) : 0.0f;
 				if ( alpha < 1.0f ) {
 					material.modeAlpha = pod::Material::AlphaMode::BLEND;
 					material.colorBase.w *= alpha;
@@ -124,26 +124,26 @@ namespace impl {
 					material.colorEmissive = { glow, glow, glow, 1.0f };
 				}
 			}
-			uf::stl::string mtlPath = targetPath;
+			limen::stl::string mtlPath = targetPath;
 			size_t extPos = mtlPath.find_last_of('.');
-			if ( extPos != uf::stl::string::npos ) {
+			if ( extPos != limen::stl::string::npos ) {
 				mtlPath = mtlPath.substr(0, extPos) + ".mtl";
 			}
 
-			uf::stl::vector<uint8_t> mtlBuffer;
-			if ( uf::io::exists( mtlPath ) && uf::io::readAsBuffer( mtlBuffer, mtlPath ) ) {
-				uf::stl::string mtlText(mtlBuffer.begin(), mtlBuffer.end());
+			limen::stl::vector<uint8_t> mtlBuffer;
+			if ( limen::io::exists( mtlPath ) && limen::io::readAsBuffer( mtlBuffer, mtlPath ) ) {
+				limen::stl::string mtlText(mtlBuffer.begin(), mtlBuffer.end());
 				std::transform(mtlText.begin(), mtlText.end(), mtlText.begin(), ::tolower);
 
-				UF_MSG_DEBUG_IN(Asset, "Found NewDark MTL for: {}: {}", matName, mtlText);
+				LIMEN_MSG_DEBUG_IN(Asset, "Found NewDark MTL for: {}: {}", matName, mtlText);
 			}
 		}
 	}
 
-	void processMaterials( uf::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	void processMaterials( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 
-		uf::stl::unordered_set<uf::stl::string> updated;
+		limen::stl::unordered_set<limen::stl::string> updated;
 
 		const auto& model = *import.model;
 		for ( auto nodeID = 0; nodeID < model.nodes.size(); ++nodeID ) {
@@ -159,7 +159,7 @@ namespace impl {
 			// If this node uses standard opaque/lit rendering, no patching needed.
 			if ( alpha >= 1.0f && selfIllum <= 0.0f && !unlit ) continue;
 
-			const auto& name = uf::graph::nameOf( import, nodeID );
+			const auto& name = limen::graph::nameOf( import, nodeID );
 
 			// Iterate primitives for materials
 			auto& primitives = resources.primitives.map[model.meshes[node.mesh]];
@@ -181,7 +181,7 @@ namespace impl {
 					}
 					// Multiply base color alpha
 					material.colorBase.w *= alpha;
-					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, alpha={}", name, materialName, alpha);
+					LIMEN_MSG_DEBUG_IN(Asset, "node={}, material={}, alpha={}", name, materialName, alpha);
 				}
 
 				// Apply Emissive (SelfIllum or Unlit): white, as the game draws it; a lamp's light colours what it lights, not itself
@@ -189,7 +189,7 @@ namespace impl {
 					material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
 					float glow = (selfIllum > 0.0f) ? selfIllum : 1.0f;
 					material.colorEmissive = { glow, glow, glow, 1.0f };
-					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, emissive={}", name, materialName, uf::vector::toString(material.colorEmissive));
+					LIMEN_MSG_DEBUG_IN(Asset, "node={}, material={}, emissive={}", name, materialName, limen::vector::toString(material.colorEmissive));
 				}
 			}
 		}

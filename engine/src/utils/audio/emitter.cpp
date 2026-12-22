@@ -1,59 +1,59 @@
-#include <uf/utils/audio/audio.h>
-#include <uf/utils/string/ext.h>
+#include <limen/utils/audio/audio.h>
+#include <limen/utils/string/ext.h>
 
-uf::AudioEmitter::~AudioEmitter() {
+limen::AudioEmitter::~AudioEmitter() {
 	this->cleanup(true);
 }
 
-pod::AudioSource& uf::AudioEmitter::emit( const uf::stl::string& key, pod::AudioClip* clip, bool unique ) {
+pod::AudioSource& limen::AudioEmitter::emit( const limen::stl::string& key, pod::AudioClip* clip, bool unique ) {
 	auto& pool = this->m_container[key];
 
 	if ( unique && !pool.empty() ) {
 		pod::AudioSource& source = pool.front();
-		if ( !source.alSource.playing() ) uf::audio::bind( source, clip );
+		if ( !source.alSource.playing() ) limen::audio::bind( source, clip );
 		return source;
 	}
 
 	for ( auto& source : pool ) {
 		if ( !source.alSource.playing() ) {
-			uf::audio::bind( source, clip );
+			limen::audio::bind( source, clip );
 			return source;
 		}
 	}
 
 	pod::AudioSource& source = pool.emplace_back();
-	uf::audio::initialize( source );
-	uf::audio::bind( source, clip );
+	limen::audio::initialize( source );
+	limen::audio::bind( source, clip );
 	return source;
 /*
 	if ( unique && !pool.empty() ) {
 		pod::AudioSource& source = pool.front();
-		uf::audio::stop( source );
-		uf::audio::bind( source, clip );
+		limen::audio::stop( source );
+		limen::audio::bind( source, clip );
 
 		return source;
 	}
 
 	for ( auto& source : pool ) {
 		if ( !source.alSource.playing() ) {
-			uf::audio::stop( source );
-			uf::audio::bind( source, clip );
+			limen::audio::stop( source );
+			limen::audio::bind( source, clip );
 			return source;
 		}
 	}
 
 	pod::AudioSource& source = pool.emplace_back();
-	uf::audio::initialize( source );
-	uf::audio::bind( source, clip );
+	limen::audio::initialize( source );
+	limen::audio::bind( source, clip );
 	return source;
 */
 }
 
-bool uf::AudioEmitter::empty() const {
+bool limen::AudioEmitter::empty() const {
 	for ( auto& pair : this->m_container ) if ( !pair.second.empty() ) return false;
 	return true;
 }
-void uf::AudioEmitter::update() {
+void limen::AudioEmitter::update() {
 	for ( auto& pair : this->m_container ) {
 		for ( auto& source : pair.second ) {
 			bool isPlaying = source.alSource.playing();
@@ -63,13 +63,13 @@ void uf::AudioEmitter::update() {
 			source.alSource.get(AL_BUFFERS_QUEUED, queued);
 
 			if ( isPlaying || hasPending || queued > 0 ) {
-				uf::audio::update( source );
+				limen::audio::update( source );
 			}
 		}
 	}
 }
 
-void uf::AudioEmitter::update( const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
+void limen::AudioEmitter::update( const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
 	bool spatial = false;
 	for ( auto& [ name, sources ] : this->m_container ) {
 		for ( auto& source : sources ) {
@@ -83,7 +83,7 @@ void uf::AudioEmitter::update( const pod::Vector3f& position, const pod::Quatern
 
 	float occlusionValue = 1.0f;
 	if ( spatial ) {
-		occlusionValue = uf::audio::occlusion( position );
+		occlusionValue = limen::audio::occlusion( position );
 
 		if ( this->m_acousticTimer.elapsed().asDouble() >= 0.1 ) {
 			this->updateAcoustics( position, orientation );
@@ -102,9 +102,9 @@ void uf::AudioEmitter::update( const pod::Vector3f& position, const pod::Quatern
 			if ( !isPlaying && !hasPending && queued == 0 ) continue;
 
 			if ( source.settings.spatial ) {
-				uf::audio::position( source, position );
-				uf::audio::orientation( source, orientation );
-				uf::audio::occlude( source, occlusionValue );
+				limen::audio::position( source, position );
+				limen::audio::orientation( source, orientation );
+				limen::audio::occlude( source, occlusionValue );
 
 				if ( m_efxInitialized ) {
 					source.alSource.set( AL_AUXILIARY_SEND_FILTER, (ALint)m_effectSlot.getIndex(), 0, AL_FILTER_NULL );
@@ -115,12 +115,12 @@ void uf::AudioEmitter::update( const pod::Vector3f& position, const pod::Quatern
 				}
 			}
 
-			uf::audio::update( source );
+			limen::audio::update( source );
 		}
 	}
 }
 
-void uf::AudioEmitter::updateAcoustics( const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
+void limen::AudioEmitter::updateAcoustics( const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
 	
 	if ( !m_efxInitialized ) {
 		m_effect.initialize();
@@ -132,7 +132,7 @@ void uf::AudioEmitter::updateAcoustics( const pod::Vector3f& position, const pod
 	float distance = 0.0f;
 	int bounces = 0;
 
-	uf::audio::acoustics( position, orientation, energy, distance, bounces );
+	limen::audio::acoustics( position, orientation, energy, distance, bounces );
 
 	if ( bounces == 0 ) {
 		m_effect.set( AL_REVERB_GAIN, 0.0f );
@@ -153,7 +153,7 @@ void uf::AudioEmitter::updateAcoustics( const pod::Vector3f& position, const pod
 	m_effectSlot.set( AL_EFFECTSLOT_EFFECT, (ALint)m_effect.getIndex() );
 }
 
-void uf::AudioEmitter::cleanup( bool purge ) {
+void limen::AudioEmitter::cleanup( bool purge ) {
 	for ( auto mapIt = this->m_container.begin(); mapIt != this->m_container.end(); ) {
 		auto& pool = mapIt->second;
 
@@ -165,7 +165,7 @@ void uf::AudioEmitter::cleanup( bool purge ) {
 			bool active = (state == AL_PLAYING || state == AL_PAUSED);
 
 			if ( purge || (!active && !source.settings.loop) ) {
-				uf::audio::destroy( source );
+				limen::audio::destroy( source );
 				vecIt = pool.erase(vecIt);
 			} else {
 				++vecIt;
@@ -180,23 +180,23 @@ void uf::AudioEmitter::cleanup( bool purge ) {
 	}
 }
 
-bool uf::AudioEmitter::has( const uf::stl::string& key ) const {
+bool limen::AudioEmitter::has( const limen::stl::string& key ) const {
 	auto it = this->m_container.find(key);
 	return it != this->m_container.end() && !it->second.empty();
 }
 
-pod::AudioSource& uf::AudioEmitter::get( const uf::stl::string& key ) {
+pod::AudioSource& limen::AudioEmitter::get( const limen::stl::string& key ) {
 	return this->m_container[key].front();
 }
 
-const pod::AudioSource& uf::AudioEmitter::get( const uf::stl::string& key ) const {
+const pod::AudioSource& limen::AudioEmitter::get( const limen::stl::string& key ) const {
 	return this->m_container.at(key).front();
 }
 
-uf::AudioEmitter::container_t& uf::AudioEmitter::get() {
+limen::AudioEmitter::container_t& limen::AudioEmitter::get() {
 	return this->m_container;
 }
 
-const uf::AudioEmitter::container_t& uf::AudioEmitter::get() const {
+const limen::AudioEmitter::container_t& limen::AudioEmitter::get() const {
 	return this->m_container;
 }

@@ -1,14 +1,14 @@
-#include <uf/spec/window/window.h>
+#include <limen/spec/window/window.h>
 
-#if UF_ENV_LINUX
-#include <uf/utils/io/inputs.h>
-#include <uf/utils/serialize/serializer.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/string/utf.h>
-#include <uf/utils/window/payloads.h>
+#if LIMEN_ENV_LINUX
+#include <limen/utils/io/inputs.h>
+#include <limen/utils/serialize/serializer.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/string/utf.h>
+#include <limen/utils/window/payloads.h>
 
-#define UF_OPENGL_CONTEXT_IN_WINDOW 0
-#include <uf/spec/context/context.h>
+#define LIMEN_OPENGL_CONTEXT_IN_WINDOW 0
+#include <limen/spec/context/context.h>
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -33,7 +33,7 @@ namespace {
 		if (!globalDisplay) {
 			globalDisplay = XOpenDisplay(nullptr);
 			if (!globalDisplay) {
-				UF_MSG_ERROR("Failed to open X11 display.");
+				LIMEN_MSG_ERROR("Failed to open X11 display.");
 				exit(1);
 			}
 			// a held key repeats its press, not a release and a press (which looks like the key tapped again)
@@ -54,8 +54,8 @@ namespace {
 		bool primary;
 	};
 
-	uf::stl::vector<MonitorInfo> getMonitors(Display *display, int screen) {
-		uf::stl::vector<MonitorInfo> monitors;
+	limen::stl::vector<MonitorInfo> getMonitors(Display *display, int screen) {
+		limen::stl::vector<MonitorInfo> monitors;
 
 		Window root = RootWindow(display, screen);
 
@@ -97,12 +97,12 @@ namespace {
 	}
 
 
-	uf::stl::string KeySymToString(KeySym sym) {
+	limen::stl::string KeySymToString(KeySym sym) {
 		char *name = XKeysymToString(sym);
-		return name ? uf::stl::string(name) : "?";
+		return name ? limen::stl::string(name) : "?";
 	}
 
-	static uf::stl::string NormalizeKeyName(const uf::stl::string &raw) {
+	static limen::stl::string NormalizeKeyName(const limen::stl::string &raw) {
 		if (raw == "Shift_L") return "LShift";
 		if (raw == "Shift_R") return "RShift";
 		if (raw == "Control_L") return "LControl";
@@ -175,7 +175,7 @@ void spec::x11::Window::create(const vector_t &size, const title_t &title) {
 	XMapWindow(m_display, m_handle);
 	XFlush(m_display);
 
-#if UF_USE_OPENGL && UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_USE_OPENGL && LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	m_context = (void *)spec::uni::Context::create(settings, *this);
 #endif
 }
@@ -189,7 +189,7 @@ void spec::x11::Window::terminate() {
 	}
 	shutdownX11();
 
-#if UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	if (m_context) {
 		spec::Context *context = (spec::Context *)m_context;
 		context->terminate();
@@ -284,8 +284,8 @@ void spec::x11::Window::setPosition(const vector_t &pos) {
 	XMoveWindow(m_display, m_handle, pos.x, pos.y);
 }
 
-bool spec::x11::Window::isKeyPressed_v(const uf::stl::string &key) {
-	if (!uf::Window::focused) return false;
+bool spec::x11::Window::isKeyPressed_v(const limen::stl::string &key) {
+	if (!limen::Window::focused) return false;
 
 	auto m_display = ::globalDisplay;
 
@@ -358,7 +358,7 @@ void spec::x11::Window::setTitle(const title_t &title) {
 /*
 void spec::x11::Window::setIcon(const vector_t&, uint8_t*) {
 	// Convert RGBA8 -> ARGB32 (unsigned long)
-	uf::stl::vector<unsigned long> icon;
+	limen::stl::vector<unsigned long> icon;
 	icon.resize(2 + size.x * size.y);
 	icon[0] = size.x;
 	icon[1] = size.y;
@@ -382,7 +382,7 @@ PropModeReplace, (unsigned char*)icon.data(), icon.size()); XFlush(m_display);
 */
 void spec::x11::Window::setIcon(const vector_t &size, uint8_t *pixels) {
 	// Convert RGBA8 (incoming) into ARGB32 (required by _NET_WM_ICON)
-	uf::stl::vector<unsigned long> icon;
+	limen::stl::vector<unsigned long> icon;
 	icon.resize(2 + size.x * size.y);
 	icon[0] = size.x;
 	icon[1] = size.y;
@@ -508,7 +508,7 @@ void spec::x11::Window::grabMouse(bool state) {
 			None, CurrentTime);
 
 		if (result != GrabSuccess) {
-			UF_MSG_ERROR("Failed to grab mouse pointer via XGrabPointer");
+			LIMEN_MSG_ERROR("Failed to grab mouse pointer via XGrabPointer");
 		}
 
 		// Optionally grab keyboard too (rare, but possible)
@@ -536,17 +536,17 @@ bool spec::x11::Window::hasFocus() const {
 }
 
 void spec::x11::Window::bufferInputs() {
-	uf::Window::focused = this->hasFocus();
+	limen::Window::focused = this->hasFocus();
 
 	char keys[32];
 	XQueryKeymap(m_display, keys);
 
 #define GET_KEYSTATE(SYMBOL)						   \
-	(uf::Window::focused &&							\
+	(limen::Window::focused &&							\
 	 (keys[XKeysymToKeycode(m_display, SYMBOL) >> 3] & \
 	  (1 << (XKeysymToKeycode(m_display, SYMBOL) & 7))))
 
-#define STORE_KEYSTATE(K, SYM) uf::inputs::kbm::states::K = GET_KEYSTATE(SYM);
+#define STORE_KEYSTATE(K, SYM) limen::inputs::kbm::states::K = GET_KEYSTATE(SYM);
 
 	STORE_KEYSTATE(LShift, XK_Shift_L);
 	STORE_KEYSTATE(RShift, XK_Shift_R);
@@ -671,17 +671,17 @@ void spec::x11::Window::bufferInputs() {
 	XQueryPointer(m_display, m_handle, &root, &child, &rootX, &rootY, &winX,
 				  &winY, &mask);
 
-	uf::inputs::kbm::states::Mouse1 = (mask & Button1Mask);  // Left
-	uf::inputs::kbm::states::Mouse2 = (mask & Button3Mask);  // Right
-	uf::inputs::kbm::states::Mouse3 = (mask & Button2Mask);  // Middle
+	limen::inputs::kbm::states::Mouse1 = (mask & Button1Mask);  // Left
+	limen::inputs::kbm::states::Mouse2 = (mask & Button3Mask);  // Right
+	limen::inputs::kbm::states::Mouse3 = (mask & Button2Mask);  // Middle
 
-	uf::inputs::kbm::states::MouseWheel =
-		uf::Window::focused ? ::lastMouseWheel : 0;
+	limen::inputs::kbm::states::MouseWheel =
+		limen::Window::focused ? ::lastMouseWheel : 0;
 	::lastMouseWheel = 0;
 }
 /*
 void spec::x11::Window::processEvents() {
-	uf::stl::string prettyName = NormalizeKeyName( KeySymToString( sym ) );
+	limen::stl::string prettyName = NormalizeKeyName( KeySymToString( sym ) );
 	while (XPending(m_display) > 0) {
 		XEvent ev;
 		XNextEvent(m_display, &ev);
@@ -726,7 +726,7 @@ m_lastSize }
 sizeof(buffer)-1, &sym, &status); buffer[len] = '\0';
 
 				// Key info
-				uf::stl::string keycode = KeySymToString(sym);
+				limen::stl::string keycode = KeySymToString(sym);
 
 				pod::payloads::windowKey event{
 					{ "window:Key", "os" },
@@ -748,7 +748,7 @@ sizeof(buffer)-1, &sym, &status); buffer[len] = '\0';
 
 				// Text input (if UTF-8 char is present)
 				if (len > 0) {
-					uf::stl::string utf8(buffer);
+					limen::stl::string utf8(buffer);
 					pod::payloads::windowTextEntered textEvent{
 						{ "window:Text.Entered", "os" },
 						{ (uint32_t)utf8[0], utf8 } // simplistic, full UTF-32
@@ -760,7 +760,7 @@ conversion recommended
 
 			case KeyRelease: {
 				KeySym sym = XLookupKeysym(&ev.xkey, 0);
-				uf::stl::string keycode = KeySymToString(sym);
+				limen::stl::string keycode = KeySymToString(sym);
 
 				pod::payloads::windowKey event{
 					{ "window:Key", "os" },
@@ -784,7 +784,7 @@ conversion recommended
 			case ButtonPress: {
 				pod::Vector2i pos = { ev.xbutton.x, ev.xbutton.y };
 				int state = -1;
-				uf::stl::string button;
+				limen::stl::string button;
 
 				switch (ev.xbutton.button) {
 					case 1: button = "Left"; break;
@@ -820,7 +820,7 @@ conversion recommended
 			case ButtonRelease: {
 				pod::Vector2i pos = { ev.xbutton.x, ev.xbutton.y };
 				int state = 1;
-				uf::stl::string button;
+				limen::stl::string button;
 
 				switch (ev.xbutton.button) {
 					case 1: button = "Left"; break;
@@ -924,7 +924,7 @@ void spec::x11::Window::processEvents() {
 											sizeof(buffer) - 1, &sym, &status);
 				buffer[len] = '\0';
 
-				uf::stl::string keyName = NormalizeKeyName(KeySymToString(sym));
+				limen::stl::string keyName = NormalizeKeyName(KeySymToString(sym));
 
 				pod::payloads::windowKey keyEvent{
 					{"window:Key", "os"},
@@ -943,13 +943,13 @@ void spec::x11::Window::processEvents() {
 					this->pushEvent(keyEvent.type + "." + keyName, keyEvent);
 				} else {
 					// the hooks don't get repeats (window.keyboard.repeat), but whatever has the keyboard does (a held Backspace)
-					uf::inputs::Event held; held.type = uf::inputs::Event::KEY; held.text = keyName; held.pressed = true;
+					limen::inputs::Event held; held.type = limen::inputs::Event::KEY; held.text = keyName; held.pressed = true;
 					held.shift = keyEvent.key.modifier.shift; held.ctrl = keyEvent.key.modifier.ctrl; held.alt = keyEvent.key.modifier.alt;
-					uf::inputs::push(held);
+					limen::inputs::push(held);
 				}
 
 				if (len > 0) {
-					uf::stl::string utf8(buffer);
+					limen::stl::string utf8(buffer);
 					uint32_t codepoint =
 						(uint8_t)utf8[0];  // simple, but can be upgraded
 					pod::payloads::windowTextEntered textEvent{
@@ -960,7 +960,7 @@ void spec::x11::Window::processEvents() {
 
 			case KeyRelease: {
 				KeySym sym = XLookupKeysym(&ev.xkey, 0);
-				uf::stl::string keyName = NormalizeKeyName(KeySymToString(sym));
+				limen::stl::string keyName = NormalizeKeyName(KeySymToString(sym));
 				m_keysDown[ev.xkey.keycode & 0xFF] = false;
 
 				pod::payloads::windowKey keyEvent{
@@ -997,7 +997,7 @@ void spec::x11::Window::processEvents() {
 					break;
 				}
 
-				uf::stl::string button = "?";
+				limen::stl::string button = "?";
 				if (ev.xbutton.button == 1) button = "Left";
 				if (ev.xbutton.button == 2) button = "Middle";
 				if (ev.xbutton.button == 3) button = "Right";
@@ -1009,7 +1009,7 @@ void spec::x11::Window::processEvents() {
 
 			case ButtonRelease: {
 				pod::Vector2i pos = {ev.xbutton.x, ev.xbutton.y};
-				uf::stl::string button = "?";
+				limen::stl::string button = "?";
 				if (ev.xbutton.button == 1) button = "Left";
 				if (ev.xbutton.button == 2) button = "Middle";
 				if (ev.xbutton.button == 3) button = "Right";
@@ -1198,7 +1198,7 @@ void spec::x11::Window::blit( const uint32_t* argb, const vector_t& size ) {
 
 /*
 
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 void spec::x11::Window::createGLContext() {
 	static int visualAttribs[] = {
 		GLX_RGBA,
@@ -1211,12 +1211,12 @@ void spec::x11::Window::createGLContext() {
 	int screen = DefaultScreen(m_display);
 	XVisualInfo* vi = glXChooseVisual(m_display, screen, visualAttribs);
 	if (!vi) {
-		UF_EXCEPTION("Failed to choose X11 GLX visual");
+		LIMEN_EXCEPTION("Failed to choose X11 GLX visual");
 	}
 
 	GLXContext ctx = glXCreateContext(m_display, vi, NULL, GL_TRUE);
 	if (!ctx) {
-		UF_EXCEPTION("Failed to create GLX context");
+		LIMEN_EXCEPTION("Failed to create GLX context");
 	}
 
 	glXMakeCurrent(m_display, m_handle, ctx);

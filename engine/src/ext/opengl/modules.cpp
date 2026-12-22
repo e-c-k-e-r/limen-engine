@@ -1,12 +1,12 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/shader.h>
-#include <uf/ext/opengl/graphic.h>
-#include <uf/utils/mesh/skinning.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/shader.h>
+#include <limen/ext/opengl/graphic.h>
+#include <limen/utils/mesh/skinning.h>
 
 // what fixed function has no shader for, done by the CPU: modules bound to the shaders' files, run once a frame for each graphic (ext::opengl::tick)
-#if UF_USE_OPENGL_FIXED_FUNCTION
+#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 namespace {
 	const ext::opengl::Buffer* aliased( const ext::opengl::Shader& shader, const char* name ) {
 		for ( const auto& alias : shader.metadata.aliases.buffers ) if ( alias.name == name ) return &alias.fallback;
@@ -22,7 +22,7 @@ namespace {
 		const size_t jointCount = jointBuffer->allocationInfo.size / sizeof( pod::Matrix4f ), instanceCount = instanceBuffer->allocationInfo.size / sizeof( pod::Instance );
 		const auto& inputs = graphic.descriptor.inputs;
 		if ( !joints || !instances || !inputs.indirect.count || inputs.indirect.attributes.empty() || !inputs.indirect.attributes.front().pointer ) return;
-		const uf::Mesh::Attribute* position = NULL, * jointsOf = NULL, * weights = NULL;
+		const limen::Mesh::Attribute* position = NULL, * jointsOf = NULL, * weights = NULL;
 		for ( const auto& attribute : inputs.vertex.attributes ) {
 			if ( attribute.descriptor.name == "position" ) position = &attribute;
 			else if ( attribute.descriptor.name == "joints" ) jointsOf = &attribute;

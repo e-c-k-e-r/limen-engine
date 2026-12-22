@@ -1,16 +1,16 @@
-#include <uf/config.h>
-#if UF_USE_PCM
+#include <limen/config.h>
+#if LIMEN_USE_PCM
 
-#if UF_USE_OPENAL
-#include <uf/ext/openal/openal.h>
+#if LIMEN_USE_OPENAL
+#include <limen/ext/openal/openal.h>
 #endif
-#if UF_USE_AICA
-#include <uf/ext/aica/aica.h>
+#if LIMEN_USE_AICA
+#include <limen/ext/aica/aica.h>
 #endif
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/ext/audio/pcm.h>
-#include <uf/utils/memory/pool.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/ext/audio/pcm.h>
+#include <limen/utils/memory/pool.h>
 #include <cstdio>
 #include <cstring>
 
@@ -29,7 +29,7 @@ namespace {
 				size_t bytesToCopy = std::min((size_t)(req_bytes - totalRead), bytesLeft);
 
 				if ( bytesToCopy > 0 ) {
-					uf::stl::memcpy(buffer + totalRead, pcm_data + source->streamState.consumed, bytesToCopy);
+					limen::stl::memcpy(buffer + totalRead, pcm_data + source->streamState.consumed, bytesToCopy);
 					totalRead += (int)bytesToCopy;
 					source->streamState.consumed += bytesToCopy;
 				}
@@ -43,7 +43,7 @@ namespace {
 				}
 			}
 
-		#if UF_USE_AICA
+		#if LIMEN_USE_AICA
 			int alignedBytes = (totalRead + 31) & ~31;
 			if ( alignedBytes > req_bytes ) alignedBytes = req_bytes;
 			if ( alignedBytes > totalRead ) {
@@ -58,7 +58,7 @@ namespace {
 }
 
 void ext::pcm::load( pod::AudioClip& clip ) {
-	UF_MSG_ERROR( "PCM: {} has no header to say its rate and channels, load it from memory instead", clip.filename );
+	LIMEN_MSG_ERROR( "PCM: {} has no header to say its rate and channels, load it from memory instead", clip.filename );
 }
 
 void ext::pcm::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
@@ -71,7 +71,7 @@ void ext::pcm::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
 	if ( pcm.channels == 1 ) clip.info.format = AL_FORMAT_MONO16;
 	else if ( pcm.channels == 2 ) clip.info.format = AL_FORMAT_STEREO16;
 	else {
-		UF_MSG_ERROR("PCM: Only mono or stereo supported ({} channels)", pcm.channels);
+		LIMEN_MSG_ERROR("PCM: Only mono or stereo supported ({} channels)", pcm.channels);
 		return;
 	}
 
@@ -79,7 +79,7 @@ void ext::pcm::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
 		clip.alBuffer.buffer(clip.info.format, pcm.samples.data(), (ALsizei) clip.info.size, clip.info.frequency);
 	} else {
 		clip.stream.buffer = malloc( clip.info.size ); // to-do: memory pool
-		uf::stl::memcpy( clip.stream.buffer, pcm.samples.data(), clip.info.size );
+		limen::stl::memcpy( clip.stream.buffer, pcm.samples.data(), clip.info.size );
 	}
 }
 
@@ -90,17 +90,17 @@ void ext::pcm::open( pod::AudioSource& source ) {
 	source.streamBuffers.initialize( source.settings.buffers );
 	source.streamState.consumed = 0;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.set( AL_STREAM_FILL_CALLBACK, (ALint)(funs::fill_buffer) );
 	source.streamBuffers.set( AL_STREAM_USER_DATA, (ALint*)(&source) );
 	source.streamBuffers.buffer( clip->info.format, NULL, 0, clip->info.frequency );
 	source.alSource.set(AL_BUFFER, (ALint)(source.streamBuffers.getIndex(0)));
 #else
-	uint8_t buffer[uf::audio::bufferSize];
+	uint8_t buffer[limen::audio::bufferSize];
 	uint8_t queuedBuffers = 0;
 
 	for ( ; queuedBuffers < source.settings.buffers; ++queuedBuffers ) {
-		int totalRead = funs::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		int totalRead = funs::fill_buffer(&source, buffer, limen::audio::bufferSize);
 		if ( totalRead == 0 ) break;
 
 		ext::al::Buffer::buffer( source.streamBuffers.getIndex(queuedBuffers), clip->info.format, buffer, totalRead, clip->info.frequency);
@@ -118,7 +118,7 @@ void ext::pcm::update( pod::AudioSource& source ) {
 	pod::AudioClip* clip = source.clip;
 	if ( !clip || !clip->streamed || !clip->stream.buffer ) return;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	ALint hnd_val = 0;
 	source.streamBuffers.get( AL_STREAM_HANDLE, hnd_val );
 	snd_stream_hnd_t hnd = (snd_stream_hnd_t)hnd_val;
@@ -129,7 +129,7 @@ void ext::pcm::update( pod::AudioSource& source ) {
 	source.alSource.get(AL_SOURCE_STATE, state);
 	if ( state == AL_PLAYING ) {
 		int poll_result = snd_stream_poll(hnd);
-		if ( poll_result < 0 ) UF_MSG_ERROR("[AICA] snd_stream_poll({}) failed with code: {}", hnd, poll_result);
+		if ( poll_result < 0 ) LIMEN_MSG_ERROR("[AICA] snd_stream_poll({}) failed with code: {}", hnd, poll_result);
 	}
 #else
 	ALint state, processed, queued;
@@ -146,8 +146,8 @@ void ext::pcm::update( pod::AudioSource& source ) {
 #endif
 
 	auto fillAndQueueBuffer = [&](ALuint index) -> bool {
-		uint8_t buffer[uf::audio::bufferSize];
-		int totalRead = funs::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		uint8_t buffer[limen::audio::bufferSize];
+		int totalRead = funs::fill_buffer(&source, buffer, limen::audio::bufferSize);
 
 		if ( totalRead > 0 ) {
 			ext::al::Buffer::buffer(index, clip->info.format, buffer, totalRead, clip->info.frequency);
@@ -209,11 +209,11 @@ void ext::pcm::close( pod::AudioSource& source ) {
 	source.streamState.consumed = 0;
 }
 
-uf::stl::vector<int16_t> ext::pcm::convertTo16bit( const uf::stl::vector<float>& waveform ) {
+limen::stl::vector<int16_t> ext::pcm::convertTo16bit( const limen::stl::vector<float>& waveform ) {
 	return ext::pcm::convertTo16bit( waveform.data(), waveform.size() );
 }
-uf::stl::vector<int16_t> ext::pcm::convertTo16bit( const float* data, size_t len ) {
-	uf::stl::vector<int16_t> samples( len );
+limen::stl::vector<int16_t> ext::pcm::convertTo16bit( const float* data, size_t len ) {
+	limen::stl::vector<int16_t> samples( len );
 	for (size_t i = 0; i < len; ++i) {
 		float sample = std::clamp(data[i], -1.0f, 1.0f);
 		samples[i] = static_cast<int16_t>(sample * 32767.0f);

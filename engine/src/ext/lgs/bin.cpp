@@ -1,10 +1,10 @@
-#if UF_USE_LGS
-#include <uf/ext/lgs/bin.h>
-#include <uf/ext/lgs/common.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/ext/valve/common.h>
-#include <uf/ext/zlib/zlib.h>
-#include <uf/utils/memory/reader.h>
+#if LIMEN_USE_LGS
+#include <limen/ext/lgs/bin.h>
+#include <limen/ext/lgs/common.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/ext/valve/common.h>
+#include <limen/ext/zlib/zlib.h>
+#include <limen/utils/memory/reader.h>
 
 namespace impl {
 #pragma pack(push, 1)
@@ -99,12 +99,12 @@ namespace impl {
 }
 
 namespace impl {
-	void computeTransforms( uf::stl::vector<impl::SubObjectHeader>& subObjects, uf::stl::vector<pod::Matrix4f>& transforms, uf::stl::vector<pod::Vector3f>& offsets, int16_t nodeIdx = 0, int16_t parentIdx = -1 ) {
+	void computeTransforms( limen::stl::vector<impl::SubObjectHeader>& subObjects, limen::stl::vector<pod::Matrix4f>& transforms, limen::stl::vector<pod::Vector3f>& offsets, int16_t nodeIdx = 0, int16_t parentIdx = -1 ) {
 		if ( nodeIdx < 0 || nodeIdx >= subObjects.size() ) return;
 
 		const auto& subObj = subObjects[nodeIdx];
 		pod::Vector3f offset = subObj.trans.axle_point;
-		pod::Matrix4f rot = uf::matrix::identity();
+		pod::Matrix4f rot = limen::matrix::identity();
 
 		bool hasRot = false;
 		for ( auto i = 0; i < 9; ++i) if ( std::abs(subObj.trans.rot[i]) > 0.0001f ) { hasRot = true; break; }
@@ -117,7 +117,7 @@ namespace impl {
 
 		if ( parentIdx >= 0 ) {
 			transforms[nodeIdx] = transforms[parentIdx] * rot;
-			offsets[nodeIdx] = uf::matrix::multiply<float>( transforms[parentIdx], offset, 1.0f ) + offsets[parentIdx];
+			offsets[nodeIdx] = limen::matrix::multiply<float>( transforms[parentIdx], offset, 1.0f ) + offsets[parentIdx];
 		} else {
 			transforms[nodeIdx] = rot;
 			offsets[nodeIdx] = offset;
@@ -130,11 +130,11 @@ namespace impl {
 
 namespace impl {
 	// a meshlet per material, merged into one mesh named after the file
-	bool compileMeshlets( uf::graph::ImportContext& import, const uf::stl::string& filename, uf::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	bool compileMeshlets( limen::graph::ImportContext& import, const limen::stl::string& filename, limen::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 
-		auto& model = uf::graph::ownModel( import );
-		uf::stl::string meshName = filename;
+		auto& model = limen::graph::ownModel( import );
+		limen::stl::string meshName = filename;
 		model.meshes.emplace_back(meshName);
 
 		auto& mesh = resources.meshes[meshName];
@@ -146,9 +146,9 @@ namespace impl {
 			meshlet.primitive.drawCommand.vertices = meshlet.vertices.size();
 			meshlet.primitive.instance.materialID = matID;
 			meshlet.primitive.instance.primitiveID = primitiveID++;
-			meshlet.primitive.instance.bounds = uf::mesh::bounds( meshlet.vertices );
+			meshlet.primitive.instance.bounds = limen::mesh::bounds( meshlet.vertices );
 
-			uf::mesh::tangents( meshlet.vertices, meshlet.indices );
+			limen::mesh::tangents( meshlet.vertices, meshlet.indices );
 		}
 
 		mesh.compile( meshlets, primitives );
@@ -180,7 +180,7 @@ namespace impl {
 	}
 
 	template<typename T>
-	bool readAt( const uf::stl::vector<uint8_t>& buffer, size_t offset, size_t count, uf::stl::vector<T>& out ) {
+	bool readAt( const limen::stl::vector<uint8_t>& buffer, size_t offset, size_t count, limen::stl::vector<T>& out ) {
 		if ( offset > buffer.size() || count * sizeof(T) > buffer.size() - offset ) return false;
 		out.resize( count );
 		if ( count ) memcpy( out.data(), buffer.data() + offset, count * sizeof(T) );
@@ -188,7 +188,7 @@ namespace impl {
 	}
 
 	// joints with all unturned, from the torsos' fixed points and limbs' segments (mpupdate.c)
-	bool readMmJoints( const uf::stl::vector<uint8_t>& cal, uf::stl::vector<pod::Vector3f>& joints, uf::stl::vector<bool>& known, uf::stl::vector<int32_t>& parentOf ) {
+	bool readMmJoints( const limen::stl::vector<uint8_t>& cal, limen::stl::vector<pod::Vector3f>& joints, limen::stl::vector<bool>& known, limen::stl::vector<int32_t>& parentOf ) {
 		joints.assign( 256, pod::Vector3f{ 0, 0, 0 } );
 		known.assign( 256, false );
 		parentOf.assign( 256, -1 );
@@ -236,17 +236,17 @@ namespace impl {
 		return true;
 	}
 
-	bool loadMm( uf::graph::ImportContext& import, const uf::stl::string& filename, const uf::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
+	bool loadMm( limen::graph::ImportContext& import, const limen::stl::string& filename, const limen::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
 		impl::MmHeader header;
-		if ( buffer.size() < sizeof(header) ) { UF_MSG_ERROR("Failed to parse LGMM header: {}", filename); return false; }
+		if ( buffer.size() < sizeof(header) ) { LIMEN_MSG_ERROR("Failed to parse LGMM header: {}", filename); return false; }
 		memcpy( &header, buffer.data(), sizeof(header) );
 
-		uf::stl::vector<impl::MmSegment> segments;
-		uf::stl::vector<impl::MmSmatSeg> smatsegs;
-		uf::stl::vector<impl::MmPgon> pgons;
-		uf::stl::vector<pod::Vector3f> positions;
-		uf::stl::vector<impl::MmUVN> uvns;
-		uf::stl::vector<float> stretch;
+		limen::stl::vector<impl::MmSegment> segments;
+		limen::stl::vector<impl::MmSmatSeg> smatsegs;
+		limen::stl::vector<impl::MmPgon> pgons;
+		limen::stl::vector<pod::Vector3f> positions;
+		limen::stl::vector<impl::MmUVN> uvns;
+		limen::stl::vector<float> stretch;
 		if ( header.smatrs == 0 || header.smatseg_off <= header.smatr_off
 			|| !impl::readAt( buffer, header.seg_off, header.segs, segments )
 			|| !impl::readAt( buffer, header.smatseg_off, header.smatsegs, smatsegs )
@@ -254,27 +254,27 @@ namespace impl {
 			|| !impl::readAt( buffer, header.vert_vec_off, header.verts, positions )
 			|| !impl::readAt( buffer, header.vert_uvn_off, header.verts, uvns )
 			|| !impl::readAt( buffer, header.weight_off, header.weights, stretch ) ) {
-			UF_MSG_ERROR("Invalid LGMM file (a section is out of bounds): {}", filename);
+			LIMEN_MSG_ERROR("Invalid LGMM file (a section is out of bounds): {}", filename);
 			return false;
 		}
 
 		// the skeleton, next to it
-		uf::stl::vector<pod::Vector3f> joints( 256, pod::Vector3f{ 0, 0, 0 } );
-		uf::stl::vector<bool> known( 256, false );
-		uf::stl::vector<int32_t> parentOf( 256, -1 );
+		limen::stl::vector<pod::Vector3f> joints( 256, pod::Vector3f{ 0, 0, 0 } );
+		limen::stl::vector<bool> known( 256, false );
+		limen::stl::vector<int32_t> parentOf( 256, -1 );
 		bool skeletal = false;
 		{
-			uf::stl::string calName = filename;
+			limen::stl::string calName = filename;
 			size_t dot = calName.find_last_of('.');
-			if ( dot != uf::stl::string::npos ) calName = calName.substr( 0, dot );
+			if ( dot != limen::stl::string::npos ) calName = calName.substr( 0, dot );
 			calName += ".cal";
-			uf::stl::vector<uint8_t> cal;
-			if ( uf::io::exists( calName ) && uf::io::readAsBuffer( cal, calName ) ) skeletal = impl::readMmJoints( cal, joints, known, parentOf );
+			limen::stl::vector<uint8_t> cal;
+			if ( limen::io::exists( calName ) && limen::io::readAsBuffer( cal, calName ) ) skeletal = impl::readMmJoints( cal, joints, known, parentOf );
 		}
 		for ( const auto& segment : segments ) if ( skeletal ) known[segment.joint] = true;
 		ext::lgs::Skeleton bones;
-		uf::stl::vector<int32_t> indexOf( 256, -1 );
-		uf::stl::vector<std::array<int32_t, 2>> knots;
+		limen::stl::vector<int32_t> indexOf( 256, -1 );
+		limen::stl::vector<std::array<int32_t, 2>> knots;
 		if ( skeletal ) {
 			for ( int32_t id = 0; id < 256; ++id ) if ( known[id] ) { indexOf[id] = (int32_t) bones.ids.size(); bones.ids.emplace_back( id ); }
 			for ( int32_t id : bones.ids ) {
@@ -295,8 +295,8 @@ namespace impl {
 			}
 		}
 
-		uf::stl::vector<pod::Vector4us> vertexJoints( positions.size(), pod::Vector4us{} );
-		uf::stl::vector<pod::Vector4f> vertexWeights( positions.size(), pod::Vector4f{} );
+		limen::stl::vector<pod::Vector4us> vertexJoints( positions.size(), pod::Vector4us{} );
+		limen::stl::vector<pod::Vector4f> vertexWeights( positions.size(), pod::Vector4f{} );
 		for ( const auto& smatseg : smatsegs ) {
 			if ( smatseg.seg >= segments.size() ) continue;
 			const auto& segment = segments[smatseg.seg];
@@ -320,14 +320,14 @@ namespace impl {
 			}
 		}
 
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-		auto& model = uf::graph::ownModel( import );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		auto& model = limen::graph::ownModel( import );
 		const size_t smatrSize = ( header.smatseg_off - header.smatr_off ) / header.smatrs;
-		uf::stl::vector<int32_t> textureToMaterialId( header.smatrs, -1 );
+		limen::stl::vector<int32_t> textureToMaterialId( header.smatrs, -1 );
 		for ( uint32_t i = 0; i < header.smatrs; ++i ) {
 			const size_t at = header.smatr_off + smatrSize * i;
 			if ( smatrSize < 16 || at + 16 > buffer.size() ) break;
-			uf::stl::string matName( (const char*) &buffer[at], strnlen( (const char*) &buffer[at], 16 ) );
+			limen::stl::string matName( (const char*) &buffer[at], strnlen( (const char*) &buffer[at], 16 ) );
 			if ( matName.empty() ) {
 				matName = "missing_texture";
 			} else {
@@ -351,7 +351,7 @@ namespace impl {
 			}
 		}
 
-		uf::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
+		limen::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
 		for ( const auto& pgon : pgons ) {
 			if ( pgon.v[0] >= positions.size() || pgon.v[1] >= positions.size() || pgon.v[2] >= positions.size() ) continue;
 			const int32_t matID = pgon.smatr < textureToMaterialId.size() && textureToMaterialId[pgon.smatr] >= 0 ? textureToMaterialId[pgon.smatr] : 0;
@@ -375,7 +375,7 @@ namespace impl {
 		}
 
 		if ( meshlets.empty() ) {
-			UF_MSG_WARNING("LGMM file contained no valid polygons: {}", filename);
+			LIMEN_MSG_WARNING("LGMM file contained no valid polygons: {}", filename);
 			return false;
 		}
 		if ( skeleton && skeletal ) *skeleton = std::move( bones );
@@ -383,22 +383,22 @@ namespace impl {
 	}
 }
 
-bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
-	uf::stl::vector<uint8_t> buffer;
-	if ( !uf::io::exists( filename ) ) {
-		UF_MSG_ERROR("BIN does not exist: {}", filename);
+bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::exists( filename ) ) {
+		LIMEN_MSG_ERROR("BIN does not exist: {}", filename);
 		return false;
 	}
-	if ( !uf::io::readAsBuffer( buffer, filename ) ) {
-		UF_MSG_ERROR("Failed to read BIN data: {}", filename);
+	if ( !limen::io::readAsBuffer( buffer, filename ) ) {
+		LIMEN_MSG_ERROR("Failed to read BIN data: {}", filename);
 		return false;
 	}
 
-	uf::stl::reader reader(buffer, 0, buffer.size());
+	limen::stl::reader reader(buffer, 0, buffer.size());
 
 	const auto* pMainHeader = reader.read<impl::BinMainHeader>();
 	if ( !pMainHeader ) {
-		UF_MSG_ERROR("Failed to read BIN header: {}", filename);
+		LIMEN_MSG_ERROR("Failed to read BIN header: {}", filename);
 		return false;
 	}
 	impl::BinMainHeader mainHeader = *pMainHeader;
@@ -406,13 +406,13 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 	if ( strncmp(mainHeader.magic, "LGMM", 4) == 0 ) return impl::loadMm( import, filename, buffer, skeleton );
 
 	if ( strncmp(mainHeader.magic, "LGMD", 4) != 0 ) {
-		UF_MSG_ERROR("Invalid BIN file magic (Expected LGMD): {}", filename);
+		LIMEN_MSG_ERROR("Invalid BIN file magic (Expected LGMD): {}", filename);
 		return false;
 	}
 
 	const auto* pHeader = reader.read<impl::BinHeader>();
 	if ( !pHeader ) {
-		UF_MSG_ERROR("Failed to parse BIN header: {}", filename);
+		LIMEN_MSG_ERROR("Failed to parse BIN header: {}", filename);
 		return false;
 	}
 	impl::BinHeader header = *pHeader;
@@ -421,32 +421,32 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 	if ( mainHeader.version == 4 ) reader.skip(12);
 
 	if ( header.offset_poly_list == 0 || header.offset_poly_list >= buffer.size() ) {
-		UF_MSG_ERROR("Invalid BIN file (poly list offset out of bounds): {}", filename);
+		LIMEN_MSG_ERROR("Invalid BIN file (poly list offset out of bounds): {}", filename);
 		return false;
 	}
 
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
-	uf::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
-	uf::stl::vector<int32_t> textureToMaterialId( header.num_mats, -1 );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
+	limen::stl::unordered_map<int32_t, impl::Meshlet> meshlets;
+	limen::stl::vector<int32_t> textureToMaterialId( header.num_mats, -1 );
 
-	uf::stl::vector<impl::BinVertex> vertices;
-	uf::stl::vector<impl::BinUV> uvs;
-	uf::stl::vector<pod::Vector3f> normals;
-	uf::stl::vector<impl::SubObjectHeader> subObjects;
-	uf::stl::vector<uf::stl::vector<uint16_t>> subObjectPolys;
+	limen::stl::vector<impl::BinVertex> vertices;
+	limen::stl::vector<impl::BinUV> uvs;
+	limen::stl::vector<pod::Vector3f> normals;
+	limen::stl::vector<impl::SubObjectHeader> subObjects;
+	limen::stl::vector<limen::stl::vector<uint16_t>> subObjectPolys;
 
 	size_t numUVs = 0;
 	size_t numNormals = 0;
 
 	// read materials
 	if ( header.num_mats > 0 && header.offset_mats > 0 && header.offset_mats < buffer.size() ) {
-		uf::stl::reader matReader(buffer, header.offset_mats, buffer.size() - header.offset_mats);
-		uf::stl::vector<impl::BinMaterial> binMats;
+		limen::stl::reader matReader(buffer, header.offset_mats, buffer.size() - header.offset_mats);
+		limen::stl::vector<impl::BinMaterial> binMats;
 
 		if ( matReader.read(header.num_mats, binMats ) ) {
 			for ( uint32_t i = 0; i < header.num_mats; ++i ) {
-				uf::stl::string matName = uf::stl::string(binMats[i].name);
+				limen::stl::string matName = limen::stl::string(binMats[i].name);
 				if ( matName.empty() ) {
 					matName = "missing_texture";
 				} else {
@@ -454,7 +454,7 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 					std::replace(matName.begin(), matName.end(), '\\', '/');
 
 					size_t dotPos = matName.find_last_of('.');
-					if ( dotPos != uf::stl::string::npos ) matName = matName.substr(0, dotPos);
+					if ( dotPos != limen::stl::string::npos ) matName = matName.substr(0, dotPos);
 				}
 
 				auto it = std::find(model.materials.begin(), model.materials.end(), matName);
@@ -473,7 +473,7 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 
 	// read vertices
 	if ( header.num_verts > 0 && header.offset_verts > 0 && header.offset_verts < buffer.size() ) {
-		uf::stl::reader vertReader(buffer, header.offset_verts, buffer.size() - header.offset_verts);
+		limen::stl::reader vertReader(buffer, header.offset_verts, buffer.size() - header.offset_verts);
 		vertReader.read(header.num_verts, vertices);
 	}
 	// read UVs
@@ -481,7 +481,7 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 		numUVs = (buffer.size() - header.offset_uv) / sizeof(impl::BinUV);
 	}
 	if ( numUVs > 0 ) {
-		uf::stl::reader uvReader(buffer, header.offset_uv, buffer.size() - header.offset_uv);
+		limen::stl::reader uvReader(buffer, header.offset_uv, buffer.size() - header.offset_uv);
 		uvReader.read(numUVs, uvs);
 	}
 	// read normals
@@ -489,25 +489,25 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 		numNormals = (buffer.size() - header.offset_norms) / sizeof(pod::Vector3f);
 	}
 	if ( numNormals > 0 ) {
-		uf::stl::reader normReader(buffer, header.offset_norms, buffer.size() - header.offset_norms);
+		limen::stl::reader normReader(buffer, header.offset_norms, buffer.size() - header.offset_norms);
 		normReader.read(numNormals, normals);
 	}
 	// read subobject information
 	if ( header.num_objs > 0 && header.offset_objs > 0 && header.offset_objs < buffer.size() ) {
-		uf::stl::reader objReader(buffer, header.offset_objs, buffer.size() - header.offset_objs);
+		limen::stl::reader objReader(buffer, header.offset_objs, buffer.size() - header.offset_objs);
 		objReader.read(header.num_objs, subObjects);
 	}
 
-	uf::stl::vector<pod::Matrix4f> transforms( subObjects.size(), uf::matrix::identity() );
-	uf::stl::vector<pod::Vector3f> offsets( subObjects.size() );
+	limen::stl::vector<pod::Matrix4f> transforms( subObjects.size(), limen::matrix::identity() );
+	limen::stl::vector<pod::Vector3f> offsets( subObjects.size() );
 
 	// read transforms
 	if ( !subObjects.empty() ) impl::computeTransforms( subObjects, transforms, offsets );
 
 	// read subobject faces
 	if ( header.offset_nodes > 0 && header.offset_nodes < buffer.size() ) {
-		uf::stl::reader nodeReader(buffer, header.offset_nodes, buffer.size() - header.offset_nodes);
-		uf::stl::vector<uint16_t> faces;
+		limen::stl::reader nodeReader(buffer, header.offset_nodes, buffer.size() - header.offset_nodes);
+		limen::stl::vector<uint16_t> faces;
 
 		while ( !nodeReader.eof() ) {
 			faces.clear();
@@ -580,19 +580,19 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 			uint32_t absolutePolyOffset = header.offset_poly_list + polyOffset;
 			if (absolutePolyOffset >= buffer.size()) continue;
 
-			uf::stl::reader polyReader(buffer, absolutePolyOffset, buffer.size() - absolutePolyOffset);
+			limen::stl::reader polyReader(buffer, absolutePolyOffset, buffer.size() - absolutePolyOffset);
 
 			const auto* pPolyHeader = polyReader.read<impl::BinPolyHeader>();
 			if (!pPolyHeader) continue;
 			impl::BinPolyHeader polyHeader = *pPolyHeader;
 
-			uf::stl::vector<uint16_t> vertIndices;
+			limen::stl::vector<uint16_t> vertIndices;
 			polyReader.read(polyHeader.num_verts, vertIndices);
 
-			uf::stl::vector<uint16_t> normIndices;
+			limen::stl::vector<uint16_t> normIndices;
 			polyReader.read(polyHeader.num_verts, normIndices);
 
-			uf::stl::vector<uint16_t> uvIndices;
+			limen::stl::vector<uint16_t> uvIndices;
 			bool hasUVs = ((polyHeader.type & 3) == 3);
 			if (hasUVs) polyReader.read(polyHeader.num_verts, uvIndices);
 
@@ -618,7 +618,7 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 			uint32_t startVertIdx = meshlet.vertices.size();
 			pod::Vector3f polyNormal = {0.f, 1.f, 0.f};
 			if (polyHeader.norm_index < normals.size()) polyNormal = normals[polyHeader.norm_index];
-			polyNormal = uf::matrix::multiply<float>(transforms[objIdx], polyNormal, 0.0f);
+			polyNormal = limen::matrix::multiply<float>(transforms[objIdx], polyNormal, 0.0f);
 
 			for (uint8_t v = 0; v < polyHeader.num_verts; ++v) {
 				auto& vert = meshlet.vertices.emplace_back();
@@ -627,7 +627,7 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 				if (v < vertIndices.size()) vIdx = vertIndices[v]; // Bounds safety
 
 				if ( vIdx < vertices.size() ) {
-					vert.position = impl::convertPos_NewDark( uf::matrix::multiply<float>(transforms[objIdx], vertices[vIdx].position, 1.0f) + offsets[objIdx] );
+					vert.position = impl::convertPos_NewDark( limen::matrix::multiply<float>(transforms[objIdx], vertices[vIdx].position, 1.0f) + offsets[objIdx] );
 				}
 				vert.normal = impl::convertPos_NewDark(polyNormal, 1.0f);
 				vert.color = { 255, 255, 255, 255 };
@@ -651,9 +651,9 @@ bool ext::lgs::loadBin( uf::graph::ImportContext& import, const uf::stl::string&
 
 	if ( meshlets.empty() ) {
 		if ( header.num_vhots > 0 || header.num_objs > 0 || header.num_polys == 0 ) {
-			UF_MSG_DEBUG_IN(Asset, "BIN file acts as a dummy node (no polygons, but has VHOTs/Objs): {}", filename);
+			LIMEN_MSG_DEBUG_IN(Asset, "BIN file acts as a dummy node (no polygons, but has VHOTs/Objs): {}", filename);
 		} else {
-			UF_MSG_WARNING("BIN file contained no valid polygons: {}", filename);
+			LIMEN_MSG_WARNING("BIN file contained no valid polygons: {}", filename);
 		}
 		return false;
 	}

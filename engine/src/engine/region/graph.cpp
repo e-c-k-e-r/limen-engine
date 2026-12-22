@@ -1,85 +1,85 @@
-// an instance root's listed regions as a map and the nodes in each, see uf/engine/region/graph.h
-#include <uf/engine/region/graph.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/singletons/pre_main.h>
+// an instance root's listed regions as a map and the nodes in each, see limen/engine/region/graph.h
+#include <limen/engine/region/graph.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/singletons/pre_main.h>
 
 #include <algorithm>
 
-const uf::property::Table& uf::region::Outline::Portal::properties() {
-	using Self = uf::region::Outline::Portal;
-	static const auto table = uf::property::table<Self>( "portal", {
-		UF_PROPERTY( to, "to", "region" ),
-		UF_PROPERTY( at, "at", "where" ),
-		UF_PROPERTY( radius, "radius", "radius; < 0 = none" ),
+const limen::property::Table& limen::region::Outline::Portal::properties() {
+	using Self = limen::region::Outline::Portal;
+	static const auto table = limen::property::table<Self>( "portal", {
+		LIMEN_PROPERTY( to, "to", "region" ),
+		LIMEN_PROPERTY( at, "at", "where" ),
+		LIMEN_PROPERTY( radius, "radius", "radius; < 0 = none" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::region::Outline::properties() {
-	using Self = uf::region::Outline;
-	static const auto table = uf::property::table<Self>( "region", {
-		UF_PROPERTY( id, "id", "ID" ),
-		UF_PROPERTY( bounded, "bounded", "a box" ),
-		UF_PROPERTY( min, "min", "box min" ),
-		UF_PROPERTY( max, "max", "box max" ),
-		UF_PROPERTY( anchored, "anchored", "a place" ),
-		UF_PROPERTY( anchor, "anchor", "place" ),
-		UF_PROPERTY( visible, "visible", "regions seen, runs [ first, last ]" ),
-		UF_PROPERTY( node, "node", "node that is it; -1 = none" ),
-		UF_PROPERTY( members, "members", "nodes in it" ),
-		UF_PROPERTY( portals, "portals", "portals" ),
+const limen::property::Table& limen::region::Outline::properties() {
+	using Self = limen::region::Outline;
+	static const auto table = limen::property::table<Self>( "region", {
+		LIMEN_PROPERTY( id, "id", "ID" ),
+		LIMEN_PROPERTY( bounded, "bounded", "a box" ),
+		LIMEN_PROPERTY( min, "min", "box min" ),
+		LIMEN_PROPERTY( max, "max", "box max" ),
+		LIMEN_PROPERTY( anchored, "anchored", "a place" ),
+		LIMEN_PROPERTY( anchor, "anchor", "place" ),
+		LIMEN_PROPERTY( visible, "visible", "regions seen, runs [ first, last ]" ),
+		LIMEN_PROPERTY( node, "node", "node that is it; -1 = none" ),
+		LIMEN_PROPERTY( members, "members", "nodes in it" ),
+		LIMEN_PROPERTY( portals, "portals", "portals" ),
 	} );
 	return table;
 }
-const uf::property::Table& uf::region::Layout::properties() {
-	using Self = uf::region::Layout;
-	static const auto table = uf::property::table<Self>( "region layout", {
-		UF_PROPERTY( regions, "regions.list", "regions it is cut into" ),
-		UF_PROPERTY( chunks, "regions.chunks", "regions of each world chunk" ),
+const limen::property::Table& limen::region::Layout::properties() {
+	using Self = limen::region::Layout;
+	static const auto table = limen::property::table<Self>( "region layout", {
+		LIMEN_PROPERTY( regions, "regions.list", "regions it is cut into" ),
+		LIMEN_PROPERTY( chunks, "regions.chunks", "regions of each world chunk" ),
 	} );
 	return table;
 }
 
 namespace {
 	// path only: read from the graph's layers
-	static uf::StaticInitialization regionLayout( []{ uf::property::bind( { &uf::region::Layout::properties(), []( uf::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::StaticInitialization regionLayout( []{ limen::property::bind( { &limen::region::Layout::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
 	// cells along x, y, z of the importer's `grid.size`, 0 0 0 for none
-	pod::Vector3ui gridOf( const uf::Object& root ) {
-		const auto* importer = root.getComponentPointer<uf::graph::Importer>();
+	pod::Vector3ui gridOf( const limen::Object& root ) {
+		const auto* importer = root.getComponentPointer<limen::graph::Importer>();
 		const auto size = importer ? importer->grid.size : pod::Vector3ui{ 0, 0, 0 };
-		return size.x || size.y || size.z ? uf::vector::max( size, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
+		return size.x || size.y || size.z ? limen::vector::max( size, pod::Vector3ui{ 1, 1, 1 } ) : pod::Vector3ui{ 0, 0, 0 };
 	}
 
 	// a graph cut by a grid with no regions of its own: a region per occupied cell, a top-level node and its subtree placed by its drawn centre,
 	// else its origin; the world belongs to none but its draws mark the cells they overlap
-	void gridRegions( uf::Object& root, uf::region::RootRegions& out ) {
+	void gridRegions( limen::Object& root, limen::region::RootRegions& out ) {
 		const auto divisions = ::gridOf( root );
 		if ( divisions.x == 0 || divisions.x * divisions.y * divisions.z <= 1 ) return;
-		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives;
-		const auto& model = uf::graph::modelOf( root );
+		const auto& primitives = limen::graph::ofHolder<limen::graph::Resources>( root ).primitives;
+		const auto& model = limen::graph::modelOf( root );
 		const int32_t world = model.world;
 		const auto boxOf = [&]( const pod::Node& node ) {
-			uf::region::Bounds box;
-			const auto placed = uf::graph::placeOf( model, (int32_t) ( &node - model.nodes.data() ) );
+			limen::region::Bounds box;
+			const auto placed = limen::graph::placeOf( model, (int32_t) ( &node - model.nodes.data() ) );
 			if ( 0 <= node.mesh && node.mesh < (int32_t) model.meshes.size() ) {
 				auto found = primitives.map.find( model.meshes[node.mesh] );
 				if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 					const auto& bounds = primitive.instance.bounds;
 					if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
-					for ( int corner = 0; corner < 8; ++corner ) box.add( uf::matrix::multiply( placed, pod::Vector3f{ corner & 1 ? bounds.max.x : bounds.min.x, corner & 2 ? bounds.max.y : bounds.min.y, corner & 4 ? bounds.max.z : bounds.min.z }, 1.0f ) );
+					for ( int corner = 0; corner < 8; ++corner ) box.add( limen::matrix::multiply( placed, pod::Vector3f{ corner & 1 ? bounds.max.x : bounds.min.x, corner & 2 ? bounds.max.y : bounds.min.y, corner & 4 ? bounds.max.z : bounds.min.z }, 1.0f ) );
 				}
 			}
-			if ( !box.valid ) box.add( uf::matrix::multiply( placed, pod::Vector3f{}, 1.0f ) );
+			if ( !box.valid ) box.add( limen::matrix::multiply( placed, pod::Vector3f{}, 1.0f ) );
 			return box;
 		};
-		uf::region::Bounds whole;
-		uf::stl::vector<uf::region::Bounds> boxes( model.nodes.size() );
+		limen::region::Bounds whole;
+		limen::stl::vector<limen::region::Bounds> boxes( model.nodes.size() );
 		for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 			boxes[index] = boxOf( model.nodes[index] );
 			whole.add( boxes[index].lo ); whole.add( boxes[index].hi );
 		}
 		if ( !whole.valid ) return;
-		const pod::Vector3f span = uf::vector::max( whole.hi - whole.lo, pod::Vector3f{ 1.0e-4f, 1.0e-4f, 1.0e-4f } );
+		const pod::Vector3f span = limen::vector::max( whole.hi - whole.lo, pod::Vector3f{ 1.0e-4f, 1.0e-4f, 1.0e-4f } );
 		const auto cellOf = [&]( const pod::Vector3f& at ) {
 			uint32_t c[3];
 			for ( int k = 0; k < 3; ++k ) c[k] = std::min<uint32_t>( divisions[k] - 1, (uint32_t) std::max( 0.0f, ( at[k] - whole.lo[k] ) / span[k] * divisions[k] ) );
@@ -87,8 +87,8 @@ namespace {
 		};
 		const auto regionAt = [&]( const pod::Vector3ui& c ) {
 			const uint64_t key = c.x + (uint64_t) divisions.x * ( c.y + (uint64_t) divisions.y * c.z );
-			if ( const auto id = out.map.find( key ); id != uf::region::NONE ) return id;
-			uf::region::Region region;
+			if ( const auto id = out.map.find( key ); id != limen::region::NONE ) return id;
+			limen::region::Region region;
 			for ( int k = 0; k < 3; ++k ) { region.bounds.lo[k] = whole.lo[k] + span[k] * c[k] / divisions[k]; region.bounds.hi[k] = whole.lo[k] + span[k] * ( c[k] + 1 ) / divisions[k]; }
 			region.bounds.valid = true;
 			region.anchor = region.center();
@@ -100,21 +100,21 @@ namespace {
 		// the cells the world's draws overlap
 		if ( 0 <= world && world < (int32_t) model.nodes.size() && 0 <= model.nodes[world].mesh && model.nodes[world].mesh < (int32_t) model.meshes.size() ) {
 			auto found = primitives.map.find( model.meshes[model.nodes[world].mesh] );
-			const auto placed = uf::graph::placeOf( model, world );
+			const auto placed = limen::graph::placeOf( model, world );
 			if ( found != primitives.map.end() ) for ( auto& primitive : found->second ) {
 				const auto& bounds = primitive.instance.bounds;
 				if ( bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y || bounds.min.z > bounds.max.z ) continue;
-				regionAt( cellOf( uf::matrix::multiply( placed, ( bounds.min + bounds.max ) * 0.5f, 1.0f ) ) );
+				regionAt( cellOf( limen::matrix::multiply( placed, ( bounds.min + bounds.max ) * 0.5f, 1.0f ) ) );
 			}
 		}
 		for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 			const auto& node = model.nodes[index];
-			if ( node.parent >= 0 || (int32_t) index == world || out.regionOf[index] != uf::region::NONE ) continue;
+			if ( node.parent >= 0 || (int32_t) index == world || out.regionOf[index] != limen::region::NONE ) continue;
 			const auto id = regionAt( cellOf( ( boxes[index].lo + boxes[index].hi ) * 0.5f ) );
-			uf::stl::vector<int32_t> stack{ (int32_t) index };
+			limen::stl::vector<int32_t> stack{ (int32_t) index };
 			while ( !stack.empty() ) {
 				const int32_t at = stack.back(); stack.pop_back();
-				if ( at < 0 || at >= (int32_t) model.nodes.size() || out.regionOf[at] != uf::region::NONE ) continue;
+				if ( at < 0 || at >= (int32_t) model.nodes.size() || out.regionOf[at] != limen::region::NONE ) continue;
 				out.regionOf[at] = id;
 				out.members[id].push_back( at );
 				for ( int32_t child : model.nodes[at].children ) stack.push_back( child );
@@ -124,16 +124,16 @@ namespace {
 	}
 }
 
-size_t uf::region::fromRoot( uf::Object& root, RootRegions& out ) {
+size_t limen::region::fromRoot( limen::Object& root, RootRegions& out ) {
 	out = RootRegions{};
-	const auto& nodes = uf::graph::modelOf( root ).nodes;
+	const auto& nodes = limen::graph::modelOf( root ).nodes;
 	out.regionOf.assign( nodes.size(), NONE );
 
 	// the importer's listed regions: a node with its subtree, or a level not cut by nodes such as a bsp's clusters, plus their member nodes
-	uf::region::Layout layout;
-	uf::description::load( uf::graph::layersOf( root ), uf::region::Layout::properties(), &layout );
+	limen::region::Layout layout;
+	limen::description::load( limen::graph::layersOf( root ), limen::region::Layout::properties(), &layout );
 	out.chunks = std::move( layout.chunks );
-	uf::stl::vector<std::pair<Id, const uf::region::Outline*>> listed;
+	limen::stl::vector<std::pair<Id, const limen::region::Outline*>> listed;
 	for ( const auto& outline : layout.regions ) {
 		Region region;
 		if ( outline.bounded ) {
@@ -158,7 +158,7 @@ size_t uf::region::fromRoot( uf::Object& root, RootRegions& out ) {
 	// a region node's subtree is in it, up to a nested region node
 	for ( Id id = 0; id < out.map.size(); ++id ) {
 		if ( out.node[id] < 0 ) continue;
-		uf::stl::vector<int32_t> stack( nodes[out.node[id]].children.begin(), nodes[out.node[id]].children.end() );
+		limen::stl::vector<int32_t> stack( nodes[out.node[id]].children.begin(), nodes[out.node[id]].children.end() );
 		while ( !stack.empty() ) {
 			const int32_t child = stack.back(); stack.pop_back();
 			if ( child < 0 || child >= (int32_t) nodes.size() || out.regionOf[child] != NONE ) continue;
@@ -169,7 +169,7 @@ size_t uf::region::fromRoot( uf::Object& root, RootRegions& out ) {
 	}
 	// listed member nodes and their subtrees
 	for ( auto& [id, outline] : listed ) for ( const int32_t member : outline->members ) {
-		uf::stl::vector<int32_t> stack{ member };
+		limen::stl::vector<int32_t> stack{ member };
 		while ( !stack.empty() ) {
 			const int32_t node = stack.back(); stack.pop_back();
 			if ( node < 0 || node >= (int32_t) nodes.size() || out.regionOf[node] != NONE ) continue;
@@ -181,12 +181,12 @@ size_t uf::region::fromRoot( uf::Object& root, RootRegions& out ) {
 	for ( auto& members : out.members ) std::sort( members.begin(), members.end() );
 
 	// the portals, once every region is there to be named
-	uf::stl::vector<std::pair<Id, Id>> links;
+	limen::stl::vector<std::pair<Id, Id>> links;
 	for ( auto& [id, region] : listed ) for ( const auto& portal : region->portals ) {
 		const Id to = out.map.find( (uint64_t) portal.to );
 		if ( to == NONE ) { ++out.unresolved; continue; }
 		links.emplace_back( id, to );
-		if ( uf::vector::isValid( portal.at ) ) out.map.link( id, to, portal.at, portal.radius );
+		if ( limen::vector::isValid( portal.at ) ) out.map.link( id, to, portal.at, portal.radius );
 		else out.map.link( id, to );
 	}
 	std::sort( links.begin(), links.end() );

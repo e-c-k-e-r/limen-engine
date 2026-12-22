@@ -1,12 +1,12 @@
-#if UF_USE_PVR
+#if LIMEN_USE_PVR
 
-#include <uf/ext/pvr/formats.h>
-#include <uf/ext/pvr/vram.h>
-#include <uf/utils/tests/tests.h>
-#include <uf/utils/memory/vector.h>
+#include <limen/ext/pvr/formats.h>
+#include <limen/ext/pvr/vram.h>
+#include <limen/utils/tests/tests.h>
+#include <limen/utils/memory/vector.h>
 #include <cstring>
 
-#if UF_USE_DC_TEXCONV
+#if LIMEN_USE_DC_TEXCONV
 #include <texconv/twiddler.h>
 #endif
 
@@ -64,7 +64,7 @@ TEST(PVR_HeaderWordsAreTheHardwares, {
 	EXPECT_EQ( h.mode3, ( 1u << 27 ) | ( 0x8000u >> 3 ) );
 })
 
-#if UF_USE_DC_TEXCONV
+#if LIMEN_USE_DC_TEXCONV
 // the same twiddled order as texconv's, which writes the .dtex files the Dreamcast reads
 TEST(PVR_TwiddledOrderMatchesTexconv, {
 	const uint32_t sizes[][2] = { { 8, 8 }, { 16, 8 }, { 8, 32 }, { 64, 64 }, { 128, 32 }, { 32, 256 } };
@@ -84,11 +84,11 @@ TEST(PVR_TwiddledOrderMatchesTexconv, {
 // RGBA8 into each 16-bit format and back: what the format can hold comes back exactly, the rest to its nearest step
 TEST(PVR_TexelsConvertAndUnpack, {
 	const uint32_t w = 16, h = 8;
-	uf::stl::vector<uint8_t> rgba( w * h * 4 );
+	limen::stl::vector<uint8_t> rgba( w * h * 4 );
 	for ( uint32_t i = 0; i < rgba.size(); ++i ) rgba[i] = (uint8_t) ( i * 37 + 11 );
 	const ext::pvr::Pixel pixels[] = { ext::pvr::Pixel::ARGB1555, ext::pvr::Pixel::RGB565, ext::pvr::Pixel::ARGB4444 };
 	for ( auto pixel : pixels ) {
-		uf::stl::vector<uint16_t> twiddled( w * h ), linear( w * h );
+		limen::stl::vector<uint16_t> twiddled( w * h ), linear( w * h );
 		ext::pvr::convert( rgba.data(), w, h, pixel, true, twiddled.data() );
 		ext::pvr::convert( rgba.data(), w, h, pixel, false, linear.data() );
 		int worst = 0;
@@ -139,7 +139,7 @@ TEST(PVR_FogTableReadsAsTheHardware, {
 	EXPECT_LE( worst, 2 );
 })
 
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 // video memory: 32-byte places, first fit, neighbours merged when let go, written at its offset (the PC's arena)
 TEST(PVR_VideoMemoryArena, {
 	ext::pvr::vram::initialize();
@@ -161,8 +161,8 @@ TEST(PVR_VideoMemoryArena, {
 })
 #endif
 
-#if !UF_ENV_DREAMCAST
-#include <uf/ext/pvr/reference.h>
+#if !LIMEN_ENV_DREAMCAST
+#include <limen/ext/pvr/reference.h>
 
 namespace {
 	ext::pvr::Vertex corner( float x, float y, float z, uint32_t argb, float u, float v, bool last ) {
@@ -179,7 +179,7 @@ namespace {
 		frame.add( desc.list, corner( x0, y1, z, argb, 0, 1, false ) );
 		frame.add( desc.list, corner( x1, y1, z, argb, 1, 1, true ) );
 	}
-	int count( const uf::raster::Buffer<uint32_t>& image, uint32_t argb ) { return (int) std::count( image.data.begin(), image.data.end(), argb ); }
+	int count( const limen::raster::Buffer<uint32_t>& image, uint32_t argb ) { return (int) std::count( image.data.begin(), image.data.end(), argb ); }
 	ext::pvr::Frame small() { ext::pvr::Frame frame; frame.width = 64; frame.height = 64; return frame; }
 	int channel( uint32_t argb, int shift ) { return ( argb >> shift ) & 255; }
 }
@@ -202,7 +202,7 @@ TEST(PVRReference_FogsByTableAndByVertex, {
 		v.oargb = 0x80000000; // (half way, nothing added)
 		frame.add( vertex.list, v );
 	}
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, NULL, image );
 	EXPECT_EQ( image.at( 10, 10 ), 0xFFFF0000u );
 	EXPECT_EQ( image.at( 30, 10 ), 0xFF0000FFu );
@@ -237,7 +237,7 @@ TEST(PVRReference_ModifierVolumesShadowWhatIsInside, {
 	};
 	box( 10, 30, 0.75f, 0.25f ); // round the surface (1/w 0.5)
 	box( 40, 60, 0.2f, 0.1f ); // behind it
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, NULL, image );
 	EXPECT_EQ( image.at( 20, 10 ), 0xFF808080u );
 	EXPECT_EQ( image.at( 20, 40 ), 0xFFFFFFFFu );
@@ -251,7 +251,7 @@ TEST(PVRReference_OpaqueStripFillsItsRectangle, {
 	auto frame = small();
 	ext::pvr::HeaderDesc desc;
 	rectangle( frame, desc, 10, 5, 30, 25, 0.5f, 0xFFFF0000 );
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, NULL, image );
 	EXPECT_EQ( count( image, 0xFFFF0000 ), 400 );
 	EXPECT_EQ( image.at( 10, 5 ), 0xFFFF0000u ); EXPECT_EQ( image.at( 29, 24 ), 0xFFFF0000u );
@@ -265,7 +265,7 @@ TEST(PVRReference_DepthKeepsTheNearer, {
 		ext::pvr::HeaderDesc desc;
 		if ( flip ) { rectangle( frame, desc, 0, 0, 32, 32, 0.1f, 0xFF0000FF ); rectangle( frame, desc, 16, 16, 48, 48, 0.5f, 0xFFFF0000 ); }
 		else { rectangle( frame, desc, 16, 16, 48, 48, 0.5f, 0xFFFF0000 ); rectangle( frame, desc, 0, 0, 32, 32, 0.1f, 0xFF0000FF ); }
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, NULL, image );
 		EXPECT_EQ( image.at( 20, 20 ), 0xFFFF0000u );
 		EXPECT_EQ( image.at( 5, 5 ), 0xFF0000FFu );
@@ -280,7 +280,7 @@ TEST(PVRReference_CullsAStripAsItWinds, {
 		ext::pvr::HeaderDesc desc;
 		desc.cull = cull ? ext::pvr::Cull::CW : ext::pvr::Cull::CCW;
 		rectangle( frame, desc, 10, 10, 30, 30, 0.5f, 0xFF00FF00 );
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, NULL, image );
 		EXPECT_EQ( count( image, 0xFF00FF00 ), cull ? 0 : 400 );
 	}
@@ -289,9 +289,9 @@ TEST(PVRReference_CullsAStripAsItWinds, {
 // a twiddled texture in video memory, nearest: each 8 x 8 pixels of a 64 x 64 rectangle is one texel of an 8 x 8 texture
 TEST(PVRReference_ReadsTwiddledTextures, {
 	ext::pvr::vram::initialize();
-	uf::stl::vector<uint8_t> rgba( 8 * 8 * 4 );
+	limen::stl::vector<uint8_t> rgba( 8 * 8 * 4 );
 	for ( uint32_t y = 0; y < 8; ++y ) for ( uint32_t x = 0; x < 8; ++x ) { uint8_t* p = &rgba[( y * 8 + x ) * 4]; p[0] = x * 32; p[1] = y * 32; p[2] = 128; p[3] = 255; }
-	uf::stl::vector<uint16_t> texels( 64 );
+	limen::stl::vector<uint16_t> texels( 64 );
 	ext::pvr::convert( rgba.data(), 8, 8, ext::pvr::Pixel::RGB565, true, texels.data() );
 	const uint32_t at = ext::pvr::vram::allocate( 128 );
 	ext::pvr::vram::write( at, texels.data(), 128 );
@@ -303,7 +303,7 @@ TEST(PVRReference_ReadsTwiddledTextures, {
 	desc.texture.filter = ext::pvr::Filter::NEAREST;
 	desc.texture.shading = ext::pvr::Shading::REPLACE;
 	rectangle( frame, desc, 0, 0, 64, 64, 0.5f, 0xFFFFFFFF );
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
 	int wrong = 0;
 	for ( uint32_t y = 0; y < 64; ++y ) for ( uint32_t x = 0; x < 64; ++x ) {
@@ -319,7 +319,7 @@ TEST(PVRReference_ReadsTwiddledTextures, {
 // a VQ texture: a codebook of 2 x 2 texel entries (twiddled within), a byte for each 2 x 2 (twiddled)
 TEST(PVRReference_ReadsVQTextures, {
 	ext::pvr::vram::initialize();
-	uf::stl::vector<uint8_t> bytes( 2048 + 16, 0 );
+	limen::stl::vector<uint8_t> bytes( 2048 + 16, 0 );
 	uint16_t* codebook = (uint16_t*) bytes.data();
 	for ( int e = 0; e < 16; ++e ) for ( int k = 0; k < 4; ++k ) codebook[e * 4 + k] = (uint16_t) ( ( e << 11 ) | ( k << 5 ) | 31 ); // RGB565: red the entry, green the texel in it
 	for ( uint32_t by = 0; by < 4; ++by ) for ( uint32_t bx = 0; bx < 4; ++bx ) bytes[2048 + ext::pvr::twiddled( bx, by, 4, 4 )] = (uint8_t) ( by * 4 + bx );
@@ -333,7 +333,7 @@ TEST(PVRReference_ReadsVQTextures, {
 	desc.texture.filter = ext::pvr::Filter::NEAREST;
 	desc.texture.shading = ext::pvr::Shading::REPLACE;
 	rectangle( frame, desc, 0, 0, 64, 64, 0.5f, 0xFFFFFFFF );
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
 	int wrong = 0;
 	for ( uint32_t y = 0; y < 64; ++y ) for ( uint32_t x = 0; x < 64; ++x ) {
@@ -351,7 +351,7 @@ TEST(PVRReference_ReadsVQTextures, {
 TEST(PVRReference_ReadsTheLevelAPixelSpans, {
 	ext::pvr::vram::initialize();
 	// VQ, mipmapped: the codebook (entry k all one colour, red k), then each level's indices smallest first (1 x 1: a byte; then a byte for each 2 x 2), each level's naming its own entry
-	uf::stl::vector<uint8_t> bytes( 2048, 0 );
+	limen::stl::vector<uint8_t> bytes( 2048, 0 );
 	uint16_t* codebook = (uint16_t*) bytes.data();
 	for ( int e = 0; e < 5; ++e ) for ( int k = 0; k < 4; ++k ) codebook[e * 4 + k] = (uint16_t) ( ( e * 6 ) << 11 ); // RGB565: red 0, 6, 12, 18, 24 (of 31)
 	const uint32_t sizes[5] = { 1, 2, 4, 8, 16 };
@@ -372,7 +372,7 @@ TEST(PVRReference_ReadsTheLevelAPixelSpans, {
 		desc.texture.filter = ext::pvr::Filter::NEAREST;
 		desc.texture.shading = ext::pvr::Shading::REPLACE;
 		rectangle( frame, desc, 8, 8, 8 + side, 8 + side, 0.5f, 0xFFFFFFFF );
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
 		uint8_t expected[4];
 		ext::pvr::unpack( (uint16_t) ( ( ( side == 16 ? 0 : 2 ) * 6 ) << 11 ), ext::pvr::Pixel::RGB565, expected ); // (entry k's: the codebook's place in bytes moved as the levels went in)
@@ -394,7 +394,7 @@ TEST(PVRReference_BlendsAndSortsTranslucent, {
 		glass.source = ext::pvr::Blend::SOURCE_ALPHA; glass.destination = ext::pvr::Blend::INVERSE_SOURCE_ALPHA;
 		if ( nearFirst ) { rectangle( frame, glass, 0, 0, 32, 64, 0.5f, 0x80FF0000 ); rectangle( frame, glass, 0, 0, 64, 32, 0.25f, 0x8000FF00 ); }
 		else { rectangle( frame, glass, 0, 0, 64, 32, 0.25f, 0x8000FF00 ); rectangle( frame, glass, 0, 0, 32, 64, 0.5f, 0x80FF0000 ); }
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, NULL, image );
 		return image;
 	};
@@ -418,7 +418,7 @@ TEST(PVRReference_PunchThroughDropsUnderTheReference, {
 		desc.alpha = true;
 		desc.source = ext::pvr::Blend::SOURCE_ALPHA; desc.destination = ext::pvr::Blend::INVERSE_SOURCE_ALPHA;
 		rectangle( frame, desc, 0, 0, 64, 64, 0.5f, above ? 0xFFFFFFFF : 0x40FFFFFF );
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, NULL, image );
 		EXPECT_EQ( count( image, 0xFFFFFFFF ), above ? 64 * 64 : 0 );
 	}
@@ -429,9 +429,9 @@ TEST(PVRReference_PunchThroughDropsUnderTheReference, {
 // there by a test of at least); at a vertex alpha of 255, the texel's alpha at least the reference
 TEST(PVRReference_PunchThroughTestsTheTexelTimesTheVertex, {
 	ext::pvr::vram::initialize();
-	uf::stl::vector<uint8_t> rgba( 8 * 8 * 4, 255 );
+	limen::stl::vector<uint8_t> rgba( 8 * 8 * 4, 255 );
 	for ( size_t i = 3; i < rgba.size(); i += 4 ) rgba[i] = 221;
-	uf::stl::vector<uint16_t> texels( 64 );
+	limen::stl::vector<uint16_t> texels( 64 );
 	ext::pvr::convert( rgba.data(), 8, 8, ext::pvr::Pixel::ARGB4444, true, texels.data() );
 	const uint32_t at = ext::pvr::vram::allocate( 128 );
 	ext::pvr::vram::write( at, texels.data(), 128 );
@@ -448,7 +448,7 @@ TEST(PVRReference_PunchThroughTestsTheTexelTimesTheVertex, {
 		desc.texture.filter = ext::pvr::Filter::NEAREST;
 		desc.texture.shading = ext::pvr::Shading::MODULATE_ALPHA;
 		rectangle( frame, desc, 0, 0, 64, 64, 0.5f, c.vertex );
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
 		EXPECT_EQ( count( image, frame.background ), c.drawn ? 0 : 64 * 64 );
 	}
@@ -456,14 +456,14 @@ TEST(PVRReference_PunchThroughTestsTheTexelTimesTheVertex, {
 })
 // world text through the backend: an atlas's signed distances cut into its outline (black) and its fill (its colour), on the screen whatever is behind
 #include "backend.h"
-#include <uf/engine/graph/graph.h>
-#include "../../engine/ext/light/behavior.h"
+#include <limen/engine/graph/graph.h>
+#include "../../engine/light/behavior.h"
 #include <functional>
 namespace {
 	// how many triangles of no area (under 0.01 px²) a list's strips have: one draws a bright line on the console
 	size_t flatTriangles( const ext::pvr::ParameterList& sent ) {
 		size_t flat = 0;
-		uf::stl::vector<pod::Vector2f> run;
+		limen::stl::vector<pod::Vector2f> run;
 		for ( size_t k = 0; k < sent.size(); ++k ) {
 			const uint32_t* w = sent[k].words;
 			if ( ( w[0] & ext::pvr::pcw::TYPE_MASK ) != ext::pvr::pcw::VERTEX ) { run.clear(); continue; }
@@ -478,32 +478,32 @@ namespace {
 		}
 		return flat;
 	}
-	size_t drawn( const uf::raster::Buffer<uint32_t>& image, uint32_t background ) { return image.data.size() - (size_t) std::count( image.data.begin(), image.data.end(), background ); }
+	size_t drawn( const limen::raster::Buffer<uint32_t>& image, uint32_t background ) { return image.data.size() - (size_t) std::count( image.data.begin(), image.data.end(), background ); }
 }
 TEST(PVRBackend_WorldTextOutlinesAndFills, {
 	ext::pvr::vram::initialize();
 	auto& s = ext::pvr::state();
 	// 16 x 16: the middle 8 x 8 inside (1), a ring of 2 past the outline's edge only (0.4), nothing outside
-	uf::stl::vector<uint8_t> rgba( 16 * 16 * 4, 0 );
+	limen::stl::vector<uint8_t> rgba( 16 * 16 * 4, 0 );
 	for ( int y = 0; y < 16; ++y ) for ( int x = 0; x < 16; ++x ) {
 		const int d = std::max( std::abs( x * 2 + 1 - 16 ), std::abs( y * 2 + 1 - 16 ) ) / 2; // (rings from the middle)
 		const uint8_t a = d < 4 ? 255 : d < 6 ? 102 : 0;
 		uint8_t* p = &rgba[( y * 16 + x ) * 4]; p[0] = p[1] = p[2] = a; p[3] = a;
 	}
-	pod::Image atlas; uf::image::load( atlas, rgba, { 16, 16 }, 8, 4 );
-	uf::renderer::TextureDesc desc; desc.usage = uf::renderer::TextureUsage::COVERAGE; desc.filter = uf::renderer::TextureFilter::NEAREST;
+	pod::Image atlas; limen::image::load( atlas, rgba, { 16, 16 }, 8, 4 );
+	limen::renderer::TextureDesc desc; desc.usage = limen::renderer::TextureUsage::COVERAGE; desc.filter = limen::renderer::TextureFilter::NEAREST;
 	const auto id = ext::pvr::createTexture( atlas, desc );
 
-	uf::renderer::WorldGlyph g;
+	limen::renderer::WorldGlyph g;
 	g.anchor = { 0, 0, 1.5f }; g.box = { -0.5f, -0.5f, 1.0f, 1.0f }; g.uv = { 0, 0, 1, 1 }; g.color = { 1, 0, 0, 1 }; g.depth = false;
 	s.worldText.glyphs = { g }; s.worldText.atlas = id;
-	s.worldText.view = uf::matrix::identity(); s.worldText.projection = uf::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
+	s.worldText.view = limen::matrix::identity(); s.worldText.projection = limen::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
 
 	ext::pvr::Frame frame;
 	ext::pvr::begin( s, frame );
 	frame.width = 64; frame.height = 64;
 	ext::pvr::encodeWorld( s, NULL, frame );
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
 	int red = 0, black = 0, background = 0;
 	for ( int x = 0; x < 64; ++x ) {
@@ -520,53 +520,53 @@ TEST(PVRBackend_WorldTextOutlinesAndFills, {
 
 namespace {
 	pod::Image solid( uint8_t r, uint8_t g, uint8_t b ) {
-		uf::stl::vector<uint8_t> rgba( 8 * 8 * 4, 255 );
+		limen::stl::vector<uint8_t> rgba( 8 * 8 * 4, 255 );
 		for ( size_t i = 0; i < rgba.size(); i += 4 ) { rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; }
-		pod::Image image; uf::image::load( image, rgba, { 8, 8 }, 8, 4 );
+		pod::Image image; limen::image::load( image, rgba, { 8, 8 }, 8, 4 );
 		return image;
 	}
 	// the middle of a frame of a quad 2 m ahead of the eye, its UVs across it, drawn with a white material whose base colour is `albedo` (a scene's images)
-	uint32_t quadMiddle( const uf::stl::vector<uf::renderer::TextureId>& images, int32_t albedo ) {
+	uint32_t quadMiddle( const limen::stl::vector<limen::renderer::TextureId>& images, int32_t albedo ) {
 		auto& s = ext::pvr::state();
 		const auto scene = ext::pvr::createScene();
 		ext::pvr::setImages( scene, images, {}, -1 );
-		uf::stl::vector<pod::Texture> textures( images.size() );
+		limen::stl::vector<pod::Texture> textures( images.size() );
 		for ( size_t i = 0; i < textures.size(); ++i ) textures[i].index = (int32_t) i;
 		pod::Material material;
 		material.colorBase = { 1, 1, 1, 1 };
 		material.indexAlbedo = albedo;
 		pod::Instance instance;
 		pod::Instance::Object object;
-		object.model = object.previous = uf::matrix::identity(); object.color = { 1, 1, 1, 1 };
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::TEXTURES, textures.data(), textures.size() * sizeof( pod::Texture ), {} );
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::MATERIALS, &material, sizeof( material ), {} );
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::INSTANCES, &instance, sizeof( instance ), {} );
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::OBJECTS, &object, sizeof( object ), {} );
-		uf::Mesh mesh;
+		object.model = object.previous = limen::matrix::identity(); object.color = { 1, 1, 1, 1 };
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::TEXTURES, textures.data(), textures.size() * sizeof( pod::Texture ), {} );
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::MATERIALS, &material, sizeof( material ), {} );
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::INSTANCES, &instance, sizeof( instance ), {} );
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::OBJECTS, &object, sizeof( object ), {} );
+		limen::Mesh mesh;
 		mesh.bindIndirect<pod::DrawCommand>();
 		mesh.bind<pod::Vertex_3F2F, uint32_t>();
-		const uf::stl::vector<pod::Vertex_3F2F> corners = { { { -1, -1, 2 }, { 0, 0 } }, { { 1, -1, 2 }, { 1, 0 } }, { { 1, 1, 2 }, { 1, 1 } }, { { -1, 1, 2 }, { 0, 1 } } };
+		const limen::stl::vector<pod::Vertex_3F2F> corners = { { { -1, -1, 2 }, { 0, 0 } }, { { 1, -1, 2 }, { 1, 0 } }, { { 1, 1, 2 }, { 1, 1 } }, { { -1, 1, 2 }, { 0, 1 } } };
 		mesh.insertVertices<pod::Vertex_3F2F>( corners );
-		mesh.insertIndices<uint32_t>( uf::stl::vector<uint32_t>{ 0, 1, 2, 0, 2, 3 } );
+		mesh.insertIndices<uint32_t>( limen::stl::vector<uint32_t>{ 0, 1, 2, 0, 2, 3 } );
 		pod::DrawCommand command = {};
 		command.indices = 6; command.instances = 1; command.vertices = 4;
 		mesh.insertIndirect( command );
 		mesh.updateDescriptor();
-		uf::renderer::DrawState state;
-		state.cull = uf::renderer::Cull::NONE;
+		limen::renderer::DrawState state;
+		state.cull = limen::renderer::Cull::NONE;
 		const auto drawable = ext::pvr::addDrawable( scene, ext::pvr::registerMesh( mesh ), state );
 		ext::pvr::updateDraws( drawable, &command, 1 );
 		const auto view = ext::pvr::createView( {} );
-		uf::renderer::Camera camera;
-		camera.eyes[0].view = camera.sky[0] = uf::matrix::identity();
-		camera.eyes[0].projection = uf::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
+		limen::renderer::Camera camera;
+		camera.eyes[0].view = camera.sky[0] = limen::matrix::identity();
+		camera.eyes[0].projection = limen::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
 		ext::pvr::setCamera( view, camera );
 		ext::pvr::setScene( view, scene );
 		ext::pvr::Frame frame;
 		ext::pvr::begin( s, frame );
 		frame.width = frame.height = 64;
 		ext::pvr::encode( s, *s.views.get( view ), frame );
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
 		ext::pvr::destroyView( view );
 		ext::pvr::removeDrawable( drawable );
@@ -579,9 +579,9 @@ namespace {
 TEST(PVRBackend_ADataImageIsNotKeptAndAColourOneIsInVideoMemoryAtOnce, {
 	ext::pvr::vram::initialize();
 	const auto held = ext::pvr::state().texels.now;
-	uf::renderer::TextureDesc data;
-	data.usage = uf::renderer::TextureUsage::DATA;
-	const uf::stl::vector<uf::renderer::TextureId> images = { ext::pvr::createTexture( ::solid( 255, 0, 0 ), {} ), ext::pvr::createTexture( ::solid( 0, 255, 0 ), data ) };
+	limen::renderer::TextureDesc data;
+	data.usage = limen::renderer::TextureUsage::DATA;
+	const limen::stl::vector<limen::renderer::TextureId> images = { ext::pvr::createTexture( ::solid( 255, 0, 0 ), {} ), ext::pvr::createTexture( ::solid( 0, 255, 0 ), data ) };
 	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 128 ); // (the colour one, 8 x 8 at 16 bits, before any frame)
 	EXPECT_EQ( ext::pvr::state().texels.now, held );
 	EXPECT_EQ( ::quadMiddle( images, 0 ), 0xFFFF0000u );
@@ -594,44 +594,44 @@ TEST(PVRBackend_ADataImageIsNotKeptAndAColourOneIsInVideoMemoryAtOnce, {
 // the editor's Materials tab applies a delta, through the renderer's table with the PVR's textures)
 TEST(PVRBackend_AMaterialThatDrawsADataImageMakesItAColourTexture, {
 	ext::pvr::vram::initialize();
-	auto table = *uf::renderer::backend;
+	auto table = *limen::renderer::backend;
 	table.createTexture = ext::pvr::createTexture; table.updateTexture = ext::pvr::updateTexture; table.destroyTexture = ext::pvr::destroyTexture;
 	table.caps.dtex = false; // (the images as they are)
-	const auto* live = uf::renderer::backend;
-	uf::renderer::backend = &table;
-	uf::graph::Resources resources;
+	const auto* live = limen::renderer::backend;
+	limen::renderer::backend = &table;
+	limen::graph::Resources resources;
 	const char* names[] = { "albedo", "mask", "normal" };
 	for ( int i = 0; i < 3; ++i ) { resources.images[names[i]].data = ::solid( i == 0 ? 255 : 0, i == 1 ? 255 : 0, i == 2 ? 255 : 0 ); resources.textures[names[i]].index = i; }
 	auto& material = resources.materials["material"];
 	material.indexAlbedo = 0; material.indexMask = 1; material.indexNormal = 2;
-	uf::graph::useImages( resources );
-	for ( auto& key : resources.images.keys ) { auto& entry = resources.images.map[key]; entry.texture = uf::renderer::createTexture( entry.data, entry.desc ); } // (as a graph is placed)
+	limen::graph::useImages( resources );
+	for ( auto& key : resources.images.keys ) { auto& entry = resources.images.map[key]; entry.texture = limen::renderer::createTexture( entry.data, entry.desc ); } // (as a graph is placed)
 	const auto in = [&]( const char* name ) { const auto* t = ext::pvr::state().textures.get( resources.images.map[name].texture ); return t && t->memory != ext::pvr::vram::NONE; };
-	EXPECT_TRUE( resources.images.map["mask"].desc.usage == uf::renderer::TextureUsage::DATA && resources.images.map["normal"].desc.usage == uf::renderer::TextureUsage::DATA );
+	EXPECT_TRUE( resources.images.map["mask"].desc.usage == limen::renderer::TextureUsage::DATA && resources.images.map["normal"].desc.usage == limen::renderer::TextureUsage::DATA );
 	EXPECT_TRUE( in( "albedo" ) && !in( "mask" ) && !in( "normal" ) );
 	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 128 );
-	uf::graph::Importer::Material delta;
+	limen::graph::Importer::Material delta;
 	delta.albedo = "mask";
-	uf::graph::applyMaterial( material, delta, resources );
-	EXPECT_EQ( uf::graph::useImages( resources ), (size_t) 1 );
-	EXPECT_TRUE( resources.images.map["mask"].desc.usage == uf::renderer::TextureUsage::COLOR );
+	limen::graph::applyMaterial( material, delta, resources );
+	EXPECT_EQ( limen::graph::useImages( resources ), (size_t) 1 );
+	EXPECT_TRUE( resources.images.map["mask"].desc.usage == limen::renderer::TextureUsage::COLOR );
 	EXPECT_TRUE( in( "mask" ) && !in( "normal" ) );
 	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 256 );
-	for ( auto& key : resources.images.keys ) uf::renderer::destroyTexture( resources.images.map[key].texture );
-	uf::renderer::backend = live;
+	for ( auto& key : resources.images.keys ) limen::renderer::destroyTexture( resources.images.map[key].texture );
+	limen::renderer::backend = live;
 	ext::pvr::releaseAll();
 	ext::pvr::vram::destroy();
 })
 
-#if UF_USE_MESHOPT
+#if LIMEN_USE_MESHOPT
 #include <meshoptimizer.h>
-#include <uf/ext/meshopt/meshopt.h>
+#include <limen/ext/meshopt/meshopt.h>
 // a draw's triangles sent as strips draw what they draw as a list: the ones facing away or off the screen dropped, the strips broken there
 TEST(PVRBackend_StripsDrawWhatListsDraw, {
 	// a grid past the screen's edges, folded so some of it faces away, coloured by place
 	const int N = 13;
-	uf::stl::vector<pod::Vector4f> clip;
-	uf::stl::vector<uint32_t> colors, list;
+	limen::stl::vector<pod::Vector4f> clip;
+	limen::stl::vector<uint32_t> colors, list;
 	for ( int y = 0; y < N; ++y ) for ( int x = 0; x < N; ++x ) {
 		const float fy = y / ( N - 1.0f ) * 2.4f - 1.2f;
 		const float along = x / ( N - 1.0f ) * 2.4f - 1.2f;
@@ -644,29 +644,29 @@ TEST(PVRBackend_StripsDrawWhatListsDraw, {
 		const uint32_t i = y * N + x;
 		list.insert( list.end(), { i, i + 1, i + N + 1, i, i + N + 1, i + (uint32_t) N } );
 	}
-	uf::stl::vector<uint32_t> ordered( list.size() ), strip( meshopt_stripifyBound( list.size() ) );
+	limen::stl::vector<uint32_t> ordered( list.size() ), strip( meshopt_stripifyBound( list.size() ) );
 	meshopt_optimizeVertexCacheStrip( ordered.data(), list.data(), list.size(), clip.size() );
 	strip.resize( meshopt_stripify( strip.data(), ordered.data(), ordered.size(), clip.size(), ~0u ) );
 	// and an export's (a mesh's, ext::meshopt::stripify: every strip at an even place, so more ends between them)
-	uf::Mesh mesh;
+	limen::Mesh mesh;
 	mesh.bind<pod::Vertex_3F, uint32_t>();
-	uf::stl::vector<pod::Vertex_3F> corners;
+	limen::stl::vector<pod::Vertex_3F> corners;
 	for ( const auto& c : clip ) corners.push_back( { pod::Vector3f{ c.x, c.y, c.z } } );
 	mesh.insertVertices<pod::Vertex_3F>( corners );
 	mesh.insertIndices<uint32_t>( list );
 	mesh.updateDescriptor();
 	EXPECT_TRUE( ext::meshopt::stripify( mesh ) );
 	const auto& bytes = mesh.getBuffer( mesh.index );
-	const uf::stl::vector<uint32_t> exported( (const uint32_t*) bytes.data(), (const uint32_t*) bytes.data() + mesh.index.count );
+	const limen::stl::vector<uint32_t> exported( (const uint32_t*) bytes.data(), (const uint32_t*) bytes.data() + mesh.index.count );
 
 	const ext::pvr::Cull culls[] = { ext::pvr::Cull::NONE, ext::pvr::Cull::CW, ext::pvr::Cull::CCW };
-	const uf::stl::vector<uint32_t>* sources[] = { &strip, &exported };
+	const limen::stl::vector<uint32_t>* sources[] = { &strip, &exported };
 	for ( auto cull : culls ) for ( const auto* strips : sources ) {
 		ext::pvr::Frame asList, asStrips;
 		asList.width = asStrips.width = asList.height = asStrips.height = 64;
 		const size_t listed = ext::pvr::sendForTests( asList.lists[0], clip.data(), colors.data(), clip.size(), list.data(), list.size(), false, cull, 64, 64 );
 		const size_t stripped = ext::pvr::sendForTests( asStrips.lists[0], clip.data(), colors.data(), clip.size(), strips->data(), strips->size(), true, cull, 64, 64 );
-		uf::raster::Buffer<uint32_t> a, b;
+		limen::raster::Buffer<uint32_t> a, b;
 		ext::pvr::reference::draw( asList, NULL, a );
 		ext::pvr::reference::draw( asStrips, NULL, b );
 		int differ = 0, drawn = 0;
@@ -686,7 +686,7 @@ TEST(PVRBackend_StripsDrawWhatListsDraw, {
 TEST(PVRBackend_AScenesOwnModesAreItsViews, {
 	using L = ext::pvr::settings::Lighting;
 	using S = ext::pvr::settings::Shadows;
-	uf::renderer::ViewDesc own, none, wrong;
+	limen::renderer::ViewDesc own, none, wrong;
 	own.pvr = { "flat", "blob" };
 	wrong.pvr.shadows = "fuzzy";
 	const auto a = ext::pvr::createView( own );
@@ -706,24 +706,24 @@ namespace {
 	// and to the side looking at the box (the floor's two triangles reach behind it: cut at the near plane); drawn with the shadows given by the scene's
 	// metadata, as the PC draws a frame (the shadow map first)
 	pod::Matrix4f lookAt( const pod::Vector3f& eye, const pod::Vector3f& at ) {
-		const pod::Vector3f z = uf::vector::normalize( at - eye ), x = uf::vector::normalize( uf::vector::cross( pod::Vector3f{ 0, 1, 0 }, z ) ), y = uf::vector::cross( z, x );
-		pod::Matrix4f m = uf::matrix::identity();
-		m[0] = x.x; m[4] = x.y; m[8] = x.z; m[12] = -uf::vector::dot( x, eye );
-		m[1] = y.x; m[5] = y.y; m[9] = y.z; m[13] = -uf::vector::dot( y, eye );
-		m[2] = z.x; m[6] = z.y; m[10] = z.z; m[14] = -uf::vector::dot( z, eye );
+		const pod::Vector3f z = limen::vector::normalize( at - eye ), x = limen::vector::normalize( limen::vector::cross( pod::Vector3f{ 0, 1, 0 }, z ) ), y = limen::vector::cross( z, x );
+		pod::Matrix4f m = limen::matrix::identity();
+		m[0] = x.x; m[4] = x.y; m[8] = x.z; m[12] = -limen::vector::dot( x, eye );
+		m[1] = y.x; m[5] = y.y; m[9] = y.z; m[13] = -limen::vector::dot( y, eye );
+		m[2] = z.x; m[6] = z.y; m[10] = z.z; m[14] = -limen::vector::dot( z, eye );
 		return m;
 	}
-	uf::Mesh box( const pod::Vector3f& lo, const pod::Vector3f& hi, uint32_t instance ) {
-		uf::stl::vector<pod::Vertex_3F> corners;
+	limen::Mesh box( const pod::Vector3f& lo, const pod::Vector3f& hi, uint32_t instance ) {
+		limen::stl::vector<pod::Vertex_3F> corners;
 		for ( int c = 0; c < 8; ++c ) corners.push_back( { pod::Vector3f{ c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z } } );
-		const uf::stl::vector<uint32_t> faces = { 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6 }; // (each face outward)
-		uf::Mesh mesh;
+		const limen::stl::vector<uint32_t> faces = { 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6 }; // (each face outward)
+		limen::Mesh mesh;
 		mesh.bindIndirect<pod::DrawCommand>();
 		mesh.bind<pod::Vertex_3F, uint32_t>();
 		// (a floor: its top face only)
 		const bool flat = lo.y == hi.y;
 		mesh.insertVertices<pod::Vertex_3F>( corners );
-		mesh.insertIndices<uint32_t>( flat ? uf::stl::vector<uint32_t>{ 2, 6, 7, 2, 7, 3 } : faces ); // (a floor faces up)
+		mesh.insertIndices<uint32_t>( flat ? limen::stl::vector<uint32_t>{ 2, 6, 7, 2, 7, 3 } : faces ); // (a floor faces up)
 		pod::DrawCommand command = {};
 		command.indices = flat ? 6 : (uint32_t) faces.size();
 		command.instances = 1;
@@ -737,45 +737,45 @@ namespace {
 	// its lights a sun straight down, or as `lightsAt` makes them before each frame (its second entry empty: none past it)
 	struct Box { pod::Vector3f lo, hi; pod::Vector4f color = { 1, 1, 1, 1 }; bool blended = false, additive = false; };
 	using LightsAt = std::function<void( int frame, pod::Light lights[2] )>;
-	uf::raster::Buffer<uint32_t> drawnScene( const char* shadows, const uf::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const uf::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {} ) {
+	limen::raster::Buffer<uint32_t> drawnScene( const char* shadows, const limen::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const limen::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {} ) {
 		ext::pvr::vram::initialize();
 		auto& s = ext::pvr::state();
 		const auto scene = ext::pvr::createScene();
 		const size_t n = boxes.size();
-		uf::stl::vector<uf::Mesh> meshes;
+		limen::stl::vector<limen::Mesh> meshes;
 		meshes.reserve( n ); // (registered by address)
-		uf::stl::vector<pod::Instance> instances( n );
-		uf::stl::vector<pod::Instance::Object> objects( n );
-		uf::stl::vector<pod::Material> materials( n );
+		limen::stl::vector<pod::Instance> instances( n );
+		limen::stl::vector<pod::Instance::Object> objects( n );
+		limen::stl::vector<pod::Material> materials( n );
 		for ( size_t i = 0; i < n; ++i ) {
 			const auto& b = boxes[i];
 			meshes.emplace_back( box( b.lo, b.hi, (uint32_t) i ) );
 			instances[i].objectID = (int32_t) i; instances[i].materialID = (int32_t) i;
 			instances[i].bounds.min = b.lo; instances[i].bounds.max = b.hi; instances[i].bounds.center = ( b.lo + b.hi ) * 0.5f; instances[i].bounds.extent = ( b.hi - b.lo ) * 0.5f;
-			objects[i].model = uf::matrix::identity(); objects[i].previous = objects[i].model; objects[i].color = { 1, 1, 1, 1 };
+			objects[i].model = limen::matrix::identity(); objects[i].previous = objects[i].model; objects[i].color = { 1, 1, 1, 1 };
 			materials[i].colorBase = b.color;
 			if ( b.blended ) materials[i].modeAlpha = pod::Material::AlphaMode::BLEND;
 			if ( b.additive ) materials[i].modeAlpha = pod::Material::AlphaMode::ADDITIVE;
 		}
 		pod::Light lights[2] = {};
-		lights[0].type = ext::LightBehavior::DIRECTIONAL; lights[0].direction = { 0, -1, 0 }; lights[0].color = { 1, 1, 1 }; lights[0].intensity = 1; lights[0].indexMap = pod::Light::CASTS;
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::INSTANCES, instances.data(), n * sizeof( pod::Instance ), {} );
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::OBJECTS, objects.data(), n * sizeof( pod::Instance::Object ), {} );
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::MATERIALS, materials.data(), n * sizeof( pod::Material ), {} );
-		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
-		uf::renderer::DrawState state;
-		state.cull = uf::renderer::Cull::NONE;
+		lights[0].type = limen::LightBehavior::DIRECTIONAL; lights[0].direction = { 0, -1, 0 }; lights[0].color = { 1, 1, 1 }; lights[0].intensity = 1; lights[0].indexMap = pod::Light::CASTS;
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::INSTANCES, instances.data(), n * sizeof( pod::Instance ), {} );
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::OBJECTS, objects.data(), n * sizeof( pod::Instance::Object ), {} );
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::MATERIALS, materials.data(), n * sizeof( pod::Material ), {} );
+		ext::pvr::uploadArray( scene, limen::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
+		limen::renderer::DrawState state;
+		state.cull = limen::renderer::Cull::NONE;
 		for ( const auto& mesh : meshes ) {
 			const auto drawable = ext::pvr::addDrawable( scene, ext::pvr::registerMesh( mesh ), state );
 			// laid out by the box's own command (its instance)
 			ext::pvr::updateDraws( drawable, (const pod::DrawCommand*) mesh.getBuffer( mesh.indirect ).data(), mesh.indirect.count );
 		}
-		uf::renderer::ViewDesc desc;
+		limen::renderer::ViewDesc desc;
 		desc.pvr = { "directional", shadows };
 		const auto viewId = ext::pvr::createView( desc );
-		uf::renderer::Camera camera;
+		limen::renderer::Camera camera;
 		camera.eyes[0].view = lookAt( eye, at );
-		camera.eyes[0].projection = uf::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
+		camera.eyes[0].projection = limen::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
 		camera.sky[0] = camera.eyes[0].view;
 		camera.position = eye;
 		ext::pvr::setCamera( viewId, camera );
@@ -786,13 +786,13 @@ namespace {
 			if ( lightsAt ) {
 				for ( auto& l : lights ) l = {};
 				lightsAt( f, lights );
-				ext::pvr::uploadArray( scene, uf::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
+				ext::pvr::uploadArray( scene, limen::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
 			}
 			ext::pvr::begin( s, frame );
 			frame.width = frame.height = 96;
 			ext::pvr::encode( s, *s.views.get( viewId ), frame );
 		}
-		uf::raster::Buffer<uint32_t> image;
+		limen::raster::Buffer<uint32_t> image;
 		ext::pvr::drawReference( s, frame, image );
 		ext::pvr::releaseAll();
 		ext::pvr::vram::destroy();
@@ -800,7 +800,7 @@ namespace {
 	}
 	// of the pixels of a red box in `a`, how many, and how many are clearly darker in `b`
 	struct Reds { size_t count = 0, darker = 0; };
-	Reds redsOf( const uf::raster::Buffer<uint32_t>& a, const uf::raster::Buffer<uint32_t>& b ) {
+	Reds redsOf( const limen::raster::Buffer<uint32_t>& a, const limen::raster::Buffer<uint32_t>& b ) {
 		Reds r;
 		for ( size_t i = 0; i < a.data.size() && i < b.data.size(); ++i ) {
 			const uint32_t x = a.data[i], y = b.data[i];
@@ -811,12 +811,12 @@ namespace {
 		return r;
 	}
 	// the floor and the box 1 m above it, seen from above and to the side
-	uf::raster::Buffer<uint32_t> shadowed( const char* shadows, bool blended = false ) {
+	limen::raster::Buffer<uint32_t> shadowed( const char* shadows, bool blended = false ) {
 		return drawnScene( shadows, { { { -6, 0, -6 }, { 6, 0, 6 } }, { { -0.5f, 1, -0.5f }, { 0.5f, 1.5f, 0.5f }, { 1, 0, 0, 1 }, blended } }, { 0, 3, -3 }, { 0, 0.5f, 0 } );
 	}
 	// what a mode's receiver pass did: pixels darker than with no shadows (and none lighter), and what they were
 	struct Darkened { size_t count = 0, lighter = 0, red = 0; };
-	Darkened against( const uf::raster::Buffer<uint32_t>& off, const uf::raster::Buffer<uint32_t>& on ) {
+	Darkened against( const limen::raster::Buffer<uint32_t>& off, const limen::raster::Buffer<uint32_t>& on ) {
 		Darkened d;
 		for ( size_t i = 0; i < off.data.size() && i < on.data.size(); ++i ) {
 			if ( off.data[i] == on.data[i] ) continue;
@@ -862,7 +862,7 @@ TEST(PVRBackend_AMapsStaticOccluderShadowsWhatIsUnderIt, {
 // a scene's fog by distance: what is past its end is its colour (by the table), what is before its start is as it was
 TEST(PVRBackend_AScenesFogByDistanceTakesFarThingsToItsColour, {
 	const Box near = { { -1, 0, 2 }, { 1, 0.5f, 3 }, { 1, 0, 0, 1 } }, far = { { -20, 0, 60 }, { 20, 30, 61 }, { 1, 0, 0, 1 } };
-	uf::renderer::ViewSettings settings;
+	limen::renderer::ViewSettings settings;
 	settings.fog.distance = { 5, 40, 1 };
 	settings.fog.distanceColor = { 0, 0, 1 };
 	const auto clear = drawnScene( "off", { near, far }, { 0, 1, -2 }, { 0, 1, 10 } );
@@ -893,7 +893,7 @@ TEST(PVRBackend_AnAdditiveDrawAddsToWhatIsBehindAndFadesInFog, {
 	EXPECT_GT( hidden, (size_t) 50 );
 	EXPECT_GT( summed, hidden * 9 / 10 );
 	// (past the fog's end: nothing added, not blue)
-	uf::renderer::ViewSettings settings;
+	limen::renderer::ViewSettings settings;
 	settings.fog.distance = { 5, 40, 1 };
 	settings.fog.distanceColor = { 0, 0, 1 };
 	const Box far = { { -20, 0, 60 }, { 20, 30, 61 }, { 1, 0, 0, 1 }, false, true };
@@ -906,19 +906,19 @@ TEST(PVRBackend_AnAdditiveDrawAddsToWhatIsBehindAndFadesInFog, {
 // what is lit keeps its light while its lights are as they were, and is lit again when one changes (its colour, where it is, gone): a few frames end as
 // one frame under the last frame's lights draws
 TEST(PVRBackend_KeptLightIsLitAgainWhenItsLightsChange, {
-	const uf::stl::vector<Box> boxes = { { { -6, 0, -6 }, { 6, 0, 6 } }, { { -0.5f, 1, -0.5f }, { 0.5f, 1.5f, 0.5f }, { 1, 1, 1, 1 } } };
+	const limen::stl::vector<Box> boxes = { { { -6, 0, -6 }, { 6, 0, 6 } }, { { -0.5f, 1, -0.5f }, { 0.5f, 1.5f, 0.5f }, { 1, 1, 1, 1 } } };
 	const pod::Vector3f eye = { 0, 3, -3 }, at = { 0, 0.5f, 0 };
 	struct Lamp { pod::Vector3f at, color; };
-	const auto lamps = []( const uf::stl::vector<Lamp>& frames ) {
+	const auto lamps = []( const limen::stl::vector<Lamp>& frames ) {
 		return [frames]( int frame, pod::Light lights[2] ) {
 			const auto& lamp = frames[std::min<size_t>( frame, frames.size() - 1 )];
 			if ( lamp.color == pod::Vector3f{} ) return; // (none)
-			lights[0].type = -ext::LightBehavior::POINT; lights[0].position = lamp.at; lights[0].color = lamp.color; lights[0].intensity = 6; lights[0].range = 12;
+			lights[0].type = -limen::LightBehavior::POINT; lights[0].position = lamp.at; lights[0].color = lamp.color; lights[0].intensity = 6; lights[0].range = 12;
 		};
 	};
 	const Lamp white = { { 0, 3, 0 }, { 1, 1, 1 } }, red = { { 0, 3, 0 }, { 1, 0.2f, 0.1f } }, moved = { { 2, 2, -1 }, { 1, 0.2f, 0.1f } }, none = { {}, {} };
 	const auto once = [&]( const Lamp& lamp ) { return drawnScene( "off", boxes, eye, at, 1, NULL, lamps( { lamp } ) ); };
-	const auto same = []( const uf::raster::Buffer<uint32_t>& a, const uf::raster::Buffer<uint32_t>& b ) { return a.data == b.data; };
+	const auto same = []( const limen::raster::Buffer<uint32_t>& a, const limen::raster::Buffer<uint32_t>& b ) { return a.data == b.data; };
 	EXPECT_FALSE( same( once( white ), once( red ) ) );
 	EXPECT_FALSE( same( once( red ), once( moved ) ) );
 	EXPECT_TRUE( same( drawnScene( "off", boxes, eye, at, 3, NULL, lamps( { white, white, white } ) ), once( white ) ) );
@@ -948,7 +948,7 @@ TEST(PVRBackend_ANearPlaneCutDrawsWhatIsInFront, {
 	ext::pvr::Frame cut = small(), whole = small();
 	EXPECT_EQ( ext::pvr::sendForTests( cut.lists[0], crossing, white, 3, one, 3, false, ext::pvr::Cull::NONE, 64, 64 ), (size_t) 4 );
 	ext::pvr::sendForTests( whole.lists[0], inFront, white, 4, two, 6, false, ext::pvr::Cull::NONE, 64, 64 );
-	uf::raster::Buffer<uint32_t> a, b;
+	limen::raster::Buffer<uint32_t> a, b;
 	ext::pvr::reference::draw( cut, NULL, a );
 	ext::pvr::reference::draw( whole, NULL, b );
 	int differ = 0;
@@ -971,11 +971,11 @@ TEST(PVRBackend_AShadowVolumeDarkensWhatIsBehindTheCaster, {
 	wall.modifier = true;
 	rectangle( frame, wall, 0, 0, 64, 64, 0.1f, 0xFFFFFFFF );
 	pod::Light sun = {};
-	sun.type = ext::LightBehavior::DIRECTIONAL; sun.direction = { 0, 0, 1 }; sun.color = { 1, 1, 1 }; sun.intensity = 1;
-	const pod::Matrix4f viewProjection = uf::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
+	sun.type = limen::LightBehavior::DIRECTIONAL; sun.direction = { 0, 0, 1 }; sun.color = { 1, 1, 1 }; sun.intensity = 1;
+	const pod::Matrix4f viewProjection = limen::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
 	EXPECT_GT( ext::pvr::volumeForTests( frame, viewProjection, { -3, -3, 2 }, { 3, 3, 3 }, sun, { 0, 0, 0 } ), (size_t) 0 );
 	EXPECT_EQ( flatTriangles( frame.lists[(uint8_t) ext::pvr::List::OP_MODIFIER] ), (size_t) 0 );
-	uf::raster::Buffer<uint32_t> image;
+	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, NULL, image );
 	EXPECT_EQ( image.at( 32, 32 ), 0xFF808080u ); // (the wall behind the box: 3 m either way of the middle is ~10 pixels)
 	EXPECT_EQ( image.at( 3, 3 ), 0xFFFFFFFFu );
@@ -985,7 +985,7 @@ TEST(PVRBackend_AShadowVolumeDarkensWhatIsBehindTheCaster, {
 // a shadow map: what is under a caster, along the light, is not lit by it; what is beside it, or between it and the light, is
 TEST(PVRBackend_ADepthMapShadowsWhatIsUnderItsCasters, {
 	pod::Light sun = {};
-	sun.type = ext::LightBehavior::DIRECTIONAL; sun.direction = { 0, -1, 0 }; sun.color = { 1, 1, 1 }; sun.intensity = 1; sun.indexMap = pod::Light::CASTS;
+	sun.type = limen::LightBehavior::DIRECTIONAL; sun.direction = { 0, -1, 0 }; sun.color = { 1, 1, 1 }; sun.intensity = 1; sun.indexMap = pod::Light::CASTS;
 	// (a 2 m square 2 m up, its two triangles)
 	const pod::Vector3f casters[6] = { { -1, 2, -1 }, { 1, 2, -1 }, { 1, 2, 1 }, { -1, 2, -1 }, { 1, 2, 1 }, { -1, 2, 1 } };
 	const pod::Vector3f at[4] = { { 0, 0, 0 }, { 0.5f, 0, -0.5f }, { 5, 0, 0 }, { 0, 3, 0 } };
@@ -1005,7 +1005,7 @@ TEST(PVRBackend_ADepthMapShadowsWhatIsUnderItsCasters, {
 
 #endif
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 #include <dc/pvr.h>
 namespace {
 	// the same fields as KallistiOS's context (its constants: depth write and texture alpha are bits that disable)
@@ -1034,7 +1034,7 @@ namespace {
 }
 // the words compile makes are KallistiOS's for the same fields
 TEST(PVR_HeaderWordsAreKallistiOSs, {
-	uf::stl::vector<ext::pvr::HeaderDesc> descs( 3 );
+	limen::stl::vector<ext::pvr::HeaderDesc> descs( 3 );
 	descs[0].cull = ext::pvr::Cull::CCW;
 	{
 		auto& d = descs[1];

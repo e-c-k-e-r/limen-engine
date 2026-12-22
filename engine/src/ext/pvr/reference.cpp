@@ -1,8 +1,8 @@
-#if UF_USE_PVR && !UF_ENV_DREAMCAST
+#if LIMEN_USE_PVR && !LIMEN_ENV_DREAMCAST
 
-#include <uf/ext/pvr/reference.h>
-#include <uf/ext/pvr/vram.h>
-#include <uf/utils/math/vector.h>
+#include <limen/ext/pvr/reference.h>
+#include <limen/ext/pvr/vram.h>
+#include <limen/utils/math/vector.h>
 #include <algorithm>
 #include <cmath>
 
@@ -86,7 +86,7 @@ namespace {
 			const float sx = fx - 0.5f, sy = fy - 0.5f;
 			const int32_t x0 = (int32_t) std::floor( sx ), y0 = (int32_t) std::floor( sy );
 			const float ax = sx - x0, ay = sy - y0;
-			c = uf::vector::mix( uf::vector::mix( read( x0, y0 ), read( x0 + 1, y0 ), ax ), uf::vector::mix( read( x0, y0 + 1 ), read( x0 + 1, y0 + 1 ), ax ), ay );
+			c = limen::vector::mix( limen::vector::mix( read( x0, y0 ), read( x0 + 1, y0 ), ax ), limen::vector::mix( read( x0, y0 + 1 ), read( x0 + 1, y0 + 1 ), ax ), ay );
 		}
 		if ( s.ignoreAlpha ) c.w = 1.0f;
 		return c;
@@ -114,11 +114,11 @@ namespace {
 		return g;
 	}
 	// a pixel's level: as many halvings as texels it spans across, nearest, with the header's D adjust (4: none)
-	uint32_t levelOf( const Gradient& g, const uf::raster::Fragment& f, const Texture& t, uint8_t bias ) {
+	uint32_t levelOf( const Gradient& g, const limen::raster::Fragment& f, const Texture& t, uint8_t bias ) {
 		if ( t.levels <= 1 || !g.valid ) return 0;
 		const float x = f.x + 0.5f, y = f.y + 0.5f;
 		const pod::Vector3f at = { 1, x, y };
-		const float A = uf::vector::dot( g.a, at ), B = uf::vector::dot( g.b, at ), C = uf::vector::dot( g.c, at );
+		const float A = limen::vector::dot( g.a, at ), B = limen::vector::dot( g.b, at ), C = limen::vector::dot( g.c, at );
 		if ( !( C > 0.0f ) ) return 0;
 		const float ic2 = 1.0f / ( C * C );
 		const float dudx = ( g.a[1] * C - A * g.c[1] ) * ic2, dudy = ( g.a[2] * C - A * g.c[2] ) * ic2;
@@ -129,8 +129,8 @@ namespace {
 		return (uint32_t) std::clamp( (int) std::floor( std::log2( rho ) + 0.5f ), 0, (int) t.levels - 1 );
 	}
 
-	Color interpolate( const uf::raster::Fragment& f, const Color& a, const Color& b, const Color& c ) {
-		return { uf::raster::interpolate( f, a.x, b.x, c.x ), uf::raster::interpolate( f, a.y, b.y, c.y ), uf::raster::interpolate( f, a.z, b.z, c.z ), uf::raster::interpolate( f, a.w, b.w, c.w ) };
+	Color interpolate( const limen::raster::Fragment& f, const Color& a, const Color& b, const Color& c ) {
+		return { limen::raster::interpolate( f, a.x, b.x, c.x ), limen::raster::interpolate( f, a.y, b.y, c.y ), limen::raster::interpolate( f, a.z, b.z, c.z ), limen::raster::interpolate( f, a.w, b.w, c.w ) };
 	}
 
 	// what a pixel of a triangle is before it is blended: the vertex colour (gouraud, else the last vertex's), the texel shaded with it, the offset colour added,
@@ -138,19 +138,19 @@ namespace {
 	struct Fogging { const FogTable& table; float scale; Color color, vertexColor; };
 	// (and, asked, what the punch-through test reads of its alpha: ((t + 1) x (a + 1)) >> 8 of its texel's alpha and its vertices', each a byte and 255
 	// where its shading does not take it; what was measured on the console, which at a vertex alpha of 255 is the texel's alpha)
-	Color shade( const HeaderDesc& d, const Texture& t, const Corner* c[3], const uf::raster::Fragment& f, const Gradient& g, const Fogging& fog, uint32_t* tested = NULL ) {
+	Color shade( const HeaderDesc& d, const Texture& t, const Corner* c[3], const limen::raster::Fragment& f, const Gradient& g, const Fogging& fog, uint32_t* tested = NULL ) {
 		Color color = d.gouraud ? interpolate( f, c[0]->color, c[1]->color, c[2]->color ) : c[2]->color;
 		if ( !d.alpha ) color.w = 1.0f;
 		if ( d.fog == Fog::TABLE2 ) color = { fog.color.x, fog.color.y, fog.color.z, fog.table.at( f.z, fog.scale ) / 255.0f };
 		Color out = color;
 		long texel = 255, vertex = std::lround( color.w * 255.0f );
 		if ( d.texture.enabled && t.valid ) {
-			const Color tx = sample( t, d, uf::raster::interpolate( f, c[0]->u, c[1]->u, c[2]->u ), uf::raster::interpolate( f, c[0]->v, c[1]->v, c[2]->v ), ::levelOf( g, f, t, d.texture.mipBias ) );
+			const Color tx = sample( t, d, limen::raster::interpolate( f, c[0]->u, c[1]->u, c[2]->u ), limen::raster::interpolate( f, c[0]->v, c[1]->v, c[2]->v ), ::levelOf( g, f, t, d.texture.mipBias ) );
 			texel = std::lround( tx.w * 255.0f );
 			switch ( d.texture.shading ) {
 				case Shading::REPLACE: out = tx; vertex = 255; break;
 				case Shading::MODULATE: out = color * tx; out.w = tx.w; vertex = 255; break;
-				case Shading::DECAL: out = uf::vector::mix( color, tx, tx.w ); out.w = color.w; texel = 255; break;
+				case Shading::DECAL: out = limen::vector::mix( color, tx, tx.w ); out.w = color.w; texel = 255; break;
 				case Shading::MODULATE_ALPHA: out = color * tx; break;
 			}
 		}
@@ -160,7 +160,7 @@ namespace {
 			o = d.gouraud ? interpolate( f, c[0]->offset, c[1]->offset, c[2]->offset ) : c[2]->offset;
 			out = { std::min( 1.0f, out.x + o.x ), std::min( 1.0f, out.y + o.y ), std::min( 1.0f, out.z + o.z ), out.w };
 		}
-		auto toward = [&]( const Color& to, float k ) { const float alpha = out.w; out = uf::vector::mix( out, to, k ); out.w = alpha; };
+		auto toward = [&]( const Color& to, float k ) { const float alpha = out.w; out = limen::vector::mix( out, to, k ); out.w = alpha; };
 		if ( d.fog == Fog::TABLE ) toward( fog.color, fog.table.at( f.z, fog.scale ) / 255.0f );
 		else if ( d.fog == Fog::VERTEX && d.offset ) toward( fog.vertexColor, o.w );
 		return out;
@@ -181,7 +181,7 @@ namespace {
 			return { 0, 0, 0, 0 };
 		};
 		const Color fs = factor( source, d ), fd = factor( destination, s );
-		return uf::vector::clamp( s * fs + d * fd, 0.0f, 1.0f );
+		return limen::vector::clamp( s * fs + d * fd, 0.0f, 1.0f );
 	}
 
 	bool passes( Depth test, float z, float stored ) {
@@ -197,11 +197,11 @@ namespace {
 		}
 		return false;
 	}
-	uf::raster::Cull cullOf( Cull cull ) {
+	limen::raster::Cull cullOf( Cull cull ) {
 		switch ( cull ) {
-			case Cull::CW: return uf::raster::Cull::CW;
-			case Cull::CCW: return uf::raster::Cull::CCW;
-			default: return uf::raster::Cull::NONE; // (SMALL: the hardware's own threshold, not modelled)
+			case Cull::CW: return limen::raster::Cull::CW;
+			case Cull::CCW: return limen::raster::Cull::CCW;
+			default: return limen::raster::Cull::NONE; // (SMALL: the hardware's own threshold, not modelled)
 		}
 	}
 
@@ -236,20 +236,20 @@ namespace {
 			if ( v.flags & pcw::END_OF_STRIP ) count = 0;
 		}
 	}
-	bool setup( uf::raster::Triangle& t, const HeaderDesc& d, const Corner& a, const Corner& b, const Corner& c ) {
-		auto at = []( const Corner& k ) { uf::raster::Vertex v; v.x = k.x; v.y = k.y; v.z = k.z; v.invW = k.z; return v; };
-		return uf::raster::setup( t, at( a ), at( b ), at( c ), cullOf( d.cull ) );
+	bool setup( limen::raster::Triangle& t, const HeaderDesc& d, const Corner& a, const Corner& b, const Corner& c ) {
+		auto at = []( const Corner& k ) { limen::raster::Vertex v; v.x = k.x; v.y = k.y; v.z = k.z; v.invW = k.z; return v; };
+		return limen::raster::setup( t, at( a ), at( b ), at( c ), cullOf( d.cull ) );
 	}
 
 	// the opaque modifier list's volumes: a pixel is inside one when an odd number of its triangles are in front of what is there; what was drawn there
 	// with `modifier` is darker inside, by the frame's shadow scale (inclusion volumes: an exclusion volume is not drawn)
-	void shadow( const Frame& frame, const uf::raster::Buffer<float>& depth, const uf::raster::Buffer<uint8_t>& affected, uf::raster::Buffer<uint32_t>& out ) {
+	void shadow( const Frame& frame, const limen::raster::Buffer<float>& depth, const limen::raster::Buffer<uint8_t>& affected, limen::raster::Buffer<uint32_t>& out ) {
 		const auto& list = frame.lists[(uint8_t) List::OP_MODIFIER];
 		if ( list.empty() ) return;
-		uf::raster::Buffer<uint8_t> parity, inside;
+		limen::raster::Buffer<uint8_t> parity, inside;
 		parity.resize( out.width, out.height, 0 );
 		inside.resize( out.width, out.height, 0 );
-		const uf::raster::Rect all = out.rect();
+		const limen::raster::Rect all = out.rect();
 		Volume instruction = Volume::OTHER;
 		Cull cull = Cull::NONE;
 		for ( size_t i = 0; i < list.size(); ++i ) {
@@ -264,10 +264,10 @@ namespace {
 			VolumeTriangle t;
 			memcpy( (void*) &t, (const void*) &list[i], sizeof( t ) ); // (its two parameters' words)
 			++i;
-			auto at = []( const float* k ) { uf::raster::Vertex v; v.x = k[0]; v.y = k[1]; v.z = k[2]; v.invW = k[2]; return v; };
-			uf::raster::Triangle triangle;
-			if ( uf::raster::setup( triangle, at( t.a ), at( t.b ), at( t.c ), cullOf( cull ) ) ) {
-				uf::raster::draw( triangle, all, [&]( const uf::raster::Fragment& f ) { if ( f.z > depth.at( f.x, f.y ) ) parity.at( f.x, f.y ) ^= 1; } );
+			auto at = []( const float* k ) { limen::raster::Vertex v; v.x = k[0]; v.y = k[1]; v.z = k[2]; v.invW = k[2]; return v; };
+			limen::raster::Triangle triangle;
+			if ( limen::raster::setup( triangle, at( t.a ), at( t.b ), at( t.c ), cullOf( cull ) ) ) {
+				limen::raster::draw( triangle, all, [&]( const limen::raster::Fragment& f ) { if ( f.z > depth.at( f.x, f.y ) ) parity.at( f.x, f.y ) ^= 1; } );
 			}
 			if ( instruction == Volume::OTHER ) continue;
 			for ( size_t k = 0; k < parity.data.size(); ++k ) {
@@ -286,23 +286,23 @@ namespace {
 	}
 }
 
-void ext::pvr::reference::draw( const Frame& frame, const uint8_t* vram, uf::raster::Buffer<uint32_t>& out ) {
+void ext::pvr::reference::draw( const Frame& frame, const uint8_t* vram, limen::raster::Buffer<uint32_t>& out ) {
 	out.resize( frame.width, frame.height, frame.background );
 	const Fogging fog{ frame.fog, frame.fog.scale(), ::fromARGB( frame.fog.color ), ::fromARGB( frame.fog.vertexColor ) };
-	uf::raster::Buffer<float> depth;
+	limen::raster::Buffer<float> depth;
 	depth.resize( frame.width, frame.height, 0.0f ); // the background's 1/w: anything in front of the eye is nearer
-	uf::raster::Buffer<uint8_t> affected; // (what modifier volumes darken: the pixel's polygon has `modifier`)
+	limen::raster::Buffer<uint8_t> affected; // (what modifier volumes darken: the pixel's polygon has `modifier`)
 	affected.resize( frame.width, frame.height, 0 );
-	const uf::raster::Rect all = out.rect();
+	const limen::raster::Rect all = out.rect();
 
 	// opaque, then punch-through: each pixel drawn as it comes and kept by the depth test
 	auto solid = [&]( List list ) {
 		triangles( frame.lists[(uint8_t) list], vram, [&]( const HeaderDesc& d, const Texture& texture, const Corner& a, const Corner& b, const Corner& c ) {
-			uf::raster::Triangle t;
+			limen::raster::Triangle t;
 			if ( !::setup( t, d, a, b, c ) ) return;
 			const Corner* corners[3] = { &a, &b, &c };
 			const Gradient gradient = texture.levels > 1 ? ::gradientOf( a, b, c ) : Gradient{};
-			uf::raster::draw( t, all, [&]( const uf::raster::Fragment& f ) {
+			limen::raster::draw( t, all, [&]( const limen::raster::Fragment& f ) {
 				float& stored = depth.at( f.x, f.y );
 				if ( !::passes( d.depth, f.z, stored ) ) return;
 				uint32_t tested = 0;
@@ -327,15 +327,15 @@ void ext::pvr::reference::draw( const Frame& frame, const uint8_t* vram, uf::ras
 		Color color;
 		Blend source, destination;
 	};
-	uf::stl::vector<Layer> layers;
+	limen::stl::vector<Layer> layers;
 	uint32_t order = 0;
 	triangles( frame.lists[(uint8_t) List::TR], vram, [&]( const HeaderDesc& d, const Texture& texture, const Corner& a, const Corner& b, const Corner& c ) {
-		uf::raster::Triangle t;
+		limen::raster::Triangle t;
 		if ( !::setup( t, d, a, b, c ) ) return;
 		const Corner* corners[3] = { &a, &b, &c };
 		const Gradient gradient = texture.levels > 1 ? ::gradientOf( a, b, c ) : Gradient{};
 		++order;
-		uf::raster::draw( t, all, [&]( const uf::raster::Fragment& f ) {
+		limen::raster::draw( t, all, [&]( const limen::raster::Fragment& f ) {
 			if ( !::passes( d.depth, f.z, depth.at( f.x, f.y ) ) ) return;
 			layers.push_back( { (uint32_t) f.y * frame.width + f.x, f.z, order, ::shade( d, texture, corners, f, gradient, fog ), d.source, d.destination } );
 		} );

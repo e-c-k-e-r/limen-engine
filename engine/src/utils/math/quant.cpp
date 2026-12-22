@@ -1,9 +1,9 @@
-#include <uf/utils/math/quant.h>
+#include <limen/utils/math/quant.h>
 #include <cmath>
 #include <algorithm>
 
 // credit: https://github.com/zeux/meshoptimizer/blob/master/src/quantization.cpp
-uint16_t UF_API uf::quant::quantize_f32u16( float v ) {
+uint16_t LIMEN_API limen::quant::quantize_f32u16( float v ) {
 	union { float f; uint32_t ui; } u = {v};
 	uint32_t ui = u.ui;
 
@@ -18,7 +18,7 @@ uint16_t UF_API uf::quant::quantize_f32u16( float v ) {
 	uint16_t res = (s | h);
 	return res;
 }
-float UF_API uf::quant::dequantize_u16f32( uint16_t h ) {
+float LIMEN_API limen::quant::dequantize_u16f32( uint16_t h ) {
 	uint32_t s = unsigned(h & 0x8000) << 16;
 	int em = h & 0x7fff;
 	int r = (em + (112 << 10)) << 13;
@@ -31,7 +31,7 @@ float UF_API uf::quant::dequantize_u16f32( uint16_t h ) {
 	return u.f;
 }
 
-void UF_API uf::quant::encodeRGBE( const pod::Vector3f& c, uint8_t rgbe[4] ) {
+void LIMEN_API limen::quant::encodeRGBE( const pod::Vector3f& c, uint8_t rgbe[4] ) {
 	const float most = std::max( { c.x, c.y, c.z } );
 	if ( !( most > 1.0e-6f ) ) { rgbe[0] = rgbe[1] = rgbe[2] = rgbe[3] = 0; return; }
 	int e = 0;

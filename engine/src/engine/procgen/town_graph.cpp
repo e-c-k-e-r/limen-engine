@@ -1,17 +1,17 @@
-#include <uf/engine/procgen/sky.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/engine/procgen/town_graph.h>
-#include <uf/engine/nav/nav.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/mesh/algorithms.h>
+#include <limen/engine/procgen/sky.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/engine/procgen/town_graph.h>
+#include <limen/engine/nav/nav.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/mesh/algorithms.h>
 
 #include <algorithm>
 #include <cmath>
-#include <uf/utils/memory/map.h>
-#include "../ext/light/behavior.h"
+#include <limen/utils/memory/map.h>
+#include "../light/behavior.h"
 
 namespace {
-	typedef uf::Meshlet_T<uf::graph::mesh::Skinned, uint32_t> Meshlet;
+	typedef limen::Meshlet_T<limen::graph::mesh::Skinned, uint32_t> Meshlet;
 	typedef pod::Vector3f V;
 
 	enum Paint { GRASS, ROAD, WALL, ROOF, DOOR, WINDOW, TRUNK, LEAVES, PATH, FLOOR, BED, SHOPWALL, SHOPROOF, STONE, WATER, PAINTS };
@@ -23,20 +23,20 @@ namespace {
 
 	// the shapes, by what they are painted and the chunk that they are in (a slice of the world each)
 	struct Shapes {
-		uf::stl::map<std::pair<int32_t, int32_t>, Meshlet> parts; // chunk, paint
+		limen::stl::map<std::pair<int32_t, int32_t>, Meshlet> parts; // chunk, paint
 		int32_t chunk = 0;
 		Meshlet& part( int32_t paint ) { return parts[{ chunk, paint }]; }
 		void triangle( int32_t paint, const V& a, const V& b, const V& c ) {
-			const V cut = uf::vector::cross( b - a, c - a );
-			const float length = std::sqrt( uf::vector::dot( cut, cut ) );
+			const V cut = limen::vector::cross( b - a, c - a );
+			const float length = std::sqrt( limen::vector::dot( cut, cut ) );
 			if ( length < 1.0e-9f ) return;
 			const V n = cut / length;
 			// planar coordinates of the plane it faces most
-			const V m = uf::vector::abs( n );
+			const V m = limen::vector::abs( n );
 			auto& mesh = part( paint );
 			const uint32_t first = (uint32_t) mesh.vertices.size();
 			for ( const V& p : { a, b, c } ) {
-				uf::graph::mesh::Skinned vertex;
+				limen::graph::mesh::Skinned vertex;
 				vertex.position = p; vertex.normal = n;
 				vertex.uv = m.y >= m.x && m.y >= m.z ? pod::Vector2f{ p.x, p.z } : ( m.z >= m.x ? pod::Vector2f{ p.x, p.y } : pod::Vector2f{ p.z, p.y } );
 				vertex.uv = vertex.uv * 0.25f;
@@ -67,7 +67,7 @@ namespace {
 	// ground height at the plot corners (a plot's own is bilinear), flat means the same at all four
 	struct Terrain {
 		float x0 = 0.0f, z0 = 0.0f, cell = 8.0f; int32_t w = 0, d = 0;
-		uf::stl::vector<float> corner; // w + 1 by d + 1
+		limen::stl::vector<float> corner; // w + 1 by d + 1
 		float& at( int32_t i, int32_t j ) { return corner[size_t( j ) * ( w + 1 ) + i]; }
 		float height( float x, float z ) const {
 			if ( corner.empty() ) return 0.0f;
@@ -167,11 +167,11 @@ namespace {
 	}
 }
 
-void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, float cell, float relief ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
+void limen::procgen::makeTown( limen::graph::ImportContext& import, const Town& town, float cell, float relief ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
 	// names under its key or file, so a second town does not take the first's
-	const uf::stl::string scope = ( !import.model->key.empty() ? import.model->key : import.model->uri ) + "/";
+	const limen::stl::string scope = ( !import.model->key.empty() ? import.model->key : import.model->uri ) + "/";
 	const size_t first = model.materials.size();
 	for ( const auto& paint : PAINT ) {
 		pod::Material material;
@@ -199,7 +199,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 			const float x = x0 + i * cell, z = z0 + j * cell;
 			terrain.at( i, j ) = relief * ( ( noise( x, z, 40.0f ) - 0.5f ) * 1.4f + ( noise( x, z, 14.0f ) - 0.5f ) * 0.6f );
 		}
-		uf::stl::vector<uint8_t> pinned( terrain.corner.size(), 0 );
+		limen::stl::vector<uint8_t> pinned( terrain.corner.size(), 0 );
 		auto pad = [&]( int32_t x, int32_t z ) {
 			const int32_t ci[4] = { x, x + 1, x, x + 1 }, cj[4] = { z, z, z + 1, z + 1 };
 			float height = 0.0f; bool found = false;
@@ -214,9 +214,9 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 
 	size_t houses = 0;
 	struct Door { V hinge; uint8_t rotation; };
-	uf::stl::vector<Door> doors;
-	uf::stl::vector<V> lights;
-	uf::nav::World world; // (its nav keys: houses, places, build)
+	limen::stl::vector<Door> doors;
+	limen::stl::vector<V> lights;
+	limen::nav::World world; // (its nav keys: houses, places, build)
 	auto& places = world.houses;
 	for ( int32_t z = 0; z < town.depth; ++z ) for ( int32_t x = 0; x < town.width; ++x ) {
 		const auto& plot = town.at( x, z );
@@ -263,9 +263,9 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 
 	// places for `nav build`: a house each, the plaza, streets by direction, the rest meadow
 	{
-		struct Named { uf::stl::string name; uf::stl::vector<pod::Vector4f> rects; };
-		uf::stl::vector<Named> named;
-		auto add = [&]( const uf::stl::string& name, int32_t x, int32_t z ) {
+		struct Named { limen::stl::string name; limen::stl::vector<pod::Vector4f> rects; };
+		limen::stl::vector<Named> named;
+		auto add = [&]( const limen::stl::string& name, int32_t x, int32_t z ) {
 			Named* found = NULL;
 			for ( auto& n : named ) if ( n.name == name ) { found = &n; break; }
 			if ( !found ) { named.emplace_back(); named.back().name = name; found = &named.back(); }
@@ -281,7 +281,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 			const float f = cell * 0.5f, hw = f * spec.width - 0.25f, hd = f * spec.depth - 0.25f;
 			Place place; place.centre = { x0 + ( x + 0.5f ) * cell, 0.0f, z0 + ( z + 0.5f ) * cell }; place.rotation = plot.rotation;
 			const V a = place( -hw, 0.0f, -hd ), b = place( hw, 0.0f, hd );
-			const uf::stl::string name = shop ? FMT_FORMAT( "Shop {}", ++shops ) : FMT_FORMAT( "House {}", ++number );
+			const limen::stl::string name = shop ? FMT_FORMAT( "Shop {}", ++shops ) : FMT_FORMAT( "House {}", ++number );
 			named.push_back( { name, { { std::min( a.x, b.x ), std::min( a.z, b.z ), std::max( a.x, b.x ), std::max( a.z, b.z ) } } } );
 		}
 		for ( int32_t z = 0; z < town.depth; ++z ) for ( int32_t x = 0; x < town.width; ++x ) if ( town.at( x, z ).kind == "house" || town.at( x, z ).kind == "shop" ) add( "Garden", x, z );
@@ -295,9 +295,9 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 	}
 
 	// the shapes as one mesh, a world slice per chunk
-	auto compile = [&]( Shapes& shapes, const uf::stl::string& part ) {
-		const uf::stl::string name = scope + part;
-		uf::stl::vector<Meshlet> meshlets;
+	auto compile = [&]( Shapes& shapes, const limen::stl::string& part ) {
+		const limen::stl::string name = scope + part;
+		limen::stl::vector<Meshlet> meshlets;
 		size_t primitiveID = 0;
 		for ( auto& [key, mlet] : shapes.parts ) {
 			if ( mlet.indices.empty() ) continue;
@@ -307,10 +307,10 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 			mlet.primitive.instance.primitiveID = (uint32_t) primitiveID++;
 			mlet.primitive.drawCommand.indices = mlet.indices.size();
 			mlet.primitive.drawCommand.vertices = mlet.vertices.size();
-			mlet.primitive.instance.bounds = uf::mesh::bounds( mlet.vertices );
+			mlet.primitive.instance.bounds = limen::mesh::bounds( mlet.vertices );
 			mlet.primitive.instance.bounds.center = ( mlet.primitive.instance.bounds.max + mlet.primitive.instance.bounds.min ) * 0.5f;
-			mlet.primitive.instance.bounds.extent = uf::vector::abs( mlet.primitive.instance.bounds.max - mlet.primitive.instance.bounds.min ) * 0.5f;
-			uf::mesh::tangents( mlet.vertices, mlet.indices );
+			mlet.primitive.instance.bounds.extent = limen::vector::abs( mlet.primitive.instance.bounds.max - mlet.primitive.instance.bounds.min ) * 0.5f;
+			limen::mesh::tangents( mlet.vertices, mlet.indices );
 			meshlets.emplace_back( std::move( mlet ) );
 		}
 		model.meshes.emplace_back( name );
@@ -322,17 +322,17 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 
 	const auto nodeID = model.nodes.size();
 	auto& node = model.nodes.emplace_back();
-	uf::graph::builderOf( import, node ).name( "worldspawn" );
+	limen::graph::builderOf( import, node ).name( "worldspawn" );
 	node.mesh = compile( shapes, "town_world" );
 	model.root.children.emplace_back( nodeID );
-	uf::graph::describeWorld( import, node ); // (static body: walked on, nav built on it)
+	limen::graph::describeWorld( import, node ); // (static body: walked on, nav built on it)
 
 	// a point light under each house's ceiling (its graph's `graph.lights` scale it)
 	for ( auto& at : lights ) {
 		const auto id = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
-		uf::graph::builderOf( import, node ).name( "town_light" ).position( at ).prefab( "/light.json" )
-			.set( "light.type", ext::LightBehavior::POINT ).set( "light.color", pod::Vector3f{ 1.0f, 0.86f, 0.62f } ).set( "light.power", 0.4f ).set( "light.range", 7.0f );
+		limen::graph::builderOf( import, node ).name( "town_light" ).position( at ).prefab( "/light.json" )
+			.set( "light.type", limen::LightBehavior::POINT ).set( "light.color", pod::Vector3f{ 1.0f, 0.86f, 0.62f } ).set( "light.power", 0.4f ).set( "light.range", 7.0f );
 		node.mesh = -1;
 		model.root.children.emplace_back( id );
 	}
@@ -346,19 +346,19 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 			const auto id = model.nodes.size();
 			auto& node = model.nodes.emplace_back();
 			node.mesh = panelMesh;
-			uf::graph::builderOf( import, node )
+			limen::graph::builderOf( import, node )
 				.name( "door" )
 				.position( door.hinge )
-				.orientation( uf::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ) ) // a quarter turn of a plot takes +x to +z
+				.orientation( limen::quaternion::axisAngle<float>( V{ 0, 1, 0 }, -1.5707963f * door.rotation ) ) // a quarter turn of a plot takes +x to +z
 				.behavior( "MoverBehavior" )
-				.set( "mover.mode", uf::stl::string( "rotate" ) )
+				.set( "mover.mode", limen::stl::string( "rotate" ) )
 				.set( "mover.axis", V{ 0, 1, 0 } )
 				.set( "mover.angle", 100.0f ) // degrees
 				.set( "mover.turnSpeed", 120.0f )
 				.set( "mover.wait", 3.0f )
-				.set( "mover.swing", uf::stl::string( "away" ) )
+				.set( "mover.swing", limen::stl::string( "away" ) )
 				.set( "mover.use", true )
-				.set( "physics.type", uf::stl::string( "bounding box" ) )
+				.set( "physics.type", limen::stl::string( "bounding box" ) )
 				.set( "physics.mass", 0.0f );
 			model.root.children.emplace_back( id );
 		}
@@ -366,31 +366,31 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 
 	world.build = 0.5f;
 	world.seeds = { V{ x0 + ( town.width / 2 + 0.5f ) * cell + 3.0f, base( town.width / 2, town.depth / 2 ) + 0.04f, z0 + ( town.depth / 2 + 0.5f ) * cell + 3.0f } };
-	uf::graph::builderOf( import ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
+	limen::graph::builderOf( import ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
 	import.exporter.enabled = false;
-	import.importer.unwrap = uf::graph::Importer::NONE;
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // (said, so its export reads back the same)
-	// the sky cube map, built for noon and rebuilt as the day goes, see ext::DaySkyBehavior
+	import.importer.unwrap = limen::graph::Importer::NONE;
+	limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE ); // (said, so its export reads back the same)
+	// the sky cube map, built for noon and rebuilt as the day goes, see limen::DaySkyBehavior
 	{
-		const uf::stl::string key = scope + "skybox";
-		uf::stl::vector<uint8_t> pixels;
-		uf::procgen::paintSky( uf::procgen::SKY_SIZE, uf::procgen::skyAt( 12.0f ), pixels );
+		const limen::stl::string key = scope + "skybox";
+		limen::stl::vector<uint8_t> pixels;
+		limen::procgen::paintSky( limen::procgen::SKY_SIZE, limen::procgen::skyAt( 12.0f ), pixels );
 		model.images.emplace_back( key ); model.textures.emplace_back( key ); model.materials.emplace_back( key );
 		resources.textures[key].index = model.images.size() - 1;
 		resources.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
-		uf::graph::builderOf( import ).set( "sky.image", key );
-		uf::image::load( resources.images[key].data, pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
-		resources.images[key].kind = uf::renderer::TextureKind::CUBE;
+		limen::graph::builderOf( import ).set( "sky.image", key );
+		limen::image::load( resources.images[key].data, pixels, { limen::procgen::SKY_SIZE, limen::procgen::SKY_SIZE * 6 }, 8, 4 );
+		resources.images[key].kind = limen::renderer::TextureKind::CUBE;
 	}
-#if !UF_ENV_DREAMCAST
-	uf::graph::builderOf( import ).set( "gi.cache", FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() ) );
+#if !LIMEN_ENV_DREAMCAST
+	limen::graph::builderOf( import ).set( "gi.cache", FMT_FORMAT( "seed{} {}x{} cell{} relief{} {}", town.seed, town.width, town.depth, cell, relief, town.plots.size() ) );
 #endif
-	uf::graph::builderOf( import ).set( "graph.lights.lightmap", uf::property::Toggle::OFF );
+	limen::graph::builderOf( import ).set( "graph.lights.lightmap", limen::property::Toggle::OFF );
 }
 
-void uf::procgen::loadTown( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
-	uf::graph::preprocess( import, filename );
-	uf::Serializer file;
+void limen::procgen::loadTown( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	limen::graph::preprocess( import, filename );
+	limen::Serializer file;
 	file.readFromFile( filename );
 	TownSettings settings;
 	settings.seed = file["seed"].as<uint64_t>( settings.seed );
@@ -398,11 +398,11 @@ void uf::procgen::loadTown( uf::graph::ImportContext& import, const uf::stl::str
 	settings.tries = file["tries"].as<uint32_t>( settings.tries ); settings.houses = file["houses"].as<uint32_t>( 0 );
 	const float cell = file["cell"].as<float>( 8.0f ), relief = file["relief"].as<float>( 0.0f );
 	Town town;
-	if ( !generate( settings, town ) ) { UF_MSG_ERROR( "Town: no plan with its roads joined and its houses in {} seeds from {}: the last is used", town.tried, settings.seed ); }
-	else { UF_MSG_INFO( "Town: seed {} ({} tried): {}x{} plots, {} houses, {} trees", town.seed, town.tried, town.width, town.depth, town.count( "house" ), town.count( "tree" ) ); }
+	if ( !generate( settings, town ) ) { LIMEN_MSG_ERROR( "Town: no plan with its roads joined and its houses in {} seeds from {}: the last is used", town.tried, settings.seed ); }
+	else { LIMEN_MSG_INFO( "Town: seed {} ({} tried): {}x{} plots, {} houses, {} trees", town.seed, town.tried, town.width, town.depth, town.count( "house" ), town.count( "tree" ) ); }
 	if ( town.plots.empty() ) return;
 	makeTown( import, town, cell, relief );
-	uf::graph::postprocess( import );
+	limen::graph::postprocess( import );
 }
-// read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization townGraphReader( []{ uf::graph::registerReader( { "town" }, uf::procgen::loadTown ); } );
+// read as a graph by limen::graph::load and the asset system
+static limen::StaticInitialization townGraphReader( []{ limen::graph::registerReader( { "town" }, limen::procgen::loadTown ); } );

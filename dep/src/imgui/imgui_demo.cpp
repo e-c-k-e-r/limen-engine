@@ -1,4 +1,4 @@
-#if UF_USE_IMGUI
+#if LIMEN_USE_IMGUI
 // dear imgui, v1.89 WIP
 // (demo code)
 

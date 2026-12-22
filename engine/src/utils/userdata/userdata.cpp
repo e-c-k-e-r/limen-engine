@@ -1,93 +1,93 @@
-#include <uf/utils/userdata/userdata.h> 	// userdata
-#include <uf/utils/io/fmt.h>
+#include <limen/utils/userdata/userdata.h> 	// userdata
+#include <limen/utils/io/fmt.h>
 #include <cstdlib> 							// malloc, free
 #include <cstring> 							// memcpy
-#include <uf/utils/memory/memcpy.h>
+#include <limen/utils/memory/memcpy.h>
 #include <mutex>
 
-uf::MemoryPool uf::userdata::memoryPool;
-bool uf::userdata::autoValidate = true;
+limen::MemoryPool limen::userdata::memoryPool;
+bool limen::userdata::autoValidate = true;
 
-uf::stl::unordered_map<UF_USERDATA_CTTI_TYPE, pod::UserdataTraits> uf::userdata::traits;
+limen::stl::unordered_map<LIMEN_USERDATA_CTTI_TYPE, pod::UserdataTraits> limen::userdata::traits;
 namespace {
 	std::mutex traitsMutex;
 	const pod::UserdataTraits none;
 }
 
 // Constructs a pod::Userdata struct
-pod::Userdata uf::userdata::create( size_t len, const void* data, UF_USERDATA_CTTI_TYPE type ) {
-	return uf::userdata::create( uf::userdata::memoryPool, len, data, type );
+pod::Userdata limen::userdata::create( size_t len, const void* data, LIMEN_USERDATA_CTTI_TYPE type ) {
+	return limen::userdata::create( limen::userdata::memoryPool, len, data, type );
 }
-void uf::userdata::destroy( pod::Userdata& userdata ) {
-	return uf::userdata::destroy( uf::userdata::memoryPool, userdata );
+void limen::userdata::destroy( pod::Userdata& userdata ) {
+	return limen::userdata::destroy( limen::userdata::memoryPool, userdata );
 }
-pod::Userdata uf::userdata::copy( const pod::Userdata& userdata ) {
-	return uf::userdata::copy( uf::userdata::memoryPool, userdata );
+pod::Userdata limen::userdata::copy( const pod::Userdata& userdata ) {
+	return limen::userdata::copy( limen::userdata::memoryPool, userdata );
 }
 
-size_t uf::userdata::size( size_t len, size_t padding ) {
+size_t limen::userdata::size( size_t len, size_t padding ) {
 	return len;
 }
 
 //
-pod::Userdata uf::userdata::create( uf::MemoryPool& requestedMemoryPool, size_t len, const void* data, UF_USERDATA_CTTI_TYPE type ) {
+pod::Userdata limen::userdata::create( limen::MemoryPool& requestedMemoryPool, size_t len, const void* data, LIMEN_USERDATA_CTTI_TYPE type ) {
 	if ( len <= 0 ) return {};
 	size_t requestedLen = size( len );
-#if UF_MEMORYPOOL_INVALID_MALLOC
-	uf::MemoryPool& memoryPool = requestedMemoryPool.size() > 0 ? requestedMemoryPool : uf::memory_pool::global;
+#if LIMEN_MEMORYPOOL_INVALID_MALLOC
+	limen::MemoryPool& memoryPool = limen::memory_pool::size( requestedMemoryPool ) > 0 ? requestedMemoryPool : limen::memory_pool::global;
 	pod::Userdata userdata = {
 		.len = requestedLen,
 		.type = type,
-		.data = memoryPool.alloc( requestedLen ),
+		.data = limen::memory_pool::alloc( memoryPool,  requestedLen ),
 	};
 #else
-	uf::MemoryPool* memoryPool = NULL;
-	if ( requestedMemoryPool.size() > 0 ) memoryPool = &requestedMemoryPool;
-	else if ( uf::memory_pool::global.size() > 0 ) memoryPool = &uf::memory_pool::global;
+	limen::MemoryPool* memoryPool = NULL;
+	if ( limen::memory_pool::size( requestedMemoryPool ) > 0 ) memoryPool = &requestedMemoryPool;
+	else if ( limen::memory_pool::size( limen::memory_pool::global ) > 0 ) memoryPool = &limen::memory_pool::global;
 	pod::Userdata userdata = {};
 	if ( memoryPool ) userdata.data = memoryPool->alloc( requestedLen );
-	else userdata.data = uf::allocator::malloc_m( requestedLen );
+	else userdata.data = limen::allocator::malloc_m( requestedLen );
 	userdata.len = requestedLen;
 	userdata.type = type;
 #endif
-	auto& trait = uf::userdata::getTrait( userdata.type );
-	if ( data && userdata.type != UF_USERDATA_CTTI(void) ) trait.constructor( userdata.data, data );
-	else if ( data ) uf::stl::memcpy( userdata.data, data, requestedLen );
+	auto& trait = limen::userdata::getTrait( userdata.type );
+	if ( data && userdata.type != LIMEN_USERDATA_CTTI(void) ) trait.constructor( userdata.data, data );
+	else if ( data ) limen::stl::memcpy( userdata.data, data, requestedLen );
 	else memset( userdata.data, 0, requestedLen );
 	return userdata;
 }
-void uf::userdata::destroy( uf::MemoryPool& requestedMemoryPool, pod::Userdata& userdata ) {
+void limen::userdata::destroy( limen::MemoryPool& requestedMemoryPool, pod::Userdata& userdata ) {
 	if ( !userdata.data ) return;
-	auto& trait = uf::userdata::getTrait( userdata.type );
-	if ( userdata.type != UF_USERDATA_CTTI(void) ) trait.destructor( userdata.data );
-#if UF_MEMORYPOOL_INVALID_FREE
-	uf::MemoryPool& memoryPool = requestedMemoryPool.size() > 0 ? requestedMemoryPool : uf::memory_pool::global;
-	memoryPool.free( userdata.data, size(userdata.len) );
+	auto& trait = limen::userdata::getTrait( userdata.type );
+	if ( userdata.type != LIMEN_USERDATA_CTTI(void) ) trait.destructor( userdata.data );
+#if LIMEN_MEMORYPOOL_INVALID_FREE
+	limen::MemoryPool& memoryPool = limen::memory_pool::size( requestedMemoryPool ) > 0 ? requestedMemoryPool : limen::memory_pool::global;
+	limen::memory_pool::free( memoryPool,  userdata.data, size(userdata.len) );
 #else
-	uf::MemoryPool* memoryPool = NULL;
-	if ( requestedMemoryPool.size() > 0 ) memoryPool = &requestedMemoryPool;
-	else if ( uf::memory_pool::global.size() > 0 ) memoryPool = &uf::memory_pool::global;
+	limen::MemoryPool* memoryPool = NULL;
+	if ( limen::memory_pool::size( requestedMemoryPool ) > 0 ) memoryPool = &requestedMemoryPool;
+	else if ( limen::memory_pool::size( limen::memory_pool::global ) > 0 ) memoryPool = &limen::memory_pool::global;
 
 	if ( memoryPool ) memoryPool->free( userdata.data, size(userdata.len) );
-	else uf::allocator::free_m(userdata.data);
+	else limen::allocator::free_m(userdata.data);
 #endif
 	userdata.len = 0;
 	userdata.data = NULL;
-	userdata.type = UF_USERDATA_CTTI(void);
+	userdata.type = LIMEN_USERDATA_CTTI(void);
 }
-pod::Userdata uf::userdata::copy( uf::MemoryPool& requestedMemoryPool, const pod::Userdata& userdata ) {
+pod::Userdata limen::userdata::copy( limen::MemoryPool& requestedMemoryPool, const pod::Userdata& userdata ) {
 	if ( !userdata.data || userdata.len <= 0 ) return {};
-	return uf::userdata::create( requestedMemoryPool, userdata.len, userdata.data, userdata.type );
+	return limen::userdata::create( requestedMemoryPool, userdata.len, userdata.data, userdata.type );
 }
 
-const pod::UserdataTraits& uf::userdata::getTrait( UF_USERDATA_CTTI_TYPE type ) {
+const pod::UserdataTraits& limen::userdata::getTrait( LIMEN_USERDATA_CTTI_TYPE type ) {
 	std::lock_guard<std::mutex> lock( ::traitsMutex );
-	auto it = uf::userdata::traits.find( type );
-	return it != uf::userdata::traits.end() ? it->second : ::none; // (an element's place outlives the map growing)
+	auto it = limen::userdata::traits.find( type );
+	return it != limen::userdata::traits.end() ? it->second : ::none; // (an element's place outlives the map growing)
 }
-const pod::UserdataTraits& uf::userdata::addTrait( UF_USERDATA_CTTI_TYPE type, const uf::stl::string& name, void (*constructor)(void*, const void*), void (*destructor)(void*) ) {
+const pod::UserdataTraits& limen::userdata::addTrait( LIMEN_USERDATA_CTTI_TYPE type, const limen::stl::string& name, void (*constructor)(void*, const void*), void (*destructor)(void*) ) {
 	std::lock_guard<std::mutex> lock( ::traitsMutex );
-	auto& trait = uf::userdata::traits[type];
+	auto& trait = limen::userdata::traits[type];
 	if ( !trait.destructor ) {
 		trait.name = name;
 		trait.constructor = constructor;
@@ -99,30 +99,30 @@ const pod::UserdataTraits& uf::userdata::addTrait( UF_USERDATA_CTTI_TYPE type, c
 // 	C-tor
 
 // 	Initializes POD
-uf::Userdata::Userdata( size_t len, const void* data, UF_USERDATA_CTTI_TYPE type ) {
+limen::Userdata::Userdata( size_t len, const void* data, LIMEN_USERDATA_CTTI_TYPE type ) {
 	if ( len && data ) this->create( len, data, type );
 }
 // a copy of a POD's
-uf::Userdata::Userdata( const pod::Userdata& userdata ) {
+limen::Userdata::Userdata( const pod::Userdata& userdata ) {
 	this->create( userdata.len, userdata.data, userdata.type );
 }
 // Move c-tor
-uf::Userdata::Userdata( Userdata&& move ) noexcept : aliased(move.aliased), m_pod(move.m_pod) {
+limen::Userdata::Userdata( Userdata&& move ) noexcept : aliased(move.aliased), m_pod(move.m_pod) {
 	move.m_pod = {};
 	move.aliased = false;
 }
 // Copy c-tor
-uf::Userdata::Userdata( const Userdata& userdata ) {
+limen::Userdata::Userdata( const Userdata& userdata ) {
 	this->copy( userdata );
 }
 
 // 	Creates the POD
-pod::Userdata& uf::Userdata::create( size_t len, const void* data, UF_USERDATA_CTTI_TYPE type ) {
+pod::Userdata& limen::Userdata::create( size_t len, const void* data, LIMEN_USERDATA_CTTI_TYPE type ) {
 	if ( len <= 0 ) return this->m_pod;
 	this->destroy();
-	return this->m_pod = uf::userdata::create( len, data, type );
+	return this->m_pod = limen::userdata::create( len, data, type );
 }
-void uf::Userdata::move( Userdata& moved ) {
+void limen::Userdata::move( Userdata& moved ) {
 	if ( &moved == this ) return;
 	this->destroy();
 	this->m_pod = moved.m_pod;
@@ -130,60 +130,60 @@ void uf::Userdata::move( Userdata& moved ) {
 	moved.m_pod = {};
 	moved.aliased = false;
 }
-void uf::Userdata::move( Userdata&& moved ) {
+void limen::Userdata::move( Userdata&& moved ) {
 	this->move( moved );
 }
-void uf::Userdata::copy( const Userdata& userdata ) {
+void limen::Userdata::copy( const Userdata& userdata ) {
 	if ( &userdata == this ) return;
 	if ( !userdata.m_pod.data || !userdata.m_pod.len ) { this->destroy(); return; }
 	this->create( userdata.m_pod.len, userdata.m_pod.data, userdata.m_pod.type );
 }
 // 	D-tor
-uf::Userdata::~Userdata() noexcept {
+limen::Userdata::~Userdata() noexcept {
 	this->destroy();
 }
 // 	Destroys the POD
-void uf::Userdata::destroy() {
-	if ( !this->aliased ) uf::userdata::destroy( this->m_pod );
+void limen::Userdata::destroy() {
+	if ( !this->aliased ) limen::userdata::destroy( this->m_pod );
 	this->m_pod = {};
 	this->aliased = false;
 }
 // 	POD access
 // 	Returns a reference of POD
-uf::Userdata::pod_t& uf::Userdata::data() {
+limen::Userdata::pod_t& limen::Userdata::data() {
 	return this->m_pod;
 }
 // 	Returns a const-reference of POD
-const uf::Userdata::pod_t& uf::Userdata::data() const {
+const limen::Userdata::pod_t& limen::Userdata::data() const {
 	return this->m_pod;
 }
-size_t uf::Userdata::size() const { return this->m_pod.len; }
-UF_USERDATA_CTTI_TYPE uf::Userdata::type() const { return this->m_pod.type; }
+size_t limen::Userdata::size() const { return this->m_pod.len; }
+LIMEN_USERDATA_CTTI_TYPE limen::Userdata::type() const { return this->m_pod.type; }
 // 	Validity checks
-bool uf::Userdata::initialized() const {
+bool limen::Userdata::initialized() const {
 	return this->m_pod.len > 0 && this->m_pod.data;
 }
 // Overloaded ops
-uf::Userdata::operator void*() {
+limen::Userdata::operator void*() {
 	return this->m_pod.data;
 }
-uf::Userdata::operator void*() const {
+limen::Userdata::operator void*() const {
 	return this->m_pod.data;
 }
 
-uf::Userdata::operator bool() const {
+limen::Userdata::operator bool() const {
 	return this->initialized();
 }
 
-uf::Userdata& uf::Userdata::operator=( const pod::Userdata& userdata ) {
+limen::Userdata& limen::Userdata::operator=( const pod::Userdata& userdata ) {
 	this->create( userdata.len, userdata.data, userdata.type );
 	return *this;
 }
-uf::Userdata& uf::Userdata::operator=( Userdata&& move ) {
+limen::Userdata& limen::Userdata::operator=( Userdata&& move ) {
 	this->move( move );
 	return *this;
 }
-uf::Userdata& uf::Userdata::operator=( const Userdata& copy ) {
+limen::Userdata& limen::Userdata::operator=( const Userdata& copy ) {
 	this->copy( copy );
 	return *this;
 }

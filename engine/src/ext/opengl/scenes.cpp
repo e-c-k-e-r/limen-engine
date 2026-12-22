@@ -1,38 +1,38 @@
-#if UF_USE_OPENGL
-#include <uf/ext/opengl/opengl.h>
+#if LIMEN_USE_OPENGL
+#include <limen/ext/opengl/opengl.h>
 #include "backend.h"
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/camera/camera.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/camera/camera.h>
 #include <mutex>
 
 // a scene's gpu arrays that its draws read: owned by the renderer, freed a tick after release once frames in flight are done
 namespace {
-	constexpr size_t ARRAYS = (size_t) uf::renderer::SceneArray::COUNT;
+	constexpr size_t ARRAYS = (size_t) limen::renderer::SceneArray::COUNT;
 	struct Scene {
 		bool live = false;
 		ext::opengl::Buffer arrays[ARRAYS];
-		uf::stl::vector<uf::renderer::TextureId> flat, cubes; // its images (setImages)
+		limen::stl::vector<limen::renderer::TextureId> flat, cubes; // its images (setImages)
 		int32_t skyPlace = -1;
 		uint32_t imagesVersion = 1; // bumped when the images change, so drawables rebind their textures
 	};
 	std::mutex scenesMutex;
-	uf::stl::vector<Scene> scenes( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::SceneId> unused;
+	limen::stl::vector<Scene> scenes( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::SceneId> unused;
 	struct Retired { ext::opengl::Buffer arrays[ARRAYS]; uint8_t ticks = 1; };
-	uf::stl::vector<Retired> retired;
+	limen::stl::vector<Retired> retired;
 	ext::opengl::Buffer none; // a missing scene's arrays; bound but never read
 
 	// an id is a slot and its generation, bumped on release, so a released id never names a new scene
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
-	uf::stl::vector<uint32_t> generations( 1, 1 );
-	Scene* sceneOf( uf::renderer::SceneId id ) {
+	limen::stl::vector<uint32_t> generations( 1, 1 );
+	Scene* sceneOf( limen::renderer::SceneId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::scenes.size() && ::scenes[slot].live && ::generations[slot] == ( id >> SLOT_BITS ) ? &::scenes[slot] : NULL;
 	}
 	// camera and time are uniforms, the rest storage buffers of a few initial elements
-	void make( ext::opengl::Buffer& buffer, uf::renderer::SceneArray array ) {
-		using A = uf::renderer::SceneArray;
-		const size_t elements = uf::renderer::initialBufferElements;
+	void make( ext::opengl::Buffer& buffer, limen::renderer::SceneArray array ) {
+		using A = limen::renderer::SceneArray;
+		const size_t elements = limen::renderer::initialBufferElements;
 		size_t bytes = 0;
 		switch ( array ) {
 			case A::CAMERA: bytes = sizeof( pod::Camera::Viewports ); break;
@@ -59,19 +59,19 @@ namespace {
 	}
 }
 
-uf::renderer::SceneId ext::opengl::createScene() {
+limen::renderer::SceneId ext::opengl::createScene() {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	uint32_t slot;
 	if ( !::unused.empty() ) { slot = ::unused.back(); ::unused.pop_back(); }
 	else { slot = (uint32_t) ::scenes.size(); ::scenes.emplace_back(); ::generations.emplace_back( 1 ); }
-	const uf::renderer::SceneId id = ( ::generations[slot] << SLOT_BITS ) | slot;
+	const limen::renderer::SceneId id = ( ::generations[slot] << SLOT_BITS ) | slot;
 	auto& scene = ::scenes[slot];
 	scene = Scene{};
-	for ( size_t i = 0; i < ARRAYS; ++i ) ::make( scene.arrays[i], (uf::renderer::SceneArray) i );
+	for ( size_t i = 0; i < ARRAYS; ++i ) ::make( scene.arrays[i], (limen::renderer::SceneArray) i );
 	scene.live = true;
 	return id;
 }
-void ext::opengl::destroyScene( uf::renderer::SceneId id ) {
+void ext::opengl::destroyScene( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene ) return;
@@ -82,18 +82,18 @@ void ext::opengl::destroyScene( uf::renderer::SceneId id ) {
 	::generations[slot] = ( ::generations[slot] + 1 ) & ( ~0u >> SLOT_BITS ) ? ( ::generations[slot] + 1 ) & ( ~0u >> SLOT_BITS ) : 1;
 	::unused.emplace_back( slot );
 }
-bool ext::opengl::uploadArray( uf::renderer::SceneId id, uf::renderer::SceneArray array, const void* data, size_t bytes, const uf::stl::vector<uf::renderer::ByteRange>& changed ) {
+bool ext::opengl::uploadArray( limen::renderer::SceneId id, limen::renderer::SceneArray array, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) return false;
 	auto& buffer = scene->arrays[(size_t) array];
 	if ( changed.empty() ) return buffer.update( data, bytes );
-	static thread_local uf::stl::vector<std::pair<size_t, size_t>> ranges;
+	static thread_local limen::stl::vector<std::pair<size_t, size_t>> ranges;
 	ranges.clear();
 	for ( auto& range : changed ) ranges.emplace_back( range.offset, range.length );
 	return buffer.updateRanges( data, bytes, ranges );
 }
-void ext::opengl::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf::renderer::TextureId>& flat, const uf::stl::vector<uf::renderer::TextureId>& cubes, int32_t sky ) {
+void ext::opengl::setImages( limen::renderer::SceneId id, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t sky ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene ) return;
@@ -103,23 +103,23 @@ void ext::opengl::setImages( uf::renderer::SceneId id, const uf::stl::vector<uf:
 	scene->skyPlace = sky;
 	++scene->imagesVersion;
 }
-uint32_t ext::opengl::sceneImagesVersion( uf::renderer::SceneId id ) {
+uint32_t ext::opengl::sceneImagesVersion( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	return scene ? scene->imagesVersion : 0;
 }
-bool ext::opengl::sceneImages( uf::renderer::SceneId id, uf::stl::vector<uf::renderer::TextureId>& flat, uf::stl::vector<uf::renderer::TextureId>& cubes, int32_t& sky ) {
+bool ext::opengl::sceneImages( limen::renderer::SceneId id, limen::stl::vector<limen::renderer::TextureId>& flat, limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t& sky ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene ) return false;
 	flat = scene->flat; cubes = scene->cubes; sky = scene->skyPlace;
 	return true;
 }
-bool ext::opengl::sceneLive( uf::renderer::SceneId id ) {
+bool ext::opengl::sceneLive( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	return ::sceneOf( id ) != NULL;
 }
-ext::opengl::Buffer& ext::opengl::sceneArray( uf::renderer::SceneId id, uf::renderer::SceneArray array ) {
+ext::opengl::Buffer& ext::opengl::sceneArray( limen::renderer::SceneId id, limen::renderer::SceneArray array ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) return ::none;

@@ -1,11 +1,11 @@
-#if UF_USE_XATLAS
-#include <uf/ext/xatlas/xatlas.h>
+#if LIMEN_USE_XATLAS
+#include <limen/ext/xatlas/xatlas.h>
 #include <xatlas/xatlas.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/utils/memory/memcpy.h>
 
-#define UF_XATLAS_UNWRAP_MULTITHREAD 1
+#define LIMEN_XATLAS_UNWRAP_MULTITHREAD 1
 
-size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
+size_t ext::xatlas::unwrap( limen::graph::ImportContext& import ) {
 	struct Entry {
 		size_t index = 0;
 		size_t commandID = 0;
@@ -13,20 +13,20 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 	};
 	struct Atlas {
 		::xatlas::Atlas* pointer = NULL;
-		uf::stl::vector<Entry> entries;
+		limen::stl::vector<Entry> entries;
 		size_t vertexOffset = 0;
 	};
 
 	const auto& model = *import.model;
-	uf::stl::vector<uf::Mesh> sources(model.meshes.size());
+	limen::stl::vector<limen::Mesh> sources(model.meshes.size());
 
-	uf::stl::unordered_map<size_t, Atlas> atlases;
+	limen::stl::unordered_map<size_t, Atlas> atlases;
 	atlases.reserve(model.meshes.size());
 
-	uf::stl::unordered_map<size_t, size_t> sizesVertex;
-	uf::stl::unordered_map<size_t, size_t> sizesIndex;
+	limen::stl::unordered_map<size_t, size_t> sizesVertex;
+	limen::stl::unordered_map<size_t, size_t> sizesIndex;
 
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 
 	// copy source meshes
 	// create mesh decls for passing to xatlas
@@ -36,9 +36,9 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 		auto& source = sources[index];
 
 		// all meshes per the importer's `unwrap`, else those whose `meshes.<id>.unwrap` is set
-		bool should = import.importer.unwrap == uf::graph::Importer::ALL;
-		if ( !should && import.importer.unwrap == uf::graph::Importer::MESHES ) {
-			const auto* delta = uf::graph::meshDeltaOf( import, (int32_t) index );
+		bool should = import.importer.unwrap == limen::graph::Importer::ALL;
+		if ( !should && import.importer.unwrap == limen::graph::Importer::MESHES ) {
+			const auto* delta = limen::graph::meshDeltaOf( import, (int32_t) index );
 			should = delta && delta->unwrap;
 		}
 		if ( !should ) continue;
@@ -65,7 +65,7 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 			auto uvView  = view["uv"];
 			auto idxView = view["index"];
 
-			UF_ASSERT( posView.valid() && uvView.valid() );
+			LIMEN_ASSERT( posView.valid() && uvView.valid() );
 
 			decl.vertexCount = view.vertex.count;
 			decl.vertexPositionData = posView.data(view.vertex.first);
@@ -78,10 +78,10 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 				decl.indexData = idxView.data(view.index.first);
 
 				switch ( idxView.attribute.descriptor.size ) {
-					case 1: UF_EXCEPTION("xatlas does not support 8-bit indices"); break;
+					case 1: LIMEN_EXCEPTION("xatlas does not support 8-bit indices"); break;
 					case 2: decl.indexFormat = ::xatlas::IndexFormat::UInt16; break;
 					case 4: decl.indexFormat = ::xatlas::IndexFormat::UInt32; break;
-					default: UF_EXCEPTION("unsupported index type"); break;
+					default: LIMEN_EXCEPTION("unsupported index type"); break;
 				}
 			} else {
 				decl.indexCount = 0;
@@ -117,30 +117,30 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 			::xatlas::AddMeshError error = ::xatlas::AddMesh(atlas.pointer, entry.decl, atlas.entries.size());
 			if (error != ::xatlas::AddMeshError::Success) {
 				::xatlas::Destroy(atlas.pointer);
-				UF_EXCEPTION("{}", ::xatlas::StringForEnum(error));
+				LIMEN_EXCEPTION("{}", ::xatlas::StringForEnum(error));
 			}
 		}
 	}
 
 	// pack
-#if UF_XATLAS_UNWRAP_MULTITHREAD
-	auto tasks = uf::thread::schedule(true);
+#if LIMEN_XATLAS_UNWRAP_MULTITHREAD
+	auto tasks = limen::thread::schedule(true);
 #else
-	auto tasks = uf::thread::schedule(false);
+	auto tasks = limen::thread::schedule(false);
 #endif
 	for ( auto& pair : atlases ) {
 		tasks.queue([&]{
 			auto& atlas = pair.second;
 			::xatlas::Generate(atlas.pointer, chartOptions, packOptions);
-			if ( atlas.pointer->atlasCount > 1 ) UF_MSG_WARNING( "xatlas: a lightmap's charts took {} atlases of {} by {}: they lie over each other in one", atlas.pointer->atlasCount, atlas.pointer->width, atlas.pointer->height );
+			if ( atlas.pointer->atlasCount > 1 ) LIMEN_MSG_WARNING( "xatlas: a lightmap's charts took {} atlases of {} by {}: they lie over each other in one", atlas.pointer->atlasCount, atlas.pointer->width, atlas.pointer->height );
 		});
 	}
-	uf::thread::execute( tasks );
+	limen::thread::execute( tasks );
 	// no `baking.resolution`: the size xatlas picked is the page its baker bakes
 	if ( !import.importer.page.x ) {
 		pod::Vector2ui page = {};
 		for ( auto& pair : atlases ) page = { std::max( page.x, (uint32_t) pair.second.pointer->width ), std::max( page.y, (uint32_t) pair.second.pointer->height ) };
-		uf::graph::ownModel( import ).lightmaps.page = page;
+		limen::graph::ownModel( import ).lightmaps.page = page;
 	}
 
 	for ( auto& pair : atlases ) {
@@ -278,17 +278,17 @@ size_t ext::xatlas::unwrap( uf::graph::ImportContext& import ) {
 					} else {
 						uint8_t* dstPtr = static_cast<uint8_t*>(dstAttribute.pointer) + dstAttribute.stride * (dstVertexFirst + j);
 						const uint8_t* srcPtr = static_cast<const uint8_t*>(srcAttribute.pointer) + srcAttribute.stride * (srcView.vertex.first + ref);
-						uf::stl::memcpy(dstPtr, srcPtr, srcAttribute.descriptor.size);
+						limen::stl::memcpy(dstPtr, srcPtr, srcAttribute.descriptor.size);
 					}
 				}
 			}
 
 			if ( mesh.index.count ) {
-				uf::Mesh::Attribute indexAttribute = mesh.index.attributes.front();
+				limen::Mesh::Attribute indexAttribute = mesh.index.attributes.front();
 				uint8_t* dstIndexPtr = static_cast<uint8_t*>(indexAttribute.pointer) + indexAttribute.stride * dstIndexFirst;
 
 				for ( auto idx = 0; idx < xmesh.indexCount; ++idx ) {
-					uf::mesh::setIndex(dstIndexPtr, mesh.index.size, idx, xmesh.indexArray[idx]);
+					limen::mesh::setIndex(dstIndexPtr, mesh.index.size, idx, xmesh.indexArray[idx]);
 				}
 			}
 			mesh.updateDescriptor();

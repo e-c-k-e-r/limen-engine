@@ -1,28 +1,28 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #include "graphic_internal.h"
-#include <uf/ext/vulkan/sharedsets.h>
+#include <limen/ext/vulkan/sharedsets.h>
 
 #define USE_SHARED_PIPELINES 1
 
-uf::stl::unordered_map<size_t, ext::vulkan::Pipeline> ext::vulkan::Pipeline::pipelines;
+limen::stl::unordered_map<size_t, ext::vulkan::Pipeline> ext::vulkan::Pipeline::pipelines;
 
 namespace {
 	// guards Pipeline::pipelines, held across vkCreate*Pipelines, rare
 	std::mutex sharedPipelineMutex;
 	// a lock per shared pipeline, created on demand: the compile takes seconds so only same-pipeline waiters block
-	uf::stl::unordered_map<size_t, std::mutex> sharedPipelineEntryMutexes;
+	limen::stl::unordered_map<size_t, std::mutex> sharedPipelineEntryMutexes;
 
 	size_t sharedPipelineKey( const ext::vulkan::Graphic& graphic, const ext::vulkan::GraphicDescriptor& d ) {
 		auto mix = []( size_t& seed, const void* data, size_t size ) {
 			for ( size_t i = 0; i < size; ++i ) seed = ( seed ^ ((const uint8_t*) data)[i] ) * 1099511628211ull;
 		};
 		size_t seed = d.hash();
-		uf::hash( seed, d.depth.min, d.depth.max, d.bind.point, d.blend.enabled, (int) d.blend.srcColorBlendFactor, (int) d.blend.dstColorBlendFactor, (int) d.blend.colorBlendOp,
+		limen::hash( seed, d.depth.min, d.depth.max, d.bind.point, d.blend.enabled, (int) d.blend.srcColorBlendFactor, (int) d.blend.dstColorBlendFactor, (int) d.blend.colorBlendOp,
 			(int) d.blend.srcAlphaBlendFactor, (int) d.blend.dstAlphaBlendFactor, (int) d.blend.alphaBlendOp, (uint32_t) d.blend.colorWriteMask );
-		for ( auto& attribute : d.inputs.vertex.attributes ) uf::hash( seed, (size_t) attribute.descriptor.size, (int) attribute.descriptor.format );
+		for ( auto& attribute : d.inputs.vertex.attributes ) limen::hash( seed, (size_t) attribute.descriptor.size, (int) attribute.descriptor.format );
 		for ( auto* shader : graphic.material.getShaders( d.pipeline ) ) {
-			uf::hash( seed, shader->filename, (uint32_t) shader->descriptor.stage );
+			limen::hash( seed, shader->filename, (uint32_t) shader->descriptor.stage );
 			if ( size_t size = shader->specializationConstants.size() ) mix( seed, (const void*) shader->specializationConstants, size );
 		}
 		return seed;
@@ -47,19 +47,19 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 	auto shaders = graphic.material.getShaders( descriptor.pipeline );
 	assert( shaders.size() > 0 );
 	
-	uf::stl::vector<VkDescriptorSetLayoutBinding> descriptorSetLayoutBindings;
-	uf::stl::vector<VkPushConstantRange> pushConstantRanges;
-	uf::stl::vector<VkDescriptorPoolSize> poolSizes;
-	uf::stl::unordered_map<VkDescriptorType, uint32_t> descriptorTypes;
+	limen::stl::vector<VkDescriptorSetLayoutBinding> descriptorSetLayoutBindings;
+	limen::stl::vector<VkPushConstantRange> pushConstantRanges;
+	limen::stl::vector<VkDescriptorPoolSize> poolSizes;
+	limen::stl::unordered_map<VkDescriptorType, uint32_t> descriptorTypes;
 
-	uf::stl::vector<VkPipelineColorBlendAttachmentState> blendAttachmentStates;
-	uf::stl::vector<VkPipelineShaderStageCreateInfo> shaderDescriptors;
-	uf::stl::vector<VkSpecializationInfo> shaderSpecializationInfos;
-	uf::stl::vector<VkVertexInputBindingDescription> inputBindingDescriptions;
-	uf::stl::vector<VkVertexInputAttributeDescription> attributeDescriptions;
+	limen::stl::vector<VkPipelineColorBlendAttachmentState> blendAttachmentStates;
+	limen::stl::vector<VkPipelineShaderStageCreateInfo> shaderDescriptors;
+	limen::stl::vector<VkSpecializationInfo> shaderSpecializationInfos;
+	limen::stl::vector<VkVertexInputBindingDescription> inputBindingDescriptions;
+	limen::stl::vector<VkVertexInputAttributeDescription> attributeDescriptions;
 
-	uf::stl::map<uint32_t, uf::stl::vector<VkDescriptorSetLayoutBinding>> pipelineBindingsBySet;
-	uf::stl::map<uint32_t, uf::stl::vector<VkDescriptorBindingFlags>> pipelineBindingFlagsBySet;
+	limen::stl::map<uint32_t, limen::stl::vector<VkDescriptorSetLayoutBinding>> pipelineBindingsBySet;
+	limen::stl::map<uint32_t, limen::stl::vector<VkDescriptorBindingFlags>> pipelineBindingFlagsBySet;
 	
 	{
 		uint32_t maxSetIndex = 0;
@@ -130,7 +130,7 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 
 			// a shared set's layout, not one built from its shaders: the scene's texture table (cube maps at 0, 2D images at 1), a bake's
 			if ( !bindings.empty() ) if ( VkDescriptorSetLayout shared = ext::vulkan::sharedSetLayout( set ) ) {
-				if ( set == ext::vulkan::TEXTURE_SET ) for ( auto& binding : bindings ) UF_ASSERT_MSG( binding.binding == ext::vulkan::TextureTable::BINDING_CUBEMAPS || binding.binding == ext::vulkan::TextureTable::BINDING_TEXTURES, "set {} is the scene's textures: binding {} is not one of theirs", set, binding.binding );
+				if ( set == ext::vulkan::TEXTURE_SET ) for ( auto& binding : bindings ) LIMEN_ASSERT_MSG( binding.binding == ext::vulkan::TextureTable::BINDING_CUBEMAPS || binding.binding == ext::vulkan::TextureTable::BINDING_TEXTURES, "set {} is the scene's textures: binding {} is not one of theirs", set, binding.binding );
 				descriptorSetLayouts[set] = shared;
 				continue;
 			}
@@ -159,9 +159,9 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 		);
 		computePipelineCreateInfo.stage = shader->descriptor;
 		const auto createStarted = std::chrono::steady_clock::now();
-		UF_MSG_DEBUG_IN(Render, "Creating compute pipeline: {}", shader->filename);
+		LIMEN_MSG_DEBUG_IN(Render, "Creating compute pipeline: {}", shader->filename);
 		VK_CHECK_RESULT(vkCreateComputePipelines(device, device.pipelineCache, 1, &computePipelineCreateInfo, nullptr, &pipeline));
-		UF_MSG_DEBUG_IN(Render, "Created compute pipeline: {} in {} ms", shader->filename, std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - createStarted ).count());
+		LIMEN_MSG_DEBUG_IN(Render, "Created compute pipeline: {} in {} ms", shader->filename, std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - createStarted ).count());
 		VK_REGISTER_HANDLE( pipeline );
 	
 		return;
@@ -169,7 +169,7 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 	// Graphic
 	{
 		RenderMode& renderMode = ext::vulkan::getRenderMode( descriptor.renderMode, true );
-		//UF_MSG_DEBUG("RenderMode: {} // {}: {}", descriptor.renderMode, renderMode.getName(), renderMode.getType());
+		//LIMEN_MSG_DEBUG("RenderMode: {} // {}: {}", descriptor.renderMode, renderMode.getName(), renderMode.getType());
 		auto& renderTarget = renderMode.getRenderTarget(descriptor.renderTarget);
 
 		VkPipelineInputAssemblyStateCreateInfo inputAssemblyState = ext::vulkan::initializers::pipelineInputAssemblyStateCreateInfo(
@@ -253,7 +253,7 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 			multisampleState.minSampleShading = 0.25f;
 		}
 
-		uf::stl::vector<VkDynamicState> dynamicStateEnables = {
+		limen::stl::vector<VkDynamicState> dynamicStateEnables = {
 			VK_DYNAMIC_STATE_VIEWPORT,
 			VK_DYNAMIC_STATE_SCISSOR
 		};
@@ -314,24 +314,24 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 
 		const auto createStarted = std::chrono::steady_clock::now();
 		VK_CHECK_RESULT(vkCreateGraphicsPipelines( device, device.pipelineCache, 1, &pipelineCreateInfo, nullptr, &pipeline));
-		if ( const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - createStarted ).count(); 250 < ms ) UF_MSG_DEBUG_IN(Render, "Created graphics pipeline: {} / {} in {} ms", descriptor.renderMode, descriptor.pipeline, ms);
+		if ( const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - createStarted ).count(); 250 < ms ) LIMEN_MSG_DEBUG_IN(Render, "Created graphics pipeline: {} / {} in {} ms", descriptor.renderMode, descriptor.pipeline, ms);
 		VK_REGISTER_HANDLE( pipeline );
 	}
 	return;
 
 PIPELINE_INITIALIZATION_INVALID:
 	VK_DEBUG_VALIDATION_MESSAGE("Pipeline initialization invalid, updating next tick...");
-	uf::thread::queue( uf::thread::get(uf::thread::mainThreadName), [&]{
+	limen::thread::queue( limen::thread::get(limen::thread::mainThreadName), [&]{
 		this->initialize( graphic, descriptor );
 	});
 	return;
 }
 void ext::vulkan::Pipeline::record( const Graphic& graphic, VkCommandBuffer commandBuffer, size_t pass, size_t draw, size_t offset, uint32_t constant ) const {
-	STATIC_THREAD_LOCAL(uf::stl::vector<const Shader*>, shaders);
+	STATIC_THREAD_LOCAL(limen::stl::vector<const Shader*>, shaders);
 	graphic.material.getShaders( descriptor.pipeline, shaders );
 
 	// create dynamic offset ranges
-	STATIC_THREAD_LOCAL(uf::stl::vector<uint32_t>, dynamicOffsets);
+	STATIC_THREAD_LOCAL(limen::stl::vector<uint32_t>, dynamicOffsets);
 
 	RenderMode& renderMode = ext::vulkan::getRenderMode(descriptor.renderMode, true);
 

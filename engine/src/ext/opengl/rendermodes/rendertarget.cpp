@@ -1,11 +1,11 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/opengl.h>
-#include <uf/ext/opengl/rendermodes/rendertarget.h>
-#include <uf/ext/opengl/initializers.h>
-#include <uf/ext/opengl/graphic.h>
+#include <limen/ext/opengl/opengl.h>
+#include <limen/ext/opengl/rendermodes/rendertarget.h>
+#include <limen/ext/opengl/initializers.h>
+#include <limen/ext/opengl/graphic.h>
 
-const uf::stl::string ext::opengl::RenderTargetRenderMode::getType() const {
+const limen::stl::string ext::opengl::RenderTargetRenderMode::getType() const {
 	return "RenderTarget";
 }
 
@@ -40,7 +40,7 @@ void ext::opengl::RenderTargetRenderMode::render() {
 }
 void ext::opengl::RenderTargetRenderMode::pipelineBarrier( GLhandle(VkCommandBuffer) commandBuffer, uint8_t state ) {
 }
-void ext::opengl::RenderTargetRenderMode::createCommandBuffers( const uf::stl::vector<ext::opengl::Graphic*>& graphics ) {
+void ext::opengl::RenderTargetRenderMode::createCommandBuffers( const limen::stl::vector<ext::opengl::Graphic*>& graphics ) {
 	float width = this->width > 0 ? this->width : ext::opengl::settings::width;
 	float height = this->height > 0 ? this->height : ext::opengl::settings::height;
 

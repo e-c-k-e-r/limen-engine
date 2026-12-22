@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 //#include <iostream>
 
@@ -9,7 +9,7 @@
 #include <texconv/vqtools.h>
 #include <texconv/common.h>
 
-static void vectorizeARGB(const ImageContainer& images, uf::stl::vector<Vec<4>>& vectors) {
+static void vectorizeARGB(const ImageContainer& images, limen::stl::vector<Vec<4>>& vectors) {
 	for ( int i = 0; i < images.imageCount(); i++ ) {
 		const Image& img = images.getByIndex(i);
 		for ( int y = 0; y < img.height(); y++ ) {
@@ -26,7 +26,7 @@ static void vectorizeARGB(const ImageContainer& images, uf::stl::vector<Vec<4>>&
 	}
 }
 
-static void devectorizeARGB(const ImageContainer& srcImages, const uf::stl::vector<Vec<4>>& vectors, const VectorQuantizer<4>& vq, uf::stl::vector<Image>& indexedImages, Palette& palette) {
+static void devectorizeARGB(const ImageContainer& srcImages, const limen::stl::vector<Vec<4>>& vectors, const VectorQuantizer<4>& vq, limen::stl::vector<Image>& indexedImages, Palette& palette) {
 	int vindex = 0;
 	for ( int i = 0; i < srcImages.imageCount(); i++ ) {
 		const Image& src = srcImages.getByIndex(i);
@@ -51,12 +51,12 @@ static void devectorizeARGB(const ImageContainer& srcImages, const uf::stl::vect
 	}
 }
 
-void convertToIndexedImages(const ImageContainer& src, const Palette& pal, uf::stl::vector<Image>& dst);
-void writeUncompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages);
-void writeUncompressed8BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages);
-void writeUncompressedPreview(const uf::stl::string& filename, const uf::stl::vector<Image>& indexedImages, const Palette& palette);
-void writeCompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages, const Palette& palette);
-void writeCompressed8BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages, const Palette& palette);
+void convertToIndexedImages(const ImageContainer& src, const Palette& pal, limen::stl::vector<Image>& dst);
+void writeUncompressed4BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages);
+void writeUncompressed8BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages);
+void writeUncompressedPreview(const limen::stl::string& filename, const limen::stl::vector<Image>& indexedImages, const Palette& palette);
+void writeCompressed4BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages, const Palette& palette);
+void writeCompressed8BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages, const Palette& palette);
 
 /*
  * This conversion basically has three modes:
@@ -73,14 +73,14 @@ void writeCompressed8BPPData(std::ostream& stream, const uf::stl::vector<Image>&
  *    Then, using the reduced images as input, perform vector quantization
  *    with a vector dimension of 32 or 64 (2x4 or 4x4 pixel blocks).
  */
-void convertPaletted(std::ostream& stream, const ImageContainer& images, int textureType, const uf::stl::string& palFilename) {
+void convertPaletted(std::ostream& stream, const ImageContainer& images, int textureType, const limen::stl::string& palFilename) {
 	auto palette = convertPaletted(stream, images, textureType);
 	palette.save( palFilename );
 }
 Palette convertPaletted(std::ostream& stream, const ImageContainer& images, int textureType) {
 	const int maxColors = isFormat(textureType, PIXELFORMAT_PAL4BPP) ? 16 : 256;
 	Palette palette(images);
-	uf::stl::vector<Image> indexedImages;
+	limen::stl::vector<Image> indexedImages;
 
 	//qDebug("Palette contains %d colors", palette.colorCount());
 
@@ -90,7 +90,7 @@ Palette convertPaletted(std::ostream& stream, const ImageContainer& images, int 
 		//qDebug("Reducing palette to %d colors", maxColors);
 		palette.clear();
 		VectorQuantizer<4> vq;
-		uf::stl::vector<Vec<4>> vectors;
+		limen::stl::vector<Vec<4>> vectors;
 		vectorizeARGB(images, vectors);
 		vq.compress(vectors, maxColors);
 		devectorizeARGB(images, vectors, vq, indexedImages, palette);
@@ -119,7 +119,7 @@ Palette convertPaletted(std::ostream& stream, const ImageContainer& images, int 
 
 // Converts the src images to indexed images.
 // The indexed images are sorted from smallest to largest.
-void convertToIndexedImages(const ImageContainer& src, const Palette& pal, uf::stl::vector<Image>& dst) {
+void convertToIndexedImages(const ImageContainer& src, const Palette& pal, limen::stl::vector<Image>& dst) {
 	for (int i=0; i<src.imageCount(); i++) {
 		const Image& img = src.getByIndex(i);
 		Image dstImg(img.width(), img.height()/*, Image::Format_ARGB32*/);
@@ -134,7 +134,7 @@ void convertToIndexedImages(const ImageContainer& src, const Palette& pal, uf::s
 	}
 }
 
-void writeUncompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages) {
+void writeUncompressed4BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages) {
 	// Write mipmap offset if necessary
 	if (indexedImages.size() > 1)
 		writeZeroes(stream, MIPMAP_OFFSET_4BPP);
@@ -173,7 +173,7 @@ void writeUncompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image
 	}
 }
 
-void writeUncompressed8BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages) {
+void writeUncompressed8BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages) {
 	// Write mipmap offset if necessary
 	if (indexedImages.size() > 1)
 		writeZeroes(stream, MIPMAP_OFFSET_8BPP);
@@ -225,7 +225,7 @@ static void grab2x4Block(const Image& img, const Palette& pal, const int x, cons
 	vec.setHash(hash);
 }
 
-static void vectorizePalette(const Palette& pal, uf::stl::vector<Vec<4>>& vectors) {
+static void vectorizePalette(const Palette& pal, limen::stl::vector<Vec<4>>& vectors) {
 	for (int i=0; i<pal.colorCount(); i++) {
 		Vec<4> vec;
 		argb2vec(pal.colorAt(i), vec);
@@ -233,7 +233,7 @@ static void vectorizePalette(const Palette& pal, uf::stl::vector<Vec<4>>& vector
 	}
 }
 
-static uint8_t findClosest(const uf::stl::vector<Vec<4>>& vectors, const Vec<4>& vec) {
+static uint8_t findClosest(const limen::stl::vector<Vec<4>>& vectors, const Vec<4>& vec) {
 	uint8_t closestIndex = 0;
 	float closestDistance = Vec<4>::distanceSquared(vectors[0], vec);
 	for (int i=1; i<vectors.size(); i++) {
@@ -246,9 +246,9 @@ static uint8_t findClosest(const uf::stl::vector<Vec<4>>& vectors, const Vec<4>&
 	return closestIndex;
 }
 
-void writeCompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages, const Palette& palette) {
+void writeCompressed4BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages, const Palette& palette) {
 	VectorQuantizer<64> vq;
-	uf::stl::vector<Vec<64>> vectors;
+	limen::stl::vector<Vec<64>> vectors;
 
 	// Vectorize the input images.
 	// Each vector represents a pair of 2x4 pixel blocks. For single images, it's
@@ -335,7 +335,7 @@ void writeCompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image>&
 
 	// The palette needs to be in a vector format for the next part,
 	// since we need to be able to perform searches in it.
-	uf::stl::vector<Vec<4>> vectorizedPalette;
+	limen::stl::vector<Vec<4>> vectorizedPalette;
 	vectorizePalette(palette, vectorizedPalette);
 
 	// Build the codebook
@@ -385,9 +385,9 @@ void writeCompressed4BPPData(std::ostream& stream, const uf::stl::vector<Image>&
 
 
 
-void writeCompressed8BPPData(std::ostream& stream, const uf::stl::vector<Image>& indexedImages, const Palette& palette) {
+void writeCompressed8BPPData(std::ostream& stream, const limen::stl::vector<Image>& indexedImages, const Palette& palette) {
 	VectorQuantizer<32> vq;
-	uf::stl::vector<Vec<32>> vectors;
+	limen::stl::vector<Vec<32>> vectors;
 
 	// Vectorize the input images.
 	// Each vector represents a 2x4 pixel block.
@@ -423,7 +423,7 @@ void writeCompressed8BPPData(std::ostream& stream, const uf::stl::vector<Image>&
 
 	// The palette needs to be in a vector format for the next part,
 	// since we need to be able to perform searches in it.
-	uf::stl::vector<Vec<4>> vectorizedPalette;
+	limen::stl::vector<Vec<4>> vectorizedPalette;
 	vectorizePalette(palette, vectorizedPalette);
 
 	// Build the codebook

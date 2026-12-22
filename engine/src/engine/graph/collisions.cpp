@@ -1,12 +1,12 @@
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/settings/settings.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/engine/object/object.h>
-#include <uf/engine/asset/asset.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/audio/audio.h>
-#include <uf/utils/mesh/mesh.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/settings/settings.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/engine/object/object.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/audio/audio.h>
+#include <limen/utils/mesh/mesh.h>
 
 // impact and scrape sounds of graph bodies, see graph.h
 namespace {
@@ -14,42 +14,42 @@ namespace {
 	struct Settings {
 		float impactMinimum = 1.0f, impactHard = 4.0f, impactLoudest = 8.0f, impactEvery = 0.1f;
 		float scrapeMinimum = 0.5f, scrapeRough = 3.0f, scrapeLoudest = 5.0f;
-		static const uf::property::Table& properties() {
+		static const limen::property::Table& properties() {
 			using Self = Settings;
-			static const auto table = uf::property::table<Self>( "collisions", {
-				UF_PROPERTY( impactMinimum, "impact.minimum", "min impact speed for a sound, m/s" ).min( 0 ),
-				UF_PROPERTY( impactHard, "impact.hard", "hard sound speed, m/s" ).min( 0 ),
-				UF_PROPERTY( impactLoudest, "impact.loudest", "loudest impact speed, m/s" ).min( 0 ),
-				UF_PROPERTY( impactEvery, "impact.every", "min seconds between a body's sounds" ).min( 0 ),
-				UF_PROPERTY( scrapeMinimum, "scrape.minimum", "min scrape speed, m/s" ).min( 0 ),
-				UF_PROPERTY( scrapeRough, "scrape.rough", "rough scrape speed, m/s" ).min( 0 ),
-				UF_PROPERTY( scrapeLoudest, "scrape.loudest", "loudest scrape speed, m/s" ).min( 0 ),
+			static const auto table = limen::property::table<Self>( "collisions", {
+				LIMEN_PROPERTY( impactMinimum, "impact.minimum", "min impact speed for a sound, m/s" ).min( 0 ),
+				LIMEN_PROPERTY( impactHard, "impact.hard", "hard sound speed, m/s" ).min( 0 ),
+				LIMEN_PROPERTY( impactLoudest, "impact.loudest", "loudest impact speed, m/s" ).min( 0 ),
+				LIMEN_PROPERTY( impactEvery, "impact.every", "min seconds between a body's sounds" ).min( 0 ),
+				LIMEN_PROPERTY( scrapeMinimum, "scrape.minimum", "min scrape speed, m/s" ).min( 0 ),
+				LIMEN_PROPERTY( scrapeRough, "scrape.rough", "rough scrape speed, m/s" ).min( 0 ),
+				LIMEN_PROPERTY( scrapeLoudest, "scrape.loudest", "loudest scrape speed, m/s" ).min( 0 ),
 			} );
 			return table;
 		}
 	} settings;
-	static uf::StaticInitialization settingsBlock( []{ uf::settings::add( "engine.audio.collisions", ::settings ); } );
+	static limen::StaticInitialization settingsBlock( []{ limen::settings::add( "engine.audio.collisions", ::settings ); } );
 
 	// per body: its instance root and material, -1 none, found once; its last impact time; its scrape
 	struct Held {
-		uf::Object* root = NULL;
+		limen::Object* root = NULL;
 		int32_t material = -1;
 		double impacted = -1.0;
 		bool scraping = false, slid = false;
 	};
 	struct State {
-		const uf::physics::World* world = NULL;
+		const limen::physics::World* world = NULL;
 		uint32_t revision = ~0u;
-		uf::stl::unordered_map<const pod::PhysicsBody*, Held> held;
+		limen::stl::unordered_map<const pod::PhysicsBody*, Held> held;
 	};
 
-	uf::Object* parentOf( uf::Object& object ) { return object.hasParent() ? &object.getParent().as<uf::Object>() : NULL; }
+	limen::Object* parentOf( limen::Object& object ) { return object.hasParent() ? &object.getParent().as<limen::Object>() : NULL; }
 
 	// the first draw's material of a graph's mesh, -1 for none
-	int32_t materialOfMesh( uf::Object& root, int32_t mesh ) {
-		const auto& meshes = uf::graph::modelOf( root ).meshes;
+	int32_t materialOfMesh( limen::Object& root, int32_t mesh ) {
+		const auto& meshes = limen::graph::modelOf( root ).meshes;
 		if ( mesh < 0 || (size_t) mesh >= meshes.size() ) return -1;
-		const auto& held = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives.map;
+		const auto& held = limen::graph::ofHolder<limen::graph::Resources>( root ).primitives.map;
 		auto found = held.find( meshes[mesh] );
 		if ( found == held.end() || found->second.empty() ) return -1;
 		return (int32_t) found->second.front().instance.materialID;
@@ -58,10 +58,10 @@ namespace {
 	Held heldOf( const pod::PhysicsBody& body ) {
 		Held held;
 		if ( !body.object ) return held;
-		for ( uf::Object* at = body.object; at; at = ::parentOf( *at ) ) {
-			if ( !at->hasComponent<uf::graph::Instance>() ) continue;
-			const int32_t index = uf::graph::nodeIn( *at, *body.object );
-			const auto& model = uf::graph::modelOf( *at );
+		for ( limen::Object* at = body.object; at; at = ::parentOf( *at ) ) {
+			if ( !at->hasComponent<limen::graph::Instance>() ) continue;
+			const int32_t index = limen::graph::nodeIn( *at, *body.object );
+			const auto& model = limen::graph::modelOf( *at );
 			const pod::Node* node = index >= 0 ? &model.nodes[index] : NULL;
 			if ( !node && at != body.object ) return held;
 			held.root = at;
@@ -72,54 +72,54 @@ namespace {
 		return held;
 	}
 	// a mesh's triangle's material, -1 for none
-	int32_t materialOfFeature( const pod::PhysicsBody& body, uint32_t feature, uf::Object& root ) {
+	int32_t materialOfFeature( const pod::PhysicsBody& body, uint32_t feature, limen::Object& root ) {
 		if ( body.collider.type != pod::ShapeType::MESH || !body.collider.mesh.mesh ) return -1;
-		return uf::graph::materialOf( uf::graph::ofHolder<uf::graph::Resources>( root ), *body.collider.mesh.mesh, feature );
+		return limen::graph::materialOf( limen::graph::ofHolder<limen::graph::Resources>( root ), *body.collider.mesh.mesh, feature );
 	}
 
 	// plays on the body's entity; `unique` keeps one per key, a scrape loops if its wave loops; null if the file is missing
-	pod::AudioSource* play( uf::Object& object, const uf::sound::Wave& sound, float loudness, const char* key, bool unique ) {
+	pod::AudioSource* play( limen::Object& object, const limen::sound::Wave& sound, float loudness, const char* key, bool unique ) {
 		if ( sound.filename.empty() ) return NULL;
-		uf::stl::string filename = sound.filename;
-		if ( !uf::asset::has( filename ) ) {
-			auto payload = uf::asset::resolveToPayload( filename, "" );
-			payload.type = uf::asset::Type::AUDIO;
+		limen::stl::string filename = sound.filename;
+		if ( !limen::asset::has( filename ) ) {
+			auto payload = limen::asset::resolveToPayload( filename, "" );
+			payload.type = limen::asset::Type::AUDIO;
 			payload.audio.streamed = 0;
-			filename = uf::asset::load( payload );
+			filename = limen::asset::load( payload );
 			if ( filename.empty() ) return NULL;
 		}
-		auto* clip = &uf::asset::get<pod::AudioClip>( filename );
-		auto& emitter = object.getComponent<uf::AudioEmitter>();
-		auto& source = emitter.emit( key ? uf::stl::string( key ) : filename, clip, unique );
-		uf::audio::spatial( source, true );
-		uf::audio::loop( source, unique && clip->info.loop.has );
-		uf::audio::pitch( source, sound.pitch );
-		uf::audio::gain( source, sound.volume * loudness );
+		auto* clip = &limen::asset::get<pod::AudioClip>( filename );
+		auto& emitter = object.getComponent<limen::AudioEmitter>();
+		auto& source = emitter.emit( key ? limen::stl::string( key ) : filename, clip, unique );
+		limen::audio::spatial( source, true );
+		limen::audio::loop( source, unique && clip->info.loop.has );
+		limen::audio::pitch( source, sound.pitch );
+		limen::audio::gain( source, sound.volume * loudness );
 		if ( !source.alSource.playing() ) {
-			uf::audio::play( source );
-			UF_MSG_DEBUG_IN( Audio, "{}: {} at {}{}", object.name(), filename, loudness, source.settings.loop ? " (looped)" : "" );
+			limen::audio::play( source );
+			LIMEN_MSG_DEBUG_IN( Audio, "{}: {} at {}{}", object.name(), filename, loudness, source.settings.loop ? " (looped)" : "" );
 		}
-		object.wake(); // uf::ObjectBehavior moves its emitter with it
+		object.wake(); // limen::ObjectBehavior moves its emitter with it
 		return &source;
 	}
-	void stopScrape( uf::Object& object ) {
-		if ( !object.hasComponent<uf::AudioEmitter>() ) return;
-		auto& emitter = object.getComponent<uf::AudioEmitter>();
+	void stopScrape( limen::Object& object ) {
+		if ( !object.hasComponent<limen::AudioEmitter>() ) return;
+		auto& emitter = object.getComponent<limen::AudioEmitter>();
 		if ( !emitter.has( "scrape" ) ) return;
 		auto& source = emitter.get( "scrape" );
-		uf::audio::loop( source, false ); // a stopped source that still loops is kept
-		uf::audio::stop( source );
+		limen::audio::loop( source, false ); // a stopped source that still loops is kept
+		limen::audio::stop( source );
 		object.wake();
-		UF_MSG_DEBUG_IN( Audio, "{}: its scrape stops", object.name() );
+		LIMEN_MSG_DEBUG_IN( Audio, "{}: its scrape stops", object.name() );
 	}
 }
 
-void uf::graph::soundCollisions( uf::physics::World& world ) {
+void limen::graph::soundCollisions( limen::physics::World& world ) {
 	const auto& settings = ::settings;
 	static State state;
 	if ( state.world != &world || state.revision != world.bodiesRevision ) {
 		// bodies changed: found again, keeping the scrapes of those still here; a removed body's scrape was removed with its entity
-		uf::stl::unordered_map<const pod::PhysicsBody*, Held> scraping;
+		limen::stl::unordered_map<const pod::PhysicsBody*, Held> scraping;
 		if ( state.world == &world ) for ( auto& [ body, held ] : state.held ) {
 			if ( !held.scraping || std::find( world.bodies.begin(), world.bodies.end(), body ) == world.bodies.end() ) continue;
 			auto& again = scraping[body] = ::heldOf( *body );
@@ -129,8 +129,8 @@ void uf::graph::soundCollisions( uf::physics::World& world ) {
 		state.world = &world;
 		state.revision = world.bodiesRevision;
 	}
-	const auto& events = uf::physics::getCollisionEvents( world );
-	const double now = uf::physics::time::current;
+	const auto& events = limen::physics::getCollisionEvents( world );
+	const double now = limen::physics::time::current;
 	auto heldOf = [&]( const pod::PhysicsBody* body ) -> Held& {
 		auto found = state.held.find( body );
 		if ( found != state.held.end() ) return found->second;
@@ -146,10 +146,10 @@ void uf::graph::soundCollisions( uf::physics::World& world ) {
 		// how fast they slide along each other where they press on each other
 		float sliding = 0.0f;
 		if ( event.state == pod::CollisionState::SUSTAIN && event.impulse > 0.0f ) {
-			auto at = [&]( const pod::PhysicsBody& b ) { return b.velocity + uf::vector::cross( b.angularVelocity, event.point - b.sim.position ); };
+			auto at = [&]( const pod::PhysicsBody& b ) { return b.velocity + limen::vector::cross( b.angularVelocity, event.point - b.sim.position ); };
 			const pod::Vector3f relative = at( *event.a ) - at( *event.b );
-			const pod::Vector3f along = relative - event.normal * uf::vector::dot( relative, event.normal );
-			sliding = uf::vector::norm( along );
+			const pod::Vector3f along = relative - event.normal * limen::vector::dot( relative, event.normal );
+			sliding = limen::vector::norm( along );
 		}
 		const bool impact = event.approach >= settings.impactMinimum, scrape = sliding >= settings.scrapeMinimum;
 		if ( !impact && !scrape ) continue;
@@ -166,16 +166,16 @@ void uf::graph::soundCollisions( uf::physics::World& world ) {
 			if ( impact && now - held.impacted >= settings.impactEvery ) {
 				held.impacted = now;
 				const float loudness = std::min( 1.0f, ( event.approach * event.approach ) / ( settings.impactLoudest * settings.impactLoudest ) );
-				::play( object, uf::sound::waveOf( material, event.approach >= settings.impactHard ? "impacthard" : "impactsoft" ), loudness, NULL, false );
+				::play( object, limen::sound::waveOf( material, event.approach >= settings.impactHard ? "impacthard" : "impactsoft" ), loudness, NULL, false );
 			}
 			if ( scrape ) {
 				const float loudness = std::min( 1.0f, sliding / settings.scrapeLoudest );
 				held.slid = true;
-				if ( held.scraping && object.hasComponent<uf::AudioEmitter>() && object.getComponent<uf::AudioEmitter>().has( "scrape" ) ) {
-					auto& source = object.getComponent<uf::AudioEmitter>().get( "scrape" );
-					if ( source.alSource.playing() ) { uf::audio::gain( source, loudness ); continue; }
+				if ( held.scraping && object.hasComponent<limen::AudioEmitter>() && object.getComponent<limen::AudioEmitter>().has( "scrape" ) ) {
+					auto& source = object.getComponent<limen::AudioEmitter>().get( "scrape" );
+					if ( source.alSource.playing() ) { limen::audio::gain( source, loudness ); continue; }
 				}
-				held.scraping = ::play( object, uf::sound::waveOf( material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
+				held.scraping = ::play( object, limen::sound::waveOf( material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
 			}
 		}
 	}

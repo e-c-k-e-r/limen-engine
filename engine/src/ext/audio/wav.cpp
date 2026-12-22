@@ -1,18 +1,18 @@
-#include <uf/config.h>
-#if UF_USE_WAV
-#if UF_USE_OPENAL
-#include <uf/ext/openal/openal.h>
+#include <limen/config.h>
+#if LIMEN_USE_WAV
+#if LIMEN_USE_OPENAL
+#include <limen/ext/openal/openal.h>
 #endif
 
-#if UF_USE_AICA
-#include <uf/ext/aica/aica.h>
+#if LIMEN_USE_AICA
+#include <limen/ext/aica/aica.h>
 #endif
 
-#include <uf/ext/audio/wav.h>
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
-#include <uf/utils/io/vfs.h>
+#include <limen/ext/audio/wav.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
+#include <limen/utils/io/vfs.h>
 #include <cstdio>
 #include <cstring>
 
@@ -77,21 +77,21 @@ namespace {
 				if ( framesRead == 0 ) {
 					zeroFrameReads++;
 					if ( zeroFrameReads > 3 ) {
-						UF_MSG_WARNING("WAV: Stream break forced to prevent infinite loop on: {}", clip->filename);
+						LIMEN_MSG_WARNING("WAV: Stream break forced to prevent infinite loop on: {}", clip->filename);
 						break;
 					}
 
 					if ( !source->info.pending.empty() ) {
-						uf::stl::string nextFile = source->info.pending.front();
+						limen::stl::string nextFile = source->info.pending.front();
 						source->info.pending.erase(source->info.pending.begin());
 
 						drwav_uninit(wav);
 
 						if ( ctx->file ) ctx->file.close(ctx->file.handle);
-						ctx->file = uf::vfs::open( nextFile );
+						ctx->file = limen::vfs::open( nextFile );
 
 						if ( !drwav_init(wav, funs::read, funs::seek, funs::tell, ctx, nullptr) ) {
-							UF_MSG_ERROR("Transition failed! Could not open: {}", nextFile);
+							LIMEN_MSG_ERROR("Transition failed! Could not open: {}", nextFile);
 							break;
 						}
 
@@ -114,7 +114,7 @@ namespace {
 
 			int totalBytes = (int)(totalFramesRead * frameSize);
 
-		#if UF_USE_AICA
+		#if LIMEN_USE_AICA
 			int alignedBytes = (totalBytes + 31) & ~31;
 			if ( alignedBytes > req_bytes ) alignedBytes = req_bytes;
 			if ( alignedBytes > totalBytes ) {
@@ -141,7 +141,7 @@ namespace {
 		if (channels == 1) clip.info.format = AL_FORMAT_MONO16;
 		else if (channels == 2) clip.info.format = AL_FORMAT_STEREO16;
 		else {
-			UF_MSG_ERROR("WAV: unrecognized format: {} channels", channels);
+			LIMEN_MSG_ERROR("WAV: unrecognized format: {} channels", channels);
 			return false;
 		}
 		return true;
@@ -176,15 +176,15 @@ namespace {
 
 void ext::wav::load( pod::AudioClip& clip ) {
 	DrWavVfsContext* ctx = new DrWavVfsContext();
-	ctx->file = uf::vfs::open(clip.filename);
+	ctx->file = limen::vfs::open(clip.filename);
 	if ( !ctx->file ) {
-		UF_MSG_ERROR("WAV: failed to open file: {}", clip.filename);
+		LIMEN_MSG_ERROR("WAV: failed to open file: {}", clip.filename);
 		delete ctx;
 		return;
 	}
 
 	if ( !drwav_init_with_metadata(&ctx->wav, funs::read, funs::seek, funs::tell, ctx, 0, nullptr) ) { // (its chunks past the samples too: where it loops)
-		UF_MSG_ERROR("Could not open WAV file: {}", clip.filename);
+		LIMEN_MSG_ERROR("Could not open WAV file: {}", clip.filename);
 		delete ctx;
 		return;
 	}
@@ -202,7 +202,7 @@ void ext::wav::load( pod::AudioClip& clip ) {
 		return;
 	}
 
-	UF_MSG_DEBUG_IN(Audio, "filename={}, streamed={}", clip.filename, clip.streamed);
+	LIMEN_MSG_DEBUG_IN(Audio, "filename={}, streamed={}", clip.filename, clip.streamed);
 	if ( !clip.streamed ) {
 		pod::PCM pcm;
 		if ( funs::decode( &ctx->wav, pcm ) ) {
@@ -225,31 +225,31 @@ void ext::wav::open( pod::AudioSource& source ) {
 	source.streamBuffers.initialize(source.settings.buffers);
 
 	DrWavVfsContext* ctx = new DrWavVfsContext();
-	ctx->file = uf::vfs::open(clip->filename);
+	ctx->file = limen::vfs::open(clip->filename);
 	if ( !ctx->file ) {
-		UF_MSG_ERROR("WAV: failed to open file: {}", clip->filename);
+		LIMEN_MSG_ERROR("WAV: failed to open file: {}", clip->filename);
 		delete ctx;
 		return;
 	}
 
 	if ( !drwav_init(&ctx->wav, funs::read, funs::seek, funs::tell, ctx, nullptr) ) {
-		UF_MSG_ERROR("WAV: failed to open file: {}", clip->filename);
+		LIMEN_MSG_ERROR("WAV: failed to open file: {}", clip->filename);
 		delete ctx; return;
 	}
 
 	source.streamState.handle = (void*) ctx;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.set( AL_STREAM_FILL_CALLBACK, (ALint*)(funs::fill_buffer) );
 	source.streamBuffers.set( AL_STREAM_USER_DATA, (ALint*)(&source) );
 	source.alSource.set(AL_BUFFER, (ALint)(source.streamBuffers.getIndex(0)));
 	source.streamBuffers.buffer( clip->info.format, NULL, 0, clip->info.frequency );
 #else
-	uint8_t buffer[uf::audio::bufferSize];
+	uint8_t buffer[limen::audio::bufferSize];
 	uint8_t queuedBuffers = 0;
 
 	for ( ; queuedBuffers < source.settings.buffers; ++queuedBuffers ) {
-		int totalRead = funs::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		int totalRead = funs::fill_buffer(&source, buffer, limen::audio::bufferSize);
 		if ( totalRead == 0 ) break;
 
 		ext::al::Buffer::buffer( source.streamBuffers.getIndex(queuedBuffers), clip->info.format, buffer, totalRead, clip->info.frequency);
@@ -267,7 +267,7 @@ void ext::wav::update( pod::AudioSource& source ) {
 	pod::AudioClip* clip = source.clip;
 	if ( !clip || !clip->streamed || !source.streamState.handle ) return;
 
-#if UF_USE_AICA
+#if LIMEN_USE_AICA
 	source.streamBuffers.poll();
 #else
 	DrWavVfsContext* ctx = (DrWavVfsContext*) source.streamState.handle;
@@ -280,8 +280,8 @@ void ext::wav::update( pod::AudioSource& source ) {
 	bool hasData = (ctx->file.tell(ctx->file.handle) < clip->info.size) || !source.info.pending.empty() || source.settings.loop;
 
 	auto fillAndQueueBuffer = [&](ALuint index) -> bool {
-		uint8_t buffer[uf::audio::bufferSize];
-		int totalRead = funs::fill_buffer(&source, buffer, uf::audio::bufferSize);
+		uint8_t buffer[limen::audio::bufferSize];
+		int totalRead = funs::fill_buffer(&source, buffer, limen::audio::bufferSize);
 
 		if ( totalRead > 0 ) {
 			ext::al::Buffer::buffer(index, clip->info.format, buffer, totalRead, clip->info.frequency);
@@ -325,7 +325,7 @@ void ext::wav::close( pod::AudioClip& clip ) {
 void ext::wav::close(pod::AudioSource& source) {
 	if ( !source.clip || !source.clip->streamed ) return;
 
-#if !UF_USE_AICA
+#if !LIMEN_USE_AICA
 	ALint queued;
 	source.alSource.get(AL_BUFFERS_QUEUED, queued);
 	while ( queued-- ) {
@@ -344,16 +344,16 @@ void ext::wav::close(pod::AudioSource& source) {
 	}
 }
 
-bool ext::wav::decode( const uf::stl::string& filename, pod::PCM& outPcm ) {
+bool ext::wav::decode( const limen::stl::string& filename, pod::PCM& outPcm ) {
 	DrWavVfsContext ctx;
-	ctx.file = uf::vfs::open(filename);
+	ctx.file = limen::vfs::open(filename);
 	if ( !ctx.file ) {
-		UF_MSG_ERROR("WAV Decoder: Failed to open file: {}", filename);
+		LIMEN_MSG_ERROR("WAV Decoder: Failed to open file: {}", filename);
 		return false;
 	}
 
 	if ( !drwav_init_with_metadata(&ctx.wav, funs::read, funs::seek, funs::tell, &ctx, 0, nullptr) ) {
-		UF_MSG_ERROR("WAV Decoder: Failed to initialize decoder on: {}", filename);
+		LIMEN_MSG_ERROR("WAV Decoder: Failed to initialize decoder on: {}", filename);
 		return false;
 	}
 
@@ -363,9 +363,9 @@ bool ext::wav::decode( const uf::stl::string& filename, pod::PCM& outPcm ) {
 	return result;
 }
 
-#if UF_USE_WAV_ENCODER
-uf::stl::vector<uint8_t> ext::wav::encode( const pod::PCM& pcm ) {
-	uf::stl::vector<uint8_t> output;
+#if LIMEN_USE_WAV_ENCODER
+limen::stl::vector<uint8_t> ext::wav::encode( const pod::PCM& pcm ) {
+	limen::stl::vector<uint8_t> output;
 
 	struct WAVHeader {
 		char riff[4] = {'R', 'I', 'F', 'F'};
@@ -391,7 +391,7 @@ uf::stl::vector<uint8_t> ext::wav::encode( const pod::PCM& pcm ) {
 	header.data_size = (uint32_t)(pcm.samples.size() * sizeof(int16_t));
 	header.overallSize = sizeof(WAVHeader) - 8 + header.data_size;
 
-	uf::stl::writer writer(output);
+	limen::stl::writer writer(output);
 	writer.write(header);
 	writer.write(pcm.samples.data(), pcm.samples.size());
 

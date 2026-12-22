@@ -1,16 +1,16 @@
 // a model's picture drawn on the CPU for the spawn menu's icons, from its triangles and textures loaded into a store of its own
-#include <uf/engine/graph/icon.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/utils/math/transform.h>
-#include <uf/utils/math/matrix.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/utils/io/file.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/memory/unordered_set.h>
-#include <uf/utils/math/hash.h>
+#include <limen/engine/graph/icon.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/math/matrix.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/memory/unordered_set.h>
+#include <limen/utils/math/hash.h>
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +18,7 @@
 #include <mutex>
 
 namespace {
-	using Triangle = uf::graph::pictures::Triangle;
+	using Triangle = limen::graph::pictures::Triangle;
 
 	// an image's colour at a uv, bilinear, repeating; 8-bit channels: 1 grey, 3 RGB, 4 RGBA
 	pod::Vector4f sample( const pod::Image& image, pod::Vector2f uv ) {
@@ -37,35 +37,35 @@ namespace {
 			return pod::Vector4f{ p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, channels == 4 ? p[3] / 255.0f : 1.0f };
 		};
 		const auto a = at( x0, y0 ), b = at( x0 + 1, y0 ), c = at( x0, y0 + 1 ), d = at( x0 + 1, y0 + 1 );
-		return uf::vector::mix( uf::vector::mix( a, b, fx ), uf::vector::mix( c, d, fx ), fy );
+		return limen::vector::mix( limen::vector::mix( a, b, fx ), limen::vector::mix( c, d, fx ), fy );
 	}
 }
 
-pod::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye ) {
+pod::Image limen::graph::pictures::draw( const limen::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye ) {
 	const uint32_t fine = size * 2; // drawn at twice the size and halved, for smooth edges
-	uf::stl::vector<pod::Vector4f> colour( (size_t) fine * fine, pod::Vector4f{ 0, 0, 0, 0 } );
-	uf::stl::vector<float> depth( (size_t) fine * fine, std::numeric_limits<float>::max() );
+	limen::stl::vector<pod::Vector4f> colour( (size_t) fine * fine, pod::Vector4f{ 0, 0, 0, 0 } );
+	limen::stl::vector<float> depth( (size_t) fine * fine, std::numeric_limits<float>::max() );
 
 	// the eye's axes: looking along -toEye, up as near the world's as it can be
-	const pod::Vector3f back = uf::vector::normalize( toEye );
-	pod::Vector3f right = uf::vector::cross( pod::Vector3f{ 0, 1, 0 }, back );
-	if ( uf::vector::dot( right, right ) < 1.0e-6f ) right = { 1, 0, 0 };
-	right = uf::vector::normalize( right );
-	const pod::Vector3f up = uf::vector::cross( back, right );
-	const auto project = [&]( const pod::Vector3f& p ) { return pod::Vector3f{ uf::vector::dot( p, right ), uf::vector::dot( p, up ), -uf::vector::dot( p, back ) }; }; // z: away from the eye
+	const pod::Vector3f back = limen::vector::normalize( toEye );
+	pod::Vector3f right = limen::vector::cross( pod::Vector3f{ 0, 1, 0 }, back );
+	if ( limen::vector::dot( right, right ) < 1.0e-6f ) right = { 1, 0, 0 };
+	right = limen::vector::normalize( right );
+	const pod::Vector3f up = limen::vector::cross( back, right );
+	const auto project = [&]( const pod::Vector3f& p ) { return pod::Vector3f{ limen::vector::dot( p, right ), limen::vector::dot( p, up ), -limen::vector::dot( p, back ) }; }; // z: away from the eye
 
 	// framed: its projected bounds fit the square with a margin
 	float x0 = std::numeric_limits<float>::max(), y0 = x0, x1 = -x0, y1 = -x0;
 	for ( const auto& t : triangles ) for ( const auto& p : t.position ) { const auto q = project( p ); x0 = std::min( x0, q.x ); x1 = std::max( x1, q.x ); y0 = std::min( y0, q.y ); y1 = std::max( y1, q.y ); }
 	pod::Image out;
-	uf::stl::vector<uint8_t> pixels( (size_t) size * size * 4, 0 );
-	if ( triangles.empty() || x1 <= x0 || y1 <= y0 ) { uf::image::load( out, pixels.data(), { size, size }, 8, 4 ); return out; }
+	limen::stl::vector<uint8_t> pixels( (size_t) size * size * 4, 0 );
+	if ( triangles.empty() || x1 <= x0 || y1 <= y0 ) { limen::image::load( out, pixels.data(), { size, size }, 8, 4 ); return out; }
 	const float span = std::max( x1 - x0, y1 - y0 ) * 1.08f, cx = ( x0 + x1 ) * 0.5f, cy = ( y0 + y1 ) * 0.5f;
 	const float scale = fine / span;
 	const auto toScreen = [&]( const pod::Vector3f& q ) { return pod::Vector3f{ ( q.x - cx ) * scale + fine * 0.5f, ( cy - q.y ) * scale + fine * 0.5f, q.z }; };
 
 	// a key light from over the eye's left, a little fill
-	const pod::Vector3f light = uf::vector::normalize( up * 1.2f + back * 0.8f - right * 0.6f );
+	const pod::Vector3f light = limen::vector::normalize( up * 1.2f + back * 0.8f - right * 0.6f );
 	for ( const auto& t : triangles ) {
 		pod::Vector3f s[3];
 		for ( int i = 0; i < 3; ++i ) s[i] = toScreen( project( t.position[i] ) );
@@ -89,10 +89,10 @@ pod::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles
 				albedo = albedo * sample( *t.image, uv );
 				if ( t.cutout && albedo.w < 0.5f ) continue;
 			}
-			pod::Vector3f n = uf::vector::normalize( t.normal[0] * w0 + t.normal[1] * w1 + t.normal[2] * w2 );
-			if ( uf::vector::dot( n, n ) < 0.5f ) n = uf::vector::normalize( uf::vector::cross( t.position[1] - t.position[0], t.position[2] - t.position[0] ) );
-			if ( uf::vector::dot( n, back ) < 0 ) n = n * -1.0f; // the side facing the eye
-			const float shade = 0.4f + 0.75f * std::max( 0.0f, uf::vector::dot( n, light ) );
+			pod::Vector3f n = limen::vector::normalize( t.normal[0] * w0 + t.normal[1] * w1 + t.normal[2] * w2 );
+			if ( limen::vector::dot( n, n ) < 0.5f ) n = limen::vector::normalize( limen::vector::cross( t.position[1] - t.position[0], t.position[2] - t.position[0] ) );
+			if ( limen::vector::dot( n, back ) < 0 ) n = n * -1.0f; // the side facing the eye
+			const float shade = 0.4f + 0.75f * std::max( 0.0f, limen::vector::dot( n, light ) );
 			depth[at] = z;
 			colour[at] = { std::min( 1.0f, albedo.x * shade ), std::min( 1.0f, albedo.y * shade ), std::min( 1.0f, albedo.z * shade ), 1.0f };
 		}
@@ -106,26 +106,26 @@ pod::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles
 		if ( sum.w > 0 ) { p[0] = (uint8_t) std::lround( sum.x / sum.w * 255 ); p[1] = (uint8_t) std::lround( sum.y / sum.w * 255 ); p[2] = (uint8_t) std::lround( sum.z / sum.w * 255 ); }
 		p[3] = (uint8_t) std::lround( a * 255 );
 	}
-	uf::image::load( out, pixels.data(), { size, size }, 8, 4 );
+	limen::image::load( out, pixels.data(), { size, size }, 8, 4 );
 	return out;
 }
 
-bool uf::graph::picture( const uf::stl::string& model, pod::Image& out, uint32_t size ) {
-	uf::graph::ImportContext import;
-	uf::description::Builder overrides;
+bool limen::graph::picture( const limen::stl::string& model, pod::Image& out, uint32_t size ) {
+	limen::graph::ImportContext import;
+	limen::description::Builder overrides;
 	overrides.set( "graph.storage.own", true ); // not the scene's: nothing goes to the GPU, and it is freed with the import
 	overrides.set( "graph.exporter.enabled", false );
-	overrides.set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE );
+	overrides.set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE );
 	overrides.set( "graph.exporter.optimize.enabled", false );
 	overrides.set( "graph.baking.enabled", false );
-	overrides.set( "graph.stream.enabled", uf::property::Toggle::OFF ); // its meshes read now, to draw from
+	overrides.set( "graph.stream.enabled", limen::property::Toggle::OFF ); // its meshes read now, to draw from
 	overrides.set( "graph.renderer.render", false );
-	import.layers = { std::make_shared<const uf::description::Description>( overrides.build() ) };
-	uf::graph::load( import, model );
+	import.layers = { std::make_shared<const limen::description::Description>( overrides.build() ) };
+	limen::graph::load( import, model );
 	if ( !import.store ) return false;
-	auto& resources = import.store->getComponent<uf::graph::Resources>(); // the import's own store
+	auto& resources = import.store->getComponent<limen::graph::Resources>(); // the import's own store
 
-	uf::stl::vector<Triangle> triangles;
+	limen::stl::vector<Triangle> triangles;
 	const auto& graphModel = *import.model;
 	for ( size_t index = 0; index < graphModel.nodes.size(); ++index ) {
 		const auto& node = graphModel.nodes[index];
@@ -133,7 +133,7 @@ bool uf::graph::picture( const uf::stl::string& model, pod::Image& out, uint32_t
 		auto mesh = resources.meshes.map.find( graphModel.meshes[node.mesh] );
 		auto primitives = resources.primitives.map.find( graphModel.meshes[node.mesh] );
 		if ( mesh == resources.meshes.map.end() ) continue;
-		const pod::Matrix4f place = uf::graph::placeOf( import, (int32_t) index );
+		const pod::Matrix4f place = limen::graph::placeOf( import, (int32_t) index );
 
 		const auto views = mesh->second.makeViews( { "position", "uv", "normal" } );
 		for ( size_t v = 0; v < views.size(); ++v ) {
@@ -166,39 +166,39 @@ bool uf::graph::picture( const uf::stl::string& model, pod::Image& out, uint32_t
 			for ( size_t i = 0; i + 2 < view.index.count; i += 3 ) {
 				Triangle t = base;
 				for ( int k = 0; k < 3; ++k ) {
-					const size_t index = uf::mesh::fetchIndex( view, i + k );
-					t.position[k] = uf::matrix::multiply( place, uf::mesh::fetchVertex( view, positions, index ) );
-					if ( uvs ) t.uv[k] = uf::mesh::fetchVertexAttribute<pod::Vector2f>( view, view["uv"], index );
-					if ( normals ) t.normal[k] = uf::matrix::multiply( place, uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, view["normal"], index ), 0.0f );
+					const size_t index = limen::mesh::fetchIndex( view, i + k );
+					t.position[k] = limen::matrix::multiply( place, limen::mesh::fetchVertex( view, positions, index ) );
+					if ( uvs ) t.uv[k] = limen::mesh::fetchVertexAttribute<pod::Vector2f>( view, view["uv"], index );
+					if ( normals ) t.normal[k] = limen::matrix::multiply( place, limen::mesh::fetchVertexAttribute<pod::Vector3f>( view, view["normal"], index ), 0.0f );
 				}
 				triangles.emplace_back( t );
 			}
 		}
 	}
 	// from the front left, a little above; a Source model's front is +z here
-	out = uf::graph::pictures::draw( triangles, size, { -1.0f, 0.75f, 1.25f } );
+	out = limen::graph::pictures::draw( triangles, size, { -1.0f, 0.75f, 1.25f } );
 	return !triangles.empty();
 }
 
 namespace {
 	std::mutex iconsMutex;
-	uf::stl::unordered_set<uf::stl::string> making, failed;
+	limen::stl::unordered_set<limen::stl::string> making, failed;
 }
-uf::stl::string uf::graph::icon( const uf::stl::string& model, uint32_t size, bool* failed ) {
+limen::stl::string limen::graph::icon( const limen::stl::string& model, uint32_t size, bool* failed ) {
 	if ( failed ) *failed = false;
-	const auto file = FMT_FORMAT( "user://cache/icons/{:016x}.{}.png", (uint64_t) uf::algo::fnv1a<uint64_t>( model ), size );
+	const auto file = FMT_FORMAT( "user://cache/icons/{:016x}.{}.png", (uint64_t) limen::algo::fnv1a<uint64_t>( model ), size );
 	std::lock_guard<std::mutex> lock( ::iconsMutex );
 	// one being written is written in place, so it may exist half-written
 	if ( ::making.count( file ) ) return "";
-	if ( uf::io::exists( file ) ) return file;
+	if ( limen::io::exists( file ) ) return file;
 	if ( ::failed.count( file ) ) { if ( failed ) *failed = true; return ""; }
 	// two at a time on the async thread, which also loads assets: a spawned prop waits behind two at most; later asks start the rest
 	if ( ::making.size() >= 2 ) return "";
 	::making.insert( file );
-	uf::thread::queue( uf::thread::asyncThreadName, [model, size, file] {
+	limen::thread::queue( limen::thread::asyncThreadName, [model, size, file] {
 		pod::Image image;
-		bool saved = uf::graph::picture( model, image, size );
-		if ( saved ) { uf::io::mkdir( "user://cache/icons" ); saved = uf::image::save( image, file ); }
+		bool saved = limen::graph::picture( model, image, size );
+		if ( saved ) { limen::io::mkdir( "user://cache/icons" ); saved = limen::image::save( image, file ); }
 		std::lock_guard<std::mutex> lock( ::iconsMutex );
 		::making.erase( file );
 		if ( !saved ) ::failed.insert( file );

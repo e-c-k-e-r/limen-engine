@@ -1,54 +1,54 @@
 // a game model as a graph (`test Mdl`); needs HL2 files from the config's VPKs, otherwise does nothing
-#if UF_USE_VALVE
-#include <uf/ext/valve/mdl.h>
-#include <uf/ext/valve/bsp.h>
-#include <uf/ext/valve/common.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/ext/valve/keyvalues.h>
-#include <uf/ext/valve/vtf.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/math/physics/impl.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/mdl.h>
+#include <limen/ext/valve/bsp.h>
+#include <limen/ext/valve/common.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/ext/valve/keyvalues.h>
+#include <limen/ext/valve/vtf.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/math/physics/impl.h>
 #include <cfloat>
-#include <uf/engine/description/description.h>
-#include <uf/utils/tests/tests.h>
-#include "../../engine/ext/light/behavior.h"
+#include <limen/engine/description/description.h>
+#include <limen/utils/tests/tests.h>
+#include "../../engine/light/behavior.h"
 
 namespace {
-	const uf::stl::string citizen = "valve://models/humans/group01/male_02.mdl";
-	bool available() { return uf::vfs::exists( citizen ) && uf::vfs::exists( "valve://models/humans/group01/male_02.phy" ); }
+	const limen::stl::string citizen = "valve://models/humans/group01/male_02.mdl";
+	bool available() { return limen::vfs::exists( citizen ) && limen::vfs::exists( "valve://models/humans/group01/male_02.phy" ); }
 
 	struct Model {
-		uf::graph::ImportContext import;
-		uf::Object root; // holds the instance and its uf::Animator, as process gives them
-		Model( const char* animation = NULL, const uf::stl::string& path = citizen ) {
+		limen::graph::ImportContext import;
+		limen::Object root; // holds the instance and its limen::Animator, as process gives them
+		Model( const char* animation = NULL, const limen::stl::string& path = citizen ) {
 			ext::json::Value settings;
 			settings["graph"]["storage"]["own"] = true; // not the scene's: what a run leaves there would be found by the next
 			if ( animation ) settings["graph"]["valve"]["sequences"].emplace_back( animation );
 			settings["graph"]["exporter"]["enabled"] = false;
-			import.layers = { uf::description::fromKeys( settings ) };
+			import.layers = { limen::description::fromKeys( settings ) };
 			ext::valve::readMdl( import, path );
 			// the instance on its root by hand: its model, holder and description layers, as the loader's root has them
-			auto& origin = root.getComponent<uf::description::Origin>();
+			auto& origin = root.getComponent<limen::description::Origin>();
 			for ( const auto& layer : import.layers ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
-			auto& instance = root.getComponent<uf::graph::Instance>();
+			auto& instance = root.getComponent<limen::graph::Instance>();
 			instance.model = import.model;
-			instance.hold.home = &uf::graph::holderOf( import );
+			instance.hold.home = &limen::graph::holderOf( import );
 			instance.hold.alive = resources().mutex;
-			uf::animator::build( root );
+			limen::animator::build( root );
 		}
-		uf::Animator& animator() { return *uf::animator::of( root ); }
+		limen::Animator& animator() { return *limen::animator::of( root ); }
 		// a bone's posed place, in graph space
 		pod::Vector3f where( const char* name ) {
-			const auto& model = uf::graph::modelOf( root );
-			for ( int32_t i = 0; i < (int32_t) model.nodes.size(); ++i ) if ( uf::graph::nameOf( model, i ) == name ) return uf::matrix::multiply<float>( uf::animator::world( uf::animator::of( root ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
+			const auto& model = limen::graph::modelOf( root );
+			for ( int32_t i = 0; i < (int32_t) model.nodes.size(); ++i ) if ( limen::graph::nameOf( model, i ) == name ) return limen::matrix::multiply<float>( limen::animator::world( limen::animator::of( root ), i ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
 			return pod::Vector3f{ NAN, NAN, NAN };
 		}
-		uf::graph::Resources& resources() { return uf::graph::ofHolder<uf::graph::Resources>( import ); }
+		limen::graph::Resources& resources() { return limen::graph::ofHolder<limen::graph::Resources>( import ); }
 		// the importer's rig and ragdoll settings, saved through the Animator's property table
 		ext::json::Value rigging() {
 			ext::json::Value rig;
-			uf::property::save( uf::Animator::Rigging::properties(), &animator().rigging, rig, true );
+			limen::property::save( limen::Animator::Rigging::properties(), &animator().rigging, rig, true );
 			return rig["graph"];
 		}
 	};
@@ -69,14 +69,14 @@ TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
 	for ( size_t i = 0; i < 56; ++i ) {
 		EXPECT_TRUE( skin.joints[i] == (int32_t) i );
 		EXPECT_TRUE( import.model->nodes[i].parent < (int32_t) i ); // a bone comes after the one it hangs from
-		auto product = skin.inverseBindMatrices[i] * uf::graph::placeOf( import, (int32_t) i );
-		auto identity = uf::matrix::identity();
+		auto product = skin.inverseBindMatrices[i] * limen::graph::placeOf( import, (int32_t) i );
+		auto identity = limen::matrix::identity();
 		for ( size_t k = 0; k < 16; ++k ) worst = std::max( worst, std::abs( product[k] - identity[k] ) );
 	}
 	EXPECT_TRUE( worst < 1.0e-4f );
 
 	// the pelvis is where the file puts it: 38.57 inches up
-	auto pelvis = uf::transform::fromMatrix( uf::graph::placeOf( import, 0 ) );
+	auto pelvis = limen::transform::fromMatrix( limen::graph::placeOf( import, 0 ) );
 	EXPECT_NEAR( pelvis.position.y, 38.57f * 0.0254f, 0.01f );
 })
 
@@ -93,14 +93,14 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 		auto jointsView = view["joints"];
 		auto weightView = view["weights"];
 		for ( auto i = 0; i < view.vertex.count; ++i ) {
-			auto pos = uf::mesh::fetchVertex( view, posView, i );
-			auto joints = uf::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
-			auto weights = uf::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
+			auto pos = limen::mesh::fetchVertex( view, posView, i );
+			auto joints = limen::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
+			auto weights = limen::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
 			int best = 0;
 			for ( auto w = 1; w < 4; ++w ) if ( weights[w] > weights[best] ) best = w;
-			auto local = uf::matrix::multiply( skin.inverseBindMatrices[joints[best]], pos );
+			auto local = limen::matrix::multiply( skin.inverseBindMatrices[joints[best]], pos );
 			++vertices;
-			if ( uf::vector::norm( local ) > 0.6f ) ++distant;
+			if ( limen::vector::norm( local ) > 0.6f ) ++distant;
 		}
 	}
 	EXPECT_TRUE( vertices > 1000 );
@@ -109,19 +109,19 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 
 // a model read in a skin of its own keeps its collision model, paired with its mesh by the mesh's name
 TEST(Mdl_AModelInAnotherSkinHasItsCollisionModel, {
-	const uf::stl::string barrel = "valve://models/props_c17/oildrum001.mdl";
-	if ( !uf::vfs::exists( barrel ) || !uf::vfs::exists( "valve://models/props_c17/oildrum001.phy" ) ) return;
+	const limen::stl::string barrel = "valve://models/props_c17/oildrum001.mdl";
+	if ( !limen::vfs::exists( barrel ) || !limen::vfs::exists( "valve://models/props_c17/oildrum001.phy" ) ) return;
 	ext::json::Value settings;
 	settings["graph"]["storage"]["own"] = true;
 	settings["graph"]["exporter"]["enabled"] = false;
 	settings["graph"]["valve"]["skin"] = 1;
-	uf::graph::ImportContext import;
-	import.layers = { uf::description::fromKeys( settings ) };
+	limen::graph::ImportContext import;
+	import.layers = { limen::description::fromKeys( settings ) };
 	ext::valve::readMdl( import, barrel );
 	EXPECT_FALSE( import.model->meshes.empty() );
 	if ( import.model->meshes.empty() ) return;
 	EXPECT_TRUE( import.model->meshes[0].ends_with( "skin1" ) );
-	EXPECT_FALSE( uf::graph::colliderOf( *import.model, import.model->meshes[0] ).empty() );
+	EXPECT_FALSE( limen::graph::colliderOf( *import.model, import.model->meshes[0] ).empty() );
 })
 
 TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
@@ -132,15 +132,15 @@ TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
 	EXPECT_TRUE( description["constraints"].size() == 14 );
 	EXPECT_TRUE( description["collide"].size() == 13 );
 	EXPECT_FALSE( description.contains( "mass" ) ); // the bodies' masses sum to it
-	EXPECT_TRUE( description["selfCollide"].as<uf::stl::string>() == "pairs" );
-	EXPECT_TRUE( description["bodies"][0]["surfaceprop"].as<uf::stl::string>() == "flesh" );
+	EXPECT_TRUE( description["selfCollide"].as<limen::stl::string>() == "pairs" );
+	EXPECT_TRUE( description["bodies"][0]["surfaceprop"].as<limen::stl::string>() == "flesh" );
 
 	float mass = 0.0f;
 	bool pelvis = false;
 	for ( size_t i = 0; i < description["bodies"].size(); ++i ) {
 		auto& body = description["bodies"][i];
 		mass += body["mass"].as<float>();
-		pelvis = pelvis || body["name"].as<uf::stl::string>() == "ValveBiped.Bip01_Pelvis";
+		pelvis = pelvis || body["name"].as<limen::stl::string>() == "ValveBiped.Bip01_Pelvis";
 	}
 	EXPECT_NEAR( mass, 90.0f, 0.5f );
 	EXPECT_TRUE( pelvis );
@@ -148,7 +148,7 @@ TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
 	// a knee bends one way, limits per axis in degrees: [0, 0], [0, 0], [-12, 126]
 	for ( size_t i = 0; i < description["constraints"].size(); ++i ) {
 		auto& constraint = description["constraints"][i];
-		if ( constraint["child"].as<uf::stl::string>() != "ValveBiped.Bip01_R_Calf" ) continue;
+		if ( constraint["child"].as<limen::stl::string>() != "ValveBiped.Bip01_R_Calf" ) continue;
 		auto& limits = constraint["limits"];
 		EXPECT_TRUE( limits.size() == 6 );
 		EXPECT_NEAR( limits[4].as<float>(), -12.0f, 0.01f );
@@ -165,19 +165,19 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 	auto description = model.rigging()["ragdoll"];
 
 	// the mean of the vertices a bone moves the most, in the space of that bone, for each bone
-	uf::stl::vector<pod::Vector3f> sum( skin.joints.size(), pod::Vector3f{} );
-	uf::stl::vector<size_t> count( skin.joints.size(), 0 );
+	limen::stl::vector<pod::Vector3f> sum( skin.joints.size(), pod::Vector3f{} );
+	limen::stl::vector<size_t> count( skin.joints.size(), 0 );
 	for ( const auto& view : mesh.buffer_views ) {
 		auto posView = view["position"];
 		auto jointsView = view["joints"];
 		auto weightView = view["weights"];
 		for ( auto i = 0; i < view.vertex.count; ++i ) {
-			auto pos = uf::mesh::fetchVertex( view, posView, i );
-			auto joints = uf::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
-			auto weights = uf::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
+			auto pos = limen::mesh::fetchVertex( view, posView, i );
+			auto joints = limen::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
+			auto weights = limen::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
 			int best = 0;
 			for ( auto w = 1; w < 4; ++w ) if ( weights[w] > weights[best] ) best = w;
-			sum[joints[best]] += uf::matrix::multiply( skin.inverseBindMatrices[joints[best]], pos );
+			sum[joints[best]] += limen::matrix::multiply( skin.inverseBindMatrices[joints[best]], pos );
 			++count[joints[best]];
 		}
 	}
@@ -187,7 +187,7 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 		auto& body = description["bodies"][b];
 		if ( !ext::json::isObject( body["hull"] ) ) continue;
 		size_t joint = skin.joints.size();
-		for ( size_t j = 0; j < skin.joints.size(); ++j ) if ( uf::graph::nameOf( import, skin.joints[j] ) == body["name"].as<uf::stl::string>() ) joint = j;
+		for ( size_t j = 0; j < skin.joints.size(); ++j ) if ( limen::graph::nameOf( import, skin.joints[j] ) == body["name"].as<limen::stl::string>() ) joint = j;
 		EXPECT_TRUE( joint < skin.joints.size() && count[joint] > 0 );
 		if ( joint >= skin.joints.size() || count[joint] == 0 ) continue;
 
@@ -196,7 +196,7 @@ TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 		auto& points = body["hull"]["points"];
 		for ( size_t i = 0; i + 2 < points.size(); i += 3 ) {
 			pod::Vector3f p = { points[i].as<float>(), points[i + 1].as<float>(), points[i + 2].as<float>() };
-			lo = uf::vector::min( lo, p ); hi = uf::vector::max( hi, p );
+			lo = limen::vector::min( lo, p ); hi = limen::vector::max( hi, p );
 		}
 		const float slack = 0.06f;
 		EXPECT_TRUE( mean.x > lo.x - slack && mean.x < hi.x + slack && mean.y > lo.y - slack && mean.y < hi.y + slack && mean.z > lo.z - slack && mean.z < hi.z + slack );
@@ -223,7 +223,7 @@ TEST(Mdl_ASequenceInTheModelItselfIsReadToo, {
 })
 
 TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
-	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
+	if ( !available() || !limen::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& import = model.import;
 	EXPECT_TRUE( import.model->animations.size() == 1 );
@@ -239,7 +239,7 @@ TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
 		EXPECT_TRUE( sampler.inputs.size() == 280 && sampler.outputs.size() == 280 );
 		if ( channel.path == "rotation" ) {
 			float worst = 0.0f;
-			for ( auto& q : sampler.outputs ) worst = std::max( worst, std::abs( uf::vector::norm( q ) - 1.0f ) );
+			for ( auto& q : sampler.outputs ) worst = std::max( worst, std::abs( limen::vector::norm( q ) - 1.0f ) );
 			EXPECT_TRUE( worst < 1.0e-3f ); // turns: unit quaternions
 		}
 		if ( channel.node == 0 && channel.path == "translation" ) EXPECT_NEAR( sampler.outputs[0].y, 38.14f * 0.0254f, 0.01f );
@@ -266,8 +266,8 @@ TEST(Mdl_AMaterialIsOpaqueUnlessItsVmtGivesAnotherAlphaMode, {
 
 namespace {
 	using ext::valve::KeyValues;
-	bool read( KeyValues& kv, const uf::stl::string& text, ext::valve::KeyValuesOptions options = ext::valve::KeyValuesOptions{} ) { return ext::valve::parseKeyValues( kv, text, options ); }
-	bool has( const KeyValues& block, const uf::stl::string& key ) { return block.find( key ) != NULL; }
+	bool read( KeyValues& kv, const limen::stl::string& text, ext::valve::KeyValuesOptions options = ext::valve::KeyValuesOptions{} ) { return ext::valve::parseKeyValues( kv, text, options ); }
+	bool has( const KeyValues& block, const limen::stl::string& key ) { return block.find( key ) != NULL; }
 }
 
 TEST(KeyValues_AStringIsQuotedOrNotAndABlockIsInBraces, {
@@ -311,7 +311,7 @@ TEST(KeyValues_ACommentIsNotInAStringAndAStringCanGoOverLines, {
 	EXPECT_TRUE( read( kv, "\"a\" \"http://x//y\" // trailing\n\"b\" \"two\nlines\"\n\"c\" \"3\"//with no space\n\"d\" \"4\"\r\n" ) );
 	EXPECT_EQ( kv.children.size(), (size_t) 4 );
 	EXPECT_TRUE( kv.get( "a" ) == "http://x//y" );
-	EXPECT_TRUE( kv.get( "b" ).find( "two" ) == 0 && kv.get( "b" ).find( "lines" ) != uf::stl::string::npos );
+	EXPECT_TRUE( kv.get( "b" ).find( "two" ) == 0 && kv.get( "b" ).find( "lines" ) != limen::stl::string::npos );
 	EXPECT_TRUE( kv.get( "c" ) == "3" );
 	EXPECT_TRUE( kv.get( "d" ) == "4" );
 })
@@ -385,7 +385,7 @@ TEST(KeyValues_AFileThatIsNotWholeIsReadAsFarAsItGoes, {
 	EXPECT_FALSE( read( kv, "\"a\" \"1" ) ); // a quote never closed
 
 	const char text[] = "\"a\" \"1\"\0\"b\" \"2\"";
-	EXPECT_TRUE( read( kv, uf::stl::string( text, sizeof(text) - 1 ) ) );
+	EXPECT_TRUE( read( kv, limen::stl::string( text, sizeof(text) - 1 ) ) );
 	EXPECT_EQ( kv.children.size(), (size_t) 1 );
 })
 
@@ -488,12 +488,12 @@ TEST(Vmt_APatchIsTheMaterialItIncludesWithItsOwnOverIt, {
 
 // a map's sky cube and its cubemaps are images made before the materials are read: they have no vmt, so none is looked for
 TEST(Vmt_AMaterialWhoseImageIsMadeAlreadyIsNotLookedUp, {
-	uf::graph::ImportContext import;
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	const uf::stl::string name = "skybox/zz_made_already";
+	limen::graph::ImportContext import;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	const limen::stl::string name = "skybox/zz_made_already";
 	impl::addMaterial( import, name );
-	const uf::stl::vector<uint8_t> pixels( 4, 255 );
-	uf::image::load( resources.images[name].data, pixels, { 1, 1 }, 8, 4 );
+	const limen::stl::vector<uint8_t> pixels( 4, 255 );
+	limen::image::load( resources.images[name].data, pixels, { 1, 1 }, 8, 4 );
 	impl::Vmts vmts;
 	impl::loadMaterialImages( import, resources, vmts );
 	EXPECT_EQ( vmts.read.count( name ), (size_t) 0 );
@@ -505,13 +505,13 @@ TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
 	Model model;
 	auto chains = model.rigging()["ik"];
 	EXPECT_TRUE( ext::json::isArray( chains ) && chains.size() == 4 );
-	uf::stl::unordered_map<uf::stl::string, ext::json::Value> byName;
-	ext::json::forEach( chains, [&]( ext::json::Value& chain ){ byName[chain["name"].as<uf::stl::string>( "" )] = chain; });
+	limen::stl::unordered_map<limen::stl::string, ext::json::Value> byName;
+	ext::json::forEach( chains, [&]( ext::json::Value& chain ){ byName[chain["name"].as<limen::stl::string>( "" )] = chain; });
 	for ( auto name : { "rhand", "lhand", "rfoot", "lfoot" } ) EXPECT_TRUE( byName.count( name ) == 1 );
 	if ( byName.count( "rfoot" ) == 0 ) return;
 	auto& leg = byName["rfoot"];
 	EXPECT_TRUE( leg["joints"].size() == 3 );
-	EXPECT_TRUE( leg["joints"][0].as<uf::stl::string>( "" ) == "ValveBiped.Bip01_R_Thigh" && leg["joints"][1].as<uf::stl::string>( "" ) == "ValveBiped.Bip01_R_Calf" && leg["joints"][2].as<uf::stl::string>( "" ) == "ValveBiped.Bip01_R_Foot" );
+	EXPECT_TRUE( leg["joints"][0].as<limen::stl::string>( "" ) == "ValveBiped.Bip01_R_Thigh" && leg["joints"][1].as<limen::stl::string>( "" ) == "ValveBiped.Bip01_R_Calf" && leg["joints"][2].as<limen::stl::string>( "" ) == "ValveBiped.Bip01_R_Foot" );
 	EXPECT_TRUE( ext::json::isArray( leg["pole"] ) && leg["pole"].size() == 3 );
 	EXPECT_TRUE( ext::json::isObject( leg["limits"]["ValveBiped.Bip01_R_Calf"] ) ); // the knee has limits, from the .phy
 	EXPECT_TRUE( leg["limits"]["ValveBiped.Bip01_R_Calf"]["rest"].size() == 4 );
@@ -519,54 +519,54 @@ TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
 
 // raised leg bends the knee the right way, the pole is in the thigh's axes which are rolled in the skin pose
 TEST(Mdl_ALegIsSolvedToATargetWithItsKneeForward, {
-	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
+	if ( !available() || !limen::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& root = model.root;
-	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
+	root.getComponent<limen::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
-	uf::animator::animate( root, "idle_subtle" );
-	for ( int i = 0; i < 12; ++i ) uf::animator::update( root, 1.0f / 60.0f );
+	limen::animator::animate( root, "idle_subtle" );
+	for ( int i = 0; i < 12; ++i ) limen::animator::update( root, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
 	const auto hip = where( "ValveBiped.Bip01_R_Thigh" ), foot = where( "ValveBiped.Bip01_R_Foot" );
 	const pod::Vector3f target = { foot.x, foot.y + 0.25f, foot.z + 0.2f };
-	EXPECT_TRUE( uf::animator::ikTarget( root, "rfoot", target ) );
-	uf::animator::update( root, 1.0f / 60.0f );
+	EXPECT_TRUE( limen::animator::ikTarget( root, "rfoot", target ) );
+	limen::animator::update( root, 1.0f / 60.0f );
 	const auto knee = where( "ValveBiped.Bip01_R_Calf" ), reached = where( "ValveBiped.Bip01_R_Foot" );
-	EXPECT_NEAR( uf::vector::norm( reached - target ), 0.0f, 0.01f );
+	EXPECT_NEAR( limen::vector::norm( reached - target ), 0.0f, 0.01f );
 	const auto line = ( hip + reached ) * 0.5f;
 	EXPECT_GT( knee.z - line.z, 0.05f );
 
 	// and it is let go: the leg is as the animation has it
-	EXPECT_TRUE( uf::animator::ikRelease( root, "rfoot" ) );
-	uf::animator::update( root, 1.0f / 60.0f );
-	EXPECT_NEAR( uf::vector::norm( where( "ValveBiped.Bip01_R_Foot" ) - foot ), 0.0f, 0.02f );
+	EXPECT_TRUE( limen::animator::ikRelease( root, "rfoot" ) );
+	limen::animator::update( root, 1.0f / 60.0f );
+	EXPECT_NEAR( limen::vector::norm( where( "ValveBiped.Bip01_R_Foot" ) - foot ), 0.0f, 0.02f );
 })
 
 TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
-	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
+	if ( !available() || !limen::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& root = model.root;
-	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
+	root.getComponent<limen::graph::DrawDefaults>().skinned = true;
 	model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 	model.animator().rigging.ground.rate = 1000.0f;
 	model.animator().rig.stale = true;
 
-	uf::physics::World world;
-	uf::Object floorObject, stepObject;
-	auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
-	uf::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
+	limen::physics::World world;
+	limen::Object floorObject, stepObject;
+	auto& floor = limen::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
+	limen::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
 	floor.transform->position = { 0, -0.5f, 0 }; // its top is at 0
-	auto& step = uf::physics::create( world, stepObject, 0.0f, pod::Vector3f{} );
-	uf::physics::initialize( step, pod::OBB{ .center = {}, .extent = { 2.5f, 0.125f, 5 } } );
+	auto& step = limen::physics::create( world, stepObject, 0.0f, pod::Vector3f{} );
+	limen::physics::initialize( step, pod::OBB{ .center = {}, .extent = { 2.5f, 0.125f, 5 } } );
 	step.transform->position = { 2.5f, 0.125f, 0 };
-	uf::physics::substep( world, 1.0f / 60.0f, 1 );
+	limen::physics::substep( world, 1.0f / 60.0f, 1 );
 	model.animator().rig.ground.world = &world;
 
-	uf::animator::animate( root, "idle_subtle" );
-	for ( int i = 0; i < 30; ++i ) uf::animator::update( root, 1.0f / 60.0f );
+	limen::animator::animate( root, "idle_subtle" );
+	for ( int i = 0; i < 30; ++i ) limen::animator::update( root, 1.0f / 60.0f );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
@@ -576,21 +576,21 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	EXPECT_NEAR( left.y, 0.1087f, 0.03f );
 	EXPECT_GT( model.animator().rig.chains.size(), (size_t) 0 );
 
-	uf::physics::destroy( stepObject );
-	uf::physics::destroy( floorObject );
+	limen::physics::destroy( stepObject );
+	limen::physics::destroy( floorObject );
 	model.animator().rig.ground.world = NULL;
 })
 
 TEST(Mdl_AWalkingAnimationsIkRulesMarkWhenEachFootIsDown, {
-	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
+	if ( !available() || !limen::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "walk_all" );
 	auto rules = model.rigging()["rig"]["rules"]["walk_all"];
 	EXPECT_TRUE( ext::json::isArray( rules ) && rules.size() == 2 );
 	if ( !ext::json::isArray( rules ) || rules.size() != 2 ) return;
 	for ( size_t i = 0; i < 2; ++i ) {
 		auto& rule = rules[i];
-		const bool left = rule["chain"].as<uf::stl::string>( "" ) == "lfoot";
-		EXPECT_TRUE( left || rule["chain"].as<uf::stl::string>( "" ) == "rfoot" );
+		const bool left = rule["chain"].as<limen::stl::string>( "" ) == "lfoot";
+		EXPECT_TRUE( left || rule["chain"].as<limen::stl::string>( "" ) == "rfoot" );
 		EXPECT_EQ( rule["type"].as<int>( 0 ), 3 ); // on the ground
 		EXPECT_NEAR( rule["start"].as<float>( 0 ), left ? 0.9333f : 0.4333f, 2.0e-3f );
 		EXPECT_NEAR( rule["peak"].as<float>( 0 ), left ? 1.1667f : 0.6667f, 2.0e-3f );
@@ -601,25 +601,25 @@ TEST(Mdl_AWalkingAnimationsIkRulesMarkWhenEachFootIsDown, {
 
 // citizen walk: with foot locks a planted foot does not slide, without it does
 TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
-	if ( !available() || !uf::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
+	if ( !available() || !limen::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	auto slide = [&]( bool lock ) {
 		Model model( "walk_all" );
 		auto& root = model.root;
-		root.getComponent<uf::graph::DrawDefaults>().skinned = true;
+		root.getComponent<limen::graph::DrawDefaults>().skinned = true;
 		model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 		model.animator().rigging.ground.lock = lock;
 		model.animator().rig.stale = true;
-		uf::physics::World world;
-		uf::Object floorObject;
+		limen::physics::World world;
+		limen::Object floorObject;
 		auto& entity = model.root; // (the model's root entity: what walks)
-		auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
-		uf::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
+		auto& floor = limen::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
 		floor.transform->position = { 0, -0.5f, 0 };
-		uf::physics::substep( world, 1.0f / 60.0f, 1 );
+		limen::physics::substep( world, 1.0f / 60.0f, 1 );
 		model.animator().rig.ground.world = &world;
 		auto& transform = entity.getComponent<pod::Transform<>>();
-		uf::animator::animate( root, "walk_all" );
-		auto* animator = uf::animator::of( root );
+		limen::animator::animate( root, "walk_all" );
+		auto* animator = limen::animator::of( root );
 		auto& animation = model.resources().animations[animator->sequence.front()];
 		auto where = [&]( const char* name ) {
 			return model.where( name );
@@ -628,7 +628,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		float worst = 0.0f, first = NAN;
 		for ( int frame = 0; frame < 120; ++frame ) {
 			transform.position.z += 0.3f / 60.0f; // the entity: 0.3 m a second
-			uf::animator::update( root, 1.0f / 60.0f );
+			limen::animator::update( root, 1.0f / 60.0f );
 			const float phase = animator->time / animation.end;
 			if ( phase < 0.5f ) first = NAN; // a step of its own in each cycle
 			if ( frame > 20 && phase > 0.74f && phase < 0.97f ) {
@@ -638,7 +638,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 			}
 		}
 		model.animator().rig.ground.world = NULL;
-		uf::physics::destroy( floorObject );
+		limen::physics::destroy( floorObject );
 		return worst;
 	};
 	const float locked = slide( true ), free = slide( false );
@@ -647,21 +647,21 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 })
 
 TEST(Mdl_AJiggleBoneIsASpringBoneWithTheModelsOwnNumbers, {
-	const uf::stl::string sack = "valve://models/props_hive/websackceiling04.mdl";
-	if ( !uf::vfs::exists( sack ) ) return;
+	const limen::stl::string sack = "valve://models/props_hive/websackceiling04.mdl";
+	if ( !limen::vfs::exists( sack ) ) return;
 	Model model( NULL, sack );
 	auto springs = model.rigging()["springs"];
 	EXPECT_TRUE( ext::json::isArray( springs ) && springs.size() >= 1 );
 	if ( !ext::json::isArray( springs ) || springs.empty() ) return;
 	auto& spring = springs[0];
 	bool named = false;
-	for ( int32_t i = 0; i < (int32_t) model.import.model->nodes.size(); ++i ) named = named || uf::graph::nameOf( model.import, i ) == spring["bone"].as<uf::stl::string>( "" );
+	for ( int32_t i = 0; i < (int32_t) model.import.model->nodes.size(); ++i ) named = named || limen::graph::nameOf( model.import, i ) == spring["bone"].as<limen::stl::string>( "" );
 	EXPECT_TRUE( named );
 	EXPECT_TRUE( ( spring["flags"].as<uint32_t>( 0 ) & ( pod::SpringBone::FLEXIBLE | pod::SpringBone::RIGID ) ) != 0 );
 	EXPECT_GT( spring["length"].as<float>( 0.0f ), 0.0f );
-	pod::Vector3f left = uf::vector::decode( spring["axes"]["left"], pod::Vector3f{} ), up = uf::vector::decode( spring["axes"]["up"], pod::Vector3f{} ), forward = uf::vector::decode( spring["axes"]["forward"], pod::Vector3f{} );
-	EXPECT_NEAR( uf::vector::dot( left, up ), 0.0f, 1.0e-5f ); EXPECT_NEAR( uf::vector::dot( up, forward ), 0.0f, 1.0e-5f ); EXPECT_NEAR( uf::vector::dot( left, forward ), 0.0f, 1.0e-5f );
-	EXPECT_LT( uf::vector::dot( uf::vector::cross( up, forward ), left ), 0.0f );
+	pod::Vector3f left = limen::vector::decode( spring["axes"]["left"], pod::Vector3f{} ), up = limen::vector::decode( spring["axes"]["up"], pod::Vector3f{} ), forward = limen::vector::decode( spring["axes"]["forward"], pod::Vector3f{} );
+	EXPECT_NEAR( limen::vector::dot( left, up ), 0.0f, 1.0e-5f ); EXPECT_NEAR( limen::vector::dot( up, forward ), 0.0f, 1.0e-5f ); EXPECT_NEAR( limen::vector::dot( left, forward ), 0.0f, 1.0e-5f );
+	EXPECT_LT( limen::vector::dot( limen::vector::cross( up, forward ), left ), 0.0f );
 })
 
 // a walk goes forward, the foot that is down goes back along the body, the one that is up goes forward
@@ -669,16 +669,16 @@ TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 	if ( !available() ) return;
 	Model model( "walk_all" );
 	auto& root = model.root;
-	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
+	root.getComponent<limen::graph::DrawDefaults>().skinned = true;
 	model.animator().rig.stale = true;
-	uf::animator::animate( root, "walk_all" );
+	limen::animator::animate( root, "walk_all" );
 	auto where = [&]( const char* name ) {
 		return model.where( name );
 		return pod::Vector3f{ NAN, NAN, NAN };
 	};
-	uf::stl::vector<pod::Vector3f> foot; uf::stl::vector<float> pelvis;
+	limen::stl::vector<pod::Vector3f> foot; limen::stl::vector<float> pelvis;
 	for ( int frame = 0; frame < 120; ++frame ) {
-		uf::animator::update( root, 1.0f / 60.0f );
+		limen::animator::update( root, 1.0f / 60.0f );
 		if ( frame < 20 ) continue;
 		foot.emplace_back( where( "ValveBiped.Bip01_R_Foot" ) ); pelvis.emplace_back( where( "ValveBiped.Bip01_Pelvis" ).z );
 	}
@@ -695,20 +695,20 @@ TEST(Mdl_TheWalkAnimationMovesTheFootThatIsDownBackwardsAlongTheBody, {
 	EXPECT_GT( up, 0.0 );
 })
 // a Source entity's keys as the engine's classes at import: units, flags and Source's defaults converted (`test SourceClass`)
-#include <uf/ext/valve/classes.h>
-#include <uf/engine/io/io.h>
-#include <uf/engine/instantiator/instantiator.h>
-#include <uf/utils/math/quaternion.h>
+#include <limen/ext/valve/classes.h>
+#include <limen/engine/io/io.h>
+#include <limen/engine/instantiator/instantiator.h>
+#include <limen/utils/math/quaternion.h>
 namespace {
 	// keys as a lump has them, from JSON: numbers as written, `connections` its outputs, `skyboxed` in the 3D sky
 	ext::valve::Entity keysOf( const char* text ) {
 		ext::valve::Entity e;
 		ext::json::Value json;
-		ext::json::decode( json, uf::stl::string( text ) );
-		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
-			if ( key == "connections" ) e.outputs = uf::io::linksOf( value );
+		ext::json::decode( json, limen::stl::string( text ) );
+		ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& value ) {
+			if ( key == "connections" ) e.outputs = limen::io::linksOf( value );
 			else if ( key == "skyboxed" ) e.skyboxed = value.as<bool>( false );
-			else if ( value.is_string() ) e.keys[key] = value.get<uf::stl::string>();
+			else if ( value.is_string() ) e.keys[key] = value.get<limen::stl::string>();
 			else if ( value.is_number_integer() ) e.keys[key] = FMT_FORMAT( "{}", value.get<int64_t>() );
 			else if ( value.is_number() ) e.keys[key] = FMT_FORMAT( "{}", value.get<double>() );
 			else if ( value.is_boolean() ) e.keys[key] = value.get<bool>() ? "1" : "0";
@@ -716,41 +716,41 @@ namespace {
 		return e;
 	}
 	// an import's description as JSON by property name, with its ID, behaviors, imported files and assets
-	ext::json::Value viewOf( const uf::description::Description& d ) {
+	ext::json::Value viewOf( const limen::description::Description& d ) {
 		ext::json::Value view = ext::json::object();
-		for ( const auto& value : uf::description::valuesOf( d.values ) ) {
-			const auto paths = uf::description::paths( value.hash );
+		for ( const auto& value : limen::description::valuesOf( d.values ) ) {
+			const auto paths = limen::description::paths( value.hash );
 			if ( paths.empty() ) continue;
 			const auto& property = *paths.front()->property;
 			ext::json::Value* at = &view;
 			for ( const auto& part : property.path ) at = &(*at)[part];
-			*at = uf::description::json( d.values, property.name );
+			*at = limen::description::json( d.values, property.name );
 		}
 		if ( d.id.valid() ) view["id"] = d.id.text();
-		for ( const auto* behavior : d.behaviors ) if ( auto name = uf::instantiator::behaviorNameOf( behavior ); !name.empty() ) view["behaviors"].emplace_back( name );
+		for ( const auto* behavior : d.behaviors ) if ( auto name = limen::instantiator::behaviorNameOf( behavior ); !name.empty() ) view["behaviors"].emplace_back( name );
 		for ( const auto* prefab : d.prefabs ) view["imports"].emplace_back( prefab->source );
 		for ( const auto& asset : d.assets ) view["assets"].emplace_back( asset.uri );
 		return view;
 	}
 	// a Source entity as its importer reads it: the one node of its own import, and its keys
 	struct Entity {
-		uf::graph::ImportContext import;
+		limen::graph::ImportContext import;
 		ext::valve::Entity keys;
 		ext::json::Value view; // rebuilt only when it changed: references into it stay valid
-		Entity( const ext::valve::Entity& entityKeys ) : keys( entityKeys ) { uf::graph::ownModel( import ).nodes.emplace_back(); }
+		Entity( const ext::valve::Entity& entityKeys ) : keys( entityKeys ) { limen::graph::ownModel( import ).nodes.emplace_back(); }
 		const pod::Node& node() { return import.model->nodes.front(); }
-		ext::json::Value& description() { auto fresh = ::viewOf( uf::graph::builderOf( import, node() ).draft() ); if ( view != fresh ) view = fresh; return view; }
+		ext::json::Value& description() { auto fresh = ::viewOf( limen::graph::builderOf( import, node() ).draft() ); if ( view != fresh ) view = fresh; return view; }
 	};
 	Entity entity( const char* keys ) { return Entity( ::keysOf( keys ) ); } // built in place: an import is not copied
 	bool describeClass( Entity& e, const pod::AABB* bounds = NULL, bool touched = false ) { return ext::valve::describeClass( e.import, e.node(), e.keys, bounds, touched ); }
 	bool lists( const ext::json::Value& description, const char* behavior ) {
 		if ( !description.contains( "behaviors" ) ) return false;
 		const auto& list = description["behaviors"];
-		for ( size_t i = 0; i < list.size(); ++i ) if ( list[i].as<uf::stl::string>( "" ) == behavior ) return true;
+		for ( size_t i = 0; i < list.size(); ++i ) if ( list[i].as<limen::stl::string>( "" ) == behavior ) return true;
 		return false;
 	}
-	pod::Vector3f vec( const ext::json::Value& v ) { return uf::vector::decode( v, pod::Vector3f{} ); }
-	pod::Vector2f vec2( const ext::json::Value& v ) { return uf::vector::decode( v, pod::Vector2f{} ); }
+	pod::Vector3f vec( const ext::json::Value& v ) { return limen::vector::decode( v, pod::Vector3f{} ); }
+	pod::Vector2f vec2( const ext::json::Value& v ) { return limen::vector::decode( v, pod::Vector2f{} ); }
 	// a brush model's bounds of a size about its origin, in Source's units and axes
 	pod::AABB box( float x, float y, float z ) { return { { -x * 0.5f, -y * 0.5f, -z * 0.5f }, { x * 0.5f, y * 0.5f, z * 0.5f } }; }
 }
@@ -760,7 +760,7 @@ TEST(SourceClass_ADoorSlidesItsSizeLessItsLipAtItsSpeedInMetres, {
 	EXPECT_TRUE( ::describeClass( door, &size ) );
 	const auto& mover = door.description()["mover"];
 	EXPECT_TRUE( lists( door.description(), "MoverBehavior" ) && lists( door.description(), "AudioEmitterBehavior" ) );
-	EXPECT_EQ( mover["mode"].as<uf::stl::string>( "" ), uf::stl::string( "slide" ) );
+	EXPECT_EQ( mover["mode"].as<limen::stl::string>( "" ), limen::stl::string( "slide" ) );
 	const auto way = vec( mover["direction"] );
 	EXPECT_NEAR( way.x, -1.0f, 1.0e-5f ); EXPECT_NEAR( way.y, 0.0f, 1.0e-5f ); EXPECT_NEAR( way.z, 0.0f, 1.0e-5f ); // (Source's +y)
 	EXPECT_NEAR( mover["distance"].as<float>( 0.0f ), 60.0f * 0.0254f, 1.0e-5f );
@@ -770,14 +770,14 @@ TEST(SourceClass_ADoorSlidesItsSizeLessItsLipAtItsSpeedInMetres, {
 	EXPECT_TRUE( mover["use"].as<bool>( false ) ); // (256)
 	EXPECT_TRUE( mover["locked"].as<bool>( false ) ); // (2048)
 	EXPECT_NEAR( mover["blockDamage"].as<float>( 0.0f ), 10.0f, 0.0f );
-	EXPECT_EQ( mover["sounds"]["opening"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/doors/door1_move.wav" ) );
-	EXPECT_EQ( mover["sounds"]["closing"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/doors/door1_move.wav" ) );
-	EXPECT_EQ( mover["sounds"]["locked"].as<uf::stl::string>( "" ), uf::stl::string( "script:DoorSound.Locked" ) );
-	EXPECT_EQ( door.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+	EXPECT_EQ( mover["sounds"]["opening"].as<limen::stl::string>( "" ), limen::stl::string( "valve://sound/doors/door1_move.wav" ) );
+	EXPECT_EQ( mover["sounds"]["closing"].as<limen::stl::string>( "" ), limen::stl::string( "valve://sound/doors/door1_move.wav" ) );
+	EXPECT_EQ( mover["sounds"]["locked"].as<limen::stl::string>( "" ), limen::stl::string( "script:DoorSound.Locked" ) );
+	EXPECT_EQ( door.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	// its body is its brush model's box, in the engine's axes: it may have no faces
 	const auto extent = vec( door.description()["physics"]["extent"] ), center = vec( door.description()["physics"]["center"] );
 	EXPECT_NEAR( extent.x, 33.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( extent.y, 50.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( extent.z, 4.0f * 0.0254f, 1.0e-5f );
-	EXPECT_NEAR( uf::vector::norm( center ), 0.0f, 1.0e-6f );
+	EXPECT_NEAR( limen::vector::norm( center ), 0.0f, 1.0e-6f );
 	// up by its angle, a toggle, put open where its map has it shut
 	auto up = entity( R"({ "classname": "func_door", "angle": -1, "spawnflags": 33, "spawnpos": 0 })" );
 	const pod::AABB tall = ::box( 10, 10, 50 );
@@ -785,28 +785,28 @@ TEST(SourceClass_ADoorSlidesItsSizeLessItsLipAtItsSpeedInMetres, {
 	EXPECT_NEAR( vec( up.description()["mover"]["direction"] ).y, 1.0f, 1.0e-6f );
 	EXPECT_NEAR( up.description()["mover"]["wait"].as<float>( 0.0f ), -1.0f, 0.0f );
 	EXPECT_NEAR( up.description()["mover"]["position"].as<float>( 0.0f ), 1.0f, 0.0f );
-	EXPECT_NEAR( uf::graph::localOf( up.import, 0 ).position.y, 48.0f * 0.0254f, 1.0e-5f );
+	EXPECT_NEAR( limen::graph::localOf( up.import, 0 ).position.y, 48.0f * 0.0254f, 1.0e-5f );
 	EXPECT_FALSE( up.description()["mover"].contains( "sounds" ) ); // no noise keys: silent, as in Source
 })
 TEST(SourceClass_ARotatingDoorsAxisAndDirectionComeFromItsFlags, {
 	auto door = entity( R"({ "classname": "func_door_rotating", "distance": 90, "speed": 60, "spawnflags": 64 })" );
 	EXPECT_TRUE( ::describeClass( door ) );
 	const auto& mover = door.description()["mover"];
-	EXPECT_EQ( mover["mode"].as<uf::stl::string>( "" ), uf::stl::string( "rotate" ) );
+	EXPECT_EQ( mover["mode"].as<limen::stl::string>( "" ), limen::stl::string( "rotate" ) );
 	const auto axis = vec( mover["axis"] );
 	EXPECT_NEAR( axis.z, 1.0f, 1.0e-6f ); // (Source's x, roll)
 	EXPECT_NEAR( mover["angle"].as<float>( 0.0f ), -90.0f, 0.0f );
 	EXPECT_NEAR( mover["turnSpeed"].as<float>( 0.0f ), 60.0f, 0.0f );
-	EXPECT_EQ( mover["swing"].as<uf::stl::string>( "" ), uf::stl::string( "away" ) );
+	EXPECT_EQ( mover["swing"].as<limen::stl::string>( "" ), limen::stl::string( "away" ) );
 	auto oneWay = entity( R"({ "classname": "func_door_rotating", "distance": 90, "spawnflags": 18 })" );
 	::describeClass( oneWay );
 	EXPECT_NEAR( oneWay.description()["mover"]["angle"].as<float>( 0.0f ), 90.0f, 0.0f ); // (2: the other way)
-	EXPECT_EQ( oneWay.description()["mover"]["swing"].as<uf::stl::string>( "" ), uf::stl::string( "fixed" ) ); // (16)
+	EXPECT_EQ( oneWay.description()["mover"]["swing"].as<limen::stl::string>( "" ), limen::stl::string( "fixed" ) ); // (16)
 	EXPECT_NEAR( vec( oneWay.description()["mover"]["axis"] ).y, 1.0f, 1.0e-6f ); // (Source's z)
 	auto prop = entity( R"({ "classname": "prop_door_rotating", "distance": 80, "opendir": 1, "returndelay": 3, "spawnflags": 32768 })" );
 	EXPECT_TRUE( ::describeClass( prop ) );
 	EXPECT_NEAR( prop.description()["mover"]["angle"].as<float>( 0.0f ), -80.0f, 0.0f );
-	EXPECT_EQ( prop.description()["mover"]["swing"].as<uf::stl::string>( "" ), uf::stl::string( "fixed" ) );
+	EXPECT_EQ( prop.description()["mover"]["swing"].as<limen::stl::string>( "" ), limen::stl::string( "fixed" ) );
 	EXPECT_NEAR( prop.description()["mover"]["wait"].as<float>( 0.0f ), 3.0f, 0.0f );
 	EXPECT_FALSE( prop.description()["mover"]["use"].as<bool>( true ) ); // (32768: no use)
 	EXPECT_FALSE( prop.description()["holdable"].as<bool>( true ) );
@@ -821,7 +821,7 @@ TEST(SourceClass_AMoveLinearGoesItsDistanceFromItsStartPosition, {
 	EXPECT_NEAR( mover["speed"].as<float>( 0.0f ), 1.27f, 1.0e-5f );
 	EXPECT_NEAR( mover["position"].as<float>( 0.0f ), 0.5f, 0.0f );
 	EXPECT_FALSE( mover["use"].as<bool>( true ) );
-	EXPECT_EQ( mover["sounds"]["closing"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/plats/elevator_move_loop1.wav" ) );
+	EXPECT_EQ( mover["sounds"]["closing"].as<limen::stl::string>( "" ), limen::stl::string( "valve://sound/plats/elevator_move_loop1.wav" ) );
 })
 TEST(SourceClass_AButtonIsUsedOnlyWithItsFlagAndMovesUnlessFlaggedStill, {
 	auto toggle = entity( R"({ "classname": "func_button", "movedir": "0 0 0", "spawnflags": 1056, "sounds": 3, "wait": 0 })" );
@@ -829,10 +829,10 @@ TEST(SourceClass_AButtonIsUsedOnlyWithItsFlagAndMovesUnlessFlaggedStill, {
 	EXPECT_TRUE( ::describeClass( toggle, &size ) );
 	const auto& button = toggle.description()["button"];
 	EXPECT_TRUE( lists( toggle.description(), "ButtonBehavior" ) && lists( toggle.description(), "MoverBehavior" ) );
-	EXPECT_EQ( button["mode"].as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) ); // (32)
+	EXPECT_EQ( button["mode"].as<limen::stl::string>( "" ), limen::stl::string( "toggle" ) ); // (32)
 	EXPECT_TRUE( button["use"].as<bool>( false ) ); // (1024)
 	EXPECT_NEAR( button["wait"].as<float>( 0.0f ), 1.0f, 0.0f ); // (0 is 1)
-	EXPECT_EQ( button["sounds"]["press"].as<uf::stl::string>( "" ), uf::stl::string( "script:Buttons.snd3" ) );
+	EXPECT_EQ( button["sounds"]["press"].as<limen::stl::string>( "" ), limen::stl::string( "script:Buttons.snd3" ) );
 	const auto& mover = toggle.description()["mover"];
 	EXPECT_NEAR( mover["speed"].as<float>( 0.0f ), 40.0f * 0.0254f, 1.0e-5f ); // (Source's 40)
 	EXPECT_NEAR( mover["distance"].as<float>( 0.0f ), 6.0f * 0.0254f, 1.0e-5f ); // (12 along Source's x, less 2, less its lip of 4: Source's)
@@ -862,19 +862,19 @@ TEST(SourceClass_ARotatingBrushAndABrushThatIsTurnedOff, {
 	auto brush = entity( R"({ "classname": "func_brush", "StartDisabled": 1, "Solidity": 2 })" );
 	EXPECT_TRUE( ::describeClass( brush ) );
 	EXPECT_FALSE( brush.description()["brush"]["enabled"].as<bool>( true ) );
-	EXPECT_EQ( brush.description()["brush"]["solidity"].as<uf::stl::string>( "" ), uf::stl::string( "always" ) );
-	EXPECT_EQ( brush.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) ); // no bounds given: its mesh
+	EXPECT_EQ( brush.description()["brush"]["solidity"].as<limen::stl::string>( "" ), limen::stl::string( "always" ) );
+	EXPECT_EQ( brush.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "mesh" ) ); // no bounds given: its mesh
 	// a faceless one, all nodraw, is its brush model's box; one with faces is its mesh
 	auto clip = entity( R"({ "classname": "func_brush" })" );
 	const pod::AABB bounds = { { 0, 0, 0 }, { 66, 10, 34 } };
 	EXPECT_TRUE( ::describeClass( clip, &bounds ) );
-	EXPECT_EQ( clip.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+	EXPECT_EQ( clip.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	EXPECT_NEAR( vec( clip.description()["physics"]["center"] ).z, 33.0f * 0.0254f, 1.0e-5f ); // (Source's x)
 	EXPECT_NEAR( vec( clip.description()["physics"]["extent"] ).y, 17.0f * 0.0254f, 1.0e-5f ); // (Source's z)
 	auto drawn = entity( R"({ "classname": "func_brush" })" );
-	uf::graph::ownModel( drawn.import ).nodes.front().mesh = 0;
+	limen::graph::ownModel( drawn.import ).nodes.front().mesh = 0;
 	::describeClass( drawn, &bounds );
-	EXPECT_EQ( drawn.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
+	EXPECT_EQ( drawn.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "mesh" ) );
 	auto wall = entity( R"({ "classname": "func_wall_toggle", "spawnflags": 1 })" );
 	EXPECT_TRUE( ::describeClass( wall ) );
 	EXPECT_FALSE( wall.description()["brush"]["enabled"].as<bool>( true ) );
@@ -888,11 +888,11 @@ TEST(SourceClass_LogicEntitiesAreRelaysTimersCountersCasesAndAStart, {
 	EXPECT_TRUE( ::describeClass( relay ) );
 	EXPECT_TRUE( lists( relay.description(), "RelayBehavior" ) );
 	EXPECT_TRUE( relay.description()["relay"]["once"].as<bool>( false ) ); // (1)
-	EXPECT_EQ( relay.description()["relay"]["refire"].as<uf::stl::string>( "" ), uf::stl::string( "fast" ) ); // (2)
+	EXPECT_EQ( relay.description()["relay"]["refire"].as<limen::stl::string>( "" ), limen::stl::string( "fast" ) ); // (2)
 	EXPECT_FALSE( relay.description()["relay"]["enabled"].as<bool>( true ) );
 	auto waits = entity( R"({ "classname": "logic_relay" })" );
 	::describeClass( waits );
-	EXPECT_EQ( waits.description()["relay"]["refire"].as<uf::stl::string>( "" ), uf::stl::string( "wait" ) );
+	EXPECT_EQ( waits.description()["relay"]["refire"].as<limen::stl::string>( "" ), limen::stl::string( "wait" ) );
 	EXPECT_TRUE( waits.description()["relay"]["enabled"].as<bool>( false ) );
 	auto timer = entity( R"({ "classname": "logic_timer", "UseRandomTime": 1, "LowerRandomBound": 5, "UpperRandomBound": "30", "spawnflags": 1, "RefireTime": 0 })" );
 	EXPECT_TRUE( ::describeClass( timer ) );
@@ -916,14 +916,14 @@ TEST(SourceClass_LogicEntitiesAreRelaysTimersCountersCasesAndAStart, {
 	EXPECT_TRUE( lists( cases.description(), "CaseBehavior" ) );
 	const auto& values = cases.description()["case"]["cases"];
 	EXPECT_EQ( values.size(), (size_t) 3 );
-	EXPECT_EQ( values[0].as<uf::stl::string>( "" ), uf::stl::string( "red" ) );
-	EXPECT_EQ( values[1].as<uf::stl::string>( "x" ), uf::stl::string( "" ) ); // none
-	EXPECT_EQ( values[2].as<uf::stl::string>( "" ), uf::stl::string( "3" ) );
+	EXPECT_EQ( values[0].as<limen::stl::string>( "" ), limen::stl::string( "red" ) );
+	EXPECT_EQ( values[1].as<limen::stl::string>( "x" ), limen::stl::string( "" ) ); // none
+	EXPECT_EQ( values[2].as<limen::stl::string>( "" ), limen::stl::string( "3" ) );
 	auto start = entity( R"({ "classname": "logic_auto", "spawnflags": 1, "globalstate": "gordon_precriminal" })" );
 	EXPECT_TRUE( ::describeClass( start ) );
 	EXPECT_TRUE( lists( start.description(), "AutoBehavior" ) );
 	EXPECT_TRUE( start.description()["auto"]["remove"].as<bool>( false ) );
-	EXPECT_EQ( start.description()["auto"]["globalState"].as<uf::stl::string>( "" ), uf::stl::string( "gordon_precriminal" ) );
+	EXPECT_EQ( start.description()["auto"]["globalState"].as<limen::stl::string>( "" ), limen::stl::string( "gordon_precriminal" ) );
 	auto none = entity( R"({ "classname": "logic_counter" })" ); // (not Source's)
 	EXPECT_FALSE( ::describeClass( none ) );
 })
@@ -938,33 +938,33 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	EXPECT_EQ( trigger["who"].as<int>( 0 ), 1 );
 	EXPECT_TRUE( trigger["once"].as<bool>( false ) );
 	EXPECT_TRUE( trigger["enabled"].as<bool>( false ) );
-	EXPECT_EQ( trigger["filter"].as<uf::stl::string>( "" ), uf::stl::string( "barney_filter" ) );
+	EXPECT_EQ( trigger["filter"].as<limen::stl::string>( "" ), limen::stl::string( "barney_filter" ) );
 	const auto& physics = once.description()["physics"];
-	EXPECT_EQ( physics["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
-	EXPECT_EQ( physics["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
+	EXPECT_EQ( physics["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
+	EXPECT_EQ( physics["category"].as<limen::stl::string>( "" ), limen::stl::string( "trigger" ) );
 	EXPECT_NEAR( physics["mass"].as<float>( -1.0f ), 0.0f, 0.0f );
 	const auto extent = vec( physics["extent"] ), center = vec( physics["center"] );
 	EXPECT_NEAR( extent.x, 18.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( extent.y, 65.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( extent.z, 34.0f * 0.0254f, 1.0e-5f ); // (Source's y, z, x)
 	EXPECT_NEAR( center.y, 65.0f * 0.0254f, 1.0e-5f );
 	// a trigger brush without faces and one with them: both their brush model's box
 	auto faceless = entity( R"({ "classname": "trigger_multiple", "spawnflags": 2, "wait": 0 })" );
-	uf::graph::ownModel( faceless.import ).nodes.front().mesh = -1;
+	limen::graph::ownModel( faceless.import ).nodes.front().mesh = -1;
 	EXPECT_TRUE( ::describeClass( faceless, &bounds ) );
-	EXPECT_EQ( faceless.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+	EXPECT_EQ( faceless.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	EXPECT_NEAR( vec( faceless.description()["physics"]["extent"] ).y, 65.0f * 0.0254f, 1.0e-5f );
 	EXPECT_EQ( faceless.description()["trigger"]["who"].as<int>( 0 ), 2 ); // (npcs)
 	EXPECT_NEAR( faceless.description()["trigger"]["wait"].as<float>( 0.0f ), 0.2f, 1.0e-6f ); // (0 is Source's 0.2)
 	EXPECT_FALSE( faceless.description()["trigger"].contains( "once" ) );
 	auto drawn = entity( R"({ "classname": "trigger_multiple", "spawnflags": 12, "wait": 20, "StartDisabled": 1 })" );
-	uf::graph::ownModel( drawn.import ).nodes.front().mesh = 0;
+	limen::graph::ownModel( drawn.import ).nodes.front().mesh = 0;
 	::describeClass( drawn, &bounds );
-	EXPECT_EQ( drawn.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+	EXPECT_EQ( drawn.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	EXPECT_EQ( drawn.description()["trigger"]["who"].as<int>( 0 ), 8 ); // (pushables and physics: what has a body with mass)
 	EXPECT_NEAR( drawn.description()["trigger"]["wait"].as<float>( 0.0f ), 20.0f, 0.0f );
 	EXPECT_FALSE( drawn.description()["trigger"]["enabled"].as<bool>( true ) );
 	auto old = entity( R"({ "classname": "trigger_once", "spawnflags": 1 })" ); // (an older export's: no bounds, a box of its mesh)
 	::describeClass( old );
-	EXPECT_EQ( old.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+	EXPECT_EQ( old.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	EXPECT_FALSE( old.description()["physics"].contains( "extent" ) );
 	// the effects
 	auto hurt = entity( R"({ "classname": "trigger_hurt", "spawnflags": 1, "damage": 25, "damagetype": 32, "damagecap": 100 })" );
@@ -985,8 +985,8 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	auto teleport = entity( R"({ "classname": "trigger_teleport", "spawnflags": 33, "target": "dest", "landmark": "mark" })" );
 	EXPECT_TRUE( ::describeClass( teleport, &bounds ) );
 	EXPECT_TRUE( lists( teleport.description(), "TeleportBehavior" ) );
-	EXPECT_EQ( teleport.description()["teleport"]["destination"].as<uf::stl::string>( "" ), uf::stl::string( "dest" ) );
-	EXPECT_EQ( teleport.description()["teleport"]["landmark"].as<uf::stl::string>( "" ), uf::stl::string( "mark" ) );
+	EXPECT_EQ( teleport.description()["teleport"]["destination"].as<limen::stl::string>( "" ), limen::stl::string( "dest" ) );
+	EXPECT_EQ( teleport.description()["teleport"]["landmark"].as<limen::stl::string>( "" ), limen::stl::string( "mark" ) );
 	EXPECT_FALSE( teleport.description()["teleport"]["orient"].as<bool>( true ) ); // (32)
 	auto gravity = entity( R"({ "classname": "trigger_gravity", "gravity": 0.5 })" );
 	EXPECT_TRUE( ::describeClass( gravity, &bounds ) );
@@ -1004,17 +1004,17 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	auto name = entity( R"({ "classname": "filter_activator_name", "filtername": "barney", "Negated": "Allow entities that match criteria" })" );
 	EXPECT_TRUE( ::describeClass( name ) );
 	EXPECT_TRUE( lists( name.description(), "FilterBehavior" ) );
-	EXPECT_EQ( name.description()["filter"]["names"][0].as<uf::stl::string>( "" ), uf::stl::string( "barney" ) );
+	EXPECT_EQ( name.description()["filter"]["names"][0].as<limen::stl::string>( "" ), limen::stl::string( "barney" ) );
 	EXPECT_FALSE( name.description()["filter"]["negate"].as<bool>( true ) );
 	EXPECT_FALSE( name.description().contains( "physics" ) );
 	auto kind = entity( R"({ "classname": "filter_activator_class", "filterclass": "npc_zombie", "Negated": 1 })" );
 	::describeClass( kind );
-	EXPECT_EQ( kind.description()["filter"]["classes"][0].as<uf::stl::string>( "" ), uf::stl::string( "npc_zombie" ) );
+	EXPECT_EQ( kind.description()["filter"]["classes"][0].as<limen::stl::string>( "" ), limen::stl::string( "npc_zombie" ) );
 	EXPECT_TRUE( kind.description()["filter"]["negate"].as<bool>( false ) );
 	auto multi = entity( R"({ "classname": "filter_multi", "Filter01": "a", "Filter03": "c", "FilterType": 1 })" );
 	::describeClass( multi );
 	EXPECT_EQ( multi.description()["filter"]["members"].size(), (size_t) 2 );
-	EXPECT_EQ( multi.description()["filter"]["members"][1].as<uf::stl::string>( "" ), uf::stl::string( "c" ) );
+	EXPECT_EQ( multi.description()["filter"]["members"][1].as<limen::stl::string>( "" ), limen::stl::string( "c" ) );
 	EXPECT_TRUE( multi.description()["filter"]["any"].as<bool>( false ) );
 	// a brush of the trigger material: a Trigger where it is no other class
 	auto zone = entity( R"({ "classname": "func_buyzone", "TeamNum": 3 })" );
@@ -1022,7 +1022,7 @@ TEST(SourceClass_TriggersAreTriggersOfTheirFlagsAndBodiesOfTheirBrushes, {
 	EXPECT_TRUE( ::describeClass( zone, &bounds, true ) );
 	EXPECT_TRUE( lists( zone.description(), "TriggerBehavior" ) );
 	EXPECT_EQ( zone.description()["trigger"]["who"].as<int>( 0 ), 1 );
-	EXPECT_EQ( zone.description()["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
+	EXPECT_EQ( zone.description()["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "trigger" ) );
 	auto button = entity( R"({ "classname": "func_button", "spawnflags": 1025 })" );
 	EXPECT_TRUE( ::describeClass( button, &bounds, true ) );
 	EXPECT_TRUE( lists( button.description(), "ButtonBehavior" ) && !lists( button.description(), "TriggerBehavior" ) ); // (a button)
@@ -1036,20 +1036,20 @@ TEST(SourceClass_TrainsFollowPathsOfNodes, {
 	EXPECT_TRUE( ::describeClass( train, &bounds ) );
 	EXPECT_TRUE( lists( train.description(), "PathFollowerBehavior" ) && lists( train.description(), "AudioEmitterBehavior" ) );
 	const auto& follower = train.description()["follower"];
-	EXPECT_EQ( follower["mode"].as<uf::stl::string>( "" ), uf::stl::string( "track" ) );
-	EXPECT_EQ( follower["first"].as<uf::stl::string>( "" ), uf::stl::string( "churchtram_path_bottom" ) );
+	EXPECT_EQ( follower["mode"].as<limen::stl::string>( "" ), limen::stl::string( "track" ) );
+	EXPECT_EQ( follower["first"].as<limen::stl::string>( "" ), limen::stl::string( "churchtram_path_bottom" ) );
 	EXPECT_NEAR( follower["speed"].as<float>( 1.0f ), 0.0f, 0.0f ); // (still until told)
 	EXPECT_NEAR( follower["max"].as<float>( 0.0f ), 40.0f * 0.0254f, 1.0e-5f );
 	EXPECT_NEAR( vec( follower["offset"] ).y, 16.0f * 0.0254f, 1.0e-5f );
 	EXPECT_NEAR( follower["wheels"].as<float>( 0.0f ), 50.0f * 0.0254f, 1.0e-5f );
-	EXPECT_EQ( follower["facing"].as<uf::stl::string>( "" ), uf::stl::string( "ahead" ) );
+	EXPECT_EQ( follower["facing"].as<limen::stl::string>( "" ), limen::stl::string( "ahead" ) );
 	EXPECT_FALSE( follower["pitch"].as<bool>( true ) ); // (1)
 	EXPECT_FALSE( follower["driven"].as<bool>( true ) ); // (2: its tracks' speeds)
 	EXPECT_FALSE( follower["fixed"].as<bool>( true ) );
 	EXPECT_NEAR( follower["bank"].as<float>( 0.0f ), 5.0f, 0.0f );
-	EXPECT_EQ( follower["sounds"]["move"].as<uf::stl::string>( "" ), uf::stl::string( "script:d1_town.TramRidingLoop" ) );
-	EXPECT_EQ( follower["sounds"]["stop"].as<uf::stl::string>( "" ), uf::stl::string( "script:d1_town.TramStop" ) );
-	EXPECT_EQ( train.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+	EXPECT_EQ( follower["sounds"]["move"].as<limen::stl::string>( "" ), limen::stl::string( "script:d1_town.TramRidingLoop" ) );
+	EXPECT_EQ( follower["sounds"]["stop"].as<limen::stl::string>( "" ), limen::stl::string( "script:d1_town.TramStop" ) );
+	EXPECT_EQ( train.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	EXPECT_NEAR( train.description()["physics"]["mass"].as<float>( -1.0f ), 0.0f, 0.0f );
 	// no startspeed: its speed is its most; facing blended, eased, or not after it is put on; never turned, not solid
 	auto fast = entity( R"({ "classname": "func_tracktrain", "speed": -30, "orientationtype": 3, "velocitytype": 2, "spawnflags": 24 })" );
@@ -1057,40 +1057,40 @@ TEST(SourceClass_TrainsFollowPathsOfNodes, {
 	EXPECT_NEAR( fast.description()["follower"]["speed"].as<float>( 0.0f ), -30.0f * 0.0254f, 1.0e-5f ); // (back along its track)
 	EXPECT_NEAR( fast.description()["follower"]["max"].as<float>( 0.0f ), 30.0f * 0.0254f, 1.0e-5f );
 	EXPECT_NEAR( fast.description()["follower"]["wheels"].as<float>( 0.0f ), 100.0f * 0.0254f, 1.0e-5f );
-	EXPECT_EQ( fast.description()["follower"]["facing"].as<uf::stl::string>( "" ), uf::stl::string( "eased" ) );
-	EXPECT_EQ( fast.description()["follower"]["blend"].as<uf::stl::string>( "" ), uf::stl::string( "eased" ) );
+	EXPECT_EQ( fast.description()["follower"]["facing"].as<limen::stl::string>( "" ), limen::stl::string( "eased" ) );
+	EXPECT_EQ( fast.description()["follower"]["blend"].as<limen::stl::string>( "" ), limen::stl::string( "eased" ) );
 	EXPECT_TRUE( fast.description()["follower"]["fixed"].as<bool>( false ) );
-	EXPECT_EQ( fast.description()["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
+	EXPECT_EQ( fast.description()["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
 	auto none = entity( R"({ "classname": "func_tracktrain", "orientationtype": 0 })" );
 	::describeClass( none );
-	EXPECT_EQ( none.description()["follower"]["facing"].as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
+	EXPECT_EQ( none.description()["follower"]["facing"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
 	EXPECT_NEAR( none.description()["follower"]["max"].as<float>( 0.0f ), 100.0f * 0.0254f, 1.0e-5f );
 	// along its corners: starts by itself without a name, its box's centre on them; Source's x, y, z: 10 30 20 off its origin
 	const pod::AABB off = { { 0, 20, 0 }, { 20, 40, 40 } };
 	auto corners = entity( R"({ "classname": "func_train", "target": "c1", "speed": 50, "noise1": "plats/train_move.wav", "noise2": "plats/train_stop.wav" })" );
 	::describeClass( corners, &off );
 	const auto& along = corners.description()["follower"];
-	EXPECT_EQ( along["mode"].as<uf::stl::string>( "" ), uf::stl::string( "corners" ) );
+	EXPECT_EQ( along["mode"].as<limen::stl::string>( "" ), limen::stl::string( "corners" ) );
 	EXPECT_NEAR( along["speed"].as<float>( 0.0f ), 50.0f * 0.0254f, 1.0e-5f ); // (no name: it goes)
 	EXPECT_NEAR( along["max"].as<float>( 0.0f ), 50.0f * 0.0254f, 1.0e-5f );
 	const auto centre = vec( along["offset"] );
 	EXPECT_NEAR( centre.x, 30.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( centre.y, -20.0f * 0.0254f, 1.0e-5f ); EXPECT_NEAR( centre.z, -10.0f * 0.0254f, 1.0e-5f ); // (less its centre, the engine's axes)
-	EXPECT_EQ( along["sounds"]["move"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/plats/train_move.wav" ) );
+	EXPECT_EQ( along["sounds"]["move"].as<limen::stl::string>( "" ), limen::stl::string( "valve://sound/plats/train_move.wav" ) );
 	auto named = entity( R"({ "classname": "func_train", "targetname": "lift", "target": "c1" })" );
 	::describeClass( named );
 	EXPECT_NEAR( named.description()["follower"]["speed"].as<float>( 1.0f ), 0.0f, 0.0f ); // (named: when it is told)
 	EXPECT_NEAR( named.description()["follower"]["max"].as<float>( 0.0f ), 100.0f * 0.0254f, 1.0e-5f );
 	// the nodes
-	const auto link = [&]( Entity& from, const char* relation ) -> uf::stl::string {
+	const auto link = [&]( Entity& from, const char* relation ) -> limen::stl::string {
 		const auto& links = from.description()["io"]["links"];
-		for ( size_t i = 0; i < links.size(); ++i ) if ( links[i]["relation"].as<uf::stl::string>( "" ) == relation ) return links[i]["target"].as<uf::stl::string>( "" );
+		for ( size_t i = 0; i < links.size(); ++i ) if ( links[i]["relation"].as<limen::stl::string>( "" ) == relation ) return links[i]["target"].as<limen::stl::string>( "" );
 		return "";
 	};
 	auto track = entity( R"({ "classname": "path_track", "target": "b", "altpath": "e", "speed": 200, "spawnflags": 32797, "orientationtype": 2, "angles": "0 90 0" })" );
 	EXPECT_TRUE( ::describeClass( track ) );
 	EXPECT_TRUE( lists( track.description(), "PathNodeBehavior" ) );
-	EXPECT_EQ( link( track, "next" ), uf::stl::string( "b" ) );
-	EXPECT_EQ( link( track, "alternate" ), uf::stl::string( "e" ) );
+	EXPECT_EQ( link( track, "next" ), limen::stl::string( "b" ) );
+	EXPECT_EQ( link( track, "alternate" ), limen::stl::string( "e" ) );
 	const auto& node = track.description()["pathNode"];
 	EXPECT_NEAR( node["speed"].as<float>( 0.0f ), 200.0f * 0.0254f, 1.0e-5f );
 	EXPECT_TRUE( node["disabled"].as<bool>( false ) ); // (1)
@@ -1101,8 +1101,8 @@ TEST(SourceClass_TrainsFollowPathsOfNodes, {
 	EXPECT_NEAR( vec( node["facing"] ).x, -1.0f, 1.0e-5f ); // (its own angles: Source's +y)
 	auto corner = entity( R"({ "classname": "path_corner", "target": "c2", "wait": 3, "speed": 20, "spawnflags": 3 })" );
 	::describeClass( corner );
-	EXPECT_EQ( link( corner, "next" ), uf::stl::string( "c2" ) );
-	EXPECT_EQ( link( corner, "alternate" ), uf::stl::string( "" ) );
+	EXPECT_EQ( link( corner, "next" ), limen::stl::string( "c2" ) );
+	EXPECT_EQ( link( corner, "alternate" ), limen::stl::string( "" ) );
 	EXPECT_NEAR( corner.description()["pathNode"]["wait"].as<float>( 0.0f ), 3.0f, 0.0f );
 	EXPECT_TRUE( corner.description()["pathNode"]["stop"].as<bool>( false ) ); // (1: waits until it is told)
 	EXPECT_TRUE( corner.description()["pathNode"]["teleport"].as<bool>( false ) ); // (2)
@@ -1112,15 +1112,15 @@ TEST(SourceClass_TrainsFollowPathsOfNodes, {
 	EXPECT_TRUE( last.description()["io"]["links"].empty() );
 	EXPECT_FALSE( last.description()["pathNode"].contains( "facing" ) );
 })
-// a sound script by name, uf::sound's `script:`, resolves to its waves; needs HL2's files
-#include <uf/engine/sound/sound.h>
+// a sound script by name, limen::sound's `script:`, resolves to its waves; needs HL2's files
+#include <limen/engine/sound/sound.h>
 TEST(SourceClass_ASoundScriptIsItsWaves, {
-	if ( !uf::vfs::exists( "valve://scripts/game_sounds_manifest.txt" ) ) return;
-	uf::sound::Resolved found;
-	EXPECT_TRUE( uf::sound::resolve( "script:Buttons.snd3", nullptr, found ) );
+	if ( !limen::vfs::exists( "valve://scripts/game_sounds_manifest.txt" ) ) return;
+	limen::sound::Resolved found;
+	EXPECT_TRUE( limen::sound::resolve( "script:Buttons.snd3", nullptr, found ) );
 	EXPECT_GE( found.waves.size(), (size_t) 1 );
 	if ( !found.waves.empty() ) EXPECT_TRUE( found.waves[0].starts_with( "valve://sound/" ) );
-	EXPECT_FALSE( uf::sound::resolve( "script:No.Such.Sound", nullptr, found ) );
+	EXPECT_FALSE( limen::sound::resolve( "script:No.Such.Sound", nullptr, found ) );
 })
 // a switched or patterned light is a LightControl: dark at first by its flag, except a light_dynamic; a style's letters; styles from 32 are its layer;
 // any other light is not one (`test SourceClass`)
@@ -1131,14 +1131,14 @@ TEST(SourceClass_ASwitchedOrPatternedLightIsALightControl, {
 	EXPECT_TRUE( lists( named.description(), "LightControlBehavior" ) );
 	EXPECT_FALSE( control["on"].as<bool>( true ) );
 	EXPECT_EQ( control["layer"].as<int>( -1 ), 32 );
-	EXPECT_EQ( control["pattern"].as<uf::stl::string>( "" ), uf::stl::string( "aaaaaaaazzzzzzzz" ) ); // (its default style's)
+	EXPECT_EQ( control["pattern"].as<limen::stl::string>( "" ), limen::stl::string( "aaaaaaaazzzzzzzz" ) ); // (its default style's)
 	auto styled = entity( R"({ "classname": "light_spot", "style": 10 })" );
 	EXPECT_TRUE( ::describeClass( styled ) );
-	EXPECT_EQ( styled.description()["lightControl"]["pattern"].as<uf::stl::string>( "" ), uf::stl::string( "mmamammmmammamamaaamammma" ) );
+	EXPECT_EQ( styled.description()["lightControl"]["pattern"].as<limen::stl::string>( "" ), limen::stl::string( "mmamammmmammamamaaamammma" ) );
 	EXPECT_FALSE( styled.description()["lightControl"].contains( "layer" ) ); // (the engine runs styles 1 to 12 in its lightmaps)
 	auto patterned = entity( R"({ "classname": "light", "targetname": "x", "style": 33, "pattern": "MAZ" })" );
 	::describeClass( patterned );
-	EXPECT_EQ( patterned.description()["lightControl"]["pattern"].as<uf::stl::string>( "" ), uf::stl::string( "maz" ) );
+	EXPECT_EQ( patterned.description()["lightControl"]["pattern"].as<limen::stl::string>( "" ), limen::stl::string( "maz" ) );
 	auto dynamic = entity( R"({ "classname": "light_dynamic", "targetname": "d", "spawnflags": 1 })" );
 	::describeClass( dynamic );
 	EXPECT_TRUE( dynamic.description()["lightControl"]["on"].as<bool>( false ) ); // (its flag 1: it lights no world)
@@ -1154,9 +1154,9 @@ TEST(SourceClass_AnAmbientGenericIsAnAmbientSound, {
 	EXPECT_TRUE( ::describeClass( loop ) );
 	const auto& ambient = loop.description()["ambientSound"];
 	EXPECT_TRUE( lists( loop.description(), "AmbientSoundBehavior" ) && lists( loop.description(), "AudioEmitterBehavior" ) );
-	EXPECT_EQ( ambient["sound"].as<uf::stl::string>( "" ), uf::stl::string( "script:d1_town.SmallFireLoop" ) );
+	EXPECT_EQ( ambient["sound"].as<limen::stl::string>( "" ), limen::stl::string( "script:d1_town.SmallFireLoop" ) );
 	EXPECT_TRUE( ambient["on"].as<bool>( false ) );
-	EXPECT_EQ( ambient["loop"].as<uf::stl::string>( "" ), uf::stl::string( "auto" ) );
+	EXPECT_EQ( ambient["loop"].as<limen::stl::string>( "" ), limen::stl::string( "auto" ) );
 	EXPECT_FALSE( ambient["spatial"].as<bool>( true ) );
 	EXPECT_NEAR( ambient["volume"].as<float>( 0.0f ), 0.5f, 1.0e-6f );
 	EXPECT_NEAR( ambient["pitch"].as<float>( 0.0f ), 1.5f, 1.0e-6f );
@@ -1165,8 +1165,8 @@ TEST(SourceClass_AnAmbientGenericIsAnAmbientSound, {
 	EXPECT_NEAR( ambient["volumeUnits"].as<float>( 0.0f ), 0.1f, 1.0e-6f );
 	auto once = entity( R"({ "classname": "ambient_generic", "message": "ambient/office/coinslot1.wav", "spawnflags": 48 })" );
 	::describeClass( once );
-	EXPECT_EQ( once.description()["ambientSound"]["sound"].as<uf::stl::string>( "" ), uf::stl::string( "valve://sound/ambient/office/coinslot1.wav" ) );
-	EXPECT_EQ( once.description()["ambientSound"]["loop"].as<uf::stl::string>( "" ), uf::stl::string( "no" ) );
+	EXPECT_EQ( once.description()["ambientSound"]["sound"].as<limen::stl::string>( "" ), limen::stl::string( "valve://sound/ambient/office/coinslot1.wav" ) );
+	EXPECT_EQ( once.description()["ambientSound"]["loop"].as<limen::stl::string>( "" ), limen::stl::string( "no" ) );
 	EXPECT_FALSE( once.description()["ambientSound"]["on"].as<bool>( true ) );
 	auto looped = entity( R"({ "classname": "ambient_generic", "message": "ambient/tones/projector.wav", "spawnflags": 0 })" );
 	::describeClass( looped );
@@ -1184,13 +1184,13 @@ TEST(SourceClass_ABreakableIsHealthAndABreakable, {
 	EXPECT_TRUE( window.description()["breakable"]["impact"].as<bool>( false ) );
 	EXPECT_TRUE( window.description()["breakable"]["immediate"].as<bool>( false ) );
 	EXPECT_NEAR( window.description()["breakable"]["scale"].as<float>( 0.0f ), 0.5f, 0.0f );
-	EXPECT_EQ( window.description()["breakable"]["sound"].as<uf::stl::string>( "" ), uf::stl::string( "script:Breakable.Glass" ) );
-	EXPECT_EQ( window.description()["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "static" ) );
+	EXPECT_EQ( window.description()["breakable"]["sound"].as<limen::stl::string>( "" ), limen::stl::string( "script:Breakable.Glass" ) );
+	EXPECT_EQ( window.description()["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "static" ) );
 	auto board = entity( R"({ "classname": "func_breakable", "health": 1, "material": 1, "spawnflags": 1 })" );
 	::describeClass( board );
 	EXPECT_NEAR( board.description()["health"]["health"].as<float>( 1.0f ), 0.0f, 0.0f ); // (only its Break)
 	EXPECT_FALSE( board.description()["breakable"]["impact"].as<bool>( true ) );
-	EXPECT_EQ( board.description()["breakable"]["sound"].as<uf::stl::string>( "" ), uf::stl::string( "script:Breakable.Crate" ) );
+	EXPECT_EQ( board.description()["breakable"]["sound"].as<limen::stl::string>( "" ), limen::stl::string( "script:Breakable.Crate" ) );
 	auto unbreakable = entity( R"({ "classname": "func_breakable", "material": 7 })" );
 	::describeClass( unbreakable );
 	EXPECT_FALSE( unbreakable.description()["breakable"].contains( "sound" ) ); // (unbreakable glass: none)
@@ -1205,44 +1205,44 @@ TEST(SourceClass_ABreakableIsHealthAndABreakable, {
 // the rest of an entity's description at import: name, outputs and hammerid as I/O, a prop's body, models of their own for a dynamic prop and a hostage,
 // brush bodies, the 3D sky, the sky camera, a spot's cone, a sun's light and facing (`test SourceClass`)
 TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
-	uf::graph::ImportContext import;
-	uf::stl::vector<ext::valve::Entity> keyed;
-	uf::stl::unordered_map<int32_t, ext::json::Value> views;
-	const auto add = [&]( const char* keys ) -> int32_t { auto& node = uf::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); uf::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
-	const auto descriptionOf = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( uf::graph::builderOf( import, import.model->nodes[i] ).draft() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
+	limen::graph::ImportContext import;
+	limen::stl::vector<ext::valve::Entity> keyed;
+	limen::stl::unordered_map<int32_t, ext::json::Value> views;
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = limen::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); limen::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
+	const auto descriptionOf = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( limen::graph::builderOf( import, import.model->nodes[i] ).draft() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
 	const auto describe = [&]( int32_t i ) { ext::valve::describeEntity( import, i, keyed[i] ); };
 	// its I/O
 	const auto track = add( R"({ "classname": "path_track", "targetname": 7, "hammerid": 1234, "target": "next", "connections": [ { "output": "OnPass", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.5, "times": 1 } ] })" );
 	ext::valve::describeClass( import, import.model->nodes[track], keyed[track] );
 	describe( track );
-	EXPECT_EQ( descriptionOf( track )["io"]["name"].as<uf::stl::string>( "" ), uf::stl::string( "7" ) ); // (a number is a name too)
-	EXPECT_EQ( descriptionOf( track )["id"].as<uf::stl::string>( "" ), uf::stl::string( "1234" ) );
-	const auto links = uf::io::linksOf( descriptionOf( track )["io"]["links"] );
+	EXPECT_EQ( descriptionOf( track )["io"]["name"].as<limen::stl::string>( "" ), limen::stl::string( "7" ) ); // (a number is a name too)
+	EXPECT_EQ( descriptionOf( track )["id"].as<limen::stl::string>( "" ), limen::stl::string( "1234" ) );
+	const auto links = limen::io::linksOf( descriptionOf( track )["io"]["links"] );
 	EXPECT_EQ( links.size(), (size_t) 2 ); // (its classes' `next`, then its output)
-	if ( links.size() == 2 ) { EXPECT_EQ( links[0].relation, uf::stl::string( "next" ) ); EXPECT_EQ( links[1].relation, uf::stl::string( "OnPass" ) ); EXPECT_NEAR( links[1].delay, 0.5f, 0.0f ); EXPECT_EQ( links[1].times, 1 ); }
+	if ( links.size() == 2 ) { EXPECT_EQ( links[0].relation, limen::stl::string( "next" ) ); EXPECT_EQ( links[1].relation, limen::stl::string( "OnPass" ) ); EXPECT_NEAR( links[1].delay, 0.5f, 0.0f ); EXPECT_EQ( links[1].times, 1 ); }
 	describe( track );
-	EXPECT_EQ( uf::io::linksOf( descriptionOf( track )["io"]["links"] ).size(), (size_t) 2 ); // (again: the same)
+	EXPECT_EQ( limen::io::linksOf( descriptionOf( track )["io"]["links"] ).size(), (size_t) 2 ); // (again: the same)
 	// a prop's body: its model's mass, moved only as a prop_physics, held when light; static where its motion is off or in the sky
-	uf::graph::ownModel( import ).meshes = { "models/crate.mdl", "models/table.mdl" };
-	const auto crate = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl" })" ); uf::graph::ownModel( import ).nodes[crate].mesh = 0;
-	const auto table = add( R"({ "classname": "prop_physics_multiplayer", "model": "models/table.mdl", "massScale": 2 })" ); uf::graph::ownModel( import ).nodes[table].mesh = 1;
-	const auto still = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "spawnflags": 8 })" ); uf::graph::ownModel( import ).nodes[still].mesh = 0;
-	const auto sky = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "skyboxed": true })" ); uf::graph::ownModel( import ).nodes[sky].mesh = 0;
-	const auto stand = add( R"({ "classname": "prop_static", "model": "models/table.mdl" })" ); uf::graph::ownModel( import ).nodes[stand].mesh = 1;
+	limen::graph::ownModel( import ).meshes = { "models/crate.mdl", "models/table.mdl" };
+	const auto crate = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl" })" ); limen::graph::ownModel( import ).nodes[crate].mesh = 0;
+	const auto table = add( R"({ "classname": "prop_physics_multiplayer", "model": "models/table.mdl", "massScale": 2 })" ); limen::graph::ownModel( import ).nodes[table].mesh = 1;
+	const auto still = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "spawnflags": 8 })" ); limen::graph::ownModel( import ).nodes[still].mesh = 0;
+	const auto sky = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "skyboxed": true })" ); limen::graph::ownModel( import ).nodes[sky].mesh = 0;
+	const auto stand = add( R"({ "classname": "prop_static", "model": "models/table.mdl" })" ); limen::graph::ownModel( import ).nodes[stand].mesh = 1;
 	for ( auto i : { crate, still, sky } ) { keyed[i].model.mass = 20.0f; keyed[i].model.read = true; } // (as their model was read)
 	for ( auto i : { table, stand } ) { keyed[i].model.mass = 50.0f; keyed[i].model.read = true; }
 	for ( auto i : { crate, table, still, sky, stand } ) describe( i );
-	EXPECT_EQ( descriptionOf( crate )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
-	EXPECT_EQ( descriptionOf( crate )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "dynamic" ) );
+	EXPECT_EQ( descriptionOf( crate )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
+	EXPECT_EQ( descriptionOf( crate )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "dynamic" ) );
 	EXPECT_NEAR( descriptionOf( crate )["physics"]["mass"].as<float>( 0.0f ), 20.0f, 0.0f );
 	EXPECT_TRUE( descriptionOf( crate )["holdable"].as<bool>( false ) );
 	EXPECT_NEAR( descriptionOf( table )["physics"]["mass"].as<float>( 0.0f ), 100.0f, 0.0f );
 	EXPECT_FALSE( descriptionOf( table )["holdable"].as<bool>( true ) ); // (heavier than one is held)
-	EXPECT_EQ( descriptionOf( still )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "static" ) );
+	EXPECT_EQ( descriptionOf( still )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "static" ) );
 	EXPECT_FALSE( descriptionOf( still )["holdable"].as<bool>( true ) );
 	EXPECT_NEAR( descriptionOf( sky )["physics"]["mass"].as<float>( 1.0f ), 0.0f, 0.0f );
 	EXPECT_TRUE( descriptionOf( sky )["sky"].as<bool>( false ) );
-	EXPECT_EQ( descriptionOf( stand )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "mesh" ) );
+	EXPECT_EQ( descriptionOf( stand )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "mesh" ) );
 	EXPECT_FALSE( descriptionOf( stand )["holdable"].as<bool>( true ) ); // (what does not move is not held)
 	EXPECT_FALSE( descriptionOf( sky )["holdable"].as<bool>( true ) );
 	// models of their own: a dynamic prop's sequence, body and skin; a hostage, one of four by its index
@@ -1251,23 +1251,23 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	describe( anim ); describe( anim );
 	describe( hostage );
 	EXPECT_EQ( descriptionOf( anim )["imports"].size(), (size_t) 1 );
-	EXPECT_TRUE( descriptionOf( anim )["imports"][0].as<uf::stl::string>( "" ).ends_with( "animated.json" ) );
-	EXPECT_TRUE( uf::graph::builderOf( import, anim ).draft().graphed() );
-	EXPECT_EQ( descriptionOf( anim )["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "valve://models/fan.mdl" ) );
-	EXPECT_EQ( descriptionOf( anim )["graph"]["key"].as<uf::stl::string>( "" ), uf::stl::string( "models/fan.mdl#body1skin2#spin" ) ); // by what shapes its model: props alike share it
-	EXPECT_EQ( descriptionOf( anim )["graph"]["animations"]["animation"].as<uf::stl::string>( "" ), uf::stl::string( "spin" ) );
+	EXPECT_TRUE( descriptionOf( anim )["imports"][0].as<limen::stl::string>( "" ).ends_with( "animated.json" ) );
+	EXPECT_TRUE( limen::graph::builderOf( import, anim ).draft().graphed() );
+	EXPECT_EQ( descriptionOf( anim )["assets"][0].as<limen::stl::string>( "" ), limen::stl::string( "valve://models/fan.mdl" ) );
+	EXPECT_EQ( descriptionOf( anim )["graph"]["key"].as<limen::stl::string>( "" ), limen::stl::string( "models/fan.mdl#body1skin2#spin" ) ); // by what shapes its model: props alike share it
+	EXPECT_EQ( descriptionOf( anim )["graph"]["animations"]["animation"].as<limen::stl::string>( "" ), limen::stl::string( "spin" ) );
 	EXPECT_EQ( descriptionOf( anim )["graph"]["valve"]["body"].as<int>( 0 ), 1 );
 	EXPECT_EQ( descriptionOf( anim )["graph"]["valve"]["skin"].as<int>( 0 ), 2 );
 	EXPECT_FALSE( descriptionOf( anim ).contains( "physics" ) );
-	EXPECT_TRUE( descriptionOf( hostage )["imports"][0].as<uf::stl::string>( "" ).ends_with( "hostage.json" ) );
-	EXPECT_EQ( descriptionOf( hostage )["assets"][0].as<uf::stl::string>( "" ), FMT_FORMAT( "valve://models/characters/hostage_0{}.mdl", 1 + hostage % 4 ) );
+	EXPECT_TRUE( descriptionOf( hostage )["imports"][0].as<limen::stl::string>( "" ).ends_with( "hostage.json" ) );
+	EXPECT_EQ( descriptionOf( hostage )["assets"][0].as<limen::stl::string>( "" ), FMT_FORMAT( "valve://models/characters/hostage_0{}.mdl", 1 + hostage % 4 ) );
 	// brushes: solid, a volume passed through, a ladder none, a func_lod by its Solid
 	const auto wall = add( R"({ "classname": "func_wall" })" ), zone = add( R"({ "classname": "func_buyzone" })" ), ladder = add( R"({ "classname": "func_ladder" })" ), lod = add( R"({ "classname": "func_lod", "Solid": 1 })" );
 	for ( auto i : { wall, zone, ladder, lod } ) describe( i );
-	EXPECT_EQ( descriptionOf( wall )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "static" ) );
-	EXPECT_EQ( descriptionOf( zone )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
+	EXPECT_EQ( descriptionOf( wall )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "static" ) );
+	EXPECT_EQ( descriptionOf( zone )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "trigger" ) );
 	EXPECT_FALSE( descriptionOf( ladder ).contains( "physics" ) );
-	EXPECT_EQ( descriptionOf( lod )["physics"]["category"].as<uf::stl::string>( "" ), uf::stl::string( "trigger" ) );
+	EXPECT_EQ( descriptionOf( lod )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "trigger" ) );
 	// the sky's camera
 	const auto camera = add( R"({ "classname": "sky_camera", "scale": 32 })" );
 	describe( camera );
@@ -1278,18 +1278,18 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	const auto sun = add( R"({ "classname": "light_environment", "_light": "255 128 0 400", "SunSpreadAngle": 5, "angles": "0 0 0", "pitch": -45 })" );
 	const auto second = add( R"({ "classname": "light_environment", "_light": "255 255 255 200" })" );
 	for ( auto i : { spot, sun, second } ) describe( i );
-	const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { &uf::graph::builderOf( import, import.model->nodes[i] ).draft() }, name, out ); };
-	ext::LightBehavior::Type type = ext::LightBehavior::NONE;
+	const auto lit = [&]( int32_t i, const char* name, auto& out ) { return limen::description::read( { &limen::graph::builderOf( import, import.model->nodes[i] ).draft() }, name, out ); };
+	limen::LightBehavior::Type type = limen::LightBehavior::NONE;
 	float outer = 0.0f, inner = 0.0f, exponent = 0.0f, power = -1.0f, spread = 0.0f;
 	pod::Vector3f color = {};
-	EXPECT_TRUE( lit( spot, "light.type", type ) && type == ext::LightBehavior::SPOT );
+	EXPECT_TRUE( lit( spot, "light.type", type ) && type == limen::LightBehavior::SPOT );
 	EXPECT_TRUE( lit( spot, "light.cone.outer", outer ) && lit( spot, "light.cone.inner", inner ) && lit( spot, "light.cone.exponent", exponent ) );
 	EXPECT_NEAR( outer, 60.0f, 0.0f );
 	EXPECT_NEAR( inner, 60.0f, 0.0f ); // (no wider than its outer)
 	EXPECT_NEAR( exponent, 2.0f, 0.0f );
-	const auto down = uf::quaternion::rotate( uf::graph::localOf( import, spot ).orientation, pod::Vector3f{ 0, 0, 1 } );
+	const auto down = limen::quaternion::rotate( limen::graph::localOf( import, spot ).orientation, pod::Vector3f{ 0, 0, 1 } );
 	EXPECT_NEAR( down.y, -1.0f, 1.0e-4f ); // (its pitch of -90: down)
-	EXPECT_TRUE( lit( sun, "light.type", type ) && type == ext::LightBehavior::DIRECTIONAL );
+	EXPECT_TRUE( lit( sun, "light.type", type ) && type == limen::LightBehavior::DIRECTIONAL );
 	EXPECT_TRUE( lit( sun, "light.power", power ) && lit( sun, "light.color", color ) && lit( sun, "light.spread", spread ) );
 	EXPECT_NEAR( power, 400.0f / 255.0f, 1.0e-5f );
 	EXPECT_NEAR( color.y, std::pow( 128.0f / 255.0f, 2.2f ), 1.0e-5f );
@@ -1301,15 +1301,15 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 // an entity under itself by its parentname, directly or through a loop, stays under the map with the rest of the loop below it; each is reached from
 // the root; a child keeps its map placement under its parent (`test SourceParent`)
 TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
-	uf::graph::ImportContext import;
-	uf::stl::unordered_map<int32_t, uf::stl::string> parentnames;
-	uf::stl::unordered_map<uf::stl::string, size_t> targets;
+	limen::graph::ImportContext import;
+	limen::stl::unordered_map<int32_t, limen::stl::string> parentnames;
+	limen::stl::unordered_map<limen::stl::string, size_t> targets;
 	const auto add = [&]( const char* name, const char* parentname, float x ) -> int32_t {
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		const int32_t index = (int32_t) model.nodes.size();
 		model.nodes.emplace_back();
 		model.root.children.emplace_back( index );
-		uf::graph::builderOf( import, index ).name( name ).position( pod::Vector3f{ x, 0, 0 } );
+		limen::graph::builderOf( import, index ).name( name ).position( pod::Vector3f{ x, 0, 0 } );
 		targets[name] = (size_t) index;
 		if ( parentname[0] ) parentnames[index] = parentname;
 		return index;
@@ -1323,18 +1323,18 @@ TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
 	EXPECT_TRUE( under( -1, self ) && !under( self, self ) );
 	EXPECT_TRUE( under( -1, first ) && under( first, second ) && !under( -1, second ) && !under( second, first ) ); // (broken where it was found first)
 	EXPECT_TRUE( under( base, lamp ) && !under( -1, lamp ) );
-	EXPECT_NEAR( uf::graph::localOf( import, lamp ).position.x, 1.0f, 1.0e-5f ); // (where it was in the map, under its base)
+	EXPECT_NEAR( limen::graph::localOf( import, lamp ).position.x, 1.0f, 1.0e-5f ); // (where it was in the map, under its base)
 	// each is reached from the root, so each gets an entity
-	uf::graph::describe( import );
-	uf::Object root;
-	auto& instance = root.getComponent<uf::graph::Instance>();
+	limen::graph::describe( import );
+	limen::Object root;
+	auto& instance = root.getComponent<limen::graph::Instance>();
 	instance.model = import.model;
-	instance.hold.home = &uf::graph::holderOf( import );
-	instance.hold.alive = uf::graph::ofHolder<uf::graph::Resources>( import ).mutex;
-	for ( auto index : import.model->root.children ) uf::graph::makeSubtree( root, index, root );
-	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) EXPECT_TRUE( uf::graph::entityOf( root, index ) != NULL );
-	uf::stl::vector<uf::Object*> spawned;
-	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) if ( auto* entity = uf::graph::entityOf( root, index ) ) spawned.emplace_back( entity );
+	instance.hold.home = &limen::graph::holderOf( import );
+	instance.hold.alive = limen::graph::ofHolder<limen::graph::Resources>( import ).mutex;
+	for ( auto index : import.model->root.children ) limen::graph::makeSubtree( root, index, root );
+	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) EXPECT_TRUE( limen::graph::entityOf( root, index ) != NULL );
+	limen::stl::vector<limen::Object*> spawned;
+	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) if ( auto* entity = limen::graph::entityOf( root, index ) ) spawned.emplace_back( entity );
 	for ( auto* entity : spawned ) if ( entity->hasParent() ) entity->getParent().removeChild( *entity );
 	for ( auto* entity : spawned ) delete entity;
 })

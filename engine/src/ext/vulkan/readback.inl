@@ -1,5 +1,5 @@
 #pragma once
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 // Shared screenshot readback, used by render-mode attachments and by textures.
 // The copy stays in-format: blitting a 128-bit RGBA image into an 8-bit one is not a legal pair,
@@ -9,8 +9,8 @@
 // zero), and its rows are padded, so the read walks vkGetImageSubresourceLayout's row pitch.
 // Both known copies were clones of each other, which is how the bugs spread -- keep it in one place.
 
-#include <uf/utils/image/image.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/utils/image/image.h>
+#include <limen/utils/memory/memcpy.h>
 
 namespace ext::vulkan::readback {
 	inline size_t pixelSize( VkFormat format ) {
@@ -32,7 +32,7 @@ namespace ext::vulkan::readback {
 		if ( exp == 0x1F ) return sign ? -1e30f : 1e30f;
 		uint32_t f = (sign << 31) | ((exp + (127 - 15)) << 23) | (mant << 13);
 		float v;
-		uf::stl::memcpy(&v, &f, sizeof(float));
+		limen::stl::memcpy(&v, &f, sizeof(float));
 		return v;
 	}
 	inline void convertRow( const uint8_t* src, uint8_t* dst, uint32_t width, VkFormat format, size_t bytes ) {
@@ -45,7 +45,7 @@ namespace ext::vulkan::readback {
 						dst[x*4+2] = src[x*4+0];
 						dst[x*4+3] = src[x*4+3];
 					}
-				} else uf::stl::memcpy(dst, src, (size_t)width * 4);
+				} else limen::stl::memcpy(dst, src, (size_t)width * 4);
 			} break;
 			case 8: {
 				const uint16_t* h = (const uint16_t*)src;
@@ -110,7 +110,7 @@ namespace ext::vulkan::readback {
 		pod::Image::container_t pixels((size_t)width * height * 4);
 		for ( uint32_t y = 0; y < height; ++y )
 			convertRow( data + (size_t)y * layout.rowPitch, &pixels[(size_t)y * width * 4], width, format, bytes );
-		uf::image::load( image, pixels, { width, height }, 8, 4, false );
+		limen::image::load( image, pixels, { width, height }, 8, 4, false );
 		return image;
 	}
 }

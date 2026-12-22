@@ -1,14 +1,14 @@
-#include <uf/utils/math/physics/common.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/scene/scene.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/scene/scene.h>
 
 // create ID from pointers
 size_t impl::makePairKey( const pod::PhysicsBody& a, const pod::PhysicsBody& b ) {
 	uintptr_t lhs = reinterpret_cast<uintptr_t>(&a);
 	uintptr_t rhs = reinterpret_cast<uintptr_t>(&b);
 	if ( lhs > rhs ) std::swap(lhs, rhs);
-	size_t hash = uf::algo::fnv1a(lhs);
-	return uf::algo::fnv1a(rhs, hash);
+	size_t hash = limen::algo::fnv1a(lhs);
+	return limen::algo::fnv1a(rhs, hash);
 }
 
 // marks a body as asleep
@@ -52,16 +52,16 @@ void impl::updateActivity( pod::PhysicsBody& body, float dt ) {
 	if ( !body.activity.awake ) return;
 
 	// undo gravity
-	pod::Vector3f gravity = uf::vector::isValid( body.gravity ) ? body.gravity : body.world->gravity;
+	pod::Vector3f gravity = limen::vector::isValid( body.gravity ) ? body.gravity : body.world->gravity;
 	pod::Vector3f velocity = body.velocity - (gravity * dt);
 
 	// check if body is moving using the test velocity
-	float linSpeed2 = uf::vector::magnitude( velocity );
-	float angSpeed2 = uf::vector::magnitude( body.angularVelocity );
+	float linSpeed2 = limen::vector::magnitude( velocity );
+	float angSpeed2 = limen::vector::magnitude( body.angularVelocity );
 
 	float angularEpsilon = pod::Activity::angularSleepEpsilon;
 	{
-		float radius = uf::vector::norm( ( body.bounds.max - body.bounds.min ) * 0.5f );
+		float radius = limen::vector::norm( ( body.bounds.max - body.bounds.min ) * 0.5f );
 		if ( radius > EPS ) angularEpsilon = std::max( angularEpsilon, pod::Activity::linearSleepEpsilon / radius );
 	}
 	if ( body.activity.allowSleep &&
@@ -82,13 +82,13 @@ pod::Transform<> impl::getTransform( const pod::PhysicsBody& body ) {
 		.scale = {1, 1, 1},
 		.reference = body.transform,
 	};
-	return uf::transform::flatten( t );
+	return limen::transform::flatten( t );
 }
 void impl::rotateAboutCenter( pod::PhysicsBody& body, const pod::Quaternion<>& dq ) {
 	auto& transform = *body.transform;
-	if ( body.offsetPosition.x == 0.0f && body.offsetPosition.y == 0.0f && body.offsetPosition.z == 0.0f ) { uf::transform::rotate( transform, dq ); return; }
+	if ( body.offsetPosition.x == 0.0f && body.offsetPosition.y == 0.0f && body.offsetPosition.z == 0.0f ) { limen::transform::rotate( transform, dq ); return; }
 	auto before = impl::getTransform( body ).position;
-	uf::transform::rotate( transform, dq );
+	limen::transform::rotate( transform, dq );
 	transform.position += before - impl::getTransform( body ).position;
 }
 // get position of a body, uses bounds center or transform's position
@@ -99,25 +99,25 @@ pod::Vector3f impl::getPosition( const pod::PhysicsBody& body, bool useTransform
 }
 // applies a transform
 pod::Vector3f impl::apply( const pod::Transform<>& t, const pod::Vector3f& p ) {
-	return uf::transform::apply( t, p );
-//	return uf::quaternion::rotate( t.orientation, p * t.scale ) + t.position; // explicitly needed to copy or GCC breaks
+	return limen::transform::apply( t, p );
+//	return limen::quaternion::rotate( t.orientation, p * t.scale ) + t.position; // explicitly needed to copy or GCC breaks
 }
 // applies an inverse transform
 pod::Vector3f impl::applyInverse( const pod::Transform<>& t, const pod::Vector3f& p ) {
-	return uf::transform::applyInverse( t, p );
+	return limen::transform::applyInverse( t, p );
 }
 /*
 // these isometrically applies a transform
 pod::Vector3f impl::apply( const pod::Transform<>& t, const pod::Vector3f& p ) {
-	return uf::quaternion::rotate( t.orientation, p + t.position );
+	return limen::quaternion::rotate( t.orientation, p + t.position );
 }
 pod::Vector3f impl::applyInverse( const pod::Transform<>& t, const pod::Vector3f& p ) {
-	return uf::quaternion::rotate( uf::quaternion::inverse( t.orientation ), p - t.position );
+	return limen::quaternion::rotate( limen::quaternion::inverse( t.orientation ), p - t.position );
 }
 */
 
-uf::stl::string impl::similarMass( const pod::PhysicsBody& body ) {
-	static uf::stl::vector<std::pair<float, uf::stl::string>> masses = {
+limen::stl::string impl::similarMass( const pod::PhysicsBody& body ) {
+	static limen::stl::vector<std::pair<float, limen::stl::string>> masses = {
 		{ 5e-6,		"snowflake" },
 		{ 2.5e-3,	"ping-pong ball" },
 		{ 5e-3,		"penny" },
@@ -144,7 +144,7 @@ uf::stl::string impl::similarMass( const pod::PhysicsBody& body ) {
 	};
 
 
-	uf::stl::string value = "?";
+	limen::stl::string value = "?";
 	if ( body.inverseMass == 0.0f ) return value;
 	float mass = 1.0f / body.inverseMass;
 	for ( auto& [ m, s ] : masses ) if ( mass < m ) return s;
@@ -163,7 +163,7 @@ pod::PhysicsBody impl::physicsBodyTriView( const pod::TriangleWithNormal triangl
 	view.collider.type = pod::ShapeType::TRIANGLE;
 	view.collider.triangle = triangle;
 	// calculate normal if needed
-	if ( uf::vector::magnitude( view.collider.triangle.normal ) < 0.001f ) {
+	if ( limen::vector::magnitude( view.collider.triangle.normal ) < 0.001f ) {
 		view.collider.triangle.normal = impl::triangleNormal( (const pod::Triangle&) triangle );
 	}
 	// assume triangle is already transformed
@@ -195,13 +195,13 @@ pod::Matrix3f impl::computeWorldInverseInertia( const pod::PhysicsBody& b ) {
 
 	auto t = impl::getTransform( b );
 	// a locked axis (angularFactor 0) has no angular response, the solver used to take its share off the linear effect
-	pod::Matrix3f invI_local = uf::matrix::diagonal( b.inverseInertiaTensor * b.angularFactor );
-	pod::Matrix3f R = uf::quaternion::matrix3( t.orientation );
+	pod::Matrix3f invI_local = limen::matrix::diagonal( b.inverseInertiaTensor * b.angularFactor );
+	pod::Matrix3f R = limen::quaternion::matrix3( t.orientation );
 
 #if 1
-	return R * invI_local * uf::matrix::transpose(R);
+	return R * invI_local * limen::matrix::transpose(R);
 #else
-	return uf::matrix::transpose(R) * invI_local * R;
+	return limen::matrix::transpose(R) * invI_local * R;
 #endif
 }
 
@@ -223,15 +223,15 @@ float impl::combineMaterial( pod::CombineMode a, pod::CombineMode b, float value
 // computes the tangent of a normal
 pod::Vector3f impl::computeTangent( const pod::Vector3f& normal ) {
 	pod::Vector3f up = ( std::fabs(normal.y) < 0.999f ) ? pod::Vector3f{0,1,0} : pod::Vector3f{1,0,0}; // pick a vector not parallel to normal
-	pod::Vector3f tangent = uf::vector::normalize( uf::vector::cross( up, normal ) );
+	pod::Vector3f tangent = limen::vector::normalize( limen::vector::cross( up, normal ) );
 	return tangent;
 }
 // returns the closest point on an A->B segment
 pod::Vector3f impl::closestPointOnSegment( const pod::Vector3f& p, const pod::Vector3f& a, const pod::Vector3f& b ) {
 	pod::Vector3f ab = b - a;
-	float abSq = uf::vector::dot(ab, ab);
+	float abSq = limen::vector::dot(ab, ab);
 	if ( abSq < EPS ) return a; // degenerate segment
-	float t = std::clamp( uf::vector::dot(p - a, ab) / abSq, 0.0f, 1.0f );
+	float t = std::clamp( limen::vector::dot(p - a, ab) / abSq, 0.0f, 1.0f );
 	return a + ab * t;
 }
 // 
@@ -240,11 +240,11 @@ std::pair<pod::Vector3f, pod::Vector3f> impl::closestSegmentSegment( const pod::
 	auto v = D - C;
 	auto w = A - C;
 
-	float a = uf::vector::dot( u, u );
-	float b = uf::vector::dot( u, v );
-	float c = uf::vector::dot( v, v );
-	float d = uf::vector::dot( u, w );
-	float e = uf::vector::dot( v, w );
+	float a = limen::vector::dot( u, u );
+	float b = limen::vector::dot( u, v );
+	float c = limen::vector::dot( v, v );
+	float d = limen::vector::dot( u, w );
+	float e = limen::vector::dot( v, w );
 	
 	float Dd = a*c - b*b;
 
@@ -284,18 +284,18 @@ std::pair<pod::Vector3f, pod::Vector3f> impl::closestSegmentSegment( const pod::
 pod::Vector3f impl::closestPointSegmentAabb( const pod::Vector3f& p1, const pod::Vector3f& p2, const pod::AABB& box ) {
 	// direction of line segment
 	auto d = p2 - p1;
-	float len2 = uf::vector::magnitude( d );
+	float len2 = limen::vector::magnitude( d );
 
 	// degenerate segment
-	if ( len2 < EPS2 ) return uf::vector::clamp( p1, box.min, box.max );
+	if ( len2 < EPS2 ) return limen::vector::clamp( p1, box.min, box.max );
 
 	// iterate: project the box point onto the segment, then clamp back into the box
-	pod::Vector3f q = uf::vector::clamp( p1, box.min, box.max );
+	pod::Vector3f q = limen::vector::clamp( p1, box.min, box.max );
 	for ( auto i = 0; i < 8; ++i ) {
-		float t = std::clamp( uf::vector::dot( q - p1, d ) / len2, 0.0f, 1.0f );
+		float t = std::clamp( limen::vector::dot( q - p1, d ) / len2, 0.0f, 1.0f );
 		auto p = p1 + d * t;
-		auto newQ = uf::vector::clamp( p, box.min, box.max );
-		if ( uf::vector::distanceSquared( newQ, q ) < EPS2 ) { q = newQ; break; }
+		auto newQ = limen::vector::clamp( p, box.min, box.max );
+		if ( limen::vector::distanceSquared( newQ, q ) < EPS2 ) { q = newQ; break; }
 		q = newQ;
 	}
 
@@ -309,11 +309,11 @@ pod::Vector3f impl::computeBarycentric( const pod::Vector3f& p, const pod::Vecto
 	auto ao = p - a;
 
 	// compute barycentric coords wrt triangle
-	float d1 = uf::vector::dot(ab, ao);
-	float d2 = uf::vector::dot(ac, ao);
-	float d00 = uf::vector::dot(ab, ab);
-	float d01 = uf::vector::dot(ab, ac);
-	float d11 = uf::vector::dot(ac, ac);
+	float d1 = limen::vector::dot(ab, ao);
+	float d2 = limen::vector::dot(ac, ao);
+	float d00 = limen::vector::dot(ab, ab);
+	float d01 = limen::vector::dot(ab, ac);
+	float d11 = limen::vector::dot(ac, ac);
 
 	float denom = d00 * d11 - d01 * d01;
 
@@ -325,26 +325,26 @@ pod::Vector3f impl::computeBarycentric( const pod::Vector3f& p, const pod::Vecto
 	if ( clamps && (u < 0 || v < 0 || w < 0) ) {
 		// if projected point is outside, snap to edges or vertices
 		// check against AB
-		float t = std::clamp(uf::vector::dot( ao, ab ) / d00, 0.0f, 1.0f);
+		float t = std::clamp(limen::vector::dot( ao, ab ) / d00, 0.0f, 1.0f);
 		auto pAB = a + (ab * t);
-		float distAB = uf::vector::dot( p - pAB, p - pAB );
-		//float distAB = uf::vector::dot( pAB, pAB );
+		float distAB = limen::vector::dot( p - pAB, p - pAB );
+		//float distAB = limen::vector::dot( pAB, pAB );
 
 		// check against AC
-		float t2 = std::clamp(uf::vector::dot( ao, ac ) / d11, 0.0f, 1.0f);
+		float t2 = std::clamp(limen::vector::dot( ao, ac ) / d11, 0.0f, 1.0f);
 		auto pAC = a + (ac * t2);
-		float distAC = uf::vector::dot( p - pAC, p - pAC );
-		//float distAC = uf::vector::dot( pAC, pAC );
+		float distAC = limen::vector::dot( p - pAC, p - pAC );
+		//float distAC = limen::vector::dot( pAC, pAC );
 
 		// check against BC
 		auto bc = c - b;
-		float d22 = uf::vector::dot( bc, bc );
-		float t3 = std::clamp(uf::vector::dot( p - b, bc ) / d22, 0.0f, 1.0f); 
-		//float t3 = std::clamp(uf::vector::dot( -b, bc ) / d22, 0.0f, 1.0f);
+		float d22 = limen::vector::dot( bc, bc );
+		float t3 = std::clamp(limen::vector::dot( p - b, bc ) / d22, 0.0f, 1.0f); 
+		//float t3 = std::clamp(limen::vector::dot( -b, bc ) / d22, 0.0f, 1.0f);
 
 		auto pBC = b + ( bc * t3 );
-		float distBC = uf::vector::dot( p - pBC, p - pBC );
-		//float distBC = uf::vector::dot( pBC, pBC );
+		float distBC = limen::vector::dot( p - pBC, p - pBC );
+		//float distBC = limen::vector::dot( pBC, pBC );
 
 		// pick closest edge/vertex
 		if ( distAB <= distAC && distAB <= distBC ) return { 1.0f - t, t, 0.0f };
@@ -379,14 +379,14 @@ pod::Vector3f impl::closestPointOnTriangle( const pod::Vector3f& p, const pod::V
 	pod::Vector3f ab = b - a;
 	pod::Vector3f ac = c - a;
 	pod::Vector3f ap = p - a;
-	float d1 = uf::vector::dot(ab, ap);
-	float d2 = uf::vector::dot(ac, ap);
+	float d1 = limen::vector::dot(ab, ap);
+	float d2 = limen::vector::dot(ac, ap);
 	if (d1 <= 0 && d2 <= 0) return a;
 
 	// check if P in vertex region outside B
 	pod::Vector3f bp = p - b;
-	float d3 = uf::vector::dot(ab, bp);
-	float d4 = uf::vector::dot(ac, bp);
+	float d3 = limen::vector::dot(ab, bp);
+	float d4 = limen::vector::dot(ac, bp);
 	if (d3 >= 0 && d4 <= d3) return b;
 
 	// check if P in edge region of AB, if so return projection on AB
@@ -398,8 +398,8 @@ pod::Vector3f impl::closestPointOnTriangle( const pod::Vector3f& p, const pod::V
 
 	// check vertex region outside C
 	pod::Vector3f cp = p - c;
-	float d5 = uf::vector::dot(ab, cp);
-	float d6 = uf::vector::dot(ac, cp);
+	float d5 = limen::vector::dot(ab, cp);
+	float d6 = limen::vector::dot(ac, cp);
 	if (d6 >= 0 && d5 <= d6) return c;
 
 	// check edge region of AC
@@ -427,18 +427,18 @@ pod::Vector3f impl::closestPointOnTriangle( const pod::Vector3f& p, const pod::T
 }
 // reorients a normal from body A to body B
 pod::Vector3f impl::orientNormalToAB( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Vector3f n ) {
-	return uf::vector::normalize( uf::vector::dot( n, impl::getPosition( b ) - impl::getPosition( a ) ) < 0.0f ? -n : n );
+	return limen::vector::normalize( limen::vector::dot( n, impl::getPosition( b ) - impl::getPosition( a ) ) < 0.0f ? -n : n );
 }
 //
 float impl::segmentTriangleDistanceSq( const pod::Vector3f& p0, const pod::Vector3f& p1, const pod::Triangle& tri, pod::Vector3f& outSeg, pod::Vector3f& outTri ) {
 	float best = std::numeric_limits<float>::max();
 
-	auto n = uf::vector::cross( tri.points[1]-tri.points[0], tri.points[2]-tri.points[0] );
-	float denom = uf::vector::dot( n, n );
+	auto n = limen::vector::cross( tri.points[1]-tri.points[0], tri.points[2]-tri.points[0] );
+	float denom = limen::vector::dot( n, n );
 	if ( denom > EPS ) {
 		n /= std::sqrt( denom );
-		float d0 = uf::vector::dot( p0 - tri.points[0], n );
-		float d1 = uf::vector::dot( p1 - tri.points[0], n );
+		float d0 = limen::vector::dot( p0 - tri.points[0], n );
+		float d1 = limen::vector::dot( p1 - tri.points[0], n );
 
 		if ( (d0 * d1) <= 0.0f ) {
 			float denom = d0 - d1;
@@ -458,7 +458,7 @@ float impl::segmentTriangleDistanceSq( const pod::Vector3f& p0, const pod::Vecto
 	// segment endpoints to triangle
 	for ( auto p : { p0, p1 } ) {
 		auto q = impl::closestPointOnTriangle( p, tri );
-		float d = uf::vector::distanceSquared( p, q );
+		float d = limen::vector::distanceSquared( p, q );
 		if ( d < best ) {
 			best = d;
 			outSeg = p;
@@ -470,7 +470,7 @@ float impl::segmentTriangleDistanceSq( const pod::Vector3f& p0, const pod::Vecto
 	for ( auto i = 0; i < 3; i++ ) {
 		auto j = ( i + 1 ) % 3;
 		auto [s,e] = impl::closestSegmentSegment( p0, p1, tri.points[i], tri.points[j] );
-		float d = uf::vector::distanceSquared( s, e );
+		float d = limen::vector::distanceSquared( s, e );
 		if ( d < best ) {
 			best = d;
 			outSeg = s;
@@ -483,19 +483,19 @@ float impl::segmentTriangleDistanceSq( const pod::Vector3f& p0, const pod::Vecto
 
 // Separating Axis Theorem test
 bool impl::testSeparatingAxis( const pod::Triangle& triangle, const pod::OBB& box, const pod::Vector3f& axis, const pod::Vector3f axes[3], float& outMinOverlap, pod::Vector3f& outBestAxis ) {
-	float mag2 = uf::vector::magnitude( axis );
+	float mag2 = limen::vector::magnitude( axis );
 	if ( mag2 < EPS2 ) return true;
 	pod::Vector3f n = axis / std::sqrt( mag2 );
 
 	// project triangle
-	float p0 = uf::vector::dot( triangle.points[0], n );
-	float p1 = uf::vector::dot( triangle.points[1], n );
-	float p2 = uf::vector::dot( triangle.points[2], n );
+	float p0 = limen::vector::dot( triangle.points[0], n );
+	float p1 = limen::vector::dot( triangle.points[1], n );
+	float p2 = limen::vector::dot( triangle.points[2], n );
 	float minT = std::min( { p0, p1, p2 } );
 	float maxT = std::max( { p0, p1, p2 } );
 
 	// project box
-	float pB = uf::vector::dot( box.center, n );
+	float pB = limen::vector::dot( box.center, n );
 	float rB = impl::projectExtents( box, n, axes );
 
 	float minB = pB - rB;
@@ -513,14 +513,14 @@ bool impl::testSeparatingAxis( const pod::Triangle& triangle, const pod::OBB& bo
 	return true;
 }
 bool impl::testSeparatingAxis( const pod::OBB& boxA, const pod::OBB& boxB, const pod::Vector3f axesA[3], const pod::Vector3f axesB[3], const pod::Vector3f& axis, float& outMinOverlap, pod::Vector3f& outBestAxis ) {
-	float mag2 = uf::vector::magnitude(axis);
+	float mag2 = limen::vector::magnitude(axis);
 	if ( mag2 < EPS2 ) return true;
 	pod::Vector3f n = axis / std::sqrt( mag2 );
 
-	float pA = uf::vector::dot( boxA.center, n );
+	float pA = limen::vector::dot( boxA.center, n );
 	float rA = impl::projectExtents( boxA, n, axesA );
 
-	float pB = uf::vector::dot( boxB.center, n );
+	float pB = limen::vector::dot( boxB.center, n );
 	float rB = impl::projectExtents( boxB, n, axesB );
 
 	float dist = std::fabs( pB - pA );
@@ -546,8 +546,8 @@ void impl::clipPolygon( pod::Vector3f* poly, int& polyCount, const pod::Plane& p
 		auto curr = poly[i];
 		auto prev = poly[(i + polyCount - 1) % polyCount];
 
-		float dCurr = uf::vector::dot(plane.normal, curr) - plane.offset;
-		float dPrev = uf::vector::dot(plane.normal, prev) - plane.offset;
+		float dCurr = limen::vector::dot(plane.normal, curr) - plane.offset;
+		float dPrev = limen::vector::dot(plane.normal, prev) - plane.offset;
 
 		if ( dCurr <= 0.0f ) {
 			if ( dPrev > 0.0f ) {
@@ -590,16 +590,16 @@ pod::Vector3f impl::triangleCenter( const pod::Triangle& tri ) {
 }
 // returns the normal of a triangle
 pod::Vector3f impl::triangleNormal( const pod::Triangle& tri ) {
-	return uf::vector::normalize(uf::vector::cross(tri.points[1] - tri.points[0], tri.points[2] - tri.points[0]));
+	return limen::vector::normalize(limen::vector::cross(tri.points[1] - tri.points[0], tri.points[2] - tri.points[0]));
 }
 pod::Vector3f impl::triangleNormal( const pod::TriangleWithNormal& tri ) {
-	if ( uf::vector::magnitude( tri.normal ) < 0.001f )  return impl::triangleNormal( (const pod::Triangle&) tri );
+	if ( limen::vector::magnitude( tri.normal ) < 0.001f )  return impl::triangleNormal( (const pod::Triangle&) tri );
 	return tri.normal;
 }
 // if body is a mesh, apply its transform to the triangles, else reorient the normal with respect to the body
-pod::TriangleWithNormal impl::fetchTriangle( const uf::Mesh& mesh, size_t packedID, const pod::PhysicsBody& body ) {
+pod::TriangleWithNormal impl::fetchTriangle( const limen::Mesh& mesh, size_t packedID, const pod::PhysicsBody& body ) {
 	auto [ viewID, triID ] = pod::BVH::unpackID(packedID);
-	auto tri = uf::mesh::fetchTriangle( mesh, viewID, triID );
+	auto tri = limen::mesh::fetchTriangle( mesh, viewID, triID );
 
 	auto transform = impl::getTransform( body );
 
@@ -607,13 +607,13 @@ pod::TriangleWithNormal impl::fetchTriangle( const uf::Mesh& mesh, size_t packed
 		FOR_EACH(3, {
 			tri.points[i] = impl::apply( transform, tri.points[i] );
 		});
-		tri.normal = uf::quaternion::rotate( transform.orientation, impl::scaledNormal( tri.normal, transform.scale ) );
+		tri.normal = limen::quaternion::rotate( transform.orientation, impl::scaledNormal( tri.normal, transform.scale ) );
 	}
 	#if REORIENT_NORMALS_ON_FETCH
 	else {
 		auto triCenter = impl::triangleCenter( tri );
 		auto delta = impl::getPosition( body ) - triCenter;
-		if ( uf::vector::dot(tri.normal, delta) < 0.0f ) tri.normal = -tri.normal;
+		if ( limen::vector::dot(tri.normal, delta) < 0.0f ) tri.normal = -tri.normal;
 	}
 	#endif
 
@@ -622,53 +622,53 @@ pod::TriangleWithNormal impl::fetchTriangle( const uf::Mesh& mesh, size_t packed
 
 // returns whether or not two AABBs are overlapping (with SIMD speedup)
 bool impl::aabbOverlap( const pod::AABB& a, const pod::AABB& b ) {
-#if UF_USE_SIMD
-	return uf::simd::all( uf::simd::lessEquals( a.min, b.max ) ) && uf::simd::all( uf::simd::greaterEquals( a.max, b.min ) );
+#if LIMEN_USE_SIMD
+	return limen::simd::all( limen::simd::lessEquals( a.min, b.max ) ) && limen::simd::all( limen::simd::greaterEquals( a.max, b.min ) );
 #else
 	return ( a.min - EPS ) <= ( b.max + EPS ) && ( a.max + EPS ) >= ( b.min - EPS );
 #endif
 }
 // returns the surface area an AABB covers
 float impl::aabbSurfaceArea(const pod::AABB& aabb) {
-	auto d = uf::vector::max( ( aabb.max - aabb.min ), pod::Vector3f{} );
+	auto d = limen::vector::max( ( aabb.max - aabb.min ), pod::Vector3f{} );
 	return 2.0f * (d.x * d.y + d.y * d.z + d.z * d.x);
 }
 // returns the bounds a line segment covers with a radius (for capsules)
 pod::AABB impl::computeSegmentAABB( const pod::Vector3f& p1, const pod::Vector3f p2, float r ) {
 	return { 
-		uf::vector::min( p1, p2 ) - r,
-		uf::vector::max( p1, p2 ) + r,
+		limen::vector::min( p1, p2 ) - r,
+		limen::vector::max( p1, p2 ) + r,
 	};
 }
 // returns the closest point on an AABB
 pod::Vector3f impl::closestPointOnAABB(const pod::Vector3f& p, const pod::AABB& box) {
-	return uf::vector::clamp( p, box.min, box.max );
+	return limen::vector::clamp( p, box.min, box.max );
 }
 // returns the AABB of a triangle
 pod::AABB impl::computeTriangleAABB( const pod::Triangle& tri ) {
 	return {
-		uf::vector::min( uf::vector::min( tri.points[0], tri.points[1] ), tri.points[2] ),
-		uf::vector::max( uf::vector::max( tri.points[0], tri.points[1] ), tri.points[2] ),
+		limen::vector::min( limen::vector::min( tri.points[0], tri.points[1] ), tri.points[2] ),
+		limen::vector::max( limen::vector::max( tri.points[0], tri.points[1] ), tri.points[2] ),
 	};
 }
 // returns the AABB of a hull
-pod::AABB impl::computeConvexHullAABB( const uf::Mesh::View& view, const uf::Mesh::AttributeView& positions, pod::AABB bounds ) {
+pod::AABB impl::computeConvexHullAABB( const limen::Mesh::View& view, const limen::Mesh::AttributeView& positions, pod::AABB bounds ) {
 	for ( size_t i = 0; i < view.vertex.count; ++i ) {
-		pod::Vector3f v = uf::mesh::fetchVertex( view, positions, i );
-		bounds.min = uf::vector::min( bounds.min, v );
-		bounds.max = uf::vector::max( bounds.max, v );
+		pod::Vector3f v = limen::mesh::fetchVertex( view, positions, i );
+		bounds.min = limen::vector::min( bounds.min, v );
+		bounds.max = limen::vector::max( bounds.max, v );
 	}
 
 	return bounds;
 }
-pod::AABB impl::computeConvexHullAABB( const uf::Mesh::View& view, pod::AABB bounds ) {
+pod::AABB impl::computeConvexHullAABB( const limen::Mesh::View& view, pod::AABB bounds ) {
 	return impl::computeConvexHullAABB( view, view["position"], bounds );
 }
 // combines two AABBs
 pod::AABB impl::mergeAabb( const pod::AABB& a, const pod::AABB& b ) {
 	return {
-		uf::vector::min( a.min, b.min ),
-		uf::vector::max( a.max, b.max ),
+		limen::vector::min( a.min, b.min ),
+		limen::vector::max( a.max, b.max ),
 	};
 }
 // returns the center of an AABB
@@ -677,7 +677,7 @@ pod::Vector3f impl::aabbCenter( const pod::AABB& aabb ) {
 }
 // returns the half extents of an AABB
 pod::Vector3f impl::aabbExtent( const pod::AABB& aabb ) {
-	return uf::vector::abs( aabb.max - aabb.min ) * 0.5f;
+	return limen::vector::abs( aabb.max - aabb.min ) * 0.5f;
 }
 // returns the min bound of an OBB
 pod::Vector3f impl::obbMin( const pod::OBB& obb ) {
@@ -716,22 +716,22 @@ void impl::boxAxes( pod::Vector3f axes[3] ) {
 }
 // returns OBB axes
 void impl::boxAxes( pod::Vector3f axes[3], const pod::Transform<>& transform ) {
-	axes[0] = uf::quaternion::rotate(transform.orientation, pod::Vector3f{1,0,0});
-	axes[1] = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0,1,0});
-	axes[2] = uf::quaternion::rotate(transform.orientation, pod::Vector3f{0,0,1});
+	axes[0] = limen::quaternion::rotate(transform.orientation, pod::Vector3f{1,0,0});
+	axes[1] = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0,1,0});
+	axes[2] = limen::quaternion::rotate(transform.orientation, pod::Vector3f{0,0,1});
 }
 // computes a box's extents from given axes
 pod::Vector3f impl::extentFromAxes( const pod::OBB& box, const pod::Vector3f axes[3] ) {
-	return ( uf::vector::abs(axes[0]) * box.extent.x ) + ( uf::vector::abs(axes[1]) * box.extent.y ) + ( uf::vector::abs(axes[2]) * box.extent.z );
+	return ( limen::vector::abs(axes[0]) * box.extent.x ) + ( limen::vector::abs(axes[1]) * box.extent.y ) + ( limen::vector::abs(axes[2]) * box.extent.z );
 }
 //
 float impl::projectExtents( const pod::OBB& box, const pod::Vector3f& normal, const pod::Vector3f axes[3] ) {
-	return uf::vector::dot(box.extent, uf::vector::abs( pod::Vector3f{
-		uf::vector::dot(axes[0], normal),
-		uf::vector::dot(axes[1], normal),
-		uf::vector::dot(axes[2], normal)
+	return limen::vector::dot(box.extent, limen::vector::abs( pod::Vector3f{
+		limen::vector::dot(axes[0], normal),
+		limen::vector::dot(axes[1], normal),
+		limen::vector::dot(axes[2], normal)
 	} ) );
-//	return box.extent.x * std::fabs(uf::vector::dot(axes[0], normal)) + box.extent.y * std::fabs(uf::vector::dot(axes[1], normal)) + box.extent.z * std::fabs(uf::vector::dot(axes[2], normal));
+//	return box.extent.x * std::fabs(limen::vector::dot(axes[0], normal)) + box.extent.y * std::fabs(limen::vector::dot(axes[1], normal)) + box.extent.z * std::fabs(limen::vector::dot(axes[2], normal));
 }
 // transforms an AABB into world-space
 pod::AABB impl::transformAabbToWorld( const pod::AABB& aabb, const pod::Transform<>& transform ) {
@@ -746,11 +746,11 @@ pod::AABB impl::transformAabbToWorld( const pod::AABB& aabb, const pod::Transfor
 // its corners scaled, min and max kept apart under a negative scale
 pod::AABB impl::scaleAabb( const pod::AABB& box, const pod::Vector3f& scale ) {
 	const auto a = box.min * scale, b = box.max * scale;
-	return { uf::vector::min( a, b ), uf::vector::max( a, b ) };
+	return { limen::vector::min( a, b ), limen::vector::max( a, b ) };
 }
 // conservative: a non-uniform scale makes an ellipsoid of a ball, this is the ball around it
 float impl::scaledRadius( float radius, const pod::Vector3f& scale ) {
-	return radius * uf::vector::max( uf::vector::abs( scale ) );
+	return radius * limen::vector::max( limen::vector::abs( scale ) );
 }
 float impl::radiusOf( const pod::PhysicsBody& body ) {
 	return impl::scaledRadius( body.collider.type == pod::ShapeType::CAPSULE ? body.collider.capsule.radius : body.collider.sphere.radius, impl::getTransform( body ).scale );
@@ -758,12 +758,12 @@ float impl::radiusOf( const pod::PhysicsBody& body ) {
 // a normal goes through the inverse scale to stay square to its scaled face; a uniform scale only flips it
 pod::Vector3f impl::scaledNormal( const pod::Vector3f& normal, const pod::Vector3f& scale ) {
 	if ( scale.x == scale.y && scale.y == scale.z ) return scale.x < 0.0f ? -normal : normal;
-	return uf::vector::normalize( normal / scale );
+	return limen::vector::normalize( normal / scale );
 }
 pod::OBB impl::scaledObb( const pod::OBB& box, const pod::Vector3f& scale ) {
 	pod::OBB scaled = box;
 	scaled.center = box.center * scale;
-	scaled.extent = box.extent * uf::vector::abs( scale );
+	scaled.extent = box.extent * limen::vector::abs( scale );
 	return scaled;
 }
 pod::OBB impl::worldObb( const pod::OBB& box, const pod::Transform<>& transform ) {
@@ -775,7 +775,7 @@ pod::OBB impl::worldObb( const pod::OBB& box, const pod::Transform<>& transform 
 std::pair<pod::Vector3f, pod::Vector3f> impl::getCapsuleSegment( const pod::PhysicsBody& body ) {
 	const auto transform = impl::getTransform( body );
 	const auto& capsule = body.collider.capsule;
-	const pod::Vector3f up = uf::quaternion::rotate( transform.orientation, capsule.up * transform.scale );
+	const pod::Vector3f up = limen::quaternion::rotate( transform.orientation, capsule.up * transform.scale );
 
 	// segment defines the cylinder axis only (ignore spherical ends)
 	auto p1 = transform.position + up;
@@ -865,35 +865,35 @@ pod::AABB impl::transformAabbToLocal( const pod::AABB& box, const pod::Transform
 
 	FOR_EACH(8, {
 		auto local = impl::applyInverse( transform, corners[i] );
-		out.min = uf::vector::min( out.min, local );
-		out.max = uf::vector::max( out.max, local );
+		out.min = limen::vector::min( out.min, local );
+		out.max = limen::vector::max( out.max, local );
 	});
 	return out;
 }
 
-float impl::getMaterialTransmittance( const uf::stl::string& materialName ) {
-	if ( uf::string::contains(materialName, "chainlink") ||
-		 uf::string::contains(materialName, "metalgrate") ) return 0.9f;
+float impl::getMaterialTransmittance( const limen::stl::string& materialName ) {
+	if ( limen::string::contains(materialName, "chainlink") ||
+		 limen::string::contains(materialName, "metalgrate") ) return 0.9f;
 
 	// woods
-	if ( uf::string::contains(materialName, "wood") ) return 0.4f;
+	if ( limen::string::contains(materialName, "wood") ) return 0.4f;
 
 	// hollow metal
-	if ( uf::string::contains(materialName, "duct") ) return 0.7f;
+	if ( limen::string::contains(materialName, "duct") ) return 0.7f;
 
 	// solid dense materials
-	if ( uf::string::contains(materialName, "concrete") ||
-		 uf::string::contains(materialName, "metal") ||
-		 uf::string::contains(materialName, "dirt") ) return 0.15f;
+	if ( limen::string::contains(materialName, "concrete") ||
+		 limen::string::contains(materialName, "metal") ||
+		 limen::string::contains(materialName, "dirt") ) return 0.15f;
 
 	return 0.2f;
 }
-uf::stl::string impl::getMaterialName( const pod::PhysicsBody& body, uint32_t packedID ) {
+limen::stl::string impl::getMaterialName( const pod::PhysicsBody& body, uint32_t packedID ) {
 	if ( packedID == (uint32_t)(-1) ) return "";
 	if ( body.collider.type != pod::ShapeType::MESH ) return "";
 	if ( !body.collider.mesh.mesh ) return "";
-	const auto& resources = uf::graph::ofCurrentScene<uf::graph::Resources>();
-	const int32_t material = uf::graph::materialOf( resources, *body.collider.mesh.mesh, packedID );
+	const auto& resources = limen::graph::ofCurrentScene<limen::graph::Resources>();
+	const int32_t material = limen::graph::materialOf( resources, *body.collider.mesh.mesh, packedID );
 	return 0 <= material && material < (int32_t) resources.materials.keys.size() ? resources.materials.keys[material] : "";
 }
 //
@@ -903,8 +903,8 @@ bool impl::aabbOverlap( const pod::qAABB& a, const pod::qAABB& b ) {
 }
 pod::qAABB impl::mergeAabb( const pod::qAABB& a, const pod::qAABB& b ) {
 	return {
-		uf::vector::min( a.min, b.min ),
-		uf::vector::max( a.max, b.max ),
+		limen::vector::min( a.min, b.min ),
+		limen::vector::max( a.max, b.max ),
 	};
 }
 pod::qAABB impl::quantizeAABB( const pod::AABB& box, const pod::AABB& root, const pod::Vector3f& invScale ) {
@@ -912,8 +912,8 @@ pod::qAABB impl::quantizeAABB( const pod::AABB& box, const pod::AABB& root, cons
 	pod::Vector3f max = (box.max - root.min) * invScale;
 
 	// floor min / ceil max so the quantized box stays conservative (truncating max would shrink it)
-	min = uf::vector::floor( uf::vector::clamp( min, 0.0f, 65535.0f ) );
-	max = uf::vector::ceil( uf::vector::clamp( max, 0.0f, 65535.0f ) );
+	min = limen::vector::floor( limen::vector::clamp( min, 0.0f, 65535.0f ) );
+	max = limen::vector::ceil( limen::vector::clamp( max, 0.0f, 65535.0f ) );
 
 	return { min, max };
 }
@@ -933,6 +933,6 @@ pod::Vector3f impl::computeDequantizeScale( const pod::AABB& root ) {
 
 pod::Vector3f impl::computeQuantizeScale( const pod::AABB& root ) {
 	pod::Vector3f extent = root.max - root.min;
-	extent = uf::vector::max( extent, pod::Vector3f{EPS, EPS, EPS} );
-	return uf::vector::divide( 65535.0f, extent );
+	extent = limen::vector::max( extent, pod::Vector3f{EPS, EPS, EPS} );
+	return limen::vector::divide( 65535.0f, extent );
 }

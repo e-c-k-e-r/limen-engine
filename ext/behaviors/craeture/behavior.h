@@ -1,22 +1,22 @@
 #pragma once
 
-#include <uf/config.h>
-#include <uf/ext/ext.h>
-#include <uf/engine/entity/entity.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/math/vector.h>
+#include <limen/config.h>
+#include <limen/ext/ext.h>
+#include <limen/engine/entity/entity.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/math/vector.h>
 
 namespace ext {
 	namespace CraetureBehavior {
-		UF_BEHAVIOR_DEFINE_TYPE();
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_STATE(
+		LIMEN_BEHAVIOR_DEFINE_STATE(
 			struct {
 				float health;
 			} stats;
 
-			uf::stl::string animation = "idle";
+			limen::stl::string animation = "idle";
 		);
 	}
 }

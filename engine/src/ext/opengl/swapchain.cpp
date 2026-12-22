@@ -1,7 +1,7 @@
-#if UF_USE_OPENGL
+#if LIMEN_USE_OPENGL
 
-#include <uf/ext/opengl/swapchain.h>
-#include <uf/ext/opengl/initializers.h>
+#include <limen/ext/opengl/swapchain.h>
+#include <limen/ext/opengl/initializers.h>
 
 GLhandle(VkResult) ext::opengl::Swapchain::acquireNextImage( uint32_t* imageIndex, GLhandle(VkSemaphore) presentCompleteSemaphore ) {
 	return false;

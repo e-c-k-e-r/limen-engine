@@ -1,11 +1,11 @@
 // scripts' references to entities: `test Lua`
-#include <uf/config.h>
-#if UF_USE_LUA
-#include <uf/ext/lua/lua.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/object/object.h>
-#include <uf/engine/property/property.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/config.h>
+#if LIMEN_USE_LUA
+#include <limen/ext/lua/lua.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/object/object.h>
+#include <limen/engine/property/property.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
 	// a chunk run as a script runs, its first result; false where it raised an error
@@ -20,21 +20,21 @@ namespace {
 	// a payload as a script sees it: a group, a vector, a named number, an entity (named apart from the hook tests' own: CTTI hashes a type by
 	// its name, an anonymous namespace's too)
 	struct ScriptSaid {
-		uf::stl::string text;
+		limen::stl::string text;
 		int32_t count = 0;
 		pod::Vector3f at{};
 		struct { float weight = NAN; } heavy;
 		int32_t kind = 1;
-		pod::Resolvable<uf::Entity> who;
-		static const uf::property::Table& properties() {
+		pod::Resolvable<limen::Entity> who;
+		static const limen::property::Table& properties() {
 			using Self = ScriptSaid;
-			static const auto table = uf::property::table<Self>( "said", {
-				UF_PROPERTY( text, "text", "" ),
-				UF_PROPERTY( count, "count", "" ),
-				UF_PROPERTY( at, "at", "" ),
-				UF_PROPERTY( heavy.weight, "heavy.weight", "" ),
-				UF_PROPERTY( kind, "kind", "" ).named( { { "small", 1 }, { "large", 2 } } ),
-				UF_PROPERTY( who, "who", "" ),
+			static const auto table = limen::property::table<Self>( "said", {
+				LIMEN_PROPERTY( text, "text", "" ),
+				LIMEN_PROPERTY( count, "count", "" ),
+				LIMEN_PROPERTY( at, "at", "" ),
+				LIMEN_PROPERTY( heavy.weight, "heavy.weight", "" ),
+				LIMEN_PROPERTY( kind, "kind", "" ).named( { { "small", 1 }, { "large", 2 } } ),
+				LIMEN_PROPERTY( who, "who", "" ),
 			} );
 			return table;
 		}
@@ -46,7 +46,7 @@ namespace {
 // its caller; a script's call makes what the name's hooks take from its table; to a name no hook types, the script's value itself; a notification
 // carries nothing; a payload with no table never reaches a script (`test Lua`)
 TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
-	uf::Object entity;
+	limen::Object entity;
 	entity.setUid();
 	ext::lua::state["zzHooked"] = &entity;
 	EXPECT_TRUE( run( R"(
@@ -68,7 +68,7 @@ TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
 	auto typed = entity.addHook( "test:Lua.Said.%UID%", [&]( ScriptSaid& s ){ made = s; } );
 	EXPECT_TRUE( typed != 0 );
 	EXPECT_TRUE( run( "zzHooked:callHook( 'test:Lua.Said.%UID%', { text = 'back', at = { 4, 5, 6 }, who = zzHooked, count = 1, unknown = true } )" ) );
-	EXPECT_EQ( made.text, uf::stl::string( "back" ) );
+	EXPECT_EQ( made.text, limen::stl::string( "back" ) );
 	EXPECT_FLOAT_EQ( made.at.z, 6.0f );
 	EXPECT_EQ( made.who.uid, entity.uid() );
 	EXPECT_EQ( made.count, 2 ); // the script's handler heard it first
@@ -91,15 +91,15 @@ TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
 	EXPECT_TRUE( yes( "return zzUnsaid == false" ) );
 
 	sol::object uid = ext::lua::state["zzAsked"];
-	if ( uid.is<size_t>() ) uf::hook::remove( "test:Lua.Asked", uid.as<size_t>() );
+	if ( uid.is<size_t>() ) limen::hook::remove( "test:Lua.Asked", uid.as<size_t>() );
 	entity.unhook();
 	for ( const char* global : { "zzHooked", "zzHeard", "zzScript", "zzTold", "zzAsked", "zzUnsaid" } ) ext::lua::state[global] = sol::lua_nil;
 })
 
 // a script holding an entity, and one of its components, once the entity goes: using either is a Lua error, not freed memory; a lookup that finds
 // nothing is nil (`test Lua`)
-TEST_WHEN(Lua_AReferenceToAnEntityThatIsGoneIsAnError, !uf::scene::scenes.empty(), {
-	auto& held = uf::scene::current().loadChild( "/light.json", true );
+TEST_WHEN(Lua_AReferenceToAnEntityThatIsGoneIsAnError, !limen::scene::scenes.empty(), {
+	auto& held = limen::scene::current().loadChild( "/light.json", true );
 	ext::lua::state["zzHeld"] = &held;
 	EXPECT_TRUE( run( "zzHeldTransform = zzHeld:getComponent( 'Transform' ) return zzHeld:name()" ) );
 	held.queueDeletion();
@@ -113,11 +113,11 @@ TEST_WHEN(Lua_AReferenceToAnEntityThatIsGoneIsAnError, !uf::scene::scenes.empty(
 })
 
 // Object( file ) makes an entity the scene owns, not one Lua's collector frees (`test Lua`)
-TEST_WHEN(Lua_AnObjectMadeByAScriptIsTheScenes, !uf::scene::scenes.empty(), {
+TEST_WHEN(Lua_AnObjectMadeByAScriptIsTheScenes, !limen::scene::scenes.empty(), {
 	sol::object uid;
 	EXPECT_TRUE( run( "local made = Object( '/light.json' ) local uid = made:uid() made = nil collectgarbage() collectgarbage() return uid", &uid ) );
-	auto* made = uid.is<size_t>() ? uf::Entity::find( uid.as<size_t>() ) : nullptr;
-	EXPECT_TRUE( made && made->hasParent() && &made->getParent() == (uf::Entity*) &uf::scene::current() );
-	if ( made ) made->as<uf::Object>().queueDeletion();
+	auto* made = uid.is<size_t>() ? limen::Entity::find( uid.as<size_t>() ) : nullptr;
+	EXPECT_TRUE( made && made->hasParent() && &made->getParent() == (limen::Entity*) &limen::scene::current() );
+	if ( made ) made->as<limen::Object>().queueDeletion();
 })
 #endif

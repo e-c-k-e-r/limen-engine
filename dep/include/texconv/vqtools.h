@@ -8,10 +8,10 @@
 #include <algorithm>
 
 // makes life easier
-#if UF_USE_DC_TEXCONV
-    #include <uf/utils/memory/string.h>
-    #include <uf/utils/memory/vector.h>
-    #include <uf/utils/memory/unordered_map.h>
+#if LIMEN_USE_DC_TEXCONV
+    #include <limen/utils/memory/string.h>
+    #include <limen/utils/memory/vector.h>
+    #include <limen/utils/memory/unordered_map.h>
 #else
     #include <string>
     #include <vector>
@@ -218,7 +218,7 @@ public:
         Vec<N> maxDistanceVec;
     };
 
-    uf::stl::vector<Code> codes;
+    limen::stl::vector<Code> codes;
 
     int codeCount() const { return (int)codes.size(); }
     const Vec<N>& codeVector(int i) const { return codes[i].codeVec; }
@@ -226,11 +226,11 @@ public:
     int findClosest(const Vec<N>& vec) const;
     int findBestSplitCandidate() const;
     void removeUnusedCodes();
-    void place(const uf::stl::unordered_map<Vec<N>,int>& vecs);
+    void place(const limen::stl::unordered_map<Vec<N>,int>& vecs);
     void split();
     void splitCode(int index);
-    void compress(const uf::stl::vector<Vec<N>>& vectors,int numCodes);
-    bool writeReportToFile(const uf::stl::string& filename);
+    void compress(const limen::stl::vector<Vec<N>>& vectors,int numCodes);
+    bool writeReportToFile(const limen::stl::string& filename);
 };
 
 inline uint32_t packColor(const RGBA& c) {
@@ -320,12 +320,12 @@ void VectorQuantizer<N>::removeUnusedCodes() {
         codes.end()
     );
     if(codes.size()<oldSize){
-        UF_MSG_DEBUG("Removed {} unused codes", (oldSize-codes.size()));
+        LIMEN_MSG_DEBUG("Removed {} unused codes", (oldSize-codes.size()));
     }
 }
 
 template<uint N>
-void VectorQuantizer<N>::place(const uf::stl::unordered_map<Vec<N>,int>& vecs) {
+void VectorQuantizer<N>::place(const limen::stl::unordered_map<Vec<N>,int>& vecs) {
     for(auto& code:codes){
         code.vecCount=0;
         code.vecSum.zero();
@@ -380,14 +380,14 @@ void VectorQuantizer<N>::splitCode(int index) {
 }
 
 template<uint N>
-void VectorQuantizer<N>::compress(const uf::stl::vector<Vec<N>>& vectors,int numCodes) {
+void VectorQuantizer<N>::compress(const limen::stl::vector<Vec<N>>& vectors,int numCodes) {
     using clock=std::chrono::steady_clock;
     auto start=clock::now();
 
-    uf::stl::unordered_map<Vec<N>,int> rle;
+    limen::stl::unordered_map<Vec<N>,int> rle;
     for(const auto& v:vectors) rle[v]++;
 
-    // UF_MSG_DEBUG("RLE result: {} => {}", vectors.size(), rle.size());
+    // LIMEN_MSG_DEBUG("RLE result: {} => {}", vectors.size(), rle.size());
 
     codes.clear();
     codes.resize(1);
@@ -402,11 +402,11 @@ void VectorQuantizer<N>::compress(const uf::stl::vector<Vec<N>>& vectors,int num
         removeUnusedCodes();
 
         if(codes.size()==before){
-            //UF_MSG_DEBUG("No further improvement by splitting");
+            //LIMEN_MSG_DEBUG("No further improvement by splitting");
             break;
         }
         splits++;
-        //UF_MSG_DEBUG("Split {} done. COdes: {}", splits, codes.size());
+        //LIMEN_MSG_DEBUG("Split {} done. COdes: {}", splits, codes.size());
     }
 
     while((int)codes.size()<numCodes){
@@ -419,23 +419,23 @@ void VectorQuantizer<N>::compress(const uf::stl::vector<Vec<N>>& vectors,int num
             codes[idx].maxDistance=0;
         }
         if(codes.size()==before){
-            //UF_MSG_DEBUG("No further improvement by repairing");
+            //LIMEN_MSG_DEBUG("No further improvement by repairing");
             break;
         }
         place(rle); place(rle); place(rle);
         removeUnusedCodes();
         repairs++;
-        //UF_MSG_DEBUG("Repair {} done. Codes: {}", repairs, codes.size());
+        //LIMEN_MSG_DEBUG("Repair {} done. Codes: {}", repairs, codes.size());
     }
     auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(clock::now()-start).count();
-    //UF_MSG_DEBUG("Compression completed in {} ms", ms);
+    //LIMEN_MSG_DEBUG("Compression completed in {} ms", ms);
 }
 
 template<uint N>
-bool VectorQuantizer<N>::writeReportToFile(const uf::stl::string& fname){
+bool VectorQuantizer<N>::writeReportToFile(const limen::stl::string& fname){
     std::ofstream f(fname);
     if(!f.is_open()){
-        UF_MSG_ERROR("Failed to open: {}", fname);
+        LIMEN_MSG_ERROR("Failed to open: {}", fname);
         return false;
     }
     for(int i=0;i<(int)codes.size();i++){

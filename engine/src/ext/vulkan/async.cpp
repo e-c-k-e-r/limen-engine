@@ -1,12 +1,12 @@
-#include <uf/config.h>
-#if UF_USE_VULKAN
+#include <limen/config.h>
+#if LIMEN_USE_VULKAN
 
-#include <uf/ext/vulkan/async.h>
+#include <limen/ext/vulkan/async.h>
 
 #include <algorithm>
 #include <condition_variable>
-#include <uf/utils/memory/deque.h>
-#include <uf/utils/memory/vector.h>
+#include <limen/utils/memory/deque.h>
+#include <limen/utils/memory/vector.h>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -14,7 +14,7 @@
 namespace {
 	struct Task {
 		const void* owner = nullptr;
-		uf::stl::string name;
+		limen::stl::string name;
 		ext::vulkan::async::Work work;
 		ext::vulkan::async::Done done;
 		bool succeeded = true;
@@ -24,9 +24,9 @@ namespace {
 
 	std::mutex mutex;
 	std::condition_variable wakeWorkers, changed;
-	uf::stl::deque<std::shared_ptr<Task>> queued;
-	uf::stl::vector<std::shared_ptr<Task>> running, finished;
-	uf::stl::vector<std::thread> workers;
+	limen::stl::deque<std::shared_ptr<Task>> queued;
+	limen::stl::vector<std::shared_ptr<Task>> running, finished;
+	limen::stl::vector<std::thread> workers;
 	bool stopping = false;
 
 	void work() {
@@ -43,7 +43,7 @@ namespace {
 			lock.unlock();
 
 			task->succeeded = task->work();
-			if ( !task->succeeded ) UF_MSG_ERROR("async task {} failed", task->name);
+			if ( !task->succeeded ) LIMEN_MSG_ERROR("async task {} failed", task->name);
 			task->work = {};
 
 			lock.lock();
@@ -60,7 +60,7 @@ namespace {
 	}
 }
 
-void ext::vulkan::async::schedule( const void* owner, const uf::stl::string& name, Work work, Done done ) {
+void ext::vulkan::async::schedule( const void* owner, const limen::stl::string& name, Work work, Done done ) {
 	auto task = std::make_shared<Task>();
 	task->owner = owner;
 	task->name = name;
@@ -76,7 +76,7 @@ void ext::vulkan::async::schedule( const void* owner, const uf::stl::string& nam
 }
 
 void ext::vulkan::async::poll() {
-	uf::stl::vector<std::shared_ptr<Task>> ready;
+	limen::stl::vector<std::shared_ptr<Task>> ready;
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );
 		if ( finished.empty() ) return;
@@ -111,7 +111,7 @@ size_t ext::vulkan::async::pending( const void* owner ) {
 }
 
 void ext::vulkan::async::shutdown() {
-	uf::stl::vector<std::thread> joining;
+	limen::stl::vector<std::thread> joining;
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );
 		stopping = true;

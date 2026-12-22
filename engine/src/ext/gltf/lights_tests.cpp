@@ -1,16 +1,16 @@
 // a glTF node's light (KHR_lights_punctual) as its description has it (`test Gltf`)
-#include <uf/engine/description/description.h>
-#include <uf/config.h>
-#if UF_USE_GLTF
-#include <uf/ext/gltf/gltf.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/engine/description/description.h>
+#include <limen/config.h>
+#if LIMEN_USE_GLTF
+#include <limen/ext/gltf/gltf.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/tests/tests.h>
 #include <fstream>
-#include "../../engine/ext/light/behavior.h"
+#include "../../engine/light/behavior.h"
 
 TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
-	uf::graph::ImportContext import;
-	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_lights_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
+	limen::graph::ImportContext import;
+	const limen::stl::string path = FMT_FORMAT( "/tmp/uf_lights_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
 	// a point; a spot of 15 and 30 degrees facing down; a sun with a range, which glTF gives only points and spots
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2]}],"extensionsUsed":["KHR_lights_punctual"],
 		"extensions":{"KHR_lights_punctual":{"lights":[
@@ -22,14 +22,14 @@ TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
 			{"name":"sun","extensions":{"KHR_lights_punctual":{"light":2}}}]})";
 	ext::json::Value settings;
 	settings["graph"]["exporter"]["enabled"] = false;
-	import.layers = { uf::description::fromKeys( settings ) };
+	import.layers = { limen::description::fromKeys( settings ) };
 	ext::gltf::load( import, path );
 	std::remove( path.c_str() );
 	EXPECT_TRUE( import.model->nodes.size() == 3 );
 	if ( import.model->nodes.size() == 3 ) {
-		const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { import.model->nodes[i].description }, name, out ); };
-		using ext::LightBehavior::POINT, ext::LightBehavior::SPOT, ext::LightBehavior::DIRECTIONAL;
-		ext::LightBehavior::Type type = ext::LightBehavior::NONE;
+		const auto lit = [&]( int32_t i, const char* name, auto& out ) { return limen::description::read( { import.model->nodes[i].description }, name, out ); };
+		using limen::LightBehavior::POINT, limen::LightBehavior::SPOT, limen::LightBehavior::DIRECTIONAL;
+		limen::LightBehavior::Type type = limen::LightBehavior::NONE;
 		float range = 0.0f, power = 0.0f, outer = 0.0f, inner = 0.0f;
 		pod::Vector3f color = {};
 		// a point: its colour, power and range as given, no cone
@@ -46,13 +46,13 @@ TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
 		EXPECT_NEAR( inner, 15.0f, 1.0e-4f );
 		EXPECT_TRUE( lit( 1, "light.range", range ) );
 		EXPECT_NEAR( range, 8.0f, 0.0f );
-		const auto down = uf::quaternion::rotate( uf::graph::localOf( import, 1 ).orientation, pod::Vector3f{ 0, 0, 1 } );
+		const auto down = limen::quaternion::rotate( limen::graph::localOf( import, 1 ).orientation, pod::Vector3f{ 0, 0, 1 } );
 		EXPECT_NEAR( down.y, -1.0f, 1.0e-4f );
 		// a sun: no range, no cone, shining down glTF's -z
 		EXPECT_TRUE( lit( 2, "light.type", type ) && type == DIRECTIONAL );
 		EXPECT_FALSE( lit( 2, "light.range", range ) );
 		EXPECT_FALSE( lit( 2, "light.cone.outer", outer ) );
-		const auto ahead = uf::quaternion::rotate( uf::graph::localOf( import, 2 ).orientation, pod::Vector3f{ 0, 0, 1 } );
+		const auto ahead = limen::quaternion::rotate( limen::graph::localOf( import, 2 ).orientation, pod::Vector3f{ 0, 0, 1 } );
 		EXPECT_NEAR( ahead.z, -1.0f, 1.0e-4f );
 	}
 })

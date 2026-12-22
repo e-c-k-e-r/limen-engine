@@ -1,6 +1,6 @@
-#include <uf/utils/noise/noise.h>
+#include <limen/utils/noise/noise.h>
 
-uf::PerlinNoise::PerlinNoise() {
+limen::PerlinNoise::PerlinNoise() {
 	this->m_permutations = {
 		151,160,137,91,90,15,131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,
 		8,99,37,240,21,10,23,190, 6,148,247,120,234,75,0,26,197,62,94,252,219,203,117,
@@ -17,13 +17,13 @@ uf::PerlinNoise::PerlinNoise() {
 	};
 	this->m_permutations.insert(this->m_permutations.end(), this->m_permutations.begin(), this->m_permutations.end());
 }
-uf::PerlinNoise::PerlinNoise(std::size_t seed) {
+limen::PerlinNoise::PerlinNoise(std::size_t seed) {
 	this->seed(seed);
 }
-std::size_t uf::PerlinNoise::seed() const {
+std::size_t limen::PerlinNoise::seed() const {
 	return this->m_seed;
 }
-void uf::PerlinNoise::seed( std::size_t seed ) {
+void limen::PerlinNoise::seed( std::size_t seed ) {
 	this->m_seed = seed;
 	this->m_permutations.clear();
 	this->m_permutations.resize(256);
@@ -33,7 +33,7 @@ void uf::PerlinNoise::seed( std::size_t seed ) {
 	std::shuffle(this->m_permutations.begin(), this->m_permutations.end(), engine);
 	this->m_permutations.insert(this->m_permutations.end(), this->m_permutations.begin(), this->m_permutations.end());
 }
-double uf::PerlinNoise::noise( double x, double y, double z ) const {
+double limen::PerlinNoise::noise( double x, double y, double z ) const {
 	// Find the unit cube that contains the point
 	int X = (int) std::floor(x) & 255;
 	int Y = (int) std::floor(y) & 255;
@@ -59,21 +59,21 @@ double uf::PerlinNoise::noise( double x, double y, double z ) const {
 	double res = lerp(w, lerp(v, lerp(u, grad(p[AA], x, y, z), grad(p[BA], x-1, y, z)), lerp(u, grad(p[AB], x, y-1, z), grad(p[BB], x-1, y-1, z))), lerp(v, lerp(u, grad(p[AA+1], x, y, z-1), grad(p[BA+1], x-1, y, z-1)), lerp(u, grad(p[AB+1], x, y-1, z-1), grad(p[BB+1], x-1, y-1, z-1))));
 	return (res + 1.0)/2.0;
 }
-double uf::PerlinNoise::fade(double t) const {
+double limen::PerlinNoise::fade(double t) const {
 	return t * t * t * (t * (t * 6 - 15) + 10);
 }
-double uf::PerlinNoise::lerp(double t, double a, double b) const {
+double limen::PerlinNoise::lerp(double t, double a, double b) const {
 	return a + t * (b - a);
 }
-double uf::PerlinNoise::grad(int hash, double x, double y, double z) const {
+double limen::PerlinNoise::grad(int hash, double x, double y, double z) const {
 	int h = hash & 15;
 	// Convert lower 4 bits of hash inot 12 gradient directions
 	double u = h < 8 ? x : y,
 	v = h < 4 ? y : h == 12 || h == 14 ? x : z;
 	return ((h & 1) == 0 ? u : -u) + ((h & 2) == 0 ? v : -v);
 }
-uf::stl::vector<double> uf::PerlinNoise::collect( uint size, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
-	uf::stl::vector<double> res;
+limen::stl::vector<double> limen::PerlinNoise::collect( uint size, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
+	limen::stl::vector<double> res;
 	res.reserve( size );
 	for(unsigned int i = 0; i < size; ++i) { // x
 		double x = (double)i/((double)size);
@@ -84,8 +84,8 @@ uf::stl::vector<double> uf::PerlinNoise::collect( uint size, const pod::Vector3d
 	}
 	return res;
 }
-uf::stl::vector<double> uf::PerlinNoise::collect( const pod::Vector2ui& size, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
-	uf::stl::vector<double> res;
+limen::stl::vector<double> limen::PerlinNoise::collect( const pod::Vector2ui& size, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
+	limen::stl::vector<double> res;
 	res.reserve( size.x * size.y );
 	for(unsigned int i = 0; i < size.y; ++i) { // y
 	for(unsigned int j = 0; j < size.x; ++j) { // x
@@ -99,8 +99,8 @@ uf::stl::vector<double> uf::PerlinNoise::collect( const pod::Vector2ui& size, co
 	}
 	return res;
 }
-uf::stl::vector<double> uf::PerlinNoise::collect( const pod::Vector3ui& size, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
-	uf::stl::vector<double> res;
+limen::stl::vector<double> limen::PerlinNoise::collect( const pod::Vector3ui& size, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
+	limen::stl::vector<double> res;
 	res.reserve( size.x * size.y * size.z );
 	for(unsigned int Z = 0; Z < size.z; ++Z) { // z
 	for(unsigned int Y = 0; Y < size.y; ++Y) { // y
@@ -118,15 +118,15 @@ uf::stl::vector<double> uf::PerlinNoise::collect( const pod::Vector3ui& size, co
 	return res;
 }
 
-double uf::PerlinNoise::sample( const pod::Vector3d& position, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
-	uf::stl::vector<double> res;
+double limen::PerlinNoise::sample( const pod::Vector3d& position, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
+	limen::stl::vector<double> res;
 	double n = this->noise(noiseCoeff.x * position.x, noiseCoeff.y * position.y, noiseCoeff.z * position.z);
 	callback(n);
 	return n;
 }
 
-double uf::PerlinNoise::sample( const pod::Vector3f& position, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
-	uf::stl::vector<double> res;
+double limen::PerlinNoise::sample( const pod::Vector3f& position, const pod::Vector3d& noiseCoeff, const callback_t& callback ) {
+	limen::stl::vector<double> res;
 	double n = this->noise(noiseCoeff.x * position.x, noiseCoeff.y * position.y, noiseCoeff.z * position.z);
 	callback(n);
 	return n;

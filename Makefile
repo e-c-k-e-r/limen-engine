@@ -36,7 +36,7 @@ ifeq ($(strip $(COMPILER)),)
 endif
 
 # the backends built in: RENDERER names one (a build of it alone, program.<arch>.<cc>.<renderer>), else the platform's all in one binary (program.<arch>.<cc>),
-# which picks one at launch: --renderer, UF_RENDERER, engine.renderer (bin/exe/default/renderer is what program.sh asks for)
+# which picks one at launch: --renderer, LIMEN_RENDERER, engine.renderer (bin/exe/default/renderer is what program.sh asks for)
 RENDERER ?=
 
 TARGET_NAME			= program
@@ -57,12 +57,12 @@ EXT_SRC_DIR 		+= ./ext
 CLIENT_SRC_DIR 		+= ./client
 
 # Base Flags
-OPTIMIZATIONS 		= -O3 -fstrict-aliasing -DUF_NO_EXCEPTIONS
+OPTIMIZATIONS 		= -O3 -fstrict-aliasing -DLIMEN_NO_EXCEPTIONS
 WARNINGS 			= -Wall -Wno-unknown-pragmas -Wno-unused-function -Wno-unused-variable -Wno-switch -Wno-reorder -Wno-sign-compare -Wno-unused-but-set-variable -Wno-ignored-attributes -Wno-narrowing -Wno-misleading-indentation
 FLAGS 				+= -std=c++2b $(OPTIMIZATIONS) $(WARNINGS) -fdiagnostics-color=always
 
 # Base Library Definitions
-LIB_NAME 			+= uf
+LIB_NAME 			+= limen
 EXT_LIB_NAME 		+= ext
 PREFIX_PATH 		= $(ARCH)/$(COMPILER)$(if $(RENDERER),/$(RENDERER))
 INC_DIR 			+= $(ENGINE_INC_DIR)
@@ -70,7 +70,7 @@ LIB_DIR 			+= $(ENGINE_LIB_DIR)
 
 INCS 				+= -I$(ENGINE_INC_DIR) -I./dep/include/
 LIBS 				+= -L$(ENGINE_LIB_DIR) -L$(LIB_DIR)/$(PREFIX_PATH)/ -L$(LIB_DIR)/$(ARCH)/$(COMPILER)/ -L$(LIB_DIR)/$(ARCH)/
-LINKS 				+= $(UF_LIBS) $(EXT_LIBS) $(DEPS)
+LINKS 				+= $(LIMEN_LIBS) $(EXT_LIBS) $(DEPS)
 
 # DLL
 SRCS_DLL 			:= $(shell find $(ENGINE_SRC_DIR) -name "*.cpp") $(shell find $(DEP_SRC_DIR) -name "*.cpp")
@@ -92,7 +92,7 @@ EXT_DEPS 			+= -l$(LIB_NAME) $(DEPS)
 EXT_INC_DIR 		+= $(INC_DIR)
 EXT_INCS 			+= $(INCS)
 EXT_LIBS 			+= $(LIBS)
-EXT_LINKS 			+= $(UF_LIBS) $(EXT_LIBS) $(EXT_DEPS)
+EXT_LINKS 			+= $(LIMEN_LIBS) $(EXT_LIBS) $(EXT_DEPS)
 
 # Executable
 SRCS 				:= $(shell find $(CLIENT_SRC_DIR) -name "*.cpp")
@@ -160,8 +160,9 @@ bin/data/shaders/display/gi/%.spv: SPV_OPTIMIZE :=
 	@-$(SPV_LINTER) $@
 	@-$(if $(SPV_OPTIMIZE),$(SPV_OPTIMIZER) --max-id-bound=16777215 --preserve-bindings --preserve-spec-constants -O $@ -o $@)
 
-# a header that is gone (renamed, deleted) is rebuilt for, not an error about a missing prerequisite
+# a header that is gone (renamed, deleted) is rebuilt for, not an error about a missing prerequisite: the shaders' own and the engine's they include
 %.slangh: ;
+%.h: ;
 # the shaders that have no dependency list yet (built before there were any) depend on every header, once: it is made with the rebuild
 SHADER_HEADERS 		:= $(shell find bin/data/shaders/ -name "*.slangh")
 $(foreach spv,$(TARGET_SHADERS),$(if $(wildcard $(spv).d),,$(eval $(spv): $(SHADER_HEADERS))))

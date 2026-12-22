@@ -1,7 +1,7 @@
 // What a Source water material gives a PBR one (`test Water`)
-#if UF_USE_VALVE
-#include <uf/ext/valve/water.h>
-#include <uf/utils/tests/tests.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/water.h>
+#include <limen/utils/tests/tests.h>
 #include <cmath>
 
 TEST(Water_ALiquidIsWhatSourceTreatsAsWater, {

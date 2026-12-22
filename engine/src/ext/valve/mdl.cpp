@@ -1,14 +1,14 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/bsp.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/ext/valve/mdl.h>
-#include <uf/ext/valve/vtf.h>
-#include <uf/ext/valve/vpk.h>
-#include <uf/ext/valve/common.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/ext/valve/keyvalues.h>
-#include <uf/utils/memory/memcpy.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/bsp.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/vpk.h>
+#include <limen/ext/valve/common.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/ext/valve/keyvalues.h>
+#include <limen/utils/memory/memcpy.h>
 #include <cmath>
 #include <unordered_set>
 
@@ -261,7 +261,7 @@ namespace impl {
 namespace impl {
 	// a bone as the node it becomes: where it sits in its parent, in the engine's axes and units
 	struct MdlBone {
-		uf::stl::string name;
+		limen::stl::string name;
 		int32_t parent = -1;
 		pod::Vector3f position = {};
 		pod::Quaternion<> orientation = { 0, 0, 0, 1 };
@@ -271,28 +271,28 @@ namespace impl {
 
 	// an IK chain, an arm or a leg: bones from the root, and the way the middle bends in the root bone's Source axes, not ours
 	struct MdlChain {
-		uf::stl::string name;
-		uf::stl::vector<int32_t> bones;
+		limen::stl::string name;
+		limen::stl::vector<int32_t> bones;
 		pod::Vector3f kneeDir = {};
 	};
 
 	// reads the mesh into `import`, bones too if given; `prefix` starts the mesh's name, mdlVariant ends it
 	// per body part, Source's pick: ( body / part base ) % part models; materials from skin family `skin`
-	bool readMdl( uf::graph::ImportContext& import, const uf::stl::string& filename, float scale, const uf::stl::string& prefix, uf::stl::vector<impl::MdlBone>* bones, uf::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* modelBody = NULL ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
-	uf::stl::vector<impl::Meshlet> meshlets;
+	bool readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, float scale, const limen::stl::string& prefix, limen::stl::vector<impl::MdlBone>* bones, limen::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* modelBody = NULL ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
+	limen::stl::vector<impl::Meshlet> meshlets;
 
 	// Read MDL file
-	uf::stl::vector<uint8_t> mdlBuffer;
-	if ( !uf::io::readAsBuffer(mdlBuffer, filename) ) {
-		UF_MSG_ERROR("Failed to find MDL: {}", filename);
+	limen::stl::vector<uint8_t> mdlBuffer;
+	if ( !limen::io::readAsBuffer(mdlBuffer, filename) ) {
+		LIMEN_MSG_ERROR("Failed to find MDL: {}", filename);
 		return false;
 	}
 
 	const impl::studiohdr_t* mdlHdr = (const impl::studiohdr_t*)mdlBuffer.data();
 	if ( mdlHdr->magic != 0x54534449 ) { // "IDST"
-		UF_MSG_ERROR("Invalid MDL magic: {}", filename);
+		LIMEN_MSG_ERROR("Invalid MDL magic: {}", filename);
 		return false;
 	}
 
@@ -302,8 +302,8 @@ namespace impl {
 		modelBody->mass = mdlHdr->mass;
 		if ( 0 < mdlHdr->surfacepropindex && (size_t) mdlHdr->surfacepropindex < mdlBuffer.size() ) {
 			const char* at = (const char*) mdlBuffer.data() + mdlHdr->surfacepropindex;
-			const uf::stl::string surface( at, strnlen( at, mdlBuffer.size() - mdlHdr->surfacepropindex ) );
-			if ( !surface.empty() ) modelBody->surface = uf::string::lowercase( surface );
+			const limen::stl::string surface( at, strnlen( at, mdlBuffer.size() - mdlHdr->surfacepropindex ) );
+			if ( !surface.empty() ) modelBody->surface = limen::string::lowercase( surface );
 		}
 	}
 
@@ -317,7 +317,7 @@ namespace impl {
 			bone.name = (const char*)( (const uint8_t*)&src + src.sznameindex );
 			bone.parent = src.parent;
 			bone.position = impl::convertPos( src.pos, scale );
-			bone.orientation = uf::quaternion::normalize( pod::Quaternion<>{ src.quat.y, -src.quat.z, -src.quat.x, src.quat.w } );
+			bone.orientation = limen::quaternion::normalize( pod::Quaternion<>{ src.quat.y, -src.quat.z, -src.quat.x, src.quat.w } );
 			if ( src.proctype == 5 && src.procindex > 0 ) {
 				const size_t at = (size_t) mdlHdr->boneindex + i * sizeof(impl::mstudiobone_t) + src.procindex;
 				if ( at + sizeof(impl::mstudiojigglebone_t) <= mdlBuffer.size() ) {
@@ -346,24 +346,24 @@ namespace impl {
 	}
 
 	// Read VVD file
-	uf::stl::string vvdPath = filename.substr(0, filename.find_last_of('.')) + ".vvd";
-	uf::stl::vector<uint8_t> vvdBuffer;
-	if ( !uf::io::readAsBuffer(vvdBuffer, vvdPath) ) {
-		UF_MSG_ERROR("Failed to find VVD: {}", vvdPath);
+	limen::stl::string vvdPath = filename.substr(0, filename.find_last_of('.')) + ".vvd";
+	limen::stl::vector<uint8_t> vvdBuffer;
+	if ( !limen::io::readAsBuffer(vvdBuffer, vvdPath) ) {
+		LIMEN_MSG_ERROR("Failed to find VVD: {}", vvdPath);
 		return false;
 	}
 
 	const impl::vertexFileHeader_t* vvdHdr = (const impl::vertexFileHeader_t*)vvdBuffer.data();
 	if ( vvdHdr->magic != 0x56534449 || vvdHdr->checksum != mdlHdr->checksum ) {
-		UF_MSG_ERROR("VVD magic/checksum mismatch for: {}", vvdPath);
+		LIMEN_MSG_ERROR("VVD magic/checksum mismatch for: {}", vvdPath);
 		return false;
 	}
 
 	// extract material directories (cdtextures)
-	uf::stl::vector<uf::stl::string> cdmaterials(mdlHdr->numcdtextures);
+	limen::stl::vector<limen::stl::string> cdmaterials(mdlHdr->numcdtextures);
 	for ( int i = 0; i < mdlHdr->numcdtextures; ++i ) {
 		int32_t cdOffset = *(int32_t*)(mdlBuffer.data() + mdlHdr->cdtextureindex + (i * 4));
-		uf::stl::string cdPath = (const char*)(mdlBuffer.data() + cdOffset);
+		limen::stl::string cdPath = (const char*)(mdlBuffer.data() + cdOffset);
 
 		std::replace(cdPath.begin(), cdPath.end(), '\\', '/');
 		std::transform(cdPath.begin(), cdPath.end(), cdPath.begin(), ::tolower);
@@ -371,18 +371,18 @@ namespace impl {
 	}
 
 	// extract material names from MDL and resolve their full relative paths
-	uf::stl::vector<uf::stl::string> materials(mdlHdr->numtextures);
+	limen::stl::vector<limen::stl::string> materials(mdlHdr->numtextures);
 	for ( int i = 0; i < mdlHdr->numtextures; ++i ) {
 		int32_t texStructOffset = mdlHdr->textureindex + (i * 64);
 		int32_t nameOffset = *(int32_t*)(mdlBuffer.data() + texStructOffset);
-		uf::stl::string baseName = (const char*)(mdlBuffer.data() + texStructOffset + nameOffset);
+		limen::stl::string baseName = (const char*)(mdlBuffer.data() + texStructOffset + nameOffset);
 		std::transform(baseName.begin(), baseName.end(), baseName.begin(), ::tolower);
 
 		materials[i] = baseName;
 
 		for ( const auto& cd : cdmaterials ) {
-			uf::stl::string attempt = cd + baseName;
-			if ( uf::vfs::exists("materials/" + attempt + ".vmt") ) {
+			limen::stl::string attempt = cd + baseName;
+			if ( limen::vfs::exists("materials/" + attempt + ".vmt") ) {
 				materials[i] = attempt;
 				break;
 			}
@@ -396,8 +396,8 @@ namespace impl {
 	const pod::Vector4f* vvdTangents = nullptr;
 	if ( vvdHdr->tangentDataStart != 0 ) vvdTangents = (const pod::Vector4f*)(vvdBuffer.data() + vvdHdr->tangentDataStart);
 
-	uf::stl::vector<impl::mstudiovertex_t> lod0Vertices;
-	uf::stl::vector<pod::Vector4f> lod0Tangents;
+	limen::stl::vector<impl::mstudiovertex_t> lod0Vertices;
+	limen::stl::vector<pod::Vector4f> lod0Tangents;
 
 	if ( vvdHdr->numFixups == 0 ) {
 		lod0Vertices.assign(vvdVertices, vvdVertices + vvdHdr->numLODVertexes[0]);
@@ -411,8 +411,8 @@ namespace impl {
 		int targetIndex = 0;
 		for ( int i = 0; i < vvdHdr->numFixups; ++i ) {
 			if ( fixups[i].lod >= lod ) {
-				uf::stl::memcpy(&lod0Vertices[targetIndex], &vvdVertices[fixups[i].sourceVertexID], fixups[i].numVertexes * sizeof(impl::mstudiovertex_t));
-				if ( vvdTangents ) uf::stl::memcpy(&lod0Tangents[targetIndex], &vvdTangents[fixups[i].sourceVertexID], fixups[i].numVertexes * sizeof(pod::Vector4f));
+				limen::stl::memcpy(&lod0Vertices[targetIndex], &vvdVertices[fixups[i].sourceVertexID], fixups[i].numVertexes * sizeof(impl::mstudiovertex_t));
+				if ( vvdTangents ) limen::stl::memcpy(&lod0Tangents[targetIndex], &vvdTangents[fixups[i].sourceVertexID], fixups[i].numVertexes * sizeof(pod::Vector4f));
 				targetIndex += fixups[i].numVertexes;
 			}
 		}
@@ -421,13 +421,13 @@ namespace impl {
 	*/
 
 	// read VTX file
-	uf::stl::string vtxPath = filename.substr(0, filename.find_last_of('.')) + ".dx90.vtx";
-	uf::stl::vector<uint8_t> vtxBuffer;
-	if ( !uf::io::readAsBuffer(vtxBuffer, vtxPath)) return false;
+	limen::stl::string vtxPath = filename.substr(0, filename.find_last_of('.')) + ".dx90.vtx";
+	limen::stl::vector<uint8_t> vtxBuffer;
+	if ( !limen::io::readAsBuffer(vtxBuffer, vtxPath)) return false;
 
 	const impl::vtxHeader_t* vtxHdr = (const impl::vtxHeader_t*)vtxBuffer.data();
 	if ( vtxHdr->checksum != mdlHdr->checksum ) {
-		UF_MSG_ERROR("VTX checksum mismatch for: {}", vtxPath);
+		LIMEN_MSG_ERROR("VTX checksum mismatch for: {}", vtxPath);
 		return false;
 	}
 
@@ -458,7 +458,7 @@ namespace impl {
 				if ( m != chosen ) continue;
 
 				auto& meshlet = meshlets.emplace_back();
-				uf::stl::unordered_map<uint16_t, uint32_t> vertRemap;
+				limen::stl::unordered_map<uint16_t, uint32_t> vertRemap;
 
 				const impl::vtxStripGroup_t* stripGroups = (const impl::vtxStripGroup_t*)((uint8_t*)&mesh + mesh.stripGroupHeaderOffset);
 				for ( int sg = 0; sg < mesh.numStripGroups; ++sg ) {
@@ -481,12 +481,12 @@ namespace impl {
 								const auto& srcVert = lod0Vertices[vertexBase + originalVvdID];
 
 								vert.position = impl::convertPos( srcVert.m_vecPosition, scale );
-								vert.normal = uf::vector::normalize( impl::convertPos( srcVert.m_vecNormal, 1.0f ) );
+								vert.normal = limen::vector::normalize( impl::convertPos( srcVert.m_vecNormal, 1.0f ) );
 								vert.tangent = {0.0f, 0.0f, 0.0f, 1.0f};
 
 								if ( !lod0Tangents.empty() ) {
 									auto srcTangent = lod0Tangents[vertexBase + originalVvdID];
-									pod::Vector3f tangent = uf::vector::normalize( impl::convertPos( srcTangent, 1.0f ) );
+									pod::Vector3f tangent = limen::vector::normalize( impl::convertPos( srcTangent, 1.0f ) );
 									vert.tangent = { tangent.x, tangent.y, tangent.z, srcTangent.w }; // might need to -w
 								}
 
@@ -506,8 +506,8 @@ namespace impl {
 								if ( vertRemap.size() == 1 ) {
 									bounds.min = bounds.max = vert.position;
 								} else {
-									bounds.min = uf::vector::min( bounds.min, vert.position );
-									bounds.max = uf::vector::max( bounds.max, vert.position );
+									bounds.min = limen::vector::min( bounds.min, vert.position );
+									bounds.max = limen::vector::max( bounds.max, vert.position );
 								}
 							}
 
@@ -516,10 +516,10 @@ namespace impl {
 					}
 				}
 
-				if ( lod0Tangents.empty() ) uf::mesh::tangents( meshlet.vertices, meshlet.indices );
+				if ( lod0Tangents.empty() ) limen::mesh::tangents( meshlet.vertices, meshlet.indices );
 
 				size_t materialID = 0;
-				uf::stl::string matName = "missing_texture";
+				limen::stl::string matName = "missing_texture";
 				// through the skin family's texture table: family 0 is the meshes' own
 				int32_t texture = mdlMesh.material;
 				if ( skin > 0 && skin < mdlHdr->numskinfamilies && 0 <= texture && texture < mdlHdr->numskinref ) texture = ( (const int16_t*) ( mdlBuffer.data() + mdlHdr->skinindex ) )[skin * mdlHdr->numskinref + texture];
@@ -538,7 +538,7 @@ namespace impl {
 				{
 					auto& bounds = meshlet.primitive.instance.bounds;
 					bounds.center = ( bounds.max + bounds.min ) * 0.5f;
-					bounds.extent = uf::vector::abs( bounds.max - bounds.min ) * 0.5f;
+					bounds.extent = limen::vector::abs( bounds.max - bounds.min ) * 0.5f;
 				}
 			}
 		}
@@ -547,10 +547,10 @@ namespace impl {
 	{
 		size_t triangles = 0, vertices = 0;
 		for ( const auto& meshlet : meshlets ) { triangles += meshlet.indices.size() / 3; vertices += meshlet.vertices.size(); }
-		UF_MSG_DEBUG_IN(Asset, "{}: LOD {} of {}, {} triangles, {} vertices", filename, lod, vvdHdr->numLODs, triangles, vertices);
+		LIMEN_MSG_DEBUG_IN(Asset, "{}: LOD {} of {}, {} triangles, {} vertices", filename, lod, vvdHdr->numLODs, triangles, vertices);
 	}
 	if ( meshlets.empty() ) {
-		UF_MSG_DEBUG_IN(Asset, "Empty mesh={}", filename);
+		LIMEN_MSG_DEBUG_IN(Asset, "Empty mesh={}", filename);
 		return false;
 	}
 
@@ -569,12 +569,12 @@ namespace impl {
 namespace impl {
 	// IVP collision data of a .phy solid, convex pieces of triangles, in metres in the bone's space
 	struct PhyHull {
-		uf::stl::vector<pod::Vector3f> points;
-		uf::stl::vector<uint32_t> indices;
+		limen::stl::vector<pod::Vector3f> points;
+		limen::stl::vector<uint32_t> indices;
 		pod::Vector3f center = {};
 	};
 	// `pieces`: each convex piece, a ledge, as a hull of its own too
-	bool readHull( const uint8_t* data, size_t size, float scale, impl::PhyHull& hull, uf::stl::vector<impl::PhyHull>* pieces = NULL ) {
+	bool readHull( const uint8_t* data, size_t size, float scale, impl::PhyHull& hull, limen::stl::vector<impl::PhyHull>* pieces = NULL ) {
 		auto i32 = [&]( size_t at ) { int32_t v = 0; if ( at + 4 <= size ) std::memcpy( &v, data + at, 4 ); return v; };
 		auto f32 = [&]( size_t at ) { float v = 0; if ( at + 4 <= size ) std::memcpy( &v, data + at, 4 ); return v; };
 		if ( size < 28 + 48 || std::memcmp( data, "VPHY", 4 ) != 0 ) return false;
@@ -589,8 +589,8 @@ namespace impl {
 		// node: 28 bytes, right child offset, ledge offset, bound; the left child follows
 		// a node without a right child is a convex piece; one with children has a ledge too, the hull of all below it, not a piece
 		// ledge: 16 bytes, then 16 per triangle, edge point indices at +4
-		uf::stl::unordered_map<uint64_t, uint32_t> remap;
-		uf::stl::vector<size_t> pending = { surface + (size_t) root };
+		limen::stl::unordered_map<uint64_t, uint32_t> remap;
+		limen::stl::vector<size_t> pending = { surface + (size_t) root };
 		size_t guard = 0;
 		while ( !pending.empty() && ++guard < 100000 ) {
 			size_t node = pending.back(); pending.pop_back();
@@ -608,7 +608,7 @@ namespace impl {
 			if ( ledge + 16 > size ) return false;
 			std::memcpy( &triangles, data + ledge + 12, 2 );
 			impl::PhyHull* piece = pieces ? &pieces->emplace_back() : NULL;
-			uf::stl::unordered_map<uint32_t, uint32_t> own; // ledge point -> piece point
+			limen::stl::unordered_map<uint32_t, uint32_t> own; // ledge point -> piece point
 			if ( piece ) piece->center = hull.center;
 			for ( int t = 0; t < triangles; ++t ) {
 				size_t triangle = ledge + 16 + (size_t) t * 16;
@@ -645,7 +645,7 @@ namespace impl {
 				auto& a = h.points[h.indices[i]];
 				auto& b = h.points[h.indices[i + 1]];
 				auto& c = h.points[h.indices[i + 2]];
-				if ( uf::vector::dot( uf::vector::cross( b - a, c - a ), a - middle ) < 0.0f ) std::swap( h.indices[i + 1], h.indices[i + 2] );
+				if ( limen::vector::dot( limen::vector::cross( b - a, c - a ), a - middle ) < 0.0f ) std::swap( h.indices[i + 1], h.indices[i + 2] );
 			}
 		};
 		outward( hull );
@@ -655,17 +655,17 @@ namespace impl {
 
 	// a .phy as the rigger's `graph.ragdoll`: solids by bone, joint limits in degrees, min and max per axis, and the pairs that collide
 	// layout: a header, each solid's convex mesh, then key-value text blocks
-	bool readPhy( const uf::stl::string& filename, float scale, pod::rig::Ragdoll& ragdoll ) {
-		uf::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
-		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::io::exists( phyPath ) ) return false; // no physics: only seen
-		if ( !uf::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false;
+	bool readPhy( const limen::stl::string& filename, float scale, pod::rig::Ragdoll& ragdoll ) {
+		limen::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
+		limen::stl::vector<uint8_t> buffer;
+		if ( !limen::io::exists( phyPath ) ) return false; // no physics: only seen
+		if ( !limen::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false;
 
 		int32_t headerSize = *(const int32_t*)( buffer.data() + 0 );
 		int32_t solids = *(const int32_t*)( buffer.data() + 8 );
 		size_t offset = headerSize;
-		uf::stl::vector<impl::PhyHull> hulls( solids > 0 ? solids : 0 );
-		uf::stl::vector<bool> hasHull( hulls.size(), false );
+		limen::stl::vector<impl::PhyHull> hulls( solids > 0 ? solids : 0 );
+		limen::stl::vector<bool> hasHull( hulls.size(), false );
 		for ( int32_t i = 0; i < solids; ++i ) {
 			if ( offset + 4 > buffer.size() ) return false;
 			size_t length = (size_t) *(const int32_t*)( buffer.data() + offset );
@@ -675,14 +675,14 @@ namespace impl {
 		}
 		if ( offset >= buffer.size() ) return false;
 
-		uf::stl::string text( (const char*) buffer.data() + offset, buffer.size() - offset );
-		typedef uf::stl::unordered_map<uf::stl::string, uf::stl::string> Keys;
-		uf::stl::vector<Keys> bodies, constraints;
-		uf::stl::vector<std::pair<int32_t, int32_t>> collisions;
+		limen::stl::string text( (const char*) buffer.data() + offset, buffer.size() - offset );
+		typedef limen::stl::unordered_map<limen::stl::string, limen::stl::string> Keys;
+		limen::stl::vector<Keys> bodies, constraints;
+		limen::stl::vector<std::pair<int32_t, int32_t>> collisions;
 		bool hasRules = false;
 		int selfCollisions = -1;
-		uf::stl::vector<uf::stl::string> names; // the name of solid n
-		const auto textOf = []( const Keys& keys, const char* name ) { auto found = keys.find( name ); return found == keys.end() ? uf::stl::string() : found->second; };
+		limen::stl::vector<limen::stl::string> names; // the name of solid n
+		const auto textOf = []( const Keys& keys, const char* name ) { auto found = keys.find( name ); return found == keys.end() ? limen::stl::string() : found->second; };
 		const auto numberOf = []( const Keys& keys, const char* name, double fallback ) {
 			auto found = keys.find( name );
 			if ( found == keys.end() ) return fallback;
@@ -693,10 +693,10 @@ namespace impl {
 
 		ext::valve::KeyValues phy;
 		ext::valve::parseKeyValues( phy, text );
-		auto lower = []( uf::stl::string string ) { std::transform( string.begin(), string.end(), string.begin(), ::tolower ); return string; };
+		auto lower = []( limen::stl::string string ) { std::transform( string.begin(), string.end(), string.begin(), ::tolower ); return string; };
 		for ( auto& entry : phy.children ) {
 			if ( !entry.block ) continue;
-			uf::stl::string block = lower( entry.key );
+			limen::stl::string block = lower( entry.key );
 			if ( block == "solid" || block == "ragdollconstraint" ) {
 				Keys current;
 				for ( auto& pair : entry.children ) if ( !pair.block ) current[pair.key] = pair.value;
@@ -708,7 +708,7 @@ namespace impl {
 				hasRules = true;
 				for ( auto& pair : entry.children ) {
 					if ( pair.block ) continue;
-					uf::stl::string key = lower( pair.key );
+					limen::stl::string key = lower( pair.key );
 					if ( key == "selfcollisions" ) selfCollisions = std::atoi( pair.value.c_str() );
 					else if ( key == "collisionpair" ) {
 						int a = -1, b = -1;
@@ -742,8 +742,8 @@ namespace impl {
 			constraint.child = names[child];
 			size_t k = 0;
 			for ( auto axis : { "x", "y", "z" } ) {
-				constraint.limits[k++] = (float) numberOf( src, ( uf::stl::string( axis ) + "min" ).c_str(), 0.0 );
-				constraint.limits[k++] = (float) numberOf( src, ( uf::stl::string( axis ) + "max" ).c_str(), 0.0 );
+				constraint.limits[k++] = (float) numberOf( src, ( limen::stl::string( axis ) + "min" ).c_str(), 0.0 );
+				constraint.limits[k++] = (float) numberOf( src, ( limen::stl::string( axis ) + "max" ).c_str(), 0.0 );
 			}
 		}
 		ragdoll.selfCollide = !hasRules ? "all" : ( selfCollisions == 0 ? "none" : "pairs" ); // the entity's description overrides it
@@ -759,26 +759,26 @@ namespace impl {
 namespace impl {
 	// a one-solid model, a prop, collides as its .phy's convex pieces rather than as drawn: the mesh's collider, about the mass centre
 	// a ragdoll's solids are its bones'
-	bool readCollider( uf::graph::ImportContext& import, const uf::stl::string& filename, const uf::stl::string& meshName, float scale, ext::valve::ModelBody* modelBody = NULL ) {
-		const uf::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
-		uf::stl::vector<uint8_t> buffer;
-		if ( !uf::vfs::exists( uf::io::normalize( phyPath ) ) || !uf::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false; // through the vfs: a map's are in the game's archives
+	bool readCollider( limen::graph::ImportContext& import, const limen::stl::string& filename, const limen::stl::string& meshName, float scale, ext::valve::ModelBody* modelBody = NULL ) {
+		const limen::stl::string phyPath = filename.substr( 0, filename.find_last_of('.') ) + ".phy";
+		limen::stl::vector<uint8_t> buffer;
+		if ( !limen::vfs::exists( limen::io::normalize( phyPath ) ) || !limen::io::readAsBuffer( buffer, phyPath ) || buffer.size() < 16 ) return false; // through the vfs: a map's are in the game's archives
 		const int32_t headerSize = *(const int32_t*)( buffer.data() + 0 );
 		const int32_t solids = *(const int32_t*)( buffer.data() + 8 );
 		if ( solids != 1 || headerSize < 0 || (size_t) headerSize + 4 > buffer.size() ) return false;
 		const size_t length = (size_t) *(const int32_t*)( buffer.data() + headerSize );
 		if ( (size_t) headerSize + 4 + length > buffer.size() ) return false;
 		impl::PhyHull hull;
-		uf::stl::vector<impl::PhyHull> pieces;
+		limen::stl::vector<impl::PhyHull> pieces;
 		if ( !impl::readHull( buffer.data() + headerSize + 4, length, scale, hull, &pieces ) ) return false;
 
 		// one draw per convex piece: a hull body makes each draw a hull of its own
 		if ( pieces.empty() ) pieces.emplace_back( hull );
-		uf::Mesh mesh;
+		limen::Mesh mesh;
 		mesh.bindIndirect<pod::DrawCommand>();
 		mesh.bind<pod::Vertex_3F, uint32_t>();
-		uf::stl::vector<pod::Vertex_3F> vertices;
-		uf::stl::vector<uint32_t> indices;
+		limen::stl::vector<pod::Vertex_3F> vertices;
+		limen::stl::vector<uint32_t> indices;
 		for ( const auto& piece : pieces ) {
 			pod::DrawCommand draw;
 			draw.indexID = (uint32_t) indices.size();
@@ -794,9 +794,9 @@ namespace impl {
 		mesh.insertIndices<uint32_t>( indices );
 		mesh.updateDescriptor();
 
-		const auto name = uf::graph::colliderNameOf( meshName );
-		uf::graph::ofHolder<uf::graph::Resources>( import ).meshes[name] = std::move( mesh );
-		auto& colliders = uf::graph::ownModel( import ).colliders;
+		const auto name = limen::graph::colliderNameOf( meshName );
+		limen::graph::ofHolder<limen::graph::Resources>( import ).meshes[name] = std::move( mesh );
+		auto& colliders = limen::graph::ownModel( import ).colliders;
 		if ( std::find( colliders.begin(), colliders.end(), name ) == colliders.end() ) colliders.emplace_back( name );
 		if ( modelBody ) {
 			modelBody->centered = true;
@@ -809,23 +809,23 @@ namespace impl {
 namespace impl {
 	// IK chains and jiggle bones for the rig stage, `graph.ik` and `graph.springs`, in engine axes and metres
 	// a chain's pole is the model's kneeDir, in the bone's axes; its middle joints take the ragdoll's limits
-	void describeRig( uf::graph::ImportContext& import, const uf::stl::vector<impl::MdlBone>& bones, const uf::stl::vector<impl::MdlChain>& chains, float scale, const pod::rig::Ragdoll& ragdoll ) {
+	void describeRig( limen::graph::ImportContext& import, const limen::stl::vector<impl::MdlBone>& bones, const limen::stl::vector<impl::MdlChain>& chains, float scale, const pod::rig::Ragdoll& ragdoll ) {
 		// a bone's axes get the positions' swizzle, (x, y, z) -> (-y, z, x)
 		auto toEngine = []( const pod::Vector3f& v ) { return pod::Vector3f{ -v.y, v.z, v.x }; };
 
-		uf::stl::unordered_map<uf::stl::string, pod::Vector<float, 6>> limits;
+		limen::stl::unordered_map<limen::stl::string, pod::Vector<float, 6>> limits;
 		for ( const auto& constraint : ragdoll.constraints ) {
 			auto& l = limits[constraint.child];
 			for ( auto k = 0; k < 6; ++k ) l[k] = constraint.limits[k];
 		}
 
-		uf::stl::vector<pod::Vector3f> placed( bones.size(), pod::Vector3f{ 0, 0, 0 } );
-		uf::stl::vector<pod::Quaternion<>> turned( bones.size(), pod::Quaternion<>{ 0, 0, 0, 1 } );
+		limen::stl::vector<pod::Vector3f> placed( bones.size(), pod::Vector3f{ 0, 0, 0 } );
+		limen::stl::vector<pod::Quaternion<>> turned( bones.size(), pod::Quaternion<>{ 0, 0, 0, 1 } );
 		for ( size_t i = 0; i < bones.size(); ++i ) {
 			const int32_t parent = bones[i].parent;
 			if ( 0 <= parent && (size_t) parent < i ) {
-				placed[i] = placed[parent] + uf::quaternion::rotate( turned[parent], bones[i].position );
-				turned[i] = uf::quaternion::multiply( turned[parent], bones[i].orientation );
+				placed[i] = placed[parent] + limen::quaternion::rotate( turned[parent], bones[i].position );
+				turned[i] = limen::quaternion::multiply( turned[parent], bones[i].orientation );
 			} else {
 				placed[i] = bones[i].position;
 				turned[i] = bones[i].orientation;
@@ -833,7 +833,7 @@ namespace impl {
 		}
 
 		const float radians = (float) M_PI / 180.0f;
-		uf::stl::vector<pod::rig::Chain> ik;
+		limen::stl::vector<pod::rig::Chain> ik;
 		for ( auto& chain : chains ) {
 			bool ok = chain.bones.size() >= 2;
 			for ( auto bone : chain.bones ) ok = ok && 0 <= bone && bone < (int32_t) bones.size();
@@ -842,7 +842,7 @@ namespace impl {
 			entry.name = chain.name;
 			entry.sole = placed[chain.bones.back()].y;
 			for ( auto bone : chain.bones ) entry.joints.emplace_back( bones[bone].name );
-			if ( uf::vector::dot( chain.kneeDir, chain.kneeDir ) > 0.0f ) entry.pole = toEngine( chain.kneeDir );
+			if ( limen::vector::dot( chain.kneeDir, chain.kneeDir ) > 0.0f ) entry.pole = toEngine( chain.kneeDir );
 			// only middle hinges, knee and elbow: hips and shoulders are rolled a quarter turn in animations
 			for ( size_t k = 1; k + 1 < chain.bones.size(); ++k ) {
 				const auto bone = chain.bones[k];
@@ -860,7 +860,7 @@ namespace impl {
 			}
 		}
 
-		uf::stl::vector<pod::rig::Spring> springs;
+		limen::stl::vector<pod::rig::Spring> springs;
 		for ( auto& bone : bones ) {
 			if ( !bone.hasJiggle ) continue;
 			auto& j = bone.jiggle;
@@ -887,7 +887,7 @@ namespace impl {
 				entry.base.friction = pod::Vector3f{ j.baseLeftFriction, j.baseUpFriction, j.baseForwardFriction };
 			}
 		}
-		auto& builder = uf::graph::builderOf( import );
+		auto& builder = limen::graph::builderOf( import );
 		if ( !ik.empty() ) builder.set( "graph.ik", ik );
 		if ( !springs.empty() ) builder.set( "graph.springs", springs );
 	}
@@ -896,42 +896,42 @@ namespace impl {
 namespace impl {
 	// a model's animations: sequences from the model or its includes, as per-bone local frames in engine axes
 	struct MdlAnimation {
-		uf::stl::string name;
+		limen::stl::string name;
 		float fps = 30.0f;
 		bool loop = false;
 		int32_t frames = 0;
-		uf::stl::vector<int32_t> nodes; // the bone of the model each track moves
-		uf::stl::vector<uf::stl::vector<pod::Vector3f>> positions; // [track][frame]
-		uf::stl::vector<uf::stl::vector<pod::Quaternion<>>> orientations;
+		limen::stl::vector<int32_t> nodes; // the bone of the model each track moves
+		limen::stl::vector<limen::stl::vector<pod::Vector3f>> positions; // [track][frame]
+		limen::stl::vector<limen::stl::vector<pod::Quaternion<>>> orientations;
 		// where the animation plants a chain, type 3 on the ground, 2 in the world: the cycle where influence starts, peaks, tails, ends; past 1 is the next cycle
-		struct IkRule { uf::stl::string chain; int32_t type = 0; float start = 0, peak = 0, tail = 0, end = 0; };
-		uf::stl::vector<IkRule> rules;
+		struct IkRule { limen::stl::string chain; int32_t type = 0; float start = 0, peak = 0, tail = 0, end = 0; };
+		limen::stl::vector<IkRule> rules;
 	};
 
 	struct AnimBone {
-		uf::stl::string name;
+		limen::stl::string name;
 		pod::Vector3f pos, rot, posscale, rotscale;
 		pod::Vector4f quat;
 	};
 
 	struct AnimFile {
-		uf::stl::vector<uint8_t> mdl, ani;
-		uf::stl::vector<AnimBone> bones;
-		uf::stl::vector<int32_t> mainBone;
+		limen::stl::vector<uint8_t> mdl, ani;
+		limen::stl::vector<AnimBone> bones;
+		limen::stl::vector<int32_t> mainBone;
 		int32_t animdescs = 0, animdescIndex = 0, sequences = 0, sequenceIndex = 0, blocks = 0, blockIndex = 0;
 	};
 
-	template<typename T> bool animRead( const uf::stl::vector<uint8_t>& data, int64_t offset, T& out ) {
+	template<typename T> bool animRead( const limen::stl::vector<uint8_t>& data, int64_t offset, T& out ) {
 		if ( offset < 0 || offset + (int64_t) sizeof(T) > (int64_t) data.size() ) return false;
-		uf::stl::memcpy( &out, data.data() + offset, sizeof(T) );
+		limen::stl::memcpy( &out, data.data() + offset, sizeof(T) );
 		return true;
 	}
-	template<typename T> T animAt( const uf::stl::vector<uint8_t>& data, int64_t offset ) { T v{}; animRead( data, offset, v ); return v; }
-	uf::stl::string animString( const uf::stl::vector<uint8_t>& data, int64_t offset ) {
+	template<typename T> T animAt( const limen::stl::vector<uint8_t>& data, int64_t offset ) { T v{}; animRead( data, offset, v ); return v; }
+	limen::stl::string animString( const limen::stl::vector<uint8_t>& data, int64_t offset ) {
 		if ( offset < 0 || offset >= (int64_t) data.size() ) return "";
 		size_t end = offset;
 		while ( end < data.size() && data[end] ) ++end;
-		return uf::stl::string( (const char*) data.data() + offset, end - offset );
+		return limen::stl::string( (const char*) data.data() + offset, end - offset );
 	}
 	float halfToFloat( uint16_t h ) {
 		const int sign = ( h >> 15 ) & 1, exponent = ( h >> 10 ) & 0x1F, mantissa = h & 0x3FF;
@@ -942,7 +942,7 @@ namespace impl {
 		return sign ? -v : v;
 	}
 	// run length track at a frame: {valid, total} runs then `valid` values, the last one is held
-	float animTrack( const uf::stl::vector<uint8_t>& data, int64_t offset, int frame, float scale ) {
+	float animTrack( const limen::stl::vector<uint8_t>& data, int64_t offset, int frame, float scale ) {
 		int64_t p = offset;
 		int k = frame;
 		for ( ;; ) {
@@ -962,8 +962,8 @@ namespace impl {
 		return { sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy };
 	}
 
-	bool openAnimFile( AnimFile& file, const uf::stl::string& path, const uf::stl::vector<impl::MdlBone>& model ) {
-		if ( !uf::io::readAsBuffer( file.mdl, path ) || file.mdl.size() < 400 ) return false;
+	bool openAnimFile( AnimFile& file, const limen::stl::string& path, const limen::stl::vector<impl::MdlBone>& model ) {
+		if ( !limen::io::readAsBuffer( file.mdl, path ) || file.mdl.size() < 400 ) return false;
 		if ( animAt<int32_t>( file.mdl, 0 ) != 0x54534449 || animAt<int32_t>( file.mdl, 4 ) < 44 || animAt<int32_t>( file.mdl, 4 ) > 48 ) return false;
 		const int32_t bones = animAt<int32_t>( file.mdl, 156 ), boneIndex = animAt<int32_t>( file.mdl, 160 );
 		file.animdescs = animAt<int32_t>( file.mdl, 180 ); file.animdescIndex = animAt<int32_t>( file.mdl, 184 );
@@ -973,11 +973,11 @@ namespace impl {
 
 		const int32_t aniName = animAt<int32_t>( file.mdl, 348 );
 		if ( file.blocks > 0 && aniName > 0 ) {
-			uf::stl::string ani = animString( file.mdl, aniName );
+			limen::stl::string ani = animString( file.mdl, aniName );
 			for ( auto& c : ani ) if ( c == '\\' ) c = '/';
-			ani = uf::string::lowercase( ani );
+			ani = limen::string::lowercase( ani );
 			const size_t scheme = path.find( "://" );
-			if ( !uf::io::readAsBuffer( file.ani, ( scheme == uf::stl::string::npos ? uf::stl::string() : path.substr( 0, scheme + 3 ) ) + ani ) ) UF_MSG_DEBUG_IN( Asset, "No animation blocks (.ani) for: {}", path );
+			if ( !limen::io::readAsBuffer( file.ani, ( scheme == limen::stl::string::npos ? limen::stl::string() : path.substr( 0, scheme + 3 ) ) + ani ) ) LIMEN_MSG_DEBUG_IN( Asset, "No animation blocks (.ani) for: {}", path );
 		}
 		file.bones.resize( bones );
 		file.mainBone.assign( bones, -1 );
@@ -987,13 +987,13 @@ namespace impl {
 			auto& bone = file.bones[i];
 			bone.name = animString( file.mdl, at + src.sznameindex );
 			bone.pos = src.pos; bone.rot = src.rot; bone.posscale = src.posscale; bone.rotscale = src.rotscale; bone.quat = src.quat;
-			for ( size_t m = 0; m < model.size(); ++m ) if ( uf::string::lowercase( model[m].name ) == uf::string::lowercase( bone.name ) ) { file.mainBone[i] = (int32_t) m; break; }
+			for ( size_t m = 0; m < model.size(); ++m ) if ( limen::string::lowercase( model[m].name ) == limen::string::lowercase( bone.name ) ) { file.mainBone[i] = (int32_t) m; break; }
 		}
 		return true;
 	}
 
 	// pose of the file's bones at an animation frame in Source's axes and units, false if not decodable
-	bool animPose( const AnimFile& file, int32_t animdesc, int frame, uf::stl::vector<pod::Vector3f>& positions, uf::stl::vector<pod::Quaternion<>>& orientations ) {
+	bool animPose( const AnimFile& file, int32_t animdesc, int frame, limen::stl::vector<pod::Vector3f>& positions, limen::stl::vector<pod::Quaternion<>>& orientations ) {
 		const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
 		const int32_t frames = animAt<int32_t>( file.mdl, desc + 16 ), sectionIndex = animAt<int32_t>( file.mdl, desc + 80 ), sectionFrames = animAt<int32_t>( file.mdl, desc + 84 );
 		int32_t block = animAt<int32_t>( file.mdl, desc + 52 ), index = animAt<int32_t>( file.mdl, desc + 56 );
@@ -1009,7 +1009,7 @@ namespace impl {
 			orientations[i] = { file.bones[i].quat.x, file.bones[i].quat.y, file.bones[i].quat.z, file.bones[i].quat.w };
 		}
 		if ( block < 0 ) return true;
-		const uf::stl::vector<uint8_t>* data = &file.mdl;
+		const limen::stl::vector<uint8_t>* data = &file.mdl;
 		int64_t at = desc + index;
 		if ( block != 0 ) {
 			if ( file.ani.empty() || block >= file.blocks ) return false;
@@ -1062,32 +1062,32 @@ namespace impl {
 	}
 
 	// sequences of a model and its includes, `all` or by name, appended to `out`; the first of a name wins
-	void readAnimations( const uf::stl::string& filename, const uf::stl::vector<impl::MdlBone>& model, float scale, bool all, const uf::stl::vector<uf::stl::string>& wanted, uf::stl::vector<impl::MdlAnimation>& out ) {
-		uf::stl::vector<uint8_t> main;
-		if ( !uf::io::readAsBuffer( main, filename ) ) return;
+	void readAnimations( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, bool all, const limen::stl::vector<limen::stl::string>& wanted, limen::stl::vector<impl::MdlAnimation>& out ) {
+		limen::stl::vector<uint8_t> main;
+		if ( !limen::io::readAsBuffer( main, filename ) ) return;
 		const size_t scheme = filename.find( "://" );
-		const uf::stl::string root = scheme == uf::stl::string::npos ? uf::stl::string() : filename.substr( 0, scheme + 3 );
+		const limen::stl::string root = scheme == limen::stl::string::npos ? limen::stl::string() : filename.substr( 0, scheme + 3 );
 
-		uf::stl::vector<uf::stl::string> files = { filename };
+		limen::stl::vector<limen::stl::string> files = { filename };
 		const int32_t includes = animAt<int32_t>( main, 336 ), includeIndex = animAt<int32_t>( main, 340 );
 		for ( int32_t i = 0; i < includes && i < 64; ++i ) {
-			uf::stl::string path = animString( main, includeIndex + (int64_t) i * 8 + animAt<int32_t>( main, includeIndex + (int64_t) i * 8 + 4 ) );
+			limen::stl::string path = animString( main, includeIndex + (int64_t) i * 8 + animAt<int32_t>( main, includeIndex + (int64_t) i * 8 + 4 ) );
 			for ( auto& c : path ) if ( c == '\\' ) c = '/';
-			if ( !path.empty() ) files.emplace_back( root + uf::string::lowercase( path ) );
+			if ( !path.empty() ) files.emplace_back( root + limen::string::lowercase( path ) );
 		}
 
-		std::unordered_set<uf::stl::string> wantedLower, found;
-		for ( auto& w : wanted ) wantedLower.insert( uf::string::lowercase( w ) );
+		std::unordered_set<limen::stl::string> wantedLower, found;
+		for ( auto& w : wanted ) wantedLower.insert( limen::string::lowercase( w ) );
 		for ( auto& path : files ) {
 			AnimFile file;
-			if ( !openAnimFile( file, path, model ) ) { UF_MSG_DEBUG_IN( Asset, "No sequences read from: {}", path ); continue; }
+			if ( !openAnimFile( file, path, model ) ) { LIMEN_MSG_DEBUG_IN( Asset, "No sequences read from: {}", path ); continue; }
 			size_t before = out.size();
-			uf::stl::vector<pod::Vector3f> positions( file.bones.size() );
-			uf::stl::vector<pod::Quaternion<>> orientations( file.bones.size() );
+			limen::stl::vector<pod::Vector3f> positions( file.bones.size() );
+			limen::stl::vector<pod::Quaternion<>> orientations( file.bones.size() );
 			for ( int32_t s = 0; s < file.sequences; ++s ) {
 				const int64_t seq = file.sequenceIndex + (int64_t) s * 212;
-				const uf::stl::string label = animString( file.mdl, seq + animAt<int32_t>( file.mdl, seq + 4 ) );
-				const uf::stl::string lower = uf::string::lowercase( label );
+				const limen::stl::string label = animString( file.mdl, seq + animAt<int32_t>( file.mdl, seq + 4 ) );
+				const limen::stl::string lower = limen::string::lowercase( label );
 				if ( label.empty() || found.count( lower ) || ( !all && !wantedLower.count( lower ) ) ) continue;
 				const int32_t flags = animAt<int32_t>( file.mdl, seq + 12 );
 				if ( flags & 0x0004 ) continue;
@@ -1116,7 +1116,7 @@ namespace impl {
 				{
 					const int32_t count = animAt<int32_t>( file.mdl, desc + 60 ), inModel = animAt<int32_t>( file.mdl, desc + 64 ), inBlock = animAt<int32_t>( file.mdl, desc + 68 ), block = animAt<int32_t>( file.mdl, desc + 52 );
 					const int32_t chains = animAt<int32_t>( file.mdl, 284 ), chainIndex = animAt<int32_t>( file.mdl, 288 );
-					const uf::stl::vector<uint8_t>* data = NULL;
+					const limen::stl::vector<uint8_t>* data = NULL;
 					int64_t at = -1;
 					if ( count > 0 && count <= 32 && inModel ) { data = &file.mdl; at = desc + inModel; }
 					else if ( count > 0 && count <= 32 && inBlock ) {
@@ -1134,58 +1134,58 @@ namespace impl {
 						out.start = animAt<float>( *data, rule + 76 ); out.peak = animAt<float>( *data, rule + 80 ); out.tail = animAt<float>( *data, rule + 84 ); out.end = animAt<float>( *data, rule + 88 );
 					}
 				}
-				uf::stl::vector<int32_t> track( file.bones.size(), -1 );
+				limen::stl::vector<int32_t> track( file.bones.size(), -1 );
 				for ( size_t b = 0; b < file.bones.size(); ++b ) {
 					if ( file.mainBone[b] < 0 ) continue;
 					track[b] = (int32_t) animation.nodes.size();
 					animation.nodes.emplace_back( file.mainBone[b] );
 				}
-				animation.positions.assign( animation.nodes.size(), uf::stl::vector<pod::Vector3f>( frames ) );
-				animation.orientations.assign( animation.nodes.size(), uf::stl::vector<pod::Quaternion<>>( frames ) );
+				animation.positions.assign( animation.nodes.size(), limen::stl::vector<pod::Vector3f>( frames ) );
+				animation.orientations.assign( animation.nodes.size(), limen::stl::vector<pod::Quaternion<>>( frames ) );
 				bool good = true;
 				for ( int32_t f = 0; f < frames && good; ++f ) {
 					good = animPose( file, animdesc, f, positions, orientations );
 					for ( size_t b = 0; b < file.bones.size() && good; ++b ) {
 						if ( track[b] < 0 ) continue;
 						animation.positions[track[b]][f] = impl::convertPos( positions[b], scale );
-						animation.orientations[track[b]][f] = uf::quaternion::normalize( pod::Quaternion<>{ orientations[b].y, -orientations[b].z, -orientations[b].x, orientations[b].w } );
+						animation.orientations[track[b]][f] = limen::quaternion::normalize( pod::Quaternion<>{ orientations[b].y, -orientations[b].z, -orientations[b].x, orientations[b].w } );
 					}
 				}
-				if ( !good ) { UF_MSG_DEBUG_IN( Asset, "Could not decode the animation: {}", label ); continue; }
+				if ( !good ) { LIMEN_MSG_DEBUG_IN( Asset, "Could not decode the animation: {}", label ); continue; }
 				found.insert( lower );
 				out.emplace_back( std::move( animation ) );
 			}
-			UF_MSG_DEBUG_IN( Asset, "{} animations read from {} ({} sequences)", out.size() - before, path, file.sequences );
+			LIMEN_MSG_DEBUG_IN( Asset, "{} animations read from {} ({} sequences)", out.size() - before, path, file.sequences );
 		}
 	}
 }
 
-uf::stl::string ext::valve::mdlVariant( const uf::stl::string& filename, int32_t body, int32_t skin ) {
+limen::stl::string ext::valve::mdlVariant( const limen::stl::string& filename, int32_t body, int32_t skin ) {
 	return body == 0 && skin == 0 ? filename : FMT_FORMAT( "{}#body{}skin{}", filename, body, skin );
 }
-bool ext::valve::loadMdl( uf::graph::ImportContext& import, const uf::stl::string& filename, int32_t body, int32_t skin, ModelBody* modelBody ) {
+bool ext::valve::loadMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, int32_t body, int32_t skin, ModelBody* modelBody ) {
 	if ( !impl::readMdl( import, filename, impl::sourceToMeters, "", NULL, NULL, body, skin, modelBody ) ) return false;
 	impl::readCollider( import, filename, ext::valve::mdlVariant( filename, body, skin ), impl::sourceToMeters, modelBody );
 	return true;
 }
 
-void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
-	uf::graph::preprocess( import, filename );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-	auto& model = uf::graph::ownModel( import );
+void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	limen::graph::preprocess( import, filename );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
 
-	uf::stl::string key = import.model->key;
+	limen::stl::string key = import.model->key;
 	if ( key != "" ) key += ":";
 	const auto& asked = import.importer.valve;
-	float scale = !uf::property::isUnset( asked.scale ) ? asked.scale : impl::sourceToMeters;
+	float scale = !limen::property::isUnset( asked.scale ) ? asked.scale : impl::sourceToMeters;
 
-	uf::stl::vector<impl::MdlBone> bones;
-	uf::stl::vector<impl::MdlChain> chains;
+	limen::stl::vector<impl::MdlBone> bones;
+	limen::stl::vector<impl::MdlChain> chains;
 	int32_t meshID = (int32_t) model.meshes.size();
 	ext::valve::ModelBody modelBody;
 	if ( !impl::readMdl( import, filename, scale, key, &bones, &chains, asked.body, asked.skin, &modelBody ) ) return;
 	impl::readCollider( import, filename, key + ext::valve::mdlVariant( filename, asked.body, asked.skin ), scale, &modelBody ); // its mesh's name: the collider is paired by it
-	if ( modelBody.mass > 0.0f ) uf::graph::builderOf( import ).set( "physics.mass", modelBody.mass ); // read where `physics.model mass` asks for it
+	if ( modelBody.mass > 0.0f ) limen::graph::builderOf( import ).set( "physics.mass", modelBody.mass ); // read where `physics.model mass` asks for it
 
 	// the nodes: each bone at its own index, which the vertices' joints refer to, then the model
 	const int32_t modelID = (int32_t) bones.size();
@@ -1193,13 +1193,13 @@ void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::strin
 	for ( int32_t i = 0; i < (int32_t) bones.size(); ++i ) {
 		auto& node = model.nodes[i];
 		node.parent = bones[i].parent;
-		uf::graph::builderOf( import, i ).name( bones[i].name ).position( bones[i].position ).orientation( bones[i].orientation );
+		limen::graph::builderOf( import, i ).name( bones[i].name ).position( bones[i].position ).orientation( bones[i].orientation );
 		if ( node.parent < 0 ) model.root.children.emplace_back( i );
 		else model.nodes[node.parent].children.emplace_back( i );
 	}
 	{
 		auto& node = model.nodes[modelID];
-		uf::graph::builderOf( import, modelID ).name( uf::io::basename( filename ) );
+		limen::graph::builderOf( import, modelID ).name( limen::io::basename( filename ) );
 		node.parent = -1;
 		node.mesh = meshID;
 		node.skin = 0;
@@ -1216,35 +1216,35 @@ void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::strin
 
 		for ( size_t i = 0; i < bones.size(); ++i ) {
 			skin.joints[i] = (int32_t) i;
-			skin.inverseBindMatrices[i] = uf::matrix::inverse( uf::graph::placeOf( import, (int32_t) i ) );
+			skin.inverseBindMatrices[i] = limen::matrix::inverse( limen::graph::placeOf( import, (int32_t) i ) );
 		}
 	}
 
 	impl::Vmts vmts;
 	impl::loadMaterialImages( import, resources, vmts );
-	if ( !modelBody.surface.empty() ) for ( const auto& material : model.materials ) uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial[material] = modelBody.surface;
+	if ( !modelBody.surface.empty() ) for ( const auto& material : model.materials ) limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial[material] = modelBody.surface;
 	impl::describeSurfaces( import );
 	pod::rig::Ragdoll ragdoll;
 	if ( impl::readPhy( filename, scale, ragdoll ) ) {
-		auto& builder = uf::graph::builderOf( import );
+		auto& builder = limen::graph::builderOf( import );
 		builder.set( "graph.ragdoll.bodies", ragdoll.bodies );
 		builder.set( "graph.ragdoll.constraints", ragdoll.constraints );
 		builder.set( "graph.ragdoll.selfCollide", ragdoll.selfCollide );
 		builder.set( "graph.ragdoll.collide", ragdoll.collide );
-	} else UF_MSG_DEBUG_IN( Asset, "No physics for the model: {}", filename );
+	} else LIMEN_MSG_DEBUG_IN( Asset, "No physics for the model: {}", filename );
 	impl::describeRig( import, bones, chains, scale, ragdoll );
 
 	// `valve.animations`: true for all sequences, or a cheaper list; plus the ragdoll's starting one
 	{
 		const bool all = asked.animations;
-		uf::stl::vector<uf::stl::string> wanted = asked.sequences;
-		uf::Animator::Rigging rigging; // the entity's ragdoll settings: its starting clip is read too
-		uf::description::load( uf::graph::layersOf( import ), uf::Animator::Rigging::properties(), &rigging );
+		limen::stl::vector<limen::stl::string> wanted = asked.sequences;
+		limen::Animator::Rigging rigging; // the entity's ragdoll settings: its starting clip is read too
+		limen::description::load( limen::graph::layersOf( import ), limen::Animator::Rigging::properties(), &rigging );
 		if ( !rigging.ragdoll.animation.empty() ) wanted.emplace_back( rigging.ragdoll.animation );
 		if ( all || !wanted.empty() ) {
-			uf::stl::vector<impl::MdlAnimation> animations;
+			limen::stl::vector<impl::MdlAnimation> animations;
 			impl::readAnimations( filename, bones, scale, all, wanted, animations );
-			uf::stl::unordered_map<uf::stl::string, uf::stl::vector<pod::rig::Rule>> rules;
+			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<pod::rig::Rule>> rules;
 			for ( auto& source : animations ) {
 				auto& name = model.animations.emplace_back( key + source.name );
 				auto& animation = resources.animations[name];
@@ -1275,16 +1275,16 @@ void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::strin
 					}
 				}
 			}
-			if ( !rules.empty() ) uf::graph::builderOf( import ).set( "graph.rig.rules", rules );
+			if ( !rules.empty() ) limen::graph::builderOf( import ).set( "graph.rig.rules", rules );
 		}
 	}
 
-	import.importer.unwrap = uf::graph::Importer::NONE;
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // (said, so its export reads back the same)
+	import.importer.unwrap = limen::graph::Importer::NONE;
+	limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE ); // (said, so its export reads back the same)
 	if ( filename.starts_with("valve://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives are written only to `exporter.path` or into a pack
 
-	uf::graph::postprocess( import );
+	limen::graph::postprocess( import );
 }
-// read as a graph by uf::graph::load and the asset system
-static uf::StaticInitialization mdlGraphReader( []{ uf::graph::registerReader( { "mdl" }, []( uf::graph::ImportContext& import, const uf::stl::string& filename ) { ext::valve::readMdl( import, filename ); } ); } );
+// read as a graph by limen::graph::load and the asset system
+static limen::StaticInitialization mdlGraphReader( []{ limen::graph::registerReader( { "mdl" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::valve::readMdl( import, filename ); } ); } );
 #endif

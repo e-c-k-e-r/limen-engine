@@ -1,18 +1,18 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/nav.h>
-#include <uf/ext/valve/common.h>
-#include <uf/utils/memory/reader.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/nav.h>
+#include <limen/ext/valve/common.h>
+#include <limen/utils/memory/reader.h>
 
 #include <algorithm>
 #include <cstring>
 
 namespace {
-	pod::Vector3f vector( uf::stl::reader& in ) { pod::Vector3f v; v.x = in.f32(); v.y = in.f32(); v.z = in.f32(); return v; }
+	pod::Vector3f vector( limen::stl::reader& in ) { pod::Vector3f v; v.x = in.f32(); v.y = in.f32(); v.z = in.f32(); return v; }
 	struct Ladder { uint32_t id = 0; pod::Vector3f top, bottom; uint32_t topForward = 0, topLeft = 0, topRight = 0, topBehind = 0, bottomArea = 0; };
 
 	// hl2 node graph, `maps/graphs/<map>.ain` version 37: per node origin, yaw, 10 hull offset heights, a kind byte plus 4, and links with each hull's move
 	// only ground nodes are kept, each a small area at its height, with the links between them, so the funnel keeps paths off corners
-	bool loadAin( uf::stl::reader& in, uf::nav::Mesh& mesh, uf::stl::string& error, float scale ) {
+	bool loadAin( limen::stl::reader& in, limen::nav::Mesh& mesh, limen::stl::string& error, float scale ) {
 		auto fail = [&]( const char* why ) { error = why; return false; };
 		const uint32_t version = in.u32();
 		if ( version != 37 ) return fail( "not a navigation mesh, nor a node graph of a version that is read (37)" );
@@ -21,14 +21,14 @@ namespace {
 		if ( !in.ok() || count > 100000 ) return fail( "the count of nodes is not one" );
 		constexpr uint8_t GROUND = 2;
 		constexpr float half = 0.4f;
-		mesh = uf::nav::Mesh();
-		uf::stl::vector<int32_t> areas( count, -1 );
+		mesh = limen::nav::Mesh();
+		limen::stl::vector<int32_t> areas( count, -1 );
 		for ( uint32_t i = 0; i < count && in.ok(); ++i ) {
 			const pod::Vector3f at = impl::convertPos( vector( in ), scale );
 			in.f32(); in.skip( 10 * sizeof( float ) );
 			const uint8_t type = in.u8(); in.skip( 4 );
 			if ( !in.ok() || type != GROUND ) continue;
-			uf::nav::Area area;
+			limen::nav::Area area;
 			area.key = i;
 			area.x0 = at.x - half; area.x1 = at.x + half; area.z0 = at.z - half; area.z1 = at.z + half;
 			for ( float& y : area.y ) y = at.y;
@@ -50,12 +50,12 @@ namespace {
 	}
 }
 
-bool ext::valve::loadNav( const uf::stl::vector<uint8_t>& data, uf::nav::Mesh& mesh, uf::stl::string& error, float scale ) {
-	uf::stl::reader in( data.data(), data.size() );
+bool ext::valve::loadNav( const limen::stl::vector<uint8_t>& data, limen::nav::Mesh& mesh, limen::stl::string& error, float scale ) {
+	limen::stl::reader in( data.data(), data.size() );
 	auto fail = [&]( const char* why ) { error = why; return false; };
 	const uint32_t magic = in.u32();
 	if ( magic != 0xFEEDFACE ) {
-		uf::stl::reader again( data.data(), data.size() );
+		limen::stl::reader again( data.data(), data.size() );
 		return loadAin( again, mesh, error, scale );
 	}
 	const uint32_t version = in.u32();
@@ -63,11 +63,11 @@ bool ext::valve::loadNav( const uf::stl::vector<uint8_t>& data, uf::nav::Mesh& m
 	if ( version >= 10 ) in.u32();
 	in.u32();
 	if ( version >= 14 ) in.u8(); // analyzed
-	mesh = uf::nav::Mesh();
+	mesh = limen::nav::Mesh();
 	const uint16_t places = in.u16();
 	for ( uint16_t i = 0; i < places && in.ok(); ++i ) {
 		const uint16_t length = in.u16();
-		uf::stl::string place( length, '\0' );
+		limen::stl::string place( length, '\0' );
 		if ( !in.bytes( place.data(), length ) ) return fail( "a place that is past the end of the file" );
 		if ( length > 0 ) place.pop_back(); // the length counts its terminator
 		mesh.places.emplace_back( std::move( place ) );
@@ -76,10 +76,10 @@ bool ext::valve::loadNav( const uf::stl::vector<uint8_t>& data, uf::nav::Mesh& m
 	const uint32_t count = in.u32();
 	if ( !in.ok() || count > 1000000 ) return fail( "the count of areas is not one" );
 
-	struct Connections { uf::stl::vector<uint32_t> to; };
-	uf::stl::vector<Connections> connections( count );
+	struct Connections { limen::stl::vector<uint32_t> to; };
+	limen::stl::vector<Connections> connections( count );
 	for ( uint32_t i = 0; i < count && in.ok(); ++i ) {
-		uf::nav::Area area;
+		limen::nav::Area area;
 		area.key = in.u32();
 		area.flags = version <= 8 ? in.u8() : ( version < 13 ? in.u16() : in.u32() );
 		const pod::Vector3f nw = vector( in ), se = vector( in );

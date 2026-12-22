@@ -1,44 +1,44 @@
-#include <uf/utils/memory/allocator.h>
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/debug/profile.h>
+#include <limen/utils/memory/allocator.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/debug/profile.h>
 
 namespace impl {
 	using alloc_func_t = void* (*)(size_t);
 	using free_func_t  = void  (*)(void*, size_t);
 
 	void* pool_alloc( size_t n ) {
-		return uf::memory_pool::global.alloc( n );
+		return limen::memory_pool::alloc( limen::memory_pool::global,  n );
 	}
 	void pool_free( void* p, size_t n ) {
-		uf::memory_pool::global.free( p, n );
+		limen::memory_pool::free( limen::memory_pool::global,  p, n );
 	}
 
-#if UF_MEMORYPOOL_OVERRIDE_DEFAULT
+#if LIMEN_MEMORYPOOL_OVERRIDE_DEFAULT
 	alloc_func_t alloc_fn = impl::pool_alloc;
 	free_func_t free_fn = impl::pool_free;
 #else
-	alloc_func_t alloc_fn = uf::allocator::malloc_m;
-	free_func_t free_fn = uf::allocator::free_m;
+	alloc_func_t alloc_fn = limen::allocator::malloc_m;
+	free_func_t free_fn = limen::allocator::free_m;
 #endif
 }
 
-void uf::allocator::override( bool state ) {
-	if ( uf::memory_pool::global.size() == 0 ) state = false;
+void limen::allocator::override( bool state ) {
+	if ( limen::memory_pool::size( limen::memory_pool::global ) == 0 ) state = false;
 	if ( state ) {
 		impl::alloc_fn = impl::pool_alloc;
 		impl::free_fn = impl::pool_free;
 	} else {
-		impl::alloc_fn = uf::allocator::malloc_m;
-		impl::free_fn = uf::allocator::free_m;
+		impl::alloc_fn = limen::allocator::malloc_m;
+		impl::free_fn = limen::allocator::free_m;
 	}
 }
 
-void* uf::allocator::allocate( size_t n ) {
-	if ( uf::profile::enabled ) uf::profile::allocation( n );
+void* limen::allocator::allocate( size_t n ) {
+	if ( limen::profile::enabled ) limen::profile::allocation( n );
 	return impl::alloc_fn( n );
 }
 
-void uf::allocator::deallocate( void* p, size_t n ) {
+void limen::allocator::deallocate( void* p, size_t n ) {
 	impl::free_fn( p, n );
 }
 
@@ -53,45 +53,45 @@ namespace {
 	}
 	void* takenOf( void* p ) { return ( (void**) p )[-1]; }
 }
-void* uf::allocator::allocate( size_t n, size_t alignment ) { return ::aligned( uf::allocator::allocate( ::padded( n, alignment ) ), alignment ); }
-void uf::allocator::deallocate( void* p, size_t n, size_t alignment ) { if ( p ) uf::allocator::deallocate( ::takenOf( p ), ::padded( n, alignment ) ); }
-void* uf::allocator::malloc_m( size_t n, size_t alignment ) { return ::aligned( uf::allocator::malloc_m( ::padded( n, alignment ) ), alignment ); }
-void uf::allocator::free_m( void* p, size_t n, size_t alignment ) { if ( p ) uf::allocator::free_m( ::takenOf( p ), ::padded( n, alignment ) ); }
+void* limen::allocator::allocate( size_t n, size_t alignment ) { return ::aligned( limen::allocator::allocate( ::padded( n, alignment ) ), alignment ); }
+void limen::allocator::deallocate( void* p, size_t n, size_t alignment ) { if ( p ) limen::allocator::deallocate( ::takenOf( p ), ::padded( n, alignment ) ); }
+void* limen::allocator::malloc_m( size_t n, size_t alignment ) { return ::aligned( limen::allocator::malloc_m( ::padded( n, alignment ) ), alignment ); }
+void limen::allocator::free_m( void* p, size_t n, size_t alignment ) { if ( p ) limen::allocator::free_m( ::takenOf( p ), ::padded( n, alignment ) ); }
 
-void* uf::allocator::malloc_m( size_t n ) {
+void* limen::allocator::malloc_m( size_t n ) {
 	void* p = std::malloc( n );
-	if ( !p ) UF_EXCEPTION("bad alloc");
+	if ( !p ) LIMEN_EXCEPTION("bad alloc");
 	return p;
 }
 
-void uf::allocator::free_m( void* p, size_t n ) {
+void limen::allocator::free_m( void* p, size_t n ) {
 	std::free( p );
 }
 
-#if UF_MEMORYPOOL_OVERRIDE_NEW_DELETE
+#if LIMEN_MEMORYPOOL_OVERRIDE_NEW_DELETE
 void* operator new( size_t n ) {
-	void* p = uf::allocator::malloc_m( n );
+	void* p = limen::allocator::malloc_m( n );
 	return p;
 }
 
 void operator delete( void* p ) noexcept {
-	uf::allocator::free_m( p, 0 );
+	limen::allocator::free_m( p, 0 );
 }
 
 void* operator new[]( size_t n ) {
-	void* p = uf::allocator::malloc_m( n );
+	void* p = limen::allocator::malloc_m( n );
 	return p;
 }
 
 void operator delete[]( void* p ) noexcept {
-	uf::allocator::free_m( p, 0 );
+	limen::allocator::free_m( p, 0 );
 }
 
 void operator delete( void* p, size_t n ) noexcept {
-	uf::allocator::free_m( p, n );
+	limen::allocator::free_m( p, n );
 }
 
 void operator delete[]( void* p, size_t n ) noexcept {
-	uf::allocator::free_m( p, n );
+	limen::allocator::free_m( p, n );
 }
 #endif

@@ -1,6 +1,6 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
 
 namespace {
 	float extentOf( const pod::OBB& box, int axis ) { return axis == 0 ? box.extent.x : ( axis == 1 ? box.extent.y : box.extent.z ); }
@@ -11,8 +11,8 @@ namespace {
 		for ( int i = 0; i < count; ++i ) {
 			const auto& a = in[i];
 			const auto& b = in[(i + 1) % count];
-			float da = uf::vector::dot( normal, a ) - offset;
-			float db = uf::vector::dot( normal, b ) - offset;
+			float da = limen::vector::dot( normal, a ) - offset;
+			float db = limen::vector::dot( normal, b ) - offset;
 			if ( da <= 0.0f ) out[outCount++] = a;
 			if ( ( da < 0.0f && db > 0.0f ) || ( da > 0.0f && db < 0.0f ) ) out[outCount++] = a + ( b - a ) * ( da / ( da - db ) );
 		}
@@ -25,7 +25,7 @@ namespace impl {
 	bool boxBox( const pod::OBB& boxA, const pod::OBB& boxB, const pod::Vector3f* axesA, const pod::Vector3f* axesB, pod::Manifold& manifold ) {
 		const pod::Vector3f delta = boxB.center - boxA.center;
 		auto overlapOn = [&]( const pod::Vector3f& axis ) -> float {
-			return impl::projectExtents( boxA, axis, axesA ) + impl::projectExtents( boxB, axis, axesB ) - std::fabs( uf::vector::dot( delta, axis ) );
+			return impl::projectExtents( boxA, axis, axesA ) + impl::projectExtents( boxB, axis, axesB ) - std::fabs( limen::vector::dot( delta, axis ) );
 		};
 
 		enum { FACE_A, FACE_B, EDGES } type = FACE_A;
@@ -45,8 +45,8 @@ namespace impl {
 		}
 		const float bestFace = best;
 		for ( int i = 0; i < 3; ++i ) for ( int j = 0; j < 3; ++j ) {
-			auto axis = uf::vector::cross( axesA[i], axesB[j] );
-			float length2 = uf::vector::magnitude( axis );
+			auto axis = limen::vector::cross( axesA[i], axesB[j] );
+			float length2 = limen::vector::magnitude( axis );
 			if ( length2 < 1.0e-6f ) continue; // parallel edges
 			axis = axis / std::sqrt( length2 );
 			float o = overlapOn( axis );
@@ -55,18 +55,18 @@ namespace impl {
 		}
 
 		// from A to B
-		const pod::Vector3f n = uf::vector::dot( bestAxis, delta ) < 0.0f ? -bestAxis : bestAxis;
+		const pod::Vector3f n = limen::vector::dot( bestAxis, delta ) < 0.0f ? -bestAxis : bestAxis;
 
 		if ( type == EDGES ) {
 			pod::Vector3f pA = boxA.center, pB = boxB.center;
 			for ( int k = 0; k < 3; ++k ) {
-				if ( k != index ) pA += axesA[k] * ( extentOf( boxA, k ) * ( uf::vector::dot( axesA[k], n ) > 0.0f ? 1.0f : -1.0f ) );
-				if ( k != indexB ) pB += axesB[k] * ( extentOf( boxB, k ) * ( uf::vector::dot( axesB[k], n ) > 0.0f ? -1.0f : 1.0f ) );
+				if ( k != index ) pA += axesA[k] * ( extentOf( boxA, k ) * ( limen::vector::dot( axesA[k], n ) > 0.0f ? 1.0f : -1.0f ) );
+				if ( k != indexB ) pB += axesB[k] * ( extentOf( boxB, k ) * ( limen::vector::dot( axesB[k], n ) > 0.0f ? -1.0f : 1.0f ) );
 			}
 			const auto& dA = axesA[index];
 			const auto& dB = axesB[indexB];
 			auto r = pA - pB;
-			float b = uf::vector::dot( dA, dB ), c = uf::vector::dot( dA, r ), f = uf::vector::dot( dB, r );
+			float b = limen::vector::dot( dA, dB ), c = limen::vector::dot( dA, r ), f = limen::vector::dot( dB, r );
 			float denominator = 1.0f - b * b;
 			float sA = denominator > 1.0e-6f ? ( b * f - c ) / denominator : 0.0f;
 			float sB = denominator > 1.0e-6f ? ( f - b * c ) / denominator : f;
@@ -85,10 +85,10 @@ namespace impl {
 		int incIndex = 0;
 		float mostAligned = 0.0f;
 		for ( int k = 0; k < 3; ++k ) {
-			float d = std::fabs( uf::vector::dot( incAxes[k], refNormal ) );
+			float d = std::fabs( limen::vector::dot( incAxes[k], refNormal ) );
 			if ( d > mostAligned ) { mostAligned = d; incIndex = k; }
 		}
-		const pod::Vector3f incNormal = uf::vector::dot( incAxes[incIndex], refNormal ) > 0.0f ? -incAxes[incIndex] : incAxes[incIndex];
+		const pod::Vector3f incNormal = limen::vector::dot( incAxes[incIndex], refNormal ) > 0.0f ? -incAxes[incIndex] : incAxes[incIndex];
 		const pod::Vector3f incCenter = inc.center + incNormal * extentOf( inc, incIndex );
 		const int u = ( incIndex + 1 ) % 3, v = ( incIndex + 2 ) % 3;
 		pod::Vector3f bufferA[16], bufferB[16];
@@ -100,15 +100,15 @@ namespace impl {
 
 		// clipped to the sides of the reference face
 		const int s1 = ( index + 1 ) % 3, s2 = ( index + 2 ) % 3;
-		count = clipToPlane( bufferA, count, refAxes[s1], extentOf( ref, s1 ) + uf::vector::dot( refAxes[s1], ref.center ), bufferB );
-		if ( count > 0 ) count = clipToPlane( bufferB, count, -refAxes[s1], extentOf( ref, s1 ) - uf::vector::dot( refAxes[s1], ref.center ), bufferA );
-		if ( count > 0 ) count = clipToPlane( bufferA, count, refAxes[s2], extentOf( ref, s2 ) + uf::vector::dot( refAxes[s2], ref.center ), bufferB );
-		if ( count > 0 ) count = clipToPlane( bufferB, count, -refAxes[s2], extentOf( ref, s2 ) - uf::vector::dot( refAxes[s2], ref.center ), bufferA );
+		count = clipToPlane( bufferA, count, refAxes[s1], extentOf( ref, s1 ) + limen::vector::dot( refAxes[s1], ref.center ), bufferB );
+		if ( count > 0 ) count = clipToPlane( bufferB, count, -refAxes[s1], extentOf( ref, s1 ) - limen::vector::dot( refAxes[s1], ref.center ), bufferA );
+		if ( count > 0 ) count = clipToPlane( bufferA, count, refAxes[s2], extentOf( ref, s2 ) + limen::vector::dot( refAxes[s2], ref.center ), bufferB );
+		if ( count > 0 ) count = clipToPlane( bufferB, count, -refAxes[s2], extentOf( ref, s2 ) - limen::vector::dot( refAxes[s2], ref.center ), bufferA );
 
 		// whatever is behind the reference face is in contact with it
-		const float refOffset = uf::vector::dot( refNormal, ref.center ) + extentOf( ref, index );
+		const float refOffset = limen::vector::dot( refNormal, ref.center ) + extentOf( ref, index );
 		for ( int i = 0; i < count; ++i ) {
-			float depth = refOffset - uf::vector::dot( refNormal, bufferA[i] );
+			float depth = refOffset - limen::vector::dot( refNormal, bufferA[i] );
 			if ( depth < -1.0e-4f ) continue;
 			depth = std::max( depth, 0.0f );
 			manifold.points.emplace_back( pod::Contact{ bufferA[i] + refNormal * ( depth * 0.5f ), n, depth } );
@@ -168,10 +168,10 @@ bool impl::obbSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod:
 
 	// local point minus the local center, not the world center
 	auto localP = impl::applyInverse( turned, sphereCenter ) - box.center;
-	auto closestLocal = uf::vector::clamp( localP, -box.extent, box.extent );
+	auto closestLocal = limen::vector::clamp( localP, -box.extent, box.extent );
 
 	auto deltaLocal = localP - closestLocal;
-	float distSq = uf::vector::dot( deltaLocal, deltaLocal );
+	float distSq = limen::vector::dot( deltaLocal, deltaLocal );
 
 	if ( distSq > radius * radius ) return false;
 
@@ -195,10 +195,10 @@ bool impl::obbSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod:
 
 		pod::Vector3f localNormal = {0,0,0};
 		localNormal[axis] = sign;
-		normal = uf::quaternion::rotate( tA.orientation, localNormal );
+		normal = limen::quaternion::rotate( tA.orientation, localNormal );
 		penetration = radius + minDist;
 	} else {
-		normal = uf::quaternion::rotate( tA.orientation, deltaLocal / dist );
+		normal = limen::quaternion::rotate( tA.orientation, deltaLocal / dist );
 		penetration = radius - dist;
 	}
 
@@ -220,7 +220,7 @@ bool impl::obbPlane( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	// every corner behind the plane is a contact, a flat box rests on four
 	for ( int sx = -1; sx <= 1; sx += 2 ) for ( int sy = -1; sy <= 1; sy += 2 ) for ( int sz = -1; sz <= 1; sz += 2 ) {
 		auto corner = box.center + axesA[0] * ( box.extent.x * sx ) + axesA[1] * ( box.extent.y * sy ) + axesA[2] * ( box.extent.z * sz );
-		float d = uf::vector::dot( normal, corner ) - offset;
+		float d = limen::vector::dot( normal, corner ) - offset;
 		if ( d > 0.0f ) continue;
 		manifold.points.emplace_back( pod::Contact{ corner - normal * ( d * 0.5f ), -normal, -d } );
 	}
@@ -241,7 +241,7 @@ bool impl::obbCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	pod::Vector3f cB = (p1 + p2) * 0.5f;
 
 	pod::Vector3f segmentHalf = (p2 - p1) * 0.5f;
-	float halfHeight = uf::vector::norm(segmentHalf);
+	float halfHeight = limen::vector::norm(segmentHalf);
 
 	pod::Vector3f capAxis = (halfHeight > EPS2) ? (segmentHalf / halfHeight) : pod::Vector3f{0, 1, 0};
 
@@ -251,15 +251,15 @@ bool impl::obbCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	pod::Vector3f bestAxis;
 
 	auto testAxis = [&](const pod::Vector3f& axis) -> bool {
-		float mag2 = uf::vector::magnitude(axis);
+		float mag2 = limen::vector::magnitude(axis);
 		if ( mag2 < EPS2 ) return true;
 		pod::Vector3f n = axis / std::sqrt( mag2 );
 
-		float pA = uf::vector::dot(box.center, n);
+		float pA = limen::vector::dot(box.center, n);
 		float rA = impl::projectExtents( box, n, axesA );
-		float pB = uf::vector::dot(cB, n);
+		float pB = limen::vector::dot(cB, n);
 
-		float rB = std::fabs(uf::vector::dot(segmentHalf, n)) + radius;
+		float rB = std::fabs(limen::vector::dot(segmentHalf, n)) + radius;
 
 		float dist = std::fabs(pB - pA);
 		float overlap = (rA + rB) - dist;
@@ -275,9 +275,9 @@ bool impl::obbCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 
 	if ( !testAxis(capAxis) ) return false;
 	for ( auto i = 0; i < 3; ++i ) if ( !testAxis(axesA[i]) ) return false;
-	for ( auto i = 0; i < 3; ++i ) if ( !testAxis(uf::vector::cross(axesA[i], capAxis)) ) return false;
+	for ( auto i = 0; i < 3; ++i ) if ( !testAxis(limen::vector::cross(axesA[i], capAxis)) ) return false;
 
-	if ( uf::vector::dot(bestAxis, cB - box.center) < 0.0f ) bestAxis = -bestAxis;
+	if ( limen::vector::dot(bestAxis, cB - box.center) < 0.0f ) bestAxis = -bestAxis;
 
 	pod::Vector3f contactPoint = cB - bestAxis * radius;
 
@@ -297,30 +297,30 @@ void impl::drawObb( const pod::PhysicsBody& body ) {
 	const auto& obb = body.collider.obb;
 	auto transform = impl::getTransform(body);	
 #if 1
-	uf::debug::drawShape( obb, transform );
+	limen::debug::drawShape( obb, transform );
 #else
 	impl::getCorners( pod::aabbToObb( obb ), transform, corners );
 
-	uf::debug::drawLine( corners[0], corners[1] ); uf::debug::drawLine( corners[1], corners[2] );
-	uf::debug::drawLine( corners[2], corners[3] ); uf::debug::drawLine( corners[3], corners[0] );
+	limen::debug::drawLine( corners[0], corners[1] ); limen::debug::drawLine( corners[1], corners[2] );
+	limen::debug::drawLine( corners[2], corners[3] ); limen::debug::drawLine( corners[3], corners[0] );
 
-	uf::debug::drawLine( corners[4], corners[5] ); uf::debug::drawLine( corners[5], corners[6] );
-	uf::debug::drawLine( corners[6], corners[7] ); uf::debug::drawLine( corners[7], corners[4] );
+	limen::debug::drawLine( corners[4], corners[5] ); limen::debug::drawLine( corners[5], corners[6] );
+	limen::debug::drawLine( corners[6], corners[7] ); limen::debug::drawLine( corners[7], corners[4] );
 
-	uf::debug::drawLine( corners[0], corners[4] ); uf::debug::drawLine( corners[1], corners[5] );
-	uf::debug::drawLine( corners[2], corners[6] ); uf::debug::drawLine( corners[3], corners[7] );
+	limen::debug::drawLine( corners[0], corners[4] ); limen::debug::drawLine( corners[1], corners[5] );
+	limen::debug::drawLine( corners[2], corners[6] ); limen::debug::drawLine( corners[3], corners[7] );
 #endif
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const pod::OBB& obb ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const pod::OBB& obb ) {
 	body.collider.type = pod::ShapeType::OBB;
 	body.collider.obb = obb;
 	// a body turns about its position (entity's plus offset) where its mass is, inertia is a box about its own centre
 	// a Source prop's origin is at its base, so the offset is the box centre
-	if ( body.inverseMass != 0.0f && uf::vector::dot( obb.center, obb.center ) > 0.0f ) {
-		body.offsetPosition += uf::quaternion::rotate( body.offsetOrientation, obb.center );
+	if ( body.inverseMass != 0.0f && limen::vector::dot( obb.center, obb.center ) > 0.0f ) {
+		body.offsetPosition += limen::quaternion::rotate( body.offsetOrientation, obb.center );
 		body.collider.obb.center = {};
 	}
-	uf::physics::update( body );
+	limen::physics::update( body );
 	return body;
 }

@@ -147,13 +147,13 @@ static uint3 globalInvocationID;
 #define DOT( x, y ) max(0.0, dot(x, y))
 
 // one place for it, the renderer reads the same file
-#include <uf/ext/vulkan/rendermodes/deferred_defines.h>
+#include <limen/ext/vulkan/rendermodes/deferred_defines.h>
 #ifndef BARYCENTRIC
-	#define BARYCENTRIC UF_DEFERRED_BARYCENTRIC
+	#define BARYCENTRIC LIMEN_DEFERRED_BARYCENTRIC
 #endif
 #if BARYCENTRIC
 	#ifndef BARYCENTRIC_CALCULATE
-		#define BARYCENTRIC_CALCULATE UF_DEFERRED_BARYCENTRIC_CALCULATE
+		#define BARYCENTRIC_CALCULATE LIMEN_DEFERRED_BARYCENTRIC_CALCULATE
 	#endif
 	#ifndef BUFFER_REFERENCE
 		#define BUFFER_REFERENCE 1

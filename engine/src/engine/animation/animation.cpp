@@ -1,29 +1,29 @@
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/graph/spawn.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/engine/description/description.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/constraints.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/utils/string/base64.h>
-#include <uf/utils/memory/map.h>
-#include <uf/ext/xatlas/xatlas.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/spawn.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/constraints.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/utils/string/base64.h>
+#include <limen/utils/memory/map.h>
+#include <limen/ext/xatlas/xatlas.h>
 
-#include <uf/engine/ext.h>
+#include <limen/engine/ext.h>
 
 #include <mutex>
 
 namespace {
 	// lazy load animations if requested
-	void loadAnimation( uf::Object& root, const uf::stl::string& name ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	void loadAnimation( limen::Object& root, const limen::stl::string& name ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 
 		if ( resources.animations.map.count(name) == 0 ) return;
-		const auto& streams = uf::graph::modelOf( root ).streams.animations;
+		const auto& streams = limen::graph::modelOf( root ).streams.animations;
 		const auto found = streams.find( name );
 		if ( found == streams.end() ) return;
 
@@ -31,7 +31,7 @@ namespace {
 		const auto& animStream = found->second;
 
 
-		uf::asset::Read::container_t queue;
+		limen::asset::Read::container_t queue;
 		for ( size_t i = 0; i < animation.samplers.size(); ++i ) {
 			auto& sampler = animation.samplers[i];
 			const auto& stream = animStream.samplers[i];
@@ -40,26 +40,26 @@ namespace {
 
 			if ( stream.inputs.length > 0 ) {
 				sampler.inputs.resize( stream.inputs.length / sizeof(float) );
-				uf::asset::read( queue, stream.inputs.filename, stream.inputs.offset, stream.inputs.length, (uint8_t*)(sampler.inputs.data()) );
+				limen::asset::read( queue, stream.inputs.filename, stream.inputs.offset, stream.inputs.length, (uint8_t*)(sampler.inputs.data()) );
 			}
 
 			if ( stream.outputs.length > 0 ) {
 				sampler.outputs.resize( stream.outputs.length / sizeof(pod::Vector4f) );
-				uf::asset::read( queue, stream.outputs.filename, stream.outputs.offset, stream.outputs.length, (uint8_t*)(sampler.outputs.data()) );
+				limen::asset::read( queue, stream.outputs.filename, stream.outputs.offset, stream.outputs.length, (uint8_t*)(sampler.outputs.data()) );
 			}
 		}
 
-		uf::asset::processIO( queue );
+		limen::asset::processIO( queue );
 	}
 	// a streamed clip's data read when it is not in: never read, or let go of by another root while this one was away
-	void readClip( uf::Object& root, const uf::stl::string& name, const pod::Animation& animation ) {
+	void readClip( limen::Object& root, const limen::stl::string& name, const pod::Animation& animation ) {
 		if ( !animation.samplers.empty() && animation.samplers[0].inputs.empty() ) ::loadAnimation( root, name );
 	}
 
 	// whether another Animator of the root's holder plays or queues a clip; clip data is the holder's
-	bool heldElsewhere( uf::Object& root, const uf::stl::string& name ) {
-		for ( auto* other : uf::graph::ofHolder<uf::Animators>( root ).roots ) {
-			const auto* animator = other && other != &root ? uf::animator::of( *other ) : nullptr;
+	bool heldElsewhere( limen::Object& root, const limen::stl::string& name ) {
+		for ( auto* other : limen::graph::ofHolder<limen::Animators>( root ).roots ) {
+			const auto* animator = other && other != &root ? limen::animator::of( *other ) : nullptr;
 			if ( !animator ) continue;
 			for ( const auto& player : animator->players ) if ( player.name == name ) return true;
 			for ( auto queued = animator->sequence; !queued.empty(); queued.pop() ) if ( queued.front() == name ) return true; // a copy: a queue cannot be iterated
@@ -68,9 +68,9 @@ namespace {
 	}
 
 	// skipped while another Animator holds it
-	void unloadAnimation( uf::Object& root, const uf::stl::string& name ) {
+	void unloadAnimation( limen::Object& root, const limen::stl::string& name ) {
 		if ( ::heldElsewhere( root, name ) ) return;
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 
 		if ( resources.animations.map.count(name) == 0 ) return;
 		auto& animation = resources.animations.map[name];
@@ -78,7 +78,7 @@ namespace {
 		for ( auto& sampler : animation.samplers ) {
 			sampler.inputs.clear();
 			sampler.outputs.clear();
-		#if UF_ENV_DREAMCAST
+		#if LIMEN_ENV_DREAMCAST
 			sampler.inputs.shrink_to_fit();
 			sampler.outputs.shrink_to_fit();
 		#endif
@@ -86,12 +86,12 @@ namespace {
 	}
 
 	// inverse of the root's world matrix; ragdoll joints come from bodies in world space
-	pod::Matrix4f inverseRootOf( const uf::Object& root ) {
-		if ( !root.hasComponent<pod::Transform<>>() ) return uf::matrix::identity();
-		return uf::matrix::inverse( uf::transform::model( uf::transform::flatten( root.getComponent<pod::Transform<>>() ) ) );
+	pod::Matrix4f inverseRootOf( const limen::Object& root ) {
+		if ( !root.hasComponent<pod::Transform<>>() ) return limen::matrix::identity();
+		return limen::matrix::inverse( limen::transform::model( limen::transform::flatten( root.getComponent<pod::Transform<>>() ) ) );
 	}
 
-	void updateSkin( uf::Object& root, uf::Animator& animator, const uf::graph::Instance& instance, uf::Animator::Skinned& skinned, const pod::Matrix4f& inverseRoot );
+	void updateSkin( limen::Object& root, limen::Animator& animator, const limen::graph::Instance& instance, limen::Animator::Skinned& skinned, const pod::Matrix4f& inverseRoot );
 
 	bool same( const pod::Transform<>& a, const pod::Transform<>& b ) {
 		for ( int i = 0; i < 3; ++i ) if ( a.position[i] != b.position[i] || a.scale[i] != b.scale[i] ) return false;
@@ -99,20 +99,20 @@ namespace {
 		return true;
 	}
 	// each skin joint with an entity; none while ragdolled, the bodies own them
-	template<typename F> void eachJointEntity( uf::Object& root, uf::Animator* animator, F&& f ) {
-		const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	template<typename F> void eachJointEntity( limen::Object& root, limen::Animator* animator, F&& f ) {
+		const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 		if ( !animator || animator->ragdolled || !instance ) return;
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-		for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
-			auto* joint = uf::animator::jointOf( animator, index );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+		for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
+			auto* joint = limen::animator::jointOf( animator, index );
 			auto* entity = joint ? instance->entityOf( index ) : NULL;
 			if ( entity && !entity->hasComponent<pod::PhysicsBody>() ) f( *joint, entity->getComponent<pod::Transform<>>() );
 		}
 	}
 	// a joint entity moved by the editor or a script holds its bone there; read before the rig, which starts from it; whether any is held
-	bool takeHolds( uf::Object& root, uf::Animator* animator ) {
+	bool takeHolds( limen::Object& root, limen::Animator* animator ) {
 		bool holding = false;
-		::eachJointEntity( root, animator, [&]( uf::Animator::Joint& joint, pod::Transform<>& transform ) {
+		::eachJointEntity( root, animator, [&]( limen::Animator::Joint& joint, pod::Transform<>& transform ) {
 			if ( joint.giving && !::same( transform, joint.given ) ) { joint.holding = true; joint.held = transform; }
 			if ( !joint.holding ) return;
 			joint.pose.position = joint.held.position; joint.pose.orientation = joint.held.orientation; joint.pose.scale = joint.held.scale;
@@ -121,8 +121,8 @@ namespace {
 		return holding;
 	}
 	// skin joint entities get the bone poses the rig left, so children follow; a held pose redraws the skin even when nothing else moved
-	void givePoses( uf::Object& root, uf::Animator* animator, bool holding ) {
-		::eachJointEntity( root, animator, [&]( uf::Animator::Joint& joint, pod::Transform<>& transform ) {
+	void givePoses( limen::Object& root, limen::Animator* animator, bool holding ) {
+		::eachJointEntity( root, animator, [&]( limen::Animator::Joint& joint, pod::Transform<>& transform ) {
 			transform.position = joint.pose.position; transform.orientation = joint.pose.orientation; transform.scale = joint.pose.scale;
 			joint.given = transform;
 			joint.giving = true;
@@ -135,9 +135,9 @@ namespace {
 
 namespace {
 	// poses the nodes at a time, binary searching the keys instead of walking them like the queue does
-	void sample( uf::Animator& animator, pod::Animation& animation, float time ) {
+	void sample( limen::Animator& animator, pod::Animation& animation, float time ) {
 		for ( auto& channel : animation.channels ) {
-			auto* joint = uf::animator::jointOf( &animator, channel.node );
+			auto* joint = limen::animator::jointOf( &animator, channel.node );
 			if ( !joint || channel.sampler >= animation.samplers.size() ) continue;
 			auto& sampler = animation.samplers[channel.sampler];
 			const size_t count = std::min( sampler.inputs.size(), sampler.outputs.size() );
@@ -147,25 +147,25 @@ namespace {
 			const float span = sampler.inputs[hi] - sampler.inputs[lo];
 			const float a = span > 0.0f ? std::clamp( ( time - sampler.inputs[lo] ) / span, 0.0f, 1.0f ) : 0.0f;
 			auto& transform = joint->pose;
-			if ( channel.path == "translation" ) transform.position = uf::vector::mix( sampler.outputs[lo], sampler.outputs[hi], a );
-			else if ( channel.path == "rotation" ) transform.orientation = uf::quaternion::normalize( uf::quaternion::slerp( sampler.outputs[lo], sampler.outputs[hi], a ) );
-			else if ( channel.path == "scale" ) transform.scale = uf::vector::mix( sampler.outputs[lo], sampler.outputs[hi], a );
+			if ( channel.path == "translation" ) transform.position = limen::vector::mix( sampler.outputs[lo], sampler.outputs[hi], a );
+			else if ( channel.path == "rotation" ) transform.orientation = limen::quaternion::normalize( limen::quaternion::slerp( sampler.outputs[lo], sampler.outputs[hi], a ) );
+			else if ( channel.path == "scale" ) transform.scale = limen::vector::mix( sampler.outputs[lo], sampler.outputs[hi], a );
 		}
 	}
 
 	// each player at its own time; a frozen skin's waits
-	void updatePlayers( uf::Object& root, uf::Animator& animator, float delta ) {
+	void updatePlayers( limen::Object& root, limen::Animator& animator, float delta ) {
 		if ( animator.players.empty() ) return;
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 		// per skin: one of its nodes is frozen
-	#if UF_ENV_DREAMCAST
-		static uf::stl::vector<uint8_t> frozen;
+	#if LIMEN_ENV_DREAMCAST
+		static limen::stl::vector<uint8_t> frozen;
 	#else
-		static thread_local uf::stl::vector<uint8_t> frozen;
+		static thread_local limen::stl::vector<uint8_t> frozen;
 	#endif
-		const auto& skins = uf::graph::modelOf( root ).skins;
+		const auto& skins = limen::graph::modelOf( root ).skins;
 		frozen.assign( skins.size(), 0 );
-		if ( const auto* instance = uf::graph::instanceOf( std::as_const( root ) ) ) for ( const auto& skinned : animator.skinned ) {
+		if ( const auto* instance = limen::graph::instanceOf( std::as_const( root ) ) ) for ( const auto& skinned : animator.skinned ) {
 			auto* entity = instance->entityOf( animator.joints[skinned.joint].node );
 			if ( entity && entity->frozen() && (size_t) skinned.skin < frozen.size() ) frozen[skinned.skin] = 1;
 		}
@@ -185,32 +185,32 @@ namespace {
 
 namespace {
 	// the joint of a node's entity, NULL if it is none
-	uf::Animator::Joint* jointOfEntity( const uf::Object& entity ) {
-		const auto* part = entity.getComponentPointer<uf::graph::Part>();
-		const int32_t index = part && part->root ? uf::graph::nodeIn( *part->root, entity ) : -1;
-		return index >= 0 ? uf::animator::jointOf( uf::animator::of( *part->root ), index ) : nullptr;
+	limen::Animator::Joint* jointOfEntity( const limen::Object& entity ) {
+		const auto* part = entity.getComponentPointer<limen::graph::Part>();
+		const int32_t index = part && part->root ? limen::graph::nodeIn( *part->root, entity ) : -1;
+		return index >= 0 ? limen::animator::jointOf( limen::animator::of( *part->root ), index ) : nullptr;
 	}
 }
-bool uf::animator::letGo( uf::Object& entity ) {
+bool limen::animator::letGo( limen::Object& entity ) {
 	auto* joint = ::jointOfEntity( entity );
 	if ( !joint || !joint->holding ) return false;
 	joint->holding = false;
 	joint->giving = false; // the entity's current transform is not a hold; the next update gives it the bone's
 	return true;
 }
-bool uf::animator::holding( uf::Object& entity ) {
+bool limen::animator::holding( limen::Object& entity ) {
 	const auto* joint = ::jointOfEntity( entity );
 	return joint && joint->holding;
 }
 
 namespace {
-	bool boneOf( const uf::graph::Model& model, int32_t node ) { return 0 <= node && node < (int32_t) model.bones.size() && model.bones[node]; }
+	bool boneOf( const limen::graph::Model& model, int32_t node ) { return 0 <= node && node < (int32_t) model.bones.size() && model.bones[node]; }
 	// its own description says no more than its name, place and ID
-	bool plain( const uf::description::Description* d ) {
+	bool plain( const limen::description::Description* d ) {
 		return !d || ( d->type.empty() && d->prefabs.empty() && d->behaviors.empty() && d->values.empty() && d->anchor.empty() && !d->flags && d->assets.empty() && d->children.empty() && d->deltas.empty() && d->entities.empty() && d->pending.empty() );
 	}
 	// whether a node is a bone, its children first; each node once
-	bool markBones( const uf::graph::Model& model, const uf::stl::vector<uint8_t>& joints, uf::stl::vector<uint8_t>& seen, uf::stl::vector<uint8_t>& bones, int32_t index ) {
+	bool markBones( const limen::graph::Model& model, const limen::stl::vector<uint8_t>& joints, limen::stl::vector<uint8_t>& seen, limen::stl::vector<uint8_t>& bones, int32_t index ) {
 		if ( index < 0 || index >= (int32_t) bones.size() || seen[index] ) return false;
 		seen[index] = 1;
 		const auto& node = model.nodes[index];
@@ -220,126 +220,126 @@ namespace {
 		return bones[index];
 	}
 }
-uf::stl::vector<uint8_t> uf::animator::bonesOf( const uf::graph::Model& model, const uf::graph::Resources& resources ) {
+limen::stl::vector<uint8_t> limen::animator::bonesOf( const limen::graph::Model& model, const limen::graph::Resources& resources ) {
 	if ( model.skins.empty() ) return {};
 	const int32_t count = (int32_t) model.nodes.size();
-	uf::stl::vector<uint8_t> joints( count, 0 ), seen( count, 0 ), bones( count, 0 );
+	limen::stl::vector<uint8_t> joints( count, 0 ), seen( count, 0 ), bones( count, 0 );
 	for ( const auto& name : model.skins ) if ( const auto found = resources.skins.map.find( name ); found != resources.skins.map.end() ) for ( const auto joint : found->second.joints ) if ( 0 <= joint && joint < count ) joints[joint] = 1;
 	for ( const auto index : model.root.children ) ::markBones( model, joints, seen, bones, index );
 	return bones;
 }
-bool uf::animator::bare( const uf::Object& root, int32_t node ) {
-	const auto& model = uf::graph::modelOf( root );
+bool limen::animator::bare( const limen::Object& root, int32_t node ) {
+	const auto& model = limen::graph::modelOf( root );
 	if ( !::boneOf( model, node ) ) return false;
-	const auto* animator = root.getComponentPointer<uf::Animator>();
-	uf::stl::vector<int32_t> below{ node };
+	const auto* animator = root.getComponentPointer<limen::Animator>();
+	limen::stl::vector<int32_t> below{ node };
 	while ( !below.empty() ) {
 		const int32_t at = below.back();
 		below.pop_back();
-		if ( !uf::graph::deltasOf( root, at ).empty() ) return false;
+		if ( !limen::graph::deltasOf( root, at ).empty() ) return false;
 		const int32_t joint = animator && at < (int32_t) animator->jointOf.size() ? animator->jointOf[at] : -1;
 		if ( joint >= 0 && ( animator->joints[joint].asks || animator->joints[joint].holding ) ) return false;
 		for ( const auto child : model.nodes[at].children ) if ( child != at && ::boneOf( model, child ) ) below.emplace_back( child );
 	}
 	return true;
 }
-uf::Object* uf::animator::attach( uf::Object& root, int32_t node, uint8_t ask ) {
-	auto* instance = uf::graph::instanceOf( root );
+limen::Object* limen::animator::attach( limen::Object& root, int32_t node, uint8_t ask ) {
+	auto* instance = limen::graph::instanceOf( root );
 	if ( !instance || !instance->model ) return NULL;
-	auto* animator = uf::animator::of( root );
-	if ( auto* joint = uf::animator::jointOf( animator, node ) ) joint->asks |= ask;
+	auto* animator = limen::animator::of( root );
+	if ( auto* joint = limen::animator::jointOf( animator, node ) ) joint->asks |= ask;
 	if ( auto* entity = instance->entityOf( node ) ) return entity;
 	const auto& model = *instance->model;
-	if ( !::boneOf( model, node ) || !uf::animator::jointOf( animator, node ) || instance->hold.released || uf::graph::despawned( root, node ) || uf::graph::gone( root, node ) ) return NULL;
+	if ( !::boneOf( model, node ) || !limen::animator::jointOf( animator, node ) || instance->hold.released || limen::graph::despawned( root, node ) || limen::graph::gone( root, node ) ) return NULL;
 	const int32_t up = model.nodes[node].parent;
-	auto* parent = 0 <= up && up != node ? uf::animator::attach( root, up, 0 ) : &root; // kept while this is under it
+	auto* parent = 0 <= up && up != node ? limen::animator::attach( root, up, 0 ) : &root; // kept while this is under it
 	if ( !parent ) return NULL;
-	auto& entity = *new uf::Object;
+	auto& entity = *new limen::Object;
 	parent->addChild( entity );
-	uf::graph::setEntity( root, node, &entity );
-	uf::graph::make( root, node, entity );
+	limen::graph::setEntity( root, node, &entity );
+	limen::graph::make( root, node, entity );
 	// at its pose, unless a delta places it: held there as it starts
-	auto& joint = *uf::animator::jointOf( animator, node );
+	auto& joint = *limen::animator::jointOf( animator, node );
 	auto& transform = entity.getComponent<pod::Transform<>>();
-	if ( uf::graph::deltasOf( root, node ).empty() ) { transform.position = joint.pose.position; transform.orientation = joint.pose.orientation; transform.scale = joint.pose.scale; }
+	if ( limen::graph::deltasOf( root, node ).empty() ) { transform.position = joint.pose.position; transform.orientation = joint.pose.orientation; transform.scale = joint.pose.scale; }
 	joint.given = transform;
 	joint.giving = true;
 	if ( parent->isValid() ) entity.initialize();
-	uf::scene::invalidateGraphs();
+	limen::scene::invalidateGraphs();
 	return &entity;
 }
-void uf::animator::detach( uf::Object& root, int32_t node, uint8_t ask ) {
-	auto* instance = uf::graph::instanceOf( root );
+void limen::animator::detach( limen::Object& root, int32_t node, uint8_t ask ) {
+	auto* instance = limen::graph::instanceOf( root );
 	if ( !instance || !instance->model ) return;
-	auto* animator = uf::animator::of( root );
-	if ( auto* joint = uf::animator::jointOf( animator, node ) ) joint->asks &= ~ask;
+	auto* animator = limen::animator::of( root );
+	if ( auto* joint = limen::animator::jointOf( animator, node ) ) joint->asks &= ~ask;
 	const auto& model = *instance->model;
 	// it, then each above it made for it
 	for ( int32_t at = node; ::boneOf( model, at ); ) {
-		auto* joint = uf::animator::jointOf( animator, at );
+		auto* joint = limen::animator::jointOf( animator, at );
 		auto* entity = instance->entityOf( at );
-		if ( !joint || !entity || joint->asks || joint->holding || entity->hasComponent<pod::PhysicsBody>() || !entity->getChildren().empty() || !uf::graph::deltasOf( root, at ).empty() ) return;
-		uf::graph::setEntity( root, at, NULL ); // not the game taking it out: no `gone`
-		entity->getComponent<uf::graph::Part>().root = NULL;
+		if ( !joint || !entity || joint->asks || joint->holding || entity->hasComponent<pod::PhysicsBody>() || !entity->getChildren().empty() || !limen::graph::deltasOf( root, at ).empty() ) return;
+		limen::graph::setEntity( root, at, NULL ); // not the game taking it out: no `gone`
+		entity->getComponent<limen::graph::Part>().root = NULL;
 		joint->giving = false;
 		entity->queueDeletion();
 		const int32_t up = model.nodes[at].parent;
 		at = up != at ? up : -1;
 	}
 }
-uf::Object* uf::animator::anchor( uf::Object& root, int32_t node, uf::Object& anchored ) {
-	auto* joint = uf::animator::jointOf( uf::animator::of( root ), node );
+limen::Object* limen::animator::anchor( limen::Object& root, int32_t node, limen::Object& anchored ) {
+	auto* joint = limen::animator::jointOf( limen::animator::of( root ), node );
 	const size_t uid = anchored.uid(), rootUid = root.uid();
 	if ( !joint || !uid ) return NULL;
-	auto* bone = uf::animator::attach( root, node, uf::animator::ANCHOR );
+	auto* bone = limen::animator::attach( root, node, limen::animator::ANCHOR );
 	if ( !bone || std::find( joint->anchored.begin(), joint->anchored.end(), uid ) != joint->anchored.end() ) return bone;
 	joint->anchored.emplace_back( uid );
 	// let go with the last entity anchored to it
 	anchored.addHook( "entity:Destroy.%UID%", [rootUid, node, uid]() {
-		auto* owner = uf::Entity::find( rootUid );
-		auto* held = owner ? uf::animator::jointOf( uf::animator::of( owner->as<uf::Object>() ), node ) : NULL;
+		auto* owner = limen::Entity::find( rootUid );
+		auto* held = owner ? limen::animator::jointOf( limen::animator::of( owner->as<limen::Object>() ), node ) : NULL;
 		if ( !held ) return;
 		std::erase( held->anchored, uid );
-		if ( held->anchored.empty() ) uf::animator::detach( owner->as<uf::Object>(), node, uf::animator::ANCHOR );
+		if ( held->anchored.empty() ) limen::animator::detach( owner->as<limen::Object>(), node, limen::animator::ANCHOR );
 	} );
 	return bone;
 }
-void uf::animator::anchorAll( uf::Object& root ) {
-	auto* instance = uf::graph::instanceOf( root );
-	if ( !instance || !instance->model || !uf::animator::of( root ) ) return;
+void limen::animator::anchorAll( limen::Object& root ) {
+	auto* instance = limen::graph::instanceOf( root );
+	if ( !instance || !instance->model || !limen::animator::of( root ) ) return;
 	const auto& model = *instance->model;
 	for ( int32_t index = 0; index < (int32_t) model.nodes.size(); ++index ) {
 		auto* entity = instance->entityOf( index );
-		const auto* origin = entity ? uf::description::originOf( *entity ) : NULL;
+		const auto* origin = entity ? limen::description::originOf( *entity ) : NULL;
 		if ( !origin || !entity->hasComponent<pod::Transform<>>() ) continue;
 		for ( const auto* layer : origin->layers() ) {
 			if ( layer->anchor.empty() ) continue;
-			const auto* target = uf::graph::find( model, layer->anchor );
+			const auto* target = limen::graph::find( model, layer->anchor );
 			const int32_t at = target ? (int32_t) ( target - model.nodes.data() ) : -1;
 			auto& transform = entity->getComponent<pod::Transform<>>();
 			if ( at < 0 || at == index ) continue;
 			if ( auto* placed = instance->entityOf( at ); placed && transform.reference == &placed->getComponent<pod::Transform<>>() ) continue; // placed as it was made
-			if ( auto* bone = uf::animator::anchor( root, at, *entity ) ) transform = uf::transform::reference( transform, bone->getComponent<pod::Transform<>>(), ( layer->transformSet & uf::description::Description::REORIENT ) != 0 );
+			if ( auto* bone = limen::animator::anchor( root, at, *entity ) ) transform = limen::transform::reference( transform, bone->getComponent<pod::Transform<>>(), ( layer->transformSet & limen::description::Description::REORIENT ) != 0 );
 		}
 	}
 }
-pod::Matrix4f uf::animator::worldOf( uf::Object& root, int32_t node ) {
-	const auto placed = []( uf::Object& entity ) { return uf::transform::model( uf::transform::flatten( entity.getComponent<pod::Transform<>>() ) ); };
-	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+pod::Matrix4f limen::animator::worldOf( limen::Object& root, int32_t node ) {
+	const auto placed = []( limen::Object& entity ) { return limen::transform::model( limen::transform::flatten( entity.getComponent<pod::Transform<>>() ) ); };
+	const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 	if ( auto* entity = instance ? instance->entityOf( node ) : NULL ) return placed( *entity );
-	auto* animator = uf::animator::of( root );
-	const auto* joint = uf::animator::jointOf( animator, node );
+	auto* animator = limen::animator::of( root );
+	const auto* joint = limen::animator::jointOf( animator, node );
 	if ( !joint ) return placed( root );
 	for ( int32_t at = joint->parent; at >= 0 && instance; at = animator->joints[at].parent ) {
 		auto* above = instance->entityOf( animator->joints[at].node );
-		if ( above ) return placed( *above ) * uf::matrix::inverse( uf::animator::world( animator, animator->joints[at].node ) ) * uf::animator::world( animator, node );
+		if ( above ) return placed( *above ) * limen::matrix::inverse( limen::animator::world( animator, animator->joints[at].node ) ) * limen::animator::world( animator, node );
 	}
-	return placed( root ) * uf::animator::world( animator, node );
+	return placed( root ) * limen::animator::world( animator, node );
 }
 
-void uf::animator::override( uf::Object& root ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	auto* animator = uf::animator::of( root );
+void limen::animator::override( limen::Object& root ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto* animator = limen::animator::of( root );
 	if ( !animator ) return;
 
 	animator->blend.a = 0;
@@ -353,7 +353,7 @@ void uf::animator::override( uf::Object& root ) {
 	}
 	// set our destination transform per node
 	if ( !toNeutralPose ) {
-		uf::stl::string name = animator->sequence.front();
+		limen::stl::string name = animator->sequence.front();
 		pod::Animation& animation = resources.animations.map[name];
 
 		// load animation data
@@ -361,7 +361,7 @@ void uf::animator::override( uf::Object& root ) {
 		::readClip( root, name, animation );
 
 		for ( auto& channel : animation.channels ) {
-			if ( !uf::animator::jointOf( animator, channel.node ) ) continue;
+			if ( !limen::animator::jointOf( animator, channel.node ) ) continue;
 			auto& override = animator->blend.map[channel.node];
 			auto& sampler = animation.samplers[channel.sampler];
 			if ( sampler.interpolator != "LINEAR" ) continue;
@@ -370,7 +370,7 @@ void uf::animator::override( uf::Object& root ) {
 				if ( channel.path == "translation" ) {
 					override.second.position = sampler.outputs[i];
 				} else if ( channel.path == "rotation" ) {
-					override.second.orientation = uf::quaternion::normalize( sampler.outputs[i] );
+					override.second.orientation = limen::quaternion::normalize( sampler.outputs[i] );
 				} else if ( channel.path == "scale" ) {
 					override.second.scale = sampler.outputs[i];
 				}
@@ -379,15 +379,15 @@ void uf::animator::override( uf::Object& root ) {
 	}
 }
 
-void uf::animator::animate( uf::Object& root, const uf::stl::string& _name, float speed, bool immediate ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+void limen::animator::animate( limen::Object& root, const limen::stl::string& _name, float speed, bool immediate ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 
-	if ( !uf::graph::skinned( root ) ) return;
-	auto* animator = uf::animator::of( root );
+	if ( !limen::graph::skinned( root ) ) return;
+	auto* animator = limen::animator::of( root );
 	if ( !animator ) return;
-	uf::stl::string key = uf::graph::modelOf( root ).key;
+	limen::stl::string key = limen::graph::modelOf( root ).key;
 	if ( key != "" ) key += ":";
-	uf::stl::string name = key + _name;
+	limen::stl::string name = key + _name;
 
 	if ( resources.animations.map.count( name ) > 0 ) {
 		::readClip( root, name, resources.animations.map[name] );
@@ -398,33 +398,33 @@ void uf::animator::animate( uf::Object& root, const uf::stl::string& _name, floa
 		if ( immediate ) {
 			while ( !sequence.empty() ) {
 				// unload
-				if ( uf::graph::streamsOf( root ).animations ) ::unloadAnimation( root, sequence.front() );
+				if ( limen::graph::streamsOf( root ).animations ) ::unloadAnimation( root, sequence.front() );
 				sequence.pop();
 			}
 		}
 		bool empty = sequence.empty();
 		sequence.emplace(name);
-		if ( empty ) uf::animator::override( root );
+		if ( empty ) limen::animator::override( root );
 		animator->speed = speed;
 	}
 }
 
-void uf::animator::update( uf::Object& root, float delta ) {
+void limen::animator::update( limen::Object& root, float delta ) {
 	// update our instances
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 
 	// no skins
-	if ( !uf::graph::skinned( root ) ) {
+	if ( !limen::graph::skinned( root ) ) {
 		return;
 	}
-	auto* animator = uf::animator::of( root );
+	auto* animator = limen::animator::of( root );
 
 	if ( !animator ) goto UPDATE;
 	if ( animator->blend.a >= 0 ) goto OVERRIDE; // a blend to rest continues with nothing queued
 	if ( animator->sequence.empty() ) goto UPDATE;
-	{ UF_PROFILE_ZONE("graph: sample");
+	{ LIMEN_PROFILE_ZONE("graph: sample");
 		auto& sequence = animator->sequence;
-		uf::stl::string name = sequence.front();
+		limen::stl::string name = sequence.front();
 		pod::Animation* animation = &resources.animations.map[name];
 		// its own clock; instances share the clip
 		auto& time = animator->time;
@@ -435,12 +435,12 @@ void uf::animator::update( uf::Object& root, float delta ) {
 			// go-to next animation
 			if ( !animator->loop ) {
 				// unload
-				if ( uf::graph::streamsOf( root ).animations ) ::unloadAnimation( root, sequence.front() );
+				if ( limen::graph::streamsOf( root ).animations ) ::unloadAnimation( root, sequence.front() );
 				sequence.pop();
 
 				// out of animations, set to neutral pose
 				if ( sequence.empty() ) {
-					uf::animator::override( root );
+					limen::animator::override( root );
 					goto OVERRIDE;
 				}
 				name = sequence.front();
@@ -458,11 +458,11 @@ OVERRIDE:
 		// advance the blend, ending on its target
 		const float a = std::min( 1.0f, animator->blend.a + delta * animator->blend.speed );
 		for ( const auto& [ index, blend ] : animator->blend.map ) {
-			auto* joint = uf::animator::jointOf( animator, index );
+			auto* joint = limen::animator::jointOf( animator, index );
 			if ( !joint ) continue;
-			joint->pose.position = uf::vector::mix( blend.first.position, blend.second.position, a );
-			joint->pose.orientation = uf::quaternion::normalize( uf::quaternion::slerp( blend.first.orientation, blend.second.orientation, a ) );
-			joint->pose.scale = uf::vector::mix( blend.first.scale, blend.second.scale, a );
+			joint->pose.position = limen::vector::mix( blend.first.position, blend.second.position, a );
+			joint->pose.orientation = limen::quaternion::normalize( limen::quaternion::slerp( blend.first.orientation, blend.second.orientation, a ) );
+			joint->pose.scale = limen::vector::mix( blend.first.scale, blend.second.scale, a );
 		}
 		animator->blend.a = a;
 		if ( a >= 1 ) {
@@ -471,38 +471,38 @@ OVERRIDE:
 		}
 	}
 UPDATE:
-	if ( animator ) { UF_PROFILE_ZONE("graph: players");
+	if ( animator ) { LIMEN_PROFILE_ZONE("graph: players");
 		::updatePlayers( root, *animator, delta );
 	}
-	{ UF_PROFILE_ZONE("graph: rig");
+	{ LIMEN_PROFILE_ZONE("graph: rig");
 		const bool holding = ::takeHolds( root, animator );
-		uf::animator::solveRig( root, delta );
+		limen::animator::solveRig( root, delta );
 		::givePoses( root, animator, holding );
 	}
-	{ UF_PROFILE_ZONE("graph: joints");
+	{ LIMEN_PROFILE_ZONE("graph: joints");
 		if ( animator ) {
-			uf::animator::next( *animator );
+			limen::animator::next( *animator );
 			const auto inverseRoot = ::inverseRootOf( root );
-			if ( const auto* instance = uf::graph::instanceOf( std::as_const( root ) ) ) for ( auto& skinned : animator->skinned ) ::updateSkin( root, *animator, *instance, skinned, inverseRoot );
+			if ( const auto* instance = limen::graph::instanceOf( std::as_const( root ) ) ) for ( auto& skinned : animator->skinned ) ::updateSkin( root, *animator, *instance, skinned, inverseRoot );
 		}
 	}
 }
 
 namespace {
 	// a skin's joints: node inverse world, joint world, joint inverse bind
-	void updateSkin( uf::Object& root, uf::Animator& animator, const uf::graph::Instance& instance, uf::Animator::Skinned& skinned, const pod::Matrix4f& inverseRoot ) {
-		const auto& skins = uf::graph::modelOf( root ).skins;
+	void updateSkin( limen::Object& root, limen::Animator& animator, const limen::graph::Instance& instance, limen::Animator::Skinned& skinned, const pod::Matrix4f& inverseRoot ) {
+		const auto& skins = limen::graph::modelOf( root ).skins;
 		if ( !( 0 <= skinned.skin && skinned.skin < skins.size() ) ) return;
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 		auto& skinName = skins[skinned.skin];
 		auto& skin = resources.skins[skinName];
 
 		const int32_t skinnedNode = animator.joints[skinned.joint].node;
-		const auto object = uf::graph::objectOf( instance.entityOf( skinnedNode ) );
+		const auto object = limen::graph::objectOf( instance.entityOf( skinnedNode ) );
 		if ( !object ) return;
 		if ( skin.posed && skinned.sent == object ) return; // a pose does not move; a new object (a respawn's) is given it
-		const pod::Matrix4f inverseTransform = uf::matrix::inverse( uf::animator::world( &animator, skinnedNode ) );
-		STATIC_THREAD_LOCAL(uf::stl::vector<pod::Matrix4f>, joints);
+		const pod::Matrix4f inverseTransform = limen::matrix::inverse( limen::animator::world( &animator, skinnedNode ) );
+		STATIC_THREAD_LOCAL(limen::stl::vector<pod::Matrix4f>, joints);
 		joints.resize( skin.joints.size() );
 		const bool posed = skin.posed || animator.rig.active || animator.blend.a >= 0 || !animator.sequence.empty() || !animator.players.empty();
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
@@ -511,57 +511,57 @@ namespace {
 
 			bool ragdolled = entity && ( entity->hasComponent<pod::PhysicsBody>() || animator.ragdolled );
 			if ( ragdolled ) {
-				auto transform = uf::transform::flatten( entity->getComponent<pod::Transform<>>() );
-				joints[i] = inverseTransform * ( inverseRoot * uf::transform::model( transform ) ) * skin.inverseBindMatrices[i];
+				auto transform = limen::transform::flatten( entity->getComponent<pod::Transform<>>() );
+				joints[i] = inverseTransform * ( inverseRoot * limen::transform::model( transform ) ) * skin.inverseBindMatrices[i];
 			} else if ( animator.ragdolled ) {
 				// no entity: follow the nearest ancestor that has one, by the pose under it; with none, as posed
-				const auto* joint = uf::animator::jointOf( &animator, nodeID );
-				uf::Object* above = NULL;
+				const auto* joint = limen::animator::jointOf( &animator, nodeID );
+				limen::Object* above = NULL;
 				int32_t aboveNode = -1;
 				for ( int32_t at = joint ? joint->parent : -1; at >= 0 && !above; at = animator.joints[at].parent ) if ( ( above = instance.entityOf( animator.joints[at].node ) ) ) aboveNode = animator.joints[at].node;
-				pod::Matrix4f world = uf::animator::world( &animator, nodeID );
-				if ( above ) world = inverseRoot * uf::transform::model( uf::transform::flatten( above->getComponent<pod::Transform<>>() ) ) * uf::matrix::inverse( uf::animator::world( &animator, aboveNode ) ) * world;
+				pod::Matrix4f world = limen::animator::world( &animator, nodeID );
+				if ( above ) world = inverseRoot * limen::transform::model( limen::transform::flatten( above->getComponent<pod::Transform<>>() ) ) * limen::matrix::inverse( limen::animator::world( &animator, aboveNode ) ) * world;
 				joints[i] = inverseTransform * world * skin.inverseBindMatrices[i];
 			} else if ( posed ) {
-				joints[i] = inverseTransform * uf::animator::world( &animator, nodeID ) * skin.inverseBindMatrices[i];
+				joints[i] = inverseTransform * limen::animator::world( &animator, nodeID ) * skin.inverseBindMatrices[i];
 			} else {
-				joints[i] = uf::matrix::identity();
+				joints[i] = limen::matrix::identity();
 			}
 		}
-		uf::renderer::setJoints( object, joints.data(), joints.size() );
+		limen::renderer::setJoints( object, joints.data(), joints.size() );
 		skinned.sent = skin.posed ? object : 0;
 	}
 }
 
 // separate function in the event something later might need it
-uf::stl::vector<pod::Bone> uf::animator::collectBones( uf::Object& root, const pod::Node& node ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	auto& name = uf::graph::modelOf( root ).skins[node.skin];
+limen::stl::vector<pod::Bone> limen::animator::collectBones( limen::Object& root, const pod::Node& node ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto& name = limen::graph::modelOf( root ).skins[node.skin];
 	auto& skin = resources.skins[name];
 
 	// posed, in graph space
-	auto* animator = uf::animator::of( root );
-	const auto at = [&]( int32_t index ) { return uf::matrix::multiply( uf::animator::world( animator, index ), pod::Vector3f{ 0, 0, 0 } ); };
-	uf::stl::vector<pod::Bone> bones( uf::graph::modelOf( root ).nodes.size() );
+	auto* animator = limen::animator::of( root );
+	const auto at = [&]( int32_t index ) { return limen::matrix::multiply( limen::animator::world( animator, index ), pod::Vector3f{ 0, 0, 0 } ); };
+	limen::stl::vector<pod::Bone> bones( limen::graph::modelOf( root ).nodes.size() );
 	for ( auto i = 0; i < skin.joints.size(); ++i ) {
 		auto nodeID = skin.joints[i];
-		const auto* joint = uf::animator::jointOf( animator, nodeID );
+		const auto* joint = limen::animator::jointOf( animator, nodeID );
 		if ( !joint || joint->parent < 0 || (size_t) nodeID >= bones.size() ) continue;
 		bones[nodeID] = pod::Bone{ at( animator->joints[joint->parent].node ), at( nodeID ) };
 	}
 	return bones;
 }
-uf::stl::vector<pod::OBB> uf::animator::obbFromSkin( uf::Object& root, const pod::Node& node ) {
+limen::stl::vector<pod::OBB> limen::animator::obbFromSkin( limen::Object& root, const pod::Node& node ) {
 	const float wThresold = 0.15f;
 
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	auto& meshName = uf::graph::modelOf( root ).meshes[node.mesh];
-	auto& skinName = uf::graph::modelOf( root ).skins[node.skin];
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto& meshName = limen::graph::modelOf( root ).meshes[node.mesh];
+	auto& skinName = limen::graph::modelOf( root ).skins[node.skin];
 
 	auto& skin = resources.skins[skinName];
 	auto& mesh = resources.meshes[meshName];
 
-	uf::stl::vector<pod::AABB> aabbs(skin.joints.size(), {
+	limen::stl::vector<pod::AABB> aabbs(skin.joints.size(), {
 		pod::Vector3f{ FLT_MAX, FLT_MAX, FLT_MAX },
 		pod::Vector3f{-FLT_MAX,-FLT_MAX,-FLT_MAX }
 	});
@@ -573,9 +573,9 @@ uf::stl::vector<pod::OBB> uf::animator::obbFromSkin( uf::Object& root, const pod
 		auto weightView = view["weights"];
 
 		for ( auto i = 0; i < view.vertex.count; ++i ) {
-			auto pos = uf::mesh::fetchVertex( view, posView, i );
-			auto joints = uf::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
-			auto weights = uf::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
+			auto pos = limen::mesh::fetchVertex( view, posView, i );
+			auto joints = limen::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
+			auto weights = limen::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
 
 			int bestW = -1;
 			float maxWeight = 0.0f;
@@ -591,20 +591,20 @@ uf::stl::vector<pod::OBB> uf::animator::obbFromSkin( uf::Object& root, const pod
 				uint16_t jointID = joints[bestW];
 
 				// transform from mesh => bone space
-				pod::Vector3f localPos = uf::matrix::multiply( skin.inverseBindMatrices[jointID], pos );
+				pod::Vector3f localPos = limen::matrix::multiply( skin.inverseBindMatrices[jointID], pos );
 
-				aabbs[jointID].min = uf::vector::min( aabbs[jointID].min, localPos );
-				aabbs[jointID].max = uf::vector::max( aabbs[jointID].max, localPos );
+				aabbs[jointID].min = limen::vector::min( aabbs[jointID].min, localPos );
+				aabbs[jointID].max = limen::vector::max( aabbs[jointID].max, localPos );
 			}
 		}
 	}
 
-	uf::stl::vector<pod::OBB> bounds(skin.joints.size());
+	limen::stl::vector<pod::OBB> bounds(skin.joints.size());
 	for ( auto i = 0; i < skin.joints.size(); ++i ) {
 		auto& aabb = aabbs[i];
 		bounds[i] = pod::OBB{
 			.center = (aabb.max + aabb.min) * 0.5f,
-			.extent = uf::vector::abs(aabb.max - aabb.min) * 0.5f,
+			.extent = limen::vector::abs(aabb.max - aabb.min) * 0.5f,
 		};
 	}
 	return bounds;
@@ -619,8 +619,8 @@ namespace {
 	};
 
 	// restitution from vphysics elasticity, surfaceproperties.txt with flesh 0.25: the two bodies' multiply, so each gives its square root
-	float restitutionOf( const uf::stl::string& surfaceprop ) {
-		static const uf::stl::unordered_map<uf::stl::string, float> elasticity = {
+	float restitutionOf( const limen::stl::string& surfaceprop ) {
+		static const limen::stl::unordered_map<limen::stl::string, float> elasticity = {
 			{ "player", 0.001f }, { "wood", 0.1f }, { "solidmetal", 0.1f }, { "ice", 0.1f }, { "concrete", 0.2f }, { "rubber", 0.2f }, { "tile", 0.3f }, { "carpet", 0.01f }, { "dirt", 0.01f }, { "metal", 0.25f },
 		};
 		auto it = elasticity.find( surfaceprop );
@@ -628,26 +628,26 @@ namespace {
 	}
 
 	// a ragdoll hull mesh of the root's holder, by model and joint: one for every instance of the model, each holding it until released
-	uf::Mesh* hullMesh( uf::Object& root, const uf::stl::string& joint, const pod::rig::Hull& hull, const pod::Vector3f& center ) {
+	limen::Mesh* hullMesh( limen::Object& root, const limen::stl::string& joint, const pod::rig::Hull& hull, const pod::Vector3f& center ) {
 		const size_t count = hull.points.size() / 3;
 		if ( count < 4 || count > 65535 || hull.indices.size() < 12 ) return NULL;
-		const auto& model = uf::graph::modelOf( root );
+		const auto& model = limen::graph::modelOf( root );
 		const auto key = model.uri + "|" + model.key + "|hull|" + joint;
-		auto& instance = *uf::graph::instanceOf( root );
+		auto& instance = *limen::graph::instanceOf( root );
 		const bool held = std::find( instance.hulls.begin(), instance.hulls.end(), key ) != instance.hulls.end();
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 		std::lock_guard<std::mutex> lock( *resources.mutex );
 		if ( auto found = resources.meshes.map.find( key ); found != resources.meshes.map.end() ) {
 			if ( !held ) { resources.meshes.share( key ); instance.hulls.emplace_back( key ); }
 			return &found->second;
 		}
 
-		uf::stl::vector<pod::Vertex_3F2F> vertices;
+		limen::stl::vector<pod::Vertex_3F2F> vertices;
 		for ( size_t i = 0; i < count; ++i ) {
 			pod::Vector3f p = { hull.points[i * 3 + 0], hull.points[i * 3 + 1], hull.points[i * 3 + 2] };
 			vertices.emplace_back( pod::Vertex_3F2F{ p - center, pod::Vector2f{} } );
 		}
-		uf::stl::vector<uint16_t> indices;
+		limen::stl::vector<uint16_t> indices;
 		for ( const auto index : hull.indices ) indices.emplace_back( (uint16_t) index );
 		auto& mesh = resources.meshes[key];
 		mesh.bind<pod::Vertex_3F2F, uint16_t>();
@@ -660,29 +660,29 @@ namespace {
 
 	// which joints get a body and which body each follows
 	struct Rig {
-		uf::stl::vector<bool> hasBody; // per joint of the skin
-		uf::stl::vector<int32_t> owner;
-		uf::stl::vector<int32_t> parent;
-		uf::stl::vector<pod::Vector3f> origin;
+		limen::stl::vector<bool> hasBody; // per joint of the skin
+		limen::stl::vector<int32_t> owner;
+		limen::stl::vector<int32_t> parent;
+		limen::stl::vector<pod::Vector3f> origin;
 	};
 	// a skin joint's name, from its Animator joint
-	const uf::stl::string& nameOf( uf::Animator& animator, int32_t node ) {
-		static const uf::stl::string none;
-		const auto* joint = uf::animator::jointOf( &animator, node );
+	const limen::stl::string& nameOf( limen::Animator& animator, int32_t node ) {
+		static const limen::stl::string none;
+		const auto* joint = limen::animator::jointOf( &animator, node );
 		return joint ? joint->name : none;
 	}
 
-	Rig makeRig( uf::Animator& animator, const pod::Skin& skin, const pod::rig::Ragdoll& described ) {
+	Rig makeRig( limen::Animator& animator, const pod::Skin& skin, const pod::rig::Ragdoll& described ) {
 		Rig rig;
 		const size_t count = skin.joints.size();
 
 		// the skin's joint by the Animator's
-		uf::stl::vector<int32_t> inSkin( animator.joints.size(), -1 );
-		for ( size_t i = 0; i < count; ++i ) if ( const auto* joint = uf::animator::jointOf( &animator, skin.joints[i] ) ) inSkin[joint - animator.joints.data()] = (int32_t) i;
+		limen::stl::vector<int32_t> inSkin( animator.joints.size(), -1 );
+		for ( size_t i = 0; i < count; ++i ) if ( const auto* joint = limen::animator::jointOf( &animator, skin.joints[i] ) ) inSkin[joint - animator.joints.data()] = (int32_t) i;
 
 		rig.hasBody.assign( count, true );
 		if ( !described.bodies.empty() ) {
-			uf::stl::unordered_set<uf::stl::string> named;
+			limen::stl::unordered_set<limen::stl::string> named;
 			for ( const auto& body : described.bodies ) named.insert( body.name );
 			size_t found = 0;
 			for ( size_t i = 0; i < count; ++i ) {
@@ -690,14 +690,14 @@ namespace {
 				found += rig.hasBody[i] ? 1 : 0;
 			}
 			if ( found == 0 ) {
-				UF_MSG_WARNING( "Ragdoll description names no joint of the skin, every joint gets a body" );
+				LIMEN_MSG_WARNING( "Ragdoll description names no joint of the skin, every joint gets a body" );
 				rig.hasBody.assign( count, true );
 			}
 		}
 
 		// the nearest joint with a body at or above a node
 		auto above = [&]( int32_t nodeID, bool includingSelf ) {
-			const auto* self = uf::animator::jointOf( &animator, nodeID );
+			const auto* self = limen::animator::jointOf( &animator, nodeID );
 			if ( !self ) return (int32_t) -1;
 			for ( int32_t at = includingSelf ? (int32_t) ( self - animator.joints.data() ) : self->parent; at >= 0; at = animator.joints[at].parent ) {
 				int32_t j = inSkin[at];
@@ -711,36 +711,36 @@ namespace {
 		for ( size_t i = 0; i < count; ++i ) {
 			rig.owner[i] = above( skin.joints[i], true );
 			rig.parent[i] = above( skin.joints[i], false );
-			rig.origin[i] = uf::matrix::multiply( uf::matrix::inverse( skin.inverseBindMatrices[i] ), pod::Vector3f{ 0, 0, 0 } );
+			rig.origin[i] = limen::matrix::multiply( limen::matrix::inverse( skin.inverseBindMatrices[i] ), pod::Vector3f{ 0, 0, 0 } );
 		}
 		return rig;
 	}
 
-	uf::stl::vector<LimbShape> limbShapes( uf::Object& root, const pod::Node& node, const Rig& rig ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-		auto& skin = resources.skins[uf::graph::modelOf( root ).skins[node.skin]];
-		auto& mesh = resources.meshes[uf::graph::modelOf( root ).meshes[node.mesh]];
+	limen::stl::vector<LimbShape> limbShapes( limen::Object& root, const pod::Node& node, const Rig& rig ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+		auto& skin = resources.skins[limen::graph::modelOf( root ).skins[node.skin]];
+		auto& mesh = resources.meshes[limen::graph::modelOf( root ).meshes[node.mesh]];
 
 		// each body's vertices in its joint's space, by the joint weighting the vertex most
-		uf::stl::vector<uf::stl::vector<pod::Vector3f>> vertices( skin.joints.size() );
+		limen::stl::vector<limen::stl::vector<pod::Vector3f>> vertices( skin.joints.size() );
 		for ( const auto& view : mesh.buffer_views ) {
 			auto posView = view["position"];
 			auto jointsView = view["joints"];
 			auto weightView = view["weights"];
 			for ( auto i = 0; i < view.vertex.count; ++i ) {
-				auto pos = uf::mesh::fetchVertex( view, posView, i );
-				auto joints = uf::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
-				auto weights = uf::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
+				auto pos = limen::mesh::fetchVertex( view, posView, i );
+				auto joints = limen::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i );
+				auto weights = limen::mesh::fetchVertexAttribute<pod::Vector4f>( view, weightView, i );
 				int best = -1; float most = 0.0f;
 				for ( auto w = 0; w < 4; ++w ) if ( weights[w] > most ) { most = weights[w]; best = w; }
 				if ( best == -1 || joints[best] >= skin.joints.size() ) continue;
 				int32_t owner = rig.owner[joints[best]];
 				if ( owner < 0 ) continue;
-				vertices[owner].emplace_back( uf::matrix::multiply( skin.inverseBindMatrices[owner], pos ) );
+				vertices[owner].emplace_back( limen::matrix::multiply( skin.inverseBindMatrices[owner], pos ) );
 			}
 		}
 
-		uf::stl::vector<LimbShape> shapes( skin.joints.size() );
+		limen::stl::vector<LimbShape> shapes( skin.joints.size() );
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 			if ( !rig.hasBody[i] ) continue;
 			auto& shape = shapes[i];
@@ -752,7 +752,7 @@ namespace {
 			size_t children = 0;
 			for ( size_t c = 0; c < skin.joints.size(); ++c ) {
 				if ( !rig.hasBody[c] || rig.parent[c] != (int32_t) i ) continue;
-				towards += uf::matrix::multiply( skin.inverseBindMatrices[i], rig.origin[c] );
+				towards += limen::matrix::multiply( skin.inverseBindMatrices[i], rig.origin[c] );
 				++children;
 			}
 			if ( children > 0 ) towards = towards / (float) children;
@@ -760,7 +760,7 @@ namespace {
 			if ( !shape.skinned ) {
 				// nothing follows this joint: a short stub towards its child joints, that collides with nothing
 				shape.end = towards;
-				shape.radius = std::max( uf::vector::norm( shape.end ) * 0.15f, 0.01f );
+				shape.radius = std::max( limen::vector::norm( shape.end ) * 0.15f, 0.01f );
 				continue;
 			}
 
@@ -776,23 +776,23 @@ namespace {
 			pod::Vector3f axis = { 1, 0, 0 };
 			pod::Vector3f guess = { 0.577f, 0.577f, 0.577f };
 			for ( int round = 0; round < 24; ++round ) {
-				pod::Vector3f next = uf::matrix::multiply( c, guess );
-				float n = uf::vector::norm( next );
+				pod::Vector3f next = limen::matrix::multiply( c, guess );
+				float n = limen::vector::norm( next );
 				if ( n < 1.0e-12f ) break;
 				guess = next / n;
 			}
 			axis = guess;
 			// which way along it: towards the child joints when there are some
-			if ( uf::vector::dot( towards, axis ) < 0.0f || ( uf::vector::norm( towards ) < 1.0e-5f && uf::vector::dot( mean, axis ) < 0.0f ) ) axis = axis * -1.0f;
+			if ( limen::vector::dot( towards, axis ) < 0.0f || ( limen::vector::norm( towards ) < 1.0e-5f && limen::vector::dot( mean, axis ) < 0.0f ) ) axis = axis * -1.0f;
 
 			float lo = FLT_MAX, hi = -FLT_MAX;
-			uf::stl::vector<float> distances;
+			limen::stl::vector<float> distances;
 			distances.reserve( points.size() );
 			for ( auto& p : points ) {
 				auto d = p - mean;
-				float t = uf::vector::dot( d, axis );
+				float t = limen::vector::dot( d, axis );
 				lo = std::min( lo, t ); hi = std::max( hi, t );
-				distances.emplace_back( uf::vector::norm( d - axis * t ) );
+				distances.emplace_back( limen::vector::norm( d - axis * t ) );
 			}
 			std::sort( distances.begin(), distances.end() );
 			shape.radius = std::max( distances[(size_t) ( (float) ( distances.size() - 1 ) * 0.85f )], 0.01f );
@@ -804,12 +804,12 @@ namespace {
 	}
 }
 
-void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool start ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	auto& name = uf::graph::modelOf( root ).skins[node.skin];
+void limen::animator::rigRagdoll( limen::Object& root, const pod::Node& node, bool start ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto& name = limen::graph::modelOf( root ).skins[node.skin];
 	auto& skin = resources.skins[name];
-	auto* animator = uf::animator::of( root );
-	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+	auto* animator = limen::animator::of( root );
+	const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 	if ( !animator || !instance ) return;
 
 	const auto& described = animator->rigging.ragdoll;
@@ -817,8 +817,8 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 	auto shapes = ::limbShapes( root, node, rig );
 
 	// described bodies and joint limits by joint name; a limit is keyed by its child joint
-	uf::stl::unordered_map<uf::stl::string, const pod::rig::Body*> bodyByJoint;
-	uf::stl::unordered_map<uf::stl::string, pod::Vector<float, 6>> limits;
+	limen::stl::unordered_map<limen::stl::string, const pod::rig::Body*> bodyByJoint;
+	limen::stl::unordered_map<limen::stl::string, pod::Vector<float, 6>> limits;
 	for ( const auto& body : described.bodies ) bodyByJoint[body.name] = &body;
 	const bool hulls = described.hulls;
 	for ( const auto& constraint : described.constraints ) {
@@ -826,42 +826,42 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		for ( auto k = 0; k < 6; ++k ) l[k] = constraint.limits[k];
 	}
 
-	UF_MSG_DEBUG_IN( Asset, "Ragdoll: {} joints, {} with a body ({} bodies and {} limits described)", skin.joints.size(), std::count( rig.hasBody.begin(), rig.hasBody.end(), true ), bodyByJoint.size(), limits.size() );
+	LIMEN_MSG_DEBUG_IN( Asset, "Ragdoll: {} joints, {} with a body ({} bodies and {} limits described)", skin.joints.size(), std::count( rig.hasBody.begin(), rig.hasBody.end(), true ), bodyByJoint.size(), limits.size() );
 
 	// on load, the starting pose can be a frame of one of its animations; a ragdoll enabled at runtime starts from the current pose
 	// it goes to the joint, which a bone with no entity is drawn by, and to its entity where it has one
 	const auto pose = [&]( int32_t nodeID, const auto& put ) {
-		auto* joint = uf::animator::jointOf( animator, nodeID );
+		auto* joint = limen::animator::jointOf( animator, nodeID );
 		auto* entity = instance->entityOf( nodeID );
 		if ( joint ) put( joint->pose );
 		if ( entity ) put( entity->getComponent<pod::Transform<>>() );
 		return joint || entity;
 	};
 	if ( start && !described.animation.empty() ) {
-		uf::stl::string key = uf::graph::modelOf( root ).key;
+		limen::stl::string key = limen::graph::modelOf( root ).key;
 		if ( key != "" ) key += ":";
 		auto found = resources.animations.map.find( key + described.animation );
 		if ( found == resources.animations.map.end() ) {
-			UF_MSG_WARNING( "The ragdoll's start animation is not one of the graph's: {}", described.animation );
+			LIMEN_MSG_WARNING( "The ragdoll's start animation is not one of the graph's: {}", described.animation );
 		} else {
 			::readClip( root, found->first, found->second ); // a streamed clip is read as one played is
 			const float time = described.time;
 			size_t placed = 0;
 			for ( auto& channel : found->second.channels ) {
 				auto& sampler = found->second.samplers[channel.sampler];
-				if ( sampler.inputs.empty() || sampler.inputs.size() != sampler.outputs.size() || channel.node < 0 || channel.node >= (int32_t) uf::graph::modelOf( root ).nodes.size() ) continue;
+				if ( sampler.inputs.empty() || sampler.inputs.size() != sampler.outputs.size() || channel.node < 0 || channel.node >= (int32_t) limen::graph::modelOf( root ).nodes.size() ) continue;
 				size_t i = 0;
 				while ( i + 1 < sampler.inputs.size() && sampler.inputs[i + 1] < time ) ++i;
 				const size_t j = std::min( i + 1, sampler.inputs.size() - 1 );
 				const float span = sampler.inputs[j] - sampler.inputs[i];
 				const float a = span > 1.0e-6f ? std::clamp( ( time - sampler.inputs[i] ) / span, 0.0f, 1.0f ) : 0.0f;
 				bool posed = false;
-				if ( channel.path == "translation" ) posed = pose( channel.node, [&]( pod::Transform<>& transform ) { transform.position = uf::vector::mix( sampler.outputs[i], sampler.outputs[j], a ); } );
-				else if ( channel.path == "rotation" ) posed = pose( channel.node, [&]( pod::Transform<>& transform ) { transform.orientation = uf::quaternion::normalize( uf::quaternion::slerp( sampler.outputs[i], sampler.outputs[j], a ) ); } );
+				if ( channel.path == "translation" ) posed = pose( channel.node, [&]( pod::Transform<>& transform ) { transform.position = limen::vector::mix( sampler.outputs[i], sampler.outputs[j], a ); } );
+				else if ( channel.path == "rotation" ) posed = pose( channel.node, [&]( pod::Transform<>& transform ) { transform.orientation = limen::quaternion::normalize( limen::quaternion::slerp( sampler.outputs[i], sampler.outputs[j], a ) ); } );
 				if ( !posed ) continue;
 				++placed;
 			}
-			UF_MSG_DEBUG_IN( Asset, "Ragdoll starts in {} at {} s: {} of its tracks applied", found->first, time, placed );
+			LIMEN_MSG_DEBUG_IN( Asset, "Ragdoll starts in {} at {} s: {} of its tracks applied", found->first, time, placed );
 		}
 	}
 
@@ -871,19 +871,19 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 			const float rad = (float) M_PI / 180.0f;
 			const pod::Vector3f radians = angles * rad;
 			pod::Vector3f turn = { radians.y, -radians.z, -radians.x };
-			float angle = uf::vector::norm( turn );
+			float angle = limen::vector::norm( turn );
 			if ( angle < 1.0e-6f ) break;
-			pose( skin.joints[i], [&]( pod::Transform<>& transform ) { transform.orientation = uf::quaternion::normalize( uf::quaternion::multiply( transform.orientation, uf::quaternion::axisAngle( turn / angle, angle ) ) ); } );
+			pose( skin.joints[i], [&]( pod::Transform<>& transform ) { transform.orientation = limen::quaternion::normalize( limen::quaternion::multiply( transform.orientation, limen::quaternion::axisAngle( turn / angle, angle ) ) ); } );
 			break;
 		}
 	}
 
 	// the bones the bodies go on get their entities, at their poses
-	for ( auto i = 0; i < skin.joints.size(); ++i ) if ( rig.hasBody[i] ) uf::animator::attach( root, skin.joints[i], uf::animator::BODY );
+	for ( auto i = 0; i < skin.joints.size(); ++i ) if ( rig.hasBody[i] ) limen::animator::attach( root, skin.joints[i], limen::animator::BODY );
 
 	// one body per joint that has one: a capsule for the limb it moves
 	// the first bone has one too, a Source pelvis is the root where a glTF's joints hang from an armature node
-	uf::stl::vector<pod::PhysicsBody*> bodies( skin.joints.size(), NULL );
+	limen::stl::vector<pod::PhysicsBody*> bodies( skin.joints.size(), NULL );
 	const float density = 1000.0f; // a person is about as dense as water
 	for ( auto i = 0; i < skin.joints.size(); ++i ) {
 		auto nodeID = skin.joints[i];
@@ -897,15 +897,15 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		const auto& describedBody = known != bodyByJoint.end() ? *known->second : none;
 
 		// the limb's shape, offset and a hull's points are in the joint's units, which the body's transform scales (pod::Collider)
-		float length = uf::vector::distance( shape.start, shape.end );
+		float length = limen::vector::distance( shape.start, shape.end );
 		float radius = shape.radius;
 		auto dir = length > 1.0e-5f ? ( shape.end - shape.start ) / length : pod::Vector3f{ 0, 1, 0 };
 		float half = length * 0.5f;
 		auto offset = ( shape.start + shape.end ) * 0.5f;
 		// as big in the world as its bone's scale there makes it
-		const auto scale = uf::transform::flatten( entity.getComponent<pod::Transform<>>() ).scale;
+		const auto scale = limen::transform::flatten( entity.getComponent<pod::Transform<>>() ).scale;
 		const bool uniform = scale.x == scale.y && scale.y == scale.z;
-		const float worldRadius = impl::scaledRadius( radius, scale ), worldHalf = half * ( uniform ? std::fabs( scale.x ) : uf::vector::norm( dir * scale ) );
+		const float worldRadius = impl::scaledRadius( radius, scale ), worldHalf = half * ( uniform ? std::fabs( scale.x ) : limen::vector::norm( dir * scale ) );
 
 		// mass from the model, or volume at density; 0 never moves
 		float mass = describedBody.mass;
@@ -913,7 +913,7 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		mass = std::max( mass, 0.1f );
 
 		// the file's own hull, its points about the solid's centre of mass, where the body goes
-		uf::Mesh* hull = NULL;
+		limen::Mesh* hull = NULL;
 		pod::Vector3f hullCenter = {};
 		if ( hulls && shape.skinned && !describedBody.hull.points.empty() ) {
 			hullCenter = describedBody.hull.center;
@@ -921,7 +921,7 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 			if ( hull ) offset = hullCenter;
 		}
 
-		auto& body = uf::physics::create( entity, mass, offset, uf::quaternion::identity() );
+		auto& body = limen::physics::create( entity, mass, offset, limen::quaternion::identity() );
 		bodies[i] = &body;
 		// limbs don't bounce and grip; damping so a joint can sleep
 		body.linearDamping = describedBody.damping >= 0.0f ? describedBody.damping : 0.05f;
@@ -932,15 +932,15 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		body.material.rollingFriction = 0.02f;
 		body.material.spinningFriction = 0.01f;
 		// a joint no vertex follows, a structural bone, collides with nothing
-		if ( !shape.skinned ) uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_NONE );
+		if ( !shape.skinned ) limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_NONE );
 		else {
 			// limbs collide with the world and other ragdolls; with each other per the groups below
-			uf::physics::setColliderCategory( body, pod::Collider::CATEGORY_RAGDOLL );
-			uf::physics::setColliderMask( body, pod::Collider::MASK_RAGDOLL );
+			limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_RAGDOLL );
+			limen::physics::setColliderMask( body, pod::Collider::MASK_RAGDOLL );
 		}
-		if ( hull ) uf::physics::initialize( body, *hull, true );
-		else if ( worldHalf < 0.005f ) uf::physics::initialize( body, pod::Sphere{ radius } );
-		else uf::physics::initialize( body, pod::Capsule{ radius, dir * half } );
+		if ( hull ) limen::physics::initialize( body, *hull, true );
+		else if ( worldHalf < 0.005f ) limen::physics::initialize( body, pod::Sphere{ radius } );
+		else limen::physics::initialize( body, pod::Capsule{ radius, dir * half } );
 	}
 
 	// create constraints: a joint holds a limb to its parent at the joint origin, with limits
@@ -950,17 +950,17 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 
 		auto& bodyA = *bodies[rig.parent[i]];
 		auto& bodyB = *bodies[i];
-		auto tA = uf::transform::flatten( *bodyA.transform );
-		auto tB = uf::transform::flatten( *bodyB.transform );
+		auto tA = limen::transform::flatten( *bodyA.transform );
+		auto tB = limen::transform::flatten( *bodyB.transform );
 
 		auto pivot = tB.position; // the joint
 		auto along = tB.position - tA.position;
-		auto axis = uf::vector::norm( along ) > 1.0e-5f ? uf::vector::normalize( along ) : pod::Vector3f{ 0, 1, 0 };
+		auto axis = limen::vector::norm( along ) > 1.0e-5f ? limen::vector::normalize( along ) : pod::Vector3f{ 0, 1, 0 };
 
-		auto& constraint = uf::physics::constrain( bodyA, bodyB );
+		auto& constraint = limen::physics::constrain( bodyA, bodyB );
 		auto found = limits.find( ::nameOf( *animator, skin.joints[i] ) );
 		if ( found == limits.end() ) {
-			uf::physics::constrainConeTwist( constraint, pivot, axis, swingLimit, twistLimit );
+			limen::physics::constrainConeTwist( constraint, pivot, axis, swingLimit, twistLimit );
 			continue;
 		}
 		// limits are degrees about the bone's axes in Source's axes; (x, y, z) -> (-y, z, x) flips each turn
@@ -968,22 +968,22 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		const float rad = (float) M_PI / 180.0f;
 		pod::Vector3f lower = { l[2] * rad, -l[5] * rad, -l[1] * rad };
 		pod::Vector3f upper = { l[3] * rad, -l[4] * rad, -l[0] * rad };
-		auto bind = [&]( int32_t joint ) { return uf::quaternion::fromMatrix( uf::matrix::inverse( skin.inverseBindMatrices[joint] ) ); };
-		auto rest = uf::quaternion::multiply( uf::quaternion::inverse( bind( rig.parent[i] ) ), bind( i ) );
-		uf::physics::constrainRagdoll( constraint, pivot, lower, upper, &rest );
+		auto bind = [&]( int32_t joint ) { return limen::quaternion::fromMatrix( limen::matrix::inverse( skin.inverseBindMatrices[joint] ) ); };
+		auto rest = limen::quaternion::multiply( limen::quaternion::inverse( bind( rig.parent[i] ) ), bind( i ) );
+		limen::physics::constrainRagdoll( constraint, pivot, lower, upper, &rest );
 	}
 
 	// limb collisions: the model's pairs only, all if it has no rules, none for joined ones; 64 bodies a group
 	{
 		static uint32_t groups = 0;
-		uf::stl::vector<int32_t> index( skin.joints.size(), -1 );
+		limen::stl::vector<int32_t> index( skin.joints.size(), -1 );
 		int32_t count = 0;
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) if ( bodies[i] ) index[i] = count++;
 		const bool grouped = count <= 64;
 		// vphysics rule: without rules every limb collides but the ones it's joined to, with rules only the named pairs
 		// a model without rules, like glTF, has fitted limbs overlapping at bends
-		const uf::stl::string collideMode = !described.selfCollide.empty() ? described.selfCollide : !described.collide.empty() ? "pairs" : "none";
-		uf::stl::vector<uint64_t> ignores( skin.joints.size(), collideMode == "all" ? 0ull : ~0ull );
+		const limen::stl::string collideMode = !described.selfCollide.empty() ? described.selfCollide : !described.collide.empty() ? "pairs" : "none";
+		limen::stl::vector<uint64_t> ignores( skin.joints.size(), collideMode == "all" ? 0ull : ~0ull );
 		if ( collideMode == "pairs" ) for ( const auto& [ first, second ] : described.collide ) {
 			int32_t a = -1, b = -1;
 			for ( size_t i = 0; i < skin.joints.size(); ++i ) {
@@ -1005,32 +1005,32 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		}
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 			if ( !bodies[i] ) continue;
-			if ( grouped ) uf::physics::setColliderGroup( *bodies[i], groups, (uint32_t) index[i], ignores[i] );
-			else uf::physics::setColliderMask( *bodies[i], pod::Collider::MASK_DYNAMIC & ~pod::Collider::CATEGORY_RAGDOLL );
+			if ( grouped ) limen::physics::setColliderGroup( *bodies[i], groups, (uint32_t) index[i], ignores[i] );
+			else limen::physics::setColliderMask( *bodies[i], pod::Collider::MASK_DYNAMIC & ~pod::Collider::CATEGORY_RAGDOLL );
 		}
 	}
 
 	animator->ragdolled = true;
 }
 
-void uf::animator::ragdoll( uf::Object& root, bool on ) {
-	auto* animator = uf::animator::of( root );
-	const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+void limen::animator::ragdoll( limen::Object& root, bool on ) {
+	auto* animator = limen::animator::of( root );
+	const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 	if ( !animator || !instance || animator->ragdolled == on ) return;
 	if ( on ) {
-		for ( const auto& node : uf::graph::modelOf( root ).nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) uf::animator::rigRagdoll( root, node, false );
+		for ( const auto& node : limen::graph::modelOf( root ).nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) limen::animator::rigRagdoll( root, node, false );
 		return;
 	}
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
 		auto* entity = instance->entityOf( index );
 		if ( !entity || !entity->hasComponent<pod::PhysicsBody>() ) continue;
-		uf::physics::destroy( *entity );
+		limen::physics::destroy( *entity );
 		entity->deleteComponent<pod::PhysicsBody>();
 	}
 	for ( auto& joint : animator->joints ) joint.giving = joint.holding = false; // where the bodies left the entities is not a hold
 	animator->ragdolled = false;
 	for ( auto& skinned : animator->skinned ) skinned.sent = 0;
 	// the bones the bodies were on go back to being posed without entities, unless something else is on them
-	for ( const auto& name : uf::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) uf::animator::detach( root, index, uf::animator::BODY );
+	for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) limen::animator::detach( root, index, limen::animator::BODY );
 }

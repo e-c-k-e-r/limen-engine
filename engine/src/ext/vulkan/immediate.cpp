@@ -1,13 +1,13 @@
-#if UF_USE_VULKAN
-#include <uf/ext/vulkan/vulkan.h>
+#if LIMEN_USE_VULKAN
+#include <limen/ext/vulkan/vulkan.h>
 #include "backend.h"
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/ext/vulkan/rendermodes/rendertarget.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/time/time.h>
-#include <uf/utils/io/file.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/graph/graph.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/ext/vulkan/rendermodes/rendertarget.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/io/file.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/graph/graph.h>
 #include <cstring>
 #include <mutex>
 
@@ -19,66 +19,66 @@ namespace {
 		pod::Vector4f color;
 		pod::Vector2f style;
 		pod::Vector4f shape; // a round box's half size, radius and edge
-		static uf::stl::vector<uf::renderer::AttributeDescriptor> descriptor;
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
 	};
 }
-UF_VERTEX_DESCRIPTOR(ImmediateVertex,
-	UF_VERTEX_DESCRIPTION(ImmediateVertex, R32G32_SFLOAT, position)
-	UF_VERTEX_DESCRIPTION(ImmediateVertex, R32G32_SFLOAT, uv)
-	UF_VERTEX_DESCRIPTION(ImmediateVertex, R32G32B32A32_SFLOAT, color)
-	UF_VERTEX_DESCRIPTION(ImmediateVertex, R32G32_SFLOAT, style)
-	UF_VERTEX_DESCRIPTION(ImmediateVertex, R32G32B32A32_SFLOAT, shape)
+LIMEN_VERTEX_DESCRIPTOR(ImmediateVertex,
+	LIMEN_VERTEX_DESCRIPTION(ImmediateVertex, R32G32_SFLOAT, position)
+	LIMEN_VERTEX_DESCRIPTION(ImmediateVertex, R32G32_SFLOAT, uv)
+	LIMEN_VERTEX_DESCRIPTION(ImmediateVertex, R32G32B32A32_SFLOAT, color)
+	LIMEN_VERTEX_DESCRIPTION(ImmediateVertex, R32G32_SFLOAT, style)
+	LIMEN_VERTEX_DESCRIPTION(ImmediateVertex, R32G32B32A32_SFLOAT, shape)
 )
 
 namespace {
-	struct Entry { ext::vulkan::Texture2D texture; uf::renderer::TextureDesc desc; uint32_t version = 0; bool live = false; };
+	struct Entry { ext::vulkan::Texture2D texture; limen::renderer::TextureDesc desc; uint32_t version = 0; bool live = false; };
 	std::mutex texturesMutex;
-	uf::stl::vector<Entry> textures( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::TextureId> unused;
-	bool valid( uf::renderer::TextureId id ) { return id > 0 && id < ::textures.size() && ::textures[id].live; }
+	limen::stl::vector<Entry> textures( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::TextureId> unused;
+	bool valid( limen::renderer::TextureId id ) { return id > 0 && id < ::textures.size() && ::textures[id].live; }
 	// layers, or a cube's 6 faces, are stacked down the image
 	void load( Entry& entry, const pod::Image& image ) {
 		const auto& desc = entry.desc;
 		entry.texture = ext::vulkan::Texture2D{};
-		const auto filter = desc.filter == uf::renderer::TextureFilter::NEAREST ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-		const auto address = desc.address == uf::renderer::TextureAddress::CLAMP_TO_EDGE ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : desc.address == uf::renderer::TextureAddress::MIRRORED_REPEAT ? VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+		const auto filter = desc.filter == limen::renderer::TextureFilter::NEAREST ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+		const auto address = desc.address == limen::renderer::TextureAddress::CLAMP_TO_EDGE ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : desc.address == limen::renderer::TextureAddress::MIRRORED_REPEAT ? VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT : VK_SAMPLER_ADDRESS_MODE_REPEAT;
 		entry.texture.sampler.descriptor.filter.min = entry.texture.sampler.descriptor.filter.mag = filter;
 		entry.texture.sampler.descriptor.addressMode.u = entry.texture.sampler.descriptor.addressMode.v = entry.texture.sampler.descriptor.addressMode.w = address;
 		entry.texture.srgb = desc.srgb;
 		if ( !desc.mips ) entry.texture.mips = 0;
 		const auto size = image.size;
-		if ( desc.kind == uf::renderer::TextureKind::FLAT && desc.layers <= 1 && size.x > 1 && size.y == 1 ) {
+		if ( desc.kind == limen::renderer::TextureKind::FLAT && desc.layers <= 1 && size.x > 1 && size.y == 1 ) {
 			// a one-row image would load as 1d, which the table's 2d slots cannot hold; the row doubled samples the same
 			auto pixels = image.pixels;
 			pixels.insert( pixels.end(), image.pixels.begin(), image.pixels.end() );
 			pod::Image twice;
-			uf::image::load( twice, pixels, { size.x, 2 }, image.bpp / std::max<size_t>( 1, image.channels ), image.channels );
+			limen::image::load( twice, pixels, { size.x, 2 }, image.bpp / std::max<size_t>( 1, image.channels ), image.channels );
 			return entry.texture.loadFromImage( twice );
 		}
 		if ( desc.layers <= 1 || size.y % desc.layers != 0 ) return entry.texture.loadFromImage( image );
 		pod::Image layered; // one layer high; the texture takes desc.layers of them, 6 for a cube
-		uf::image::load( layered, image.pixels, { size.x, size.y / desc.layers }, image.bpp / std::max<size_t>( 1, image.channels ), image.channels );
+		limen::image::load( layered, image.pixels, { size.x, size.y / desc.layers }, image.bpp / std::max<size_t>( 1, image.channels ), image.channels );
 		entry.texture.layers = desc.layers;
 		entry.texture.loadFromImage( layered );
 	}
 
 	ext::vulkan::RenderTargetRenderMode* gui = NULL;
 	ext::vulkan::Graphic* immediate = NULL;
-	uf::Mesh mesh;
+	limen::Mesh mesh;
 	// the last upload: an identical frame is not uploaded again
-	uf::stl::vector<ImmediateVertex> drawnVertices;
-	uf::stl::vector<uint32_t> drawnIndices;
-	uf::stl::vector<std::pair<uf::renderer::TextureId, uint32_t>> bound; // the graphic's textures, as they were when bound
+	limen::stl::vector<ImmediateVertex> drawnVertices;
+	limen::stl::vector<uint32_t> drawnIndices;
+	limen::stl::vector<std::pair<limen::renderer::TextureId, uint32_t>> bound; // the graphic's textures, as they were when bound
 	bool sameVertex( const ImmediateVertex& a, const ImmediateVertex& b ) { // (by its fields: the padding between them is anything)
 		return !memcmp( &a.position, &b.position, sizeof( a.position ) ) && !memcmp( &a.uv, &b.uv, sizeof( a.uv ) ) && !memcmp( &a.color, &b.color, sizeof( a.color ) ) && !memcmp( &a.style, &b.style, sizeof( a.style ) ) && !memcmp( &a.shape, &b.shape, sizeof( a.shape ) );
 	}
-	bool boundAre( const uf::stl::vector<uf::renderer::TextureId>& ids ) {
+	bool boundAre( const limen::stl::vector<limen::renderer::TextureId>& ids ) {
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
 		if ( ids.size() != ::bound.size() ) return false;
 		for ( size_t i = 0; i < ids.size(); ++i ) if ( ::bound[i].first != ids[i] || ::bound[i].second != ::textures[ids[i] < ::textures.size() ? ids[i] : 0].version ) return false;
 		return true;
 	}
-	void bindTextures( ext::vulkan::Graphic& graphic, const uf::stl::vector<uf::renderer::TextureId>& ids ) {
+	void bindTextures( ext::vulkan::Graphic& graphic, const limen::stl::vector<limen::renderer::TextureId>& ids ) {
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
 		graphic.material.textures.clear();
 		::bound.clear();
@@ -96,19 +96,19 @@ namespace {
 		pod::Vector2f uv;
 		pod::Vector4f color; // a negative alpha: the glyph's outline
 		pod::Vector2f offset; // its corner from the anchor
-		static uf::stl::vector<uf::renderer::AttributeDescriptor> descriptor;
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
 	};
 }
-UF_VERTEX_DESCRIPTOR(WorldVertex,
-	UF_VERTEX_DESCRIPTION(WorldVertex, R32G32B32_SFLOAT, position)
-	UF_VERTEX_DESCRIPTION(WorldVertex, R32G32_SFLOAT, uv)
-	UF_VERTEX_DESCRIPTION(WorldVertex, R32G32B32A32_SFLOAT, color)
-	UF_VERTEX_DESCRIPTION(WorldVertex, R32G32_SFLOAT, offset)
+LIMEN_VERTEX_DESCRIPTOR(WorldVertex,
+	LIMEN_VERTEX_DESCRIPTION(WorldVertex, R32G32B32_SFLOAT, position)
+	LIMEN_VERTEX_DESCRIPTION(WorldVertex, R32G32_SFLOAT, uv)
+	LIMEN_VERTEX_DESCRIPTION(WorldVertex, R32G32B32A32_SFLOAT, color)
+	LIMEN_VERTEX_DESCRIPTION(WorldVertex, R32G32_SFLOAT, offset)
 )
 namespace {
-	struct WorldBatch { uf::Mesh mesh; bool drawn = false; std::pair<uf::renderer::TextureId, uint32_t> bound = {}; };
+	struct WorldBatch { limen::Mesh mesh; bool drawn = false; std::pair<limen::renderer::TextureId, uint32_t> bound = {}; };
 	WorldBatch worldBatches[4];
-	uf::stl::string worldKeyOf( size_t index ) { return FMT_FORMAT( "world:text:{}", index ); }
+	limen::stl::string worldKeyOf( size_t index ) { return FMT_FORMAT( "world:text:{}", index ); }
 }
 
 // debug lines and labels: scene graphics in the forward pass (labels turned to the eye by their shader)
@@ -116,22 +116,22 @@ namespace {
 	struct DebugLineVertex {
 		pod::Vector3f position;
 		pod::Vector4f color;
-		static uf::stl::vector<uf::renderer::AttributeDescriptor> descriptor;
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
 	};
 }
-UF_VERTEX_DESCRIPTOR(DebugLineVertex,
-	UF_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32_SFLOAT, position)
-	UF_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32A32_SFLOAT, color)
+LIMEN_VERTEX_DESCRIPTOR(DebugLineVertex,
+	LIMEN_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32_SFLOAT, position)
+	LIMEN_VERTEX_DESCRIPTION(DebugLineVertex, R32G32B32A32_SFLOAT, color)
 )
 namespace {
-	uf::Mesh debugLines, debugLabels;
+	limen::Mesh debugLines, debugLabels;
 	bool debugLinesNone = false, debugLabelsNone = true; // what their graphics last got was nothing (sent once)
-	std::pair<uf::renderer::TextureId, uint32_t> debugBound = {};
+	std::pair<limen::renderer::TextureId, uint32_t> debugBound = {};
 }
 
-VkDescriptorImageInfo ext::vulkan::textureInfo( uf::renderer::TextureId id, uf::renderer::TextureKind kind ) {
+VkDescriptorImageInfo ext::vulkan::textureInfo( limen::renderer::TextureId id, limen::renderer::TextureKind kind ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
-	const bool cube = kind == uf::renderer::TextureKind::CUBE;
+	const bool cube = kind == limen::renderer::TextureKind::CUBE;
 	const ext::vulkan::Texture* texture = cube ? (const ext::vulkan::Texture*) &ext::vulkan::TextureCube::empty : (const ext::vulkan::Texture*) &ext::vulkan::Texture2D::empty;
 	if ( ::valid( id ) ) {
 		const auto& entry = ::textures[id].texture;
@@ -142,17 +142,17 @@ VkDescriptorImageInfo ext::vulkan::textureInfo( uf::renderer::TextureId id, uf::
 	info.sampler = texture->sampler.sampler; info.imageView = texture->view; info.imageLayout = texture->layout;
 	return info;
 }
-bool ext::vulkan::textureOf( uf::renderer::TextureId id, ext::vulkan::Texture& alias ) {
+bool ext::vulkan::textureOf( limen::renderer::TextureId id, ext::vulkan::Texture& alias ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) || !::textures[id].texture.generated() ) return false;
 	alias.aliasTexture( ::textures[id].texture );
 	return true;
 }
-uf::renderer::TextureId ext::vulkan::createTexture( const pod::Image& image, const uf::renderer::TextureDesc& desc ) {
+limen::renderer::TextureId ext::vulkan::createTexture( const pod::Image& image, const limen::renderer::TextureDesc& desc ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
-	uf::renderer::TextureId id;
+	limen::renderer::TextureId id;
 	if ( !::unused.empty() ) { id = ::unused.back(); ::unused.pop_back(); }
-	else { id = (uf::renderer::TextureId) ::textures.size(); ::textures.emplace_back(); }
+	else { id = (limen::renderer::TextureId) ::textures.size(); ::textures.emplace_back(); }
 	auto& entry = ::textures[id];
 	entry.desc = desc;
 	::load( entry, image );
@@ -160,7 +160,7 @@ uf::renderer::TextureId ext::vulkan::createTexture( const pod::Image& image, con
 	++entry.version;
 	return id;
 }
-void ext::vulkan::updateTexture( uf::renderer::TextureId id, const pod::Image& image ) {
+void ext::vulkan::updateTexture( limen::renderer::TextureId id, const pod::Image& image ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
@@ -168,12 +168,12 @@ void ext::vulkan::updateTexture( uf::renderer::TextureId id, const pod::Image& i
 	::load( entry, image );
 	++entry.version;
 }
-void ext::vulkan::updateTextureRegion( uf::renderer::TextureId id, const pod::Image& image, const pod::Vector4ui& rect, uint32_t layer ) {
+void ext::vulkan::updateTextureRegion( limen::renderer::TextureId id, const pod::Image& image, const pod::Vector4ui& rect, uint32_t layer ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) || !::textures[id].texture.generated() ) return;
 	::textures[id].texture.updateRegion( image.pixels.data(), image.pixels.size(), rect.x, rect.y, rect.z, rect.w, layer ); // (in place: the same view, nothing to bind again)
 }
-void ext::vulkan::destroyTexture( uf::renderer::TextureId id ) {
+void ext::vulkan::destroyTexture( limen::renderer::TextureId id ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
@@ -211,7 +211,7 @@ void ext::vulkan::destroyOverlay() {
 	::gui = NULL;
 }
 
-void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
+void ext::vulkan::overlay( const limen::renderer::Overlay& frame ) {
 	if ( !::gui ) return;
 	// the Gui layer's blitter (it is not tonemapped)
 	if ( ::gui->blitter.material.hasShader( "fragment" ) ) {
@@ -220,7 +220,7 @@ void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
 			float gamma = 1.0f;
 			float exposure = 1.0f;
 			uint32_t padding = 0;
-		} uniforms = { .time = (float) uf::time::current };
+		} uniforms = { .time = (float) limen::time::current };
 		auto& shader = ::gui->blitter.material.getShader( "fragment" );
 		shader.updateBuffer( (const void*) &uniforms, sizeof( uniforms ), shader.getUniformBuffer( "UBO" ) );
 	}
@@ -228,10 +228,10 @@ void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
 	if ( frame.vertices.empty() && !initialized ) return;
 
 	const pod::Vector2f size = { (float) ext::vulkan::settings::width, (float) ext::vulkan::settings::height };
-	uf::stl::vector<ImmediateVertex> vertices;
+	limen::stl::vector<ImmediateVertex> vertices;
 	vertices.reserve( frame.vertices.size() );
 	for ( const auto& v : frame.vertices ) vertices.emplace_back( ImmediateVertex{ { v.position.x / size.x * 2.0f - 1.0f, v.position.y / size.y * 2.0f - 1.0f }, v.uv, v.color, v.style, v.shape } );
-	uf::stl::vector<uint32_t> indices = frame.indices;
+	limen::stl::vector<uint32_t> indices = frame.indices;
 	// an empty frame is a zero-size quad: a draw with no buffers bound must not be recorded
 	const bool none = vertices.empty();
 	if ( none ) { vertices.resize( 4 ); indices = { 0, 1, 2, 0, 2, 3 }; }
@@ -256,8 +256,8 @@ void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
 		graphic.descriptor.blend.enabled = true;
 		graphic.descriptor.cullMode = ext::vulkan::enums::CullMode::NONE;
 		graphic.material.metadata.autoInitializeUniformBuffers = false;
-		graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/gui/immediate/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
-		graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/gui/immediate/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/gui/immediate/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/gui/immediate/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
 		graphic.material.metadata.autoInitializeUniformBuffers = true;
 		::bindTextures( graphic, frame.textures );
 		graphic.initialize( "Gui" );
@@ -277,13 +277,13 @@ void ext::vulkan::overlay( const uf::renderer::Overlay& frame ) {
 		}
 	}
 }
-void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
+void ext::vulkan::worldText( const limen::renderer::WorldText& frame ) {
 	bool any = !frame.glyphs.empty();
 	for ( const auto& batch : ::worldBatches ) any = any || batch.drawn;
-	if ( !any || uf::scene::scenes.empty() ) return;
+	if ( !any || limen::scene::scenes.empty() ) return;
 
-	uf::stl::vector<WorldVertex> vertices[4];
-	uf::stl::vector<uint32_t> indices[4];
+	limen::stl::vector<WorldVertex> vertices[4];
+	limen::stl::vector<uint32_t> indices[4];
 	// every edge under every fill (an edge drawn with its own glyph covers the neighbour's fill)
 	for ( bool edge : { true, false } ) for ( const auto& g : frame.glyphs ) {
 		const size_t index = ( g.screen ? 2 : 0 ) + ( g.depth ? 0 : 1 );
@@ -298,7 +298,7 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 		indices[index].insert( indices[index].end(), { at, at + 1, at + 2, at, at + 2, at + 3 } );
 	}
 
-	const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;
 	auto* held = ext::vulkan::immediatesOf( graphScene );
 	if ( !held ) return;
 	auto& graphics = *held;
@@ -314,7 +314,7 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 
 		auto& graphic = graphics[::worldKeyOf( index )];
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
-		const std::pair<uf::renderer::TextureId, uint32_t> atlas = { frame.atlas, ::textures[frame.atlas < ::textures.size() ? frame.atlas : 0].version };
+		const std::pair<limen::renderer::TextureId, uint32_t> atlas = { frame.atlas, ::textures[frame.atlas < ::textures.size() ? frame.atlas : 0].version };
 		const auto& texture = ::valid( frame.atlas ) ? ::textures[frame.atlas].texture : ext::vulkan::Texture2D::empty;
 		if ( !graphic.initialized ) {
 			if ( vertices[index].empty() ) continue;
@@ -327,12 +327,12 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 			graphic.descriptor.cullMode = ext::vulkan::enums::CullMode::NONE;
 
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/worldtext/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/worldtext/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/worldtext/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/worldtext/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
-				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 }, { "SCREEN", (uint32_t) ( screenSize ? 1 : 0 ) } });
 			}
 			graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
@@ -352,16 +352,16 @@ void ext::vulkan::worldText( const uf::renderer::WorldText& frame ) {
 	}
 }
 
-void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
-	if ( uf::scene::scenes.empty() ) return;
-	const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
+void ext::vulkan::debug( const limen::renderer::Debug& frame ) {
+	if ( limen::scene::scenes.empty() ) return;
+	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;
 	auto* held = ext::vulkan::immediatesOf( graphScene );
 	if ( !held ) return;
 	auto& graphics = *held;
 
 	if ( !( frame.lines.empty() && ::debugLinesNone ) ) {
 		::debugLinesNone = frame.lines.empty();
-		uf::stl::vector<DebugLineVertex> vertices;
+		limen::stl::vector<DebugLineVertex> vertices;
 		vertices.reserve( std::max<size_t>( 2, frame.lines.size() ) );
 		for ( const auto& v : frame.lines ) vertices.emplace_back( DebugLineVertex{ v.position, v.color } );
 		if ( vertices.empty() ) vertices.resize( 2 ); // (a line of no length: a draw with nothing bound is not one to record)
@@ -382,12 +382,12 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 			graphic.descriptor.fill = ext::vulkan::enums::PolygonMode::LINE;
 			graphic.descriptor.lineWidth = frame.width; // fixed at creation: a later scale change applies to the next scene
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/line/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/line/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/line/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
-				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
 			}
 			graphic.initialize();
@@ -397,8 +397,8 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 
 	if ( !( frame.labels.empty() && ::debugLabelsNone ) ) {
 		::debugLabelsNone = frame.labels.empty();
-		uf::stl::vector<WorldVertex> vertices;
-		uf::stl::vector<uint32_t> indices;
+		limen::stl::vector<WorldVertex> vertices;
+		limen::stl::vector<uint32_t> indices;
 		for ( const auto& g : frame.labels ) {
 			const uint32_t at = (uint32_t) vertices.size();
 			vertices.emplace_back( WorldVertex{ g.anchor, { g.uv.x, g.uv.w }, g.color, { g.box.x, g.box.y + g.box.w } } );
@@ -416,7 +416,7 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 
 		auto& graphic = graphics["immediate:texts"];
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
-		const std::pair<uf::renderer::TextureId, uint32_t> atlas = { frame.atlas, ::textures[frame.atlas < ::textures.size() ? frame.atlas : 0].version };
+		const std::pair<limen::renderer::TextureId, uint32_t> atlas = { frame.atlas, ::textures[frame.atlas < ::textures.size() ? frame.atlas : 0].version };
 		const auto& texture = ::valid( frame.atlas ) ? ::textures[frame.atlas].texture : ext::vulkan::Texture2D::empty;
 		if ( !graphic.initialized ) {
 			graphic.device = &ext::vulkan::device;
@@ -427,12 +427,12 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 			graphic.descriptor.blend.enabled = true;
 			graphic.descriptor.cullMode = ext::vulkan::enums::CullMode::NONE;
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/textured/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
-			graphic.material.attachShader( uf::io::resolveURI( uf::io::root + "/shaders/base/textured/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/textured/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
+			graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/textured/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
-				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, uf::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
 			}
 			graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
@@ -452,12 +452,12 @@ void ext::vulkan::debug( const uf::renderer::Debug& frame ) {
 }
 // the world text's and the debug's graphics: the backend's, a set for each scene whose camera they read; a scene let go of takes its set with it, a few ticks on (frames in flight)
 namespace {
-	uf::stl::unordered_map<uf::renderer::SceneId, ext::vulkan::Graphics> immediates;
+	limen::stl::unordered_map<limen::renderer::SceneId, ext::vulkan::Graphics> immediates;
 	struct Gone { ext::vulkan::Graphics graphics; uint8_t ticks = 8; };
-	uf::stl::vector<Gone> gone;
+	limen::stl::vector<Gone> gone;
 }
-ext::vulkan::Graphics* ext::vulkan::immediatesOf( uf::renderer::SceneId scene ) { return scene ? &::immediates[scene] : NULL; }
-void ext::vulkan::immediateGraphics( uf::stl::vector<ext::vulkan::Graphic*>& out, bool initialized ) {
+ext::vulkan::Graphics* ext::vulkan::immediatesOf( limen::renderer::SceneId scene ) { return scene ? &::immediates[scene] : NULL; }
+void ext::vulkan::immediateGraphics( limen::stl::vector<ext::vulkan::Graphic*>& out, bool initialized ) {
 	for ( auto& [ scene, graphics ] : ::immediates ) {
 		if ( !ext::vulkan::sceneLive( scene ) ) continue;
 		for ( auto& [ _, graphic ] : graphics ) if ( graphic.initialized == initialized && graphic.process ) out.emplace_back( &graphic );

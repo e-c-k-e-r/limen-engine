@@ -1,7 +1,7 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
 
 bool impl::meshAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( MESH, AABB );
@@ -14,7 +14,7 @@ bool impl::meshAabb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 
 	// transform to local space for BVH query
 	auto bounds = impl::transformAabbToLocal( aabb.bounds, impl::getTransform( mesh ) );
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	impl::queryBVH( bvh, bounds, candidates );
 
 	bool hit = false;
@@ -39,7 +39,7 @@ bool impl::meshObb( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::M
 
 	// transform to local space for BVH query
 	auto bounds = impl::transformAabbToLocal( obb.bounds, impl::getTransform( mesh ) );
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	impl::queryBVH( bvh, bounds, candidates );
 
 	bool hit = false;
@@ -64,7 +64,7 @@ bool impl::meshSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 
 	// transform to local space for BVH query
 	auto bounds = impl::transformAabbToLocal( sphere.bounds, impl::getTransform( mesh ) );		
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	impl::queryBVH( bvh, bounds, candidates );
 
 	bool hit = false;
@@ -91,7 +91,7 @@ bool impl::meshPlane( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod:
 
 	// transform to local space for BVH query
 	auto bounds = impl::transformAabbToLocal( plane.bounds, impl::getTransform( mesh ) );		
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	impl::queryBVH( bvh, bounds, candidates );
 
 	bool hit = false;
@@ -117,7 +117,7 @@ bool impl::meshCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, po
 
 	// transform to local space for BVH query
 	auto bounds = impl::transformAabbToLocal( capsule.bounds, impl::getTransform( mesh ) );		
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::BVH::index_t>, candidates);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	impl::queryBVH( bvh, bounds, candidates );
 
 	bool hit = false;
@@ -212,54 +212,54 @@ bool impl::meshHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 }
 
 void impl::drawMesh( const pod::PhysicsBody& body ) {
-	const uf::Mesh* meshData = body.collider.mesh.mesh;
+	const limen::Mesh* meshData = body.collider.mesh.mesh;
 	auto transform = impl::getTransform( body );
 	if ( !meshData ) return;
 	// draw BVH instead
 	if ( body.inverseMass == 0.0f ) {
 		const auto& bvh = *body.collider.mesh.bvh;
 		if ( !bvh.qBounds.empty() ) {
-			for ( const auto& qBounds : bvh.qBounds ) uf::debug::drawShape( impl::dequantizeAABB( qBounds, bvh.rootBounds ), transform );
+			for ( const auto& qBounds : bvh.qBounds ) limen::debug::drawShape( impl::dequantizeAABB( qBounds, bvh.rootBounds ), transform );
 			return;
 		}
 		if ( !bvh.bounds.empty() ) {
-			for ( const auto& bound : bvh.bounds ) uf::debug::drawShape( bound, transform );
+			for ( const auto& bound : bvh.bounds ) limen::debug::drawShape( bound, transform );
 			return;
 		}
 	}
 
 	size_t totalTriangles = 0;
-	for ( const auto& view : meshData->buffer_views ) totalTriangles += uf::mesh::triangleSlots( view );
+	for ( const auto& view : meshData->buffer_views ) totalTriangles += limen::mesh::triangleSlots( view );
 
 	for ( size_t i = 0; i < totalTriangles; ++i ) {
-		if ( !uf::mesh::isTriangle( *meshData, i ) ) continue;
-		auto tri = uf::mesh::fetchTriangle( *meshData, i );
+		if ( !limen::mesh::isTriangle( *meshData, i ) ) continue;
+		auto tri = limen::mesh::fetchTriangle( *meshData, i );
 	#if 1
-		uf::debug::drawShape( tri, transform );
+		limen::debug::drawShape( tri, transform );
 	#else
 		auto v0 = impl::apply( transform, tri.points[0] );
 		auto v1 = impl::apply( transform, tri.points[1] );
 		auto v2 = impl::apply( transform, tri.points[2] );
 
-		uf::debug::drawLine( v0, v1 );
-		uf::debug::drawLine( v1, v2 );
-		uf::debug::drawLine( v2, v0 );
+		limen::debug::drawLine( v0, v1 );
+		limen::debug::drawLine( v1, v2 );
+		limen::debug::drawLine( v2, v0 );
 	#endif
 	}
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const uf::Mesh& mesh, bool convex ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const limen::Mesh& mesh, bool convex ) {
 	if ( !body.collider.mesh.bvh ) {
 		body.collider.mesh.bvh = new pod::BVH;
 	} else {
 		*body.collider.mesh.bvh = {};
 	}
-	uf::physics::initialize( body, mesh, *body.collider.mesh.bvh, convex );
+	limen::physics::initialize( body, mesh, *body.collider.mesh.bvh, convex );
 	body.collider.mesh.ownsBvh = true;
 	return body;
 }
 
-pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const uf::Mesh& mesh, pod::BVH& bvh, bool convex ) {
+pod::PhysicsBody& limen::physics::initialize( pod::PhysicsBody& body, const limen::Mesh& mesh, pod::BVH& bvh, bool convex ) {
 	body.collider.type = convex ? pod::ShapeType::CONVEX_HULL : pod::ShapeType::MESH;
 	body.collider.mesh.mesh = &mesh;
 	body.collider.mesh.bvh = &bvh;
@@ -267,9 +267,9 @@ pod::PhysicsBody& uf::physics::initialize( pod::PhysicsBody& body, const uf::Mes
 
 	// to-do: move this to the above initialize to allow for deferred BVH building?
 	if ( bvh.nodes.empty() && bvh.flatNodes.empty() ) {
-		impl::buildMeshBVH( bvh, mesh, uf::physics::settings.meshBvhCapacity );
+		impl::buildMeshBVH( bvh, mesh, limen::physics::settings.meshBvhCapacity );
 	}
 
-	uf::physics::update( body );
+	limen::physics::update( body );
 	return body;
 }

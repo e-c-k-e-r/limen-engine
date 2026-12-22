@@ -1,16 +1,16 @@
 // the world's signed distance bricks, `test Brick`
-#include <uf/engine/gi/brick.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/engine/gi/brick.h>
+#include <limen/utils/tests/tests.h>
 
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 #include <cmath>
 #include <random>
 
 namespace {
-	using uf::gi::Triangle;
+	using limen::gi::Triangle;
 	Triangle tri( pod::Vector3f a, pod::Vector3f b, pod::Vector3f c, pod::Vector3f n ) { Triangle t; t.points[0] = a; t.points[1] = b; t.points[2] = c; t.normal = n; return t; }
 	// a square of the plane y = height, from (x0, z0) to (x1, z1), facing up
-	void floorOf( uf::gi::BrickGrid& grid, float x0, float z0, float x1, float z1, float height = 0.0f ) {
+	void floorOf( limen::gi::BrickGrid& grid, float x0, float z0, float x1, float z1, float height = 0.0f ) {
 		grid.add( tri( { x0, height, z0 }, { x1, height, z0 }, { x1, height, z1 }, { 0, 1, 0 } ) );
 		grid.add( tri( { x0, height, z0 }, { x1, height, z1 }, { x0, height, z1 }, { 0, 1, 0 } ) );
 	}
@@ -21,7 +21,7 @@ TEST(Brick_TheNearestPointOfATriangleIsTheOneNoSampleBeats, {
 	std::mt19937 rng( 7 ); std::uniform_real_distribution<float> any( -3.0f, 3.0f );
 	for ( int i = 0; i < 200; ++i ) {
 		const pod::Vector3f a = { any( rng ), any( rng ), any( rng ) }, b = { any( rng ), any( rng ), any( rng ) }, c = { any( rng ), any( rng ), any( rng ) }, p = { any( rng ) * 2, any( rng ) * 2, any( rng ) * 2 };
-		const pod::Vector3f q = uf::gi::closestPoint( p, a, b, c );
+		const pod::Vector3f q = limen::gi::closestPoint( p, a, b, c );
 		float best = 1.0e9f;
 		for ( int u = 0; u <= 40; ++u ) for ( int v = 0; v <= 40 - u; ++v ) {
 			const float s = u / 40.0f, t = v / 40.0f;
@@ -39,17 +39,17 @@ TEST(Brick_ANormalSurvivesItsPacking, {
 		pod::Vector3f n = { any( rng ), any( rng ), any( rng ) };
 		const float l = std::sqrt( n.x * n.x + n.y * n.y + n.z * n.z ); if ( l < 0.1f ) continue;
 		n = { n.x / l, n.y / l, n.z / l };
-		const pod::Vector3f u = uf::gi::unpackNormal( uf::gi::packNormal( n ) );
+		const pod::Vector3f u = limen::gi::unpackNormal( limen::gi::packNormal( n ) );
 		EXPECT_GE( u.x * n.x + u.y * n.y + u.z * n.z, 0.995f ); // within 6 degrees: 8 bits each way
 	}
 	for ( const pod::Vector3f n : { pod::Vector3f{ 0, 1, 0 }, pod::Vector3f{ 0, -1, 0 }, pod::Vector3f{ 0, 0, -1 }, pod::Vector3f{ 1, 0, 0 } } ) {
-		const pod::Vector3f u = uf::gi::unpackNormal( uf::gi::packNormal( n ) );
+		const pod::Vector3f u = limen::gi::unpackNormal( limen::gi::packNormal( n ) );
 		EXPECT_GE( u.x * n.x + u.y * n.y + u.z * n.z, 0.999f );
 	}
 })
 
 TEST(Brick_AFloorIsAPlaneOfDistanceThatFlipsAtIt, {
-	uf::gi::BrickGrid grid( 0.25f, 3 ); // the band is 0.75 m
+	limen::gi::BrickGrid grid( 0.25f, 3 ); // the band is 0.75 m
 	floorOf( grid, -4, -4, 4, 4 );
 	float d = 0;
 	// voxel centres are at 0.125 + 0.25 k, so distance is that of the voxel centre
@@ -63,18 +63,18 @@ TEST(Brick_AFloorIsAPlaneOfDistanceThatFlipsAtIt, {
 })
 
 TEST(Brick_OnlyTheBricksNearASurfaceAreAllocated, {
-	uf::gi::BrickGrid grid( 0.25f, 3 ); // a brick is 2 m
+	limen::gi::BrickGrid grid( 0.25f, 3 ); // a brick is 2 m
 	floorOf( grid, 0, 0, 16, 16, 1.0f );
 	EXPECT_EQ( grid.bricks().size(), size_t( 100 ) );
 	EXPECT_GE( grid.known(), size_t( 64 * 64 * 6 ) );
 	EXPECT_LE( grid.known(), size_t( 64 * 64 * 6 + 4 * 64 * 3 * 6 ) ); // and a rim of at most 3 voxels about it
-	uf::gi::BrickGrid edge( 0.25f, 3 );
+	limen::gi::BrickGrid edge( 0.25f, 3 );
 	floorOf( edge, 0, 0, 16, 16, 0.0f );
 	EXPECT_EQ( edge.bricks().size(), size_t( 200 ) );
 })
 
 TEST(Brick_AClosedBoxIsNegativeInsideItAndPositiveOutside, {
-	uf::gi::BrickGrid grid( 0.25f, 3 );
+	limen::gi::BrickGrid grid( 0.25f, 3 );
 	const float h = 2.0f;
 	const pod::Vector3f v[8] = { {-h,-h,-h},{h,-h,-h},{h,h,-h},{-h,h,-h},{-h,-h,h},{h,-h,h},{h,h,h},{-h,h,h} };
 	auto quad = [&]( int a, int b, int c, int d, pod::Vector3f n ) { grid.add( tri( v[a], v[b], v[c], n ) ); grid.add( tri( v[a], v[c], v[d], n ) ); };
@@ -94,7 +94,7 @@ TEST(Brick_AClosedBoxIsNegativeInsideItAndPositiveOutside, {
 TEST(Brick_TheNearestSurfaceKeepsTheVoxelWhateverTheOrder, {
 	// two floors at 0 and 0.25 facing up: a voxel at 0.125 is equally near, the one in front wins the tie either way round
 	auto make = [&]( bool upperFirst ) {
-		uf::gi::BrickGrid grid( 0.25f, 3 );
+		limen::gi::BrickGrid grid( 0.25f, 3 );
 		if ( upperFirst ) floorOf( grid, -2, -2, 2, 2, 0.25f );
 		floorOf( grid, -2, -2, 2, 2, 0.0f );
 		if ( !upperFirst ) floorOf( grid, -2, -2, 2, 2, 0.25f );
@@ -114,7 +114,7 @@ TEST(Brick_TheNearestSurfaceKeepsTheVoxelWhateverTheOrder, {
 })
 
 TEST(Brick_AVoxelHasTheMaterialAndNormalOfTheNearestSurface, {
-	uf::gi::BrickGrid grid( 0.25f, 3 );
+	limen::gi::BrickGrid grid( 0.25f, 3 );
 	auto a = tri( { -2, 0, -2 }, { 2, 0, 2 }, { 2, 0, -2 }, { 0, 1, 0 } ); a.material = 5;
 	auto b = tri( { -2, 0, -2 }, { -2, 0, 2 }, { 2, 0, 2 }, { 0, 1, 0 } ); b.material = 5;
 	grid.add( a ); grid.add( b );
@@ -122,10 +122,10 @@ TEST(Brick_AVoxelHasTheMaterialAndNormalOfTheNearestSurface, {
 	grid.add( wall );
 	const auto* floor = grid.voxelAt( { -1.0f, 0.1f, 0.0f } );
 	EXPECT_TRUE( floor != NULL );
-	if ( floor ) { EXPECT_EQ( floor->material, uint16_t( 5 ) ); const auto n = uf::gi::unpackNormal( floor->normal ); EXPECT_GE( n.y, 0.99f ); }
+	if ( floor ) { EXPECT_EQ( floor->material, uint16_t( 5 ) ); const auto n = limen::gi::unpackNormal( floor->normal ); EXPECT_GE( n.y, 0.99f ); }
 	const auto* near = grid.voxelAt( { 0.9f, 1.0f, 0.0f } );
 	EXPECT_TRUE( near != NULL );
-	if ( near ) { EXPECT_EQ( near->material, uint16_t( 9 ) ); const auto n = uf::gi::unpackNormal( near->normal ); EXPECT_LE( n.x, -0.99f ); }
+	if ( near ) { EXPECT_EQ( near->material, uint16_t( 9 ) ); const auto n = limen::gi::unpackNormal( near->normal ); EXPECT_LE( n.x, -0.99f ); }
 	EXPECT_TRUE( grid.voxelAt( { 0.0f, 1.0f, 0.0f } ) == NULL ); // nothing near that
 })
 
@@ -140,7 +140,7 @@ TEST(Brick_AMergeEqualsAddingBothToOneGrid, {
 		t.normal = { g.x / l, g.y / l, g.z / l }; t.material = i;
 		all.emplace_back( t );
 	}
-	uf::gi::BrickGrid direct( 0.25f, 3 ), left( 0.25f, 3 ), right( 0.25f, 3 ), merged( 0.25f, 3 );
+	limen::gi::BrickGrid direct( 0.25f, 3 ), left( 0.25f, 3 ), right( 0.25f, 3 ), merged( 0.25f, 3 );
 	for ( const auto& t : all ) {
 		direct.add( t );
 		const float x = ( t.points[0].x + t.points[1].x + t.points[2].x ) / 3.0f;
@@ -153,16 +153,16 @@ TEST(Brick_AMergeEqualsAddingBothToOneGrid, {
 	for ( const auto& brick : direct.bricks() ) {
 		const auto* other = merged.find( brick.cell );
 		if ( !other ) { ++different; continue; }
-		for ( uint32_t v = 0; v < uf::gi::BRICK_VOXELS; ++v ) if ( brick.voxels[v].distance != other->voxels[v].distance ) ++different;
+		for ( uint32_t v = 0; v < limen::gi::BRICK_VOXELS; ++v ) if ( brick.voxels[v].distance != other->voxels[v].distance ) ++different;
 	}
 	EXPECT_EQ( different, size_t( 0 ) ); // every distance the same
-	uf::gi::BrickGrid coarse( 0.5f, 3 ); coarse.add( all.front() );
+	limen::gi::BrickGrid coarse( 0.5f, 3 ); coarse.add( all.front() );
 	const size_t before = merged.bricks().size(); merged.merge( coarse ); EXPECT_EQ( merged.bricks().size(), before );
 })
 
 TEST(Brick_AVoxelKnowsWhereOnItsLightmapItsSurfaceIs, {
 	// floor 4 x 4 m with lightmap st = (x / 4, z / 4) as the 5th: a voxel has the st of the point under it
-	uf::gi::BrickGrid grid( 0.25f, 3 );
+	limen::gi::BrickGrid grid( 0.25f, 3 );
 	auto lit = [&]( pod::Vector3f a, pod::Vector3f b, pod::Vector3f c ) {
 		Triangle t = tri( a, b, c, { 0, 1, 0 } ); t.lightmap = 4;
 		for ( int i = 0; i < 3; ++i ) t.st[i] = { t.points[i].x / 4.0f, t.points[i].z / 4.0f };
@@ -176,12 +176,12 @@ TEST(Brick_AVoxelKnowsWhereOnItsLightmapItsSurfaceIs, {
 		EXPECT_NEAR( float( voxel->s ) / 65535.0f, 1.125f / 4.0f, 0.002f );
 		EXPECT_NEAR( float( voxel->t ) / 65535.0f, 3.125f / 4.0f, 0.002f );
 	}
-	uf::gi::BrickGrid plain( 0.25f, 3 ); plain.add( tri( { 0, 0, 0 }, { 4, 0, 4 }, { 4, 0, 0 }, { 0, 1, 0 } ) );
+	limen::gi::BrickGrid plain( 0.25f, 3 ); plain.add( tri( { 0, 0, 0 }, { 4, 0, 4 }, { 4, 0, 0 }, { 0, 1, 0 } ) );
 	const auto* none = plain.voxelAt( { 3.1f, 0.1f, 1.1f } ); EXPECT_TRUE( none != NULL ); if ( none ) EXPECT_EQ( none->lightmap, uint16_t( 0 ) );
 })
 
 TEST(Brick_AnOwnerIsOfTheBrickNotOfWhatCameInFirst, {
-	uf::gi::BrickGrid grid( 0.25f, 3 );
+	limen::gi::BrickGrid grid( 0.25f, 3 );
 	grid.owner = []( const pod::Vector3f& centre ) { return centre.x < 0 ? 7u : 9u; }; // two halves of a map
 	floorOf( grid, -8, -4, 8, 4 );
 	size_t left = 0, right = 0;

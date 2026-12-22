@@ -1,5 +1,5 @@
-#include <uf/utils/mesh/polymesh.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/utils/mesh/polymesh.h>
+#include <limen/utils/io/fmt.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,14 +10,14 @@ namespace {
 	typedef pod::Vector3f V3;
 	typedef pod::Vector2f V2;
 	typedef pod::PolyMesh Mesh;
-	using uf::polymesh::opposite;
-	using uf::polymesh::edgeOf;
+	using limen::polymesh::opposite;
+	using limen::polymesh::edgeOf;
 
-	float length( const V3& v ) { return std::sqrt( uf::vector::dot( v, v ) ); }
+	float length( const V3& v ) { return std::sqrt( limen::vector::dot( v, v ) ); }
 	V3 unit( const V3& v ) { const float l = length( v ); return l > 1.0e-20f ? v * ( 1.0f / l ) : V3{ 0, 0, 0 }; }
 	float cross2( const V2& a, const V2& b ) { return a.x * b.y - a.y * b.x; }
 	// twice the area of a loop of points, along its normal (Newell's)
-	V3 newell( const uf::stl::vector<V3>& points ) {
+	V3 newell( const limen::stl::vector<V3>& points ) {
 		V3 sum = { 0, 0, 0 };
 		for ( size_t i = 0, n = points.size(); i < n; ++i ) {
 			const V3& a = points[i];
@@ -28,9 +28,9 @@ namespace {
 		}
 		return sum;
 	}
-	uf::stl::vector<V3> positionsOf( const Mesh& mesh, int32_t face ) {
-		uf::stl::vector<V3> points;
-		for ( const auto v : uf::polymesh::verticesOf( mesh, face ) ) points.emplace_back( mesh.vertices[v].position );
+	limen::stl::vector<V3> positionsOf( const Mesh& mesh, int32_t face ) {
+		limen::stl::vector<V3> points;
+		for ( const auto v : limen::polymesh::verticesOf( mesh, face ) ) points.emplace_back( mesh.vertices[v].position );
 		return points;
 	}
 	bool live( const Mesh& mesh, int32_t half ) { return half >= 0 && (size_t) half < mesh.halves.size() && !mesh.edges[edgeOf( half )].gone; }
@@ -59,7 +59,7 @@ namespace {
 	}
 
 	// a polygon's ears cut off, the best shaped first (a sliver last): corners into `points` (counter-clockwise), three a triangle
-	void ears( const uf::stl::vector<V2>& points, uf::stl::vector<uint32_t>& out ) {
+	void ears( const limen::stl::vector<V2>& points, limen::stl::vector<uint32_t>& out ) {
 		const size_t n = points.size();
 		if ( n < 3 ) return;
 		V2 lo = points[0], hi = points[0];
@@ -72,7 +72,7 @@ namespace {
 			if ( std::fabs( cross2( points[b] - points[a], points[c] - points[b] ) ) <= eps ) return; // (no area)
 			out.insert( out.end(), { a, b, c } );
 		};
-		uf::stl::vector<uint32_t> left( n );
+		limen::stl::vector<uint32_t> left( n );
 		for ( size_t i = 0; i < n; ++i ) left[i] = (uint32_t) i;
 		while ( left.size() > 3 ) {
 			const size_t m = left.size();
@@ -91,7 +91,7 @@ namespace {
 					if ( inside( p, points[a], points[b], points[c] ) ) { blocked = true; break; }
 				}
 				if ( blocked ) continue;
-				const float q = turn / ( uf::vector::dot( ab, ab ) + uf::vector::dot( bc, bc ) + uf::vector::dot( ca, ca ) );
+				const float q = turn / ( limen::vector::dot( ab, ab ) + limen::vector::dot( bc, bc ) + limen::vector::dot( ca, ca ) );
 				if ( q > quality ) { quality = q; best = (int32_t) k; }
 			}
 			// (no clean ear: a face that is not simple, or flat to a line; the corner that turns most)
@@ -110,20 +110,20 @@ namespace {
 	// a corner's angle: between the half into it and the next
 	float angleAt( const Mesh& mesh, int32_t half ) {
 		const V3& at = mesh.vertices[mesh.halves[half].vertex].position;
-		const V3 a = unit( mesh.vertices[uf::polymesh::from( mesh, half )].position - at );
+		const V3 a = unit( mesh.vertices[limen::polymesh::from( mesh, half )].position - at );
 		const V3 b = unit( mesh.vertices[mesh.halves[mesh.halves[half].next].vertex].position - at );
-		return std::acos( std::clamp( uf::vector::dot( a, b ), -1.0f, 1.0f ) );
+		return std::acos( std::clamp( limen::vector::dot( a, b ), -1.0f, 1.0f ) );
 	}
 	// a corner's normal (the half into it): its face's, with those of the faces it meets smoothly round it (each by its corner's angle)
-	V3 cornerNormal( const Mesh& mesh, int32_t half, const uf::stl::vector<V3>& normals ) {
+	V3 cornerNormal( const Mesh& mesh, int32_t half, const limen::stl::vector<V3>& normals ) {
 		const int32_t face = mesh.halves[half].face;
 		V3 sum = normals[face] * angleAt( mesh, half );
-		uf::stl::vector<int32_t> seen = { face };
+		limen::stl::vector<int32_t> seen = { face };
 		bool round = false;
 		int32_t at = half;
 		for ( size_t guard = 0; guard < mesh.halves.size(); ++guard ) { // (one way: across the edge out of it)
 			const int32_t out = mesh.halves[at].next;
-			if ( !uf::polymesh::smooth( mesh, out ) ) break;
+			if ( !limen::polymesh::smooth( mesh, out ) ) break;
 			const int32_t in = opposite( out );
 			const int32_t f = mesh.halves[in].face;
 			if ( f == face ) { round = true; break; }
@@ -134,7 +134,7 @@ namespace {
 		}
 		at = half;
 		for ( size_t guard = 0; !round && guard < mesh.halves.size(); ++guard ) { // (the other: across the edge into it)
-			if ( !uf::polymesh::smooth( mesh, at ) ) break;
+			if ( !limen::polymesh::smooth( mesh, at ) ) break;
 			const int32_t out = opposite( at );
 			const int32_t f = mesh.halves[out].face;
 			if ( std::find( seen.begin(), seen.end(), f ) != seen.end() ) break;
@@ -144,34 +144,34 @@ namespace {
 			at = in;
 		}
 		const V3 n = unit( sum );
-		return uf::vector::dot( n, n ) > 0 ? n : normals[face];
+		return limen::vector::dot( n, n ) > 0 ? n : normals[face];
 	}
 	// a face to rebuild: its corners, material, mapping, the face whose place it takes (its index kept, so a selection of it stays), -1 a new one
 	struct Loop {
-		uf::stl::vector<int32_t> vertices;
+		limen::stl::vector<int32_t> vertices;
 		int32_t material = -1;
 		pod::PolyMesh::Mapping mapping;
 		bool mapped = true; // (false: the world's, as addFace gives it)
 		int32_t place = -1;
 	};
-	Loop loopOf( const Mesh& mesh, int32_t face, uf::stl::vector<int32_t> vertices, bool again = true ) { return { std::move( vertices ), mesh.faces[face].material, mesh.faces[face].mapping, true, again ? face : -1 }; }
+	Loop loopOf( const Mesh& mesh, int32_t face, limen::stl::vector<int32_t> vertices, bool again = true ) { return { std::move( vertices ), mesh.faces[face].material, mesh.faces[face].mapping, true, again ? face : -1 }; }
 	// faces taken out and `loops` added in their place, in `work` (a copy: the caller keeps it only on true; false when a loop cannot be a face);
 	// edge smoothing kept by its ends, or by theirs in `renamed` (a vertex's new one, -1 itself); a vertex left with no face by it goes; `added` the new faces
-	bool remake( Mesh& work, const uf::stl::vector<int32_t>& out, const uf::stl::vector<Loop>& loops, const uf::stl::vector<int32_t>& renamed = {}, uf::stl::vector<int32_t>* added = NULL ) {
+	bool remake( Mesh& work, const limen::stl::vector<int32_t>& out, const limen::stl::vector<Loop>& loops, const limen::stl::vector<int32_t>& renamed = {}, limen::stl::vector<int32_t>* added = NULL ) {
 		struct SmoothEdge { int32_t a, b; pod::PolyMesh::Smooth smooth; };
-		uf::stl::vector<SmoothEdge> smoothEdges;
+		limen::stl::vector<SmoothEdge> smoothEdges;
 		for ( size_t e = 0; e < work.edges.size(); ++e ) if ( !work.edges[e].gone && work.edges[e].smooth != pod::PolyMesh::DEFAULT ) smoothEdges.push_back( { work.halves[e * 2 + 1].vertex, work.halves[e * 2].vertex, work.edges[e].smooth } );
-		uf::stl::vector<bool> had( work.vertices.size(), false );
+		limen::stl::vector<bool> had( work.vertices.size(), false );
 		for ( size_t v = 0; v < work.vertices.size(); ++v ) had[v] = !work.vertices[v].gone && work.vertices[v].edge >= 0;
-		for ( const auto face : out ) uf::polymesh::removeFace( work, face, true );
+		for ( const auto face : out ) limen::polymesh::removeFace( work, face, true );
 		for ( const auto& loop : loops ) {
-			int32_t face = uf::polymesh::addFace( work, loop.vertices, loop.material );
+			int32_t face = limen::polymesh::addFace( work, loop.vertices, loop.material );
 			if ( face < 0 ) return false;
 			if ( loop.place >= 0 && work.faces[loop.place].gone ) { // (added last: moved into the place it takes)
 				work.faces[loop.place] = work.faces[face];
 				work.faces.pop_back();
 				face = loop.place;
-				for ( const auto half : uf::polymesh::halvesOf( work, face ) ) work.halves[half].face = face;
+				for ( const auto half : limen::polymesh::halvesOf( work, face ) ) work.halves[half].face = face;
 			}
 			if ( loop.mapped ) work.faces[face].mapping = loop.mapping;
 			if ( added ) added->emplace_back( face );
@@ -179,15 +179,15 @@ namespace {
 		const auto nameOf = [&]( int32_t v ) { return (size_t) v < renamed.size() && renamed[v] >= 0 ? renamed[v] : v; };
 		for ( const auto& s : smoothEdges ) for ( const auto& [ a, b ] : { std::pair<int32_t, int32_t>{ s.a, s.b }, { nameOf( s.a ), nameOf( s.b ) } } ) {
 			if ( !liveVertex( work, a ) || !liveVertex( work, b ) ) continue;
-			const int32_t half = uf::polymesh::find( work, a, b );
+			const int32_t half = limen::polymesh::find( work, a, b );
 			if ( half >= 0 && work.edges[edgeOf( half )].smooth == pod::PolyMesh::DEFAULT ) work.edges[edgeOf( half )].smooth = s.smooth;
 		}
 		for ( size_t v = 0; v < had.size(); ++v ) if ( had[v] && work.vertices[v].edge < 0 ) work.vertices[v].gone = true;
 		return true;
 	}
 	// a face's corners from one of its halves' end on round (that half's `from` last)
-	uf::stl::vector<int32_t> roundFrom( const Mesh& mesh, int32_t half ) {
-		uf::stl::vector<int32_t> vertices;
+	limen::stl::vector<int32_t> roundFrom( const Mesh& mesh, int32_t half ) {
+		limen::stl::vector<int32_t> vertices;
 		int32_t at = half;
 		do {
 			vertices.emplace_back( mesh.halves[at].vertex );
@@ -198,14 +198,14 @@ namespace {
 	bool liveEdge( const Mesh& mesh, int32_t edge ) { return edge >= 0 && (size_t) edge < mesh.edges.size() && !mesh.edges[edge].gone; }
 }
 
-int32_t uf::polymesh::from( const pod::PolyMesh& mesh, int32_t half ) { return mesh.halves[opposite( half )].vertex; }
-int32_t uf::polymesh::to( const pod::PolyMesh& mesh, int32_t half ) { return mesh.halves[half].vertex; }
-bool uf::polymesh::open( const pod::PolyMesh& mesh, int32_t half ) { return mesh.halves[half].face < 0; }
-bool uf::polymesh::onEdge( const pod::PolyMesh& mesh, int32_t vertex ) {
+int32_t limen::polymesh::from( const pod::PolyMesh& mesh, int32_t half ) { return mesh.halves[opposite( half )].vertex; }
+int32_t limen::polymesh::to( const pod::PolyMesh& mesh, int32_t half ) { return mesh.halves[half].vertex; }
+bool limen::polymesh::open( const pod::PolyMesh& mesh, int32_t half ) { return mesh.halves[half].face < 0; }
+bool limen::polymesh::onEdge( const pod::PolyMesh& mesh, int32_t vertex ) {
 	const int32_t half = mesh.vertices[vertex].edge;
 	return half < 0 || mesh.halves[half].face < 0;
 }
-int32_t uf::polymesh::find( const pod::PolyMesh& mesh, int32_t a, int32_t b ) {
+int32_t limen::polymesh::find( const pod::PolyMesh& mesh, int32_t a, int32_t b ) {
 	const int32_t first = mesh.vertices[a].edge;
 	if ( first < 0 ) return -1;
 	int32_t half = first;
@@ -216,8 +216,8 @@ int32_t uf::polymesh::find( const pod::PolyMesh& mesh, int32_t a, int32_t b ) {
 	} while ( half != first && ++guard < mesh.halves.size() );
 	return -1;
 }
-uf::stl::vector<int32_t> uf::polymesh::halvesOf( const pod::PolyMesh& mesh, int32_t face ) {
-	uf::stl::vector<int32_t> halves;
+limen::stl::vector<int32_t> limen::polymesh::halvesOf( const pod::PolyMesh& mesh, int32_t face ) {
+	limen::stl::vector<int32_t> halves;
 	if ( !::liveFace( mesh, face ) ) return halves;
 	const int32_t first = mesh.faces[face].edge;
 	int32_t half = first;
@@ -227,13 +227,13 @@ uf::stl::vector<int32_t> uf::polymesh::halvesOf( const pod::PolyMesh& mesh, int3
 	} while ( half != first && half >= 0 && halves.size() <= mesh.halves.size() );
 	return halves;
 }
-uf::stl::vector<int32_t> uf::polymesh::verticesOf( const pod::PolyMesh& mesh, int32_t face ) {
-	auto halves = uf::polymesh::halvesOf( mesh, face );
+limen::stl::vector<int32_t> limen::polymesh::verticesOf( const pod::PolyMesh& mesh, int32_t face ) {
+	auto halves = limen::polymesh::halvesOf( mesh, face );
 	for ( auto& half : halves ) half = mesh.halves[half].vertex;
 	return halves;
 }
-uf::stl::vector<int32_t> uf::polymesh::outgoing( const pod::PolyMesh& mesh, int32_t vertex ) {
-	uf::stl::vector<int32_t> halves;
+limen::stl::vector<int32_t> limen::polymesh::outgoing( const pod::PolyMesh& mesh, int32_t vertex ) {
+	limen::stl::vector<int32_t> halves;
 	const int32_t first = mesh.vertices[vertex].edge;
 	if ( first < 0 ) return halves;
 	int32_t half = first;
@@ -243,7 +243,7 @@ uf::stl::vector<int32_t> uf::polymesh::outgoing( const pod::PolyMesh& mesh, int3
 	} while ( half != first && halves.size() <= mesh.halves.size() );
 	return halves;
 }
-size_t uf::polymesh::count( const pod::PolyMesh& mesh, int32_t& vertices, int32_t& edges, int32_t& faces ) {
+size_t limen::polymesh::count( const pod::PolyMesh& mesh, int32_t& vertices, int32_t& edges, int32_t& faces ) {
 	vertices = edges = faces = 0;
 	size_t open = 0;
 	for ( const auto& v : mesh.vertices ) if ( !v.gone ) ++vertices;
@@ -255,11 +255,11 @@ size_t uf::polymesh::count( const pod::PolyMesh& mesh, int32_t& vertices, int32_
 	return open;
 }
 
-int32_t uf::polymesh::addVertex( pod::PolyMesh& mesh, const pod::Vector3f& position ) {
+int32_t limen::polymesh::addVertex( pod::PolyMesh& mesh, const pod::Vector3f& position ) {
 	mesh.vertices.emplace_back( pod::PolyMesh::Vertex{ position } );
 	return (int32_t) mesh.vertices.size() - 1;
 }
-int32_t uf::polymesh::addFace( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& vertices, int32_t material ) {
+int32_t limen::polymesh::addFace( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& vertices, int32_t material ) {
 	const size_t n = vertices.size();
 	if ( n < 3 ) return -1;
 	for ( size_t i = 0; i < n; ++i ) {
@@ -267,17 +267,17 @@ int32_t uf::polymesh::addFace( pod::PolyMesh& mesh, const uf::stl::vector<int32_
 		for ( size_t j = 0; j < i; ++j ) if ( vertices[j] == vertices[i] ) return -1;
 	}
 	struct Side { int32_t half = -1; bool fresh = true, adjust = false; };
-	uf::stl::vector<Side> sides( n );
+	limen::stl::vector<Side> sides( n );
 	for ( size_t i = 0; i < n; ++i ) {
-		if ( !uf::polymesh::onEdge( mesh, vertices[i] ) ) return -1; // (between faces all round: no gap for it)
-		const int32_t half = uf::polymesh::find( mesh, vertices[i], vertices[( i + 1 ) % n] );
+		if ( !limen::polymesh::onEdge( mesh, vertices[i] ) ) return -1; // (between faces all round: no gap for it)
+		const int32_t half = limen::polymesh::find( mesh, vertices[i], vertices[( i + 1 ) % n] );
 		if ( half >= 0 && mesh.halves[half].face >= 0 ) return -1; // (that way round is a face's already)
 		sides[i].half = half;
 		sides[i].fresh = half < 0;
 	}
 	// two of its edges there already that do not follow each other round their vertex: what is between them moved to another gap round it
 	struct Was { int32_t half, next, prev; };
-	uf::stl::vector<Was> was; // (what is relinked, put back if it cannot be)
+	limen::stl::vector<Was> was; // (what is relinked, put back if it cannot be)
 	const auto relink = [&]( int32_t a, int32_t b ) {
 		was.push_back( { a, mesh.halves[a].next, mesh.halves[a].prev } );
 		was.push_back( { b, mesh.halves[b].next, mesh.halves[b].prev } );
@@ -309,7 +309,7 @@ int32_t uf::polymesh::addFace( pod::PolyMesh& mesh, const uf::stl::vector<int32_
 	mesh.faces[face].edge = sides[n - 1].half;
 	mesh.faces[face].material = material;
 	// (its halves' links, and the open sides' round them, set after: what is read here is as it was)
-	uf::stl::vector<std::pair<int32_t, int32_t>> links;
+	limen::stl::vector<std::pair<int32_t, int32_t>> links;
 	for ( size_t i = 0; i < n; ++i ) {
 		const size_t ii = ( i + 1 ) % n;
 		const int32_t vertex = vertices[ii];
@@ -338,13 +338,13 @@ int32_t uf::polymesh::addFace( pod::PolyMesh& mesh, const uf::stl::vector<int32_
 	}
 	for ( const auto& [ a, b ] : links ) ::join( mesh, a, b );
 	for ( size_t i = 0; i < n; ++i ) if ( sides[i].adjust ) ::adjust( mesh, vertices[i] );
-	mesh.faces[face].mapping = uf::polymesh::mappingOf( uf::polymesh::normal( mesh, face ) );
+	mesh.faces[face].mapping = limen::polymesh::mappingOf( limen::polymesh::normal( mesh, face ) );
 	return face;
 }
-void uf::polymesh::removeFace( pod::PolyMesh& mesh, int32_t face, bool keepVertices ) {
+void limen::polymesh::removeFace( pod::PolyMesh& mesh, int32_t face, bool keepVertices ) {
 	if ( !::liveFace( mesh, face ) ) return;
-	uf::stl::vector<int32_t> dead, around;
-	for ( const auto half : uf::polymesh::halvesOf( mesh, face ) ) {
+	limen::stl::vector<int32_t> dead, around;
+	for ( const auto half : limen::polymesh::halvesOf( mesh, face ) ) {
 		mesh.halves[half].face = -1;
 		if ( mesh.halves[opposite( half )].face < 0 ) dead.emplace_back( edgeOf( half ) );
 		around.emplace_back( mesh.halves[half].vertex );
@@ -369,19 +369,19 @@ void uf::polymesh::removeFace( pod::PolyMesh& mesh, int32_t face, bool keepVerti
 	}
 	for ( const auto vertex : around ) if ( !mesh.vertices[vertex].gone ) ::adjust( mesh, vertex );
 }
-void uf::polymesh::removeVertex( pod::PolyMesh& mesh, int32_t vertex ) {
+void limen::polymesh::removeVertex( pod::PolyMesh& mesh, int32_t vertex ) {
 	if ( !::liveVertex( mesh, vertex ) ) return;
-	uf::stl::vector<int32_t> faces;
-	for ( const auto half : uf::polymesh::outgoing( mesh, vertex ) ) {
+	limen::stl::vector<int32_t> faces;
+	for ( const auto half : limen::polymesh::outgoing( mesh, vertex ) ) {
 		const int32_t face = mesh.halves[half].face;
 		if ( face >= 0 && std::find( faces.begin(), faces.end(), face ) == faces.end() ) faces.emplace_back( face );
 	}
-	for ( const auto face : faces ) uf::polymesh::removeFace( mesh, face );
+	for ( const auto face : faces ) limen::polymesh::removeFace( mesh, face );
 	mesh.vertices[vertex].gone = true;
 	mesh.vertices[vertex].edge = -1;
 }
-void uf::polymesh::compact( pod::PolyMesh& mesh ) {
-	uf::stl::vector<int32_t> vertices( mesh.vertices.size(), -1 ), edges( mesh.edges.size(), -1 ), faces( mesh.faces.size(), -1 );
+void limen::polymesh::compact( pod::PolyMesh& mesh ) {
+	limen::stl::vector<int32_t> vertices( mesh.vertices.size(), -1 ), edges( mesh.edges.size(), -1 ), faces( mesh.faces.size(), -1 );
 	pod::PolyMesh out;
 	out.materials = mesh.materials;
 	out.smoothing = mesh.smoothing;
@@ -404,33 +404,33 @@ void uf::polymesh::compact( pod::PolyMesh& mesh ) {
 	for ( auto& f : out.faces ) f.edge = half( f.edge );
 	mesh = std::move( out );
 }
-void uf::polymesh::flip( pod::PolyMesh& mesh ) {
+void limen::polymesh::flip( pod::PolyMesh& mesh ) {
 	pod::PolyMesh out;
 	out.materials = mesh.materials;
 	out.smoothing = mesh.smoothing;
-	uf::stl::vector<int32_t> index( mesh.vertices.size(), -1 );
-	for ( size_t v = 0; v < mesh.vertices.size(); ++v ) if ( !mesh.vertices[v].gone ) { index[v] = uf::polymesh::addVertex( out, mesh.vertices[v].position ); out.vertices[index[v]].paint = mesh.vertices[v].paint; }
+	limen::stl::vector<int32_t> index( mesh.vertices.size(), -1 );
+	for ( size_t v = 0; v < mesh.vertices.size(); ++v ) if ( !mesh.vertices[v].gone ) { index[v] = limen::polymesh::addVertex( out, mesh.vertices[v].position ); out.vertices[index[v]].paint = mesh.vertices[v].paint; }
 	for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
-		auto loop = uf::polymesh::verticesOf( mesh, (int32_t) f );
+		auto loop = limen::polymesh::verticesOf( mesh, (int32_t) f );
 		std::reverse( loop.begin(), loop.end() );
 		for ( auto& v : loop ) v = index[v];
-		const int32_t face = uf::polymesh::addFace( out, loop, mesh.faces[f].material );
+		const int32_t face = limen::polymesh::addFace( out, loop, mesh.faces[f].material );
 		if ( face >= 0 ) out.faces[face].mapping = mesh.faces[f].mapping;
 	}
 	for ( size_t e = 0; e < mesh.edges.size(); ++e ) if ( !mesh.edges[e].gone && mesh.edges[e].smooth != pod::PolyMesh::DEFAULT ) {
-		const int32_t half = uf::polymesh::find( out, index[mesh.halves[e * 2].vertex], index[mesh.halves[e * 2 + 1].vertex] );
+		const int32_t half = limen::polymesh::find( out, index[mesh.halves[e * 2].vertex], index[mesh.halves[e * 2 + 1].vertex] );
 		if ( half >= 0 ) out.edges[edgeOf( half )].smooth = mesh.edges[e].smooth;
 	}
 	mesh = std::move( out );
 }
-int32_t uf::polymesh::material( pod::PolyMesh& mesh, const uf::stl::string& name ) {
+int32_t limen::polymesh::material( pod::PolyMesh& mesh, const limen::stl::string& name ) {
 	for ( size_t i = 0; i < mesh.materials.size(); ++i ) if ( mesh.materials[i] == name ) return (int32_t) i;
 	mesh.materials.emplace_back( name );
 	return (int32_t) mesh.materials.size() - 1;
 }
 
-bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, const pod::Vector3f& offset, uf::stl::vector<int32_t>* added ) {
-	uf::stl::vector<int32_t> region;
+bool limen::polymesh::extrude( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& faces, const pod::Vector3f& offset, limen::stl::vector<int32_t>* added ) {
+	limen::stl::vector<int32_t> region;
 	for ( const auto face : faces ) {
 		if ( !::liveFace( mesh, face ) ) return false;
 		if ( std::find( region.begin(), region.end(), face ) == region.end() ) region.emplace_back( face );
@@ -438,18 +438,18 @@ bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>&
 	if ( region.empty() ) return false;
 	const auto inRegion = [&]( int32_t face ) { return face >= 0 && std::find( region.begin(), region.end(), face ) != region.end(); };
 	// its rim: its halves whose other side is not of it (open, or another face's)
-	uf::stl::vector<int32_t> rim;
-	for ( const auto face : region ) for ( const auto half : uf::polymesh::halvesOf( mesh, face ) ) if ( !inRegion( mesh.halves[opposite( half )].face ) ) rim.emplace_back( half );
+	limen::stl::vector<int32_t> rim;
+	for ( const auto face : region ) for ( const auto half : limen::polymesh::halvesOf( mesh, face ) ) if ( !inRegion( mesh.halves[opposite( half )].face ) ) rim.emplace_back( half );
 	Mesh work = mesh;
 	// (a vertex on its rim: a new one moved, the old one kept by its walls and what is outside it; one within it moved)
-	uf::stl::vector<int32_t> renamed( mesh.vertices.size(), -1 );
-	for ( const auto half : rim ) for ( const auto v : { uf::polymesh::from( mesh, half ), uf::polymesh::to( mesh, half ) } ) {
-		if ( renamed[v] < 0 ) { renamed[v] = uf::polymesh::addVertex( work, mesh.vertices[v].position + offset ); work.vertices[renamed[v]].paint = mesh.vertices[v].paint; }
+	limen::stl::vector<int32_t> renamed( mesh.vertices.size(), -1 );
+	for ( const auto half : rim ) for ( const auto v : { limen::polymesh::from( mesh, half ), limen::polymesh::to( mesh, half ) } ) {
+		if ( renamed[v] < 0 ) { renamed[v] = limen::polymesh::addVertex( work, mesh.vertices[v].position + offset ); work.vertices[renamed[v]].paint = mesh.vertices[v].paint; }
 	}
-	uf::stl::vector<bool> moved( mesh.vertices.size(), false );
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<bool> moved( mesh.vertices.size(), false );
+	limen::stl::vector<::Loop> loops;
 	for ( const auto face : region ) {
-		auto vertices = uf::polymesh::verticesOf( mesh, face );
+		auto vertices = limen::polymesh::verticesOf( mesh, face );
 		for ( auto& v : vertices ) {
 			if ( renamed[v] >= 0 ) { v = renamed[v]; continue; }
 			if ( !moved[v] ) { work.vertices[v].position = work.vertices[v].position + offset; moved[v] = true; }
@@ -458,12 +458,12 @@ bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>&
 	}
 	const size_t walls = loops.size();
 	for ( const auto half : rim ) {
-		const int32_t a = uf::polymesh::from( mesh, half ), b = uf::polymesh::to( mesh, half );
+		const int32_t a = limen::polymesh::from( mesh, half ), b = limen::polymesh::to( mesh, half );
 		::Loop wall = ::loopOf( mesh, mesh.halves[half].face, { a, b, renamed[b], renamed[a] }, false );
 		wall.mapped = false;
 		loops.emplace_back( std::move( wall ) );
 	}
-	uf::stl::vector<int32_t> faced;
+	limen::stl::vector<int32_t> faced;
 	if ( !::remake( work, region, loops, renamed, &faced ) ) return false;
 	// (a wall's texture the world's, as big as its face's)
 	for ( size_t i = walls; i < faced.size(); ++i ) work.faces[faced[i]].mapping.scale = loops[i].mapping.scale;
@@ -471,8 +471,8 @@ bool uf::polymesh::extrude( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>&
 	mesh = std::move( work );
 	return true;
 }
-int32_t uf::polymesh::merge( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& vertices ) {
-	uf::stl::vector<int32_t> those;
+int32_t limen::polymesh::merge( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& vertices ) {
+	limen::stl::vector<int32_t> those;
 	for ( const auto v : vertices ) {
 		if ( !::liveVertex( mesh, v ) ) return -1;
 		if ( std::find( those.begin(), those.end(), v ) == those.end() ) those.emplace_back( v );
@@ -484,18 +484,18 @@ int32_t uf::polymesh::merge( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>
 	float paint = 0;
 	for ( const auto v : those ) { middle = middle + mesh.vertices[v].position; paint += mesh.vertices[v].paint; }
 	middle = middle * ( 1.0f / those.size() );
-	uf::stl::vector<int32_t> renamed( mesh.vertices.size(), -1 ), faces;
+	limen::stl::vector<int32_t> renamed( mesh.vertices.size(), -1 ), faces;
 	for ( const auto v : those ) {
 		renamed[v] = one;
-		for ( const auto half : uf::polymesh::outgoing( mesh, v ) ) {
+		for ( const auto half : limen::polymesh::outgoing( mesh, v ) ) {
 			const int32_t face = mesh.halves[half].face;
 			if ( face >= 0 && std::find( faces.begin(), faces.end(), face ) == faces.end() ) faces.emplace_back( face );
 		}
 	}
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<::Loop> loops;
 	for ( const auto face : faces ) {
-		uf::stl::vector<int32_t> loop;
-		for ( auto v : uf::polymesh::verticesOf( mesh, face ) ) {
+		limen::stl::vector<int32_t> loop;
+		for ( auto v : limen::polymesh::verticesOf( mesh, face ) ) {
 			if ( renamed[v] >= 0 ) v = renamed[v];
 			if ( loop.empty() || loop.back() != v ) loop.emplace_back( v );
 		}
@@ -511,19 +511,19 @@ int32_t uf::polymesh::merge( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>
 	mesh = std::move( work );
 	return one;
 }
-int32_t uf::polymesh::collapse( pod::PolyMesh& mesh, int32_t edge ) {
+int32_t limen::polymesh::collapse( pod::PolyMesh& mesh, int32_t edge ) {
 	if ( !::liveEdge( mesh, edge ) ) return -1;
-	return uf::polymesh::merge( mesh, { mesh.halves[edge * 2 + 1].vertex, mesh.halves[edge * 2].vertex } );
+	return limen::polymesh::merge( mesh, { mesh.halves[edge * 2 + 1].vertex, mesh.halves[edge * 2].vertex } );
 }
-int32_t uf::polymesh::split( pod::PolyMesh& mesh, int32_t edge, float t ) {
+int32_t limen::polymesh::split( pod::PolyMesh& mesh, int32_t edge, float t ) {
 	if ( !::liveEdge( mesh, edge ) || !( t > 0 && t < 1 ) ) return -1;
 	const int32_t a = mesh.halves[edge * 2 + 1].vertex, b = mesh.halves[edge * 2].vertex;
 	const auto smooth = mesh.edges[edge].smooth;
 	Mesh work = mesh;
-	const int32_t v = uf::polymesh::addVertex( work, mesh.vertices[a].position + ( mesh.vertices[b].position - mesh.vertices[a].position ) * t );
+	const int32_t v = limen::polymesh::addVertex( work, mesh.vertices[a].position + ( mesh.vertices[b].position - mesh.vertices[a].position ) * t );
 	work.vertices[v].paint = mesh.vertices[a].paint + ( mesh.vertices[b].paint - mesh.vertices[a].paint ) * t;
-	uf::stl::vector<int32_t> faces;
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<int32_t> faces;
+	limen::stl::vector<::Loop> loops;
 	for ( const int32_t half : { edge * 2, edge * 2 + 1 } ) {
 		const int32_t face = mesh.halves[half].face;
 		if ( face < 0 ) continue;
@@ -534,21 +534,21 @@ int32_t uf::polymesh::split( pod::PolyMesh& mesh, int32_t edge, float t ) {
 	}
 	if ( !::remake( work, faces, loops ) ) return -1;
 	for ( const auto& [ x, y ] : { std::pair<int32_t, int32_t>{ a, v }, { v, b } } ) {
-		const int32_t half = uf::polymesh::find( work, x, y );
+		const int32_t half = limen::polymesh::find( work, x, y );
 		if ( half >= 0 ) work.edges[edgeOf( half )].smooth = smooth;
 	}
 	mesh = std::move( work );
 	return v;
 }
-bool uf::polymesh::connect( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
-	if ( !::liveVertex( mesh, a ) || !::liveVertex( mesh, b ) || a == b || uf::polymesh::find( mesh, a, b ) >= 0 ) return false;
-	for ( const auto out : uf::polymesh::outgoing( mesh, a ) ) {
+bool limen::polymesh::connect( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
+	if ( !::liveVertex( mesh, a ) || !::liveVertex( mesh, b ) || a == b || limen::polymesh::find( mesh, a, b ) >= 0 ) return false;
+	for ( const auto out : limen::polymesh::outgoing( mesh, a ) ) {
 		const int32_t face = mesh.halves[out].face;
 		if ( face < 0 ) continue;
 		const auto loop = ::roundFrom( mesh, out ); // (b's from a's next on, a last)
 		const auto at = std::find( loop.begin(), loop.end(), b );
 		if ( at == loop.end() ) continue;
-		uf::stl::vector<int32_t> one( loop.begin(), at + 1 ), other( at, loop.end() );
+		limen::stl::vector<int32_t> one( loop.begin(), at + 1 ), other( at, loop.end() );
 		one.insert( one.begin(), a );
 		Mesh work = mesh;
 		if ( !::remake( work, { face }, { ::loopOf( mesh, face, std::move( one ) ), ::loopOf( mesh, face, std::move( other ), false ) } ) ) return false;
@@ -557,7 +557,7 @@ bool uf::polymesh::connect( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
 	}
 	return false;
 }
-bool uf::polymesh::dissolve( pod::PolyMesh& mesh, int32_t edge ) {
+bool limen::polymesh::dissolve( pod::PolyMesh& mesh, int32_t edge ) {
 	if ( !::liveEdge( mesh, edge ) ) return false;
 	const int32_t half = edge * 2, other = edge * 2 + 1;
 	const int32_t face = mesh.halves[half].face, beside = mesh.halves[other].face;
@@ -571,41 +571,41 @@ bool uf::polymesh::dissolve( pod::PolyMesh& mesh, int32_t edge ) {
 	return true;
 }
 
-bool uf::polymesh::clip( pod::PolyMesh& mesh, const pod::Vector3f& point, const pod::Vector3f& normal, int keep, bool cap ) {
+bool limen::polymesh::clip( pod::PolyMesh& mesh, const pod::Vector3f& point, const pod::Vector3f& normal, int keep, bool cap ) {
 	const V3 n = ::unit( normal );
-	if ( uf::vector::dot( n, n ) <= 0 ) return false;
+	if ( limen::vector::dot( n, n ) <= 0 ) return false;
 	Mesh work = mesh;
 	float extent = 1;
 	for ( const auto& v : work.vertices ) if ( !v.gone ) extent = std::max( extent, ::length( v.position - point ) );
 	const float eps = 1.0e-5f * extent;
-	const auto side = [&]( int32_t v ) { return uf::vector::dot( work.vertices[v].position - point, n ); };
+	const auto side = [&]( int32_t v ) { return limen::vector::dot( work.vertices[v].position - point, n ); };
 	// (an edge across it cut where it crosses; rebuilding a cut's faces can recreate their open sides' edges, so repeat till none is left)
 	for ( size_t guard = 0, cut = 1; cut && guard < 4; ++guard ) {
 		cut = 0;
 		for ( size_t e = 0; e < work.edges.size(); ++e ) if ( !work.edges[e].gone ) {
 			const float da = side( work.halves[e * 2 + 1].vertex ), db = side( work.halves[e * 2].vertex );
 			if ( !( ( da < -eps && db > eps ) || ( da > eps && db < -eps ) ) ) continue;
-			if ( uf::polymesh::split( work, (int32_t) e, da / ( da - db ) ) < 0 ) return false;
+			if ( limen::polymesh::split( work, (int32_t) e, da / ( da - db ) ) < 0 ) return false;
 			++cut;
 		}
 	}
 	// (a face across it cut between its corners on it, in order along the cut)
-	const auto across = [&]( int32_t face, uf::stl::vector<int32_t>& on ) {
+	const auto across = [&]( int32_t face, limen::stl::vector<int32_t>& on ) {
 		bool front = false, back = false;
 		on.clear();
-		for ( const auto v : uf::polymesh::verticesOf( work, face ) ) {
+		for ( const auto v : limen::polymesh::verticesOf( work, face ) ) {
 			const float d = side( v );
 			if ( d > eps ) front = true; else if ( d < -eps ) back = true; else on.emplace_back( v );
 		}
 		return front && back;
 	};
-	uf::stl::vector<int32_t> on;
+	limen::stl::vector<int32_t> on;
 	for ( size_t guard = 0; guard <= work.faces.size() * 2; ++guard ) {
 		bool cut = false;
 		for ( size_t f = 0; f < work.faces.size() && !cut; ++f ) if ( !work.faces[f].gone && across( (int32_t) f, on ) ) {
-			const V3 along = uf::vector::cross( n, uf::polymesh::normal( work, (int32_t) f ) );
-			std::sort( on.begin(), on.end(), [&]( int32_t a, int32_t b ) { return uf::vector::dot( work.vertices[a].position, along ) < uf::vector::dot( work.vertices[b].position, along ); } );
-			for ( size_t k = 0; k + 1 < on.size() && !cut; k += 2 ) cut = uf::polymesh::connect( work, on[k], on[k + 1] );
+			const V3 along = limen::vector::cross( n, limen::polymesh::normal( work, (int32_t) f ) );
+			std::sort( on.begin(), on.end(), [&]( int32_t a, int32_t b ) { return limen::vector::dot( work.vertices[a].position, along ) < limen::vector::dot( work.vertices[b].position, along ); } );
+			for ( size_t k = 0; k + 1 < on.size() && !cut; k += 2 ) cut = limen::polymesh::connect( work, on[k], on[k + 1] );
 			if ( !cut ) return false;
 		}
 		if ( !cut ) break;
@@ -614,59 +614,59 @@ bool uf::polymesh::clip( pod::PolyMesh& mesh, const pod::Vector3f& point, const 
 		// (a face on the side not kept goes; one on the plane goes when it faces the side not kept)
 		for ( size_t f = 0; f < work.faces.size(); ++f ) if ( !work.faces[f].gone ) {
 			bool off = false, flat = true;
-			for ( const auto v : uf::polymesh::verticesOf( work, (int32_t) f ) ) {
+			for ( const auto v : limen::polymesh::verticesOf( work, (int32_t) f ) ) {
 				const float d = side( v ) * keep;
 				if ( d < -eps ) off = true;
 				if ( std::fabs( d ) > eps ) flat = false;
 			}
-			if ( flat ) off = uf::vector::dot( uf::polymesh::normal( work, (int32_t) f ), n ) * keep > 0;
-			if ( off ) uf::polymesh::removeFace( work, (int32_t) f );
+			if ( flat ) off = limen::vector::dot( limen::polymesh::normal( work, (int32_t) f ), n ) * keep > 0;
+			if ( off ) limen::polymesh::removeFace( work, (int32_t) f );
 		}
 		// (the opening along it closed: a face round each loop of open sides on it)
 		if ( cap ) {
-			uf::stl::vector<bool> seen( work.halves.size(), false );
+			limen::stl::vector<bool> seen( work.halves.size(), false );
 			for ( size_t h = 0; h < work.halves.size(); ++h ) {
 				if ( seen[h] || work.edges[edgeOf( (int32_t) h )].gone || work.halves[h].face >= 0 ) continue;
-				uf::stl::vector<int32_t> loop;
+				limen::stl::vector<int32_t> loop;
 				bool flat = true;
 				int32_t at = (int32_t) h;
 				do {
 					seen[at] = true;
-					loop.emplace_back( uf::polymesh::from( work, at ) );
+					loop.emplace_back( limen::polymesh::from( work, at ) );
 					flat = flat && std::fabs( side( work.halves[at].vertex ) ) <= eps;
 					at = work.halves[at].next;
 				} while ( at != (int32_t) h && at >= 0 && loop.size() <= work.halves.size() );
 				if ( !flat || loop.size() < 3 ) continue;
 				const int32_t beside = work.halves[opposite( (int32_t) h )].face;
-				if ( uf::polymesh::addFace( work, loop, beside >= 0 ? work.faces[beside].material : -1 ) < 0 ) return false;
+				if ( limen::polymesh::addFace( work, loop, beside >= 0 ? work.faces[beside].material : -1 ) < 0 ) return false;
 			}
 		}
 	}
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* added ) {
-	uf::stl::vector<int32_t> list;
+bool limen::polymesh::inset( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& faces, float amount, limen::stl::vector<int32_t>* added ) {
+	limen::stl::vector<int32_t> list;
 	for ( const auto face : faces ) {
 		if ( !::liveFace( mesh, face ) ) return false;
 		if ( std::find( list.begin(), list.end(), face ) == list.end() ) list.emplace_back( face );
 	}
 	if ( list.empty() ) return false;
 	Mesh work = mesh;
-	uf::stl::vector<int32_t> rings;
+	limen::stl::vector<int32_t> rings;
 	for ( const auto face : list ) {
-		const V3 normal = uf::polymesh::normal( work, face );
-		if ( uf::vector::dot( normal, normal ) <= 0 ) return false;
-		uf::stl::vector<int32_t> ring;
-		if ( !uf::polymesh::extrude( work, { face }, { 0, 0, 0 }, &ring ) ) return false;
+		const V3 normal = limen::polymesh::normal( work, face );
+		if ( limen::vector::dot( normal, normal ) <= 0 ) return false;
+		limen::stl::vector<int32_t> ring;
+		if ( !limen::polymesh::extrude( work, { face }, { 0, 0, 0 }, &ring ) ) return false;
 		// (each corner in along its two sides' inward normals, as far as puts both sides `amount` in: a mitre)
-		const auto corners = uf::polymesh::verticesOf( work, face );
+		const auto corners = limen::polymesh::verticesOf( work, face );
 		const auto points = ::positionsOf( work, face );
 		const size_t count = corners.size();
 		for ( size_t i = 0; i < count; ++i ) {
 			const V3& p = points[i];
-			const V3 in = ::unit( uf::vector::cross( normal, p - points[( i + count - 1 ) % count] ) ), out = ::unit( uf::vector::cross( normal, points[( i + 1 ) % count] - p ) );
-			const float c = 1.0f + uf::vector::dot( in, out );
+			const V3 in = ::unit( limen::vector::cross( normal, p - points[( i + count - 1 ) % count] ) ), out = ::unit( limen::vector::cross( normal, points[( i + 1 ) % count] - p ) );
+			const float c = 1.0f + limen::vector::dot( in, out );
 			if ( c < 1.0e-4f ) return false; // (a corner turned back on itself)
 			work.vertices[corners[i]].position = p + ( in + out ) * ( amount / c );
 		}
@@ -676,9 +676,9 @@ bool uf::polymesh::inset( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& f
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& edges, float width, uf::stl::vector<int32_t>* added ) {
+bool limen::polymesh::bevel( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& edges, float width, limen::stl::vector<int32_t>* added ) {
 	if ( !( width > 0 ) ) return false;
-	uf::stl::vector<int32_t> list, ends;
+	limen::stl::vector<int32_t> list, ends;
 	for ( const auto edge : edges ) {
 		if ( !::liveEdge( mesh, edge ) ) return false;
 		if ( std::find( list.begin(), list.end(), edge ) != list.end() ) continue;
@@ -686,7 +686,7 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 		for ( const int32_t v : { mesh.halves[edge * 2 + 1].vertex, mesh.halves[edge * 2].vertex } ) {
 			if ( std::find( ends.begin(), ends.end(), v ) != ends.end() ) return false; // (two chosen edges at it)
 			ends.emplace_back( v );
-			const auto out = uf::polymesh::outgoing( mesh, v );
+			const auto out = limen::polymesh::outgoing( mesh, v );
 			if ( out.size() != 3 ) return false;
 			for ( const auto half : out ) if ( mesh.halves[half].face < 0 || mesh.halves[opposite( half )].face < 0 ) return false;
 		}
@@ -698,13 +698,13 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 		const V3 d = mesh.vertices[toward].position - mesh.vertices[v].position;
 		const float l = ::length( d );
 		if ( !( width < l ) ) return -1;
-		const int32_t vertex = uf::polymesh::addVertex( work, mesh.vertices[v].position + d * ( width / l ) );
+		const int32_t vertex = limen::polymesh::addVertex( work, mesh.vertices[v].position + d * ( width / l ) );
 		work.vertices[vertex].paint = mesh.vertices[v].paint;
 		return vertex;
 	};
-	struct Swap { int32_t face, vertex; uf::stl::vector<int32_t> with; };
-	uf::stl::vector<Swap> swaps;
-	uf::stl::vector<::Loop> chamfers;
+	struct Swap { int32_t face, vertex; limen::stl::vector<int32_t> with; };
+	limen::stl::vector<Swap> swaps;
+	limen::stl::vector<::Loop> chamfers;
 	const auto& H = mesh.halves;
 	for ( const auto edge : list ) {
 		// (its half a to b in one face, b to a in the other; at a the third face has x2, a, x1 round it, at b y1, b, y2)
@@ -712,7 +712,7 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 		const int32_t f1 = H[h].face, f2 = H[o].face;
 		if ( f1 == f2 ) return false;
 		const int32_t a = H[o].vertex, b = H[h].vertex;
-		const int32_t x1 = uf::polymesh::from( mesh, H[h].prev ), x2 = H[H[o].next].vertex, y1 = H[H[h].next].vertex, y2 = uf::polymesh::from( mesh, H[o].prev );
+		const int32_t x1 = limen::polymesh::from( mesh, H[h].prev ), x2 = H[H[o].next].vertex, y1 = H[H[h].next].vertex, y2 = limen::polymesh::from( mesh, H[o].prev );
 		const int32_t f3 = H[opposite( H[h].prev )].face, f4 = H[opposite( H[h].next )].face;
 		if ( f3 != H[opposite( H[o].next )].face || f4 != H[opposite( H[o].prev )].face ) return false;
 		const int32_t a1 = along( a, x1 ), a2 = along( a, x2 ), b1 = along( b, y1 ), b2 = along( b, y2 );
@@ -724,12 +724,12 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 		chamfer.mapped = false;
 		chamfers.emplace_back( std::move( chamfer ) );
 	}
-	uf::stl::vector<int32_t> out;
+	limen::stl::vector<int32_t> out;
 	for ( const auto& swap : swaps ) if ( std::find( out.begin(), out.end(), swap.face ) == out.end() ) out.emplace_back( swap.face );
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<::Loop> loops;
 	for ( const auto face : out ) {
-		uf::stl::vector<int32_t> corners;
-		for ( const auto v : uf::polymesh::verticesOf( mesh, face ) ) {
+		limen::stl::vector<int32_t> corners;
+		for ( const auto v : limen::polymesh::verticesOf( mesh, face ) ) {
 			const auto it = std::find_if( swaps.begin(), swaps.end(), [&]( const Swap& s ) { return s.face == face && s.vertex == v; } );
 			if ( it == swaps.end() ) corners.emplace_back( v ); else corners.insert( corners.end(), it->with.begin(), it->with.end() );
 		}
@@ -737,21 +737,21 @@ bool uf::polymesh::bevel( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& e
 	}
 	const size_t first = loops.size();
 	loops.insert( loops.end(), chamfers.begin(), chamfers.end() );
-	uf::stl::vector<int32_t> faced;
+	limen::stl::vector<int32_t> faced;
 	if ( !::remake( work, out, loops, {}, &faced ) ) return false;
 	// (a chamfer's texture the world's, as big as its face's)
 	for ( size_t i = first; i < faced.size(); ++i ) {
 		const auto scale = loops[i].mapping.scale;
-		work.faces[faced[i]].mapping = uf::polymesh::mappingOf( uf::polymesh::normal( work, faced[i] ) );
+		work.faces[faced[i]].mapping = limen::polymesh::mappingOf( limen::polymesh::normal( work, faced[i] ) );
 		work.faces[faced[i]].mapping.scale = scale;
 	}
 	if ( added ) added->assign( faced.begin() + first, faced.end() );
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::vector<int32_t>* added ) {
+bool limen::polymesh::bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, limen::stl::vector<int32_t>* added ) {
 	if ( !::liveFace( mesh, a ) || !::liveFace( mesh, b ) || a == b ) return false;
-	const auto A = uf::polymesh::verticesOf( mesh, a ), B = uf::polymesh::verticesOf( mesh, b );
+	const auto A = limen::polymesh::verticesOf( mesh, a ), B = limen::polymesh::verticesOf( mesh, b );
 	const size_t n = A.size();
 	if ( B.size() != n ) return false;
 	for ( const auto v : A ) if ( std::find( B.begin(), B.end(), v ) != B.end() ) return false;
@@ -760,25 +760,25 @@ bool uf::polymesh::bridge( pod::PolyMesh& mesh, int32_t a, int32_t b, uf::stl::v
 	float least = INFINITY;
 	for ( size_t s = 0; s < n; ++s ) {
 		float sum = 0;
-		for ( size_t i = 0; i < n; ++i ) { const V3 d = mesh.vertices[A[i]].position - mesh.vertices[B[( s + n - i ) % n]].position; sum += uf::vector::dot( d, d ); }
+		for ( size_t i = 0; i < n; ++i ) { const V3 d = mesh.vertices[A[i]].position - mesh.vertices[B[( s + n - i ) % n]].position; sum += limen::vector::dot( d, d ); }
 		if ( sum < least ) { least = sum; shift = s; }
 	}
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<::Loop> loops;
 	for ( size_t i = 0; i < n; ++i ) {
 		::Loop side = ::loopOf( mesh, a, { A[i], A[( i + 1 ) % n], B[( shift + 2 * n - i - 1 ) % n], B[( shift + n - i ) % n] }, false );
 		side.mapped = false;
 		loops.emplace_back( std::move( side ) );
 	}
 	Mesh work = mesh;
-	uf::stl::vector<int32_t> faced;
+	limen::stl::vector<int32_t> faced;
 	if ( !::remake( work, { a, b }, loops, {}, &faced ) ) return false;
 	for ( const auto f : faced ) work.faces[f].mapping.scale = mesh.faces[a].mapping.scale;
 	if ( added ) *added = faced;
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, float amount, uf::stl::vector<int32_t>* added ) {
-	uf::stl::vector<int32_t> region;
+bool limen::polymesh::thicken( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& faces, float amount, limen::stl::vector<int32_t>* added ) {
+	limen::stl::vector<int32_t> region;
 	for ( const auto face : faces ) {
 		if ( !::liveFace( mesh, face ) ) return false;
 		if ( std::find( region.begin(), region.end(), face ) == region.end() ) region.emplace_back( face );
@@ -786,48 +786,48 @@ bool uf::polymesh::thicken( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>&
 	if ( region.empty() ) return false;
 	const auto inRegion = [&]( int32_t face ) { return face >= 0 && std::find( region.begin(), region.end(), face ) != region.end(); };
 	// (its rim: each edge of it open beyond it; one another face has is not a surface's)
-	uf::stl::vector<int32_t> rim;
-	for ( const auto face : region ) for ( const auto half : uf::polymesh::halvesOf( mesh, face ) ) {
+	limen::stl::vector<int32_t> rim;
+	for ( const auto face : region ) for ( const auto half : limen::polymesh::halvesOf( mesh, face ) ) {
 		const int32_t other = mesh.halves[opposite( half )].face;
 		if ( other < 0 ) rim.emplace_back( half ); else if ( !inRegion( other ) ) return false;
 	}
 	Mesh work = mesh;
 	// (each corner behind it along the normals of its faces in it)
-	uf::stl::vector<V3> normals( mesh.vertices.size(), V3{ 0, 0, 0 } );
-	for ( const auto face : region ) { const V3 normal = uf::polymesh::normal( mesh, face ); for ( const auto v : uf::polymesh::verticesOf( mesh, face ) ) normals[v] = normals[v] + normal; }
-	uf::stl::vector<int32_t> behind( mesh.vertices.size(), -1 );
-	for ( size_t v = 0; v < normals.size(); ++v ) if ( uf::vector::dot( normals[v], normals[v] ) > 0 ) { behind[v] = uf::polymesh::addVertex( work, mesh.vertices[v].position - ::unit( normals[v] ) * amount ); work.vertices[behind[v]].paint = mesh.vertices[v].paint; }
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<V3> normals( mesh.vertices.size(), V3{ 0, 0, 0 } );
+	for ( const auto face : region ) { const V3 normal = limen::polymesh::normal( mesh, face ); for ( const auto v : limen::polymesh::verticesOf( mesh, face ) ) normals[v] = normals[v] + normal; }
+	limen::stl::vector<int32_t> behind( mesh.vertices.size(), -1 );
+	for ( size_t v = 0; v < normals.size(); ++v ) if ( limen::vector::dot( normals[v], normals[v] ) > 0 ) { behind[v] = limen::polymesh::addVertex( work, mesh.vertices[v].position - ::unit( normals[v] ) * amount ); work.vertices[behind[v]].paint = mesh.vertices[v].paint; }
+	limen::stl::vector<::Loop> loops;
 	for ( const auto face : region ) {
-		auto corners = uf::polymesh::verticesOf( mesh, face );
+		auto corners = limen::polymesh::verticesOf( mesh, face );
 		std::reverse( corners.begin(), corners.end() );
 		for ( auto& v : corners ) v = behind[v];
 		loops.emplace_back( ::loopOf( mesh, face, std::move( corners ), false ) );
 	}
 	const size_t walls = loops.size();
 	for ( const auto half : rim ) {
-		const int32_t x = uf::polymesh::from( mesh, half ), y = uf::polymesh::to( mesh, half );
+		const int32_t x = limen::polymesh::from( mesh, half ), y = limen::polymesh::to( mesh, half );
 		::Loop wall = ::loopOf( mesh, mesh.halves[half].face, { y, x, behind[x], behind[y] }, false );
 		wall.mapped = false;
 		loops.emplace_back( std::move( wall ) );
 	}
-	uf::stl::vector<int32_t> faced;
+	limen::stl::vector<int32_t> faced;
 	if ( !::remake( work, {}, loops, {}, &faced ) ) return false;
 	for ( size_t i = walls; i < faced.size(); ++i ) work.faces[faced[i]].mapping.scale = loops[i].mapping.scale;
 	if ( added ) *added = faced;
 	mesh = std::move( work );
 	return true;
 }
-bool uf::polymesh::mirror( pod::PolyMesh& mesh, const pod::Vector3f& point, const pod::Vector3f& normal, bool keep ) {
+bool limen::polymesh::mirror( pod::PolyMesh& mesh, const pod::Vector3f& point, const pod::Vector3f& normal, bool keep ) {
 	const V3 n = ::unit( normal );
-	if ( uf::vector::dot( n, n ) <= 0 ) return false;
-	const auto image = [&]( const V3& p ) { return p - n * ( 2.0f * uf::vector::dot( p - point, n ) ); };
-	const auto turned = [&]( const V3& way ) { return way - n * ( 2.0f * uf::vector::dot( way, n ) ); };
+	if ( limen::vector::dot( n, n ) <= 0 ) return false;
+	const auto image = [&]( const V3& p ) { return p - n * ( 2.0f * limen::vector::dot( p - point, n ) ); };
+	const auto turned = [&]( const V3& way ) { return way - n * ( 2.0f * limen::vector::dot( way, n ) ); };
 	// (a texture mirrored: its axes, and its offset for the plane's distance from the origin)
 	const auto mirrored = [&]( pod::PolyMesh::Mapping m ) {
-		const float far = uf::vector::dot( point, n );
-		m.offset.x += 2.0f * uf::vector::dot( m.u, n ) * far / ( m.scale.x != 0 ? m.scale.x : 1.0f );
-		m.offset.y += 2.0f * uf::vector::dot( m.v, n ) * far / ( m.scale.y != 0 ? m.scale.y : 1.0f );
+		const float far = limen::vector::dot( point, n );
+		m.offset.x += 2.0f * limen::vector::dot( m.u, n ) * far / ( m.scale.x != 0 ? m.scale.x : 1.0f );
+		m.offset.y += 2.0f * limen::vector::dot( m.v, n ) * far / ( m.scale.y != 0 ? m.scale.y : 1.0f );
 		m.u = turned( m.u ); m.v = turned( m.v );
 		return m;
 	};
@@ -835,28 +835,28 @@ bool uf::polymesh::mirror( pod::PolyMesh& mesh, const pod::Vector3f& point, cons
 	if ( !keep ) {
 		for ( auto& v : work.vertices ) if ( !v.gone ) v.position = image( v.position );
 		for ( auto& f : work.faces ) if ( !f.gone ) f.mapping = mirrored( f.mapping );
-		uf::polymesh::flip( work );
+		limen::polymesh::flip( work );
 		mesh = std::move( work );
 		return true;
 	}
 	float extent = 1;
 	for ( const auto& v : work.vertices ) if ( !v.gone ) extent = std::max( extent, ::length( v.position - point ) );
 	const float eps = 1.0e-5f * extent;
-	const auto on = [&]( int32_t v ) { return std::fabs( uf::vector::dot( work.vertices[v].position - point, n ) ) <= eps; };
+	const auto on = [&]( int32_t v ) { return std::fabs( limen::vector::dot( work.vertices[v].position - point, n ) ) <= eps; };
 	// (its faces on the plane go: they would be between it and its image)
 	for ( size_t f = 0; f < work.faces.size(); ++f ) if ( !work.faces[f].gone ) {
-		const auto corners = uf::polymesh::verticesOf( work, (int32_t) f );
-		if ( std::all_of( corners.begin(), corners.end(), on ) ) uf::polymesh::removeFace( work, (int32_t) f );
+		const auto corners = limen::polymesh::verticesOf( work, (int32_t) f );
+		if ( std::all_of( corners.begin(), corners.end(), on ) ) limen::polymesh::removeFace( work, (int32_t) f );
 	}
-	uf::stl::vector<int32_t> images( work.vertices.size(), -1 );
+	limen::stl::vector<int32_t> images( work.vertices.size(), -1 );
 	const size_t count = work.vertices.size();
 	for ( size_t v = 0; v < count; ++v ) if ( !work.vertices[v].gone ) {
-		images[v] = on( (int32_t) v ) ? (int32_t) v : uf::polymesh::addVertex( work, image( work.vertices[v].position ) );
+		images[v] = on( (int32_t) v ) ? (int32_t) v : limen::polymesh::addVertex( work, image( work.vertices[v].position ) );
 		work.vertices[images[v]].paint = work.vertices[v].paint;
 	}
-	uf::stl::vector<::Loop> loops;
+	limen::stl::vector<::Loop> loops;
 	for ( size_t f = 0; f < work.faces.size(); ++f ) if ( !work.faces[f].gone ) {
-		auto corners = uf::polymesh::verticesOf( work, (int32_t) f );
+		auto corners = limen::polymesh::verticesOf( work, (int32_t) f );
 		std::reverse( corners.begin(), corners.end() );
 		for ( auto& v : corners ) v = images[v];
 		::Loop loop = ::loopOf( work, (int32_t) f, std::move( corners ), false );
@@ -869,25 +869,25 @@ bool uf::polymesh::mirror( pod::PolyMesh& mesh, const pod::Vector3f& point, cons
 }
 // a boolean: each solid's faces cut by a BSP tree of the other's (Thibault and Naylor's; as csg.js puts it together), the pieces joined into one mesh again
 namespace {
-	struct Piece { uf::stl::vector<V3> points; V3 normal = {}; float w = 0; int32_t material = -1; pod::PolyMesh::Mapping mapping; };
+	struct Piece { limen::stl::vector<V3> points; V3 normal = {}; float w = 0; int32_t material = -1; pod::PolyMesh::Mapping mapping; };
 	struct Node {
 		bool planed = false;
 		V3 normal = {}; float w = 0;
 		std::unique_ptr<Node> front, back;
-		uf::stl::vector<Piece> pieces;
+		limen::stl::vector<Piece> pieces;
 	};
 	const float SPLIT_EPS = 1.0e-5f;
 	// (a piece by the plane: on it, to the side its face faces or the other; across it, cut in two)
-	void splitPiece( const V3& n, float w, const Piece& p, uf::stl::vector<Piece>& onFront, uf::stl::vector<Piece>& onBack, uf::stl::vector<Piece>& front, uf::stl::vector<Piece>& back ) {
+	void splitPiece( const V3& n, float w, const Piece& p, limen::stl::vector<Piece>& onFront, limen::stl::vector<Piece>& onBack, limen::stl::vector<Piece>& front, limen::stl::vector<Piece>& back ) {
 		enum { ON = 0, FRONT = 1, BACK = 2, ACROSS = 3 };
 		int all = 0;
-		uf::stl::vector<int> types( p.points.size() );
+		limen::stl::vector<int> types( p.points.size() );
 		for ( size_t i = 0; i < p.points.size(); ++i ) {
-			const float t = uf::vector::dot( n, p.points[i] ) - w;
+			const float t = limen::vector::dot( n, p.points[i] ) - w;
 			types[i] = t < -SPLIT_EPS ? BACK : t > SPLIT_EPS ? FRONT : ON;
 			all |= types[i];
 		}
-		if ( all == ON ) { ( uf::vector::dot( n, p.normal ) > 0 ? onFront : onBack ).emplace_back( p ); return; }
+		if ( all == ON ) { ( limen::vector::dot( n, p.normal ) > 0 ? onFront : onBack ).emplace_back( p ); return; }
 		if ( all == FRONT ) { front.emplace_back( p ); return; }
 		if ( all == BACK ) { back.emplace_back( p ); return; }
 		Piece f = p, b = p;
@@ -900,7 +900,7 @@ namespace {
 			if ( ti != BACK ) f.points.emplace_back( vi );
 			if ( ti != FRONT ) b.points.emplace_back( vi );
 			if ( ( ti | tj ) == ACROSS ) {
-				const float t = ( w - uf::vector::dot( n, vi ) ) / uf::vector::dot( n, vj - vi );
+				const float t = ( w - limen::vector::dot( n, vi ) ) / limen::vector::dot( n, vj - vi );
 				const V3 v = vi + ( vj - vi ) * t;
 				f.points.emplace_back( v );
 				b.points.emplace_back( v );
@@ -917,9 +917,9 @@ namespace {
 		std::swap( node.front, node.back );
 	}
 	// (what of the pieces is outside the node's solid)
-	uf::stl::vector<Piece> clipPieces( const Node& node, const uf::stl::vector<Piece>& pieces ) {
+	limen::stl::vector<Piece> clipPieces( const Node& node, const limen::stl::vector<Piece>& pieces ) {
 		if ( !node.planed ) return pieces;
-		uf::stl::vector<Piece> front, back;
+		limen::stl::vector<Piece> front, back;
 		for ( const auto& p : pieces ) splitPiece( node.normal, node.w, p, front, back, front, back );
 		if ( node.front ) front = clipPieces( *node.front, front );
 		if ( node.back ) back = clipPieces( *node.back, back ); else back.clear();
@@ -931,27 +931,27 @@ namespace {
 		if ( node.front ) clipTo( *node.front, other );
 		if ( node.back ) clipTo( *node.back, other );
 	}
-	void allPieces( const Node& node, uf::stl::vector<Piece>& out ) {
+	void allPieces( const Node& node, limen::stl::vector<Piece>& out ) {
 		out.insert( out.end(), node.pieces.begin(), node.pieces.end() );
 		if ( node.front ) allPieces( *node.front, out );
 		if ( node.back ) allPieces( *node.back, out );
 	}
-	void build( Node& node, const uf::stl::vector<Piece>& pieces ) {
+	void build( Node& node, const limen::stl::vector<Piece>& pieces ) {
 		if ( pieces.empty() ) return;
 		if ( !node.planed ) { node.planed = true; node.normal = pieces[0].normal; node.w = pieces[0].w; }
-		uf::stl::vector<Piece> front, back;
+		limen::stl::vector<Piece> front, back;
 		for ( const auto& p : pieces ) splitPiece( node.normal, node.w, p, node.pieces, node.pieces, front, back );
 		if ( !front.empty() ) { if ( !node.front ) node.front = std::make_unique<Node>(); build( *node.front, front ); }
 		if ( !back.empty() ) { if ( !node.back ) node.back = std::make_unique<Node>(); build( *node.back, back ); }
 	}
-	uf::stl::vector<Piece> piecesOf( const Mesh& mesh, const uf::stl::vector<uf::stl::string>& materials ) {
-		uf::stl::vector<Piece> pieces;
+	limen::stl::vector<Piece> piecesOf( const Mesh& mesh, const limen::stl::vector<limen::stl::string>& materials ) {
+		limen::stl::vector<Piece> pieces;
 		for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
 			Piece p;
 			p.points = ::positionsOf( mesh, (int32_t) f );
-			p.normal = uf::polymesh::normal( mesh, (int32_t) f );
-			if ( uf::vector::dot( p.normal, p.normal ) <= 0 ) continue;
-			p.w = uf::vector::dot( p.normal, p.points[0] );
+			p.normal = limen::polymesh::normal( mesh, (int32_t) f );
+			if ( limen::vector::dot( p.normal, p.normal ) <= 0 ) continue;
+			p.w = limen::vector::dot( p.normal, p.points[0] );
 			const int32_t m = mesh.faces[f].material;
 			p.material = m >= 0 && (size_t) m < mesh.materials.size() ? (int32_t) ( std::find( materials.begin(), materials.end(), mesh.materials[m] ) - materials.begin() ) : -1;
 			p.mapping = mesh.faces[f].mapping;
@@ -968,17 +968,17 @@ namespace {
 	bool straighten( Mesh& work, float eps ) {
 		for ( size_t v = 0; v < work.vertices.size(); ++v ) {
 			if ( work.vertices[v].gone || work.vertices[v].edge < 0 ) continue;
-			const auto out = uf::polymesh::outgoing( work, (int32_t) v );
+			const auto out = limen::polymesh::outgoing( work, (int32_t) v );
 			if ( out.size() != 2 ) continue;
 			const V3& p = work.vertices[v].position;
 			const V3 a = work.vertices[work.halves[out[0]].vertex].position - p, b = work.vertices[work.halves[out[1]].vertex].position - p;
-			if ( ::length( uf::vector::cross( a, b ) ) > eps * ( ::length( a ) + ::length( b ) ) || uf::vector::dot( a, b ) >= 0 ) continue;
-			uf::stl::vector<int32_t> faces;
-			uf::stl::vector<::Loop> loops;
+			if ( ::length( limen::vector::cross( a, b ) ) > eps * ( ::length( a ) + ::length( b ) ) || limen::vector::dot( a, b ) >= 0 ) continue;
+			limen::stl::vector<int32_t> faces;
+			limen::stl::vector<::Loop> loops;
 			for ( const auto half : out ) for ( const int32_t f : { work.halves[half].face, work.halves[opposite( half )].face } ) {
 				if ( f < 0 || std::find( faces.begin(), faces.end(), f ) != faces.end() ) continue;
 				faces.emplace_back( f );
-				auto corners = uf::polymesh::verticesOf( work, f );
+				auto corners = limen::polymesh::verticesOf( work, f );
 				corners.erase( std::remove( corners.begin(), corners.end(), (int32_t) v ), corners.end() );
 				if ( corners.size() < 3 ) { faces.clear(); break; }
 				loops.emplace_back( ::loopOf( work, f, std::move( corners ) ) );
@@ -990,9 +990,9 @@ namespace {
 		return false;
 	}
 }
-bool uf::polymesh::boolean( pod::PolyMesh& mesh, const pod::PolyMesh& other, int op ) {
+bool limen::polymesh::boolean( pod::PolyMesh& mesh, const pod::PolyMesh& other, int op ) {
 	if ( op < UNION || op > INTERSECT ) return false;
-	uf::stl::vector<uf::stl::string> materials = mesh.materials;
+	limen::stl::vector<limen::stl::string> materials = mesh.materials;
 	for ( const auto& m : other.materials ) if ( std::find( materials.begin(), materials.end(), m ) == materials.end() ) materials.emplace_back( m );
 	Node a, b;
 	build( a, ::piecesOf( mesh, materials ) );
@@ -1003,11 +1003,11 @@ bool uf::polymesh::boolean( pod::PolyMesh& mesh, const pod::PolyMesh& other, int
 	} else {
 		clipTo( a, b ); clipTo( b, a ); invert( b ); clipTo( b, a ); invert( b );
 	}
-	uf::stl::vector<Piece> theirs;
+	limen::stl::vector<Piece> theirs;
 	allPieces( b, theirs );
 	build( a, theirs );
 	if ( op == SUBTRACT || op == INTERSECT ) invert( a );
-	uf::stl::vector<Piece> pieces;
+	limen::stl::vector<Piece> pieces;
 	allPieces( a, pieces );
 
 	// (one mesh again: their corners as one where they are as near as can be told apart, each piece's sides given the corners of others that lie along them)
@@ -1019,31 +1019,31 @@ bool uf::polymesh::boolean( pod::PolyMesh& mesh, const pod::PolyMesh& other, int
 	work.smoothing = mesh.smoothing;
 	const auto weld = [&]( const V3& p ) {
 		for ( size_t i = 0; i < work.vertices.size(); ++i ) { const V3 d = work.vertices[i].position - p; if ( std::fabs( d.x ) <= eps && std::fabs( d.y ) <= eps && std::fabs( d.z ) <= eps ) return (int32_t) i; }
-		return uf::polymesh::addVertex( work, p );
+		return limen::polymesh::addVertex( work, p );
 	};
-	uf::stl::vector<uf::stl::vector<int32_t>> loops;
+	limen::stl::vector<limen::stl::vector<int32_t>> loops;
 	for ( const auto& p : pieces ) {
-		uf::stl::vector<int32_t> loop;
+		limen::stl::vector<int32_t> loop;
 		for ( const auto& q : p.points ) { const int32_t v = weld( q ); if ( loop.empty() || loop.back() != v ) loop.emplace_back( v ); }
 		while ( loop.size() > 1 && loop.back() == loop.front() ) loop.pop_back();
 		loops.emplace_back( std::move( loop ) );
 	}
 	for ( auto& loop : loops ) {
-		uf::stl::vector<int32_t> full;
+		limen::stl::vector<int32_t> full;
 		for ( size_t i = 0; i < loop.size(); ++i ) {
 			const V3& a = work.vertices[loop[i]].position;
 			const V3 ab = work.vertices[loop[( i + 1 ) % loop.size()]].position - a;
-			const float span = uf::vector::dot( ab, ab );
+			const float span = limen::vector::dot( ab, ab );
 			full.emplace_back( loop[i] );
 			if ( span <= 0 ) continue;
-			uf::stl::vector<std::pair<float, int32_t>> along;
+			limen::stl::vector<std::pair<float, int32_t>> along;
 			for ( size_t v = 0; v < work.vertices.size(); ++v ) {
 				if ( (int32_t) v == loop[i] || (int32_t) v == loop[( i + 1 ) % loop.size()] ) continue;
 				const V3 ap = work.vertices[v].position - a;
-				const float t = uf::vector::dot( ap, ab ) / span;
+				const float t = limen::vector::dot( ap, ab ) / span;
 				if ( t <= 0 || t >= 1 ) continue;
 				const V3 off = ap - ab * t;
-				if ( uf::vector::dot( off, off ) <= eps * eps ) along.push_back( { t, (int32_t) v } );
+				if ( limen::vector::dot( off, off ) <= eps * eps ) along.push_back( { t, (int32_t) v } );
 			}
 			std::sort( along.begin(), along.end() );
 			for ( const auto& [ t, v ] : along ) full.emplace_back( v );
@@ -1052,45 +1052,45 @@ bool uf::polymesh::boolean( pod::PolyMesh& mesh, const pod::PolyMesh& other, int
 	}
 	for ( size_t i = 0; i < pieces.size(); ++i ) {
 		if ( loops[i].size() < 3 ) continue;
-		uf::stl::vector<V3> points;
+		limen::stl::vector<V3> points;
 		for ( const auto v : loops[i] ) points.emplace_back( work.vertices[v].position );
 		if ( ::length( ::newell( points ) ) <= eps * eps ) continue; // (no area)
-		const int32_t face = uf::polymesh::addFace( work, loops[i], pieces[i].material );
+		const int32_t face = limen::polymesh::addFace( work, loops[i], pieces[i].material );
 		if ( face < 0 ) return false;
 		work.faces[face].mapping = pieces[i].mapping;
 	}
-	uf::polymesh::joinFlat( work );
+	limen::polymesh::joinFlat( work );
 	mesh = std::move( work );
 	return true;
 }
-void uf::polymesh::joinFlat( pod::PolyMesh& mesh ) {
+void limen::polymesh::joinFlat( pod::PolyMesh& mesh ) {
 	for ( size_t guard = 0; guard < mesh.edges.size() * 4 + 16; ++guard ) {
 		if ( ::straighten( mesh, 1.0e-4f ) ) continue;
 		bool joined = false;
 		for ( size_t e = 0; e < mesh.edges.size() && !joined; ++e ) if ( !mesh.edges[e].gone ) {
 			const int32_t f = mesh.halves[e * 2].face, g = mesh.halves[e * 2 + 1].face;
 			if ( f < 0 || g < 0 || f == g || mesh.faces[f].material != mesh.faces[g].material || !::sameMapping( mesh.faces[f].mapping, mesh.faces[g].mapping ) ) continue;
-			const V3 nf = uf::polymesh::normal( mesh, f ), ng = uf::polymesh::normal( mesh, g );
-			if ( uf::vector::dot( nf, ng ) < 1.0f - 1.0e-5f ) continue;
-			joined = uf::polymesh::combine( mesh, f, g );
+			const V3 nf = limen::polymesh::normal( mesh, f ), ng = limen::polymesh::normal( mesh, g );
+			if ( limen::vector::dot( nf, ng ) < 1.0f - 1.0e-5f ) continue;
+			joined = limen::polymesh::combine( mesh, f, g );
 		}
 		if ( !joined ) break;
 	}
-	uf::polymesh::compact( mesh );
+	limen::polymesh::compact( mesh );
 }
-size_t uf::polymesh::fromTriangles( pod::PolyMesh& mesh, const uf::stl::vector<pod::Vector3f>& positions, const uf::stl::vector<pod::Vector2f>& uvs, const uf::stl::vector<int32_t>& materials ) {
+size_t limen::polymesh::fromTriangles( pod::PolyMesh& mesh, const limen::stl::vector<pod::Vector3f>& positions, const limen::stl::vector<pod::Vector2f>& uvs, const limen::stl::vector<int32_t>& materials ) {
 	const size_t count = positions.size() / 3;
 	float extent = 1;
 	for ( const auto& p : positions ) extent = std::max( { extent, std::fabs( p.x ), std::fabs( p.y ), std::fabs( p.z ) } );
 	const float cell = 1.0e-5f * extent;
 	// (a corner one with any as near: by its cell of a grid that fine)
-	uf::stl::unordered_map<uint64_t, int32_t> welded;
+	limen::stl::unordered_map<uint64_t, int32_t> welded;
 	const auto weld = [&]( const V3& p ) {
 		const auto at = [&]( float x ) { return (uint64_t) ( (int64_t) std::llround( x / cell ) & 0x1FFFFF ); };
 		const uint64_t key = at( p.x ) | ( at( p.y ) << 21 ) | ( at( p.z ) << 42 );
 		auto it = welded.find( key );
 		if ( it != welded.end() ) return it->second;
-		const int32_t v = uf::polymesh::addVertex( mesh, p );
+		const int32_t v = limen::polymesh::addVertex( mesh, p );
 		welded.emplace( key, v );
 		return v;
 	};
@@ -1099,9 +1099,9 @@ size_t uf::polymesh::fromTriangles( pod::PolyMesh& mesh, const uf::stl::vector<p
 		const V3 &p0 = positions[t * 3], &p1 = positions[t * 3 + 1], &p2 = positions[t * 3 + 2];
 		const int32_t a = weld( p0 ), b = weld( p1 ), c = weld( p2 );
 		const V3 e1 = p1 - p0, e2 = p2 - p0;
-		const float d11 = uf::vector::dot( e1, e1 ), d12 = uf::vector::dot( e1, e2 ), d22 = uf::vector::dot( e2, e2 ), det = d11 * d22 - d12 * d12;
+		const float d11 = limen::vector::dot( e1, e1 ), d12 = limen::vector::dot( e1, e2 ), d22 = limen::vector::dot( e2, e2 ), det = d11 * d22 - d12 * d12;
 		if ( a == b || b == c || a == c || !( det > 1.0e-12f * ( d11 * d22 + 1.0e-30f ) ) ) { ++skipped; continue; }
-		const int32_t face = uf::polymesh::addFace( mesh, { a, b, c }, t < materials.size() ? materials[t] : -1 );
+		const int32_t face = limen::polymesh::addFace( mesh, { a, b, c }, t < materials.size() ? materials[t] : -1 );
 		if ( face < 0 ) { ++skipped; continue; }
 		// (its mapping: u and v the ways in its plane whose dots with its corners give their coordinates, each a unit way over how far a repeat is)
 		if ( t * 3 + 2 < uvs.size() ) {
@@ -1113,33 +1113,33 @@ size_t uf::polymesh::fromTriangles( pod::PolyMesh& mesh, const uf::stl::vector<p
 				auto& m = mesh.faces[face].mapping;
 				m.u = u * ( 1.0f / lu ); m.v = v * ( 1.0f / lv );
 				m.scale = { 1.0f / lu, 1.0f / lv };
-				m.offset = { uv0.x - uf::vector::dot( p0, u ), uv0.y - uf::vector::dot( p0, v ) };
+				m.offset = { uv0.x - limen::vector::dot( p0, u ), uv0.y - limen::vector::dot( p0, v ) };
 			}
 		}
 	}
-	uf::polymesh::joinFlat( mesh );
+	limen::polymesh::joinFlat( mesh );
 	return skipped;
 }
-bool uf::polymesh::quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces, uint32_t u, uint32_t v, uf::stl::vector<int32_t>* pieces ) {
+bool limen::polymesh::quadSlice( pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& faces, uint32_t u, uint32_t v, limen::stl::vector<int32_t>* pieces ) {
 	if ( u < 1 || v < 1 ) return false;
-	uf::stl::vector<int32_t> list;
+	limen::stl::vector<int32_t> list;
 	for ( const auto face : faces ) {
-		if ( !::liveFace( mesh, face ) || uf::polymesh::halvesOf( mesh, face ).size() != 4 ) return false;
+		if ( !::liveFace( mesh, face ) || limen::polymesh::halvesOf( mesh, face ).size() != 4 ) return false;
 		if ( std::find( list.begin(), list.end(), face ) == list.end() ) list.emplace_back( face );
 	}
 	if ( list.empty() ) return false;
 	Mesh work = mesh;
 	const size_t before = work.faces.size();
 	// (the vertices from a to b along their edge, cut into `parts`)
-	const auto chain = [&]( int32_t a, int32_t b, uint32_t parts, uf::stl::vector<int32_t>& out ) {
+	const auto chain = [&]( int32_t a, int32_t b, uint32_t parts, limen::stl::vector<int32_t>& out ) {
 		out = { a };
 		int32_t at = a;
 		for ( uint32_t k = 1; k < parts; ++k ) {
-			const int32_t half = uf::polymesh::find( work, at, b );
+			const int32_t half = limen::polymesh::find( work, at, b );
 			if ( half < 0 ) return false;
 			const int32_t edge = edgeOf( half );
 			const float t = 1.0f / ( parts - k + 1 );
-			const int32_t cut = uf::polymesh::split( work, edge, work.halves[edge * 2 + 1].vertex == at ? t : 1.0f - t ); // (split's t is from its edge's start)
+			const int32_t cut = limen::polymesh::split( work, edge, work.halves[edge * 2 + 1].vertex == at ? t : 1.0f - t ); // (split's t is from its edge's start)
 			if ( cut < 0 ) return false;
 			out.emplace_back( cut );
 			at = cut;
@@ -1148,15 +1148,15 @@ bool uf::polymesh::quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t
 		return true;
 	};
 	for ( const auto face : list ) {
-		const auto c = uf::polymesh::verticesOf( work, face );
+		const auto c = limen::polymesh::verticesOf( work, face );
 		if ( c.size() != 4 ) return false;
 		// (its first edge and the one across it cut u ways and joined, each of those rungs cut v ways and joined across)
-		uf::stl::vector<int32_t> p, q;
+		limen::stl::vector<int32_t> p, q;
 		if ( !chain( c[0], c[1], u, p ) || !chain( c[3], c[2], u, q ) ) return false;
-		for ( uint32_t k = 1; k < u; ++k ) if ( !uf::polymesh::connect( work, p[k], q[k] ) ) return false;
-		uf::stl::vector<uf::stl::vector<int32_t>> rungs( u + 1 );
+		for ( uint32_t k = 1; k < u; ++k ) if ( !limen::polymesh::connect( work, p[k], q[k] ) ) return false;
+		limen::stl::vector<limen::stl::vector<int32_t>> rungs( u + 1 );
 		for ( uint32_t k = 0; k <= u; ++k ) if ( !chain( p[k], q[k], v, rungs[k] ) ) return false;
-		for ( uint32_t k = 0; k < u; ++k ) for ( uint32_t j = 1; j < v; ++j ) if ( !uf::polymesh::connect( work, rungs[k][j], rungs[k + 1][j] ) ) return false;
+		for ( uint32_t k = 0; k < u; ++k ) for ( uint32_t j = 1; j < v; ++j ) if ( !limen::polymesh::connect( work, rungs[k][j], rungs[k + 1][j] ) ) return false;
 	}
 	if ( pieces ) {
 		*pieces = list;
@@ -1166,11 +1166,11 @@ bool uf::polymesh::quadSlice( pod::PolyMesh& mesh, const uf::stl::vector<int32_t
 	return true;
 }
 
-bool uf::polymesh::combine( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
+bool limen::polymesh::combine( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
 	if ( !::liveFace( mesh, a ) || !::liveFace( mesh, b ) || a == b ) return false;
-	const auto H = uf::polymesh::halvesOf( mesh, a );
+	const auto H = limen::polymesh::halvesOf( mesh, a );
 	const size_t n = H.size();
-	uf::stl::vector<bool> shared( n );
+	limen::stl::vector<bool> shared( n );
 	size_t count = 0;
 	for ( size_t i = 0; i < n; ++i ) if ( ( shared[i] = mesh.halves[opposite( H[i] )].face == b ) ) ++count;
 	if ( !count || count == n ) return false;
@@ -1178,15 +1178,15 @@ bool uf::polymesh::combine( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
 	size_t start = n, runs = 0;
 	for ( size_t i = 0; i < n; ++i ) if ( shared[i] && !shared[( i + n - 1 ) % n] ) { start = i; ++runs; }
 	if ( runs != 1 ) return false;
-	for ( size_t j = 0; j + 1 < count; ++j ) if ( uf::polymesh::outgoing( mesh, mesh.halves[H[( start + j ) % n]].vertex ).size() != 2 ) return false;
-	const int32_t P = uf::polymesh::from( mesh, H[start] ), Q = mesh.halves[H[( start + count - 1 ) % n]].vertex;
+	for ( size_t j = 0; j + 1 < count; ++j ) if ( limen::polymesh::outgoing( mesh, mesh.halves[H[( start + j ) % n]].vertex ).size() != 2 ) return false;
+	const int32_t P = limen::polymesh::from( mesh, H[start] ), Q = mesh.halves[H[( start + count - 1 ) % n]].vertex;
 	// (its corners from Q round to P, then the other's from P round to Q, less P)
-	uf::stl::vector<int32_t> corners;
-	for ( size_t m = 0; m < n - count; ++m ) corners.emplace_back( uf::polymesh::from( mesh, H[( start + count + m ) % n] ) );
+	limen::stl::vector<int32_t> corners;
+	for ( size_t m = 0; m < n - count; ++m ) corners.emplace_back( limen::polymesh::from( mesh, H[( start + count + m ) % n] ) );
 	corners.emplace_back( P );
 	int32_t at = mesh.halves[opposite( H[start] )].next;
-	for ( size_t guard = 0; uf::polymesh::from( mesh, at ) != Q && guard <= mesh.halves.size(); ++guard ) {
-		if ( uf::polymesh::from( mesh, at ) != P ) corners.emplace_back( uf::polymesh::from( mesh, at ) );
+	for ( size_t guard = 0; limen::polymesh::from( mesh, at ) != Q && guard <= mesh.halves.size(); ++guard ) {
+		if ( limen::polymesh::from( mesh, at ) != P ) corners.emplace_back( limen::polymesh::from( mesh, at ) );
 		at = mesh.halves[at].next;
 	}
 	Mesh work = mesh;
@@ -1194,20 +1194,20 @@ bool uf::polymesh::combine( pod::PolyMesh& mesh, int32_t a, int32_t b ) {
 	mesh = std::move( work );
 	return true;
 }
-uf::stl::vector<int32_t> uf::polymesh::loop( const pod::PolyMesh& mesh, int32_t edge ) {
-	uf::stl::vector<int32_t> edges;
+limen::stl::vector<int32_t> limen::polymesh::loop( const pod::PolyMesh& mesh, int32_t edge ) {
+	limen::stl::vector<int32_t> edges;
 	if ( !::liveEdge( mesh, edge ) ) return edges;
 	// (a vertex four edges meet at, each between two faces: the way on is the edge across from the one it came by)
 	const auto four = [&]( int32_t vertex ) {
-		const auto out = uf::polymesh::outgoing( mesh, vertex );
+		const auto out = limen::polymesh::outgoing( mesh, vertex );
 		if ( out.size() != 4 ) return false;
 		for ( const auto half : out ) if ( mesh.halves[half].face < 0 || mesh.halves[opposite( half )].face < 0 ) return false;
 		return true;
 	};
-	uf::stl::vector<bool> seen( mesh.edges.size(), false );
+	limen::stl::vector<bool> seen( mesh.edges.size(), false );
 	seen[edge] = true;
 	// (on from a half through the vertex it goes to: true when it comes round to where it began)
-	const auto walk = [&]( int32_t half, uf::stl::vector<int32_t>& out ) {
+	const auto walk = [&]( int32_t half, limen::stl::vector<int32_t>& out ) {
 		while ( four( mesh.halves[half].vertex ) ) {
 			half = mesh.halves[opposite( mesh.halves[half].next )].next;
 			if ( edgeOf( half ) == edge ) return true;
@@ -1217,21 +1217,21 @@ uf::stl::vector<int32_t> uf::polymesh::loop( const pod::PolyMesh& mesh, int32_t 
 		}
 		return false;
 	};
-	uf::stl::vector<int32_t> ahead, behind;
+	limen::stl::vector<int32_t> ahead, behind;
 	if ( !walk( edge * 2, ahead ) ) walk( edge * 2 + 1, behind );
 	edges.assign( behind.rbegin(), behind.rend() );
 	edges.emplace_back( edge );
 	edges.insert( edges.end(), ahead.begin(), ahead.end() );
 	return edges;
 }
-uf::stl::vector<int32_t> uf::polymesh::ring( const pod::PolyMesh& mesh, int32_t edge ) {
-	uf::stl::vector<int32_t> edges;
+limen::stl::vector<int32_t> limen::polymesh::ring( const pod::PolyMesh& mesh, int32_t edge ) {
+	limen::stl::vector<int32_t> edges;
 	if ( !::liveEdge( mesh, edge ) ) return edges;
-	uf::stl::vector<bool> seen( mesh.edges.size(), false );
+	limen::stl::vector<bool> seen( mesh.edges.size(), false );
 	seen[edge] = true;
 	// (across a four-sided face from a half of it, and on into the face beyond)
-	const auto walk = [&]( int32_t half, uf::stl::vector<int32_t>& out ) {
-		for ( int32_t face; ( face = mesh.halves[half].face ) >= 0 && uf::polymesh::halvesOf( mesh, face ).size() == 4; ) {
+	const auto walk = [&]( int32_t half, limen::stl::vector<int32_t>& out ) {
+		for ( int32_t face; ( face = mesh.halves[half].face ) >= 0 && limen::polymesh::halvesOf( mesh, face ).size() == 4; ) {
 			half = mesh.halves[mesh.halves[half].next].next;
 			if ( edgeOf( half ) == edge ) return true;
 			if ( seen[edgeOf( half )] ) return false;
@@ -1241,30 +1241,30 @@ uf::stl::vector<int32_t> uf::polymesh::ring( const pod::PolyMesh& mesh, int32_t 
 		}
 		return false;
 	};
-	uf::stl::vector<int32_t> ahead, behind;
+	limen::stl::vector<int32_t> ahead, behind;
 	if ( !walk( edge * 2, ahead ) ) walk( edge * 2 + 1, behind );
 	edges.assign( behind.rbegin(), behind.rend() );
 	edges.emplace_back( edge );
 	edges.insert( edges.end(), ahead.begin(), ahead.end() );
 	return edges;
 }
-uf::stl::vector<int32_t> uf::polymesh::grow( const pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces ) {
-	uf::stl::vector<bool> in( mesh.faces.size(), false );
+limen::stl::vector<int32_t> limen::polymesh::grow( const pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& faces ) {
+	limen::stl::vector<bool> in( mesh.faces.size(), false );
 	for ( const auto face : faces ) if ( ::liveFace( mesh, face ) ) {
 		in[face] = true;
-		for ( const auto half : uf::polymesh::halvesOf( mesh, face ) ) if ( mesh.halves[opposite( half )].face >= 0 ) in[mesh.halves[opposite( half )].face] = true;
+		for ( const auto half : limen::polymesh::halvesOf( mesh, face ) ) if ( mesh.halves[opposite( half )].face >= 0 ) in[mesh.halves[opposite( half )].face] = true;
 	}
-	uf::stl::vector<int32_t> out;
+	limen::stl::vector<int32_t> out;
 	for ( size_t f = 0; f < in.size(); ++f ) if ( in[f] ) out.emplace_back( (int32_t) f );
 	return out;
 }
-uf::stl::vector<int32_t> uf::polymesh::shrink( const pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& faces ) {
-	uf::stl::vector<bool> in( mesh.faces.size(), false );
+limen::stl::vector<int32_t> limen::polymesh::shrink( const pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& faces ) {
+	limen::stl::vector<bool> in( mesh.faces.size(), false );
 	for ( const auto face : faces ) if ( ::liveFace( mesh, face ) ) in[face] = true;
-	uf::stl::vector<int32_t> out;
+	limen::stl::vector<int32_t> out;
 	for ( size_t f = 0; f < in.size(); ++f ) if ( in[f] ) {
 		bool border = false;
-		for ( const auto half : uf::polymesh::halvesOf( mesh, (int32_t) f ) ) {
+		for ( const auto half : limen::polymesh::halvesOf( mesh, (int32_t) f ) ) {
 			const int32_t other = mesh.halves[opposite( half )].face;
 			if ( other >= 0 && !in[other] ) { border = true; break; }
 		}
@@ -1273,79 +1273,79 @@ uf::stl::vector<int32_t> uf::polymesh::shrink( const pod::PolyMesh& mesh, const 
 	return out;
 }
 
-uf::stl::vector<int32_t> uf::polymesh::prism( pod::PolyMesh& mesh, const uf::stl::vector<pod::Vector3f>& outline, const pod::Vector3f& extent, int32_t material ) {
-	uf::stl::vector<int32_t> faces;
+limen::stl::vector<int32_t> limen::polymesh::prism( pod::PolyMesh& mesh, const limen::stl::vector<pod::Vector3f>& outline, const pod::Vector3f& extent, int32_t material ) {
+	limen::stl::vector<int32_t> faces;
 	const size_t n = outline.size();
 	if ( n < 3 ) return faces;
-	const bool reversed = uf::vector::dot( ::newell( outline ), extent ) < 0; // (counter-clockwise seen from where it is swept to)
-	uf::stl::vector<int32_t> bottom( n ), top( n );
+	const bool reversed = limen::vector::dot( ::newell( outline ), extent ) < 0; // (counter-clockwise seen from where it is swept to)
+	limen::stl::vector<int32_t> bottom( n ), top( n );
 	for ( size_t i = 0; i < n; ++i ) {
 		const auto& p = outline[reversed ? n - 1 - i : i];
-		bottom[i] = uf::polymesh::addVertex( mesh, p );
-		top[i] = uf::polymesh::addVertex( mesh, p + extent );
+		bottom[i] = limen::polymesh::addVertex( mesh, p );
+		top[i] = limen::polymesh::addVertex( mesh, p + extent );
 	}
-	faces.emplace_back( uf::polymesh::addFace( mesh, uf::stl::vector<int32_t>( bottom.rbegin(), bottom.rend() ), material ) );
-	faces.emplace_back( uf::polymesh::addFace( mesh, top, material ) );
+	faces.emplace_back( limen::polymesh::addFace( mesh, limen::stl::vector<int32_t>( bottom.rbegin(), bottom.rend() ), material ) );
+	faces.emplace_back( limen::polymesh::addFace( mesh, top, material ) );
 	for ( size_t i = 0; i < n; ++i ) {
 		const size_t j = ( i + 1 ) % n;
-		faces.emplace_back( uf::polymesh::addFace( mesh, { bottom[i], bottom[j], top[j], top[i] }, material ) );
+		faces.emplace_back( limen::polymesh::addFace( mesh, { bottom[i], bottom[j], top[j], top[i] }, material ) );
 	}
 	return faces;
 }
-uf::stl::vector<int32_t> uf::polymesh::box( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, int32_t material ) {
-	return uf::polymesh::prism( mesh, { { min.x, min.y, max.z }, { max.x, min.y, max.z }, { max.x, min.y, min.z }, { min.x, min.y, min.z } }, { 0, max.y - min.y, 0 }, material );
+limen::stl::vector<int32_t> limen::polymesh::box( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, int32_t material ) {
+	return limen::polymesh::prism( mesh, { { min.x, min.y, max.z }, { max.x, min.y, max.z }, { max.x, min.y, min.z }, { min.x, min.y, min.z } }, { 0, max.y - min.y, 0 }, material );
 }
-uf::stl::vector<int32_t> uf::polymesh::cylinder( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, uint32_t sides, int32_t material ) {
+limen::stl::vector<int32_t> limen::polymesh::cylinder( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, uint32_t sides, int32_t material ) {
 	sides = std::max<uint32_t>( 3, sides );
 	const float cx = ( min.x + max.x ) * 0.5f, cz = ( min.z + max.z ) * 0.5f, rx = ( max.x - min.x ) * 0.5f, rz = ( max.z - min.z ) * 0.5f;
-	uf::stl::vector<pod::Vector3f> outline;
+	limen::stl::vector<pod::Vector3f> outline;
 	for ( uint32_t i = 0; i < sides; ++i ) {
 		const float a = 6.28318531f * i / sides;
 		outline.push_back( { cx + rx * std::cos( a ), min.y, cz + rz * std::sin( a ) } );
 	}
-	return uf::polymesh::prism( mesh, outline, { 0, max.y - min.y, 0 }, material );
+	return limen::polymesh::prism( mesh, outline, { 0, max.y - min.y, 0 }, material );
 }
-uf::stl::vector<int32_t> uf::polymesh::wedge( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, int32_t material ) {
-	return uf::polymesh::prism( mesh, { { min.x, min.y, max.z }, { min.x, min.y, min.z }, { min.x, max.y, min.z } }, { max.x - min.x, 0, 0 }, material );
+limen::stl::vector<int32_t> limen::polymesh::wedge( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, int32_t material ) {
+	return limen::polymesh::prism( mesh, { { min.x, min.y, max.z }, { min.x, min.y, min.z }, { min.x, max.y, min.z } }, { max.x - min.x, 0, 0 }, material );
 }
-uf::stl::vector<int32_t> uf::polymesh::stairs( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, uint32_t steps, int32_t material ) {
+limen::stl::vector<int32_t> limen::polymesh::stairs( pod::PolyMesh& mesh, const pod::Vector3f& min, const pod::Vector3f& max, uint32_t steps, int32_t material ) {
 	steps = std::max<uint32_t>( 1, steps );
 	const float height = max.y - min.y, depth = max.z - min.z;
 	const auto rise = [&]( uint32_t k ) { return min.y + height * ( k + 1 ) / steps; }; // (step k's top: k = 0 the lowest, at +z)
 	const auto front = [&]( uint32_t k ) { return max.z - depth * k / steps; };
 	// (its side: along the bottom, up the back, then each step's tread and riser down to the front)
-	uf::stl::vector<pod::Vector3f> outline = { { min.x, min.y, max.z }, { min.x, min.y, min.z }, { min.x, max.y, min.z } };
+	limen::stl::vector<pod::Vector3f> outline = { { min.x, min.y, max.z }, { min.x, min.y, min.z }, { min.x, max.y, min.z } };
 	for ( uint32_t k = steps; k-- > 0; ) {
 		outline.push_back( { min.x, rise( k ), front( k ) } );
 		if ( k > 0 ) outline.push_back( { min.x, rise( k - 1 ), front( k ) } );
 	}
-	return uf::polymesh::prism( mesh, outline, { max.x - min.x, 0, 0 }, material );
+	return limen::polymesh::prism( mesh, outline, { max.x - min.x, 0, 0 }, material );
 }
 
-uf::stl::vector<int32_t> uf::polymesh::walls( pod::PolyMesh& mesh, const uf::stl::vector<pod::Vector3f>& path, bool closed, float thickness, float height, int32_t material ) {
-	uf::stl::vector<int32_t> faces;
+limen::stl::vector<int32_t> limen::polymesh::walls( pod::PolyMesh& mesh, const limen::stl::vector<pod::Vector3f>& path, bool closed, float thickness, float height, int32_t material ) {
+	limen::stl::vector<int32_t> faces;
 	const size_t n = path.size();
 	if ( n < 2 || ( closed && n < 3 ) || !( thickness > 0 ) || height == 0 ) return faces;
 	const size_t segments = closed ? n : n - 1;
 	// (each segment's side: across it on the ground; a point's offset the mitre of the sides of the segments either side of it, no more than 4 times as far)
 	const auto sideOf = [&]( size_t i ) { const V3 d = path[( i + 1 ) % n] - path[i]; return ::unit( V3{ -d.z, 0, d.x } ); };
-	uf::stl::vector<int32_t> lb( n ), rb( n ), lt( n ), rt( n );
+	limen::stl::vector<int32_t> lb( n ), rb( n ), lt( n ), rt( n );
 	for ( size_t i = 0; i < n; ++i ) {
 		const bool first = !closed && i == 0, last = !closed && i == n - 1;
 		const V3 before = first ? sideOf( 0 ) : sideOf( ( i + segments - 1 ) % segments ), after = last ? sideOf( n - 2 ) : sideOf( i % segments );
 		V3 mitre = ::unit( before + after );
-		const float c = uf::vector::dot( mitre, after );
-		if ( uf::vector::dot( mitre, mitre ) <= 0 || c < 0.25f ) mitre = after * 4.0f; else mitre = mitre * ( 1.0f / c );
+		const float c = limen::vector::dot( mitre, after );
+		if ( limen::vector::dot( mitre, mitre ) <= 0 || c < 0.25f ) mitre = after * 4.0f; else mitre = mitre * ( 1.0f / c );
 		const V3 off = mitre * ( thickness * 0.5f ), up = { 0, height, 0 };
-		lb[i] = uf::polymesh::addVertex( mesh, path[i] + off ); rb[i] = uf::polymesh::addVertex( mesh, path[i] - off );
-		lt[i] = uf::polymesh::addVertex( mesh, path[i] + off + up ); rt[i] = uf::polymesh::addVertex( mesh, path[i] - off + up );
+		lb[i] = limen::polymesh::addVertex( mesh, path[i] + off ); rb[i] = limen::polymesh::addVertex( mesh, path[i] - off );
+		lt[i] = limen::polymesh::addVertex( mesh, path[i] + off + up ); rt[i] = limen::polymesh::addVertex( mesh, path[i] - off + up );
 	}
 	// (a face turned to face the way it should: its corners the other way round if not)
-	const auto face = [&]( uf::stl::vector<int32_t> loop, const V3& way ) {
-		uf::stl::vector<V3> points;
+	const auto face = [&]( limen::stl::vector<int32_t> loop, const V3& way ) {
+		limen::stl::vector<V3> points;
 		for ( const auto v : loop ) points.emplace_back( mesh.vertices[v].position );
-		if ( uf::vector::dot( ::newell( points ), way ) < 0 ) std::reverse( loop.begin(), loop.end() );
-		faces.emplace_back( uf::polymesh::addFace( mesh, loop, material ) );
+		if ( limen::vector::dot( ::newell( points ), way ) < 0 ) std::reverse( loop.begin(), loop.end() );
+		faces.emplace_back( limen::polymesh::addFace( mesh, loop, material ) );
 	};
 	const V3 up = { 0, height > 0 ? 1.0f : -1.0f, 0 };
 	for ( size_t i = 0; i < segments; ++i ) {
@@ -1362,23 +1362,23 @@ uf::stl::vector<int32_t> uf::polymesh::walls( pod::PolyMesh& mesh, const uf::stl
 	}
 	return faces;
 }
-pod::Vector3f uf::polymesh::normal( const pod::PolyMesh& mesh, int32_t face ) { return ::unit( ::newell( ::positionsOf( mesh, face ) ) ); }
-pod::Vector3f uf::polymesh::center( const pod::PolyMesh& mesh, int32_t face ) {
+pod::Vector3f limen::polymesh::normal( const pod::PolyMesh& mesh, int32_t face ) { return ::unit( ::newell( ::positionsOf( mesh, face ) ) ); }
+pod::Vector3f limen::polymesh::center( const pod::PolyMesh& mesh, int32_t face ) {
 	const auto points = ::positionsOf( mesh, face );
 	V3 sum = { 0, 0, 0 };
 	for ( const auto& p : points ) sum = sum + p;
 	return points.empty() ? sum : sum * ( 1.0f / points.size() );
 }
-float uf::polymesh::area( const pod::PolyMesh& mesh, int32_t face ) { return 0.5f * ::length( ::newell( ::positionsOf( mesh, face ) ) ); }
-bool uf::polymesh::smooth( const pod::PolyMesh& mesh, int32_t half ) {
+float limen::polymesh::area( const pod::PolyMesh& mesh, int32_t face ) { return 0.5f * ::length( ::newell( ::positionsOf( mesh, face ) ) ); }
+bool limen::polymesh::smooth( const pod::PolyMesh& mesh, int32_t half ) {
 	const auto& edge = mesh.edges[edgeOf( half )];
 	const int32_t a = mesh.halves[half].face, b = mesh.halves[opposite( half )].face;
 	if ( a < 0 || b < 0 || a == b || edge.smooth == pod::PolyMesh::HARD ) return false;
 	if ( edge.smooth == pod::PolyMesh::SOFT ) return true;
 	if ( mesh.smoothing <= 0 ) return false;
-	return uf::vector::dot( uf::polymesh::normal( mesh, a ), uf::polymesh::normal( mesh, b ) ) > std::cos( mesh.smoothing * 3.14159265f / 180.0f );
+	return limen::vector::dot( limen::polymesh::normal( mesh, a ), limen::polymesh::normal( mesh, b ) ) > std::cos( mesh.smoothing * 3.14159265f / 180.0f );
 }
-pod::PolyMesh::Mapping uf::polymesh::mappingOf( const pod::Vector3f& n ) {
+pod::PolyMesh::Mapping limen::polymesh::mappingOf( const pod::Vector3f& n ) {
 	pod::PolyMesh::Mapping mapping;
 	const float x = std::fabs( n.x ), y = std::fabs( n.y ), z = std::fabs( n.z );
 	if ( y >= x && y >= z ) { mapping.u = { 1, 0, 0 }; mapping.v = { 0, 0, 1 }; } // (a floor or a ceiling: v to +z, its top to -z)
@@ -1386,10 +1386,10 @@ pod::PolyMesh::Mapping uf::polymesh::mappingOf( const pod::Vector3f& n ) {
 	else { mapping.u = { 1, 0, 0 }; mapping.v = { 0, -1, 0 }; }
 	return mapping;
 }
-pod::Vector2f uf::polymesh::uvOf( const pod::PolyMesh::Mapping& mapping, const pod::Vector3f& p ) {
+pod::Vector2f limen::polymesh::uvOf( const pod::PolyMesh::Mapping& mapping, const pod::Vector3f& p ) {
 	return {
-		uf::vector::dot( p, mapping.u ) / ( mapping.scale.x != 0 ? mapping.scale.x : 1.0f ) + mapping.offset.x,
-		uf::vector::dot( p, mapping.v ) / ( mapping.scale.y != 0 ? mapping.scale.y : 1.0f ) + mapping.offset.y,
+		limen::vector::dot( p, mapping.u ) / ( mapping.scale.x != 0 ? mapping.scale.x : 1.0f ) + mapping.offset.x,
+		limen::vector::dot( p, mapping.v ) / ( mapping.scale.y != 0 ? mapping.scale.y : 1.0f ) + mapping.offset.y,
 	};
 }
 
@@ -1397,17 +1397,17 @@ namespace {
 	// (a way turned about a unit axis: Rodrigues')
 	V3 rotated( const V3& x, const V3& axis, float angle ) {
 		const float c = std::cos( angle ), s = std::sin( angle );
-		return x * c + uf::vector::cross( axis, x ) * s + axis * ( uf::vector::dot( axis, x ) * ( 1.0f - c ) );
+		return x * c + limen::vector::cross( axis, x ) * s + axis * ( limen::vector::dot( axis, x ) * ( 1.0f - c ) );
 	}
 }
-bool uf::polymesh::justify( pod::PolyMesh& mesh, int32_t face, int how ) {
+bool limen::polymesh::justify( pod::PolyMesh& mesh, int32_t face, int how ) {
 	if ( !::liveFace( mesh, face ) || how < FIT || how > CENTER ) return false;
 	auto& m = mesh.faces[face].mapping;
 	const auto points = ::positionsOf( mesh, face );
 	// (the texture over it: its corners' coordinates' extent)
 	const auto extent = [&]( V2& lo, V2& hi ) {
 		lo = { INFINITY, INFINITY }; hi = { -INFINITY, -INFINITY };
-		for ( const auto& p : points ) { const auto uv = uf::polymesh::uvOf( m, p ); lo = { std::min( lo.x, uv.x ), std::min( lo.y, uv.y ) }; hi = { std::max( hi.x, uv.x ), std::max( hi.y, uv.y ) }; }
+		for ( const auto& p : points ) { const auto uv = limen::polymesh::uvOf( m, p ); lo = { std::min( lo.x, uv.x ), std::min( lo.y, uv.y ) }; hi = { std::max( hi.x, uv.x ), std::max( hi.y, uv.y ) }; }
 	};
 	V2 lo, hi;
 	extent( lo, hi );
@@ -1426,64 +1426,64 @@ bool uf::polymesh::justify( pod::PolyMesh& mesh, int32_t face, int how ) {
 	}
 	return true;
 }
-bool uf::polymesh::alignToFace( pod::PolyMesh& mesh, int32_t face ) {
+bool limen::polymesh::alignToFace( pod::PolyMesh& mesh, int32_t face ) {
 	if ( !::liveFace( mesh, face ) ) return false;
 	const auto points = ::positionsOf( mesh, face );
-	const V3 n = uf::polymesh::normal( mesh, face ), u = ::unit( points[1] - points[0] );
-	if ( uf::vector::dot( n, n ) <= 0 || uf::vector::dot( u, u ) <= 0 ) return false;
+	const V3 n = limen::polymesh::normal( mesh, face ), u = ::unit( points[1] - points[0] );
+	if ( limen::vector::dot( n, n ) <= 0 || limen::vector::dot( u, u ) <= 0 ) return false;
 	auto& m = mesh.faces[face].mapping;
 	m.u = u;
-	m.v = uf::vector::cross( u, n ); // (as the world's on a wall: u, v and the normal turn as x, -y and z)
+	m.v = limen::vector::cross( u, n ); // (as the world's on a wall: u, v and the normal turn as x, -y and z)
 	m.offset = { 0, 0 };
-	const auto at = uf::polymesh::uvOf( m, points[0] );
+	const auto at = limen::polymesh::uvOf( m, points[0] );
 	m.offset = { -at.x, -at.y };
 	return true;
 }
-bool uf::polymesh::wrap( pod::PolyMesh& mesh, int32_t from, int32_t to ) {
+bool limen::polymesh::wrap( pod::PolyMesh& mesh, int32_t from, int32_t to ) {
 	if ( !::liveFace( mesh, from ) || !::liveFace( mesh, to ) || from == to ) return false;
 	int32_t shared = -1;
-	for ( const auto half : uf::polymesh::halvesOf( mesh, to ) ) if ( mesh.halves[opposite( half )].face == from ) { shared = half; break; }
+	for ( const auto half : limen::polymesh::halvesOf( mesh, to ) ) if ( mesh.halves[opposite( half )].face == from ) { shared = half; break; }
 	if ( shared < 0 ) return false;
-	const V3 a = mesh.vertices[uf::polymesh::from( mesh, shared )].position, b = mesh.vertices[mesh.halves[shared].vertex].position;
-	const V3 axis = ::unit( b - a ), n1 = uf::polymesh::normal( mesh, from ), n2 = uf::polymesh::normal( mesh, to );
-	if ( uf::vector::dot( axis, axis ) <= 0 ) return false;
+	const V3 a = mesh.vertices[limen::polymesh::from( mesh, shared )].position, b = mesh.vertices[mesh.halves[shared].vertex].position;
+	const V3 axis = ::unit( b - a ), n1 = limen::polymesh::normal( mesh, from ), n2 = limen::polymesh::normal( mesh, to );
+	if ( limen::vector::dot( axis, axis ) <= 0 ) return false;
 	// (folded about the edge by the angle from one face's normal to the other's)
-	const float angle = std::atan2( uf::vector::dot( uf::vector::cross( n1, n2 ), axis ), uf::vector::dot( n1, n2 ) );
+	const float angle = std::atan2( limen::vector::dot( limen::vector::cross( n1, n2 ), axis ), limen::vector::dot( n1, n2 ) );
 	const auto& given = mesh.faces[from].mapping;
 	pod::PolyMesh::Mapping m = given;
 	m.u = ::rotated( given.u, axis, angle );
 	m.v = ::rotated( given.v, axis, angle );
 	// (the same at the edge: its start where it was)
-	const auto was = uf::polymesh::uvOf( given, a ), now = uf::polymesh::uvOf( m, a );
+	const auto was = limen::polymesh::uvOf( given, a ), now = limen::polymesh::uvOf( m, a );
 	m.offset = { m.offset.x + was.x - now.x, m.offset.y + was.y - now.y };
 	mesh.faces[to].mapping = m;
 	return true;
 }
-void uf::polymesh::turn( pod::PolyMesh::Mapping& mapping, const pod::Vector3f& normal, float degrees ) {
+void limen::polymesh::turn( pod::PolyMesh::Mapping& mapping, const pod::Vector3f& normal, float degrees ) {
 	const V3 axis = ::unit( normal );
-	if ( uf::vector::dot( axis, axis ) <= 0 ) return;
+	if ( limen::vector::dot( axis, axis ) <= 0 ) return;
 	const float angle = degrees * 3.14159265f / 180.0f;
 	mapping.u = ::rotated( mapping.u, axis, angle );
 	mapping.v = ::rotated( mapping.v, axis, angle );
 }
 
-int32_t uf::polymesh::pick( const pod::PolyMesh& mesh, const pod::Vector3f& origin, const pod::Vector3f& direction, float* distance ) {
+int32_t limen::polymesh::pick( const pod::PolyMesh& mesh, const pod::Vector3f& origin, const pod::Vector3f& direction, float* distance ) {
 	int32_t best = -1;
 	float nearest = INFINITY;
 	for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
-		const V3 n = uf::polymesh::normal( mesh, (int32_t) f );
-		const float facing = uf::vector::dot( direction, n );
+		const V3 n = limen::polymesh::normal( mesh, (int32_t) f );
+		const float facing = limen::vector::dot( direction, n );
 		if ( !( facing < 0 ) ) continue; // (from behind, or along it)
 		const auto points = ::positionsOf( mesh, (int32_t) f );
-		const float t = uf::vector::dot( points[0] - origin, n ) / facing;
+		const float t = limen::vector::dot( points[0] - origin, n ) / facing;
 		if ( !( t > 0 ) || t >= nearest ) continue;
 		// (where it meets its plane, inside its outline there: a crossing count, flat on the plane)
 		const V3 at = origin + direction * t;
-		const V3 u = ::unit( uf::vector::cross( n, std::fabs( n.x ) < 0.9f ? V3{ 1, 0, 0 } : V3{ 0, 1, 0 } ) ), v = uf::vector::cross( n, u );
-		const V2 p = { uf::vector::dot( at, u ), uf::vector::dot( at, v ) };
+		const V3 u = ::unit( limen::vector::cross( n, std::fabs( n.x ) < 0.9f ? V3{ 1, 0, 0 } : V3{ 0, 1, 0 } ) ), v = limen::vector::cross( n, u );
+		const V2 p = { limen::vector::dot( at, u ), limen::vector::dot( at, v ) };
 		bool inside = false;
 		for ( size_t i = 0, j = points.size() - 1; i < points.size(); j = i++ ) {
-			const V2 a = { uf::vector::dot( points[i], u ), uf::vector::dot( points[i], v ) }, b = { uf::vector::dot( points[j], u ), uf::vector::dot( points[j], v ) };
+			const V2 a = { limen::vector::dot( points[i], u ), limen::vector::dot( points[i], v ) }, b = { limen::vector::dot( points[j], u ), limen::vector::dot( points[j], v ) };
 			if ( ( a.y > p.y ) != ( b.y > p.y ) && p.x < ( b.x - a.x ) * ( p.y - a.y ) / ( b.y - a.y ) + a.x ) inside = !inside;
 		}
 		if ( !inside ) continue;
@@ -1493,33 +1493,33 @@ int32_t uf::polymesh::pick( const pod::PolyMesh& mesh, const pod::Vector3f& orig
 	if ( distance ) *distance = nearest;
 	return best;
 }
-void uf::polymesh::triangulate( const pod::PolyMesh& mesh, pod::PolyMesh::Triangles& out ) {
+void limen::polymesh::triangulate( const pod::PolyMesh& mesh, pod::PolyMesh::Triangles& out ) {
 	out = {};
-	uf::stl::vector<V3> normals( mesh.faces.size(), V3{ 0, 0, 0 } );
-	uf::stl::vector<int32_t> order;
+	limen::stl::vector<V3> normals( mesh.faces.size(), V3{ 0, 0, 0 } );
+	limen::stl::vector<int32_t> order;
 	for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
-		normals[f] = uf::polymesh::normal( mesh, (int32_t) f );
+		normals[f] = limen::polymesh::normal( mesh, (int32_t) f );
 		order.emplace_back( (int32_t) f );
 	}
 	std::stable_sort( order.begin(), order.end(), [&]( int32_t a, int32_t b ) { return mesh.faces[a].material < mesh.faces[b].material; } );
-	uf::stl::vector<V2> flat;
-	uf::stl::vector<uint32_t> corners;
+	limen::stl::vector<V2> flat;
+	limen::stl::vector<uint32_t> corners;
 	for ( const auto face : order ) {
 		const V3& n = normals[face];
-		if ( uf::vector::dot( n, n ) <= 0 ) continue; // (no area: nothing to draw)
+		if ( limen::vector::dot( n, n ) <= 0 ) continue; // (no area: nothing to draw)
 		const int32_t material = mesh.faces[face].material;
 		if ( out.parts.empty() || out.parts.back().material != material ) out.parts.push_back( { material, (uint32_t) out.indices.size(), 0 } );
 		// (flat on its plane: t, b and its normal turn as x, y and z do, so it is counter-clockwise there as it is round its normal)
-		const V3 t = ::unit( uf::vector::cross( n, std::fabs( n.x ) < 0.9f ? V3{ 1, 0, 0 } : V3{ 0, 1, 0 } ) );
-		const V3 b = uf::vector::cross( n, t );
-		const auto halves = uf::polymesh::halvesOf( mesh, face );
+		const V3 t = ::unit( limen::vector::cross( n, std::fabs( n.x ) < 0.9f ? V3{ 1, 0, 0 } : V3{ 0, 1, 0 } ) );
+		const V3 b = limen::vector::cross( n, t );
+		const auto halves = limen::polymesh::halvesOf( mesh, face );
 		const uint32_t base = (uint32_t) out.vertices.size();
 		flat.clear();
 		for ( const auto half : halves ) {
 			const auto& corner = mesh.vertices[mesh.halves[half].vertex];
 			const V3& p = corner.position;
-			flat.push_back( { uf::vector::dot( p, t ), uf::vector::dot( p, b ) } );
-			out.vertices.push_back( { p, ::cornerNormal( mesh, half, normals ), uf::polymesh::uvOf( mesh.faces[face].mapping, p ), corner.paint } );
+			flat.push_back( { limen::vector::dot( p, t ), limen::vector::dot( p, b ) } );
+			out.vertices.push_back( { p, ::cornerNormal( mesh, half, normals ), limen::polymesh::uvOf( mesh.faces[face].mapping, p ), corner.paint } );
 		}
 		corners.clear();
 		::ears( flat, corners );
@@ -1531,20 +1531,20 @@ void uf::polymesh::triangulate( const pod::PolyMesh& mesh, pod::PolyMesh::Triang
 	}
 }
 
-uf::stl::vector<uf::stl::string> uf::polymesh::validate( const pod::PolyMesh& mesh, float flatness ) {
-	uf::stl::vector<uf::stl::string> problems;
+limen::stl::vector<limen::stl::string> limen::polymesh::validate( const pod::PolyMesh& mesh, float flatness ) {
+	limen::stl::vector<limen::stl::string> problems;
 	if ( mesh.halves.size() != mesh.edges.size() * 2 ) { problems.emplace_back( FMT_FORMAT( "{} halves for {} edges", mesh.halves.size(), mesh.edges.size() ) ); return problems; }
-	uf::stl::vector<size_t> out( mesh.vertices.size(), 0 );
+	limen::stl::vector<size_t> out( mesh.vertices.size(), 0 );
 	for ( size_t e = 0; e < mesh.edges.size(); ++e ) if ( !mesh.edges[e].gone ) for ( int32_t k = 0; k < 2; ++k ) {
 		const int32_t half = (int32_t) e * 2 + k;
 		const auto& h = mesh.halves[half];
 		if ( !::liveVertex( mesh, h.vertex ) ) { problems.emplace_back( FMT_FORMAT( "half {} goes to no vertex", half ) ); continue; }
-		const int32_t from = uf::polymesh::from( mesh, half );
+		const int32_t from = limen::polymesh::from( mesh, half );
 		if ( ::liveVertex( mesh, from ) ) ++out[from];
 		if ( from == h.vertex ) problems.emplace_back( FMT_FORMAT( "half {} goes from its vertex to itself", half ) );
 		if ( !::live( mesh, h.next ) || !::live( mesh, h.prev ) ) { problems.emplace_back( FMT_FORMAT( "half {}'s next or prev is gone", half ) ); continue; }
 		if ( mesh.halves[h.next].prev != half ) problems.emplace_back( FMT_FORMAT( "half {}'s next does not lead back to it", half ) );
-		if ( uf::polymesh::from( mesh, h.next ) != h.vertex ) problems.emplace_back( FMT_FORMAT( "half {} and its next do not meet", half ) );
+		if ( limen::polymesh::from( mesh, h.next ) != h.vertex ) problems.emplace_back( FMT_FORMAT( "half {} and its next do not meet", half ) );
 		if ( h.face >= 0 && !::liveFace( mesh, h.face ) ) problems.emplace_back( FMT_FORMAT( "half {}'s face is gone", half ) );
 		if ( mesh.halves[h.next].face != h.face ) problems.emplace_back( FMT_FORMAT( "half {} and its next are of other faces", half ) );
 	}
@@ -1561,12 +1561,12 @@ uf::stl::vector<uf::stl::string> uf::polymesh::validate( const pod::PolyMesh& me
 	for ( size_t v = 0; v < mesh.vertices.size(); ++v ) if ( !mesh.vertices[v].gone ) {
 		const int32_t first = mesh.vertices[v].edge;
 		if ( first < 0 ) { if ( out[v] ) problems.emplace_back( FMT_FORMAT( "vertex {} is said to be alone but has {} edges", v, out[v] ) ); continue; }
-		if ( !::live( mesh, first ) || uf::polymesh::from( mesh, first ) != (int32_t) v ) { problems.emplace_back( FMT_FORMAT( "vertex {}'s edge is not out of it", v ) ); continue; }
+		if ( !::live( mesh, first ) || limen::polymesh::from( mesh, first ) != (int32_t) v ) { problems.emplace_back( FMT_FORMAT( "vertex {}'s edge is not out of it", v ) ); continue; }
 		bool opens = false;
 		size_t round = 0;
 		int32_t half = first;
 		do {
-			if ( uf::polymesh::from( mesh, half ) != (int32_t) v ) break;
+			if ( limen::polymesh::from( mesh, half ) != (int32_t) v ) break;
 			opens |= mesh.halves[half].face < 0;
 			++round;
 			half = mesh.halves[opposite( half )].next;
@@ -1578,9 +1578,9 @@ uf::stl::vector<uf::stl::string> uf::polymesh::validate( const pod::PolyMesh& me
 		const auto points = ::positionsOf( mesh, (int32_t) f );
 		const V3 n = ::newell( points );
 		if ( ::length( n ) * 0.5f <= 1.0e-8f ) { problems.emplace_back( FMT_FORMAT( "face {} has no area", f ) ); continue; }
-		const V3 c = uf::polymesh::center( mesh, (int32_t) f ), u = ::unit( n );
+		const V3 c = limen::polymesh::center( mesh, (int32_t) f ), u = ::unit( n );
 		float most = 0;
-		for ( const auto& p : points ) most = std::max( most, std::fabs( uf::vector::dot( p - c, u ) ) );
+		for ( const auto& p : points ) most = std::max( most, std::fabs( limen::vector::dot( p - c, u ) ) );
 		if ( most > flatness ) problems.emplace_back( FMT_FORMAT( "face {} is not flat: a corner {} m off it", f, most ) );
 	}
 	return problems;
@@ -1591,8 +1591,8 @@ namespace {
 	constexpr uint16_t VERSION = 2; // (2: each vertex's paint)
 	// edges not DEFAULT, by their vertices (as written) lower first, sorted: the same whatever order the edges were added in
 	struct SmoothEdge { int32_t a, b; uint8_t smooth; };
-	uf::stl::vector<SmoothEdge> smoothEdgesOf( const pod::PolyMesh& mesh, const uf::stl::vector<int32_t>& index ) {
-		uf::stl::vector<SmoothEdge> edges;
+	limen::stl::vector<SmoothEdge> smoothEdgesOf( const pod::PolyMesh& mesh, const limen::stl::vector<int32_t>& index ) {
+		limen::stl::vector<SmoothEdge> edges;
 		for ( size_t e = 0; e < mesh.edges.size(); ++e ) if ( !mesh.edges[e].gone && mesh.edges[e].smooth != pod::PolyMesh::DEFAULT ) {
 			const int32_t a = index[mesh.halves[e * 2].vertex], b = index[mesh.halves[e * 2 + 1].vertex];
 			edges.push_back( { std::min( a, b ), std::max( a, b ), (uint8_t) mesh.edges[e].smooth } );
@@ -1600,15 +1600,15 @@ namespace {
 		std::sort( edges.begin(), edges.end(), []( const SmoothEdge& x, const SmoothEdge& y ) { return x.a != y.a ? x.a < y.a : x.b < y.b; } );
 		return edges;
 	}
-	uf::stl::vector<int32_t> written( const pod::PolyMesh& mesh ) { // (each vertex's index as written: gone ones left out)
-		uf::stl::vector<int32_t> index( mesh.vertices.size(), -1 );
+	limen::stl::vector<int32_t> written( const pod::PolyMesh& mesh ) { // (each vertex's index as written: gone ones left out)
+		limen::stl::vector<int32_t> index( mesh.vertices.size(), -1 );
 		int32_t count = 0;
 		for ( size_t v = 0; v < mesh.vertices.size(); ++v ) if ( !mesh.vertices[v].gone ) index[v] = count++;
 		return index;
 	}
 }
 // header, vertices, materials, smoothing, faces (their vertices, material, mapping), edges not DEFAULT (their vertices, how)
-void uf::polymesh::toStream( const pod::PolyMesh& mesh, uf::stl::writer& w ) {
+void limen::polymesh::toStream( const pod::PolyMesh& mesh, limen::stl::writer& w ) {
 	w.u32( ::MAGIC );
 	w.u16( ::VERSION );
 	w.u16( 0 );
@@ -1624,7 +1624,7 @@ void uf::polymesh::toStream( const pod::PolyMesh& mesh, uf::stl::writer& w ) {
 	for ( const auto& f : mesh.faces ) if ( !f.gone ) ++count;
 	w.varint( count );
 	for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
-		const auto vertices = uf::polymesh::verticesOf( mesh, (int32_t) f );
+		const auto vertices = limen::polymesh::verticesOf( mesh, (int32_t) f );
 		w.varint( vertices.size() );
 		for ( const auto v : vertices ) w.varint( index[v] );
 		const auto& face = mesh.faces[f];
@@ -1636,7 +1636,7 @@ void uf::polymesh::toStream( const pod::PolyMesh& mesh, uf::stl::writer& w ) {
 	w.varint( edges.size() );
 	for ( const auto& e : edges ) { w.varint( e.a ); w.varint( e.b ); w.u8( e.smooth ); }
 }
-bool uf::polymesh::fromStream( uf::stl::reader& r, pod::PolyMesh& mesh ) {
+bool limen::polymesh::fromStream( limen::stl::reader& r, pod::PolyMesh& mesh ) {
 	mesh = {};
 	if ( r.u32() != ::MAGIC || !r.ok() ) return false;
 	const uint16_t version = r.u16();
@@ -1649,7 +1649,7 @@ bool uf::polymesh::fromStream( uf::stl::reader& r, pod::PolyMesh& mesh ) {
 	mesh.vertices.reserve( vertices );
 	for ( int64_t i = 0; i < vertices; ++i ) {
 		const float x = r.f32(), y = r.f32(), z = r.f32();
-		const int32_t v = uf::polymesh::addVertex( mesh, { x, y, z } );
+		const int32_t v = limen::polymesh::addVertex( mesh, { x, y, z } );
 		if ( version >= 2 ) mesh.vertices[v].paint = r.f32();
 	}
 	const int64_t materials = counted( 1 );
@@ -1658,7 +1658,7 @@ bool uf::polymesh::fromStream( uf::stl::reader& r, pod::PolyMesh& mesh ) {
 	mesh.smoothing = r.f32();
 	const int64_t faces = counted( 44 );
 	if ( faces < 0 ) return false;
-	uf::stl::vector<int32_t> loop;
+	limen::stl::vector<int32_t> loop;
 	for ( int64_t i = 0; i < faces; ++i ) {
 		const int64_t n = counted( 1 );
 		if ( n < 0 ) return false;
@@ -1668,7 +1668,7 @@ bool uf::polymesh::fromStream( uf::stl::reader& r, pod::PolyMesh& mesh ) {
 		float mapping[10];
 		for ( auto& value : mapping ) value = r.f32();
 		if ( !r.ok() ) return false;
-		const int32_t face = uf::polymesh::addFace( mesh, loop, material );
+		const int32_t face = limen::polymesh::addFace( mesh, loop, material );
 		if ( face < 0 ) return false;
 		auto& m = mesh.faces[face].mapping;
 		m.u = { mapping[0], mapping[1], mapping[2] };
@@ -1683,13 +1683,13 @@ bool uf::polymesh::fromStream( uf::stl::reader& r, pod::PolyMesh& mesh ) {
 		const int32_t a = (int32_t) r.varint(), b = (int32_t) r.varint();
 		const uint8_t smooth = r.u8();
 		if ( !r.ok() || !::liveVertex( mesh, a ) || !::liveVertex( mesh, b ) || smooth > pod::PolyMesh::SOFT ) return false;
-		const int32_t half = uf::polymesh::find( mesh, a, b );
+		const int32_t half = limen::polymesh::find( mesh, a, b );
 		if ( half >= 0 ) mesh.edges[edgeOf( half )].smooth = (pod::PolyMesh::Smooth) smooth;
 	}
 	return r.ok();
 }
 
-ext::json::Value uf::polymesh::encode( const pod::PolyMesh& mesh ) {
+ext::json::Value limen::polymesh::encode( const pod::PolyMesh& mesh ) {
 	ext::json::Value json;
 	const auto index = ::written( mesh );
 	const auto numbers = []( std::initializer_list<float> values ) { ext::json::Value array = ext::json::array(); for ( const auto v : values ) array.emplace_back( v ); return array; };
@@ -1697,7 +1697,7 @@ ext::json::Value uf::polymesh::encode( const pod::PolyMesh& mesh ) {
 	for ( size_t f = 0; f < mesh.faces.size(); ++f ) if ( !mesh.faces[f].gone ) {
 		const auto& face = mesh.faces[f];
 		ext::json::Value entry;
-		for ( const auto v : uf::polymesh::verticesOf( mesh, (int32_t) f ) ) entry["vertices"].emplace_back( index[v] );
+		for ( const auto v : limen::polymesh::verticesOf( mesh, (int32_t) f ) ) entry["vertices"].emplace_back( index[v] );
 		if ( face.material >= 0 ) entry["material"] = face.material;
 		const auto& m = face.mapping;
 		entry["u"] = numbers( { m.u.x, m.u.y, m.u.z, m.offset.x } );
@@ -1715,23 +1715,23 @@ ext::json::Value uf::polymesh::encode( const pod::PolyMesh& mesh ) {
 	if ( mesh.smoothing != 0 ) json["smoothing"] = mesh.smoothing;
 	return json;
 }
-bool uf::polymesh::decode( const ext::json::Value& json, pod::PolyMesh& mesh ) {
+bool limen::polymesh::decode( const ext::json::Value& json, pod::PolyMesh& mesh ) {
 	mesh = {};
 	if ( !json.is_object() ) return false;
 	const auto vector = []( const ext::json::Value& array, size_t at, float fallback ) { return array.is_array() && at < array.size() ? array[at].as<float>( fallback ) : fallback; };
 	if ( json.contains( "vertices" ) && json["vertices"].is_array() ) for ( size_t i = 0; i < json["vertices"].size(); ++i ) {
 		const auto& p = json["vertices"][i];
-		const int32_t v = uf::polymesh::addVertex( mesh, { vector( p, 0, 0 ), vector( p, 1, 0 ), vector( p, 2, 0 ) } );
+		const int32_t v = limen::polymesh::addVertex( mesh, { vector( p, 0, 0 ), vector( p, 1, 0 ), vector( p, 2, 0 ) } );
 		mesh.vertices[v].paint = vector( p, 3, 0 );
 	}
-	if ( json.contains( "materials" ) && json["materials"].is_array() ) for ( size_t i = 0; i < json["materials"].size(); ++i ) mesh.materials.emplace_back( json["materials"][i].as<uf::stl::string>( "" ) );
+	if ( json.contains( "materials" ) && json["materials"].is_array() ) for ( size_t i = 0; i < json["materials"].size(); ++i ) mesh.materials.emplace_back( json["materials"][i].as<limen::stl::string>( "" ) );
 	if ( json.contains( "smoothing" ) ) mesh.smoothing = json["smoothing"].as<float>( 0.0f );
 	if ( json.contains( "faces" ) && json["faces"].is_array() ) for ( size_t i = 0; i < json["faces"].size(); ++i ) {
 		const auto& entry = json["faces"][i];
 		if ( !entry.is_object() || !entry.contains( "vertices" ) || !entry["vertices"].is_array() ) return false;
-		uf::stl::vector<int32_t> loop;
+		limen::stl::vector<int32_t> loop;
 		for ( size_t k = 0; k < entry["vertices"].size(); ++k ) loop.emplace_back( entry["vertices"][k].as<int32_t>( -1 ) );
-		const int32_t face = uf::polymesh::addFace( mesh, loop, entry.contains( "material" ) ? entry["material"].as<int32_t>( -1 ) : -1 );
+		const int32_t face = limen::polymesh::addFace( mesh, loop, entry.contains( "material" ) ? entry["material"].as<int32_t>( -1 ) : -1 );
 		if ( face < 0 ) return false;
 		auto& m = mesh.faces[face].mapping;
 		if ( entry.contains( "u" ) ) { const auto& u = entry["u"]; m.u = { vector( u, 0, m.u.x ), vector( u, 1, m.u.y ), vector( u, 2, m.u.z ) }; m.offset.x = vector( u, 3, 0 ); }
@@ -1743,7 +1743,7 @@ bool uf::polymesh::decode( const ext::json::Value& json, pod::PolyMesh& mesh ) {
 		for ( size_t i = 0; i < json[key].size(); ++i ) {
 			const int32_t a = (int32_t) vector( json[key][i], 0, -1 ), b = (int32_t) vector( json[key][i], 1, -1 );
 			if ( !::liveVertex( mesh, a ) || !::liveVertex( mesh, b ) ) continue;
-			const int32_t half = uf::polymesh::find( mesh, a, b );
+			const int32_t half = limen::polymesh::find( mesh, a, b );
 			if ( half >= 0 ) mesh.edges[edgeOf( half )].smooth = smooth;
 		}
 	}

@@ -1,6 +1,6 @@
-#include <uf/spec/controller/controller.h>
-#include <uf/spec/controller/dreamcast.h>
-#include <uf/utils/string/ext.h>
+#include <limen/spec/controller/controller.h>
+#include <limen/spec/controller/dreamcast.h>
+#include <limen/utils/string/ext.h>
 #include <algorithm>
 #include <cstring>
 
@@ -17,8 +17,8 @@ namespace {
 			constexpr uint32_t C = 1u << 24, B = 1u << 25, A = 1u << 26, START = 1u << 27, UP = 1u << 28, DOWN = 1u << 29, LEFT = 1u << 30, RIGHT = 1u << 31;
 		}
 	}
-	namespace button = uf::controller::button;
-	namespace axis = uf::controller::axis;
+	namespace button = limen::controller::button;
+	namespace axis = limen::controller::axis;
 
 	// a maple button: its bit, its capability's, and the engine's by where it is (A south, B east, X west, Y north)
 	struct Button { uint32_t bit, capability, engine; };
@@ -39,18 +39,18 @@ namespace {
 		{ maple::capability::ANALOG_X, axis::LEFT_STICK_X }, { maple::capability::ANALOG_Y, axis::LEFT_STICK_Y },
 		{ maple::capability::ANALOG2_X, axis::RIGHT_STICK_X }, { maple::capability::ANALOG2_Y, axis::RIGHT_STICK_Y },
 	};
-	template<size_t N> void copy( char (&into)[N], const uf::stl::string& text ) {
+	template<size_t N> void copy( char (&into)[N], const limen::stl::string& text ) {
 		const size_t n = std::min( text.size(), N - 1 );
 		std::memcpy( into, text.data(), n );
 		into[n] = '\0';
 	}
 }
 
-void spec::dreamcast::controller::describe( pod::Controller& pad, uint32_t capabilities, const uf::stl::string& name ) {
+void spec::dreamcast::controller::describe( pod::Controller& pad, uint32_t capabilities, const limen::stl::string& name ) {
 	const uint8_t port = pad.port;
 	pad = {};
-	pad.kind = uf::controller::PAD; pad.port = port;
-	pad.labels = uf::controller::DREAMCAST;
+	pad.kind = limen::controller::PAD; pad.port = port;
+	pad.labels = limen::controller::DREAMCAST;
 	pad.connected = true;
 	for ( const auto& mapped : ::buttons ) if ( capabilities & mapped.capability ) pad.has |= mapped.engine;
 	for ( const auto& mapped : ::axes ) if ( capabilities & mapped.capability ) pad.analogs |= 1u << mapped.engine;
@@ -70,9 +70,9 @@ void spec::dreamcast::controller::read( pod::Controller& pad, uint32_t buttons, 
 	for ( size_t i = 0; i < sizeof( ::axes ) / sizeof( ::axes[0] ); ++i ) pad.axes[::axes[i].engine] = ( pad.analogs & ( 1u << ::axes[i].engine ) ) ? values[i] : 0.0f;
 }
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 #include <kos.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/utils/io/fmt.h>
 
 static_assert( ::maple::C == CONT_C && ::maple::B == CONT_B && ::maple::A == CONT_A && ::maple::START == CONT_START && ::maple::UP == CONT_DPAD_UP && ::maple::DOWN == CONT_DPAD_DOWN
 	&& ::maple::LEFT == CONT_DPAD_LEFT && ::maple::RIGHT == CONT_DPAD_RIGHT && ::maple::Z == CONT_Z && ::maple::Y == CONT_Y && ::maple::X == CONT_X && ::maple::D == CONT_D
@@ -86,34 +86,34 @@ static_assert( ::maple::capability::RTRIG == CONT_CAPABILITY_RTRIG && ::maple::c
 	&& ::maple::capability::LEFT == CONT_CAPABILITY_DPAD_LEFT && ::maple::capability::RIGHT == CONT_CAPABILITY_DPAD_RIGHT, "maple's capabilities as KallistiOS has them" );
 
 namespace {
-	bool ours[uf::controller::PORTS] = {}; // a port's pad is a maple controller's (not the console's)
+	bool ours[limen::controller::PORTS] = {}; // a port's pad is a maple controller's (not the console's)
 	// its capabilities, by KallistiOS' test of each
 	uint32_t capabilitiesOf( const maple_device_t* device ) {
 		uint32_t capabilities = 0;
 		for ( uint32_t bit = 0; bit < 32; ++bit ) if ( cont_has_capabilities( device, 1u << bit ) > 0 ) capabilities |= 1u << bit;
 		return capabilities;
 	}
-	uf::stl::string nameOf( const maple_device_t* device ) {
+	limen::stl::string nameOf( const maple_device_t* device ) {
 		const char* name = device->info.product_name;
-		return uf::string::trim( uf::stl::string( name, std::find( name, name + sizeof( device->info.product_name ), '\0' ) ) ); // (not always ended)
+		return limen::string::trim( limen::stl::string( name, std::find( name, name + sizeof( device->info.product_name ), '\0' ) ) ); // (not always ended)
 	}
 }
 
 void spec::dreamcast::controller::initialize() {}
 void spec::dreamcast::controller::tick() {
-	for ( size_t port = 0; port < uf::controller::PORTS && port < MAPLE_PORT_COUNT; ++port ) {
-		auto& pad = uf::controller::at( uf::controller::PAD, port );
+	for ( size_t port = 0; port < limen::controller::PORTS && port < MAPLE_PORT_COUNT; ++port ) {
+		auto& pad = limen::controller::at( limen::controller::PAD, port );
 		maple_device_t* device = maple_enum_dev( (int) port, 0 );
 		cont_state_t* state = device && device->valid && ( device->info.functions & MAPLE_FUNC_CONTROLLER ) ? (cont_state_t*) maple_dev_status( device ) : NULL;
 		if ( !state ) {
-			if ( ::ours[port] ) { UF_MSG_INFO( "pad {}: gone", (char) ( 'A' + port ) ); uf::controller::disconnect( pad ); ::ours[port] = false; }
+			if ( ::ours[port] ) { LIMEN_MSG_INFO( "pad {}: gone", (char) ( 'A' + port ) ); limen::controller::disconnect( pad ); ::ours[port] = false; }
 			continue;
 		}
 		if ( !::ours[port] || !pad.connected ) {
 			const uint32_t capabilities = ::capabilitiesOf( device );
 			spec::dreamcast::controller::describe( pad, capabilities, ::nameOf( device ) );
 			::ours[port] = true;
-			UF_MSG_INFO( "pad {}: {} (capabilities {:#010x}, a standard controller: {}, a second stick: {}), the {} binding set", (char) ( 'A' + port ), (const char*) pad.name, capabilities,
+			LIMEN_MSG_INFO( "pad {}: {} (capabilities {:#010x}, a standard controller: {}, a second stick: {}), the {} binding set", (char) ( 'A' + port ), (const char*) pad.name, capabilities,
 				cont_is_type( device, CONT_TYPE_STANDARD_CONTROLLER ) == 1, cont_has_capabilities( device, CONT_CAPABILITY_ANALOG2_X | CONT_CAPABILITY_ANALOG2_Y ) == 1, (const char*) pad.set );
 		}
 		spec::dreamcast::controller::read( pad, state->buttons, state->ltrig, state->rtrig, state->joyx, state->joyy, state->joy2x, state->joy2y );

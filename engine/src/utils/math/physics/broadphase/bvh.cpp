@@ -1,15 +1,15 @@
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
-#include <uf/utils/math/physics/narrowphase/ray.h>
-#include <uf/utils/memory/reader.h>
-#include <uf/utils/memory/writer.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
+#include <limen/utils/math/physics/narrowphase/ray.h>
+#include <limen/utils/memory/reader.h>
+#include <limen/utils/memory/writer.h>
 
 namespace {
 	pod::AABB treeBounds( const pod::PhysicsBody& body ) {
 		auto bounds = body.bounds;
 		if ( body.inverseMass == 0.0f && !body.activity.kinematic ) return bounds;
 		auto extent = bounds.max - bounds.min;
-		float margin = uf::physics::settings.bvhUpdatePolicy.displacementThreshold * std::max( { extent.x, extent.y, extent.z } );
+		float margin = limen::physics::settings.bvhUpdatePolicy.displacementThreshold * std::max( { extent.x, extent.y, extent.z } );
 		bounds.min -= pod::Vector3f{ margin, margin, margin };
 		bounds.max += pod::Vector3f{ margin, margin, margin };
 		return bounds;
@@ -19,7 +19,7 @@ namespace {
 	}
 	// b's space into a's turned frame, b's scale kept (a box's box there is exact), and a's scale undone along a's own axes after it
 	pod::Transform<> relativeOf( const pod::Transform<>& tA, const pod::Transform<>& tB ) {
-		auto relative = uf::transform::relative( tA, tB );
+		auto relative = limen::transform::relative( tA, tB );
 		relative.scale = tB.scale;
 		return relative;
 	}
@@ -29,7 +29,7 @@ namespace {
 }
 
 
-pod::BVH::index_t impl::buildBVHNode( pod::BVH& bvh, const uf::stl::vector<pod::AABB>& bounds, pod::BVH::index_t start, pod::BVH::index_t end, pod::BVH::index_t capacity ) {
+pod::BVH::index_t impl::buildBVHNode( pod::BVH& bvh, const limen::stl::vector<pod::AABB>& bounds, pod::BVH::index_t start, pod::BVH::index_t end, pod::BVH::index_t capacity ) {
 	pod::BVH::Node node{};
 	node.left  = 0;
 	node.right = 0;
@@ -70,7 +70,7 @@ pod::BVH::index_t impl::buildBVHNode( pod::BVH& bvh, const uf::stl::vector<pod::
 	return index;
 }
 
-pod::BVH::index_t impl::buildBVHNode_SAH( pod::BVH& bvh, const uf::stl::vector<pod::AABB>& bounds, pod::BVH::index_t start, pod::BVH::index_t end, pod::BVH::index_t capacity ) {
+pod::BVH::index_t impl::buildBVHNode_SAH( pod::BVH& bvh, const limen::stl::vector<pod::AABB>& bounds, pod::BVH::index_t start, pod::BVH::index_t end, pod::BVH::index_t capacity ) {
 	struct Bin {
 		pod::AABB bounds;
 		pod::BVH::index_t count = 0;
@@ -203,7 +203,7 @@ pod::BVH::index_t impl::buildBVHNode_SAH( pod::BVH& bvh, const uf::stl::vector<p
 	return index;
 }
 
-void impl::buildBroadphaseBVH( pod::BVH& bvh, const uf::stl::vector<pod::PhysicsBody*>& bodies, pod::BVH::index_t capacity, bool filters, bool filterType ) {
+void impl::buildBroadphaseBVH( pod::BVH& bvh, const limen::stl::vector<pod::PhysicsBody*>& bodies, pod::BVH::index_t capacity, bool filters, bool filterType ) {
 	if ( bodies.empty() ) return;
 
 	bvh.indices.clear();
@@ -213,7 +213,7 @@ void impl::buildBroadphaseBVH( pod::BVH& bvh, const uf::stl::vector<pod::Physics
 	bvh.indices.reserve(bodies.size());
 
 	// stores bounds
-	uf::stl::vector<pod::AABB> bounds(bodies.size(), { {FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX} });
+	limen::stl::vector<pod::AABB> bounds(bodies.size(), { {FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX} });
 
 	// populate initial indices and bounds
 	for ( auto i = 0; i < bodies.size(); ++i ) {
@@ -226,12 +226,12 @@ void impl::buildBroadphaseBVH( pod::BVH& bvh, const uf::stl::vector<pod::Physics
 	if ( bvh.indices.empty() ) return; // inserted nothing
 
 	// recursively build BVH from indices
-	if ( uf::physics::settings.useBvhSahBodies ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
+	if ( limen::physics::settings.useBvhSahBodies ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
 	else impl::buildBVHNode( bvh, bounds, 0, bvh.indices.size(), capacity );
 	// set root bounds
 	bvh.rootBounds = bvh.bounds[0];
 	// flatten if requested
-	if ( uf::physics::settings.flattenBvhBodies ) {
+	if ( limen::physics::settings.flattenBvhBodies ) {
 		impl::flattenBVH( bvh, 0 );
 		bvh.nodes.clear();
 		bvh.bounds.clear();
@@ -241,7 +241,7 @@ void impl::buildBroadphaseBVH( pod::BVH& bvh, const uf::stl::vector<pod::Physics
 	bvh.dirty = false;
 }
 
-void impl::buildMeshBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::index_t capacity ) {
+void impl::buildMeshBVH( pod::BVH& bvh, const limen::Mesh& mesh, pod::BVH::index_t capacity ) {
 	uint32_t triangles = mesh.index.count / 3;
 
 	bvh.indices.clear();
@@ -250,14 +250,14 @@ void impl::buildMeshBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::index_t 
 	bvh.bounds.reserve( triangles );
 	bvh.indices.reserve( triangles );
 
-	uf::stl::vector<pod::AABB> bounds;
+	limen::stl::vector<pod::AABB> bounds;
 	bounds.reserve( triangles );
 
-	uf::stl::vector<uint32_t> packed;
+	limen::stl::vector<uint32_t> packed;
 	packed.reserve( triangles );
 
 	const auto& views = mesh.buffer_views;
-	UF_ASSERT( !views.empty() );
+	LIMEN_ASSERT( !views.empty() );
 
 	uint32_t triID = 0;
 	uint32_t viewID = 0;
@@ -265,11 +265,11 @@ void impl::buildMeshBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::index_t 
 		auto& indices   = view["index"];
 		auto& positions = view["position"];
 
-		auto tris = uf::mesh::triangleSlots( view );
+		auto tris = limen::mesh::triangleSlots( view );
 
 		for ( auto triIndexID = 0; triIndexID < tris; ++triIndexID ) {
-			if ( !uf::mesh::isTriangle( view, indices, triIndexID ) ) continue; // (a strip's place that is not one)
-			auto tri = uf::mesh::fetchTriangle( view, indices, positions, triIndexID );
+			if ( !limen::mesh::isTriangle( view, indices, triIndexID ) ) continue; // (a strip's place that is not one)
+			auto tri = limen::mesh::fetchTriangle( view, indices, positions, triIndexID );
 			auto aabb = impl::computeTriangleAABB( tri );
 			bounds.emplace_back( aabb );
 			packed.emplace_back( pod::BVH::packID(viewID, triIndexID) );
@@ -278,15 +278,15 @@ void impl::buildMeshBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::index_t 
 		viewID++;
 	}
 
-	UF_ASSERT( !bounds.empty() );
+	LIMEN_ASSERT( !bounds.empty() );
 
 	// recursively build BVH from indices
-	if ( uf::physics::settings.useBvhSahMeshes ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
+	if ( limen::physics::settings.useBvhSahMeshes ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
 	else impl::buildBVHNode( bvh, bounds, 0, bvh.indices.size(), capacity );
 	// set root bounds
 	bvh.rootBounds = bvh.bounds[0];
 	// flatten if requested
-	if ( uf::physics::settings.flattenBvhMeshes ) {
+	if ( limen::physics::settings.flattenBvhMeshes ) {
 		impl::flattenBVH( bvh, 0 );
 		bvh.nodes.clear();
 		bvh.bounds.clear();
@@ -297,9 +297,9 @@ void impl::buildMeshBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::index_t 
 	bvh.dirty = false;
 }
 
-void impl::buildConvexHullBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::index_t capacity ) {
+void impl::buildConvexHullBVH( pod::BVH& bvh, const limen::Mesh& mesh, pod::BVH::index_t capacity ) {
 	const auto& views = mesh.buffer_views;
-	UF_ASSERT( !views.empty() );
+	LIMEN_ASSERT( !views.empty() );
 
 	uint32_t hullCount = views.size();
 
@@ -310,7 +310,7 @@ void impl::buildConvexHullBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::in
 	bvh.indices.reserve( hullCount );
 
 	// stores bounds
-	uf::stl::vector<pod::AABB> bounds;
+	limen::stl::vector<pod::AABB> bounds;
 	bounds.reserve( hullCount );
 
 	// populate initial indices and bounds
@@ -322,14 +322,14 @@ void impl::buildConvexHullBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::in
 		bvh.indices.emplace_back( viewID );
 	}
 
-	UF_ASSERT( !bounds.empty() );
+	LIMEN_ASSERT( !bounds.empty() );
 
 	// recursively build BVH from indices
-	if ( uf::physics::settings.useBvhSahMeshes ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
+	if ( limen::physics::settings.useBvhSahMeshes ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
 	else impl::buildBVHNode( bvh, bounds, 0, bvh.indices.size(), capacity );
 	bvh.rootBounds = bvh.bounds[0];
 	// flatten if requested
-	if ( uf::physics::settings.flattenBvhMeshes ) {
+	if ( limen::physics::settings.flattenBvhMeshes ) {
 		impl::flattenBVH( bvh, 0 );
 		bvh.nodes.clear();
 		bvh.bounds.clear();
@@ -339,7 +339,7 @@ void impl::buildConvexHullBVH( pod::BVH& bvh, const uf::Mesh& mesh, pod::BVH::in
 	bvh.dirty = false;
 }
 
-pod::BVH::UpdatePolicy::Decision impl::decideBVHUpdate( pod::BVH& bvh, uf::stl::vector<pod::PhysicsBody*>& bodies, const pod::BVH::UpdatePolicy& policy, size_t frameCounter ) {
+pod::BVH::UpdatePolicy::Decision impl::decideBVHUpdate( pod::BVH& bvh, limen::stl::vector<pod::PhysicsBody*>& bodies, const pod::BVH::UpdatePolicy& policy, size_t frameCounter ) {
 	// BVH is not built
 	if ( bvh.indices.empty() || (bvh.nodes.empty() && bvh.flatNodes.empty()) ) {
 		return pod::BVH::UpdatePolicy::Decision::REBUILD;
@@ -400,7 +400,7 @@ pod::BVH::UpdatePolicy::Decision impl::decideBVHUpdate( pod::BVH& bvh, uf::stl::
 	return pod::BVH::UpdatePolicy::Decision::NONE;
 }
 
-void impl::refitBVH( pod::BVH& bvh, const uf::stl::vector<pod::AABB>& bounds ) {
+void impl::refitBVH( pod::BVH& bvh, const limen::stl::vector<pod::AABB>& bounds ) {
 	if ( bvh.nodes.empty() && bvh.flatNodes.empty() ) return;
 
 	pod::AABB newRoot = bounds[bvh.indices[0]];
@@ -430,8 +430,8 @@ void impl::refitBVH( pod::BVH& bvh, const uf::stl::vector<pod::AABB>& bounds ) {
 			}
 		}
 	} else {
-		uf::stl::vector<pod::BVH::index_t> leaves;
-		leaves.reserve(uf::physics::settings.reserveCount);
+		limen::stl::vector<pod::BVH::index_t> leaves;
+		leaves.reserve(limen::physics::settings.reserveCount);
 		for ( auto i = 0; i < bvh.nodes.size(); i++ ) {
 			if ( bvh.nodes[i].getCount() > 0 ) leaves.emplace_back(i);
 		}
@@ -458,7 +458,7 @@ void impl::refitBVH( pod::BVH& bvh, const uf::stl::vector<pod::AABB>& bounds ) {
 }
 
 // avoids creating a vector for bounds
-void impl::refitBVH( pod::BVH& bvh, const uf::stl::vector<pod::PhysicsBody*>& bodies ) {
+void impl::refitBVH( pod::BVH& bvh, const limen::stl::vector<pod::PhysicsBody*>& bodies ) {
 	if ( bvh.nodes.empty() && bvh.flatNodes.empty() ) return;
 
 	pod::AABB newRoot = ::treeBounds( *bodies[bvh.indices[0]] );
@@ -521,24 +521,24 @@ void impl::refitBVH( pod::BVH& bvh, const uf::stl::vector<pod::PhysicsBody*>& bo
 	}
 }
 
-void impl::refitBVH( pod::BVH& bvh, const uf::Mesh& mesh ) {
+void impl::refitBVH( pod::BVH& bvh, const limen::Mesh& mesh ) {
 	uint32_t triangles = mesh.index.count / 3;
 
-	uf::stl::vector<pod::AABB> bounds;
+	limen::stl::vector<pod::AABB> bounds;
 	bounds.reserve( triangles );
 
 	const auto& views = mesh.buffer_views;
-	UF_ASSERT( !views.empty() );
+	LIMEN_ASSERT( !views.empty() );
 
 	// populate initial indices and bounds
 	for ( auto& view : views ) {
 		auto& indices   = view["index"];
 		auto& positions = view["position"];
 
-		auto tris = uf::mesh::triangleSlots( view );
+		auto tris = limen::mesh::triangleSlots( view );
 		for ( auto triIndexID = 0; triIndexID < tris; ++triIndexID ) {
-			if ( !uf::mesh::isTriangle( view, indices, triIndexID ) ) continue; // (as the build skipped it)
-			auto tri = uf::mesh::fetchTriangle( view, indices, positions, triIndexID );
+			if ( !limen::mesh::isTriangle( view, indices, triIndexID ) ) continue; // (as the build skipped it)
+			auto tri = limen::mesh::fetchTriangle( view, indices, positions, triIndexID );
 			auto aabb = impl::computeTriangleAABB( tri );
 			bounds.emplace_back(aabb);
 		}
@@ -721,7 +721,7 @@ void impl::queryOverlaps( const pod::BVH& bvh, pod::BVH::pairs_t& outPairs ) {
 	if ( !bvh.flatNodes.empty() ) return impl::queryFlatOverlaps( bvh, outPairs );
 
 	if ( bvh.nodes.empty() ) return;
-	outPairs.reserve(uf::physics::settings.reserveCount);
+	outPairs.reserve(limen::physics::settings.reserveCount);
 	impl::traverseBVH( bvh, 0, outPairs );
 
 	impl::postprocessPairs( outPairs );
@@ -731,7 +731,7 @@ void impl::queryOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, pod::BVH::
 	if ( !bvhA.flatNodes.empty() && !bvhB.flatNodes.empty() ) return impl::queryFlatOverlaps( bvhA, bvhB, outPairs );
 
 	if ( bvhA.nodes.empty() || bvhB.nodes.empty() ) return;
-	outPairs.reserve(uf::physics::settings.reserveCount);
+	outPairs.reserve(limen::physics::settings.reserveCount);
 	impl::traverseNodePair(bvhA, 0, bvhB, 0, outPairs);
 
 	impl::postprocessPairs( outPairs );
@@ -741,20 +741,20 @@ void impl::queryOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, cons
 	if ( !bvhA.flatNodes.empty() && !bvhB.flatNodes.empty() ) return impl::queryFlatOverlaps( bvhA, tA, bvhB, tB, outPairs );
 
 	if ( bvhA.nodes.empty() || bvhB.nodes.empty() ) return;
-	outPairs.reserve(uf::physics::settings.reserveCount);
-	impl::traverseNodePair(bvhA, 0, bvhB, 0, ::relativeOf( tA, tB ), uf::vector::divide( 1.0f, tA.scale ), outPairs);
+	outPairs.reserve(limen::physics::settings.reserveCount);
+	impl::traverseNodePair(bvhA, 0, bvhB, 0, ::relativeOf( tA, tB ), limen::vector::divide( 1.0f, tA.scale ), outPairs);
 
 	impl::postprocessPairs( outPairs );
 }
 
 // query a BVH with an AABB via a stack
-void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, uf::stl::vector<pod::BVH::index_t>& outIndices ) {
+void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
 	if ( !bvh.flatNodes.empty() ) return impl::queryFlatBVH( bvh, bounds, outIndices );
 
 	if ( bvh.nodes.empty() ) return;
-	outIndices.reserve(uf::physics::settings.reserveCount);
+	outIndices.reserve(limen::physics::settings.reserveCount);
 
-	static thread_local uf::stl::stack<pod::BVH::index_t> stack;
+	static thread_local limen::stl::stack<pod::BVH::index_t> stack;
 	//stack.clear(); // there is no stack.clear(), and the stack should already be cleared by the end of this function
 	stack.push(0);
 
@@ -772,15 +772,15 @@ void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, uf::stl::vect
 		}
 	}
 }
-void impl::queryBVH( const pod::BVH& bvh, const pod::PhysicsBody& body, uf::stl::vector<pod::BVH::index_t>& outIndices ) {
+void impl::queryBVH( const pod::BVH& bvh, const pod::PhysicsBody& body, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
 	return impl::queryBVH( bvh, body.bounds, outIndices );
 }
 
 // query a BVH with an AABB via recursion
-void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, uf::stl::vector<pod::BVH::index_t>& outIndices, pod::BVH::index_t nodeID ) {
+void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices, pod::BVH::index_t nodeID ) {
 	if ( !bvh.flatNodes.empty() ) return impl::queryFlatBVH( bvh, bounds, outIndices );
 
-	if ( nodeID == 0 ) outIndices.reserve(uf::physics::settings.reserveCount);
+	if ( nodeID == 0 ) outIndices.reserve(limen::physics::settings.reserveCount);
 
 	const auto& node = bvh.nodes[nodeID];
 	if ( node.isAsleep() ) return;
@@ -797,13 +797,13 @@ void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, uf::stl::vect
 }
 
 // query a BVH with a ray via a stack
-void impl::queryBVH( const pod::BVH& bvh, const pod::Ray& ray, uf::stl::vector<pod::BVH::index_t>& outIndices, float maxDist ) {
+void impl::queryBVH( const pod::BVH& bvh, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, float maxDist ) {
 	if ( !bvh.flatNodes.empty() ) return impl::queryFlatBVH( bvh, ray, outIndices, maxDist );
 
 	if ( bvh.nodes.empty() ) return;
-	outIndices.reserve(uf::physics::settings.reserveCount);
+	outIndices.reserve(limen::physics::settings.reserveCount);
 
-	static thread_local uf::stl::stack<pod::BVH::index_t> stack;
+	static thread_local limen::stl::stack<pod::BVH::index_t> stack;
 	//stack.clear(); // there is no stack.clear(), and the stack should already be cleared by the end of this function
 	stack.push(0);
 
@@ -825,10 +825,10 @@ void impl::queryBVH( const pod::BVH& bvh, const pod::Ray& ray, uf::stl::vector<p
 	}
 }
 // query a BVH with a ray via recursion
-void impl::queryBVH( const pod::BVH& bvh, const pod::Ray& ray, uf::stl::vector<pod::BVH::index_t>& outIndices, pod::BVH::index_t nodeID, float maxDist ) {
+void impl::queryBVH( const pod::BVH& bvh, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, pod::BVH::index_t nodeID, float maxDist ) {
 	if ( !bvh.flatNodes.empty() ) return impl::queryFlatBVH( bvh, ray, outIndices, maxDist );
 
-	if ( nodeID == 0 ) outIndices.reserve(uf::physics::settings.reserveCount);
+	if ( nodeID == 0 ) outIndices.reserve(limen::physics::settings.reserveCount);
 
 	const auto& node = bvh.nodes[nodeID];
 	float tMin, tMax;
@@ -852,7 +852,7 @@ void impl::queryFlatOverlaps( const pod::BVH& bvh, pod::BVH::pairs_t& outPairs )
 	auto& indices = bvh.indices;
 
 	if ( nodes.empty() ) return;
-	outPairs.reserve( uf::physics::settings.reserveCount );
+	outPairs.reserve( limen::physics::settings.reserveCount );
 
 	for ( pod::BVH::index_t a = 0; a < nodes.size(); ++a ) {
 		const auto& nodeA = nodes[a];
@@ -896,7 +896,7 @@ void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, pod::B
 	auto& indicesB = bvhB.indices;
 
 	if ( nodesA.empty() || nodesB.empty() ) return;
-	outPairs.reserve(uf::physics::settings.reserveCount);
+	outPairs.reserve(limen::physics::settings.reserveCount);
 
 	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, stack);
 	stack.emplace_back(0, 0);
@@ -955,7 +955,7 @@ void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, pod::B
 
 void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, const pod::BVH& bvhB, const pod::Transform<>& tB, pod::BVH::pairs_t& outPairs ) {
 	const auto relTransform = ::relativeOf( tA, tB );
-	const auto inverseScaleA = uf::vector::divide( 1.0f, tA.scale );
+	const auto inverseScaleA = limen::vector::divide( 1.0f, tA.scale );
 	auto& nodesA = bvhA.flatNodes;
 	auto& boundsA = bvhA.qBounds;
 	auto& indicesA = bvhA.indices;
@@ -965,7 +965,7 @@ void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, 
 	auto& indicesB = bvhB.indices;
 
 	if ( nodesA.empty() || nodesB.empty() ) return;
-	outPairs.reserve(uf::physics::settings.reserveCount);
+	outPairs.reserve(limen::physics::settings.reserveCount);
 
 	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, stack);
 	stack.emplace_back(0, 0);
@@ -1024,12 +1024,12 @@ void impl::queryFlatOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, 
 	impl::postprocessPairs( outPairs );
 }
 
-void impl::queryFlatBVH( const pod::BVH& bvh, const pod::AABB& bounds, uf::stl::vector<pod::BVH::index_t>& outIndices ) {
+void impl::queryFlatBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
 	auto& nodes = bvh.flatNodes;
 	auto& indices = bvh.indices;
 
 	if ( nodes.empty() ) return;
-	outIndices.reserve(uf::physics::settings.reserveCount);
+	outIndices.reserve(limen::physics::settings.reserveCount);
 
 	if ( !impl::aabbOverlap( bounds, bvh.rootBounds ) ) return;
 
@@ -1052,11 +1052,11 @@ void impl::queryFlatBVH( const pod::BVH& bvh, const pod::AABB& bounds, uf::stl::
 	}
 }
 
-void impl::queryFlatBVH( const pod::BVH& bvh, const pod::Ray& ray, uf::stl::vector<pod::BVH::index_t>& outIndices, float maxDist ) {
+void impl::queryFlatBVH( const pod::BVH& bvh, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, float maxDist ) {
 	auto& nodes = bvh.flatNodes;
 	auto& indices = bvh.indices;
 
-	outIndices.reserve(uf::physics::settings.reserveCount);
+	outIndices.reserve(limen::physics::settings.reserveCount);
 
 	pod::BVH::index_t idx = 0;
 	pod::Vector3f scale = (bvh.rootBounds.max - bvh.rootBounds.min) / 65535.0f;
@@ -1087,7 +1087,7 @@ void impl::postprocessPairs( pod::BVH::pairs_t& pairs ) {
 	pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
 }
 
-void uf::bvh::flagAsActive( pod::BVH& bvh, uint32_t index, bool active ) {
+void limen::bvh::flagAsActive( pod::BVH& bvh, uint32_t index, bool active ) {
 	if ( !bvh.flatNodes.empty() ) {
 		for ( auto& node : bvh.flatNodes ) {
 			if ( node.getCount() > 0 ) {
@@ -1107,7 +1107,7 @@ void uf::bvh::flagAsActive( pod::BVH& bvh, uint32_t index, bool active ) {
 	}
 }
 
-void uf::bvh::flagAsActive( pod::BVH& bvh, const uf::stl::vector<std::pair<size_t, pod::DrawCommand>>& updates ) {
+void limen::bvh::flagAsActive( pod::BVH& bvh, const limen::stl::vector<std::pair<size_t, pod::DrawCommand>>& updates ) {
 	if ( updates.empty() ) return;
 
 	size_t maxID = 0;
@@ -1115,7 +1115,7 @@ void uf::bvh::flagAsActive( pod::BVH& bvh, const uf::stl::vector<std::pair<size_
 		if ( drawID > maxID ) maxID = drawID;
 	}
 
-	uf::stl::vector<int8_t> states( maxID + 1, -1 );
+	limen::stl::vector<int8_t> states( maxID + 1, -1 );
 	for ( const auto& [drawID, cmd] : updates ) {
 		states[drawID] = (cmd.vertices > 0 && cmd.indices > 0) ? 1 : 0;
 	}
@@ -1147,8 +1147,8 @@ void uf::bvh::flagAsActive( pod::BVH& bvh, const uf::stl::vector<std::pair<size_
 	}
 }
 
-size_t uf::bvh::serialize( const pod::BVH& bvh, uf::stl::vector<uint8_t>& outBuffer, uint32_t offset ) {
-	uf::stl::writer writer( outBuffer, offset, true );
+size_t limen::bvh::serialize( const pod::BVH& bvh, limen::stl::vector<uint8_t>& outBuffer, uint32_t offset ) {
+	limen::stl::writer writer( outBuffer, offset, true );
 
 	writer.write( (uint32_t)( bvh.indices.size() ) );
 	writer.write( (uint32_t)( bvh.nodes.size() ) );
@@ -1162,8 +1162,8 @@ size_t uf::bvh::serialize( const pod::BVH& bvh, uf::stl::vector<uint8_t>& outBuf
 	return writer.offset() - offset;
 }
 
-bool uf::bvh::deserialize( pod::BVH& bvh, const uf::stl::vector<uint8_t>& buffer, uint32_t offset, uint32_t length ) {
-	uf::stl::reader reader( buffer, offset, length > 0 ? length : buffer.size(), true, true );
+bool limen::bvh::deserialize( pod::BVH& bvh, const limen::stl::vector<uint8_t>& buffer, uint32_t offset, uint32_t length ) {
+	limen::stl::reader reader( buffer, offset, length > 0 ? length : buffer.size(), true, true );
 
 	const uint32_t* pNumIndices = reader.read<uint32_t>();
 	const uint32_t* pNumNodes = reader.read<uint32_t>();
@@ -1206,6 +1206,6 @@ bool uf::bvh::deserialize( pod::BVH& bvh, const uf::stl::vector<uint8_t>& buffer
 	return true;
 }
 
-void uf::bvh::build( pod::BVH& bvh, const uf::Mesh& mesh ) {
-	return impl::buildMeshBVH( bvh, mesh, uf::physics::settings.meshBvhCapacity );
+void limen::bvh::build( pod::BVH& bvh, const limen::Mesh& mesh ) {
+	return impl::buildMeshBVH( bvh, mesh, limen::physics::settings.meshBvhCapacity );
 }

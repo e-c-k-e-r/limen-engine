@@ -1,4 +1,4 @@
-#include <uf/utils/raster/raster.h>
+#include <limen/utils/raster/raster.h>
 #include <cmath>
 
 namespace {
@@ -6,7 +6,7 @@ namespace {
 	constexpr float LIMIT = (float) ( 1 << 20 );
 
 	int64_t fixed( float f ) {
-		return (int64_t) std::llround( std::clamp( f, -LIMIT, LIMIT ) * (float) ( 1 << uf::raster::SUBPIXEL ) );
+		return (int64_t) std::llround( std::clamp( f, -LIMIT, LIMIT ) * (float) ( 1 << limen::raster::SUBPIXEL ) );
 	}
 	int64_t floorDiv( int64_t a, int64_t b ) {
 		int64_t q = a / b;
@@ -14,7 +14,7 @@ namespace {
 	}
 }
 
-bool uf::raster::setup( Triangle& t, const Vertex& a, const Vertex& b, const Vertex& c, Cull cull ) {
+bool limen::raster::setup( Triangle& t, const Vertex& a, const Vertex& b, const Vertex& c, Cull cull ) {
 	const Vertex* v[3] = { &a, &b, &c };
 	int64_t x[3], y[3];
 	for ( int i = 0; i < 3; ++i ) {

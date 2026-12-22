@@ -1,30 +1,30 @@
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/math/physics.h>
-#include <uf/engine/graph/graph.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/math/physics.h>
+#include <limen/engine/graph/graph.h>
 
-UF_BEHAVIOR_ENTITY_CPP_BEGIN(uf::Scene)
-UF_BEHAVIOR_TRAITS_CPP(uf::SceneBehavior, ticks = false, renders = false, thread = "")
-#define this ((uf::Scene*) &self)
-void uf::SceneBehavior::initialize( uf::Object& self ) {
-	uf::renderer::states::rebuild = true;
+LIMEN_BEHAVIOR_ENTITY_CPP_BEGIN(limen::Scene)
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::SceneBehavior, ticks = false, renders = false, thread = "")
+#define this ((limen::Scene*) &self)
+void limen::SceneBehavior::initialize( limen::Object& self ) {
+	limen::renderer::states::rebuild = true;
 
 	this->addHook( "system:Destroy", [&](pod::payloads::Entity& payload){
-		auto& entity = uf::Entity::resolve( payload.entity ); // by uid: the pointer may be freed before the queued hook runs
-		if ( &entity == &uf::Entity::null ) return;
-		entity.as<uf::Object>().queueDeletion();
+		auto& entity = limen::Entity::resolve( payload.entity ); // by uid: the pointer may be freed before the queued hook runs
+		if ( &entity == &limen::Entity::null ) return;
+		entity.as<limen::Object>().queueDeletion();
 	});
 
-	uf::physics::initialize( self );
-	uf::graph::initialize( self );
+	limen::physics::initialize( self );
+	limen::graph::initialize( self );
 
-	auto& metadata = this->getComponent<uf::SceneBehavior::State>();
+	auto& metadata = this->getComponent<limen::SceneBehavior::State>();
 }
-void uf::SceneBehavior::tick( uf::Object& self ) {}
-void uf::SceneBehavior::render( uf::Object& self ) {}
-void uf::SceneBehavior::destroy( uf::Object& self ) {
-	uf::renderer::states::rebuild = true;
+void limen::SceneBehavior::tick( limen::Object& self ) {}
+void limen::SceneBehavior::render( limen::Object& self ) {}
+void limen::SceneBehavior::destroy( limen::Object& self ) {
+	limen::renderer::states::rebuild = true;
 }
 #undef self
-UF_BEHAVIOR_ENTITY_CPP_END(Scene)
+LIMEN_BEHAVIOR_ENTITY_CPP_END(Scene)

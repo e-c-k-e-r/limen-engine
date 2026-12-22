@@ -1,6 +1,6 @@
-#include <uf/spec/terminal/terminal.h>
+#include <limen/spec/terminal/terminal.h>
 
-#if UF_ENV_UNKNOWN
+#if LIMEN_ENV_UNKNOWN
 
 void spec::Terminal::clear() {
 	spec::uni::Terminal::clear();

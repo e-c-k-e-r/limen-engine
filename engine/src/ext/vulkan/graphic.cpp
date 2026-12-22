@@ -1,4 +1,4 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
 #include "graphic_internal.h"
 
@@ -18,10 +18,10 @@ PFN_vkCmdCopyAccelerationStructureKHR ext::vulkan::vkCmdCopyAccelerationStructur
 ext::vulkan::Graphic::~Graphic() {
 	this->destroy();
 }
-void ext::vulkan::Graphic::initialize( const uf::stl::string& renderModeName ) {
+void ext::vulkan::Graphic::initialize( const limen::stl::string& renderModeName ) {
 	RenderMode& renderMode = ext::vulkan::getRenderMode(renderModeName, true);
 	this->descriptor.renderMode = renderModeName;
-	//UF_MSG_DEBUG("RenderMode: {} // {}: {}", renderModeName, renderMode.getName(), renderMode.getType());
+	//LIMEN_MSG_DEBUG("RenderMode: {} // {}: {}", renderModeName, renderMode.getName(), renderMode.getType());
 
 	auto* device = renderMode.device;
 	if ( !device ) device = &ext::vulkan::device;
@@ -50,7 +50,7 @@ void ext::vulkan::Graphic::update( const GraphicDescriptor& descriptor ) {
 void ext::vulkan::Graphic::initializePipeline() {
 	initializePipeline( this->descriptor );
 }
-void ext::vulkan::Graphic::initializeMesh( uf::Mesh& mesh, bool buffer ) {
+void ext::vulkan::Graphic::initializeMesh( limen::Mesh& mesh, bool buffer ) {
 	mesh.updateDescriptor();
 
 	// copy descriptors
@@ -67,7 +67,7 @@ void ext::vulkan::Graphic::initializeMesh( uf::Mesh& mesh, bool buffer ) {
 			size_t size;
 			VkBufferUsageFlags usage;
 		};
-		uf::stl::vector<Queue> queue;
+		limen::stl::vector<Queue> queue;
 		descriptor.inputs.bufferOffset = buffers.size(); // buffers.empty() ? 0 : buffers.size() - 1;
 		VkBufferUsageFlags baseUsage = ext::vulkan::settings::invariant::deviceAddressing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0;
 	//	VkBufferUsageFlags baseUsage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
@@ -95,7 +95,7 @@ void ext::vulkan::Graphic::initializeMesh( uf::Mesh& mesh, bool buffer ) {
 		descriptor.inputs.instance.count = 1;
 	}
 }
-bool ext::vulkan::Graphic::updateMesh( uf::Mesh& mesh ) {
+bool ext::vulkan::Graphic::updateMesh( limen::Mesh& mesh ) {
 	mesh.updateDescriptor();
 
 	descriptor.inputs.vertex = mesh.vertex;
@@ -110,7 +110,7 @@ bool ext::vulkan::Graphic::updateMesh( uf::Mesh& mesh ) {
 		size_t size;
 		ext::vulkan::enums::Buffer::type_t usage;
 	};
-	uf::stl::vector<Queue> queue;
+	limen::stl::vector<Queue> queue;
 
 	#define PARSE_INPUT_UPDATE(NAME, USAGE){\
 		for ( size_t i = 0; i < descriptor.inputs.NAME.attributes.size(); ++i ) {\
@@ -162,8 +162,8 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 	}
 
 	struct BlasData {
-		uf::stl::vector<VkAccelerationStructureGeometryKHR> asGeom;
-		uf::stl::vector<VkAccelerationStructureBuildRangeInfoKHR> asBuildOffsetInfo;
+		limen::stl::vector<VkAccelerationStructureGeometryKHR> asGeom;
+		limen::stl::vector<VkAccelerationStructureBuildRangeInfoKHR> asBuildOffsetInfo;
 		VkBuildAccelerationStructureFlagsKHR flags{};
 
 		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
@@ -174,21 +174,21 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 		
 		ext::vulkan::AccelerationStructure previous;
   	};
-  	uf::stl::vector<BlasData> blasDatas;
+  	limen::stl::vector<BlasData> blasDatas;
 
 	// setup BLAS geometry
 	{
 		auto& mesh = this->descriptor.inputs;
 
-		uf::Mesh::Attribute vertexAttribute;
+		limen::Mesh::Attribute vertexAttribute;
 		size_t vertexBufferAddress{};
 
-		uf::Mesh::Attribute indexAttribute;
+		limen::Mesh::Attribute indexAttribute;
 		size_t indexBufferAddress{};
 
 		/*if ( mesh.vertex.count )*/{
 			for ( auto& attribute : mesh.vertex.attributes ) if ( attribute.descriptor.name == "position" ) vertexAttribute = attribute;
-			UF_ASSERT( vertexAttribute.descriptor.name == "position" );
+			LIMEN_ASSERT( vertexAttribute.descriptor.name == "position" );
 
 			size_t vertexBufferIndex = (vertexAttribute.buffer) + mesh.bufferOffset;
 			if ( this->metadata.buffers.count("vertexSkinned") > 0 ) vertexBufferIndex = this->metadata.buffers["vertexSkinned"];
@@ -203,15 +203,15 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 		}
 
 		if ( mesh.indirect.count ) {
-			uf::Mesh::Attribute indirectAttribute = mesh.indirect.attributes.front();
+			limen::Mesh::Attribute indirectAttribute = mesh.indirect.attributes.front();
 			const pod::DrawCommand* drawCommands = (const pod::DrawCommand*) indirectAttribute.pointer;
 			const size_t copyBytes = (size_t) mesh.vertex.count * vertexAttribute.stride; // (a copy of the skinned vertices: the mesh's positions)
 			for ( size_t n = 0; n < mesh.indirect.count * copies; ++n ) {
 				const size_t i = n / copies, k = n % copies; // (draw-major: a draw's BLAS for each copy in turn)
 				const auto& drawCommand = drawCommands[i];
 
-				uf::Mesh::Input vertexInput = mesh.vertex;
-				uf::Mesh::Input indexInput = mesh.index;
+				limen::Mesh::Input vertexInput = mesh.vertex;
+				limen::Mesh::Input indexInput = mesh.index;
 
 				vertexInput.first = drawCommand.vertexID;
 				vertexInput.count = drawCommand.vertices;
@@ -255,8 +255,8 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 				}
 			}
 		} else {
-			uf::Mesh::Input vertexInput = mesh.vertex;
-			uf::Mesh::Input indexInput = mesh.index;
+			limen::Mesh::Input vertexInput = mesh.vertex;
+			limen::Mesh::Input indexInput = mesh.index;
 
 			auto& blasData = blasDatas.emplace_back();
 			blasData.as.instanceID 				= 0;
@@ -310,7 +310,7 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 
 		blasData.rangeInfo 					= blasData.asBuildOffsetInfo.data();
 
-		uf::stl::vector<uint32_t> maxPrimCount(blasData.asBuildOffsetInfo.size());
+		limen::stl::vector<uint32_t> maxPrimCount(blasData.asBuildOffsetInfo.size());
 		for(auto _ = 0; _ < blasData.asBuildOffsetInfo.size(); _++) maxPrimCount[_] = blasData.asBuildOffsetInfo[_].primitiveCount;
 		
 		ext::vulkan::vkGetAccelerationStructureBuildSizesKHR(
@@ -384,7 +384,7 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 			blasData.buildInfo.dstAccelerationStructure  = blasData.as.handle;
 			blasData.buildInfo.scratchData.deviceAddress = scratchBuffer.getAddress();
 
-			device.UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "buildBLAS" );
+			device.LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "buildBLAS" );
 			ext::vulkan::vkCmdBuildAccelerationStructuresKHR(
 				commandBuffer,
 				1,
@@ -412,7 +412,7 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 
 	// compact once the build is traced, free the source when the copies are done
 	if ( queryPool ) {
-		uf::stl::vector<VkDeviceSize> compactSizes(blasDatas.size());
+		limen::stl::vector<VkDeviceSize> compactSizes(blasDatas.size());
 		vkGetQueryPoolResults(device, queryPool, 0, (uint32_t) compactSizes.size(), compactSizes.size() * sizeof(VkDeviceSize), compactSizes.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_WAIT_BIT);
 
 		size_t queryIndex{};
@@ -457,7 +457,7 @@ void ext::vulkan::Graphic::generateBottomAccelerationStructures( size_t copies )
 			copyInfo.dst  = blasData.as.handle;
 			copyInfo.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
 			
-			device.UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBLAS" );
+			device.LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBLAS" );
 			ext::vulkan::vkCmdCopyAccelerationStructureKHR(commandBuffer, &copyInfo);
 		}
 		device.flushCommandBuffer(commandBuffer);
@@ -515,7 +515,7 @@ ext::vulkan::Pipeline& ext::vulkan::Graphic::getPipeline( const GraphicDescripto
 	return initializePipeline( descriptor );
 }
 const ext::vulkan::Pipeline& ext::vulkan::Graphic::getPipeline( const GraphicDescriptor& descriptor ) const {
-	if ( !hasPipeline(descriptor) ) UF_EXCEPTION("does not have pipeline");
+	if ( !hasPipeline(descriptor) ) LIMEN_EXCEPTION("does not have pipeline");
 	std::shared_lock<std::shared_mutex> lock( graphicdetail::pipelineMapMutex );
 	return pipelines.at(descriptor);
 }
@@ -553,12 +553,12 @@ ext::vulkan::DescriptorSets& ext::vulkan::Graphic::getDescriptorSet( const Graph
 	return descriptorSets.at(descriptor);
 }
 const ext::vulkan::DescriptorSets& ext::vulkan::Graphic::getDescriptorSet( const GraphicDescriptor& descriptor ) const {
-	if ( !hasDescriptorSet(descriptor) ) UF_EXCEPTION("does not have descriptor set");
+	if ( !hasDescriptorSet(descriptor) ) LIMEN_EXCEPTION("does not have descriptor set");
 	std::shared_lock<std::shared_mutex> lock( graphicdetail::descriptorSetMapMutex );
 	return descriptorSets.at(descriptor);
 }
-size_t ext::vulkan::Graphic::updateDescriptorSets( const uf::stl::string& pipeline, const uf::stl::vector<Shader::Metadata::Definition>& filter ) {
-	uf::stl::vector<GraphicDescriptor> keys;
+size_t ext::vulkan::Graphic::updateDescriptorSets( const limen::stl::string& pipeline, const limen::stl::vector<Shader::Metadata::Definition>& filter ) {
+	limen::stl::vector<GraphicDescriptor> keys;
 	{
 		std::shared_lock<std::shared_mutex> lock( graphicdetail::descriptorSetMapMutex );
 		for ( auto& [ key, _ ] : descriptorSets ) if ( key.pipeline == pipeline ) keys.emplace_back( key );
@@ -568,7 +568,7 @@ size_t ext::vulkan::Graphic::updateDescriptorSets( const uf::stl::string& pipeli
 }
 size_t ext::vulkan::Graphic::updateAllDescriptorSets() {
 	if ( !initialized ) return 0;
-	uf::stl::vector<GraphicDescriptor> keys;
+	limen::stl::vector<GraphicDescriptor> keys;
 	{
 		std::shared_lock<std::shared_mutex> lock( graphicdetail::descriptorSetMapMutex );
 		for ( auto& [ key, _ ] : descriptorSets ) keys.emplace_back( key );
@@ -577,7 +577,7 @@ size_t ext::vulkan::Graphic::updateAllDescriptorSets() {
 	return keys.size();
 }
 // the pipelines (shared, aliased) and sets (the pool's) a render mode that is gone drew this with: dropped, and what records them in flight stays valid
-size_t ext::vulkan::Graphic::releaseRenderMode( const uf::stl::string& name ) {
+size_t ext::vulkan::Graphic::releaseRenderMode( const limen::stl::string& name ) {
 	size_t dropped = 0;
 	{
 		std::unique_lock<std::shared_mutex> lock( graphicdetail::pipelineMapMutex );
@@ -604,11 +604,11 @@ void ext::vulkan::Graphic::record( VkCommandBuffer commandBuffer, size_t pass, s
 void ext::vulkan::Graphic::record( VkCommandBuffer commandBuffer, const GraphicDescriptor& descriptor, size_t pass, size_t draw, size_t offset ) const {
 	if ( !process ) return;
 	if ( !hasPipeline( descriptor ) ) {
-	//	UF_MSG_DEBUG("{} has no valid pipeline: renderMode={}, pipeline={}", (void*) this, descriptor.renderMode, descriptor.pipeline);
+	//	LIMEN_MSG_DEBUG("{} has no valid pipeline: renderMode={}, pipeline={}", (void*) this, descriptor.renderMode, descriptor.pipeline);
 		return;
 	}
 	if ( !hasDescriptorSet( descriptor ) ) {
-	//	UF_MSG_DEBUG("{} has no valid descriptor set: renderMode={}, pipeline={}", (void*) this, descriptor.renderMode, descriptor.pipeline);
+	//	LIMEN_MSG_DEBUG("{} has no valid descriptor set: renderMode={}, pipeline={}", (void*) this, descriptor.renderMode, descriptor.pipeline);
 		return;
 	}
 
@@ -620,7 +620,7 @@ void ext::vulkan::Graphic::record( VkCommandBuffer commandBuffer, const GraphicD
 	pipeline.record( *this, commandBuffer, pass, draw, offset, descriptor.constant );
 	descriptorSet.record( *this, descriptor, commandBuffer, pass, draw, offset );
 
-	STATIC_THREAD_LOCAL(uf::stl::vector<const Shader*>, shaders);
+	STATIC_THREAD_LOCAL(limen::stl::vector<const Shader*>, shaders);
 	material.getShaders( descriptor.pipeline, shaders );
 
 	uint32_t width = descriptor.bind.width ? descriptor.bind.width : ext::vulkan::settings::width;
@@ -650,8 +650,8 @@ void ext::vulkan::Graphic::record( VkCommandBuffer commandBuffer, const GraphicD
 	}
 
 	struct {
-		uf::stl::vector<VkBuffer> buffer;
-		uf::stl::vector<VkDeviceSize> offset;
+		limen::stl::vector<VkBuffer> buffer;
+		limen::stl::vector<VkDeviceSize> offset;
 	} vertexInstance;
 
 	for ( auto& attribute : descriptor.inputs.vertex.attributes ) {
@@ -687,7 +687,7 @@ void ext::vulkan::Graphic::record( VkCommandBuffer commandBuffer, const GraphicD
 			case 2: indicesType = VK_INDEX_TYPE_UINT16; break;
 			case 4: indicesType = VK_INDEX_TYPE_UINT32; break;
 			default:
-				UF_EXCEPTION("invalid indices size of {}", (int) descriptor.inputs.index.size);
+				LIMEN_EXCEPTION("invalid indices size of {}", (int) descriptor.inputs.index.size);
 			break;
 		}
 		vkCmdBindIndexBuffer(commandBuffer, index.buffer, index.offset, indicesType);
@@ -775,10 +775,10 @@ void ext::vulkan::Graphic::destroy() {
 //	ext::vulkan::states::rebuild = true;
 }
 
-#include <uf/utils/string/hash.h>
+#include <limen/utils/string/hash.h>
 ext::vulkan::GraphicDescriptor::hash_t ext::vulkan::GraphicDescriptor::hash() const {
 	size_t seed{};
-	uf::hash( seed, aux, subpass, renderMode, renderTarget, material, pipeline, topology, cullMode, fill, lineWidth, conservative, frontFace, depth.test, depth.write, depth.operation, depth.bias.enable, depth.bias.constant, depth.bias.slope, depth.bias.clamp );
+	limen::hash( seed, aux, subpass, renderMode, renderTarget, material, pipeline, topology, cullMode, fill, lineWidth, conservative, frontFace, depth.test, depth.write, depth.operation, depth.bias.enable, depth.bias.constant, depth.bias.slope, depth.bias.clamp );
 	return seed;
 }
 

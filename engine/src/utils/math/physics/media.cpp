@@ -1,33 +1,33 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
 #include <algorithm>
 #include <cmath>
 
-uint32_t uf::physics::addMedium( uf::physics::World& world, const pod::Medium& medium ) {
+uint32_t limen::physics::addMedium( limen::physics::World& world, const pod::Medium& medium ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
 	pod::Medium added = medium;
 	added.id = world.media.next++;
 	world.media.list.emplace_back( added );
 	return added.id;
 }
-uint32_t uf::physics::addMedium( uf::Object& object, pod::Medium medium ) {
+uint32_t limen::physics::addMedium( limen::Object& object, pod::Medium medium ) {
 	medium.owner = &object;
-	return uf::physics::addMedium( uf::physics::getWorld(), medium );
+	return limen::physics::addMedium( limen::physics::getWorld(), medium );
 }
-void uf::physics::removeMedium( uf::physics::World& world, uint32_t id ) {
+void limen::physics::removeMedium( limen::physics::World& world, uint32_t id ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
 	auto& list = world.media.list;
 	list.erase( std::remove_if( list.begin(), list.end(), [&]( const pod::Medium& m ) { return m.id == id; } ), list.end() );
 }
-void uf::physics::removeMedia( uf::physics::World& world, const void* owner ) {
+void limen::physics::removeMedia( limen::physics::World& world, const void* owner ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
 	auto& list = world.media.list;
 	list.erase( std::remove_if( list.begin(), list.end(), [&]( const pod::Medium& m ) { return m.owner == owner; } ), list.end() );
 }
-void uf::physics::removeMedia( uf::Object& object ) {
-	uf::physics::removeMedia( uf::physics::getWorld(), &object );
+void limen::physics::removeMedia( limen::Object& object ) {
+	limen::physics::removeMedia( limen::physics::getWorld(), &object );
 }
-bool uf::physics::findLadder( const pod::PhysicsBody& body, float reach, pod::Medium& out ) {
+bool limen::physics::findLadder( const pod::PhysicsBody& body, float reach, pod::Medium& out ) {
 	if ( !body.world ) return false;
 	std::lock_guard<std::mutex> lock( body.world->media.mutex );
 	const auto& b = body.bounds;
@@ -43,8 +43,8 @@ bool uf::physics::findLadder( const pod::PhysicsBody& body, float reach, pod::Me
 	}
 	return found;
 }
-bool uf::physics::waterAt( const uf::physics::World& world, const pod::Vector3f& point, pod::Medium& out, float above ) {
-	std::lock_guard<std::mutex> lock( const_cast<uf::physics::World&>( world ).media.mutex );
+bool limen::physics::waterAt( const limen::physics::World& world, const pod::Vector3f& point, pod::Medium& out, float above ) {
+	std::lock_guard<std::mutex> lock( const_cast<limen::physics::World&>( world ).media.mutex );
 	bool found = false;
 	for ( const auto& m : world.media.list ) {
 		if ( m.kind != pod::Medium::WATER ) continue;
@@ -55,7 +55,7 @@ bool uf::physics::waterAt( const uf::physics::World& world, const pod::Vector3f&
 	return found;
 }
 
-float uf::physics::volume( const pod::PhysicsBody& body ) {
+float limen::physics::volume( const pod::PhysicsBody& body ) {
 	const auto& c = body.collider;
 	// of the shape as big as its scale makes it (pod::Collider)
 	const auto scale = impl::getTransform( body ).scale;
@@ -73,7 +73,7 @@ float uf::physics::volume( const pod::PhysicsBody& body ) {
 			return 4.0f / 3.0f * float( M_PI ) * r * r * r;
 		}
 		case pod::ShapeType::CAPSULE: {
-			const float r = impl::scaledRadius( c.capsule.radius, scale ), length = 2.0f * uf::vector::norm( c.capsule.up * scale );
+			const float r = impl::scaledRadius( c.capsule.radius, scale ), length = 2.0f * limen::vector::norm( c.capsule.up * scale );
 			return float( M_PI ) * r * r * length + 4.0f / 3.0f * float( M_PI ) * r * r * r;
 		}
 		default: {
@@ -124,16 +124,16 @@ void impl::applyMedia( pod::PhysicsBody& body, float dt ) {
 
 	// buoyancy: the weight of the displaced water, up, at the middle of the submerged part
 	// a character floats lighter (0.85, head and shoulders are out): none while wading under 0.4 in, its weight at 0.85, up to 1.3 past that
-	const pod::Vector3f g = uf::physics::getGravity( body );
-	if ( !uf::vector::isValid( g ) ) return;
+	const pod::Vector3f g = limen::physics::getGravity( body );
+	if ( !limen::vector::isValid( g ) ) return;
 	const float s = body.water.submerged;
 	const float mass = 1.0f / body.inverseMass;
 	const bool character = ( body.collider.category & pod::Collider::CATEGORY_CHARACTER ) != 0;
-	const pod::Vector3f force = character ? g * ( -mass * std::clamp( ( s - 0.4f ) / 0.45f, 0.0f, 1.3f ) ) : g * ( -water->density * uf::physics::volume( body ) * s );
+	const pod::Vector3f force = character ? g * ( -mass * std::clamp( ( s - 0.4f ) / 0.45f, 0.0f, 1.3f ) ) : g * ( -water->density * limen::physics::volume( body ) * s );
 	const float top = body.water.surface, bottom = std::max( b.min.y, water->min.y );
 	const pod::Vector3f at = { centre.x, 0.5f * ( std::min( top, b.max.y ) + bottom ), centre.z };
 	body.forceAccumulator += force;
-	body.torqueAccumulator += uf::vector::cross( at - impl::getPosition( body, true ), force );
+	body.torqueAccumulator += limen::vector::cross( at - impl::getPosition( body, true ), force );
 	(void) dt;
 }
 

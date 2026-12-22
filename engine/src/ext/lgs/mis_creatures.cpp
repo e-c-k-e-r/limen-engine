@@ -1,4 +1,4 @@
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
 
 namespace impl {
@@ -20,7 +20,7 @@ namespace impl {
 	// a mission's saved creatures: the CRET_SYSTEM chunk, version 10, as creature.cpp:1643 cCreature::Write writes it
 	// a count of motion names, then for each creature its object, kind and skeleton structure
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
-		uf::stl::reader reader( ctx.buffer, item.start(), item.len() );
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len() );
 		const uint8_t* data = ctx.buffer.data() + item.start();
 		const size_t size = item.len();
 		if ( size < 12 ) return;
@@ -54,12 +54,12 @@ namespace impl {
 	}
 
 	namespace {
-		struct MotionFiles { uf::stl::vector<uint8_t> info, data; int32_t frames = 0, components = 0, entries = 0, rate = 30; };
-		bool openMotion( const uf::stl::string& motion, MotionFiles& files ) {
-			uf::stl::string name = motion.substr( 0, strnlen( motion.c_str(), motion.size() ) );
+		struct MotionFiles { limen::stl::vector<uint8_t> info, data; int32_t frames = 0, components = 0, entries = 0, rate = 30; };
+		bool openMotion( const limen::stl::string& motion, MotionFiles& files ) {
+			limen::stl::string name = motion.substr( 0, strnlen( motion.c_str(), motion.size() ) );
 			std::transform( name.begin(), name.end(), name.begin(), ::tolower );
-			if ( !uf::io::exists( "MOT://" + name + ".mi" ) || !uf::io::readAsBuffer( files.info, "MOT://" + name + ".mi" ) ) return false;
-			if ( !uf::io::exists( "MOT://" + name + "_.mc" ) || !uf::io::readAsBuffer( files.data, "MOT://" + name + "_.mc" ) ) return false;
+			if ( !limen::io::exists( "MOT://" + name + ".mi" ) || !limen::io::readAsBuffer( files.info, "MOT://" + name + ".mi" ) ) return false;
+			if ( !limen::io::exists( "MOT://" + name + "_.mc" ) || !limen::io::readAsBuffer( files.data, "MOT://" + name + "_.mc" ) ) return false;
 			if ( files.info.size() < 112 || files.data.size() < 4 ) return false;
 			float frames;
 			memcpy( &frames, &files.info[8], 4 ); memcpy( &files.rate, &files.info[12], 4 ); memcpy( &files.components, &files.info[96], 4 ); memcpy( &files.entries, &files.data[0], 4 );
@@ -78,7 +78,7 @@ namespace impl {
 		}
 	}
 
-	bool readPose( const uf::stl::string& motion, float fraction, uf::stl::unordered_map<int32_t, pod::Vector4f>& rotations ) {
+	bool readPose( const limen::stl::string& motion, float fraction, limen::stl::unordered_map<int32_t, pod::Vector4f>& rotations ) {
 		MotionFiles files;
 		if ( !impl::openMotion( motion, files ) ) return false;
 		// the frame the game shows: the nearest one
@@ -92,7 +92,7 @@ namespace impl {
 		return !rotations.empty();
 	}
 
-	bool readClip( const uf::stl::string& motion, MotionClip& clip ) {
+	bool readClip( const limen::stl::string& motion, MotionClip& clip ) {
 		MotionFiles files;
 		if ( !impl::openMotion( motion, files ) ) return false;
 		clip.frames = files.frames;
@@ -112,12 +112,12 @@ namespace impl {
 
 	// a node per joint under the game's parent joint, posed as given
 	// in the model's nodes but not under its root, so none is an entity
-	void buildCreature( uf::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const uf::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-		auto& model = uf::graph::ownModel( import );
+	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		auto& model = limen::graph::ownModel( import );
 		const size_t count = skeleton.ids.size();
 		const int32_t first = (int32_t) model.nodes.size();
-		const uf::stl::string creature = uf::graph::nameOf( import, nodeID );
+		const limen::stl::string creature = limen::graph::nameOf( import, nodeID );
 		model.nodes.resize( first + count );
 
 		auto& name = model.skins.emplace_back( FMT_FORMAT( "dark:creature:{}", nodeID ) );
@@ -131,26 +131,26 @@ namespace impl {
 			const int32_t index = first + (int32_t) k;
 			const int32_t parent = skeleton.parents[k];
 			model.nodes[index].parent = parent >= 0 ? first + parent : nodeID;
-			auto& builder = uf::graph::builderOf( import, index );
+			auto& builder = limen::graph::builderOf( import, index );
 			builder.name( FMT_FORMAT( "{}_joint{}", creature, skeleton.ids[k] ) );
 			builder.position( impl::convertPos_NewDark( skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } ) ) );
 			builder.scale( { 1, 1, 1 } );
 			if ( auto it = pose.find( skeleton.ids[k] ); it != pose.end() ) {
-				builder.orientation( skeleton.fractions[k] >= 1.0f ? it->second : uf::quaternion::normalize( uf::quaternion::slerp( pod::Vector4f{ 0, 0, 0, 1 }, it->second, skeleton.fractions[k] ) ) );
+				builder.orientation( skeleton.fractions[k] >= 1.0f ? it->second : limen::quaternion::normalize( limen::quaternion::slerp( pod::Vector4f{ 0, 0, 0, 1 }, it->second, skeleton.fractions[k] ) ) );
 			}
 
 			pod::Transform<> rest;
 			rest.position = impl::convertPos_NewDark( skeleton.positions[k] );
 			skin.joints[k] = index;
-			skin.inverseBindMatrices[k] = uf::matrix::inverse( uf::transform::model( rest ) );
+			skin.inverseBindMatrices[k] = limen::matrix::inverse( limen::transform::model( rest ) );
 		}
 		model.nodes[nodeID].skin = (int32_t) model.skins.size() - 1;
 	}
 
 	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
-	void playCreature( uf::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const uf::stl::string& motion, float phase ) {
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
-		auto& model = uf::graph::ownModel( import );
+	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		auto& model = limen::graph::ownModel( import );
 		const int32_t skinIndex = model.nodes[nodeID].skin;
 		if ( skinIndex < 0 || skinIndex >= (int32_t) model.skins.size() ) return;
 		auto& skin = resources.skins[model.skins[skinIndex]];
@@ -172,7 +172,7 @@ namespace impl {
 			for ( int32_t f = 0; f < clip.frames; ++f ) {
 				sampler.inputs.emplace_back( (float) f / clip.fps );
 				const auto& q = track->second[f];
-				sampler.outputs.emplace_back( skeleton.fractions[k] >= 1.0f ? q : uf::quaternion::normalize( uf::quaternion::slerp( identity, q, skeleton.fractions[k] ) ) );
+				sampler.outputs.emplace_back( skeleton.fractions[k] >= 1.0f ? q : limen::quaternion::normalize( limen::quaternion::slerp( identity, q, skeleton.fractions[k] ) ) );
 			}
 			auto& channel = animation.channels.emplace_back();
 			channel.path = "rotation";

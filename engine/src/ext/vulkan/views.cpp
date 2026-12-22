@@ -1,21 +1,21 @@
-#if UF_USE_VULKAN
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/engine/scene/settings.h>
+#if LIMEN_USE_VULKAN
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/engine/scene/settings.h>
 #include "backend.h"
-#include <uf/ext/vulkan/rendermodes/deferred.h>
-#include <uf/ext/vulkan/texturetable.h>
-#include <uf/ext/ffx/fsr.h>
-#include <uf/ext/openvr/openvr.h>
-#include <uf/utils/string/ext.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/graph/residency.h>
-#include <uf/engine/gi/static.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/time/time.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/noise/noise.h>
+#include <limen/ext/vulkan/rendermodes/deferred.h>
+#include <limen/ext/vulkan/texturetable.h>
+#include <limen/ext/ffx/fsr.h>
+#include <limen/ext/openvr/openvr.h>
+#include <limen/utils/string/ext.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/residency.h>
+#include <limen/engine/gi/static.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/noise/noise.h>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -125,10 +125,10 @@ namespace {
 			} rt;
 
 			struct Proxies {
-				alignas(16) pod::Vector4f center[uf::renderer::ViewGI::PROXIES];
-				alignas(16) pod::Vector4f extent[uf::renderer::ViewGI::PROXIES];
-				alignas(16) pod::Vector4f rotation[uf::renderer::ViewGI::PROXIES];
-				alignas(16) pod::Vector4f albedo[uf::renderer::ViewGI::PROXIES];
+				alignas(16) pod::Vector4f center[limen::renderer::ViewGI::PROXIES];
+				alignas(16) pod::Vector4f extent[limen::renderer::ViewGI::PROXIES];
+				alignas(16) pod::Vector4f rotation[limen::renderer::ViewGI::PROXIES];
+				alignas(16) pod::Vector4f albedo[limen::renderer::ViewGI::PROXIES];
 				alignas(4) uint32_t count;
 				alignas(4) uint32_t dynamicFrozen;
 				alignas(4) uint32_t fieldIdle;
@@ -139,22 +139,22 @@ namespace {
 		} settings;
 	};
 
-	using RtSettings = uf::renderer::RtSettings;
+	using RtSettings = limen::renderer::RtSettings;
 
 	struct View {
-		uf::renderer::ViewId id = 0;
+		limen::renderer::ViewId id = 0;
 		ext::vulkan::DeferredRenderMode* mode = NULL;
-		uf::renderer::ViewSettings settings;
-		uf::renderer::Camera camera;
+		limen::renderer::ViewSettings settings;
+		limen::renderer::Camera camera;
 		UniformDescriptor previous = {}; // what was uploaded when the view last changed (its model matrices are the frame before's)
 		struct { float threshold = -1, smoothness = -1; uint32_t size = 0; } bloom; // as uploaded
 		struct { uint64_t last = 0; } dof;
 		uint32_t frameBase = 0; // the frame count the backend last saw the view change at (its textures): the accumulation counts from it
-		uf::renderer::TextureId sky = 0; // (the scene's: setSky)
+		limen::renderer::TextureId sky = 0; // (the scene's: setSky)
 		ext::vulkan::Texture3D noise; // what its fog's density is read from
 		ext::vulkan::Buffer shared; // its deferred pass's uniforms again, created at its first frame: what its scene's drawables read (setSceneSettings)
-		uf::renderer::SceneId scene = 0; // what it draws (setScene)
-		uf::renderer::ViewGI gi; // (setGI, each frame)
+		limen::renderer::SceneId scene = 0; // what it draws (setScene)
+		limen::renderer::ViewGI gi; // (setGI, each frame)
 		struct Eyes { pod::Matrix4f view[2], projection[2]; bool valid = false; } now, before; // (the frame's and the one before's, for culling against the depth of the one before)
 		size_t eyesFrame = size_t( -1 ), eyesFrames = 0;
 		struct {
@@ -164,33 +164,33 @@ namespace {
 			// what its TLAS was built from
 			uint64_t version = 0;
 			bool built = false, dirty = false;
-			uf::stl::vector<pod::Instance> instances;
-			uf::stl::vector<pod::Matrix4f> models;
-			uf::stl::vector<int32_t> notOpaque;
-			uf::stl::vector<ext::vulkan::Graphic*> graphics;
-			uf::stl::vector<ext::vulkan::AccelerationStructure> blases;
+			limen::stl::vector<pod::Instance> instances;
+			limen::stl::vector<pod::Matrix4f> models;
+			limen::stl::vector<int32_t> notOpaque;
+			limen::stl::vector<ext::vulkan::Graphic*> graphics;
+			limen::stl::vector<ext::vulkan::AccelerationStructure> blases;
 		} rt;
 	};
 	std::mutex viewsMutex;
-	uf::stl::vector<View> views( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::ViewId> unusedViews;
+	limen::stl::vector<View> views( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::ViewId> unusedViews;
 	// given back: not drawn from at once, destroyed a tick on (the frames in flight done with it)
 	struct Retired { ext::vulkan::DeferredRenderMode* mode = NULL; ext::vulkan::Texture3D noise; ext::vulkan::Buffer shared; uint8_t ticks = 1; };
-	uf::stl::vector<Retired> retired;
+	limen::stl::vector<Retired> retired;
 
-	View* viewOf( uf::renderer::ViewId id ) { return id && id < ::views.size() && ::views[id].mode ? &::views[id] : NULL; }
+	View* viewOf( limen::renderer::ViewId id ) { return id && id < ::views.size() && ::views[id].mode ? &::views[id] : NULL; }
 
 	// what a view is drawn at: an upscaler's preset over what it is asked for
 	float scaled( float scale ) {
-	#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+	#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 		if ( ext::vulkan::settings::pipelines::fsr ) {
-			auto mode = uf::string::lowercase( ext::fsr::preset );
+			auto mode = limen::string::lowercase( ext::fsr::preset );
 			if ( mode == "native" ) return 1;
 			if ( mode == "quality" ) return 1.0f / (1.5f);
 			if ( mode == "balanced" ) return 1.0f / (1.7f);
 			if ( mode == "performance" ) return 1.0f / (2.0f);
 			if ( mode == "ultra" ) return 1.0f / (3.0f);
-			UF_MSG_WARNING("Invalid FFX FSR preset enum string specified: {}", mode);
+			LIMEN_MSG_WARNING("Invalid FFX FSR preset enum string specified: {}", mode);
 			return 1;
 		}
 	#endif
@@ -198,7 +198,7 @@ namespace {
 	}
 
 	// the fog's noise: perlin noise over a volume, as the scene's `noise` has it (amplitude, size, coefficients)
-	void makeNoise( ext::vulkan::Texture3D& texture, const decltype( uf::renderer::ViewDesc::noise )& settings ) {
+	void makeNoise( ext::vulkan::Texture3D& texture, const decltype( limen::renderer::ViewDesc::noise )& settings ) {
 		texture.sampler.descriptor.addressMode = {
 			ext::vulkan::enums::AddressMode::MIRRORED_REPEAT,
 			ext::vulkan::enums::AddressMode::MIRRORED_REPEAT,
@@ -206,7 +206,7 @@ namespace {
 		};
 
 		static const unsigned seed = (unsigned) rand(); // one a process: a view recreated (a restart) has the same fog
-		uf::PerlinNoise noiseGenerator;
+		limen::PerlinNoise noiseGenerator;
 		noiseGenerator.seed( settings.seed >= 0 ? (unsigned) settings.seed : seed );
 
 		float high = std::numeric_limits<float>::min();
@@ -215,8 +215,8 @@ namespace {
 		pod::Vector3ui size = settings.size;
 		pod::Vector3d coefficients = { settings.coefficients.x, settings.coefficients.y, settings.coefficients.z };
 
-		uf::stl::vector<uint8_t> pixels(size.x * size.y * size.z);
-		uf::stl::vector<float> perlins(size.x * size.y * size.z);
+		limen::stl::vector<uint8_t> pixels(size.x * size.y * size.z);
+		limen::stl::vector<float> perlins(size.x * size.y * size.z);
 		for ( uint32_t z = 0; z < size.z; ++z ) {
 		for ( uint32_t y = 0; y < size.y; ++y ) {
 		for ( uint32_t x = 0; x < size.x; ++x ) {
@@ -238,14 +238,14 @@ namespace {
 			if ( normalized >= 1.0f ) normalized = 1.0f;
 			pixels[i] = static_cast<uint8_t>(floor(normalized * 255));
 		}
-		texture.fromBuffers( (void*) pixels.data(), pixels.size(), uf::renderer::enums::Format::R8_UNORM, size.x, size.y, size.z, 1 );
+		texture.fromBuffers( (void*) pixels.data(), pixels.size(), limen::renderer::enums::Format::R8_UNORM, size.x, size.y, size.z, 1 );
 	}
 
 	// the texture table every pass reads (ext::vulkan::TextureTable): its scene's images (setImages), the lights' maps after them (setShadows), its sky last; where the sky the lighting reads is
 	bool updateTable( View& view, size_t& indexSkybox ) {
-		static thread_local uf::stl::vector<VkDescriptorImageInfo> flat, cube;
-		static thread_local uf::stl::vector<ext::vulkan::Texture2D> shadowFlat;
-		static thread_local uf::stl::vector<ext::vulkan::TextureCube> shadowCube;
+		static thread_local limen::stl::vector<VkDescriptorImageInfo> flat, cube;
+		static thread_local limen::stl::vector<ext::vulkan::Texture2D> shadowFlat;
+		static thread_local limen::stl::vector<ext::vulkan::TextureCube> shadowCube;
 		ext::vulkan::shadowMaps( view.id, shadowFlat, shadowCube );
 		flat.clear(); cube.clear();
 		const auto infoOf = []( const ext::vulkan::Texture& texture, const ext::vulkan::Texture& missing ) {
@@ -253,26 +253,26 @@ namespace {
 			VkDescriptorImageInfo info = {}; info.sampler = from.sampler.sampler; info.imageView = from.view; info.imageLayout = from.layout;
 			return info;
 		};
-		static thread_local uf::stl::vector<uf::renderer::TextureId> flatIds, cubeIds;
+		static thread_local limen::stl::vector<limen::renderer::TextureId> flatIds, cubeIds;
 		int32_t skyPlace = -1;
 		if ( !ext::vulkan::sceneImages( view.scene, flatIds, cubeIds, skyPlace ) ) { flatIds.clear(); cubeIds.clear(); }
-		for ( auto id : flatIds ) flat.emplace_back( ext::vulkan::textureInfo( id, uf::renderer::TextureKind::FLAT ) );
+		for ( auto id : flatIds ) flat.emplace_back( ext::vulkan::textureInfo( id, limen::renderer::TextureKind::FLAT ) );
 		for ( auto& texture : shadowFlat ) flat.emplace_back( infoOf( texture, ext::vulkan::Texture2D::empty ) );
-		for ( auto id : cubeIds ) cube.emplace_back( ext::vulkan::textureInfo( id, uf::renderer::TextureKind::CUBE ) );
+		for ( auto id : cubeIds ) cube.emplace_back( ext::vulkan::textureInfo( id, limen::renderer::TextureKind::CUBE ) );
 		for ( auto& texture : shadowCube ) cube.emplace_back( infoOf( texture, ext::vulkan::TextureCube::empty ) );
 		indexSkybox = skyPlace >= 0 && skyPlace < (int32_t) cubeIds.size() ? (size_t) skyPlace : cube.size();
-		cube.emplace_back( ext::vulkan::textureInfo( view.sky, uf::renderer::TextureKind::CUBE ) );
+		cube.emplace_back( ext::vulkan::textureInfo( view.sky, limen::renderer::TextureKind::CUBE ) );
 		return ext::vulkan::textureTable().update( flat, cube );
 	}
 
 	// the deferred pass's uniforms, its bloom's and DOF's, and its textures (the noise; the 2D images and cube maps are the texture table's)
-	void bindBuffers( View& view, ext::vulkan::Graphic& graphic, const uf::stl::string& shaderType, const uf::stl::string& shaderPipeline ) {
-		UF_PROFILE_ZONE("scene: bind buffers"); // (a descriptor rewrite in here is what makes the render mode re-record, see `profile counters`)
+	void bindBuffers( View& view, ext::vulkan::Graphic& graphic, const limen::stl::string& shaderType, const limen::stl::string& shaderPipeline ) {
+		LIMEN_PROFILE_ZONE("scene: bind buffers"); // (a descriptor rewrite in here is what makes the render mode re-record, see `profile counters`)
 		if ( !graphic.initialized ) return;
 		const auto& rt = view.rt.settings;
 		const auto& settings = view.settings;
 		const auto& camera = view.camera;
-		const uint32_t maxTextures2D = uf::scene::settings.max.textures2D;
+		const uint32_t maxTextures2D = limen::scene::settings.max.textures2D;
 
 		const float bloomThreshold = view.settings.bloom.threshold;
 		// (when it changed: its weights)
@@ -299,7 +299,7 @@ namespace {
 				float sigma = kernelSize / (6 * std::max(0.001f, uniforms.smoothness));
 
 				float sum = 0;
-				uf::stl::vector<float> tempWeights(uniforms.size);
+				limen::stl::vector<float> tempWeights(uniforms.size);
 				tempWeights[0] = (1.0f / (sqrtf(2.0f * M_PI) * sigma));
 				sum = tempWeights[0];
 
@@ -332,7 +332,7 @@ namespace {
 				float skyScale;
 			};
 
-		#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+		#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 			auto projection = ext::fsr::getJitterMatrix() * camera.eyes[0].projection;
 		#else
 			auto projection = camera.eyes[0].projection;
@@ -365,7 +365,7 @@ namespace {
 		auto& bound = graphic.material.textures;
 		size_t slot = 0;
 		bool changed = false;
-		auto put = [&]( const uf::stl::string& variable, const ext::vulkan::Texture& source ) {
+		auto put = [&]( const limen::stl::string& variable, const ext::vulkan::Texture& source ) {
 			if ( slot < bound.size() && bound[slot].variable == variable ) {
 				// (aliasTexture() builds the alias's descriptor from the source's view, sampler and layout, not from the source's own descriptor, which can be stale: that is what is compared)
 				auto& current = bound[slot].texture.descriptor;
@@ -397,17 +397,17 @@ namespace {
 		// update uniform information
 		UniformDescriptor uniforms; {
 			for ( auto i = 0; i < 2; ++i ) {
-			#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+			#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 				auto projection = ext::fsr::getJitterMatrix() * camera.eyes[i].projection;
 			#else
 				auto projection = camera.eyes[i].projection;
 			#endif
 				// (where the sky's camera is: its view is the eye's view of the sky, and the camera's own position is the player's, so it is read from the view)
-				const auto skyView = uf::matrix::inverse( camera.sky[i] );
+				const auto skyView = limen::matrix::inverse( camera.sky[i] );
 				// (an eye is where the camera is, a headset's moved by its eye)
 				pod::Vector3f eye = camera.position;
-			#if UF_USE_OPENVR
-				if ( ext::openvr::enabled && i > 0 ) { const auto iView = uf::matrix::inverse( camera.eyes[i].view ); eye = { iView(0,3), iView(1,3), iView(2,3) }; }
+			#if LIMEN_USE_OPENVR
+				if ( ext::openvr::enabled && i > 0 ) { const auto iView = limen::matrix::inverse( camera.eyes[i].view ); eye = { iView(0,3), iView(1,3), iView(2,3) }; }
 			#endif
 				uniforms.matrices[i] = UniformDescriptor::Matrices{
 					.view = camera.eyes[i].view,
@@ -416,17 +416,17 @@ namespace {
 					.model = projection * camera.eyes[i].view,
 					.previous = previousUniforms.matrices[i].model,
 
-					.iView = uf::matrix::inverse( camera.eyes[i].view ),
-					.iProjection = uf::matrix::inverse( projection ),
+					.iView = limen::matrix::inverse( camera.eyes[i].view ),
+					.iProjection = limen::matrix::inverse( projection ),
 
 					.eyePos = eye,
 					.skyEye = pod::Vector4f{ skyView(0,3), skyView(1,3), skyView(2,3), 1.0f },
 				};
 			}
 			uniforms.settings.lengths = UniformDescriptor::Settings::Lengths{
-				.lights = ext::vulkan::arraySent( view.scene, uf::renderer::SceneArray::LIGHTS ) / sizeof( pod::Light ), // (every entry of the buffer, which is more than `max` when lights are off: those keep their place, and the ones that are on come after them. It is never more than the 256 a tile lists)
-				.materials = MIN( ext::vulkan::arraySent( view.scene, uf::renderer::SceneArray::MATERIALS ) / sizeof( pod::Material ), maxTextures2D ),
-				.textures = MIN( ext::vulkan::arraySent( view.scene, uf::renderer::SceneArray::TEXTURES ) / sizeof( pod::Texture ), maxTextures2D ),
+				.lights = ext::vulkan::arraySent( view.scene, limen::renderer::SceneArray::LIGHTS ) / sizeof( pod::Light ), // (every entry of the buffer, which is more than `max` when lights are off: those keep their place, and the ones that are on come after them. It is never more than the 256 a tile lists)
+				.materials = MIN( ext::vulkan::arraySent( view.scene, limen::renderer::SceneArray::MATERIALS ) / sizeof( pod::Material ), maxTextures2D ),
+				.textures = MIN( ext::vulkan::arraySent( view.scene, limen::renderer::SceneArray::TEXTURES ) / sizeof( pod::Texture ), maxTextures2D ),
 				.drawCommands = MIN( 0, maxTextures2D ),
 			};
 			uniforms.settings.mode = UniformDescriptor::Settings::Mode{
@@ -474,13 +474,13 @@ namespace {
 			uint32_t accumulated = 0xFFFFFFFFu;
 			if ( rt.accumulate ) {
 				auto& state = view.rt.accumulation;
-				if ( state.frame != uf::time::frame ) {
-					state.frame = uf::time::frame;
-					uint64_t hash = uf::algo::fnv_constants<uint64_t>::basis;
-					const auto mix = [&]( const void* data, size_t size ) { hash = uf::algo::fnv1a_bytes<uint64_t>( data, size, hash ); };
+				if ( state.frame != limen::time::frame ) {
+					state.frame = limen::time::frame;
+					uint64_t hash = limen::algo::fnv_constants<uint64_t>::basis;
+					const auto mix = [&]( const void* data, size_t size ) { hash = limen::algo::fnv1a_bytes<uint64_t>( data, size, hash ); };
 					for ( auto i = 0; i < 2; ++i ) { mix( &uniforms.matrices[i].view, sizeof(uniforms.matrices[i].view) ); mix( &uniforms.matrices[i].projection, sizeof(uniforms.matrices[i].projection) ); }
 					// (the lights as they were sent, the objects and the poses: the skinned BLASes are refit by the GPU and nothing here sees it, the pose is what was sent)
-					for ( auto array : { uf::renderer::SceneArray::LIGHTS, uf::renderer::SceneArray::OBJECTS, uf::renderer::SceneArray::JOINTS_PREVIOUS } ) { uint64_t version = 0; ext::vulkan::arraySent( view.scene, array, &version ); mix( &version, sizeof(version) ); }
+					for ( auto array : { limen::renderer::SceneArray::LIGHTS, limen::renderer::SceneArray::OBJECTS, limen::renderer::SceneArray::JOINTS_PREVIOUS } ) { uint64_t version = 0; ext::vulkan::arraySent( view.scene, array, &version ); mix( &version, sizeof(version) ); }
 					mix( &view.rt.epoch, sizeof(view.rt.epoch) );
 					mix( &rt.samples, sizeof(rt.samples) ); mix( &rt.paths, sizeof(rt.paths) );
 					mix( &settings.ambient, sizeof(settings.ambient) ); mix( &indexSkybox, sizeof(indexSkybox) );
@@ -491,7 +491,7 @@ namespace {
 			}
 			// (the paths for one pixel in n by n come from a pass the renderer has when the paths' light is kept, the frame is not multisampled and there is one eye: the shading gathers them only then)
 			bool sparse = rt.sparse > 1 && rt.temporal > 0 && ext::vulkan::settings::msaa <= 1;
-		#if UF_USE_OPENVR
+		#if LIMEN_USE_OPENVR
 			if ( ext::openvr::enabled ) sparse = false;
 		#endif
 			uniforms.settings.rt = UniformDescriptor::Settings::RT{
@@ -525,14 +525,14 @@ namespace {
 			// (what moves, as the shapes the physics has of it, and whether the field and what moves are still: the engine's GI, setGI)
 			const auto& gi = view.gi;
 			uniforms.settings.proxies = {};
-			uniforms.settings.proxies.count = std::min( gi.count, uf::renderer::ViewGI::PROXIES );
+			uniforms.settings.proxies.count = std::min( gi.count, limen::renderer::ViewGI::PROXIES );
 			for ( uint32_t i = 0; i < uniforms.settings.proxies.count; ++i ) {
 				uniforms.settings.proxies.center[i] = gi.center[i]; uniforms.settings.proxies.extent[i] = gi.extent[i];
 				uniforms.settings.proxies.rotation[i] = gi.rotation[i]; uniforms.settings.proxies.albedo[i] = gi.albedo[i];
 			}
 			uniforms.settings.proxies.dynamicFrozen = gi.dynamicFrozen ? 1u : 0u;
 			uniforms.settings.proxies.lightEpoch = gi.lightEpoch;
-			uniforms.settings.proxies.lightTick = uint32_t( uf::time::frame );
+			uniforms.settings.proxies.lightTick = uint32_t( limen::time::frame );
 			uniforms.settings.proxies.fieldIdle = gi.fieldIdle ? 1u : 0u;
 		}
 
@@ -545,7 +545,7 @@ namespace {
 			if ( changed ) {
 				auto samplerNoiseDefinition = shader.getDefinition("samplerNoise"); // (the 2D images and the cube maps are the table's: what the graphic's list has is the noise)
 				// the sets that are written are those of the pipeline of the shader: the graphic's own descriptor is its default pipeline's (for the deferred blitter, the blit to the swapchain), and the lighting is a compute pipeline of its own
-				const uf::stl::vector<ext::vulkan::Shader::Metadata::Definition> filter = { samplerNoiseDefinition };
+				const limen::stl::vector<ext::vulkan::Shader::Metadata::Definition> filter = { samplerNoiseDefinition };
 				if ( graphic.updateDescriptorSets( shaderPipeline, filter ) == 0 ) {
 					auto descriptor = graphic.descriptor;
 					graphic.getDescriptorSet( descriptor ).update( graphic, descriptor, filter );
@@ -569,7 +569,7 @@ namespace {
 			if ( view.scene ) { ext::vulkan::setSceneSettings( view.scene, view.shared ); ext::vulkan::rebindDrawables( view.scene ); }
 		} else view.shared.update( (const void*) &uniforms, sizeof( uniforms ) );
 
-		const bool moved = !uf::matrix::equals( uniforms.matrices[0].view, previousUniforms.matrices[0].view, 0.0001f );
+		const bool moved = !limen::matrix::equals( uniforms.matrices[0].view, previousUniforms.matrices[0].view, 0.0001f );
 		if ( accumulationReset || moved ) {
 			// (the engine starts its count again when the camera moved; what changed here starts it here)
 			if ( accumulationReset && settings.frame != 0xFFFFFFFFu ) view.frameBase = settings.frame + 1;
@@ -589,21 +589,21 @@ namespace {
 			viewport.matrices[2 + i] = { camera.sky[i < camera.count ? i : 0], eye.projection };
 			viewport.matrices[4 + i] = { eye.view, eye.projection };
 		}
-	#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+	#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 		if ( ext::fsr::initialized ) {
 			auto jitter = ext::fsr::getJitterMatrix();
-			for ( auto i = 0; i < uf::camera::maxViews; ++i ) viewport.matrices[i].projection = jitter * viewport.matrices[i].projection;
+			for ( auto i = 0; i < limen::camera::maxViews; ++i ) viewport.matrices[i].projection = jitter * viewport.matrices[i].projection;
 		}
 	#endif
-		if ( view.eyesFrame != uf::time::frame ) {
-			view.eyesFrame = uf::time::frame; view.before = view.now;
+		if ( view.eyesFrame != limen::time::frame ) {
+			view.eyesFrame = limen::time::frame; view.before = view.now;
 			for ( size_t eye = 0; eye < 2; ++eye ) { view.now.view[eye] = viewport.matrices[eye].view; view.now.projection[eye] = viewport.matrices[eye].projection; }
 			view.now.valid = true;
 			view.eyesFrames = view.before.valid ? view.eyesFrames + 1 : 0;
 			if ( view.eyesFrames > 0 ) {
-				const auto place = [&]( const pod::Matrix4f& m ) { return uf::matrix::multiply( uf::matrix::inverse( m ), pod::Vector3f{ 0, 0, 0 }, 1.0f ); };
-				const auto ahead = [&]( const pod::Matrix4f& m ) { return uf::matrix::multiply( uf::matrix::inverse( m ), pod::Vector3f{ 0, 0, 1 }, 0.0f ); };
-				const bool jumped = uf::vector::magnitude( place( view.now.view[0] ) - place( view.before.view[0] ) ) > 2.0f || uf::vector::dot( uf::vector::normalize( ahead( view.now.view[0] ) ), uf::vector::normalize( ahead( view.before.view[0] ) ) ) < 0.94f;
+				const auto place = [&]( const pod::Matrix4f& m ) { return limen::matrix::multiply( limen::matrix::inverse( m ), pod::Vector3f{ 0, 0, 0 }, 1.0f ); };
+				const auto ahead = [&]( const pod::Matrix4f& m ) { return limen::matrix::multiply( limen::matrix::inverse( m ), pod::Vector3f{ 0, 0, 1 }, 0.0f ); };
+				const bool jumped = limen::vector::magnitude( place( view.now.view[0] ) - place( view.before.view[0] ) ) > 2.0f || limen::vector::dot( limen::vector::normalize( ahead( view.now.view[0] ) ), limen::vector::normalize( ahead( view.before.view[0] ) ) ) < 0.94f;
 				if ( jumped ) view.eyesFrames = 0;
 			}
 		}
@@ -612,7 +612,7 @@ namespace {
 			if ( view.eyesFrames > 1 ) { slot.view = view.before.view[eye]; slot.projection = view.before.projection[eye]; }
 			else { slot.view = pod::Matrix4f{}; slot.projection = pod::Matrix4f{}; } // all zeros: the shader takes it for none
 		}
-		ext::vulkan::uploadArray( view.scene, uf::renderer::SceneArray::CAMERA, (const void*) &viewport, sizeof( viewport ), {} );
+		ext::vulkan::uploadArray( view.scene, limen::renderer::SceneArray::CAMERA, (const void*) &viewport, sizeof( viewport ), {} );
 	}
 
 	// the view's blitter (the frame's time, its gamma and exposure) and its passes' uniforms
@@ -629,7 +629,7 @@ namespace {
 				float exposure = 1.0;
 				uint32_t padding = 0;
 			} uniforms = {
-				.curTime = uf::physics::time::current,
+				.curTime = limen::physics::time::current,
 				.gamma = view.settings.gamma,
 				.exposure = view.settings.exposure,
 			};
@@ -638,7 +638,7 @@ namespace {
 	}
 }
 
-uf::renderer::ViewId ext::vulkan::createView( const uf::renderer::ViewDesc& desc ) {
+limen::renderer::ViewId ext::vulkan::createView( const limen::renderer::ViewDesc& desc ) {
 	ext::vulkan::Texture3D noise;
 	::makeNoise( noise, desc.noise );
 	auto* mode = new ext::vulkan::DeferredRenderMode(); // (value-initialized, as the component it was)
@@ -649,8 +649,8 @@ uf::renderer::ViewId ext::vulkan::createView( const uf::renderer::ViewDesc& desc
 	renderMode.scale = ::scaled( desc.scale );
 	renderMode.metadata.eyes = desc.eyes;
 	renderMode.viewPosts = desc.post;
-	UF_MSG_DEBUG_IN(Render, "Geometry render scale: {:.3f}", renderMode.scale);
-#if UF_USE_OPENVR
+	LIMEN_MSG_DEBUG_IN(Render, "Geometry render scale: {:.3f}", renderMode.scale);
+#if LIMEN_USE_OPENVR
 	if ( ext::openvr::enabled ) renderMode.metadata.eyes = 2;
 #endif
 	if ( ext::vulkan::settings::pipelines::deferred ) renderMode.metadata.pipelines.emplace_back( ext::vulkan::settings::pipelines::names::deferred );
@@ -666,16 +666,16 @@ uf::renderer::ViewId ext::vulkan::createView( const uf::renderer::ViewDesc& desc
 	ext::vulkan::states::rebuild = true;
 
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
-	uf::renderer::ViewId id;
+	limen::renderer::ViewId id;
 	if ( !::unusedViews.empty() ) { id = ::unusedViews.back(); ::unusedViews.pop_back(); }
-	else { id = (uf::renderer::ViewId) ::views.size(); ::views.emplace_back(); }
+	else { id = (limen::renderer::ViewId) ::views.size(); ::views.emplace_back(); }
 	::views[id] = View{};
 	::views[id].id = id;
 	::views[id].mode = mode;
 	::views[id].noise = noise;
 	return id;
 }
-void ext::vulkan::destroyView( uf::renderer::ViewId id ) {
+void ext::vulkan::destroyView( limen::renderer::ViewId id ) {
 	ext::vulkan::releaseShadows( id );
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
@@ -688,13 +688,13 @@ void ext::vulkan::destroyView( uf::renderer::ViewId id ) {
 	::unusedViews.emplace_back( id );
 }
 // the sky box (a cube) the deferred pass reads where nothing was drawn
-void ext::vulkan::setSky( uf::renderer::ViewId id, uf::renderer::TextureId sky ) {
+void ext::vulkan::setSky( limen::renderer::ViewId id, limen::renderer::TextureId sky ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
 	view->sky = sky;
 }
-bool ext::vulkan::setPost( uf::renderer::ViewId id, const uf::stl::string& pass, bool enabled, const uf::renderer::PostParams& values ) {
+bool ext::vulkan::setPost( limen::renderer::ViewId id, const limen::stl::string& pass, bool enabled, const limen::renderer::PostParams& values ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return false;
@@ -704,7 +704,7 @@ bool ext::vulkan::setPost( uf::renderer::ViewId id, const uf::stl::string& pass,
 	view->mode->postEnable( pass, enabled );
 	return true;
 }
-void ext::vulkan::setScene( uf::renderer::ViewId id, uf::renderer::SceneId scene ) {
+void ext::vulkan::setScene( limen::renderer::ViewId id, limen::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
@@ -717,29 +717,29 @@ void ext::vulkan::setScene( uf::renderer::ViewId id, uf::renderer::SceneId scene
 	if ( view->shared.buffer ) ext::vulkan::setSceneSettings( scene, view->shared );
 	ext::vulkan::rebindDrawables( scene );
 }
-void ext::vulkan::setGI( uf::renderer::ViewId id, const uf::renderer::ViewGI& gi ) {
+void ext::vulkan::setGI( limen::renderer::ViewId id, const limen::renderer::ViewGI& gi ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	if ( auto* view = ::viewOf( id ) ) view->gi = gi;
 }
-bool ext::vulkan::viewImageCounts( uf::renderer::ViewId id, uint32_t& flat, uint32_t& cube ) {
-	uf::renderer::SceneId scene = 0;
+bool ext::vulkan::viewImageCounts( limen::renderer::ViewId id, uint32_t& flat, uint32_t& cube ) {
+	limen::renderer::SceneId scene = 0;
 	{
 		std::lock_guard<std::mutex> lock( ::viewsMutex );
 		auto* view = ::viewOf( id );
 		if ( !view ) return false;
 		scene = view->scene;
 	}
-	static thread_local uf::stl::vector<uf::renderer::TextureId> flatIds, cubeIds;
+	static thread_local limen::stl::vector<limen::renderer::TextureId> flatIds, cubeIds;
 	int32_t sky = -1;
 	if ( !ext::vulkan::sceneImages( scene, flatIds, cubeIds, sky ) ) return false;
 	flat = flatIds.size(); cube = cubeIds.size();
 	return true;
 }
-void ext::vulkan::setScale( uf::renderer::ViewId id, float scale ) {
+void ext::vulkan::setScale( limen::renderer::ViewId id, float scale ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	if ( auto* view = ::viewOf( id ) ) view->mode->scale = ::scaled( scale );
 }
-void ext::vulkan::setSettings( uf::renderer::ViewId id, const uf::renderer::ViewSettings& settings ) {
+void ext::vulkan::setSettings( limen::renderer::ViewId id, const limen::renderer::ViewSettings& settings ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	if ( auto* view = ::viewOf( id ) ) {
 		view->settings = settings;
@@ -749,11 +749,11 @@ void ext::vulkan::setSettings( uf::renderer::ViewId id, const uf::renderer::View
 	}
 }
 // once a frame, after its settings: what the view's passes read is written then
-void ext::vulkan::setCamera( uf::renderer::ViewId id, const uf::renderer::Camera& camera ) {
+void ext::vulkan::setCamera( limen::renderer::ViewId id, const limen::renderer::Camera& camera ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
-	if ( !uf::matrix::equals( camera.eyes[0].view, view->camera.eyes[0].view, 0.0001f ) ) ext::vulkan::states::frameAccumulateReset = true; // (the frames accumulated start again when the view moved)
+	if ( !limen::matrix::equals( camera.eyes[0].view, view->camera.eyes[0].view, 0.0001f ) ) ext::vulkan::states::frameAccumulateReset = true; // (the frames accumulated start again when the view moved)
 	view->camera = camera;
 	for ( auto& eye : view->camera.eyes ) eye.projection = ext::vulkan::clipped( eye.projection );
 	::bind( *view );
@@ -761,12 +761,12 @@ void ext::vulkan::setCamera( uf::renderer::ViewId id, const uf::renderer::Camera
 // after the engine's tick sent the frame's objects: a view's TLAS holds where they are drawn (built in the scene's tick, a crate that moves is drawn in one place and its shadows are of the frame before's)
 void ext::vulkan::tickRayTracing() {
 	if ( !ext::vulkan::tracing() ) return; // (the shading's rays, or a bake's)
-	UF_PROFILE_ZONE("raytrace tick");
-	static thread_local uf::stl::vector<pod::Instance> instances;
-	static thread_local uf::stl::vector<pod::Matrix4f> models;
-	static thread_local uf::stl::vector<int32_t> notOpaque;
-	static thread_local uf::stl::vector<ext::vulkan::Graphic*> drawn, graphics;
-	static thread_local uf::stl::vector<ext::vulkan::AccelerationStructure> blases;
+	LIMEN_PROFILE_ZONE("raytrace tick");
+	static thread_local limen::stl::vector<pod::Instance> instances;
+	static thread_local limen::stl::vector<pod::Matrix4f> models;
+	static thread_local limen::stl::vector<int32_t> notOpaque;
+	static thread_local limen::stl::vector<ext::vulkan::Graphic*> drawn, graphics;
+	static thread_local limen::stl::vector<ext::vulkan::AccelerationStructure> blases;
 	const auto differs = []( const auto& a, const auto& b ) { return a.size() != b.size() || ( !a.empty() && std::memcmp( (const void*) a.data(), (const void*) b.data(), a.size() * sizeof( a[0] ) ) != 0 ); };
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	for ( auto& view : ::views ) {

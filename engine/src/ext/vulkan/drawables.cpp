@@ -1,49 +1,49 @@
-#if UF_USE_VULKAN
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/engine/scene/settings.h>
+#if LIMEN_USE_VULKAN
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/engine/scene/settings.h>
 #include "backend.h"
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/ext/vulkan/rendermodes/deferred.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/string/ext.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/ext/vulkan/rendermodes/deferred.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/string/ext.h>
 #include <mutex>
 
 // drawables: a registered mesh (the engine's, by reference) drawn in a scene; the graphic (pipelines, bindings, sets) is ours
 namespace {
 	constexpr size_t MIN_CULLED_DRAWS = 16; // fewer draws cost more to cull than to draw
 	constexpr uint8_t BURIED_TICKS = 8; // destroyed once the frames in flight are done with it
-	using A = uf::renderer::SceneArray;
+	using A = limen::renderer::SceneArray;
 
-	struct Mesh { uf::Mesh* mesh = NULL; bool live = false; };
+	struct Mesh { limen::Mesh* mesh = NULL; bool live = false; };
 	struct Held {
-		uf::renderer::SceneId scene = 0;
-		uf::renderer::MeshId mesh = 0;
-		uf::renderer::DrawState state;
+		limen::renderer::SceneId scene = 0;
+		limen::renderer::MeshId mesh = 0;
+		limen::renderer::DrawState state;
 		ext::vulkan::Graphic graphic;
-		uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), what the indirect buffer holds
-		uf::stl::vector<uint64_t> bound; // scene arrays as bound, rebound when one is reallocated
+		limen::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), what the indirect buffer holds
+		limen::stl::vector<uint64_t> bound; // scene arrays as bound, rebound when one is reallocated
 		uint32_t skinnedObjects = 0; // rt: the objects its skinned vertices are for, a copy and a BLAS a draw each (0: none skinned)
 	};
 	// the rt skinning's push constant: its first object's row, its vertices, its objects (the rows after the first, each skinned into its own copy)
 	struct SkinningPush { uint32_t instanceID; uint32_t vertexCount; uint32_t objects; };
 	std::mutex drawablesMutex;
-	uf::stl::vector<Mesh> meshes( 1 ); // [0]: none
-	uf::stl::vector<uf::renderer::MeshId> unusedMeshes;
-	uf::stl::vector<Held*> drawables( 1 ); // [0]: none; pointers, a render mode keeps its graphics' while it records
-	uf::stl::vector<uf::renderer::DrawableId> unusedDrawables;
+	limen::stl::vector<Mesh> meshes( 1 ); // [0]: none
+	limen::stl::vector<limen::renderer::MeshId> unusedMeshes;
+	limen::stl::vector<Held*> drawables( 1 ); // [0]: none; pointers, a render mode keeps its graphics' while it records
+	limen::stl::vector<limen::renderer::DrawableId> unusedDrawables;
 	struct Buried { Held* drawable = NULL; uint8_t ticks = BURIED_TICKS; };
-	uf::stl::vector<Buried> graveyard;
+	limen::stl::vector<Buried> graveyard;
 
 	// id = slot | generation << SLOT_BITS, so a stale id (an entity collected a frame after its scene) names nothing
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
-	uf::stl::vector<uint32_t> drawableGenerations( 1, 1 ), meshGenerations( 1, 1 );
+	limen::stl::vector<uint32_t> drawableGenerations( 1, 1 ), meshGenerations( 1, 1 );
 	uint32_t nextGeneration( uint32_t g ) { const uint32_t n = ( g + 1 ) & ( ~0u >> SLOT_BITS ); return n ? n : 1; }
-	Held* drawableOf( uf::renderer::DrawableId id ) {
+	Held* drawableOf( limen::renderer::DrawableId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::drawables.size() && ::drawableGenerations[slot] == ( id >> SLOT_BITS ) ? ::drawables[slot] : NULL;
 	}
-	Mesh* meshOf( uf::renderer::MeshId id ) {
+	Mesh* meshOf( limen::renderer::MeshId id ) {
 		const uint32_t slot = id & SLOT_MASK;
 		return slot && slot < ::meshes.size() && ::meshes[slot].live && ::meshGenerations[slot] == ( id >> SLOT_BITS ) ? &::meshes[slot] : NULL;
 	}
@@ -51,7 +51,7 @@ namespace {
 	void resetBuffers( ext::vulkan::Shader& shader ) { shader.metadata.aliases.buffers.clear(); }
 
 	// skinning pass buffers (the joints can be reallocated bigger)
-	void bindSkinning( Held& d, const uf::Mesh& mesh ) {
+	void bindSkinning( Held& d, const limen::Mesh& mesh ) {
 		auto& graphic = d.graphic;
 		if ( !graphic.material.hasShader("compute", "skinning") || graphic.metadata.buffers.count("vertexSkinned") == 0 ) return;
 		auto& shader = graphic.material.getShader("compute", "skinning");
@@ -72,13 +72,13 @@ namespace {
 
 	// rt: the skinned vertices, a copy of the mesh's positions for each object (each object's pose of its own; the bind pose until the first skinning);
 	// false: the mesh has no positions here to copy
-	bool skinnedCopies( Held& d, const uf::Mesh& mesh, uint32_t objects ) {
+	bool skinnedCopies( Held& d, const limen::Mesh& mesh, uint32_t objects ) {
 		auto& graphic = d.graphic;
-		uf::Mesh::Attribute vertexPos;
+		limen::Mesh::Attribute vertexPos;
 		for ( auto& attribute : graphic.descriptor.inputs.vertex.attributes ) if ( attribute.buffer >= 0 && attribute.descriptor.name == "position" ) vertexPos = attribute;
 		if ( vertexPos.buffer < 0 || vertexPos.buffer >= (int32_t) mesh.buffers.size() || mesh.buffers[vertexPos.buffer].empty() ) return false;
 		const auto& source = mesh.buffers[vertexPos.buffer];
-		uf::stl::vector<uint8_t> copies( source.size() * objects );
+		limen::stl::vector<uint8_t> copies( source.size() * objects );
 		for ( uint32_t k = 0; k < objects; ++k ) std::memcpy( copies.data() + k * source.size(), source.data(), source.size() );
 		const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 		if ( auto found = graphic.metadata.buffers.find( "vertexSkinned" ); found != graphic.metadata.buffers.end() ) {
@@ -91,7 +91,7 @@ namespace {
 	}
 
 	// the engine's shaders, plus ours (depth, culling, baking, rt skinning)
-	void attachShaders( Held& d, uf::Mesh& mesh ) {
+	void attachShaders( Held& d, limen::Mesh& mesh ) {
 		auto& graphic = d.graphic;
 		const auto& state = d.state;
 		graphic.material.metadata.autoInitializeUniformBuffers = false;
@@ -100,23 +100,23 @@ namespace {
 		if ( !state.geometry.empty() && ext::vulkan::device.enabledFeatures.geometryShader ) graphic.material.attachShader( state.geometry, ext::vulkan::enums::Shader::GEOMETRY );
 		graphic.material.metadata.autoInitializeUniformBuffers = true;
 		graphic.material.getShader("vertex").setSpecializationConstants({ { "PASSES", uint32_t( 6 ) } });
-		graphic.material.getShader("fragment").setSpecializationConstants({ { "TEXTURES", uf::scene::settings.max.textures2D }, { "CUBEMAPS", uf::scene::settings.max.texturesCube } });
+		graphic.material.getShader("fragment").setSpecializationConstants({ { "TEXTURES", limen::scene::settings.max.textures2D }, { "CUBEMAPS", limen::scene::settings.max.texturesCube } });
 
 		// depth only (shadow maps)
 		graphic.material.metadata.autoInitializeUniformBuffers = false;
 		graphic.material.attachShader( state.depth, ext::vulkan::enums::Shader::FRAGMENT, "depth" );
 		graphic.material.metadata.autoInitializeUniformBuffers = true;
-		graphic.material.getShader("fragment", "depth").setSpecializationConstants({ { "TEXTURES", uf::scene::settings.max.textures2D } });
+		graphic.material.getShader("fragment", "depth").setSpecializationConstants({ { "TEXTURES", limen::scene::settings.max.textures2D } });
 
 		if ( ext::vulkan::settings::pipelines::culling && graphic.descriptor.inputs.indirect.count >= ::MIN_CULLED_DRAWS ) {
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
-			const uf::stl::string culling = !state.culling.empty() ? state.culling : uf::io::resolveURI( ext::vulkan::settings::pipelines::occlusion ? "/graph/cull/occlusion.comp.spv" : "/graph/cull/comp.spv" ); // the engine's, else ours
+			const limen::stl::string culling = !state.culling.empty() ? state.culling : limen::io::resolveURI( ext::vulkan::settings::pipelines::occlusion ? "/graph/cull/occlusion.comp.spv" : "/graph/cull/comp.spv" ); // the engine's, else ours
 			graphic.material.attachShader( culling, ext::vulkan::enums::Shader::COMPUTE, ext::vulkan::settings::pipelines::names::culling );
 			graphic.material.metadata.autoInitializeUniformBuffers = true;
 		}
 		if ( state.baking ) {
-			uf::stl::string vertexShaderFilename = uf::io::resolveURI("/graph/baking/vert.spv");
-			uf::stl::string fragmentShaderFilename = uf::io::resolveURI("/graph/baking/frag.spv"); // surface pass: which face each texel is of
+			limen::stl::string vertexShaderFilename = limen::io::resolveURI("/graph/baking/vert.spv");
+			limen::stl::string fragmentShaderFilename = limen::io::resolveURI("/graph/baking/frag.spv"); // surface pass: which face each texel is of
 			graphic.material.metadata.autoInitializeUniformBuffers = false;
 			graphic.material.attachShader( vertexShaderFilename, ext::vulkan::enums::Shader::VERTEX, "baking" );
 			graphic.material.attachShader( fragmentShaderFilename, ext::vulkan::enums::Shader::FRAGMENT, "baking" );
@@ -139,7 +139,7 @@ namespace {
 	}
 
 	// bind buffers: the scene's arrays, its own indirect buffer
-	void bindBuffers( Held& d, uf::Mesh& mesh ) {
+	void bindBuffers( Held& d, limen::Mesh& mesh ) {
 		auto& graphic = d.graphic;
 		ext::vulkan::Buffer* indirect = NULL;
 		for ( auto& buffer : graphic.buffers ) if ( !indirect && buffer.usage & ext::vulkan::enums::Buffer::INDIRECT ) indirect = &buffer;
@@ -213,7 +213,7 @@ namespace {
 	}
 
 	// device addresses of its buffers (the deferred pass reads vertices by them); drawID is the renderer's to set
-	bool addressesOf( const Held& d, const uf::Mesh& mesh, pod::Instance::Addresses& addresses ) {
+	bool addressesOf( const Held& d, const limen::Mesh& mesh, pod::Instance::Addresses& addresses ) {
 		const auto& graphic = d.graphic;
 		if ( !ext::vulkan::settings::invariant::deviceAddressing || !mesh.indirect.count ) return false;
 		addresses = {};
@@ -236,7 +236,7 @@ namespace {
 
 	// the renderer's commands, not the mesh's: into the indirect buffer, the BLASes' rows, the skinning push constant
 	// (initializeMesh/updateMesh take the engine mesh's commands, whose instanceIDs are its own)
-	void useCommands( Held& d, const uf::Mesh& mesh ) {
+	void useCommands( Held& d, const limen::Mesh& mesh ) {
 		auto& graphic = d.graphic;
 		auto& indirect = graphic.descriptor.inputs.indirect;
 		if ( d.commands.empty() || indirect.attributes.empty() ) return;
@@ -269,25 +269,25 @@ namespace {
 		}
 	}
 
-	ext::vulkan::enums::CullMode::type_t cullOf( uf::renderer::Cull cull ) {
+	ext::vulkan::enums::CullMode::type_t cullOf( limen::renderer::Cull cull ) {
 		switch ( cull ) {
-			case uf::renderer::Cull::NONE: return ext::vulkan::enums::CullMode::NONE;
-			case uf::renderer::Cull::FRONT: return ext::vulkan::enums::CullMode::FRONT;
-			case uf::renderer::Cull::BOTH: return ext::vulkan::enums::CullMode::BOTH;
+			case limen::renderer::Cull::NONE: return ext::vulkan::enums::CullMode::NONE;
+			case limen::renderer::Cull::FRONT: return ext::vulkan::enums::CullMode::FRONT;
+			case limen::renderer::Cull::BOTH: return ext::vulkan::enums::CullMode::BOTH;
 			default: return ext::vulkan::enums::CullMode::BACK;
 		}
 	}
 }
 
-uf::renderer::MeshId ext::vulkan::registerMesh( const uf::Mesh& mesh ) {
+limen::renderer::MeshId ext::vulkan::registerMesh( const limen::Mesh& mesh ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	uint32_t slot;
 	if ( !::unusedMeshes.empty() ) { slot = ::unusedMeshes.back(); ::unusedMeshes.pop_back(); }
 	else { slot = (uint32_t) ::meshes.size(); ::meshes.emplace_back(); ::meshGenerations.emplace_back( 1 ); }
-	::meshes[slot] = { const_cast<uf::Mesh*>( &mesh ), true };
+	::meshes[slot] = { const_cast<limen::Mesh*>( &mesh ), true };
 	return ( ::meshGenerations[slot] << SLOT_BITS ) | slot;
 }
-void ext::vulkan::destroyMesh( uf::renderer::MeshId id ) {
+void ext::vulkan::destroyMesh( limen::renderer::MeshId id ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	if ( !::meshOf( id ) ) return;
 	const uint32_t slot = id & SLOT_MASK;
@@ -295,7 +295,7 @@ void ext::vulkan::destroyMesh( uf::renderer::MeshId id ) {
 	::meshGenerations[slot] = ::nextGeneration( ::meshGenerations[slot] );
 	::unusedMeshes.emplace_back( slot );
 }
-uf::renderer::DrawableId ext::vulkan::addDrawable( uf::renderer::SceneId scene, uf::renderer::MeshId meshId, const uf::renderer::DrawState& state ) {
+limen::renderer::DrawableId ext::vulkan::addDrawable( limen::renderer::SceneId scene, limen::renderer::MeshId meshId, const limen::renderer::DrawState& state ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
 	if ( !held ) return 0;
@@ -321,7 +321,7 @@ uf::renderer::DrawableId ext::vulkan::addDrawable( uf::renderer::SceneId scene, 
 	::drawables[slot] = d;
 	return ( ::drawableGenerations[slot] << SLOT_BITS ) | slot;
 }
-void ext::vulkan::removeDrawable( uf::renderer::DrawableId id ) {
+void ext::vulkan::removeDrawable( limen::renderer::DrawableId id ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* d = ::drawableOf( id );
 	if ( !d ) return;
@@ -333,11 +333,11 @@ void ext::vulkan::removeDrawable( uf::renderer::DrawableId id ) {
 	ext::vulkan::states::rebuild = true;
 }
 // a mesh streamed in or changed: its drawables' buffers again, rebound where reallocated
-bool ext::vulkan::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given ) {
+bool ext::vulkan::updateMesh( limen::renderer::MeshId meshId, const limen::Mesh& given ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* held = ::meshOf( meshId );
 	if ( !held ) return false;
-	held->mesh = const_cast<uf::Mesh*>( &given );
+	held->mesh = const_cast<limen::Mesh*>( &given );
 	auto& mesh = *held->mesh;
 	bool rebuilt = false;
 	for ( auto* d : ::drawables ) {
@@ -352,21 +352,21 @@ bool ext::vulkan::updateMesh( uf::renderer::MeshId meshId, const uf::Mesh& given
 	if ( rebuilt ) ext::vulkan::states::rebuild = true;
 	return rebuilt;
 }
-void ext::vulkan::updateDraws( uf::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
+void ext::vulkan::updateDraws( limen::renderer::DrawableId id, const pod::DrawCommand* commands, size_t count ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* d = ::drawableOf( id );
 	if ( !d || !::meshOf( d->mesh ) ) return;
 	d->commands.assign( commands, commands + count );
 	::useCommands( *d, *::meshOf( d->mesh )->mesh );
 }
-bool ext::vulkan::addressesOf( uf::renderer::DrawableId id, pod::Instance::Addresses& addresses ) {
+bool ext::vulkan::addressesOf( limen::renderer::DrawableId id, pod::Instance::Addresses& addresses ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	auto* d = ::drawableOf( id );
 	if ( !d || !::meshOf( d->mesh ) ) return false;
 	return ::addressesOf( *d, *::meshOf( d->mesh )->mesh, addresses );
 }
 // what the render modes record (initialized, or not yet: the tick makes their pipelines)
-void ext::vulkan::drawableGraphics( uf::stl::vector<ext::vulkan::Graphic*>& out, bool initialized, uf::renderer::SceneId scene ) {
+void ext::vulkan::drawableGraphics( limen::stl::vector<ext::vulkan::Graphic*>& out, bool initialized, limen::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) {
 		if ( !d || !d->graphic.process || d->graphic.initialized != initialized || ( scene && d->scene != scene ) || !ext::vulkan::sceneLive( d->scene ) || !::meshOf( d->mesh ) ) continue; // a scene or mesh let go of: its drawables go a frame on
@@ -374,7 +374,7 @@ void ext::vulkan::drawableGraphics( uf::stl::vector<ext::vulkan::Graphic*>& out,
 	}
 }
 // rebind a scene's drawables (what they bake into changed), uninitialized ones too
-void ext::vulkan::rebindDrawables( uf::renderer::SceneId scene ) {
+void ext::vulkan::rebindDrawables( limen::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) {
 		if ( !d || d->scene != scene || !::meshOf( d->mesh ) ) continue;
@@ -383,7 +383,7 @@ void ext::vulkan::rebindDrawables( uf::renderer::SceneId scene ) {
 	}
 }
 // a bake tracing rays with `rt` off: BLASes for a scene's drawables created without them (skinned ones move: not baked)
-void ext::vulkan::traceDrawables( uf::renderer::SceneId scene ) {
+void ext::vulkan::traceDrawables( limen::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) {
 		if ( !d || d->scene != scene || !d->graphic.initialized || d->state.skinned || !::meshOf( d->mesh ) ) continue;
@@ -392,7 +392,7 @@ void ext::vulkan::traceDrawables( uf::renderer::SceneId scene ) {
 	}
 }
 // a render mode gone (a bake's): drop every drawable's pipelines and sets for it
-void ext::vulkan::releaseRenderModeDrawables( const uf::stl::string& name ) {
+void ext::vulkan::releaseRenderModeDrawables( const limen::stl::string& name ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );
 	for ( auto* d : ::drawables ) if ( d ) d->graphic.releaseRenderMode( name );
 }
@@ -409,8 +409,8 @@ void ext::vulkan::tickDrawables( bool all ) {
 		written += d->graphic.updateAllDescriptorSets();
 		++rebound;
 	}
-	if ( rebound ) uf::profile::count( "graph graphics bound to buffers made again", int64_t( rebound ) );
-	if ( written ) uf::profile::count( "graph descriptor sets written", int64_t( written ) );
+	if ( rebound ) limen::profile::count( "graph graphics bound to buffers made again", int64_t( rebound ) );
+	if ( written ) limen::profile::count( "graph descriptor sets written", int64_t( written ) );
 	for ( size_t i = 0; i < ::graveyard.size(); ) {
 		auto& b = ::graveyard[i];
 		if ( !all && b.ticks-- > 0 ) { ++i; continue; }

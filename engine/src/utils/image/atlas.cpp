@@ -1,10 +1,10 @@
-#include <uf/utils/image/atlas.h>
-#include <uf/utils/memory/memcpy.h>
+#include <limen/utils/image/atlas.h>
+#include <limen/utils/memory/memcpy.h>
 #include <bit>
 
 #define STB_RECT_PACK_IMPLEMENTATION
 #include <stb/stb_rect_pack.h>
-pod::Atlas::hash_t uf::atlas::add( pod::Atlas& atlas, const pod::Image& image, const pod::Atlas::hash_t& hash ) {
+pod::Atlas::hash_t limen::atlas::add( pod::Atlas& atlas, const pod::Image& image, const pod::Atlas::hash_t& hash ) {
 	size_t index = atlas.tiles.size();
 	if ( atlas.tiles.count( hash ) > 0 ) return hash;
 
@@ -12,15 +12,15 @@ pod::Atlas::hash_t uf::atlas::add( pod::Atlas& atlas, const pod::Image& image, c
 	tile.image = image;
 	return hash;
 }
-pod::Atlas::hash_t uf::atlas::add( pod::Atlas& atlas, const pod::Image& image ) {
-	return uf::atlas::add( atlas, image, uf::image::hash( image ) );
+pod::Atlas::hash_t limen::atlas::add( pod::Atlas& atlas, const pod::Image& image ) {
+	return limen::atlas::add( atlas, image, limen::image::hash( image ) );
 }
 
-void uf::atlas::generate( pod::Atlas& atlas, size_t padding ) {
+void limen::atlas::generate( pod::Atlas& atlas, size_t padding ) {
 	if ( atlas.tiles.empty() ) return;
 
-	uf::stl::vector<stbrp_rect> rects;
-	uf::stl::vector<pod::Atlas::hash_t> hashes;
+	limen::stl::vector<stbrp_rect> rects;
+	limen::stl::vector<pod::Atlas::hash_t> hashes;
 	rects.reserve(atlas.tiles.size());
 	hashes.reserve(atlas.tiles.size());
 
@@ -45,7 +45,7 @@ void uf::atlas::generate( pod::Atlas& atlas, size_t padding ) {
 	pod::Vector2ui size = { std::bit_ceil(side), std::bit_ceil(side) };
 
 	bool all_packed = false;
-	uf::stl::vector<stbrp_node> nodes;
+	limen::stl::vector<stbrp_node> nodes;
 
 	while ( !all_packed ) {
 		nodes.resize(size.x);
@@ -60,7 +60,7 @@ void uf::atlas::generate( pod::Atlas& atlas, size_t padding ) {
 		}
 	}
 
-	uf::image::load( atlas.image, NULL, size, 8, channels );
+	limen::image::load( atlas.image, NULL, size, 8, channels );
 	auto& dstBuffer = atlas.image.pixels;
 
 	memset(dstBuffer.data(), 0, size.x * size.y * channels * sizeof(decltype(dstBuffer[0])));
@@ -85,7 +85,7 @@ void uf::atlas::generate( pod::Atlas& atlas, size_t padding ) {
 			size_t dstIndex = ((y + tile.coord.y) * size.x * channels) + (tile.coord.x * channels);
 
 			if ( srcChannels == channels ) {
-				uf::stl::memcpy(&dstBuffer[dstIndex], &srcBuffer[srcIndex], rowSizeSrc * sizeof(decltype(dstBuffer[0])));
+				limen::stl::memcpy(&dstBuffer[dstIndex], &srcBuffer[srcIndex], rowSizeSrc * sizeof(decltype(dstBuffer[0])));
 			} else {
 				for ( size_t x = 0; x < tile.size.x; ++x ) {
 					for ( size_t c = 0; c < srcChannels; ++c ) {
@@ -103,8 +103,8 @@ void uf::atlas::generate( pod::Atlas& atlas, size_t padding ) {
 					size_t botSrcY = tile.coord.y + tile.size.y - 1;
 
 					size_t rowBytes = tile.size.x * channels * sizeof(decltype(dstBuffer[0]));
-					uf::stl::memcpy( &dstBuffer[topDstY * size.x * channels + tile.coord.x * channels], &dstBuffer[topSrcY * size.x * channels + tile.coord.x * channels], rowBytes );
-					uf::stl::memcpy( &dstBuffer[botDstY * size.x * channels + tile.coord.x * channels], &dstBuffer[botSrcY * size.x * channels + tile.coord.x * channels], rowBytes );
+					limen::stl::memcpy( &dstBuffer[topDstY * size.x * channels + tile.coord.x * channels], &dstBuffer[topSrcY * size.x * channels + tile.coord.x * channels], rowBytes );
+					limen::stl::memcpy( &dstBuffer[botDstY * size.x * channels + tile.coord.x * channels], &dstBuffer[botSrcY * size.x * channels + tile.coord.x * channels], rowBytes );
 				}
 
 				// left and right
@@ -130,11 +130,11 @@ void uf::atlas::generate( pod::Atlas& atlas, size_t padding ) {
 		}
 	}
 }
-void uf::atlas::generate( pod::Atlas& atlas, const uf::stl::vector<pod::Image>& images, size_t padding  ) {
-	for ( auto& image : images ) uf::atlas::add( atlas, image );
-	uf::atlas::generate( atlas, padding );
+void limen::atlas::generate( pod::Atlas& atlas, const limen::stl::vector<pod::Image>& images, size_t padding  ) {
+	for ( auto& image : images ) limen::atlas::add( atlas, image );
+	limen::atlas::generate( atlas, padding );
 }
-void uf::atlas::clear( pod::Atlas& atlas, bool full ) {
+void limen::atlas::clear( pod::Atlas& atlas, bool full ) {
 	if ( !full ) {
 		for ( auto& [ hash, tile ] : atlas.tiles ) tile.image.pixels.clear();
 		return;
@@ -142,11 +142,11 @@ void uf::atlas::clear( pod::Atlas& atlas, bool full ) {
 	atlas.tiles.clear();
 	atlas.image.pixels.clear();
 }
-bool uf::atlas::has( const pod::Atlas& atlas, const pod::Atlas::hash_t& hash ) {
+bool limen::atlas::has( const pod::Atlas& atlas, const pod::Atlas::hash_t& hash ) {
 	return atlas.tiles.count( hash ) > 0;
 }
 
-pod::Vector2f uf::atlas::mapUv( const pod::Atlas& atlas, const pod::Vector2f& uv, const pod::Atlas::hash_t& hash ) {
+pod::Vector2f limen::atlas::mapUv( const pod::Atlas& atlas, const pod::Vector2f& uv, const pod::Atlas::hash_t& hash ) {
 	auto it = atlas.tiles.find(hash);
 	if ( it != atlas.tiles.end() ) {
 		auto& tile = it->second;
@@ -160,9 +160,9 @@ pod::Vector2f uf::atlas::mapUv( const pod::Atlas& atlas, const pod::Vector2f& uv
 	}
 	return uv;
 }
-pod::Image& uf::atlas::get( pod::Atlas& atlas ) {
+pod::Image& limen::atlas::get( pod::Atlas& atlas ) {
 	return atlas.image;
 }
-const pod::Image& uf::atlas::get( const pod::Atlas& atlas ) {
+const pod::Image& limen::atlas::get( const pod::Atlas& atlas ) {
 	return atlas.image;
 }

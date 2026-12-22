@@ -1,34 +1,34 @@
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/graph/spawn.h>
-#include <uf/engine/scene/scene.h>
-#include <uf/engine/gi/static.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/math/hash.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/thread/thread.h>
-#include <uf/utils/string/base64.h>
-#include <uf/utils/memory/map.h>
-#include <uf/utils/memory/unordered_set.h>
-#include <uf/utils/memory/memcpy.h>
-#include <uf/ext/xatlas/xatlas.h>
-#include <uf/utils/math/physics/broadphase/bvh.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/spawn.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/gi/static.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/math/hash.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/thread/thread.h>
+#include <limen/utils/string/base64.h>
+#include <limen/utils/memory/map.h>
+#include <limen/utils/memory/unordered_set.h>
+#include <limen/utils/memory/memcpy.h>
+#include <limen/ext/xatlas/xatlas.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
 
-#include <uf/engine/ext.h>
+#include <limen/engine/ext.h>
 
-#if UF_ENV_DREAMCAST
-	#define UF_DEBUG_TIMER_MULTITRACE_START(...) UF_TIMER_MULTITRACE_START(__VA_ARGS__)
-	#define UF_DEBUG_TIMER_MULTITRACE(...) UF_TIMER_MULTITRACE(__VA_ARGS__)
-	#define UF_DEBUG_TIMER_MULTITRACE_END(...) UF_TIMER_MULTITRACE_END(__VA_ARGS__)
+#if LIMEN_ENV_DREAMCAST
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_START(...) LIMEN_TIMER_MULTITRACE_START(__VA_ARGS__)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE(...) LIMEN_TIMER_MULTITRACE(__VA_ARGS__)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_END(...) LIMEN_TIMER_MULTITRACE_END(__VA_ARGS__)
 #else
-	#define UF_DEBUG_TIMER_MULTITRACE_START(...)
-	#define UF_DEBUG_TIMER_MULTITRACE(...)
-	#define UF_DEBUG_TIMER_MULTITRACE_END(...)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_START(...)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE(...)
+	#define LIMEN_DEBUG_TIMER_MULTITRACE_END(...)
 #endif
 
 
 // to-do: fix LOD1+ breaking
 
-#include <uf/engine/graph/residency.h>
+#include <limen/engine/graph/residency.h>
 
 #include "graph_internal.h"
 
@@ -44,44 +44,44 @@ namespace {
 }
 
 // reads outstanding across every scene, plus the start-up tests' before there is one; a restart waits for all of them
-size_t uf::graph::reading() {
+size_t limen::graph::reading() {
 	size_t outstanding = 0;
-	for ( auto* scene : uf::scene::scenes ) if ( scene && scene->hasComponent<uf::graph::Residency>() ) outstanding += scene->getComponent<uf::graph::Residency>().outstanding;
-	if ( uf::Entity::null.hasComponent<uf::graph::Residency>() ) outstanding += uf::Entity::null.getComponent<uf::graph::Residency>().outstanding;
+	for ( auto* scene : limen::scene::scenes ) if ( scene && scene->hasComponent<limen::graph::Residency>() ) outstanding += scene->getComponent<limen::graph::Residency>().outstanding;
+	if ( limen::Entity::null.hasComponent<limen::graph::Residency>() ) outstanding += limen::Entity::null.getComponent<limen::graph::Residency>().outstanding;
 	return outstanding;
 }
-void graphdetail::drawNode( uf::Object& root, const pod::Node& node, uf::Object& entity ) {
-	if ( !uf::graph::drawDefaultsOf( root ).render ) return;
-	const auto& model = uf::graph::modelOf( root );
+void graphdetail::drawNode( limen::Object& root, const pod::Node& node, limen::Object& entity ) {
+	if ( !limen::graph::drawDefaultsOf( root ).render ) return;
+	const auto& model = limen::graph::modelOf( root );
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	// drawn already: its buffers updated, rebound at new addresses
-	if ( drawable.drawn ) uf::renderer::updateMesh( drawable.mesh, uf::graph::ofHolder<uf::graph::Resources>( root ).meshes.map[model.meshes[node.mesh]] );
+	if ( drawable.drawn ) limen::renderer::updateMesh( drawable.mesh, limen::graph::ofHolder<limen::graph::Resources>( root ).meshes.map[model.meshes[node.mesh]] );
 	else graphdetail::drawMesh( root, entity );
-	uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( root ), model.meshes[node.mesh] );
+	limen::graph::touch( limen::graph::ofHolder<limen::graph::Drawn>( root ), model.meshes[node.mesh] );
 }
-void uf::graph::reload( uf::Object& root, const pod::Node& node ) {
-	const auto& model = uf::graph::modelOf( root );
-	auto* drawn = uf::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
-	// none if gone, released or not set up yet: draws and bodies are set up as its instance enters, uf::graph::enter
-	if ( !uf::graph::objectOf( drawn ) ) return;
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
+void limen::graph::reload( limen::Object& root, const pod::Node& node ) {
+	const auto& model = limen::graph::modelOf( root );
+	auto* drawn = limen::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
+	// none if gone, released or not set up yet: draws and bodies are set up as its instance enters, limen::graph::enter
+	if ( !limen::graph::objectOf( drawn ) ) return;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	auto& entity = *drawn;
 
 	auto meshName = model.meshes[node.mesh];
 	// a mesh evicted since it was requested has no data
-	if ( uf::graph::ofHolder<uf::graph::Residency>( root ).meshes.count( meshName ) > 0 ) return;
+	if ( limen::graph::ofHolder<limen::graph::Residency>( root ).meshes.count( meshName ) > 0 ) return;
 	auto& mesh = resources.meshes.map[meshName];
 
 	graphdetail::drawNode( root, node, entity );
 
-	// its body from its mesh or collision model, per its entity's physics, uf::ObjectBehavior; the entity builds shape bodies itself
-	if ( const auto& physics = uf::ObjectBehavior::physicsOf( entity ); uf::ObjectBehavior::ofItsMesh( physics ) ) {
-		const auto collider = uf::graph::colliderOf( model, meshName );
+	// its body from its mesh or collision model, per its entity's physics, limen::ObjectBehavior; the entity builds shape bodies itself
+	if ( const auto& physics = limen::ObjectBehavior::physicsOf( entity ); limen::ObjectBehavior::ofItsMesh( physics ) ) {
+		const auto collider = limen::graph::colliderOf( model, meshName );
 		auto& bvh = resources.bvhs[collider.empty() ? meshName : collider];
-		const uf::Mesh& shape = collider.empty() ? mesh : resources.meshes.map[collider];
+		const limen::Mesh& shape = collider.empty() ? mesh : resources.meshes.map[collider];
 		auto created = entity.hasComponent<pod::PhysicsBody>();
 		auto& body = entity.getComponent<pod::PhysicsBody>();
-		if ( !created ) uf::physics::create( entity, physics.mass, uf::vector::isValid( physics.center ) ? physics.center : pod::Vector3f{} );
+		if ( !created ) limen::physics::create( entity, physics.mass, limen::vector::isValid( physics.center ) ? physics.center : pod::Vector3f{} );
 		bool initialized = false;
 		// to-do: find a better initialization marker
 		switch ( body.collider.type ) {
@@ -91,35 +91,35 @@ void uf::graph::reload( uf::Object& root, const pod::Node& node ) {
 			break;
 		}
 		if ( !initialized ) {
-			uf::physics::initialize( body, shape, bvh, physics.type != uf::ObjectBehavior::MESH );
-			uf::ObjectBehavior::configure( body, physics );
+			limen::physics::initialize( body, shape, bvh, physics.type != limen::ObjectBehavior::MESH );
+			limen::ObjectBehavior::configure( body, physics );
 		} else {
-			uf::physics::update( body );
+			limen::physics::update( body );
 		}
 	}
 }
-void uf::graph::reload( uf::Object& root ) {
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
-	auto& residency = uf::graph::ofHolder<uf::graph::Residency>( root );
+void limen::graph::reload( limen::Object& root ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto& residency = limen::graph::ofHolder<limen::graph::Residency>( root );
 	// reads arrive frames later: root, instance and streams are valid while `lives`, the resources while `registry`
-	auto& instance = root.getComponent<uf::graph::Instance>();
-	auto& streams = root.getComponent<uf::graph::Streaming>();
+	auto& instance = root.getComponent<limen::graph::Instance>();
+	auto& streams = root.getComponent<limen::graph::Streaming>();
 	const std::weak_ptr<bool> lives = instance.lifetime;
 	const std::weak_ptr<std::mutex> registry = resources.mutex;
 
-	uf::stl::unordered_map<uf::stl::string, TextureDescriptor> textureDescriptors;
-	uf::stl::unordered_map<uf::stl::string, uf::stl::vector<int32_t>> textureDeps;
+	limen::stl::unordered_map<limen::stl::string, TextureDescriptor> textureDescriptors;
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<int32_t>> textureDeps;
 
 	// a reload's reads, mesh draws, buffers and textures, are outstanding until they arrive; nothing of this instance is requested again meanwhile
 	// a count, not a flag: a texture-only reload's flag was cleared by a mesh's arrival; per instance, or one reloaded once could starve behind another's
 	auto& outstanding = streams.outstanding;
 	if ( outstanding > 0 ) {
-		if ( uf::time::current - streams.outstandingSince < 15.0 ) return;
-		UF_MSG_WARNING( "Graph: what a reload of {} asked to be read has not arrived in 15 s: it is asked for again", instance.model->uri );
+		if ( limen::time::current - streams.outstandingSince < 15.0 ) return;
+		LIMEN_MSG_WARNING( "Graph: what a reload of {} asked to be read has not arrived in 15 s: it is asked for again", instance.model->uri );
 		residency.outstanding -= std::min( residency.outstanding, outstanding );
 		outstanding = 0;
 	}
-	auto begin = [&]() { if ( outstanding++ == 0 ) streams.outstandingSince = uf::time::current; ++residency.outstanding; };
+	auto begin = [&]() { if ( outstanding++ == 0 ) streams.outstandingSince = limen::time::current; ++residency.outstanding; };
 	auto arrived = [&streams, &residency, lives, registry]() {
 		if ( !lives.expired() && streams.outstanding > 0 ) --streams.outstanding;
 		if ( !registry.expired() && residency.outstanding > 0 ) --residency.outstanding;
@@ -130,8 +130,8 @@ void uf::graph::reload( uf::Object& root ) {
 		bool needsSparseUpdate = false;
 		bool needsFallbackBinding = false;
 		bool needsBvhLoad = false;
-		uf::stl::vector<int8_t> queuedLODs;
-		uf::stl::vector<int32_t> dependentNodes;
+		limen::stl::vector<int8_t> queuedLODs;
+		limen::stl::vector<int32_t> dependentNodes;
 	};
 
 	struct ActiveDraw {
@@ -144,27 +144,27 @@ void uf::graph::reload( uf::Object& root ) {
 
 	struct LoadMeshContext {
 		int32_t meshID;
-		uf::stl::vector<int32_t> deps;
-		uf::stl::atomic<int> pendingReads{0};
-		uf::stl::vector<uint8_t> bvhRawBuffer;
-		uf::stl::unordered_map<size_t, uf::stl::vector<uint8_t>> completedBuffers;
+		limen::stl::vector<int32_t> deps;
+		limen::stl::atomic<int> pendingReads{0};
+		limen::stl::vector<uint8_t> bvhRawBuffer;
+		limen::stl::unordered_map<size_t, limen::stl::vector<uint8_t>> completedBuffers;
 
 		uint32_t vertexCount = 0;
 		uint32_t indexCount = 0;
-		uf::stl::vector<std::pair<size_t, pod::DrawCommand>> updatedCommands;
-		uf::stl::unordered_map<size_t, size_t> bufferSizes;
+		limen::stl::vector<std::pair<size_t, pod::DrawCommand>> updatedCommands;
+		limen::stl::unordered_map<size_t, size_t> bufferSizes;
 	};
 
-	uf::stl::unordered_map<int32_t, PendingMeshWork> pendingMeshes;
-	uf::asset::Read::container_t readQueue;
+	limen::stl::unordered_map<int32_t, PendingMeshWork> pendingMeshes;
+	limen::asset::Read::container_t readQueue;
 
 	auto oldHash = streams.hash;
 	auto newHash = oldHash;
 
-	const auto slots = uf::graph::textureSlots( resources );
+	const auto slots = limen::graph::textureSlots( resources );
 	int drawLevel = 0;
 	auto registerTexture = [&](int32_t texturePlace, bool isSRGB, bool visible, int32_t nodeIndex, bool cube = false) {
-		const auto imageKey = uf::graph::imageOf( resources, slots, texturePlace, cube );
+		const auto imageKey = limen::graph::imageOf( resources, slots, texturePlace, cube );
 		if ( imageKey.empty() ) return;
 		auto found = resources.images.map.find( imageKey );
 		if ( found == resources.images.map.end() ) return;
@@ -172,7 +172,7 @@ void uf::graph::reload( uf::Object& root ) {
 		desc.srgb = isSRGB;
 		desc.references += visible ? 1 : 0;
 		if ( visible ) desc.level = (uint8_t) std::min<int>( desc.level, drawLevel );
-		desc.layers = found->second.kind == uf::renderer::TextureKind::CUBE ? 6 : 1;
+		desc.layers = found->second.kind == limen::renderer::TextureKind::CUBE ? 6 : 1;
 		desc.cube = desc.cube || cube;
 		textureDeps[imageKey].emplace_back(nodeIndex);
 	};
@@ -183,7 +183,7 @@ void uf::graph::reload( uf::Object& root ) {
 		if ( place < 0 || place >= (int32_t) resources.materials.keys.size() ) return;
 		auto material = resources.materials.map.find( resources.materials.keys[place] );
 		if ( material == resources.materials.map.end() ) return;
-		for ( const auto& field : uf::graph::materialTextures() ) registerTexture( material->second.*field.index, field.index == &pod::Material::indexAlbedo, visible, nodeIndex );
+		for ( const auto& field : limen::graph::materialTextures() ) registerTexture( material->second.*field.index, field.index == &pod::Material::indexAlbedo, visible, nodeIndex );
 		registerTexture(material->second.indexCubemap, true, visible, nodeIndex, true);
 	};
 
@@ -193,7 +193,7 @@ void uf::graph::reload( uf::Object& root ) {
 		const int32_t index = (int32_t) place;
 		if ( !(0 <= node.mesh && node.mesh < model.meshes.size()) ) continue;
 		auto* spawned = instance.entityOf( index );
-		if ( !spawned || uf::graph::despawned( root, index ) ) continue; // a detached one, its region away, needs none
+		if ( !spawned || limen::graph::despawned( root, index ) ) continue; // a detached one, its region away, needs none
 
 		auto& entity = *spawned;
 
@@ -222,8 +222,8 @@ void uf::graph::reload( uf::Object& root ) {
 		if ( streamed && mesh.indirect.count && mesh.indirect.count <= primitives.size() ) {
 			work.queuedLODs = streams.draws;
 
-			auto drawCommandHash = uf::algo::fnv1a(work.queuedLODs);
-			streams.lastUpdate = uf::time::current;
+			auto drawCommandHash = limen::algo::fnv1a(work.queuedLODs);
+			streams.lastUpdate = limen::time::current;
 
 			if ( drawCommandHash != oldHash ) {
 				work.needsSparseUpdate = true;
@@ -241,11 +241,11 @@ void uf::graph::reload( uf::Object& root ) {
 				if ( mesh.buffers[attribute.buffer].empty() && !meshStream.buffers.empty() ) buffersEmpty = true;
 			}
 
-			// an evicted mesh has no graphic until requested, see uf/engine/graph/residency.h
+			// an evicted mesh has no graphic until requested, see limen/engine/graph/residency.h
 			auto& meshes = residency.meshes;
 			auto given = meshes.find( meshName );
 			if ( !buffersEmpty && given != meshes.end() ) { meshes.erase( given ); given = meshes.end(); }
-			if ( buffersEmpty && given != meshes.end() && given->second == uf::graph::MESH_EVICTED ) {}
+			if ( buffersEmpty && given != meshes.end() && given->second == limen::graph::MESH_EVICTED ) {}
 			else if ( buffersEmpty ) work.needsFullLoad = true;
 			else if ( needsGraphicBinding ) work.needsFallbackBinding = true;
 		}
@@ -263,21 +263,21 @@ void uf::graph::reload( uf::Object& root ) {
 
 	if ( streams.textures ) for ( size_t place = 0; place < model.nodes.size(); ++place ) {
 		const auto& node = model.nodes[place];
-		if ( ( instance.entityOf( (int32_t) place ) && !uf::graph::despawned( root, (int32_t) place ) ) || node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
+		if ( ( instance.entityOf( (int32_t) place ) && !limen::graph::despawned( root, (int32_t) place ) ) || node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
 		auto found = resources.primitives.map.find( model.meshes[node.mesh] );
 		if ( found == resources.primitives.map.end() ) continue;
 		for ( auto& primitive : found->second ) registerDraw( primitive, false, (int32_t) place );
 	}
 
 	streams.hash = newHash;
-	uf::graph::touch( root );
+	limen::graph::touch( root );
 
 	struct LoadTextureContext {
-		uf::stl::string key;
-		uf::stl::string formatHint;
-		uf::stl::vector<int32_t> deps;
+		limen::stl::string key;
+		limen::stl::string formatHint;
+		limen::stl::vector<int32_t> deps;
 		pod::Image image;
-		uf::renderer::TextureDesc desc;
+		limen::renderer::TextureDesc desc;
 		int detail = 0;
 	};
 
@@ -290,7 +290,7 @@ void uf::graph::reload( uf::Object& root ) {
 		bool visible = descriptor.references > 0;
 		auto ctx = std::make_shared<LoadTextureContext>();
 		int target = 0;
-	#if !UF_ENV_DREAMCAST
+	#if !LIMEN_ENV_DREAMCAST
 		if ( streams.detail && !descriptor.cube && descriptor.layers <= 1 && descriptor.level != 255 ) target = std::min<int>( descriptor.level, 2 );
 	#endif
 
@@ -299,22 +299,22 @@ void uf::graph::reload( uf::Object& root ) {
 			if ( loadBudget > 0 && startedLoads++ >= loadBudget ) continue; // the next reload asks for the rest
 
 			const auto& imgStream = streamOf( model.streams.images, key );
-			size_t readLen = imgStream.buffer.length > 0 ? imgStream.buffer.length : uf::io::size(imgStream.buffer.filename);
+			size_t readLen = imgStream.buffer.length > 0 ? imgStream.buffer.length : limen::io::size(imgStream.buffer.filename);
 			if ( readLen <= 0 ) continue;
 
 			ctx->desc = entry.desc; // as decided at process: a cube's srgb, which this pass had linear
 			ctx->desc.kind = entry.kind;
 			ctx->key = key;
 			ctx->detail = target;
-			ctx->formatHint = uf::io::extension(image.filename);
+			ctx->formatHint = limen::io::extension(image.filename);
 			ctx->deps = std::move( textureDeps[key] );
-			if ( imgStream.buffer.filename.find(".dtex") != uf::stl::string::npos ) ctx->formatHint = "dtex";
+			if ( imgStream.buffer.filename.find(".dtex") != limen::stl::string::npos ) ctx->formatHint = "dtex";
 
 			begin();
-			uf::asset::read( readQueue, imgStream.buffer.filename, imgStream.buffer.offset, readLen, [ctx, &resources, registry, lives, arrived](uf::stl::vector<uint8_t>&& buffer) mutable {
-				uf::image::open( ctx->image, buffer, ctx->formatHint, false );
+			limen::asset::read( readQueue, imgStream.buffer.filename, imgStream.buffer.offset, readLen, [ctx, &resources, registry, lives, arrived](limen::stl::vector<uint8_t>&& buffer) mutable {
+				limen::image::open( ctx->image, buffer, ctx->formatHint, false );
 
-				uf::thread::queue( uf::thread::mainThreadName, [ctx, &resources, registry, lives, arrived]() mutable {
+				limen::thread::queue( limen::thread::mainThreadName, [ctx, &resources, registry, lives, arrived]() mutable {
 					arrived();
 					if ( lives.expired() || registry.expired() ) return; // it was released, or its resources destroyed with their scene
 					auto found = resources.images.map.find( ctx->key );
@@ -322,14 +322,14 @@ void uf::graph::reload( uf::Object& root ) {
 					auto& entry = found->second;
 					entry.data = std::move(ctx->image);
 					const int level = detailFor( entry.data, ctx->detail );
-					const auto give = [&]( const pod::Image& scaled ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, scaled ); else entry.texture = uf::renderer::createTexture( scaled, ctx->desc ); };
+					const auto give = [&]( const pod::Image& scaled ) { if ( entry.texture ) limen::renderer::updateTexture( entry.texture, scaled ); else entry.texture = limen::renderer::createTexture( scaled, ctx->desc ); };
 					pod::Image scratch;
 					give( drawnImage( entry.data, ctx->desc, level, scratch ) );
 					entry.detail = (uint8_t) level;
 					// no rebind here: Vulkan's view table is rebuilt from the scene's images each frame, GL rebinds its drawables when they change
 
-				#if UF_ENV_DREAMCAST
-					uf::image::clear( entry.data );
+				#if LIMEN_ENV_DREAMCAST
+					limen::image::clear( entry.data );
 				#endif
 				});
 			});
@@ -338,12 +338,12 @@ void uf::graph::reload( uf::Object& root ) {
 			if ( level == entry.detail ) continue;
 			++detailsUpdated;
 			pod::Image scratch;
-			uf::renderer::updateTexture( entry.texture, drawnImage( image, entry.desc, level, scratch ) ); // rebuilt per its descriptor
+			limen::renderer::updateTexture( entry.texture, drawnImage( image, entry.desc, level, scratch ) ); // rebuilt per its descriptor
 			entry.detail = (uint8_t) level;
 		} else if ( !visible && entry.texture && !descriptor.cube && descriptor.layers <= 1 ) {
 			// plain 2D only: an evicted cube map once took the 2D empty texture's place, shifting every later slot
-			uf::image::clear( image );
-			uf::renderer::destroyTexture( entry.texture );
+			limen::image::clear( image );
+			limen::renderer::destroyTexture( entry.texture );
 			entry.texture = 0;
 		}
 	}
@@ -359,8 +359,8 @@ void uf::graph::reload( uf::Object& root ) {
 
 		// lambda hell, would be nice to instead allow for a void* userdata argument, but for now this isn't every frame so the penalty is negligible
 		// its root, or none when no entity is left to draw it
-		const auto drawer = [root = &root, instance = &instance]() -> uf::Object* { for ( auto* entity : instance->entities ) if ( entity ) return root; return NULL; };
-		auto finalizeStream = [ctx, instance = &instance, &resources, holder = &uf::graph::holderOf( root ), lives, registry, arrived, drawer]() {
+		const auto drawer = [root = &root, instance = &instance]() -> limen::Object* { for ( auto* entity : instance->entities ) if ( entity ) return root; return NULL; };
+		auto finalizeStream = [ctx, instance = &instance, &resources, holder = &limen::graph::holderOf( root ), lives, registry, arrived, drawer]() {
 			if ( lives.expired() || registry.expired() ) return arrived(); // it or its resources are gone: the data read is no one's
 			auto* root = drawer();
 			const auto meshKey = instance->model->meshes[ctx->meshID]; // a copy: ownModel below may replace a shared model
@@ -377,8 +377,8 @@ void uf::graph::reload( uf::Object& root ) {
 
 			bool rebuildBvh = false;
 			if ( !ctx->bvhRawBuffer.empty() ) {
-				if ( !uf::bvh::deserialize( bvh, ctx->bvhRawBuffer ) && root ) {
-					uf::graph::ownModel( *root ).streams.bvhs[meshKey].buffer.length = 0; // not read again: built from its mesh
+				if ( !limen::bvh::deserialize( bvh, ctx->bvhRawBuffer ) && root ) {
+					limen::graph::ownModel( *root ).streams.bvhs[meshKey].buffer.length = 0; // not read again: built from its mesh
 				}
 				ctx->bvhRawBuffer.clear();
 				ctx->bvhRawBuffer.shrink_to_fit();
@@ -396,24 +396,24 @@ void uf::graph::reload( uf::Object& root ) {
 				primitives[drawID].drawCommand = cmd;
 				drawCommands[drawID] = cmd;
 			}
-			if ( bvhValid && !rebuildBvh ) uf::bvh::flagAsActive( bvh, ctx->updatedCommands );
+			if ( bvhValid && !rebuildBvh ) limen::bvh::flagAsActive( bvh, ctx->updatedCommands );
 
 			mesh.updateDescriptor();
-		#if !UF_ENV_DREAMCAST
-			if ( root ) uf::gi::meshChanged( *root, ctx->meshID );
+		#if !LIMEN_ENV_DREAMCAST
+			if ( root ) limen::gi::meshChanged( *root, ctx->meshID );
 		#endif
 			if ( rebuildBvh ) {
-				uf::bvh::build( bvh, mesh );
+				limen::bvh::build( bvh, mesh );
 			}
 
 			if ( root ) for ( auto nodeID : ctx->deps ) {
-				uf::graph::reload( *root, instance->model->nodes[nodeID] );
+				limen::graph::reload( *root, instance->model->nodes[nodeID] );
 			}
 
-			if ( uf::renderer::caps().retained ) {
+			if ( limen::renderer::caps().retained ) {
 				// to-do: only rebuild rendermodes that are bound to this graphic?
-				uf::renderer::states::rebuild = true;
-				holder->getComponent<uf::graph::Drawn>().stale = true;
+				limen::renderer::states::rebuild = true;
+				holder->getComponent<limen::graph::Drawn>().stale = true;
 			}
 			arrived();
 		};
@@ -431,18 +431,18 @@ void uf::graph::reload( uf::Object& root ) {
 			mesh.updateDescriptor();
 
 			if ( !ctx->bvhRawBuffer.empty() ) {
-				uf::bvh::deserialize( bvh, ctx->bvhRawBuffer );
+				limen::bvh::deserialize( bvh, ctx->bvhRawBuffer );
 				ctx->bvhRawBuffer.clear();
 				ctx->bvhRawBuffer.shrink_to_fit();
 			}
 
 			if ( root ) {
-			#if !UF_ENV_DREAMCAST
-				uf::gi::meshChanged( *root, ctx->meshID );
+			#if !LIMEN_ENV_DREAMCAST
+				limen::gi::meshChanged( *root, ctx->meshID );
 			#endif
 				graphdetail::meshArrived( *root, ctx->meshID );
 				for ( auto nodeID : ctx->deps ) {
-					uf::graph::reload( *root, instance->model->nodes[nodeID] );
+					limen::graph::reload( *root, instance->model->nodes[nodeID] );
 				}
 			}
 			arrived();
@@ -450,17 +450,17 @@ void uf::graph::reload( uf::Object& root ) {
 
 		auto callbackStream = [ctx, finalizeStream]() mutable {
 			if ( ctx->pendingReads.fetch_sub(1) != 1 ) return;
-			uf::thread::queue( uf::thread::mainThreadName, finalizeStream );
+			limen::thread::queue( limen::thread::mainThreadName, finalizeStream );
 		};
 
 		auto callbackLoad = [ctx, finalizeFullLoad]() mutable {
 			if ( ctx->pendingReads.fetch_sub(1) != 1 ) return;
-			uf::thread::queue( uf::thread::mainThreadName, finalizeFullLoad );
+			limen::thread::queue( limen::thread::mainThreadName, finalizeFullLoad );
 		};
 
 		if ( work.needsSparseUpdate ) {
 			begin();
-			uf::stl::vector<ActiveDraw> activeDraws;
+			limen::stl::vector<ActiveDraw> activeDraws;
 			activeDraws.reserve(work.queuedLODs.size());
 
 			ctx->meshID = meshID;
@@ -469,12 +469,12 @@ void uf::graph::reload( uf::Object& root ) {
 			auto& attribute = mesh.indirect.attributes.front();
 			pod::DrawCommand* drawCommands = (pod::DrawCommand*) mesh.buffers[attribute.buffer].data();
 
-			uf::stl::unordered_map<size_t, size_t> uniqueVertexBuffers;
+			limen::stl::unordered_map<size_t, size_t> uniqueVertexBuffers;
 			for ( auto& attr : mesh.vertex.attributes ) {
 				uniqueVertexBuffers[attr.buffer] = attr.stride > 0 ? attr.stride : attr.descriptor.size;
 			}
 
-			uf::stl::unordered_map<size_t, size_t> uniqueIndexBuffers;
+			limen::stl::unordered_map<size_t, size_t> uniqueIndexBuffers;
 			for ( auto& attr : mesh.index.attributes ) {
 				uniqueIndexBuffers[attr.buffer] = attr.stride > 0 ? attr.stride : attr.descriptor.size;
 			}
@@ -558,10 +558,10 @@ void uf::graph::reload( uf::Object& root ) {
 
 			ctx->pendingReads.store(totalReads);
 
-			uf::stl::unordered_map<size_t, size_t> bufferWriteOffsets;
+			limen::stl::unordered_map<size_t, size_t> bufferWriteOffsets;
 			if ( work.needsBvhLoad && totalReads > 0 ) {
 				ctx->bvhRawBuffer.resize( bvhStream.buffer.length );
-				uf::asset::read( readQueue, bvhStream.buffer.filename, bvhStream.buffer.offset, bvhStream.buffer.length, ctx->bvhRawBuffer.data(), callbackStream );
+				limen::asset::read( readQueue, bvhStream.buffer.filename, bvhStream.buffer.offset, bvhStream.buffer.length, ctx->bvhRawBuffer.data(), callbackStream );
 			}
 
 			for ( auto& active : activeDraws ) {
@@ -583,7 +583,7 @@ void uf::graph::reload( uf::Object& root ) {
 						size_t newOffset = bufferWriteOffsets[bufID];
 						size_t byteCount = lod.vertices * stride;
 						if ( byteCount > 0 ) {
-							uf::stl::memcpy(ctx->completedBuffers[bufID].data() + newOffset, mesh.buffers[bufID].data() + oldOffset, byteCount);
+							limen::stl::memcpy(ctx->completedBuffers[bufID].data() + newOffset, mesh.buffers[bufID].data() + oldOffset, byteCount);
 							bufferWriteOffsets[bufID] += byteCount;
 						}
 					}
@@ -592,7 +592,7 @@ void uf::graph::reload( uf::Object& root ) {
 						size_t newOffset = bufferWriteOffsets[bufID];
 						size_t byteCount = lod.indices * stride;
 						if ( byteCount > 0 ) {
-							uf::stl::memcpy(ctx->completedBuffers[bufID].data() + newOffset, mesh.buffers[bufID].data() + oldOffset, byteCount);
+							limen::stl::memcpy(ctx->completedBuffers[bufID].data() + newOffset, mesh.buffers[bufID].data() + oldOffset, byteCount);
 							bufferWriteOffsets[bufID] += byteCount;
 						}
 					}
@@ -607,7 +607,7 @@ void uf::graph::reload( uf::Object& root ) {
 							uint8_t* destPtr = ctx->completedBuffers[bufID].data() + writeOffset;
 							auto& region = meshStream.buffers[bufID];
 
-							uf::asset::read( readQueue, region.filename, region.offset + (id * stride), readBytes, destPtr, callbackStream );
+							limen::asset::read( readQueue, region.filename, region.offset + (id * stride), readBytes, destPtr, callbackStream );
 							bufferWriteOffsets[bufID] += readBytes;
 						}
 					};
@@ -621,16 +621,16 @@ void uf::graph::reload( uf::Object& root ) {
 			}
 
 			if ( totalReads == 0 ) {
-				uf::thread::queue( uf::thread::mainThreadName, finalizeStream );
+				limen::thread::queue( limen::thread::mainThreadName, finalizeStream );
 			}
 		} else if ( work.needsFullLoad || work.needsBvhLoad ) {
 			begin();
 			ctx->meshID = meshID;
 			ctx->deps = std::move(work.dependentNodes);
 
-			uf::stl::vector<size_t> buffersToLoad;
+			limen::stl::vector<size_t> buffersToLoad;
 			if ( work.needsFullLoad ) {
-				uf::stl::unordered_set<size_t> processedBuffers;
+				limen::stl::unordered_set<size_t> processedBuffers;
 				auto collectAttributes = [&](const auto& attributes) {
 					for ( auto& attr : attributes ) {
 						if ( processedBuffers.count(attr.buffer) ) continue;
@@ -657,21 +657,21 @@ void uf::graph::reload( uf::Object& root ) {
 
 				for ( size_t bufID : buffersToLoad ) {
 					auto& region = meshStream.buffers[bufID];
-					uf::asset::read( readQueue, region.filename, region.offset, region.length, ctx->completedBuffers[bufID].data(), callbackLoad );
+					limen::asset::read( readQueue, region.filename, region.offset, region.length, ctx->completedBuffers[bufID].data(), callbackLoad );
 				}
 
 				if ( work.needsBvhLoad ) {
-					uf::asset::read( readQueue, bvhStream.buffer.filename, bvhStream.buffer.offset, bvhStream.buffer.length, ctx->bvhRawBuffer.data(), callbackLoad );
+					limen::asset::read( readQueue, bvhStream.buffer.filename, bvhStream.buffer.offset, bvhStream.buffer.length, ctx->bvhRawBuffer.data(), callbackLoad );
 				}
 
 			} else {
-				uf::thread::queue( uf::thread::mainThreadName, finalizeFullLoad );
+				limen::thread::queue( limen::thread::mainThreadName, finalizeFullLoad );
 			}
 		} else if ( work.needsFallbackBinding ) {
 			// in memory: drawn and given its body now, on the main thread
-			for ( auto nodeID : work.dependentNodes ) uf::graph::reload( root, model.nodes[nodeID] );
+			for ( auto nodeID : work.dependentNodes ) limen::graph::reload( root, model.nodes[nodeID] );
 		}
 	}
 
-	uf::asset::processIO( readQueue, true, false ); // async, wait
+	limen::asset::processIO( readQueue, true, false ); // async, wait
 }

@@ -1,10 +1,10 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/ext/vulkan/texturetable.h>
-#include <uf/engine/scene/settings.h>
-#include <uf/ext/vulkan/device.h>
-#include <uf/ext/vulkan/texture.h>
-#include <uf/engine/ext.h>
+#include <limen/ext/vulkan/texturetable.h>
+#include <limen/engine/scene/settings.h>
+#include <limen/ext/vulkan/device.h>
+#include <limen/ext/vulkan/texture.h>
+#include <limen/engine/ext.h>
 
 #include <algorithm>
 
@@ -29,8 +29,8 @@ void ext::vulkan::TextureTable::initialize( Device& device ) {
 	std::lock_guard<std::mutex> lock( m_mutex );
 	if ( layout != VK_NULL_HANDLE ) return;
 	m_device = &device;
-	m_limit2D = std::max<uint32_t>( 1, uf::scene::settings.max.textures2D );
-	m_limitCube = std::max<uint32_t>( 1, uf::scene::settings.max.texturesCube );
+	m_limit2D = std::max<uint32_t>( 1, limen::scene::settings.max.textures2D );
+	m_limitCube = std::max<uint32_t>( 1, limen::scene::settings.max.texturesCube );
 
 	VkDescriptorSetLayoutBinding bindings[2] = {};
 	bindings[0].binding = BINDING_CUBEMAPS; bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; bindings[0].descriptorCount = m_limitCube; bindings[0].stageFlags = VK_SHADER_STAGE_ALL;
@@ -50,7 +50,7 @@ void ext::vulkan::TextureTable::initialize( Device& device ) {
 	VK_CHECK_RESULT( vkCreateDescriptorSetLayout( device, &info, nullptr, &layout ) );
 	device.descriptorAllocator.reserve( bindings, 2 );
 	allocate( std::min<uint32_t>( m_limit2D, 512 ) );
-	UF_MSG_DEBUG_IN( Render, "Texture table: {} cube maps, and {} to {} 2D images", m_limitCube, m_count2D, m_limit2D );
+	LIMEN_MSG_DEBUG_IN( Render, "Texture table: {} cube maps, and {} to {} 2D images", m_limitCube, m_count2D, m_limit2D );
 }
 void ext::vulkan::TextureTable::destroy() {
 	std::lock_guard<std::mutex> lock( m_mutex );
@@ -59,7 +59,7 @@ void ext::vulkan::TextureTable::destroy() {
 }
 void ext::vulkan::TextureTable::allocate( uint32_t count2D ) {
 	VkDescriptorSet allocated = VK_NULL_HANDLE;
-	UF_ASSERT( m_device->descriptorAllocator.allocate( &allocated, layout, count2D ) );
+	LIMEN_ASSERT( m_device->descriptorAllocator.allocate( &allocated, layout, count2D ) );
 	if ( m_set != VK_NULL_HANDLE ) m_retired.emplace_back( m_set ); // a frame in flight may be reading it
 	m_set = allocated; m_count2D = count2D;
 	VkDescriptorImageInfo none = {};
@@ -81,12 +81,12 @@ void ext::vulkan::TextureTable::forgetSampler( VkSampler sampler ) {
 	if ( layout == VK_NULL_HANDLE ) return;
 	for ( auto* held : { &m_written2D, &m_writtenCube } ) for ( auto& entry : *held ) if ( entry.sampler == sampler ) entry = {};
 }
-bool ext::vulkan::TextureTable::update( const uf::stl::vector<VkDescriptorImageInfo>& textures2D, const uf::stl::vector<VkDescriptorImageInfo>& cubemaps ) {
+bool ext::vulkan::TextureTable::update( const limen::stl::vector<VkDescriptorImageInfo>& textures2D, const limen::stl::vector<VkDescriptorImageInfo>& cubemaps ) {
 	std::lock_guard<std::mutex> lock( m_mutex );
 	if ( layout == VK_NULL_HANDLE ) return false;
 	uint32_t want = (uint32_t) textures2D.size();
 	if ( want > m_limit2D ) {
-		if ( !m_told ) { m_told = true; UF_MSG_ERROR( "The scene has {} 2D images and the arrays of the shaders hold {} (engine.scenes.textures.max.2D, which the device caps): the rest draw as the missing texture", want, m_limit2D ); }
+		if ( !m_told ) { m_told = true; LIMEN_MSG_ERROR( "The scene has {} 2D images and the arrays of the shaders hold {} (engine.scenes.textures.max.2D, which the device caps): the rest draw as the missing texture", want, m_limit2D ); }
 		want = m_limit2D;
 	}
 	bool changed = false;
@@ -95,8 +95,8 @@ bool ext::vulkan::TextureTable::update( const uf::stl::vector<VkDescriptorImageI
 		changed = true;
 	}
 	const auto none2D = missing( Texture2D::empty ), noneCube = missing( TextureCube::empty );
-	uf::stl::vector<VkWriteDescriptorSet> writes;
-	auto runs = [&]( uint32_t binding, uf::stl::vector<VkDescriptorImageInfo>& held, uint32_t length, const uf::stl::vector<VkDescriptorImageInfo>& given, const VkDescriptorImageInfo& none ) {
+	limen::stl::vector<VkWriteDescriptorSet> writes;
+	auto runs = [&]( uint32_t binding, limen::stl::vector<VkDescriptorImageInfo>& held, uint32_t length, const limen::stl::vector<VkDescriptorImageInfo>& given, const VkDescriptorImageInfo& none ) {
 		uint32_t at = 0;
 		while ( at < length ) {
 			auto entry = [&]( uint32_t i ) { return i < given.size() ? given[i] : none; };

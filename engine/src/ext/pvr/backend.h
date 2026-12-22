@@ -1,15 +1,15 @@
 #pragma once
 
 // the PVR backend's own: what its files share, kept out of the public headers
-#include <uf/ext/pvr/formats.h>
-#include <uf/ext/pvr/stream.h>
-#include <uf/ext/pvr/vram.h>
-#include <uf/utils/renderer/backend.h>
-#include <uf/utils/raster/raster.h>
-#include <uf/utils/mesh/mesh.h>
-#include <uf/utils/mesh/skinning.h>
-#include <uf/utils/mesh/lighting.h>
-#include <uf/utils/image/image.h>
+#include <limen/ext/pvr/formats.h>
+#include <limen/ext/pvr/stream.h>
+#include <limen/ext/pvr/vram.h>
+#include <limen/utils/renderer/backend.h>
+#include <limen/utils/raster/raster.h>
+#include <limen/utils/mesh/mesh.h>
+#include <limen/utils/mesh/skinning.h>
+#include <limen/utils/mesh/lighting.h>
+#include <limen/utils/image/image.h>
 #include <mutex>
 
 namespace pod { struct Light; }
@@ -21,8 +21,8 @@ namespace ext {
 		struct Pool {
 			static constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
 			struct Slot { T value{}; uint32_t generation = 1; bool live = false; };
-			uf::stl::vector<Slot> slots = uf::stl::vector<Slot>( 1 ); // [0]: none
-			uf::stl::vector<uint32_t> unused;
+			limen::stl::vector<Slot> slots = limen::stl::vector<Slot>( 1 ); // [0]: none
+			limen::stl::vector<uint32_t> unused;
 
 			uint32_t add( const T& value ) {
 				uint32_t slot;
@@ -54,43 +54,43 @@ namespace ext {
 		};
 
 		struct Texture {
-			uf::renderer::TextureDesc desc;
+			limen::renderer::TextureDesc desc;
 			TextureLayout layout;
 			uint32_t memory = vram::NONE; // its place in video memory, NONE: nothing the PVR can draw
 			TextureLayout faces[6]; // a cube's, each a texture of its own (+x -x +y -y +z -z)
 			uint32_t faceMemory[6] = { vram::NONE, vram::NONE, vram::NONE, vram::NONE, vram::NONE, vram::NONE };
-			uf::stl::vector<uint8_t> alpha; // a coverage one's alpha as uploaded (layout's size, row by row): the source of world text's masks
+			limen::stl::vector<uint8_t> alpha; // a coverage one's alpha as uploaded (layout's size, row by row): the source of world text's masks
 			uint32_t version = 0; // one more each time it is uploaded
 		};
 		struct Scene {
-			uf::stl::vector<uint8_t> arrays[(size_t) uf::renderer::SceneArray::COUNT]; // the ones the frame reads, as the engine gave them
-			uf::stl::vector<uf::renderer::TextureId> flat, cubes; // its images (setImages): pod::Texture::index counts in flat
+			limen::stl::vector<uint8_t> arrays[(size_t) limen::renderer::SceneArray::COUNT]; // the ones the frame reads, as the engine gave them
+			limen::stl::vector<limen::renderer::TextureId> flat, cubes; // its images (setImages): pod::Texture::index counts in flat
 		};
 		struct Mesh {
-			const uf::Mesh* mesh = NULL; // the engine's, alive and as it was given until updateMesh or destroyMesh
-			uf::stl::vector<uint32_t> reached; // each draw's: how many of its vertices its indices reach (built at its first frame)
-			uf::mesh::Skin skin; // (a skinned one's, built at its first frame)
-			uf::stl::vector<pod::Vector3f> normals; // its geometry's, when it has none (a minified one) and is lit, built at its first lit frame (uf::mesh::normalsOf)
-			uf::stl::vector<uf::stl::vector<uint32_t>> strips; // each draw's triangles as strips (meshopt's, a restart between two), built at its first frame; a mesh of strips' own, widened when its indices are narrower
+			const limen::Mesh* mesh = NULL; // the engine's, alive and as it was given until updateMesh or destroyMesh
+			limen::stl::vector<uint32_t> reached; // each draw's: how many of its vertices its indices reach (built at its first frame)
+			limen::mesh::Skin skin; // (a skinned one's, built at its first frame)
+			limen::stl::vector<pod::Vector3f> normals; // its geometry's, when it has none (a minified one) and is lit, built at its first lit frame (limen::mesh::normalsOf)
+			limen::stl::vector<limen::stl::vector<uint32_t>> strips; // each draw's triangles as strips (meshopt's, a restart between two), built at its first frame; a mesh of strips' own, widened when its indices are narrower
 			// each draw's triangles, fewer (meshopt's simplified), as a shadow map draws it, built at its first: its corners (the draw's vertices it uses) and its
 			// triangles of them
-			struct Silhouette { uf::stl::vector<uint32_t> corners, triangles; };
-			uf::stl::vector<Silhouette> silhouettes;
+			struct Silhouette { limen::stl::vector<uint32_t> corners, triangles; };
+			limen::stl::vector<Silhouette> silhouettes;
 			uint32_t version = 1; // one more each time it is updated
 		};
 		struct Drawable {
-			uf::renderer::SceneId scene = 0;
-			uf::renderer::MeshId mesh = 0;
-			uf::renderer::DrawState state;
-			uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), read instead of the mesh's; none yet: not drawn
-			// each draw's instances' vertices' light as last lit (uf::mesh::displayedRGB, its top byte set once lit), kept while what lights them is the same:
+			limen::renderer::SceneId scene = 0;
+			limen::renderer::MeshId mesh = 0;
+			limen::renderer::DrawState state;
+			limen::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), read instead of the mesh's; none yet: not drawn
+			// each draw's instances' vertices' light as last lit (limen::mesh::displayedRGB, its top byte set once lit), kept while what lights them is the same:
 			// its draw of its mesh as it was, its lights as they are read in its object's space (so its transform's too)
-			struct Lit { uf::mesh::Lighting by; uint32_t version = 0, draw = ~0u, pose = 0; uf::stl::vector<uint32_t> light; };
-			uf::stl::vector<Lit> lit;
+			struct Lit { limen::mesh::Lighting by; uint32_t version = 0, draw = ~0u, pose = 0; limen::stl::vector<uint32_t> light; };
+			limen::stl::vector<Lit> lit;
 			// each draw's instances' places (and normals) as last skinned, of one skinned less often than each frame (settings::skinFarEvery): the frame it was
 			// skinned, of its draw of its mesh as it was, and how many times (its light is kept while they are the same: Lit::pose)
-			struct Posed { uint32_t version = 0, draw = ~0u, frame = 0, skinned = 0; bool turned = false; uf::stl::vector<pod::Vector3f> positions, normals; };
-			uf::stl::vector<Posed> posed;
+			struct Posed { uint32_t version = 0, draw = ~0u, frame = 0, skinned = 0; bool turned = false; limen::stl::vector<pod::Vector3f> positions, normals; };
+			limen::stl::vector<Posed> posed;
 		};
 		constexpr uint32_t LIGHTS = 4; // a draw's strongest, lit on its vertices: its caps' `lights`, the encoder's own whatever backend is current
 		// engine.ext.pvr, read before initialize
@@ -121,15 +121,15 @@ namespace ext {
 			extern uint32_t skinFarEvery;
 			extern float skinFarDistance;
 			// a mode by its name (false: none of them, `out` as it was)
-			bool lightingOf( const uf::stl::string& name, Lighting& out );
-			bool shadowsOf( const uf::stl::string& name, Shadows& out );
+			bool lightingOf( const limen::stl::string& name, Lighting& out );
+			bool shadowsOf( const limen::stl::string& name, Shadows& out );
 		}
 
 		struct View {
-			uf::renderer::Camera camera;
-			uf::renderer::ViewSettings settings;
-			uf::renderer::SceneId scene = 0;
-			uf::renderer::TextureId sky = 0; // a cube, drawn behind everything
+			limen::renderer::Camera camera;
+			limen::renderer::ViewSettings settings;
+			limen::renderer::SceneId scene = 0;
+			limen::renderer::TextureId sky = 0; // a cube, drawn behind everything
 			// the scene's own modes (its metadata's `pvr`: `lighting`, `shadows`), else the settings'
 			bool ownLighting = false, ownShadows = false;
 			settings::Lighting lighting = settings::Lighting::DIRECTIONAL;
@@ -147,27 +147,27 @@ namespace ext {
 			uint32_t drawn = 0; // one more each time a drawable is added, let go or shown or hidden, or its mesh changed (what is kept of them is rebuilt)
 			Pool<View> views;
 			struct Retired { uint32_t memory = vram::NONE; uint8_t ticks = 2; }; // video memory a frame the PVR still draws may read
-			uf::stl::vector<Retired> retired;
+			limen::stl::vector<Retired> retired;
 			struct {
-				uf::stl::vector<uf::renderer::OverlayVertex> vertices;
-				uf::stl::vector<uint32_t> indices;
-				uf::stl::vector<uf::renderer::TextureId> textures;
-			} overlay; // the Gui's layer, the frame's (uf::renderer::overlay)
+				limen::stl::vector<limen::renderer::OverlayVertex> vertices;
+				limen::stl::vector<uint32_t> indices;
+				limen::stl::vector<limen::renderer::TextureId> textures;
+			} overlay; // the Gui's layer, the frame's (limen::renderer::overlay)
 			struct {
-				uf::stl::vector<uf::renderer::WorldGlyph> glyphs;
-				uf::renderer::TextureId atlas = 0;
+				limen::stl::vector<limen::renderer::WorldGlyph> glyphs;
+				limen::renderer::TextureId atlas = 0;
 				pod::Matrix4f view, projection;
-			} worldText; // the frame's (uf::renderer::worldText)
+			} worldText; // the frame's (limen::renderer::worldText)
 			struct {
-				uf::stl::vector<uf::renderer::DebugVertex> lines;
-				uf::stl::vector<uf::renderer::WorldGlyph> labels;
-				uf::renderer::TextureId atlas = 0;
+				limen::stl::vector<limen::renderer::DebugVertex> lines;
+				limen::stl::vector<limen::renderer::WorldGlyph> labels;
+				limen::renderer::TextureId atlas = 0;
 				bool depth = true;
 				float width = 1.0f;
-			} debug; // the frame's (uf::renderer::debug)
+			} debug; // the frame's (limen::renderer::debug)
 			// world text's masks: its atlas's signed distances cut at the outline's and the fill's (one punch-through reference serves the frame)
 			struct {
-				uf::renderer::TextureId atlas = 0;
+				limen::renderer::TextureId atlas = 0;
 				uint32_t version = 0;
 				TextureLayout edge, fill;
 				uint32_t edgeMemory = vram::NONE, fillMemory = vram::NONE;
@@ -177,46 +177,46 @@ namespace ext {
 			// render-to-texture shadows' map: a frame of its own (the casters flat on white), drawn into its texture before the frame that reads it
 			struct { Frame frame; TextureLayout layout; uint32_t memory = vram::NONE; bool drawn = false; } shadowMap;
 			Frame frame; // the last one sent
-			uf::raster::Buffer<uint32_t> image; // what the reference drew of it (the PC's)
+			limen::raster::Buffer<uint32_t> image; // what the reference drew of it (the PC's)
 			struct { size_t headers = 0, vertices = 0, items = 0; } counts; // the last frame's
 			struct { size_t now = 0, most = 0; } texels; // bytes of images it holds in main memory (coverage ones' alpha, a conversion's scratch): now, and at most
 		};
 		State& state();
 
 		// resources.cpp
-		uf::renderer::TextureId createTexture( const pod::Image&, const uf::renderer::TextureDesc& );
-		void updateTexture( uf::renderer::TextureId, const pod::Image& );
-		void destroyTexture( uf::renderer::TextureId );
+		limen::renderer::TextureId createTexture( const pod::Image&, const limen::renderer::TextureDesc& );
+		void updateTexture( limen::renderer::TextureId, const pod::Image& );
+		void destroyTexture( limen::renderer::TextureId );
 		void releaseAll(); // every resource let go (destroy)
 		void tickRetired( bool all );
 
-		uf::renderer::ViewId createView( const uf::renderer::ViewDesc& );
-		void destroyView( uf::renderer::ViewId );
-		void setSky( uf::renderer::ViewId, uf::renderer::TextureId );
-		void setCamera( uf::renderer::ViewId, const uf::renderer::Camera& );
-		void setSettings( uf::renderer::ViewId, const uf::renderer::ViewSettings& );
-		void setScene( uf::renderer::ViewId, uf::renderer::SceneId );
+		limen::renderer::ViewId createView( const limen::renderer::ViewDesc& );
+		void destroyView( limen::renderer::ViewId );
+		void setSky( limen::renderer::ViewId, limen::renderer::TextureId );
+		void setCamera( limen::renderer::ViewId, const limen::renderer::Camera& );
+		void setSettings( limen::renderer::ViewId, const limen::renderer::ViewSettings& );
+		void setScene( limen::renderer::ViewId, limen::renderer::SceneId );
 
-		uf::renderer::SceneId createScene();
-		void destroyScene( uf::renderer::SceneId );
-		bool uploadArray( uf::renderer::SceneId, uf::renderer::SceneArray, const void* data, size_t bytes, const uf::stl::vector<uf::renderer::ByteRange>& changed );
-		void setImages( uf::renderer::SceneId, const uf::stl::vector<uf::renderer::TextureId>& flat, const uf::stl::vector<uf::renderer::TextureId>& cubes, int32_t sky );
+		limen::renderer::SceneId createScene();
+		void destroyScene( limen::renderer::SceneId );
+		bool uploadArray( limen::renderer::SceneId, limen::renderer::SceneArray, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed );
+		void setImages( limen::renderer::SceneId, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t sky );
 
-		uf::renderer::MeshId registerMesh( const uf::Mesh& );
-		bool updateMesh( uf::renderer::MeshId, const uf::Mesh& );
-		void destroyMesh( uf::renderer::MeshId );
-		uf::renderer::DrawableId addDrawable( uf::renderer::SceneId, uf::renderer::MeshId, const uf::renderer::DrawState& );
-		void removeDrawable( uf::renderer::DrawableId );
-		void updateDraws( uf::renderer::DrawableId, const pod::DrawCommand* commands, size_t count );
+		limen::renderer::MeshId registerMesh( const limen::Mesh& );
+		bool updateMesh( limen::renderer::MeshId, const limen::Mesh& );
+		void destroyMesh( limen::renderer::MeshId );
+		limen::renderer::DrawableId addDrawable( limen::renderer::SceneId, limen::renderer::MeshId, const limen::renderer::DrawState& );
+		void removeDrawable( limen::renderer::DrawableId );
+		void updateDraws( limen::renderer::DrawableId, const pod::DrawCommand* commands, size_t count );
 
 		// frame.cpp: a frame of TA parameters (under the state's lock): begun, a view's scene, the Gui's layer over it
 		void begin( State&, Frame& );
 		void encode( State&, const View&, Frame& );
 		void encodeOverlay( State&, Frame& );
 		void encodeWorld( State&, const View*, Frame& ); // world text and debug lines
-	#if !UF_ENV_DREAMCAST
+	#if !LIMEN_ENV_DREAMCAST
 		// (the PC's) the frame as the PVR would draw it, the projected shadows' map into its texture first
-		void drawReference( State&, const Frame&, uf::raster::Buffer<uint32_t>& image );
+		void drawReference( State&, const Frame&, limen::raster::Buffer<uint32_t>& image );
 	#endif
 		void forgetMaps(); // the shadow maps built and being built (the frames they were of are gone)
 		// (tests) clip-space vertices sent as a draw's are: its triangles as a list, or the same triangles as strips (strip: restarts of ~0 between them)

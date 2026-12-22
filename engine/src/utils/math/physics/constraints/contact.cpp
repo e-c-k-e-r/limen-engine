@@ -1,8 +1,8 @@
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/solvers.h>
-#include <uf/utils/math/physics/constraints/contact.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/solvers.h>
+#include <limen/utils/math/physics/constraints/contact.h>
 
 void impl::bindManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Manifold& manifold, float dt ) {
 	manifold.a = &a;
@@ -18,7 +18,7 @@ bool impl::generateManifoldGjk( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::M
 
 	if ( !impl::gjk(a,b,simplex) ) return false;
 	auto result = impl::epa( a, b, simplex );
-	if ( !uf::vector::isValid( result.point ) ) {
+	if ( !limen::vector::isValid( result.point ) ) {
 		if ( inconclusive ) *inconclusive = true;
 		return false;
 	}
@@ -28,7 +28,7 @@ bool impl::generateManifoldGjk( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::M
 }
 
 bool impl::generateManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Manifold& manifold, float dt ) {
-	bool useGjk = uf::physics::settings.useGjk;
+	bool useGjk = limen::physics::settings.useGjk;
 	if ( a.collider.type == pod::ShapeType::MESH || b.collider.type == pod::ShapeType::MESH ) useGjk = false;
 	//if ( a.collider.type == pod::ShapeType::PLANE || b.collider.type == pod::ShapeType::PLANE ) useGjk = false;
 	if ( useGjk ) {
@@ -98,7 +98,7 @@ bool impl::generateManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Mani
 	CHECK_CONTACT( CONVEX_HULL, MESH, impl::hullMesh );
 	CHECK_CONTACT( CONVEX_HULL, CONVEX_HULL, impl::hullHull );
 
-	UF_EXCEPTION("unregistered contact: {} vs {}", (int) a.collider.type, (int) b.collider.type );
+	LIMEN_EXCEPTION("unregistered contact: {} vs {}", (int) a.collider.type, (int) b.collider.type );
 	
 	return false;
 }
@@ -119,7 +119,7 @@ void impl::computeLocalManifold( pod::Manifold& manifold ) {
 }
 
 bool impl::similarContact( const pod::Contact& a, const pod::Contact& b, float distSqThreshold, float normThreshold ) {
-	return uf::vector::distanceSquared(a.point, b.point) < distSqThreshold && uf::vector::dot(a.normal, b.normal) > normThreshold;
+	return limen::vector::distanceSquared(a.point, b.point) < distSqThreshold && limen::vector::dot(a.normal, b.normal) > normThreshold;
 }
 
 void impl::reduceManifold( pod::Manifold& manifold ) {
@@ -141,7 +141,7 @@ void impl::reduceManifold( pod::Manifold& manifold ) {
 	auto p0 = manifold.points[idx0].point;
 	for ( int i = 0; i < manifold.points.size(); ++i ) {
 		if ( i == idx0 ) continue;
-		float distSq = uf::vector::distanceSquared( p0, manifold.points[i].point );
+		float distSq = limen::vector::distanceSquared( p0, manifold.points[i].point );
 		if ( distSq > maxDistSq ) {
 			maxDistSq = distSq;
 			idx1 = i;
@@ -155,8 +155,8 @@ void impl::reduceManifold( pod::Manifold& manifold ) {
 	for ( int i = 0; i < manifold.points.size(); ++i ) {
 		if ( i == idx0 || i == idx1 ) continue;
 		auto edge1 = manifold.points[i].point - p0;
-		auto crossVec = uf::vector::cross( edge0, edge1 );
-		float areaSq = uf::vector::dot( crossVec, crossVec );
+		auto crossVec = limen::vector::cross( edge0, edge1 );
+		float areaSq = limen::vector::dot( crossVec, crossVec );
 		if ( areaSq > maxAreaSq ) {
 			maxAreaSq = areaSq;
 			idx2 = i;
@@ -169,7 +169,7 @@ void impl::reduceManifold( pod::Manifold& manifold ) {
 	auto center = (p0 + p1 + p2) / 3.0f;
 	for ( int i = 0; i < manifold.points.size(); ++i ) {
 		if ( i == idx0 || i == idx1 || i == idx2 ) continue;
-		float distSq = uf::vector::distanceSquared( center, manifold.points[i].point );
+		float distSq = limen::vector::distanceSquared( center, manifold.points[i].point );
 		if ( distSq > maxDistToCenterSq ) {
 			maxDistToCenterSq = distSq;
 			idx3 = i;
@@ -190,7 +190,7 @@ void impl::reduceManifold( pod::Manifold& manifold ) {
 }
 
 void impl::mergeManifold( pod::Manifold& manifold ) {
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::Contact>, result);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::Contact>, result);
 	result.reserve(4);
 
 	for ( auto& c : manifold.points ) {
@@ -199,7 +199,7 @@ void impl::mergeManifold( pod::Manifold& manifold ) {
 			if ( !impl::similarContact( c, r ) ) continue;
 			// merge: average position + normal, keep max penetration
 			r.point  = ( r.point + c.point ) * 0.5f;
-			r.normal = uf::vector::normalize( r.normal + c.normal );
+			r.normal = limen::vector::normalize( r.normal + c.normal );
 			r.penetration = std::max( r.penetration, c.penetration );
 			merged = true;
 			break;
@@ -217,7 +217,7 @@ void impl::retrieveManifold( pod::Manifold& current, const pod::Manifold& previo
 	auto tA = impl::getTransform( a );
 	auto tB = impl::getTransform( b );
 
-	STATIC_THREAD_LOCAL(uf::stl::vector<pod::Contact>, merged);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::Contact>, merged);
 	merged.assign( current.points.begin(), current.points.end() );
 
 	float distSqThresh = distanceThreshold * distanceThreshold;
@@ -233,15 +233,15 @@ void impl::retrieveManifold( pod::Manifold& current, const pod::Manifold& previo
 		auto normal = oldContact.normal;
 		float facing = 0.9f;
 		for ( const auto& c : current.points ) {
-			const float d = uf::vector::dot( c.normal, oldContact.normal );
+			const float d = limen::vector::dot( c.normal, oldContact.normal );
 			if ( d > facing ) { facing = d; normal = c.normal; }
 		}
 		if ( !current.points.empty() && facing == 0.9f ) continue;
-		float penetration = -uf::vector::dot( delta, normal );
+		float penetration = -limen::vector::dot( delta, normal );
 		if ( penetration < -separationThreshold ) continue;
 
 		pod::Vector3f projectedDelta = delta + normal * penetration;
-		float tangentialDriftSq = uf::vector::dot( projectedDelta, projectedDelta );
+		float tangentialDriftSq = limen::vector::dot( projectedDelta, projectedDelta );
 		if ( tangentialDriftSq > distSqThresh ) continue;
 
 		pod::Contact validContact = oldContact;
@@ -281,7 +281,7 @@ void impl::retrieveManifold( pod::Manifold& current, const pod::Manifold& previo
 	current.points = merged;
 }
 
-void impl::prepareManifoldCache( uf::stl::unordered_map<size_t, pod::Manifold>& cache, const uf::stl::vector<pod::Island>& islands, const uf::stl::vector<pod::PhysicsBody*>& bodies ) {
+void impl::prepareManifoldCache( limen::stl::unordered_map<size_t, pod::Manifold>& cache, const limen::stl::vector<pod::Island>& islands, const limen::stl::vector<pod::PhysicsBody*>& bodies ) {
 	for ( const auto& island : islands ) {
 		for ( const auto& pair : island.pairs ) {
 			auto& a = *bodies[pair.first];
@@ -292,12 +292,12 @@ void impl::prepareManifoldCache( uf::stl::unordered_map<size_t, pod::Manifold>& 
 	}
 }
 
-void impl::updateManifoldCache( pod::Island& island, const pod::CollisionEvent::array_t& previous, uf::stl::unordered_map<size_t, pod::Manifold>& cache ) {
+void impl::updateManifoldCache( pod::Island& island, const pod::CollisionEvent::array_t& previous, limen::stl::unordered_map<size_t, pod::Manifold>& cache ) {
 	auto& manifolds = island.manifolds;
 	auto& active = island.active;
 	auto& events = island.events;
 
-	auto cacheLifetime = uf::physics::settings.manifoldCacheLifetime ? uf::physics::settings.manifoldCacheLifetime : MAX(1, uf::physics::settings.substeps) * 2;
+	auto cacheLifetime = limen::physics::settings.manifoldCacheLifetime ? limen::physics::settings.manifoldCacheLifetime : MAX(1, limen::physics::settings.substeps) * 2;
 
 	for ( auto& m : manifolds ) {
 		if ( m.points.empty() ) continue;
@@ -320,9 +320,9 @@ void impl::updateManifoldCache( pod::Island& island, const pod::CollisionEvent::
 
 		impl::dispatchManifold( m, events, active, previous );
 
-		if ( uf::physics::settings.warmupSolver ) {
-			auto it = uf::physics::settings.manifoldsCache.find( impl::makePairKey( *m.a, *m.b ) );
-			if ( it != uf::physics::settings.manifoldsCache.end() ) {
+		if ( limen::physics::settings.warmupSolver ) {
+			auto it = limen::physics::settings.manifoldsCache.find( impl::makePairKey( *m.a, *m.b ) );
+			if ( it != limen::physics::settings.manifoldsCache.end() ) {
 				it->second = m;
 
 				auto& cachedPoints = it->second.points;
@@ -337,10 +337,10 @@ void impl::updateManifoldCache( pod::Island& island, const pod::CollisionEvent::
 	}
 }
 
-void impl::pruneManifoldCache( uf::stl::unordered_map<size_t, pod::Manifold>& cache ) {
-	auto cacheLifetime = uf::physics::settings.manifoldCacheLifetime;
+void impl::pruneManifoldCache( limen::stl::unordered_map<size_t, pod::Manifold>& cache ) {
+	auto cacheLifetime = limen::physics::settings.manifoldCacheLifetime;
 	if ( !cacheLifetime ) {
-		cacheLifetime = MAX(1, uf::physics::settings.substeps) * 2;
+		cacheLifetime = MAX(1, limen::physics::settings.substeps) * 2;
 	}
 
 	for ( auto itCache = cache.begin(); itCache != cache.end(); ) {
@@ -398,23 +398,23 @@ void impl::resolveManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Manif
 	// ignore if a body is a trigger
 	if ( (a.collider.category & pod::Collider::CATEGORY_TRIGGER) || (b.collider.category & pod::Collider::CATEGORY_TRIGGER) ) return;
 
-	if ( uf::physics::settings.blockContactSolver ) {
+	if ( limen::physics::settings.blockContactSolver ) {
 		if ( impl::blockSolver( a, b, manifold, dt ) ) return;
 	}
 	for ( auto& contact : manifold.points ) impl::iterativeImpulseSolver( a, b, contact, dt );
 }
 
-void impl::prepareManifolds( uf::stl::vector<pod::Manifold>& manifolds, float dt ) {
+void impl::prepareManifolds( limen::stl::vector<pod::Manifold>& manifolds, float dt ) {
 	for ( auto& manifold : manifolds ) for ( auto& contact : manifold.points ) {
 		impl::prepareRestitution( *manifold.a, *manifold.b, contact, dt );
 		impl::prepareFriction( *manifold.a, *manifold.b, contact );
 	}
-	if ( uf::physics::settings.warmupSolver ) for ( auto& manifold : manifolds ) impl::warmupManifold( *manifold.a, *manifold.b, manifold, dt );
+	if ( limen::physics::settings.warmupSolver ) for ( auto& manifold : manifolds ) impl::warmupManifold( *manifold.a, *manifold.b, manifold, dt );
 }
 
-void impl::solveManifold( uf::stl::vector<pod::Manifold>& manifolds, float dt ) {
+void impl::solveManifold( limen::stl::vector<pod::Manifold>& manifolds, float dt ) {
 	impl::prepareManifolds( manifolds, dt );
-	for ( auto i = 0; i < uf::physics::settings.solverIterations; ++i ) for ( auto& manifold : manifolds ) impl::resolveManifold( *manifold.a, *manifold.b, manifold, dt );
+	for ( auto i = 0; i < limen::physics::settings.solverIterations; ++i ) for ( auto& manifold : manifolds ) impl::resolveManifold( *manifold.a, *manifold.b, manifold, dt );
 }
 
 void impl::dispatchManifold( pod::Manifold& manifold, pod::CollisionEvent::events_t& events, pod::CollisionEvent::array_t& active, const pod::CollisionEvent::array_t& previous ) {

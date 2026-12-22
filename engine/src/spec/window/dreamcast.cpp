@@ -1,12 +1,12 @@
-#include <uf/utils/string/utf.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/window/payloads.h>
-#include <uf/utils/io/inputs.h>
+#include <limen/utils/string/utf.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/window/payloads.h>
+#include <limen/utils/io/inputs.h>
 
-#define UF_OPENGL_CONTEXT_IN_WINDOW 0
-#include <uf/spec/context/context.h>
+#define LIMEN_OPENGL_CONTEXT_IN_WINDOW 0
+#include <limen/spec/context/context.h>
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 
 /*
 
@@ -22,7 +22,7 @@ INIT_MALLOCSTATS 	-- Enable a call to malloc_stats() right before shutdown
 
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
 
-#if UF_USE_ROMDISK
+#if LIMEN_USE_ROMDISK
 	extern uint8 romdisk[];
 	KOS_INIT_ROMDISK(romdisk);
 #endif
@@ -49,8 +49,8 @@ namespace {
 		return ::keyboard.state->cond.modifiers & modifier;
 	*/
 	}
-	uf::stl::vector<uint8_t> GetKeys() {
-		uf::stl::vector<uint8_t> keys;
+	limen::stl::vector<uint8_t> GetKeys() {
+		limen::stl::vector<uint8_t> keys;
 		keys.reserve(6);
 		for ( size_t i = 0; i < MAX_PRESSED_KEYS && ::keyboard.state; ++i ) keys.emplace_back(::keyboard.state->cond.keys[i]);
 		return keys;
@@ -59,7 +59,7 @@ namespace {
 		if ( !::keyboard.state || key < MAX_KBD_KEYS ) return 0;
 		return ::keyboard.state->matrix[key];
 	}
-	uf::stl::string GetKeyName( uint8_t key ) {
+	limen::stl::string GetKeyName( uint8_t key ) {
 		switch ( key ) {
 			case KBD_KEY_A: return "A";
 			case KBD_KEY_B: return "B";
@@ -164,8 +164,8 @@ namespace {
 		}
 		return "";
 	}
-	uint8_t GetKeyCode( const uf::stl::string& _key ) {
-		uf::stl::string key = uf::string::uppercase(_key);
+	uint8_t GetKeyCode( const limen::stl::string& _key ) {
+		limen::stl::string key = limen::string::uppercase(_key);
 
 		if ( key == "A" ) return KBD_KEY_A;
 		else if ( key == "B" ) return KBD_KEY_B;
@@ -273,19 +273,19 @@ namespace {
 
 #include <dc/pvr.h>
 
-#if UF_USE_OPENGL_GLDC
+#if LIMEN_USE_OPENGL_GLDC
 extern "C" {
 	unsigned int _glMaxTextureMemory();
 	unsigned int _glFreeTextureMemory();
 	unsigned int _glUsedTextureMemory();
 	unsigned int _glFreeContiguousTextureMemory();
 }
-#elif UF_USE_PVR
-#include <uf/ext/pvr/vram.h>
+#elif LIMEN_USE_PVR
+#include <limen/ext/pvr/vram.h>
 #endif
 
 
-uf::stl::string spec::dreamcast::malloc_stats( bool verbose ) {
+limen::stl::string spec::dreamcast::malloc_stats( bool verbose ) {
 	auto info = mallinfo();
 	if ( verbose ) {
 		return FMT_FORMAT("malloc Info:\n"
@@ -297,30 +297,30 @@ uf::stl::string spec::dreamcast::malloc_stats( bool verbose ) {
 			"\tuordblks {} (total allocated space)\n"
 			"\tfordblks {} (total free space)\n"
 			"\tkeepcost {} (top-most, releasable (via malloc_trim) space)\n",
-			uf::string::si( info.arena, "B" ),
-			uf::string::si( info.ordblks, "B" ),
-			uf::string::si( info.smblks, "B" ),
-			uf::string::si( info.usmblks, "B" ),
-			uf::string::si( info.fsmblks, "B" ),
-			uf::string::si( info.uordblks, "B" ),
-			uf::string::si( info.fordblks, "B" ),
-			uf::string::si( info.keepcost, "B" )
+			limen::string::si( info.arena, "B" ),
+			limen::string::si( info.ordblks, "B" ),
+			limen::string::si( info.smblks, "B" ),
+			limen::string::si( info.usmblks, "B" ),
+			limen::string::si( info.fsmblks, "B" ),
+			limen::string::si( info.uordblks, "B" ),
+			limen::string::si( info.fordblks, "B" ),
+			limen::string::si( info.keepcost, "B" )
 		);
 	}
 
-	return FMT_FORMAT("malloc Info: Free: {} | Used: {}", uf::string::si( info.arena - info.uordblks, "B" ), uf::string::si( info.uordblks, "B" ));
+	return FMT_FORMAT("malloc Info: Free: {} | Used: {}", limen::string::si( info.arena - info.uordblks, "B" ), limen::string::si( info.uordblks, "B" ));
 }
 
-uf::stl::string spec::dreamcast::pvr_malloc_stats( bool verbose ) {
+limen::stl::string spec::dreamcast::pvr_malloc_stats( bool verbose ) {
 	pvr_stats_t stats;
 	bool has_stats = (pvr_get_stats(&stats) >= 0);
 
-#if UF_USE_OPENGL_GLDC
+#if LIMEN_USE_OPENGL_GLDC
 	uint32_t total_tex = _glMaxTextureMemory();
 	uint32_t free_tex  = _glFreeTextureMemory();
 	uint32_t used_tex  = _glUsedTextureMemory();
 	uint32_t cont_tex  = _glFreeContiguousTextureMemory();
-#elif UF_USE_PVR
+#elif LIMEN_USE_PVR
 	// the PVR backend's textures in KallistiOS's video memory
 	uint32_t free_tex  = pvr_mem_available();
 	uint32_t used_tex  = ext::pvr::vram::used();
@@ -341,11 +341,11 @@ uf::stl::string spec::dreamcast::pvr_malloc_stats( bool verbose ) {
 			"\tTexture Pool: {} / {} Used ({:.1f}%)\n"
 			"\tTexture Free: {} (Contiguous: {})\n"
 			"\tPerformance:       {:.2f} FPS (Frame: {}, VBL: {})\n",
-			uf::string::si( used_tex, "B" ),
-			uf::string::si( total_tex, "B" ),
+			limen::string::si( used_tex, "B" ),
+			limen::string::si( total_tex, "B" ),
 			use_pct,
-			uf::string::si( free_tex, "B" ),
-			uf::string::si( cont_tex, "B" ),
+			limen::string::si( free_tex, "B" ),
+			limen::string::si( cont_tex, "B" ),
 			has_stats ? stats.frame_rate : 0.0f,
 			has_stats ? stats.frame_count : 0,
 			has_stats ? stats.vbl_count : 0
@@ -353,11 +353,11 @@ uf::stl::string spec::dreamcast::pvr_malloc_stats( bool verbose ) {
 	}
 
 	return FMT_FORMAT("PVR: Free: {} ({:.2f}MB) | Used: {} ({:.2f}MB) | Max Contiguous: {} | FPS: {:.2f}",
-		uf::string::si( free_tex, "B" ),
+		limen::string::si( free_tex, "B" ),
 		free_tex_mb,
-		uf::string::si( used_tex, "B" ),
+		limen::string::si( used_tex, "B" ),
 		used_tex_mb,
-		uf::string::si( cont_tex, "B" ),
+		limen::string::si( cont_tex, "B" ),
 		has_stats ? stats.frame_rate : 0.0f
 	);
 }
@@ -370,13 +370,13 @@ void spec::dreamcast::Window::create( const spec::dreamcast::Window::vector_t& _
 
 	this->setSize(_size);
 
-#if UF_USE_OPENGL && UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_USE_OPENGL && LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	this->m_context = (void*) spec::uni::Context::create( settings, *this );
 #endif
 }
 
 spec::dreamcast::Window::~Window() {
-#if UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	if ( this->m_context ) {
 		spec::Context* context = (spec::Context*) this->m_context;
 		context->terminate();
@@ -422,13 +422,13 @@ void spec::dreamcast::Window::setSize( const spec::dreamcast::Window::vector_t& 
 	else if ( size.x == 768 && size.y == 576 ) e = DM_768x576;
 
 	if ( !e ) {
-		UF_MSG_ERROR("invalid resolution set");
+		LIMEN_MSG_ERROR("invalid resolution set");
 		return;
 	}
 
 	::resolution = size;
 	vid_set_mode(e, p);
-	UF_MSG_DEBUG_IN(Render, "Changing resolution to {}", uf::vector::toString( size ));
+	LIMEN_MSG_DEBUG_IN(Render, "Changing resolution to {}", limen::vector::toString( size ));
 }
 
 void spec::dreamcast::Window::setTitle( const spec::dreamcast::Window::title_t& title ) {
@@ -446,128 +446,128 @@ void spec::dreamcast::Window::setKeyRepeatEnabled( bool state ) {
 void spec::dreamcast::Window::requestFocus() {
 }
 bool spec::dreamcast::Window::hasFocus() const {
-//	return (uf::Window::focused = true);
-	return uf::Window::focused;
+//	return (limen::Window::focused = true);
+	return limen::Window::focused;
 }
 
 
-#include <uf/utils/serialize/serializer.h>
+#include <limen/utils/serialize/serializer.h>
 void spec::dreamcast::Window::bufferInputs() {
-	uf::Window::focused = true;
+	limen::Window::focused = true;
 
-	uf::inputs::kbm::states::LShift = GetModifier(KBD_MOD_LSHIFT);
-	uf::inputs::kbm::states::RShift = GetModifier(KBD_MOD_RSHIFT);
+	limen::inputs::kbm::states::LShift = GetModifier(KBD_MOD_LSHIFT);
+	limen::inputs::kbm::states::RShift = GetModifier(KBD_MOD_RSHIFT);
 
-	uf::inputs::kbm::states::LAlt = GetModifier(KBD_MOD_LALT);
-	uf::inputs::kbm::states::RAlt = GetModifier(KBD_MOD_RALT);
+	limen::inputs::kbm::states::LAlt = GetModifier(KBD_MOD_LALT);
+	limen::inputs::kbm::states::RAlt = GetModifier(KBD_MOD_RALT);
 
-	uf::inputs::kbm::states::LControl = GetModifier(KBD_MOD_LCTRL);
-	uf::inputs::kbm::states::RControl = GetModifier(KBD_MOD_RCTRL);
+	limen::inputs::kbm::states::LControl = GetModifier(KBD_MOD_LCTRL);
+	limen::inputs::kbm::states::RControl = GetModifier(KBD_MOD_RCTRL);
 
-	uf::inputs::kbm::states::LSystem = GetModifier(KBD_MOD_S1);
-	uf::inputs::kbm::states::RSystem = GetModifier(KBD_MOD_S2);
+	limen::inputs::kbm::states::LSystem = GetModifier(KBD_MOD_S1);
+	limen::inputs::kbm::states::RSystem = GetModifier(KBD_MOD_S2);
 
-//	uf::inputs::kbm::states::Menu = GetKeyState(KBD_KEY_APPS);
-	uf::inputs::kbm::states::SemiColon = GetKeyState(KBD_KEY_SEMICOLON);
-	uf::inputs::kbm::states::Slash = GetKeyState(KBD_KEY_SLASH);
-//	uf::inputs::kbm::states::Equal = GetKeyState(KBD_KEY_EQUAL);
-	uf::inputs::kbm::states::Dash = GetKeyState(KBD_KEY_MINUS);
-	uf::inputs::kbm::states::LBracket = GetKeyState(KBD_KEY_LBRACKET);
-	uf::inputs::kbm::states::RBracket = GetKeyState(KBD_KEY_RBRACKET);
-	uf::inputs::kbm::states::Comma = GetKeyState(KBD_KEY_COMMA);
-	uf::inputs::kbm::states::Period = GetKeyState(KBD_KEY_PERIOD);
-	uf::inputs::kbm::states::Quote = GetKeyState(KBD_KEY_QUOTE);
-	uf::inputs::kbm::states::BackSlash = GetKeyState(KBD_KEY_BACKSLASH);
-	uf::inputs::kbm::states::Tilde = GetKeyState(KBD_KEY_TILDE);
+//	limen::inputs::kbm::states::Menu = GetKeyState(KBD_KEY_APPS);
+	limen::inputs::kbm::states::SemiColon = GetKeyState(KBD_KEY_SEMICOLON);
+	limen::inputs::kbm::states::Slash = GetKeyState(KBD_KEY_SLASH);
+//	limen::inputs::kbm::states::Equal = GetKeyState(KBD_KEY_EQUAL);
+	limen::inputs::kbm::states::Dash = GetKeyState(KBD_KEY_MINUS);
+	limen::inputs::kbm::states::LBracket = GetKeyState(KBD_KEY_LBRACKET);
+	limen::inputs::kbm::states::RBracket = GetKeyState(KBD_KEY_RBRACKET);
+	limen::inputs::kbm::states::Comma = GetKeyState(KBD_KEY_COMMA);
+	limen::inputs::kbm::states::Period = GetKeyState(KBD_KEY_PERIOD);
+	limen::inputs::kbm::states::Quote = GetKeyState(KBD_KEY_QUOTE);
+	limen::inputs::kbm::states::BackSlash = GetKeyState(KBD_KEY_BACKSLASH);
+	limen::inputs::kbm::states::Tilde = GetKeyState(KBD_KEY_TILDE);
 
-	uf::inputs::kbm::states::Escape = GetKeyState(KBD_KEY_ESCAPE);
-	uf::inputs::kbm::states::Space = GetKeyState(KBD_KEY_SPACE);
-	uf::inputs::kbm::states::Enter = GetKeyState(KBD_KEY_ENTER);
-	uf::inputs::kbm::states::BackSpace = GetKeyState(KBD_KEY_BACKSPACE);
-	uf::inputs::kbm::states::Tab = GetKeyState(KBD_KEY_TAB);
-	uf::inputs::kbm::states::PageUp = GetKeyState(KBD_KEY_PGUP);
-	uf::inputs::kbm::states::PageDown = GetKeyState(KBD_KEY_PGDOWN);
-	uf::inputs::kbm::states::End = GetKeyState(KBD_KEY_END);
-	uf::inputs::kbm::states::Home = GetKeyState(KBD_KEY_HOME);
-	uf::inputs::kbm::states::Insert = GetKeyState(KBD_KEY_INSERT);
-	uf::inputs::kbm::states::Delete = GetKeyState(KBD_KEY_DEL);
-	uf::inputs::kbm::states::Add = GetKeyState(KBD_KEY_PAD_PLUS);
-	uf::inputs::kbm::states::Subtract = GetKeyState(KBD_KEY_PAD_MINUS);
-	uf::inputs::kbm::states::Multiply = GetKeyState(KBD_KEY_PAD_MULTIPLY);
-	uf::inputs::kbm::states::Divide = GetKeyState(KBD_KEY_PAD_DIVIDE);
-	uf::inputs::kbm::states::Pause = GetKeyState(KBD_KEY_PAUSE);
+	limen::inputs::kbm::states::Escape = GetKeyState(KBD_KEY_ESCAPE);
+	limen::inputs::kbm::states::Space = GetKeyState(KBD_KEY_SPACE);
+	limen::inputs::kbm::states::Enter = GetKeyState(KBD_KEY_ENTER);
+	limen::inputs::kbm::states::BackSpace = GetKeyState(KBD_KEY_BACKSPACE);
+	limen::inputs::kbm::states::Tab = GetKeyState(KBD_KEY_TAB);
+	limen::inputs::kbm::states::PageUp = GetKeyState(KBD_KEY_PGUP);
+	limen::inputs::kbm::states::PageDown = GetKeyState(KBD_KEY_PGDOWN);
+	limen::inputs::kbm::states::End = GetKeyState(KBD_KEY_END);
+	limen::inputs::kbm::states::Home = GetKeyState(KBD_KEY_HOME);
+	limen::inputs::kbm::states::Insert = GetKeyState(KBD_KEY_INSERT);
+	limen::inputs::kbm::states::Delete = GetKeyState(KBD_KEY_DEL);
+	limen::inputs::kbm::states::Add = GetKeyState(KBD_KEY_PAD_PLUS);
+	limen::inputs::kbm::states::Subtract = GetKeyState(KBD_KEY_PAD_MINUS);
+	limen::inputs::kbm::states::Multiply = GetKeyState(KBD_KEY_PAD_MULTIPLY);
+	limen::inputs::kbm::states::Divide = GetKeyState(KBD_KEY_PAD_DIVIDE);
+	limen::inputs::kbm::states::Pause = GetKeyState(KBD_KEY_PAUSE);
 	
-	uf::inputs::kbm::states::F1 = GetKeyState(KBD_KEY_F1);
-	uf::inputs::kbm::states::F2 = GetKeyState(KBD_KEY_F2);
-	uf::inputs::kbm::states::F3 = GetKeyState(KBD_KEY_F3);
-	uf::inputs::kbm::states::F4 = GetKeyState(KBD_KEY_F4);
-	uf::inputs::kbm::states::F5 = GetKeyState(KBD_KEY_F5);
-	uf::inputs::kbm::states::F6 = GetKeyState(KBD_KEY_F6);
-	uf::inputs::kbm::states::F7 = GetKeyState(KBD_KEY_F7);
-	uf::inputs::kbm::states::F8 = GetKeyState(KBD_KEY_F8);
-	uf::inputs::kbm::states::F9 = GetKeyState(KBD_KEY_F9);
-	uf::inputs::kbm::states::F10 = GetKeyState(KBD_KEY_F10);
-	uf::inputs::kbm::states::F11 = GetKeyState(KBD_KEY_F11);
-	uf::inputs::kbm::states::F12 = GetKeyState(KBD_KEY_F12);
-//	uf::inputs::kbm::states::F13 = GetKeyState(KBD_KEY_F13);
-//	uf::inputs::kbm::states::F14 = GetKeyState(KBD_KEY_F14);
-//	uf::inputs::kbm::states::F15 = GetKeyState(KBD_KEY_F15);
+	limen::inputs::kbm::states::F1 = GetKeyState(KBD_KEY_F1);
+	limen::inputs::kbm::states::F2 = GetKeyState(KBD_KEY_F2);
+	limen::inputs::kbm::states::F3 = GetKeyState(KBD_KEY_F3);
+	limen::inputs::kbm::states::F4 = GetKeyState(KBD_KEY_F4);
+	limen::inputs::kbm::states::F5 = GetKeyState(KBD_KEY_F5);
+	limen::inputs::kbm::states::F6 = GetKeyState(KBD_KEY_F6);
+	limen::inputs::kbm::states::F7 = GetKeyState(KBD_KEY_F7);
+	limen::inputs::kbm::states::F8 = GetKeyState(KBD_KEY_F8);
+	limen::inputs::kbm::states::F9 = GetKeyState(KBD_KEY_F9);
+	limen::inputs::kbm::states::F10 = GetKeyState(KBD_KEY_F10);
+	limen::inputs::kbm::states::F11 = GetKeyState(KBD_KEY_F11);
+	limen::inputs::kbm::states::F12 = GetKeyState(KBD_KEY_F12);
+//	limen::inputs::kbm::states::F13 = GetKeyState(KBD_KEY_F13);
+//	limen::inputs::kbm::states::F14 = GetKeyState(KBD_KEY_F14);
+//	limen::inputs::kbm::states::F15 = GetKeyState(KBD_KEY_F15);
 	
-	uf::inputs::kbm::states::Left = GetKeyState(KBD_KEY_LEFT);
-	uf::inputs::kbm::states::Right = GetKeyState(KBD_KEY_RIGHT);
-	uf::inputs::kbm::states::Up = GetKeyState(KBD_KEY_UP);
-	uf::inputs::kbm::states::Down = GetKeyState(KBD_KEY_DOWN);
+	limen::inputs::kbm::states::Left = GetKeyState(KBD_KEY_LEFT);
+	limen::inputs::kbm::states::Right = GetKeyState(KBD_KEY_RIGHT);
+	limen::inputs::kbm::states::Up = GetKeyState(KBD_KEY_UP);
+	limen::inputs::kbm::states::Down = GetKeyState(KBD_KEY_DOWN);
 
-	uf::inputs::kbm::states::Numpad0 = GetKeyState(KBD_KEY_PAD_0);
-	uf::inputs::kbm::states::Numpad1 = GetKeyState(KBD_KEY_PAD_1);
-	uf::inputs::kbm::states::Numpad2 = GetKeyState(KBD_KEY_PAD_2);
-	uf::inputs::kbm::states::Numpad3 = GetKeyState(KBD_KEY_PAD_3);
-	uf::inputs::kbm::states::Numpad4 = GetKeyState(KBD_KEY_PAD_4);
-	uf::inputs::kbm::states::Numpad5 = GetKeyState(KBD_KEY_PAD_5);
-	uf::inputs::kbm::states::Numpad6 = GetKeyState(KBD_KEY_PAD_6);
-	uf::inputs::kbm::states::Numpad7 = GetKeyState(KBD_KEY_PAD_7);
-	uf::inputs::kbm::states::Numpad8 = GetKeyState(KBD_KEY_PAD_8);
-	uf::inputs::kbm::states::Numpad9 = GetKeyState(KBD_KEY_PAD_9);
+	limen::inputs::kbm::states::Numpad0 = GetKeyState(KBD_KEY_PAD_0);
+	limen::inputs::kbm::states::Numpad1 = GetKeyState(KBD_KEY_PAD_1);
+	limen::inputs::kbm::states::Numpad2 = GetKeyState(KBD_KEY_PAD_2);
+	limen::inputs::kbm::states::Numpad3 = GetKeyState(KBD_KEY_PAD_3);
+	limen::inputs::kbm::states::Numpad4 = GetKeyState(KBD_KEY_PAD_4);
+	limen::inputs::kbm::states::Numpad5 = GetKeyState(KBD_KEY_PAD_5);
+	limen::inputs::kbm::states::Numpad6 = GetKeyState(KBD_KEY_PAD_6);
+	limen::inputs::kbm::states::Numpad7 = GetKeyState(KBD_KEY_PAD_7);
+	limen::inputs::kbm::states::Numpad8 = GetKeyState(KBD_KEY_PAD_8);
+	limen::inputs::kbm::states::Numpad9 = GetKeyState(KBD_KEY_PAD_9);
 
-	uf::inputs::kbm::states::Q = GetKeyState(KBD_KEY_Q);
-	uf::inputs::kbm::states::W = GetKeyState(KBD_KEY_W);
-	uf::inputs::kbm::states::E = GetKeyState(KBD_KEY_E);
-	uf::inputs::kbm::states::R = GetKeyState(KBD_KEY_R);
-	uf::inputs::kbm::states::T = GetKeyState(KBD_KEY_T);
-	uf::inputs::kbm::states::Y = GetKeyState(KBD_KEY_Y);
-	uf::inputs::kbm::states::U = GetKeyState(KBD_KEY_U);
-	uf::inputs::kbm::states::I = GetKeyState(KBD_KEY_I);
-	uf::inputs::kbm::states::O = GetKeyState(KBD_KEY_O);
-	uf::inputs::kbm::states::P = GetKeyState(KBD_KEY_P);
+	limen::inputs::kbm::states::Q = GetKeyState(KBD_KEY_Q);
+	limen::inputs::kbm::states::W = GetKeyState(KBD_KEY_W);
+	limen::inputs::kbm::states::E = GetKeyState(KBD_KEY_E);
+	limen::inputs::kbm::states::R = GetKeyState(KBD_KEY_R);
+	limen::inputs::kbm::states::T = GetKeyState(KBD_KEY_T);
+	limen::inputs::kbm::states::Y = GetKeyState(KBD_KEY_Y);
+	limen::inputs::kbm::states::U = GetKeyState(KBD_KEY_U);
+	limen::inputs::kbm::states::I = GetKeyState(KBD_KEY_I);
+	limen::inputs::kbm::states::O = GetKeyState(KBD_KEY_O);
+	limen::inputs::kbm::states::P = GetKeyState(KBD_KEY_P);
 	
-	uf::inputs::kbm::states::A = GetKeyState(KBD_KEY_A);
-	uf::inputs::kbm::states::S = GetKeyState(KBD_KEY_S);
-	uf::inputs::kbm::states::D = GetKeyState(KBD_KEY_D);
-	uf::inputs::kbm::states::F = GetKeyState(KBD_KEY_F);
-	uf::inputs::kbm::states::G = GetKeyState(KBD_KEY_G);
-	uf::inputs::kbm::states::H = GetKeyState(KBD_KEY_H);
-	uf::inputs::kbm::states::J = GetKeyState(KBD_KEY_J);
-	uf::inputs::kbm::states::K = GetKeyState(KBD_KEY_K);
-	uf::inputs::kbm::states::L = GetKeyState(KBD_KEY_L);
+	limen::inputs::kbm::states::A = GetKeyState(KBD_KEY_A);
+	limen::inputs::kbm::states::S = GetKeyState(KBD_KEY_S);
+	limen::inputs::kbm::states::D = GetKeyState(KBD_KEY_D);
+	limen::inputs::kbm::states::F = GetKeyState(KBD_KEY_F);
+	limen::inputs::kbm::states::G = GetKeyState(KBD_KEY_G);
+	limen::inputs::kbm::states::H = GetKeyState(KBD_KEY_H);
+	limen::inputs::kbm::states::J = GetKeyState(KBD_KEY_J);
+	limen::inputs::kbm::states::K = GetKeyState(KBD_KEY_K);
+	limen::inputs::kbm::states::L = GetKeyState(KBD_KEY_L);
 	
-	uf::inputs::kbm::states::Z = GetKeyState(KBD_KEY_Z);
-	uf::inputs::kbm::states::X = GetKeyState(KBD_KEY_X);
-	uf::inputs::kbm::states::C = GetKeyState(KBD_KEY_C);
-	uf::inputs::kbm::states::V = GetKeyState(KBD_KEY_V);
-	uf::inputs::kbm::states::B = GetKeyState(KBD_KEY_B);
-	uf::inputs::kbm::states::N = GetKeyState(KBD_KEY_N);
-	uf::inputs::kbm::states::M = GetKeyState(KBD_KEY_M);
+	limen::inputs::kbm::states::Z = GetKeyState(KBD_KEY_Z);
+	limen::inputs::kbm::states::X = GetKeyState(KBD_KEY_X);
+	limen::inputs::kbm::states::C = GetKeyState(KBD_KEY_C);
+	limen::inputs::kbm::states::V = GetKeyState(KBD_KEY_V);
+	limen::inputs::kbm::states::B = GetKeyState(KBD_KEY_B);
+	limen::inputs::kbm::states::N = GetKeyState(KBD_KEY_N);
+	limen::inputs::kbm::states::M = GetKeyState(KBD_KEY_M);
 	
-	uf::inputs::kbm::states::Num1 = GetKeyState(KBD_KEY_1);
-	uf::inputs::kbm::states::Num2 = GetKeyState(KBD_KEY_2);
-	uf::inputs::kbm::states::Num3 = GetKeyState(KBD_KEY_3);
-	uf::inputs::kbm::states::Num4 = GetKeyState(KBD_KEY_4);
-	uf::inputs::kbm::states::Num5 = GetKeyState(KBD_KEY_5);
-	uf::inputs::kbm::states::Num6 = GetKeyState(KBD_KEY_6);
-	uf::inputs::kbm::states::Num7 = GetKeyState(KBD_KEY_7);
-	uf::inputs::kbm::states::Num8 = GetKeyState(KBD_KEY_8);
-	uf::inputs::kbm::states::Num9 = GetKeyState(KBD_KEY_9);
-	uf::inputs::kbm::states::Num0 = GetKeyState(KBD_KEY_0);
+	limen::inputs::kbm::states::Num1 = GetKeyState(KBD_KEY_1);
+	limen::inputs::kbm::states::Num2 = GetKeyState(KBD_KEY_2);
+	limen::inputs::kbm::states::Num3 = GetKeyState(KBD_KEY_3);
+	limen::inputs::kbm::states::Num4 = GetKeyState(KBD_KEY_4);
+	limen::inputs::kbm::states::Num5 = GetKeyState(KBD_KEY_5);
+	limen::inputs::kbm::states::Num6 = GetKeyState(KBD_KEY_6);
+	limen::inputs::kbm::states::Num7 = GetKeyState(KBD_KEY_7);
+	limen::inputs::kbm::states::Num8 = GetKeyState(KBD_KEY_8);
+	limen::inputs::kbm::states::Num9 = GetKeyState(KBD_KEY_9);
+	limen::inputs::kbm::states::Num0 = GetKeyState(KBD_KEY_0);
 }
 void spec::dreamcast::Window::processEvents() {
 	if ( !::keyboard.device ) ::keyboard.device = maple_enum_type(0, MAPLE_FUNC_KEYBOARD);
@@ -577,7 +577,7 @@ void spec::dreamcast::Window::processEvents() {
 	if ( ::mouse.device ) ::mouse.state = (mouse_state_t*) maple_dev_status(::mouse.device);
 
 	/* Key inputs */ if ( ::asyncParse ) {
-		uf::stl::vector<uint8_t> keys = GetKeys();
+		limen::stl::vector<uint8_t> keys = GetKeys();
 		pod::payloads::windowKey event{
 			"window:Key",
 			"os",
@@ -636,7 +636,7 @@ pod::Vector2ui spec::dreamcast::Window::getResolution_v() {
 void spec::dreamcast::Window::toggleFullscreen( bool borderless ) {
 }
 
-bool spec::dreamcast::Window::isKeyPressed_v(const uf::stl::string& key) {
+bool spec::dreamcast::Window::isKeyPressed_v(const limen::stl::string& key) {
 	auto code = GetKeyCode(key);
 	auto keys = GetKeys();
 	for ( auto key : keys ) if ( key == code ) return true;
@@ -644,7 +644,7 @@ bool spec::dreamcast::Window::isKeyPressed_v(const uf::stl::string& key) {
 }
 
 void spec::dreamcast::Window::display() {
-#if UF_USE_OPENGL && UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_USE_OPENGL && LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	if ( this->m_context ){
 		spec::Context* context = (spec::Context*) this->m_context;
 		if ( context->setActive(true) ) context->display();

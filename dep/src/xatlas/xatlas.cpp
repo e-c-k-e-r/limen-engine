@@ -1,4 +1,4 @@
-#if UF_USE_XATLAS
+#if LIMEN_USE_XATLAS
 /*
 MIT License
 

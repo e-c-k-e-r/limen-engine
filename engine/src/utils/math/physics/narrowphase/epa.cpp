@@ -1,8 +1,8 @@
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/narrowphase/gjk.h>
-#include <uf/utils/math/physics/narrowphase/epa.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase/gjk.h>
+#include <limen/utils/math/physics/narrowphase/epa.h>
 
-void impl::addOrRemoveBorder( uf::stl::vector<std::pair<pod::SupportPoint, pod::SupportPoint>>& edges, std::pair<pod::SupportPoint, pod::SupportPoint> e) {
+void impl::addOrRemoveBorder( limen::stl::vector<std::pair<pod::SupportPoint, pod::SupportPoint>>& edges, std::pair<pod::SupportPoint, pod::SupportPoint> e) {
 	// look for reversed edge
 	auto it = std::find_if( edges.begin(), edges.end(), [&]( auto& ex ) {
 		return ( ex.first.p == e.second.p && ex.second.p == e.first.p );
@@ -20,20 +20,20 @@ bool impl::isValidSimplex( const pod::Simplex& s ) {
 	const auto& C = s.pts[2].p;
 	const auto& D = s.pts[3].p;
 
-	return fabs( uf::vector::dot( (B - A), uf::vector::cross(C - A, D - A) ) ) > EPS;
+	return fabs( limen::vector::dot( (B - A), limen::vector::cross(C - A, D - A) ) ) > EPS;
 }
 
 pod::Face impl::makeFace( const pod::SupportPoint& a, const pod::SupportPoint& b, const pod::SupportPoint& c, const pod::Vector3f& interior ) {
 	pod::Face face{ a, b, c };
 
-	auto cross = uf::vector::cross( b.p - a.p, c.p - a.p );
+	auto cross = limen::vector::cross( b.p - a.p, c.p - a.p );
 	// sliver: new support collinear with a border edge, normal ~0 would win closest-face, never closest
-	if ( uf::vector::magnitude( cross ) <= EPS2 * uf::vector::magnitude( b.p - a.p ) * uf::vector::magnitude( c.p - a.p ) ) {
+	if ( limen::vector::magnitude( cross ) <= EPS2 * limen::vector::magnitude( b.p - a.p ) * limen::vector::magnitude( c.p - a.p ) ) {
 		face.normal = {};
 		face.distance = FLT_MAX;
 		return face;
 	}
-	float crossLength2 = uf::vector::magnitude( cross );
+	float crossLength2 = limen::vector::magnitude( cross );
 	if ( !( crossLength2 > 1.0e-30f ) ) {
 		face.normal = {};
 		face.distance = FLT_MAX;
@@ -41,18 +41,18 @@ pod::Face impl::makeFace( const pod::SupportPoint& a, const pod::SupportPoint& b
 	}
 	face.normal = cross / std::sqrt( crossLength2 );
 	// outward is away from a point inside the polytope, not from the origin: with the origin on the face's plane the distance is 0 and the sign means nothing
-	if ( uf::vector::dot( face.normal, a.p - interior ) < 0 ) {
+	if ( limen::vector::dot( face.normal, a.p - interior ) < 0 ) {
 		std::swap( face.b, face.c );
 		face.normal = -face.normal;
 	}
-	face.distance = std::max( 0.0f, uf::vector::dot( face.normal, a.p ) );
+	face.distance = std::max( 0.0f, limen::vector::dot( face.normal, a.p ) );
 	return face;
 };
 
 namespace {
 	// the face of a box most along `n`, wound outwards
 	void boxFace( const pod::Vector3f& min, const pod::Vector3f& max, const pod::Vector3f& n, pod::Vector3f outPoly[4] ) {
-		pod::Vector3f absN = uf::vector::abs( n );
+		pod::Vector3f absN = limen::vector::abs( n );
 		// dominant axis
 		if ( absN.x > absN.y && absN.x > absN.z ) {
 			float x = (n.x > 0) ? max.x : min.x;
@@ -82,7 +82,7 @@ namespace {
 void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& dir, pod::Vector3f outPoly[MAX_SUPPORT_FACE], int& outCount ) {
 	outCount = 0;
 	const auto transform = impl::getTransform(body);
-	pod::Vector3f localDir = uf::quaternion::rotate(uf::quaternion::inverse(transform.orientation), dir);
+	pod::Vector3f localDir = limen::quaternion::rotate(limen::quaternion::inverse(transform.orientation), dir);
 
 	switch (body.collider.type) {
 		case pod::ShapeType::TRIANGLE: {
@@ -110,23 +110,23 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 		} break;
 		case pod::ShapeType::SPHERE: {
 			outCount = 1;
-			outPoly[0] = transform.position + uf::vector::normalize( dir ) * impl::scaledRadius( body.collider.sphere.radius, transform.scale );
+			outPoly[0] = transform.position + limen::vector::normalize( dir ) * impl::scaledRadius( body.collider.sphere.radius, transform.scale );
 		} break;
 		case pod::ShapeType::CAPSULE: {
-			auto up = uf::quaternion::rotate( transform.orientation, body.collider.capsule.up * transform.scale );
+			auto up = limen::quaternion::rotate( transform.orientation, body.collider.capsule.up * transform.scale );
 			auto p1 = transform.position + up;
 			auto p2 = transform.position - up;
 			const float radius = impl::scaledRadius( body.collider.capsule.radius, transform.scale );
 
-			if ( std::fabs( uf::vector::dot( dir, up ) ) < 0.01f ) {
+			if ( std::fabs( limen::vector::dot( dir, up ) ) < 0.01f ) {
 				outCount = 2;
-				pod::Vector3f offset = uf::vector::normalize( dir ) * radius;
+				pod::Vector3f offset = limen::vector::normalize( dir ) * radius;
 				outPoly[0] = p1 + offset;
 				outPoly[1] = p2 + offset;
 			} else {
 				outCount = 1;
-				auto end = ( uf::vector::dot( dir, p1 ) > uf::vector::dot( dir, p2 ) ) ? p1 : p2;
-				outPoly[0] = end + uf::vector::normalize( dir ) * radius;
+				auto end = ( limen::vector::dot( dir, p1 ) > limen::vector::dot( dir, p2 ) ) ? p1 : p2;
+				outPoly[0] = end + limen::vector::normalize( dir ) * radius;
 			}
 		} break;
 		case pod::ShapeType::MESH:
@@ -145,11 +145,11 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 				const auto& view = mesh.buffer_views[viewIdx];
 				auto& indices = view["index"];
 				auto& positions = view["position"];
-				for ( size_t i = 0, slots = uf::mesh::triangleSlots( view ); i < slots; ++i ) {
-					if ( !uf::mesh::isTriangle( view, indices, i ) ) continue;
-					pod::Triangle tri = uf::mesh::fetchTriangle( view, indices, positions, i );
+				for ( size_t i = 0, slots = limen::mesh::triangleSlots( view ); i < slots; ++i ) {
+					if ( !limen::mesh::isTriangle( view, indices, i ) ) continue;
+					pod::Triangle tri = limen::mesh::fetchTriangle( view, indices, positions, i );
 					pod::Vector3f normal = impl::triangleNormal( tri );
-					float d = uf::vector::dot( impl::scaledNormal( normal, transform.scale ), localDir );
+					float d = limen::vector::dot( impl::scaledNormal( normal, transform.scale ), localDir );
 					if ( d > bestDot ) {
 						bestDot = d;
 						bestTri = tri;
@@ -159,9 +159,9 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 			}
 
 			// support face is the whole polygon, not the one triangle most against the direction
-			const float scale = std::max( { uf::vector::norm( bestTri.points[1] - bestTri.points[0] ), uf::vector::norm( bestTri.points[2] - bestTri.points[1] ), uf::vector::norm( bestTri.points[0] - bestTri.points[2] ) } );
+			const float scale = std::max( { limen::vector::norm( bestTri.points[1] - bestTri.points[0] ), limen::vector::norm( bestTri.points[2] - bestTri.points[1] ), limen::vector::norm( bestTri.points[0] - bestTri.points[2] ) } );
 			const float tolerance = std::max( scale * 1.0e-3f, 1.0e-6f );
-			const float planeOffset = uf::vector::dot( bestNormal, bestTri.points[0] );
+			const float planeOffset = limen::vector::dot( bestNormal, bestTri.points[0] );
 			constexpr int MAX_COPLANAR = 64;
 			pod::Vector3f corners[MAX_COPLANAR];
 			int cornerCount = 0;
@@ -171,16 +171,16 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 				const auto& view = mesh.buffer_views[viewIdx];
 				auto& indices = view["index"];
 				auto& positions = view["position"];
-				for ( size_t i = 0, slots = uf::mesh::triangleSlots( view ); i < slots; ++i ) {
-					if ( !uf::mesh::isTriangle( view, indices, i ) ) continue;
-					pod::Triangle tri = uf::mesh::fetchTriangle( view, indices, positions, i );
-					if ( uf::vector::dot( impl::triangleNormal( tri ), bestNormal ) < 0.9995f ) continue;
+				for ( size_t i = 0, slots = limen::mesh::triangleSlots( view ); i < slots; ++i ) {
+					if ( !limen::mesh::isTriangle( view, indices, i ) ) continue;
+					pod::Triangle tri = limen::mesh::fetchTriangle( view, indices, positions, i );
+					if ( limen::vector::dot( impl::triangleNormal( tri ), bestNormal ) < 0.9995f ) continue;
 					bool coplanar = true;
-					FOR_EACH(3, { coplanar = coplanar && std::fabs( uf::vector::dot( bestNormal, tri.points[i] ) - planeOffset ) <= tolerance; });
+					FOR_EACH(3, { coplanar = coplanar && std::fabs( limen::vector::dot( bestNormal, tri.points[i] ) - planeOffset ) <= tolerance; });
 					if ( !coplanar ) continue;
 					FOR_EACH(3, {
 						bool known = false;
-						for ( int k = 0; k < cornerCount && !known; ++k ) known = uf::vector::magnitude( corners[k] - tri.points[i] ) <= tolerance * tolerance;
+						for ( int k = 0; k < cornerCount && !known; ++k ) known = limen::vector::magnitude( corners[k] - tri.points[i] ) <= tolerance * tolerance;
 						if ( !known && cornerCount < MAX_COPLANAR ) corners[cornerCount++] = tri.points[i];
 					});
 				}
@@ -192,11 +192,11 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 				break;
 			}
 
-			pod::Vector3f u = uf::vector::normalize( std::fabs( bestNormal.y ) < 0.9f ? uf::vector::cross( bestNormal, pod::Vector3f{ 0, 1, 0 } ) : uf::vector::cross( bestNormal, pod::Vector3f{ 1, 0, 0 } ) );
-			pod::Vector3f v = uf::vector::cross( bestNormal, u );
+			pod::Vector3f u = limen::vector::normalize( std::fabs( bestNormal.y ) < 0.9f ? limen::vector::cross( bestNormal, pod::Vector3f{ 0, 1, 0 } ) : limen::vector::cross( bestNormal, pod::Vector3f{ 1, 0, 0 } ) );
+			pod::Vector3f v = limen::vector::cross( bestNormal, u );
 			int order[MAX_COPLANAR];
 			float xs[MAX_COPLANAR], ys[MAX_COPLANAR];
-			for ( int i = 0; i < cornerCount; ++i ) { order[i] = i; xs[i] = uf::vector::dot( corners[i], u ); ys[i] = uf::vector::dot( corners[i], v ); }
+			for ( int i = 0; i < cornerCount; ++i ) { order[i] = i; xs[i] = limen::vector::dot( corners[i], u ); ys[i] = limen::vector::dot( corners[i], v ); }
 			std::sort( order, order + cornerCount, [&]( int a, int b ){ return xs[a] < xs[b] || ( xs[a] == xs[b] && ys[a] < ys[b] ); });
 			int outline[2 * MAX_COPLANAR];
 			int hullCount = 0;
@@ -227,7 +227,7 @@ void impl::getSupportFace( const pod::PhysicsBody& body, const pod::Vector3f& di
 }
 
 bool impl::generateClippingManifold( const pod::PhysicsBody& a, const pod::PhysicsBody& b, const pod::Contact& contact, pod::Manifold& manifold ) {
-	if ( !uf::vector::isValid(contact.point) ) return false;
+	if ( !limen::vector::isValid(contact.point) ) return false;
 
 	auto normal = contact.normal;
 
@@ -243,11 +243,11 @@ bool impl::generateClippingManifold( const pod::PhysicsBody& a, const pod::Physi
 		return true;
 	}
 
-	pod::Vector3f normalA = uf::vector::normalize(uf::vector::cross(polyA[1] - polyA[0], polyA[2] - polyA[0]));
-	pod::Vector3f normalB = uf::vector::normalize(uf::vector::cross(polyB[1] - polyB[0], polyB[2] - polyB[0]));
+	pod::Vector3f normalA = limen::vector::normalize(limen::vector::cross(polyA[1] - polyA[0], polyA[2] - polyA[0]));
+	pod::Vector3f normalB = limen::vector::normalize(limen::vector::cross(polyB[1] - polyB[0], polyB[2] - polyB[0]));
 
-	float dotA = uf::vector::dot(normalA, normal);
-	float dotB = uf::vector::dot(normalB, -normal);
+	float dotA = limen::vector::dot(normalA, normal);
+	float dotB = limen::vector::dot(normalB, -normal);
 
 	pod::Vector3f* refPoly;
 	pod::Vector3f* incPoly;
@@ -273,18 +273,18 @@ bool impl::generateClippingManifold( const pod::PhysicsBody& a, const pod::Physi
 		pod::Vector3f edgeVector = edgeEnd - edgeStart;
 
 		pod::Plane edgePlane;
-		edgePlane.normal = uf::vector::normalize(uf::vector::cross(edgeVector, refNormal));
-		edgePlane.offset = uf::vector::dot(edgePlane.normal, edgeStart);
+		edgePlane.normal = limen::vector::normalize(limen::vector::cross(edgeVector, refNormal));
+		edgePlane.offset = limen::vector::dot(edgePlane.normal, edgeStart);
 
 		impl::clipPolygon( clipBuffer, clipCount, edgePlane );
 		if ( clipCount == 0 ) break;
 	}
 
-	float refOffset = uf::vector::dot(refNormal, refPoly[0]);
+	float refOffset = limen::vector::dot(refNormal, refPoly[0]);
 
 	const size_t firstPoint = manifold.points.size();
 	for (int i = 0; i < clipCount; ++i) {
-		float distance = uf::vector::dot(clipBuffer[i], refNormal) - refOffset;
+		float distance = limen::vector::dot(clipBuffer[i], refNormal) - refOffset;
 		// point is penetrating or touching
 		if ( distance <= EPS ) {
 			pod::Contact c;
@@ -300,13 +300,13 @@ bool impl::generateClippingManifold( const pod::PhysicsBody& a, const pod::Physi
 	return true;
 }
 
-void impl::reduceContacts( uf::stl::vector<pod::Contact>& points, size_t first, size_t maxCount ) {
+void impl::reduceContacts( limen::stl::vector<pod::Contact>& points, size_t first, size_t maxCount ) {
 	if ( first >= points.size() ) return;
 
 	// the same point more than once, as on a floor of triangles
 	for ( size_t i = first; i < points.size(); ++i ) {
 		for ( size_t j = i + 1; j < points.size(); ) {
-			if ( uf::vector::magnitude( points[i].point - points[j].point ) < 1.0e-6f ) {
+			if ( limen::vector::magnitude( points[i].point - points[j].point ) < 1.0e-6f ) {
 				if ( points[j].penetration > points[i].penetration ) points[i] = points[j];
 				points.erase( points.begin() + j );
 			} else ++j;
@@ -315,8 +315,8 @@ void impl::reduceContacts( uf::stl::vector<pod::Contact>& points, size_t first, 
 	const size_t count = points.size() - first;
 	if ( count <= maxCount || maxCount < 3 ) return;
 
-	uf::stl::vector<pod::Contact> candidates( points.begin() + first, points.end() );
-	uf::stl::vector<pod::Contact> kept;
+	limen::stl::vector<pod::Contact> candidates( points.begin() + first, points.end() );
+	limen::stl::vector<pod::Contact> kept;
 	std::vector<bool> taken( candidates.size(), false );
 	auto take = [&]( size_t i ){ taken[i] = true; kept.emplace_back( candidates[i] ); };
 
@@ -324,7 +324,7 @@ void impl::reduceContacts( uf::stl::vector<pod::Contact>& points, size_t first, 
 	for ( size_t i = 1; i < candidates.size(); ++i ) if ( candidates[i].penetration > candidates[a].penetration ) a = i;
 	take( a );
 	size_t b = a == 0 ? 1 : 0;
-	for ( size_t i = 0; i < candidates.size(); ++i ) if ( !taken[i] && uf::vector::magnitude( candidates[i].point - candidates[a].point ) > uf::vector::magnitude( candidates[b].point - candidates[a].point ) ) b = i;
+	for ( size_t i = 0; i < candidates.size(); ++i ) if ( !taken[i] && limen::vector::magnitude( candidates[i].point - candidates[a].point ) > limen::vector::magnitude( candidates[b].point - candidates[a].point ) ) b = i;
 	take( b );
 
 	// one on each side of the line between the two: the farthest from it
@@ -334,7 +334,7 @@ void impl::reduceContacts( uf::stl::vector<pod::Contact>& points, size_t first, 
 	float highSide = 0.0f, lowSide = 0.0f;
 	for ( size_t i = 0; i < candidates.size(); ++i ) {
 		if ( taken[i] ) continue;
-		float side = uf::vector::dot( uf::vector::cross( line, candidates[i].point - candidates[a].point ), n );
+		float side = limen::vector::dot( limen::vector::cross( line, candidates[i].point - candidates[a].point ), n );
 		if ( side > highSide ) { highSide = side; high = i; }
 		if ( side < lowSide ) { lowSide = side; low = i; }
 	}
@@ -345,7 +345,7 @@ void impl::reduceContacts( uf::stl::vector<pod::Contact>& points, size_t first, 
 		for ( size_t i = 0; i < candidates.size(); ++i ) {
 			if ( taken[i] ) continue;
 			float nearest = FLT_MAX;
-			for ( auto& k : kept ) nearest = std::min( nearest, uf::vector::magnitude( candidates[i].point - k.point ) );
+			for ( auto& k : kept ) nearest = std::min( nearest, limen::vector::magnitude( candidates[i].point - k.point ) );
 			if ( nearest > bestDistance ) { bestDistance = nearest; best = i; }
 		}
 		if ( best >= candidates.size() ) break;
@@ -355,7 +355,7 @@ void impl::reduceContacts( uf::stl::vector<pod::Contact>& points, size_t first, 
 	for ( auto& k : kept ) points.emplace_back( k );
 }
 
-uf::stl::vector<pod::Face> impl::initialPolytope( const pod::Simplex& s, const pod::Vector3f& interior ) {
+limen::stl::vector<pod::Face> impl::initialPolytope( const pod::Simplex& s, const pod::Vector3f& interior ) {
 	if ( s.pts.size() != 4 ) return {};
 
 	const auto& A = s.pts[0];
@@ -371,16 +371,16 @@ uf::stl::vector<pod::Face> impl::initialPolytope( const pod::Simplex& s, const p
 	};
 }
 
-void impl::expandPolytope( uf::stl::vector<pod::Face>& faces, const pod::SupportPoint& p, const pod::Vector3f& interior, float epsilon ) {
-	uf::stl::vector<uint32_t> remove;
-	uf::stl::vector<std::pair<pod::SupportPoint, pod::SupportPoint>> borders;
+void impl::expandPolytope( limen::stl::vector<pod::Face>& faces, const pod::SupportPoint& p, const pod::Vector3f& interior, float epsilon ) {
+	limen::stl::vector<uint32_t> remove;
+	limen::stl::vector<std::pair<pod::SupportPoint, pod::SupportPoint>> borders;
 	
 	remove.reserve( faces.size() );
 	borders.reserve( faces.size() );
 
 	// find faces visible to point
 	for ( auto i = 0; i < faces.size(); ++i ) {
-		if ( uf::vector::dot( faces[i].normal, p.p - faces[i].a.p ) > epsilon ) {
+		if ( limen::vector::dot( faces[i].normal, p.p - faces[i].a.p ) > epsilon ) {
 			remove.emplace_back(i);
 			impl::addOrRemoveBorder( borders, { faces[i].a, faces[i].b } );
 			impl::addOrRemoveBorder( borders, { faces[i].b, faces[i].c } );
@@ -429,7 +429,7 @@ pod::Contact impl::epa( const pod::PhysicsBody& a, const pod::PhysicsBody& b, co
 
 		// new support
 		auto sp = impl::supportMinkowskiDetailed( a, b, f.normal );
-		float d = uf::vector::dot( sp.p, f.normal );
+		float d = limen::vector::dot( sp.p, f.normal );
 
 		// converged when the support along the face's normal is no farther than the face, within float noise, which grows
 		// with the shapes (an absolute EPS turned last-bit differences into expansions by a point already on the face),
@@ -438,7 +438,7 @@ pod::Contact impl::epa( const pod::PhysicsBody& a, const pod::PhysicsBody& b, co
 		bool converged = d - f.distance <= tolerance || it == maxIterations - 1 || faces.size() > 8 * maxIterations; // (bounded work, whatever the polytope does)
 		for ( size_t i = 0; !converged && i < faces.size(); ++i ) {
 			const auto& face = faces[i];
-			for ( const auto* v : { &face.a.p, &face.b.p, &face.c.p } ) if ( uf::vector::distanceSquared( *v, sp.p ) <= tolerance * tolerance ) { converged = true; break; }
+			for ( const auto* v : { &face.a.p, &face.b.p, &face.c.p } ) if ( limen::vector::distanceSquared( *v, sp.p ) <= tolerance * tolerance ) { converged = true; break; }
 		}
 
 		if ( converged ) {
@@ -451,7 +451,7 @@ pod::Contact impl::epa( const pod::PhysicsBody& a, const pod::PhysicsBody& b, co
 
 			auto contact = ( pA + pB ) * 0.5f;
 			auto normal = f.normal;
-			float penetration = uf::vector::dot( (pB - pA), normal );
+			float penetration = limen::vector::dot( (pB - pA), normal );
 
 			// flip normal
 			if ( penetration < 0.0f ) {

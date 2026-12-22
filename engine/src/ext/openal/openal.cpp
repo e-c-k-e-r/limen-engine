@@ -1,10 +1,10 @@
-#include <uf/config.h>
+#include <limen/config.h>
 
-#if UF_USE_OPENAL && !UF_USE_AICA
-#include <uf/ext/openal/openal.h>
-#include <uf/utils/memory/pool.h>
-#include <uf/utils/string/io.h>
-#include <uf/utils/audio/audio.h>
+#if LIMEN_USE_OPENAL && !LIMEN_USE_AICA
+#include <limen/ext/openal/openal.h>
+#include <limen/utils/memory/pool.h>
+#include <limen/utils/string/io.h>
+#include <limen/utils/audio/audio.h>
 
 namespace {
 	ALCdevice* device = NULL;
@@ -12,52 +12,52 @@ namespace {
 }
 
 void ext::al::initialize() {
-#if UF_USE_ALUT
+#if LIMEN_USE_ALUT
 	::device = alcOpenDevice(alcGetString(NULL, ALC_DEFAULT_DEVICE_SPECIFIER));
 	if ( ::device ) ::context = alcCreateContext(::device, NULL);
 	// no device to play on (no sound server, no card): the game goes on muted
 	if ( !::context ) {
 		if ( ::device ) alcCloseDevice(::device);
 		::device = NULL;
-		uf::audio::muted = true;
-		UF_MSG_WARNING("AL: no audio device, muted");
+		limen::audio::muted = true;
+		LIMEN_MSG_WARNING("AL: no audio device, muted");
 		return;
 	}
 	alcMakeContextCurrent(::context);
 
 	if ( alutInit(NULL, NULL) != AL_TRUE ) {
-		uf::audio::muted = true;
-		UF_EXCEPTION("AL error: {}", alutGetErrorString( alutGetError() ) );
+		limen::audio::muted = true;
+		LIMEN_EXCEPTION("AL error: {}", alutGetErrorString( alutGetError() ) );
 	}
 #else
 	::device = alcOpenDevice(NULL);
 	if ( !::device ) {
-		uf::audio::muted = true;
-		UF_MSG_WARNING("AL: no audio device, muted");
+		limen::audio::muted = true;
+		LIMEN_MSG_WARNING("AL: no audio device, muted");
 		return;
 	}
 
 	ALboolean enumeration = alcIsExtensionPresent(NULL, "ALC_ENUMERATION_EXT");
 	if ( enumeration == AL_FALSE ) {
 		// do something
-		UF_EXCEPTION("Device enumeration not available");
+		LIMEN_EXCEPTION("Device enumeration not available");
 	}
 
 	::context = alcCreateContext(::device, NULL);
 	if ( !alcMakeContextCurrent(::context) ) {
-		UF_EXCEPTION(ext::al::getError());
+		LIMEN_EXCEPTION(ext::al::getError());
 	}
 #endif
 
 	ALboolean hasEfx = alcIsExtensionPresent(::device, "ALC_EXT_EFX");
 	if ( hasEfx == AL_FALSE ) {
-		UF_MSG_WARNING("AL_EXT_EFX not supported! Spatial audio will lack occlusion.");
+		LIMEN_MSG_WARNING("AL_EXT_EFX not supported! Spatial audio will lack occlusion.");
 	}
 
-	UF_MSG_DEBUG_IN(Audio, "AL initialized.");
+	LIMEN_MSG_DEBUG_IN(Audio, "AL initialized.");
 }
 void ext::al::destroy() {
-#if UF_USE_ALUT
+#if LIMEN_USE_ALUT
 	::context = alcGetCurrentContext();
 	alcMakeContextCurrent(NULL);
 	alcDestroyContext(::context);
@@ -73,7 +73,7 @@ void ext::al::destroy() {
 #endif
 }
 
-uf::stl::string ext::al::getError( ALCenum error ) {
+limen::stl::string ext::al::getError( ALCenum error ) {
 	if ( !error ) error = alGetError();
 	switch (error) {
 		case AL_NO_ERROR: return "AL_NO_ERROR";
@@ -116,7 +116,7 @@ void ext::al::Source::get( ALenum name, ALint& x, ALint& y, ALint& z ) const { A
 void ext::al::Source::get( ALenum name, ALint* f ) const { AL_CHECK_RESULT_ENUM(alGetSourceiv, this->m_index, name, f ); }
 
 // string=>enum not used internally at the moment
-void ext::al::Source::get( const uf::stl::string& string, ALfloat& x ) const {
+void ext::al::Source::get( const limen::stl::string& string, ALfloat& x ) const {
 	// alSourcef
 	if ( string == "PITCH" ) return this->get( AL_PITCH, x );
 	if ( string == "GAIN" ) return this->get( AL_GAIN, x );
@@ -129,23 +129,23 @@ void ext::al::Source::get( const uf::stl::string& string, ALfloat& x ) const {
 	if ( string == "CONE_OUTER_ANGLE" ) return this->get( AL_CONE_OUTER_ANGLE, x );
 	if ( string == "REFERENCE_DISTANCE" ) return this->get( AL_REFERENCE_DISTANCE, x );
 	if ( string == "SEC_OFFSET" ) return this->get( AL_SEC_OFFSET, x );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::get( const uf::stl::string& string, ALfloat& x, ALfloat& y, ALfloat& z ) const {
+void ext::al::Source::get( const limen::stl::string& string, ALfloat& x, ALfloat& y, ALfloat& z ) const {
 	// alSourcefv
 	if ( string == "POSITION" ) return this->get( AL_POSITION, x, y, z );
 	if ( string == "VELOCITY" ) return this->get( AL_VELOCITY, x, y, z );
 	if ( string == "DIRECTION" ) return this->get( AL_DIRECTION, x, y, z );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::get( const uf::stl::string& string, ALfloat* f ) const {
+void ext::al::Source::get( const limen::stl::string& string, ALfloat* f ) const {
 	// alSourcefv
 	if ( string == "POSITION" ) return this->get( AL_POSITION, f );
 	if ( string == "VELOCITY" ) return this->get( AL_VELOCITY, f );
 	if ( string == "DIRECTION" ) return this->get( AL_DIRECTION, f );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::get( const uf::stl::string& string, ALint& x ) const {
+void ext::al::Source::get( const limen::stl::string& string, ALint& x ) const {
 	// alSourcei
 	if ( string == "SOURCE_RELATIVE" ) return this->get( AL_SOURCE_RELATIVE, x );
 	if ( string == "CONE_INNER_ANGLE" ) return this->get( AL_CONE_INNER_ANGLE, x );
@@ -153,21 +153,21 @@ void ext::al::Source::get( const uf::stl::string& string, ALint& x ) const {
 	if ( string == "LOOPING" ) return this->get( AL_LOOPING, x );
 	if ( string == "BUFFER" ) return this->get( AL_BUFFER, x );
 	if ( string == "SOURCE_STATE" ) return this->get( AL_SOURCE_STATE, x );	
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::get( const uf::stl::string& string, ALint& x, ALint& y, ALint& z ) const {
+void ext::al::Source::get( const limen::stl::string& string, ALint& x, ALint& y, ALint& z ) const {
 	// alSourceiv
 	if ( string == "POSITION" ) return this->get( AL_POSITION, x, y, z );
 	if ( string == "VELOCITY" ) return this->get( AL_VELOCITY, x, y, z );
 	if ( string == "DIRECTION" ) return this->get( AL_DIRECTION, x, y, z );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::get( const uf::stl::string& string, ALint* f ) const {
+void ext::al::Source::get( const limen::stl::string& string, ALint* f ) const {
 	// alSourceiv
 	if ( string == "POSITION" ) return this->get( AL_POSITION, f );
 	if ( string == "VELOCITY" ) return this->get( AL_VELOCITY, f );
 	if ( string == "DIRECTION" ) return this->get( AL_DIRECTION, f );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
 void ext::al::Source::set( ALenum name, ALfloat x ) { AL_CHECK_RESULT_ENUM( alSourcef, this->m_index, name, x ); }
 void ext::al::Source::set( ALenum name, ALfloat x, ALfloat y, ALfloat z ) { AL_CHECK_RESULT_ENUM( alSource3f, this->m_index, name, x, y, z ); }
@@ -177,7 +177,7 @@ void ext::al::Source::set( ALenum name, ALint x ) { AL_CHECK_RESULT_ENUM( alSour
 void ext::al::Source::set( ALenum name, ALint x, ALint y, ALint z ) { AL_CHECK_RESULT_ENUM( alSource3i, this->m_index, name, x, y, z ); }
 void ext::al::Source::set( ALenum name, const ALint* f ) { AL_CHECK_RESULT_ENUM( alSourceiv, this->m_index, name, f ); }
 
-void ext::al::Source::set( const uf::stl::string& string, ALfloat x ) {
+void ext::al::Source::set( const limen::stl::string& string, ALfloat x ) {
 	// alSourcef
 	if ( string == "PITCH" ) return this->set( AL_PITCH, x );
 	if ( string == "GAIN" ) return this->set( AL_GAIN, x );
@@ -190,23 +190,23 @@ void ext::al::Source::set( const uf::stl::string& string, ALfloat x ) {
 	if ( string == "CONE_OUTER_ANGLE" ) return this->set( AL_CONE_OUTER_ANGLE, x );
 	if ( string == "REFERENCE_DISTANCE" ) return this->set( AL_REFERENCE_DISTANCE, x );
 	if ( string == "SEC_OFFSET" ) return this->set( AL_SEC_OFFSET, x );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::set( const uf::stl::string& string, ALfloat x, ALfloat y, ALfloat z ) {
+void ext::al::Source::set( const limen::stl::string& string, ALfloat x, ALfloat y, ALfloat z ) {
 	// alSourcefv
 	if ( string == "POSITION" ) return this->set( AL_POSITION, x, y, z );
 	if ( string == "VELOCITY" ) return this->set( AL_VELOCITY, x, y, z );
 	if ( string == "DIRECTION" ) return this->set( AL_DIRECTION, x, y, z );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::set( const uf::stl::string& string, const ALfloat* f ) {
+void ext::al::Source::set( const limen::stl::string& string, const ALfloat* f ) {
 	// alSourcefv
 	if ( string == "POSITION" ) return this->set( AL_POSITION, f );
 	if ( string == "VELOCITY" ) return this->set( AL_VELOCITY, f );
 	if ( string == "DIRECTION" ) return this->set( AL_DIRECTION, f );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::set( const uf::stl::string& string, ALint x ) {
+void ext::al::Source::set( const limen::stl::string& string, ALint x ) {
 	// alSourcei
 	if ( string == "SOURCE_RELATIVE" ) return this->set( AL_SOURCE_RELATIVE, x );
 	if ( string == "CONE_INNER_ANGLE" ) return this->set( AL_CONE_INNER_ANGLE, x );
@@ -214,21 +214,21 @@ void ext::al::Source::set( const uf::stl::string& string, ALint x ) {
 	if ( string == "LOOPING" ) return this->set( AL_LOOPING, x );
 	if ( string == "BUFFER" ) return this->set( AL_BUFFER, x );
 	if ( string == "SOURCE_STATE" ) return this->set( AL_SOURCE_STATE, x );	
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::set( const uf::stl::string& string, ALint x, ALint y, ALint z ) {
+void ext::al::Source::set( const limen::stl::string& string, ALint x, ALint y, ALint z ) {
 	// alSourceiv
 	if ( string == "POSITION" ) return this->set( AL_POSITION, x, y, z );
 	if ( string == "VELOCITY" ) return this->set( AL_VELOCITY, x, y, z );
 	if ( string == "DIRECTION" ) return this->set( AL_DIRECTION, x, y, z );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
-void ext::al::Source::set( const uf::stl::string& string, const ALint* f ) {
+void ext::al::Source::set( const limen::stl::string& string, const ALint* f ) {
 	// alSourceiv
 	if ( string == "POSITION" ) return this->set( AL_POSITION, f );
 	if ( string == "VELOCITY" ) return this->set( AL_VELOCITY, f );
 	if ( string == "DIRECTION" ) return this->set( AL_DIRECTION, f );
-	UF_MSG_ERROR("AL error: Invalid enum requested: {}", string);
+	LIMEN_MSG_ERROR("AL error: Invalid enum requested: {}", string);
 }
 
 void ext::al::Source::queue( ALsizei n, ALuint* indices ) {
@@ -281,7 +281,7 @@ void ext::al::Buffer::buffer(ALuint index, ALenum format, const ALvoid* data, AL
 }
 
 
-#if UF_ENV_DREAMCAST
+#if LIMEN_ENV_DREAMCAST
 void ext::al::Filter::initialize() {
 }
 void ext::al::Filter::destroy() {

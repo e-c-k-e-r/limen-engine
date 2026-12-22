@@ -1,7 +1,7 @@
 // the renderer's indirection: object slots, rows, joints and draw commands per scene, laid out by mesh, sent as they change
-#include <uf/utils/renderer/scene.h>
-#include <uf/utils/debug/profile.h>
-#include <uf/utils/memory/unordered_map.h>
+#include <limen/utils/renderer/scene.h>
+#include <limen/utils/debug/profile.h>
+#include <limen/utils/memory/unordered_map.h>
 
 #include <algorithm>
 #include <cmath>
@@ -9,14 +9,14 @@
 #include <mutex>
 
 namespace {
-	using A = uf::renderer::SceneArray;
-	using uf::renderer::ObjectId;
-	using uf::renderer::SceneId;
-	using uf::renderer::MeshId;
+	using A = limen::renderer::SceneArray;
+	using limen::renderer::ObjectId;
+	using limen::renderer::SceneId;
+	using limen::renderer::MeshId;
 
 	// byte ranges changed since sent
 	struct Spans {
-		uf::stl::vector<uf::renderer::ByteRange> list;
+		limen::stl::vector<limen::renderer::ByteRange> list;
 		void add( size_t offset, size_t length ) {
 			if ( !length ) return;
 			if ( !list.empty() && list.back().offset + list.back().length == offset ) { list.back().length += length; return; }
@@ -39,7 +39,7 @@ namespace {
 	};
 
 	template<typename T>
-	void put( uf::stl::vector<T>& list, size_t at, const T& value, Spans& spans ) {
+	void put( limen::stl::vector<T>& list, size_t at, const T& value, Spans& spans ) {
 		if ( std::memcmp( &list[at], &value, sizeof(T) ) == 0 ) return;
 		list[at] = value;
 		spans.add( at * sizeof(T), sizeof(T) );
@@ -61,12 +61,12 @@ namespace {
 	struct Batch {
 		MeshId mesh = 0; // 0: a hole
 		bool gone = false; // its mesh was destroyed: dropped with its last object
-		uf::stl::vector<pod::Primitive> draws;
-		uf::stl::vector<ObjectId> objects;
-		uf::stl::vector<pod::DrawCommand> commands; // what its graphic draws
+		limen::stl::vector<pod::Primitive> draws;
+		limen::stl::vector<ObjectId> objects;
+		limen::stl::vector<pod::DrawCommand> commands; // what its graphic draws
 		pod::Instance::Addresses addresses;
-		uf::renderer::DrawableId drawable = 0; // exists while wanted and it has objects
-		uf::renderer::DrawState state;
+		limen::renderer::DrawableId drawable = 0; // exists while wanted and it has objects
+		limen::renderer::DrawState state;
 		bool wanted = false;
 		pod::Vector4f sphere = { 0, 0, 0, -1 }; // its draws' bounds, w < 0 unknown
 		bool touched = true, sendCommands = false;
@@ -74,43 +74,43 @@ namespace {
 		uint32_t draw0 = 0, row0 = 0, drawCap = 0, rowCap = 0;
 		uint32_t laidDraws = 0, laidCount = 0;
 		bool laid = false;
-		uf::stl::vector<uint32_t> dynamicRows, dynamicTriangles;
+		limen::stl::vector<uint32_t> dynamicRows, dynamicTriangles;
 	};
 
 	struct Scene {
-		uf::stl::vector<pod::Instance::Object> objects; // by slot
-		uf::stl::vector<ObjectId> slots; // 0: free
-		uf::stl::vector<uint32_t> freeSlots;
+		limen::stl::vector<pod::Instance::Object> objects; // by slot
+		limen::stl::vector<ObjectId> slots; // 0: free
+		limen::stl::vector<uint32_t> freeSlots;
 		Spans objectSpans;
 
-		uf::stl::vector<pod::Matrix4f> joints, jointsSent;
-		uf::stl::vector<std::pair<uint32_t, uint32_t>> freeJoints; // offset, count
+		limen::stl::vector<pod::Matrix4f> joints, jointsSent;
+		limen::stl::vector<std::pair<uint32_t, uint32_t>> freeJoints; // offset, count
 		bool jointsChanged = false, jointsSettled = false;
 
-		uf::stl::vector<Batch> batches;
-		uf::stl::vector<pod::Instance> instances;
-		uf::stl::vector<pod::Instance::Addresses> addresses;
-		uf::stl::vector<pod::DrawCommand> drawCommands;
-		uf::stl::vector<pod::LODMetadata> lodMetadata;
-		uf::stl::vector<uint32_t> emitterTriangles;
+		limen::stl::vector<Batch> batches;
+		limen::stl::vector<pod::Instance> instances;
+		limen::stl::vector<pod::Instance::Addresses> addresses;
+		limen::stl::vector<pod::DrawCommand> drawCommands;
+		limen::stl::vector<pod::LODMetadata> lodMetadata;
+		limen::stl::vector<uint32_t> emitterTriangles;
 		Spans instanceSpans, addressSpans, commandSpans, lodSpans;
 
-		uf::stl::vector<pod::Material> materials, materialsSent;
-		uf::stl::vector<pod::Texture> textures, texturesSent;
-		uf::stl::vector<uint8_t> emitters;
+		limen::stl::vector<pod::Material> materials, materialsSent;
+		limen::stl::vector<pod::Texture> textures, texturesSent;
+		limen::stl::vector<uint8_t> emitters;
 		bool materialsChanged = false;
 
 		bool uploaded = false; // sent whole once
 		bool stale = true; // laid out again next update
-		struct Changed { uf::stl::vector<pod::Vector4f> spheres; bool all = false; } pending, changed;
+		struct Changed { limen::stl::vector<pod::Vector4f> spheres; bool all = false; } pending, changed;
 		bool moved = false;
-		uf::stl::vector<uint32_t> dynamicRows, dynamicTriangles;
+		limen::stl::vector<uint32_t> dynamicRows, dynamicTriangles;
 	};
 
 	std::mutex mutex;
-	uf::stl::unordered_map<SceneId, Scene> scenes;
-	uf::stl::vector<Object> objects( 1 ); // [0]: none
-	uf::stl::vector<uint32_t> generations( 1, 1 ), unused;
+	limen::stl::unordered_map<SceneId, Scene> scenes;
+	limen::stl::vector<Object> objects( 1 ); // [0]: none
+	limen::stl::vector<uint32_t> generations( 1, 1 ), unused;
 
 	Object* objectOf( ObjectId id ) {
 		const uint32_t index = id & INDEX_MASK;
@@ -136,7 +136,7 @@ namespace {
 	void touch( Scene& scene, Batch& batch ) { batch.touched = true; scene.stale = true; }
 
 	// sphere round the draws' bounds (unknown if any is not a box)
-	pod::Vector4f sphereOf( const uf::stl::vector<pod::Primitive>& draws ) {
+	pod::Vector4f sphereOf( const limen::stl::vector<pod::Primitive>& draws ) {
 		if ( draws.empty() ) return { 0, 0, 0, -1 };
 		pod::Vector3f lo = { 1.0e30f, 1.0e30f, 1.0e30f }, hi = { -1.0e30f, -1.0e30f, -1.0e30f };
 		for ( const auto& draw : draws ) {
@@ -150,18 +150,18 @@ namespace {
 	}
 	pod::Vector4f placed( const pod::Vector4f& local, const pod::Matrix4f& model ) {
 		const auto length = []( const pod::Vector3f& v ) { return std::sqrt( v.x * v.x + v.y * v.y + v.z * v.z ); };
-		const float scale = std::max( { length( uf::matrix::multiply( model, pod::Vector3f{ 1, 0, 0 }, 0.0f ) ), length( uf::matrix::multiply( model, pod::Vector3f{ 0, 1, 0 }, 0.0f ) ), length( uf::matrix::multiply( model, pod::Vector3f{ 0, 0, 1 }, 0.0f ) ) } );
-		const pod::Vector3f world = uf::matrix::multiply( model, pod::Vector3f{ local.x, local.y, local.z }, 1.0f );
+		const float scale = std::max( { length( limen::matrix::multiply( model, pod::Vector3f{ 1, 0, 0 }, 0.0f ) ), length( limen::matrix::multiply( model, pod::Vector3f{ 0, 1, 0 }, 0.0f ) ), length( limen::matrix::multiply( model, pod::Vector3f{ 0, 0, 1 }, 0.0f ) ) } );
+		const pod::Vector3f world = limen::matrix::multiply( model, pod::Vector3f{ local.x, local.y, local.z }, 1.0f );
 		return { world.x, world.y, world.z, local.w * scale };
 	}
 
 	bool upload( SceneId id, A array, const void* data, size_t bytes, const Spans* spans = NULL ) {
 		if ( !bytes ) return false;
-		return spans ? uf::renderer::uploadArray( id, array, data, bytes, spans->list ) : uf::renderer::uploadArray( id, array, data, bytes );
+		return spans ? limen::renderer::uploadArray( id, array, data, bytes, spans->list ) : limen::renderer::uploadArray( id, array, data, bytes );
 	}
 	// only what differs from `sent`, or all when not sent or resized
 	template<typename T>
-	bool sendDifferences( SceneId id, A array, uf::stl::vector<T>& sent, const uf::stl::vector<T>& fresh, bool known ) {
+	bool sendDifferences( SceneId id, A array, limen::stl::vector<T>& sent, const limen::stl::vector<T>& fresh, bool known ) {
 		bool reallocated = false;
 		const size_t bytes = fresh.size() * sizeof(T);
 		if ( !bytes ) { sent = fresh; return false; }
@@ -183,15 +183,15 @@ namespace {
 
 	// draws that glow, for the paths to pick from (`ptEmitterSample`): count and total weight, then row, triangles, cumulative weight, weight
 	constexpr size_t EMITTERS = 4096;
-	uf::stl::vector<uint8_t> emittersOf( const Scene& s, bool sampled ) {
+	limen::stl::vector<uint8_t> emittersOf( const Scene& s, bool sampled ) {
 		struct Emitter { uint32_t instance, triangles; float cumulative, weight; };
-		uf::stl::vector<Emitter> list( 1, Emitter{ 0, 0, 0.0f, 0.0f } );
+		limen::stl::vector<Emitter> list( 1, Emitter{ 0, 0, 0.0f, 0.0f } );
 		float total = 0.0f;
 		for ( size_t i = 0; sampled && i < s.instances.size() && i < s.emitterTriangles.size() && list.size() <= EMITTERS; ++i ) {
 			const auto& instance = s.instances[i];
 			const uint32_t triangles = s.emitterTriangles[i];
 			if ( triangles == 0 || instance.jointID >= 0 || instance.materialID >= s.materials.size() ) continue;
-		#if !UF_ENV_DREAMCAST
+		#if !LIMEN_ENV_DREAMCAST
 			if ( instance.objectID < s.objects.size() && s.objects[instance.objectID].sky != 0 ) continue; // (the sky room's lights are not the world's)
 		#endif
 			const auto& e = s.materials[instance.materialID].colorEmissive;
@@ -201,14 +201,14 @@ namespace {
 			list.push_back( Emitter{ uint32_t( i ), triangles, total, weight } );
 		}
 		list[0] = Emitter{ uint32_t( list.size() - 1 ), 0, total, 0.0f };
-		uf::stl::vector<uint8_t> bytes( list.size() * sizeof(Emitter) );
+		limen::stl::vector<uint8_t> bytes( list.size() * sizeof(Emitter) );
 		std::memcpy( bytes.data(), list.data(), bytes.size() );
 		return bytes;
 	}
 
 	// lays out a batch's rows in its room: a row per draw per shown object, draw-major
 	void emit( Scene& s, Batch& batch, bool touched ) {
-		uf::stl::vector<const Object*> shown;
+		limen::stl::vector<const Object*> shown;
 		if ( batch.mesh ) for ( auto id : batch.objects ) if ( auto* object = objectOf( id ); object && !object->hidden ) shown.push_back( object );
 		const uint32_t draws = batch.mesh ? (uint32_t) batch.draws.size() : 0, count = (uint32_t) shown.size();
 
@@ -230,7 +230,7 @@ namespace {
 
 			pod::Instance::Addresses addresses = batch.addresses;
 			addresses.drawID = drawID; // (the deferred pass fetches the draw by row, then the triangle)
-			const bool stops = draw.instance.materialID < s.materials.size() ? uf::renderer::stopsLight( s.materials[draw.instance.materialID] ) : true;
+			const bool stops = draw.instance.materialID < s.materials.size() ? limen::renderer::stopsLight( s.materials[draw.instance.materialID] ) : true;
 			for ( uint32_t i = 0; i < count; ++i ) {
 				const uint32_t row = first + i;
 				pod::Instance instance = draw.instance;
@@ -271,7 +271,7 @@ namespace {
 	// what changed is laid out again; each batch keeps its room unless it outgrows it
 	void layOut( Scene& s ) {
 		struct Plan { bool dirty = false, touched = false; };
-		uf::stl::vector<Plan> plans( s.batches.size() );
+		limen::stl::vector<Plan> plans( s.batches.size() );
 		uint32_t draw0 = 0, row0 = 0;
 		for ( size_t place = 0; place < s.batches.size(); ++place ) {
 			auto& batch = s.batches[place];
@@ -308,8 +308,8 @@ namespace {
 			emit( s, s.batches[place], plans[place].touched );
 			++laid;
 		}
-		uf::profile::count( "renderer draws laid out", laid );
-		uf::profile::count( "renderer draws kept", int64_t( s.batches.size() ) - laid );
+		limen::profile::count( "renderer draws laid out", laid );
+		limen::profile::count( "renderer draws kept", int64_t( s.batches.size() ) - laid );
 
 		s.dynamicRows.clear();
 		s.dynamicTriangles.clear();
@@ -321,16 +321,16 @@ namespace {
 
 	void undraw( Batch& batch ) {
 		if ( !batch.drawable ) return;
-		uf::renderer::backend->removeDrawable( batch.drawable );
+		limen::renderer::backend->removeDrawable( batch.drawable );
 		batch.drawable = 0;
 		batch.addresses = {};
 		batch.commands.clear();
 	}
 	void draw( SceneId id, Scene& s, Batch& batch ) {
 		if ( batch.drawable || !batch.wanted || batch.objects.empty() ) return;
-		batch.drawable = uf::renderer::backend->addDrawable( id, batch.mesh, batch.state );
+		batch.drawable = limen::renderer::backend->addDrawable( id, batch.mesh, batch.state );
 		if ( !batch.drawable ) return;
-		if ( uf::renderer::backend->addressesOf ) uf::renderer::backend->addressesOf( batch.drawable, batch.addresses );
+		if ( limen::renderer::backend->addressesOf ) limen::renderer::backend->addressesOf( batch.drawable, batch.addresses );
 		batch.commands.clear(); // (sent whole to the new graphic)
 		touch( s, batch );
 	}
@@ -346,7 +346,7 @@ namespace {
 	}
 }
 
-void uf::renderer::setDraws( SceneId id, MeshId mesh, const uf::stl::vector<pod::Primitive>& draws ) {
+void limen::renderer::setDraws( SceneId id, MeshId mesh, const limen::stl::vector<pod::Primitive>& draws ) {
 	if ( !id || !mesh ) return;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto& s = ::scenes[id];
@@ -355,7 +355,7 @@ void uf::renderer::setDraws( SceneId id, MeshId mesh, const uf::stl::vector<pod:
 	batch->sphere = ::sphereOf( draws );
 	::touch( s, *batch );
 }
-void uf::renderer::drawMesh( SceneId id, MeshId mesh, const DrawState& state ) {
+void limen::renderer::drawMesh( SceneId id, MeshId mesh, const DrawState& state ) {
 	if ( !id || !mesh ) return;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto& s = ::scenes[id];
@@ -364,7 +364,7 @@ void uf::renderer::drawMesh( SceneId id, MeshId mesh, const DrawState& state ) {
 	batch->wanted = true;
 	::draw( id, s, *batch );
 }
-void uf::renderer::undrawMesh( MeshId mesh ) {
+void limen::renderer::undrawMesh( MeshId mesh ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	for ( auto& [ id, s ] : ::scenes ) for ( auto& batch : s.batches ) {
 		if ( batch.mesh != mesh ) continue;
@@ -372,14 +372,14 @@ void uf::renderer::undrawMesh( MeshId mesh ) {
 		if ( batch.drawable ) { ::undraw( batch ); ::touch( s, batch ); }
 	}
 }
-bool uf::renderer::meshDrawn( SceneId id, MeshId mesh ) {
+bool limen::renderer::meshDrawn( SceneId id, MeshId mesh ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* s = ::sceneOf( id );
 	auto* batch = s ? ::batchOf( *s, mesh, false ) : NULL;
 	return batch && batch->drawable;
 }
 
-uf::renderer::ObjectId uf::renderer::addObject( SceneId id, MeshId mesh, uint32_t joints, bool still ) {
+limen::renderer::ObjectId limen::renderer::addObject( SceneId id, MeshId mesh, uint32_t joints, bool still ) {
 	if ( !id || !mesh ) return 0;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto& s = ::scenes[id];
@@ -404,7 +404,7 @@ uf::renderer::ObjectId uf::renderer::addObject( SceneId id, MeshId mesh, uint32_
 		auto room = std::find_if( s.freeJoints.begin(), s.freeJoints.end(), [&]( const auto& r ) { return r.second == joints; } );
 		if ( room != s.freeJoints.end() ) { object.joint0 = room->first; s.freeJoints.erase( room ); }
 		else { object.joint0 = (uint32_t) s.joints.size(); s.joints.resize( s.joints.size() + joints ); }
-		for ( uint32_t j = 0; j < joints; ++j ) s.joints[object.joint0 + j] = uf::matrix::identity();
+		for ( uint32_t j = 0; j < joints; ++j ) s.joints[object.joint0 + j] = limen::matrix::identity();
 		s.jointsChanged = true;
 	}
 
@@ -413,7 +413,7 @@ uf::renderer::ObjectId uf::renderer::addObject( SceneId id, MeshId mesh, uint32_
 	::draw( id, s, *batch );
 	return objectId;
 }
-void uf::renderer::removeObject( ObjectId objectId ) {
+void limen::renderer::removeObject( ObjectId objectId ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* object = ::objectOf( objectId );
 	if ( !object ) return;
@@ -444,7 +444,7 @@ void uf::renderer::removeObject( ObjectId objectId ) {
 	::generations[index] = ::nextGeneration( ::generations[index] );
 	::unused.emplace_back( index );
 }
-void uf::renderer::setObject( ObjectId objectId, const pod::Instance::Object& value ) {
+void limen::renderer::setObject( ObjectId objectId, const pod::Instance::Object& value ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* object = ::objectOf( objectId );
 	auto* s = object ? ::sceneOf( object->scene ) : NULL;
@@ -462,7 +462,7 @@ void uf::renderer::setObject( ObjectId objectId, const pod::Instance::Object& va
 	held = value;
 	s->objectSpans.add( object->slot * sizeof(pod::Instance::Object), sizeof(pod::Instance::Object) );
 }
-void uf::renderer::setJoints( ObjectId objectId, const pod::Matrix4f* joints, size_t count ) {
+void limen::renderer::setJoints( ObjectId objectId, const pod::Matrix4f* joints, size_t count ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* object = ::objectOf( objectId );
 	auto* s = object ? ::sceneOf( object->scene ) : NULL;
@@ -473,7 +473,7 @@ void uf::renderer::setJoints( ObjectId objectId, const pod::Matrix4f* joints, si
 	std::memcpy( &s->joints[object->joint0], joints, count * sizeof(pod::Matrix4f) );
 	s->jointsChanged = true;
 }
-void uf::renderer::setHidden( ObjectId objectId, bool hidden ) {
+void limen::renderer::setHidden( ObjectId objectId, bool hidden ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* object = ::objectOf( objectId );
 	if ( !object || object->hidden == hidden ) return;
@@ -482,19 +482,19 @@ void uf::renderer::setHidden( ObjectId objectId, bool hidden ) {
 	auto* batch = s ? ::batchOf( *s, object->mesh, false ) : NULL;
 	if ( batch ) ::touch( *s, *batch );
 }
-bool uf::renderer::isHidden( ObjectId objectId ) {
+bool limen::renderer::isHidden( ObjectId objectId ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* object = ::objectOf( objectId );
 	return object && object->hidden;
 }
-size_t uf::renderer::hiddenObjects( SceneId id ) {
+size_t limen::renderer::hiddenObjects( SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	size_t count = 0;
 	for ( auto& object : ::objects ) count += object.live && object.scene == id && object.hidden;
 	return count;
 }
 
-void uf::renderer::setMaterials( SceneId id, const uf::stl::vector<pod::Material>& materials ) {
+void limen::renderer::setMaterials( SceneId id, const limen::stl::vector<pod::Material>& materials ) {
 	if ( !id ) return;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto& s = ::scenes[id];
@@ -502,13 +502,13 @@ void uf::renderer::setMaterials( SceneId id, const uf::stl::vector<pod::Material
 	s.materials = materials;
 	s.materialsChanged = true;
 }
-void uf::renderer::setTextures( SceneId id, const uf::stl::vector<pod::Texture>& textures ) {
+void limen::renderer::setTextures( SceneId id, const limen::stl::vector<pod::Texture>& textures ) {
 	if ( !id ) return;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	::scenes[id].textures = textures;
 }
 
-bool uf::renderer::updateScene( SceneId id, bool emitters ) {
+bool limen::renderer::updateScene( SceneId id, bool emitters ) {
 	if ( !id ) return false;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto& s = ::scenes[id];
@@ -519,7 +519,7 @@ bool uf::renderer::updateScene( SceneId id, bool emitters ) {
 	if ( !s.joints.empty() && ( s.jointsChanged || !s.uploaded ) ) {
 		rebuild = ::upload( id, A::JOINTS, s.joints.data(), s.joints.size() * sizeof(pod::Matrix4f) ) || rebuild;
 	}
-	if ( !s.joints.empty() && uf::renderer::caps().motion ) {
+	if ( !s.joints.empty() && limen::renderer::caps().motion ) {
 		const bool same = s.jointsSent.size() == s.joints.size() && std::memcmp( s.jointsSent.data(), s.joints.data(), s.joints.size() * sizeof(pod::Matrix4f) ) == 0;
 		if ( !same ) {
 			const auto& previous = s.jointsSent.size() == s.joints.size() ? s.jointsSent : s.joints;
@@ -539,7 +539,7 @@ bool uf::renderer::updateScene( SceneId id, bool emitters ) {
 		if ( !object.live || object.scene != id || !object.joints || object.slot >= s.objects.size() ) continue;
 		auto* batch = ::batchOf( s, object.mesh, false );
 		if ( !batch || batch->sphere.w < 0.0f ) { s.pending.all = true; continue; }
-		const pod::Vector3f world = uf::matrix::multiply( s.objects[object.slot].model, pod::Vector3f{ batch->sphere.x, batch->sphere.y, batch->sphere.z }, 1.0f );
+		const pod::Vector3f world = limen::matrix::multiply( s.objects[object.slot].model, pod::Vector3f{ batch->sphere.x, batch->sphere.y, batch->sphere.z }, 1.0f );
 		s.pending.spheres.emplace_back( pod::Vector4f{ world.x, world.y, world.z, batch->sphere.w * 2.0f + 1.0f } );
 	}
 
@@ -571,16 +571,16 @@ bool uf::renderer::updateScene( SceneId id, bool emitters ) {
 		int64_t sent = 0;
 		for ( auto& batch : s.batches ) {
 			if ( !batch.sendCommands || !batch.drawable ) continue;
-			uf::renderer::backend->updateDraws( batch.drawable, batch.commands.data(), batch.commands.size() );
+			limen::renderer::backend->updateDraws( batch.drawable, batch.commands.data(), batch.commands.size() );
 			batch.sendCommands = false;
 			++sent;
 		}
-		uf::profile::count( "renderer draw commands sent", sent );
+		limen::profile::count( "renderer draw commands sent", sent );
 	}
 	if ( wasStale || s.materialsChanged || !s.uploaded ) {
 		rebuild = ::sendDifferences( id, A::TEXTURES, s.texturesSent, s.textures, s.uploaded ) || rebuild;
 		rebuild = ::sendDifferences( id, A::MATERIALS, s.materialsSent, s.materials, s.uploaded ) || rebuild;
-		if ( uf::renderer::caps().rt ) rebuild = ::sendDifferences( id, A::PT_EMITTERS, s.emitters, ::emittersOf( s, emitters ), s.uploaded ) || rebuild;
+		if ( limen::renderer::caps().rt ) rebuild = ::sendDifferences( id, A::PT_EMITTERS, s.emitters, ::emittersOf( s, emitters ), s.uploaded ) || rebuild;
 		s.materialsChanged = false;
 	}
 
@@ -592,7 +592,7 @@ bool uf::renderer::updateScene( SceneId id, bool emitters ) {
 	s.uploaded = true;
 	return rebuild;
 }
-bool uf::renderer::changedWithin( SceneId id, const pod::Vector4f& sphere ) {
+bool limen::renderer::changedWithin( SceneId id, const pod::Vector4f& sphere ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* s = ::sceneOf( id );
 	if ( !s ) return false;
@@ -603,12 +603,12 @@ bool uf::renderer::changedWithin( SceneId id, const pod::Vector4f& sphere ) {
 	}
 	return false;
 }
-bool uf::renderer::movedLastUpdate( SceneId id ) {
+bool limen::renderer::movedLastUpdate( SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto* s = ::sceneOf( id );
 	return s && s->moved;
 }
-void uf::renderer::dynamicRows( SceneId id, uf::stl::vector<uint32_t>& rows, uf::stl::vector<uint32_t>& triangles ) {
+void limen::renderer::dynamicRows( SceneId id, limen::stl::vector<uint32_t>& rows, limen::stl::vector<uint32_t>& triangles ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	rows.clear(); triangles.clear();
 	auto* s = ::sceneOf( id );
@@ -616,7 +616,7 @@ void uf::renderer::dynamicRows( SceneId id, uf::stl::vector<uint32_t>& rows, uf:
 	rows = s->dynamicRows;
 	triangles = s->dynamicTriangles;
 }
-bool uf::renderer::outlineObjects( ViewId view, const uf::stl::vector<ObjectId>& ids, PostParams values ) {
+bool limen::renderer::outlineObjects( ViewId view, const limen::stl::vector<ObjectId>& ids, PostParams values ) {
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );
 		auto& selected = values["selected"];
@@ -626,9 +626,9 @@ bool uf::renderer::outlineObjects( ViewId view, const uf::stl::vector<ObjectId>&
 		else values["count"] = { (double) selected.size() };
 	}
 	const bool any = values.count( "selected" ) > 0;
-	return uf::renderer::setPost( view, "outline", any, values );
+	return limen::renderer::setPost( view, "outline", any, values );
 }
-uf::renderer::SceneArrays uf::renderer::sceneArrays( SceneId id ) {
+limen::renderer::SceneArrays limen::renderer::sceneArrays( SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	SceneArrays arrays;
 	if ( auto* s = ::sceneOf( id ) ) {
@@ -639,7 +639,7 @@ uf::renderer::SceneArrays uf::renderer::sceneArrays( SceneId id ) {
 	}
 	return arrays;
 }
-void uf::renderer::forgetScenes() {
+void limen::renderer::forgetScenes() {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	::scenes.clear();
 	::objects.assign( 1, Object{} );
@@ -647,7 +647,7 @@ void uf::renderer::forgetScenes() {
 	::unused.clear();
 }
 
-void uf::renderer::destroyScene( SceneId id ) {
+void limen::renderer::destroyScene( SceneId id ) {
 	if ( !id ) return;
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );
@@ -656,22 +656,22 @@ void uf::renderer::destroyScene( SceneId id ) {
 			::scenes.erase( id );
 		}
 	}
-	uf::renderer::backend->destroyScene( id );
+	limen::renderer::backend->destroyScene( id );
 }
-bool uf::renderer::updateMesh( MeshId mesh, const uf::Mesh& given ) {
-	const bool recorded = uf::renderer::backend->updateMesh( mesh, given );
+bool limen::renderer::updateMesh( MeshId mesh, const limen::Mesh& given ) {
+	const bool recorded = limen::renderer::backend->updateMesh( mesh, given );
 	std::lock_guard<std::mutex> lock( ::mutex );
 	for ( auto& [ id, s ] : ::scenes ) for ( auto& batch : s.batches ) {
 		if ( batch.mesh != mesh || !batch.drawable ) continue;
 		pod::Instance::Addresses addresses;
-		if ( uf::renderer::backend->addressesOf ) uf::renderer::backend->addressesOf( batch.drawable, addresses );
+		if ( limen::renderer::backend->addressesOf ) limen::renderer::backend->addressesOf( batch.drawable, addresses );
 		batch.addresses = addresses;
 		batch.commands.clear(); // (sent whole again)
 		::touch( s, batch );
 	}
 	return recorded;
 }
-void uf::renderer::destroyMesh( MeshId mesh ) {
+void limen::renderer::destroyMesh( MeshId mesh ) {
 	if ( !mesh ) return;
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );
@@ -684,5 +684,5 @@ void uf::renderer::destroyMesh( MeshId mesh ) {
 			::touch( s, batch );
 		}
 	}
-	uf::renderer::backend->destroyMesh( mesh );
+	limen::renderer::backend->destroyMesh( mesh );
 }

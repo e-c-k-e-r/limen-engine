@@ -1,28 +1,28 @@
-#if UF_USE_FFX_FSR || UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 
 #include <cfloat>
 
-#include <uf/ext/ffx/fsr.h>
-#include <uf/ext/vulkan/rendermodes/deferred.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/engine/scene/scene.h>
+#include <limen/ext/ffx/fsr.h>
+#include <limen/ext/vulkan/rendermodes/deferred.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/scene/scene.h>
 
 #define FFX_FSR_BLOCK_SIZE 8
 #define FFX_FSR_MAX_WIDTH 3840
 #define FFX_FSR_MAX_HEIGHT 2160
 
-#if UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_SDK
 	#include <FidelityFX/host/backends/vk/ffx_vk.h>
 	
 	#define FFX_SDK_2 2
 	#define FFX_SDK_3 3
 	#define FFX_SDK_3_1 31
 
-	#undef UF_USE_FFX_SDK // (the makefile only flags that there is an SDK, which one is picked here)
-	#define UF_USE_FFX_SDK FFX_SDK_3_1
-	#define UF_USE_FFX_SDR_FRAME_INTERP 1
+	#undef LIMEN_USE_FFX_SDK // (the makefile only flags that there is an SDK, which one is picked here)
+	#define LIMEN_USE_FFX_SDK FFX_SDK_3_1
+	#define LIMEN_USE_FFX_SDR_FRAME_INTERP 1
 
-	#if UF_USE_FFX_SDK == FFX_SDK_2
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_2
 		#warning "Using FFX-FSR2"
 		#include <FidelityFX/host/ffx_fsr2.h>
 
@@ -60,7 +60,7 @@
 		#define FSR_InputExposure L"FSR2_InputExposure"
 		#define FSR_InputReactiveMap L"FSR2_InputReactiveMap"
 		#define FSR_TransparencyAndCompositionMap L"FSR2_TransparencyAndCompositionMap"
-	#elif UF_USE_FFX_SDK == FFX_SDK_3
+	#elif LIMEN_USE_FFX_SDK == FFX_SDK_3
 		#warning "Using FFX-FSR3"
 		#include <FidelityFX/host/ffx_fsr3.h>
 		#define FfxContext FfxFsr3Context
@@ -101,7 +101,7 @@
 		#define FSR_DilatedMotionVectors L"FSR_DilatedMotionVectors"
 		#define FSR_DilatedDepth L"FSR_DilatedDepth"
 		#define FSR_ReconstructedPrevNearestDepth L"FSR_ReconstructedPrevNearestDepth"
-	#elif UF_USE_FFX_SDK == FFX_SDK_3_1
+	#elif LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		#warning "Using FFX-FSR3.1"
 		#include <FidelityFX/host/ffx_fsr3upscaler.h>
 		#include <FidelityFX/host/ffx_frameinterpolation.h>
@@ -180,26 +180,26 @@
 	#define FSR_TransparencyAndCompositionMap L"FSR2_TransparencyAndCompositionMap"
 #endif
 
-#include <uf/utils/renderer/renderer.h>
-#include <uf/utils/camera/camera.h>
-#include <uf/utils/io/fmt.h>
+#include <limen/utils/renderer/renderer.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/io/fmt.h>
 
 namespace {
-	pod::Matrix4f jitterMatrix = uf::matrix::identity();
+	pod::Matrix4f jitterMatrix = limen::matrix::identity();
 
-	uf::stl::vector<uint8_t> scratchBuffer;
+	limen::stl::vector<uint8_t> scratchBuffer;
 	
 	FfxContext context;
 	FfxContextDescription contextDescription;
 
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	FfxSwapchain ffxSwapchain = nullptr;
 	FfxSwapchainReplacementFunctions ffxSwapchainFuncs = {};
 
 	ext::vulkan::Graphic compositor;
 
-	uf::stl::vector<uint8_t> scratchBufferFG;
-	uf::stl::vector<uint8_t> scratchBufferOF;
+	limen::stl::vector<uint8_t> scratchBufferFG;
+	limen::stl::vector<uint8_t> scratchBufferOF;
 
 	FfxFrameInterpolationContext contextFG;
 	FfxFrameInterpolationContextDescription contextDescriptionFG;
@@ -210,7 +210,7 @@ namespace {
 	struct {
 		ext::vulkan::Texture empty;
 		ext::vulkan::Texture output;
-	#if UF_USE_FFX_SDK == FFX_SDK_3_1
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		ext::vulkan::Texture outputComposited;
 		ext::vulkan::Texture dilatedMotionVectors;
 		ext::vulkan::Texture dilatedDepth;
@@ -221,8 +221,8 @@ namespace {
 	} resources;
 
 	void initializeResource( ext::vulkan::Texture& resource, uint32_t width = 0, uint32_t height = 0, VkImageUsageFlags usage = 0, VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL ) {
-		if ( width == 0 ) width = uf::renderer::settings::width;
-		if ( height == 0 ) height = uf::renderer::settings::height;
+		if ( width == 0 ) width = limen::renderer::settings::width;
+		if ( height == 0 ) height = limen::renderer::settings::height;
 		resource.mips = 0;
 		resource.destroy();
 		resource.fromBuffers(
@@ -237,7 +237,7 @@ namespace {
 		);
 	}
 
-	uf::stl::string FFX_ERROR_TO_STRING( FfxErrorCode code ) {
+	limen::stl::string FFX_ERROR_TO_STRING( FfxErrorCode code ) {
 		switch ( code ) {
 			case FFX_OK: return "OK"; break;
 			case FFX_ERROR_INVALID_POINTER: return "ERROR_INVALID_POINTER"; break;
@@ -259,9 +259,9 @@ namespace {
 		return FMT_FORMAT("{}", (void*) (intptr_t) code);
 	}
 
-	#define FFX_ERROR_CHECK(f) { auto error = f; if ( error != FFX_OK) UF_MSG_ERROR("FFX-FSR Error {}: {}", #f, FFX_ERROR_TO_STRING(error)); }
+	#define FFX_ERROR_CHECK(f) { auto error = f; if ( error != FFX_OK) LIMEN_MSG_ERROR("FFX-FSR Error {}: {}", #f, FFX_ERROR_TO_STRING(error)); }
 
-#if UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_SDK
 	FfxResource createFfxResource( const ext::vulkan::Texture& texture, const wchar_t* name, FfxResourceStates state = FFX_RESOURCE_STATE_COMPUTE_READ ) {
 		FfxResourceDescription desc = {};
 		desc.type = FFX_RESOURCE_TYPE_TEXTURE2D;
@@ -316,13 +316,13 @@ namespace {
 		if ( !renderMode.hasAttachment("output") && !renderMode.hasAttachment("color") ) return;	
 
 		pod::Vector2ui renderSize = {
-			renderMode.width > 0 ? renderMode.width : (uf::renderer::settings::width * renderMode.scale),
-			renderMode.height > 0 ? renderMode.height : (uf::renderer::settings::height * renderMode.scale),
+			renderMode.width > 0 ? renderMode.width : (limen::renderer::settings::width * renderMode.scale),
+			renderMode.height > 0 ? renderMode.height : (limen::renderer::settings::height * renderMode.scale),
 		};
 		dispatchParameters.renderSize.width = renderSize.x;
 		dispatchParameters.renderSize.height = renderSize.y;
 
-		auto& scene = uf::scene::current();
+		auto& scene = limen::scene::current();
 
 		auto& attachmentColor = renderMode.hasAttachment("output") ? renderMode.getAttachment("output") : renderMode.getAttachment("color");
 		auto& attachmentDepth = ( (ext::vulkan::DeferredRenderMode&) renderMode ).depthPyramid; // (the view's)
@@ -332,7 +332,7 @@ namespace {
 		dispatchParameters.motionVectorScale.x = renderSize.x;
 		dispatchParameters.motionVectorScale.y = renderSize.y;
 
-	#if UF_USE_FFX_SDK
+	#if LIMEN_USE_FFX_SDK
 		dispatchParameters.color = createFfxResource(attachmentColor, FSR_InputColor );
 		dispatchParameters.depth = createFfxResource(attachmentDepth, FSR_InputDepth );
 		
@@ -341,13 +341,13 @@ namespace {
 		dispatchParameters.reactive = createFfxResource(::resources.empty, FSR_InputReactiveMap);
 		dispatchParameters.transparencyAndComposition = createFfxResource(::resources.empty, FSR_TransparencyAndCompositionMap);
 
-		#if UF_USE_FFX_SDK == FFX_SDK_3_1
+		#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 			dispatchParameters.dilatedMotionVectors = createFfxResource(::resources.dilatedMotionVectors, FSR_DilatedMotionVectors);
 			dispatchParameters.dilatedDepth = createFfxResource(::resources.dilatedDepth, FSR_DilatedDepth);
 			dispatchParameters.reconstructedPrevNearestDepth = createFfxResource(::resources.reconstructedPrevNearestDepth, FSR_ReconstructedPrevNearestDepth);
 		#endif
 		
-		#if UF_USE_FFX_SDK == FFX_SDK_3
+		#if LIMEN_USE_FFX_SDK == FFX_SDK_3
 			dispatchParameters.upscaleOutput = createFfxResource(::resources.output, FSR_OutputUpscaledColor );
 		#else
 			dispatchParameters.output = createFfxResource(::resources.output, FSR_OutputUpscaledColor );
@@ -366,7 +366,7 @@ namespace {
 
 		auto& controller = scene.getController();
 		auto& camera = controller.getComponent<pod::Camera>();
-		const auto& projection = uf::camera::projection( camera );
+		const auto& projection = limen::camera::projection( camera );
 
 		dispatchParameters.jitterOffset.x = ext::fsr::jitter.x;
 		dispatchParameters.jitterOffset.y = ext::fsr::jitter.y;
@@ -374,7 +374,7 @@ namespace {
 		dispatchParameters.reset = ext::vulkan::states::frameAccumulateReset;
 		dispatchParameters.enableSharpening = ext::fsr::sharpness > 0.0f;
 		dispatchParameters.sharpness = ext::fsr::sharpness;
-		dispatchParameters.frameTimeDelta = uf::time::delta * 1000;
+		dispatchParameters.frameTimeDelta = limen::time::delta * 1000;
 		dispatchParameters.preExposure = 1.0f;
 		dispatchParameters.cameraFar = FLT_MAX;
 		dispatchParameters.cameraNear = projection(2,3);
@@ -385,7 +385,7 @@ namespace {
 	}
 
 	// finish filling out
-#if UF_USE_FFX_SDR_FRAME_INTERP
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP
 	void framegen( VkCommandBuffer commandBuffer ) {
 		if ( !ext::vulkan::hasRenderMode("", true) ) return;	
 		if ( !ext::vulkan::hasRenderMode("Swapchain", true) ) return;
@@ -393,18 +393,18 @@ namespace {
 		auto& renderMode = ext::vulkan::getRenderMode("", true);
 
 		pod::Vector2ui renderSize = {
-			renderMode.width > 0 ? renderMode.width : (uf::renderer::settings::width * renderMode.scale),
-			renderMode.height > 0 ? renderMode.height : (uf::renderer::settings::height * renderMode.scale),
+			renderMode.width > 0 ? renderMode.width : (limen::renderer::settings::width * renderMode.scale),
+			renderMode.height > 0 ? renderMode.height : (limen::renderer::settings::height * renderMode.scale),
 		};
 		pod::Vector2ui displaySize = {
-			swapchainRenderMode.width > 0 ? swapchainRenderMode.width : uf::renderer::settings::width,
-			swapchainRenderMode.height > 0 ? swapchainRenderMode.height : uf::renderer::settings::height,
+			swapchainRenderMode.width > 0 ? swapchainRenderMode.width : limen::renderer::settings::width,
+			swapchainRenderMode.height > 0 ? swapchainRenderMode.height : limen::renderer::settings::height,
 		};
 
-		auto& scene = uf::scene::current();
+		auto& scene = limen::scene::current();
 		auto& controller = scene.getController();
 		auto& camera = controller.getComponent<pod::Camera>();
-		const auto& projection = uf::camera::projection( camera );
+		const auto& projection = limen::camera::projection( camera );
 
 		// composite GUI onto output
 		{
@@ -412,14 +412,14 @@ namespace {
 			barrier(commandBuffer, ::resources.outputComposited.image);
 		}
 
-	#if UF_USE_FFX_SDK == FFX_SDK_3
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_3
 		FfxFsr3DispatchFrameGenerationPrepareDescription dispatchParameters = {};
 		dispatchParameters.commandList = ffxGetCommandListVK(commandBuffer);
 	
 		// ...		
 
 		FFX_ERROR_CHECK(ffxFsr3ContextDispatchFrameGenerationPrepare(&::context, &dispatchParameters));
-	#elif UF_USE_FFX_SDK == FFX_SDK_3_1
+	#elif LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		FfxFrameGenerationConfig fgConfig = {};
 		fgConfig.swapChain = ffxGetSwapchainVK(ext::vulkan::swapchain.swapChain);
 		fgConfig.frameGenerationEnabled = true;
@@ -456,7 +456,7 @@ namespace {
 		dispatchParameters.cameraFovAngleVertical = 2.0f * std::atan(1.0f / fabs(projection(1,1)));
 		dispatchParameters.viewSpaceToMetersFactor = 1.0f;
 
-		dispatchParameters.frameTimeDelta = uf::time::delta * 1000.0f;
+		dispatchParameters.frameTimeDelta = limen::time::delta * 1000.0f;
 		dispatchParameters.reset = ext::vulkan::states::frameAccumulateReset;
 
 		static uint64_t frameID = 0;
@@ -482,7 +482,7 @@ namespace {
 	}
 #endif
 
-#if UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	void computeOpticalFlow( VkCommandBuffer commandBuffer ) {
 		FfxOpticalflowDispatchDescription dispatchParameters = {};
 		dispatchParameters.commandList = ffxGetCommandListVK(commandBuffer);
@@ -514,7 +514,7 @@ namespace {
 #endif
 }
 
-uf::stl::string ext::fsr::preset = "native";
+limen::stl::string ext::fsr::preset = "native";
 pod::Vector2f ext::fsr::jitter = {};
 float ext::fsr::sharpness = 1.0f;
 float ext::fsr::jitterScale = 2.0f;
@@ -530,10 +530,10 @@ void ext::fsr::initialize() {
 			::scratchBuffer.resize(scratchSize);
 		}
 		if ( ext::fsr::frameInterpolation ) {
-		#if UF_USE_FFX_SDR_FRAME_INTERP
+		#if LIMEN_USE_FFX_SDR_FRAME_INTERP
 			::scratchBufferFG.resize(scratchSize);
 		#endif
-		#if UF_USE_FFX_SDK == FFX_SDK_3_1
+		#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 			::scratchBufferOF.resize(scratchSize);
 		#endif
 		}
@@ -543,26 +543,26 @@ void ext::fsr::initialize() {
 	if ( ext::fsr::frameUpscale ) {
 		::contextDescription.maxRenderSize.width = FFX_FSR_MAX_WIDTH;
 		::contextDescription.maxRenderSize.height = FFX_FSR_MAX_HEIGHT;
-	#if UF_USE_FFX_SDK >= FFX_SDK_3
-		::contextDescription.maxUpscaleSize.width = uf::renderer::settings::width;
-		::contextDescription.maxUpscaleSize.height = uf::renderer::settings::height;
+	#if LIMEN_USE_FFX_SDK >= FFX_SDK_3
+		::contextDescription.maxUpscaleSize.width = limen::renderer::settings::width;
+		::contextDescription.maxUpscaleSize.height = limen::renderer::settings::height;
 	#else
-		::contextDescription.displaySize.width = uf::renderer::settings::width;
-		::contextDescription.displaySize.height = uf::renderer::settings::height;
+		::contextDescription.displaySize.width = limen::renderer::settings::width;
+		::contextDescription.displaySize.height = limen::renderer::settings::height;
 	#endif
 		
 		// to-do: validate if motion vectors are rendered with jitter
 		//::contextDescription.flags = FFX_FSR_ENABLE_AUTO_EXPOSURE | FFX_FSR_ENABLE_MOTION_VECTORS_JITTER_CANCELLATION;
-	#if UF_USE_FFX_SDK == FFX_SDK_3
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_3
 		if ( !ext::fsr::frameInterpolation ) ::contextDescription.flags |= FFX_FSR3_ENABLE_UPSCALING_ONLY;
 		::contextDescription.backBufferFormat = ffxGetSurfaceFormatVK(ext::vulkan::settings::formats::color);
 	#endif
 
 		if ( ext::vulkan::settings::pipelines::hdr ) ::contextDescription.flags |= FFX_FSR_ENABLE_HIGH_DYNAMIC_RANGE;
-		if ( uf::matrix::reverseInfiniteProjection ) ::contextDescription.flags |= FFX_FSR_ENABLE_DEPTH_INVERTED | FFX_FSR_ENABLE_DEPTH_INFINITE;
+		if ( limen::matrix::reverseInfiniteProjection ) ::contextDescription.flags |= FFX_FSR_ENABLE_DEPTH_INVERTED | FFX_FSR_ENABLE_DEPTH_INFINITE;
 	}
 
-#if UF_USE_FFX_SDK
+#if LIMEN_USE_FFX_SDK
 	VkDeviceContext deviceContextVK = {};
 	deviceContextVK.vkDevice = ext::vulkan::device.logicalDevice;
 	deviceContextVK.vkPhysicalDevice = ext::vulkan::device.physicalDevice;
@@ -572,11 +572,11 @@ void ext::fsr::initialize() {
 
 	// setup context
 	if ( ext::fsr::frameUpscale ) {
-		#if UF_USE_FFX_SDK == FFX_SDK_3
+		#if LIMEN_USE_FFX_SDK == FFX_SDK_3
 			FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescription.backendInterfaceUpscaling, ffxDevice, ::scratchBuffer.data(), ::scratchBuffer.size(), 1 ));
 			FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescription.backendInterfaceSharedResources, ffxDevice, ::scratchBuffer.data(), ::scratchBuffer.size(), 1 ));
 			FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescription.backendInterfaceFrameInterpolation, ffxDevice, ::scratchBuffer.data(), ::scratchBuffer.size(), 1 ));
-		#elif UF_USE_FFX_SDK
+		#elif LIMEN_USE_FFX_SDK
 			FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescription.backendInterface, ffxDevice, ::scratchBuffer.data(), ::scratchBuffer.size(), 1 ));
 		#else
 			FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescription.callbacks, ::scratchBuffer.data(), ::scratchBuffer.size(), ext::vulkan::device.physicalDevice, &vkGetDeviceProcAddr ));
@@ -584,13 +584,13 @@ void ext::fsr::initialize() {
 		FFX_ERROR_CHECK(ffxContextCreate( &::context, &::contextDescription ));
 	}
 
-	#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+	#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	// setup frame interpolation context
 	if ( ext::fsr::frameInterpolation ) {
 		::contextDescriptionFG.maxRenderSize.width = FFX_FSR_MAX_WIDTH;
 		::contextDescriptionFG.maxRenderSize.height = FFX_FSR_MAX_HEIGHT;
-		::contextDescriptionFG.displaySize.width = uf::renderer::settings::width;
-		::contextDescriptionFG.displaySize.height = uf::renderer::settings::height;
+		::contextDescriptionFG.displaySize.width = limen::renderer::settings::width;
+		::contextDescriptionFG.displaySize.height = limen::renderer::settings::height;
 		::contextDescriptionFG.previousInterpolationSourceFormat = ffxGetSurfaceFormatVK( ext::vulkan::settings::pipelines::hdr ? ext::vulkan::enums::Format::HDR : ext::vulkan::enums::Format::SDR );
 		::contextDescriptionFG.backBufferFormat = ::contextDescriptionFG.previousInterpolationSourceFormat;
 	//	::contextDescriptionFG.backBufferFormat = ffxGetSurfaceFormatVK( ext::vulkan::settings::formats::color );
@@ -598,7 +598,7 @@ void ext::fsr::initialize() {
 		// to-do: validate if motion vectors are rendered with jitter
 		// ::contextDescriptionFG.flags = FFX_FRAMEINTERPOLATION_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS;
 		if ( ext::vulkan::settings::pipelines::hdr ) ::contextDescriptionFG.flags |= FFX_FRAMEINTERPOLATION_ENABLE_HDR_COLOR_INPUT;
-		if ( uf::matrix::reverseInfiniteProjection ) ::contextDescriptionFG.flags |= FFX_FRAMEINTERPOLATION_ENABLE_DEPTH_INVERTED | FFX_FRAMEINTERPOLATION_ENABLE_DEPTH_INFINITE;
+		if ( limen::matrix::reverseInfiniteProjection ) ::contextDescriptionFG.flags |= FFX_FRAMEINTERPOLATION_ENABLE_DEPTH_INVERTED | FFX_FRAMEINTERPOLATION_ENABLE_DEPTH_INFINITE;
 
 		FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescriptionFG.backendInterface, ffxDevice, ::scratchBufferFG.data(), ::scratchBufferFG.size(), 1 ));
 		FFX_ERROR_CHECK(ffxFrameInterpolationContextCreate( &::contextFG, &::contextDescriptionFG ));
@@ -608,8 +608,8 @@ void ext::fsr::initialize() {
 
 	// setup optical flow context
 	if ( ext::fsr::frameInterpolation ) {
-		::contextDescriptionOF.resolution.width = uf::renderer::settings::width;
-		::contextDescriptionOF.resolution.height = uf::renderer::settings::height;
+		::contextDescriptionOF.resolution.width = limen::renderer::settings::width;
+		::contextDescriptionOF.resolution.height = limen::renderer::settings::height;
 
 		FFX_ERROR_CHECK(ffxGetInterfaceVK( &::contextDescriptionOF.backendInterface, ffxDevice, ::scratchBufferOF.data(), ::scratchBufferOF.size(), 1 ));
 		FFX_ERROR_CHECK(ffxOpticalflowContextCreate( &::contextOF, &::contextDescriptionOF ));
@@ -620,7 +620,7 @@ void ext::fsr::initialize() {
 	{
 		::resources.output.format = ext::vulkan::settings::pipelines::hdr ? ext::vulkan::enums::Format::HDR : ext::vulkan::enums::Format::SDR;
 		::initializeResource( ::resources.output );
-	#if UF_USE_FFX_SDK == FFX_SDK_3_1
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		::resources.outputComposited.format = ext::vulkan::settings::pipelines::hdr ? ext::vulkan::enums::Format::HDR : ext::vulkan::enums::Format::SDR;
 		::resources.dilatedMotionVectors.format = ext::vulkan::enums::Format::R16G16_SFLOAT;
 		::resources.dilatedDepth.format = ext::vulkan::enums::Format::R32_SFLOAT;
@@ -629,8 +629,8 @@ void ext::fsr::initialize() {
 		::resources.opticalFlowSceneChangeDetection.format = ext::vulkan::enums::Format::R32_UINT;
 
 		uint32_t block_size = FFX_FSR_BLOCK_SIZE;
-		uint32_t ofWidth = (uf::renderer::settings::width + block_size) / block_size;
-		uint32_t ofHeight = (uf::renderer::settings::height + block_size) / block_size;
+		uint32_t ofWidth = (limen::renderer::settings::width + block_size) / block_size;
+		uint32_t ofHeight = (limen::renderer::settings::height + block_size) / block_size;
 
 		::initializeResource( ::resources.outputComposited );
 		::initializeResource( ::resources.dilatedMotionVectors );
@@ -643,7 +643,7 @@ void ext::fsr::initialize() {
 
 	// setup compositor
 	{
-		uf::Mesh mesh;
+		limen::Mesh mesh;
 		mesh.vertex.count = 3;
 
 		auto& blitter = ::compositor;
@@ -654,15 +654,15 @@ void ext::fsr::initialize() {
 
 		blitter.initializeMesh( mesh );
 
-		blitter.material.attachShader(uf::io::resolveURI(uf::io::root+"/shaders/display/compositor/comp.spv"), ext::vulkan::enums::Shader::COMPUTE);
+		blitter.material.attachShader(limen::io::resolveURI(limen::io::root+"/shaders/display/compositor/comp.spv"), ext::vulkan::enums::Shader::COMPUTE);
 
 		blitter.material.textures.clear();
 		blitter.material.addTexture( "samplerA" ).aliasTexture(::resources.output);
 		blitter.material.addTexture( "samplerB" ).aliasTexture(ext::vulkan::Texture2D::empty);
 		blitter.material.addTexture( "imageOutput" ).aliasTexture(::resources.outputComposited);
 
-		blitter.descriptor.bind.width = uf::renderer::settings::width;
-		blitter.descriptor.bind.height = uf::renderer::settings::height;
+		blitter.descriptor.bind.width = limen::renderer::settings::width;
+		blitter.descriptor.bind.height = limen::renderer::settings::height;
 		blitter.descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
 
 		blitter.update( blitter.descriptor );
@@ -685,20 +685,20 @@ void ext::fsr::tick() {
 	// update sizes
 	{
 		renderSize = {
-			renderMode.width > 0 ? renderMode.width : (uf::renderer::settings::width * renderMode.scale),
-			renderMode.height > 0 ? renderMode.height : (uf::renderer::settings::height * renderMode.scale),
+			renderMode.width > 0 ? renderMode.width : (limen::renderer::settings::width * renderMode.scale),
+			renderMode.height > 0 ? renderMode.height : (limen::renderer::settings::height * renderMode.scale),
 		};
 		displaySize = {
-			swapchainRenderMode.width > 0 ? swapchainRenderMode.width : uf::renderer::settings::width,
-			swapchainRenderMode.height > 0 ? swapchainRenderMode.height : uf::renderer::settings::height,
+			swapchainRenderMode.width > 0 ? swapchainRenderMode.width : limen::renderer::settings::width,
+			swapchainRenderMode.height > 0 ? swapchainRenderMode.height : limen::renderer::settings::height,
 		};
 	}
 
-	if ( uf::renderer::states::resized || ::resources.output.width != displaySize.x || ::resources.output.height != displaySize.y ) {
+	if ( limen::renderer::states::resized || ::resources.output.width != displaySize.x || ::resources.output.height != displaySize.y ) {
 		// recreate context
-	//	uf::renderer::states::rebuild = true;
+	//	limen::renderer::states::rebuild = true;
 		if ( ext::fsr::frameUpscale ) {
-		#if UF_USE_FFX_SDK >= FFX_SDK_3
+		#if LIMEN_USE_FFX_SDK >= FFX_SDK_3
 			::contextDescription.maxUpscaleSize.width = displaySize.x;
 			::contextDescription.maxUpscaleSize.height = displaySize.y;
 		#else
@@ -709,7 +709,7 @@ void ext::fsr::tick() {
 			FFX_ERROR_CHECK(ffxContextCreate( &::context, &::contextDescription ));
 		}
 
-		#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+		#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		// recreate frame interpolation context
 		if ( ext::fsr::frameInterpolation ) {
 			::contextDescriptionFG.displaySize.width = displaySize.x;
@@ -731,7 +731,7 @@ void ext::fsr::tick() {
 		// recreate resources
 		{
 			::initializeResource( ::resources.output, displaySize.x, displaySize.y );
-		#if UF_USE_FFX_SDK == FFX_SDK_3_1
+		#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 			uint32_t block_size = FFX_FSR_BLOCK_SIZE;
 			uint32_t ofWidth = (displaySize.x + block_size) / block_size;
 			uint32_t ofHeight = (displaySize.y + block_size) / block_size;
@@ -779,7 +779,7 @@ void ext::fsr::tick() {
 		jitter.y = ext::fsr::jitterScale * ext::fsr::jitter.y / (float) renderSize.y;
 
 		ext::fsr::jitter = jitter;
-		::jitterMatrix = uf::matrix::translate( uf::matrix::identity(), pod::Vector3f{ jitter.x, jitter.y, 0 } );
+		::jitterMatrix = limen::matrix::translate( limen::matrix::identity(), pod::Vector3f{ jitter.x, jitter.y, 0 } );
 	}
 }
 void ext::fsr::render() {
@@ -794,10 +794,10 @@ void ext::fsr::render( VkCommandBuffer commandBuffer ) {
 		upscale( commandBuffer );
 	}
 	if ( ext::fsr::frameInterpolation ) {
-	#if UF_USE_FFX_SDK == FFX_SDK_3_1
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		computeOpticalFlow( commandBuffer );
 	#endif
-	#if UF_USE_FFX_SDR_FRAME_INTERP
+	#if LIMEN_USE_FFX_SDR_FRAME_INTERP
 		framegen( commandBuffer );
 	#endif
 	}
@@ -810,7 +810,7 @@ void ext::fsr::terminate() {
 		FFX_ERROR_CHECK(ffxContextDestroy( &::context ));
 	}
 	// destroy framegen context
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	if ( ext::fsr::frameInterpolation ) {
 		FFX_ERROR_CHECK(ffxFrameInterpolationContextDestroy( &::contextFG ));
 		FFX_ERROR_CHECK(ffxOpticalflowContextDestroy( &::contextOF ));
@@ -821,7 +821,7 @@ void ext::fsr::terminate() {
 	// destroy resources
 	{
 		::resources.output.destroy();
-	#if UF_USE_FFX_SDK == FFX_SDK_3_1
+	#if LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 		::resources.outputComposited.destroy();
 		::resources.dilatedMotionVectors.destroy();
 		::resources.dilatedDepth.destroy();
@@ -839,7 +839,7 @@ void ext::fsr::terminate() {
 }
 
 VkResult ext::fsr::acquireNextImage( uint32_t* imageIndex, VkSemaphore presentCompleteSemaphore, VkFence acquireFence ) {
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	if ( ext::fsr::frameInterpolation && ::ffxSwapchainFuncs.acquireNextImageKHR ) {
 		return ::ffxSwapchainFuncs.acquireNextImageKHR( ext::vulkan::device, ext::vulkan::swapchain.swapChain, VK_DEFAULT_FENCE_TIMEOUT, presentCompleteSemaphore, acquireFence, imageIndex );
 	}
@@ -859,7 +859,7 @@ VkResult ext::fsr::queuePresent( VkQueue queue, uint32_t imageIndex, VkSemaphore
 		presentInfo.waitSemaphoreCount = 1;
 	}
 
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	if ( ext::fsr::frameInterpolation && ::ffxSwapchainFuncs.queuePresentKHR ) {
 		return ::ffxSwapchainFuncs.queuePresentKHR(queue, &presentInfo);
 	}
@@ -869,7 +869,7 @@ VkResult ext::fsr::queuePresent( VkQueue queue, uint32_t imageIndex, VkSemaphore
 }
 
 VkResult ext::fsr::createSwapchain( VkDevice device, VkSwapchainCreateInfoKHR* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkSwapchainKHR* pSwapchain ) {
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	if ( ext::fsr::frameInterpolation && !::ffxSwapchainFuncs.createSwapchainFFX ) {
 		VkDeviceContext deviceContextVK = {};
 		deviceContextVK.vkDevice = device;
@@ -908,7 +908,7 @@ VkResult ext::fsr::createSwapchain( VkDevice device, VkSwapchainCreateInfoKHR* p
 	return vkCreateSwapchainKHR( device, pCreateInfo, pAllocator, pSwapchain );
 }
 void ext::fsr::destroySwapchain( VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* pAllocator ) {
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	if ( ext::fsr::frameInterpolation && ::ffxSwapchainFuncs.destroySwapchainKHR ) {
 		::ffxSwapchainFuncs.destroySwapchainKHR(device, swapchain, pAllocator);
 		return;
@@ -917,7 +917,7 @@ void ext::fsr::destroySwapchain( VkDevice device, VkSwapchainKHR swapchain, cons
 	vkDestroySwapchainKHR( device, swapchain, pAllocator );
 }
 VkResult ext::fsr::getSwapchainImages( VkDevice device, VkSwapchainKHR swapchain, uint32_t* pSwapchainImageCount, VkImage* pSwapchainImages ) {
-#if UF_USE_FFX_SDR_FRAME_INTERP && UF_USE_FFX_SDK == FFX_SDK_3_1
+#if LIMEN_USE_FFX_SDR_FRAME_INTERP && LIMEN_USE_FFX_SDK == FFX_SDK_3_1
 	if ( ext::fsr::frameInterpolation && ::ffxSwapchainFuncs.getSwapchainImagesKHR ) {
 		return ::ffxSwapchainFuncs.getSwapchainImagesKHR(device, swapchain, pSwapchainImageCount, pSwapchainImages);
 	}

@@ -1,6 +1,6 @@
-#include <uf/spec/terminal/terminal.h>
+#include <limen/spec/terminal/terminal.h>
 
-#ifdef UF_ENV_DREAMCAST
+#ifdef LIMEN_ENV_DREAMCAST
 
 void spec::Terminal::clear() {
 	spec::uni::Terminal::clear();

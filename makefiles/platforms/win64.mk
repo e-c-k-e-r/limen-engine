@@ -1,6 +1,6 @@
-FLAGS 				+= -DUF_DEV_ENV
+FLAGS 				+= -DLIMEN_DEV_ENV
 
-ifneq (,$(findstring UF_DEV_ENV,$(FLAGS)))
+ifneq (,$(findstring LIMEN_DEV_ENV,$(FLAGS)))
 	REQ_DEPS 			+= meshoptimizer toml xatlas curl dc:texconv ffx:sdk openvr valve lgs # vall_e cpptrace # ncurses draco discord ultralight-ux
 	FLAGS 				+= -march=native -g # -flto # -g
 	# libvolta only when it's been dropped in: libvolta.dll.a in engine/lib/win64/, volta.dll in bin/exe/lib/win64/ (built in MSYS2 MINGW64: ~/Programs/volta-engine docs/LIBRARY.md "Windows")
@@ -10,7 +10,7 @@ ifneq (,$(findstring UF_DEV_ENV,$(FLAGS)))
 endif
 
 REQ_DEPS 			+= $(if $(RENDERER),$(RENDERER),vulkan opengl pvr) json:nlohmann zlib lz4 luajit simd ctti gltf imgui fmt ttf openal ogg wav adp pcm
-FLAGS 				+= -DUF_ENV_WINDOWS -DUF_ENV_WIN64 -DWIN32_LEAN_AND_MEAN
+FLAGS 				+= -DLIMEN_ENV_WINDOWS -DLIMEN_ENV_WIN64 -DWIN32_LEAN_AND_MEAN
 DEPS 				+= -lgdi32 -ldwmapi -lws2_32 # ws2_32: the io::socket winsock backend
 LINKS 				+= #-Wl,-subsystem,windows
 INCS 				:= -I./dep/master/include $(INCS)
@@ -41,7 +41,7 @@ ifneq (,$(findstring luajit,$(REQ_DEPS)))
 endif
 
 # Target Compilation Overrides
-$(EX_DLL): FLAGS += -DUF_EXPORTS
+$(EX_DLL): FLAGS += -DLIMEN_EXPORTS
 $(EX_DLL): $(OBJS_DLL)
 	$(CXX) $(FLAGS) -shared -o $(EX_DLL) -Wl,--out-implib=$(IM_DLL)$(SLIB_EXTENSION) $(OBJS_DLL) $(LIBS) $(INCS) $(LINKS)
 	@echo -n $(ARCH) > "./bin/exe/default/arch"
@@ -49,5 +49,5 @@ $(EX_DLL): $(OBJS_DLL)
 	$(if $(RENDERER),@echo -n $(RENDERER) > "./bin/exe/default/renderer")
 
 $(EXT_EX_DLL): FLAGS += -DEXT_EXPORTS
-$(EXT_EX_DLL): $(OBJS_EXT_DLL)
+$(EXT_EX_DLL): $(EX_DLL) $(OBJS_EXT_DLL)
 	$(CXX) $(FLAGS) -shared -o $(EXT_EX_DLL) -Wl,--out-implib=$(EXT_IM_DLL)$(SLIB_EXTENSION) $(OBJS_EXT_DLL) $(EXT_LIBS) $(EXT_INCS) $(EXT_LINKS)

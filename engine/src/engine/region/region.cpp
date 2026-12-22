@@ -1,5 +1,5 @@
-// a world's regions, the policies that score them and the streamer, see uf/engine/region/region.h
-#include <uf/engine/region/region.h>
+// a world's regions, the policies that score them and the streamer, see limen/engine/region/region.h
+#include <limen/engine/region/region.h>
 
 #include <algorithm>
 #include <cmath>
@@ -12,10 +12,10 @@ namespace {
 
 	// the nearest of the viewpoints to a region by `measure`
 	template<typename Measure>
-	void scoreAll( const uf::region::Map& map, const uf::stl::vector<uf::region::Viewpoint>& viewpoints, float limit, uf::stl::vector<uf::region::Score>& out, Measure&& measure ) {
+	void scoreAll( const limen::region::Map& map, const limen::stl::vector<limen::region::Viewpoint>& viewpoints, float limit, limen::stl::vector<limen::region::Score>& out, Measure&& measure ) {
 		out.clear();
 		if ( viewpoints.empty() ) return;
-		for ( uf::region::Id id = 0; id < map.size(); ++id ) {
+		for ( limen::region::Id id = 0; id < map.size(); ++id ) {
 			float best = INFINITE;
 			for ( auto& viewpoint : viewpoints ) best = std::min( best, measure( map.at( id ), viewpoint ) );
 			if ( best <= limit ) out.push_back( { id, best } );
@@ -23,24 +23,24 @@ namespace {
 	}
 }
 
-bool uf::region::Bounds::contains( const pod::Vector3f& p ) const {
+bool limen::region::Bounds::contains( const pod::Vector3f& p ) const {
 	return valid && lo.x <= p.x && p.x <= hi.x && lo.y <= p.y && p.y <= hi.y && lo.z <= p.z && p.z <= hi.z;
 }
-float uf::region::Bounds::distance( const pod::Vector3f& p ) const {
+float limen::region::Bounds::distance( const pod::Vector3f& p ) const {
 	const float x = std::max( std::max( lo.x - p.x, p.x - hi.x ), 0.0f );
 	const float y = std::max( std::max( lo.y - p.y, p.y - hi.y ), 0.0f );
 	const float z = std::max( std::max( lo.z - p.z, p.z - hi.z ), 0.0f );
 	return std::sqrt( x * x + y * y + z * z );
 }
-bool uf::region::Bounds::overlaps( const Bounds& other ) const {
+bool limen::region::Bounds::overlaps( const Bounds& other ) const {
 	return valid && other.valid && lo.x <= other.hi.x && other.lo.x <= hi.x && lo.y <= other.hi.y && other.lo.y <= hi.y && lo.z <= other.hi.z && other.lo.z <= hi.z;
 }
 
-float uf::region::Bounds::volume() const {
+float limen::region::Bounds::volume() const {
 	return valid ? std::max( hi.x - lo.x, 0.0f ) * std::max( hi.y - lo.y, 0.0f ) * std::max( hi.z - lo.z, 0.0f ) : 0.0f;
 }
 
-uf::region::Id uf::region::Map::add( const Region& region ) {
+limen::region::Id limen::region::Map::add( const Region& region ) {
 	const Id id = (Id) regions.size();
 	regions.emplace_back( region );
 	links.emplace_back();
@@ -49,7 +49,7 @@ uf::region::Id uf::region::Map::add( const Region& region ) {
 	sees.emplace_back();
 	return id;
 }
-uf::region::Id uf::region::Map::ensure( uint64_t key, const Region& region ) {
+limen::region::Id limen::region::Map::ensure( uint64_t key, const Region& region ) {
 	auto found = keys.find( key );
 	if ( found != keys.end() ) return found->second;
 	const Id id = add( region );
@@ -57,16 +57,16 @@ uf::region::Id uf::region::Map::ensure( uint64_t key, const Region& region ) {
 	keys.emplace( key, id );
 	return id;
 }
-uf::region::Id uf::region::Map::find( uint64_t key ) const {
+limen::region::Id limen::region::Map::find( uint64_t key ) const {
 	auto found = keys.find( key );
 	return found == keys.end() ? NONE : found->second;
 }
-void uf::region::Map::link( Id a, Id b ) {
+void limen::region::Map::link( Id a, Id b ) {
 	if ( a == b || !has( a ) || !has( b ) ) return;
 	const pod::Vector3f ca = regions[a].center(), cb = regions[b].center();
 	link( a, b, { ( ca.x + cb.x ) * 0.5f, ( ca.y + cb.y ) * 0.5f, ( ca.z + cb.z ) * 0.5f } );
 }
-void uf::region::Map::link( Id a, Id b, const pod::Vector3f& at, float radius ) {
+void limen::region::Map::link( Id a, Id b, const pod::Vector3f& at, float radius ) {
 	if ( a == b || !has( a ) || !has( b ) ) return;
 	auto join = [&]( Id from, Id to ) {
 		auto& list = links[from];
@@ -77,19 +77,19 @@ void uf::region::Map::link( Id a, Id b, const pod::Vector3f& at, float radius ) 
 	};
 	join( a, b ); join( b, a );
 }
-const uf::stl::vector<uf::region::Id>& uf::region::Map::neighbours( Id id ) const {
-	static const uf::stl::vector<Id> none;
+const limen::stl::vector<limen::region::Id>& limen::region::Map::neighbours( Id id ) const {
+	static const limen::stl::vector<Id> none;
 	return has( id ) ? links[id] : none;
 }
-const uf::stl::vector<pod::Vector3f>& uf::region::Map::portals( Id id ) const {
-	static const uf::stl::vector<pod::Vector3f> none;
+const limen::stl::vector<pod::Vector3f>& limen::region::Map::portals( Id id ) const {
+	static const limen::stl::vector<pod::Vector3f> none;
 	return has( id ) ? points[id] : none;
 }
-const uf::stl::vector<float>& uf::region::Map::radii( Id id ) const {
-	static const uf::stl::vector<float> none;
+const limen::stl::vector<float>& limen::region::Map::radii( Id id ) const {
+	static const limen::stl::vector<float> none;
 	return has( id ) ? widths[id] : none;
 }
-uf::region::Id uf::region::Map::locate( const pod::Vector3f& point, float slack ) const {
+limen::region::Id limen::region::Map::locate( const pod::Vector3f& point, float slack ) const {
 	Id best = NONE;
 	float volume = INFINITE;
 	for ( Id id = 0; id < regions.size(); ++id ) {
@@ -106,27 +106,27 @@ uf::region::Id uf::region::Map::locate( const pod::Vector3f& point, float slack 
 	}
 	return best;
 }
-void uf::region::Map::clear() {
+void limen::region::Map::clear() {
 	regions.clear(); links.clear(); points.clear(); widths.clear(); sees.clear(); keys.clear();
 }
-void uf::region::Map::see( Id from, Id to ) {
+void limen::region::Map::see( Id from, Id to ) {
 	if ( !has( from ) || !has( to ) ) return;
 	auto& list = sees[from];
 	if ( std::find( list.begin(), list.end(), to ) == list.end() ) list.push_back( to );
 }
-const uf::stl::vector<uf::region::Id>& uf::region::Map::visible( Id id ) const {
-	static const uf::stl::vector<Id> none;
+const limen::stl::vector<limen::region::Id>& limen::region::Map::visible( Id id ) const {
+	static const limen::stl::vector<Id> none;
 	return has( id ) ? sees[id] : none;
 }
 
-void uf::region::Map::overlapping( const Bounds& box, uf::stl::vector<Id>& out ) const {
+void limen::region::Map::overlapping( const Bounds& box, limen::stl::vector<Id>& out ) const {
 	out.clear();
 	for ( Id id = 0; id < regions.size(); ++id ) if ( regions[id].bounds.overlaps( box ) ) out.push_back( id );
 }
 
-void uf::region::scoreByOverlap( size_t regions, const uf::stl::vector<uf::stl::vector<Id>>& overlapped, const uf::stl::vector<Score>& scores, uf::stl::vector<Score>& out ) {
+void limen::region::scoreByOverlap( size_t regions, const limen::stl::vector<limen::stl::vector<Id>>& overlapped, const limen::stl::vector<Score>& scores, limen::stl::vector<Score>& out ) {
 	out.clear();
-	uf::stl::vector<float> byRegion( regions, std::numeric_limits<float>::max() );
+	limen::stl::vector<float> byRegion( regions, std::numeric_limits<float>::max() );
 	for ( auto& score : scores ) if ( score.id < regions ) byRegion[score.id] = std::min( byRegion[score.id], score.value );
 	for ( size_t box = 0; box < overlapped.size(); ++box ) {
 		float least = std::numeric_limits<float>::max();
@@ -135,11 +135,11 @@ void uf::region::scoreByOverlap( size_t regions, const uf::stl::vector<uf::stl::
 	}
 }
 
-void uf::region::scoreByPvs( const Map& map, const uf::stl::vector<Viewpoint>& viewpoints, float limit, uf::stl::vector<Score>& out, float slack ) {
+void limen::region::scoreByPvs( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, float limit, limen::stl::vector<Score>& out, float slack ) {
 	out.clear();
-	uf::stl::vector<float> best( map.size(), std::numeric_limits<float>::max() );
+	limen::stl::vector<float> best( map.size(), std::numeric_limits<float>::max() );
 	for ( auto& viewpoint : viewpoints ) {
-		uf::stl::vector<Id> own;
+		limen::stl::vector<Id> own;
 		// the boxes of a BSP are whole units and a viewer isn't: a viewpoint at the edge of a cluster's union box is in it
         for ( Id id = 0; id < map.size(); ++id ) if ( map.at( id ).bounds.valid && map.at( id ).bounds.distance( viewpoint.position ) <= 0.25f ) own.push_back( id );
 		if ( own.empty() ) {
@@ -149,7 +149,7 @@ void uf::region::scoreByPvs( const Map& map, const uf::stl::vector<Viewpoint>& v
 		for ( Id from : own ) {
 			best[from] = 0.0f;
 			for ( Id to : map.visible( from ) ) {
-				const float away = map.at( to ).bounds.valid ? map.at( to ).bounds.distance( viewpoint.position ) : uf::vector::norm( map.at( to ).center() - viewpoint.position );
+				const float away = map.at( to ).bounds.valid ? map.at( to ).bounds.distance( viewpoint.position ) : limen::vector::norm( map.at( to ).center() - viewpoint.position );
 				if ( away <= limit ) best[to] = std::min( best[to], away );
 			}
 		}
@@ -157,13 +157,13 @@ void uf::region::scoreByPvs( const Map& map, const uf::stl::vector<Viewpoint>& v
 	for ( Id id = 0; id < map.size(); ++id ) if ( best[id] < std::numeric_limits<float>::max() ) out.push_back( Score{ id, best[id] } );
 }
 
-void uf::region::scoreByDistance( const Map& map, const uf::stl::vector<Viewpoint>& viewpoints, float limit, uf::stl::vector<Score>& out ) {
+void limen::region::scoreByDistance( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, float limit, limen::stl::vector<Score>& out ) {
 	scoreAll( map, viewpoints, limit, out, []( const Region& region, const Viewpoint& viewpoint ) {
-		return region.bounds.valid ? region.bounds.distance( viewpoint.position ) : uf::vector::distance( region.anchor, viewpoint.position );
+		return region.bounds.valid ? region.bounds.distance( viewpoint.position ) : limen::vector::distance( region.anchor, viewpoint.position );
 	});
 }
 
-int uf::region::levelByDistance( float distance, float load, float whole, int previous ) {
+int limen::region::levelByDistance( float distance, float load, float whole, int previous ) {
 	if ( distance <= whole ) return 0;
 	const float ratio = load > 0.0f ? distance / load : 1.0f;
 	const int level = ratio > 0.775f ? 3 : ratio > 0.548f ? 2 : ratio > 0.316f ? 1 : 0;
@@ -173,10 +173,10 @@ int uf::region::levelByDistance( float distance, float load, float whole, int pr
 	return ratio > lowest && ratio <= highest ? previous : level;
 }
 
-void uf::region::scoreByHops( const Map& map, const uf::stl::vector<Viewpoint>& viewpoints, uint32_t hops, uf::stl::vector<Score>& out, float slack ) {
+void limen::region::scoreByHops( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, uint32_t hops, limen::stl::vector<Score>& out, float slack ) {
 	out.clear();
-	uf::stl::vector<uint32_t> reached( map.size(), std::numeric_limits<uint32_t>::max() );
-	uf::stl::vector<Id> frontier, next;
+	limen::stl::vector<uint32_t> reached( map.size(), std::numeric_limits<uint32_t>::max() );
+	limen::stl::vector<Id> frontier, next;
 	for ( auto& viewpoint : viewpoints ) {
 		const Id id = map.has( viewpoint.region ) ? viewpoint.region : map.locate( viewpoint.position, slack );
 		if ( !map.has( id ) || reached[id] == 0 ) continue;
@@ -196,16 +196,16 @@ void uf::region::scoreByHops( const Map& map, const uf::stl::vector<Viewpoint>& 
 	}
 }
 
-void uf::region::scoreByPath( const Map& map, const uf::stl::vector<Viewpoint>& viewpoints, float limit, uf::stl::vector<Score>& out, float slack ) {
+void limen::region::scoreByPath( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, float limit, limen::stl::vector<Score>& out, float slack ) {
 	out.clear();
 	// dijkstra from every viewpoint's region at once: a region's state is its cost and the portal it was entered by, where the way on starts
 	struct Item {
 		float cost; Id id;
 		bool operator>( const Item& other ) const { return cost > other.cost || ( cost == other.cost && id > other.id ); }
 	};
-	std::priority_queue<Item, uf::stl::vector<Item>, std::greater<Item>> queue;
-	uf::stl::vector<float> cost( map.size(), INFINITE );
-	uf::stl::vector<pod::Vector3f> arrival( map.size() );
+	std::priority_queue<Item, limen::stl::vector<Item>, std::greater<Item>> queue;
+	limen::stl::vector<float> cost( map.size(), INFINITE );
+	limen::stl::vector<pod::Vector3f> arrival( map.size() );
 	for ( auto& viewpoint : viewpoints ) {
 		const Id id = map.has( viewpoint.region ) ? viewpoint.region : map.locate( viewpoint.position, slack );
 		if ( !map.has( id ) ) continue;
@@ -221,7 +221,7 @@ void uf::region::scoreByPath( const Map& map, const uf::stl::vector<Viewpoint>& 
 		const auto& next = map.neighbours( item.id );
 		const auto& at = map.portals( item.id );
 		for ( size_t i = 0; i < next.size(); ++i ) {
-			const float through = item.cost + uf::vector::distance( arrival[item.id], at[i] );
+			const float through = item.cost + limen::vector::distance( arrival[item.id], at[i] );
 			if ( through >= cost[next[i]] || through > limit ) continue;
 			cost[next[i]] = through; arrival[next[i]] = at[i];
 			queue.push( { through, next[i] } );
@@ -237,7 +237,7 @@ namespace {
 		bool round() const { return half >= 3.14159265f; }
 	};
 	float angleBetween( const pod::Vector3f& a, const pod::Vector3f& b ) {
-		return std::acos( std::clamp( uf::vector::dot( a, b ), -1.0f, 1.0f ) );
+		return std::acos( std::clamp( limen::vector::dot( a, b ), -1.0f, 1.0f ) );
 	}
 	// whether `inner` is all in `outer`
 	bool contains( const Cone& outer, const Cone& inner ) {
@@ -255,7 +255,7 @@ namespace {
 		if ( out.half >= 3.14159265f ) { out.half = 4.0f; return out; }
 		// from a's axis towards b's, where the cone that has both is centred
 		const float s = ( out.half - a.half ) / theta, sine = std::sin( theta );
-		out.axis = uf::vector::normalize( a.axis * ( std::sin( ( 1.0f - s ) * theta ) / sine ) + b.axis * ( std::sin( s * theta ) / sine ) );
+		out.axis = limen::vector::normalize( a.axis * ( std::sin( ( 1.0f - s ) * theta ) / sine ) + b.axis * ( std::sin( s * theta ) / sine ) );
 		return out;
 	}
 	// two cones' overlap approximated as a cone, the overlap of two caps is not a cap; false if none
@@ -270,22 +270,22 @@ namespace {
 		const float at = ( low + high ) * 0.5f;
 		const float s = at / theta;
 		const float sine = std::sin( theta );
-		out.axis = uf::vector::normalize( a.axis * ( std::sin( ( 1.0f - s ) * theta ) / sine ) + b.axis * ( std::sin( s * theta ) / sine ) );
+		out.axis = limen::vector::normalize( a.axis * ( std::sin( ( 1.0f - s ) * theta ) / sine ) + b.axis * ( std::sin( s * theta ) / sine ) );
 		out.half = ( high - low ) * 0.5f;
 		return true;
 	}
 }
 
-void uf::region::scoreByView( const Map& map, const uf::stl::vector<Viewpoint>& viewpoints, float range, uf::stl::vector<Score>& out, float slack ) {
+void limen::region::scoreByView( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, float range, limen::stl::vector<Score>& out, float slack ) {
 	out.clear();
-	uf::stl::vector<float> best( map.size(), INFINITE );
+	limen::stl::vector<float> best( map.size(), INFINITE );
 	for ( auto& viewpoint : viewpoints ) {
 		const Id start = map.has( viewpoint.region ) ? viewpoint.region : map.locate( viewpoint.position, slack );
 		if ( !map.has( start ) ) continue;
 		const pod::Vector3f eye = viewpoint.position;
 		struct Step { Id region; Cone cone; float cost; };
-		uf::stl::vector<Step> stack;
-		uf::stl::vector<uf::stl::vector<Cone>> seen( map.size() );
+		limen::stl::vector<Step> stack;
+		limen::stl::vector<limen::stl::vector<Cone>> seen( map.size() );
 		Cone everywhere;
 		constexpr size_t MAX_VIEWS = 6, MAX_STEPS = 200000;
 		size_t steps = 0;
@@ -300,7 +300,7 @@ void uf::region::scoreByView( const Map& map, const uf::stl::vector<Viewpoint>& 
 			for ( size_t i = 0; i < next.size(); ++i ) {
 				const float radius = width[i] > 0.0f ? width[i] : 1.0f;
 				const pod::Vector3f line = at[i] - eye;
-				const float distance = uf::vector::norm( line );
+				const float distance = limen::vector::norm( line );
 				if ( distance - radius > range ) continue;
 				Cone portal;
 				if ( distance > radius ) { portal.axis = line / distance; portal.half = std::asin( std::min( radius / distance, 1.0f ) ); }
@@ -325,8 +325,8 @@ void uf::region::scoreByView( const Map& map, const uf::stl::vector<Viewpoint>& 
 	for ( Id id = 0; id < map.size(); ++id ) if ( best[id] <= range ) out.push_back( { id, best[id] } );
 }
 
-void uf::region::mergeScores( const uf::stl::vector<Score>& a, const uf::stl::vector<Score>& b, float scale, uf::stl::vector<Score>& out ) {
-	uf::stl::unordered_map<Id, float> best;
+void limen::region::mergeScores( const limen::stl::vector<Score>& a, const limen::stl::vector<Score>& b, float scale, limen::stl::vector<Score>& out ) {
+	limen::stl::unordered_map<Id, float> best;
 	for ( auto& score : a ) { auto it = best.find( score.id ); if ( it == best.end() ) best.emplace( score.id, score.value ); else it->second = std::min( it->second, score.value ); }
 	for ( auto& score : b ) { const float value = score.value * scale; auto it = best.find( score.id ); if ( it == best.end() ) best.emplace( score.id, value ); else it->second = std::min( it->second, value ); }
 	out.clear();
@@ -334,16 +334,16 @@ void uf::region::mergeScores( const uf::stl::vector<Score>& a, const uf::stl::ve
 	std::sort( out.begin(), out.end(), []( const Score& l, const Score& r ) { return l.id < r.id; } );
 }
 
-pod::Vector3i uf::region::Grid::cellOf( const pod::Vector3f& position ) const {
+pod::Vector3i limen::region::Grid::cellOf( const pod::Vector3f& position ) const {
 	return { (int32_t) std::floor( ( position.x - origin.x ) / size.x + 0.5f ), (int32_t) std::floor( ( position.y - origin.y ) / size.y + 0.5f ), (int32_t) std::floor( ( position.z - origin.z ) / size.z + 0.5f ) };
 }
-uint64_t uf::region::Grid::key( const pod::Vector3i& cell ) const {
+uint64_t limen::region::Grid::key( const pod::Vector3i& cell ) const {
 	return ( (uint64_t) ( cell.x + KEY_BIAS ) & 0x1FFFFF ) | ( ( (uint64_t) ( cell.y + KEY_BIAS ) & 0x1FFFFF ) << 21 ) | ( ( (uint64_t) ( cell.z + KEY_BIAS ) & 0x1FFFFF ) << 42 );
 }
-pod::Vector3i uf::region::Grid::cell( uint64_t key ) const {
+pod::Vector3i limen::region::Grid::cell( uint64_t key ) const {
 	return { (int32_t) ( (int64_t) ( key & 0x1FFFFF ) - KEY_BIAS ), (int32_t) ( (int64_t) ( ( key >> 21 ) & 0x1FFFFF ) - KEY_BIAS ), (int32_t) ( (int64_t) ( ( key >> 42 ) & 0x1FFFFF ) - KEY_BIAS ) };
 }
-uf::region::Region uf::region::Grid::region( const pod::Vector3i& cell ) const {
+limen::region::Region limen::region::Grid::region( const pod::Vector3i& cell ) const {
 	Region region;
 	const pod::Vector3f middle = { origin.x + cell.x * size.x, origin.y + cell.y * size.y, origin.z + cell.z * size.z };
 	region.anchor = middle;
@@ -353,11 +353,11 @@ uf::region::Region uf::region::Grid::region( const pod::Vector3i& cell ) const {
 	return region;
 }
 
-void uf::region::scoreGrid( Map& map, const Grid& grid, const uf::stl::vector<Viewpoint>& viewpoints, const pod::Vector3f& reach, float limit, uf::stl::vector<Score>& out ) {
+void limen::region::scoreGrid( Map& map, const Grid& grid, const limen::stl::vector<Viewpoint>& viewpoints, const pod::Vector3f& reach, float limit, limen::stl::vector<Score>& out ) {
 	out.clear();
 	if ( reach.x <= 0.0f || reach.y <= 0.0f || reach.z <= 0.0f ) return;
 	const float scale = std::max( limit, 0.0f );
-	uf::stl::unordered_map<uint64_t, float> best;
+	limen::stl::unordered_map<uint64_t, float> best;
 	for ( auto& viewpoint : viewpoints ) {
 		const pod::Vector3f lo = { viewpoint.position.x - reach.x * scale, viewpoint.position.y - reach.y * scale, viewpoint.position.z - reach.z * scale };
 		const pod::Vector3f hi = { viewpoint.position.x + reach.x * scale, viewpoint.position.y + reach.y * scale, viewpoint.position.z + reach.z * scale };
@@ -376,47 +376,47 @@ void uf::region::scoreGrid( Map& map, const Grid& grid, const uf::stl::vector<Vi
 			if ( it == best.end() ) best.emplace( key, value ); else it->second = std::min( it->second, value );
 		}
 	}
-	uf::stl::vector<std::pair<uint64_t, float>> cells( best.begin(), best.end() );
+	limen::stl::vector<std::pair<uint64_t, float>> cells( best.begin(), best.end() );
 	std::sort( cells.begin(), cells.end(), []( const auto& l, const auto& r ) { return l.first < r.first; } );
 	for ( auto& [key, value] : cells ) out.push_back( { map.ensure( key, grid.region( grid.cell( key ) ) ), value } );
 }
 
-void uf::region::Streamer::ensure( Id id ) {
+void limen::region::Streamer::ensure( Id id ) {
 	if ( id >= states.size() ) states.resize( (size_t) id + 1, UNLOADED );
 }
-size_t uf::region::Streamer::count( State of ) const {
+size_t limen::region::Streamer::count( State of ) const {
 	size_t n = 0;
 	for ( uint8_t s : states ) n += s == of;
 	return n;
 }
-uf::stl::vector<uf::region::Id> uf::region::Streamer::active() const {
-	uf::stl::vector<Id> out;
+limen::stl::vector<limen::region::Id> limen::region::Streamer::active() const {
+	limen::stl::vector<Id> out;
 	for ( Id id = 0; id < states.size(); ++id ) if ( states[id] != UNLOADED ) out.push_back( id );
 	return out;
 }
-uf::region::Streamer::Plan uf::region::Streamer::plan( const uf::stl::vector<Score>& scores ) const {
+limen::region::Streamer::Plan limen::region::Streamer::plan( const limen::stl::vector<Score>& scores ) const {
 	Plan plan;
 	const float keep = std::max( settings.keep, settings.load );
 	size_t size = states.size();
 	for ( auto& score : scores ) if ( score.id != NONE ) size = std::max( size, (size_t) score.id + 1 );
-	uf::stl::vector<float> value( size, INFINITE );
+	limen::stl::vector<float> value( size, INFINITE );
 	for ( auto& score : scores ) if ( score.id != NONE ) value[score.id] = std::min( value[score.id], score.value );
 
 	// wanted regions that are not there, nearest first, by id on ties for a stable plan
-	uf::stl::vector<Id> wanted;
+	limen::stl::vector<Id> wanted;
 	for ( Id id = 0; id < size; ++id ) if ( value[id] <= settings.load && state( id ) == UNLOADED ) wanted.push_back( id );
 	std::sort( wanted.begin(), wanted.end(), [&]( Id l, Id r ) { return value[l] != value[r] ? value[l] < value[r] : l < r; } );
 	if ( settings.maxLoads > 0 && wanted.size() > settings.maxLoads ) { wanted.resize( settings.maxLoads ); plan.more = true; }
 	plan.load = std::move( wanted );
 
-	uf::stl::vector<Id> gone;
+	limen::stl::vector<Id> gone;
 	for ( Id id = 0; id < states.size(); ++id ) if ( states[id] == RESIDENT && value[id] > keep ) gone.push_back( id );
 	std::sort( gone.begin(), gone.end(), [&]( Id l, Id r ) { return value[l] != value[r] ? value[l] > value[r] : l < r; } );
 	plan.unload = std::move( gone );
 	return plan;
 }
 
-uf::region::Streamer::Plan uf::region::Streamer::update( const uf::stl::vector<Score>& scores, Provider& provider ) {
+limen::region::Streamer::Plan limen::region::Streamer::update( const limen::stl::vector<Score>& scores, Provider& provider ) {
 	Plan plan = this->plan( scores );
 	for ( Id id : plan.unload ) {
 		states[id] = UNLOADING;
@@ -430,12 +430,12 @@ uf::region::Streamer::Plan uf::region::Streamer::update( const uf::stl::vector<S
 	return plan;
 }
 
-void uf::region::Streamer::loaded( Id id ) {
+void limen::region::Streamer::loaded( Id id ) {
 	if ( state( id ) == LOADING ) states[id] = RESIDENT;
 }
-void uf::region::Streamer::unloaded( Id id ) {
+void limen::region::Streamer::unloaded( Id id ) {
 	if ( state( id ) == UNLOADING ) states[id] = UNLOADED;
 }
-void uf::region::Streamer::forget( Id id ) {
+void limen::region::Streamer::forget( Id id ) {
 	if ( id < states.size() ) states[id] = UNLOADED;
 }

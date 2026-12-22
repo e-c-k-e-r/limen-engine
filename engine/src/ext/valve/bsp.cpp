@@ -1,57 +1,57 @@
-#if UF_USE_VALVE
-#include <uf/ext/valve/bsp.h>
-#include <uf/utils/singletons/pre_main.h>
-#include <uf/engine/settings/settings.h>
-#include <uf/ext/valve/mdl.h>
-#include <uf/ext/valve/vtf.h>
-#include <uf/ext/valve/sky.h>
-#include <uf/ext/valve/falloff.h>
-#include <uf/ext/valve/vpk.h>
-#include <uf/ext/valve/common.h>
-#include <uf/ext/valve/keyvalues.h>
-#include <uf/ext/zlib/zlib.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/bsp.h>
+#include <limen/utils/singletons/pre_main.h>
+#include <limen/engine/settings/settings.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/sky.h>
+#include <limen/ext/valve/falloff.h>
+#include <limen/ext/valve/vpk.h>
+#include <limen/ext/valve/common.h>
+#include <limen/ext/valve/keyvalues.h>
+#include <limen/ext/zlib/zlib.h>
 
-#include <uf/utils/mesh/grid.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/ext/valve/envmap.h>
-#include <uf/ext/valve/nav.h>
-#include <uf/engine/nav/nav.h>
-#include <uf/engine/region/region.h>
-#include <uf/utils/math/shapes.h>
-#include <uf/utils/string/base64.h>
-#include <uf/ext/valve/water.h>
-#include <uf/ext/valve/classes.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/memory/unordered_set.h>
-#include <uf/utils/memory/memcpy.h>
-#include "../../engine/ext/light/behavior.h"
+#include <limen/utils/mesh/grid.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/ext/valve/envmap.h>
+#include <limen/ext/valve/nav.h>
+#include <limen/engine/nav/nav.h>
+#include <limen/engine/region/region.h>
+#include <limen/utils/math/shapes.h>
+#include <limen/utils/string/base64.h>
+#include <limen/ext/valve/water.h>
+#include <limen/ext/valve/classes.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/memory/unordered_set.h>
+#include <limen/utils/memory/memcpy.h>
+#include "../../engine/light/behavior.h"
 
 namespace {
 	// engine.ext.valve settings for the map importer: the water shader, and how reflective materials gain gloss
 	struct ValveSettings {
-		uf::stl::string water = "/graph/water/frag.spv";
+		limen::stl::string water = "/graph/water/frag.spv";
 		// reflective materials of these shaders made glossier
-		struct { bool enabled = false; float roughness = 0.35f, metallic = 2.0f; uf::stl::vector<uf::stl::string> shaders = { "vertexlitgeneric" }; } envmap;
-		static const uf::property::Table& properties() {
+		struct { bool enabled = false; float roughness = 0.35f, metallic = 2.0f; limen::stl::vector<limen::stl::string> shaders = { "vertexlitgeneric" }; } envmap;
+		static const limen::property::Table& properties() {
 			using Self = ValveSettings;
-			static const auto table = uf::property::table<Self>( "valve", {
-				UF_PROPERTY( water, "water.shader", "water fragment shader" ),
-				UF_PROPERTY( envmap.enabled, "envmap.enabled", "$envmap gloss" ),
-				UF_PROPERTY( envmap.roughness, "envmap.roughness", "$envmap gloss: roughness" ),
-				UF_PROPERTY( envmap.metallic, "envmap.metallic", "$envmap gloss: metallic" ),
-				UF_PROPERTY( envmap.shaders, "envmap.shaders", "$envmap gloss: the vmt shaders it is for" ),
+			static const auto table = limen::property::table<Self>( "valve", {
+				LIMEN_PROPERTY( water, "water.shader", "water fragment shader" ),
+				LIMEN_PROPERTY( envmap.enabled, "envmap.enabled", "$envmap gloss" ),
+				LIMEN_PROPERTY( envmap.roughness, "envmap.roughness", "$envmap gloss: roughness" ),
+				LIMEN_PROPERTY( envmap.metallic, "envmap.metallic", "$envmap gloss: metallic" ),
+				LIMEN_PROPERTY( envmap.shaders, "envmap.shaders", "$envmap gloss: the vmt shaders it is for" ),
 			} );
 			return table;
 		}
 	} valveSettings;
-	static uf::StaticInitialization valveBlock( []{ uf::settings::add( "engine.ext.valve", ::valveSettings ); } );
+	static limen::StaticInitialization valveBlock( []{ limen::settings::add( "engine.ext.valve", ::valveSettings ); } );
 }
 
 namespace ext {
 	namespace valve {
-		void parentEntities( uf::graph::ImportContext& import, const uf::stl::unordered_map<int32_t, uf::stl::string>& parentnames, const uf::stl::unordered_map<uf::stl::string, size_t>& targets ) {
-			auto& model = uf::graph::ownModel( import );
-			uf::stl::unordered_map<int32_t, int32_t> above;
+		void parentEntities( limen::graph::ImportContext& import, const limen::stl::unordered_map<int32_t, limen::stl::string>& parentnames, const limen::stl::unordered_map<limen::stl::string, size_t>& targets ) {
+			auto& model = limen::graph::ownModel( import );
+			limen::stl::unordered_map<int32_t, int32_t> above;
 			for ( auto nodeID : model.root.children ) {
 				const auto named = parentnames.find( nodeID );
 				if ( named == parentnames.end() ) continue;
@@ -62,19 +62,19 @@ namespace ext {
 				size_t steps = 0;
 				for ( auto found = above.find( nodeID ); found != above.end() && steps <= above.size(); found = above.find( found->second ), ++steps ) {
 					if ( found->second != nodeID ) continue;
-					UF_MSG_WARNING( "{}: {} is under itself by its parentname ({}): left under the map", model.uri, uf::graph::nameOf( import, nodeID ), parentnames.at( nodeID ) );
+					LIMEN_MSG_WARNING( "{}: {} is under itself by its parentname ({}): left under the map", model.uri, limen::graph::nameOf( import, nodeID ), parentnames.at( nodeID ) );
 					above.erase( nodeID );
 					break;
 				}
 			}
-			uf::stl::vector<int32_t> under;
+			limen::stl::vector<int32_t> under;
 			for ( auto nodeID : model.root.children ) {
 				const auto found = above.find( nodeID );
 				if ( found == above.end() ) { under.emplace_back( nodeID ); continue; }
 				const int32_t parentID = found->second;
 				model.nodes[parentID].children.emplace_back( nodeID );
-				const auto relative = uf::transform::relative( uf::graph::localOf( import, parentID ), uf::graph::localOf( import, nodeID ) );
-				uf::graph::builderOf( import, nodeID ).position( relative.position ).orientation( relative.orientation ).scale( relative.scale );
+				const auto relative = limen::transform::relative( limen::graph::localOf( import, parentID ), limen::graph::localOf( import, nodeID ) );
+				limen::graph::builderOf( import, nodeID ).position( relative.position ).orientation( relative.orientation ).scale( relative.scale );
 			}
 			model.root.children = under;
 		}
@@ -331,36 +331,36 @@ namespace impl {
 	};
 
 	struct BspContext {
-		uf::stl::vector<impl::BspVertex> vertices;
-		uf::stl::vector<impl::BspEdge> edges;
-		uf::stl::vector<int32_t> surfedges;
-		uf::stl::vector<impl::BspFace> faces;
+		limen::stl::vector<impl::BspVertex> vertices;
+		limen::stl::vector<impl::BspEdge> edges;
+		limen::stl::vector<int32_t> surfedges;
+		limen::stl::vector<impl::BspFace> faces;
 		// brush, brushside
-		uf::stl::vector<impl::BspPlane> planes;
-		uf::stl::vector<impl::BspNode> nodes;
-		uf::stl::vector<impl::BspLeaf> leafs;
-		uf::stl::vector<impl::BspLeafWaterData> leafWaterData;
-		uf::stl::vector<uint16_t> leaffaces;
+		limen::stl::vector<impl::BspPlane> planes;
+		limen::stl::vector<impl::BspNode> nodes;
+		limen::stl::vector<impl::BspLeaf> leafs;
+		limen::stl::vector<impl::BspLeafWaterData> leafWaterData;
+		limen::stl::vector<uint16_t> leaffaces;
 		// leaffbrush
-		uf::stl::vector<impl::BspTexInfo> texinfos;
-		uf::stl::vector<impl::BspTexData> texdatas;
-		uf::stl::vector<int32_t> stringTable;
-		uf::stl::string stringData;
-		uf::stl::vector<impl::BspModel> models;
-		uf::stl::vector<uint8_t> visibility;
-		uf::stl::vector<int8_t> entities;
-		uf::stl::vector<impl::BspGameLump> gameLumps;
-		uf::stl::vector<impl::BspDispInfo> dispinfos;
-		uf::stl::vector<impl::BspDispVert> dispverts;
+		limen::stl::vector<impl::BspTexInfo> texinfos;
+		limen::stl::vector<impl::BspTexData> texdatas;
+		limen::stl::vector<int32_t> stringTable;
+		limen::stl::string stringData;
+		limen::stl::vector<impl::BspModel> models;
+		limen::stl::vector<uint8_t> visibility;
+		limen::stl::vector<int8_t> entities;
+		limen::stl::vector<impl::BspGameLump> gameLumps;
+		limen::stl::vector<impl::BspDispInfo> dispinfos;
+		limen::stl::vector<impl::BspDispVert> dispverts;
 		// disptris
-		uf::stl::vector<uint8_t> pakfile;
-		uf::stl::vector<impl::BspCubemap> cubemaps;
-		uf::stl::vector<impl::BspOverlay> overlays;
-		uf::stl::vector<uint8_t> lighting;
+		limen::stl::vector<uint8_t> pakfile;
+		limen::stl::vector<impl::BspCubemap> cubemaps;
+		limen::stl::vector<impl::BspOverlay> overlays;
+		limen::stl::vector<uint8_t> lighting;
 		// ambient lighting, see BspAmbientCube
-		uf::stl::vector<impl::BspAmbientIndex> ambientIndex;
-		uf::stl::vector<impl::BspAmbientSample> ambientSamples;
-		uf::stl::vector<impl::BspAmbientCube> leafCubes; // version 19: the one of each leaf
+		limen::stl::vector<impl::BspAmbientIndex> ambientIndex;
+		limen::stl::vector<impl::BspAmbientSample> ambientSamples;
+		limen::stl::vector<impl::BspAmbientCube> leafCubes; // version 19: the one of each leaf
 		// occlusion
 		// physics
 		// worldlight
@@ -368,41 +368,41 @@ namespace impl {
 
 		// the map's infodecals: position in source units and material
 		struct Decal { pod::Vector3f origin; uint32_t material = 0; };
-		uf::stl::vector<Decal> decals;
+		limen::stl::vector<Decal> decals;
 
 		int32_t skyArea = -1;
 		pod::Vector3f skyMins = {}, skyMaxs = {};
 		struct { bool enabled = false; pod::Vector3f color = {}; float start = 0, end = 0; } skyFog; // sky_camera fog for the skybox node: colour 0-1, metres
-		uf::stl::unordered_map<uf::stl::string, ext::valve::ModelBody> modelBodies; // prop model bodies, by mesh
+		limen::stl::unordered_map<limen::stl::string, ext::valve::ModelBody> modelBodies; // prop model bodies, by mesh
 
-		uf::stl::unordered_set<int32_t> skyboxFaces;
-		uf::stl::vector<int32_t> modelToMesh;
-		uf::stl::vector<int32_t> texdataToMaterial;
-		uf::stl::vector<int32_t> cubemapIDs;
+		limen::stl::unordered_set<int32_t> skyboxFaces;
+		limen::stl::vector<int32_t> modelToMesh;
+		limen::stl::vector<int32_t> texdataToMaterial;
+		limen::stl::vector<int32_t> cubemapIDs;
 
 		// each node's lump entity, empty for importer-created nodes; the world's water volumes
-		uf::stl::vector<ext::valve::Entity> nodeEntities;
+		limen::stl::vector<ext::valve::Entity> nodeEntities;
 		impl::Water water;
 		ext::valve::Entity& entityOf( size_t node ) {
 			if ( nodeEntities.size() <= node ) nodeEntities.resize( node + 1 );
 			return nodeEntities[node];
 		}
 		impl::Vmts vmts;
-		const ext::valve::Vmt* vmtOf( const uf::stl::string& material ) { return vmts.of( material ); }
+		const ext::valve::Vmt* vmtOf( const limen::stl::string& material ) { return vmts.of( material ); }
 	};
 
 	struct BSP_IO {
-		uf::stl::string output;
-		uf::stl::string target;
-		uf::stl::string input;
-		uf::stl::string parameter;
+		limen::stl::string output;
+		limen::stl::string target;
+		limen::stl::string input;
+		limen::stl::string parameter;
 		float delay;
 		int timesToFire;
 	};
 
-	impl::BSP_IO parseIO( const uf::stl::string& output, const uf::stl::string& value ) {
-		char delimiter = value.find('\x1B') != uf::stl::string::npos ? '\x1B' : ','; // either ESC or a comma
-		auto tokens = uf::string::split( value, delimiter );
+	impl::BSP_IO parseIO( const limen::stl::string& output, const limen::stl::string& value ) {
+		char delimiter = value.find('\x1B') != limen::stl::string::npos ? '\x1B' : ','; // either ESC or a comma
+		auto tokens = limen::string::split( value, delimiter );
 
 		impl::BSP_IO io;
 		io.output = output;
@@ -420,12 +420,12 @@ namespace impl {
 	}
 	// whether an entity key is an output: an ESC split value in newer maps, an `On...` name, or else five comma fields ending in two numbers
 	// target, input, parameter, delay, times: catches OutValue, Position, PlayerOn...
-	bool isOutput( const uf::stl::string& key, const uf::stl::string& value ) {
-		if ( value.find('\x1B') != uf::stl::string::npos ) return true;
+	bool isOutput( const limen::stl::string& key, const limen::stl::string& value ) {
+		if ( value.find('\x1B') != limen::stl::string::npos ) return true;
 		if ( key.starts_with("On") ) return true;
-		const auto tokens = uf::string::split( value, ',' );
+		const auto tokens = limen::string::split( value, ',' );
 		if ( tokens.size() != 5 ) return false;
-		const auto number = []( const uf::stl::string& s, bool integer ) {
+		const auto number = []( const limen::stl::string& s, bool integer ) {
 			if ( s.empty() ) return false;
 			char* end = nullptr;
 			if ( integer ) std::strtol( s.c_str(), &end, 10 ); else std::strtof( s.c_str(), &end );
@@ -442,7 +442,7 @@ namespace impl {
 			const auto& n = context.nodes[node];
 			const auto& p = context.planes[n.planenum];
 
-			float d = uf::vector::dot(pos, p.normal) - p.dist;
+			float d = limen::vector::dot(pos, p.normal) - p.dist;
 
 			node = n.children[d < 0 ? 1 : 0];
 		}
@@ -490,7 +490,7 @@ namespace impl {
 				context.cubemaps[i].origin.z
 			});
 
-			float distSq = uf::vector::distanceSquared( position, cubePos );
+			float distSq = limen::vector::distanceSquared( position, cubePos );
 			if ( distSq < minDistance ) {
 				minDistance = distSq;
 				bestID = context.cubemapIDs[i];
@@ -514,7 +514,7 @@ namespace impl {
 			pod::Vector2f uv;
 			pod::Vector2f st;
 		};
-		uf::stl::vector<CornerData> corners(4);
+		limen::stl::vector<CornerData> corners(4);
 
 		float texWidth = 512.0f, texHeight = 512.0f;
 		if ( texInfo.texData >= 0 && texInfo.texData < context.texdatas.size() ) {
@@ -530,17 +530,17 @@ namespace impl {
 
 			pod::Vector4f v = rawPos; v.w = 1.0f;
 
-			corners[i].uv.x = uf::vector::dot( v, texInfo.textureVecs[0] ) / texWidth;
-			corners[i].uv.y = uf::vector::dot( v, texInfo.textureVecs[1] ) / texHeight;
+			corners[i].uv.x = limen::vector::dot( v, texInfo.textureVecs[0] ) / texWidth;
+			corners[i].uv.y = limen::vector::dot( v, texInfo.textureVecs[1] ) / texHeight;
 
-			corners[i].st.x = (uf::vector::dot( v, texInfo.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x) / (face.lightmapTextureSize.x + 1.0f);
-			corners[i].st.y = (uf::vector::dot( v, texInfo.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y) / (face.lightmapTextureSize.y + 1.0f);
+			corners[i].st.x = (limen::vector::dot( v, texInfo.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x) / (face.lightmapTextureSize.x + 1.0f);
+			corners[i].st.y = (limen::vector::dot( v, texInfo.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y) / (face.lightmapTextureSize.y + 1.0f);
 		}
 
 		int startIndex = 0;
 		float minDist = 999999.0f;
 		for ( int i = 0; i < 4; ++i ) {
-			float dist = uf::vector::distance( corners[i].pos, info.startPosition );
+			float dist = limen::vector::distance( corners[i].pos, info.startPosition );
 			if ( dist < minDist ) {
 				minDist = dist;
 				startIndex = i;
@@ -551,32 +551,32 @@ namespace impl {
 		uint32_t startVertexID = meshlet.vertices.size();
 		for ( int y = 0; y < side; ++y ) {
 			float ty = (float)y / (side - 1);
-			pod::Vector3f posE0 = uf::vector::lerp( corners[0].pos, corners[1].pos, ty );
-			pod::Vector3f posE1 = uf::vector::lerp( corners[3].pos, corners[2].pos, ty );
-			pod::Vector2f uvE0  = uf::vector::lerp( corners[0].uv,  corners[1].uv,  ty );
-			pod::Vector2f uvE1  = uf::vector::lerp( corners[3].uv,  corners[2].uv,  ty );
-			pod::Vector2f stE0  = uf::vector::lerp( corners[0].st,  corners[1].st,  ty );
-			pod::Vector2f stE1  = uf::vector::lerp( corners[3].st,  corners[2].st,  ty );
+			pod::Vector3f posE0 = limen::vector::lerp( corners[0].pos, corners[1].pos, ty );
+			pod::Vector3f posE1 = limen::vector::lerp( corners[3].pos, corners[2].pos, ty );
+			pod::Vector2f uvE0  = limen::vector::lerp( corners[0].uv,  corners[1].uv,  ty );
+			pod::Vector2f uvE1  = limen::vector::lerp( corners[3].uv,  corners[2].uv,  ty );
+			pod::Vector2f stE0  = limen::vector::lerp( corners[0].st,  corners[1].st,  ty );
+			pod::Vector2f stE1  = limen::vector::lerp( corners[3].st,  corners[2].st,  ty );
 		/*
-			pod::Vector3f posE0 = uf::vector::lerp( corners[0].pos, corners[1].pos, ty );
-			pod::Vector3f posE1 = uf::vector::lerp( corners[3].pos, corners[2].pos, ty );
-			pod::Vector2f uvE0  = uf::vector::lerp( corners[0].uv,  corners[1].uv,  ty );
-			pod::Vector2f uvE1  = uf::vector::lerp( corners[3].uv,  corners[2].uv,  ty );
-			pod::Vector2f stE0  = uf::vector::lerp( corners[0].st,  corners[1].st,  ty );
-			pod::Vector2f stE1  = uf::vector::lerp( corners[3].st,  corners[2].st,  ty );
+			pod::Vector3f posE0 = limen::vector::lerp( corners[0].pos, corners[1].pos, ty );
+			pod::Vector3f posE1 = limen::vector::lerp( corners[3].pos, corners[2].pos, ty );
+			pod::Vector2f uvE0  = limen::vector::lerp( corners[0].uv,  corners[1].uv,  ty );
+			pod::Vector2f uvE1  = limen::vector::lerp( corners[3].uv,  corners[2].uv,  ty );
+			pod::Vector2f stE0  = limen::vector::lerp( corners[0].st,  corners[1].st,  ty );
+			pod::Vector2f stE1  = limen::vector::lerp( corners[3].st,  corners[2].st,  ty );
 		*/
 
 			for ( int x = 0; x < side; ++x ) {
 				float tx = (float)x / (side - 1);
 
-				pod::Vector3f basePos = uf::vector::lerp( posE0, posE1, tx );
+				pod::Vector3f basePos = limen::vector::lerp( posE0, posE1, tx );
 
 				pod::Vector4f vBase = basePos;
 				vBase.w = 1.0f;
 
 				pod::Vector2f finalUv;
-				finalUv.x = uf::vector::dot( vBase, texInfo.textureVecs[0] ) / texWidth;
-				finalUv.y = uf::vector::dot( vBase, texInfo.textureVecs[1] ) / texHeight;
+				finalUv.x = limen::vector::dot( vBase, texInfo.textureVecs[0] ) / texWidth;
+				finalUv.y = limen::vector::dot( vBase, texInfo.textureVecs[1] ) / texHeight;
 
 				pod::Vector2f finalSt;
 				finalSt.x = tx;
@@ -603,16 +603,16 @@ namespace impl {
 				pod::Vector3f pD = meshlet.vertices[startVertexID + std::max(y - 1, 0) * side + x].position;
 				pod::Vector3f pU = meshlet.vertices[startVertexID + std::min(y + 1, side - 1) * side + x].position;
 
-				pod::Vector3f tangent = uf::vector::normalize(pR - pL);
-				pod::Vector3f bitangent = uf::vector::normalize(pU - pD);
+				pod::Vector3f tangent = limen::vector::normalize(pR - pL);
+				pod::Vector3f bitangent = limen::vector::normalize(pU - pD);
 
-				pod::Vector3f normal = uf::vector::normalize(uf::vector::cross(bitangent, tangent));
+				pod::Vector3f normal = limen::vector::normalize(limen::vector::cross(bitangent, tangent));
 
-				pod::Vector3f t = uf::vector::normalize( impl::convertPos( texInfo.textureVecs[0], 1.0f ) );
-				pod::Vector3f b = uf::vector::normalize( impl::convertPos( texInfo.textureVecs[1], 1.0f ) );
+				pod::Vector3f t = limen::vector::normalize( impl::convertPos( texInfo.textureVecs[0], 1.0f ) );
+				pod::Vector3f b = limen::vector::normalize( impl::convertPos( texInfo.textureVecs[1], 1.0f ) );
 
-				t = uf::vector::normalize(t - normal * uf::vector::dot(normal, t));
-				float w = (uf::vector::dot( uf::vector::cross(normal, t), b ) < 0.0f) ? -1.0f : 1.0f;
+				t = limen::vector::normalize(t - normal * limen::vector::dot(normal, t));
+				float w = (limen::vector::dot( limen::vector::cross(normal, t), b ) < 0.0f) ? -1.0f : 1.0f;
 
 				meshlet.vertices[id].normal = normal;
 				meshlet.vertices[id].tangent = { t.x, t.y, t.z, w };
@@ -648,8 +648,8 @@ namespace impl {
 		if ( meshlet.vertices.empty() ) {
 			bounds.min = bounds.max = pos;
 		} else {
-			bounds.min = uf::vector::min( bounds.min, pos );
-			bounds.max = uf::vector::max( bounds.max, pos );
+			bounds.min = limen::vector::min( bounds.min, pos );
+			bounds.max = limen::vector::max( bounds.max, pos );
 		}
 
 		const auto& face = context.faces[faceID];
@@ -671,25 +671,25 @@ namespace impl {
 			if ( info.texData >= 0 && info.texData < context.texdatas.size() ) {
 				const auto& data = context.texdatas[info.texData];
 
-				v.uv.x = uf::vector::dot( vertex, info.textureVecs[0] ) / (float) data.width;
-				v.uv.y = uf::vector::dot( vertex, info.textureVecs[1] ) / (float) data.height;
+				v.uv.x = limen::vector::dot( vertex, info.textureVecs[0] ) / (float) data.width;
+				v.uv.y = limen::vector::dot( vertex, info.textureVecs[1] ) / (float) data.height;
 			}
 
-			v.st.x = (uf::vector::dot( vertex, info.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x) / (face.lightmapTextureSize.x + 1.0f);
-			v.st.y = (uf::vector::dot( vertex, info.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y) / (face.lightmapTextureSize.y + 1.0f);
+			v.st.x = (limen::vector::dot( vertex, info.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x) / (face.lightmapTextureSize.x + 1.0f);
+			v.st.y = (limen::vector::dot( vertex, info.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y) / (face.lightmapTextureSize.y + 1.0f);
 
-			pod::Vector3f t = uf::vector::normalize( impl::convertPos( info.textureVecs[0], 1.0f ) );
-			pod::Vector3f b = uf::vector::normalize( impl::convertPos( info.textureVecs[1], 1.0f ) );
+			pod::Vector3f t = limen::vector::normalize( impl::convertPos( info.textureVecs[0], 1.0f ) );
+			pod::Vector3f b = limen::vector::normalize( impl::convertPos( info.textureVecs[1], 1.0f ) );
 
-			t = uf::vector::normalize(t - normal * uf::vector::dot(normal, t));
-			float w = (uf::vector::dot( uf::vector::cross(normal, t), b ) < 0.0f) ? -1.0f : 1.0f;
+			t = limen::vector::normalize(t - normal * limen::vector::dot(normal, t));
+			float w = (limen::vector::dot( limen::vector::cross(normal, t), b ) < 0.0f) ? -1.0f : 1.0f;
 
 			v.tangent = { t.x, t.y, t.z, w };
 		}
 	};
 
 	template<typename T>
-	void extractLump( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, uf::stl::vector<T>& data ) {
+	void extractLump( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, limen::stl::vector<T>& data ) {
 		if ( lump.length == 0 || lump.offset >= buffer.size() ) return;
 
 		size_t count = lump.length / sizeof(T);
@@ -697,14 +697,14 @@ namespace impl {
 		std::copy(buffer.data() + lump.offset, buffer.data() + lump.offset + lump.length, (uint8_t*)(data.data()) );
 	}
 	template<typename T>
-	uf::stl::vector<T> extractLump( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump ) {
-		uf::stl::vector<T> data;
+	limen::stl::vector<T> extractLump( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump ) {
+		limen::stl::vector<T> data;
 		impl::extractLump<T>( buffer, lump, data );
 		return data;
 	}
 
 	template<>
-	void extractLump( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, uf::stl::vector<impl::BspLeaf>& data ) {
+	void extractLump( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, limen::stl::vector<impl::BspLeaf>& data ) {
 		if ( lump.length == 0 || lump.offset >= buffer.size() ) return;
 
 		int stride = (lump.version == 0) ? 56 : 32;
@@ -714,12 +714,12 @@ namespace impl {
 
 		const uint8_t* src = buffer.data() + lump.offset;
 		for ( size_t i = 0; i < count; ++i ) {
-			uf::stl::memcpy(&data[i], src + (i * stride), sizeof(impl::BspLeaf));
+			limen::stl::memcpy(&data[i], src + (i * stride), sizeof(impl::BspLeaf));
 		}
 	}
 
 	template<>
-	void extractLump( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, uf::stl::vector<impl::BspGameLump>& data ) {
+	void extractLump( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, limen::stl::vector<impl::BspGameLump>& data ) {
 		if ( lump.length == 0 || lump.offset >= buffer.size() ) return;
 
 		const uint8_t* glData = buffer.data() + lump.offset;
@@ -730,18 +730,18 @@ namespace impl {
 	}
 
 	template<>
-	uf::stl::vector<impl::BspGameLump> extractLump( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump ) {
-		uf::stl::vector<impl::BspGameLump> data;
+	limen::stl::vector<impl::BspGameLump> extractLump( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump ) {
+		limen::stl::vector<impl::BspGameLump> data;
 		impl::extractLump( buffer, lump, data );
 		return data;
 	}
 
-	void extractLumpString( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, uf::stl::string& str ) {
+	void extractLumpString( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump, limen::stl::string& str ) {
 		auto data = impl::extractLump<char>( buffer, lump );
-		str = uf::stl::string( data.data(), data.size() );
+		str = limen::stl::string( data.data(), data.size() );
 	}
-	uf::stl::string extractLumpString( const uf::stl::vector<uint8_t>& buffer, const impl::BspLump& lump ) {
-		uf::stl::string str;
+	limen::stl::string extractLumpString( const limen::stl::vector<uint8_t>& buffer, const impl::BspLump& lump ) {
+		limen::stl::string str;
 		impl::extractLumpString( buffer, lump, str );
 		return str;
 	}
@@ -751,10 +751,10 @@ namespace impl {
 		pod::Image image;
 		pod::Atlas::hash_t hash;
 		// layers for switchable lights, rgbe: always-on style 0 and one per other style
-		uf::stl::vector<uint8_t> base;
-		uf::stl::vector<pod::LightmapTile::Layer> layers;
+		limen::stl::vector<uint8_t> base;
+		limen::stl::vector<pod::LightmapTile::Layer> layers;
 	};
-	typedef uf::stl::unordered_map<uint32_t, Lightmap> Lightmaps;
+	typedef limen::stl::unordered_map<uint32_t, Lightmap> Lightmaps;
 
 	// lightmap of a face with its lights at their levels
 	pod::Image lightmapAt( const impl::Lightmap& lightmap, const pod::LightLayers& lights ) {
@@ -763,14 +763,14 @@ namespace impl {
 		tile.size = { (uint32_t) lightmap.image.size.x, (uint32_t) lightmap.image.size.y };
 		tile.base = lightmap.base;
 		tile.layers = lightmap.layers;
-		uf::stl::vector<uint8_t> pixels( (size_t) tile.size.x * tile.size.y * 4 );
-		uf::lightmap::composite( tile, lights, pixels.data() );
+		limen::stl::vector<uint8_t> pixels( (size_t) tile.size.x * tile.size.y * 4 );
+		limen::lightmap::composite( tile, lights, pixels.data() );
 		pod::Image image;
-		uf::image::load( image, pixels.data(), { tile.size.x, tile.size.y }, 8, 4 );
+		limen::image::load( image, pixels.data(), { tile.size.x, tile.size.y }, 8, 4 );
 		return image;
 	}
 	// where the faces of an atlas that have lights that change ended up in it
-	void recordLightLayers( pod::LightLayers& layers, const uf::stl::string& imageKey, const pod::Atlas& atlas, const impl::Lightmaps& faceLightmaps, const uf::stl::unordered_set<uint32_t>& faces ) {
+	void recordLightLayers( pod::LightLayers& layers, const limen::stl::string& imageKey, const pod::Atlas& atlas, const impl::Lightmaps& faceLightmaps, const limen::stl::unordered_set<uint32_t>& faces ) {
 		for ( uint32_t faceID : faces ) {
 			auto it = faceLightmaps.find( faceID );
 			if ( it == faceLightmaps.end() || it->second.layers.empty() ) continue;
@@ -785,7 +785,7 @@ namespace impl {
 		}
 	}
 
-	void readLumps( const uf::stl::vector<uint8_t>& buffer, const impl::BspHeader* header, impl::BspContext& context ) {
+	void readLumps( const limen::stl::vector<uint8_t>& buffer, const impl::BspHeader* header, impl::BspContext& context ) {
 		impl::extractLump<impl::BspVertex>(buffer, header->lumps[impl::BspLump::LUMP_VERTICES], context.vertices);
 		impl::extractLump<impl::BspEdge>(buffer, header->lumps[impl::BspLump::LUMP_EDGES], context.edges);
 		impl::extractLump<int32_t>(buffer, header->lumps[impl::BspLump::LUMP_SURFEDGES], context.surfedges);
@@ -799,7 +799,7 @@ namespace impl {
 			if ( lump.version == 0 && lump.length && lump.offset < buffer.size() ) {
 				// a leaf is 56 bytes in version 19: its ambient cube follows the 30 bytes a version 20 leaf has
 				context.leafCubes.resize( lump.length / 56 );
-				for ( size_t i = 0; i < context.leafCubes.size(); ++i ) uf::stl::memcpy( &context.leafCubes[i], buffer.data() + lump.offset + i * 56 + 30, sizeof(impl::BspAmbientCube) );
+				for ( size_t i = 0; i < context.leafCubes.size(); ++i ) limen::stl::memcpy( &context.leafCubes[i], buffer.data() + lump.offset + i * 56 + 30, sizeof(impl::BspAmbientCube) );
 			} else {
 				impl::extractLump<impl::BspAmbientIndex>(buffer, header->lumps[impl::BspLump::LUMP_LEAF_AMBIENT_INDEX], context.ambientIndex);
 				if ( header->lumps[impl::BspLump::LUMP_LEAF_AMBIENT_LIGHTING].version == 1 ) impl::extractLump<impl::BspAmbientSample>(buffer, header->lumps[impl::BspLump::LUMP_LEAF_AMBIENT_LIGHTING], context.ambientSamples);
@@ -824,17 +824,17 @@ namespace impl {
 		context.texdataToMaterial.assign( context.texdatas.size(), -1 );
 	}
 
-	uf::stl::string mapNameOf( const uf::stl::string& filename ) {
-		uf::stl::string mapName = filename; {
+	limen::stl::string mapNameOf( const limen::stl::string& filename ) {
+		limen::stl::string mapName = filename; {
 			auto slashPos = mapName.find_last_of("/\\");
-			if (slashPos != uf::stl::string::npos) mapName = mapName.substr(slashPos + 1);
+			if (slashPos != limen::stl::string::npos) mapName = mapName.substr(slashPos + 1);
 			auto dotPos = mapName.find_last_of('.');
-			if (dotPos != uf::stl::string::npos) mapName = mapName.substr(0, dotPos);
+			if (dotPos != limen::stl::string::npos) mapName = mapName.substr(0, dotPos);
 		}
 		return mapName;
 	}
 
-	void loadCubemaps( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, const uf::stl::string& mapName ) {
+	void loadCubemaps( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const limen::stl::string& mapName ) {
 		for ( const auto& cube : context.cubemaps ) {
 			auto matName = FMT_FORMAT("maps/{}/c{}_{}_{}", mapName, cube.origin.x, cube.origin.y, cube.origin.z);
 			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
@@ -843,33 +843,33 @@ namespace impl {
 			impl::addMaterial( import, matName, textureID );
 
 			auto& image = resources.images[matName].data;
-			resources.images[matName].kind = uf::renderer::TextureKind::CUBE;
+			resources.images[matName].kind = limen::renderer::TextureKind::CUBE;
 			if ( ext::valve::loadVtf( image, vtfPath ) ) {
 				context.cubemapIDs.emplace_back( resources.materials[matName].indexCubemap = textureID );
 			}
 		}
 	}
 
-	// the map's `skyname` as a cube map from six `materials/skybox/<skyname>{ft,bk,lf,rt,up,dn}.vmt`, drawn behind the world: uf::graph::Scenery
+	// the map's `skyname` as a cube map from six `materials/skybox/<skyname>{ft,bk,lf,rt,up,dn}.vmt`, drawn behind the world: limen::graph::Scenery
 	// stored like the other cube maps so exports keep it as `sky.image`; sky_camera is separate, see findSkybox
-	void loadSkybox( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context ) {
-	#if !UF_ENV_DREAMCAST
-		uf::stl::string skyname;
+	void loadSkybox( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context ) {
+	#if !LIMEN_ENV_DREAMCAST
+		limen::stl::string skyname;
 		for ( const auto& entity : context.nodeEntities ) {
 			if ( entity.text( "classname" ) != "worldspawn" ) continue;
-			skyname = uf::string::lowercase( entity.text( "skyname" ) );
+			skyname = limen::string::lowercase( entity.text( "skyname" ) );
 			break;
 		}
 		if ( skyname.empty() ) return;
 
-		auto store = [&]( const uf::stl::vector<uint8_t>& pixels, uint32_t size ) {
+		auto store = [&]( const limen::stl::vector<uint8_t>& pixels, uint32_t size ) {
 			const auto key = FMT_FORMAT( "skybox/{}", skyname );
 			int32_t textureID = -1;
 			impl::addMaterial( import, key, textureID );
-			uf::graph::builderOf( import ).set( "sky.image", key );
+			limen::graph::builderOf( import ).set( "sky.image", key );
 			context.water.sky = key;
-			uf::image::load( resources.images[key].data, pixels, { size, size * 6 }, 8, 4 );
-			resources.images[key].kind = uf::renderer::TextureKind::CUBE;
+			limen::image::load( resources.images[key].data, pixels, { size, size * 6 }, 8, 4 );
+			resources.images[key].kind = limen::renderer::TextureKind::CUBE;
 		};
 
 		// gmod `painted` is driven by env_skypaint, built as a gradient cube map; curve and sun size are guesses
@@ -877,7 +877,7 @@ namespace impl {
 			for ( const auto& entity : context.nodeEntities ) {
 				if ( entity.text( "classname" ) != "env_skypaint" ) continue;
 				auto colour = [&]( const char* key, const char* fallback ) { return impl::triple( entity.text( key, fallback ) ); };
-				uf::stl::vector<uint8_t> pixels;
+				limen::stl::vector<uint8_t> pixels;
 				ext::valve::skyPaint( 128, colour( "topcolor", "0.2 0.5 1" ), colour( "bottomcolor", "0.8 1 1" ), (float) entity.number( "fadebias", 1.0 ), colour( "sunnormal", "0 0 1" ), (float) entity.number( "sunsize", 0.0 ) * 0.5f, colour( "suncolor", "0 0 0" ), pixels );
 				store( pixels, 128 );
 				return;
@@ -886,18 +886,18 @@ namespace impl {
 
 		static const char* sides[6] = { "ft", "bk", "lf", "rt", "up", "dn" };
 		pod::Image images[6];
-		uf::stl::vector<uint8_t> narrowed[6];
+		limen::stl::vector<uint8_t> narrowed[6];
 		ext::valve::SkyFace faces[6];
 		uint32_t size = 16;
 		for ( size_t i = 0; i < 6; ++i ) {
 			const auto name = FMT_FORMAT( "skybox/{}{}", skyname, sides[i] );
-			uf::stl::string texture = name;
+			limen::stl::string texture = name;
 			if ( const auto* vmt = context.vmtOf( name ); vmt && !vmt->text( "$basetexture" ).empty() ) texture = vmt->text( "$basetexture" );
 			auto& image = images[i];
 			const bool loaded = ext::valve::loadVtf( image, FMT_FORMAT( "materials/{}.vtf", texture ) ) && image.channels == 4 && image.size.x != 0 && image.size.y != 0;
 			const size_t texels = (size_t) image.size.x * image.size.y;
 			if ( !loaded || ( image.bpp != 32 && image.bpp != 64 ) || image.pixels.size() < texels * ( image.bpp / 8 ) ) {
-				UF_MSG_WARNING( "Sky `{}` of the map is not there (or is in a format it is not made from): materials/{}.vtf, using the engine's own", skyname, texture );
+				LIMEN_MSG_WARNING( "Sky `{}` of the map is not there (or is in a format it is not made from): materials/{}.vtf, using the engine's own", skyname, texture );
 				return;
 			}
 			faces[i] = { image.pixels.data(), image.size.x, image.size.y };
@@ -908,22 +908,22 @@ namespace impl {
 			size = std::max( size, std::min<uint32_t>( 2048, std::max( image.size.x, image.size.y ) ) );
 		}
 
-		uf::stl::vector<uint8_t> pixels;
+		limen::stl::vector<uint8_t> pixels;
 		if ( !ext::valve::skyToCube( faces, size, pixels ) ) return;
 		store( pixels, size );
 	#endif
 	}
 
-	void readMaterials( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context ) {
+	void readMaterials( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context ) {
 		for ( int32_t texDataID = 0; texDataID < context.texdatas.size(); ++texDataID ) {
 			const auto& data = context.texdatas[texDataID];
-			uf::stl::string matName = "missing_texture";
+			limen::stl::string matName = "missing_texture";
 
 			// lookup material name
 			if ( data.nameStringTableID >= 0 && data.nameStringTableID < context.stringTable.size() ) {
 				int32_t offset = context.stringTable[data.nameStringTableID];
 				if ( offset >= 0 && offset < context.stringData.size() ) {
-					matName = uf::string::lowercase( context.stringData.c_str() + offset );
+					matName = limen::string::lowercase( context.stringData.c_str() + offset );
 				}
 			}
 
@@ -949,7 +949,7 @@ namespace impl {
 			if ( (size_t) face.lightofs + width * height * 4 > context.lighting.size() ) continue;
 
 			pod::Image image;
-			uf::image::load( image, (uint8_t*)(context.lighting.data() + face.lightofs), { width, height }, 8, 4 );
+			limen::image::load( image, (uint8_t*)(context.lighting.data() + face.lightofs), { width, height }, 8, 4 );
 
 			impl::Lightmap lightmap = { std::move(image), impl::faceHash( faceID ) };
 
@@ -963,7 +963,7 @@ namespace impl {
 				for ( size_t s = 0; s < styles; ++s ) {
 					const size_t at = (size_t) face.lightofs + s * stride;
 					if ( at + slice > context.lighting.size() ) break;
-					uf::stl::vector<uint8_t> pixels( context.lighting.begin() + at, context.lighting.begin() + at + slice );
+					limen::stl::vector<uint8_t> pixels( context.lighting.begin() + at, context.lighting.begin() + at + slice );
 					if ( face.styles[s] == 0 ) lightmap.base = std::move( pixels );
 					else lightmap.layers.push_back({ (int32_t) face.styles[s], std::move( pixels ) });
 				}
@@ -974,14 +974,14 @@ namespace impl {
 		return faceLightmaps;
 	}
 
-	void readEntities( uf::graph::ImportContext& import, impl::BspContext& context ) {
-		uf::stl::unordered_map<uf::stl::string, uf::stl::string> dict;
-		uf::stl::vector<impl::BSP_IO> connections;
-		auto& model = uf::graph::ownModel( import );
+	void readEntities( limen::graph::ImportContext& import, impl::BspContext& context ) {
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> dict;
+		limen::stl::vector<impl::BSP_IO> connections;
+		auto& model = limen::graph::ownModel( import );
 
 		// unnamed blocks, one entity each; keys can repeat for outputs, see isOutput
 		ext::valve::KeyValues lump;
-		ext::valve::parseKeyValues( lump, uf::stl::string( (const char*) context.entities.data() ) );
+		ext::valve::parseKeyValues( lump, limen::stl::string( (const char*) context.entities.data() ) );
 		for ( size_t lumpIndex = 0; lumpIndex < lump.children.size(); ++lumpIndex ) {
 			auto& entity = lump.children[lumpIndex];
 			if ( !entity.block ) continue;
@@ -1002,7 +1002,7 @@ namespace impl {
 			auto& keyed = context.entityOf( nodeID );
 			keyed.keys = dict;
 			// its id: its hammerid, set by ext::valve::describeEntity, else its lump index
-			if ( !dict.count( "hammerid" ) ) uf::graph::builderOf( import, node ).id( uf::description::Id::of( FMT_FORMAT( "l{}", lumpIndex ) ) );
+			if ( !dict.count( "hammerid" ) ) limen::graph::builderOf( import, node ).id( limen::description::Id::of( FMT_FORMAT( "l{}", lumpIndex ) ) );
 			for ( auto& io : connections ) {
 				auto& link = keyed.outputs.emplace_back();
 				link.relation = io.output;
@@ -1027,8 +1027,8 @@ namespace impl {
 	}
 
 	// PVS of a cluster: a bit per cluster, zero runs counted
-	uf::stl::vector<uint8_t> clustersSeenFrom( const impl::BspContext& context, int32_t cluster, int32_t clusters ) {
-		uf::stl::vector<uint8_t> seen( clusters, 0 );
+	limen::stl::vector<uint8_t> clustersSeenFrom( const impl::BspContext& context, int32_t cluster, int32_t clusters ) {
+		limen::stl::vector<uint8_t> seen( clusters, 0 );
 		const int32_t offset = *(const int32_t*) ( context.visibility.data() + 4 + (size_t) cluster * 8 );
 		if ( offset < 0 || (size_t) offset >= context.visibility.size() ) return seen;
 		const uint8_t* at = context.visibility.data() + offset;
@@ -1045,11 +1045,11 @@ namespace impl {
 		return seen;
 	}
 
-	void tagRegions( uf::graph::ImportContext& import, impl::BspContext& context ) {
+	void tagRegions( limen::graph::ImportContext& import, impl::BspContext& context ) {
 		if ( context.visibility.size() < 8 || context.leafs.empty() ) return;
 		const int32_t clusters = *(const int32_t*) context.visibility.data();
 		if ( clusters <= 0 || (size_t) clusters * 8 + 4 > context.visibility.size() ) return;
-		uf::stl::vector<uf::region::Bounds> boxes( clusters );
+		limen::stl::vector<limen::region::Bounds> boxes( clusters );
 		for ( auto& leaf : context.leafs ) {
 			if ( leaf.cluster < 0 || leaf.cluster >= clusters ) continue;
 			const pod::Vector3f a = impl::convertPos( pod::Vector3f{ (float) leaf.mins[0], (float) leaf.mins[1], (float) leaf.mins[2] } );
@@ -1082,18 +1082,18 @@ namespace impl {
 		const auto& model = *import.model;
 		for ( size_t index = 0; index < model.nodes.size(); ++index ) {
 			const auto& node = model.nodes[index];
-			const auto& name = uf::graph::nameOf( import, (int32_t) index );
+			const auto& name = limen::graph::nameOf( import, (int32_t) index );
 			if ( name == "worldspawn" || name == "skybox" ) continue;
 			pod::Vector3f at = {};
 			bool known = false;
-			const auto origin = index < context.nodeEntities.size() ? context.nodeEntities[index].text( "origin" ) : uf::stl::string();
+			const auto origin = index < context.nodeEntities.size() ? context.nodeEntities[index].text( "origin" ) : limen::stl::string();
 			if ( !origin.empty() ) { at = impl::triple( origin ); known = true; }
 			else if ( 0 <= node.mesh && node.mesh < (int32_t) model.meshes.size() ) {
-				auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( import ).primitives[model.meshes[node.mesh]];
+				auto& primitives = limen::graph::ofHolder<limen::graph::Resources>( import ).primitives[model.meshes[node.mesh]];
 				if ( !primitives.empty() ) {
 					pod::Vector3f lo = primitives[0].instance.bounds.min, hi = primitives[0].instance.bounds.max;
-					for ( auto& primitive : primitives ) { lo = uf::vector::min( lo, primitive.instance.bounds.min ); hi = uf::vector::max( hi, primitive.instance.bounds.max ); }
-					const auto world = uf::matrix::multiply( uf::graph::placeOf( import, (int32_t) index ), ( lo + hi ) * 0.5f, 1.0f );
+					for ( auto& primitive : primitives ) { lo = limen::vector::min( lo, primitive.instance.bounds.min ); hi = limen::vector::max( hi, primitive.instance.bounds.max ); }
+					const auto world = limen::matrix::multiply( limen::graph::placeOf( import, (int32_t) index ), ( lo + hi ) * 0.5f, 1.0f );
 					at = pod::Vector3f{ world.z / metres, -world.x / metres, world.y / metres }; // what convertPos did, undone
 					known = true;
 				}
@@ -1106,14 +1106,14 @@ namespace impl {
 			import.in.emplace_back( (int32_t) index, cluster );
 			++placed;
 		}
-		UF_MSG_INFO( "Regions: {} clusters of {} ({} runs of what each sees), {} of {} nodes in one", listed, clusters, runsTotal, placed, model.nodes.size() );
+		LIMEN_MSG_INFO( "Regions: {} clusters of {} ({} runs of what each sees), {} of {} nodes in one", listed, clusters, runsTotal, placed, model.nodes.size() );
 	}
 
 	// first enabled env_fog_controller: from and to in metres, max density, colour 0-1
-	void findFog( uf::graph::ImportContext& import, const impl::BspContext& context ) {
+	void findFog( limen::graph::ImportContext& import, const impl::BspContext& context ) {
 		for ( const auto& entity : context.nodeEntities ) {
 			if ( entity.text( "classname" ) != "env_fog_controller" || (int) entity.number( "fogenable", 0.0 ) == 0 ) continue;
-			uf::graph::builderOf( import )
+			limen::graph::builderOf( import )
 				.set( "light.fog.distance.from", (float) entity.number( "fogstart", 0.0 ) * impl::sourceToMeters )
 				.set( "light.fog.distance.to", (float) entity.number( "fogend", 0.0 ) * impl::sourceToMeters )
 				.set( "light.fog.distance.most", (float) entity.number( "fogmaxdensity", 1.0 ) )
@@ -1122,7 +1122,7 @@ namespace impl {
 		}
 	}
 
-	void findSkybox( uf::graph::ImportContext& import, impl::BspContext& context ) {
+	void findSkybox( limen::graph::ImportContext& import, impl::BspContext& context ) {
 		pod::Vector3f skyCameraOrigin = {NAN, NAN, NAN};
 		for ( const auto& entity : context.nodeEntities ) {
 			if ( entity.text( "classname" ) != "sky_camera" ) continue;
@@ -1139,7 +1139,7 @@ namespace impl {
 			break;
 		}
 
-		if ( uf::vector::isValid( skyCameraOrigin ) ) {
+		if ( limen::vector::isValid( skyCameraOrigin ) ) {
 			int32_t skyLeafIdx = impl::findLeaf(context, skyCameraOrigin);
 			bool first = true;
 
@@ -1197,10 +1197,10 @@ namespace impl {
 
 	// a brush model's faces by what draws them: the world, its 3d skybox, its water, and additive ones
 	// additive faces get a node of their own drawn forward: the deferred world adds nothing to what is behind it
-	void gatherModelFaces( uf::graph::ImportContext& import, impl::BspContext& context, int m, uf::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, uf::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, uf::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, uf::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
+	void gatherModelFaces( limen::graph::ImportContext& import, impl::BspContext& context, int m, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
 		const auto& model = context.models[m];
 		const auto& graphModel = *import.model;
-		uf::stl::vector<int8_t> additive( m == 0 ? graphModel.materials.size() : 0, -1 ); // per material, read once; -1 not yet
+		limen::stl::vector<int8_t> additive( m == 0 ? graphModel.materials.size() : 0, -1 ); // per material, read once; -1 not yet
 		const auto added = [&]( size_t materialID ) {
 			if ( materialID >= additive.size() ) return false;
 			if ( additive[materialID] < 0 ) {
@@ -1237,7 +1237,7 @@ namespace impl {
 				pod::Vector3f p1 = context.vertices[v1];
 				pod::Vector3f p2 = context.vertices[v2];
 
-				pod::Vector3f normal = uf::vector::normalize(uf::vector::cross(p1 - p0, p2 - p0));
+				pod::Vector3f normal = limen::vector::normalize(limen::vector::cross(p1 - p0, p2 - p0));
 				pod::Vector3f testPos = p0 + normal * 2.0f;
 
 				int32_t testLeafIdx = impl::findLeaf(context, testPos);
@@ -1287,9 +1287,9 @@ namespace impl {
 				pod::Vector3f p1 = impl::convertPos( context.vertices[v1] );
 				pod::Vector3f p2 = impl::convertPos( context.vertices[v2] );
 
-				faceNormal += uf::vector::cross(p1 - p0, p2 - p0);
+				faceNormal += limen::vector::cross(p1 - p0, p2 - p0);
 			}
-			faceNormal = uf::vector::normalize(faceNormal);
+			faceNormal = limen::vector::normalize(faceNormal);
 
 			for ( int16_t i = 1; i < face.numedges - 1; ++i ) {
 				int32_t se1 = context.surfedges[edgeID + i];
@@ -1311,8 +1311,8 @@ namespace impl {
 	// faces with no lightmap draw full bright, e.g. cs_office ceiling light covers: a copy of their material, `<material>|fullbright`
 	// finished by fullbrightMaterials once the vmts are read, after the faces
 	constexpr const char* FULLBRIGHT = "|fullbright";
-	uint32_t fullbrightMaterial( uf::graph::ImportContext& import, uf::graph::Resources& resources, uint32_t matID ) {
-		auto& model = uf::graph::ownModel( import );
+	uint32_t fullbrightMaterial( limen::graph::ImportContext& import, limen::graph::Resources& resources, uint32_t matID ) {
+		auto& model = limen::graph::ownModel( import );
 		if ( matID >= model.materials.size() || model.materials[matID].starts_with( "tools/" ) ) return matID;
 		const auto name = model.materials[matID] + FULLBRIGHT;
 		const auto found = std::find( model.materials.begin(), model.materials.end(), name );
@@ -1321,11 +1321,11 @@ namespace impl {
 		resources.materials[name] = resources.materials[model.materials[matID]];
 		return (uint32_t) model.materials.size() - 1;
 	}
-	void fullbrightMaterials( uf::graph::ImportContext& import, uf::graph::Resources& resources ) {
-		auto& surfaces = uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial;
+	void fullbrightMaterials( limen::graph::ImportContext& import, limen::graph::Resources& resources ) {
+		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
 		for ( const auto& name : import.model->materials ) {
 			if ( !name.ends_with( FULLBRIGHT ) ) continue;
-			const auto base = name.substr( 0, name.size() - uf::stl::string( FULLBRIGHT ).size() );
+			const auto base = name.substr( 0, name.size() - limen::stl::string( FULLBRIGHT ).size() );
 			auto material = resources.materials[base];
 			if ( auto found = surfaces.find( base ); found != surfaces.end() ) { const auto surface = found->second; surfaces[name] = surface; } // same footstep surface
 			// additive materials stay as they are
@@ -1341,10 +1341,10 @@ namespace impl {
 	// touching clusters merge into chunks of about `triangles`, at most `metres` wide, `valve.chunks`, never across an area:
 	// areas are what func_areaportals part. a face in no cluster goes to the nearest chunk; empty when the map has no pvs
 	struct Chunks {
-		uf::stl::unordered_map<uint32_t, uint32_t> ofFace; // a face's chunk
-		uf::stl::vector<uf::stl::vector<int32_t>> clusters; // a chunk's
+		limen::stl::unordered_map<uint32_t, uint32_t> ofFace; // a face's chunk
+		limen::stl::vector<limen::stl::vector<int32_t>> clusters; // a chunk's
 	};
-	Chunks chunksOf( uf::graph::ImportContext& import, const impl::BspContext& context, const uf::stl::vector<impl::Meshlet>& mlets ) {
+	Chunks chunksOf( limen::graph::ImportContext& import, const impl::BspContext& context, const limen::stl::vector<impl::Meshlet>& mlets ) {
 		Chunks chunks;
 		if ( context.visibility.size() < 8 || context.leafs.empty() ) return chunks;
 		const int32_t clusters = *(const int32_t*) context.visibility.data();
@@ -1353,14 +1353,14 @@ namespace impl {
 		const float metres = import.importer.valve.chunkMetres;
 
 		struct Cluster { int32_t area = -1; pod::Vector3f lo = {}, hi = {}; bool any = false; size_t triangles = 0; int32_t chunk = -1; };
-		uf::stl::vector<Cluster> all( clusters );
-		uf::stl::unordered_map<uint32_t, int32_t> clusterOf; // a face's
+		limen::stl::vector<Cluster> all( clusters );
+		limen::stl::unordered_map<uint32_t, int32_t> clusterOf; // a face's
 		for ( const auto& leaf : context.leafs ) {
 			if ( leaf.cluster < 0 || leaf.cluster >= clusters ) continue;
 			auto& cluster = all[leaf.cluster];
 			const pod::Vector3f lo = { (float) leaf.mins[0], (float) leaf.mins[1], (float) leaf.mins[2] }, hi = { (float) leaf.maxs[0], (float) leaf.maxs[1], (float) leaf.maxs[2] };
-			cluster.lo = cluster.any ? uf::vector::min( cluster.lo, lo ) : lo;
-			cluster.hi = cluster.any ? uf::vector::max( cluster.hi, hi ) : hi;
+			cluster.lo = cluster.any ? limen::vector::min( cluster.lo, lo ) : lo;
+			cluster.hi = cluster.any ? limen::vector::max( cluster.hi, hi ) : hi;
 			if ( cluster.area < 0 ) cluster.area = leaf.area_flags & 0x01FF;
 			cluster.any = true;
 			for ( uint32_t i = 0; i < leaf.numleaffaces && leaf.firstleafface + i < context.leaffaces.size(); ++i ) clusterOf.emplace( context.leaffaces[leaf.firstleafface + i], leaf.cluster );
@@ -1374,7 +1374,7 @@ namespace impl {
 			return a.lo.x <= b.hi.x + 1 && b.lo.x <= a.hi.x + 1 && a.lo.y <= b.hi.y + 1 && b.lo.y <= a.hi.y + 1 && a.lo.z <= b.hi.z + 1 && b.lo.z <= a.hi.z + 1;
 		};
 		const float units = metres / impl::sourceToMeters;
-		uf::stl::vector<int32_t> order;
+		limen::stl::vector<int32_t> order;
 		for ( int32_t c = 0; c < clusters; ++c ) if ( all[c].any ) order.push_back( c );
 		std::sort( order.begin(), order.end(), [&]( int32_t a, int32_t b ) {
 			if ( all[a].area != all[b].area ) return all[a].area < all[b].area;
@@ -1394,16 +1394,16 @@ namespace impl {
 				for ( int32_t c : order ) {
 					auto& other = all[c];
 					if ( other.chunk >= 0 || other.area != all[seed].area || !touch( from, other ) ) continue;
-					const pod::Vector3f wider = uf::vector::max( hi, other.hi ) - uf::vector::min( lo, other.lo );
+					const pod::Vector3f wider = limen::vector::max( hi, other.hi ) - limen::vector::min( lo, other.lo );
 					if ( count + other.triangles > triangles && count > 0 ) continue;
 					if ( std::max( wider.x, wider.y ) > units ) continue;
 					other.chunk = chunk; members.push_back( c );
-					lo = uf::vector::min( lo, other.lo ); hi = uf::vector::max( hi, other.hi ); count += other.triangles;
+					lo = limen::vector::min( lo, other.lo ); hi = limen::vector::max( hi, other.hi ); count += other.triangles;
 				}
 			}
 		}
 		// each face's chunk; a face in no cluster takes the chunk whose centre is nearest
-		uf::stl::vector<pod::Vector3f> middles( chunks.clusters.size() );
+		limen::stl::vector<pod::Vector3f> middles( chunks.clusters.size() );
 		for ( size_t chunk = 0; chunk < chunks.clusters.size(); ++chunk ) {
 			pod::Vector3f sum = {};
 			for ( int32_t c : chunks.clusters[chunk] ) sum += ( all[c].lo + all[c].hi ) * 0.5f;
@@ -1418,56 +1418,56 @@ namespace impl {
 			const pod::Vector3f at = mlet.primitive.instance.bounds.center;
 			uint32_t nearest = 0; float best = std::numeric_limits<float>::max();
 			for ( size_t chunk = 0; chunk < middles.size(); ++chunk ) {
-				const float away = uf::vector::distanceSquared( middles[chunk], at );
+				const float away = limen::vector::distanceSquared( middles[chunk], at );
 				if ( away < best ) { best = away; nearest = (uint32_t) chunk; }
 			}
 			chunks.ofFace[face] = nearest;
 			++strays;
 		}
-		UF_MSG_INFO( "World: {} chunks of {} clusters (about {} triangles, {} m at most, an area each), {} faces in no cluster", chunks.clusters.size(), order.size(), triangles, metres, strays );
+		LIMEN_MSG_INFO( "World: {} chunks of {} clusters (about {} triangles, {} m at most, an area each), {} faces in no cluster", chunks.clusters.size(), order.size(), triangles, metres, strays );
 		return chunks;
 	}
 
-	void compileWorldModel( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, uf::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, uf::Mesh& mesh, uf::stl::vector<pod::Primitive>& primitives ) {
-		auto& layers = uf::graph::ofHolder<pod::LightLayers>( import );
-		uf::meshgrid::Grid grid;
+	void compileWorldModel( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::Mesh& mesh, limen::stl::vector<pod::Primitive>& primitives ) {
+		auto& layers = limen::graph::ofHolder<pod::LightLayers>( import );
+		limen::meshgrid::Grid grid;
 		grid.divisions = {8, 1, 8};
-		auto mlets = uf::stl::values( meshlets );
+		auto mlets = limen::stl::values( meshlets );
 
 		for ( size_t i = 0; i < mlets.size(); ++i ) {
 			auto& mlet = mlets[i];
 			mlet.primitive.drawCommand.indices = mlet.indices.size();
 			mlet.primitive.drawCommand.vertices = mlet.vertices.size();
 			mlet.primitive.instance.primitiveID = (uint32_t)i;
-			mlet.primitive.instance.bounds = uf::mesh::bounds( mlet.vertices );
+			mlet.primitive.instance.bounds = limen::mesh::bounds( mlet.vertices );
 
-			uf::mesh::tangents( mlet.vertices, mlet.indices );
+			limen::mesh::tangents( mlet.vertices, mlet.indices );
 		}
 
 		// by the map's own chunks of clusters, else a grid when it has no pvs
 		const auto chunks = impl::chunksOf( import, context, mlets );
-		uf::stl::vector<impl::Meshlet> partitioned;
+		limen::stl::vector<impl::Meshlet> partitioned;
 		if ( !chunks.clusters.empty() ) {
 			for ( auto& mlet : mlets ) {
 				auto found = chunks.ofFace.find( (uint32_t) mlet.primitive.instance.lightmapID );
 				mlet.primitive.instance.auxID = found != chunks.ofFace.end() ? found->second : 0;
 				partitioned.emplace_back( std::move( mlet ) );
 			}
-			uf::stl::vector<uf::stl::vector<int64_t>> chunkClusters( chunks.clusters.size() );
+			limen::stl::vector<limen::stl::vector<int64_t>> chunkClusters( chunks.clusters.size() );
 			for ( size_t chunk = 0; chunk < chunks.clusters.size(); ++chunk ) for ( int32_t cluster : chunks.clusters[chunk] ) chunkClusters[chunk].emplace_back( cluster );
-			uf::graph::builderOf( import ).set( "regions.chunks", chunkClusters );
-		} else partitioned = uf::meshgrid::partition( grid, mlets, EPS, true, true );
+			limen::graph::builderOf( import ).set( "regions.chunks", chunkClusters );
+		} else partitioned = limen::meshgrid::partition( grid, mlets, EPS, true, true );
 
-		uf::stl::unordered_map<size_t, uf::stl::vector<impl::Meshlet>> nodeGroups;
+		limen::stl::unordered_map<size_t, limen::stl::vector<impl::Meshlet>> nodeGroups;
 		for ( auto& slice : partitioned ) {
 			nodeGroups[slice.primitive.instance.auxID].emplace_back(std::move(slice));
 		}
 
-		uf::stl::vector<impl::Meshlet> finalPartitioned;
+		limen::stl::vector<impl::Meshlet> finalPartitioned;
 
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		for ( auto& [nodeID, slices] : nodeGroups ) {
-			uf::stl::unordered_set<uint32_t> uniqueFaces;
+			limen::stl::unordered_set<uint32_t> uniqueFaces;
 			for ( const auto& slice : slices ) {
 				if ( slice.primitive.instance.lightmapID != -1 ) {
 					uniqueFaces.insert(slice.primitive.instance.lightmapID);
@@ -1478,7 +1478,7 @@ namespace impl {
 			for ( uint32_t faceID : uniqueFaces ) {
 				auto it = faceLightmaps.find(faceID);
 				if ( it != faceLightmaps.end() ) {
-					uf::atlas::add( nodeAtlas, impl::lightmapAt( it->second, layers ), it->second.hash );
+					limen::atlas::add( nodeAtlas, impl::lightmapAt( it->second, layers ), it->second.hash );
 				}
 			}
 
@@ -1489,17 +1489,17 @@ namespace impl {
 
 				auto lightmapKey = FMT_FORMAT("lightmap.node_{}", nodeID);
 
-				uf::atlas::generate(nodeAtlas, 1);
+				limen::atlas::generate(nodeAtlas, 1);
 				auto& imageKey = model.images.emplace_back(lightmapKey);
 				auto& textureKey = model.textures.emplace_back(lightmapKey);
 
-				resources.images[imageKey].data = uf::atlas::get( nodeAtlas );
+				resources.images[imageKey].data = limen::atlas::get( nodeAtlas );
 				resources.textures[textureKey].index = imageID;
 				impl::recordLightLayers( layers, imageKey, nodeAtlas, faceLightmaps, uniqueFaces );
 				resources.images[lightmapKey].lightmap = true;
 			}
 
-			uf::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
+			limen::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
 
 			for ( auto& slice : slices ) {
 				uint32_t matID = slice.primitive.instance.materialID;
@@ -1521,7 +1521,7 @@ namespace impl {
 				for ( auto& vert : slice.vertices ) {
 					auto lmIt = faceLightmaps.find(faceID);
 					if ( lmIt != faceLightmaps.end() ) {
-						vert.st = uf::atlas::mapUv(nodeAtlas, vert.st, lmIt->second.hash);
+						vert.st = limen::atlas::mapUv(nodeAtlas, vert.st, lmIt->second.hash);
 					}
 					merged.vertices.emplace_back(std::move(vert));
 				}
@@ -1537,17 +1537,17 @@ namespace impl {
 			mlet.primitive.drawCommand.indices = mlet.indices.size();
 			mlet.primitive.drawCommand.vertices = mlet.vertices.size();
 			mlet.primitive.instance.primitiveID = primitiveID++;
-			mlet.primitive.instance.bounds = uf::mesh::bounds( mlet.vertices );
+			mlet.primitive.instance.bounds = limen::mesh::bounds( mlet.vertices );
 
-			uf::mesh::tangents( mlet.vertices, mlet.indices );
+			limen::mesh::tangents( mlet.vertices, mlet.indices );
 		}
 
 		mesh.compile( finalPartitioned, primitives );
 	}
 
-	void compileBrushModel( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, const uf::stl::string& lightmapKey, const impl::Lightmaps& faceLightmaps, uf::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, uf::Mesh& mesh, uf::stl::vector<pod::Primitive>& primitives ) {
-		auto& layers = uf::graph::ofHolder<pod::LightLayers>( import );
-		uf::stl::unordered_set<uint32_t> uniqueFaces;
+	void compileBrushModel( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const limen::stl::string& lightmapKey, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::Mesh& mesh, limen::stl::vector<pod::Primitive>& primitives ) {
+		auto& layers = limen::graph::ofHolder<pod::LightLayers>( import );
+		limen::stl::unordered_set<uint32_t> uniqueFaces;
 		for ( const auto& [_, mlet] : meshlets ) {
 			if ( mlet.primitive.instance.lightmapID != -1 ) {
 				uniqueFaces.insert(mlet.primitive.instance.lightmapID);
@@ -1558,27 +1558,27 @@ namespace impl {
 		for ( uint32_t faceID : uniqueFaces ) {
 			auto it = faceLightmaps.find(faceID);
 			if ( it != faceLightmaps.end() ) {
-				uf::atlas::add( modelAtlas, impl::lightmapAt( it->second, layers ), it->second.hash );
+				limen::atlas::add( modelAtlas, impl::lightmapAt( it->second, layers ), it->second.hash );
 			}
 		}
 
 		int32_t textureID = -1;
 		if ( !modelAtlas.tiles.empty() ) {
-			auto& model = uf::graph::ownModel( import );
+			auto& model = limen::graph::ownModel( import );
 			auto imageID = model.images.size();
 			textureID = (int32_t)model.textures.size();
 
-			uf::atlas::generate(modelAtlas, 1);
+			limen::atlas::generate(modelAtlas, 1);
 			auto& imageKey = model.images.emplace_back(lightmapKey);
 			auto& textureKey = model.textures.emplace_back(lightmapKey);
 
-			resources.images[imageKey].data = uf::atlas::get( modelAtlas );
+			resources.images[imageKey].data = limen::atlas::get( modelAtlas );
 			resources.textures[textureKey].index = imageID;
 			impl::recordLightLayers( layers, imageKey, modelAtlas, faceLightmaps, uniqueFaces );
 			resources.images[lightmapKey].lightmap = true;
 		}
 
-		uf::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
+		limen::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
 		for ( auto& [_, mlet] : meshlets ) {
 			uint32_t matID = mlet.primitive.instance.materialID;
 			uint32_t faceID = mlet.primitive.instance.lightmapID;
@@ -1597,7 +1597,7 @@ namespace impl {
 			for ( auto& vert : mlet.vertices ) {
 				auto lmIt = faceLightmaps.find(faceID);
 				if ( lmIt != faceLightmaps.end() ) {
-					vert.st = uf::atlas::mapUv(modelAtlas, vert.st, lmIt->second.hash);
+					vert.st = limen::atlas::mapUv(modelAtlas, vert.st, lmIt->second.hash);
 				}
 				merged.vertices.emplace_back(std::move(vert));
 			}
@@ -1605,22 +1605,22 @@ namespace impl {
 
 		size_t primitiveID = 0;
 		for ( auto& [_, merged] : mergedMeshlets ) {
-			merged.primitive.instance.bounds = uf::mesh::bounds( merged.vertices );
+			merged.primitive.instance.bounds = limen::mesh::bounds( merged.vertices );
 			merged.primitive.instance.bounds.center = ( merged.primitive.instance.bounds.max + merged.primitive.instance.bounds.min ) * 0.5f;
-			merged.primitive.instance.bounds.extent = uf::vector::abs( merged.primitive.instance.bounds.max - merged.primitive.instance.bounds.min ) * 0.5f;
+			merged.primitive.instance.bounds.extent = limen::vector::abs( merged.primitive.instance.bounds.max - merged.primitive.instance.bounds.min ) * 0.5f;
 
 			merged.primitive.instance.primitiveID = primitiveID++;
 			merged.primitive.drawCommand.indices = merged.indices.size();
 			merged.primitive.drawCommand.vertices = merged.vertices.size();
-			uf::mesh::tangents( merged.vertices, merged.indices );
+			limen::mesh::tangents( merged.vertices, merged.indices );
 		}
 
 		mesh.compile( mergedMeshlets, primitives );
 	}
 
 	// the 3d skybox's faces, lit by an atlas of their lightmaps like a brush model
-	void compileSkybox( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, int m, const impl::Lightmaps& faceLightmaps, uf::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets ) {
-		auto& model = uf::graph::ownModel( import );
+	void compileSkybox( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, int m, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets ) {
+		auto& model = limen::graph::ownModel( import );
 		auto meshName = FMT_FORMAT("model_{}_skybox", m);
 		model.meshes.emplace_back(meshName);
 
@@ -1633,14 +1633,14 @@ namespace impl {
 		auto& node = model.nodes.emplace_back();
 		node.mesh = (int32_t)(model.meshes.size() - 1);
 		model.root.children.emplace_back(nodeID);
-		auto& builder = uf::graph::builderOf( import, node ).name( "skybox" );
+		auto& builder = limen::graph::builderOf( import, node ).name( "skybox" );
 		if ( const auto& fog = context.skyFog; fog.enabled ) builder.set( "fog.enabled", true ).set( "fog.color", fog.color ).set( "fog.start", fog.start ).set( "fog.end", fog.end );
 	}
 
 	// the world's additive faces, lit by an atlas of their lightmaps like a brush model, as solid as the rest of the world
-	void compileAdded( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, uf::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
-		auto& model = uf::graph::ownModel( import );
-		const uf::stl::string meshName = "model_0_added";
+	void compileAdded( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
+		auto& model = limen::graph::ownModel( import );
+		const limen::stl::string meshName = "model_0_added";
 		model.meshes.emplace_back( meshName );
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
@@ -1648,12 +1648,12 @@ namespace impl {
 		const auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = (int32_t) ( model.meshes.size() - 1 );
-		uf::graph::builderOf( import, node ).name( "worldspawn_added" ).set( "physics.type", "mesh" ).set( "physics.category", "static" );
+		limen::graph::builderOf( import, node ).name( "worldspawn_added" ).set( "physics.type", "mesh" ).set( "physics.category", "static" );
 		model.root.children.emplace_back( nodeID );
 	}
 
-	void compileWater( uf::graph::ImportContext& import, uf::graph::Resources& resources, int m, uf::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets ) {
-		auto& model = uf::graph::ownModel( import );
+	void compileWater( limen::graph::ImportContext& import, limen::graph::Resources& resources, int m, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets ) {
+		auto& model = limen::graph::ownModel( import );
 		auto meshName = FMT_FORMAT("model_{}_water", m);
 		model.meshes.emplace_back(meshName);
 
@@ -1663,14 +1663,14 @@ namespace impl {
 		size_t primitiveID = 0;
 		for ( auto& [_, mlet] : waterMeshlets ) {
 			mlet.primitive.instance.lightmapID = -1;
-			mlet.primitive.instance.bounds = uf::mesh::bounds( mlet.vertices );
+			mlet.primitive.instance.bounds = limen::mesh::bounds( mlet.vertices );
 			mlet.primitive.instance.bounds.center = ( mlet.primitive.instance.bounds.max + mlet.primitive.instance.bounds.min ) * 0.5f;
-			mlet.primitive.instance.bounds.extent = uf::vector::abs( mlet.primitive.instance.bounds.max - mlet.primitive.instance.bounds.min ) * 0.5f;
+			mlet.primitive.instance.bounds.extent = limen::vector::abs( mlet.primitive.instance.bounds.max - mlet.primitive.instance.bounds.min ) * 0.5f;
 
 			mlet.primitive.instance.primitiveID = primitiveID++;
 			mlet.primitive.drawCommand.indices = mlet.indices.size();
 			mlet.primitive.drawCommand.vertices = mlet.vertices.size();
-			uf::mesh::tangents( mlet.vertices, mlet.indices );
+			limen::mesh::tangents( mlet.vertices, mlet.indices );
 		}
 
 		mesh.compile( waterMeshlets, primitives );
@@ -1678,22 +1678,22 @@ namespace impl {
 		auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = (int32_t)(model.meshes.size() - 1);
-		uf::graph::builderOf( import, node ).name( "water" ).set( "graph.shaders.fragment", ::valveSettings.water );
+		limen::graph::builderOf( import, node ).name( "water" ).set( "graph.shaders.fragment", ::valveSettings.water );
 		model.root.children.emplace_back(nodeID);
 	}
 
 	// the world's water as pod::Medium volumes: leaves with CONTENTS_WATER or slime, by box and LUMP_LEAFWATERDATA surface height
 	// adjacent leaves with the same surface merge into one box, a lake is a grid of them
-	void compileWaterVolumes( uf::graph::ImportContext& import, impl::BspContext& context ) {
+	void compileWaterVolumes( limen::graph::ImportContext& import, impl::BspContext& context ) {
 		struct Box : pod::AABB { float surface; };
-		uf::stl::vector<Box> boxes;
+		limen::stl::vector<Box> boxes;
 		for ( const auto& leaf : context.leafs ) {
 			if ( ( leaf.contents & 0x30 ) == 0 ) continue; // CONTENTS_WATER 0x20, CONTENTS_SLIME 0x10
 			if ( leaf.leafWaterDataID < 0 || leaf.leafWaterDataID >= (int) context.leafWaterData.size() ) continue;
 			const auto& data = context.leafWaterData[leaf.leafWaterDataID];
 			const auto a = impl::convertPos( pod::Vector3f{ float( leaf.mins[0] ), float( leaf.mins[1] ), float( leaf.mins[2] ) } );
 			const auto b = impl::convertPos( pod::Vector3f{ float( leaf.maxs[0] ), float( leaf.maxs[1] ), float( leaf.maxs[2] ) } );
-			Box box = { { uf::vector::min( a, b ), uf::vector::max( a, b ) }, data.surfaceZ * impl::sourceToMeters };
+			Box box = { { limen::vector::min( a, b ), limen::vector::max( a, b ) }, data.surfaceZ * impl::sourceToMeters };
 			if ( box.max.x <= box.min.x || box.max.z <= box.min.z ) continue;
 			boxes.emplace_back( box );
 		}
@@ -1714,10 +1714,10 @@ namespace impl {
 				merged = true;
 			}
 		}
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
-		uf::graph::builderOf( import, node ).name( "water_volume" );
+		limen::graph::builderOf( import, node ).name( "water_volume" );
 		node.mesh = -1;
 		// set on the node once their liquid's fog is read: loadMaterialImages, then loadBsp
 		context.water.node = (int32_t) nodeID;
@@ -1730,12 +1730,12 @@ namespace impl {
 		}
 		context.water.fogged.assign( context.water.media.size(), 0 );
 		model.root.children.emplace_back( nodeID );
-		UF_MSG_INFO( "Water: {} volumes", boxes.size() );
+		LIMEN_MSG_INFO( "Water: {} volumes", boxes.size() );
 	}
 
 	// initial light styles: `Initially Dark` lights are off, styles 1 to 12 are engine patterns
-	void readLightLevels( uf::graph::ImportContext& import, pod::LightLayers& layers, const impl::BspContext& context ) {
-		uf::stl::unordered_map<int32_t, bool> lit;
+	void readLightLevels( limen::graph::ImportContext& import, pod::LightLayers& layers, const impl::BspContext& context ) {
+		limen::stl::unordered_map<int32_t, bool> lit;
 		for ( auto nodeID : import.model->root.children ) {
 			if ( nodeID >= context.nodeEntities.size() ) continue;
 			const auto& entity = context.nodeEntities[nodeID];
@@ -1749,14 +1749,14 @@ namespace impl {
 		layers.presetStyles = true;
 	}
 
-	void readModels( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
-		impl::readLightLevels( import, uf::graph::ofHolder<pod::LightLayers>( import ), context );
-		auto& model = uf::graph::ownModel( import );
+	void readModels( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
+		impl::readLightLevels( import, limen::graph::ofHolder<pod::LightLayers>( import ), context );
+		auto& model = limen::graph::ownModel( import );
 		for ( auto m = 0; m < context.models.size(); ++m ) {
-			uf::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
-			uf::stl::unordered_map<uint64_t, impl::Meshlet> skyboxMeshlets; // segregate skybox geometry
-			uf::stl::unordered_map<int32_t, impl::Meshlet> waterMeshlets; // and the world's water
-			uf::stl::unordered_map<uint64_t, impl::Meshlet> addedMeshlets; // and what is added to the world
+			limen::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
+			limen::stl::unordered_map<uint64_t, impl::Meshlet> skyboxMeshlets; // segregate skybox geometry
+			limen::stl::unordered_map<int32_t, impl::Meshlet> waterMeshlets; // and the world's water
+			limen::stl::unordered_map<uint64_t, impl::Meshlet> addedMeshlets; // and what is added to the world
 			impl::gatherModelFaces( import, context, m, meshlets, skyboxMeshlets, waterMeshlets, addedMeshlets );
 
 			if ( !meshlets.empty() ) {
@@ -1779,11 +1779,11 @@ namespace impl {
 	}
 
 	// the map's infodecals and their materials; compileDecals lays them once image sizes are known
-	void findDecals( uf::graph::ImportContext& import, impl::BspContext& context ) {
-		auto& model = uf::graph::ownModel( import );
+	void findDecals( limen::graph::ImportContext& import, impl::BspContext& context ) {
+		auto& model = limen::graph::ownModel( import );
 		for ( const auto& entity : context.nodeEntities ) {
 			if ( entity.text( "classname" ) != "infodecal" ) continue;
-			auto name = uf::string::lowercase( uf::string::replace( entity.text( "texture" ), "\\", "/" ) );
+			auto name = limen::string::lowercase( limen::string::replace( entity.text( "texture" ), "\\", "/" ) );
 			const auto origin = entity.text( "origin" );
 			if ( name.empty() || origin.empty() ) continue;
 			auto it = std::find( model.materials.begin(), model.materials.end(), name );
@@ -1791,7 +1791,7 @@ namespace impl {
 			if ( it == model.materials.end() ) {
 				int32_t textureID = -1;
 				material = (uint32_t) impl::addMaterial( import, name, textureID );
-				uf::graph::ofHolder<uf::graph::Resources>( import ).materials[name].indexAlbedo = textureID;
+				limen::graph::ofHolder<limen::graph::Resources>( import ).materials[name].indexAlbedo = textureID;
 			}
 			context.decals.push_back( { impl::triple( origin ), material } );
 		}
@@ -1801,12 +1801,12 @@ namespace impl {
 	// overlays as vbsp compiled them: on their listed faces, their texture range across their quad's two triangles, later ones a hair higher
 	// all lit by the faces' lightmap atlas unless their shader is unlit, a hair off the faces
 	constexpr float DECAL_PLANE = 4.0f, DECAL_LIFT = 0.01f; // source units; metres
-	void compileDecals( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
+	void compileDecals( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
 		if ( ( context.decals.empty() && context.overlays.empty() ) || context.models.empty() ) return;
-		auto& model = uf::graph::ownModel( import );
-		uf::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
+		auto& model = limen::graph::ownModel( import );
+		limen::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
 		const auto& world = context.models[0];
-		uf::stl::vector<pod::Vector3f> polygon, clipped;
+		limen::stl::vector<pod::Vector3f> polygon, clipped;
 		// a face's corners in source units, and whether a decal can go on it
 		const auto faceOf = [&]( int32_t faceID ) {
 			polygon.clear();
@@ -1835,7 +1835,7 @@ namespace impl {
 		};
 		// a displacement's world triangles in engine space with lightmap coordinates on its grid, built once
 		// a decal polygon is cut and laid on them as on a face, each corner `lift` metres off along its normal
-		uf::stl::unordered_map<int32_t, impl::Meshlet> displaced;
+		limen::stl::unordered_map<int32_t, impl::Meshlet> displaced;
 		const auto displacementOf = [&]( int32_t faceID ) -> const impl::Meshlet* {
 			if ( faceID < 0 || faceID >= (int32_t) context.faces.size() ) return NULL;
 			const auto& face = context.faces[faceID];
@@ -1846,7 +1846,7 @@ namespace impl {
 			return &it->second;
 		};
 		struct Corner { pod::Vector3f p, n; pod::Vector2f st; };
-		uf::stl::vector<Corner> corners, cornersCut;
+		limen::stl::vector<Corner> corners, cornersCut;
 		const auto keepCorners = [&]( auto&& inside ) {
 			cornersCut.clear();
 			for ( size_t k = 0; k < corners.size(); ++k ) {
@@ -1867,7 +1867,7 @@ namespace impl {
 				const auto& corner = corners[c];
 				meshlet.indices.emplace_back( (uint32_t) meshlet.vertices.size() );
 				auto& v = meshlet.vertices.emplace_back();
-				const pod::Vector3f normal = uf::vector::normalize( corner.n );
+				const pod::Vector3f normal = limen::vector::normalize( corner.n );
 				v.position = corner.p + normal * lift;
 				v.color = { 255, 255, 255, 255 };
 				v.normal = normal;
@@ -1893,7 +1893,7 @@ namespace impl {
 		};
 		// the polygon fanned onto a face, texture coordinates by `uvOf`, `lift` metres off it
 		// an unlit shader's decal is its own colour as in source: no lightmap, its material's fullbright copy
-		uf::stl::unordered_map<uint32_t, bool> unlit;
+		limen::stl::unordered_map<uint32_t, bool> unlit;
 		const auto unlitOf = [&]( uint32_t material ) {
 			auto it = unlit.find( material );
 			if ( it != unlit.end() ) return it->second;
@@ -1917,8 +1917,8 @@ namespace impl {
 				v.tangent = { 1.0f, 0.0f, 0.0f, 1.0f };
 				v.uv = uvOf( p );
 				const pod::Vector4f at = { p.x, p.y, p.z, 1.0f };
-				v.st.x = ( uf::vector::dot( at, info.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x ) / ( face.lightmapTextureSize.x + 1.0f );
-				v.st.y = ( uf::vector::dot( at, info.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y ) / ( face.lightmapTextureSize.y + 1.0f );
+				v.st.x = ( limen::vector::dot( at, info.lightmapVecs[0] ) + 0.5f - face.lightmapTextureMins.x ) / ( face.lightmapTextureSize.x + 1.0f );
+				v.st.y = ( limen::vector::dot( at, info.lightmapVecs[1] ) + 0.5f - face.lightmapTextureMins.y ) / ( face.lightmapTextureSize.y + 1.0f );
 			};
 			for ( size_t k = 1; k + 1 < polygon.size(); ++k ) { vertexOf( polygon[0] ); vertexOf( polygon[k] ); vertexOf( polygon[k + 1] ); }
 			return true;
@@ -1941,19 +1941,19 @@ namespace impl {
 					if ( face.planenum >= context.planes.size() ) continue;
 					const pod::Vector3f normal = normalOf( face );
 					pod::Vector3f S, T;
-					if ( std::fabs( normal.z ) > 0.70710678f ) { S = { 1, 0, 0 }; T = uf::vector::cross( S, normal ); S = uf::vector::cross( normal, T ); }
-					else { T = { 0, 0, -1 }; S = uf::vector::cross( normal, T ); T = uf::vector::cross( S, normal ); }
-					const pod::Vector3f o = impl::convertPos( decal.origin ), s = impl::convertPos( uf::vector::normalize( S ), 1.0f ), t = impl::convertPos( uf::vector::normalize( T ), 1.0f ), n = impl::convertPos( normal, 1.0f );
+					if ( std::fabs( normal.z ) > 0.70710678f ) { S = { 1, 0, 0 }; T = limen::vector::cross( S, normal ); S = limen::vector::cross( normal, T ); }
+					else { T = { 0, 0, -1 }; S = limen::vector::cross( normal, T ); T = limen::vector::cross( S, normal ); }
+					const pod::Vector3f o = impl::convertPos( decal.origin ), s = impl::convertPos( limen::vector::normalize( S ), 1.0f ), t = impl::convertPos( limen::vector::normalize( T ), 1.0f ), n = impl::convertPos( normal, 1.0f );
 					const float w = hw * impl::sourceToMeters, h = hh * impl::sourceToMeters, reach = std::max( DECAL_PLANE, std::min( hw, hh ) ) * impl::sourceToMeters;
 					any = layDisplaced( faceID, decal.material, DECAL_LIFT, [&]() {
-						for ( const auto& c : corners ) { const auto d = c.p - o; if ( std::fabs( uf::vector::dot( d, s ) ) <= w + reach && std::fabs( uf::vector::dot( d, t ) ) <= h + reach && std::fabs( uf::vector::dot( d, n ) ) <= reach ) return true; }
+						for ( const auto& c : corners ) { const auto d = c.p - o; if ( std::fabs( limen::vector::dot( d, s ) ) <= w + reach && std::fabs( limen::vector::dot( d, t ) ) <= h + reach && std::fabs( limen::vector::dot( d, n ) ) <= reach ) return true; }
 						return false;
 					}, [&]() {
-						keepCorners( [&]( const pod::Vector3f& p ) { return w - uf::vector::dot( p - o, s ); } ); keepCorners( [&]( const pod::Vector3f& p ) { return w + uf::vector::dot( p - o, s ); } );
-						keepCorners( [&]( const pod::Vector3f& p ) { return h - uf::vector::dot( p - o, t ); } ); keepCorners( [&]( const pod::Vector3f& p ) { return h + uf::vector::dot( p - o, t ); } );
-						keepCorners( [&]( const pod::Vector3f& p ) { return reach - uf::vector::dot( p - o, n ); } ); keepCorners( [&]( const pod::Vector3f& p ) { return reach + uf::vector::dot( p - o, n ); } );
+						keepCorners( [&]( const pod::Vector3f& p ) { return w - limen::vector::dot( p - o, s ); } ); keepCorners( [&]( const pod::Vector3f& p ) { return w + limen::vector::dot( p - o, s ); } );
+						keepCorners( [&]( const pod::Vector3f& p ) { return h - limen::vector::dot( p - o, t ); } ); keepCorners( [&]( const pod::Vector3f& p ) { return h + limen::vector::dot( p - o, t ); } );
+						keepCorners( [&]( const pod::Vector3f& p ) { return reach - limen::vector::dot( p - o, n ); } ); keepCorners( [&]( const pod::Vector3f& p ) { return reach + limen::vector::dot( p - o, n ); } );
 					}, [&]( const pod::Vector3f& p ) {
-						return pod::Vector2f{ ( uf::vector::dot( p - o, s ) + w ) / ( 2.0f * w ), ( uf::vector::dot( p - o, t ) + h ) / ( 2.0f * h ) };
+						return pod::Vector2f{ ( limen::vector::dot( p - o, s ) + w ) / ( 2.0f * w ), ( limen::vector::dot( p - o, t ) + h ) / ( 2.0f * h ) };
 					} ) || any;
 					continue;
 				}
@@ -1961,18 +1961,18 @@ namespace impl {
 				const auto& face = context.faces[faceID];
 				const pod::Vector3f normal = normalOf( face );
 				const float distance = face.side ? -context.planes[face.planenum].dist : context.planes[face.planenum].dist;
-				if ( std::fabs( uf::vector::dot( normal, decal.origin ) - distance ) > DECAL_PLANE ) continue;
+				if ( std::fabs( limen::vector::dot( normal, decal.origin ) - distance ) > DECAL_PLANE ) continue;
 				// its axes on the face: source's R_DecalComputeBasis without an explicit axis
 				pod::Vector3f S, T;
-				if ( std::fabs( normal.z ) > 0.70710678f ) { S = { 1, 0, 0 }; T = uf::vector::cross( S, normal ); S = uf::vector::cross( normal, T ); }
-				else { T = { 0, 0, -1 }; S = uf::vector::cross( normal, T ); T = uf::vector::cross( S, normal ); }
-				S = uf::vector::normalize( S ); T = uf::vector::normalize( T );
-				keep( [&]( const pod::Vector3f& p ) { return hw - uf::vector::dot( p - decal.origin, S ); } );
-				keep( [&]( const pod::Vector3f& p ) { return hw + uf::vector::dot( p - decal.origin, S ); } );
-				keep( [&]( const pod::Vector3f& p ) { return hh - uf::vector::dot( p - decal.origin, T ); } );
-				keep( [&]( const pod::Vector3f& p ) { return hh + uf::vector::dot( p - decal.origin, T ); } );
+				if ( std::fabs( normal.z ) > 0.70710678f ) { S = { 1, 0, 0 }; T = limen::vector::cross( S, normal ); S = limen::vector::cross( normal, T ); }
+				else { T = { 0, 0, -1 }; S = limen::vector::cross( normal, T ); T = limen::vector::cross( S, normal ); }
+				S = limen::vector::normalize( S ); T = limen::vector::normalize( T );
+				keep( [&]( const pod::Vector3f& p ) { return hw - limen::vector::dot( p - decal.origin, S ); } );
+				keep( [&]( const pod::Vector3f& p ) { return hw + limen::vector::dot( p - decal.origin, S ); } );
+				keep( [&]( const pod::Vector3f& p ) { return hh - limen::vector::dot( p - decal.origin, T ); } );
+				keep( [&]( const pod::Vector3f& p ) { return hh + limen::vector::dot( p - decal.origin, T ); } );
 				any = lay( faceID, decal.material, DECAL_LIFT, [&]( const pod::Vector3f& p ) {
-					return pod::Vector2f{ ( uf::vector::dot( p - decal.origin, S ) + hw ) / ( 2.0f * hw ), ( uf::vector::dot( p - decal.origin, T ) + hh ) / ( 2.0f * hh ) };
+					return pod::Vector2f{ ( limen::vector::dot( p - decal.origin, S ) + hw ) / ( 2.0f * hw ), ( limen::vector::dot( p - decal.origin, T ) + hh ) / ( 2.0f * hh ) };
 				} ) || any;
 			}
 			decals += any;
@@ -1983,11 +1983,11 @@ namespace impl {
 			if ( texData < 0 || texData >= (int32_t) context.texdatas.size() ) continue;
 			const uint32_t material = (uint32_t) context.texdataToMaterial[texData];
 			const pod::Vector3f N = overlay.basisNormal, U = { overlay.uvPoints[0].z, overlay.uvPoints[1].z, overlay.uvPoints[2].z };
-			const pod::Vector3f V = uf::vector::cross( N, U ) * ( overlay.uvPoints[3].z == 1.0f ? -1.0f : 1.0f );
+			const pod::Vector3f V = limen::vector::cross( N, U ) * ( overlay.uvPoints[3].z == 1.0f ? -1.0f : 1.0f );
 			// its corners in its basis and their texture coordinates: lower left, upper left, upper right, lower right
 			const pod::Vector2f at[4] = { { overlay.uvPoints[0].x, overlay.uvPoints[0].y }, { overlay.uvPoints[1].x, overlay.uvPoints[1].y }, { overlay.uvPoints[2].x, overlay.uvPoints[2].y }, { overlay.uvPoints[3].x, overlay.uvPoints[3].y } };
 			const pod::Vector2f uv[4] = { { overlay.u[0], overlay.v[0] }, { overlay.u[0], overlay.v[1] }, { overlay.u[1], overlay.v[1] }, { overlay.u[1], overlay.v[0] } };
-			const auto basisOf = [&]( const pod::Vector3f& p ) { return pod::Vector2f{ uf::vector::dot( p - overlay.origin, U ), uf::vector::dot( p - overlay.origin, V ) }; };
+			const auto basisOf = [&]( const pod::Vector3f& p ) { return pod::Vector2f{ limen::vector::dot( p - overlay.origin, U ), limen::vector::dot( p - overlay.origin, V ) }; };
 			const float lift = DECAL_LIFT * ( 1.0f + ( overlay.faceCountAndRenderOrder >> 14 ) );
 			const uint32_t count = std::min<uint32_t>( overlay.faceCountAndRenderOrder & 0x3FFF, 64 );
 			bool any = false;
@@ -1997,7 +1997,7 @@ namespace impl {
 				// a displacement's triangles are cut in engine space, the basis scaled from source units
 				const bool displacement = 0 <= faceID && faceID < (int32_t) context.faces.size() && context.faces[faceID].dispinfo != -1;
 				const pod::Vector3f eo = impl::convertPos( overlay.origin ), eu = impl::convertPos( U, 1.0f ), ev = impl::convertPos( V, 1.0f );
-				const auto basisAt = [&]( const pod::Vector3f& p ) { return pod::Vector2f{ uf::vector::dot( p - eo, eu ), uf::vector::dot( p - eo, ev ) } * ( 1.0f / impl::sourceToMeters ); };
+				const auto basisAt = [&]( const pod::Vector3f& p ) { return pod::Vector2f{ limen::vector::dot( p - eo, eu ), limen::vector::dot( p - eo, ev ) } * ( 1.0f / impl::sourceToMeters ); };
 				for ( int t = 0; t < 2; ++t ) {
 					if ( displacement ) {
 						const int corner[3] = { 0, 1 + t, 2 + t };
@@ -2037,15 +2037,15 @@ namespace impl {
 			overlays += any;
 		}
 		if ( meshlets.empty() ) return;
-		UF_MSG_INFO( "Decals: {} of {} infodecals, {} of {} overlays laid on the world", decals, context.decals.size(), overlays, context.overlays.size() );
-		const uf::stl::string meshName = "model_0_decals";
+		LIMEN_MSG_INFO( "Decals: {} of {} infodecals, {} of {} overlays laid on the world", decals, context.decals.size(), overlays, context.overlays.size() );
+		const limen::stl::string meshName = "model_0_decals";
 		model.meshes.emplace_back( meshName );
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
 		impl::compileBrushModel( import, resources, context, "lightmap.model_0_decals", faceLightmaps, meshlets, mesh, primitives );
 		const auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
-		uf::graph::builderOf( import, node ).name( "decals" );
+		limen::graph::builderOf( import, node ).name( "decals" );
 		node.mesh = (int32_t) ( model.meshes.size() - 1 );
 		model.root.children.emplace_back( nodeID );
 	}
@@ -2087,7 +2087,7 @@ namespace impl {
 					leaf.mins[2] + ( leaf.maxs[2] - leaf.mins[2] ) * ( sample.z / 255.0f ),
 				};
 				const pod::Vector3f delta = at - position;
-				add( sample.cube, 1.0f / ( 1.0f + uf::vector::dot( delta, delta ) ) );
+				add( sample.cube, 1.0f / ( 1.0f + limen::vector::dot( delta, delta ) ) );
 			}
 		}
 		if ( weights <= 0.0f ) return false;
@@ -2096,14 +2096,14 @@ namespace impl {
 	}
 	// every map sample as a probe for what moves, 84 bytes each, not on dreamcast
 	void readAmbientProbes( const impl::BspContext& context, pod::AmbientProbes& probes, uint32_t owner ) {
-	#if !UF_ENV_DREAMCAST
+	#if !LIMEN_ENV_DREAMCAST
 		auto add = [&]( const impl::BspAmbientCube& source, const pod::Vector3f& at ) {
 			pod::Vector3f cube[6];
 			impl::ambientCubeToEngine( source, cube );
 			float most = 0.0f;
 			for ( size_t i = 0; i < 6; ++i ) most = std::max( most, std::max( cube[i].x, std::max( cube[i].y, cube[i].z ) ) );
 			if ( most <= 1.0e-6f ) return;
-			uf::graph::ambient::add( probes, impl::convertPos( at ), cube, owner );
+			limen::graph::ambient::add( probes, impl::convertPos( at ), cube, owner );
 		};
 		for ( size_t l = 0; l < context.leafs.size(); ++l ) {
 			const auto& leaf = context.leafs[l];
@@ -2124,23 +2124,23 @@ namespace impl {
 	#endif
 	}
 	// props have no lightmap: source's ambient cube at their origin, as the drawable's `ambient`
-	void attachAmbient( const impl::BspContext& context, uf::description::Builder& builder, const pod::Vector3f& origin ) {
+	void attachAmbient( const impl::BspContext& context, limen::description::Builder& builder, const pod::Vector3f& origin ) {
 		pod::Vector3f cube[6];
 		if ( !impl::ambientCubeAt( context, origin, cube ) ) return;
-		builder.set( "ambient", uf::stl::vector<pod::Vector3f>( cube, cube + 6 ) );
+		builder.set( "ambient", limen::stl::vector<pod::Vector3f>( cube, cube + 6 ) );
 	}
 
-	void readStaticProps( uf::graph::ImportContext& import, impl::BspContext& context, const uf::stl::vector<uint8_t>& buffer ) {
-		auto& model = uf::graph::ownModel( import );
+	void readStaticProps( limen::graph::ImportContext& import, impl::BspContext& context, const limen::stl::vector<uint8_t>& buffer ) {
+		auto& model = limen::graph::ownModel( import );
 		for ( const auto& item : context.gameLumps ) {
 			if ( item.id == 1936749168 ) { // 'sprp', static props
 				const uint8_t* sprpData = buffer.data() + item.fileofs;
 				int offset = 0;
 
 				int32_t entries = *(const int32_t*)(sprpData + offset); offset += 4;
-				uf::stl::vector<uf::stl::string> dict(entries);
+				limen::stl::vector<limen::stl::string> dict(entries);
 				for ( int32_t d = 0; d < entries; ++d ) {
-					dict[d] = uf::stl::string((const char*)(sprpData + offset), 128).c_str();
+					dict[d] = limen::stl::string((const char*)(sprpData + offset), 128).c_str();
 					offset += 128;
 				}
 
@@ -2160,7 +2160,7 @@ namespace impl {
 					case 10: propStride = 76; break;
 					case 11: propStride = 80; break;
 					default:
-						UF_MSG_WARNING("Unknown static prop version: {}", item.version);
+						LIMEN_MSG_WARNING("Unknown static prop version: {}", item.version);
 						propStride = (item.filelen - offset) / propEntries;
 						break;
 				}
@@ -2175,8 +2175,8 @@ namespace impl {
 					if ( type < dict.size() ) {
 						auto nodeID = model.nodes.size();
 						auto& node = model.nodes.emplace_back();
-						auto& builder = uf::graph::builderOf( import, node );
-						builder.id( uf::description::Id::of( FMT_FORMAT( "s{}", p ) ) ); // its index in the game lump: a static prop has no id of its own
+						auto& builder = limen::graph::builderOf( import, node );
+						builder.id( limen::description::Id::of( FMT_FORMAT( "s{}", p ) ) ); // its index in the game lump: a static prop has no id of its own
 						auto& entity = context.entityOf( nodeID );
 						entity.keys["classname"] = "prop_static";
 						entity.keys["model"] = dict[type];
@@ -2194,7 +2194,7 @@ namespace impl {
 	}
 
 	// whether a brush model has a face of a material
-	bool hasMaterial( const uf::graph::ImportContext& import, const impl::BspContext& context, int modelID, const char* material ) {
+	bool hasMaterial( const limen::graph::ImportContext& import, const impl::BspContext& context, int modelID, const char* material ) {
 		const auto& model = context.models[modelID];
 		const auto& materials = import.model->materials;
 		for ( int i = 0; i < model.numfaces; ++i ) {
@@ -2202,21 +2202,21 @@ namespace impl {
 			if ( face.texinfo < 0 || face.texinfo >= (int) context.texinfos.size() ) continue;
 			const int32_t texData = context.texinfos[face.texinfo].texData;
 			if ( texData < 0 || texData >= (int) context.texdataToMaterial.size() || context.texdataToMaterial[texData] < 0 ) continue;
-			if ( uf::string::lowercase( materials[context.texdataToMaterial[texData]] ) == material ) return true;
+			if ( limen::string::lowercase( materials[context.texdataToMaterial[texData]] ) == material ) return true;
 		}
 		return false;
 	}
 	// func_ladder is a climbable volume, its brush's box and the face of the ladder material
 	// a ladder's volume, the side it is climbed from
-	void ladder( uf::description::Builder& builder, const pod::Vector3f& lo, const pod::Vector3f& hi, const pod::Vector3f& normal ) {
-		uf::ObjectBehavior::Medium medium;
+	void ladder( limen::description::Builder& builder, const pod::Vector3f& lo, const pod::Vector3f& hi, const pod::Vector3f& normal ) {
+		limen::ObjectBehavior::Medium medium;
 		medium.kind = 2; // climbed
 		medium.min = lo;
 		medium.max = hi;
-		medium.normal = uf::vector::normalize( normal );
-		builder.set( "medium", uf::stl::vector<uf::ObjectBehavior::Medium>{ medium } );
+		medium.normal = limen::vector::normalize( normal );
+		builder.set( "medium", limen::stl::vector<limen::ObjectBehavior::Medium>{ medium } );
 	}
-	void attachLadder( const uf::graph::ImportContext& import, const impl::BspContext& context, int modelID, uf::description::Builder& builder ) {
+	void attachLadder( const limen::graph::ImportContext& import, const impl::BspContext& context, int modelID, limen::description::Builder& builder ) {
 		const auto& model = context.models[modelID];
 		const auto& materials = import.model->materials;
 		pod::Vector3f normal = {};
@@ -2225,16 +2225,16 @@ namespace impl {
 			if ( face.texinfo < 0 || face.texinfo >= (int) context.texinfos.size() || face.planenum >= context.planes.size() ) continue;
 			const int32_t texData = context.texinfos[face.texinfo].texData;
 			if ( texData < 0 || texData >= (int) context.texdataToMaterial.size() || context.texdataToMaterial[texData] < 0 ) continue;
-			if ( uf::string::lowercase( materials[context.texdataToMaterial[texData]] ).find( "ladder" ) == uf::stl::string::npos ) continue;
+			if ( limen::string::lowercase( materials[context.texdataToMaterial[texData]] ).find( "ladder" ) == limen::stl::string::npos ) continue;
 			normal = context.planes[face.planenum].normal;
 			if ( face.side ) normal = -normal;
 			normal = impl::convertPos( normal, 1.0f );
 			break;
 		}
 		const auto a = impl::convertPos( model.mins ), b = impl::convertPos( model.maxs );
-		pod::Vector3f lo = uf::vector::min( a, b ), hi = uf::vector::max( a, b );
+		pod::Vector3f lo = limen::vector::min( a, b ), hi = limen::vector::max( a, b );
 		// a slab in front of the ladder, without a face use the thinnest way
-		if ( uf::vector::norm( normal ) < 0.5f ) normal = ( hi.x - lo.x ) < ( hi.z - lo.z ) ? pod::Vector3f{ 1, 0, 0 } : pod::Vector3f{ 0, 0, 1 };
+		if ( limen::vector::norm( normal ) < 0.5f ) normal = ( hi.x - lo.x ) < ( hi.z - lo.z ) ? pod::Vector3f{ 1, 0, 0 } : pod::Vector3f{ 0, 0, 1 };
 		const float margin = 0.2f;
 		lo.x -= margin; lo.z -= margin; hi.x += margin; hi.z += margin;
 		impl::ladder( builder, lo, hi, normal );
@@ -2242,7 +2242,7 @@ namespace impl {
 
 	// compiler turns func_ladder into an info_ladder with the brush's box (mins.x .. maxs.z)
 	// a slab in front of the wall, the open side is the one not in a solid leaf
-	void attachLadderBox( const impl::BspContext& context, const ext::valve::Entity& entity, uf::description::Builder& builder ) {
+	void attachLadderBox( const impl::BspContext& context, const ext::valve::Entity& entity, limen::description::Builder& builder ) {
 		const pod::Vector3f mins = { (float) entity.number( "mins.x", 0.0 ), (float) entity.number( "mins.y", 0.0 ), (float) entity.number( "mins.z", 0.0 ) };
 		const pod::Vector3f maxs = { (float) entity.number( "maxs.x", 0.0 ), (float) entity.number( "maxs.y", 0.0 ), (float) entity.number( "maxs.z", 0.0 ) };
 		if ( maxs.x <= mins.x && maxs.y <= mins.y ) return;
@@ -2257,27 +2257,27 @@ namespace impl {
 		const bool front = !solid( centre + axis * half ), back = !solid( centre - axis * half );
 		const pod::Vector3f facing = ( back && !front ) ? -axis : axis;
 		const auto a = impl::convertPos( mins ), b = impl::convertPos( maxs );
-		pod::Vector3f lo = uf::vector::min( a, b ), hi = uf::vector::max( a, b );
+		pod::Vector3f lo = limen::vector::min( a, b ), hi = limen::vector::max( a, b );
 		const float margin = 0.2f;
 		lo.x -= margin; lo.z -= margin; hi.x += margin; hi.z += margin;
 		impl::ladder( builder, lo, hi, impl::convertPos( facing, 1.0f ) );
 	}
 
-	void processNodes( uf::graph::ImportContext& import, impl::BspContext& context ) {
+	void processNodes( limen::graph::ImportContext& import, impl::BspContext& context ) {
 		size_t lights = 0;
 
 		int32_t spawnID = -1;
-		uf::stl::vector<size_t> spawns;
-		uf::stl::unordered_map<uf::stl::string, size_t> targets;
+		limen::stl::vector<size_t> spawns;
+		limen::stl::unordered_map<limen::stl::string, size_t> targets;
 
-		auto& graphModel = uf::graph::ownModel( import );
+		auto& graphModel = limen::graph::ownModel( import );
 		for ( auto nodeID : graphModel.root.children ) {
 			auto& node = graphModel.nodes[nodeID];
 			if ( nodeID >= context.nodeEntities.size() || context.nodeEntities[nodeID].keys.empty() ) continue;
 			auto& entity = context.nodeEntities[nodeID];
 
 			auto classname = entity.text( "classname" );
-			auto& builder = uf::graph::builderOf( import, node ).name( classname );
+			auto& builder = limen::graph::builderOf( import, node ).name( classname );
 			if ( classname == "info_ladder" ) impl::attachLadderBox( context, entity, builder ); // what a compiled map has of a func_ladder
 			node.mesh = -1;
 
@@ -2292,7 +2292,7 @@ namespace impl {
 			auto angles = entity.text( "angles" );
 			if ( angles != "" ) {
 				auto pyr = impl::triple( angles ) * -DEG_2_RAD;
-				builder.orientation( uf::quaternion::euler( pyr ) );
+				builder.orientation( limen::quaternion::euler( pyr ) );
 			}
 
 			// parse model
@@ -2302,7 +2302,7 @@ namespace impl {
 			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, builder, impl::triple( origin ) );
 			if ( classname == "worldspawn" ) {
 				node.mesh = context.modelToMesh[0]; // implicitly bind to model 0
-				uf::graph::describeWorld( import, node ); // a static body of its mesh, its regions its clusters
+				limen::graph::describeWorld( import, node ); // a static body of its mesh, its regions its clusters
 				entity.bodied = true;
 			} else if ( model.starts_with("*") ) {
 				int modelID = std::stoi( model.substr(1) );
@@ -2320,7 +2320,7 @@ namespace impl {
 					if ( ext::valve::loadMdl(import, model, body, skin, &context.modelBodies[variant]) ) {
 						node.mesh = meshID;
 					} else {
-						uf::stl::string model = "models/error.mdl";
+						limen::stl::string model = "models/error.mdl";
 						auto it = std::find(graphModel.meshes.begin(), graphModel.meshes.end(), model);
 
 						if ( it != graphModel.meshes.end() ) {
@@ -2373,7 +2373,7 @@ namespace impl {
 					intensity *= 0.2f * ( impl::sourceToMeters / found ) * ( impl::sourceToMeters / found ); // scale down
 				}
 				// a point light as bright as in source, scaled later by its graph; spot cones and suns: ext::valve::describeEntity
-				builder.prefab( "/light.json" ).set( "light.type", ext::LightBehavior::POINT ).set( "light.color", color ).set( "light.power", intensity );
+				builder.prefab( "/light.json" ).set( "light.type", limen::LightBehavior::POINT ).set( "light.color", color ).set( "light.power", intensity );
 				if ( attenuation[0] + attenuation[1] + attenuation[2] > 0.0f ) builder.set( "light.attenuation", attenuation );
 				if ( range > 0.0f ) builder.set( "light.range", range );
 			}
@@ -2399,7 +2399,7 @@ namespace impl {
 		}
 
 		// re-parent entities
-		uf::stl::unordered_map<int32_t, uf::stl::string> parentnames;
+		limen::stl::unordered_map<int32_t, limen::stl::string> parentnames;
 		for ( auto nodeID : graphModel.root.children ) {
 			const auto* named = 0 <= nodeID && nodeID < (int32_t) context.nodeEntities.size() ? context.nodeEntities[nodeID].key( "parentname" ) : NULL;
 			if ( named && !named->empty() ) parentnames[nodeID] = *named;
@@ -2407,12 +2407,12 @@ namespace impl {
 		ext::valve::parentEntities( import, parentnames, targets );
 	}
 
-	void loadMaterialImages( uf::graph::ImportContext& import, uf::graph::Resources& resources, impl::Vmts& vmts, impl::Water* volumes ) {
-		uf::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
-		auto& surfaces = uf::graph::ofHolder<uf::sound::Surfaces>( import ).byMaterial;
+	void loadMaterialImages( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::Vmts& vmts, impl::Water* volumes ) {
+		limen::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
+		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
 		static const ext::valve::Vmt none;
 		// the loop adds materials, a range-for over a growing vector is a use after free
-		auto& model = uf::graph::ownModel( import );
+		auto& model = limen::graph::ownModel( import );
 		const size_t materialCount = model.materials.size();
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
 			const auto matName = model.materials[materialIndex];
@@ -2498,7 +2498,7 @@ namespace impl {
 					impl::addMaterial( import, matName, textureID );
 
 					auto& image = resources.images[matName].data;
-					resources.images[matName].kind = uf::renderer::TextureKind::CUBE;
+					resources.images[matName].kind = limen::renderer::TextureKind::CUBE;
 					
 					if ( ext::valve::loadVtf( image, vtfPath ) ) {
 						material.indexCubemap = textureID;
@@ -2576,13 +2576,13 @@ namespace impl {
 			}
 			// a liquid has no base texture, white so only lighting and tint show
 			if ( liquid ) {
-				uf::stl::vector<uint8_t> white = { 255, 255, 255, 255 };
-				uf::image::load( image, white, { 1, 1 }, 8, 4 );
+				limen::stl::vector<uint8_t> white = { 255, 255, 255, 255 };
+				limen::image::load( image, white, { 1, 1 }, 8, 4 );
 				continue;
 			}
 
 		PEETAH:
-			uf::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
+			limen::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
 		}
 		// tool materials are not drawn: nodraw, clips, triggers, skip...
 		for ( const auto& name : model.materials ) {
@@ -2599,21 +2599,21 @@ namespace impl {
 namespace {
 	// what the map reads by name besides the game's archives: its pakfile, and on disk the game folder it is in (the one holding its maps/), where
 	// Source finds a map's loose materials, whichever scene loads it
-	struct Content { uf::vfs::Mount pakfile, game; };
-	std::shared_ptr<Content> contentOf( const uf::stl::string& filename, uf::stl::vector<uint8_t>& bytes ) {
+	struct Content { limen::vfs::Mount pakfile, game; };
+	std::shared_ptr<Content> contentOf( const limen::stl::string& filename, limen::stl::vector<uint8_t>& bytes ) {
 		static std::mutex mutex;
-		static uf::stl::unordered_map<uf::stl::string, std::weak_ptr<Content>> mounted;
+		static limen::stl::unordered_map<limen::stl::string, std::weak_ptr<Content>> mounted;
 		std::lock_guard<std::mutex> lock( mutex );
 		auto& slot = mounted[filename];
 		if ( auto shared = slot.lock() ) return shared;
 		auto shared = std::make_shared<Content>();
-		auto pakfile = uf::vfs::mount( ext::zlib::createZipMount( FMT_FORMAT( "pakfile://{}", filename ), bytes, 1000 ), true );
+		auto pakfile = limen::vfs::mount( ext::zlib::createZipMount( FMT_FORMAT( "pakfile://{}", filename ), bytes, 1000 ), true );
 		shared->pakfile = pakfile; // the shared copies unmount them with the map's last graph
 		pakfile.temp = false;
-		auto folder = uf::io::directory( filename );
-		if ( uf::string::lowercase( folder ).ends_with( "maps/" ) ) folder = uf::io::directory( folder.substr( 0, folder.size() - 1 ) );
-		if ( uf::vfs::isPhysical( folder ) ) {
-			auto game = uf::vfs::mount( uf::vfs::createDiskMount( "bspgame://" + uf::vfs::resolveBase( folder ), 150 ), true );
+		auto folder = limen::io::directory( filename );
+		if ( limen::string::lowercase( folder ).ends_with( "maps/" ) ) folder = limen::io::directory( folder.substr( 0, folder.size() - 1 ) );
+		if ( limen::vfs::isPhysical( folder ) ) {
+			auto game = limen::vfs::mount( limen::vfs::createDiskMount( "bspgame://" + limen::vfs::resolveBase( folder ), 150 ), true );
 			shared->game = game;
 			game.temp = false;
 		}
@@ -2621,21 +2621,21 @@ namespace {
 		return shared;
 	}
 }
-void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::string& filename ) {
-	uf::stl::vector<uint8_t> buffer;
-	if ( !uf::io::readAsBuffer(buffer, filename) ) {
-		UF_MSG_ERROR("Failed to read BSP data: {}", filename);
+void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::readAsBuffer(buffer, filename) ) {
+		LIMEN_MSG_ERROR("Failed to read BSP data: {}", filename);
 		return;
 	}
 
 	const impl::BspHeader* header = (const impl::BspHeader*)(buffer.data());
 	if ( header->magic != 0x50534256 ) {
-		UF_MSG_ERROR("Invalid VBSP magic number: {:X}", header->magic);
+		LIMEN_MSG_ERROR("Invalid VBSP magic number: {:X}", header->magic);
 		return;
 	}
 
-	uf::graph::preprocess( import, filename );
-	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	limen::graph::preprocess( import, filename );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 
 	impl::BspContext context;
 	impl::readLumps( buffer, header, context );
@@ -2644,22 +2644,22 @@ void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::strin
 	auto content = ::contentOf( filename, context.pakfile );
 
 	impl::loadCubemaps( import, resources, context, impl::mapNameOf( filename ) );
-	// the game's navigation mesh from the vpks, read by the scene's navigation behavior, ext::NavBehavior
+	// the game's navigation mesh from the vpks, read by the scene's navigation behavior, limen::NavBehavior
 	{
 		// packed into the map's description so it runs without the game's files: its .nav, else the ai node graph
-		uf::stl::vector<uint8_t> bytes; uf::nav::Mesh mesh; uf::stl::string error, nav;
+		limen::stl::vector<uint8_t> bytes; limen::nav::Mesh mesh; limen::stl::string error, nav;
 		for ( auto candidate : { FMT_FORMAT( "valve://maps/{}.nav", impl::mapNameOf( filename ) ), FMT_FORMAT( "valve://maps/graphs/{}.ain", impl::mapNameOf( filename ) ) } ) {
-			if ( !uf::io::exists( candidate ) ) continue;
+			if ( !limen::io::exists( candidate ) ) continue;
 			nav = candidate;
 			break;
 		}
-		if ( !nav.empty() && uf::io::readAsBuffer( bytes, nav ) ) {
+		if ( !nav.empty() && limen::io::readAsBuffer( bytes, nav ) ) {
 			if ( ext::valve::loadNav( bytes, mesh, error ) ) {
-				const auto packed = uf::nav::pack( mesh );
-				uf::graph::builderOf( import ).set( "nav.mesh", uf::base64::encode( packed.data(), packed.size() ) );
+				const auto packed = limen::nav::pack( mesh );
+				limen::graph::builderOf( import ).set( "nav.mesh", limen::base64::encode( packed.data(), packed.size() ) );
 			} else {
-				UF_MSG_ERROR( "Nav: {}: {}", nav, error );
-				uf::graph::builderOf( import ).set( "nav.file", nav ); // what the scene's behavior may still try
+				LIMEN_MSG_ERROR( "Nav: {}: {}", nav, error );
+				limen::graph::builderOf( import ).set( "nav.file", nav ); // what the scene's behavior may still try
 			}
 		}
 	}
@@ -2676,28 +2676,28 @@ void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::strin
 	impl::processNodes( import, context );
 	impl::tagRegions( import, context );
 	impl::loadMaterialImages( import, resources, context.vmts, &context.water );
-	if ( 0 <= context.water.node && context.water.node < (int32_t) import.model->nodes.size() ) uf::graph::builderOf( import, context.water.node ).set( "medium", context.water.media );
+	if ( 0 <= context.water.node && context.water.node < (int32_t) import.model->nodes.size() ) limen::graph::builderOf( import, context.water.node ).set( "medium", context.water.media );
 	impl::compileDecals( import, resources, context, faceLightmaps );
 	impl::fullbrightMaterials( import, resources );
 	impl::describeSurfaces( import );
-	auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( import );
-	impl::readAmbientProbes( context, probes, uf::graph::tokenOf( import ) );
-	if ( const size_t count = uf::graph::ambient::count( probes, import.token ); count > 0 ) UF_MSG_INFO("Ambient probes: {} ({:.1f} KiB)", count, count * sizeof(pod::AmbientProbes::Probe) / 1024.0);
-	if ( const auto& layers = uf::graph::ofHolder<pod::LightLayers>( import ); !layers.empty() ) {
+	auto& probes = limen::graph::ofHolder<pod::AmbientProbes>( import );
+	impl::readAmbientProbes( context, probes, limen::graph::tokenOf( import ) );
+	if ( const size_t count = limen::graph::ambient::count( probes, import.token ); count > 0 ) LIMEN_MSG_INFO("Ambient probes: {} ({:.1f} KiB)", count, count * sizeof(pod::AmbientProbes::Probe) / 1024.0);
+	if ( const auto& layers = limen::graph::ofHolder<pod::LightLayers>( import ); !layers.empty() ) {
 		size_t tiles = 0;
 		for ( auto& pair : layers.atlases ) tiles += pair.second.size();
-		UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB", tiles, layers.atlases.size(), layers.bytes() / 1024.0);
+		LIMEN_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB", tiles, layers.atlases.size(), layers.bytes() / 1024.0);
 	}
 
-	uf::graph::ownModel( import ).source = content; // keeps pakfile://<map>/... and its game folder readable for cubemaps and packed files while the map is loaded
+	limen::graph::ownModel( import ).source = content; // keeps pakfile://<map>/... and its game folder readable for cubemaps and packed files while the map is loaded
 
 	// disable postprocessing flags
 	if ( filename.starts_with("valve://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives aren't written, only to `exporter.path` or into a pack
-	import.importer.unwrap = uf::graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // it has its own lightmaps; said, so its export reads back the same
+	import.importer.unwrap = limen::graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
+	limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE ); // it has its own lightmaps; said, so its export reads back the same
 
-	uf::graph::postprocess( import );
+	limen::graph::postprocess( import );
 }
-// the reader for uf::graph::load and the asset system
-static uf::StaticInitialization bspGraphReader( []{ uf::graph::registerReader( { "bsp" }, ext::valve::loadBsp ); } );
+// the reader for limen::graph::load and the asset system
+static limen::StaticInitialization bspGraphReader( []{ limen::graph::registerReader( { "bsp" }, ext::valve::loadBsp ); } );
 #endif

@@ -1,5 +1,5 @@
-#if UF_USE_IMGUI
-#if UF_USE_VULKAN
+#if LIMEN_USE_IMGUI
+#if LIMEN_USE_VULKAN
 // dear imgui: Renderer Backend for Vulkan
 // This needs to be used along with a Platform Backend (e.g. GLFW, SDL, Win32, custom..)
 

@@ -1,21 +1,21 @@
-#if UF_ENV_WINDOWS
-	#include <uf/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
+#if LIMEN_ENV_WINDOWS
+	#include <limen/spec/windows.h> // (Win32's: windows.h, its clashing macros undone)
 #endif
 
-#if UF_ENV_WINDOWS
-#include <uf/utils/io/fmt.h>
-#include <uf/utils/string/utf.h>
-#include <uf/utils/serialize/serializer.h>
-#include <uf/utils/window/payloads.h>
-#include <uf/utils/io/inputs.h>
-#include <uf/utils/string/ext.h>
+#if LIMEN_ENV_WINDOWS
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/string/utf.h>
+#include <limen/utils/serialize/serializer.h>
+#include <limen/utils/window/payloads.h>
+#include <limen/utils/io/inputs.h>
+#include <limen/utils/string/ext.h>
 
-#define UF_OPENGL_CONTEXT_IN_WINDOW 0
-#include <uf/spec/context/context.h>
+#define LIMEN_OPENGL_CONTEXT_IN_WINDOW 0
+#include <limen/spec/context/context.h>
 
 namespace {
 	int windowCount 		= 0;
-	std::wstring className 	= L"uf::Window::Class";
+	std::wstring className 	= L"limen::Window::Class";
 	void* fullscreenWindow 	= NULL;
 	void setProcessDpiAware() {
 		HINSTANCE shCoreDll = LoadLibrary("Shcore.dll");
@@ -30,7 +30,7 @@ namespace {
 			SetProcessDpiAwarenessFuncType SetProcessDpiAwarenessFunc = reinterpret_cast<SetProcessDpiAwarenessFuncType>(GetProcAddress(shCoreDll, "SetProcessDpiAwareness"));
 			if (SetProcessDpiAwarenessFunc) {
 				if (SetProcessDpiAwarenessFunc(ProcessSystemDpiAware) == E_INVALIDARG) {
-					uf::io::log( "Window", __FILE__, __FUNCTION__, __LINE__, "Failed to set process DPI awareness" );
+					limen::io::log( "Window", __FILE__, __FUNCTION__, __LINE__, "Failed to set process DPI awareness" );
 				} else {
 					FreeLibrary(shCoreDll);
 					return;
@@ -44,7 +44,7 @@ namespace {
 			SetProcessDPIAwareFuncType SetProcessDPIAwareFunc = reinterpret_cast<SetProcessDPIAwareFuncType>(GetProcAddress(user32Dll, "SetProcessDPIAware"));
 			if (SetProcessDPIAwareFunc) {
 				if (!SetProcessDPIAwareFunc())
-					uf::io::log( "Window", __FILE__, __FUNCTION__, __LINE__, "Failed to set process DPI awareness" );
+					limen::io::log( "Window", __FILE__, __FUNCTION__, __LINE__, "Failed to set process DPI awareness" );
 			}
 			FreeLibrary(user32Dll);
 		}
@@ -64,11 +64,11 @@ namespace {
 		return DefWindowProcW(handle, message, wParam, lParam);
 	}
 
-	uf::stl::vector<WPARAM> GetKeys() {
-		uf::stl::vector<WPARAM> keys;
+	limen::stl::vector<WPARAM> GetKeys() {
+		limen::stl::vector<WPARAM> keys;
 		keys.reserve(8);
 
-		#define IF_KEY_STATE( K, V ) if ( uf::inputs::kbm::states::K ) keys.emplace_back(V);
+		#define IF_KEY_STATE( K, V ) if ( limen::inputs::kbm::states::K ) keys.emplace_back(V);
 
 		IF_KEY_STATE( LShift, VK_LSHIFT);
 		IF_KEY_STATE( RShift, VK_RSHIFT);
@@ -192,7 +192,7 @@ namespace {
 	}
 
 
-	uf::stl::string _GetKeyName( WPARAM key, LPARAM flags = 0 ) {
+	limen::stl::string _GetKeyName( WPARAM key, LPARAM flags = 0 ) {
 		#define CASE_KEY_RETURN( K, V ) case K: return V;
 		switch ( key ) {
 			// Check the scancode to distinguish between left and right shift
@@ -313,12 +313,12 @@ namespace {
 		}
 		return FMT_FORMAT("{}", key);
 	}
-	uf::stl::string GetKeyName( WPARAM key, LPARAM flags = 0 ) {
-		return uf::string::uppercase( _GetKeyName( key, flags ) );
+	limen::stl::string GetKeyName( WPARAM key, LPARAM flags = 0 ) {
+		return limen::string::uppercase( _GetKeyName( key, flags ) );
 	}
 
-	WPARAM GetKeyCode( const uf::stl::string& _name ) {
-		uf::stl::string name = uf::string::uppercase(_name);
+	WPARAM GetKeyCode( const limen::stl::string& _name ) {
+		limen::stl::string name = limen::string::uppercase(_name);
 		#define IF_KEY_RETURN( K, V ) if ( name == K ) return V
 
 		IF_KEY_RETURN( "A", 'A');
@@ -530,7 +530,7 @@ void spec::win32::Window::create( const spec::win32::Window::vector_t& _size, co
 
 	++windowCount;
 
-#if UF_USE_OPENGL && UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_USE_OPENGL && LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	this->m_context = (void*) spec::uni::Context::create( settings, *this );
 #endif
 }
@@ -544,7 +544,7 @@ spec::win32::Window::~Window() {
 		SetWindowLongPtrW( this->m_handle, GWLP_WNDPROC, this->m_callback );
 	}
 
-#if UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	if ( this->m_context ) {
 		spec::Context* context = (spec::Context*) this->m_context;
 		context->terminate();
@@ -566,7 +566,7 @@ bool spec::win32::Window::remake() {
 	
 	HWND old = this->m_handle;
 	SetWindowLongPtrW( old, GWLP_USERDATA, 0 ); // (its WM_DESTROY is not this window's: no terminate)
-	this->create( size, uf::stl::string( title.begin(), title.end() ) );
+	this->create( size, limen::stl::string( title.begin(), title.end() ) );
 	this->setPosition( position );
 	DestroyWindow( old );
 	--windowCount;
@@ -664,7 +664,7 @@ void spec::win32::Window::setTitle( const spec::win32::Window::title_t& title ) 
 void spec::win32::Window::setIcon( const spec::win32::Window::vector_t& size, uint8_t* pixels ) {
 	// First destroy the previous one
 
-	uf::stl::vector<uint8_t> iconPixels(size.x * size.y * 4);
+	limen::stl::vector<uint8_t> iconPixels(size.x * size.y * 4);
 	for (std::size_t i = 0; i < iconPixels.size() / 4; ++i) {
 		iconPixels[i * 4 + 0] = pixels[i * 4 + 2];
 		iconPixels[i * 4 + 1] = pixels[i * 4 + 1];
@@ -680,7 +680,7 @@ void spec::win32::Window::setIcon( const spec::win32::Window::vector_t& size, ui
 	if ( this->m_icon ) DestroyIcon(this->m_icon);
 	
 	// RGBA -> BGRA
-	uf::stl::vector<uint8_t> icon( uf::vector::product(size) * 4 );
+	limen::stl::vector<uint8_t> icon( limen::vector::product(size) * 4 );
 	for ( std::size_t i = 0; i < icon.size() / 4; ++i ) {
 		icon[i * 4 + 0] = pixels[i * 4 + 2];
 		icon[i * 4 + 1] = pixels[i * 4 + 1];
@@ -727,10 +727,10 @@ bool spec::win32::Window::hasFocus() const {
 }
 
 void spec::win32::Window::bufferInputs() {
-	uf::Window::focused = this->hasFocus();
+	limen::Window::focused = this->hasFocus();
 
-	#define GET_KEYSTATE(X) uf::Window::focused ? GetAsyncKeyState(X) & 0x8000 : false;
-	#define STORE_KEYSTATE(K, V) uf::inputs::kbm::states::K = GET_KEYSTATE(V);
+	#define GET_KEYSTATE(X) limen::Window::focused ? GetAsyncKeyState(X) & 0x8000 : false;
+	#define STORE_KEYSTATE(K, V) limen::inputs::kbm::states::K = GET_KEYSTATE(V);
 
 	STORE_KEYSTATE(LShift, VK_LSHIFT);
 	STORE_KEYSTATE(RShift, VK_RSHIFT);
@@ -850,7 +850,7 @@ void spec::win32::Window::bufferInputs() {
 	STORE_KEYSTATE(Mouse2, VK_RBUTTON);
 	STORE_KEYSTATE(Mouse3, VK_MBUTTON);
 
-	uf::inputs::kbm::states::MouseWheel = uf::Window::focused ? ::lastMouseWheel : 0;
+	limen::inputs::kbm::states::MouseWheel = limen::Window::focused ? ::lastMouseWheel : 0;
 	::lastMouseWheel = 0;
 }
 void spec::win32::Window::processEvents() {
@@ -862,7 +862,7 @@ void spec::win32::Window::processEvents() {
 		}
 	}
 	/* Key inputs */ if ( this->m_asyncParse ) {
-		uf::stl::vector<WPARAM> keys = GetKeys();
+		limen::stl::vector<WPARAM> keys = GetKeys();
 		pod::payloads::windowKey event{
 			{
 				"window:Key",
@@ -921,9 +921,9 @@ void spec::win32::Window::registerWindowClass() {
 void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lParam) {
 	if (!this->m_handle) return;
 	
-	uf::stl::string hook = "window:Unknown";
-	uf::stl::string serialized = "";
-	uf::stl::stringstream serializer;
+	limen::stl::string hook = "window:Unknown";
+	limen::stl::string serialized = "";
+	limen::stl::stringstream serializer;
 	bool labelAsDelta = true;
 
 	switch (message) {
@@ -1022,7 +1022,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 				codepoint = 0x10000 + ( ( high - 0xD800 ) << 10 ) + ( codepoint - 0xDC00 );
 			}
 			high = 0;
-			uf::stl::string utf8;
+			limen::stl::string utf8;
 			if ( codepoint < 0x80 ) utf8 += (char) codepoint;
 			else if ( codepoint < 0x800 ) { utf8 += (char) ( 0xC0 | ( codepoint >> 6 ) ); utf8 += (char) ( 0x80 | ( codepoint & 0x3F ) ); }
 			else if ( codepoint < 0x10000 ) { utf8 += (char) ( 0xE0 | ( codepoint >> 12 ) ); utf8 += (char) ( 0x80 | ( ( codepoint >> 6 ) & 0x3F ) ); utf8 += (char) ( 0x80 | ( codepoint & 0x3F ) ); }
@@ -1068,9 +1068,9 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 				this->pushEvent(eventName, event);
 			} else if ( message == WM_KEYDOWN || message == WM_SYSKEYDOWN ) {
 				// the hooks don't get repeats (window.keyboard.repeat), but whatever has the keyboard does (a held Backspace)
-				uf::inputs::Event repeat; repeat.type = uf::inputs::Event::KEY; repeat.text = this->getKey(wParam, lParam); repeat.pressed = true;
+				limen::inputs::Event repeat; repeat.type = limen::inputs::Event::KEY; repeat.text = this->getKey(wParam, lParam); repeat.pressed = true;
 				repeat.shift = HIWORD(GetAsyncKeyState(VK_SHIFT)) != 0; repeat.ctrl = HIWORD(GetAsyncKeyState(VK_CONTROL)) != 0; repeat.alt = HIWORD(GetAsyncKeyState(VK_MENU)) != 0;
-				uf::inputs::push( repeat );
+				limen::inputs::push( repeat );
 			}
 		} break;
 		case WM_MOUSEWHEEL: {
@@ -1103,7 +1103,7 @@ void spec::win32::Window::processEvent(UINT message, WPARAM wParam, LPARAM lPara
 			static pod::Vector2i lastPosition = {};
 			
 			const pod::Vector2i currentPosition = pod::Vector2ui{ static_cast<int16_t>(LOWORD(lParam)), static_cast<int16_t>(HIWORD(lParam)) };
-			uf::stl::string button = ""; 
+			limen::stl::string button = ""; 
 			int_fast8_t state = 0;
 
 			switch ( message ) {	
@@ -1284,10 +1284,10 @@ void spec::win32::Window::toggleFullscreen( bool borderless ) {
 	fullscreenWindow = (void*) this;
 }
 
-bool spec::win32::Window::isKeyPressed_v(const uf::stl::string& key) {
-	return uf::Window::focused && (GetAsyncKeyState( GetKeyCode( key ) ) & 0x8000);
+bool spec::win32::Window::isKeyPressed_v(const limen::stl::string& key) {
+	return limen::Window::focused && (GetAsyncKeyState( GetKeyCode( key ) ) & 0x8000);
 }
-uf::stl::string spec::win32::Window::getKey(WPARAM key, LPARAM flags) {
+limen::stl::string spec::win32::Window::getKey(WPARAM key, LPARAM flags) {
 	return GetKeyName( key, flags );
 }
 spec::win32::Window::Native spec::win32::Window::native() const {
@@ -1295,7 +1295,7 @@ spec::win32::Window::Native spec::win32::Window::native() const {
 }
 
 void spec::win32::Window::display() {
-#if UF_USE_OPENGL && UF_OPENGL_CONTEXT_IN_WINDOW
+#if LIMEN_USE_OPENGL && LIMEN_OPENGL_CONTEXT_IN_WINDOW
 	if ( this->m_context ){
 		spec::Context* context = (spec::Context*) this->m_context;
 		if ( context->setActive(true) ) context->display();

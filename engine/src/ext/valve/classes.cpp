@@ -1,30 +1,30 @@
 // source entity keys as the engine's classes at import, following the server's doors.cpp, buttons.cpp, bmodels.cpp, props.cpp,
 // func_movelinear.cpp, logicrelay.cpp, logicentities.cpp, logicauto.cpp, triggers.cpp, filters.cpp, trains.cpp, pathtrack.cpp, lights.cpp,
 // dynamiclight.cpp, sound.cpp, func_break.cpp; metres, degrees, seconds
-#include <uf/config.h>
-#if UF_USE_VALVE
-#include <uf/ext/valve/classes.h>
-#include <uf/ext/valve/common.h>
-#include <uf/engine/io/io.h>
-#include <uf/utils/string/ext.h>
-#include <uf/utils/math/quaternion.h>
-#include "../../engine/ext/light/behavior.h"
+#include <limen/config.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/classes.h>
+#include <limen/ext/valve/common.h>
+#include <limen/engine/io/io.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/math/quaternion.h>
+#include "../../engine/light/behavior.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
-const uf::stl::string* ext::valve::Entity::key( const uf::stl::string& name ) const {
+const limen::stl::string* ext::valve::Entity::key( const limen::stl::string& name ) const {
 	if ( auto found = keys.find( name ); found != keys.end() ) return &found->second;
-	const auto lower = uf::string::lowercase( name );
-	for ( const auto& [ k, v ] : keys ) if ( uf::string::lowercase( k ) == lower ) return &v;
+	const auto lower = limen::string::lowercase( name );
+	for ( const auto& [ k, v ] : keys ) if ( limen::string::lowercase( k ) == lower ) return &v;
 	return NULL;
 }
-uf::stl::string ext::valve::Entity::text( const uf::stl::string& name, const uf::stl::string& fallback ) const {
+limen::stl::string ext::valve::Entity::text( const limen::stl::string& name, const limen::stl::string& fallback ) const {
 	const auto* value = key( name );
-	return value ? uf::string::trim( *value ) : fallback;
+	return value ? limen::string::trim( *value ) : fallback;
 }
-double ext::valve::Entity::number( const uf::stl::string& name, double fallback ) const {
+double ext::valve::Entity::number( const limen::stl::string& name, double fallback ) const {
 	const auto* value = key( name );
 	if ( !value ) return fallback;
 	char* end = nullptr;
@@ -34,7 +34,7 @@ double ext::valve::Entity::number( const uf::stl::string& name, double fallback 
 
 namespace {
 	using Entity = ext::valve::Entity;
-	using Builder = uf::description::Builder;
+	using Builder = limen::description::Builder;
 	constexpr float RAD = 3.14159265358979f / 180.0f;
 	constexpr uint32_t PLAYERS = 1; // trigger `who`
 
@@ -43,7 +43,7 @@ namespace {
 	// source's AngleVectors forward, cp cy, cp sy, -sp, in engine axes
 	pod::Vector3f forward( float pitch, float yaw ) {
 		pitch *= RAD; yaw *= RAD;
-		return uf::vector::normalize( pod::Vector3f{ -( std::sin( yaw ) * std::cos( pitch ) ), -std::sin( pitch ), std::cos( yaw ) * std::cos( pitch ) } );
+		return limen::vector::normalize( pod::Vector3f{ -( std::sin( yaw ) * std::cos( pitch ) ), -std::sin( pitch ), std::cos( yaw ) * std::cos( pitch ) } );
 	}
 	// a door's or button's direction: movedir, else angle: -1 up, -2 down, else a yaw
 	pod::Vector3f wayOf( const Entity& keys ) {
@@ -69,18 +69,18 @@ namespace {
 		return impl::convertPos( axis, 1.0f );
 	}
 	// a file under sound/, else a sound script
-	uf::stl::string sound( const uf::stl::string& key ) {
+	limen::stl::string sound( const limen::stl::string& key ) {
 		size_t at = 0;
-		while ( at < key.size() && uf::stl::string( "*#@<>^)($?!~%&}" ).find( key[at] ) != uf::stl::string::npos ) ++at; // source's playback prefixes
-		const auto name = uf::string::trim( key.substr( at ) );
+		while ( at < key.size() && limen::stl::string( "*#@<>^)($?!~%&}" ).find( key[at] ) != limen::stl::string::npos ) ++at; // source's playback prefixes
+		const auto name = limen::string::trim( key.substr( at ) );
 		if ( name.empty() ) return "";
-		const auto lower = uf::string::lowercase( name );
-		if ( lower.ends_with( ".wav" ) || lower.ends_with( ".mp3" ) || lower.ends_with( ".ogg" ) ) return "valve://sound/" + uf::string::replace( lower, "\\", "/" );
+		const auto lower = limen::string::lowercase( name );
+		if ( lower.ends_with( ".wav" ) || lower.ends_with( ".mp3" ) || lower.ends_with( ".ogg" ) ) return "valve://sound/" + limen::string::replace( lower, "\\", "/" );
 		return "script:" + name;
 	}
-	uf::stl::string buttonSound( int index ) { return index > 0 ? FMT_FORMAT( "script:Buttons.snd{}", index ) : uf::stl::string(); }
+	limen::stl::string buttonSound( int index ) { return index > 0 ? FMT_FORMAT( "script:Buttons.snd{}", index ) : limen::stl::string(); }
 	// a sound set where there is one; true when set
-	bool put( Builder& b, const char* name, const uf::stl::string& ref ) {
+	bool put( Builder& b, const char* name, const limen::stl::string& ref ) {
 		if ( ref.empty() ) return false;
 		b.set( name, ref );
 		return true;
@@ -102,9 +102,9 @@ namespace {
 		if ( bounds ) ::boxed( b, *bounds );
 	}
 	// a func_breakable's break sound by material, as source's Die
-	uf::stl::string breakSound( int material ) {
+	limen::stl::string breakSound( int material ) {
 		static const char* const SOUNDS[] = { "Breakable.Glass", "Breakable.Crate", "Breakable.Metal", "Breakable.Flesh", "Breakable.Concrete", "Breakable.Ceiling", "Breakable.Computer", "", "Breakable.Concrete", "Breakable.Flesh", "" };
-		return 0 <= material && material < (int) ( sizeof( SOUNDS ) / sizeof( *SOUNDS ) ) && *SOUNDS[material] ? uf::stl::string( "script:" ) + SOUNDS[material] : uf::stl::string();
+		return 0 <= material && material < (int) ( sizeof( SOUNDS ) / sizeof( *SOUNDS ) ) && *SOUNDS[material] ? limen::stl::string( "script:" ) + SOUNDS[material] : limen::stl::string();
 	}
 	// static: its mesh, or a box of its brush model when it has no faces, nodraw
 	void standing( Builder& b, Entity& keys, const pod::Node& node, const pod::AABB* bounds, const char* category ) {
@@ -176,7 +176,7 @@ namespace {
 	}
 }
 
-bool ext::valve::describesClass( const uf::stl::string& classname ) {
+bool ext::valve::describesClass( const limen::stl::string& classname ) {
 	return classname == "func_door" || classname == "func_door_rotating" || classname == "prop_door_rotating" || classname == "func_movelinear" || classname == "func_water_analog"
 		|| classname == "func_button" || classname == "func_rot_button" || classname == "func_rotating" || classname == "func_brush" || classname == "func_wall_toggle"
 		|| classname == "logic_relay" || classname == "logic_timer" || classname == "math_counter" || classname == "logic_case" || classname == "logic_auto"
@@ -186,11 +186,11 @@ bool ext::valve::describesClass( const uf::stl::string& classname ) {
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" );
 }
 
-bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
+bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
 	if ( keys.keys.empty() ) return false;
 	const auto classname = keys.text( "classname" );
 	if ( !describesClass( classname ) && !touched ) return false;
-	auto& b = uf::graph::builderOf( import, node );
+	auto& b = limen::graph::builderOf( import, node );
 	const int flags = (int) keys.number( "spawnflags", 0.0 );
 	const float units = impl::sourceToMeters;
 	const pod::Vector3f extent = bounds ? bounds->max - bounds->min : pod::Vector3f{};
@@ -203,13 +203,13 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	if ( classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" ) {
 		const bool dynamic = classname == "light_dynamic";
 		const int style = (int) keys.number( "style", 0.0 );
-		const auto pattern = uf::string::lowercase( keys.text( "pattern" ) );
+		const auto pattern = limen::string::lowercase( keys.text( "pattern" ) );
 		const bool dark = !dynamic && ( flags & 1 );
 		if ( classname == "light_environment" ? style < 32 : ( keys.text( "targetname" ).empty() && style == 0 && pattern.empty() && !dark ) ) return false;
 		b.set( "lightControl.on", !dark );
-		uf::stl::string letters = pattern;
-		if ( letters.empty() ) letters = uf::lightmap::pattern( style >= 32 ? (int) keys.number( "defaultstyle", 0.0 ) : style );
-		b.set( "lightControl.pattern", letters.empty() ? uf::stl::string( "m" ) : letters );
+		limen::stl::string letters = pattern;
+		if ( letters.empty() ) letters = limen::lightmap::pattern( style >= 32 ? (int) keys.number( "defaultstyle", 0.0 ) : style );
+		b.set( "lightControl.pattern", letters.empty() ? limen::stl::string( "m" ) : letters );
 		if ( style >= 32 && !dynamic ) b.set( "lightControl.layer", (int32_t) style );
 		b.behavior( "LightControlBehavior" );
 		return true;
@@ -243,7 +243,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 		b.set( "breakable.immediate", !prop && ( flags & 0x200 ) );
 		const double scale = keys.number( "physdamagescale", prop ? 0.1 : 1.0 );
 		b.set( "breakable.scale", (float) ( scale == 0.0 ? 1.0 : scale ) );
-		::put( b, "breakable.sound", prop ? uf::stl::string() : ::breakSound( (int) keys.number( "material", 0.0 ) ) );
+		::put( b, "breakable.sound", prop ? limen::stl::string() : ::breakSound( (int) keys.number( "material", 0.0 ) ) );
 		b.set( "health.health", triggered ? 0.0f : health );
 		b.behavior( "HealthBehavior" );
 		b.behavior( "BreakableBehavior" );
@@ -302,7 +302,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 		voiced |= ::doorKeys( keys, b, flags );
 		// starts open: turned open and its angle flipped, as source swaps its two facings
 		if ( flags & 1 ) {
-			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
+			b.orientation( limen::vector::normalize( limen::quaternion::multiply( limen::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
 			angle = -angle;
 		}
 		b.set( "mover.angle", angle );
@@ -311,7 +311,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	}
 	// a model's door, hinged at its origin about its own up
 	else if ( classname == "prop_door_rotating" ) {
-		const auto axis = uf::vector::normalize( uf::quaternion::rotate( b.draft().transform.orientation, pod::Vector3f{ 0, 1, 0 } ) );
+		const auto axis = limen::vector::normalize( limen::quaternion::rotate( b.draft().transform.orientation, pod::Vector3f{ 0, 1, 0 } ) );
 		const float distance = (float) keys.number( "distance", 90.0 );
 		const int opendir = (int) keys.number( "opendir", 0.0 );
 		float angle = opendir == 2 ? distance : -distance;
@@ -326,7 +326,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 		b.set( "mover.blockDamage", (float) keys.number( "dmg", 0.0 ) );
 		b.set( "mover.units", units );
 		// unset: the stock door's; hardware sounds live in its model and are not read
-		const auto soundOr = [&]( const char* name, const char* otherwise ) { const auto s = ::sound( keys.text( name ) ); return s.empty() ? uf::stl::string( otherwise ) : s; };
+		const auto soundOr = [&]( const char* name, const char* otherwise ) { const auto s = ::sound( keys.text( name ) ); return s.empty() ? limen::stl::string( otherwise ) : s; };
 		voiced |= ::put( b, "mover.sounds.opening", soundOr( "soundmoveoverride", "valve://sound/doors/default_move.wav" ) );
 		voiced |= ::put( b, "mover.sounds.closing", soundOr( "soundmoveoverride", "valve://sound/doors/default_move.wav" ) );
 		voiced |= ::put( b, "mover.sounds.open", soundOr( "soundopenoverride", "" ) );
@@ -337,7 +337,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 		const int spawnpos = (int) keys.number( "spawnpos", 0.0 );
 		if ( spawnpos == 1 || spawnpos == 2 ) {
 			if ( spawnpos == 2 ) angle = -angle;
-			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
+			b.orientation( limen::vector::normalize( limen::quaternion::multiply( limen::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
 			b.set( "mover.position", 1.0f );
 		}
 		b.set( "mover.angle", angle );
@@ -439,7 +439,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	}
 	// Case01 to Case16 up to the last set one, unset ones empty
 	else if ( classname == "logic_case" ) {
-		uf::stl::vector<uf::stl::string> cases;
+		limen::stl::vector<limen::stl::string> cases;
 		for ( int i = 1; i <= 16; ++i ) {
 			const auto value = keys.text( FMT_FORMAT( "Case{:02}", i ) );
 			if ( value.empty() ) continue;
@@ -475,7 +475,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	else if ( classname == "trigger_push" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		const auto pyr = ::triple( keys, "pushdir" );
-		b.set( "push.direction", uf::quaternion::rotate( uf::quaternion::inverse( b.draft().transform.orientation ), ::forward( pyr.x, pyr.y ) ) );
+		b.set( "push.direction", limen::quaternion::rotate( limen::quaternion::inverse( b.draft().transform.orientation ), ::forward( pyr.x, pyr.y ) ) );
 		const double speed = keys.number( "speed", 100.0 );
 		b.set( "push.speed", (float) ( speed == 0.0 ? 100.0 : speed ) * units );
 		b.behavior( "PushBehavior" );
@@ -506,7 +506,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	else if ( classname.starts_with( "trigger_" ) ) ::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
 	// passes by name, by class or by other filters, FilterType 1 for any; Negated is a number, hammer's words read as 0
 	else if ( classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi" ) {
-		uf::stl::vector<uf::stl::string> list;
+		limen::stl::vector<limen::stl::string> list;
 		const auto add = [&]( const char* key ) { const auto v = keys.text( key ); if ( !v.empty() ) list.emplace_back( v ); };
 		if ( classname == "filter_activator_name" ) { add( "filtername" ); if ( !list.empty() ) b.set( "filter.names", list ); }
 		else if ( classname == "filter_activator_class" ) { add( "filterclass" ); if ( !list.empty() ) b.set( "filter.classes", list ); }
@@ -573,9 +573,9 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	// orientationtype 2 uses its own angles. a corner's wait, below 0 until told; flags 1 waits until told, 2 teleport
 	else if ( classname == "path_track" || classname == "path_corner" ) {
 		b.set( "pathNode.speed", (float) std::abs( keys.number( "speed", 0.0 ) ) * units );
-		const auto link = [&]( const char* relation, const uf::stl::string& target ) {
+		const auto link = [&]( const char* relation, const limen::stl::string& target ) {
 			if ( target.empty() ) return;
-			uf::io::Link entry;
+			limen::io::Link entry;
 			entry.relation = relation;
 			entry.target = target;
 			if ( std::find( keys.links.begin(), keys.links.end(), entry ) == keys.links.end() ) keys.links.emplace_back( std::move( entry ) );
@@ -603,11 +603,11 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	return true;
 }
 
-void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index, Entity& keys ) {
+void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t index, Entity& keys ) {
 	const auto& nodes = import.model->nodes;
 	if ( index < 0 || index >= (int32_t) nodes.size() || keys.keys.empty() ) return;
 	const auto& node = nodes[index];
-	auto& b = uf::graph::builderOf( import, node );
+	auto& b = limen::graph::builderOf( import, node );
 	const auto classname = keys.text( "classname" );
 	const int flags = (int) keys.number( "spawnflags", 0.0 );
 	const bool sky = keys.skyboxed; // drawn by the 3d sky's camera
@@ -618,10 +618,10 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 		for ( const auto& link : keys.outputs ) if ( std::find( keys.links.begin(), keys.links.end(), link ) == keys.links.end() ) keys.links.emplace_back( link );
 		b.set( "io.links", keys.links );
 	}
-	if ( keys.has( "hammerid" ) ) b.id( uf::description::Id::of( keys.text( "hammerid" ) ) );
+	if ( keys.has( "hammerid" ) ) b.id( limen::description::Id::of( keys.text( "hammerid" ) ) );
 
 	// its prefab and model asset, once
-	const auto fromAsset = [&]( const char* prefab, const uf::stl::string& asset ) {
+	const auto fromAsset = [&]( const char* prefab, const limen::stl::string& asset ) {
 		const auto& assets = b.draft().assets;
 		if ( std::any_of( assets.begin(), assets.end(), [&]( const auto& a ) { return a.uri == asset; } ) ) return;
 		b.prefab( prefab );
@@ -636,7 +636,7 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 		// keyed by what shapes its model: props alike share one
 		b.set( "graph.key", ext::valve::mdlVariant( model, body, skin ) + "#" + sequence );
 		b.set( "graph.animations.animation", sequence );
-		b.set( "graph.valve.sequences", uf::stl::vector<uf::stl::string>{ sequence } );
+		b.set( "graph.valve.sequences", limen::stl::vector<limen::stl::string>{ sequence } );
 		b.set( "graph.valve.body", body );
 		b.set( "graph.valve.skin", skin );
 	}
@@ -653,7 +653,7 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 		b.set( "physics.type", massScale ? "obb" : "mesh" );
 		b.set( "physics.mass", mass );
 		b.set( "physics.category", massScale ? "dynamic" : "static" );
-		if ( !uf::graph::colliderOf( *import.model, meshName ).empty() ) {
+		if ( !limen::graph::colliderOf( *import.model, meshName ).empty() ) {
 			b.set( "physics.type", "hull" );
 			if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
 		}
@@ -694,13 +694,13 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 			const auto degrees = []( float angle ) { return std::round( angle * 1000.0f ) / 1000.0f; };
 			const float outer = degrees( (float) keys.number( "_cone", 45.0 ) );
 			const float inner = std::min( degrees( (float) keys.number( "_inner_cone", 30.0 ) ), outer );
-			b.set( "light.type", ext::LightBehavior::SPOT );
+			b.set( "light.type", limen::LightBehavior::SPOT );
 			b.set( "light.cone.outer", outer );
 			b.set( "light.cone.inner", inner );
 			b.set( "light.cone.exponent", (float) keys.number( "_exponent", 1.0 ) );
 		} else {
 			int32_t first = -1;
-			for ( size_t i = 0; first < 0 && i < nodes.size(); ++i ) if ( uf::graph::nameOf( import, (int32_t) i ) == "light_environment" ) first = (int32_t) i;
+			for ( size_t i = 0; first < 0 && i < nodes.size(); ++i ) if ( limen::graph::nameOf( import, (int32_t) i ) == "light_environment" ) first = (int32_t) i;
 			float rgba[4] = { 255.0f, 255.0f, 255.0f, 200.0f };
 			const auto colour = keys.text( "_light" );
 			const char* at = colour.c_str();
@@ -711,7 +711,7 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 				rgba[i] = value;
 				at = end;
 			}
-			b.set( "light.type", ext::LightBehavior::DIRECTIONAL );
+			b.set( "light.type", limen::LightBehavior::DIRECTIONAL );
 			b.set( "light.color", pod::Vector3f{ std::pow( rgba[0] / 255.0f, 2.2f ), std::pow( rgba[1] / 255.0f, 2.2f ), std::pow( rgba[2] / 255.0f, 2.2f ) } );
 			b.set( "light.power", index == first ? rgba[3] / 255.0f : 0.0f );
 			b.set( "light.spread", (float) keys.number( "SunSpreadAngle", 0.0 ) );
@@ -723,10 +723,10 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 		const pod::Vector3f source = { std::cos( pitch ) * std::cos( yaw ), std::cos( pitch ) * std::sin( yaw ), -std::sin( pitch ) };
 		const pod::Vector3f direction = { -source.y, source.z, source.x };
 		const pod::Vector3f forward = { 0, 0, 1 };
-		const float cosine = uf::vector::dot( forward, direction );
-		if ( cosine > 0.99999f ) b.orientation( uf::quaternion::identity() );
-		else if ( cosine < -0.99999f ) b.orientation( uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 3.14159265358979f ) );
-		else b.orientation( uf::quaternion::axisAngle( uf::vector::normalize( uf::vector::cross( forward, direction ) ), std::acos( cosine ) ) );
+		const float cosine = limen::vector::dot( forward, direction );
+		if ( cosine > 0.99999f ) b.orientation( limen::quaternion::identity() );
+		else if ( cosine < -0.99999f ) b.orientation( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 3.14159265358979f ) );
+		else b.orientation( limen::quaternion::axisAngle( limen::vector::normalize( limen::vector::cross( forward, direction ) ), std::acos( cosine ) ) );
 	}
 }
 #endif

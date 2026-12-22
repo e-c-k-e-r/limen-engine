@@ -1,12 +1,12 @@
 // regression tests for removeBehavior and unbind
-#include <uf/engine/behavior/behavior.h>
-#include <uf/engine/instantiator/instantiator.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/engine/behavior/behavior.h>
+#include <limen/engine/instantiator/instantiator.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
 	struct BehaviorA {}; struct BehaviorB {}; struct BehaviorC {};
-	void nothing( uf::Object& ) {}
-	pod::Behavior make( TYPE_INDEX_T type, bool ticks = true, uf::stl::string thread = "" ) {
+	void nothing( limen::Object& ) {}
+	pod::Behavior make( TYPE_INDEX_T type, bool ticks = true, limen::stl::string thread = "" ) {
 		pod::Behavior behavior;
 		behavior.type = type;
 		behavior.traits.ticks = ticks;
@@ -17,7 +17,7 @@ namespace {
 }
 
 TEST(Behaviors_AddIsIdempotentPerType, {
-	uf::Object o;
+	limen::Object o;
 	const size_t base = o.getBehaviors().size(); // an object comes with its own
 	auto a = make( TYPE(BehaviorA) );
 	o.addBehavior( a ); o.addBehavior( a );
@@ -27,7 +27,7 @@ TEST(Behaviors_AddIsIdempotentPerType, {
 })
 
 TEST(Behaviors_RemoveRemovesTheOneAskedFor, {
-	uf::Object o;
+	limen::Object o;
 	const size_t base = o.getBehaviors().size();
 	auto a = make( TYPE(BehaviorA) ), b = make( TYPE(BehaviorB) ), c = make( TYPE(BehaviorC) );
 	o.addBehavior( a ); o.addBehavior( b ); o.addBehavior( c );
@@ -45,7 +45,7 @@ TEST(Behaviors_RemoveRemovesTheOneAskedFor, {
 })
 
 TEST(Behaviors_RemoveRebuildsTheTickGraph, {
-	uf::Object o;
+	limen::Object o;
 	const size_t serialBase = o.getGraph().tick.serial.size(), parallelBase = o.getGraph().tick.parallel.size(), initializeBase = o.getGraph().initialize.size();
 	auto serial = make( TYPE(BehaviorA), true, "" ), parallel = make( TYPE(BehaviorB), true, "async" ), quiet = make( TYPE(BehaviorC), false );
 	o.addBehavior( serial ); o.addBehavior( parallel ); o.addBehavior( quiet );
@@ -59,16 +59,16 @@ TEST(Behaviors_RemoveRebuildsTheTickGraph, {
 })
 
 TEST(Instantiator_UnbindOfAnUnknownNameInsertsNothing, {
-	uf::Object o;
-	auto before = uf::instantiator::behaviorCount();
-	uf::instantiator::detach( "test:Behaviors.NobodyRegisteredThis", o );
-	EXPECT_EQ( uf::instantiator::behaviorCount(), before );
-	EXPECT_TRUE( uf::instantiator::behaviorOf( "test:Behaviors.NobodyRegisteredThis" ) == nullptr );
+	limen::Object o;
+	auto before = limen::instantiator::behaviorCount();
+	limen::instantiator::detach( "test:Behaviors.NobodyRegisteredThis", o );
+	EXPECT_EQ( limen::instantiator::behaviorCount(), before );
+	EXPECT_TRUE( limen::instantiator::behaviorOf( "test:Behaviors.NobodyRegisteredThis" ) == nullptr );
 })
 
 // a name's type is looked up, not walked to; a type named again is no longer found by its old name
 TEST(Instantiator_NamedTypesAreFoundByName, {
-	uf::instantiator::NamedTypes<int> types;
+	limen::instantiator::NamedTypes<int> types;
 	types.add<BehaviorA>( "a", 1 );
 	types.add<BehaviorB>( "b", 2 );
 	EXPECT_TRUE( types.has( "a" ) && types.has( "b" ) );

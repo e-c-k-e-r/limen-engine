@@ -1,16 +1,16 @@
 // what a Dark Engine file is read as (`test Lgs`), model ones need the game's files mounted from the config and do nothing without
-#if UF_USE_LGS
+#if LIMEN_USE_LGS
 #include "mis_internal.h"
-#include <uf/ext/lgs/bin.h>
-#include <uf/ext/lgs/common.h>
-#include <uf/utils/mesh/algorithms.h>
-#include <uf/ext/zlib/zlib.h>
-#include <uf/utils/io/vfs.h>
-#include <uf/utils/io/file.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/engine/graph/manifest.h>
-#include <uf/engine/description/description.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/ext/lgs/bin.h>
+#include <limen/ext/lgs/common.h>
+#include <limen/utils/mesh/algorithms.h>
+#include <limen/ext/zlib/zlib.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/io/file.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/engine/graph/manifest.h>
+#include <limen/engine/description/description.h>
+#include <limen/utils/tests/tests.h>
 
 // the game's hue and saturation conversion: 24 hue steps red to blue, blended with white
 TEST(Lgs_ALightsColourIsTheGamesHueAndSaturation, {
@@ -55,16 +55,16 @@ TEST(Lgs_AChunksLengthIsThatOfItsData, {
 })
 
 TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
-	if ( !uf::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;
-	auto mount = uf::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
-	const uf::stl::string filename = "OBJ://corpmal1.bin";
-	if ( !uf::io::exists( filename ) ) return;
+	if ( !limen::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;
+	auto mount = limen::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
+	const limen::stl::string filename = "OBJ://corpmal1.bin";
+	if ( !limen::io::exists( filename ) ) return;
 
-	uf::graph::ImportContext import;
-	uf::graph::preprocess( import, filename );
+	limen::graph::ImportContext import;
+	limen::graph::preprocess( import, filename );
 	EXPECT_TRUE( ext::lgs::loadBin( import, filename ) );
 	if ( import.model->meshes.size() != 1 ) return;
-	auto& mesh = uf::graph::ofHolder<uf::graph::Resources>( import ).meshes[import.model->meshes[0]];
+	auto& mesh = limen::graph::ofHolder<limen::graph::Resources>( import ).meshes[import.model->meshes[0]];
 
 	// height and width, a Dark unit is 0.3048 m, its z is up (our y)
 	pod::Vector3f lo = { 1.0e9f, 1.0e9f, 1.0e9f }, hi = { -1.0e9f, -1.0e9f, -1.0e9f };
@@ -72,15 +72,15 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 	for ( const auto& view : mesh.buffer_views ) {
 		auto posView = view["position"], normalView = view["normal"];
 		for ( auto i = 0; i < view.vertex.count; ++i ) {
-			auto p = uf::mesh::fetchVertex( view, posView, i );
-			lo = uf::vector::min( lo, p ); hi = uf::vector::max( hi, p );
+			auto p = limen::mesh::fetchVertex( view, posView, i );
+			lo = limen::vector::min( lo, p ); hi = limen::vector::max( hi, p );
 		}
 		// triangles wind counter clockwise from outside in ours, as the shaders and culling expect, facing where the file's vertex normals point
 		for ( auto i = 0; i + 2 < view.index.count; i += 3 ) {
-			size_t a = uf::mesh::fetchIndex( view, i ), b = uf::mesh::fetchIndex( view, i + 1 ), c = uf::mesh::fetchIndex( view, i + 2 );
-			auto pa = uf::mesh::fetchVertex( view, posView, a ), pb = uf::mesh::fetchVertex( view, posView, b ), pc = uf::mesh::fetchVertex( view, posView, c );
-			auto na = uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, normalView, a ) + uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, normalView, b ) + uf::mesh::fetchVertexAttribute<pod::Vector3f>( view, normalView, c );
-			float facing = uf::vector::dot( uf::vector::cross( pb - pa, pc - pa ), na );
+			size_t a = limen::mesh::fetchIndex( view, i ), b = limen::mesh::fetchIndex( view, i + 1 ), c = limen::mesh::fetchIndex( view, i + 2 );
+			auto pa = limen::mesh::fetchVertex( view, posView, a ), pb = limen::mesh::fetchVertex( view, posView, b ), pc = limen::mesh::fetchVertex( view, posView, c );
+			auto na = limen::mesh::fetchVertexAttribute<pod::Vector3f>( view, normalView, a ) + limen::mesh::fetchVertexAttribute<pod::Vector3f>( view, normalView, b ) + limen::mesh::fetchVertexAttribute<pod::Vector3f>( view, normalView, c );
+			float facing = limen::vector::dot( limen::vector::cross( pb - pa, pc - pa ), na );
 			if ( facing > 0.0f ) ++outward; else if ( facing < 0.0f ) ++inward;
 			++triangles;
 		}
@@ -97,13 +97,13 @@ TEST(Lgs_ACreatureModelIsAPersonInItsRestPose, {
 })
 
 TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
-	if ( !uf::vfs::exists( "game://Data/res/MESH.CRF" ) || !uf::vfs::exists( "game://Data/res/MOTIONS.CRF" ) ) return;
-	auto mesh = uf::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
-	auto motion = uf::vfs::mount( ext::zlib::createZipMount( "MOT://", "game://Data/res/MOTIONS.CRF", 1000 ), true );
-	if ( !uf::io::exists( "OBJ://corpmal1.bin" ) || !uf::io::exists( "OBJ://corpmal1.cal" ) || !uf::io::exists( "OBJ://aracboss.bin" ) || !uf::io::exists( "OBJ://aracboss.cal" ) ) return;
+	if ( !limen::vfs::exists( "game://Data/res/MESH.CRF" ) || !limen::vfs::exists( "game://Data/res/MOTIONS.CRF" ) ) return;
+	auto mesh = limen::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
+	auto motion = limen::vfs::mount( ext::zlib::createZipMount( "MOT://", "game://Data/res/MOTIONS.CRF", 1000 ), true );
+	if ( !limen::io::exists( "OBJ://corpmal1.bin" ) || !limen::io::exists( "OBJ://corpmal1.cal" ) || !limen::io::exists( "OBJ://aracboss.bin" ) || !limen::io::exists( "OBJ://aracboss.cal" ) ) return;
 
 	struct Expected { int32_t joint; pod::Vector3f position; };
-	struct Case { const char* model; size_t joints; const char* motion; float fraction; uf::stl::vector<Expected> expected; };
+	struct Case { const char* model; size_t joints; const char* motion; float fraction; limen::stl::vector<Expected> expected; };
 	const Case cases[] = {
 		{ "corpmal1", 20, "dead2", 0.0f, { { 8, { 0, 0, 0 } }, { 18, { 0.1151f, -0.0395f, -0.1295f } }, { 19, { 0.6939f, -0.1002f, -0.6079f } }, { 14, { 0.7833f, -0.1044f, 0.0906f } }, { 15, { 0.1256f, -0.3079f, -0.7426f } }, { 2, { -0.8490f, -0.1761f, 0.7598f } }, { 5, { -0.6529f, -0.1397f, -0.0247f } }, { 12, { 0.5937f, -0.3409f, 0.0812f } } } },
 		{ "corpmal1", 20, "humdie3a", 0.0f, { { 18, { -0.0032f, -0.0171f, 0.1768f } }, { 19, { -0.1243f, 0.0363f, 0.9215f } }, { 14, { 0.7685f, -0.0121f, 0.4848f } }, { 15, { -0.7376f, 0.2452f, 0.0956f } }, { 2, { 0.3224f, 0.0504f, -0.9648f } }, { 5, { 0.0894f, 0.2379f, -0.5885f } }, { 12, { 0.5062f, 0.0134f, 0.3346f } } } },
@@ -114,27 +114,27 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 	};
 
 	for ( const auto& testCase : cases ) {
-		const uf::stl::string filename = uf::stl::string( "OBJ://" ) + testCase.model + ".bin";
-		uf::graph::ImportContext import;
-		uf::graph::preprocess( import, filename );
+		const limen::stl::string filename = limen::stl::string( "OBJ://" ) + testCase.model + ".bin";
+		limen::graph::ImportContext import;
+		limen::graph::preprocess( import, filename );
 		ext::lgs::Skeleton skeleton;
 		EXPECT_TRUE( ext::lgs::loadBin( import, filename, &skeleton ) );
 		size_t joints = 0, knots = 0;
 		for ( float fraction : skeleton.fractions ) ( fraction >= 1.0f ? joints : knots )++;
 		EXPECT_TRUE( joints == testCase.joints ); // a person has twenty joints
 		EXPECT_TRUE( knots > 0 && knots % 2 == 0 );
-		uf::stl::unordered_map<int32_t, pod::Vector4f> rotations;
+		limen::stl::unordered_map<int32_t, pod::Vector4f> rotations;
 		EXPECT_TRUE( impl::readPose( testCase.motion, testCase.fraction, rotations ) );
 		if ( skeleton.empty() || rotations.empty() ) continue;
 
-		uf::graph::builderOf( import, uf::graph::ownModel( import ).nodes.emplace_back() ).name( "creature" );
+		limen::graph::builderOf( import, limen::graph::ownModel( import ).nodes.emplace_back() ).name( "creature" );
 		impl::buildCreature( import, 0, skeleton, rotations );
 		EXPECT_TRUE( import.model->nodes.size() == 1 + skeleton.ids.size() );
 		EXPECT_TRUE( import.model->nodes[0].skin == 0 && import.model->skins.size() == 1 );
 
 		// each joint in the creature's space: local transforms up to the creature
 		auto world = [&]( auto&& self, int32_t index ) -> pod::Matrix4f {
-			pod::Matrix4f matrix = uf::transform::model( uf::graph::localOf( import, index ) );
+			pod::Matrix4f matrix = limen::transform::model( limen::graph::localOf( import, index ) );
 			return import.model->nodes[index].parent > 0 ? self( self, import.model->nodes[index].parent ) * matrix : matrix;
 		};
 		for ( const auto& expected : testCase.expected ) {
@@ -142,7 +142,7 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 			while ( k < skeleton.ids.size() && ( skeleton.ids[k] != expected.joint || skeleton.fractions[k] < 1.0f ) ) ++k;
 			EXPECT_TRUE( k < skeleton.ids.size() );
 			if ( k >= skeleton.ids.size() ) continue;
-			auto position = uf::matrix::multiply<float>( world( world, 1 + (int32_t) k ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
+			auto position = limen::matrix::multiply<float>( world( world, 1 + (int32_t) k ), pod::Vector3f{ 0, 0, 0 }, 1.0f );
 			EXPECT_NEAR( position.x, expected.position.x, 0.003f );
 			EXPECT_NEAR( position.y, expected.position.y, 0.003f );
 			EXPECT_NEAR( position.z, expected.position.z, 0.003f );
@@ -156,16 +156,16 @@ TEST(Lgs_ACreatureInAPoseHasItsJointsWhereTheGameHasThem, {
 			EXPECT_TRUE( real < skeleton.ids.size() );
 			if ( real >= skeleton.ids.size() ) continue;
 			EXPECT_TRUE( import.model->nodes[1 + k].parent == import.model->nodes[1 + real].parent );
-			EXPECT_NEAR( angle( uf::graph::localOf( import, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( uf::graph::localOf( import, 1 + (int32_t) real ).orientation ), 2.0e-3f );
+			EXPECT_NEAR( angle( limen::graph::localOf( import, 1 + (int32_t) k ).orientation ), skeleton.fractions[k] * angle( limen::graph::localOf( import, 1 + (int32_t) real ).orientation ), 2.0e-3f );
 		}
 	}
 })
 
 // database results for tags, run by hand: a cutscene corpse and a creature standing
 TEST(Lgs_TheMotionDatabaseGivesTheMotionForTags, {
-	if ( !uf::vfs::exists( "game://Data/motiondb.bin" ) ) return;
+	if ( !limen::vfs::exists( "game://Data/motiondb.bin" ) ) return;
 	impl::MotionDatabase database;
-	uf::stl::string motion;
+	limen::stl::string motion;
 	EXPECT_TRUE( database.find( 0, "cs 96", motion ) && motion == "humwlkwy" );
 	EXPECT_TRUE( database.find( 0, "cs 131", motion ) && motion == "rmbplace" );
 	EXPECT_TRUE( database.find( 0, "human, unarmed, stand", motion ) && motion == "humstand" );
@@ -176,15 +176,15 @@ TEST(Lgs_TheMotionDatabaseGivesTheMotionForTags, {
 
 // a creature a mission saved, and a corpse left in a motion is saved in that motion's frame (rotations ours, by joint)
 TEST(Lgs_ACreatureThatAMissionSavedIsInThePoseOfItsMotion, {
-	if ( !uf::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !uf::vfs::exists( "game://Data/res/MOTIONS.CRF" ) ) return;
-	auto motion = uf::vfs::mount( ext::zlib::createZipMount( "MOT://", "game://Data/res/MOTIONS.CRF", 1000 ), true );
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/res/MOTIONS.CRF" ) ) return;
+	auto motion = limen::vfs::mount( ext::zlib::createZipMount( "MOT://", "game://Data/res/MOTIONS.CRF", 1000 ), true );
 	impl::DarkContext ctx;
-	if ( !uf::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) || ctx.buffer.size() < sizeof(impl::DarkDBHeader) ) return;
+	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) || ctx.buffer.size() < sizeof(impl::DarkDBHeader) ) return;
 	impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
 	EXPECT_TRUE( ctx.creatures.size() == 43 );
 	if ( ctx.creatures.count( 867 ) == 0 ) return;
 
-	uf::stl::unordered_map<int32_t, pod::Vector4f> pose;
+	limen::stl::unordered_map<int32_t, pod::Vector4f> pose;
 	EXPECT_TRUE( impl::readPose( "Dead2", 0.0f, pose ) );
 	const auto& saved = ctx.creatures.at( 867 );
 	EXPECT_TRUE( saved.rotations.size() == 20 );
@@ -200,47 +200,47 @@ TEST(Lgs_ACreatureThatAMissionSavedIsInThePoseOfItsMotion, {
 })
 
 // an exported mission's creatures start their idles at the phases the source gives each, from the JSON and from the pack's bytes
-#if !UF_ENV_DREAMCAST
+#if !LIMEN_ENV_DREAMCAST
 TEST(Lgs_AnExportedMissionsCreaturesStartTheirIdlesWhereTheSourcesDo, {
-	const uf::stl::string base = "user://cache/tests/lgs-creatures";
-	uf::io::mkdir( base );
+	const limen::stl::string base = "user://cache/tests/lgs-creatures";
+	limen::io::mkdir( base );
 	// two creatures of a hip and a knee, a one second idle turning the knee
 	ext::lgs::Skeleton skeleton;
 	skeleton.ids = { 0, 1 }; skeleton.parents = { -1, 0 }; skeleton.positions = { { 0, 0, 0 }, { 0, 0, -1 } }; skeleton.fractions = { 1, 1 };
 	impl::MotionClip clip;
 	clip.fps = 10.0f; clip.frames = 11;
-	auto& track = clip.rotations.emplace_back( 1, uf::stl::vector<pod::Vector4f>{} ).second;
-	for ( int32_t f = 0; f < clip.frames; ++f ) track.emplace_back( uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.1f * (float) f ) );
+	auto& track = clip.rotations.emplace_back( 1, limen::stl::vector<pod::Vector4f>{} ).second;
+	for ( int32_t f = 0; f < clip.frames; ++f ) track.emplace_back( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.1f * (float) f ) );
 	const float phases[] = { 0.3f, 1.7f }; // past its end: 0.7
 
-	uf::graph::ImportContext source;
-	uf::graph::storeOf( source );
-	auto& model = uf::graph::ownModel( source );
+	limen::graph::ImportContext source;
+	limen::graph::storeOf( source );
+	auto& model = limen::graph::ownModel( source );
 	model.uri = base + "/mission.mis";
 	source.exporter.compression = "none";
-	for ( int32_t i = 0; i < 2; ++i ) uf::graph::builderOf( source, model.nodes.emplace_back() ).name( FMT_FORMAT( "creature #{}", i ) );
+	for ( int32_t i = 0; i < 2; ++i ) limen::graph::builderOf( source, model.nodes.emplace_back() ).name( FMT_FORMAT( "creature #{}", i ) );
 	for ( int32_t i = 0; i < 2; ++i ) {
 		impl::buildCreature( source, i, skeleton, {} );
 		impl::playCreature( source, i, skeleton, clip, "idle", phases[i] );
 	}
-	uf::graph::describe( source );
-	const auto path = uf::graph::save( source, source.exporter, model.uri );
+	limen::graph::describe( source );
+	const auto path = limen::graph::save( source, source.exporter, model.uri );
 
-	uf::graph::ImportContext exported;
-	uf::graph::storeOf( exported );
+	limen::graph::ImportContext exported;
+	limen::graph::storeOf( exported );
 	ext::json::Value keys; keys["graph"]["storage"]["own"] = true;
-	exported.layers = { uf::description::fromKeys( keys ) };
-	uf::graph::load( exported, path );
+	exported.layers = { limen::description::fromKeys( keys ) };
+	limen::graph::load( exported, path );
 
 	// each player's start in an Animator built on an instance of the model
-	const auto startsOf = []( uf::graph::ImportContext& import ) {
-		uf::Object root;
-		auto& instance = root.getComponent<uf::graph::Instance>();
+	const auto startsOf = []( limen::graph::ImportContext& import ) {
+		limen::Object root;
+		auto& instance = root.getComponent<limen::graph::Instance>();
 		instance.model = import.model;
 		instance.hold.home = import.store.get();
-		instance.hold.alive = import.store->getComponent<uf::graph::Resources>().mutex;
-		uf::stl::vector<float> starts;
-		if ( auto* animator = uf::animator::build( root ) ) for ( const auto& player : animator->players ) starts.emplace_back( player.time );
+		instance.hold.alive = import.store->getComponent<limen::graph::Resources>().mutex;
+		limen::stl::vector<float> starts;
+		if ( auto* animator = limen::animator::build( root ) ) for ( const auto& player : animator->players ) starts.emplace_back( player.time );
 		return starts;
 	};
 	const auto fromSource = startsOf( source ), fromExport = startsOf( exported );
@@ -249,74 +249,74 @@ TEST(Lgs_AnExportedMissionsCreaturesStartTheirIdlesWhereTheSourcesDo, {
 	if ( fromSource.size() == 2 ) { EXPECT_NEAR( fromSource[0], 0.3f, 1.0e-5f ); EXPECT_NEAR( fromSource[1], 0.7f, 1.0e-5f ); }
 	if ( fromSource.size() == 2 && fromExport.size() == 2 ) for ( size_t i = 0; i < 2; ++i ) EXPECT_NEAR( fromExport[i], fromSource[i], 1.0e-6f );
 
-	uf::graph::Manifest manifest, fromBytes;
-	EXPECT_TRUE( uf::graph::readManifest( path, manifest ) && fromBytes.fromBytes( manifest.toBytes() ) );
+	limen::graph::Manifest manifest, fromBytes;
+	EXPECT_TRUE( limen::graph::readManifest( path, manifest ) && fromBytes.fromBytes( manifest.toBytes() ) );
 	EXPECT_EQ( fromBytes.players.size(), size_t(2) );
 	if ( fromBytes.players.size() == 2 && fromSource.size() == 2 ) for ( size_t i = 0; i < 2; ++i ) EXPECT_NEAR( fromBytes.players[i].time, fromSource[i], 1.0e-6f );
 })
 #endif
 
 TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
-	if ( !uf::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;
-	auto mount = uf::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
-	if ( !uf::io::exists( "OBJ://assassin.bin" ) || !uf::io::exists( "OBJ://rapier_h.bin" ) ) return;
+	if ( !limen::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;
+	auto mount = limen::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
+	if ( !limen::io::exists( "OBJ://assassin.bin" ) || !limen::io::exists( "OBJ://rapier_h.bin" ) ) return;
 
-	auto load = []( const uf::stl::string& filename, uf::graph::ImportContext& import ) {
-		uf::graph::preprocess( import, filename );
+	auto load = []( const limen::stl::string& filename, limen::graph::ImportContext& import ) {
+		limen::graph::preprocess( import, filename );
 		bool loaded = ext::lgs::loadBin( import, filename );
 		impl::DarkContext ctx;
 		impl::loadMaterials( import, ctx );
 		return loaded;
 	};
-	auto has = []( uf::graph::ImportContext& import, const uf::stl::string& name ) { for ( const auto& material : import.model->materials ) if ( material == name ) return true; return false; };
+	auto has = []( limen::graph::ImportContext& import, const limen::stl::string& name ) { for ( const auto& material : import.model->materials ) if ( material == name ) return true; return false; };
 
 	{
-		uf::graph::ImportContext assassin;
+		limen::graph::ImportContext assassin;
 		EXPECT_TRUE( load( "OBJ://assassin.bin", assassin ) );
 		EXPECT_TRUE( has( assassin, "visor2_.gif@a1.00e1.00" ) );
 		if ( has( assassin, "visor2_.gif@a1.00e1.00" ) ) {
-			auto& material = uf::graph::ofHolder<uf::graph::Resources>( assassin ).materials["visor2_.gif@a1.00e1.00"];
+			auto& material = limen::graph::ofHolder<limen::graph::Resources>( assassin ).materials["visor2_.gif@a1.00e1.00"];
 			EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE );
 			EXPECT_NEAR( material.colorEmissive.x, 1.0f, 1.0e-4f );
 			EXPECT_NEAR( material.colorBase.w, 1.0f, 1.0e-4f );
 		}
 	}
 
-	uf::graph::ImportContext rapier;
+	limen::graph::ImportContext rapier;
 	EXPECT_TRUE( load( "OBJ://rapier_h.bin", rapier ) );
 	EXPECT_TRUE( has( rapier, "rapier_h.gif@a1.00e1.00" ) && has( rapier, "rapier_h.gif@a0.39e1.00" ) ); // two materials of one name
-	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( uf::graph::ofHolder<uf::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
+	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( limen::graph::ofHolder<limen::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
 })
 
 // player begins at the mission's starting point: the marker with a `PlayerFactory` link
 TEST(Lgs_ThePlayerStartsAtTheMarkerThatHasAPlayerFactoryLink, {
-	uf::graph::ImportContext import;
+	limen::graph::ImportContext import;
 	impl::DarkContext ctx;
 	ctx.linkFlavorNames[5] = "Contains";
 	ctx.linkFlavorNames[9] = "PlayerFactory";
 	for ( int32_t objectID : { 11, 12, 13 } ) {
 		ctx.nodeObjects[import.model->nodes.size()].id = objectID;
-		uf::graph::builderOf( import, uf::graph::ownModel( import ).nodes.emplace_back() ).name( FMT_FORMAT( "object #{}", objectID ) );
+		limen::graph::builderOf( import, limen::graph::ownModel( import ).nodes.emplace_back() ).name( FMT_FORMAT( "object #{}", objectID ) );
 	}
-	uf::graph::builderOf( import, 1 ).name( "Starting Point" );
-	uf::graph::builderOf( import, 2 ).name( "Second Start" );
+	limen::graph::builderOf( import, 1 ).name( "Starting Point" );
+	limen::graph::builderOf( import, 2 ).name( "Second Start" );
 	ctx.links.push_back( { 12, -30, 9 } );
 	ctx.links.push_back( { 13, -30, 9 } ); // another: the first is the one
 	ctx.links.push_back( { 11, 12, 5 } ); // not a start
 	impl::processLinks( import, ctx );
-	EXPECT_TRUE( uf::graph::nameOf( import, 1 ) == "info_player_start" );
-	EXPECT_TRUE( uf::graph::nameOf( import, 0 ) == "object #11" && uf::graph::nameOf( import, 2 ) == "Second Start" );
+	EXPECT_TRUE( limen::graph::nameOf( import, 1 ) == "info_player_start" );
+	EXPECT_TRUE( limen::graph::nameOf( import, 0 ) == "object #11" && limen::graph::nameOf( import, 2 ) == "Second Start" );
 	EXPECT_TRUE( ctx.nodeObjects[0].links.size() == 1 );
 })
 
 TEST(Lgs_EveryMissionHasAStartingPointWithAPosition, {
-	if ( !uf::vfs::exists( "game://Data/MEDSCI1.MIS" ) ) return;
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) ) return;
 	size_t missions = 0;
-	auto paths = uf::vfs::list( "game://Data", ".MIS", false ); // the files are upper case
-	for ( const auto& path : uf::vfs::list( "game://Data", ".mis", false ) ) if ( std::find( paths.begin(), paths.end(), path ) == paths.end() ) paths.emplace_back( path );
+	auto paths = limen::vfs::list( "game://Data", ".MIS", false ); // the files are upper case
+	for ( const auto& path : limen::vfs::list( "game://Data", ".mis", false ) ) if ( std::find( paths.begin(), paths.end(), path ) == paths.end() ) paths.emplace_back( path );
 	for ( const auto& path : paths ) {
 		impl::DarkContext ctx;
-		if ( !uf::io::readAsBuffer( ctx.buffer, path ) || ctx.buffer.size() < sizeof(impl::DarkDBHeader) ) continue;
+		if ( !limen::io::readAsBuffer( ctx.buffer, path ) || ctx.buffer.size() < sizeof(impl::DarkDBHeader) ) continue;
 		impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
 		++missions;
 		size_t starts = 0;
@@ -335,41 +335,41 @@ TEST(Lgs_EveryMissionHasAStartingPointWithAPosition, {
 namespace {
 	// a dark database, .gam or .mis, of the given chunks
 	struct Db {
-		uf::stl::vector<std::pair<uf::stl::string, uf::stl::vector<uint8_t>>> chunks;
-		template<typename T> static void put( uf::stl::vector<uint8_t>& out, const T& value ) { const auto* p = (const uint8_t*) &value; out.insert( out.end(), p, p + sizeof(T) ); }
-		uf::stl::vector<uint8_t>& chunk( const uf::stl::string& name ) {
+		limen::stl::vector<std::pair<limen::stl::string, limen::stl::vector<uint8_t>>> chunks;
+		template<typename T> static void put( limen::stl::vector<uint8_t>& out, const T& value ) { const auto* p = (const uint8_t*) &value; out.insert( out.end(), p, p + sizeof(T) ); }
+		limen::stl::vector<uint8_t>& chunk( const limen::stl::string& name ) {
 			for ( auto& [ named, data ] : chunks ) if ( named == name ) return data;
-			return chunks.emplace_back( name, uf::stl::vector<uint8_t>{} ).second;
+			return chunks.emplace_back( name, limen::stl::vector<uint8_t>{} ).second;
 		}
-		void property( const char* name, int32_t id, const uf::stl::vector<uint8_t>& data ) {
+		void property( const char* name, int32_t id, const limen::stl::vector<uint8_t>& data ) {
 			auto& c = chunk( FMT_FORMAT( "P${}", name ).substr( 0, 11 ) );
 			put( c, id ); put( c, (uint32_t) data.size() );
 			c.insert( c.end(), data.begin(), data.end() );
 		}
 		void named( int32_t id, const char* name ) { // (SymName: its length, then it)
-			uf::stl::vector<uint8_t> data; put( data, (uint32_t) strlen( name ) + 1 );
+			limen::stl::vector<uint8_t> data; put( data, (uint32_t) strlen( name ) + 1 );
 			data.insert( data.end(), name, name + strlen( name ) + 1 );
 			property( "SymName", id, data );
 		}
 		void scripts( int32_t id, std::initializer_list<const char*> names, bool inherit = true ) { // (four names of 32, then don't inherit)
-			uf::stl::vector<uint8_t> data( 4 * 32, 0 );
+			limen::stl::vector<uint8_t> data( 4 * 32, 0 );
 			size_t i = 0; for ( const char* name : names ) { memcpy( data.data() + 32 * i++, name, strlen( name ) ); }
 			put( data, (uint32_t) ( inherit ? 0 : 1 ) );
 			property( "Scripts", id, data );
 		}
-		void sound( int32_t id, const char* name ) { property( "ObjSoundN", id, uf::stl::vector<uint8_t>( name, name + strlen( name ) + 1 ) ); }
-		void placed( int32_t id ) { uf::stl::vector<uint8_t> data( sizeof(impl::PropertyPosition), 0 ); property( "Position", id, data ); }
-		void relations( std::initializer_list<const char*> names ) { auto& c = chunk( "Relations" ); for ( const char* name : names ) { uf::stl::vector<uint8_t> slot( 32, 0 ); memcpy( slot.data(), name, strlen( name ) ); c.insert( c.end(), slot.begin(), slot.end() ); } }
+		void sound( int32_t id, const char* name ) { property( "ObjSoundN", id, limen::stl::vector<uint8_t>( name, name + strlen( name ) + 1 ) ); }
+		void placed( int32_t id ) { limen::stl::vector<uint8_t> data( sizeof(impl::PropertyPosition), 0 ); property( "Position", id, data ); }
+		void relations( std::initializer_list<const char*> names ) { auto& c = chunk( "Relations" ); for ( const char* name : names ) { limen::stl::vector<uint8_t> slot( 32, 0 ); memcpy( slot.data(), name, strlen( name ) ); c.insert( c.end(), slot.begin(), slot.end() ); } }
 		void link( const char* chunkName, uint32_t id, int32_t from, int32_t to, uint16_t flavor ) { auto& c = chunk( chunkName ); put( c, id ); put( c, from ); put( c, to ); put( c, flavor ); }
 		void priority( uint32_t id, int32_t priority ) { auto& c = chunk( "LD$MetaProp" ); if ( c.empty() ) put( c, (uint32_t) 4 ); put( c, id ); put( c, priority ); }
 		void live( int32_t max, std::initializer_list<int32_t> ids ) { // (ObjVec: the ids that are)
 			auto& c = chunk( "ObjVec" ); put( c, (int32_t) 0 ); put( c, max );
-			uf::stl::vector<uint8_t> bits( ( max + 7 ) / 8, 0 ); for ( int32_t id : ids ) bits[id >> 3] |= 1 << ( id & 7 );
+			limen::stl::vector<uint8_t> bits( ( max + 7 ) / 8, 0 ); for ( int32_t id : ids ) bits[id >> 3] |= 1 << ( id & 7 );
 			c.insert( c.end(), bits.begin(), bits.end() );
 		}
-		uf::stl::vector<uint8_t> bytes() const {
-			uf::stl::vector<uint8_t> out( sizeof(impl::DarkDBHeader), 0 );
-			uf::stl::vector<impl::DarkDBInvItem> items;
+		limen::stl::vector<uint8_t> bytes() const {
+			limen::stl::vector<uint8_t> out( sizeof(impl::DarkDBHeader), 0 );
+			limen::stl::vector<impl::DarkDBInvItem> items;
 			for ( const auto& [ name, data ] : chunks ) {
 				impl::DarkDBInvItem item{}; memcpy( item.name, name.c_str(), std::min<size_t>( name.size(), 11 ) );
 				item.offset = (uint32_t) out.size(); item.length = (uint32_t) data.size();
@@ -418,7 +418,7 @@ namespace {
 		return db;
 	}
 	// read as the importer reads them: its game's, then it (none: a mission alone)
-	void read( impl::DarkContext& ctx, const uf::stl::vector<uint8_t>* gam, const uf::stl::vector<uint8_t>& mis ) {
+	void read( impl::DarkContext& ctx, const limen::stl::vector<uint8_t>* gam, const limen::stl::vector<uint8_t>& mis ) {
 		if ( gam ) {
 			ctx.buffer = *gam;
 			impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
@@ -427,7 +427,7 @@ namespace {
 		ctx.buffer = mis;
 		impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
 	}
-	uf::stl::string joined( const uf::stl::vector<uf::stl::string>& list ) { uf::stl::string out; for ( const auto& s : list ) out += ( out.empty() ? "" : "," ) + s; return out; }
+	limen::stl::string joined( const limen::stl::vector<limen::stl::string>& list ) { limen::stl::string out; for ( const auto& s : list ) out += ( out.empty() ? "" : "," ) + s; return out; }
 }
 TEST(Lgs_AnObjectsDonorsAreItsMetapropertiesByPriorityThenItsArchetype, {
 	const auto gam = game().bytes(), mis = mission().bytes();
@@ -441,27 +441,27 @@ TEST(Lgs_AnObjectsDonorsAreItsMetapropertiesByPriorityThenItsArchetype, {
 		EXPECT_EQ( donors[2].id, -11 ); EXPECT_EQ( donors[2].priority, 0 );
 	}
 	EXPECT_EQ( ctx.archetypeOf( 5 ), -11 );
-	EXPECT_EQ( ctx.archetypeName( 5 ), uf::stl::string( "Message Trap" ) );
-	EXPECT_EQ( ctx.archetypeName( 6 ), uf::stl::string( "Silent Message Trap" ) );
+	EXPECT_EQ( ctx.archetypeName( 5 ), limen::stl::string( "Message Trap" ) );
+	EXPECT_EQ( ctx.archetypeName( 6 ), limen::stl::string( "Silent Message Trap" ) );
 	EXPECT_TRUE( ctx.donors( -11 ).size() == 1 && ctx.donors( -11 )[0].id == -10 ); // not a stim: MetaProp is found by name
 	// the first donor that sets it: Quiet, 1032, before Loud; a metaproperty before the archetype chain
-	uf::stl::string sound;
+	limen::stl::string sound;
 	EXPECT_TRUE( ctx.findInheritedProperty( 5, ctx.properties.objSoundName, sound ) );
-	EXPECT_EQ( sound, uf::stl::string( "quiet" ) );
+	EXPECT_EQ( sound, limen::stl::string( "quiet" ) );
 	EXPECT_TRUE( ctx.findInheritedProperty( 6, ctx.properties.objSoundName, sound ) );
-	EXPECT_EQ( sound, uf::stl::string( "trap" ) ); // (its archetype's archetype's)
+	EXPECT_EQ( sound, limen::stl::string( "trap" ) ); // (its archetype's archetype's)
 	// its own, then Quiet's (trapmessage), Loud's, its archetype's (TrapMessage again: once, any case)
-	EXPECT_EQ( joined( ctx.scriptsOf( 5 ) ), uf::stl::string( "RelayTrap,trapmessage,Alarm" ) );
-	EXPECT_EQ( joined( ctx.scriptsOf( 6 ) ), uf::stl::string( "Hush" ) ); // (its archetype does not inherit)
-	EXPECT_EQ( joined( ctx.scriptsOf( 8 ) ), uf::stl::string( "Mine,RelayTrap" ) ); // (its own do not, an empty slot between)
-	EXPECT_EQ( joined( ctx.scriptsOf( 7 ) ), uf::stl::string( "TrapMessage" ) );
+	EXPECT_EQ( joined( ctx.scriptsOf( 5 ) ), limen::stl::string( "RelayTrap,trapmessage,Alarm" ) );
+	EXPECT_EQ( joined( ctx.scriptsOf( 6 ) ), limen::stl::string( "Hush" ) ); // (its archetype does not inherit)
+	EXPECT_EQ( joined( ctx.scriptsOf( 8 ) ), limen::stl::string( "Mine,RelayTrap" ) ); // (its own do not, an empty slot between)
+	EXPECT_EQ( joined( ctx.scriptsOf( 7 ) ), limen::stl::string( "TrapMessage" ) );
 })
 // as nodes: named its own name, else its archetype's (its class); its scripts all of them; only what has a place of its own is one (a place is not inherited)
 TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	const auto gam = game().bytes(), mis = mission().bytes();
 	impl::DarkContext ctx;
 	read( ctx, &gam, mis );
-	uf::graph::ImportContext import;
+	limen::graph::ImportContext import;
 	impl::parseObjVec( import, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( import, ctx );
 	EXPECT_EQ( import.model->nodes.size(), (size_t) 3 ); // (5, 6, 8; not 7)
@@ -471,20 +471,20 @@ TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	if ( five < 0 || eight < 0 ) return;
 	const auto& fiveObject = ctx.nodeObjects[five];
 	const auto& eightObject = ctx.nodeObjects[eight];
-	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( import, import.model->nodes[node] ).draft().values, name ); };
-	EXPECT_EQ( uf::graph::nameOf( import, five ), uf::stl::string( "Message Trap" ) );
-	EXPECT_EQ( fiveObject.archetype, uf::stl::string( "Message Trap" ) );
+	const auto key = [&]( int32_t node, const char* name ) { return limen::description::json( limen::graph::builderOf( import, import.model->nodes[node] ).draft().values, name ); };
+	EXPECT_EQ( limen::graph::nameOf( import, five ), limen::stl::string( "Message Trap" ) );
+	EXPECT_EQ( fiveObject.archetype, limen::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.scripts.size(), (size_t) 3 );
-	EXPECT_EQ( fiveObject.sound, uf::stl::string( "quiet" ) );
-	EXPECT_EQ( uf::graph::nameOf( import, eight ), uf::stl::string( "Mine Trap" ) ); // (its own)
-	EXPECT_EQ( eightObject.archetype, uf::stl::string( "Message Trap" ) ); // (its class)
+	EXPECT_EQ( fiveObject.sound, limen::stl::string( "quiet" ) );
+	EXPECT_EQ( limen::graph::nameOf( import, eight ), limen::stl::string( "Mine Trap" ) ); // (its own)
+	EXPECT_EQ( eightObject.archetype, limen::stl::string( "Message Trap" ) ); // (its class)
 	ext::lgs::describeClass( import, import.model->nodes[five], fiveObject );
-	EXPECT_EQ( key( five, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
+	EXPECT_EQ( key( five, "io.kind" ).as<limen::stl::string>( "" ), limen::stl::string( "Message Trap" ) );
 	EXPECT_TRUE( key( five, "io.name" ).is_null() ); // (none of its own)
 	EXPECT_TRUE( !key( five, "relay.forward" ).is_null() && !key( five, "textMessage.text" ).is_null() ); // (RelayTrap; trapmessage and TrapMessage are one)
 	ext::lgs::describeClass( import, import.model->nodes[eight], eightObject );
-	EXPECT_EQ( key( eight, "io.name" ).as<uf::stl::string>( "" ), uf::stl::string( "Mine Trap" ) );
-	EXPECT_EQ( key( eight, "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
+	EXPECT_EQ( key( eight, "io.name" ).as<limen::stl::string>( "" ), limen::stl::string( "Mine Trap" ) );
+	EXPECT_EQ( key( eight, "io.kind" ).as<limen::stl::string>( "" ), limen::stl::string( "Message Trap" ) );
 })
 // a mission read without its game: its links to archetypes are there, what they say is not: its own scripts, no archetype's name, a node all the same
 TEST(Lgs_AMissionWithoutItsGameStillReads, {
@@ -493,15 +493,15 @@ TEST(Lgs_AMissionWithoutItsGameStillReads, {
 	read( ctx, nullptr, mis );
 	EXPECT_EQ( ctx.donors( 5 ).size(), (size_t) 3 );
 	EXPECT_TRUE( !ctx.donors( 5 ).empty() && ctx.donors( 5 )[0].id == -22 ); // (its priorities are its own)
-	EXPECT_EQ( joined( ctx.scriptsOf( 5 ) ), uf::stl::string( "RelayTrap" ) );
-	EXPECT_EQ( ctx.archetypeName( 5 ), uf::stl::string( "" ) );
-	uf::stl::string sound;
+	EXPECT_EQ( joined( ctx.scriptsOf( 5 ) ), limen::stl::string( "RelayTrap" ) );
+	EXPECT_EQ( ctx.archetypeName( 5 ), limen::stl::string( "" ) );
+	limen::stl::string sound;
 	EXPECT_FALSE( ctx.findInheritedProperty( 5, ctx.properties.objSoundName, sound ) );
-	uf::graph::ImportContext import;
+	limen::graph::ImportContext import;
 	impl::parseObjVec( import, ctx, ctx.inventory["ObjVec"] );
 	impl::loadObjects( import, ctx );
 	EXPECT_EQ( import.model->nodes.size(), (size_t) 3 );
-	if ( !import.model->nodes.empty() ) EXPECT_EQ( uf::graph::nameOf( import, 0 ), uf::stl::string( "object #5" ) );
+	if ( !import.model->nodes.empty() ) EXPECT_EQ( limen::graph::nameOf( import, 0 ), limen::stl::string( "object #5" ) );
 })
 // a loop of donors (a broken file) ends
 TEST(Lgs_ALoopOfDonorsEnds, {
@@ -512,44 +512,44 @@ TEST(Lgs_ALoopOfDonorsEnds, {
 	impl::bindDonors( ctx );
 	ctx.properties.script[-1].names = { "A" };
 	ctx.properties.script[-2].names = { "B" };
-	uf::stl::string sound;
+	limen::stl::string sound;
 	EXPECT_FALSE( ctx.findInheritedProperty( -1, ctx.properties.objSoundName, sound ) );
-	EXPECT_EQ( joined( ctx.scriptsOf( -1 ) ), uf::stl::string( "A,B" ) );
-	EXPECT_EQ( ctx.archetypeName( -1 ), uf::stl::string( "" ) );
+	EXPECT_EQ( joined( ctx.scriptsOf( -1 ) ), limen::stl::string( "A,B" ) );
+	EXPECT_EQ( ctx.archetypeName( -1 ), limen::stl::string( "" ) );
 })
 // a UseMsg's text: the game's usemsg.str string for its name, case-insensitive, else its quoted text, else none
 TEST(Lgs_AMessagesTextIsTheGamesForItsName, {
 	const auto strings = impl::parseStrings( "// a comment: \"not one\"\nOffline:\"Fluidics Control Offline.\"\r\nLIFTED:\"Security Lockdown Lifted\"\n  ElevQuest : \"Access denied by Xerxes-level security.\"\nexp1:\"\"\n" );
 	EXPECT_EQ( strings.size(), (size_t) 4 );
-	EXPECT_EQ( impl::useMessage( strings, "Offline" ), uf::stl::string( "Fluidics Control Offline." ) );
-	EXPECT_EQ( impl::useMessage( strings, "lifted" ), uf::stl::string( "Security Lockdown Lifted" ) );
-	EXPECT_EQ( impl::useMessage( strings, "ElevQuest: \"Access denied by Xerxes security\"" ), uf::stl::string( "Access denied by Xerxes-level security." ) ); // (the game's wins)
-	EXPECT_EQ( impl::useMessage( strings, "blah: \"you suck\"" ), uf::stl::string( "you suck" ) );
-	EXPECT_EQ( impl::useMessage( strings, "Nothing" ), uf::stl::string( "" ) );
+	EXPECT_EQ( impl::useMessage( strings, "Offline" ), limen::stl::string( "Fluidics Control Offline." ) );
+	EXPECT_EQ( impl::useMessage( strings, "lifted" ), limen::stl::string( "Security Lockdown Lifted" ) );
+	EXPECT_EQ( impl::useMessage( strings, "ElevQuest: \"Access denied by Xerxes security\"" ), limen::stl::string( "Access denied by Xerxes-level security." ) ); // (the game's wins)
+	EXPECT_EQ( impl::useMessage( strings, "blah: \"you suck\"" ), limen::stl::string( "you suck" ) );
+	EXPECT_EQ( impl::useMessage( strings, "Nothing" ), limen::stl::string( "" ) );
 })
 // medsci1 with its game: 605's donors in order, scripts concatenated (1940) or not inherited (1891), an object whose first MetaProp link was a
 // metaproperty has its archetype (734)
 TEST(Lgs_Medsci1sObjectsHaveTheirDonorsInOrder, {
-	if ( !uf::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !uf::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
 	impl::DarkContext ctx;
 	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
-	if ( !uf::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) ) return;
+	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) ) return;
 	impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
 	const auto& donors = ctx.donors( 605 );
 	EXPECT_EQ( donors.size(), (size_t) 3 );
 	if ( donors.size() == 3 ) { EXPECT_EQ( donors[0].id, -2656 ); EXPECT_EQ( donors[1].id, -2600 ); EXPECT_EQ( donors[2].id, -1431 ); }
-	EXPECT_EQ( ctx.archetypeName( 605 ), uf::stl::string( "Blue Monkey" ) );
-	EXPECT_EQ( ctx.archetypeName( 734 ), uf::stl::string( "MaleMedsci" ) );
-	EXPECT_EQ( joined( ctx.scriptsOf( 1940 ) ), uf::stl::string( "BaseLight,LightSoundOn" ) );
-	EXPECT_EQ( joined( ctx.scriptsOf( 1891 ) ), uf::stl::string( "TrapGravity,TriggerCollide" ) );
+	EXPECT_EQ( ctx.archetypeName( 605 ), limen::stl::string( "Blue Monkey" ) );
+	EXPECT_EQ( ctx.archetypeName( 734 ), limen::stl::string( "MaleMedsci" ) );
+	EXPECT_EQ( joined( ctx.scriptsOf( 1940 ) ), limen::stl::string( "BaseLight,LightSoundOn" ) );
+	EXPECT_EQ( joined( ctx.scriptsOf( 1891 ) ), limen::stl::string( "TrapGravity,TriggerCollide" ) );
 	EXPECT_EQ( joined( ctx.scriptsOf( 1081 ) ).find( "TransientCorpse" ), (size_t) 0 ); // (its own first)
 	// a schema's waves once each
 	size_t odd = 0; for ( const auto& [ id, schema ] : ctx.schemas ) odd += schema.wavs.size() % 2;
 	EXPECT_GE( odd, (size_t) 1 );
 })
 // a Dark object as the engine's classes, from what its importer read: doors, button scripts, the default frob, and its signals (`test DarkClass`)
-#include <uf/ext/lgs/mis.h>
-#include <uf/engine/instantiator/instantiator.h>
+#include <limen/ext/lgs/mis.h>
+#include <limen/engine/instantiator/instantiator.h>
 #include <algorithm>
 #include <cmath>
 namespace {
@@ -557,15 +557,15 @@ namespace {
 	// a Dark object as its importer reads it, written as the chunks' keys (`id`, `scripts`, `door`, `connections`, ...)
 	ext::lgs::DarkObject darkOf( const char* text ) {
 		ext::json::Value json;
-		ext::json::decode( json, uf::stl::string( text ) );
+		ext::json::decode( json, limen::stl::string( text ) );
 		ext::lgs::DarkObject dark;
 		dark.id = ::at( json, "id" ).as<int32_t>( -1 );
 		dark.room = ::at( json, "is_room" ).as<bool>( false );
-		dark.name = ::at( json, "name" ).as<uf::stl::string>( "" );
-		dark.archetype = ::at( json, "archetype" ).as<uf::stl::string>( "Unknown" );
-		dark.tags = ::at( json, "class_tags" ).as<uf::stl::string>( "" );
-		dark.sound = ::at( ::at( json, "sound" ), "schema" ).as<uf::stl::string>( "" );
-		ext::json::forEach( ::at( json, "scripts" ), [&]( const ext::json::Value& script ) { dark.scripts.emplace_back( script.as<uf::stl::string>( "" ) ); } );
+		dark.name = ::at( json, "name" ).as<limen::stl::string>( "" );
+		dark.archetype = ::at( json, "archetype" ).as<limen::stl::string>( "Unknown" );
+		dark.tags = ::at( json, "class_tags" ).as<limen::stl::string>( "" );
+		dark.sound = ::at( ::at( json, "sound" ), "schema" ).as<limen::stl::string>( "" );
+		ext::json::forEach( ::at( json, "scripts" ), [&]( const ext::json::Value& script ) { dark.scripts.emplace_back( script.as<limen::stl::string>( "" ) ); } );
 		if ( const auto& door = ::at( json, "door" ); door.is_object() ) {
 			auto& parsed = dark.door.emplace();
 			parsed.rotating = ::at( door, "is_rotating" ).as<bool>( false );
@@ -577,26 +577,26 @@ namespace {
 		}
 		if ( const auto& ambient = ::at( json, "ambient" ); ambient.is_object() ) {
 			auto& parsed = dark.ambient.emplace();
-			parsed.schema = ::at( ambient, "schema" ).as<uf::stl::string>( "" );
+			parsed.schema = ::at( ambient, "schema" ).as<limen::stl::string>( "" );
 			parsed.volume = ::at( ambient, "volume" ).as<float>( 0.0f );
 			parsed.radius = ::at( ambient, "radius" ).as<float>( 0.0f );
 			parsed.flags = ::at( ambient, "flags" ).as<int32_t>( 0 );
 		}
-		dark.message = ::at( json, "message" ).as<uf::stl::string>( "" );
+		dark.message = ::at( json, "message" ).as<limen::stl::string>( "" );
 		if ( ::at( json, "locked" ).is_boolean() ) dark.locked = ::at( json, "locked" ).as<bool>( false );
 		dark.delay = ::at( json, "delay_time" ).as<float>( 0.0f );
-		dark.questName = ::at( json, "qb_name" ).as<uf::stl::string>( "" );
+		dark.questName = ::at( json, "qb_name" ).as<limen::stl::string>( "" );
 		dark.questValue = ::at( json, "qb_value" ).as<int32_t>( 1 );
 		dark.tripFlags = ::at( json, "trip_flags" ).as<int32_t>( 0 );
 		if ( ::at( json, "room_grav" ).is_number() ) dark.roomGrav = ::at( json, "room_grav" ).as<int32_t>( 0 );
 		if ( ::at( json, "moving_terrain" ).is_object() ) dark.movingTerrain = ::at( ::at( json, "moving_terrain" ), "active" ).as<bool>( false );
-		dark.ai = ::at( json, "ai" ).as<uf::stl::string>( "" );
+		dark.ai = ::at( json, "ai" ).as<limen::stl::string>( "" );
 		dark.frob = ::at( ::at( json, "frob" ), "world" ).as<int32_t>( 0 );
-		const auto linksOf = [&]( const char* key, const char* id, uf::stl::vector<ext::lgs::DarkObject::Link>& out ) {
+		const auto linksOf = [&]( const char* key, const char* id, limen::stl::vector<ext::lgs::DarkObject::Link>& out ) {
 			ext::json::forEach( ::at( json, key ), [&]( const ext::json::Value& from ) {
 				auto& link = out.emplace_back();
-				link.flavor = ::at( from, "flavor" ).as<uf::stl::string>( "" );
-				link.node = ::at( from, "target_node" ).as<uf::stl::string>( "" );
+				link.flavor = ::at( from, "flavor" ).as<limen::stl::string>( "" );
+				link.node = ::at( from, "target_node" ).as<limen::stl::string>( "" );
 				if ( ::at( from, id ).is_number() ) link.object = ::at( from, id ).as<int32_t>( 0 );
 				link.speed = ::at( from, "speed" ).as<float>( 0.0f );
 				link.pause = ::at( from, "pause" ).as<float>( 0.0f );
@@ -608,24 +608,24 @@ namespace {
 		return dark;
 	}
 	const pod::Behavior* behaviorNamed( const char* name ) {
-		return uf::instantiator::behaviorOf( name );
+		return limen::instantiator::behaviorOf( name );
 	}
 	// a dark object alone in an import of its own: the parsed object and its node's description
 	struct Object {
-		uf::graph::ImportContext import;
+		limen::graph::ImportContext import;
 		ext::lgs::DarkObject dark;
-		Object( const ext::lgs::DarkObject& from ) : dark( from ) { uf::graph::ownModel( import ).nodes.emplace_back(); }
+		Object( const ext::lgs::DarkObject& from ) : dark( from ) { limen::graph::ownModel( import ).nodes.emplace_back(); }
 		const pod::Node& node() { return import.model->nodes.front(); }
-		uf::description::Builder& builder() { return uf::graph::builderOf( import, node() ); }
+		limen::description::Builder& builder() { return limen::graph::builderOf( import, node() ); }
 		// a description value, null if unset
-		ext::json::Value key( const char* name ) { return uf::description::json( builder().draft().values, name ); }
+		ext::json::Value key( const char* name ) { return limen::description::json( builder().draft().values, name ); }
 		// any value under a prefix, e.g. `mover`
 		bool has( const char* prefix ) {
-			const uf::stl::string under = uf::stl::string( prefix ) + ".";
-			for ( const auto& value : uf::description::valuesOf( builder().draft().values ) ) for ( const auto* path : uf::description::paths( value.hash ) ) if ( path->property->name.rfind( under, 0 ) == 0 ) return true;
+			const limen::stl::string under = limen::stl::string( prefix ) + ".";
+			for ( const auto& value : limen::description::valuesOf( builder().draft().values ) ) for ( const auto* path : limen::description::paths( value.hash ) ) if ( path->property->name.rfind( under, 0 ) == 0 ) return true;
 			return false;
 		}
-		const uf::stl::vector<const pod::Behavior*>& behaviors() { return builder().draft().behaviors; }
+		const limen::stl::vector<const pod::Behavior*>& behaviors() { return builder().draft().behaviors; }
 	};
 	Object object( const char* dark ) { return Object( ::darkOf( dark ) ); } // constructed in place: an import is not copyable
 	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.import, o.node(), o.dark ); }
@@ -639,44 +639,44 @@ TEST(DarkClass_ADoorIsAMoverItsLinksToldBySignals, {
 	auto node = object( R"({ "id": 605, "scripts": [ "StdDoor" ], "class_tags": "DoorType Metal", "locked": true, "door": { "is_rotating": true, "closed": 0, "open": -90, "speed": 1.5707963, "axis": 2, "status": 1 } })" );
 	EXPECT_TRUE( ::describeClass( node ) );
 	EXPECT_TRUE( lists( node, "MoverBehavior" ) && lists( node, "AudioEmitterBehavior" ) );
-	EXPECT_EQ( node.key( "mover.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "rotate" ) );
-	EXPECT_NEAR( uf::vector::decode( node.key( "mover.axis" ), pod::Vector3f{} ).y, 1.0f, 1.0e-6f );
+	EXPECT_EQ( node.key( "mover.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "rotate" ) );
+	EXPECT_NEAR( limen::vector::decode( node.key( "mover.axis" ), pod::Vector3f{} ).y, 1.0f, 1.0e-6f );
 	EXPECT_NEAR( node.key( "mover.angle" ).as<float>( 0.0f ), -90.0f, 0.0f );
 	EXPECT_NEAR( node.key( "mover.turnSpeed" ).as<float>( 0.0f ), 90.0f, 1.0e-3f ); // (its radians a second)
 	EXPECT_NEAR( node.key( "mover.position" ).as<float>( 0.0f ), 1.0f, 0.0f ); // (status 1: open)
 	EXPECT_TRUE( node.key( "mover.use" ).as<bool>( false ) ); // (StdDoor: a frob toggles it)
 	EXPECT_TRUE( node.key( "mover.locked" ).as<bool>( false ) );
-	EXPECT_EQ( node.key( "mover.sounds.opening" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:DoorType Metal, Event StateChange, OpenState {state}, OldOpenState {old}" ) );
+	EXPECT_EQ( node.key( "mover.sounds.opening" ).as<limen::stl::string>( "" ), limen::stl::string( "tags:DoorType Metal, Event StateChange, OpenState {state}, OldOpenState {old}" ) );
 	const auto signals = node.key( "io.signals" );
 	EXPECT_EQ( signals.size(), (size_t) 2 );
-	EXPECT_EQ( signals[0].as<uf::stl::string>( "" ), uf::stl::string( "SwitchLink" ) );
+	EXPECT_EQ( signals[0].as<limen::stl::string>( "" ), limen::stl::string( "SwitchLink" ) );
 	EXPECT_FALSE( ::describeClass( node ) ); // (once)
 	// one that slides: its distance, the way it opens
 	auto slider = object( R"({ "id": 7, "door": { "is_rotating": false, "closed": 0, "open": -2, "speed": 1, "axis": 0, "status": 0 } })" );
 	EXPECT_TRUE( ::describeClass( slider ) );
-	EXPECT_NEAR( uf::vector::decode( slider.key( "mover.direction" ), pod::Vector3f{} ).x, -1.0f, 1.0e-6f );
+	EXPECT_NEAR( limen::vector::decode( slider.key( "mover.direction" ), pod::Vector3f{} ).x, -1.0f, 1.0e-6f );
 	EXPECT_NEAR( slider.key( "mover.distance" ).as<float>( 0.0f ), 2.0f, 0.0f );
 	EXPECT_FALSE( slider.key( "mover.use" ).as<bool>( true ) ); // (no StdDoor)
-	EXPECT_EQ( slider.key( "mover.sounds.closed" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Event StateChange, OpenState {state}, OldOpenState {old}" ) );
+	EXPECT_EQ( slider.key( "mover.sounds.closed" ).as<limen::stl::string>( "" ), limen::stl::string( "tags:Event StateChange, OpenState {state}, OldOpenState {old}" ) );
 })
 TEST(DarkClass_ButtonScriptsAndTheDefaultFrobAreButtons, {
 	auto momentary = object( R"({ "id": 1, "scripts": [ "basebutton" ], "class_tags": "Button Panel", "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( momentary ) );
-	EXPECT_EQ( momentary.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
+	EXPECT_EQ( momentary.key( "button.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "momentary" ) );
 	EXPECT_TRUE( momentary.key( "button.use" ).as<bool>( false ) );
-	EXPECT_EQ( momentary.key( "button.sounds.press" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Button Panel, Event Activate" ) );
+	EXPECT_EQ( momentary.key( "button.sounds.press" ).as<limen::stl::string>( "" ), limen::stl::string( "tags:Button Panel, Event Activate" ) );
 	EXPECT_FALSE( lists( momentary, "MoverBehavior" ) );
 	auto toggle = object( R"({ "id": 2, "scripts": [ "TrapTweq" ], "frob": { "world": 0 } })" );
 	EXPECT_TRUE( ::describeClass( toggle ) );
-	EXPECT_EQ( toggle.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) );
+	EXPECT_EQ( toggle.key( "button.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "toggle" ) );
 	EXPECT_FALSE( toggle.key( "button.use" ).as<bool>( true ) ); // (its frob runs no script)
 	auto card = object( R"({ "id": 3, "scripts": [ "TweqLockedButton" ], "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( card ) );
 	EXPECT_TRUE( card.key( "button.locked" ).as<bool>( false ) ); // (no Locked: a card's)
-	EXPECT_EQ( card.key( "button.sounds.locked" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:cardfail" ) );
+	EXPECT_EQ( card.key( "button.sounds.locked" ).as<limen::stl::string>( "" ), limen::stl::string( "schema:cardfail" ) );
 	auto frob = object( R"({ "id": 4, "scripts": [ "TrapSpawn" ], "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( frob ) );
-	EXPECT_EQ( frob.key( "button.sounds.press" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Event StateChange" ) );
+	EXPECT_EQ( frob.key( "button.sounds.press" ).as<limen::stl::string>( "" ), limen::stl::string( "tags:Event StateChange" ) );
 	auto light = object( R"({ "id": 5, "scripts": [ "BaseLight" ], "frob": { "world": 2 } })" ); // (its script takes its frob)
 	EXPECT_TRUE( ::describeClass( light ) ); // (its signals)
 	EXPECT_FALSE( light.has( "button" ) );
@@ -692,7 +692,7 @@ TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 	EXPECT_NEAR( delay.key( "relay.delay" ).as<float>( 0.0f ), 2.5f, 0.0f );
 	EXPECT_TRUE( delay.key( "relay.invert" ).as<bool>( false ) );
 	EXPECT_TRUE( delay.key( "relay.forward" ).as<bool>( false ) );
-	EXPECT_EQ( delay.key( "relay.refire" ).as<uf::stl::string>( "" ), uf::stl::string( "fast" ) );
+	EXPECT_EQ( delay.key( "relay.refire" ).as<limen::stl::string>( "" ), limen::stl::string( "fast" ) );
 	EXPECT_TRUE( delay.key( "relay.once" ).is_null() );
 	EXPECT_FALSE( ::describeClass( delay ) ); // (once)
 	auto plain = object( R"({ "id": 2, "scripts": [ "TrapDelay" ] })" );
@@ -703,17 +703,17 @@ TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 	EXPECT_TRUE( once.key( "relay.once" ).as<bool>( false ) );
 	auto all = object( R"({ "id": 4, "scripts": [ "RequireAllTrap" ] })" );
 	::describeClass( all );
-	EXPECT_EQ( all.key( "relay.require" ).as<uf::stl::string>( "" ), uf::stl::string( "all" ) );
+	EXPECT_EQ( all.key( "relay.require" ).as<limen::stl::string>( "" ), limen::stl::string( "all" ) );
 	auto filter = object( R"({ "id": 5, "scripts": [ "TrapQBNegFilter" ], "qb_name": "CorePower" })" );
 	::describeClass( filter );
-	EXPECT_EQ( filter.key( "relay.require" ).as<uf::stl::string>( "" ), uf::stl::string( "notQuest" ) );
-	EXPECT_EQ( filter.key( "relay.quest" ).as<uf::stl::string>( "" ), uf::stl::string( "CorePower" ) );
+	EXPECT_EQ( filter.key( "relay.require" ).as<limen::stl::string>( "" ), limen::stl::string( "notQuest" ) );
+	EXPECT_EQ( filter.key( "relay.quest" ).as<limen::stl::string>( "" ), limen::stl::string( "CorePower" ) );
 	EXPECT_FALSE( lists( filter, "QuestBitBehavior" ) );
 	// TrapQBSet: a QuestBit (set before it passes on) and a Relay
 	auto set = object( R"({ "id": 6, "scripts": [ "TrapQBSet" ], "qb_name": "note_2_3", "qb_value": 2 })" );
 	EXPECT_TRUE( ::describeClass( set ) );
 	EXPECT_TRUE( lists( set, "QuestBitBehavior" ) && lists( set, "RelayBehavior" ) );
-	EXPECT_EQ( set.key( "quest.name" ).as<uf::stl::string>( "" ), uf::stl::string( "note_2_3" ) );
+	EXPECT_EQ( set.key( "quest.name" ).as<limen::stl::string>( "" ), limen::stl::string( "note_2_3" ) );
 	EXPECT_EQ( set.key( "quest.value" ).as<int>( 0 ), 2 );
 	EXPECT_FALSE( set.key( "quest.use" ).as<bool>( true ) );
 	EXPECT_TRUE( listsAt( set, 0, "QuestBitBehavior" ) );
@@ -724,13 +724,13 @@ TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 	EXPECT_FALSE( lists( frob, "RelayBehavior" ) );
 	EXPECT_TRUE( frob.key( "quest.use" ).as<bool>( false ) );
 	EXPECT_EQ( frob.key( "quest.value" ).as<int>( 0 ), 1 ); // (no QBVal: 1)
-	EXPECT_EQ( frob.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
+	EXPECT_EQ( frob.key( "button.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "momentary" ) );
 	// one with a Button set before its relay: the relay is added, the Button left as it is
 	auto button = object( R"({ "id": 8, "scripts": [ "ElevatorButton" ], "frob": { "world": 2 } })" );
 	button.builder().set( "button.mode", "toggle" ).behavior( "ButtonBehavior" );
 	EXPECT_TRUE( ::describeClass( button ) );
 	EXPECT_TRUE( lists( button, "RelayBehavior" ) );
-	EXPECT_EQ( button.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "toggle" ) );
+	EXPECT_EQ( button.key( "button.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "toggle" ) );
 	EXPECT_EQ( button.behaviors().size(), (size_t) 2 );
 })
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
@@ -744,13 +744,13 @@ TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	EXPECT_TRUE( ::describeClass( both ) );
 	EXPECT_TRUE( lists( both, "TriggerBehavior" ) );
 	EXPECT_EQ( both.key( "trigger.who" ).as<int>( 0 ), 1 );
-	EXPECT_EQ( both.key( "trigger.enter" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) );
-	EXPECT_EQ( both.key( "trigger.exit" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) ); // (as the glue did: on as it leaves too)
+	EXPECT_EQ( both.key( "trigger.enter" ).as<limen::stl::string>( "" ), limen::stl::string( "on" ) );
+	EXPECT_EQ( both.key( "trigger.exit" ).as<limen::stl::string>( "" ), limen::stl::string( "on" ) ); // (as the glue did: on as it leaves too)
 	EXPECT_FALSE( both.key( "trigger.once" ).as<bool>( true ) );
 	EXPECT_FALSE( ::describeClass( both ) ); // (once)
 	auto once = tripwire( 41 ); // (enter, once, the player)
 	::describeClass( once );
-	EXPECT_EQ( once.key( "trigger.exit" ).as<uf::stl::string>( "" ), uf::stl::string( "off" ) );
+	EXPECT_EQ( once.key( "trigger.exit" ).as<limen::stl::string>( "" ), limen::stl::string( "off" ) );
 	EXPECT_TRUE( once.key( "trigger.once" ).as<bool>( false ) );
 	auto mono = tripwire( 45 );
 	::describeClass( mono );
@@ -761,11 +761,11 @@ TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	EXPECT_TRUE( anything.key( "trigger.invert" ).as<bool>( false ) );
 	auto none = tripwire( 0 );
 	::describeClass( none );
-	EXPECT_EQ( none.key( "trigger.enter" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) ); // (none: enter)
+	EXPECT_EQ( none.key( "trigger.enter" ).as<limen::stl::string>( "" ), limen::stl::string( "on" ) ); // (none: enter)
 	auto exits = tripwire( 2 );
 	::describeClass( exits );
-	EXPECT_EQ( exits.key( "trigger.enter" ).as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
-	EXPECT_EQ( exits.key( "trigger.exit" ).as<uf::stl::string>( "" ), uf::stl::string( "on" ) );
+	EXPECT_EQ( exits.key( "trigger.enter" ).as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
+	EXPECT_EQ( exits.key( "trigger.exit" ).as<limen::stl::string>( "" ), limen::stl::string( "on" ) );
 	auto room = tripwire( 0, "[ \"ZeroGravRoom\" ]" );
 	room.dark.roomGrav = 25;
 	::describeClass( room );
@@ -790,12 +790,12 @@ TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	EXPECT_TRUE( terminator.key( "remove.linked" ).as<bool>( false ) );
 	auto byName = object( R"({ "id": 9, "scripts": [ "DestroyAllByName" ], "connections": [ { "flavor": "SwitchLink", "target_node": "Cylinder Light", "target_id": 1323 } ] })" );
 	::describeClass( byName );
-	EXPECT_EQ( byName.key( "remove.targets" ).as<uf::stl::string>( "" ), uf::stl::string( "Cylinder Light" ) );
+	EXPECT_EQ( byName.key( "remove.targets" ).as<limen::stl::string>( "" ), limen::stl::string( "Cylinder Light" ) );
 	EXPECT_TRUE( byName.key( "remove.linked" ).is_null() );
 	auto teleport = object( R"({ "id": 1245, "scripts": [ "TrapTeleport" ] })" );
 	EXPECT_TRUE( ::describeClass( teleport ) );
 	EXPECT_TRUE( lists( teleport, "TeleportBehavior" ) );
-	EXPECT_EQ( teleport.key( "teleport.who" ).as<uf::stl::string>( "" ), uf::stl::string( "linked" ) );
+	EXPECT_EQ( teleport.key( "teleport.who" ).as<limen::stl::string>( "" ), limen::stl::string( "linked" ) );
 	auto slayer = object( R"({ "id": 610, "scripts": [ "turret", "TriggerDestroy" ] })" ); // (its links told as it is destroyed: not a volume)
 	::describeClass( slayer );
 	EXPECT_FALSE( lists( slayer, "RemoveBehavior" ) || lists( slayer, "TriggerBehavior" ) );
@@ -806,11 +806,11 @@ TEST(DarkClass_MovingTerrainIsALiftAndItsTerrPtsItsNodes, {
 	auto lift = object( R"({ "id": 1853, "moving_terrain": { "active": true }, "scripts": [ "BaseElevator" ], "connections": [ { "flavor": "TPathInit", "target_id": 1859 }, { "flavor": "TPathNext", "target_id": 1860 } ] })" );
 	EXPECT_TRUE( ::describeClass( lift ) );
 	EXPECT_TRUE( lists( lift, "PathFollowerBehavior" ) );
-	EXPECT_EQ( lift.key( "follower.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "elevator" ) );
-	EXPECT_EQ( lift.key( "follower.first" ).as<uf::stl::string>( "" ), uf::stl::string( "#1859" ) );
-	EXPECT_EQ( lift.key( "follower.target" ).as<uf::stl::string>( "" ), uf::stl::string( "TPathNext" ) );
+	EXPECT_EQ( lift.key( "follower.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "elevator" ) );
+	EXPECT_EQ( lift.key( "follower.first" ).as<limen::stl::string>( "" ), limen::stl::string( "#1859" ) );
+	EXPECT_EQ( lift.key( "follower.target" ).as<limen::stl::string>( "" ), limen::stl::string( "TPathNext" ) );
 	EXPECT_NEAR( lift.key( "follower.speed" ).as<float>( 0.0f ), 2.0f, 0.0f ); // (active: it goes from the start)
-	EXPECT_EQ( lift.key( "follower.facing" ).as<uf::stl::string>( "" ), uf::stl::string( "none" ) );
+	EXPECT_EQ( lift.key( "follower.facing" ).as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
 	auto still = object( R"({ "id": 548, "moving_terrain": { "active": false }, "connections": [ { "flavor": "TPathInit", "target_id": 552 } ] })" );
 	::describeClass( still );
 	EXPECT_NEAR( still.key( "follower.speed" ).as<float>( 1.0f ), 0.0f, 0.0f );
@@ -823,8 +823,8 @@ TEST(DarkClass_MovingTerrainIsALiftAndItsTerrPtsItsNodes, {
 	auto point = object( R"({ "id": 1859, "connections": [ { "flavor": "TPath", "target_id": 1860, "speed": 1.8288, "pause": 0.25, "limit": true } ], "incoming_connections": [ { "flavor": "TPathInit", "source_id": 1853 } ] })" );
 	EXPECT_TRUE( ::describeClass( point ) );
 	EXPECT_TRUE( lists( point, "PathNodeBehavior" ) );
-	EXPECT_EQ( point.key( "pathNode.next" ).as<uf::stl::string>( "" ), uf::stl::string( "TPath" ) );
-	EXPECT_EQ( point.key( "pathNode.alternate" ).as<uf::stl::string>( "x" ), uf::stl::string( "" ) );
+	EXPECT_EQ( point.key( "pathNode.next" ).as<limen::stl::string>( "" ), limen::stl::string( "TPath" ) );
+	EXPECT_EQ( point.key( "pathNode.alternate" ).as<limen::stl::string>( "x" ), limen::stl::string( "" ) );
 	EXPECT_NEAR( point.key( "pathNode.speed" ).as<float>( 0.0f ), 1.8288f, 1.0e-6f );
 	EXPECT_NEAR( point.key( "pathNode.wait" ).as<float>( 0.0f ), 0.25f, 1.0e-6f );
 	EXPECT_TRUE( point.key( "pathNode.stop" ).as<bool>( false ) );
@@ -845,12 +845,12 @@ TEST(DarkClass_ASwitchedLightIsALightControlAndOneThatHumsAnAmbientSoundToo, {
 	auto light = object( R"({ "id": 1940, "scripts": [ "BaseLight", "LightSoundOn" ], "class_tags": "Light Lamp", "frob": { "world": 2 }, "sound": { "schema": "lamp_hum" } })" );
 	EXPECT_TRUE( ::describeClass( light ) );
 	EXPECT_TRUE( lists( light, "LightControlBehavior" ) && lists( light, "AmbientSoundBehavior" ) && lists( light, "AudioEmitterBehavior" ) );
-	EXPECT_EQ( light.key( "lightControl.lights" ).as<uf::stl::string>( "" ), uf::stl::string( "children" ) );
+	EXPECT_EQ( light.key( "lightControl.lights" ).as<limen::stl::string>( "" ), limen::stl::string( "children" ) );
 	EXPECT_EQ( light.key( "lightControl.layer" ).as<int>( -1 ), 1940 );
 	EXPECT_TRUE( light.key( "lightControl.use" ).as<bool>( false ) );
-	EXPECT_EQ( light.key( "lightControl.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "tags:Light Lamp, Event Activate" ) );
-	EXPECT_EQ( light.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:lamp_hum" ) );
-	EXPECT_EQ( light.key( "ambientSound.loop" ).as<uf::stl::string>( "" ), uf::stl::string( "yes" ) );
+	EXPECT_EQ( light.key( "lightControl.sound" ).as<limen::stl::string>( "" ), limen::stl::string( "tags:Light Lamp, Event Activate" ) );
+	EXPECT_EQ( light.key( "ambientSound.sound" ).as<limen::stl::string>( "" ), limen::stl::string( "schema:lamp_hum" ) );
+	EXPECT_EQ( light.key( "ambientSound.loop" ).as<limen::stl::string>( "" ), limen::stl::string( "yes" ) );
 	EXPECT_FALSE( light.has( "button" ) );
 	auto plain = object( R"({ "id": 7, "scripts": [ "BaseLight" ], "frob": { "world": 0 } })" );
 	EXPECT_TRUE( ::describeClass( plain ) );
@@ -862,7 +862,7 @@ TEST(DarkClass_ASwitchedLightIsALightControlAndOneThatHumsAnAmbientSoundToo, {
 TEST(DarkClass_AmbientsAndSoundTrapsAreAmbientSounds, {
 	auto ambient = object( R"({ "id": 10, "ambient": { "schema": "amb_hum", "volume": -1000, "radius": 6.096, "flags": 4 } })" );
 	EXPECT_TRUE( ::describeClass( ambient ) );
-	EXPECT_EQ( ambient.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:amb_hum" ) );
+	EXPECT_EQ( ambient.key( "ambientSound.sound" ).as<limen::stl::string>( "" ), limen::stl::string( "schema:amb_hum" ) );
 	EXPECT_FALSE( ambient.key( "ambientSound.on" ).as<bool>( true ) );
 	EXPECT_TRUE( ambient.key( "ambientSound.spatial" ).as<bool>( false ) );
 	EXPECT_NEAR( ambient.key( "ambientSound.volume" ).as<float>( 0.0f ), std::pow( 10.0f, -0.5f ), 1.0e-5f );
@@ -877,13 +877,13 @@ TEST(DarkClass_AmbientsAndSoundTrapsAreAmbientSounds, {
 	EXPECT_FALSE( song.has( "ambientSound" ) );
 	auto trap = object( R"({ "id": 13, "scripts": [ "TrapSound" ], "sound": { "schema": "alarm" }, "connections": [ { "flavor": "SoundDescription", "target_node": "UnknownSchema" } ] })" );
 	EXPECT_TRUE( ::describeClass( trap ) );
-	EXPECT_EQ( trap.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:alarm" ) );
+	EXPECT_EQ( trap.key( "ambientSound.sound" ).as<limen::stl::string>( "" ), limen::stl::string( "schema:alarm" ) );
 	EXPECT_FALSE( trap.key( "ambientSound.on" ).as<bool>( true ) );
-	EXPECT_EQ( trap.key( "ambientSound.loop" ).as<uf::stl::string>( "" ), uf::stl::string( "no" ) );
+	EXPECT_EQ( trap.key( "ambientSound.loop" ).as<limen::stl::string>( "" ), limen::stl::string( "no" ) );
 	EXPECT_FALSE( trap.key( "ambientSound.spatial" ).as<bool>( true ) );
 	auto described = object( R"({ "id": 14, "scripts": [ "TrapSoundAmb" ], "connections": [ { "flavor": "SoundDescription", "target_node": "klaxon" } ] })" );
 	::describeClass( described );
-	EXPECT_EQ( described.key( "ambientSound.sound" ).as<uf::stl::string>( "" ), uf::stl::string( "schema:klaxon" ) );
+	EXPECT_EQ( described.key( "ambientSound.sound" ).as<limen::stl::string>( "" ), limen::stl::string( "schema:klaxon" ) );
 	auto named = object( R"({ "id": 15, "sound": { "schema": "crate_hit" } })" );
 	::describeClass( named );
 	EXPECT_FALSE( named.has( "ambientSound" ) );
@@ -894,10 +894,10 @@ TEST(DarkClass_StackedScriptsAreEachTheirClassesOnce, {
 	auto message = object( R"({ "id": 284, "archetype": "Message Trap", "scripts": [ "TrapMessage" ], "message": "Fluidics Control Offline.", "frob": { "world": 2 } })" );
 	EXPECT_TRUE( ::describeClass( message ) );
 	EXPECT_TRUE( lists( message, "TextMessageBehavior" ) );
-	EXPECT_EQ( message.key( "textMessage.text" ).as<uf::stl::string>( "" ), uf::stl::string( "Fluidics Control Offline." ) );
+	EXPECT_EQ( message.key( "textMessage.text" ).as<limen::stl::string>( "" ), limen::stl::string( "Fluidics Control Offline." ) );
 	EXPECT_TRUE( message.key( "textMessage.use" ).as<bool>( false ) );
 	EXPECT_FALSE( message.has( "button" ) ); // (its frob is its own)
-	EXPECT_EQ( message.key( "io.kind" ).as<uf::stl::string>( "" ), uf::stl::string( "Message Trap" ) );
+	EXPECT_EQ( message.key( "io.kind" ).as<limen::stl::string>( "" ), limen::stl::string( "Message Trap" ) );
 	EXPECT_FALSE( ::describeClass( message ) ); // (once)
 	auto delayed = object( R"({ "id": 393, "archetype": "Trigger Delay", "scripts": [ "TrapDelay", "trapmessage", "TRAPMESSAGE" ], "delay_time": 2, "message": "This lift is malfunctioning." })" );
 	EXPECT_TRUE( ::describeClass( delayed ) );
@@ -912,7 +912,7 @@ TEST(DarkClass_StackedScriptsAreEachTheirClassesOnce, {
 	// one class of two scripts: one Button; one LightControl and one AmbientSound
 	auto button = object( R"({ "id": 10, "scripts": [ "TweqDepressable", "BaseButton" ], "frob": { "world": 2 } })" );
 	::describeClass( button );
-	EXPECT_EQ( button.key( "button.mode" ).as<uf::stl::string>( "" ), uf::stl::string( "momentary" ) );
+	EXPECT_EQ( button.key( "button.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "momentary" ) );
 	EXPECT_EQ( button.behaviors().size(), (size_t) 2 ); // (ButtonBehavior, AudioEmitterBehavior)
 	auto light = object( R"({ "id": 11, "scripts": [ "LightSoundOn", "BaseLight" ] })" );
 	::describeClass( light );

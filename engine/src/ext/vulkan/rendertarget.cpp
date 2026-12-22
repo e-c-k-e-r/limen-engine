@@ -1,11 +1,11 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/ext/vulkan/rendertarget.h>
-#include <uf/ext/vulkan/texturetable.h>
-#include <uf/ext/vulkan/initializers.h>
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/rendertarget.h>
+#include <limen/ext/vulkan/texturetable.h>
+#include <limen/ext/vulkan/initializers.h>
 
-void ext::vulkan::RenderTarget::addPass( VkPipelineStageFlags stage, VkAccessFlags access, const uf::stl::vector<size_t>& colors, const uf::stl::vector<size_t>& inputs, const uf::stl::vector<size_t>& resolves, size_t depth, size_t layer, bool autoBuildPipeline ) {
+void ext::vulkan::RenderTarget::addPass( VkPipelineStageFlags stage, VkAccessFlags access, const limen::stl::vector<size_t>& colors, const limen::stl::vector<size_t>& inputs, const limen::stl::vector<size_t>& resolves, size_t depth, size_t layer, bool autoBuildPipeline ) {
 	Subpass pass;
 	pass.stage = stage;
 	pass.access = access;
@@ -85,7 +85,7 @@ size_t ext::vulkan::RenderTarget::attach( const Attachment::Descriptor& descript
 	if ( attachment->descriptor.mips <= 1 ) {
 		attachment->descriptor.mips = 1;
 	} else {
-		attachment->descriptor.mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+		attachment->descriptor.mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 	}
 	attachment->views.resize(layers * attachment->descriptor.mips);
 
@@ -265,7 +265,7 @@ void ext::vulkan::RenderTarget::initialize( Device& device ) {
 	}
 
 	if ( !renderPass ) {
-		uf::stl::vector<VkAttachmentDescription> attachments; attachments.reserve( this->attachments.size() );
+		limen::stl::vector<VkAttachmentDescription> attachments; attachments.reserve( this->attachments.size() );
 		for ( auto& attachment : this->attachments ) {
 			VkAttachmentDescription description;
 			description.format = attachment.descriptor.format;
@@ -300,8 +300,8 @@ void ext::vulkan::RenderTarget::initialize( Device& device ) {
 		}
 		*/
 
-		uf::stl::vector<VkSubpassDescription> descriptions;
-		uf::stl::vector<VkSubpassDependency> dependencies;
+		limen::stl::vector<VkSubpassDescription> descriptions;
+		limen::stl::vector<VkSubpassDependency> dependencies;
 
 		// dependency: transition from final
 		VkSubpassDependency dependency;
@@ -416,8 +416,8 @@ void ext::vulkan::RenderTarget::initialize( Device& device ) {
 
 		uint32_t viewMask = (1 << this->views) - 1;
 
-		uf::stl::vector<uint32_t> viewMasks(descriptions.size(), viewMask);
-		uf::stl::vector<uint32_t> correlationMasks = { viewMask };
+		limen::stl::vector<uint32_t> viewMasks(descriptions.size(), viewMask);
+		limen::stl::vector<uint32_t> correlationMasks = { viewMask };
 
 		VkRenderPassMultiviewCreateInfo multiviewInfo = {};
 		multiviewInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
@@ -446,7 +446,7 @@ void ext::vulkan::RenderTarget::initialize( Device& device ) {
 		framebuffers.clear();
 		framebuffers.resize(ext::vulkan::swapchain.buffers);
 		for ( size_t frame = 0; frame < framebuffers.size(); ++frame ) {
-			uf::stl::vector<VkImageView> attachmentViews;										
+			limen::stl::vector<VkImageView> attachmentViews;										
 
 			for ( auto& attachment : this->attachments ) {
 				if ( attachment.descriptor.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ) {

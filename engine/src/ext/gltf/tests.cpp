@@ -1,41 +1,41 @@
 // the gltf loader and vrm spring bones: `test Gltf`, `test Vrm`
-#include <uf/engine/description/description.h>
-#include <uf/config.h>
-#if UF_USE_GLTF
-#include <uf/ext/gltf/gltf.h>
-#include <uf/engine/animation/animator.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/engine/description/description.h>
+#include <limen/config.h>
+#if LIMEN_USE_GLTF
+#include <limen/ext/gltf/gltf.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/utils/tests/tests.h>
 #include <fstream>
 
 namespace {
 	// instances an import on a root by hand, as the loader does: model, holder, description layers
-	void instance( uf::graph::ImportContext& import, uf::Object& root ) {
-		auto& origin = root.getComponent<uf::description::Origin>();
+	void instance( limen::graph::ImportContext& import, limen::Object& root ) {
+		auto& origin = root.getComponent<limen::description::Origin>();
 		for ( const auto& layer : import.layers ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
-		auto& instance = root.getComponent<uf::graph::Instance>();
+		auto& instance = root.getComponent<limen::graph::Instance>();
 		instance.model = import.model;
-		instance.hold.home = &uf::graph::holderOf( import );
-		instance.hold.alive = uf::graph::ofHolder<uf::graph::Resources>( import ).mutex;
+		instance.hold.home = &limen::graph::holderOf( import );
+		instance.hold.alive = limen::graph::ofHolder<limen::graph::Resources>( import ).mutex;
 	}
 	struct Vrm {
-		uf::stl::string path;
-		uf::graph::ImportContext import;
-		uf::Object root; // holds the animator and rig
+		limen::stl::string path;
+		limen::graph::ImportContext import;
+		limen::Object root; // holds the animator and rig
 		Vrm( const char* extensions, int hairs = 2 ) {
 			path = FMT_FORMAT( "/tmp/uf_vrm_test_{}.gltf", (int) ( (size_t) this & 0xFFFFFF ) );
-			uf::stl::string nodes = R"({"name":"head","children":[1]})";
-			for ( int i = 1; i <= hairs; ++i ) nodes += FMT_FORMAT( R"(,{{"name":"hair{}","translation":[0.0,-0.1,0.0]{}}})", i, i < hairs ? FMT_FORMAT( R"(,"children":[{}])", i + 1 ) : uf::stl::string( "" ) );
+			limen::stl::string nodes = R"({"name":"head","children":[1]})";
+			for ( int i = 1; i <= hairs; ++i ) nodes += FMT_FORMAT( R"(,{{"name":"hair{}","translation":[0.0,-0.1,0.0]{}}})", i, i < hairs ? FMT_FORMAT( R"(,"children":[{}])", i + 1 ) : limen::stl::string( "" ) );
 			std::ofstream( path.c_str() ) << FMT_FORMAT( R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{}],"extensionsUsed":["VRM"],"extensions":{}}})", nodes, extensions );
 			ext::json::Value keys;
 			keys["graph"]["exporter"]["enabled"] = false;
-			import.layers = { uf::description::fromKeys( keys ) };
+			import.layers = { limen::description::fromKeys( keys ) };
 			ext::gltf::load( import, path );
 			::instance( import, root );
-			uf::animator::build( root );
+			limen::animator::build( root );
 		}
 		~Vrm() { std::remove( path.c_str() ); }
-		uf::Animator& animator() { return *uf::animator::of( root ); }
-		pod::Transform<>& pose( int32_t node ) { return uf::animator::pose( &animator(), node ); }
+		limen::Animator& animator() { return *limen::animator::of( root ); }
+		pod::Transform<>& pose( int32_t node ) { return limen::animator::pose( &animator(), node ); }
 	};
 }
 
@@ -87,34 +87,34 @@ TEST(Vrm_ASpringBoneOfVersionOneHasItsJointsOwnNumbersAndItsColliderGroups, {
 TEST(Vrm_AModelsSpringBonesRunOnItsNodesAndHangFromTheirHead, {
 	Vrm model( R"({"VRM":{"secondaryAnimation":{"boneGroups":[{"stiffiness":0.2,"gravityPower":1.0,"gravityDir":{"x":0,"y":-1,"z":0},"dragForce":0.4,"hitRadius":0.0,"bones":[1],"colliderGroups":[]}],"colliderGroups":[]}}})" );
 	auto& root = model.root;
-	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
+	root.getComponent<limen::graph::DrawDefaults>().skinned = true;
 	auto& rig = model.animator().rig;
 	rig.stale = true;
 	// hair already hangs down, gravity and stiffness hold it: it does not move
-	for ( int i = 0; i < 120; ++i ) uf::animator::update( root, 1.0f / 60.0f );
-	EXPECT_NEAR( uf::vector::norm( model.pose( 1 ).orientation - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.0f, 1.0e-3f );
+	for ( int i = 0; i < 120; ++i ) limen::animator::update( root, 1.0f / 60.0f );
+	EXPECT_NEAR( limen::vector::norm( model.pose( 1 ).orientation - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.0f, 1.0e-3f );
 	// head is turned about forward, hair swings and gravity brings it back down
-	model.pose( 0 ).orientation = uf::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, 1.0f );
-	for ( int i = 0; i < 6; ++i ) uf::animator::update( root, 1.0f / 60.0f );
+	model.pose( 0 ).orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, 1.0f );
+	for ( int i = 0; i < 6; ++i ) limen::animator::update( root, 1.0f / 60.0f );
 	auto after = model.pose( 1 ).orientation;
-	EXPECT_GT( uf::vector::norm( after - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.01f );
+	EXPECT_GT( limen::vector::norm( after - pod::Quaternion<>{ 0, 0, 0, 1 } ), 0.01f );
 	EXPECT_TRUE( rig.groups.size() == 1 && rig.groups[0].bones.size() == 2 );
 })
 namespace {
 	// a one-node model with the given gltf materials json
 	struct Materials {
-		uf::stl::string path;
-		uf::graph::ImportContext import;
+		limen::stl::string path;
+		limen::graph::ImportContext import;
 		Materials( const char* materials ) {
 			path = FMT_FORMAT( "/tmp/uf_material_test_{}.gltf", (int) ( (size_t) this & 0xFFFFFF ) );
 			std::ofstream( path.c_str() ) << FMT_FORMAT( R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"name":"node"}}],"materials":{}}})", materials );
 			ext::json::Value keys;
 			keys["graph"]["exporter"]["enabled"] = false;
-			import.layers = { uf::description::fromKeys( keys ) };
+			import.layers = { limen::description::fromKeys( keys ) };
 			ext::gltf::load( import, path );
 		}
 		~Materials() { std::remove( path.c_str() ); }
-		pod::Material& operator[]( size_t i ) { return uf::graph::ofHolder<uf::graph::Resources>( import ).materials[import.model->materials[i]]; }
+		pod::Material& operator[]( size_t i ) { return limen::graph::ofHolder<limen::graph::Resources>( import ).materials[import.model->materials[i]]; }
 	};
 }
 
@@ -152,8 +152,8 @@ TEST(Gltf_AMaterialHasWhatGoesThroughItAndWhatBendsItFromItsExtensions, {
 
 // a part with no name, or one an earlier part of its kind has, is named by its kind and place; a node given by a matrix is placed by it
 TEST(Gltf_AnUnnamedOrRepeatedPartIsNamedByItsPlaceAndANodesMatrixPlacesIt, {
-	uf::graph::ImportContext import;
-	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_names_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
+	limen::graph::ImportContext import;
+	const limen::stl::string path = FMT_FORMAT( "/tmp/uf_names_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
 	// turned a quarter about y, twice as big, at 1 2 3
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
 		"nodes":[{"name":"placed","matrix":[0,0,-2,0, 0,2,0,0, 2,0,0,0, 1,2,3,1]}],
@@ -162,42 +162,42 @@ TEST(Gltf_AnUnnamedOrRepeatedPartIsNamedByItsPlaceAndANodesMatrixPlacesIt, {
 	keys["graph"]["exporter"]["enabled"] = false;
 	keys["graph"]["renderer"]["invert"] = false;
 	keys["graph"]["storage"]["own"] = true;
-	import.layers = { uf::description::fromKeys( keys ) };
+	import.layers = { limen::description::fromKeys( keys ) };
 	ext::gltf::load( import, path );
 	std::remove( path.c_str() );
-	EXPECT_TRUE( import.model->materials == uf::stl::vector<uf::stl::string>( { "material/0", "material/1", "brick", "material/3" } ) );
-	EXPECT_EQ( uf::graph::ofHolder<uf::graph::Resources>( import ).materials.map.size(), (size_t) 4 );
+	EXPECT_TRUE( import.model->materials == limen::stl::vector<limen::stl::string>( { "material/0", "material/1", "brick", "material/3" } ) );
+	EXPECT_EQ( limen::graph::ofHolder<limen::graph::Resources>( import ).materials.map.size(), (size_t) 4 );
 	EXPECT_TRUE( import.model->nodes.size() == 1 );
 	if ( import.model->nodes.size() != 1 ) return;
-	const auto local = uf::graph::localOf( import, 0 );
+	const auto local = limen::graph::localOf( import, 0 );
 	EXPECT_NEAR( local.position.x, 1.0f, 1.0e-5f ); EXPECT_NEAR( local.position.y, 2.0f, 1.0e-5f ); EXPECT_NEAR( local.position.z, 3.0f, 1.0e-5f );
 	EXPECT_NEAR( local.scale.x, 2.0f, 1.0e-5f ); EXPECT_NEAR( local.scale.y, 2.0f, 1.0e-5f ); EXPECT_NEAR( local.scale.z, 2.0f, 1.0e-5f );
-	const auto x = uf::quaternion::rotate( local.orientation, pod::Vector3f{ 1, 0, 0 } );
+	const auto x = limen::quaternion::rotate( local.orientation, pod::Vector3f{ 1, 0, 0 } );
 	EXPECT_NEAR( x.x, 0.0f, 1.0e-5f ); EXPECT_NEAR( x.z, -1.0f, 1.0e-5f );
 })
 
 // a sampler's filter is its image's unless the graph's `renderer.filter` says one, and an image's own delta says over both; none said: linear
 TEST(Gltf_ASamplersFilterIsItsImagesUnlessTheGraphOrTheImagesDeltaSaysOne, {
-	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_filter_test_{}.gltf", (int) ( (size_t) &path & 0xFFFFFF ) );
-	const uf::stl::string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-	std::ofstream( path.c_str() ) << uf::stl::string( R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[]}],"images":[{"name":"near","uri":")" ) + png
+	const limen::stl::string path = FMT_FORMAT( "/tmp/uf_filter_test_{}.gltf", (int) ( (size_t) &path & 0xFFFFFF ) );
+	const limen::stl::string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+	std::ofstream( path.c_str() ) << limen::stl::string( R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[]}],"images":[{"name":"near","uri":")" ) + png
 		+ R"("},{"name":"plain","uri":")" + png + R"("}],"samplers":[{"magFilter":9728,"minFilter":9728}],"textures":[{"source":0,"sampler":0},{"source":1}]})";
 	const auto filterOf = [&]( const char* graph, const char* image ) -> int {
-		uf::graph::ImportContext import;
+		limen::graph::ImportContext import;
 		ext::json::Value keys;
-		ext::json::decode( keys["graph"], uf::stl::string( graph ) );
+		ext::json::decode( keys["graph"], limen::stl::string( graph ) );
 		keys["graph"]["exporter"]["enabled"] = false;
 		keys["graph"]["storage"]["own"] = true;
 		keys["graph"]["stream"]["enabled"] = false;
-		import.layers = { uf::description::fromKeys( keys ) };
+		import.layers = { limen::description::fromKeys( keys ) };
 		ext::gltf::load( import, path );
-		uf::Object root;
-		uf::graph::instantiate( import, root );
-		const auto& images = uf::graph::ofHolder<uf::graph::Resources>( import ).images.map;
+		limen::Object root;
+		limen::graph::instantiate( import, root );
+		const auto& images = limen::graph::ofHolder<limen::graph::Resources>( import ).images.map;
 		const auto found = images.find( image );
 		return found == images.end() ? -1 : (int) found->second.desc.filter;
 	};
-	const int nearest = (int) uf::renderer::TextureFilter::NEAREST, linear = (int) uf::renderer::TextureFilter::LINEAR;
+	const int nearest = (int) limen::renderer::TextureFilter::NEAREST, linear = (int) limen::renderer::TextureFilter::LINEAR;
 	EXPECT_EQ( filterOf( "{}", "near" ), nearest );
 	EXPECT_EQ( filterOf( "{}", "plain" ), linear );
 	EXPECT_EQ( filterOf( R"({ "renderer": { "filter": "linear" } })", "near" ), linear );
@@ -208,8 +208,8 @@ TEST(Gltf_ASamplersFilterIsItsImagesUnlessTheGraphOrTheImagesDeltaSaysOne, {
 
 // node extras are its description, material extras a delta; the description's deltas by id override them
 TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderTheDescriptionsById, {
-	uf::graph::ImportContext import;
-	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_extras_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
+	limen::graph::ImportContext import;
+	const limen::stl::string path = FMT_FORMAT( "/tmp/uf_extras_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
 		"nodes":[{"name":"crate","extras":{"physics":{"type":"obb","mass":10,"extent":[0.4,0.4,0.4]},"holdable":true}},{"name":"plain","extras":{"id":42}}],
 		"materials":[{"name":"lamp","emissiveFactor":[1,1,1],"extras":{"emissive":[14,13,11,1],"fRoughness":0.25,"note":"not a field"}}]})";
@@ -217,78 +217,78 @@ TEST(Gltf_ANodesExtrasAreItsDescriptionAndAMaterialsAreItsDeltaUnderTheDescripti
 	keys["graph"]["exporter"]["enabled"] = false;
 	keys["graph"]["nodes"]["n0"]["metadata"]["physics"]["mass"] = 2; // by node id
 	keys["graph"]["materials"]["0"]["fRoughness"] = 0.75;
-	import.layers = { uf::description::fromKeys( keys ) };
+	import.layers = { limen::description::fromKeys( keys ) };
 	ext::gltf::load( import, path );
 	std::remove( path.c_str() );
 	EXPECT_TRUE( import.model->nodes.size() == 2 && import.model->materials.size() == 1 );
 	if ( import.model->nodes.size() == 2 && import.model->materials.size() == 1 ) {
-		const auto keysOf = []( const pod::Node& node ) { auto file = node.description ? uf::description::toJson( *node.description ) : ext::json::Value(); return ext::json::isObject( file ) && file.contains( "metadata" ) ? file["metadata"] : ext::json::object(); };
-		EXPECT_EQ( keysOf( import.model->nodes[0] )["physics"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+		const auto keysOf = []( const pod::Node& node ) { auto file = node.description ? limen::description::toJson( *node.description ) : ext::json::Value(); return ext::json::isObject( file ) && file.contains( "metadata" ) ? file["metadata"] : ext::json::object(); };
+		EXPECT_EQ( keysOf( import.model->nodes[0] )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 		EXPECT_NEAR( keysOf( import.model->nodes[0] )["physics"]["extent"][1].as<float>( 0 ), 0.4f, 1.0e-6f );
 		EXPECT_TRUE( keysOf( import.model->nodes[0] )["holdable"].as<bool>( false ) );
 		EXPECT_FALSE( ext::json::isObject( keysOf( import.model->nodes[1] )["physics"] ) );
 		// id: the extras' `id`, else the node index
-		EXPECT_EQ( uf::graph::idOf( *import.model, 0 ), uf::stl::string( "n0" ) );
-		EXPECT_EQ( uf::graph::idOf( *import.model, 1 ), uf::stl::string( "42" ) );
-		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+		EXPECT_EQ( limen::graph::idOf( *import.model, 0 ), limen::stl::string( "n0" ) );
+		EXPECT_EQ( limen::graph::idOf( *import.model, 1 ), limen::stl::string( "42" ) );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 		auto& material = resources.materials[import.model->materials[0]];
 		EXPECT_NEAR( material.colorEmissive.x, 14.0f, 1.0e-5f ); // extras' radiance overrides the factor
 		EXPECT_NEAR( material.colorEmissive.w, 1.0f, 1.0e-6f );
 		EXPECT_NEAR( material.factorRoughness, 0.25f, 1.0e-6f );
 		// the description's delta overrides the extras
-		if ( const auto* delta = uf::graph::materialDeltaOf( import, 0 ) ) uf::graph::applyMaterial( material, *delta, resources );
+		if ( const auto* delta = limen::graph::materialDeltaOf( import, 0 ) ) limen::graph::applyMaterial( material, *delta, resources );
 		EXPECT_NEAR( material.factorRoughness, 0.75f, 1.0e-6f );
 		EXPECT_NEAR( material.colorEmissive.y, 13.0f, 1.0e-5f );
-		uf::Object parent; // the instance root
+		limen::Object parent; // the instance root
 		::instance( import, parent );
-		uf::graph::makeSubtree( parent, 0, parent );
-		EXPECT_TRUE( uf::graph::entityOf( parent, 0 ) != NULL );
-		if ( auto* found = uf::graph::entityOf( parent, 0 ) ) {
+		limen::graph::makeSubtree( parent, 0, parent );
+		EXPECT_TRUE( limen::graph::entityOf( parent, 0 ) != NULL );
+		if ( auto* found = limen::graph::entityOf( parent, 0 ) ) {
 			auto& entity = *found;
-			EXPECT_NEAR( uf::description::jsonOf( entity, "physics.mass" ).as<float>( 0 ), 2.0f, 1.0e-6f );
-			EXPECT_EQ( uf::description::jsonOf( entity, "physics.type" ).as<uf::stl::string>( "" ), uf::stl::string( "obb" ) );
+			EXPECT_NEAR( limen::description::jsonOf( entity, "physics.mass" ).as<float>( 0 ), 2.0f, 1.0e-6f );
+			EXPECT_EQ( limen::description::jsonOf( entity, "physics.type" ).as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 		}
-		for ( auto* child : uf::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (uf::Object*) child; }
+		for ( auto* child : limen::Entity::container_t( parent.getChildren() ) ) { parent.removeChild( *child ); delete (limen::Object*) child; }
 	}
 })
 
 // skin joints outside the instanced scene are animator joints, parented as in the file, never entities
 TEST(Gltf_ASkinsJointsOutsideItsSceneAreJointsOfItsAnimatorAndNotEntities, {
-	uf::graph::ImportContext import;
-	const uf::stl::string path = FMT_FORMAT( "/tmp/uf_joints_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
+	limen::graph::ImportContext import;
+	const limen::stl::string path = FMT_FORMAT( "/tmp/uf_joints_test_{}.gltf", (int) ( (size_t) &import & 0xFFFFFF ) );
 	std::ofstream( path.c_str() ) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]},{"nodes":[1]}],
 		"nodes":[{"name":"body","skin":0},{"name":"hip","translation":[0.0,1.0,0.0],"children":[2]},{"name":"knee","translation":[0.0,0.5,0.0]},{"name":"elsewhere"}],
 		"skins":[{"name":"legs","joints":[1,2]}]})";
 	ext::json::Value keys;
 	keys["graph"]["exporter"]["enabled"] = false;
-	import.layers = { uf::description::fromKeys( keys ) };
+	import.layers = { limen::description::fromKeys( keys ) };
 	ext::gltf::load( import, path );
 	std::remove( path.c_str() );
 	const auto& model = *import.model;
 	EXPECT_TRUE( model.nodes.size() == 4 && model.root.children.size() == 1 );
 	if ( model.nodes.size() != 4 || model.root.children.size() != 1 ) return;
 	EXPECT_EQ( model.root.children[0], 0 );
-	EXPECT_EQ( uf::graph::nameOf( model, 1 ), uf::stl::string( "hip" ) );
-	EXPECT_EQ( uf::graph::nameOf( model, 2 ), uf::stl::string( "knee" ) );
+	EXPECT_EQ( limen::graph::nameOf( model, 1 ), limen::stl::string( "hip" ) );
+	EXPECT_EQ( limen::graph::nameOf( model, 2 ), limen::stl::string( "knee" ) );
 	EXPECT_EQ( model.nodes[2].parent, 1 );
 	EXPECT_EQ( model.nodes[1].parent, -1 );
-	EXPECT_NEAR( uf::graph::localOf( model, 2 ).position.y, 0.5f, 1.0e-6f );
-	EXPECT_EQ( uf::graph::nameOf( model, 3 ), uf::stl::string( "" ) ); // outside the scene and not a joint: not imported
-	uf::Object root;
+	EXPECT_NEAR( limen::graph::localOf( model, 2 ).position.y, 0.5f, 1.0e-6f );
+	EXPECT_EQ( limen::graph::nameOf( model, 3 ), limen::stl::string( "" ) ); // outside the scene and not a joint: not imported
+	limen::Object root;
 	::instance( import, root );
-	auto* animator = uf::animator::build( root );
-	auto* hip = uf::animator::jointOf( animator, 1 );
-	auto* knee = uf::animator::jointOf( animator, 2 );
+	auto* animator = limen::animator::build( root );
+	auto* hip = limen::animator::jointOf( animator, 1 );
+	auto* knee = limen::animator::jointOf( animator, 2 );
 	EXPECT_TRUE( hip != NULL && knee != NULL );
 	if ( !hip || !knee ) return;
-	EXPECT_EQ( knee->name, uf::stl::string( "knee" ) );
+	EXPECT_EQ( knee->name, limen::stl::string( "knee" ) );
 	EXPECT_EQ( knee->parent, animator->jointOf[1] );
 	EXPECT_NEAR( knee->rest.position.y, 0.5f, 1.0e-6f );
-	EXPECT_NEAR( uf::matrix::multiply<float>( uf::animator::world( animator, 2 ), pod::Vector3f{ 0, 0, 0 }, 1.0f ).y, 1.5f, 1.0e-5f );
+	EXPECT_NEAR( limen::matrix::multiply<float>( limen::animator::world( animator, 2 ), pod::Vector3f{ 0, 0, 0 }, 1.0f ).y, 1.5f, 1.0e-5f );
 	// the scene's node is an entity, the joints are not
-	for ( auto index : model.root.children ) uf::graph::makeSubtree( root, index, root );
-	EXPECT_TRUE( uf::graph::entityOf( root, 0 ) != NULL );
-	EXPECT_TRUE( uf::graph::entityOf( root, 1 ) == NULL && uf::graph::entityOf( root, 2 ) == NULL && uf::graph::entityOf( root, 3 ) == NULL );
-	for ( auto* child : uf::Entity::container_t( root.getChildren() ) ) { root.removeChild( *child ); delete (uf::Object*) child; }
+	for ( auto index : model.root.children ) limen::graph::makeSubtree( root, index, root );
+	EXPECT_TRUE( limen::graph::entityOf( root, 0 ) != NULL );
+	EXPECT_TRUE( limen::graph::entityOf( root, 1 ) == NULL && limen::graph::entityOf( root, 2 ) == NULL && limen::graph::entityOf( root, 3 ) == NULL );
+	for ( auto* child : limen::Entity::container_t( root.getChildren() ) ) { root.removeChild( *child ); delete (limen::Object*) child; }
 })
 #endif

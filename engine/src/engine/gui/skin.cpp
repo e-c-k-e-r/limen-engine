@@ -1,66 +1,66 @@
 #include "common.h"
-#include <uf/utils/io/file.h>
-#include <uf/utils/serialize/serializer.h>
-#include <uf/utils/memory/unordered_set.h>
-#if UF_USE_VALVE
-	#include <uf/ext/valve/scheme.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/serialize/serializer.h>
+#include <limen/utils/memory/unordered_set.h>
+#if LIMEN_USE_VALVE
+	#include <limen/ext/valve/scheme.h>
 #endif
 
 namespace {
 	// the skins read, by name; "default" is these defaults until data/skins/default.json is read over them
-	uf::stl::unordered_map<uf::stl::string, uf::gui::Skin> skins;
-	uf::stl::unordered_set<uf::stl::string> unreadable; // (told once, not read again each frame)
-	uf::stl::string current = "default";
+	limen::stl::unordered_map<limen::stl::string, limen::gui::Skin> skins;
+	limen::stl::unordered_set<limen::stl::string> unreadable; // (told once, not read again each frame)
+	limen::stl::string current = "default";
 
 	// a skin's colours may be 0 to 1 or 0 to 255 (a scheme's)
 	pod::Vector4f colour( const ext::json::Value& v, const pod::Vector4f& fallback ) {
-		auto c = uf::gui::values::colour( v, fallback );
+		auto c = limen::gui::values::colour( v, fallback );
 		if ( c.x > 1.0f || c.y > 1.0f || c.z > 1.0f || c.w > 1.0f ) c = c / 255.0f;
 		return c;
 	}
 	// a font, or the first of a list that is in data/fonts
-	void font( const ext::json::Value& v, uf::stl::string& file, int& face ) {
-		uf::stl::vector<uf::stl::string> wanted;
-		if ( v.is_string() ) wanted.emplace_back( v.as<uf::stl::string>() );
-		else if ( v.is_array() ) { for ( size_t i = 0; i < v.size(); ++i ) if ( v[i].is_string() ) wanted.emplace_back( v[i].as<uf::stl::string>() ); }
+	void font( const ext::json::Value& v, limen::stl::string& file, int& face ) {
+		limen::stl::vector<limen::stl::string> wanted;
+		if ( v.is_string() ) wanted.emplace_back( v.as<limen::stl::string>() );
+		else if ( v.is_array() ) { for ( size_t i = 0; i < v.size(); ++i ) if ( v[i].is_string() ) wanted.emplace_back( v[i].as<limen::stl::string>() ); }
 		else return;
 		for ( const auto& name : wanted ) {
-			const int found = uf::gui::font( name );
+			const int found = limen::gui::font( name );
 			if ( found >= 0 ) { file = name; face = found; return; }
 		}
-		UF_MSG_WARNING( "gui: no font of {} in fonts/, the skin keeps {}", ext::json::encode( v ), file );
+		LIMEN_MSG_WARNING( "gui: no font of {} in fonts/, the skin keeps {}", ext::json::encode( v ), file );
 	}
-	bool load( const uf::stl::string& name, int depth = 0 );
-	uf::gui::Skin parse( const ext::json::Value& json, const uf::gui::Skin& given, int depth ) {
+	bool load( const limen::stl::string& name, int depth = 0 );
+	limen::gui::Skin parse( const ext::json::Value& json, const limen::gui::Skin& given, int depth ) {
 		auto base = given;
 		if ( json.contains( "base" ) && json["base"].is_string() && depth < 8 ) {
-			const auto from = json["base"].as<uf::stl::string>();
+			const auto from = json["base"].as<limen::stl::string>();
 			if ( !::skins.count( from ) ) ::load( from, depth + 1 );
 			if ( ::skins.count( from ) ) base = ::skins[from];
 		}
-		auto skin = uf::gui::parseSkin( json, base );
-	#if UF_USE_VALVE
+		auto skin = limen::gui::parseSkin( json, base );
+	#if LIMEN_USE_VALVE
 		// a Source game's scheme over the file's values (the file alone is the skin without the game)
 		if ( json.contains( "scheme" ) && json["scheme"].is_string() ) {
-			const auto path = json["scheme"].as<uf::stl::string>();
+			const auto path = json["scheme"].as<limen::stl::string>();
 			const auto scheme = ext::valve::loadScheme( path );
-			if ( scheme.is_object() ) skin = uf::gui::parseSkin( scheme, skin );
-			else UF_MSG_DEBUG( "gui: no scheme at {}: the skin is its own", path );
+			if ( scheme.is_object() ) skin = limen::gui::parseSkin( scheme, skin );
+			else LIMEN_MSG_DEBUG( "gui: no scheme at {}: the skin is its own", path );
 		}
 	#endif
 		return skin;
 	}
 	// data/skins/<name>.json, over the defaults (or its base)
-	bool load( const uf::stl::string& name, int depth ) {
-		const auto filename = uf::io::root + "/skins/" + name + ".json";
-		if ( !uf::io::exists( filename ) ) {
-			if ( name == "default" ) { ::skins[name] = uf::gui::Skin{}; return true; }
-			if ( !::unreadable.count( name ) ) { ::unreadable.insert( name ); UF_MSG_WARNING( "gui: no skin at {}", filename ); }
+	bool load( const limen::stl::string& name, int depth ) {
+		const auto filename = limen::io::root + "/skins/" + name + ".json";
+		if ( !limen::io::exists( filename ) ) {
+			if ( name == "default" ) { ::skins[name] = limen::gui::Skin{}; return true; }
+			if ( !::unreadable.count( name ) ) { ::unreadable.insert( name ); LIMEN_MSG_WARNING( "gui: no skin at {}", filename ); }
 			return false;
 		}
-		uf::Serializer json;
+		limen::Serializer json;
 		if ( !json.readFromFile( filename ) ) { ::unreadable.insert( name ); return false; }
-		auto skin = ::parse( json, uf::gui::Skin{}, depth );
+		auto skin = ::parse( json, limen::gui::Skin{}, depth );
 		skin.name = name;
 		::skins[name] = skin;
 		::unreadable.erase( name );
@@ -68,11 +68,11 @@ namespace {
 	}
 }
 
-uf::gui::Skin uf::gui::parseSkin( const ext::json::Value& json, const Skin& base ) {
+limen::gui::Skin limen::gui::parseSkin( const ext::json::Value& json, const Skin& base ) {
 	Skin s = base;
 	if ( !json.is_object() ) return s;
-	if ( json.contains( "name" ) ) s.name = json["name"].as<uf::stl::string>( s.name );
-	if ( json.contains( "style" ) ) s.bevel = json["style"].as<uf::stl::string>( "" ) == "bevel";
+	if ( json.contains( "name" ) ) s.name = json["name"].as<limen::stl::string>( s.name );
+	if ( json.contains( "style" ) ) s.bevel = json["style"].as<limen::stl::string>( "" ) == "bevel";
 	if ( json.contains( "colors" ) && json["colors"].is_object() ) {
 		const auto& c = json["colors"];
 		const std::pair<const char*, pod::Vector4f*> named[] = {
@@ -84,7 +84,7 @@ uf::gui::Skin uf::gui::parseSkin( const ext::json::Value& json, const Skin& base
 		for ( const auto& [ key, value ] : c.items() ) {
 			bool known = false;
 			for ( const auto& n : named ) known = known || key == n.first;
-			if ( !known ) UF_MSG_WARNING( "gui: a skin has no colour `{}`", key );
+			if ( !known ) LIMEN_MSG_WARNING( "gui: a skin has no colour `{}`", key );
 		}
 	}
 	// parts drawn from images: their files beside the skin (./), anywhere by a scheme (data://entities/...), or in materials/ (/)
@@ -92,16 +92,16 @@ uf::gui::Skin uf::gui::parseSkin( const ext::json::Value& json, const Skin& base
 		const auto& j = (const ext::json::Value&) value;
 		if ( !j.is_object() || !j.contains( "image" ) ) continue;
 		Skin::Part part;
-		part.image = uf::io::locate( j["image"].as<uf::stl::string>( "" ), "data://skins/" ); // (the file named: what the renderer reads of it is chosen as it is drawn)
-		if ( j.contains( "uv" ) ) part.uv = uf::gui::values::edges( j["uv"], part.uv );
-		if ( j.contains( "border" ) ) part.border = uf::gui::values::edges( j["border"], part.border );
+		part.image = limen::io::locate( j["image"].as<limen::stl::string>( "" ), "data://skins/" ); // (the file named: what the renderer reads of it is chosen as it is drawn)
+		if ( j.contains( "uv" ) ) part.uv = limen::gui::values::edges( j["uv"], part.uv );
+		if ( j.contains( "border" ) ) part.border = limen::gui::values::edges( j["border"], part.border );
 		if ( j.contains( "scale" ) && j["scale"].is_number() ) part.scale = j["scale"].get<float>();
 		s.images[name] = part;
 	}
 	if ( json.contains( "font" ) ) ::font( json["font"], s.font, s.face );
 	if ( json.contains( "mono" ) ) ::font( json["mono"], s.mono, s.monoFace );
-	if ( s.face < 0 ) s.face = uf::gui::font( s.font );
-	if ( s.monoFace < 0 ) s.monoFace = uf::gui::font( s.mono );
+	if ( s.face < 0 ) s.face = limen::gui::font( s.font );
+	if ( s.monoFace < 0 ) s.monoFace = limen::gui::font( s.mono );
 	const auto number = []( const ext::json::Value& j, const char* key, float& out ) { if ( j.contains( key ) && j[key].is_number() ) out = j[key].get<float>(); };
 	number( json, "size", s.size );
 	number( json, "pad", s.pad );
@@ -112,59 +112,59 @@ uf::gui::Skin uf::gui::parseSkin( const ext::json::Value& json, const Skin& base
 	return s;
 }
 
-const uf::gui::Skin::Part* uf::gui::Skin::image( const uf::stl::string& part ) const {
+const limen::gui::Skin::Part* limen::gui::Skin::image( const limen::stl::string& part ) const {
 	if ( images.empty() ) return NULL;
 	auto it = images.find( part );
 	return it == images.end() || it->second.image.empty() ? NULL : &it->second;
 }
-const uf::gui::Skin& uf::gui::skin() { return uf::gui::skin( ::current ); }
-const uf::gui::Skin& uf::gui::skin( const uf::stl::string& name ) {
+const limen::gui::Skin& limen::gui::skin() { return limen::gui::skin( ::current ); }
+const limen::gui::Skin& limen::gui::skin( const limen::stl::string& name ) {
 	const auto& wanted = name.empty() ? ::current : name;
 	auto it = ::skins.find( wanted );
 	if ( it != ::skins.end() ) return it->second;
 	if ( !::unreadable.count( wanted ) && ::load( wanted ) ) return ::skins[wanted];
-	if ( wanted != ::current ) return uf::gui::skin();
+	if ( wanted != ::current ) return limen::gui::skin();
 	if ( !::skins.count( "default" ) ) ::load( "default" );
 	return ::skins["default"];
 }
-bool uf::gui::useSkin( const uf::stl::string& name ) {
+bool limen::gui::useSkin( const limen::stl::string& name ) {
 	::unreadable.erase( name );
 	if ( !::load( name ) ) return false;
 	::current = name;
 	return true;
 }
-uf::stl::vector<uf::stl::string> uf::gui::skins() {
-	uf::stl::vector<uf::stl::string> names;
+limen::stl::vector<limen::stl::string> limen::gui::skins() {
+	limen::stl::vector<limen::stl::string> names;
 	for ( const auto& [ name, _ ] : ::skins ) names.emplace_back( name );
 	std::sort( names.begin(), names.end() );
 	return names;
 }
-const uf::gui::Skin& uf::gui::skinOf( const Panel& panel ) {
-	for ( const Panel* p = &panel; p; p = p->parent ) if ( !p->skin.empty() ) return uf::gui::skin( p->skin );
-	return uf::gui::skin();
+const limen::gui::Skin& limen::gui::skinOf( const Panel& panel ) {
+	for ( const Panel* p = &panel; p; p = p->parent ) if ( !p->skin.empty() ) return limen::gui::skin( p->skin );
+	return limen::gui::skin();
 }
 
 // drawing
-void uf::gui::paint::fill( const pod::Vector4f& box, const pod::Vector4f& colour, float radius ) {
-	if ( radius > 0.0f ) uf::gui::rounded( box, colour, radius );
-	else uf::gui::rect( box, colour );
+void limen::gui::paint::fill( const pod::Vector4f& box, const pod::Vector4f& colour, float radius ) {
+	if ( radius > 0.0f ) limen::gui::rounded( box, colour, radius );
+	else limen::gui::rect( box, colour );
 }
-void uf::gui::paint::frame( const pod::Vector4f& box, const pod::Vector4f& c, float e, float radius ) {
-	if ( radius > 0.0f ) { uf::gui::rounded( box, c, radius, e ); return; }
-	uf::gui::rect( { box.x, box.y, box.z, e }, c );
-	uf::gui::rect( { box.x, box.y + box.w - e, box.z, e }, c );
-	uf::gui::rect( { box.x, box.y + e, e, box.w - e * 2 }, c );
-	uf::gui::rect( { box.x + box.z - e, box.y + e, e, box.w - e * 2 }, c );
+void limen::gui::paint::frame( const pod::Vector4f& box, const pod::Vector4f& c, float e, float radius ) {
+	if ( radius > 0.0f ) { limen::gui::rounded( box, c, radius, e ); return; }
+	limen::gui::rect( { box.x, box.y, box.z, e }, c );
+	limen::gui::rect( { box.x, box.y + box.w - e, box.z, e }, c );
+	limen::gui::rect( { box.x, box.y + e, e, box.w - e * 2 }, c );
+	limen::gui::rect( { box.x + box.z - e, box.y + e, e, box.w - e * 2 }, c );
 }
-void uf::gui::paint::bevel( const Skin& skin, const pod::Vector4f& box, float scale, bool sunken, const pod::Vector4f& tint, float alpha ) {
+void limen::gui::paint::bevel( const Skin& skin, const pod::Vector4f& box, float scale, bool sunken, const pod::Vector4f& tint, float alpha ) {
 	const float e = std::max( 1.0f, skin.edge * scale );
-	const auto top = uf::gui::values::tinted( sunken ? skin.shade : skin.light, tint, alpha ), bottom = uf::gui::values::tinted( sunken ? skin.light : skin.shade, tint, alpha );
-	uf::gui::rect( { box.x, box.y, box.z - e, e }, top );
-	uf::gui::rect( { box.x, box.y + e, e, box.w - e * 2 }, top );
-	uf::gui::rect( { box.x, box.y + box.w - e, box.z, e }, bottom );
-	uf::gui::rect( { box.x + box.z - e, box.y, e, box.w - e }, bottom );
+	const auto top = limen::gui::values::tinted( sunken ? skin.shade : skin.light, tint, alpha ), bottom = limen::gui::values::tinted( sunken ? skin.light : skin.shade, tint, alpha );
+	limen::gui::rect( { box.x, box.y, box.z - e, e }, top );
+	limen::gui::rect( { box.x, box.y + e, e, box.w - e * 2 }, top );
+	limen::gui::rect( { box.x, box.y + box.w - e, box.z, e }, bottom );
+	limen::gui::rect( { box.x + box.z - e, box.y, e, box.w - e }, bottom );
 }
-void uf::gui::paint::slices( const pod::Vector4f& b, const pod::Vector4f& e, const pod::Vector4f& uv, const pod::Vector4f& eu, pod::Vector4f boxes[9], pod::Vector4f uvs[9] ) {
+void limen::gui::paint::slices( const pod::Vector4f& b, const pod::Vector4f& e, const pod::Vector4f& uv, const pod::Vector4f& eu, pod::Vector4f boxes[9], pod::Vector4f uvs[9] ) {
 	// (edges wider than the box are narrowed, in their measure)
 	const float across = e.x + e.z > b.z && e.x + e.z > 0.0f ? b.z / ( e.x + e.z ) : 1.0f, down = e.y + e.w > b.w && e.y + e.w > 0.0f ? b.w / ( e.y + e.w ) : 1.0f;
 	const float xs[4] = { b.x, b.x + e.x * across, b.x + b.z - e.z * across, b.x + b.z };
@@ -176,39 +176,39 @@ void uf::gui::paint::slices( const pod::Vector4f& b, const pod::Vector4f& e, con
 		uvs[j * 3 + i] = { us[i], vs[j], us[i + 1], vs[j + 1] };
 	}
 }
-bool uf::gui::paint::part( const Skin& skin, const uf::stl::string& name, const pod::Vector4f& box, float scale, const pod::Vector4f& tint, float alpha ) {
+bool limen::gui::paint::part( const Skin& skin, const limen::stl::string& name, const pod::Vector4f& box, float scale, const pod::Vector4f& tint, float alpha ) {
 	const auto* p = skin.image( name );
 	if ( !p ) return false;
-	const auto size = uf::gui::imageSize( p->image );
+	const auto size = limen::gui::imageSize( p->image );
 	if ( size.x <= 0.0f || size.y <= 0.0f ) return false;
 	pod::Vector4f uv = p->uv;
 	if ( uv.x > 1.0f || uv.y > 1.0f || uv.z > 1.0f || uv.w > 1.0f ) uv = { uv.x / size.x, uv.y / size.y, uv.z / size.x, uv.w / size.y }; // (its pixels)
 	const pod::Vector4f eu = { p->border.x / size.x, p->border.y / size.y, p->border.z / size.x, p->border.w / size.y };
 	pod::Vector4f boxes[9], uvs[9];
 	slices( box, p->border * ( p->scale * scale ), uv, eu, boxes, uvs );
-	const auto colour = uf::gui::values::tinted( { 1, 1, 1, 1 }, tint, alpha );
-	for ( int i = 0; i < 9; ++i ) if ( boxes[i].z > 0.0f && boxes[i].w > 0.0f ) uf::gui::image( boxes[i], p->image, uvs[i], colour );
+	const auto colour = limen::gui::values::tinted( { 1, 1, 1, 1 }, tint, alpha );
+	for ( int i = 0; i < 9; ++i ) if ( boxes[i].z > 0.0f && boxes[i].w > 0.0f ) limen::gui::image( boxes[i], p->image, uvs[i], colour );
 	return true;
 }
-void uf::gui::paint::control( const Skin& skin, const pod::Vector4f& box, float scale, bool hovered, bool pressed, bool enabled, const pod::Vector4f& tint, float alpha ) {
+void limen::gui::paint::control( const Skin& skin, const pod::Vector4f& box, float scale, bool hovered, bool pressed, bool enabled, const pod::Vector4f& tint, float alpha ) {
 	const char* state = !enabled ? "button.disabled" : pressed && hovered ? "button.press" : hovered ? "button.hover" : "button";
 	if ( part( skin, state, box, scale, tint, alpha ) || part( skin, "button", box, scale, tint, alpha ) ) return;
 	const auto& g = !enabled ? skin.button : pressed && hovered ? skin.press : hovered ? skin.hover : skin.button;
-	fill( box, uf::gui::values::tinted( g, tint, alpha ), skin.roundControl * scale );
+	fill( box, limen::gui::values::tinted( g, tint, alpha ), skin.roundControl * scale );
 	if ( skin.bevel ) bevel( skin, box, scale, pressed && hovered, tint, alpha );
 }
-void uf::gui::paint::well( const Skin& skin, const pod::Vector4f& box, float scale, const pod::Vector4f& tint, float alpha, bool edged ) {
+void limen::gui::paint::well( const Skin& skin, const pod::Vector4f& box, float scale, const pod::Vector4f& tint, float alpha, bool edged ) {
 	if ( part( skin, "field", box, scale, tint, alpha ) ) return;
-	fill( box, uf::gui::values::tinted( skin.field, tint, alpha ), skin.roundControl * scale );
+	fill( box, limen::gui::values::tinted( skin.field, tint, alpha ), skin.roundControl * scale );
 	if ( skin.bevel ) bevel( skin, box, scale, true, tint, alpha );
-	else if ( edged ) frame( box, uf::gui::values::tinted( skin.hover, tint, alpha ), std::max( 1.0f, scale ), skin.roundControl * scale );
+	else if ( edged ) frame( box, limen::gui::values::tinted( skin.hover, tint, alpha ), std::max( 1.0f, scale ), skin.roundControl * scale );
 }
-void uf::gui::paint::cross( const pod::Vector4f& b, float width, const pod::Vector4f& c ) {
-	uf::gui::line( { b.x, b.y }, { b.x + b.z, b.y + b.w }, width, c );
-	uf::gui::line( { b.x + b.z, b.y }, { b.x, b.y + b.w }, width, c );
+void limen::gui::paint::cross( const pod::Vector4f& b, float width, const pod::Vector4f& c ) {
+	limen::gui::line( { b.x, b.y }, { b.x + b.z, b.y + b.w }, width, c );
+	limen::gui::line( { b.x + b.z, b.y }, { b.x, b.y + b.w }, width, c );
 }
-void uf::gui::paint::check( const pod::Vector4f& b, float width, const pod::Vector4f& c ) {
+void limen::gui::paint::check( const pod::Vector4f& b, float width, const pod::Vector4f& c ) {
 	const pod::Vector2f a = { b.x, b.y + b.w * 0.55f }, m = { b.x + b.z * 0.38f, b.y + b.w * 0.9f }, z = { b.x + b.z, b.y + b.w * 0.1f };
-	uf::gui::line( a, m, width, c );
-	uf::gui::line( m, z, width, c );
+	limen::gui::line( a, m, width, c );
+	limen::gui::line( m, z, width, c );
 }

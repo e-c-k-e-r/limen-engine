@@ -1,7 +1,7 @@
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/utils/math/physics/integration.h>
-#include <uf/utils/math/physics/narrowphase.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/integration.h>
+#include <limen/utils/math/physics/narrowphase.h>
 
 pod::SolverBodyContext impl::solverBodyContext( const pod::PhysicsBody& body ) {
 	return { body.inverseMass == 0.0f ? 0.0f : body.inverseMass, impl::computeWorldInverseInertia( body ) };
@@ -12,14 +12,14 @@ float impl::computeEffectiveMass( const pod::SolverBodyContext& a, const pod::So
 	float angularTerm = 0.0f;
 
 	if ( a.invM > 0.0f ) {
-		auto crossA = uf::vector::cross(row.rA, row.n);
-		auto I_crossA = uf::matrix::multiply(a.invI, crossA);
-		angularTerm += uf::vector::dot(uf::vector::cross(I_crossA, row.rA), row.n);
+		auto crossA = limen::vector::cross(row.rA, row.n);
+		auto I_crossA = limen::matrix::multiply(a.invI, crossA);
+		angularTerm += limen::vector::dot(limen::vector::cross(I_crossA, row.rA), row.n);
 	}
 	if ( b.invM > 0.0f ) {
-		auto crossB = uf::vector::cross(row.rB, row.n);
-		auto I_crossB = uf::matrix::multiply(b.invI, crossB);
-		angularTerm += uf::vector::dot(uf::vector::cross(I_crossB, row.rB), row.n);
+		auto crossB = limen::vector::cross(row.rB, row.n);
+		auto I_crossB = limen::matrix::multiply(b.invI, crossB);
+		angularTerm += limen::vector::dot(limen::vector::cross(I_crossB, row.rB), row.n);
 	}
 
 	return inverseMass + angularTerm;
@@ -33,29 +33,29 @@ float impl::computeEffectiveMass( pod::PhysicsBody& a, pod::PhysicsBody& b, cons
 }
 
 float impl::computeMassMatrixLine( const pod::SolverBodyContext& a, const pod::SolverBodyContext& b, const pod::JacobianRow& rowI, const pod::JacobianRow& rowJ ) {
-	float termLinear = (a.invM + b.invM) * uf::vector::dot(rowI.n, rowJ.n);
+	float termLinear = (a.invM + b.invM) * limen::vector::dot(rowI.n, rowJ.n);
 	float angularTerm = 0.0f;
 
 	if ( a.invM > 0.0f ) {
-		pod::Vector3f raXnj = uf::vector::cross(rowJ.rA, rowJ.n);
-		pod::Vector3f Ia_raXnj = uf::matrix::multiply( a.invI, raXnj );
-		pod::Vector3f crossA = uf::vector::cross(Ia_raXnj, rowI.rA);
-		angularTerm += uf::vector::dot(rowI.n, crossA);
+		pod::Vector3f raXnj = limen::vector::cross(rowJ.rA, rowJ.n);
+		pod::Vector3f Ia_raXnj = limen::matrix::multiply( a.invI, raXnj );
+		pod::Vector3f crossA = limen::vector::cross(Ia_raXnj, rowI.rA);
+		angularTerm += limen::vector::dot(rowI.n, crossA);
 	}
 
 	if ( b.invM > 0.0f ) {
-		pod::Vector3f rbXnj = uf::vector::cross(rowJ.rB, rowJ.n);
-		pod::Vector3f Ib_rbXnj = uf::matrix::multiply( b.invI, rbXnj );
-		pod::Vector3f crossB = uf::vector::cross(Ib_rbXnj, rowI.rB);
-		angularTerm += uf::vector::dot(rowI.n, crossB);
+		pod::Vector3f rbXnj = limen::vector::cross(rowJ.rB, rowJ.n);
+		pod::Vector3f Ib_rbXnj = limen::matrix::multiply( b.invI, rbXnj );
+		pod::Vector3f crossB = limen::vector::cross(Ib_rbXnj, rowI.rB);
+		angularTerm += limen::vector::dot(rowI.n, crossB);
 	}
 
 	return termLinear + angularTerm;
 }
 float impl::computeAngularMassMatrixLine( const pod::SolverBodyContext& a, const pod::SolverBodyContext& b, const pod::Vector3f& n_i, const pod::Vector3f& n_j ) {
 	float kVal = 0.0f;
-	if ( a.invM > 0.0f ) kVal += uf::vector::dot(n_i, uf::matrix::multiply(a.invI, n_j));
-	if ( b.invM > 0.0f ) kVal += uf::vector::dot(n_i, uf::matrix::multiply(b.invI, n_j));
+	if ( a.invM > 0.0f ) kVal += limen::vector::dot(n_i, limen::matrix::multiply(a.invI, n_j));
+	if ( b.invM > 0.0f ) kVal += limen::vector::dot(n_i, limen::matrix::multiply(b.invI, n_j));
 	return kVal;
 }
 
@@ -63,50 +63,50 @@ void impl::applyImpulseTo( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::
 	if ( a.inverseMass != 0.0f ) {
 		a.velocity -= impulse * a.inverseMass;
 		pod::Matrix3f invIa = impl::computeWorldInverseInertia( a );
-		a.angularVelocity -= uf::matrix::multiply( invIa, uf::vector::cross(rA, impulse) );
+		a.angularVelocity -= limen::matrix::multiply( invIa, limen::vector::cross(rA, impulse) );
 	}
 	if ( b.inverseMass != 0.0f ) {
 		b.velocity += impulse * b.inverseMass;
 		pod::Matrix3f invIb = impl::computeWorldInverseInertia( b );
-		b.angularVelocity += uf::matrix::multiply( invIb, uf::vector::cross(rB, impulse) );
+		b.angularVelocity += limen::matrix::multiply( invIb, limen::vector::cross(rB, impulse) );
 	}
 }
 namespace {
 	// turns a body by a rotation vector about its centre of mass (see rotateAboutCenter)
 	void turn( pod::PhysicsBody& body, const pod::Vector3f& rotation ) {
-		float angle2 = uf::vector::magnitude( rotation );
+		float angle2 = limen::vector::magnitude( rotation );
 		if ( angle2 <= EPS2 ) return;
 		float angle = std::sqrt( angle2 );
-		impl::rotateAboutCenter( body, uf::quaternion::axisAngle( rotation / angle, angle ) );
+		impl::rotateAboutCenter( body, limen::quaternion::axisAngle( rotation / angle, angle ) );
 	}
 }
 void impl::applyPositionImpulseTo( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Vector3f& rA, const pod::Vector3f& rB, const pod::Vector3f& impulse ) {
 	if ( a.inverseMass != 0.0f ) {
 		auto ctx = impl::solverBodyContext( a );
 		a.transform->position -= impulse * ctx.invM;
-		turn( a, uf::matrix::multiply( ctx.invI, uf::vector::cross( rA, -impulse ) ) );
+		turn( a, limen::matrix::multiply( ctx.invI, limen::vector::cross( rA, -impulse ) ) );
 	}
 	if ( b.inverseMass != 0.0f ) {
 		auto ctx = impl::solverBodyContext( b );
 		b.transform->position += impulse * ctx.invM;
-		turn( b, uf::matrix::multiply( ctx.invI, uf::vector::cross( rB, impulse ) ) );
+		turn( b, limen::matrix::multiply( ctx.invI, limen::vector::cross( rB, impulse ) ) );
 	}
 }
 void impl::applyAngularPositionImpulseTo( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Vector3f& impulse ) {
-	if ( a.inverseMass != 0.0f ) turn( a, uf::matrix::multiply( impl::solverBodyContext( a ).invI, -impulse ) );
-	if ( b.inverseMass != 0.0f ) turn( b, uf::matrix::multiply( impl::solverBodyContext( b ).invI, impulse ) );
+	if ( a.inverseMass != 0.0f ) turn( a, limen::matrix::multiply( impl::solverBodyContext( a ).invI, -impulse ) );
+	if ( b.inverseMass != 0.0f ) turn( b, limen::matrix::multiply( impl::solverBodyContext( b ).invI, impulse ) );
 }
 
 void impl::applyPseudoImpulseTo( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Vector3f& rA, const pod::Vector3f& rB, const pod::Vector3f& impulse ) {
 	if ( a.inverseMass != 0.0f ) {
 		a.pseudoVelocity -= impulse * a.inverseMass;
 		pod::Matrix3f invIa = impl::computeWorldInverseInertia( a );
-		a.pseudoAngularVelocity -= uf::matrix::multiply( invIa, uf::vector::cross(rA, impulse) );
+		a.pseudoAngularVelocity -= limen::matrix::multiply( invIa, limen::vector::cross(rA, impulse) );
 	}
 	if ( b.inverseMass != 0.0f ) {
 		b.pseudoVelocity += impulse * b.inverseMass;
 		pod::Matrix3f invIb = impl::computeWorldInverseInertia( b );
-		b.pseudoAngularVelocity += uf::matrix::multiply( invIb, uf::vector::cross(rB, impulse) );
+		b.pseudoAngularVelocity += limen::matrix::multiply( invIb, limen::vector::cross(rB, impulse) );
 	}
 }
 
@@ -173,7 +173,7 @@ pod::Vector3f impl::accumulateImpulseTo(
 	float minLimit, float maxLimit
 ) {
 	auto jOld = accumulatedImpulse;
-	auto jNew = uf::vector::clamp( jOld + impulse, minLimit, maxLimit );
+	auto jNew = limen::vector::clamp( jOld + impulse, minLimit, maxLimit );
 	auto jDelta = jNew - jOld;
 	accumulatedImpulse = jNew;
 
@@ -184,7 +184,7 @@ pod::Vector3f impl::accumulateImpulseTo(
 void impl::applyDamping( pod::PhysicsBody& body, float dt ) {
 	if ( body.inverseMass == 0.0f ) return;
 	if ( body.linearDamping > 0.0f ) body.velocity *= std::max( 0.0f, 1.0f - body.linearDamping * dt );
-	if ( body.angularDamping > 0.0f && uf::vector::magnitude( body.angularVelocity ) >= EPS2 ) body.angularVelocity *= std::max( 0.0f, 1.0f - body.angularDamping * dt );
+	if ( body.angularDamping > 0.0f && limen::vector::magnitude( body.angularVelocity ) >= EPS2 ) body.angularVelocity *= std::max( 0.0f, 1.0f - body.angularDamping * dt );
 }
 
 // snap velocity for grounded bodies
@@ -193,8 +193,8 @@ void impl::snapVelocity( pod::PhysicsBody& body, float dt, float threshold ) {
 
 	float threshold2 = threshold * threshold;
 	// snap velocity if body is grounded and nearly still
-	float linSpeed2 = uf::vector::magnitude( body.velocity );
-	float angSpeed2 = uf::vector::magnitude( body.angularVelocity );
+	float linSpeed2 = limen::vector::magnitude( body.velocity );
+	float angSpeed2 = limen::vector::magnitude( body.angularVelocity );
 
 	// cancel out vertical component (|vy| is not squared, compare against the unsquared threshold)
 	if ( fabs(body.velocity.y) < threshold ) body.velocity.y = 0.0f;
@@ -211,11 +211,11 @@ void impl::integrateKinematic( pod::PhysicsBody& body, float dt ) {
 
 	transform.position += body.velocity * dt;
 
-	float angularSpeed2 = uf::vector::magnitude( body.angularVelocity );
+	float angularSpeed2 = limen::vector::magnitude( body.angularVelocity );
 	if ( angularSpeed2 > EPS2 ) {
 		float angularSpeed = std::sqrt( angularSpeed2 );
-		pod::Quaternion<> dq = uf::quaternion::axisAngle( body.angularVelocity / angularSpeed, angularSpeed * dt );
-		uf::transform::rotate( transform, dq );
+		pod::Quaternion<> dq = limen::quaternion::axisAngle( body.angularVelocity / angularSpeed, angularSpeed * dt );
+		limen::transform::rotate( transform, dq );
 	}
 }
 
@@ -225,8 +225,8 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 
 	auto& world = *body.world;
 	auto& transform = *body.transform;
-	auto fT = uf::transform::flatten( transform );
-	auto gravity = uf::physics::getGravity( body );
+	auto fT = limen::transform::flatten( transform );
+	auto gravity = limen::physics::getGravity( body );
 
 	if ( body.activity.referenceFrame && !body.activity.constraints ) {
 		auto ref = body.activity.referenceFrame->velocity;
@@ -254,11 +254,11 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 
 	// angular integration
 	{
-		pod::Matrix3f R = uf::quaternion::matrix3( fT.orientation );
-		pod::Vector3f localTorque = uf::matrix::multiply( uf::matrix::transpose(R), body.torqueAccumulator );
+		pod::Matrix3f R = limen::quaternion::matrix3( fT.orientation );
+		pod::Vector3f localTorque = limen::matrix::multiply( limen::matrix::transpose(R), body.torqueAccumulator );
 
 		pod::Vector3f localAngAccel = (localTorque * body.inverseInertiaTensor) * body.angularFactor;
-		body.angularVelocity += uf::matrix::multiply( R, localAngAccel ) * dt;
+		body.angularVelocity += limen::matrix::multiply( R, localAngAccel ) * dt;
 		body.angularVelocity = body.angularVelocity * body.angularFactor;
 	}
 
@@ -266,24 +266,24 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 	transform.position += previousVelocity * dt;
 
 	// update orientation
-	float angularSpeed2 = uf::vector::magnitude( previousAngularVelocity );
+	float angularSpeed2 = limen::vector::magnitude( previousAngularVelocity );
 	if ( angularSpeed2 > EPS2 ) {
 		float angularSpeed = std::sqrt( angularSpeed2 );
-		pod::Quaternion<> dq = uf::quaternion::axisAngle( previousAngularVelocity / angularSpeed, angularSpeed * dt);
+		pod::Quaternion<> dq = limen::quaternion::axisAngle( previousAngularVelocity / angularSpeed, angularSpeed * dt);
 		impl::rotateAboutCenter( body, dq );
 	}
 
 	// pseudo-impulse position correction
-	if ( !uf::physics::settings.ngsPositionSolver ) {
+	if ( !limen::physics::settings.ngsPositionSolver ) {
 		transform.position += body.pseudoVelocity * dt;
 
-		float pseudoAngularSpeed2 = uf::vector::magnitude( body.pseudoAngularVelocity );
+		float pseudoAngularSpeed2 = limen::vector::magnitude( body.pseudoAngularVelocity );
 		if ( pseudoAngularSpeed2 > EPS ) {
 			float pseudoAngularSpeed = std::sqrt( pseudoAngularSpeed2 );
 			pod::Vector3f axis = body.pseudoAngularVelocity / pseudoAngularSpeed;
 
 			float clampedSpeed = std::min(pseudoAngularSpeed, (2.0f * M_PI / 180.0f) / dt);
-			pod::Quaternion<> dq = uf::quaternion::axisAngle( axis, clampedSpeed * dt );
+			pod::Quaternion<> dq = limen::quaternion::axisAngle( axis, clampedSpeed * dt );
 			impl::rotateAboutCenter( body, dq );
 		}
 		

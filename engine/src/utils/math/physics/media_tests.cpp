@@ -1,38 +1,38 @@
 // bodies in a medium (`test Media`)
-#include <uf/utils/math/physics/impl.h>
-#include <uf/utils/math/physics/common.h>
-#include <uf/engine/object/object.h>
-#include <uf/utils/tests/tests.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/engine/object/object.h>
+#include <limen/utils/tests/tests.h>
 
 namespace {
 	struct Pond { float y = 0, submerged = 0, speed = 0; };
 	// a 1 m box of this mass let go above a pond (surface at 0, 5 m deep, floor under it), where it is after `seconds`
 	Pond drop( float mass, float seconds, bool character = false ) {
-		auto saved = uf::physics::settings;
+		auto saved = limen::physics::settings;
 		Pond result;
 		{
-			uf::physics::World world;
+			limen::physics::World world;
 			world.gravity = { 0, -9.81f, 0 };
-			uf::Object floorObject, boxObject;
-			auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
+			limen::Object floorObject, boxObject;
+			auto& floor = limen::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
 			floor.transform->position = { 0, -5.5f, 0 };
-			uf::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
+			limen::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
 			pod::Medium water;
 			water.kind = pod::Medium::WATER; water.min = { -10, -5, -10 }; water.max = { 10, 3, 10 }; water.surface = 0.0f;
-			uf::physics::addMedium( world, water );
-			auto& box = uf::physics::create( world, boxObject, mass, pod::Vector3f{} );
-			uf::physics::initialize( box, pod::OBB{ .center = {}, .extent = { 0.5f, 0.5f, 0.5f } } );
+			limen::physics::addMedium( world, water );
+			auto& box = limen::physics::create( world, boxObject, mass, pod::Vector3f{} );
+			limen::physics::initialize( box, pod::OBB{ .center = {}, .extent = { 0.5f, 0.5f, 0.5f } } );
 			if ( character ) box.collider.category = pod::Collider::CATEGORY_PLAYER;
 			box.transform->position = { 0, 2.0f, 0 };
 			box.linearDamping = 0.0f;
-			for ( int i = 0; i < int( seconds * 60.0f ); ++i ) uf::physics::substep( world, 1.0f / 60.0f, uf::physics::settings.substeps );
+			for ( int i = 0; i < int( seconds * 60.0f ); ++i ) limen::physics::substep( world, 1.0f / 60.0f, limen::physics::settings.substeps );
 			result.y = box.transform->position.y;
 			result.submerged = box.water.submerged;
-			result.speed = uf::vector::magnitude( box.velocity );
-			uf::physics::destroy( boxObject );
-			uf::physics::destroy( floorObject );
+			result.speed = limen::vector::magnitude( box.velocity );
+			limen::physics::destroy( boxObject );
+			limen::physics::destroy( floorObject );
 		}
-		uf::physics::settings = saved;
+		limen::physics::settings = saved;
 		return result;
 	}
 }
@@ -59,25 +59,25 @@ TEST(Media_ACharacterFloatsWithItsHeadOut, {
 TEST(Media_TheVolumeIsWhatTheColliderFills, {
 	pod::PhysicsBody box;
 	box.collider.type = pod::ShapeType::OBB; box.collider.obb.extent = { 0.5f, 1.0f, 0.25f };
-	EXPECT_NEAR( uf::physics::volume( box ), 1.0f, 1.0e-5f ); // 1 x 2 x 0.5
+	EXPECT_NEAR( limen::physics::volume( box ), 1.0f, 1.0e-5f ); // 1 x 2 x 0.5
 	pod::PhysicsBody ball;
 	ball.collider.type = pod::ShapeType::SPHERE; ball.collider.sphere.radius = 0.5f;
-	EXPECT_NEAR( uf::physics::volume( ball ), 4.0f / 3.0f * float( M_PI ) * 0.125f, 1.0e-5f );
+	EXPECT_NEAR( limen::physics::volume( ball ), 4.0f / 3.0f * float( M_PI ) * 0.125f, 1.0e-5f );
 })
 // at a ladder by how much of the body is in its box, side by centre
 TEST(Media_ALadderIsAtByTheShareOfTheBodyThatIsInIt, {
-	uf::physics::World world;
+	limen::physics::World world;
 	pod::Medium ladder;
 	ladder.kind = pod::Medium::CLIMB; ladder.min = { -0.2f, 0.0f, -1.0f }; ladder.max = { 0.2f, 3.0f, 1.0f }; ladder.normal = { -1, 0, 0 };
-	uf::physics::addMedium( world, ladder );
+	limen::physics::addMedium( world, ladder );
 	auto at = [&]( float y ) {
-		uf::Object object;
-		auto& body = uf::physics::create( world, object, 80.0f, pod::Vector3f{} );
+		limen::Object object;
+		auto& body = limen::physics::create( world, object, 80.0f, pod::Vector3f{} );
 		body.transform->position = { 0.0f, y, 0.0f };
-		uf::physics::initialize( body, pod::OBB{ .center = {}, .extent = { 0.3f, 0.9f, 0.3f } } );
+		limen::physics::initialize( body, pod::OBB{ .center = {}, .extent = { 0.3f, 0.9f, 0.3f } } );
 		impl::applyMedia( body, 1.0f / 60.0f );
 		pod::MediumState state = body.ladder;
-		uf::physics::destroy( object );
+		limen::physics::destroy( object );
 		return state;
 	};
 	auto foot = at( 0.9f ), mid = at( 2.0f ), top = at( 3.9f ), over = at( 5.0f );
@@ -88,18 +88,18 @@ TEST(Media_ALadderIsAtByTheShareOfTheBodyThatIsInIt, {
 	EXPECT_NEAR( foot.centre.y, 1.5f, 1.0e-5f );
 })
 TEST(Media_ALadderIsFoundWithinReach, {
-	uf::physics::World world;
+	limen::physics::World world;
 	pod::Medium ladder;
 	ladder.kind = pod::Medium::CLIMB; ladder.min = { -0.2f, 0.0f, -1.0f }; ladder.max = { 0.2f, 3.0f, 1.0f }; ladder.normal = { -1, 0, 0 };
-	uf::physics::addMedium( world, ladder );
+	limen::physics::addMedium( world, ladder );
 	auto inReach = [&]( float x, float y, float reach ) {
-		uf::Object object;
-		auto& body = uf::physics::create( world, object, 80.0f, pod::Vector3f{} );
+		limen::Object object;
+		auto& body = limen::physics::create( world, object, 80.0f, pod::Vector3f{} );
 		body.transform->position = { x, y, 0.0f };
-		uf::physics::initialize( body, pod::OBB{ .center = {}, .extent = { 0.3f, 0.9f, 0.3f } } );
+		limen::physics::initialize( body, pod::OBB{ .center = {}, .extent = { 0.3f, 0.9f, 0.3f } } );
 		pod::Medium found;
-		const bool result = uf::physics::findLadder( body, reach, found );
-		uf::physics::destroy( object );
+		const bool result = limen::physics::findLadder( body, reach, found );
+		limen::physics::destroy( object );
 		return result;
 	};
 	EXPECT_TRUE( inReach( -1.0f, 0.9f, 1.5f ) ); // 0.5 m from it, at its foot
@@ -108,17 +108,17 @@ TEST(Media_ALadderIsFoundWithinReach, {
 	EXPECT_TRUE( !inReach( -1.0f, 6.5f, 1.5f ) ); // a storey over it
 })
 TEST(Media_WaterIsFoundAtAPointUnderItsSurface, {
-	uf::physics::World world;
+	limen::physics::World world;
 	pod::Medium water;
 	water.kind = pod::Medium::WATER; water.min = { -5.0f, -4.0f, -5.0f }; water.max = { 5.0f, 1.0f, 5.0f }; water.surface = 0.0f; water.fog = { 0.1f, 0.2f, 0.3f }; water.fogEnd = 7.0f;
-	uf::physics::addMedium( world, water );
+	limen::physics::addMedium( world, water );
 	pod::Medium found;
-	EXPECT_TRUE( uf::physics::waterAt( world, { 0.0f, -1.0f, 0.0f }, found ) );
+	EXPECT_TRUE( limen::physics::waterAt( world, { 0.0f, -1.0f, 0.0f }, found ) );
 	EXPECT_NEAR( found.fogEnd, 7.0f, 1.0e-6f );
 	EXPECT_NEAR( found.fog.z, 0.3f, 1.0e-6f );
-	EXPECT_TRUE( !uf::physics::waterAt( world, { 0.0f, 0.5f, 0.0f }, found ) ); // over the surface, in the box
-	EXPECT_TRUE( uf::physics::waterAt( world, { 0.0f, 0.2f, 0.0f }, found, 0.3f ) );
-	EXPECT_TRUE( !uf::physics::waterAt( world, { 0.0f, 0.4f, 0.0f }, found, 0.3f ) );
-	EXPECT_TRUE( !uf::physics::waterAt( world, { 9.0f, -1.0f, 0.0f }, found ) ); // beside it
-	EXPECT_TRUE( !uf::physics::waterAt( world, { 0.0f, -6.0f, 0.0f }, found ) ); // under it
+	EXPECT_TRUE( !limen::physics::waterAt( world, { 0.0f, 0.5f, 0.0f }, found ) ); // over the surface, in the box
+	EXPECT_TRUE( limen::physics::waterAt( world, { 0.0f, 0.2f, 0.0f }, found, 0.3f ) );
+	EXPECT_TRUE( !limen::physics::waterAt( world, { 0.0f, 0.4f, 0.0f }, found, 0.3f ) );
+	EXPECT_TRUE( !limen::physics::waterAt( world, { 9.0f, -1.0f, 0.0f }, found ) ); // beside it
+	EXPECT_TRUE( !limen::physics::waterAt( world, { 0.0f, -6.0f, 0.0f }, found ) ); // under it
 })

@@ -1,144 +1,144 @@
-#include <uf/engine/gui/gui.h>
-#include <uf/engine/settings/settings.h>
-#include <uf/engine/gui/panel.h>
+#include <limen/engine/gui/gui.h>
+#include <limen/engine/settings/settings.h>
+#include <limen/engine/gui/panel.h>
 #include "common.h"
-#include <uf/engine/scene/scene.h>
-#include <uf/utils/time/time.h>
-#include <uf/utils/io/console.h>
-#include <uf/utils/io/file.h>
-#include <uf/engine/ext.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/io/console.h>
+#include <limen/utils/io/file.h>
+#include <limen/engine/ext.h>
 
 #include <algorithm>
-#include <uf/utils/memory/map.h>
+#include <limen/utils/memory/map.h>
 #include <mutex>
 
 namespace {
-	bool initialized = false; // (the renderer draws what it is given: uf::renderer::overlay)
-	uf::stl::vector<std::pair<uf::stl::string, std::function<void()>>> overlays;
+	bool initialized = false; // (the renderer draws what it is given: limen::renderer::overlay)
+	limen::stl::vector<std::pair<limen::stl::string, std::function<void()>>> overlays;
 	double cardUntil = 0.0;
 	float fixedScale = 0.0f; // 0: auto
 	void releaseImmediate(); // the immediate layer's graphic
 
 	// rects, both fonts, an outline and a clipped block
 	void card() {
-		const auto size = uf::gui::screen();
+		const auto size = limen::gui::screen();
 		const pod::Vector4f panel = { 32, 32, 520, 300 };
-		uf::gui::rect( panel, { 0.05f, 0.06f, 0.09f, 0.85f } );
-		uf::gui::rect( { panel.x, panel.y, panel.z, 4 }, { 0.9f, 0.6f, 0.2f, 1 } );
+		limen::gui::rect( panel, { 0.05f, 0.06f, 0.09f, 0.85f } );
+		limen::gui::rect( { panel.x, panel.y, panel.z, 4 }, { 0.9f, 0.6f, 0.2f, 1 } );
 		float y = panel.y + 12;
-		y += uf::gui::text( { panel.x + 12, y }, "Gui test card", { .size = 32 } ).y;
-		y += uf::gui::text( { panel.x + 12, y }, "Proportional: The quick brown fox jumps over the lazy dog.", { .size = 18 } ).y;
-		y += uf::gui::text( { panel.x + 12, y }, "Monospace:    0123456789 {}[]()<>=+-*/ ;:'\",.?!@#$%^&|~`", { .size = 18, .color = { 0.6f, 0.9f, 0.6f, 1 }, .mono = true } ).y;
-		y += uf::gui::text( { panel.x + 12, y }, "Outlined", { .size = 28, .color = { 1, 0.8f, 0.3f, 1 }, .outline = 1.0f } ).y;
+		y += limen::gui::text( { panel.x + 12, y }, "Gui test card", { .size = 32 } ).y;
+		y += limen::gui::text( { panel.x + 12, y }, "Proportional: The quick brown fox jumps over the lazy dog.", { .size = 18 } ).y;
+		y += limen::gui::text( { panel.x + 12, y }, "Monospace:    0123456789 {}[]()<>=+-*/ ;:'\",.?!@#$%^&|~`", { .size = 18, .color = { 0.6f, 0.9f, 0.6f, 1 }, .mono = true } ).y;
+		y += limen::gui::text( { panel.x + 12, y }, "Outlined", { .size = 28, .color = { 1, 0.8f, 0.3f, 1 }, .outline = 1.0f } ).y;
 		const pod::Vector4f box = { panel.x + 12, y + 6, 240, 48 };
-		uf::gui::rect( box, { 1, 1, 1, 0.1f } );
-		uf::gui::clip( box );
-		uf::gui::text( { box.x - 20, box.y - 6 }, "clipped clipped clipped clipped\nclipped clipped clipped", { .size = 24, .mono = true } );
-		uf::gui::unclip();
-		const auto measured = uf::gui::measure( "measured", { .size = 24 } );
-		uf::gui::rect( { panel.x + 280, y + 6, measured.x, measured.y }, { 0.2f, 0.4f, 1, 0.4f } );
-		uf::gui::text( { panel.x + 280, y + 6 }, "measured", { .size = 24 } );
-		uf::gui::text( { size.x - 220, size.y - 40 }, FMT_FORMAT( "{}x{}", size.x, size.y ), { .size = 20, .mono = true } );
+		limen::gui::rect( box, { 1, 1, 1, 0.1f } );
+		limen::gui::clip( box );
+		limen::gui::text( { box.x - 20, box.y - 6 }, "clipped clipped clipped clipped\nclipped clipped clipped", { .size = 24, .mono = true } );
+		limen::gui::unclip();
+		const auto measured = limen::gui::measure( "measured", { .size = 24 } );
+		limen::gui::rect( { panel.x + 280, y + 6, measured.x, measured.y }, { 0.2f, 0.4f, 1, 0.4f } );
+		limen::gui::text( { panel.x + 280, y + 6 }, "measured", { .size = 24 } );
+		limen::gui::text( { size.x - 220, size.y - 40 }, FMT_FORMAT( "{}x{}", size.x, size.y ), { .size = 20, .mono = true } );
 	}
 }
 
-void uf::gui::initialize() {
+void limen::gui::initialize() {
 	if ( ::initialized ) return;
 	::initialized = true;
-	uf::settings::declare( { "engine.gui.scale", "how big the Gui is: a number, or \"auto\" (the height over 1080)" }, []( uf::settings::Changed& changed ){
-		const auto scale = uf::settings::get( changed.name );
-		uf::gui::scale( scale.is<float>() ? scale.as<float>() : 0.0f );
+	limen::settings::declare( { "engine.gui.scale", "how big the Gui is: a number, or \"auto\" (the height over 1080)" }, []( limen::settings::Changed& changed ){
+		const auto scale = limen::settings::get( changed.name );
+		limen::gui::scale( scale.is<float>() ? scale.as<float>() : 0.0f );
 	} );
-	uf::settings::declare( { "engine.gui.skin", "how the panels look: skins/<name>.json" }, []( uf::settings::Changed& changed ){
-		const auto skin = uf::settings::get( changed.name ).as<uf::stl::string>( "" );
-		if ( !uf::gui::useSkin( skin ) ) UF_MSG_WARNING( "settings: no skin at skins/{}.json", skin );
+	limen::settings::declare( { "engine.gui.skin", "how the panels look: skins/<name>.json" }, []( limen::settings::Changed& changed ){
+		const auto skin = limen::settings::get( changed.name ).as<limen::stl::string>( "" );
+		if ( !limen::gui::useSkin( skin ) ) LIMEN_MSG_WARNING( "settings: no skin at skins/{}.json", skin );
 	} );
-	if ( const auto scale = uf::settings::get( "engine.gui.scale" ); scale.is<float>() ) uf::gui::scale( scale.as<float>() );
-	if ( const auto skin = uf::settings::get( "engine.gui.skin" ); skin.is<uf::stl::string>() ) uf::gui::useSkin( skin.as<uf::stl::string>() );
+	if ( const auto scale = limen::settings::get( "engine.gui.scale" ); scale.is<float>() ) limen::gui::scale( scale.as<float>() );
+	if ( const auto skin = limen::settings::get( "engine.gui.skin" ); skin.is<limen::stl::string>() ) limen::gui::useSkin( skin.as<limen::stl::string>() );
 
-	uf::console::registerCommand( "perf", "The frame's and the threads' cost on screen (F3): `perf [off|on|timeline]`", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
-		const auto& what = arguments.empty() ? uf::stl::string() : arguments[0];
-		uf::gui::perf::show( what == "off" ? 0 : what == "timeline" ? 2 : what == "on" ? 1 : ( uf::gui::perf::shown() + 1 ) % 3 );
+	limen::console::registerCommand( "perf", "The frame's and the threads' cost on screen (F3): `perf [off|on|timeline]`", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string {
+		const auto& what = arguments.empty() ? limen::stl::string() : arguments[0];
+		limen::gui::perf::show( what == "off" ? 0 : what == "timeline" ? 2 : what == "on" ? 1 : ( limen::gui::perf::shown() + 1 ) % 3 );
 		const char* names[] = { "off", "on", "timeline" };
-		return FMT_FORMAT( "perf {}", names[uf::gui::perf::shown()] );
+		return FMT_FORMAT( "perf {}", names[limen::gui::perf::shown()] );
 	});
-	uf::console::registerCommand( "gui", "The Gui: `gui scale [n|auto]`, `gui card [seconds]` (a test card), `gui console [open|close|toggle]`, `gui [panels]` (the panels' Guis: each panel's box), `gui open <file>` (a Gui entity into the scene), `gui skin [name]` (the panels' default look: skins/<name>.json, read again), `gui imgui` (imgui's demo in a panel, or closed)", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
+	limen::console::registerCommand( "gui", "The Gui: `gui scale [n|auto]`, `gui card [seconds]` (a test card), `gui console [open|close|toggle]`, `gui [panels]` (the panels' Guis: each panel's box), `gui open <file>` (a Gui entity into the scene), `gui skin [name]` (the panels' default look: skins/<name>.json, read again), `gui imgui` (imgui's demo in a panel, or closed)", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string {
 		if ( !arguments.empty() && arguments[0] == "console" ) {
-			const auto& how = arguments.size() > 1 ? arguments[1] : uf::stl::string();
-			if ( how == "open" || how == "close" ) uf::gui::console::show( how == "open" );
-			else if ( how == "toggle" ) uf::gui::console::show( !uf::gui::console::opened() );
-			return uf::gui::console::opened() ? "the console is open" : "the console is closed";
+			const auto& how = arguments.size() > 1 ? arguments[1] : limen::stl::string();
+			if ( how == "open" || how == "close" ) limen::gui::console::show( how == "open" );
+			else if ( how == "toggle" ) limen::gui::console::show( !limen::gui::console::opened() );
+			return limen::gui::console::opened() ? "the console is open" : "the console is closed";
 		}
 		if ( !arguments.empty() && arguments[0] == "scale" ) {
-			if ( arguments.size() > 1 ) uf::gui::scale( arguments[1] == "auto" ? 0.0f : (float) std::atof( arguments[1].c_str() ) );
-			return FMT_FORMAT( "scale {:.2f}{}", uf::gui::scale(), ::fixedScale > 0.0f ? "" : " (auto)" );
+			if ( arguments.size() > 1 ) limen::gui::scale( arguments[1] == "auto" ? 0.0f : (float) std::atof( arguments[1].c_str() ) );
+			return FMT_FORMAT( "scale {:.2f}{}", limen::gui::scale(), ::fixedScale > 0.0f ? "" : " (auto)" );
 		}
-		if ( arguments.empty() || arguments[0].empty() || arguments[0] == "panels" ) return uf::gui::describe();
+		if ( arguments.empty() || arguments[0].empty() || arguments[0] == "panels" ) return limen::gui::describe();
 		if ( arguments[0] == "skin" ) {
-			if ( arguments.size() > 1 && !uf::gui::useSkin( arguments[1] ) ) return "error: no skin at skins/" + arguments[1] + ".json";
-			uf::stl::string read;
-			for ( const auto& name : uf::gui::skins() ) read += ( read.empty() ? "" : ", " ) + name;
-			return FMT_FORMAT( "skin {} (read: {})", uf::gui::skin().name, read );
+			if ( arguments.size() > 1 && !limen::gui::useSkin( arguments[1] ) ) return "error: no skin at skins/" + arguments[1] + ".json";
+			limen::stl::string read;
+			for ( const auto& name : limen::gui::skins() ) read += ( read.empty() ? "" : ", " ) + name;
+			return FMT_FORMAT( "skin {} (read: {})", limen::gui::skin().name, read );
 		}
 		if ( arguments.size() > 1 && arguments[0] == "open" ) {
-			if ( uf::scene::scenes.empty() ) return "error: no scene";
-			auto* opened = uf::scene::current().loadChildPointer( arguments[1], true );
+			if ( limen::scene::scenes.empty() ) return "error: no scene";
+			auto* opened = limen::scene::current().loadChildPointer( arguments[1], true );
 			return opened ? FMT_FORMAT( "opened {} ({})", opened->name(), opened->uid() ) : "error: could not open " + arguments[1];
 		}
-		if ( arguments[0] == "imgui" ) return uf::gui::imguiDemo();
+		if ( arguments[0] == "imgui" ) return limen::gui::imguiDemo();
 		if ( !arguments.empty() && arguments[0] == "card" ) {
-			::cardUntil = uf::time::current + ( arguments.size() > 1 ? std::atof( arguments[1].c_str() ) : 10.0 );
+			::cardUntil = limen::time::current + ( arguments.size() > 1 ? std::atof( arguments[1].c_str() ) : 10.0 );
 			return "drawing the test card";
 		}
 		return "error: no `gui " + arguments[0] + "`";
 	});
 }
-void uf::gui::overlay( const uf::stl::string& name, const std::function<void()>& draw ) {
+void limen::gui::overlay( const limen::stl::string& name, const std::function<void()>& draw ) {
 	auto it = std::find_if( ::overlays.begin(), ::overlays.end(), [&]( const auto& o ) { return o.first == name; } );
 	if ( !draw ) { if ( it != ::overlays.end() ) ::overlays.erase( it ); return; }
 	if ( it != ::overlays.end() ) it->second = draw;
 	else ::overlays.emplace_back( name, draw );
 }
-void uf::gui::tick() {
+void limen::gui::tick() {
 	if ( !::initialized ) return;
-	uf::gui::panels();
+	limen::gui::panels();
 	for ( auto& [ _, draw ] : ::overlays ) draw();
-	if ( uf::time::current < ::cardUntil ) ::card();
-	uf::gui::perf::tick();
-	uf::gui::console::tick();
+	if ( limen::time::current < ::cardUntil ) ::card();
+	limen::gui::perf::tick();
+	limen::gui::console::tick();
 }
-void uf::gui::terminate() {
+void limen::gui::terminate() {
 	if ( !::initialized ) return;
 	::initialized = false;
 	::releaseImmediate();
 }
 
-float uf::gui::scale() { return ::fixedScale > 0.0f ? ::fixedScale : std::max( 1.0f, (float) uf::renderer::settings::height / 1080.0f ); }
-void uf::gui::scale( float scale ) { ::fixedScale = std::max( 0.0f, scale ); }
-pod::Vector2f uf::gui::screen() { const float s = uf::gui::scale(); return { (float) uf::renderer::settings::width / s, (float) uf::renderer::settings::height / s }; }
+float limen::gui::scale() { return ::fixedScale > 0.0f ? ::fixedScale : std::max( 1.0f, (float) limen::renderer::settings::height / 1080.0f ); }
+void limen::gui::scale( float scale ) { ::fixedScale = std::max( 0.0f, scale ); }
+pod::Vector2f limen::gui::screen() { const float s = limen::gui::scale(); return { (float) limen::renderer::settings::width / s, (float) limen::renderer::settings::height / s }; }
 
 namespace {
-	uf::stl::vector<uf::stl::string> faces = { "Coolvetica.ttf", "consola.ttf" }; // the proportional, the monospace, then what skins name
+	limen::stl::vector<limen::stl::string> faces = { "Coolvetica.ttf", "consola.ttf" }; // the proportional, the monospace, then what skins name
 }
-int uf::gui::font( const uf::stl::string& file ) {
+int limen::gui::font( const limen::stl::string& file ) {
 	if ( file.empty() ) return -1;
 	for ( size_t i = 0; i < ::faces.size(); ++i ) if ( ::faces[i] == file ) return (int) i;
 	const bool whole = file[0] == '/' || ( file.size() > 1 && file[1] == ':' ); // (a path of its own: a game's font)
-	if ( !uf::io::exists( whole ? file : uf::io::root + "/fonts/" + file ) ) return -1;
+	if ( !limen::io::exists( whole ? file : limen::io::root + "/fonts/" + file ) ) return -1;
 	::faces.emplace_back( file );
 	return (int) ::faces.size() - 1;
 }
 
-#if ( UF_USE_VULKAN || UF_USE_OPENGL || UF_USE_PVR ) && UF_USE_TRUETYPE
-#include <uf/utils/text/glyph.h>
-#include <uf/utils/text/graphic.h>
-#include <uf/utils/image/atlas.h>
-#include <uf/utils/image/image.h>
+#if ( LIMEN_USE_VULKAN || LIMEN_USE_OPENGL || LIMEN_USE_PVR ) && LIMEN_USE_TRUETYPE
+#include <limen/utils/text/glyph.h>
+#include <limen/utils/text/graphic.h>
+#include <limen/utils/image/atlas.h>
+#include <limen/utils/image/image.h>
 
 
 namespace {
 	pod::GlyphSettings faceOf( int font ) { return { .alignment = "", .font = ::faces[font], .size = 64, .spread = 6, .padding = { 6, 6 } }; }
-	const uf::stl::string WHITE = "gui white"; // the atlas' tile solids are drawn on (by a backend that only modulates a texture)
+	const limen::stl::string WHITE = "gui white"; // the atlas' tile solids are drawn on (by a backend that only modulates a texture)
 
 	struct Corner { pod::Vector2f p, uv; pod::Vector4f c; };
 	struct Item {
@@ -159,46 +159,46 @@ namespace {
 		pod::Vector4f colors[4] = {};
 		int batch = -1; // triangles of their own (imgui's): ::batches'
 	};
-	struct Batch { uf::stl::vector<Corner> corners; uf::stl::vector<uint32_t> indices; };
+	struct Batch { limen::stl::vector<Corner> corners; limen::stl::vector<uint32_t> indices; };
 	std::mutex mutex;
-	uf::stl::vector<Item> frame;
-	uf::stl::vector<Batch> batches; // the frame's
+	limen::stl::vector<Item> frame;
+	limen::stl::vector<Batch> batches; // the frame's
 	pod::Vector4f clipping = { 0, 0, -1, -1 };
 
 	pod::Atlas atlas; // the fonts' glyphs
-	uf::renderer::TextureId glyphs = 0; // its texture, the overlay's first
+	limen::renderer::TextureId glyphs = 0; // its texture, the overlay's first
 
 	// images as they are: a texture each, created the first time one is drawn; those of a frame are the overlay's after the glyphs, a slot each (Vulkan's shader's IMAGES)
 	constexpr size_t IMAGE_SLOTS = 256; // (a spawn menu's icons: the array is partially bound, as every pipeline's)
-	struct Picture { uf::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; pod::Image given; }; // given: its pixels when they were handed over, not a file's (what a restart rebuilds it from)
-	uf::stl::unordered_map<uf::stl::string, Picture> pictures;
-	uf::stl::vector<uf::stl::string> framed; // this frame's, slot = index + 1
-	Picture* picture( const uf::stl::string& filename ) {
+	struct Picture { limen::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; pod::Image given; }; // given: its pixels when they were handed over, not a file's (what a restart rebuilds it from)
+	limen::stl::unordered_map<limen::stl::string, Picture> pictures;
+	limen::stl::vector<limen::stl::string> framed; // this frame's, slot = index + 1
+	Picture* picture( const limen::stl::string& filename ) {
 		if ( filename.empty() ) return NULL;
 		auto& p = ::pictures[filename];
-		if ( !p.texture && !p.given.pixels.empty() ) p.texture = uf::renderer::createTexture( p.given );
+		if ( !p.texture && !p.given.pixels.empty() ) p.texture = limen::renderer::createTexture( p.given );
 		else if ( !p.tried ) {
 			p.tried = true;
 			pod::Image image;
-			if ( uf::image::open( image, uf::io::resolveURI( filename ), false ) ) {
-				p.texture = uf::renderer::createTexture( image );
+			if ( limen::image::open( image, limen::io::resolveURI( filename ), false ) ) {
+				p.texture = limen::renderer::createTexture( image );
 				const auto d = image.size;
 				p.size = { (float) d.x, (float) d.y };
-			} else UF_MSG_ERROR( "gui: no image at {}", filename );
+			} else LIMEN_MSG_ERROR( "gui: no image at {}", filename );
 		}
 		return p.size.x > 0.0f ? &p : NULL;
 	}
 	// an image's slot this frame (from 1), 0: no room (under ::mutex)
-	int slotOf( const uf::stl::string& name ) {
+	int slotOf( const limen::stl::string& name ) {
 		auto it = std::find( ::framed.begin(), ::framed.end(), name );
 		if ( it != ::framed.end() ) return (int) ( it - ::framed.begin() ) + 1;
-		if ( ::framed.size() + 1 >= ::IMAGE_SLOTS ) { static bool told = false; if ( !told ) { told = true; UF_MSG_WARNING( "gui: more than {} images in a frame, the rest are not drawn", ::IMAGE_SLOTS - 1 ); } return 0; }
+		if ( ::framed.size() + 1 >= ::IMAGE_SLOTS ) { static bool told = false; if ( !told ) { told = true; LIMEN_MSG_WARNING( "gui: more than {} images in a frame, the rest are not drawn", ::IMAGE_SLOTS - 1 ); } return 0; }
 		::framed.emplace_back( name );
 		return (int) ::framed.size();
 	}
 	size_t seeded = 0; // the faces whose printable ones are in it (with signed distances)
 	struct Metrics { float cap = 0.0f, space = 0.0f; bool measured = false; };
-	uf::stl::vector<Metrics> fonts;
+	limen::stl::vector<Metrics> fonts;
 
 	// small text without an outline is drawn from glyphs rasterized at its size (signed distances blur and thin out there)
 	const float BITMAP_BELOW = 20.5f;
@@ -213,21 +213,21 @@ namespace {
 		if ( m.measured ) return m;
 		m.measured = true;
 		const auto face = ::faceOf( font );
-		if ( const auto* h = uf::glyph::metrics( 'H', face ) ) m.cap = (float) h->bearing.y;
-		if ( const auto* s = uf::glyph::metrics( ' ', face ) ) m.space = (float) s->advance.x;
+		if ( const auto* h = limen::glyph::metrics( 'H', face ) ) m.cap = (float) h->bearing.y;
+		if ( const auto* s = limen::glyph::metrics( ' ', face ) ) m.space = (float) s->advance.x;
 		if ( m.cap <= 0.0f ) m.cap = face.size * 0.7f;
 		if ( m.space <= 0.0f ) m.space = face.size * 0.3f;
 		return m;
 	}
 	// lays out a string from `at`; with `out` the glyphs are added to it. Returns its size
-	pod::Vector2f layout( const pod::Vector2f& at, const uf::stl::string& string, const uf::gui::Style& style, uf::stl::vector<Item>* out ) {
+	pod::Vector2f layout( const pod::Vector2f& at, const limen::stl::string& string, const limen::gui::Style& style, limen::stl::vector<Item>* out ) {
 		const int font = style.font >= 0 && style.font < (int) ::faces.size() ? style.font : style.mono ? 1 : 0;
 		const auto& m = metricsOf( font );
 		const float scale = style.size / (float) ::faceOf( font ).size;
 		const float line = std::ceil( style.size * 1.25f );
 		const float cap = m.cap * scale;
 		// (a backend with no signed distances has every glyph rasterized at its size)
-		const uint16_t pixels = ( !uf::renderer::caps().overlayShapes || ( style.outline <= 0.0f && style.size < BITMAP_BELOW ) ) ? (uint16_t) std::max( 6l, std::lround( style.size ) ) : 0;
+		const uint16_t pixels = ( !limen::renderer::caps().overlayShapes || ( style.outline <= 0.0f && style.size < BITMAP_BELOW ) ) ? (uint16_t) std::max( 6l, std::lround( style.size ) ) : 0;
 		const auto settings = settingsOf( font, pixels );
 		const float glyphScale = style.size / (float) settings.size;
 		float x = at.x, baseline = at.y + ( line - cap ) * 0.5f + cap, width = 0.0f;
@@ -239,7 +239,7 @@ namespace {
 			if ( c == '\t' ) { x += m.space * scale * 4.0f; continue; }
 			if ( c == ' ' ) { x += m.space * scale; continue; }
 			if ( c < 32 || c > 126 ) c = '?';
-			const auto* g = uf::glyph::metrics( c, settings );
+			const auto* g = limen::glyph::metrics( c, settings );
 			if ( !g ) continue;
 			if ( out ) {
 				Item item;
@@ -262,8 +262,8 @@ namespace {
 		return { width, line * lines };
 	}
 	// cuts a convex shape's corners (and their uvs) to the clip, a half-plane at a time: what is left, 0 to n + 4 corners
-	uf::stl::vector<Corner> cutPolygon( const Corner* corners, size_t n, const pod::Vector4f& clip ) {
-		uf::stl::vector<Corner> poly( corners, corners + n ), next;
+	limen::stl::vector<Corner> cutPolygon( const Corner* corners, size_t n, const pod::Vector4f& clip ) {
+		limen::stl::vector<Corner> poly( corners, corners + n ), next;
 		if ( clip.z < 0.0f ) return poly;
 		// (inside: x >= clip.x, x <= clip.x + w, y >= clip.y, y <= clip.y + h)
 		const auto side = [&]( const Corner& c, int edge ) {
@@ -297,43 +297,43 @@ namespace {
 		return true;
 	}
 	void releaseImmediate() {
-		uf::renderer::destroyTexture( ::glyphs ); ::glyphs = 0;
-		for ( auto& [ _, p ] : ::pictures ) uf::renderer::destroyTexture( p.texture );
+		limen::renderer::destroyTexture( ::glyphs ); ::glyphs = 0;
+		for ( auto& [ _, p ] : ::pictures ) limen::renderer::destroyTexture( p.texture );
 		::pictures.clear(); ::framed.clear();
 	}
 }
 
 // asked in Gui pixels, kept in the screen's (a glyph is rasterized at the size it is drawn at)
 namespace {
-	uf::gui::Style scaled( const uf::gui::Style& style, float s ) { auto out = style; out.size *= s; return out; }
+	limen::gui::Style scaled( const limen::gui::Style& style, float s ) { auto out = style; out.size *= s; return out; }
 }
-void uf::gui::rect( const pod::Vector4f& box, const pod::Vector4f& color ) {
+void limen::gui::rect( const pod::Vector4f& box, const pod::Vector4f& color ) {
 	if ( box.z <= 0.0f || box.w <= 0.0f || color.w <= 0.0f ) return;
-	const float s = uf::gui::scale();
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	Item item; item.box = box * s; item.color = color; item.clip = ::clipping;
 	::frame.emplace_back( item );
 }
-void uf::gui::rounded( const pod::Vector4f& box, const pod::Vector4f& color, float radius, float width ) {
-	if ( radius <= 0.0f && width <= 0.0f ) return uf::gui::rect( box, color );
+void limen::gui::rounded( const pod::Vector4f& box, const pod::Vector4f& color, float radius, float width ) {
+	if ( radius <= 0.0f && width <= 0.0f ) return limen::gui::rect( box, color );
 	if ( box.z <= 0.0f || box.w <= 0.0f || color.w <= 0.0f ) return;
-	const float s = uf::gui::scale();
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	Item item; item.box = box * s; item.color = color; item.clip = ::clipping;
 	item.round = std::min( std::max( 0.0f, radius ) * s, std::min( item.box.z, item.box.w ) * 0.5f ); item.ring = std::max( 0.0f, width ) * s;
 	::frame.emplace_back( item );
 }
-void uf::gui::quad( const pod::Vector2f& a, const pod::Vector2f& b, const pod::Vector2f& c, const pod::Vector2f& d, const pod::Vector4f& color ) {
+void limen::gui::quad( const pod::Vector2f& a, const pod::Vector2f& b, const pod::Vector2f& c, const pod::Vector2f& d, const pod::Vector4f& color ) {
 	if ( color.w <= 0.0f ) return;
-	const float s = uf::gui::scale();
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	Item item; item.quad = true; item.color = color; item.clip = ::clipping;
 	item.corners[0] = a * s; item.corners[1] = b * s; item.corners[2] = c * s; item.corners[3] = d * s;
 	::frame.emplace_back( item );
 }
-void uf::gui::gradient( const pod::Vector4f& box, const pod::Vector4f colors[4] ) {
+void limen::gui::gradient( const pod::Vector4f& box, const pod::Vector4f colors[4] ) {
 	if ( box.z <= 0.0f || box.w <= 0.0f ) return;
-	const float s = uf::gui::scale();
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	Item item; item.quad = true; item.shaded = true; item.clip = ::clipping;
 	item.corners[0] = pod::Vector2f{ box.x, box.y } * s; item.corners[1] = pod::Vector2f{ box.x + box.z, box.y } * s;
@@ -341,16 +341,16 @@ void uf::gui::gradient( const pod::Vector4f& box, const pod::Vector4f colors[4] 
 	for ( int i = 0; i < 4; ++i ) item.colors[i] = colors[i];
 	::frame.emplace_back( item );
 }
-void uf::gui::line( const pod::Vector2f& a, const pod::Vector2f& b, float width, const pod::Vector4f& color ) {
+void limen::gui::line( const pod::Vector2f& a, const pod::Vector2f& b, float width, const pod::Vector4f& color ) {
 	const pod::Vector2f along = b - a;
 	const float length = std::sqrt( along.x * along.x + along.y * along.y );
 	if ( length <= 1.0e-4f ) return;
 	const pod::Vector2f side = pod::Vector2f{ -along.y, along.x } * ( width * 0.5f / length );
-	uf::gui::quad( a + side, b + side, b - side, a - side, color );
+	limen::gui::quad( a + side, b + side, b - side, a - side, color );
 }
-void uf::gui::image( const pod::Vector4f& box, const uf::stl::string& filename, const pod::Vector4f& uv, const pod::Vector4f& color, float turn, const pod::Vector2f& pivot ) {
+void limen::gui::image( const pod::Vector4f& box, const limen::stl::string& filename, const pod::Vector4f& uv, const pod::Vector4f& color, float turn, const pod::Vector2f& pivot ) {
 	if ( box.z <= 0.0f || box.w <= 0.0f || color.w <= 0.0f || !::picture( filename ) ) return;
-	const float s = uf::gui::scale();
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	const int slot = ::slotOf( filename );
 	if ( !slot ) return;
@@ -369,25 +369,25 @@ void uf::gui::image( const pod::Vector4f& box, const uf::stl::string& filename, 
 	}
 	::frame.emplace_back( item );
 }
-void uf::gui::lost() {
+void limen::gui::lost() {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	::glyphs = 0;
 	for ( auto& [ _, p ] : ::pictures ) { p.texture = 0; if ( p.given.pixels.empty() ) p.tried = false; }
 }
-pod::Vector2f uf::gui::imageSize( const uf::stl::string& filename ) {
+pod::Vector2f limen::gui::imageSize( const limen::stl::string& filename ) {
 	const auto* p = ::picture( filename );
 	return p ? p->size : pod::Vector2f{};
 }
-void uf::gui::image( const uf::stl::string& name, const uint8_t* rgba, const pod::Vector2ui& size ) {
+void limen::gui::image( const limen::stl::string& name, const uint8_t* rgba, const pod::Vector2ui& size ) {
 	if ( name.empty() || !rgba || size.x == 0 || size.y == 0 ) return;
 	auto& p = ::pictures[name];
-	uf::image::load( p.given, rgba, size, 8, 4 );
-	if ( p.texture ) uf::renderer::updateTexture( p.texture, p.given ); // (a frame in flight keeps the one it draws)
-	else p.texture = uf::renderer::createTexture( p.given );
+	limen::image::load( p.given, rgba, size, 8, 4 );
+	if ( p.texture ) limen::renderer::updateTexture( p.texture, p.given ); // (a frame in flight keeps the one it draws)
+	else p.texture = limen::renderer::createTexture( p.given );
 	p.size = { (float) size.x, (float) size.y };
 	p.tried = true;
 }
-void uf::gui::triangles( const uf::stl::vector<Vertex>& vertices, const uf::stl::vector<uint32_t>& indices, const uf::stl::string& image, const pod::Vector4f& clip ) {
+void limen::gui::triangles( const limen::stl::vector<Vertex>& vertices, const limen::stl::vector<uint32_t>& indices, const limen::stl::string& image, const pod::Vector4f& clip ) {
 	if ( vertices.empty() || indices.size() < 3 ) return;
 	if ( !image.empty() && !::picture( image ) ) return;
 	std::lock_guard<std::mutex> lock( ::mutex );
@@ -408,24 +408,24 @@ void uf::gui::triangles( const uf::stl::vector<Vertex>& vertices, const uf::stl:
 	batch.indices = indices;
 	::frame.emplace_back( item );
 }
-pod::Vector2f uf::gui::text( const pod::Vector2f& at, const uf::stl::string& string, const Style& style ) {
-	const float s = uf::gui::scale();
+pod::Vector2f limen::gui::text( const pod::Vector2f& at, const limen::stl::string& string, const Style& style ) {
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	return ::layout( at * s, string, ::scaled( style, s ), &::frame ) / s;
 }
-pod::Vector2f uf::gui::measure( const uf::stl::string& string, const Style& style ) {
-	const float s = uf::gui::scale();
+pod::Vector2f limen::gui::measure( const limen::stl::string& string, const Style& style ) {
+	const float s = limen::gui::scale();
 	std::lock_guard<std::mutex> lock( ::mutex );
 	return ::layout( {}, string, ::scaled( style, s ), NULL ) / s;
 }
-float uf::gui::lineHeight( const Style& style ) { const float s = uf::gui::scale(); return std::ceil( style.size * s * 1.25f ) / s; }
-void uf::gui::clip( const pod::Vector4f& box ) { const float s = uf::gui::scale(); std::lock_guard<std::mutex> lock( ::mutex ); ::clipping = box * s; }
-void uf::gui::unclip() { std::lock_guard<std::mutex> lock( ::mutex ); ::clipping = { 0, 0, -1, -1 }; }
-pod::Vector4f uf::gui::clipping() { const float s = uf::gui::scale(); std::lock_guard<std::mutex> lock( ::mutex ); return ::clipping.z < 0.0f ? ::clipping : ::clipping / s; }
+float limen::gui::lineHeight( const Style& style ) { const float s = limen::gui::scale(); return std::ceil( style.size * s * 1.25f ) / s; }
+void limen::gui::clip( const pod::Vector4f& box ) { const float s = limen::gui::scale(); std::lock_guard<std::mutex> lock( ::mutex ); ::clipping = box * s; }
+void limen::gui::unclip() { std::lock_guard<std::mutex> lock( ::mutex ); ::clipping = { 0, 0, -1, -1 }; }
+pod::Vector4f limen::gui::clipping() { const float s = limen::gui::scale(); std::lock_guard<std::mutex> lock( ::mutex ); return ::clipping.z < 0.0f ? ::clipping : ::clipping / s; }
 
 namespace {
 	// a round box's outline from its top left corner's arc on, `segments` a corner (screen y is down: the top left's goes from left to up)
-	void roundOutline( const pod::Vector4f& box, float radius, size_t segments, uf::stl::vector<pod::Vector2f>& out ) {
+	void roundOutline( const pod::Vector4f& box, float radius, size_t segments, limen::stl::vector<pod::Vector2f>& out ) {
 		out.clear();
 		radius = std::min( std::max( 0.0f, radius ), std::min( box.z, box.w ) * 0.5f );
 		const pod::Vector2f centres[4] = { { box.x + radius, box.y + radius }, { box.x + box.z - radius, box.y + radius }, { box.x + box.z - radius, box.y + box.w - radius }, { box.x + radius, box.y + box.w - radius } };
@@ -436,10 +436,10 @@ namespace {
 	}
 }
 // the frame's items as triangles for the renderer's overlay: what it cannot draw itself (signed distances, round boxes) as plain ones
-void uf::gui::flush() {
-	uf::stl::vector<Item> items;
-	uf::stl::vector<Batch> batches;
-	uf::stl::vector<uf::stl::string> images;
+void limen::gui::flush() {
+	limen::stl::vector<Item> items;
+	limen::stl::vector<Batch> batches;
+	limen::stl::vector<limen::stl::string> images;
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );
 		items.swap( ::frame );
@@ -448,51 +448,51 @@ void uf::gui::flush() {
 		images.swap( ::framed );
 	}
 	if ( !::initialized ) return;
-	const bool shapes = uf::renderer::caps().overlayShapes;
+	const bool shapes = limen::renderer::caps().overlayShapes;
 
 	// every glyph asked for in the atlas (with signed distances the printable ones up front, so it is rarely rebuilt), and the white tile
 	bool dirty = false;
-	if ( !uf::atlas::has( ::atlas, ::WHITE ) ) {
+	if ( !limen::atlas::has( ::atlas, ::WHITE ) ) {
 		pod::Image white;
-		const uf::stl::vector<uint8_t> texels( 4 * 4 * 4, 255 );
-		uf::image::load( white, texels.data(), { 4, 4 }, 8, 4 );
-		uf::atlas::add( ::atlas, white, ::WHITE );
+		const limen::stl::vector<uint8_t> texels( 4 * 4 * 4, 255 );
+		limen::image::load( white, texels.data(), { 4, 4 }, 8, 4 );
+		limen::atlas::add( ::atlas, white, ::WHITE );
 		dirty = true;
 	}
-	uf::stl::map<std::pair<int, uint16_t>, uf::stl::vector<pod::GlyphBox>> wanted; // by font and size
-	if ( shapes ) for ( int font = (int) ::seeded; font < (int) ::faces.size(); ++font ) for ( uint64_t c = 33; c < 127; ++c ) { pod::GlyphBox g; g.code = c; wanted[{ font, 0 }].emplace_back( g ); uf::glyph::metrics( c, ::faceOf( font ) ); }
+	limen::stl::map<std::pair<int, uint16_t>, limen::stl::vector<pod::GlyphBox>> wanted; // by font and size
+	if ( shapes ) for ( int font = (int) ::seeded; font < (int) ::faces.size(); ++font ) for ( uint64_t c = 33; c < 127; ++c ) { pod::GlyphBox g; g.code = c; wanted[{ font, 0 }].emplace_back( g ); limen::glyph::metrics( c, ::faceOf( font ) ); }
 	::seeded = ::faces.size();
 	for ( const auto& item : items ) if ( item.font >= 0 ) { pod::GlyphBox g; g.code = item.code; wanted[{ item.font, item.pixels }].emplace_back( g ); }
 	bool packed = false;
-	for ( const auto& [ key, boxes ] : wanted ) { const bool generated = uf::glyph::generateAtlas( boxes, settingsOf( key.first, key.second ), ::atlas ); packed = packed || generated; }
-	if ( dirty && !packed ) uf::atlas::generate( ::atlas );
+	for ( const auto& [ key, boxes ] : wanted ) { const bool generated = limen::glyph::generateAtlas( boxes, settingsOf( key.first, key.second ), ::atlas ); packed = packed || generated; }
+	if ( dirty && !packed ) limen::atlas::generate( ::atlas );
 	if ( dirty || packed || !::glyphs ) {
-		if ( ::glyphs ) uf::renderer::updateTexture( ::glyphs, ::atlas.image );
-		else ::glyphs = uf::renderer::createTexture( ::atlas.image, uf::renderer::TextureUsage::COVERAGE );
+		if ( ::glyphs ) limen::renderer::updateTexture( ::glyphs, ::atlas.image );
+		else ::glyphs = limen::renderer::createTexture( ::atlas.image, limen::renderer::TextureUsage::COVERAGE );
 	}
-	uf::stl::vector<uf::renderer::TextureId> textures = { ::glyphs };
+	limen::stl::vector<limen::renderer::TextureId> textures = { ::glyphs };
 	for ( const auto& name : images ) { auto it = ::pictures.find( name ); textures.emplace_back( it != ::pictures.end() ? it->second.texture : 0 ); }
 
-	const pod::Vector2f white = uf::atlas::mapUv( ::atlas, pod::Vector2f{ 0.5f, 0.5f }, ::WHITE );
-	uf::stl::vector<uf::renderer::OverlayVertex> vertices;
-	uf::stl::vector<uint32_t> indices;
+	const pod::Vector2f white = limen::atlas::mapUv( ::atlas, pod::Vector2f{ 0.5f, 0.5f }, ::WHITE );
+	limen::stl::vector<limen::renderer::OverlayVertex> vertices;
+	limen::stl::vector<uint32_t> indices;
 	vertices.reserve( items.size() * 4 ); indices.reserve( items.size() * 6 );
-	const auto fan = [&]( const uf::stl::vector<Corner>& poly, const pod::Vector2f& style ) {
+	const auto fan = [&]( const limen::stl::vector<Corner>& poly, const pod::Vector2f& style ) {
 		if ( poly.size() < 3 ) return;
 		const uint32_t i = (uint32_t) vertices.size();
-		for ( const auto& k : poly ) vertices.emplace_back( uf::renderer::OverlayVertex{ k.p, k.uv, k.c, style, {} } );
+		for ( const auto& k : poly ) vertices.emplace_back( limen::renderer::OverlayVertex{ k.p, k.uv, k.c, style, {} } );
 		for ( uint32_t k = 1; k + 1 < (uint32_t) poly.size(); ++k ) indices.insert( indices.end(), { i, i + k, i + k + 1 } ); // (a fan: what is left of a convex shape is convex)
 	};
 	const auto box = [&]( pod::Vector4f b, pod::Vector4f uv, const pod::Vector4f& color, const pod::Vector4f& clip, const pod::Vector2f& style, const pod::Vector4f& shape ) {
 		if ( !::cut( b, uv, clip ) ) return;
 		const uint32_t i = (uint32_t) vertices.size();
-		vertices.emplace_back( uf::renderer::OverlayVertex{ { b.x, b.y }, { uv.x, uv.y }, color, style, shape } );
-		vertices.emplace_back( uf::renderer::OverlayVertex{ { b.x + b.z, b.y }, { uv.z, uv.y }, color, style, shape } );
-		vertices.emplace_back( uf::renderer::OverlayVertex{ { b.x + b.z, b.y + b.w }, { uv.z, uv.w }, color, style, shape } );
-		vertices.emplace_back( uf::renderer::OverlayVertex{ { b.x, b.y + b.w }, { uv.x, uv.w }, color, style, shape } );
+		vertices.emplace_back( limen::renderer::OverlayVertex{ { b.x, b.y }, { uv.x, uv.y }, color, style, shape } );
+		vertices.emplace_back( limen::renderer::OverlayVertex{ { b.x + b.z, b.y }, { uv.z, uv.y }, color, style, shape } );
+		vertices.emplace_back( limen::renderer::OverlayVertex{ { b.x + b.z, b.y + b.w }, { uv.z, uv.w }, color, style, shape } );
+		vertices.emplace_back( limen::renderer::OverlayVertex{ { b.x, b.y + b.w }, { uv.x, uv.w }, color, style, shape } );
 		indices.insert( indices.end(), { i, i + 1, i + 2, i, i + 2, i + 3 } );
 	};
-	uf::stl::vector<pod::Vector2f> outer, inner;
+	limen::stl::vector<pod::Vector2f> outer, inner;
 	for ( const auto& item : items ) {
 		const pod::Vector2f imaged = item.image > 0 ? pod::Vector2f{ 4.0f, (float) item.image } : pod::Vector2f{ 0, 0 };
 		if ( item.batch >= 0 ) {
@@ -505,7 +505,7 @@ void uf::gui::flush() {
 				// (most are inside their clip: as they are)
 				if ( in( tri[0] ) && in( tri[1] ) && in( tri[2] ) ) {
 					const uint32_t i = (uint32_t) vertices.size();
-					for ( const auto& k : tri ) vertices.emplace_back( uf::renderer::OverlayVertex{ k.p, k.uv, k.c, imaged, {} } );
+					for ( const auto& k : tri ) vertices.emplace_back( limen::renderer::OverlayVertex{ k.p, k.uv, k.c, imaged, {} } );
 					indices.insert( indices.end(), { i, i + 1, i + 2 } );
 					continue;
 				}
@@ -526,7 +526,7 @@ void uf::gui::flush() {
 			const size_t segments = item.round < 0.5f ? 1 : (size_t) std::min( 8.0f, std::max( 2.0f, std::ceil( item.round / 3.0f ) ) );
 			::roundOutline( item.box, item.round, segments, outer );
 			const pod::Vector4f hole = { item.box.x + item.ring, item.box.y + item.ring, item.box.z - item.ring * 2.0f, item.box.w - item.ring * 2.0f };
-			uf::stl::vector<Corner> poly;
+			limen::stl::vector<Corner> poly;
 			if ( item.ring <= 0.0f || hole.z <= 0.0f || hole.w <= 0.0f ) {
 				for ( const auto& p : outer ) poly.emplace_back( Corner{ p, white, item.color } );
 				fan( ::cutPolygon( poly.data(), poly.size(), item.clip ), { 0, 0 } );
@@ -541,8 +541,8 @@ void uf::gui::flush() {
 			continue;
 		}
 		if ( item.font >= 0 ) {
-			const auto hash = FMT_FORMAT( "{}", uf::glyph::hashSettings( item.code, settingsOf( item.font, item.pixels ) ) );
-			const auto a = uf::atlas::mapUv( ::atlas, pod::Vector2f{ 0, 0 }, hash ), b = uf::atlas::mapUv( ::atlas, pod::Vector2f{ 1, 1 }, hash );
+			const auto hash = FMT_FORMAT( "{}", limen::glyph::hashSettings( item.code, settingsOf( item.font, item.pixels ) ) );
+			const auto a = limen::atlas::mapUv( ::atlas, pod::Vector2f{ 0, 0 }, hash ), b = limen::atlas::mapUv( ::atlas, pod::Vector2f{ 1, 1 }, hash );
 			const pod::Vector4f uv = { a.x, a.y, b.x, b.y };
 			if ( shapes || item.outline <= 0.0f ) { box( item.box, uv, item.color, item.clip, { item.pixels ? 3.0f : item.outline > 0.0f ? 2.0f : 1.0f, item.outline }, {} ); continue; }
 			// the dark edge with no signed distances: the glyph again around it, as far as the shader's edge reaches (2.4 texels of 64 an outline)
@@ -554,24 +554,24 @@ void uf::gui::flush() {
 		if ( item.image > 0 ) { box( item.box, item.uv, item.color, item.clip, imaged, {} ); continue; }
 		box( item.box, { white.x, white.y, white.x, white.y }, item.color, item.clip, { 0, 0 }, {} );
 	}
-	uf::renderer::overlay( uf::renderer::Overlay{ vertices, indices, textures } );
+	limen::renderer::overlay( limen::renderer::Overlay{ vertices, indices, textures } );
 }
 #else
-void uf::gui::rect( const pod::Vector4f&, const pod::Vector4f& ) {}
-void uf::gui::rounded( const pod::Vector4f&, const pod::Vector4f&, float, float ) {}
-void uf::gui::gradient( const pod::Vector4f&, const pod::Vector4f[4] ) {}
-void uf::gui::quad( const pod::Vector2f&, const pod::Vector2f&, const pod::Vector2f&, const pod::Vector2f&, const pod::Vector4f& ) {}
-void uf::gui::line( const pod::Vector2f&, const pod::Vector2f&, float, const pod::Vector4f& ) {}
-pod::Vector2f uf::gui::text( const pod::Vector2f&, const uf::stl::string&, const Style& ) { return {}; }
-pod::Vector2f uf::gui::measure( const uf::stl::string&, const Style& ) { return {}; }
-float uf::gui::lineHeight( const Style& style ) { return style.size * 1.25f; }
-void uf::gui::clip( const pod::Vector4f& ) {}
-void uf::gui::unclip() {}
-pod::Vector4f uf::gui::clipping() { return { 0, 0, -1, -1 }; }
-void uf::gui::flush() {}
-void uf::gui::image( const pod::Vector4f&, const uf::stl::string&, const pod::Vector4f&, const pod::Vector4f&, float, const pod::Vector2f& ) {}
-pod::Vector2f uf::gui::imageSize( const uf::stl::string& ) { return {}; }
-void uf::gui::image( const uf::stl::string&, const uint8_t*, const pod::Vector2ui& ) {}
-void uf::gui::triangles( const uf::stl::vector<Vertex>&, const uf::stl::vector<uint32_t>&, const uf::stl::string&, const pod::Vector4f& ) {}
+void limen::gui::rect( const pod::Vector4f&, const pod::Vector4f& ) {}
+void limen::gui::rounded( const pod::Vector4f&, const pod::Vector4f&, float, float ) {}
+void limen::gui::gradient( const pod::Vector4f&, const pod::Vector4f[4] ) {}
+void limen::gui::quad( const pod::Vector2f&, const pod::Vector2f&, const pod::Vector2f&, const pod::Vector2f&, const pod::Vector4f& ) {}
+void limen::gui::line( const pod::Vector2f&, const pod::Vector2f&, float, const pod::Vector4f& ) {}
+pod::Vector2f limen::gui::text( const pod::Vector2f&, const limen::stl::string&, const Style& ) { return {}; }
+pod::Vector2f limen::gui::measure( const limen::stl::string&, const Style& ) { return {}; }
+float limen::gui::lineHeight( const Style& style ) { return style.size * 1.25f; }
+void limen::gui::clip( const pod::Vector4f& ) {}
+void limen::gui::unclip() {}
+pod::Vector4f limen::gui::clipping() { return { 0, 0, -1, -1 }; }
+void limen::gui::flush() {}
+void limen::gui::image( const pod::Vector4f&, const limen::stl::string&, const pod::Vector4f&, const pod::Vector4f&, float, const pod::Vector2f& ) {}
+pod::Vector2f limen::gui::imageSize( const limen::stl::string& ) { return {}; }
+void limen::gui::image( const limen::stl::string&, const uint8_t*, const pod::Vector2ui& ) {}
+void limen::gui::triangles( const limen::stl::vector<Vertex>&, const limen::stl::vector<uint32_t>&, const limen::stl::string&, const pod::Vector4f& ) {}
 namespace { void releaseImmediate() {} }
 #endif

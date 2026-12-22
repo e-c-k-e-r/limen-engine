@@ -1,5 +1,5 @@
-#include <uf/config.h>
-#if UF_USE_DC_TEXCONV
+#include <limen/config.h>
+#if LIMEN_USE_DC_TEXCONV
 
 #include <fstream>
 #include <iostream>
@@ -73,10 +73,10 @@ static void blitImage(Image& dst,const Image& src,int ox,int oy){
 	}
 }
 
-bool generatePreview(const uf::stl::string& texFile,
-					 const uf::stl::string& palFile,
-					 const uf::stl::string& previewFile,
-					 const uf::stl::string& codeUsageFile) {
+bool generatePreview(const limen::stl::string& texFile,
+					 const limen::stl::string& palFile,
+					 const limen::stl::string& previewFile,
+					 const limen::stl::string& codeUsageFile) {
 	char magic[4];
 	int16_t width,height;
 	int32_t textureType,textureSize;
@@ -85,7 +85,7 @@ bool generatePreview(const uf::stl::string& texFile,
 
 	std::ifstream in(texFile,std::ios::binary);
 	if(!in.is_open()) {
-		UF_MSG_ERROR("Cannot open {}", texFile);
+		LIMEN_MSG_ERROR("Cannot open {}", texFile);
 		return false;
 	}
 	in.read(magic,4);
@@ -94,17 +94,17 @@ bool generatePreview(const uf::stl::string& texFile,
 	in.read((char*)&textureType,4);
 	in.read((char*)&textureSize,4);
 	if(std::memcmp(magic,TEXTURE_MAGIC,4)!=0) {
-		UF_MSG_ERROR("Bad texture magic");
+		LIMEN_MSG_ERROR("Bad texture magic");
 	}
-	uf::stl::vector<uint8_t> data(textureSize);
+	limen::stl::vector<uint8_t> data(textureSize);
 	in.read((char*)data.data(),textureSize);
 	in.close();
 
 	if(textureType&FLAG_STRIDED) width=(textureType&31)*32;
 	int pixelFormat=(textureType>>PIXELFORMAT_SHIFT)&PIXELFORMAT_MASK;
 
-	uf::stl::vector<Image> decoded;
-	uf::stl::vector<Image> usage;
+	limen::stl::vector<Image> decoded;
+	limen::stl::vector<Image> usage;
 
 	if(textureType&FLAG_STRIDED) {
 		Image img(width,height);

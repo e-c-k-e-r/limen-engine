@@ -1,20 +1,20 @@
-#if UF_USE_VULKAN
+#if LIMEN_USE_VULKAN
 
-#include <uf/ext/vulkan/vulkan.h>
-#include <uf/ext/vulkan/rendermodes/rendertarget.h>
+#include <limen/ext/vulkan/vulkan.h>
+#include <limen/ext/vulkan/rendermodes/rendertarget.h>
 #include "../backend.h"
-#include <uf/ext/vulkan/initializers.h>
-#include <uf/utils/window/window.h>
-#include <uf/utils/math/physics.h>
-#include <uf/utils/graphic/graphic.h>
-#include <uf/ext/vulkan/graphic.h>
-#include <uf/engine/graph/graph.h>
-#include <uf/utils/camera/camera.h>
-#include <uf/engine/ext.h>
-#include <uf/utils/io/fmt.h>
-#include <uf/ext/openvr/openvr.h>
+#include <limen/ext/vulkan/initializers.h>
+#include <limen/utils/window/window.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/graphic/graphic.h>
+#include <limen/ext/vulkan/graphic.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/engine/ext.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/ext/openvr/openvr.h>
 
-const uf::stl::string ext::vulkan::RenderTargetRenderMode::getType() const {
+const limen::stl::string ext::vulkan::RenderTargetRenderMode::getType() const {
 	return "RenderTarget";
 }
 
@@ -32,7 +32,7 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 
 	// a shadow map draws the graphics that name no render mode
 	// the light set the target on its tick, before this runs in the frame it registers; a pass for a name no graphic has draws nothing
-	this->setTarget( metadata.type == "depth" ? uf::stl::string("") : this->getName() );
+	this->setTarget( metadata.type == "depth" ? limen::stl::string("") : this->getName() );
 	uint8_t msaa = ext::vulkan::sampleCount(metadata.samples);
 	if ( metadata.subpasses == 0 ) metadata.subpasses = 1;
 	renderTarget.device = &device;
@@ -109,19 +109,19 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 	renderTarget.initialize( device );
 
 	if ( blitter.process ) {
-		uf::Mesh mesh;
+		limen::Mesh mesh;
 		mesh.vertex.count = 3;
 
 		blitter.device = &device;
 		blitter.material.device = &device;
 		blitter.initializeMesh( mesh );
 		{
-			uf::stl::string vertexShaderFilename = uf::io::root+"/shaders/display/renderTarget/vert.spv";
-			uf::stl::string fragmentShaderFilename = uf::io::root+"/shaders/display/renderTarget/frag.spv";
-			if ( settings::pipelines::postProcess ) fragmentShaderFilename = uf::string::replace( fragmentShaderFilename, "frag", "postProcess.frag" );
+			limen::stl::string vertexShaderFilename = limen::io::root+"/shaders/display/renderTarget/vert.spv";
+			limen::stl::string fragmentShaderFilename = limen::io::root+"/shaders/display/renderTarget/frag.spv";
+			if ( settings::pipelines::postProcess ) fragmentShaderFilename = limen::string::replace( fragmentShaderFilename, "frag", "postProcess.frag" );
 			blitter.material.initializeShaders({
-				{uf::io::resolveURI(vertexShaderFilename), VK_SHADER_STAGE_VERTEX_BIT},
-				{uf::io::resolveURI(fragmentShaderFilename), VK_SHADER_STAGE_FRAGMENT_BIT}
+				{limen::io::resolveURI(vertexShaderFilename), VK_SHADER_STAGE_VERTEX_BIT},
+				{limen::io::resolveURI(fragmentShaderFilename), VK_SHADER_STAGE_FRAGMENT_BIT}
 			});
 		}
 
@@ -139,10 +139,10 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 				}
 			}
 		}
-	#if UF_USE_OPENVR
+	#if LIMEN_USE_OPENVR
 		if ( ext::openvr::enabled && metadata.vr ) {
-			uf::stl::string vertexShaderFilename = uf::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.vert.spv", uf::io::root, metadata.views == 2 ? "stereo" : "flat"));
-			uf::stl::string fragmentShaderFilename = uf::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.frag.spv", uf::io::root, metadata.views == 2 ? "stereo" : "flat"));
+			limen::stl::string vertexShaderFilename = limen::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.vert.spv", limen::io::root, metadata.views == 2 ? "stereo" : "flat"));
+			limen::stl::string fragmentShaderFilename = limen::io::resolveURI(FMT_FORMAT("{}/shaders/display/vr/{}.frag.spv", limen::io::root, metadata.views == 2 ? "stereo" : "flat"));
 
 			blitter.material.attachShader(vertexShaderFilename, ext::vulkan::enums::Shader::VERTEX, "vr");
 			blitter.material.attachShader(fragmentShaderFilename, ext::vulkan::enums::Shader::FRAGMENT, "vr");
@@ -158,8 +158,8 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 				transform.scale = { 1, -1, 1 };
 				transform.orientation = {0, 0, 0, 1};
 				metadata.camera.transform = transform;
-				uf::camera::projection( metadata.camera, ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(0, 0.001f, 0.0f) ), 0 );
-				uf::camera::projection( metadata.camera, ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(1, 0.001f, 0.0f) ), 1 );
+				limen::camera::projection( metadata.camera, ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(0, 0.001f, 0.0f) ), 0 );
+				limen::camera::projection( metadata.camera, ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(1, 0.001f, 0.0f) ), 1 );
 			}
 		}
 	#endif
@@ -173,7 +173,7 @@ void ext::vulkan::RenderTargetRenderMode::build( bool resized ) {
 
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
-	auto mips = uf::vector::mips( pod::Vector2ui{ width, height } );
+	auto mips = limen::vector::mips( pod::Vector2ui{ width, height } );
 
 	// (re)initialize pipelines
 	if ( blitter.process ) {
@@ -183,7 +183,7 @@ void ext::vulkan::RenderTargetRenderMode::build( bool resized ) {
 		blitter.update( blitter.descriptor );
 	}
 	
-#if UF_USE_OPENVR
+#if LIMEN_USE_OPENVR
 	if ( ext::openvr::enabled && metadata.vr ) {
 		auto descriptor = blitter.descriptor;
 		descriptor.pipeline = "vr";
@@ -212,10 +212,10 @@ void ext::vulkan::RenderTargetRenderMode::tick() {
 	if ( rebuild && blitter.process ) {
 		this->build( resized );
 	}
-#if UF_USE_OPENVR
+#if LIMEN_USE_OPENVR
 	if ( ext::openvr::enabled && metadata.vr ) {
 		auto& shader = blitter.material.getShader("vertex", "vr");
-		uf::camera::update( metadata.camera );
+		limen::camera::update( metadata.camera );
 		if ( shader.hasUniform("UBO") ) {
 			shader.updateBuffer( (const void*) &metadata.camera.viewport, sizeof(pod::Camera::Viewports), shader.getUniformBuffer("UBO") );
 		}
@@ -242,7 +242,7 @@ void ext::vulkan::RenderTargetRenderMode::render() {
 
 	this->executed = true;
 }
-void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::vector<ext::vulkan::Graphic*>& graphics ) {
+void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics ) {
 	// destroy if exists
 	uint32_t width = this->width > 0 ? this->width : (ext::vulkan::settings::width * this->scale);
 	uint32_t height = this->height > 0 ? this->height : (ext::vulkan::settings::height * this->scale);
@@ -250,10 +250,10 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 	VkCommandBufferBeginInfo cmdBufInfo = ext::vulkan::initializers::commandBufferBeginInfo();
 	cmdBufInfo.flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
 
-	auto& scene = uf::scene::current();
+	auto& scene = limen::scene::current();
 
-	uf::stl::vector<VkClearValue> clearValues;
-	float depthClear = uf::matrix::reverseInfiniteProjection ? 0.0f : 1.0f;
+	limen::stl::vector<VkClearValue> clearValues;
+	float depthClear = limen::matrix::reverseInfiniteProjection ? 0.0f : 1.0f;
 	for ( auto graphic : graphics ) {
 		auto descriptor = bindGraphicDescriptor(graphic->descriptor);
 		depthClear = descriptor.depth.max;
@@ -273,7 +273,7 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 		auto& commandBuffer = commands[frame];
 		VK_CHECK_RESULT(vkBeginCommandBuffer(commandBuffer, &cmdBufInfo));
 		this->gpuTimestamp( commandBuffer, frame, true );
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "begin" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "begin" );
 		{
 
 			VkRenderPassBeginInfo renderPassBeginInfo = {};
@@ -307,14 +307,14 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 
 			// pre-renderpass commands
 			VK_COMMAND_BUFFER_CALLBACK( CALLBACK_BEGIN, commandBuffer, frame, {
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[begin]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[begin]" );
 			} );
 
 			if ( this->getName() == "Compute" ) {
 				for ( auto graphic : graphics ) {
 					if ( graphic->descriptor.renderMode != this->getTarget() ) continue;
 					if ( graphic->descriptor.pipeline != ext::vulkan::settings::pipelines::names::rt ) continue;
-					device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", graphic->descriptor.pipeline) );
+					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", graphic->descriptor.pipeline) );
 					graphic->record( commandBuffer );
 				}
 			} else {
@@ -339,9 +339,9 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 							descriptor.bind.depth = 1;
 							descriptor.bind.point = VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
 						} else {
-							UF_MSG_DEBUG_IN(Render, "Aux pipeline: {}", pipeline);
+							LIMEN_MSG_DEBUG_IN(Render, "Aux pipeline: {}", pipeline);
 						}
-						device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", pipeline) );
+						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", pipeline) );
 						graphic->record( commandBuffer, descriptor, 0, pipeline == ext::vulkan::settings::pipelines::names::culling ? MIN(renderTarget.views,6) : MIN(subpasses,6), frame );
 					}
 				}
@@ -352,7 +352,7 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 					vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 1, &after, 0, nullptr, 0, nullptr );
 				}
 
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "renderPass[begin]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::BEGIN, "renderPass[begin]" );
 				vkCmdBeginRenderPass(commandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 					vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 					vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
@@ -361,30 +361,30 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 						for ( auto graphic : graphics ) {
 							if ( graphic->descriptor.renderMode != this->getTarget() ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentPass);
-							device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
 							graphic->record( commandBuffer, descriptor, currentPass, currentDraw++, frame );
 						}
 
 						VK_COMMAND_BUFFER_CALLBACK( currentPass, commandBuffer, frame, {
-							device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("callback[{}]", currentPass) );
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("callback[{}]", currentPass) );
 						} );
 
 						if ( currentPass + 1 < subpasses ) {
-							device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "nextSubpass" );
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "nextSubpass" );
 							vkCmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
 						}
 					}
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "renderPass[end]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "renderPass[end]" );
 				vkCmdEndRenderPass(commandBuffer);
 			}
 			
 			// post-renderpass commands
 			VK_COMMAND_BUFFER_CALLBACK( CALLBACK_END, commandBuffer, frame, {
-				device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[end]" );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "callback[end]" );
 			} );
 
 		}
-		device->UF_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "end" );
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "end" );
 		this->gpuTimestamp( commandBuffer, frame, false );
 		VK_CHECK_RESULT(vkEndCommandBuffer(commandBuffer));
 	}
