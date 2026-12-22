@@ -57,6 +57,8 @@ namespace uf {
 		// (valve://maps/x.bsp: scene://maps/x.pack); exportLayoutOf: that as data/ lays it out. Another file under data/ is its own
 		uf::stl::string UF_API exportOf( const uf::stl::string& source, bool packed = true );
 		uf::stl::string UF_API exportLayoutOf( const uf::stl::string& source, bool packed = true );
+		// a model's name without its form, what its export and what is named after it are named by: maps/x.bsp, maps/x/graph.json, maps/x.pack/graph.json are maps/x
+		uf::stl::string UF_API exportBase( const uf::stl::string& source );
 		// a file, or its export where this build can't read it or where what has its export is over what has it (a game's archives)
 		uf::stl::string UF_API readable( const uf::stl::string& uri );
 		// converts an image or sound to the Dreamcast's .dtex or .adp in cache://, which a disc is staged from, unless a newer one is there,

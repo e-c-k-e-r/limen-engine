@@ -242,7 +242,10 @@ void uf::geom::load( uf::graph::ImportContext& import, const uf::stl::string& fi
 	}
 	uf::asset::processIO( import.reads, false, true ); // material images queued by uf::graph::linkMaterial
 	// no STs of its own: unwrap every mesh unless the loader sets none; the stock "meshes" means all of them here
-	if ( import.importer.unwrap != uf::graph::Importer::NONE ) import.importer.unwrap = uf::graph::Importer::ALL;
+	if ( import.importer.unwrap != uf::graph::Importer::NONE ) {
+		import.importer.unwrap = uf::graph::Importer::ALL;
+		uf::graph::builderOf( import ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::ALL ); // (said, so its export reads back the same)
+	}
 	uf::graph::postprocess( import );
 }
 

@@ -159,6 +159,7 @@ namespace {
 			if ( !spawned || uf::graph::despawned( root, node ) ) continue; // detached: frozen as it left
 			auto& entity = *spawned;
 			if ( frozen && uf::object::persists( entity ) ) continue;
+			if ( !frozen && metadata.grounding.count( entity.getUid() ) ) continue; // its ground is not in: thawed when it is
 			if ( entity.frozen() == frozen ) continue;
 			uf::object::freeze( entity, frozen );
 			++changed;
@@ -209,6 +210,8 @@ namespace {
 			if ( metadata.drawRooms[draw].empty() ) metadata.regions.map.overlapping( metadata.drawMap.at( (uf::region::Id) draw ).bounds, metadata.drawRooms[draw] );
 			metadata.orphans += metadata.drawRooms[draw].empty();
 		}
+		metadata.roomDraws.assign( metadata.regions.map.size(), {} );
+		for ( size_t draw = 0; draw < lo.size(); ++draw ) for ( const auto room : metadata.drawRooms[draw] ) metadata.roomDraws[room].push_back( (uint32_t) draw );
 		metadata.drawCount = lo.size();
 	}
 
@@ -251,6 +254,134 @@ namespace {
 		}
 	}
 
+	// a graph node's mesh body whose mesh is in, as its graph makes it (uf::graph::reload): until then it is ground, or a body, still to come
+	bool bodyMade( uf::Object& entity ) {
+		if ( !entity.hasComponent<pod::PhysicsBody>() ) return false;
+		const auto& collider = entity.getComponent<pod::PhysicsBody>().collider;
+		if ( collider.type != pod::ShapeType::MESH && collider.type != pod::ShapeType::CONVEX_HULL ) return false;
+		return collider.mesh.mesh && collider.mesh.mesh->vertex.count > 0 && collider.mesh.bvh && !collider.mesh.bvh->indices.empty();
+	}
+	struct Box { pod::Vector3f lo, hi; };
+	// the scene's graphs' static mesh bodies still to be made, by where their meshes will be; whether any mesh body is still to be made
+	bool unmadeGround( uf::Object& scene, uf::stl::vector<Box>& out ) {
+		bool any = false;
+		scene.process( [&]( uf::Entity* e ) {
+			auto& root = e->as<uf::Object>();
+			const auto* instance = uf::graph::instanceOf( std::as_const( root ) );
+			if ( !instance ) return;
+			const auto& model = *instance->model;
+			auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( root ).primitives.map;
+			for ( int32_t node = 0; node < (int32_t) model.nodes.size(); ++node ) {
+				auto* entity = instance->entityOf( node );
+				const int32_t mesh = model.nodes[node].mesh;
+				if ( !entity || mesh < 0 || mesh >= (int32_t) model.meshes.size() || uf::graph::despawned( root, node ) ) continue;
+				const auto& physics = uf::ObjectBehavior::physicsOf( *entity );
+				if ( !physics.ofItsMesh() || ::bodyMade( *entity ) ) continue;
+				any = true;
+				if ( physics.mass != 0.0f ) continue; // what moves is looked at itself
+				const auto found = primitives.find( model.meshes[mesh] );
+				if ( found == primitives.end() ) continue;
+				const auto matrix = uf::transform::model( entity->getComponent<pod::Transform<>>(), true );
+				const float far = std::numeric_limits<float>::max();
+				Box box = { { far, far, far }, { -far, -far, -far } };
+				for ( const auto& primitive : found->second ) {
+					const auto& bounds = primitive.instance.bounds;
+					if ( !( bounds.min.x <= bounds.max.x && bounds.min.y <= bounds.max.y && bounds.min.z <= bounds.max.z ) ) continue;
+					for ( int corner = 0; corner < 8; ++corner ) {
+						const pod::Vector3f point = { corner & 1 ? bounds.max.x : bounds.min.x, corner & 2 ? bounds.max.y : bounds.min.y, corner & 4 ? bounds.max.z : bounds.min.z };
+						const auto at = uf::matrix::multiply( matrix, point, 1.0f );
+						box.lo = uf::vector::min( box.lo, at ); box.hi = uf::vector::max( box.hi, at );
+					}
+				}
+				if ( box.lo.x <= box.hi.x ) out.push_back( box );
+			}
+		});
+		return any;
+	}
+	// a member's region's activity keeps it frozen (`regions.freeze`)
+	bool activityHolds( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& entity ) {
+		if ( !metadata.settings.freeze ) return false;
+		uf::Object* root = NULL;
+		const auto* node = uf::graph::nodeOf( entity, &root );
+		if ( !node || !root || root != ::rootOf( metadata ) ) return false;
+		const auto index = node - uf::graph::modelOf( *root ).nodes.data();
+		if ( index < 0 || index >= (ptrdiff_t) metadata.regions.regionOf.size() || metadata.regions.regionOf[index] == uf::region::NONE ) return false;
+		const auto state = metadata.activity.state( metadata.regions.regionOf[index] );
+		return state == uf::region::Streamer::UNLOADED || state == uf::region::Streamer::UNLOADING;
+	}
+	// thaws what was frozen for its ground, all of it (streaming off)
+	void ungrounded( ext::WorldRegionBehavior::Metadata& metadata ) {
+		for ( const auto uid : metadata.grounding ) if ( auto* entity = uf::Entity::find( uid ) ) if ( !::activityHolds( metadata, entity->as<uf::Object>() ) ) uf::object::freeze( entity->as<uf::Object>(), false );
+		metadata.grounding.clear();
+	}
+}
+// rings nest, at load too, before the first step of what is made where the world has not come yet. Its ground: the world draws of its region (its room
+// or cluster; else the draws about where it is), wanted and in memory, and any graph's static mesh body still to be made under it; a mesh body of its
+// own is in too. Looked at every tick while a graph is read, a draw came or went, or a mesh body is still to come, else every `cooldown` for what moved
+void ext::WorldRegionBehavior::settle( uf::Object& self ) {
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& scene = uf::scene::getCurrentScene();
+	const double now = uf::time::current;
+	if ( metadata.built || now >= metadata.ground.retry ) {
+		::findRegions( self );
+		if ( !metadata.built ) metadata.ground.retry = now + std::max( metadata.settings.cooldown, 2.0f );
+	}
+	auto* root = metadata.built ? ::rootOf( metadata ) : NULL;
+	if ( root && uf::graph::worldDrawCount( *root ) != metadata.drawCount ) ::buildDraws( metadata, *root );
+	const bool draws = root && metadata.drawCount > 0;
+	uf::stl::vector<uint8_t> in( draws ? metadata.drawCount : 0, 0 );
+	size_t resident = 0;
+	for ( size_t draw = 0; draw < in.size(); ++draw ) {
+		in[draw] = ( !metadata.settings.stream || draw >= metadata.drawLevels.size() || metadata.drawLevels[draw] >= 0 ) && ::drawInMemory( *root, draw );
+		resident += in[draw];
+	}
+	if ( !uf::graph::reading() && resident == metadata.ground.resident && !metadata.ground.pending && now < metadata.ground.next ) return;
+	metadata.ground.resident = resident;
+	metadata.ground.next = now + metadata.settings.cooldown;
+	uf::stl::vector<::Box> unmade;
+	metadata.ground.pending = ::unmadeGround( scene, unmade );
+	std::erase_if( metadata.grounding, []( size_t uid ) { return !uf::Entity::find( uid ); } );
+
+	const pod::Vector3f offset = root && root->hasComponent<pod::Transform<>>() ? uf::transform::flatten( root->getComponent<pod::Transform<>>() ).position : pod::Vector3f{};
+	const float slack = metadata.settings.slack;
+	// under a box: inside it across, and not all of it above
+	const auto under = [&]( const pod::Vector3f& lo, const pod::Vector3f& hi, const pod::Vector3f& at, float top ) {
+		return at.x >= lo.x - slack && at.x <= hi.x + slack && at.z >= lo.z - slack && at.z <= hi.z + slack && lo.y <= top;
+	};
+	auto& controller = scene.getController();
+	size_t froze = 0, thawed = 0;
+	scene.process( [&]( uf::Entity* e ) {
+		auto& entity = e->as<uf::Object>();
+		if ( &entity == &controller || !entity.hasComponent<pod::PhysicsBody>() ) return; // (the viewer is held, see holdViewer)
+		const auto& body = entity.getComponent<pod::PhysicsBody>();
+		if ( !body.world || ( body.inverseMass == 0.0f && !( body.activity.frozen && body.activity.frozenInverseMass > 0.0f ) ) ) return; // what never moves
+		const auto at = uf::transform::flatten( entity.getComponent<pod::Transform<>>() ).position;
+		const bool bounded = body.bounds.min.x <= body.bounds.max.x && body.bounds.min.y <= body.bounds.max.y;
+		const float top = bounded ? body.bounds.max.y : at.y;
+		bool settled = !uf::ObjectBehavior::physicsOf( entity ).ofItsMesh() || ::bodyMade( entity );
+		if ( settled && draws ) {
+			const auto local = at - offset;
+			const auto region = metadata.regions.map.locate( local, slack );
+			if ( region != uf::region::NONE && region < metadata.roomDraws.size() && !metadata.roomDraws[region].empty() ) {
+				for ( const auto draw : metadata.roomDraws[region] ) if ( !in[draw] ) { settled = false; break; }
+			} else for ( size_t draw = 0; draw < in.size() && settled; ++draw ) {
+				const auto& bounds = metadata.drawMap.at( (uf::region::Id) draw ).bounds;
+				if ( !in[draw] && under( bounds.lo, bounds.hi, local, top - offset.y ) ) settled = false;
+			}
+		}
+		for ( size_t i = 0; i < unmade.size() && settled; ++i ) if ( under( unmade[i].lo, unmade[i].hi, at, top ) ) settled = false;
+		const auto uid = entity.getUid();
+		if ( !settled ) {
+			metadata.grounding.insert( uid );
+			if ( !entity.frozen() ) { uf::object::freeze( entity, true ); ++froze; }
+		} else if ( metadata.grounding.erase( uid ) && !::activityHolds( metadata, entity ) ) {
+			uf::object::freeze( entity, false );
+			++thawed;
+		}
+	});
+	if ( metadata.settings.debug.log && ( froze || thawed ) ) UF_MSG_DEBUG_IN( Scene, "Regions: {} frozen and {} thawed by the ground under them ({} held, {} draws of {} in, {} static bodies to come)", froze, thawed, metadata.grounding.size(), resident, metadata.drawCount, unmade.size() );
+}
+namespace {
 	struct DrawProvider : uf::region::Provider {
 		ext::WorldRegionBehavior::Metadata& metadata;
 		explicit DrawProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
@@ -844,7 +975,7 @@ namespace {
 			for ( const auto& [ name, seen ] : names ) out += FMT_FORMAT( "\n  {} ({}: {})", name, seen.first, seen.second );
 			return out;
 		}
-		if ( !metadata.built ) return "no regions: no graph in the scene has any";
+		if ( !metadata.built ) return FMT_FORMAT( "no regions: no graph in the scene has any grounded={}", metadata.grounding.size() );
 		const auto at = viewerOf( metadata );
 		const auto viewer = metadata.regions.map.locate( at, metadata.settings.slack );
 		if ( !arguments.empty() && arguments[0] == "compare" ) {
@@ -1275,7 +1406,7 @@ namespace {
 		size_t portals = 0;
 		for ( uf::region::Id id = 0; id < metadata.regions.map.size(); ++id ) portals += metadata.regions.map.neighbours( id ).size();
 		out << "policy=" << metadata.settings.policy << " load=" << metadata.streamer.settings.load << " keep=" << metadata.streamer.settings.keep << " regions=" << metadata.regions.map.size() << " portals=" << portals / 2 << " unresolved=" << metadata.regions.unresolved
-			<< " resident=" << metadata.streamer.count( uf::region::Streamer::RESIDENT ) << " viewer=" << ( viewer == uf::region::NONE ? -1 : (long long) metadata.regions.map.at( viewer ).key ) << " loads=" << metadata.stats.loads << " unloads=" << metadata.stats.unloads << " evict=" << ( metadata.settings.evict ? "on" : "off" ) << " evicted=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::evictedMeshes( *root ) : (size_t) 0; }() ) << " loading=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::loadingMeshes( *root ) : (size_t) 0; }() ) << " evicted_kib=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::evictedBytes( *root ) / 1024 : (size_t) 0; }() ) << " freeze=" << ( metadata.settings.freeze ? "on" : "off" ) << " frozen=" << ( [&]{ auto* root = rootOf( metadata ); size_t n = 0; if ( root ) { for ( auto& list : metadata.regions.members ) for ( int32_t node : list ) if ( auto* entity = uf::graph::entityOf( *root, node ) ) n += entity->frozen(); } return n; }() ) << " despawn=" << ( metadata.settings.despawn ? "on" : "off" ) << " taken=" << metadata.entityStats.taken << "/" << metadata.entityStats.refused << " brought=" << metadata.entityStats.brought << " bringing=" << metadata.bringing.size() << " made=" << metadata.entityStats.respawned << " bring_ms=" << metadata.entityStats.worst << "/" << metadata.entityStats.total << " node_ms=" << metadata.entityStats.worstNode << " node=" << metadata.entityStats.worstName << " records=" << metadata.records.size() << " waiting=" << metadata.waiting.size() << " away=" << ( metadata.settings.entities.away == ext::WorldRegionBehavior::Away::DETACH ? "detach" : "destroy" ) << " kept=" << ::detachedCount( metadata ) << " stream=" << ( metadata.settings.stream ? "on" : "off" ) << " draws=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::worldDrawsResident( *root ) : (size_t) 0; }() ) << "/" << metadata.drawCount << " orphans=" << metadata.orphans << " hide=" << ( metadata.settings.hide ? "on" : "off" ) << " hidden=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::hiddenCount( uf::graph::ofHolder<uf::graph::Drawn>( *root ) ) : (size_t) 0; }() ) << "\n";
+			<< " resident=" << metadata.streamer.count( uf::region::Streamer::RESIDENT ) << " viewer=" << ( viewer == uf::region::NONE ? -1 : (long long) metadata.regions.map.at( viewer ).key ) << " loads=" << metadata.stats.loads << " unloads=" << metadata.stats.unloads << " evict=" << ( metadata.settings.evict ? "on" : "off" ) << " evicted=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::evictedMeshes( *root ) : (size_t) 0; }() ) << " loading=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::loadingMeshes( *root ) : (size_t) 0; }() ) << " evicted_kib=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::evictedBytes( *root ) / 1024 : (size_t) 0; }() ) << " freeze=" << ( metadata.settings.freeze ? "on" : "off" ) << " frozen=" << ( [&]{ auto* root = rootOf( metadata ); size_t n = 0; if ( root ) { for ( auto& list : metadata.regions.members ) for ( int32_t node : list ) if ( auto* entity = uf::graph::entityOf( *root, node ) ) n += entity->frozen(); } return n; }() ) << " despawn=" << ( metadata.settings.despawn ? "on" : "off" ) << " taken=" << metadata.entityStats.taken << "/" << metadata.entityStats.refused << " brought=" << metadata.entityStats.brought << " bringing=" << metadata.bringing.size() << " made=" << metadata.entityStats.respawned << " bring_ms=" << metadata.entityStats.worst << "/" << metadata.entityStats.total << " node_ms=" << metadata.entityStats.worstNode << " node=" << metadata.entityStats.worstName << " records=" << metadata.records.size() << " waiting=" << metadata.waiting.size() << " away=" << ( metadata.settings.entities.away == ext::WorldRegionBehavior::Away::DETACH ? "detach" : "destroy" ) << " kept=" << ::detachedCount( metadata ) << " stream=" << ( metadata.settings.stream ? "on" : "off" ) << " draws=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::worldDrawsResident( *root ) : (size_t) 0; }() ) << "/" << metadata.drawCount << " orphans=" << metadata.orphans << " hide=" << ( metadata.settings.hide ? "on" : "off" ) << " hidden=" << ( [&]{ auto* root = rootOf( metadata ); return root ? uf::graph::hiddenCount( uf::graph::ofHolder<uf::graph::Drawn>( *root ) ) : (size_t) 0; }() ) << " grounded=" << metadata.grounding.size() << "\n";
 		uf::stl::vector<uf::region::Score> resident;
 		for ( auto id : metadata.streamer.active() ) resident.push_back( { id, 0.0f } );
 		out << "resident:"; keys( resident ); out << "\n";
@@ -1302,7 +1433,8 @@ void ext::WorldRegionBehavior::initialize( uf::Object& self ) {
 	// detached entities go with it; on scene unload the scene is still whole here
 	this->addHook( "entity:Destroy.%UID%", [&](){ ::letGo( metadata ); });
 }
-void ext::WorldRegionBehavior::tick( uf::Object& self ) {
+// the rings about the viewer, every `cooldown`
+static void lookAround( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
 	auto& scene = uf::scene::getCurrentScene();
 	if ( scene.getController().getUid() == scene.getUid() ) return; // nobody to look from yet
@@ -1324,9 +1456,16 @@ void ext::WorldRegionBehavior::tick( uf::Object& self ) {
 	look( self );
 	if ( metadata.settings.debug.draw ) drawRegions( metadata );
 }
+void ext::WorldRegionBehavior::tick( uf::Object& self ) {
+	::lookAround( self );
+	// after the look, before the step: what lost its ground in it is frozen before it would fall; streamed or not, what is held is let go as its ground comes
+	const auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	if ( metadata.settings.stream || !metadata.grounding.empty() ) ext::WorldRegionBehavior::settle( self );
+}
 void ext::WorldRegionBehavior::render( uf::Object& self ){}
 void ext::WorldRegionBehavior::destroy( uf::Object& self ){
 	::letGo( this->getComponent<ext::WorldRegionBehavior::Metadata>() ); // destroyed without removal first: detached entities go now
+	::ungrounded( this->getComponent<ext::WorldRegionBehavior::Metadata>() ); // what it held for its ground goes on as it is
 	holdViewer( this->getComponent<ext::WorldRegionBehavior::Metadata>(), false ); // nobody is left to let it go
 	auto& list = instances();
 	list.erase( std::remove( list.begin(), list.end(), &self ), list.end() );

@@ -7,7 +7,7 @@
 
 namespace {
 	constexpr uint32_t MAGIC = 0x47524655; // "UFRG"
-	constexpr uint16_t VERSION = 10; // others are refused; 9: names without the model's key, an image's wrap, no samplers; 10: a player's start time
+	constexpr uint16_t VERSION = 11; // others are refused; 9: names without the model's key, an image's wrap, no samplers; 10: a player's start time; 11: names left unkeyed
 }
 
 const uf::property::Table& uf::graph::Manifest::Range::properties() {
@@ -304,6 +304,7 @@ const uf::property::Table& uf::graph::Manifest::properties() {
 		UF_PROPERTY( players, "players", "clips played on one skin each" ),
 		UF_PROPERTY( nodes, "nodes", "nodes" ),
 		UF_PROPERTY( root, "root", "its root" ),
+		UF_PROPERTY( shared, "shared", "names read as they are, not under the reader's key" ),
 	} );
 	return table;
 }

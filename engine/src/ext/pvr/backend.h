@@ -161,6 +161,7 @@ namespace ext {
 			Frame frame; // the last one sent
 			uf::raster::Buffer<uint32_t> image; // what the reference drew of it (the PC's)
 			struct { size_t headers = 0, vertices = 0, items = 0; } counts; // the last frame's
+			struct { size_t now = 0, most = 0; } texels; // bytes of images it holds in main memory (coverage ones' alpha, a conversion's scratch): now, and at most
 		};
 		State& state();
 

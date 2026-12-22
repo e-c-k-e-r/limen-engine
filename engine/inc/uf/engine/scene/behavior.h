@@ -18,6 +18,7 @@ namespace uf {
 				size_t hash;
 				// a scene of one file (scenes/<name>.pack): it, and the mounts of its roots over data/ (for as long as the scene is)
 				uf::stl::string pack;
+				uf::stl::string folder; // where its own files are known: the scene's folder they were exported from, so they keep their IDs
 				uf::stl::vector<size_t> packed;
 			} mount;
 		);

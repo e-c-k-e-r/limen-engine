@@ -81,7 +81,8 @@ namespace uf {
 		// its encoding, per the mount that has it (a pack's entry is by its table, whatever its name): "" by its name
 		uf::stl::string UF_API format( const uf::stl::string& path );
 		
-		pod::Mount UF_API createDiskMount( const uf::stl::string& uri, int priority = 0 );
+		// a disk folder (the uri's path) read under `point` of the uri's prefix, as a pack mounts at a point: `scene://` + `dev/` reads dev/scene.json from it
+		pod::Mount UF_API createDiskMount( const uf::stl::string& uri, int priority = 0, const uf::stl::string& point = "" );
 		// where a path is on disk, and whether it is (by the mount that has it, or, when none does yet, the first of its prefix)
 		uf::stl::string UF_API resolveBase( const uf::stl::string& path );
 		bool UF_API isPhysical( const uf::stl::string& path );

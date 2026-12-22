@@ -275,8 +275,10 @@ namespace {
 	uf::stl::string describe() {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
-		uf::stl::string out = FMT_FORMAT( "drawables={} textures={} video memory free={} KB, last frame: draws={} headers={} vertices={} (opaque {}, punch-through {}, translucent {} parameters)",
-			s.drawables.size(), s.textures.size(), vram::available() / 1024, s.counts.items, s.counts.headers, s.counts.vertices,
+		size_t resident = 0; // (the textures in video memory: not a data one's)
+		s.textures.each( [&]( uint32_t, Texture& t ) { resident += t.memory != vram::NONE || std::any_of( std::begin( t.faceMemory ), std::end( t.faceMemory ), []( uint32_t m ) { return m != vram::NONE; } ); } );
+		uf::stl::string out = FMT_FORMAT( "drawables={} textures={} ({} in video memory) video memory free={} KB, texels in main memory {:.1f} KB (most {:.1f} KB), last frame: draws={} headers={} vertices={} (opaque {}, punch-through {}, translucent {} parameters)",
+			s.drawables.size(), s.textures.size(), resident, vram::available() / 1024, s.texels.now / 1024.0, s.texels.most / 1024.0, s.counts.items, s.counts.headers, s.counts.vertices,
 			s.frame.lists[(uint8_t) List::OP].size(), s.frame.lists[(uint8_t) List::PT].size(), s.frame.lists[(uint8_t) List::TR].size() );
 	#if UF_ENV_DREAMCAST
 		// (the PVR's own times, not a timer about a pass; the vertex buffer's use is set when a registration ends, so the last is a frame behind)

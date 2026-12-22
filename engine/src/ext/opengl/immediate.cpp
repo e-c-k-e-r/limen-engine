@@ -29,6 +29,7 @@ namespace {
 	}
 	void load( Entry& entry, const uf::Image& image ) {
 		entry.texture = ext::opengl::Texture2D{};
+		if ( entry.desc.usage == uf::renderer::TextureUsage::DATA ) return; // (fixed function samples base colours, blend textures and lightmaps only: none made, drawn as no texture)
 		const auto size = image.getDimensions();
 		if ( entry.desc.layers > 1 && size.y % entry.desc.layers == 0 ) {
 			// (its layers stacked down the image)

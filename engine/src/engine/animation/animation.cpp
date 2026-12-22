@@ -844,6 +844,7 @@ void uf::animator::rigRagdoll( uf::Object& root, const pod::Node& node, bool sta
 		if ( found == resources.animations.map.end() ) {
 			UF_MSG_WARNING( "The ragdoll's start animation is not one of the graph's: {}", described.animation );
 		} else {
+			::readClip( root, found->first, found->second ); // a streamed clip is read as one played is
 			const float time = described.time;
 			size_t placed = 0;
 			for ( auto& channel : found->second.channels ) {

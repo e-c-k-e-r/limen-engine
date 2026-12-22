@@ -190,6 +190,10 @@ namespace uf {
 		};
 		// a pack's, or a folder's; false: it has none
 		bool UF_API manifestOf( const uf::stl::string& uri, Manifest& );
+		// where a scene exports (the owner's rule): its map's export, uf::asset::exportOf, when the map is its own (in the scene's `folder`, or from a
+		// mounted game: a map is its scene); else, another scene's map or none, scene://<name>.pack, unpacked scene://<name>/graph.json; read from a
+		// pack (`from`), back to it. "" for a scene that needs its name and has none
+		uf::stl::string UF_API scenePackOf( const uf::stl::string& name, const uf::stl::string& folder, const uf::stl::string& map, bool packed = true, const uf::stl::string& from = "" );
 		uf::stl::vector<uint8_t> UF_API bytesOf( const Manifest& );
 		uf::stl::string UF_API jsonOf( const Manifest& );
 

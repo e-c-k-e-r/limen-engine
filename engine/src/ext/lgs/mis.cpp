@@ -616,9 +616,9 @@ void ext::lgs::loadMis( uf::graph::ImportContext& import, const uf::stl::string&
 	}
 
 	// disable postprocessing flags
-	if ( filename.starts_with("game://") && import.exporter.path.empty() ) import.exporter.enabled = false; // no export from the game's archives without an `exporter.path`
+	if ( filename.starts_with("game://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives are written only to `exporter.path` or into a pack
 	import.importer.unwrap = uf::graph::Importer::NONE; // the mission has its lightmap uvs
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ); // and its lightmaps
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // and its lightmaps; said, so its export reads back the same
 
 	uf::graph::postprocess(import);
 }

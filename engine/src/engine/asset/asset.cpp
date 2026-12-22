@@ -390,21 +390,18 @@ namespace {
 		return ( loader && loader->type == uf::asset::Type::GRAPH ) || extension == "pack" || uf::io::filename( uri ).starts_with( "graph." );
 	}
 }
-namespace {
-	// a model's export name without its form: maps/x.bsp, maps/x/graph.json, maps/x.pack/graph.json are maps/x
-	uf::stl::string exportBase( const uf::stl::string& source ) {
-		auto base = uf::io::normalize( source );
-		const auto slash = base.find_last_of( '/' );
-		if ( uf::io::filename( base ).starts_with( "graph." ) ) base.resize( slash ); // an unpacked export
-		else if ( const auto dot = base.find_last_of( '.' ); dot != uf::stl::string::npos && ( slash == uf::stl::string::npos || dot > slash ) ) base.resize( dot );
-		if ( uf::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // inside a pack: the pack
-		return base;
-	}
+uf::stl::string uf::asset::exportBase( const uf::stl::string& source ) {
+	auto base = uf::io::normalize( source );
+	const auto slash = base.find_last_of( '/' );
+	if ( uf::io::filename( base ).starts_with( "graph." ) ) base.resize( slash ); // an unpacked export
+	else if ( const auto dot = base.find_last_of( '.' ); dot != uf::stl::string::npos && ( slash == uf::stl::string::npos || dot > slash ) ) base.resize( dot );
+	if ( uf::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // inside a pack: the pack
+	return base;
 }
 uf::stl::string uf::asset::exportLayoutOf( const uf::stl::string& source, bool packed ) {
 	if ( source.empty() ) return "";
 	const bool graph = ::isGraph( source );
-	const auto base = graph ? ::exportBase( source ) : uf::io::normalize( source );
+	const auto base = graph ? uf::asset::exportBase( source ) : uf::io::normalize( source );
 	auto layout = uf::vfs::layoutOf( base );
 	if ( layout.empty() ) {
 		uf::stl::string prefix, relative;
@@ -420,7 +417,7 @@ uf::stl::string uf::asset::exportLayoutOf( const uf::stl::string& source, bool p
 uf::stl::string uf::asset::exportOf( const uf::stl::string& source, bool packed ) {
 	if ( source.empty() ) return "";
 	// under data/: beside it, by its own scheme
-	if ( !uf::vfs::layoutOf( source ).empty() ) return !::isGraph( source ) ? source : ::exportBase( source ) + ( packed ? ".pack" : "/graph.json" );
+	if ( !uf::vfs::layoutOf( source ).empty() ) return !::isGraph( source ) ? source : uf::asset::exportBase( source ) + ( packed ? ".pack" : "/graph.json" );
 	return uf::vfs::uriOf( uf::asset::exportLayoutOf( source, packed ) );
 }
 uf::stl::string uf::asset::readable( const uf::stl::string& uri ) {

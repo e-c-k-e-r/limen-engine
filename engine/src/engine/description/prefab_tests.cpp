@@ -51,6 +51,17 @@ TEST(Prefab_ATemplatesChangeReachesItsInstances, {
 
 // a prefab's entities are made in each instance, the instance's `entities.<id>` over each, under its `parent`; each is known through the instance
 // (scene.json#7/1) (`test Prefab`)
+// a prefab a builder names (an importer's `/light.json`) is the description a file's import of it is, by one resolved name, so a graph's JSON written with
+// it reads back the same
+TEST(Prefab_ABuildersPrefabIsTheFilesImportByOneName, {
+	uf::description::Builder built;
+	built.prefab( "/light.json" );
+	const auto made = built.build();
+	const auto* file = uf::description::load( uf::io::resolveURI( "/light.json" ) );
+	EXPECT_TRUE( file != nullptr && made.prefabs.size() == 1 && made.prefabs.front() == file );
+	if ( !made.prefabs.empty() && made.prefabs.front() ) EXPECT_EQ( made.prefabs.front()->source, uf::io::resolveURI( "/light.json" ) );
+})
+
 TEST(Prefab_ANestedDeltaReachesItsEntity, {
 	writeFile( "fixture.json", R"({ "name": "Fixture", "entities": { "1": { "name": "Bulb", "metadata": { "light": { "power": 5 } } }, "2": { "name": "Shade", "parent": 1 } } })" );
 	const auto scene = writeFile( "scene.json", R"({ "name": "Room", "entities": { "7": { "import": "./fixture.json", "entities": { "1": { "metadata": { "light": { "power": 9 } } } } }, "8": { "import": "./fixture.json" } } })" );

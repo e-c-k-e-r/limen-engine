@@ -1280,7 +1280,7 @@ void ext::valve::readMdl( uf::graph::ImportContext& import, const uf::stl::strin
 	}
 
 	import.importer.unwrap = uf::graph::Importer::NONE;
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false );
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // (said, so its export reads back the same)
 	if ( filename.starts_with("valve://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives are written only to `exporter.path` or into a pack
 
 	uf::graph::postprocess( import );

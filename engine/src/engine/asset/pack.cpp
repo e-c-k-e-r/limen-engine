@@ -1,4 +1,5 @@
 #include <uf/engine/asset/pack.h>
+#include <uf/engine/asset/asset.h>
 #include <uf/engine/graph/manifest.h>
 #include <uf/utils/memory/reader.h>
 #include <uf/utils/memory/writer.h>
@@ -878,6 +879,30 @@ bool uf::pack::manifestOf( const uf::stl::string& uri, Manifest& manifest ) {
 	if ( !ext::json::isObject( json ) ) return false;
 	uf::property::load( Manifest::properties(), &manifest, json );
 	return true;
+}
+namespace {
+	// a path as the folders it names are, its `..` taken out: scene://waterstep/../dev/x is scene://dev/x
+	uf::stl::string collapsed( const uf::stl::string& uri ) {
+		uf::stl::string prefix, relative;
+		uf::io::splitUri( uf::io::normalize( uri ), prefix, relative );
+		uf::stl::vector<uf::stl::string> parts;
+		for ( const auto& part : uf::string::split( relative, "/" ) ) {
+			if ( part.empty() || part == "." ) continue;
+			if ( part == ".." && !parts.empty() && parts.back() != ".." ) parts.pop_back();
+			else parts.emplace_back( part );
+		}
+		uf::stl::string out = prefix;
+		for ( size_t i = 0; i < parts.size(); ++i ) out += ( i ? "/" : "" ) + parts[i];
+		return out + ( relative.ends_with( "/" ) && !parts.empty() ? "/" : "" );
+	}
+}
+uf::stl::string uf::pack::scenePackOf( const uf::stl::string& name, const uf::stl::string& folder, const uf::stl::string& map, bool packed, const uf::stl::string& from ) {
+	if ( packed && !from.empty() ) return from;
+	if ( !map.empty() && ( uf::vfs::layoutOf( map ).empty() || ::collapsed( map ).starts_with( ::collapsed( folder ) ) ) ) return uf::asset::exportOf( map, packed );
+	auto base = uf::string::lowercase( name );
+	if ( base.ends_with( ".pack" ) ) base.resize( base.size() - 5 );
+	if ( base.empty() ) return "";
+	return uf::io::normalize( "scene://" + base + ( packed ? ".pack" : "/graph.json" ) );
 }
 uf::stl::vector<uint8_t> uf::pack::bytesOf( const Manifest& manifest ) {
 	uf::stl::writer w;

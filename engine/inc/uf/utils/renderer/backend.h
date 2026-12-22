@@ -66,6 +66,7 @@ namespace uf {
 		enum class TextureUsage : uint8_t {
 			COLOR,
 			COVERAGE, // glyphs: their coverage in red and alpha (a backend that only modulates draws white with it in alpha)
+			DATA, // read only as data, never drawn as a colour (a normal map, a mask): a backend that samples no such image keeps none, drawn as no texture
 		};
 		enum class TextureKind : uint8_t {
 			FLAT,

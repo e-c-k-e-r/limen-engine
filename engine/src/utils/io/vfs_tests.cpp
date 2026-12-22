@@ -22,6 +22,7 @@ TEST(Vfs_MkdirMakesEveryLevelAndAcceptsOneThatIsThere, {
 })
 
 #include <uf/utils/io/vfs.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -41,5 +42,32 @@ TEST(Vfs_AMountFromAnotherThreadWaitsForAWalkOfTheMounts, {
 	}
 	other.join();
 	EXPECT_TRUE( mounted.load() );
+})
+// a folder mounted at a point under its prefix is read, listed and written there by the names a scene's folder has, as a pack at that point is; a
+// path off the point is not the mount's (`test Vfs`)
+TEST(Vfs_AFolderMountedAtAPointIsReadThereByItsNames, {
+	const uf::stl::string folder = "user://tmp/zz_vfs_point/world/";
+	uf::vfs::mkdir( folder );
+	const uf::stl::string text = "{ \"name\": \"zz point\" }";
+	uf::vfs::write( folder + "scene.json", text.data(), text.size() );
+	{
+		const auto mounted = uf::vfs::mount( uf::vfs::createDiskMount( "zzpoint://" + uf::vfs::resolveBase( folder ), 200, "dev/" ), true );
+		uf::stl::vector<uint8_t> bytes;
+		EXPECT_TRUE( uf::vfs::exists( "zzpoint://dev/scene.json" ) );
+		EXPECT_TRUE( uf::vfs::read( "zzpoint://dev//scene.json", bytes ) && uf::stl::string( bytes.begin(), bytes.end() ) == text );
+		EXPECT_FALSE( uf::vfs::exists( "zzpoint://scene.json" ) );
+		EXPECT_FALSE( uf::vfs::exists( "zzpoint://other/scene.json" ) );
+		EXPECT_TRUE( uf::vfs::isPhysical( "zzpoint://dev/scene.json" ) );
+		EXPECT_EQ( uf::vfs::resolveBase( "zzpoint://dev/scene.json" ), uf::vfs::resolveBase( folder + "scene.json" ) );
+		EXPECT_EQ( uf::vfs::priorityOf( "zzpoint://dev/scene.json" ), 200 );
+		const auto listed = uf::vfs::list( "zzpoint://dev/" );
+		EXPECT_TRUE( std::find( listed.begin(), listed.end(), uf::stl::string( "dev/scene.json" ) ) != listed.end() );
+		const uf::stl::string edited = "{ \"name\": \"zz edited\" }";
+		EXPECT_EQ( uf::vfs::write( "zzpoint://dev/scene.json", edited.data(), edited.size() ), edited.size() );
+		EXPECT_FALSE( uf::vfs::write( "zzpoint://other/x.json", edited.data(), edited.size() ) > 0 ); // (nothing else under zzpoint:// to write it)
+		EXPECT_TRUE( uf::vfs::read( folder + "scene.json", bytes ) && uf::stl::string( bytes.begin(), bytes.end() ) == edited );
+	}
+	EXPECT_FALSE( uf::vfs::exists( "zzpoint://dev/scene.json" ) );
+	std::filesystem::remove_all( uf::vfs::resolveBase( "user://tmp/zz_vfs_point/" ).c_str() );
 })
 #endif

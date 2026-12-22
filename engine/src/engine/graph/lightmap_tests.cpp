@@ -185,7 +185,7 @@ TEST(Lightmap_TheLayersOfAGraphComeBackFromWhatIsSavedOfThem, {
 
 	// round trip, keys prefixed with the graph's once
 	pod::LightLayers back;
-	EXPECT_TRUE( uf::lightmap::unpack( layout, blob, "level:", back ) );
+	EXPECT_TRUE( uf::lightmap::unpack( layout, blob, []( const uf::stl::string& name ) { return "level:" + name; }, back ) );
 	EXPECT_EQ( back.atlases.size(), (size_t) 2 );
 	EXPECT_EQ( back.atlases.count( "not a lightmap of this graph" ), (size_t) 0 );
 	auto& tiles = back.atlases["level:lightmap.node_3"];
@@ -220,7 +220,8 @@ TEST(Lightmap_LayersThatAreNotWholeAreNotTaken, {
 	blob.resize( blob.size() - 5 );
 	pod::LightLayers back;
 	back.levels[1] = 0.25f;
-	EXPECT_FALSE( uf::lightmap::unpack( layout, blob, "", back ) );
+	const auto asSaved = []( const uf::stl::string& name ) { return name; };
+	EXPECT_FALSE( uf::lightmap::unpack( layout, blob, asSaved, back ) );
 	EXPECT_TRUE( back.atlases.empty() ); // a truncated blob adds nothing
 	EXPECT_FLOAT_EQ( uf::lightmap::level( back, 1 ), 0.25f ); // and the target is untouched
 
@@ -228,5 +229,5 @@ TEST(Lightmap_LayersThatAreNotWholeAreNotTaken, {
 	uf::stl::vector<uint8_t> none;
 	EXPECT_FALSE( uf::lightmap::pack( pod::LightLayers{}, { "a" }, "", nothing, none ) );
 	const uf::graph::Manifest::LightLayers empty;
-	EXPECT_FALSE( uf::lightmap::unpack( empty, none, "", back ) );
+	EXPECT_FALSE( uf::lightmap::unpack( empty, none, asSaved, back ) );
 })

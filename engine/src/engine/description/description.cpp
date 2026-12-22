@@ -1009,7 +1009,7 @@ uf::description::Builder& uf::description::Builder::type( const uf::stl::string&
 uf::description::Builder& uf::description::Builder::id( const Id& v ) { draft.id = v; return *this; }
 uf::description::Builder& uf::description::Builder::parent( const Id& v ) { draft.parent = v; return *this; }
 uf::description::Builder& uf::description::Builder::prefab( const uf::stl::string& uri ) {
-	const auto* prefab = uf::description::load( ::importOf( uri ), &notes );
+	const auto* prefab = uf::description::load( ::importOf( uf::io::resolveURI( uri ) ), &notes ); // resolved as a file's import is: one description of the file, by one name
 	if ( prefab ) draft.prefabs.emplace_back( prefab );
 	else notes.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
 	return *this;

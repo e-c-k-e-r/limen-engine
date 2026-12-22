@@ -335,6 +335,174 @@ TEST(Region_ANodesFileChildTakenWithItsRegionIsNotRecordedRemoved, {
 	uf::vfs::remove( folder + "child.json" ); uf::vfs::remove( folder + "root.json" );
 })
 
+namespace {
+	// the ground under what moves, far from anything else of the scene: a world of two draws, a room each (keys 10 and 11, x 5000..5005 and 5010..5015),
+	// whose draw commands say whether they are in memory, and a graph's static mesh body to come (x 5020..5025); what moves is a box in a world of its
+	// own under the root, stepped by the test, frozen and thawed by the streaming behavior's tick (on a separate unbound entity) as a scene's would be
+	struct Ground {
+		uf::graph::ImportContext import;
+		uf::Object* root = NULL;
+		uf::Object self;
+		pod::World world;
+		uf::stl::vector<uf::Object*> boxes;
+		Ground() {
+			auto& scene = uf::scene::getCurrentScene();
+			root = new uf::Object;
+			scene.addChild( *root );
+			root->setName( "zz regions ground bench" );
+			root->initialize();
+			auto& instance = root->getComponent<uf::graph::Instance>();
+			auto& holder = uf::graph::holderOf( import );
+			instance.hold.home = &holder;
+			instance.hold.alive = holder.getComponent<uf::graph::Resources>().mutex;
+			uf::graph::tokenOf( *root );
+			auto& resources = holder.getComponent<uf::graph::Resources>();
+			{
+				auto& model = uf::graph::ownModel( import );
+				model.uri = "zz_regions_ground";
+				model.root.children = { 0, 1 };
+				model.meshes = { "zz_ground_world", "zz_ground_floor" };
+				model.world = 0;
+				model.streams.meshes["zz_ground_world"].buffers.emplace_back( pod::StreamRegion{ "zz_ground.bin", 0, 1 } ); // read from a stream: its draws stream
+				uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "world" );
+				uf::graph::builderOf( import, model.nodes.emplace_back() ).name( "floor" ).set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.mass", 0.0f );
+				model.nodes[0].mesh = 0;
+				model.nodes[1].mesh = 1;
+				for ( const float x : { 5000.0f, 5010.0f } ) {
+					auto& draw = resources.primitives["zz_ground_world"].emplace_back();
+					draw.instance.bounds.min = { x, -0.5f, 0 }; draw.instance.bounds.max = { x + 5, 0, 5 };
+					draw.lod.levels[0].indices = 6;
+					draw.drawCommand.indices = 6;
+				}
+				auto& floor = resources.primitives["zz_ground_floor"].emplace_back();
+				floor.instance.bounds.min = { -2.5f, -0.5f, -2.5f }; floor.instance.bounds.max = { 2.5f, 0, 2.5f };
+			}
+			uf::graph::describe( import );
+			instance.model = import.model;
+			// the floor's entity, its body to come with its mesh, as its graph leaves it until then; the world's none (its draws are what is read)
+			auto& floor = *new uf::Object;
+			root->addChild( floor );
+			floor.setUid();
+			floor.setName( "floor" );
+			uf::graph::setEntity( *root, 1, &floor );
+			floor.getComponent<pod::Transform<>>().position = { 5022.5f, 0, 2.5f };
+			auto& object = floor.getComponent<uf::ObjectBehavior::Metadata>();
+			object.physics.type = uf::ObjectBehavior::MESH;
+			object.physics.mass = 0.0f;
+			object.deserialized = true;
+			auto& metadata = this->metadata();
+			metadata.settings.stream = true;
+			for ( int32_t room = 0; room < 2; ++room ) {
+				uf::region::Region region;
+				region.key = 10 + room;
+				region.bounds.lo = { 5000.0f + room * 10, -1, 0 }; region.bounds.hi = { 5005.0f + room * 10, 5, 5 }; region.bounds.valid = true;
+				metadata.regions.map.add( region );
+				metadata.regions.members.push_back( {} );
+			}
+			metadata.regions.regionOf.assign( 2, uf::region::NONE );
+			metadata.root = root->getUid();
+			metadata.instance = instance.lifetime;
+			metadata.nodes = 2;
+			metadata.built = true;
+		}
+		~Ground() {
+			ext::WorldRegionBehavior::destroy( self );
+			for ( auto* box : boxes ) uf::physics::destroy( *box );
+			root->queueDeletion();
+		}
+		ext::WorldRegionBehavior::Metadata& metadata() { return self.getComponent<ext::WorldRegionBehavior::Metadata>(); }
+		pod::Primitive& draw( size_t i ) { return uf::graph::holderOf( import ).getComponent<uf::graph::Resources>().primitives["zz_ground_world"][i]; }
+		// a 1 m box of 10 kg in the bench's own world, its bottom `above` its place
+		uf::Object& box( const pod::Vector3f& at ) {
+			auto* box = new uf::Object;
+			root->addChild( *box );
+			box->setUid();
+			box->setName( "zz ground box" );
+			box->getComponent<pod::Transform<>>().position = at;
+			auto& body = uf::physics::create( world, *box, 10.0f );
+			uf::physics::initialize( body, pod::AABB{ { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } } );
+			uf::physics::update( body );
+			boxes.push_back( box );
+			return *box;
+		}
+		// static ground in the bench's world where a draw or the floor is
+		void floorAt( float x ) {
+			auto* floor = new uf::Object;
+			root->addChild( *floor );
+			auto& body = uf::physics::create( world, *floor, 0.0f );
+			uf::physics::initialize( body, pod::AABB{ { x, -0.5f, 0 }, { x + 5, 0, 5 } } );
+			uf::physics::update( body );
+			boxes.push_back( floor );
+		}
+		void look() { metadata().ground.next = 0.0; ext::WorldRegionBehavior::settle( self ); } // (its tick's, with no viewer to look about)
+		void step( int frames ) { for ( int i = 0; i < frames; ++i ) uf::physics::step( world, 1.0f / 60.0f ); }
+		static float heightOf( uf::Object& e ) { return e.getComponent<pod::PhysicsBody>().transform->position.y; }
+	};
+}
+
+// rings nest: a body over a world draw that is not in memory is frozen and does not fall; once the draw comes in it is thawed where it was and rests
+// there on what came (`test Region`)
+TEST(Region_ABodyBeyondTheResidentWorldDrawsIsFrozenUntilTheyComeAndRestsWhereItWas, {
+	Ground bench;
+	bench.draw( 1 ).drawCommand.indices = 0; // room 11's draw not in memory
+	auto& near = bench.box( { 5002, 0.5f, 2 } ), &far = bench.box( { 5012, 0.5f, 2 } );
+	bench.floorAt( 5000 ); // what the draw in memory gives
+	bench.look();
+	EXPECT_FALSE( near.frozen() );
+	EXPECT_TRUE( far.frozen() );
+	EXPECT_TRUE( bench.metadata().grounding.count( far.getUid() ) == 1 );
+	bench.step( 30 );
+	EXPECT_NEAR( Ground::heightOf( far ), 0.5f, 1.0e-4f ); // held where it is
+	EXPECT_NEAR( Ground::heightOf( near ), 0.5f, 5.0e-3f ); // resting on its ground
+
+	// the draw comes in, and with it the ground
+	bench.draw( 1 ).drawCommand.indices = 6;
+	bench.floorAt( 5010 );
+	bench.look();
+	EXPECT_FALSE( far.frozen() );
+	EXPECT_TRUE( bench.metadata().grounding.empty() );
+	EXPECT_TRUE( far.getComponent<pod::PhysicsBody>().inverseMass > 0.0f );
+	bench.step( 60 );
+	EXPECT_NEAR( Ground::heightOf( far ), 0.5f, 5.0e-3f );
+	EXPECT_NEAR( far.getComponent<pod::PhysicsBody>().transform->position.x, 5012.0f, 1.0e-3f );
+
+	// and frozen again as it goes
+	bench.draw( 1 ).drawCommand.indices = 0;
+	bench.look();
+	EXPECT_TRUE( far.frozen() );
+})
+
+// a body made where a graph's static ground is still to come (its mesh body made as its mesh arrives) does not move until it is (`test Region`)
+TEST(Region_ABodyLoadedWhereItsGroundIsStillToComeDoesNotMoveUntilItIs, {
+	Ground bench;
+	auto* floor = uf::graph::entityOf( *bench.root, 1 );
+	EXPECT_TRUE( floor != NULL );
+	if ( !floor ) return;
+	auto& box = bench.box( { 5022, 0.5f, 2 } );
+	bench.look();
+	EXPECT_TRUE( box.frozen() );
+	bench.step( 30 );
+	EXPECT_NEAR( Ground::heightOf( box ), 0.5f, 1.0e-4f );
+
+	// its body made, as the graph makes it from its mesh
+	uf::Mesh mesh;
+	mesh.bindIndirect<pod::DrawCommand>();
+	mesh.bind<pod::Vertex_3F, uint32_t>();
+	mesh.insertVertices<pod::Vertex_3F>( { { pod::Vector3f{ -2.5f, 0, -2.5f } }, { pod::Vector3f{ 2.5f, 0, -2.5f } }, { pod::Vector3f{ 2.5f, 0, 2.5f } }, { pod::Vector3f{ -2.5f, 0, 2.5f } } } );
+	mesh.insertIndices<uint32_t>( { 0, 2, 1, 2, 0, 3 } );
+	pod::DrawCommand command = {};
+	command.indices = 6; command.instances = 1; command.vertices = 4;
+	mesh.insertIndirect( command );
+	mesh.updateDescriptor();
+	uf::physics::initialize( uf::physics::create( bench.world, *floor, 0.0f ), mesh );
+	uf::physics::update( floor->getComponent<pod::PhysicsBody>() );
+	bench.look();
+	EXPECT_FALSE( box.frozen() );
+	bench.step( 60 );
+	EXPECT_NEAR( Ground::heightOf( box ), 0.5f, 5.0e-3f );
+	uf::physics::destroy( *floor ); // (before its mesh goes)
+})
+
 // an entity away with its region hears no hook said to everyone until it is back, kept detached or destroyed alike; a notification (a hook that says
 // nothing) said while it was kept detached reaches it once as it comes back
 TEST(Region_AnEntityAwayHearsNoHookSaidToEveryoneUntilItIsBack, {

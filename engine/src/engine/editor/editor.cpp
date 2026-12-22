@@ -3497,12 +3497,21 @@ namespace {
 		auto& scene = uf::scene::getCurrentScene();
 		return scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().mount.pack : uf::stl::string();
 	}
-	// a file's path inside the scene's pack; "" if outside it
+	// a file's path inside the scene's pack, read as the pack, as the scene's folder it holds the files of, or as data/ lays out what else it holds (another
+	// scene's files it reads); "" if outside it
 	uf::stl::string inPack( const uf::stl::string& file ) {
-		const auto pack = ::packOf();
-		return !pack.empty() && file.starts_with( pack + "/" ) ? file.substr( pack.size() + 1 ) : uf::stl::string();
+		auto& scene = uf::scene::getCurrentScene();
+		if ( !scene.hasComponent<uf::SceneBehavior::Metadata>() ) return "";
+		const auto& mount = scene.getComponent<uf::SceneBehavior::Metadata>().mount;
+		if ( mount.pack.empty() ) return "";
+		if ( file.starts_with( mount.pack + "/" ) ) return file.substr( mount.pack.size() + 1 );
+		if ( !mount.folder.empty() && file.starts_with( mount.folder ) ) return file.substr( mount.folder.size() );
+		const auto layout = uf::vfs::layoutOf( file );
+		const auto reader = layout.empty() ? NULL : uf::pack::containerOf( mount.pack );
+		return reader && reader->find( layout ) ? layout : uf::stl::string();
 	}
-	bool writable( const uf::stl::string& file ) { return !::inPack( file ).empty() || uf::vfs::isPhysical( file ); }
+	// what a save writes: the scene's pack, when it is read from one (its home for edits: no file outside it), else a file on disk
+	bool writable( const uf::stl::string& file ) { return !::inPack( file ).empty() || ( ::packOf().empty() && uf::vfs::isPhysical( file ) ); }
 	// one file in a save: its description before and after, its JSON text, and what counts as saved once it is written: edit keys, added and removed IDs, report lines
 	struct FileWrite {
 		uf::description::Description before, after;
@@ -4634,6 +4643,7 @@ namespace {
 		const auto part = importer->parts.materials.find( FMT_FORMAT( "{}", index ) );
 		if ( part == importer->parts.materials.end() ) return;
 		uf::graph::applyMaterial( it->second, part->second, resources );
+		uf::graph::useImages( resources ); // (an image it now draws as a colour, or no longer does, made again at that)
 		uf::graph::touch( uf::graph::ofHolder<uf::graph::Drawn>( *owner ) ); // re-uploaded next frame
 	}
 	// the material asset open in the material editor (the Materials tab's first section, `editor material`): a pack or folder, or a bare image to make one from
@@ -5194,8 +5204,9 @@ namespace {
 		for ( auto& entity : d.entities ) ::referTo( entity, from, to );
 		for ( auto& delta : d.deltas ) ::referTo( delta, from, to );
 	}
-	// exports the scene where uf::asset::exportOf puts its map's (scene://<name>.pack without a map): the map's graph at the root, plus the scene's own files
-	// it reads, with their edits, in its folder's layout, referring to the map as that graph; not the player, which the scene spawns
+	// exports the scene into its pack, uf::pack::scenePackOf (its own map's export, else scene://<name>.pack): the scene's own files it reads, with their
+	// edits, in its folder's layout, and the map's graph at the root when a file the pack holds loads it, referring to it as that graph; not the player,
+	// which the scene spawns
 	uf::stl::string exportScene() {
 		auto& scene = uf::scene::getCurrentScene();
 		const auto exporter = ::sceneExporter();
@@ -5215,8 +5226,9 @@ namespace {
 		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
 		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
 		if ( source.empty() && !packed ) return "not exported: a scene with no map is its own folder (Save writes it)";
-		if ( source.empty() && name.empty() ) return "not exported: the scene has no name";
-		const auto file = source.empty() ? uf::io::normalize( "scene://" + uf::string::lowercase( name ) + ".pack" ) : uf::asset::exportOf( source, packed );
+		const auto file = uf::pack::scenePackOf( name, folder, source, packed, ::packOf() );
+		if ( file.empty() ) return "not exported: the scene has no name";
+		if ( !packed && ::directoryOf( file ) == folder ) return "not exported: unpacked, a scene whose map is another's is its own folder (Save writes it)";
 		const auto out = packed ? uf::stl::string() : ::directoryOf( file );
 
 		static size_t serial = 0;
@@ -5232,24 +5244,33 @@ namespace {
 			return collector->writer.put( path, data, size, format, metadata ? uf::pack::Compression::LZ4 : uf::pack::Compression::NONE, "", path.ends_with( ".bin" ) ? uf::pack::flags::RANGED : 0 );
 		};
 
-		// the map: exported from its source when it is loadable here, else its existing export copied
-		if ( !source.empty() ) {
+		// the map into the pack: exported from its source when it is loadable here, else its existing export copied
+		const auto embedMap = [&]{
 			const auto extension = uf::string::lowercase( uf::io::extension( source, -1 ) );
 			const bool exported = extension == "pack" || uf::io::filename( source ).starts_with( "graph." );
 			const auto* loader = uf::asset::loaderOf( source );
 			if ( !exported && loader && uf::vfs::priorityOf( source ) != INT_MIN ) {
 				const auto with = ::exporterTo( exporter, false, packed ? into : uf::stl::string(), uf::asset::exportOf( source, true ) );
 				if ( uf::graph::exportFrom( source, uf::graph::descriptionOf( *map ), with ).empty() ) lines.emplace_back( FMT_FORMAT( "{}: not exported", source ) );
-				// its lightmaps, beside its source: its own pages, not other models'
-				if ( !uf::vfs::layoutOf( source ).empty() ) for ( const auto& page : ::pagesOf( uf::io::directory( source ) + uf::io::filename( uf::graph::lightmapsOf( *map ) ) ) ) {
-					const auto lightmap = uf::io::filename( page );
-					uf::stl::vector<uint8_t> bytes;
-					if ( uf::vfs::read( page, bytes ) ) put( lightmap, bytes.data(), bytes.size(), uf::pack::nameOf( lightmap ).format );
+				// its lightmaps, beside its source on disk: its own pages, not other models', named as its graph reads them where it is exported to (a
+				// default name is its file's: lightmap.<source>.0.png is the pack's lightmap.world.0.png)
+				if ( uf::vfs::isPhysical( source ) ) {
+					const auto own = uf::io::filename( uf::graph::lightmapsOf( *map ) );
+					auto readAs = uf::graph::lightmapsOf( *map, packed ? file + "/graph.json" : out + "graph.json" );
+					if ( readAs.starts_with( "./" ) ) readAs.erase( 0, 2 );
+					const auto ownHead = own.substr( 0, own.find( "%i" ) ), readHead = readAs.substr( 0, readAs.find( "%i" ) );
+					for ( const auto& page : ::pagesOf( uf::io::directory( source ) + own ) ) {
+						const auto lightmap = readHead + uf::io::filename( page ).substr( ownHead.size() );
+						uf::stl::vector<uint8_t> bytes;
+						if ( uf::vfs::read( page, bytes ) ) put( lightmap, bytes.data(), bytes.size(), uf::pack::nameOf( lightmap ).format );
+					}
 				}
-			} else if ( uf::asset::exportOf( source, packed ) != file || packed ) {
-				// an existing export: its files, from its folder or pack
-				if ( extension == "pack" ) {
-					const auto reader = uf::pack::containerOf( source );
+			} else if ( const auto from = ::directoryOf( source ); packed || from != out ) {
+				// an existing export: its files, from its folder or pack (the pack a graph in one is read from: the scene's own, loaded from it)
+				const auto inPackAt = source.find( ".pack/" );
+				const auto packFile = extension == "pack" ? source : inPackAt != uf::stl::string::npos ? source.substr( 0, inPackAt + 5 ) : uf::stl::string();
+				if ( !packFile.empty() ) {
+					const auto reader = uf::pack::containerOf( packFile );
 					uf::stl::vector<uint8_t> bytes;
 					if ( reader ) for ( const auto& entry : reader->entries() ) {
 						if ( entry.path == "pack.json" || !reader->read( entry, bytes ) ) continue;
@@ -5262,18 +5283,17 @@ namespace {
 								settings.encoding = format == uf::pack::Format::MSGPACK ? "msgpack" : "json";
 								ext::json::decode( json, bytes, settings );
 								uf::stl::vector<uint8_t> native;
-								if ( uf::pack::packJson( entry.path, json, source + "/" + entry.path, native ) ) { bytes = std::move( native ); format = uf::pack::Format::NATIVE; }
+								if ( uf::pack::packJson( entry.path, json, packFile + "/" + entry.path, native ) ) { bytes = std::move( native ); format = uf::pack::Format::NATIVE; }
 							}
 							std::lock_guard<std::mutex> lock( collector->mutex );
 							collector->writer.put( entry.path, bytes.data(), bytes.size(), format, entry.compression == uf::pack::Compression::NONE || format == uf::pack::Format::NATIVE ? uf::pack::Compression::NONE : uf::pack::Compression::LZ4, entry.variant, entry.flags );
 						} else put( uf::pack::looseOf( entry.path, entry.variant ), bytes.data(), bytes.size(), entry.format );
 					}
-					else lines.emplace_back( FMT_FORMAT( "{}: could not be read", source ) );
+					else lines.emplace_back( FMT_FORMAT( "{}: could not be read", packFile ) );
 				} else if ( packed ) {
 					std::lock_guard<std::mutex> lock( collector->mutex );
-					collector->writer.addFolder( ::directoryOf( source ) );
+					collector->writer.addFolder( from );
 				} else {
-					const auto from = ::directoryOf( source );
 					uf::stl::string prefix, relative;
 					uf::io::splitUri( from, prefix, relative );
 					for ( const auto& f : uf::vfs::list( from, "", true ) ) {
@@ -5282,7 +5302,7 @@ namespace {
 					}
 				}
 			}
-		}
+		};
 
 		// what the scene reads: its own files (in its folder: the scene file, the player it spawns, what they name), its own models (exported beside where
 		// they sit in it), and whatever those, entity descriptions and model nodes name: imports, child files, assets, and what their file properties
@@ -5295,14 +5315,16 @@ namespace {
 		uf::stl::vector<uf::stl::string> files{ sceneFile }, ownModels, uses;
 		uf::stl::unordered_set<uf::stl::string> descriptions{ sceneFile };
 		if ( uf::vfs::exists( folder + "player.json" ) ) { files.emplace_back( folder + "player.json" ); descriptions.insert( folder + "player.json" ); }
-		uf::stl::unordered_set<uf::stl::string> mapUsers; // the scene's files that load the map, which the export's graph.json stands for
+		uf::stl::unordered_set<uf::stl::string> mapUsers; // the files that load the map, which the export's graph.json stands for in those it holds
 		uf::stl::unordered_map<uf::stl::string, uf::stl::string> namedBy; // asset -> first file that loads it, for its description when none of it is spawned
-		// a reference, resolved (a code-built prefab's source is as given, `/light.json`): the map noted, a lightmap's pages each, an entry of another
+		// a reference, resolved: the map noted, a lightmap's pages each, an entry of another
 		// pack its pack, else a file there listed as the scene's own, its own model, or one it uses
 		const std::function<void( const uf::stl::string&, const uf::stl::string&, bool )> reference = [&]( const uf::stl::string& uri, const uf::stl::string& from, bool description ) {
 			if ( uri.empty() || uri.size() > 512 ) return;
-			auto at = uf::io::normalize( uf::io::resolveURI( uri ) );
-			if ( !source.empty() && at == mapSource ) { if ( !from.empty() && inFolder( from ) ) mapUsers.insert( from ); return; }
+			// the file named, not the form the renderer draws best (a pack holds each form: an image and its Dreamcast variant), else the form there is
+			auto at = uf::io::normalize( uf::io::locate( uri ) );
+			if ( !uf::vfs::exists( at ) ) at = uf::io::normalize( uf::io::resolveURI( uri ) );
+			if ( !source.empty() && at == mapSource ) { if ( !from.empty() ) mapUsers.insert( from ); return; }
 			if ( !::inPack( at ).empty() || ( !packed && at.starts_with( ::directoryOf( file ) ) ) ) return;
 			if ( at.find( "%i" ) != uf::stl::string::npos ) { for ( const auto& page : ::pagesOf( at ) ) reference( page, from, false ); return; }
 			if ( const auto in = at.find( ".pack/" ); in != uf::stl::string::npos ) { at.resize( in + 5 ); description = false; } // an exported prefab's description
@@ -5315,7 +5337,7 @@ namespace {
 		};
 		// a file a property names, resolved against `root` (a JSON one a description, as an asset's is)
 		const auto named = [&]( const uf::stl::string& name, const uf::stl::string& root, const uf::stl::string& from ) {
-			const auto uri = name.empty() ? name : uf::io::resolveURI( name, root );
+			const auto uri = name.empty() ? name : uf::io::locate( name, root );
 			reference( uri, from, uf::string::lowercase( uf::io::extension( uri, -1 ) ) == "json" );
 		};
 		// what a description names: its imports and child files, as descriptions, its assets, and its file properties' files resolved against `root`,
@@ -5363,16 +5385,22 @@ namespace {
 				more = true;
 			}
 		}
+		// the map in the pack when a file it holds loads it (the scene's own, or with `everything` any), or the scene is read from this pack; else, from a
+		// mount outside data/, exported to data/ beside where its source is laid out, as other models are; data/'s own is read where it is
+		const bool embedded = !source.empty() && ( std::any_of( mapUsers.begin(), mapUsers.end(), [&]( const uf::stl::string& f ) { return everything || inFolder( f ); } ) || !::inPack( source ).empty() || source.starts_with( file + "/" ) );
+		if ( embedded ) embedMap();
+		else if ( !source.empty() && uf::vfs::layoutOf( source ).empty() ) {
+			const auto to = uf::graph::exportFrom( source, uf::graph::descriptionOf( *map ), ::exporterTo( exporter, packed, uf::stl::string(), uf::asset::exportOf( source, true ) ) );
+			lines.emplace_back( to.empty() ? FMT_FORMAT( "{}: not exported", source ) : "  " + to );
+		}
 		// a description goes into a pack as bytes, into a folder as its text, a reference of it to the map made the export's graph.json; anything else as is
 		const auto write = [&]( const uf::stl::string& f, const uf::stl::string& path, uf::stl::string text ) {
 			const bool json = uf::pack::nameOf( path ).format == uf::pack::Format::JSON;
 			if ( !packed || !json ) {
 				// its text patched as a save patches it, its layout and comments kept
-				if ( const auto* described = json && mapUsers.count( f ) ? describedOf( f ) : NULL ) {
-					uf::stl::string up;
-					for ( size_t n = std::count( f.begin() + folder.size(), f.end(), '/' ); n > 0; --n ) up += "../";
+				if ( const auto* described = json && embedded && mapUsers.count( f ) ? describedOf( f ) : NULL ) {
 					auto mapped = *described;
-					::referTo( mapped, mapSource, ( up.empty() ? "./" : up ) + "graph.json" );
+					::referTo( mapped, mapSource, out + "graph.json" ); // the folder's own, wherever the file is in it
 					ext::json::Value parsed;
 					ext::json::decode( parsed, text );
 					auto before = uf::description::toJson( *described ), after = uf::description::toJson( mapped );
@@ -5391,7 +5419,7 @@ namespace {
 			const auto* described = description ? describedOf( f ) : NULL;
 			if ( !described ) return put( path, text.data(), text.size(), uf::pack::Format::JSON );
 			auto mapped = *described;
-			if ( mapUsers.count( f ) ) ::referTo( mapped, mapSource, folder + "graph.json" );
+			if ( embedded && mapUsers.count( f ) ) ::referTo( mapped, mapSource, file + "/graph.json" ); // the pack's own, as the pack is read where the scene's folder is
 			const auto bytes = uf::description::toStream( mapped );
 			std::lock_guard<std::mutex> lock( collector->mutex );
 			return collector->writer.put( path, bytes.data(), bytes.size(), uf::pack::Format::NATIVE );
@@ -5447,8 +5475,8 @@ namespace {
 
 		uf::pack::Manifest manifest;
 		manifest.name = name;
-		manifest.scene = files.front().substr( folder.size() );
-		if ( !source.empty() ) manifest.root = "graph.json";
+		manifest.scene = files.front(); // its file in its folder, where the pack is read as it is loaded
+		if ( embedded ) manifest.root = "graph.json";
 		if ( packed ) {
 			const auto bytes = uf::pack::bytesOf( manifest );
 			put( "pack.json", bytes.data(), bytes.size(), uf::pack::Format::NATIVE );
@@ -5458,7 +5486,7 @@ namespace {
 			const auto text = uf::pack::jsonOf( manifest );
 			put( "pack.json", text.data(), text.size(), uf::pack::Format::JSON );
 		}
-		lines.insert( lines.begin(), FMT_FORMAT( "{}: {} scene files{}, {} models, {} other files{}", file, count, source.empty() ? "" : ", its map", models, others, everything ? "" : " written to data/" ) );
+		lines.insert( lines.begin(), FMT_FORMAT( "{}: {} scene files{}, {} models, {} other files{}", file, count, embedded ? ", its map" : "", models, others, everything ? "" : " written to data/" ) );
 		uf::stl::string result;
 		for ( const auto& line : lines ) result += ( result.empty() ? "" : "\n" ) + line;
 		return result;

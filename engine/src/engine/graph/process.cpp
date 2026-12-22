@@ -4,6 +4,7 @@
 #include <uf/engine/io/io.h>
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/graph/spawn.h>
+#include <uf/engine/asset/asset.h>
 #include <uf/engine/object/behaviors/graph.h>
 #include <uf/engine/instantiator/instantiator.h>
 #include <uf/engine/animation/animator.h>
@@ -208,15 +209,16 @@ uf::stl::string uf::graph::fileOf( const uf::Object& root ) {
 	return instance && !instance->uri.empty() ? instance->uri : uf::graph::modelOf( root ).uri;
 }
 namespace {
-	// the baker's `baking.output`, else named after its file
+	// the baker's `baking.output`, else named after its file, its export's the same as its source's
 	uf::stl::string lightmapsIn( const uf::stl::vector<const uf::description::Description*>& layers, const uf::stl::string& file ) {
 		uf::stl::string output;
 		if ( uf::description::read( layers, "graph.baking.output", output ) && !output.empty() ) return output;
-		return "./lightmap." + uf::io::basename( uf::io::uncompressed( file ) ) + ".%i.png";
+		return "./lightmap." + uf::io::filename( uf::asset::exportBase( uf::io::uncompressed( file ) ) ) + ".%i.png";
 	}
 }
 uf::stl::string uf::graph::lightmapsOf( const uf::graph::ImportContext& import ) { return ::lightmapsIn( uf::graph::layersOf( import ), uf::graph::fileOf( import ) ); }
 uf::stl::string uf::graph::lightmapsOf( const uf::Object& root ) { return ::lightmapsIn( uf::graph::layersOf( root ), uf::graph::fileOf( root ) ); }
+uf::stl::string uf::graph::lightmapsOf( const uf::Object& root, const uf::stl::string& file ) { return ::lightmapsIn( uf::graph::layersOf( root ), file ); }
 
 // builds the model once in its import's store, touching nothing of the scene's; another import of the model reuses it
 // describes entries, finds lightmaps, sets image upload descriptors and applies material deltas; registry placement is graphdetail::placeModel
@@ -444,27 +446,11 @@ static void buildModel( uf::graph::ImportContext& import ) {
 	uf::graph::ownModel( import ).tagged = import.token != 0 && uf::graph::ofHolder<pod::AmbientProbes>( import ).count( import.token ) > 0;
 	UF_DEBUG_TIMER_MULTITRACE_END("Built graph.");
 }
-// uploads images on the main thread and remaps the model's indices into the registry its store was merged into; registry locked
+// remaps the model's indices into the registry its store was merged into, then uploads its images; on the main thread, registry locked
 void graphdetail::placeModel( uf::graph::ImportContext& import, uf::Component& holder ) {
 	UF_DEBUG_TIMER_MULTITRACE_START("Placing {}", import.model->uri);
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	const auto& model = *import.model;
-	UF_DEBUG_TIMER_MULTITRACE("Uploading images...");
-	for ( size_t imageID = 0; imageID < model.images.size(); ++imageID ) {
-		const auto& key = model.images[imageID];
-		auto& entry = resources.images[key];
-		auto& image = entry.data;
-		if ( entry.texture || import.streams.textures ) continue; // shared with another graph, or uploaded when streamed in
-		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) {
-			UF_MSG_WARNING("Image has no pixels, using the empty texture: {}", key);
-			continue;
-		}
-		uf::Image scratch;
-		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, entry.desc, 0, scratch ), entry.desc );
-	#if UF_ENV_DREAMCAST
-		if ( holder.getComponent<pod::LightLayers>().atlases.count( key ) == 0 ) image.clear();
-	#endif
-	}
 
 	// remap textures->images IDs
 	UF_DEBUG_TIMER_MULTITRACE("Remapping texture -> image IDs");
@@ -565,6 +551,25 @@ void graphdetail::placeModel( uf::graph::ImportContext& import, uf::Component& h
 				remapTextureID( instance.cubemapID );
 			}
 		}
+	}
+
+	// its images uploaded at their usage, as the registry's materials sample them (a shared one drawn another way until now made again)
+	uf::graph::useImages( resources );
+	UF_DEBUG_TIMER_MULTITRACE("Uploading images...");
+	for ( size_t imageID = 0; imageID < model.images.size(); ++imageID ) {
+		const auto& key = model.images[imageID];
+		auto& entry = resources.images[key];
+		auto& image = entry.data;
+		if ( entry.texture || import.streams.textures ) continue; // shared with another graph, or uploaded when streamed in
+		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) {
+			UF_MSG_WARNING("Image has no pixels, using the empty texture: {}", key);
+			continue;
+		}
+		uf::Image scratch;
+		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, entry.desc, 0, scratch ), entry.desc );
+	#if UF_ENV_DREAMCAST
+		if ( holder.getComponent<pod::LightLayers>().atlases.count( key ) == 0 ) image.clear();
+	#endif
 	}
 
 	// built: other graphs of this registry reuse it as is, unless `tagged`

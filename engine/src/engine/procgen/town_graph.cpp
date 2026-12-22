@@ -370,7 +370,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 	uf::graph::builderOf( import ).set( "nav.build", world.build ).set( "nav.seeds", world.seeds ).set( "nav.places", world.places ).set( "town.houses", world.houses );
 	import.exporter.enabled = false;
 	import.importer.unwrap = uf::graph::Importer::NONE;
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false );
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // (said, so its export reads back the same)
 	// the sky cube map, built for noon and rebuilt as the day goes, see ext::DaySkyBehavior
 	{
 		const uf::stl::string key = scope + "skybox";

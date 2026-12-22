@@ -1626,6 +1626,76 @@ TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 	uf::property::set( scene, "exporter.everything", everything );
 })
 
+// two scenes that read another scene's map (data/'s, outside their folders) export each into scene://<its name>.pack, changing neither's files nor
+// the map's, and not into the map's own export; each pack holds the map's graph, its baked page as that graph reads it there, and the file that loads
+// it, which refers to that graph (`test Editor`)
+TEST(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, {
+	Bench bench;
+	auto& scene = uf::scene::getCurrentScene();
+	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
+	const auto name = named;
+	const auto everything = uf::property::get( scene, "exporter.everything" );
+	ext::json::Value no; no = false;
+	uf::property::set( scene, "exporter.everything", no ); // the scene's own files only
+	const uf::stl::string shared = "scene://zz_editor_shared/";
+	const auto put = []( const uf::stl::string& file, const uf::stl::string& text ) { uf::vfs::write( file, text.data(), text.size() ); uf::description::forget( file ); };
+	uf::vfs::mkdir( shared );
+	put( shared + "room.shapes", R"({ "nodes": [ { "name": "floor", "box": [ 4, 0.2, 4 ], "at": [ 0, 0, 0 ] } ] })" );
+	for ( const uf::stl::string folder : { "a/", "b/" } ) {
+		uf::vfs::mkdir( bench.folder + folder );
+		bench.write( folder + "scene.json", "{\n\t\"name\": \"bench scene\"\n}\n" );
+		bench.write( folder + "owner.json", "{\n\t\"name\": \"bench\",\n\t\"assets\": [ \"" + shared + "room.shapes\" ]\n}\n" );
+	}
+	auto& origin = bench.root().getComponent<uf::description::Origin>();
+	auto& system = scene.getComponent<uf::ObjectBehavior::Metadata>().system;
+	// its baked page beside it, by its default name (its file's); in a pack its graph reads it by the pack's
+	const auto pageOf = []( const uf::stl::string& pattern ) { return uf::string::replace( pattern.starts_with( "./" ) ? pattern.substr( 2 ) : pattern, "%i", "0" ); };
+	const auto page = pageOf( uf::graph::lightmapsOf( bench.root() ) );
+	put( shared + page, "zz page" );
+	// the bench's graph as each scene's map, read from its own file
+	const auto packOf = []( const uf::stl::string& folder ) { return "scene://zz_editor_export_" + folder.substr( 0, 1 ) + ".pack"; };
+	const auto exportAs = [&]( const uf::stl::string& folder ) {
+		origin.description = uf::description::load( bench.folder + folder + "owner.json" );
+		system.filename = bench.folder + folder + "scene.json";
+		named = "zz_editor_export_" + folder.substr( 0, 1 );
+		uf::vfs::remove( packOf( folder ) );
+		return bench.run( "export" );
+	};
+	const uf::stl::vector<uf::stl::string> kept = { bench.folder + "a/scene.json", bench.folder + "a/owner.json", bench.folder + "b/scene.json", bench.folder + "b/owner.json", shared + "room.shapes", shared + page };
+	const auto bytesOf = [&]( const uf::stl::string& file ) { uf::stl::vector<uint8_t> bytes; uf::vfs::read( file, bytes ); return bytes; };
+	uf::stl::vector<uf::stl::vector<uint8_t>> before;
+	for ( const auto& file : kept ) before.emplace_back( bytesOf( file ) );
+
+	const auto outA = exportAs( "a/" );
+	EXPECT_TRUE( outA.find( packOf( "a/" ) ) != uf::stl::string::npos );
+	const auto packA = bytesOf( packOf( "a/" ) );
+	const auto outB = exportAs( "b/" );
+	EXPECT_TRUE( outB.find( packOf( "b/" ) ) != uf::stl::string::npos );
+	EXPECT_TRUE( !packA.empty() && bytesOf( packOf( "a/" ) ) == packA ); // B's export left A's pack as it was
+	for ( size_t i = 0; i < kept.size(); ++i ) { EXPECT_TRUE( bytesOf( kept[i] ) == before[i] ); if ( bytesOf( kept[i] ) != before[i] ) UF_MSG_ERROR( "{} changed", kept[i] ); }
+	EXPECT_FALSE( uf::vfs::exists( shared + "room.pack" ) ); // the map's own export is not where another scene's goes
+	for ( const uf::stl::string folder : { "a/", "b/" } ) {
+		const auto pack = packOf( folder );
+		auto reader = std::make_shared<uf::pack::Reader>();
+		EXPECT_TRUE( reader->open( pack ) );
+		for ( const char* entry : { "pack.json", "scene.json", "owner.json", "graph.json" } ) EXPECT_TRUE( reader->find( entry ) != NULL );
+		const auto readAs = pageOf( uf::graph::lightmapsOf( bench.root(), pack + "/graph.json" ) );
+		EXPECT_TRUE( readAs != page && reader->find( readAs ) != NULL && reader->find( page ) == NULL );
+		// read where the scene's folder is, as its load reads it
+		const auto mounted = uf::vfs::mount( uf::pack::mount( bench.folder + folder, reader, "", 300 ), true );
+		uf::description::forget( bench.folder + folder + "owner.json" );
+		const auto* owner = uf::description::load( bench.folder + folder + "owner.json" );
+		const auto map = owner && owner->assets.size() == 1 ? uf::io::normalize( owner->assets[0].uri ) : uf::stl::string( "(none)" );
+		EXPECT_EQ( map, pack + "/graph.json" );
+		uf::description::forget( bench.folder + folder + "owner.json" );
+	}
+	if ( outA.find( packOf( "a/" ) ) == uf::stl::string::npos || outB.find( packOf( "b/" ) ) == uf::stl::string::npos ) UF_MSG_ERROR( "the exports said: {} | {}", outA, outB );
+	for ( const uf::stl::string folder : { "a/", "b/" } ) uf::vfs::remove( packOf( folder ) );
+	std::filesystem::remove_all( uf::vfs::resolveBase( shared ).c_str() );
+	named = name;
+	uf::property::set( scene, "exporter.everything", everything );
+})
+
 #if UF_USE_LUA
 // a script's declared properties name files as a behavior's do (`file`: its strings, a table's keys, or a finder): an export packs those, and not a
 // string of one that does not say so, nor what a finder leaves out (`test Editor`)

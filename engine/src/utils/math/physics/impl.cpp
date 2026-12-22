@@ -1021,14 +1021,14 @@ void uf::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 		if ( frozen ) {
 			if ( each->activity.frozen || each->inverseMass == 0.0f ) continue;
 			// asleep is not enough: a body something falls on is pushed by the solver, which takes a sleeper as movable
-			// a massless one is not, and is in the static BVH, rebuilt
+			// a massless one is not, and is in the static BVH, both rebuilt (it leaves the dynamic one)
 			each->activity.frozen = true;
 			each->activity.frozenInverseMass = each->inverseMass;
 			each->inverseMass = 0.0f;
 			// a massless body is awake or it is left out of what others stop against
 			each->velocity = each->angularVelocity = each->forceAccumulator = each->torqueAccumulator = pod::Vector3f{};
 			each->activity.awake = true;
-			if ( each->world ) each->world->staticBvh.dirty = true;
+			if ( each->world ) each->world->staticBvh.dirty = each->world->dynamicBvh.dirty = true;
 		} else {
 			if ( !each->activity.frozen ) continue;
 			// what was done to it while frozen is only done by something that doesn't know it's frozen, so it isn't what it does otherwise
@@ -1036,7 +1036,8 @@ void uf::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 			each->inverseMass = each->activity.frozenInverseMass;
 			each->velocity = each->angularVelocity = each->forceAccumulator = each->torqueAccumulator = pod::Vector3f{};
 			impl::wakeBody( *each );
-			if ( each->world ) each->world->staticBvh.dirty = true;
+			// back in the dynamic BVH, or nothing static stops it (a refit only moves what it holds)
+			if ( each->world ) each->world->staticBvh.dirty = each->world->dynamicBvh.dirty = true;
 		}
 	}
 }

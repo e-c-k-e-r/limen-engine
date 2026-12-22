@@ -521,7 +521,7 @@ namespace uf {
 		// material.bin is the in-memory pod::Material, its texture indices only marking which slots have an image; each slot an image beside it,
 		// albedo.png, normal.png, ..., its Dreamcast variant `<slot>.dtex.png`, with pack.json giving each dtex format
 		// texture slots, not the cubemap which is the place's: name, `<name>.png` in an asset, and field
-		struct MaterialTexture { const char* name; int32_t pod::Material::* index; };
+		struct MaterialTexture { const char* name; int32_t pod::Material::* index; uf::renderer::TextureUsage usage; }; // usage: COLOR drawn as a colour, DATA only read
 		const uf::stl::vector<MaterialTexture>& UF_API materialTextures();
 		// mask effects and the pod::Material::Mask field naming their source: none, mask.r to mask.a, albedo.a, normal.a
 		struct MaterialMask { const char* name; int32_t pod::Material::* from; };
@@ -575,6 +575,7 @@ namespace uf {
 		// don't collide
 		uf::stl::string UF_API lightmapsOf( const uf::graph::ImportContext& );
 		uf::stl::string UF_API lightmapsOf( const uf::Object& root );
+		uf::stl::string UF_API lightmapsOf( const uf::Object& root, const uf::stl::string& file ); // as read from `file`, an export of it
 		size_t UF_API bakeAmbient( uf::Object& root, const uf::stl::vector<uf::Image>& layers ); // probes from RGBE lightmaps, written and applied; how many
 		size_t UF_API bakeAmbient( uf::Object& root ); // from the lightmaps written beside it
 		size_t UF_API readAmbient( uf::graph::ImportContext& ); // reads baked probes beside it when it has none, exports carry their own; how many
@@ -587,6 +588,9 @@ namespace uf {
 		void UF_API destroy( uf::Component& holder );
 		// after a renderer restart: uploads every image with pixels again per its `desc`; ones still held are not released; how many
 		size_t UF_API reupload( uf::graph::Resources& );
+		// each flat image's usage as the materials sample it (materialTextures: COLOR from any's colour slot, DATA from their other slots alone; one none
+		// names, a lightmap, COLOR), one drawn already whose usage changed made again at it; how many were made again
+		size_t UF_API useImages( uf::graph::Resources& );
 		// renderer restart: lost forgets every scene's renderer handles before it goes, gained recreates them after
 		size_t UF_API reading(); // reload reads not yet arrived; a restart waits for them
 		void UF_API lost();
@@ -653,9 +657,9 @@ namespace uf {
 		// a letter per tenth of a second: 'a' dark, 'm' as baked, 'z' two and a half times that; "" not a preset
 		const char* UF_API pattern( int32_t style );
 		void UF_API composite( const pod::LightmapTile&, const pod::LightLayers&, uint8_t* out );
-		// saved atlas layers: structure in the export's `lightLayers`, pixels in `blob`; image keys saved without `keyPrefix`, which unpack puts back
+		// saved atlas layers: structure in the export's `lightLayers`, pixels in `blob`; image keys saved without `keyPrefix`, unpack names them as the reader does its images
 		bool UF_API pack( const pod::LightLayers& lights, const uf::stl::vector<uf::stl::string>& imageKeys, const uf::stl::string& keyPrefix, uf::graph::Manifest::LightLayers& layout, uf::stl::vector<uint8_t>& blob );
-		bool UF_API unpack( const uf::graph::Manifest::LightLayers& layout, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights );
+		bool UF_API unpack( const uf::graph::Manifest::LightLayers& layout, const uf::stl::vector<uint8_t>& blob, const std::function<uf::stl::string( const uf::stl::string& )>& nameOf, pod::LightLayers& lights );
 		// fills texels no face drew, alpha 0 between charts or past slanted edges, from drawn neighbours `passes` texels out, so chart edges sample their own light
 		void UF_API dilate( pod::Image& image, size_t passes );
 	}

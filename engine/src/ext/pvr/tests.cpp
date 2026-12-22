@@ -517,6 +517,111 @@ TEST(PVRBackend_WorldTextOutlinesAndFills, {
 	ext::pvr::vram::destroy();
 })
 
+namespace {
+	uf::Image solid( uint8_t r, uint8_t g, uint8_t b ) {
+		uf::stl::vector<uint8_t> rgba( 8 * 8 * 4, 255 );
+		for ( size_t i = 0; i < rgba.size(); i += 4 ) { rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; }
+		uf::Image image; image.loadFromBuffer( rgba, { 8, 8 }, 8, 4 );
+		return image;
+	}
+	// the middle of a frame of a quad 2 m ahead of the eye, its UVs across it, drawn with a white material whose base colour is `albedo` (a scene's images)
+	uint32_t quadMiddle( const uf::stl::vector<uf::renderer::TextureId>& images, int32_t albedo ) {
+		auto& s = ext::pvr::state();
+		const auto scene = ext::pvr::createScene();
+		ext::pvr::setImages( scene, images, {}, -1 );
+		uf::stl::vector<pod::Texture> textures( images.size() );
+		for ( size_t i = 0; i < textures.size(); ++i ) textures[i].index = (int32_t) i;
+		pod::Material material;
+		material.colorBase = { 1, 1, 1, 1 };
+		material.indexAlbedo = albedo;
+		pod::Instance instance;
+		pod::Instance::Object object;
+		object.model = object.previous = uf::matrix::identity(); object.color = { 1, 1, 1, 1 };
+		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::TEXTURES, textures.data(), textures.size() * sizeof( pod::Texture ), {} );
+		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::MATERIALS, &material, sizeof( material ), {} );
+		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::INSTANCES, &instance, sizeof( instance ), {} );
+		ext::pvr::uploadArray( scene, uf::renderer::SceneArray::OBJECTS, &object, sizeof( object ), {} );
+		uf::Mesh mesh;
+		mesh.bindIndirect<pod::DrawCommand>();
+		mesh.bind<pod::Vertex_3F2F, uint32_t>();
+		const uf::stl::vector<pod::Vertex_3F2F> corners = { { { -1, -1, 2 }, { 0, 0 } }, { { 1, -1, 2 }, { 1, 0 } }, { { 1, 1, 2 }, { 1, 1 } }, { { -1, 1, 2 }, { 0, 1 } } };
+		mesh.insertVertices<pod::Vertex_3F2F>( corners );
+		mesh.insertIndices<uint32_t>( uf::stl::vector<uint32_t>{ 0, 1, 2, 0, 2, 3 } );
+		pod::DrawCommand command = {};
+		command.indices = 6; command.instances = 1; command.vertices = 4;
+		mesh.insertIndirect( command );
+		mesh.updateDescriptor();
+		uf::renderer::DrawState state;
+		state.cull = uf::renderer::Cull::NONE;
+		const auto drawable = ext::pvr::addDrawable( scene, ext::pvr::registerMesh( mesh ), state );
+		ext::pvr::updateDraws( drawable, &command, 1 );
+		const auto view = ext::pvr::createView( {} );
+		uf::renderer::Camera camera;
+		camera.eyes[0].view = camera.sky[0] = uf::matrix::identity();
+		camera.eyes[0].projection = uf::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
+		ext::pvr::setCamera( view, camera );
+		ext::pvr::setScene( view, scene );
+		ext::pvr::Frame frame;
+		ext::pvr::begin( s, frame );
+		frame.width = frame.height = 64;
+		ext::pvr::encode( s, *s.views.get( view ), frame );
+		uf::raster::Buffer<uint32_t> image;
+		ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), image );
+		ext::pvr::destroyView( view );
+		ext::pvr::removeDrawable( drawable );
+		ext::pvr::destroyScene( scene );
+		return image.at( 32, 32 );
+	}
+}
+// a data image (a mask, a normal map) is not kept: no video memory, no texels in main memory, drawn as no texture; a colour one is in video memory as it
+// is made
+TEST(PVRBackend_ADataImageIsNotKeptAndAColourOneIsInVideoMemoryAtOnce, {
+	ext::pvr::vram::initialize();
+	const auto held = ext::pvr::state().texels.now;
+	uf::renderer::TextureDesc data;
+	data.usage = uf::renderer::TextureUsage::DATA;
+	const uf::stl::vector<uf::renderer::TextureId> images = { ext::pvr::createTexture( ::solid( 255, 0, 0 ), {} ), ext::pvr::createTexture( ::solid( 0, 255, 0 ), data ) };
+	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 128 ); // (the colour one, 8 x 8 at 16 bits, before any frame)
+	EXPECT_EQ( ext::pvr::state().texels.now, held );
+	EXPECT_EQ( ::quadMiddle( images, 0 ), 0xFFFF0000u );
+	EXPECT_EQ( ::quadMiddle( images, 1 ), 0xFFFFFFFFu ); // (the material's white)
+	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 128 );
+	ext::pvr::releaseAll();
+	ext::pvr::vram::destroy();
+})
+// a material change that has a draw sample a data image as a colour makes its texture again as a colour one, in video memory then (the graph's path, as
+// the editor's Materials tab applies a delta, through the renderer's table with the PVR's textures)
+TEST(PVRBackend_AMaterialThatDrawsADataImageMakesItAColourTexture, {
+	ext::pvr::vram::initialize();
+	auto table = *uf::renderer::backend;
+	table.createTexture = ext::pvr::createTexture; table.updateTexture = ext::pvr::updateTexture; table.destroyTexture = ext::pvr::destroyTexture;
+	table.caps.dtex = false; // (the images as they are)
+	const auto* live = uf::renderer::backend;
+	uf::renderer::backend = &table;
+	uf::graph::Resources resources;
+	const char* names[] = { "albedo", "mask", "normal" };
+	for ( int i = 0; i < 3; ++i ) { resources.images[names[i]].data = ::solid( i == 0 ? 255 : 0, i == 1 ? 255 : 0, i == 2 ? 255 : 0 ); resources.textures[names[i]].index = i; }
+	auto& material = resources.materials["material"];
+	material.indexAlbedo = 0; material.indexMask = 1; material.indexNormal = 2;
+	uf::graph::useImages( resources );
+	for ( auto& key : resources.images.keys ) { auto& entry = resources.images.map[key]; entry.texture = uf::renderer::createTexture( entry.data, entry.desc ); } // (as a graph is placed)
+	const auto in = [&]( const char* name ) { const auto* t = ext::pvr::state().textures.get( resources.images.map[name].texture ); return t && t->memory != ext::pvr::vram::NONE; };
+	EXPECT_TRUE( resources.images.map["mask"].desc.usage == uf::renderer::TextureUsage::DATA && resources.images.map["normal"].desc.usage == uf::renderer::TextureUsage::DATA );
+	EXPECT_TRUE( in( "albedo" ) && !in( "mask" ) && !in( "normal" ) );
+	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 128 );
+	uf::graph::Importer::Material delta;
+	delta.albedo = "mask";
+	uf::graph::applyMaterial( material, delta, resources );
+	EXPECT_EQ( uf::graph::useImages( resources ), (size_t) 1 );
+	EXPECT_TRUE( resources.images.map["mask"].desc.usage == uf::renderer::TextureUsage::COLOR );
+	EXPECT_TRUE( in( "mask" ) && !in( "normal" ) );
+	EXPECT_EQ( ext::pvr::vram::used(), (size_t) 256 );
+	for ( auto& key : resources.images.keys ) uf::renderer::destroyTexture( resources.images.map[key].texture );
+	uf::renderer::backend = live;
+	ext::pvr::releaseAll();
+	ext::pvr::vram::destroy();
+})
+
 #if UF_USE_MESHOPT
 #include <meshoptimizer.h>
 #include <uf/ext/meshopt/meshopt.h>

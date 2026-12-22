@@ -199,7 +199,7 @@ bool uf::lightmap::pack( const pod::LightLayers& lights, const uf::stl::vector<u
 	layout.presetStyles = lights.presetStyles;
 	return true;
 }
-bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& layout, const uf::stl::vector<uint8_t>& blob, const uf::stl::string& keyPrefix, pod::LightLayers& lights ) {
+bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& layout, const uf::stl::vector<uint8_t>& blob, const std::function<uf::stl::string( const uf::stl::string& )>& nameOf, pod::LightLayers& lights ) {
 	if ( layout.atlases.empty() ) return false;
 	pod::LightLayers loaded;
 	size_t at = 0;
@@ -210,7 +210,7 @@ bool uf::lightmap::unpack( const uf::graph::Manifest::LightLayers& layout, const
 		return true;
 	};
 	for ( const auto& atlas : layout.atlases ) {
-		auto& tiles = loaded.atlases[keyPrefix + atlas.image];
+		auto& tiles = loaded.atlases[nameOf( atlas.image )];
 		for ( const auto& entry : atlas.tiles ) {
 			pod::LightmapTile tile;
 			tile.coord = { entry.x, entry.y };

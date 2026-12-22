@@ -128,6 +128,60 @@ const uf::Image& graphdetail::drawnImage( const uf::Image& image, const uf::rend
 	return scratch = image.scale( size, "linear" );
 #endif
 }
+namespace {
+	// an image's pixels read again where a model of the holder reads them from (an export's region of its file): one's let go once drawn (the Dreamcast's)
+	bool readAgain( const uf::graph::Resources& resources, const uf::stl::string& key, uf::Image& image ) {
+		for ( const auto& [ as, held ] : resources.shared.models ) {
+			const auto model = held.lock();
+			if ( !model ) continue;
+			const auto found = model->streams.images.find( key );
+			if ( found == model->streams.images.end() ) continue;
+			const auto& region = found->second.buffer;
+			const size_t length = region.length > 0 ? region.length : uf::io::size( region.filename );
+			uf::stl::vector<uint8_t> bytes;
+			if ( length == 0 || !uf::io::readAsBuffer( bytes, region.filename, region.offset, length ) ) return false;
+			return uf::image::open( image, bytes, region.filename.find( ".dtex" ) != uf::stl::string::npos ? "dtex" : uf::io::extension( region.filename ), false );
+		}
+		return false;
+	}
+}
+size_t uf::graph::useImages( uf::graph::Resources& resources ) {
+	using Usage = uf::renderer::TextureUsage;
+	// the flat images in their places, as sendImages lists them (pod::Texture::index counts among them)
+	uf::stl::vector<std::pair<const uf::stl::string*, pod::ImageTexture*>> flat;
+	for ( const auto& key : resources.images.keys ) {
+		auto& entry = resources.images.map[key];
+		if ( entry.kind == uf::renderer::TextureKind::FLAT ) flat.emplace_back( &key, &entry );
+	}
+	uf::stl::vector<uint8_t> uses( flat.size(), 0 ); // (1: a colour slot's, 2: a data slot's)
+	for ( const auto& key : resources.materials.keys ) {
+		const auto& material = resources.materials.map[key];
+		for ( const auto& slot : uf::graph::materialTextures() ) {
+			const int32_t id = material.*slot.index;
+			if ( id < 0 || (size_t) id >= resources.textures.keys.size() ) continue;
+			const int32_t place = resources.textures.map[resources.textures.keys[id]].index;
+			if ( place >= 0 && (size_t) place < flat.size() ) uses[place] |= slot.usage == Usage::COLOR ? 1 : 2;
+		}
+	}
+	size_t remade = 0;
+	for ( size_t i = 0; i < flat.size(); ++i ) {
+		auto& entry = *flat[i].second;
+		const Usage usage = uses[i] == 2 ? Usage::DATA : Usage::COLOR;
+		if ( entry.desc.usage == usage ) continue;
+		entry.desc.usage = usage;
+		if ( !entry.texture ) continue; // (made at it when placed or streamed in)
+		uf::renderer::destroyTexture( entry.texture );
+		entry.texture = 0;
+		uf::Image read;
+		const bool kept = !entry.data.getPixels().empty();
+		if ( !kept && !::readAgain( resources, *flat[i].first, read ) ) continue; // (made at it when streamed in again)
+		uf::Image scratch;
+		entry.desc.kind = entry.kind;
+		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( kept ? entry.data : read, entry.desc, entry.detail, scratch ), entry.desc );
+		++remade;
+	}
+	return remade;
+}
 size_t uf::graph::reupload( uf::graph::Resources& resources ) {
 	size_t uploaded = 0;
 	for ( auto& key : resources.images.keys ) {

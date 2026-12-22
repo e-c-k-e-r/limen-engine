@@ -221,6 +221,67 @@ TEST(GraphRig_ARagdollIsBuiltAndRemovedAsItsSettingIsSet, {
 	uf::graph::destroy( uf::graph::storeOf( import ) );
 })
 
+// a ragdoll starts in its clip's pose when the clip is streamed and not read yet (an export read where clips stream, the PVR's and the Dreamcast's)
+TEST(GraphRig_ARagdollStartsInItsClipWhenTheClipIsStreamed, {
+	uf::graph::ImportContext import;
+	uf::Object root, joints[3];
+	uf::graph::initialize( uf::graph::storeOf( import ).getComponent<uf::graph::Drawn>() ); // its own store
+	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
+	root.getComponent<uf::graph::DrawDefaults>().skinned = true;
+	auto& model = uf::graph::ownModel( import );
+	model.nodes.resize( 4 );
+	resources.meshes["body"];
+	model.meshes = { "body" };
+	model.nodes[0].skin = 0; model.nodes[0].mesh = 0;
+	const char* names[] = { "", "shoulder", "elbow", "wrist" };
+	for ( int32_t i = 1; i < 4; ++i ) {
+		model.nodes[i].parent = i - 1;
+		uf::graph::builderOf( import, i ).name( names[i] ).position( i == 1 ? Vec{ 0, 0, 0 } : Vec{ 1, 0, 0 } );
+	}
+	model.skins.emplace_back( "skin" );
+	uf::graph::describe( import );
+	// the clip turns the elbow a quarter about z; its samplers' data in a file, not read yet
+	const pod::Quaternion<> turned = uf::quaternion::axisAngle( { 0, 0, 1 }, 1.5707963f );
+	const float inputs[2] = { 0.0f, 1.0f };
+	const pod::Vector4f outputs[2] = { { turned.x, turned.y, turned.z, turned.w }, { turned.x, turned.y, turned.z, turned.w } };
+	const uf::stl::string file = "user://cache/tests/rig-streamed-clip.bin";
+	uf::io::mkdir( "user://cache/tests" );
+	uf::stl::vector<uint8_t> bytes( sizeof( inputs ) + sizeof( outputs ) );
+	std::memcpy( bytes.data(), inputs, sizeof( inputs ) );
+	std::memcpy( bytes.data() + sizeof( inputs ), outputs, sizeof( outputs ) );
+	EXPECT_EQ( uf::io::write( file, bytes.data(), bytes.size() ), bytes.size() );
+	auto& clip = resources.animations["clip"];
+	clip.name = "clip"; clip.end = 1.0f;
+	clip.samplers.emplace_back().interpolator = "LINEAR";
+	auto& channel = clip.channels.emplace_back();
+	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
+	model.animations = { "clip" };
+	auto& stream = model.streams.animations["clip"].samplers.emplace_back();
+	stream.inputs = pod::StreamRegion{ file, 0, sizeof( inputs ) };
+	stream.outputs = pod::StreamRegion{ file, sizeof( inputs ), sizeof( outputs ) };
+	// the instance, built by hand
+	auto& instance = root.getComponent<uf::graph::Instance>();
+	instance.model = import.model;
+	instance.hold.home = &uf::graph::storeOf( import );
+	instance.hold.alive = resources.mutex;
+	for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( root, i, &joints[i - 1] );
+	auto& skin = resources.skins["skin"];
+	skin.joints = { 1, 2, 3 };
+	for ( int32_t i = 1; i < 4; ++i ) skin.inverseBindMatrices.emplace_back( uf::matrix::inverse( uf::graph::placeOf( *import.model, i ) ) );
+	auto& animator = *uf::animator::build( root );
+	animator.rigging.ragdoll.animation = "clip";
+	animator.rigging.ragdoll.time = 0.5f;
+
+	uf::animator::rigRagdoll( root, model.nodes[0] );
+	EXPECT_EQ( clip.samplers[0].inputs.size(), (size_t) 2 ); // read for it
+	const auto& at = joints[1].getComponent<pod::Transform<>>().orientation;
+	EXPECT_NEAR( std::fabs( uf::quaternion::dot( at, turned ) ), 1.0f, 1.0e-4f );
+
+	for ( auto& joint : joints ) uf::physics::destroy( joint );
+	for ( int32_t i = 1; i < 4; ++i ) uf::graph::setEntity( root, i, NULL );
+	uf::graph::destroy( uf::graph::storeOf( import ) );
+})
+
 // a ragdoll body's hull is a mesh of its holder's by its model and joint: one for every instance of the model, given back with the last
 TEST(GraphRig_ARagdollsHullIsOneMeshOfItsHoldersGivenBackWithItsLastInstance, {
 	uf::graph::ImportContext import;

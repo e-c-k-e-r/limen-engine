@@ -19,16 +19,17 @@ namespace {
 }
 
 const uf::stl::vector<uf::graph::MaterialTexture>& uf::graph::materialTextures() {
+	using U = uf::renderer::TextureUsage;
 	static const uf::stl::vector<MaterialTexture> textures = {
-		{ "albedo", &pod::Material::indexAlbedo },
-		{ "normal", &pod::Material::indexNormal },
-		{ "emissive", &pod::Material::indexEmissive },
-		{ "occlusion", &pod::Material::indexOcclusion },
-		{ "metallicRoughness", &pod::Material::indexMetallicRoughness },
-		{ "transmission", &pod::Material::indexTransmission },
-		{ "mask", &pod::Material::indexMask },
-		{ "blendAlbedo", &pod::Material::indexBlendAlbedo },
-		{ "blendNormal", &pod::Material::indexBlendNormal },
+		{ "albedo", &pod::Material::indexAlbedo, U::COLOR },
+		{ "normal", &pod::Material::indexNormal, U::DATA },
+		{ "emissive", &pod::Material::indexEmissive, U::DATA }, // (a glow the PVR and GL never draw)
+		{ "occlusion", &pod::Material::indexOcclusion, U::DATA },
+		{ "metallicRoughness", &pod::Material::indexMetallicRoughness, U::DATA },
+		{ "transmission", &pod::Material::indexTransmission, U::DATA },
+		{ "mask", &pod::Material::indexMask, U::DATA },
+		{ "blendAlbedo", &pod::Material::indexBlendAlbedo, U::COLOR },
+		{ "blendNormal", &pod::Material::indexBlendNormal, U::DATA },
 	};
 	return textures;
 }

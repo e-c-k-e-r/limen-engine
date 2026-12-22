@@ -31,6 +31,22 @@
 namespace {
 	using Manifest = uf::graph::Manifest;
 
+	// a saved name under the reader's key, but one its source left without the key as it is
+	graphdetail::Keyed keyedBy( const Manifest& manifest, const uf::stl::string& key ) {
+		const auto prefix = key.empty() ? key : key + ":";
+		return [prefix, shared = uf::stl::unordered_set<uf::stl::string>( manifest.shared.begin(), manifest.shared.end() )]( const uf::stl::string& name ) { return shared.count( name ) ? name : prefix + name; };
+	}
+
+	// a node whose body is made of its mesh, `physics.type` mesh or hull, as its description says
+	bool madeOfItsMesh( const Manifest::Node& node ) {
+		if ( !node.description ) return false;
+		auto layers = node.description->chain();
+		std::reverse( layers.begin(), layers.end() );
+		const auto type = uf::description::jsonOf( layers, "physics.type" );
+		const auto name = type.is_string() ? type.as<uf::stl::string>( "" ) : uf::stl::string();
+		return name == "mesh" || name == "hull";
+	}
+
 	size_t deduceFormat( const uf::stl::string& format ) {
 		if ( format == "ARGB4444" ) return uf::renderer::enums::Format::R4G4B4A4_UNORM_PACK16;
 		if ( format == "RGB565" ) return uf::renderer::enums::Format::R5G6B5_UNORM_PACK16;
@@ -285,13 +301,13 @@ namespace {
 	}
 }
 
-void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& key ) {
+void graphdetail::decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, uf::graph::ImportContext& import, uf::graph::Model& model, const Keyed& keyed ) {
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( import );
 	model.skins.reserve( skins.size() );
 	resources.skins.reserve( skins.size() );
 
 	for ( const auto& value : skins ) {
-		auto name = key + value.name;
+		auto name = keyed( value.name );
 		if ( resources.skins.map.count( name ) == 0 ) resources.skins[name] = decodeSkin( value, import, model, name );
 		model.skins.emplace_back(name);
 	}
@@ -440,8 +456,7 @@ size_t uf::graph::readMeshesAgain( uf::Object& root ) {
 	const auto folder = root.getComponent<uf::ObjectBehavior::Metadata>().system.root;
 	uf::graph::Manifest manifest;
 	uf::graph::readManifest( uf::graph::modelOf( root ).uri, manifest, folder );
-	uf::stl::string key = uf::graph::modelOf( root ).key;
-	if ( key != "" ) key += ":";
+	const auto keyed = ::keyedBy( manifest, uf::graph::modelOf( root ).key );
 	auto& resources = uf::graph::ofHolder<uf::graph::Resources>( root );
 	const auto& residency = uf::graph::ofHolder<uf::graph::Residency>( root );
 	auto& model = uf::graph::ownModel( root );
@@ -452,7 +467,7 @@ size_t uf::graph::readMeshesAgain( uf::Object& root ) {
 	const bool streamed = uf::graph::streamsOf( root ).enabled;
 	size_t read = 0;
 	for ( const auto& value : manifest.meshes ) {
-		const auto name = key + value.name;
+		const auto name = keyed( value.name );
 		auto found = resources.meshes.map.find( name );
 		if ( found == resources.meshes.map.end() ) continue;
 		found->second.destroy();
@@ -550,8 +565,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 
 
 	::readAsSaved( import );
-	uf::stl::string key = model.key;
-	if ( key != "" ) key += ":";
+	const auto keyed = ::keyedBy( manifest, model.key );
 
 	uf::stl::vector<uf::stl::string> meshesToMinify;
 	// a strip renderer reads a mesh's strip indices and draw commands over its vertices, and the strips' BVH
@@ -573,7 +587,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 				if ( materials.size() != names.size() ) UF_MSG_WARNING("The materials of {} are not whole", directory);
 				const auto& surfaces = node.surfaces;
 				for (size_t i = 0; i < materials.size(); ++i) {
-					auto name = key + names[i];
+					auto name = keyed( names[i] );
 					resources.materials[name] = materials[i];
 					if ( i < surfaces.size() && !surfaces[i].empty() ) surfaced[name] = surfaces[i];
 					model.materials.emplace_back(name);
@@ -598,7 +612,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 				resources.textures.reserve(names.size());
 
 				for (size_t i = 0; i < names.size(); ++i) {
-					auto name = key + names[i];
+					auto name = keyed( names[i] );
 					resources.textures[name] = rawTextures[i];
 					model.textures.emplace_back(name);
 				}
@@ -621,7 +635,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		if ( !node.buffer.empty() ) {
 			uf::stl::vector<uint8_t> blob;
 			if ( uf::io::readAsBuffer( blob, directory + node.buffer ) ) {
-				if ( uf::lightmap::unpack( node, blob, key, layers ) ) {
+				if ( uf::lightmap::unpack( node, blob, keyed, layers ) ) {
 					UF_MSG_INFO("Lightmaps with lights that change, from {}: {} atlases, {:.1f} KiB", directory, layers.atlases.size(), layers.bytes() / 1024.0);
 				} else {
 					UF_MSG_WARNING("The light layers of {} are not whole: the lightmaps stay as they were saved", directory);
@@ -645,7 +659,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 
 		// each mesh's draws, under its name
 		for ( const auto& value : manifest.primitives ) {
-			auto name = key + value.name;
+			auto name = keyed( value.name );
 
 			if ( allPrimitives ) {
 				size_t startIndex = value.offset / sizeof(pod::Primitive);
@@ -665,7 +679,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 
 		for ( const auto& value : manifest.images ) {
 			// a separate material's image: under its material reader's key, shared by every graph that uses it
-			auto name = !value.key.empty() ? value.key : key + value.name;
+			auto name = !value.key.empty() ? value.key : keyed( value.name );
 
 			//UF_DEBUG_TIMER_MULTITRACE("Reading image={}", name);
 			auto& entry = resources.images[name] = decodeImage( value, import, model, name );
@@ -685,9 +699,18 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		resources.meshes.reserve( manifest.meshes.size() );
 
 		const bool preferMinified = model.minified;
+		// read whole as its source's are where meshes stream, what reads them as they enter: a skinned mesh (a ragdoll's limbs are fitted to it) and
+		// one a body is made of (what lands on it would fall through until it streamed in); never evicted either. Not the world's: its draws stream, what
+		// is away from them frozen (ext::WorldRegionBehavior::freezes)
+		uf::stl::unordered_set<int32_t> wholes;
+		for ( const auto& node : manifest.nodes ) {
+			if ( node.mesh < 0 ) continue;
+			if ( node.skin >= 0 || ( ::madeOfItsMesh( node ) && node.description->name != "worldspawn" ) ) wholes.insert( node.mesh );
+		}
 
 		for ( const auto& value : manifest.meshes ) {
-			auto name = key + value.name;
+			auto name = keyed( value.name );
+			const bool whole = wholes.count( (int32_t) ( &value - manifest.meshes.data() ) ) > 0;
 
 			bool hasMinifiedAsset = value.min.has_value();
 			const Manifest::Body& body = ( preferMinified && hasMinifiedAsset ) ? *value.min : value;
@@ -701,8 +724,8 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 				stripped.inputs.indirect = strips.inputs.indirect;
 				for ( auto* input : { &stripped.inputs.index, &stripped.inputs.indirect } ) for ( auto& attribute : input->attributes ) attribute.buffer += base;
 				stripped.topology = "strip";
-				decodeMesh( stripped, import, model, name, resources.meshes[name] );
-			} else decodeMesh( body, import, model, name, resources.meshes[name] );
+				decodeMesh( stripped, import, model, name, resources.meshes[name], whole );
+			} else decodeMesh( body, import, model, name, resources.meshes[name], whole );
 			model.meshes.emplace_back(name);
 
 			if ( preferMinified && !hasMinifiedAsset && !import.streams.enabled )
@@ -710,7 +733,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		}
 		// colliders, read whole; in this task since they are registry meshes too
 		for ( const auto& value : manifest.colliders ) {
-			auto name = key + value.name;
+			auto name = keyed( value.name );
 			decodeMesh( value, import, model, name, resources.meshes[name], true );
 			model.colliders.emplace_back( name );
 		}
@@ -722,7 +745,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		UF_DEBUG_TIMER_MULTITRACE("Reading BVHs...");
 		resources.bvhs.reserve( manifest.bvhs.size() );
 		for ( const auto& value : manifest.bvhs ) {
-			auto name = key + value.name;
+			auto name = keyed( value.name );
 			decodeBvh( preferStrips && value.strip ? *value.strip : (const Manifest::Range&) value, import, model, name, resources.bvhs[name] );
 		}
 
@@ -735,7 +758,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		if ( !animations.empty() ) {
 			resources.animations.reserve( animations.size() );
 			for ( const auto& [ saved, value ] : animations ) {
-				auto name = key + saved;
+				auto name = keyed( saved );
 				resources.animations[name] = decodeAnimation( value, import, model, name );
 				model.animations.emplace_back(name);
 			}
@@ -744,7 +767,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 		model.players.reserve( manifest.players.size() );
 		for ( const auto& value : manifest.players ) {
 			auto& player = model.players.emplace_back();
-			player.name = key + value.name;
+			player.name = keyed( value.name );
 			player.skin = value.skin; player.speed = value.speed; player.time = value.time; player.loop = !value.once;
 		}
 		UF_DEBUG_TIMER_MULTITRACE("Read animations");
@@ -752,7 +775,7 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading skinning information...");
-		graphdetail::decodeSkins( manifest.skins, import, model, key );
+		graphdetail::decodeSkins( manifest.skins, import, model, keyed );
 		UF_DEBUG_TIMER_MULTITRACE("Read skins");
 	});
 

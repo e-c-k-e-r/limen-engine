@@ -275,9 +275,11 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 
 	uf::stl::string filename = _filename;
 	if ( _filename == "" ) filename = FMT_FORMAT("/{}/scene.json", uf::string::lowercase(name));
-	// a scene's pack, a map's export at scene://<name>.pack: its manifest's `scene` is read from it, its data/ layout mounted over data/ while loaded
+	// a scene's pack, the file named (where uf::pack::scenePackOf put it): its manifest's `scene` is read from it, its data/ layout mounted over data/
+	// while loaded; its own files are where the scene's folder had them (`scene` names its file there), so they keep the paths, and IDs, they have
+	// loaded from the folder; its unpacked folder the same
 	std::shared_ptr<uf::pack::Reader> pack;
-	uf::stl::string packFile;
+	uf::stl::string packFile, packFolder;
 	uf::stl::vector<size_t> packed;
 	if ( _filename == "" && uf::string::lowercase( uf::io::extension( name, -1 ) ) == "pack" ) {
 		packFile = uf::io::normalize( name.find( "://" ) != uf::stl::string::npos ? name : "scene://" + name );
@@ -288,13 +290,25 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 		if ( file.empty() ) {
 			UF_MSG_ERROR( "{} is not a scene: {}", packFile, pack->why.empty() ? uf::stl::string( "its manifest names none" ) : pack->why );
 			pack = NULL;
+		} else if ( file.find( "://" ) == uf::stl::string::npos ) {
+			UF_MSG_ERROR( "{} is a scene pack of an older form (its manifest does not name the scene's folder): export it again", packFile );
+			pack = NULL;
 		} else {
 			for ( const auto& mounted : uf::pack::mountRoot( pack, 200 ) ) packed.emplace_back( mounted.hash );
-			filename = packFile + "/" + file;
+			packFolder = uf::io::directory( file );
+			packed.emplace_back( uf::vfs::mount( uf::pack::mount( packFolder, pack, "", 200 ) ).hash );
+			filename = file;
 		}
 	} else if ( uf::pack::Manifest manifest; uf::pack::manifestOf( uf::io::directory( filename ), manifest ) && !manifest.scene.empty() ) {
-		// an unpacked pack: its data/ layout mounted as the pack's would be
-		for ( const auto& mounted : uf::vfs::mountRoot( uf::io::directory( filename ), 200 ) ) packed.emplace_back( mounted.hash );
+		// an unpacked pack: its data/ layout mounted as the pack's would be, its root at the scene's folder as the pack's is
+		const auto unpacked = uf::vfs::resolveBase( uf::io::directory( uf::io::locate( filename ) ) ); // (on disk)
+		for ( const auto& mounted : uf::vfs::mountRoot( unpacked, 200 ) ) packed.emplace_back( mounted.hash );
+		if ( manifest.scene.find( "://" ) != uf::stl::string::npos ) {
+			uf::stl::string prefix, point;
+			uf::io::splitUri( uf::io::directory( manifest.scene ), prefix, point );
+			packed.emplace_back( uf::vfs::mount( uf::vfs::createDiskMount( prefix + unpacked, 200, point ) ).hash );
+			filename = manifest.scene;
+		}
 	}
 	scene->load(filename);
 
@@ -304,6 +318,7 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 		// paths without a scheme read from the scene's folder, the pack
 		packed.emplace_back( uf::vfs::mount( uf::pack::mount( "://", pack, "", 200 ) ).hash );
 		metadata.mount.pack = packFile;
+		metadata.mount.folder = packFolder;
 		metadata.mount.packed = packed;
 		metadata.mount.hash = 0;
 	} else {

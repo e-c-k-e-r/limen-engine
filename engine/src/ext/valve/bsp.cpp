@@ -2597,17 +2597,26 @@ namespace impl {
 }
 
 namespace {
-	struct Pakfile { uf::vfs::Mount mount; };
-	std::shared_ptr<Pakfile> pakfileOf( const uf::stl::string& filename, uf::stl::vector<uint8_t>& bytes ) {
+	// what the map reads by name besides the game's archives: its pakfile, and on disk the game folder it is in (the one holding its maps/), where
+	// Source finds a map's loose materials, whichever scene loads it
+	struct Content { uf::vfs::Mount pakfile, game; };
+	std::shared_ptr<Content> contentOf( const uf::stl::string& filename, uf::stl::vector<uint8_t>& bytes ) {
 		static std::mutex mutex;
-		static uf::stl::unordered_map<uf::stl::string, std::weak_ptr<Pakfile>> mounted;
+		static uf::stl::unordered_map<uf::stl::string, std::weak_ptr<Content>> mounted;
 		std::lock_guard<std::mutex> lock( mutex );
 		auto& slot = mounted[filename];
 		if ( auto shared = slot.lock() ) return shared;
-		auto shared = std::make_shared<Pakfile>();
-		auto mount = uf::vfs::mount( ext::zlib::createZipMount( FMT_FORMAT( "pakfile://{}", filename ), bytes, 1000 ), true );
-		shared->mount = mount; // the shared copy unmounts it with the map's last graph
-		mount.temp = false;
+		auto shared = std::make_shared<Content>();
+		auto pakfile = uf::vfs::mount( ext::zlib::createZipMount( FMT_FORMAT( "pakfile://{}", filename ), bytes, 1000 ), true );
+		shared->pakfile = pakfile; // the shared copies unmount them with the map's last graph
+		pakfile.temp = false;
+		auto folder = uf::io::directory( filename );
+		if ( uf::string::lowercase( folder ).ends_with( "maps/" ) ) folder = uf::io::directory( folder.substr( 0, folder.size() - 1 ) );
+		if ( uf::vfs::isPhysical( folder ) ) {
+			auto game = uf::vfs::mount( uf::vfs::createDiskMount( "bspgame://" + uf::vfs::resolveBase( folder ), 150 ), true );
+			shared->game = game;
+			game.temp = false;
+		}
 		slot = shared;
 		return shared;
 	}
@@ -2631,8 +2640,8 @@ void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::strin
 	impl::BspContext context;
 	impl::readLumps( buffer, header, context );
 
-	// mount pakfile once for all graphs of the map, unmounted with the last; a reloaded map loads before the old one is released
-	auto pakfile = ::pakfileOf( filename, context.pakfile );
+	// mounted once for all graphs of the map, unmounted with the last; a reloaded map loads before the old one is released
+	auto content = ::contentOf( filename, context.pakfile );
 
 	impl::loadCubemaps( import, resources, context, impl::mapNameOf( filename ) );
 	// the game's navigation mesh from the vpks, read by the scene's navigation behavior, ext::NavBehavior
@@ -2680,12 +2689,12 @@ void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::strin
 		UF_MSG_INFO("Lightmaps with lights that change: {} tiles in {} atlases, {:.1f} KiB", tiles, layers.atlases.size(), layers.bytes() / 1024.0);
 	}
 
-	uf::graph::ownModel( import ).source = pakfile; // keeps pakfile://<map>/... readable for cubemaps and packed files while the map is loaded
+	uf::graph::ownModel( import ).source = content; // keeps pakfile://<map>/... and its game folder readable for cubemaps and packed files while the map is loaded
 
 	// disable postprocessing flags
 	if ( filename.starts_with("valve://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives aren't written, only to `exporter.path` or into a pack
 	import.importer.unwrap = uf::graph::Importer::NONE; // do not unwrap UVs for baking (we already have those)
-	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ); // it has its own lightmaps
+	uf::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) uf::graph::Importer::NONE ); // it has its own lightmaps; said, so its export reads back the same
 
 	uf::graph::postprocess( import );
 }

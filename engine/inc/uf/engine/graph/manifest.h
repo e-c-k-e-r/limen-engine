@@ -20,7 +20,7 @@ namespace uf {
 			// a span of a sibling file, length 0: all of it
 			struct UF_API Range { uf::stl::string filename; size_t offset = 0, length = 0; static const uf::property::Table& properties(); };
 			// names and the file of their structs; per entry, a separately written material's path and its surface, "" none
-			// names are written without the model's key, which the reader prefixes
+			// names are written without the model's key, which the reader prefixes, but `shared` ones
 			struct UF_API Table {
 				uf::stl::vector<uf::stl::string> names;
 				uf::stl::string buffer;
@@ -123,6 +123,8 @@ namespace uf {
 			uf::stl::vector<Player> players;
 			uf::stl::vector<Node> nodes;
 			Node root;
+			// names its source left without the model's key (a game's material, texture and image paths, shared by what uses them): read as they are
+			uf::stl::vector<uf::stl::string> shared;
 			static const uf::property::Table& properties();
 
 			// empty values left out; description paths are read relative to `root`; false: not an object

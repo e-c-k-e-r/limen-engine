@@ -160,16 +160,29 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 	const bool materialsApart = !exporter.everything;
 	const uf::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
 	const uf::stl::string materialsRoot = shared + "materials/";
-	// a separate material's pack path: its name as a path, a glTF one under the model's name
+	// a separate material's pack path: its name as a path, a glTF one under its model's own path (scene://dev/world.glb's under scene/dev/world/), so two
+	// models never share a folder and one model's are the same wherever it is exported from
 	const uf::stl::string keyPrefix = !import.model->key.empty() ? import.model->key + ":" : uf::stl::string();
 	// names are written without the key: the reader prefixes its own
 	const auto unkeyed = [&]( const uf::stl::string& name ) { return !keyPrefix.empty() && name.starts_with( keyPrefix ) ? name.substr( keyPrefix.size() ) : name; };
-	auto materialPathOf = [&]( const uf::stl::string& name ) {
-		uf::stl::string relative = unkeyed( name ); // a Source material's path, shared by every map that uses it
+	const auto asPath = []( const uf::stl::string& name ) {
+		uf::stl::string relative = uf::string::replace( name, "://", "/", false ); // a scheme a folder
 		for ( auto& c : relative ) if ( c == ':' || c == '\\' ) c = '/'; else if ( !( std::isalnum( (unsigned char) c ) || c == '_' || c == '-' || c == '.' || c == '/' ) ) c = '_';
-		if ( relative.find( '/' ) == uf::stl::string::npos ) relative = uf::io::basename( filename ) + "/" + relative;
+		return relative;
+	};
+	const auto modelFolder = asPath( uf::asset::exportBase( model.uri.empty() ? filename : model.uri ) );
+	auto materialPathOf = [&]( const uf::stl::string& name ) {
+		uf::stl::string relative = asPath( unkeyed( name ) ); // a Source material's path, shared by every map that uses it
+		if ( relative.find( '/' ) == uf::stl::string::npos ) relative = modelFolder + "/" + relative;
 		return uf::io::normalize( materialsRoot + ( materialsRoot.ends_with( "/" ) ? "" : "/" ) + relative + ".pack" );
 	};
+	// names the source left without the key (a game's material paths): the reader keeps them as they are
+	if ( !keyPrefix.empty() ) {
+		uf::stl::unordered_set<uf::stl::string> noted;
+		const auto note = [&]( const uf::stl::string& name ) { if ( !name.starts_with( keyPrefix ) && noted.insert( name ).second ) saved.shared.emplace_back( name ); };
+		for ( const auto* names : { &model.materials, &model.textures, &model.images, &model.meshes, &model.colliders, &model.animations, &model.skins } ) for ( const auto& name : *names ) note( name );
+		for ( const auto& player : model.players ) note( player.name );
+	}
 
 	uf::io::mkdir(directory);
 

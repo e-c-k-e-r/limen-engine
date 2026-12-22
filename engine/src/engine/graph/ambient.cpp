@@ -1,5 +1,6 @@
 // ambient light where an object stands, as common/ambient.slangh reads it
 #include <uf/engine/graph/graph.h>
+#include <uf/engine/asset/asset.h>
 #include <uf/utils/math/quant.h>
 #include <uf/utils/mesh/mesh.h>
 #include <uf/utils/mesh/algorithms.h>
@@ -90,19 +91,8 @@ size_t uf::graph::AmbientBake::into( pod::AmbientProbes& probes, uint32_t owner 
 	return added;
 }
 uf::stl::string uf::graph::probesOf( const uf::stl::string& of ) {
-	auto file = uf::io::filename( of );
-	auto directory = uf::io::directory( of );
 	// an export's graph.json uses its source's <name>.probes, beside the pack, not in it
-	if ( file.starts_with( "graph." ) ) {
-		auto folder = directory;
-		while ( folder.ends_with( "/" ) ) folder.pop_back();
-		auto name = uf::io::filename( folder );
-		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
-		if ( !name.empty() && name.find( "://" ) == uf::stl::string::npos ) { file = name; directory = uf::io::directory( folder ); }
-	}
-	if ( const size_t dot = file.find( '.' ); dot != uf::stl::string::npos && dot > 0 ) file = file.substr( 0, dot );
-	if ( !directory.ends_with( "/" ) ) directory += "/";
-	return directory + file + ".probes";
+	return uf::asset::exportBase( uf::io::uncompressed( of ) ) + ".probes";
 }
 size_t uf::graph::bakeAmbient( uf::Object& root, const uf::stl::vector<uf::Image>& layers ) {
 	pod::AmbientProbes probes;

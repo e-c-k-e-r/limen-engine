@@ -514,7 +514,8 @@ TEST(GraphCache_AMaterialOfACacheFromBeforeTheTransmissionIsReadAsFarAsItWentAnd
 	EXPECT_TRUE( materials.size() == 1 && materials[0].indexMask == 4 && materials[0].maskTint == pod::Material::Mask::G && materials[0].indexBlendAlbedo == -1 && materials[0].maskBlend == pod::Material::Mask::NONE );
 })
 
-// a keyed model's parts are read back from its export under the names its source has, once keyed, and an image's wrap with them, as JSON and bytes
+// a keyed model's parts are read back from its export under the names its source has, once keyed, and an image's wrap with them, as JSON and bytes;
+// a part its source left without the key (a game's material path, shared by what uses it) is read as it is, under any reader's key
 #if !UF_ENV_DREAMCAST
 TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
 	const uf::stl::string base = "user://cache/tests/graph-keyed"; // overwritten each run
@@ -525,14 +526,16 @@ TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
 	model.key = "Man";
 	::plainly( written.import );
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 200 );
-	model.images = { "Man:skin", "Man:tiles" };
+	model.images = { "Man:skin", "Man:tiles", "models/shared/coat" };
 	for ( const auto& key : model.images ) written.resources().images[key].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
 	written.resources().images["Man:tiles"].desc.address = uf::renderer::TextureAddress::CLAMP_TO_EDGE;
 	written.resources().images["Man:tiles"].filter = (uint8_t) uf::renderer::TextureFilter::NEAREST; // a sampler's
-	model.textures = { "Man:skin" };
+	model.textures = { "Man:skin", "models/shared/coat" };
 	written.resources().textures["Man:skin"].index = 0;
-	model.materials = { "Man:body" };
+	written.resources().textures["models/shared/coat"].index = 2;
+	model.materials = { "Man:body", "models/shared/coat" };
 	written.resources().materials["Man:body"];
+	written.resources().materials["models/shared/coat"].indexAlbedo = 1;
 	for ( const bool packed : { false, true } ) {
 		written.import.exporter.pack = packed;
 		const auto path = ::saved( written.import );
@@ -547,6 +550,13 @@ TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
 		EXPECT_TRUE( images.count( "Man:skin" ) && images.at( "Man:skin" ).desc.address == uf::renderer::TextureAddress::REPEAT );
 		EXPECT_TRUE( images.count( "Man:tiles" ) && images.at( "Man:tiles" ).filter == (uint8_t) uf::renderer::TextureFilter::NEAREST );
 		EXPECT_TRUE( images.count( "Man:skin" ) && images.at( "Man:skin" ).filter == 0xFF );
+		// another reader's key: its own parts under it, the shared one as it is
+		GraphHolder other;
+		other.import.layers = { ::graphLayer( R"({ "key": "Woman", "storage": { "own": true } })" ) };
+		uf::graph::load( other.import, path );
+		EXPECT_TRUE( other.import.model->materials == ( uf::stl::vector<uf::stl::string>{ "Woman:body", "models/shared/coat" } ) );
+		EXPECT_TRUE( other.import.model->textures == ( uf::stl::vector<uf::stl::string>{ "Woman:skin", "models/shared/coat" } ) );
+		EXPECT_TRUE( other.import.model->images == ( uf::stl::vector<uf::stl::string>{ "Woman:skin", "Woman:tiles", "models/shared/coat" } ) );
 	}
 })
 
@@ -975,6 +985,55 @@ TEST(GraphCache_ACollisionModelIsReadBackWithItsDraws, {
 	}
 })
 #endif
+// read where meshes stream (the PVR's and the Dreamcast's), an export's skinned mesh and one a body is made of are read whole as their source's are, a
+// ragdoll's limbs and what lands on the body reading them as they enter; another mesh is left to stream in
+#if !UF_ENV_DREAMCAST
+TEST(GraphCache_ASkinnedMeshAndABodysAreReadWholeWhereMeshesStream, {
+	const uf::stl::string base = "user://cache/tests/graph-skinned-whole";
+	uf::io::mkdir( base );
+	GraphHolder written;
+	auto& model = uf::graph::ownModel( written.import );
+	model.uri = base + "/model.gltf";
+	::plainly( written.import );
+	written.import.exporter.strips = false;
+	for ( const char* name : { "body", "prop", "floor" } ) {
+		auto& mesh = written.resources().meshes[name];
+		mesh.bindIndirect<pod::DrawCommand>();
+		mesh.bind<pod::Vertex_3F, uint32_t>();
+		mesh.insertVertices<pod::Vertex_3F>( { { pod::Vector3f{ 0, 0, 0 } }, { pod::Vector3f{ 1, 0, 0 } }, { pod::Vector3f{ 1, 0, 1 } } } );
+		mesh.insertIndices<uint32_t>( { 0, 1, 2 } );
+		pod::DrawCommand command = {};
+		command.indices = 3; command.instances = 1; command.vertices = 3;
+		mesh.insertIndirect( command );
+		mesh.updateDescriptor();
+		model.meshes.emplace_back( name );
+		written.resources().primitives[name].emplace_back();
+	}
+	model.skins = { "skin" };
+	auto& skin = written.resources().skins["skin"];
+	skin.name = "skin"; skin.joints = { 2 }; skin.inverseBindMatrices = { uf::matrix::identity() };
+	for ( int32_t i = 0; i < 4; ++i ) uf::graph::builderOf( written.import, model.nodes.emplace_back() ).name( i == 0 ? "body" : i == 1 ? "prop" : i == 2 ? "bone" : "floor" );
+	uf::graph::builderOf( written.import, 3 ).set( "physics.type", uf::stl::string( "mesh" ) ).set( "physics.mass", 0.0f );
+	model.nodes[0].mesh = 0; model.nodes[0].skin = 0;
+	model.nodes[1].mesh = 1;
+	model.nodes[3].mesh = 2;
+	model.root.children = { 0, 1, 2, 3 };
+	uf::graph::describe( written.import );
+	const auto path = ::saved( written.import );
+
+	GraphHolder read;
+	read.import.layers = { ::graphLayer( R"({ "storage": { "own": true }, "stream": { "enabled": true, "radius": 32 } })" ) };
+	uf::graph::load( read.import, path );
+	const auto& meshes = read.resources().meshes.map;
+	const auto vertices = [&]( const char* name ) { const auto& mesh = meshes.at( name ); return mesh.vertex.attributes.empty() ? 0 : mesh.buffers[mesh.vertex.attributes[0].buffer].size(); };
+	EXPECT_TRUE( meshes.count( "body" ) && meshes.count( "prop" ) && meshes.count( "floor" ) );
+	if ( meshes.count( "body" ) && meshes.count( "prop" ) && meshes.count( "floor" ) ) {
+		EXPECT_GT( vertices( "body" ), size_t(0) );
+		EXPECT_GT( vertices( "floor" ), size_t(0) );
+		EXPECT_EQ( vertices( "prop" ), size_t(0) );
+	}
+})
+#endif
 // with exporter.everything off each material is its own pack, referred to by path and read back from there, its albedo under `<path>#albedo`
 #if !UF_ENV_DREAMCAST
 TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
@@ -997,10 +1056,10 @@ TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
 	plain.colorBase = { 0, 1, 0, 1 };
 	const auto path = ::saved( written.import );
 
-	const uf::stl::string paintedPath = base + "/materials/model/painted.pack";
+	const uf::stl::string paintedPath = base + "/materials/user/cache/tests/graph-materials/model/painted.pack"; // under the model's own path
 	EXPECT_TRUE( uf::io::exists( paintedPath + "/material.bin" ) );
 	EXPECT_TRUE( uf::io::exists( paintedPath + "/albedo.png" ) );
-	EXPECT_FALSE( uf::io::exists( base + "/materials/model/plain.pack/albedo.png" ) );
+	EXPECT_FALSE( uf::io::exists( base + "/materials/user/cache/tests/graph-materials/model/plain.pack/albedo.png" ) );
 	EXPECT_FALSE( uf::io::exists( base + "/model/image.0.png" ) ); // only beside the material
 
 	GraphHolder read;
@@ -1024,6 +1083,34 @@ TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
 		EXPECT_EQ( read.import.model->images.size(), size_t(1) );
 	}
 })
+// two models of one name in two folders keep their materials apart in folders of their own paths, the same model's in the same one wherever it is
+// exported to (`test GraphCache`)
+TEST(GraphCache_TwoModelsOfOneNameKeepTheirMaterialsApart, {
+	const uf::stl::string base = "user://cache/tests/graph-materials-two";
+	uf::io::mkdir( base );
+	const auto materialOf = [&]( const char* folder, const char* to, float roughness ) {
+		GraphHolder written;
+		uf::graph::ownModel( written.import ).uri = base + "/" + folder + "/world.gltf";
+		::plainly( written.import );
+		written.import.exporter.everything = false; written.import.exporter.shared = base;
+		uf::graph::ownModel( written.import ).materials = { "painted" };
+		written.resources().materials["painted"].factorRoughness = roughness;
+		const auto path = uf::graph::save( written.import, written.import.exporter, base + "/" + to + "/world.gltf" );
+		GraphHolder read;
+		read.import.layers = { ::graphLayer( R"({ "storage": { "own": true } })" ) };
+		uf::graph::load( read.import, path );
+		const auto& materials = read.import.model->materials;
+		EXPECT_EQ( materials.size(), size_t(1) );
+		if ( materials.size() != 1 ) return std::make_pair( uf::stl::string(), 0.0f );
+		return std::make_pair( materials[0], read.resources().materials.map.at( materials[0] ).factorRoughness );
+	};
+	const auto a = materialOf( "a", "out_a", 0.25f ), b = materialOf( "b", "out_b", 0.75f );
+	EXPECT_TRUE( a.first != b.first );
+	EXPECT_EQ( a.first, base + "/materials/user/cache/tests/graph-materials-two/a/world/painted.pack" );
+	EXPECT_NEAR( a.second, 0.25f, 1.0e-6f ); // its own, not the other's written over it
+	EXPECT_NEAR( b.second, 0.75f, 1.0e-6f );
+	EXPECT_EQ( materialOf( "a", "out_c", 0.25f ).first, a.first ); // one model's, wherever its export goes
+})
 #endif
 // a skin shared by several nodes is written once per node, so its name repeats; it is read once, and the queued matrix read targets the kept one
 TEST(GraphCache_ASkinWhoseNameRepeatsIsReadOnceAndWhatIsQueuedForItsMatricesIsReadIntoTheOnesItHas, {
@@ -1038,7 +1125,7 @@ TEST(GraphCache_ASkinWhoseNameRepeatsIsReadOnceAndWhatIsQueuedForItsMatricesIsRe
 		entry.joints = { int32_t( i ), int32_t( i ) + 1 };
 		entry.inverseBindMatrices = { "skins.bin", 2, i * 128, 128 };
 	}
-	graphdetail::decodeSkins( skins, import, uf::graph::ownModel( import ), "k:" );
+	graphdetail::decodeSkins( skins, import, uf::graph::ownModel( import ), []( const uf::stl::string& name ) { return "k:" + name; } );
 
 	EXPECT_EQ( import.model->skins.size(), size_t(5) );
 	EXPECT_EQ( resources.skins.live(), size_t(2) );
@@ -1513,16 +1600,21 @@ TEST(GraphDrawn_AnAmbientFollowSetOnARootIsItsObjectsAtOnce, {
 	EXPECT_EQ( following(), size_t(0) );
 })
 
-// a bake's lightmap path is its baking.output, else under its own name, so two graphs in a folder do not share lightmaps
+// a bake's lightmap path is its baking.output, else under its own name, so two graphs in a folder do not share lightmaps; its export's (a scene pack holds
+// its map's pages beside the graph) under its source's name
 TEST(GraphLightmaps_AGraphsLightmapsAreAtItsBakingOutputElseUnderItsOwnName, {
-	uf::graph::ImportContext world, props, configured;
+	uf::graph::ImportContext world, props, configured, packed, unpacked;
 	uf::graph::ownModel( world ).uri = "/scenes/x/world.shapes";
 	uf::graph::ownModel( props ).uri = "/scenes/x/props.shapes";
 	uf::graph::ownModel( configured ).uri = "/scenes/x/said.shapes";
+	uf::graph::ownModel( packed ).uri = "/scenes/x/world.pack/graph.json";
+	uf::graph::ownModel( unpacked ).uri = "/scenes/x/world/graph.json";
 	configured.layers = { ::graphLayer( R"({ "baking": { "output": "./lightmap.%i.png" } })" ) };
 	EXPECT_EQ( uf::graph::lightmapsOf( world ), uf::stl::string( "./lightmap.world.%i.png" ) );
 	EXPECT_EQ( uf::graph::lightmapsOf( props ), uf::stl::string( "./lightmap.props.%i.png" ) );
 	EXPECT_TRUE( uf::graph::lightmapsOf( world ) != uf::graph::lightmapsOf( props ) );
+	EXPECT_EQ( uf::graph::lightmapsOf( packed ), uf::stl::string( "./lightmap.world.%i.png" ) );
+	EXPECT_EQ( uf::graph::lightmapsOf( unpacked ), uf::stl::string( "./lightmap.world.%i.png" ) );
 	EXPECT_EQ( uf::graph::lightmapsOf( configured ), uf::stl::string( "./lightmap.%i.png" ) ); // as set, like dctest's world
 	// an instance: from its root's current description, under its model's name
 	uf::Object root;
@@ -2210,7 +2302,11 @@ TEST(GraphManifest_ASavedGraphsManifestReadsBackTheSameFromEitherForm, {
 		const auto json = manifest.toJson();
 		uf::graph::Manifest fromBytes, fromJson;
 		UF_EXPECT_( fromBytes.fromBytes( bytes ) && fromBytes.toBytes() == bytes, "EXPECT", "{}: its bytes made again from what they read as are other bytes", uri );
-		UF_EXPECT_( fromJson.fromJson( json ) && (const ext::json::base_value&) fromJson.toJson() == (const ext::json::base_value&) json, "EXPECT", "{}: its JSON made again from what it reads as is other JSON", uri );
+		const bool readJson = fromJson.fromJson( json );
+		const auto again = fromJson.toJson();
+		uf::stl::string differs; // the first of its members whose JSON is not read back the same
+		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& member ) { if ( differs.empty() && ( !again.contains( key ) || (const ext::json::base_value&) again[key] != (const ext::json::base_value&) member ) ) differs = key; } );
+		UF_EXPECT_( readJson && (const ext::json::base_value&) again == (const ext::json::base_value&) json, "EXPECT", "{}: its JSON made again from what it reads as is other JSON (`{}`)", uri, differs );
 		UF_EXPECT_( fromJson.toBytes() == bytes, "EXPECT", "{}: its JSON reads as other bytes", uri );
 		uf::stl::vector<uint8_t> converted;
 		UF_EXPECT_( uf::pack::packJson( "graph.json", json, uri, converted ) && converted == bytes, "EXPECT", "{}: its JSON is not packed as its bytes", uri );

@@ -80,7 +80,16 @@ namespace ext {
 			uf::region::Streamer worldStreamer;
 			uf::region::Map drawMap;
 			uf::stl::vector<uf::stl::vector<uf::region::Id>> drawRooms;
+			uf::stl::vector<uf::stl::vector<uint32_t>> roomDraws; // each region's draws: drawRooms the other way
 			uf::stl::vector<int8_t> drawLevels;
+			// rings nest: what moves is frozen while the ground under it is not in (its region's world draws, a graph's static body still to be made),
+			// and thawed once it is; these uids are the ones frozen for it
+			uf::stl::unordered_set<size_t> grounding;
+			struct {
+				size_t resident = SIZE_MAX; // draws in memory at the last look: a change looks again at once
+				bool pending = false; // a graph's mesh body still to be made: looked at every tick until there is none
+				double next = 0.0, retry = 0.0; // the next look for what moved; regions looked for again
+			} ground;
 			size_t drawCount = 0;
 			bool warnedStream = false;
 			size_t orphans = 0; // draws in no room
@@ -127,6 +136,8 @@ namespace ext {
 		// 1 taken, 2 one entity cannot be released so all stay, 0 nothing to take; spawn returns how many nodes' entities are back
 		uint8_t UF_API despawn( uf::Object& self, uf::region::Id );
 		size_t UF_API spawn( uf::Object& self, uf::region::Id );
+		// rings nest: what moves is frozen while the ground under it is not in, thawed once it is; each tick while the world streams
+		void UF_API settle( uf::Object& self );
 		// `regions save`: its regions' entity records, `complex` counting those that cannot be recorded
 		// `regions load`: applied to those in the scene once their scripts have run, held for away ones until they return
 		uf::stl::vector<uf::record::Entry> UF_API recordsOf( uf::Object& self, size_t& complex );

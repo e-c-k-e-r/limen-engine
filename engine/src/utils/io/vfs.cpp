@@ -433,18 +433,84 @@ namespace {
 	void fallback_file_close(void* handle) {
 		delete static_cast<FallbackFileState*>(handle);
 	}
+
+	// a disk mount at a point under its prefix: a path is the folder's from the point on, else not the mount's
+	struct FolderPoint { uf::stl::string point; };
+	bool within( const pod::Mount& mount, const uf::stl::string& path, uf::stl::string& out ) {
+		const auto& point = uf::pointeredUserdata::get<FolderPoint>( mount.userdata ).point;
+		uf::stl::string relative = path;
+		for ( size_t at; ( at = relative.find( "//" ) ) != uf::stl::string::npos; ) relative.erase( at, 1 );
+		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
+		if ( relative.compare( 0, point.size(), point ) == 0 ) { out = relative.substr( point.size() ); return true; }
+		if ( relative + "/" == point ) { out.clear(); return true; }
+		return false;
+	}
+	bool point_exists( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_exists( mount, in ); }
+	size_t point_size( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_size( mount, in ) : 0; }
+	size_t point_mtime( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_mtime( mount, in ) : 0; }
+	bool point_read( pod::Mount& mount, const uf::stl::string& file, uf::stl::vector<uint8_t>& buffer ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_read( mount, in, buffer ); }
+	size_t point_write( pod::Mount& mount, const uf::stl::string& file, const void* buffer, size_t size ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_write( mount, in, buffer, size ) : 0; }
+	bool point_mkdir( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_mkdir( mount, in ); }
+	bool point_remove( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_remove( mount, in ); }
+	bool point_stream( pod::Mount& mount, const uf::stl::string& file, size_t chunkSize, std::function<bool(const uint8_t* data, size_t size)> callback ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_stream( mount, in, chunkSize, callback ); }
+	pod::File point_open( pod::Mount& mount, const uf::stl::string& file ) { uf::stl::string in; return ::within( mount, file, in ) ? ::vfs_open( mount, in ) : pod::File{}; }
+	bool point_readRange( pod::Mount& mount, const uf::stl::string& file, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_readRange( mount, in, start, len, buffer ); }
+	bool point_readRanges( pod::Mount& mount, const uf::stl::string& file, const uf::stl::vector<pod::Range>& ranges, uf::stl::vector<uint8_t>& buffer ) { uf::stl::string in; return ::within( mount, file, in ) && ::vfs_readRanges( mount, in, ranges, buffer ); }
+	// listed as under the prefix, the point first
+	uf::stl::vector<uf::stl::string> point_list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension, bool recursive ) {
+		uf::stl::string in;
+		if ( !::within( mount, dir, in ) ) return {};
+		auto files = ::vfs_list( mount, in, extension, recursive );
+		const auto& point = uf::pointeredUserdata::get<FolderPoint>( mount.userdata ).point;
+		for ( auto& file : files ) file = point + file;
+		return files;
+	}
+	// the mount answers for a path: a point mount only under its point
+	bool covers( const pod::Mount& mount, const uf::stl::string& relative ) {
+		uf::stl::string in;
+		return mount.exists != ::point_exists || ::within( mount, relative, in );
+	}
+	// where a path the mount answers is on disk
+	uf::stl::string onDisk( const pod::Mount& mount, const uf::stl::string& relative ) {
+		uf::stl::string in;
+		return mount.exists == ::point_exists && ::within( mount, relative, in ) ? mount.path + in : mount.path + relative;
+	}
 }
 
 uf::vfs::Mount::~Mount() {
 	if ( temp ) uf::vfs::unmount( hash );
 }
 
-pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority) {
+pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority, const uf::stl::string& point ) {
 	uf::stl::string prefix;
 	uf::stl::string path;
 	uf::io::splitUri( uri, prefix, path );
 	if ( !path.empty() && path.back() != '/' && path.back() != '\\' ) path += '/';
 
+	if ( !point.empty() ) {
+		uf::stl::string at = point;
+		while ( !at.empty() && at.front() == '/' ) at.erase( 0, 1 );
+		if ( !at.empty() && at.back() != '/' ) at += '/';
+		pod::Mount mount{
+			.prefix = prefix,
+			.path = path,
+			.priority = priority,
+			.exists = ::point_exists,
+			.size = ::point_size,
+			.mtime = ::point_mtime,
+			.read = ::point_read,
+			.write = ::point_write,
+			.mkdir = ::point_mkdir,
+			.remove = ::point_remove,
+			.stream = ::point_stream,
+			.open = ::point_open,
+			.list = ::point_list,
+			.readRange = ::point_readRange,
+			.readRanges = ::point_readRanges,
+		};
+		mount.userdata = uf::pointeredUserdata::create<::FolderPoint>( ::FolderPoint{ at } );
+		return mount;
+	}
 	return pod::Mount{
 		.prefix = prefix,
 		.path = path,
@@ -796,7 +862,7 @@ namespace {
 		const pod::Mount* first = NULL;
 		for ( auto& mount : uf::vfs::mounts ) {
 			if ( prefix.empty() && mount.priority < 0 ) continue;
-			if ( !::valid_prefix( mount, prefix ) ) continue;
+			if ( !::valid_prefix( mount, prefix ) || !::covers( mount, relative ) ) continue;
 			if ( !first ) first = &mount;
 			if ( mount.exists && mount.exists( mount, relative ) ) return &mount;
 		}
@@ -810,7 +876,7 @@ uf::stl::string uf::vfs::resolveBase( const uf::stl::string& path ) {
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->path + relative;
 	uf::vfs::Lock lock;
 	const auto* mount = ::mountOf( prefix, relative );
-	return mount ? mount->path + relative : path;
+	return mount ? ::onDisk( *mount, relative ) : path;
 }
 
 int uf::vfs::priorityOf( const uf::stl::string& path ) {
@@ -832,7 +898,7 @@ bool uf::vfs::isPhysical( const uf::stl::string& path ) {
 	if ( auto* c = ::containerFor( prefix, relative ) ) return c->exists == ::vfs_exists;
 	uf::vfs::Lock lock;
 	const auto* mount = ::mountOf( prefix, relative );
-	return mount && mount->exists == ::vfs_exists;
+	return mount && ( mount->exists == ::vfs_exists || mount->exists == ::point_exists );
 }
 
 uf::stl::vector<uf::vfs::Scheme> uf::vfs::schemes = {

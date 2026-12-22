@@ -52,9 +52,11 @@ namespace graphdetail {
 	// without a converter only the Dreamcast's size; `scratch` holds a converted result
 	const uf::Image& drawnImage( const uf::Image& image, const uf::renderer::TextureDesc& desc, int detail, uf::Image& scratch );
 
+	// a saved name as the reader names it: under its key, but uf::graph::Manifest::shared ones
+	using Keyed = std::function<uf::stl::string( const uf::stl::string& )>;
 	// skins of a cache, in order; a skin that more than one node has is written once for each so a name can repeat
 	// the first is read; a later one in its place would free the matrices that the first's read is for
-	void decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, uf::graph::ImportContext& import, uf::graph::Model& model, const uf::stl::string& key );
+	void decodeSkins( const uf::stl::vector<uf::graph::Manifest::Skin>& skins, uf::graph::ImportContext& import, uf::graph::Model& model, const Keyed& keyed );
 
 	void meshArrived( uf::Object& root, int32_t meshID );
 	// the renderer's mesh of a key, registered on first ask
