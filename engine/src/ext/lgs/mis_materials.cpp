@@ -159,13 +159,7 @@ namespace impl {
 			// If this node uses standard opaque/lit rendering, no patching needed.
 			if ( alpha >= 1.0f && selfIllum <= 0.0f && !unlit ) continue;
 
-			// Check if this node is a light (for tinting emissives)
 			const auto& name = uf::graph::nameOf( import, nodeID );
-			const uf::stl::vector<const uf::description::Description*> layers{ &uf::graph::builderOf( import, nodeID ).description() };
-			pod::Vector3f lightColor = { 1, 1, 1 };
-			float lightPower = 0.0f;
-			const bool hasLight = uf::description::read( layers, "light.power", lightPower );
-			uf::description::read( layers, "light.color", lightColor );
 
 			// Iterate primitives for materials
 			auto& primitives = resources.primitives.map[model.meshes[node.mesh]];
@@ -190,16 +184,11 @@ namespace impl {
 					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, alpha={}", name, materialName, alpha);
 				}
 
-				// Apply Emissive (SelfIllum or Unlit)
+				// Apply Emissive (SelfIllum or Unlit): white, as the game draws it; a lamp's light colours what it lights, not itself
 				if ( selfIllum > 0.0f || unlit ) {
 					material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
 					float glow = (selfIllum > 0.0f) ? selfIllum : 1.0f;
-
-					if ( hasLight ) {
-						material.colorEmissive = lightColor * (lightPower * glow);
-					} else {
-						material.colorEmissive = { glow, glow, glow, 1.0f };
-					}
+					material.colorEmissive = { glow, glow, glow, 1.0f };
 					UF_MSG_DEBUG_IN(Asset, "node={}, material={}, emissive={}", name, materialName, uf::vector::toString(material.colorEmissive));
 				}
 			}
