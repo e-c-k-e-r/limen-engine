@@ -325,6 +325,12 @@ namespace binds {
 	}
 	namespace inputs {
 		bool action( const uf::stl::string& name ) { return uf::inputs::action( name ); }
+		// { [key] = its command line }: the keys' and hands' binds and the pad's of the set in use (pad.south)
+		sol::table binds() {
+			sol::table table = ext::lua::createTable();
+			for ( const auto& [ key, line ] : uf::inputs::binds() ) table[key] = line;
+			return table;
+		}
 		void listen( bool on ) {
 			static const char owner = 0;
 			if ( on ) uf::inputs::focus( &owner, true ); else uf::inputs::release( &owner );
@@ -520,12 +526,17 @@ void ext::lua::initialize() {
 		auto window = state["window"].get_or_create<sol::table>();
 		ext::lua::native::set<&uf::Window::isKeyPressed>( window, "keyPressed" );
 	}
-	// the binds: an action held, the key pressed this frame, and keys captured from other readers, as a menu waiting to bind a key does
+	// the binds: an action held, the key pressed this frame, and keys captured from other readers, as a menu waiting to bind a key does;
+	// what is bound, the setting a bind is kept under, what a key or button is called (pad.south: "A"), the pads' binding set in use
 	{
 		auto inputs = state["inputs"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::inputs::action>( inputs, "action" );
 		ext::lua::native::set<&uf::inputs::pressed>( inputs, "pressed" );
 		ext::lua::native::set<&::binds::inputs::listen>( inputs, "listen" );
+		ext::lua::native::set<&::binds::inputs::binds>( inputs, "binds" );
+		ext::lua::native::set<&uf::inputs::setting>( inputs, "setting" );
+		ext::lua::native::set<&uf::inputs::label>( inputs, "label" );
+		ext::lua::native::set<&uf::inputs::set>( inputs, "set" );
 	}
 	// `settings` table
 	{

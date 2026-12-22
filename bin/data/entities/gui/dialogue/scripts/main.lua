@@ -1,4 +1,4 @@
--- a line said to the player (`menu:Open` { name = "dialogue", metadata = { dialogue = { name, text, speed } } }): its text typed out a character at a time; E (a pad's Y, Enter, A) shows all of it, then closes it
+-- a line said to the player (`menu:Open` { name = "dialogue", metadata = { dialogue = { name, text, speed } } }): its text typed out a character at a time; E (what is bound to +use: a pad's as its binding set has it), Enter shows all of it, then closes it
 local ent = ent
 local said = ent:properties( "dialogue", {
 	name = { "", "who says it" },

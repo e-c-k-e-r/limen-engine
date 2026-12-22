@@ -34,7 +34,9 @@
 				{ "name": "engine.audio.mute", "label": "Mute" }
 			],
 			"controls": [
-				{ "name": "window.mouse.sensitivity", "label": "Mouse Sensitivity", "min": 5, "max": 200, "decimals": 0, "both": true }
+				{ "name": "window.mouse.sensitivity", "label": "Mouse Sensitivity", "min": 5, "max": 200, "decimals": 0, "both": true },
+				{ "name": "input.pad.set", "label": "Pad Layout", "choices": [ { "text": "Each pad's own", "value": "" }, { "text": "Standard (two sticks)", "value": "standard" }, { "text": "Dreamcast (one stick)", "value": "dreamcast" } ] },
+				{ "name": "input.pad.turn", "label": "Pad Look Speed", "min": 0.004, "max": 0.05, "decimals": 3, "both": true }
 			],
 			"keys": [
 				{ "action": "forward", "label": "Forward" }, { "action": "back", "label": "Back" },

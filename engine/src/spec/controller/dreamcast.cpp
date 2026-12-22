@@ -1,124 +1,123 @@
 #include <uf/spec/controller/controller.h>
-#ifdef UF_ENV_DREAMCAST
-
-#include <kos.h>
-#include <limits>
+#include <uf/spec/controller/dreamcast.h>
 #include <uf/utils/string/ext.h>
-#include <uf/utils/math/vector.h>
+#include <algorithm>
+#include <cstring>
 
-#include <uf/utils/io/inputs.h>
+// a maple controller read the same on any platform: KallistiOS' bits (dc/maple/controller.h), checked against its own on the Dreamcast
+namespace {
+	namespace maple {
+		// cont_state_t's buttons
+		constexpr uint32_t C = 1u << 0, B = 1u << 1, A = 1u << 2, START = 1u << 3, UP = 1u << 4, DOWN = 1u << 5, LEFT = 1u << 6, RIGHT = 1u << 7;
+		constexpr uint32_t Z = 1u << 8, Y = 1u << 9, X = 1u << 10, D = 1u << 11, UP2 = 1u << 12, DOWN2 = 1u << 13, LEFT2 = 1u << 14, RIGHT2 = 1u << 15;
+		// a controller's capabilities (its function data)
+		namespace capability {
+			constexpr uint32_t RTRIG = 1u << 8, LTRIG = 1u << 9, ANALOG_X = 1u << 10, ANALOG_Y = 1u << 11, ANALOG2_X = 1u << 12, ANALOG2_Y = 1u << 13;
+			constexpr uint32_t Z = 1u << 16, Y = 1u << 17, X = 1u << 18, D = 1u << 19, UP2 = 1u << 20, DOWN2 = 1u << 21, LEFT2 = 1u << 22, RIGHT2 = 1u << 23;
+			constexpr uint32_t C = 1u << 24, B = 1u << 25, A = 1u << 26, START = 1u << 27, UP = 1u << 28, DOWN = 1u << 29, LEFT = 1u << 30, RIGHT = 1u << 31;
+		}
+	}
+	namespace button = uf::controller::button;
+	namespace axis = uf::controller::axis;
 
-#define NORMALIZE(X) ((float) (X) / (float) std::numeric_limits<decltype(X)>::max())
+	// a maple button: its bit, its capability's, and the engine's by where it is (A south, B east, X west, Y north)
+	struct Button { uint32_t bit, capability, engine; };
+	constexpr Button buttons[] = {
+		{ maple::A, maple::capability::A, button::SOUTH }, { maple::B, maple::capability::B, button::EAST },
+		{ maple::X, maple::capability::X, button::WEST }, { maple::Y, maple::capability::Y, button::NORTH },
+		{ maple::START, maple::capability::START, button::START },
+		{ maple::UP, maple::capability::UP, button::UP }, { maple::DOWN, maple::capability::DOWN, button::DOWN },
+		{ maple::LEFT, maple::capability::LEFT, button::LEFT }, { maple::RIGHT, maple::capability::RIGHT, button::RIGHT },
+		{ maple::C, maple::capability::C, button::C }, { maple::Z, maple::capability::Z, button::Z }, { maple::D, maple::capability::D, button::D },
+		{ maple::UP2, maple::capability::UP2, button::UP2 }, { maple::DOWN2, maple::capability::DOWN2, button::DOWN2 },
+		{ maple::LEFT2, maple::capability::LEFT2, button::LEFT2 }, { maple::RIGHT2, maple::capability::RIGHT2, button::RIGHT2 },
+	};
+	// an axis: its capability's and the engine's (the stick the left, the second the right)
+	struct Axis { uint32_t capability; uint8_t engine; };
+	constexpr Axis axes[] = {
+		{ maple::capability::LTRIG, axis::LEFT_TRIGGER }, { maple::capability::RTRIG, axis::RIGHT_TRIGGER },
+		{ maple::capability::ANALOG_X, axis::LEFT_STICK_X }, { maple::capability::ANALOG_Y, axis::LEFT_STICK_Y },
+		{ maple::capability::ANALOG2_X, axis::RIGHT_STICK_X }, { maple::capability::ANALOG2_Y, axis::RIGHT_STICK_Y },
+	};
+	template<size_t N> void copy( char (&into)[N], const uf::stl::string& text ) {
+		const size_t n = std::min( text.size(), N - 1 );
+		std::memcpy( into, text.data(), n );
+		into[n] = '\0';
+	}
+}
+
+void spec::dreamcast::controller::describe( pod::Controller& pad, uint32_t capabilities, const uf::stl::string& name ) {
+	const uint8_t port = pad.port;
+	pad = {};
+	pad.kind = uf::controller::PAD; pad.port = port;
+	pad.labels = uf::controller::DREAMCAST;
+	pad.connected = true;
+	for ( const auto& mapped : ::buttons ) if ( capabilities & mapped.capability ) pad.has |= mapped.engine;
+	for ( const auto& mapped : ::axes ) if ( capabilities & mapped.capability ) pad.analogs |= 1u << mapped.engine;
+	// cont_has_capabilities( device, CONT_CAPABILITY_ANALOG2_X | CONT_CAPABILITY_ANALOG2_Y ): the standard dual-stick set
+	// else the Dreamcast's: its own controller (cont_is_type( device, CONT_TYPE_STANDARD_CONTROLLER ): one stick), and the rest with one stick or none
+	const uint32_t second = maple::capability::ANALOG2_X | maple::capability::ANALOG2_Y;
+	::copy( pad.set, ( capabilities & second ) == second ? "standard" : "dreamcast" );
+	::copy( pad.name, name );
+}
+void spec::dreamcast::controller::read( pod::Controller& pad, uint32_t buttons, int ltrig, int rtrig, int joyx, int joyy, int joy2x, int joy2y ) {
+	pad.buttons = 0;
+	for ( const auto& mapped : ::buttons ) if ( buttons & mapped.bit ) pad.buttons |= mapped.engine;
+	pad.buttons &= pad.has; // (what it does not have reads as up)
+	const auto trigger = []( int value ) { return std::clamp( value / 255.0f, 0.0f, 1.0f ); };
+	const auto stick = []( int value ) { return std::clamp( value / 128.0f, -1.0f, 1.0f ); };
+	const float values[] = { trigger( ltrig ), trigger( rtrig ), stick( joyx ), -stick( joyy ), stick( joy2x ), -stick( joy2y ) }; // (+y up)
+	for ( size_t i = 0; i < sizeof( ::axes ) / sizeof( ::axes[0] ); ++i ) pad.axes[::axes[i].engine] = ( pad.analogs & ( 1u << ::axes[i].engine ) ) ? values[i] : 0.0f;
+}
+
+#if UF_ENV_DREAMCAST
+#include <kos.h>
+#include <uf/utils/io/fmt.h>
+
+static_assert( ::maple::C == CONT_C && ::maple::B == CONT_B && ::maple::A == CONT_A && ::maple::START == CONT_START && ::maple::UP == CONT_DPAD_UP && ::maple::DOWN == CONT_DPAD_DOWN
+	&& ::maple::LEFT == CONT_DPAD_LEFT && ::maple::RIGHT == CONT_DPAD_RIGHT && ::maple::Z == CONT_Z && ::maple::Y == CONT_Y && ::maple::X == CONT_X && ::maple::D == CONT_D
+	&& ::maple::UP2 == CONT_DPAD2_UP && ::maple::DOWN2 == CONT_DPAD2_DOWN && ::maple::LEFT2 == CONT_DPAD2_LEFT && ::maple::RIGHT2 == CONT_DPAD2_RIGHT, "maple's buttons as KallistiOS has them" );
+static_assert( ::maple::capability::RTRIG == CONT_CAPABILITY_RTRIG && ::maple::capability::LTRIG == CONT_CAPABILITY_LTRIG && ::maple::capability::ANALOG_X == CONT_CAPABILITY_ANALOG_X
+	&& ::maple::capability::ANALOG_Y == CONT_CAPABILITY_ANALOG_Y && ::maple::capability::ANALOG2_X == CONT_CAPABILITY_ANALOG2_X && ::maple::capability::ANALOG2_Y == CONT_CAPABILITY_ANALOG2_Y
+	&& ::maple::capability::Z == CONT_CAPABILITY_Z && ::maple::capability::Y == CONT_CAPABILITY_Y && ::maple::capability::X == CONT_CAPABILITY_X && ::maple::capability::D == CONT_CAPABILITY_D
+	&& ::maple::capability::UP2 == CONT_CAPABILITY_DPAD2_UP && ::maple::capability::DOWN2 == CONT_CAPABILITY_DPAD2_DOWN && ::maple::capability::LEFT2 == CONT_CAPABILITY_DPAD2_LEFT
+	&& ::maple::capability::RIGHT2 == CONT_CAPABILITY_DPAD2_RIGHT && ::maple::capability::C == CONT_CAPABILITY_C && ::maple::capability::B == CONT_CAPABILITY_B && ::maple::capability::A == CONT_CAPABILITY_A
+	&& ::maple::capability::START == CONT_CAPABILITY_START && ::maple::capability::UP == CONT_CAPABILITY_DPAD_UP && ::maple::capability::DOWN == CONT_CAPABILITY_DPAD_DOWN
+	&& ::maple::capability::LEFT == CONT_CAPABILITY_DPAD_LEFT && ::maple::capability::RIGHT == CONT_CAPABILITY_DPAD_RIGHT, "maple's capabilities as KallistiOS has them" );
 
 namespace {
-	struct {
-		maple_device_t* device = NULL;
-		cont_state_t* state = NULL;
-	} controller;
-
-	uf::stl::string GetKeyName( uint32_t code ) {
-		switch ( code ) {
-			case CONT_C: return "C";
-			case CONT_B: return "B";
-			case CONT_A: return "A";
-			case CONT_START: return "START";
-			case CONT_DPAD_UP: return "L_DPAD_UP";
-			case CONT_DPAD_DOWN: return "L_DPAD_DOWN";
-			case CONT_DPAD_LEFT: return "L_DPAD_LEFT";
-			case CONT_DPAD_RIGHT: return "L_DPAD_RIGHT";
-			case CONT_Z: return "Z";
-			case CONT_Y: return "Y";
-			case CONT_X: return "X";
-			case CONT_D: return "D";
-			case CONT_DPAD2_UP: return "R_DPAD_UP";
-			case CONT_DPAD2_DOWN: return "R_DPAD_DOWN";
-			case CONT_DPAD2_LEFT: return "R_DPAD_LEFT";
-			case CONT_DPAD2_RIGHT: return "R_DPAD_RIGHT";
-		}
-		return "";
+	bool ours[uf::controller::PORTS] = {}; // a port's pad is a maple controller's (not the console's)
+	// its capabilities, by KallistiOS' test of each
+	uint32_t capabilitiesOf( const maple_device_t* device ) {
+		uint32_t capabilities = 0;
+		for ( uint32_t bit = 0; bit < 32; ++bit ) if ( cont_has_capabilities( device, 1u << bit ) > 0 ) capabilities |= 1u << bit;
+		return capabilities;
 	}
-	uint32_t GetKeyCode( const uf::stl::string& _name ) {
-		uf::stl::string name = uf::string::uppercase( _name );
-		if ( name == "C" ) return CONT_C;
-		else if ( name == "B" ) return CONT_B;
-		else if ( name == "A" ) return CONT_A;
-		else if ( name == "START" ) return CONT_START;
-		else if ( name == "L_DPAD_UP" ) return CONT_DPAD_UP;
-		else if ( name == "L_DPAD_DOWN" ) return CONT_DPAD_DOWN;
-		else if ( name == "L_DPAD_LEFT" ) return CONT_DPAD_LEFT;
-		else if ( name == "L_DPAD_RIGHT" ) return CONT_DPAD_RIGHT;
-		else if ( name == "Z" ) return CONT_Z;
-		else if ( name == "Y" ) return CONT_Y;
-		else if ( name == "X" ) return CONT_X;
-		else if ( name == "D" ) return CONT_D;
-		else if ( name == "R_DPAD_UP" ) return CONT_DPAD2_UP;
-		else if ( name == "R_DPAD_DOWN" ) return CONT_DPAD2_DOWN;
-		else if ( name == "R_DPAD_LEFT" ) return CONT_DPAD2_LEFT;
-		else if ( name == "R_DPAD_RIGHT" ) return CONT_DPAD2_RIGHT;
-		else if ( name == "DPAD_UP" ) return CONT_DPAD_UP;
-		else if ( name == "DPAD_DOWN" ) return CONT_DPAD_DOWN;
-		else if ( name == "DPAD_LEFT" ) return CONT_DPAD_LEFT;
-		else if ( name == "DPAD_RIGHT" ) return CONT_DPAD_RIGHT;
-		return 0;
+	uf::stl::string nameOf( const maple_device_t* device ) {
+		const char* name = device->info.product_name;
+		return uf::string::trim( uf::stl::string( name, std::find( name, name + sizeof( device->info.product_name ), '\0' ) ) ); // (not always ended)
 	}
 }
 
-void spec::dreamcast::controller::initialize() {
-	::controller.device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-}
+void spec::dreamcast::controller::initialize() {}
 void spec::dreamcast::controller::tick() {
-	if ( !::controller.device ) ::controller.device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-	if ( ::controller.device ) ::controller.state = (cont_state_t*) maple_dev_status(::controller.device);
-
-	if ( !::controller.state ) return;
-
-	uf::inputs::controller::states::A = ::controller.state->buttons & CONT_A;
-	uf::inputs::controller::states::B = ::controller.state->buttons & CONT_B;
-	uf::inputs::controller::states::X = ::controller.state->buttons & CONT_X;
-	uf::inputs::controller::states::Y = ::controller.state->buttons & CONT_Y;
-	
-	uf::inputs::controller::states::START = ::controller.state->buttons & CONT_START;
-	
-	uf::inputs::controller::states::DPAD_UP = ::controller.state->buttons & CONT_DPAD_UP;
-	uf::inputs::controller::states::DPAD_DOWN = ::controller.state->buttons & CONT_DPAD_DOWN;
-	uf::inputs::controller::states::DPAD_LEFT = ::controller.state->buttons & CONT_DPAD_LEFT;
-	uf::inputs::controller::states::DPAD_RIGHT = ::controller.state->buttons & CONT_DPAD_RIGHT;
-
-//	uf::inputs::controller::states::C = ::controller.state->buttons & CONT_C;
-//	uf::inputs::controller::states::D = ::controller.state->buttons & CONT_D;
-//	uf::inputs::controller::states::Z = ::controller.state->buttons & CONT_Z;
-
-	uf::inputs::controller::states::L_TRIGGER = NORMALIZE((uint8_t) ::controller.state->ltrig); 
-	uf::inputs::controller::states::R_TRIGGER = NORMALIZE((uint8_t) ::controller.state->rtrig); 
-
-	uf::inputs::controller::states::L_JOYSTICK.x = NORMALIZE((int8_t)(::controller.state->joyx));
-	uf::inputs::controller::states::L_JOYSTICK.y = NORMALIZE((int8_t)(::controller.state->joyy));
-
-	uf::inputs::controller::states::R_JOYSTICK.x = NORMALIZE((int8_t)(::controller.state->joy2x));
-	uf::inputs::controller::states::R_JOYSTICK.y = NORMALIZE((int8_t)(::controller.state->joy2y));
+	for ( size_t port = 0; port < uf::controller::PORTS && port < MAPLE_PORT_COUNT; ++port ) {
+		auto& pad = uf::controller::at( uf::controller::PAD, port );
+		maple_device_t* device = maple_enum_dev( (int) port, 0 );
+		cont_state_t* state = device && device->valid && ( device->info.functions & MAPLE_FUNC_CONTROLLER ) ? (cont_state_t*) maple_dev_status( device ) : NULL;
+		if ( !state ) {
+			if ( ::ours[port] ) { UF_MSG_INFO( "pad {}: gone", (char) ( 'A' + port ) ); uf::controller::disconnect( pad ); ::ours[port] = false; }
+			continue;
+		}
+		if ( !::ours[port] || !pad.connected ) {
+			const uint32_t capabilities = ::capabilitiesOf( device );
+			spec::dreamcast::controller::describe( pad, capabilities, ::nameOf( device ) );
+			::ours[port] = true;
+			UF_MSG_INFO( "pad {}: {} (capabilities {:#010x}, a standard controller: {}, a second stick: {}), the {} binding set", (char) ( 'A' + port ), (const char*) pad.name, capabilities,
+				cont_is_type( device, CONT_TYPE_STANDARD_CONTROLLER ) == 1, cont_has_capabilities( device, CONT_CAPABILITY_ANALOG2_X | CONT_CAPABILITY_ANALOG2_Y ) == 1, (const char*) pad.set );
+		}
+		spec::dreamcast::controller::read( pad, state->buttons, state->ltrig, state->rtrig, state->joyx, state->joyy, state->joy2x, state->joy2y );
+	}
 }
-void spec::dreamcast::controller::terminate() {
-}
-bool spec::dreamcast::controller::connected( size_t i ) {
-	return ::controller.state;
-}
-/*
-bool spec::dreamcast::controller::pressed( const uf::stl::string& str, size_t i ) {
-	if ( !::controller.state ) return false;
-	return ::controller.state->buttons & GetKeyCode( str );
-}
-float spec::dreamcast::controller::analog( const uf::stl::string& str, size_t i ) {
-	if ( !::controller.state ) return false;
-	
-	if ( str == "L_TRIGGER" ) return NORMALIZE(::controller.state->ltrig); 
-	else if ( str == "R_TRIGGER" ) return NORMALIZE(::controller.state->rtrig); 
-	else if ( str == "JOYSTICK_X" ) return NORMALIZE(::controller.state->joyx);
-	else if ( str == "JOYSTICK_Y" ) return NORMALIZE(::controller.state->joyy);
-	else if ( str == "L_JOYSTICK_X" ) return NORMALIZE(::controller.state->joyx);
-	else if ( str == "L_JOYSTICK_Y" ) return NORMALIZE(::controller.state->joyy);
-	else if ( str == "R_JOYSTICK_X" ) return NORMALIZE(::controller.state->joy2x);
-	else if ( str == "R_JOYSTICK_Y" ) return NORMALIZE(::controller.state->joy2y);
-	return 0.0f;
-}
-*/
+void spec::dreamcast::controller::terminate() {}
 #endif

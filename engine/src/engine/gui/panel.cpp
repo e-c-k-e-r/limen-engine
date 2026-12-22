@@ -1,6 +1,7 @@
 #include "common.h"
 #include <uf/utils/time/time.h>
 #include <uf/utils/io/inputs.h>
+#include <uf/utils/io/controller.h>
 #include <uf/utils/window/window.h>
 #include <uf/utils/window/payloads.h>
 #include <uf/utils/hook/hook.h>
@@ -749,14 +750,17 @@ void uf::gui::panels() {
 		if ( repeats && now && uf::time::current >= ::repeatAt ) { ::repeatAt = (float) uf::time::current + 0.12f; return true; }
 		return false;
 	};
+	// a pad's by where they are: the D-pad, south uses (A on the Dreamcast's and Xbox's), east goes back
+	const auto pad = []( uint32_t buttons ) { return uf::controller::down( uf::controller::PAD, buttons ); };
+	namespace button = uf::controller::button;
 	int step = 0, side = 0;
 	const bool tab = edge( "tab", kbm::states::Tab, true ), shifted = kbm::states::LShift || kbm::states::RShift;
-	if ( edge( "up", kbm::states::Up || controller::states::DPAD_UP || controller::states::L_DPAD_UP, true ) ) step = -1;
-	if ( edge( "down", kbm::states::Down || controller::states::DPAD_DOWN || controller::states::L_DPAD_DOWN, true ) ) step = 1;
-	if ( edge( "left", kbm::states::Left || controller::states::DPAD_LEFT || controller::states::L_DPAD_LEFT, true ) ) side = -1;
-	if ( edge( "right", kbm::states::Right || controller::states::DPAD_RIGHT || controller::states::L_DPAD_RIGHT, true ) ) side = 1;
-	const bool use = edge( "use", kbm::states::Enter || controller::states::A || controller::states::START, false );
-	const bool back = edge( "back", kbm::states::Escape || controller::states::B, false );
+	if ( edge( "up", kbm::states::Up || pad( button::UP ), true ) ) step = -1;
+	if ( edge( "down", kbm::states::Down || pad( button::DOWN ), true ) ) step = 1;
+	if ( edge( "left", kbm::states::Left || pad( button::LEFT ), true ) ) side = -1;
+	if ( edge( "right", kbm::states::Right || pad( button::RIGHT ), true ) ) side = 1;
+	const bool use = edge( "use", kbm::states::Enter || pad( button::SOUTH | button::START ), false );
+	const bool back = edge( "back", kbm::states::Escape || pad( button::EAST ), false );
 	Root* modal = NULL;
 	for ( auto it = list.rbegin(); it != list.rend() && !modal; ++it ) if ( ( *it )->modal && ( *it )->panel && ( *it )->panel->visible && ( *it )->panel->alpha > 0.0f ) modal = *it;
 	if ( modal && !held ) {

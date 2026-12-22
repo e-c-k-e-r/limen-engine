@@ -182,14 +182,36 @@ namespace {
 		}
 		// window.mouse.sensitivity is ext::PlayerCameraBehavior's block
 
-		// input.binds.<key>: a command line each, not declared one by one; rebound on any change
+		// input.binds.<key>: a command line each, not declared one by one (a hand's buttons an object: input.binds.right_hand.a); input.sets.<set>: a binding set, a pad's
+		// (its binds input.sets.<set>.pad.<button>, its sticks' roles, their dead middle); rebound on any change
 		auto rebind = []{
+			const auto lines = []( const ext::json::Value& json, const uf::stl::string& prefix, uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>>& into ) {
+				ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& line ){
+					if ( ext::json::isObject( line ) ) ext::json::forEach( line, [&]( const uf::stl::string& button, const ext::json::Value& l ){ into.emplace_back( prefix + key + "." + button, l.as<uf::stl::string>( "" ) ); } );
+					else into.emplace_back( prefix + key, line.as<uf::stl::string>( "" ) );
+				} );
+			};
 			uf::stl::vector<std::pair<uf::stl::string, uf::stl::string>> binds;
-			ext::json::forEach( uf::settings::get( "input.binds" ), [&]( const uf::stl::string& key, const ext::json::Value& line ){ binds.emplace_back( key, line.as<uf::stl::string>( "" ) ); } );
-			uf::inputs::bind( binds );
+			lines( uf::settings::get( "input.binds" ), "", binds );
+			uf::stl::vector<pod::BindingSet> sets;
+			ext::json::forEach( uf::settings::get( "input.sets" ), [&]( const uf::stl::string& name, const ext::json::Value& json ){
+				if ( !ext::json::isObject( json ) ) return;
+				auto& set = sets.emplace_back();
+				set.name = name;
+				if ( json.contains( "pad" ) ) lines( json["pad"], "pad.", set.binds );
+				if ( json.contains( "sticks" ) ) ext::json::forEach( json["sticks"], [&]( const uf::stl::string& role, const ext::json::Value& stick ){ set.sticks.emplace_back( role, stick.as<uf::stl::string>( "" ) ); } );
+				if ( json.contains( "deadzone" ) ) set.deadzone = json["deadzone"].as<float>( 0.0f );
+			} );
+			uf::inputs::bind( binds, sets, uf::settings::get( "input.pad.set" ).as<uf::stl::string>( "" ) );
 		};
 		rebind();
-		uf::hooks.addHook( "settings:Changed", [rebind]( uf::settings::Changed& changed ){ if ( changed.name.starts_with( "input.binds" ) ) rebind(); } );
+		uf::hooks.addHook( "settings:Changed", [rebind]( uf::settings::Changed& changed ){ if ( changed.name.starts_with( "input.binds" ) || changed.name.starts_with( "input.sets" ) || changed.name == "input.pad.set" ) rebind(); } );
+		{
+			// the binding set every pad binds by ("": each its own, chosen as it connects by what it has)
+			uf::stl::vector<uf::stl::string> names = { "" };
+			ext::json::forEach( uf::settings::get( "input.sets" ), [&]( const uf::stl::string& name, const ext::json::Value& ){ names.emplace_back( name ); } );
+			uf::settings::declare( { "input.pad.set", "the binding set every pad binds by (input.sets), none: each pad's own, as it has a second stick or not", Apply::LIVE, among( names ) } );
+		}
 		// quality, GI, path tracer and backend settings are their blocks' properties: uf::scene::Settings, ext::vulkan::Configuration
 	}
 }
@@ -783,6 +805,7 @@ void UF_API uf::tick() {
 #if UF_THREAD_METRICS
 	auto activeStart = std::chrono::high_resolution_clock::now();
 #endif
+	spec::controller::tick(); // the pads, before the binds read them
 	uf::inputs::frame(); // after the window's events, client::tick
 	// watchdog: a lost or hung device recreates the renderer; three losses in a minute give up
 	if ( uf::renderer::lost() ) {
@@ -835,9 +858,6 @@ void UF_API uf::tick() {
 	}
 #endif
 
-	/* Tick controllers */ {
-		spec::controller::tick();
-	}
 #if UF_USE_OPENVR
 	/* OpenVR */ if ( ext::openvr::enabled ) {
 		ext::openvr::tick();

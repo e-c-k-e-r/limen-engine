@@ -1,5 +1,5 @@
 -- the settings menu: a row for each setting main.json's tabs name (and the rest in Advanced), its control made by what the setting may be; a change is the setting's at once, or waits for Apply when it makes the renderer again
--- Graphics' Quality sets a preset's settings (configs/presets.json); Controls lists the actions with their keys (input.binds.<key>: a click, then the key); Defaults puts the tab's back
+-- Graphics' Quality sets a preset's settings (configs/presets.json); Controls lists the actions with their keys (input.binds.<key>, a pad's in its binding set: a click, then the key); Defaults puts the tab's back
 local ent = ent
 local spec = ent:properties( "settings", {
 	display = { nil, "the Display tab's rows: each a setting by its name, its label, its choices (or a preset)", kind = "json" },
@@ -142,23 +142,23 @@ local function row( page, entry )
 	end
 end
 
--- the keys: each action's (a pad's after them), bound by a key pressed
-local function isPad( key ) return string.match( key, "^[LR]_" ) ~= nil or key == "START" end
+-- the keys: each action's (a controller's after them, as their buttons are called: pad.south "A"), bound by a key pressed (a pad's in the binding set in use)
+local function isPad( key ) return string.find( key, ".", 1, true ) ~= nil end -- (pad.south, right_hand.a)
 local function commandsOf( line ) local list = {} for command in string.gmatch( line or "", "[^;]+" ) do local c = command:match( "^%s*(.-)%s*$" ); if c ~= "" then table.insert( list, c ) end end return list end
 local function keysOf( action )
 	local keys, pads = {}, {}
-	for key, line in pairs( settings.get( "input.binds" ) or {} ) do
+	for key, line in pairs( inputs.binds() ) do
 		for _, command in ipairs( commandsOf( line ) ) do if command == "+" .. action then table.insert( isPad( key ) and pads or keys, key ) end end
 	end
 	table.sort( keys ); table.sort( pads )
 	return keys, pads
 end
 local function unbindFrom( action, pads )
-	for key, line in pairs( settings.get( "input.binds" ) or {} ) do
+	for key, line in pairs( inputs.binds() ) do
 		if pads or not isPad( key ) then
 			local kept, had = {}, false
 			for _, command in ipairs( commandsOf( line ) ) do if command == "+" .. action then had = true else table.insert( kept, command ) end end
-			if had then settings.set( "input.binds." .. key, table.concat( kept, "; " ) ) end
+			if had then settings.set( inputs.setting( key ), table.concat( kept, "; " ) ) end
 		end
 	end
 end
@@ -168,6 +168,7 @@ local function keyRows( page )
 	for _, entry in ipairs( spec.keys ) do
 		local keys, pads = keysOf( entry.action )
 		local text = #keys > 0 and table.concat( keys, ", " ) or "(none)"
+		for i, key in ipairs( pads ) do pads[i] = inputs.label( key ) end
 		if #pads > 0 then text = text .. "   " .. table.concat( pads, ", " ) end
 		if listening and listening.action == entry.action then text = "Press a key (Escape: leave it, BackSpace: none)" end
 		local button = line( page, entry.label or entry.action, "+" .. entry.action ):add( { kind = "button", text = text, dock = "fill", textAlign = "left" } )
@@ -204,7 +205,7 @@ ent:bind( "tick", function()
 			if key == "BackSpace" then unbindFrom( listening.action, false )
 			elseif key ~= "Escape" then
 				unbindFrom( listening.action, isPad( key ) ) -- (a key takes the place of its keys; a pad's button of the pad's)
-				settings.set( "input.binds." .. key, "+" .. listening.action )
+				settings.set( inputs.setting( key ), "+" .. listening.action )
 			end
 			listening = nil
 			inputs.listen( false )
@@ -234,10 +235,7 @@ ent:panel( "defaults" ):on( "click", function()
 		end
 	end
 	if name == "controls" then
-		local keys = {}
-		for key, _ in pairs( settings.get( "input.binds" ) or {} ) do keys[key] = true end
-		for key, _ in pairs( settings.fallback( "input.binds" ) or {} ) do keys[key] = true end
-		for key, _ in pairs( keys ) do if settings.changed( "input.binds." .. key ) then settings.reset( "input.binds." .. key ) end end
+		for key, _ in pairs( inputs.binds() ) do if settings.changed( inputs.setting( key ) ) then settings.reset( inputs.setting( key ) ) end end
 	end
 	dirty[name] = true
 end )

@@ -7,15 +7,29 @@
 #include <uf/utils/userdata/userdata.h>
 #include <uf/utils/window/window.h>
 #include <uf/utils/window/payloads.h>
-#include <uf/ext/openvr/openvr.h>
-#include <uf/spec/controller/controller.h>
+#include <uf/utils/io/controller.h>
 #include <uf/utils/io/inputs.h>
 #include <uf/engine/demo/demo.h>
 #include <uf/engine/gui/panel.h>
+#include <uf/engine/settings/settings.h>
+#include <uf/utils/singletons/pre_main.h>
 
 #define ONE_OVER_SIXTY 0.016666f
 
 namespace {
+	// uf::settings block input.pad: the look stick's turn at full tilt, a second, in the mouse's look (window.mouse's sensitivity and smoothing over it)
+	struct Pad {
+		pod::Vector2f turn = { 0.015f, 0.015f };
+		static const uf::property::Table& properties() {
+			using Self = Pad;
+			static const auto table = uf::property::table<Self>( "pad", {
+				UF_PROPERTY( turn, "turn", "the pad's look at full tilt [x, y]" ).effects( uf::settings::MENU ),
+			} );
+			return table;
+		}
+	} pad;
+	static uf::StaticInitialization padBlock( []{ uf::settings::add( "input.pad", ::pad ); } );
+
 	// this tick's controls as a demo records them
 	pod::DemoInput demoInput( const ext::PlayerInputBehavior::Metadata& state ) {
 		pod::DemoInput input;
@@ -71,7 +85,7 @@ void ext::PlayerInputBehavior::tick(uf::Object& self) {
 	}
 
 	// the menu key's press, seen out of control too: one still held as a menu closes does not open the pause menu
-	const bool menuDown = uf::Window::focused && ( uf::inputs::kbm::states::Escape || ( spec::controller::connected() && uf::inputs::controller::states::START ) );
+	const bool menuDown = uf::Window::focused && ( uf::inputs::kbm::states::Escape || uf::controller::down( uf::controller::PAD, uf::controller::button::START ) );
 	const bool menuPressed = menuDown && !state.menuHeld;
 	state.menuHeld = menuDown;
 
@@ -95,18 +109,16 @@ void ext::PlayerInputBehavior::tick(uf::Object& self) {
 		state.use = action( "use" );
 	}
 
-	// the pad's stick
-	if ( spec::controller::connected() ) {
-		float deadzone = 0.01f;
-		auto stick = uf::inputs::controller::states::L_JOYSTICK;
-
-		if ( abs(stick.x) > deadzone || abs(stick.y) > deadzone ) {
-			state.movement.x = stick.x;
-			state.movement.y = stick.y;
-			state.magnitude = uf::vector::norm( stick );
+	// the pads' sticks, as their binding sets give them roles: one moves (as far as it is pushed), one looks (+y up)
+	if ( uf::Window::focused ) {
+		const auto move = uf::inputs::stick( "move" );
+		if ( move.x != 0 || move.y != 0 ) {
+			state.movement = move;
+			state.magnitude = uf::vector::norm( move );
 		}
-
-		if ( menuPressed ) state.menuToggle = true;
+		const auto look = uf::inputs::stick( "look" );
+		state.look.x += look.x * ::pad.turn.x * uf::time::delta;
+		state.look.y -= look.y * ::pad.turn.y * uf::time::delta;
 	}
 
 	if ( state.movement.x != 0 && state.movement.y != 0 && state.magnitude == 1.0f ) {

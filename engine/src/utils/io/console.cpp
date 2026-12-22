@@ -18,6 +18,8 @@
 #include <uf/utils/io/iostream.h>
 #include <uf/utils/io/file.h>
 #include <uf/utils/io/inputs.h>
+#include <uf/utils/io/controller.h>
+#include <uf/spec/controller/dreamcast.h>
 #include <uf/utils/time/time.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/window/payloads.h>
@@ -30,7 +32,9 @@
 #include <uf/ext/lua/lua.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 #include <iostream>
@@ -550,6 +554,70 @@ namespace {
 			return "invalid invocation: mouse button <left|right|middle> down|up | mouse move <x> <y> | mouse look <dx> <dy> | mouse wheel <notches>";
 		});
 
+		// a controller, as its backend would give it
+		uf::console::registerCommand( "controller", "A controller's state, as a backend gives it (it persists until set again; a backend polling that port overwrites it): 'controller' (the connected ones), 'controller <port 0-3|left_hand|right_hand> <control> down|up|<value>|<x> <y>' (pad.south: 'controller 0 south down', 'controller 0 left_stick 0 1'; a pad given anything first is an Xbox-like one), 'controller <port> maple <capabilities>' (a Dreamcast pad of KallistiOS' capability bits, its binding set chosen by them: 0xfe060f00 the Dreamcast's own), 'controller <device> off'", [&]( const uf::stl::string& arguments ) -> uf::stl::string {
+			namespace controller = uf::controller;
+			const auto said = []( const pod::Controller& device ) {
+				static const char* labels[] = { "xbox", "dreamcast", "playstation" };
+				uf::stl::string text = FMT_FORMAT( "{}{} \"{}\": binding set {}, labels {}", controller::name( (controller::Kind) device.kind ), device.kind == controller::PAD ? FMT_FORMAT( " {}", device.port ) : "", (const char*) device.name, device.set[0] ? (const char*) device.set : "(the platform's)", labels[device.labels % 3] );
+				uf::stl::string down, has;
+				for ( const auto& control : controller::controls( (controller::Kind) device.kind ) ) {
+					if ( !controller::has( device, control ) ) continue;
+					has += " " + uf::stl::string( control.name );
+					if ( control.axes == 2 ) { const auto at = controller::stick( device, control ); if ( at.x != 0 || at.y != 0 ) down += FMT_FORMAT( " {}=({:.2f},{:.2f})", control.name, at.x, at.y ); }
+					else if ( control.axes == 1 && controller::value( device, control ) != 0 ) down += FMT_FORMAT( " {}={:.2f}", control.name, controller::value( device, control ) );
+					if ( control.button && ( device.buttons & control.button ) ) down += " " + uf::stl::string( control.name );
+				}
+				return text + "\n  has:" + has + "\n  down:" + ( down.empty() ? " none" : down );
+			};
+			const auto parts = uf::string::split( trimmed( arguments ), " " );
+			if ( parts.empty() || parts[0].empty() ) {
+				uf::stl::string text;
+				for ( const auto& device : controller::list() ) if ( device.connected ) text += said( device ) + "\n";
+				return text.empty() ? "none connected" : text;
+			}
+			const auto which = uf::string::lowercase( parts[0] );
+			pod::Controller* device = NULL;
+			if ( which == controller::name( controller::LEFT_HAND ) ) device = &controller::at( controller::LEFT_HAND );
+			else if ( which == controller::name( controller::RIGHT_HAND ) ) device = &controller::at( controller::RIGHT_HAND );
+			else if ( which.size() == 1 && which[0] >= '0' && which[0] < '0' + (int) controller::PORTS ) device = &controller::at( controller::PAD, which[0] - '0' );
+			else return "error: no controller is " + parts[0] + " (a pad's port 0-3, left_hand, right_hand)";
+			if ( parts.size() < 2 ) return device->connected ? said( *device ) : "not connected";
+			if ( parts[1] == "off" ) { controller::disconnect( *device ); return "off"; }
+			if ( parts[1] == "maple" ) {
+				if ( device->kind != controller::PAD || parts.size() < 3 ) return "invalid invocation: controller <port> maple <capabilities>";
+				spec::dreamcast::controller::describe( *device, (uint32_t) std::strtoul( parts[2].c_str(), NULL, 0 ), "Dreamcast Controller" );
+				return said( *device );
+			}
+			const auto* control = controller::find( (controller::Kind) device->kind, parts[1] );
+			if ( !control ) return "error: a " + uf::stl::string( controller::name( (controller::Kind) device->kind ) ) + " has no " + parts[1];
+			if ( parts.size() < 3 ) return "invalid invocation: controller <device> <control> down|up|<value>|<x> <y>";
+			// first given anything: what such a device has (a pad an Xbox-like one, a hand all but the system button)
+			if ( !device->connected ) {
+				controller::disconnect( *device );
+				device->connected = true;
+				std::snprintf( device->name, sizeof( device->name ), "%s", "Console" );
+				const uint32_t extras = controller::button::C | controller::button::Z | controller::button::D | controller::button::UP2 | controller::button::DOWN2 | controller::button::LEFT2 | controller::button::RIGHT2 | controller::button::SYSTEM;
+				for ( const auto& c : controller::controls( (controller::Kind) device->kind ) ) {
+					device->has |= c.button & ~extras;
+					if ( c.axis >= 0 ) for ( uint8_t i = 0; i < c.axes; ++i ) device->analogs |= 1u << ( c.axis + i );
+				}
+				if ( device->kind == controller::PAD ) std::snprintf( device->set, sizeof( device->set ), "%s", "standard" );
+			}
+			if ( !controller::has( *device, *control ) ) return "error: this " + uf::stl::string( controller::name( (controller::Kind) device->kind ) ) + " has no " + control->name;
+			const auto& state = parts[2];
+			if ( state == "down" || state == "up" ) {
+				if ( control->button ) device->buttons = state == "down" ? ( device->buttons | control->button ) : ( device->buttons & ~control->button );
+				else if ( control->axes == 1 ) device->axes[control->axis] = state == "down" ? 1.0f : 0.0f;
+			} else if ( control->axes == 2 ) {
+				if ( parts.size() < 4 ) return "invalid invocation: controller <device> <stick> <x> <y>";
+				device->axes[control->axis] = std::clamp( (float) std::atof( state.c_str() ), -1.0f, 1.0f );
+				device->axes[control->axis + 1] = std::clamp( (float) std::atof( parts[3].c_str() ), -1.0f, 1.0f );
+			} else if ( control->axes == 1 ) device->axes[control->axis] = std::clamp( (float) std::atof( state.c_str() ), 0.0f, 1.0f );
+			else return "invalid invocation: a button is down or up";
+			return said( *device );
+		});
+
 	#if UF_USE_LUA
 		// rpc registry
 		{
@@ -851,32 +919,32 @@ void uf::console::initialize() {
 		if ( !why.empty() ) return "error: " + why;
 		return describeSetting( name );
 	});
-	// the binds (configs/input.json's input.binds, the user's in user.cfg): a key's command line
-	uf::console::registerCommand("bind", "A key's (or a pad button's) command line: `bind` (all), `bind <key>`, `bind <key> <command>` (kept in configs/user.cfg; `;` between commands); one that starts with + is an action, held while the key is (+forward, +jump, +use: configs/input.json)", [=]( const uf::stl::string& arguments )->uf::stl::string{
+	// the binds (configs/input.json's input.binds and input.sets, the user's in user.cfg): a key's or a controller's button's command line (a pad's in the binding set in use)
+	uf::console::registerCommand("bind", "A key's (or a controller button's: pad.south, right_hand.a) command line: `bind` (all), `bind <key>`, `bind <key> <command>` (kept in configs/user.cfg; `;` between commands; a pad's in the binding set in use, input.sets.<set>); one that starts with + is an action, held while the key is (+forward, +jump, +use: configs/input.json)", [=]( const uf::stl::string& arguments )->uf::stl::string{
 		const auto line = uf::string::trim( arguments );
 		if ( line.empty() ) {
 			uf::stl::vector<uf::stl::string> lines;
-			ext::json::forEach( uf::settings::get( "input.binds" ), [&]( const uf::stl::string& key, const ext::json::Value& command ){ if ( !command.as<uf::stl::string>( "" ).empty() ) lines.emplace_back( key + " " + command.as<uf::stl::string>( "" ) ); } );
+			for ( const auto& [ key, command ] : uf::inputs::binds() ) if ( !command.empty() ) lines.emplace_back( key + " " + command );
 			std::sort( lines.begin(), lines.end() );
-			uf::stl::string text;
+			uf::stl::string text = "binding set: " + uf::inputs::set() + "\n";
 			for ( auto& l : lines ) text += l + "\n";
-			return text.empty() ? "none" : text;
+			return text;
 		}
 		const size_t space = line.find_first_of( " \t" );
 		uf::stl::string key;
 		if ( !uf::inputs::bindable( line.substr( 0, space ), &key ) ) return "error: no key or button is named " + line.substr( 0, space );
-		if ( space == uf::stl::string::npos ) return key + " " + uf::settings::get( "input.binds." + key ).as<uf::stl::string>( "" );
+		if ( space == uf::stl::string::npos ) return key + " " + uf::settings::get( uf::inputs::setting( key ) ).as<uf::stl::string>( "" );
 		uf::stl::string command = uf::string::trim( line.substr( space ) );
 		if ( command.size() >= 2 && command.front() == '"' && command.back() == '"' ) command = command.substr( 1, command.size() - 2 );
 		ext::json::Value value; value = command;
-		auto why = uf::settings::set( "input.binds." + key, value );
+		auto why = uf::settings::set( uf::inputs::setting( key ), value );
 		return why.empty() ? key + " " + command : "error: " + why;
 	});
-	uf::console::registerCommand("unbind", "A key's (or a pad button's) bind taken off: `unbind <key>` (kept in configs/user.cfg)", [=]( const uf::stl::string& arguments )->uf::stl::string{
+	uf::console::registerCommand("unbind", "A key's (or a controller button's) bind taken off: `unbind <key>` (kept in configs/user.cfg)", [=]( const uf::stl::string& arguments )->uf::stl::string{
 		uf::stl::string key;
 		if ( !uf::inputs::bindable( uf::string::trim( arguments ), &key ) ) return "error: no key or button is named " + uf::string::trim( arguments );
 		ext::json::Value none; none = uf::stl::string();
-		auto why = uf::settings::set( "input.binds." + key, none );
+		auto why = uf::settings::set( uf::inputs::setting( key ), none );
 		return why.empty() ? key + " unbound" : "error: " + why;
 	});
 	uf::console::registerCommand("reset", "A setting back to its default, out of configs/user.cfg: `reset <name>`", [=]( const uf::stl::string& arguments )->uf::stl::string{

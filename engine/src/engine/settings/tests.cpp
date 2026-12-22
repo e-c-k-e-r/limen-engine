@@ -152,7 +152,9 @@ TEST(Settings_ABindsKeyIsAKeysOrAPadButtonsName, {
 	uf::stl::string name;
 	EXPECT_TRUE( uf::inputs::bindable( "w", &name ) ); EXPECT_EQ( name, uf::stl::string( "W" ) );
 	EXPECT_TRUE( uf::inputs::bindable( "lshift", &name ) ); EXPECT_EQ( name, uf::stl::string( "LShift" ) );
-	EXPECT_TRUE( uf::inputs::bindable( "r_trigger", &name ) ); EXPECT_EQ( name, uf::stl::string( "R_TRIGGER" ) );
+	EXPECT_TRUE( uf::inputs::bindable( "PAD.Right_Trigger", &name ) ); EXPECT_EQ( name, uf::stl::string( "pad.right_trigger" ) );
+	EXPECT_TRUE( uf::inputs::bindable( "right_hand.a", &name ) ); EXPECT_EQ( name, uf::stl::string( "right_hand.a" ) );
+	EXPECT_FALSE( uf::inputs::bindable( "R_TRIGGER" ) ); // (the old names are gone)
 	EXPECT_TRUE( uf::inputs::bindable( "Mouse2" ) );
 	EXPECT_FALSE( uf::inputs::bindable( "Nope" ) );
 })

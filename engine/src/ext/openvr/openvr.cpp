@@ -9,11 +9,33 @@
 #include <uf/ext/vulkan/vulkan.h>
 #include <uf/ext/vulkan/rendermodes/deferred.h>
 #endif
-#include <uf/utils/io/inputs.h>
+#include <uf/utils/io/controller.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/property/property.h>
 
 #include <stdlib.h>
+
+namespace {
+	// the manifest's actions (configs/openvr/openvr_manifest.json, "<action>.<hand>") as a hand's buttons, and as its axes (a vector2's x, its y the next)
+	uint32_t handButton( const uf::stl::string& action ) {
+		namespace button = uf::controller::button;
+		if ( action == "a" ) return button::A;
+		if ( action == "b" ) return button::B;
+		if ( action == "thumbclick" ) return button::STICK;
+		if ( action == "click" ) return button::TRIGGER;
+		if ( action == "grab" ) return button::GRIP;
+		if ( action == "clickpad" ) return button::TRACKPAD;
+		return 0;
+	}
+	int handAxis( const uf::stl::string& action ) {
+		namespace axis = uf::controller::axis;
+		if ( action == "trigger" ) return axis::TRIGGER;
+		if ( action == "grip" ) return axis::GRIP;
+		if ( action == "thumbstick" ) return axis::STICK_X;
+		if ( action == "trackpad" ) return axis::TRACKPAD_X;
+		return -1;
+	}
+}
 
 #define VR_CHECK_INPUT_RESULT(f)\
 	if ( (err = (f)) != vr::VRInputError_None ) {\
@@ -320,32 +342,13 @@ void ext::openvr::tick() {
 		auto handStr = split.back();
 
 		auto& controller = (handStr == "left") ? g_vr.devices.left : g_vr.devices.right;
+		// the hand as a device of its own: the manifest's actions (configs/openvr/openvr_manifest.json) as its buttons and axes
+		auto& hand = uf::controller::at( handStr == "left" ? uf::controller::LEFT_HAND : uf::controller::RIGHT_HAND );
 
 		vr::InputDigitalActionData_t digitalData;
 		if ( vr::VRInputError_None == vr::VRInput()->GetDigitalActionData(handle, &digitalData, sizeof(digitalData), vr::k_ulInvalidInputValueHandle) ) {
 			if ( digitalData.bActive ) {
-
-				if ( handStr == "left" ) {
-					if ( actionStr == "A" ) uf::inputs::controller::states::L_A = digitalData.bState;
-					else if ( actionStr == "B" ) uf::inputs::controller::states::L_B = digitalData.bState;
-					else if ( actionStr == "X" ) uf::inputs::controller::states::L_X = digitalData.bState;
-					else if ( actionStr == "Y" ) uf::inputs::controller::states::L_Y = digitalData.bState;
-					else if ( actionStr == "DPadUp" ) uf::inputs::controller::states::L_DPAD_UP = digitalData.bState;
-					else if ( actionStr == "DPadDown" ) uf::inputs::controller::states::L_DPAD_DOWN = digitalData.bState;
-					else if ( actionStr == "DPadLeft" ) uf::inputs::controller::states::L_DPAD_LEFT = digitalData.bState;
-					else if ( actionStr == "DPadRight" ) uf::inputs::controller::states::L_DPAD_RIGHT = digitalData.bState;
-					else if ( actionStr == "Start" ) uf::inputs::controller::states::START = digitalData.bState;
-				} else if ( handStr == "right" ) {
-					if ( actionStr == "A" ) uf::inputs::controller::states::R_A = digitalData.bState;
-					else if ( actionStr == "B" ) uf::inputs::controller::states::R_B = digitalData.bState;
-					else if ( actionStr == "X" ) uf::inputs::controller::states::R_X = digitalData.bState;
-					else if ( actionStr == "Y" ) uf::inputs::controller::states::R_Y = digitalData.bState;
-					else if ( actionStr == "DPadUp" ) uf::inputs::controller::states::R_DPAD_UP = digitalData.bState;
-					else if ( actionStr == "DPadDown" ) uf::inputs::controller::states::R_DPAD_DOWN = digitalData.bState;
-					else if ( actionStr == "DPadLeft" ) uf::inputs::controller::states::R_DPAD_LEFT = digitalData.bState;
-					else if ( actionStr == "DPadRight" ) uf::inputs::controller::states::R_DPAD_RIGHT = digitalData.bState;
-					else if ( actionStr == "Start" ) uf::inputs::controller::states::START = digitalData.bState;
-				}
+				if ( const uint32_t button = ::handButton( actionStr ) ) hand.buttons = digitalData.bState ? ( hand.buttons | button ) : ( hand.buttons & ~button );
 
 				if ( digitalData.bChanged ) {
 					pod::payloads::vrInputDigital payload;
@@ -363,21 +366,9 @@ void ext::openvr::tick() {
 		vr::InputAnalogActionData_t analogData;
 		if ( vr::VRInputError_None == vr::VRInput()->GetAnalogActionData(handle, &analogData, sizeof(analogData), vr::k_ulInvalidInputValueHandle) ) {
 			if ( analogData.bActive ) {
-				if ( handStr == "left" ) {
-					if ( actionStr == "Joystick" || actionStr == "Trackpad" ) {
-						uf::inputs::controller::states::L_JOYSTICK.x = analogData.x;
-						uf::inputs::controller::states::L_JOYSTICK.y = analogData.y;
-					} else if ( actionStr == "Trigger" ) {
-						uf::inputs::controller::states::L_TRIGGER = analogData.x;
-					}
-				} else if ( handStr == "right" ) {
-					if ( actionStr == "Joystick" || actionStr == "Trackpad" ) {
-						uf::inputs::controller::states::R_JOYSTICK.x = analogData.x;
-						uf::inputs::controller::states::R_JOYSTICK.y = analogData.y;
-					} else if ( actionStr == "Trigger" ) {
-						uf::inputs::controller::states::R_TRIGGER = analogData.x;
-					}
-				}
+				const int axis = ::handAxis( actionStr );
+				if ( axis >= 0 ) hand.axes[axis] = analogData.x;
+				if ( axis == uf::controller::axis::STICK_X || axis == uf::controller::axis::TRACKPAD_X ) hand.axes[axis + 1] = analogData.y;
 
 				pod::Vector3f delta = { analogData.deltaX, analogData.deltaY, analogData.deltaZ };
 				pod::Vector3f position = { analogData.x, analogData.y, analogData.z };
@@ -397,7 +388,19 @@ void ext::openvr::tick() {
 
 		vr::InputPoseActionData_t poseData;
 		if ( vr::VRInputError_None == vr::VRInput()->GetPoseActionDataRelativeToNow(handle, vr::TrackingUniverseStanding, fPredictedSecondsFromNow, &poseData, sizeof(poseData), vr::k_ulInvalidInputValueHandle) ) {
-			if ( actionStr == "handPose" ) controller.active = poseData.bActive;
+			if ( actionStr == "handPose" ) {
+				controller.active = poseData.bActive;
+				// tracked: connected, with what an Index controller has (SteamVR keeps the system button)
+				if ( poseData.bActive && !hand.connected ) {
+					const auto kind = hand.kind;
+					uf::controller::disconnect( hand );
+					hand.connected = true;
+					for ( const auto& control : uf::controller::controls( (uf::controller::Kind) kind ) ) {
+						if ( control.button != uf::controller::button::SYSTEM ) hand.has |= control.button;
+						if ( control.axis >= 0 ) for ( uint8_t i = 0; i < control.axes; ++i ) hand.analogs |= 1u << ( control.axis + i );
+					}
+				} else if ( !poseData.bActive && hand.connected ) uf::controller::disconnect( hand );
+			}
 			if ( poseData.bActive ) {
 				pod::Matrix4t<> res = convertMatrix(poseData.pose.mDeviceToAbsoluteTracking);
 				if ( actionStr == "handPose" ) controller.matrix = res;
