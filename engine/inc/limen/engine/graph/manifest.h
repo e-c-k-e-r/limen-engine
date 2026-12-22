@@ -106,11 +106,13 @@ namespace limen {
 			struct LIMEN_API Node {
 				int32_t skin = -1, mesh = -1, parent = -1;
 				limen::stl::vector<int32_t> children;
-				std::shared_ptr<const limen::description::Description> description; // not a property: the manifest reads and writes it
+				const limen::description::Description* description = nullptr; // not a property: the manifest reads and writes it; owned by `descriptions`
 				static const limen::property::Table& properties();
 			};
 
-			std::shared_ptr<const limen::description::Description> imported; // the import's description, not a property
+			const limen::description::Description* imported = nullptr; // the import's description, not a property; owned by `descriptions`
+			// owns the descriptions its import and nodes read from and write to
+			limen::stl::vector<std::shared_ptr<const limen::description::Description>> descriptions;
 			Table materials, textures;
 			Blob ambientProbes;
 			LightLayers lightLayers;

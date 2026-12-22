@@ -41,64 +41,83 @@ namespace pod {
 	};
 }
 
-namespace pod {
-	// plain handle records: the OpenAL/AICA handles in them are opened and closed by limen::audio's initialize/destroy, not by the structs; a component copy copies the handles and its owner destroys its own
-	struct LIMEN_API AudioClip {
-		limen::stl::string filename = "";
-		limen::stl::string extension = "";
+namespace limen {
+	namespace audio {
+		// a loaded sound: owns its buffer; copy deleted, move transfers it; destroying twice is safe
+		class LIMEN_API Clip {
+		public:
+			limen::stl::string filename = "";
+			limen::stl::string extension = "";
 
-		ext::al::Buffer alBuffer;
+			ext::al::Buffer alBuffer;
 
-		struct {
-			uint8_t channels = 0;
-			uint8_t bitDepth = 0;
-			uint32_t frequency = 0;
-			size_t size = 0;
-			uint32_t format = 0;
-			float duration = 0;
-			
 			struct {
-				bool has = false;
-				uint32_t start = 0;
-				uint32_t end = 0;
-			} loop;
-		} info;
+				uint8_t channels = 0;
+				uint8_t bitDepth = 0;
+				uint32_t frequency = 0;
+				size_t size = 0;
+				uint32_t format = 0;
+				float duration = 0;
 
-		bool streamed = false;
+				struct {
+					bool has = false;
+					uint32_t start = 0;
+					uint32_t end = 0;
+				} loop;
+			} info;
 
-		struct {
-			void* buffer = NULL;
-		} stream;
-	};
+			bool streamed = false;
 
-	struct LIMEN_API AudioSource {
-		ext::al::Source alSource;
-	#if !LIMEN_ENV_DREAMCAST
-		ext::al::Filter alFilter;
-	#endif
-		ext::al::Buffer streamBuffers;
+			struct {
+				void* buffer = NULL;
+			} stream;
 
-		pod::AudioClip* clip = NULL;
-		pod::Transform<> transform;
+			Clip() = default;
+			Clip( const Clip& ) = delete;
+			Clip& operator=( const Clip& ) = delete;
+			Clip( Clip&& ) noexcept;
+			Clip& operator=( Clip&& ) noexcept;
+			~Clip();
+		};
 
-		struct {
-			pod::Timer<> timer;
-			float elapsed = 0;
-			limen::stl::vector<limen::stl::string> pending;
-		} info;
+		// a playing source: owns its OpenAL/AICA handles; copy deleted, move transfers them; destroying twice is safe
+		class LIMEN_API Source {
+		public:
+			ext::al::Source alSource;
+		#if !LIMEN_ENV_DREAMCAST
+			ext::al::Filter alFilter;
+		#endif
+			ext::al::Buffer streamBuffers;
 
-		struct {
-			bool loop = false;
-			bool spatial = false;
-			uint8_t buffers = 4;
-			uint8_t loopMode = 0;
-		} settings;
+			limen::audio::Clip* clip = NULL;
+			pod::Transform<> transform;
 
-		struct {
-			void* context = NULL;
-			void* handle = NULL;
-			size_t consumed = 0;
-			int bitStream = 0;
-		} streamState;
-	};
+			struct {
+				pod::Timer<> timer;
+				float elapsed = 0;
+				limen::stl::vector<limen::stl::string> pending;
+			} info;
+
+			struct {
+				bool loop = false;
+				bool spatial = false;
+				uint8_t buffers = 4;
+				uint8_t loopMode = 0;
+			} settings;
+
+			struct {
+				void* context = NULL;
+				void* handle = NULL;
+				size_t consumed = 0;
+				int bitStream = 0;
+			} streamState;
+
+			Source() = default;
+			Source( const Source& ) = delete;
+			Source& operator=( const Source& ) = delete;
+			Source( Source&& ) noexcept;
+			Source& operator=( Source&& ) noexcept;
+			~Source();
+		};
+	}
 }

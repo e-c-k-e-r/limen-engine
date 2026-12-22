@@ -355,9 +355,9 @@ namespace {
 		return (const ext::json::base_value&) original == (const ext::json::base_value&) written;
 	}
 
-	using Described = std::shared_ptr<const limen::description::Description>;
+	using Description = limen::description::Description;
 	// a description's bytes without its source folder; paths stay as written
-	void put( limen::stl::writer& w, const Described& description ) {
+	void put( limen::stl::writer& w, const Description* description ) {
 		if ( !description ) { w.varint( 0 ); return; }
 		limen::stl::vector<uint8_t> bytes;
 		if ( description->source.empty() ) bytes = limen::description::toStream( *description );
@@ -369,14 +369,15 @@ namespace {
 		w.varint( bytes.size() );
 		w.bytes( bytes.data(), bytes.size() );
 	}
-	bool get( limen::stl::reader& r, Described& description ) {
+	bool get( limen::stl::reader& r, limen::stl::vector<std::shared_ptr<const Description>>& owned, const Description*& description ) {
 		const size_t size = (size_t) r.varint();
 		if ( !r.ok() || size > r.remaining() ) return false;
 		if ( size == 0 ) { description = nullptr; return true; }
 		limen::stl::vector<uint8_t> bytes( size );
 		r.bytes( bytes.data(), size );
 		if ( !r.ok() ) return false;
-		description = std::make_shared<const limen::description::Description>( limen::description::fromStream( bytes ) );
+		owned.emplace_back( std::make_shared<const Description>( limen::description::fromStream( bytes ) ) );
+		description = owned.back().get();
 		return true;
 	}
 }
@@ -396,13 +397,16 @@ bool limen::graph::Manifest::fromJson( const ext::json::Value& json, const limen
 	if ( !ext::json::isObject( json ) ) return false;
 	limen::property::load( properties(), this, json );
 	// unclaimed keys are kept for scripts, as the bytes keep them
-	const auto described = [&]( const ext::json::Value& value ) -> ::Described {
-		return ext::json::isObject( value ) ? std::make_shared<const limen::description::Description>( limen::description::fromJson( value, "", folder, NULL, true ) ) : nullptr;
+	const auto described = [&]( const ext::json::Value& value, const limen::description::Description*& out ) {
+		out = nullptr;
+		if ( !ext::json::isObject( value ) ) return;
+		descriptions.emplace_back( std::make_shared<const limen::description::Description>( limen::description::fromJson( value, "", folder, NULL, true ) ) );
+		out = descriptions.back().get();
 	};
-	imported = described( ::at( json, "imported" ) );
+	described( ::at( json, "imported" ), imported );
 	const auto& entries = ::at( json, "nodes" );
-	for ( size_t i = 0; i < nodes.size() && ext::json::isArray( entries ) && i < entries.size(); ++i ) nodes[i].description = described( ::at( entries[i], "description" ) );
-	root.description = described( ::at( ::at( json, "root" ), "description" ) );
+	for ( size_t i = 0; i < nodes.size() && ext::json::isArray( entries ) && i < entries.size(); ++i ) described( ::at( entries[i], "description" ), nodes[i].description );
+	described( ::at( ::at( json, "root" ), "description" ), root.description );
 	return true;
 }
 limen::stl::vector<uint8_t> limen::graph::Manifest::toBytes() const {
@@ -423,10 +427,10 @@ bool limen::graph::Manifest::fromBytes( const limen::stl::vector<uint8_t>& bytes
 	limen::stl::reader r( bytes.data(), bytes.size() );
 	if ( bytes.size() < 8 || r.u32() != ::MAGIC || r.u16() != ::VERSION ) return false;
 	r.u16();
-	if ( !limen::property::unpackAll( properties(), this, r ) || !::get( r, imported ) ) return false;
+	if ( !limen::property::unpackAll( properties(), this, r ) || !::get( r, descriptions, imported ) ) return false;
 	if ( (size_t) r.varint() != nodes.size() ) return false;
-	for ( auto& node : nodes ) if ( !::get( r, node.description ) ) return false;
-	return ::get( r, root.description ) && r.ok();
+	for ( auto& node : nodes ) if ( !::get( r, descriptions, node.description ) ) return false;
+	return ::get( r, descriptions, root.description ) && r.ok();
 }
 bool limen::graph::readManifest( const limen::stl::string& filename, Manifest& manifest, const limen::stl::string& folder, bool* refused ) {
 	manifest = {};

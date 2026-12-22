@@ -129,6 +129,18 @@ namespace {
 		int phase = -1;
 		limen::stl::string scene, map;
 	} sceneTransition;
+
+	// speech's one clip and source, closed before the OpenAL context (terminate) rather than at static exit
+	struct SpeechAudio {
+		limen::audio::Clip clip;
+		limen::audio::Source source;
+		bool initialized = false;
+	};
+	SpeechAudio* speechAudio = NULL;
+	void destroySpeech() {
+		delete speechAudio;
+		speechAudio = NULL;
+	}
 }
 
 namespace {
@@ -754,15 +766,14 @@ void LIMEN_API limen::initialize() {
 			limen::thread::queue( limen::thread::mainThreadName, [pcm, play, callback]() {
 				if ( callback != "" ) { limen::AudioEmitterBehavior::Emit emit; emit.waveform = pcm; limen::hook::call( callback, emit ); }
 				if ( play ) {
-					static pod::AudioClip clip;
-					static pod::AudioSource source;
-					static bool initialized = false;
-					if ( initialized ) { limen::audio::stop( source ); source.alSource.set( AL_BUFFER, (ALint) 0 ); }
-					if ( limen::audio::load( clip, pcm ) ) {
-						if ( !initialized ) limen::audio::initialize( source );
-						initialized = true;
-						limen::audio::bind( source, &clip );
-						limen::audio::play( source );
+					if ( !::speechAudio ) ::speechAudio = new ::SpeechAudio;
+					auto& audio = *::speechAudio;
+					if ( audio.initialized ) { limen::audio::stop( audio.source ); audio.source.alSource.set( AL_BUFFER, (ALint) 0 ); }
+					if ( limen::audio::load( audio.clip, pcm ) ) {
+						if ( !audio.initialized ) limen::audio::initialize( audio.source );
+						audio.initialized = true;
+						limen::audio::bind( audio.source, &audio.clip );
+						limen::audio::play( audio.source );
 					}
 				}
 			});
@@ -1090,6 +1101,7 @@ void LIMEN_API limen::terminate() {
 		limen::renderer::destroy();
 	}
 
+	::destroySpeech(); // its source and clip close while the OpenAL context is still there
 	#if LIMEN_USE_OPENAL || LIMEN_ENV_DREAMCAST
 		/* Initialize OpenAL */ if ( !limen::audio::muted ) {
 			ext::al::destroy();

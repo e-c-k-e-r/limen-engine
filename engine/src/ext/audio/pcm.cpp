@@ -17,8 +17,8 @@
 namespace {
 	namespace funs {
 		int fill_buffer(void* user_data, uint8_t* buffer, int req_bytes) {
-			pod::AudioSource* source = (pod::AudioSource*)user_data;
-			pod::AudioClip* clip = source->clip;
+			limen::audio::Source* source = (limen::audio::Source*)user_data;
+			limen::audio::Clip* clip = source->clip;
 
 			uint8_t* pcm_data = (uint8_t*)clip->stream.buffer;
 			size_t frameSize = clip->info.channels * sizeof(int16_t);
@@ -57,11 +57,11 @@ namespace {
 	}
 }
 
-void ext::pcm::load( pod::AudioClip& clip ) {
+void ext::pcm::load( limen::audio::Clip& clip ) {
 	LIMEN_MSG_ERROR( "PCM: {} has no header to say its rate and channels, load it from memory instead", clip.filename );
 }
 
-void ext::pcm::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
+void ext::pcm::load( limen::audio::Clip& clip, const pod::PCM& pcm ) {
 	clip.info.channels = pcm.channels;
 	clip.info.bitDepth = 16;
 	clip.info.frequency = pcm.sampleRate;
@@ -83,8 +83,8 @@ void ext::pcm::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
 	}
 }
 
-void ext::pcm::open( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::pcm::open( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->stream.buffer ) return;
 
 	source.streamBuffers.initialize( source.settings.buffers );
@@ -114,8 +114,8 @@ void ext::pcm::open( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::pcm::update( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::pcm::update( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed || !clip->stream.buffer ) return;
 
 #if LIMEN_USE_AICA
@@ -188,14 +188,14 @@ void ext::pcm::update( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::pcm::close( pod::AudioClip& clip ) {
+void ext::pcm::close( limen::audio::Clip& clip ) {
 	if ( !clip.stream.buffer ) return;
 	free( clip.stream.buffer );
 	clip.stream.buffer = NULL;
 }
 
-void ext::pcm::close( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::pcm::close( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed ) return;
 
 	ALint queued;

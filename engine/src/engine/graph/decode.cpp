@@ -289,14 +289,19 @@ namespace {
 		}
 	}
 
-	pod::Node decodeNode( const Manifest::Node& stored, limen::graph::Model& model ) {
+	std::shared_ptr<const limen::description::Description> ownerOf( const Manifest& manifest, const limen::description::Description* description ) {
+		if ( !description ) return nullptr;
+		for ( const auto& owned : manifest.descriptions ) if ( owned.get() == description ) return owned;
+		return std::make_shared<const limen::description::Description>( *description ); // (not one of the manifest's own)
+	}
+	pod::Node decodeNode( const Manifest& manifest, const Manifest::Node& stored, limen::graph::Model& model ) {
 		pod::Node node = pod::Node{
 			.parent = stored.parent,
 			.mesh = stored.mesh,
 			.skin = stored.skin,
 		};
 		if ( stored.description ) {
-			model.descriptions.emplace_back( stored.description );
+			model.descriptions.emplace_back( ownerOf( manifest, stored.description ) );
 			node.description = model.descriptions.back().get();
 		}
 		node.children.assign( stored.children.begin(), stored.children.end() );
@@ -539,7 +544,7 @@ void readExport( limen::graph::ImportContext& import, const limen::stl::string& 
 	// taken before the tasks start: each fills one of its lists
 	auto& model = limen::graph::ownModel( import );
 	model.saved = true;
-	model.imported = manifest.imported;
+	model.imported = ownerOf( manifest, manifest.imported );
 	import.importer = {};
 	limen::description::load( limen::graph::layersOf( import ), limen::graph::importerTable(), &import.importer );
 	model.key = import.importer.key;
@@ -786,8 +791,8 @@ void readExport( limen::graph::ImportContext& import, const limen::stl::string& 
 		LIMEN_DEBUG_TIMER_MULTITRACE("Reading nodes...");
 		model.nodes.reserve( manifest.nodes.size() );
 		model.descriptions.reserve( manifest.nodes.size() + 1 );
-		for ( const auto& value : manifest.nodes ) model.nodes.emplace_back( decodeNode( value, model ) );
-		model.root = decodeNode( manifest.root, model );
+		for ( const auto& value : manifest.nodes ) model.nodes.emplace_back( decodeNode( manifest, value, model ) );
+		model.root = decodeNode( manifest, manifest.root, model );
 		LIMEN_DEBUG_TIMER_MULTITRACE("Read nodes");
 	});
 

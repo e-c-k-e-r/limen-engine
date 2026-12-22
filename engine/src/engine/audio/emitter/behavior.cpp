@@ -17,7 +17,7 @@ LIMEN_BEHAVIOR_TRAITS_CPP(limen::AudioEmitterBehavior, ticks = true, renders = f
 
 namespace {
 	void tracked( limen::AudioEmitterBehavior::State& );
-	struct Spoken { pod::AudioClip clip; };
+	struct Spoken { limen::audio::Clip clip; };
 
 	// play an emit; unset fields come from the emitter's `audio`
 	void emitted( limen::AudioEmitterBehavior::State& metadata, limen::SoundEmitter& emitter, limen::AudioEmitterBehavior::Emit emit ) {
@@ -46,8 +46,8 @@ namespace {
 		}
 		if ( filename.empty() ) return;
 
-		pod::AudioClip* clip = &limen::asset::get<pod::AudioClip>( filename );
-		pod::AudioSource& source = emitter.emit( filename, clip, emit.unique > 0 );
+		limen::audio::Clip* clip = &limen::asset::get<limen::audio::Clip>( filename );
+		limen::audio::Source& source = emitter.emit( filename, clip, emit.unique > 0 );
 
 		if ( !isUnset( emit.pitch ) ) limen::audio::pitch( source, emit.pitch );
 		if ( !isUnset( emit.rolloffFactor ) ) limen::audio::rolloff( source, emit.rolloffFactor );
@@ -97,7 +97,7 @@ void limen::AudioEmitterBehavior::initialize( limen::Object& self ) {
 		auto& spoken = this->getComponent<Spoken>();
 		if ( emitter.has( "pcm" ) ) { auto& last = emitter.get( "pcm" ); limen::audio::stop( last ); last.alSource.set( AL_BUFFER, (ALint) 0 ); }
 		if ( !limen::audio::load( spoken.clip, emit.waveform ) ) return;
-		pod::AudioSource& source = emitter.emit( "pcm", &spoken.clip, true );
+		limen::audio::Source& source = emitter.emit( "pcm", &spoken.clip, true );
 		limen::audio::spatial( source, metadata.audio.spatial != limen::property::Toggle::OFF );
 	#if LIMEN_AUDIO_MAPPED_VOLUMES
 		const float volume = limen::audio::volumes.count( "voice" ) > 0 ? limen::audio::volumes.at( "voice" ) : 1.0f;
@@ -150,13 +150,13 @@ void limen::AudioEmitterBehavior::initialize( limen::Object& self ) {
 
 		if ( metadata.tracks.count(payload.uri) > 0 || metadata.tracks.count(metadata.current) > 0 ) {
 			auto& track = metadata.tracks[payload.uri];
-			pod::AudioClip* clip = &limen::asset::get<pod::AudioClip>( payload.filename );
+			limen::audio::Clip* clip = &limen::asset::get<limen::audio::Clip>( payload.filename );
 			limen::stl::string channelName = FMT_FORMAT("managed_bgm_channel_{}", payload.audio.layer);
 
 			if ( emitter.has( channelName ) ) {
 				limen::audio::stop( emitter.get( channelName ) );
 			}
-			pod::AudioSource& source = emitter.emit( channelName, clip, true );
+			limen::audio::Source& source = emitter.emit( channelName, clip, true );
 
 		#if LIMEN_AUDIO_MAPPED_VOLUMES
 			auto volume = limen::audio::volumes.count("bgm") > 0 ? limen::audio::volumes.at("bgm") : 1.0f;
@@ -290,7 +290,7 @@ void limen::AudioEmitterBehavior::render( limen::Object& self ){}
 void limen::AudioEmitterBehavior::destroy( limen::Object& self ){
 	if ( !this->hasComponent<Spoken>() ) return;
 	auto& emitter = this->getComponent<limen::SoundEmitter>();
-	if ( emitter.has( "pcm" ) ) { auto& last = emitter.get( "pcm" ); limen::audio::stop( last ); last.alSource.set( AL_BUFFER, (ALint) 0 ); }
+	emitter.cleanup( true ); // its pcm source closes before the clip does
 	limen::audio::destroy( this->getComponent<Spoken>().clip );
 }
 #undef this

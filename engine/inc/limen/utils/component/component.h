@@ -69,6 +69,11 @@ namespace limen {
 		WakeToken m_wake;
 	//	pod::Component::alias_t m_aliases;
 	public:
+		Component() = default;
+		Component( const Component& ) = delete;
+		Component& operator=( const Component& ) = delete;
+		Component( Component&& ) = delete;
+		Component& operator=( Component&& ) = delete;
 		// never deleted through a Component*: an Entity is deleted by its own type, and the base stays non-virtual
 		~Component();
 	/*
@@ -103,7 +108,9 @@ namespace limen {
 		template<typename T> T& getComponent();
 		template<typename T> const T& getComponent() const;
 
-		template<typename T> T& addComponent( const T& = T() );
+		template<typename T> T& addComponent();
+		template<typename T> T& addComponent( const T& data );
+		template<typename T> T& addComponent( T&& data );
 		template<typename T> void deleteComponent();
 
 		pod::Userdata addComponent( pod::Userdata& userdata );

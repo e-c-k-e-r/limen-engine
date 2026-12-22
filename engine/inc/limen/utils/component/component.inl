@@ -64,6 +64,16 @@ const T& limen::Component::getComponent() const {
 	const T* pointer = this->getComponentPointer<T>();
 	return (pointer) ? *pointer : null;
 }
+template<typename T> T& limen::Component::addComponent() {
+	pod::Component::id_t id = this->getType<T>();
+	auto emplaced = this->m_container.try_emplace( id );
+	pod::Component& component = emplaced.first->second;
+	if ( !emplaced.second ) return *this->getComponentPointer<T>(); // already there
+	componentsChanged();
+	component.id = id;
+	component.userdata = limen::userdata::create<T>( limen::component::memoryPool );
+	return limen::userdata::get<T>( component.userdata );
+}
 template<typename T> T& limen::Component::addComponent( const T& data ) {
 	pod::Component::id_t id = this->getType<T>();
 	auto emplaced = this->m_container.try_emplace( id );
@@ -71,9 +81,18 @@ template<typename T> T& limen::Component::addComponent( const T& data ) {
 	if ( !emplaced.second ) return *this->getComponentPointer<T>(); // already there
 	componentsChanged();
 	component.id = id;
-	component.userdata = limen::userdata::create(limen::component::memoryPool, data);
-	T* pointer = &limen::userdata::get<T>(component.userdata);
-	return *pointer;
+	component.userdata = limen::userdata::create<T>( limen::component::memoryPool, data );
+	return limen::userdata::get<T>( component.userdata );
+}
+template<typename T> T& limen::Component::addComponent( T&& data ) {
+	pod::Component::id_t id = this->getType<T>();
+	auto emplaced = this->m_container.try_emplace( id );
+	pod::Component& component = emplaced.first->second;
+	if ( !emplaced.second ) return *this->getComponentPointer<T>(); // already there
+	componentsChanged();
+	component.id = id;
+	component.userdata = limen::userdata::create<T>( limen::component::memoryPool, std::move( data ) );
+	return limen::userdata::get<T>( component.userdata );
 }
 template<typename T> void limen::Component::deleteComponent() {
 	auto found = this->m_container.find( this->getType<T>() );

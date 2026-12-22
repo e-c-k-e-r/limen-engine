@@ -81,8 +81,8 @@ namespace {
 	}
 
 	int fill_buffer( void* user_data, uint8_t* buffer, int req_bytes ) {
-		pod::AudioSource* source = (pod::AudioSource*)user_data;
-		pod::AudioClip* clip = source->clip;
+		limen::audio::Source* source = (limen::audio::Source*)user_data;
+		limen::audio::Clip* clip = source->clip;
 		AdpVfsContext* ctx = (AdpVfsContext*)source->streamState.handle;
 
 		// (what is read again, looped: its loop, or all of it; read to its data's end, not past it to its loop chunk)
@@ -173,7 +173,7 @@ namespace {
 	}
 }
 
-void ext::adp::load( pod::AudioClip& clip ) {
+void ext::adp::load( limen::audio::Clip& clip ) {
 	AdpVfsContext* ctx = new AdpVfsContext();
 	ctx->file = limen::vfs::open(clip.filename);
 	if ( !ctx->file ) {
@@ -220,8 +220,8 @@ void ext::adp::load( pod::AudioClip& clip ) {
 	delete ctx;
 }
 
-void ext::adp::open( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::adp::open( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed ) return;
 
 	source.streamBuffers.initialize(source.settings.buffers);
@@ -260,8 +260,8 @@ void ext::adp::open( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::adp::update( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::adp::update( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed || !source.streamState.handle ) return;
 
 #if LIMEN_USE_AICA
@@ -309,9 +309,9 @@ void ext::adp::update( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::adp::close( pod::AudioClip& clip ) {}
+void ext::adp::close( limen::audio::Clip& clip ) {}
 
-void ext::adp::close( pod::AudioSource& source ) {
+void ext::adp::close( limen::audio::Source& source ) {
 	if ( !source.clip || !source.clip->streamed ) return;
 
 #if !LIMEN_USE_AICA

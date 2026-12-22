@@ -40,6 +40,10 @@ namespace limen {
 		static limen::MemoryPool memoryPool;
 
 		Entity();
+		Entity( const Entity& ) = delete;
+		Entity& operator=( const Entity& ) = delete;
+		Entity( Entity&& ) = delete;
+		Entity& operator=( Entity&& ) = delete;
 		~Entity();
 		// identifiers
 		bool isValid() const;

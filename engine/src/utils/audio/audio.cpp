@@ -15,6 +15,87 @@
 #include <limen/ext/audio/pcm.h>
 #include <limen/ext/audio/adp.h>
 
+#include <utility>
+
+limen::audio::Clip::~Clip() { limen::audio::destroy( *this ); }
+limen::audio::Clip::Clip( limen::audio::Clip&& other ) noexcept
+	: filename( std::move( other.filename ) ), extension( std::move( other.extension ) ), alBuffer( std::move( other.alBuffer ) ), info( other.info ), streamed( other.streamed ), stream( other.stream ) {
+	other.alBuffer = ext::al::Buffer{};
+	other.info = {};
+	other.streamed = false;
+	other.stream.buffer = NULL;
+}
+limen::audio::Clip& limen::audio::Clip::operator=( limen::audio::Clip&& other ) noexcept {
+	if ( this == &other ) return *this;
+	limen::audio::destroy( *this );
+	filename = std::move( other.filename );
+	extension = std::move( other.extension );
+	alBuffer = std::move( other.alBuffer );
+	info = other.info;
+	streamed = other.streamed;
+	stream = other.stream;
+	other.alBuffer = ext::al::Buffer{};
+	other.info = {};
+	other.streamed = false;
+	other.stream.buffer = NULL;
+	return *this;
+}
+
+limen::audio::Source::~Source() { limen::audio::destroy( *this ); }
+limen::audio::Source::Source( limen::audio::Source&& other ) noexcept
+	: alSource( other.alSource ),
+#if !LIMEN_ENV_DREAMCAST
+	  alFilter( other.alFilter ),
+#endif
+	  streamBuffers( std::move( other.streamBuffers ) ), clip( other.clip ), transform( other.transform ),
+	  info{ other.info.timer, other.info.elapsed, std::move( other.info.pending ) }, settings( other.settings ), streamState( other.streamState ) {
+	other.alSource = ext::al::Source{};
+#if !LIMEN_ENV_DREAMCAST
+	other.alFilter = ext::al::Filter{};
+#endif
+	other.streamBuffers = ext::al::Buffer{};
+	other.clip = nullptr;
+	other.info.timer.stop();
+	other.info.timer.reset();
+	other.info.elapsed = 0;
+	other.info.pending.clear();
+	other.streamState.context = nullptr;
+	other.streamState.handle = nullptr;
+	other.streamState.consumed = 0;
+	other.streamState.bitStream = 0;
+}
+limen::audio::Source& limen::audio::Source::operator=( limen::audio::Source&& other ) noexcept {
+	if ( this == &other ) return *this;
+	limen::audio::destroy( *this );
+	alSource = other.alSource;
+#if !LIMEN_ENV_DREAMCAST
+	alFilter = other.alFilter;
+#endif
+	streamBuffers = std::move( other.streamBuffers );
+	clip = other.clip;
+	transform = other.transform;
+	info.timer = other.info.timer;
+	info.elapsed = other.info.elapsed;
+	info.pending = std::move( other.info.pending );
+	settings = other.settings;
+	streamState = other.streamState;
+	other.alSource = ext::al::Source{};
+#if !LIMEN_ENV_DREAMCAST
+	other.alFilter = ext::al::Filter{};
+#endif
+	other.streamBuffers = ext::al::Buffer{};
+	other.clip = nullptr;
+	other.info.timer.stop();
+	other.info.timer.reset();
+	other.info.elapsed = 0;
+	other.info.pending.clear();
+	other.streamState.context = nullptr;
+	other.streamState.handle = nullptr;
+	other.streamState.consumed = 0;
+	other.streamState.bitStream = 0;
+	return *this;
+}
+
 bool limen::audio::muted = false;
 
 namespace {
@@ -35,10 +116,10 @@ size_t limen::audio::bufferSize = 1024 * 16;
 	float limen::audio::volumes::voice = 1.0f;
 #endif
 
-void limen::audio::initialize( pod::AudioClip& clip, uint8_t buffers ) {
+void limen::audio::initialize( limen::audio::Clip& clip, uint8_t buffers ) {
 	clip.alBuffer.initialize( buffers );
 }
-void limen::audio::initialize( pod::AudioSource& source ) {
+void limen::audio::initialize( limen::audio::Source& source ) {
 	source.alSource.initialize();
 	source.alSource.set( AL_PITCH, 1.0f );
 	source.alSource.set( AL_GAIN, 1.0f );
@@ -51,7 +132,7 @@ void limen::audio::initialize( pod::AudioSource& source ) {
 #endif
 }
 
-bool limen::audio::load( pod::AudioClip& clip, const limen::stl::string& filename ) {
+bool limen::audio::load( limen::audio::Clip& clip, const limen::stl::string& filename ) {
 	if ( limen::audio::muted ) return false;
 
 	limen::audio::destroy( clip );
@@ -68,7 +149,7 @@ bool limen::audio::load( pod::AudioClip& clip, const limen::stl::string& filenam
 	return true;
 }
 
-bool limen::audio::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
+bool limen::audio::load( limen::audio::Clip& clip, const pod::PCM& pcm ) {
 	if ( limen::audio::muted ) return false;
 #if LIMEN_USE_PCM
 	limen::audio::destroy( clip );
@@ -82,7 +163,7 @@ bool limen::audio::load( pod::AudioClip& clip, const pod::PCM& pcm ) {
 #endif
 }
 
-void limen::audio::bind( pod::AudioSource& source, pod::AudioClip* clip ) {
+void limen::audio::bind( limen::audio::Source& source, limen::audio::Clip* clip ) {
 	source.info.elapsed = 0.0f;
 	source.info.timer.stop();
 	source.info.timer.reset();
@@ -104,11 +185,11 @@ void limen::audio::bind( pod::AudioSource& source, pod::AudioClip* clip ) {
 	}
 }
 
-void limen::audio::queue( pod::AudioSource& source, const limen::stl::string& filename ) {
+void limen::audio::queue( limen::audio::Source& source, const limen::stl::string& filename ) {
 	source.info.pending.emplace_back( filename );
 }
 
-void limen::audio::play( pod::AudioSource& source ) {
+void limen::audio::play( limen::audio::Source& source ) {
 	if ( !source.alSource.playing() ) {
 		source.info.elapsed += source.info.timer.elapsed().asDouble();
 		source.info.timer.start();
@@ -116,7 +197,7 @@ void limen::audio::play( pod::AudioSource& source ) {
 	source.alSource.play();
 }
 
-void limen::audio::stop( pod::AudioSource& source ) {
+void limen::audio::stop( limen::audio::Source& source ) {
 	source.alSource.stop();
 	source.info.timer.stop();
 	if ( source.clip && source.clip->streamed ) {
@@ -124,18 +205,18 @@ void limen::audio::stop( pod::AudioSource& source ) {
 	}
 }
 
-void limen::audio::pause( pod::AudioSource& source ) {
+void limen::audio::pause( limen::audio::Source& source ) {
 	source.alSource.pause();
 	source.info.timer.stop();
 }
 
-bool limen::audio::paused( const pod::AudioSource& source ) {
+bool limen::audio::paused( const limen::audio::Source& source ) {
 	int state = 0;
 	source.alSource.get( AL_SOURCE_STATE, state );
 	return state == AL_PAUSED;
 }
 
-void limen::audio::update( pod::AudioSource& source ) {
+void limen::audio::update( limen::audio::Source& source ) {
 	if ( limen::audio::muted ) return;
 	if ( !source.clip || !source.clip->streamed ) return;
 
@@ -150,7 +231,7 @@ void limen::audio::update( pod::AudioSource& source ) {
 	else update();
 }
 
-void limen::audio::update( pod::AudioSource& source, const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
+void limen::audio::update( limen::audio::Source& source, const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
 	if ( source.settings.spatial ) {
 		limen::audio::position( source, position );
 		limen::audio::orientation( source, orientation );
@@ -158,19 +239,27 @@ void limen::audio::update( pod::AudioSource& source, const pod::Vector3f& positi
 	limen::audio::update( source );
 }
 
-void limen::audio::destroy( pod::AudioSource& source ) {
-	limen::audio::stop( source );
-	source.alSource.set( AL_BUFFER, 0 );
+void limen::audio::destroy( limen::audio::Source& source ) {
+	// no live source: nothing to stop or detach; still let go of any stream state
+	if ( source.alSource.getIndex() ) {
+		limen::audio::stop( source );
+		source.alSource.set( AL_BUFFER, 0 );
 
-	if ( !limen::audio::muted && source.clip && source.clip->streamed ) {
-		LIMEN_AUDIO_DISPATCH( source.clip->extension, ogg, close, source );
-		LIMEN_AUDIO_DISPATCH( source.clip->extension, wav, close, source );
-		LIMEN_AUDIO_DISPATCH( source.clip->extension, adp, close, source );
-		LIMEN_AUDIO_DISPATCH( source.clip->extension, pcm, close, source );
+		if ( !limen::audio::muted && source.clip && source.clip->streamed ) {
+			LIMEN_AUDIO_DISPATCH( source.clip->extension, ogg, close, source );
+			LIMEN_AUDIO_DISPATCH( source.clip->extension, wav, close, source );
+			LIMEN_AUDIO_DISPATCH( source.clip->extension, adp, close, source );
+			LIMEN_AUDIO_DISPATCH( source.clip->extension, pcm, close, source );
+		}
+
+		source.alSource.destroy();
 	}
-
 	source.clip = nullptr;
-	source.alSource.destroy();
+	source.streamBuffers.destroy();
+	source.streamState.context = nullptr;
+	source.streamState.handle = nullptr;
+	source.streamState.consumed = 0;
+	source.streamState.bitStream = 0;
 #if !LIMEN_ENV_DREAMCAST
 	source.alFilter.destroy();
 #endif
@@ -195,7 +284,7 @@ limen::stl::vector<uint8_t> limen::audio::encode( const limen::stl::string& exte
 	return buffer;
 }
 
-void limen::audio::destroy( pod::AudioClip& clip ) {
+void limen::audio::destroy( limen::audio::Clip& clip ) {
 	clip.alBuffer.destroy();
 	LIMEN_AUDIO_DISPATCH( clip.extension, ogg, close, clip );
 	LIMEN_AUDIO_DISPATCH( clip.extension, wav, close, clip );
@@ -215,74 +304,74 @@ void limen::audio::listener( const pod::Transform<>& transform ) {
 	ext::al::Listener::set( AL_ORIENTATION, &o[0] );
 }
 
-void limen::audio::loop( pod::AudioSource& source, bool state ) {
+void limen::audio::loop( limen::audio::Source& source, bool state ) {
 	source.settings.loop = state;
 	if ( source.clip && !source.clip->streamed ) {
 		source.alSource.set( AL_LOOPING, state ? AL_TRUE : AL_FALSE );
 	}
 }
 
-void limen::audio::position( pod::AudioSource& source, const pod::Vector3f& v ) {
+void limen::audio::position( limen::audio::Source& source, const pod::Vector3f& v ) {
 	source.transform.position = v;
 	source.alSource.set( AL_POSITION, v[0], v[1], v[2] );
 }
 
-void limen::audio::orientation( pod::AudioSource& source, const pod::Quaternion<>& q ) {
+void limen::audio::orientation( limen::audio::Source& source, const pod::Quaternion<>& q ) {
 	source.transform.orientation = q;
 }
 
-float limen::audio::time( pod::AudioSource& source ) {
+float limen::audio::time( limen::audio::Source& source ) {
 	return source.info.elapsed + source.info.timer.elapsed().asDouble();
 }
-float limen::audio::time( const pod::AudioSource& source ) {
+float limen::audio::time( const limen::audio::Source& source ) {
 	return source.info.elapsed + source.info.timer.elapsed().asDouble();
 }
-void limen::audio::time( pod::AudioSource& source, float v ) {
+void limen::audio::time( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_SEC_OFFSET, v ); 
 }
-float limen::audio::pitch( const pod::AudioSource& source ) {
+float limen::audio::pitch( const limen::audio::Source& source ) {
 	float v;
 	source.alSource.get( AL_PITCH, v );
 	return v;
 }
-void limen::audio::pitch( pod::AudioSource& source, float v ) {
+void limen::audio::pitch( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_PITCH, v );
 }
-float limen::audio::gain( const pod::AudioSource& source ) {
+float limen::audio::gain( const limen::audio::Source& source ) {
 	float v;
 	source.alSource.get( AL_GAIN, v );
 	return v;
 }
-void limen::audio::gain( pod::AudioSource& source, float v ) {
+void limen::audio::gain( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_GAIN, v );
 }
-float limen::audio::rolloff( const pod::AudioSource& source ) {
+float limen::audio::rolloff( const limen::audio::Source& source ) {
 	float v;
 	source.alSource.get( AL_ROLLOFF_FACTOR, v );
 	return v;
 }
-void limen::audio::rolloff( pod::AudioSource& source, float v ) {
+void limen::audio::rolloff( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_ROLLOFF_FACTOR, v );
 }
-float limen::audio::maxDistance( const pod::AudioSource& source ) {
+float limen::audio::maxDistance( const limen::audio::Source& source ) {
 	float v;
 	source.alSource.get( AL_MAX_DISTANCE, v );
 	return v;
 }
-void limen::audio::maxDistance( pod::AudioSource& source, float v ) {
+void limen::audio::maxDistance( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_MAX_DISTANCE, v );
 }
 
-float limen::audio::referenceDistance( const pod::AudioSource& source ) {
+float limen::audio::referenceDistance( const limen::audio::Source& source ) {
 	float v;
 	source.alSource.get( AL_REFERENCE_DISTANCE, v );
 	return v;
 }
-void limen::audio::referenceDistance( pod::AudioSource& source, float v ) {
+void limen::audio::referenceDistance( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_REFERENCE_DISTANCE, v );
 }
 
-void limen::audio::spatial( pod::AudioSource& source, bool s ) {
+void limen::audio::spatial( limen::audio::Source& source, bool s ) {
 	if ( (source.settings.spatial = s) ) {
 		source.alSource.set( AL_SOURCE_RELATIVE, AL_FALSE );
 	} else {
@@ -300,7 +389,7 @@ float limen::audio::occlusion( const pod::Vector3f& position ) {
 	return limen::physics::occlusion( ::listener.position, position );
 }
 
-void limen::audio::occlude( pod::AudioSource& source, float factor ) {
+void limen::audio::occlude( limen::audio::Source& source, float factor ) {
 #if LIMEN_ENV_DREAMCAST
 	limen::audio::gain( source, factor );
 #else

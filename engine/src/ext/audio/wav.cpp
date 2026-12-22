@@ -56,8 +56,8 @@ namespace {
 		}
 
 		int fill_buffer( void* user_data, uint8_t* buffer, int req_bytes ) {
-			pod::AudioSource* source = (pod::AudioSource*)user_data;
-			pod::AudioClip* clip = source->clip;
+			limen::audio::Source* source = (limen::audio::Source*)user_data;
+			limen::audio::Clip* clip = source->clip;
 			DrWavVfsContext* ctx = (DrWavVfsContext*)source->streamState.handle;
 			drwav* wav = &ctx->wav;
 
@@ -137,7 +137,7 @@ namespace {
 	}
 
 	// default to 16-bit audio
-	inline bool format( pod::AudioClip& clip, int channels, int bitDepth ) {
+	inline bool format( limen::audio::Clip& clip, int channels, int bitDepth ) {
 		if (channels == 1) clip.info.format = AL_FORMAT_MONO16;
 		else if (channels == 2) clip.info.format = AL_FORMAT_STEREO16;
 		else {
@@ -174,7 +174,7 @@ namespace {
 	}
 }
 
-void ext::wav::load( pod::AudioClip& clip ) {
+void ext::wav::load( limen::audio::Clip& clip ) {
 	DrWavVfsContext* ctx = new DrWavVfsContext();
 	ctx->file = limen::vfs::open(clip.filename);
 	if ( !ctx->file ) {
@@ -218,8 +218,8 @@ void ext::wav::load( pod::AudioClip& clip ) {
 	delete ctx;
 }
 
-void ext::wav::open( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::wav::open( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed ) return;
 
 	source.streamBuffers.initialize(source.settings.buffers);
@@ -263,8 +263,8 @@ void ext::wav::open( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::wav::update( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::wav::update( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed || !source.streamState.handle ) return;
 
 #if LIMEN_USE_AICA
@@ -318,11 +318,11 @@ void ext::wav::update( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::wav::close( pod::AudioClip& clip ) {
+void ext::wav::close( limen::audio::Clip& clip ) {
 	// ...
 }
 
-void ext::wav::close(pod::AudioSource& source) {
+void ext::wav::close(limen::audio::Source& source) {
 	if ( !source.clip || !source.clip->streamed ) return;
 
 #if !LIMEN_USE_AICA

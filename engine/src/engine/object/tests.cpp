@@ -40,7 +40,7 @@ TEST(Wake_TheTokenIsPerEntity, {
 TEST(Wake_AnEmitterIsEmptyUntilItHasASource, {
 	limen::AudioEmitter emitter;
 	EXPECT_TRUE( emitter.empty() );
-	pod::AudioClip clip;
+	limen::audio::Clip clip;
 	emitter.emit( "test:Wake.Source", &clip );
 	EXPECT_FALSE( emitter.empty() );
 	emitter.cleanup( true );

@@ -227,10 +227,10 @@ bool limen::ObjectBehavior::fitsItsModel( limen::Object& self ) {
 void limen::ObjectBehavior::destroy( limen::Object& self ) {
 	// its hooks are already gone: Behaviors::destroy
 	limen::io::detach( self );
-	if ( this->hasComponent<pod::AudioSource>() ) {
-		auto& audio = this->getComponent<pod::AudioSource>();
+	if ( this->hasComponent<limen::audio::Source>() ) {
+		auto& audio = this->getComponent<limen::audio::Source>();
 		limen::audio::destroy( audio );
-	//	this->deleteComponent<pod::AudioSource>();
+	//	this->deleteComponent<limen::audio::Source>();
 	}
 	// the world mustn't point at a body about to be freed (no-op if queueDeletion() already did)
 	limen::physics::destroy( self );
@@ -259,7 +259,7 @@ void limen::ObjectBehavior::tick( limen::Object& self ) {
 	auto& metadata = this->getComponent<limen::ObjectBehavior::State>();
 	// components to look after, asked when the set changes, not every frame
 	if ( metadata.components.revision != this->componentRevision() ) {
-		metadata.components.audioSource = this->hasComponent<pod::AudioSource>();
+		metadata.components.audioSource = this->hasComponent<limen::audio::Source>();
 		metadata.components.audioEmitter = this->hasComponent<limen::AudioEmitter>();
 		metadata.components.instance = this->hasComponent<limen::graph::Instance>();
 		metadata.components.revision = this->componentRevision();
@@ -270,7 +270,7 @@ void limen::ObjectBehavior::tick( limen::Object& self ) {
 	if ( hasSource || hasEmitter ) {
 		auto flattened = limen::transform::flatten( this->getComponent<pod::Transform<>>() );
 		if ( hasSource ) {
-			auto& source = this->getComponent<pod::AudioSource>();
+			auto& source = this->getComponent<limen::audio::Source>();
 			limen::audio::update( source, flattened.position, flattened.orientation );
 		}
 		if ( hasEmitter ) {

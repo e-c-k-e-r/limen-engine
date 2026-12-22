@@ -3,7 +3,7 @@
 namespace limen {
 	class LIMEN_API AudioEmitter {
 	public:
-		typedef limen::stl::unordered_map<limen::stl::string, limen::stl::vector<pod::AudioSource>> container_t;
+		typedef limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::audio::Source>> container_t;
 	protected:
 		container_t m_container;
 		
@@ -12,15 +12,20 @@ namespace limen {
 		bool m_efxInitialized = false;
 		pod::Timer<> m_acousticTimer = {true};
 	public:
+		AudioEmitter() = default;
+		AudioEmitter( const AudioEmitter& ) = delete;
+		AudioEmitter& operator=( const AudioEmitter& ) = delete;
+		AudioEmitter( AudioEmitter&& ) noexcept;
+		AudioEmitter& operator=( AudioEmitter&& ) noexcept;
 		~AudioEmitter();
 
 		bool has( const limen::stl::string& key ) const;
 		bool empty() const;
 
-		pod::AudioSource& emit( const limen::stl::string& key, pod::AudioClip* clip, bool unique = false );
+		limen::audio::Source& emit( const limen::stl::string& key, limen::audio::Clip* clip, bool unique = false );
 
-		pod::AudioSource& get( const limen::stl::string& key );
-		const pod::AudioSource& get( const limen::stl::string& key ) const;
+		limen::audio::Source& get( const limen::stl::string& key );
+		const limen::audio::Source& get( const limen::stl::string& key ) const;
 
 		container_t& get();
 		const container_t& get() const;

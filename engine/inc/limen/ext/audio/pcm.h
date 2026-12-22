@@ -8,12 +8,12 @@
 
 namespace ext {
 	namespace pcm {
-		void LIMEN_API load( pod::AudioClip& ); // a .pcm file: nothing to read it by
-		void LIMEN_API load( pod::AudioClip&, const pod::PCM& );
-		void LIMEN_API open( pod::AudioSource& );
-		void LIMEN_API update( pod::AudioSource& );
-		void LIMEN_API close( pod::AudioClip& );
-		void LIMEN_API close( pod::AudioSource& );
+		void LIMEN_API load( limen::audio::Clip& ); // a .pcm file: nothing to read it by
+		void LIMEN_API load( limen::audio::Clip&, const pod::PCM& );
+		void LIMEN_API open( limen::audio::Source& );
+		void LIMEN_API update( limen::audio::Source& );
+		void LIMEN_API close( limen::audio::Clip& );
+		void LIMEN_API close( limen::audio::Source& );
 
 		limen::stl::vector<int16_t> LIMEN_API convertTo16bit( const limen::stl::vector<float>& );
 		limen::stl::vector<int16_t> LIMEN_API convertTo16bit( const float*, size_t );

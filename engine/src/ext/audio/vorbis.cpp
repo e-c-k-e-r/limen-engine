@@ -88,8 +88,8 @@ namespace {
 			return true;
 		}
 
-		int fill_buffer( pod::AudioSource* source, uint8_t* buffer, int req_bytes ) {
-			pod::AudioClip* clip = source->clip;
+		int fill_buffer( limen::audio::Source* source, uint8_t* buffer, int req_bytes ) {
+			limen::audio::Clip* clip = source->clip;
 			VorbisVfsContext* ctx = (VorbisVfsContext*)source->streamState.context;
 			OggVorbis_File* vorbisFile = (OggVorbis_File*)source->streamState.handle;
 
@@ -151,7 +151,7 @@ namespace {
 		}
 	}
 
-	inline bool format( pod::AudioClip& clip, int channels, int bitDepth) {
+	inline bool format( limen::audio::Clip& clip, int channels, int bitDepth) {
 		if (channels == 1 && bitDepth == 8) clip.info.format = AL_FORMAT_MONO8;
 		else if (channels == 1 && bitDepth == 16) clip.info.format = AL_FORMAT_MONO16;
 		else if (channels == 2 && bitDepth == 8) clip.info.format = AL_FORMAT_STEREO8;
@@ -164,8 +164,8 @@ namespace {
 	}
 }
 
-void ext::vorbis::open( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::vorbis::open( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed ) return;
 
 	source.streamBuffers.initialize( source.settings.buffers );
@@ -242,7 +242,7 @@ namespace {
 	}
 }
 
-void ext::vorbis::load( pod::AudioClip& clip ) {
+void ext::vorbis::load( limen::audio::Clip& clip ) {
 	VorbisVfsContext* ctx = new VorbisVfsContext();
 	ctx->file = limen::vfs::open(clip.filename);
 	if ( !ctx->file ) {
@@ -292,8 +292,8 @@ void ext::vorbis::load( pod::AudioClip& clip ) {
 	delete vorbisFile;
 }
 
-void ext::vorbis::update( pod::AudioSource& source ) {
-	pod::AudioClip* clip = source.clip;
+void ext::vorbis::update( limen::audio::Source& source ) {
+	limen::audio::Clip* clip = source.clip;
 	if ( !clip || !clip->streamed || !source.streamState.handle ) return;
 
 #if LIMEN_USE_AICA
@@ -349,11 +349,11 @@ void ext::vorbis::update( pod::AudioSource& source ) {
 #endif
 }
 
-void ext::vorbis::close( pod::AudioClip& clip ) {
+void ext::vorbis::close( limen::audio::Clip& clip ) {
 	// ...
 }
 
-void ext::vorbis::close( pod::AudioSource& source ) {
+void ext::vorbis::close( limen::audio::Source& source ) {
 	if ( !source.clip || !source.clip->streamed ) return;
 
 #if !LIMEN_USE_AICA

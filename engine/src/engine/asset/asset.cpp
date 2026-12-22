@@ -363,7 +363,7 @@ static limen::StaticInitialization assetCoreLoaders( []{
 		::convertImage( asset, filename );
 		return true;
 	} );
-	limen::asset::registerLoader<pod::AudioClip>( limen::asset::Type::AUDIO, { "ogg", "wav", "adp" }, []( pod::AudioClip& asset, limen::asset::Payload& payload ) {
+	limen::asset::registerLoader<limen::audio::Clip>( limen::asset::Type::AUDIO, { "ogg", "wav", "adp" }, []( limen::audio::Clip& asset, limen::asset::Payload& payload ) {
 		const limen::stl::string& filename = payload.filename;
 		[[maybe_unused]] const limen::stl::string extension = limen::string::lowercase( limen::io::extension( filename, -1 ) );
 		if ( payload.audio.streamed >= 0 ) asset.streamed = payload.audio.streamed > 0;

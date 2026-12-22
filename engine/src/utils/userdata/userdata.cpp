@@ -51,7 +51,10 @@ pod::Userdata limen::userdata::create( limen::MemoryPool& requestedMemoryPool, s
 	userdata.type = type;
 #endif
 	auto& trait = limen::userdata::getTrait( userdata.type );
-	if ( data && userdata.type != LIMEN_USERDATA_CTTI(void) ) trait.constructor( userdata.data, data );
+	if ( data && userdata.type != LIMEN_USERDATA_CTTI(void) ) {
+		if ( !trait.constructor ) LIMEN_EXCEPTION( "userdata: {} is not copy-constructible", trait.name );
+		trait.constructor( userdata.data, data );
+	}
 	else if ( data ) limen::stl::memcpy( userdata.data, data, requestedLen );
 	else memset( userdata.data, 0, requestedLen );
 	return userdata;

@@ -4,6 +4,23 @@
 #include <limen/utils/tests/tests.h>
 #include <cmath>
 #include <filesystem>
+#include <type_traits>
+#include <utility>
+
+TEST(Audio_HandlesAreMoveOnly, {
+	static_assert( !std::is_copy_constructible_v<limen::audio::Clip> );
+	static_assert( !std::is_copy_constructible_v<limen::audio::Source> );
+	static_assert( std::is_move_constructible_v<limen::audio::Clip> );
+	static_assert( std::is_move_constructible_v<limen::audio::Source> );
+	limen::audio::Clip clip;
+	clip.filename = "moved";
+	limen::audio::Clip moved = std::move( clip );
+	EXPECT_EQ( moved.filename, limen::stl::string( "moved" ) );
+	EXPECT_TRUE( clip.filename.empty() );
+	limen::audio::Source source;
+	limen::audio::Source movedSource = std::move( source );
+	EXPECT_TRUE( movedSource.clip == NULL );
+})
 
 #if LIMEN_USE_ADP && LIMEN_USE_ADP_ENCODER
 // a sound's loop goes into what the Dreamcast reads of it (.adp) and comes back out, begun where a byte does; one without a loop has none

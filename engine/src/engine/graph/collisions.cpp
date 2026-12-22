@@ -78,7 +78,7 @@ namespace {
 	}
 
 	// plays on the body's entity; `unique` keeps one per key, a scrape loops if its wave loops; null if the file is missing
-	pod::AudioSource* play( limen::Object& object, const limen::sound::Wave& sound, float loudness, const char* key, bool unique ) {
+	limen::audio::Source* play( limen::Object& object, const limen::sound::Wave& sound, float loudness, const char* key, bool unique ) {
 		if ( sound.filename.empty() ) return NULL;
 		limen::stl::string filename = sound.filename;
 		if ( !limen::asset::has( filename ) ) {
@@ -88,7 +88,7 @@ namespace {
 			filename = limen::asset::load( payload );
 			if ( filename.empty() ) return NULL;
 		}
-		auto* clip = &limen::asset::get<pod::AudioClip>( filename );
+		auto* clip = &limen::asset::get<limen::audio::Clip>( filename );
 		auto& emitter = object.getComponent<limen::AudioEmitter>();
 		auto& source = emitter.emit( key ? limen::stl::string( key ) : filename, clip, unique );
 		limen::audio::spatial( source, true );

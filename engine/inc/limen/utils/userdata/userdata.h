@@ -10,6 +10,8 @@
 #include <limen/utils/memory/unordered_map.h>
 #include <algorithm>
 #include <typeindex>
+#include <type_traits>
+#include <utility>
 
 #define LIMEN_USERDATA_CTTI_TYPE TYPE_HASH_T // size_t
 #define LIMEN_USERDATA_CTTI(T) TYPE_HASH(T)
@@ -23,7 +25,7 @@ namespace pod {
 
 	struct LIMEN_API UserdataTraits {
 		limen::stl::string name = "";
-		void (*constructor)(void*, const void*) = NULL;
+		void (*constructor)(void*, const void*) = NULL; // null: the type cannot be copied
 		void (*destructor)(void*) = NULL;
 	};
 }
@@ -39,14 +41,18 @@ namespace limen {
 		void LIMEN_API destroy( pod::Userdata& userdata );
 		pod::Userdata LIMEN_API copy( const pod::Userdata& userdata );
 
-		template<typename T> pod::Userdata create( const T& data = T() );
+		template<typename T> pod::Userdata create();
+		template<typename T> pod::Userdata create( const T& data );
+		template<typename T> pod::Userdata create( T&& data );
 		template<typename T> T& get( pod::Userdata& userdata, bool validate = limen::userdata::autoValidate );
 		template<typename T> const T& get( const pod::Userdata& userdata, bool validate = limen::userdata::autoValidate );
 		template<typename T> bool is( const pod::Userdata& userdata );
 
 		// usage with MemoryPool
 		pod::Userdata LIMEN_API create( limen::MemoryPool&, size_t len, const void* data = NULL, LIMEN_USERDATA_CTTI_TYPE = LIMEN_USERDATA_CTTI(void) );
-		template<typename T> pod::Userdata create( limen::MemoryPool&, const T& data = T() );
+		template<typename T> pod::Userdata create( limen::MemoryPool& );
+		template<typename T> pod::Userdata create( limen::MemoryPool&, const T& data );
+		template<typename T> pod::Userdata create( limen::MemoryPool&, T&& data );
 		void LIMEN_API destroy( limen::MemoryPool&, pod::Userdata& userdata );
 		pod::Userdata LIMEN_API copy( limen::MemoryPool&, const pod::Userdata& userdata );
 
@@ -94,7 +100,9 @@ namespace limen {
 		// 	Validity checks
 		bool initialized() const;
 	// 	Variadic construction
-		template<typename T> pod::Userdata& create( const T& data = T() );
+		template<typename T> pod::Userdata& create();
+		template<typename T> pod::Userdata& create( const T& data );
+		template<typename T> pod::Userdata& create( T&& data );
 		template<typename T> T& get( bool = limen::userdata::autoValidate );
 		template<typename T> const T& get( bool = limen::userdata::autoValidate ) const;
 

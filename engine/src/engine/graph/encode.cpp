@@ -124,7 +124,7 @@ namespace {
 		out.mesh = node.mesh < 0 ? -1 : node.mesh;
 		out.parent = node.parent < 0 ? -1 : node.parent;
 		out.children.assign( node.children.begin(), node.children.end() );
-		if ( node.description ) out.description = std::shared_ptr<const limen::description::Description>( std::shared_ptr<const limen::description::Description>(), node.description ); // its entity's description, name and transform included; kept alive by the model
+		out.description = node.description; // its entity's description, name and transform included; kept alive by the model
 		return out;
 	}
 }
@@ -203,7 +203,7 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 	#endif
 	};
 	// the import's description, not the loader's
-	saved.imported = model.imported;
+	saved.imported = model.imported.get();
 	// sound.surfaces waves from game archives are copied into the export's sounds/, or shared sounds/ when not everything is packed, plus .adp; data/ ones stay
 	const auto* surfacesPath = model.imported ? limen::description::path( "sound.surfaces" ) : nullptr;
 	limen::description::Value surfacesValue;
@@ -242,7 +242,8 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 		if ( moved ) {
 			auto rewritten = std::make_shared<limen::description::Description>( *model.imported );
 			limen::description::put( rewritten->values, *surfacesPath, &surfaceSounds );
-			saved.imported = rewritten;
+			saved.descriptions.emplace_back( rewritten );
+			saved.imported = rewritten.get();
 		}
 	}
 

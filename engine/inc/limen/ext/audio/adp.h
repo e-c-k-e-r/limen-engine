@@ -10,11 +10,11 @@
 
 namespace ext {
 	namespace adp {
-		void LIMEN_API load( pod::AudioClip& );
-		void LIMEN_API open( pod::AudioSource& );
-		void LIMEN_API update( pod::AudioSource& );
-		void LIMEN_API close( pod::AudioClip& );
-		void LIMEN_API close( pod::AudioSource& );
+		void LIMEN_API load( limen::audio::Clip& );
+		void LIMEN_API open( limen::audio::Source& );
+		void LIMEN_API update( limen::audio::Source& );
+		void LIMEN_API close( limen::audio::Clip& );
+		void LIMEN_API close( limen::audio::Source& );
 
 		bool LIMEN_API decode( const limen::stl::string& filename, pod::PCM& pcm );
 		limen::stl::vector<uint8_t> LIMEN_API encode( const pod::PCM& pcm );

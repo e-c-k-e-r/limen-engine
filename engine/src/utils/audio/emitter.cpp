@@ -1,15 +1,40 @@
 #include <limen/utils/audio/audio.h>
 #include <limen/utils/string/ext.h>
 
+#include <utility>
+
 limen::AudioEmitter::~AudioEmitter() {
 	this->cleanup(true);
+	this->m_effectSlot.destroy();
+	this->m_effect.destroy();
+}
+limen::AudioEmitter::AudioEmitter( limen::AudioEmitter&& other ) noexcept
+	: m_container( std::move( other.m_container ) ), m_effect( other.m_effect ), m_effectSlot( other.m_effectSlot ), m_efxInitialized( other.m_efxInitialized ), m_acousticTimer( other.m_acousticTimer ) {
+	other.m_effect = ext::al::Effect{};
+	other.m_effectSlot = ext::al::EffectSlot{};
+	other.m_efxInitialized = false;
+}
+limen::AudioEmitter& limen::AudioEmitter::operator=( limen::AudioEmitter&& other ) noexcept {
+	if ( this == &other ) return *this;
+	this->cleanup( true );
+	this->m_effectSlot.destroy();
+	this->m_effect.destroy();
+	this->m_container = std::move( other.m_container );
+	this->m_effect = other.m_effect;
+	this->m_effectSlot = other.m_effectSlot;
+	this->m_efxInitialized = other.m_efxInitialized;
+	this->m_acousticTimer = other.m_acousticTimer;
+	other.m_effect = ext::al::Effect{};
+	other.m_effectSlot = ext::al::EffectSlot{};
+	other.m_efxInitialized = false;
+	return *this;
 }
 
-pod::AudioSource& limen::AudioEmitter::emit( const limen::stl::string& key, pod::AudioClip* clip, bool unique ) {
+limen::audio::Source& limen::AudioEmitter::emit( const limen::stl::string& key, limen::audio::Clip* clip, bool unique ) {
 	auto& pool = this->m_container[key];
 
 	if ( unique && !pool.empty() ) {
-		pod::AudioSource& source = pool.front();
+		limen::audio::Source& source = pool.front();
 		if ( !source.alSource.playing() ) limen::audio::bind( source, clip );
 		return source;
 	}
@@ -21,13 +46,13 @@ pod::AudioSource& limen::AudioEmitter::emit( const limen::stl::string& key, pod:
 		}
 	}
 
-	pod::AudioSource& source = pool.emplace_back();
+	limen::audio::Source& source = pool.emplace_back();
 	limen::audio::initialize( source );
 	limen::audio::bind( source, clip );
 	return source;
 /*
 	if ( unique && !pool.empty() ) {
-		pod::AudioSource& source = pool.front();
+		limen::audio::Source& source = pool.front();
 		limen::audio::stop( source );
 		limen::audio::bind( source, clip );
 
@@ -42,7 +67,7 @@ pod::AudioSource& limen::AudioEmitter::emit( const limen::stl::string& key, pod:
 		}
 	}
 
-	pod::AudioSource& source = pool.emplace_back();
+	limen::audio::Source& source = pool.emplace_back();
 	limen::audio::initialize( source );
 	limen::audio::bind( source, clip );
 	return source;
@@ -160,13 +185,15 @@ void limen::AudioEmitter::cleanup( bool purge ) {
 		for ( auto vecIt = pool.begin(); vecIt != pool.end(); ) {
 			auto& source = *vecIt;
 
-			ALint state;
-			source.alSource.get( AL_SOURCE_STATE, state );
-			bool active = (state == AL_PLAYING || state == AL_PAUSED);
+			ALint state = 0;
+			bool active = false;
+			if ( source.alSource.getIndex() ) {
+				source.alSource.get( AL_SOURCE_STATE, state );
+				active = (state == AL_PLAYING || state == AL_PAUSED);
+			}
 
 			if ( purge || (!active && !source.settings.loop) ) {
-				limen::audio::destroy( source );
-				vecIt = pool.erase(vecIt);
+				vecIt = pool.erase(vecIt); // its destructor closes the source
 			} else {
 				++vecIt;
 			}
@@ -185,11 +212,11 @@ bool limen::AudioEmitter::has( const limen::stl::string& key ) const {
 	return it != this->m_container.end() && !it->second.empty();
 }
 
-pod::AudioSource& limen::AudioEmitter::get( const limen::stl::string& key ) {
+limen::audio::Source& limen::AudioEmitter::get( const limen::stl::string& key ) {
 	return this->m_container[key].front();
 }
 
-const pod::AudioSource& limen::AudioEmitter::get( const limen::stl::string& key ) const {
+const limen::audio::Source& limen::AudioEmitter::get( const limen::stl::string& key ) const {
 	return this->m_container.at(key).front();
 }
 
