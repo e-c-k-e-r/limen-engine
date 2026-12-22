@@ -89,7 +89,7 @@ bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string*
 		if ( 0 <= node.skin ) return refuse( why, "skinned" );
 		// a body built from its mesh; one with a collision model uses that
 		const auto* entity = uf::graph::entityOf( root, (int32_t) index );
-		const bool meshBody = entity && entity->hasComponent<uf::ObjectBehavior::Metadata>() && uf::ObjectBehavior::ofItsMesh( entity->getComponent<uf::ObjectBehavior::Metadata>().physics );
+		const bool meshBody = entity && entity->hasComponent<uf::ObjectBehavior::State>() && uf::ObjectBehavior::ofItsMesh( entity->getComponent<uf::ObjectBehavior::State>().physics );
 		if ( meshBody && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
 	}
 	// every object of it hidden, in any graph, none of the world or of what the grid and physics read

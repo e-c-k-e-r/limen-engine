@@ -20,28 +20,28 @@ UF_BEHAVIOR_TRAITS_CPP(ext::RotatorBehavior, ticks = true, renders = false, thre
 #define this (&self)
 
 namespace {
-	using Metadata = ext::RotatorBehavior::Metadata;
+	using State = ext::RotatorBehavior::State;
 	using Kind = uf::io::Kind;
 	constexpr float RAD = 3.14159265358979f / 180.0f;
 
 	pod::Vector3f unit( const pod::Vector3f& v ) { const float n = uf::vector::norm( v ); return n > 1.0e-6f ? v / n : pod::Vector3f{ 0, 1, 0 }; }
-	void target( uf::Object& self, Metadata& m, float share ) {
+	void target( uf::Object& self, State& m, float share ) {
 		m.run.target = std::clamp( share, 0.0f, 1.0f );
 		self.wake();
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& property ) {
 		auto& self = entity.as<uf::Object>();
-		auto& m = self.getComponent<Metadata>();
+		auto& m = self.getComponent<State>();
 		if ( property.name == "rotator.on" ) ::target( self, m, m.on ? 1.0f : 0.0f );
 		if ( property.name == "rotator.reverse" ) m.run.way = m.reverse ? -1.0f : 1.0f;
 		self.wake();
 	}
-	static uf::StaticInitialization rotatorProperties( []{ uf::property::bind<ext::RotatorBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization rotatorProperties( []{ uf::property::bind<ext::RotatorBehavior::State>( ::changed ); } );
 }
 
 void ext::RotatorBehavior::advance( uf::Object& self, float dt ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto& run = m.run;
 	if ( dt <= 0.0f || ( run.share == 0.0f && run.target == 0.0f ) ) return;
 	// ramps over spinUp, at once without one
@@ -69,14 +69,14 @@ void ext::RotatorBehavior::advance( uf::Object& self, float dt ) {
 }
 
 void ext::RotatorBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	m.run.share = m.run.target = m.on ? 1.0f : 0.0f;
 	m.run.way = m.reverse ? -1.0f : 1.0f;
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	in( "Start", Kind::NONE, "it turns", [=]( uf::Entity& e, const uf::io::Message& ) { ::target( e.as<uf::Object>(), meta( e ), 1.0f ); } );
 	in( "Stop", Kind::NONE, "it stops", [=]( uf::Entity& e, const uf::io::Message& ) { ::target( e.as<uf::Object>(), meta( e ), 0.0f ); } );
 	in( "Toggle", Kind::NONE, "it stops if it turns, else turns", [=]( uf::Entity& e, const uf::io::Message& ) { auto& m = meta( e ); ::target( e.as<uf::Object>(), m, m.run.target > 0.0f ? 0.0f : 1.0f ); } );
@@ -87,7 +87,7 @@ void ext::RotatorBehavior::initialize( uf::Object& self ) {
 }
 void ext::RotatorBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	advance( self, uf::time::simulation::delta );
 	if ( m.run.share == 0.0f && m.run.target == 0.0f ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); // still: asleep until an input
 }
@@ -96,8 +96,8 @@ void ext::RotatorBehavior::render( uf::Object& self ) {}
 void ext::RotatorBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::RotatorBehavior::Metadata::properties() {
-	using Self = ext::RotatorBehavior::Metadata;
+const uf::property::Table& ext::RotatorBehavior::State::properties() {
+	using Self = ext::RotatorBehavior::State;
 	static const auto table = uf::property::table<Self>( "rotator", {
 		UF_PROPERTY( axis, "rotator.axis", "rotation axis, parent space" ),
 		UF_PROPERTY( speed, "rotator.speed", "max speed, degrees/s" ).min( 0 ),
@@ -110,7 +110,7 @@ const uf::property::Table& ext::RotatorBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded while as its properties set it; else share, target and way
-void ext::RotatorBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::RotatorBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	const float initial = on ? 1.0f : 0.0f;
 	if ( run.share == initial && run.target == initial && run.way == ( reverse ? -1.0f : 1.0f ) ) return;
 	writer.u8( 1 );
@@ -118,7 +118,7 @@ void ext::RotatorBehavior::Metadata::pack( uf::Object& self, uf::record::Writer&
 	writer.f32( run.target );
 	writer.f32( run.way );
 }
-void ext::RotatorBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::RotatorBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const float share = reader.f32(), target = reader.f32(), way = reader.f32();
 	if ( !reader.ok() ) return;

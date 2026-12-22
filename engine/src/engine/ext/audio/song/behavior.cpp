@@ -15,14 +15,14 @@ UF_BEHAVIOR_TRAITS_CPP(ext::SongBehavior, ticks = false, renders = false, thread
 #define this (&self)
 
 namespace {
-	using Metadata = ext::SongBehavior::Metadata;
+	using State = ext::SongBehavior::State;
 	using Song = ext::SongBehavior::Song;
 	using Section = ext::SongBehavior::Section;
 	using Event = ext::SongBehavior::Event;
 	constexpr float LOOK = 0.1f, WAIT = 0.5f; // seconds between polls for the player, and while there is none
 	constexpr int PAST = 16; // max sampleless sections skipped in a row: a song looping back to one is not followed round
 
-	const Song* songOf( const Metadata& m ) { const auto it = m.songs.find( m.song ); return it != m.songs.end() ? &it->second : nullptr; }
+	const Song* songOf( const State& m ) { const auto it = m.songs.find( m.song ); return it != m.songs.end() ? &it->second : nullptr; }
 	const Section* sectionOf( const Song& song, int32_t index ) { return 0 <= index && index < (int32_t) song.sections.size() ? &song.sections[index] : nullptr; }
 	// a section's first sample: songs/<sample>.wav of the game's sounds
 	uf::stl::string sampleOf( const Section& section ) {
@@ -57,9 +57,9 @@ namespace {
 		self.callHook( hook, track );
 	}
 
-	void event( uf::Object& self, Metadata& m, const Song& song, const uf::stl::string& name, int past = 0 );
+	void event( uf::Object& self, State& m, const Song& song, const uf::stl::string& name, int past = 0 );
 	// a section played now with the likely next queued, or queued after what plays; a sampleless one is skipped via its end event
-	void play( uf::Object& self, Metadata& m, const Song& song, int32_t index, bool queued, int past = 0 ) {
+	void play( uf::Object& self, State& m, const Song& song, int32_t index, bool queued, int past = 0 ) {
 		const auto* section = ::sectionOf( song, index );
 		if ( !section ) return;
 		m.run.section = index;
@@ -74,7 +74,7 @@ namespace {
 		if ( !queue.empty() ) ::track( self, "sound:QueueTrack.%UID%", queue, true );
 	}
 	// an event of the playing section, else its song, picks a goto by chance; a named event plays it now, a section end queues it
-	void event( uf::Object& self, Metadata& m, const Song& song, const uf::stl::string& name, int past ) {
+	void event( uf::Object& self, State& m, const Song& song, const uf::stl::string& name, int past ) {
 		const auto* found = ::eventOf( song, m.run.section, name, "theme " + name );
 		if ( !found || found->gotos.empty() ) return;
 		const int32_t roll = std::rand() % 100;
@@ -88,7 +88,7 @@ namespace {
 	}
 	// polls the player: "begin" once found, a theme on entering a marker; markers it starts inside fire with the begin
 	void look( uf::Object& self ) {
-		auto& m = self.getComponent<Metadata>();
+		auto& m = self.getComponent<State>();
 		const auto* song = ::songOf( m );
 		if ( !song ) return;
 		auto* player = uf::scene::current().findByName( "Player" );
@@ -105,13 +105,13 @@ namespace {
 		}
 		self.queueHook( "song:Look.%UID%", LOOK );
 	}
-	static uf::StaticInitialization songProperties( []{ uf::property::bind<ext::SongBehavior::Metadata>(); } );
+	static uf::StaticInitialization songProperties( []{ uf::property::bind<ext::SongBehavior::State>(); } );
 }
 
 void ext::SongBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	uf::record::allow( TYPE_HASH( Metadata ) ); // it follows the player: a recreated song starts over
+	uf::record::allow( TYPE_HASH( State ) ); // it follows the player: a recreated song starts over
 	if ( !::songOf( m ) ) return;
 	// a section ended: again while its loops last, else its end event
 	this->addHook( "sound:TrackEnded.%UID%", [&]( ext::AudioEmitterBehavior::Track& ){
@@ -174,8 +174,8 @@ const uf::property::Table& ext::SongBehavior::Marker::properties() {
 	} );
 	return table;
 }
-const uf::property::Table& ext::SongBehavior::Metadata::properties() {
-	using Self = ext::SongBehavior::Metadata;
+const uf::property::Table& ext::SongBehavior::State::properties() {
+	using Self = ext::SongBehavior::State;
 	static const auto table = uf::property::table<Self>( "music", {
 		UF_PROPERTY( song, "music.song", "song to play" ),
 		UF_PROPERTY( songs, "music.songs", "songs by name: sections and events" ),

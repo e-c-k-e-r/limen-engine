@@ -17,7 +17,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::CaseBehavior, ticks = false, renders = false, thread
 #define this (&self)
 
 namespace {
-	using Metadata = ext::CaseBehavior::Metadata;
+	using State = ext::CaseBehavior::State;
 	using Kind = uf::io::Kind;
 	using ext::CaseBehavior::CASES;
 
@@ -30,16 +30,16 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization caseProperties( []{ uf::property::bind<ext::CaseBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization caseProperties( []{ uf::property::bind<ext::CaseBehavior::State>( ::changed ); } );
 }
 
-int32_t ext::CaseBehavior::match( const Metadata& m, const uf::stl::string& value ) {
+int32_t ext::CaseBehavior::match( const State& m, const uf::stl::string& value ) {
 	const auto lower = uf::string::lowercase( value );
 	for ( size_t i = 0; i < std::min( m.cases.size(), CASES ); ++i ) if ( !m.cases[i].empty() && uf::string::lowercase( m.cases[i] ) == lower ) return (int32_t) i;
 	return -1;
 }
 // Source's PickRandomShuffle: each batch picks every linked case once, and never starts with the previous batch's last pick
-int32_t ext::CaseBehavior::shuffle( Metadata& m, const uf::stl::vector<uint8_t>& cases, uint32_t random ) {
+int32_t ext::CaseBehavior::shuffle( State& m, const uf::stl::vector<uint8_t>& cases, uint32_t random ) {
 	auto& run = m.run;
 	size_t count = run.shuffle.size();
 	if ( count == 0 ) {
@@ -58,15 +58,15 @@ int32_t ext::CaseBehavior::shuffle( Metadata& m, const uf::stl::vector<uint8_t>&
 }
 
 void ext::CaseBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	if ( m.cases.size() > CASES ) m.cases.resize( CASES );
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
 	in( "InValue", Kind::STRING, "the OnCase of the case it is (any case), else OnDefault with it", []( uf::Entity& e, const uf::io::Message& msg ) {
-		const int32_t i = match( e.getComponent<Metadata>(), msg.parameter.text );
+		const int32_t i = match( e.getComponent<State>(), msg.parameter.text );
 		if ( i >= 0 ) uf::io::fire( e, ::outputOf( i ), {}, msg.activator );
 		else uf::io::fire( e, "OnDefault", msg.parameter, msg.activator );
 	} );
@@ -75,7 +75,7 @@ void ext::CaseBehavior::initialize( uf::Object& self ) {
 		if ( !cases.empty() ) uf::io::fire( e, ::outputOf( cases[(size_t) std::rand() % cases.size()] ), {}, msg.activator );
 	} );
 	in( "PickRandomShuffle", Kind::NONE, "as PickRandom, none again until each has been", []( uf::Entity& e, const uf::io::Message& msg ) {
-		const int32_t i = shuffle( e.getComponent<Metadata>(), ::linked( e.as<uf::Object>() ), (uint32_t) std::rand() );
+		const int32_t i = shuffle( e.getComponent<State>(), ::linked( e.as<uf::Object>() ), (uint32_t) std::rand() );
 		if ( i >= 0 ) uf::io::fire( e, ::outputOf( i ), {}, msg.activator );
 	} );
 	for ( size_t i = 0; i < CASES; ++i ) uf::io::declare( self, uf::io::Output{ ::outputOf( i ), Kind::NONE, FMT_FORMAT( "the value is its case {}, or it is picked", i + 1 ) } );
@@ -86,22 +86,22 @@ void ext::CaseBehavior::render( uf::Object& self ) {}
 void ext::CaseBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::CaseBehavior::Metadata::properties() {
-	using Self = ext::CaseBehavior::Metadata;
+const uf::property::Table& ext::CaseBehavior::State::properties() {
+	using Self = ext::CaseBehavior::State;
 	static const auto table = uf::property::table<Self>( "case", {
 		UF_PROPERTY( cases, "case.cases", "values for OnCase01-16 (\"\" = none)" ),
 	} );
 	return table;
 }
 // recorded: the shuffle's remaining cases and its last pick
-void ext::CaseBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::CaseBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( run.last < 0 && run.shuffle.empty() ) return;
 	writer.u8( 1 );
 	writer.zigzag( run.last );
 	writer.varint( run.shuffle.size() );
 	for ( auto i : run.shuffle ) writer.u8( i );
 }
-void ext::CaseBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::CaseBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const int32_t last = (int32_t) reader.zigzag();
 	uf::stl::vector<uint8_t> left( std::min<uint64_t>( reader.varint(), CASES ) );

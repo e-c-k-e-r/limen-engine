@@ -13,7 +13,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::GravityBehavior, ticks = false, renders = false, thr
 #define this (&self)
 
 namespace {
-	using Metadata = ext::GravityBehavior::Metadata;
+	using State = ext::GravityBehavior::State;
 
 	pod::PhysicsBody* bodyOf( size_t uid ) {
 		auto* other = uf::Entity::find( uid );
@@ -22,17 +22,17 @@ namespace {
 		return body.world && body.inverseMass != 0.0f ? &body : nullptr;
 	}
 	// restores each one's gravity; with keep, nothing was saved to restore
-	void restore( uf::Object& self, Metadata& m ) {
+	void restore( uf::Object& self, State& m ) {
 		for ( const auto& [ uid, had ] : m.run.had ) if ( auto* body = ::bodyOf( uid ) ) uf::physics::setGravity( *body, had );
 		m.run.had.clear();
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization gravityProperties( []{ uf::property::bind<ext::GravityBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization gravityProperties( []{ uf::property::bind<ext::GravityBehavior::State>( ::changed ); } );
 }
 
 void ext::GravityBehavior::entered( uf::Object& self, size_t uid ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto* body = ::bodyOf( uid );
 	if ( !body ) return;
 	const auto own = uf::physics::getGravity( *body );
@@ -40,7 +40,7 @@ void ext::GravityBehavior::entered( uf::Object& self, size_t uid ) {
 	uf::physics::setGravity( *body, ( m.keep ? body->world->gravity : own ) * m.scale );
 }
 void ext::GravityBehavior::left( uf::Object& self, size_t uid ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto it = m.run.had.find( uid );
 	if ( it == m.run.had.end() ) return;
 	if ( auto* body = ::bodyOf( uid ) ) uf::physics::setGravity( *body, it->second );
@@ -48,18 +48,18 @@ void ext::GravityBehavior::left( uf::Object& self, size_t uid ) {
 }
 
 void ext::GravityBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 }
 void ext::GravityBehavior::tick( uf::Object& self ) {}
 void ext::GravityBehavior::render( uf::Object& self ) {}
 // those inside get their own gravity back
-void ext::GravityBehavior::destroy( uf::Object& self ) { if ( this->hasComponent<Metadata>() ) ::restore( self, this->getComponent<Metadata>() ); }
+void ext::GravityBehavior::destroy( uf::Object& self ) { if ( this->hasComponent<State>() ) ::restore( self, this->getComponent<State>() ); }
 #undef this
 
-const uf::property::Table& ext::GravityBehavior::Metadata::properties() {
-	using Self = ext::GravityBehavior::Metadata;
+const uf::property::Table& ext::GravityBehavior::State::properties() {
+	using Self = ext::GravityBehavior::State;
 	static const auto table = uf::property::table<Self>( "gravity", {
 		UF_PROPERTY( scale, "gravity.scale", "gravity scale inside; 0 = weightless" ),
 		UF_PROPERTY( keep, "gravity.keep", "world gravity times scale, kept on exit" ),
@@ -67,5 +67,5 @@ const uf::property::Table& ext::GravityBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded: occupants are seen again, and their gravity is restored on destroy
-void ext::GravityBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::GravityBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::GravityBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::GravityBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}

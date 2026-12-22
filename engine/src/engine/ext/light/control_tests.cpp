@@ -38,7 +38,7 @@ namespace {
 			uf::description::describe( e, descriptionJson );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://light" );
 			uf::io::attach( e, key );
-			if ( power > 0.0f ) e.getComponent<ext::LightBehavior::Metadata>().power = power;
+			if ( power > 0.0f ) e.getComponent<ext::LightBehavior::State>().power = power;
 			if ( controls ) { uf::instantiator::attach( "LightControlBehavior", e ); ext::LightControlBehavior::initialize( e ); }
 			return e;
 		}
@@ -49,7 +49,7 @@ namespace {
 		}
 		// moves the clock to a time and returns its light's level then
 		float at( uf::Object& e, double time ) { clock = time; uf::io::tick( *state ); ext::LightControlBehavior::advance( e, clock ); return level( e ); }
-		static float level( uf::Object& e ) { return e.getComponent<ext::LightBehavior::Metadata>().level; }
+		static float level( uf::Object& e ) { return e.getComponent<ext::LightBehavior::State>().level; }
 	};
 	constexpr float Z = 25.0f / 12.0f;
 }
@@ -71,7 +71,7 @@ TEST(LightControl_APatternIsALetterATenthOfASecond, {
 	EXPECT_NEAR( b.at( steady, 101.0 ), 1.0f, 1.0e-6f );
 	ext::LightControlBehavior::level( steady, 101.0, &next );
 	EXPECT_LT( next, 0.0 );
-	EXPECT_NEAR( steady.getComponent<ext::LightBehavior::Metadata>().power, 5.0f, 0.0f ); // power is never written
+	EXPECT_NEAR( steady.getComponent<ext::LightBehavior::State>().power, 5.0f, 0.0f ); // power is never written
 })
 
 // off is dark, on is its pattern again; SetPattern lights it; one dark at first is
@@ -97,11 +97,11 @@ TEST(LightControl_APowerEditSurvivesAPattern, {
 	Bench b( 0x4C430003 );
 	auto& l = b.make( "l", R"({ "lightControl": { "pattern": "az" } })" );
 	b.at( l, 100.0 );
-	l.getComponent<ext::LightBehavior::Metadata>().power = 10.0f;
+	l.getComponent<ext::LightBehavior::State>().power = 10.0f;
 	EXPECT_NEAR( b.at( l, 100.1 ), Z, 1.0e-6f );
 	EXPECT_NEAR( b.at( l, 100.2 ), 0.0f, 1.0e-6f );
 	EXPECT_NEAR( b.at( l, 100.3 ), Z, 1.0e-6f );
-	const auto& light = l.getComponent<ext::LightBehavior::Metadata>();
+	const auto& light = l.getComponent<ext::LightBehavior::State>();
 	EXPECT_NEAR( light.power, 10.0f, 0.0f );
 	EXPECT_NEAR( light.power * light.level, 10.0f * Z, 1.0e-5f );
 })
@@ -119,7 +119,7 @@ TEST(LightControl_AFadeGoesALetterAtATime, {
 	ext::LightControlBehavior::level( l, 100.35, &next );
 	EXPECT_NEAR( next, 100.4, 1.0e-6 );
 	EXPECT_NEAR( b.at( l, 101.25 ), ext::LightControlBehavior::levelOf( "aaz", 101.25 ), 1.0e-6f ); // over: its pattern
-	EXPECT_EQ( l.getComponent<ext::LightControlBehavior::Metadata>().run.to, 0 );
+	EXPECT_EQ( l.getComponent<ext::LightControlBehavior::State>().run.to, 0 );
 })
 
 // a Dark host drives its children's lights and its layer; a use switches it and signals its links on or off
@@ -129,16 +129,16 @@ TEST(LightControl_AHostSwitchesItsChildrensLightsAndItsLayerByAUse, {
 	auto& host = b.make( "host", R"({ "io": { "signals": [ "SwitchLink" ], "links": [ { "relation": "SwitchLink", "target": "sink" } ] }, "lightControl": { "lights": "children", "layer": 1940, "use": true } })", true, 0.0f );
 	host.addChild( light );
 	b.clock = 100.0; ext::LightControlBehavior::advance( host, b.clock );
-	EXPECT_FALSE( host.hasComponent<ext::LightBehavior::Metadata>() ); // the host has no light of its own
+	EXPECT_FALSE( host.hasComponent<ext::LightBehavior::State>() ); // the host has no light of its own
 	EXPECT_NEAR( Bench::level( light ), 1.0f, 1.0e-6f );
 	EXPECT_TRUE( uf::io::takes( host, "Use" ) );
 	b.send( host, "Use", {}, light.uid() );
 	EXPECT_NEAR( Bench::level( light ), 0.0f, 0.0f );
-	EXPECT_NEAR( host.getComponent<ext::LightControlBehavior::Metadata>().run.layered, 0.0f, 0.0f );
+	EXPECT_NEAR( host.getComponent<ext::LightControlBehavior::State>().run.layered, 0.0f, 0.0f );
 	EXPECT_TRUE( b.log == uf::stl::vector<uf::stl::string>( { "TurnOff" } ) );
 	b.send( host, "Use", {}, light.uid() );
 	EXPECT_NEAR( Bench::level( light ), 1.0f, 1.0e-6f );
-	EXPECT_NEAR( host.getComponent<ext::LightControlBehavior::Metadata>().run.layered, 1.0f, 1.0e-6f );
+	EXPECT_NEAR( host.getComponent<ext::LightControlBehavior::State>().run.layered, 1.0f, 1.0e-6f );
 	EXPECT_TRUE( b.log == uf::stl::vector<uf::stl::string>( { "TurnOff", "TurnOn" } ) );
 	auto& source = b.make( "source", R"({ "lightControl": {} })" );
 	EXPECT_FALSE( uf::io::takes( source, "Use" ) ); // Source's lights take no use
@@ -157,7 +157,7 @@ TEST(LightControl_ARecordKeepsItsSwitchAndPattern, {
 	EXPECT_TRUE( captured.kind == uf::record::Kind::DIRTY );
 	auto& again = b.make( "again", description );
 	EXPECT_TRUE( uf::record::apply( again, captured.bytes ) && uf::record::settle( again, captured.bytes ) );
-	const auto& m = again.getComponent<ext::LightControlBehavior::Metadata>();
+	const auto& m = again.getComponent<ext::LightControlBehavior::State>();
 	EXPECT_FALSE( m.on );
 	EXPECT_EQ( m.pattern, uf::stl::string( "az" ) );
 	EXPECT_NEAR( b.at( again, 100.1 ), 0.0f, 0.0f );

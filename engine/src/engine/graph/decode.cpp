@@ -456,7 +456,7 @@ static uf::StaticInitialization graphExportImageLoader( []{
 // renderer swap: minified meshes read whole again; a streamed-out one is left to stream in with the whole regions
 size_t uf::graph::readMeshesAgain( uf::Object& root ) {
 	if ( !uf::graph::modelOf( root ).minified || uf::renderer::caps().minified ) return 0;
-	const auto folder = root.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+	const auto folder = root.getComponent<uf::ObjectBehavior::State>().system.root;
 	uf::graph::Manifest manifest;
 	uf::graph::readManifest( uf::graph::modelOf( root ).uri, manifest, folder );
 	const auto keyed = ::keyedBy( manifest, uf::graph::modelOf( root ).key );

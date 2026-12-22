@@ -22,7 +22,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::LightControlBehavior, ticks = true, renders = false,
 #define this (&self)
 
 namespace {
-	using Metadata = ext::LightControlBehavior::Metadata;
+	using State = ext::LightControlBehavior::State;
 	using Lights = ext::LightControlBehavior::Lights;
 	using Kind = uf::io::Kind;
 	constexpr double STEP = 0.1; // seconds per pattern letter
@@ -34,7 +34,7 @@ namespace {
 	// a pattern whose level varies
 	bool changes( const uf::stl::string& pattern ) { return std::any_of( pattern.begin(), pattern.end(), [&]( char c ) { return letterOf( c ) != letterOf( pattern.front() ); } ); }
 	// a fade's letter at a time: a step toward its end each `fade` seconds, the first at once; 0: over
-	char faded( const Metadata& m, double seconds ) {
+	char faded( const State& m, double seconds ) {
 		const auto& run = m.run;
 		if ( !run.to ) return 0;
 		const int steps = 1 + (int) std::floor( std::max( 0.0, seconds - run.faded ) / std::max( 0.01f, m.fade ) + 1.0e-6 );
@@ -45,9 +45,9 @@ namespace {
 	}
 
 	// the lights it drives: its entity's, or its children's
-	template<typename F> void eachLight( uf::Object& self, const Metadata& m, F&& f ) {
-		if ( m.lights == Lights::SELF ) { if ( self.hasComponent<ext::LightBehavior::Metadata>() ) f( self.getComponent<ext::LightBehavior::Metadata>() ); return; }
-		for ( auto* child : self.getChildren() ) if ( child && child->hasComponent<ext::LightBehavior::Metadata>() ) f( child->getComponent<ext::LightBehavior::Metadata>() );
+	template<typename F> void eachLight( uf::Object& self, const State& m, F&& f ) {
+		if ( m.lights == Lights::SELF ) { if ( self.hasComponent<ext::LightBehavior::State>() ) f( self.getComponent<ext::LightBehavior::State>() ); return; }
+		for ( auto* child : self.getChildren() ) if ( child && child->hasComponent<ext::LightBehavior::State>() ) f( child->getComponent<ext::LightBehavior::State>() );
 	}
 	void layered( uf::Object& self, int32_t layer, float level ) {
 		uf::Object* root = nullptr;
@@ -57,12 +57,12 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& property ) {
-		auto& m = entity.getComponent<Metadata>();
+		auto& m = entity.getComponent<State>();
 		if ( property.name == "lightControl.pattern" ) { m.pattern = ::patternOf( m.pattern ); m.run.to = 0; }
 		if ( property.name == "lightControl.on" ) ext::LightControlBehavior::set( entity.as<uf::Object>(), m.on );
 		entity.wake();
 	}
-	static uf::StaticInitialization lightControlProperties( []{ uf::property::bind<ext::LightControlBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization lightControlProperties( []{ uf::property::bind<ext::LightControlBehavior::State>( ::changed ); } );
 }
 
 float ext::LightControlBehavior::levelOf( const uf::stl::string& pattern, double seconds ) {
@@ -71,7 +71,7 @@ float ext::LightControlBehavior::levelOf( const uf::stl::string& pattern, double
 	return ::levelOfLetter( pattern[at] );
 }
 float ext::LightControlBehavior::level( uf::Object& self, double seconds, double* next ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( next ) *next = -1.0;
 	if ( !m.on ) return 0.0f;
 	if ( const char letter = ::faded( m, seconds ) ) {
@@ -82,10 +82,10 @@ float ext::LightControlBehavior::level( uf::Object& self, double seconds, double
 	return levelOf( m.pattern, seconds );
 }
 void ext::LightControlBehavior::advance( uf::Object& self, double seconds ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( m.run.to && !::faded( m, seconds ) ) m.run.to = 0; // fade over: back to its pattern
 	const float lit = level( self, seconds );
-	::eachLight( self, m, [&]( ext::LightBehavior::Metadata& light ) {
+	::eachLight( self, m, [&]( ext::LightBehavior::State& light ) {
 		if ( light.level == lit ) return;
 		if ( light.level <= 0.0f && lit > 0.0f ) light.drawn.dirty = true; // its shadow map was not updated while dark
 		light.level = lit;
@@ -94,23 +94,23 @@ void ext::LightControlBehavior::advance( uf::Object& self, double seconds ) {
 	if ( m.layer >= 0 && m.run.layered != lit ) { ::layered( self, m.layer, lit ); m.run.layered = lit; }
 }
 void ext::LightControlBehavior::set( uf::Object& self, bool on, size_t activator ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	m.on = on;
 	if ( !on ) m.run.to = 0; // ends a fade
-	if ( this->hasComponent<ext::AmbientSoundBehavior::Metadata>() ) ext::AmbientSoundBehavior::set( self, on );
+	if ( this->hasComponent<ext::AmbientSoundBehavior::State>() ) ext::AmbientSoundBehavior::set( self, on );
 	advance( self, ::now( self ) );
 	self.wake();
 }
 
 void ext::LightControlBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	m.pattern = ::patternOf( m.pattern );
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	in( "TurnOn", Kind::NONE, "it is lit, as its pattern says", [=]( uf::Entity& e, const uf::io::Message& msg ) { set( e.as<uf::Object>(), true, msg.activator ); } );
 	in( "TurnOff", Kind::NONE, "it is dark", [=]( uf::Entity& e, const uf::io::Message& msg ) { set( e.as<uf::Object>(), false, msg.activator ); } );
 	in( "Toggle", Kind::NONE, "dark if it is lit, else lit", [=]( uf::Entity& e, const uf::io::Message& msg ) { set( e.as<uf::Object>(), !meta( e ).on, msg.activator ); } );
@@ -155,8 +155,8 @@ void ext::LightControlBehavior::render( uf::Object& self ) {}
 void ext::LightControlBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::LightControlBehavior::Metadata::properties() {
-	using Self = ext::LightControlBehavior::Metadata;
+const uf::property::Table& ext::LightControlBehavior::State::properties() {
+	using Self = ext::LightControlBehavior::State;
 	static const auto table = uf::property::table<Self>( "lightControl", {
 		UF_PROPERTY( on, "lightControl.on", "lit" ),
 		UF_PROPERTY( pattern, "lightControl.pattern", "brightness, a letter per 0.1 s: a = off, m = normal, z = ~2x" ),
@@ -169,9 +169,9 @@ const uf::property::Table& ext::LightControlBehavior::Metadata::properties() {
 	return table;
 }
 // nothing of its own: on and pattern are record properties, and a fade does not survive
-void ext::LightControlBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::LightControlBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
 // an older record's on and pattern
-void ext::LightControlBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::LightControlBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const bool lit = reader.u8() != 0;
 	const auto recorded = reader.string();
@@ -183,14 +183,14 @@ void ext::LightControlBehavior::Metadata::unpack( uf::Object& self, uf::record::
 
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h: on, pattern
-UF_LUA_NATIVE( ext::LightControlBehavior, Metadata )
-UF_LUA_REGISTER_COMPONENT(ext::LightControlBehavior::Metadata)
+UF_LUA_NATIVE( ext::LightControlBehavior, State )
+UF_LUA_REGISTER_COMPONENT(ext::LightControlBehavior::State)
 namespace {
 	static uf::StaticInitialization nativeLightControlBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
-			ext::lua::native::Class<ext::LightControlBehavior::Metadata>( ext::lua::state.lua_state(), "LightControlBehavior::Metadata" )
-				.field<&ext::LightControlBehavior::Metadata::on>( "on" )
-				.field<&ext::LightControlBehavior::Metadata::pattern>( "pattern" )
+			ext::lua::native::Class<ext::LightControlBehavior::State>( ext::lua::state.lua_state(), "LightControlBehavior::State" )
+				.field<&ext::LightControlBehavior::State::on>( "on" )
+				.field<&ext::LightControlBehavior::State::pattern>( "pattern" )
 				.done();
 		} );
 	} );

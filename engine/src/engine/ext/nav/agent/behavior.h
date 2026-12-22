@@ -22,7 +22,7 @@ namespace ext {
 		struct Personality { bool random = false, weighted = false; uf::agent::Traits traits; };
 		// property change flags
 		enum Changes : uint32_t { TRAITS = 1, WANDER = 2 }; // its character, its next wait
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct {
 				float speed = 1.4f;
 				float turn = 6.0f; // radians a second
@@ -78,7 +78,7 @@ namespace ext {
 			static const uf::property::Table& properties();
 		);
 		// derived state, once its description is read
-		void UF_API loaded( Metadata& );
+		void UF_API loaded( State& );
 
 		// false when there is no way: no mesh, or an end off it
 		bool UF_API goTo( uf::Object& agent, const pod::Vector3f& at );

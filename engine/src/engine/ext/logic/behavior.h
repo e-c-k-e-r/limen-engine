@@ -21,7 +21,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			bool enabled = true;
 			bool once = false; // spent once it has passed
 			Refire refire = Refire::WAIT; // wait: it does not pass again until its outputs' longest delay has gone by
@@ -53,7 +53,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			uf::stl::string name;
 			int32_t value = 1; // what TurnOn sets it to
 			bool use = false; // a use sets it
@@ -69,7 +69,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			bool enabled = true;
 			float interval = 10.0f; // seconds, at least 0.01
 			pod::Vector2f random = { 0, 0 }; // picked between x and y when y > 0
@@ -86,7 +86,7 @@ namespace ext {
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
 		// seconds to the next fire: a random pick, else the interval
-		float interval( const Metadata& );
+		float interval( const State& );
 	}
 
 	// a number: OutValue on each change, OnHitMin / OnHitMax once on reaching a bound until it leaves; both bounds 0: unbounded
@@ -94,7 +94,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			float value = 0.0f; // initial and current
 			float min = 0.0f, max = 0.0f;
 			bool enabled = true;
@@ -116,7 +116,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			bool remove = false; // removed once fired
 			uf::stl::string globalState; // Source's globalstate, unread: there are no global states
 
@@ -134,7 +134,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			uf::stl::vector<uf::stl::string> cases; // nth is OnCase n+1, "": none
 
 			struct {
@@ -147,8 +147,8 @@ namespace ext {
 			void unpack( uf::Object&, uf::record::Reader& );
 		);
 		// -1: no match
-		int32_t match( const Metadata&, const uf::stl::string& value );
+		int32_t match( const State&, const uf::stl::string& value );
 		// PickRandomShuffle's pick among the cases with outputs; -1: none
-		int32_t shuffle( Metadata&, const uf::stl::vector<uint8_t>& cases, uint32_t random );
+		int32_t shuffle( State&, const uf::stl::vector<uint8_t>& cases, uint32_t random );
 	}
 }

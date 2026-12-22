@@ -15,7 +15,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::FilterBehavior, ticks = false, renders = false, thre
 #define this (&self)
 
 namespace {
-	using Metadata = ext::FilterBehavior::Metadata;
+	using State = ext::FilterBehavior::State;
 	using Kind = uf::io::Kind;
 	constexpr size_t DEEPEST = 8; // nesting bound, so a filter naming itself cannot hang
 
@@ -35,16 +35,16 @@ namespace {
 		uf::stl::vector<uf::Entity*> found;
 		auto* state = uf::io::stateOf( from );
 		if ( !state || name.empty() ) return found;
-		for ( auto* e : uf::io::targets( *state, name, &from ) ) if ( e && e->hasComponent<Metadata>() ) found.emplace_back( e );
+		for ( auto* e : uf::io::targets( *state, name, &from ) ) if ( e && e->hasComponent<State>() ) found.emplace_back( e );
 		return found;
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization filterProperties( []{ uf::property::bind<ext::FilterBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization filterProperties( []{ uf::property::bind<ext::FilterBehavior::State>( ::changed ); } );
 }
 
 bool ext::FilterBehavior::passes( uf::Object& self, uf::Entity& other, size_t depth ) {
-	const auto& m = this->getComponent<Metadata>();
+	const auto& m = this->getComponent<State>();
 	bool ok = true;
 	if ( !m.names.empty() ) { const auto name = ::nameOf( other ); ok = std::any_of( m.names.begin(), m.names.end(), [&]( const uf::stl::string& n ) { return ::matches( n, name, other ); } ); }
 	if ( ok && !m.classes.empty() ) { const auto kind = ::classOf( other ); ok = std::any_of( m.classes.begin(), m.classes.end(), [&]( const uf::stl::string& c ) { return ::matches( c, kind, other ); } ); }
@@ -64,9 +64,9 @@ bool ext::FilterBehavior::passes( uf::Entity& from, const uf::stl::string& name,
 }
 
 void ext::FilterBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
 	uf::io::declare( self, uf::io::Input{ "TestActivator", Kind::NONE, "OnPass if what began it passes, else OnFail", []( uf::Entity& e, const uf::io::Message& msg ) {
 		auto* activator = msg.activator ? uf::Entity::find( msg.activator ) : nullptr;
@@ -80,8 +80,8 @@ void ext::FilterBehavior::render( uf::Object& self ) {}
 void ext::FilterBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::FilterBehavior::Metadata::properties() {
-	using Self = ext::FilterBehavior::Metadata;
+const uf::property::Table& ext::FilterBehavior::State::properties() {
+	using Self = ext::FilterBehavior::State;
 	static const auto table = uf::property::table<Self>( "filter", {
 		UF_PROPERTY( names, "filter.names", "names that pass (any case, trailing *)" ),
 		UF_PROPERTY( classes, "filter.classes", "classes that pass" ),
@@ -92,5 +92,5 @@ const uf::property::Table& ext::FilterBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded
-void ext::FilterBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::FilterBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::FilterBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::FilterBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}

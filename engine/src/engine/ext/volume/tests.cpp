@@ -132,7 +132,7 @@ TEST(Volume_ATriggerOnceFiresNothingAfterItsFirst, {
 	b.touch( t, {} );
 	b.run( 5.0 ); b.touch( t, { &p } );
 	EXPECT_TRUE( b.fired( {} ) );
-	EXPECT_TRUE( t.getComponent<ext::TriggerBehavior::Metadata>().run.spent );
+	EXPECT_TRUE( t.getComponent<ext::TriggerBehavior::State>().run.spent );
 	EXPECT_EQ( ext::TriggerBehavior::maskOf( 1 ), (uint32_t) pod::Collider::CATEGORY_PLAYER );
 	const auto captured = uf::record::capture( t, t.getComponent<pod::Transform<>>() );
 	EXPECT_TRUE( captured.kind == uf::record::Kind::DIRTY );
@@ -251,7 +251,7 @@ TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	Bench b( 0x50A00007 );
 	const auto description = FMT_FORMAT( R"({{ "io": {{ "name": "h", "links": [ {} ] }}, "health": {{ "health": 10 }} }})", linked( { "OnDamaged", "OnHealthChanged", "OnDeath" } ) );
 	auto& h = b.make( "h", description, { "HealthBehavior" } );
-	auto& m = h.getComponent<ext::HealthBehavior::Metadata>();
+	auto& m = h.getComponent<ext::HealthBehavior::State>();
 	EXPECT_FLOAT_EQ( m.max, 10.0f );
 	EXPECT_TRUE( uf::damage::apply( h, 4.0f ) );
 	uf::io::tick( *b.state );
@@ -281,7 +281,7 @@ TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	const auto hurtOne = uf::record::capture( again, again.getComponent<pod::Transform<>>() );
 	auto& later = b.make( "later", description, { "HealthBehavior" } );
 	EXPECT_TRUE( uf::record::apply( later, hurtOne.bytes ) && uf::record::settle( later, hurtOne.bytes ) );
-	EXPECT_FLOAT_EQ( later.getComponent<ext::HealthBehavior::Metadata>().health, 2.0f );
+	EXPECT_FLOAT_EQ( later.getComponent<ext::HealthBehavior::State>().health, 2.0f );
 })
 
 // a hurt trigger applies half a second of damage on arrival and every half second after; one leaving before its first hit is hurt on the way out
@@ -290,7 +290,7 @@ TEST(Volume_AHurtTriggerTakesHalfItsDamageEachHalfSecond, {
 	auto& t = b.make( "t", trigger( "t", R"("who": 9)", R"(, "hurt": { "damage": 10 })" ), { "TriggerBehavior", "HurtBehavior" } );
 	auto& p = b.body( "p", PLAYER, 80.0f, R"(, "health": { "health": 100 })", { "HealthBehavior" } );
 	auto& box = b.body( "box", DYNAMIC, 10.0f, R"(, "health": { "health": 20 })", { "HealthBehavior" } );
-	const auto& health = p.getComponent<ext::HealthBehavior::Metadata>().health;
+	const auto& health = p.getComponent<ext::HealthBehavior::State>().health;
 	b.touch( t, { &p } ); ext::HurtBehavior::during( t ); uf::io::tick( *b.state );
 	EXPECT_FLOAT_EQ( health, 95.0f );
 	EXPECT_EQ( b.count( "OnHurtPlayer" ), (size_t) 1 );
@@ -301,7 +301,7 @@ TEST(Volume_AHurtTriggerTakesHalfItsDamageEachHalfSecond, {
 	b.touch( t, {} );
 	EXPECT_FLOAT_EQ( health, 90.0f ); // hurt last time: not again on the way out
 	b.touch( t, {}, { &box } ); // in and out between two updates
-	EXPECT_FLOAT_EQ( box.getComponent<ext::HealthBehavior::Metadata>().health, 15.0f );
+	EXPECT_FLOAT_EQ( box.getComponent<ext::HealthBehavior::State>().health, 15.0f );
 	EXPECT_EQ( b.count( "OnHurt" ), (size_t) 1 );
 	b.send( t, "SetDamage", uf::io::Parameter::of( -4.0f ) ); // heals
 	b.run( 1.0 ); b.touch( t, { &p } ); ext::HurtBehavior::during( t );

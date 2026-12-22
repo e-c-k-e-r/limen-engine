@@ -16,14 +16,14 @@ UF_BEHAVIOR_TRAITS_CPP(ext::TimerBehavior, ticks = false, renders = false, threa
 #define this (&self)
 
 namespace {
-	using Metadata = ext::TimerBehavior::Metadata;
+	using State = ext::TimerBehavior::State;
 	using Kind = uf::io::Kind;
 	constexpr float LEAST = 0.01f;
 	enum Changes : uint32_t { WHEN = 1 }; // next fire time
 
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
 	// a FireTimer sent to itself in `in` seconds; the generation drops earlier ones
-	void schedule( uf::Object& self, Metadata& m, float in ) {
+	void schedule( uf::Object& self, State& m, float in ) {
 		auto& run = m.run;
 		in = std::max( 0.0f, in );
 		++run.generation;
@@ -34,43 +34,43 @@ namespace {
 		fire.caller = self.uid();
 		uf::io::input( self, fire, in );
 	}
-	void stop( Metadata& m ) { ++m.run.generation; m.run.next = -1.0; }
+	void stop( State& m ) { ++m.run.generation; m.run.next = -1.0; }
 	// the timer is the activator, as in Source
-	void fire( uf::Object& self, Metadata& m ) {
+	void fire( uf::Object& self, State& m ) {
 		if ( !m.enabled ) return;
 		const char* output = "OnTimer";
 		if ( m.oscillate ) { output = m.run.high ? "OnTimerHigh" : "OnTimerLow"; m.run.high = !m.run.high; }
 		uf::io::fire( self, output, {}, self.uid() );
 		::schedule( self, m, ext::TimerBehavior::interval( m ) );
 	}
-	void enable( uf::Object& self, Metadata& m, bool on ) {
+	void enable( uf::Object& self, State& m, bool on ) {
 		m.enabled = on;
 		if ( on ) ::schedule( self, m, ext::TimerBehavior::interval( m ) ); else ::stop( m );
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& property ) {
 		auto& self = entity.as<uf::Object>();
-		auto& m = self.getComponent<Metadata>();
+		auto& m = self.getComponent<State>();
 		if ( !( property.changes & WHEN ) ) return;
 		if ( m.enabled ) ::schedule( self, m, ext::TimerBehavior::interval( m ) ); else ::stop( m );
 	}
-	static uf::StaticInitialization timerProperties( []{ uf::property::bind<ext::TimerBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization timerProperties( []{ uf::property::bind<ext::TimerBehavior::State>( ::changed ); } );
 }
 
-float ext::TimerBehavior::interval( const Metadata& m ) {
+float ext::TimerBehavior::interval( const State& m ) {
 	if ( m.random.y > 0.0f ) return m.random.x + ( m.random.y - m.random.x ) * ( (float) std::rand() / (float) RAND_MAX );
 	return std::max( LEAST, m.interval );
 }
 
 void ext::TimerBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	m.interval = std::max( LEAST, m.interval );
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	in( "Enable", Kind::NONE, "it runs, from now", [=]( uf::Entity& e, const uf::io::Message& ) { ::enable( e.as<uf::Object>(), meta( e ), true ); } );
 	in( "Disable", Kind::NONE, "it stops", [=]( uf::Entity& e, const uf::io::Message& ) { ::enable( e.as<uf::Object>(), meta( e ), false ); } );
 	in( "Toggle", Kind::NONE, "it stops if it runs, else runs", [=]( uf::Entity& e, const uf::io::Message& ) { ::enable( e.as<uf::Object>(), meta( e ), !meta( e ).enabled ); } );
@@ -104,7 +104,7 @@ void ext::TimerBehavior::initialize( uf::Object& self ) {
 	} ) uf::io::declare( self, uf::io::Output{ name, Kind::NONE, description } );
 
 	uf::io::atStart( self, []( uf::Entity& e ) {
-		auto& m = e.getComponent<Metadata>();
+		auto& m = e.getComponent<State>();
 		if ( m.enabled && m.run.next < 0.0 ) ::schedule( e.as<uf::Object>(), m, interval( m ) );
 	} );
 }
@@ -113,8 +113,8 @@ void ext::TimerBehavior::render( uf::Object& self ) {}
 void ext::TimerBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::TimerBehavior::Metadata::properties() {
-	using Self = ext::TimerBehavior::Metadata;
+const uf::property::Table& ext::TimerBehavior::State::properties() {
+	using Self = ext::TimerBehavior::State;
 	static const auto table = uf::property::table<Self>( "timer", {
 		UF_PROPERTY( enabled, "timer.enabled", "running" ).effects( WHEN ),
 		UF_PROPERTY( interval, "timer.interval", "interval, seconds" ).min( LEAST ).effects( WHEN ),
@@ -124,13 +124,13 @@ const uf::property::Table& ext::TimerBehavior::Metadata::properties() {
 	return table;
 }
 // runtime state: seconds to the next fire, and whether it is OnTimerHigh
-void ext::TimerBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::TimerBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( run.next < 0.0 && !run.high ) return;
 	writer.u8( 2 );
 	writer.u8( run.high ? 1 : 0 );
 	writer.f32( run.next < 0.0 ? -1.0f : (float) std::max( 0.0, run.next - ::now( self ) ) );
 }
-void ext::TimerBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::TimerBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t version = reader.u8();
 	if ( version == 2 ) {
 		const bool high = reader.u8() != 0;

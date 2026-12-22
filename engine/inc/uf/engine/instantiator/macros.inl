@@ -11,7 +11,7 @@ namespace {\
 namespace {\
 	static uf::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		uf::instantiator::registerBehavior(UF_NS_GET_LAST(BEHAVIOR), pod::Behavior{\
-			.type = TYPE(BEHAVIOR::Metadata),\
+			.type = TYPE(BEHAVIOR::State),\
 			.traits = {\
 				.ticks = BEHAVIOR::Traits::ticks,\
 				.renders = BEHAVIOR::Traits::renders,\
@@ -43,7 +43,7 @@ namespace {\
 
 #define UF_OBJECT_REGISTER_BEHAVIOR( BEHAVIOR )\
 		uf::instantiator::registerBehavior(UF_NS_GET_LAST(BEHAVIOR), pod::Behavior{\
-			.type = TYPE(BEHAVIOR::Metadata),\
+			.type = TYPE(BEHAVIOR::State),\
 			.traits = {\
 				.ticks = BEHAVIOR::Traits::ticks,\
 				.renders = BEHAVIOR::Traits::renders,\

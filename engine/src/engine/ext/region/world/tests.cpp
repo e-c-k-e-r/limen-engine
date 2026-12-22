@@ -17,7 +17,7 @@ TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
 	using Streaming = ext::WorldRegionBehavior::Streaming;
 	uf::Object self;
 	const auto check = [&]( const char* text, Streaming streaming, bool stream, const char* written ) {
-		ext::WorldRegionBehavior::Metadata metadata;
+		ext::WorldRegionBehavior::State metadata;
 		uf::Serializer json; json.deserialize( uf::stl::string( text ) );
 		uf::description::read( json, metadata );
 		ext::WorldRegionBehavior::loaded( metadata );
@@ -33,7 +33,7 @@ TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
 	check( R"({ "regions": {} })", Streaming::OFF, false, "false" );
 	check( R"({ "regions": { "stream": "sometimes" } })", Streaming::OFF, false, "false" ); // invalid: unchanged
 
-	ext::WorldRegionBehavior::Metadata metadata;
+	ext::WorldRegionBehavior::State metadata;
 	uf::Serializer json; json.deserialize( uf::stl::string( R"({ "regions": { "policy": "path+view", "load": 30, "despawn": true, "entities": { "budget": 3, "ms": 1.5 }, "world": { "lod": true, "arrival": 6 }, "debug": { "log": true } } })" ) );
 	uf::description::read( json, metadata );
 	ext::WorldRegionBehavior::loaded( metadata );
@@ -45,17 +45,17 @@ TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
 	EXPECT_TRUE( metadata.settings.debug.log );
 	ext::json::Value saved;
 	uf::property::save( metadata, saved );
-	ext::WorldRegionBehavior::Metadata again;
+	ext::WorldRegionBehavior::State again;
 	uf::Serializer back; (ext::json::Value&) back = saved;
 	uf::description::read( back, again );
 	ext::WorldRegionBehavior::loaded( again );
-	for ( const auto& property : ext::WorldRegionBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
+	for ( const auto& property : ext::WorldRegionBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 })
 
 // setting `regions.stream` by name re-resolves whether it streams
 TEST(Region_AScenesWorldIsSetToStreamByItsPropertysName, {
 	uf::Object self;
-	auto& metadata = self.getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = self.getComponent<ext::WorldRegionBehavior::State>();
 	EXPECT_EQ( uf::property::set( self, "regions.stream", ext::json::Value( true ) ), uf::stl::string( "" ) );
 	EXPECT_TRUE( metadata.settings.stream );
 	EXPECT_EQ( uf::property::set( self, "regions.stream", ext::json::Value( false ) ), uf::stl::string( "" ) );
@@ -116,14 +116,14 @@ namespace {
 			ext::WorldRegionBehavior::destroy( self ); // frees its detached entities
 			root->queueDeletion();
 		}
-		ext::WorldRegionBehavior::Metadata& metadata() { return self.getComponent<ext::WorldRegionBehavior::Metadata>(); }
+		ext::WorldRegionBehavior::State& metadata() { return self.getComponent<ext::WorldRegionBehavior::State>(); }
 		uf::Object* crate() { return uf::graph::entityOf( *root, 0 ); }
 		// a node's record as a save takes it, empty if none
 		uf::stl::vector<uint8_t> recordOf( int32_t node ) {
 			auto capture = ext::WorldRegionBehavior::recordOf( self, node );
 			return capture.kind == uf::record::Kind::DIRTY ? capture.bytes : uf::stl::vector<uint8_t>{};
 		}
-		static bool markedForDeletion( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion; }
+		static bool markedForDeletion( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::State>().system.markedForDeletion; }
 	};
 }
 
@@ -276,7 +276,7 @@ TEST_WHEN(Region_AReloadedInstancesAwayRegionsAreTakenAgainAndTheirRecordsKept, 
 		}
 	};
 	instantiate();
-	auto& world = root->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& world = root->getComponent<ext::WorldRegionBehavior::State>();
 	world.settings.despawn = true;
 	world.settings.cooldown = 0.0f;
 	const auto look = [&]{ world.checkTime = 0.0; ext::WorldRegionBehavior::tick( *root ); };
@@ -383,7 +383,7 @@ namespace {
 			floor.setName( "floor" );
 			uf::graph::setEntity( *root, 1, &floor );
 			floor.getComponent<pod::Transform<>>().position = { 5022.5f, 0, 2.5f };
-			auto& object = floor.getComponent<uf::ObjectBehavior::Metadata>();
+			auto& object = floor.getComponent<uf::ObjectBehavior::State>();
 			object.physics.type = uf::ObjectBehavior::MESH;
 			object.physics.mass = 0.0f;
 			object.deserialized = true;
@@ -407,7 +407,7 @@ namespace {
 			for ( auto* box : boxes ) uf::physics::destroy( *box );
 			root->queueDeletion();
 		}
-		ext::WorldRegionBehavior::Metadata& metadata() { return self.getComponent<ext::WorldRegionBehavior::Metadata>(); }
+		ext::WorldRegionBehavior::State& metadata() { return self.getComponent<ext::WorldRegionBehavior::State>(); }
 		pod::Primitive& draw( size_t i ) { return uf::graph::holderOf( import ).getComponent<uf::graph::Resources>().primitives["zz_ground_world"][i]; }
 		// a 1 m box of 10 kg in the bench's own world, its bottom `above` its place
 		uf::Object& box( const pod::Vector3f& at ) {

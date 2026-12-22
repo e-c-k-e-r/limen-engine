@@ -157,7 +157,7 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted 
 	auto& holder = uf::graph::currentHolder();
 	auto& resources = holder.getComponent<uf::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *resources.mutex );
-	if ( unlessDeleted && object.hasComponent<uf::ObjectBehavior::Metadata>() && object.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return NULL;
+	if ( unlessDeleted && object.hasComponent<uf::ObjectBehavior::State>() && object.getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return NULL;
 	// the root of its instance: its hold and tables, as a loaded one has
 	auto& instance = object.getComponent<uf::graph::Instance>();
 	instance.hold.home = &holder;
@@ -245,7 +245,7 @@ uf::graph::Instance& uf::graph::convert( uf::Object& object ) {
 
 bool uf::graph::attach( uf::Object& object ) {
 	// queued for deletion: already released, registering it now would leak into the resources
-	if ( object.hasComponent<uf::ObjectBehavior::Metadata>() && object.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return false;
+	if ( object.hasComponent<uf::ObjectBehavior::State>() && object.getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return false;
 	if ( auto* instance = uf::graph::instanceOf( object ) ) {
 		uf::graph::release( *instance );
 		*instance = {};

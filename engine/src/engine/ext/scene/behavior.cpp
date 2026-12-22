@@ -52,7 +52,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::ExtSceneBehavior, ticks = true, renders = false, thr
 #define this ((uf::Scene*) &self)
 
 namespace {
-	ext::ExtSceneBehavior::Metadata& lights();
+	ext::ExtSceneBehavior::State& lights();
 	const uf::property::Table& lightsTable();
 }
 namespace {
@@ -65,7 +65,7 @@ namespace {
 	// the files a sky box's name names: one per face
 	void facesOf( const void* field, const uf::property::Found& found ) { for ( const char* face : ::FACES ) found( uf::string::replace( *(const uf::stl::string*) field, "%d", face ) ); }
 	// faces front, back, up, down, right, left are the cube's +x -x +y -y +z -z, flipped and stacked vertically into one image
-	void skyBox( uf::Object& self, ext::ExtSceneBehavior::Metadata& metadata ) {
+	void skyBox( uf::Object& self, ext::ExtSceneBehavior::State& metadata ) {
 		if ( !uf::scene::settings.sky ) return;
 		if ( this->hasComponent<pod::SceneView>() && this->getComponent<pod::SceneView>().id ) {
 			auto& view = this->getComponent<pod::SceneView>();
@@ -104,7 +104,7 @@ namespace {
 
 void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 //	auto& assetLoader = this->getComponent<uf::asset>();
-	auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::ExtSceneBehavior::State>();
 
 	this->addHook( "system:Quit.%UID%", [&](){
 		uf::renderer::settings::experimental::dedicatedThread = false;
@@ -206,7 +206,7 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 }
 namespace {
 	// tick's parts
-	void accumulateFrames( ext::ExtSceneBehavior::Metadata& metadata ) {
+	void accumulateFrames( ext::ExtSceneBehavior::State& metadata ) {
 		++metadata.shader.frameAccumulate;
 		if ( !metadata.shader.frameAccumulateReset && metadata.shader.frameAccumulateLimit && metadata.shader.frameAccumulate > metadata.shader.frameAccumulateLimit ) {
 			metadata.shader.frameAccumulateReset = true;
@@ -334,7 +334,7 @@ namespace {
 		auto graph = this->getGraph();
 		auto& controller = this->getController();
 		auto& controllerTransform = controller.getComponent<pod::Transform<>>();
-		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::ExtSceneBehavior::State>();
 		auto& entities = lights.entities; entities.reserve(graph.size() / 2);
 
 		metadata.lights.clear(); metadata.lights.reserve(metadata.light.max);
@@ -351,12 +351,12 @@ namespace {
 			lightList.revision = ext::LightBehavior::revision.load();
 			lightList.snapshot.emplace( graph );
 			lightList.lights.clear();
-			for ( auto entity : graph ) if ( entity->hasComponent<ext::LightBehavior::Metadata>() ) lightList.lights.emplace_back( entity );
+			for ( auto entity : graph ) if ( entity->hasComponent<ext::LightBehavior::State>() ) lightList.lights.emplace_back( entity );
 		}
 		for ( auto entity : lightList.lights ) {
 			// ignore this scene, our controller, and anything that isn't actually a light
-			if ( entity == this || entity == &controller || !entity->hasComponent<ext::LightBehavior::Metadata>() ) continue;
-			auto& metadata = entity->getComponent<ext::LightBehavior::Metadata>();
+			if ( entity == this || entity == &controller || !entity->hasComponent<ext::LightBehavior::State>() ) continue;
+			auto& metadata = entity->getComponent<ext::LightBehavior::State>();
 			// an off light stays in the buffer at zero power: the GI grid's masks index buffer slots, so switching one off must not shift the rest
 			auto flatten = uf::transform::flatten( entity->getComponent<pod::Transform<>>() );
 			const float lit = metadata.power * metadata.level; // switched and patterned
@@ -407,7 +407,7 @@ namespace {
 
 	// closest first; only `shadow.max` keep their shadow maps
 	void chooseShadowedLights( uf::Object& self, SceneLights& lights ) {
-		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::ExtSceneBehavior::State>();
 		auto& entities = lights.entities;
 		uf::stl::vector<size_t> indices(entities.size());
 		std::iota(indices.begin(), indices.end(), 0);
@@ -432,12 +432,12 @@ namespace {
 			if ( !info.shadows ) continue;
 			// outside of top-k, disable
 			if ( shadowCount-- <= 0 ) info.shadows = false;
-			else if ( info.entity->getComponent<ext::LightBehavior::Metadata>().renderer.mode == "in-range" ) updates.emplace_back( idx );
+			else if ( info.entity->getComponent<ext::LightBehavior::State>().renderer.mode == "in-range" ) updates.emplace_back( idx );
 		}
 		// other modes draw on their own schedule
 		for ( auto& info : entities ) {
 			if ( !info.map ) continue;
-			auto& lightMetadata = info.entity->getComponent<ext::LightBehavior::Metadata>();
+			auto& lightMetadata = info.entity->getComponent<ext::LightBehavior::State>();
 			if ( lightMetadata.renderer.mode == "in-range" ) continue;
 			info.due = ext::LightBehavior::scheduled( *info.entity );
 			if ( info.due ) lightMetadata.drawn.frame = std::max<size_t>( uf::time::frame, 1 ); // last requested, as for in-range ones: the baker waits on it
@@ -452,7 +452,7 @@ namespace {
 		uf::stl::vector<ext::LightBehavior::ShadowCandidate> candidates;
 		for ( auto idx : updates ) {
 			auto& info = entities[idx];
-			auto& lightMetadata = info.entity->getComponent<ext::LightBehavior::Metadata>();
+			auto& lightMetadata = info.entity->getComponent<ext::LightBehavior::State>();
 			const bool sun = std::abs(info.type) == ext::LightBehavior::DIRECTIONAL;
 			// position, direction, range and cone: what shapes its map
 			uint64_t key = uf::algo::fnv_constants<uint64_t>::basis;
@@ -480,7 +480,7 @@ namespace {
 		for ( auto idx : ext::LightBehavior::chooseRedraws( candidates, shadowUpdateThreshold > 0 ? size_t( shadowUpdateThreshold ) : 0, now, SHADOW_STARVE_FRAMES ) ) {
 			ext::LightBehavior::updateViews( *entities[idx].entity ); // drawn from where the light is now
 			entities[idx].due = true;
-			auto& drawn = entities[idx].entity->getComponent<ext::LightBehavior::Metadata>().drawn;
+			auto& drawn = entities[idx].entity->getComponent<ext::LightBehavior::State>().drawn;
 			drawn.frame = std::max<size_t>( now, 1 );
 			drawn.dirty = false;
 		}
@@ -489,7 +489,7 @@ namespace {
 
 	// every light, with the shadow map slots the backend assigns
 	void fillLightBuffer( uf::Object& self, SceneLights& lights ) {
-		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::ExtSceneBehavior::State>();
 		auto& entities = lights.entities;
 		constexpr uint32_t MODE_SPLIT = 0;
 		// `light.max` caps lit lights; off ones are in the buffer too, up to the shaders' per-tile list
@@ -500,7 +500,7 @@ namespace {
 		for ( uint32_t i = 0; i < entities.size(); ++i ) {
 			auto& info = entities[i];
 			uf::Entity* entity = info.entity;
-			auto& lightMetadata = entity->getComponent<ext::LightBehavior::Metadata>();
+			auto& lightMetadata = entity->getComponent<ext::LightBehavior::State>();
 			auto& lightCamera = entity->getComponent<pod::Camera>();
 			const uint32_t views = info.map ? lightMetadata.map.views : 1;
 			// a point light's 6 views are one cube entry, or deprecated 6 2D maps; else one entry per view
@@ -598,7 +598,7 @@ namespace {
 
 
 	void updateLights( uf::Object& self ) {
-		auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::ExtSceneBehavior::State>();
 		if ( uf::renderer::caps().lights ) { // a backend without lights has no light buffer
 			SceneLights lights;
 			gatherSceneLights( self, lights );
@@ -608,7 +608,7 @@ namespace {
 	}
 
 	// a frame's view and shading settings; the backend writes its passes' uniforms from them
-	void feedView( uf::Object& self, ext::ExtSceneBehavior::Metadata& metadata ) {
+	void feedView( uf::Object& self, ext::ExtSceneBehavior::State& metadata ) {
 		if ( !this->hasComponent<pod::SceneView>() ) return;
 		const auto id = this->getComponent<pod::SceneView>().id;
 		if ( !id ) return;
@@ -684,7 +684,7 @@ namespace {
 		// a map's 3D sky camera scale, for depth of field
 		{
 			auto* entity = ext::SkyCameraBehavior::of( *this );
-			settings.skyScale = entity ? entity->getComponent<ext::SkyCameraBehavior::Metadata>().scale : 0.0f;
+			settings.skyScale = entity ? entity->getComponent<ext::SkyCameraBehavior::State>().scale : 0.0f;
 		}
 		uf::renderer::setSettings( id, settings );
 	#if !UF_ENV_DREAMCAST
@@ -712,7 +712,7 @@ void ext::ExtSceneBehavior::tick( uf::Object& self ) {
 	uf::asset::processQueue();
 	uf::asset::processIO();
 	
-	auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::ExtSceneBehavior::State>();
 	uf::hook::call("game:Frame.Start");
 
 	accumulateFrames( metadata );
@@ -746,8 +746,8 @@ void ext::ExtSceneBehavior::destroy( uf::Object& self ) {
 }
 #undef this
 
-const uf::property::Table& ext::ExtSceneBehavior::Metadata::properties() {
-	using Self = ext::ExtSceneBehavior::Metadata;
+const uf::property::Table& ext::ExtSceneBehavior::State::properties() {
+	using Self = ext::ExtSceneBehavior::State;
 	static const auto table = uf::property::table<Self>( "scene", {
 		UF_PROPERTY( light.enabled, "light.enabled", "lighting on" ),
 		UF_PROPERTY( light.max, "light.max", "max lights (256 per tile)" ).range( 0, 256 ),
@@ -879,7 +879,7 @@ const uf::property::Table& uf::renderer::Post::properties() {
 namespace {
 	// view scale and sky box apply now; view creation settings on the next view
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::ExtSceneBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::ExtSceneBehavior::State>();
 		if ( ( property.changes & ext::ExtSceneBehavior::SCALE ) && self.hasComponent<pod::SceneView>() && self.getComponent<pod::SceneView>().id ) uf::renderer::setScale( self.getComponent<pod::SceneView>().id, metadata.framebuffer.scale );
 		if ( property.changes & ext::ExtSceneBehavior::SKY ) ::skyBox( self, metadata );
 	}
@@ -900,12 +900,12 @@ namespace {
 		}
 	}
 	// engine.scenes.lights: defaults for every scene's `light.*` properties
-	ext::ExtSceneBehavior::Metadata& lights() { static ext::ExtSceneBehavior::Metadata metadata; return metadata; }
-	const uf::property::Table& lightsTable() { static const auto table = uf::property::under( ext::ExtSceneBehavior::Metadata::properties(), "light", "lights" ); return table; }
+	ext::ExtSceneBehavior::State& lights() { static ext::ExtSceneBehavior::State metadata; return metadata; }
+	const uf::property::Table& lightsTable() { static const auto table = uf::property::under( ext::ExtSceneBehavior::State::properties(), "light", "lights" ); return table; }
 	static uf::StaticInitialization sceneProperties( []{
 		uf::settings::add( { "engine.scenes.lights", &::lightsTable(), &::lights(), "", {} } );
-		uf::property::bind<ext::ExtSceneBehavior::Metadata>( ::changed, ::upgrade );
+		uf::property::bind<ext::ExtSceneBehavior::State>( ::changed, ::upgrade );
 		// `exporter`: the same table a graph's description is read with
-		uf::property::bind( uf::property::Binding{ &uf::graph::Exporter::properties(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<ext::ExtSceneBehavior::Metadata>() ? (void*) &entity.getComponent<ext::ExtSceneBehavior::Metadata>().exporter : nullptr; }, nullptr } );
+		uf::property::bind( uf::property::Binding{ &uf::graph::Exporter::properties(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<ext::ExtSceneBehavior::State>() ? (void*) &entity.getComponent<ext::ExtSceneBehavior::State>().exporter : nullptr; }, nullptr } );
 	} );
 }

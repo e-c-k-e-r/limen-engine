@@ -24,13 +24,13 @@ UF_BEHAVIOR_REGISTER_CPP(ext::BakingBehavior)
 UF_BEHAVIOR_TRAITS_CPP(ext::BakingBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)
 void ext::BakingBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::BakingBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::BakingBehavior::State>();
 	if ( !uf::renderer::caps().bake ) {
 		UF_MSG_WARNING( "lightmap baking: the renderer cannot bake" );
 		return;
 	}
 	auto& scene = uf::scene::current();
-	auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::Metadata>();
+	auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::State>();
 
 	metadata.previous.lights = sceneMetadata.light.max;
 	metadata.previous.shadows = sceneMetadata.shadow.max;
@@ -44,12 +44,12 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 
 	// read after the scene's limits are set, so its `shadows` default is not theirs; its own `baking`, else its root's `graph.baking`
 	// an instance root's was read when the instance was created, over its import's
-	if ( !this->hasComponent<uf::graph::Instance>() && !uf::description::load( self, metadata ) ) uf::description::load( self, Metadata::ofGraph(), &metadata );
+	if ( !this->hasComponent<uf::graph::Instance>() && !uf::description::load( self, metadata ) ) uf::description::load( self, State::ofGraph(), &metadata );
 	ext::BakingBehavior::loaded( metadata );
 
 	this->addHook( "entity:PostInitialization.%UID%", [&](){
 		auto& scene = uf::scene::current();
-		auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::Metadata>();
+		auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::State>();
 		metadata.output = this->resolveURI( metadata.file, metadata.root );
 
 		uf::renderer::BakeDesc desc = metadata.desc;
@@ -71,14 +71,14 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 	metadata.start.at = uf::time::current + 2.0;
 }
 void ext::BakingBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::BakingBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::BakingBehavior::State>();
 	// start once the static lights it bakes are all present with maps drawn, or after waiting long enough
 	if ( !metadata.start.asked && metadata.start.at > 0 && uf::time::current >= metadata.start.at ) {
 		size_t lights = 0;
 		bool drawn = true;
 		for ( auto* entity : uf::scene::current().getGraph() ) {
-			if ( !entity->hasComponent<ext::LightBehavior::Metadata>() ) continue;
-			auto& light = entity->getComponent<ext::LightBehavior::Metadata>();
+			if ( !entity->hasComponent<ext::LightBehavior::State>() ) continue;
+			auto& light = entity->getComponent<ext::LightBehavior::State>();
 			if ( light.dynamic || light.type <= ext::LightBehavior::NONE || light.power * light.level <= 0 ) continue; // dynamic or dark: not baked
 			++lights;
 			if ( light.cast && light.map.enabled && light.drawn.frame == 0 ) drawn = false; // once requested it is drawn that frame or the next, before the bake pass, which is built a frame before it draws
@@ -86,7 +86,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 		if ( lights != metadata.start.lights ) { metadata.start.lights = lights; metadata.start.changed = uf::time::current; }
 		// the world box for a sun's map during the bake: the scene's model bounds now; a grown box restarts the settle
 		{
-			auto& world = uf::scene::current().getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world;
+			auto& world = uf::scene::current().getComponent<ext::ExtSceneBehavior::State>().shadow.world;
 			constexpr float big = std::numeric_limits<float>::max();
 			pod::AABB box{ .min = { big, big, big }, .max = { -big, -big, -big } };
 			uf::scene::current().process( [&]( uf::Entity* entity ) {
@@ -108,7 +108,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	}
 	if ( !metadata.bake || metadata.initialized.map ) return;
 	auto& scene = uf::scene::current();
-	auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::Metadata>();
+	auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::State>();
 
 	if ( !uf::renderer::baked( metadata.bake ) ) return;
 	if ( !metadata.accumulated ) {
@@ -179,14 +179,14 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 }
 void ext::BakingBehavior::render( uf::Object& self ){}
 void ext::BakingBehavior::destroy( uf::Object& self ){
-	auto& metadata = this->getComponent<ext::BakingBehavior::Metadata>();
-	if ( !metadata.initialized.map && uf::scene::current().hasComponent<ext::ExtSceneBehavior::Metadata>() ) uf::scene::current().getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world.covers = false; // abandoned before done
+	auto& metadata = this->getComponent<ext::BakingBehavior::State>();
+	if ( !metadata.initialized.map && uf::scene::current().hasComponent<ext::ExtSceneBehavior::State>() ) uf::scene::current().getComponent<ext::ExtSceneBehavior::State>().shadow.world.covers = false; // abandoned before done
 	uf::renderer::destroyBake( metadata.bake );
 	metadata.bake = 0;
 }
 #undef this
-const uf::property::Table& ext::BakingBehavior::Metadata::properties() {
-	using Self = ext::BakingBehavior::Metadata;
+const uf::property::Table& ext::BakingBehavior::State::properties() {
+	using Self = ext::BakingBehavior::State;
 	static const auto table = uf::property::table<Self>( "baking", {
 		UF_PROPERTY( size, "baking.resolution", "lightmap size, texels" ),
 		UF_PROPERTY( max.layers, "baking.layers", "lightmap count" ).min( 1 ),
@@ -222,17 +222,17 @@ namespace {
 	}
 	// a root's baker reads its `graph.baking`, present whether it bakes or not, see uf::graph::instantiate; any other baker its own `baking`
 	static uf::StaticInitialization bakingProperties( []{
-		using Metadata = ext::BakingBehavior::Metadata;
+		using State = ext::BakingBehavior::State;
 		// settings, not recorded
-		uf::property::Binding own{ &Metadata::properties(), []( uf::Entity& e ) -> void* { return e.hasComponent<Metadata>() && !e.hasComponent<uf::graph::Instance>() ? (void*) &e.getComponent<Metadata>() : nullptr; }, nullptr, ::upgrade };
+		uf::property::Binding own{ &State::properties(), []( uf::Entity& e ) -> void* { return e.hasComponent<State>() && !e.hasComponent<uf::graph::Instance>() ? (void*) &e.getComponent<State>() : nullptr; }, nullptr, ::upgrade };
 		own.recorded = false;
 		uf::property::bind( own );
 		// `enabled` changed: active follows it, whatever the lightmaps set, and redraws
-		uf::property::Binding graphs{ &Metadata::ofGraph(), []( uf::Entity& e ) -> void* {
-			return e.hasComponent<uf::graph::Instance>() && e.hasComponent<Metadata>() ? (void*) &e.getComponent<Metadata>() : nullptr;
+		uf::property::Binding graphs{ &State::ofGraph(), []( uf::Entity& e ) -> void* {
+			return e.hasComponent<uf::graph::Instance>() && e.hasComponent<State>() ? (void*) &e.getComponent<State>() : nullptr;
 		}, []( uf::Entity& e, const uf::property::Property& property ) {
-			if ( !( property.changes & Metadata::BAKE ) || !e.hasComponent<uf::graph::Instance>() || !e.hasComponent<Metadata>() ) return;
-			auto& metadata = e.getComponent<Metadata>();
+			if ( !( property.changes & State::BAKE ) || !e.hasComponent<uf::graph::Instance>() || !e.hasComponent<State>() ) return;
+			auto& metadata = e.getComponent<State>();
 			metadata.active = metadata.enabled;
 			uf::graph::redraw( e );
 		} };
@@ -240,12 +240,12 @@ namespace {
 		uf::property::bind( graphs );
 		// its output is written beside the model and read from there, and a recreated baker bakes again: records keep nothing of it,
 		// and it does not make its entity unrecordable
-		uf::record::allow( TYPE_HASH( Metadata ) );
+		uf::record::allow( TYPE_HASH( State ) );
 	} );
 }
 
-const uf::property::Table& ext::BakingBehavior::Metadata::ofGraph() {
-	using Self = ext::BakingBehavior::Metadata;
+const uf::property::Table& ext::BakingBehavior::State::ofGraph() {
+	using Self = ext::BakingBehavior::State;
 	static const auto table = []{
 		auto t = uf::property::prefixed( properties(), "graph", "graph.baking" );
 		std::erase_if( t.properties, []( const uf::property::Property& property ) { return property.name == "graph.baking.resolution"; } );
@@ -256,6 +256,6 @@ const uf::property::Table& ext::BakingBehavior::Metadata::ofGraph() {
 	return table;
 }
 // at least one layer
-void ext::BakingBehavior::loaded( Metadata& m ) {
+void ext::BakingBehavior::loaded( State& m ) {
 	m.max.layers = std::max<size_t>( m.max.layers, 1 );
 }

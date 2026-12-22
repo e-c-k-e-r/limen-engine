@@ -24,13 +24,13 @@ UF_BEHAVIOR_TRAITS_CPP(ext::RegionChunkBehavior, ticks = true, renders = false, 
 #define this (&self)
 namespace {
 	void load( uf::Object& self, const pod::Image& image ) {
-		auto& metadata = this->getComponent<ext::RegionChunkBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::RegionChunkBehavior::State>();
 
 		auto& mesh = this->getComponent<uf::Mesh>();
 		
 
 		auto& region = this->getParent();
-		auto& regionMetadata = region.getComponent<ext::RegionBehavior::Metadata>();
+		auto& regionMetadata = region.getComponent<ext::RegionBehavior::State>();
 		
 		// logic to load from disk here // logic to generate terrain here
 
@@ -63,7 +63,7 @@ namespace {
 	}
 }
 void ext::RegionChunkBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::RegionChunkBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::RegionChunkBehavior::State>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	
 	this->addHook( "asset:Load.%UID%", [&](pod::payloads::assetLoad& payload){
@@ -84,13 +84,13 @@ void ext::RegionChunkBehavior::tick( uf::Object& self ) {}
 void ext::RegionChunkBehavior::render( uf::Object& self ){}
 void ext::RegionChunkBehavior::destroy( uf::Object& self ){}
 #undef this
-const uf::property::Table& ext::RegionChunkBehavior::Metadata::properties() {
-	using Self = ext::RegionChunkBehavior::Metadata;
+const uf::property::Table& ext::RegionChunkBehavior::State::properties() {
+	using Self = ext::RegionChunkBehavior::State;
 	static const auto table = uf::property::table<Self>( "region chunk", {
 		UF_PROPERTY( index, "region.index", "grid cell" ),
 	} );
 	return table;
 }
 namespace {
-	static uf::StaticInitialization regionChunkProperties( []{ uf::property::bind<ext::RegionChunkBehavior::Metadata>(); } );
+	static uf::StaticInitialization regionChunkProperties( []{ uf::property::bind<ext::RegionChunkBehavior::State>(); } );
 }

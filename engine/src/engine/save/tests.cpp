@@ -23,7 +23,7 @@ namespace {
 
 // a save of the scene as it is: a pack whose manifest says what to load and when, holding the scene's records; Load Game lists it
 TEST_WHEN(Save_ASaveIsAPackThatSaysWhatToLoadAndHoldsTheRecords, !uf::scene::scenes.empty(), {
-	const auto& loaded = uf::scene::current().getComponent<uf::SceneBehavior::Metadata>();
+	const auto& loaded = uf::scene::current().getComponent<uf::SceneBehavior::State>();
 	const auto report = uf::save::write( "zz_save_test" );
 	EXPECT_TRUE( report.why.empty() );
 	EXPECT_EQ( report.save.file, uf::stl::string( "user://saves/zz_save_test.pack" ) );
@@ -100,7 +100,7 @@ TEST_WHEN(Save_ASpawnAndThePlayerGivenWhatASaveKeptSayTheSameAgain, !uf::scene::
 	const auto* recorded = reader.find( "records" );
 	EXPECT_TRUE( recorded && reader.read( *recorded, records ) );
 	uf::stl::vector<uf::record::Entry> entries;
-	const auto& loaded = scene.getComponent<uf::SceneBehavior::Metadata>();
+	const auto& loaded = scene.getComponent<uf::SceneBehavior::State>();
 	EXPECT_TRUE( uf::record::unarchive( records, loaded.map.empty() ? loaded.name : loaded.name + " " + loaded.map, entries ) );
 	const auto entry = std::find_if( entries.begin(), entries.end(), [&]( const uf::record::Entry& e ) { return e.id == id; } );
 	EXPECT_TRUE( entry != entries.end() );
@@ -121,7 +121,7 @@ TEST_WHEN(Save_ASpawnAndThePlayerGivenWhatASaveKeptSayTheSameAgain, !uf::scene::
 	EXPECT_TRUE( uf::description::spawnOf( *again, second ) );
 	EXPECT_TRUE( second.id == first.id && second.parent == first.parent && second.source == first.source && second.description == first.description );
 	EXPECT_TRUE( uf::record::captureSpawned( *again ).bytes == record.bytes );
-	EXPECT_EQ( again->getComponent<uf::ObjectBehavior::Metadata>().hooks.queue.size(), size_t(1) );
+	EXPECT_EQ( again->getComponent<uf::ObjectBehavior::State>().hooks.queue.size(), size_t(1) );
 	again->queueDeletion();
 
 	auto& player = scene.getPlayer();

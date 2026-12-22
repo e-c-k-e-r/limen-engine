@@ -37,8 +37,8 @@ namespace {
 
 	// a node's is rebuilt with its node, a root's model with it; a sound restarts, a light relights
 	uf::stl::unordered_set<TYPE_HASH_T>& allowedSet() {
-		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::Metadata ), TYPE_HASH( uf::LuaBehavior::Metadata ), TYPE_HASH( uf::GraphNodeBehavior::Metadata ),
-			TYPE_HASH( uf::GraphBehavior::Metadata ), TYPE_HASH( ext::AudioEmitterBehavior::Metadata ), TYPE_HASH( ext::LightBehavior::Metadata ) };
+		static auto* set = new uf::stl::unordered_set<TYPE_HASH_T>{ TYPE_HASH( uf::ObjectBehavior::State ), TYPE_HASH( uf::LuaBehavior::State ), TYPE_HASH( uf::GraphNodeBehavior::State ),
+			TYPE_HASH( uf::GraphBehavior::State ), TYPE_HASH( ext::AudioEmitterBehavior::State ), TYPE_HASH( ext::LightBehavior::State ) };
 		return *set;
 	}
 	std::mutex& allowedMutex() { static auto* mutex = new std::mutex; return *mutex; }
@@ -98,7 +98,7 @@ namespace {
 	}
 
 	// the hook queue's section (ObjectBehavior's metadata holds the queue) and the scripts' declared properties'
-	uint32_t queueSection() { return uf::record::sectionOf( TYPE_HASH( uf::ObjectBehavior::Metadata ) ); }
+	uint32_t queueSection() { return uf::record::sectionOf( TYPE_HASH( uf::ObjectBehavior::State ) ); }
 	uint32_t declaredSection() { return uf::record::sectionOf( TYPE_HASH( uf::property::Declarations ) ); }
 	using Entity = pod::Resolvable<uf::Entity>;
 	bool refers( const uf::property::Property& property ) { return property.codec == &uf::property::codecOf<Entity>(); }
@@ -133,7 +133,7 @@ namespace {
 
 	// a queued hook as a record says it, its time aside: its name (its text, else its hash) and its payload (nothing, a described one's properties, a
 	// script's value); false: a payload a record cannot say, C++'s with no property table
-	using Queued = uf::ObjectBehavior::Metadata::Queued;
+	using Queued = uf::ObjectBehavior::State::Queued;
 	enum : uint8_t { BY_NAME = 1, DESCRIBED = 2, SCRIPTED = 4 };
 	bool said( const Queued& q, uf::record::Writer& out ) {
 		const auto& payload = q.userdata;
@@ -180,8 +180,8 @@ namespace {
 	// its hook queue: each queued hook's time left and what it says; an asset's load is its making's, queued again as it is made. False: one says what
 	// a record cannot (a spawned one's left out)
 	bool packQueue( uf::Object& entity, uf::record::Writer& out, bool spawned ) {
-		if ( !entity.hasComponent<uf::ObjectBehavior::Metadata>() ) return true;
-		const auto& queue = entity.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
+		if ( !entity.hasComponent<uf::ObjectBehavior::State>() ) return true;
+		const auto& queue = entity.getComponent<uf::ObjectBehavior::State>().hooks.queue;
 		uf::record::Writer entries;
 		entries.references = out.references;
 		size_t count = 0;
@@ -202,7 +202,7 @@ namespace {
 	// a record's hook queue queued again, each with its time left; one it holds already (its making queued it again, or the record was given before)
 	// is not queued twice
 	void requeue( uf::Object& entity, uf::record::Reader& in ) {
-		auto& queue = entity.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
+		auto& queue = entity.getComponent<uf::ObjectBehavior::State>().hooks.queue;
 		uf::stl::vector<uf::stl::vector<uint8_t>> held;
 		for ( const auto& q : queue ) if ( uf::stl::vector<uint8_t> key; ::keyOf( q, key ) ) held.emplace_back( std::move( key ) );
 		const uint64_t count = in.varint();
@@ -346,7 +346,7 @@ void uf::record::taken( uf::Object& entity ) {
 	for ( uf::Entity* at = &entity.getParent(); at; at = at->hasParent() ? &at->getParent() : nullptr ) {
 		const auto* above = uf::description::originOf( *at );
 		if ( !above || !above->spawn ) continue;
-		if ( at->hasComponent<uf::ObjectBehavior::Metadata>() && at->getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return;
+		if ( at->hasComponent<uf::ObjectBehavior::State>() && at->getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return;
 		break;
 	}
 	const auto id = uf::description::idOf( entity );
@@ -432,8 +432,8 @@ static uf::record::Capture take( uf::Object& entity, const pod::Transform<>* at 
 		}
 	}
 #if UF_USE_LUA
-	if ( entity.hasComponent<uf::LuaBehavior::Metadata>() ) {
-		auto& lua = entity.getComponent<uf::LuaBehavior::Metadata>();
+	if ( entity.hasComponent<uf::LuaBehavior::State>() ) {
+		auto& lua = entity.getComponent<uf::LuaBehavior::State>();
 		// every script that ran must pack its state, or the record is incomplete (a spawned one's: what they say is said)
 		if ( lua.packs.size() < lua.scripts && !spawned ) return complex( "a script that does not say what it holds" );
 		bool any = false, said = true;
@@ -510,8 +510,8 @@ bool uf::record::apply( uf::Object& entity, const uf::stl::vector<uint8_t>& byte
 
 bool uf::record::ready( uf::Object& entity ) {
 #if UF_USE_LUA
-	if ( entity.hasComponent<uf::LuaBehavior::Metadata>() ) {
-		auto& lua = entity.getComponent<uf::LuaBehavior::Metadata>();
+	if ( entity.hasComponent<uf::LuaBehavior::State>() ) {
+		auto& lua = entity.getComponent<uf::LuaBehavior::State>();
 		return lua.scripts > 0 && lua.packs.size() >= lua.scripts;
 	}
 #endif
@@ -524,8 +524,8 @@ bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& byt
 	::resolve( parsed.references );
 #if UF_USE_LUA
 	if ( parsed.flags & SCRIPTS ) {
-		if ( !entity.hasComponent<uf::LuaBehavior::Metadata>() ) return false;
-		auto& lua = entity.getComponent<uf::LuaBehavior::Metadata>();
+		if ( !entity.hasComponent<uf::LuaBehavior::State>() ) return false;
+		auto& lua = entity.getComponent<uf::LuaBehavior::State>();
 		const uint64_t count = parsed.scripts.varint();
 		for ( uint64_t i = 0; i < count && parsed.scripts.ok(); ++i ) {
 			if ( parsed.scripts.u8() == 0 ) continue;

@@ -40,7 +40,7 @@ namespace uf {
 		void UF_API rebody( uf::Object& ); // rebuilt from the current metadata
 		void UF_API media( uf::Object& ); // its volumes, from metadata `medium`
 		bool UF_API fitsItsModel( uf::Object& );
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			// its body per `physics`; unset fields take the physics defaults of pod::PhysicsBody and pod::PhysicsMaterial
 			struct Physics {
 				uint8_t type = NONE; // Shape
@@ -120,9 +120,9 @@ namespace uf {
 			static const uf::property::Table& properties();
 		);
 		// built by its graph from its mesh or collision model
-		inline bool ofItsMesh( const Metadata::Physics& physics ) { return physics.type == MESH || physics.type == HULL; }
+		inline bool ofItsMesh( const State::Physics& physics ) { return physics.type == MESH || physics.type == HULL; }
 		// its physics description, read from its description when not yet initialized: a graph node whose mesh arrived first
-		const Metadata::Physics& UF_API physicsOf( uf::Object& );
-		void UF_API configure( pod::PhysicsBody&, const Metadata::Physics& ); // applies gravity, material, damping and rotation settings
+		const State::Physics& UF_API physicsOf( uf::Object& );
+		void UF_API configure( pod::PhysicsBody&, const State::Physics& ); // applies gravity, material, damping and rotation settings
 	}
 }

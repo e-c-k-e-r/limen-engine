@@ -7,7 +7,7 @@
 #include <algorithm>
 
 bool uf::damage::apply( uf::Entity& target, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
-	if ( amount == 0.0f || !target.hasComponent<ext::HealthBehavior::Metadata>() ) return false;
+	if ( amount == 0.0f || !target.hasComponent<ext::HealthBehavior::State>() ) return false;
 	return ext::HealthBehavior::hurt( target.as<uf::Object>(), amount, kind, inflictor, attacker );
 }
 size_t uf::damage::contacts( uf::Object& self, float amount, uint32_t kind ) {

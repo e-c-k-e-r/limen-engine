@@ -9,7 +9,7 @@ namespace uf {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		UF_BEHAVIOR_DEFINE_TRAITS();
 		UF_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA();
+		UF_BEHAVIOR_DEFINE_STATE();
 	}
 	// a graph node's entity, bound first by uf::graph::make: draw overrides, object, a body sized from its mesh when unset,
 	// a delta-placed joint held in place; its graph through its Part
@@ -17,6 +17,6 @@ namespace uf {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		UF_BEHAVIOR_DEFINE_TRAITS();
 		UF_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA();
+		UF_BEHAVIOR_DEFINE_STATE();
 	}
 }

@@ -20,7 +20,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::BreakableBehavior, ticks = true, renders = false, th
 #define this (&self)
 
 namespace {
-	using Metadata = ext::BreakableBehavior::Metadata;
+	using State = ext::BreakableBehavior::State;
 	using Kind = uf::io::Kind;
 	using Collider = pod::Collider;
 
@@ -34,7 +34,7 @@ namespace {
 	float massOf( const pod::PhysicsBody* body ) { return body && body->inverseMass > 0.0f ? 1.0f / body->inverseMass : 0.0f; }
 
 	// broken: hidden and out of the physics world once its instance and body exist; true when done
-	bool gone( uf::Object& self, Metadata& m ) {
+	bool gone( uf::Object& self, State& m ) {
 		if ( m.run.shown == 0 ) return true;
 		bool hidden = true, unbodied = true;
 		uf::Object* root = NULL;
@@ -46,21 +46,21 @@ namespace {
 		if ( auto* body = ::bodyOf( self ) ) {
 			uf::physics::setColliderCategory( *body, (uint32_t) Collider::CATEGORY_NONE );
 			if ( body->inverseMass > 0.0f ) uf::physics::freeze( *body );
-		} else unbodied = !self.hasComponent<uf::ObjectBehavior::Metadata>() || self.getComponent<uf::ObjectBehavior::Metadata>().physics.type == uf::ObjectBehavior::NONE;
+		} else unbodied = !self.hasComponent<uf::ObjectBehavior::State>() || self.getComponent<uf::ObjectBehavior::State>().physics.type == uf::ObjectBehavior::NONE;
 		if ( hidden && unbodied ) m.run.shown = 0;
 		return m.run.shown == 0;
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) { entity.wake(); }
-	static uf::StaticInitialization breakableProperties( []{ uf::property::bind<ext::BreakableBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization breakableProperties( []{ uf::property::bind<ext::BreakableBehavior::State>( ::changed ); } );
 }
 
 bool ext::BreakableBehavior::breaks( uf::Object& self, size_t breaker ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( m.run.broken ) return false;
 	m.run.broken = true;
 	m.run.breaker = breaker;
-	if ( this->hasComponent<ext::HealthBehavior::Metadata>() ) this->getComponent<ext::HealthBehavior::Metadata>().run.dead = true; // no health left
+	if ( this->hasComponent<ext::HealthBehavior::State>() ) this->getComponent<ext::HealthBehavior::State>().run.dead = true; // no health left
 	// as in Source: not solid during its OnBreak, gone after
 	::gone( self, m );
 	uf::io::fire( self, "OnBreak", {}, breaker );
@@ -69,7 +69,7 @@ bool ext::BreakableBehavior::breaks( uf::Object& self, size_t breaker ) {
 	return true;
 }
 bool ext::BreakableBehavior::hit( uf::Object& self, uf::Entity& other, float approach ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( m.run.broken || !m.impact || &other == &self ) return false;
 	const auto* body = ::bodyComponent( other );
 	if ( body && ( body->collider.category & Collider::CATEGORY_PLAYER ) ) return false; // the player walking or running into it does not break it
@@ -79,8 +79,8 @@ bool ext::BreakableBehavior::hit( uf::Object& self, uf::Entity& other, float app
 	if ( mass <= 0.0f ) return false;
 	const size_t by = other.uid();
 	if ( m.immediate ) {
-		if ( !this->hasComponent<ext::HealthBehavior::Metadata>() ) return breaks( self, by );
-		const float health = this->getComponent<ext::HealthBehavior::Metadata>().health;
+		if ( !this->hasComponent<ext::HealthBehavior::State>() ) return breaks( self, by );
+		const float health = this->getComponent<ext::HealthBehavior::State>().health;
 		return uf::damage::apply( self, health + 1.0f, uf::damage::CRUSH, by, by );
 	}
 	if ( approach < m.minSpeed ) return false;
@@ -88,19 +88,19 @@ bool ext::BreakableBehavior::hit( uf::Object& self, uf::Entity& other, float app
 }
 
 void ext::BreakableBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
 	// breaks when its health runs out
-	if ( this->hasComponent<ext::HealthBehavior::Metadata>() ) this->getComponent<ext::HealthBehavior::Metadata>().run.died = []( uf::Object& e, size_t by ) { breaks( e, by ); };
+	if ( this->hasComponent<ext::HealthBehavior::State>() ) this->getComponent<ext::HealthBehavior::State>().run.died = []( uf::Object& e, size_t by ) { breaks( e, by ); };
 
 	uf::io::declare( self, uf::io::Input{ "Break", Kind::NONE, "it breaks", []( uf::Entity& e, const uf::io::Message& msg ) { breaks( e.as<uf::Object>(), msg.activator ? msg.activator : msg.caller ); } } );
 	uf::io::declare( self, uf::io::Output{ "OnBreak", Kind::NONE, "it breaks (by what broke it)" } );
 }
 void ext::BreakableBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	// broken: gone once its instance and body exist, asleep after
 	if ( m.run.broken ) { if ( ::gone( self, m ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token ); return; }
 	// an impact per new contact since the last physics step
@@ -121,8 +121,8 @@ void ext::BreakableBehavior::render( uf::Object& self ) {}
 void ext::BreakableBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::BreakableBehavior::Metadata::properties() {
-	using Self = ext::BreakableBehavior::Metadata;
+const uf::property::Table& ext::BreakableBehavior::State::properties() {
+	using Self = ext::BreakableBehavior::State;
 	static const auto table = uf::property::table<Self>( "breakable", {
 		UF_PROPERTY( impact, "breakable.impact", "impacts hurt it" ),
 		UF_PROPERTY( minSpeed, "breakable.minSpeed", "min impact speed, m/s" ).min( 0 ),
@@ -133,30 +133,30 @@ const uf::property::Table& ext::BreakableBehavior::Metadata::properties() {
 	return table;
 }
 // a record keeps that it is broken: restored gone, without its OnBreak or sound
-void ext::BreakableBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::BreakableBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.broken ) return;
 	writer.u8( 1 );
 }
-void ext::BreakableBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::BreakableBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t flag = reader.u8();
 	if ( !reader.ok() || flag != 1 ) return;
 	run.broken = true;
 	run.shown = -1;
-	if ( self.hasComponent<ext::HealthBehavior::Metadata>() ) self.getComponent<ext::HealthBehavior::Metadata>().run.dead = true;
+	if ( self.hasComponent<ext::HealthBehavior::State>() ) self.getComponent<ext::HealthBehavior::State>().run.dead = true;
 	self.wake();
 }
 
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h: broken
-UF_LUA_NATIVE( ext::BreakableBehavior, Metadata )
-UF_LUA_REGISTER_COMPONENT(ext::BreakableBehavior::Metadata)
+UF_LUA_NATIVE( ext::BreakableBehavior, State )
+UF_LUA_REGISTER_COMPONENT(ext::BreakableBehavior::State)
 namespace {
 	namespace binds {
-		bool broken( const ext::BreakableBehavior::Metadata& m ) { return m.run.broken; }
+		bool broken( const ext::BreakableBehavior::State& m ) { return m.run.broken; }
 	}
 	static uf::StaticInitialization nativeBreakableBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
-			ext::lua::native::Class<ext::BreakableBehavior::Metadata>( ext::lua::state.lua_state(), "BreakableBehavior::Metadata" )
+			ext::lua::native::Class<ext::BreakableBehavior::State>( ext::lua::state.lua_state(), "BreakableBehavior::State" )
 				.method<&binds::broken>( "broken" )
 				.done();
 		} );

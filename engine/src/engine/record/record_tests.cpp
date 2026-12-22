@@ -222,7 +222,7 @@ TEST(Record_AnEntityWhoseScriptsAllPackTheirStateIsRecordedWithIt, {
 	sol::state& lua = ext::lua::state;
 	lua.script( "record_test_state = 2; record_test_at = 0.75; function record_test_pack() return { state = record_test_state, at = record_test_at } end; function record_test_unpack( t ) record_test_state = t.state; record_test_at = t.at end; function record_test_nothing() end" );
 	uf::Object entity;
-	auto& metadata = entity.getComponent<uf::LuaBehavior::Metadata>();
+	auto& metadata = entity.getComponent<uf::LuaBehavior::State>();
 	// a script ran without a pack: it cannot be unloaded
 	metadata.scripts = 1;
 	EXPECT_TRUE( uf::record::capture( entity, entity.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::COMPLEX );
@@ -397,9 +397,9 @@ TEST(Record_ARootRaggedAsItRunsIsRaggedAgainWhenItsSaveIsLoaded, {
 
 // a root with the baker's behavior is still recordable: its bakes are written beside its graph, `test Record`
 TEST(Record_ARootThatBakesIsStillRecordable, {
-	EXPECT_TRUE( uf::record::allowed( TYPE_HASH( ext::BakingBehavior::Metadata ) ) );
+	EXPECT_TRUE( uf::record::allowed( TYPE_HASH( ext::BakingBehavior::State ) ) );
 	uf::Object root;
-	root.addBehavior( pod::Behavior{ .type = TYPE( ext::BakingBehavior::Metadata ) } );
+	root.addBehavior( pod::Behavior{ .type = TYPE( ext::BakingBehavior::State ) } );
 	EXPECT_TRUE( uf::record::capture( root, root.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
 })
 
@@ -413,7 +413,7 @@ TEST(Record_ARootThatBakesIsStillRecordable, {
 
 namespace {
 	struct RecordQueueUnsaid { int said = 0; }; // a payload with no property table
-	uf::stl::vector<uf::ObjectBehavior::Metadata::Queued>& queueOf( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue; }
+	uf::stl::vector<uf::ObjectBehavior::State::Queued>& queueOf( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::State>().hooks.queue; }
 }
 
 // a hook queued with a delay is in its record: its name's text, its payload and its time left; given to another entity it runs once, when due,

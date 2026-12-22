@@ -16,7 +16,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			bool impact = true; // hits damage it
 			float minSpeed = 4.5f; // m/s, slower hits do nothing
 			float scale = 1.0f; // of an impact's damage

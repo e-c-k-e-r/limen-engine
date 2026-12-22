@@ -13,7 +13,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			pod::Vector2ui size = {};
 
 			uf::stl::string file = ""; // lightmap path under root, %i: the layer
@@ -60,6 +60,6 @@ namespace ext {
 			static const uf::property::Table& ofGraph();
 		);
 		// derived state, once its description is read
-		void UF_API loaded( Metadata& );
+		void UF_API loaded( State& );
 	}
 }

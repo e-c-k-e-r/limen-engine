@@ -48,12 +48,12 @@ namespace {
 		for ( auto& script : functions ) call( self, script );
 	}
 	// run tick closures minus sleepers, token read first so a wake during the tick is not missed
-	void invokeTicks( uf::Object& self, uf::LuaBehavior::Metadata& metadata ) {
+	void invokeTicks( uf::Object& self, uf::LuaBehavior::State& metadata ) {
 		const uint32_t token = self.wakeToken();
 		auto& functions = metadata.tick;
 		bool allAsleep = !functions.empty();
 		for ( size_t i = 0; i < functions.size(); ++i ) {
-			uf::LuaBehavior::Metadata::TickOptions* options = i < metadata.tickOptions.size() ? &metadata.tickOptions[i] : NULL;
+			uf::LuaBehavior::State::TickOptions* options = i < metadata.tickOptions.size() ? &metadata.tickOptions[i] : NULL;
 			if ( options && options->sleeps && options->sleptAt == token ) continue; // asleep
 			const double asked = call( self, functions[i] );
 			if ( options && options->sleeps && asked >= 0.0 ) {
@@ -81,7 +81,7 @@ void uf::LuaBehavior::initialize( uf::Object& self ) {
 		auto& loaded = uf::asset::get<ext::lua::Script>( payload.filename );
 		if ( !loaded.env.valid() ) ext::lua::script( loaded.file, loaded );
 		auto script = loaded;
-		++this->getComponent<uf::LuaBehavior::Metadata>().scripts;
+		++this->getComponent<uf::LuaBehavior::State>().scripts;
 		script.env["ent"] = &this->as<uf::Object>();
 		uf::description::Making making; // what its first run makes is its entity's, made again with it
 		ext::lua::run( script );
@@ -98,20 +98,20 @@ void uf::LuaBehavior::initialize( uf::Object& self ) {
 	*/
 	});
 
-	auto& metadata = self.getComponent<uf::LuaBehavior::Metadata>();
+	auto& metadata = self.getComponent<uf::LuaBehavior::State>();
 	::invoke( self, metadata.initialize );
 #endif
 }
 void uf::LuaBehavior::destroy( uf::Object& self ) {
-	auto& metadata = self.getComponent<uf::LuaBehavior::Metadata>();
+	auto& metadata = self.getComponent<uf::LuaBehavior::State>();
 	::invoke( self, metadata.destroy );
 }
 void uf::LuaBehavior::tick( uf::Object& self ) {
-	auto& metadata = self.getComponent<uf::LuaBehavior::Metadata>();
+	auto& metadata = self.getComponent<uf::LuaBehavior::State>();
 	::invokeTicks( self, metadata );
 }
 void uf::LuaBehavior::render( uf::Object& self ) {
-	auto& metadata = self.getComponent<uf::LuaBehavior::Metadata>();
+	auto& metadata = self.getComponent<uf::LuaBehavior::State>();
 	::invoke( self, metadata.tick );
 }
 #undef this

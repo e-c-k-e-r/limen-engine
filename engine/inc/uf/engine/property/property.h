@@ -26,8 +26,8 @@ namespace uf { class Entity; }
 // a struct's properties: each field's JSON path, its allowed values, and what a change of it rebuilds
 // the struct is the runtime truth; JSON is its storage: load reads it, save writes what differs from the defaults
 //
-//	const uf::property::Table& Metadata::properties() {
-//		using Self = Metadata;
+//	const uf::property::Table& State::properties() {
+//		using Self = State;
 //		static const auto table = uf::property::table<Self>( "light", {
 //			UF_PROPERTY( power, "light.power", "how bright" ).min( 0 ),
 //			UF_PROPERTY( type, "light.type", "what it is" ).named( { { "point", 1 }, { "spot", 2 }, { "directional", 4 } } ).effects( MAP ),

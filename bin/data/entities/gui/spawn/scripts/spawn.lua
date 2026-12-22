@@ -134,7 +134,7 @@ ent:bind( "tick", function()
 	was = held
 	if quiet > 0 then quiet = quiet - 1 end
 	if not shown then
-		local state = player:getComponent( "PlayerInputBehavior::Metadata" )
+		local state = player:getComponent( "PlayerInputBehavior::State" )
 		if held and state and state.control then open( true ) end
 	elseif locked then if pressed then open( false ) end
 	elseif not held then open( false ) end

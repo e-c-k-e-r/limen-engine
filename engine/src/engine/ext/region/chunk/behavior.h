@@ -12,7 +12,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			pod::Vector3i index; // its cell in the region's grid, set by the region on creation
 
 			static const uf::property::Table& properties();

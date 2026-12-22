@@ -40,7 +40,7 @@ namespace {
 	uf::stl::vector<uf::property::Unclaimed>& reports() { static uf::stl::vector<uf::property::Unclaimed> list; return list; }
 	// what it was loaded as, else its name
 	uf::stl::string nameOf( uf::Entity& scene ) {
-		const auto* loadedAs = scene.hasComponent<uf::SceneBehavior::Metadata>() ? &scene.getComponent<uf::SceneBehavior::Metadata>().name : nullptr;
+		const auto* loadedAs = scene.hasComponent<uf::SceneBehavior::State>() ? &scene.getComponent<uf::SceneBehavior::State>().name : nullptr;
 		return loadedAs && !loadedAs->empty() ? *loadedAs : scene.name();
 	}
 }

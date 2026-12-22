@@ -99,9 +99,9 @@ namespace uf {
 }
 
 // what `pack` and `unpack` in a behavior's metadata bind in `initialize`
-#define UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( METADATA ) {\
-	const uint32_t section = uf::record::sectionOfName( TYPE_NAME( TYPE_SANITIZE( decltype(METADATA) ) ) );\
-	uf::record::allow( TYPE_HASH( decltype(METADATA) ) );\
-	this->addHook( "record:Pack.%UID%", [&, section]( uf::record::Payload& payload ){ payload.write( section, [&]( uf::record::Writer& writer ){ METADATA.pack( self, writer ); } ); });\
-	this->addHook( "record:Unpack.%UID%", [&, section]( uf::record::Payload& payload ){ payload.read( section, [&]( uf::record::Reader& reader ){ METADATA.unpack( self, reader ); } ); });\
+#define UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( STATE ) {\
+	const uint32_t section = uf::record::sectionOfName( TYPE_NAME( TYPE_SANITIZE( decltype(STATE) ) ) );\
+	uf::record::allow( TYPE_HASH( decltype(STATE) ) );\
+	this->addHook( "record:Pack.%UID%", [&, section]( uf::record::Payload& payload ){ payload.write( section, [&]( uf::record::Writer& writer ){ STATE.pack( self, writer ); } ); });\
+	this->addHook( "record:Unpack.%UID%", [&, section]( uf::record::Payload& payload ){ payload.read( section, [&]( uf::record::Reader& reader ){ STATE.unpack( self, reader ); } ); });\
 }

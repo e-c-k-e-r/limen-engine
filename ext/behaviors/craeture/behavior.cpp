@@ -59,7 +59,7 @@ namespace {
 			pod::Vector4f indices;
 		};
 
-		auto root = json["root"].as( this->getComponent<uf::ObjectBehavior::Metadata>().system.root );
+		auto root = json["root"].as( this->getComponent<uf::ObjectBehavior::State>().system.root );
 
 		auto ib_buffer = uf::io::readAsBuffer( root + "/" + json["ib_buffer"].as<uf::stl::string>() );
 		auto ib_buffer_start = (uint32_t*) ib_buffer.data();
@@ -132,7 +132,7 @@ void ext::CraetureBehavior::initialize( uf::Object& self ) {
 	});
 */
 
-	auto& metadata = this->getComponent<ext::CraetureBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::CraetureBehavior::State>();
 
 	// (what its description says that nothing claims: its script's, and this)
 	uf::Serializer said = uf::description::pendingOf( self );
@@ -141,7 +141,7 @@ void ext::CraetureBehavior::initialize( uf::Object& self ) {
 	}
 }
 void ext::CraetureBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::CraetureBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::CraetureBehavior::State>();
 
 	if ( this->hasComponent<uf::graph::Instance>() && metadata.animation != "" ) {
 		pod::payloads::QueueAnimationPayload payload;

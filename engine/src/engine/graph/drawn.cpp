@@ -66,7 +66,7 @@ namespace {
 		}
 		state.skinned = defaults.skinned;
 		state.instanced = !defaults.separate;
-		state.baking = root.hasComponent<ext::BakingBehavior::Metadata>() && root.getComponent<ext::BakingBehavior::Metadata>().active;
+		state.baking = root.hasComponent<ext::BakingBehavior::State>() && root.getComponent<ext::BakingBehavior::State>().active;
 
 		// shaders
 		const auto& shaders = defaults.shaders;

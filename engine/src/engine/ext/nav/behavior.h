@@ -17,7 +17,7 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		// the scene's navigation mesh, where characters ask for a way
 		// on the map's root or any entity of the scene; the mesh is in the map's space
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct {
 				uf::stl::string file = "";
 				float radius = 0.3f;

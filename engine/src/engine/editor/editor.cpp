@@ -301,7 +301,7 @@ namespace {
 	uf::stl::string sceneName() {
 		if ( uf::scene::scenes.empty() ) return "";
 		auto& scene = uf::scene::current();
-		return scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
+		return scene.hasComponent<uf::SceneBehavior::State>() ? scene.getComponent<uf::SceneBehavior::State>().name : uf::stl::string( "" );
 	}
 
 	// the floor grid (y = 0) around the point under the eye, a power of ten apart suited to the eye's height, every tenth line brighter, and the world axes
@@ -1337,7 +1337,7 @@ namespace {
 
 
 	// add, duplicate and delete: applied to the scene now, written to files on save, undoable
-	uf::stl::string sceneFile() { auto& scene = uf::scene::current(); return scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string(); }
+	uf::stl::string sceneFile() { auto& scene = uf::scene::current(); return scene.hasComponent<uf::ObjectBehavior::State>() ? scene.getComponent<uf::ObjectBehavior::State>().system.filename : uf::stl::string(); }
 	uf::stl::string directoryOf( const uf::stl::string& file ) { const auto at = file.find_last_of( '/' ); return at == uf::stl::string::npos ? uf::stl::string() : file.substr( 0, at + 1 ); }
 	uf::stl::string stemOf( const uf::stl::string& file ) {
 		auto name = file.substr( file.find_last_of( '/' ) == uf::stl::string::npos ? 0 : file.find_last_of( '/' ) + 1 );
@@ -1387,7 +1387,7 @@ namespace {
 		auto& entity = uf::instantiator::instantiate( type.empty() ? "Object" : type ).as<uf::Object>();
 		parent.addChild( entity );
 		uf::description::Placement placement;
-		placement.root = parent.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+		placement.root = parent.getComponent<uf::ObjectBehavior::State>().system.root;
 		for ( const auto* layer : over ) placement.over.emplace_back( std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), layer ) );
 		entity.load( std::move( description ), std::move( placement ) );
 		auto& origin = entity.getComponent<uf::description::Origin>();
@@ -1496,7 +1496,7 @@ namespace {
 	uf::stl::string addTemplate( const uf::stl::string& file ) {
 		if ( file.empty() ) return "error: an add names a file";
 		uf::description::Builder added;
-		added.prefab( uf::io::resolveURI( file, uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.root ) );
+		added.prefab( uf::io::resolveURI( file, uf::scene::current().getComponent<uf::ObjectBehavior::State>().system.root ) );
 		added.position( ::orbit.pivot ).orientation( { 0, 0, 0, 1 } ).scale( { 1, 1, 1 } );
 		for ( const auto& message : added.report().messages ) UF_MSG_WARNING( "the add of {}: {}", file, message );
 		auto* entity = ::add( added.build() );
@@ -1742,7 +1742,7 @@ namespace {
 	bool ensureMap( uf::stl::string& why ) {
 		if ( ::findMap() ) return true;
 		// in the scene's entity file folder, which its asset is read from
-		const auto& root = uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.root;
+		const auto& root = uf::scene::current().getComponent<uf::ObjectBehavior::State>().system.root;
 		auto folder = root.empty() ? ::directoryOf( ::sceneFile() ) : root;
 		if ( folder.empty() ) { why = "the scene has no folder to put a map in"; return false; }
 		if ( folder.back() != '/' ) folder += '/';
@@ -3496,14 +3496,14 @@ namespace {
 	// the pack the scene was loaded from, which saves write into; "" if none
 	uf::stl::string packOf() {
 		auto& scene = uf::scene::current();
-		return scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().mount.pack : uf::stl::string();
+		return scene.hasComponent<uf::SceneBehavior::State>() ? scene.getComponent<uf::SceneBehavior::State>().mount.pack : uf::stl::string();
 	}
 	// a file's path inside the scene's pack, read as the pack, as the scene's folder it holds the files of, or as data/ lays out what else it holds (another
 	// scene's files it reads); "" if outside it
 	uf::stl::string inPack( const uf::stl::string& file ) {
 		auto& scene = uf::scene::current();
-		if ( !scene.hasComponent<uf::SceneBehavior::Metadata>() ) return "";
-		const auto& mount = scene.getComponent<uf::SceneBehavior::Metadata>().mount;
+		if ( !scene.hasComponent<uf::SceneBehavior::State>() ) return "";
+		const auto& mount = scene.getComponent<uf::SceneBehavior::State>().mount;
 		if ( mount.pack.empty() ) return "";
 		if ( file.starts_with( mount.pack + "/" ) ) return file.substr( mount.pack.size() + 1 );
 		if ( !mount.folder.empty() && file.starts_with( mount.folder ) ) return file.substr( mount.folder.size() );
@@ -3594,7 +3594,7 @@ namespace {
 			w->lines.emplace_back( FMT_FORMAT( "took {} out of {}", name, t.file ) );
 		}
 		// the scene's own files are those in its folder
-		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
+		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::State>() ? scene.getComponent<uf::ObjectBehavior::State>().system.filename : uf::stl::string( "" );
 		const auto sceneFolder = ::directoryOf( sceneFile );
 		const auto inScene = [&]( const uf::stl::string& file ) {
 			if ( sceneFolder.empty() ) return true; // nowhere else to put it
@@ -3743,7 +3743,7 @@ namespace {
 			auto* origin = entity ? uf::description::originOf( *entity ) : NULL;
 			if ( !now || !origin ) continue;
 			origin->description = now;
-			auto& system = entity->getComponent<uf::ObjectBehavior::Metadata>().system;
+			auto& system = entity->getComponent<uf::ObjectBehavior::State>().system;
 			system.filename = r.to; // its root unchanged: its relative paths still resolve from the template's folder
 			system.hotReload.mtime = uf::vfs::mtime( r.to ); // (uf::io::mtime keeps its last answer)
 			::rekey( r.from, uf::description::idOf( *entity ) );
@@ -4403,7 +4403,7 @@ namespace {
 		}
 		// a section per property table (uf::property): its own behaviors' first, then the object table every entity has
 		auto tables = uf::property::of( entity );
-		std::stable_partition( tables.begin(), tables.end(), []( const uf::property::Bound& b ) { return b.binding->table != &uf::ObjectBehavior::Metadata::properties(); } );
+		std::stable_partition( tables.begin(), tables.end(), []( const uf::property::Bound& b ) { return b.binding->table != &uf::ObjectBehavior::State::properties(); } );
 		uf::stl::unordered_set<uf::stl::string> declared;
 		for ( const auto& b : tables ) {
 			const auto& table = *b.binding->table;
@@ -4959,7 +4959,7 @@ namespace {
 		const size_t layers = model.lightmaps.pages;
 		if ( !layers ) return FMT_FORMAT( "{}: not baked, it has no lightmap's UVs (its exporter.unwrap)", file );
 		// a graph draws into the bake only if its baker is active, and one that read its lightmaps isn't; enable it, restored after the bake
-		const auto* ownBaker = owner->hasComponent<ext::BakingBehavior::Metadata>() ? &owner->getComponent<ext::BakingBehavior::Metadata>() : NULL;
+		const auto* ownBaker = owner->hasComponent<ext::BakingBehavior::State>() ? &owner->getComponent<ext::BakingBehavior::State>() : NULL;
 		if ( ownBaker && !ownBaker->active ) {
 			::baking.enabledBefore = ownBaker->enabled;
 			uf::property::set( *owner, "graph.baking.enabled", ext::json::Value( true ) );
@@ -5041,7 +5041,7 @@ namespace {
 				if ( auto* owner = ::baking.restore ? ::inScene( ::baking.owner ) : NULL ) {
 					uf::property::set( *owner, "graph.baking.enabled", ext::json::Value( ::baking.enabledBefore ) );
 					// inactive again, as before the bake: setting `enabled` makes a baker active as it says, whatever its model's lightmaps
-					auto* baker = owner->hasComponent<ext::BakingBehavior::Metadata>() ? &owner->getComponent<ext::BakingBehavior::Metadata>() : NULL;
+					auto* baker = owner->hasComponent<ext::BakingBehavior::State>() ? &owner->getComponent<ext::BakingBehavior::State>() : NULL;
 					if ( baker && baker->active ) { baker->active = false; uf::graph::redraw( *owner ); }
 				}
 				::baking.restore = false;
@@ -5062,7 +5062,7 @@ namespace {
 		if ( ::toSave() > 0 ) return "not reloaded, the save left changes unsaved: " + uf::string::replace( saved, "\n", "; " );
 		pod::payloads::sceneLoad payload;
 		payload.scene = ::sceneName();
-		if ( !uf::scene::scenes.empty() && uf::scene::current().hasComponent<uf::SceneBehavior::Metadata>() ) payload.map = uf::scene::current().getComponent<uf::SceneBehavior::Metadata>().map;
+		if ( !uf::scene::scenes.empty() && uf::scene::current().hasComponent<uf::SceneBehavior::State>() ) payload.map = uf::scene::current().getComponent<uf::SceneBehavior::State>().map;
 		::baking.reload = false;
 		::baking.result.clear();
 		uf::hook::call( "game:Scene.Load", payload );
@@ -5213,7 +5213,7 @@ namespace {
 		auto& scene = uf::scene::current();
 		const auto exporter = ::sceneExporter();
 		const bool packed = exporter.pack, everything = exporter.everything;
-		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
+		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::State>() ? scene.getComponent<uf::ObjectBehavior::State>().system.filename : uf::stl::string( "" );
 		const auto folder = ::directoryOf( sceneFile );
 		if ( folder.empty() ) return "not exported: the scene has no file";
 		// its map: the scene's own instance, else the mapper's, else the first it loads
@@ -5225,7 +5225,7 @@ namespace {
 			if ( list.empty() ) list = uf::graph::exportsOf( *map );
 			if ( !list.empty() ) source = list.front();
 		}
-		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
+		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::State>() ? scene.getComponent<uf::SceneBehavior::State>().name : uf::stl::string( "" );
 		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
 		if ( source.empty() && !packed ) return "not exported: a scene with no map is its own folder (Save writes it)";
 		const auto file = uf::pack::ofScene( name, folder, source, packed, ::packOf() );
@@ -5362,7 +5362,7 @@ namespace {
 		};
 		scene.process( [&]( uf::Entity* e ) {
 			auto& entity = e->as<uf::Object>();
-			const auto root = entity.hasComponent<uf::ObjectBehavior::Metadata>() ? entity.getComponent<uf::ObjectBehavior::Metadata>().system.root : uf::stl::string();
+			const auto root = entity.hasComponent<uf::ObjectBehavior::State>() ? entity.getComponent<uf::ObjectBehavior::State>().system.root : uf::stl::string();
 			// a layer read from a file is walked as that file, unless the file is in the scene's pack; one of no file (a node's delta, code's) as its
 			// entity resolves it
 			if ( const auto* origin = uf::description::originOf( entity ) ) for ( const auto* layer : origin->layers() ) if ( layer ) {

@@ -33,7 +33,7 @@ size_t uf::instantiator::collect( bool everything ) {
 	}
 
 	// scenes last, told apart before any is freed (a second pass asked the freed ones)
-	std::stable_partition( freeing.begin(), freeing.end(), []( uf::Entity* p ){ return !p->hasComponent<uf::SceneBehavior::Metadata>(); } );
+	std::stable_partition( freeing.begin(), freeing.end(), []( uf::Entity* p ){ return !p->hasComponent<uf::SceneBehavior::State>(); } );
 	for ( auto* p : freeing ) uf::instantiator::free( p );
 
 	return freeing.size();

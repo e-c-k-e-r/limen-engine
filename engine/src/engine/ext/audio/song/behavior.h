@@ -51,7 +51,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			uf::stl::string song = "song02"; // the one of `songs` it plays
 			uf::stl::map<uf::stl::string, Song> songs; // by name
 			uf::stl::vector<Marker> markers;

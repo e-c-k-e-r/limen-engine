@@ -25,7 +25,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			Mode mode = Mode::SLIDE;
 			pod::Vector3f direction = { 0, 1, 0 };
 			float distance = 0.0f; // metres; 0: its body's extent along `direction` less `lip`
@@ -93,7 +93,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			Mode mode = Mode::MOMENTARY;
 			float wait = 1.0f; // seconds in before returning, < 0: stays
 			bool use = true;
@@ -124,7 +124,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			pod::Vector3f axis = { 0, 1, 0 };
 			float speed = 100.0f; // degrees a second, at full
 			bool on = false;
@@ -152,7 +152,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			bool enabled = true;
 			Solidity solidity = Solidity::NORMAL;
 

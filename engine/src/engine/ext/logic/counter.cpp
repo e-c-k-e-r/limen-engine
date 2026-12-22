@@ -15,23 +15,23 @@ UF_BEHAVIOR_TRAITS_CPP(ext::CounterBehavior, ticks = false, renders = false, thr
 #define this (&self)
 
 namespace {
-	using Metadata = ext::CounterBehavior::Metadata;
+	using State = ext::CounterBehavior::State;
 	using Kind = uf::io::Kind;
 
-	bool bounded( const Metadata& m ) { return m.min != 0.0f || m.max != 0.0f; }
+	bool bounded( const State& m ) { return m.min != 0.0f || m.max != 0.0f; }
 	// Source's SetHitMax: setting one bound past the other moves the other with it
-	void bound( Metadata& m, float value, bool most ) {
+	void bound( State& m, float value, bool most ) {
 		if ( most ) { m.max = value; if ( m.max < m.min ) m.min = m.max; }
 		else { m.min = value; if ( m.max < m.min ) m.max = m.min; }
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization counterProperties( []{ uf::property::bind<ext::CounterBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization counterProperties( []{ uf::property::bind<ext::CounterBehavior::State>( ::changed ); } );
 }
 
 // Source's UpdateOutValue: a hit fires once on reaching a bound until it leaves; OnChangedFrom* on leaving one
 void ext::CounterBehavior::update( uf::Object& self, float value, size_t activator ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto& run = m.run;
 	if ( ::bounded( m ) ) {
 		if ( value >= m.max ) { if ( !run.hitMax ) { run.hitMax = true; uf::io::fire( self, "OnHitMax", {}, activator ); } }
@@ -47,15 +47,15 @@ void ext::CounterBehavior::update( uf::Object& self, float value, size_t activat
 }
 
 void ext::CounterBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	if ( m.min > m.max ) std::swap( m.min, m.max );
 	if ( ::bounded( m ) ) m.value = std::clamp( m.value, m.min, m.max );
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	// value changes do nothing while disabled
 	const auto math = [&]( const char* name, const char* description, float (*op)( float, float ) ) {
 		in( name, Kind::FLOAT, description, [=]( uf::Entity& e, const uf::io::Message& msg ) {
@@ -90,8 +90,8 @@ void ext::CounterBehavior::render( uf::Object& self ) {}
 void ext::CounterBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::CounterBehavior::Metadata::properties() {
-	using Self = ext::CounterBehavior::Metadata;
+const uf::property::Table& ext::CounterBehavior::State::properties() {
+	using Self = ext::CounterBehavior::State;
 	static const auto table = uf::property::table<Self>( "counter", {
 		UF_PROPERTY( value, "counter.value", "value (initial and current)" ),
 		UF_PROPERTY( min, "counter.min", "minimum; min and max 0 = unbounded" ),
@@ -101,12 +101,12 @@ const uf::property::Table& ext::CounterBehavior::Metadata::properties() {
 	return table;
 }
 // runtime state: whether it is at its bounds
-void ext::CounterBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::CounterBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.hitMin && !run.hitMax ) return;
 	writer.u8( 2 );
 	writer.u8( ( run.hitMin ? 1 : 0 ) | ( run.hitMax ? 2 : 0 ) );
 }
-void ext::CounterBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::CounterBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t version = reader.u8();
 	if ( version == 2 ) {
 		const uint8_t flags = reader.u8();

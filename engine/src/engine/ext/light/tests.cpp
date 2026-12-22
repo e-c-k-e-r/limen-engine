@@ -92,7 +92,7 @@ TEST(Shadows_ASunsMapsOfTheWorldDoNotFollowTheEye, {
 TEST(Shadows_ALightReachesItsRangeElseItsBoundedPlanes, {
 	uf::Object self;
 	const auto reach = [&]( const char* text ) {
-		ext::LightBehavior::Metadata metadata;
+		ext::LightBehavior::State metadata;
 		uf::Serializer json;
 		json.deserialize( uf::stl::string( text ) );
 		uf::description::read( json, metadata );
@@ -109,7 +109,7 @@ TEST(Shadows_ALightReachesItsRangeElseItsBoundedPlanes, {
 // a save writes only what differs and reads back the same (`test Shadows`)
 TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	uf::Object self;
-	ext::LightBehavior::Metadata metadata;
+	ext::LightBehavior::State metadata;
 	uf::Serializer json;
 	json.deserialize( uf::stl::string( R"({ "light": { "type": "sun", "fov": 60, "dynamic": true, "bias": 0.5, "resolution": 512, "color": [ 1, 0, 0 ], "power": 3 },
 		"system": { "renderer": { "mode": "once" } } })" ) );
@@ -126,14 +126,14 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	EXPECT_EQ( saved["light"]["type"].as<uf::stl::string>( "" ), uf::stl::string( "directional" ) );
 	EXPECT_FALSE( saved["light"].contains( "global" ) ); // default
 	EXPECT_FALSE( saved["light"].contains( "attenuation" ) );
-	ext::LightBehavior::Metadata again;
+	ext::LightBehavior::State again;
 	uf::Serializer back; (ext::json::Value&) back = saved;
 	uf::description::read( back, again );
 	ext::LightBehavior::reached( again );
-	for ( const auto& property : ext::LightBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
+	for ( const auto& property : ext::LightBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
 	// its shadow camera's planes stay as written, a far of 0 at infinity, whatever its reach
-	ext::LightBehavior::Metadata planes;
+	ext::LightBehavior::State planes;
 	uf::Serializer infinite; infinite.deserialize( uf::stl::string( R"({ "light": { "radius": [ 0.5, 0 ] } })" ) );
 	uf::description::read( infinite, planes );
 	ext::LightBehavior::reached( planes );
@@ -144,13 +144,13 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 // an entity's light is set by property name through its binding; an unknown name is an error (`test Shadows`)
 TEST(Shadows_AnEntitysLightIsSetByItsPropertysName, {
 	uf::Object self;
-	auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
+	auto& metadata = self.getComponent<ext::LightBehavior::State>();
 	EXPECT_EQ( uf::property::set( self, "light.power", ext::json::Value( 7.5 ) ), uf::stl::string( "" ) );
 	EXPECT_NEAR( metadata.power, 7.5f, 1.0e-4f );
 	EXPECT_EQ( uf::property::get( self, "light.type" ).as<uf::stl::string>( "" ), uf::stl::string( "point" ) );
 	EXPECT_FALSE( uf::property::set( self, "light.power", ext::json::Value( -1.0 ) ).empty() );
 	EXPECT_FALSE( uf::property::set( self, "light.wattage", ext::json::Value( 1.0 ) ).empty() );
 	bool listed = false;
-	for ( const auto& bound : uf::property::of( self ) ) listed = listed || bound.binding->table == &ext::LightBehavior::Metadata::properties();
+	for ( const auto& bound : uf::property::of( self ) ) listed = listed || bound.binding->table == &ext::LightBehavior::State::properties();
 	EXPECT_TRUE( listed );
 })

@@ -59,7 +59,7 @@ namespace {
 TEST(TextMessage_DisplayFiresItsTextWithWhatBeganIt, {
 	Bench b( 0x7E570001 );
 	auto& t = b.make( "t", FMT_FORMAT( R"({{ "io": {{ "name": "t", "links": [ {} ] }}, "textMessage": {{ "text": "Processing code to open door.", "time": 3, "colour": [ 1, 0.5, 0 ] }} }})", SHOWN ), { "TextMessageBehavior" } );
-	const auto& m = t.getComponent<ext::TextMessageBehavior::Metadata>();
+	const auto& m = t.getComponent<ext::TextMessageBehavior::State>();
 	EXPECT_NEAR( m.time, 3.0f, 0.0f );
 	EXPECT_NEAR( m.colour.y, 0.5f, 0.0f );
 	EXPECT_FALSE( m.use );

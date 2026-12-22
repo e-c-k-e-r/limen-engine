@@ -68,7 +68,7 @@ namespace {
 		// advances the clock; followers move each step, and the physics with a world
 		void run( double seconds, float dt = 0.05f, uf::physics::World* world = nullptr, const std::function<void()>& each = {} ) {
 			for ( double end = clock + seconds - 1.0e-6; clock < end; ) {
-				for ( auto& e : entities ) if ( e->hasComponent<ext::PathFollowerBehavior::Metadata>() ) ext::PathFollowerBehavior::advance( *e, dt );
+				for ( auto& e : entities ) if ( e->hasComponent<ext::PathFollowerBehavior::State>() ) ext::PathFollowerBehavior::advance( *e, dt );
 				if ( each ) each();
 				if ( world ) uf::physics::step( *world, dt );
 				clock += dt;
@@ -80,7 +80,7 @@ namespace {
 	template<typename T> pod::PhysicsBody& shaped( uf::physics::World& world, uf::Object& object, const T& shape, float mass ) { return uf::physics::initialize( uf::physics::create( world, object, mass ), shape ); }
 	pod::Vector3f at( uf::Object& e ) { return e.getComponent<pod::Transform<>>().position; }
 	bool near( const pod::Vector3f& a, const pod::Vector3f& b, float eps ) { return uf::vector::norm( a - b ) < eps; }
-	ext::PathFollowerBehavior::Metadata& follower( uf::Object& e ) { return e.getComponent<ext::PathFollowerBehavior::Metadata>(); }
+	ext::PathFollowerBehavior::State& follower( uf::Object& e ) { return e.getComponent<ext::PathFollowerBehavior::State>(); }
 
 	// track: a 0,0,0 -> b 4,0,0 -> c 4,0,4, 8 m/s on from it -> d 4,2,8; b's alternate e 8,0,0
 	void track( Bench& b ) {
@@ -197,8 +197,8 @@ TEST(Path_AlternatePathsAndTheNodesFlags, {
 	// d is a teleport node reached from c; c's stopControl gives it c's speed from c
 	auto& q = b.make( "q", train( "q", R"("mode": "track", "first": "b", "max": 2, "facing": "none")" ), { "PathFollowerBehavior" } );
 	auto& c = *b.entities[3];
-	c.getComponent<ext::PathNodeBehavior::Metadata>().stopControl = true;
-	b.entities[4]->getComponent<ext::PathNodeBehavior::Metadata>().teleport = true; // d
+	c.getComponent<ext::PathNodeBehavior::State>().stopControl = true;
+	b.entities[4]->getComponent<ext::PathNodeBehavior::State>().teleport = true; // d
 	uf::io::tick( *b.state );
 	b.send( q, "StartForward" );
 	b.run( 2.1 ); // 4 m at 2 m/s to c
@@ -207,9 +207,9 @@ TEST(Path_AlternatePathsAndTheNodesFlags, {
 	EXPECT_NEAR( follower( q ).run.old, 8.0f, 1.0e-4f ); // c's speed, stopped at the end
 	// a reversed branch: with b's alternate taken and reversed, going back from c leads to e
 	auto& r = b.make( "r", train( "r", R"("mode": "track", "first": "c", "max": 4, "facing": "none")" ), { "PathFollowerBehavior" } );
-	b.entities[4]->getComponent<ext::PathNodeBehavior::Metadata>().teleport = false;
-	c.getComponent<ext::PathNodeBehavior::Metadata>().stopControl = false;
-	auto& bm = b.entities[2]->getComponent<ext::PathNodeBehavior::Metadata>();
+	b.entities[4]->getComponent<ext::PathNodeBehavior::State>().teleport = false;
+	c.getComponent<ext::PathNodeBehavior::State>().stopControl = false;
+	auto& bm = b.entities[2]->getComponent<ext::PathNodeBehavior::State>();
 	bm.reverseBranch = true;
 	b.send( *b.entities[2], "EnableAlternatePath" );
 	uf::io::tick( *b.state );

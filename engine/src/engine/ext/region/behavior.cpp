@@ -27,7 +27,7 @@ namespace {
 		viewpoint.position = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position - uf::transform::flatten( this->getComponent<pod::Transform<>>() ).position;
 		return viewpoint;
 	}
-	uf::region::Grid gridOf( const ext::RegionBehavior::Metadata& metadata ) {
+	uf::region::Grid gridOf( const ext::RegionBehavior::State& metadata ) {
 		uf::region::Grid grid;
 		grid.size = { (float) metadata.settings.chunkSize.x, (float) metadata.settings.chunkSize.y, (float) metadata.settings.chunkSize.z };
 		return grid;
@@ -36,8 +36,8 @@ namespace {
 	// a chunk is a child entity of the region, reported loaded at once
 	struct ChunkProvider : uf::region::Provider {
 		uf::Object& self;
-		ext::RegionBehavior::Metadata& metadata;
-		ChunkProvider( uf::Object& self, ext::RegionBehavior::Metadata& metadata ) : self( self ), metadata( metadata ) {}
+		ext::RegionBehavior::State& metadata;
+		ChunkProvider( uf::Object& self, ext::RegionBehavior::State& metadata ) : self( self ), metadata( metadata ) {}
 
 		void load( uf::region::Id id ) override {
 			if ( metadata.chunks.count( id ) > 0 ) { metadata.streamer.loaded( id ); return; }
@@ -47,7 +47,7 @@ namespace {
 			auto& child = this->loadChild("/region-chunk.json", false);
 			auto& chunkTransform = child.getComponent<pod::Transform<>>();
 
-			child.getComponent<ext::RegionChunkBehavior::Metadata>().index = index;
+			child.getComponent<ext::RegionChunkBehavior::State>().index = index;
 			chunkTransform.position = index * metadata.settings.chunkSize;
 			child.initialize();
 			metadata.chunks[id] = child.uid();
@@ -72,7 +72,7 @@ namespace {
 	// one look: loads wanted cells, releases unwanted chunks
 	// a chunk whose entity was freed elsewhere is forgotten and recreated when wanted
 	void update( uf::Object& self ) {
-		auto& metadata = this->getComponent<ext::RegionBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::RegionBehavior::State>();
 
 		uf::stl::vector<uf::region::Id> lost;
 		for ( auto& pair : metadata.chunks ) if ( !uf::Entity::find( pair.second ) ) lost.emplace_back( pair.first );
@@ -94,7 +94,7 @@ namespace {
 		metadata.last.controllerCell = grid.cellOf( viewpoint.position );
 		metadata.last.checkTime = uf::time::current + ( plan.more ? 0.0f : metadata.settings.cooldown );
 	}
-	void unloadAll( uf::Object& self, ext::RegionBehavior::Metadata& metadata ) {
+	void unloadAll( uf::Object& self, ext::RegionBehavior::State& metadata ) {
 		ChunkProvider provider( self, metadata );
 		uf::stl::vector<uf::region::Id> ids; // unload erases from the map
 		for ( auto& pair : metadata.chunks ) ids.emplace_back( pair.first );
@@ -104,7 +104,7 @@ namespace {
 }
 
 void ext::RegionBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::RegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::RegionBehavior::State>();
 
 	uf::description::load( self, metadata );
 
@@ -126,7 +126,7 @@ void ext::RegionBehavior::initialize( uf::Object& self ) {
 	});
 }
 void ext::RegionBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::RegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::RegionBehavior::State>();
 	
 	if ( !metadata.ready ) return;
 	if ( metadata.last.checkTime >= 0 && metadata.last.checkTime >= uf::time::current ) return;
@@ -137,10 +137,10 @@ void ext::RegionBehavior::tick( uf::Object& self ) {
 }
 void ext::RegionBehavior::render( uf::Object& self ){}
 void ext::RegionBehavior::destroy( uf::Object& self ){
-	::unloadAll( self, this->getComponent<ext::RegionBehavior::Metadata>() );
+	::unloadAll( self, this->getComponent<ext::RegionBehavior::State>() );
 }
-const uf::property::Table& ext::RegionBehavior::Metadata::properties() {
-	using Self = ext::RegionBehavior::Metadata;
+const uf::property::Table& ext::RegionBehavior::State::properties() {
+	using Self = ext::RegionBehavior::State;
 	static const auto table = uf::property::table<Self>( "region", {
 		UF_PROPERTY( settings.chunkRange, "region.range", "chunks around the controller, each way" ),
 		UF_PROPERTY( settings.chunkSize, "region.size", "chunk size, metres" ).effects( GRID ),
@@ -153,7 +153,7 @@ const uf::property::Table& ext::RegionBehavior::Metadata::properties() {
 namespace {
 	// a grid change rebuilds its chunks; any change looks again
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::RegionBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::RegionBehavior::State>();
 		if ( property.changes & ext::RegionBehavior::GRID ) {
 			::unloadAll( self, metadata );
 			metadata.map = uf::region::Map();
@@ -162,6 +162,6 @@ namespace {
 		metadata.last.pending = true;
 		metadata.last.checkTime = 0.0f;
 	}
-	static uf::StaticInitialization regionProperties( []{ uf::property::bind<ext::RegionBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization regionProperties( []{ uf::property::bind<ext::RegionBehavior::State>( ::changed ); } );
 }
 #undef this

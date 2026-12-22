@@ -48,7 +48,7 @@ namespace {
 
 	// queues its chain's assets, its own before its prefabs', each binding the behavior that plays it
 	void queueAssets( uf::Object& self, const Description& d ) {
-		auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
+		auto& metadata = self.getComponent<uf::ObjectBehavior::State>();
 		for ( const auto* link : d.chain() ) for ( const auto& asset : link->assets ) {
 			const auto type = (uf::asset::Type) asset.type;
 			uf::asset::Payload payload = self.resolveToPayload( asset.uri );
@@ -103,7 +103,7 @@ namespace {
 		const auto nearest = [&]( const Placed& p, auto get ) { for ( auto it = p.over.rbegin(); it != p.over.rend(); ++it ) if ( const auto v = get( **it ); v.first ) return v.second; return get( *p.base ).second; };
 		const auto parentOf = [&]( const Placed& p ) { return nearest( p, []( const Description& e ) { return std::make_pair( e.parent.valid(), e.parent ); } ); };
 		const auto ignored = [&]( const Placed& p ) { return nearest( p, []( const Description& e ) { return std::make_pair( ( e.flags & Description::IGNORE_SET ) != 0, e.ignored() ); } ); };
-		const auto root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+		const auto root = self.getComponent<uf::ObjectBehavior::State>().system.root;
 		std::function<void( uf::Object&, const uf::description::Id& )> under;
 		const auto make = [&]( uf::Object& parent, Placed& p ) {
 			p.made = true;
@@ -283,7 +283,7 @@ bool uf::Object::load( const Description& d, uf::description::Placement&& placem
 	for ( auto& layer : placement.over ) if ( layer ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( std::move( layer ) ); }
 	const auto layers = origin.layers();
 
-	auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = self.getComponent<uf::ObjectBehavior::State>();
 	if ( !d.source.empty() ) {
 		metadata.system.filename = d.source;
 		metadata.system.root = uf::io::directory( d.source );
@@ -377,14 +377,14 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 		if ( (uf::asset::Type) asset.type == uf::asset::Type::GRAPH ) {
 			payload.asComponent = true;
 			payload.layers = uf::graph::descriptionOf( self ); // its layers, the editor's included, and its graph tables as they are now
-			payload.root = self.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+			payload.root = self.getComponent<uf::ObjectBehavior::State>().system.root;
 			payload.parentUri = asset.uri;
 			// its draws released and its nodes' entities removed; its other children stay
 			uf::graph::unload( self );
 		}
 		// loaded now, not queued, so the caller sees it on return; a queued load of the same file is dropped so it is not read twice
-		auto& queue = self.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue;
-		queue.erase( std::remove_if( queue.begin(), queue.end(), [&]( const uf::ObjectBehavior::Metadata::Queued& q ) {
+		auto& queue = self.getComponent<uf::ObjectBehavior::State>().hooks.queue;
+		queue.erase( std::remove_if( queue.begin(), queue.end(), [&]( const uf::ObjectBehavior::State::Queued& q ) {
 			return q.name == "asset:QueueLoad.%UID%" && q.userdata.is<uf::asset::Payload>() && q.userdata.get<uf::asset::Payload>().filename == payload.filename;
 		} ), queue.end() );
 		payload.async = false;

@@ -12,12 +12,12 @@ UF_BEHAVIOR_TRAITS_CPP(ext::AutoBehavior, ticks = false, renders = false, thread
 #define this (&self)
 
 namespace {
-	using Metadata = ext::AutoBehavior::Metadata;
+	using State = ext::AutoBehavior::State;
 	using Kind = uf::io::Kind;
 
 	// removal is queued after its fires, which are delivered in order
 	void start( uf::Entity& e ) {
-		auto& m = e.getComponent<Metadata>();
+		auto& m = e.getComponent<State>();
 		if ( m.run.fired ) return;
 		m.run.fired = true;
 		uf::io::fire( e, m.run.restored ? "OnLoadGame" : "OnNewGame" );
@@ -30,13 +30,13 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization autoProperties( []{ uf::property::bind<ext::AutoBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization autoProperties( []{ uf::property::bind<ext::AutoBehavior::State>( ::changed ); } );
 }
 
 void ext::AutoBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
 	for ( const auto& [ name, description ] : std::initializer_list<std::pair<const char*, const char*>>{
 		{ "OnMapSpawn", "its scene has started" }, { "OnNewGame", "its scene has started, it made afresh" }, { "OnLoadGame", "its scene has started, it made from a record" },
@@ -48,8 +48,8 @@ void ext::AutoBehavior::render( uf::Object& self ) {}
 void ext::AutoBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::AutoBehavior::Metadata::properties() {
-	using Self = ext::AutoBehavior::Metadata;
+const uf::property::Table& ext::AutoBehavior::State::properties() {
+	using Self = ext::AutoBehavior::State;
 	static const auto table = uf::property::table<Self>( "auto", {
 		UF_PROPERTY( remove, "auto.remove", "remove after firing" ),
 		UF_PROPERTY( globalState, "auto.globalState", "required global state (unused)" ),
@@ -57,11 +57,11 @@ const uf::property::Table& ext::AutoBehavior::Metadata::properties() {
 	return table;
 }
 // recorded once fired: a map starts once
-void ext::AutoBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::AutoBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.fired ) return;
 	writer.u8( 1 );
 }
-void ext::AutoBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::AutoBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t fired = reader.u8();
 	if ( !reader.ok() ) return;
 	run.restored = true;

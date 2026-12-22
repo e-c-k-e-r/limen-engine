@@ -146,7 +146,7 @@ TEST(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, 
 	uf::graph::ownModel( o ).imported = ::graphLayer( R"({ "renderer": { "cull mode": "front" }, "ik": [ { "name": "arm", "joints": [ "a", "b" ] } ] })" ); // the importer's ik
 	auto& importer = o.getComponent<uf::graph::Importer>();
 	graphdetail::readDefaults( o );
-	auto& baker = o.getComponent<ext::BakingBehavior::Metadata>();
+	auto& baker = o.getComponent<ext::BakingBehavior::State>();
 	baker.active = true;
 	auto& animator = *uf::animator::build( o );
 	EXPECT_EQ( animator.rigging.ik.size(), (size_t) 1 ); // the importer's
@@ -195,7 +195,7 @@ TEST(GraphTables_ANameTwoOfAnEntitysTablesHaveIsSetInOne, {
 	entity.getComponent<uf::graph::Instance>();
 	auto& importer = entity.getComponent<uf::graph::Importer>();
 	graphdetail::readDefaults( entity );
-	entity.getComponent<ext::BakingBehavior::Metadata>();
+	entity.getComponent<ext::BakingBehavior::State>();
 	EXPECT_EQ( uf::property::set( entity, "graph.renderer.cull mode", ext::json::Value( "none" ) ), uf::stl::string( "" ) );
 	EXPECT_TRUE( uf::graph::drawDefaultsOf( entity ).cull == uf::renderer::Cull::NONE );
 	EXPECT_EQ( (int) overrides.cull, 0xFF );
@@ -235,7 +235,7 @@ namespace {
 }
 
 namespace {
-	void settle( uf::Object& o ) { o.getComponent<uf::ObjectBehavior::Metadata>(); o.getComponent<pod::Transform<>>(); }
+	void settle( uf::Object& o ) { o.getComponent<uf::ObjectBehavior::State>(); o.getComponent<pod::Transform<>>(); }
 
 	// a holder's renderer scene, destroyed with it
 	struct RendererScene {
@@ -2019,7 +2019,7 @@ TEST(GraphResidency_AMeshWithNoPlaceToLoadItFromOrThatIsTheWorldsOrAMeshBodysIsN
 		hideAll( root );
 		EXPECT_TRUE( uf::graph::canEvictMesh( root, 0, &why ) );
 		// the node entity's body uses its mesh, as a mesh or a hull
-		auto& body = uf::graph::entityOf( root, 0 )->getComponent<uf::ObjectBehavior::Metadata>().physics;
+		auto& body = uf::graph::entityOf( root, 0 )->getComponent<uf::ObjectBehavior::State>().physics;
 		body.type = uf::ObjectBehavior::MESH;
 		EXPECT_FALSE( uf::graph::canEvictMesh( root, 0, &why ) ); EXPECT_EQ( why, uf::stl::string( "mesh body" ) );
 		body.type = uf::ObjectBehavior::NONE;
@@ -2418,9 +2418,9 @@ TEST(GraphLightmaps_APageOfNoResolutionIsTheUnwrappersForItsBakerToo, {
 	RendererScene drawn( *store );
 	SharedRead unset( store, path, R"({ "key": "Unset" })" ), set( store, path, R"({ "key": "Set", "baking": { "resolution": 512 } })" );
 	EXPECT_EQ( unset.model()->lightmaps.page.x, uf::graph::Importer::PAGE );
-	EXPECT_EQ( unset.root.getComponent<ext::BakingBehavior::Metadata>().size.x, uf::graph::Importer::PAGE );
+	EXPECT_EQ( unset.root.getComponent<ext::BakingBehavior::State>().size.x, uf::graph::Importer::PAGE );
 	EXPECT_EQ( set.model()->lightmaps.page.x, 512u );
-	EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 512u );
+	EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::State>().size.x, 512u );
 })
 // a shapes file lays its faces out on pages of its `lightmap.size`: its pages are baked at that size, unless the graph's `baking.resolution` says one
 TEST(GraphLightmaps_AShapesFilesPageIsItsLightmapSizeForItsBakerToo, {
@@ -2433,9 +2433,9 @@ TEST(GraphLightmaps_AShapesFilesPageIsItsLightmapSizeForItsBakerToo, {
 		RendererScene drawn( *store );
 		SharedRead own( store, path, R"({ "key": "Own" })" ), set( store, path, R"({ "key": "Set", "baking": { "resolution": 512 } })" );
 		EXPECT_EQ( own.model()->lightmaps.page.x, 256u );
-		EXPECT_EQ( own.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 256u );
+		EXPECT_EQ( own.root.getComponent<ext::BakingBehavior::State>().size.x, 256u );
 		EXPECT_EQ( set.model()->lightmaps.page.x, 512u );
-		EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::Metadata>().size.x, 512u );
+		EXPECT_EQ( set.root.getComponent<ext::BakingBehavior::State>().size.x, 512u );
 	}
 	uf::vfs::remove( path );
 })

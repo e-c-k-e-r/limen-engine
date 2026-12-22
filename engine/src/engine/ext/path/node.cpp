@@ -13,10 +13,10 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PathNodeBehavior, ticks = false, renders = false, th
 #define this (&self)
 
 namespace {
-	using Metadata = ext::PathNodeBehavior::Metadata;
+	using State = ext::PathNodeBehavior::State;
 	using Kind = uf::io::Kind;
 
-	bool isNode( uf::Entity* e ) { return e && e->hasComponent<Metadata>(); }
+	bool isNode( uf::Entity* e ) { return e && e->hasComponent<State>(); }
 	// the node named by the first link of a relation, resolved again when its target changes or the node is gone
 	uf::Object* linked( uf::Object& self, const uf::stl::string& relation, ext::PathNodeBehavior::Found& found ) {
 		if ( relation.empty() ) return nullptr;
@@ -35,22 +35,22 @@ namespace {
 	}
 	// only a node with an alternate can take it
 	void take( uf::Object& self, bool taken ) {
-		auto& m = this->getComponent<Metadata>();
+		auto& m = this->getComponent<State>();
 		m.alternateTaken = taken && linked( self, m.alternate, m.run.alternate ) != nullptr;
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization nodeProperties( []{ uf::property::bind<ext::PathNodeBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization nodeProperties( []{ uf::property::bind<ext::PathNodeBehavior::State>( ::changed ); } );
 }
 
 uf::Object* ext::PathNodeBehavior::nextOf( uf::Object& self, int way ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto* alternate = m.alternateTaken ? ::linked( self, m.alternate, m.run.alternate ) : nullptr;
 	if ( alternate && m.reverseBranch == ( way < 0 ) ) return alternate;
 	return way > 0 ? ::linked( self, m.next, m.run.next ) : previousOf( self );
 }
 uf::Object* ext::PathNodeBehavior::previousOf( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	for ( const auto& in : uf::io::incoming( self, m.next ) ) if ( in.source != &self && ::isNode( in.source ) ) return &in.source->as<uf::Object>();
 	// Source's SetPrevious: one whose alternate it is, other than its own alternate
 	auto* own = ::linked( self, m.alternate, m.run.alternate );
@@ -61,7 +61,7 @@ pod::Vector3f ext::PathNodeBehavior::placeOf( uf::Object& self ) {
 	return uf::transform::flatten( this->getComponent<pod::Transform<>>() ).position;
 }
 pod::Vector3f ext::PathNodeBehavior::wayOf( uf::Object& self, int way ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( uf::vector::norm( m.facing ) > 1.0e-6f ) return uf::vector::normalize( m.facing );
 	pod::Vector3f d = {};
 	if ( auto* after = nextOf( self, way ) ) d = placeOf( *after ) - placeOf( self );
@@ -71,15 +71,15 @@ pod::Vector3f ext::PathNodeBehavior::wayOf( uf::Object& self, int way ) {
 }
 
 void ext::PathNodeBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	m.run.disabled = m.disabled;
 	m.run.alternateTaken = m.alternateTaken;
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	in( "EnablePath", Kind::NONE, "it is not the end of the line", [=]( uf::Entity& e, const uf::io::Message& ) { meta( e ).disabled = false; } );
 	in( "DisablePath", Kind::NONE, "it is the end of the line", [=]( uf::Entity& e, const uf::io::Message& ) { meta( e ).disabled = true; } );
 	in( "TogglePath", Kind::NONE, "the end of the line if it is not, else not", [=]( uf::Entity& e, const uf::io::Message& ) { meta( e ).disabled = !meta( e ).disabled; } );
@@ -101,8 +101,8 @@ void ext::PathNodeBehavior::render( uf::Object& self ) {}
 void ext::PathNodeBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::PathNodeBehavior::Metadata::properties() {
-	using Self = ext::PathNodeBehavior::Metadata;
+const uf::property::Table& ext::PathNodeBehavior::State::properties() {
+	using Self = ext::PathNodeBehavior::State;
 	static const auto table = uf::property::table<Self>( "pathNode", {
 		UF_PROPERTY( next, "pathNode.next", "link relation to the next node" ),
 		UF_PROPERTY( alternate, "pathNode.alternate", "link relation to the alternate" ),
@@ -119,12 +119,12 @@ const uf::property::Table& ext::PathNodeBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded while as created; else disabled and alternateTaken
-void ext::PathNodeBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::PathNodeBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( disabled == run.disabled && alternateTaken == run.alternateTaken ) return;
 	writer.u8( 1 );
 	writer.u8( ( disabled ? 1 : 0 ) | ( alternateTaken ? 2 : 0 ) );
 }
-void ext::PathNodeBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::PathNodeBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const uint8_t flags = reader.u8();
 	if ( !reader.ok() ) return;

@@ -27,7 +27,7 @@
 #include <sstream>
 
 namespace {
-	void personalized( ext::NavAgentBehavior::Metadata& );
+	void personalized( ext::NavAgentBehavior::State& );
 }
 
 UF_BEHAVIOR_REGISTER_CPP(ext::NavAgentBehavior)
@@ -37,7 +37,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::NavAgentBehavior, ticks = true, renders = false, thr
 namespace {
 	pod::Vector3f worldOf( uf::Object& agent ) { return uf::transform::flatten( agent.getComponent<pod::Transform<>>() ).position; }
 	float wrap( float angle ) { while ( angle > 3.14159265f ) angle -= 6.2831853f; while ( angle < -3.14159265f ) angle += 6.2831853f; return angle; }
-	void play( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const uf::stl::string& name, float speed ) {
+	void play( uf::Object& self, ext::NavAgentBehavior::State& metadata, const uf::stl::string& name, float speed ) {
 		if ( !uf::graph::instanceOf( std::as_const( self ) ) ) return;
 		if ( metadata.playing == name ) return;
 		metadata.playing = name;
@@ -48,7 +48,7 @@ namespace {
 	bool inHours( float hour, float from, float to ) { return from <= to ? ( from <= hour && hour < to ) : ( hour >= from || hour < to ); } // wraps midnight: 22 to 7
 	bool active( const ext::NavAgentBehavior::Stop& stop, float hour ) { return !stop.timed || inHours( hour, stop.from, stop.to ); }
 	uf::stl::vector<uf::Object*>& instances();
-	float random( ext::NavAgentBehavior::Metadata& metadata ) { // xorshift, [0, 1)
+	float random( ext::NavAgentBehavior::State& metadata ) { // xorshift, [0, 1)
 		uint32_t& x = metadata.random;
 		x ^= x << 13; x ^= x >> 17; x ^= x << 5;
 		return ( x >> 8 ) * ( 1.0f / 16777216.0f );
@@ -74,13 +74,13 @@ namespace {
 		if ( now - found < 3.0 && scene == current ) return list;
 		found = now; scene = current; list.clear();
 		for ( auto* entity : uf::scene::current().getGraph() ) {
-			if ( !entity->hasComponent<ext::MoverBehavior::Metadata>() || !entity->hasComponent<pod::Transform<>>() ) continue;
-			if ( !entity->getComponent<ext::MoverBehavior::Metadata>().npcs ) continue;
+			if ( !entity->hasComponent<ext::MoverBehavior::State>() || !entity->hasComponent<pod::Transform<>>() ) continue;
+			if ( !entity->getComponent<ext::MoverBehavior::State>().npcs ) continue;
 			list.emplace_back( (uf::Object*) entity );
 		}
 		return list;
 	}
-	void openDoors( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const pod::Vector3f& at ) {
+	void openDoors( uf::Object& self, ext::NavAgentBehavior::State& metadata, const pod::Vector3f& at ) {
 		const double now = uf::physics::time::current;
 		if ( now - metadata.doorsLooked < 0.25 ) return;
 		metadata.doorsLooked = now;
@@ -101,7 +101,7 @@ namespace {
 		return *list;
 	}
 	// text over the head for as long as it takes to read: billboard, depth tested
-	void speak( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const uf::stl::string& words ) {
+	void speak( uf::Object& self, ext::NavAgentBehavior::State& metadata, const uf::stl::string& words ) {
 		metadata.speech = words; metadata.speechUntil = uf::physics::time::current + 3.0 + 0.06 * (double) words.size();
 		self.wake();
 		if ( metadata.settings.voice ) {
@@ -113,7 +113,7 @@ namespace {
 		}
 	}
 	// onto its home's bed or chair; unsettle puts it back where it stood
-	bool settle( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata, const uf::stl::string& kind ) {
+	bool settle( uf::Object& self, ext::NavAgentBehavior::State& metadata, const uf::stl::string& kind ) {
 		if ( !metadata.settled.empty() ) return true;
 		const auto& pose = kind == "bed" ? metadata.settings.bed : metadata.settings.chair;
 		pod::Vector3f at; float yaw = 0.0f;
@@ -128,7 +128,7 @@ namespace {
 		metadata.settled = kind;
 		return true;
 	}
-	void unsettle( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata ) {
+	void unsettle( uf::Object& self, ext::NavAgentBehavior::State& metadata ) {
 		if ( metadata.settled.empty() ) return;
 		auto& transform = self.getComponent<pod::Transform<>>();
 		transform.position = transform.position + ( metadata.standAt - worldOf( self ) );
@@ -137,12 +137,12 @@ namespace {
 		metadata.settled.clear();
 	}
 	// a random one of its idles
-	void pickIdle( ext::NavAgentBehavior::Metadata& metadata ) {
+	void pickIdle( ext::NavAgentBehavior::State& metadata ) {
 		const auto& idles = metadata.settings.idles;
 		metadata.idleNow = idles.empty() ? metadata.settings.idle : idles[std::min<size_t>( idles.size() - 1, size_t( random( metadata ) * idles.size() ) )];
 	}
 	// the brain's view of the world and its actions: walk, say
-	uf::agent::Context contextOf( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata ) {
+	uf::agent::Context contextOf( uf::Object& self, ext::NavAgentBehavior::State& metadata ) {
 		uf::agent::Context context;
 		context.time = ext::NavAgentBehavior::time(); context.hour = ext::NavAgentBehavior::hour();
 		context.name = self.name(); context.home = metadata.settings.home;
@@ -161,13 +161,13 @@ namespace {
 		}
 		uf::Object* me = &self;
 		context.goTo = [me]( const uf::stl::string& place ) { return ext::NavAgentBehavior::goToPlace( *me, place ); };
-		context.settle = [me]( const uf::stl::string& what ) { return settle( *me, me->getComponent<ext::NavAgentBehavior::Metadata>(), what ); };
+		context.settle = [me]( const uf::stl::string& what ) { return settle( *me, me->getComponent<ext::NavAgentBehavior::State>(), what ); };
 		context.say = [me]( const uf::stl::string& to, const uf::stl::string& words ) {
 			UF_MSG_INFO( "{}: \"{}\" (to {})", me->name(), words, to );
-			speak( *me, me->getComponent<ext::NavAgentBehavior::Metadata>(), words );
+			speak( *me, me->getComponent<ext::NavAgentBehavior::State>(), words );
 			for ( auto* other : instances() ) {
 				if ( other->name() != to ) continue;
-				auto& heard = other->getComponent<ext::NavAgentBehavior::Metadata>();
+				auto& heard = other->getComponent<ext::NavAgentBehavior::State>();
 				heard.brain.memory.add( { ext::NavAgentBehavior::time(), "heard", ext::NavBehavior::placeAt( worldOf( *other ) ), me->name(), 0.5f, words }, ext::NavAgentBehavior::time() );
 				heard.brain.needs.satisfy( "social", 0.4f );
 			}
@@ -214,7 +214,7 @@ namespace {
 			if ( distance < nearest ) { nearest = distance; who = agent; }
 		}
 		if ( !who ) return;
-		auto& metadata = who->getComponent<ext::NavAgentBehavior::Metadata>();
+		auto& metadata = who->getComponent<ext::NavAgentBehavior::State>();
 		const auto& brain = metadata.brain;
 		const float width = 380.0f, pad = 10.0f, line = uf::gui::lineHeight( small );
 		const size_t decisions = std::min<size_t>( brain.log.size(), 4 );
@@ -262,7 +262,7 @@ namespace {
 		auto number = []( const uf::stl::string& text ) { return (float) std::strtod( text.c_str(), NULL ); };
 		if ( arguments.empty() || arguments[0].empty() ) {
 			for ( size_t i = 0; i < instances().size(); ++i ) {
-				auto& agent = *instances()[i]; auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>(); const auto at = worldOf( agent );
+				auto& agent = *instances()[i]; auto& metadata = agent.getComponent<ext::NavAgentBehavior::State>(); const auto at = worldOf( agent );
 				out << i << ": " << agent.name() << " uid=" << agent.uid() << " " << metadata.status << " at " << at.x << " " << at.y << " " << at.z << " place=" << ext::NavBehavior::placeAt( at ) << ( metadata.settings.home.empty() ? "" : " home=" + metadata.settings.home ) << "\n";
 			}
 			return instances().empty() ? "no agents in the scene" : out.str();
@@ -306,7 +306,7 @@ namespace {
 			for ( size_t i = 0; i < instances().size(); ++i ) {
 				auto& agent = *instances()[i];
 				if ( arguments[0] != std::to_string( i ) && agent.name() != arguments[0] ) continue;
-				auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>();
+				auto& metadata = agent.getComponent<ext::NavAgentBehavior::State>();
 				auto context = contextOf( agent, metadata );
 				if ( arguments[1] == "tools" ) return uf::agent::standard().tools( context ).serialize();
 				if ( arguments[1] == "act" ) {
@@ -336,7 +336,7 @@ namespace {
 			if ( arguments[0] != "all" && arguments[0] != std::to_string( i ) && agent.name() != arguments[0] ) continue;
 			if ( arguments[1] == "stop" ) { ext::NavAgentBehavior::stop( agent ); ++done; continue; }
 			if ( arguments[1] == "model" ) {
-				auto& m = agent.getComponent<ext::NavAgentBehavior::Metadata>();
+				auto& m = agent.getComponent<ext::NavAgentBehavior::State>();
 				m.settings.brain.model = arguments.size() < 3 || arguments[2] != "off"; m.settings.brain.enabled = true; m.settings.wander.enabled = true;
 				if ( m.settings.brain.model ) uf::agent::queue( true );
 				agent.wake(); ++done; continue;
@@ -345,7 +345,7 @@ namespace {
 			if ( arguments[1] == "say" && arguments.size() > 2 ) {
 				uf::stl::string words = arguments[2];
 				for ( size_t k = 3; k < arguments.size(); ++k ) words += " " + arguments[k];
-				speak( agent, agent.getComponent<ext::NavAgentBehavior::Metadata>(), words ); ++done; continue;
+				speak( agent, agent.getComponent<ext::NavAgentBehavior::State>(), words ); ++done; continue;
 			}
 			if ( arguments[1] != "goto" || arguments.size() < 3 ) return "agent <index|name|all> goto <x y z|place>";
 			uf::stl::string place = arguments[2];
@@ -359,7 +359,7 @@ namespace {
 }
 
 void ext::NavAgentBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::NavAgentBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::NavAgentBehavior::State>();
 	uf::description::load( self, metadata );
 	ext::NavAgentBehavior::loaded( metadata );
 	instances().push_back( &self );
@@ -372,7 +372,7 @@ void ext::NavAgentBehavior::initialize( uf::Object& self ) {
 }
 void ext::NavAgentBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& metadata = this->getComponent<ext::NavAgentBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::NavAgentBehavior::State>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	const float dt = std::min( (float) uf::physics::time::delta, 0.1f );
 	if ( !metadata.speech.empty() ) {
@@ -534,8 +534,8 @@ void ext::NavAgentBehavior::destroy( uf::Object& self ){
 	list.erase( std::remove( list.begin(), list.end(), &self ), list.end() );
 }
 #undef this
-const uf::property::Table& ext::NavAgentBehavior::Metadata::properties() {
-	using Self = ext::NavAgentBehavior::Metadata;
+const uf::property::Table& ext::NavAgentBehavior::State::properties() {
+	using Self = ext::NavAgentBehavior::State;
 	static const auto table = uf::property::table<Self>( "agent", {
 		UF_PROPERTY( settings.speed, "agent.speed", "walk speed, m/s" ).min( 0 ),
 		UF_PROPERTY( settings.turn, "agent.turn", "turn speed, radians/s" ).min( 0 ),
@@ -567,7 +567,7 @@ const uf::property::Table& ext::NavAgentBehavior::Metadata::properties() {
 }
 namespace {
 	// random traits are rolled from its name when it first thinks
-	void personalized( ext::NavAgentBehavior::Metadata& metadata ) {
+	void personalized( ext::NavAgentBehavior::State& metadata ) {
 		const auto& personality = metadata.settings.personality;
 		auto& brain = metadata.settings.brain;
 		brain.randomTraits = personality.random;
@@ -576,16 +576,16 @@ namespace {
 	}
 	// a property change: its character, given to its brain on its next think, its next wait; and a wake, it sleeps when idle
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::NavAgentBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::NavAgentBehavior::State>();
 		if ( property.changes & ext::NavAgentBehavior::TRAITS ) { ::personalized( metadata ); metadata.characterSet = false; }
 		if ( property.changes & ext::NavAgentBehavior::WANDER ) metadata.waiting = -1.0f;
 		self.wake();
 	}
-	static uf::StaticInitialization navAgentProperties( []{ uf::property::bind<ext::NavAgentBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization navAgentProperties( []{ uf::property::bind<ext::NavAgentBehavior::State>( ::changed ); } );
 }
 
 bool ext::NavAgentBehavior::goTo( uf::Object& agent, const pod::Vector3f& at ) {
-	auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>();
+	auto& metadata = agent.getComponent<ext::NavAgentBehavior::State>();
 	unsettle( agent, metadata );
 	const pod::Vector3f here = uf::transform::flatten( agent.getComponent<pod::Transform<>>() ).position;
 	uf::nav::Path path;
@@ -623,15 +623,15 @@ float ext::NavAgentBehavior::hour() {
 	return (float) ( hours - 24.0 * std::floor( hours / 24.0 ) );
 }
 void ext::NavAgentBehavior::wander( uf::Object& agent, bool on ) {
-	auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>();
+	auto& metadata = agent.getComponent<ext::NavAgentBehavior::State>();
 	metadata.settings.wander.enabled = on; metadata.waiting = -1.0f;
 	agent.wake();
 }
 void ext::NavAgentBehavior::stop( uf::Object& agent ) {
-	auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>();
+	auto& metadata = agent.getComponent<ext::NavAgentBehavior::State>();
 	metadata.moving = false; metadata.status = "idle";
 	agent.wake();
 }
 
 // its character from its personality
-void ext::NavAgentBehavior::loaded( ext::NavAgentBehavior::Metadata& m ) { ::personalized( m ); }
+void ext::NavAgentBehavior::loaded( ext::NavAgentBehavior::State& m ) { ::personalized( m ); }

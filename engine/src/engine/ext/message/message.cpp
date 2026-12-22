@@ -12,22 +12,22 @@ UF_BEHAVIOR_TRAITS_CPP(ext::TextMessageBehavior, ticks = false, renders = false,
 #define this (&self)
 
 namespace {
-	using Metadata = ext::TextMessageBehavior::Metadata;
+	using State = ext::TextMessageBehavior::State;
 	using Kind = uf::io::Kind;
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization textMessageProperties( []{ uf::property::bind<ext::TextMessageBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization textMessageProperties( []{ uf::property::bind<ext::TextMessageBehavior::State>( ::changed ); } );
 }
 
 void ext::TextMessageBehavior::show( uf::Object& self, size_t activator ) {
-	const auto& m = this->getComponent<Metadata>();
+	const auto& m = this->getComponent<State>();
 	uf::io::fire( self, "OnShowMessage", uf::io::Parameter( m.text ), activator );
 }
 
 void ext::TextMessageBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	auto& links = uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
@@ -44,8 +44,8 @@ void ext::TextMessageBehavior::render( uf::Object& self ) {}
 void ext::TextMessageBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::TextMessageBehavior::Metadata::properties() {
-	using Self = ext::TextMessageBehavior::Metadata;
+const uf::property::Table& ext::TextMessageBehavior::State::properties() {
+	using Self = ext::TextMessageBehavior::State;
 	static const auto table = uf::property::table<Self>( "textMessage", {
 		UF_PROPERTY( text, "textMessage.text", "text" ),
 		UF_PROPERTY( time, "textMessage.time", "display time, seconds" ).min( 0 ),
@@ -55,5 +55,5 @@ const uf::property::Table& ext::TextMessageBehavior::Metadata::properties() {
 	return table;
 }
 // a record keeps nothing: no runtime state
-void ext::TextMessageBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::TextMessageBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::TextMessageBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::TextMessageBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}

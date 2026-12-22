@@ -15,12 +15,12 @@ UF_BEHAVIOR_TRAITS_CPP(ext::RemoveBehavior, ticks = false, renders = false, thre
 #define this (&self)
 
 namespace {
-	using Metadata = ext::RemoveBehavior::Metadata;
+	using State = ext::RemoveBehavior::State;
 	using Kind = uf::io::Kind;
 
 	// on input: its targets, its signal links' targets, else those inside its trigger
 	void told( uf::Object& self, const uf::io::Message& msg ) {
-		const auto& m = this->getComponent<Metadata>();
+		const auto& m = this->getComponent<State>();
 		uf::stl::vector<uf::Entity*> gone;
 		const auto add = [&]( uf::Entity* e ) { if ( e && e != &self && std::find( gone.begin(), gone.end(), e ) == gone.end() ) gone.emplace_back( e ); };
 		auto* state = uf::io::stateOf( self );
@@ -34,11 +34,11 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization removeProperties( []{ uf::property::bind<ext::RemoveBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization removeProperties( []{ uf::property::bind<ext::RemoveBehavior::State>( ::changed ); } );
 }
 
 bool ext::RemoveBehavior::removes( uf::Object& self, uf::Entity& other ) {
-	const auto& m = this->getComponent<Metadata>();
+	const auto& m = this->getComponent<State>();
 	if ( &other == &self ) return false;
 	const auto* body = other.hasComponent<pod::PhysicsBody>() ? &other.getComponent<pod::PhysicsBody>() : nullptr;
 	auto& scene = uf::scene::current();
@@ -48,16 +48,16 @@ bool ext::RemoveBehavior::removes( uf::Object& self, uf::Entity& other ) {
 	return true;
 }
 void ext::RemoveBehavior::entered( uf::Object& self, size_t uid ) {
-	const auto& m = this->getComponent<Metadata>();
+	const auto& m = this->getComponent<State>();
 	if ( !m.targets.empty() || m.linked ) return;
 	auto* other = uf::Entity::find( uid );
 	if ( other && removes( self, *other ) ) other->queueDeletion();
 }
 
 void ext::RemoveBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	auto& links = uf::io::attach( self );
 	uf::io::declare( self, uf::io::Input{ "Remove", Kind::NONE, "what it takes out is taken out", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
 	// Dark's: signals from its links
@@ -71,8 +71,8 @@ void ext::RemoveBehavior::render( uf::Object& self ) {}
 void ext::RemoveBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::RemoveBehavior::Metadata::properties() {
-	using Self = ext::RemoveBehavior::Metadata;
+const uf::property::Table& ext::RemoveBehavior::State::properties() {
+	using Self = ext::RemoveBehavior::State;
 	static const auto table = uf::property::table<Self>( "remove", {
 		UF_PROPERTY( targets, "remove.targets", "targets (name, class, #id); none = what enters" ),
 		UF_PROPERTY( linked, "remove.linked", "remove link targets" ),
@@ -82,5 +82,5 @@ const uf::property::Table& ext::RemoveBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded
-void ext::RemoveBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::RemoveBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::RemoveBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::RemoveBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}

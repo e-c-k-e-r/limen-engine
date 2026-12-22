@@ -721,8 +721,8 @@ uint32_t uf::gi::gatherProxies( pod::Vector4f* center, pod::Vector4f* extent, po
 			} break;
 		}
 		p.albedo = { 0.5f, 0.5f, 0.5f, 1.0f };
-		if ( body->object && body->object->hasComponent<uf::ObjectBehavior::Metadata>() ) {
-			const auto& declared = body->object->getComponent<uf::ObjectBehavior::Metadata>().gi.albedo; // unset channels stay grey
+		if ( body->object && body->object->hasComponent<uf::ObjectBehavior::State>() ) {
+			const auto& declared = body->object->getComponent<uf::ObjectBehavior::State>().gi.albedo; // unset channels stay grey
 			for ( size_t i = 0; i < 3; ++i ) if ( !uf::property::isUnset( declared[i] ) ) p.albedo[i] = declared[i];
 		}
 		const pod::Vector3f d = { p.center.x - eye.x, p.center.y - eye.y, p.center.z - eye.z };

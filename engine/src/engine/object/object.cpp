@@ -33,7 +33,7 @@ namespace {
 void uf::Object::queueDeletion() {
 	// once is enough, destroying a parent queues its children and scripts may destroy them twice
 	{
-		auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+		auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 		if ( metadata.system.markedForDeletion ) return;
 		metadata.system.markedForDeletion = true;
 	}
@@ -63,26 +63,26 @@ size_t uf::Object::addHook( const uf::stl::string& name, const pod::Hook::functi
 	return this->globalHook( name, hashed, this->bindHook( hashed, uf::hook::add( hashed, function, type ) ) );
 }
 size_t uf::Object::bindHook( size_t name, size_t id ) {
-	if ( id ) this->getComponent<uf::ObjectBehavior::Metadata>().hooks.bound[name].emplace_back( id );
+	if ( id ) this->getComponent<uf::ObjectBehavior::State>().hooks.bound[name].emplace_back( id );
 	return id;
 }
 size_t uf::Object::globalHook( const uf::stl::string& name, const uf::hook::name_t& hashed, size_t id ) {
 	if ( !id || name.ends_with( "%UID%" ) || name.ends_with( "%P-UID%" ) ) return id;
-	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	auto& hooks = this->getComponent<uf::ObjectBehavior::State>().hooks;
 	hooks.global.insert( hashed );
 	if ( hooks.muted ) uf::hook::mute( hashed, id, true );
 	return id;
 }
 void uf::Object::unhook() {
-	if ( !this->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
-	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	if ( !this->hasComponent<uf::ObjectBehavior::State>() ) return;
+	auto& hooks = this->getComponent<uf::ObjectBehavior::State>().hooks;
 	for ( auto& [ name, ids ] : hooks.bound ) for ( auto id : ids ) uf::hook::remove( name, id );
 	hooks.bound.clear();
 	hooks.global.clear();
 }
 void uf::Object::mute( bool muted ) {
-	if ( !this->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
-	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
+	if ( !this->hasComponent<uf::ObjectBehavior::State>() ) return;
+	auto& hooks = this->getComponent<uf::ObjectBehavior::State>().hooks;
 	if ( hooks.muted == muted ) return;
 	hooks.muted = muted;
 	// listed first: a notification said again as it is heard may bind hooks
@@ -93,14 +93,14 @@ void uf::Object::mute( bool muted ) {
 
 bool uf::Object::load( const uf::stl::string& f, bool inheritRoot ) {
 	uf::stl::string root = "";
-	if ( inheritRoot && this->hasParent() ) root = this->getParent<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.root;
+	if ( inheritRoot && this->hasParent() ) root = this->getParent<uf::Object>().getComponent<uf::ObjectBehavior::State>().system.root;
 	const auto* description = uf::description::load( uf::io::resolveURI( f, root ) );
 	return description && this->load( *description );
 }
 
 // rereads its file: changed values are set and their behaviors apply them
 bool uf::Object::reload() {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	if ( metadata.system.filename == "" ) return false;
 	const auto* description = uf::description::load( metadata.system.filename );
 	if ( !description ) return false;
@@ -119,7 +119,7 @@ uf::Object& uf::Object::createChild( bool initialize ) {
 }
 
 uf::Object& uf::Object::loadChild( const uf::stl::string& f, bool initialize ) {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	const uf::stl::string filename = uf::io::resolveURI( f, metadata.system.root );
 	if ( const auto* description = uf::description::load( filename ) ) return this->makeChild( *description, initialize );
 	if ( !uf::Object::assertionLoad ) {
@@ -132,7 +132,7 @@ uf::Object& uf::Object::loadChild( const uf::stl::string& f, bool initialize ) {
 uf::Object& uf::Object::loadChild( const uf::Serializer& json, bool initialize ) {
 	const auto source = ::textAt( json, "source" );
 	auto root = ::textAt( json, "root" );
-	if ( root.empty() && source.empty() ) root = this->getComponent<uf::ObjectBehavior::Metadata>().system.root; // code-built: resolve from its parent's root
+	if ( root.empty() && source.empty() ) root = this->getComponent<uf::ObjectBehavior::State>().system.root; // code-built: resolve from its parent's root
 	return this->makeChild( std::make_shared<const uf::description::Description>( uf::description::fromJson( json, source, root ) ), initialize );
 }
 uf::Object& uf::Object::makeChild( const uf::description::Description& description, bool initialize ) {
@@ -145,11 +145,11 @@ uf::Object& uf::Object::makeChild( std::shared_ptr<const uf::description::Descri
 	uf::Object& object = entity.as<uf::Object>();
 	this->addChild( entity );
 	if ( description->ignored() ) return object;
-	const auto root = this->getComponent<uf::ObjectBehavior::Metadata>().system.root;
+	const auto root = this->getComponent<uf::ObjectBehavior::State>().system.root;
 	if ( !object.load( std::move( description ), { .root = root } ) ) {
 		if ( !uf::Object::assertionLoad ) {
 			UF_MSG_ERROR("assertionLoad is unset, loading empty entity");
-			entity.getComponent<uf::ObjectBehavior::Metadata>().system.invalid = true;
+			entity.getComponent<uf::ObjectBehavior::State>().system.invalid = true;
 		} else {
 			UF_EXCEPTION("Failed to make {}", object.name());
 		}
@@ -177,7 +177,7 @@ size_t uf::Object::loadChildUid( const uf::Serializer& json, bool initialize ) {
 }
 
 uf::stl::string uf::Object::resolveURI( const uf::stl::string& filename, const uf::stl::string& root  ) {
-	return uf::io::resolveURI( filename, root == "" ? this->getComponent<uf::ObjectBehavior::Metadata>().system.root : root );
+	return uf::io::resolveURI( filename, root == "" ? this->getComponent<uf::ObjectBehavior::State>().system.root : root );
 }
 
 uf::asset::Payload uf::Object::resolveToPayload( const uf::stl::string& filename, const uf::stl::string& mime ) {

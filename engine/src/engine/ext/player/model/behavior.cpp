@@ -22,7 +22,7 @@ void ext::PlayerModelBehavior::initialize( uf::Object& self ) {
 	auto& controller = scene.getPlayer();
 	auto& controllerTransform = controller.getComponent<pod::Transform<>>();
 	auto& transform = this->getComponent<pod::Transform<>>();
-	auto& metadata = this->getComponent<ext::PlayerModelBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PlayerModelBehavior::State>();
 //	transform.reference = &controllerTransform;
 //	metadata.reference = &controllerTransform;
 
@@ -31,7 +31,7 @@ void ext::PlayerModelBehavior::initialize( uf::Object& self ) {
 	::given( self );
 }
 void ext::PlayerModelBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::PlayerModelBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PlayerModelBehavior::State>();
 
 	if ( metadata.track ) {
 		auto& scene = uf::scene::current();
@@ -55,8 +55,8 @@ void ext::PlayerModelBehavior::tick( uf::Object& self ) {
 void ext::PlayerModelBehavior::render( uf::Object& self ){}
 void ext::PlayerModelBehavior::destroy( uf::Object& self ){}
 #undef this
-const uf::property::Table& ext::PlayerModelBehavior::Metadata::properties() {
-	using Self = ext::PlayerModelBehavior::Metadata;
+const uf::property::Table& ext::PlayerModelBehavior::State::properties() {
+	using Self = ext::PlayerModelBehavior::State;
 	static const auto table = uf::property::table<Self>( "player model", {
 		UF_PROPERTY( track, "track", "follows the player" ),
 		UF_PROPERTY( hide, "hide", "hidden (own body, first person)" ),
@@ -66,7 +66,7 @@ const uf::property::Table& ext::PlayerModelBehavior::Metadata::properties() {
 namespace {
 	// applies its settings: hidden again per `hide`, tracking the player or not
 	void given( uf::Entity& self ) {
-		auto& metadata = self.getComponent<ext::PlayerModelBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::PlayerModelBehavior::State>();
 		auto& transform = self.getComponent<pod::Transform<>>();
 		metadata.scale = transform.scale;
 		metadata.set = false;
@@ -74,5 +74,5 @@ namespace {
 	}
 	// a property change reapplies its settings
 	void changed( uf::Entity& self, const uf::property::Property& ) { ::given( self ); }
-	static uf::StaticInitialization playerModelProperties( []{ uf::property::bind<ext::PlayerModelBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization playerModelProperties( []{ uf::property::bind<ext::PlayerModelBehavior::State>( ::changed ); } );
 }

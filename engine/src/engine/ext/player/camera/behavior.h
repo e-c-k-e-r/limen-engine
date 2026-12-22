@@ -16,7 +16,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct {
 				pod::Vector3f current = {NAN, NAN, NAN}; // radians turned; NaN: not tracked, so not limited
 				pod::Vector3f min = {NAN, NAN, NAN};

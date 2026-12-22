@@ -154,7 +154,7 @@ namespace {
 			write( "owner.json", ownerText );
 			auto& scene = uf::scene::current();
 			hadPlayer = scene.findByName( "Player" ) != NULL;
-			auto& system = scene.getComponent<uf::ObjectBehavior::Metadata>().system;
+			auto& system = scene.getComponent<uf::ObjectBehavior::State>().system;
 			sceneFile = system.filename;
 			sceneRoot = system.root;
 			system.filename = folder + "scene.json";
@@ -164,7 +164,7 @@ namespace {
 			scene.addChild( *owner );
 			owner->setName( "zz editor bench" );
 			owner->initialize();
-			owner->getComponent<uf::ObjectBehavior::Metadata>().system.filename = folder + "owner.json";
+			owner->getComponent<uf::ObjectBehavior::State>().system.filename = folder + "owner.json";
 			// its instance by hand: holder, token, model
 			auto& instance = owner->getComponent<uf::graph::Instance>();
 			auto& holder = uf::graph::holderOf( import );
@@ -198,8 +198,8 @@ namespace {
 		}
 		~Bench() {
 			if ( closesEditor ) uf::console::execute( "editor off" );
-			uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.filename = sceneFile;
-			uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.root = sceneRoot;
+			uf::scene::current().getComponent<uf::ObjectBehavior::State>().system.filename = sceneFile;
+			uf::scene::current().getComponent<uf::ObjectBehavior::State>().system.root = sceneRoot;
 			owner->queueDeletion();
 			if ( auto* player = hadPlayer ? NULL : uf::scene::current().findByName( "Player" ) ) { player->queueDeletion(); uf::scene::current().invalidateGraph(); }
 			std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
@@ -386,7 +386,7 @@ TEST(Editor_TwoRootsOfOneModelHaveNodesOfTheirOwn, {
 	scene.addChild( *second );
 	second->setName( "zz editor bench second" );
 	second->initialize();
-	second->getComponent<uf::ObjectBehavior::Metadata>().system.filename = bench.folder + "second.json";
+	second->getComponent<uf::ObjectBehavior::State>().system.filename = bench.folder + "second.json";
 	{
 		auto& instance = second->getComponent<uf::graph::Instance>();
 		auto& holder = uf::graph::holderOf( bench.import );
@@ -627,7 +627,7 @@ namespace {
 		static size_t runs = 0;
 		const auto name = FMT_FORMAT( "scene{}.json", ++runs );
 		bench.write( name, text );
-		uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.filename = bench.folder + name;
+		uf::scene::current().getComponent<uf::ObjectBehavior::State>().system.filename = bench.folder + name;
 		return name;
 	}
 	// the entity an editor command reports, "added Light (1234)", "duplicated Light (1234)"
@@ -1094,7 +1094,7 @@ TEST(Editor_ANodesUndoWhileItsRegionIsAwayIsWhatItComesBackWith, {
 	for ( int detach = 0; detach < 2; ++detach ) {
 		Bench bench;
 		uf::Object streaming;
-		auto& world = streaming.getComponent<ext::WorldRegionBehavior::Metadata>();
+		auto& world = streaming.getComponent<ext::WorldRegionBehavior::State>();
 		world.settings.entities.away = detach ? ext::WorldRegionBehavior::Away::DETACH : ext::WorldRegionBehavior::Away::DESTROY;
 		uf::region::Region region;
 		region.key = 10;
@@ -1297,7 +1297,7 @@ TEST(Editor_ATemplatesEntityIsItsOwnFilesOnceSaved, {
 	bench.run( "set metadata/light/power 9" );
 	bench.run( "save" );
 	EXPECT_EQ( uf::description::idOf( lamp ), bench.folder + "lamp.json" );
-	EXPECT_EQ( lamp.getComponent<uf::ObjectBehavior::Metadata>().system.filename, bench.folder + "lamp.json" );
+	EXPECT_EQ( lamp.getComponent<uf::ObjectBehavior::State>().system.filename, bench.folder + "lamp.json" );
 	lamp.reload(); // as its hot reload does
 	EXPECT_EQ( uf::description::idOf( lamp ), bench.folder + "lamp.json" );
 	EXPECT_NEAR( powerOf( lamp ), 9.0f, 1.0e-4f );
@@ -1448,7 +1448,7 @@ TEST(Editor_ADeletedEntitysDescendantsGoAndComeBackWithIt, {
 	if ( !room ) { EXPECT_TRUE( room != NULL ); return; }
 	// one of its children by name, not one queued to go
 	const auto childOf = []( uf::Entity& parent, const char* name ) -> uf::Object* {
-		for ( auto* child : parent.getChildren() ) if ( child->name() == name && !child->as<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return &child->as<uf::Object>();
+		for ( auto* child : parent.getChildren() ) if ( child->name() == name && !child->as<uf::Object>().getComponent<uf::ObjectBehavior::State>().system.markedForDeletion ) return &child->as<uf::Object>();
 		return NULL;
 	};
 	auto* x = childOf( *room, "zz room X" );
@@ -1572,7 +1572,7 @@ TEST(Editor_ATabsMemberRowIsTheScenes, {
 TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 	Bench bench;
 	auto& scene = uf::scene::current();
-	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
+	auto& named = scene.getComponent<uf::SceneBehavior::State>().name;
 	const auto name = named;
 	const auto everything = uf::property::get( scene, "exporter.everything" );
 	named = "zz_editor_export_test"; // packed as scene://<name>.pack: the bench's graph has no file
@@ -1632,7 +1632,7 @@ TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 TEST(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, {
 	Bench bench;
 	auto& scene = uf::scene::current();
-	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
+	auto& named = scene.getComponent<uf::SceneBehavior::State>().name;
 	const auto name = named;
 	const auto everything = uf::property::get( scene, "exporter.everything" );
 	ext::json::Value no; no = false;
@@ -1647,7 +1647,7 @@ TEST(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, {
 		bench.write( folder + "owner.json", "{\n\t\"name\": \"bench\",\n\t\"assets\": [ \"" + shared + "room.shapes\" ]\n}\n" );
 	}
 	auto& origin = bench.root().getComponent<uf::description::Origin>();
-	auto& system = scene.getComponent<uf::ObjectBehavior::Metadata>().system;
+	auto& system = scene.getComponent<uf::ObjectBehavior::State>().system;
 	// its baked page beside it, by its default name (its file's); in a pack its graph reads it by the pack's
 	const auto pageOf = []( const uf::stl::string& pattern ) { return uf::string::replace( pattern.starts_with( "./" ) ? pattern.substr( 2 ) : pattern, "%i", "0" ); };
 	const auto page = pageOf( uf::graph::lightmapsOf( bench.root() ) );
@@ -1727,7 +1727,7 @@ TEST(Editor_AnExportPacksWhatAScriptsFilePropertiesName, {
 	)", sol::script_pass_on_error );
 	EXPECT_TRUE( declared.valid() );
 	auto& scene = uf::scene::current();
-	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
+	auto& named = scene.getComponent<uf::SceneBehavior::State>().name;
 	const auto name = named;
 	const auto everything = uf::property::get( scene, "exporter.everything" );
 	named = "zz_editor_export_test"; // packed as scene://<name>.pack: the bench's graph has no file

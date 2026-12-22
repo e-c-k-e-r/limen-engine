@@ -16,7 +16,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::ButtonBehavior, ticks = false, renders = false, thre
 #define this (&self)
 
 namespace {
-	using Metadata = ext::ButtonBehavior::Metadata;
+	using State = ext::ButtonBehavior::State;
 	using State = ext::ButtonBehavior::State;
 	using Mode = ext::ButtonBehavior::Mode;
 	using Kind = uf::io::Kind;
@@ -26,12 +26,12 @@ namespace {
 	void once( uf::Object& self, const uf::stl::string& ref ) { if ( !ref.empty() ) uf::sound::play( self, ref, { .loop = false, .spatial = true, .unique = true } ); }
 	// moved by a Mover on its entity
 	bool moves( uf::Object& self ) {
-		pod::Behavior mover; mover.type = TYPE(ext::MoverBehavior::Metadata);
+		pod::Behavior mover; mover.type = TYPE(ext::MoverBehavior::State);
 		return self.hasBehavior( mover );
 	}
 
 	// fully in: OnIn; a momentary one returns after its wait
-	void in( uf::Object& self, Metadata& m ) {
+	void in( uf::Object& self, State& m ) {
 		auto& run = m.run;
 		run.state = State::IN;
 		::fire( self, "OnIn", run.activator );
@@ -44,13 +44,13 @@ namespace {
 		run.returnAt = ::now( self ) + m.wait;
 		uf::io::input( self, back, m.wait );
 	}
-	void out( uf::Object& self, Metadata& m ) {
+	void out( uf::Object& self, State& m ) {
 		m.run.state = State::OUT;
 		::fire( self, "OnOut", m.run.activator );
 		::fire( self, "OnUnpressed", m.run.activator );
 	}
 	// sends its Mover, or arrives at once without one
-	void go( uf::Object& self, Metadata& m, bool inward ) {
+	void go( uf::Object& self, State& m, bool inward ) {
 		++m.run.generation; m.run.returnAt = -1.0;
 		m.run.state = inward ? State::PRESSING : State::RETURNING;
 		if ( ::moves( self ) ) { ext::MoverBehavior::toward( self, inward ? 1.0f : 0.0f, m.run.activator ); return; }
@@ -58,11 +58,11 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization buttonProperties( []{ uf::property::bind<ext::ButtonBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization buttonProperties( []{ uf::property::bind<ext::ButtonBehavior::State>( ::changed ); } );
 }
 
 void ext::ButtonBehavior::press( uf::Object& self, size_t activator ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto& run = m.run;
 	if ( m.locked ) {
 		::fire( self, "OnUseLocked", activator );
@@ -86,36 +86,36 @@ void ext::ButtonBehavior::press( uf::Object& self, size_t activator ) {
 	::go( self, m, false );
 }
 void ext::ButtonBehavior::pressIn( uf::Object& self, size_t activator ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( m.run.state != State::OUT && m.run.state != State::RETURNING ) return;
 	if ( activator ) m.run.activator = activator;
 	::fire( self, "OnPressed", m.run.activator );
 	::go( self, m, true );
 }
 void ext::ButtonBehavior::pressOut( uf::Object& self, size_t activator ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( m.run.state != State::IN && m.run.state != State::PRESSING ) return;
 	if ( activator ) m.run.activator = activator;
 	::go( self, m, false );
 }
 
 void ext::ButtonBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 
 	// its Mover's ends: in at open, out at shut
 	if ( ::moves( self ) ) {
-		auto& mover = this->getComponent<ext::MoverBehavior::Metadata>();
+		auto& mover = this->getComponent<ext::MoverBehavior::State>();
 		mover.run.arrived = []( uf::Object& self, ext::MoverBehavior::State state ) {
-			auto& m = self.getComponent<Metadata>();
+			auto& m = self.getComponent<State>();
 			if ( state == ext::MoverBehavior::State::OPEN && m.run.state == State::PRESSING ) ::in( self, m );
 			else if ( state == ext::MoverBehavior::State::SHUT && m.run.state == State::RETURNING ) ::out( self, m );
 		};
 	}
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	const auto by = []( const uf::io::Message& msg ) { return msg.activator ? msg.activator : msg.caller; };
 	in( "Press", Kind::NONE, "presses it, as a use does", [=]( uf::Entity& e, const uf::io::Message& msg ) { press( e.as<uf::Object>(), by( msg ) ); } );
 	in( "PressIn", Kind::NONE, "in, if it is out", [=]( uf::Entity& e, const uf::io::Message& msg ) { pressIn( e.as<uf::Object>(), by( msg ) ); } );
@@ -132,7 +132,7 @@ void ext::ButtonBehavior::initialize( uf::Object& self ) {
 	if ( m.mode == Mode::TOGGLE && uf::description::sets( self, "io.signals" ) ) {
 		const auto set = []( uf::Entity& e, bool on, size_t activator ) {
 			auto& self = e.as<uf::Object>();
-			auto& m = self.getComponent<Metadata>();
+			auto& m = self.getComponent<State>();
 			if ( activator ) m.run.activator = activator;
 			if ( on && ( m.run.state == State::OUT || m.run.state == State::RETURNING ) ) ::go( self, m, true );
 			if ( !on && ( m.run.state == State::IN || m.run.state == State::PRESSING ) ) ::go( self, m, false );
@@ -152,8 +152,8 @@ void ext::ButtonBehavior::render( uf::Object& self ) {}
 void ext::ButtonBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::ButtonBehavior::Metadata::properties() {
-	using Self = ext::ButtonBehavior::Metadata;
+const uf::property::Table& ext::ButtonBehavior::State::properties() {
+	using Self = ext::ButtonBehavior::State;
 	static const auto table = uf::property::table<Self>( "button", {
 		UF_PROPERTY( mode, "button.mode", "momentary (out after wait) or toggle" ).named( { { "momentary", 0 }, { "toggle", 1 } } ),
 		UF_PROPERTY( wait, "button.wait", "seconds pressed; < 0 = stays" ),
@@ -168,13 +168,13 @@ const uf::property::Table& ext::ButtonBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded while out; else its state and wait left
-void ext::ButtonBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::ButtonBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( run.state == State::OUT ) return;
 	writer.u8( 1 );
 	writer.u8( (uint8_t) run.state );
 	writer.f32( run.returnAt < 0.0 ? -1.0f : (float) std::max( 0.0, run.returnAt - ::now( self ) ) );
 }
-void ext::ButtonBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::ButtonBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const State state = (State) reader.u8();
 	const float back = reader.f32();

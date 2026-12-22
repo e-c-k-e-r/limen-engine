@@ -3,7 +3,7 @@
 
 #define UF_BEHAVIOR_DEFINE_TYPE() // static constexpr const char* type = __FILE__;
 #define UF_BEHAVIOR_DEFINE_TRAITS() namespace Traits { extern UF_API bool ticks; extern UF_API bool renders; extern UF_API uf::stl::string thread; }
-#define UF_BEHAVIOR_DEFINE_METADATA(...) struct Metadata : public pod::Behavior::Metadata {\
+#define UF_BEHAVIOR_DEFINE_STATE(...) struct State : public pod::Behavior::State {\
 public:\
 	__VA_ARGS__\
 }
@@ -28,20 +28,20 @@ public:\
 	bool OBJ::Traits::RENDERS;\
 	uf::stl::string OBJ::Traits::THREAD;
 
-#define UF_BEHAVIOR_ENTITY_METADATA_H( OBJ, METADATA )\
+#define UF_BEHAVIOR_ENTITY_STATE_H( OBJ, STATE )\
 	namespace OBJ ## Behavior {\
 		UF_BEHAVIOR_DEFINE_TYPE;\
 		UF_BEHAVIOR_DEFINE_TRAITS;\
 		UF_BEHAVIOR_DEFINE_FUNCTIONS;\
-		UF_BEHAVIOR_DEFINE_METADATA METADATA;\
+		UF_BEHAVIOR_DEFINE_STATE STATE;\
 	};
 
-#define UF_BEHAVIOR_ENTITY_H( OBJ ) UF_BEHAVIOR_ENTITY_METADATA_H( OBJ, struct Metadata{}; )
+#define UF_BEHAVIOR_ENTITY_H( OBJ ) UF_BEHAVIOR_ENTITY_STATE_H( OBJ, struct State{}; )
 
 #define UF_BEHAVIOR_ENTITY_CPP_BEGIN( OBJ )\
 	void OBJ ## Behavior::attach( uf::Entity& self ) {\
 		self.addBehavior(pod::Behavior{\
-			.type = TYPE(OBJ ## Behavior::Metadata)/*OBJ ## Behavior::type*/,\
+			.type = TYPE(OBJ ## Behavior::State)/*OBJ ## Behavior::type*/,\
 			.traits = {\
 				.ticks = OBJ ## Behavior::Traits::ticks,\
 				.renders = OBJ ## Behavior::Traits::renders,\

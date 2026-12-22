@@ -33,19 +33,19 @@ namespace {
 		static auto* list = new uf::stl::vector<uf::Object*>;
 		return *list;
 	}
-	ext::NavBehavior::Metadata* first() {
-		return instances().empty() ? NULL : &instances().front()->getComponent<ext::NavBehavior::Metadata>();
+	ext::NavBehavior::State* first() {
+		return instances().empty() ? NULL : &instances().front()->getComponent<ext::NavBehavior::State>();
 	}
 	pod::Vector3f controllerAt() {
 		auto& controller = uf::scene::current().getController();
 		return controller.hasComponent<pod::Transform<>>() ? uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position : pod::Vector3f{};
 	}
 	// the map's origin; the mesh is relative to it
-	pod::Vector3f originOf( const ext::NavBehavior::Metadata& metadata ) {
+	pod::Vector3f originOf( const ext::NavBehavior::State& metadata ) {
 		if ( auto* host = uf::Entity::find( metadata.host ); host && host->hasComponent<pod::Transform<>>() ) return uf::transform::flatten( host->getComponent<pod::Transform<>>() ).position;
 		return {};
 	}
-	void findHost( uf::Object& self, ext::NavBehavior::Metadata& metadata ) {
+	void findHost( uf::Object& self, ext::NavBehavior::State& metadata ) {
 		if ( uf::Entity::find( metadata.host ) ) return;
 		metadata.worldRead = false;
 		if ( uf::graph::instanceOf( std::as_const( self ) ) ) { metadata.host = self.uid(); return; }
@@ -59,7 +59,7 @@ namespace {
 	constexpr const char* GRAPH = "graph";
 	// the root's `nav.places` from its importer; the first containing a point wins
 	struct Places { uf::stl::vector<uf::stl::string> names; uf::stl::vector<pod::Vector4f> rects; uf::stl::vector<int32_t> of; };
-	Places placesOf( const ext::NavBehavior::Metadata& metadata ) {
+	Places placesOf( const ext::NavBehavior::State& metadata ) {
 		Places places;
 		for ( const auto& place : metadata.world.places ) {
 			if ( place.name.empty() ) continue;
@@ -68,7 +68,7 @@ namespace {
 		}
 		return places;
 	}
-	bool load( ext::NavBehavior::Metadata& metadata ) {
+	bool load( ext::NavBehavior::State& metadata ) {
 		metadata.loaded.clear(); metadata.error.clear(); metadata.mesh = uf::nav::Mesh();
 		if ( metadata.source.empty() ) return false;
 		if ( metadata.source == GRAPH ) {
@@ -90,7 +90,7 @@ namespace {
 		return false;
 #endif
 	}
-	bool inWorld( const ext::NavBehavior::Metadata& metadata, const pod::Vector3f& from, const pod::Vector3f& to, uf::nav::Path& path ) {
+	bool inWorld( const ext::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, uf::nav::Path& path ) {
 		if ( metadata.mesh.areas.empty() ) return false;
 		const pod::Vector3f origin = originOf( metadata );
 		uf::nav::Query query; query.radius = metadata.settings.radius;
@@ -98,7 +98,7 @@ namespace {
 		for ( auto& step : path.steps ) step.at = step.at + origin;
 		return !path.steps.empty();
 	}
-	bool placeNear( const ext::NavBehavior::Metadata& metadata, const pod::Vector3f& from, const uf::stl::string& place, pod::Vector3f& at ) {
+	bool placeNear( const ext::NavBehavior::State& metadata, const pod::Vector3f& from, const uf::stl::string& place, pod::Vector3f& at ) {
 		const pod::Vector3f origin = originOf( metadata ), here = from - origin;
 		float best = 1.0e30f; bool found = false;
 		for ( auto& area : metadata.mesh.areas ) {
@@ -117,13 +117,13 @@ namespace {
 	// `nav build`'s physics queries: standable floors at a place, and whether one point reaches another
 	// agent-openable Movers are passed through
 	bool isDoor( const pod::PhysicsBody* body ) {
-		return body && body->object && body->object->hasComponent<ext::MoverBehavior::Metadata>() && body->object->getComponent<ext::MoverBehavior::Metadata>().npcs;
+		return body && body->object && body->object->hasComponent<ext::MoverBehavior::State>() && body->object->getComponent<ext::MoverBehavior::State>().npcs;
 	}
 	bool rayHits( const pod::Vector3f& at, const pod::Vector3f& direction, float distance ) {
 		const auto hit = uf::physics::rayCast( pod::Ray{ at, direction }, uf::physics::getWorld(), NULL, distance, pod::Collider::CATEGORY_STATIC );
 		return hit.hit && hit.contact.penetration < distance && !isDoor( hit.body );
 	}
-	void floorsAt( const ext::NavBehavior::Metadata& metadata, float x, float z, uf::stl::vector<float>& floors ) {
+	void floorsAt( const ext::NavBehavior::State& metadata, float x, float z, uf::stl::vector<float>& floors ) {
 		auto& body = metadata.build;
 		float y = body.top;
 		for ( int k = 0; k < 8; ++k ) {
@@ -141,13 +141,13 @@ namespace {
 			if ( !wall ) floors.push_back( floor );
 		}
 	}
-	bool blockedBetween( const ext::NavBehavior::Metadata& metadata, const pod::Vector3f& a, const pod::Vector3f& b ) {
+	bool blockedBetween( const ext::NavBehavior::State& metadata, const pod::Vector3f& a, const pod::Vector3f& b ) {
 		const float lift = metadata.build.step + 0.1f;
 		const pod::Vector3f from = { a.x, a.y + lift, a.z }, to = { b.x, b.y + lift, b.z }, d = to - from;
 		const float length = std::sqrt( d.x * d.x + d.y * d.y + d.z * d.z );
 		return length > 1.0e-4f && rayHits( from, d * ( 1.0f / length ), length );
 	}
-	bool worldBox( ext::NavBehavior::Metadata& metadata, pod::Vector3f& lo, pod::Vector3f& hi ) {
+	bool worldBox( ext::NavBehavior::State& metadata, pod::Vector3f& lo, pod::Vector3f& hi ) {
 		auto* host = uf::Entity::find( metadata.host );
 		if ( !host || !uf::graph::instanceOf( std::as_const( *host ) ) ) return false;
 		const auto& primitives = uf::graph::ofHolder<uf::graph::Resources>( *host ).primitives;
@@ -164,7 +164,7 @@ namespace {
 		}
 		return any;
 	}
-	void startBuild( ext::NavBehavior::Metadata& metadata, float cell, const pod::Vector3f& lo, const pod::Vector3f& hi ) {
+	void startBuild( ext::NavBehavior::State& metadata, float cell, const pod::Vector3f& lo, const pod::Vector3f& hi ) {
 		uf::nav::Builder::Settings settings; settings.cell = cell; settings.step = metadata.build.step;
 		const pod::Vector3f origin = originOf( metadata );
 		metadata.build.top = hi.y + origin.y; metadata.build.bottom = lo.y + origin.y - 0.5f;
@@ -180,7 +180,7 @@ namespace {
 			}
 		}
 	}
-	void drawMesh( ext::NavBehavior::Metadata& metadata ) {
+	void drawMesh( ext::NavBehavior::State& metadata ) {
 		const pod::Vector3f origin = originOf( metadata ), at = controllerAt() - origin;
 		const float range = metadata.settings.debug.range;
 		auto line = [&]( pod::Vector3f a, pod::Vector3f b, const pod::Vector4f& colour ) { uf::debug::drawLine( a + origin, b + origin, colour ); };
@@ -200,7 +200,7 @@ namespace {
 		for ( size_t i = 1; i < metadata.shown.steps.size(); ++i ) uf::debug::drawLine( metadata.shown.steps[i - 1].at + pod::Vector3f{ 0, 0.15f, 0 }, metadata.shown.steps[i].at + pod::Vector3f{ 0, 0.15f, 0 }, { 0.1f, 1.0f, 0.1f, 1.0f } );
 		for ( auto& step : metadata.shown.steps ) uf::debug::drawLine( step.at, step.at + pod::Vector3f{ 0, 0.6f, 0 }, { 1.0f, 1.0f, 0.1f, 1.0f } );
 	}
-	uf::stl::string describe( ext::NavBehavior::Metadata& metadata, const uf::stl::vector<uf::stl::string>& arguments ) {
+	uf::stl::string describe( ext::NavBehavior::State& metadata, const uf::stl::vector<uf::stl::string>& arguments ) {
 		auto number = []( const uf::stl::string& text ) { return (float) std::strtod( text.c_str(), NULL ); };
 		std::ostringstream out;
 		const auto sub = arguments.empty() ? uf::stl::string() : arguments[0];
@@ -276,7 +276,7 @@ namespace {
 }
 
 void ext::NavBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::NavBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::NavBehavior::State>();
 	uf::description::load( self, metadata );
 	instances().push_back( &self );
 	static bool commanded = false;
@@ -291,7 +291,7 @@ void ext::NavBehavior::initialize( uf::Object& self ) {
 }
 void ext::NavBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& metadata = this->getComponent<ext::NavBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::NavBehavior::State>();
 	findHost( self, metadata );
 	auto* host = uf::Entity::find( metadata.host );
 	const bool graphed = host && uf::graph::instanceOf( std::as_const( *host ) ) && !uf::graph::modelOf( *host ).nodes.empty();
@@ -319,7 +319,7 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 			uf::stl::vector<pod::Vector3f> seeds;
 			seeds.push_back( controllerAt() );
 			for ( const auto& seed : metadata.world.seeds ) seeds.push_back( seed );
-			for ( auto* entity : uf::scene::current().getGraph() ) if ( entity->hasComponent<ext::NavAgentBehavior::Metadata>() ) seeds.push_back( uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position );
+			for ( auto* entity : uf::scene::current().getGraph() ) if ( entity->hasComponent<ext::NavAgentBehavior::State>() ) seeds.push_back( uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position );
 			const pod::Vector3f origin = originOf( metadata );
 			for ( auto& seed : seeds ) seed = seed - origin;
 			const auto places = placesOf( metadata );
@@ -345,8 +345,8 @@ void ext::NavBehavior::destroy( uf::Object& self ){
 	list.erase( std::remove( list.begin(), list.end(), &self ), list.end() );
 }
 #undef this
-const uf::property::Table& ext::NavBehavior::Metadata::properties() {
-	using Self = ext::NavBehavior::Metadata;
+const uf::property::Table& ext::NavBehavior::State::properties() {
+	using Self = ext::NavBehavior::State;
 	static const auto table = uf::property::table<Self>( "nav", {
 		UF_PROPERTY( settings.file, "nav.file", "nav mesh file; none = graph's" ).effects( MESH ).file(),
 		UF_PROPERTY( settings.radius, "nav.radius", "corner clearance, metres" ).min( 0 ),
@@ -358,14 +358,14 @@ const uf::property::Table& ext::NavBehavior::Metadata::properties() {
 namespace {
 	// a property change rereads its mesh, and wakes it: it sleeps once it has one
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::NavBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::NavBehavior::State>();
 		if ( property.changes & ext::NavBehavior::MESH ) {
 			metadata.source.clear(); metadata.loaded.clear(); metadata.error.clear();
 			metadata.mesh = uf::nav::Mesh(); metadata.shown = {};
 		}
 		self.wake();
 	}
-	static uf::StaticInitialization navProperties( []{ uf::property::bind<ext::NavBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization navProperties( []{ uf::property::bind<ext::NavBehavior::State>( ::changed ); } );
 }
 
 bool ext::NavBehavior::available() {

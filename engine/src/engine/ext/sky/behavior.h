@@ -13,7 +13,7 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		// sky of a generated world through the town's day, repainted for the hour
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct {
 				uf::stl::string sun = "Sun";
 				float step = 1.0f, fineStep = 0.1f;

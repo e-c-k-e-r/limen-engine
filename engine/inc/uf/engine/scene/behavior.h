@@ -12,7 +12,7 @@ namespace uf {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		UF_BEHAVIOR_DEFINE_TRAITS();
 		UF_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			uf::stl::string name; // what it was loaded as (`game:Scene.Load`'s), not its entity's name
 			uf::stl::string map; // and the map it was given, "" for none
 			struct {

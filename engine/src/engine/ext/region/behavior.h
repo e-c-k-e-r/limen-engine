@@ -16,7 +16,7 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		// grid of chunks around the controller, created within `range`, released past `keep` times as far
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct {
 				pod::Vector3ui chunkRange = { 3, 1, 3 };
 				pod::Vector3ui chunkSize = { 32, 32, 32 };

@@ -19,7 +19,7 @@ void uf::SceneBehavior::initialize( uf::Object& self ) {
 	uf::physics::initialize( self );
 	uf::graph::initialize( self );
 
-	auto& metadata = this->getComponent<uf::SceneBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::SceneBehavior::State>();
 }
 void uf::SceneBehavior::tick( uf::Object& self ) {}
 void uf::SceneBehavior::render( uf::Object& self ) {}

@@ -27,7 +27,7 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 
 	auto& scene = uf::scene::current();
 //	auto& assetLoader = scene.getComponent<uf::asset>();
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	uf::description::load( self, metadata );
 
@@ -110,7 +110,7 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 }
 // the world-space volumes the entity is: buoyant water or a ladder, see pod::Medium
 void uf::ObjectBehavior::media( uf::Object& self ) {
-	for ( const auto& entry : this->getComponent<uf::ObjectBehavior::Metadata>().medium ) {
+	for ( const auto& entry : this->getComponent<uf::ObjectBehavior::State>().medium ) {
 		pod::Medium medium;
 		medium.kind = entry.kind;
 		medium.min = entry.min;
@@ -129,7 +129,7 @@ void uf::ObjectBehavior::media( uf::Object& self ) {
 // rebuilds its body from the current `physics`: shapes through body(); a graph node's mesh or hull through its graph, which reads physicsOf,
 // its node keeping the mesh meanwhile
 void uf::ObjectBehavior::rebody( uf::Object& self ) {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	uf::Object* root = NULL;
 	auto* node = uf::graph::nodeOf( self, &root );
 	if ( metadata.physics.type == NONE ) {
@@ -148,7 +148,7 @@ void uf::ObjectBehavior::rebody( uf::Object& self ) {
 }
 // its body from its metadata's `physics`
 void uf::ObjectBehavior::body( uf::Object& self ) {
-	const auto& physics = this->getComponent<uf::ObjectBehavior::Metadata>().physics;
+	const auto& physics = this->getComponent<uf::ObjectBehavior::State>().physics;
 	if ( physics.type == NONE ) return;
 	const auto valueOr = []( const pod::Vector3f& v, const pod::Vector3f& otherwise ) { return uf::vector::isValid( v ) ? v : otherwise; };
 
@@ -195,7 +195,7 @@ void uf::ObjectBehavior::body( uf::Object& self ) {
 	body.activity.allowSleep = physics.allowSleep;
 }
 // gravity, material, damping and rotation; the graph applies it to mesh bodies too
-void uf::ObjectBehavior::configure( pod::PhysicsBody& body, const uf::ObjectBehavior::Metadata::Physics& physics ) {
+void uf::ObjectBehavior::configure( pod::PhysicsBody& body, const uf::ObjectBehavior::State::Physics& physics ) {
 	if ( uf::vector::isValid( physics.gravity ) ) uf::physics::setGravity( body, physics.gravity );
 	auto& material = body.material;
 	material.staticFriction = physics.friction;
@@ -210,18 +210,18 @@ void uf::ObjectBehavior::configure( pod::PhysicsBody& body, const uf::ObjectBeha
 	if ( !physics.inertia ) body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
 }
 // its physics description, read as its first load would when it has not loaded yet
-const uf::ObjectBehavior::Metadata::Physics& uf::ObjectBehavior::physicsOf( uf::Object& self ) {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+const uf::ObjectBehavior::State::Physics& uf::ObjectBehavior::physicsOf( uf::Object& self ) {
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	if ( !metadata.deserialized ) uf::description::load( self, ::bodyTable(), &metadata );
 	return metadata.physics;
 }
 // a sizeless OBB or AABB without a body, on an entity loading its own model: fitted to the model once loaded
 bool uf::ObjectBehavior::fitsItsModel( uf::Object& self ) {
-	const auto& physics = this->getComponent<uf::ObjectBehavior::Metadata>().physics;
+	const auto& physics = this->getComponent<uf::ObjectBehavior::State>().physics;
 	if ( physics.type != OBB && physics.type != AABB ) return false;
 	if ( uf::vector::isValid( physics.extent ) || uf::vector::isValid( physics.center ) || uf::vector::isValid( physics.min ) || uf::vector::isValid( physics.max ) ) return false;
 	if ( this->hasComponent<pod::PhysicsBody>() && this->getComponent<pod::PhysicsBody>().world ) return false;
-	pod::Behavior graph; graph.type = TYPE(uf::GraphBehavior::Metadata);
+	pod::Behavior graph; graph.type = TYPE(uf::GraphBehavior::State);
 	return this->hasBehavior( graph );
 }
 void uf::ObjectBehavior::destroy( uf::Object& self ) {
@@ -256,7 +256,7 @@ void uf::ObjectBehavior::destroy( uf::Object& self ) {
 }
 void uf::ObjectBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	// components to look after, asked when the set changes, not every frame
 	if ( metadata.components.revision != this->componentRevision() ) {
 		metadata.components.audioSource = this->hasComponent<pod::AudioSource>();
@@ -347,8 +347,8 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 void uf::ObjectBehavior::render( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& uf::ObjectBehavior::Metadata::properties() {
-	using Self = uf::ObjectBehavior::Metadata;
+const uf::property::Table& uf::ObjectBehavior::State::properties() {
+	using Self = uf::ObjectBehavior::State;
 	static const auto combine = { uf::property::Name{ "average", 0 }, uf::property::Name{ "min", 1 }, uf::property::Name{ "multiply", 2 }, uf::property::Name{ "max", 3 } };
 	static const auto table = uf::property::table<Self>( "object", {
 		UF_PROPERTY( physics.type, "physics.type", "body shape; none = no body" ).named( { { "none", NONE }, { "obb", OBB }, { "bounding box", OBB }, { "box", OBB }, { "aabb", AABB },
@@ -417,7 +417,7 @@ namespace {
 	// the `physics.*` properties alone: what a node's delta sets
 	const uf::property::Table& bodyTable() {
 		static const auto table = []{
-			auto t = uf::ObjectBehavior::Metadata::properties();
+			auto t = uf::ObjectBehavior::State::properties();
 			t.name = "physics";
 			t.properties.erase( std::remove_if( t.properties.begin(), t.properties.end(), []( const uf::property::Property& p ){ return p.path.empty() || p.path[0] != "physics"; } ), t.properties.end() );
 			return t;
@@ -461,12 +461,12 @@ namespace {
 		if ( changes & uf::ObjectBehavior::WAKE ) self.wake();
 	}
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<uf::ObjectBehavior::Metadata>();
+		auto& metadata = self.getComponent<uf::ObjectBehavior::State>();
 		// starting to track: its offset from its parent is where it is now
-		if ( metadata.transform.trackParent && &property == uf::ObjectBehavior::Metadata::properties().find( "system.transform.track" ) ) metadata.transform.initial = self.getComponent<pod::Transform<>>();
+		if ( metadata.transform.trackParent && &property == uf::ObjectBehavior::State::properties().find( "system.transform.track" ) ) metadata.transform.initial = self.getComponent<pod::Transform<>>();
 		::applyChanges( self.as<uf::Object>(), property.changes );
 	}
-	static uf::StaticInitialization objectProperties( []{ uf::property::bind<uf::ObjectBehavior::Metadata>( ::changed, ::upgrade ); } );
+	static uf::StaticInitialization objectProperties( []{ uf::property::bind<uf::ObjectBehavior::State>( ::changed, ::upgrade ); } );
 }
 UF_BEHAVIOR_ENTITY_CPP_END(Object)
 const uf::property::Table& pod::payloads::Entity::properties() {

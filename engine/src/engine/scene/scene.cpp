@@ -139,7 +139,7 @@ pod::Camera& uf::Scene::getCamera( uf::Entity& controller ) {
 
 		// the 3D sky, as its camera sees it
 		if ( auto entity = ext::SkyCameraBehavior::of( *this ); entity && ( controllerName == "Player" || &controller == (uf::Entity*) uf::editor::camera() ) ) {
-			const float scale = std::max( entity->getComponent<ext::SkyCameraBehavior::Metadata>().scale, 0.001f );
+			const float scale = std::max( entity->getComponent<ext::SkyCameraBehavior::State>().scale, 0.001f );
 
 			auto cameraTransform = entity->getComponent<pod::Transform<>>();
 			cameraTransform.position += (transform.position / scale);
@@ -186,8 +186,8 @@ uf::Scene::Graph uf::Scene::getGraph() {
 			GraphCache next;
 
 			this->process([&]( uf::Entity* entity ) {
-				if ( !entity->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
-				auto& eMetadata = entity->getComponent<uf::ObjectBehavior::Metadata>();
+				if ( !entity->hasComponent<uf::ObjectBehavior::State>() ) return;
+				auto& eMetadata = entity->getComponent<uf::ObjectBehavior::State>();
 				if ( eMetadata.system.ignoreGraph ) return;
 
 				next.entities.emplace_back(entity);
@@ -327,9 +327,9 @@ uf::Scene& uf::scene::load( const uf::stl::string& name, const uf::stl::string& 
 		scene->load( std::move( own ), {} );
 	} else scene->load(filename);
 
-	auto& metadata = scene->getComponent<uf::SceneBehavior::Metadata>();
+	auto& metadata = scene->getComponent<uf::SceneBehavior::State>();
 	metadata.map = map;
-	auto& metadataObject = scene->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadataObject = scene->getComponent<uf::ObjectBehavior::State>();
 	if ( pack ) {
 		// paths without a scheme read from the scene's folder, the pack
 		packed.emplace_back( uf::vfs::mount( uf::pack::mount( "://", pack, "", 200 ) ).hash );
@@ -344,7 +344,7 @@ uf::Scene& uf::scene::load( const uf::stl::string& name, const uf::stl::string& 
 		metadata.mount.packed = packed;
 	}
 
-	scene->getComponent<uf::SceneBehavior::Metadata>().name = name;
+	scene->getComponent<uf::SceneBehavior::State>().name = name;
 
 	scene->initialize();
 
@@ -356,7 +356,7 @@ uf::Scene& uf::scene::load( const uf::stl::string& name, const uf::Serializer& d
 	uf::scene::scenes.emplace_back( scene );
 	if ( data != "" ) scene->load(data);
 
-	scene->getComponent<uf::SceneBehavior::Metadata>().name = name;
+	scene->getComponent<uf::SceneBehavior::State>().name = name;
 	scene->initialize();
 
 	return *scene;
@@ -373,7 +373,7 @@ void uf::scene::unload() {
 	}
 
 	{
-		auto& metadataScene = current->getComponent<uf::SceneBehavior::Metadata>();
+		auto& metadataScene = current->getComponent<uf::SceneBehavior::State>();
 		if ( metadataScene.mount.hash ) uf::vfs::unmount( metadataScene.mount.hash );
 		for ( auto hash : metadataScene.mount.packed ) uf::vfs::unmount( hash );
 		metadataScene.mount.packed.clear();

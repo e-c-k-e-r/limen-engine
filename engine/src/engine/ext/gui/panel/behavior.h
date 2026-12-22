@@ -14,7 +14,7 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		// a Gui of the panels its `panel` defines, drawn by the immediate Gui while it lives; a definition's `on` names are called on it, `ent:panel(name)` in Lua
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			int layer = 0; // drawn over lower layers
 			bool modal = false; // takes Up, Down, Enter, Escape and the pad's while shown
 			ext::json::Value panel; // definition, built on start then released: the panels are the truth

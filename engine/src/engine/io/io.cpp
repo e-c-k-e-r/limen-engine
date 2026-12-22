@@ -151,8 +151,8 @@ namespace {
 	}
 
 	bool ready( uf::Entity& entity ) {
-		if ( !entity.hasComponent<uf::ObjectBehavior::Metadata>() ) return true;
-		const auto& load = entity.getComponent<uf::ObjectBehavior::Metadata>().system.load;
+		if ( !entity.hasComponent<uf::ObjectBehavior::State>() ) return true;
+		const auto& load = entity.getComponent<uf::ObjectBehavior::State>().system.load;
 		return load.progress >= load.total;
 	}
 	bool before( const uf::io::Pending& a, const uf::io::Pending& b ) { return a.time != b.time ? a.time > b.time : a.sequence > b.sequence; } // heap order: soonest first

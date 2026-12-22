@@ -20,7 +20,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			pod::Vector3f color = {1,1,1};
 			pod::Vector2f radius = { 0.001f, 32.0f }; // reach, the far one: `range`, else bounded planes; set by reached()
 			pod::Vector2f planes = { 0.001f, 32.0f }; // shadow camera near, far (`light.radius`); a far of 0 is infinite
@@ -66,7 +66,7 @@ namespace ext {
 
 			static const uf::property::Table& properties();
 		);
-		inline void reached( Metadata& m ) { m.radius = m.range > 0.0f ? pod::Vector2f{ 0.001f, m.range } : ( m.planes.x > 0.0f && m.planes.y > 0.0f ) ? m.planes : pod::Vector2f{ 0.001f, 32.0f }; }
+		inline void reached( State& m ) { m.radius = m.range > 0.0f ? pod::Vector2f{ 0.001f, m.range } : ( m.planes.x > 0.0f && m.planes.y > 0.0f ) ? m.planes : pod::Vector2f{ 0.001f, 32.0f }; }
 		// draw never-drawn maps first, then changed ones starved `starve` frames, then the rest nearest first, up to `budget`
 		struct ShadowCandidate {
 			size_t index = 0;

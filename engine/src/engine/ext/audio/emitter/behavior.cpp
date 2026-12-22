@@ -16,11 +16,11 @@ UF_BEHAVIOR_TRAITS_CPP(ext::AudioEmitterBehavior, ticks = true, renders = false,
 #define this ((uf::Object*) &self)
 
 namespace {
-	void tracked( ext::AudioEmitterBehavior::Metadata& );
+	void tracked( ext::AudioEmitterBehavior::State& );
 	struct Spoken { pod::AudioClip clip; };
 
 	// play an emit; unset fields come from the emitter's `audio`
-	void emitted( ext::AudioEmitterBehavior::Metadata& metadata, uf::SoundEmitter& emitter, ext::AudioEmitterBehavior::Emit emit ) {
+	void emitted( ext::AudioEmitterBehavior::State& metadata, uf::SoundEmitter& emitter, ext::AudioEmitterBehavior::Emit emit ) {
 		using uf::property::isUnset;
 		using uf::property::Toggle;
 		const auto& audio = metadata.audio;
@@ -75,7 +75,7 @@ namespace {
 }
 
 void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::AudioEmitterBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::AudioEmitterBehavior::State>();
 	auto& emitter = this->getComponent<uf::SoundEmitter>();
 
 	uf::description::load( self, metadata );
@@ -187,7 +187,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 
 void ext::AudioEmitterBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& metadata = this->getComponent<ext::AudioEmitterBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::AudioEmitterBehavior::State>();
 	auto& emitter = this->getComponent<uf::SoundEmitter>();
 
 
@@ -294,8 +294,8 @@ void ext::AudioEmitterBehavior::destroy( uf::Object& self ){
 	uf::audio::destroy( this->getComponent<Spoken>().clip );
 }
 #undef this
-const uf::property::Table& ext::AudioEmitterBehavior::Metadata::properties() {
-	using Self = ext::AudioEmitterBehavior::Metadata;
+const uf::property::Table& ext::AudioEmitterBehavior::State::properties() {
+	using Self = ext::AudioEmitterBehavior::State;
 	static const auto table = uf::property::table<Self>( "audio", {
 		UF_PROPERTY( audio.volume, "audio.volume", "volume: a number or a mix (sfx, bgm, voice)" ),
 		UF_PROPERTY( audio.gain, "audio.gain", "volume multiplier" ),
@@ -313,8 +313,8 @@ const uf::property::Table& ext::AudioEmitterBehavior::Metadata::properties() {
 	} );
 	return table;
 }
-const uf::property::Table& ext::AudioEmitterBehavior::Metadata::Track::properties() {
-	using Self = ext::AudioEmitterBehavior::Metadata::Track;
+const uf::property::Table& ext::AudioEmitterBehavior::State::Track::properties() {
+	using Self = ext::AudioEmitterBehavior::State::Track;
 	static const auto table = uf::property::table<Self>( "track", {
 		UF_PROPERTY( intro, "intro", "played first" ).file(),
 		UF_PROPERTY( epsilon, "epsilon", "end this many seconds early" ).min( 0 ),
@@ -324,7 +324,7 @@ const uf::property::Table& ext::AudioEmitterBehavior::Metadata::Track::propertie
 }
 namespace {
 	// its playable tracks from its bgm settings, an intro sharing its track's; playback state of existing ones is kept
-	void tracked( ext::AudioEmitterBehavior::Metadata& metadata ) {
+	void tracked( ext::AudioEmitterBehavior::State& metadata ) {
 		for ( const auto& [ file, settings ] : metadata.bgm.tracks ) {
 			auto& track = metadata.tracks[file];
 			track.filename = file;
@@ -352,7 +352,7 @@ namespace {
 	}
 	// a property change: its tracks, and what it plays: `bgm.load`, else a track when none plays
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::AudioEmitterBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::AudioEmitterBehavior::State>();
 		if ( property.changes & ext::AudioEmitterBehavior::TRACKS ) ::tracked( metadata );
 		const bool loads = ( property.changes & ext::AudioEmitterBehavior::PLAY ) && !metadata.bgm.load.empty();
 		const bool any = ( property.changes & ext::AudioEmitterBehavior::TRACKS ) && metadata.current.empty() && !metadata.tracks.empty();
@@ -363,10 +363,10 @@ namespace {
 		self.queueHook( "sound:PlayTrack.%UID%", track );
 		self.wake();
 	}
-	static uf::StaticInitialization audioEmitterProperties( []{ uf::property::bind<ext::AudioEmitterBehavior::Metadata>( ::changed, ::upgrade ); } );
+	static uf::StaticInitialization audioEmitterProperties( []{ uf::property::bind<ext::AudioEmitterBehavior::State>( ::changed, ::upgrade ); } );
 }
 // its tracks, and the one played on creation
-void ext::AudioEmitterBehavior::loaded( ext::AudioEmitterBehavior::Metadata& m ) {
+void ext::AudioEmitterBehavior::loaded( ext::AudioEmitterBehavior::State& m ) {
 	::tracked( m );
 	if ( !m.bgm.load.empty() ) m.current = m.bgm.load;
 }

@@ -23,7 +23,7 @@ namespace {
 	constexpr uint32_t SIZE = uf::procgen::SKY_SIZE;
 
 	// the sky as of an hour: the cube map, the sun, the ambient light
-	bool apply( uf::Object& self, ext::DaySkyBehavior::Metadata& metadata, float hour ) {
+	bool apply( uf::Object& self, ext::DaySkyBehavior::State& metadata, float hour ) {
 		const auto sky = uf::procgen::skyAt( hour );
 		metadata.hour = hour;
 		bool complete = true;
@@ -47,7 +47,7 @@ namespace {
 		}
 
 		// the sun, or the moon when brighter; the light points away from it
-		if ( auto* sun = uf::scene::current().findByName( metadata.settings.sun ); sun && sun->hasComponent<ext::LightBehavior::Metadata>() ) {
+		if ( auto* sun = uf::scene::current().findByName( metadata.settings.sun ); sun && sun->hasComponent<ext::LightBehavior::State>() ) {
 			const bool moon = sky.moonPower > sky.sunPower;
 			const auto& from = moon ? sky.moon : sky.sun;
 			const pod::Vector3f forward = { -from.x, -from.y, -from.z };
@@ -55,27 +55,27 @@ namespace {
 			const pod::Vector3f axis = { -forward.y, forward.x, 0.0f }; // z x forward
 			const float length = std::sqrt( axis.x * axis.x + axis.y * axis.y );
 			transform.orientation = length < 0.0001f ? uf::quaternion::identity() : uf::quaternion::axisAngle( pod::Vector3f{ axis.x / length, axis.y / length, 0.0f }, std::acos( std::clamp( forward.z, -1.0f, 1.0f ) ) );
-			auto& light = sun->getComponent<ext::LightBehavior::Metadata>();
+			auto& light = sun->getComponent<ext::LightBehavior::State>();
 			light.color = moon ? sky.moonColour : sky.sunColour;
 			light.power = moon ? sky.moonPower : sky.sunPower;
 			++ext::LightBehavior::revision;
 		} else complete = false;
 
-		if ( metadata.settings.ambient ) uf::scene::current().getComponent<ext::ExtSceneBehavior::Metadata>().light.ambient = sky.ambient;
+		if ( metadata.settings.ambient ) uf::scene::current().getComponent<ext::ExtSceneBehavior::State>().light.ambient = sky.ambient;
 		return complete;
 	}
 }
 
 void ext::DaySkyBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::DaySkyBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::DaySkyBehavior::State>();
 	uf::description::load( self, metadata );
 	static bool commanded = false;
 	if ( !commanded ) {
 		commanded = true;
 		uf::console::registerCommand( "sky", "The town's sky: `sky` (the hour it is made for), `sky fine|coarse` (a step of the fine one's or the coarse one's: the sky and the light are made again that often)", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
 			for ( auto* entity : uf::scene::current().getGraph() ) {
-				if ( !entity->hasComponent<ext::DaySkyBehavior::Metadata>() ) continue;
-				auto& metadata = entity->getComponent<ext::DaySkyBehavior::Metadata>();
+				if ( !entity->hasComponent<ext::DaySkyBehavior::State>() ) continue;
+				auto& metadata = entity->getComponent<ext::DaySkyBehavior::State>();
 				if ( !arguments.empty() && ( arguments[0] == "fine" || arguments[0] == "coarse" ) ) { metadata.settings.fine = arguments[0] == "fine"; metadata.stepped = -1; }
 				return FMT_FORMAT( "sky of the hour {:.2f}, {} (a step of {} hours)", metadata.hour, metadata.settings.fine ? "fine" : "coarse", metadata.settings.fine ? metadata.settings.fineStep : metadata.settings.step );
 			}
@@ -84,7 +84,7 @@ void ext::DaySkyBehavior::initialize( uf::Object& self ) {
 	}
 }
 void ext::DaySkyBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::DaySkyBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::DaySkyBehavior::State>();
 	const float step = std::max( metadata.settings.fine ? metadata.settings.fineStep : metadata.settings.step, 0.001f );
 	const float hour = ext::NavAgentBehavior::hour();
 	const int64_t stepped = (int64_t) std::floor( hour / step );
@@ -95,8 +95,8 @@ void ext::DaySkyBehavior::tick( uf::Object& self ) {
 void ext::DaySkyBehavior::render( uf::Object& self ){}
 void ext::DaySkyBehavior::destroy( uf::Object& self ){}
 #undef this
-const uf::property::Table& ext::DaySkyBehavior::Metadata::properties() {
-	using Self = ext::DaySkyBehavior::Metadata;
+const uf::property::Table& ext::DaySkyBehavior::State::properties() {
+	using Self = ext::DaySkyBehavior::State;
 	static const auto table = uf::property::table<Self>( "day", {
 		UF_PROPERTY( settings.sun, "day.sun", "sun light's name" ),
 		UF_PROPERTY( settings.step, "day.step", "hours between sky updates" ).min( 0.001 ),
@@ -108,6 +108,6 @@ const uf::property::Table& ext::DaySkyBehavior::Metadata::properties() {
 }
 namespace {
 	// a property change repaints its sky now
-	void changed( uf::Entity& self, const uf::property::Property& ) { self.getComponent<ext::DaySkyBehavior::Metadata>().stepped = -1; }
-	static uf::StaticInitialization daySkyProperties( []{ uf::property::bind<ext::DaySkyBehavior::Metadata>( ::changed ); } );
+	void changed( uf::Entity& self, const uf::property::Property& ) { self.getComponent<ext::DaySkyBehavior::State>().stepped = -1; }
+	static uf::StaticInitialization daySkyProperties( []{ uf::property::bind<ext::DaySkyBehavior::State>( ::changed ); } );
 }

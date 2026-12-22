@@ -12,7 +12,7 @@ namespace {
 // (`test Baking`)
 TEST(Baking_ABakersFileIsReadAndWrittenInTheTablesForms, {
 	uf::Object self;
-	ext::BakingBehavior::Metadata metadata;
+	ext::BakingBehavior::State metadata;
 	auto json = ::parsed( R"({ "baking": { "enabled": true, "resolution": 2048, "shadows": 8192, "layers": 0, "samples": 32, "rays": false,
 		"trigger": { "mode": "rendered", "quits": false }, "output": "./lightmap.%i.png", "root": "/models/x/", "dilate": 4, "settle": 2 } })" );
 	uf::description::read( json, metadata );
@@ -29,13 +29,13 @@ TEST(Baking_ABakersFileIsReadAndWrittenInTheTablesForms, {
 	uf::property::save( metadata, saved, true );
 	EXPECT_EQ( saved["baking"]["resolution"].size(), size_t( 2 ) );
 	EXPECT_FALSE( saved["baking"]["trigger"]["quits"].as<bool>( true ) );
-	ext::BakingBehavior::Metadata again;
+	ext::BakingBehavior::State again;
 	uf::description::read( saved, again );
 	ext::BakingBehavior::loaded( again );
-	for ( const auto& property : ext::BakingBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
+	for ( const auto& property : ext::BakingBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
 	// an unset resolution stays 0, the renderer's
-	ext::BakingBehavior::Metadata unsized;
+	ext::BakingBehavior::State unsized;
 	auto unsizedJson = ::parsed( R"({ "baking": { "trigger": { "quits": true } } })" );
 	uf::description::read( unsizedJson, unsized );
 	ext::BakingBehavior::loaded( unsized );

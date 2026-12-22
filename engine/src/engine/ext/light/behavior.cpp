@@ -107,11 +107,11 @@ uf::stl::vector<size_t> ext::LightBehavior::chooseRedraws( const uf::stl::vector
 pod::AABB ext::LightBehavior::bakesTheWorld( uf::Entity& self ) {
 	constexpr float big = std::numeric_limits<float>::max();
 	pod::AABB none{ .min = { big, big, big }, .max = { -big, -big, -big } };
-	auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
+	auto& metadata = self.getComponent<ext::LightBehavior::State>();
 	if ( metadata.type != DIRECTIONAL ) return none;
 	auto& scene = uf::scene::current();
-	if ( !scene.hasComponent<ext::ExtSceneBehavior::Metadata>() ) return none;
-	const auto& world = scene.getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world;
+	if ( !scene.hasComponent<ext::ExtSceneBehavior::State>() ) return none;
+	const auto& world = scene.getComponent<ext::ExtSceneBehavior::State>().shadow.world;
 	if ( !world.covers || world.min.x >= world.max.x ) return none; // not known yet
 	return { world.min, world.max };
 }
@@ -142,7 +142,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::LightBehavior, ticks = true, renders = false, thread
 #define this (&self)
 // views of the shadow map: a sun's cascades about the eye, a point's six faces
 void ext::LightBehavior::updateViews( uf::Entity& self ) {
-	auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::LightBehavior::State>();
 	if ( !metadata.map.enabled || metadata.renderer.external ) return;
 	auto& camera = this->getComponent<pod::Camera>();
 	camera.views = 6;
@@ -162,7 +162,7 @@ void ext::LightBehavior::updateViews( uf::Entity& self ) {
 	}
 }
 bool ext::LightBehavior::scheduled( uf::Entity& self ) {
-	auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::LightBehavior::State>();
 	bool due = false;
 	// round robin: when it is the light's turn
 	if ( metadata.renderer.mode == "round robin" ) {
@@ -182,12 +182,12 @@ namespace {
 	// its shadow map, see uf::renderer::Shadow, when it casts and the renderer rasterizes shadows; a ray traced renderer has its own
 	// decided at start and again on a renderer swap or restart
 	void shadowMap( uf::Object& self ) {
-		auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::LightBehavior::State>();
 		auto& transform = this->getComponent<pod::Transform<>>();
 		auto& camera = this->getComponent<pod::Camera>();
 		// none while the scene casts none; its own `shadows` is left as set
 		auto& scene = uf::scene::current();
-		metadata.cast = metadata.shadows && !( scene.hasComponent<ext::ExtSceneBehavior::Metadata>() && !scene.getComponent<ext::ExtSceneBehavior::Metadata>().shadow.enabled );
+		metadata.cast = metadata.shadows && !( scene.hasComponent<ext::ExtSceneBehavior::State>() && !scene.getComponent<ext::ExtSceneBehavior::State>().shadow.enabled );
 		if ( !metadata.cast || !uf::renderer::caps().shadows || uf::renderer::traces() ) {
 			metadata.map.enabled = false;
 			::roundRobin.lights.erase( std::remove( ::roundRobin.lights.begin(), ::roundRobin.lights.end(), this ), ::roundRobin.lights.end() );
@@ -223,7 +223,7 @@ namespace {
 	}
 	// a property change: its reach, its shadow map
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::LightBehavior::State>();
 		if ( property.changes & ext::LightBehavior::REACH ) { ext::LightBehavior::reached( metadata ); ++ext::LightBehavior::revision; }
 		if ( !( property.changes & ext::LightBehavior::MAP ) ) return;
 		metadata.map.enabled = false;
@@ -233,7 +233,7 @@ namespace {
 	}
 }
 void ext::LightBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::LightBehavior::State>();
 	++ext::LightBehavior::revision;
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& camera = this->getComponent<pod::Camera>();
@@ -269,8 +269,8 @@ void ext::LightBehavior::destroy( uf::Object& self ){
 	::roundRobin.current = 0;
 	++ext::LightBehavior::revision;
 }
-const uf::property::Table& ext::LightBehavior::Metadata::properties() {
-	using Self = ext::LightBehavior::Metadata;
+const uf::property::Table& ext::LightBehavior::State::properties() {
+	using Self = ext::LightBehavior::State;
 	static const auto table = uf::property::table<Self>( "light", {
 		UF_PROPERTY( type, "light.type", "type" ).named( { { "point", POINT }, { "spot", SPOT }, { "directional", DIRECTIONAL }, { "sun", DIRECTIONAL } } ).effects( MAP ),
 		UF_PROPERTY( color, "light.color", "colour" ),
@@ -316,34 +316,34 @@ namespace {
 		if ( fov && ( !cone || !light["cone"].contains( "outer" ) ) ) light["cone"]["outer"] = light["fov"].as<float>( 90.0f ) * 0.5f;
 		if ( light.contains( "cone" ) && light["cone"].is_object() && light["cone"].contains( "outer" ) && !light["cone"].contains( "inner" ) ) light["cone"]["inner"] = light["cone"]["outer"].as<float>() * 0.75f;
 	}
-	static uf::StaticInitialization lightProperties( []{ uf::property::bind<ext::LightBehavior::Metadata>( ::changed, ::upgrade ); } );
+	static uf::StaticInitialization lightProperties( []{ uf::property::bind<ext::LightBehavior::State>( ::changed, ::upgrade ); } );
 }
 #undef this
 
 // yikes
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
-// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
-UF_LUA_NATIVE( ext::LightBehavior, Metadata )
-UF_LUA_REGISTER_COMPONENT(ext::LightBehavior::Metadata)
+// Sol named all four behaviors' metadata "State", each global overwriting the last, so there is no global, only the component
+UF_LUA_NATIVE( ext::LightBehavior, State )
+UF_LUA_REGISTER_COMPONENT(ext::LightBehavior::State)
 namespace {
 	static uf::StaticInitialization nativeLightBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
-			ext::lua::native::Class<ext::LightBehavior::Metadata>( ext::lua::state.lua_state(), "LightBehavior::Metadata" )
-				.field<&ext::LightBehavior::Metadata::color>( "color" )
-				.field<&ext::LightBehavior::Metadata::power>( "power" )
-				.field<&ext::LightBehavior::Metadata::level>( "level" )
-				.field<&ext::LightBehavior::Metadata::bias>( "bias" )
-				.field<&ext::LightBehavior::Metadata::shadows>( "shadows" )
-				.field<&ext::LightBehavior::Metadata::type>( "type" )
-				.field<&ext::LightBehavior::Metadata::coneOuter>( "coneOuter" )
-				.field<&ext::LightBehavior::Metadata::coneInner>( "coneInner" )
-				.field<&ext::LightBehavior::Metadata::coneExponent>( "coneExponent" )
-				.field<&ext::LightBehavior::Metadata::global>( "global" )
-				.field<&ext::LightBehavior::Metadata::dynamic>( "dynamic" )
-				.field<&ext::LightBehavior::Metadata::fov>( "fov" )
-				.field<&ext::LightBehavior::Metadata::spread>( "spread" )
-				.field<&ext::LightBehavior::Metadata::radius>( "radius" )
+			ext::lua::native::Class<ext::LightBehavior::State>( ext::lua::state.lua_state(), "LightBehavior::State" )
+				.field<&ext::LightBehavior::State::color>( "color" )
+				.field<&ext::LightBehavior::State::power>( "power" )
+				.field<&ext::LightBehavior::State::level>( "level" )
+				.field<&ext::LightBehavior::State::bias>( "bias" )
+				.field<&ext::LightBehavior::State::shadows>( "shadows" )
+				.field<&ext::LightBehavior::State::type>( "type" )
+				.field<&ext::LightBehavior::State::coneOuter>( "coneOuter" )
+				.field<&ext::LightBehavior::State::coneInner>( "coneInner" )
+				.field<&ext::LightBehavior::State::coneExponent>( "coneExponent" )
+				.field<&ext::LightBehavior::State::global>( "global" )
+				.field<&ext::LightBehavior::State::dynamic>( "dynamic" )
+				.field<&ext::LightBehavior::State::fov>( "fov" )
+				.field<&ext::LightBehavior::State::spread>( "spread" )
+				.field<&ext::LightBehavior::State::radius>( "radius" )
 				.done();
 		} );
 	} );

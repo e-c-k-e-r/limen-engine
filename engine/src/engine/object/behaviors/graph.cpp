@@ -53,7 +53,7 @@ void uf::GraphBehavior::initialize( uf::Object& self ) {
 		// a sizeless box takes the model's bounds now that it is in, and the model's mass when asked for and present
 		if ( uf::ObjectBehavior::fitsItsModel( self ) ) {
 			const auto bounds = uf::graph::bounds( self, uf::matrix::inverse( uf::transform::model( this->getComponent<pod::Transform<>>(), true ) ) ); // in its own space
-			auto& physics = this->getComponent<uf::ObjectBehavior::Metadata>().physics;
+			auto& physics = this->getComponent<uf::ObjectBehavior::State>().physics;
 			if ( bounds.min.x <= bounds.max.x ) {
 				physics.center = ( bounds.min + bounds.max ) * 0.5f;
 				physics.extent = ( bounds.max - bounds.min ) * 0.5f;

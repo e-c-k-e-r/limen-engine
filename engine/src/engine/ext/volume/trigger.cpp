@@ -17,7 +17,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::TriggerBehavior, ticks = true, renders = false, thre
 #define this (&self)
 
 namespace {
-	using Metadata = ext::TriggerBehavior::Metadata;
+	using State = ext::TriggerBehavior::State;
 	using Signal = ext::TriggerBehavior::Signal;
 	using Kind = uf::io::Kind;
 	using Collider = pod::Collider;
@@ -30,37 +30,37 @@ namespace {
 	}
 	bool contains( const uf::stl::vector<size_t>& list, size_t uid ) { return std::find( list.begin(), list.end(), uid ) != list.end(); }
 	// Dark's: on and off along its signal links
-	bool signalling( uf::Object& self, const Metadata& m ) {
+	bool signalling( uf::Object& self, const State& m ) {
 		return ( m.enter != Signal::NONE || m.exit != Signal::NONE ) && self.hasComponent<uf::io::Links>() && !self.getComponent<uf::io::Links>().signals.empty();
 	}
 
 	// effect behaviors on its entity, told of arrivals and departures and run while occupied
 	bool effects( uf::Object& self ) {
-		return self.hasComponent<ext::HurtBehavior::Metadata>() || self.hasComponent<ext::PushBehavior::Metadata>() || self.hasComponent<ext::GravityBehavior::Metadata>()
-			|| self.hasComponent<ext::TeleportBehavior::Metadata>() || self.hasComponent<ext::RemoveBehavior::Metadata>();
+		return self.hasComponent<ext::HurtBehavior::State>() || self.hasComponent<ext::PushBehavior::State>() || self.hasComponent<ext::GravityBehavior::State>()
+			|| self.hasComponent<ext::TeleportBehavior::State>() || self.hasComponent<ext::RemoveBehavior::State>();
 	}
 	void entered( uf::Object& self, size_t uid ) {
-		if ( self.hasComponent<ext::GravityBehavior::Metadata>() ) ext::GravityBehavior::entered( self, uid );
-		if ( self.hasComponent<ext::TeleportBehavior::Metadata>() ) ext::TeleportBehavior::entered( self, uid );
-		if ( self.hasComponent<ext::RemoveBehavior::Metadata>() ) ext::RemoveBehavior::entered( self, uid );
+		if ( self.hasComponent<ext::GravityBehavior::State>() ) ext::GravityBehavior::entered( self, uid );
+		if ( self.hasComponent<ext::TeleportBehavior::State>() ) ext::TeleportBehavior::entered( self, uid );
+		if ( self.hasComponent<ext::RemoveBehavior::State>() ) ext::RemoveBehavior::entered( self, uid );
 	}
 	void left( uf::Object& self, size_t uid ) {
-		if ( self.hasComponent<ext::HurtBehavior::Metadata>() ) ext::HurtBehavior::left( self, uid );
-		if ( self.hasComponent<ext::GravityBehavior::Metadata>() ) ext::GravityBehavior::left( self, uid );
+		if ( self.hasComponent<ext::HurtBehavior::State>() ) ext::HurtBehavior::left( self, uid );
+		if ( self.hasComponent<ext::GravityBehavior::State>() ) ext::GravityBehavior::left( self, uid );
 	}
 	void during( uf::Object& self ) {
-		if ( self.hasComponent<ext::HurtBehavior::Metadata>() ) ext::HurtBehavior::during( self );
-		if ( self.hasComponent<ext::PushBehavior::Metadata>() ) ext::PushBehavior::during( self );
+		if ( self.hasComponent<ext::HurtBehavior::State>() ) ext::HurtBehavior::during( self );
+		if ( self.hasComponent<ext::PushBehavior::State>() ) ext::PushBehavior::during( self );
 	}
 
 	// Dark's on and off along its signal links; once: spent by the first
-	void tell( uf::Object& self, Metadata& m, Signal signal, size_t activator ) {
+	void tell( uf::Object& self, State& m, Signal signal, size_t activator ) {
 		if ( signal == Signal::NONE ) return;
 		uf::io::signal( self, ( signal == Signal::ON ) != m.invert, activator );
 		if ( m.once && ::signalling( self, m ) ) m.run.spent = true;
 	}
 	// outputs unless quiet, then its effects are told
-	void leave( uf::Object& self, Metadata& m, size_t uid, bool quiet ) {
+	void leave( uf::Object& self, State& m, size_t uid, bool quiet ) {
 		if ( !quiet ) {
 			uf::io::fire( self, "OnEndTouch", {}, uid );
 			if ( m.run.touching.empty() ) uf::io::fire( self, "OnEndTouchAll", {}, uid );
@@ -86,7 +86,7 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) { entity.wake(); }
-	static uf::StaticInitialization triggerProperties( []{ uf::property::bind<ext::TriggerBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization triggerProperties( []{ uf::property::bind<ext::TriggerBehavior::State>( ::changed ); } );
 }
 
 uint32_t ext::TriggerBehavior::maskOf( uint32_t who ) {
@@ -98,7 +98,7 @@ uint32_t ext::TriggerBehavior::maskOf( uint32_t who ) {
 	return mask;
 }
 bool ext::TriggerBehavior::takes( uf::Object& self, uf::Entity& other ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( &other == &self || !other.hasComponent<pod::PhysicsBody>() ) return false;
 	const auto& body = other.getComponent<pod::PhysicsBody>();
 	const uint32_t category = body.collider.category;
@@ -112,10 +112,10 @@ bool ext::TriggerBehavior::takes( uf::Object& self, uf::Entity& other ) {
 }
 const uf::stl::vector<size_t>& ext::TriggerBehavior::touching( uf::Object& self ) {
 	static const uf::stl::vector<size_t> none;
-	return this->hasComponent<Metadata>() ? this->getComponent<Metadata>().run.touching : none;
+	return this->hasComponent<State>() ? this->getComponent<State>().run.touching : none;
 }
 void ext::TriggerBehavior::empty( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	const bool quiet = m.run.spent;
 	while ( !m.run.touching.empty() ) {
 		const size_t uid = m.run.touching.back();
@@ -124,7 +124,7 @@ void ext::TriggerBehavior::empty( uf::Object& self ) {
 	}
 }
 void ext::TriggerBehavior::update( uf::Object& self, const uf::stl::vector<size_t>& inside, const uf::stl::vector<size_t>& through ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto& run = m.run;
 	if ( !m.enabled ) { empty( self ); return; }
 	const auto before = run.touching;
@@ -168,13 +168,13 @@ void ext::TriggerBehavior::update( uf::Object& self, const uf::stl::vector<size_
 }
 
 void ext::TriggerBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, Kind::NONE, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	const auto enable = [=]( uf::Entity& e, bool on ) {
 		auto& m = meta( e );
 		m.enabled = on;
@@ -198,7 +198,7 @@ void ext::TriggerBehavior::initialize( uf::Object& self ) {
 }
 void ext::TriggerBehavior::tick( uf::Object& self ) {
 	const uint32_t token = this->wakeToken();
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto* body = ::bodyOf( self );
 	// masked to `who`; nothing while disabled, or spent without effects
 	if ( body ) {
@@ -213,7 +213,7 @@ void ext::TriggerBehavior::tick( uf::Object& self ) {
 		if ( !m.run.touching.empty() ) ::during( self );
 	}
 	// asleep while empty once its body exists, woken by a touch or input; shares the movers' channel, an entity is never both
-	const bool bodiless = this->hasComponent<uf::ObjectBehavior::Metadata>() && this->getComponent<uf::ObjectBehavior::Metadata>().physics.type == uf::ObjectBehavior::NONE;
+	const bool bodiless = this->hasComponent<uf::ObjectBehavior::State>() && this->getComponent<uf::ObjectBehavior::State>().physics.type == uf::ObjectBehavior::NONE;
 	if ( m.run.touching.empty() && ( body || bodiless ) ) this->sleepAt( uf::scene::SLEEP_MOVER, token );
 }
 static uf::StaticInitialization TriggerBehaviorSleeper( []{ uf::scene::registerSleeper( &ext::TriggerBehavior::tick, uf::scene::SLEEP_MOVER ); } );
@@ -221,8 +221,8 @@ void ext::TriggerBehavior::render( uf::Object& self ) {}
 void ext::TriggerBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::TriggerBehavior::Metadata::properties() {
-	using Self = ext::TriggerBehavior::Metadata;
+const uf::property::Table& ext::TriggerBehavior::State::properties() {
+	using Self = ext::TriggerBehavior::State;
 	static const auto table = uf::property::table<Self>( "trigger", {
 		UF_PROPERTY( enabled, "trigger.enabled", "enabled" ),
 		UF_PROPERTY( who, "trigger.who", "flags: players 1, npcs 2, physics 8, all 64" ),
@@ -237,14 +237,14 @@ const uf::property::Table& ext::TriggerBehavior::Metadata::properties() {
 	return table;
 }
 // runtime state: spent, and seconds until OnTrigger may fire again; occupants are seen again
-void ext::TriggerBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::TriggerBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	const float left = run.next < 0.0 ? 0.0f : (float) std::max( 0.0, run.next - ::now( self ) );
 	if ( !run.spent && left <= 0.0f ) return;
 	writer.u8( 2 );
 	writer.u8( run.spent ? 2 : 0 );
 	writer.f32( left );
 }
-void ext::TriggerBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::TriggerBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t version = reader.u8(); // 1 also held enabled
 	if ( version != 1 && version != 2 ) return;
 	const uint8_t flags = reader.u8();

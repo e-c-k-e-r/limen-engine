@@ -26,7 +26,7 @@ namespace ext {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		// an instance root's regions, its own entity's or above it, kept resident around the scene's controller by a policy
 		// config is under "regions", see uf/engine/region/graph.h
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct {
 				uf::stl::string policy = "distance";
 				float load = -1.0f; // -1: the policy's own
@@ -132,7 +132,7 @@ namespace ext {
 			static const uf::property::Table& properties();
 		);
 		// derived state, once its description is read
-		void UF_API loaded( Metadata& );
+		void UF_API loaded( State& );
 		// entity streaming for one region, `regions despawn|spawn <key>`; despawn per `regions.entities.away`:
 		// 1 taken, 2 one entity cannot be released so all stay, 0 nothing to take; spawn returns how many nodes' entities are back
 		uint8_t UF_API despawn( uf::Object& self, uf::region::Id );

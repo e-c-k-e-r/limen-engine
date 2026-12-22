@@ -13,7 +13,7 @@ void uf::LoadingBehavior::initialize( uf::Object& self ) {
 	this->addHook( "system:Load.Finished.%UID%", [&](){
 		auto& scene = uf::scene::current();
 		auto& parent = this->getParent();
-		auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+		auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 
 		if ( !metadata.system.loaded ) {
 			UF_MSG_ERROR("invalid hook invocation: system:Load.Finished: {}", this->uid());
@@ -21,7 +21,7 @@ void uf::LoadingBehavior::initialize( uf::Object& self ) {
 		}
 
 		// unbind loading behavior
-		this->removeBehavior(pod::Behavior{.type = TYPE(uf::LoadingBehavior::Metadata)});
+		this->removeBehavior(pod::Behavior{.type = TYPE(uf::LoadingBehavior::State)});
 
 		// 
 		if ( parent.uid() == scene.uid() ) return;
@@ -44,7 +44,7 @@ void uf::LoadingBehavior::initialize( uf::Object& self ) {
 	});
 }
 void uf::LoadingBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 
 	if ( metadata.system.loaded ) return;
 
@@ -52,8 +52,8 @@ void uf::LoadingBehavior::tick( uf::Object& self ) {
 	size_t loaded = 1;
 
 	this->process([&]( uf::Entity* entity ) {
-		if ( !entity || !entity->isValid() || !entity->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
-		auto& metadata = entity->getComponent<uf::ObjectBehavior::Metadata>();
+		if ( !entity || !entity->isValid() || !entity->hasComponent<uf::ObjectBehavior::State>() ) return;
+		auto& metadata = entity->getComponent<uf::ObjectBehavior::State>();
 
 		if ( metadata.system.load.ignore ) return;
 

@@ -1,9 +1,9 @@
 local ent = ent
 local physicsBody = ent:getComponent("PhysicsBody")
 local camera = ent:getComponent("Camera")
-local cameraMetadata = ent:getComponent("PlayerCameraBehavior::Metadata")
-local moveStates = ent:getComponent("PlayerMovementBehavior::Metadata")
-local fixedCamera = cameraMetadata and cameraMetadata.fixed or false
+local cameraState = ent:getComponent("PlayerCameraBehavior::State")
+local moveStates = ent:getComponent("PlayerMovementBehavior::State")
+local fixedCamera = cameraState and cameraState.fixed or false
 
 -- setup all timers
 local timers = {
@@ -34,7 +34,7 @@ if light.entity == nil then
 	light.entity = ent:loadChild("ent://playerLight.json",true)
 end
 
-light.metadata = light.entity:getComponent("LightBehavior::Metadata")
+light.metadata = light.entity:getComponent("LightBehavior::State")
 light.transform = light.entity:getComponent("Transform")
 light.power = light.metadata.power
 light.metadata.power = 0
@@ -323,7 +323,7 @@ end )
 
 -- on tick
 ent:bind( "tick", function(self)
-	local inputs = ent:getComponent("PlayerInputBehavior::Metadata")
+	local inputs = ent:getComponent("PlayerInputBehavior::State")
 	if not inputs or not inputs.control then return end
 
 	local flattenedTransform = fixedCamera and ent:getComponent("Transform"):flatten() or camera.transform:flatten()

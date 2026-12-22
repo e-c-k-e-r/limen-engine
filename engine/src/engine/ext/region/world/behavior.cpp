@@ -32,7 +32,7 @@
 #include <sstream>
 
 namespace {
-	void streamed( ext::WorldRegionBehavior::Metadata& );
+	void streamed( ext::WorldRegionBehavior::State& );
 }
 
 UF_BEHAVIOR_REGISTER_CPP(ext::WorldRegionBehavior)
@@ -64,7 +64,7 @@ namespace {
 		return policy;
 	}
 	// "auto" picks by the world's data: a BSP's PVS, else portals to walk as Dark's rooms, else distance
-	Policy policyFor( const ext::WorldRegionBehavior::Metadata& metadata, const uf::stl::string& name ) {
+	Policy policyFor( const ext::WorldRegionBehavior::State& metadata, const uf::stl::string& name ) {
 		if ( name != "auto" ) return ::policyOf( name );
 		const auto& map = metadata.regions.map;
 		bool sees = false, links = false;
@@ -82,23 +82,23 @@ namespace {
 	}
 
 	// null when gone or not entered
-	uf::Object* rootOf( const ext::WorldRegionBehavior::Metadata& metadata ) {
+	uf::Object* rootOf( const ext::WorldRegionBehavior::State& metadata ) {
 		auto* root = uf::Entity::find( metadata.root );
 		return root && uf::graph::instanceOf( std::as_const( *root ) ) ? root : NULL;
 	}
 
 	// the controller relative to the root's entity, by translation only
-	pod::Vector3f viewerOf( const ext::WorldRegionBehavior::Metadata& metadata ) {
+	pod::Vector3f viewerOf( const ext::WorldRegionBehavior::State& metadata ) {
 		auto& controller = uf::scene::current().getController();
 		pod::Vector3f position = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position;
 		if ( auto* root = ::rootOf( metadata ); root && root->hasComponent<pod::Transform<>>() ) position = position - uf::transform::flatten( root->getComponent<pod::Transform<>>() ).position;
 		return position;
 	}
 
-	void letGo( ext::WorldRegionBehavior::Metadata& metadata );
+	void letGo( ext::WorldRegionBehavior::State& metadata );
 	// the regions of the nearest root at or above it, read once per instance and model
 	bool findRegions( uf::Object& self ) {
-		auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 		if ( auto* root = metadata.built ? ::rootOf( metadata ) : NULL ) {
 			const auto& instance = *uf::graph::instanceOf( std::as_const( *root ) );
 			if ( metadata.instance.lock() == instance.lifetime && metadata.nodes == instance.model->nodes.size() ) return false;
@@ -137,7 +137,7 @@ namespace {
 		return false;
 	}
 
-	size_t showMembers( ext::WorldRegionBehavior::Metadata& metadata, uf::region::Id id, bool shown ) {
+	size_t showMembers( ext::WorldRegionBehavior::State& metadata, uf::region::Id id, bool shown ) {
 		auto* root = ::rootOf( metadata );
 		if ( !root ) return 0;
 		size_t changed = 0;
@@ -147,7 +147,7 @@ namespace {
 	}
 
 	// freeze or thaw entities of a region, returns how many changed
-	size_t freezeMembers( ext::WorldRegionBehavior::Metadata& metadata, uf::region::Id id, bool frozen ) {
+	size_t freezeMembers( ext::WorldRegionBehavior::State& metadata, uf::region::Id id, bool frozen ) {
 		auto* found = ::rootOf( metadata );
 		if ( !found ) return 0;
 		auto& root = *found;
@@ -167,7 +167,7 @@ namespace {
 	}
 
 	// a region's nodes' meshes, unique, by index
-	uf::stl::vector<int32_t> meshesOf( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, uf::region::Id id ) {
+	uf::stl::vector<int32_t> meshesOf( ext::WorldRegionBehavior::State& metadata, uf::Object& root, uf::region::Id id ) {
 		uf::stl::vector<int32_t> meshes;
 		const auto& nodes = uf::graph::modelOf( root ).nodes;
 		for ( int32_t node : metadata.regions.members[id] ) {
@@ -182,7 +182,7 @@ namespace {
 		return std::strtof( text.c_str(), NULL );
 	}
 
-	void buildDraws( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root ) {
+	void buildDraws( ext::WorldRegionBehavior::State& metadata, uf::Object& root ) {
 		metadata.drawMap = uf::region::Map();
 		metadata.drawRooms.clear();
 		metadata.worldStreamer = uf::region::Streamer();
@@ -224,7 +224,7 @@ namespace {
 		return draw >= primitives.size() || primitives[draw].drawCommand.indices > 0 || primitives[draw].lod.levels[0].indices == 0;
 	}
 
-	size_t missingNear( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, const pod::Vector3f& at, float metres, size_t* wanted = NULL ) {
+	size_t missingNear( ext::WorldRegionBehavior::State& metadata, uf::Object& root, const pod::Vector3f& at, float metres, size_t* wanted = NULL ) {
 		size_t missing = 0, near = 0;
 		for ( uf::region::Id id = 0; id < metadata.drawMap.size(); ++id ) {
 			const auto state = metadata.worldStreamer.state( id );
@@ -238,7 +238,7 @@ namespace {
 	}
 
 	// the viewer is held or let go, what is held belongs to one entity
-	void holdViewer( ext::WorldRegionBehavior::Metadata& metadata, bool held ) {
+	void holdViewer( ext::WorldRegionBehavior::State& metadata, bool held ) {
 		if ( held ) {
 			auto& scene = uf::scene::current();
 			auto& controller = scene.getController();
@@ -298,7 +298,7 @@ namespace {
 		return any;
 	}
 	// a member's region's activity keeps it frozen (`regions.freeze`)
-	bool activityHolds( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& entity ) {
+	bool activityHolds( ext::WorldRegionBehavior::State& metadata, uf::Object& entity ) {
 		if ( !metadata.settings.freeze ) return false;
 		uf::Object* root = NULL;
 		const auto* node = uf::graph::nodeOf( entity, &root );
@@ -309,7 +309,7 @@ namespace {
 		return state == uf::region::Streamer::UNLOADED || state == uf::region::Streamer::UNLOADING;
 	}
 	// thaws what was frozen for its ground, all of it (streaming off)
-	void ungrounded( ext::WorldRegionBehavior::Metadata& metadata ) {
+	void ungrounded( ext::WorldRegionBehavior::State& metadata ) {
 		for ( const auto uid : metadata.grounding ) if ( auto* entity = uf::Entity::find( uid ) ) if ( !::activityHolds( metadata, entity->as<uf::Object>() ) ) uf::object::freeze( entity->as<uf::Object>(), false );
 		metadata.grounding.clear();
 	}
@@ -318,7 +318,7 @@ namespace {
 // or cluster; else the draws about where it is), wanted and in memory, and any graph's static mesh body still to be made under it; a mesh body of its
 // own is in too. Looked at every tick while a graph is read, a draw came or went, or a mesh body is still to come, else every `cooldown` for what moved
 void ext::WorldRegionBehavior::settle( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	auto& scene = uf::scene::current();
 	const double now = uf::time::current;
 	if ( metadata.built || now >= metadata.ground.retry ) {
@@ -382,8 +382,8 @@ void ext::WorldRegionBehavior::settle( uf::Object& self ) {
 }
 namespace {
 	struct DrawProvider : uf::region::Provider {
-		ext::WorldRegionBehavior::Metadata& metadata;
-		explicit DrawProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
+		ext::WorldRegionBehavior::State& metadata;
+		explicit DrawProvider( ext::WorldRegionBehavior::State& metadata ) : metadata( metadata ) {}
 		void load( uf::region::Id id ) override { metadata.worldStreamer.loaded( id ); }
 		void unload( uf::region::Id id ) override { metadata.worldStreamer.unloaded( id ); }
 	};
@@ -397,7 +397,7 @@ namespace {
 	// despawns a region's entities per `regions.entities.away`: destroy records what differs from their description, keeping a record not given yet (to
 	// one detached before the setting changed, or back too briefly for its scripts) as its own; detach keeps them alive and owned here
 	// 2: one persists or cannot be recorded, so all stay for the `freeze` ring
-	uint8_t takeMembers( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, uf::region::Id id ) {
+	uint8_t takeMembers( ext::WorldRegionBehavior::State& metadata, uf::Object& root, uf::region::Id id ) {
 		const bool keep = metadata.settings.entities.away == ext::WorldRegionBehavior::Away::DETACH;
 		uf::stl::vector<std::pair<uint64_t, uf::stl::vector<uint8_t>>> captured;
 		uf::stl::unordered_set<uint64_t> pending;
@@ -434,24 +434,24 @@ namespace {
 		return 1;
 	}
 	// prunes detached entries put back or gone
-	void stillOut( ext::WorldRegionBehavior::Metadata& metadata ) {
+	void stillOut( ext::WorldRegionBehavior::State& metadata ) {
 		std::erase_if( metadata.detached, []( size_t uid ) { auto* entity = uf::Entity::find( uid ); return !entity || entity->hasParent(); } );
 	}
 	// detached entities with their descendants
-	size_t detachedCount( ext::WorldRegionBehavior::Metadata& metadata ) {
+	size_t detachedCount( ext::WorldRegionBehavior::State& metadata ) {
 		::stillOut( metadata );
 		size_t count = 0;
 		for ( auto uid : metadata.detached ) uf::Entity::find( uid )->process( [&]( uf::Entity* ) { ++count; } );
 		return count;
 	}
 	// on scene unload or removal; nothing else frees them
-	void letGo( ext::WorldRegionBehavior::Metadata& metadata ) {
+	void letGo( ext::WorldRegionBehavior::State& metadata ) {
 		for ( auto uid : metadata.detached ) if ( auto* entity = uf::Entity::find( uid ); entity && !entity->hasParent() ) entity->queueDeletion();
 		metadata.detached.clear();
 	}
 
 	// respawns a region's entities a few nodes per update; true when complete
-	bool bringMembers( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, uf::region::Id id, size_t& cursor, size_t& budget, const std::chrono::steady_clock::time_point& deadline ) {
+	bool bringMembers( ext::WorldRegionBehavior::State& metadata, uf::Object& root, uf::region::Id id, size_t& cursor, size_t& budget, const std::chrono::steady_clock::time_point& deadline ) {
 		const auto& model = uf::graph::modelOf( root );
 		const auto& members = metadata.regions.members[id];
 		while ( cursor < members.size() && budget > 0 ) {
@@ -478,7 +478,7 @@ namespace {
 
 	// switching detach to destroy: away regions' detached entities are recorded and destroyed; a region with one that cannot be recorded is put back
 	// and left in the scene, as destroy leaves it; one already returning returns
-	void dropDetached( ext::WorldRegionBehavior::Metadata& metadata ) {
+	void dropDetached( ext::WorldRegionBehavior::State& metadata ) {
 		auto* root = rootOf( metadata );
 		if ( !root ) return;
 		for ( uf::region::Id id = 0; id < metadata.regions.map.size(); ++id ) {
@@ -494,7 +494,7 @@ namespace {
 	}
 
 	// applied once the entity's scripts have run, bound a little after creation, or after 3 s regardless
-	void giveRecords( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root ) {
+	void giveRecords( ext::WorldRegionBehavior::State& metadata, uf::Object& root ) {
 		const auto& model = uf::graph::modelOf( root );
 		for ( auto it = metadata.waiting.begin(); it != metadata.waiting.end(); ) {
 			const int32_t node = uf::graph::nodeOf( model, it->first );
@@ -514,8 +514,8 @@ namespace {
 	}
 
 	struct EntityProvider : uf::region::Provider {
-		ext::WorldRegionBehavior::Metadata& metadata;
-		explicit EntityProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
+		ext::WorldRegionBehavior::State& metadata;
+		explicit EntityProvider( ext::WorldRegionBehavior::State& metadata ) : metadata( metadata ) {}
 		void load( uf::region::Id id ) override {
 			if ( id < metadata.removed.size() && metadata.removed[id] == 1 ) { metadata.removed[id] = 3; metadata.bringing.emplace_back( id, 0 ); return; }
 			if ( id < metadata.removed.size() ) metadata.removed[id] = 0;
@@ -533,8 +533,8 @@ namespace {
 
 	// requests a region's meshes on load, marks them evictable on unload
 	struct GeometryProvider : uf::region::Provider {
-		ext::WorldRegionBehavior::Metadata& metadata;
-		explicit GeometryProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
+		ext::WorldRegionBehavior::State& metadata;
+		explicit GeometryProvider( ext::WorldRegionBehavior::State& metadata ) : metadata( metadata ) {}
 		void load( uf::region::Id id ) override {
 			auto* root = rootOf( metadata );
 			bool here = true;
@@ -551,8 +551,8 @@ namespace {
 	};
 
 	struct ActivityProvider : uf::region::Provider {
-		ext::WorldRegionBehavior::Metadata& metadata;
-		explicit ActivityProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
+		ext::WorldRegionBehavior::State& metadata;
+		explicit ActivityProvider( ext::WorldRegionBehavior::State& metadata ) : metadata( metadata ) {}
 		void load( uf::region::Id id ) override {
 			freezeMembers( metadata, id, false );
 			metadata.activity.loaded( id );
@@ -564,8 +564,8 @@ namespace {
 	};
 
 	struct WorldProvider : uf::region::Provider {
-		ext::WorldRegionBehavior::Metadata& metadata;
-		explicit WorldProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
+		ext::WorldRegionBehavior::State& metadata;
+		explicit WorldProvider( ext::WorldRegionBehavior::State& metadata ) : metadata( metadata ) {}
 		void load( uf::region::Id id ) override {
 			++metadata.stats.loads;
 			if ( metadata.settings.hide ) showMembers( metadata, id, true );
@@ -579,7 +579,7 @@ namespace {
 	};
 
 	// scores of a policy for regions within `limit` of `load`; `view` of them count as `load`
-	void scoresOf( const ext::WorldRegionBehavior::Metadata& metadata, const Policy& policy, const pod::Vector3f& at, float load, float limit, uf::stl::vector<uf::region::Score>& out ) {
+	void scoresOf( const ext::WorldRegionBehavior::State& metadata, const Policy& policy, const pod::Vector3f& at, float load, float limit, uf::stl::vector<uf::region::Score>& out ) {
 		uf::region::Viewpoint viewpoint; viewpoint.position = at;
 		const auto& map = metadata.regions.map;
 		const float slack = metadata.settings.slack;
@@ -599,7 +599,7 @@ namespace {
 	}
 
 	void look( uf::Object& self ) {
-		auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 		const Policy policy = ::policyFor( metadata, metadata.settings.policy );
 		auto& settings = metadata.streamer.settings;
 		settings.load = metadata.settings.load >= 0.0f ? metadata.settings.load : defaultLoad( policy );
@@ -777,7 +777,7 @@ namespace {
 		}
 	}
 
-	void drawRegions( const ext::WorldRegionBehavior::Metadata& metadata ) {
+	void drawRegions( const ext::WorldRegionBehavior::State& metadata ) {
 		pod::Vector3f offset = {};
 		if ( auto* root = ::rootOf( metadata ); root && root->hasComponent<pod::Transform<>>() ) offset = uf::transform::flatten( root->getComponent<pod::Transform<>>() ).position;
 		auto box = [&]( const uf::region::Bounds& bounds, const pod::Vector4f& color ) {
@@ -796,7 +796,7 @@ namespace {
 	}
 
 	uf::stl::string describe( uf::Object& self, const uf::stl::vector<uf::stl::string>& arguments ) {
-		auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+		auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 		std::ostringstream out;
 		auto keys = [&]( const uf::stl::vector<uf::region::Score>& scores ) {
 			uf::stl::vector<uint64_t> list;
@@ -1080,7 +1080,7 @@ namespace {
 				auto& entity = *spawned;
 				++entities;
 				uf::stl::string set;
-				for ( auto& behavior : entity.getBehaviors() ) { const auto name = behavior.type.name(); const uf::stl::string full( name.begin(), name.end() ); set += full.substr( 0, full.find( "::Metadata" ) ) + " "; }
+				for ( auto& behavior : entity.getBehaviors() ) { const auto name = behavior.type.name(); const uf::stl::string full( name.begin(), name.end() ); set += full.substr( 0, full.find( "::State" ) ) + " "; }
 				++sets[set];
 				const auto& name = uf::graph::nameOf( model, node );
 				withBody += entity.hasComponent<pod::PhysicsBody>(); withGraphic += entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().drawn; withLights += name.rfind( "light", 0 ) == 0;
@@ -1231,7 +1231,7 @@ namespace {
 }
 
 void ext::WorldRegionBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 
 	uf::description::load( self, metadata );
 
@@ -1251,7 +1251,7 @@ void ext::WorldRegionBehavior::initialize( uf::Object& self ) {
 }
 // the rings about the viewer, every `cooldown`
 static void lookAround( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	auto& scene = uf::scene::current();
 	if ( scene.getController().uid() == scene.uid() ) return; // nobody to look from yet
 
@@ -1275,19 +1275,19 @@ static void lookAround( uf::Object& self ) {
 void ext::WorldRegionBehavior::tick( uf::Object& self ) {
 	::lookAround( self );
 	// after the look, before the step: what lost its ground in it is frozen before it would fall; streamed or not, what is held is let go as its ground comes
-	const auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	const auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	if ( metadata.settings.stream || !metadata.grounding.empty() ) ext::WorldRegionBehavior::settle( self );
 }
 void ext::WorldRegionBehavior::render( uf::Object& self ){}
 void ext::WorldRegionBehavior::destroy( uf::Object& self ){
-	::letGo( this->getComponent<ext::WorldRegionBehavior::Metadata>() ); // destroyed without removal first: detached entities go now
-	::ungrounded( this->getComponent<ext::WorldRegionBehavior::Metadata>() ); // what it held for its ground goes on as it is
-	holdViewer( this->getComponent<ext::WorldRegionBehavior::Metadata>(), false ); // nobody is left to let it go
+	::letGo( this->getComponent<ext::WorldRegionBehavior::State>() ); // destroyed without removal first: detached entities go now
+	::ungrounded( this->getComponent<ext::WorldRegionBehavior::State>() ); // what it held for its ground goes on as it is
+	holdViewer( this->getComponent<ext::WorldRegionBehavior::State>(), false ); // nobody is left to let it go
 	auto& list = instances();
 	list.erase( std::remove( list.begin(), list.end(), &self ), list.end() );
 }
-const uf::property::Table& ext::WorldRegionBehavior::Metadata::properties() {
-	using Self = ext::WorldRegionBehavior::Metadata;
+const uf::property::Table& ext::WorldRegionBehavior::State::properties() {
+	using Self = ext::WorldRegionBehavior::State;
 	static const auto table = uf::property::table<Self>( "regions", {
 		UF_PROPERTY( settings.policy, "regions.policy", "distance, hops, path, view, pvs, joined by +; auto = world's" ),
 		UF_PROPERTY( settings.load, "regions.load", "load range, metres or portals; -1 = policy's" ),
@@ -1326,27 +1326,27 @@ const uf::property::Table& ext::WorldRegionBehavior::Metadata::properties() {
 }
 namespace {
 	// resolves `streaming` for this renderer
-	void streamed( ext::WorldRegionBehavior::Metadata& metadata ) {
+	void streamed( ext::WorldRegionBehavior::State& metadata ) {
 		using Streaming = ext::WorldRegionBehavior::Streaming;
 		metadata.settings.stream = metadata.settings.streaming == Streaming::AUTO ? uf::renderer::caps().streams : metadata.settings.streaming == Streaming::ON;
 	}
 	// re-resolves streaming, drops detached entities when switched to destroy, and looks again
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::WorldRegionBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::WorldRegionBehavior::State>();
 		if ( property.changes & ext::WorldRegionBehavior::STREAM ) ::streamed( metadata );
 		if ( ( property.changes & ext::WorldRegionBehavior::AWAY ) && metadata.settings.entities.away == ext::WorldRegionBehavior::Away::DESTROY ) ::dropDetached( metadata );
 		metadata.checkTime = 0.0;
 	}
-	static uf::StaticInitialization worldRegionProperties( []{ uf::property::bind<ext::WorldRegionBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization worldRegionProperties( []{ uf::property::bind<ext::WorldRegionBehavior::State>( ::changed ); } );
 }
 
 uint8_t ext::WorldRegionBehavior::despawn( uf::Object& self, uf::region::Id id ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	auto* root = ::rootOf( metadata );
 	return root && id < metadata.regions.members.size() ? ::takeMembers( metadata, *root, id ) : 0;
 }
 size_t ext::WorldRegionBehavior::spawn( uf::Object& self, uf::region::Id id ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	auto* root = ::rootOf( metadata );
 	if ( !root || id >= metadata.regions.members.size() ) return 0;
 	const size_t before = metadata.entityStats.respawned;
@@ -1355,10 +1355,10 @@ size_t ext::WorldRegionBehavior::spawn( uf::Object& self, uf::region::Id id ) {
 	return metadata.entityStats.respawned - before;
 }
 uf::Object* ext::WorldRegionBehavior::rootOf( uf::Object& self ) {
-	return ::rootOf( this->getComponent<ext::WorldRegionBehavior::Metadata>() );
+	return ::rootOf( this->getComponent<ext::WorldRegionBehavior::State>() );
 }
 uf::record::Capture ext::WorldRegionBehavior::recordOf( uf::Object& self, int32_t node ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	uf::record::Capture capture;
 	capture.kind = uf::record::Kind::PRISTINE;
 	auto* root = ::rootOf( metadata );
@@ -1380,7 +1380,7 @@ uf::record::Capture ext::WorldRegionBehavior::recordOf( uf::Object& self, int32_
 	return capture;
 }
 bool ext::WorldRegionBehavior::keep( uf::Object& self, int32_t node, const uf::stl::vector<uint8_t>& bytes ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::State>();
 	auto* root = ::rootOf( metadata );
 	if ( !root || node < 0 || node >= (int32_t) uf::graph::modelOf( *root ).nodes.size() ) return false;
 	if ( uf::graph::entityOf( *root, node ) && !uf::graph::despawned( *root, node ) ) return false; // in: the save gives it
@@ -1391,6 +1391,6 @@ bool ext::WorldRegionBehavior::keep( uf::Object& self, int32_t node, const uf::s
 }
 #undef this
 
-void ext::WorldRegionBehavior::loaded( ext::WorldRegionBehavior::Metadata& m ) {
+void ext::WorldRegionBehavior::loaded( ext::WorldRegionBehavior::State& m ) {
 	::streamed( m );
 }

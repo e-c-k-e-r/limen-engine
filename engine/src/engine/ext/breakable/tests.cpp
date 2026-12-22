@@ -63,8 +63,8 @@ namespace {
 		}
 		size_t count( const char* entry ) const { return std::count( log.begin(), log.end(), uf::stl::string( entry ) ); }
 	};
-	ext::BreakableBehavior::Metadata& breakableOf( uf::Object& e ) { return e.getComponent<ext::BreakableBehavior::Metadata>(); }
-	float health( uf::Object& e ) { return e.getComponent<ext::HealthBehavior::Metadata>().health; }
+	ext::BreakableBehavior::State& breakableOf( uf::Object& e ) { return e.getComponent<ext::BreakableBehavior::State>(); }
+	float health( uf::Object& e ) { return e.getComponent<ext::HealthBehavior::State>().health; }
 	constexpr uint32_t PLAYER = pod::Collider::CATEGORY_PLAYER, DYNAMIC = pod::Collider::CATEGORY_DYNAMIC, STATIC = pod::Collider::CATEGORY_STATIC;
 }
 

@@ -31,13 +31,13 @@ namespace {
 }
 
 void ext::PanelBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::PanelBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PanelBehavior::State>();
 	uf::description::load( self, metadata );
 
 	auto& root = this->getComponent<uf::gui::Root>();
 	ext::json::Value definition = std::move( metadata.panel );
 	metadata.panel = ext::json::Value(); // the panels are the truth from here
-	::resolve( definition, this->getComponent<uf::ObjectBehavior::Metadata>().system.root );
+	::resolve( definition, this->getComponent<uf::ObjectBehavior::State>().system.root );
 	root.panel = definition.is_object() ? uf::gui::make( definition ) : NULL;
 	if ( !root.panel ) root.panel = uf::gui::make( "panel" );
 	root.layer = metadata.layer;
@@ -67,10 +67,10 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 		else self.callHook( (size_t) hashed, payload );
 	};
 	// shown once its loads, its scripts, are in, so one that starts faded out has done so before its first frame
-	const auto& load = this->getComponent<uf::ObjectBehavior::Metadata>().system.load;
+	const auto& load = this->getComponent<uf::ObjectBehavior::State>().system.load;
 	if ( load.progress >= load.total ) uf::gui::attach( root );
 	else this->addHook( "asset:Parsed.%UID%", [&]( pod::payloads::assetLoad& ){
-		const auto& load = self.getComponent<uf::ObjectBehavior::Metadata>().system.load;
+		const auto& load = self.getComponent<uf::ObjectBehavior::State>().system.load;
 		if ( load.progress >= load.total ) uf::gui::attach( self.getComponent<uf::gui::Root>() );
 	});
 }
@@ -85,8 +85,8 @@ void ext::PanelBehavior::destroy( uf::Object& self ) {
 	root.hook = {};
 }
 #undef this
-const uf::property::Table& ext::PanelBehavior::Metadata::properties() {
-	using Self = ext::PanelBehavior::Metadata;
+const uf::property::Table& ext::PanelBehavior::State::properties() {
+	using Self = ext::PanelBehavior::State;
 	static const auto table = uf::property::table<Self>( "panel", {
 		UF_PROPERTY( layer, "layer", "draw order; higher over lower" ),
 		UF_PROPERTY( modal, "modal", "takes Up, Down, Enter, Escape while shown" ),
@@ -98,12 +98,12 @@ namespace {
 	// copies its settings to its Gui root
 	void given( uf::Entity& self ) {
 		if ( !self.hasComponent<uf::gui::Root>() ) return;
-		const auto& metadata = self.getComponent<ext::PanelBehavior::Metadata>();
+		const auto& metadata = self.getComponent<ext::PanelBehavior::State>();
 		auto& root = self.getComponent<uf::gui::Root>();
 		root.layer = metadata.layer;
 		root.modal = metadata.modal;
 	}
 	// a property change updates its Gui
 	void changed( uf::Entity& self, const uf::property::Property& ) { ::given( self ); }
-	static uf::StaticInitialization panelProperties( []{ uf::property::bind<ext::PanelBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization panelProperties( []{ uf::property::bind<ext::PanelBehavior::State>( ::changed ); } );
 }

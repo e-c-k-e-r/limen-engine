@@ -121,12 +121,12 @@ namespace {
 	}
 	// the root whose nodes the scene's regions hold records of (taken away with their region), NULL if none
 	uf::Object* regionsOf( uf::Object& scene ) {
-		return scene.hasComponent<ext::WorldRegionBehavior::Metadata>() ? ext::WorldRegionBehavior::rootOf( scene ) : NULL;
+		return scene.hasComponent<ext::WorldRegionBehavior::State>() ? ext::WorldRegionBehavior::rootOf( scene ) : NULL;
 	}
 	// what its records belong to: what loading it loads
 	uf::stl::string scopeOf( const uf::stl::string& scene, const uf::stl::string& map ) { return map.empty() ? scene : scene + " " + map; }
 	// what a save is of: its map's name, else the game its own file names, else the scene's name
-	uf::stl::string nameOf( uf::Scene& scene, const uf::SceneBehavior::Metadata& loaded ) {
+	uf::stl::string nameOf( uf::Scene& scene, const uf::SceneBehavior::State& loaded ) {
 		if ( !loaded.map.empty() ) return uf::io::basename( loaded.map );
 		pod::Playable playable;
 		const auto* origin = uf::description::originOf( scene );
@@ -241,8 +241,8 @@ namespace {
 	}
 	// its assets in: a model, which a body is fitted to as it comes in, would undo a pose given before it
 	bool loaded( uf::Object& entity ) {
-		if ( !entity.hasComponent<uf::ObjectBehavior::Metadata>() ) return true;
-		const auto& load = entity.getComponent<uf::ObjectBehavior::Metadata>().system.load;
+		if ( !entity.hasComponent<uf::ObjectBehavior::State>() ) return true;
+		const auto& load = entity.getComponent<uf::ObjectBehavior::State>().system.load;
 		return load.progress >= load.total;
 	}
 	// whether what a record refers to is in
@@ -330,7 +330,7 @@ pod::SaveReport uf::save::write( const uf::stl::string& wanted ) {
 	pod::SaveReport report;
 	if ( uf::scene::scenes.empty() ) { report.why = "there is no scene"; return report; }
 	auto& scene = uf::scene::current();
-	const auto& loaded = scene.getComponent<uf::SceneBehavior::Metadata>();
+	const auto& loaded = scene.getComponent<uf::SceneBehavior::State>();
 	if ( loaded.name.empty() ) { report.why = "the scene has no name to be loaded again by"; return report; }
 	if ( ::pending.active ) { report.why = "a save is still being given to the scene"; return report; }
 
@@ -443,7 +443,7 @@ void uf::save::tick() {
 	if ( !p.active || uf::scene::scenes.empty() ) return;
 	auto& scene = uf::scene::current();
 	if ( scene.uid() == p.from ) return; // not in yet
-	const auto& loaded = scene.getComponent<uf::SceneBehavior::Metadata>();
+	const auto& loaded = scene.getComponent<uf::SceneBehavior::State>();
 	if ( loaded.name != p.scene || loaded.map != p.map ) {
 		::last = FMT_FORMAT( "{} was not given: {} {} was loaded in its place", p.file, loaded.name, loaded.map );
 		UF_MSG_WARNING( "Save: {}", ::last );

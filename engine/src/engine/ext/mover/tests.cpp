@@ -58,14 +58,14 @@ namespace {
 		// advances the clock; Movers move each step
 		void run( double seconds, float dt = 0.05f ) {
 			for ( double end = clock + seconds - 1.0e-6; clock < end; ) {
-				for ( auto& e : entities ) if ( e->hasComponent<ext::MoverBehavior::Metadata>() ) ext::MoverBehavior::advance( *e, dt );
+				for ( auto& e : entities ) if ( e->hasComponent<ext::MoverBehavior::State>() ) ext::MoverBehavior::advance( *e, dt );
 				clock += dt;
 				uf::io::tick( *state );
 			}
 		}
 		size_t count( const char* entry ) const { return std::count( log.begin(), log.end(), uf::stl::string( entry ) ); }
 	};
-	ext::MoverBehavior::Metadata& mover( uf::Object& e ) { return e.getComponent<ext::MoverBehavior::Metadata>(); }
+	ext::MoverBehavior::State& mover( uf::Object& e ) { return e.getComponent<ext::MoverBehavior::State>(); }
 	float x( uf::Object& e ) { return e.getComponent<pod::Transform<>>().position.x; }
 	uf::stl::string door( const char* name, const char* mover ) {
 		return FMT_FORMAT( R"({{ {}, "mover": {{ {} }} }})", linked( name, { "OnOpen", "OnFullyOpen", "OnClose", "OnFullyClosed", "OnLockedUse", "OnUse", "OnBlockedOpening", "OnBlockedClosing", "OnReachedPosition" } ), mover );

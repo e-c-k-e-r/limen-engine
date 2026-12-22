@@ -10,5 +10,5 @@ void uf::object::freeze( uf::Object& entity, bool frozen ) {
 }
 
 bool uf::object::persists( uf::Object& entity ) {
-	return entity.hasComponent<uf::ObjectBehavior::Metadata>() && entity.getComponent<uf::ObjectBehavior::Metadata>().region.persist;
+	return entity.hasComponent<uf::ObjectBehavior::State>() && entity.getComponent<uf::ObjectBehavior::State>().region.persist;
 }

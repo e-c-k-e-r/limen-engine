@@ -593,7 +593,7 @@ static void makeInstance( uf::Object& root ) {
 	graphdetail::readDefaults( root );
 	// its baker from `graph.baking.*`, on the root whether it bakes or not; active only if enabled and the model is bakeable
 	{
-		using Baker = ext::BakingBehavior::Metadata;
+		using Baker = ext::BakingBehavior::State;
 		const auto& table = Baker::ofGraph();
 		auto& baker = root.getComponent<Baker>();
 		uf::property::copy( table, &baker, table.defaults ); // unset keys keep their defaults
@@ -664,7 +664,7 @@ void uf::graph::stage( uf::graph::Staged& staged, const uf::stl::string& filenam
 	uf::graph::load( import, filename );
 	// the load's layers on the root's origin: its tables are read from them until it enters
 	auto* root = new uf::Object;
-	root->getComponent<uf::ObjectBehavior::Metadata>().system.root = import.root;
+	root->getComponent<uf::ObjectBehavior::State>().system.root = import.root;
 	auto& origin = root->getComponent<uf::description::Origin>();
 	for ( const auto& layer : import.layers ) if ( layer ) { origin.over.emplace_back( layer.get() ); origin.own.emplace_back( layer ); }
 	staged.root = root;
@@ -706,13 +706,13 @@ bool uf::graph::make( uf::Object& root, int32_t index, uf::Object& entity ) {
 	const auto& model = uf::graph::modelOf( root );
 	const auto& node = model.nodes[index];
 	const auto& name = uf::graph::nameOf( model, index );
-	auto& metadata = entity.getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = entity.getComponent<uf::ObjectBehavior::State>();
 	const auto deltas = uf::graph::deltasOf( root, index );
 
 	// its imported description, then the instance's light layer, then its deltas from file and editor
 	// a delta's anchor places it under another node's entity by name, if that entity exists yet
 	uf::description::Placement placement;
-	placement.root = root.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+	placement.root = root.getComponent<uf::ObjectBehavior::State>().system.root;
 	placement.start = root.isValid(); // a staged instance's entities start as it enters
 	placement.anchor = [&root]( pod::Transform<>& transform, const Description& layer ) {
 		const auto& model = uf::graph::modelOf( root );
@@ -887,7 +887,7 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 
 		// its body's shape size defaults to its mesh bounds
 		{
-			auto& physics = self.getComponent<uf::ObjectBehavior::Metadata>().physics; // as physicsOf read it; a mesh body pins its mesh, see uf::graph::canEvictMesh
+			auto& physics = self.getComponent<uf::ObjectBehavior::State>().physics; // as physicsOf read it; a mesh body pins its mesh, see uf::graph::canEvictMesh
 			if ( physics.type != uf::ObjectBehavior::NONE && !uf::ObjectBehavior::ofItsMesh( physics ) ) {
 				if ( !uf::vector::isValid( physics.center ) ) physics.center = bounds.center;
 				if ( !uf::vector::isValid( physics.extent ) ) physics.extent = bounds.extent;

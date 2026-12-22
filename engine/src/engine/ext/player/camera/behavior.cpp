@@ -44,7 +44,7 @@ namespace {
 
 	// its camera's projection from its lens: an ortho box, or its fov over its size, 0: the window's
 	void projected( uf::Object& self ) {
-		const auto& lens = self.getComponent<ext::PlayerCameraBehavior::Metadata>().lens;
+		const auto& lens = self.getComponent<ext::PlayerCameraBehavior::State>().lens;
 		auto& camera = self.getComponent<pod::Camera>();
 		if ( lens.ortho ) {
 			uf::camera::projection( camera, uf::matrix::orthographic( lens.left, lens.right, lens.bottom, lens.top, lens.nearPlane, lens.farPlane ) );
@@ -78,7 +78,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PlayerCameraBehavior, ticks = true, renders = false,
 
 void ext::PlayerCameraBehavior::initialize( uf::Object& self ) {
 	auto& transform = this->getComponent<pod::Transform<>>();
-	auto& metadata = this->getComponent<ext::PlayerCameraBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PlayerCameraBehavior::State>();
 
 	auto& camera = this->getComponent<pod::Camera>();
 	auto& cameraTransform = camera.transform;
@@ -98,13 +98,13 @@ void ext::PlayerCameraBehavior::initialize( uf::Object& self ) {
 
 	metadata.mouse.sensitivity = ::mouse.sensitivity;
 	metadata.mouse.smoothing = ::mouse.smoothing;
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( metadata ); // its look, in a save's player
-	this->addHook( "settings:window.mouse.sensitivity", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.sensitivity = ::mouse.sensitivity; });
-	this->addHook( "settings:window.mouse.smoothing", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.smoothing = ::mouse.smoothing; });
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( metadata ); // its look, in a save's player
+	this->addHook( "settings:window.mouse.sensitivity", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::State>().mouse.sensitivity = ::mouse.sensitivity; });
+	this->addHook( "settings:window.mouse.smoothing", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::State>().mouse.smoothing = ::mouse.smoothing; });
 }
 
 void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::PlayerCameraBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PlayerCameraBehavior::State>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& camera = this->getComponent<pod::Camera>();
 	auto& cameraTransform = camera.transform;
@@ -120,8 +120,8 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 		uf::camera::projection( camera, uf::matrix::perspective(fov, raidou, range.x, range.y) );
 	}
 
-	if ( this->hasComponent<ext::PlayerInputBehavior::Metadata>() ) {
-		auto& input = this->getComponent<ext::PlayerInputBehavior::Metadata>();
+	if ( this->hasComponent<ext::PlayerInputBehavior::State>() ) {
+		auto& input = this->getComponent<ext::PlayerInputBehavior::State>();
 
 		if ( input.look.x != 0 || input.look.y != 0 ) { // either: a purely horizontal look has no y
 			metadata.queued.x += input.look.x * metadata.mouse.sensitivity.x;
@@ -170,9 +170,9 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 			metadata.intermediary.reference = &transform;
 			cameraTransform.reference = &metadata.intermediary;
 		}
-		if ( this->hasComponent<ext::PlayerInputBehavior::Metadata>() && this->hasComponent<ext::PlayerMovementBehavior::Metadata>() ) {
-			auto& input = this->getComponent<ext::PlayerInputBehavior::Metadata>();
-			auto& movement = this->getComponent<ext::PlayerMovementBehavior::Metadata>();
+		if ( this->hasComponent<ext::PlayerInputBehavior::State>() && this->hasComponent<ext::PlayerMovementBehavior::State>() ) {
+			auto& input = this->getComponent<ext::PlayerInputBehavior::State>();
+			auto& movement = this->getComponent<ext::PlayerMovementBehavior::State>();
 
 			float targetRoll = -input.movement.x * 0.02f;
 			metadata.viewRoll = std::lerp(metadata.viewRoll, targetRoll, 8.0f * ONE_OVER_SIXTY);
@@ -224,12 +224,12 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 void ext::PlayerCameraBehavior::render( uf::Object& self ) {}
 void ext::PlayerCameraBehavior::destroy( uf::Object& self ) {}
 #undef this
-void ext::PlayerCameraBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::PlayerCameraBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !self.hasComponent<pod::Camera>() ) return;
 	writer.quat( self.getComponent<pod::Camera>().transform.orientation );
 	writer.vec3( limit.current );
 }
-void ext::PlayerCameraBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::PlayerCameraBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const auto orientation = reader.quat();
 	const auto current = reader.vec3();
 	if ( !reader.ok() || !self.hasComponent<pod::Camera>() ) return;
@@ -237,8 +237,8 @@ void ext::PlayerCameraBehavior::Metadata::unpack( uf::Object& self, uf::record::
 	limit.current = current;
 	queued = {}; // (a look still to come is not the saved one's)
 }
-const uf::property::Table& ext::PlayerCameraBehavior::Metadata::properties() {
-	using Self = ext::PlayerCameraBehavior::Metadata;
+const uf::property::Table& ext::PlayerCameraBehavior::State::properties() {
+	using Self = ext::PlayerCameraBehavior::State;
 	static const auto table = uf::property::table<Self>( "camera", {
 		UF_PROPERTY( eye.position, "camera.position", "camera position" ).effects( EYE ),
 		UF_PROPERTY( eye.scale, "camera.scale", "camera scale" ).effects( EYE ),
@@ -265,7 +265,7 @@ const uf::property::Table& ext::PlayerCameraBehavior::Metadata::properties() {
 namespace {
 	// a property change: its camera's projection, its camera's mount
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::PlayerCameraBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::PlayerCameraBehavior::State>();
 		if ( !self.hasComponent<pod::Camera>() ) return;
 		if ( property.changes & ext::PlayerCameraBehavior::EYE ) {
 			auto& cameraTransform = self.getComponent<pod::Camera>().transform;
@@ -275,26 +275,26 @@ namespace {
 		}
 		if ( property.changes & ext::PlayerCameraBehavior::LENS ) ::projected( self.as<uf::Object>() );
 	}
-	static uf::StaticInitialization playerCameraProperties( []{ uf::property::bind<ext::PlayerCameraBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization playerCameraProperties( []{ uf::property::bind<ext::PlayerCameraBehavior::State>( ::changed ); } );
 }
 
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
-// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
-UF_LUA_NATIVE( ext::PlayerCameraBehavior, Metadata )
-UF_LUA_REGISTER_COMPONENT(ext::PlayerCameraBehavior::Metadata)
+// Sol named all four behaviors' metadata "State", each global overwriting the last, so there is no global, only the component
+UF_LUA_NATIVE( ext::PlayerCameraBehavior, State )
+UF_LUA_REGISTER_COMPONENT(ext::PlayerCameraBehavior::State)
 namespace {
 	static uf::StaticInitialization nativePlayerCameraBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
-			ext::lua::native::Class<ext::PlayerCameraBehavior::Metadata>( ext::lua::state.lua_state(), "PlayerCameraBehavior::Metadata" )
-				.field<&ext::PlayerCameraBehavior::Metadata::fixed>( "fixed" )
-				.field<&ext::PlayerCameraBehavior::Metadata::offset>( "offset" )
-				.field<&ext::PlayerCameraBehavior::Metadata::viewRoll>( "viewRoll" )
-				.field<&ext::PlayerCameraBehavior::Metadata::viewPunch>( "viewPunch" )
-				.field<&ext::PlayerCameraBehavior::Metadata::punchVelocity>( "punchVelocity" )
-				.field<&ext::PlayerCameraBehavior::Metadata::lastYVelocity>( "lastYVelocity" )
-				.field<&ext::PlayerCameraBehavior::Metadata::wasFloored>( "wasFloored" )
-				.field<&ext::PlayerCameraBehavior::Metadata::stairOffset>( "stairOffset" )
+			ext::lua::native::Class<ext::PlayerCameraBehavior::State>( ext::lua::state.lua_state(), "PlayerCameraBehavior::State" )
+				.field<&ext::PlayerCameraBehavior::State::fixed>( "fixed" )
+				.field<&ext::PlayerCameraBehavior::State::offset>( "offset" )
+				.field<&ext::PlayerCameraBehavior::State::viewRoll>( "viewRoll" )
+				.field<&ext::PlayerCameraBehavior::State::viewPunch>( "viewPunch" )
+				.field<&ext::PlayerCameraBehavior::State::punchVelocity>( "punchVelocity" )
+				.field<&ext::PlayerCameraBehavior::State::lastYVelocity>( "lastYVelocity" )
+				.field<&ext::PlayerCameraBehavior::State::wasFloored>( "wasFloored" )
+				.field<&ext::PlayerCameraBehavior::State::stairOffset>( "stairOffset" )
 				.done();
 		} );
 	} );

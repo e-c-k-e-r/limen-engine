@@ -28,9 +28,9 @@ size_t uf::Object::addHook( const uf::stl::string& name, T callback ) {
 }
 
 template<typename K> inline void uf::Object::queueHook( const K& name, float d ) {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	this->wake();
-	auto& queue = metadata.hooks.queue.emplace_back(uf::ObjectBehavior::Metadata::Queued{
+	auto& queue = metadata.hooks.queue.emplace_back(uf::ObjectBehavior::State::Queued{
 		.timeout = uf::time::simulation::current + d,
 	});
 	if constexpr ( std::is_same_v<std::decay_t<K>, size_t> ) {
@@ -42,9 +42,9 @@ template<typename K> inline void uf::Object::queueHook( const K& name, float d )
 
 template<typename K, typename V>
 void uf::Object::queueHook( const K& name, const V& p, float d ) {
-	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
+	auto& metadata = this->getComponent<uf::ObjectBehavior::State>();
 	this->wake();
-	auto& queue = metadata.hooks.queue.emplace_back(uf::ObjectBehavior::Metadata::Queued{
+	auto& queue = metadata.hooks.queue.emplace_back(uf::ObjectBehavior::State::Queued{
 		.timeout = uf::time::simulation::current + d,
 	});
 	if constexpr ( std::is_same_v<std::decay_t<K>, size_t> ) {

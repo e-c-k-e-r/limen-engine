@@ -66,7 +66,7 @@ namespace {
 		}
 		size_t count( const char* entry ) const { return std::count( log.begin(), log.end(), uf::stl::string( entry ) ); }
 	};
-	ext::RelayBehavior::Metadata& relay( uf::Object& e ) { return e.getComponent<ext::RelayBehavior::Metadata>(); }
+	ext::RelayBehavior::State& relay( uf::Object& e ) { return e.getComponent<ext::RelayBehavior::State>(); }
 }
 
 // a relay waits for its last output before passing again, unless it refires fast; once is spent; EnableRefire ends a wait
@@ -223,7 +223,7 @@ TEST(Logic_ATimersStaleFireIsDropped, {
 TEST(Logic_ACountersHitsAreEdges, {
 	Bench b( 0x40A00007 );
 	auto& c = b.make( "c", FMT_FORMAT( R"({{ "io": {{ "name": "c", "links": [ {} ] }}, "counter": {{ "value": 7, "min": 3, "max": 0 }} }})", linked( { "OnHitMax", "OnHitMin", "OnChangedFromMax", "OnChangedFromMin", "OnGetValue" } ) ), { "CounterBehavior" } );
-	auto& m = c.getComponent<ext::CounterBehavior::Metadata>();
+	auto& m = c.getComponent<ext::CounterBehavior::State>();
 	EXPECT_FLOAT_EQ( m.min, 0.0f ); EXPECT_FLOAT_EQ( m.max, 3.0f ); EXPECT_FLOAT_EQ( m.value, 3.0f ); // bounds ordered, value clamped
 	b.send( c, "SetValue", uf::io::Parameter( "0" ) );
 	b.send( c, "Add", uf::io::Parameter( "2" ) );
@@ -250,8 +250,8 @@ TEST(Logic_ACountersHitsAreEdges, {
 	const auto captured = uf::record::capture( c, c.getComponent<pod::Transform<>>() );
 	auto& again = b.make( "again", R"({ "io": { "name": "again" }, "counter": { "min": 3, "max": 0 } })", { "CounterBehavior" } );
 	EXPECT_TRUE( uf::record::apply( again, captured.bytes ) && uf::record::settle( again, captured.bytes ) );
-	EXPECT_FLOAT_EQ( again.getComponent<ext::CounterBehavior::Metadata>().value, 10.0f );
-	EXPECT_FLOAT_EQ( again.getComponent<ext::CounterBehavior::Metadata>().max, 10.0f );
+	EXPECT_FLOAT_EQ( again.getComponent<ext::CounterBehavior::State>().value, 10.0f );
+	EXPECT_FLOAT_EQ( again.getComponent<ext::CounterBehavior::State>().max, 10.0f );
 })
 
 // a value's case-insensitive match, else OnDefault; a shuffle picks each linked case once a batch, never the previous batch's last first
@@ -260,7 +260,7 @@ TEST(Logic_ACaseShufflesThroughEachOnceABatch, {
 	auto& c = b.make( "c", FMT_FORMAT( R"({{ "io": {{ "name": "c", "links": [ {} ] }}, "case": {{ "cases": [ "Red", "", "3" ] }} }})", linked( { "OnCase01", "OnCase02", "OnCase03", "OnCase04", "OnDefault" } ) ), { "CaseBehavior" } );
 	b.send( c, "InValue", uf::io::Parameter( "red" ) ); b.send( c, "InValue", uf::io::Parameter( "3" ) ); b.send( c, "InValue", uf::io::Parameter( "" ) );
 	EXPECT_TRUE( b.log == uf::stl::vector<uf::stl::string>( { "OnCase01", "OnCase03", "OnDefault" } ) ); // an empty case matches nothing
-	ext::CaseBehavior::Metadata m;
+	ext::CaseBehavior::State m;
 	const uf::stl::vector<uint8_t> cases = { 0, 1, 3, 6 };
 	int32_t last = -1;
 	for ( uint32_t batch = 0, random = 12345; batch < 40; ++batch ) {

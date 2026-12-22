@@ -19,7 +19,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			uf::stl::string next = "next"; // link relation to the next node
 			uf::stl::string alternate = "alternate"; // link relation to the alternate
 			float speed = 0.0f; // metres a second from here on, 0: unset
@@ -62,7 +62,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			Mode mode = Mode::TRACK;
 			uf::stl::string first; // first node: a name or an ID
 			uf::stl::string target; // link relation to its next stop, repointed as a lift goes; none: its nodes' next

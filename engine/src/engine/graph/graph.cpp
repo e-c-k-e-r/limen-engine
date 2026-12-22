@@ -55,7 +55,7 @@ namespace {
 	// starts the node entities that entered, in child order, not its other children like the player; spawns the scene's player if it has none; its ragdoll
 	void start( uf::Object& root, const uf::Entity::container_t& entered ) {
 		// baked: bind its baker, read with its instance, to its root; an already started root starts it now
-		if ( root.hasComponent<ext::BakingBehavior::Metadata>() && root.getComponent<ext::BakingBehavior::Metadata>().active ) {
+		if ( root.hasComponent<ext::BakingBehavior::State>() && root.getComponent<ext::BakingBehavior::State>().active ) {
 			if ( const auto* found = uf::instantiator::behaviorOf( "BakingBehavior" ); found && !root.hasBehavior( *found ) ) {
 				root.addBehavior( *found );
 				if ( root.isValid() ) found->initialize( root );
@@ -85,7 +85,7 @@ namespace {
 			uf::stl::string playerFilename = "ent://player.json";
 			if ( !playerSpawn.player.empty() ) playerFilename = playerSpawn.player;
 			else {
-				const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::Metadata>().system.root;
+				const uf::stl::string sceneRoot = scene.getComponent<uf::ObjectBehavior::State>().system.root;
 				const uf::stl::string own = sceneRoot.empty() ? uf::stl::string() : uf::io::resolveURI( "./player.json", sceneRoot );
 				if ( !own.empty() && uf::io::exists( own ) ) playerFilename = own;
 			}
@@ -156,7 +156,7 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 	::moveOnto<uf::graph::Streaming>( stage, root );
 	::moveOnto<uf::graph::DrawDefaults>( stage, root );
 	::moveOnto<uf::graph::LightDefaults>( stage, root );
-	::moveOnto<ext::BakingBehavior::Metadata>( stage, root );
+	::moveOnto<ext::BakingBehavior::State>( stage, root );
 	// its node entities move from the staging root to it, transforms re-parented
 	auto& from = stage.getComponent<pod::Transform<>>();
 	auto& to = root.getComponent<pod::Transform<>>();
@@ -178,7 +178,7 @@ bool uf::graph::enter( uf::Object& root, uf::graph::Staged& staged ) {
 		if ( instance && removed->uri == instance->uri ) {
 			instance->gone.insert( removed->gone.begin(), removed->gone.end() );
 			for ( int32_t index = 0; index < (int32_t) instance->entities.size(); ++index ) if ( auto* entity = instance->entityOf( index ); entity && uf::graph::gone( root, index ) ) entity->queueDeletion();
-			std::erase_if( children, []( uf::Entity* child ) { return child->as<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion; } );
+			std::erase_if( children, []( uf::Entity* child ) { return child->as<uf::Object>().getComponent<uf::ObjectBehavior::State>().system.markedForDeletion; } );
 		}
 		root.deleteComponent<uf::graph::Removed>();
 	}
@@ -214,7 +214,7 @@ void uf::graph::unload( uf::Object& root ) {
 	root.deleteComponent<uf::graph::Streaming>();
 	root.deleteComponent<uf::graph::DrawDefaults>();
 	root.deleteComponent<uf::graph::LightDefaults>();
-	root.deleteComponent<ext::BakingBehavior::Metadata>();
+	root.deleteComponent<ext::BakingBehavior::State>();
 	root.deleteComponent<uf::Animator>();
 	root.deleteComponent<uf::sound::Schemas>(); // holds the model's description
 }

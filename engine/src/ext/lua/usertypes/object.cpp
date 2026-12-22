@@ -62,19 +62,19 @@ namespace binds {
 		return uf::animator::ragdollRelease( self, chain );
 	}
 	bool bind(uf::Object& self, const uf::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
-		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::Metadata)}) ) uf::instantiator::attach( "LuaBehavior", self );
+		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::State)}) ) uf::instantiator::attach( "LuaBehavior", self );
 		pod::Behavior* behaviorPointer = NULL;
 		auto& behaviors = self.getBehaviors();
 		for ( auto& b : behaviors ) {
 		//	if ( b.type != uf::LuaBehavior::type ) continue;
-			if ( b.type != TYPE(uf::LuaBehavior::Metadata) ) continue;
+			if ( b.type != TYPE(uf::LuaBehavior::State) ) continue;
 			behaviorPointer = &b;
 			break;
 		}
 		if ( !behaviorPointer ) return false;
 		pod::Behavior& behavior = *behaviorPointer;
 
-		auto& metadata = self.getComponent<uf::LuaBehavior::Metadata>();
+		auto& metadata = self.getComponent<uf::LuaBehavior::State>();
 		uf::stl::vector<LUA_FUN>* functionPointer = NULL;
 		if ( type == "initialize" ) functionPointer = &metadata.initialize;
 		else if ( type == "tick" ) { functionPointer = &metadata.tick; behavior.traits.ticks = true; behavior.traits.thread = ""; }
@@ -180,7 +180,7 @@ namespace binds {
 	size_t uid( const uf::Object& o ) { return o.uid(); }
 	uf::stl::string name( const uf::Object& o ) { return o.name(); }
 	// its file's folder: the root its relative names resolve from, see resolveURI
-	uf::stl::string root( uf::Object& self ) { return self.hasComponent<uf::ObjectBehavior::Metadata>() ? self.getComponent<uf::ObjectBehavior::Metadata>().system.root : uf::stl::string(); }
+	uf::stl::string root( uf::Object& self ) { return self.hasComponent<uf::ObjectBehavior::State>() ? self.getComponent<uf::ObjectBehavior::State>().system.root : uf::stl::string(); }
 	// plays one wave of a SoundRef through its emitter: a file, `script:` a Source sound script, `schema:` or `tags:`, see uf::sound;
 	// options: loop, spatial, unique, volume replacing the resolved one, pitch multiplying it, radius; returns the file, "" none
 	uf::stl::string playSound( uf::Object& self, const uf::stl::string& ref, sol::optional<sol::table> options ) {

@@ -420,7 +420,7 @@ namespace {
 	// name the scene was loaded under (`game:Scene.Load`), not its entity's name
 	uf::stl::string sceneName() {
 		auto& scene = uf::scene::current();
-		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
+		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::State>() ? scene.getComponent<uf::SceneBehavior::State>().name : uf::stl::string( "" );
 		return name.empty() ? scene.name() : name;
 	}
 
@@ -448,7 +448,7 @@ namespace {
 		session.saved.position = transform.position;
 		session.saved.orientation = transform.orientation;
 		session.saved.cameraOrientation = player.getComponent<pod::Camera>().transform.orientation;
-		if ( player.hasComponent<ext::PlayerCameraBehavior::Metadata>() ) session.saved.limit = player.getComponent<ext::PlayerCameraBehavior::Metadata>().limit.current;
+		if ( player.hasComponent<ext::PlayerCameraBehavior::State>() ) session.saved.limit = player.getComponent<ext::PlayerCameraBehavior::State>().limit.current;
 	}
 	// demo puts the player each frame: body collides with nothing and has no gravity, else physics jitters the camera
 	void detachPlayer( uf::Entity& player ) {
@@ -474,7 +474,7 @@ namespace {
 		transform.position = session.saved.position;
 		transform.orientation = session.saved.orientation;
 		player.getComponent<pod::Camera>().transform.orientation = session.saved.cameraOrientation;
-		if ( player.hasComponent<ext::PlayerCameraBehavior::Metadata>() ) player.getComponent<ext::PlayerCameraBehavior::Metadata>().limit.current = session.saved.limit;
+		if ( player.hasComponent<ext::PlayerCameraBehavior::State>() ) player.getComponent<ext::PlayerCameraBehavior::State>().limit.current = session.saved.limit;
 		if ( player.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = player.getComponent<pod::PhysicsBody>();
 			if ( body.world ) { body.velocity = {}; body.angularVelocity = {}; }

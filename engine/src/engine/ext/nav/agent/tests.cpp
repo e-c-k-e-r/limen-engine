@@ -8,7 +8,7 @@
 // each is written back in the form it was read, and a list at its own length (`test Agent`)
 TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	uf::Object self;
-	ext::NavAgentBehavior::Metadata metadata;
+	ext::NavAgentBehavior::State metadata;
 	uf::Serializer json; json.deserialize( uf::stl::string( R"({ "agent": { "speed": 1.2, "idles": [ "a", "b" ], "start": "home", "home": "House 1",
 		"wander": { "enabled": true, "pause": [ 3, 9 ], "places": [ "Plaza" ], "routine": [ "@home", { "place": "Shop", "from": 9, "to": 17 }, { "place": "Bar", "to": 2 } ] },
 		"personality": { "sociable": 1.5, "persona": "grumpy" } } })" ) );
@@ -40,21 +40,21 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	EXPECT_TRUE( saved["agent"]["wander"]["routine"][1].is_object() );
 	EXPECT_EQ( saved["agent"]["wander"]["places"].size(), size_t( 1 ) );
 	EXPECT_EQ( saved["agent"]["personality"]["persona"].as<uf::stl::string>( "" ), uf::stl::string( "grumpy" ) );
-	ext::NavAgentBehavior::Metadata again;
+	ext::NavAgentBehavior::State again;
 	uf::Serializer back; (ext::json::Value&) back = saved;
 	uf::description::read( back, again );
 	ext::NavAgentBehavior::loaded( again );
-	for ( const auto& property : ext::NavAgentBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
+	for ( const auto& property : ext::NavAgentBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
 	// a shorter list written over a longer one replaces it whole
-	ext::NavAgentBehavior::Metadata fewer;
+	ext::NavAgentBehavior::State fewer;
 	fewer.settings.idles = { "c" };
 	uf::property::save( fewer, saved, true );
 	EXPECT_EQ( saved["agent"]["idles"].size(), size_t( 1 ) );
 	EXPECT_EQ( saved["agent"]["wander"]["routine"].size(), size_t( 0 ) );
 
 	// "random": rolled from its name when it first thinks
-	ext::NavAgentBehavior::Metadata random;
+	ext::NavAgentBehavior::State random;
 	uf::Serializer randomJson; randomJson.deserialize( uf::stl::string( R"({ "agent": { "personality": "random" } })" ) );
 	uf::description::read( randomJson, random );
 	ext::NavAgentBehavior::loaded( random );
@@ -68,7 +68,7 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 // a character's personality is set by property name, rebuilding its character on its next think (`test Agent`)
 TEST(Agent_ACharactersPersonalityIsSetByItsPropertysName, {
 	uf::Object self;
-	auto& metadata = self.getComponent<ext::NavAgentBehavior::Metadata>();
+	auto& metadata = self.getComponent<ext::NavAgentBehavior::State>();
 	metadata.characterSet = true;
 	EXPECT_EQ( uf::property::set( self, "agent.personality", ext::json::Value( "random" ) ), uf::stl::string( "" ) );
 	EXPECT_TRUE( metadata.settings.brain.randomTraits ); EXPECT_FALSE( metadata.characterSet );

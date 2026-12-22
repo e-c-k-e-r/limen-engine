@@ -96,7 +96,7 @@ uf::stl::vector<std::shared_ptr<const uf::description::Description>> uf::graph::
 		};
 		if ( entity.hasComponent<uf::graph::Importer>() ) diff( uf::graph::importerTable(), entity.getComponent<uf::graph::Importer>() );
 		if ( entity.hasComponent<uf::graph::DrawDefaults>() ) diff( uf::graph::DrawDefaults::properties(), entity.getComponent<uf::graph::DrawDefaults>() );
-		if ( entity.hasComponent<ext::BakingBehavior::Metadata>() ) diff( ext::BakingBehavior::Metadata::ofGraph(), entity.getComponent<ext::BakingBehavior::Metadata>() );
+		if ( entity.hasComponent<ext::BakingBehavior::State>() ) diff( ext::BakingBehavior::State::ofGraph(), entity.getComponent<ext::BakingBehavior::State>() );
 		if ( const auto* animator = uf::animator::of( entity ) ) diff( uf::Animator::Rigging::properties(), animator->rigging );
 		out.emplace_back( std::make_shared<const uf::description::Description>( changed.build() ) );
 	}

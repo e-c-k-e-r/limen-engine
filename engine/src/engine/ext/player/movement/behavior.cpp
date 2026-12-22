@@ -44,18 +44,18 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PlayerMovementBehavior, ticks = true, renders = fals
 #define this (&self)
 
 void ext::PlayerMovementBehavior::initialize(uf::Object& self) {
-	auto& metadata = this->getComponent<ext::PlayerMovementBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PlayerMovementBehavior::State>();
 	uf::description::load( self, metadata );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( metadata ); // crouched, on a ladder, in a save's player
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( metadata ); // crouched, on a ladder, in a save's player
 
 	if ( metadata.noclipped ) ::noclip( this->getComponent<pod::PhysicsBody>(), true );
 }
 
 void ext::PlayerMovementBehavior::tick(uf::Object& self) {
-	if ( !this->hasComponent<ext::PlayerInputBehavior::Metadata>() ) return;
+	if ( !this->hasComponent<ext::PlayerInputBehavior::State>() ) return;
 
-	auto& input = this->getComponent<ext::PlayerInputBehavior::Metadata>();
-	auto& metadata = this->getComponent<ext::PlayerMovementBehavior::Metadata>();
+	auto& input = this->getComponent<ext::PlayerInputBehavior::State>();
+	auto& metadata = this->getComponent<ext::PlayerMovementBehavior::State>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& physicsBody = this->getComponent<pod::PhysicsBody>();
 
@@ -109,7 +109,7 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 
 	currentSpeed *= input.magnitude;
 
-	float currentFriction = this->getComponent<uf::ObjectBehavior::Metadata>().physics.friction; // its body's floor friction
+	float currentFriction = this->getComponent<uf::ObjectBehavior::State>().physics.friction; // its body's floor friction
 	if ( metadata.noclipped ) currentSpeed *= 1.5f;
 	if ( !metadata.floored || metadata.noclipped ) currentFriction = 1.0f;
 	if ( metadata.noclipped ) physicsBody.velocity = {};
@@ -311,8 +311,8 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 						if ( stairYDifference > 0.05f && stairYDifference <= stepHeight ) {
 							transform.position.y += stairYDifference;
 
-							if ( this->hasComponent<ext::PlayerCameraBehavior::Metadata>() ) {
-								this->getComponent<ext::PlayerCameraBehavior::Metadata>().stairOffset -= stairYDifference;
+							if ( this->hasComponent<ext::PlayerCameraBehavior::State>() ) {
+								this->getComponent<ext::PlayerCameraBehavior::State>().stairOffset -= stairYDifference;
 							}
 
 							if ( physicsBody.velocity.y < 0.0f ) physicsBody.velocity.y = 0.0f;
@@ -450,13 +450,13 @@ void ext::PlayerMovementBehavior::render(uf::Object& self) {}
 void ext::PlayerMovementBehavior::destroy(uf::Object& self) {}
 #undef this
 // what a load would reset: crouched, on a ladder and which way it faces; noclip is its property's (`system.noclipped`), in water its body's
-void ext::PlayerMovementBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::PlayerMovementBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	const uint8_t flags = ( crouching ? CROUCHING : 0 ) | ( climbing ? CLIMBING : 0 ) | ( climbing && settling ? SETTLING : 0 );
 	if ( !flags ) return;
 	writer.u8( flags );
 	if ( climbing ) writer.vec3( ladder );
 }
-void ext::PlayerMovementBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::PlayerMovementBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t flags = reader.u8();
 	const pod::Vector3f facing = ( flags & CLIMBING ) ? reader.vec3() : pod::Vector3f{};
 	if ( !reader.ok() ) return;
@@ -472,8 +472,8 @@ void ext::PlayerMovementBehavior::Metadata::unpack( uf::Object& self, uf::record
 	if ( climbing ) { mounting = 0.0f; release = 0.0f; }
 	self.wake();
 }
-const uf::property::Table& ext::PlayerMovementBehavior::Metadata::properties() {
-	using Self = ext::PlayerMovementBehavior::Metadata;
+const uf::property::Table& ext::PlayerMovementBehavior::State::properties() {
+	using Self = ext::PlayerMovementBehavior::State;
 	static const auto table = uf::property::table<Self>( "movement", {
 		UF_PROPERTY( settings.move, "movement.move", "walk speed, m/s" ).min( 0 ),
 		UF_PROPERTY( settings.run, "movement.run", "run speed (speed key)" ).min( 0 ),
@@ -493,30 +493,30 @@ const uf::property::Table& ext::PlayerMovementBehavior::Metadata::properties() {
 namespace {
 	// a property change reapplies noclip to its body
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
-		auto& metadata = self.getComponent<ext::PlayerMovementBehavior::Metadata>();
+		auto& metadata = self.getComponent<ext::PlayerMovementBehavior::State>();
 		if ( ( property.changes & ext::PlayerMovementBehavior::NOCLIP ) && self.hasComponent<pod::PhysicsBody>() ) ::noclip( self.getComponent<pod::PhysicsBody>(), metadata.noclipped );
 	}
-	static uf::StaticInitialization playerMovementProperties( []{ uf::property::bind<ext::PlayerMovementBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization playerMovementProperties( []{ uf::property::bind<ext::PlayerMovementBehavior::State>( ::changed ); } );
 }
 
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
-// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
-UF_LUA_NATIVE( ext::PlayerMovementBehavior, Metadata )
-UF_LUA_REGISTER_COMPONENT(ext::PlayerMovementBehavior::Metadata)
+// Sol named all four behaviors' metadata "State", each global overwriting the last, so there is no global, only the component
+UF_LUA_NATIVE( ext::PlayerMovementBehavior, State )
+UF_LUA_REGISTER_COMPONENT(ext::PlayerMovementBehavior::State)
 namespace {
 	static uf::StaticInitialization nativePlayerMovementBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
-			ext::lua::native::Class<ext::PlayerMovementBehavior::Metadata>( ext::lua::state.lua_state(), "PlayerMovementBehavior::Metadata" )
-				.field<&ext::PlayerMovementBehavior::Metadata::walking>( "walking" )
-				.field<&ext::PlayerMovementBehavior::Metadata::running>( "running" )
-				.field<&ext::PlayerMovementBehavior::Metadata::crouching>( "crouching" )
-				.field<&ext::PlayerMovementBehavior::Metadata::floored>( "floored" )
-				.field<&ext::PlayerMovementBehavior::Metadata::noclipped>( "noclipped" )
-				.field<&ext::PlayerMovementBehavior::Metadata::deltaCrouch>( "deltaCrouch" )
-				.field<&ext::PlayerMovementBehavior::Metadata::swimming>( "swimming" )
-				.field<&ext::PlayerMovementBehavior::Metadata::climbing>( "climbing" )
-				.field<&ext::PlayerMovementBehavior::Metadata::mounting>( "mounting" )
+			ext::lua::native::Class<ext::PlayerMovementBehavior::State>( ext::lua::state.lua_state(), "PlayerMovementBehavior::State" )
+				.field<&ext::PlayerMovementBehavior::State::walking>( "walking" )
+				.field<&ext::PlayerMovementBehavior::State::running>( "running" )
+				.field<&ext::PlayerMovementBehavior::State::crouching>( "crouching" )
+				.field<&ext::PlayerMovementBehavior::State::floored>( "floored" )
+				.field<&ext::PlayerMovementBehavior::State::noclipped>( "noclipped" )
+				.field<&ext::PlayerMovementBehavior::State::deltaCrouch>( "deltaCrouch" )
+				.field<&ext::PlayerMovementBehavior::State::swimming>( "swimming" )
+				.field<&ext::PlayerMovementBehavior::State::climbing>( "climbing" )
+				.field<&ext::PlayerMovementBehavior::State::mounting>( "mounting" )
 				.done();
 		} );
 	} );

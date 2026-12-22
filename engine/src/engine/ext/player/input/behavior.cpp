@@ -31,7 +31,7 @@ namespace {
 	static uf::StaticInitialization padBlock( []{ uf::settings::add( "input.pad", ::pad ); } );
 
 	// this tick's controls as a demo records them
-	pod::DemoInput demoInput( const ext::PlayerInputBehavior::Metadata& state ) {
+	pod::DemoInput demoInput( const ext::PlayerInputBehavior::State& state ) {
 		pod::DemoInput input;
 		input.movement = state.movement; input.look = state.look; input.magnitude = state.magnitude;
 		input.keys = ( state.jump ? uf::demo::KEY_JUMP : 0 ) | ( state.crouch ? uf::demo::KEY_CROUCH : 0 ) | ( state.run ? uf::demo::KEY_RUN : 0 ) | ( state.walk ? uf::demo::KEY_WALK : 0 ) | ( state.use ? uf::demo::KEY_USE : 0 ) | ( state.noclipToggle ? uf::demo::KEY_NOCLIP : 0 ) | ( state.menuToggle ? uf::demo::KEY_MENU : 0 );
@@ -45,7 +45,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PlayerInputBehavior, ticks = true, renders = false, 
 void ext::PlayerInputBehavior::initialize(uf::Object& self) {
 	auto& transform = this->getComponent<pod::Transform<>>();
 
-	auto& state = this->getComponent<ext::PlayerInputBehavior::Metadata>();
+	auto& state = this->getComponent<ext::PlayerInputBehavior::State>();
 	
 	auto& scene = uf::scene::current();
 
@@ -62,7 +62,7 @@ void ext::PlayerInputBehavior::initialize(uf::Object& self) {
 }
 
 void ext::PlayerInputBehavior::tick(uf::Object& self) {
-	auto& state = this->getComponent<ext::PlayerInputBehavior::Metadata>();
+	auto& state = this->getComponent<ext::PlayerInputBehavior::State>();
 
 	// reset state
 	state.movement = {};
@@ -161,23 +161,23 @@ const uf::property::Table& ext::PlayerInputBehavior::Control::properties() {
 
 #include <uf/ext/lua/component.h>
 // bound by the Lua C API, native.h, as Sol had it; nothing else hands this type to Lua
-// Sol named all four behaviors' metadata "Metadata", each global overwriting the last, so there is no global, only the component
-UF_LUA_NATIVE( ext::PlayerInputBehavior, Metadata )
-UF_LUA_REGISTER_COMPONENT(ext::PlayerInputBehavior::Metadata)
+// Sol named all four behaviors' metadata "State", each global overwriting the last, so there is no global, only the component
+UF_LUA_NATIVE( ext::PlayerInputBehavior, State )
+UF_LUA_REGISTER_COMPONENT(ext::PlayerInputBehavior::State)
 namespace {
 	static uf::StaticInitialization nativePlayerInputBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
-			ext::lua::native::Class<ext::PlayerInputBehavior::Metadata>( ext::lua::state.lua_state(), "PlayerInputBehavior::Metadata" )
-				.field<&ext::PlayerInputBehavior::Metadata::control>( "control" )
-				.field<&ext::PlayerInputBehavior::Metadata::menu>( "menu" )
-				.field<&ext::PlayerInputBehavior::Metadata::movement>( "movement" )
-				.field<&ext::PlayerInputBehavior::Metadata::look>( "look" )
-				.field<&ext::PlayerInputBehavior::Metadata::jump>( "jump" )
-				.field<&ext::PlayerInputBehavior::Metadata::crouch>( "crouch" )
-				.field<&ext::PlayerInputBehavior::Metadata::run>( "run" )
-				.field<&ext::PlayerInputBehavior::Metadata::walk>( "walk" )
-				.field<&ext::PlayerInputBehavior::Metadata::use>( "use" )
-				.field<&ext::PlayerInputBehavior::Metadata::magnitude>( "magnitude" )
+			ext::lua::native::Class<ext::PlayerInputBehavior::State>( ext::lua::state.lua_state(), "PlayerInputBehavior::State" )
+				.field<&ext::PlayerInputBehavior::State::control>( "control" )
+				.field<&ext::PlayerInputBehavior::State::menu>( "menu" )
+				.field<&ext::PlayerInputBehavior::State::movement>( "movement" )
+				.field<&ext::PlayerInputBehavior::State::look>( "look" )
+				.field<&ext::PlayerInputBehavior::State::jump>( "jump" )
+				.field<&ext::PlayerInputBehavior::State::crouch>( "crouch" )
+				.field<&ext::PlayerInputBehavior::State::run>( "run" )
+				.field<&ext::PlayerInputBehavior::State::walk>( "walk" )
+				.field<&ext::PlayerInputBehavior::State::use>( "use" )
+				.field<&ext::PlayerInputBehavior::State::magnitude>( "magnitude" )
 				.done();
 		} );
 	} );

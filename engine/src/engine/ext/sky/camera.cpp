@@ -17,7 +17,7 @@ namespace {
 	std::mutex mutex;
 	uf::stl::vector<size_t> cameras;
 
-	static uf::StaticInitialization skyCameraProperties( []{ uf::property::bind<ext::SkyCameraBehavior::Metadata>(); } );
+	static uf::StaticInitialization skyCameraProperties( []{ uf::property::bind<ext::SkyCameraBehavior::State>(); } );
 }
 
 uf::Entity* ext::SkyCameraBehavior::of( uf::Entity& scene ) {
@@ -33,7 +33,7 @@ uf::Entity* ext::SkyCameraBehavior::of( uf::Entity& scene ) {
 }
 
 void ext::SkyCameraBehavior::initialize( uf::Object& self ) {
-	auto& metadata = this->getComponent<ext::SkyCameraBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::SkyCameraBehavior::State>();
 	uf::description::load( self, metadata );
 	std::lock_guard<std::mutex> lock( ::mutex );
 	if ( std::find( ::cameras.begin(), ::cameras.end(), self.uid() ) == ::cameras.end() ) ::cameras.emplace_back( self.uid() );
@@ -46,8 +46,8 @@ void ext::SkyCameraBehavior::destroy( uf::Object& self ) {
 }
 #undef this
 
-const uf::property::Table& ext::SkyCameraBehavior::Metadata::properties() {
-	using Self = ext::SkyCameraBehavior::Metadata;
+const uf::property::Table& ext::SkyCameraBehavior::State::properties() {
+	using Self = ext::SkyCameraBehavior::State;
 	static const auto table = uf::property::table<Self>( "skyCamera", {
 		UF_PROPERTY( scale, "skyCamera.scale", "sky room scale vs the world" ).min( 0.001 ),
 	} );

@@ -15,7 +15,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::RelayBehavior, ticks = false, renders = false, threa
 #define this (&self)
 
 namespace {
-	using Metadata = ext::RelayBehavior::Metadata;
+	using State = ext::RelayBehavior::State;
 	using Pass = ext::RelayBehavior::Pass;
 	using Require = ext::RelayBehavior::Require;
 	using Refire = ext::RelayBehavior::Refire;
@@ -30,19 +30,19 @@ namespace {
 		if ( !relations.empty() ) uf::io::broadcast( self, relations, message, {}, activator, delay );
 	}
 	// until it may pass again: its own delay plus its outputs' longest
-	float longest( uf::Object& self, const Metadata& m ) {
+	float longest( uf::Object& self, const State& m ) {
 		float most = 0.0f;
 		for ( const auto* link : uf::io::linksOf( self, "OnTrigger" ) ) most = std::max( most, link->delay );
 		return most + std::max( 0.0f, m.delay );
 	}
-	bool holds( uf::Object& self, const Metadata& m ) {
+	bool holds( uf::Object& self, const State& m ) {
 		if ( m.require != Require::QUEST && m.require != Require::NOT_QUEST ) return true;
 		auto* state = uf::io::stateOf( self );
 		const bool set = state && !m.quest.empty() && uf::io::quest( *state, m.quest ) != 0;
 		return m.require == Require::QUEST ? set : !set;
 	}
 	// require all: passes on once every sender's last signal is on, off when one turns off; senders are the links' sources, away ones too, and any that sent
-	void received( uf::Object& self, Metadata& m, const uf::io::Message& msg, bool on ) {
+	void received( uf::Object& self, State& m, const uf::io::Message& msg, bool on ) {
 		auto& run = m.run;
 		run.lastSent[msg.from] = on;
 		bool all = true;
@@ -59,7 +59,7 @@ namespace {
 		ext::RelayBehavior::pass( self, all ? Pass::ON : Pass::OFF, msg.activator );
 	}
 	// Source's EnableRefire, sent to itself after its last output
-	void waitFor( uf::Object& self, Metadata& m, float wait ) {
+	void waitFor( uf::Object& self, State& m, float wait ) {
 		auto& run = m.run;
 		++run.generation;
 		run.waiting = true;
@@ -72,11 +72,11 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization relayProperties( []{ uf::property::bind<ext::RelayBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization relayProperties( []{ uf::property::bind<ext::RelayBehavior::State>( ::changed ); } );
 }
 
 bool ext::RelayBehavior::pass( uf::Object& self, Pass kind, size_t activator ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	auto& run = m.run;
 	if ( !m.enabled || run.spent || run.waiting || !::holds( self, m ) ) return false;
 	if ( m.once ) run.spent = true;
@@ -89,13 +89,13 @@ bool ext::RelayBehavior::pass( uf::Object& self, Pass kind, size_t activator ) {
 }
 
 void ext::RelayBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	auto& links = uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	const auto meta = []( uf::Entity& e ) -> Metadata& { return e.getComponent<Metadata>(); };
+	const auto meta = []( uf::Entity& e ) -> State& { return e.getComponent<State>(); };
 	in( "Trigger", Kind::NONE, "passes it on (OnTrigger), where it is enabled and not waiting to", []( uf::Entity& e, const uf::io::Message& msg ) { pass( e.as<uf::Object>(), Pass::ON, msg.activator ); } );
 	in( "Enable", Kind::NONE, "it passes what it is told on", [=]( uf::Entity& e, const uf::io::Message& ) { meta( e ).enabled = true; } );
 	in( "Disable", Kind::NONE, "it passes nothing on", [=]( uf::Entity& e, const uf::io::Message& ) { meta( e ).enabled = false; } );
@@ -129,7 +129,7 @@ void ext::RelayBehavior::initialize( uf::Object& self ) {
 
 	// OnSpawn once at scene start if linked; run.spawned is recorded
 	if ( !uf::io::linksOf( self, "OnSpawn" ).empty() && !m.run.spawned ) uf::io::atStart( self, []( uf::Entity& e ) {
-		auto& m = e.getComponent<Metadata>();
+		auto& m = e.getComponent<State>();
 		if ( m.run.spawned ) return;
 		m.run.spawned = true;
 		::fire( e.as<uf::Object>(), "OnSpawn", 0, 0.0f );
@@ -141,8 +141,8 @@ void ext::RelayBehavior::render( uf::Object& self ) {}
 void ext::RelayBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::RelayBehavior::Metadata::properties() {
-	using Self = ext::RelayBehavior::Metadata;
+const uf::property::Table& ext::RelayBehavior::State::properties() {
+	using Self = ext::RelayBehavior::State;
 	static const auto table = uf::property::table<Self>( "relay", {
 		UF_PROPERTY( enabled, "relay.enabled", "passes inputs on" ),
 		UF_PROPERTY( once, "relay.once", "pass once only" ),
@@ -156,7 +156,7 @@ const uf::property::Table& ext::RelayBehavior::Metadata::properties() {
 	return table;
 }
 // runtime state: spent, waiting, each sender's last signal
-void ext::RelayBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+void ext::RelayBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {
 	if ( !run.spent && !run.spawned && !run.waiting && run.lastSent.empty() ) return;
 	writer.u8( 2 );
 	writer.u8( ( run.spent ? 2 : 0 ) | ( run.spawned ? 4 : 0 ) | ( run.on ? 8 : 0 ) );
@@ -164,7 +164,7 @@ void ext::RelayBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& w
 	writer.varint( run.lastSent.size() );
 	for ( const auto& [ from, on ] : run.lastSent ) { writer.string( from ); writer.u8( on ); }
 }
-void ext::RelayBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::RelayBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const uint8_t version = reader.u8(); // 1 also held enabled
 	if ( version != 1 && version != 2 ) return;
 	const uint8_t flags = reader.u8();

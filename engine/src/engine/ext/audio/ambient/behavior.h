@@ -18,7 +18,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			uf::stl::string sound; // a SoundRef: a file, script:, schema:, tags:
 			bool on = true; // sounding from the start
 			Loop loop = Loop::AUTO; // auto: a wave's loop points, or its schema

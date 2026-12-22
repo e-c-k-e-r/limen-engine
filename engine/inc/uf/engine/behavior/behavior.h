@@ -22,7 +22,7 @@ namespace pod {
 			uf::stl::string thread = "";
 		};
 		
-		struct Metadata {
+		struct State {
 			// intentionally left blank
 		};
 

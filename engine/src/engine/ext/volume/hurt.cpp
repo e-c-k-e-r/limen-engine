@@ -17,13 +17,13 @@ UF_BEHAVIOR_TRAITS_CPP(ext::HurtBehavior, ticks = false, renders = false, thread
 #define this (&self)
 
 namespace {
-	using Metadata = ext::HurtBehavior::Metadata;
+	using State = ext::HurtBehavior::State;
 	using Kind = uf::io::Kind;
 	constexpr float EVERY = 0.5f; // seconds between hits
 
 	double now( uf::Object& self ) { auto* state = uf::io::stateOf( self ); return state ? state->now() : uf::time::simulation::current; }
 	// OnHurtPlayer or OnHurt when the damage was taken
-	bool hurt( uf::Object& self, Metadata& m, size_t uid, float amount ) {
+	bool hurt( uf::Object& self, State& m, size_t uid, float amount ) {
 		auto* other = uf::Entity::find( uid );
 		if ( !other || !uf::damage::apply( *other, amount, m.kind, self.uid(), self.uid() ) ) return false;
 		const bool player = other->hasComponent<pod::PhysicsBody>() && ( other->getComponent<pod::PhysicsBody>().collider.category & pod::Collider::CATEGORY_PLAYER );
@@ -32,12 +32,12 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization hurtProperties( []{ uf::property::bind<ext::HurtBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization hurtProperties( []{ uf::property::bind<ext::HurtBehavior::State>( ::changed ); } );
 }
 
 // half a second of damage every half second, the first on arrival
 void ext::HurtBehavior::during( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	const double at = ::now( self );
 	if ( m.run.next >= 0.0 && at < m.run.next ) return;
 	m.run.next = at + EVERY;
@@ -46,18 +46,18 @@ void ext::HurtBehavior::during( uf::Object& self ) {
 }
 // one leaving before its first hit is hurt on the way out
 void ext::HurtBehavior::left( uf::Object& self, size_t uid ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	if ( std::find( m.run.hurt.begin(), m.run.hurt.end(), uid ) == m.run.hurt.end() ) ::hurt( self, m, uid, m.damage * EVERY );
 	m.run.hurt.erase( std::remove( m.run.hurt.begin(), m.run.hurt.end(), uid ), m.run.hurt.end() );
 	if ( ext::TriggerBehavior::touching( self ).empty() ) m.run.next = -1.0; // the next arrival is hit at once
 }
 
 void ext::HurtBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
-	uf::io::declare( self, uf::io::Input{ "SetDamage", Kind::FLOAT, "its damage, health a second", []( uf::Entity& e, const uf::io::Message& msg ) { e.getComponent<Metadata>().damage = msg.parameter.number; } } );
+	uf::io::declare( self, uf::io::Input{ "SetDamage", Kind::FLOAT, "its damage, health a second", []( uf::Entity& e, const uf::io::Message& msg ) { e.getComponent<State>().damage = msg.parameter.number; } } );
 	uf::io::declare( self, uf::io::Output{ "OnHurt", Kind::NONE, "it hurts something (not the player)" } );
 	uf::io::declare( self, uf::io::Output{ "OnHurtPlayer", Kind::NONE, "it hurts the player" } );
 }
@@ -66,8 +66,8 @@ void ext::HurtBehavior::render( uf::Object& self ) {}
 void ext::HurtBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::HurtBehavior::Metadata::properties() {
-	using Self = ext::HurtBehavior::Metadata;
+const uf::property::Table& ext::HurtBehavior::State::properties() {
+	using Self = ext::HurtBehavior::State;
 	static const auto table = uf::property::table<Self>( "hurt", {
 		UF_PROPERTY( damage, "hurt.damage", "damage/s to what is inside; < 0 heals" ),
 		UF_PROPERTY( cap, "hurt.cap", "damage cap (Source damagecap; unused)" ).min( 0 ),
@@ -76,8 +76,8 @@ const uf::property::Table& ext::HurtBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded beyond properties, which hold a SetDamage; version 1 held damage
-void ext::HurtBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::HurtBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+void ext::HurtBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::HurtBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	if ( reader.u8() != 1 ) return;
 	const float recorded = reader.f32();
 	if ( reader.ok() ) damage = recorded;

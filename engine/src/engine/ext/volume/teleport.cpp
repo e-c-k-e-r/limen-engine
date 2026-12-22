@@ -16,7 +16,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::TeleportBehavior, ticks = false, renders = false, th
 #define this (&self)
 
 namespace {
-	using Metadata = ext::TeleportBehavior::Metadata;
+	using State = ext::TeleportBehavior::State;
 	using Who = ext::TeleportBehavior::Who;
 	using Kind = uf::io::Kind;
 
@@ -41,7 +41,7 @@ namespace {
 	}
 	// on input: moves its `who`
 	void told( uf::Object& self, const uf::io::Message& msg ) {
-		const auto& m = this->getComponent<Metadata>();
+		const auto& m = this->getComponent<State>();
 		const auto destination = msg.parameter.kind == Kind::STRING ? msg.parameter.text : uf::stl::string();
 		uf::stl::vector<uf::Entity*> subjects;
 		switch ( m.who ) {
@@ -54,11 +54,11 @@ namespace {
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization teleportProperties( []{ uf::property::bind<ext::TeleportBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization teleportProperties( []{ uf::property::bind<ext::TeleportBehavior::State>( ::changed ); } );
 }
 
 bool ext::TeleportBehavior::teleport( uf::Object& self, uf::Entity& subject, const uf::stl::string& destination ) {
-	const auto& m = this->getComponent<Metadata>();
+	const auto& m = this->getComponent<State>();
 	auto* to = ::found( self, destination.empty() ? m.destination : destination, subject.uid() );
 	if ( !to || to == &subject || !to->hasComponent<pod::Transform<>>() ) return false;
 	auto& transform = subject.getComponent<pod::Transform<>>();
@@ -89,14 +89,14 @@ bool ext::TeleportBehavior::teleport( uf::Object& self, uf::Entity& subject, con
 	return true;
 }
 void ext::TeleportBehavior::entered( uf::Object& self, size_t uid ) {
-	if ( this->getComponent<Metadata>().who != Who::TOUCHERS ) return;
+	if ( this->getComponent<State>().who != Who::TOUCHERS ) return;
 	if ( auto* subject = uf::Entity::find( uid ) ) teleport( self, *subject );
 }
 
 void ext::TeleportBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	auto& links = uf::io::attach( self );
 	uf::io::declare( self, uf::io::Input{ "Teleport", Kind::STRING, "what it moves is moved (to here, where a destination is said)", []( uf::Entity& e, const uf::io::Message& msg ) { ::told( e.as<uf::Object>(), msg ); } } );
 	// Dark's: signals from its links
@@ -110,8 +110,8 @@ void ext::TeleportBehavior::render( uf::Object& self ) {}
 void ext::TeleportBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::TeleportBehavior::Metadata::properties() {
-	using Self = ext::TeleportBehavior::Metadata;
+const uf::property::Table& ext::TeleportBehavior::State::properties() {
+	using Self = ext::TeleportBehavior::State;
 	static const auto table = uf::property::table<Self>( "teleport", {
 		UF_PROPERTY( destination, "teleport.destination", "target (name, #id, class); none = itself" ),
 		UF_PROPERTY( landmark, "teleport.landmark", "landmark: keep offset and facing from it" ),
@@ -121,5 +121,5 @@ const uf::property::Table& ext::TeleportBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded
-void ext::TeleportBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::TeleportBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::TeleportBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::TeleportBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}

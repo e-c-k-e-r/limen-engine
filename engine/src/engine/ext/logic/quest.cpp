@@ -12,38 +12,38 @@ UF_BEHAVIOR_TRAITS_CPP(ext::QuestBitBehavior, ticks = false, renders = false, th
 #define this (&self)
 
 namespace {
-	using Metadata = ext::QuestBitBehavior::Metadata;
+	using State = ext::QuestBitBehavior::State;
 	using Kind = uf::io::Kind;
 
 	void set( uf::Entity& e, int32_t value ) {
-		const auto& m = e.getComponent<Metadata>();
+		const auto& m = e.getComponent<State>();
 		auto* state = uf::io::stateOf( e );
 		if ( state && !m.name.empty() ) uf::io::quest( *state, m.name, value );
 	}
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization questProperties( []{ uf::property::bind<ext::QuestBitBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization questProperties( []{ uf::property::bind<ext::QuestBitBehavior::State>( ::changed ); } );
 }
 
 void ext::QuestBitBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	uf::io::attach( self );
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, uf::io::Handler handler ) { uf::io::declare( self, uf::io::Input{ name, kind, description, handler } ); };
-	in( "TurnOn", Kind::NONE, "its bit is set to its value", []( uf::Entity& e, const uf::io::Message& ) { ::set( e, e.getComponent<Metadata>().value ); } );
+	in( "TurnOn", Kind::NONE, "its bit is set to its value", []( uf::Entity& e, const uf::io::Message& ) { ::set( e, e.getComponent<State>().value ); } );
 	in( "TurnOff", Kind::NONE, "its bit is cleared", []( uf::Entity& e, const uf::io::Message& ) { ::set( e, 0 ); } );
 	in( "SetValue", Kind::INT, "its bit is set to this (0 clears it)", []( uf::Entity& e, const uf::io::Message& msg ) { ::set( e, msg.parameter.integer ); } );
-	in( "Use", Kind::NONE, "a use: its bit is set to its value, where a use does", []( uf::Entity& e, const uf::io::Message& ) { const auto& m = e.getComponent<Metadata>(); if ( m.use ) ::set( e, m.value ); } );
+	in( "Use", Kind::NONE, "a use: its bit is set to its value, where a use does", []( uf::Entity& e, const uf::io::Message& ) { const auto& m = e.getComponent<State>(); if ( m.use ) ::set( e, m.value ); } );
 }
 void ext::QuestBitBehavior::tick( uf::Object& self ) {}
 void ext::QuestBitBehavior::render( uf::Object& self ) {}
 void ext::QuestBitBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::QuestBitBehavior::Metadata::properties() {
-	using Self = ext::QuestBitBehavior::Metadata;
+const uf::property::Table& ext::QuestBitBehavior::State::properties() {
+	using Self = ext::QuestBitBehavior::State;
 	static const auto table = uf::property::table<Self>( "quest", {
 		UF_PROPERTY( name, "quest.name", "quest bit name" ),
 		UF_PROPERTY( value, "quest.value", "value TurnOn sets" ),
@@ -52,5 +52,5 @@ const uf::property::Table& ext::QuestBitBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded: the bit is the scene's
-void ext::QuestBitBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::QuestBitBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::QuestBitBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::QuestBitBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}

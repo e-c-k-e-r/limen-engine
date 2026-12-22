@@ -43,7 +43,7 @@ namespace ext {
 		UF_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		UF_BEHAVIOR_DEFINE_METADATA(
+		UF_BEHAVIOR_DEFINE_STATE(
 			struct BGM {
 				pod::Component::userdata_t userdata;
 				uf::stl::string filename;
@@ -85,7 +85,7 @@ namespace ext {
 			static const uf::property::Table& properties();
 		);
 		// derived state, once its description is read
-		void UF_API loaded( Metadata& );
+		void UF_API loaded( State& );
 	}
 }
 

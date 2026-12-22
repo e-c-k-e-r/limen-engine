@@ -46,7 +46,7 @@ namespace {
 		}
 		void run( double seconds, double dt = 0.05 ) { for ( double end = clock + seconds - 1.0e-6; clock < end; ) { clock += dt; uf::io::tick( *state ); } }
 	};
-	ext::AmbientSoundBehavior::Metadata& ambient( uf::Object& e ) { return e.getComponent<ext::AmbientSoundBehavior::Metadata>(); }
+	ext::AmbientSoundBehavior::State& ambient( uf::Object& e ) { return e.getComponent<ext::AmbientSoundBehavior::State>(); }
 }
 
 // a loop plays at scene start, not before, spatial, at its volume and pitch, heard to its radius; Stop stops it, Play twice plays once

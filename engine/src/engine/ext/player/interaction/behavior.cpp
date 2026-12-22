@@ -21,17 +21,17 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PlayerInteractionBehavior, ticks = true, renders = f
 #define this (&self)
 
 void ext::PlayerInteractionBehavior::initialize(uf::Object& self) {
-	auto& metadata = this->getComponent<ext::PlayerInteractionBehavior::Metadata>();
+	auto& metadata = this->getComponent<ext::PlayerInteractionBehavior::State>();
 	
 	uf::description::load( self, metadata );
 }
 
 void ext::PlayerInteractionBehavior::tick(uf::Object& self) {
-	if (!this->hasComponent<ext::PlayerInputBehavior::Metadata>()) return;
+	if (!this->hasComponent<ext::PlayerInputBehavior::State>()) return;
 	if (!this->hasComponent<pod::PhysicsBody>()) return; // We need a physics body for the raycast!
 
-	auto& input = this->getComponent<ext::PlayerInputBehavior::Metadata>();
-	auto& metadata = this->getComponent<ext::PlayerInteractionBehavior::Metadata>();
+	auto& input = this->getComponent<ext::PlayerInputBehavior::State>();
+	auto& metadata = this->getComponent<ext::PlayerInteractionBehavior::State>();
 	auto& physicsBody = this->getComponent<pod::PhysicsBody>();
 
 	TIMER(0.25, input.use) {
@@ -65,15 +65,15 @@ void ext::PlayerInteractionBehavior::render(uf::Object& self) {}
 void ext::PlayerInteractionBehavior::destroy(uf::Object& self) {}
 
 #undef this
-const uf::property::Table& ext::PlayerInteractionBehavior::Metadata::properties() {
-	using Self = ext::PlayerInteractionBehavior::Metadata;
+const uf::property::Table& ext::PlayerInteractionBehavior::State::properties() {
+	using Self = ext::PlayerInteractionBehavior::State;
 	static const auto table = uf::property::table<Self>( "use", {
 		UF_PROPERTY( length, "use.length", "use reach, metres" ).min( 0 ),
 	} );
 	return table;
 }
 namespace {
-	static uf::StaticInitialization playerInteractionProperties( []{ uf::property::bind<ext::PlayerInteractionBehavior::Metadata>(); } );
+	static uf::StaticInitialization playerInteractionProperties( []{ uf::property::bind<ext::PlayerInteractionBehavior::State>(); } );
 }
 const uf::property::Table& ext::PlayerInteractionBehavior::Use::properties() {
 	using Self = ext::PlayerInteractionBehavior::Use;

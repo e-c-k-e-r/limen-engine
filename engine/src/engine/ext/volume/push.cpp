@@ -14,10 +14,10 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PushBehavior, ticks = false, renders = false, thread
 #define this (&self)
 
 namespace {
-	using Metadata = ext::PushBehavior::Metadata;
+	using State = ext::PushBehavior::State;
 
 	void changed( uf::Entity& entity, const uf::property::Property& ) {}
-	static uf::StaticInitialization pushProperties( []{ uf::property::bind<ext::PushBehavior::Metadata>( ::changed ); } );
+	static uf::StaticInitialization pushProperties( []{ uf::property::bind<ext::PushBehavior::State>( ::changed ); } );
 }
 
 pod::Vector3f ext::PushBehavior::pushed( const pod::Vector3f& velocity, const pod::Vector3f& way, float speed ) {
@@ -26,7 +26,7 @@ pod::Vector3f ext::PushBehavior::pushed( const pod::Vector3f& velocity, const po
 }
 // each tick, those inside with a body move its way at its speed at least
 void ext::PushBehavior::during( uf::Object& self ) {
-	const auto& m = this->getComponent<Metadata>();
+	const auto& m = this->getComponent<State>();
 	const float n = uf::vector::norm( m.direction );
 	if ( n < 1.0e-6f || m.speed <= 0.0f ) return;
 	const auto& transform = this->getComponent<pod::Transform<>>();
@@ -42,17 +42,17 @@ void ext::PushBehavior::during( uf::Object& self ) {
 }
 
 void ext::PushBehavior::initialize( uf::Object& self ) {
-	auto& m = this->getComponent<Metadata>();
+	auto& m = this->getComponent<State>();
 	uf::description::load( self, m );
-	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( m );
+	UF_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 }
 void ext::PushBehavior::tick( uf::Object& self ) {}
 void ext::PushBehavior::render( uf::Object& self ) {}
 void ext::PushBehavior::destroy( uf::Object& self ) {}
 #undef this
 
-const uf::property::Table& ext::PushBehavior::Metadata::properties() {
-	using Self = ext::PushBehavior::Metadata;
+const uf::property::Table& ext::PushBehavior::State::properties() {
+	using Self = ext::PushBehavior::State;
 	static const auto table = uf::property::table<Self>( "push", {
 		UF_PROPERTY( direction, "push.direction", "push direction, own space" ),
 		UF_PROPERTY( speed, "push.speed", "min speed along it, m/s" ).min( 0 ),
@@ -60,5 +60,5 @@ const uf::property::Table& ext::PushBehavior::Metadata::properties() {
 	return table;
 }
 // nothing recorded
-void ext::PushBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {}
-void ext::PushBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {}
+void ext::PushBehavior::State::pack( uf::Object& self, uf::record::Writer& writer ) {}
+void ext::PushBehavior::State::unpack( uf::Object& self, uf::record::Reader& reader ) {}
