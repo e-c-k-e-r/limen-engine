@@ -118,11 +118,10 @@ namespace {
 		}
 		ext::WorldRegionBehavior::Metadata& metadata() { return self.getComponent<ext::WorldRegionBehavior::Metadata>(); }
 		uf::Object* crate() { return uf::graph::entityOf( *root, 0 ); }
-		// a node's saved record, empty if none
+		// a node's record as a save takes it, empty if none
 		uf::stl::vector<uint8_t> recordOf( int32_t node ) {
-			size_t complex = 0;
-			for ( auto& entry : ext::WorldRegionBehavior::recordsOf( self, complex ) ) if ( entry.id == uf::graph::idOf( uf::graph::modelOf( *root ), node ) ) return entry.bytes;
-			return {};
+			auto capture = ext::WorldRegionBehavior::recordOf( self, node );
+			return capture.kind == uf::record::Kind::DIRTY ? capture.bytes : uf::stl::vector<uint8_t>{};
 		}
 		static bool markedForDeletion( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion; }
 	};
@@ -227,11 +226,9 @@ TEST(Region_SetToDestroyWhileARegionIsAwayItsDetachedEntitiesAreRecordedAndDestr
 	auto* again = bench.crate();
 	if ( !again ) return;
 	again->getComponent<pod::Transform<>>().position = {};
+	EXPECT_FALSE( ext::WorldRegionBehavior::keep( bench.self, 0, moved ) ); // in: the save gives it
 	EXPECT_EQ( (int) ext::WorldRegionBehavior::despawn( bench.self, 0 ), 1 );
-	uf::record::Entry entry;
-	entry.id = uf::graph::idOf( uf::graph::modelOf( *bench.root ), 0 );
-	entry.bytes = moved;
-	ext::WorldRegionBehavior::place( bench.self, { entry } );
+	EXPECT_TRUE( ext::WorldRegionBehavior::keep( bench.self, 0, moved ) );
 	EXPECT_NEAR( again->getComponent<pod::Transform<>>().position.x, 0.0f, 1.0e-6f ); // not while away
 	EXPECT_EQ( bench.metadata().records.count( uf::graph::keyOf( uf::graph::modelOf( *bench.root ), 0 ) ), size_t( 1 ) );
 	EXPECT_EQ( ext::WorldRegionBehavior::spawn( bench.self, 0 ), size_t( 1 ) );

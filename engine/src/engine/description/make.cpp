@@ -392,6 +392,62 @@ bool uf::description::reloadAsset( uf::Object& self, const uf::stl::string& uri 
 	return false;
 }
 
+namespace {
+	size_t making = 0; // makings under way (main thread)
+}
+uf::description::Making::Making() { ++::making; }
+uf::description::Making::~Making() { --::making; }
+
+uint32_t uf::description::spawn( uf::Entity& entity, uint32_t id ) {
+	auto* origin = originOf( entity );
+	if ( !origin || !origin->description || origin->fromFile || ::making > 0 || !entity.hasParent() ) return 0;
+	if ( origin->description->transient() ) return 0;
+	uf::Entity* scene = &entity.getParent();
+	while ( scene->hasParent() ) scene = &scene->getParent();
+	auto& spawns = scene->getComponent<Spawns>();
+	origin->spawn = id ? id : spawns.highest + 1;
+	spawns.highest = std::max( spawns.highest, origin->spawn );
+	return origin->spawn;
+}
+bool uf::description::spawned( const uf::Entity& entity ) {
+	for ( const uf::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) if ( const auto* origin = originOf( *at ); origin && origin->spawn ) return true;
+	return false;
+}
+bool uf::description::spawnOf( uf::Entity& entity, Spawn& out ) {
+	const auto* origin = originOf( entity );
+	if ( !origin || !origin->spawn || !origin->description || !entity.hasParent() ) return false;
+	auto parent = idOf( entity.getParent() );
+	if ( parent.empty() ) return false;
+	const auto* d = origin->description;
+	out = {};
+	out.id = origin->spawn;
+	out.parent = std::move( parent );
+	out.source = d->source;
+	// a template: the cache's description of its file; else what code built (or a template since changed), as its bytes
+	if ( d->source.empty() || load( d->source ) != d ) out.description = toStream( *d );
+	return true;
+}
+uf::Object* uf::description::respawn( uf::Object& parent, const Spawn& spawn ) {
+	uf::Object* made = nullptr;
+	if ( spawn.description.empty() ) {
+		const auto* d = load( spawn.source );
+		if ( !d ) return nullptr;
+		made = &parent.makeChild( *d, false ).as<uf::Object>();
+	} else {
+		Report report;
+		Description d;
+		d.source = spawn.source; // what its ./ paths resolve against
+		uf::stl::reader reader( spawn.description.data(), spawn.description.size() );
+		const bool read = fromStream( d, reader, &report );
+		for ( const auto& message : report.messages ) UF_MSG_WARNING( "spawn r{}: {}", spawn.id, message );
+		if ( !read ) return nullptr;
+		made = &parent.makeChild( std::make_shared<const Description>( std::move( d ) ), false ).as<uf::Object>();
+	}
+	uf::description::spawn( *made, spawn.id );
+	made->initialize();
+	return made;
+}
+
 std::pair<uf::stl::string, uf::stl::string> uf::description::split( const uf::stl::string& id ) {
 	const auto hash = id.find( '#' );
 	if ( hash == uf::stl::string::npos ) return { id, "" };
@@ -419,6 +475,13 @@ uf::stl::string uf::description::idOf( uf::Entity& entity ) {
 	const auto* origin = originOf( entity );
 	if ( !origin || !origin->description ) return "";
 	const auto* d = origin->description;
+	// a spawn: its runtime ID under its scene's
+	if ( origin->spawn ) {
+		if ( !entity.hasParent() ) return "";
+		uf::Entity* scene = &entity.getParent();
+		while ( scene->hasParent() ) scene = &scene->getParent();
+		return join( idOf( *scene ), Id{ Id::SPAWN, origin->spawn }.text() );
+	}
 	// a whole file: a scene, or a child file its placed parent lists; not one a script or the game made from a template
 	if ( !d->source.empty() ) {
 		if ( !entity.hasParent() ) return d->source;
@@ -426,8 +489,8 @@ uf::stl::string uf::description::idOf( uf::Entity& entity ) {
 		auto& parent = entity.getParent().as<uf::Object>();
 		const auto above = idOf( parent );
 		if ( above.empty() ) return "";
-		// under a node, which may list a file another node lists too: scoped by that node, and still a file's ID (no `#`: saved into its file)
-		if ( uf::graph::nodeOf( parent ) ) return FMT_FORMAT( "{}@{:016x}", d->source, uf::algo::fnv1a<uint64_t>( above ) );
+		// under a node or a spawn, which may list a file another lists too: scoped by it, and still a file's ID (no `#`: saved into its file)
+		if ( uf::graph::nodeOf( parent ) || spawned( parent ) ) return FMT_FORMAT( "{}@{:016x}", d->source, uf::algo::fnv1a<uint64_t>( above ) );
 		return d->source;
 	}
 	// an inline entity: through its file's entity, or the scope its maker gave

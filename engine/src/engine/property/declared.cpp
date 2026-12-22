@@ -67,6 +67,7 @@ namespace {
 			case Type::VEC4: return lifetimeOf<pod::Vector4f>( optional );
 			case Type::NUMBERS: return lifetimeOf<uf::stl::vector<double>>( optional );
 			case Type::STRINGS: return lifetimeOf<uf::stl::vector<uf::stl::string>>( optional );
+			case Type::ENTITY: return lifetimeOf<pod::Resolvable<uf::Entity>>(); // none is its unset
 			default: return lifetimeOf<ext::json::Value>(); // null is its unset
 		}
 	}
@@ -135,7 +136,7 @@ uf::property::Values& uf::property::Values::operator=( Values&& other ) noexcept
 uf::property::Values::~Values() { ::release( *this ); }
 
 uf::property::Property& uf::property::Declared::add( const uf::stl::string& name, const uf::stl::string& description, Type type, bool optional, const ext::json::Value& fallback ) {
-	if ( type == Type::JSON ) optional = false;
+	if ( type == Type::JSON || type == Type::ENTITY ) optional = false;
 	const size_t at = std::min( table.properties.size(), SLOTS - 1 ); // callers stay within SLOTS
 	auto& property = table.properties.emplace_back( name.c_str(), description.c_str() );
 	property.codec = ::lifetimeOf( type, optional ).codec;

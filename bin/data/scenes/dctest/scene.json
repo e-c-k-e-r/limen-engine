@@ -8,6 +8,7 @@
 		{ "filename": "./animated.json", "delay": 1 }
 	],
 	"metadata": {
+		"game": { "name": "Dreamcast Test" }, // New Game lists it
 		"light": {
 			"shadows": { "enabled": true, "samples": 4 },
 			"ambient": [ 0.25, 0.25, 0.28 ],

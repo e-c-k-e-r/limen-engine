@@ -1,0 +1,29 @@
+// the play menu (`play`: Start in the start menu, Load Game in the pause menu, which opens it on Load Game): New Game lists the scenes that say they are
+// playable and each map a game's template runs (game.list()), Load Game the saves, newest first (save.list()); Start or Load, a double click or Enter
+// begins the chosen one (scripts/play.lua)
+{
+	"name": "Gui: Play",
+	"type": "Panel",
+	"metadata": {
+		"modal": true,
+		"layer": 2,
+		"panel": { "name": "play", "size": "100%", "ground": [ 0, 0, 0, 0.45 ], "children": [
+			{ "kind": "window", "name": "window", "title": "Play", "size": [ 720, 540 ], "align": "center", "padding": 8, "children": [
+				{ "kind": "panel", "name": "footer", "dock": "bottom", "height": 34, "margin": [ 0, 8, 0, 0 ], "children": [
+					{ "kind": "button", "name": "close", "text": "Close", "dock": "right", "width": 96 },
+					{ "kind": "button", "name": "go", "text": "Start", "dock": "right", "width": 96, "margin": [ 0, 0, 8, 0 ], "enabled": false },
+					{ "kind": "label", "name": "note", "text": "", "dock": "fill", "textColor": [ 0.62, 0.64, 0.7, 1 ] }
+				] },
+				{ "kind": "tabs", "name": "tabs", "dock": "fill", "children": [
+					{ "kind": "panel", "name": "new", "title": "New Game", "padding": 8, "children": [
+						{ "kind": "list", "name": "games", "dock": "fill", "columns": [ "Name", { "title": "Game", "width": "35%" } ] }
+					] },
+					{ "kind": "panel", "name": "load", "title": "Load Game", "padding": 8, "children": [
+						{ "kind": "list", "name": "saves", "dock": "fill", "columns": [ "Save", { "title": "Saved", "width": "35%" } ] }
+					] }
+				] }
+			] }
+		] }
+	},
+	"assets": [ "./scripts/play.lua" ]
+}

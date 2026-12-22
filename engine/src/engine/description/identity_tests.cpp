@@ -161,3 +161,61 @@ TEST(Identity_ARecordFollowsAReorderedNode, {
 		EXPECT_TRUE( read[0].bytes == entry.bytes );
 	}
 })
+
+// a spawn's ID is r<n> under its scene's, the scene counting them, one a load gives raising the count; what is under it is under its ID; what an
+// entity's making makes and a transient one are not spawns, and no file gives an entity a spawn's ID (`test Identity`)
+TEST(Identity_ASpawnHasARuntimeIdOfItsOwnUnderItsScene, {
+	uf::description::Description sceneFile;
+	sceneFile.source = "zz/spawns/scene.json";
+	uf::Object scene;
+	scene.getComponent<uf::description::Origin>().description = &sceneFile;
+	const auto made = []( uf::Object& parent, const char* json ) -> uf::Object& {
+		auto* entity = new uf::Object;
+		parent.addChild( *entity );
+		auto& origin = entity->getComponent<uf::description::Origin>();
+		origin.own.emplace_back( std::make_shared<const uf::description::Description>( uf::description::fromJson( parse( json ) ) ) );
+		origin.description = origin.own.back().get();
+		return *entity;
+	};
+	auto& first = made( scene, R"({ "name": "first", "entities": { "5": { "name": "part" } } })" );
+	EXPECT_EQ( uf::description::spawn( first ), 1u );
+	EXPECT_EQ( uf::description::idOf( first ), uf::stl::string( "zz/spawns/scene.json#r1" ) );
+	EXPECT_TRUE( uf::description::spawned( first ) );
+	auto& given = made( scene, R"({ "name": "given" })" );
+	EXPECT_EQ( uf::description::spawn( given, 7 ), 7u );
+	auto& next = made( scene, R"({ "name": "next" })" );
+	EXPECT_EQ( uf::description::spawn( next ), 8u );
+	EXPECT_EQ( scene.getComponent<uf::description::Spawns>().highest, 8u );
+	// its file's entity, under its ID
+	auto* part = new uf::Object;
+	first.addChild( *part );
+	auto& partOrigin = part->getComponent<uf::description::Origin>();
+	partOrigin.description = &uf::description::originOf( first )->description->entities.front();
+	partOrigin.fromFile = true;
+	EXPECT_EQ( uf::description::idOf( *part ), uf::stl::string( "zz/spawns/scene.json#r1/5" ) );
+	EXPECT_EQ( uf::description::spawn( *part ), 0u ); // its file's
+	// made in its maker's making: the maker's, made again with it
+	{
+		uf::description::Making making;
+		auto& own = made( first, R"({ "name": "own" })" );
+		EXPECT_EQ( uf::description::spawn( own ), 0u );
+		EXPECT_TRUE( uf::description::idOf( own ).empty() );
+		EXPECT_TRUE( uf::description::spawned( own ) ); // under a spawn
+	}
+	// a passing effect, and its flag as a file says it
+	auto& effect = made( scene, R"({ "name": "spark", "transient": true })" );
+	EXPECT_EQ( uf::description::spawn( effect ), 0u );
+	EXPECT_TRUE( uf::description::idOf( effect ).empty() );
+	const auto& flagged = *uf::description::originOf( effect )->description;
+	EXPECT_TRUE( flagged.transient() );
+	EXPECT_TRUE( uf::description::toJson( flagged )["transient"].as<bool>( false ) );
+	EXPECT_TRUE( uf::description::fromStream( uf::description::toStream( flagged ) ).transient() );
+	// a spawn's ID is never a file's
+	EXPECT_EQ( uf::description::Id::of( uf::stl::string( "r12" ) ).text(), uf::stl::string( "r12" ) );
+	EXPECT_FALSE( uf::description::Id::of( ext::json::Value( "r12" ) ).valid() );
+	uf::description::Report report;
+	const auto file = uf::description::fromJson( parse( R"({ "entities": { "r5": { "name": "not one" }, "6": { "name": "six" } } })" ), "zz/spawns/file.json", "", &report );
+	EXPECT_EQ( file.entities.size(), size_t(1) );
+	EXPECT_FALSE( report.messages.empty() );
+	deleteChildren( scene );
+})

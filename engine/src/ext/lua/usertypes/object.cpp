@@ -14,6 +14,7 @@
 #include <uf/engine/sound/sound.h>
 #include <uf/engine/object/behavior.h>
 #include <uf/engine/scene/scene.h>
+#include <uf/engine/description/description.h>
 #include <uf/utils/io/fmt.h>
 
 uf::stl::unordered_map<uf::stl::string, ext::lua::GetComponent> ext::lua::componentGetters;
@@ -114,14 +115,20 @@ namespace binds {
 		self.removeChild( child );
 		return self;
 	}
-	// from its file, or a table as an entity's JSON; nil if it could not be made
+	// from its file, or a table as an entity's JSON; nil if it could not be made. A spawn: a save carries it and a load makes it again
+	// (uf::description::spawn), unless its script's first run made it
 	uf::Object* loadChild( uf::Object& self, sol::object from, sol::optional<bool> init ) {
 		uf::Entity* pointer = NULL;
 		if ( from.get_type() == sol::type::table ) {
 			auto encoded = ext::lua::encode( from.as<sol::table>() );
-			if ( encoded ) pointer = self.loadChildPointer( uf::Serializer( encoded.value() ), init.value_or(true) );
-		} else pointer = self.loadChildPointer( from.is<uf::stl::string>() ? from.as<uf::stl::string>() : uf::stl::string(), init.value_or(true) );
-		return pointer ? &pointer->as<uf::Object>() : NULL;
+			if ( encoded ) pointer = self.loadChildPointer( uf::Serializer( encoded.value() ), false );
+		} else pointer = self.loadChildPointer( from.is<uf::stl::string>() ? from.as<uf::stl::string>() : uf::stl::string(), false );
+		if ( !pointer ) return NULL;
+		const auto* origin = uf::description::originOf( *pointer );
+		if ( !origin || !origin->description ) return &pointer->as<uf::Object>(); // left out: not made
+		uf::description::spawn( *pointer );
+		if ( init.value_or( true ) ) pointer->initialize();
+		return &pointer->as<uf::Object>();
 	}
 	sol::table getChildren( uf::Object& self ){
 		sol::table table = ext::lua::createTable();
@@ -140,10 +147,11 @@ namespace binds {
 		pod::Hook::userdata_t payload;
 		if ( ext::lua::payload( hashed, table, payload ) ) self.callHook( (size_t) hashed, payload );
 	}
+	// queued by its name's text, which a load formats for the entity as it is then
 	void lazyCallHook( uf::Object& self, const uf::stl::string& name, sol::object table ) {
 		const auto hashed = self.formatHookName( name );
 		pod::Hook::userdata_t payload;
-		if ( ext::lua::payload( hashed, table, payload ) ) self.lazyCallHook( (size_t) hashed, payload );
+		if ( ext::lua::payload( hashed, table, payload ) ) self.lazyCallHook( name, payload );
 	}
 	// hides or shows its graph node's draws, uf::graph::setHidden; false: not a graph node, or no instance yet
 	bool setHidden( uf::Object& self, bool hidden ) {
@@ -156,7 +164,7 @@ namespace binds {
 	void queueHook( uf::Object& self, const uf::stl::string& name, sol::object table, sol::optional<float> delay ) {
 		const auto hashed = self.formatHookName( name );
 		pod::Hook::userdata_t payload;
-		if ( ext::lua::payload( hashed, table, payload ) ) self.queueHook( (size_t) hashed, payload, delay.value_or( 0.0f ) );
+		if ( ext::lua::payload( hashed, table, payload ) ) self.queueHook( name, payload, delay.value_or( 0.0f ) );
 	}
 	uf::stl::string toString( uf::Object& self ) {
 		return uf::string::toString( self );

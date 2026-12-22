@@ -1,4 +1,4 @@
--- the pause menu: its panels are main.json's; this fades and slides them in, makes the sounds, and closes it (Close, Escape, `menu:Close.%UID%`): faded out, then what a close asks for, then gone
+-- the pause menu: its panels are main.json's; this fades and slides them in, makes the sounds, saves the game, opens Load Game, and closes it (Close, Escape, `menu:Close.%UID%`): faded out, then what a close asks for, then gone
 local ent = ent
 local sound = ent:loadChild( "./sound.json", true )
 local function play( name ) sound:callHook( "sound:Emit.%UID%", { filename = "/ui/" .. name .. ".ogg" } ) end
@@ -34,8 +34,16 @@ menu:on( "back", function() close() end )
 ent:panel( "close" ):on( "click", function() close() end )
 ent:panel( "quit" ):on( "click", function() close( { name = "game:Scene.Load", payload = { scene = "StartMenu" }, scope = "scene" } ) end )
 ent:panel( "settings" ):on( "click", function() ent:callHook( "menu:Open", { name = "settings" } ) end ) -- (over this one, which stays)
+-- Save Game: the scene as it is, its frame the save's picture (this menu is not in it); Load Game: the play menu on its saves, over this one
+local note = ent:panel( "note" )
+ent:panel( "save" ):on( "click", function()
+	local report = save.write()
+	local saved = report.save or {}
+	note:set( "text", ( saved.file or "" ) ~= "" and ( "Saved: " .. ( saved.name or "" ) .. ", " .. ( saved.date or "" ) ) or ( "Not saved: " .. ( report.why or "" ) ) )
+end )
+ent:panel( "load" ):on( "click", function() ent:callHook( "menu:Open", { name = "play", metadata = { play = { tab = "load" } } } ) end )
 
-for _, name in ipairs( { "close", "settings", "quit" } ) do
+for _, name in ipairs( { "close", "save", "load", "settings", "quit" } ) do
 	local button = ent:panel( name )
 	button:on( "enter", function() play( "buttonrollover" ) end )
 	button:on( "select", function() play( "buttonrollover" ) end )

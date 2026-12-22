@@ -790,7 +790,8 @@ namespace {
 	}
 
 	// identity of what is changed: its persistent ID (uf::description::idOf), stable across region respawns and node reorders; else, for what the game or a
-	// script made, its uid (edited live, never saved); a node without an ID of its own (a repeated ID) by its root's uid and node index while the root exists
+	// script made (a spawn too: its ID is a save's, never a file's), its uid (edited live, never saved); a node without an ID of its own (a repeated ID) by
+	// its root's uid and node index while the root exists
 	struct Key {
 		uf::stl::string id;
 		size_t uid = 0; // no ID: the entity's, or the root's for a node
@@ -801,7 +802,7 @@ namespace {
 	};
 	uf::stl::unordered_map<uf::stl::string, size_t> uidById; // last entity seen for an ID, looked at first
 	Key keyOf( uf::Object& entity ) {
-		auto id = uf::description::idOf( entity );
+		auto id = uf::description::spawned( entity ) ? uf::stl::string() : uf::description::idOf( entity );
 		if ( id.empty() ) {
 			uf::Object* root = NULL; int32_t index = -1;
 			if ( ::nodeOf( entity, root, index ) ) return { "", root->getUid(), index };
@@ -5061,6 +5062,7 @@ namespace {
 		if ( ::toSave() > 0 ) return "not reloaded, the save left changes unsaved: " + uf::string::replace( saved, "\n", "; " );
 		pod::payloads::sceneLoad payload;
 		payload.scene = ::sceneName();
+		if ( !uf::scene::scenes.empty() && uf::scene::getCurrentScene().hasComponent<uf::SceneBehavior::Metadata>() ) payload.map = uf::scene::getCurrentScene().getComponent<uf::SceneBehavior::Metadata>().map;
 		::baking.reload = false;
 		::baking.result.clear();
 		uf::hooks.call( "game:Scene.Load", payload );

@@ -21,8 +21,11 @@ uf::stl::unordered_map<uf::stl::string, uf::stl::string> ext::lua::modules;
 #include <uf/utils/io/fmt.h>
 #include <uf/utils/io/vfs.h>
 #include <uf/engine/settings/settings.h>
+#include <uf/engine/game/game.h>
+#include <uf/engine/save/save.h>
 #include <uf/ext/lua/io.h>
 #include <uf/ext/lua/hook.h>
+#include <uf/ext/lua/properties.h>
 #include <algorithm>
 #include <cmath>
 
@@ -358,6 +361,33 @@ namespace binds {
 		void reset( const uf::stl::string& name ) { uf::settings::reset( name ); }
 		bool changed( const uf::stl::string& name ) { return uf::settings::changed( name ); }
 	}
+	// a list of described structs as plain tables, by their property table
+	template<typename T> sol::table described( const uf::stl::vector<T>& list ) {
+		lua_State* L = ext::lua::state.lua_state();
+		lua_createtable( L, (int) list.size(), 0 );
+		for ( size_t i = 0; i < list.size(); ++i ) {
+			ext::lua::pushDescribed( L, T::properties(), &list[i] );
+			lua_rawseti( L, -2, (int) i + 1 );
+		}
+		return sol::stack::pop<sol::table>( L );
+	}
+	// uf::game: what New Game lists, each { name, icon, scene, map, of }
+	namespace game {
+		sol::table list() { return described( uf::game::list() ); }
+	}
+	// uf::save: saved games; write's report { save = { file, name, scene, map, icon, time, date }, why, records, spawned, unsaid, reasons }, load's why
+	// ("": loading)
+	namespace save {
+		sol::table write( sol::optional<uf::stl::string> name ) {
+			const auto report = uf::save::write( name.value_or( "" ) );
+			lua_State* L = ext::lua::state.lua_state();
+			ext::lua::pushDescribed( L, pod::SaveReport::properties(), &report );
+			return sol::stack::pop<sol::table>( L );
+		}
+		uf::stl::string load( const uf::stl::string& file ) { return uf::save::load( file ); }
+		sol::table list() { return described( uf::save::list() ); }
+		uf::stl::string status() { return uf::save::status(); }
+	}
 	namespace os {
 		uf::stl::string arch() {
 			return UF_ENV;
@@ -506,6 +536,19 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::settings::set>( settings, "set" );
 		ext::lua::native::set<&::binds::settings::reset>( settings, "reset" );
 		ext::lua::native::set<&::binds::settings::changed>( settings, "changed" );
+	}
+	// `game` table
+	{
+		auto game = state["game"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::game::list>( game, "list" );
+	}
+	// `save` table
+	{
+		auto save = state["save"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::save::write>( save, "write" );
+		ext::lua::native::set<&::binds::save::load>( save, "load" );
+		ext::lua::native::set<&::binds::save::list>( save, "list" );
+		ext::lua::native::set<&::binds::save::status>( save, "status" );
 	}
 	// `os` table
 	{

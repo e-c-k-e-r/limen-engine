@@ -10,7 +10,7 @@
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/memory/unordered_set.h>
 #include <uf/engine/property/property.h>
-#include <uf/engine/record/archive.h>
+#include <uf/engine/record/entity.h>
 
 namespace ext {
 	namespace WorldRegionBehavior {
@@ -138,10 +138,13 @@ namespace ext {
 		size_t UF_API spawn( uf::Object& self, uf::region::Id );
 		// rings nest: what moves is frozen while the ground under it is not in, thawed once it is; each tick while the world streams
 		void UF_API settle( uf::Object& self );
-		// `regions save`: its regions' entity records, `complex` counting those that cannot be recorded
-		// `regions load`: applied to those in the scene once their scripts have run, held for away ones until they return
-		uf::stl::vector<uf::record::Entry> UF_API recordsOf( uf::Object& self, size_t& complex );
-		void UF_API place( uf::Object& self, const uf::stl::vector<uf::record::Entry>& );
+		// the instance whose regions it keeps, NULL while it has none
+		uf::Object* UF_API rootOf( uf::Object& self );
+		// a save's record of a node of its root (uf::save): the one it holds (waiting for the node's scripts, or kept while its region is away, with what
+		// was sent to it meanwhile), else its entity's as it is, in or detached; PRISTINE for none
+		uf::record::Capture UF_API recordOf( uf::Object& self, int32_t node );
+		// a loaded save's record for a node of its root that is away or detached, kept for its return; false when it is in (the save gives it)
+		bool UF_API keep( uf::Object& self, int32_t node, const uf::stl::vector<uint8_t>& bytes );
 	}
 }
 namespace uf {

@@ -22,6 +22,7 @@ const uf::property::Table& pod::payloads::menuOpen::properties() {
 		UF_PROPERTY( metadata.dialogue.name, "metadata.dialogue.name", "a dialogue's speaker" ),
 		UF_PROPERTY( metadata.dialogue.text, "metadata.dialogue.text", "a dialogue's line" ),
 		UF_PROPERTY( metadata.dialogue.speed, "metadata.dialogue.speed", "a dialogue's seconds a character; unset: its own" ),
+		UF_PROPERTY( metadata.play.tab, "metadata.play.tab", "the play menu's tab it opens on: new, load" ),
 	} );
 	return table;
 }
@@ -29,6 +30,7 @@ const uf::property::Table& pod::payloads::sceneLoad::properties() {
 	using Self = pod::payloads::sceneLoad;
 	static const auto table = uf::property::table<Self>( "scene", {
 		UF_PROPERTY( scene, "scene", "the scene loaded next" ),
+		UF_PROPERTY( map, "map", "its graph's map: a model, or a file that names one; relative: from the scene's folder" ),
 	} );
 	return table;
 }

@@ -171,4 +171,33 @@ TEST(PropertyDeclared_AScriptDeclaresItsOwnAndReadsAndSetsThem, {
 	result = lua.safe_script( "return pcall( function() ent:properties( 'broken', { speed = { 'fast', 'how fast', kind = 'float' } } ) end )", otherEnv, sol::script_pass_on_error, "@declared_tests.lua" );
 	EXPECT_TRUE( result.valid() && !result.get<bool>( 0 ) );
 })
+
+// an entity property: its script's Object, nil for none, set to an Object or nil and nothing else; its JSON the entity's uid, as any entity's
+// (a record names it by its persistent ID)
+TEST(PropertyDeclared_AnEntityPropertyIsAnObjectToItsScript, {
+	if ( !ext::lua::enabled ) return;
+	auto& lua = ext::lua::state;
+	uf::Object entity, target;
+	entity.setUid(); target.setUid();
+	sol::environment env( lua, sol::create, lua.globals() );
+	env["ent"] = &entity;
+	env["target"] = &target;
+	auto result = lua.safe_script( R"(
+		local aim = ent:properties( "zzaim", { at = { nil, "what it aims at", kind = "entity" } } )
+		local before = aim.at
+		aim.at = target
+		local same, uid = aim.at == target, aim.at:uid()
+		local wrong = pcall( function() aim.at = 5 end )
+		return before, same, uid, wrong
+	)", env, sol::script_pass_on_error, "@declared_tests.lua" );
+	EXPECT_TRUE( result.valid() );
+	if ( !result.valid() ) { sol::error err = result; UF_MSG_ERROR( "{}", err.what() ); return; }
+	EXPECT_TRUE( result.get<sol::object>( 0 ).get_type() == sol::type::lua_nil );
+	EXPECT_TRUE( result.get<bool>( 1 ) );
+	EXPECT_TRUE( (size_t) result.get<double>( 2 ) == target.getUid() );
+	EXPECT_FALSE( result.get<bool>( 3 ) );
+	EXPECT_TRUE( uf::property::get( entity, "zzaim.at" ).as<uint64_t>( 0 ) == (uint64_t) target.getUid() );
+	result = lua.safe_script( "local aim = ent:properties( 'zzaim' ); aim.at = nil; return aim.at", env, sol::script_pass_on_error );
+	EXPECT_TRUE( result.valid() && result.get<sol::object>( 0 ).get_type() == sol::type::lua_nil );
+})
 #endif

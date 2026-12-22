@@ -1,9 +1,0 @@
-{
-	"import": "./base_sourceengine.json",
-	"assets": [	
-	//	{ "filename": "./maps/mcdonalds-mds.bsp" }
-		{ "filename": "./maps/mcdonalds-mds/graph.json" }
-	//	,{ "filename": "ent://burger.json", "delay": 1 }
-	//	,{ "filename": "ent://craeture.json", "delay": 2 }
-	]
-}

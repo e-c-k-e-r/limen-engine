@@ -176,7 +176,7 @@ namespace {
 		return any;
 	}
 	// keys a file uses for itself; any other root key is a system property
-	const char* const FIELDS[] = { "name", "type", "behaviors", "assets", "import", "imports", "include", "includes", "metadata", "system", "source", "root", "ignore", "static", "id", "parent", "entities", "next id", "transform" };
+	const char* const FIELDS[] = { "name", "type", "behaviors", "assets", "import", "imports", "include", "includes", "metadata", "system", "source", "root", "ignore", "static", "transient", "id", "parent", "entities", "next id", "transform" };
 	const char* const TRANSFORM[] = { "position", "orientation", "scale", "rotation", "reference", "offset", "parent", "reorient" };
 	template<size_t N> bool among( const char* const (&list)[N], const uf::stl::string& key ) { for ( const char* k : list ) if ( key == k ) return true; return false; }
 
@@ -331,6 +331,7 @@ uf::stl::string uf::description::Id::text() const {
 		case NODE: return FMT_FORMAT( "n{}", value );
 		case LUMP: return FMT_FORMAT( "l{}", value );
 		case STATIC: return FMT_FORMAT( "s{}", value );
+		case SPAWN: return FMT_FORMAT( "r{}", value );
 		default: return "";
 	}
 }
@@ -343,6 +344,7 @@ uf::description::Id uf::description::Id::of( const uf::stl::string& text ) {
 		case 'n': kind = NODE; start = 1; break;
 		case 'l': kind = LUMP; start = 1; break;
 		case 's': kind = STATIC; start = 1; break;
+		case 'r': kind = SPAWN; start = 1; break;
 		default: break;
 	}
 	if ( start >= text.size() || text.size() - start > 10 ) return id;
@@ -367,7 +369,8 @@ uf::description::Id uf::description::Id::of( const ext::json::Value& json ) {
 		if ( v < 0 || v > 4294967295.0 || v != (double) (uint32_t) v ) return {};
 		return Id{ SOURCE, (uint32_t) v };
 	}
-	if ( json.is_string() ) return of( json.get<uf::stl::string>() );
+	// (a spawn's is never a file's)
+	if ( json.is_string() ) { const auto id = of( json.get<uf::stl::string>() ); return id.kind == SPAWN ? Id{} : id; }
 	return {};
 }
 
@@ -517,6 +520,10 @@ bool uf::description::Description::ignored() const {
 	for ( const auto* d : chain() ) if ( d->flags & IGNORE_SET ) return ( d->flags & IGNORE ) != 0;
 	return false;
 }
+bool uf::description::Description::transient() const {
+	for ( const auto* d : chain() ) if ( d->flags & TRANSIENT_SET ) return ( d->flags & TRANSIENT ) != 0;
+	return false;
+}
 const uf::description::Description* uf::description::Description::delta( const Id& id ) const {
 	for ( const auto& d : deltas ) if ( d.id == id ) return &d;
 	return nullptr;
@@ -541,7 +548,7 @@ namespace {
 		ext::json::forEach( json, [&]( const uf::stl::string& key, const ext::json::Value& value ) {
 			if ( !ext::json::isObject( value ) ) return;
 			const auto id = Id::of( key ); // graph nodes are keyed by uf::graph::idOf
-			if ( !id.valid() ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
+			if ( !id.valid() || id.kind == Id::SPAWN ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
 			auto entity = ::parseFile( value, "", root, report );
 			entity.id = id;
 			if ( ( !entity.assets.empty() || !entity.children.empty() ) && ( deltas || overAPrefabs( id ) ) ) {
@@ -587,6 +594,7 @@ namespace {
 		d.parent = Id::of( ::at( json, "parent" ) );
 		if ( ::at( json, "ignore" ).is<bool>() ) d.flags |= Description::IGNORE_SET | ( json["ignore"].as<bool>() ? Description::IGNORE : 0 );
 		if ( ::at( json, "static" ).is<bool>() ) d.flags |= Description::STATIC_SET | ( json["static"].as<bool>() ? Description::STATIC : 0 );
+		if ( ::at( json, "transient" ).is<bool>() ) d.flags |= Description::TRANSIENT_SET | ( json["transient"].as<bool>() ? Description::TRANSIENT : 0 );
 		if ( ::at( json, "next id" ).is_number() ) d.nextId = json["next id"].as<uint32_t>( 0 );
 		ext::json::forEach( ::at( json, "behaviors" ), [&]( const ext::json::Value& name ) { if ( name.is<uf::stl::string>() ) ::addBehavior( d, name.as<uf::stl::string>(), report ); } );
 		::readTransform( d, ::at( json, "transform" ) );
@@ -827,6 +835,7 @@ namespace {
 		if ( d.transformSet || !d.anchor.empty() ) out["transform"] = ::writeTransform( d );
 		if ( d.flags & Description::IGNORE_SET ) out["ignore"] = ( d.flags & Description::IGNORE ) != 0;
 		if ( d.flags & Description::STATIC_SET ) out["static"] = ( d.flags & Description::STATIC ) != 0;
+		if ( d.flags & Description::TRANSIENT_SET ) out["transient"] = ( d.flags & Description::TRANSIENT ) != 0;
 		if ( !d.assets.empty() || !d.children.empty() ) {
 			auto& assets = out["assets"] = ext::json::array();
 			for ( const auto& asset : d.assets ) {
@@ -978,6 +987,7 @@ void uf::description::overlay( Description& into, const Description& over ) {
 	::transformOver( into, over );
 	if ( over.flags & Description::IGNORE_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::IGNORE ) | ( over.flags & ( Description::IGNORE_SET | Description::IGNORE ) ) );
 	if ( over.flags & Description::STATIC_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::STATIC ) | ( over.flags & ( Description::STATIC_SET | Description::STATIC ) ) );
+	if ( over.flags & Description::TRANSIENT_SET ) into.flags = (uint8_t) ( ( into.flags & ~Description::TRANSIENT ) | ( over.flags & ( Description::TRANSIENT_SET | Description::TRANSIENT ) ) );
 	// assets by URI, children by file and ID: the upper entry replaces
 	for ( const auto& asset : over.assets ) {
 		auto it = std::find_if( into.assets.begin(), into.assets.end(), [&]( const uf::description::Asset& a ) { return a.uri == asset.uri; } );

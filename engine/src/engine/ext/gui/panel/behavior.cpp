@@ -63,7 +63,7 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 			const auto why = uf::hooks.fromJson( hashed, json, payload );
 			if ( !why.empty() ) { UF_MSG_ERROR( "{}: {}", name, why ); return; }
 		}
-		if ( full && spec.contains( "delay" ) && spec["delay"].is_number() ) self.queueHook( (size_t) hashed, payload, spec["delay"].as<float>() );
+		if ( full && spec.contains( "delay" ) && spec["delay"].is_number() ) self.queueHook( name, payload, spec["delay"].as<float>() ); // (by its text: a save's load formats it for the entity then)
 		else self.callHook( (size_t) hashed, payload );
 	};
 	// shown once its loads, its scripts, are in, so one that starts faded out has done so before its first frame

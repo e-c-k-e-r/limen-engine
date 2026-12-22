@@ -1,7 +1,7 @@
 #pragma once
 
-// an entity's record as bytes, see uf/engine/record/record.h: what differs from its map, its place and motion, its scripts' and behaviors' state
-// `capture` classifies it as one of three kinds
+// an entity's record as bytes, see uf/engine/record/record.h: what differs from its map, its place and motion, its scripts' and behaviors' state, its
+// scripts' declared properties, its hook queue, and the entities those refer to by persistent ID. `capture` classifies it as one of three kinds
 
 #include <uf/engine/record/record.h>
 #include <uf/engine/object/object.h>
@@ -26,7 +26,7 @@ namespace uf {
 			bool refused = false;
 
 			template<typename F> void write( uint32_t id, F&& fill ) {
-				Writer inner; fill( inner );
+				Writer inner; inner.references = writer->references; fill( inner );
 				if ( inner.size() == 0 ) return;
 				writer->u32( id ); writer->varint( inner.size() ); writer->bytes( inner.data().data(), inner.size() );
 				++written;
@@ -51,6 +51,9 @@ namespace uf {
 
 		// what differs from `baseline` and rest; doesn't change the entity
 		Capture UF_API capture( uf::Object& entity, const pod::Transform<>& baseline );
+		// one the game spawns (the player): placed by nothing, so where it is is always said; what its scripts or behaviors hold beyond what they say is left
+		// out rather than making it complex
+		Capture UF_API captureSpawned( uf::Object& entity );
 		// the root's instance tables, rig and draw and light defaults, that differ from how it was built, as properties only; pristine if none
 		// a scene's behaviors hold what a record cannot
 		Capture UF_API captureRoot( uf::Object& root );
@@ -73,8 +76,11 @@ namespace uf {
 		const uf::stl::unordered_set<uf::stl::string>& UF_API goneOf( uf::Entity& scene );
 		bool UF_API apply( uf::Object& entity, const uf::stl::vector<uint8_t>& bytes );
 		bool UF_API ready( uf::Object& entity );
-		// hands the record's state back to the scripts and behaviors; true when it had none for them or they took it
+		// hands the record's state back to the scripts and behaviors, its references resolved by ID, and its hook queue queued again (what the entity
+		// has queued already is not queued twice); true when it had none for them or they took it
 		bool UF_API settle( uf::Object& entity, const uf::stl::vector<uint8_t>& bytes );
+		// the persistent IDs of the entities a record refers to: it is given once they are in
+		uf::stl::vector<uf::stl::string> UF_API referencesOf( const uf::stl::vector<uint8_t>& bytes );
 		// a record with one more section, or only that section if empty: mail held for an absent entity
 		uf::stl::vector<uint8_t> UF_API withSection( const uf::stl::vector<uint8_t>& bytes, uint32_t id, const uf::stl::vector<uint8_t>& section );
 	}

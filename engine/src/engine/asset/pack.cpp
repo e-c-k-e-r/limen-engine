@@ -850,8 +850,10 @@ const uf::property::Table& uf::pack::Manifest::properties() {
 	static const auto table = uf::property::table<Self>( "manifest", {
 		UF_PROPERTY( name, "name", "its name" ),
 		UF_PROPERTY( root, "root", "what loading it loads" ),
-		UF_PROPERTY( scene, "scene", "what loading it as a scene loads" ),
+		UF_PROPERTY( scene, "scene", "what loading it as a scene loads; a save's: the scene's name" ),
+		UF_PROPERTY( map, "map", "a save's: that scene's map" ),
 		UF_PROPERTY( icon, "icon", "its image" ),
+		UF_PROPERTY( time, "time", "a save's: when, seconds since 1970" ),
 		UF_PROPERTY( size, "size", "a material's repeat, metres" ),
 		UF_PROPERTY( dtex, "dtex", "a material's slots' Dreamcast formats" ),
 	} );

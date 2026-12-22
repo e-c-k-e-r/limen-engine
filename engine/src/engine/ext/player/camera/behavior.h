@@ -7,6 +7,7 @@
 #include <uf/utils/math/vector.h>
 #include <uf/utils/math/quaternion.h>
 #include <uf/engine/property/property.h>
+#include <uf/engine/record/record.h>
 
 namespace ext {
 	namespace PlayerCameraBehavior {
@@ -58,6 +59,9 @@ namespace ext {
 			float stairOffset = 0.0f;
 			float previousStairOffset = 0.0f;
 
+			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
+			void pack( uf::Object&, uf::record::Writer& );
+			void unpack( uf::Object&, uf::record::Reader& );
 			static const uf::property::Table& properties();
 		);
 	}

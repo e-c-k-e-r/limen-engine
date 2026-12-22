@@ -182,8 +182,10 @@ namespace uf {
 		struct UF_API Manifest {
 			uf::stl::string name;
 			uf::stl::string root; // what loading it loads: its graph, prefab or material
-			uf::stl::string scene; // what loading it as a scene loads
+			uf::stl::string scene; // what loading it as a scene loads; a save's: the scene's name, uf::save
+			uf::stl::string map; // a save's: that scene's map
 			uf::stl::string icon;
+			uint64_t time = 0; // a save's: when, seconds since 1970
 			pod::Vector2f size = { 1, 1 }; // a material's repeat, metres
 			uf::stl::vector<uf::stl::string> dtex; // a material's slots' Dreamcast formats: <slot>:<format>
 			static const uf::property::Table& properties();

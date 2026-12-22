@@ -2,7 +2,7 @@
 	"engine": {
 		"scenes": {
 			"start": "StartMenu",
-			"play": "dctest", // what the start menu's Start loads: the Dreamcast test scene
+			"play": "dctest", // what New Game (the start menu's Start) has chosen first: the Dreamcast test scene
 			"lights": { "enabled": false,
 				"lightmaps": true,
 				"max": 4 // (the pvr renderer lights a draw with its 4 strongest)

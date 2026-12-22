@@ -45,6 +45,7 @@
 		{ "filename": "./io/breakable.json", "delay": 2 }
 	],
 	"metadata": {
+		"game": { "name": "Dev" }, // New Game lists it
 		"rt": { "lightClearance": 0.05 },
 		"light": {
 			"shadows": { "enabled": true, "samples": 4 },

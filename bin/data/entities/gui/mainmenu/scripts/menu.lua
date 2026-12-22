@@ -20,8 +20,8 @@ for _, name in ipairs( { "start", "settings", "quit" } ) do
 	button:on( "click", function() play( "buttonclickrelease" ) end )
 end
 
--- Start: the scene engine.scenes.play says (configs/scenes.json; the Dreamcast's its own)
-ent:panel( "start" ):on( "click", function() ent:queueHook( "game:Scene.Load", { scene = settings.get( "engine.scenes.play" ) or "SourceEngine" }, 0.125 ) end )
+-- Start: the play menu, New Game (what engine.scenes.play names chosen first: configs/scenes.json, the Dreamcast's its own) and Load Game
+ent:panel( "start" ):on( "click", function() ent:callHook( "menu:Open", { name = "play" } ) end )
 
 local background, outer, inner = ent:panel( "background" ), ent:panel( "circle-out" ), ent:panel( "circle-in" )
 local fast, turned = false, 0

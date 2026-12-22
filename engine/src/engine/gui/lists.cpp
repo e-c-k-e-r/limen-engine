@@ -10,6 +10,7 @@ namespace {
 	using uf::gui::widgets::scaleOf;
 	using uf::gui::widgets::tell;
 	using uf::gui::widgets::words;
+	using uf::gui::widgets::contain;
 	ext::json::Value number( double n ) { ext::json::Value j; j = n; return j; }
 	ext::json::Value string( const uf::stl::string& s ) { ext::json::Value j; j = s; return j; }
 	// two cells: as numbers when both are, else as text whatever its case
@@ -27,7 +28,7 @@ namespace {
 		if ( top + height > view.y + view.w ) return scroller.scrolled + ( top + height ) - ( view.y + view.w );
 		return scroller.scrolled;
 	}
-	// a list's item as a row: text, [ cells ], or { text | cells, value }
+	// a list's item as a row: text, [ cells ], or { text | cells, value, and the row's own keys (icon, height, ...) }
 	uf::gui::Row* rowOf( const ext::json::Value& item ) {
 		auto* row = new uf::gui::Row;
 		const auto cells = [&]( const ext::json::Value& list ) { for ( size_t i = 0; i < list.size(); ++i ) row->cells.emplace_back( list[i].is_string() ? list[i].as<uf::stl::string>() : ext::json::encode( list[i] ) ); };
@@ -35,6 +36,7 @@ namespace {
 			if ( item.contains( "cells" ) && item["cells"].is_array() ) cells( item["cells"] );
 			if ( item.contains( "text" ) ) row->text = item["text"].as<uf::stl::string>( "" );
 			if ( item.contains( "value" ) ) row->value = item["value"];
+			ext::json::forEach( item, [&]( const uf::stl::string& key, const ext::json::Value& value ) { if ( key != "cells" && key != "text" && key != "value" ) row->set( key, value ); } );
 		} else if ( item.is_array() ) { cells( item ); row->value = item; }
 		else { row->text = item.is_string() ? item.as<uf::stl::string>() : ext::json::encode( item ); row->value = item; }
 		if ( row->text.empty() && !row->cells.empty() ) row->text = row->cells[0];
@@ -58,6 +60,14 @@ void uf::gui::List::reveal( int index ) {
 	const auto rs = rows();
 	if ( index < 0 || index >= (int) rs.size() ) return;
 	scrolled = std::max( 0.0f, ::revealed( *this, rs[index]->box.y, rs[index]->box.w ) );
+}
+void uf::gui::List::arrange() {
+	if ( !revealing ) return;
+	const auto rs = rows();
+	if ( chosen < 0 || chosen >= (int) rs.size() ) { revealing = false; return; }
+	if ( view.w <= 0.0f || rs[chosen]->box.w <= 0.0f ) return; // (not laid out yet: a hidden tab's)
+	reveal( chosen );
+	revealing = false;
 }
 void uf::gui::List::sort( int column, bool down ) {
 	const auto rs = rows();
@@ -162,7 +172,7 @@ bool uf::gui::List::set( const uf::stl::string& key, const ext::json::Value& j )
 	}
 	else if ( key == "sorted" ) { if ( j.is_number() ) sort( j.as<int>( -1 ), descending ); }
 	else if ( key == "descending" ) { descending = j.as<bool>( descending ); if ( sorted >= 0 ) sort( sorted, descending ); }
-	else if ( key == "chosen" ) chosen = j.as<int>( chosen );
+	else if ( key == "chosen" ) { chosen = j.as<int>( chosen ); revealing = true; }
 	else return Panel::set( key, j );
 	return true;
 }
@@ -190,8 +200,11 @@ int uf::gui::Row::index() const {
 }
 pod::Vector2f uf::gui::Row::measure( float width ) const {
 	const auto& skin = uf::gui::skinOf( *this );
-	const auto s = Label::measure( width > 0.0f ? std::max( 1.0f, width - skin.pad * 1.5f ) : 0.0f );
-	return { s.x + skin.pad * 1.5f, s.y + skin.pad * 0.5f };
+	// an icon: as tall as two lines at the least, in a 16:9 box before its text
+	const float line = icon.empty() ? 0.0f : uf::gui::lineHeight( styled( skin ) ) * 2.0f;
+	const float before = icon.empty() ? 0.0f : line * 16.0f / 9.0f + skin.pad * 0.75f;
+	const auto s = Label::measure( width > 0.0f ? std::max( 1.0f, width - skin.pad * 1.5f - before ) : 0.0f );
+	return { s.x + skin.pad * 1.5f + before, std::max( s.y, line ) + skin.pad * 0.5f };
 }
 void uf::gui::Row::draw( const Skin& skin, const pod::Vector4f& box, float alpha, float scale ) const {
 	const List* list = parent && parent->kind == "list" ? (const List*) parent : NULL;
@@ -201,14 +214,22 @@ void uf::gui::Row::draw( const Skin& skin, const pod::Vector4f& box, float alpha
 	else Panel::draw( skin, box, alpha, scale );
 	const auto colour = !usable() ? skin.dim : chosen ? skin.chosen : style.color.w > 0.0f ? style.color : skin.text;
 	const float inset = skin.pad * 0.75f * scale;
-	if ( !list || list->columns.empty() ) { drawText( skin, { box.x + inset, box.y, std::max( 0.0f, box.z - inset * 2 ), box.w }, alpha, scale, colour ); return; }
-	// a cell a column, each cut to it
+	// its icon, as tall as it, and its text after it
+	float before = 0.0f;
+	if ( !icon.empty() ) {
+		const float pad = skin.pad * 0.25f * scale, h = std::max( 0.0f, box.w - pad * 2 ), w = h * 16.0f / 9.0f;
+		contain( { box.x + inset, box.y + pad, w, h }, icon, v::tinted( usable() ? pod::Vector4f{ 1, 1, 1, 1 } : skin.dim, color, alpha ) );
+		before = w + inset;
+	}
+	if ( !list || list->columns.empty() ) { drawText( skin, { box.x + inset + before, box.y, std::max( 0.0f, box.z - inset * 2 - before ), box.w }, alpha, scale, colour ); return; }
+	// a cell a column, each cut to it (the first after its icon)
 	const auto sp = list->spans( box.z / scale );
 	const auto outer = uf::gui::clipping();
 	for ( size_t i = 0; i < sp.size(); ++i ) {
 		const auto& cell = i < cells.size() ? cells[i] : i == 0 ? text : uf::stl::string();
 		if ( cell.empty() ) continue;
-		const pod::Vector4f at = { box.x + sp[i].x * scale + inset, box.y, std::max( 0.0f, sp[i].y * scale - inset * 2 ), box.w };
+		const float shift = i == 0 ? before : 0.0f;
+		const pod::Vector4f at = { box.x + sp[i].x * scale + inset + shift, box.y, std::max( 0.0f, sp[i].y * scale - inset * 2 - shift ), box.w };
 		v::clip( v::intersect( outer, at ) );
 		words( skin, at, cell, 0.0f, scale, v::tinted( colour, color, alpha ), 0.0f, style.mono );
 	}
@@ -224,11 +245,13 @@ bool uf::gui::Row::act( const Event& e ) {
 bool uf::gui::Row::set( const uf::stl::string& key, const ext::json::Value& j ) {
 	if ( key == "value" ) value = j;
 	else if ( key == "cells" ) { cells.clear(); if ( j.is_array() ) for ( size_t i = 0; i < j.size(); ++i ) cells.emplace_back( j[i].is_string() ? j[i].as<uf::stl::string>() : ext::json::encode( j[i] ) ); if ( !cells.empty() ) text = cells[0]; }
+	else if ( key == "icon" ) icon = j.as<uf::stl::string>( icon );
 	else return Label::set( key, j );
 	return true;
 }
 ext::json::Value uf::gui::Row::get( const uf::stl::string& key ) const {
 	if ( key == "value" ) return value;
+	if ( key == "icon" ) { ext::json::Value j; j = icon; return j; }
 	if ( key == "cells" ) { ext::json::Value j; for ( const auto& c : cells ) j.emplace_back( c ); return j; }
 	return Label::get( key );
 }

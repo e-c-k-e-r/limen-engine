@@ -20,6 +20,7 @@
 
 #include <uf/utils/singletons/pre_main.h>
 #include <uf/engine/property/entity.h>
+#include <uf/engine/record/entity.h>
 
 #include "../../scene/behavior.h"
 
@@ -97,6 +98,7 @@ void ext::PlayerCameraBehavior::initialize( uf::Object& self ) {
 
 	metadata.mouse.sensitivity = ::mouse.sensitivity;
 	metadata.mouse.smoothing = ::mouse.smoothing;
+	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( metadata ); // its look, in a save's player
 	this->addHook( "settings:window.mouse.sensitivity", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.sensitivity = ::mouse.sensitivity; });
 	this->addHook( "settings:window.mouse.smoothing", [&]( uf::settings::Changed& ){ self.getComponent<ext::PlayerCameraBehavior::Metadata>().mouse.smoothing = ::mouse.smoothing; });
 }
@@ -222,6 +224,19 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 void ext::PlayerCameraBehavior::render( uf::Object& self ) {}
 void ext::PlayerCameraBehavior::destroy( uf::Object& self ) {}
 #undef this
+void ext::PlayerCameraBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+	if ( !self.hasComponent<uf::Camera>() ) return;
+	writer.quat( self.getComponent<uf::Camera>().getTransform().orientation );
+	writer.vec3( limit.current );
+}
+void ext::PlayerCameraBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+	const auto orientation = reader.quat();
+	const auto current = reader.vec3();
+	if ( !reader.ok() || !self.hasComponent<uf::Camera>() ) return;
+	self.getComponent<uf::Camera>().getTransform().orientation = orientation;
+	limit.current = current;
+	queued = {}; // (a look still to come is not the saved one's)
+}
 const uf::property::Table& ext::PlayerCameraBehavior::Metadata::properties() {
 	using Self = ext::PlayerCameraBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "camera", {

@@ -2,7 +2,7 @@
 	"engine": {
 		"scenes": {
 			"start": "StartMenu",
-			"play": "SourceEngine", // what the start menu's Start loads
+			"play": "SourceEngine", // what New Game (the start menu's Start) has chosen first: a scene, or a template's first map
 			"lights": { "enabled": true,
 				"lightmaps": true,
 				"max": 128,

@@ -299,17 +299,20 @@ namespace uf {
 			ext::json::Value get( const uf::stl::string& key ) const override;
 		};
 
-		// rows to choose one of (`items`: texts, [ cells ], or { text | cells, value }), scrolled; with `columns`, a header that sorts them by one
+		// rows to choose one of (`items`: texts, [ cells ], or { text | cells, value, and a row's own keys: icon, height, ... }), scrolled; with `columns`, a
+		// header that sorts them by one
 		struct UF_API List : public Panel {
 			struct Column { uf::stl::string title; float size = 0.0f, part = 0.0f; }; // its width: pixels, a part, or a share of what is left
 			int chosen = -1;
 			uf::stl::vector<Column> columns;
 			int sorted = -1; // the column, -1: as they came
 			bool descending = false;
+			bool revealing = false; // its chosen row was set before it was laid out: scrolled to show it once it is
 			List() { kind = "list"; scroll = true; ground = { 0, 0, 0, -1 }; }
 			uf::stl::vector<Panel*> rows() const;
 			void choose( int index, bool tell = true, bool keys = false ); // a change, when told
 			void reveal( int index ); // scrolled to show it
+			void arrange() override;
 			void sort( int column, bool descending ); // its rows, by a column's cells (numbers as numbers)
 			float header( const Skin& skin ) const; // its header's height (0: no columns)
 			uf::stl::vector<pod::Vector2f> spans( float width ) const; // each column's x and width, in a width
@@ -323,6 +326,7 @@ namespace uf {
 		struct UF_API Row : public Label {
 			ext::json::Value value; // what it stands for
 			uf::stl::vector<uf::stl::string> cells; // a column's each (its text is the first)
+			uf::stl::string icon = ""; // an image before its text (a game's, a save's picture), as tall as the row, in a 16:9 box
 			Row() { kind = "row"; dock = Dock::TOP; }
 			int index() const; // in its list
 			pod::Vector2f measure( float width = 0.0f ) const override;

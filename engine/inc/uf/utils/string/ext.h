@@ -15,6 +15,8 @@ namespace uf {
 		inline uf::stl::vector<uf::stl::string> matches( const uf::stl::string& str, const uf::stl::string& r ) { return uf::string::match( str, r ); }
 
 		bool UF_API matched( const uf::stl::string& str, const uf::stl::string& r );
+		// a wildcard pattern, all of the text: `*` any run of characters, `?` one
+		bool UF_API globbed( const uf::stl::string& str, const uf::stl::string& pattern );
 
 		uf::stl::string UF_API replace( const uf::stl::string&, const uf::stl::string&, const uf::stl::string& );
 		uf::stl::string UF_API replace( const uf::stl::string&, const uf::stl::string&, const uf::stl::string&, bool regexp );

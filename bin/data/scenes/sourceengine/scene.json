@@ -1,12 +1,15 @@
 {
 	"imports": [
 		"/scene.json",
-		"./sourceengine.json"
+		"./base_sourceengine.json"
 	],
 	"assets": [
 	//	{ "filename": "./loading.json", "delay": 0.5 }
 	],
 	"metadata": {
+		// a template: New Game lists each map it runs, started in it with the map as its graph's (`game:Scene.Load` { scene, map }); a map's file beside it,
+		// maps/x.bsp's x.json, is started in its place when it names the map and says more
+		"game": { "name": "Source Engine", "maps": [ "./maps/*.bsp", "valve://maps/*.bsp" ] },
 		"light": {
 		//	"fog-": {
 		//	//	"color": [ 0.1, 0.1, 0.1 ],

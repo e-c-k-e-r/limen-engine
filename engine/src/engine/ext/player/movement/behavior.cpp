@@ -1,5 +1,6 @@
 #include "behavior.h"
 #include <uf/engine/description/description.h>
+#include <uf/engine/record/entity.h>
 #include "../input/behavior.h"
 #include "../camera/behavior.h"
 
@@ -27,6 +28,15 @@ namespace {
 		uf::physics::setColliderCategory( body, noclipped ? "NONE" : "PLAYER" );
 		uf::physics::setColliderMask( body, noclipped ? "NONE" : "PLAYER" );
 	}
+	// its capsule as crouching makes it, `crouch` metres shorter with its feet where they were, or as it stands; false for a body not a capsule
+	bool crouched( pod::PhysicsBody& body, float crouch, bool crouching ) {
+		if ( body.collider.type != pod::ShapeType::CAPSULE ) return false;
+		const float half = crouch * 0.5f / impl::getTransform( body ).scale.y; // in its body's units, which its scale makes the world's
+		body.collider.capsule.up.y += crouching ? -half : half;
+		body.offsetPosition.y += crouching ? half : -half;
+		return true;
+	}
+	enum : uint8_t { CROUCHING = 1, CLIMBING = 2, SETTLING = 4 }; // its record's
 }
 
 UF_BEHAVIOR_REGISTER_CPP(ext::PlayerMovementBehavior)
@@ -36,6 +46,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::PlayerMovementBehavior, ticks = true, renders = fals
 void ext::PlayerMovementBehavior::initialize(uf::Object& self) {
 	auto& metadata = this->getComponent<ext::PlayerMovementBehavior::Metadata>();
 	uf::description::load( self, metadata );
+	UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( metadata ); // crouched, on a ladder, in a save's player
 
 	if ( metadata.noclipped ) ::noclip( this->getComponent<pod::PhysicsBody>(), true );
 }
@@ -428,22 +439,7 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 	}
 
 	if ( metadata.deltaCrouch && !metadata.noclipped && physicsBody.object ) {
-		float halfCrouch = metadata.settings.crouch * 0.5f;
-		if ( physicsBody.collider.type == pod::ShapeType::CAPSULE ) {
-			// in its body's units, which its scale makes the world's
-			const float localHalfCrouch = halfCrouch / impl::getTransform( physicsBody ).scale.y;
-			if ( metadata.crouching ) {
-				physicsBody.collider.capsule.up.y -= localHalfCrouch;
-				physicsBody.offsetPosition.y += localHalfCrouch;
-
-				if ( metadata.floored ) {
-					transform.position.y -= metadata.settings.crouch;
-				}
-			} else {
-				physicsBody.collider.capsule.up.y += localHalfCrouch;
-				physicsBody.offsetPosition.y -= localHalfCrouch;
-			}
-		}
+		if ( ::crouched( physicsBody, metadata.settings.crouch, metadata.crouching ) && metadata.crouching && metadata.floored ) transform.position.y -= metadata.settings.crouch;
 	}
 
 	if ( physicsBody.object ) uf::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
@@ -453,6 +449,29 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 void ext::PlayerMovementBehavior::render(uf::Object& self) {}
 void ext::PlayerMovementBehavior::destroy(uf::Object& self) {}
 #undef this
+// what a load would reset: crouched, on a ladder and which way it faces; noclip is its property's (`system.noclipped`), in water its body's
+void ext::PlayerMovementBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
+	const uint8_t flags = ( crouching ? CROUCHING : 0 ) | ( climbing ? CLIMBING : 0 ) | ( climbing && settling ? SETTLING : 0 );
+	if ( !flags ) return;
+	writer.u8( flags );
+	if ( climbing ) writer.vec3( ladder );
+}
+void ext::PlayerMovementBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
+	const uint8_t flags = reader.u8();
+	const pod::Vector3f facing = ( flags & CLIMBING ) ? reader.vec3() : pod::Vector3f{};
+	if ( !reader.ok() ) return;
+	// its body crouched as it was, where the record's pose put it; none yet: standing, as the body is
+	const bool crouch = flags & CROUCHING;
+	if ( crouch != crouching && self.hasComponent<pod::PhysicsBody>() ) {
+		auto& body = self.getComponent<pod::PhysicsBody>();
+		if ( body.object && ::crouched( body, settings.crouch, crouch ) ) crouching = crouch;
+	}
+	climbing = flags & CLIMBING;
+	settling = flags & SETTLING;
+	ladder = facing;
+	if ( climbing ) { mounting = 0.0f; release = 0.0f; }
+	self.wake();
+}
 const uf::property::Table& ext::PlayerMovementBehavior::Metadata::properties() {
 	using Self = ext::PlayerMovementBehavior::Metadata;
 	static const auto table = uf::property::table<Self>( "movement", {

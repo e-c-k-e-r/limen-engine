@@ -10,6 +10,8 @@
 #include <uf/engine/property/entity.h>
 #include <uf/engine/object/behavior.h>
 #include <uf/utils/math/physics.h>
+#include <uf/utils/math/quaternion.h>
+#include <uf/utils/camera/camera.h>
 
 #include <cmath>
 
@@ -57,6 +59,57 @@ TEST(Player_ACamerasPropertiesAreSetByTheirNames, {
 	EXPECT_EQ( uf::property::set( self, "camera.settings.fov", ext::json::Value( 75.0 ) ), uf::stl::string( "" ) );
 	EXPECT_NEAR( camera.lens.fov, 75.0f, 1.0e-6f );
 	EXPECT_FALSE( uf::property::set( self, "camera.settings.fov", ext::json::Value( 400.0 ) ).empty() );
+})
+
+// a save's player looks where it looked: the camera's turn about the body and how far it is turned, as its record section carries them (`test Player`)
+TEST(Player_ACamerasLookIsWhatItsRecordSectionCarries, {
+	uf::Object self, again;
+	auto& camera = self.getComponent<ext::PlayerCameraBehavior::Metadata>();
+	const auto looked = uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.4f );
+	self.getComponent<uf::Camera>().getTransform().orientation = looked;
+	camera.limit.current = { NAN, 0.4f, NAN };
+	uf::record::Writer writer;
+	camera.pack( self, writer );
+	auto& other = again.getComponent<ext::PlayerCameraBehavior::Metadata>();
+	again.getComponent<uf::Camera>();
+	other.queued = { 0.5f, 0.5f };
+	uf::record::Reader reader( writer.data() );
+	other.unpack( again, reader );
+	const auto& back = again.getComponent<uf::Camera>().getTransform().orientation;
+	EXPECT_NEAR( back.x, looked.x, 1.0e-3f ); EXPECT_NEAR( back.w, looked.w, 1.0e-3f );
+	EXPECT_NEAR( other.limit.current.y, 0.4f, 1.0e-6f ); EXPECT_TRUE( std::isnan( other.limit.current.x ) );
+	EXPECT_NEAR( other.queued.x, 0.0f, 0.0f );
+})
+
+// a save's player is crouched and on its ladder as it was: its movement's record section carries them, its body crouched where the record's pose
+// puts it; standing says nothing, and with no body yet it stays standing, as its body is (`test Player`)
+TEST(Player_CrouchedAndOnALadderIsWhatItsMovementsRecordSectionCarries, {
+	pod::World world;
+	uf::Object self, again, bodiless;
+	auto& movement = self.getComponent<ext::PlayerMovementBehavior::Metadata>();
+	movement.crouching = true; movement.climbing = true; movement.ladder = { 0, 0, 1 };
+	uf::record::Writer writer;
+	movement.pack( self, writer );
+	auto& other = again.getComponent<ext::PlayerMovementBehavior::Metadata>();
+	other.settings.crouch = 0.9f;
+	auto& body = ::shaped( world, again, pod::Capsule{ 0.4f, { 0, 0.6f, 0 } }, 80.0f );
+	const float up = body.collider.capsule.up.y, offset = body.offsetPosition.y;
+	uf::record::Reader reader( writer.data() );
+	other.unpack( again, reader );
+	EXPECT_TRUE( other.crouching && other.climbing );
+	EXPECT_NEAR( other.ladder.z, 1.0f, 0.0f );
+	EXPECT_NEAR( body.collider.capsule.up.y, up - 0.45f, 1.0e-5f );
+	EXPECT_NEAR( body.offsetPosition.y, offset + 0.45f, 1.0e-5f );
+	uf::record::Writer standing;
+	ext::PlayerMovementBehavior::Metadata still;
+	still.pack( self, standing );
+	EXPECT_EQ( standing.size(), size_t(0) );
+	auto& none = bodiless.getComponent<ext::PlayerMovementBehavior::Metadata>();
+	uf::record::Reader early( writer.data() );
+	none.unpack( bodiless, early );
+	EXPECT_FALSE( none.crouching );
+	EXPECT_TRUE( none.climbing );
+	uf::physics::destroy( again );
 })
 
 // movement settings come from its file, friction from its body's `physics.friction`, never written by movement; it starts noclipped per its

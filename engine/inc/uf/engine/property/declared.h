@@ -9,8 +9,8 @@
 // an entity's are a Values in its Declarations component; of, find, get and set treat them as any other table
 namespace uf {
 	namespace property {
-		// a declared property's storage type
-		enum class Type : uint8_t { BOOL, INT, FLOAT, STRING, VEC2, VEC3, VEC4, NUMBERS, STRINGS, JSON };
+		// a declared property's storage type; ENTITY an entity (a script's Object, a record's persistent ID)
+		enum class Type : uint8_t { BOOL, INT, FLOAT, STRING, VEC2, VEC3, VEC4, NUMBERS, STRINGS, JSON, ENTITY };
 
 		// declared with no default: unset until set, null as JSON
 		template<typename T> struct Optional { T value{}; bool set = false; };
@@ -18,7 +18,7 @@ namespace uf {
 		namespace impl {
 			template<typename... T> constexpr size_t largest() { size_t n = 0; ( ( n = std::max( n, std::max( sizeof( T ), sizeof( Optional<T> ) ) ) ), ... ); return n; }
 			template<typename... T> constexpr size_t strictest() { size_t n = 1; ( ( n = std::max( n, std::max( alignof( T ), alignof( Optional<T> ) ) ) ), ... ); return n; }
-			#define UF_PROPERTY_SLOT_TYPES bool, int64_t, double, uf::stl::string, pod::Vector2f, pod::Vector3f, pod::Vector4f, uf::stl::vector<double>, uf::stl::vector<uf::stl::string>, ext::json::Value
+			#define UF_PROPERTY_SLOT_TYPES bool, int64_t, double, uf::stl::string, pod::Vector2f, pod::Vector3f, pod::Vector4f, uf::stl::vector<double>, uf::stl::vector<uf::stl::string>, ext::json::Value, pod::Resolvable<uf::Entity>
 			inline constexpr size_t SLOT = largest<UF_PROPERTY_SLOT_TYPES>(), SLOT_ALIGN = strictest<UF_PROPERTY_SLOT_TYPES>();
 			#undef UF_PROPERTY_SLOT_TYPES
 		}

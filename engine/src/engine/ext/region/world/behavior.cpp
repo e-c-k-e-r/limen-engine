@@ -13,7 +13,6 @@
 #endif
 #include <uf/engine/graph/spawn.h>
 #include <uf/engine/record/entity.h>
-#include <uf/engine/record/archive.h>
 #include <uf/utils/memory/map.h>
 #include <uf/engine/io/io.h>
 #include <uf/utils/io/file.h>
@@ -514,162 +513,6 @@ namespace {
 		}
 	}
 
-	// what differs from its description; a persistent entity such as the player is no region's
-	uf::record::Capture captureOf( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, int32_t node ) {
-		auto& entity = *uf::graph::entityOf( root, node );
-		if ( uf::object::persists( entity ) ) {
-			uf::record::Capture capture;
-			capture.why = "persists";
-			return capture; // complex
-		}
-		return uf::record::capture( entity, ::placedAt( entity ) );
-	}
-
-	// records of all the regions' entities for saving; `complex` counts those that cannot be recorded
-	uf::stl::vector<uf::record::Entry> gatherRecords( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, size_t& complex ) {
-		uf::stl::vector<uf::record::Entry> entries;
-		uf::stl::unordered_set<int32_t> seen;
-		const auto& model = uf::graph::modelOf( root );
-		const size_t count = model.nodes.size();
-		for ( auto& members : metadata.regions.members ) for ( int32_t node : members ) {
-			if ( node < 0 || node >= (int32_t) count || !seen.insert( node ).second ) continue;
-			uf::record::Entry entry;
-			entry.id = uf::graph::idOf( model, node );
-			if ( entry.id.empty() ) continue; // no own ID to restore it by
-			entry.name = uf::graph::nameOf( model, node );
-			const auto key = uf::graph::keyOf( model, node );
-			auto waiting = metadata.waiting.find( key );
-			auto recorded = metadata.records.find( key );
-			if ( uf::graph::gone( root, node ) ) { entry.bytes = uf::record::gone(); entries.emplace_back( std::move( entry ) ); continue; } // removed by the game
-			// a detached entity is captured as it is
-			const bool detached = uf::graph::entityOf( root, node ) != NULL && uf::graph::despawned( root, node );
-			const bool spawned = uf::graph::entityOf( root, node ) != NULL && !detached;
-			if ( waiting != metadata.waiting.end() ) entry.bytes = waiting->second.bytes;
-			else if ( spawned ) {
-				auto capture = captureOf( metadata, root, node );
-				if ( capture.kind == uf::record::Kind::COMPLEX ) { ++complex; continue; }
-				if ( capture.kind == uf::record::Kind::PRISTINE ) continue;
-				entry.bytes = std::move( capture.bytes );
-			} else if ( recorded != metadata.records.end() ) entry.bytes = recorded->second;
-			else if ( detached ) {
-				auto capture = captureOf( metadata, root, node );
-				if ( capture.kind == uf::record::Kind::COMPLEX ) ++complex;
-				else if ( capture.kind == uf::record::Kind::DIRTY ) entry.bytes = std::move( capture.bytes );
-			}
-			// plus mail sent to it while away
-			if ( !spawned ) if ( auto* state = uf::io::stateOf( root ) ) {
-				uf::record::Writer mail;
-				if ( uf::io::packMail( *state, uf::io::idOf( root, node ), mail ) ) entry.bytes = uf::record::withSection( entry.bytes, uf::io::section(), mail.data() );
-			}
-			if ( entry.bytes.empty() ) continue;
-			entries.emplace_back( std::move( entry ) );
-		}
-		return entries;
-	}
-
-	// the scene's placed entities that are no graph's nodes, from its file and the files it lists, by ID; not the player's
-	uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> placedOf() {
-		uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> out;
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
-			auto& object = entity->as<uf::Object>();
-			if ( uf::graph::nodeOf( object ) ) return;
-			if ( auto id = uf::description::idOf( object ); !id.empty() && id.find( '#' ) != uf::stl::string::npos && !uf::record::ofPlayer( object ) ) out.emplace_back( std::move( id ), &object );
-		});
-		return out;
-	}
-	void gatherPlaced( uf::stl::vector<uf::record::Entry>& entries, size_t& complex ) {
-		// removed by the game
-		for ( const auto& id : uf::record::goneOf( uf::scene::getCurrentScene() ) ) {
-			uf::record::Entry entry;
-			entry.id = id;
-			entry.bytes = uf::record::gone();
-			entries.emplace_back( std::move( entry ) );
-		}
-		for ( auto& [ id, entity ] : ::placedOf() ) {
-			auto capture = uf::record::capture( *entity, ::placedAt( *entity ) );
-			if ( capture.kind == uf::record::Kind::COMPLEX ) { ++complex; continue; }
-			if ( capture.kind == uf::record::Kind::PRISTINE ) continue;
-			uf::record::Entry entry;
-			entry.id = id;
-			entry.name = entity->getName();
-			entry.bytes = std::move( capture.bytes );
-			entries.emplace_back( std::move( entry ) );
-		}
-	}
-	// roots of whole-file instances, the scene or a file it lists, by ID: table changes since load, e.g. a ragdoll set at runtime
-	void gatherRoots( uf::stl::vector<uf::record::Entry>& entries ) {
-		for ( auto& [ id, entity ] : uf::record::rootsOf( uf::scene::getCurrentScene() ) ) {
-			auto capture = uf::record::captureRoot( *entity );
-			if ( capture.kind != uf::record::Kind::DIRTY ) continue;
-			uf::record::Entry entry;
-			entry.id = id;
-			entry.name = entity->getName();
-			entry.bytes = std::move( capture.bytes );
-			entries.emplace_back( std::move( entry ) );
-		}
-	}
-	void placeRecords( ext::WorldRegionBehavior::Metadata& metadata, uf::Object& root, const uf::stl::vector<uf::record::Entry>& entries, size_t& toScene, size_t& toRecords, size_t& refused ) {
-		const auto& model = uf::graph::modelOf( root );
-		uf::stl::vector<std::pair<uf::stl::string, uf::Object*>> placed, roots;
-		bool listed = false, rooted = false;
-		for ( auto& entry : entries ) {
-			// a whole-file root, by the file's ID, which no node or placed entity uses: its tables applied now
-			if ( !rooted ) { roots = uf::record::rootsOf( uf::scene::getCurrentScene() ); rooted = true; }
-			if ( const auto at = std::find_if( roots.begin(), roots.end(), [&]( const auto& pair ) { return pair.first == entry.id; } ); at != roots.end() && !uf::record::isGone( entry.bytes ) ) {
-				uf::record::apply( *at->second, entry.bytes );
-				uf::record::settle( *at->second, entry.bytes );
-				++toScene;
-				continue;
-			}
-			// a placed entity, by a full ID that node IDs lack: applied now
-			if ( entry.id.find( ':' ) != uf::stl::string::npos || entry.id.find( '#' ) != uf::stl::string::npos ) {
-				if ( !listed ) { placed = ::placedOf(); listed = true; }
-				uf::Object* entity = nullptr;
-				for ( auto& [ id, e ] : placed ) if ( id == entry.id ) { entity = e; break; }
-				// removed by the game: stays removed
-				if ( uf::record::isGone( entry.bytes ) ) {
-					if ( entity ) entity->queueDeletion();
-					uf::record::mark( uf::scene::getCurrentScene(), entry.id );
-					++toRecords;
-					continue;
-				}
-				if ( !entity ) { ++refused; continue; }
-				uf::record::apply( *entity, entry.bytes );
-				uf::record::settle( *entity, entry.bytes );
-				++toScene;
-				continue;
-			}
-			// by ID wherever its node is now
-			const int32_t node = uf::graph::nodeOf( model, entry.id );
-			if ( node < 0 || node >= (int32_t) model.nodes.size() ) { ++refused; continue; }
-			// removed by the game: despawned, never respawned
-			const auto key = uf::graph::keyOf( model, node );
-			if ( uf::record::isGone( entry.bytes ) ) {
-				if ( uf::graph::entityOf( root, node ) ) uf::graph::despawn( root, node );
-				if ( auto* instance = uf::graph::instanceOf( root ) ) instance->gone.insert( key );
-				metadata.records.erase( key ); metadata.waiting.erase( key );
-				++toRecords;
-				continue;
-			}
-			if ( uf::graph::entityOf( root, node ) && !uf::graph::despawned( root, node ) ) {
-				auto& waiting = metadata.waiting[key];
-				waiting.bytes = entry.bytes;
-				waiting.since = uf::time::current;
-				++toScene;
-			} else { // away or detached: applied on return
-				metadata.records[key] = entry.bytes;
-				++toRecords;
-			}
-		}
-	}
-
-	// default records path, by its root's ID, the scope of its nodes' IDs, the same whichever form is read
-	uf::stl::string savePathOf( uf::Object& root ) {
-		uf::stl::string name = uf::description::idOf( root );
-		for ( auto& c : name ) if ( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '.' || c == '-' ) ) c = '_';
-		return "user://saves/" + name + ".records";
-	}
-
 	struct EntityProvider : uf::region::Provider {
 		ext::WorldRegionBehavior::Metadata& metadata;
 		explicit EntityProvider( ext::WorldRegionBehavior::Metadata& metadata ) : metadata( metadata ) {}
@@ -1102,33 +945,6 @@ namespace {
 			const bool detach = metadata.settings.entities.away == ext::WorldRegionBehavior::Away::DETACH;
 			return arguments[0] + "ed nodes=" + std::to_string( nodes ) + " entities=" + std::to_string( entities ) + ( gone ? " regions_kept=" + std::to_string( retained ) : uf::stl::string() ) + " objects=" + std::to_string( uf::drawable::drawables().items.size() ) + ( detach || !metadata.detached.empty() ? " kept=" + std::to_string( ::detachedCount( metadata ) ) : uf::stl::string() ) + "\n";
 		}
-		if ( !arguments.empty() && ( arguments[0] == "save" || arguments[0] == "load" ) ) {
-			// `regions save|load [path]`: entity records in a uf/engine/record/archive.h file, applied once their scripts have run
-			auto* root = rootOf( metadata );
-			if ( !root ) return "no graph";
-			const uf::stl::string path = arguments.size() > 1 ? arguments[1] : savePathOf( *root );
-			// its nodes' IDs are scoped by its root's
-			const uf::stl::string scope = uf::description::idOf( *root );
-			if ( arguments[0] == "save" ) {
-				size_t complex = 0;
-				auto entries = gatherRecords( metadata, *root, complex );
-				::gatherPlaced( entries, complex );
-				::gatherRoots( entries );
-				const auto data = uf::record::archive( scope, entries );
-				uf::io::mkdir( uf::io::directory( path ) );
-				if ( uf::io::write( path, data ) != data.size() ) return "could not write " + path;
-				return "saved records=" + std::to_string( entries.size() ) + " bytes=" + std::to_string( data.size() ) + " not_said=" + std::to_string( complex ) + " to " + path;
-			}
-			uf::stl::vector<uint8_t> data;
-			if ( !uf::io::readAsBuffer( data, path ) || data.empty() ) return "could not read " + path;
-			uf::stl::vector<uf::record::Entry> entries;
-			uf::stl::string why;
-			if ( !uf::record::unarchive( data, scope, entries, &why ) ) return path + " is not usable: " + why;
-			size_t toScene = 0, toRecords = 0, refused = 0;
-			placeRecords( metadata, *root, entries, toScene, toRecords, refused );
-			metadata.pending = true;
-			return "loaded records=" + std::to_string( entries.size() ) + " to_entities_in_scene=" + std::to_string( toScene ) + " kept_for_entities_out=" + std::to_string( toRecords ) + " refused=" + std::to_string( refused ) + " from " + path;
-		}
 		if ( !arguments.empty() && arguments[0] == "rebuild" ) {
 			// `regions rebuild`: diagnostic; rebinds everything and lays the draws out again
 			if ( auto* root = rootOf( metadata ) ) uf::graph::ofHolder<uf::graph::Drawn>( *root ).stale = true;
@@ -1538,15 +1354,40 @@ size_t ext::WorldRegionBehavior::spawn( uf::Object& self, uf::region::Id id ) {
 	::bringMembers( metadata, *root, id, cursor, budget, std::chrono::steady_clock::time_point::max() );
 	return metadata.entityStats.respawned - before;
 }
-uf::stl::vector<uf::record::Entry> ext::WorldRegionBehavior::recordsOf( uf::Object& self, size_t& complex ) {
+uf::Object* ext::WorldRegionBehavior::rootOf( uf::Object& self ) {
+	return ::rootOf( this->getComponent<ext::WorldRegionBehavior::Metadata>() );
+}
+uf::record::Capture ext::WorldRegionBehavior::recordOf( uf::Object& self, int32_t node ) {
+	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
+	uf::record::Capture capture;
+	capture.kind = uf::record::Kind::PRISTINE;
+	auto* root = ::rootOf( metadata );
+	if ( !root || node < 0 || node >= (int32_t) uf::graph::modelOf( *root ).nodes.size() ) return capture;
+	const auto key = uf::graph::keyOf( uf::graph::modelOf( *root ), node );
+	auto* entity = uf::graph::entityOf( *root, node );
+	const bool in = entity && !uf::graph::despawned( *root, node );
+	// one waiting for its scripts, or kept while it is away: as it was taken; else as it is, in or detached
+	if ( const auto waiting = metadata.waiting.find( key ); waiting != metadata.waiting.end() ) capture.bytes = waiting->second.bytes;
+	else if ( const auto kept = metadata.records.find( key ); kept != metadata.records.end() && !in ) capture.bytes = kept->second;
+	else if ( entity ) capture = uf::record::capture( *entity, ::placedAt( *entity ) );
+	if ( capture.kind == uf::record::Kind::COMPLEX ) return capture;
+	// plus what was sent to it while away
+	if ( !in ) if ( auto* state = uf::io::stateOf( *root ) ) {
+		uf::record::Writer mail;
+		if ( uf::io::packMail( *state, uf::io::idOf( *root, node ), mail ) ) capture.bytes = uf::record::withSection( capture.bytes, uf::io::section(), mail.data() );
+	}
+	capture.kind = capture.bytes.empty() ? uf::record::Kind::PRISTINE : uf::record::Kind::DIRTY;
+	return capture;
+}
+bool ext::WorldRegionBehavior::keep( uf::Object& self, int32_t node, const uf::stl::vector<uint8_t>& bytes ) {
 	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
 	auto* root = ::rootOf( metadata );
-	return root ? ::gatherRecords( metadata, *root, complex ) : uf::stl::vector<uf::record::Entry>{};
-}
-void ext::WorldRegionBehavior::place( uf::Object& self, const uf::stl::vector<uf::record::Entry>& entries ) {
-	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
-	size_t toScene = 0, toRecords = 0, refused = 0;
-	if ( auto* root = ::rootOf( metadata ) ) ::placeRecords( metadata, *root, entries, toScene, toRecords, refused );
+	if ( !root || node < 0 || node >= (int32_t) uf::graph::modelOf( *root ).nodes.size() ) return false;
+	if ( uf::graph::entityOf( *root, node ) && !uf::graph::despawned( *root, node ) ) return false; // in: the save gives it
+	const auto key = uf::graph::keyOf( uf::graph::modelOf( *root ), node );
+	metadata.waiting.erase( key );
+	metadata.records[key] = bytes;
+	return true;
 }
 #undef this
 

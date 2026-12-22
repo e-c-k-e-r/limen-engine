@@ -5,6 +5,7 @@
 using uf::gui::widgets::scaleOf;
 using uf::gui::widgets::tell;
 using uf::gui::widgets::words;
+using uf::gui::widgets::contain;
 
 void uf::gui::widgets::words( const Skin& skin, const pod::Vector4f& box, const uf::stl::string& text, float align, float scale, const pod::Vector4f& colour, float pad, bool mono ) {
 	if ( text.empty() || colour.w <= 0.0f ) return;
@@ -19,19 +20,18 @@ void uf::gui::widgets::arrow( const pod::Vector4f& b, bool down, const pod::Vect
 	if ( down ) uf::gui::quad( { c.x - h, c.y - h * 0.5f }, { c.x + h, c.y - h * 0.5f }, { c.x, c.y + h * 0.5f }, { c.x, c.y + h * 0.5f }, colour );
 	else uf::gui::quad( { c.x - h * 0.5f, c.y - h }, { c.x + h * 0.5f, c.y }, { c.x - h * 0.5f, c.y + h }, { c.x - h * 0.5f, c.y + h }, colour );
 }
+void uf::gui::widgets::contain( const pod::Vector4f& box, const uf::stl::string& image, const pod::Vector4f& colour ) {
+	const auto natural = uf::gui::imageSize( image );
+	if ( natural.x <= 0.0f || natural.y <= 0.0f ) return;
+	const float aspect = natural.x / natural.y;
+	const pod::Vector2f s = aspect > box.z / std::max( 1.0f, box.w ) ? pod::Vector2f{ box.z, box.z / aspect } : pod::Vector2f{ box.w * aspect, box.w };
+	uf::gui::image( { box.x + ( box.z - s.x ) * 0.5f, box.y + ( box.w - s.y ) * 0.5f, s.x, s.y }, image, { 0, 0, 1, 1 }, colour );
+}
 
 namespace {
 	namespace v = uf::gui::values;
 	namespace paint = uf::gui::paint;
 	ext::json::Value boolean( bool b ) { ext::json::Value j; j = b; return j; }
-	// an image, all of it in a box, its aspect kept
-	void contain( const pod::Vector4f& box, const uf::stl::string& image, const pod::Vector4f& colour ) {
-		const auto natural = uf::gui::imageSize( image );
-		if ( natural.x <= 0.0f || natural.y <= 0.0f ) return;
-		const float aspect = natural.x / natural.y;
-		const pod::Vector2f s = aspect > box.z / std::max( 1.0f, box.w ) ? pod::Vector2f{ box.z, box.z / aspect } : pod::Vector2f{ box.w * aspect, box.w };
-		uf::gui::image( { box.x + ( box.z - s.x ) * 0.5f, box.y + ( box.w - s.y ) * 0.5f, s.x, s.y }, image, { 0, 0, 1, 1 }, colour );
-	}
 	bool isKey( const uf::stl::string& name, const char* wanted ) { return uf::string::lowercase( name ) == uf::string::lowercase( wanted ); }
 	size_t back( const uf::stl::string& s, size_t at ) { if ( !at ) return 0; do --at; while ( at > 0 && ( (uint8_t) s[at] & 0xC0 ) == 0x80 ); return at; }
 	size_t forward( const uf::stl::string& s, size_t at ) { if ( at >= s.size() ) return s.size(); do ++at; while ( at < s.size() && ( (uint8_t) s[at] & 0xC0 ) == 0x80 ); return at; }

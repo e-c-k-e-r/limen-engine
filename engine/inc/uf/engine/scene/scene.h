@@ -58,7 +58,8 @@ namespace uf {
 		void UF_API registerSleeper( void (*tick)( uf::Object& ), size_t channel );
 
 		Scene& UF_API getCurrentScene();
-		Scene& UF_API loadScene( const uf::stl::string& name, const uf::stl::string& filename = "" );
+		// `map`: what a template's graph loads, a model (its asset) or a file that names one and says more (an import over the scene's)
+		Scene& UF_API loadScene( const uf::stl::string& name, const uf::stl::string& filename = "", const uf::stl::string& map = "" );
 		Scene& UF_API loadScene( const uf::stl::string& name, const uf::Serializer& );
 		void UF_API unloadScene();
 

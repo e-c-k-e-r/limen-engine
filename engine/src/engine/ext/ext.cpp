@@ -36,6 +36,7 @@
 #include <uf/engine/graph/graph.h>
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/demo/demo.h>
+#include <uf/engine/save/save.h>
 #include <uf/engine/asset/asset.h>
 #include <uf/engine/asset/pack.h>
 #include <uf/utils/io/vfs.h>
@@ -126,7 +127,7 @@ namespace {
 
 	struct {
 		int phase = -1;
-		uf::stl::string scene;
+		uf::stl::string scene, map;
 	} sceneTransition;
 }
 
@@ -752,6 +753,7 @@ void UF_API uf::initialize() {
 		uf::hooks.declare<pod::payloads::speech>( "llm:VALL-E.synthesize" );
 		uf::hooks.addHook( "game:Scene.Load", [&](pod::payloads::sceneLoad& load){
 			::sceneTransition.scene = load.scene;
+			::sceneTransition.map = load.map;
 			::sceneTransition.phase = 0;
 		});
 		uf::hooks.addHook( "system:Quit", [&](){
@@ -806,6 +808,7 @@ void UF_API uf::tick() {
 	// skip the next tick to load the next scene to ensure nothing's happening
 	if ( ::sceneTransition.phase >= 0 ) {
 		auto target = ::sceneTransition.scene;
+		auto map = ::sceneTransition.map;
 		auto& phase = ::sceneTransition.phase;
 
 		++phase;
@@ -820,7 +823,7 @@ void UF_API uf::tick() {
 		}
 
 		uf::scene::unloadScene();
-		uf::scene::loadScene( target );
+		uf::scene::loadScene( target, "", map );
 
 		::sceneTransition.phase = -1;
 	
@@ -887,6 +890,9 @@ void UF_API uf::tick() {
 	/* Update entities */ {
 		UF_PROFILE_ZONE("scene tick");
 		uf::scene::tick();
+	}
+	/* A loaded save's records, given as their entities come in */ {
+		uf::save::tick();
 	}
 	/* Start the async physics steps (they run while the renderer ticks) */ {
 		UF_PROFILE_ZONE("physics dispatch");

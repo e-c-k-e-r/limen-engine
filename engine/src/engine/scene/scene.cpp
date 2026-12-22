@@ -17,6 +17,8 @@
 #include <uf/utils/io/fmt.h>
 #include <uf/utils/io/vfs.h>
 #include <uf/engine/asset/pack.h>
+#include <uf/engine/asset/asset.h>
+#include <uf/engine/description/description.h>
 #include <uf/engine/ext.h>
 #include <uf/engine/editor/editor.h>
 #include <uf/engine/io/io.h>
@@ -268,7 +270,7 @@ namespace {
 uf::stl::vector<uf::Scene*> uf::scene::scenes;
 bool uf::scene::printTaskCalls = false;
 
-uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::string& _filename ) {
+uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::string& _filename, const uf::stl::string& _map ) {
 	uf::property::loading();
 	uf::Scene* scene = uf::instantiator::objects->has( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
 	uf::scene::scenes.emplace_back( scene );
@@ -310,9 +312,23 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 			filename = manifest.scene;
 		}
 	}
-	scene->load(filename);
+	// a template given its map: its description under one of the scene's own, the map its graph's asset, or a file that names the map imported over it
+	uf::stl::string map;
+	const auto* description = _map.empty() ? NULL : uf::description::load( uf::io::resolveURI( filename ) );
+	if ( description ) {
+		map = uf::io::resolveURI( _map, uf::io::directory( description->source ) );
+		uf::description::Builder builder;
+		if ( uf::asset::resolveToPayload( map ).type == uf::asset::Type::JSON ) builder.prefab( map );
+		else builder.asset( map );
+		builder.prefab( description );
+		for ( const auto& message : builder.report().messages ) UF_MSG_ERROR( "{} with {}: {}", filename, map, message );
+		auto own = std::make_shared<uf::description::Description>( builder.build() );
+		own->source = description->source; // its ID and folder: the template's
+		scene->load( std::move( own ), {} );
+	} else scene->load(filename);
 
 	auto& metadata = scene->getComponent<uf::SceneBehavior::Metadata>();
+	metadata.map = map;
 	auto& metadataObject = scene->getComponent<uf::ObjectBehavior::Metadata>();
 	if ( pack ) {
 		// paths without a scheme read from the scene's folder, the pack

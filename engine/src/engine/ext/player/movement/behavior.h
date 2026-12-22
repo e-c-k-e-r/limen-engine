@@ -6,6 +6,7 @@
 #include <uf/engine/scene/scene.h>
 #include <uf/utils/math/vector.h>
 #include <uf/engine/property/property.h>
+#include <uf/engine/record/record.h>
 
 namespace ext {
 	namespace PlayerMovementBehavior {
@@ -45,6 +46,9 @@ namespace ext {
 			bool settling = false;
 			struct { size_t uid = 0; pod::Vector3f velocity = {}; } ground; // entity stood on last tick, and its velocity
 
+			// its state in a record (a save's player) that a load would reset: crouched (its body's shape), on a ladder (which way it faces)
+			void pack( uf::Object&, uf::record::Writer& );
+			void unpack( uf::Object&, uf::record::Reader& );
 			static const uf::property::Table& properties();
 		);
 	}

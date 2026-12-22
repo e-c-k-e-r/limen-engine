@@ -180,6 +180,23 @@ TEST(Record_AnEntityThatRunsABehaviorNotAllowedAsStatelessIsComplexUntilItIs, {
 	uf::record::disallow( TYPE_HASH( NoStateKnown ) ); // the set is process-wide: a second run would start allowed
 })
 
+// one the game spawns (a save's player): where it is is said wherever it is, and a behavior that says nothing leaves it out rather than refusing it
+TEST(Record_ASpawnedEntityIsSaidWhereverItIsWhateverItRuns, {
+	uf::Object entity, again;
+	entity.addBehavior( pod::Behavior{ .type = TYPE( NoStateKnown ) } );
+	entity.getComponent<pod::Transform<>>() = at( 0, 0, 0 );
+	auto capture = uf::record::captureSpawned( entity );
+	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY ); // at the origin, unturned: still said
+	entity.getComponent<pod::Transform<>>() = at( 4, 5, -6 );
+	capture = uf::record::captureSpawned( entity );
+	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
+	again.getComponent<pod::Transform<>>() = at( 0, 1, 10 );
+	EXPECT_TRUE( uf::record::apply( again, capture.bytes ) );
+	const auto& back = again.getComponent<pod::Transform<>>().position;
+	EXPECT_TRUE( back.x == 4.0f && back.y == 5.0f && back.z == -6.0f );
+	EXPECT_TRUE( uf::record::capture( entity, at( 4, 5, -6 ) ).kind == uf::record::Kind::COMPLEX ); // a placed one with it is not
+})
+
 #if UF_USE_LUA
 TEST(Record_ATableOfAScriptIsReadBackAsItWasAndWhatIsNotAValueIsRefused, {
 	sol::state lua;
@@ -384,4 +401,144 @@ TEST(Record_ARootThatBakesIsStillRecordable, {
 	uf::Object root;
 	root.addBehavior( pod::Behavior{ .type = TYPE( ext::BakingBehavior::Metadata ) } );
 	EXPECT_TRUE( uf::record::capture( root, root.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
+})
+
+#include <uf/engine/description/description.h>
+#include <uf/engine/property/declared.h>
+#include <uf/engine/object/payloads.h>
+#include <uf/engine/asset/asset.h>
+#include <uf/utils/hook/payloads.h>
+#include <uf/utils/time/time.h>
+#include <algorithm>
+
+namespace {
+	struct RecordQueueUnsaid { int said = 0; }; // a payload with no property table
+	uf::stl::vector<uf::ObjectBehavior::Metadata::Queued>& queueOf( uf::Object& entity ) { return entity.getComponent<uf::ObjectBehavior::Metadata>().hooks.queue; }
+}
+
+// a hook queued with a delay is in its record: its name's text, its payload and its time left; given to another entity it runs once, when due,
+// `test Record`
+TEST(Record_AQueuedHookComesBackWithItsTimeLeftAndPayloadAndRunsOnce, {
+	uf::Object entity, again;
+	entity.setUid(); again.setUid();
+	pod::payloads::sceneLoad load; load.scene = "zz scene"; load.map = "zz map";
+	entity.queueHook( "test:Record.Queued.%UID%", load, 2.5f );
+	const auto capture = uf::record::capture( entity, entity.getComponent<pod::Transform<>>() );
+	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
+	int ran = 0;
+	uf::stl::string heard;
+	again.addHook( "test:Record.Queued.%UID%", [&]( pod::payloads::sceneLoad& payload ) { ++ran; heard = payload.scene + "/" + payload.map; } );
+	EXPECT_TRUE( uf::record::settle( again, capture.bytes ) );
+	auto& queue = ::queueOf( again );
+	EXPECT_EQ( queue.size(), size_t(1) );
+	if ( queue.size() != 1 ) return;
+	EXPECT_EQ( queue.front().name, uf::stl::string( "test:Record.Queued.%UID%" ) ); // its text: formatted for the entity it is given to
+	EXPECT_NEAR( queue.front().timeout - uf::time::simulation::current, 2.5, 1.0e-3 );
+	uf::ObjectBehavior::tick( again );
+	EXPECT_EQ( ran, 0 ); // not due yet
+	queue.front().timeout = uf::time::simulation::current - 1.0; // (its time come)
+	uf::ObjectBehavior::tick( again );
+	uf::ObjectBehavior::tick( again );
+	EXPECT_EQ( ran, 1 );
+	EXPECT_EQ( heard, uf::stl::string( "zz scene/zz map" ) );
+})
+
+// a queued hook whose payload has no property table cannot be said: a placed entity's record is complex for it, saying why, a spawned one's leaves
+// it out; an asset's queued load is its making's, not said, `test Record`
+TEST(Record_AQueuedHookWhosePayloadHasNoTableMakesItsRecordComplex, {
+	uf::Object entity, loading;
+	entity.queueHook( "test:Record.Unsaid", ::RecordQueueUnsaid{ 3 }, 5.0f );
+	const auto capture = uf::record::capture( entity, entity.getComponent<pod::Transform<>>() );
+	EXPECT_TRUE( capture.kind == uf::record::Kind::COMPLEX );
+	EXPECT_TRUE( capture.why.find( "queued hook" ) != uf::stl::string::npos );
+	EXPECT_TRUE( uf::record::captureSpawned( entity ).kind != uf::record::Kind::COMPLEX );
+	loading.queueHook( "asset:QueueLoad.%UID%", uf::asset::Payload{}, 1.0f );
+	EXPECT_TRUE( uf::record::capture( loading, loading.getComponent<pod::Transform<>>() ).kind == uf::record::Kind::PRISTINE );
+})
+
+// a record given twice queues its hooks once; one the entity queued again itself, as its making does, is not queued twice; two the same are both
+// kept, `test Record`
+TEST(Record_ARecordGivenTwiceQueuesNothingTwice, {
+	uf::Object entity, again;
+	entity.queueHook( "test:Record.Twice.%UID%", 4.0f );
+	entity.queueHook( "test:Record.Twice.%UID%", 6.0f );
+	pod::payloads::sceneLoad load; load.scene = "zz";
+	entity.queueHook( "test:Record.TwiceToo", load, 1.0f );
+	const auto capture = uf::record::captureSpawned( entity );
+	again.queueHook( "test:Record.TwiceToo", load, 0.0f ); // as its making queues it
+	EXPECT_TRUE( uf::record::settle( again, capture.bytes ) );
+	EXPECT_EQ( ::queueOf( again ).size(), size_t(3) );
+	EXPECT_TRUE( uf::record::settle( again, capture.bytes ) );
+	EXPECT_EQ( ::queueOf( again ).size(), size_t(3) );
+})
+
+// what a record refers to it names by persistent ID, a placed entity's or a spawn's: given back, it names whichever entity has that ID then,
+// whatever its uid (a queued hook's payload, a script's declared property); a reference to one with no ID makes a placed entity's record complex
+// and a spawned one's say none, `test Record`
+TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !uf::scene::scenes.empty(), {
+	using Entity = pod::Resolvable<uf::Entity>;
+	auto& scene = uf::scene::getCurrentScene();
+	uf::Object* placed = NULL; // any placed by its file, not the player's
+	scene.process( [&]( uf::Entity* e ) { if ( !placed && e != (uf::Entity*) &scene && !uf::record::ofPlayer( *e ) && !uf::description::spawned( *e ) && !uf::description::idOf( *e ).empty() ) placed = &e->as<uf::Object>(); } );
+	uf::Serializer json;
+	json.deserialize( uf::stl::string( R"({ "name": "zz referred" })" ) );
+	const auto spawnOne = [&]() -> uf::Object& { auto& made = scene.loadChild( json, false ).as<uf::Object>(); uf::description::spawn( made ); made.initialize(); return made; };
+	auto& target = spawnOne();
+	auto& holder = spawnOne();
+	const auto targetId = uf::description::idOf( target );
+	EXPECT_FALSE( targetId.empty() );
+	// its queued hook names the spawn, its script's property the placed one
+	pod::payloads::Entity named;
+	named.entity = Entity{ target.getUid(), &target };
+	holder.queueHook( "test:Record.Refers.%UID%", named, 30.0f );
+	uf::property::Declared declaring;
+	declaring.table.name = "zzrefers";
+	declaring.add( "zzrefers.target", "what it refers to", uf::property::Type::ENTITY, false, ext::json::Value() );
+	const auto* declared = uf::property::declare( "test:zzrefers", std::move( declaring ) );
+	EXPECT_TRUE( declared != nullptr );
+	if ( !declared ) return;
+	const auto& property = declared->table.properties[0];
+	*(Entity*) property.in( uf::property::attach( holder, *declared ).object() ) = Entity{ placed ? placed->getUid() : 0, placed };
+	const auto capture = uf::record::captureSpawned( holder );
+	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
+	const auto ids = uf::record::referencesOf( capture.bytes );
+	EXPECT_TRUE( std::find( ids.begin(), ids.end(), targetId ) != ids.end() );
+	if ( placed ) EXPECT_TRUE( std::find( ids.begin(), ids.end(), uf::description::idOf( *placed ) ) != ids.end() );
+	// the spawn made again from what a save keeps: another uid, the same ID
+	uf::description::Spawn kept;
+	EXPECT_TRUE( uf::description::spawnOf( target, kept ) );
+	const size_t was = target.getUid();
+	target.queueDeletion();
+	auto* remade = uf::description::respawn( scene, kept );
+	EXPECT_TRUE( remade != nullptr );
+	if ( remade ) {
+		EXPECT_TRUE( remade->getUid() != was );
+		EXPECT_EQ( uf::description::idOf( *remade ), targetId );
+		// given to another: both name the entities with those IDs now
+		auto& again = scene.loadChild( json, true ).as<uf::Object>();
+		uf::property::attach( again, *declared );
+		EXPECT_TRUE( uf::record::settle( again, capture.bytes ) );
+		const auto& queue = ::queueOf( again );
+		EXPECT_EQ( queue.size(), size_t(1) );
+		if ( queue.size() == 1 ) {
+			EXPECT_TRUE( queue.front().userdata.is<pod::payloads::Entity>() );
+			if ( queue.front().userdata.is<pod::payloads::Entity>() ) EXPECT_EQ( queue.front().userdata.get<pod::payloads::Entity>().entity.uid, remade->getUid() );
+		}
+		auto* values = uf::property::declarationsOf( again ) ? uf::property::declarationsOf( again )->find( *declared ) : nullptr;
+		EXPECT_TRUE( values != nullptr );
+		if ( values && placed ) EXPECT_EQ( ( (const Entity*) property.in( values->object() ) )->uid, placed->getUid() );
+		again.queueDeletion();
+		remade->queueDeletion();
+	}
+	// one with no ID: made by code, not spawned
+	auto& anonymous = scene.loadChild( json, true ).as<uf::Object>();
+	auto& placedHolder = scene.loadChild( json, true ).as<uf::Object>();
+	named.entity = Entity{ anonymous.getUid(), &anonymous };
+	placedHolder.queueHook( "test:Record.Refers.%UID%", named, 30.0f );
+	const auto unsaid = uf::record::capture( placedHolder, placedHolder.getComponent<pod::Transform<>>() );
+	EXPECT_TRUE( unsaid.kind == uf::record::Kind::COMPLEX );
+	EXPECT_TRUE( unsaid.why.find( "no persistent ID" ) != uf::stl::string::npos );
+	const auto spawned = uf::record::captureSpawned( placedHolder );
+	EXPECT_TRUE( spawned.kind == uf::record::Kind::DIRTY && uf::record::referencesOf( spawned.bytes ).empty() );
+	for ( auto* each : { &holder, &anonymous, &placedHolder } ) each->queueDeletion();
 })

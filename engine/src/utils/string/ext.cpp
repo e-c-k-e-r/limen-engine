@@ -18,6 +18,18 @@ bool uf::string::matched( const uf::stl::string& str, const uf::stl::string& r )
 	return (match_idx != -1);
 }
 
+bool uf::string::globbed( const uf::stl::string& text, const uf::stl::string& pattern ) {
+	size_t p = 0, t = 0, star = uf::stl::string::npos, mark = 0;
+	while ( t < text.size() ) {
+		if ( p < pattern.size() && ( pattern[p] == '?' || pattern[p] == text[t] ) ) { ++p; ++t; }
+		else if ( p < pattern.size() && pattern[p] == '*' ) { star = p++; mark = t; }
+		else if ( star != uf::stl::string::npos ) { p = star + 1; t = ++mark; }
+		else return false;
+	}
+	while ( p < pattern.size() && pattern[p] == '*' ) ++p;
+	return p == pattern.size();
+}
+
 uf::stl::vector<uf::stl::string> uf::string::match( const uf::stl::string& str, const uf::stl::string& r ) {
 	uf::stl::vector<uf::stl::string> matches;
 	uf::stl::string pattern = uf::string::isRegex(r) ? r.substr(1, r.length() - 2) : r;

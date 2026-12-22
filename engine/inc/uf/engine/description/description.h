@@ -17,9 +17,10 @@ namespace uf { class Entity; }
 namespace uf {
 	namespace description {
 		// an entity's ID in its file: the source's own number (a hammerid, a Dark object id, a glTF extras id, one the editor gave), else one from
-		// its place: n<index> a graph node, l<index> a Source lump entity, s<index> a static prop
+		// its place: n<index> a graph node, l<index> a Source lump entity, s<index> a static prop; r<n> a spawn's, given at runtime under its scene and
+		// never in a file
 		struct UF_API Id {
-			enum Kind : uint8_t { NONE, SOURCE, NODE, LUMP, STATIC };
+			enum Kind : uint8_t { NONE, SOURCE, NODE, LUMP, STATIC, SPAWN };
 			uint8_t kind = NONE;
 			uint32_t value = 0;
 
@@ -54,7 +55,8 @@ namespace uf {
 		struct UF_API Description {
 			enum TransformParts : uint8_t { POSITION = 1, ORIENTATION = 2, SCALE = 4, REFERENCE = 8, OFFSET = 16, REORIENT = 32 }; // REFERENCE: under its parent's
 			// EDITS: a layer of the editor's node deltas, on a root; WHOLE: a node delta that stands for all of the node's deltas under it (the editor's)
-			enum Flags : uint8_t { IGNORE_SET = 1, IGNORE = 2, STATIC_SET = 4, STATIC = 8, EDITS = 16, WHOLE = 32 };
+			// TRANSIENT: a passing effect, never saved when spawned
+			enum Flags : uint8_t { IGNORE_SET = 1, IGNORE = 2, STATIC_SET = 4, STATIC = 8, EDITS = 16, WHOLE = 32, TRANSIENT_SET = 64, TRANSIENT = 128 };
 
 			uf::stl::string name, type; // type: the instantiator's
 			uf::stl::string source; // its file; empty for code-built ones and deltas
@@ -85,6 +87,7 @@ namespace uf {
 			const uf::stl::string& named() const;
 			const uf::stl::string& typed() const;
 			bool ignored() const;
+			bool transient() const;
 		};
 
 		// a property's place in every description: its table's binding, the property, its hash, its table's rank and its index in the table
@@ -186,6 +189,7 @@ namespace uf {
 			uf::stl::vector<std::shared_ptr<const Description>> own;
 			bool fromFile = false; // made by a file that lists it, not by a script or the game
 			uf::stl::string scope; // what its ID is in: an editor-added one's file
+			uint32_t spawn = 0; // a spawn's runtime ID, its key r<n> under its scene's; 0 for one not spawned
 			// farthest first: its description's chain, prefabs first, then the layers over it
 			uf::stl::vector<const Description*> layers() const;
 			// the same as shared pointers; the cache's are never freed
@@ -237,12 +241,38 @@ namespace uf {
 		// false if its description has no such asset
 		bool UF_API reloadAsset( uf::Object&, const uf::stl::string& uri );
 
-		// an entity's persistent ID as text, "" for one a script or the game made: a scene or a whole placed file (a child file its parent lists) is its
-		// file; a file's inline entity is file#id; a graph node is its instance root's ID then its node ID: scene.json#1234 when a whole file places the
-		// graph, scene.json#7/1234 or scene.json#1234/n3 when an inline entity or another graph's node does. Each part is its own file's ID, the same
-		// whichever form it is read from: source, export or pack
+		// an entity's persistent ID as text, "" for one a script or the game made and did not spawn: a scene or a whole placed file (a child file its
+		// parent lists) is its file; a file's inline entity is file#id; a graph node is its instance root's ID then its node ID: scene.json#1234 when a
+		// whole file places the graph, scene.json#7/1234 or scene.json#1234/n3 when an inline entity or another graph's node does; a spawn is its
+		// scene's then r<n>. Each part is its own file's ID, the same whichever form it is read from: source, export or pack
 		uf::stl::string UF_API idOf( uf::Entity& );
 		uf::stl::string UF_API idOf( uf::Object& root, int32_t index ); // an instance node's, whether or not its entity exists
+		// an entity a script or the game spawned at runtime, from a template or a description built in code, given a runtime ID under its scene before
+		// it starts (scene.json#r7) so a save carries it and a load makes it again: the scene's next, or `id` (a load's), the count kept above it. None
+		// for one made in its maker's making (what a script's first run makes, it makes again) or whose description is transient; returns it, 0 for none
+		uint32_t UF_API spawn( uf::Entity&, uint32_t id = 0 );
+		// whether it or what it is under was spawned: its ID is the game's, kept by a save, never by a file
+		bool UF_API spawned( const uf::Entity& );
+		// what a spawn is made from, as a save keeps it: its runtime ID, its parent's ID, and its template (`source`) or the description code built (its
+		// bytes, whose ./ paths resolve against `source`)
+		struct Spawn {
+			uint32_t id = 0;
+			uf::stl::string parent, source;
+			uf::stl::vector<uint8_t> description;
+		};
+		// a spawn's; false for one not spawned, or under what has no ID
+		bool UF_API spawnOf( uf::Entity&, Spawn& );
+		// made again under `parent` from what a save kept, with its ID, and started; null if what it was made from is gone
+		uf::Object* UF_API respawn( uf::Object& parent, const Spawn& );
+		// a scene's runtime IDs: the highest given; a component of the scene
+		struct Spawns { uint32_t highest = 0; };
+		// an entity's making under way (a script's first run): what is spawned in it is that entity's, made again with it, so given no ID
+		struct UF_API Making {
+			Making();
+			~Making();
+			Making( const Making& ) = delete;
+			Making& operator=( const Making& ) = delete;
+		};
 		// an ID's scope (a file, or an instance's ID: scene.json#7) and key; and back
 		std::pair<uf::stl::string, uf::stl::string> UF_API split( const uf::stl::string& id );
 		uf::stl::string UF_API join( const uf::stl::string& scope, const uf::stl::string& key );

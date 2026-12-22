@@ -14,8 +14,11 @@
 				{ "kind": "label", "name": "title", "text": "Menu", "textSize": 56, "textColor": [ 1, 0.749, 0.368, 1 ], "anchor": [ 0.086, 0.15 ] },
 				{ "kind": "panel", "name": "options", "anchor": [ 0.172, 0.33 ], "fit": true, "children": [
 					{ "kind": "button", "name": "close", "text": "Close", "plain": true, "outline": 0.5, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ] },
+					{ "kind": "button", "name": "save", "text": "Save Game", "plain": true, "outline": 0.5, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ] },
+					{ "kind": "button", "name": "load", "text": "Load Game", "plain": true, "outline": 0.5, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ] },
 					{ "kind": "button", "name": "settings", "text": "Settings", "plain": true, "outline": 0.5, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ] },
-					{ "kind": "button", "name": "quit", "text": "Quit", "plain": true, "outline": 0.5, "textSize": 44, "textAlign": "left", "dock": "top" }
+					{ "kind": "button", "name": "quit", "text": "Quit", "plain": true, "outline": 0.5, "textSize": 44, "textAlign": "left", "dock": "top" },
+					{ "kind": "label", "name": "note", "text": "", "textSize": 24, "textColor": [ 1, 0.749, 0.368, 1 ], "dock": "top", "margin": [ 0, 20, 0, 0 ] }
 				] }
 			]
 		}

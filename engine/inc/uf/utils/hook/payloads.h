@@ -17,12 +17,14 @@ namespace pod {
 			uf::stl::string name = "";
 			struct {
 				struct { uf::stl::string name, text; float speed = NAN; } dialogue; // a line said: who says it, what, seconds a character (NaN: its own)
+				struct { uf::stl::string tab; } play; // the play menu's tab it opens on ("": New Game)
 			} metadata;
 			static const uf::property::Table& properties();
 		};
-		// game:Scene.Load: the scene loaded next
+		// game:Scene.Load: the scene loaded next, and the map its graph loads (a template's: a model, or a file that names one and says more)
 		struct UF_API sceneLoad {
 			uf::stl::string scene = "";
+			uf::stl::string map = "";
 			static const uf::property::Table& properties();
 		};
 		// llm:VALL-E.synthesize: a line spoken; `speaker` keeps a voice per name, `callback` a sound:Emit hook given it as its waveform, `play` plays it at once

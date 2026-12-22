@@ -80,6 +80,8 @@ namespace uf {
 			void words( const Skin& skin, const pod::Vector4f& box, const uf::stl::string& text, float align, float scale, const pod::Vector4f& colour, float pad = 0.0f, bool mono = false );
 			// a small triangle in a box, pointing down (or right)
 			void arrow( const pod::Vector4f& box, bool down, const pod::Vector4f& colour );
+			// an image, all of it in a box, its aspect kept
+			void contain( const pod::Vector4f& box, const uf::stl::string& image, const pod::Vector4f& colour );
 		}
 		// a popup's root (a dropdown's list): detached now, deleted the next frame (what this frame holds of it stays whole)
 		void bury( Root* root ); // (again: nothing)

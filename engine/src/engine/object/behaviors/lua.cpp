@@ -83,6 +83,7 @@ void uf::LuaBehavior::initialize( uf::Object& self ) {
 		auto script = loaded;
 		++this->getComponent<uf::LuaBehavior::Metadata>().scripts;
 		script.env["ent"] = &this->as<uf::Object>();
+		uf::description::Making making; // what its first run makes is its entity's, made again with it
 		ext::lua::run( script );
 	/*
 		// crashes when trying to destroy the moved component (despite it having no reason to get destroyed)

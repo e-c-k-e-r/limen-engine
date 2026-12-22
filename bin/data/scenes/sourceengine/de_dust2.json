@@ -1,6 +1,0 @@
-{
-	"import": "./base_sourceengine.json",
-	"assets": [	
-		{ "filename": "./maps/de_dust2.bsp" }
-	]
-}

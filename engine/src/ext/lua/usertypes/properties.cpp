@@ -73,6 +73,7 @@ namespace {
 		const auto& o = *(const uf::property::Optional<T>*) at;
 		if ( o.set ) pushOf( L, o.value ); else lua_pushnil( L );
 	}
+	void pushEntity( lua_State* L, const pod::Resolvable<uf::Entity>& entity );
 	// a slot's value by its type
 	void pushSlot( lua_State* L, Type type, bool optional, const void* at ) {
 		switch ( type ) {
@@ -85,6 +86,7 @@ namespace {
 			case Type::VEC4: pushAt<pod::Vector4f>( L, at, optional ); break;
 			case Type::NUMBERS: pushAt<uf::stl::vector<double>>( L, at, optional ); break;
 			case Type::STRINGS: pushAt<uf::stl::vector<uf::stl::string>>( L, at, optional ); break;
+			case Type::ENTITY: ::pushEntity( L, *(const pod::Resolvable<uf::Entity>*) at ); break;
 			default: pushOf( L, *(const ext::json::Value*) at ); break;
 		}
 	}
@@ -157,6 +159,15 @@ namespace {
 		if ( !view || !::lookup( L, *view, 2, at ) ) return luaL_error( L, "no property %s", lua_type( L, 2 ) == LUA_TSTRING ? lua_tostring( L, 2 ) : "?" );
 		if ( at < 0 ) return luaL_error( L, "%s is a group of properties", lua_tostring( L, 2 ) );
 		const auto& property = view->declared->table.properties[(size_t) at];
+		// an entity: an Object, or nil for none
+		if ( view->declared->types[(size_t) at] == Type::ENTITY ) {
+			auto& entity = *(pod::Resolvable<uf::Entity>*) property.in( view->object );
+			if ( lua_isnil( L, 3 ) ) entity = pod::Resolvable<uf::Entity>{};
+			else if ( auto* object = to<uf::Entity>( L, 3 ) ) entity = pod::Resolvable<uf::Entity>{ object->getUid(), object };
+			else return luaL_error( L, "%s is an entity: an Object, or nil", property.name.c_str() );
+			if ( view->declared->binding.changed ) view->declared->binding.changed( *view->entity, property );
+			return 0;
+		}
 		bool failed = false;
 		{ // scoped: luaL_error longjmps past C++ destructors
 			ext::json::Value value;
@@ -208,6 +219,7 @@ namespace {
 		else if ( kind == "colour" || kind == "color" ) type = n == 3 ? Type::VEC3 : Type::VEC4;
 		else if ( kind == "list" ) type = first.is_string() ? Type::STRINGS : Type::NUMBERS;
 		else if ( kind == "json" ) type = Type::JSON;
+		else if ( kind == "entity" ) type = Type::ENTITY;
 		else if ( !kind.empty() ) return false;
 		else if ( fallback.is_boolean() ) type = Type::BOOL;
 		else if ( fallback.is_number() ) type = Type::FLOAT;

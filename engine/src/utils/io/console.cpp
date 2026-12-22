@@ -225,18 +225,6 @@ namespace {
 		hookNameTexts[ name ] = name;
 	}
 
-	bool globMatch( const uf::stl::string_view& pattern, const uf::stl::string_view& text ) { // '*' wildcard only
-		size_t p = 0, t = 0, star = uf::stl::string::npos, mark = 0;
-		while ( t < text.size() ) {
-			if ( p < pattern.size() && ( pattern[ p ] == '?' || pattern[ p ] == text[ t ] ) ) { ++p; ++t; }
-			else if ( p < pattern.size() && pattern[ p ] == '*' ) { star = p++; mark = t; }
-			else if ( star != uf::stl::string::npos ) { p = star + 1; t = ++mark; }
-			else return false;
-		}
-		while ( p < pattern.size() && pattern[ p ] == '*' ) ++p;
-		return p == pattern.size();
-	}
-
 	// a described payload's properties as "payload", through its table; another, none
 	uf::stl::string buildEventPush( const uf::stl::string& name, const pod::Hook::userdata_t& payload ) {
 		ext::json::Value event;
@@ -744,7 +732,7 @@ namespace {
 			if ( watchPatterns.empty() ) return;
 			auto found = hookNameTexts.find( name );
 			if ( found == hookNameTexts.end() ) return;
-			for ( auto& pattern : watchPatterns ) if ( globMatch( pattern, found->second ) ) { pushEvent( found->second, payload ); return; }
+			for ( auto& pattern : watchPatterns ) if ( uf::string::globbed( found->second, pattern ) ) { pushEvent( found->second, payload ); return; }
 		};
 		for ( const char* known : { "window:Resized", "window:Focus.Changed", "window:Mouse.CursorVisibility", "window:Title.Changed" } ) internHookName( known );
 

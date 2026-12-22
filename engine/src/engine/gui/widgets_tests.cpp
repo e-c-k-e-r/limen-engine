@@ -151,6 +151,38 @@ TEST(GuiWidgets_AListsItemsAreRowsToChoose, {
 	delete list;
 })
 
+// an item's own keys are its row's: an icon before its text, and the row as tall as it is given; one with an icon is two lines tall at the least
+TEST(GuiWidgets_AListsItemsGiveTheirRowsAnIconAndAHeight, {
+	auto* list = (uf::gui::List*) uf::gui::make( ::parsed( R"({ "kind": "list", "items": [ { "text": "saved", "icon": "user://saves/x.pack/icon.png", "height": 56, "value": 1 }, { "text": "plain" }, { "text": "pictured", "icon": "a.png" } ] })" ) );
+	EXPECT_EQ( list->children.size(), (size_t) 3 );
+	if ( list->children.size() == 3 ) {
+		const auto* saved = (const uf::gui::Row*) list->children[0];
+		EXPECT_EQ( saved->icon, uf::stl::string( "user://saves/x.pack/icon.png" ) );
+		EXPECT_EQ( saved->get( "icon" ).as<uf::stl::string>( "" ), saved->icon );
+		EXPECT_NEAR( saved->size.y, 56.0f, 1e-3f );
+		EXPECT_EQ( saved->value.as<int>( 0 ), 1 );
+		EXPECT_TRUE( ( (const uf::gui::Row*) list->children[1] )->icon.empty() );
+		EXPECT_GT( list->children[2]->measure( 300.0f ).y, list->children[1]->measure( 300.0f ).y );
+	}
+	delete list;
+})
+
+// a row chosen before the list is laid out (a menu's first choice) is scrolled into view once it is
+TEST(GuiWidgets_ARowChosenBeforeTheListIsLaidOutIsShownOnceItIs, {
+	ext::json::Value items;
+	for ( int i = 0; i < 40; ++i ) items.emplace_back( FMT_FORMAT( "row {}", i ) );
+	auto* list = (uf::gui::List*) uf::gui::make( ::parsed( R"({ "kind": "list", "size": [ 200, 120 ] })" ) );
+	list->set( "items", items );
+	list->set( "chosen", ext::json::Value( 30 ) );
+	EXPECT_TRUE( list->revealing );
+	for ( int pass = 0; pass < 3; ++pass ) uf::gui::layout( *list, { 0, 0, 800, 600 } );
+	EXPECT_FALSE( list->revealing );
+	EXPECT_GT( list->scrolled, 0.0f );
+	const auto* row = list->rows()[30];
+	EXPECT_TRUE( row->box.y >= list->view.y - 0.5f && row->box.y + row->box.w <= list->view.y + list->view.w + 0.5f );
+	delete list;
+})
+
 // tabs show the page that is chosen; a window's children are under its title bar, and its close hides it unless something takes the close
 TEST(GuiWidgets_TabsShowOnePageAndAWindowCloses, {
 	auto* tabs = (uf::gui::Tabs*) uf::gui::make( ::parsed( R"({ "kind": "tabs", "active": 1, "children": [ { "title": "A" }, { "title": "B" }, { "title": "C" } ] })" ) );
