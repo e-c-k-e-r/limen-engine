@@ -330,7 +330,15 @@ namespace {
 		bool floats = false; // (both read as they are: floats, three or more)
 		const DepthMap* map = NULL; // (the shadowed light's, and where the object is in the world)
 		const pod::Matrix4f* model = NULL;
+		uint32_t* kept = NULL; // (its vertices' light as lit before, KEPT once it is: read instead of lit again, written as it is lit)
 	};
+	enum : uint32_t { KEPT = 0xFF000000u }; // (over a kept light's RGB)
+	// a vertex given its light (uf::mesh::displayedRGB): its colour lit, or (a lightmap's) its offset colour
+	FORCE_INLINE void shine( Transformed& m, uint32_t rgb, bool lit ) {
+		Vertex& v = *(Vertex*) &m;
+		if ( lit ) v.argb = uf::mesh::lit( v.argb, rgb );
+		else v.oargb |= uf::mesh::lit( 0x00FFFFFFu, rgb );
+	}
 	void light( Transformed& m, uint32_t index, const Shade& shade ) {
 		m.words[0] &= ~UNLIT;
 		pod::Vector3f p, n;
@@ -348,13 +356,16 @@ namespace {
 			const pod::Vector4f w = ::clipOf( *shade.model, p );
 			visibility = ::visibilityOf( *shade.map, { w.x, w.y, w.z } );
 		}
-		const pod::Vector3f light = shade.lighting->at( p, n, visibility );
-		Vertex& v = *(Vertex*) &m;
-		if ( shade.lit ) v.argb = uf::mesh::displayed( light, v.argb );
-		else v.oargb |= uf::mesh::displayed( light, 0x00FFFFFFu );
+		const uint32_t rgb = uf::mesh::displayedRGB( shade.lighting->at( p, n, visibility ) );
+		if ( shade.kept ) shade.kept[index] = rgb | KEPT;
+		::shine( m, rgb, shade.lit );
 	}
 	FORCE_INLINE void shaded( const Pass& pass, const Transformed* transformed, uint32_t index ) {
-		if ( pass.shade && ( transformed[index].words[0] & UNLIT ) ) ::light( const_cast<Transformed&>( transformed[index] ), index, *pass.shade );
+		if ( !pass.shade || !( transformed[index].words[0] & UNLIT ) ) return;
+		Transformed& m = const_cast<Transformed&>( transformed[index] );
+		const Shade& shade = *pass.shade;
+		if ( shade.kept && ( shade.kept[index] & KEPT ) ) { m.words[0] &= ~UNLIT; ::shine( m, shade.kept[index], shade.lit ); }
+		else ::light( m, index, shade );
 	}
 
 	// twice a triangle's area on the screen, in pixels (> 0: clockwise, y down), and what is under it is none: a triangle of no area draws a bright line
@@ -1045,6 +1056,91 @@ namespace {
 	FORCE_INLINE bool translucent( const pod::Material& material ) { return material.modeAlpha == pod::Material::AlphaMode::BLEND || material.modeAlpha == pod::Material::AlphaMode::ADDITIVE; }
 	// an added colour fogged: its alpha less by the fog (0-255), so it fades out (Source's fog to black) and the table's colour is not added
 	FORCE_INLINE uint32_t faded( uint32_t argb, uint8_t fog ) { const uint32_t t = ( argb >> 24 ) * ( 255u - fog ) + 128u; return ( argb & 0x00FFFFFFu ) | ( ( t + ( t >> 8 ) ) >> 8 ) << 24; }
+
+	// what a draw's vertices are prepared from, once for all its passes: its places (a quantized one's integers, the clip matrix dequantizing them), UVs, STs
+	// and colours, and how its colour is made: one for all of them, its vertices' own (in the water's hue), or that one with their alpha (the paint its blend
+	// pass reads); its fog by the table in its offset colour's alpha (a pass after the first fogged by its vertices), an added one faded by it
+	struct Source {
+		Attribute places, uvs, sts, colors;
+		uint32_t constant = 0;
+		pod::Vector4f hue = { 1, 1, 1, 1 };
+		bool own = false, hued = false, paint = false;
+		bool unlit = false; // (lit as it is first sent)
+		bool clipped = true; // (its places in clip space kept: a triangle of it may be cut at the near plane, or a receiver's pass cuts its own)
+		const FogTable* fog = NULL; // (the frame's, when it is fogged by its vertices or faded)
+		bool vertexFog = false, fades = false;
+		float fogScale = 0;
+	};
+	// how a place or a UV is stored: the kinds read straight (floats; 16-bit integers, a quantized one's through its scale and offset), the rest as
+	// uf::mesh::read reads them (and none)
+	enum class Kind : uint8_t { NONE, FLOATS, SHORTS, OTHER };
+	Kind kindOf( const Attribute& a, uint32_t n ) {
+		if ( !a.data ) return Kind::NONE;
+		if ( a.components < n || a.octahedral ) return Kind::OTHER;
+		return a.type == Type::FLOAT ? Kind::FLOATS : a.type == Type::SHORT ? Kind::SHORTS : Kind::OTHER;
+	}
+	// `n` of a vertex's components, as fetchOf reads them (a 16-bit one not quantized: a scale of one, no offset)
+	template<Kind K, uint32_t n> FORCE_INLINE void readAs( const uint8_t* at, const Attribute& a, const float* scale, const float* offset, size_t i, float* out ) {
+		if constexpr ( K == Kind::FLOATS ) { const float* f = (const float*) at; for ( uint32_t c = 0; c < n; ++c ) out[c] = f[c]; }
+		else if constexpr ( K == Kind::SHORTS ) { const int16_t* q = (const int16_t*) at; for ( uint32_t c = 0; c < n; ++c ) out[c] = q[c] * scale[c] + offset[c]; }
+		else if constexpr ( K == Kind::OTHER ) { if ( a.data ) ::fetchOf<n>( a, i, out ); }
+	}
+	// a draw's vertices prepared (its clip matrix SH4ZAM's XMTRX already, else `clip`): each a walk along its places and UVs as they are stored, what is the
+	// same for all of them read once
+	template<Kind P, Kind U> void prepareAs( const Source& source, const pod::Matrix4f& clip, uint32_t reached, const Screen& screen, Transformed* transformed, Extra* extra ) {
+		const Attribute places = source.places, uvs = source.uvs, sts = source.sts, colors = source.colors;
+		float placeScale[3], placeOffset[3], uvScale[2], uvOffset[2];
+		for ( int c = 0; c < 3; ++c ) { placeScale[c] = places.quantized ? places.scale[c] : 1.0f; placeOffset[c] = places.quantized ? places.offset[c] : 0.0f; }
+		for ( int c = 0; c < 2; ++c ) { uvScale[c] = uvs.quantized ? uvs.scale[c] : 1.0f; uvOffset[c] = uvs.quantized ? uvs.offset[c] : 0.0f; }
+		const uint32_t constant = source.constant, unlit = source.unlit ? UNLIT : 0;
+		const bool own = source.own, hued = source.hued, paint = source.paint, clipped = source.clipped, vertexFog = source.vertexFog, fades = source.fades;
+		const FogTable* fog = source.fog;
+		const float fogScale = source.fogScale;
+		const uint8_t* place = places.data;
+		const uint8_t* uv = uvs.data;
+		const size_t placeStride = places.stride, uvStride = uvs.stride;
+		for ( uint32_t v = 0; v < reached; ++v, place += placeStride, uv += uvStride ) {
+			float p[3] = { 0, 0, 0 };
+			::readAs<P, 3>( place, places, placeScale, placeOffset, v, p );
+		#if UF_USE_SH4ZAM
+			shz_vec4_t in; in.x = p[0]; in.y = p[1]; in.z = p[2]; in.w = 1.0f;
+			const shz_vec4_t c = shz_xmtrx_transform_vec4( in );
+		#else
+			const pod::Vector4f c = ::clipOf( clip, { p[0], p[1], p[2] } );
+		#endif
+			Vertex& m = *(Vertex*) &transformed[v];
+			uint8_t codes = ::inside( c.z, c.w ) < 0.0f ? NEAR_PLANE : 0;
+			if ( c.x < -c.w ) codes |= LEFT;
+			if ( c.x > c.w ) codes |= RIGHT;
+			if ( c.y < -c.w ) codes |= BELOW;
+			if ( c.y > c.w ) codes |= ABOVE;
+			m.flags = codes | unlit;
+			if ( !( codes & NEAR_PLANE ) ) ::project( m, c.x, c.y, c.w, screen );
+			if ( clipped ) { Extra& e = extra[v]; e.cx = c.x; e.cy = c.y; e.cz = c.z; e.cw = c.w; }
+			if ( sts.data ) ::fetchOf<2>( sts, v, &extra[v].s );
+			float t[2] = { 0, 0 };
+			::readAs<U, 2>( uv, uvs, uvScale, uvOffset, v, t );
+			m.u = t[0]; m.v = t[1];
+			uint32_t argb = constant;
+			if ( own ) argb = hued ? ::tinted( ::colorAt( colors, v ), source.hue ) : ::colorAt( colors, v );
+			else if ( paint ) argb = ( argb & 0x00FFFFFFu ) | ( ::colorAt( colors, v ) & 0xFF000000u );
+			const uint8_t fogged = fog ? fog->at( m.z, fogScale ) : 0;
+			if ( fades ) argb = ::faded( argb, fogged );
+			m.argb = argb;
+			m.oargb = vertexFog ? (uint32_t) fogged << 24 : 0;
+		}
+	}
+	void prepare( const Source& source, const pod::Matrix4f& clip, uint32_t reached, const Screen& screen, Transformed* transformed, Extra* extra ) {
+	#if UF_USE_SH4ZAM
+		shz_xmtrx_load_unaligned_4x4( &clip[0] );
+	#endif
+		const Kind p = ::kindOf( source.places, 3 ), u = ::kindOf( source.uvs, 2 );
+		#define PREPARE_AS( P, U ) if ( p == Kind::P && u == Kind::U ) return ::prepareAs<Kind::P, Kind::U>( source, clip, reached, screen, transformed, extra );
+		PREPARE_AS( FLOATS, NONE ) PREPARE_AS( FLOATS, FLOATS ) PREPARE_AS( FLOATS, SHORTS )
+		PREPARE_AS( SHORTS, NONE ) PREPARE_AS( SHORTS, FLOATS ) PREPARE_AS( SHORTS, SHORTS )
+		#undef PREPARE_AS
+		::prepareAs<Kind::OTHER, Kind::OTHER>( source, clip, reached, screen, transformed, extra );
+	}
 	// whether an instance is a static occluder: not blended, not skinned, and no caster (what has a lightmap, or is bigger than CASTER_RADIUS metres round)
 	bool occludes( State& s, const Scene& scene, const pod::Instance& instance, const pod::Instance::Object& object, const pod::Material& material, bool sts ) {
 		if ( ::translucent( material ) || instance.jointID >= 0 ) return false;
@@ -1411,6 +1507,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		}
 	} );
 	static uf::stl::vector<pod::Vector3f> skinned, skinnedNormals; // (the renderer's thread's)
+	static uint32_t encoded = 0, staggered = 0; // (frames encoded; skinned models kept anew)
+	++encoded;
 	static uf::mesh::Lighting lighting;
 
 	s.drawables.each( [&]( uint32_t, Drawable& d ) {
@@ -1453,6 +1551,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		}
 		if ( skinnable ) held->skin.prepare( *skinPosition, *skinJoints, *skinWeights, commands, mesh.indirect.count, mesh.vertex.count, lightable ? skinNormal : NULL );
 
+		size_t slot = 0; // (each draw's instance in turn: its place in what is kept of it)
 		for ( size_t i = 0; i < mesh.indirect.count && i < mesh.buffer_views.size(); ++i ) {
 			const auto& command = commands[i];
 			const auto& mv = mesh.buffer_views[i];
@@ -1512,6 +1611,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		#endif
 
 			for ( uint32_t k = 0; k < command.instances; ++k ) {
+				const size_t place = slot++;
 				const auto* instance = element<pod::Instance>( *scene, A::INSTANCES, command.instanceID + k );
 				if ( !instance ) continue;
 				const auto* object = element<pod::Instance::Object>( *scene, A::OBJECTS, instance->objectID );
@@ -1543,20 +1643,28 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				const float radius = bounded ? std::sqrt( bounds.extent.x * bounds.extent.x + bounds.extent.y * bounds.extent.y + bounds.extent.z * bounds.extent.z ) * scale : 0.0f;
 				// (a blended one casts none: Vulkan's shadows take only its solid texels, few; a masked one casts as a solid one)
 				const bool caster = ( shadowing || blobbing || projecting || mapping ) && !lightmap && !d.state.sky && bounded && radius <= CASTER_RADIUS && !::translucent( *material );
-				// whether any of it is on the screen: its bounds not wholly past one edge or behind the eye (a skinned one's are not where its joints take it:
-				// always); one that is not is not lit, transformed or sent, and is no receiver, but what it casts is still cast
+				// where it is drawn: its bounds, a skinned one's where its joints take it this frame (Skin::bounds, from its joints alone; none known: anywhere)
+				const bool posed = skinnable && instance->jointID >= 0;
+				pod::Vector3f lo = bounds.min, hi = bounds.max;
+				const bool boxed = posed ? held->skin.bounds( i, (const pod::Matrix4f*) jointBytes.data(), jointBytes.size() / sizeof( pod::Matrix4f ), (size_t) instance->jointID, lo, hi ) : bounded && instance->jointID < 0;
+				// whether any of it is on the screen: that box not wholly past one edge or behind the eye; one that is not is not lit, transformed or sent, and
+				// is no receiver, but what it casts is still cast. What any of the box's corners is past (not known: all of it): none past the near plane, none
+				// of its triangles is cut there
 				bool seen = true;
-				if ( bounded && instance->jointID < 0 ) {
+				uint8_t past = NEAR_PLANE | OUTSIDE;
+				if ( boxed ) {
 					const pod::Matrix4f toClip = uf::matrix::multiply( viewProjection, object->model );
 					uint8_t all = NEAR_PLANE | OUTSIDE;
-					for ( int c = 0; c < 8 && all; ++c ) {
-						const pod::Vector4f q = ::clipOf( toClip, { c & 1 ? bounds.max.x : bounds.min.x, c & 2 ? bounds.max.y : bounds.min.y, c & 4 ? bounds.max.z : bounds.min.z } );
+					past = 0;
+					for ( int c = 0; c < 8; ++c ) {
+						const pod::Vector4f q = ::clipOf( toClip, { c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z } );
 						uint8_t codes = ::inside( q.z, q.w ) < 0.0f ? NEAR_PLANE : 0;
 						if ( q.x < -q.w ) codes |= LEFT;
 						if ( q.x > q.w ) codes |= RIGHT;
 						if ( q.y < -q.w ) codes |= BELOW;
 						if ( q.y > q.w ) codes |= ABOVE;
 						all &= codes;
+						past |= codes;
 					}
 					seen = all == 0;
 				}
@@ -1633,51 +1741,87 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				bool vertexFog = false; // (a pass after the first fogged by its vertices: a lightmap's)
 				for ( uint32_t p = 1; p < count; ++p ) vertexFog |= passes[p].fog != NULL;
 
-				// skinned on the CPU: its positions (and normals, lit), the sum of its weighted joints, read instead of the mesh's
+				// skinned on the CPU: its positions (and normals, lit), the sum of its weighted joints, read instead of the mesh's; only when a pass draws it:
+				// seen, or a caster whose box is on a map's square (a shadow volume is its bounds')
+				bool mapped = caster && ( projecting || mapping );
+				if ( mapped && posed && boxed ) {
+					pod::Vector2f a[2] = { { 1e30f, 1e30f }, { 1e30f, 1e30f } }, b[2] = { { -1e30f, -1e30f }, { -1e30f, -1e30f } }; // (each map's least and most)
+					for ( int c = 0; c < 8; ++c ) {
+						const pod::Vector4f w = ::clipOf( object->model, { c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z } );
+						for ( int m = 0; m < 2; ++m ) {
+							const pod::Vector2f at = ::onMap( m == 0 ? projection : making.projection, { w.x, w.y, w.z } );
+							a[m] = { std::min( a[m].x, at.x ), std::min( a[m].y, at.y ) }; b[m] = { std::max( b[m].x, at.x ), std::max( b[m].y, at.y ) };
+						}
+					}
+					const auto on = [&]( int m ) { return b[m].x >= 0.0f && a[m].x <= 1.0f && b[m].y >= 0.0f && a[m].y <= 1.0f; };
+					mapped = ( projecting && on( 0 ) ) || ( mapping && making.valid && on( 1 ) );
+				}
 				Attribute from = positions, turned = normals;
-				if ( skinnable && instance->jointID >= 0 && ( seen || ( caster && ( projecting || mapping ) ) ) ) {
+				uint32_t pose = 0; // (which places its light is of: its mesh's, else a kept skinning's, ~0 one of this frame alone)
+				if ( posed && ( seen || mapped ) ) {
+					pose = ~0u;
 					const bool turning = ( lit || offsetLit ) && held->skin.normals.size() == held->skin.positions.size();
-					if ( skinned.size() < mesh.vertex.count ) skinned.resize( mesh.vertex.count );
-					if ( turning && skinnedNormals.size() < mesh.vertex.count ) skinnedNormals.resize( mesh.vertex.count );
-					held->skin.apply( i, command, (const pod::Matrix4f*) jointBytes.data(), jointBytes.size() / sizeof( pod::Matrix4f ), (size_t) instance->jointID, skinned.data(), skinned.size(), turning ? skinnedNormals.data() : NULL );
-					from = Attribute{ (const uint8_t*) ( skinned.data() + mv.vertex.first ), sizeof( pod::Vector3f ), Type::FLOAT, 3 };
-					if ( turning ) turned = Attribute{ (const uint8_t*) ( skinnedNormals.data() + mv.vertex.first ), sizeof( pod::Vector3f ), Type::FLOAT, 3 };
+					// further from the eye than settings::skinFarDistance, skinned again every skinFarEvery frames, as it was kept between (its own, not the
+					// frame's scratch)
+					pod::Vector3f at = center;
+					if ( boxed ) { const pod::Vector4f w = ::clipOf( object->model, ( lo + hi ) * 0.5f ); at = { w.x, w.y, w.z }; }
+					const pod::Vector3f away = at - view.camera.position;
+					const uint32_t every = ext::pvr::settings::skinFarEvery;
+					const float beyond = ext::pvr::settings::skinFarDistance;
+					pod::Vector3f* into = NULL, * intoNormals = NULL;
+					size_t room = 0;
+					bool skin = true;
+					if ( every > 1 && uf::vector::dot( away, away ) > beyond * beyond ) {
+						if ( d.posed.size() <= place ) d.posed.resize( place + 1 );
+						auto& kept = d.posed[place];
+						const bool same = kept.version == held->version && kept.draw == i && kept.turned == turning && kept.positions.size() >= mesh.vertex.count;
+						if ( kept.positions.size() < mesh.vertex.count ) kept.positions.resize( mesh.vertex.count );
+						if ( turning && kept.normals.size() < mesh.vertex.count ) kept.normals.resize( mesh.vertex.count );
+						skin = !same || encoded - kept.frame >= every;
+						// (one kept anew is skinned again sooner by a share of the interval: not all of them on the same frames)
+						if ( skin ) { kept.frame = same ? encoded : encoded - staggered++ % every; kept.version = held->version; kept.draw = (uint32_t) i; kept.turned = turning; ++kept.skinned; }
+						into = kept.positions.data(); intoNormals = kept.normals.data(); room = kept.positions.size();
+						pose = kept.skinned;
+					} else {
+						if ( skinned.size() < mesh.vertex.count ) skinned.resize( mesh.vertex.count );
+						if ( turning && skinnedNormals.size() < mesh.vertex.count ) skinnedNormals.resize( mesh.vertex.count );
+						into = skinned.data(); intoNormals = skinnedNormals.data(); room = skinned.size();
+					}
+					if ( skin ) held->skin.apply( i, (const pod::Matrix4f*) jointBytes.data(), jointBytes.size() / sizeof( pod::Matrix4f ), (size_t) instance->jointID, into, room, turning ? intoNormals : NULL );
+					from = Attribute{ (const uint8_t*) ( into + mv.vertex.first ), sizeof( pod::Vector3f ), Type::FLOAT, 3 };
+					if ( turning ) turned = Attribute{ (const uint8_t*) ( intoNormals + mv.vertex.first ), sizeof( pod::Vector3f ), Type::FLOAT, 3 };
 				}
 				Shade shade;
 				shade.from = from; shade.turned = turned; shade.lighting = &lighting; shade.lit = lit;
 				shade.floats = from.type == Type::FLOAT && turned.type == Type::FLOAT && from.components >= 3 && turned.components >= 3;
 				if ( shadowRead && lighting.shadowed >= 0 ) { shade.map = &reading; shade.model = &object->model; }
 				for ( uint32_t p = 0; p < count; ++p ) passes[p].shade = lit || offsetLit ? &shade : NULL;
+				// its light kept from the frames before while what lights it is the same (its places its mesh's or a kept skinning's; not read against a
+				// shadow map, which changes as what casts moves): lit again when its lights, its transform or how they are read change
+				if ( seen && ( lit || offsetLit ) && pose != ~0u && !shade.map ) {
+					if ( d.lit.size() <= place ) d.lit.resize( place + 1 );
+					auto& kept = d.lit[place];
+					if ( kept.version != held->version || kept.draw != i || kept.pose != pose || kept.light.size() != reached || !kept.by.same( lighting ) ) {
+						kept.by = lighting; kept.version = held->version; kept.draw = (uint32_t) i; kept.pose = pose;
+						kept.light.assign( reached, 0 );
+					}
+					shade.kept = kept.light.data();
+				}
 
 				// its vertices, transformed once for all its passes (quantized positions' integers taken as they are, the clip matrix dequantizing them)
 				const bool integers = from.quantized;
 				const Attribute places = integers ? ::integersOf( from ) : from;
 				const pod::Matrix4f clip = integers ? uf::matrix::multiply( uf::matrix::multiply( viewProjection, object->model ), ::dequantizing( from ) ) : uf::matrix::multiply( viewProjection, object->model );
-			#if UF_USE_SH4ZAM
-				shz_xmtrx_load_unaligned_4x4( &clip[0] );
-			#endif
 				::reserve( reached );
-				for ( uint32_t v = 0; seen && v < reached; ++v ) {
-					float p[3] = { 0, 0, 0 };
-					::fetchOf<3>( places, v, p );
-				#if UF_USE_SH4ZAM
-					shz_vec4_t in; in.x = p[0]; in.y = p[1]; in.z = p[2]; in.w = 1.0f;
-					const shz_vec4_t c = shz_xmtrx_transform_vec4( in );
-					::make( ::transformed[v], ::extra[v], c.x, c.y, c.z, c.w, placed );
-				#else
-					const pod::Vector4f c = ::clipOf( clip, { p[0], p[1], p[2] } );
-					::make( ::transformed[v], ::extra[v], c.x, c.y, c.z, c.w, placed );
-				#endif
-					Vertex& m = *(Vertex*) &::transformed[v];
-					float uv[2] = { 0, 0 };
-					if ( uvs.data ) ::fetchOf<2>( uvs, v, uv );
-					if ( sts.data ) ::fetchOf<2>( sts, v, &::extra[v].s );
-					m.u = uv[0]; m.v = uv[1];
-					m.argb = uniform || !colors.data ? constantARGB : hued ? ::tinted( ::colorAt( colors, v ), hue ) : ::colorAt( colors, v );
-					if ( blendAlbedo && uniform ) m.argb = ( m.argb & 0x00FFFFFFu ) | ( ::colorAt( colors, v ) & 0xFF000000u ); // (its paint: its blend pass's alpha)
-					m.oargb = vertexFog ? (uint32_t) frame.fog.at( m.z, fogScale ) << 24 : 0; // (its fog in the offset colour's alpha)
-					if ( fades ) m.argb = ::faded( m.argb, frame.fog.at( m.z, fogScale ) );
-					if ( lit || offsetLit ) m.flags |= UNLIT; // (lit as it is first sent)
+				if ( seen ) {
+					Source source;
+					source.places = places; source.uvs = uvs; source.sts = sts; source.colors = colors;
+					source.constant = constantARGB; source.hue = hue;
+					source.own = !uniform && colors.data; source.hued = hued; source.paint = blendAlbedo && uniform;
+					source.unlit = lit || offsetLit;
+					source.clipped = ( past & NEAR_PLANE ) || blobbing || projecting;
+					source.fog = vertexFog || fades ? &frame.fog : NULL; source.vertexFog = vertexFog; source.fades = fades; source.fogScale = fogScale;
+					::prepare( source, clip, reached, placed, ::transformed.data(), ::extra.data() );
 				}
 
 				for ( uint32_t p = 0; seen && p < count; ++p ) {
@@ -1746,7 +1890,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					if ( sent ) { ++s.counts.headers; s.counts.vertices += sent; }
 				}
 				// its silhouette in the map
-				if ( caster && projecting ) {
+				const bool known = !posed || seen || mapped; // (its places this frame: a skinned one not skinned is off the maps)
+				if ( caster && projecting && known ) {
 					const auto& silhouette = ::silhouetteOf( *held, i, mesh.indirect.count, positions, indices, command.indices, stripMesh, reached );
 					// each corner along the light, flat, and which edges of the map it is past (a triangle wholly past one not sent)
 					static uf::stl::vector<pod::Vector2f> pixels;
@@ -1780,7 +1925,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					}
 				}
 				// its silhouette's depth in this frame's shadow map
-				if ( caster && mapping && making.valid ) {
+				if ( caster && mapping && making.valid && known ) {
 					const auto& silhouette = ::silhouetteOf( *held, i, mesh.indirect.count, positions, indices, command.indices, stripMesh, reached );
 					static uf::stl::vector<pod::Vector3f> corners;
 					if ( corners.size() < silhouette.corners.size() ) corners.resize( silhouette.corners.size() );

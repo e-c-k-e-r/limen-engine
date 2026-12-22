@@ -101,6 +101,19 @@ void uf::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod:
 	}
 }
 
+bool uf::mesh::Lighting::same( const Lighting& other ) const {
+	if ( lights.size() != other.lights.size() || shadowed != other.shadowed || scale != other.scale || scale2 != other.scale2 || cubed != other.cubed ) return false;
+	for ( int f = 0; cubed && f < 6; ++f ) if ( cube[f] != other.cube[f] ) return false;
+	for ( size_t k = 0; k < lights.size(); ++k ) {
+		const auto& a = lights[k];
+		const auto& b = other.lights[k];
+		if ( a.position != b.position || a.direction != b.direction || a.color != b.color || a.inverseRadius2 != b.inverseRadius2 ) return false;
+		if ( a.cosOuter != b.cosOuter || a.cosInner != b.cosInner || a.exponent != b.exponent || a.directional != b.directional || a.falloff != b.falloff ) return false;
+		for ( int c = 0; c < 3; ++c ) if ( a.attenuation[c] != b.attenuation[c] ) return false;
+	}
+	return true;
+}
+
 namespace {
 	// a world-axes cube read along a direction, as at() reads one by a normal
 	pod::Vector3f readCube( const pod::Vector3f cube[6], const pod::Vector3f& d ) {

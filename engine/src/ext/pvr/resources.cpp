@@ -254,7 +254,7 @@ uf::renderer::MeshId ext::pvr::registerMesh( const uf::Mesh& mesh ) {
 bool ext::pvr::updateMesh( uf::renderer::MeshId id, const uf::Mesh& mesh ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
-	if ( auto* m = s.meshes.get( id ) ) { m->mesh = &mesh; m->reached.clear(); m->normals.clear(); m->strips.clear(); m->silhouettes.clear(); ++s.drawn; }
+	if ( auto* m = s.meshes.get( id ) ) { m->mesh = &mesh; m->reached.clear(); m->normals.clear(); m->strips.clear(); m->silhouettes.clear(); ++m->version; ++s.drawn; }
 	return false; // (each frame reads it as it is: nothing recorded)
 }
 void ext::pvr::destroyMesh( uf::renderer::MeshId id ) {

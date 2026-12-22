@@ -8,6 +8,7 @@
 #include <uf/utils/raster/raster.h>
 #include <uf/utils/mesh/mesh.h>
 #include <uf/utils/mesh/skinning.h>
+#include <uf/utils/mesh/lighting.h>
 #include <uf/utils/image/image.h>
 #include <mutex>
 
@@ -75,12 +76,21 @@ namespace ext {
 			// triangles of them
 			struct Silhouette { uf::stl::vector<uint32_t> corners, triangles; };
 			uf::stl::vector<Silhouette> silhouettes;
+			uint32_t version = 1; // one more each time it is updated
 		};
 		struct Drawable {
 			uf::renderer::SceneId scene = 0;
 			uf::renderer::MeshId mesh = 0;
 			uf::renderer::DrawState state;
 			uf::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), read instead of the mesh's; none yet: not drawn
+			// each draw's instances' vertices' light as last lit (uf::mesh::displayedRGB, its top byte set once lit), kept while what lights them is the same:
+			// its draw of its mesh as it was, its lights as they are read in its object's space (so its transform's too)
+			struct Lit { uf::mesh::Lighting by; uint32_t version = 0, draw = ~0u, pose = 0; uf::stl::vector<uint32_t> light; };
+			uf::stl::vector<Lit> lit;
+			// each draw's instances' places (and normals) as last skinned, of one skinned less often than each frame (settings::skinFarEvery): the frame it was
+			// skinned, of its draw of its mesh as it was, and how many times (its light is kept while they are the same: Lit::pose)
+			struct Posed { uint32_t version = 0, draw = ~0u, frame = 0, skinned = 0; bool turned = false; uf::stl::vector<pod::Vector3f> positions, normals; };
+			uf::stl::vector<Posed> posed;
 		};
 		constexpr uint32_t LIGHTS = 4; // a draw's strongest, lit on its vertices: its caps' `lights`, the encoder's own whatever backend is current
 		// engine.ext.pvr, read before initialize
@@ -106,6 +116,10 @@ namespace ext {
 			enum class Shadows : uint8_t { OFF, BLOB, VOLUMES, PROJECTED, MAPS };
 			extern Shadows shadows; // "off", "blob", "volumes", "projected", "maps"
 			extern float shadowScale;
+			// (skin.farEvery, skin.farDistance) a skinned model further than skinFarDistance metres from the eye skinned again every skinFarEvery frames, drawn
+			// as it was last skinned between (1: every frame, as a near one)
+			extern uint32_t skinFarEvery;
+			extern float skinFarDistance;
 			// a mode by its name (false: none of them, `out` as it was)
 			bool lightingOf( const uf::stl::string& name, Lighting& out );
 			bool shadowsOf( const uf::stl::string& name, Shadows& out );

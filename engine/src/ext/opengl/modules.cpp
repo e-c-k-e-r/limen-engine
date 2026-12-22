@@ -41,7 +41,7 @@ namespace {
 				auto& out = graphic.skinned[instanceID];
 				// (created, or grown: its draws are recorded again, to point at it)
 				if ( out.size() < inputs.vertex.count ) { out.resize( inputs.vertex.count ); ext::opengl::states::rebuild = true; }
-				skin.apply( d, command, joints, jointCount, (size_t) instances[instanceID].jointID, out.data(), out.size() );
+				skin.apply( d, joints, jointCount, (size_t) instances[instanceID].jointID, out.data(), out.size() );
 			}
 		}
 	}

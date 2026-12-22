@@ -37,6 +37,8 @@ bool ext::pvr::settings::shadowsOf( const uf::stl::string& name, Shadows& out ) 
 	return false;
 }
 float ext::pvr::settings::shadowScale = 0.5f;
+uint32_t ext::pvr::settings::skinFarEvery = 1;
+float ext::pvr::settings::skinFarDistance = 10.0f;
 
 #if !UF_ENV_DREAMCAST
 // the shadow map first, into its texture as the PVR writes one (16-bit rows), then the frame that reads it
@@ -312,6 +314,8 @@ namespace {
 			ext::pvr::settings::lightingOf( json["lighting"].as<uf::stl::string>( "" ), ext::pvr::settings::lighting );
 			ext::pvr::settings::shadowsOf( json["shadows"].as<uf::stl::string>( "" ), ext::pvr::settings::shadows );
 			ext::pvr::settings::shadowScale = std::clamp( json["shadowScale"].as<float>( ext::pvr::settings::shadowScale ), 0.0f, 1.0f );
+			ext::pvr::settings::skinFarEvery = std::max<uint32_t>( 1, json["skin"]["farEvery"].as<uint32_t>( ext::pvr::settings::skinFarEvery ) );
+			ext::pvr::settings::skinFarDistance = std::max( 0.0f, json["skin"]["farDistance"].as<float>( ext::pvr::settings::skinFarDistance ) );
 		},
 		.initialize = initialize,
 		.tick = tick,
@@ -384,10 +388,15 @@ namespace {
 		if ( what == "shadows" ) return ext::pvr::settings::shadowsOf( value, ext::pvr::settings::shadows ) ? "shadows " + value : "error: shadows are off, blob, volumes, projected or maps";
 		if ( what == "lighting" ) return ext::pvr::settings::lightingOf( value, ext::pvr::settings::lighting ) ? "lighting " + value : "error: lighting is flat, ambient, directional or vertex";
 		if ( what == "scale" && !value.empty() ) { ext::pvr::settings::shadowScale = std::clamp( (float) std::atof( value.c_str() ), 0.0f, 1.0f ); return FMT_FORMAT( "shadow scale {}", ext::pvr::settings::shadowScale ); }
-		return "usage: pvr [shadows <mode> | lighting <mode> | scale <0..1>]";
+		if ( what == "skin" && !value.empty() ) {
+			ext::pvr::settings::skinFarEvery = (uint32_t) std::max( 1, std::atoi( value.c_str() ) );
+			if ( arguments.size() > 2 ) ext::pvr::settings::skinFarDistance = std::max( 0.0f, (float) std::atof( arguments[2].c_str() ) );
+			return FMT_FORMAT( "skinned past {} m every {} frames", ext::pvr::settings::skinFarDistance, ext::pvr::settings::skinFarEvery );
+		}
+		return "usage: pvr [shadows <mode> | lighting <mode> | scale <0..1> | skin <every> [<distance>]]";
 	}
 	static uf::StaticInitialization pvrCommand( []{
-		uf::console::registerCommand( "pvr", "The PVR backend: `pvr` (what it holds and its last frame), `pvr shadows off|blob|volumes|projected|maps`, `pvr lighting flat|ambient|directional|vertex`, `pvr scale <0..1>` (a shadow's darkness): the next frame's", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string { return ::command( arguments ); } );
+		uf::console::registerCommand( "pvr", "The PVR backend: `pvr` (what it holds and its last frame), `pvr shadows off|blob|volumes|projected|maps`, `pvr lighting flat|ambient|directional|vertex`, `pvr scale <0..1>` (a shadow's darkness), `pvr skin <every> [<metres>]` (a skinned model past the metres skinned every so many frames): the next frame's", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string { return ::command( arguments ); } );
 	} );
 }
 

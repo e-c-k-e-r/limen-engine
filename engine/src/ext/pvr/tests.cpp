@@ -458,6 +458,7 @@ TEST(PVRReference_PunchThroughTestsTheTexelTimesTheVertex, {
 #include "backend.h"
 #include <uf/engine/graph/graph.h>
 #include "../../engine/ext/light/behavior.h"
+#include <functional>
 namespace {
 	// how many triangles of no area (under 0.01 px²) a list's strips have: one draws a bright line on the console
 	size_t flatTriangles( const ext::pvr::ParameterList& sent ) {
@@ -732,9 +733,11 @@ namespace {
 		mesh.updateDescriptor();
 		return mesh;
 	}
-	// boxes (each its own instance, object and material; one flat in y is its top face only) drawn `frames` times with the shadows given (the last returned)
+	// boxes (each its own instance, object and material; one flat in y is its top face only) drawn `frames` times with the shadows given (the last returned);
+	// its lights a sun straight down, or as `lightsAt` makes them before each frame (its second entry empty: none past it)
 	struct Box { pod::Vector3f lo, hi; pod::Vector4f color = { 1, 1, 1, 1 }; bool blended = false, additive = false; };
-	uf::raster::Buffer<uint32_t> drawnScene( const char* shadows, const uf::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const uf::renderer::ViewSettings* settings = NULL ) {
+	using LightsAt = std::function<void( int frame, pod::Light lights[2] )>;
+	uf::raster::Buffer<uint32_t> drawnScene( const char* shadows, const uf::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const uf::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {} ) {
 		ext::pvr::vram::initialize();
 		auto& s = ext::pvr::state();
 		const auto scene = ext::pvr::createScene();
@@ -780,6 +783,11 @@ namespace {
 		if ( settings ) ext::pvr::setSettings( viewId, *settings );
 		ext::pvr::Frame frame;
 		for ( int f = 0; f < frames; ++f ) {
+			if ( lightsAt ) {
+				for ( auto& l : lights ) l = {};
+				lightsAt( f, lights );
+				ext::pvr::uploadArray( scene, uf::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
+			}
 			ext::pvr::begin( s, frame );
 			frame.width = frame.height = 96;
 			ext::pvr::encode( s, *s.views.get( viewId ), frame );
@@ -893,6 +901,30 @@ TEST(PVRBackend_AnAdditiveDrawAddsToWhatIsBehindAndFadesInFog, {
 	EXPECT_LT( faded & 255, 40u );
 	EXPECT_LT( ( faded >> 16 ) & 255, 40u );
 	EXPECT_GT( ( drawnScene( "off", { far }, { 0, 1, -2 }, { 0, 1, 10 } ).at( 48, 30 ) >> 16 ) & 255, 100u ); // (red without the fog)
+})
+
+// what is lit keeps its light while its lights are as they were, and is lit again when one changes (its colour, where it is, gone): a few frames end as
+// one frame under the last frame's lights draws
+TEST(PVRBackend_KeptLightIsLitAgainWhenItsLightsChange, {
+	const uf::stl::vector<Box> boxes = { { { -6, 0, -6 }, { 6, 0, 6 } }, { { -0.5f, 1, -0.5f }, { 0.5f, 1.5f, 0.5f }, { 1, 1, 1, 1 } } };
+	const pod::Vector3f eye = { 0, 3, -3 }, at = { 0, 0.5f, 0 };
+	struct Lamp { pod::Vector3f at, color; };
+	const auto lamps = []( const uf::stl::vector<Lamp>& frames ) {
+		return [frames]( int frame, pod::Light lights[2] ) {
+			const auto& lamp = frames[std::min<size_t>( frame, frames.size() - 1 )];
+			if ( lamp.color == pod::Vector3f{} ) return; // (none)
+			lights[0].type = -ext::LightBehavior::POINT; lights[0].position = lamp.at; lights[0].color = lamp.color; lights[0].intensity = 6; lights[0].range = 12;
+		};
+	};
+	const Lamp white = { { 0, 3, 0 }, { 1, 1, 1 } }, red = { { 0, 3, 0 }, { 1, 0.2f, 0.1f } }, moved = { { 2, 2, -1 }, { 1, 0.2f, 0.1f } }, none = { {}, {} };
+	const auto once = [&]( const Lamp& lamp ) { return drawnScene( "off", boxes, eye, at, 1, NULL, lamps( { lamp } ) ); };
+	const auto same = []( const uf::raster::Buffer<uint32_t>& a, const uf::raster::Buffer<uint32_t>& b ) { return a.data == b.data; };
+	EXPECT_FALSE( same( once( white ), once( red ) ) );
+	EXPECT_FALSE( same( once( red ), once( moved ) ) );
+	EXPECT_TRUE( same( drawnScene( "off", boxes, eye, at, 3, NULL, lamps( { white, white, white } ) ), once( white ) ) );
+	EXPECT_TRUE( same( drawnScene( "off", boxes, eye, at, 3, NULL, lamps( { white, white, red } ) ), once( red ) ) );
+	EXPECT_TRUE( same( drawnScene( "off", boxes, eye, at, 4, NULL, lamps( { white, white, red, moved } ) ), once( moved ) ) );
+	EXPECT_TRUE( same( drawnScene( "off", boxes, eye, at, 3, NULL, lamps( { white, white, none } ) ), once( none ) ) );
 })
 
 // shadow volumes: a caster is darkened in another's (a box under a higher one), not in its own

@@ -76,6 +76,8 @@ namespace uf {
 			// then which of them a shadow map is of (its place in LIGHTS; -1, or folded into the cube: none)
 			void shadow( int32_t source ) { shadowed = -1; for ( size_t k = 0; k < lights.size(); ++k ) if ( lights[k].source == source ) shadowed = (int32_t) k; }
 			bool empty() const { return lights.empty() && !cubed; }
+			// whether at() gives what another's gives at every vertex (what it reads the same)
+			bool same( const Lighting& other ) const;
 			// the light at a vertex: its position and normal (of any length) in its object's space; `visibility`: how much of the shadowed light reaches it
 			FORCE_INLINE pod::Vector3f at( const pod::Vector3f& position, const pod::Vector3f& normal, float visibility = 1.0f ) const {
 				using namespace uf::mesh::lighting;
@@ -139,10 +141,14 @@ namespace uf {
 			const int32_t i = (int32_t) ( light * uf::mesh::lighting::inverseRoot( light ) * uf::mesh::lighting::DISPLAYED_STEPS + 0.5f );
 			return uf::mesh::lighting::displayedTable[i > 1023 ? 1023 : i];
 		}
-		// a packed ARGB colour lit: each channel times its light as displayed, the alpha kept (c v / 255 rounded, by shifts: the SH4 divides in software)
-		FORCE_INLINE uint32_t displayed( const pod::Vector3f& light, uint32_t argb ) {
+		// a light as displayed, packed as a colour's channels are (red 16, green 8, blue 0)
+		FORCE_INLINE uint32_t displayedRGB( const pod::Vector3f& light ) { return (uint32_t) displayed( light.x ) << 16 | (uint32_t) displayed( light.y ) << 8 | displayed( light.z ); }
+		// a packed ARGB colour lit by a light as displayedRGB packs it: each channel times its light, the alpha kept (c v / 255 rounded, by shifts: the SH4 divides
+		// in software)
+		FORCE_INLINE uint32_t lit( uint32_t argb, uint32_t rgb ) {
 			auto times = []( uint32_t c, uint32_t v ) { const uint32_t t = c * v + 128; return ( t + ( t >> 8 ) ) >> 8; };
-			return ( argb & 0xFF000000u ) | ( times( ( argb >> 16 ) & 255, displayed( light.x ) ) << 16 ) | ( times( ( argb >> 8 ) & 255, displayed( light.y ) ) << 8 ) | times( argb & 255, displayed( light.z ) );
+			return ( argb & 0xFF000000u ) | ( times( ( argb >> 16 ) & 255, ( rgb >> 16 ) & 255 ) << 16 ) | ( times( ( argb >> 8 ) & 255, ( rgb >> 8 ) & 255 ) << 8 ) | times( argb & 255, rgb & 255 );
 		}
+		FORCE_INLINE uint32_t displayed( const pod::Vector3f& light, uint32_t argb ) { return lit( argb, displayedRGB( light ) ); }
 	}
 }

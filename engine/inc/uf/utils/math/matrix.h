@@ -57,10 +57,6 @@ namespace uf {
 	namespace matrix {
 		extern bool UF_API reverseInfiniteProjection;
 
-		// one matrix over a list of what it moves, weighted into `out`: out[vertices[i]] += ( matrix x ( positions[vertices[i]], w ) ).xyz * weights[i]
-		// (a joint over its vertices: the matrix loaded once, the SH4's XMTRX for ftrv, SSE's columns; w 0: directions, its turn only)
-		void UF_API transformWeighted( const pod::Matrix4t<float>& matrix, const pod::Vector3t<float>* positions, const uint32_t* vertices, const float* weights, size_t count, pod::Vector3t<float>* out, float w = 1.0f );
-
 		template<typename T=NUM> /*FORCE_INLINE*/ pod::Matrix4t<T> /*UF_API*/ identity();
 
 		template<typename T=NUM> /*FORCE_INLINE*/ pod::Matrix4t<T> /*UF_API*/ initialize( const T* );
