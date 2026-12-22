@@ -1,9 +1,9 @@
 #include <uf/utils/io/fmt.h>
-#include <uf/utils/io/iostream.h>
 
 #include <uf/utils/hook/hook.h>
 #include <uf/utils/io/console.h>
 
+#include <mutex>
 #include <sstream>
 
 /*
@@ -18,6 +18,9 @@ namespace {
 		{ "scene", uf::io::category::Scene }, { "render", uf::io::category::Render }, { "audio", uf::io::category::Audio }, { "input", uf::io::category::Input },
 		{ "memory", uf::io::category::Memory }, { "thread", uf::io::category::Thread },
 	};
+	// what has been logged, kept for the shutdown flush; workers log beside the main thread, so under a lock
+	std::mutex historyMutex;
+	uf::stl::vector<uf::stl::string> history;
 }
 uint32_t uf::io::debugCategories = ~0u;
 size_t uf::io::categoryCount() { return sizeof(categories) / sizeof(categories[0]); }
@@ -40,7 +43,10 @@ uf::stl::string uf::io::describeCategories() {
 
 uf::stl::string uf::io::log( const uf::stl::string& category, const uf::stl::string& file, const uf::stl::string& function, size_t line, const uf::stl::string& message ) {
 	auto string = FMT_FORMAT("[{}] [{}:{}@{}]: {}", category, file, function, line, message);
-	uf::iostream.pushHistory(string);
+	{
+		std::lock_guard<std::mutex> lock( historyMutex );
+		history.emplace_back( string );
+	}
 #if 1 || !UF_ENV_DREAMCAST
 	::fmt::print("{}\n", string);
 	fflush(stdout);
@@ -49,4 +55,8 @@ uf::stl::string uf::io::log( const uf::stl::string& category, const uf::stl::str
 	uf::console::print( string );
 
 	return string;
+}
+uf::stl::vector<uf::stl::string> uf::io::logHistory() {
+	std::lock_guard<std::mutex> lock( historyMutex );
+	return history;
 }

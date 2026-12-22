@@ -57,7 +57,7 @@ uf::graph::MeshState uf::graph::meshState( uf::Object& root, int32_t meshID ) {
 	return found == residency.meshes.end() ? MESH_RESIDENT : MeshState( found->second );
 }
 
-bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string* why, const pod::World* world ) {
+bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string* why, const uf::physics::World* world ) {
 	const auto& model = uf::graph::modelOf( root );
 	if ( meshID < 0 || meshID >= (int32_t) model.meshes.size() ) return refuse( why, "no such mesh" );
 	auto& holder = uf::graph::holderOf( root );
@@ -89,11 +89,11 @@ bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string*
 		if ( 0 <= node.skin ) return refuse( why, "skinned" );
 		// a body built from its mesh; one with a collision model uses that
 		const auto* entity = uf::graph::entityOf( root, (int32_t) index );
-		const bool meshBody = entity && entity->hasComponent<uf::ObjectBehavior::Metadata>() && entity->getComponent<uf::ObjectBehavior::Metadata>().physics.ofItsMesh();
+		const bool meshBody = entity && entity->hasComponent<uf::ObjectBehavior::Metadata>() && uf::ObjectBehavior::ofItsMesh( entity->getComponent<uf::ObjectBehavior::Metadata>().physics );
 		if ( meshBody && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
 	}
 	// every object of it hidden, in any graph, none of the world or of what the grid and physics read
-	auto& drawables = uf::drawable::drawables();
+	auto& drawables = uf::drawable::current();
 	std::lock_guard<std::mutex> drawn( *drawables.mutex );
 	for ( auto& item : drawables.items ) {
 		if ( !item.entity || !item.object ) continue;
@@ -101,11 +101,11 @@ bool uf::graph::canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string*
 		if ( entity.getComponent<pod::Drawable>().key != model.meshes[meshID] ) continue;
 		if ( !uf::renderer::isHidden( item.object ) ) return refuse( why, "shown" );
 		if ( entity.getComponent<pod::Drawable>().still ) return refuse( why, "static" ); // the world's, the sky's, an overrides.still
-		if ( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ).ofItsMesh() && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
+		if ( uf::ObjectBehavior::ofItsMesh( uf::ObjectBehavior::physicsOf( entity.as<uf::Object>() ) ) && uf::graph::colliderOf( model, key ).empty() ) return refuse( why, "mesh body" );
 	}
 	// a body using it as a collider, however created: the step reads its triangles
-	const pod::World* asked = world;
-	if ( !asked && !uf::scene::scenes.empty() && uf::scene::getCurrentScene().hasComponent<pod::World>() ) asked = &uf::scene::getCurrentScene().getComponent<pod::World>();
+	const uf::physics::World* asked = world;
+	if ( !asked && !uf::scene::scenes.empty() && uf::scene::current().hasComponent<uf::physics::World>() ) asked = &uf::scene::current().getComponent<uf::physics::World>();
 	bool unknown = false;
 	if ( asked && uf::physics::references( *asked, mesh, &unknown ) ) return refuse( why, unknown ? "physics busy" : "mesh body" );
 	return true;
@@ -124,7 +124,7 @@ bool uf::graph::evictMesh( uf::Object& root, int32_t meshID ) {
 	// not drawn until requested, its graphics freed once frames using them are done; its objects keep their rows
 	if ( auto id = drawn.meshIds.find( key ); id != drawn.meshIds.end() ) uf::renderer::undrawMesh( id->second );
 	{
-		auto& drawables = uf::drawable::drawables();
+		auto& drawables = uf::drawable::current();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
 		for ( auto& item : drawables.items ) if ( item.entity && item.entity->getComponent<pod::Drawable>().key == model.meshes[meshID] ) item.entity->getComponent<pod::Drawable>().drawn = false;
 	}
@@ -213,7 +213,7 @@ void graphdetail::meshArrived( uf::Object& root, int32_t meshID ) {
 	residency.meshes.erase( model.meshes[meshID] );
 	// show those asked to be shown while it was away
 	{
-		auto& drawables = uf::drawable::drawables();
+		auto& drawables = uf::drawable::current();
 		std::lock_guard<std::mutex> drawn( *drawables.mutex );
 		for ( auto& item : drawables.items ) {
 			if ( !item.entity || !item.object ) continue;

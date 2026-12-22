@@ -20,8 +20,8 @@ TEST(Image_AnImageThatOneOfTheSameNameReplacesIsFreed, {
 	if ( !uf::renderer::backend ) return; // no renderer to make a texture with
 
 	uf::graph::Resources target, incoming;
-	uf::Image image;
-	image.loadFromBuffer( pod::Image::container_t( 4 * 4 * 4, 0 ), { 4, 4 }, 8, 4 );
+	pod::Image image;
+	uf::image::load( image, pod::Image::container_t( 4 * 4 * 4, 0 ), { 4, 4 }, 8, 4 );
 	for ( const char* name : { "replaced", "shared", "alone" } ) {
 		target.images[name].texture = uf::renderer::createTexture( image, uf::renderer::TextureDesc{} );
 		EXPECT_TRUE( target.images[name].texture != 0 );
@@ -46,12 +46,12 @@ TEST(Image_AnImageOfTheSamePixelsIsTheOneThatIsThereForBoth, {
 	uf::graph::Resources target, incoming;
 	uf::stl::vector<uint8_t> pixels( 4 * 4 * 4, 7 ), other( 4 * 4 * 4, 9 );
 	for ( const char* name : { "same", "different" } ) {
-		target.images[name].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+		uf::image::load( target.images[name].data, pixels, { 4, 4 }, 8, 4 );
 		target.images[name].desc.srgb = true;
 		target.images[name].texture = uf::renderer::createTexture( target.images[name].data, target.images[name].desc );
 	}
-	incoming.images["same"].data.loadFromBuffer( pixels, { 4, 4 }, 8, 4 ); // a model that is in the scene twice
-	incoming.images["different"].data.loadFromBuffer( other, { 4, 4 }, 8, 4 ); // another picture of that name
+	uf::image::load( incoming.images["same"].data, pixels, { 4, 4 }, 8, 4 ); // a model that is in the scene twice
+	uf::image::load( incoming.images["different"].data, other, { 4, 4 }, 8, 4 ); // another picture of that name
 
 	size_t shared = 0;
 	EXPECT_EQ( uf::graph::releaseReplacedImages( target, incoming, &shared ), (size_t) 1 ); // the different one is freed...
@@ -69,12 +69,12 @@ TEST(Image_TheRegistrysImagesAreUploadedAgainAsTheyWereDescribed, {
 	if ( !uf::renderer::backend ) return;
 
 	uf::graph::Resources resources;
-	resources.images["flat"].data.loadFromBuffer( pod::Image::container_t( 4 * 4 * 4, 3 ), { 4, 4 }, 8, 4 );
+	uf::image::load( resources.images["flat"].data, pod::Image::container_t( 4 * 4 * 4, 3 ), { 4, 4 }, 8, 4 );
 	resources.images["flat"].desc.srgb = true;
 	resources.images["flat"].desc.filter = uf::renderer::TextureFilter::NEAREST;
 	resources.images["cube"].kind = uf::renderer::TextureKind::CUBE; // six faces stacked down the image
 	resources.images["cube"].desc.layers = 6;
-	resources.images["cube"].data.loadFromBuffer( pod::Image::container_t( 4 * 24 * 4, 5 ), { 4, 24 }, 8, 4 );
+	uf::image::load( resources.images["cube"].data, pod::Image::container_t( 4 * 24 * 4, 5 ), { 4, 24 }, 8, 4 );
 	resources.images["streamed"].texture = 77; // pixels not loaded yet; its texture was lost with the renderer
 	resources.images["streamed"].detail = 2;
 

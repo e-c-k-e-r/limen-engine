@@ -6,11 +6,11 @@ namespace binds {
 	float index( const pod::Matrix4f& self, const size_t& index ) {
 		return self[index];
 	}
-	pod::Matrix4f translate( const pod::Vector3f& v ) {
-		return uf::matrix::translate( uf::matrix::identity(), v );
+	pod::Matrix4f translate( const pod::Matrix4f& self, const pod::Vector3f& v ) {
+		return uf::matrix::translate( self, v );
 	}
-	pod::Matrix4f scale( const pod::Vector3f& v ) {
-		return uf::matrix::scale( uf::matrix::identity(), v );
+	pod::Matrix4f scale( const pod::Matrix4f& self, const pod::Vector3f& v ) {
+		return uf::matrix::scale( self, v );
 	}
 	pod::Matrix4f multiply( const pod::Matrix4f& left, const pod::Matrix4f& right ) {
 		return uf::matrix::multiply( left, right );

@@ -6,13 +6,14 @@
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/memory/key_map.h>
 #include <uf/utils/singletons/pre_main.h>
+#include <functional>
 
 // unit tests: TEST(Name, { EXPECT_*(...) }) registers at static init
 // run with `test [filter]` or UF_UNIT_TESTS=1
 #define UF_EXPECT_(OK, KIND, ...) { \
 		bool _ok = (OK); \
-		uf::unitTests::expect( _ok ); \
-		if ( !_ok ) uf::unitTests::fail( FMT_FORMAT("{}:{}: {}", __FILE__, __LINE__, KIND) + FMT_FORMAT(__VA_ARGS__) ); \
+		uf::unit_test::expect( _ok ); \
+		if ( !_ok ) uf::unit_test::fail( FMT_FORMAT("{}:{}: {}", __FILE__, __LINE__, KIND) + FMT_FORMAT(__VA_ARGS__) ); \
 	}
 
 #define EXPECT_TRUE(expr) UF_EXPECT_( (expr), "EXPECT_TRUE", "({}) was false", #expr )
@@ -30,7 +31,7 @@
 		__VA_ARGS__;\
 	};\
 	static uf::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
-		uf::unitTests::tests[#name] = { true, 0, {}, TOKEN_PASTE(UNIT_TEST_, name) };\
+		uf::unit_test::add( #name, TOKEN_PASTE(UNIT_TEST_, name) );\
 	});\
 
 // one that runs only when `condition` holds as the tests run (what the renderer in use can do, data that is there), skipped otherwise
@@ -39,26 +40,12 @@
 		__VA_ARGS__;\
 	};\
 	static uf::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
-		uf::unitTests::tests[#name] = { true, 0, {}, TOKEN_PASTE(UNIT_TEST_, name), []{ return bool( condition ); } };\
+		uf::unit_test::add( #name, TOKEN_PASTE(UNIT_TEST_, name), []{ return bool( condition ); } );\
 	});\
 
-namespace pod {
-	struct UnitTest {
-		typedef std::function<void()> function_t;
-
-		bool passes = true; // false once any expectation failed
-		size_t expectations = 0;
-		uf::stl::vector<uf::stl::string> failures;
-		pod::UnitTest::function_t function;
-		std::function<bool()> when; // (none: always)
-	};
-}
-
 namespace uf {
-	namespace unitTests {
-		extern UF_API uf::stl::string current;
-		extern UF_API uf::stl::KeyMap<pod::UnitTest> tests;
-
+	namespace unit_test {
+		void UF_API add( const uf::stl::string& name, void (*function)(), std::function<bool()> when = {} );
 		void UF_API expect( bool ok );
 		void UF_API fail( const uf::stl::string& message );
 

@@ -81,7 +81,7 @@ namespace binds {
 				const auto& event = events[i];
 				ext::lua::pushDescribed( L, ::collisionProperties(), &event );
 				for ( const auto& [ key, of ] : { std::pair{ "a", event.a }, std::pair{ "b", event.b } } ) {
-					ext::lua::native::pushRef<pod::PhysicsBody>( L, of, of && of->object ? of->object->getUid() : 0 ); // (a reference into its entity: none once it is gone)
+					ext::lua::native::pushRef<pod::PhysicsBody>( L, of, of && of->object ? of->object->uid() : 0 ); // (a reference into its entity: none once it is gone)
 					lua_setfield( L, -2, key );
 				}
 				lua_rawseti( L, -2, (int) i + 1 );
@@ -153,31 +153,31 @@ namespace binds {
 		}
 	}
 	namespace constraint {
-		void setLimits( pod::Constraint& self, float lower, float upper ) {
+		void setConstraintLimits( pod::Constraint& self, float lower, float upper ) {
 			return uf::physics::setConstraintLimits( self, lower, upper );
 		}
-		pod::Constraint& asBallSocket( pod::Constraint& self, const pod::Vector3f& joint ) {
+		pod::Constraint& constrainBallSocket( pod::Constraint& self, const pod::Vector3f& joint ) {
 			return uf::physics::constrainBallSocket( self, joint );
 		}
-		pod::Constraint& asConeTwist( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis, sol::optional<float> swingLimit, sol::optional<float> twistLimit ) {
+		pod::Constraint& constrainConeTwist( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis, sol::optional<float> swingLimit, sol::optional<float> twistLimit ) {
 			return uf::physics::constrainConeTwist( self, joint, axis, swingLimit.value_or(M_PI / 4.0f), twistLimit.value_or(M_PI / 8.0f) );
 		}
-		pod::Constraint& asDistance( pod::Constraint& self, const pod::Vector3f& pA, const pod::Vector3f& pB, sol::optional<bool> isRope ) {
+		pod::Constraint& constrainDistance( pod::Constraint& self, const pod::Vector3f& pA, const pod::Vector3f& pB, sol::optional<bool> isRope ) {
 			return uf::physics::constrainDistance( self, pA, pB, isRope.value_or(false) );
 		}
-		pod::Constraint& asHinge( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis ) {
+		pod::Constraint& constrainHinge( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis ) {
 			return uf::physics::constrainHinge( self, joint, axis );
 		}
-		pod::Constraint& asMotor( pod::Constraint& self, float targetVelocity, float maxForceOrTorque ) {
+		pod::Constraint& constrainMotor( pod::Constraint& self, float targetVelocity, float maxForceOrTorque ) {
 			return uf::physics::constrainMotor( self, targetVelocity, maxForceOrTorque );
 		}
-		pod::Constraint& asSlider( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis, float lowerLimit, float upperLimit ) {
+		pod::Constraint& constrainSlider( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis, float lowerLimit, float upperLimit ) {
 			return uf::physics::constrainSlider( self, joint, axis, lowerLimit, upperLimit );
 		}
-		pod::Constraint& asSpring( pod::Constraint& self, const pod::Vector3f& pA, const pod::Vector3f& pB, float stiffness, float damping ) {
+		pod::Constraint& constrainSpring( pod::Constraint& self, const pod::Vector3f& pA, const pod::Vector3f& pB, float stiffness, float damping ) {
 			return uf::physics::constrainSpring( self, pA, pB, stiffness, damping );
 		}
-		pod::Constraint& asWeld( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis ) {
+		pod::Constraint& constrainWeld( pod::Constraint& self, const pod::Vector3f& joint, const pod::Vector3f& axis ) {
 			return uf::physics::constrainWeld( self, joint, axis );
 		}
 	}
@@ -317,15 +317,15 @@ namespace {
 				.global( "PhysicsBody" )
 				.done();
 			Class<pod::Constraint>( L, "Constraint" )
-				.method<&binds::constraint::setLimits>( "setLimits" )
-				.method<&binds::constraint::asBallSocket>( "asBallSocket" )
-				.method<&binds::constraint::asConeTwist>( "asConeTwist" )
-				.method<&binds::constraint::asDistance>( "asDistance" )
-				.method<&binds::constraint::asHinge>( "asHinge" )
-				.method<&binds::constraint::asMotor>( "asMotor" )
-				.method<&binds::constraint::asSlider>( "asSlider" )
-				.method<&binds::constraint::asSpring>( "asSpring" )
-				.method<&binds::constraint::asWeld>( "asWeld" )
+				.method<&binds::constraint::setConstraintLimits>( "setConstraintLimits" )
+				.method<&binds::constraint::constrainBallSocket>( "constrainBallSocket" )
+				.method<&binds::constraint::constrainConeTwist>( "constrainConeTwist" )
+				.method<&binds::constraint::constrainDistance>( "constrainDistance" )
+				.method<&binds::constraint::constrainHinge>( "constrainHinge" )
+				.method<&binds::constraint::constrainMotor>( "constrainMotor" )
+				.method<&binds::constraint::constrainSlider>( "constrainSlider" )
+				.method<&binds::constraint::constrainSpring>( "constrainSpring" )
+				.method<&binds::constraint::constrainWeld>( "constrainWeld" )
 				.method<&make<pod::Constraint>>( "new" )
 				.global( "Constraint" )
 				.done();

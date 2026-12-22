@@ -15,7 +15,7 @@ namespace {
 	const pod::GlyphSettings SETTINGS = { .alignment = "center", .font = "Coolvetica.ttf", .size = 64, .spread = 6, .padding = { 6, 6 } };
 
 	uf::stl::vector<uf::text::World> texts; // the frame's
-	uf::Atlas glyphs; // all of them: one font
+	pod::Atlas glyphs; // all of them: one font
 	uf::renderer::TextureId atlas = 0;
 }
 
@@ -27,15 +27,15 @@ void uf::text::drawWorld( const World& text ) {
 
 void uf::text::drawWorlds( float dt ) {
 	if ( uf::scene::scenes.empty() || ( ::texts.empty() && !::atlas ) ) { ::texts.clear(); return; } // (the atlas is created with the first text)
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& camera = scene.getCamera( scene.getController() );
-	const auto eye = uf::transform::flatten( camera.getTransform() ).position;
+	const auto eye = uf::transform::flatten( camera.transform ).position;
 	const float pixels = (float) SETTINGS.size;
 	const auto reference = uf::glyph::referenceSize();
 	const pod::Vector2f screen = { (float) uf::renderer::settings::width, (float) uf::renderer::settings::height };
 
 	bool dirty = false;
-	if ( !::glyphs.generated() ) {
+	if ( ::glyphs.image.pixels.empty() ) {
 		uf::stl::string ascii;
 		for ( char c = 32; c < 127; ++c ) ascii += c;
 		auto tokens = uf::glyph::parseTextTokens( ascii, { 0, 0, 0, 0 } );
@@ -71,8 +71,8 @@ void uf::text::drawWorlds( float dt ) {
 		dirty = uf::glyph::generateAtlas( wanted, SETTINGS, ::glyphs ) || dirty;
 	}
 	if ( dirty || !::atlas ) {
-		if ( ::atlas ) uf::renderer::updateTexture( ::atlas, ::glyphs.getAtlas() );
-		else ::atlas = uf::renderer::createTexture( ::glyphs.getAtlas(), uf::renderer::TextureUsage::COVERAGE );
+		if ( ::atlas ) uf::renderer::updateTexture( ::atlas, ::glyphs.image );
+		else ::atlas = uf::renderer::createTexture( ::glyphs.image, uf::renderer::TextureUsage::COVERAGE );
 	}
 
 	uf::stl::vector<uf::renderer::WorldGlyph> glyphs;
@@ -80,10 +80,10 @@ void uf::text::drawWorlds( float dt ) {
 	for ( const auto& p : placed ) {
 		const auto& g = p.glyph;
 		const auto hash = FMT_FORMAT( "{}", uf::glyph::hashSettings( g.code, SETTINGS ) );
-		const auto a = ::glyphs.mapUv( pod::Vector2f{ 0, 0 }, hash ), b = ::glyphs.mapUv( pod::Vector2f{ 1, 1 }, hash );
+		const auto a = uf::atlas::mapUv( ::glyphs, pod::Vector2f{ 0, 0 }, hash ), b = uf::atlas::mapUv( ::glyphs, pod::Vector2f{ 1, 1 }, hash );
 		glyphs.emplace_back( uf::renderer::WorldGlyph{ g.anchor, { g.box.x, g.box.y, g.box.w, g.box.h }, { a.x, a.y, b.x, b.y }, g.color, p.screen, p.depth } );
 	}
-	const auto view = camera.getView(), projection = camera.getProjection();
+	const auto view = uf::camera::view( camera ), projection = uf::camera::projection( camera );
 	uf::renderer::worldText( uf::renderer::WorldText{ glyphs, ::atlas, view, projection } );
 }
 #else

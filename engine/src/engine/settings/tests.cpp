@@ -72,7 +72,7 @@ TEST(Settings_ASetIsKeptAndHookedAndAResetTakesItOut, {
 
 	ext::json::Value heard;
 	uf::stl::string told;
-	size_t hook = uf::hooks.addHook( "settings:" + name, [&]( uf::settings::Changed& changed ){ told = changed.name; heard = uf::settings::get( changed.name ); } );
+	size_t hook = uf::hook::add( "settings:" + name, [&]( uf::settings::Changed& changed ){ told = changed.name; heard = uf::settings::get( changed.name ); } );
 	EXPECT_EQ( uf::settings::set( name, ::json( 3 ) ), uf::stl::string( "" ) );
 	EXPECT_EQ( uf::settings::get( name ).as<int>(), 3 );
 	EXPECT_TRUE( ext::json::isNull( uf::settings::fallback( name ) ) );
@@ -92,7 +92,7 @@ TEST(Settings_ASetIsKeptAndHookedAndAResetTakesItOut, {
 	uf::io::readAsString( saved, uf::settings::user );
 	EXPECT_TRUE( saved.find( name ) == uf::stl::string::npos );
 
-	uf::hooks.removeHook( "settings:" + name, hook );
+	uf::hook::remove( "settings:" + name, hook );
 	uf::config.erase( "tests" );
 	uf::settings::user = user;
 })
@@ -136,11 +136,11 @@ TEST(Settings_EveryChangeIsToldUnderChanged, {
 	const auto user = uf::settings::user;
 	uf::settings::user = "";
 	uf::stl::vector<uf::stl::string> heard;
-	size_t hook = uf::hooks.addHook( "settings:Changed", [&]( uf::settings::Changed& changed ){ heard.emplace_back( changed.name + "=" + ext::json::encode( uf::settings::get( changed.name ) ) ); } );
+	size_t hook = uf::hook::add( "settings:Changed", [&]( uf::settings::Changed& changed ){ heard.emplace_back( changed.name + "=" + ext::json::encode( uf::settings::get( changed.name ) ) ); } );
 	uf::settings::set( "tests.settings.family.a", ::json( 1 ) );
 	uf::settings::set( "tests.settings.family.a", ::json( 1 ) ); // (the same: nothing)
 	uf::settings::reset( "tests.settings.family.a" );
-	uf::hooks.removeHook( "settings:Changed", hook );
+	uf::hook::remove( "settings:Changed", hook );
 	EXPECT_EQ( (int) heard.size(), 2 );
 	if ( heard.size() == 2 ) { EXPECT_EQ( heard[0], uf::stl::string( "tests.settings.family.a=1" ) ); EXPECT_EQ( heard[1], uf::stl::string( "tests.settings.family.a=null" ) ); }
 	uf::config.erase( "tests" );
@@ -236,7 +236,7 @@ TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	uf::settings::add( { "tests.block", &Block::properties(), &block, "", [&]( const uf::property::Property& p ){ told.emplace_back( p.name ); } } );
 	uf::settings::add( { "tests.elsewhere", &Block::properties(), &elsewhere, "no such backend", {} } );
 	float heard = -1.0f;
-	size_t hook = uf::hooks.addHook( "settings:tests.block.apply.view", [&]( uf::settings::Changed& ){ heard = block.view; } ); // the struct is the truth
+	size_t hook = uf::hook::add( "settings:tests.block.apply.view", [&]( uf::settings::Changed& ){ heard = block.view; } ); // the struct is the truth
 	uf::stl::string name;
 	uf::renderer::restartAsked( name ); // (none asked before)
 
@@ -276,7 +276,7 @@ TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	EXPECT_EQ( uf::settings::set( "tests.block.name", ::json( "y" ), false ), uf::stl::string( "" ) );
 	EXPECT_EQ( calls, 1 );
 
-	uf::hooks.removeHook( "settings:tests.block.apply.view", hook );
+	uf::hook::remove( "settings:tests.block.apply.view", hook );
 	uf::settings::remove( &block );
 	uf::settings::remove( &elsewhere );
 	uf::config.erase( "tests" );

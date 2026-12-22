@@ -74,9 +74,9 @@ for k, _ in pairs( constraints ) do
 
 	constraint = bodyA:constrain( bodyB )
 	if swingLimit == nil or twistLimit == nil then
-		constraint:asHinge( joint, axis )
+		constraint:constrainHinge( joint, axis )
 	else
-		constraint:asConeTwist( joint, axis, swingLimit, twistLimit )
+		constraint:constrainConeTwist( joint, axis, swingLimit, twistLimit )
 	end
 
 	constraints[k] = constraint

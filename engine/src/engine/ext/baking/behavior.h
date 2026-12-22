@@ -54,11 +54,12 @@ namespace ext {
 			bool enabled = true;
 			bool active = false;
 
-			void loaded(); // derived state, once its description is read
 			enum Changes : uint32_t { BAKE = 1 }; // a root's `enabled`: redraws
 			static const uf::property::Table& properties();
 			// a root's `graph.baking.*` and `enabled`; size, folder and layers from its model; `graph.baking.resolution` is the importer's
 			static const uf::property::Table& ofGraph();
 		);
+		// derived state, once its description is read
+		void UF_API loaded( Metadata& );
 	}
 }

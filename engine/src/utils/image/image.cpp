@@ -2,7 +2,6 @@
 #include <uf/utils/math/quant.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/string/hash.h>
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/io/vfs.h>
 #include <fstream>
 #include <uf/utils/memory/memcpy.h>
@@ -441,7 +440,7 @@ void uf::image::convert( pod::Image& image, const uf::stl::string& from, const u
 */
 }
 pod::Image uf::image::overlay( const pod::Image& image, const pod::Image& top, const pod::Vector2ui& corner ) {
-	Image out = image;
+	pod::Image out = image;
 	for (size_t y = 0; y < top.size.y; ++y) {
 		for (size_t x = 0; x < top.size.x; ++x) {
 			size_t dstX = corner.x + x;
@@ -462,7 +461,7 @@ pod::Image uf::image::overlay( const pod::Image& image, const pod::Image& top, c
 	return out;
 }
 pod::Image uf::image::replace( const pod::Image& image, const pod::Image::pixel_t& from, const pod::Image::pixel_t& to ) {
-	Image out = image;
+	pod::Image out = image;
 	for ( auto i = 0; i < out.pixels.size(); i += out.channels ) {
 		if (out.pixels[i]   == from[0] &&
 			out.pixels[i+1] == from[1] &&
@@ -476,7 +475,7 @@ pod::Image uf::image::replace( const pod::Image& image, const pod::Image::pixel_
 	}
 	return out;
 }
-pod::Image uf::image::subImage( const pod::Image& image, const pod::Vector2ui& start, const pod::Vector2ui& end ) {
+pod::Image uf::image::crop( const pod::Image& image, const pod::Vector2ui& start, const pod::Vector2ui& end ) {
 	pod::Image out = image;
 	out.size = { end.x - start.x, end.y - start.y };
 	out.pixels.assign(out.size.x * out.size.y * image.channels, 0);
@@ -511,209 +510,6 @@ pod::Image uf::image::halve( const pod::Image& image ) {
 		}
 	}
 	return out;
-}
-
-uf::stl::string uf::Image::getFilename() const {
-	return this->filename;
-}
-void uf::Image::setFilename( const uf::stl::string& filename ) {
-	this->filename = filename;
-}
-
-// from file
-bool uf::Image::open( const uf::stl::string& filename, bool flip ) {
-	return uf::image::open( *this, filename, flip );
-}
-bool uf::Image::open( const uf::stl::vector<uint8_t>& buffer, const uf::stl::string& formatHint, bool flip ) {
-	return uf::image::open( *this, buffer, formatHint, flip );
-}
-void uf::Image::loadFromBuffer( const pod::Image::pixel_t::type_t* pointer, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip ) {
-	return uf::image::load( *this, pointer, size, bpp, channels, flip );
-}
-void uf::Image::loadFromBuffer( const pod::Image::container_t& container, const pod::Vector2ui& size, size_t bpp, size_t channels, bool flip ) {
-	return uf::image::load( *this, container, size, bpp, channels, flip );
-}
-void uf::Image::flip() {
-	return uf::image::flip( *this );
-}
-void uf::Image::padToPowerOfTwo(  ) {
-	return uf::image::padToPowerOfTwo( *this );
-}
-// from stream
-void uf::Image::open( const std::istream& stream ) {
-	//return uf::image::open( *this, stream );
-}
-// move from vector of pixels
-void uf::Image::move( pod::Image::container_t&& move, const pod::Vector2ui& size ) {
-	this->pixels = std::move(move);
-	this->size = size;
-}
-void uf::Image::move( uf::Image&& move ) {
-	this->pixels = std::move(move.pixels);
-	this->size = move.size;
-	this->bpp = move.bpp;
-	this->channels = move.channels;
-	this->filename = move.filename;
-	this->format = move.format;
-}
-// copy from vector of pixels
-void uf::Image::copy( const pod::Image::container_t& copy, const pod::Vector2ui& size ) {
-	this->pixels = copy;
-	this->size = size;
-}
-void uf::Image::copy( const uf::Image& copy ) {
-	this->pixels = copy.pixels;
-	this->size = copy.size;
-	this->bpp = copy.bpp;
-	this->channels = copy.channels;
-	this->filename = copy.filename;
-	this->format = copy.format;
-}
-// 	D-tor
-// empties pixel container
-void uf::Image::clear() {
-	uf::image::clear( *this );
-}
-pod::Image::container_t& uf::Image::getPixels() {
-	return this->pixels;	
-}
-const pod::Image::container_t& uf::Image::getPixels() const {
-	return this->pixels;	
-}
-pod::Image::pixel_t::type_t* uf::Image::getPixelsPtr() {
-//	return (this->pixels.empty() ? NULL : &this->pixels[0]);
-	return ( this->pixels.empty() ) ? NULL : &this->pixels[0];
-}
-const pod::Image::pixel_t::type_t* uf::Image::getPixelsPtr() const {
-//	return (this->pixels.empty() ? NULL : &this->pixels[0]);
-	return ( this->pixels.empty() ) ? NULL : &this->pixels[0];
-}
-pod::Vector2ui& uf::Image::getDimensions() {
-	return this->size;
-}
-const pod::Vector2ui& uf::Image::getDimensions() const {
-	return this->size;
-}
-size_t& uf::Image::getBpp() {
-	return this->bpp;
-}
-size_t uf::Image::getBpp() const {
-	return this->bpp;
-}
-size_t& uf::Image::getChannels() {
-	return this->channels;
-}
-size_t uf::Image::getChannels() const {
-	return this->channels;
-}
-size_t uf::Image::getFormat( bool srgb ) const {
-	return this->format;
-/*
-	auto format = this->format;
-
-	// for some reason i'm auto-deducing it here
-#if UF_USE_OPENGL
-	switch ( format ) {
-		case uf::renderer::enums::Format::R8_SRGB:
-		case uf::renderer::enums::Format::R8G8_SRGB:
-		case uf::renderer::enums::Format::R8G8B8_SRGB:
-		case uf::renderer::enums::Format::R8G8B8A8_SRGB:
-			srgb = true;
-		break;
-	}
-#endif
-
-	if ( this->format > 0 ) format = this->format;
-	else switch ( this->channels ) {
-		// R
-		case 1:
-			switch ( this->bpp ) {
-				case 8:  format = srgb ? uf::renderer::enums::Format::R8_SRGB : uf::renderer::enums::Format::R8_UNORM; break;
-				case 16: format = uf::renderer::enums::Format::R16_SFLOAT; break;
-				case 32: format = uf::renderer::enums::Format::R32_SFLOAT; break;
-				default: UF_EXCEPTION("unsupported BPP of {}", this->bpp ); break;
-			}
-		break;
-		// RG
-		case 2:
-			switch ( this->bpp ) {
-				case 16: format = srgb ? uf::renderer::enums::Format::R8G8_SRGB : uf::renderer::enums::Format::R8G8_UNORM; break;
-				case 32: format = uf::renderer::enums::Format::R16G16_SFLOAT; break;
-				case 64: format = uf::renderer::enums::Format::R32G32_SFLOAT; break;
-				default: UF_EXCEPTION("unsupported BPP of {}", this->bpp ); break;
-			}
-		break;
-		// RGB
-		case 3:
-			switch ( this->bpp ) {
-				case 24: format = srgb ? uf::renderer::enums::Format::R8G8B8_SRGB : uf::renderer::enums::Format::R8G8B8_UNORM; break;
-				case 48: format = uf::renderer::enums::Format::R16G16B16_SFLOAT; break;
-				case 96: format = uf::renderer::enums::Format::R32G32B32_SFLOAT; break;
-				default: UF_EXCEPTION("unsupported BPP of {}", this->bpp ); break;
-			}
-		break;
-		// RGBA
-		case 4:
-			switch ( this->bpp ) {
-				case 32:  format = srgb ? uf::renderer::enums::Format::R8G8B8A8_SRGB : uf::renderer::enums::Format::R8G8B8A8_UNORM; break;
-				case 64:  format = uf::renderer::enums::Format::R16G16B16A16_SFLOAT; break; // 16-bit HDR
-				case 128: format = uf::renderer::enums::Format::R32G32B32A32_SFLOAT; break; // 32-bit HDR
-				default:  UF_EXCEPTION("unsupported BPP of {}", this->bpp ); break;
-			}
-		break;
-		default:
-			UF_EXCEPTION("unsupported channels of {}", this->channels );
-		break;
-	}
-
-	return format;
-*/
-}
-void uf::Image::setFormat( size_t format ) {
-	this->format = format;
-}
-uf::stl::string uf::Image::getHash() const {
-	return uf::image::hash( *this );
-}
-void uf::Image::setLayers( size_t layers ) {
-	return uf::image::layers( *this, layers );
-}
-pod::Image::pixel_t uf::Image::at( const pod::Vector2ui& at ) {
-	return uf::image::at( *this, at );
-}
-
-// 	Modifiers
-// to file
-bool uf::Image::save( const uf::stl::string& filename, bool flip ) const {
-	return uf::image::save( *this, filename, flip );
-}
-// to buffer
-bool uf::Image::save( uf::stl::vector<uint8_t>& buffer, bool flip ) const {
-	uf::image::save( *this, buffer, flip );
-	return true;
-}
-// to stream
-void uf::Image::save( std::ostream& stream ) const {
-	return uf::image::save( *this, stream );
-}
-void uf::Image::convert( const uf::stl::string& from, const uf::stl::string& to ) {
-	return uf::image::convert( *this, from, to );
-}
-// Merges one image on top of another
-uf::Image uf::Image::overlay(const Image& top, const pod::Vector2ui& corner) const {
-	return uf::image::overlay( *this, top, corner );
-}
-// Changes all pixel from one color (from), to another (to)
-uf::Image uf::Image::replace(const pod::Image::pixel_t& from, const pod::Image::pixel_t& to ) const {
-	return uf::image::replace( *this, from, to );
-}
-// Crops an image
-uf::Image uf::Image::subImage( const pod::Vector2ui& start, const pod::Vector2ui& end) const {
-	return uf::image::subImage( *this, start, end );
-}
-// Scales an image, nearest = true does nearest neighbor, nearest = false does bilinear interpolation
-uf::Image uf::Image::scale( const pod::Vector2ui& newSize, const uf::stl::string& filter ) const {
-	return uf::image::scale( *this, newSize, filter );
 }
 
 void uf::image::decodeRGBE( pod::Image& image ) {

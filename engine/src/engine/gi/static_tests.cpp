@@ -183,11 +183,11 @@ TEST_WHEN(GiStatic_OnlyTheWorldIsStatic, uf::renderer::caps().gi, {
 	World world;
 	uf::description::Builder prop;
 	prop.name( "a prop" );
-	world.model().nodes[0].description = std::make_shared<const uf::description::Description>( prop.build() );
+	auto& model = world.model(); auto d = std::make_shared<const uf::description::Description>( prop.build() ); model.descriptions.emplace_back( d ); model.nodes[0].description = d.get();
 	EXPECT_EQ( uf::gi::meshChanged( world.root ), size_t( 0 ) );
 	ext::json::Value keys;
 	keys["gi"]["static"] = true;
-	world.model().nodes[0].description = uf::description::fromKeys( keys );
+	auto d2 = uf::description::fromKeys( keys ); model.descriptions.emplace_back( d2 ); model.nodes[0].description = d2.get();
 	EXPECT_EQ( uf::gi::meshChanged( world.root ), size_t( 2 ) );
 })
 TEST_WHEN(GiStatic_TheVolumeOfWhatMovesIsKeptOnceNothingHasChangedForAWhile, uf::renderer::caps().gi, {

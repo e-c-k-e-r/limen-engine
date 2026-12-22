@@ -35,7 +35,7 @@ const uf::property::Table& pod::Drawable::Overrides::ofDefaults() {
 	} );
 	return table;
 }
-bool pod::Drawable::Overrides::loadsModel( uf::Entity& entity ) {
+bool uf::drawable::loadsModel( uf::Entity& entity ) {
 	const auto* origin = uf::description::originOf( entity );
 	if ( !origin ) return false;
 	for ( const auto* layer : origin->layers() ) if ( layer && layer->graphed() ) return true;
@@ -47,14 +47,14 @@ namespace {
 		binding.recorded = false; // build-time state, not recorded
 		uf::property::bind( binding );
 		// (not on one that loads a model of its own: the names are that model's draw defaults there)
-		uf::property::Binding defaults{ &pod::Drawable::Overrides::ofDefaults(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() && !pod::Drawable::Overrides::loadsModel( entity ) ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
+		uf::property::Binding defaults{ &pod::Drawable::Overrides::ofDefaults(), []( uf::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() && !uf::drawable::loadsModel( entity ) ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
 		defaults.recorded = false;
 		uf::property::bind( defaults );
 	} );
 }
 
-pod::Drawables& uf::drawable::drawables() {
-	return uf::scene::getCurrentScene().getComponent<pod::Drawables>();
+uf::drawable::Drawables& uf::drawable::current() {
+	return uf::scene::current().getComponent<uf::drawable::Drawables>();
 }
 
 uf::renderer::ObjectId uf::drawable::add( uf::Object& entity, uf::renderer::SceneId scene, uf::renderer::MeshId mesh, const pod::Instance::Object& value, bool follows ) {
@@ -65,7 +65,7 @@ uf::renderer::ObjectId uf::drawable::add( uf::Object& entity, uf::renderer::Scen
 	if ( !drawable.object ) return 0;
 	uf::renderer::setObject( drawable.object, value );
 
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	auto& item = list.items.emplace_back();
 	item.entity = &entity;
@@ -78,19 +78,19 @@ uf::renderer::ObjectId uf::drawable::add( uf::Object& entity, uf::renderer::Scen
 void uf::drawable::remove( uf::renderer::ObjectId object ) {
 	if ( !object ) return;
 	uf::renderer::removeObject( object );
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) if ( item.object == object ) { item.entity = NULL; item.object = 0; } // (dropped next tick)
 }
 void uf::drawable::follow( uf::renderer::ObjectId object, bool follows ) {
 	if ( !object ) return;
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) if ( item.object == object ) { item.follows = follows; item.ambientValid = false; }
 }
 void uf::drawable::forget( uf::renderer::SceneId scene ) {
 	if ( !scene ) return;
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) if ( item.scene == scene ) { item.entity = NULL; item.object = 0; }
 }
@@ -104,7 +104,7 @@ void uf::drawable::remove( uf::Object& entity ) {
 
 void uf::drawable::tick( const pod::AmbientProbes* probes ) {
 	UF_PROFILE_ZONE("drawables tick");
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	auto& items = list.items;
 	std::erase_if( items, []( const auto& item ) { return !item.entity || !item.object; } ); // (gone)
@@ -146,7 +146,7 @@ void uf::drawable::tick( const pod::AmbientProbes* probes ) {
 }
 
 void uf::drawable::lost() {
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) {
 		item.hidden = item.object && uf::renderer::isHidden( item.object );
@@ -155,7 +155,7 @@ void uf::drawable::lost() {
 	}
 }
 void uf::drawable::gained( uf::renderer::SceneId scene ) {
-	auto& list = uf::drawable::drawables();
+	auto& list = uf::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) {
 		if ( !item.entity ) continue;

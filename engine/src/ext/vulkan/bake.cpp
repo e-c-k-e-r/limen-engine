@@ -169,7 +169,7 @@ uint32_t ext::vulkan::baked( uf::renderer::BakeId id ) {
 	auto* bake = ::bakeOf( id );
 	return bake && bake->step == Bake::DONE ? 1 : 0;
 }
-uf::Image ext::vulkan::bakedLayer( uf::renderer::BakeId id, uint32_t layer ) {
+pod::Image ext::vulkan::bakedLayer( uf::renderer::BakeId id, uint32_t layer ) {
 	Bake* bake = NULL;
 	{
 		std::lock_guard<std::mutex> lock( ::bakesMutex );

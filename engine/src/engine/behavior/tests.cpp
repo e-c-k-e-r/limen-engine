@@ -59,17 +59,16 @@ TEST(Behaviors_RemoveRebuildsTheTickGraph, {
 })
 
 TEST(Instantiator_UnbindOfAnUnknownNameInsertsNothing, {
-	if ( !uf::instantiator::behaviors || !uf::instantiator::objects ) return;
 	uf::Object o;
-	auto before = uf::instantiator::behaviors->size();
-	uf::instantiator::unbind( "test:Behaviors.NobodyRegisteredThis", o );
-	EXPECT_EQ( uf::instantiator::behaviors->size(), before );
-	EXPECT_EQ( uf::instantiator::behaviors->count( "test:Behaviors.NobodyRegisteredThis" ), 0 );
+	auto before = uf::instantiator::behaviorCount();
+	uf::instantiator::detach( "test:Behaviors.NobodyRegisteredThis", o );
+	EXPECT_EQ( uf::instantiator::behaviorCount(), before );
+	EXPECT_TRUE( uf::instantiator::behaviorOf( "test:Behaviors.NobodyRegisteredThis" ) == nullptr );
 })
 
 // a name's type is looked up, not walked to; a type named again is no longer found by its old name
 TEST(Instantiator_NamedTypesAreFoundByName, {
-	pod::NamedTypes<int> types;
+	uf::instantiator::NamedTypes<int> types;
 	types.add<BehaviorA>( "a", 1 );
 	types.add<BehaviorB>( "b", 2 );
 	EXPECT_TRUE( types.has( "a" ) && types.has( "b" ) );

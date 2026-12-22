@@ -37,7 +37,7 @@ namespace {
 		return instances().empty() ? NULL : &instances().front()->getComponent<ext::NavBehavior::Metadata>();
 	}
 	pod::Vector3f controllerAt() {
-		auto& controller = uf::scene::getCurrentScene().getController();
+		auto& controller = uf::scene::current().getController();
 		return controller.hasComponent<pod::Transform<>>() ? uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position : pod::Vector3f{};
 	}
 	// the map's origin; the mesh is relative to it
@@ -48,11 +48,11 @@ namespace {
 	void findHost( uf::Object& self, ext::NavBehavior::Metadata& metadata ) {
 		if ( uf::Entity::find( metadata.host ) ) return;
 		metadata.worldRead = false;
-		if ( uf::graph::instanceOf( std::as_const( self ) ) ) { metadata.host = self.getUid(); return; }
-		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+		if ( uf::graph::instanceOf( std::as_const( self ) ) ) { metadata.host = self.uid(); return; }
+		for ( auto* entity : uf::scene::current().getGraph() ) {
 			if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) continue;
 			const auto& model = uf::graph::modelOf( *entity );
-			for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::nameOf( model, (int32_t) i ) == "worldspawn" ) { metadata.host = entity->getUid(); return; }
+			for ( size_t i = 0; i < model.nodes.size(); ++i ) if ( uf::graph::nameOf( model, (int32_t) i ) == "worldspawn" ) { metadata.host = entity->uid(); return; }
 		}
 	}
 	// source name of the root's packed mesh, `nav.mesh` from uf::nav::pack
@@ -319,7 +319,7 @@ void ext::NavBehavior::tick( uf::Object& self ) {
 			uf::stl::vector<pod::Vector3f> seeds;
 			seeds.push_back( controllerAt() );
 			for ( const auto& seed : metadata.world.seeds ) seeds.push_back( seed );
-			for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) if ( entity->hasComponent<ext::NavAgentBehavior::Metadata>() ) seeds.push_back( uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position );
+			for ( auto* entity : uf::scene::current().getGraph() ) if ( entity->hasComponent<ext::NavAgentBehavior::Metadata>() ) seeds.push_back( uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position );
 			const pod::Vector3f origin = originOf( metadata );
 			for ( auto& seed : seeds ) seed = seed - origin;
 			const auto places = placesOf( metadata );

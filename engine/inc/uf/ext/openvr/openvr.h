@@ -65,8 +65,8 @@ namespace ext {
 		bool UF_API requestRenderModel( const uf::stl::string& );
 		uf::Mesh& UF_API getRenderModel( const uf::stl::string& );
 		uf::Mesh& UF_API controllerRenderModel( vr::Controller_Hand );
-		uf::Image& UF_API getRenderTexture( const uf::stl::string& );
-		uf::Image& UF_API controllerRenderTexture( vr::Controller_Hand );
+		pod::Image& UF_API getRenderTexture( const uf::stl::string& );
+		pod::Image& UF_API controllerRenderTexture( vr::Controller_Hand );
 
 		void UF_API resetPosition();
 	/*

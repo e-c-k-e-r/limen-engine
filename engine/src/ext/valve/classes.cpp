@@ -267,7 +267,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 			voiced |= ::doorKeys( keys, b, flags );
 			// starts open: moved there, the map places it shut
 			if ( ( keys.number( "spawnpos", 0.0 ) == 1.0 || ( flags & 1 ) ) && distance > 0.0f ) {
-				b.position( b.description().transform.position + way * distance );
+				b.position( b.draft().transform.position + way * distance );
 				b.set( "mover.position", 1.0f );
 			}
 		} else {
@@ -302,7 +302,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 		voiced |= ::doorKeys( keys, b, flags );
 		// starts open: turned open and its angle flipped, as source swaps its two facings
 		if ( flags & 1 ) {
-			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.description().transform.orientation ) ) );
+			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
 			angle = -angle;
 		}
 		b.set( "mover.angle", angle );
@@ -311,7 +311,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	}
 	// a model's door, hinged at its origin about its own up
 	else if ( classname == "prop_door_rotating" ) {
-		const auto axis = uf::vector::normalize( uf::quaternion::rotate( b.description().transform.orientation, pod::Vector3f{ 0, 1, 0 } ) );
+		const auto axis = uf::vector::normalize( uf::quaternion::rotate( b.draft().transform.orientation, pod::Vector3f{ 0, 1, 0 } ) );
 		const float distance = (float) keys.number( "distance", 90.0 );
 		const int opendir = (int) keys.number( "opendir", 0.0 );
 		float angle = opendir == 2 ? distance : -distance;
@@ -337,7 +337,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 		const int spawnpos = (int) keys.number( "spawnpos", 0.0 );
 		if ( spawnpos == 1 || spawnpos == 2 ) {
 			if ( spawnpos == 2 ) angle = -angle;
-			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.description().transform.orientation ) ) );
+			b.orientation( uf::vector::normalize( uf::quaternion::multiply( uf::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
 			b.set( "mover.position", 1.0f );
 		}
 		b.set( "mover.angle", angle );
@@ -475,7 +475,7 @@ bool ext::valve::describeClass( uf::graph::ImportContext& import, const pod::Nod
 	else if ( classname == "trigger_push" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		const auto pyr = ::triple( keys, "pushdir" );
-		b.set( "push.direction", uf::quaternion::rotate( uf::quaternion::inverse( b.description().transform.orientation ), ::forward( pyr.x, pyr.y ) ) );
+		b.set( "push.direction", uf::quaternion::rotate( uf::quaternion::inverse( b.draft().transform.orientation ), ::forward( pyr.x, pyr.y ) ) );
 		const double speed = keys.number( "speed", 100.0 );
 		b.set( "push.speed", (float) ( speed == 0.0 ? 100.0 : speed ) * units );
 		b.behavior( "PushBehavior" );
@@ -622,7 +622,7 @@ void ext::valve::describeEntity( uf::graph::ImportContext& import, int32_t index
 
 	// its prefab and model asset, once
 	const auto fromAsset = [&]( const char* prefab, const uf::stl::string& asset ) {
-		const auto& assets = b.description().assets;
+		const auto& assets = b.draft().assets;
 		if ( std::any_of( assets.begin(), assets.end(), [&]( const auto& a ) { return a.uri == asset; } ) ) return;
 		b.prefab( prefab );
 		b.asset( asset );

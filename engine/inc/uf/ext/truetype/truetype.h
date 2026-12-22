@@ -7,29 +7,27 @@
 #include <uf/utils/memory/vector.h>
 #include <memory>
 
-namespace pod {
-	struct TrueTypeFont {
-		void* info;
-		float scale = 1.0f;
-		uint64_t current_codepoint = 0;
-
-		TrueTypeFont();
-		~TrueTypeFont();
-	};
-}
-
 namespace ext {
 	namespace truetype {
+		class UF_API Font {
+		public:
+			void* info = nullptr;
+			float scale = 1.0f;
+			uint64_t current_codepoint = 0;
+
+			Font();
+			~Font();
+		};
 		bool UF_API initialize();
 		void UF_API terminate();
 
-		bool UF_API initialize( pod::TrueTypeFont&, const uf::stl::string& );
-		void UF_API destroy( pod::TrueTypeFont& );
+		bool UF_API initialize( ext::truetype::Font&, const uf::stl::string& );
+		void UF_API destroy( ext::truetype::Font& );
 
-		void UF_API setPixelSizes( pod::TrueTypeFont&, size_t );
+		void UF_API setPixelSizes( ext::truetype::Font&, size_t );
 
-		bool UF_API load( pod::TrueTypeFont&, uint64_t );
-		bool UF_API load( pod::TrueTypeFont&, const uf::stl::string& );
+		bool UF_API load( ext::truetype::Font&, uint64_t );
+		bool UF_API load( ext::truetype::Font&, const uf::stl::string& );
 	}
 }
 

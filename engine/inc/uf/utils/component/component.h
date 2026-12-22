@@ -5,7 +5,6 @@
 
 #include <uf/config.h>
 #include <uf/utils/userdata/userdata.h>
-#include <uf/utils/io/iostream.h>
 
 #include <uf/utils/memory/unordered_map.h>
 #include <uf/utils/memory/vector.h>
@@ -27,15 +26,13 @@ namespace uf {
 	namespace component {
 		extern UF_API uf::MemoryPool memoryPool;
 		template<typename T> pod::Component::id_t type();
-		template<typename T> bool is( const pod::Component& );
 	}
 
 	class UF_API Component {
 	protected:
-		static const bool m_addOn404 = true;
 		pod::Component::container_t m_container;
-		uint32_t m_revision = 0;
-		void componentsChanged() { ++m_revision; wake(); }
+		mutable uint32_t m_revision = 0;
+		void componentsChanged() { std::atomic_ref<uint32_t>( m_revision ).fetch_add( 1, std::memory_order_release ); wake(); }
 		// what happened to this entity since its behaviors last looked, a token that wakes them
 	public:
 		static constexpr size_t sleepChannels = 7;
@@ -72,6 +69,7 @@ namespace uf {
 		WakeToken m_wake;
 	//	pod::Component::alias_t m_aliases;
 	public:
+		// never deleted through a Component*: an Entity is deleted by its own type, and the base stays non-virtual
 		~Component();
 	/*
 		template<typename T> bool hasAlias() const;
@@ -79,7 +77,7 @@ namespace uf {
 	*/
 		template<typename T> pod::Component::id_t getType() const;
 		template<typename T> bool hasComponent() const;
-		uint32_t componentRevision() const { return m_revision; }
+		uint32_t componentRevision() const { return std::atomic_ref<uint32_t>( m_revision ).load( std::memory_order_acquire ); }
 		void wake() { m_wake.wake(); }
 		// wake the entity at `seconds` of the simulation's clock (uf::physics::time::current), instead of staying awake to watch it
 		// one wake is kept per entity

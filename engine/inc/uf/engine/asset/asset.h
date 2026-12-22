@@ -14,7 +14,7 @@
 
 namespace uf {
 	namespace asset {
-		typedef uf::Hooks::name_t callback_t;
+		typedef uf::hook::name_t callback_t;
 		struct Job {
 			typedef uf::stl::vector<Job> container_t;
 
@@ -66,7 +66,7 @@ namespace uf {
 		// convertAll does every one under a folder, covering what no pc load converted like sounds a script names or menu-only images; how many there are
 		bool UF_API convert( const uf::stl::string& filename );
 		// a generated image, a model's own named as a file `name` beside it, converted into the cache like a file's; redone when `source` is newer
-		bool UF_API convert( const uf::Image& image, const uf::stl::string& name, const uf::stl::string& source );
+		bool UF_API convert( const pod::Image& image, const uf::stl::string& name, const uf::stl::string& source );
 		size_t UF_API convertAll( const uf::stl::string& folder );
 		bool UF_API isExpected( const uf::asset::Payload&, uf::asset::Type expected );
 

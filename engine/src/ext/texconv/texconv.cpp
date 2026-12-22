@@ -27,9 +27,9 @@ namespace {
 		{"PAL8BPP", PIXELFORMAT_PAL8BPP}
 	};
 
-	Image convert(const uf::Image& image) {
-		auto size = image.getDimensions();
-		auto& pixels = image.getPixels();
+	Image convert(const pod::Image& image) {
+		auto size = image.size;
+		auto& pixels = image.pixels;
 
 		uf::stl::vector<RGBA> buffer(size.x * size.y);
 
@@ -45,7 +45,7 @@ namespace {
 		return Image{ size.x, size.y, std::move(buffer) };
 	}
 
-	uf::Image convert(const Image& image) {
+	pod::Image convert(const Image& image) {
 		auto width = image.width();
 		auto height = image.height();
 		auto& pixels = image.pixels();
@@ -64,18 +64,18 @@ namespace {
 	}
 }
 
-uf::stl::string ext::texconv::dreamcastFormat( const uf::Image& image, bool lightmap ) {
+uf::stl::string ext::texconv::dreamcastFormat( const pod::Image& image, bool lightmap ) {
 	if ( lightmap ) return "RGB565";
-	const auto& pixels = image.getPixels();
-	if ( image.getChannels() == 4 && image.getBpp() == 32 ) for ( size_t i = 3; i < pixels.size(); i += 4 ) if ( pixels[i] != 0xFF ) return "ARGB4444";
+	const auto& pixels = image.pixels;
+	if ( image.channels == 4 && image.bpp == 32 ) for ( size_t i = 3; i < pixels.size(); i += 4 ) if ( pixels[i] != 0xFF ) return "ARGB4444";
 	return "RGB565";
 }
-pod::Dtex ext::texconv::dreamcast( const uf::Image& image, bool lightmap ) {
-	uf::Image img = image;
+pod::Dtex ext::texconv::dreamcast( const pod::Image& image, bool lightmap ) {
+	pod::Image img = image;
 	if ( lightmap ) {
 		// (RGBE to what is drawn: Reinhard, then gamma)
-		auto* pixels = (pod::Vector4ub*) img.getPixels().data();
-		const auto& s = img.getDimensions();
+		auto* pixels = (pod::Vector4ub*) img.pixels.data();
+		const auto& s = img.size;
 		for ( size_t p = 0; p < (size_t) s.x * s.y; ++p ) {
 			auto& pixel = pixels[p];
 			if ( pixel.w == 0 ) { pixel = { 0, 0, 0, 255 }; continue; }
@@ -86,10 +86,10 @@ pod::Dtex ext::texconv::dreamcast( const uf::Image& image, bool lightmap ) {
 			pixel = { (uint8_t) linear.x, (uint8_t) linear.y, (uint8_t) linear.z, 255 };
 		}
 	}
-	img = img.scale( dreamcastSize( image, lightmap ), "linear" );
+	img = uf::image::scale( img, dreamcastSize( image, lightmap ), "linear" );
 	return convert( img, dreamcastFormat( img, lightmap ), lightmap ? 0 : 1 );
 }
-pod::Dtex ext::texconv::convert(  const uf::Image& _image, const uf::stl::string& _format, int compress ) {
+pod::Dtex ext::texconv::convert(  const pod::Image& _image, const uf::stl::string& _format, int compress ) {
 	pod::TextureOptions opts; // temp cringe
 
 	pod::Dtex dtex;
@@ -100,7 +100,7 @@ pod::Dtex ext::texconv::convert(  const uf::Image& _image, const uf::stl::string
 	// automatically deduce best format (for now just pick ARGB4444 if there's transparency)
 	if ( format == "auto" ) {
 		format = "RGB565";
-		auto& pixels = _image.getPixels();
+		auto& pixels = _image.pixels;
 		for ( auto i = 0; i < pixels.size(); i += 4 ) {
 			if ( pixels[i+3] == 0xFF ) continue;
 			format = "ARGB4444";

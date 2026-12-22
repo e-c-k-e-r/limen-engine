@@ -25,7 +25,7 @@ namespace {
 	// OnHurtPlayer or OnHurt when the damage was taken
 	bool hurt( uf::Object& self, Metadata& m, size_t uid, float amount ) {
 		auto* other = uf::Entity::find( uid );
-		if ( !other || !uf::damage::apply( *other, amount, m.kind, self.getUid(), self.getUid() ) ) return false;
+		if ( !other || !uf::damage::apply( *other, amount, m.kind, self.uid(), self.uid() ) ) return false;
 		const bool player = other->hasComponent<pod::PhysicsBody>() && ( other->getComponent<pod::PhysicsBody>().collider.category & pod::Collider::CATEGORY_PLAYER );
 		uf::io::fire( self, player ? "OnHurtPlayer" : "OnHurt", {}, uid );
 		return true;

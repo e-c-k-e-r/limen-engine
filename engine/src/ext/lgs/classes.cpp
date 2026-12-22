@@ -17,7 +17,7 @@ namespace {
 	// set already, e.g. by an export read first
 	bool isSet( const uf::description::Builder& builder, const char* name ) {
 		uf::description::Value value;
-		return uf::description::find( builder.description().values, uf::description::hashOf( name ), value );
+		return uf::description::find( builder.draft().values, uf::description::hashOf( name ), value );
 	}
 	// dark links as engine links, deduplicated: flavor -> relation, the other end's id -> target
 	uf::stl::vector<uf::io::Link> linked( const uf::stl::vector<Link>& list ) {
@@ -94,7 +94,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node&
 		wrote = true;
 	}
 	// id ("#id" targets), its links, and the links to it (RequireAll reads those)
-	if ( !builder.description().id.valid() ) {
+	if ( !builder.draft().id.valid() ) {
 		builder.id( uf::description::Id::of( std::to_string( dark.id ) ) );
 		wrote = true;
 	}
@@ -117,7 +117,7 @@ bool ext::lgs::describeClass( uf::graph::ImportContext& import, const pod::Node&
 	if ( isDoor && !::isSet( builder, "mover.mode" ) ) {
 		const auto& door = *dark.door;
 		const pod::Vector3f local = door.axis == 0 ? pod::Vector3f{ 1, 0, 0 } : door.axis == 1 ? pod::Vector3f{ 0, 0, 1 } : pod::Vector3f{ 0, 1, 0 }; // dark's y is our z
-		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( builder.description().transform.orientation, local ) ); // parent space
+		const pod::Vector3f axis = uf::vector::normalize( uf::quaternion::rotate( builder.draft().transform.orientation, local ) ); // parent space
 		if ( door.rotating ) {
 			builder.set( "mover.mode", "rotate" );
 			builder.set( "mover.axis", axis );

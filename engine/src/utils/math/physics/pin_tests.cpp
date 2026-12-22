@@ -8,7 +8,7 @@
 
 namespace {
 	struct Bodies {
-		pod::World world;
+		uf::physics::World world;
 		std::deque<uf::Object> objects;
 		uf::stl::vector<pod::PhysicsBody*> bodies;
 		Bodies() { world.gravity = { 0, -9.81f, 0 }; }
@@ -24,7 +24,7 @@ namespace {
 			return body;
 		}
 	};
-	void run( pod::World& world, int frames ) { for ( int i = 0; i < frames; ++i ) uf::physics::substep( world, 1.0f / 60.0f, uf::physics::settings.substeps ); }
+	void run( uf::physics::World& world, int frames ) { for ( int i = 0; i < frames; ++i ) uf::physics::substep( world, 1.0f / 60.0f, uf::physics::settings.substeps ); }
 }
 
 TEST(Pin_ABodyIsHeldAtItsTargetAndNoFurtherThanItsSpringLetsItSag, {

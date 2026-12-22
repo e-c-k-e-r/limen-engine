@@ -39,7 +39,7 @@ namespace {
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://light" );
 			uf::io::attach( e, key );
 			if ( power > 0.0f ) e.getComponent<ext::LightBehavior::Metadata>().power = power;
-			if ( controls ) { uf::instantiator::bind( "LightControlBehavior", e ); ext::LightControlBehavior::initialize( e ); }
+			if ( controls ) { uf::instantiator::attach( "LightControlBehavior", e ); ext::LightControlBehavior::initialize( e ); }
 			return e;
 		}
 		void send( uf::Object& e, const char* input, const uf::io::Parameter& parameter = {}, size_t activator = 0 ) {
@@ -132,11 +132,11 @@ TEST(LightControl_AHostSwitchesItsChildrensLightsAndItsLayerByAUse, {
 	EXPECT_FALSE( host.hasComponent<ext::LightBehavior::Metadata>() ); // the host has no light of its own
 	EXPECT_NEAR( Bench::level( light ), 1.0f, 1.0e-6f );
 	EXPECT_TRUE( uf::io::takes( host, "Use" ) );
-	b.send( host, "Use", {}, light.getUid() );
+	b.send( host, "Use", {}, light.uid() );
 	EXPECT_NEAR( Bench::level( light ), 0.0f, 0.0f );
 	EXPECT_NEAR( host.getComponent<ext::LightControlBehavior::Metadata>().run.layered, 0.0f, 0.0f );
 	EXPECT_TRUE( b.log == uf::stl::vector<uf::stl::string>( { "TurnOff" } ) );
-	b.send( host, "Use", {}, light.getUid() );
+	b.send( host, "Use", {}, light.uid() );
 	EXPECT_NEAR( Bench::level( light ), 1.0f, 1.0e-6f );
 	EXPECT_NEAR( host.getComponent<ext::LightControlBehavior::Metadata>().run.layered, 1.0f, 1.0e-6f );
 	EXPECT_TRUE( b.log == uf::stl::vector<uf::stl::string>( { "TurnOff", "TurnOn" } ) );

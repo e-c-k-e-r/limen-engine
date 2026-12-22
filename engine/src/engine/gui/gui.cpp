@@ -82,8 +82,8 @@ void uf::gui::initialize() {
 		}
 		if ( arguments.size() > 1 && arguments[0] == "open" ) {
 			if ( uf::scene::scenes.empty() ) return "error: no scene";
-			auto* opened = uf::scene::getCurrentScene().loadChildPointer( arguments[1], true );
-			return opened ? FMT_FORMAT( "opened {} ({})", opened->getName(), opened->getUid() ) : "error: could not open " + arguments[1];
+			auto* opened = uf::scene::current().loadChildPointer( arguments[1], true );
+			return opened ? FMT_FORMAT( "opened {} ({})", opened->name(), opened->uid() ) : "error: could not open " + arguments[1];
 		}
 		if ( arguments[0] == "imgui" ) return uf::gui::imguiDemo();
 		if ( !arguments.empty() && arguments[0] == "card" ) {
@@ -165,24 +165,24 @@ namespace {
 	uf::stl::vector<Batch> batches; // the frame's
 	pod::Vector4f clipping = { 0, 0, -1, -1 };
 
-	uf::Atlas atlas; // the fonts' glyphs
+	pod::Atlas atlas; // the fonts' glyphs
 	uf::renderer::TextureId glyphs = 0; // its texture, the overlay's first
 
 	// images as they are: a texture each, created the first time one is drawn; those of a frame are the overlay's after the glyphs, a slot each (Vulkan's shader's IMAGES)
 	constexpr size_t IMAGE_SLOTS = 256; // (a spawn menu's icons: the array is partially bound, as every pipeline's)
-	struct Picture { uf::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; uf::Image given; }; // given: its pixels when they were handed over, not a file's (what a restart rebuilds it from)
+	struct Picture { uf::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; pod::Image given; }; // given: its pixels when they were handed over, not a file's (what a restart rebuilds it from)
 	uf::stl::unordered_map<uf::stl::string, Picture> pictures;
 	uf::stl::vector<uf::stl::string> framed; // this frame's, slot = index + 1
 	Picture* picture( const uf::stl::string& filename ) {
 		if ( filename.empty() ) return NULL;
 		auto& p = ::pictures[filename];
-		if ( !p.texture && !p.given.getPixels().empty() ) p.texture = uf::renderer::createTexture( p.given );
+		if ( !p.texture && !p.given.pixels.empty() ) p.texture = uf::renderer::createTexture( p.given );
 		else if ( !p.tried ) {
 			p.tried = true;
-			uf::Image image;
-			if ( image.open( uf::io::resolveURI( filename ), false ) ) {
+			pod::Image image;
+			if ( uf::image::open( image, uf::io::resolveURI( filename ), false ) ) {
 				p.texture = uf::renderer::createTexture( image );
-				const auto d = image.getDimensions();
+				const auto d = image.size;
 				p.size = { (float) d.x, (float) d.y };
 			} else UF_MSG_ERROR( "gui: no image at {}", filename );
 		}
@@ -372,7 +372,7 @@ void uf::gui::image( const pod::Vector4f& box, const uf::stl::string& filename, 
 void uf::gui::lost() {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	::glyphs = 0;
-	for ( auto& [ _, p ] : ::pictures ) { p.texture = 0; if ( p.given.getPixels().empty() ) p.tried = false; }
+	for ( auto& [ _, p ] : ::pictures ) { p.texture = 0; if ( p.given.pixels.empty() ) p.tried = false; }
 }
 pod::Vector2f uf::gui::imageSize( const uf::stl::string& filename ) {
 	const auto* p = ::picture( filename );
@@ -381,7 +381,7 @@ pod::Vector2f uf::gui::imageSize( const uf::stl::string& filename ) {
 void uf::gui::image( const uf::stl::string& name, const uint8_t* rgba, const pod::Vector2ui& size ) {
 	if ( name.empty() || !rgba || size.x == 0 || size.y == 0 ) return;
 	auto& p = ::pictures[name];
-	p.given.loadFromBuffer( rgba, size, 8, 4 );
+	uf::image::load( p.given, rgba, size, 8, 4 );
 	if ( p.texture ) uf::renderer::updateTexture( p.texture, p.given ); // (a frame in flight keeps the one it draws)
 	else p.texture = uf::renderer::createTexture( p.given );
 	p.size = { (float) size.x, (float) size.y };
@@ -452,11 +452,11 @@ void uf::gui::flush() {
 
 	// every glyph asked for in the atlas (with signed distances the printable ones up front, so it is rarely rebuilt), and the white tile
 	bool dirty = false;
-	if ( !::atlas.has( ::WHITE ) ) {
-		uf::Image white;
+	if ( !uf::atlas::has( ::atlas, ::WHITE ) ) {
+		pod::Image white;
 		const uf::stl::vector<uint8_t> texels( 4 * 4 * 4, 255 );
-		white.loadFromBuffer( texels.data(), { 4, 4 }, 8, 4 );
-		::atlas.addImage( white, ::WHITE );
+		uf::image::load( white, texels.data(), { 4, 4 }, 8, 4 );
+		uf::atlas::add( ::atlas, white, ::WHITE );
 		dirty = true;
 	}
 	uf::stl::map<std::pair<int, uint16_t>, uf::stl::vector<pod::GlyphBox>> wanted; // by font and size
@@ -465,15 +465,15 @@ void uf::gui::flush() {
 	for ( const auto& item : items ) if ( item.font >= 0 ) { pod::GlyphBox g; g.code = item.code; wanted[{ item.font, item.pixels }].emplace_back( g ); }
 	bool packed = false;
 	for ( const auto& [ key, boxes ] : wanted ) { const bool generated = uf::glyph::generateAtlas( boxes, settingsOf( key.first, key.second ), ::atlas ); packed = packed || generated; }
-	if ( dirty && !packed ) ::atlas.generate();
+	if ( dirty && !packed ) uf::atlas::generate( ::atlas );
 	if ( dirty || packed || !::glyphs ) {
-		if ( ::glyphs ) uf::renderer::updateTexture( ::glyphs, ::atlas.getAtlas() );
-		else ::glyphs = uf::renderer::createTexture( ::atlas.getAtlas(), uf::renderer::TextureUsage::COVERAGE );
+		if ( ::glyphs ) uf::renderer::updateTexture( ::glyphs, ::atlas.image );
+		else ::glyphs = uf::renderer::createTexture( ::atlas.image, uf::renderer::TextureUsage::COVERAGE );
 	}
 	uf::stl::vector<uf::renderer::TextureId> textures = { ::glyphs };
 	for ( const auto& name : images ) { auto it = ::pictures.find( name ); textures.emplace_back( it != ::pictures.end() ? it->second.texture : 0 ); }
 
-	const pod::Vector2f white = ::atlas.mapUv( pod::Vector2f{ 0.5f, 0.5f }, ::WHITE );
+	const pod::Vector2f white = uf::atlas::mapUv( ::atlas, pod::Vector2f{ 0.5f, 0.5f }, ::WHITE );
 	uf::stl::vector<uf::renderer::OverlayVertex> vertices;
 	uf::stl::vector<uint32_t> indices;
 	vertices.reserve( items.size() * 4 ); indices.reserve( items.size() * 6 );
@@ -542,7 +542,7 @@ void uf::gui::flush() {
 		}
 		if ( item.font >= 0 ) {
 			const auto hash = FMT_FORMAT( "{}", uf::glyph::hashSettings( item.code, settingsOf( item.font, item.pixels ) ) );
-			const auto a = ::atlas.mapUv( pod::Vector2f{ 0, 0 }, hash ), b = ::atlas.mapUv( pod::Vector2f{ 1, 1 }, hash );
+			const auto a = uf::atlas::mapUv( ::atlas, pod::Vector2f{ 0, 0 }, hash ), b = uf::atlas::mapUv( ::atlas, pod::Vector2f{ 1, 1 }, hash );
 			const pod::Vector4f uv = { a.x, a.y, b.x, b.y };
 			if ( shapes || item.outline <= 0.0f ) { box( item.box, uv, item.color, item.clip, { item.pixels ? 3.0f : item.outline > 0.0f ? 2.0f : 1.0f, item.outline }, {} ); continue; }
 			// the dark edge with no signed distances: the glyph again around it, as far as the shader's edge reaches (2.4 texels of 64 an outline)

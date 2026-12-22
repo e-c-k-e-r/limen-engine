@@ -77,7 +77,7 @@ void uf::asset::processQueue() {
 	if ( jobs.empty() && finishedJobs.empty() ) return;
 
 	// callbacks are the requesters' hooks, run here on the main thread in the scene's tick, never the async thread
-	for ( auto& job : finishedJobs ) uf::hooks.call( job.callback, job.payload );
+	for ( auto& job : finishedJobs ) uf::hook::call( job.callback, job.payload );
 
 	// to-do: check if const char* overload works again
 	auto tasks = uf::thread::schedule( uf::stl::string( uf::asset::asyncQueue ? uf::thread::asyncThreadName : uf::thread::mainThreadName ), false );
@@ -288,7 +288,7 @@ namespace {
 		return uf::io::exists( output ) && uf::io::mtime( filename ) <= uf::io::mtime( output );
 	}
 	// a loaded image in the Dreamcast's format, ext::texconv::dreamcast
-	bool convertImage( uf::Image& image, const uf::stl::string& filename ) {
+	bool convertImage( pod::Image& image, const uf::stl::string& filename ) {
 	#if UF_USE_DC_TEXCONV
 		const auto output = ::convertedOf( filename, "dtex" );
 		if ( uf::string::lowercase( uf::io::extension( filename, -1 ) ) == "dtex" || ::converted( filename, output ) ) return true;
@@ -315,7 +315,7 @@ namespace {
 	#endif
 	}
 }
-bool uf::asset::convert( const uf::Image& image, const uf::stl::string& name, const uf::stl::string& source ) {
+bool uf::asset::convert( const pod::Image& image, const uf::stl::string& name, const uf::stl::string& source ) {
 #if UF_USE_DC_TEXCONV
 	const auto output = ::convertedOf( name, "dtex" );
 	if ( uf::io::exists( output ) && uf::io::mtime( source ) <= uf::io::mtime( output ) ) return true;
@@ -334,8 +334,8 @@ bool uf::asset::convert( const uf::stl::string& filename ) {
 	if ( loader->type != uf::asset::Type::IMAGE ) return false;
 #if UF_USE_DC_TEXCONV
 	if ( ::converted( filename, ::convertedOf( filename, "dtex" ) ) ) return true;
-	uf::Image image;
-	return image.open( filename ) && ::convertImage( image, filename );
+	pod::Image image;
+	return uf::image::open( image, filename ) && ::convertImage( image, filename );
 #else
 	return false;
 #endif
@@ -356,10 +356,10 @@ size_t uf::asset::convertAll( const uf::stl::string& folder ) {
 
 // the core loaders: images, sounds, data, scripts; graphs register through uf::graph::registerReader
 static uf::StaticInitialization assetCoreLoaders( []{
-	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "jpg", "jpeg", "png", "dtex" }, []( uf::Image& asset, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "jpg", "jpeg", "png", "dtex" }, []( pod::Image& asset, uf::asset::Payload& payload ) {
 		const uf::stl::string& filename = payload.filename;
 		[[maybe_unused]] const uf::stl::string extension = uf::string::lowercase( uf::io::extension( filename, -1 ) );
-		asset.open(filename);
+		uf::image::open( asset, filename );
 		::convertImage( asset, filename );
 		return true;
 	} );
@@ -376,7 +376,7 @@ static uf::StaticInitialization assetCoreLoaders( []{
 		return true;
 	} );
 #if UF_USE_LUA
-	uf::asset::registerLoader<pod::LuaScript>( uf::asset::Type::LUA, { "lua" }, []( pod::LuaScript& asset, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<ext::lua::Script>( uf::asset::Type::LUA, { "lua" }, []( ext::lua::Script& asset, uf::asset::Payload& payload ) {
 		// its environment is built where it runs: the Lua state is the main thread's, this may be the async thread
 		asset.file = payload.filename;
 		return true;

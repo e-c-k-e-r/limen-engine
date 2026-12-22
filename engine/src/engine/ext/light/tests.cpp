@@ -96,7 +96,7 @@ TEST(Shadows_ALightReachesItsRangeElseItsBoundedPlanes, {
 		uf::Serializer json;
 		json.deserialize( uf::stl::string( text ) );
 		uf::description::read( json, metadata );
-		metadata.reached();
+		ext::LightBehavior::reached( metadata );
 		return std::max( metadata.radius.x, metadata.radius.y );
 	};
 	EXPECT_NEAR( reach( R"({ "light": { "radius": [ 0.5, 0 ] } })" ), 32.0f, 1.0e-4f ); // unbounded: the default
@@ -114,7 +114,7 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	json.deserialize( uf::stl::string( R"({ "light": { "type": "sun", "fov": 60, "dynamic": true, "bias": 0.5, "resolution": 512, "color": [ 1, 0, 0 ], "power": 3 },
 		"system": { "renderer": { "mode": "once" } } })" ) );
 	uf::description::read( json, metadata );
-	metadata.reached();
+	ext::LightBehavior::reached( metadata );
 	EXPECT_EQ( metadata.type, ext::LightBehavior::DIRECTIONAL ); EXPECT_TRUE( metadata.dynamic );
 	EXPECT_NEAR( metadata.coneOuter, 30.0f, 1.0e-4f ); EXPECT_NEAR( metadata.coneInner, 22.5f, 1.0e-4f );
 	EXPECT_EQ( metadata.resolution.x, 512u ); EXPECT_EQ( metadata.resolution.y, 512u );
@@ -129,14 +129,14 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	ext::LightBehavior::Metadata again;
 	uf::Serializer back; (ext::json::Value&) back = saved;
 	uf::description::read( back, again );
-	again.reached();
+	ext::LightBehavior::reached( again );
 	for ( const auto& property : ext::LightBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
 	// its shadow camera's planes stay as written, a far of 0 at infinity, whatever its reach
 	ext::LightBehavior::Metadata planes;
 	uf::Serializer infinite; infinite.deserialize( uf::stl::string( R"({ "light": { "radius": [ 0.5, 0 ] } })" ) );
 	uf::description::read( infinite, planes );
-	planes.reached();
+	ext::LightBehavior::reached( planes );
 	EXPECT_NEAR( planes.planes.x, 0.5f, 1.0e-6f ); EXPECT_NEAR( planes.planes.y, 0.0f, 1.0e-6f );
 	EXPECT_NEAR( std::max( planes.radius.x, planes.radius.y ), 32.0f, 1.0e-4f );
 })

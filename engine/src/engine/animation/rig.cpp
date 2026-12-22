@@ -75,7 +75,7 @@ namespace {
 		rig.colliders.clear();
 		rig.groups.clear();
 		rig.rules.clear();
-		const pod::World* world = rig.ground.world;
+		const uf::physics::World* world = rig.ground.world;
 		float drop = rig.ground.drop;
 		rig.ground = pod::Rig::Ground{};
 		rig.ground.world = world;
@@ -354,7 +354,7 @@ namespace {
 		const pod::Transform<> armature = ::armature( root );
 		const float floor = armature.position.y - ground.floor * armature.scale.x; // the floor the animation was authored on
 		const float follow = 1.0f - std::exp( -ground.rate * delta );
-		const pod::World& world = ground.world ? *ground.world : uf::physics::getWorld();
+		const uf::physics::World& world = ground.world ? *ground.world : uf::physics::getWorld();
 		float lowest = 0.0f;
 		for ( auto index : ground.feet ) {
 			auto& chain = rig.chains[index];

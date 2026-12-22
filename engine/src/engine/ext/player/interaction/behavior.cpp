@@ -35,8 +35,8 @@ void ext::PlayerInteractionBehavior::tick(uf::Object& self) {
 	auto& physicsBody = this->getComponent<pod::PhysicsBody>();
 
 	TIMER(0.25, input.use) {
-		auto& camera = this->getComponent<uf::Camera>();
-		auto cameraTransform = camera.getTransform();
+		auto& camera = this->getComponent<pod::Camera>();
+		auto cameraTransform = camera.transform;
 		auto flattened = uf::transform::flatten(cameraTransform);
 		auto axes = uf::transform::axes( flattened );
 
@@ -49,13 +49,13 @@ void ext::PlayerInteractionBehavior::tick(uf::Object& self) {
 		float depth = query.hit ? query.contact.penetration : -1;
 
 		ext::PlayerInteractionBehavior::Use payload;
-		payload.user = this->getUid();
-		payload.uid = pointer ? pointer->getUid() : 0;
+		payload.user = this->uid();
+		payload.uid = pointer ? pointer->uid() : 0;
 		payload.depth = depth;
 
 		if ( pointer ) {
 			pointer->lazyCallHook("entity:Use.%UID%", payload);
-			uf::io::use( *pointer, this->getUid() ); // (its use's outputs)
+			uf::io::use( *pointer, this->uid() ); // (its use's outputs)
 		}
 		this->lazyCallHook("entity:Use.%UID%", payload);
 	}

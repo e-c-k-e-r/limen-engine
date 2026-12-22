@@ -36,13 +36,13 @@ void ext::SkyCameraBehavior::initialize( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::SkyCameraBehavior::Metadata>();
 	uf::description::load( self, metadata );
 	std::lock_guard<std::mutex> lock( ::mutex );
-	if ( std::find( ::cameras.begin(), ::cameras.end(), self.getUid() ) == ::cameras.end() ) ::cameras.emplace_back( self.getUid() );
+	if ( std::find( ::cameras.begin(), ::cameras.end(), self.uid() ) == ::cameras.end() ) ::cameras.emplace_back( self.uid() );
 }
 void ext::SkyCameraBehavior::tick( uf::Object& self ) {}
 void ext::SkyCameraBehavior::render( uf::Object& self ) {}
 void ext::SkyCameraBehavior::destroy( uf::Object& self ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
-	::cameras.erase( std::remove( ::cameras.begin(), ::cameras.end(), self.getUid() ), ::cameras.end() );
+	::cameras.erase( std::remove( ::cameras.begin(), ::cameras.end(), self.uid() ), ::cameras.end() );
 }
 #undef this
 

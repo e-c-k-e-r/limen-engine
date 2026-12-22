@@ -216,7 +216,7 @@ namespace {
 		const auto& node = model.nodes[index];
 		bool under = true;
 		for ( const auto child : node.children ) under = ::markBones( model, joints, seen, bones, child ) && under;
-		bones[index] = joints[index] && node.mesh < 0 && ::plain( node.description.get() ) && under;
+		bones[index] = joints[index] && node.mesh < 0 && ::plain( node.description ) && under;
 		return bones[index];
 	}
 }
@@ -289,7 +289,7 @@ void uf::animator::detach( uf::Object& root, int32_t node, uint8_t ask ) {
 }
 uf::Object* uf::animator::anchor( uf::Object& root, int32_t node, uf::Object& anchored ) {
 	auto* joint = uf::animator::jointOf( uf::animator::of( root ), node );
-	const size_t uid = anchored.getUid(), rootUid = root.getUid();
+	const size_t uid = anchored.uid(), rootUid = root.uid();
 	if ( !joint || !uid ) return NULL;
 	auto* bone = uf::animator::attach( root, node, uf::animator::ANCHOR );
 	if ( !bone || std::find( joint->anchored.begin(), joint->anchored.end(), uid ) != joint->anchored.end() ) return bone;

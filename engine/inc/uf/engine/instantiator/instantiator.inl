@@ -1,43 +1,51 @@
-// #include <uf/utils/type/type.h>
-
 template<typename C>
-typename pod::NamedTypes<C>::type_t pod::NamedTypes<C>::getType( const uf::stl::string& name ) {
+typename uf::instantiator::NamedTypes<C>::type_t uf::instantiator::NamedTypes<C>::getType( const uf::stl::string& name ) {
 	auto it = types.find( name );
 	return it != types.end() ? it->second : getType<void>();
 }
 template<typename C>
-template<typename T> typename pod::NamedTypes<C>::type_t pod::NamedTypes<C>::getType() {
+template<typename T> typename uf::instantiator::NamedTypes<C>::type_t uf::instantiator::NamedTypes<C>::getType() {
 	return TYPE(T);
 }
 template<typename C>
-template<typename T> uf::stl::string pod::NamedTypes<C>::getName() {
-	return names[getType<T>()];	
+template<typename T> uf::stl::string uf::instantiator::NamedTypes<C>::getName() {
+	return names[getType<T>()];
 }
 template<typename C>
-bool pod::NamedTypes<C>::has( const uf::stl::string& name, bool useNames ) {
+bool uf::instantiator::NamedTypes<C>::has( const uf::stl::string& name, bool useNames ) {
 	return useNames ? names.count(getType(name)) > 0 : map.count(name) > 0;
-}template<typename C>
-template<typename T> bool pod::NamedTypes<C>::has( bool useNames ) {
+}
+template<typename C>
+template<typename T> bool uf::instantiator::NamedTypes<C>::has( bool useNames ) {
 	return useNames ? names.count(getType<T>()) > 0 : map.count(getName<T>()) > 0;
 }
 template<typename C>
-template<typename T> void pod::NamedTypes<C>::add( const uf::stl::string& name, const C& c ) {
-	if ( auto was = names.find( getType<T>() ); was != names.end() ) types.erase( was->second ); // (a type named again: its old name is no longer it)
-	names[getType<T>()] = name;
-	types[name] = getType<T>();
+template<typename T> void uf::instantiator::NamedTypes<C>::add( const uf::stl::string& name, const C& c ) {
+	addByType( getType<T>(), name, c );
+}
+template<typename C>
+void uf::instantiator::NamedTypes<C>::addByType( type_t type, const uf::stl::string& name, const C& c ) {
+	if ( auto was = names.find( type ); was != names.end() ) types.erase( was->second ); // (a type named again: its old name is no longer it)
+	names[type] = name;
+	types[name] = type;
 	map[name] = c;
 }
 template<typename C>
-C& pod::NamedTypes<C>::get( const uf::stl::string& name ) {
+C& uf::instantiator::NamedTypes<C>::get( const uf::stl::string& name ) {
 	return map[name];
 }
 template<typename C>
 template<typename T>
-C& pod::NamedTypes<C>::get() {
+C& uf::instantiator::NamedTypes<C>::get() {
 	return map[getName<T>()];
 }
 template<typename C>
-C& pod::NamedTypes<C>::operator[]( const uf::stl::string& name ) {
+C& uf::instantiator::NamedTypes<C>::getByType( type_t type ) {
+	auto it = names.find( type );
+	return map[it != names.end() ? it->second : uf::stl::string()];
+}
+template<typename C>
+C& uf::instantiator::NamedTypes<C>::operator[]( const uf::stl::string& name ) {
 	return get(name);
 }
 
@@ -47,26 +55,19 @@ T* uf::instantiator::alloc() {
 }
 
 template<typename T> void uf::instantiator::registerObject( const uf::stl::string& name ) {
-	if ( !objects ) objects = new pod::NamedTypes<pod::Instantiator>;
-	auto& container = *uf::instantiator::objects;
-	container.add<T>(name, {
+	uf::instantiator::addObject( TYPE(T), name, uf::instantiator::Instantiator{
 		.function = _instantiate<T>,
 		.behaviors = {}
 	});
-
-	#if UF_INSTANTIATOR_ANNOUNCE
-		UF_MSG_DEBUG_IN(Engine, "Registered instantiation for {}", name);
-	#endif
 }
+
 template<typename T> void uf::instantiator::registerBinding( const uf::stl::string& name ) {
-	if ( !objects ) objects = new pod::NamedTypes<pod::Instantiator>;
-	auto& container = *uf::instantiator::objects;
-	auto& instantiator = container.get<T>();
-	instantiator.behaviors.emplace_back(name);
-	
-	#if UF_INSTANTIATOR_ANNOUNCE
-		UF_MSG_DEBUG_IN(Engine, "Registered binding for {}", name);
-	#endif
+	auto& instantiator = uf::instantiator::objectOf<T>();
+	instantiator.behaviors.emplace_back( name );
+}
+
+template<typename T> uf::instantiator::Instantiator& uf::instantiator::objectOf() {
+	return objectOf( TYPE(T) );
 }
 
 template<typename T>
@@ -74,7 +75,7 @@ T& uf::instantiator::instantiate() {
 	T* entity = alloc<T>();
 	::new (entity) T();
 	T& object = *entity;
-	uf::instantiator::bind<T>( object );
+	uf::instantiator::attach<T>( object );
 	return object;
 }
 template<typename T>
@@ -83,19 +84,19 @@ T* uf::instantiator::_instantiate() {
 }
 
 template<typename T>
-void uf::instantiator::bind( uf::Entity& entity ) {
-	auto& instantiator = uf::instantiator::objects->get<T>();
+void uf::instantiator::attach( uf::Entity& entity ) {
+	auto& instantiator = uf::instantiator::objectOf<T>();
 	for ( auto& name : instantiator.behaviors ) {
-		auto& behavior = (*uf::instantiator::behaviors)[name];
-		entity.addBehavior(behavior);
+		const auto* behavior = uf::instantiator::behaviorOf( name );
+		if ( behavior ) entity.addBehavior( *behavior );
 	}
 }
 
 template<typename T>
-void uf::instantiator::unbind( uf::Entity& entity ) {
-	auto& instantiator = uf::instantiator::objects->get<T>();
+void uf::instantiator::detach( uf::Entity& entity ) {
+	auto& instantiator = uf::instantiator::objectOf<T>();
 	for ( auto& name : instantiator.behaviors ) {
-		auto& behavior = (*uf::instantiator::behaviors)[name];
-		entity.removeBehavior(behavior);
+		const auto* behavior = uf::instantiator::behaviorOf( name );
+		if ( behavior ) entity.removeBehavior( *behavior );
 	}
 }

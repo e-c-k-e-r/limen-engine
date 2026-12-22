@@ -45,8 +45,8 @@ bool uf::renderer::restartAsked( uf::stl::string& name ) {
 	::asked = false; name = ::askedFor; ::askedFor.clear();
 	return true;
 }
-uf::Image uf::renderer::screenshot( Capture capture ) { return backend->screenshot( capture ); }
-uf::Image uf::renderer::bakedLayer( BakeId id, uint32_t layer ) { return id && backend->bakedLayer ? backend->bakedLayer( id, layer ) : uf::Image(); }
+pod::Image uf::renderer::screenshot( Capture capture ) { return backend->screenshot( capture ); }
+pod::Image uf::renderer::bakedLayer( BakeId id, uint32_t layer ) { return id && backend->bakedLayer ? backend->bakedLayer( id, layer ) : pod::Image(); }
 
 bool uf::renderer::registerBackend( const Backend& table ) {
 	registered().emplace_back( &table );

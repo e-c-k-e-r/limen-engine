@@ -440,7 +440,7 @@ namespace impl {
 						centre = centre / (float) poly.count;
 						const pod::Vector3f normal = uf::vector::normalize( impl::convertPos_NewDark( plane.normal, 1.0f ) );
 						const pod::Vector3f cube[6] = { sum, sum, sum, sum, sum, sum };
-						uf::graph::ofHolder<pod::AmbientProbes>( import ).add( centre + normal * 0.5f, cube, uf::graph::tokenOf( import ) );
+						uf::graph::ambient::add( uf::graph::ofHolder<pod::AmbientProbes>( import ), centre + normal * 0.5f, cube, uf::graph::tokenOf( import ) );
 					}
 				}
 			#endif

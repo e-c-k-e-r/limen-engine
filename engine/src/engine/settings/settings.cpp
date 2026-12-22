@@ -152,8 +152,8 @@ namespace {
 	// its hook, then everyone's (`settings:Changed`: a family of them, input.binds.*)
 	void changed( const uf::stl::string& name ) {
 		uf::settings::Changed payload{ name };
-		uf::hooks.call( "settings:" + name, payload );
-		uf::hooks.call( "settings:Changed", payload );
+		uf::hook::call( "settings:" + name, payload );
+		uf::hook::call( "settings:Changed", payload );
 	}
 	// what changed takes per its apply (the view rebuilt, the renderer restarted: before the hooks, one of which may ask for another renderer), then is told: its block's, its hook;
 	// a name none of them is, told as it was set
@@ -313,10 +313,10 @@ void uf::settings::declare( const Setting& setting, const std::function<void(uf:
 		own.table.defaults = &::none();
 		uf::settings::add( Block{ prefix, &own.table, &own.value, setting.backend, {} } );
 	}
-	if ( changed ) ::hooked()[setting.name] = uf::hooks.addHook( "settings:" + setting.name, changed );
+	if ( changed ) ::hooked()[setting.name] = uf::hook::add( "settings:" + setting.name, changed );
 }
 void uf::settings::undeclare( const uf::stl::string& name ) {
-	if ( auto it = ::hooked().find( name ); it != ::hooked().end() ) { uf::hooks.removeHook( "settings:" + name, it->second ); ::hooked().erase( it ); }
+	if ( auto it = ::hooked().find( name ); it != ::hooked().end() ) { uf::hook::remove( "settings:" + name, it->second ); ::hooked().erase( it ); }
 	if ( auto it = ::owns().find( name ); it != ::owns().end() ) { uf::settings::remove( &it->second->value ); ::owns().erase( it ); }
 }
 const uf::settings::Setting* uf::settings::find( const uf::stl::string& name ) {

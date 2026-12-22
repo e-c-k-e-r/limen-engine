@@ -52,7 +52,7 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 		if ( name.empty() ) return;
 		const auto hashed = self.formatHookName( name );
 		pod::Hook::userdata_t payload;
-		if ( const auto* described = uf::hooks.payloadOf( hashed ).described ) {
+		if ( const auto* described = uf::hook::payloadOf( hashed ).described ) {
 			ext::json::Value json = full && spec.contains( "payload" ) ? (ext::json::Value) spec["payload"] : ext::json::Value();
 			const auto& table = *described->properties;
 			if ( json.is_null() || json.is_object() ) {
@@ -60,7 +60,7 @@ void ext::PanelBehavior::initialize( uf::Object& self ) {
 				if ( table.find( "event" ) ) json["event"] = event.type;
 				if ( table.find( "value" ) && !event.value.is_null() ) json["value"] = event.value;
 			}
-			const auto why = uf::hooks.fromJson( hashed, json, payload );
+			const auto why = uf::hook::fromJson( hashed, json, payload );
 			if ( !why.empty() ) { UF_MSG_ERROR( "{}: {}", name, why ); return; }
 		}
 		if ( full && spec.contains( "delay" ) && spec["delay"].is_number() ) self.queueHook( name, payload, spec["delay"].as<float>() ); // (by its text: a save's load formats it for the entity then)

@@ -289,7 +289,7 @@ TEST(ObjectBody_ADescriptionWithoutPhysicsHasNoBody, {
 
 // a body takes its described gravity, material, damping and rotation; unset fields keep the physics defaults
 TEST(ObjectBody_ABodysMaterialIsAsDescribed, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::initialize( uf::physics::create( world, obj, 1.0f ), pod::Sphere{ 0.5f } );
 	uf::ObjectBehavior::Metadata metadata;

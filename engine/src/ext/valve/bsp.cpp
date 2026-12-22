@@ -748,7 +748,7 @@ namespace impl {
 
 	// loadBsp's stages, each reading one part of the map into the import
 	struct Lightmap {
-		uf::Image image;
+		pod::Image image;
 		pod::Atlas::hash_t hash;
 		// layers for switchable lights, rgbe: always-on style 0 and one per other style
 		uf::stl::vector<uint8_t> base;
@@ -757,7 +757,7 @@ namespace impl {
 	typedef uf::stl::unordered_map<uint32_t, Lightmap> Lightmaps;
 
 	// lightmap of a face with its lights at their levels
-	uf::Image lightmapAt( const impl::Lightmap& lightmap, const pod::LightLayers& lights ) {
+	pod::Image lightmapAt( const impl::Lightmap& lightmap, const pod::LightLayers& lights ) {
 		if ( lightmap.layers.empty() ) return lightmap.image;
 		pod::LightmapTile tile;
 		tile.size = { (uint32_t) lightmap.image.size.x, (uint32_t) lightmap.image.size.y };
@@ -765,8 +765,8 @@ namespace impl {
 		tile.layers = lightmap.layers;
 		uf::stl::vector<uint8_t> pixels( (size_t) tile.size.x * tile.size.y * 4 );
 		uf::lightmap::composite( tile, lights, pixels.data() );
-		uf::Image image;
-		image.loadFromBuffer( pixels.data(), { tile.size.x, tile.size.y }, 8, 4 );
+		pod::Image image;
+		uf::image::load( image, pixels.data(), { tile.size.x, tile.size.y }, 8, 4 );
 		return image;
 	}
 	// where the faces of an atlas that have lights that change ended up in it
@@ -868,7 +868,7 @@ namespace impl {
 			impl::addMaterial( import, key, textureID );
 			uf::graph::builderOf( import ).set( "sky.image", key );
 			context.water.sky = key;
-			resources.images[key].data.loadFromBuffer( pixels, { size, size * 6 }, 8, 4 );
+			uf::image::load( resources.images[key].data, pixels, { size, size * 6 }, 8, 4 );
 			resources.images[key].kind = uf::renderer::TextureKind::CUBE;
 		};
 
@@ -948,8 +948,8 @@ namespace impl {
 			size_t height = face.lightmapTextureSize.y + 1;
 			if ( (size_t) face.lightofs + width * height * 4 > context.lighting.size() ) continue;
 
-			uf::Image image;
-			image.loadFromBuffer( (uint8_t*)(context.lighting.data() + face.lightofs), { width, height }, 8, 4 );
+			pod::Image image;
+			uf::image::load( image, (uint8_t*)(context.lighting.data() + face.lightofs), { width, height }, 8, 4 );
 
 			impl::Lightmap lightmap = { std::move(image), impl::faceHash( faceID ) };
 
@@ -1929,7 +1929,7 @@ namespace impl {
 			const auto& name = model.materials[decal.material];
 			const auto* vmt = context.vmtOf( name );
 			const float scale = vmt ? vmt->number( "$decalscale", 1.0f ) : 1.0f;
-			const auto size = resources.images[name].data.getDimensions();
+			const auto size = resources.images[name].data.size;
 			if ( size.x == 0 || size.y == 0 ) continue;
 			const float hw = size.x * scale * 0.5f, hh = size.y * scale * 0.5f;
 			bool any = false;
@@ -2103,7 +2103,7 @@ namespace impl {
 			float most = 0.0f;
 			for ( size_t i = 0; i < 6; ++i ) most = std::max( most, std::max( cube[i].x, std::max( cube[i].y, cube[i].z ) ) );
 			if ( most <= 1.0e-6f ) return;
-			probes.add( impl::convertPos( at ), cube, owner );
+			uf::graph::ambient::add( probes, impl::convertPos( at ), cube, owner );
 		};
 		for ( size_t l = 0; l < context.leafs.size(); ++l ) {
 			const auto& leaf = context.leafs[l];
@@ -2421,7 +2421,7 @@ namespace impl {
 			auto& image = resources.images[matName].data;
 			auto& material = resources.materials[matName];
 
-			if ( !image.getPixels().empty() ) continue; // made already (the sky's cube, a cubemap): it has no vmt to read
+			if ( !image.pixels.empty() ) continue; // made already (the sky's cube, a cubemap): it has no vmt to read
 			const auto* read = vmts.of( matName );
 			const auto& vmt = read ? *read : none;
 			// opaque unless the vmt sets a mode: basealpha is often not opacity, $basealphaenvmapmask, $selfillum
@@ -2577,12 +2577,12 @@ namespace impl {
 			// a liquid has no base texture, white so only lighting and tint show
 			if ( liquid ) {
 				uf::stl::vector<uint8_t> white = { 255, 255, 255, 255 };
-				image.loadFromBuffer( white, { 1, 1 }, 8, 4 );
+				uf::image::load( image, white, { 1, 1 }, 8, 4 );
 				continue;
 			}
 
 		PEETAH:
-			image.loadFromBuffer( missing_pixels, { 2, 2 }, 8, 4 );
+			uf::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
 		}
 		// tool materials are not drawn: nodraw, clips, triggers, skip...
 		for ( const auto& name : model.materials ) {
@@ -2682,7 +2682,7 @@ void ext::valve::loadBsp( uf::graph::ImportContext& import, const uf::stl::strin
 	impl::describeSurfaces( import );
 	auto& probes = uf::graph::ofHolder<pod::AmbientProbes>( import );
 	impl::readAmbientProbes( context, probes, uf::graph::tokenOf( import ) );
-	if ( const size_t count = probes.count( import.token ); count > 0 ) UF_MSG_INFO("Ambient probes: {} ({:.1f} KiB)", count, count * sizeof(pod::AmbientProbes::Probe) / 1024.0);
+	if ( const size_t count = uf::graph::ambient::count( probes, import.token ); count > 0 ) UF_MSG_INFO("Ambient probes: {} ({:.1f} KiB)", count, count * sizeof(pod::AmbientProbes::Probe) / 1024.0);
 	if ( const auto& layers = uf::graph::ofHolder<pod::LightLayers>( import ); !layers.empty() ) {
 		size_t tiles = 0;
 		for ( auto& pair : layers.atlases ) tiles += pair.second.size();

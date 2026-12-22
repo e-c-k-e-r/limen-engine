@@ -80,7 +80,7 @@ void ext::AudioEmitterBehavior::initialize( uf::Object& self ) {
 
 	uf::description::load( self, metadata );
 
-	metadata.loaded();
+	ext::AudioEmitterBehavior::loaded( metadata );
 
 	this->addHook( "sound:Stop.%UID%", [&]( ext::AudioEmitterBehavior::Stop& stop ){
 		this->wake();
@@ -366,9 +366,9 @@ namespace {
 	static uf::StaticInitialization audioEmitterProperties( []{ uf::property::bind<ext::AudioEmitterBehavior::Metadata>( ::changed, ::upgrade ); } );
 }
 // its tracks, and the one played on creation
-void ext::AudioEmitterBehavior::Metadata::loaded() {
-	::tracked( *this );
-	if ( !bgm.load.empty() ) current = bgm.load;
+void ext::AudioEmitterBehavior::loaded( ext::AudioEmitterBehavior::Metadata& m ) {
+	::tracked( m );
+	if ( !m.bgm.load.empty() ) m.current = m.bgm.load;
 }
 
 const uf::property::Table& ext::AudioEmitterBehavior::Emit::properties() {

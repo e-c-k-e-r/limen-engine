@@ -75,7 +75,7 @@ void uf::graph::reload( uf::Object& root, const pod::Node& node ) {
 	graphdetail::drawNode( root, node, entity );
 
 	// its body from its mesh or collision model, per its entity's physics, uf::ObjectBehavior; the entity builds shape bodies itself
-	if ( const auto& physics = uf::ObjectBehavior::physicsOf( entity ); physics.ofItsMesh() ) {
+	if ( const auto& physics = uf::ObjectBehavior::physicsOf( entity ); uf::ObjectBehavior::ofItsMesh( physics ) ) {
 		const auto collider = uf::graph::colliderOf( model, meshName );
 		auto& bvh = resources.bvhs[collider.empty() ? meshName : collider];
 		const uf::Mesh& shape = collider.empty() ? mesh : resources.meshes.map[collider];
@@ -295,7 +295,7 @@ void uf::graph::reload( uf::Object& root ) {
 	#endif
 
 		if ( visible && !entry.texture ) {
-			if ( !image.getPixels().empty() ) continue;
+			if ( !image.pixels.empty() ) continue;
 			if ( loadBudget > 0 && startedLoads++ >= loadBudget ) continue; // the next reload asks for the rest
 
 			const auto& imgStream = streamOf( model.streams.images, key );
@@ -306,7 +306,7 @@ void uf::graph::reload( uf::Object& root ) {
 			ctx->desc.kind = entry.kind;
 			ctx->key = key;
 			ctx->detail = target;
-			ctx->formatHint = uf::io::extension(image.getFilename());
+			ctx->formatHint = uf::io::extension(image.filename);
 			ctx->deps = std::move( textureDeps[key] );
 			if ( imgStream.buffer.filename.find(".dtex") != uf::stl::string::npos ) ctx->formatHint = "dtex";
 
@@ -322,27 +322,27 @@ void uf::graph::reload( uf::Object& root ) {
 					auto& entry = found->second;
 					entry.data = std::move(ctx->image);
 					const int level = detailFor( entry.data, ctx->detail );
-					const auto give = [&]( const uf::Image& scaled ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, scaled ); else entry.texture = uf::renderer::createTexture( scaled, ctx->desc ); };
-					uf::Image scratch;
+					const auto give = [&]( const pod::Image& scaled ) { if ( entry.texture ) uf::renderer::updateTexture( entry.texture, scaled ); else entry.texture = uf::renderer::createTexture( scaled, ctx->desc ); };
+					pod::Image scratch;
 					give( drawnImage( entry.data, ctx->desc, level, scratch ) );
 					entry.detail = (uint8_t) level;
 					// no rebind here: Vulkan's view table is rebuilt from the scene's images each frame, GL rebinds its drawables when they change
 
 				#if UF_ENV_DREAMCAST
-					entry.data.clear();
+					uf::image::clear( entry.data );
 				#endif
 				});
 			});
-		} else if ( visible && entry.texture && target != entry.detail && !image.getPixels().empty() && detailsUpdated < streams.detailPerReload ) {
+		} else if ( visible && entry.texture && target != entry.detail && !image.pixels.empty() && detailsUpdated < streams.detailPerReload ) {
 			const int level = detailFor( image, target );
 			if ( level == entry.detail ) continue;
 			++detailsUpdated;
-			uf::Image scratch;
+			pod::Image scratch;
 			uf::renderer::updateTexture( entry.texture, drawnImage( image, entry.desc, level, scratch ) ); // rebuilt per its descriptor
 			entry.detail = (uint8_t) level;
 		} else if ( !visible && entry.texture && !descriptor.cube && descriptor.layers <= 1 ) {
 			// plain 2D only: an evicted cube map once took the 2D empty texture's place, shifting every later slot
-			image.clear();
+			uf::image::clear( image );
 			uf::renderer::destroyTexture( entry.texture );
 			entry.texture = 0;
 		}

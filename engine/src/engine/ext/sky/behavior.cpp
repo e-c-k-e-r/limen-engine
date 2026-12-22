@@ -35,19 +35,19 @@ namespace {
 			if ( !key.empty() && resources.images.map.count( key ) && resources.images.map[key].texture ) {
 				uf::stl::vector<uint8_t> pixels;
 				uf::procgen::paintSky( SIZE, sky, pixels );
-				auto& cpuPixels = resources.images.map[key].data.getPixels(); // a reupload's source
+				auto& cpuPixels = resources.images.map[key].data.pixels; // a reupload's source
 				if ( cpuPixels.size() == pixels.size() ) cpuPixels.assign( pixels.begin(), pixels.end() );
 				const size_t layer = (size_t) SIZE * SIZE * 4;
-				uf::Image face;
+				pod::Image face;
 				for ( uint32_t i = 0; i < 6; ++i ) {
-					face.loadFromBuffer( pod::Image::container_t( pixels.begin() + layer * i, pixels.begin() + layer * ( i + 1 ) ), { SIZE, SIZE }, 8, 4 );
+					uf::image::load( face, pod::Image::container_t( pixels.begin() + layer * i, pixels.begin() + layer * ( i + 1 ) ), { SIZE, SIZE }, 8, 4 );
 					uf::renderer::updateTextureRegion( resources.images.map[key].texture, face, { 0, 0, SIZE, SIZE }, i );
 				}
 			} else complete = false;
 		}
 
 		// the sun, or the moon when brighter; the light points away from it
-		if ( auto* sun = uf::scene::getCurrentScene().findByName( metadata.settings.sun ); sun && sun->hasComponent<ext::LightBehavior::Metadata>() ) {
+		if ( auto* sun = uf::scene::current().findByName( metadata.settings.sun ); sun && sun->hasComponent<ext::LightBehavior::Metadata>() ) {
 			const bool moon = sky.moonPower > sky.sunPower;
 			const auto& from = moon ? sky.moon : sky.sun;
 			const pod::Vector3f forward = { -from.x, -from.y, -from.z };
@@ -61,7 +61,7 @@ namespace {
 			++ext::LightBehavior::revision;
 		} else complete = false;
 
-		if ( metadata.settings.ambient ) uf::scene::getCurrentScene().getComponent<ext::ExtSceneBehavior::Metadata>().light.ambient = sky.ambient;
+		if ( metadata.settings.ambient ) uf::scene::current().getComponent<ext::ExtSceneBehavior::Metadata>().light.ambient = sky.ambient;
 		return complete;
 	}
 }
@@ -73,7 +73,7 @@ void ext::DaySkyBehavior::initialize( uf::Object& self ) {
 	if ( !commanded ) {
 		commanded = true;
 		uf::console::registerCommand( "sky", "The town's sky: `sky` (the hour it is made for), `sky fine|coarse` (a step of the fine one's or the coarse one's: the sky and the light are made again that often)", []( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
-			for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+			for ( auto* entity : uf::scene::current().getGraph() ) {
 				if ( !entity->hasComponent<ext::DaySkyBehavior::Metadata>() ) continue;
 				auto& metadata = entity->getComponent<ext::DaySkyBehavior::Metadata>();
 				if ( !arguments.empty() && ( arguments[0] == "fine" || arguments[0] == "coarse" ) ) { metadata.settings.fine = arguments[0] == "fine"; metadata.stepped = -1; }

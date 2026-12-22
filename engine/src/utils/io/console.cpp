@@ -15,7 +15,6 @@
 #include <uf/utils/tests/tests.h>
 #include <uf/utils/math/physics/impl.h>
 #include <uf/utils/math/transform.h>
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/io/file.h>
 #include <uf/utils/io/inputs.h>
 #include <uf/utils/io/controller.h>
@@ -195,7 +194,7 @@ namespace {
 		for ( uf::Scene* scene : uf::scene::scenes ) {
 			if ( !scene ) continue;
 			ext::json::Value sceneJson;
-			sceneJson["name"] = scene->getName();
+			sceneJson["name"] = scene->name();
 			ext::json::Value entitiesJson = ext::json::array();
 			std::function<void( uf::Entity*, int )> visit = [&]( uf::Entity* entity, int depth ) {
 				if ( listed >= 200 ) { truncated = true; return; }
@@ -214,7 +213,7 @@ namespace {
 			scenesJson.emplace_back( sceneJson );
 		}
 		ext::json::Value dump;
-		dump["currentScene"] = uf::scene::scenes.empty() ? "none" : uf::scene::getCurrentScene().getName();
+		dump["currentScene"] = uf::scene::scenes.empty() ? "none" : uf::scene::current().name();
 		dump["scenes"] = scenesJson;
 		dump["truncated"] = truncated;
 		return ext::json::encode( dump );
@@ -236,7 +235,7 @@ namespace {
 		event["frame"] = (uint64_t)uf::time::frame;
 		event["time"] = (double)uf::time::current;
 		ext::json::Value fields;
-		if ( uf::Hooks::toJson( payload, fields ) ) event["payload"] = fields;
+		if ( uf::hook::toJson( payload, fields ) ) event["payload"] = fields;
 		return ext::json::encode( event );
 	}
 
@@ -289,7 +288,7 @@ namespace {
 		});
 
 		uf::console::registerCommand( "test", "Runs the unit tests whose name contains the argument (all when empty) and reports the failures", [&]( const uf::stl::string& arguments ) -> uf::stl::string {
-			return uf::unitTests::execute( trimmed( arguments ) );
+			return uf::unit_test::execute( trimmed( arguments ) );
 		});
 
 		uf::console::registerCommand( "renderer", "The renderer: `renderer` (which), `renderer restart [name]` (made again at the next frame, as that one if named: a swap), `renderer lose` (as if its device were lost: the watchdog makes it again)", [&]( const uf::stl::vector<uf::stl::string>& arguments ) -> uf::stl::string {
@@ -340,9 +339,9 @@ namespace {
 
 			size_t entityCount = 0;
 			for ( uf::Scene* scene : uf::scene::scenes ) if ( scene ) entityCount += scene->getGraph().size();
-			uf::stl::string sceneName = uf::scene::scenes.empty() ? "none" : uf::scene::getCurrentScene().getName();
+			uf::stl::string sceneName = uf::scene::scenes.empty() ? "none" : uf::scene::current().name();
 			size_t bodyCount = 0;
-			if ( !uf::scene::scenes.empty() && uf::scene::getCurrentScene().hasComponent<pod::World>() ) bodyCount = uf::scene::getCurrentScene().getComponent<pod::World>().bodies.size();
+			if ( !uf::scene::scenes.empty() && uf::scene::current().hasComponent<uf::physics::World>() ) bodyCount = uf::scene::current().getComponent<uf::physics::World>().bodies.size();
 
 			uf::stl::string state = "running";
 			if ( uf::paused ) state = uf::stepBudget > 0 ? FMT_FORMAT( "stepping={}", uf::stepBudget ) : "paused";
@@ -421,7 +420,7 @@ namespace {
 			};
 			for ( uf::Scene* scene : uf::scene::scenes ) {
 				if ( !scene ) continue;
-				lines.emplace_back( FMT_FORMAT( "Scene: {}", scene->getName() ) );
+				lines.emplace_back( FMT_FORMAT( "Scene: {}", scene->name() ) );
 				scene->process( visit, 1 );
 			}
 			if ( total > lines.size() ) lines.emplace_back( FMT_FORMAT( "truncated: {} of {} entities listed", lines.size(), total ) );
@@ -682,11 +681,11 @@ namespace {
 				if ( !ext::json::Value::accept( jsonArg ) ) return "error: invalid json payload";
 				ext::json::decode( payloadJson, jsonArg );
 			}
-			bool listeners = uf::hooks.exists( name );
+			bool listeners = uf::hook::exists( name );
 			pod::Hook::userdata_t payload;
-			const auto why = uf::hooks.fromJson( name, payloadJson, payload );
+			const auto why = uf::hook::fromJson( name, payloadJson, payload );
 			if ( !why.empty() ) return "error: " + name + ": " + why;
-			uf::hooks.call( name, payload );
+			uf::hook::call( name, payload );
 			return listeners ? "ok" : "ok (no listeners)";
 		});
 
@@ -728,8 +727,8 @@ namespace {
 				filename = FMT_FORMAT( "user://screenshots/{:%Y-%m-%d_%H-%M-%S}.png", ::fmt::localtime( t ) );
 			}
 			auto image = uf::renderer::screenshot( presented ? uf::renderer::Capture::SWAPCHAIN : guiLayer ? uf::renderer::Capture::GUI : uf::renderer::Capture::SCENE );
-			if ( image.getPixels().empty() ) return "error: nothing capturable is being rendered";
-			if ( !image.save( filename ) ) return "error: failed to save screenshot: " + filename;
+			if ( image.pixels.empty() ) return "error: nothing capturable is being rendered";
+			if ( !uf::image::save( image, filename ) ) return "error: failed to save screenshot: " + filename;
 			return "screenshot saved: " + filename;
 		});
 
@@ -796,12 +795,12 @@ namespace {
 		if ( socketStarted ) UF_MSG_INFO("Console: command socket listening on {}", uf::io::socket::getPath() );
 
 		// hook-call stream observer
-		uf::hooks.callObserver = []( const uf::Hooks::name_t& name, const pod::Hook::userdata_t& payload ) {
+		uf::hook::observe( []( const uf::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
 			if ( watchPatterns.empty() ) return;
 			auto found = hookNameTexts.find( name );
 			if ( found == hookNameTexts.end() ) return;
 			for ( auto& pattern : watchPatterns ) if ( uf::string::globbed( found->second, pattern ) ) { pushEvent( found->second, payload ); return; }
-		};
+		} );
 		for ( const char* known : { "window:Resized", "window:Focus.Changed", "window:Mouse.CursorVisibility", "window:Title.Changed" } ) internHookName( known );
 
 		// honest channel list: stdin is headless-only (and POSIX; the reader thread is poll()-based), the socket needs --io-socket
@@ -830,7 +829,7 @@ void uf::console::initialize() {
 		return "";
 	});
 	uf::console::registerCommand("quit", "Quits the game", [&]()->uf::stl::string{
-		uf::hooks.call("system:Quit");
+		uf::hook::call("system:Quit");
 		return "";
 	});
 	
@@ -881,15 +880,15 @@ void uf::console::initialize() {
 		if ( !jsonArgs.empty() && !ext::json::Value::accept( jsonArgs ) ) return "error: invalid json payload";
 		if ( !jsonArgs.empty() ) ext::json::decode( json, jsonArgs );
 		pod::Hook::userdata_t payload;
-		const auto why = uf::hooks.fromJson( hookName, json, payload );
+		const auto why = uf::hook::fromJson( hookName, json, payload );
 		if ( !why.empty() ) return "error: " + hookName + ": " + why;
-		const auto results = uf::hooks.call( hookName, payload );
+		const auto results = uf::hook::call( hookName, payload );
 
 		uf::stl::string s_result = "";
 		for ( auto i = 0; i < results.size(); ++i ) {
 			ext::json::Value result;
-			if ( uf::Hooks::toJson( results[i], result ) ) s_result += FMT_FORMAT("\n[{}] => {}", i, ext::json::encode( result ));
-			else if ( results[i].size() > 0 ) s_result += FMT_FORMAT("\n[{}] => {}", i, uf::Hooks::nameOf( pod::Hook::Type{ results[i].type(), results[i].size() } ));
+			if ( uf::hook::toJson( results[i], result ) ) s_result += FMT_FORMAT("\n[{}] => {}", i, ext::json::encode( result ));
+			else if ( results[i].size() > 0 ) s_result += FMT_FORMAT("\n[{}] => {}", i, uf::hook::nameOf( pod::Hook::Type{ results[i].type(), results[i].size() } ));
 		}
 
 		return "Hook executed: " + hookName + s_result;
@@ -959,7 +958,7 @@ void uf::console::initialize() {
 		if ( filter.empty() ) {
 			pod::payloads::menuOpen payload;
 			payload.name = "settings";
-			uf::hooks.call( "menu:Open", payload );
+			uf::hook::call( "menu:Open", payload );
 			return "settings menu";
 		}
 		if ( filter != "list" && !filter.starts_with( "list " ) ) return "invalid invocation: settings [list [text]]";
@@ -1016,7 +1015,7 @@ void uf::console::initialize() {
 		};
 		for ( uf::Scene* scene : uf::scene::scenes ) {
 			if ( !scene ) continue;
-			res += FMT_FORMAT("Scene: {}: {}\n", scene->getName(), scene->getUid());
+			res += FMT_FORMAT("Scene: {}: {}\n", scene->name(), scene->uid());
 			scene->process(filter, 1);
 		}
 

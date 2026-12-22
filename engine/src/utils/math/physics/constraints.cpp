@@ -11,7 +11,7 @@ namespace {
 	void say( const char* what, uint32_t iteration, const pod::PhysicsBody& a, const pod::PhysicsBody& b, const uf::stl::string& detail ) {
 		static std::atomic<uint32_t> logged{ 0 };
 		if ( logged.fetch_add( 1 ) >= 6 ) return;
-		auto name = []( const pod::PhysicsBody& body ) { return body.object ? body.object->getName() : uf::stl::string( "?" ); };
+		auto name = []( const pod::PhysicsBody& body ) { return body.object ? body.object->name() : uf::stl::string( "?" ); };
 		UF_MSG_WARNING( "Physics: the velocity of `{}` or `{}` is not a number after a {} in iteration {} of the solve: `{}` at {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}; `{}` at {:.3f} {:.3f} {:.3f}, velocity {:.3f} {:.3f} {:.3f}, angular velocity {:.3f} {:.3f} {:.3f}, inverse mass {}; {}", name( a ), name( b ), what, iteration,
 			name( a ), a.sim.position.x, a.sim.position.y, a.sim.position.z, a.velocity.x, a.velocity.y, a.velocity.z, a.angularVelocity.x, a.angularVelocity.y, a.angularVelocity.z, a.inverseMass,
 			name( b ), b.sim.position.x, b.sim.position.y, b.sim.position.z, b.velocity.x, b.velocity.y, b.velocity.z, b.angularVelocity.x, b.angularVelocity.y, b.angularVelocity.z, b.inverseMass, detail );

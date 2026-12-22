@@ -785,7 +785,7 @@ TEST(GraphRig_AColliderOnANodeKeepsASpringBonesTipOutOfIt, {
 TEST(GraphRig_ARagdollsHandIsPinnedAndDragsTheRest, {
 	Limb limb;
 	limb.arm();
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = { 0, -9.81f, 0 };
 	uf::Object objects[3];
 	pod::PhysicsBody* bodies[3] = {};
@@ -813,7 +813,7 @@ TEST(GraphRig_ARagdollsHandIsPinnedAndDragsTheRest, {
 
 namespace {
 	struct Leg : Limb {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObject, stepObject;
 		Leg() {
 			names[1] = "hip"; names[2] = "knee"; names[3] = "foot";

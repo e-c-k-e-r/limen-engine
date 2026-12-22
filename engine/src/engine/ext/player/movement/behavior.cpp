@@ -59,8 +59,8 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& physicsBody = this->getComponent<pod::PhysicsBody>();
 
-	auto& camera = this->getComponent<uf::Camera>();
-	auto& cameraTransform = camera.getTransform();
+	auto& camera = this->getComponent<pod::Camera>();
+	auto& cameraTransform = camera.transform;
 	
 	auto cameraAxes = uf::transform::axes( cameraTransform );
 	auto axes = uf::transform::axes( transform );
@@ -78,7 +78,7 @@ void ext::PlayerMovementBehavior::tick(uf::Object& self) {
 	// its ground carries it, a lift, a train: velocity here is relative to the ground's, added back when set
 	// on last tick's ground the ground's motion carries it whole; on a new ground it keeps its own relative velocity, slowed by friction as on the floor
 	const auto* on = physicsBody.object && !metadata.noclipped ? physicsBody.activity.referenceFrame : nullptr;
-	const size_t onUid = on && on->object ? on->object->getUid() : 0;
+	const size_t onUid = on && on->object ? on->object->uid() : 0;
 	const pod::Vector3f ground = on ? uf::physics::groundVelocity( physicsBody ) : pod::Vector3f{};
 	physicsBody.velocity -= onUid && onUid == metadata.ground.uid ? metadata.ground.velocity : ground;
 	metadata.ground.uid = onUid;

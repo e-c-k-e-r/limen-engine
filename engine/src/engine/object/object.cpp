@@ -21,7 +21,7 @@ namespace {
 }
 */
 
-uf::Timer<long long> uf::Object::timer(false);
+pod::Timer<long long> uf::Object::timer(false);
 bool uf::Object::assertionLoad = true;
 bool uf::Object::deferLazyCalls = true;
 
@@ -59,24 +59,24 @@ void uf::Object::queueDeletion() {
 }
 
 size_t uf::Object::addHook( const uf::stl::string& name, const pod::Hook::function_t& function, const pod::Hook::Type& type ) {
-	const uf::Hooks::name_t hashed = this->formatHookName( name );
-	return this->globalHook( name, hashed, this->bindHook( hashed, uf::hooks.addHook( hashed, function, type ) ) );
+	const uf::hook::name_t hashed = this->formatHookName( name );
+	return this->globalHook( name, hashed, this->bindHook( hashed, uf::hook::add( hashed, function, type ) ) );
 }
 size_t uf::Object::bindHook( size_t name, size_t id ) {
 	if ( id ) this->getComponent<uf::ObjectBehavior::Metadata>().hooks.bound[name].emplace_back( id );
 	return id;
 }
-size_t uf::Object::globalHook( const uf::stl::string& name, const uf::Hooks::name_t& hashed, size_t id ) {
+size_t uf::Object::globalHook( const uf::stl::string& name, const uf::hook::name_t& hashed, size_t id ) {
 	if ( !id || name.ends_with( "%UID%" ) || name.ends_with( "%P-UID%" ) ) return id;
 	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
 	hooks.global.insert( hashed );
-	if ( hooks.muted ) uf::hooks.mute( hashed, id, true );
+	if ( hooks.muted ) uf::hook::mute( hashed, id, true );
 	return id;
 }
 void uf::Object::unhook() {
 	if ( !this->hasComponent<uf::ObjectBehavior::Metadata>() ) return;
 	auto& hooks = this->getComponent<uf::ObjectBehavior::Metadata>().hooks;
-	for ( auto& [ name, ids ] : hooks.bound ) for ( auto id : ids ) uf::hooks.removeHook( name, id );
+	for ( auto& [ name, ids ] : hooks.bound ) for ( auto id : ids ) uf::hook::remove( name, id );
 	hooks.bound.clear();
 	hooks.global.clear();
 }
@@ -86,9 +86,9 @@ void uf::Object::mute( bool muted ) {
 	if ( hooks.muted == muted ) return;
 	hooks.muted = muted;
 	// listed first: a notification said again as it is heard may bind hooks
-	uf::stl::vector<std::pair<uf::Hooks::name_t, size_t>> each;
+	uf::stl::vector<std::pair<uf::hook::name_t, size_t>> each;
 	for ( const auto& name : hooks.global ) if ( const auto found = hooks.bound.find( name ); found != hooks.bound.end() ) for ( auto id : found->second ) each.emplace_back( name, id );
-	for ( const auto& [ name, id ] : each ) uf::hooks.mute( name, id, muted );
+	for ( const auto& [ name, id ] : each ) uf::hook::mute( name, id, muted );
 }
 
 bool uf::Object::load( const uf::stl::string& f, bool inheritRoot ) {
@@ -151,7 +151,7 @@ uf::Object& uf::Object::makeChild( std::shared_ptr<const uf::description::Descri
 			UF_MSG_ERROR("assertionLoad is unset, loading empty entity");
 			entity.getComponent<uf::ObjectBehavior::Metadata>().system.invalid = true;
 		} else {
-			UF_EXCEPTION("Failed to make {}", object.getName());
+			UF_EXCEPTION("Failed to make {}", object.name());
 		}
 	}
 	if ( initialize ) entity.initialize();
@@ -169,11 +169,11 @@ uf::Object* uf::Object::loadChildPointer( const uf::Serializer& json, bool initi
 }
 size_t uf::Object::loadChildUid( const uf::stl::string& f, bool initialize ) {
 	uf::Object* pointer = this->loadChildPointer(f, initialize);
-	return pointer ? pointer->getUid() : 0;
+	return pointer ? pointer->uid() : 0;
 }
 size_t uf::Object::loadChildUid( const uf::Serializer& json, bool initialize ) {
 	uf::Object* pointer = this->loadChildPointer(json, initialize);
-	return pointer ? pointer->getUid() : 0;
+	return pointer ? pointer->uid() : 0;
 }
 
 uf::stl::string uf::Object::resolveURI( const uf::stl::string& filename, const uf::stl::string& root  ) {
@@ -184,13 +184,13 @@ uf::asset::Payload uf::Object::resolveToPayload( const uf::stl::string& filename
 	auto payload = uf::asset::resolveToPayload( uf::asset::readable( this->resolveURI( filename ) ), mime );
 	payload.uri = filename;
 	payload.object = this->resolvable<>();
-	if ( payload.type == uf::asset::Type::GRAPH ) uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps", payload.sceneLightmaps );
+	if ( payload.type == uf::asset::Type::GRAPH ) uf::property::get( uf::scene::current(), "light.lightmaps", payload.sceneLightmaps );
 	return payload;
 }
 
 
 /*
 uf::stl::string uf::string::toString( const uf::Object& object ) {
-	return FMT_FORMAT("{} ({}): {}", object.getName(), object.getUid(), (void*) &object);
+	return FMT_FORMAT("{} ({}): {}", object.name(), object.uid(), (void*) &object);
 }
 */

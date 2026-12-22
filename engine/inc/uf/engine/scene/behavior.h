@@ -2,7 +2,7 @@
 
 namespace pod {
 	struct CachedCamera {
-		uf::Camera camera;
+		pod::Camera camera;
 		size_t lastFrame = 0;
 	};
 }

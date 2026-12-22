@@ -61,7 +61,7 @@ namespace {
 			const pod::Vector3f d = at - worldOf( *other );
 			const float flat = std::sqrt( d.x * d.x + d.z * d.z );
 			if ( flat >= radius || std::abs( d.y ) > 1.5f ) continue;
-			if ( flat < 1.0e-3f ) { push.x += ( self.getUid() < other->getUid() ? 1.0f : -1.0f ); continue; }
+			if ( flat < 1.0e-3f ) { push.x += ( self.uid() < other->uid() ? 1.0f : -1.0f ); continue; }
 			const float weight = ( radius - flat ) / radius;
 			push.x += d.x / flat * weight; push.z += d.z / flat * weight;
 		}
@@ -70,10 +70,10 @@ namespace {
 	// agent-openable Movers, refound periodically, not every frame
 	const uf::stl::vector<uf::Object*>& doors( double now ) {
 		static uf::stl::vector<uf::Object*> list; static double found = -1.0e9; static void* scene = NULL;
-		void* current = &uf::scene::getCurrentScene();
+		void* current = &uf::scene::current();
 		if ( now - found < 3.0 && scene == current ) return list;
 		found = now; scene = current; list.clear();
-		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+		for ( auto* entity : uf::scene::current().getGraph() ) {
 			if ( !entity->hasComponent<ext::MoverBehavior::Metadata>() || !entity->hasComponent<pod::Transform<>>() ) continue;
 			if ( !entity->getComponent<ext::MoverBehavior::Metadata>().npcs ) continue;
 			list.emplace_back( (uf::Object*) entity );
@@ -87,12 +87,12 @@ namespace {
 		for ( auto* door : doors( now ) ) {
 			const pod::Vector3f d = uf::transform::flatten( door->getComponent<pod::Transform<>>() ).position - at;
 			if ( d.x * d.x + d.z * d.z > metadata.settings.doors.range * metadata.settings.doors.range || std::abs( d.y ) > 3.0f ) continue;
-			auto& when = metadata.opened[door->getUid()];
+			auto& when = metadata.opened[door->uid()];
 			if ( now - when < metadata.settings.doors.cooldown ) continue;
 			when = now;
 			uf::io::Message message;
 			message.input = "Open";
-			message.caller = message.activator = self.getUid();
+			message.caller = message.activator = self.uid();
 			uf::io::input( *door, message );
 		}
 	}
@@ -107,9 +107,9 @@ namespace {
 		if ( metadata.settings.voice ) {
 			pod::payloads::speech payload;
 			payload.text = words;
-			payload.speaker = self.getName(); // the same voice each time
-			payload.callback = FMT_FORMAT( "sound:Emit.{}", self.getUid() ); // the same hash as "sound:Emit.%UID%"
-			uf::hooks.call( "llm:VALL-E.synthesize", payload );
+			payload.speaker = self.name(); // the same voice each time
+			payload.callback = FMT_FORMAT( "sound:Emit.{}", self.uid() ); // the same hash as "sound:Emit.%UID%"
+			uf::hook::call( "llm:VALL-E.synthesize", payload );
 		}
 	}
 	// onto its home's bed or chair; unsettle puts it back where it stood
@@ -145,7 +145,7 @@ namespace {
 	uf::agent::Context contextOf( uf::Object& self, ext::NavAgentBehavior::Metadata& metadata ) {
 		uf::agent::Context context;
 		context.time = ext::NavAgentBehavior::time(); context.hour = ext::NavAgentBehavior::hour();
-		context.name = self.getName(); context.home = metadata.settings.home;
+		context.name = self.name(); context.home = metadata.settings.home;
 		const auto at = worldOf( self );
 		context.place = ext::NavBehavior::placeAt( at );
 		for ( const auto& place : ext::NavBehavior::places() ) if ( place.rfind( "House", 0 ) != 0 || place == context.home ) context.places.emplace_back( place );
@@ -156,19 +156,19 @@ namespace {
 			const auto there = worldOf( *other );
 			if ( ( there.x - at.x ) * ( there.x - at.x ) + ( there.z - at.z ) * ( there.z - at.z ) > 8.0f * 8.0f ) continue;
 			size_t met = 0;
-			for ( const auto& record : metadata.brain.memory.records() ) if ( record.subject == other->getName() ) ++met;
-			context.nearby.push_back( { other->getName(), ext::NavBehavior::placeAt( there ), std::min( 1.0f, 0.2f * (float) met ) } );
+			for ( const auto& record : metadata.brain.memory.records() ) if ( record.subject == other->name() ) ++met;
+			context.nearby.push_back( { other->name(), ext::NavBehavior::placeAt( there ), std::min( 1.0f, 0.2f * (float) met ) } );
 		}
 		uf::Object* me = &self;
 		context.goTo = [me]( const uf::stl::string& place ) { return ext::NavAgentBehavior::goToPlace( *me, place ); };
 		context.settle = [me]( const uf::stl::string& what ) { return settle( *me, me->getComponent<ext::NavAgentBehavior::Metadata>(), what ); };
 		context.say = [me]( const uf::stl::string& to, const uf::stl::string& words ) {
-			UF_MSG_INFO( "{}: \"{}\" (to {})", me->getName(), words, to );
+			UF_MSG_INFO( "{}: \"{}\" (to {})", me->name(), words, to );
 			speak( *me, me->getComponent<ext::NavAgentBehavior::Metadata>(), words );
 			for ( auto* other : instances() ) {
-				if ( other->getName() != to ) continue;
+				if ( other->name() != to ) continue;
 				auto& heard = other->getComponent<ext::NavAgentBehavior::Metadata>();
-				heard.brain.memory.add( { ext::NavAgentBehavior::time(), "heard", ext::NavBehavior::placeAt( worldOf( *other ) ), me->getName(), 0.5f, words }, ext::NavAgentBehavior::time() );
+				heard.brain.memory.add( { ext::NavAgentBehavior::time(), "heard", ext::NavBehavior::placeAt( worldOf( *other ) ), me->name(), 0.5f, words }, ext::NavAgentBehavior::time() );
 				heard.brain.needs.satisfy( "social", 0.4f );
 			}
 		};
@@ -205,11 +205,11 @@ namespace {
 		uf::gui::text( { 22, 52 }, FMT_FORMAT( "day {}  {}", (int) std::floor( now / 24.0 ) + 1, part ), { .size = small.size, .color = dim, .mono = true } );
 
 		// whom
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		const auto eye = uf::transform::flatten( scene.getController().getComponent<pod::Transform<>>() ).position;
 		uf::Object* who = NULL; float nearest = 40.0f * 40.0f;
 		for ( auto* agent : instances() ) {
-			if ( !hud.pinned.empty() ) { if ( agent->getName() == hud.pinned ) { who = agent; break; } continue; }
+			if ( !hud.pinned.empty() ) { if ( agent->name() == hud.pinned ) { who = agent; break; } continue; }
 			const float distance = uf::vector::distanceSquared( worldOf( *agent ), eye );
 			if ( distance < nearest ) { nearest = distance; who = agent; }
 		}
@@ -223,7 +223,7 @@ namespace {
 		uf::gui::rect( { x, top, width, height }, panel );
 		uf::gui::rect( { x, top, width, 2 }, accent );
 		float y = top + pad;
-		const auto name = uf::gui::text( { x + pad, y }, who->getName(), { .size = 22.0f } );
+		const auto name = uf::gui::text( { x + pad, y }, who->name(), { .size = 22.0f } );
 		const auto at = ext::NavBehavior::placeAt( worldOf( *who ) );
 		uf::gui::text( { x + pad + name.x + 10, y + 7 }, FMT_FORMAT( "{}{}", at.empty() ? "outside" : at, hud.pinned.empty() ? "" : "  (pinned)" ), { .size = small.size, .color = dim, .mono = true } );
 		y += 26;
@@ -263,7 +263,7 @@ namespace {
 		if ( arguments.empty() || arguments[0].empty() ) {
 			for ( size_t i = 0; i < instances().size(); ++i ) {
 				auto& agent = *instances()[i]; auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>(); const auto at = worldOf( agent );
-				out << i << ": " << agent.getName() << " uid=" << agent.getUid() << " " << metadata.status << " at " << at.x << " " << at.y << " " << at.z << " place=" << ext::NavBehavior::placeAt( at ) << ( metadata.settings.home.empty() ? "" : " home=" + metadata.settings.home ) << "\n";
+				out << i << ": " << agent.name() << " uid=" << agent.uid() << " " << metadata.status << " at " << at.x << " " << at.y << " " << at.z << " place=" << ext::NavBehavior::placeAt( at ) << ( metadata.settings.home.empty() ? "" : " home=" + metadata.settings.home ) << "\n";
 			}
 			return instances().empty() ? "no agents in the scene" : out.str();
 		}
@@ -276,12 +276,12 @@ namespace {
 			const auto& what = arguments.size() > 1 ? arguments[1] : uf::stl::string();
 			if ( what == "on" || what == "off" ) hud.shown = what == "on";
 			else if ( what == "auto" ) hud.pinned.clear();
-			else if ( !what.empty() ) { for ( size_t i = 0; i < instances().size(); ++i ) if ( what == std::to_string( i ) || what == instances()[i]->getName() ) hud.pinned = instances()[i]->getName(); }
+			else if ( !what.empty() ) { for ( size_t i = 0; i < instances().size(); ++i ) if ( what == std::to_string( i ) || what == instances()[i]->name() ) hud.pinned = instances()[i]->name(); }
 			else hud.shown = !hud.shown;
 			return FMT_FORMAT( "hud {}{}", hud.shown ? "on" : "off", hud.pinned.empty() ? ", the nearest agent" : ", " + hud.pinned );
 		}
 		if ( arguments[0] == "doors" ) {
-			for ( auto* door : doors( -1.0e9 ) ) { const auto at = worldOf( *door ); out << door->getUid() << ": " << door->getName() << " at " << at.x << " " << at.y << " " << at.z << " place=" << ext::NavBehavior::placeAt( at ) << "\n"; }
+			for ( auto* door : doors( -1.0e9 ) ) { const auto at = worldOf( *door ); out << door->uid() << ": " << door->name() << " at " << at.x << " " << at.y << " " << at.z << " place=" << ext::NavBehavior::placeAt( at ) << "\n"; }
 			return out.str().empty() ? "no doors in the scene" : out.str();
 		}
 		if ( arguments[0] == "plans" || arguments[0] == "reply" ) {
@@ -305,7 +305,7 @@ namespace {
 		if ( arguments.size() >= 2 && ( arguments[1] == "brain" || arguments[1] == "tools" || arguments[1] == "act" ) ) {
 			for ( size_t i = 0; i < instances().size(); ++i ) {
 				auto& agent = *instances()[i];
-				if ( arguments[0] != std::to_string( i ) && agent.getName() != arguments[0] ) continue;
+				if ( arguments[0] != std::to_string( i ) && agent.name() != arguments[0] ) continue;
 				auto& metadata = agent.getComponent<ext::NavAgentBehavior::Metadata>();
 				auto context = contextOf( agent, metadata );
 				if ( arguments[1] == "tools" ) return uf::agent::standard().tools( context ).serialize();
@@ -333,7 +333,7 @@ namespace {
 		size_t done = 0, refused = 0;
 		for ( size_t i = 0; i < instances().size(); ++i ) {
 			auto& agent = *instances()[i];
-			if ( arguments[0] != "all" && arguments[0] != std::to_string( i ) && agent.getName() != arguments[0] ) continue;
+			if ( arguments[0] != "all" && arguments[0] != std::to_string( i ) && agent.name() != arguments[0] ) continue;
 			if ( arguments[1] == "stop" ) { ext::NavAgentBehavior::stop( agent ); ++done; continue; }
 			if ( arguments[1] == "model" ) {
 				auto& m = agent.getComponent<ext::NavAgentBehavior::Metadata>();
@@ -361,7 +361,7 @@ namespace {
 void ext::NavAgentBehavior::initialize( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::NavAgentBehavior::Metadata>();
 	uf::description::load( self, metadata );
-	metadata.loaded();
+	ext::NavAgentBehavior::loaded( metadata );
 	instances().push_back( &self );
 	static bool commanded = false;
 	if ( !commanded ) {
@@ -384,14 +384,14 @@ void ext::NavAgentBehavior::tick( uf::Object& self ) {
 		if ( !ext::NavBehavior::available() ) { this->stayAwake( uf::scene::SLEEP_NAV ); return; }
 		const pod::Vector3f at = worldOf( self ); float y;
 		pod::Vector3f start;
-		const uint32_t seed = uint32_t( self.getUid() * 2654435761u );
+		const uint32_t seed = uint32_t( self.uid() * 2654435761u );
 		const float pick[3] = { ( seed & 0xFF ) / 255.0f, ( ( seed >> 8 ) & 0xFF ) / 255.0f, ( ( seed >> 16 ) & 0xFF ) / 255.0f };
 		if ( metadata.settings.start == "home" && !metadata.settings.home.empty() && ext::NavBehavior::randomPoint( metadata.settings.home, pick, start ) ) transform.position = transform.position + ( start - at );
 		else if ( ext::NavBehavior::floorAt( at, 2.0f, 4.0f, y ) ) transform.position.y += y - at.y;
 		metadata.grounded = true;
 		play( self, metadata, metadata.settings.idle, 1.0f );
 	}
-	if ( !metadata.random ) metadata.random = ( 2463534242u ^ uint32_t( self.getUid() * 2654435761u ) ) | 1u;
+	if ( !metadata.random ) metadata.random = ( 2463534242u ^ uint32_t( self.uid() * 2654435761u ) ) | 1u;
 	pod::Vector3f at = worldOf( self );
 	if ( !metadata.moving ) {
 		{
@@ -417,7 +417,7 @@ void ext::NavAgentBehavior::tick( uf::Object& self ) {
 			unsettle( self, metadata ); pickIdle( metadata );
 			if ( !metadata.characterSet ) {
 				metadata.characterSet = true;
-				if ( metadata.settings.brain.randomTraits ) metadata.settings.brain.character = uf::agent::Traits::fromSeed( (uint32_t) std::hash<uf::stl::string>()( self.getName() ) );
+				if ( metadata.settings.brain.randomTraits ) metadata.settings.brain.character = uf::agent::Traits::fromSeed( (uint32_t) std::hash<uf::stl::string>()( self.name() ) );
 				if ( metadata.settings.brain.traits ) metadata.brain.setTraits( metadata.settings.brain.character );
 			}
 			auto context = contextOf( self, metadata );
@@ -634,4 +634,4 @@ void ext::NavAgentBehavior::stop( uf::Object& agent ) {
 }
 
 // its character from its personality
-void ext::NavAgentBehavior::Metadata::loaded() { ::personalized( *this ); }
+void ext::NavAgentBehavior::loaded( ext::NavAgentBehavior::Metadata& m ) { ::personalized( m ); }

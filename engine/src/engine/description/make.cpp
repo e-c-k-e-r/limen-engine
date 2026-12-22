@@ -53,7 +53,7 @@ namespace {
 			const auto type = (uf::asset::Type) asset.type;
 			uf::asset::Payload payload = self.resolveToPayload( asset.uri );
 			if ( !uf::asset::isExpected( payload, type ) ) {
-				if ( !payload.filename.empty() && !uf::asset::loaderOf( payload.filename ) ) UF_MSG_WARNING( "{}: {} is read by nothing in this build, and it has no export", self.getName(), payload.filename );
+				if ( !payload.filename.empty() && !uf::asset::loaderOf( payload.filename ) ) UF_MSG_WARNING( "{}: {} is read by nothing in this build, and it has no export", self.name(), payload.filename );
 				continue;
 			}
 			payload.object = self.resolvable<>();
@@ -62,15 +62,15 @@ namespace {
 			switch ( type ) {
 				case uf::asset::Type::AUDIO: {
 					payload.asComponent = false;
-					if ( asset.bind ) uf::instantiator::bind( "AudioEmitterBehavior", self );
+					if ( asset.bind ) uf::instantiator::attach( "AudioEmitterBehavior", self );
 				} break;
 				case uf::asset::Type::LUA: {
 					payload.asComponent = false;
-					if ( asset.bind ) uf::instantiator::bind( "LuaBehavior", self );
+					if ( asset.bind ) uf::instantiator::attach( "LuaBehavior", self );
 				} break;
 				case uf::asset::Type::GRAPH: {
 					payload.asComponent = true;
-					if ( asset.bind ) uf::instantiator::bind( "GraphBehavior", self );
+					if ( asset.bind ) uf::instantiator::attach( "GraphBehavior", self );
 					if ( const auto* origin = uf::description::originOf( self ) ) payload.layers = origin->shared();
 					payload.root = metadata.system.root;
 					payload.parentUri = asset.uri;
@@ -128,7 +128,7 @@ namespace {
 			bool parentListed = false;
 			for ( const auto& q : placed ) parentListed = parentListed || q.base->id == parent;
 			if ( parentListed ) continue; // under a left-out one: not made
-			UF_MSG_WARNING( "{}: its entity {} is under {}, which it has none of: made under it", d.source.empty() ? self.getName() : d.source, p.base->id.text(), parent.text() );
+			UF_MSG_WARNING( "{}: its entity {} is under {}, which it has none of: made under it", d.source.empty() ? self.name() : d.source, p.base->id.text(), parent.text() );
 			make( self, p );
 		}
 	}
@@ -309,7 +309,7 @@ bool uf::Object::load( const Description& d, uf::description::Placement&& placem
 
 	// behaviors: its class's, its own, its prefabs', then the layers over it
 	const auto& type = d.typed();
-	if ( !type.empty() ) uf::instantiator::bind( type, self );
+	if ( !type.empty() ) uf::instantiator::attach( type, self );
 	auto bound = d.bound();
 	for ( const auto* behavior : bound ) self.addBehavior( *behavior );
 	for ( const auto* over : overs ) for ( const auto* behavior : over->behaviors ) {

@@ -399,12 +399,12 @@ void uf::inputs::initialize() {
 	static bool listening = false;
 	if ( listening ) return;
 	listening = true;
-	uf::hooks.addHook( "window:Key", []( pod::payloads::windowKey& payload ){
+	uf::hook::add( "window:Key", []( pod::payloads::windowKey& payload ){
 		Event event; event.type = Event::KEY; event.text = ::normalize( payload.key.code ); event.pressed = payload.key.state == -1;
 		event.shift = payload.key.modifier.shift; event.ctrl = payload.key.modifier.ctrl; event.alt = payload.key.modifier.alt;
 		uf::inputs::push( event );
 	});
-	uf::hooks.addHook( "window:Text.Entered", []( pod::payloads::windowTextEntered& payload ){
+	uf::hook::add( "window:Text.Entered", []( pod::payloads::windowTextEntered& payload ){
 		Event event; event.type = Event::TEXT; event.text = payload.text.unicode;
 		uf::inputs::push( event );
 	});

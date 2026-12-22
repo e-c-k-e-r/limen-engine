@@ -22,8 +22,12 @@ namespace pod {
 		size_t size = 0;
 		uintptr_t pointer = 0;
 	};
+}
 
-	struct MemoryPool {
+namespace uf {
+	// a pool owns an arena and the lock that guards it; operations are in uf::memory_pool
+	class UF_API MemoryPool {
+	public:
 		// in order of complexity
 		enum Strategy {
 			LINEAR,
@@ -33,7 +37,7 @@ namespace pod {
 		};
 
 		void* memory = nullptr;
-		size_t size = 0;
+		size_t capacity = 0;
 		size_t used = 0;
 
 		Strategy strategy = Strategy::BUDDY;
@@ -66,75 +70,51 @@ namespace pod {
 		typedef std::vector<pod::Allocation, uf::Mallocator<pod::Allocation>> allocations_t;
 		allocations_t orphaned;
 	#endif
-	};
 
-}
-
-namespace uf {
-	namespace memoryPool {
-		extern UF_API bool subPool;
-		extern UF_API uint8_t alignment;
-
-		size_t UF_API size( const pod::MemoryPool& );
-		size_t UF_API allocated( const pod::MemoryPool& );
-		uf::stl::string UF_API stats( const pod::MemoryPool&, bool readable = false );
-		void UF_API initialize( pod::MemoryPool&, size_t, pod::MemoryPool::Strategy = pod::MemoryPool::Strategy::BUDDY, size_t = 0 );
-		void UF_API destroy( pod::MemoryPool& );
-
-	//	pod::Allocation UF_API allocate( pod::MemoryPool&, void*, size_t, size_t alignment = uf::memoryPool::alignment );
-	//	void* UF_API alloc( pod::MemoryPool&, void*, size_t, size_t alignment = uf::memoryPool::alignment );
-	//	inline void* alloc( pod::MemoryPool& pool, size_t size, void* data = NULL, size_t alignment = uf::memoryPool::alignment ) { return uf::memoryPool::alloc(pool, data, size, alignment); }
-		pod::Allocation UF_API allocate( pod::MemoryPool&, size_t, size_t alignment = uf::memoryPool::alignment );
-		void* UF_API alloc( pod::MemoryPool&, size_t, size_t alignment = uf::memoryPool::alignment );
-
-	//	pod::Allocation& UF_API fetch( pod::MemoryPool&, void*, size_t = 0 );
-		bool UF_API exists( pod::MemoryPool&, void*, size_t = 0 );
-		bool UF_API free( pod::MemoryPool&, void*, size_t = 0 );
-
-	//	const pod::MemoryPool::allocations_t& UF_API allocations( const pod::MemoryPool& );
-		
-		template<typename T> T& alloc( pod::MemoryPool&, const T& = T()/*, size_t alignment = uf::memoryPool::alignment*/ );
-		template<typename T> pod::Allocation allocate( pod::MemoryPool&, const T& = T()/*, size_t alignment = uf::memoryPool::alignment*/ );
-		template<typename T> bool exists( pod::MemoryPool&, const T& = T() );
-		template<typename T> bool free( pod::MemoryPool&, const T& = T() );
-	}
-}
-
-namespace uf {
-	class UF_API MemoryPool : protected pod::MemoryPool {
-	public:
 		MemoryPool( size_t = 0 );
 		~MemoryPool();
 
 		inline size_t size() const;
 		inline size_t allocated() const;
 		inline uf::stl::string stats( bool readable = false ) const;
-		inline void initialize( size_t size, pod::MemoryPool::Strategy = pod::MemoryPool::Strategy::BUDDY, size_t = 0 );
+		inline void initialize( size_t size, MemoryPool::Strategy = MemoryPool::Strategy::BUDDY, size_t = 0 );
 		inline void destroy();
 
-	//	inline pod::Allocation allocate( void* data, size_t size/*, size_t alignment = uf::memoryPool::alignment*/ );
-	//	inline void* alloc( void* data, size_t size/*, size_t alignment = uf::memoryPool::alignment*/ );
-	//	inline void* alloc( size_t size, void* data = NULL/*, size_t alignment = uf::memoryPool::alignment*/ );
-		inline pod::Allocation allocate( size_t size/*, size_t alignment = uf::memoryPool::alignment*/ );
-		inline void* alloc( size_t size/*, size_t alignment = uf::memoryPool::alignment*/ );
-	//	inline pod::Allocation& fetch( void* data, size_t size = 0 );
+		inline pod::Allocation allocate( size_t size );
+		inline void* alloc( size_t size );
 		inline bool exists( void* data, size_t size = 0 );
 		inline bool free( void* data, size_t size );
-		
-	//	inline const pod::MemoryPool::allocations_t& allocations() const;
-		inline pod::MemoryPool& data();
-		inline const pod::MemoryPool& data() const;
 
-		template<typename T> inline T& alloc( const T& data = T()/*, size_t alignment = uf::memoryPool::alignment*/ );
-		template<typename T> inline pod::Allocation allocate( const T& data = T()/*, size_t alignment = uf::memoryPool::alignment*/ );
+		template<typename T> inline T& alloc( const T& data = T() );
+		template<typename T> inline pod::Allocation allocate( const T& data = T() );
 		template<typename T> inline bool exists( const T& data = T() );
 		template<typename T> inline bool free( const T& data = T() );
 	};
 }
 
 namespace uf {
-	namespace memoryPool {
-		extern UF_API uf::MemoryPool global;
+	namespace memory_pool {
+		extern UF_API bool subPool;
+		extern UF_API uint8_t alignment;
+
+		size_t UF_API size( const MemoryPool& );
+		size_t UF_API allocated( const MemoryPool& );
+		uf::stl::string UF_API stats( const MemoryPool&, bool readable = false );
+		void UF_API initialize( MemoryPool&, size_t, MemoryPool::Strategy = MemoryPool::Strategy::BUDDY, size_t = 0 );
+		void UF_API destroy( MemoryPool& );
+
+		pod::Allocation UF_API allocate( MemoryPool&, size_t, size_t alignment = uf::memory_pool::alignment );
+		void* UF_API alloc( MemoryPool&, size_t, size_t alignment = uf::memory_pool::alignment );
+
+		bool UF_API exists( MemoryPool&, void*, size_t = 0 );
+		bool UF_API free( MemoryPool&, void*, size_t = 0 );
+
+		template<typename T> T& alloc( MemoryPool&, const T& = T() );
+		template<typename T> pod::Allocation allocate( MemoryPool&, const T& = T() );
+		template<typename T> bool exists( MemoryPool&, const T& = T() );
+		template<typename T> bool free( MemoryPool&, const T& = T() );
+
+		extern UF_API MemoryPool global;
 	}
 }
 

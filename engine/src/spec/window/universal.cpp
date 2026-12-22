@@ -3,7 +3,6 @@
 #endif
 #include <uf/spec/window/window.h>
 #include <uf/utils/hook/hook.h>
-#include <uf/utils/io/iostream.h>
 
 #include <uf/utils/serialize/serializer.h>
 #include <sstream>
@@ -14,11 +13,11 @@ bool spec::uni::Window::focused = false;
 void spec::uni::Window::dispatchEvents() {
 	while ( !this->m_events.empty() ) {
 		auto& event = this->m_events.front();
-		uf::hooks.call( event.name, event.payload );
+		uf::hook::call( event.name, event.payload );
 		this->m_events.pop();
 	}
 }
-void spec::uni::Window::pushEvent( const uf::Hooks::name_t& name, const pod::Hook::userdata_t& payload ) {
+void spec::uni::Window::pushEvent( const uf::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
 	auto& event = this->m_events.emplace();
 	event.name = name;
 	event.payload = payload;

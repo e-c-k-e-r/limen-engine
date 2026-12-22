@@ -98,20 +98,20 @@ namespace {
 
 	// sets the camera from the orbit and the lens
 	void place() {
-		auto& camera = ::cameraEntity->getComponent<uf::Camera>();
+		auto& camera = ::cameraEntity->getComponent<pod::Camera>();
 		auto& transform = ::cameraEntity->getComponent<pod::Transform<>>();
 		const auto placed = uf::editor::transformOf( ::orbit );
 		transform.position = placed.position;
 		transform.orientation = placed.orientation;
 		transform.reference = NULL;
-		camera.setTransform( transform );
+		camera.transform = transform;
 		const float aspect = uf::renderer::settings::height > 0 ? (float) uf::renderer::settings::width / (float) uf::renderer::settings::height : 16.0f / 9.0f;
 		if ( ::lens.ortho ) {
 			// as tall as the perspective view at the pivot; half the reach on each side of the eye
 			const float high = ::orbit.distance * std::tan( ::lens.fov * 0.5f ), deep = ::reach() * 0.5f;
-			camera.setProjection( uf::matrix::orthographic( -high * aspect, high * aspect, -high, high, -deep, deep ) );
-		} else camera.setProjection( uf::matrix::perspective( ::lens.fov, aspect, ::lens.clip.x, ::lens.clip.y ) );
-		camera.update();
+			uf::camera::projection( camera, uf::matrix::orthographic( -high * aspect, high * aspect, -high, high, -deep, deep ) );
+		} else uf::camera::projection( camera, uf::matrix::perspective( ::lens.fov, aspect, ::lens.clip.x, ::lens.clip.y ) );
+		uf::camera::update( camera );
 	}
 	// looks along `forward` at the same pivot
 	void lookAlong( const pod::Vector3f& forward ) {
@@ -300,7 +300,7 @@ namespace {
 
 	uf::stl::string sceneName() {
 		if ( uf::scene::scenes.empty() ) return "";
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		return scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
 	}
 
@@ -338,7 +338,7 @@ namespace {
 	// an entity by uid while it is in the current scene, the scene itself too: NULL once gone, or while detached with its region
 	uf::Object* inScene( size_t uid ) {
 		auto* entity = uid && !uf::scene::scenes.empty() ? uf::Entity::find( uid ) : NULL;
-		const auto* scene = entity ? &uf::scene::getCurrentScene() : NULL;
+		const auto* scene = entity ? &uf::scene::current() : NULL;
 		for ( const uf::Entity* at = entity; at; at = at->hasParent() ? &at->getParent() : NULL ) if ( at == scene ) return (uf::Object*) entity;
 		return NULL;
 	}
@@ -354,7 +354,7 @@ namespace {
 	// the selection, by uid: none while it is gone or away
 	size_t selectedUid = 0;
 	uf::Object* selection() { return ::inScene( ::selectedUid ); }
-	void choose( uf::Object* entity ) { ::selectedUid = entity ? entity->getUid() : 0; }
+	void choose( uf::Object* entity ) { ::selectedUid = entity ? entity->uid() : 0; }
 
 	pod::Vector2f viewport() {
 		auto* window = uf::Window::get();
@@ -378,7 +378,7 @@ namespace {
 	uf::stl::unordered_set<const uf::Entity*> joints;
 	void findJoints() {
 		::joints.clear();
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		for ( auto* entity : scene.getGraph() ) {
 			if ( !uf::graph::instanceOf( *entity ) ) continue;
 			const auto& model = uf::graph::modelOf( *entity );
@@ -388,7 +388,7 @@ namespace {
 		}
 	}
 	template<typename F> void bodiless( F each ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		for ( auto* entity : scene.getGraph() ) {
 			auto* object = (uf::Object*) entity;
 			if ( object == &scene || object == ::cameraEntity || object->hasComponent<pod::PhysicsBody>() || !object->hasComponent<pod::Transform<>>() || object->hasComponent<uf::gui::Root>() || ::joints.count( object ) ) continue;
@@ -399,12 +399,12 @@ namespace {
 	constexpr uint32_t CLICKED = pod::Collider::CATEGORY_ALL & ~pod::Collider::CATEGORY_TRIGGER;
 	// the body the ray hits, or a nearer bodiless entity within a few pixels of the mouse
 	uf::Object* pick( const pod::Vector2i& at ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		const auto ray = ::rayAt( at );
 		const auto view = ::view();
 		uf::Object* picked = NULL;
 		float nearest = FLT_MAX;
-		if ( scene.hasComponent<pod::World>() ) {
+		if ( scene.hasComponent<uf::physics::World>() ) {
 			auto hit = uf::physics::rayCast( ray, uf::physics::getWorld(), ::reach(), ::CLICKED );
 			// skip a body the eye is inside, like the player's where the editor opens
 			if ( hit.hit && hit.contact.penetration <= 0.0f ) hit = uf::physics::rayCast( ray, uf::physics::getWorld(), hit.body, ::reach(), ::CLICKED );
@@ -463,7 +463,7 @@ namespace {
 			for ( const auto& name : model.skins ) for ( auto index : resources.skins[name].joints ) f( index );
 		};
 		if ( held ) each( *held, [&]( int32_t index ) { uf::animator::detach( *held, index, uf::animator::EDITOR ); } );
-		::handledUid = root ? root->getUid() : 0;
+		::handledUid = root ? root->uid() : 0;
 		if ( root ) each( *root, [&]( int32_t index ) { uf::animator::attach( *root, index, uf::animator::EDITOR ); } );
 	}
 	void findSkeleton() {
@@ -752,7 +752,7 @@ namespace {
 	size_t outlineCount = 0;
 	// outlines the selection's render objects if the renderer has the pass; returns how many
 	size_t outline( uf::Object* chosen ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		if ( !scene.hasComponent<pod::SceneView>() ) return 0;
 		uf::stl::vector<uf::renderer::ObjectId> objects;
 		if ( chosen && ::editorSettings.selection != Look::SHAPE ) ::objectsOf( *chosen, objects );
@@ -805,10 +805,10 @@ namespace {
 		auto id = uf::description::spawned( entity ) ? uf::stl::string() : uf::description::idOf( entity );
 		if ( id.empty() ) {
 			uf::Object* root = NULL; int32_t index = -1;
-			if ( ::nodeOf( entity, root, index ) ) return { "", root->getUid(), index };
-			return { "", entity.getUid() };
+			if ( ::nodeOf( entity, root, index ) ) return { "", root->uid(), index };
+			return { "", entity.uid() };
 		}
-		::uidById[id] = entity.getUid();
+		::uidById[id] = entity.uid();
 		return { std::move( id ) };
 	}
 	bool under( uf::Entity& root, const uf::Entity* entity ) {
@@ -833,7 +833,7 @@ namespace {
 	}
 	Place placeOf( const Key& key ) {
 		Place place;
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		uf::Object* entity = NULL;
 		if ( key.id.empty() && key.node >= 0 ) {
 			// a node without an ID: by root and index, edited live like other ID-less entities
@@ -863,7 +863,7 @@ namespace {
 				auto id = uf::description::idOf( *e );
 				if ( id.empty() || !seen.insert( id ).second ) return;
 				if ( id == key.id ) entity = &e->as<uf::Object>();
-				::uidById[std::move( id )] = e->getUid();
+				::uidById[std::move( id )] = e->uid();
 			});
 		}
 		if ( entity ) {
@@ -876,7 +876,7 @@ namespace {
 			}
 			// a node the game deleted is still mapped to its node; only one under its root counts
 			place.entity = !place.root || ::under( *place.root, entity ) ? entity : NULL;
-			if ( place.entity && !key.id.empty() ) ::uidById[key.id] = entity->getUid();
+			if ( place.entity && !key.id.empty() ) ::uidById[key.id] = entity->uid();
 			return place;
 		}
 		// down the node IDs while each instance exists: the last one's root, index and entity
@@ -889,7 +889,7 @@ namespace {
 		}
 		if ( auto* e = place.root ? uf::graph::entityOf( *place.root, place.index ) : NULL; e && ::under( *place.root, e ) ) {
 			place.entity = e;
-			::uidById[key.id] = e->getUid();
+			::uidById[key.id] = e->uid();
 		}
 		return place;
 	}
@@ -1107,7 +1107,7 @@ namespace {
 	size_t rebuilt = 0; // how many were, for what lists their parts
 	void queueRebuild( uf::Object& entity, const uf::stl::string& name ) {
 		const auto bound = uf::property::find( entity, name );
-		if ( bound.binding && bound.binding->table == &uf::graph::importerTable() && uf::graph::instanceOf( entity ) ) ::rebuilds.insert( entity.getUid() );
+		if ( bound.binding && bound.binding->table == &uf::graph::importerTable() && uf::graph::instanceOf( entity ) ) ::rebuilds.insert( entity.uid() );
 	}
 	// puts an entity's current property values into a description, or removes them with `include` false
 	void putProperties( uf::description::Description& into, uf::Object& entity, const uf::stl::vector<uf::stl::string>& names, bool include = true );
@@ -1298,7 +1298,7 @@ namespace {
 			for ( const auto& s : change.properties ) { uf::property::unpack( *entity, s.name, back ? s.before : s.after ); ::queueRebuild( *entity, s.name ); }
 		} else if ( place.root && uf::graph::entityOf( *place.root, place.index ) && uf::graph::despawned( *place.root, place.index ) ) {
 			auto& queued = ::onReturn[change.key];
-			queued.root = place.root->getUid();
+			queued.root = place.root->uid();
 			queued.index = place.index;
 			if ( change.moved ) { queued.moved = true; queued.state = back ? change.before : change.after; }
 			for ( const auto& s : change.properties ) {
@@ -1337,7 +1337,7 @@ namespace {
 
 
 	// add, duplicate and delete: applied to the scene now, written to files on save, undoable
-	uf::stl::string sceneFile() { auto& scene = uf::scene::getCurrentScene(); return scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string(); }
+	uf::stl::string sceneFile() { auto& scene = uf::scene::current(); return scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string(); }
 	uf::stl::string directoryOf( const uf::stl::string& file ) { const auto at = file.find_last_of( '/' ); return at == uf::stl::string::npos ? uf::stl::string() : file.substr( 0, at + 1 ); }
 	uf::stl::string stemOf( const uf::stl::string& file ) {
 		auto name = file.substr( file.find_last_of( '/' ) == uf::stl::string::npos ? 0 : file.find_last_of( '/' ) + 1 );
@@ -1356,7 +1356,7 @@ namespace {
 		const auto file = ::sourceOf( entity );
 		if ( file.empty() ) return "";
 		for ( uf::Entity* at = entity.hasParent() ? &entity.getParent() : NULL; at; at = at->hasParent() ? &at->getParent() : NULL ) {
-			const auto listing = at == (uf::Entity*) &uf::scene::getCurrentScene() ? ::sceneFile() : ::sourceOf( at->as<uf::Object>() ); // the scene's: where the editor saves it
+			const auto listing = at == (uf::Entity*) &uf::scene::current() ? ::sceneFile() : ::sourceOf( at->as<uf::Object>() ); // the scene's: where the editor saves it
 			const auto* description = listing.empty() ? NULL : uf::description::load( listing );
 			if ( !description ) continue;
 			for ( const auto& child : description->children ) if ( child.file == file ) { if ( as ) *as = child; return listing; }
@@ -1398,7 +1398,7 @@ namespace {
 	}
 	// remakes an entity from its recipe: its node, description or file; NULL if it can't
 	uf::Object* remake( const Key& key, const Recipe& r ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		uf::Object* entity = NULL;
 		if ( r.node ) {
 			const auto place = ::placeOf( key );
@@ -1439,7 +1439,7 @@ namespace {
 		if ( !entity ) return;
 		const auto id = uf::description::idOf( *entity );
 		entity->queueDeletion();
-		if ( !id.empty() ) uf::record::unmark( uf::scene::getCurrentScene(), id ); // the editor's delete is saved to its file, not recorded as the game's
+		if ( !id.empty() ) uf::record::unmark( uf::scene::current(), id ); // the editor's delete is saved to its file, not recorded as the game's
 	}
 	void remember( Change&& change ) {
 		::undos.emplace_back( std::move( change ) );
@@ -1475,7 +1475,7 @@ namespace {
 	}
 	// adds an entity to the scene file with its next ID, under `under` (default the scene)
 	uf::Object* add( uf::description::Description description, uf::Object* under = NULL ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		::commit();
 		Recipe r;
 		r.scope = ::sceneFile();
@@ -1496,28 +1496,28 @@ namespace {
 	uf::stl::string addTemplate( const uf::stl::string& file ) {
 		if ( file.empty() ) return "error: an add names a file";
 		uf::description::Builder added;
-		added.prefab( uf::io::resolveURI( file, uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.root ) );
+		added.prefab( uf::io::resolveURI( file, uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.root ) );
 		added.position( ::orbit.pivot ).orientation( { 0, 0, 0, 1 } ).scale( { 1, 1, 1 } );
 		for ( const auto& message : added.report().messages ) UF_MSG_WARNING( "the add of {}: {}", file, message );
 		auto* entity = ::add( added.build() );
-		return entity ? FMT_FORMAT( "added {} ({})", entity->getName(), entity->getUid() ) : uf::stl::string( "error: it could not be made" );
+		return entity ? FMT_FORMAT( "added {} ({})", entity->name(), entity->uid() ) : uf::stl::string( "error: it could not be made" );
 	}
 	// a copy beside an entity, under its parent, as a scene file entity: its file entry's description (a whole file: an import of it) plus its edits
 	uf::stl::string duplicate( uf::Object& entity ) {
 		uf::Object* owner = NULL; int32_t index = -1;
-		if ( ::nodeOf( entity, owner, index ) ) return FMT_FORMAT( "{} is not duplicated: it is a node of its graph", entity.getName() );
+		if ( ::nodeOf( entity, owner, index ) ) return FMT_FORMAT( "{} is not duplicated: it is a node of its graph", entity.name() );
 		const auto key = ::keyOf( entity );
 		const auto* origin = uf::description::originOf( entity );
 		uf::description::Description copy;
 		uf::stl::string file;
 		uf::stl::vector<uf::stl::string> at;
 		if ( origin && origin->description && origin->description->source.empty() && ::entryOf( key.id, file, at ) ) {
-			if ( at.size() != 1 ) return FMT_FORMAT( "{} is not duplicated: it is of its instance's prefab (duplicate the instance)", entity.getName() );
+			if ( at.size() != 1 ) return FMT_FORMAT( "{} is not duplicated: it is of its instance's prefab (duplicate the instance)", entity.name() );
 			copy = *origin->description;
 		} else {
 			const auto from = ::sourceOf( entity );
 			const auto* fileDescription = from.empty() ? NULL : uf::description::load( from );
-			if ( !fileDescription ) return FMT_FORMAT( "{} is not duplicated: it has no file (made by the game)", entity.getName() );
+			if ( !fileDescription ) return FMT_FORMAT( "{} is not duplicated: it has no file (made by the game)", entity.name() );
 			copy.prefabs = { fileDescription };
 		}
 		// its edits, script properties and its nodes' included
@@ -1528,7 +1528,7 @@ namespace {
 		auto* under = entity.hasParent() ? &entity.getParent().as<uf::Object>() : NULL;
 		if ( under ) {
 			if ( !uf::graph::nodeOf( *under ) && ::entryOf( ::keyOf( *under ).id, file, at ) && at.size() == 1 && file == ::sceneFile() ) copy.parent = uf::description::Id::of( at.front() );
-			else if ( (uf::Entity*) under != (uf::Entity*) &uf::scene::getCurrentScene() ) under = NULL; // not a scene file entity: the scene
+			else if ( (uf::Entity*) under != (uf::Entity*) &uf::scene::current() ) under = NULL; // not a scene file entity: the scene
 		}
 		// offset across the view by its width; placed under its parent's transform as the original is, or at its world place under another
 		pod::Transform<> transform = entity.hasComponent<pod::Transform<>>() ? entity.getComponent<pod::Transform<>>() : pod::Transform<>{};
@@ -1543,7 +1543,7 @@ namespace {
 		copy.transformSet = uf::description::Description::POSITION | uf::description::Description::ORIENTATION | uf::description::Description::SCALE | ( referenced ? uf::description::Description::REFERENCE : 0 );
 		copy.anchor = "";
 		auto* added = ::add( std::move( copy ), under );
-		return added ? FMT_FORMAT( "duplicated {} ({})", added->getName(), added->getUid() ) : uf::stl::string( "error: it could not be made" );
+		return added ? FMT_FORMAT( "duplicated {} ({})", added->name(), added->uid() ) : uf::stl::string( "error: it could not be made" );
 	}
 	// a description's entry at a target: a file entity or a node delta; NULL if missing, unless `make` creates it (never one of the file's own
 	// entities, which only an add makes)
@@ -1644,11 +1644,11 @@ namespace {
 	}
 	// deletes an entity, undoably, with its descendants a file or an add made (taken out with it, made again with it)
 	uf::stl::string discard( uf::Object& entity ) {
-		auto& scene = uf::scene::getCurrentScene();
-		if ( &entity == &scene || &entity == ::cameraEntity || &entity == &scene.getPlayer() ) return FMT_FORMAT( "{} is not taken out", entity.getName() );
+		auto& scene = uf::scene::current();
+		if ( &entity == &scene || &entity == ::cameraEntity || &entity == &scene.getPlayer() ) return FMT_FORMAT( "{} is not taken out", entity.name() );
 		::commit();
 		const auto key = ::keyOf( entity );
-		const auto name = entity.getName();
+		const auto name = entity.name();
 		auto r = ::recipeOf( entity, key );
 		if ( !r.node ) {
 			const std::function<void( uf::Object&, Recipe& )> gather = [&]( uf::Object& at, Recipe& into ) {
@@ -1719,13 +1719,13 @@ namespace {
 		::mapper.uid = 0;
 		uf::Object* mapEntity = NULL;
 		uf::stl::string file;
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) {
+		uf::scene::current().process( [&]( uf::Entity* e ) {
 			if ( mapEntity || !e ) return;
 			auto& object = e->as<uf::Object>();
 			for ( const auto& source : uf::graph::sourcesOf( object ) ) if ( uf::string::lowercase( uf::io::extension( source, -1 ) ) == "geom" ) { mapEntity = &object; file = source; return; }
 		} );
 		if ( !mapEntity ) return NULL;
-		::mapper.uid = mapEntity->getUid();
+		::mapper.uid = mapEntity->uid();
 		if ( ::mapper.file.empty() || uf::vfs::layoutOf( file ) != uf::vfs::layoutOf( ::mapper.file ) ) {
 			// a different map: read from its file
 			if ( !::mapper.file.empty() ) uf::geom::hold( ::mapper.file, NULL );
@@ -1742,7 +1742,7 @@ namespace {
 	bool ensureMap( uf::stl::string& why ) {
 		if ( ::findMap() ) return true;
 		// in the scene's entity file folder, which its asset is read from
-		const auto& root = uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.root;
+		const auto& root = uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.root;
 		auto folder = root.empty() ? ::directoryOf( ::sceneFile() ) : root;
 		if ( folder.empty() ) { why = "the scene has no folder to put a map in"; return false; }
 		if ( folder.back() != '/' ) folder += '/';
@@ -1761,7 +1761,7 @@ namespace {
 		if ( !there ) { auto& added = ::undos.back(); added.mapBytes.file = file; added.mapBytes.after = ::bytesOf( geom ); }
 		const auto sources = uf::graph::sourcesOf( *entity );
 		::mapper.file = sources.empty() ? file : sources.front(); // as its description names it, for reloads
-		::mapper.uid = entity->getUid();
+		::mapper.uid = entity->uid();
 		::mapper.geom = std::move( geom );
 		::mapper.saved = ::bytesOf( ::mapper.geom );
 		::mapper.unsaved = false;
@@ -2704,7 +2704,7 @@ namespace {
 	uf::stl::string mapConvert( uf::Object& chosen ) {
 		uf::Object* model = &chosen;
 		int32_t node = -1;
-		if ( !uf::graph::instanceOf( chosen ) && !( ::nodeOf( chosen, model, node ) && model && uf::graph::instanceOf( *model ) ) ) return FMT_FORMAT( "error: {} is no model (nothing of it is drawn as a graph's)", chosen.getName() );
+		if ( !uf::graph::instanceOf( chosen ) && !( ::nodeOf( chosen, model, node ) && model && uf::graph::instanceOf( *model ) ) ) return FMT_FORMAT( "error: {} is no model (nothing of it is drawn as a graph's)", chosen.name() );
 		uint32_t mapped = 0;
 		size_t skipped = 0, triangles = 0, unseen = 0;
 		const auto result = ::mapEdit( [&]() -> uf::stl::string {
@@ -2714,7 +2714,7 @@ namespace {
 			const auto origin = ::worldOf( *model ).position;
 			const auto folder = ::directoryOf( ::mapper.file );
 			const auto uri = uf::graph::fileOf( *model );
-			auto stem = uf::io::basename( uri.empty() ? model->getName() : uri );
+			auto stem = uf::io::basename( uri.empty() ? model->name() : uri );
 			for ( auto& c : stem ) if ( !std::isalnum( (unsigned char) c ) && c != '_' && c != '-' ) c = '_';
 			pod::Geom::Object object;
 			object.name = FMT_FORMAT( "{}_mesh", stem );
@@ -2733,12 +2733,12 @@ namespace {
 					const auto found = resources.materials.map.find( key );
 					if ( found == resources.materials.map.end() ) return materials[key] = -1;
 					const auto& material = found->second;
-					uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> images;
+					uf::stl::vector<std::pair<uf::stl::string, const pod::Image*>> images;
 					for ( const auto& texture : uf::graph::materialTextures() ) {
 						const int32_t index = material.*texture.index;
 						if ( index < 0 ) continue;
 						const auto image = resources.images.map.find( uf::graph::imageOf( resources, slots, index, false ) );
-						if ( image != resources.images.map.end() && !image->second.data.getPixels().empty() ) images.emplace_back( texture.name, &image->second.data );
+						if ( image != resources.images.map.end() && !image->second.data.pixels.empty() ) images.emplace_back( texture.name, &image->second.data );
 						else ++unseen;
 					}
 					const auto file = uf::io::resolveURI( path, folder );
@@ -2790,7 +2790,7 @@ namespace {
 				}
 			}
 			triangles = faced.size();
-			if ( !triangles ) return FMT_FORMAT( "error: {} draws no triangles here (streamed out, or none of its own)", model->getName() );
+			if ( !triangles ) return FMT_FORMAT( "error: {} draws no triangles here (streamed out, or none of its own)", model->name() );
 			skipped = uf::polymesh::fromTriangles( object.mesh, positions, uvs, faced );
 			mapped = uf::geom::add( ::mapper.geom, std::move( object ) );
 			return "";
@@ -2800,7 +2800,7 @@ namespace {
 		const auto* object = uf::geom::find( ::mapper.geom, mapped );
 		int32_t v = 0, e = 0, f = 0;
 		if ( object ) uf::polymesh::count( object->mesh, v, e, f );
-		return FMT_FORMAT( "{} made object {}: {} triangles into {} faces{}{}", model->getName(), mapped, triangles, f, skipped ? FMT_FORMAT( ", {} left out (no area, or an edge of three)", skipped ) : uf::stl::string(), unseen ? FMT_FORMAT( ", {} of its textures not held here (written without them)", unseen ) : uf::stl::string() );
+		return FMT_FORMAT( "{} made object {}: {} triangles into {} faces{}{}", model->name(), mapped, triangles, f, skipped ? FMT_FORMAT( ", {} left out (no area, or an edge of three)", skipped ) : uf::stl::string(), unseen ? FMT_FORMAT( ", {} of its textures not held here (written without them)", unseen ) : uf::stl::string() );
 	}
 	// whole-object operations on a mapped object: cut by a world plane (keep 1 or -1 keeps that side closed, 0 both), mirrored through one (keep: joined to
 	// its image, 0 in place)
@@ -3495,13 +3495,13 @@ namespace {
 	}
 	// the pack the scene was loaded from, which saves write into; "" if none
 	uf::stl::string packOf() {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		return scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().mount.pack : uf::stl::string();
 	}
 	// a file's path inside the scene's pack, read as the pack, as the scene's folder it holds the files of, or as data/ lays out what else it holds (another
 	// scene's files it reads); "" if outside it
 	uf::stl::string inPack( const uf::stl::string& file ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		if ( !scene.hasComponent<uf::SceneBehavior::Metadata>() ) return "";
 		const auto& mount = scene.getComponent<uf::SceneBehavior::Metadata>().mount;
 		if ( mount.pack.empty() ) return "";
@@ -3533,7 +3533,7 @@ namespace {
 		uf::stl::vector<Key> saved;
 		struct Redirect { size_t uid; uf::stl::string from, to; };
 		uf::stl::vector<Redirect> redirected; // template entities whose edits went into a scene-own file: made from that file
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		// NULL when it can't be written or isn't a description
 		const auto fileOf = [&]( const uf::stl::string& file ) -> FileWrite* {
 			if ( const auto it = files.find( file ); it != files.end() ) return &it->second;
@@ -3550,7 +3550,7 @@ namespace {
 		for ( const auto& [ id, r ] : ::added ) {
 			const auto& t = r.target;
 			auto* entity = r.node ? NULL : ::entityOf( { id } );
-			const auto name = r.node ? t.name : entity ? entity->getName() : r.description ? id : r.child.file;
+			const auto name = r.node ? t.name : entity ? entity->name() : r.description ? id : r.child.file;
 			const bool own = r.description && !r.node && t.at.size() == 1;
 			auto* w = t.file.empty() ? NULL : fileOf( t.file );
 			if ( !w ) { report.emplace_back( FMT_FORMAT( "{}: {} not saved, {}", name, own ? "its add" : "putting it back", whyNot( t ) ) ); continue; }
@@ -3606,7 +3606,7 @@ namespace {
 			auto* entity = place.isNode() ? NULL : place.entity;
 			if ( !place.isNode() && !entity ) { saved.emplace_back( key ); continue; } // gone
 			auto target = ::targetOf( key, entity );
-			const auto name = entity ? entity->getName() : target.name;
+			const auto name = entity ? entity->name() : target.name;
 			if ( target.file.empty() ) { report.emplace_back( FMT_FORMAT( "{}: not saved, {}", name, target.why ) ); continue; }
 			// a shared template (entities/player.json): its edits go into a scene-local file that imports it, under its name unless that is taken, and the
 			// scene lists that instead; the world spawns the scene's own player.json
@@ -3621,12 +3621,12 @@ namespace {
 				const auto listing = ::listingOf( *entity, &listedAs );
 				const bool player = (uf::Entity*) entity == &scene.getPlayer();
 				if ( !player && ( listing.empty() || !inScene( listing ) ) ) {
-					report.emplace_back( FMT_FORMAT( "{}: not saved, it is made from {} by {}", entity->getName(), from, listing.empty() ? uf::stl::string( "a script or a graph" ) : listing + " (not the scene's)" ) );
+					report.emplace_back( FMT_FORMAT( "{}: not saved, it is made from {} by {}", entity->name(), from, listing.empty() ? uf::stl::string( "a script or a graph" ) : listing + " (not the scene's)" ) );
 					continue;
 				}
 				uf::stl::string own = sceneFolder + uf::io::filename( from );
 				if ( !files.count( own ) && uf::vfs::exists( own ) && !importsIt( own ) ) own = ::unusedFile( sceneFolder, ::stemOf( from ) );
-				if ( own.empty() ) { report.emplace_back( FMT_FORMAT( "{}: not saved, no name for it in {}", entity->getName(), sceneFolder ) ); continue; }
+				if ( own.empty() ) { report.emplace_back( FMT_FORMAT( "{}: not saved, no name for it in {}", entity->name(), sceneFolder ) ); continue; }
 				if ( !files.count( own ) && !uf::vfs::exists( own ) ) {
 					// a new file importing the template
 					auto& ownFile = files[own];
@@ -3645,7 +3645,7 @@ namespace {
 						lister->lines.emplace_back( FMT_FORMAT( "{} lists {} instead of {}", listing, own, from ) );
 					}
 				}
-				if ( !into ) redirected.push_back( { entity->getUid(), key.id, own } ); // made from it once written
+				if ( !into ) redirected.push_back( { entity->uid(), key.id, own } ); // made from it once written
 				target.file = own;
 				target.at.clear();
 			}
@@ -3933,10 +3933,10 @@ namespace {
 		auto* found = ::widget<uf::gui::List>( "found" );
 		auto* filter = ::widget<uf::gui::Entry>( "filter" );
 		if ( !entities || !found || !filter ) return;
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto graph = scene.getGraph();
 		size_t signature = graph.size();
-		for ( auto* e : graph ) { ::mix( signature, e->getUid() ); ::mix( signature, e->hasParent() ? e->getParent().getUid() : 0 ); ::mix( signature, std::hash<uf::stl::string>{}( e->getName() ) ); }
+		for ( auto* e : graph ) { ::mix( signature, e->uid() ); ::mix( signature, e->hasParent() ? e->getParent().uid() : 0 ); ::mix( signature, std::hash<uf::stl::string>{}( e->name() ) ); }
 		const bool filtering = !filter->text.empty();
 		entities->visible = !filtering;
 		found->visible = filtering;
@@ -3947,9 +3947,9 @@ namespace {
 				ext::json::Value items;
 				size_t count = 0;
 				for ( auto* e : graph ) {
-					if ( e == &scene || e == ::cameraEntity || uf::string::lowercase( e->getName() ).find( needle ) == uf::stl::string::npos ) continue;
+					if ( e == &scene || e == ::cameraEntity || uf::string::lowercase( e->name() ).find( needle ) == uf::stl::string::npos ) continue;
 					if ( ++count > 500 ) break; // enough to choose from
-					ext::json::Value item; item["text"] = e->getName(); item["value"] = e->getUid();
+					ext::json::Value item; item["text"] = e->name(); item["value"] = e->uid();
 					items.emplace_back( item );
 				}
 				found->set( "items", items );
@@ -3961,7 +3961,7 @@ namespace {
 				uf::stl::unordered_map<const uf::Entity*, uf::stl::vector<uf::Entity*>> children;
 				for ( auto* e : graph ) if ( e != &scene && e != ::cameraEntity ) children[e->hasParent() ? &e->getParent() : NULL].emplace_back( e );
 				std::function<ext::json::Value( uf::Entity& )> item = [&]( uf::Entity& e ) {
-					ext::json::Value j; j["text"] = e.getName(); j["value"] = e.getUid(); j["open"] = ::opened.count( e.getUid() ) > 0;
+					ext::json::Value j; j["text"] = e.name(); j["value"] = e.uid(); j["open"] = ::opened.count( e.uid() ) > 0;
 					if ( auto it = children.find( &e ); it != children.end() ) for ( auto* c : it->second ) j["children"].emplace_back( item( *c ) );
 					return j;
 				};
@@ -3974,7 +3974,7 @@ namespace {
 		}
 		// the selection is chosen here too, its ancestors opened, and scrolled into view once laid out
 		auto* chosen = ::selection();
-		const size_t uid = chosen ? chosen->getUid() : 0;
+		const size_t uid = chosen ? chosen->uid() : 0;
 		if ( uid != ::outlineFor.chosen ) {
 			::outlineFor.chosen = uid;
 			if ( filtering ) {
@@ -4259,7 +4259,7 @@ namespace {
 	void ioSection( uf::gui::Panel& body, uf::Object& entity, const uf::property::Bound& b ) {
 		const auto& table = *b.binding->table;
 		const auto& links = *(const uf::io::Links*) b.object;
-		const size_t owner = entity.getUid();
+		const size_t owner = entity.uid();
 		auto* section = (uf::gui::Section*) ::addPanel( body, R"({ "kind": "section", "padding": [ 4, 4, 0, 4 ], "margin": [ 0, 0, 0, 4 ] })" );
 		section->name = "properties:io";
 		section->title = "I/O";
@@ -4356,7 +4356,7 @@ namespace {
 		linked->on( "change", []( uf::gui::Panel&, const uf::gui::Event& e ) { if ( e.value.as<bool>( false ) ) ::openPaths.insert( "/io/incoming" ); else ::openPaths.erase( "/io/incoming" ); } );
 		for ( const auto& in : from ) {
 			auto* line = (uf::gui::Label*) ::addPanel( *linked, R"({ "kind": "label", "dock": "top", "clip": true, "margin": [ 0, 0, 0, 2 ] })" );
-			const auto who = in.source ? ( in.source->hasComponent<uf::io::Links>() && !in.source->getComponent<uf::io::Links>().name.empty() ? in.source->getComponent<uf::io::Links>().name : in.source->getName() ) : in.from + " (not here)";
+			const auto who = in.source ? ( in.source->hasComponent<uf::io::Links>() && !in.source->getComponent<uf::io::Links>().name.empty() ? in.source->getComponent<uf::io::Links>().name : in.source->name() ) : in.from + " (not here)";
 			line->text = FMT_FORMAT( "{}: {}{}{}", who, in.link->relation, in.link->input.empty() ? uf::stl::string() : " -> " + in.link->input, in.link->parameter.empty() ? uf::stl::string() : " (" + in.link->parameter + ")" );
 			line->tooltip = FMT_FORMAT( "{} names it {}", in.from.empty() ? who : in.from, in.link->target );
 		}
@@ -4370,10 +4370,10 @@ namespace {
 		body->scrolled = 0.0f;
 		::inspectorRows.clear();
 		auto* name = ::addPanel( *body, R"({ "kind": "label", "name": "name", "dock": "top" })" );
-		( (uf::gui::Label*) name )->text = entity.getName();
+		( (uf::gui::Label*) name )->text = entity.name();
 		const auto file = ::sourceOf( entity );
 		auto* about = ::addPanel( *body, R"({ "kind": "label", "dock": "top", "wrap": true, "textColor": [ 0.55, 0.57, 0.62, 1 ] })" );
-		( (uf::gui::Label*) about )->text = FMT_FORMAT( "uid {}\n{}", entity.getUid(), file.empty() ? uf::stl::string( "(no file of its own)" ) : file );
+		( (uf::gui::Label*) about )->text = FMT_FORMAT( "uid {}\n{}", entity.uid(), file.empty() ? uf::stl::string( "(no file of its own)" ) : file );
 		auto* buttons = ::addPanel( *body, R"({ "dock": "top", "height": 32, "margin": [ 0, 4, 0, 8 ], "children": [
 			{ "kind": "button", "name": "revert", "text": "Revert", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "Undo its changes" },
 			{ "kind": "button", "name": "duplicate", "text": "Duplicate", "dock": "left", "margin": [ 0, 0, 4, 0 ], "tooltip": "Ctrl+D" },
@@ -4441,11 +4441,11 @@ namespace {
 		auto& entity = *chosen;
 		const bool hasTransform = entity.hasComponent<pod::Transform<>>();
 		const size_t shape = ::inspectorShape( entity );
-		if ( ::inspectorFor.uid != entity.getUid() || ::inspectorFor.shape != shape || ::inspectorFor.transform != hasTransform ) {
-			if ( !uf::gui::active() || ::inspectorFor.uid != entity.getUid() ) {
-				const bool again = ::inspectorFor.uid == entity.getUid();
+		if ( ::inspectorFor.uid != entity.uid() || ::inspectorFor.shape != shape || ::inspectorFor.transform != hasTransform ) {
+			if ( !uf::gui::active() || ::inspectorFor.uid != entity.uid() ) {
+				const bool again = ::inspectorFor.uid == entity.uid();
 				const float scrolled = body->scrolled;
-				::inspectorFor = { entity.getUid(), shape, hasTransform };
+				::inspectorFor = { entity.uid(), shape, hasTransform };
 				::buildInspector( entity );
 				if ( again ) body->scrolled = scrolled; // rebuilt for the same entity: keep the scroll
 			}
@@ -4603,12 +4603,12 @@ namespace {
 	// whether another instance in the scene draws with a material
 	bool drawnByOthers( const uf::Object& owner, const uf::stl::string& key ) {
 		bool others = false;
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) {
+		uf::scene::current().process( [&]( uf::Entity* e ) {
 			if ( others || e == (const uf::Entity*) &owner || !uf::graph::instanceOf( e->as<uf::Object>() ) ) return;
 			const auto& materials = uf::graph::modelOf( e->as<uf::Object>() ).materials;
 			others = std::find( materials.begin(), materials.end(), key ) != materials.end();
 		} );
-		const auto& scene = uf::scene::getCurrentScene();
+		const auto& scene = uf::scene::current();
 		if ( !others && (const uf::Entity*) &scene != (const uf::Entity*) &owner && uf::graph::instanceOf( scene ) ) { const auto& materials = uf::graph::modelOf( scene ).materials; others = std::find( materials.begin(), materials.end(), key ) != materials.end(); }
 		return others;
 	}
@@ -4731,13 +4731,13 @@ namespace {
 		auto& a = ::materialAsset;
 		if ( a.path.empty() ) return "error: " + ::materialAssetStatus();
 		if ( to.empty() ) to = a.image ? uf::io::directory( a.path ) + ( uf::io::directory( a.path ).ends_with( "/" ) ? "" : "/" ) + uf::io::basename( a.path ) + ".pack" : a.path;
-		uf::stl::vector<uf::Image> images;
+		uf::stl::vector<pod::Image> images;
 		images.reserve( a.slots.size() );
-		uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> slots;
+		uf::stl::vector<std::pair<uf::stl::string, const pod::Image*>> slots;
 		for ( const auto& [ slot, file ] : a.slots ) {
 			uf::stl::vector<uint8_t> bytes;
 			auto& image = images.emplace_back();
-			if ( !uf::vfs::read( file, bytes ) || !image.open( bytes, uf::io::extension( file, -1 ), false ) ) return FMT_FORMAT( "error: {} (its {}) could not be read", file, slot );
+			if ( !uf::vfs::read( file, bytes ) || !uf::image::open( image, bytes, uf::io::extension( file, -1 ), false ) ) return FMT_FORMAT( "error: {} (its {}) could not be read", file, slot );
 			slots.emplace_back( slot, &image );
 		}
 		if ( !uf::graph::writeMaterial( to, a.material, slots, a.size ) ) return FMT_FORMAT( "error: {} could not be written", to );
@@ -4845,14 +4845,14 @@ namespace {
 		if ( !list || !none ) return;
 		const float scrolled = list->scrolled;
 		list->clear();
-		list->scrolled = entity && entity->getUid() == ::materialsFor.uid ? scrolled : 0.0f; // same entity: keep the scroll
+		list->scrolled = entity && entity->uid() == ::materialsFor.uid ? scrolled : 0.0f; // same entity: keep the scroll
 		::materialAssetSection( *list ); // the open material asset first
 		uf::stl::vector<uf::stl::string> keys;
 		auto* owner = entity ? ::materialsOf( *entity, keys ) : NULL;
 		none->visible = ( !owner || keys.empty() ) && ::materialAsset.path.empty();
 		if ( !owner ) return;
 		auto& resources = uf::graph::ofHolder<uf::graph::Resources>( *owner );
-		const size_t ownerUid = owner->getUid();
+		const size_t ownerUid = owner->uid();
 		for ( const auto& key : keys ) {
 			auto it = resources.materials.map.find( key );
 			if ( it == resources.materials.map.end() ) continue;
@@ -4906,7 +4906,7 @@ namespace {
 	}
 	void syncMaterials() {
 		auto* chosen = ::selection();
-		const size_t uid = chosen ? chosen->getUid() : 0;
+		const size_t uid = chosen ? chosen->uid() : 0;
 		const size_t revision = ::edits.size() + ::undos.size() + ::rebuilt;
 		if ( uid == ::materialsFor.uid && ::materialsFor.revision == revision && ::materialsFor.asset == ::materialAssetRevision ) return;
 		if ( uf::gui::active() && uid == ::materialsFor.uid ) return; // don't rebuild under a field being edited
@@ -4922,15 +4922,15 @@ namespace {
 	void tableRows( Rows& rows, const char* container, const uf::stl::string& prefix, const uf::stl::vector<uf::stl::string>& only = {} ) {
 		auto* into = ::widget( container );
 		if ( !into ) return;
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		const auto shown = [&]( const uf::property::Property& property ) { return property.name.compare( 0, prefix.size(), prefix ) == 0 && ( only.empty() || std::find( only.begin(), only.end(), property.name ) != only.end() ); };
 		const size_t shape = ::rowsShape( scene, shown );
-		if ( rows.uid != scene.getUid() || ( rows.shape != shape && !uf::gui::active() ) ) {
-			rows.uid = scene.getUid();
+		if ( rows.uid != scene.uid() || ( rows.shape != shape && !uf::gui::active() ) ) {
+			rows.uid = scene.uid();
 			rows.shape = shape;
 			rows.rows.clear();
 			into->clear();
-			for ( const auto& b : uf::property::of( scene ) ) for ( const auto& property : b.binding->table->properties ) if ( shown( property ) ) ::propertyRow( *into, *b.binding->table, b.object, property, scene.getUid(), &rows.rows );
+			for ( const auto& b : uf::property::of( scene ) ) for ( const auto& property : b.binding->table->properties ) if ( shown( property ) ) ::propertyRow( *into, *b.binding->table, b.object, property, scene.uid(), &rows.rows );
 			into->arrange();
 		}
 		::syncRows( scene, rows.rows );
@@ -4941,7 +4941,7 @@ namespace {
 		uf::stl::vector<uf::stl::string> keys;
 		if ( auto* chosen = ::selection() ) if ( auto* owner = ::materialsOf( *chosen, keys ) ) return owner;
 		// the scene if it is an instance, else the first instance root that isn't the player
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		if ( uf::graph::instanceOf( scene ) ) return &scene;
 		uf::Object* first = NULL;
 		auto* player = &scene.getPlayer();
@@ -4963,10 +4963,10 @@ namespace {
 		if ( ownBaker && !ownBaker->active ) {
 			::baking.enabledBefore = ownBaker->enabled;
 			uf::property::set( *owner, "graph.baking.enabled", ext::json::Value( true ) );
-			::baking.owner = owner->getUid();
+			::baking.owner = owner->uid();
 			::baking.restore = true;
 		}
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		// at the size its pages were laid out at, as its own baker would
 		uint32_t samples = 64, bounces = 3, lights = 16;
 		uf::property::get( scene, "bake.samples", samples );
@@ -4983,13 +4983,13 @@ namespace {
 		scene.addChild( baker );
 		baker.load( std::make_shared<const uf::description::Description>( made.build() ), {} );
 		baker.initialize();
-		::baking.baker = baker.getUid();
+		::baking.baker = baker.uid();
 		::baking.layers = layers;
 		::baking.dir = uf::io::directory( file );
 		::baking.output = uf::io::resolveURI( output, ::baking.dir );
 		::baking.started = (size_t) std::time( nullptr );
 		::baking.reload = false;
-		return FMT_FORMAT( "baking {} lightmaps of {} into {}...", layers, owner->getName(), ::baking.dir );
+		return FMT_FORMAT( "baking {} lightmaps of {} into {}...", layers, owner->name(), ::baking.dir );
 	}
 	// light probes, for moving things, for the Bake tab's model and models in its folder, from their current lightmaps; a bake makes them too
 	uf::stl::string probes() {
@@ -4998,7 +4998,7 @@ namespace {
 		const auto directory = uf::io::directory( uf::graph::fileOf( *owner ) );
 		if ( !uf::vfs::isPhysical( uf::graph::fileOf( *owner ) ) ) return FMT_FORMAT( "{}: nothing can be written beside it (it is in an archive or a pack)", directory );
 		uf::stl::vector<uf::stl::string> report;
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
+		uf::scene::current().process( [&]( uf::Entity* entity ) {
 			if ( !uf::graph::instanceOf( *entity ) ) return;
 			const auto uri = uf::graph::fileOf( *entity );
 			if ( uf::io::directory( uri ) != directory ) return;
@@ -5050,7 +5050,7 @@ namespace {
 		const bool busy = ::baking.baker != 0;
 		if ( auto* p = ::widget<uf::gui::Label>( "bake.target" ) ) {
 			auto* owner = ::bakeTarget();
-			p->text = owner ? FMT_FORMAT( "Bakes {} ({})", owner->getName(), uf::graph::fileOf( *owner ) ) : uf::stl::string( "Nothing in the scene to bake" );
+			p->text = owner ? FMT_FORMAT( "Bakes {} ({})", owner->name(), uf::graph::fileOf( *owner ) ) : uf::stl::string( "Nothing in the scene to bake" );
 		}
 		if ( auto* p = ::widget<uf::gui::Label>( "bake.result" ) ) p->text = ::baking.result;
 		if ( auto* p = ::widget( "bake.go" ) ) p->enabled = !busy;
@@ -5062,10 +5062,10 @@ namespace {
 		if ( ::toSave() > 0 ) return "not reloaded, the save left changes unsaved: " + uf::string::replace( saved, "\n", "; " );
 		pod::payloads::sceneLoad payload;
 		payload.scene = ::sceneName();
-		if ( !uf::scene::scenes.empty() && uf::scene::getCurrentScene().hasComponent<uf::SceneBehavior::Metadata>() ) payload.map = uf::scene::getCurrentScene().getComponent<uf::SceneBehavior::Metadata>().map;
+		if ( !uf::scene::scenes.empty() && uf::scene::current().hasComponent<uf::SceneBehavior::Metadata>() ) payload.map = uf::scene::current().getComponent<uf::SceneBehavior::Metadata>().map;
 		::baking.reload = false;
 		::baking.result.clear();
-		uf::hooks.call( "game:Scene.Load", payload );
+		uf::hook::call( "game:Scene.Load", payload );
 		return FMT_FORMAT( "{}; loading {} again", uf::string::replace( saved, "\n", "; " ), ::sceneName() );
 	}
 
@@ -5118,7 +5118,7 @@ namespace {
 		added.position( ::orbit.pivot ).orientation( { 0, 0, 0, 1 } ).scale( { 1, 1, 1 } );
 		for ( const auto& message : added.report().messages ) UF_MSG_WARNING( "the add of {}: {}", uri, message );
 		auto* entity = ::add( added.build() );
-		return entity ? FMT_FORMAT( "added {} ({})", entity->getName(), entity->getUid() ) : uf::stl::string( "error: it could not be made" );
+		return entity ? FMT_FORMAT( "added {} ({})", entity->name(), entity->uid() ) : uf::stl::string( "error: it could not be made" );
 	}
 	void syncAssets() {
 		auto* list = ::widget<uf::gui::List>( "assets.list" );
@@ -5172,7 +5172,7 @@ namespace {
 	}
 	// the scene's exporter (`exporter.*`, the Export tab's rows), applied over each model's own
 	uf::graph::Exporter sceneExporter() {
-		const auto bound = uf::property::find( uf::scene::getCurrentScene(), "exporter.pack" );
+		const auto bound = uf::property::find( uf::scene::current(), "exporter.pack" );
 		return bound.binding && bound.object && bound.binding->table == &uf::graph::Exporter::properties() ? *(const uf::graph::Exporter*) bound.object : uf::graph::Exporter{};
 	}
 	// a copy written one way: into a pack being built, or a path
@@ -5206,11 +5206,11 @@ namespace {
 		for ( auto& entity : d.entities ) ::referTo( entity, from, to );
 		for ( auto& delta : d.deltas ) ::referTo( delta, from, to );
 	}
-	// exports the scene into its pack, uf::pack::scenePackOf (its own map's export, else scene://<name>.pack): the scene's own files it reads, with their
+	// exports the scene into its pack, uf::pack::ofScene (its own map's export, else scene://<name>.pack): the scene's own files it reads, with their
 	// edits, in its folder's layout, and the map's graph at the root when a file the pack holds loads it, referring to it as that graph; not the player,
 	// which the scene spawns
 	uf::stl::string exportScene() {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		const auto exporter = ::sceneExporter();
 		const bool packed = exporter.pack, everything = exporter.everything;
 		const auto sceneFile = scene.hasComponent<uf::ObjectBehavior::Metadata>() ? scene.getComponent<uf::ObjectBehavior::Metadata>().system.filename : uf::stl::string( "" );
@@ -5228,7 +5228,7 @@ namespace {
 		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
 		if ( uf::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
 		if ( source.empty() && !packed ) return "not exported: a scene with no map is its own folder (Save writes it)";
-		const auto file = uf::pack::scenePackOf( name, folder, source, packed, ::packOf() );
+		const auto file = uf::pack::ofScene( name, folder, source, packed, ::packOf() );
 		if ( file.empty() ) return "not exported: the scene has no name";
 		if ( !packed && ::directoryOf( file ) == folder ) return "not exported: unpacked, a scene whose map is another's is its own folder (Save writes it)";
 		const auto out = packed ? uf::stl::string() : ::directoryOf( file );
@@ -5285,7 +5285,7 @@ namespace {
 								settings.encoding = format == uf::pack::Format::MSGPACK ? "msgpack" : "json";
 								ext::json::decode( json, bytes, settings );
 								uf::stl::vector<uint8_t> native;
-								if ( uf::pack::packJson( entry.path, json, packFile + "/" + entry.path, native ) ) { bytes = std::move( native ); format = uf::pack::Format::NATIVE; }
+								if ( uf::pack::encodeJson( entry.path, json, packFile + "/" + entry.path, native ) ) { bytes = std::move( native ); format = uf::pack::Format::NATIVE; }
 							}
 							std::lock_guard<std::mutex> lock( collector->mutex );
 							collector->writer.put( entry.path, bytes.data(), bytes.size(), format, entry.compression == uf::pack::Compression::NONE || format == uf::pack::Format::NATIVE ? uf::pack::Compression::NONE : uf::pack::Compression::LZ4, entry.variant, entry.flags );
@@ -5499,10 +5499,10 @@ namespace {
 	uf::stl::string exportPrefab( uf::stl::string folder = "ent://prefabs/" ) {
 		if ( !folder.empty() && folder.back() != '/' ) folder += '/';
 		auto* chosen = ::selection();
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		if ( !chosen || chosen == &scene || chosen == ::cameraEntity || chosen == &scene.getPlayer() ) return "nothing to export: select what is to be a prefab";
 		uf::Object* owner = NULL; int32_t index = -1;
-		if ( ::nodeOf( *chosen, owner, index ) ) return FMT_FORMAT( "{} is not exported: it is a node of its graph", chosen->getName() );
+		if ( ::nodeOf( *chosen, owner, index ) ) return FMT_FORMAT( "{} is not exported: it is a node of its graph", chosen->name() );
 		const auto key = ::keyOf( *chosen );
 		const auto* origin = uf::description::originOf( *chosen );
 		uf::description::Description prefab;
@@ -5510,7 +5510,7 @@ namespace {
 		uf::stl::vector<uf::stl::string> at;
 		if ( origin && origin->description && origin->description->source.empty() && ::entryOf( key.id, inFile, at ) ) {
 			// a file entity, added ones too: its entry, with its descendants in that file as the prefab's entities, direct children parented to the prefab
-			if ( at.size() != 1 ) return FMT_FORMAT( "{} is not exported: it is of its instance's prefab (export the instance)", chosen->getName() );
+			if ( at.size() != 1 ) return FMT_FORMAT( "{} is not exported: it is of its instance's prefab (export the instance)", chosen->name() );
 			prefab = *origin->description;
 			prefab.parent = {};
 			if ( const auto* file = uf::description::load( inFile ) ) {
@@ -5527,7 +5527,7 @@ namespace {
 		} else {
 			from = ::sourceOf( *chosen );
 			const auto* fileDescription = from.empty() ? NULL : uf::description::load( from );
-			if ( !fileDescription ) return FMT_FORMAT( "{} is not exported: it has no file (made by the game)", chosen->getName() );
+			if ( !fileDescription ) return FMT_FORMAT( "{} is not exported: it has no file (made by the game)", chosen->name() );
 			prefab = *fileDescription;
 		}
 		prefab.id = {};
@@ -5545,8 +5545,8 @@ namespace {
 			models.emplace_back( to.empty() ? FMT_FORMAT( "{} (not exported)", source ) : to );
 		}
 		// the prefab: one pack whose root is the description
-		auto stem = ::stemOf( from.empty() ? chosen->getName() : from );
-		const auto name = !prefab.name.empty() ? prefab.name : chosen->getName();
+		auto stem = ::stemOf( from.empty() ? chosen->name() : from );
+		const auto name = !prefab.name.empty() ? prefab.name : chosen->name();
 		if ( !name.empty() ) { stem = name; for ( auto& c : stem ) c = std::isalnum( (unsigned char) c ) || c == '-' ? (char) std::tolower( (unsigned char) c ) : '_'; }
 		uf::pack::Writer writer;
 		const auto file = folder + stem + ".pack";
@@ -5558,7 +5558,7 @@ namespace {
 		writer.add( "pack.json", uf::pack::bytesOf( manifest ), uf::pack::Format::NATIVE );
 		uf::io::mkdir( folder );
 		if ( !writer.write( file ) ) return FMT_FORMAT( "{} could not be written", file );
-		uf::stl::string out = FMT_FORMAT( "{} exported as {} (add it from the Assets tab, or `editor add {}`)", chosen->getName(), file, file );
+		uf::stl::string out = FMT_FORMAT( "{} exported as {} (add it from the Assets tab, or `editor add {}`)", chosen->name(), file, file );
 		for ( const auto& m : models ) out += "\n  " + m;
 		return out;
 	}
@@ -5839,7 +5839,7 @@ namespace {
 		const auto eye = uf::editor::transformOf( ::orbit ).position;
 		auto* chosen = ::selection();
 		return FMT_FORMAT( "editing={} paused={} steps={} sim={:.3f} eye={:.2f},{:.2f},{:.2f} pivot={:.2f},{:.2f},{:.2f} yaw={:.1f} pitch={:.1f} distance={:.2f} unsaved={} undo={} redo={} gizmo={}{} hovered={} held={} look={} outlined={} selected={}:{}", uf::editor::editing(), uf::physics::time::paused, uf::physics::time::steps, uf::physics::time::current,
-			eye.x, eye.y, eye.z, ::orbit.pivot.x, ::orbit.pivot.y, ::orbit.pivot.z, ::orbit.yaw * 180.0f / PI, ::orbit.pitch * 180.0f / PI, ::orbit.distance, ::toSave(), ::undos.size(), ::redos.size(), ::gizmo.mode == uf::gizmo::Mode::MOVE ? "move" : ::gizmo.mode == uf::gizmo::Mode::TURN ? "rotate" : "scale", ::gizmo.space == uf::gizmo::Space::WORLD ? "" : ",local", ::gizmo.hovered, chosen && uf::animator::holding( *chosen ), ::LOOK_NAMES[(int) ::editorSettings.selection], ::outlineCount, chosen ? chosen->getUid() : 0, chosen ? chosen->getName() : uf::stl::string( "" ) );
+			eye.x, eye.y, eye.z, ::orbit.pivot.x, ::orbit.pivot.y, ::orbit.pivot.z, ::orbit.yaw * 180.0f / PI, ::orbit.pitch * 180.0f / PI, ::orbit.distance, ::toSave(), ::undos.size(), ::redos.size(), ::gizmo.mode == uf::gizmo::Mode::MOVE ? "move" : ::gizmo.mode == uf::gizmo::Mode::TURN ? "rotate" : "scale", ::gizmo.space == uf::gizmo::Space::WORLD ? "" : ",local", ::gizmo.hovered, chosen && uf::animator::holding( *chosen ), ::LOOK_NAMES[(int) ::editorSettings.selection], ::outlineCount, chosen ? chosen->uid() : 0, chosen ? chosen->name() : uf::stl::string( "" ) );
 	}
 	// on scene load: drops the previous scene's edits, adds, removals, history, ID lookups and mapped map, so none apply to the new scene's same IDs;
 	// keeps the mapper's tool settings
@@ -5877,7 +5877,7 @@ void uf::editor::open( bool on ) {
 		return;
 	}
 	if ( uf::scene::scenes.empty() ) return;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	if ( !::cameraEntity ) {
 		::cameraEntity = new uf::Object;
 		::cameraEntity->setName( "Editor" );
@@ -5886,7 +5886,7 @@ void uf::editor::open( bool on ) {
 	// start at the player's eye, orbiting what it looks at
 	auto& player = scene.getPlayer();
 	pod::Transform<> eye = {};
-	if ( player.hasComponent<uf::Camera>() ) eye = uf::transform::flatten( player.getComponent<uf::Camera>().getTransform() );
+	if ( player.hasComponent<pod::Camera>() ) eye = uf::transform::flatten( player.getComponent<pod::Camera>().transform );
 	else if ( player.hasComponent<pod::Transform<>>() ) eye = uf::transform::flatten( player.getComponent<pod::Transform<>>() );
 	if ( uf::property::find( player, "camera.settings.fov" ).binding ) {
 		float degrees = ::lens.fov * 180.0f / PI;
@@ -5896,7 +5896,7 @@ void uf::editor::open( bool on ) {
 	}
 	const auto forward = uf::transform::axes( eye ).forward;
 	float distance = 5.0f;
-	if ( scene.hasComponent<pod::World>() ) {
+	if ( scene.hasComponent<uf::physics::World>() ) {
 		const pod::PhysicsBody* self = player.hasComponent<pod::PhysicsBody>() ? &player.getComponent<pod::PhysicsBody>() : NULL; // the eye is inside it
 		const auto hit = uf::physics::rayCast( pod::Ray{ eye.position, forward }, uf::physics::getWorld(), self, 64.0f, ::CLICKED ); // the pivot lands on what it sees
 		if ( hit.hit ) distance = std::clamp( hit.contact.penetration, 1.0f, 64.0f );
@@ -5914,7 +5914,7 @@ void uf::editor::open( bool on ) {
 
 void uf::editor::initialize() {
 	// on scene load: forget the old scene, and unpause, since delayed loads such as the player's model wait on the clock
-	uf::hooks.addHook( "game:Scene.Load", []( pod::payloads::sceneLoad& ){
+	uf::hook::add( "game:Scene.Load", []( pod::payloads::sceneLoad& ){
 		::forgetScene();
 		if ( uf::editor::editing() ) { uf::physics::time::paused = false; uf::physics::time::steps = 0; }
 	} );
@@ -5973,7 +5973,7 @@ void uf::editor::initialize() {
 		else if ( verb == "save" ) return ( ::saveStatus = ::save() );
 		else if ( verb == "stream" && arguments.size() >= 3 ) {
 			// the Stream tab's settings, the scene's `regions.<key>`: a value as JSON, else as text
-			auto& scene = uf::scene::getCurrentScene();
+			auto& scene = uf::scene::current();
 			ext::json::Value value;
 			if ( ext::json::Value::accept( arguments[2] ) ) ext::json::decode( value, arguments[2] ); else value = arguments[2];
 			if ( !::set( scene, { "metadata", "regions", arguments[1] }, value ) ) return "error: the scene has no regions." + arguments[1];
@@ -5987,7 +5987,7 @@ void uf::editor::initialize() {
 			if ( !owner ) return "error: no model to cut";
 			for ( size_t axis = 0; axis < 3; ++axis ) ::setGrid( axis, (uint32_t) std::max( 1, std::atoi( arguments[1 + axis].c_str() ) ) );
 			const auto grid = ::gridOf( *owner );
-			return FMT_FORMAT( "{}: a grid of {} x {} x {}, cut again on the next frame", owner->getName(), grid.x, grid.y, grid.z );
+			return FMT_FORMAT( "{}: a grid of {} x {} x {}, cut again on the next frame", owner->name(), grid.x, grid.y, grid.z );
 		}
 		else if ( verb == "mesh" ) return ::meshVerb( arguments );
 		// the material editor: `material` (status), `material open <path>`, `material new <pack> [key=value ...]`, `material set key=value ...`, `material write [path]`
@@ -6061,13 +6061,13 @@ void uf::editor::initialize() {
 			pod::Vector3f position;
 			if ( arguments.size() >= 4 ) position = { (float) std::atof( arguments[1].c_str() ), (float) std::atof( arguments[2].c_str() ), (float) std::atof( arguments[3].c_str() ) };
 			else {
-				auto* entity = uf::scene::getCurrentScene().findByUid( std::atoi( arguments[1].c_str() ) );
+				auto* entity = uf::scene::current().findByUid( std::atoi( arguments[1].c_str() ) );
 				if ( !entity || !entity->hasComponent<pod::Transform<>>() ) return "error: no such entity";
 				position = uf::transform::flatten( entity->getComponent<pod::Transform<>>() ).position;
 				if ( entity->hasComponent<pod::PhysicsBody>() ) { const auto bounds = impl::computeAABB( entity->getComponent<pod::PhysicsBody>() ); position = ( bounds.min + bounds.max ) * 0.5f; }
 			}
-			auto& camera = ::cameraEntity->getComponent<uf::Camera>();
-			auto clip = uf::matrix::multiply( uf::matrix::multiply( camera.getProjection(), camera.getView() ), pod::Vector4f{ position.x, position.y, position.z, 1.0f }, true );
+			auto& camera = ::cameraEntity->getComponent<pod::Camera>();
+			auto clip = uf::matrix::multiply( uf::matrix::multiply( uf::camera::projection( camera ), uf::camera::view( camera ) ), pod::Vector4f{ position.x, position.y, position.z, 1.0f }, true );
 			clip.y = -clip.y; // clip space y is up, window pixels go down
 			const auto size = ::viewport();
 			return FMT_FORMAT( "at {} {} ndc {:.3f} {:.3f} depth {:.4f}", (int) ( ( clip.x + 1.0f ) * 0.5f * size.x ), (int) ( ( clip.y + 1.0f ) * 0.5f * size.y ), clip.x, clip.y, clip.z );

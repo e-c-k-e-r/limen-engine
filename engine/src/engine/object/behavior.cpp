@@ -25,7 +25,7 @@ UF_BEHAVIOR_TRAITS_CPP(uf::ObjectBehavior, ticks = true, renders = false, thread
 void uf::ObjectBehavior::initialize( uf::Object& self ) {
 	if ( !this->isValid() ) this->setUid();
 
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 //	auto& assetLoader = scene.getComponent<uf::asset>();
 	auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
 	auto& transform = this->getComponent<pod::Transform<>>();
@@ -54,8 +54,8 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 		auto& transform = this->getComponent<pod::Transform<>>();
 		auto& controller = scene.getPlayer();
 		if ( reference.target == "camera" ) {
-			auto& camera = controller.getComponent<uf::Camera>();
-			transform.reference = &camera.getTransform();
+			auto& camera = controller.getComponent<pod::Camera>();
+			transform.reference = &camera.transform;
 		} else {
 			transform.reference = &controller.getComponent<pod::Transform<>>();
 		}
@@ -64,7 +64,7 @@ void uf::ObjectBehavior::initialize( uf::Object& self ) {
 		auto callback = this->formatHookName("asset:FinishedLoad.%UID%");
 		payload.object = this->resolvable<>();
 		// read again as it is queued: a scene's own map's payload is made before the scene has read its settings
-		if ( payload.type == uf::asset::Type::GRAPH ) uf::property::get( uf::scene::getCurrentScene(), "light.lightmaps", payload.sceneLightmaps );
+		if ( payload.type == uf::asset::Type::GRAPH ) uf::property::get( uf::scene::current(), "light.lightmaps", payload.sceneLightmaps );
 		if ( payload.async ) {
 			uf::asset::load( callback, payload );
 		} else {
@@ -136,7 +136,7 @@ void uf::ObjectBehavior::rebody( uf::Object& self ) {
 		uf::physics::destroy( self );
 		return;
 	}
-	if ( metadata.physics.ofItsMesh() ) {
+	if ( uf::ObjectBehavior::ofItsMesh( metadata.physics ) ) {
 		if ( !node || !root ) return;
 		uf::physics::destroy( self );
 		this->deleteComponent<pod::PhysicsBody>(); // the graph builds one where there is none
@@ -243,10 +243,10 @@ void uf::ObjectBehavior::destroy( uf::Object& self ) {
 	uf::drawable::remove( self ); // the renderer frees its graphic once in-flight frames finish
 	if ( auto* instance = uf::graph::instanceOf( self ) ) { uf::animator::unlist( self ); uf::graph::release( *instance ); }
 	// a staged instance that never entered is freed with its queued load: uf::graph::Staged
-	if ( this->hasComponent<uf::Atlas>() ) {
-		auto& atlas = this->getComponent<uf::Atlas>();
-		atlas.clear();
-	//	this->deleteComponent<uf::Atlas>();
+	if ( this->hasComponent<pod::Atlas>() ) {
+		auto& atlas = this->getComponent<pod::Atlas>();
+		uf::atlas::clear( atlas );
+	//	this->deleteComponent<pod::Atlas>();
 	}
 
 	// children still attached, since it was freed rather than removed, are queued for deletion like any entity and freed a frame later
@@ -290,7 +290,7 @@ void uf::ObjectBehavior::tick( uf::Object& self ) {
 	const bool hotReload = metadata.system.hotReload.enabled && !metadata.system.filename.empty();
 #if !UF_ENV_DREAMCAST
 	if ( hotReload && metadata.system.hotReload.nextCheck <= uf::physics::time::current ) {
-		metadata.system.hotReload.nextCheck = uf::physics::time::current + 0.5 + 0.01 * (double) ( this->getUid() & 15 );
+		metadata.system.hotReload.nextCheck = uf::physics::time::current + 0.5 + 0.01 * (double) ( this->uid() & 15 );
 		size_t mtime = uf::io::mtime( metadata.system.filename );
 		if ( metadata.system.hotReload.mtime < mtime ) {
 			metadata.system.hotReload.mtime = mtime;

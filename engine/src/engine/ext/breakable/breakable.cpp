@@ -77,7 +77,7 @@ bool ext::BreakableBehavior::hit( uf::Object& self, uf::Entity& other, float app
 	float mass = ::massOf( body );
 	if ( mass <= 0.0f ) mass = ::massOf( ::bodyComponent( self ) );
 	if ( mass <= 0.0f ) return false;
-	const size_t by = other.getUid();
+	const size_t by = other.uid();
 	if ( m.immediate ) {
 		if ( !this->hasComponent<ext::HealthBehavior::Metadata>() ) return breaks( self, by );
 		const float health = this->getComponent<ext::HealthBehavior::Metadata>().health;

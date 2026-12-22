@@ -1,4 +1,5 @@
 #include <uf/utils/component/component.h>
+#include <uf/utils/io/fmt.h>
 
 #include <mutex>
 #include <cmath>
@@ -78,6 +79,7 @@ pod::Userdata uf::Component::addComponent( pod::Userdata& userdata ) {
 	pod::Component::id_t id = userdata.type;
 	componentsChanged();
 	pod::Component& component = this->m_container[id];
+	if ( component.userdata.len > 0 ) uf::userdata::destroy( uf::component::memoryPool, component.userdata ); // an add replaces what was there
 	component.id = id;
 	component.userdata = uf::userdata::copy( uf::component::memoryPool, userdata ); // the pool destroyComponents frees it into
 	return component.userdata;
@@ -85,8 +87,10 @@ pod::Userdata uf::Component::addComponent( pod::Userdata& userdata ) {
 pod::Userdata uf::Component::moveComponent( pod::Userdata& userdata ) {
 	pod::Component::id_t id = userdata.type;
 	componentsChanged();
-	std::swap( this->m_container[id].userdata, userdata );
-	return this->m_container[id].userdata;
+	pod::Component& component = this->m_container[id];
+	std::swap( component.userdata, userdata );
+	component.id = id;
+	return component.userdata;
 /*
 	pod::Component::id_t id = userdata.type;
 	pod::Component& component = this->m_container[id];

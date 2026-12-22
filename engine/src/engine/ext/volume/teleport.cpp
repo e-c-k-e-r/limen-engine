@@ -25,7 +25,7 @@ namespace {
 		if ( target.empty() ) return &self;
 		auto* state = uf::io::stateOf( self );
 		if ( !state ) return nullptr;
-		uf::io::Message message; message.activator = activator; message.caller = self.getUid();
+		uf::io::Message message; message.activator = activator; message.caller = self.uid();
 		const auto all = uf::io::targets( *state, target, &self, message );
 		return all.empty() ? nullptr : all.front();
 	}
@@ -47,7 +47,7 @@ namespace {
 		switch ( m.who ) {
 			case Who::TOUCHERS: for ( size_t uid : ext::TriggerBehavior::touching( self ) ) if ( auto* e = uf::Entity::find( uid ) ) subjects.emplace_back( e ); break;
 			case Who::ACTIVATOR: if ( auto* e = msg.activator ? uf::Entity::find( msg.activator ) : nullptr ) subjects.emplace_back( e ); break;
-			case Who::PLAYER: { auto& scene = uf::scene::getCurrentScene(); if ( scene.getPlayer().getUid() != scene.getUid() ) subjects.emplace_back( &scene.getPlayer() ); } break;
+			case Who::PLAYER: { auto& scene = uf::scene::current(); if ( scene.getPlayer().uid() != scene.uid() ) subjects.emplace_back( &scene.getPlayer() ); } break;
 			case Who::LINKED: subjects = ::linked( self ); break;
 		}
 		for ( auto* subject : subjects ) ext::TeleportBehavior::teleport( self, *subject, destination );
@@ -59,7 +59,7 @@ namespace {
 
 bool ext::TeleportBehavior::teleport( uf::Object& self, uf::Entity& subject, const uf::stl::string& destination ) {
 	const auto& m = this->getComponent<Metadata>();
-	auto* to = ::found( self, destination.empty() ? m.destination : destination, subject.getUid() );
+	auto* to = ::found( self, destination.empty() ? m.destination : destination, subject.uid() );
 	if ( !to || to == &subject || !to->hasComponent<pod::Transform<>>() ) return false;
 	auto& transform = subject.getComponent<pod::Transform<>>();
 	const auto there = uf::transform::flatten( to->getComponent<pod::Transform<>>() );
@@ -67,7 +67,7 @@ bool ext::TeleportBehavior::teleport( uf::Object& self, uf::Entity& subject, con
 	auto* body = subject.hasComponent<pod::PhysicsBody>() && subject.getComponent<pod::PhysicsBody>().world ? &subject.getComponent<pod::PhysicsBody>() : nullptr;
 	const bool player = body && ( body->collider.category & pod::Collider::CATEGORY_PLAYER );
 	// keeps its offset from the landmark; else at the destination, facing its way; the player's origin is its middle, so its feet go there
-	auto* landmark = m.landmark.empty() ? nullptr : ::found( self, m.landmark, subject.getUid() );
+	auto* landmark = m.landmark.empty() ? nullptr : ::found( self, m.landmark, subject.uid() );
 	pod::Vector3f position = there.position;
 	pod::Quaternion<> orientation = here.orientation;
 	if ( landmark && landmark->hasComponent<pod::Transform<>>() ) position += here.position - uf::transform::flatten( landmark->getComponent<pod::Transform<>>() ).position;

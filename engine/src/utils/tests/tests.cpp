@@ -1,30 +1,42 @@
 #include <uf/utils/tests/tests.h>
 
-uf::stl::string uf::unitTests::current;
-uf::stl::KeyMap<pod::UnitTest> uf::unitTests::tests;
-
-void uf::unitTests::expect( bool ok ) {
-	if ( current.empty() ) return;
-	++tests[current].expectations;
+namespace {
+	struct Test {
+		bool passes = true; // false once any expectation failed
+		size_t expectations = 0;
+		uf::stl::vector<uf::stl::string> failures;
+		std::function<void()> function;
+		std::function<bool()> when; // (none: always)
+	};
+	uf::stl::KeyMap<Test> tests;
+	uf::stl::string current;
 }
-void uf::unitTests::fail( const uf::stl::string& message ) {
-	if ( current.empty() ) return;
-	auto& test = tests[current];
+
+void uf::unit_test::add( const uf::stl::string& name, void (*function)(), std::function<bool()> when ) {
+	::tests[name] = Test{ true, 0, {}, function, std::move( when ) };
+}
+void uf::unit_test::expect( bool ok ) {
+	if ( ::current.empty() ) return;
+	++::tests[::current].expectations;
+}
+void uf::unit_test::fail( const uf::stl::string& message ) {
+	if ( ::current.empty() ) return;
+	auto& test = ::tests[::current];
 	test.passes = false;
 	test.failures.emplace_back( message );
 }
 
-uf::stl::string uf::unitTests::execute( const uf::stl::string& filter, size_t* failed ) {
+uf::stl::string uf::unit_test::execute( const uf::stl::string& filter, size_t* failed ) {
 	uf::stl::string report;
 	size_t run = 0, failures = 0, skipped = 0;
-	for ( auto& name : tests.keys ) {
+	for ( auto& name : ::tests.keys ) {
 		if ( !filter.empty() && name.find( filter ) == uf::stl::string::npos ) continue;
-		auto& test = tests[name];
+		auto& test = ::tests[name];
 		if ( test.when && !test.when() ) { ++skipped; continue; }
 		test.passes = true; test.expectations = 0; test.failures.clear();
-		current = name;
+		::current = name;
 		test.function();
-		current.clear();
+		::current.clear();
 		++run;
 		if ( test.expectations == 0 ) { test.passes = false; test.failures.emplace_back( "no expectations were checked" ); }
 		if ( test.passes ) continue;

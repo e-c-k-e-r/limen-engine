@@ -23,41 +23,6 @@ namespace binds {
 	size_t fetchIndex( const uf::Mesh::View& view, const uf::stl::string& name, size_t index ) {
 		return uf::mesh::fetchIndex( view, name, index );
 	}
-
-	uf::stl::vector<float> fetchVertexAttribute( const uf::Mesh::View& view, const uf::stl::string& name, size_t index ) {
-		uf::stl::vector<float> res;
-		if ( !view.has( name ) ) return res;
-		const auto& attr = view[name];
-		if ( !attr.valid() ) return res;
-
-		size_t comps = attr.components();
-		auto type = attr.type();
-
-		const uint8_t* ptr = static_cast<const uint8_t*>(attr.data(view.vertex.first + index));
-		if ( attr.attribute.descriptor.quantized() || attr.attribute.descriptor.encoding != uf::renderer::AttributeDescriptor::Encoding::PLAIN ) { // (what its integers stand for)
-			float values[4] = {};
-			uf::mesh::read( attr.attribute.descriptor, ptr, values, 4 );
-			const size_t n = attr.attribute.descriptor.encoding == uf::renderer::AttributeDescriptor::Encoding::OCTAHEDRAL ? 3 : std::min<size_t>( comps, 4 );
-			res.assign( values, values + n );
-			return res;
-		}
-
-		for ( size_t i = 0; i < comps; ++i ) {
-			switch ( type ) {
-				case uf::renderer::enums::Type::BYTE: res.emplace_back( (float)( reinterpret_cast<const int8_t*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::UBYTE: res.emplace_back( (float)( reinterpret_cast<const uint8_t*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::SHORT: res.emplace_back( (float)( reinterpret_cast<const int16_t*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::USHORT: res.emplace_back( (float)( reinterpret_cast<const uint16_t*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::INT: res.emplace_back( (float)( reinterpret_cast<const int32_t*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::UINT: res.emplace_back( (float)( reinterpret_cast<const uint32_t*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::FLOAT: res.emplace_back( (float)( reinterpret_cast<const float*>(ptr)[i] ) ); break;
-				case uf::renderer::enums::Type::DOUBLE: res.emplace_back( (float)( reinterpret_cast<const double*>(ptr)[i] ) ); break;
-				default: res.emplace_back( 0.0 ); break;
-			}
-		}
-
-		return res;
-	}
 }
 
 #include <uf/ext/lua/component.h>

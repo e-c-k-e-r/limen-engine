@@ -237,7 +237,7 @@ namespace impl {
 						pod::Vector3f extent = impl::convertPos_NewDark( uf::vector::abs( physDims.size ) ) * 0.5f * physicalScale;
 
 						// a unit of slack in the world: the player is 1.2 wide; the dims are the model's, its scale scales them
-						if ( physAttr.edge_trigger != 0 ) extent += uf::vector::divide( impl::darkToMeters, uf::vector::abs( builder.description().transform.scale ) );
+						if ( physAttr.edge_trigger != 0 ) extent += uf::vector::divide( impl::darkToMeters, uf::vector::abs( builder.draft().transform.scale ) );
 						if ( extent > 0.f ) physics.set( "physics.extent", extent );
 						if ( !(center == 0.f) ) physics.set( "physics.center", center );
 					} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {
@@ -270,10 +270,10 @@ namespace impl {
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.light, light ) ) {
 				PropertyLightColor lightColor = { 0.0f, 0.0f }; // white when it has none
 				ctx.findInheritedProperty( objectID, ctx.properties.lightColor, lightColor );
-				const pod::Vector3f hostScale = builder.description().transform.scale;
+				const pod::Vector3f hostScale = builder.draft().transform.scale;
 
 				// create new node
-				auto lightNodeName = FMT_FORMAT("{}_light", builder.description().name);
+				auto lightNodeName = FMT_FORMAT("{}_light", builder.draft().name);
 				auto lightNodeID = mission.nodes.size();
 				mission.nodes.emplace_back();
 				const float found = 0.7f, ratio = impl::darkToMeters / found;
@@ -322,15 +322,15 @@ namespace impl {
 					posed = !rotations.empty();
 				}
 				if ( posed ) {
-					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.description().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
+					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.draft().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
 					uf::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 				} else {
-					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, builder.description().name );
+					UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, builder.draft().name );
 				}
 			} else if ( hasPose ) {
-				UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): {} {}", objectID, builder.description().name, mission.nodes[nodeID].mesh < 0 ? "no mesh" : "no skeleton for", meshPath );
+				UF_MSG_DEBUG_IN( Asset, "Creature {} ({}): {} {}", objectID, builder.draft().name, mission.nodes[nodeID].mesh < 0 ? "no mesh" : "no skeleton for", meshPath );
 			}
 		}
 	}

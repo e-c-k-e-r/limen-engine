@@ -21,7 +21,7 @@ namespace {
 	uf::stl::vector<const uf::description::Description*> layersOf( const uf::description::Description& d ) { auto chain = d.chain(); return { chain.rbegin(), chain.rend() }; }
 	uf::Object* findNamed( uf::Object& under, const uf::stl::string& name ) {
 		uf::Object* found = nullptr;
-		under.process( [&]( uf::Entity* e ) { if ( !found && e->getName() == name ) found = &e->as<uf::Object>(); } );
+		under.process( [&]( uf::Entity* e ) { if ( !found && e->name() == name ) found = &e->as<uf::Object>(); } );
 		return found;
 	}
 	// the test's own scene with its file as its ID; the current scene may still be loading as tests start. Free with queueDeletion

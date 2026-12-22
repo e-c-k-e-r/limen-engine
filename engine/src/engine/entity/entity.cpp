@@ -2,7 +2,6 @@
 
 #include <uf/engine/scene/scene.h>
 #include <uf/engine/instantiator/instantiator.h>
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/io/fmt.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/memory/unordered_map.h>
@@ -104,13 +103,13 @@ uf::Entity::container_t& uf::Entity::getChildren() {
 const uf::Entity::container_t& uf::Entity::getChildren() const {
 	return this->m_children;
 }
-const uf::stl::string& uf::Entity::getName() const {
+const uf::stl::string& uf::Entity::name() const {
 	return this->m_name;
 }
 void uf::Entity::setName( const uf::stl::string& name ) {
 	this->m_name = name;
 }
-std::size_t uf::Entity::getUid() const {
+std::size_t uf::Entity::uid() const {
 	return this->m_uid;
 }
 
@@ -123,7 +122,7 @@ void uf::Entity::operator delete( void* pointer ) {
 
 uf::Entity* uf::Entity::findByName( const uf::stl::string& name ) {
 	for ( uf::Entity* entity : this->m_children ) {
-		if ( entity->getName() == name ) return entity;
+		if ( entity->name() == name ) return entity;
 		uf::Entity* p = entity->findByName(name);
 		if ( p ) return p;
 	}
@@ -131,7 +130,7 @@ uf::Entity* uf::Entity::findByName( const uf::stl::string& name ) {
 };
 uf::Entity* uf::Entity::findByUid( std::size_t id ) {
 	for ( uf::Entity* entity : this->m_children ) {
-		if ( entity->getUid() == id ) return entity;
+		if ( entity->uid() == id ) return entity;
 		uf::Entity* p = entity->findByUid(id);
 		if ( p ) return p;
 	}
@@ -140,7 +139,7 @@ uf::Entity* uf::Entity::findByUid( std::size_t id ) {
 
 const uf::Entity* uf::Entity::findByName( const uf::stl::string& name ) const {
 	for ( uf::Entity* entity : this->m_children ) {
-		if ( entity->getName() == name ) return entity;
+		if ( entity->name() == name ) return entity;
 		uf::Entity* p = entity->findByName(name);
 		if ( p ) return p;
 	}
@@ -148,7 +147,7 @@ const uf::Entity* uf::Entity::findByName( const uf::stl::string& name ) const {
 };
 const uf::Entity* uf::Entity::findByUid( std::size_t id ) const {
 	for ( const uf::Entity* entity : this->m_children ) {
-		if ( entity->getUid() == id ) return entity;
+		if ( entity->uid() == id ) return entity;
 		const uf::Entity* p = entity->findByUid(id);
 		if ( p ) return p;
 	}
@@ -174,15 +173,15 @@ uf::Entity* uf::Entity::globalFindByUid( size_t uid ) {
 }
 uf::Entity* uf::Entity::globalFindByName( const uf::stl::string& name ) {
 	{
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto graph = scene.getGraph();
 		for ( uf::Entity* entity : graph ) {
-			if ( entity->getName() == name ) return entity;
+			if ( entity->name() == name ) return entity;
 		}
 	}
 	return NULL;
 }
 
 uf::stl::string uf::string::toString( const uf::Entity& entity ) {
-	return FMT_FORMAT("({}): {}", entity.getUid(), entity.getName());
+	return FMT_FORMAT("({}): {}", entity.uid(), entity.name());
 }

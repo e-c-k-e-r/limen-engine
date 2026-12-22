@@ -10,7 +10,7 @@ namespace uf {
 	namespace graph {
 		// a model drawn on the CPU into `size` square pixels, transparent around it; loaded into its own resources, nothing on the GPU
 		// seen from the front, a side and a little above, lit from above the eye
-		bool UF_API picture( const uf::stl::string& model, uf::Image& out, uint32_t size = 128 );
+		bool UF_API picture( const uf::stl::string& model, pod::Image& out, uint32_t size = 128 );
 		// cached under data/cache/icons, drawn on the async thread two at a time; "" until the file exists, ask again
 		// `failed`: no triangles or no such model
 		uf::stl::string UF_API icon( const uf::stl::string& model, uint32_t size = 128, bool* failed = NULL );
@@ -21,12 +21,12 @@ namespace uf {
 				pod::Vector3f position[3] = {};
 				pod::Vector2f uv[3] = {};
 				pod::Vector3f normal[3] = {};
-				const uf::Image* image = NULL;
+				const pod::Image* image = NULL;
 				pod::Vector4f color = { 1, 1, 1, 1 };
 				bool cutout = false;
 			};
 			// orthographic along `toEye`, model to eye, framed to fill `size`; depth tested, drawn at twice the size and halved
-			uf::Image UF_API draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye );
+			pod::Image UF_API draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye );
 		}
 	}
 }

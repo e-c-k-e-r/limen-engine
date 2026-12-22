@@ -18,7 +18,7 @@ UF_BEHAVIOR_REGISTER_CPP(ext::PlayerModelBehavior)
 UF_BEHAVIOR_TRAITS_CPP(ext::PlayerModelBehavior, ticks = true, renders = false, thread = uf::thread::asyncThreadName)
 #define this ((uf::Scene*) &self)
 void ext::PlayerModelBehavior::initialize( uf::Object& self ) {
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& controller = scene.getPlayer();
 	auto& controllerTransform = controller.getComponent<pod::Transform<>>();
 	auto& transform = this->getComponent<pod::Transform<>>();
@@ -34,7 +34,7 @@ void ext::PlayerModelBehavior::tick( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::PlayerModelBehavior::Metadata>();
 
 	if ( metadata.track ) {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto& controller = scene.getPlayer();
 		auto& controllerTransform = controller.getComponent<pod::Transform<>>();
 	

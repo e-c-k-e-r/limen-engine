@@ -42,6 +42,7 @@ namespace pod {
 }
 
 namespace pod {
+	// plain handle records: the OpenAL/AICA handles in them are opened and closed by uf::audio's initialize/destroy, not by the structs; a component copy copies the handles and its owner destroys its own
 	struct UF_API AudioClip {
 		uf::stl::string filename = "";
 		uf::stl::string extension = "";
@@ -81,7 +82,7 @@ namespace pod {
 		pod::Transform<> transform;
 
 		struct {
-			uf::Timer<> timer;
+			pod::Timer<> timer;
 			float elapsed = 0;
 			uf::stl::vector<uf::stl::string> pending;
 		} info;

@@ -14,7 +14,7 @@ TEST(Time_ConversionsAgreeWithPow, {
 })
 
 TEST(Time_UnitsConvertBetweenEachOther, {
-	uf::Time<long long> ns( 3000000, uf::Time<long long>::nanoseconds );
+	pod::Time<long long> ns( 3000000, pod::Time<long long>::nanoseconds );
 	EXPECT_EQ( ns.asMicroseconds(), 3000 );
 	EXPECT_EQ( ns.asMilliseconds(), 3 );
 	EXPECT_EQ( ns.asSeconds(), 0 );
@@ -22,7 +22,7 @@ TEST(Time_UnitsConvertBetweenEachOther, {
 	EXPECT_NEAR( ns.asFloat(), 0.003f, 1.0e-6f );
 	EXPECT_NEAR( ns.asDouble(), 0.003, 1.0e-9 );
 
-	uf::Time<long long> s( 2, uf::Time<long long>::seconds );
+	pod::Time<long long> s( 2, pod::Time<long long>::seconds );
 	EXPECT_EQ( s.asMilliseconds(), 2000 );
 	EXPECT_EQ( s.asMicroseconds(), 2000000 );
 	EXPECT_EQ( s.asNanoseconds(), 2000000000 );

@@ -10,7 +10,6 @@
 #include <sstream>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/thread/perthread.h>
-#include <uf/utils/io/iostream.h>
 
 // ASAN can't see blocks inside a pool (one big malloc) so under -fsanitize=address the pool poisons freed blocks itself
 // its own functions keep free lists inside freed blocks so they are exempt from instrumentation
@@ -52,13 +51,13 @@ namespace {
 		}
 	}
 	// a free block must lie in the pool on a block boundary, report what's in it if not
-	UF_POOL_NO_ASAN void trackCheckFreeBlock( const pod::MemoryPool& pool, void* block, size_t level ) {
+	UF_POOL_NO_ASAN void trackCheckFreeBlock( const uf::MemoryPool& pool, void* block, size_t level ) {
 		auto valid = [&]( void* p ) {
 			uintptr_t base = (uintptr_t) pool.memory, a = (uintptr_t) p;
-			return a >= base && a < base + pool.size && ((a - base) % pool.state.buddy.minBlockSize) == 0;
+			return a >= base && a < base + pool.capacity && ((a - base) % pool.state.buddy.minBlockSize) == 0;
 		};
 		if ( !valid( block ) ) {
-			fprintf( stderr, "[POOLCHECK] free list head for level %zu is not a valid block: %p (pool=%p base=%p size=%zu min=%zu)\n", level, block, (const void*) &pool, pool.memory, pool.size, pool.state.buddy.minBlockSize );
+			fprintf( stderr, "[POOLCHECK] free list head for level %zu is not a valid block: %p (pool=%p base=%p size=%zu min=%zu)\n", level, block, (const void*) &pool, pool.memory, pool.capacity, pool.state.buddy.minBlockSize );
 			return;
 		}
 		void* next = *reinterpret_cast<void**>( block );
@@ -80,7 +79,7 @@ namespace {
 			}
 		}
 	}
-	void trackAllocate( const pod::MemoryPool& pool, uintptr_t pointer, size_t requested, size_t block ) {
+	void trackAllocate( const uf::MemoryPool& pool, uintptr_t pointer, size_t requested, size_t block ) {
 		std::lock_guard<std::mutex> lock( trackMutex );
 		auto& blocks = liveBlocks();
 		auto key = std::make_pair( (const void*) &pool, pointer );
@@ -94,12 +93,12 @@ namespace {
 		live.frames = backtrace( live.stack, 12 );
 		blocks[key] = live;
 	}
-	void trackFree( const pod::MemoryPool& pool, uintptr_t pointer, size_t size ) {
+	void trackFree( const uf::MemoryPool& pool, uintptr_t pointer, size_t size ) {
 		std::lock_guard<std::mutex> lock( trackMutex );
 		auto& blocks = liveBlocks();
 		auto it = blocks.find( std::make_pair( (const void*) &pool, pointer ) );
 		if ( it == blocks.end() ) { trackReport( "free of a block that is not live (double free / wild pointer)", &pool, pointer, size, 0, nullptr ); return; }
-		if ( pool.strategy != pod::MemoryPool::Strategy::POOL && it->second.requested != size ) trackReport( "free size differs from allocation size", &pool, pointer, it->second.requested, size, &it->second );
+		if ( pool.strategy != uf::MemoryPool::Strategy::POOL && it->second.requested != size ) trackReport( "free size differs from allocation size", &pool, pointer, it->second.requested, size, &it->second );
 		blocks.erase( it );
 	}
 }
@@ -151,10 +150,10 @@ namespace {
 
 	// free blocks of a level are a doubly linked list through the blocks (next, prev), with a bit in freeBlockBitset
 	// a free finds its buddy by that bit, not by walking the list
-	inline size_t buddyNode( const pod::MemoryPool& pool, void* block, size_t level ) {
+	inline size_t buddyNode( const uf::MemoryPool& pool, void* block, size_t level ) {
 		return getTreeNodeIndex( (uintptr_t) block - (uintptr_t) pool.memory, level, pool.state.buddy.maxLevel, pool.state.buddy.minBlockSize );
 	}
-	UF_POOL_NO_ASAN inline void buddyPush( pod::MemoryPool& pool, void* block, size_t level ) {
+	UF_POOL_NO_ASAN inline void buddyPush( uf::MemoryPool& pool, void* block, size_t level ) {
 		void** links = reinterpret_cast<void**>( block );
 		void* head = pool.state.buddy.freeLists[level];
 		links[0] = head;
@@ -163,7 +162,7 @@ namespace {
 		pool.state.buddy.freeLists[level] = block;
 		setBit( pool.state.buddy.freeBlockBitset, buddyNode( pool, block, level ) );
 	}
-	UF_POOL_NO_ASAN inline void buddyRemove( pod::MemoryPool& pool, void* block, size_t level ) {
+	UF_POOL_NO_ASAN inline void buddyRemove( uf::MemoryPool& pool, void* block, size_t level ) {
 		void** links = reinterpret_cast<void**>( block );
 		void* next = links[0];
 		void* prev = links[1];
@@ -176,30 +175,30 @@ namespace {
 	size_t subpoolSizes = 0;
 }
 
-bool uf::memoryPool::subPool = true;
-uint8_t uf::memoryPool::alignment = 64;
-uf::MemoryPool uf::memoryPool::global;
+bool uf::memory_pool::subPool = true;
+uint8_t uf::memory_pool::alignment = 64;
+uf::MemoryPool uf::memory_pool::global;
 
-UF_POOL_NO_ASAN void uf::memoryPool::initialize( pod::MemoryPool& pool, size_t size, pod::MemoryPool::Strategy strategy, size_t chunkSize ) {
+UF_POOL_NO_ASAN void uf::memory_pool::initialize( uf::MemoryPool& pool, size_t size, uf::MemoryPool::Strategy strategy, size_t chunkSize ) {
 	if ( size <= 0 ) return;
-	if ( uf::memoryPool::size( pool ) > 0 ) uf::memoryPool::destroy( pool );
+	if ( uf::memory_pool::size( pool ) > 0 ) uf::memory_pool::destroy( pool );
 
-	pool.size = size;
+	pool.capacity = size;
 	pool.strategy = strategy;
-	if ( uf::memoryPool::subPool && &pool != &uf::memoryPool::global.data() ) {
+	if ( uf::memory_pool::subPool && &pool != &uf::memory_pool::global ) {
 		subpoolSizes += size;
-		pool.memory = uf::memoryPool::global.alloc( size );
+		pool.memory = uf::memory_pool::global.alloc( size );
 	} else {
 		pool.memory = uf::allocator::malloc_m( size );
 	}
 	UF_ASSERT( pool.memory );
 
 	switch ( pool.strategy ) {
-		case pod::MemoryPool::Strategy::LINEAR: {
+		case uf::MemoryPool::Strategy::LINEAR: {
 			pool.state.linear.offset = 0;
 			break;
 		}
-		case pod::MemoryPool::Strategy::POOL: {
+		case uf::MemoryPool::Strategy::POOL: {
 			UF_ASSERT(chunkSize > 0 && chunkSize >= sizeof(void*));
 
 			pool.state.pool.fixedChunkSize = chunkSize;
@@ -215,7 +214,7 @@ UF_POOL_NO_ASAN void uf::memoryPool::initialize( pod::MemoryPool& pool, size_t s
 			*lastChunk = nullptr;
 			break;
 		}
-		case pod::MemoryPool::Strategy::SEGREGATED: {
+		case uf::MemoryPool::Strategy::SEGREGATED: {
 			UF_ASSERT(chunkSize >= sizeof(void*));
 
 			pool.state.segregated.minChunkSize = chunkSize;
@@ -225,7 +224,7 @@ UF_POOL_NO_ASAN void uf::memoryPool::initialize( pod::MemoryPool& pool, size_t s
 			}
 			break;
 		}
-		case pod::MemoryPool::Strategy::BUDDY: {
+		case uf::MemoryPool::Strategy::BUDDY: {
 			// to-do: pick a better fallback
 			if ( !chunkSize ) chunkSize = 128;
 
@@ -259,20 +258,20 @@ UF_POOL_NO_ASAN void uf::memoryPool::initialize( pod::MemoryPool& pool, size_t s
 			break;
 		}
 	}
-	UF_POOL_POISON( pool.memory, pool.size ); // everything starts out free
+	UF_POOL_POISON( pool.memory, pool.capacity ); // everything starts out free
 }
-UF_POOL_NO_ASAN void uf::memoryPool::destroy( pod::MemoryPool& pool ) {
-	if ( uf::memoryPool::size( pool ) <= 0 || !pool.memory ) goto CLEAR;
-	if ( uf::memoryPool::subPool && &pool != &uf::memoryPool::global.data() ) {
-		subpoolSizes -= pool.size;
-		uf::memoryPool::global.free( pool.memory, pool.size );
+UF_POOL_NO_ASAN void uf::memory_pool::destroy( uf::MemoryPool& pool ) {
+	if ( uf::memory_pool::size( pool ) <= 0 || !pool.memory ) goto CLEAR;
+	if ( uf::memory_pool::subPool && &pool != &uf::memory_pool::global ) {
+		subpoolSizes -= pool.capacity;
+		uf::memory_pool::global.free( pool.memory, pool.capacity );
 	} else {
-		uf::allocator::free_m( pool.memory, pool.size );
+		uf::allocator::free_m( pool.memory, pool.capacity );
 	}
 
 	// per-pool destruction
 	switch ( pool.strategy ) {
-		case pod::MemoryPool::Strategy::BUDDY: {
+		case uf::MemoryPool::Strategy::BUDDY: {
 			uf::allocator::free_m(pool.state.buddy.splitBlockBitset);
 			pool.state.buddy.splitBlockBitset = NULL;
 			uf::allocator::free_m(pool.state.buddy.freeBlockBitset);
@@ -281,21 +280,21 @@ UF_POOL_NO_ASAN void uf::memoryPool::destroy( pod::MemoryPool& pool ) {
 		}
 	}
 CLEAR:
-	pool.size = 0;
+	pool.capacity = 0;
 	pool.used = 0;
 	pool.memory = NULL;
 }
 
-UF_POOL_NO_ASAN pod::Allocation uf::memoryPool::allocate( pod::MemoryPool& pool, size_t size, size_t alignment ) {
+UF_POOL_NO_ASAN pod::Allocation uf::memory_pool::allocate( uf::MemoryPool& pool, size_t size, size_t alignment ) {
 	pod::Allocation alloc;
 #if UF_MEMORYPOOL_MUTEX
 	std::lock_guard<std::mutex> lock(pool.mutex);
 #endif
 
-	if ( pool.memory == nullptr || pool.size == 0 ) goto MANUAL_MALLOC; // dead pool (e.g. statically destructed already): malloc instead of walking stale buddy state
+	if ( pool.memory == nullptr || pool.capacity == 0 ) goto MANUAL_MALLOC; // dead pool (e.g. statically destructed already): malloc instead of walking stale buddy state
 
 	switch ( pool.strategy ) {
-		case pod::MemoryPool::Strategy::LINEAR: {
+		case uf::MemoryPool::Strategy::LINEAR: {
 			// get next free space
 			uintptr_t currentPtr = (uintptr_t) pool.memory + pool.state.linear.offset;
 
@@ -307,7 +306,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memoryPool::allocate( pod::MemoryPool& pool,
 			}
 
 			// oom
-			if ( pool.state.linear.offset + padding + size > pool.size ) {
+			if ( pool.state.linear.offset + padding + size > pool.capacity ) {
 				goto MANUAL_MALLOC;
 			}
 
@@ -319,7 +318,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memoryPool::allocate( pod::MemoryPool& pool,
 			pool.state.linear.offset += padding + size;
 			goto RETURN;
 		}
-		case pod::MemoryPool::Strategy::POOL: {
+		case uf::MemoryPool::Strategy::POOL: {
 			// oom
 			if ( size > pool.state.pool.fixedChunkSize || pool.state.pool.freeListHead == nullptr ) {
 				goto MANUAL_MALLOC;
@@ -333,7 +332,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memoryPool::allocate( pod::MemoryPool& pool,
 			pool.state.pool.freeListHead = *reinterpret_cast<void**>(pool.state.pool.freeListHead); // ???
 			goto RETURN;
 		}
-		case pod::MemoryPool::Strategy::SEGREGATED: {
+		case uf::MemoryPool::Strategy::SEGREGATED: {
 			// find bucket level
 			size_t bucketIdx = getBucketIndex(size, pool.state.segregated.minChunkSize);
 			size_t bucketSize = pool.state.segregated.minChunkSize << bucketIdx;
@@ -347,7 +346,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memoryPool::allocate( pod::MemoryPool& pool,
 			}
 
 			// oom
-			if (pool.state.segregated.offset + bucketSize > pool.size) {
+			if (pool.state.segregated.offset + bucketSize > pool.capacity) {
 				goto MANUAL_MALLOC;
 			}
 
@@ -359,7 +358,7 @@ UF_POOL_NO_ASAN pod::Allocation uf::memoryPool::allocate( pod::MemoryPool& pool,
 			pool.state.segregated.offset += bucketSize;
 			goto RETURN;
 		}
-		case pod::MemoryPool::Strategy::BUDDY: {
+		case uf::MemoryPool::Strategy::BUDDY: {
 			// realign
 			size_t requestedSize = size;
 			if ( alignment > 0 && size < alignment ) requestedSize = alignment;
@@ -435,9 +434,9 @@ RETURN:
 	return alloc;
 }
 
-UF_POOL_NO_ASAN bool uf::memoryPool::free( pod::MemoryPool& pool, void* pointer, size_t size ) {
+UF_POOL_NO_ASAN bool uf::memory_pool::free( uf::MemoryPool& pool, void* pointer, size_t size ) {
 	if ( !pointer ) return false;
-	if ( pool.memory == nullptr || pool.size == 0 ) return false; // dead pool: dropping the free (leak) beats std::free()-ing a pointer into a freed arena
+	if ( pool.memory == nullptr || pool.capacity == 0 ) return false; // dead pool: dropping the free (leak) beats std::free()-ing a pointer into a freed arena
 #if UF_MEMORYPOOL_MUTEX
 	std::lock_guard<std::mutex> lock(pool.mutex);
 #endif
@@ -445,18 +444,18 @@ UF_POOL_NO_ASAN bool uf::memoryPool::free( pod::MemoryPool& pool, void* pointer,
 	if ( oob ) goto MANUAL_FREE;
 
 	switch ( pool.strategy ) {
-		case pod::MemoryPool::Strategy::LINEAR: {
+		case uf::MemoryPool::Strategy::LINEAR: {
 			UF_EXCEPTION("cannot free individual allocation");
 			return false;
 		}
 
-		case pod::MemoryPool::Strategy::POOL: {
+		case uf::MemoryPool::Strategy::POOL: {
 			void** chunk = reinterpret_cast<void**>(pointer);
 			*chunk = pool.state.pool.freeListHead; // point freed chunk to current head
 			pool.state.pool.freeListHead = pointer; // freed chunk is now the new head
 			goto RETURN;
 		}
-		case pod::MemoryPool::Strategy::SEGREGATED: {
+		case uf::MemoryPool::Strategy::SEGREGATED: {
 			UF_ASSERT(size > 0);
 			size_t bucketIdx = getBucketIndex(size, pool.state.segregated.minChunkSize);
 
@@ -465,7 +464,7 @@ UF_POOL_NO_ASAN bool uf::memoryPool::free( pod::MemoryPool& pool, void* pointer,
 			pool.state.segregated.freeListHeads[bucketIdx] = pointer; // freed chunk is now the new head
 			goto RETURN;
 		}
-		case pod::MemoryPool::Strategy::BUDDY: {
+		case uf::MemoryPool::Strategy::BUDDY: {
 			UF_ASSERT( size > 0 );
 			void* block = pointer;
 
@@ -530,39 +529,39 @@ RETURN:
 	UF_POOL_POISON( pointer, size );
 	return true;
 }
-size_t uf::memoryPool::size( const pod::MemoryPool& pool ) {
-	return pool.size;
+size_t uf::memory_pool::size( const uf::MemoryPool& pool ) {
+	return pool.capacity;
 }
-void* uf::memoryPool::alloc( pod::MemoryPool& pool, size_t size, size_t alignment ) {
-	auto allocation = uf::memoryPool::allocate( pool, size, alignment );
+void* uf::memory_pool::alloc( uf::MemoryPool& pool, size_t size, size_t alignment ) {
+	auto allocation = uf::memory_pool::allocate( pool, size, alignment );
 	return (void*) allocation.pointer;
 }
-UF_POOL_NO_ASAN bool uf::memoryPool::exists( pod::MemoryPool& pool, void* pointer, size_t size ) {
+UF_POOL_NO_ASAN bool uf::memory_pool::exists( uf::MemoryPool& pool, void* pointer, size_t size ) {
 	// if pointer lies before the start of the pool, or if it lies after the end of the pool
-	return pool.memory <= pointer && pointer < (void*) ((uintptr_t) pool.memory + pool.size);
+	return pool.memory <= pointer && pointer < (void*) ((uintptr_t) pool.memory + pool.capacity);
 }
 
-size_t uf::memoryPool::allocated( const pod::MemoryPool& pool ) {
+size_t uf::memory_pool::allocated( const uf::MemoryPool& pool ) {
 	return pool.used;
 }
-uf::stl::string uf::memoryPool::stats( const pod::MemoryPool& pool, bool readable ) {
+uf::stl::string uf::memory_pool::stats( const uf::MemoryPool& pool, bool readable ) {
 	uf::Serializer metadata;
-	auto size = pool.size;
+	auto size = pool.capacity;
 	auto used = pool.used;
-	auto free = pool.size - pool.used;
+	auto free = pool.capacity - pool.used;
 	if ( readable ) {
 		uf::stl::string strategy;
 		switch ( pool.strategy ) {
-			case pod::MemoryPool::Strategy::LINEAR: {
+			case uf::MemoryPool::Strategy::LINEAR: {
 				strategy = "linear";
 			} break;
-			case pod::MemoryPool::Strategy::POOL: {
+			case uf::MemoryPool::Strategy::POOL: {
 				strategy = "pool";
 			} break;
-			case pod::MemoryPool::Strategy::SEGREGATED: {
+			case uf::MemoryPool::Strategy::SEGREGATED: {
 				strategy = "segregated";
 			} break;
-			case pod::MemoryPool::Strategy::BUDDY: {
+			case uf::MemoryPool::Strategy::BUDDY: {
 				strategy = "buddy";
 			} break;
 			default: {
@@ -570,7 +569,7 @@ uf::stl::string uf::memoryPool::stats( const pod::MemoryPool& pool, bool readabl
 			} break;
 		}
 		// if global pool, offset by subpool sizes
-		if ( &pool == &uf::memoryPool::global.data() ) {
+		if ( &pool == &uf::memory_pool::global ) {
 			size -= subpoolSizes;
 			used -= subpoolSizes;
 			free -= subpoolSizes;
@@ -589,10 +588,10 @@ uf::stl::string uf::memoryPool::stats( const pod::MemoryPool& pool, bool readabl
 	return metadata;
 }
 /*
-pod::Allocation& uf::memoryPool::fetch( pod::MemoryPool& pool, void* pointer, size_t size ) {
+pod::Allocation& uf::memory_pool::fetch( uf::MemoryPool& pool, void* pointer, size_t size ) {
 	UF_EXCEPTION("unimplemented");
 }
-const pod::MemoryPool::allocations_t& uf::memoryPool::allocations( const pod::MemoryPool& pool ) {
+const uf::MemoryPool::allocations_t& uf::memory_pool::allocations( const uf::MemoryPool& pool ) {
 	UF_EXCEPTION("unimplemented")
 }
 */
@@ -601,7 +600,7 @@ uf::MemoryPool::MemoryPool( size_t size ) {
 	if ( size > 0 ) this->initialize( size );
 }
 uf::MemoryPool::~MemoryPool( ) {
-	if ( this == &uf::memoryPool::global ) return; // intentional leak: engine-wide statics (vfs::mounts, iostream history, ...) allocate from global and may statically destruct *after* us — static destruction order across TUs is undefined, and unmapping the arena under them is a teardown-time SIGSEGV. The OS reclaims it anyway.
+	if ( this == &uf::memory_pool::global ) return; // intentional leak: engine-wide statics (vfs::mounts, log history, ...) allocate from global and may statically destruct *after* us — static destruction order across TUs is undefined, and unmapping the arena under them is a teardown-time SIGSEGV. The OS reclaims it anyway.
 	this->destroy();
 }
 

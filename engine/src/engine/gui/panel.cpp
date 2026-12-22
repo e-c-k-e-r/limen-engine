@@ -639,7 +639,7 @@ void uf::gui::animate( Panel& panel, const ext::json::Value& to, float seconds, 
 void uf::gui::panels() {
 	if ( !::listening ) {
 		::listening = true;
-		uf::hooks.addHook( "window:Mouse.CursorVisibility", []( pod::payloads::windowMouseCursorVisibility& payload ){ ::cursorShown = payload.mouse.visible; } );
+		uf::hook::add( "window:Mouse.CursorVisibility", []( pod::payloads::windowMouseCursorVisibility& payload ){ ::cursorShown = payload.mouse.visible; } );
 	}
 	++::frameNo;
 	for ( auto* root : ::buried ) { delete root->panel; delete root; }

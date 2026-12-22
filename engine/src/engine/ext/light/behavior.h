@@ -65,8 +65,8 @@ namespace ext {
 			} map;
 
 			static const uf::property::Table& properties();
-			void reached() { radius = range > 0.0f ? pod::Vector2f{ 0.001f, range } : ( planes.x > 0.0f && planes.y > 0.0f ) ? planes : pod::Vector2f{ 0.001f, 32.0f }; }
 		);
+		inline void reached( Metadata& m ) { m.radius = m.range > 0.0f ? pod::Vector2f{ 0.001f, m.range } : ( m.planes.x > 0.0f && m.planes.y > 0.0f ) ? m.planes : pod::Vector2f{ 0.001f, 32.0f }; }
 		// draw never-drawn maps first, then changed ones starved `starve` frames, then the rest nearest first, up to `budget`
 		struct ShadowCandidate {
 			size_t index = 0;

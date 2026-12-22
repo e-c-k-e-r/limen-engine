@@ -22,7 +22,7 @@ UF_BEHAVIOR_TRAITS_CPP(ext::RegionBehavior, ticks = true, renders = false, threa
 
 namespace {
 	uf::region::Viewpoint viewpointOf( uf::Object& self ) {
-		auto& controller = uf::scene::getCurrentScene().getController();
+		auto& controller = uf::scene::current().getController();
 		uf::region::Viewpoint viewpoint;
 		viewpoint.position = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position - uf::transform::flatten( this->getComponent<pod::Transform<>>() ).position;
 		return viewpoint;
@@ -50,10 +50,10 @@ namespace {
 			child.getComponent<ext::RegionChunkBehavior::Metadata>().index = index;
 			chunkTransform.position = index * metadata.settings.chunkSize;
 			child.initialize();
-			metadata.chunks[id] = child.getUid();
+			metadata.chunks[id] = child.uid();
 			metadata.streamer.loaded( id );
 
-			UF_MSG_DEBUG_IN(Scene, "Generated chunk: {} ({})", uf::vector::toString( index ), child.getUid());
+			UF_MSG_DEBUG_IN(Scene, "Generated chunk: {} ({})", uf::vector::toString( index ), child.uid());
 		}
 		void unload( uf::region::Id id ) override {
 			auto found = metadata.chunks.find( id );

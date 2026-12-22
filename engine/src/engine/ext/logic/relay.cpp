@@ -67,7 +67,7 @@ namespace {
 		uf::io::Message back;
 		back.input = "EnableRefire";
 		back.parameter = uf::io::Parameter::of( (int32_t) run.generation );
-		back.caller = self.getUid();
+		back.caller = self.uid();
 		uf::io::input( self, back, wait );
 	}
 
@@ -106,7 +106,7 @@ void ext::RelayBehavior::initialize( uf::Object& self ) {
 	} );
 	in( "EnableRefire", Kind::NONE, "it may pass again before its last output is out", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
-		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT && (uint32_t) msg.parameter.integer != m.run.generation ) return; // stale: from an earlier pass
+		if ( msg.caller == e.uid() && msg.parameter.kind == Kind::INT && (uint32_t) msg.parameter.integer != m.run.generation ) return; // stale: from an earlier pass
 		m.run.waiting = false; m.run.refireAt = -1.0;
 	} );
 	in( "CancelPending", Kind::NONE, "what it sent that waits is not delivered, and it may pass again", [=]( uf::Entity& e, const uf::io::Message& ) {

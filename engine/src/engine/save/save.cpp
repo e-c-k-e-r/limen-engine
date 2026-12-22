@@ -179,7 +179,7 @@ namespace {
 			// the scene: what of its tables changed (its behaviors hold what a record cannot)
 			if ( (uf::Entity*) &entity == (uf::Entity*) &scene ) {
 				if ( instance ) roots.emplace_back( &entity );
-				if ( auto id = uf::description::idOf( entity ); !id.empty() && seen.insert( id ).second ) take( id, entity.getName(), uf::record::captureRoot( entity ) );
+				if ( auto id = uf::description::idOf( entity ); !id.empty() && seen.insert( id ).second ) take( id, entity.name(), uf::record::captureRoot( entity ) );
 				return;
 			}
 			if ( uf::record::ofPlayer( entity ) || underUnmakeable( entity ) ) return;
@@ -187,7 +187,7 @@ namespace {
 			const auto* origin = uf::description::originOf( entity );
 			uf::description::Spawn spawn;
 			const bool spawned = origin && origin->spawn;
-			if ( spawned && !uf::description::spawnOf( entity, spawn ) ) { unmakeable.insert( &entity ); ++out.unsaid; out.reasons["spawned under an entity with no persistent ID"].emplace_back( entity.getName() ); return; }
+			if ( spawned && !uf::description::spawnOf( entity, spawn ) ) { unmakeable.insert( &entity ); ++out.unsaid; out.reasons["spawned under an entity with no persistent ID"].emplace_back( entity.name() ); return; }
 			uf::Object* root = NULL;
 			const bool node = uf::graph::nodeOf( entity, &root ) != NULL;
 			if ( instance ) roots.emplace_back( &entity );
@@ -197,13 +197,13 @@ namespace {
 			// its record as the game spawned it: where it is always said, what is not said left out
 			if ( spawned ) {
 				out.spawns.emplace_back( std::move( spawn ) );
-				take( id, entity.getName(), uf::record::captureSpawned( entity ) );
+				take( id, entity.name(), uf::record::captureSpawned( entity ) );
 				return;
 			}
 			auto capture = uf::record::capture( entity, ::placedAt( entity ) );
 			// a whole file's instance that holds more: what of its tables changed, the rest unsaid
-			if ( capture.kind == uf::record::Kind::COMPLEX && instance && !node ) { ++out.unsaid; out.reasons[capture.why].emplace_back( entity.getName() ); capture = uf::record::captureRoot( entity ); }
-			take( id, entity.getName(), std::move( capture ) );
+			if ( capture.kind == uf::record::Kind::COMPLEX && instance && !node ) { ++out.unsaid; out.reasons[capture.why].emplace_back( entity.name() ); capture = uf::record::captureRoot( entity ); }
+			take( id, entity.name(), std::move( capture ) );
 		} );
 		// what the game removed of each instance, and the regions' nodes as they hold them
 		for ( auto* root : roots ) {
@@ -288,7 +288,7 @@ namespace {
 				auto& entity = *found->second;
 				if ( uf::graph::nodeOf( entity, &root ) && root ) node = uf::graph::nodeIn( *root, entity );
 				if ( !gone ) {
-					const double since = p.found.emplace( entity.getUid(), now ).first->second;
+					const double since = p.found.emplace( entity.uid(), now ).first->second;
 					if ( !uf::record::ready( entity ) && now - since <= ::SCRIPTS_GRACE ) return false;
 					if ( !::loaded( entity ) && now - since <= ::LOADS_GRACE ) return false;
 					if ( !::referred( entry.bytes, present ) && now - since <= ::REFERENCES_GRACE ) return false;
@@ -329,7 +329,7 @@ namespace {
 pod::SaveReport uf::save::write( const uf::stl::string& wanted ) {
 	pod::SaveReport report;
 	if ( uf::scene::scenes.empty() ) { report.why = "there is no scene"; return report; }
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const auto& loaded = scene.getComponent<uf::SceneBehavior::Metadata>();
 	if ( loaded.name.empty() ) { report.why = "the scene has no name to be loaded again by"; return report; }
 	if ( ::pending.active ) { report.why = "a save is still being given to the scene"; return report; }
@@ -401,14 +401,14 @@ uf::stl::string uf::save::load( const uf::stl::string& name ) {
 	::pending.file = file;
 	::pending.scene = manifest.scene;
 	::pending.map = manifest.map;
-	::pending.from = uf::scene::scenes.empty() ? 0 : uf::scene::getCurrentScene().getUid();
+	::pending.from = uf::scene::scenes.empty() ? 0 : uf::scene::current().uid();
 	::pending.spawns = std::move( spawns );
 	::pending.entries = std::move( entries );
 	::pending.player = std::move( player );
 	pod::payloads::sceneLoad load;
 	load.scene = manifest.scene;
 	load.map = manifest.map;
-	uf::hooks.call( "game:Scene.Load", load );
+	uf::hook::call( "game:Scene.Load", load );
 	return "";
 }
 
@@ -441,8 +441,8 @@ uf::stl::string uf::save::status() {
 void uf::save::tick() {
 	auto& p = ::pending;
 	if ( !p.active || uf::scene::scenes.empty() ) return;
-	auto& scene = uf::scene::getCurrentScene();
-	if ( scene.getUid() == p.from ) return; // not in yet
+	auto& scene = uf::scene::current();
+	if ( scene.uid() == p.from ) return; // not in yet
 	const auto& loaded = scene.getComponent<uf::SceneBehavior::Metadata>();
 	if ( loaded.name != p.scene || loaded.map != p.map ) {
 		::last = FMT_FORMAT( "{} was not given: {} {} was loaded in its place", p.file, loaded.name, loaded.map );

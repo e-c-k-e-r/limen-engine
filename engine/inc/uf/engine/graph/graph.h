@@ -31,8 +31,10 @@
 #include "lightmap.inl"
 #include "ambient.inl"
 
-namespace pod {
-	struct World;
+namespace uf {
+	namespace physics {
+		class World;
+	}
 }
 
 namespace uf {
@@ -45,6 +47,8 @@ namespace uf {
 			std::shared_ptr<const uf::description::Description> imported;
 			pod::Node root;
 			uf::stl::vector<pod::Node> nodes;
+			// owns each node's description: Node::description points into this
+			uf::stl::vector<std::shared_ptr<const uf::description::Description>> descriptions;
 			uf::stl::unordered_map<uint64_t, int32_t> nodeIds; // node index by description ID key, filled by uf::graph::describe
 
 			// Render information: a mesh's draws are the registry's `primitives` under its name
@@ -277,7 +281,7 @@ namespace uf {
 			uf::stl::vector<uf::region::Outline> regions;
 			uf::stl::vector<std::pair<int32_t, int64_t>> in; // node, region id
 			// atlases the importer built of its images, glTF's `renderer.atlas`; the atlas image is among the images
-			uf::stl::KeyMap<uf::Atlas> atlases;
+			uf::stl::KeyMap<pod::Atlas> atlases;
 			ImportContext() = default;
 			ImportContext( const ImportContext& ) = delete;
 			ImportContext& operator=( const ImportContext& ) = delete;
@@ -538,12 +542,12 @@ namespace uf {
 		bool UF_API linkMaterial( uf::graph::ImportContext&, const uf::stl::string& path, pod::Material& material );
 		// `path` a .pack; images by slot: albedo, normal, emissive, occlusion, metallicRoughness, transmission
 		// `size`: metres per texture repeat, pack.json's `size`, written only when not 1
-		bool UF_API writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>>& images, const pod::Vector2f& size = { 1, 1 } );
+		bool UF_API writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const pod::Image*>>& images, const pod::Vector2f& size = { 1, 1 } );
 		// metres per texture repeat along u and v from pack.json's `size`, a number or [ u, v ]; 1 if unset or a bare image
 		pod::Vector2f UF_API materialSize( const uf::stl::string& path );
 		// Dreamcast form: 64 px ARGB4444, lightmaps 128 px RGB565 tone-mapped from RGBE; false: no converter in this build
-		bool UF_API dtexOf( const uf::Image& image, const uf::stl::string& name, uf::stl::vector<uint8_t>& out, uf::stl::string& format );
-		uf::stl::string UF_API dtexFormatOf( const uf::Image& image, const uf::stl::string& name );
+		bool UF_API dtexOf( const pod::Image& image, const uf::stl::string& name, uf::stl::vector<uint8_t>& out, uf::stl::string& format );
+		uf::stl::string UF_API dtexFormatOf( const pod::Image& image, const uf::stl::string& name );
 		// rewrites a pack's material.bin from the material, keeping its images
 		bool UF_API rewriteMaterial( const uf::stl::string& path, const pod::Material& material );
 
@@ -566,7 +570,7 @@ namespace uf {
 			size_t into( pod::AmbientProbes& probes, uint32_t owner = 0 ) const; // how many
 		};
 		// from an instance's lightmapped surfaces where they are now, each draw's st into layer `auxID`; returns how many probes
-		size_t UF_API ambientFromLightmaps( uf::Object& root, const uf::stl::vector<uf::Image>& layers, pod::AmbientProbes&, uint32_t owner = 0 );
+		size_t UF_API ambientFromLightmaps( uf::Object& root, const uf::stl::vector<pod::Image>& layers, pod::AmbientProbes&, uint32_t owner = 0 );
 		uf::stl::string UF_API probesOf( const uf::stl::string& file ); // `<file>.probes` beside it; an export's source's, beside the export
 		// the instance's file, Instance::uri, else the model's: what lives beside it and is named after it, shaders, lightmaps, probes, GI cache, ragdoll hulls
 		uf::stl::string UF_API fileOf( const uf::graph::ImportContext& );
@@ -576,7 +580,7 @@ namespace uf {
 		uf::stl::string UF_API lightmapsOf( const uf::graph::ImportContext& );
 		uf::stl::string UF_API lightmapsOf( const uf::Object& root );
 		uf::stl::string UF_API lightmapsOf( const uf::Object& root, const uf::stl::string& file ); // as read from `file`, an export of it
-		size_t UF_API bakeAmbient( uf::Object& root, const uf::stl::vector<uf::Image>& layers ); // probes from RGBE lightmaps, written and applied; how many
+		size_t UF_API bakeAmbient( uf::Object& root, const uf::stl::vector<pod::Image>& layers ); // probes from RGBE lightmaps, written and applied; how many
 		size_t UF_API bakeAmbient( uf::Object& root ); // from the lightmaps written beside it
 		size_t UF_API readAmbient( uf::graph::ImportContext& ); // reads baked probes beside it when it has none, exports carry their own; how many
 		// rebuilds atlases whose lights changed into their images, registry locked; how many
@@ -597,7 +601,7 @@ namespace uf {
 		void UF_API gained();
 		size_t UF_API readMeshesAgain( uf::Object& root ); // minified meshes read whole for a renderer that does not draw them so; how many
 		size_t UF_API readImagesAgain( uf::Object& root ); // Dreamcast-layout images read plain for a renderer that does not draw those; how many
-		bool UF_API readFull( const pod::ImageTexture&, uf::Image& ); // the plain image behind a Dreamcast-layout one, from `full`; else false
+		bool UF_API readFull( const pod::ImageTexture&, pod::Image& ); // the plain image behind a Dreamcast-layout one, from `full`; else false
 
 		// reads a file into the import's own store per its layers, set beforehand; a model of that file already built with the same shaping settings is
 		// reused without reading, taking a reference to each name as it enters
@@ -642,7 +646,7 @@ namespace uf {
 		inline uf::stl::string colliderNameOf( const uf::stl::string& meshName ) { return meshName + "#collider"; }
 		// sounds for moving graph bodies from the physics' last collisions, by material, a mesh's by the triangle touched: an impact on contact, hard or soft
 		// by speed and as loud as its square, and a scrape while sliding, rough or smooth by speed; engine.audio.collisions sets the speeds
-		void UF_API soundCollisions( pod::World& world );
+		void UF_API soundCollisions( uf::physics::World& world );
 		// the material of a BVH feature's triangle, a registry place from its draw; -1 for none, collision models have no draws
 		int32_t UF_API materialOf( const uf::graph::Resources&, const uf::Mesh& mesh, uint32_t feature );
 	}

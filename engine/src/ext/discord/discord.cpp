@@ -191,7 +191,7 @@ void ext::discord::initialize(){
 
 
 
-	uf::hooks.addHook( "discord:Activity.Update", [&]( ext::discord::Activity& update ){
+	uf::hook::add( "discord:Activity.Update", [&]( ext::discord::Activity& update ){
 		static ext::discord::Activity shown{ .largeImage = "icon", .largeText = "Playing" };
 		for ( auto [ into, from ] : { std::pair{ &shown.details, &update.details }, { &shown.state, &update.state }, { &shown.smallImage, &update.smallImage }, { &shown.smallText, &update.smallText }, { &shown.largeImage, &update.largeImage }, { &shown.largeText, &update.largeText } } ) if ( !from->empty() ) *into = *from;
 

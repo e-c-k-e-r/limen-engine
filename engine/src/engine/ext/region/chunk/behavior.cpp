@@ -23,7 +23,7 @@ UF_BEHAVIOR_REGISTER_CPP(ext::RegionChunkBehavior)
 UF_BEHAVIOR_TRAITS_CPP(ext::RegionChunkBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)
 namespace {
-	void load( uf::Object& self, const uf::Image& image ) {
+	void load( uf::Object& self, const pod::Image& image ) {
 		auto& metadata = this->getComponent<ext::RegionChunkBehavior::Metadata>();
 
 		auto& mesh = this->getComponent<uf::Mesh>();
@@ -34,7 +34,7 @@ namespace {
 		
 		// logic to load from disk here // logic to generate terrain here
 
-		this->getComponent<uf::Image>() = image; // attach uses it as the mesh's albedo
+		this->getComponent<pod::Image>() = image; // attach uses it as the mesh's albedo
 		{
 			mesh.bindIndirect<pod::DrawCommand>();
 			mesh.bind<uf::graph::mesh::Base, uint16_t>();
@@ -69,7 +69,7 @@ void ext::RegionChunkBehavior::initialize( uf::Object& self ) {
 	this->addHook( "asset:Load.%UID%", [&](pod::payloads::assetLoad& payload){
 		if ( !uf::asset::isExpected( payload, uf::asset::Type::IMAGE ) ) return;
 		if ( !uf::asset::has( payload ) ) uf::asset::load( payload );
-		const auto& image = uf::asset::get<uf::Image>( payload );
+		const auto& image = uf::asset::get<pod::Image>( payload );
 
 		UF_MSG_DEBUG_IN(Scene, "LOADING: {} // {}", payload.filename, uf::string::toString(transform.position));
 

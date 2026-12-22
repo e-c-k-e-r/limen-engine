@@ -26,7 +26,7 @@ namespace {
 
 		auto& node = model.nodes.emplace_back();
 		const auto& transform = object.getComponent<pod::Transform<>>();
-		uf::graph::builderOf( import, node ).name( object.getName() ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
+		uf::graph::builderOf( import, node ).name( object.name() ).position( transform.position ).orientation( transform.orientation ).scale( transform.scale );
 		node.parent = parent;
 		uf::graph::setEntity( root, (int32_t) nodeID, &object );
 		node.mesh = -1;
@@ -35,14 +35,14 @@ namespace {
 		// an entity's mesh; an image, as a region chunk has, is the albedo of its own material
 		if ( object.hasComponent<uf::Mesh>() ) {
 			size_t materialID = model.materials.size();
-			if ( object.hasComponent<uf::Image>() ) {
+			if ( object.hasComponent<pod::Image>() ) {
 				size_t textureID = model.textures.size();
 				size_t texture2DID = model.images.size();
 
 				uf::stl::string subName = FMT_FORMAT("{}[0]", keyName);
 				auto& material = resources.materials[model.materials.emplace_back(subName)];
 				auto& texture = resources.textures[model.textures.emplace_back(subName)];
-				graphdetail::putImage( resources, model.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<uf::Image>();
+				graphdetail::putImage( resources, model.images.emplace_back(subName), uf::renderer::TextureKind::FLAT ).data = object.getComponent<pod::Image>();
 
 				material.indexAlbedo = textureID;
 				material.colorBase = {1, 1, 1, 1};
@@ -168,7 +168,7 @@ static uf::graph::Instance* convertWith( uf::Object& object, bool unlessDeleted 
 
 	object.wake();
 	auto& built = uf::graph::ownModel( object );
-	built.uri = object.getName();
+	built.uri = object.name();
 	graphdetail::readDefaults( object );
 	built.root.parent = -1;
 	instance.entities.clear(); // rebuilt from its nodes' current entities
@@ -383,7 +383,7 @@ size_t uf::graph::releaseReplacedImages( uf::graph::Resources& target, uf::graph
 		// only the same pixels are shared, glTF image names are just their number
 		const auto& was = found->second.data;
 		const auto& is = incoming.data;
-		if ( !incoming.texture && !is.getPixels().empty() && was.getDimensions() == is.getDimensions() && was.getChannels() == is.getChannels() && was.getBpp() == is.getBpp() && was.getPixels().size() == is.getPixels().size() && std::memcmp( was.getPixels().data(), is.getPixels().data(), is.getPixels().size() ) == 0 ) {
+		if ( !incoming.texture && !is.pixels.empty() && was.size == is.size && was.channels == is.channels && was.bpp == is.bpp && was.pixels.size() == is.pixels.size() && std::memcmp( was.pixels.data(), is.pixels.data(), is.pixels.size() ) == 0 ) {
 			incoming.texture = previous;
 			incoming.kind = found->second.kind; incoming.desc = found->second.desc; // as uploaded: having a texture, the incoming one is not processed again
 			if ( shared ) ++*shared;
@@ -413,7 +413,7 @@ void uf::graph::import( uf::Component& to, uf::Component& from ) {
 	for ( auto& pair : readLayers.levels ) layers.levels.emplace( pair.first, pair.second );
 	auto& probes = to.getComponent<pod::AmbientProbes>();
 	const auto& readProbes = from.getComponent<pod::AmbientProbes>();
-	for ( size_t i = 0; i < readProbes.probes.size(); ++i ) probes.add( readProbes.probes[i].position, readProbes.probes[i].cube, readProbes.ownerOf( i ) );
+	for ( size_t i = 0; i < readProbes.probes.size(); ++i ) uf::graph::ambient::add( probes, readProbes.probes[i].position, readProbes.probes[i].cube, uf::graph::ambient::ownerOf( readProbes, i ) );
 	layers.presetStyles = layers.presetStyles || readLayers.presetStyles;
 
 	size_t shared = 0;

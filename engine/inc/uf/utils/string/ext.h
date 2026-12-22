@@ -33,6 +33,7 @@ namespace uf {
 
 		uf::stl::string UF_API namespaceGetLast( const uf::stl::string& name );
 		uf::stl::string UF_API namespaceRemoveFirst( const uf::stl::string& name );
+		uf::stl::string UF_API namespaceRemoveLast( const uf::stl::string& name );
 
 		template<typename T>
 		uf::stl::string /*UF_API*/ join( const T&, const uf::stl::string& = "\n", bool = false );

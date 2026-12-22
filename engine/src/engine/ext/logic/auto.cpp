@@ -25,7 +25,7 @@ namespace {
 		if ( !m.remove ) return;
 		uf::io::Message kill;
 		kill.input = "Kill";
-		kill.caller = e.getUid();
+		kill.caller = e.uid();
 		uf::io::input( e, kill );
 	}
 

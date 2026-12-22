@@ -322,7 +322,7 @@ namespace {
 		dispatchParameters.renderSize.width = renderSize.x;
 		dispatchParameters.renderSize.height = renderSize.y;
 
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 
 		auto& attachmentColor = renderMode.hasAttachment("output") ? renderMode.getAttachment("output") : renderMode.getAttachment("color");
 		auto& attachmentDepth = ( (ext::vulkan::DeferredRenderMode&) renderMode ).depthPyramid; // (the view's)
@@ -365,8 +365,8 @@ namespace {
 	#endif
 
 		auto& controller = scene.getController();
-		auto& camera = controller.getComponent<uf::Camera>();
-		auto& projection = camera.getProjection();
+		auto& camera = controller.getComponent<pod::Camera>();
+		const auto& projection = uf::camera::projection( camera );
 
 		dispatchParameters.jitterOffset.x = ext::fsr::jitter.x;
 		dispatchParameters.jitterOffset.y = ext::fsr::jitter.y;
@@ -401,10 +401,10 @@ namespace {
 			swapchainRenderMode.height > 0 ? swapchainRenderMode.height : uf::renderer::settings::height,
 		};
 
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto& controller = scene.getController();
-		auto& camera = controller.getComponent<uf::Camera>();
-		auto& projection = camera.getProjection();
+		auto& camera = controller.getComponent<pod::Camera>();
+		const auto& projection = uf::camera::projection( camera );
 
 		// composite GUI onto output
 		{

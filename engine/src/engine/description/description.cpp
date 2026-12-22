@@ -194,19 +194,14 @@ namespace {
 
 	uf::stl::vector<uf::stl::string> namesOf( const uf::stl::string& name ) {
 		uf::stl::vector<uf::stl::string> out;
-		auto& objects = *uf::instantiator::objects;
-		if ( objects.has( name, false ) ) out = objects.get( name ).behaviors;
-		else out.emplace_back( name );
+		if ( !uf::instantiator::objectBehaviors( name, out ) ) out.emplace_back( name );
 		return out;
 	}
 	const pod::Behavior* behaviorOf( const uf::stl::string& name ) {
-		if ( !uf::instantiator::behaviors ) return nullptr;
-		auto it = uf::instantiator::behaviors->find( name );
-		return it == uf::instantiator::behaviors->end() ? nullptr : &it->second;
+		return uf::instantiator::behaviorOf( name );
 	}
 	uf::stl::string nameOf( const pod::Behavior* behavior ) {
-		if ( uf::instantiator::behaviors ) for ( const auto& [ name, b ] : *uf::instantiator::behaviors ) if ( &b == behavior ) return name;
-		return "";
+		return uf::instantiator::behaviorNameOf( behavior );
 	}
 	void addBehavior( Description& d, const uf::stl::string& entry, uf::description::Report* report ) {
 		for ( const auto& name : ::namesOf( entry ) ) {
@@ -1014,18 +1009,18 @@ void uf::description::overlay( Description& into, const Description& over ) {
 	::byIdOver( into.deltas, over.deltas );
 }
 
-uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { draft.name = v; return *this; }
-uf::description::Builder& uf::description::Builder::type( const uf::stl::string& v ) { draft.type = v; return *this; }
-uf::description::Builder& uf::description::Builder::id( const Id& v ) { draft.id = v; return *this; }
-uf::description::Builder& uf::description::Builder::parent( const Id& v ) { draft.parent = v; return *this; }
+uf::description::Builder& uf::description::Builder::name( const uf::stl::string& v ) { m_draft.name = v; return *this; }
+uf::description::Builder& uf::description::Builder::type( const uf::stl::string& v ) { m_draft.type = v; return *this; }
+uf::description::Builder& uf::description::Builder::id( const Id& v ) { m_draft.id = v; return *this; }
+uf::description::Builder& uf::description::Builder::parent( const Id& v ) { m_draft.parent = v; return *this; }
 uf::description::Builder& uf::description::Builder::prefab( const uf::stl::string& uri ) {
 	const auto* prefab = uf::description::load( ::importOf( uf::io::resolveURI( uri ) ), &notes ); // resolved as a file's import is: one description of the file, by one name
-	if ( prefab ) draft.prefabs.emplace_back( prefab );
+	if ( prefab ) m_draft.prefabs.emplace_back( prefab );
 	else notes.messages.emplace_back( FMT_FORMAT( "its import {} is not there", uri ) );
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::prefab( const Description* prefab ) { if ( prefab ) draft.prefabs.emplace_back( prefab ); return *this; }
-uf::description::Builder& uf::description::Builder::behavior( const uf::stl::string& v ) { ::addBehavior( draft, v, &notes ); return *this; }
+uf::description::Builder& uf::description::Builder::prefab( const Description* prefab ) { if ( prefab ) m_draft.prefabs.emplace_back( prefab ); return *this; }
+uf::description::Builder& uf::description::Builder::behavior( const uf::stl::string& v ) { ::addBehavior( m_draft, v, &notes ); return *this; }
 uf::description::Builder& uf::description::Builder::set( const uf::stl::string& name, const uf::property::Codec& codec, const void* value ) {
 	const auto* p = uf::description::path( name );
 	if ( !p ) { notes.messages.emplace_back( FMT_FORMAT( "nothing has a {}", name ) ); return *this; }
@@ -1041,52 +1036,52 @@ uf::description::Builder& uf::description::Builder::set( const uf::stl::string& 
 		void* field = property.in( scratch.of( *p->binding->table ) );
 		uf::stl::reader r( w.data().data(), w.data().size() );
 		if ( !property.codec->unpack( field, r ) ) return *this;
-		uf::description::put( draft.values, *p, field );
+		uf::description::put( m_draft.values, *p, field );
 		return *this;
 	}
 	if ( property.codec->pack != codec.pack ) { notes.messages.emplace_back( FMT_FORMAT( "{} is a {}, not a {}", name, property.codec->type, codec.type ) ); return *this; }
-	uf::description::put( draft.values, *p, value );
+	uf::description::put( m_draft.values, *p, value );
 	return *this;
 }
 uf::description::Builder& uf::description::Builder::keys( const ext::json::Value& metadata, const uf::stl::string& source, const uf::stl::string& root ) {
 	if ( !ext::json::isObject( metadata ) || metadata.empty() ) return *this;
 	ext::json::Value file;
 	file["metadata"] = metadata;
-	auto parsed = uf::description::fromJson( file, source, root, &notes, draft.scripted() ); // unclaimed keys kept for its scripts
-	if ( draft.pending.empty() ) draft.pending = std::move( parsed.pending );
+	auto parsed = uf::description::fromJson( file, source, root, &notes, m_draft.scripted() ); // unclaimed keys kept for its scripts
+	if ( m_draft.pending.empty() ) m_draft.pending = std::move( parsed.pending );
 	// its values over those already set
-	auto list = ::records( draft.values );
+	auto list = ::records( m_draft.values );
 	for ( auto& record : ::records( parsed.values ) ) {
 		list.erase( std::remove_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } ), list.end() );
 		list.emplace_back( std::move( record ) );
 	}
-	::encode( list, draft.values );
-	if ( parsed.id.valid() && !draft.id.valid() ) draft.id = parsed.id;
+	::encode( list, m_draft.values );
+	if ( parsed.id.valid() && !m_draft.id.valid() ) m_draft.id = parsed.id;
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { draft.transform.position = v; draft.transformSet |= Description::POSITION; return *this; }
-uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { draft.transform.orientation = v; draft.transformSet |= Description::ORIENTATION; return *this; }
-uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { draft.transform.scale = v; draft.transformSet |= Description::SCALE; return *this; }
-uf::description::Builder& uf::description::Builder::referenced() { draft.transformSet |= Description::REFERENCE; return *this; }
+uf::description::Builder& uf::description::Builder::position( const pod::Vector3f& v ) { m_draft.transform.position = v; m_draft.transformSet |= Description::POSITION; return *this; }
+uf::description::Builder& uf::description::Builder::orientation( const pod::Quaternion<>& v ) { m_draft.transform.orientation = v; m_draft.transformSet |= Description::ORIENTATION; return *this; }
+uf::description::Builder& uf::description::Builder::scale( const pod::Vector3f& v ) { m_draft.transform.scale = v; m_draft.transformSet |= Description::SCALE; return *this; }
+uf::description::Builder& uf::description::Builder::referenced() { m_draft.transformSet |= Description::REFERENCE; return *this; }
 uf::description::Builder& uf::description::Builder::asset( const uf::stl::string& uri, bool bind, float delay ) {
 	const auto payload = uf::asset::resolveToPayload( uri );
 	if ( payload.type == uf::asset::Type::JSON ) return child( uri, delay > 0.0f ? delay : -1.0f );
-	auto& asset = draft.assets.emplace_back();
+	auto& asset = m_draft.assets.emplace_back();
 	asset.uri = uri;
 	asset.type = (uint8_t) payload.type;
 	asset.bind = bind;
 	asset.delay = delay;
 	return *this;
 }
-uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { draft.children.push_back( { file, delay } ); return *this; }
+uf::description::Builder& uf::description::Builder::child( const uf::stl::string& file, float delay ) { m_draft.children.push_back( { file, delay } ); return *this; }
 uf::description::Builder& uf::description::Builder::entity( Description&& d ) {
-	draft.entities.emplace_back( std::move( d ) );
-	std::stable_sort( draft.entities.begin(), draft.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	m_draft.entities.emplace_back( std::move( d ) );
+	std::stable_sort( m_draft.entities.begin(), m_draft.entities.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	return *this;
 }
 uf::description::Builder& uf::description::Builder::delta( Description&& d ) {
-	draft.deltas.emplace_back( std::move( d ) );
-	std::stable_sort( draft.deltas.begin(), draft.deltas.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
+	m_draft.deltas.emplace_back( std::move( d ) );
+	std::stable_sort( m_draft.deltas.begin(), m_draft.deltas.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	return *this;
 }
 

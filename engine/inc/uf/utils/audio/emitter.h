@@ -10,7 +10,7 @@ namespace uf {
 		ext::al::Effect m_effect;
 		ext::al::EffectSlot m_effectSlot;
 		bool m_efxInitialized = false;
-		uf::Timer<> m_acousticTimer = {true};
+		pod::Timer<> m_acousticTimer = {true};
 	public:
 		~AudioEmitter();
 

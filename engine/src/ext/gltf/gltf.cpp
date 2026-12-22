@@ -313,9 +313,9 @@ namespace {
 	}
 
 	// expanded to rgba, flipped per `renderer.flip textures`
-	void toImage( const tinygltf::Image& i, uf::Image& image, bool flip ) {
+	void toImage( const tinygltf::Image& i, pod::Image& image, bool flip ) {
 		if ( i.component == 4 ) {
-			image.loadFromBuffer( &i.image[0], {i.width, i.height}, 8, i.component, flip );
+			uf::image::load( image, &i.image[0], {i.width, i.height}, 8, i.component, flip );
 			return;
 		}
 		const uint8_t* buffer = &i.image[0];
@@ -340,7 +340,7 @@ namespace {
 				pixels[p * 4 + 3] = 255;			   // A
 			}
 		}
-		image.loadFromBuffer( &pixels[0], { i.width, i.height }, 8, 4, flip );
+		uf::image::load( image, &pixels[0], { i.width, i.height }, 8, 4, flip );
 	}
 	// .glb binary or .gltf text
 	bool openModel( tinygltf::Model& model, const uf::stl::string& filename ) { // not `open`: mingw puts the c library's in the global namespace, which `::open` finds first
@@ -664,17 +664,17 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 		auto atlasImageIndex = graphModel.images.size();
 		auto atlasTextureIndex = graphModel.textures.size();
 	
-		for ( auto& keyName : graphModel.images ) atlas.addImage( resources.images[keyName].data );
-		atlas.generate();
+		for ( auto& keyName : graphModel.images ) uf::atlas::add( atlas, resources.images[keyName].data );
+		uf::atlas::generate( atlas );
 
 		for ( auto& keyName : graphModel.images ) {
 			auto& texture = resources.textures[keyName];
 			if ( texture.index < 0 ) continue;
 			auto& image = resources.images[keyName].data;
 
-			const auto& hash = image.getHash();
-			auto min = atlas.mapUv( {0, 0}, hash );
-			auto max = atlas.mapUv( {1, 1}, hash );
+			const auto& hash = uf::image::hash( image );
+			auto min = uf::atlas::mapUv( atlas, {0, 0}, hash );
+			auto max = uf::atlas::mapUv( atlas, {1, 1}, hash );
 			
 			texture.lerp = pod::Vector4f{ min.x, min.y, max.x, max.y, };
 			texture.index = atlasImageIndex;
@@ -683,7 +683,7 @@ void ext::gltf::load( uf::graph::ImportContext& import, const uf::stl::string& f
 		{
 			graphModel.images.emplace_back(atlasName);
 			auto& image = resources.images[atlasName].data;
-			image = atlas.getAtlas();
+			image = atlas.image;
 
 			graphModel.textures.emplace_back(atlasName);
 			auto& texture = resources.textures[atlasName];
@@ -698,7 +698,7 @@ static uf::StaticInitialization gltfGraphReader( []{ uf::graph::registerReader( 
 // one image of a file: `model.glb#image/<index or name>`, flipped unless `#image/<n>/unflipped`
 // registered after the graph reader, so a model without a selector is still a graph
 static uf::StaticInitialization gltfImageLoader( []{
-	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "glb", "gltf" }, []( uf::Image& image, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "glb", "gltf" }, []( pod::Image& image, uf::asset::Payload& payload ) {
 		const auto parts = uf::string::split( payload.selector, "/" );
 		if ( parts.size() < 2 || parts[0] != "image" ) return false;
 		tinygltf::Model model;

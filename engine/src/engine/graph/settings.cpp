@@ -69,7 +69,7 @@ uf::stl::vector<const uf::description::Description*> uf::graph::layersOf( const 
 	return out;
 }
 const uf::property::Table& uf::graph::importerTable() { static const auto table = uf::property::prefixed( uf::graph::Importer::properties(), "graph", "importer" ); return table; }
-const uf::property::Table& uf::graph::exporterTable() { static const auto table = uf::property::prefixed( uf::graph::Exporter::ofGraph(), "graph", "exporter" ); return table; }
+const uf::property::Table& uf::graph::exporterTable() { static const auto table = uf::property::prefixed( uf::graph::Exporter::ofExport(), "graph", "exporter" ); return table; }
 
 const uf::graph::DrawDefaults& uf::graph::drawDefaultsOf( const uf::Object& root ) {
 	static const uf::graph::DrawDefaults none;
@@ -124,7 +124,7 @@ const uf::property::Table& uf::graph::Exporter::properties() {
 	} );
 	return table;
 }
-const uf::property::Table& uf::graph::Exporter::ofGraph() {
+const uf::property::Table& uf::graph::Exporter::ofExport() {
 	using Self = uf::graph::Exporter;
 	static const auto table = []{
 		auto t = properties();

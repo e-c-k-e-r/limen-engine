@@ -550,10 +550,10 @@ bool ext::valve::loadVtf( pod::Image& image, const uf::stl::string& filename ) {
 
 // image loaders: a vtf, and a vmt as its $basetexture from the same mount
 static uf::StaticInitialization valveImageLoaders( []{
-	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "vtf" }, []( uf::Image& image, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "vtf" }, []( pod::Image& image, uf::asset::Payload& payload ) {
 		return ext::valve::loadVtf( image, payload.filename );
 	} );
-	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "vmt" }, []( uf::Image& image, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "vmt" }, []( pod::Image& image, uf::asset::Payload& payload ) {
 		ext::valve::Vmt vmt;
 		if ( !ext::valve::loadVmt( vmt, payload.filename ) || vmt.text( "$basetexture" ).empty() ) return false;
 		const size_t at = uf::string::lowercase( payload.filename ).rfind( "materials/" );

@@ -30,7 +30,7 @@ namespace {
 		found = { ref, 0 };
 		auto* state = uf::io::stateOf( self );
 		if ( !state ) return nullptr;
-		for ( auto* e : uf::io::targets( *state, ref, &self ) ) if ( e != &self && ::isNode( e ) ) { found.uid = e->getUid(); return &e->as<uf::Object>(); }
+		for ( auto* e : uf::io::targets( *state, ref, &self ) ) if ( e != &self && ::isNode( e ) ) { found.uid = e->uid(); return &e->as<uf::Object>(); }
 		return nullptr;
 	}
 	// only a node with an alternate can take it

@@ -112,7 +112,7 @@ namespace ext {
 		void UF_API synchronize( uint8_t = 0b11 );
 		uf::stl::string UF_API allocatorStats();
 		// a frame, drawn and swapped in now (the scene and the GUI share the one framebuffer); empty on GLdc
-		uf::Image UF_API screenshot();
+		pod::Image UF_API screenshot();
 
 		ext::opengl::enums::Format::type_t UF_API formatFromString( const uf::stl::string& );
 

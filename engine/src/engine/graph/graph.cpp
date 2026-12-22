@@ -56,10 +56,9 @@ namespace {
 	void start( uf::Object& root, const uf::Entity::container_t& entered ) {
 		// baked: bind its baker, read with its instance, to its root; an already started root starts it now
 		if ( root.hasComponent<ext::BakingBehavior::Metadata>() && root.getComponent<ext::BakingBehavior::Metadata>().active ) {
-			const auto found = uf::instantiator::behaviors->find( "BakingBehavior" );
-			if ( found != uf::instantiator::behaviors->end() && !root.hasBehavior( found->second ) ) {
-				root.addBehavior( found->second );
-				if ( root.isValid() ) found->second.initialize( root );
+			if ( const auto* found = uf::instantiator::behaviorOf( "BakingBehavior" ); found && !root.hasBehavior( *found ) ) {
+				root.addBehavior( *found );
+				if ( root.isValid() ) found->initialize( root );
 			}
 		}
 
@@ -70,7 +69,7 @@ namespace {
 		// the scene's own instance, its map, spawns the scene's player at its spawn unless the scene has one (one under the scene, a prop or another
 		// file's map, spawns none); under the scene, so a rebuilt instance does not take it
 		const auto& model = uf::graph::modelOf( root );
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		if ( (const uf::Entity*) &root == (const uf::Entity*) &scene && !scene.findByName( "Player" ) ) {
 			int32_t spawnID = -1;
 			uf::stl::vector<int32_t> spawns;
@@ -206,9 +205,9 @@ void uf::graph::unload( uf::Object& root ) {
 	for ( auto* entity : instance->entities ) if ( entity && entity != &root && ( !entity->hasParent() || &entity->getParent() == &root ) ) entity->queueDeletion();
 	for ( auto uid : instance->survivors ) if ( auto* survivor = uf::Entity::find( uid ); survivor && survivor->hasParent() && &survivor->getParent() == &root ) survivor->queueDeletion();
 	// its baker goes with it
-	if ( const auto found = uf::instantiator::behaviors->find( "BakingBehavior" ); found != uf::instantiator::behaviors->end() && root.hasBehavior( found->second ) ) {
-		if ( root.isValid() ) found->second.destroy( root );
-		root.removeBehavior( found->second );
+	if ( const auto* found = uf::instantiator::behaviorOf( "BakingBehavior" ); found && root.hasBehavior( *found ) ) {
+		if ( root.isValid() ) found->destroy( root );
+		root.removeBehavior( *found );
 	}
 	root.deleteComponent<uf::graph::Instance>();
 	root.deleteComponent<uf::graph::Importer>();

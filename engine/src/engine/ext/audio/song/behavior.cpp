@@ -91,7 +91,7 @@ namespace {
 		auto& m = self.getComponent<Metadata>();
 		const auto* song = ::songOf( m );
 		if ( !song ) return;
-		auto* player = uf::scene::getCurrentScene().findByName( "Player" );
+		auto* player = uf::scene::current().findByName( "Player" );
 		if ( !player ) { self.queueHook( "song:Look.%UID%", WAIT ); return; }
 		const auto at = player->getComponent<pod::Transform<>>().position;
 		const bool first = !m.run.begun;

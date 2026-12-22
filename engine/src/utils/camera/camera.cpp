@@ -33,6 +33,8 @@ void uf::camera::projection( pod::Camera& camera, const pod::Matrix4f& mat, int 
 	}
 	camera.viewport.matrices[i].projection = mat;
 }
+const pod::Matrix4& uf::camera::view( const pod::Camera& camera, size_t i ) { return camera.viewport.matrices[MIN(i, uf::camera::maxViews - 1)].view; }
+const pod::Matrix4& uf::camera::projection( const pod::Camera& camera, size_t i ) { return camera.viewport.matrices[MIN(i, uf::camera::maxViews - 1)].projection; }
 void uf::camera::update( pod::Camera& camera ) {
 #if UF_USE_OPENVR
 	if ( camera.stereoscopic && ext::openvr::enabled ) {
@@ -46,43 +48,4 @@ void uf::camera::update( pod::Camera& camera ) {
 		auto view = uf::matrix::inverse( uf::transform::model( camera.transform ) );
 		uf::camera::view( camera, view );
 	}
-}
-
-//
-uf::Camera::Camera() {
-	this->stereoscopic = true;
-	this->transform = uf::transform::initialize(this->transform);
-	for ( auto i = 0; i < uf::camera::maxViews; ++i ) {
-		this->viewport.matrices[i].view = uf::matrix::identity();
-		this->viewport.matrices[i].projection = uf::matrix::identity();
-	}
-}
-
-pod::Camera& uf::Camera::data() { return *this; }
-const pod::Camera& uf::Camera::data() const { return *this; }
-
-pod::Transform<>& uf::Camera::getTransform() { return this->transform; }
-const pod::Transform<>& uf::Camera::getTransform() const { return this->transform; }
-void uf::Camera::setTransform( const pod::Transform<>& transform ) { this->transform = transform; }
-
-pod::Matrix4& uf::Camera::getView( size_t i ) { return this->viewport.matrices[MIN(i, uf::camera::maxViews - 1)].view; }
-const pod::Matrix4& uf::Camera::getView( size_t i ) const { return this->viewport.matrices[MIN(i, uf::camera::maxViews - 1)].view; }
-pod::Matrix4& uf::Camera::getProjection( size_t i ) { return this->viewport.matrices[MIN(i, uf::camera::maxViews - 1)].projection; }
-const pod::Matrix4& uf::Camera::getProjection( size_t i ) const { return this->viewport.matrices[MIN(i, uf::camera::maxViews - 1)].projection; }
-
-void uf::Camera::setStereoscopic( bool b ) { this->stereoscopic = b; }
-pod::Vector3f uf::Camera::getEye( size_t i ) const {
-	if ( i < 0 ) i = uf::camera::maxViews; // this->views;
-	return uf::camera::eye( *this, i );
-}
-void uf::Camera::setView( const pod::Matrix4& mat, int i ) {
-	if ( i < 0 ) i = uf::camera::maxViews; // this->views;
-	uf::camera::view( *this, mat, i );
-}
-void uf::Camera::setProjection( const pod::Matrix4& mat, int i ) {
-	if ( i < 0 ) i = uf::camera::maxViews; // this->views;
-	uf::camera::projection( *this, mat, i );
-}
-void uf::Camera::update() {
-	uf::camera::update( *this );
 }

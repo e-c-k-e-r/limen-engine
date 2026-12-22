@@ -31,7 +31,7 @@ namespace {
 		uf::io::Message fire;
 		fire.input = "FireTimer";
 		fire.parameter = uf::io::Parameter::of( (int32_t) run.generation );
-		fire.caller = self.getUid();
+		fire.caller = self.uid();
 		uf::io::input( self, fire, in );
 	}
 	void stop( Metadata& m ) { ++m.run.generation; m.run.next = -1.0; }
@@ -40,7 +40,7 @@ namespace {
 		if ( !m.enabled ) return;
 		const char* output = "OnTimer";
 		if ( m.oscillate ) { output = m.run.high ? "OnTimerHigh" : "OnTimerLow"; m.run.high = !m.run.high; }
-		uf::io::fire( self, output, {}, self.getUid() );
+		uf::io::fire( self, output, {}, self.uid() );
 		::schedule( self, m, ext::TimerBehavior::interval( m ) );
 	}
 	void enable( uf::Object& self, Metadata& m, bool on ) {
@@ -76,7 +76,7 @@ void ext::TimerBehavior::initialize( uf::Object& self ) {
 	in( "Toggle", Kind::NONE, "it stops if it runs, else runs", [=]( uf::Entity& e, const uf::io::Message& ) { ::enable( e.as<uf::Object>(), meta( e ), !meta( e ).enabled ); } );
 	in( "FireTimer", Kind::NONE, "it fires now (where it is enabled), its next an interval on", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
-		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT && (uint32_t) msg.parameter.integer != m.run.generation ) return; // stale: from before a reset
+		if ( msg.caller == e.uid() && msg.parameter.kind == Kind::INT && (uint32_t) msg.parameter.integer != m.run.generation ) return; // stale: from before a reset
 		::fire( e.as<uf::Object>(), m );
 	} );
 	in( "ResetTimer", Kind::NONE, "its next fire is an interval from now (where it is enabled)", [=]( uf::Entity& e, const uf::io::Message& ) { auto& m = meta( e ); if ( m.enabled ) ::schedule( e.as<uf::Object>(), m, interval( m ) ); } );

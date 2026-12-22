@@ -41,7 +41,7 @@ namespace {
 	// what it was loaded as, else its name
 	uf::stl::string nameOf( uf::Entity& scene ) {
 		const auto* loadedAs = scene.hasComponent<uf::SceneBehavior::Metadata>() ? &scene.getComponent<uf::SceneBehavior::Metadata>().name : nullptr;
-		return loadedAs && !loadedAs->empty() ? *loadedAs : scene.getName();
+		return loadedAs && !loadedAs->empty() ? *loadedAs : scene.name();
 	}
 }
 uf::property::Unclaimed uf::property::unclaimedIn( uf::Entity& scene ) {

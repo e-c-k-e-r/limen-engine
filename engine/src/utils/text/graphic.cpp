@@ -17,7 +17,7 @@ namespace {
 namespace {
 	struct {
 	#if UF_USE_TRUETYPE
-		uf::stl::unordered_map<uf::stl::string, pod::TrueTypeFont> faces; // one a font: a glyph of one font must not come from another's
+		uf::stl::unordered_map<uf::stl::string, ext::truetype::Font> faces; // one a font: a glyph of one font must not come from another's
 		uf::stl::unordered_map<uf::stl::string, uf::stl::unordered_map<size_t, pod::Glyph>> cache;
 	#else
 		char glyph;
@@ -26,7 +26,7 @@ namespace {
 	} glyphs;
 
 #if UF_USE_TRUETYPE
-	pod::TrueTypeFont& face( const uf::stl::string& font ) {
+	ext::truetype::Font& face( const uf::stl::string& font ) {
 		auto it = ::glyphs.faces.find( font );
 		if ( it != ::glyphs.faces.end() ) return it->second;
 		auto& loaded = ::glyphs.faces[font];
@@ -242,7 +242,7 @@ uf::stl::vector<pod::GlyphBox> uf::glyph::calculateLayout( const uf::stl::vector
 }
 
 // generate the mesh and texture atlas
-bool uf::glyph::generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, const pod::GlyphSettings& metadata, uf::Atlas& atlas ) {
+bool uf::glyph::generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, const pod::GlyphSettings& metadata, pod::Atlas& atlas ) {
 	bool dirty = false;
 	auto& cache = ::glyphs.cache[metadata.font];
 
@@ -254,12 +254,12 @@ bool uf::glyph::generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, con
 		auto& glyph = cache[key];
 
 		// already in atlas map
-		if ( atlas.has( hash ) ) continue;
+		if ( uf::atlas::has( atlas, hash ) ) continue;
 		dirty = true;
 
-		uf::Image image;
+		pod::Image image;
 		if ( metadata.spread > 0 ) {
-			image.loadFromBuffer( glyph.buffer.data(), glyph.size, 8, 1 );
+			uf::image::load( image, glyph.buffer.data(), glyph.size, 8, 1 );
 		} else {
 			const uint8_t* buffer = glyph.buffer.data();
 			pod::Image::container_t pixels;
@@ -271,12 +271,12 @@ bool uf::glyph::generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, con
 				pixels[i * 4 + 2] = buffer[i]; // B
 				pixels[i * 4 + 3] = buffer[i]; // A
 			}
-			image.loadFromBuffer( &pixels[0], glyph.size, 8, 4 );
+			uf::image::load( image, &pixels[0], glyph.size, 8, 4 );
 		}
-		atlas.addImage( image, hash );
+		uf::atlas::add( atlas, image, hash );
 	}
 	// (packed again only for what is new: it is every glyph's, each frame text was drawn it was a few ms)
-	if ( dirty || !atlas.generated() ) atlas.generate();
+	if ( dirty || atlas.image.pixels.empty() ) uf::atlas::generate( atlas );
 #endif
 	return dirty;
 }

@@ -18,7 +18,7 @@ namespace uf {
 		// records a starting scene's unclaimed keys in dev builds, logged with engine.debug.properties.unclaimed;
 		// engine.debug.properties.json logs the JSON built since uf::property::loading, any build
 		void UF_API reportUnclaimed( uf::Entity& scene );
-		// a scene begins loading, from uf::scene::loadScene
+		// a scene begins loading, from uf::scene::load
 		void UF_API loading();
 		// each started scene's report, in order; empty outside dev builds
 		const uf::stl::vector<Unclaimed>& UF_API unclaimedOfScenes();

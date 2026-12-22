@@ -55,7 +55,7 @@ bool ext::lua::pack( const sol::object& value, uf::record::Writer& writer, int d
 		case sol::type::userdata: {
 			auto* entity = ::entityOf( value );
 			if ( !entity ) return false;
-			writer.u8( ENTITY ); writer.entity( entity->getUid() );
+			writer.u8( ENTITY ); writer.entity( entity->uid() );
 			return true;
 		}
 		default:

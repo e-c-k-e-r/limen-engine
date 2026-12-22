@@ -22,6 +22,6 @@ size_t uf::damage::contacts( uf::Object& self, float amount, uint32_t kind ) {
 		if ( std::find( hit.begin(), hit.end(), other->object ) == hit.end() ) hit.emplace_back( other->object );
 	}
 	size_t took = 0;
-	for ( auto* entity : hit ) took += apply( *entity, amount, kind, self.getUid(), self.getUid() ) ? 1 : 0;
+	for ( auto* entity : hit ) took += apply( *entity, amount, kind, self.uid(), self.uid() ) ? 1 : 0;
 	return took;
 }

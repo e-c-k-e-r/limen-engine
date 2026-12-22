@@ -3,7 +3,7 @@
 #endif
 
 #if UF_ENV_WINDOWS
-#include <uf/utils/io/iostream.h>
+#include <uf/utils/io/fmt.h>
 #include <uf/utils/string/utf.h>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/window/payloads.h>
@@ -30,7 +30,7 @@ namespace {
 			SetProcessDpiAwarenessFuncType SetProcessDpiAwarenessFunc = reinterpret_cast<SetProcessDpiAwarenessFuncType>(GetProcAddress(shCoreDll, "SetProcessDpiAwareness"));
 			if (SetProcessDpiAwarenessFunc) {
 				if (SetProcessDpiAwarenessFunc(ProcessSystemDpiAware) == E_INVALIDARG) {
-					uf::iostream << "Failed to set process DPI awareness" << "\n";
+					uf::io::log( "Window", __FILE__, __FUNCTION__, __LINE__, "Failed to set process DPI awareness" );
 				} else {
 					FreeLibrary(shCoreDll);
 					return;
@@ -44,7 +44,7 @@ namespace {
 			SetProcessDPIAwareFuncType SetProcessDPIAwareFunc = reinterpret_cast<SetProcessDPIAwareFuncType>(GetProcAddress(user32Dll, "SetProcessDPIAware"));
 			if (SetProcessDPIAwareFunc) {
 				if (!SetProcessDPIAwareFunc())
-					uf::iostream << "Failed to set process DPI awareness" << "\n";
+					uf::io::log( "Window", __FILE__, __FUNCTION__, __LINE__, "Failed to set process DPI awareness" );
 			}
 			FreeLibrary(user32Dll);
 		}

@@ -44,7 +44,7 @@ namespace binds {
 		auto transform = t;
 		return uf::transform::lookAt( transform, at );
 	}
-	pod::Matrix4f getModel( const pod::Transform<>& t ) {
+	pod::Matrix4f model( const pod::Transform<>& t ) {
 		return uf::transform::model( t );
 	}
 
@@ -102,7 +102,7 @@ namespace {
 				.method<&binds::setReference>( "setReference" )
 				.method<&binds::unreference>( "unreference" )
 				.method<&binds::lookAt>( "lookAt" )
-				.method<&binds::getModel>( "getModel" )
+				.method<&binds::model>( "model" )
 				.method<&binds::fromMatrix>( "fromMatrix" )
 				.method<&binds::reference>( "reference" )
 				.method<&binds::interpolate>( "interpolate" )

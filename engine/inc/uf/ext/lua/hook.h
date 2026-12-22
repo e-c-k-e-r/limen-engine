@@ -19,9 +19,9 @@ namespace ext {
 		// a hook of any payload calling a script's function
 		pod::Hook::function_t UF_API handler( const LUA_FUN& );
 		// what a script's call of a name sends (empty: nothing); false: none can be, its payload is C++'s only (said)
-		bool UF_API payload( const uf::Hooks::name_t&, const sol::object&, pod::Hook::userdata_t& );
+		bool UF_API payload( const uf::hook::name_t&, const sol::object&, pod::Hook::userdata_t& );
 		// the first result a script can take: a script's return as itself, a described one as a table; nil if none
-		sol::object UF_API result( const uf::Hooks::return_t& );
+		sol::object UF_API result( const uf::hook::return_t& );
 	}
 }
 

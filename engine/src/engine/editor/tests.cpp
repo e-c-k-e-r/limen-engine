@@ -152,7 +152,7 @@ namespace {
 			std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
 			uf::vfs::mkdir( folder );
 			write( "owner.json", ownerText );
-			auto& scene = uf::scene::getCurrentScene();
+			auto& scene = uf::scene::current();
 			hadPlayer = scene.findByName( "Player" ) != NULL;
 			auto& system = scene.getComponent<uf::ObjectBehavior::Metadata>().system;
 			sceneFile = system.filename;
@@ -198,10 +198,10 @@ namespace {
 		}
 		~Bench() {
 			if ( closesEditor ) uf::console::execute( "editor off" );
-			uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.filename = sceneFile;
-			uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.root = sceneRoot;
+			uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.filename = sceneFile;
+			uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.root = sceneRoot;
 			owner->queueDeletion();
-			if ( auto* player = hadPlayer ? NULL : uf::scene::getCurrentScene().findByName( "Player" ) ) { player->queueDeletion(); uf::scene::getCurrentScene().invalidateGraph(); }
+			if ( auto* player = hadPlayer ? NULL : uf::scene::current().findByName( "Player" ) ) { player->queueDeletion(); uf::scene::current().invalidateGraph(); }
 			std::filesystem::remove_all( uf::vfs::resolveBase( folder ).c_str() );
 		}
 		void write( const uf::stl::string& name, const uf::stl::string& text ) {
@@ -235,13 +235,13 @@ namespace {
 		}
 		// a file under the scene, placed as a listing file would place it
 		uf::Object* placeFile( const uf::stl::string& name ) {
-			auto& child = uf::scene::getCurrentScene().loadChild( folder + name, false );
+			auto& child = uf::scene::current().loadChild( folder + name, false );
 			child.getComponent<uf::description::Origin>().fromFile = true;
 			child.initialize();
 			return &child;
 		}
 		uf::stl::string run( const uf::stl::string& line ) { return uf::console::execute( "editor " + line ); }
-		void select( uf::Object& entity ) { run( FMT_FORMAT( "select {}", entity.getUid() ) ); }
+		void select( uf::Object& entity ) { run( FMT_FORMAT( "select {}", entity.uid() ) ); }
 		// the node's region away, its entity despawned, and back, respawned from node and delta
 		void away() { uf::graph::despawn( root(), 0 ); }
 		void back() { uf::graph::spawn( root(), 0 ); }
@@ -381,7 +381,7 @@ TEST(Editor_ANodesKeySurvivesItsReorder, {
 TEST(Editor_TwoRootsOfOneModelHaveNodesOfTheirOwn, {
 	Bench bench;
 	bench.write( "second.json", "{\n\t\"name\": \"second\"\n}\n" );
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto* second = new uf::Object;
 	scene.addChild( *second );
 	second->setName( "zz editor bench second" );
@@ -596,7 +596,7 @@ TEST(Editor_AnAwayNodesEditIsSaved, {
 // a `system` property is saved where the file is read for it, its root or its `system` block, not under metadata, and loads back (`test Editor`)
 TEST(Editor_ASystemPropertySavedComesBack, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	bench.write( "lamp.json", "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"shadows\": false } }\n}\n" );
 	auto* lamp = bench.placeFile( "lamp.json" );
 	EXPECT_TRUE( lamp != NULL );
@@ -627,7 +627,7 @@ namespace {
 		static size_t runs = 0;
 		const auto name = FMT_FORMAT( "scene{}.json", ++runs );
 		bench.write( name, text );
-		uf::scene::getCurrentScene().getComponent<uf::ObjectBehavior::Metadata>().system.filename = bench.folder + name;
+		uf::scene::current().getComponent<uf::ObjectBehavior::Metadata>().system.filename = bench.folder + name;
 		return name;
 	}
 	// the entity an editor command reports, "added Light (1234)", "duplicated Light (1234)"
@@ -635,7 +635,7 @@ namespace {
 		const auto open = output.rfind( '(' ), close = output.rfind( ')' );
 		if ( open == uf::stl::string::npos || close == uf::stl::string::npos || close < open ) return NULL;
 		const size_t uid = (size_t) std::strtoull( output.substr( open + 1, close - open - 1 ).c_str(), NULL, 10 );
-		return uid ? (uf::Object*) uf::scene::getCurrentScene().findByUid( uid ) : NULL;
+		return uid ? (uf::Object*) uf::scene::current().findByUid( uid ) : NULL;
 	}
 }
 
@@ -844,8 +844,8 @@ TEST(Editor_AnUndoAndARedoAfterASaveAreSaved, {
 	EXPECT_FALSE( bench.unsaved() );
 	const auto status = bench.run( "" );
 	const auto at = status.find( "selected=" );
-	auto* selected = at == uf::stl::string::npos ? NULL : uf::scene::getCurrentScene().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
-	if ( selected && selected != (uf::Entity*) &uf::scene::getCurrentScene() ) selected->as<uf::Object>().queueDeletion(); // the add, not the scene
+	auto* selected = at == uf::stl::string::npos ? NULL : uf::scene::current().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
+	if ( selected && selected != (uf::Entity*) &uf::scene::current() ) selected->as<uf::Object>().queueDeletion(); // the add, not the scene
 })
 
 // a removed node stays out as its region comes back, its delta ignoring it, and an undo puts it back (`test Editor`)
@@ -901,8 +901,8 @@ TEST(Editor_WhatIsUndoneAfterASaveIsSavedToo, {
 	EXPECT_EQ( bench.read( scene )["entities"]["1"]["imports"][0].as<uf::stl::string>( "" ), uf::io::resolveURI( "/light.json" ) );
 	const auto status = bench.run( "" );
 	const auto at = status.find( "selected=" );
-	auto* selected = at == uf::stl::string::npos ? NULL : uf::scene::getCurrentScene().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
-	if ( selected && selected != (uf::Entity*) &uf::scene::getCurrentScene() ) selected->as<uf::Object>().queueDeletion();
+	auto* selected = at == uf::stl::string::npos ? NULL : uf::scene::current().findByUid( (size_t) std::strtoull( status.c_str() + at + 9, NULL, 10 ) );
+	if ( selected && selected != (uf::Entity*) &uf::scene::current() ) selected->as<uf::Object>().queueDeletion();
 })
 
 // a node the game removes, an I/O Kill or broken, stays gone: not respawned with its region, and recorded gone (`test Record`)
@@ -930,7 +930,7 @@ TEST(Editor_AnExportedPrefabMakesTheSameEntity, {
 	EXPECT_TRUE( room != NULL );
 	if ( !room ) return;
 	uf::Object* lamp = NULL;
-	room->process( [&]( uf::Entity* e ) { if ( !lamp && e->getName() == "Lamp" ) lamp = &e->as<uf::Object>(); } );
+	room->process( [&]( uf::Entity* e ) { if ( !lamp && e->name() == "Lamp" ) lamp = &e->as<uf::Object>(); } );
 	EXPECT_TRUE( lamp != NULL );
 	if ( !lamp ) { room->queueDeletion(); return; }
 	bench.select( *lamp );
@@ -941,9 +941,9 @@ TEST(Editor_AnExportedPrefabMakesTheSameEntity, {
 	EXPECT_TRUE( added != NULL );
 	if ( added ) {
 		EXPECT_NEAR( powerOf( *added ), 11.0f, 1.0e-4f );
-		EXPECT_EQ( added->getName(), uf::stl::string( "Lamp" ) );
+		EXPECT_EQ( added->name(), uf::stl::string( "Lamp" ) );
 		bool shaded = false;
-		added->process( [&]( uf::Entity* e ) { shaded = shaded || e->getName() == "Shade"; } );
+		added->process( [&]( uf::Entity* e ) { shaded = shaded || e->name() == "Shade"; } );
 		EXPECT_TRUE( shaded ); // its child came with it
 		bench.run( "undo" ); // not to be saved
 	}
@@ -987,7 +987,7 @@ TEST(Editor_WhatIsSavedIsWhatTheFilesAreReadAsAgain, {
 	EXPECT_TRUE( lamp && room && node );
 	if ( !lamp || !room || !node ) return;
 	uf::Object* shelf = NULL, *crate = NULL;
-	room->process( [&]( uf::Entity* e ) { if ( e->getName() == "Shelf" ) shelf = &e->as<uf::Object>(); else if ( e->getName() == "Crate" ) crate = &e->as<uf::Object>(); } );
+	room->process( [&]( uf::Entity* e ) { if ( e->name() == "Shelf" ) shelf = &e->as<uf::Object>(); else if ( e->name() == "Crate" ) crate = &e->as<uf::Object>(); } );
 	EXPECT_TRUE( shelf && crate );
 	if ( !shelf || !crate ) { lamp->queueDeletion(); room->queueDeletion(); return; }
 	bench.select( *lamp );
@@ -1008,7 +1008,7 @@ TEST(Editor_WhatIsSavedIsWhatTheFilesAreReadAsAgain, {
 	EXPECT_TRUE( bench.text( scene ).starts_with( "{\n\t// the bench's scene\n\t\"name\": \"bench scene\",\n\t\"next id\": 5,\n\t\"entities\": {\n\t\t\"4\": " ) );
 	// read back
 	const auto* lampDesc = uf::description::load( bench.folder + "lamp.json" );
-	auto* reloaded = uf::scene::getCurrentScene().loadChildPointer( bench.folder + "lamp.json", true );
+	auto* reloaded = uf::scene::current().loadChildPointer( bench.folder + "lamp.json", true );
 	EXPECT_TRUE( lampDesc && reloaded );
 	if ( reloaded ) { EXPECT_NEAR( powerOf( *reloaded ), 9.0f, 1.0e-4f ); reloaded->queueDeletion(); }
 	const auto* roomDesc = uf::description::load( bench.folder + "room.json" );
@@ -1051,7 +1051,7 @@ TEST(Editor_ATurnAndAnOffsetAreSavedInTheirFilesForm, {
 	EXPECT_FALSE( file["transform"].contains( "orientation" ) );
 	EXPECT_FALSE( file["transform"].contains( "offset" ) );
 	// the turn is checked on the file: a point light drops its turn as it starts
-	auto* reloaded = uf::scene::getCurrentScene().loadChildPointer( bench.folder + "lamp.json", true );
+	auto* reloaded = uf::scene::current().loadChildPointer( bench.folder + "lamp.json", true );
 	EXPECT_TRUE( reloaded != NULL );
 	if ( reloaded ) { EXPECT_NEAR( positionOf( *reloaded ).y, 7.0f, 1.0e-3f ); reloaded->queueDeletion(); }
 	const auto* lampDesc = uf::description::load( bench.folder + "lamp.json" );
@@ -1101,7 +1101,7 @@ TEST(Editor_ANodesUndoWhileItsRegionIsAwayIsWhatItComesBackWith, {
 		region.bounds.lo = { -5, -5, -5 }; region.bounds.hi = { 5, 5, 5 }; region.bounds.valid = true;
 		world.regions.map.add( region );
 		world.regions.members.push_back( { 0 } );
-		world.root = bench.root().getUid();
+		world.root = bench.root().uid();
 		world.nodes = uf::graph::modelOf( bench.root() ).nodes.size();
 		world.built = true;
 		// the region back, its records applied as the streaming's tick would, then the editor's tick
@@ -1208,7 +1208,7 @@ TEST(Editor_ANodeOfNoIDOfItsOwnIsRemovedAndRestored, {
 // spawned player, its file its ID, the same way into the scene's own player.json (`test Editor`)
 TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const uf::stl::string templates = "user://tmp/editor_test_templates/";
 	std::filesystem::remove_all( uf::vfs::resolveBase( templates ).c_str() );
 	uf::vfs::mkdir( templates );
@@ -1260,7 +1260,7 @@ TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
 		EXPECT_NEAR( file["metadata"]["light"]["power"].as<float>( -1.0f ), 5.0f, 1.0e-4f );
 		// a HUD it lists, closed by the game: not recorded gone, nor a root
 		uf::Object* hud = NULL;
-		player->process( [&]( uf::Entity* e ) { if ( e->getName() == "zz bench hud" ) hud = &e->as<uf::Object>(); } );
+		player->process( [&]( uf::Entity* e ) { if ( e->name() == "zz bench hud" ) hud = &e->as<uf::Object>(); } );
 		EXPECT_TRUE( hud != NULL );
 		if ( hud ) {
 			const auto hudId = uf::description::idOf( *hud );
@@ -1283,7 +1283,7 @@ TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
 // keeps it, and an undo of a change from before the save still finds it (`test Editor`)
 TEST(Editor_ATemplatesEntityIsItsOwnFilesOnceSaved, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const uf::stl::string templates = FMT_FORMAT( "user://tmp/editor_test/templates_{}/", ::benches ); // outside the scene's folder
 	uf::vfs::mkdir( templates );
 	const uf::stl::string lampText = "{\n\t\"import\": \"/light.json\",\n\t\"metadata\": { \"light\": { \"power\": 70 } }\n}\n";
@@ -1374,7 +1374,7 @@ TEST(Editor_AMappedObjectsPlaceSetByValueIsTheMaps, {
 	bench.run( "mesh material" );
 	bench.run( "mesh box 0 0 0 1 1 1" );
 	uf::Object* map = NULL;
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( !map && e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) map = &e->as<uf::Object>(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( !map && e->name() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) map = &e->as<uf::Object>(); } );
 	auto* block = map && uf::graph::instanceOf( *map ) ? uf::graph::entityOf( *map, uf::graph::nodeOf( uf::graph::modelOf( *map ), uf::stl::string( "1" ) ) ) : NULL;
 	EXPECT_TRUE( block != NULL );
 	if ( !block ) { if ( map ) map->queueDeletion(); return; }
@@ -1396,7 +1396,7 @@ TEST(Editor_AMappedObjectsPlaceSetByValueIsTheMaps, {
 // Reload Scene (`editor reload`, the Bake tab's button) saves first; what the save cannot write keeps the scene as it is, its edits with it (`test Editor`)
 TEST(Editor_ReloadingTheSceneSavesFirstAndRefusesWhatTheSaveLeaves, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const uf::stl::string templates = FMT_FORMAT( "user://tmp/editor_test/templates_{}/", ::benches ); // outside the scene's folder
 	uf::vfs::mkdir( templates );
 	const uf::stl::string lampText = "{\n\t\"import\": \"/light.json\"\n}\n";
@@ -1448,7 +1448,7 @@ TEST(Editor_ADeletedEntitysDescendantsGoAndComeBackWithIt, {
 	if ( !room ) { EXPECT_TRUE( room != NULL ); return; }
 	// one of its children by name, not one queued to go
 	const auto childOf = []( uf::Entity& parent, const char* name ) -> uf::Object* {
-		for ( auto* child : parent.getChildren() ) if ( child->getName() == name && !child->as<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return &child->as<uf::Object>();
+		for ( auto* child : parent.getChildren() ) if ( child->name() == name && !child->as<uf::Object>().getComponent<uf::ObjectBehavior::Metadata>().system.markedForDeletion ) return &child->as<uf::Object>();
 		return NULL;
 	};
 	auto* x = childOf( *room, "zz room X" );
@@ -1478,7 +1478,7 @@ TEST(Editor_ADuplicateOfAnEntityPlacedUnderItsParentIsPlacedUnderIt, {
 	auto* room = bench.placeFile( scene );
 	if ( !room ) { EXPECT_TRUE( room != NULL ); return; }
 	uf::Object* y = NULL;
-	room->process( [&]( uf::Entity* e ) { if ( e && e->getName() == "zz room Y" ) y = &e->as<uf::Object>(); } );
+	room->process( [&]( uf::Entity* e ) { if ( e && e->name() == "zz room Y" ) y = &e->as<uf::Object>(); } );
 	if ( !y ) { EXPECT_TRUE( y != NULL ); room->queueDeletion(); return; }
 	const auto worldOf = []( uf::Object& e ) { return uf::transform::flatten( e.getComponent<pod::Transform<>>() ).position; };
 	bench.select( *y );
@@ -1516,7 +1516,7 @@ TEST(Editor_ANodesScriptPropertyIsSavedInItsDelta, {
 // an edit of what has no ID, made by the game or a script, is never saved and is not counted unsaved (`test Editor`)
 TEST(Editor_AnEditOfWhatHasNoIDIsNotCountedUnsaved, {
 	Bench bench;
-	auto& made = uf::scene::getCurrentScene().loadChild( "/light.json", true ); // not placed by a file: no ID
+	auto& made = uf::scene::current().loadChild( "/light.json", true ); // not placed by a file: no ID
 	bench.select( made );
 	const auto unsaved = bench.unsavedCount();
 	bench.run( "set metadata/light/power 3" );
@@ -1535,7 +1535,7 @@ TEST(Editor_ATabsMemberRowIsTheScenes, {
 		declared.add( "regions.zzlist", "a list", uf::property::Type::NUMBERS, false, list );
 		return uf::property::declare( "test://editor_tests#zzregions", std::move( declared ) );
 	}();
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto* lamp = bench.lamp();
 	if ( !table || !lamp ) { EXPECT_TRUE( table && lamp ); return; }
 	uf::property::attach( scene, *table ); // the Stream tab's `regions.*`
@@ -1571,7 +1571,7 @@ TEST(Editor_ATabsMemberRowIsTheScenes, {
 // struct's in a list or map, a gui definition's images, a sky box's faces, a lightmap's pages) and not a string that only looks like a path (`test Editor`)
 TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
 	const auto name = named;
 	const auto everything = uf::property::get( scene, "exporter.everything" );
@@ -1631,7 +1631,7 @@ TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 // it, which refers to that graph (`test Editor`)
 TEST(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, {
 	Bench bench;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
 	const auto name = named;
 	const auto everything = uf::property::get( scene, "exporter.everything" );
@@ -1726,7 +1726,7 @@ TEST(Editor_AnExportPacksWhatAScriptsFilePropertiesName, {
 		spec.label = "./decoy.png"
 	)", sol::script_pass_on_error );
 	EXPECT_TRUE( declared.valid() );
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& named = scene.getComponent<uf::SceneBehavior::Metadata>().name;
 	const auto name = named;
 	const auto everything = uf::property::get( scene, "exporter.everything" );
@@ -1869,7 +1869,7 @@ TEST(Editor_TheMapperMapsIntoTheScenesMap, {
 	auto file = bench.read( scene );
 	EXPECT_TRUE( file["entities"].contains( "1" ) );
 	EXPECT_EQ( file["entities"]["1"]["assets"][0]["filename"].as<uf::stl::string>( "" ), uf::stl::string( "./map.geom" ) ); // relative to the scene's folder
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) e->queueDeletion(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( e->name() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) e->queueDeletion(); } );
 })
 
 // a map node's property, a map node taken out and the map entity's graph table, all unsaved, are what the map is made with again after a map edit, and
@@ -1880,7 +1880,7 @@ TEST(Editor_AMapsEditsSurviveItsBeingMadeAgain, {
 	bench.run( "mesh material" );
 	for ( const char* box : { "0 0 0 1 1 1", "3 0 0 4 1 1", "6 0 0 7 1 1" } ) bench.run( FMT_FORMAT( "mesh box {}", box ) );
 	uf::Object* map = NULL;
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( !map && e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) map = &e->as<uf::Object>(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( !map && e->name() == "map" && uf::description::idOf( e->as<uf::Object>() ) == bench.folder + scene + "#1" ) map = &e->as<uf::Object>(); } );
 	EXPECT_TRUE( map && uf::graph::instanceOf( *map ) );
 	if ( !map || !uf::graph::instanceOf( *map ) ) return;
 	const auto block = [&]( const char* id ) { return uf::graph::entityOf( *map, uf::graph::nodeOf( uf::graph::modelOf( *map ), uf::stl::string( id ) ) ); };
@@ -1955,7 +1955,7 @@ TEST(Editor_TheMappersElementsAreChanged, {
 		EXPECT_NEAR( highest, 1.5f, 1.0e-5f );
 	}
 	bench.run( "mesh element object" );
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( e->name() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
 })
 
 // the mapper's operations, each on its own block: a top inset then extruded, an edge bevelled, a block clipped to its lower then right half and mirrored back
@@ -2056,7 +2056,7 @@ TEST(Editor_TheMappersOperations, {
 	// a model converted to a mapped object: the map itself, its 12-triangle block a box again, its default material written as an asset beside it
 	{
 		size_t uid = 0;
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) uid = e->getUid(); } );
+		uf::scene::current().process( [&]( uf::Entity* e ) { if ( e->name() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) uid = e->uid(); } );
 		EXPECT_GT( uid, (size_t) 0 );
 		bench.run( "mesh box 80 0 0 81 1 1" );
 		const auto convertOutput = bench.run( FMT_FORMAT( "mesh convert {}", uid ) );
@@ -2086,7 +2086,7 @@ TEST(Editor_TheMappersOperations, {
 		if ( object.id == 14 ) EXPECT_NEAR( object.mesh.faces[1].mapping.offset.x, 65.0f - 0.5f, 1.0e-4f ); // world mapping at its origin, 65, less the move
 	}
 	bench.run( "mesh element object" );
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( e->name() == "map" && uf::description::idOf( e->as<uf::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
 })
 
 // a block's textures are world-aligned wherever its origin is, so neighbours line up, sized as its material says; one painted another material takes that
@@ -2121,7 +2121,7 @@ TEST(Editor_ABlocksTexturesAreTheWorlds, {
 			}
 		}
 	}
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" ) e->queueDeletion(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( e->name() == "map" ) e->queueDeletion(); } );
 })
 
 // a block takes the mapper's tint, another object a colour of its own, and its node's draw object carries that colour (`test Editor`)
@@ -2143,7 +2143,7 @@ TEST(Editor_AMappedObjectIsItsColour, {
 		EXPECT_NEAR( geom.objects[1].color.z, 0.8f, 1.0e-6f );
 	}
 	uf::Object* map = NULL;
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( !map && e->getName() == "map" ) map = &e->as<uf::Object>(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( !map && e->name() == "map" ) map = &e->as<uf::Object>(); } );
 	EXPECT_TRUE( map && uf::graph::instanceOf( *map ) );
 	if ( map && uf::graph::instanceOf( *map ) ) {
 		auto& root = *map; // its instance's root
@@ -2151,11 +2151,11 @@ TEST(Editor_AMappedObjectIsItsColour, {
 		EXPECT_GE( index, 0 );
 		// its object as given to the renderer
 		const pod::Instance::Object* object = NULL;
-		if ( index >= 0 && uf::graph::hasObject( root, index ) ) for ( auto& item : uf::drawable::drawables().items ) if ( item.object == uf::graph::objectOf( root, index ) ) object = &item.value;
+		if ( index >= 0 && uf::graph::hasObject( root, index ) ) for ( auto& item : uf::drawable::current().items ) if ( item.object == uf::graph::objectOf( root, index ) ) object = &item.value;
 		EXPECT_TRUE( object != NULL );
 		if ( object ) EXPECT_NEAR( object->color.z, 0.8f, 1.0e-6f );
 	}
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* e ) { if ( e->getName() == "map" ) e->queueDeletion(); } );
+	uf::scene::current().process( [&]( uf::Entity* e ) { if ( e->name() == "map" ) e->queueDeletion(); } );
 })
 
 // the material editor writes a material asset from images in its slots, its fields and its size; one opened is changed and written again; an image becomes a
@@ -2163,9 +2163,9 @@ TEST(Editor_AMappedObjectIsItsColour, {
 TEST(Editor_TheMaterialEditorMakesMaterials, {
 	Bench bench;
 	{
-		uf::Image image;
+		pod::Image image;
 		pod::Image::container_t pixels( 4 * 4 * 4, 180 );
-		image.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+		uf::image::load( image, pixels, { 4, 4 }, 8, 4 );
 		EXPECT_TRUE( uf::image::save( image, bench.folder + "grid.png" ) );
 	}
 	const auto asset = bench.folder + "made.pack", image = bench.folder + "grid.png";
@@ -2201,7 +2201,7 @@ TEST(Editor_TheMaterialEditorMakesMaterials, {
 TEST(Editor_AModelMaterialsMaskAndAlphaAreKeptAndSaved, {
 	Bench bench;
 	auto& root = bench.root();
-	const auto key = FMT_FORMAT( "zz bench paint {}", root.getUid() ); // the model's own (a standalone asset's key is a URI)
+	const auto key = FMT_FORMAT( "zz bench paint {}", root.uid() ); // the model's own (a standalone asset's key is a URI)
 	uf::graph::ownModel( bench.import ).materials = { key };
 	bench.redescribe();
 	root.getComponent<uf::graph::Importer>(); // its `graph.*` import table, as an entered instance has

@@ -131,7 +131,7 @@ int main(int argc, char** argv){
 
 	// For Multithreaded initialization
 	while ( !client::ready || !uf::ready ) {
-		static uf::Timer<long long> timer(false);
+		static pod::Timer<long long> timer(false);
 		static double next = 1;
 		if ( !timer.running() ) timer.start();
 

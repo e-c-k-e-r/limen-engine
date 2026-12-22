@@ -41,8 +41,8 @@ bool ext::RemoveBehavior::removes( uf::Object& self, uf::Entity& other ) {
 	const auto& m = this->getComponent<Metadata>();
 	if ( &other == &self ) return false;
 	const auto* body = other.hasComponent<pod::PhysicsBody>() ? &other.getComponent<pod::PhysicsBody>() : nullptr;
-	auto& scene = uf::scene::getCurrentScene();
-	const bool player = ( body && ( body->collider.category & pod::Collider::CATEGORY_PLAYER ) ) || ( scene.getPlayer().getUid() == other.getUid() && scene.getUid() != other.getUid() );
+	auto& scene = uf::scene::current();
+	const bool player = ( body && ( body->collider.category & pod::Collider::CATEGORY_PLAYER ) ) || ( scene.getPlayer().uid() == other.uid() && scene.uid() != other.uid() );
 	if ( player && !m.player ) return false;
 	if ( m.dynamic && !( body && body->inverseMass != 0.0f ) ) return false;
 	return true;

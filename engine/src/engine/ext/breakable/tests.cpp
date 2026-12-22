@@ -41,7 +41,7 @@ namespace {
 			uf::description::describe( e, json( description ) );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://breakable" );
 			uf::io::attach( e, key );
-			for ( const char* behavior : behaviors ) uf::instantiator::bind( behavior, e );
+			for ( const char* behavior : behaviors ) uf::instantiator::attach( behavior, e );
 			for ( const char* behavior : behaviors ) {
 				if ( uf::stl::string( behavior ) == "HealthBehavior" ) ext::HealthBehavior::initialize( e );
 				if ( uf::stl::string( behavior ) == "BreakableBehavior" ) ext::BreakableBehavior::initialize( e );
@@ -89,7 +89,7 @@ TEST(Breakable_AnImpactHurtsItAndBreaksIt, {
 	uf::io::tick( *b.state );
 	EXPECT_TRUE( breakableOf( window ).run.broken );
 	EXPECT_EQ( b.count( "OnBreak" ), (size_t) 1 );
-	EXPECT_EQ( b.by.back(), box.getUid() );
+	EXPECT_EQ( b.by.back(), box.uid() );
 	EXPECT_FALSE( ext::BreakableBehavior::hit( window, box, 50.0f ) ); // already broken
 	// moving into something static uses its own mass; `immediate` breaks on the first hit; `impact` off takes no impacts
 	auto& crate = b.make( "crate", breakable( "10", R"("scale": 0.1)" ), { "HealthBehavior", "BreakableBehavior" } );

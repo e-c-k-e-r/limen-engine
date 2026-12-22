@@ -48,7 +48,7 @@ namespace {
 			uf::description::describe( e, json( description ) );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://logic" );
 			uf::io::attach( e, key );
-			for ( const char* behavior : behaviors ) uf::instantiator::bind( behavior, e );
+			for ( const char* behavior : behaviors ) uf::instantiator::attach( behavior, e );
 			static const std::pair<const char*, void (*)( uf::Object& )> classes[] = {
 				{ "RelayBehavior", &ext::RelayBehavior::initialize }, { "QuestBitBehavior", &ext::QuestBitBehavior::initialize }, { "TimerBehavior", &ext::TimerBehavior::initialize },
 				{ "CounterBehavior", &ext::CounterBehavior::initialize }, { "AutoBehavior", &ext::AutoBehavior::initialize }, { "CaseBehavior", &ext::CaseBehavior::initialize },

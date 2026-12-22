@@ -41,7 +41,7 @@ namespace uf {
 
 		uf::stl::vector<pod::TextToken> UF_API parseTextTokens( const uf::stl::string& text, const pod::Vector4f& color = {1,1,1,1} );
 		uf::stl::vector<pod::GlyphBox> UF_API calculateLayout( const uf::stl::vector<pod::TextToken>& tokens, const pod::GlyphSettings& metadata );
-		bool UF_API generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, const pod::GlyphSettings& metadata, uf::Atlas& atlas );
+		bool UF_API generateAtlas( const uf::stl::vector<pod::GlyphBox>& layout, const pod::GlyphSettings& metadata, pod::Atlas& atlas );
 		// a glyph's size, bearing and advance in pixels at metadata.size, loaded if it isn't yet (null without a font backend)
 		const pod::Glyph* UF_API metrics( uint64_t c, const pod::GlyphSettings& metadata );
 	}

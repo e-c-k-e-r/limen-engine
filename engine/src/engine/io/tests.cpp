@@ -35,13 +35,13 @@ namespace {
 		}
 		// an input it logs as "name:Input=parameter"
 		void logs( uf::Object& e, const char* input, uf::io::Kind kind = uf::io::Kind::ANY ) {
-			const uf::stl::string name = e.getName();
+			const uf::stl::string name = e.name();
 			uf::io::declare( e, uf::io::Input{ input, kind, "", [this, name]( uf::Entity&, const uf::io::Message& m ) {
 				log.emplace_back( name + ":" + m.input + ( m.parameter.present() ? "=" + m.parameter.string() : uf::stl::string() ) );
 			} } );
 		}
 		void at( double t ) { clock = t; uf::io::tick( *state ); }
-		size_t uidOf( uf::Object& e ) { return e.getUid(); }
+		size_t uidOf( uf::Object& e ) { return e.uid(); }
 	};
 	bool has( const uf::stl::vector<uf::Entity*>& found, const uf::Object& e ) { return std::find( found.begin(), found.end(), &e ) != found.end(); }
 }
@@ -65,7 +65,7 @@ TEST(IO_ATargetIsANameAPatternAClassAnIDOrASpecial, {
 	EXPECT_EQ( uf::io::idOf( d ), uf::stl::string( "test://io#3" ) );
 	EXPECT_TRUE( uf::io::byId( s, "test://io#1" ) == &a );
 	EXPECT_TRUE( uf::io::byId( s, "#2" ) == &c ); // any file's
-	uf::io::Message m; m.activator = c.getUid(); m.caller = d.getUid();
+	uf::io::Message m; m.activator = c.uid(); m.caller = d.uid();
 	EXPECT_TRUE( has( uf::io::targets( s, "!self", &a, m ), a ) );
 	EXPECT_TRUE( has( uf::io::targets( s, "!activator", &a, m ), c ) );
 	EXPECT_TRUE( has( uf::io::targets( s, "!CALLER", &a, m ), d ) );
@@ -88,7 +88,7 @@ TEST(IO_DueNowIsGivenThisTickUpToACapAndDelaysInTheirOrder, {
 	auto& r3 = b.make( "r3", R"({ "io": { "name": "r3" } })" );
 	uf::io::declare( r2, uf::io::Input{ "trigger", uf::io::Kind::ANY, "", []( uf::Entity& self, const uf::io::Message& m ) { uf::io::fire( self, "OnTrigger", {}, m.activator ); } } );
 	b.logs( r3, "Hit" );
-	uf::io::fire( r1, "OnTrigger", {}, r1.getUid() );
+	uf::io::fire( r1, "OnTrigger", {}, r1.uid() );
 	b.at( 100.0 );
 	EXPECT_EQ( b.log.size(), (size_t) 1 );
 	if ( !b.log.empty() ) EXPECT_EQ( b.log[0], uf::stl::string( "r3:Hit=chain" ) );
@@ -143,7 +143,7 @@ TEST(IO_AParameterIsConvertedToItsInputsKind, {
 	uf::io::declare( sink, uf::io::Input{ "Speed", uf::io::Kind::FLOAT, "", [&]( uf::Entity&, const uf::io::Message& m ) { speed = m.parameter.kind == uf::io::Kind::FLOAT ? m.parameter.number : -2.0f; } } );
 	uf::io::declare( sink, uf::io::Input{ "Place", uf::io::Kind::VECTOR, "", [&]( uf::Entity&, const uf::io::Message& m ) { place = m.parameter.vector; } } );
 	uf::stl::string heard;
-	uf::io::declare( old, uf::io::Input{ "Hit", uf::io::Kind::ANY, "", [&]( uf::Entity&, const uf::io::Message& m ) { heard = m.input + "=" + m.parameter.string() + ( m.caller == source.getUid() ? " from source" : "" ); } } );
+	uf::io::declare( old, uf::io::Input{ "Hit", uf::io::Kind::ANY, "", [&]( uf::Entity&, const uf::io::Message& m ) { heard = m.input + "=" + m.parameter.string() + ( m.caller == source.uid() ? " from source" : "" ); } } );
 	uf::io::fire( source, "OnA" );
 	b.at( 100.0 );
 	EXPECT_FLOAT_EQ( speed, 0.5f );

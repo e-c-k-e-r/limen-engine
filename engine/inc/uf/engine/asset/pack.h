@@ -157,7 +157,7 @@ namespace uf {
 		};
 		void UF_API registerConverter( const Converter& );
 		// a folder's JSON as pack bytes; false: plain JSON a script reads, kept as is
-		bool UF_API packJson( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes );
+		bool UF_API encodeJson( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes );
 		// writes a pack back out as a folder, entries as files, packed bytes as JSON; how many were written
 		size_t UF_API unpack( const uf::stl::string& file, const uf::stl::string& folder );
 
@@ -195,7 +195,7 @@ namespace uf {
 		// where a scene exports (the owner's rule): its map's export, uf::asset::exportOf, when the map is its own (in the scene's `folder`, or from a
 		// mounted game: a map is its scene); else, another scene's map or none, scene://<name>.pack, unpacked scene://<name>/graph.json; read from a
 		// pack (`from`), back to it. "" for a scene that needs its name and has none
-		uf::stl::string UF_API scenePackOf( const uf::stl::string& name, const uf::stl::string& folder, const uf::stl::string& map, bool packed = true, const uf::stl::string& from = "" );
+		uf::stl::string UF_API ofScene( const uf::stl::string& name, const uf::stl::string& folder, const uf::stl::string& map, bool packed = true, const uf::stl::string& from = "" );
 		uf::stl::vector<uint8_t> UF_API bytesOf( const Manifest& );
 		uf::stl::string UF_API jsonOf( const Manifest& );
 

@@ -1,5 +1,4 @@
 #include <uf/spec/terminal/terminal.h>
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/string/locale.h>
 
 #if !UF_ENV_DREAMCAST

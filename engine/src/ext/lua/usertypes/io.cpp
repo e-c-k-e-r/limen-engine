@@ -56,7 +56,7 @@ namespace {
 	// an entity as a script names it: a uid, or the entity
 	size_t uidAt( lua_State* L, int i ) {
 		if ( lua_type( L, i ) == LUA_TNUMBER ) return (size_t) lua_tointeger( L, i );
-		if ( auto* e = to<uf::Object>( L, i ) ) return e->getUid();
+		if ( auto* e = to<uf::Object>( L, i ) ) return e->uid();
 		return 0;
 	}
 	void setString( lua_State* L, const char* key, const uf::stl::string& value ) { lua_pushlstring( L, value.data(), value.size() ); lua_setfield( L, -2, key ); }
@@ -84,7 +84,7 @@ namespace {
 	}
 	uf::stl::string stringAt( lua_State* L, int i ) { size_t n = 0; const char* s = lua_type( L, i ) == LUA_TSTRING ? lua_tolstring( L, i, &n ) : nullptr; return s ? uf::stl::string( s, n ) : uf::stl::string(); }
 	// the current scene's
-	uf::io::State* currentState() { return uf::scene::scenes.empty() ? nullptr : uf::io::stateOf( uf::scene::getCurrentScene().getUid(), false ); }
+	uf::io::State* currentState() { return uf::scene::scenes.empty() ? nullptr : uf::io::stateOf( uf::scene::current().uid(), false ); }
 }
 
 int ext::lua::io::inputs( lua_State* L ) {
@@ -117,7 +117,7 @@ int ext::lua::io::inputs( lua_State* L ) {
 				#endif
 				};
 				uf::io::declare( self, input );
-			} else UF_MSG_ERROR( "Lua: the input {} of {} has no function", input.name, self.getName() );
+			} else UF_MSG_ERROR( "Lua: the input {} of {} has no function", input.name, self.name() );
 		}
 		lua_settop( L, value - 1 ); // keep the key for lua_next
 	}

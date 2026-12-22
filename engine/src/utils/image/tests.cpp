@@ -8,7 +8,7 @@
 // a .dtex reads on any platform: its pixels as they are, in its PVR layout's engine format
 TEST(Image_ADtexIsReadAsItsPVRLayout, {
 	pod::Image::container_t opaque( 16 * 16 * 4, 255 );
-	uf::Image source; source.loadFromBuffer( opaque, { 16, 16 }, 8, 4 );
+	pod::Image source; uf::image::load( source, opaque, { 16, 16 }, 8, 4 );
 	uf::stl::vector<uint8_t> bytes;
 	ext::texconv::save( ext::texconv::convert( source, "RGB565" ), bytes );
 	pod::Image image;
@@ -18,7 +18,7 @@ TEST(Image_ADtexIsReadAsItsPVRLayout, {
 	EXPECT_EQ( (int) image.pixels.size(), 16 * 16 * 2 );
 
 	// see-through: ARGB4444, VQ compressed
-	source.getPixels()[3] = 128;
+	source.pixels[3] = 128;
 	bytes.clear();
 	ext::texconv::save( ext::texconv::convert( source, "auto" ), bytes );
 	EXPECT_TRUE( uf::image::open( image, bytes, "dtex", false ) );

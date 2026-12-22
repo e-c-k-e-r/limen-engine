@@ -75,9 +75,10 @@ namespace ext {
 			uf::stl::string status = "idle"; // idle | walking | arrived | no way
 			uf::stl::string playing = "";
 
-			void loaded(); // derived state, once its description is read
 			static const uf::property::Table& properties();
 		);
+		// derived state, once its description is read
+		void UF_API loaded( Metadata& );
 
 		// false when there is no way: no mesh, or an end off it
 		bool UF_API goTo( uf::Object& agent, const pod::Vector3f& at );

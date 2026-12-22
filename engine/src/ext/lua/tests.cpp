@@ -70,7 +70,7 @@ TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
 	EXPECT_TRUE( run( "zzHooked:callHook( 'test:Lua.Said.%UID%', { text = 'back', at = { 4, 5, 6 }, who = zzHooked, count = 1, unknown = true } )" ) );
 	EXPECT_EQ( made.text, uf::stl::string( "back" ) );
 	EXPECT_FLOAT_EQ( made.at.z, 6.0f );
-	EXPECT_EQ( made.who.uid, entity.getUid() );
+	EXPECT_EQ( made.who.uid, entity.uid() );
 	EXPECT_EQ( made.count, 2 ); // the script's handler heard it first
 	// script to script: the table itself, and a notification is nothing
 	EXPECT_TRUE( yes( R"(
@@ -83,7 +83,7 @@ TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
 	)" ) );
 	// a script's return
 	sol::object asked;
-	EXPECT_TRUE( run( "zzAsked = hooks.add( 'test:Lua.Asked', function( t ) return t.n * 2 end ) return hooks.call( 'test:Lua.Asked', { n = 21 } )", &asked ) );
+	EXPECT_TRUE( run( "zzAsked = hook.add( 'test:Lua.Asked', function( t ) return t.n * 2 end ) return hook.call( 'test:Lua.Asked', { n = 21 } )", &asked ) );
 	EXPECT_TRUE( asked.is<double>() && asked.as<double>() == 42.0 );
 	// C++'s only: its script hooks are not called
 	EXPECT_TRUE( run( "zzUnsaid = false zzHooked:addHook( 'test:Lua.Unsaid.%UID%', function() zzUnsaid = true end )" ) );
@@ -91,7 +91,7 @@ TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
 	EXPECT_TRUE( yes( "return zzUnsaid == false" ) );
 
 	sol::object uid = ext::lua::state["zzAsked"];
-	if ( uid.is<size_t>() ) uf::hooks.removeHook( "test:Lua.Asked", uid.as<size_t>() );
+	if ( uid.is<size_t>() ) uf::hook::remove( "test:Lua.Asked", uid.as<size_t>() );
 	entity.unhook();
 	for ( const char* global : { "zzHooked", "zzHeard", "zzScript", "zzTold", "zzAsked", "zzUnsaid" } ) ext::lua::state[global] = sol::lua_nil;
 })
@@ -99,7 +99,7 @@ TEST(Lua_AHooksPayloadCrossesByItsPropertyTable, {
 // a script holding an entity, and one of its components, once the entity goes: using either is a Lua error, not freed memory; a lookup that finds
 // nothing is nil (`test Lua`)
 TEST_WHEN(Lua_AReferenceToAnEntityThatIsGoneIsAnError, !uf::scene::scenes.empty(), {
-	auto& held = uf::scene::getCurrentScene().loadChild( "/light.json", true );
+	auto& held = uf::scene::current().loadChild( "/light.json", true );
 	ext::lua::state["zzHeld"] = &held;
 	EXPECT_TRUE( run( "zzHeldTransform = zzHeld:getComponent( 'Transform' ) return zzHeld:name()" ) );
 	held.queueDeletion();
@@ -117,7 +117,7 @@ TEST_WHEN(Lua_AnObjectMadeByAScriptIsTheScenes, !uf::scene::scenes.empty(), {
 	sol::object uid;
 	EXPECT_TRUE( run( "local made = Object( '/light.json' ) local uid = made:uid() made = nil collectgarbage() collectgarbage() return uid", &uid ) );
 	auto* made = uid.is<size_t>() ? uf::Entity::find( uid.as<size_t>() ) : nullptr;
-	EXPECT_TRUE( made && made->hasParent() && &made->getParent() == (uf::Entity*) &uf::scene::getCurrentScene() );
+	EXPECT_TRUE( made && made->hasParent() && &made->getParent() == (uf::Entity*) &uf::scene::current() );
 	if ( made ) made->as<uf::Object>().queueDeletion();
 })
 #endif

@@ -150,7 +150,7 @@ namespace {
 	}
 	// The list itself, good until this thread asks again: for the ones that only look through it
 	const uf::stl::vector<ext::vulkan::RenderMode*>& fetchRenderModesCached() {
-		auto& scene = uf::scene::getCurrentScene(); 
+		auto& scene = uf::scene::current(); 
 		auto graph = scene.getGraph();
 
 		// What this builds (the registered modes and the ones entities carry as components, grouped and ordered) only changes when a render mode is created, copied or destroyed
@@ -438,8 +438,8 @@ void ext::vulkan::initialize( bool soft ) {
 	}
 	
 	if ( uf::io::exists("tex://missing.png") ) {
-		uf::Image image;
-		image.open("tex://missing.png");
+		pod::Image image;
+		uf::image::open( image, "tex://missing.png" );
 
 		Texture2D::empty.sampler.descriptor.filter.min = ext::vulkan::enums::Filter::NEAREST;
 		Texture2D::empty.sampler.descriptor.filter.mag = ext::vulkan::enums::Filter::NEAREST;
@@ -1394,7 +1394,7 @@ namespace {
 	#endif
 	}
 
-	uf::Image captureFrame( uf::renderer::Capture capture ) {
+	pod::Image captureFrame( uf::renderer::Capture capture ) {
 		if ( !ext::vulkan::states::initialized ) return {};
 		if ( capture == uf::renderer::Capture::SWAPCHAIN ) return ext::vulkan::getRenderMode( "Swapchain", true ).screenshot( ext::vulkan::states::currentBuffer ? 0 : 1 );
 		// the scene render mode composites out of `output`; with no scene up, the Gui's `color` is what is on screen

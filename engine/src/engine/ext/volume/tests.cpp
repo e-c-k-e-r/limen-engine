@@ -53,7 +53,7 @@ namespace {
 			uf::description::describe( e, json( description ) );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://volume" );
 			uf::io::attach( e, key );
-			for ( const char* behavior : behaviors ) uf::instantiator::bind( behavior, e );
+			for ( const char* behavior : behaviors ) uf::instantiator::attach( behavior, e );
 			static const std::pair<const char*, void (*)( uf::Object& )> classes[] = {
 				{ "TriggerBehavior", &ext::TriggerBehavior::initialize }, { "FilterBehavior", &ext::FilterBehavior::initialize }, { "HealthBehavior", &ext::HealthBehavior::initialize },
 				{ "HurtBehavior", &ext::HurtBehavior::initialize }, { "PushBehavior", &ext::PushBehavior::initialize }, { "GravityBehavior", &ext::GravityBehavior::initialize },
@@ -78,8 +78,8 @@ namespace {
 		// stands in for its body's contacts: those inside now, and those that entered and left since
 		void touch( uf::Object& t, std::initializer_list<uf::Object*> inside, std::initializer_list<uf::Object*> through = {} ) {
 			uf::stl::vector<size_t> in, by;
-			for ( auto* e : inside ) in.emplace_back( e->getUid() );
-			for ( auto* e : through ) by.emplace_back( e->getUid() );
+			for ( auto* e : inside ) in.emplace_back( e->uid() );
+			for ( auto* e : through ) by.emplace_back( e->uid() );
 			ext::TriggerBehavior::update( t, in, by );
 			uf::io::tick( *state );
 		}
@@ -167,14 +167,14 @@ TEST(Volume_ATriggerTakesWhatItsFlagsAndFilterSelect, {
 	EXPECT_EQ( ext::TriggerBehavior::maskOf( 8 ), (uint32_t) ( pod::Collider::CATEGORY_DYNAMIC | pod::Collider::CATEGORY_RAGDOLL ) );
 	EXPECT_EQ( ext::TriggerBehavior::maskOf( 3 ), (uint32_t) ( pod::Collider::CATEGORY_PLAYER | pod::Collider::CATEGORY_NPC ) );
 	b.touch( props, { &p, &box } );
-	EXPECT_TRUE( ext::TriggerBehavior::touching( props ) == uf::stl::vector<size_t>( { box.getUid() } ) );
+	EXPECT_TRUE( ext::TriggerBehavior::touching( props ) == uf::stl::vector<size_t>( { box.uid() } ) );
 	// a filter by name: only `p*`
 	b.make( "f", R"({ "io": { "name": "f" }, "filter": { "names": [ "P*" ] } })", { "FilterBehavior" } );
 	auto& filtered = b.make( "filtered", trigger( "filtered", R"("who": 1, "filter": "f")" ), { "TriggerBehavior" } );
 	auto& x = b.body( "x", PLAYER, 80.0f );
 	b.log.clear();
 	b.touch( filtered, { &x, &p } );
-	EXPECT_TRUE( ext::TriggerBehavior::touching( filtered ) == uf::stl::vector<size_t>( { p.getUid() } ) );
+	EXPECT_TRUE( ext::TriggerBehavior::touching( filtered ) == uf::stl::vector<size_t>( { p.uid() } ) );
 	EXPECT_TRUE( b.fired( { "OnStartTouch", "OnStartTouchAll", "OnTrigger" } ) );
 	// a missing filter passes everything, as Source
 	auto& nowhere = b.make( "nowhere", trigger( "nowhere", R"("who": 1, "filter": "missing")" ), { "TriggerBehavior" } );
@@ -242,7 +242,7 @@ TEST(Volume_AFilterPassesByNameClassAndMembers, {
 	EXPECT_TRUE( ext::FilterBehavior::passes( both, barney ) && !ext::FilterBehavior::passes( both, alyx ) );
 	EXPECT_TRUE( ext::FilterBehavior::passes( either, alyx ) && !ext::FilterBehavior::passes( either, crate ) );
 	EXPECT_TRUE( !ext::FilterBehavior::passes( not_, barney ) && ext::FilterBehavior::passes( not_, crate ) );
-	b.send( not_, "TestActivator", {}, crate.getUid() ); b.send( not_, "TestActivator", {}, barney.getUid() );
+	b.send( not_, "TestActivator", {}, crate.uid() ); b.send( not_, "TestActivator", {}, barney.uid() );
 	EXPECT_TRUE( b.fired( { "OnPass", "OnFail" } ) );
 })
 
@@ -315,7 +315,7 @@ TEST(Volume_PushAndGravity, {
 	EXPECT_TRUE( close( ext::PushBehavior::pushed( { 3, 0, 0 }, { 1, 0, 0 }, 2.0f ), { 3, 0, 0 } ) ); // already faster
 	EXPECT_TRUE( close( ext::PushBehavior::pushed( { -1, 1, 0 }, { 1, 0, 0 }, 2.0f ), { 2, 1, 0 } ) );
 	Bench b( 0x50A00009 );
-	auto world = std::make_unique<pod::World>();
+	auto world = std::make_unique<uf::physics::World>();
 	world->gravity = { 0, -10, 0 };
 	auto& weightless = b.make( "weightless", trigger( "weightless", R"("who": 9)", R"(, "gravity": { "scale": 0 })" ), { "TriggerBehavior", "GravityBehavior" } );
 	auto& keeping = b.make( "kept", trigger( "kept", R"("who": 9)", R"(, "gravity": { "scale": 0.5, "keep": true })" ), { "TriggerBehavior", "GravityBehavior" } );

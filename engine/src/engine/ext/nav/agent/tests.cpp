@@ -13,7 +13,7 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 		"wander": { "enabled": true, "pause": [ 3, 9 ], "places": [ "Plaza" ], "routine": [ "@home", { "place": "Shop", "from": 9, "to": 17 }, { "place": "Bar", "to": 2 } ] },
 		"personality": { "sociable": 1.5, "persona": "grumpy" } } })" ) );
 	uf::description::read( json, metadata );
-	metadata.loaded();
+	ext::NavAgentBehavior::loaded( metadata );
 	const auto& settings = metadata.settings;
 	EXPECT_NEAR( settings.speed, 1.2f, 1.0e-6f ); EXPECT_NEAR( settings.turn, 6.0f, 1.0e-6f );
 	EXPECT_EQ( settings.idles.size(), size_t( 2 ) );
@@ -43,7 +43,7 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	ext::NavAgentBehavior::Metadata again;
 	uf::Serializer back; (ext::json::Value&) back = saved;
 	uf::description::read( back, again );
-	again.loaded();
+	ext::NavAgentBehavior::loaded( again );
 	for ( const auto& property : ext::NavAgentBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
 	// a shorter list written over a longer one replaces it whole
@@ -57,7 +57,7 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	ext::NavAgentBehavior::Metadata random;
 	uf::Serializer randomJson; randomJson.deserialize( uf::stl::string( R"({ "agent": { "personality": "random" } })" ) );
 	uf::description::read( randomJson, random );
-	random.loaded();
+	ext::NavAgentBehavior::loaded( random );
 	EXPECT_TRUE( random.settings.brain.traits ); EXPECT_TRUE( random.settings.brain.randomTraits );
 	ext::json::Value written;
 	uf::property::save( random, written );

@@ -19,7 +19,7 @@ namespace ext {
 		
 		template<typename T>
 		void getComponent( lua_State* L, uf::Object& self ) {
-			ext::lua::native::pushRef<T>( L, &self.getComponent<T>(), self.getUid() ); // gone with its entity
+			ext::lua::native::pushRef<T>( L, &self.getComponent<T>(), self.uid() ); // gone with its entity
 		}
 		template<typename T>
 		bool hasComponent( uf::Object& self ) { return self.hasComponent<T>(); }

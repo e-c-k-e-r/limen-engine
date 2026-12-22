@@ -66,13 +66,13 @@ namespace {
 		if ( !uid && ref.empty() ) return nullptr;
 		if ( uid ) if ( auto* e = uf::Entity::find( uid ); e && e->hasComponent<Node::Metadata>() ) return &e->as<uf::Object>();
 		auto* node = ::found( self, ref );
-		uid = node ? node->getUid() : 0;
+		uid = node ? node->uid() : 0;
 		return node;
 	}
 	uf::Object* from( uf::Object& self, Metadata& m ) { return ::nodeOf( self, m.run.from, m.run.fromRef ); }
 	uf::Object* to( uf::Object& self, Metadata& m ) { return ::nodeOf( self, m.run.to, m.run.toRef ); }
-	void from( uf::Object& self, Metadata& m, uf::Object* node ) { m.run.from = node ? node->getUid() : 0; m.run.fromRef = node ? ::refOf( self, *node ) : ""; }
-	void to( uf::Object& self, Metadata& m, uf::Object* node ) { m.run.to = node ? node->getUid() : 0; m.run.toRef = node ? ::refOf( self, *node ) : ""; }
+	void from( uf::Object& self, Metadata& m, uf::Object* node ) { m.run.from = node ? node->uid() : 0; m.run.fromRef = node ? ::refOf( self, *node ) : ""; }
+	void to( uf::Object& self, Metadata& m, uf::Object* node ) { m.run.to = node ? node->uid() : 0; m.run.toRef = node ? ::refOf( self, *node ) : ""; }
 	// null at the end of the line
 	uf::Object* onward( uf::Object& node, int way ) { auto* next = Node::nextOf( node, way ); return next && !::of( *next ).disabled ? next : nullptr; }
 
@@ -254,7 +254,7 @@ namespace {
 		uf::io::Message back;
 		back.input = "Start";
 		back.parameter = uf::io::Parameter::of( (int32_t) m.run.generation );
-		back.caller = self.getUid();
+		back.caller = self.uid();
 		m.run.until = ::now( self ) + seconds;
 		uf::io::input( self, back, seconds );
 	}
@@ -266,7 +266,7 @@ namespace {
 		::to( self, m, ::onward( node, ::way( m ) ) );
 		::faceOn( self, m, node, false );
 		::snap( self, m );
-		uf::io::fire( node, "OnTeleport", {}, self.getUid() );
+		uf::io::fire( node, "OnTeleport", {}, self.uid() );
 	}
 	// OnPass, then by mode: an undriven train takes the node's speed and stops at the end of the line; a corner follower waits; a lift repoints its next leg
 	// chained teleports are bounded by depth
@@ -274,7 +274,7 @@ namespace {
 		auto& n = ::of( node );
 		m.run.at = ::placeOf( node );
 		::from( self, m, &node );
-		uf::io::fire( node, "OnPass", {}, self.getUid() );
+		uf::io::fire( node, "OnPass", {}, self.uid() );
 		if ( m.mode == Mode::TRACK ) {
 			if ( n.stopControl && m.driven ) { m.driven = false; m.run.altered = true; }
 			if ( !m.driven && n.speed > 0.0f ) ext::PathFollowerBehavior::setSpeed( self, n.speed );
@@ -294,7 +294,7 @@ namespace {
 		if ( ::of( *next ).teleport && depth < 8 ) {
 			m.run.at = ::placeOf( *next );
 			::snap( self, m );
-			uf::io::fire( *next, "OnTeleport", {}, self.getUid() );
+			uf::io::fire( *next, "OnTeleport", {}, self.uid() );
 			::arrive( self, m, *next, depth + 1 );
 		}
 	}
@@ -359,7 +359,7 @@ bool ext::PathFollowerBehavior::place( uf::Object& self ) {
 	if ( m.mode == Mode::TRACK ) {
 		// as an arrival: OnPass, and the node's speed when undriven
 		auto& n = ::of( *first );
-		uf::io::fire( *first, "OnPass", {}, self.getUid() );
+		uf::io::fire( *first, "OnPass", {}, self.uid() );
 		if ( n.stopControl ) m.driven = false;
 		if ( !m.driven && n.speed > 0.0f ) setSpeed( self, n.speed );
 	} else if ( m.run.waiting == Waiting::NONE ) m.run.speed = ::leg( self, m );
@@ -377,7 +377,7 @@ void ext::PathFollowerBehavior::setSpeed( uf::Object& self, float speed ) {
 	m.run.unmodified = speed;
 	m.run.speed = speed * ( m.run.dir > 0.0f ? m.run.modifier : 1.0f );
 	if ( was == 0.0f && m.run.speed > 0.0f ) {
-		uf::io::fire( self, "OnStart", {}, self.getUid() );
+		uf::io::fire( self, "OnStart", {}, self.uid() );
 		// stopped at the end of the line: continue if the way on is open now
 		if ( !::to( self, m ) ) if ( auto* a = ::from( self, m ) ) ::to( self, m, ::onward( *a, ::way( m ) ) );
 	} else if ( was > 0.0f && m.run.speed == 0.0f ) m.run.old = 0.0f; // as Source's Stop at speed 0: a later Resume does nothing
@@ -411,7 +411,7 @@ void ext::PathFollowerBehavior::go( uf::Object& self, size_t activator ) {
 	m.run.waiting = Waiting::NONE;
 	m.run.speed = ::leg( self, m );
 	m.run.altered = true;
-	uf::io::fire( self, "OnStart", {}, activator ? activator : self.getUid() );
+	uf::io::fire( self, "OnStart", {}, activator ? activator : self.uid() );
 	self.wake();
 }
 void ext::PathFollowerBehavior::advance( uf::Object& self, float dt ) {
@@ -453,7 +453,7 @@ void ext::PathFollowerBehavior::advance( uf::Object& self, float dt ) {
 		}
 		::face( self, m, dt );
 		run.altered = true;
-		if ( auto* a = ::from( self, m ) ) uf::io::fire( self, "OnNextPoint", {}, a->getUid() );
+		if ( auto* a = ::from( self, m ) ) uf::io::fire( self, "OnNextPoint", {}, a->uid() );
 	}
 	::pose( self, m, dt );
 	::sounded( self, m );
@@ -493,7 +493,7 @@ void ext::PathFollowerBehavior::initialize( uf::Object& self ) {
 	const auto start = [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
 		// its own wait's end; stale after another wait
-		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.waiting == Waiting::TIMED ) go( e.as<uf::Object>() ); return; }
+		if ( msg.caller == e.uid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.waiting == Waiting::TIMED ) go( e.as<uf::Object>() ); return; }
 		if ( m.mode == Mode::TRACK ) setSpeed( e.as<uf::Object>(), m.max );
 		else if ( m.run.waiting == Waiting::TOLD ) go( e.as<uf::Object>(), by( msg ) ); // not during a timed corner wait, as Source
 	};

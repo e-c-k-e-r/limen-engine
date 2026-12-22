@@ -11,15 +11,15 @@ namespace {
 	pod::AABB box( float half ) { return pod::AABB{ .min = { -half, -half, -half }, .max = { half, half, half } }; }
 
 	// a body on an object placed and scaled so: the entity's transform, which its body's is made from
-	pod::PhysicsBody& placed( pod::World& world, uf::Object& object, float mass, const pod::Vector3f& scale, const pod::Vector3f& position = {}, const pod::Quaternion<>& orientation = { 0, 0, 0, 1 } ) {
+	pod::PhysicsBody& placed( uf::physics::World& world, uf::Object& object, float mass, const pod::Vector3f& scale, const pod::Vector3f& position = {}, const pod::Quaternion<>& orientation = { 0, 0, 0, 1 } ) {
 		auto& transform = object.getComponent<pod::Transform<>>();
 		transform.position = position; transform.orientation = orientation; transform.scale = scale;
 		return uf::physics::create( world, object, mass );
 	}
-	template<typename T> pod::PhysicsBody& make( pod::World& world, uf::Object& object, const T& shape, float mass, const pod::Vector3f& scale, const pod::Vector3f& position = {}, const pod::Quaternion<>& orientation = { 0, 0, 0, 1 } ) {
+	template<typename T> pod::PhysicsBody& make( uf::physics::World& world, uf::Object& object, const T& shape, float mass, const pod::Vector3f& scale, const pod::Vector3f& position = {}, const pod::Quaternion<>& orientation = { 0, 0, 0, 1 } ) {
 		return uf::physics::initialize( ::placed( world, object, mass, scale, position, orientation ), shape );
 	}
-	void run( pod::World& world, float seconds ) {
+	void run( uf::physics::World& world, float seconds ) {
 		for ( int i = 0; i < int( seconds * 60.0f ); ++i ) uf::physics::substep( world, 1.0f / 60.0f, uf::physics::settings.substeps );
 	}
 	// how high the centre of a body of `shape` so scaled and turned rests on a floor whose top is at 0
@@ -27,7 +27,7 @@ namespace {
 		auto saved = uf::physics::settings;
 		float height = 0.0f;
 		{
-			pod::World world;
+			uf::physics::World world;
 			uf::Object floorObject, bodyObject;
 			make( world, floorObject, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } }, 0.0f, once, { 0, -0.5f, 0 } );
 			auto& body = make( world, bodyObject, shape, 2.0f, scale, { 0, 2.5f, 0 }, orientation );
@@ -79,7 +79,7 @@ TEST(Scale_AScaledHullRestsOnAScaledMeshFloor, {
 	auto saved = uf::physics::settings;
 	float height = 0.0f;
 	{
-		pod::World world;
+		uf::physics::World world;
 		uf::Mesh floor = ::floorMesh( 2.0f ), hull = ::boxHull( 0.25f );
 		uf::Object floorObject, hullObject;
 		uf::physics::initialize( ::placed( world, floorObject, 0.0f, { 3, 1, 3 } ), floor, false );
@@ -96,7 +96,7 @@ TEST(Scale_AScaledHullRestsOnAScaledMeshFloor, {
 // a box, a box that does not turn, a ball and a capsule scaled three times over are touched at their scaled surface, 1.5 out:
 // by a ball a tenth into them, by a ray, and in what GJK takes of them
 TEST(Scale_AScaledShapeIsTouchedAtItsScaledSurface, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objects[5];
 	auto& obb = ::make( world, objects[0], ::cube( 0.5f ), 0.0f, ::thrice );
 	auto& aabb = ::make( world, objects[1], ::box( 0.5f ), 0.0f, ::thrice );
@@ -132,7 +132,7 @@ TEST(Scale_AScaledShapeIsTouchedAtItsScaledSurface, {
 // a shape scaled twice over turns, fills and floats as the same shape twice its size
 TEST(Scale_AScaledShapesInertiaVolumeAndBuoyancyAreItsScaledSizes, {
 	{
-		pod::World world;
+		uf::physics::World world;
 		uf::Object objects[8];
 		const auto same = [&]( const pod::PhysicsBody& scaled, const pod::PhysicsBody& big ) {
 			for ( int axis = 0; axis < 3; ++axis ) EXPECT_NEAR( scaled.inverseInertiaTensor[axis], big.inverseInertiaTensor[axis], big.inverseInertiaTensor[axis] * 1.0e-4f );
@@ -151,7 +151,7 @@ TEST(Scale_AScaledShapesInertiaVolumeAndBuoyancyAreItsScaledSizes, {
 	auto saved = uf::physics::settings;
 	float y = 0.0f, submerged = 0.0f;
 	{
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObject, boxObject;
 		::make( world, floorObject, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } }, 0.0f, ::once, { 0, -5.5f, 0 } );
 		pod::Medium water;
@@ -173,7 +173,7 @@ TEST(Scale_AScaledShapesInertiaVolumeAndBuoyancyAreItsScaledSizes, {
 // a box scaled (2, 1, 0.5) is scaled along its own axes and then turned: a quarter about y it is 0.5 across x, 1 high and 2 deep; an eighth,
 // a ball 1.2 out along its own x touches it and one along its own z does not; scaled (3, 1, 1) and turned a quarter about z it stands 3 high
 TEST(Scale_ANonUniformlyScaledTurnedBoxIsScaledAlongItsOwnAxes, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objects[5];
 	const pod::Vector3f y = { 0, 1, 0 };
 	auto& quarter = ::make( world, objects[0], ::cube( 0.5f ), 0.0f, { 2, 1, 0.5f }, {}, uf::quaternion::axisAngle( y, float( M_PI ) * 0.5f ) );
@@ -203,7 +203,7 @@ TEST(Scale_ANonUniformlyScaledTurnedBoxIsScaledAlongItsOwnAxes, {
 // a sphere's or capsule's radius takes the largest scale (a capsule along y scaled (1, 3, 1) is three times as long and as wide), and a mirrored
 // box or ball is as big as the unmirrored one
 TEST(Scale_ARadiusTakesTheLargestScaleAndAMirrorIsAsBig, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objects[3];
 	auto& capsule = ::make( world, objects[0], pod::Capsule{ 0.25f, { 0, 0.5f, 0 } }, 0.0f, { 1, 3, 1 } );
 	EXPECT_NEAR( capsule.bounds.max.y, 2.25f, 1.0e-4f );
@@ -222,7 +222,7 @@ TEST(Scale_ARadiusTakesTheLargestScaleAndAMirrorIsAsBig, {
 TEST(Scale_AScaleSetAtRuntimeIsFollowed, {
 	auto saved = uf::physics::settings;
 	{
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObject, boxObject;
 		::make( world, floorObject, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } }, 0.0f, ::once, { 0, -0.5f, 0 } );
 		auto& body = ::make( world, boxObject, ::cube( 0.25f ), 2.0f, ::once, { 0, 1.0f, 0 } );

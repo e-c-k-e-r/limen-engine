@@ -92,12 +92,12 @@ uf::hashed_string uf::Entity::formatHookName( const uf::stl::string_view& n ) {
 	constexpr uf::stl::string_view UID_SUFFIX = "%UID%";
 
 	if ( n.ends_with(PARENT_UID_SUFFIX) ) {
-		size_t uid = this->hasParent() ? this->getParent().getUid() : this->getUid();
+		size_t uid = this->hasParent() ? this->getParent().uid() : this->uid();
 		uf::hashed_string hash{uf::stl::string_view(n).substr(0, n.size() - PARENT_UID_SUFFIX.size())};
 		return uf::algo::fnv1a( uf::detail::UidDigits( uid ).view(), hash );
 	}
 	if ( n.ends_with(UID_SUFFIX) ) {
-		size_t uid = this->getUid();
+		size_t uid = this->uid();
 		uf::hashed_string hash{uf::stl::string_view(n).substr(0, n.size() - UID_SUFFIX.size())};
 		return uf::algo::fnv1a( uf::detail::UidDigits( uid ).view(), hash );
 	}

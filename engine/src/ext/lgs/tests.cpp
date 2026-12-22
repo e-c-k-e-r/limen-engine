@@ -471,7 +471,7 @@ TEST(Lgs_AnObjectsNodeHasItsArchetypesNameAndAllItsScripts, {
 	if ( five < 0 || eight < 0 ) return;
 	const auto& fiveObject = ctx.nodeObjects[five];
 	const auto& eightObject = ctx.nodeObjects[eight];
-	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( import, import.model->nodes[node] ).description().values, name ); };
+	const auto key = [&]( int32_t node, const char* name ) { return uf::description::json( uf::graph::builderOf( import, import.model->nodes[node] ).draft().values, name ); };
 	EXPECT_EQ( uf::graph::nameOf( import, five ), uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.archetype, uf::stl::string( "Message Trap" ) );
 	EXPECT_EQ( fiveObject.scripts.size(), (size_t) 3 );
@@ -608,8 +608,7 @@ namespace {
 		return dark;
 	}
 	const pod::Behavior* behaviorNamed( const char* name ) {
-		auto it = uf::instantiator::behaviors->find( name );
-		return it == uf::instantiator::behaviors->end() ? nullptr : &it->second;
+		return uf::instantiator::behaviorOf( name );
 	}
 	// a dark object alone in an import of its own: the parsed object and its node's description
 	struct Object {
@@ -619,14 +618,14 @@ namespace {
 		const pod::Node& node() { return import.model->nodes.front(); }
 		uf::description::Builder& builder() { return uf::graph::builderOf( import, node() ); }
 		// a description value, null if unset
-		ext::json::Value key( const char* name ) { return uf::description::json( builder().description().values, name ); }
+		ext::json::Value key( const char* name ) { return uf::description::json( builder().draft().values, name ); }
 		// any value under a prefix, e.g. `mover`
 		bool has( const char* prefix ) {
 			const uf::stl::string under = uf::stl::string( prefix ) + ".";
-			for ( const auto& value : uf::description::valuesOf( builder().description().values ) ) for ( const auto* path : uf::description::paths( value.hash ) ) if ( path->property->name.rfind( under, 0 ) == 0 ) return true;
+			for ( const auto& value : uf::description::valuesOf( builder().draft().values ) ) for ( const auto* path : uf::description::paths( value.hash ) ) if ( path->property->name.rfind( under, 0 ) == 0 ) return true;
 			return false;
 		}
-		const uf::stl::vector<const pod::Behavior*>& behaviors() { return builder().description().behaviors; }
+		const uf::stl::vector<const pod::Behavior*>& behaviors() { return builder().draft().behaviors; }
 	};
 	Object object( const char* dark ) { return Object( ::darkOf( dark ) ); } // constructed in place: an import is not copyable
 	bool describeClass( Object& o ) { return ext::lgs::describeClass( o.import, o.node(), o.dark ); }

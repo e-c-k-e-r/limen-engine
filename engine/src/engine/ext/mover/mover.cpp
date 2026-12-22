@@ -110,7 +110,7 @@ namespace {
 				uf::io::Message back;
 				back.input = "Close";
 				back.parameter = uf::io::Parameter::of( (int32_t) run.generation );
-				back.caller = self.getUid();
+				back.caller = self.uid();
 				back.activator = run.activator;
 				run.returnAt = ::now( self ) + m.wait;
 				uf::io::input( self, back, m.wait );
@@ -137,7 +137,7 @@ namespace {
 		size_t by = 0;
 		for ( const auto& event : uf::physics::getCollisionEvents( *body ) ) {
 			auto* other = event.a == body ? event.b : event.a;
-			if ( other && other->object && ( other->collider.category & pod::Collider::CATEGORY_PLAYER ) ) { by = other->object->getUid(); break; }
+			if ( other && other->object && ( other->collider.category & pod::Collider::CATEGORY_PLAYER ) ) { by = other->object->uid(); break; }
 		}
 		if ( !by ) return;
 		// a locked one reports once a second
@@ -316,7 +316,7 @@ void ext::MoverBehavior::initialize( uf::Object& self ) {
 	in( "Close", Kind::NONE, "shuts it", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
 		// its own wait's return; stale after another move
-		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == State::OPEN ) toward( e.as<uf::Object>(), 0.0f, m.run.activator ); return; }
+		if ( msg.caller == e.uid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == State::OPEN ) toward( e.as<uf::Object>(), 0.0f, m.run.activator ); return; }
 		toward( e.as<uf::Object>(), 0.0f, by( msg ) );
 	} );
 	const auto toggle = [=]( uf::Entity& e, const uf::io::Message& msg ) {
@@ -434,7 +434,7 @@ void ext::MoverBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader&
 		uf::io::Message message;
 		message.input = "Close";
 		message.parameter = uf::io::Parameter::of( (int32_t) run.generation );
-		message.caller = self.getUid();
+		message.caller = self.uid();
 		message.activator = run.activator;
 		run.returnAt = ::now( self ) + back;
 		uf::io::input( self, message, back );

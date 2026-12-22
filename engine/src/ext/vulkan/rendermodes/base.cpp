@@ -197,7 +197,7 @@ void ext::vulkan::BaseRenderMode::_record() {
 	{
 		STATIC_THREAD_LOCAL(uf::stl::vector<ext::vulkan::Graphic*>, graphics);
 	
-		auto& scene = uf::scene::getCurrentScene(); 
+		auto& scene = uf::scene::current(); 
 		auto graph = scene.getGraph();
 		for ( auto entity : graph ) {
 			if ( entity->hasComponent<ext::vulkan::Graphics>() ) {

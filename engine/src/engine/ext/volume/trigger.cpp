@@ -78,7 +78,7 @@ namespace {
 			if ( !other || other == &body || !other->object || other->object == &self ) continue;
 			const bool in = event.state != pod::CollisionState::EXIT;
 			auto it = std::find_if( pairs.begin(), pairs.end(), [&]( const Pair& p ) { return p.other == other; } );
-			if ( it == pairs.end() ) pairs.push_back( { other, other->object->getUid(), in, in } );
+			if ( it == pairs.end() ) pairs.push_back( { other, other->object->uid(), in, in } );
 			else { it->in = in; it->seen = it->seen || in; }
 		}
 		for ( const auto& pair : pairs ) if ( pair.in && !::contains( inside, pair.uid ) ) inside.emplace_back( pair.uid );
@@ -187,7 +187,7 @@ void ext::TriggerBehavior::initialize( uf::Object& self ) {
 	in( "Toggle", "enabled if it is not, else disabled", [=]( uf::Entity& e, const uf::io::Message& ) { enable( e, !meta( e ).enabled ); } );
 	in( "TouchTest", "OnTouching if anything is in it, else OnNotTouching", [=]( uf::Entity& e, const uf::io::Message& ) {
 		auto& m = meta( e );
-		if ( m.enabled ) uf::io::fire( e, m.run.touching.empty() ? "OnNotTouching" : "OnTouching", {}, e.getUid() );
+		if ( m.enabled ) uf::io::fire( e, m.run.touching.empty() ? "OnNotTouching" : "OnTouching", {}, e.uid() );
 	} );
 	for ( const auto& [ name, description ] : std::initializer_list<std::pair<const char*, const char*>>{
 		{ "OnStartTouch", "something comes into it" }, { "OnStartTouchAll", "the first comes into it" },

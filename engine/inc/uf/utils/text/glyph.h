@@ -22,10 +22,10 @@ namespace pod {
 
 namespace uf {
 	namespace glyph {
-		pod::TrueTypeFont UF_API initialize( const uf::stl::string& font );
-		uint8_t* UF_API generate( pod::Glyph& glyph, pod::TrueTypeFont& face, uint64_t c, size_t size = 48 );
-		uint8_t* UF_API generate( pod::Glyph& glyph, pod::TrueTypeFont& face, const uf::stl::string& s, size_t size = 48 );
-		uint8_t* UF_API generate( pod::Glyph& glyph, pod::TrueTypeFont& face );
+		ext::truetype::Font UF_API initialize( const uf::stl::string& font );
+		uint8_t* UF_API generate( pod::Glyph& glyph, ext::truetype::Font& face, uint64_t c, size_t size = 48 );
+		uint8_t* UF_API generate( pod::Glyph& glyph, ext::truetype::Font& face, const uf::stl::string& s, size_t size = 48 );
+		uint8_t* UF_API generate( pod::Glyph& glyph, ext::truetype::Font& face );
 
 		void UF_API generateSdf( pod::Glyph& glyph );
 	}

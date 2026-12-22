@@ -43,9 +43,9 @@ namespace impl {
 	}
 }
 
-pod::TrueTypeFont::TrueTypeFont() : info(nullptr) {}
+ext::truetype::Font::Font() = default;
 
-pod::TrueTypeFont::~TrueTypeFont() {
+ext::truetype::Font::~Font() {
 	ext::truetype::destroy( *this );
 }
 
@@ -57,7 +57,7 @@ void ext::truetype::terminate() {
 	impl::fontCache.clear();
 }
 
-bool ext::truetype::initialize( pod::TrueTypeFont& g, const uf::stl::string& filename ) {
+bool ext::truetype::initialize( ext::truetype::Font& g, const uf::stl::string& filename ) {
 	if ( impl::fontCache.find(filename) == impl::fontCache.end() ) {
 		uf::stl::vector<uint8_t> buffer;
 		if ( !uf::io::readAsBuffer( buffer, filename ) ) {
@@ -81,24 +81,24 @@ bool ext::truetype::initialize( pod::TrueTypeFont& g, const uf::stl::string& fil
 	return true;
 }
 
-void ext::truetype::destroy( pod::TrueTypeFont& g ) {
+void ext::truetype::destroy( ext::truetype::Font& g ) {
 	if ( g.info ) {
 		delete static_cast<stbtt_fontinfo*>(g.info);
 		g.info = nullptr;
 	}
 }
 
-void ext::truetype::setPixelSizes( pod::TrueTypeFont& g, size_t height ) {
+void ext::truetype::setPixelSizes( ext::truetype::Font& g, size_t height ) {
 	if ( !g.info ) return;
 	g.scale = stbtt_ScaleForPixelHeight(static_cast<stbtt_fontinfo*>(g.info), static_cast<float>(height));
 }
 
-bool ext::truetype::load( pod::TrueTypeFont& g, uint64_t c ) {
+bool ext::truetype::load( ext::truetype::Font& g, uint64_t c ) {
 	g.current_codepoint = c;
 	return true;
 }
 
-bool ext::truetype::load( pod::TrueTypeFont& g, const uf::stl::string& string ) {
+bool ext::truetype::load( ext::truetype::Font& g, const uf::stl::string& string ) {
 #if UF_USE_DEPRECATED_STRING
 	uint64_t c = string.translate<uf::locale::Utf32>().at(0);
 #else

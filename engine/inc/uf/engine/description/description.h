@@ -174,11 +174,11 @@ namespace uf {
 			Builder& entity( Description&& );
 			Builder& delta( Description&& );
 
-			const Description& description() const { return draft; }
-			Description build() { return std::move( draft ); }
+			const Description& draft() const { return m_draft; }
+			Description build() { return std::move( m_draft ); }
 			const Report& report() const { return notes; }
 		private:
-			Description draft;
+			Description m_draft;
 			Report notes;
 		};
 

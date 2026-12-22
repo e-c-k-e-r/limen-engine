@@ -5,19 +5,19 @@
 
 #if UF_USE_TRUETYPE
 
-uint8_t* uf::glyph::generate( pod::Glyph& glyph, pod::TrueTypeFont& g, uint64_t c, size_t size ) {
+uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g, uint64_t c, size_t size ) {
 	ext::truetype::setPixelSizes( g, size );
 	if ( !ext::truetype::load( g, c ) ) return NULL;
 	return uf::glyph::generate( glyph, g );
 }
 
-uint8_t* uf::glyph::generate( pod::Glyph& glyph, pod::TrueTypeFont& g, const uf::stl::string& s, size_t size ) {
+uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g, const uf::stl::string& s, size_t size ) {
 	ext::truetype::setPixelSizes( g, size );
 	if ( !ext::truetype::load( g, s ) ) return NULL;
 	return uf::glyph::generate( glyph, g );
 }
 
-uint8_t* uf::glyph::generate( pod::Glyph& glyph, pod::TrueTypeFont& g ) {
+uint8_t* uf::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g ) {
 	if ( !g.info ) return nullptr;
 	stbtt_fontinfo* info = static_cast<stbtt_fontinfo*>(g.info);
 	int c = static_cast<int>(g.current_codepoint);

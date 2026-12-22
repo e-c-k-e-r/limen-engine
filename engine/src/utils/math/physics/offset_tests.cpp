@@ -9,7 +9,7 @@ namespace {
 		auto saved = uf::physics::settings;
 		Rest result;
 		{
-			pod::World world;
+			uf::physics::World world;
 			world.gravity = { 0, -9.81f, 0 };
 			uf::Object floorObject, boxObject;
 			auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );

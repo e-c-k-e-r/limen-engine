@@ -23,7 +23,7 @@ namespace {
 		~Restore() {
 			uf::controller::list() = devices;
 			uf::settings::Changed changed; changed.name = "input.binds";
-			uf::hooks.call( "settings:Changed", changed );
+			uf::hook::call( "settings:Changed", changed );
 		}
 	};
 	// a frame of the binds: the actions they hold now

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-uint32_t uf::physics::addMedium( pod::World& world, const pod::Medium& medium ) {
+uint32_t uf::physics::addMedium( uf::physics::World& world, const pod::Medium& medium ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
 	pod::Medium added = medium;
 	added.id = world.media.next++;
@@ -14,12 +14,12 @@ uint32_t uf::physics::addMedium( uf::Object& object, pod::Medium medium ) {
 	medium.owner = &object;
 	return uf::physics::addMedium( uf::physics::getWorld(), medium );
 }
-void uf::physics::removeMedium( pod::World& world, uint32_t id ) {
+void uf::physics::removeMedium( uf::physics::World& world, uint32_t id ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
 	auto& list = world.media.list;
 	list.erase( std::remove_if( list.begin(), list.end(), [&]( const pod::Medium& m ) { return m.id == id; } ), list.end() );
 }
-void uf::physics::removeMedia( pod::World& world, const void* owner ) {
+void uf::physics::removeMedia( uf::physics::World& world, const void* owner ) {
 	std::lock_guard<std::mutex> lock( world.media.mutex );
 	auto& list = world.media.list;
 	list.erase( std::remove_if( list.begin(), list.end(), [&]( const pod::Medium& m ) { return m.owner == owner; } ), list.end() );
@@ -43,8 +43,8 @@ bool uf::physics::findLadder( const pod::PhysicsBody& body, float reach, pod::Me
 	}
 	return found;
 }
-bool uf::physics::waterAt( const pod::World& world, const pod::Vector3f& point, pod::Medium& out, float above ) {
-	std::lock_guard<std::mutex> lock( const_cast<pod::World&>( world ).media.mutex );
+bool uf::physics::waterAt( const uf::physics::World& world, const pod::Vector3f& point, pod::Medium& out, float above ) {
+	std::lock_guard<std::mutex> lock( const_cast<uf::physics::World&>( world ).media.mutex );
 	bool found = false;
 	for ( const auto& m : world.media.list ) {
 		if ( m.kind != pod::Medium::WATER ) continue;

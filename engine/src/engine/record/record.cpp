@@ -14,7 +14,7 @@ void uf::record::Writer::entity( size_t uid ) {
 	if ( !found ) { varint( 0 ); return; } // none, or gone
 	const auto id = uf::description::idOf( *found );
 	if ( id.empty() || !references ) {
-		if ( references && references->unsaid.empty() ) references->unsaid = FMT_FORMAT( "a reference to {}, which has no persistent ID", found->getName() );
+		if ( references && references->unsaid.empty() ) references->unsaid = FMT_FORMAT( "a reference to {}, which has no persistent ID", found->name() );
 		varint( 0 );
 		return;
 	}

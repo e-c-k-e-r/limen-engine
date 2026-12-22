@@ -627,7 +627,7 @@ static uf::StaticInitialization misGraphReader( []{ uf::graph::registerReader( {
 // one texture of a loaded mission: `mission.mis#texture/<name>`, named as its materials are
 // registered after the graph reader, so a mission without a selector is still a graph
 static uf::StaticInitialization misTextureLoader( []{
-	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "mis" }, []( uf::Image& image, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "mis" }, []( pod::Image& image, uf::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "texture/" ) ) return false;
 		std::shared_ptr<::DarkMission> mission;
 		{

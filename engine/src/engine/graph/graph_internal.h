@@ -47,10 +47,10 @@ namespace graphdetail {
 	pod::ImageTexture& putImage( uf::graph::Resources& resources, const uf::stl::string& name, uf::renderer::TextureKind kind );
 
 	void widenIndices( uf::Mesh& mesh );
-	uf::Image halvedTimes( const uf::Image& image, int times ); // a streamed image's detail level
+	pod::Image halvedTimes( const pod::Image& image, int times ); // a streamed image's detail level
 	// the image the renderer gets, halved `detail` times; with caps.dtex and a plain image, converted as an export would by ext::texconv::dreamcast
 	// without a converter only the Dreamcast's size; `scratch` holds a converted result
-	const uf::Image& drawnImage( const uf::Image& image, const uf::renderer::TextureDesc& desc, int detail, uf::Image& scratch );
+	const pod::Image& drawnImage( const pod::Image& image, const uf::renderer::TextureDesc& desc, int detail, pod::Image& scratch );
 
 	// a saved name as the reader names it: under its key, but uf::graph::Manifest::shared ones
 	using Keyed = std::function<uf::stl::string( const uf::stl::string& )>;

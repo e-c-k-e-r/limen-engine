@@ -99,9 +99,9 @@ TEST(Lightmap_AChangeOfALightRecompositesTheTilesThatHaveIt, {
 		uf::lightmap::composite( *tile, layers, out.data() );
 		for ( uint32_t y = 0; y < 2; ++y ) std::memcpy( &atlas[( ( tile->coord.y + y ) * width + tile->coord.x ) * 4], &out[y * 8], 8 );
 	}
-	image.loadFromBuffer( atlas.data(), { (unsigned) width, (unsigned) height }, 8, 4 );
+	uf::image::load( image, atlas.data(), { (unsigned) width, (unsigned) height }, 8, 4 );
 	layers.atlases["atlas"] = { a, b };
-	auto texel = [&]( size_t x, size_t y ) { return uf::quant::decodeRGBE( image.getPixelsPtr() + ( y * width + x ) * 4 ); };
+	auto texel = [&]( size_t x, size_t y ) { return uf::quant::decodeRGBE( image.pixels.data() + ( y * width + x ) * 4 ); };
 
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.4f, 0.01f );
 	EXPECT_NEAR( texel( 5, 1 ).x, 0.4f, 0.01f );
@@ -114,7 +114,7 @@ TEST(Lightmap_AChangeOfALightRecompositesTheTilesThatHaveIt, {
 	EXPECT_NEAR( texel( 1, 1 ).x, 0.1f, 0.01f );
 	EXPECT_NEAR( texel( 2, 2 ).x, 0.1f, 0.01f );
 	EXPECT_NEAR( texel( 5, 1 ).x, 0.4f, 0.01f );
-	EXPECT_EQ( (int) image.getPixelsPtr()[3], 0 ); // padding stays empty
+	EXPECT_EQ( (int) image.pixels.data()[3], 0 ); // padding stays empty
 
 	// the same level again, or no update: nothing more recomposited
 	uf::graph::setLightLevel( store, 5, 0.0f );
@@ -144,7 +144,7 @@ TEST(Lightmap_TheStylesTheEngineRunsFollowTheirPatterns, {
 	auto& store = uf::graph::storeOf( import );
 	auto& resources = store.getComponent<uf::graph::Resources>();
 	auto& layers = store.getComponent<pod::LightLayers>();
-	resources.images["atlas"].data.loadFromBuffer( uf::stl::vector<uint8_t>( 16, 0 ).data(), { 2, 2 }, 8, 4 );
+	uf::image::load( resources.images["atlas"].data, uf::stl::vector<uint8_t>( 16, 0 ).data(), { 2, 2 }, 8, 4 );
 	layers.atlases["atlas"] = { tileOf( 0, 0, 2, 2, 0.1f, 9, 0.3f ) };
 	layers.presetStyles = true;
 	uf::graph::updateLightmaps( layers, resources, false );

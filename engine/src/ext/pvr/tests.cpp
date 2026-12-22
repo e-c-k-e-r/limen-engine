@@ -490,7 +490,7 @@ TEST(PVRBackend_WorldTextOutlinesAndFills, {
 		const uint8_t a = d < 4 ? 255 : d < 6 ? 102 : 0;
 		uint8_t* p = &rgba[( y * 16 + x ) * 4]; p[0] = p[1] = p[2] = a; p[3] = a;
 	}
-	uf::Image atlas; atlas.loadFromBuffer( rgba, { 16, 16 }, 8, 4 );
+	pod::Image atlas; uf::image::load( atlas, rgba, { 16, 16 }, 8, 4 );
 	uf::renderer::TextureDesc desc; desc.usage = uf::renderer::TextureUsage::COVERAGE; desc.filter = uf::renderer::TextureFilter::NEAREST;
 	const auto id = ext::pvr::createTexture( atlas, desc );
 
@@ -519,10 +519,10 @@ TEST(PVRBackend_WorldTextOutlinesAndFills, {
 })
 
 namespace {
-	uf::Image solid( uint8_t r, uint8_t g, uint8_t b ) {
+	pod::Image solid( uint8_t r, uint8_t g, uint8_t b ) {
 		uf::stl::vector<uint8_t> rgba( 8 * 8 * 4, 255 );
 		for ( size_t i = 0; i < rgba.size(); i += 4 ) { rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; }
-		uf::Image image; image.loadFromBuffer( rgba, { 8, 8 }, 8, 4 );
+		pod::Image image; uf::image::load( image, rgba, { 8, 8 }, 8, 4 );
 		return image;
 	}
 	// the middle of a frame of a quad 2 m ahead of the eye, its UVs across it, drawn with a white material whose base colour is `albedo` (a scene's images)

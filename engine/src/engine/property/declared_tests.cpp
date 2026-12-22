@@ -194,9 +194,9 @@ TEST(PropertyDeclared_AnEntityPropertyIsAnObjectToItsScript, {
 	if ( !result.valid() ) { sol::error err = result; UF_MSG_ERROR( "{}", err.what() ); return; }
 	EXPECT_TRUE( result.get<sol::object>( 0 ).get_type() == sol::type::lua_nil );
 	EXPECT_TRUE( result.get<bool>( 1 ) );
-	EXPECT_TRUE( (size_t) result.get<double>( 2 ) == target.getUid() );
+	EXPECT_TRUE( (size_t) result.get<double>( 2 ) == target.uid() );
 	EXPECT_FALSE( result.get<bool>( 3 ) );
-	EXPECT_TRUE( uf::property::get( entity, "zzaim.at" ).as<uint64_t>( 0 ) == (uint64_t) target.getUid() );
+	EXPECT_TRUE( uf::property::get( entity, "zzaim.at" ).as<uint64_t>( 0 ) == (uint64_t) target.uid() );
 	result = lua.safe_script( "local aim = ent:properties( 'zzaim' ); aim.at = nil; return aim.at", env, sol::script_pass_on_error );
 	EXPECT_TRUE( result.valid() && result.get<sol::object>( 0 ).get_type() == sol::type::lua_nil );
 })

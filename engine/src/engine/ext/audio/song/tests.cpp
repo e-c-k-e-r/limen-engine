@@ -9,8 +9,8 @@
 
 // a song plays its sections in turn as its events go: "begin" once the player is found, the likely next queued, a section repeated its loop count,
 // its end event queued after it, a theme's event as the player enters a marker (`test Song`)
-TEST_WHEN(Song_ItsSectionsPlayAsItsEventsGoAndAsThePlayerComesIntoAPlace, !uf::scene::scenes.empty() && !uf::scene::getCurrentScene().findByName( "Player" ), {
-	auto& scene = uf::scene::getCurrentScene();
+TEST_WHEN(Song_ItsSectionsPlayAsItsEventsGoAndAsThePlayerComesIntoAPlace, !uf::scene::scenes.empty() && !uf::scene::current().findByName( "Player" ), {
+	auto& scene = uf::scene::current();
 	auto* player = new uf::Object;
 	scene.addChild( *player );
 	player->setName( "Player" );
@@ -26,7 +26,7 @@ TEST_WHEN(Song_ItsSectionsPlayAsItsEventsGoAndAsThePlayerComesIntoAPlace, !uf::s
 			{ "samples": [ "Danger" ] }
 		] } }, "markers": [ { "position": [ 10, 0, 0 ], "radius": 2, "theme": "DANGER" } ] } })" ) );
 	uf::description::describe( *song, description );
-	uf::instantiator::bind( "SongBehavior", *song );
+	uf::instantiator::attach( "SongBehavior", *song );
 	song->initialize();
 	uf::stl::vector<uf::stl::string> played, queued; // its emitter's requests, hooks named by its uid, set once initialized
 	song->addHook( "sound:PlayTrack.%UID%", [&]( ext::AudioEmitterBehavior::Track& track ){ played.emplace_back( track.filename ); } );

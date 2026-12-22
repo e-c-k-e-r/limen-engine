@@ -7,42 +7,42 @@ TEST(Entity_UidIndexFindsLiveEntities, {
 	uf::Object a, b;
 	EXPECT_TRUE( uf::Entity::find( 0 ) == NULL );
 	a.setUid(); b.setUid();
-	EXPECT_TRUE( a.getUid() != 0 );
-	EXPECT_TRUE( a.getUid() != b.getUid() );
-	EXPECT_TRUE( uf::Entity::find( a.getUid() ) == &a );
-	EXPECT_TRUE( uf::Entity::find( b.getUid() ) == &b );
-	EXPECT_TRUE( uf::Entity::globalFindByUid( a.getUid() ) == &a );
-	EXPECT_TRUE( uf::Entity::alive( &a, a.getUid() ) );
-	EXPECT_FALSE( uf::Entity::alive( &a, b.getUid() ) );
+	EXPECT_TRUE( a.uid() != 0 );
+	EXPECT_TRUE( a.uid() != b.uid() );
+	EXPECT_TRUE( uf::Entity::find( a.uid() ) == &a );
+	EXPECT_TRUE( uf::Entity::find( b.uid() ) == &b );
+	EXPECT_TRUE( uf::Entity::globalFindByUid( a.uid() ) == &a );
+	EXPECT_TRUE( uf::Entity::alive( &a, a.uid() ) );
+	EXPECT_FALSE( uf::Entity::alive( &a, b.uid() ) );
 	EXPECT_FALSE( uf::Entity::alive( &a, 0 ) );
-	EXPECT_FALSE( uf::Entity::alive( NULL, a.getUid() ) );
+	EXPECT_FALSE( uf::Entity::alive( NULL, a.uid() ) );
 	a.unsetUid(); b.unsetUid();
 })
 
 TEST(Entity_UidIsGoneWithItsEntity, {
 	uf::Object a;
 	a.setUid();
-	auto uid = a.getUid();
+	auto uid = a.uid();
 	auto* pointer = &a;
 	a.unsetUid();
-	EXPECT_EQ( a.getUid(), 0 );
+	EXPECT_EQ( a.uid(), 0 );
 	EXPECT_TRUE( uf::Entity::find( uid ) == NULL );
 	EXPECT_FALSE( uf::Entity::alive( pointer, uid ) );
 	// a new entity never takes the old uid, so a stale (pointer, uid) pair can't match
 	a.setUid();
-	EXPECT_TRUE( a.getUid() != uid );
+	EXPECT_TRUE( a.uid() != uid );
 	EXPECT_FALSE( uf::Entity::alive( pointer, uid ) );
-	EXPECT_TRUE( uf::Entity::alive( pointer, a.getUid() ) );
+	EXPECT_TRUE( uf::Entity::alive( pointer, a.uid() ) );
 	a.unsetUid();
 })
 
 TEST(Entity_SettingAUidTwiceDoesNotLeaveTheOldOne, {
 	uf::Object a;
 	a.setUid();
-	auto first = a.getUid();
+	auto first = a.uid();
 	a.setUid();
 	EXPECT_TRUE( uf::Entity::find( first ) == NULL );
-	EXPECT_TRUE( uf::Entity::find( a.getUid() ) == &a );
+	EXPECT_TRUE( uf::Entity::find( a.uid() ) == &a );
 	a.unsetUid();
 	a.unsetUid(); // twice is fine
 })
@@ -68,7 +68,7 @@ namespace {
 	size_t destroys = 0, destroyedUid = 0;
 	pod::Behavior counting() {
 		pod::Behavior b{ .type = TYPE(CountsDestroys), .traits = { .ticks = false, .renders = false } };
-		b.destroy = []( uf::Object& self ){ ++::destroys; ::destroyedUid = self.getUid(); };
+		b.destroy = []( uf::Object& self ){ ++::destroys; ::destroyedUid = self.uid(); };
 		return b;
 	}
 	uf::Object& countedObject() {
@@ -100,11 +100,11 @@ TEST(Entity_ATakenOutEntityIsFreedTheFrameAfter, {
 // gone to a lookup when taken out, its uid kept for every behavior's destroy (the first one's used to unset it for the rest)
 TEST(Entity_ATakenOutEntityIsNotFoundButKeepsItsUid, {
 	auto& a = ::countedObject();
-	const auto uid = a.getUid();
+	const auto uid = a.uid();
 	a.queueDeletion();
 	EXPECT_TRUE( uf::Entity::find( uid ) == NULL );
 	EXPECT_FALSE( uf::Entity::alive( &a, uid ) );
-	EXPECT_EQ( a.getUid(), uid );
+	EXPECT_EQ( a.uid(), uid );
 	::destroyedUid = 0;
 	uf::instantiator::collect();
 	uf::instantiator::collect();
@@ -117,7 +117,7 @@ TEST(Entity_WhatIsUnderOneFreedIsTakenOutToo, {
 	auto& a = ::countedObject();
 	auto& b = ::countedObject();
 	a.addChild( b );
-	const auto uid = b.getUid();
+	const auto uid = b.uid();
 	uf::instantiator::free( &a );
 	EXPECT_EQ( ::destroys, 1 );
 	EXPECT_TRUE( uf::Entity::find( uid ) == NULL ); // (taken out)
@@ -132,7 +132,7 @@ TEST(Entity_NewAndDeleteDestructOnce, {
 	auto* e = new uf::Object;
 	e->setUid();
 	e->addBehavior( ::counting() );
-	const auto uid = e->getUid();
+	const auto uid = e->uid();
 	delete e;
 	EXPECT_EQ( ::destroys, 1 );
 	EXPECT_TRUE( uf::Entity::find( uid ) == NULL );

@@ -27,7 +27,7 @@ namespace impl {
 	};
 	uf::stl::vector<impl::Text> texts;
 	uf::stl::vector<uf::renderer::WorldGlyph> labels; // the frame's
-	uf::Atlas textAtlas;
+	pod::Atlas textAtlas;
 	uf::renderer::TextureId atlas = 0; // created with the first text
 
 	pod::GlyphSettings textSettings = {
@@ -222,7 +222,7 @@ void uf::debug::drawTexts( float dt ) {
 
 	uf::stl::vector<pod::GlyphBox> textLayout;
 	// pre-init with ASCII characters
-	if ( !impl::textAtlas.generated() ) {
+	if ( impl::textAtlas.image.pixels.empty() ) {
 		uf::stl::string ascii = "";
 		for ( char c = 32; c < 127; ++c ) ascii += c;
 		auto tokens = uf::glyph::parseTextTokens( ascii, {0,0,0,0} );
@@ -238,13 +238,13 @@ void uf::debug::drawTexts( float dt ) {
 	}
 	const bool dirty = uf::glyph::generateAtlas( textLayout, impl::textSettings, impl::textAtlas );
 	if ( dirty || !impl::atlas ) {
-		if ( impl::atlas ) uf::renderer::updateTexture( impl::atlas, impl::textAtlas.getAtlas() );
-		else impl::atlas = uf::renderer::createTexture( impl::textAtlas.getAtlas() );
+		if ( impl::atlas ) uf::renderer::updateTexture( impl::atlas, impl::textAtlas.image );
+		else impl::atlas = uf::renderer::createTexture( impl::textAtlas.image );
 	}
 	for ( size_t i = seeded; i < textLayout.size(); ++i ) {
 		const auto& g = textLayout[i];
 		const auto hash = FMT_FORMAT( "{}", uf::glyph::hashSettings( g.code, impl::textSettings ) );
-		const auto a = impl::textAtlas.mapUv( pod::Vector2f{ 0, 0 }, hash ), b = impl::textAtlas.mapUv( pod::Vector2f{ 1, 1 }, hash );
+		const auto a = uf::atlas::mapUv( impl::textAtlas, pod::Vector2f{ 0, 0 }, hash ), b = uf::atlas::mapUv( impl::textAtlas, pod::Vector2f{ 1, 1 }, hash );
 		impl::labels.emplace_back( uf::renderer::WorldGlyph{ g.anchor, { g.box.x, g.box.y, g.box.w, g.box.h }, { a.x, a.y, b.x, b.y }, g.color } );
 	}
 }

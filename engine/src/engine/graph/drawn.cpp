@@ -42,7 +42,7 @@ namespace {
 	uf::renderer::DrawState stateOf( uf::Object& root, uf::Object& entity, const uf::stl::vector<pod::Primitive>& primitives ) {
 		const auto& materials = uf::graph::ofHolder<uf::graph::Resources>( root ).materials;
 		const auto& defaults = uf::graph::drawDefaultsOf( root );
-		const auto& name = entity.getName();
+		const auto& name = entity.name();
 		const auto& overrides = entity.getComponent<pod::Drawable>().overrides;
 
 		uf::renderer::DrawState state;

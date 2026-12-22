@@ -59,7 +59,7 @@ namespace impl {
 	}
 }
 
-pod::FT_Glyph::~FT_Glyph() {
+ext::freetype::Glyph::~Glyph() {
 	ext::freetype::destroy( *this );
 }
 
@@ -75,7 +75,7 @@ void ext::freetype::terminate() {
 	impl::ftCache.clear();
 }
 
-bool ext::freetype::initialize( pod::FT_Glyph& g, const uf::stl::string& filename ) {
+bool ext::freetype::initialize( ext::freetype::Glyph& g, const uf::stl::string& filename ) {
 	// yucky yuck
 	if ( impl::ftCache.find(filename) == impl::ftCache.end() ) {
 		uf::stl::vector<uint8_t> buffer;
@@ -97,29 +97,29 @@ bool ext::freetype::initialize( pod::FT_Glyph& g, const uf::stl::string& filenam
 	}
 	return true;
 }
-void ext::freetype::destroy( pod::FT_Glyph& g ) {
+void ext::freetype::destroy( ext::freetype::Glyph& g ) {
 	FT_Done_Face( g.face );
 }
 
-void ext::freetype::setPixelSizes( pod::FT_Glyph& g, size_t height ) {
+void ext::freetype::setPixelSizes( ext::freetype::Glyph& g, size_t height ) {
 	FT_Set_Pixel_Sizes( g.face, 0, height );
 }
-void ext::freetype::setPixelSizes( pod::FT_Glyph& g, size_t width, size_t height ) {
+void ext::freetype::setPixelSizes( ext::freetype::Glyph& g, size_t width, size_t height ) {
 	FT_Set_Pixel_Sizes( g.face, width, height );
 }
 
-void ext::freetype::setRenderMode( pod::FT_Glyph& g, FT_Render_Mode mode ) {
+void ext::freetype::setRenderMode( ext::freetype::Glyph& g, FT_Render_Mode mode ) {
 	FT_Render_Glyph( g.face->glyph, mode );
 }
 
-bool ext::freetype::load( pod::FT_Glyph& g, uint64_t c ) {
+bool ext::freetype::load( ext::freetype::Glyph& g, uint64_t c ) {
 	if ( auto error = FT_Load_Char(g.face, c, FT_LOAD_RENDER) ) {
 		UF_MSG_ERROR("FreeType failed to load glyph '{}': {}", c, impl::error( error ));
 		return false;
 	}
 	return true;
 }
-bool ext::freetype::load( pod::FT_Glyph& g, const uf::stl::string& string ) {
+bool ext::freetype::load( ext::freetype::Glyph& g, const uf::stl::string& string ) {
 #if UF_USE_DEPRECATED_STRING
 	uint64_t c = string.translate<uf::locale::Utf32>().at(0);
 #else

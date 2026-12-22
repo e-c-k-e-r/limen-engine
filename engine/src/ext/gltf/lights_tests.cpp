@@ -27,7 +27,7 @@ TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
 	std::remove( path.c_str() );
 	EXPECT_TRUE( import.model->nodes.size() == 3 );
 	if ( import.model->nodes.size() == 3 ) {
-		const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { import.model->nodes[i].description.get() }, name, out ); };
+		const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { import.model->nodes[i].description }, name, out ); };
 		using ext::LightBehavior::POINT, ext::LightBehavior::SPOT, ext::LightBehavior::DIRECTIONAL;
 		ext::LightBehavior::Type type = ext::LightBehavior::NONE;
 		float range = 0.0f, power = 0.0f, outer = 0.0f, inner = 0.0f;

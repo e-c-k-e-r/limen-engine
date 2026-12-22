@@ -113,7 +113,7 @@ bool uf::graph::rewriteMaterial( const uf::stl::string& path, const pod::Materia
 	return writer.write( path );
 }
 
-bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>>& images, const pod::Vector2f& size ) {
+bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material& material, const uf::stl::vector<std::pair<uf::stl::string, const pod::Image*>>& images, const pod::Vector2f& size ) {
 	uf::pack::Writer writer;
 	uf::pack::Manifest manifest;
 	manifest.root = "material.bin";
@@ -127,7 +127,7 @@ bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material&
 		for ( const auto& s : uf::graph::materialTextures() ) if ( name == s.name ) slot = &s;
 		if ( !slot ) continue;
 		uf::stl::vector<uint8_t> png;
-		image->save( png );
+		uf::image::save( *image, png );
 		if ( png.empty() ) continue;
 		written.*slot->index = 0;
 		writer.add( name + ".png", png );
@@ -144,16 +144,16 @@ bool uf::graph::writeMaterial( const uf::stl::string& path, const pod::Material&
 }
 
 // the same rule as ext::texconv::dreamcast
-uf::stl::string uf::graph::dtexFormatOf( const uf::Image& image, const uf::stl::string& name ) {
+uf::stl::string uf::graph::dtexFormatOf( const pod::Image& image, const uf::stl::string& name ) {
 #if UF_USE_DC_TEXCONV
 	const bool lightmap = ext::texconv::lightmapOf( image, name );
-	return ext::texconv::dreamcastFormat( lightmap ? image : image.scale( ext::texconv::dreamcastSize( image, false ), "linear" ), lightmap );
+	return ext::texconv::dreamcastFormat( lightmap ? image : uf::image::scale( image, ext::texconv::dreamcastSize( image, false ), "linear" ), lightmap );
 #else
 	return "";
 #endif
 }
 
-bool uf::graph::dtexOf( const uf::Image& image, const uf::stl::string& name, uf::stl::vector<uint8_t>& out, uf::stl::string& format ) {
+bool uf::graph::dtexOf( const pod::Image& image, const uf::stl::string& name, uf::stl::vector<uint8_t>& out, uf::stl::string& format ) {
 #if UF_USE_DC_TEXCONV
 	format = uf::graph::dtexFormatOf( image, name );
 	out.clear();

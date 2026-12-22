@@ -45,9 +45,9 @@ namespace {
 	// its camera's projection from its lens: an ortho box, or its fov over its size, 0: the window's
 	void projected( uf::Object& self ) {
 		const auto& lens = self.getComponent<ext::PlayerCameraBehavior::Metadata>().lens;
-		auto& camera = self.getComponent<uf::Camera>();
+		auto& camera = self.getComponent<pod::Camera>();
 		if ( lens.ortho ) {
-			camera.setProjection( uf::matrix::orthographic( lens.left, lens.right, lens.bottom, lens.top, lens.nearPlane, lens.farPlane ) );
+			uf::camera::projection( camera, uf::matrix::orthographic( lens.left, lens.right, lens.bottom, lens.top, lens.nearPlane, lens.farPlane ) );
 		} else {
 			float fov = lens.fov * (3.14159265358f / 180.0f);
 			pod::Vector2f range = lens.clip;
@@ -60,15 +60,15 @@ namespace {
 		#endif
 		#if UF_USE_OPENVR
 			if ( ext::openvr::enabled ) {
-				camera.setProjection( ext::openvr::hmdProjectionMatrix(0, range.x, range.y), 0 );
-				camera.setProjection( ext::openvr::hmdProjectionMatrix(1, range.x, range.y), 1 );
+				uf::camera::projection( camera, ext::openvr::hmdProjectionMatrix(0, range.x, range.y), 0 );
+				uf::camera::projection( camera, ext::openvr::hmdProjectionMatrix(1, range.x, range.y), 1 );
 			} else
 		#endif
 			{
-				camera.setProjection( uf::matrix::perspective( fov, raidou, range.x, range.y ) );
+				uf::camera::projection( camera, uf::matrix::perspective( fov, raidou, range.x, range.y ) );
 			}
 		}
-		camera.update();
+		uf::camera::update( camera );
 	}
 }
 
@@ -80,10 +80,10 @@ void ext::PlayerCameraBehavior::initialize( uf::Object& self ) {
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& metadata = this->getComponent<ext::PlayerCameraBehavior::Metadata>();
 
-	auto& camera = this->getComponent<uf::Camera>();
-	auto& cameraTransform = camera.getTransform();
+	auto& camera = this->getComponent<pod::Camera>();
+	auto& cameraTransform = camera.transform;
 
-	camera.setStereoscopic(true);
+	camera.stereoscopic = true;
 
 	uf::description::load( self, metadata );
 
@@ -106,8 +106,8 @@ void ext::PlayerCameraBehavior::initialize( uf::Object& self ) {
 void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::PlayerCameraBehavior::Metadata>();
 	auto& transform = this->getComponent<pod::Transform<>>();
-	auto& camera = this->getComponent<uf::Camera>();
-	auto& cameraTransform = camera.getTransform();
+	auto& camera = this->getComponent<pod::Camera>();
+	auto& cameraTransform = camera.transform;
 
 	auto axes = uf::transform::axes(transform);
 	auto cameraAxes = uf::transform::axes(cameraTransform);
@@ -117,7 +117,7 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 		float raidou = (float) uf::renderer::settings::width / (float) uf::renderer::settings::height;
 		pod::Vector2f range = metadata.lens.clip;
 
-		camera.setProjection(uf::matrix::perspective(fov, raidou, range.x, range.y));
+		uf::camera::projection( camera, uf::matrix::perspective(fov, raidou, range.x, range.y) );
 	}
 
 	if ( this->hasComponent<ext::PlayerInputBehavior::Metadata>() ) {
@@ -218,22 +218,22 @@ void ext::PlayerCameraBehavior::tick( uf::Object& self ) {
 	}
 
 
-	camera.update();
+	uf::camera::update( camera );
 }
 
 void ext::PlayerCameraBehavior::render( uf::Object& self ) {}
 void ext::PlayerCameraBehavior::destroy( uf::Object& self ) {}
 #undef this
 void ext::PlayerCameraBehavior::Metadata::pack( uf::Object& self, uf::record::Writer& writer ) {
-	if ( !self.hasComponent<uf::Camera>() ) return;
-	writer.quat( self.getComponent<uf::Camera>().getTransform().orientation );
+	if ( !self.hasComponent<pod::Camera>() ) return;
+	writer.quat( self.getComponent<pod::Camera>().transform.orientation );
 	writer.vec3( limit.current );
 }
 void ext::PlayerCameraBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader& reader ) {
 	const auto orientation = reader.quat();
 	const auto current = reader.vec3();
-	if ( !reader.ok() || !self.hasComponent<uf::Camera>() ) return;
-	self.getComponent<uf::Camera>().getTransform().orientation = orientation;
+	if ( !reader.ok() || !self.hasComponent<pod::Camera>() ) return;
+	self.getComponent<pod::Camera>().transform.orientation = orientation;
 	limit.current = current;
 	queued = {}; // (a look still to come is not the saved one's)
 }
@@ -266,9 +266,9 @@ namespace {
 	// a property change: its camera's projection, its camera's mount
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::PlayerCameraBehavior::Metadata>();
-		if ( !self.hasComponent<uf::Camera>() ) return;
+		if ( !self.hasComponent<pod::Camera>() ) return;
 		if ( property.changes & ext::PlayerCameraBehavior::EYE ) {
-			auto& cameraTransform = self.getComponent<uf::Camera>().getTransform();
+			auto& cameraTransform = self.getComponent<pod::Camera>().transform;
 			cameraTransform.position = metadata.eye.position;
 			cameraTransform.scale = metadata.eye.scale;
 			cameraTransform.reference = metadata.fixed ? NULL : &self.getComponent<pod::Transform<>>();

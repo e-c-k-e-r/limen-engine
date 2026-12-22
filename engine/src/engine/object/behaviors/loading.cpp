@@ -11,12 +11,12 @@ UF_BEHAVIOR_TRAITS_CPP(uf::LoadingBehavior, ticks = true, renders = false, threa
 #define this (&self)
 void uf::LoadingBehavior::initialize( uf::Object& self ) {
 	this->addHook( "system:Load.Finished.%UID%", [&](){
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto& parent = this->getParent();
 		auto& metadata = this->getComponent<uf::ObjectBehavior::Metadata>();
 
 		if ( !metadata.system.loaded ) {
-			UF_MSG_ERROR("invalid hook invocation: system:Load.Finished: {}", this->getUid());
+			UF_MSG_ERROR("invalid hook invocation: system:Load.Finished: {}", this->uid());
 			return;
 		}
 
@@ -24,7 +24,7 @@ void uf::LoadingBehavior::initialize( uf::Object& self ) {
 		this->removeBehavior(pod::Behavior{.type = TYPE(uf::LoadingBehavior::Metadata)});
 
 		// 
-		if ( parent.getUid() == scene.getUid() ) return;
+		if ( parent.uid() == scene.uid() ) return;
 
 		// re-parent to main scene
 		scene.moveChild(*this);

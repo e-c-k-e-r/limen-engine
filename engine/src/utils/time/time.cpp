@@ -1,11 +1,11 @@
 #include <uf/utils/time/time.h> // time(r)
 
 namespace {
-	uf::Time<> zero = spec::time::getTime(); 	// Program epoch, used for getting time deltas (without uf::Timer)
+	pod::Time<> zero = spec::time::getTime(); 	// Program epoch, used for getting time deltas (without pod::Timer)
 }
-// extern UF_API uf::Timer<> timer; 				// System timer, used for getting time deltas
+// extern UF_API pod::Timer<> clock; 				// System timer, used for getting time deltas
 
-uf::Timer<> uf::time::timer;
+pod::Timer<> uf::time::clock;
 size_t uf::time::frame = 0;
 double uf::time::current = 0;
 double uf::time::previous = 0;
@@ -16,7 +16,3 @@ double uf::time::simulation::previous = 0;
 float uf::time::simulation::delta = 0;
 bool uf::time::simulation::paused = false;
 uint32_t uf::time::simulation::steps = 0;
-
-size_t uf::time::time() {
-	return spec::time::unixTime();
-}

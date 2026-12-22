@@ -37,7 +37,7 @@ namespace {
 	uf::stl::vector<uf::renderer::TextureId> unused;
 	bool valid( uf::renderer::TextureId id ) { return id > 0 && id < ::textures.size() && ::textures[id].live; }
 	// layers, or a cube's 6 faces, are stacked down the image
-	void load( Entry& entry, const uf::Image& image ) {
+	void load( Entry& entry, const pod::Image& image ) {
 		const auto& desc = entry.desc;
 		entry.texture = ext::vulkan::Texture2D{};
 		const auto filter = desc.filter == uf::renderer::TextureFilter::NEAREST ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
@@ -46,18 +46,18 @@ namespace {
 		entry.texture.sampler.descriptor.addressMode.u = entry.texture.sampler.descriptor.addressMode.v = entry.texture.sampler.descriptor.addressMode.w = address;
 		entry.texture.srgb = desc.srgb;
 		if ( !desc.mips ) entry.texture.mips = 0;
-		const auto size = image.getDimensions();
+		const auto size = image.size;
 		if ( desc.kind == uf::renderer::TextureKind::FLAT && desc.layers <= 1 && size.x > 1 && size.y == 1 ) {
 			// a one-row image would load as 1d, which the table's 2d slots cannot hold; the row doubled samples the same
-			auto pixels = image.getPixels();
-			pixels.insert( pixels.end(), image.getPixels().begin(), image.getPixels().end() );
-			uf::Image twice;
-			twice.loadFromBuffer( pixels, { size.x, 2 }, image.getBpp() / std::max<size_t>( 1, image.getChannels() ), image.getChannels() );
+			auto pixels = image.pixels;
+			pixels.insert( pixels.end(), image.pixels.begin(), image.pixels.end() );
+			pod::Image twice;
+			uf::image::load( twice, pixels, { size.x, 2 }, image.bpp / std::max<size_t>( 1, image.channels ), image.channels );
 			return entry.texture.loadFromImage( twice );
 		}
 		if ( desc.layers <= 1 || size.y % desc.layers != 0 ) return entry.texture.loadFromImage( image );
-		uf::Image layered; // one layer high; the texture takes desc.layers of them, 6 for a cube
-		layered.loadFromBuffer( image.getPixels(), { size.x, size.y / desc.layers }, image.getBpp() / std::max<size_t>( 1, image.getChannels() ), image.getChannels() );
+		pod::Image layered; // one layer high; the texture takes desc.layers of them, 6 for a cube
+		uf::image::load( layered, image.pixels, { size.x, size.y / desc.layers }, image.bpp / std::max<size_t>( 1, image.channels ), image.channels );
 		entry.texture.layers = desc.layers;
 		entry.texture.loadFromImage( layered );
 	}
@@ -148,7 +148,7 @@ bool ext::vulkan::textureOf( uf::renderer::TextureId id, ext::vulkan::Texture& a
 	alias.aliasTexture( ::textures[id].texture );
 	return true;
 }
-uf::renderer::TextureId ext::vulkan::createTexture( const uf::Image& image, const uf::renderer::TextureDesc& desc ) {
+uf::renderer::TextureId ext::vulkan::createTexture( const pod::Image& image, const uf::renderer::TextureDesc& desc ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	uf::renderer::TextureId id;
 	if ( !::unused.empty() ) { id = ::unused.back(); ::unused.pop_back(); }
@@ -160,7 +160,7 @@ uf::renderer::TextureId ext::vulkan::createTexture( const uf::Image& image, cons
 	++entry.version;
 	return id;
 }
-void ext::vulkan::updateTexture( uf::renderer::TextureId id, const uf::Image& image ) {
+void ext::vulkan::updateTexture( uf::renderer::TextureId id, const pod::Image& image ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
@@ -168,10 +168,10 @@ void ext::vulkan::updateTexture( uf::renderer::TextureId id, const uf::Image& im
 	::load( entry, image );
 	++entry.version;
 }
-void ext::vulkan::updateTextureRegion( uf::renderer::TextureId id, const uf::Image& image, const pod::Vector4ui& rect, uint32_t layer ) {
+void ext::vulkan::updateTextureRegion( uf::renderer::TextureId id, const pod::Image& image, const pod::Vector4ui& rect, uint32_t layer ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) || !::textures[id].texture.generated() ) return;
-	::textures[id].texture.updateRegion( image.getPixelsPtr(), image.getPixels().size(), rect.x, rect.y, rect.z, rect.w, layer ); // (in place: the same view, nothing to bind again)
+	::textures[id].texture.updateRegion( image.pixels.data(), image.pixels.size(), rect.x, rect.y, rect.z, rect.w, layer ); // (in place: the same view, nothing to bind again)
 }
 void ext::vulkan::destroyTexture( uf::renderer::TextureId id ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );

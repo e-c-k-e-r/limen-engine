@@ -11,6 +11,7 @@
 	#endif
 #endif
 #include <uf/utils/memory/string.h>
+#include <uf/utils/memory/vector.h>
 #include <cstdint>
 
 
@@ -43,6 +44,8 @@ namespace uf {
 		bool UF_API setCategory( const uf::stl::string& name, bool on );
 		uf::stl::string UF_API describeCategories(); // "name=on name=off ..." one per category
 		uf::stl::string UF_API log( const uf::stl::string& category, const uf::stl::string& file, const uf::stl::string& function, size_t line, const uf::stl::string& message );
+		// the log lines written so far, in order
+		uf::stl::vector<uf::stl::string> UF_API logHistory();
 	}
 }
 

@@ -4,7 +4,6 @@
 #include <uf/engine/nav/nav.h>
 #include <uf/utils/mesh/mesh.h>
 #include <uf/utils/mesh/algorithms.h>
-#include <uf/utils/io/iostream.h>
 
 #include <algorithm>
 #include <cmath>
@@ -380,7 +379,7 @@ void uf::procgen::makeTown( uf::graph::ImportContext& import, const Town& town, 
 		resources.textures[key].index = model.images.size() - 1;
 		resources.materials[key].colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
 		uf::graph::builderOf( import ).set( "sky.image", key );
-		resources.images[key].data.loadFromBuffer( pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
+		uf::image::load( resources.images[key].data, pixels, { uf::procgen::SKY_SIZE, uf::procgen::SKY_SIZE * 6 }, 8, 4 );
 		resources.images[key].kind = uf::renderer::TextureKind::CUBE;
 	}
 #if !UF_ENV_DREAMCAST

@@ -9,9 +9,14 @@
 #include <uf/engine/property/property.h>
 #include <cmath>
 
+namespace uf {
+	namespace physics {
+		class World;
+	}
+}
+
 // runs after the animation, before the joint matrices: ik chains and spring bones (jiggle)
 namespace pod {
-	struct World;
 
 	struct UF_API Rig {
 		struct Chain {
@@ -57,7 +62,7 @@ namespace pod {
 			float probe = 0.5f, margin = 0.15f, rate = 12.0f, floor = 0.0f;
 			bool align = true;
 			float drop = 0.0f;
-			const pod::World* world = NULL;
+			const uf::physics::World* world = NULL;
 		};
 
 		struct Spring {

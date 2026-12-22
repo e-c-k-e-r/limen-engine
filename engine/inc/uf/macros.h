@@ -29,8 +29,8 @@
 
 #define TIMER(x, ...)\
 	static bool first = true;\
-	static uf::Timer<long long> timer(false);\
-	if ( !timer.running() ) timer.start(uf::Time<long long>(-1000000));\
+	static pod::Timer<long long> timer(false);\
+	if ( !timer.running() ) timer.start(pod::Time<long long>(-1000000));\
 	struct { bool should = true; } timerState = { __VA_ARGS__ };\
 	double time = timer.elapsed();\
 	if ( first ) {\
@@ -80,7 +80,7 @@
 #define UF_ASSERT_BREAK_MSG(condition, ...) if ( !(condition) ) { UF_MSG_ERROR("Assert failed: {} {}", #condition, FMT_FORMAT(__VA_ARGS__)); break; }
 #define UF_ASSERT_SAFE_MSG(condition, ...) if ( !(condition) ) { UF_MSG_ERROR("Assertion failed: {} {}", #condition, FMT_FORMAT(__VA_ARGS__)); }
 
-#define UF_TIMER_TRACE_INIT() uf::Timer<long long> TIMER_TRACE;
+#define UF_TIMER_TRACE_INIT() pod::Timer<long long> TIMER_TRACE;
 
 #define UF_TIMER_TRACE(...) {\
 	auto elapsed = TIMER_TRACE.elapsed().asMicroseconds();\

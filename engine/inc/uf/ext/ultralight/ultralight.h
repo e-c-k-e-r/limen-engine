@@ -41,7 +41,7 @@ namespace ext {
 		void UF_API on( pod::HTML&, const uf::stl::string&, const uf::stl::string& );
 		void UF_API resize( pod::HTML&, const pod::Vector2ui& );
 		void UF_API input( pod::HTML&, const uf::stl::string& );
-		uf::Image UF_API capture( pod::HTML& );
+		pod::Image UF_API capture( pod::HTML& );
 	}
 }
 #endif

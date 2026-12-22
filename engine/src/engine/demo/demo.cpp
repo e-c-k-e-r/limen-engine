@@ -413,15 +413,15 @@ namespace {
 
 	uf::Entity* controller() {
 		if ( uf::scene::scenes.empty() ) return NULL;
-		auto& entity = uf::scene::getCurrentScene().getPlayer();
-		return entity.hasComponent<pod::Transform<>>() && entity.hasComponent<uf::Camera>() ? &entity : NULL;
+		auto& entity = uf::scene::current().getPlayer();
+		return entity.hasComponent<pod::Transform<>>() && entity.hasComponent<pod::Camera>() ? &entity : NULL;
 	}
 
 	// name the scene was loaded under (`game:Scene.Load`), not its entity's name
 	uf::stl::string sceneName() {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		uf::stl::string name = scene.hasComponent<uf::SceneBehavior::Metadata>() ? scene.getComponent<uf::SceneBehavior::Metadata>().name : uf::stl::string( "" );
-		return name.empty() ? scene.getName() : name;
+		return name.empty() ? scene.name() : name;
 	}
 
 	pod::DemoPose poseOf( uf::Entity& player ) {
@@ -429,14 +429,14 @@ namespace {
 		auto& transform = player.getComponent<pod::Transform<>>();
 		pose.position = transform.position;
 		pose.yaw = uf::demo::yawOf( transform.orientation );
-		pose.pitch = uf::demo::pitchOf( player.getComponent<uf::Camera>().getTransform().orientation );
+		pose.pitch = uf::demo::pitchOf( player.getComponent<pod::Camera>().transform.orientation );
 		return pose;
 	}
 	void place( uf::Entity& player, const pod::DemoPose& pose ) {
 		auto& transform = player.getComponent<pod::Transform<>>();
 		transform.position = pose.position;
 		transform.orientation = uf::demo::yawOrientation( pose.yaw );
-		player.getComponent<uf::Camera>().getTransform().orientation = uf::demo::pitchOrientation( pose.pitch );
+		player.getComponent<pod::Camera>().transform.orientation = uf::demo::pitchOrientation( pose.pitch );
 		if ( player.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = player.getComponent<pod::PhysicsBody>();
 			if ( body.world ) { body.velocity = {}; body.angularVelocity = {}; }
@@ -447,7 +447,7 @@ namespace {
 		session.saved.valid = true;
 		session.saved.position = transform.position;
 		session.saved.orientation = transform.orientation;
-		session.saved.cameraOrientation = player.getComponent<uf::Camera>().getTransform().orientation;
+		session.saved.cameraOrientation = player.getComponent<pod::Camera>().transform.orientation;
 		if ( player.hasComponent<ext::PlayerCameraBehavior::Metadata>() ) session.saved.limit = player.getComponent<ext::PlayerCameraBehavior::Metadata>().limit.current;
 	}
 	// demo puts the player each frame: body collides with nothing and has no gravity, else physics jitters the camera
@@ -473,7 +473,7 @@ namespace {
 		auto& transform = player.getComponent<pod::Transform<>>();
 		transform.position = session.saved.position;
 		transform.orientation = session.saved.orientation;
-		player.getComponent<uf::Camera>().getTransform().orientation = session.saved.cameraOrientation;
+		player.getComponent<pod::Camera>().transform.orientation = session.saved.cameraOrientation;
 		if ( player.hasComponent<ext::PlayerCameraBehavior::Metadata>() ) player.getComponent<ext::PlayerCameraBehavior::Metadata>().limit.current = session.saved.limit;
 		if ( player.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = player.getComponent<pod::PhysicsBody>();
@@ -496,7 +496,7 @@ namespace {
 			size_t to = filter.find( ',', from );
 			if ( to == uf::stl::string::npos ) to = filter.size();
 			auto word = uf::string::trim( filter.substr( from, to - from ) );
-			if ( !word.empty() && entity.getName().find( word ) != uf::stl::string::npos ) return true;
+			if ( !word.empty() && entity.name().find( word ) != uf::stl::string::npos ) return true;
 			from = to + 1;
 		}
 		return false;
@@ -529,15 +529,15 @@ namespace {
 		session.demo.camera.emplace_back( pose );
 
 		if ( session.filter == "none" ) return;
-		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+		for ( auto* entity : uf::scene::current().getGraph() ) {
 			if ( !entity || !followed( *entity, player ) ) continue;
 			auto& transform = entity->getComponent<pod::Transform<>>();
 			pod::DemoEntityState state;
 			state.t = t; state.position = transform.position; state.orientation = transform.orientation;
-			auto it = session.tracks.find( entity->getUid() );
+			auto it = session.tracks.find( entity->uid() );
 			if ( it == session.tracks.end() ) {
-				it = session.tracks.emplace( entity->getUid(), session.demo.entities.size() ).first;
-				session.demo.entities.emplace_back( pod::DemoEntity{ entity->getUid(), entity->getName(), {} } );
+				it = session.tracks.emplace( entity->uid(), session.demo.entities.size() ).first;
+				session.demo.entities.emplace_back( pod::DemoEntity{ entity->uid(), entity->name(), {} } );
 			}
 			auto& samples = session.demo.entities[it->second].samples;
 			if ( !samples.empty() && uf::vector::equals( samples.back().position, state.position ) && uf::vector::equals( samples.back().orientation, state.orientation ) ) continue;
@@ -548,7 +548,7 @@ namespace {
 	void applyEntities( float t ) {
 		for ( auto& track : session.demo.entities ) {
 			auto* entity = uf::Entity::globalFindByUid( track.uid );
-			if ( !entity || entity->getName() != track.name || !entity->hasComponent<pod::Transform<>>() ) continue;
+			if ( !entity || entity->name() != track.name || !entity->hasComponent<pod::Transform<>>() ) continue;
 			auto state = uf::demo::sample( track, t );
 			auto& transform = entity->getComponent<pod::Transform<>>();
 			transform.position = state.position;

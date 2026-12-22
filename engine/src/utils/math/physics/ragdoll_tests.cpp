@@ -9,7 +9,7 @@
 
 namespace {
 	struct Chain {
-		pod::World world;
+		uf::physics::World world;
 		std::deque<uf::Object> objects;
 		uf::stl::vector<pod::PhysicsBody*> bodies;
 		uf::stl::vector<pod::Constraint*> joints;
@@ -123,7 +123,7 @@ TEST(RagdollChain_GoesToSleepOnAFloor, {
 
 TEST(RagdollChain_AnOffsetBodyTurnsAboutItsCentre, {
 	auto saved = uf::physics::settings;
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object object;
 	auto& body = uf::physics::create( world, object, 1.0f, pod::Vector3f{ 1.0f, 0.0f, 0.0f } );
@@ -141,7 +141,7 @@ TEST(RagdollChain_AnOffsetBodyTurnsAboutItsCentre, {
 // The joint with a limit about each of three axes (a Source ragdoll's)
 namespace {
 	struct Arm {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object objectA, objectB;
 		pod::PhysicsBody* a = NULL;
 		pod::PhysicsBody* b = NULL;
@@ -221,7 +221,7 @@ TEST(RagdollJoint_PullsAnArmThatStartsPastItsLimitBackInside, {
 namespace {
 	// two spheres a little inside each other, in no gravity: how far apart they are after a second
 	float separation( uint32_t groupA, uint64_t ignoresA, uint32_t groupB, uint64_t ignoresB ) {
-		pod::World world;
+		uf::physics::World world;
 		world.gravity = { 0, 0, 0 };
 		uf::Object objectA, objectB;
 		auto& a = uf::physics::create( world, objectA, 1.0f );

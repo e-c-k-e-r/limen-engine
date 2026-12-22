@@ -213,3 +213,8 @@ uf::stl::string uf::string::namespaceRemoveFirst( const uf::stl::string& name ) 
 	split.erase(split.begin());
 	return uf::string::replace( uf::string::join( split, "::" ), "<>", "" );
 }
+uf::stl::string uf::string::namespaceRemoveLast( const uf::stl::string& name ) {
+	auto split = uf::string::split( name, "::" );
+	if ( !split.empty() ) split.pop_back();
+	return uf::string::replace( uf::string::join( split, "::" ), "<>", "" );
+}

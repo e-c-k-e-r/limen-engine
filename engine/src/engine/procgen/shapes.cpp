@@ -105,13 +105,13 @@ namespace {
 
 	// a texture file read through the asset system, the pc converting its dtex for the Dreamcast, or generated: `{ "checker": cells, "size": pixels, "colors": [ a, b ] }`,
 	// named as a file `<file>#<material>.png` beside the shapes so it is converted into the cache like a file
-	bool texture( ext::json::Value& json, const uf::stl::string& root, uf::Image& image, const uf::stl::string& file, const uf::stl::string& material ) {
+	bool texture( ext::json::Value& json, const uf::stl::string& root, pod::Image& image, const uf::stl::string& file, const uf::stl::string& material ) {
 		if ( json.is_string() ) {
 			const auto filename = uf::io::resolveURI( json.as<uf::stl::string>(), root );
 			uf::stl::string uri = filename;
 			if ( !uf::asset::has( uri ) ) { auto payload = uf::asset::resolveToPayload( filename, "" ); uri = uf::asset::load( payload ); }
 			if ( uri.empty() ) return false;
-			image = uf::asset::get<uf::Image>( uri );
+			image = uf::asset::get<pod::Image>( uri );
 			uf::asset::remove( uri );
 			return true;
 		}
@@ -123,9 +123,9 @@ namespace {
 				const auto& c = ( ( x * cells / size ) + ( y * cells / size ) ) % 2 ? b : a;
 				for ( int k = 0; k < 4; ++k ) pixels[( y * size + x ) * 4 + k] = c[k];
 			}
-			image.loadFromBuffer( pixels, { size, size }, 8, 4 );
+			uf::image::load( image, pixels, { size, size }, 8, 4 );
 			const auto name = file + "#" + material + ".png";
-			image.setFilename( name );
+			image.filename = name;
 			uf::asset::convert( image, name, file );
 			return true;
 		}
@@ -153,7 +153,7 @@ void uf::procgen::loadShapes( uf::graph::ImportContext& import, const uf::stl::s
 		material.factorAlphaCutoff = json["cutoff"].as<float>( 0.5f );
 		const auto alpha = json["alpha"].as<uf::stl::string>( "opaque" );
 		material.modeAlpha = alpha == "blend" ? pod::Material::AlphaMode::BLEND : alpha == "mask" ? pod::Material::AlphaMode::MASK : alpha == "additive" ? pod::Material::AlphaMode::ADDITIVE : 0;
-		uf::Image image;
+		pod::Image image;
 		if ( !json["texture"].is_null() && ::texture( json["texture"], root, image, filename, name ) ) {
 			const auto imageKey = key + name;
 			model.images.emplace_back( imageKey );

@@ -111,8 +111,8 @@ namespace {
 			}
 		}
 
-		image.setFilename( fullPath );
-		image.setFormat( format );
+		image.filename = fullPath;
+		image.format = format;
 
 		return entry;
 	}
@@ -289,13 +289,16 @@ namespace {
 		}
 	}
 
-	pod::Node decodeNode( const Manifest::Node& stored ) {
+	pod::Node decodeNode( const Manifest::Node& stored, uf::graph::Model& model ) {
 		pod::Node node = pod::Node{
 			.parent = stored.parent,
 			.mesh = stored.mesh,
 			.skin = stored.skin,
 		};
-		node.description = stored.description;
+		if ( stored.description ) {
+			model.descriptions.emplace_back( stored.description );
+			node.description = model.descriptions.back().get();
+		}
 		node.children.assign( stored.children.begin(), stored.children.end() );
 		return node;
 	}
@@ -364,7 +367,7 @@ namespace {
 		out.varint( uf::io::mtime( filename ) );
 		out.string( import.root );
 		uf::property::packAll( uf::graph::Importer::properties(), &importer, out );
-		uf::property::packAll( uf::graph::Exporter::ofGraph(), &exporter, out );
+		uf::property::packAll( uf::graph::Exporter::ofExport(), &exporter, out );
 		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, import.sceneLightmaps } ) out.u8( bit );
 		return uf::stl::string( bytes.begin(), bytes.end() );
 	}
@@ -430,7 +433,7 @@ static uf::StaticInitialization graphExportReader( []{
 } );
 // one image of a saved graph, `graph.json#image/<name>`; registered after the graph reader so an unselected load stays a graph
 static uf::StaticInitialization graphExportImageLoader( []{
-	uf::asset::registerLoader<uf::Image>( uf::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( uf::Image& image, uf::asset::Payload& payload ) {
+	uf::asset::registerLoader<pod::Image>( uf::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( pod::Image& image, uf::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "image/" ) ) return false;
 		const uf::stl::string name = payload.selector.substr( 6 );
 		uf::graph::Manifest manifest;
@@ -445,9 +448,9 @@ static uf::StaticInitialization graphExportImageLoader( []{
 		if ( length == 0 || !uf::io::readAsBuffer( buffer, path, source.offset, length ) ) return false;
 		uf::image::open( image, buffer, source.extension, false );
 		uf::image::layers( image, source.layers );
-		image.setFilename( path );
-		image.setFormat( source.format );
-		return !image.getPixels().empty();
+		image.filename = path;
+		image.format = source.format;
+		return !image.pixels.empty();
 	} );
 } );
 // renderer swap: minified meshes read whole again; a streamed-out one is left to stream in with the whole regions
@@ -482,16 +485,16 @@ size_t uf::graph::readMeshesAgain( uf::Object& root ) {
 	UF_MSG_DEBUG_IN( Graph, "{}: {} meshes read whole again (they were minified)", model.uri, read );
 	return read;
 }
-bool uf::graph::readFull( const pod::ImageTexture& entry, uf::Image& image ) {
+bool uf::graph::readFull( const pod::ImageTexture& entry, pod::Image& image ) {
 	const auto& full = entry.full;
 	if ( full.filename.empty() ) return false;
 	uf::stl::vector<uint8_t> buffer;
 	const size_t length = full.length > 0 ? full.length : uf::io::size( full.filename );
-	if ( length == 0 || !uf::io::readAsBuffer( buffer, full.filename, full.offset, length ) ) { UF_MSG_ERROR( "{} cannot be read (the image {} is of)", full.filename, entry.data.getFilename() ); return false; }
+	if ( length == 0 || !uf::io::readAsBuffer( buffer, full.filename, full.offset, length ) ) { UF_MSG_ERROR( "{} cannot be read (the image {} is of)", full.filename, entry.data.filename ); return false; }
 	if ( !uf::image::open( image, buffer, uf::io::extension( full.filename ), false ) ) return false;
 	uf::image::layers( image, std::max<size_t>( 1, entry.data.layers ) );
-	image.setFilename( full.filename );
-	image.setFormat( entry.fullFormat );
+	image.filename = full.filename;
+	image.format = entry.fullFormat;
 	return true;
 }
 // renderer swap: dtex images read as full images again; a streamed-out one when it streams in
@@ -505,12 +508,12 @@ size_t uf::graph::readImagesAgain( uf::Object& root ) {
 		if ( found == resources.images.map.end() || found->second.full.filename.empty() ) continue;
 		auto& entry = found->second;
 		if ( auto stream = model.streams.images.find( key ); stream != model.streams.images.end() ) stream->second.buffer = entry.full;
-		if ( !entry.data.getPixels().empty() ) {
-			uf::Image full;
+		if ( !entry.data.pixels.empty() ) {
+			pod::Image full;
 			if ( uf::graph::readFull( entry, full ) ) { entry.data = std::move( full ); ++read; }
 		} else {
-			entry.data.setFilename( entry.full.filename );
-			entry.data.setFormat( entry.fullFormat );
+			entry.data.filename = entry.full.filename;
+			entry.data.format = entry.fullFormat;
 		}
 		entry.full = {};
 		entry.fullFormat = 0;
@@ -782,8 +785,9 @@ void readExport( uf::graph::ImportContext& import, const uf::stl::string& filena
 	tasks.queue([&]{
 		UF_DEBUG_TIMER_MULTITRACE("Reading nodes...");
 		model.nodes.reserve( manifest.nodes.size() );
-		for ( const auto& value : manifest.nodes ) model.nodes.emplace_back( decodeNode( value ) );
-		model.root = decodeNode( manifest.root );
+		model.descriptions.reserve( manifest.nodes.size() + 1 );
+		for ( const auto& value : manifest.nodes ) model.nodes.emplace_back( decodeNode( value, model ) );
+		model.root = decodeNode( manifest.root, model );
 		UF_DEBUG_TIMER_MULTITRACE("Read nodes");
 	});
 

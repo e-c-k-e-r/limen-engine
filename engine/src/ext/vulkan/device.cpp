@@ -1252,7 +1252,7 @@ void ext::vulkan::Device::createInstance( const uf::stl::vector<uf::stl::string>
 	{
 		ext::vulkan::Enabled payload;
 		for ( auto& s : instanceExtensions ) payload.names.emplace_back( s );
-		uf::hooks.call("vulkan:Instance.ExtensionsEnabled", payload);
+		uf::hook::call("vulkan:Instance.ExtensionsEnabled", payload);
 	}
 }
 
@@ -1582,14 +1582,14 @@ void ext::vulkan::Device::createLogicalDevice( const uf::stl::vector<VkPhysicalD
 	{
 		ext::vulkan::Enabled payload;
 		for ( auto& s : deviceExtensions ) payload.names.emplace_back( s );
-		uf::hooks.call("vulkan:Device.ExtensionsEnabled", payload);
+		uf::hook::call("vulkan:Device.ExtensionsEnabled", payload);
 	}
 	{
 		const ext::json::Value features = retrieveDeviceFeatures( *this );
 		VK_VALIDATION_MESSAGE("{}", features.dump());
 		ext::vulkan::Enabled payload;
 		ext::json::forEach( features, [&]( const uf::stl::string& name, const ext::json::Value& feature ){ if ( feature["enabled"].as<bool>( false ) ) payload.names.emplace_back( name ); } );
-		uf::hooks.call("vulkan:Device.FeaturesEnabled", payload);
+		uf::hook::call("vulkan:Device.FeaturesEnabled", payload);
 	}
 }
 

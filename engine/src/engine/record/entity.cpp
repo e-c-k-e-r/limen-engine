@@ -27,7 +27,7 @@
 #include <uf/utils/memory/unordered_set.h>
 
 namespace {
-	constexpr uint8_t VERSION = 3; // 1 had no properties and 2 packed struct values differently: both refused
+	constexpr uint8_t VERSION = 4; // 1 had no properties, 2 packed struct values differently, 3 keyed sections by the state type's hash: all refused
 	// REFERENCES: the persistent IDs of the entities its values refer to, read before them
 	enum : uint8_t { POSE = 1, SCALE = 2, BODY = 4, SCRIPTS = 8, SECTIONS = 16, PROPERTIES = 32, GONE = 64, REFERENCES = 128 };
 
@@ -90,10 +90,10 @@ namespace {
 	void resolve( uf::record::References& references ) {
 		references.uids.assign( references.ids.size(), 0 );
 		if ( references.ids.empty() || uf::scene::scenes.empty() ) return;
-		uf::scene::getCurrentScene().process( [&]( uf::Entity* each ) {
+		uf::scene::current().process( [&]( uf::Entity* each ) {
 			const auto id = uf::description::idOf( *each );
 			if ( id.empty() ) return;
-			for ( size_t i = 0; i < references.ids.size(); ++i ) if ( !references.uids[i] && references.ids[i] == id ) references.uids[i] = each->getUid();
+			for ( size_t i = 0; i < references.ids.size(); ++i ) if ( !references.uids[i] && references.ids[i] == id ) references.uids[i] = each->uid();
 		} );
 	}
 
@@ -137,7 +137,7 @@ namespace {
 	enum : uint8_t { BY_NAME = 1, DESCRIBED = 2, SCRIPTED = 4 };
 	bool said( const Queued& q, uf::record::Writer& out ) {
 		const auto& payload = q.userdata;
-		const auto* described = payload.size() > 0 ? uf::Hooks::described( payload.type() ) : nullptr;
+		const auto* described = payload.size() > 0 ? uf::hook::described( payload.type() ) : nullptr;
 	#if UF_USE_LUA
 		const bool scripted = payload.size() > 0 && payload.is<ext::lua::Reference>();
 	#else
@@ -157,7 +157,7 @@ namespace {
 		const uint8_t kind = in.u8();
 		if ( kind & BY_NAME ) q.name = in.string(); else q.hash = (size_t) in.u64();
 		if ( kind & DESCRIBED ) {
-			const auto* described = uf::Hooks::described( (UF_USERDATA_CTTI_TYPE) in.u64() );
+			const auto* described = uf::hook::described( (UF_USERDATA_CTTI_TYPE) in.u64() );
 			if ( !described ) return false;
 			q.userdata = described->make();
 			if ( !::unpackStruct( *described->properties, q.userdata.data().data, in ) ) return false;
@@ -323,7 +323,7 @@ namespace {
 }
 bool uf::record::ofPlayer( uf::Entity& entity ) {
 	if ( uf::scene::scenes.empty() ) return false;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const uf::Entity* player = &scene.getPlayer();
 	if ( player == (const uf::Entity*) &scene ) return false; // no player
 	for ( uf::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) if ( at == player ) return true;
@@ -543,7 +543,7 @@ bool uf::record::settle( uf::Object& entity, const uf::stl::vector<uint8_t>& byt
 		parsed.properties.bytes( values.bytes.data(), values.bytes.size() );
 		for ( const auto& value : uf::description::valuesOf( values ) ) {
 			if ( uf::description::paths( value.hash ).empty() ) continue; // property gone from this build
-			if ( const auto why = uf::description::set( entity, value ); !why.empty() ) UF_MSG_WARNING( "{}: record not restored: {}", entity.getName(), why );
+			if ( const auto why = uf::description::set( entity, value ); !why.empty() ) UF_MSG_WARNING( "{}: record not restored: {}", entity.name(), why );
 		}
 	}
 	if ( parsed.flags & SECTIONS ) {

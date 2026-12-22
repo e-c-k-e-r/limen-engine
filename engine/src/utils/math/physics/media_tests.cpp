@@ -11,7 +11,7 @@ namespace {
 		auto saved = uf::physics::settings;
 		Pond result;
 		{
-			pod::World world;
+			uf::physics::World world;
 			world.gravity = { 0, -9.81f, 0 };
 			uf::Object floorObject, boxObject;
 			auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
@@ -66,7 +66,7 @@ TEST(Media_TheVolumeIsWhatTheColliderFills, {
 })
 // at a ladder by how much of the body is in its box, side by centre
 TEST(Media_ALadderIsAtByTheShareOfTheBodyThatIsInIt, {
-	pod::World world;
+	uf::physics::World world;
 	pod::Medium ladder;
 	ladder.kind = pod::Medium::CLIMB; ladder.min = { -0.2f, 0.0f, -1.0f }; ladder.max = { 0.2f, 3.0f, 1.0f }; ladder.normal = { -1, 0, 0 };
 	uf::physics::addMedium( world, ladder );
@@ -88,7 +88,7 @@ TEST(Media_ALadderIsAtByTheShareOfTheBodyThatIsInIt, {
 	EXPECT_NEAR( foot.centre.y, 1.5f, 1.0e-5f );
 })
 TEST(Media_ALadderIsFoundWithinReach, {
-	pod::World world;
+	uf::physics::World world;
 	pod::Medium ladder;
 	ladder.kind = pod::Medium::CLIMB; ladder.min = { -0.2f, 0.0f, -1.0f }; ladder.max = { 0.2f, 3.0f, 1.0f }; ladder.normal = { -1, 0, 0 };
 	uf::physics::addMedium( world, ladder );
@@ -108,7 +108,7 @@ TEST(Media_ALadderIsFoundWithinReach, {
 	EXPECT_TRUE( !inReach( -1.0f, 6.5f, 1.5f ) ); // a storey over it
 })
 TEST(Media_WaterIsFoundAtAPointUnderItsSurface, {
-	pod::World world;
+	uf::physics::World world;
 	pod::Medium water;
 	water.kind = pod::Medium::WATER; water.min = { -5.0f, -4.0f, -5.0f }; water.max = { 5.0f, 1.0f, 5.0f }; water.surface = 0.0f; water.fog = { 0.1f, 0.2f, 0.3f }; water.fogEnd = 7.0f;
 	uf::physics::addMedium( world, water );

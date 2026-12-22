@@ -13,7 +13,8 @@ namespace spec { namespace uni { class Window; } }
 
 #include <uf/utils/mesh/mesh.h>
 
-namespace uf { class Image; namespace property { struct Table; } }
+namespace pod { struct Image; }
+namespace uf { namespace property { struct Table; } }
 
 // the renderer the engine talks to: a table its backend fills (as a VFS mount does), which the free functions call through
 // an entry a backend does not implement yet is NULL, and nothing calls it until it does
@@ -301,7 +302,7 @@ namespace uf {
 			void (*synchronize)( uint8_t flags ) = NULL;
 			void (*flush)() = NULL; // waits out the transient command buffers in flight
 			void (*destroy)() = NULL;
-			uf::Image (*screenshot)( Capture ) = NULL; // empty when nothing capturable is drawn
+			pod::Image (*screenshot)( Capture ) = NULL; // empty when nothing capturable is drawn
 			uf::stl::string (*describe)() = NULL; // its passes and state, for the console
 			bool (*lost)() = NULL; // its device was lost (or hung): it draws nothing until it is recreated (the engine restarts it)
 			bool (*traces)() = NULL; // its shading traces rays now (caps().rt, and its setting): the lights' shadows are rays, not maps
@@ -309,9 +310,9 @@ namespace uf {
 			Caps caps = {};
 
 			// textures
-			TextureId (*createTexture)( const uf::Image&, const TextureDesc& ) = NULL;
-			void (*updateTexture)( TextureId, const uf::Image& ) = NULL; // all of it, recreated
-			void (*updateTextureRegion)( TextureId, const uf::Image&, const pod::Vector4ui& rect, uint32_t layer ) = NULL; // the image into the rect (x, y, w, h) of a layer (a cube's face)
+			TextureId (*createTexture)( const pod::Image&, const TextureDesc& ) = NULL;
+			void (*updateTexture)( TextureId, const pod::Image& ) = NULL; // all of it, recreated
+			void (*updateTextureRegion)( TextureId, const pod::Image&, const pod::Vector4ui& rect, uint32_t layer ) = NULL; // the image into the rect (x, y, w, h) of a layer (a cube's face)
 			void (*destroyTexture)( TextureId ) = NULL; // when the frames in flight are done with it
 			TextureId (*placeholder)( TextureKind ) = NULL; // what is drawn for a texture that is not there (its own: not destroyed)
 
@@ -353,7 +354,7 @@ namespace uf {
 			// lightmap baking (caps().bake)
 			BakeId (*bake)( SceneId, const BakeDesc& ) = NULL; // starts it, 0: cannot
 			uint32_t (*baked)( BakeId ) = NULL; // 1 when it is done
-			uf::Image (*bakedLayer)( BakeId, uint32_t layer ) = NULL; // a lightmap, read back
+			pod::Image (*bakedLayer)( BakeId, uint32_t layer ) = NULL; // a lightmap, read back
 			void (*destroyBake)( BakeId ) = NULL; // when the frames in flight are done with it
 		};
 
@@ -373,17 +374,17 @@ namespace uf {
 		inline void synchronize( uint8_t flags = 0b11 ) { backend->synchronize( flags ); }
 		inline void flush() { backend->flush(); }
 		inline void destroy() { backend->destroy(); }
-		uf::Image UF_API screenshot( Capture capture = Capture::SCENE );
+		pod::Image UF_API screenshot( Capture capture = Capture::SCENE );
 		inline bool lost() { return backend->lost && backend->lost(); }
 		inline bool traces() { return backend->traces && backend->traces(); }
 		inline bool lose() { if ( !backend->lose ) return false; backend->lose(); return true; }
 		inline uf::stl::string describe() { return backend->describe ? backend->describe() : uf::stl::string(); }
 		inline const Caps& caps() { return backend->caps; }
 
-		inline TextureId createTexture( const uf::Image& image, const TextureDesc& desc ) { return backend->createTexture( image, desc ); }
-		inline TextureId createTexture( const uf::Image& image, TextureUsage usage = TextureUsage::COLOR ) { TextureDesc desc; desc.usage = usage; return backend->createTexture( image, desc ); }
-		inline void updateTexture( TextureId texture, const uf::Image& image ) { backend->updateTexture( texture, image ); }
-		inline void updateTextureRegion( TextureId texture, const uf::Image& image, const pod::Vector4ui& rect, uint32_t layer = 0 ) { backend->updateTextureRegion( texture, image, rect, layer ); }
+		inline TextureId createTexture( const pod::Image& image, const TextureDesc& desc ) { return backend->createTexture( image, desc ); }
+		inline TextureId createTexture( const pod::Image& image, TextureUsage usage = TextureUsage::COLOR ) { TextureDesc desc; desc.usage = usage; return backend->createTexture( image, desc ); }
+		inline void updateTexture( TextureId texture, const pod::Image& image ) { backend->updateTexture( texture, image ); }
+		inline void updateTextureRegion( TextureId texture, const pod::Image& image, const pod::Vector4ui& rect, uint32_t layer = 0 ) { backend->updateTextureRegion( texture, image, rect, layer ); }
 		inline void destroyTexture( TextureId texture ) { if ( texture ) backend->destroyTexture( texture ); }
 		inline TextureId placeholder( TextureKind kind = TextureKind::FLAT ) { return backend->placeholder( kind ); }
 
@@ -417,7 +418,7 @@ namespace uf {
 
 		inline BakeId bake( SceneId scene, const BakeDesc& desc ) { return scene && backend->bake ? backend->bake( scene, desc ) : 0; }
 		inline uint32_t baked( BakeId id ) { return id && backend->baked ? backend->baked( id ) : 0; }
-		uf::Image UF_API bakedLayer( BakeId id, uint32_t layer );
+		pod::Image UF_API bakedLayer( BakeId id, uint32_t layer );
 		inline void destroyBake( BakeId id ) { if ( id && backend->destroyBake ) backend->destroyBake( id ); }
 	}
 }

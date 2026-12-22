@@ -19,134 +19,134 @@ namespace uf {
 }
 
 template<typename T>
-uf::Time<T>::Time(uf::Time<T>::time_t t, uf::Time<T>::exp_t b ) : 
+pod::Time<T>::Time(pod::Time<T>::time_t t, pod::Time<T>::exp_t b ) : 
 	m_time(t),
 	m_exp(b)
 {
 
 }
 template<typename T>
-void uf::Time<T>::set(uf::Time<T>::time_t t) { 
+void pod::Time<T>::set(pod::Time<T>::time_t t) { 
 	this->m_time = t;
 }
 template<typename T>
-void uf::Time<T>::set(uf::Time<T>::time_t t, uf::Time<T>::exp_t b) { 
+void pod::Time<T>::set(pod::Time<T>::time_t t, pod::Time<T>::exp_t b) { 
 	this->m_time = t;
 	this->m_exp = b;
 }
 template<typename T>
-inline void uf::Time<T>::fromSeconds(uf::Time<T>::time_t t) { 
-	this->set(t, uf::Time<T>::seconds );
+inline void pod::Time<T>::fromSeconds(pod::Time<T>::time_t t) { 
+	this->set(t, pod::Time<T>::seconds );
 }
 template<typename T>
-inline void uf::Time<T>::fromMilliseconds(uf::Time<T>::time_t t) { 
-	this->set(t, uf::Time<T>::milliseconds );
+inline void pod::Time<T>::fromMilliseconds(pod::Time<T>::time_t t) { 
+	this->set(t, pod::Time<T>::milliseconds );
 }
 template<typename T>
-inline void uf::Time<T>::fromMicroseconds(uf::Time<T>::time_t t) { 
-	this->set(t, uf::Time<T>::microseconds );
+inline void pod::Time<T>::fromMicroseconds(pod::Time<T>::time_t t) { 
+	this->set(t, pod::Time<T>::microseconds );
 }
 template<typename T>
-inline void uf::Time<T>::fromNanoseconds(uf::Time<T>::time_t t) { 
-	this->set(t, uf::Time<T>::nanoseconds );
+inline void pod::Time<T>::fromNanoseconds(pod::Time<T>::time_t t) { 
+	this->set(t, pod::Time<T>::nanoseconds );
 }
 
 template<typename T>
-typename uf::Time<T>::time_t uf::Time<T>::get() const { 
+typename pod::Time<T>::time_t pod::Time<T>::get() const { 
 	return this->m_time;
 }
 template<typename T>
-typename uf::Time<T>::exp_t uf::Time<T>::getBase() const { 
+typename pod::Time<T>::exp_t pod::Time<T>::getBase() const { 
 	return this->m_exp;
 }
 
 template<typename T>
-typename uf::Time<T>::time_t uf::Time<T>::asBase(uf::Time<T>::exp_t base) const { 
+typename pod::Time<T>::time_t pod::Time<T>::asBase(pod::Time<T>::exp_t base) const { 
 	return this->m_time * uf::time_detail::pow10d( this->m_exp - base );
 }
 template<typename T>
-inline typename uf::Time<T>::time_t uf::Time<T>::asSeconds() const {
-	return this->asBase( uf::Time<T>::seconds );
+inline typename pod::Time<T>::time_t pod::Time<T>::asSeconds() const {
+	return this->asBase( pod::Time<T>::seconds );
 }
 template<typename T>
-inline typename uf::Time<T>::time_t uf::Time<T>::asMilliseconds() const {
-	return this->asBase( uf::Time<T>::milliseconds );
+inline typename pod::Time<T>::time_t pod::Time<T>::asMilliseconds() const {
+	return this->asBase( pod::Time<T>::milliseconds );
 }
 template<typename T>
-inline typename uf::Time<T>::time_t uf::Time<T>::asMicroseconds() const {
-	return this->asBase( uf::Time<T>::microseconds );
+inline typename pod::Time<T>::time_t pod::Time<T>::asMicroseconds() const {
+	return this->asBase( pod::Time<T>::microseconds );
 }
 template<typename T>
-inline typename uf::Time<T>::time_t uf::Time<T>::asNanoseconds() const {
-	return this->asBase( uf::Time<T>::nanoseconds );
+inline typename pod::Time<T>::time_t pod::Time<T>::asNanoseconds() const {
+	return this->asBase( pod::Time<T>::nanoseconds );
 }
 template<typename T>
-float uf::Time<T>::asFloat() const {
+float pod::Time<T>::asFloat() const {
 	return this->m_time * uf::time_detail::pow10f( this->m_exp );
 }
 template<typename T>
-double uf::Time<T>::asDouble() const {
+double pod::Time<T>::asDouble() const {
 	return this->m_time * uf::time_detail::pow10d( this->m_exp );
 }
 
 template<typename T>
-uf::Time<T>& uf::Time<T>::operator=( const uf::Time<T>::time_t& t ) { 
+pod::Time<T>& pod::Time<T>::operator=( const pod::Time<T>::time_t& t ) { 
 	this->m_time = t;
 	return *this;
 }
 template<typename T>
-uf::Time<T>::operator double() const {
+pod::Time<T>::operator double() const {
 	return this->asDouble();
 }
 template<typename T>
-uf::Time<T>::operator float() const {
+pod::Time<T>::operator float() const {
 	return this->asFloat();
 }
 template<typename T>
-bool uf::Time<T>::operator>( const uf::Time<T>::time_t& t ) const {
+bool pod::Time<T>::operator>( const pod::Time<T>::time_t& t ) const {
 	return this->m_time > t;
 }
 template<typename T>
-bool uf::Time<T>::operator>=( const uf::Time<T>::time_t& t ) const {
+bool pod::Time<T>::operator>=( const pod::Time<T>::time_t& t ) const {
 	return this->m_time >= t;
 }
 template<typename T>
-bool uf::Time<T>::operator<( const uf::Time<T>::time_t& t ) const {
+bool pod::Time<T>::operator<( const pod::Time<T>::time_t& t ) const {
 	return this->m_time < t;
 }
 template<typename T>
-bool uf::Time<T>::operator<=( const uf::Time<T>::time_t& t ) const {
+bool pod::Time<T>::operator<=( const pod::Time<T>::time_t& t ) const {
 	return this->m_time <= t;
 }
 template<typename T>
-bool uf::Time<T>::operator==( const uf::Time<T>::time_t& t ) const {
+bool pod::Time<T>::operator==( const pod::Time<T>::time_t& t ) const {
 	return this->m_time == t;
 }
 template<typename T>
-bool uf::Time<T>::operator>( const uf::Time<T>& t ) const {
+bool pod::Time<T>::operator>( const pod::Time<T>& t ) const {
 	return this->m_time > t.m_time;
 }
 template<typename T>
-bool uf::Time<T>::operator>=( const uf::Time<T>& t ) const {
+bool pod::Time<T>::operator>=( const pod::Time<T>& t ) const {
 	return this->m_time >= t.m_time;
 }
 template<typename T>
-bool uf::Time<T>::operator<( const uf::Time<T>& t ) const {
+bool pod::Time<T>::operator<( const pod::Time<T>& t ) const {
 	return this->m_time < t.m_time;
 }
 template<typename T>
-bool uf::Time<T>::operator<=( const uf::Time<T>& t ) const {
+bool pod::Time<T>::operator<=( const pod::Time<T>& t ) const {
 	return this->m_time <= t.m_time;
 }
 template<typename T>
-bool uf::Time<T>::operator==( const uf::Time<T>& t ) const {
+bool pod::Time<T>::operator==( const pod::Time<T>& t ) const {
 	return this->m_time == t.m_time;
 }
 template<typename T>
-uf::Time<T> uf::Time<T>::operator-( const uf::Time<T>& t ) const {
-	return uf::Time<T>(this->m_time - t.m_time);
+pod::Time<T> pod::Time<T>::operator-( const pod::Time<T>& t ) const {
+	return pod::Time<T>(this->m_time - t.m_time);
 }
 template<typename T>
-uf::Time<T> uf::Time<T>::operator+( const uf::Time<T>& t ) const {
-	return uf::Time<T>(this->m_time + t.m_time);
+pod::Time<T> pod::Time<T>::operator+( const pod::Time<T>& t ) const {
+	return pod::Time<T>(this->m_time + t.m_time);
 }

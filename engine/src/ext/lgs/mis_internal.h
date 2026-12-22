@@ -607,7 +607,7 @@ namespace impl {
 	typedef uf::stl::unordered_map<uf::stl::string, uf::stl::string> FileDatabase;
 	typedef uf::stl::unordered_map<uf::stl::string, uf::stl::vector<uint8_t>> Palettes;
 	// a texture by name: `family/texture`, `texture`, or a model's `name@how`; false if not found
-	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, uf::Image& image, uf::stl::string* path = NULL ); // path: where it was found, even if unreadable
+	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, pod::Image& image, uf::stl::string* path = NULL ); // path: where it was found, even if unreadable
 	// a strings file, `name:"text"` with `//` comments, keyed lower case
 	uf::stl::unordered_map<uf::stl::string, uf::stl::string> parseStrings( const uf::stl::string& text );
 	// a UseMsg's text, `name` or `name: "text"`: the game's string for the name, else its inline text

@@ -19,11 +19,11 @@ T uf::Object::loadChild( const uf::stl::string& filename, bool initialize ) {
 
 template<typename T>
 size_t uf::Object::addHook( const size_t& name, T callback ) {
-	return this->bindHook( name, uf::hooks.addHook( name, callback ) );
+	return this->bindHook( name, uf::hook::add( name, callback ) );
 }
 template<typename T>
 size_t uf::Object::addHook( const uf::stl::string& name, T callback ) {
-	const uf::Hooks::name_t hashed = this->formatHookName( name );
+	const uf::hook::name_t hashed = this->formatHookName( name );
 	return this->globalHook( name, hashed, this->addHook( (size_t) hashed, callback ) );
 }
 
@@ -53,5 +53,5 @@ void uf::Object::queueHook( const K& name, const V& p, float d ) {
 		queue.name = name;
 	}
 	if constexpr ( std::is_same_v<std::decay_t<V>, pod::Hook::userdata_t> ) queue.userdata = p; // made already (a script's, a description's)
-	else queue.userdata = uf::Hooks::payload( p );
+	else queue.userdata = uf::hook::payload( p );
 }

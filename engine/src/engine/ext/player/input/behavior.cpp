@@ -47,7 +47,7 @@ void ext::PlayerInputBehavior::initialize(uf::Object& self) {
 
 	auto& state = this->getComponent<ext::PlayerInputBehavior::Metadata>();
 	
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 
 	this->addHook( "window:Mouse.CursorVisibility", [&](pod::payloads::windowMouseCursorVisibility& payload){
 		state.control = !payload.mouse.visible;
@@ -133,7 +133,7 @@ void ext::PlayerInputBehavior::tick(uf::Object& self) {
 
 			pod::payloads::menuOpen payload;
 			payload.name = "pause";
-			uf::hooks.call("menu:Open", payload);
+			uf::hook::call("menu:Open", payload);
 		} else {
 			state.control = state.menu == "";
 		}

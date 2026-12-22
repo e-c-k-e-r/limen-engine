@@ -12,7 +12,6 @@
 #include <uf/utils/math/quaternion.h>
 #include <uf/utils/math/matrix.h>
 #include <uf/utils/time/time.h>
-#include <uf/utils/io/iostream.h>
 #include "math.h"
 namespace pod {
 	// Simple transforms (designed [to store in arrays] with minimal headaches)

@@ -184,8 +184,8 @@ namespace ext {
 		State& state();
 
 		// resources.cpp
-		uf::renderer::TextureId createTexture( const uf::Image&, const uf::renderer::TextureDesc& );
-		void updateTexture( uf::renderer::TextureId, const uf::Image& );
+		uf::renderer::TextureId createTexture( const pod::Image&, const uf::renderer::TextureDesc& );
+		void updateTexture( uf::renderer::TextureId, const pod::Image& );
 		void destroyTexture( uf::renderer::TextureId );
 		void releaseAll(); // every resource let go (destroy)
 		void tickRetired( bool all );

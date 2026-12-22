@@ -1,9 +1,6 @@
 template<typename T> pod::Component::id_t uf::component::type() {
 	return TYPE_HASH(T);
 }
-template<typename T> bool uf::component::is( const pod::Component& component ) {
-	return uf::component::type<T>() == component.id;
-}
 //
 //
 /*
@@ -32,7 +29,6 @@ template<typename T>
 pod::Component* uf::Component::getRawComponentPointer() {
 	auto found = this->m_container.find( this->getType<T>() );
 	if ( found == this->m_container.end() ) {
-		if ( !this->m_addOn404 ) return NULL;
 		this->addComponent<T>();
 		found = this->m_container.find( this->getType<T>() );
 	}
@@ -46,7 +42,7 @@ const pod::Component* uf::Component::getRawComponentPointer() const {
 template<typename T>
 T* uf::Component::getComponentPointer() {
 	auto found = this->m_container.find( this->getType<T>() );
-	if ( found == this->m_container.end() ) return ( this->m_addOn404 ) ? &this->addComponent<T>() : (T*) NULL;
+	if ( found == this->m_container.end() ) return &this->addComponent<T>();
 
 	return &uf::userdata::get<T>(found->second.userdata);
 }
@@ -59,10 +55,9 @@ const T* uf::Component::getComponentPointer() const {
 }
 template<typename T>
 T& uf::Component::getComponent() {
-	static T null;
-	T* pointer = this->getComponentPointer<T>();
-	return (pointer) ? *pointer : null;
+	return *this->getComponentPointer<T>();
 }
+// a const component cannot add one; a missing const read yields a default value rather than creating
 template<typename T>
 const T& uf::Component::getComponent() const {
 	static T null;
@@ -87,5 +82,5 @@ template<typename T> void uf::Component::deleteComponent() {
 
 	uf::userdata::destroy(uf::component::memoryPool, component.userdata);
 	this->m_container.erase( found );
-	componentsChanged(); // keep the entry and hasComponent stays true: the next getComponent reads a destroyed (void-typed, zero-length) userdata and aborts in the userdata check
+	componentsChanged(); // the entry is gone; a later getComponent adds a fresh one
 }

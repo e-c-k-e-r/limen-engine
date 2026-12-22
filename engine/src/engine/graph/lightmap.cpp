@@ -138,8 +138,8 @@ size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resource
 		if ( found == resources.images.map.end() ) continue;
 		auto& image = found->second.data;
 		const size_t width = image.size.x, height = image.size.y;
-		if ( image.getPixels().size() < width * height * 4 ) continue;
-		uint8_t* pixels = const_cast<uint8_t*>( image.getPixelsPtr() );
+		if ( image.pixels.size() < width * height * 4 ) continue;
+		uint8_t* pixels = const_cast<uint8_t*>( image.pixels.data() );
 
 		bool dirty = false;
 		pod::Vector2ui low = { (uint32_t) width, (uint32_t) height }, high = { 0, 0 };
@@ -165,12 +165,12 @@ size_t uf::graph::updateLightmaps( pod::LightLayers& lights, uf::graph::Resource
 			const uint32_t w = high.x - low.x, h = high.y - low.y;
 			scratch.resize( (size_t) w * h * 4 );
 			for ( uint32_t y = 0; y < h; ++y ) std::memcpy( scratch.data() + (size_t) y * w * 4, pixels + ( ( (size_t) low.y + y ) * width + low.x ) * 4, (size_t) w * 4 );
-			uf::Image region;
-			region.loadFromBuffer( scratch, { w, h }, 8, 4 );
+			pod::Image region;
+			uf::image::load( region, scratch, { w, h }, 8, 4 );
 			uf::renderer::updateTextureRegion( texture, region, { low.x, low.y, w, h } );
 		} else {
 			// GL writes it whole in place; the Dreamcast's twiddled formats take no rectangle, so its drawn image is rebuilt as on first upload
-			uf::Image drawn;
+			pod::Image drawn;
 			uf::renderer::updateTexture( texture, graphdetail::drawnImage( image, found->second.desc, 0, drawn ) );
 		}
 	}

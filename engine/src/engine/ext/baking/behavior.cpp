@@ -29,7 +29,7 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 		UF_MSG_WARNING( "lightmap baking: the renderer cannot bake" );
 		return;
 	}
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::Metadata>();
 
 	metadata.previous.lights = sceneMetadata.light.max;
@@ -45,10 +45,10 @@ void ext::BakingBehavior::initialize( uf::Object& self ) {
 	// read after the scene's limits are set, so its `shadows` default is not theirs; its own `baking`, else its root's `graph.baking`
 	// an instance root's was read when the instance was created, over its import's
 	if ( !this->hasComponent<uf::graph::Instance>() && !uf::description::load( self, metadata ) ) uf::description::load( self, Metadata::ofGraph(), &metadata );
-	metadata.loaded();
+	ext::BakingBehavior::loaded( metadata );
 
 	this->addHook( "entity:PostInitialization.%UID%", [&](){
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::Metadata>();
 		metadata.output = this->resolveURI( metadata.file, metadata.root );
 
@@ -76,7 +76,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	if ( !metadata.start.asked && metadata.start.at > 0 && uf::time::current >= metadata.start.at ) {
 		size_t lights = 0;
 		bool drawn = true;
-		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+		for ( auto* entity : uf::scene::current().getGraph() ) {
 			if ( !entity->hasComponent<ext::LightBehavior::Metadata>() ) continue;
 			auto& light = entity->getComponent<ext::LightBehavior::Metadata>();
 			if ( light.dynamic || light.type <= ext::LightBehavior::NONE || light.power * light.level <= 0 ) continue; // dynamic or dark: not baked
@@ -86,10 +86,10 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 		if ( lights != metadata.start.lights ) { metadata.start.lights = lights; metadata.start.changed = uf::time::current; }
 		// the world box for a sun's map during the bake: the scene's model bounds now; a grown box restarts the settle
 		{
-			auto& world = uf::scene::getCurrentScene().getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world;
+			auto& world = uf::scene::current().getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world;
 			constexpr float big = std::numeric_limits<float>::max();
 			pod::AABB box{ .min = { big, big, big }, .max = { -big, -big, -big } };
-			uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
+			uf::scene::current().process( [&]( uf::Entity* entity ) {
 				if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) return;
 				const auto bounds = uf::graph::bounds( *entity );
 				if ( bounds.min.x <= bounds.max.x ) { box.min = uf::vector::min( box.min, bounds.min ); box.max = uf::vector::max( box.max, bounds.max ); }
@@ -107,7 +107,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 		return;
 	}
 	if ( !metadata.bake || metadata.initialized.map ) return;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& sceneMetadata = scene.getComponent<ext::ExtSceneBehavior::Metadata>();
 
 	if ( !uf::renderer::baked( metadata.bake ) ) return;
@@ -122,7 +122,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	if ( !save ) return;
 
 	UF_MSG_DEBUG_IN(Scene, "Baking...");
-	uf::stl::vector<uf::Image> images;
+	uf::stl::vector<pod::Image> images;
 	for ( size_t i = 0; i < metadata.max.layers; ++i ) images.emplace_back( uf::renderer::bakedLayer( metadata.bake, i ) );
 	uf::renderer::destroyBake( metadata.bake );
 	metadata.bake = 0;
@@ -131,7 +131,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 
 	// ambient probes for moving things, sampled from the lightmaps of each model these pages are its own of into `<model>.probes` beside it
 	// before the images are written: the Dreamcast conversion modifies them
-	uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
+	uf::scene::current().process( [&]( uf::Entity* entity ) {
 		if ( !uf::graph::instanceOf( std::as_const( *entity ) ) ) return;
 		if ( uf::io::resolveURI( uf::graph::lightmapsOf( *entity ), uf::io::directory( uf::graph::fileOf( *entity ) ) ) == metadata.output ) uf::graph::bakeAmbient( *entity, images );
 	});
@@ -145,7 +145,7 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 		tasks.queue([&, i]{
 			auto& image = images[i];
 			uf::stl::string filename = uf::string::replace( metadata.output, "%i", TO_STRING(i) );
-			bool status = image.save(filename);
+			bool status = uf::image::save( image, filename );
 			UF_MSG_DEBUG_IN(Scene, "Writing to {}: {}", filename, status);
 
 		// export DC's .dtex, see ext::texconv::dreamcast
@@ -167,20 +167,20 @@ void ext::BakingBehavior::tick( uf::Object& self ) {
 	UF_MSG_DEBUG_IN(Scene, "Reverted shadow limits");
 
 	// done: unbinds itself after this tick, from a root or a dedicated baker entity, which its creator removes
-	const size_t uid = this->getUid();
+	const size_t uid = this->uid();
 	uf::thread::queue( uf::thread::mainThreadName, [uid]{
-		if ( auto* entity = uf::Entity::find( uid ) ) uf::instantiator::unbind( "BakingBehavior", *entity );
+		if ( auto* entity = uf::Entity::find( uid ) ) uf::instantiator::detach( "BakingBehavior", *entity );
 	});
 
 	if ( metadata.trigger.quits ) {
 		UF_MSG_DEBUG_IN(Engine, "Termination after lightmap baking requested.");
-		uf::scene::getCurrentScene().queueHook("system:Quit");
+		uf::scene::current().queueHook("system:Quit");
 	}
 }
 void ext::BakingBehavior::render( uf::Object& self ){}
 void ext::BakingBehavior::destroy( uf::Object& self ){
 	auto& metadata = this->getComponent<ext::BakingBehavior::Metadata>();
-	if ( !metadata.initialized.map && uf::scene::getCurrentScene().hasComponent<ext::ExtSceneBehavior::Metadata>() ) uf::scene::getCurrentScene().getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world.covers = false; // abandoned before done
+	if ( !metadata.initialized.map && uf::scene::current().hasComponent<ext::ExtSceneBehavior::Metadata>() ) uf::scene::current().getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world.covers = false; // abandoned before done
 	uf::renderer::destroyBake( metadata.bake );
 	metadata.bake = 0;
 }
@@ -256,6 +256,6 @@ const uf::property::Table& ext::BakingBehavior::Metadata::ofGraph() {
 	return table;
 }
 // at least one layer
-void ext::BakingBehavior::Metadata::loaded() {
-	max.layers = std::max<size_t>( max.layers, 1 );
+void ext::BakingBehavior::loaded( Metadata& m ) {
+	m.max.layers = std::max<size_t>( m.max.layers, 1 );
 }

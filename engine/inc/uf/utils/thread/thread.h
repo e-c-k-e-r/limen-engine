@@ -51,11 +51,14 @@ namespace uf {
 	}
 }
 
-namespace pod {
-	struct UF_API Thread {
-		typedef uint16_t id_t;
+namespace uf {
+	namespace thread {
+		// a thread owns its OS handle, lock and condition variables; operations are in uf::thread
+		class UF_API Thread {
+		public:
+			typedef uint16_t id_t;
 		typedef std::function<void()> function_t;
-		typedef uf::stl::vector<pod::Thread::function_t> container_t;
+		typedef uf::stl::vector<uf::thread::Thread::function_t> container_t;
 
 		struct UF_API Tasks {
 			struct UF_API Tracker {
@@ -82,19 +85,19 @@ namespace pod {
 			uf::stl::string name = uf::thread::workerThreadName;
 			bool waits = true;
 
-			pod::Thread::container_t container;
+			uf::thread::Thread::container_t container;
 
-			inline void add( const pod::Thread::function_t& fun ) { container.emplace_back(fun); }
-			inline void emplace( const pod::Thread::function_t& fun ) { container.emplace_back(fun); }
-			inline void queue( const pod::Thread::function_t& fun ) { container.emplace_back(fun); }
+			inline void add( const uf::thread::Thread::function_t& fun ) { container.emplace_back(fun); }
+			inline void emplace( const uf::thread::Thread::function_t& fun ) { container.emplace_back(fun); }
+			inline void queue( const uf::thread::Thread::function_t& fun ) { container.emplace_back(fun); }
 			inline bool empty() { return container.empty(); }
 			inline void clear() { container = {}; }
 		};
 
-		pod::Thread::id_t uid;
+		uf::thread::Thread::id_t uid;
 		uf::stl::string name;
 
-		uf::Timer<long long> timer;
+		pod::Timer<long long> timer;
 		float limiter;
 		bool terminates;
 
@@ -120,8 +123,8 @@ namespace pod {
 		std::thread thread;
 	#endif
 
-		pod::Thread::container_t queue;
-		pod::Thread::container_t container;
+		uf::thread::Thread::container_t queue;
+		uf::thread::Thread::container_t container;
 
 		uint32_t affinity = 0;
 	#if UF_THREAD_METRICS
@@ -138,7 +141,8 @@ namespace pod {
 			}
 		} metrics;
 	#endif
-	};
+		};
+	}
 }
 
 namespace uf {
@@ -154,71 +158,68 @@ namespace uf {
 		extern UF_API bool async;
 
 	/* 	Easy to use async helper functions */
-		pod::Thread& UF_API fetchWorker( const uf::stl::string& name = uf::thread::workerThreadName );
-		inline pod::Thread& UF_API fetchWorker( const char* s ) { return fetchWorker( uf::stl::string( s ) ); } // ugh
-		pod::Thread::Tasks UF_API schedule( bool multithread, bool waits = true );
-		pod::Thread::Tasks UF_API schedule( const uf::stl::string& name = uf::thread::workerThreadName, bool waits = true );
-		std::shared_ptr<pod::Thread::Tasks::Tracker> UF_API execute( pod::Thread::Tasks& tasks );
+		uf::thread::Thread& UF_API fetchWorker( const uf::stl::string& name = uf::thread::workerThreadName );
+		inline uf::thread::Thread& UF_API fetchWorker( const char* s ) { return fetchWorker( uf::stl::string( s ) ); } // ugh
+		uf::thread::Thread::Tasks UF_API schedule( bool multithread, bool waits = true );
+		uf::thread::Thread::Tasks UF_API schedule( const uf::stl::string& name = uf::thread::workerThreadName, bool waits = true );
+		std::shared_ptr<uf::thread::Thread::Tasks::Tracker> UF_API execute( uf::thread::Thread::Tasks& tasks );
 		uint32_t UF_API available( const uf::stl::string& name = uf::thread::workerThreadName ); // the workers tasks queued from this thread run on side by side: every one, but this one when it is one
-		void UF_API wait( std::shared_ptr<pod::Thread::Tasks::Tracker> );
+		void UF_API wait( std::shared_ptr<uf::thread::Thread::Tasks::Tracker> );
 
 	/* Acts on global threads */
-		typedef uf::stl::unordered_map<uf::stl::string, pod::Thread*> container_t;
-		extern UF_API uf::thread::container_t threads;
-
 		void UF_API terminate();
 
-		pod::Thread& UF_API create( const uf::stl::string& = "", bool = true, bool = true );
-		void UF_API destroy( pod::Thread& );
+		uf::thread::Thread& UF_API create( const uf::stl::string& = "", bool = true, bool = true );
+		void UF_API destroy( uf::thread::Thread& );
 	
 		bool UF_API has( const uf::stl::string& );
-		pod::Thread& UF_API get( const uf::stl::string& );
+		uf::thread::Thread& UF_API get( const uf::stl::string& );
 	/*
-		bool UF_API has( pod::Thread::id_t );
+		bool UF_API has( uf::thread::Thread::id_t );
 		bool UF_API has( uf::thread::id_t );
 		bool UF_API has( const uf::stl::string& );
-		pod::Thread& UF_API get( pod::Thread::id_t );
-		pod::Thread& UF_API get( uf::thread::id_t );
-		pod::Thread& UF_API get( const uf::stl::string& );
+		uf::thread::Thread& UF_API get( uf::thread::Thread::id_t );
+		uf::thread::Thread& UF_API get( uf::thread::id_t );
+		uf::thread::Thread& UF_API get( const uf::stl::string& );
 
 		bool UF_API isMain();
-		pod::Thread& UF_API currentThread();
+		uf::thread::Thread& UF_API currentThread();
 	*/
 
 	/* Acts on thread */
-		void UF_API start( pod::Thread& );
-		void UF_API quit( pod::Thread& );
+		void UF_API start( uf::thread::Thread& );
+		void UF_API quit( uf::thread::Thread& );
 
-		void UF_API tick( pod::Thread& );
+		void UF_API tick( uf::thread::Thread& );
 
 		// schedules to worker thread
-		void UF_API queue( const pod::Thread::function_t& fun );
-		void UF_API queue( const pod::Thread::container_t& funs );
+		void UF_API queue( const uf::thread::Thread::function_t& fun );
+		void UF_API queue( const uf::thread::Thread::container_t& funs );
 		// schedules to target thread
-		void UF_API queue( pod::Thread& thread, const pod::Thread::function_t& fun );
-		void UF_API add( pod::Thread& thread, const pod::Thread::function_t& fun );
+		void UF_API queue( uf::thread::Thread& thread, const uf::thread::Thread::function_t& fun );
+		void UF_API add( uf::thread::Thread& thread, const uf::thread::Thread::function_t& fun );
 		// schedules to named thread
-		inline void queue( const uf::stl::string& name, const pod::Thread::function_t& fun ) { return uf::thread::queue( uf::thread::get(name), fun ); }
-		inline void add( const uf::stl::string& name, const pod::Thread::function_t& fun ) { return uf::thread::add( uf::thread::get(name), fun ); }
+		inline void queue( const uf::stl::string& name, const uf::thread::Thread::function_t& fun ) { return uf::thread::queue( uf::thread::get(name), fun ); }
+		inline void add( const uf::stl::string& name, const uf::thread::Thread::function_t& fun ) { return uf::thread::add( uf::thread::get(name), fun ); }
 
 	/*
 		template<typename F>
 		inline void queue( const uf::stl::string& name, const F& fun ) { return uf::thread::queue( uf::thread::get(name), [=](){ fun(); } ); }
 	*/
-		void UF_API process( pod::Thread& );
+		void UF_API process( uf::thread::Thread& );
 
-		void UF_API wait( pod::Thread& );
+		void UF_API wait( uf::thread::Thread& );
 
 		uf::stl::string UF_API name( uf::thread::id_t id );
-		const uf::stl::string& UF_API name( const pod::Thread& );
-		uf::thread::id_t UF_API id( const pod::Thread& );
-		pod::Thread::id_t UF_API uid( const pod::Thread& );
-		bool UF_API running( const pod::Thread& );
+		const uf::stl::string& UF_API name( const uf::thread::Thread& );
+		uf::thread::id_t UF_API id( const uf::thread::Thread& );
+		uf::thread::Thread::id_t UF_API uid( const uf::thread::Thread& );
+		bool UF_API running( const uf::thread::Thread& );
 
 		uf::thread::id_t UF_API current_id();
 
 	#if UF_THREAD_METRICS
-		uf::stl::unordered_map<uf::stl::string, pod::Thread::Performance::tuple_t> collectStats();
+		uf::stl::unordered_map<uf::stl::string, uf::thread::Thread::Performance::tuple_t> collectStats();
 	#endif
 	}
 }

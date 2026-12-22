@@ -37,7 +37,7 @@ namespace {
 
 	#if UF_THREAD_METRICS
 		auto stats = uf::thread::collectStats();
-		uf::stl::vector<std::pair<uf::stl::string, pod::Thread::Performance::tuple_t>> threads( stats.begin(), stats.end() );
+		uf::stl::vector<std::pair<uf::stl::string, uf::thread::Thread::Performance::tuple_t>> threads( stats.begin(), stats.end() );
 		std::sort( threads.begin(), threads.end(), []( const auto& a, const auto& b ) { return a.first < b.first; } );
 	#endif
 		const float line = uf::gui::lineHeight( SMALL ), graph = 64.0f;

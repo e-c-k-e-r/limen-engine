@@ -35,9 +35,13 @@ namespace uf {
 	return true;
 
 // Forward declates
+namespace uf {
+	namespace physics {
+		class World;
+	}
+}
 namespace pod {
-	struct World;
-	struct PhysicsBody; 
+	struct PhysicsBody;
 }
 
 // GJK
@@ -474,7 +478,7 @@ namespace pod {
 	};
 
 	struct PhysicsBody {
-		pod::World* world = NULL;
+		uf::physics::World* world = NULL;
 		uf::Object* object = NULL;
 		pod::Transform<>* transform = NULL;
 		pod::PhysicsBody* next = NULL;
@@ -615,8 +619,14 @@ namespace pod {
 		} debugDraw;
 	};
 
-	struct World {
-		uf::stl::vector<pod::PhysicsBody*> bodies;
+}
+
+namespace uf {
+	namespace physics {
+		// the bodies and the world they move in, the lock and derived caches that go with it
+		class UF_API World {
+		public:
+			uf::stl::vector<pod::PhysicsBody*> bodies;
 		uf::stl::vector<pod::Constraint*> constraints;
 	
 		float timeAccumulator = 0.0f;
@@ -662,6 +672,7 @@ namespace pod {
 		};
 		Media media;
 	};
+	}
 }
 
 namespace uf {
@@ -669,7 +680,7 @@ namespace uf {
 		typedef pod::Math::num_t num_t;
 		namespace time = uf::time::simulation;
 
-		//extern UF_API pod::World world;
+		//extern UF_API uf::physics::World world;
 		extern UF_API pod::PhysicsSettings settings;
 	}
 }

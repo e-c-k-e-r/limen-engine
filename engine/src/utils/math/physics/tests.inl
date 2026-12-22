@@ -33,7 +33,7 @@ namespace impl {
 // cringe wrapper because i changed the api again
 namespace uf {
 	namespace physics {
-		template<typename T> pod::PhysicsBody& create( pod::World& world, uf::Object& object, const T& shape, float mass, const pod::Vector3f& center = {} ) {
+		template<typename T> pod::PhysicsBody& create( uf::physics::World& world, uf::Object& object, const T& shape, float mass, const pod::Vector3f& center = {} ) {
 			auto& body = uf::physics::create( world, object, mass, center );
 			return uf::physics::initialize( body, shape );
 		}
@@ -43,7 +43,7 @@ namespace uf {
 // list of unit tests to "standardly" verify the system works, but honestly this is a mess
 // to-do: clean up all of this
 TEST(SphereSphere_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -63,7 +63,7 @@ TEST(SphereSphere_Collision, {
 })
 
 TEST(AabbAabb_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	pod::AABB box = { {-1,-1,-1}, {1,1,1} };
 
@@ -83,7 +83,7 @@ TEST(AabbAabb_Collision, {
 })
 
 TEST(RaySphere_Hit, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create(world, obj, pod::Sphere{1.0f}, 1.0f);
 	body.transform->position = {0,0,0};
@@ -100,7 +100,7 @@ TEST(RaySphere_Hit, {
 
 // a body at rest is still in a ray's way: the BVH marks it asleep (for pairs), which a ray is not to care about (the editor's pick went through settled crates)
 TEST(RaySphere_HitsABodyAtRest, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create(world, obj, pod::Sphere{1.0f}, 1.0f);
 	body.transform->position = {0,0,0};
@@ -118,7 +118,7 @@ TEST(RaySphere_HitsABodyAtRest, {
 })
 
 TEST(SphereSphere_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Sphere{1.0f}, 1.0f);
@@ -135,7 +135,7 @@ TEST(SphereSphere_NoCollision, {
 })
 
 TEST(SphereAabb_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -155,7 +155,7 @@ TEST(SphereAabb_Collision, {
 })
 
 TEST(SpherePlane_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -175,7 +175,7 @@ TEST(SpherePlane_Collision, {
 })
 
 TEST(SpherePlane_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -191,7 +191,7 @@ TEST(SpherePlane_NoCollision, {
 })
 
 TEST(CapsuleCapsule_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
@@ -210,7 +210,7 @@ TEST(CapsuleCapsule_Collision, {
 })
 
 TEST(RayAabb_Miss, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& box = uf::physics::create(world, obj, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	box.transform->position = {0,0,0};
@@ -226,7 +226,7 @@ TEST(RayAabb_Miss, {
 // two spheres on an axis: origin on a simplex edge sent GJK in circles and aborted EPA
 #if 1
 TEST(Gjk_SphereSphereOverlap, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& a = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
 	auto& b = uf::physics::create(world, objB, pod::Sphere{1.0f}, 1.0f);
@@ -244,7 +244,7 @@ TEST(Gjk_SphereSphereOverlap, {
 
 #if 1
 TEST(PhysicsStep_Gravity, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create(world, obj, pod::Sphere{1.0f}, 1.0f);
 	body.transform->position = {0, 10, 0};
@@ -257,7 +257,7 @@ TEST(PhysicsStep_Gravity, {
 #endif
 
 TEST(PhysicsStep_SpherePlane_Bounce, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objSphere, objPlane;
 
 	auto& sphere = uf::physics::create(world, objSphere, pod::Sphere{1.0f}, 1.0f);
@@ -276,7 +276,7 @@ TEST(PhysicsStep_SpherePlane_Bounce, {
 // restitution is leaving speed over arriving speed, e = 1 spheres at 10 m/s part at 10
 TEST(PhysicsStep_SphereSphere_RestitutionSpeed, {
 	for ( float e : { 0.5f, 0.8f, 1.0f } ) {
-		pod::World world;
+		uf::physics::World world;
 		world.gravity = {};
 		uf::Object objA, objB;
 
@@ -299,7 +299,7 @@ TEST(PhysicsStep_SphereSphere_RestitutionSpeed, {
 })
 
 TEST(PhysicsStep_AabbStacking, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object bottomObj, fallingObj;
 
 	auto& bottom = uf::physics::create(world, bottomObj, pod::AABB{{-1,-1,-1},{1,1,1}}, 0.0f);
@@ -316,7 +316,7 @@ TEST(PhysicsStep_AabbStacking, {
 })
 
 TEST(PhysicsStep_SphereSphere_HeadOn, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& A = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -335,7 +335,7 @@ TEST(PhysicsStep_SphereSphere_HeadOn, {
 })
 
 TEST(PhysicsStep_RaycastDynamic, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	world.gravity = {};
 	auto& body = uf::physics::create(world, obj, pod::Sphere{1.0f}, 1.0f);
@@ -351,7 +351,7 @@ TEST(PhysicsStep_RaycastDynamic, {
 })
 
 TEST(SphereSphere_TouchingButNotOverlapping, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Sphere{1.0f}, 1.0f);
@@ -370,7 +370,7 @@ TEST(SphereSphere_TouchingButNotOverlapping, {
 
 #if 1
 TEST(RaySphere_OriginInside, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create(world, obj, pod::Sphere{2.0f}, 1.0f);
 	body.transform->position = {0,0,0};
@@ -387,7 +387,7 @@ TEST(RaySphere_OriginInside, {
 #endif
 
 TEST(PhysicsStep_StaticFriction_Holds, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -406,7 +406,7 @@ TEST(PhysicsStep_StaticFriction_Holds, {
 })
 
 TEST(PhysicsStep_StaticFriction_Slips, {
-    pod::World world;
+    uf::physics::World world;
     uf::Object objA, objB;
 
     auto& bodyA = uf::physics::create(world, objA, pod::Sphere{1.0f}, 1.0f);
@@ -427,7 +427,7 @@ TEST(PhysicsStep_StaticFriction_Slips, {
 // capsule with angularFactor 0 on a 45 degree slope with enough friction is caught where it lands
 #if 1
 TEST(CapsulePlane_Slope_StaticHold, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Plane{{0,1,1},0.0f}, 0.0f);
@@ -448,7 +448,7 @@ TEST(CapsulePlane_Slope_StaticHold, {
 #endif
 
 TEST(CapsulePlane_Slope_Slip, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Plane{{0,1,1},0.0f}, 0.0f);
@@ -463,7 +463,7 @@ TEST(CapsulePlane_Slope_Slip, {
 })
 
 TEST(CapsulePlane_RestingContact, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Plane{{0,1,0}, 0.0f}, 0.0f);
@@ -479,7 +479,7 @@ TEST(CapsulePlane_RestingContact, {
 })
 
 TEST(CapsuleAabb_RestingContact, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
@@ -495,7 +495,7 @@ TEST(CapsuleAabb_RestingContact, {
 })
 
 TEST(CapsulePlane_Settling, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
@@ -512,7 +512,7 @@ TEST(CapsulePlane_Settling, {
 
 #if 1
 TEST(CapsulePlane_SlopeStaticFriction, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
@@ -534,7 +534,7 @@ TEST(CapsulePlane_SlopeStaticFriction, {
 #endif
 
 TEST(CapsuleAabb_StepEdge, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
@@ -549,7 +549,7 @@ TEST(CapsuleAabb_StepEdge, {
 })
 
 TEST(Diagnostic_CapsuleGrounding, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objFloor;
 
 	// Capsule: radius 0.5, half-height 1.0 (total height 2.0 + end caps)
@@ -570,7 +570,7 @@ TEST(Diagnostic_CapsuleGrounding, {
 })
 
 TEST(CapsulePlane_ContactNormal, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0,1,0}}, 1.0f);
@@ -593,7 +593,7 @@ TEST(CapsulePlane_ContactNormal, {
 })
 
 TEST(AabbPlane_RestingNoSink, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::AABB{{-0.5f,-1.0f,-0.5f},{0.5f,0.0f,0.5f}}, 1.0f);
@@ -609,7 +609,7 @@ TEST(AabbPlane_RestingNoSink, {
 })
 
 TEST(CapsuleSphere_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Sphere{0.5f}, 1.0f);
@@ -627,7 +627,7 @@ TEST(CapsuleSphere_Collision, {
 })
 
 TEST(CapsuleSphere_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Sphere{0.5f}, 1.0f);
@@ -645,7 +645,7 @@ TEST(CapsuleSphere_NoCollision, {
 
 
 TEST(AabbSphere_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Sphere{0.5f}, 1.0f);
@@ -663,7 +663,7 @@ TEST(AabbSphere_Collision, {
 })
 
 TEST(AabbSphere_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Sphere{0.5f}, 1.0f);
@@ -681,7 +681,7 @@ TEST(AabbSphere_NoCollision, {
 
 
 TEST(AabbPlane_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA   = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Plane{{0,1,0},0.0f}, 0.0f);
@@ -698,7 +698,7 @@ TEST(AabbPlane_Collision, {
 })
 
 TEST(AabbPlane_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA   = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	auto& bodyB = uf::physics::create(world, objB, pod::Plane{{0,1,0},0.0f}, 0.0f);
@@ -715,7 +715,7 @@ TEST(AabbPlane_NoCollision, {
 
 
 TEST(AabbCapsule_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA	 = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	auto& bodyB	 = uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
@@ -733,7 +733,7 @@ TEST(AabbCapsule_Collision, {
 })
 
 TEST(AabbCapsule_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA	 = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 1.0f);
 	auto& bodyB	 = uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
@@ -751,7 +751,7 @@ TEST(AabbCapsule_NoCollision, {
 
 
 TEST(SphereCapsule_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{0.5f}, 1.0f);
 	auto& bodyB	= uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
@@ -769,7 +769,7 @@ TEST(SphereCapsule_Collision, {
 })
 
 TEST(SphereCapsule_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Sphere{0.5f}, 1.0f);
 	auto& bodyB	= uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
@@ -786,7 +786,7 @@ TEST(SphereCapsule_NoCollision, {
 })
 
 TEST(PlanePlane_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA= uf::physics::create(world, objA, pod::Plane{{0,1,0},0.0f}, 0.0f);
 	auto& bodyB= uf::physics::create(world, objB, pod::Plane{{0,0,1},0.0f}, 0.0f);
@@ -801,7 +801,7 @@ TEST(PlanePlane_NoCollision, {
 
 
 TEST(PlaneCapsule_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Plane{{0,1,0},0.0f}, 0.0f);
 	auto& bodyB   = uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
@@ -818,7 +818,7 @@ TEST(PlaneCapsule_Collision, {
 })
 
 TEST(PlaneCapsule_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& bodyA = uf::physics::create(world, objA, pod::Plane{{0,1,0},0.0f}, 0.0f);
 	auto& bodyB   = uf::physics::create(world, objB, pod::Capsule{0.5f, pod::Vector3f{0, 1, 0}}, 1.0f);
@@ -833,7 +833,7 @@ TEST(PlaneCapsule_NoCollision, {
 	EXPECT_TRUE(!collided);
 })
 TEST(MeshSphere_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objMesh, objSphere;
 
 	// Create mesh body (a plane on Y=0, size=1)
@@ -856,7 +856,7 @@ TEST(MeshSphere_Collision, {
 })
 
 TEST(MeshSphere_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objMesh, objSphere;
 
 	auto mesh = impl::generateMesh(1.0f);
@@ -875,7 +875,7 @@ TEST(MeshSphere_NoCollision, {
 })
 
 TEST(MeshAabb_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objMesh, objBox;
 
 	auto mesh = impl::generateMesh(2.0f);
@@ -896,7 +896,7 @@ TEST(MeshAabb_Collision, {
 })
 
 TEST(MeshAabb_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objMesh, objBox;
 
 	auto mesh = impl::generateMesh(2.0f);
@@ -916,7 +916,7 @@ TEST(MeshAabb_NoCollision, {
 })
 
 TEST(RayMesh_Hit, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objMesh;
 
 	auto mesh = impl::generateMesh(1.0f);
@@ -933,7 +933,7 @@ TEST(RayMesh_Hit, {
 })
 
 TEST(RayMesh_Miss, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objMesh;
 
 	auto mesh = impl::generateMesh(1.0f);
@@ -949,7 +949,7 @@ TEST(RayMesh_Miss, {
 })
 
 TEST(MeshMesh_Collision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto mesh = impl::generateMesh(1.0f);
@@ -969,7 +969,7 @@ TEST(MeshMesh_Collision, {
 })
 
 TEST(MeshMesh_NoCollision, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto mesh = impl::generateMesh(1.0f);
@@ -989,7 +989,7 @@ TEST(MeshMesh_NoCollision, {
 })
 
 TEST(TriangleTriangle_Collision_SimpleOverlap, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal triA{
@@ -1019,7 +1019,7 @@ TEST(TriangleTriangle_Collision_SimpleOverlap, {
 })
 
 TEST(TriangleTriangle_Collision_CoplanarOverlap, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal triA{
@@ -1045,7 +1045,7 @@ TEST(TriangleTriangle_Collision_CoplanarOverlap, {
 })
 
 TEST(TriangleTriangle_Collision_TouchingEdge, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal triA{
@@ -1075,7 +1075,7 @@ TEST(TriangleTriangle_Collision_TouchingEdge, {
 })
 
 TEST(TriangleAabb_Collision_OverlapCenter, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri {
@@ -1102,7 +1102,7 @@ TEST(TriangleAabb_Collision_OverlapCenter, {
 })
 
 TEST(TriangleAabb_Collision_NoOverlap, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri {
@@ -1124,7 +1124,7 @@ TEST(TriangleAabb_Collision_NoOverlap, {
 })
 
 TEST(TrianglePlane_Collision_BelowPlane, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	// Plane: z=0 with upward normal
@@ -1152,7 +1152,7 @@ TEST(TrianglePlane_Collision_BelowPlane, {
 })
 
 TEST(TrianglePlane_NoCollision_AbovePlane, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::Plane plane = { {0,0,1}, 0.0f };
@@ -1175,7 +1175,7 @@ TEST(TrianglePlane_NoCollision_AbovePlane, {
 })
 
 TEST(TriangleSphere_Collision_Tangent, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri{
@@ -1204,7 +1204,7 @@ TEST(TriangleSphere_Collision_Tangent, {
 })
 
 TEST(TriangleCapsule_Collision_Overlap, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri{
@@ -1235,7 +1235,7 @@ TEST(TriangleCapsule_Collision_Overlap, {
 })
 
 TEST(TriangleCapsule_Collision_NoOverlap, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri{
@@ -1260,7 +1260,7 @@ TEST(TriangleCapsule_Collision_NoOverlap, {
 })
 
 TEST(TriangleCapsule_Collision_Tangent, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri{
@@ -1292,7 +1292,7 @@ TEST(TriangleCapsule_Collision_Tangent, {
 
 
 TEST(TriangleCapsule_Collision_EdgeAlignment, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	pod::TriangleWithNormal tri{
@@ -1318,7 +1318,7 @@ TEST(TriangleCapsule_Collision_EdgeAlignment, {
 })
 
 TEST(BallSocketJoint_Constraint, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::OBB{ .center = {}, .extent = {1,1,1} }, 0.0f);
@@ -1360,7 +1360,7 @@ TEST(BallSocketJoint_Constraint, {
 })
 
 TEST(Hinge_Constraint, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 
 	auto& bodyA = uf::physics::create(world, objA, pod::OBB{ .center = {}, .extent = {1,1,1} }, 0.0f);
@@ -1423,7 +1423,7 @@ TEST(Hinge_Constraint, {
 })
 
 TEST(ConeTwist_Constraint, {
-    pod::World world;
+    uf::physics::World world;
     uf::Object objA, objB;
 
     auto& bodyA = uf::physics::create(world, objA, pod::OBB{ .center = {}, .extent = {1,1,1} }, 0.0f);
@@ -1514,7 +1514,7 @@ TEST(ConeTwist_Constraint, {
 })
 
 TEST(DistanceJoint_Constraint, {
-    pod::World world;
+    uf::physics::World world;
     uf::Object objA, objB;
 
     auto& bodyA = uf::physics::create(world, objA, pod::OBB{ .center = {}, .extent = {1,1,1} }, 0.0f);
@@ -1558,7 +1558,7 @@ TEST(DistanceJoint_Constraint, {
 })
 
 TEST(WeldJoint_Constraint, {
-    pod::World world;
+    uf::physics::World world;
     uf::Object objA, objB;
 
     auto& bodyA = uf::physics::create(world, objA, pod::OBB{ .center = {}, .extent = {1,1,1} }, 0.0f);
@@ -1602,7 +1602,7 @@ TEST(WeldJoint_Constraint, {
 })
 
 TEST(SliderJoint_Constraint, {
-    pod::World world;
+    uf::physics::World world;
     uf::Object objA, objB;
 
     auto& bodyA = uf::physics::create(world, objA, pod::OBB{ .center = {}, .extent = {1,1,1} }, 0.0f);
@@ -1646,7 +1646,7 @@ TEST(SliderJoint_Constraint, {
 })
 
 TEST(SpringJoint_Constraint, {
-    pod::World world;
+    uf::physics::World world;
     uf::Object objA, objB;
 
     auto& bodyA = uf::physics::create(world, objA, pod::AABB{{-1,-1,-1},{1,1,1}}, 0.0f);
@@ -1703,7 +1703,7 @@ namespace {
 		~SettingsGuard() { uf::physics::settings = saved; }
 	};
 	uf::stl::vector<float> freeFall( float y, int steps ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object obj;
 		auto& body = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 		body.transform->position = { 0, y, 0 };
@@ -1723,7 +1723,7 @@ TEST(PhysicsInterpolation_MatchesTheSteps, {
 	const float tick = 0.37f * timestep;
 	const auto reference = freeFall( 10.0f, 16 );
 
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	auto& entity = obj.getComponent<pod::Transform<>>();
@@ -1755,7 +1755,7 @@ TEST(PhysicsInterpolation_OffIsTheLastStep, {
 	const float timestep = uf::physics::settings.timestep;
 	const auto reference = freeFall( 10.0f, 6 );
 
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	auto& entity = obj.getComponent<pod::Transform<>>();
@@ -1774,7 +1774,7 @@ TEST(PhysicsInterpolation_AdoptsExternalWrites, {
 	SettingsGuard guard( true );
 	const float timestep = uf::physics::settings.timestep;
 
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	auto& entity = obj.getComponent<pod::Transform<>>();
@@ -1805,7 +1805,7 @@ TEST(PhysicsInterpolation_StepLeavesTheTransformAlone, {
 	SettingsGuard guard( true );
 	const float timestep = uf::physics::settings.timestep;
 
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	auto& entity = obj.getComponent<pod::Transform<>>();
@@ -1826,7 +1826,7 @@ TEST(PhysicsInterpolation_StepLeavesTheTransformAlone, {
 
 // compound bodies share the first one's sim transform, the first is bridged
 TEST(PhysicsBridge_ACompoundSharesOneSimTransform, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& a = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	auto& b = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
@@ -1840,7 +1840,7 @@ TEST(PhysicsBridge_ACompoundSharesOneSimTransform, {
 
 TEST(PhysicsBridge_AStaticBodyFollowsItsParent, {
 	SettingsGuard guard( false );
-	pod::World world;
+	uf::physics::World world;
 	uf::Object parentObj, childObj;
 	auto& parent = parentObj.getComponent<pod::Transform<>>();
 	auto& child = childObj.getComponent<pod::Transform<>>();
@@ -1860,7 +1860,7 @@ TEST(PhysicsBridge_AStaticBodyFollowsItsParent, {
 // a door turning on its hinge calls applyRotation each tick, a static or kinematic body's sim transform under a reference must keep it
 TEST(PhysicsBridge_ApplyRotationReachesTheEntityOfAKinematicBodyUnderAParent, {
 	SettingsGuard guard( false );
-	pod::World world;
+	uf::physics::World world;
 	uf::Object parentObj, childObj;
 	auto& parent = parentObj.getComponent<pod::Transform<>>();
 	auto& child = childObj.getComponent<pod::Transform<>>();
@@ -1883,7 +1883,7 @@ TEST(PhysicsBridge_ApplyRotationReachesTheEntityOfAKinematicBodyUnderAParent, {
 })
 TEST(PhysicsBridge_ApplyRotationReachesTheEntityOfABodyWithNoParent, {
 	SettingsGuard guard( false );
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& transform = obj.getComponent<pod::Transform<>>();
 	auto& body = uf::physics::create( world, obj, pod::AABB{{-1,-1,-1},{1,1,1}}, 0.0f );
@@ -1903,7 +1903,7 @@ TEST(PhysicsBridge_ApplyRotationReachesTheEntityOfABodyWithNoParent, {
 // a dynamic body's world pose is its own: the parent moving doesn't carry it
 TEST(PhysicsBridge_ADynamicBodyKeepsItsWorldPoseWhenItsParentMoves, {
 	SettingsGuard guard( false );
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object parentObj, childObj;
 	auto& parent = parentObj.getComponent<pod::Transform<>>();
@@ -1924,7 +1924,7 @@ TEST(PhysicsBridge_ADynamicBodyKeepsItsWorldPoseWhenItsParentMoves, {
 // a chain of bodies (ragdoll limbs): the parent moves, the child simulates on its own, its transform is relative to the parent's body not to where its entity was left
 TEST(PhysicsBridge_AChainOfBodiesIsConsistentAtOnePointInTime, {
 	SettingsGuard guard( false );
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object parentObj, childObj;
 	auto& parentBody = uf::physics::create( world, parentObj, pod::Sphere{1.0f}, 1.0f );
@@ -1950,7 +1950,7 @@ TEST(PhysicsBridge_AChainOfBodiesIsConsistentAtOnePointInTime, {
 // destroyed parent body is forgotten, child's transform is parented under the entity again
 TEST(PhysicsBridge_ADestroyedParentBodyIsForgotten, {
 	SettingsGuard guard( false );
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object parentObj, childObj;
 	auto& parentBody = uf::physics::create( world, parentObj, pod::Sphere{1.0f}, 1.0f );
@@ -1973,7 +1973,7 @@ TEST(PhysicsBridge_ADestroyedParentBodyIsForgotten, {
 // waking an already awake still static body hasn't moved it, the static BVH must not be rebuilt
 // scripts call setVelocity on doors every frame, which rebuilt the whole static BVH each step
 TEST(PhysicsActivity_WakingAStillStaticBodyKeepsTheBvh, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::AABB{{-1,-1,-1},{1,1,1}}, 0.0f );
 	body.transform->position = { 3, 0, 0 };
@@ -1997,7 +1997,7 @@ TEST(PhysicsActivity_WakingAStillStaticBodyKeepsTheBvh, {
 
 // a frozen body has no mass, nothing wakes or moves it, thawed it has its mass again
 TEST(PhysicsBroadphase_ABvhThatIsDirtyIsRebuiltWithoutReadingBodiesItsIndicesAreNotOf, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object a, b, c;
 	auto& bodyA = uf::physics::create( world, a, pod::Sphere{ 0.5f }, 1.0f );
 	auto& bodyB = uf::physics::create( world, b, pod::Sphere{ 0.5f }, 1.0f );
@@ -2016,7 +2016,7 @@ TEST(PhysicsBroadphase_ABvhThatIsDirtyIsRebuiltWithoutReadingBodiesItsIndicesAre
 })
 
 TEST(PhysicsReferences_ABodyOfAMeshOrAHullIsFoundByTheMeshItHasForItsCollider, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object object, hullObject, sphere;
 	auto mesh = impl::generateMesh(), other = impl::generateMesh();
 	EXPECT_FALSE( uf::physics::references( world, mesh ) );
@@ -2041,7 +2041,7 @@ TEST(PhysicsReferences_ABodyOfAMeshOrAHullIsFoundByTheMeshItHasForItsCollider, {
 })
 
 TEST(PhysicsFreeze_AFrozenBodyHasNoMassAndNothingMovesItUntilItIsThawed, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::AABB{{-1,-1,-1},{1,1,1}}, 2.0f );
 	const float inverseMass = body.inverseMass;
@@ -2065,7 +2065,7 @@ TEST(PhysicsFreeze_AFrozenBodyHasNoMassAndNothingMovesItUntilItIsThawed, {
 })
 
 TEST(PhysicsFreeze_AFrozenBodyDoesNotFallAndAThawedOneDoes, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	body.transform->position = {0, 10, 0};
@@ -2080,7 +2080,7 @@ TEST(PhysicsFreeze_AFrozenBodyDoesNotFallAndAThawedOneDoes, {
 TEST(PhysicsFreeze_ABodyThatFallsOnAFrozenOneStopsOnItAsOnOneThatNeverHadMassAndAFrozenOneThatHasNoMassIsLeftAlone, {
 	float landed[2] = {};
 	for ( int frozen = 0; frozen < 2; ++frozen ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object objFloor, objUnder, objOver;
 		auto& floor = uf::physics::create( world, objFloor, pod::Plane{{0,1,0}, 0.0f}, 0.0f );
 		auto& under = uf::physics::create( world, objUnder, pod::Sphere{1.0f}, frozen ? 1.0f : 0.0f );
@@ -2100,7 +2100,7 @@ TEST(PhysicsFreeze_ABodyThatFallsOnAFrozenOneStopsOnItAsOnOneThatNeverHadMassAnd
 })
 
 TEST(PhysicsIslands_GroupTouchingDynamicBodies, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB, objC, objS;
 	auto& a = uf::physics::create( world, objA, pod::Sphere{1.0f}, 1.0f );
 	auto& b = uf::physics::create( world, objB, pod::Sphere{1.0f}, 1.0f );
@@ -2147,7 +2147,7 @@ TEST(PhysicsIslands_GroupTouchingDynamicBodies, {
 
 // planes are unit vectors, {0,3,4} offset 5 is n = {0,.6,.8} offset 1
 TEST(PhysicsPlane_IsNormalizedWhenCreated, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objPlane, objSphere;
 	auto& plane = uf::physics::create( world, objPlane, pod::Plane{ {0,3,4}, 5.0f }, 0.0f );
 	EXPECT_NEAR( plane.collider.plane.normal.y, 0.6f, 1.0e-6f );
@@ -2164,7 +2164,7 @@ TEST(PhysicsPlane_IsNormalizedWhenCreated, {
 })
 
 TEST(Wake_ACollisionWakesTheObjectsOfBothBodies, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object a, b, c;
 	auto& bodyA = uf::physics::create( world, a, pod::Sphere{1.0f}, 1.0f );
@@ -2180,7 +2180,7 @@ TEST(Wake_ACollisionWakesTheObjectsOfBothBodies, {
 })
 
 TEST(PhysicsEvents_PerBodyLookupMatchesAScan, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB, objC, objD;
 	auto& a = uf::physics::create( world, objA, pod::Sphere{1.0f}, 1.0f );
 	auto& b = uf::physics::create( world, objB, pod::Sphere{1.0f}, 1.0f );
@@ -2201,7 +2201,7 @@ TEST(PhysicsEvents_PerBodyLookupMatchesAScan, {
 	{
 		auto touching = uf::physics::getTouching( a );
 		EXPECT_EQ( touching.size(), (size_t) 2 );
-		if ( touching.size() == 2 ) EXPECT_TRUE( ( touching[0] == objB.getUid() && touching[1] == objC.getUid() ) || ( touching[0] == objC.getUid() && touching[1] == objB.getUid() ) );
+		if ( touching.size() == 2 ) EXPECT_TRUE( ( touching[0] == objB.uid() && touching[1] == objC.uid() ) || ( touching[0] == objC.uid() && touching[1] == objB.uid() ) );
 		EXPECT_EQ( uf::physics::getTouching( d ).size(), (size_t) 0 );
 		auto ofB = uf::physics::getTouching( b );
 		EXPECT_EQ( ofB.size(), (size_t) 2 ); // a, and c through the exit
@@ -2226,7 +2226,7 @@ TEST(PhysicsEvents_PerBodyLookupMatchesAScan, {
 
 // destroying a body takes exactly that body out and leaves nothing pointing at it
 TEST(PhysicsDestroy_LeavesNothingPointingAtTheBody, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object objA, objB;
 	auto& a = uf::physics::create( world, objA, pod::Sphere{1.0f}, 1.0f );
 	auto& b = uf::physics::create( world, objB, pod::Sphere{1.0f}, 1.0f );
@@ -2246,7 +2246,7 @@ TEST(PhysicsDestroy_LeavesNothingPointingAtTheBody, {
 
 // an object with several colliders is a chain of bodies, destroying it removes all
 TEST(PhysicsDestroy_CompoundObject, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj, other;
 	uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	uf::physics::create( world, other, pod::Sphere{1.0f}, 1.0f );
@@ -2259,7 +2259,7 @@ TEST(PhysicsDestroy_CompoundObject, {
 
 // events describe the most recent step (scripts read them as "what is touching me right now")
 TEST(PhysicsEvents_EnterOnceThenSustain, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object floorObj, ball;
 	uf::physics::create( world, floorObj, pod::Plane{ {0,1,0}, 0.0f }, 0.0f );
 	auto& b = uf::physics::create( world, ball, pod::Sphere{0.5f}, 1.0f );
@@ -2278,7 +2278,7 @@ TEST(PhysicsEvents_EnterOnceThenSustain, {
 
 // a step that has nothing colliding replaces the last step's events
 TEST(PhysicsEvents_ReplacedByNextStep, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object obj;
 	uf::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
 	world.collisionEvents.push_back({});
@@ -2289,7 +2289,7 @@ TEST(PhysicsEvents_ReplacedByNextStep, {
 
 // a queued for deletion entity takes its bodies out at the next sync (the world kept a pointer to the freed body: a crash after the GC)
 TEST(PhysicsLifecycle_QueueDestroyLeavesAtNextSync, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object a, b;
 	uf::physics::create( world, a, pod::Sphere{1.0f}, 1.0f );
 	uf::physics::create( world, b, pod::Sphere{1.0f}, 1.0f );
@@ -2307,7 +2307,7 @@ TEST(PhysicsLifecycle_QueueDestroyLeavesAtNextSync, {
 
 // the GC can free an entity before the next sync: its queued destroy must not be left behind
 TEST(PhysicsLifecycle_DestroyCancelsQueuedDestroy, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object a, b;
 	uf::physics::create( world, a, pod::Sphere{1.0f}, 1.0f );
 	uf::physics::create( world, b, pod::Sphere{1.0f}, 1.0f );
@@ -2320,7 +2320,7 @@ TEST(PhysicsLifecycle_DestroyCancelsQueuedDestroy, {
 
 // a script may ask a destroyed body things later in the frame
 TEST(PhysicsLifecycle_DestroyedBodyIsInert, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object a;
 	auto& body = uf::physics::create( world, a, pod::Sphere{1.0f}, 1.0f );
 	uf::physics::destroy( a );
@@ -2363,7 +2363,7 @@ namespace {
 TEST(PhysicsHull_EachDrawOfAHullsMeshIsAPieceOfIt, {
 	SettingsGuard guard( false );
 	{
-		pod::World world;
+		uf::physics::World world;
 		uf::Object still, between, onOne;
 		const auto mesh = twoBoxes();
 		auto& body = uf::physics::create( world, still, 0.0f );
@@ -2378,7 +2378,7 @@ TEST(PhysicsHull_EachDrawOfAHullsMeshIsAPieceOfIt, {
 		uf::physics::destroy( between ); uf::physics::destroy( onOne ); uf::physics::destroy( still );
 	}
 	{
-		pod::World world;
+		uf::physics::World world;
 		uf::Object ground, moving;
 		const auto mesh = twoBoxes();
 		uf::physics::create( world, ground, pod::AABB{ { -5, -1, -5 }, { 5, 0, 5 } }, 0.0f );
@@ -2398,7 +2398,7 @@ TEST(PhysicsHull_EachDrawOfAHullsMeshIsAPieceOfIt, {
 TEST(PhysicsStep_ABodyPutInsideSomethingStillStartsAsleepWhereItWasPut, {
 	SettingsGuard guard( false );
 	uf::physics::settings.startAsleepInside = 0.02f;
-	pod::World world;
+	uf::physics::World world;
 	uf::Object ground, inside, onTop;
 	inside.getComponent<pod::Transform<>>().position = { -1, -0.3f, 0 }; // (all of it in the ground, nearer its top)
 	onTop.getComponent<pod::Transform<>>().position = { 1, 0.26f, 0 }; // (just above it: it falls onto it)
@@ -2418,7 +2418,7 @@ TEST(PhysicsStep_ABodyPutInsideSomethingStillStartsAsleepWhereItWasPut, {
 
 // bodies of a compound (two colliders on one entity) share the entity's transform that the solver writes, so they are solved together not by two island tasks
 TEST(PhysicsStep_CompoundBodiesAreOneIsland, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object a, b;
 	uf::physics::create( world, a, pod::Sphere{0.5f}, 1.0f );
@@ -2444,7 +2444,7 @@ TEST(PhysicsStep_CompoundBodiesAreOneIsland, {
 
 // terminate() destroys every body, compound chains included
 TEST(PhysicsLifecycle_TerminateDestroysEverything, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object a, b, c;
 	uf::physics::create( world, a, pod::Sphere{1.0f}, 1.0f );
 	uf::physics::create( world, b, pod::Sphere{1.0f}, 1.0f );
@@ -2463,7 +2463,7 @@ TEST(PhysicsLifecycle_TerminateDestroysEverything, {
 
 // a door driven every step lives with the dynamic bodies while it moves, no static BVH rebuild
 TEST(PhysicsActivity_MovingKinematicBodyLeavesTheStaticBvhAlone, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object wallObj, doorObj;
 	uf::physics::create( world, wallObj, pod::AABB{{-10,-1,-10},{10,0,10}}, 0.0f );
@@ -2496,7 +2496,7 @@ TEST(PhysicsActivity_MovingKinematicBodyLeavesTheStaticBvhAlone, {
 
 // ...and it is still solid while it is in the dynamic BVH
 TEST(PhysicsActivity_MovingKinematicBodyStillPushesThings, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object doorObj, ballObj;
 	auto& door = uf::physics::create( world, doorObj, pod::AABB{{-0.5f,-2,-2},{0.5f,2,2}}, 0.0f );
@@ -2520,7 +2520,7 @@ TEST(PhysicsActivity_MovingKinematicBodyStillPushesThings, {
 namespace {
 	// a platform under a box, moved along x at 1 m/s for 2 s: driven as the door script does, or by where it is put each step
 	float carried( bool byVelocity ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object platformObj, boxObj;
 		auto& platform = uf::physics::create( world, platformObj, pod::AABB{{-2,-0.25f,-2},{2,0.25f,2}}, 0.0f );
 		platform.transform->position = { 0, 0, 0 };
@@ -2537,7 +2537,7 @@ namespace {
 		return box.transform->position.x;
 	}
 	float pushed( bool byVelocity, int& rebuilds, bool& kinematic, float& boundsX, bool& stopped ) {
-		pod::World world;
+		uf::physics::World world;
 		world.gravity = {};
 		uf::Object doorObj, ballObj, wallObj;
 		uf::physics::create( world, wallObj, pod::AABB{{-10,-6,-10},{10,-5,10}}, 0.0f );
@@ -2605,7 +2605,7 @@ namespace {
 		}
 	};
 	HullAsset& hullAsset() { static HullAsset asset; return asset; }
-	pod::PhysicsBody& makeGjkBody( pod::World& world, uf::Object& object, int type, const pod::Vector3f& position, float turn ) {
+	pod::PhysicsBody& makeGjkBody( uf::physics::World& world, uf::Object& object, int type, const pod::Vector3f& position, float turn ) {
 		pod::PhysicsBody* body = NULL;
 		switch ( type ) {
 			case 0: body = &uf::physics::create( world, object, pod::Sphere{ 0.8f }, 1.0f ); break;
@@ -2637,7 +2637,7 @@ namespace {
 			uf::vector::normalize( pod::Vector3f{ 1, 1, 0 } ), uf::vector::normalize( pod::Vector3f{ 0.5f, 0.3f, -0.6f } ), uf::vector::normalize( pod::Vector3f{ -0.2f, 0.9f, 0.4f } ),
 		};
 		for ( auto& c : gjkCases ) for ( auto& direction : directions ) for ( float distance : { 0.5f, 0.9f, 1.3f, 1.7f, 2.4f, 4.0f } ) for ( float turn : { 0.0f, 0.7f } ) {
-			pod::World world;
+			uf::physics::World world;
 			uf::Object objA, objB;
 			auto& a = makeGjkBody( world, objA, c.a, {}, 0.0f );
 			auto& b = makeGjkBody( world, objB, c.b, direction * distance, turn );
@@ -2711,7 +2711,7 @@ TEST(Narrowphase_ContactsAreFinite, {
 			const int a = types[caseIndex % 6], b = types[( caseIndex / 6 + caseIndex ) % 6];
 			size_t caseBad = 0;
 			for ( int n = 0; n < 600; ++n ) {
-				pod::World world;
+				uf::physics::World world;
 				uf::Object objA, objB;
 				auto build = [&]( uf::Object& object, int type ) -> pod::PhysicsBody& {
 					pod::PhysicsBody* body = NULL;
@@ -2783,7 +2783,7 @@ TEST(Narrowphase_HullOnATriangleIsFinite, {
 	for ( bool general : { false, true } ) {
 		uf::physics::settings.useGjk = general;
 		for ( int asset = 0; asset < 2; ++asset ) for ( int n = 0; n < 4000; ++n ) {
-			pod::World world;
+			uf::physics::World world;
 			uf::Object object;
 			auto& body = uf::physics::create( world, object, 1.0f );
 			uf::physics::initialize( body, asset == 0 ? hullAsset().mesh : wedge.mesh, asset == 0 ? hullAsset().bvh : wedge.bvh, true );
@@ -2853,7 +2853,7 @@ TEST(Transform_RelativeIsBInA, {
 TEST(Ray_OriginInside_HitsAtTheOriginForEveryShape, {
 	const pod::Ray ray{ { 0.1f, 0.0f, 0.0f }, { 0, 0, 1 } };
 	for ( int type = 0; type < 4; ++type ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object obj;
 		pod::PhysicsBody* body = NULL;
 		switch ( type ) {
@@ -2875,7 +2875,7 @@ TEST(Ray_OriginInside_HitsAtTheOriginForEveryShape, {
 TEST(Ray_OriginOutside_HitsTheNearSurface, {
 	const pod::Ray ray{ { 0.0f, 0.0f, -5.0f }, { 0, 0, 1 } };
 	for ( int type = 0; type < 3; ++type ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object obj;
 		pod::PhysicsBody* body = NULL;
 		switch ( type ) {
@@ -2898,7 +2898,7 @@ TEST(Ray_HitsAConvexHullWhereItIs, {
 	for ( float turn : { 0.0f, 0.7f } ) {
 		float t[2] = {};
 		for ( int k = 0; k < 2; ++k ) {
-			pod::World world;
+			uf::physics::World world;
 			uf::Object obj;
 			auto& body = makeGjkBody( world, obj, k == 0 ? 4 : 2, { 10, 2, -5 }, turn );
 			impl::buildBroadphaseBVH( world.dynamicBvh, world.bodies );
@@ -2919,7 +2919,7 @@ TEST(Ray_HitsAConvexHullWhereItIs, {
 
 namespace {
 	struct FrictionRig {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object objA, objB;
 		pod::PhysicsBody* body = NULL;
 		pod::Vector3f normal;
@@ -3056,7 +3056,7 @@ TEST(Narrowphase_NormalsPointFromAToB, {
 	// planes and meshes, with the plane / mesh as A and as B
 	for ( int type = 0; type < 4; ++type ) for ( int surface = 0; surface < 2; ++surface ) for ( bool surfaceFirst : { true, false } ) {
 		const char* names[] = { "sphere", "aabb", "obb", "capsule" };
-		pod::World world;
+		uf::physics::World world;
 		uf::Object surfaceObj, bodyObj;
 		uf::Mesh floorMesh = impl::generateMesh( 4.0f );
 		pod::Vector3f up = surface == 0 ? uf::vector::normalize( pod::Vector3f{ 0, 1, 1 } ) : pod::Vector3f{ 0, 1, 0 };
@@ -3101,7 +3101,7 @@ TEST(Narrowphase_CapsuleCrossingATriangleLeavesByTheNearerSide, {
 	uf::physics::settings.useGjk = false;
 	// the capsule is 0.4 round with its axis from y - 0.6 to y + 0.6; the quad is at y = 0 facing up
 	for ( bool surfaceFirst : { true, false } ) for ( float y : { 0.1f, -0.1f, 0.3f, -0.3f } ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object surfaceObj, bodyObj;
 		uf::Mesh floorMesh = impl::generateMesh( 4.0f );
 		auto& surface = uf::physics::create( world, surfaceObj, floorMesh, 0.0f );
@@ -3128,12 +3128,12 @@ TEST(Narrowphase_CapsuleCrossingATriangleLeavesByTheNearerSide, {
 // ---- sleeping and stacking ----
 namespace {
 	struct Rest {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObj;
 		Rest() { uf::physics::create( world, floorObj, pod::Plane{ {0,1,0}, 0.0f }, 0.0f ); }
 		void run( float seconds ) { for ( int i = 0; i < (int) std::round( seconds * 60.0f ); ++i ) uf::physics::step( world, 1.0f / 60.0f ); }
 	};
-	bool touching( const pod::World& world, const pod::PhysicsBody& a, const pod::PhysicsBody& b ) {
+	bool touching( const uf::physics::World& world, const pod::PhysicsBody& a, const pod::PhysicsBody& b ) {
 		for ( auto& e : world.collisionEvents ) if ( ( e.a == &a && e.b == &b ) || ( e.a == &b && e.b == &a ) ) return e.state != pod::CollisionState::EXIT;
 		return false;
 	}
@@ -3170,7 +3170,7 @@ TEST(Sleep_AnIslandSleepsOnlyWhenEveryBodyIsStill, {
 
 // the still time is consecutive: 0.3 s still, a bump, 0.3 s still is not asleep (it used to add up)
 TEST(Sleep_TheTimerResetsWhenTheBodyMoves, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{ 0.5f }, 1.0f );
@@ -3187,7 +3187,7 @@ TEST(Sleep_TheTimerResetsWhenTheBodyMoves, {
 
 // a turn is as still as the body's farthest point: a small slow one is still, a large one at the same rate isn't (its end moves a metre a second)
 TEST(Sleep_ATurnIsMeasuredAtTheEndOfTheBody, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object smallObj, largeObj;
 	auto& small = uf::physics::create( world, smallObj, pod::Sphere{ 0.1f }, 1.0f );
@@ -3239,7 +3239,7 @@ TEST(Sleep_ContactsPersistWhileAsleep, {
 })
 
 TEST(Sleep_WakesWhenItsSupportIsRemoved, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object platformObj, boxObj, topObj;
 	uf::physics::create( world, platformObj, pod::AABB{ {-5,-1,-5}, {5,0,5} }, 0.0f );
 	auto& box = uf::physics::create( world, boxObj, pod::OBB{ .center = {}, .extent = { 0.5f, 0.5f, 0.5f } }, 1.0f );
@@ -3274,7 +3274,7 @@ TEST(Sleep_WakesWhenMovedFromOutside, {
 
 // a body on a moving platform is carried by friction and doesn't sleep while it is
 TEST(Sleep_AMovingPlatformKeepsWhatItCarriesAwake, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object platformObj, boxObj;
 	auto& platform = uf::physics::create( world, platformObj, pod::AABB{ {-50,-1,-50}, {50,0,50} }, 0.0f );
 	auto& box = uf::physics::create( world, boxObj, pod::OBB{ .center = {}, .extent = { 0.5f, 0.5f, 0.5f } }, 1.0f );
@@ -3293,7 +3293,7 @@ TEST(Sleep_AMovingPlatformKeepsWhatItCarriesAwake, {
 
 TEST(Stacking_OffCentreBoxesComeToRest, {
 	for ( int floorType = 0; floorType < 3; ++floorType ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObj, aObj, bObj;
 		if ( floorType == 0 ) uf::physics::create( world, floorObj, pod::Plane{ {0,1,0}, 0.0f }, 0.0f );
 		else if ( floorType == 1 ) uf::physics::create( world, floorObj, pod::AABB{ {-10,-1,-10}, {10,0,10} }, 0.0f );
@@ -3315,7 +3315,7 @@ TEST(Stacking_AHeavyBodyPressedIntoALightOneDoesNotPushItThroughTheFloor, {
 	const bool ngs = uf::physics::settings.ngsPositionSolver;
 	uf::physics::settings.ngsPositionSolver = true;
 	for ( int floorType = 0; floorType < 2; ++floorType ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObj, lightObj, heavyObj;
 		if ( floorType == 0 ) uf::physics::create( world, floorObj, pod::AABB{ {-10,-1,-10}, {10,0,10} }, 0.0f );
 		else uf::physics::create( world, floorObj, pod::OBB{ .center = { 0, -0.5f, 0 }, .extent = { 10, 0.5f, 10 } }, 0.0f );
@@ -3335,7 +3335,7 @@ TEST(Stacking_AHeavyBodyPressedIntoALightOneDoesNotPushItThroughTheFloor, {
 })
 
 TEST(Narrowphase_DegenerateDirectionsAreGeometric, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object capsuleObj, sphereObj, capsule2Obj;
 	auto& capsule = uf::physics::create( world, capsuleObj, pod::Capsule{ 0.5f, { 0, 1.0f, 0 } }, 1.0f );
 	auto& sphere = uf::physics::create( world, sphereObj, pod::Sphere{ 1.2f }, 0.0f );
@@ -3363,7 +3363,7 @@ TEST(Narrowphase_DegenerateDirectionsAreGeometric, {
 
 // ...which lets a capsule starting inside a static sphere (the player's spawn in dark) come out of the top and stand
 TEST(Capsule_StartingInsideAStaticSphereIsPushedOutTheNearestWay, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object capsuleObj, sphereObj;
 	auto& capsule = uf::physics::create( world, capsuleObj, pod::Capsule{ 0.5f, { 0, 1.0f, 0 } }, 1.0f );
 	auto& sphere = uf::physics::create( world, sphereObj, pod::Sphere{ 1.2f }, 0.0f );
@@ -3458,7 +3458,7 @@ TEST(Material_SpinningFrictionStopsASpinningBall, {
 
 // damping is per body, in the air as on the ground: v *= 1 - d dt each step
 TEST(Material_DampingIsPerBody, {
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = {};
 	uf::Object obj;
 	auto& body = uf::physics::create( world, obj, pod::Sphere{ 0.5f }, 1.0f );
@@ -3523,7 +3523,7 @@ namespace impl {
 	// drops a body from `height` onto a box floor (top at y = 0), lies 4 s: how fast it still moves and how far below the floor it went
 	template<typename F> void lieOnAMeshFloor( F make, float height, float& speed, float& sunk ) {
 		auto saved = uf::physics::settings;
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObject, object;
 		auto mesh = impl::generateBoxMesh( { 10, 0.2f, 10 }, { 0, -0.2f, 0 } );
 		uf::physics::create( world, floorObject, mesh, 0.0f );
@@ -3541,7 +3541,7 @@ namespace impl {
 }
 TEST(MeshFloor_ASphereLiesStill, {
 	float speed = 0, sunk = 0;
-	impl::lieOnAMeshFloor( []( pod::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
+	impl::lieOnAMeshFloor( []( uf::physics::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
 		bottom = 0.17f; return uf::physics::create( world, object, pod::Sphere{ 0.17f }, 5.0f );
 	}, 0.6f, speed, sunk );
 	EXPECT_TRUE( speed < 0.05f );
@@ -3549,7 +3549,7 @@ TEST(MeshFloor_ASphereLiesStill, {
 })
 TEST(MeshFloor_ALyingCapsuleLiesStill, {
 	float speed = 0, sunk = 0;
-	impl::lieOnAMeshFloor( []( pod::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
+	impl::lieOnAMeshFloor( []( uf::physics::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
 		bottom = 0.06f; return uf::physics::create( world, object, pod::Capsule{ 0.06f, { 0.15f, 0, 0 } }, 3.0f );
 	}, 0.5f, speed, sunk );
 	EXPECT_TRUE( speed < 0.05f );
@@ -3557,7 +3557,7 @@ TEST(MeshFloor_ALyingCapsuleLiesStill, {
 })
 TEST(MeshFloor_ADiagonalCapsuleLiesStill, {
 	float speed = 0, sunk = 0;
-	impl::lieOnAMeshFloor( []( pod::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
+	impl::lieOnAMeshFloor( []( uf::physics::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
 		bottom = 0.06f; return uf::physics::create( world, object, pod::Capsule{ 0.06f, { 0.1f, 0, 0.1f } }, 3.0f );
 	}, 0.5f, speed, sunk );
 	EXPECT_TRUE( speed < 0.05f );
@@ -3568,7 +3568,7 @@ TEST(MeshFloor_CapsulesLieOnTheFloorWhereverTheyLand, {
 	Config configs[] = { { {0.15f,0,0}, 0, 0 }, { {0.15f,0,0}, 0.5f, 0.5f }, { {0.15f,0,0}, 0.5f, -0.5f }, { {0,0,0.15f}, 0, 0 }, { {0,0,0.15f}, 0.5f, 0.5f }, { {0.15f,0,0}, 3.0f, 1.0f }, { {0.15f,0,0}, 0, 1.0f }, { {0.15f, 0, 0}, 0, 0.1f } };
 	for ( auto& c : configs ) {
 		float speed = 0, sunk = 0;
-		impl::lieOnAMeshFloor( [&]( pod::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
+		impl::lieOnAMeshFloor( [&]( uf::physics::World& world, uf::Object& object, float& bottom ) -> pod::PhysicsBody& {
 			bottom = 0.06f;
 			auto& body = uf::physics::create( world, object, pod::Capsule{ 0.06f, c.axis }, 3.0f );
 			body.transform->position.x = c.x; body.transform->position.z = c.z;
@@ -3582,7 +3582,7 @@ TEST(MeshFloor_CapsulesLieOnTheFloorWhereverTheyLand, {
 namespace impl {
 	float chainOnAMeshFloor( bool mesh, int links, float swing, float twist, float& gapOut, float& sunkOut ) {
 		auto saved = uf::physics::settings;
-		pod::World world;
+		uf::physics::World world;
 		world.gravity = { 0, -9.81f, 0 };
 		uf::Object floorObject;
 		std::deque<uf::Object> objects;

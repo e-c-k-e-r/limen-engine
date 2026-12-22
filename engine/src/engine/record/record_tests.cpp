@@ -151,7 +151,7 @@ TEST(Record_AnEntityThatHasMovedIsDirtyAndItsRecordPutsItBackWithinWhatIsKept, {
 })
 
 TEST(Record_ABodyThatMovesIsKeptByHowFastAndASleepingOneIsNot, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object entity, again;
 	auto& body = uf::physics::create( world, entity, 1.0f );
 	uf::physics::initialize( body, pod::Sphere{ 0.5f } );
@@ -255,7 +255,7 @@ TEST(Record_AnEntityWhoseScriptsAllPackTheirStateIsRecordedWithIt, {
 // a property changed in play, a counter's value, is recorded and restored on a respawn from the same description;
 // one changed back records nothing, `test Record`
 TEST(Record_APropertyChangedInPlayComesBack, {
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	uf::Serializer description;
 	description.deserialize( uf::stl::string( R"({ "name": "zz counter", "behaviors": [ "CounterBehavior" ], "metadata": { "counter": { "value": 1, "max": 10 } } })" ) );
 	auto* counted = scene.loadChildPointer( description, true );
@@ -362,7 +362,7 @@ TEST(Record_ARootRaggedAsItRunsIsRaggedAgainWhenItsSaveIsLoaded, {
 		if ( capture.kind != uf::record::Kind::DIRTY ) continue;
 		auto& entry = saved.emplace_back();
 		entry.id = id;
-		entry.name = entity->getName();
+		entry.name = entity->name();
 		entry.bytes = std::move( capture.bytes );
 	}
 	EXPECT_EQ( saved.size(), (size_t) 1 );
@@ -477,7 +477,7 @@ TEST(Record_ARecordGivenTwiceQueuesNothingTwice, {
 // and a spawned one's say none, `test Record`
 TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !uf::scene::scenes.empty(), {
 	using Entity = pod::Resolvable<uf::Entity>;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	uf::Object* placed = NULL; // any placed by its file, not the player's
 	scene.process( [&]( uf::Entity* e ) { if ( !placed && e != (uf::Entity*) &scene && !uf::record::ofPlayer( *e ) && !uf::description::spawned( *e ) && !uf::description::idOf( *e ).empty() ) placed = &e->as<uf::Object>(); } );
 	uf::Serializer json;
@@ -489,7 +489,7 @@ TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !uf:
 	EXPECT_FALSE( targetId.empty() );
 	// its queued hook names the spawn, its script's property the placed one
 	pod::payloads::Entity named;
-	named.entity = Entity{ target.getUid(), &target };
+	named.entity = Entity{ target.uid(), &target };
 	holder.queueHook( "test:Record.Refers.%UID%", named, 30.0f );
 	uf::property::Declared declaring;
 	declaring.table.name = "zzrefers";
@@ -498,7 +498,7 @@ TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !uf:
 	EXPECT_TRUE( declared != nullptr );
 	if ( !declared ) return;
 	const auto& property = declared->table.properties[0];
-	*(Entity*) property.in( uf::property::attach( holder, *declared ).object() ) = Entity{ placed ? placed->getUid() : 0, placed };
+	*(Entity*) property.in( uf::property::attach( holder, *declared ).object() ) = Entity{ placed ? placed->uid() : 0, placed };
 	const auto capture = uf::record::captureSpawned( holder );
 	EXPECT_TRUE( capture.kind == uf::record::Kind::DIRTY );
 	const auto ids = uf::record::referencesOf( capture.bytes );
@@ -507,12 +507,12 @@ TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !uf:
 	// the spawn made again from what a save keeps: another uid, the same ID
 	uf::description::Spawn kept;
 	EXPECT_TRUE( uf::description::spawnOf( target, kept ) );
-	const size_t was = target.getUid();
+	const size_t was = target.uid();
 	target.queueDeletion();
 	auto* remade = uf::description::respawn( scene, kept );
 	EXPECT_TRUE( remade != nullptr );
 	if ( remade ) {
-		EXPECT_TRUE( remade->getUid() != was );
+		EXPECT_TRUE( remade->uid() != was );
 		EXPECT_EQ( uf::description::idOf( *remade ), targetId );
 		// given to another: both name the entities with those IDs now
 		auto& again = scene.loadChild( json, true ).as<uf::Object>();
@@ -522,18 +522,18 @@ TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !uf:
 		EXPECT_EQ( queue.size(), size_t(1) );
 		if ( queue.size() == 1 ) {
 			EXPECT_TRUE( queue.front().userdata.is<pod::payloads::Entity>() );
-			if ( queue.front().userdata.is<pod::payloads::Entity>() ) EXPECT_EQ( queue.front().userdata.get<pod::payloads::Entity>().entity.uid, remade->getUid() );
+			if ( queue.front().userdata.is<pod::payloads::Entity>() ) EXPECT_EQ( queue.front().userdata.get<pod::payloads::Entity>().entity.uid, remade->uid() );
 		}
 		auto* values = uf::property::declarationsOf( again ) ? uf::property::declarationsOf( again )->find( *declared ) : nullptr;
 		EXPECT_TRUE( values != nullptr );
-		if ( values && placed ) EXPECT_EQ( ( (const Entity*) property.in( values->object() ) )->uid, placed->getUid() );
+		if ( values && placed ) EXPECT_EQ( ( (const Entity*) property.in( values->object() ) )->uid, placed->uid() );
 		again.queueDeletion();
 		remade->queueDeletion();
 	}
 	// one with no ID: made by code, not spawned
 	auto& anonymous = scene.loadChild( json, true ).as<uf::Object>();
 	auto& placedHolder = scene.loadChild( json, true ).as<uf::Object>();
-	named.entity = Entity{ anonymous.getUid(), &anonymous };
+	named.entity = Entity{ anonymous.uid(), &anonymous };
 	placedHolder.queueHook( "test:Record.Refers.%UID%", named, 30.0f );
 	const auto unsaid = uf::record::capture( placedHolder, placedHolder.getComponent<pod::Transform<>>() );
 	EXPECT_TRUE( unsaid.kind == uf::record::Kind::COMPLEX );

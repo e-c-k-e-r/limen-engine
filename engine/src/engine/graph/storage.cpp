@@ -40,7 +40,7 @@ namespace {
 }
 
 uf::Component& uf::graph::currentHolder() {
-	return uf::scene::getCurrentScene();
+	return uf::scene::current();
 }
 uf::Component& uf::graph::holderOf( const uf::graph::ImportContext& import ) {
 	if ( import.store ) return *import.store;
@@ -95,21 +95,21 @@ void uf::graph::initialize( uf::graph::Drawn& drawn ) {
 	if ( !drawn.scene ) drawn.scene = uf::renderer::createScene();
 }
 
-uf::Image graphdetail::halvedTimes( const uf::Image& image, int times ) {
-	uf::Image out;
-	static_cast<pod::Image&>( out ) = image;
-	for ( int i = 0; i < times; ++i ) static_cast<pod::Image&>( out ) = uf::image::halve( out );
+pod::Image graphdetail::halvedTimes( const pod::Image& image, int times ) {
+	pod::Image out;
+	out = image;
+	for ( int i = 0; i < times; ++i ) out = uf::image::halve( out );
 	return out;
 }
-const uf::Image& graphdetail::drawnImage( const uf::Image& image, const uf::renderer::TextureDesc& desc, int detail, uf::Image& scratch ) {
+const pod::Image& graphdetail::drawnImage( const pod::Image& image, const uf::renderer::TextureDesc& desc, int detail, pod::Image& scratch ) {
 	namespace Format = uf::renderer::enums::Format;
-	const bool packed = image.getFormat() >= Format::PVR_ARGB1555_TWID && image.getFormat() <= Format::PVR_ARGB4444_VQ_MIPMAP;
-	if ( !uf::renderer::caps().dtex || packed || desc.kind != uf::renderer::TextureKind::FLAT || desc.usage != uf::renderer::TextureUsage::COLOR || image.getPixels().empty() ) {
+	const bool packed = image.format >= Format::PVR_ARGB1555_TWID && image.format <= Format::PVR_ARGB4444_VQ_MIPMAP;
+	if ( !uf::renderer::caps().dtex || packed || desc.kind != uf::renderer::TextureKind::FLAT || desc.usage != uf::renderer::TextureUsage::COLOR || image.pixels.empty() ) {
 		if ( detail <= 0 || packed ) return image;
 		return scratch = graphdetail::halvedTimes( image, detail );
 	}
 	// a file's image converts once into cache://<file>.dtex, as the loader converts files, staged for the Dreamcast to read there; a lightmap is its graph's
-	const auto& file = image.getFilename();
+	const auto& file = image.filename;
 	const auto extension = uf::string::lowercase( uf::io::extension( file ) );
 	const bool own = !desc.rgbe && ( extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "tga" || extension == "vtf" );
 	const auto cached = own ? "cache://" + uf::io::replace_extension( file, "dtex" ) : uf::stl::string();
@@ -124,13 +124,13 @@ const uf::Image& graphdetail::drawnImage( const uf::Image& image, const uf::rend
 #else
 	if ( desc.rgbe ) return image; // the Dreamcast's lightmaps are in its format already
 	const auto size = ext::texconv::dreamcastSize( image, false );
-	if ( size == image.getDimensions() ) return image;
-	return scratch = image.scale( size, "linear" );
+	if ( size == image.size ) return image;
+	return scratch = uf::image::scale( image, size, "linear" );
 #endif
 }
 namespace {
 	// an image's pixels read again where a model of the holder reads them from (an export's region of its file): one's let go once drawn (the Dreamcast's)
-	bool readAgain( const uf::graph::Resources& resources, const uf::stl::string& key, uf::Image& image ) {
+	bool readAgain( const uf::graph::Resources& resources, const uf::stl::string& key, pod::Image& image ) {
 		for ( const auto& [ as, held ] : resources.shared.models ) {
 			const auto model = held.lock();
 			if ( !model ) continue;
@@ -172,10 +172,10 @@ size_t uf::graph::useImages( uf::graph::Resources& resources ) {
 		if ( !entry.texture ) continue; // (made at it when placed or streamed in)
 		uf::renderer::destroyTexture( entry.texture );
 		entry.texture = 0;
-		uf::Image read;
-		const bool kept = !entry.data.getPixels().empty();
+		pod::Image read;
+		const bool kept = !entry.data.pixels.empty();
 		if ( !kept && !::readAgain( resources, *flat[i].first, read ) ) continue; // (made at it when streamed in again)
-		uf::Image scratch;
+		pod::Image scratch;
 		entry.desc.kind = entry.kind;
 		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( kept ? entry.data : read, entry.desc, entry.detail, scratch ), entry.desc );
 		++remade;
@@ -188,9 +188,9 @@ size_t uf::graph::reupload( uf::graph::Resources& resources ) {
 		auto& entry = resources.images.map[key];
 		entry.texture = 0; // the renderer's, gone with it
 		const auto& image = entry.data;
-		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) { entry.detail = 0; continue; } // streamed in again; the empty one of its kind until then
+		if ( image.pixels.empty() || image.size.x == 0 || image.size.y == 0 ) { entry.detail = 0; continue; } // streamed in again; the empty one of its kind until then
 		entry.desc.kind = entry.kind;
-		uf::Image scratch;
+		pod::Image scratch;
 		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, entry.desc, entry.detail, scratch ), entry.desc ); // at the detail it was streamed at
 		++uploaded;
 	}
@@ -285,7 +285,7 @@ void uf::graph::destroy( uf::Component& holder ) {
 	residency = {};
 	// cleanup graphic handles
 	for ( auto& pair : resources.images.map ) {
-		pair.second.data.clear();
+		uf::image::clear( pair.second.data );
 		uf::renderer::destroyTexture( pair.second.texture );
 		pair.second.texture = 0;
 	}

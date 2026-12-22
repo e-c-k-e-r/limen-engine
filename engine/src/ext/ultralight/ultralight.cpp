@@ -2,7 +2,7 @@
 #if UF_USE_ULTRALIGHT
 #include <AppCore/CAPI.h>
 
-#include <uf/utils/io/iostream.h>
+#include <uf/utils/io/fmt.h>
 #include <uf/utils/hook/hook.h>
 // uf::stl::string ext::ultralight::resourcesDir = uf::io::root + "/resources/";
 
@@ -48,7 +48,7 @@ namespace {
 			const ULChar16* data = ulStringGetData(_message);
 			for ( size_t i = 0; i < len; ++i ) message += data[i];
 		}
-		if ( _level + 1 >= ext::ultralight::log ) uf::iostream << "[UL-UX] [" << level << "] " << "[" << source << "] " << message << "\n";
+		if ( _level + 1 >= ext::ultralight::log ) uf::io::log( "Ultralight", __FILE__, __FUNCTION__, __LINE__, FMT_FORMAT("[UL-UX] [{}] [{}] {}", level, source, message) );
 	}
 }
 
@@ -192,7 +192,7 @@ void ext::ultralight::initialize() {
 	::renderer = ulCreateRenderer(config);
 }
 void ext::ultralight::tick() {
-	for ( auto& callback : queue ) uf::hooks.call(callback);
+	for ( auto& callback : queue ) uf::hook::call(callback);
 	queue.clear();
 
 	ulUpdate(renderer);
@@ -256,14 +256,14 @@ void ext::ultralight::input( pod::HTML& container, const uf::stl::string& payloa
 	}
 	container.pending = true;
 }
-uf::Image ext::ultralight::capture( pod::HTML& container ) {
-	uf::Image image;
+pod::Image ext::ultralight::capture( pod::HTML& container ) {
+	pod::Image image;
 
 	ULSurface surface = ulViewGetSurface(container.view);
 	ULBitmap bitmap = ulBitmapSurfaceGetBitmap(surface);
 	ulBitmapSwapRedBlueChannels(bitmap);
 	ulBitmapLockPixels(bitmap);
-	image.loadFromBuffer( (uint8_t*) ulBitmapRawPixels(bitmap), {ulBitmapGetWidth(bitmap), ulBitmapGetHeight(bitmap)}, ulBitmapGetBpp(bitmap) * 2, 4, true );
+	uf::image::load( image, (uint8_t*) ulBitmapRawPixels(bitmap), {ulBitmapGetWidth(bitmap), ulBitmapGetHeight(bitmap)}, ulBitmapGetBpp(bitmap) * 2, 4, true );
 	ulBitmapUnlockPixels(bitmap);
 	ulBitmapSwapRedBlueChannels(bitmap);
 	return image;

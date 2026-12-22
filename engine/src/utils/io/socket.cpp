@@ -15,7 +15,6 @@
 #include <uf/utils/io/socket.h>
 
 #include <uf/utils/io/fmt.h>
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/memory/vector.h>
 
 #include <cstring>

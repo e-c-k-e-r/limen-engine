@@ -75,7 +75,7 @@ namespace {
 		const pod::Vector3f velocity = moved ? awayBody->velocity : pod::Vector3f{}, spin = moved ? awayBody->angularVelocity : pod::Vector3f{};
 		const bool awake = !moved || awayBody->activity.awake;
 		if ( physics.type != uf::ObjectBehavior::NONE ) uf::ObjectBehavior::rebody( entity );
-		if ( meshed && !physics.ofItsMesh() ) uf::graph::reload( *root, *node ); // drawn; a mesh body's was drawn by rebody
+		if ( meshed && !uf::ObjectBehavior::ofItsMesh( physics ) ) uf::graph::reload( *root, *node ); // drawn; a mesh body's was drawn by rebody
 		// its body resumes its motion and freeze; one its physics no longer builds is removed, a ragdoll's is rebuilt with it
 		auto* body = entity.hasComponent<pod::PhysicsBody>() ? &entity.getComponent<pod::PhysicsBody>() : NULL;
 		if ( body && !body->world ) entity.deleteComponent<pod::PhysicsBody>();
@@ -193,8 +193,8 @@ size_t uf::graph::despawn( uf::Object& root, int32_t index, uf::stl::vector<uf::
 	{
 		std::unordered_set<uf::Entity*> owned;
 		for ( int32_t node : nodes ) if ( auto* entity = instance->entityOf( node ) ) owned.insert( entity );
-		auto& scene = uf::scene::getCurrentScene();
-		uf::Entity* controller = scene.getPlayer().getUid() != scene.getUid() ? &scene.getPlayer() : NULL;
+		auto& scene = uf::scene::current();
+		uf::Entity* controller = scene.getPlayer().uid() != scene.uid() ? &scene.getPlayer() : NULL;
 		uf::stl::vector<uf::Entity*> survivors;
 		for ( int32_t node : nodes ) {
 			auto* top = instance->entityOf( node );
@@ -214,7 +214,7 @@ size_t uf::graph::despawn( uf::Object& root, int32_t index, uf::stl::vector<uf::
 			auto& transform = survivor->getComponent<pod::Transform<>>();
 			transform = uf::transform::fromMatrix( uf::matrix::inverse( uf::transform::model( rootTransform, true ) ) * world );
 			transform.reference = &rootTransform;
-			instance->survivors.emplace_back( survivor->getUid() );
+			instance->survivors.emplace_back( survivor->uid() );
 		}
 	}
 
@@ -291,6 +291,6 @@ size_t uf::graph::spawn( uf::Object& root, int32_t index ) {
 	}
 	drawn.stale = true;
 	uf::renderer::states::rebuild = true;
-	uf::scene::getCurrentScene().invalidateGraph();
+	uf::scene::current().invalidateGraph();
 	return count;
 }

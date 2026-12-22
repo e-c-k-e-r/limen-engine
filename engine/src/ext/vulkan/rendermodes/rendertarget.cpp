@@ -157,9 +157,9 @@ void ext::vulkan::RenderTargetRenderMode::initialize( Device& device ) {
 				transform.position = {0, 0, -3};
 				transform.scale = { 1, -1, 1 };
 				transform.orientation = {0, 0, 0, 1};
-				metadata.camera.setTransform(transform);
-				metadata.camera.setProjection( ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(0, 0.001f, 0.0f) ), 0 );
-				metadata.camera.setProjection( ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(1, 0.001f, 0.0f) ), 1 );
+				metadata.camera.transform = transform;
+				uf::camera::projection( metadata.camera, ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(0, 0.001f, 0.0f) ), 0 );
+				uf::camera::projection( metadata.camera, ext::vulkan::clipped( ext::openvr::hmdProjectionMatrix(1, 0.001f, 0.0f) ), 1 );
 			}
 		}
 	#endif
@@ -215,9 +215,9 @@ void ext::vulkan::RenderTargetRenderMode::tick() {
 #if UF_USE_OPENVR
 	if ( ext::openvr::enabled && metadata.vr ) {
 		auto& shader = blitter.material.getShader("vertex", "vr");
-		metadata.camera.update();
+		uf::camera::update( metadata.camera );
 		if ( shader.hasUniform("UBO") ) {
-			shader.updateBuffer( (const void*) &metadata.camera.data().viewport, sizeof(pod::Camera::Viewports), shader.getUniformBuffer("UBO") );
+			shader.updateBuffer( (const void*) &metadata.camera.viewport, sizeof(pod::Camera::Viewports), shader.getUniformBuffer("UBO") );
 		}
 	}
 #endif
@@ -250,7 +250,7 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const uf::stl::v
 	VkCommandBufferBeginInfo cmdBufInfo = ext::vulkan::initializers::commandBufferBeginInfo();
 	cmdBufInfo.flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
 
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 
 	uf::stl::vector<VkClearValue> clearValues;
 	float depthClear = uf::matrix::reverseInfiniteProjection ? 0.0f : 1.0f;

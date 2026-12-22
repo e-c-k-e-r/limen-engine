@@ -38,7 +38,7 @@ uf::stl::string uf::graph::idOf( const uf::graph::Model& model, int32_t index ) 
 }
 uint64_t uf::graph::keyOf( const uf::graph::Model& model, int32_t index ) {
 	const auto& nodes = model.nodes;
-	const auto* description = 0 <= index && index < (int32_t) nodes.size() ? nodes[index].description.get() : nullptr;
+	const auto* description = 0 <= index && index < (int32_t) nodes.size() ? nodes[index].description : nullptr;
 	return description && description->id.valid() ? description->id.key() : uf::description::Id{ uf::description::Id::NODE, (uint32_t) index }.key();
 }
 int32_t uf::graph::nodeOf( const uf::graph::Model& model, uint64_t key ) {

@@ -100,8 +100,8 @@ namespace ext::vulkan::readback {
 		barrier.newLayout = newLayout;
 	}
 	// mapped staging memory -> 8-bit RGBA image, walking the row pitch (never width*bpp: rows are padded)
-	inline uf::Image toImage( VkDevice logicalDevice, VkImage staging, const uint8_t* data, VkFormat format, uint32_t width, uint32_t height ) {
-		uf::Image image;
+	inline pod::Image toImage( VkDevice logicalDevice, VkImage staging, const uint8_t* data, VkFormat format, uint32_t width, uint32_t height ) {
+		pod::Image image;
 		size_t bytes = pixelSize(format);
 		if ( !bytes || !data || !width || !height ) return image;
 		VkImageSubresource sub { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 };
@@ -110,7 +110,7 @@ namespace ext::vulkan::readback {
 		pod::Image::container_t pixels((size_t)width * height * 4);
 		for ( uint32_t y = 0; y < height; ++y )
 			convertRow( data + (size_t)y * layout.rowPitch, &pixels[(size_t)y * width * 4], width, format, bytes );
-		image.loadFromBuffer( pixels, { width, height }, 8, 4, false );
+		uf::image::load( image, pixels, { width, height }, 8, 4, false );
 		return image;
 	}
 }

@@ -18,8 +18,8 @@ UF_BEHAVIOR_REGISTER_CPP(ext::CraetureBehavior)
 UF_BEHAVIOR_TRAITS_CPP(ext::CraetureBehavior, ticks = false, renders = false, thread = "")
 #define this (&self)
 namespace {
-	void load( uf::Object& self, const uf::Image& image ) {
-		self.getComponent<uf::Image>() = image; // (what convert gives its mesh as its albedo)
+	void load( uf::Object& self, const pod::Image& image ) {
+		self.getComponent<pod::Image>() = image; // (what convert gives its mesh as its albedo)
 
 		auto& mesh = self.getComponent<uf::Mesh>();
 		mesh.bindIndirect<pod::DrawCommand>();
@@ -105,11 +105,11 @@ namespace {
 			vertex.weights = weight.alpha;
 		}
 
-		uf::Image albedoImage;
-		albedoImage.open( root + "/" + json["albedo_path"].as<uf::stl::string>() );
+		pod::Image albedoImage;
+		uf::image::open( albedoImage, root + "/" + json["albedo_path"].as<uf::stl::string>() );
 
 		auto& mesh = self.getComponent<uf::Mesh>();
-		self.getComponent<uf::Image>() = albedoImage; // (what convert gives its mesh as its albedo)
+		self.getComponent<pod::Image>() = albedoImage; // (what convert gives its mesh as its albedo)
 
 		mesh.bindIndirect<pod::DrawCommand>();
 		mesh.bind<uf::graph::mesh::Skinned, uint32_t>();
@@ -126,7 +126,7 @@ void ext::CraetureBehavior::initialize( uf::Object& self ) {
 	this->addHook( "asset:Load.%UID%", [&](pod::payloads::assetLoad& payload){
 		if ( !uf::asset::isExpected( payload, uf::asset::Type::IMAGE ) ) return;
 		if ( !uf::asset::has( payload ) ) uf::asset::load( payload );
-		const auto& image = uf::asset::get<uf::Image>( payload );
+		const auto& image = uf::asset::get<pod::Image>( payload );
 
 		::load( self, image );
 	});

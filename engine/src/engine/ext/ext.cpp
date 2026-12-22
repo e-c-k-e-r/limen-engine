@@ -13,7 +13,7 @@
 #include <uf/utils/time/time.h>
 #include <uf/utils/audio/audio.h>
 #include <uf/utils/hook/hook.h>
-#include <uf/utils/io/iostream.h>
+#include <uf/utils/io/fmt.h>
 #include <uf/utils/math/vector.h>
 #include <uf/utils/math/transform.h>
 #include <uf/utils/string/string.h>
@@ -84,7 +84,7 @@ namespace {
 	} io;
 
 	struct {
-		uf::Timer<> sys = uf::Timer<>(false);
+		pod::Timer<> sys = pod::Timer<>(false);
 		size_t frames = 0;
 		float limiter = 1.0 / 144.0;
 		struct {
@@ -205,7 +205,7 @@ namespace {
 			uf::inputs::bind( binds, sets, uf::settings::get( "input.pad.set" ).as<uf::stl::string>( "" ) );
 		};
 		rebind();
-		uf::hooks.addHook( "settings:Changed", [rebind]( uf::settings::Changed& changed ){ if ( changed.name.starts_with( "input.binds" ) || changed.name.starts_with( "input.sets" ) || changed.name == "input.pad.set" ) rebind(); } );
+		uf::hook::add( "settings:Changed", [rebind]( uf::settings::Changed& changed ){ if ( changed.name.starts_with( "input.binds" ) || changed.name.starts_with( "input.sets" ) || changed.name == "input.pad.set" ) rebind(); } );
 		{
 			// the binding set every pad binds by ("": each its own, chosen as it connects by what it has)
 			uf::stl::vector<uf::stl::string> names = { "" };
@@ -504,7 +504,7 @@ namespace {
 		uf::renderer::flush();
 		uf::renderer::synchronize();
 
-		uf::hooks.call( "renderer:Lost" );
+		uf::hook::call( "renderer:Lost" );
 		uf::graph::lost();
 		uf::gui::lost();
 		uf::debug::lost();
@@ -521,7 +521,7 @@ namespace {
 		uf::renderer::initialize();
 
 		uf::graph::gained();
-		uf::hooks.call( "renderer:Gained" );
+		uf::hook::call( "renderer:Gained" );
 		uf::renderer::states::rebuild = true;
 	}
 }
@@ -591,27 +591,27 @@ void UF_API uf::initialize() {
 			return 0;
 		};
 		// set memory pool alignment requirements
-		uf::memoryPool::alignment = configMemoryPoolJson["alignment"].as( uf::memoryPool::alignment );
+		uf::memory_pool::alignment = configMemoryPoolJson["alignment"].as( uf::memory_pool::alignment );
 		// set memory pool sizes
 		size_t size = deduceSize( configMemoryPoolJson["size"] );
-		UF_MSG_DEBUG_IN(Memory, "Requesting {} bytes for global memory pool: {}", (size_t) size, (void*) &uf::memoryPool::global);
-		uf::memoryPool::global.initialize( size );
-		uf::memoryPool::subPool = configMemoryPoolJson["subPools"].as( uf::memoryPool::subPool );
-		if ( size <= 0 || uf::memoryPool::subPool ) {
+		UF_MSG_DEBUG_IN(Memory, "Requesting {} bytes for global memory pool: {}", (size_t) size, (void*) &uf::memory_pool::global);
+		uf::memory_pool::global.initialize( size );
+		uf::memory_pool::subPool = configMemoryPoolJson["subPools"].as( uf::memory_pool::subPool );
+		if ( size <= 0 || uf::memory_pool::subPool ) {
 			{
 				size_t size = deduceSize( configMemoryPoolJson["pools"]["component"] );
 				uf::component::memoryPool.initialize( size );
-				UF_MSG_DEBUG_IN(Memory, "Requested {} bytes for component memory pool: {}", (int) size, uf::component::memoryPool.data().memory);
+				UF_MSG_DEBUG_IN(Memory, "Requested {} bytes for component memory pool: {}", (int) size, uf::component::memoryPool.memory);
 			}
 			{
 				size_t size = deduceSize( configMemoryPoolJson["pools"]["userdata"] );
 				uf::userdata::memoryPool.initialize( size );
-				UF_MSG_DEBUG_IN(Memory, "Requested {} bytes for userdata memory pool: {}", (int) size, uf::userdata::memoryPool.data().memory);
+				UF_MSG_DEBUG_IN(Memory, "Requested {} bytes for userdata memory pool: {}", (int) size, uf::userdata::memoryPool.memory);
 			}
 			{
 				size_t size = deduceSize( configMemoryPoolJson["pools"]["entity"] );
-				uf::Entity::memoryPool.initialize( size, pod::MemoryPool::Strategy::POOL, sizeof(uf::Entity) );
-				UF_MSG_DEBUG_IN(Memory, "Requested {} bytes for entity memory pool: {}", (int) size, uf::Entity::memoryPool.data().memory);
+				uf::Entity::memoryPool.initialize( size, uf::MemoryPool::Strategy::POOL, sizeof(uf::Entity) );
+				UF_MSG_DEBUG_IN(Memory, "Requested {} bytes for entity memory pool: {}", (int) size, uf::Entity::memoryPool.memory);
 			}
 		}
 		uf::allocator::override( configMemoryPoolJson["override"].as<bool>() );
@@ -693,7 +693,7 @@ void UF_API uf::initialize() {
 		uf::editor::initialize();
 	}
 
-	pod::Thread& threadMain = uf::thread::get(uf::thread::mainThreadName);
+	uf::thread::Thread& threadMain = uf::thread::get(uf::thread::mainThreadName);
 #if UF_USE_FREETYPE
 	{
 		ext::freetype::initialize();
@@ -737,13 +737,13 @@ void UF_API uf::initialize() {
 			pod::payloads::speech payload;
 			payload.text = text;
 			payload.play = true;
-			uf::hooks.call( "llm:VALL-E.synthesize", payload );
+			uf::hook::call( "llm:VALL-E.synthesize", payload );
 			return "speaking";
 		}
 		return "unknown: " + arguments[0];
 	});
 	// speech, the vall_e.cpp hook's: a line, `speaker` for a per-name voice, played and/or given to a sound:Emit hook as its waveform
-	if ( ::config.engine.ext.volta.enabled ) uf::hooks.addHook( "llm:VALL-E.synthesize", [&](pod::payloads::speech& speech){
+	if ( ::config.engine.ext.volta.enabled ) uf::hook::add( "llm:VALL-E.synthesize", [&](pod::payloads::speech& speech){
 		uf::Serializer body;
 		body["input"] = speech.text;
 		const auto play = speech.play;
@@ -752,7 +752,7 @@ void UF_API uf::initialize() {
 		const bool queued = ext::volta::speak( body.serialize(), [play, callback]( bool ok, const pod::PCM& pcm, const uf::stl::string& error ) {
 			if ( !ok ) { UF_MSG_ERROR( "[volta] speech failed: {}", error ); return; }
 			uf::thread::queue( uf::thread::mainThreadName, [pcm, play, callback]() {
-				if ( callback != "" ) { ext::AudioEmitterBehavior::Emit emit; emit.waveform = pcm; uf::hooks.call( callback, emit ); }
+				if ( callback != "" ) { ext::AudioEmitterBehavior::Emit emit; emit.waveform = pcm; uf::hook::call( callback, emit ); }
 				if ( play ) {
 					static pod::AudioClip clip;
 					static pod::AudioSource source;
@@ -772,13 +772,13 @@ void UF_API uf::initialize() {
 #endif
 	/* Add hooks */ {
 		// a script or the console makes it even where nothing speaks
-		uf::hooks.declare<pod::payloads::speech>( "llm:VALL-E.synthesize" );
-		uf::hooks.addHook( "game:Scene.Load", [&](pod::payloads::sceneLoad& load){
+		uf::hook::declare<pod::payloads::speech>( "llm:VALL-E.synthesize" );
+		uf::hook::add( "game:Scene.Load", [&](pod::payloads::sceneLoad& load){
 			::sceneTransition.scene = load.scene;
 			::sceneTransition.map = load.map;
 			::sceneTransition.phase = 0;
 		});
-		uf::hooks.addHook( "system:Quit", [&](){
+		uf::hook::add( "system:Quit", [&](){
 			uf::ready = false;
 		});
 	}
@@ -791,7 +791,7 @@ void UF_API uf::initialize() {
 	// engine.debug.tests: matching unit tests run once at start and log their report; for a console-less Dreamcast disc built with DC_TESTS=1
 	{
 		auto& debugJson = uf::config["engine"]["debug"];
-		if ( debugJson.contains( "tests" ) && debugJson["tests"].is<uf::stl::string>() ) UF_MSG_INFO( "tests: {}", uf::unitTests::execute( debugJson["tests"].as<uf::stl::string>() ) );
+		if ( debugJson.contains( "tests" ) && debugJson["tests"].is<uf::stl::string>() ) UF_MSG_INFO( "tests: {}", uf::unit_test::execute( debugJson["tests"].as<uf::stl::string>() ) );
 	}
 
 	uf::ready = true;
@@ -801,7 +801,7 @@ void UF_API uf::initialize() {
 void UF_API uf::tick() {
 	//++uf::time::frame;
 
-	static pod::Thread& threadMain = uf::thread::get(uf::thread::mainThreadName);
+	static uf::thread::Thread& threadMain = uf::thread::get(uf::thread::mainThreadName);
 #if UF_THREAD_METRICS
 	auto activeStart = std::chrono::high_resolution_clock::now();
 #endif
@@ -845,8 +845,8 @@ void UF_API uf::tick() {
 			uf::renderer::settings::experimental::dedicatedThread = !uf::renderer::settings::experimental::dedicatedThread;
 		}
 
-		uf::scene::unloadScene();
-		uf::scene::loadScene( target, "", map );
+		uf::scene::unload();
+		uf::scene::load( target, "", map );
 
 		::sceneTransition.phase = -1;
 	
@@ -866,7 +866,7 @@ void UF_API uf::tick() {
 	/* Print Memory Pool Information */  {
 		TIMER(1, uf::inputs::kbm::states::P ) {
 			UF_MSG_DEBUG_IN(Memory, "==== Memory Pool Information ====");
-			::printPool( uf::memoryPool::global, "Global memory" );
+			::printPool( uf::memory_pool::global, "Global memory" );
 			::printPool( uf::Entity::memoryPool, "Entity" );
 			::printPool( uf::component::memoryPool, "Component" );
 			::printPool( uf::userdata::memoryPool, "Userdata" );
@@ -977,8 +977,8 @@ void UF_API uf::tick() {
 		}
 	}
 
-	auto& controller = uf::scene::getCurrentScene().getPlayer();
-	if ( ::requestDedicatedRenderThread && controller.getName() == "Player" ) {
+	auto& controller = uf::scene::current().getPlayer();
+	if ( ::requestDedicatedRenderThread && controller.name() == "Player" ) {
 		::requestDedicatedRenderThread = false;
 		uf::renderer::settings::experimental::dedicatedThread = true;
 		UF_MSG_DEBUG_IN(Render, "Dedicated render requested");
@@ -1061,7 +1061,7 @@ void UF_API uf::terminate() {
 	}
 #endif
 	{
-		uf::hooks.removeHooks();
+		uf::hook::removeAll();
 	}
 #if UF_USE_LUA
 	{
@@ -1105,7 +1105,7 @@ void UF_API uf::terminate() {
 		uf::userdata::memoryPool.destroy();
 		uf::Entity::memoryPool.destroy();
 
-		// do NOT destroy uf::memoryPool::global here. Engine-wide statics (the iostream history, console maps, ...)
+		// do NOT destroy uf::memory_pool::global here. Engine-wide statics (the log history, console maps, ...)
 		// keep allocating through uf::Allocator after this point — and destroy() only zeroes size/memory, leaving
 		// the buddy free-lists/bitset pointing into the freed arena. The very next UF_MSG_* would allocate from
 		// that corpse (segfault or an endless free-list walk). Let it be statically destructed instead.
@@ -1118,7 +1118,7 @@ void UF_API uf::terminate() {
 
 	/* Flush input buffer */ {
 		::io.output << ::io.input << "\n";
-		for ( const auto& str : uf::iostream.getHistory() ) ::io.output << str << "\n";
+		for ( const auto& str : uf::io::logHistory() ) ::io.output << str << "\n";
 		::io.output << "\nTerminated after " << ::times.sys.elapsed().asDouble() << " seconds" << "\n";
 		::io.output.close();
 	}

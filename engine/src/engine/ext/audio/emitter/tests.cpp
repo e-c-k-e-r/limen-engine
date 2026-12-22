@@ -16,7 +16,7 @@ TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackTheSame, {
 	auto json = ::parsed( R"({ "audio": { "spatial": false, "loop": false, "volume": "sfx", "rolloffFactor": 2, "epsilon": 0.5 },
 		"bgm": { "load": "/b.ogg", "tracks": { "/a.ogg": { "intro": "/a_intro.ogg", "epsilon": 0.25, "fade": true }, "/b.ogg": { "fade": 3 }, "/c.ogg": { "fade": [ 1, 2 ] }, "/d.ogg": {} } } })" );
 	uf::description::read( json, metadata );
-	metadata.loaded();
+	ext::AudioEmitterBehavior::loaded( metadata );
 	const auto& audio = metadata.audio;
 	EXPECT_EQ( audio.volume.mix, uf::stl::string( "sfx" ) );
 	EXPECT_TRUE( audio.spatial == uf::property::Toggle::OFF && audio.loop == uf::property::Toggle::OFF );
@@ -39,7 +39,7 @@ TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackTheSame, {
 	EXPECT_EQ( saved["audio"]["volume"].as<uf::stl::string>( "" ), uf::stl::string( "sfx" ) );
 	ext::AudioEmitterBehavior::Metadata again;
 	uf::description::read( saved, again );
-	again.loaded();
+	ext::AudioEmitterBehavior::loaded( again );
 	EXPECT_EQ( again.tracks.size(), size_t( 5 ) ); // a round trip adds none
 	for ( const auto& property : ext::AudioEmitterBehavior::Metadata::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 })

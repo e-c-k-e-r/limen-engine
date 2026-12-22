@@ -405,12 +405,12 @@ void ext::vulkan::Texture::loadFromFile(
 	VkImageCreateFlags flags
 ) {
 	VkFormat format = (VkFormat) neutralFormat;
-	uf::Image image;
-	image.open( filename );
+	pod::Image image;
+	uf::image::open( image, filename );
 	return loadFromImage( image, device, format, usage, layout, flags );
 }
 void ext::vulkan::Texture::loadFromImage(
-	const uf::Image& image,
+	const pod::Image& image,
 	uf::renderer::enums::Format::type_t neutralFormat,
 	VkImageUsageFlags usage,
 	VkImageLayout layout,
@@ -420,7 +420,7 @@ void ext::vulkan::Texture::loadFromImage(
 	return loadFromImage( image, ext::vulkan::device, format, usage, layout, flags );
 }
 void ext::vulkan::Texture::loadFromImage(
-	const uf::Image& image, 
+	const pod::Image& image,
 	Device& device,
 	uf::renderer::enums::Format::type_t neutralFormat,
 	VkImageUsageFlags usage,
@@ -429,54 +429,54 @@ void ext::vulkan::Texture::loadFromImage(
 ) {
 	VkFormat format = (VkFormat) neutralFormat;
 	// for some reason this causes everything to get washed out
-	switch ( image.getChannels() ) {
+	switch ( image.channels ) {
 		// R
 		case 1:
-			switch ( image.getBpp() ) {
+			switch ( image.bpp ) {
 				case 8:  format = srgb ? VK_FORMAT_R8_SRGB : VK_FORMAT_R8_UNORM; break;
 				case 16: format = VK_FORMAT_R16_SFLOAT; break;
 				case 32: format = VK_FORMAT_R32_SFLOAT; break;
-				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.getBpp() ); break;
+				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		// RG
 		case 2:
-			switch ( image.getBpp() ) {
+			switch ( image.bpp ) {
 				case 16: format = srgb ? VK_FORMAT_R8G8_SRGB : VK_FORMAT_R8G8_UNORM; break;
 				case 32: format = VK_FORMAT_R16G16_SFLOAT; break;
 				case 64: format = VK_FORMAT_R32G32_SFLOAT; break;
-				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.getBpp() ); break;
+				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		// RGB
 		case 3:
-			switch ( image.getBpp() ) {
+			switch ( image.bpp ) {
 				case 24: format = srgb ? VK_FORMAT_R8G8B8_SRGB : VK_FORMAT_R8G8B8_UNORM; break;
 				case 48: format = VK_FORMAT_R16G16B16_SFLOAT; break;
 				case 96: format = VK_FORMAT_R32G32B32_SFLOAT; break;
-				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.getBpp() ); break;
+				default: UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		// RGBA
 		case 4:
-			switch ( image.getBpp() ) {
+			switch ( image.bpp ) {
 				case 32:  format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM; break;
 				case 64:  format = VK_FORMAT_R16G16B16A16_SFLOAT; break; // 16-bit HDR
 				case 128: format = VK_FORMAT_R32G32B32A32_SFLOAT; break; // 32-bit HDR
-				default:  UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.getBpp() ); break;
+				default:  UF_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
 			}
 		break;
 		default:
-			UF_EXCEPTION("Vulkan error: unsupported channels of {}", image.getChannels() );
+			UF_EXCEPTION("Vulkan error: unsupported channels of {}", image.channels );
 		break;
 	}
 
 	this->fromBuffers( 
-		(void*) image.getPixelsPtr(),
-		image.getPixels().size(),
+		(void*) image.pixels.data(),
+		image.pixels.size(),
 		format,
-		image.getDimensions().x,
-		image.getDimensions().y,
+		image.size.x,
+		image.size.y,
 		MAX(this->depth, 1),
 		MAX(this->layers, 1),
 		device,
@@ -801,9 +801,9 @@ void ext::vulkan::Texture::aliasAttachment( const RenderTarget::Attachment& atta
 	this->updateDescriptors();
 }
 
-void ext::vulkan::Texture::update( uf::Image& image, VkImageLayout targetImageLayout, uint32_t layer ) {
-	if ( width != image.getDimensions()[0] || height != image.getDimensions()[1] ) return;
-	return this->update( (void*) image.getPixelsPtr(), image.getPixels().size(), layer );
+void ext::vulkan::Texture::update( pod::Image& image, VkImageLayout targetImageLayout, uint32_t layer ) {
+	if ( width != image.size[0] || height != image.size[1] ) return;
+	return this->update( (void*) image.pixels.data(), image.pixels.size(), layer );
 }
 void ext::vulkan::Texture::update( void* data, VkDeviceSize bufferSize, VkImageLayout targetImageLayout, uint32_t layer ) {
 	// Update descriptor image info member that can be used for setting up descriptor sets
@@ -1010,8 +1010,8 @@ void ext::vulkan::Texture::generateMipmaps( VkCommandBuffer commandBuffer, uint3
 	}
 }
 
-uf::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
-	uf::Image image;
+pod::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
+	pod::Image image;
 	if ( !device ) {
 		UF_MSG_DEBUG_IN(Render, "no device attached");
 		return image;
@@ -1072,8 +1072,8 @@ uf::Image ext::vulkan::Texture2D::screenshot( uint32_t layerID ) {
 	return image;
 }
 
-uf::Image ext::vulkan::Texture3D::screenshot( uint32_t layerID ) {
-	uf::Image image;
+pod::Image ext::vulkan::Texture3D::screenshot( uint32_t layerID ) {
+	pod::Image image;
 	if ( !device ) {
 		UF_MSG_DEBUG_IN(Render, "no device attached");
 		return image;

@@ -6,7 +6,7 @@
 
 void EXT_API ext::initialize() {
 	// tests run on demand (`test [filter]` over the console); UF_UNIT_TESTS=1 runs them all at startup
-	if ( const char* run = std::getenv( "UF_UNIT_TESTS" ) ) if ( run[0] && run[0] != '0' ) uf::unitTests::execute();
+	if ( const char* run = std::getenv( "UF_UNIT_TESTS" ) ) if ( run[0] && run[0] != '0' ) uf::unit_test::execute();
 }
 void EXT_API ext::tick() {
 	

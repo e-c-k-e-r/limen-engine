@@ -163,7 +163,7 @@ namespace {
 		if ( view->declared->types[(size_t) at] == Type::ENTITY ) {
 			auto& entity = *(pod::Resolvable<uf::Entity>*) property.in( view->object );
 			if ( lua_isnil( L, 3 ) ) entity = pod::Resolvable<uf::Entity>{};
-			else if ( auto* object = to<uf::Entity>( L, 3 ) ) entity = pod::Resolvable<uf::Entity>{ object->getUid(), object };
+			else if ( auto* object = to<uf::Entity>( L, 3 ) ) entity = pod::Resolvable<uf::Entity>{ object->uid(), object };
 			else return luaL_error( L, "%s is an entity: an Object, or nil", property.name.c_str() );
 			if ( view->declared->binding.changed ) view->declared->binding.changed( *view->entity, property );
 			return 0;
@@ -378,7 +378,7 @@ namespace {
 		lua_pushnil( L );
 	}
 	void toEntity( lua_State* L, int i, pod::Resolvable<uf::Entity>& entity ) {
-		if ( auto* object = to<uf::Entity>( L, i ) ) { entity.uid = object->getUid(); entity.pointer = object; }
+		if ( auto* object = to<uf::Entity>( L, i ) ) { entity.uid = object->uid(); entity.pointer = object; }
 		else if ( lua_type( L, i ) == LUA_TNUMBER ) { entity.uid = (size_t) lua_tonumber( L, i ); entity.pointer = NULL; }
 	}
 	void pushField( lua_State* L, const uf::property::Property& property, const void* object ) {

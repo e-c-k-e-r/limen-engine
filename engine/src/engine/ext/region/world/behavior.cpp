@@ -89,7 +89,7 @@ namespace {
 
 	// the controller relative to the root's entity, by translation only
 	pod::Vector3f viewerOf( const ext::WorldRegionBehavior::Metadata& metadata ) {
-		auto& controller = uf::scene::getCurrentScene().getController();
+		auto& controller = uf::scene::current().getController();
 		pod::Vector3f position = uf::transform::flatten( controller.getComponent<pod::Transform<>>() ).position;
 		if ( auto* root = ::rootOf( metadata ); root && root->hasComponent<pod::Transform<>>() ) position = position - uf::transform::flatten( root->getComponent<pod::Transform<>>() ).position;
 		return position;
@@ -111,7 +111,7 @@ namespace {
 			if ( uf::region::fromRoot( root, regions ) == 0 && uf::graph::worldDrawCount( root ) == 0 ) continue;
 			const auto& nodes = instance->model->nodes;
 			// another instance (a reload's) made every entity anew: what is away is taken again, an away one's record goes to the entity made for it
-			if ( metadata.root != root.getUid() || metadata.instance.lock() != instance->lifetime ) {
+			if ( metadata.root != root.uid() || metadata.instance.lock() != instance->lifetime ) {
 				metadata.entityStreamer = uf::region::Streamer();
 				metadata.removed.clear();
 				metadata.bringing.clear();
@@ -120,7 +120,7 @@ namespace {
 				metadata.records.clear();
 			}
 			metadata.regions = std::move( regions );
-			metadata.root = root.getUid();
+			metadata.root = root.uid();
 			metadata.instance = instance->lifetime;
 			metadata.nodes = nodes.size();
 			metadata.built = true;
@@ -158,7 +158,7 @@ namespace {
 			if ( !spawned || uf::graph::despawned( root, node ) ) continue; // detached: frozen as it left
 			auto& entity = *spawned;
 			if ( frozen && uf::object::persists( entity ) ) continue;
-			if ( !frozen && metadata.grounding.count( entity.getUid() ) ) continue; // its ground is not in: thawed when it is
+			if ( !frozen && metadata.grounding.count( entity.uid() ) ) continue; // its ground is not in: thawed when it is
 			if ( entity.frozen() == frozen ) continue;
 			uf::object::freeze( entity, frozen );
 			++changed;
@@ -240,12 +240,12 @@ namespace {
 	// the viewer is held or let go, what is held belongs to one entity
 	void holdViewer( ext::WorldRegionBehavior::Metadata& metadata, bool held ) {
 		if ( held ) {
-			auto& scene = uf::scene::getCurrentScene();
+			auto& scene = uf::scene::current();
 			auto& controller = scene.getController();
-			if ( metadata.holdUid != 0 || controller.getUid() == scene.getUid() ) return;
+			if ( metadata.holdUid != 0 || controller.uid() == scene.uid() ) return;
 			// freeze the entity, not the body: the script sets velocity every tick
 			uf::object::freeze( controller.as<uf::Object>(), true );
-			metadata.holdUid = controller.getUid();
+			metadata.holdUid = controller.uid();
 			metadata.holdSince = uf::time::current;
 		} else if ( metadata.holdUid != 0 ) {
 			if ( auto* entity = uf::Entity::find( metadata.holdUid ) ) uf::object::freeze( entity->as<uf::Object>(), false );
@@ -275,7 +275,7 @@ namespace {
 				const int32_t mesh = model.nodes[node].mesh;
 				if ( !entity || mesh < 0 || mesh >= (int32_t) model.meshes.size() || uf::graph::despawned( root, node ) ) continue;
 				const auto& physics = uf::ObjectBehavior::physicsOf( *entity );
-				if ( !physics.ofItsMesh() || ::bodyMade( *entity ) ) continue;
+				if ( !uf::ObjectBehavior::ofItsMesh( physics ) || ::bodyMade( *entity ) ) continue;
 				any = true;
 				if ( physics.mass != 0.0f ) continue; // what moves is looked at itself
 				const auto found = primitives.find( model.meshes[mesh] );
@@ -319,7 +319,7 @@ namespace {
 // own is in too. Looked at every tick while a graph is read, a draw came or went, or a mesh body is still to come, else every `cooldown` for what moved
 void ext::WorldRegionBehavior::settle( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const double now = uf::time::current;
 	if ( metadata.built || now >= metadata.ground.retry ) {
 		::findRegions( self );
@@ -357,7 +357,7 @@ void ext::WorldRegionBehavior::settle( uf::Object& self ) {
 		const auto at = uf::transform::flatten( entity.getComponent<pod::Transform<>>() ).position;
 		const bool bounded = body.bounds.min.x <= body.bounds.max.x && body.bounds.min.y <= body.bounds.max.y;
 		const float top = bounded ? body.bounds.max.y : at.y;
-		bool settled = !uf::ObjectBehavior::physicsOf( entity ).ofItsMesh() || ::bodyMade( entity );
+		bool settled = !uf::ObjectBehavior::ofItsMesh( uf::ObjectBehavior::physicsOf( entity ) ) || ::bodyMade( entity );
 		if ( settled && draws ) {
 			const auto local = at - offset;
 			const auto region = metadata.regions.map.locate( local, slack );
@@ -369,7 +369,7 @@ void ext::WorldRegionBehavior::settle( uf::Object& self ) {
 			}
 		}
 		for ( size_t i = 0; i < unmade.size() && settled; ++i ) if ( under( unmade[i].lo, unmade[i].hi, at, top ) ) settled = false;
-		const auto uid = entity.getUid();
+		const auto uid = entity.uid();
 		if ( !settled ) {
 			metadata.grounding.insert( uid );
 			if ( !entity.frozen() ) { uf::object::freeze( entity, true ); ++froze; }
@@ -430,7 +430,7 @@ namespace {
 		for ( auto& [key, bytes] : captured ) metadata.records[key] = std::move( bytes );
 		uf::stl::vector<uf::Object*> out;
 		for ( int32_t node : metadata.regions.members[id] ) uf::graph::despawn( root, node, keep ? &out : NULL );
-		for ( auto* entity : out ) metadata.detached.insert( entity->getUid() );
+		for ( auto* entity : out ) metadata.detached.insert( entity->uid() );
 		return 1;
 	}
 	// prunes detached entries put back or gone
@@ -694,7 +694,7 @@ namespace {
 				metadata.drawLevels = levels;
 				uf::graph::setWorldDraws( *root, levels );
 			#if !UF_ENV_DREAMCAST
-				uf::gi::follow( *root, uf::transform::flatten( uf::scene::getCurrentScene().getController().getComponent<pod::Transform<>>() ).position ); // the eye in world space, as its grid is
+				uf::gi::follow( *root, uf::transform::flatten( uf::scene::current().getController().getComponent<pod::Transform<>>() ).position ); // the eye in world space, as its grid is
 			#endif
 				if ( !uf::graph::worldDrawsApplied( *root ) ) uf::graph::reload( *root );
 				worldMissing = metadata.settings.world.arrival > 0.0f && missingNear( metadata, *root, at, metadata.settings.world.arrival ) > 0;
@@ -808,11 +808,11 @@ namespace {
 			// `regions kept`: the properties records would keep, those changed since load, by name
 			uf::stl::map<uf::stl::string, std::pair<size_t, uf::stl::string>> names;
 			size_t entities = 0, keeping = 0;
-			uf::scene::getCurrentScene().process( [&]( uf::Entity* entity ) {
+			uf::scene::current().process( [&]( uf::Entity* entity ) {
 				++entities;
 				const auto changed = uf::record::changedOf( entity->as<uf::Object>() );
 				keeping += !changed.empty();
-				for ( const auto& name : changed ) { auto& seen = names[name]; if ( !seen.first++ ) seen.second = entity->getName(); }
+				for ( const auto& name : changed ) { auto& seen = names[name]; if ( !seen.first++ ) seen.second = entity->name(); }
 			});
 			uf::stl::string out = FMT_FORMAT( "kept entities={} of={}", keeping, entities );
 			for ( const auto& [ name, seen ] : names ) out += FMT_FORMAT( "\n  {} ({}: {})", name, seen.first, seen.second );
@@ -842,9 +842,9 @@ namespace {
 		}
 		if ( !arguments.empty() && arguments[0] == "truth" ) {
 			// `regions truth [rays] [range]`: rays all round against the static world, regions of any hit
-			auto& scene = uf::scene::getCurrentScene();
-			if ( !scene.hasComponent<pod::World>() ) return "no physics world";
-			const auto& world = scene.getComponent<pod::World>();
+			auto& scene = uf::scene::current();
+			if ( !scene.hasComponent<uf::physics::World>() ) return "no physics world";
+			const auto& world = scene.getComponent<uf::physics::World>();
 			auto& controller = scene.getController();
 			const pod::PhysicsBody* self = controller.hasComponent<pod::PhysicsBody>() ? &controller.getComponent<pod::PhysicsBody>() : NULL;
 			const int rays = arguments.size() > 1 ? (int) number( arguments[1] ) : 2000;
@@ -943,7 +943,7 @@ namespace {
 			const size_t after = here();
 			const size_t entities = gone ? before - std::min( before, after ) : after - std::min( after, before );
 			const bool detach = metadata.settings.entities.away == ext::WorldRegionBehavior::Away::DETACH;
-			return arguments[0] + "ed nodes=" + std::to_string( nodes ) + " entities=" + std::to_string( entities ) + ( gone ? " regions_kept=" + std::to_string( retained ) : uf::stl::string() ) + " objects=" + std::to_string( uf::drawable::drawables().items.size() ) + ( detach || !metadata.detached.empty() ? " kept=" + std::to_string( ::detachedCount( metadata ) ) : uf::stl::string() ) + "\n";
+			return arguments[0] + "ed nodes=" + std::to_string( nodes ) + " entities=" + std::to_string( entities ) + ( gone ? " regions_kept=" + std::to_string( retained ) : uf::stl::string() ) + " objects=" + std::to_string( uf::drawable::current().items.size() ) + ( detach || !metadata.detached.empty() ? " kept=" + std::to_string( ::detachedCount( metadata ) ) : uf::stl::string() ) + "\n";
 		}
 		if ( !arguments.empty() && arguments[0] == "rebuild" ) {
 			// `regions rebuild`: diagnostic; rebinds everything and lays the draws out again
@@ -963,7 +963,7 @@ namespace {
 					auto found = resources.images.map.find( key );
 					if ( found == resources.images.map.end() ) continue;
 					auto& image = found->second;
-					const auto size = image.data.getDimensions();
+					const auto size = image.data.size;
 					list << place++ << " kind=" << (int) image.kind << " texture=" << image.texture << " detail=" << (int) image.detail << " " << size.x << "x" << size.y << " " << key << "\n";
 				}
 				return list.str();
@@ -1034,11 +1034,11 @@ namespace {
 				if ( image == resources.images.map.end() ) continue;
 				const auto found = state.find( key );
 				const uint8_t use = found == state.end() ? 0 : found->second;
-				const size_t pixels = image->second.data.getPixels().size();
+				const size_t pixels = image->second.data.pixels.size();
 				// GPU size: pixels at its loaded detail plus a third for mips; a non-resident one aliases the empty image of its kind
 				const bool resident = image->second.texture != 0;
 				size_t onGpu = 0;
-				if ( resident ) { const auto size = image->second.data.getDimensions(); onGpu = ( (size_t) size.x * size.y * 4 >> ( 2 * image->second.detail ) ); onGpu += onGpu / 3; ++resident2D; }
+				if ( resident ) { const auto size = image->second.data.size; onGpu = ( (size_t) size.x * size.y * 4 >> ( 2 * image->second.detail ) ); onGpu += onGpu / 3; ++resident2D; }
 				else ++aliased;
 				cpu += pixels; gpu += onGpu;
 				if ( use == 2 && !resident ) { ++missing; if ( missingNames.size() < 240 ) missingNames += " " + key; }
@@ -1057,7 +1057,7 @@ namespace {
 					auto prims = resources.primitives.map.find( model.meshes[i] );
 					if ( prims == resources.primitives.map.end() || prims->second.empty() ) continue;
 					size_t each = 0; // drawables using it
-					for ( auto& item : uf::drawable::drawables().items ) each += item.entity && item.entity->getComponent<pod::Drawable>().key == model.meshes[i];
+					for ( auto& item : uf::drawable::current().items ) each += item.entity && item.entity->getComponent<pod::Drawable>().key == model.meshes[i];
 					for ( auto& primitive : prims->second ) { drawn += primitive.drawCommand.indices / 3 * each; whole += primitive.lod.levels[0].indices / 3 * each; }
 				}
 				out << "props: triangles " << drawn << " of " << whole << " at level 0\n";
@@ -1140,8 +1140,8 @@ namespace {
 			if ( arguments.size() > 1 ) metadata.settings.world.arrival = number( arguments[1] );
 			size_t wanted = 0, missing = 0;
 			if ( auto* root = rootOf( metadata ) ) missing = missingNear( metadata, *root, at, metadata.settings.world.arrival, &wanted );
-			auto& scene = uf::scene::getCurrentScene();
-			return "arrival=" + std::to_string( metadata.settings.world.arrival ) + " wanted_near=" + std::to_string( wanted ) + " missing=" + std::to_string( missing ) + " body=" + ( scene.getController().getUid() != scene.getUid() && scene.getController().hasComponent<pod::PhysicsBody>() ? "yes" : "no" ) + " held=" + ( metadata.holdUid != 0 ? "yes" : "no" );
+			auto& scene = uf::scene::current();
+			return "arrival=" + std::to_string( metadata.settings.world.arrival ) + " wanted_near=" + std::to_string( wanted ) + " missing=" + std::to_string( missing ) + " body=" + ( scene.getController().uid() != scene.uid() && scene.getController().hasComponent<pod::PhysicsBody>() ? "yes" : "no" ) + " held=" + ( metadata.holdUid != 0 ? "yes" : "no" );
 		}
 		if ( !arguments.empty() && arguments[0] == "draws" ) {
 			// `regions draws [metres]`: world mesh draws near the viewer, in memory or not
@@ -1235,7 +1235,7 @@ void ext::WorldRegionBehavior::initialize( uf::Object& self ) {
 
 	uf::description::load( self, metadata );
 
-	metadata.loaded();
+	ext::WorldRegionBehavior::loaded( metadata );
 
 	instances().push_back( &self );
 	static bool commanded = false;
@@ -1252,8 +1252,8 @@ void ext::WorldRegionBehavior::initialize( uf::Object& self ) {
 // the rings about the viewer, every `cooldown`
 static void lookAround( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::WorldRegionBehavior::Metadata>();
-	auto& scene = uf::scene::getCurrentScene();
-	if ( scene.getController().getUid() == scene.getUid() ) return; // nobody to look from yet
+	auto& scene = uf::scene::current();
+	if ( scene.getController().uid() == scene.uid() ) return; // nobody to look from yet
 
 	const double now = uf::time::current;
 	if ( metadata.built && ( metadata.settings.stream || metadata.settings.despawn ) && metadata.settings.world.arrival > 0.0f && uf::vector::norm( viewerOf( metadata ) - metadata.lastAt ) > metadata.settings.world.arrival ) metadata.checkTime = 0.0;
@@ -1391,6 +1391,6 @@ bool ext::WorldRegionBehavior::keep( uf::Object& self, int32_t node, const uf::s
 }
 #undef this
 
-void ext::WorldRegionBehavior::Metadata::loaded() {
-	::streamed( *this );
+void ext::WorldRegionBehavior::loaded( ext::WorldRegionBehavior::Metadata& m ) {
+	::streamed( m );
 }

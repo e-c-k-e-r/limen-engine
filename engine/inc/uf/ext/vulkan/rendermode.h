@@ -76,7 +76,7 @@ namespace ext {
 				uint8_t views = 1;
 				bool compute = false;
 
-				uf::Camera camera;
+				pod::Camera camera;
 			} metadata;
 			
 			Device* device = VK_NULL_HANDLE;
@@ -104,7 +104,7 @@ namespace ext {
 			
 			void bindCallback( int32_t, const callback_t& );
 			
-			uf::Image screenshot(size_t = 0, size_t = 0);
+			pod::Image screenshot(size_t = 0, size_t = 0);
 
 			commands_container_t& getCommands( uf::thread::id_t = uf::thread::current_id() );
 			void lockMutex( uf::thread::id_t = uf::thread::current_id() );

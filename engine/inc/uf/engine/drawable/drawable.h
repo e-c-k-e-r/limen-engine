@@ -32,37 +32,39 @@ namespace pod {
 		#endif
 			static const uf::property::Table& properties();
 			// its overrides of its graph's draw defaults (`graph.renderer.front face`, `cull mode`, `graph.shaders.fragment`); on an entity that loads a
-			// model of its own (loadsModel) those names are that model's uf::graph::DrawDefaults
+			// model of its own (uf::drawable::loadsModel) those names are that model's uf::graph::DrawDefaults
 			static const uf::property::Table& ofDefaults();
-			static bool loadsModel( uf::Entity& );
 		} overrides;
 	};
 
-	// a scene's drawn entities (a component of the scene)
-	struct UF_API Drawables {
-		struct Item {
-			uf::Entity* entity = NULL; // NULL: gone, dropped next tick
-			uf::renderer::SceneId scene = 0;
-			uf::renderer::ObjectId object = 0;
-			pod::Instance::Object value; // as last given
-			uint32_t revision = (uint32_t) -1;
-			pod::Transform<>* transform = NULL;
-			pod::Transform<> flat;
-			bool flatValid = false, prevStale = false, dirty = false;
-			bool follows = false; // given its place's ambient light as it moves
-			pod::Vector3f ambientAt = {};
-			bool ambientValid = false;
-			bool hidden = false; // survives a renderer restart
-		};
-		uf::stl::vector<Item> items;
-		std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
-	};
 }
 
 namespace uf {
 	namespace drawable {
+		// a scene's drawn entities (a component of the scene)
+		class UF_API Drawables {
+		public:
+			struct Item {
+				uf::Entity* entity = NULL; // NULL: gone, dropped next tick
+				uf::renderer::SceneId scene = 0;
+				uf::renderer::ObjectId object = 0;
+				pod::Instance::Object value; // as last given
+				uint32_t revision = (uint32_t) -1;
+				pod::Transform<>* transform = NULL;
+				pod::Transform<> flat;
+				bool flatValid = false, prevStale = false, dirty = false;
+				bool follows = false; // given its place's ambient light as it moves
+				pod::Vector3f ambientAt = {};
+				bool ambientValid = false;
+				bool hidden = false; // survives a renderer restart
+			};
+			uf::stl::vector<Item> items;
+			std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
+		};
 		// the current scene's
-		pod::Drawables& UF_API drawables();
+		Drawables& UF_API current();
+		// whether the entity loads a model of its own
+		bool UF_API loadsModel( uf::Entity& entity );
 		// an entity's object of a mesh in a scene, starting as `value`; follows: lit by where it is as it moves
 		uf::renderer::ObjectId UF_API add( uf::Object& entity, uf::renderer::SceneId scene, uf::renderer::MeshId mesh, const pod::Instance::Object& value, bool follows );
 		// its object given back; the tick reads it no longer

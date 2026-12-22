@@ -376,10 +376,10 @@ void impl::drawRay( const pod::Ray& ray, const pod::RayQuery& query ) {
 pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const pod::PhysicsBody& body, float maxDistance, uint32_t mask ) {
 	return rayCast( ray, body.world ? *body.world : uf::physics::getWorld(), &body, maxDistance, mask );
 }
-pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const pod::World& world, float maxDistance, uint32_t mask ) {
+pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const uf::physics::World& world, float maxDistance, uint32_t mask ) {
 	return rayCast( ray, world, NULL, maxDistance, mask );
 }
-pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const pod::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
+pod::RayQuery uf::physics::rayCast( const pod::Ray& ray, const uf::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
 	pod::RayQuery rayHit;
 	rayHit.invoker = body;
 	rayHit.contact.penetration = maxDistance;

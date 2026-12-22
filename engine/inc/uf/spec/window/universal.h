@@ -18,15 +18,15 @@ namespace spec {
 			typedef pod::Vector2i 							vector_t;
 
 			struct Event {
-				uf::Hooks::name_t name; // ugh
+				uf::hook::name_t name; // ugh
 				pod::Hook::userdata_t payload;
 			};
 		protected:
 			std::queue<Event> m_events;
 			static Window* 										live; // most recently constructed window; static helpers forward to it
 		public:
-			void pushEvent( const uf::Hooks::name_t& name, const pod::Hook::userdata_t& payload );
-			template<typename T> void pushEvent( const uf::Hooks::name_t& name, const T& payload );
+			void pushEvent( const uf::hook::name_t& name, const pod::Hook::userdata_t& payload );
+			template<typename T> void pushEvent( const uf::hook::name_t& name, const T& payload );
 			void dispatchEvents();
 			static bool focused;
 

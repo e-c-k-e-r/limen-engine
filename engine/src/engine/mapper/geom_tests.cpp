@@ -72,9 +72,9 @@ TEST(Geom_BytesAndJsonHoldTheSame, {
 TEST(Geom_ReadAsAGraph, {
 	uf::vfs::mkdir( FOLDER );
 	{
-		uf::Image floor;
+		pod::Image floor;
 		pod::Image::container_t pixels( 4 * 4 * 4, 200 );
-		floor.loadFromBuffer( pixels, { 4, 4 }, 8, 4 );
+		uf::image::load( floor, pixels, { 4, 4 }, 8, 4 );
 		EXPECT_TRUE( uf::image::save( floor, FOLDER + "floor.png" ) );
 	}
 	const auto geom = room();
@@ -108,7 +108,7 @@ TEST(Geom_ReadAsAGraph, {
 		EXPECT_EQ( model.materials.size(), (size_t) 3 ); // floor, wall, and the stairs' default
 		const auto floor = uf::io::resolveURI( "./floor.png", uf::io::directory( file ) );
 		EXPECT_TRUE( std::find( model.materials.begin(), model.materials.end(), floor ) != model.materials.end() );
-		EXPECT_GT( holder.resources().images[floor + "#albedo"].data.getPixels().size(), (size_t) 0 );
+		EXPECT_GT( holder.resources().images[floor + "#albedo"].data.pixels.size(), (size_t) 0 );
 		EXPECT_EQ( holder.resources().materials[floor].indexAlbedo, 0 );
 		// the stairs' default is plain white and opaque, not colourless and invisible
 		for ( const auto& name : model.materials ) if ( name.ends_with( "/default" ) ) { EXPECT_EQ( holder.resources().materials[name].colorBase.w, 1.0f ); EXPECT_EQ( holder.resources().materials[name].modeAlpha, pod::Material::AlphaMode::OPAQUE ); }

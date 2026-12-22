@@ -74,8 +74,8 @@ size_t ext::vulkan::RenderMode::getBufferIndex( const uf::stl::string& name ) co
 
 #include "./readback.inl" // shared with ext::vulkan::Texture::screenshot: same readback, same traps
 
-uf::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t layerID ) {
-	uf::Image image;
+pod::Image ext::vulkan::RenderMode::screenshot( size_t attachmentID, size_t layerID ) {
+	pod::Image image;
 	if ( !device || renderTarget.attachments.size() <= attachmentID ) return image;
 	auto& attachment = renderTarget.attachments[attachmentID];
 

@@ -75,8 +75,8 @@ namespace pod {
 		int32_t skin = -1;
 		uf::stl::vector<int32_t> children;
 
-		// the importer's description its entity is built from
-		std::shared_ptr<const uf::description::Description> description;
+		// the importer's description its entity is built from; owned by its Model's `descriptions`
+		const uf::description::Description* description = nullptr;
 	};
 
 	struct StreamRegion {
@@ -86,7 +86,7 @@ namespace pod {
 	};
 
 	struct UF_API ImageTexture {
-		uf::Image data;
+		pod::Image data;
 		uint8_t detail = 0;
 		uf::renderer::TextureKind kind = uf::renderer::TextureKind::FLAT; // CUBE: an importer's exported cube map, else decided at process
 		bool lightmap = false; // an importer's own lightmap: RGBE, linear, the graph isn't baked

@@ -7,7 +7,7 @@
 
 #include <uf/engine/graph/graph.h>
 
-namespace pod { struct World; }
+namespace uf { namespace physics { class World; } }
 
 namespace uf {
 	namespace graph {
@@ -19,7 +19,7 @@ namespace uf {
 		bool UF_API isStaticWorld( const uf::Object& root, const pod::Node& );
 		// whether the mesh can be given up: reloadable, resident, unread, and every instance hidden
 		// `why` gets the reason when not; `world` defaults to the current scene's
-		bool UF_API canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string* why = NULL, const pod::World* world = NULL );
+		bool UF_API canEvictMesh( uf::Object& root, int32_t meshID, uf::stl::string* why = NULL, const uf::physics::World* world = NULL );
 		// frees a mesh's data and its graphics, false when it cannot
 		bool UF_API evictMesh( uf::Object& root, int32_t meshID );
 		// asks for an evicted mesh, true when it isn't resident

@@ -115,7 +115,7 @@ namespace ext {
 				VkImageCreateFlags flags = {}
 			);
 			void loadFromImage(
-				const uf::Image& image, 
+				const pod::Image& image,
 				Device& device,
 				uf::renderer::enums::Format::type_t format = DefaultFormat,
 				VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -123,7 +123,7 @@ namespace ext {
 				VkImageCreateFlags flags = {}
 			);
 			void loadFromImage(
-				const uf::Image& image,
+				const pod::Image& image,
 				uf::renderer::enums::Format::type_t format = DefaultFormat,
 				VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT,
 				VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -150,12 +150,12 @@ namespace ext {
 			void aliasAttachment( const RenderTarget::Attachment& attachment, bool = true );
 			void aliasAttachment( const RenderTarget::Attachment& attachment, size_t, bool = true );
 			
-			void update( uf::Image& image, VkImageLayout, uint32_t layer = 1 );
+			void update( pod::Image& image, VkImageLayout, uint32_t layer = 1 );
 			void update( void*, VkDeviceSize, VkImageLayout, uint32_t layer = 1 );
 			void updateRegion( const void* data, VkDeviceSize size, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t layer = 0 );
 
 			inline void fromBuffers( void* buffer, VkDeviceSize bufferSize, uf::renderer::enums::Format::type_t format, uint32_t texWidth, uint32_t texHeight, Device& device, VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VkImageCreateFlags flags = {} ) { return this->fromBuffers(buffer, bufferSize, format, texWidth, texHeight, 1, 1, device, usage, layout, flags); }
-			inline void update( uf::Image& image, uint32_t layer = 1 ) { return this->update(image, this->layout, layer); }
+			inline void update( pod::Image& image, uint32_t layer = 1 ) { return this->update(image, this->layout, layer); }
 			inline void update( void* data, VkDeviceSize size, uint32_t layer = 1 ) { return this->update(data, size, this->layout, layer); }
 			
 			void generateMipmaps(VkCommandBuffer commandBuffer, uint32_t layer = 0);
@@ -169,7 +169,7 @@ namespace ext {
 			Texture2D();
 
 			Texture2D alias() const;
-			uf::Image screenshot( uint32_t layer = 0 );
+			pod::Image screenshot( uint32_t layer = 0 );
 		};
 		class UF_API Texture3D : public Texture {
 		public:
@@ -177,7 +177,7 @@ namespace ext {
 			Texture3D();
 			
 			Texture3D alias() const;
-			uf::Image screenshot( uint32_t layer = 0 );
+			pod::Image screenshot( uint32_t layer = 0 );
 		};
 		class UF_API TextureCube : public Texture {
 		public:

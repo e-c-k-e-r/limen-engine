@@ -39,7 +39,7 @@ namespace {
 		uf::io::Message back;
 		back.input = "PressOut";
 		back.parameter = uf::io::Parameter::of( (int32_t) run.generation );
-		back.caller = self.getUid();
+		back.caller = self.uid();
 		back.activator = run.activator;
 		run.returnAt = ::now( self ) + m.wait;
 		uf::io::input( self, back, m.wait );
@@ -122,7 +122,7 @@ void ext::ButtonBehavior::initialize( uf::Object& self ) {
 	in( "PressOut", Kind::NONE, "out, if it is in", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
 		// its own wait's return; stale after another press
-		if ( msg.caller == e.getUid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == State::IN ) pressOut( e.as<uf::Object>(), 0 ); return; }
+		if ( msg.caller == e.uid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == State::IN ) pressOut( e.as<uf::Object>(), 0 ); return; }
 		pressOut( e.as<uf::Object>(), by( msg ) );
 	} );
 	in( "Use", Kind::NONE, "a use: presses it, where a use does", [=]( uf::Entity& e, const uf::io::Message& msg ) { if ( meta( e ).use ) press( e.as<uf::Object>(), by( msg ) ); } );
@@ -185,7 +185,7 @@ void ext::ButtonBehavior::Metadata::unpack( uf::Object& self, uf::record::Reader
 		uf::io::Message message;
 		message.input = "PressOut";
 		message.parameter = uf::io::Parameter::of( (int32_t) run.generation );
-		message.caller = self.getUid();
+		message.caller = self.uid();
 		run.returnAt = ::now( self ) + back;
 		uf::io::input( self, message, back );
 	}

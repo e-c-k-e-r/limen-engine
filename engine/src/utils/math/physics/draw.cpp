@@ -45,15 +45,15 @@ void impl::drawBody( const pod::PhysicsBody& body ) {
 		break;
 	}
 	// draw name
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto& controller = scene.getController();
 	auto& camera = scene.getCamera( controller );
 	auto& bounds = body.bounds;
 	
 	auto transform = impl::getTransform( body );
-	auto cameraTransform = uf::transform::flatten( camera.getTransform() );
+	auto cameraTransform = uf::transform::flatten( camera.transform );
 	auto cameraAxes = uf::transform::axes( cameraTransform );
-	auto& projection = camera.getProjection();
+	const auto& projection = uf::camera::projection( camera );
 	auto fov = std::atan(1.0f / fabs(projection(1,1)));	
 	auto angleThreshold = std::cos(fov * 1.5f);
 	auto viewThresholdSq = std::pow(10, 2);
@@ -124,7 +124,7 @@ void impl::drawConstraint( const pod::Constraint& constraint, bool always ) {
 	}
 }
 
-void impl::draw( const pod::World& world, float dt ) {
+void impl::draw( const uf::physics::World& world, float dt ) {
 	for ( auto* body : world.bodies ) impl::drawBody( *body );
 	for ( auto* constraint : world.constraints ) impl::drawConstraint( *constraint );
 }

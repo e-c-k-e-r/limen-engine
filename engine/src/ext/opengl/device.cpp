@@ -186,9 +186,9 @@ GLuint ext::opengl::Device::createBuffer( enums::Buffer::type_t usage, GLsizeipt
 	auto& buffer = ::buffers::local.emplace_back();
 	size_t requestedSize = (size_t) size;
 #if UF_MEMORYPOOL_INVALID_MALLOC
-	buffer = uf::memoryPool::global.alloc( requestedSize );
+	buffer = uf::memory_pool::global.alloc( requestedSize );
 #else
-	uf::MemoryPool* memoryPool = uf::memoryPool::global.size() > 0 ? &uf::memoryPool::global : NULL;
+	uf::MemoryPool* memoryPool = uf::memory_pool::global.size() > 0 ? &uf::memory_pool::global : NULL;
 	if ( memoryPool ) buffer = memoryPool->alloc( requestedSize );
 	else buffer = uf::allocator::malloc_m( requestedSize ); // allocate data for the userdata struct, and then some
 #endif
@@ -219,9 +219,9 @@ void ext::opengl::Device::destroyBuffer( GLuint& index ) {
 	auto& buffer = ::buffers::local[type.index];
 	if ( buffer ) {
 	#if UF_MEMORYPOOL_INVALID_FREE
-		uf::memoryPool::global.free( buffer, type.size );
+		uf::memory_pool::global.free( buffer, type.size );
 	#else
-		uf::MemoryPool* memoryPool = uf::memoryPool::global.size() > 0 ? &uf::memoryPool::global : NULL;	
+		uf::MemoryPool* memoryPool = uf::memory_pool::global.size() > 0 ? &uf::memory_pool::global : NULL;
 		if ( memoryPool ) memoryPool->free( buffer, type.size );
 		else free( buffer, type.size );
 	#endif

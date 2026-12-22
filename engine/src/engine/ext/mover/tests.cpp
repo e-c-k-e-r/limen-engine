@@ -43,7 +43,7 @@ namespace {
 			uf::description::describe( e, json( description ) );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://mover" );
 			uf::io::attach( e, key );
-			for ( const char* behavior : behaviors ) uf::instantiator::bind( behavior, e );
+			for ( const char* behavior : behaviors ) uf::instantiator::attach( behavior, e );
 			for ( const char* behavior : behaviors ) {
 				if ( uf::stl::string( behavior ) == "MoverBehavior" ) ext::MoverBehavior::initialize( e );
 				if ( uf::stl::string( behavior ) == "ButtonBehavior" ) ext::ButtonBehavior::initialize( e );
@@ -168,7 +168,7 @@ TEST(Mover_LockedItDoesNotOpenAndAUseFiresOnLockedUse, {
 	auto& d = b.make( "d", door( "d", R"("direction": [ 1, 0, 0 ], "distance": 1, "speed": 2, "use": true, "locked": true)" ), { "MoverBehavior" } );
 	b.send( d, "Open" ); b.send( d, "Toggle" );
 	EXPECT_TRUE( mover( d ).run.state == ext::MoverBehavior::State::SHUT );
-	b.send( d, "Use", {}, d.getUid() );
+	b.send( d, "Use", {}, d.uid() );
 	EXPECT_EQ( b.count( "OnLockedUse" ), (size_t) 1 );
 	EXPECT_EQ( b.count( "OnOpen" ), (size_t) 0 );
 	b.send( d, "Unlock" );

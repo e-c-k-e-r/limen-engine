@@ -78,7 +78,7 @@ void uf::LuaBehavior::initialize( uf::Object& self ) {
 		if ( !uf::asset::isExpected( payload, uf::asset::Type::LUA ) ) return;
 		if ( !uf::asset::has( payload ) ) uf::asset::load( payload );
 
-		auto& loaded = uf::asset::get<pod::LuaScript>( payload.filename );
+		auto& loaded = uf::asset::get<ext::lua::Script>( payload.filename );
 		if ( !loaded.env.valid() ) ext::lua::script( loaded.file, loaded );
 		auto script = loaded;
 		++this->getComponent<uf::LuaBehavior::Metadata>().scripts;
@@ -87,10 +87,10 @@ void uf::LuaBehavior::initialize( uf::Object& self ) {
 		ext::lua::run( script );
 	/*
 		// crashes when trying to destroy the moved component (despite it having no reason to get destroyed)
-		auto& script = payload.asComponent ? this->getComponent<pod::LuaScript>() : uf::asset::get<pod::LuaScript>( payload );
+		auto& script = payload.asComponent ? this->getComponent<ext::lua::Script>() : uf::asset::get<ext::lua::Script>( payload );
 		if ( !payload.asComponent ) {
 			auto userdata = uf::asset::release( payload.filename );
-			this->moveComponent<pod::LuaScript>( userdata );
+			this->moveComponent<ext::lua::Script>( userdata );
 		}
 
 		script.env["ent"] = &this->as<uf::Object>();

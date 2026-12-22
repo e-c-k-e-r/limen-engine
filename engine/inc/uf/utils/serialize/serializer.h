@@ -43,6 +43,4 @@ namespace uf {
 		uf::Serializer& operator>>( uf::stl::string& str );
 		const uf::Serializer& operator>>( uf::stl::string& str ) const;
 	};
-
-	typedef Serializer Metadata;
 }

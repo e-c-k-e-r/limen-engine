@@ -24,8 +24,8 @@ namespace uf {
 		pod::Atlas::hash_t UF_API add( pod::Atlas& atlas, const pod::Image& image, const pod::Atlas::hash_t& hash );
 		pod::Atlas::hash_t UF_API add( pod::Atlas& atlas, const pod::Image& image );
 
-		void UF_API generate( pod::Atlas& atlas, size_t padding = 0 );
-		void UF_API generate( pod::Atlas& atlas, const uf::stl::vector<pod::Image>& images, size_t padding = 0 );
+		void UF_API generate( pod::Atlas& atlas, size_t padding = 1 ); // a texel's gutter of each image's edge, so sampling one doesn't reach its neighbour
+		void UF_API generate( pod::Atlas& atlas, const uf::stl::vector<pod::Image>& images, size_t padding = 1 );
 		void UF_API clear( pod::Atlas& atlas, bool full = true );
 		bool UF_API has( const pod::Atlas& atlas, const pod::Atlas::hash_t& hash );
 
@@ -33,31 +33,4 @@ namespace uf {
 		pod::Image& UF_API get( pod::Atlas& atlas );
 		const pod::Image& UF_API get( const pod::Atlas& atlas );
 	}
-}
-
-namespace uf {
-	class UF_API Atlas : public pod::Atlas {
-	public:
-		Atlas() = default;
-		Atlas( const pod::Atlas& atlas ) : pod::Atlas(atlas) {}
-
-		hash_t addImage( const pod::Image&, const hash_t& hash );
-		hash_t addImage( const pod::Image& );
-		
-		void generate(float padding = 1);
-		void generate( const uf::stl::vector<pod::Image>&, float padding = 1);
-		void clear(bool = true);
-		bool generated() const;
-		bool has( const hash_t& ) const;
-		
-		pod::Vector2f mapUv( const pod::Vector2f&, const hash_t& ) const;
-		pod::Vector2f mapUv( const pod::Vector2f&, size_t ) const;
-		pod::Vector3f mapUv( const pod::Vector3f& ) const;
-		
-		pod::Image& getAtlas();
-		const pod::Image& getAtlas() const;
-		
-	 	atlas_t& getImages();
-		const atlas_t& getImages() const;
-	};
 }

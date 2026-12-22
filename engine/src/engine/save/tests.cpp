@@ -23,7 +23,7 @@ namespace {
 
 // a save of the scene as it is: a pack whose manifest says what to load and when, holding the scene's records; Load Game lists it
 TEST_WHEN(Save_ASaveIsAPackThatSaysWhatToLoadAndHoldsTheRecords, !uf::scene::scenes.empty(), {
-	const auto& loaded = uf::scene::getCurrentScene().getComponent<uf::SceneBehavior::Metadata>();
+	const auto& loaded = uf::scene::current().getComponent<uf::SceneBehavior::Metadata>();
 	const auto report = uf::save::write( "zz_save_test" );
 	EXPECT_TRUE( report.why.empty() );
 	EXPECT_EQ( report.save.file, uf::stl::string( "user://saves/zz_save_test.pack" ) );
@@ -76,7 +76,7 @@ TEST(Save_WhatIsNotASaveIsNotLoaded, {
 // and given that record it says the same again, its queued hook included, as the player given its own record does: a save made right after a load
 // holds what the load gave (`test Save`)
 TEST_WHEN(Save_ASpawnAndThePlayerGivenWhatASaveKeptSayTheSameAgain, !uf::scene::scenes.empty(), {
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	uf::Serializer json;
 	json.deserialize( uf::stl::string( R"({ "name": "zz spawned", "transform": { "position": [ 1, 2, 3 ] } })" ) );
 	auto& spawned = scene.loadChild( json, false ).as<uf::Object>();

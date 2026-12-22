@@ -12,16 +12,16 @@ namespace {
 		t.color = color;
 		return t;
 	}
-	pod::Vector4f pixel( const uf::Image& image, uint32_t x, uint32_t y ) {
-		const auto& p = image.getPixels();
-		const size_t at = ( (size_t) y * image.getDimensions().x + x ) * 4;
+	pod::Vector4f pixel( const pod::Image& image, uint32_t x, uint32_t y ) {
+		const auto& p = image.pixels;
+		const size_t at = ( (size_t) y * image.size.x + x ) * 4;
 		return { p[at] / 255.0f, p[at + 1] / 255.0f, p[at + 2] / 255.0f, p[at + 3] / 255.0f };
 	}
 }
 
 TEST(Icon_ATriangleFillsItsFrameAndTheRestIsClear, {
 	const auto image = uf::graph::pictures::draw( { flat( 0, { 1, 0, 0, 1 } ) }, 32, { 0, 0, 1 } );
-	EXPECT_TRUE( image.getDimensions().x == 32 && image.getDimensions().y == 32 && image.getChannels() == 4 );
+	EXPECT_TRUE( image.size.x == 32 && image.size.y == 32 && image.channels == 4 );
 	const auto middle = pixel( image, 16, 18 );
 	EXPECT_TRUE( middle.w > 0.99f && middle.x > 0.5f && middle.y < 0.01f && middle.z < 0.01f );
 	EXPECT_TRUE( pixel( image, 0, 0 ).w < 0.01f ); // a corner beside its tip
@@ -42,7 +42,7 @@ TEST(Icon_ANearerTriangleHidesAFartherOne, {
 TEST(Icon_ASourceModelIsDrawn, {
 	const uf::stl::string drum = "valve://models/props_c17/oildrum001.mdl";
 	if ( !uf::vfs::exists( drum ) ) return;
-	uf::Image image;
+	pod::Image image;
 	EXPECT_TRUE( uf::graph::picture( drum, image, 64 ) );
 	size_t opaque = 0, clear = 0;
 	for ( uint32_t y = 0; y < 64; ++y ) for ( uint32_t x = 0; x < 64; ++x ) { const float a = pixel( image, x, y ).w; opaque += a > 0.99f; clear += a < 0.01f; }

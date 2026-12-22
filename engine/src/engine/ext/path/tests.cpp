@@ -53,7 +53,7 @@ namespace {
 			uf::description::describe( e, json( description ) );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://path" );
 			uf::io::attach( e, key );
-			for ( const char* behavior : behaviors ) uf::instantiator::bind( behavior, e );
+			for ( const char* behavior : behaviors ) uf::instantiator::attach( behavior, e );
 			for ( const char* behavior : behaviors ) {
 				if ( uf::stl::string( behavior ) == "PathNodeBehavior" ) ext::PathNodeBehavior::initialize( e );
 				if ( uf::stl::string( behavior ) == "PathFollowerBehavior" ) ext::PathFollowerBehavior::initialize( e );
@@ -66,7 +66,7 @@ namespace {
 			uf::io::tick( *state );
 		}
 		// advances the clock; followers move each step, and the physics with a world
-		void run( double seconds, float dt = 0.05f, pod::World* world = nullptr, const std::function<void()>& each = {} ) {
+		void run( double seconds, float dt = 0.05f, uf::physics::World* world = nullptr, const std::function<void()>& each = {} ) {
 			for ( double end = clock + seconds - 1.0e-6; clock < end; ) {
 				for ( auto& e : entities ) if ( e->hasComponent<ext::PathFollowerBehavior::Metadata>() ) ext::PathFollowerBehavior::advance( *e, dt );
 				if ( each ) each();
@@ -77,7 +77,7 @@ namespace {
 		}
 		size_t count( const char* entry ) const { return std::count( log.begin(), log.end(), uf::stl::string( entry ) ); }
 	};
-	template<typename T> pod::PhysicsBody& shaped( pod::World& world, uf::Object& object, const T& shape, float mass ) { return uf::physics::initialize( uf::physics::create( world, object, mass ), shape ); }
+	template<typename T> pod::PhysicsBody& shaped( uf::physics::World& world, uf::Object& object, const T& shape, float mass ) { return uf::physics::initialize( uf::physics::create( world, object, mass ), shape ); }
 	pod::Vector3f at( uf::Object& e ) { return e.getComponent<pod::Transform<>>().position; }
 	bool near( const pod::Vector3f& a, const pod::Vector3f& b, float eps ) { return uf::vector::norm( a - b ) < eps; }
 	ext::PathFollowerBehavior::Metadata& follower( uf::Object& e ) { return e.getComponent<ext::PathFollowerBehavior::Metadata>(); }
@@ -293,15 +293,15 @@ TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 		uf::graph::ImportContext import;
 		const auto& node = uf::graph::ownModel( import ).nodes.emplace_back();
 		ext::lgs::describeClass( import, node, dark );
-		const auto& built = uf::graph::builderOf( import, node ).description();
+		const auto& built = uf::graph::builderOf( import, node ).draft();
 		ext::json::Value keys; // its chain's, farthest first
 		const auto chain = built.chain();
 		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) ext::json::overlay( keys, uf::description::toJson( **it )["metadata"] );
 		keys["io"]["id"] = built.id.value; // "#id" targets it
 		uf::stl::vector<uf::stl::string> names;
-		for ( const auto* behavior : built.behaviors ) for ( const auto& [ named, registered ] : *uf::instantiator::behaviors ) if ( &registered == behavior ) names.emplace_back( named );
+		for ( const auto* behavior : built.behaviors ) if ( auto named = uf::instantiator::behaviorNameOf( behavior ); !named.empty() ) names.emplace_back( named );
 		auto& e = b.make( name, ext::json::encode( keys ), {}, place );
-		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) uf::instantiator::bind( n, e );
+		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) uf::instantiator::attach( n, e );
 		for ( const auto& n : names ) {
 			if ( n == "PathNodeBehavior" ) ext::PathNodeBehavior::initialize( e );
 			if ( n == "PathFollowerBehavior" ) ext::PathFollowerBehavior::initialize( e );
@@ -340,7 +340,7 @@ TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 
 // riders move with a follower: bodies by friction, a controller that sets its own velocity on top of its ground's
 TEST(Path_WhatStandsOnAFollowerIsCarried, {
-	pod::World world; // declared first: destroyed after its bodies' owners
+	uf::physics::World world; // declared first: destroyed after its bodies' owners
 	Bench b( 0x50A00007 );
 	b.make( "a", node( "a", "b" ), { "PathNodeBehavior" }, { 0, 0, 0 } );
 	b.make( "b", node( "b", "" ), { "PathNodeBehavior" }, { 10, 0, 0 } );
@@ -362,7 +362,7 @@ TEST(Path_WhatStandsOnAFollowerIsCarried, {
 	// on the same ground as last tick, the ground's change since carries it whole
 	const auto controlled = [&]() {
 		const auto* on = rider.activity.referenceFrame;
-		const size_t uid = on && on->object ? on->object->getUid() : 0;
+		const size_t uid = on && on->object ? on->object->uid() : 0;
 		ground = on ? uf::physics::groundVelocity( rider ) : pod::Vector3f{};
 		auto own = rider.velocity - ( uid && uid == was.uid ? was.velocity : ground );
 		own.x *= 0.5f; own.z *= 0.5f;

@@ -68,8 +68,8 @@ namespace {
 	const uf::description::Description* describedOf( const uf::graph::Model& model, const uf::graph::ImportContext* import, int32_t index ) {
 		const auto& nodes = model.nodes;
 		if ( index < 0 || index >= (int32_t) nodes.size() ) return nullptr;
-		if ( const auto& d = nodes[index].description ) return d.get();
-		if ( import && index < (int32_t) import->nodes.size() ) return &import->nodes[index].description();
+		if ( const auto* d = nodes[index].description ) return d;
+		if ( import && index < (int32_t) import->nodes.size() ) return &import->nodes[index].draft();
 		return nullptr;
 	}
 	const uf::stl::string& nameIn( const uf::graph::Model& model, const uf::graph::ImportContext* import, int32_t index ) {
@@ -159,7 +159,7 @@ namespace {
 			if ( node.description ) continue;
 			uf::description::Builder none;
 			auto& builder = import && index < import->nodes.size() ? import->nodes[index] : none;
-			const auto name = builder.description().name;
+			const auto name = builder.draft().name;
 			if ( !( import && import->absolute.count( (int32_t) index ) ) ) builder.referenced();
 			auto description = builder.build();
 			// what its importer set that no property takes, or as another kind, as a file's would be: logged, and its keys reported unclaimed
@@ -171,7 +171,8 @@ namespace {
 				if ( !again++ ) example = FMT_FORMAT( "{} ({}, as {} said first)", description.id.text(), name, uf::graph::nameOf( model, ids[keyOf( description.id )] ) );
 				description.id = {};
 			}
-			node.description = std::make_shared<const uf::description::Description>( std::move( description ) );
+			model.descriptions.emplace_back( std::make_shared<const uf::description::Description>( std::move( description ) ) );
+			node.description = model.descriptions.back().get();
 		}
 		if ( again ) UF_MSG_WARNING( "{}: {} of its nodes say an ID another said first, and have none (the first: {})", model.uri, again, example );
 	}
@@ -199,7 +200,7 @@ void uf::graph::describe( uf::graph::ImportContext& import ) {
 	// the importer's description; the entity's `graph` keys layer over it
 	for ( const auto& message : taken.imported.report().messages ) UF_MSG_WARNING( "{}: {}", model.uri, message );
 	uf::description::noteUnclaimed( taken.imported.report().unclaimed, model.uri );
-	if ( !taken.imported.description().values.empty() ) model.imported = std::make_shared<const uf::description::Description>( taken.imported.build() );
+	if ( !taken.imported.draft().values.empty() ) model.imported = std::make_shared<const uf::description::Description>( taken.imported.build() );
 	::describeEntries( model, &taken, import.importer.simple );
 }
 
@@ -326,11 +327,11 @@ static void buildModel( uf::graph::ImportContext& import ) {
 				if ( file != f && uf::io::extension( file ) == "dtex" ) entry.full = { f, 0, 0 }; // the original, for renderers without dtex
 			#endif
 				if ( !import.streams.textures ) {
-					image.open( file, false );
+					uf::image::open( image, file, false );
 				} else {
 					// streamed like the model's images; without a stream entry it stays dark
 					model.streams.images[f] = { file, 0, 0 };
-					image.setFilename( file );
+					image.filename = file;
 				}
 
 				texture.index = imageID;
@@ -443,7 +444,7 @@ static void buildModel( uf::graph::ImportContext& import ) {
 		uf::graph::ownModel( import ).materials[materialID] = own;
 	}
 	// unnamed data under its token: ambient probes
-	uf::graph::ownModel( import ).tagged = import.token != 0 && uf::graph::ofHolder<pod::AmbientProbes>( import ).count( import.token ) > 0;
+	uf::graph::ownModel( import ).tagged = import.token != 0 && uf::graph::ambient::count( uf::graph::ofHolder<pod::AmbientProbes>( import ), import.token ) > 0;
 	UF_DEBUG_TIMER_MULTITRACE_END("Built graph.");
 }
 // remaps the model's indices into the registry its store was merged into, then uploads its images; on the main thread, registry locked
@@ -561,14 +562,14 @@ void graphdetail::placeModel( uf::graph::ImportContext& import, uf::Component& h
 		auto& entry = resources.images[key];
 		auto& image = entry.data;
 		if ( entry.texture || import.streams.textures ) continue; // shared with another graph, or uploaded when streamed in
-		if ( image.getPixels().empty() || image.size.x == 0 || image.size.y == 0 ) {
+		if ( image.pixels.empty() || image.size.x == 0 || image.size.y == 0 ) {
 			UF_MSG_WARNING("Image has no pixels, using the empty texture: {}", key);
 			continue;
 		}
-		uf::Image scratch;
+		pod::Image scratch;
 		entry.texture = uf::renderer::createTexture( graphdetail::drawnImage( image, entry.desc, 0, scratch ), entry.desc );
 	#if UF_ENV_DREAMCAST
-		if ( holder.getComponent<pod::LightLayers>().atlases.count( key ) == 0 ) image.clear();
+		if ( holder.getComponent<pod::LightLayers>().atlases.count( key ) == 0 ) uf::image::clear( image );
 	#endif
 	}
 
@@ -601,7 +602,7 @@ static void makeInstance( uf::Object& root ) {
 		baker.root = uf::io::directory( uf::graph::fileOf( root ) );
 		baker.size = model.lightmaps.page;
 		baker.max.layers = model.lightmaps.pages;
-		baker.loaded();
+		ext::BakingBehavior::loaded( baker );
 		baker.active = baker.enabled && model.lightmaps.bakeable;
 	}
 
@@ -725,7 +726,7 @@ bool uf::graph::make( uf::Object& root, int32_t index, uf::Object& entity ) {
 	if ( const int still = ::nearest( deltas, Description::STATIC_SET, Description::STATIC ); still >= 0 ) metadata.system.ignoreGraph = still == 1; // a light's is set below
 
 	// an imported light, by its light.power: scaled by the graph's light defaults, a sun by its own; range to where it is too dim unless set
-	const uf::stl::vector<const Description*> layers{ node.description.get() };
+	const uf::stl::vector<const Description*> layers{ node.description };
 	float power = 0.0f;
 	if ( uf::description::read( layers, "light.power", power ) ) {
 		static const uf::graph::LightDefaults none;
@@ -792,10 +793,10 @@ bool uf::graph::make( uf::Object& root, int32_t index, uf::Object& entity ) {
 	for ( const auto& delta : deltas ) placement.over.emplace_back( delta );
 
 	// the graph node behavior first: its body is sized from its mesh
-	if ( const auto found = uf::instantiator::behaviors->find( "GraphNodeBehavior" ); found != uf::instantiator::behaviors->end() ) entity.addBehavior( found->second, true );
+	if ( const auto* found = uf::instantiator::behaviorOf( "GraphNodeBehavior" ) ) entity.addBehavior( *found, true );
 
 	static const auto nothing = std::make_shared<const uf::description::Description>();
-	return entity.load( node.description ? node.description : nothing, std::move( placement ) );
+	return entity.load( node.description ? *node.description : *nothing, std::move( placement ) );
 }
 
 uf::renderer::ObjectId graphdetail::addObject( uf::Object& root, const pod::Node& node, uf::Object& entity ) {
@@ -856,7 +857,7 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 		auto& overrides = self.getComponent<pod::Drawable>().overrides;
 		overrides = {};
 		uf::description::load( self, pod::Drawable::Overrides::properties(), &overrides );
-		if ( !pod::Drawable::Overrides::loadsModel( self ) ) uf::description::load( self, pod::Drawable::Overrides::ofDefaults(), &overrides );
+		if ( !uf::drawable::loadsModel( self ) ) uf::description::load( self, pod::Drawable::Overrides::ofDefaults(), &overrides );
 	}
 
 	// a joint a delta places absolutely, not by offset or anchor, is held over its animation: a bone the editor moved
@@ -887,7 +888,7 @@ void uf::GraphNodeBehavior::initialize( uf::Object& self ) {
 		// its body's shape size defaults to its mesh bounds
 		{
 			auto& physics = self.getComponent<uf::ObjectBehavior::Metadata>().physics; // as physicsOf read it; a mesh body pins its mesh, see uf::graph::canEvictMesh
-			if ( physics.type != uf::ObjectBehavior::NONE && !physics.ofItsMesh() ) {
+			if ( physics.type != uf::ObjectBehavior::NONE && !uf::ObjectBehavior::ofItsMesh( physics ) ) {
 				if ( !uf::vector::isValid( physics.center ) ) physics.center = bounds.center;
 				if ( !uf::vector::isValid( physics.extent ) ) physics.extent = bounds.extent;
 				if ( !uf::vector::isValid( physics.min ) ) physics.min = bounds.min;

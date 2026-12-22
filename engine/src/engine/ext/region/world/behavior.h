@@ -129,9 +129,10 @@ namespace ext {
 				size_t unloads = 0;
 			} stats;
 
-			void loaded(); // derived state once its description is read
 			static const uf::property::Table& properties();
 		);
+		// derived state, once its description is read
+		void UF_API loaded( Metadata& );
 		// entity streaming for one region, `regions despawn|spawn <key>`; despawn per `regions.entities.away`:
 		// 1 taken, 2 one entity cannot be released so all stay, 0 nothing to take; spawn returns how many nodes' entities are back
 		uint8_t UF_API despawn( uf::Object& self, uf::region::Id );

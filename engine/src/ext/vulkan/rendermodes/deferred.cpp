@@ -1187,7 +1187,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const uf::stl::vecto
 
 	uf::stl::vector<RenderMode*> layers = ext::vulkan::getRenderModes(uf::stl::vector<uf::stl::string>{"RenderTarget", "Compute"}, false);
 	
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const auto& grid = uf::graph::ofCurrentScene<uf::gi::SceneGrid>(); // read on recording threads: created with the scene, so the lookup never adds one
 
 	auto& commands = getCommands();

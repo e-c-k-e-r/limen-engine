@@ -9,9 +9,9 @@ namespace ext {
 		// its uf::renderer::Backend table's entries (backend.cpp-like: vulkan.cpp registers them), declared here so a step that adds one rebuilds only this backend
 		uf::stl::string UF_API describe();
 
-		uf::renderer::TextureId UF_API createTexture( const uf::Image&, const uf::renderer::TextureDesc& );
-		void UF_API updateTexture( uf::renderer::TextureId, const uf::Image& );
-		void UF_API updateTextureRegion( uf::renderer::TextureId, const uf::Image&, const pod::Vector4ui& rect, uint32_t layer );
+		uf::renderer::TextureId UF_API createTexture( const pod::Image&, const uf::renderer::TextureDesc& );
+		void UF_API updateTexture( uf::renderer::TextureId, const pod::Image& );
+		void UF_API updateTextureRegion( uf::renderer::TextureId, const pod::Image&, const pod::Vector4ui& rect, uint32_t layer );
 		void UF_API destroyTexture( uf::renderer::TextureId );
 		uf::renderer::TextureId UF_API placeholder( uf::renderer::TextureKind );
 		bool UF_API textureOf( uf::renderer::TextureId, uint32_t layer, ext::opengl::Texture::Descriptor& ); // (a layer's, a cube's face: none, false)

@@ -7,6 +7,8 @@
 #include <uf/engine/object/object.h>
 #include <uf/utils/math/transform.h>
 #include <uf/utils/memory/unordered_set.h>
+#include <uf/utils/string/ext.h>
+#include <uf/utils/string/hash.h>
 
 namespace uf {
 	namespace record {
@@ -48,6 +50,16 @@ namespace uf {
 		bool UF_API allowed( TYPE_HASH_T type );
 		// a behavior's section id: its metadata type's hash in 32 bits
 		uint32_t UF_API sectionOf( TYPE_HASH_T type );
+		// the same id from a state type's CTTI name: the behavior's name (its namespace's last segment), not the state type's,
+		// so renaming the state type leaves a record's sections where they are
+		inline uint32_t sectionOfName( const uf::stl::string& typeName ) {
+			uf::stl::string full = typeName;
+			constexpr uf::stl::string_view WITH = "[with T = ";
+			if ( full.starts_with( WITH ) ) full.erase( 0, WITH.size() );
+			if ( full.ends_with( "]" ) ) full.pop_back();
+			const auto behavior = uf::string::namespaceGetLast( uf::string::namespaceRemoveLast( full ) );
+			return sectionOf( (TYPE_HASH_T) uf::hashed_string( behavior ) );
+		}
 
 		// what differs from `baseline` and rest; doesn't change the entity
 		Capture UF_API capture( uf::Object& entity, const pod::Transform<>& baseline );
@@ -88,7 +100,8 @@ namespace uf {
 
 // what `pack` and `unpack` in a behavior's metadata bind in `initialize`
 #define UF_BEHAVIOR_METADATA_BIND_RECORD_HOOKS( METADATA ) {\
+	const uint32_t section = uf::record::sectionOfName( TYPE_NAME( TYPE_SANITIZE( decltype(METADATA) ) ) );\
 	uf::record::allow( TYPE_HASH( decltype(METADATA) ) );\
-	this->addHook( "record:Pack.%UID%", [&]( uf::record::Payload& payload ){ payload.write( uf::record::sectionOf( TYPE_HASH( decltype(METADATA) ) ), [&]( uf::record::Writer& writer ){ METADATA.pack( self, writer ); } ); });\
-	this->addHook( "record:Unpack.%UID%", [&]( uf::record::Payload& payload ){ payload.read( uf::record::sectionOf( TYPE_HASH( decltype(METADATA) ) ), [&]( uf::record::Reader& reader ){ METADATA.unpack( self, reader ); } ); });\
+	this->addHook( "record:Pack.%UID%", [&, section]( uf::record::Payload& payload ){ payload.write( section, [&]( uf::record::Writer& writer ){ METADATA.pack( self, writer ); } ); });\
+	this->addHook( "record:Unpack.%UID%", [&, section]( uf::record::Payload& payload ){ payload.read( section, [&]( uf::record::Reader& reader ){ METADATA.unpack( self, reader ); } ); });\
 }

@@ -16,9 +16,9 @@ namespace ext {
 		// its uf::renderer::Backend table's entries (backend.cpp-like: vulkan.cpp registers them), declared here so a step that adds one rebuilds only this backend
 		uf::stl::string UF_API describe();
 
-		uf::renderer::TextureId UF_API createTexture( const uf::Image&, const uf::renderer::TextureDesc& );
-		void UF_API updateTexture( uf::renderer::TextureId, const uf::Image& );
-		void UF_API updateTextureRegion( uf::renderer::TextureId, const uf::Image&, const pod::Vector4ui& rect, uint32_t layer );
+		uf::renderer::TextureId UF_API createTexture( const pod::Image&, const uf::renderer::TextureDesc& );
+		void UF_API updateTexture( uf::renderer::TextureId, const pod::Image& );
+		void UF_API updateTextureRegion( uf::renderer::TextureId, const pod::Image&, const pod::Vector4ui& rect, uint32_t layer );
 		void UF_API destroyTexture( uf::renderer::TextureId );
 		uf::renderer::TextureId UF_API placeholder( uf::renderer::TextureKind );
 		bool UF_API textureOf( uf::renderer::TextureId, ext::vulkan::Texture& alias ); // (an alias of what it is: none, false)
@@ -84,7 +84,7 @@ namespace ext {
 
 		uf::renderer::BakeId UF_API bake( uf::renderer::SceneId, const uf::renderer::BakeDesc& );
 		uint32_t UF_API baked( uf::renderer::BakeId ); // (1: done)
-		uf::Image UF_API bakedLayer( uf::renderer::BakeId, uint32_t layer );
+		pod::Image UF_API bakedLayer( uf::renderer::BakeId, uint32_t layer );
 		void UF_API destroyBake( uf::renderer::BakeId );
 		void UF_API tickBakes( bool all = false ); // moves the bake that is going on along (its surface pass, then its tiles), destroys the ones given back a tick ago (all: every one, at the end)
 		// a bake's descriptor set (BAKE_SET: its images and the tile it lights), and its layout (created with the first bake)

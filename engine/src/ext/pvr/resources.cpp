@@ -85,20 +85,20 @@ namespace {
 		return true;
 	}
 
-	void upload( State& s, Texture& t, const uf::Image& source ) {
+	void upload( State& s, Texture& t, const pod::Image& source ) {
 		++t.version;
 		if ( t.desc.usage == uf::renderer::TextureUsage::DATA ) return; // (never sampled: nothing kept, drawn as no texture)
 		// a lightmap's RGBE as colour (the PVR does not decode it as it draws; its .dtex is colour already)
-		const uf::Image* image = &source;
-		uf::Image decoded;
-		const bool packed = source.getFormat() >= Format::PVR_ARGB1555_TWID && source.getFormat() <= Format::PVR_ARGB4444_VQ_MIPMAP;
+		const pod::Image* image = &source;
+		pod::Image decoded;
+		const bool packed = source.format >= Format::PVR_ARGB1555_TWID && source.format <= Format::PVR_ARGB4444_VQ_MIPMAP;
 		if ( t.desc.rgbe && !packed ) { decoded = source; uf::image::decodeRGBE( decoded ); image = &decoded; }
-		const Held decoding( s, decoded.getPixels().size() );
-		const auto size = image->getDimensions();
-		const size_t format = image->getFormat();
-		const size_t channels = image->getChannels();
-		if ( !packed && image->getBpp() != 8 * channels ) { UF_MSG_WARNING( "pvr: a texture of {} bits a pixel is not drawn", image->getBpp() ); return; }
-		const auto& pixels = image->getPixels();
+		const Held decoding( s, decoded.pixels.size() );
+		const auto size = image->size;
+		const size_t format = image->format;
+		const size_t channels = image->channels;
+		if ( !packed && image->bpp != 8 * channels ) { UF_MSG_WARNING( "pvr: a texture of {} bits a pixel is not drawn", image->bpp ); return; }
+		const auto& pixels = image->pixels;
 
 		switch ( t.desc.kind ) {
 			case uf::renderer::TextureKind::FLAT:
@@ -120,7 +120,7 @@ namespace {
 	}
 }
 
-uf::renderer::TextureId ext::pvr::createTexture( const uf::Image& image, const uf::renderer::TextureDesc& desc ) {
+uf::renderer::TextureId ext::pvr::createTexture( const pod::Image& image, const uf::renderer::TextureDesc& desc ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	Texture t;
@@ -128,7 +128,7 @@ uf::renderer::TextureId ext::pvr::createTexture( const uf::Image& image, const u
 	::upload( s, t, image );
 	return s.textures.add( t );
 }
-void ext::pvr::updateTexture( uf::renderer::TextureId id, const uf::Image& image ) {
+void ext::pvr::updateTexture( uf::renderer::TextureId id, const pod::Image& image ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* t = s.textures.get( id );

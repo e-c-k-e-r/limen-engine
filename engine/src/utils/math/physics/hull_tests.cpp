@@ -54,7 +54,7 @@ namespace {
 		auto saved = uf::physics::settings;
 		Landing result;
 		{
-			pod::World world;
+			uf::physics::World world;
 			world.gravity = { 0, -9.81f, 0 };
 			uf::Mesh floor = floorMesh( squares, 4.0f );
 		#if UF_USE_MESHOPT
@@ -112,7 +112,7 @@ TEST(Hull_AFlatBoxLiesFlat, {
 // what holds a box up is the corners of the face it touches with (all four of a face that lies flat, the two ends of an edge it rests on), not one triangle of the face
 namespace {
 	size_t contactsOf( float angle, float y, float x, float z, float* depth = nullptr, float* normalY = nullptr, bool strips = false ) {
-		pod::World world;
+		uf::physics::World world;
 		uf::Mesh floor = floorMesh( strips ? 4 : 1, 4.0f );
 	#if UF_USE_MESHOPT
 		if ( strips ) ext::meshopt::stripify( floor );
@@ -152,7 +152,7 @@ TEST(Hull_AnEdgeItRestsOnTouchesWithBothEnds, {
 // a hull on a hull: the same two faces, from the other side
 TEST(Hull_ABoxRestsOnAnotherHullAndSleeps, {
 	auto saved = uf::physics::settings;
-	pod::World world;
+	uf::physics::World world;
 	world.gravity = { 0, -9.81f, 0 };
 	uf::Mesh slab = boxHull( { 2.0f, 0.1f, 2.0f } );
 	uf::Mesh hull = boxHull( { 0.2f, 0.06f, 0.06f } );

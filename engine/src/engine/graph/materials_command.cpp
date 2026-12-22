@@ -26,15 +26,15 @@ namespace {
 		const uf::stl::string where = " [slot " + std::to_string( slot ) + ( slot >= limit ? ", PAST THE " + std::to_string( limit ) + " THE SHADERS HAVE" : "" ) + "]";
 		auto it = resources.images.map.find( key );
 		if ( it == resources.images.map.end() ) { problem = true; return key + " (not in the registry)"; }
-		const auto size = it->second.data.getDimensions();
-		if ( it->second.data.getPixels().empty() ) return key + where + " (no pixels here: not read, or streamed)";
+		const auto size = it->second.data.size;
+		if ( it->second.data.pixels.empty() ) return key + where + " (no pixels here: not read, or streamed)";
 		return key + " " + std::to_string( size.x ) + "x" + std::to_string( size.y ) + where;
 	}
 	// `materials draws <graph name part>`: material each draw of matching graphs is given
 	uf::stl::string draws( const uf::stl::string& filter ) {
 		const auto slots = uf::graph::textureSlots( uf::graph::ofCurrentScene<uf::graph::Resources>() );
 		std::ostringstream out;
-		for ( auto* entity : uf::scene::getCurrentScene().getGraph() ) {
+		for ( auto* entity : uf::scene::current().getGraph() ) {
 			if ( !entity->hasComponent<uf::graph::Instance>() ) continue;
 			const auto& model = uf::graph::modelOf( *entity );
 			if ( model.uri.find( filter ) == uf::stl::string::npos ) continue;

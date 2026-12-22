@@ -116,7 +116,7 @@ bool uf::graph::release( uf::graph::Instance& instance ) {
 		// a removed image leaves the empty texture of its kind, so later slots keep their place
 		giveBack( resources.images, model.images, [&]( const uf::stl::string&, pod::ImageTexture& image ) {
 			uf::renderer::destroyTexture( image.texture );
-			image.data.clear();
+			uf::image::clear( image.data );
 			pod::ImageTexture hole;
 			hole.kind = image.kind;
 			return hole;
@@ -129,7 +129,7 @@ bool uf::graph::release( uf::graph::Instance& instance ) {
 		if ( !scenery.sky.empty() && resources.images.map.count( scenery.sky ) == 0 ) scenery.sky.clear();
 
 		// its unnamed data, tagged with its token
-		probes = home.getComponent<pod::AmbientProbes>().remove( hold.token );
+		probes = uf::graph::ambient::remove( home.getComponent<pod::AmbientProbes>(), hold.token );
 		if ( layered > 0 ) levels = forgetLightLevels( layers );
 		if ( hold.token != 0 ) {
 			sounds = surfaces.giveBack( hold.token );

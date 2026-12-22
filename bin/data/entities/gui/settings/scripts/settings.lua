@@ -108,7 +108,7 @@ local function row( page, entry )
 	local values = entry.choices or setting.values
 	if entry.skins then
 		values = {}
-		for _, file in ipairs( io.list( "data://skins/", "json" ) ) do table.insert( values, string.match( file, "([^/]+)%.json$" ) ) end
+		for _, file in ipairs( vfs.list( "data://skins/", "json" ) ) do table.insert( values, string.match( file, "([^/]+)%.json$" ) ) end
 	end
 	local range = ( entry.min and entry.max ) and { min = entry.min, max = entry.max } or ( type( setting.values ) == "table" and setting.values.max and setting.values )
 	local page = page:get( "name" )

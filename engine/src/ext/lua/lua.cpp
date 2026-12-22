@@ -182,13 +182,13 @@ namespace binds {
 	namespace hook {
 		// its id
 		size_t add( const uf::stl::string& name, LUA_FUN function ) {
-			return uf::hooks.addHook( name, ext::lua::handler( function ), pod::Hook::Type{ .any = true } );
+			return uf::hook::add( name, ext::lua::handler( function ), pod::Hook::Type{ .any = true } );
 		}
 		// the first result a script can take, nil if none
 		sol::object call( const uf::stl::string& name, sol::object payload ) {
 			pod::Hook::userdata_t made;
 			if ( !ext::lua::payload( name, payload, made ) ) return sol::lua_nil;
-			return ext::lua::result( uf::hooks.call( name, made ) );
+			return ext::lua::result( uf::hook::call( name, made ) );
 		}
 	}
 	namespace entities {
@@ -199,10 +199,10 @@ namespace binds {
 			return entity;
 		};
 		uf::Object& currentScene() {
-			return uf::scene::getCurrentScene().as<uf::Object>();
+			return uf::scene::current().as<uf::Object>();
 		};
 		uf::Object& controller(){
-			return uf::scene::getCurrentScene().getPlayer().as<uf::Object>();
+			return uf::scene::current().getPlayer().as<uf::Object>();
 		};
 		void destroy( uf::Object& object ) {
 			object.queueDeletion();
@@ -211,7 +211,7 @@ namespace binds {
 		//	delete &object;
 		};
 		uf::stl::vector<uf::Entity*> all() {
-			return uf::scene::getCurrentScene().getGraph().get();
+			return uf::scene::current().getGraph().get();
 		}
 	}
 	namespace string {
@@ -233,14 +233,14 @@ namespace binds {
 	}
 	namespace lightmaps {
 		void setLevel( int32_t id, float level ) { uf::graph::setLightLevel( id, level ); }
-		float getLevel( int32_t id ) { return uf::graph::lightLevel( id ); }
+		float lightLevel( int32_t id ) { return uf::graph::lightLevel( id ); }
 	}
 	namespace ambient {
 		sol::table at( const pod::Vector3f& position ) {
 			auto result = ext::lua::createTable();
 			const auto& probes = uf::graph::ofCurrentScene<pod::AmbientProbes>();
 			pod::Vector3f cube[6];
-			if ( !probes.sample( position, cube ) ) return result;
+			if ( !uf::graph::ambient::sample( probes, position, cube ) ) return result;
 			for ( size_t i = 0; i < 6; ++i ) {
 				auto color = ext::lua::createTable();
 				color[1] = cube[i].x; color[2] = cube[i].y; color[3] = cube[i].z;
@@ -261,21 +261,17 @@ namespace binds {
 			fflush(stdout);
 		};
 		// a file by its vfs name, `valve://scripts/...` and mounted archives too; "" if none
-		uf::stl::string read( const uf::stl::string& uri ) {
+		uf::stl::string readAsString( const uf::stl::string& uri ) {
 			uf::stl::string contents;
 			if ( !uf::io::readAsString( contents, uri ) ) return "";
 			return contents;
 		};
+	}
+	namespace vfs {
 		bool exists( const uf::stl::string& uri ) {
 			return uf::vfs::exists( uri );
 		};
 		// files of an extension under a vfs folder like `valve://models/`, recursive, unique and sorted
-		// a model's cached icon, rendered on the async thread on request, two at a time so ask again: its file, "" until then, and whether it failed
-		std::tuple<uf::stl::string, bool> icon( const uf::stl::string& model, sol::optional<uint32_t> size ) {
-			bool failed = false;
-			auto file = uf::graph::icon( model, size.value_or( 128 ), &failed );
-			return { file, failed };
-		};
 		sol::table list( const uf::stl::string& uri, sol::optional<uf::stl::string> extension, sol::optional<bool> recursive ) {
 			auto files = uf::vfs::list( uri, extension.value_or( "" ), recursive.value_or( false ) );
 			std::sort( files.begin(), files.end() );
@@ -444,12 +440,12 @@ void ext::lua::initialize() {
 		for ( auto& function : functions ) function();
 	}
 	
-	// `hooks` table
+	// `hook` table
 	{
 
-		auto hooks = state["hooks"].get_or_create<sol::table>();
-		ext::lua::native::set<&::binds::hook::add>( hooks, "add" );
-		ext::lua::native::set<&::binds::hook::call>( hooks, "call" );
+		auto hook = state["hook"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::hook::add>( hook, "add" );
+		ext::lua::native::set<&::binds::hook::call>( hook, "call" );
 	}
 	// `entities` table
 	{
@@ -480,7 +476,7 @@ void ext::lua::initialize() {
 	{
 		auto lightmaps = state["lightmaps"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::lightmaps::setLevel>( lightmaps, "setLevel" );
-		ext::lua::native::set<&::binds::lightmaps::getLevel>( lightmaps, "getLevel" );
+		ext::lua::native::set<&::binds::lightmaps::lightLevel>( lightmaps, "lightLevel" );
 	}
 	// `ambient` table
 	{
@@ -491,10 +487,10 @@ void ext::lua::initialize() {
 	{
 		auto io = state["io"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::io::print>( io, "print" );
-		ext::lua::native::set<&::binds::io::read>( io, "read" );
-		ext::lua::native::set<&::binds::io::exists>( io, "exists" );
-		ext::lua::native::set<&::binds::io::list>( io, "list" );
-		ext::lua::native::set<&::binds::io::icon>( io, "icon" );
+		ext::lua::native::set<&::binds::io::readAsString>( io, "readAsString" );
+		auto vfs = state["vfs"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::vfs::exists>( vfs, "exists" );
+		ext::lua::native::set<&::binds::vfs::list>( vfs, "list" );
 	}
 	// `math` table
 	{
@@ -618,18 +614,18 @@ bool ext::lua::run( const uf::stl::string& s, bool safe ) {
 	return true;
 }
 
-pod::LuaScript ext::lua::script( const uf::stl::string& filename ) {
-	pod::LuaScript script;
+ext::lua::Script ext::lua::script( const uf::stl::string& filename ) {
+	ext::lua::Script script;
 	ext::lua::script( filename, script );
 	return script;
 }
-void ext::lua::script( const uf::stl::string& filename, pod::LuaScript& script ) {
+void ext::lua::script( const uf::stl::string& filename, ext::lua::Script& script ) {
 	if ( !ext::lua::enabled ) return;
 	std::lock_guard<std::mutex> lock(::mutex);
 	script.file = filename;
 	script.env = sol::environment( ext::lua::state, sol::create, ext::lua::state.globals() );
 }
-bool ext::lua::run( const pod::LuaScript& s, bool safe ) {
+bool ext::lua::run( const ext::lua::Script& s, bool safe ) {
 	// is file
 	if ( uf::io::extension(s.file) == "lua" ) {
 		uf::stl::string resolved = uf::io::resolveURI(s.file);

@@ -1,7 +1,6 @@
 #include <uf/spec/context/context.h>
 
 #if UF_ENV_LINUX && UF_USE_OPENGL && !UF_USE_OPENGL_GLDC
-#include <uf/utils/io/iostream.h>
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>

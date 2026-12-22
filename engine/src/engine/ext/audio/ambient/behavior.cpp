@@ -44,7 +44,7 @@ namespace {
 		uf::io::Message message;
 		message.input = "Ramp";
 		message.parameter = uf::io::Parameter::of( (int32_t) m.run.generation );
-		message.caller = self.getUid();
+		message.caller = self.uid();
 		uf::io::input( self, message, STEP );
 	}
 	void ramp( uf::Object& self, Metadata& m, float from, float to, float seconds ) {
@@ -140,7 +140,7 @@ void ext::AmbientSoundBehavior::initialize( uf::Object& self ) {
 	} );
 	in( "Ramp", Kind::INT, "(its fade's next step)", [=]( uf::Entity& e, const uf::io::Message& msg ) {
 		auto& m = meta( e );
-		if ( msg.caller != e.getUid() || (uint32_t) msg.parameter.integer != m.run.generation ) return;
+		if ( msg.caller != e.uid() || (uint32_t) msg.parameter.integer != m.run.generation ) return;
 		::ramped( e.as<uf::Object>(), m );
 	} );
 	// dark's link signals

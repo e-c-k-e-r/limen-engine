@@ -102,7 +102,7 @@ local function tickGravGun( transform, axes, inputState )
 			propPhysics:applyImpulse( axes.forward * propPhysics:getMass() * 50 )
 			playUiSound("phys_launch"..math.random(1,4))
 		else
-			if heldObject.rotate then propTransform.orientation = camera:getTransform():flatten().orientation end
+			if heldObject.rotate then propTransform.orientation = camera.transform:flatten().orientation end
 
 			local target = transform.position + (axes.forward * heldObject.distance)
 			local offset = target - propTransform:flatten().position
@@ -194,14 +194,14 @@ local waterStepLeft = false
 local footstepLeft = false
 local playFootstepSound = function( materialID, isCrouching )
 	footstepLeft = not footstepLeft
-	local sound = graph.getSound( materialID, footstepLeft and "stepleft" or "stepright" )
-	if sound.filename == "" then return end
+	local stepSound = sound.waveOf( materialID, footstepLeft and "stepleft" or "stepright" )
+	if stepSound.filename == "" then return end
 	ent:callHook("sound:Emit.%UID%", {
-		filename = sound.filename,
+		filename = stepSound.filename,
 		spatial = true,
 		streamed = false,
-		volume = sound.volume * ( isCrouching and 0.5 or 1.0 ),
-		pitch = sound.pitch,
+		volume = stepSound.volume * ( isCrouching and 0.5 or 1.0 ),
+		pitch = stepSound.pitch,
 		loop = false
 	}, 0)
 end
@@ -216,7 +216,7 @@ local function getFloorMaterial()
 			local collider = other:getCollider()
 
 			if packedID ~= nil and collider.type == ShapeType.MESH then
-				return graph.getMaterialOf( collider:asMesh(), packedID )
+				return graph.materialOf( collider:asMesh(), packedID )
 			end
 			break
 		end
@@ -326,7 +326,7 @@ ent:bind( "tick", function(self)
 	local inputs = ent:getComponent("PlayerInputBehavior::Metadata")
 	if not inputs or not inputs.control then return end
 
-	local flattenedTransform = fixedCamera and ent:getComponent("Transform"):flatten() or camera:getTransform():flatten()
+	local flattenedTransform = fixedCamera and ent:getComponent("Transform"):flatten() or camera.transform:flatten()
 	local axes = flattenedTransform:axes()
 
 	-- update flashlight

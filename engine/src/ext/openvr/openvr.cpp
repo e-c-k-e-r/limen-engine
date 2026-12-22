@@ -1,7 +1,6 @@
 #if UF_USE_OPENVR
 #include <uf/ext/openvr/openvr.h>
 
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/string/io.h>
 #include <uf/utils/renderer/renderer.h>
@@ -91,7 +90,7 @@ namespace {
 		};
 		uf::stl::unordered_map<uf::stl::string, QueuedRenderModel> queuedRenderModels;
 		uf::stl::unordered_map<uf::stl::string, uf::Mesh> renderModels;
-		uf::stl::unordered_map<uf::stl::string, uf::Image> renderTextures;
+		uf::stl::unordered_map<uf::stl::string, pod::Image> renderTextures;
 
 		uf::stl::vector<uf::stl::string> renderModelNames;
 	} g_vr;
@@ -201,7 +200,7 @@ bool ext::openvr::initialize() {
 			split = uf::string::split( shortname, "." );
 
 			if ( split.front() == "hapticVibration" ) {
-				uf::hooks.addHook( "VR:Haptics." + split.back(), [handle]( pod::payloads::vrHaptics& haptics ){
+				uf::hook::add( "VR:Haptics." + split.back(), [handle]( pod::payloads::vrHaptics& haptics ){
 					vr::VRInput()->TriggerHapticVibrationAction(
 						handle, haptics.delay, haptics.duration,
 						haptics.frequency, haptics.amplitude,
@@ -224,7 +223,7 @@ bool ext::openvr::initialize() {
 		g_vr.renderModelNames.emplace_back( name );
 	}
 
-	uf::hooks.addHook( "VR:Seat.Reset", [&](){ resetPosition(); });
+	uf::hook::add( "VR:Seat.Reset", [&](){ resetPosition(); });
 
 	g_vr.compositor = vr::VRCompositor();
 	if ( !g_vr.compositor ) {
@@ -312,7 +311,7 @@ void ext::openvr::tick() {
 
 		pod::payloads::vrModelLoaded payload;
 		payload.name = name;
-		uf::hooks.call( "VR:Model.Loaded", payload );
+		uf::hook::call( "VR:Model.Loaded", payload );
 
 		vr::VRRenderModels()->FreeRenderModel( queued.model );
 		vr::VRRenderModels()->FreeTexture( queued.texture );
@@ -358,7 +357,7 @@ void ext::openvr::tick() {
 					payload.deltaTime = digitalData.fUpdateTime;
 					payload.state = digitalData.bState;
 					uf::property::save( payload, controller.state[actionStr], true );
-					uf::hooks.call( "VR:Input.Digital", payload );
+					uf::hook::call( "VR:Input.Digital", payload );
 				}
 			}
 		}
@@ -381,7 +380,7 @@ void ext::openvr::tick() {
 					payload.analog.position = position;
 					payload.analog.delta = delta;
 					uf::property::save( payload, controller.state[actionStr], true );
-					uf::hooks.call( "VR:Input.Analog", payload );
+					uf::hook::call( "VR:Input.Analog", payload );
 				}
 			}
 		}
@@ -422,7 +421,7 @@ void ext::openvr::submit() {
 #if UF_USE_VULKAN
 	bool invert = g_vr.swapEyes;
 
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	ext::vulkan::RenderMode* renderModePointer = nullptr;
 	if ( ext::vulkan::hasRenderMode("VR") ) {
 		renderModePointer = &ext::vulkan::getRenderMode("VR");
@@ -644,10 +643,10 @@ uf::Mesh& ext::openvr::controllerRenderModel( vr::Controller_Hand hand ) {
 	else if ( hand == vr::Controller_Hand::Hand_Right ) return g_vr.renderModels["{indexcontroller}valve_controller_knu_1_0_right"];
 	UF_EXCEPTION("OpenVR error: invalid hand requested");
 }
-uf::Image& ext::openvr::getRenderTexture( const uf::stl::string& name ) {
+pod::Image& ext::openvr::getRenderTexture( const uf::stl::string& name ) {
 	return g_vr.renderTextures[name];
 }
-uf::Image& ext::openvr::controllerRenderTexture( vr::Controller_Hand hand ) {
+pod::Image& ext::openvr::controllerRenderTexture( vr::Controller_Hand hand ) {
 	if ( hand == vr::Controller_Hand::Hand_Left ) return g_vr.renderTextures["{indexcontroller}valve_controller_knu_1_0_left"];
 	else if ( hand == vr::Controller_Hand::Hand_Right ) return g_vr.renderTextures["{indexcontroller}valve_controller_knu_1_0_right"];
 	UF_EXCEPTION("OpenVR error: invalid hand requested");

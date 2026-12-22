@@ -42,8 +42,8 @@ namespace uf {
 			return this->getController().as<T>();
 		}
 
-		uf::Camera& getCamera( uf::Entity& );
-		const uf::Camera& getCamera( const uf::Entity& ) const;
+		pod::Camera& getCamera( uf::Entity& );
+		const pod::Camera& getCamera( const uf::Entity& ) const;
 	};
 
 	namespace scene {
@@ -57,11 +57,11 @@ namespace uf {
 		enum SleepChannel : size_t { SLEEP_OBJECT = 0, SLEEP_LUA = 1, SLEEP_AUDIO = 2, SLEEP_LIGHT = 3, SLEEP_GRAPH = 4, SLEEP_NAV = 5, SLEEP_MOVER = 6 }; // (one a behavior an entity has: two of one channel sleep together)
 		void UF_API registerSleeper( void (*tick)( uf::Object& ), size_t channel );
 
-		Scene& UF_API getCurrentScene();
+		Scene& UF_API current();
 		// `map`: what a template's graph loads, a model (its asset) or a file that names one and says more (an import over the scene's)
-		Scene& UF_API loadScene( const uf::stl::string& name, const uf::stl::string& filename = "", const uf::stl::string& map = "" );
-		Scene& UF_API loadScene( const uf::stl::string& name, const uf::Serializer& );
-		void UF_API unloadScene();
+		Scene& UF_API load( const uf::stl::string& name, const uf::stl::string& filename = "", const uf::stl::string& map = "" );
+		Scene& UF_API load( const uf::stl::string& name, const uf::Serializer& );
+		void UF_API unload();
 
 		void UF_API tick();
 		void UF_API render();

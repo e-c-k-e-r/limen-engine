@@ -94,11 +94,11 @@ namespace ext {
 				enums::Format::type_t format = enums::Format::R8G8B8A8_UNORM
 			);
 			void loadFromImage(
-				const uf::Image& image,
+				const pod::Image& image,
 				enums::Format::type_t format = enums::Format::R8G8B8A8_UNORM
 			);
 			void loadFromImage(
-				const uf::Image& image, 
+				const pod::Image& image,
 				Device& device,
 				enums::Format::type_t format = enums::Format::R8G8B8A8_UNORM
 			);
@@ -110,7 +110,7 @@ namespace ext {
 
 			void aliasAttachment( const RenderTarget::Attachment& attachment, bool = true );
 			
-			void update( uf::Image& image, uint32_t layer = 1 );
+			void update( pod::Image& image, uint32_t layer = 1 );
 			void update( void*, size_t, uint32_t layer = 1 );
 
 			inline void fromBuffers( void* buffer, size_t bufferSize, enums::Format::type_t format, uint32_t texWidth, uint32_t texHeight, Device& device ) { return this->fromBuffers(buffer, bufferSize, format, texWidth, texHeight, 1, 1, device); }

@@ -1,4 +1,5 @@
 #include <uf/utils/userdata/userdata.h> 	// userdata
+#include <uf/utils/io/fmt.h>
 #include <cstdlib> 							// malloc, free
 #include <cstring> 							// memcpy
 #include <uf/utils/memory/memcpy.h>
@@ -33,7 +34,7 @@ pod::Userdata uf::userdata::create( uf::MemoryPool& requestedMemoryPool, size_t 
 	if ( len <= 0 ) return {};
 	size_t requestedLen = size( len );
 #if UF_MEMORYPOOL_INVALID_MALLOC
-	uf::MemoryPool& memoryPool = requestedMemoryPool.size() > 0 ? requestedMemoryPool : uf::memoryPool::global;
+	uf::MemoryPool& memoryPool = requestedMemoryPool.size() > 0 ? requestedMemoryPool : uf::memory_pool::global;
 	pod::Userdata userdata = {
 		.len = requestedLen,
 		.type = type,
@@ -42,7 +43,7 @@ pod::Userdata uf::userdata::create( uf::MemoryPool& requestedMemoryPool, size_t 
 #else
 	uf::MemoryPool* memoryPool = NULL;
 	if ( requestedMemoryPool.size() > 0 ) memoryPool = &requestedMemoryPool;
-	else if ( uf::memoryPool::global.size() > 0 ) memoryPool = &uf::memoryPool::global;
+	else if ( uf::memory_pool::global.size() > 0 ) memoryPool = &uf::memory_pool::global;
 	pod::Userdata userdata = {};
 	if ( memoryPool ) userdata.data = memoryPool->alloc( requestedLen );
 	else userdata.data = uf::allocator::malloc_m( requestedLen );
@@ -60,12 +61,12 @@ void uf::userdata::destroy( uf::MemoryPool& requestedMemoryPool, pod::Userdata& 
 	auto& trait = uf::userdata::getTrait( userdata.type );
 	if ( userdata.type != UF_USERDATA_CTTI(void) ) trait.destructor( userdata.data );
 #if UF_MEMORYPOOL_INVALID_FREE
-	uf::MemoryPool& memoryPool = requestedMemoryPool.size() > 0 ? requestedMemoryPool : uf::memoryPool::global;
+	uf::MemoryPool& memoryPool = requestedMemoryPool.size() > 0 ? requestedMemoryPool : uf::memory_pool::global;
 	memoryPool.free( userdata.data, size(userdata.len) );
 #else
 	uf::MemoryPool* memoryPool = NULL;
 	if ( requestedMemoryPool.size() > 0 ) memoryPool = &requestedMemoryPool;
-	else if ( uf::memoryPool::global.size() > 0 ) memoryPool = &uf::memoryPool::global;
+	else if ( uf::memory_pool::global.size() > 0 ) memoryPool = &uf::memory_pool::global;
 
 	if ( memoryPool ) memoryPool->free( userdata.data, size(userdata.len) );
 	else uf::allocator::free_m(userdata.data);

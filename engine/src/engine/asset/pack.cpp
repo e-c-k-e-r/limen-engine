@@ -207,7 +207,7 @@ size_t uf::pack::Writer::addFolder( const uf::stl::string& folder ) {
 			settings.encoding = f.name.format == Format::MSGPACK ? "msgpack" : "json";
 			ext::json::decode( json, bytes, settings );
 			uf::stl::vector<uint8_t> native;
-			if ( uf::pack::packJson( f.name.path, json, base + f.name.path, native ) ) { if ( add( f.name.path, native, Format::NATIVE, Compression::NONE, f.name.variant ) ) ++added; continue; }
+			if ( uf::pack::encodeJson( f.name.path, json, base + f.name.path, native ) ) { if ( add( f.name.path, native, Format::NATIVE, Compression::NONE, f.name.variant ) ) ++added; continue; }
 		}
 		if ( add( f.name.path, bytes, f.name.format, f.name.compression, f.name.variant ) ) ++added;
 	}
@@ -218,7 +218,7 @@ namespace {
 	uf::stl::vector<uf::pack::Converter>& converters() { static uf::stl::vector<uf::pack::Converter> list; return list; }
 }
 void uf::pack::registerConverter( const Converter& converter ) { ::converters().emplace_back( converter ); }
-bool uf::pack::packJson( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes ) {
+bool uf::pack::encodeJson( const uf::stl::string& path, const ext::json::Value& json, const uf::stl::string& at, uf::stl::vector<uint8_t>& bytes ) {
 	if ( !ext::json::isObject( json ) ) return false;
 	if ( path == "pack.json" ) { Manifest manifest; uf::property::load( Manifest::properties(), &manifest, json ); bytes = bytesOf( manifest ); return true; }
 	for ( const auto& converter : ::converters() ) if ( converter.pack && converter.pack( path, json, at, bytes ) ) return true;
@@ -898,7 +898,7 @@ namespace {
 		return out + ( relative.ends_with( "/" ) && !parts.empty() ? "/" : "" );
 	}
 }
-uf::stl::string uf::pack::scenePackOf( const uf::stl::string& name, const uf::stl::string& folder, const uf::stl::string& map, bool packed, const uf::stl::string& from ) {
+uf::stl::string uf::pack::ofScene( const uf::stl::string& name, const uf::stl::string& folder, const uf::stl::string& map, bool packed, const uf::stl::string& from ) {
 	if ( packed && !from.empty() ) return from;
 	if ( !map.empty() && ( uf::vfs::layoutOf( map ).empty() || ::collapsed( map ).starts_with( ::collapsed( folder ) ) ) ) return uf::asset::exportOf( map, packed );
 	auto base = uf::string::lowercase( name );

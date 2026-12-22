@@ -39,7 +39,7 @@ namespace {
 			uf::description::describe( e, json( description ) );
 			e.getComponent<uf::io::Links>().scope = uf::io::scopeOf( "test://message" );
 			uf::io::attach( e, key );
-			for ( const char* behavior : behaviors ) uf::instantiator::bind( behavior, e );
+			for ( const char* behavior : behaviors ) uf::instantiator::attach( behavior, e );
 			static const std::pair<const char*, void (*)( uf::Object& )> classes[] = {
 				{ "TextMessageBehavior", &ext::TextMessageBehavior::initialize }, { "RelayBehavior", &ext::RelayBehavior::initialize },
 			};

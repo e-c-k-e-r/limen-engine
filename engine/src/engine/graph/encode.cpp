@@ -124,7 +124,7 @@ namespace {
 		out.mesh = node.mesh < 0 ? -1 : node.mesh;
 		out.parent = node.parent < 0 ? -1 : node.parent;
 		out.children.assign( node.children.begin(), node.children.end() );
-		out.description = node.description; // its entity's description, name and transform included
+		if ( node.description ) out.description = std::shared_ptr<const uf::description::Description>( std::shared_ptr<const uf::description::Description>(), node.description ); // its entity's description, name and transform included; kept alive by the model
 		return out;
 	}
 }
@@ -259,12 +259,12 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 
 	// a separate material's images live only beside it, `<path>/<slot>.png` keyed `<path>#<slot>`, so they are read once
 	// an image held as dtex is written from its full file
-	uf::stl::unordered_map<uf::stl::string, uf::Image> fullImages;
+	uf::stl::unordered_map<uf::stl::string, pod::Image> fullImages;
 	for ( const auto& name : model.images ) {
-		uf::Image full;
+		pod::Image full;
 		if ( uf::graph::readFull( resources.images.map.at( name ), full ) ) fullImages[name] = std::move( full );
 	}
-	const auto wholeImage = [&]( const uf::stl::string& name ) -> const uf::Image& {
+	const auto wholeImage = [&]( const uf::stl::string& name ) -> const pod::Image& {
 		auto it = fullImages.find( name );
 		return it != fullImages.end() ? it->second : resources.images.map.at( name ).data;
 	};
@@ -319,7 +319,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			for ( size_t i = 0; i < model.materials.size(); ++i ) {
 				const auto path = materialPathOf( model.materials[i] );
 				const auto& material = resources.materials.map.at( model.materials[i] );
-				uf::stl::vector<std::pair<uf::stl::string, const uf::Image*>> images;
+				uf::stl::vector<std::pair<uf::stl::string, const pod::Image*>> images;
 				for ( const auto& field : uf::graph::materialTextures() ) {
 					const char* slot = field.name;
 					const int32_t index = material.*field.index;
@@ -544,7 +544,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 			const auto& image = wholeImage( name );
 			auto& out = saved.images.emplace_back();
 			out.name = unkeyed( name );
-			out.format = (int32_t) image.getFormat();
+			out.format = (int32_t) image.format;
 			out.layers = image.layers;
 			// importer flags
 			const auto& entry = resources.images.map.at( name );
@@ -573,7 +573,7 @@ uf::stl::string uf::graph::save( const uf::graph::ImportContext& import, const u
 		#endif
 			if ( ownImages || dtexBytes.empty() ) { // else dtex only
 				uf::stl::string f = FMT_FORMAT("image.{}.png", i );
-				image.save(FMT_FORMAT("{}/{}", directory, f));
+				uf::image::save( image, FMT_FORMAT("{}/{}", directory, f) );
 				out.filename = f;
 			}
 

@@ -21,12 +21,12 @@
 namespace uf { namespace property { struct Table; } }
 
 namespace pod {
-	struct UF_API Hook {
+	namespace Hook {
 		typedef uf::Userdata userdata_t;
-		typedef std::function<pod::Hook::userdata_t(const pod::Hook::userdata_t&)> function_t;
+		typedef std::function<userdata_t(const userdata_t&)> function_t;
 
 		// what a hook is given: nothing (a notification), a payload of one type, or any (a script's handler: whatever it is called with)
-		struct Type {
+		struct UF_API Type {
 			UF_USERDATA_CTTI_TYPE hash = UF_USERDATA_CTTI(void);
 			size_t size = 0;
 			bool any = false;
@@ -35,92 +35,74 @@ namespace pod {
 			bool same( const Type& other ) const { return hash == other.hash && size == other.size && any == other.any; }
 		};
 		// a described payload type (uf::property::Described): its table, and a default one, what a table or JSON is read into
-		struct Described {
+		struct UF_API Described {
 			const uf::property::Table* properties = nullptr;
 			userdata_t (*make)() = nullptr;
 		};
-
-		size_t uid;
-		Type type;
-		function_t callback;
-	};
+		// what a name's hooks are given, one type a name: known from its first hook that takes a payload or nothing, or its declaration
+		struct UF_API Payload {
+			bool known = false;
+			Type type;
+			const Described* described = nullptr;
+		};
+	}
 }
 
-
 namespace uf {
-	class UF_API Hooks {
-	public:
-		typedef uf::hashed_string name_t;
-		struct Entry {
-			pod::Hook hook;
-			std::atomic<bool> removed{ false };
-			// muted: skipped by call(), its entity is out of the scene; missed: a notification (a call that says nothing) skipped meanwhile
-			std::atomic<bool> muted{ false }, missed{ false };
-		};
-		typedef uf::stl::vector<std::shared_ptr<Entry>> entries_t;
-		// what a name's hooks are given, one type a name: known from its first hook that takes a payload or nothing, or its declaration
-		struct Payload {
-			bool known = false;
+	namespace hook {
+		// a hook: an id, what it is given, and the callable it owns; the registry keeps these
+		class UF_API Hook {
+		public:
+			size_t uid = 0;
 			pod::Hook::Type type;
-			const pod::Hook::Described* described = nullptr;
+			pod::Hook::function_t callback;
 		};
-		struct Name {
-			std::shared_ptr<entries_t> entries;
-			Payload payload;
-			bool declared = false; // its payload is kept while it has no hooks
-		};
-		typedef uf::stl::unordered_map<name_t, Name> container_t;
 
+		typedef uf::hashed_string name_t;
 		typedef pod::Hook::userdata_t argument_t;
 		typedef uf::stl::vector<pod::Hook::userdata_t> return_t;
 
-		// hook-call stream observer (headless push event stream); empty = zero cost (one predictable branch in call)
-		// names are hashed at the call site, so whoever wants human-readable event names has to intern the text itself (console's headless watch/event does)
-		std::function<void(const name_t&, const pod::Hook::userdata_t&)> callObserver;
-	protected:
-		static std::atomic<size_t> uids;
-		uf::Hooks::container_t m_container;
-		mutable std::shared_mutex m_mutex;
-	public:
-		bool exists( const name_t& name );
-		void removeHook( const name_t& name, size_t uid );
-		void removeHooks();
+		bool UF_API exists( const name_t& name );
+		void UF_API remove( const name_t& name, size_t uid );
+		void UF_API removeAll();
 		// mutes a hook, or hears it again: then a notification it missed meanwhile is said to it once
-		void mute( const name_t& name, size_t uid, bool muted );
+		void UF_API mute( const name_t& name, size_t uid, bool muted );
 
 		// 0: refused, the name's hooks take another type
-		size_t addHook( const name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& = {} );
-		size_t addHook( const name_t& name, const std::function<void()>& callback );
+		size_t UF_API add( const name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& = {} );
+		size_t UF_API add( const name_t& name, const std::function<void()>& callback );
 		// a payload of another type than the name's is refused; a hook hears a payload of its type, nothing if it takes nothing, anything if it takes any
-		return_t call( const name_t& name, const argument_t& payload = {} );
+		return_t UF_API call( const name_t& name, const argument_t& payload = {} );
 
 		// a name's payload type before a hook of it is added, kept while it has none (what a script or the console sends it is made as one); false: it has another
-		bool declare( const name_t& name, const pod::Hook::Type& );
+		bool UF_API declare( const name_t& name, const pod::Hook::Type& );
 		template<typename T> bool declare( const name_t& name );
-		Payload payloadOf( const name_t& name ) const;
+		pod::Hook::Payload UF_API payloadOf( const name_t& name );
 
 		// described payload types by their hash, each registered as a hook takes it, declares it or is called with it; null: none, or not described
-		static const pod::Hook::Described* described( UF_USERDATA_CTTI_TYPE );
-		static const pod::Hook::Described* describe( UF_USERDATA_CTTI_TYPE, const pod::Hook::Described& );
-		template<typename T> static const pod::Hook::Described* describe();
-		template<typename T> static pod::Hook::Type typeOf();
-		static uf::stl::string nameOf( const pod::Hook::Type& );
+		const pod::Hook::Described* UF_API described( UF_USERDATA_CTTI_TYPE );
+		const pod::Hook::Described* UF_API describe( UF_USERDATA_CTTI_TYPE, const pod::Hook::Described& );
+		template<typename T> const pod::Hook::Described* describe();
+		template<typename T> pod::Hook::Type typeOf();
+		uf::stl::string UF_API nameOf( const pod::Hook::Type& );
 
 		// JSON as text is only read and written through a type's table: a payload of the name's type from JSON (the console's, a description's
 		// action); "" or why not: a type with no table, a name of nothing given more than {}, a name of no type given any
-		uf::stl::string fromJson( const name_t& name, const ext::json::Value&, pod::Hook::userdata_t& ) const;
+		uf::stl::string UF_API fromJson( const name_t& name, const ext::json::Value&, pod::Hook::userdata_t& );
 		// a described payload's properties; false: it is not
-		static bool toJson( const pod::Hook::userdata_t&, ext::json::Value& );
+		bool UF_API toJson( const pod::Hook::userdata_t&, ext::json::Value& );
 		// a copy of a payload to call with later (a queued one, a window's event), its type described
-		template<typename T> static pod::Hook::userdata_t payload( const T& );
+		template<typename T> pod::Hook::userdata_t payload( const T& );
 
-		template<typename Arg> size_t addHook( const name_t& name, const std::function<void(Arg)>& callback );
-		template<typename R, typename Arg> size_t addHook( const name_t& name, const std::function<R(Arg)>& callback );
-		template<typename Function> size_t addHook( const name_t& name, const Function& lambda );
+		// hook-call stream observer (headless push event stream); empty = zero cost (one predictable branch in call)
+		// names are hashed at the call site, so whoever wants human-readable event names has to intern the text itself (console's headless watch/event does)
+		void UF_API observe( std::function<void(const name_t&, const pod::Hook::userdata_t&)> callback );
+
+		template<typename Arg> size_t add( const name_t& name, const std::function<void(Arg)>& callback );
+		template<typename R, typename Arg> size_t add( const name_t& name, const std::function<R(Arg)>& callback );
+		template<typename Function> size_t add( const name_t& name, const Function& lambda );
 		template<typename T> return_t call( const name_t& name, const T& payload );
-	};
-
-	extern UF_API uf::Hooks hooks;
+	}
 }
 
 #include "function_traits.inl"

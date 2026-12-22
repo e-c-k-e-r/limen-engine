@@ -62,8 +62,6 @@ namespace uf {
 				float friction = 0.5f, dynamicFriction = 0.3f, rollingFriction = 0.0f, spinningFriction = 0.0f, restitution = 0.2f;
 				uint8_t frictionCombine = 0, restitutionCombine = 1; // pod::CombineMode: average, min, multiply, max
 				float linearDamping = 0.0f, angularDamping = 0.02f;
-
-				bool ofItsMesh() const { return type == MESH || type == HULL; } // built by its graph from its mesh or collision model
 			} physics;
 			uf::stl::vector<Medium> medium;
 			bool holdable = false; // the player can carry it: a light, moving prop
@@ -80,9 +78,9 @@ namespace uf {
 				pod::Hook::userdata_t userdata{};
 			};
 			struct {
-				uf::stl::unordered_map<uf::Hooks::name_t, uf::stl::vector<size_t>> bound;
+				uf::stl::unordered_map<uf::hook::name_t, uf::stl::vector<size_t>> bound;
 				// of those, the names said to everyone (without its uid): muted while it is out of the scene, uf::Object::mute
-				uf::stl::unordered_set<uf::Hooks::name_t> global;
+				uf::stl::unordered_set<uf::hook::name_t> global;
 				bool muted = false;
 				uf::stl::vector<Queued> queue;
 			} hooks;
@@ -121,6 +119,8 @@ namespace uf {
 
 			static const uf::property::Table& properties();
 		);
+		// built by its graph from its mesh or collision model
+		inline bool ofItsMesh( const Metadata::Physics& physics ) { return physics.type == MESH || physics.type == HULL; }
 		// its physics description, read from its description when not yet initialized: a graph node whose mesh arrived first
 		const Metadata::Physics& UF_API physicsOf( uf::Object& );
 		void UF_API configure( pod::PhysicsBody&, const Metadata::Physics& ); // applies gravity, material, damping and rotation settings

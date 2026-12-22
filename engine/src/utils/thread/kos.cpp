@@ -9,7 +9,9 @@ struct KOSLock {
 
 #define LOCK_MUTEX(m) KOSLock lock_##__LINE__(m)
 
-uf::thread::container_t uf::thread::threads;
+namespace {
+	uf::stl::unordered_map<uf::stl::string, uf::thread::Thread*> threads;
+}
 float uf::thread::limiter = 1.0f / 120.0f;
 uint32_t uf::thread::workers = 1;
 uf::thread::id_t uf::thread::mainThreadId = nullptr;
@@ -20,12 +22,12 @@ namespace {
 }
 
 static void* kos_thread_bootstrap(void* arg) {
-	pod::Thread* t = static_cast<pod::Thread*>(arg);
+	uf::thread::Thread* t = static_cast<uf::thread::Thread*>(arg);
 	uf::thread::tick(*t);
 	return nullptr;
 }
 
-void uf::thread::start( pod::Thread& thread ) { if ( thread.running ) return;
+void uf::thread::start( uf::thread::Thread& thread ) { if ( thread.running ) return;
 	thread.running = true;
 	thread.thread = thd_create(0, kos_thread_bootstrap, &thread);
 	if ( thread.thread ) {
@@ -39,7 +41,7 @@ void uf::thread::start( pod::Thread& thread ) { if ( thread.running ) return;
 	}
 }
 
-void uf::thread::quit( pod::Thread& thread ) { if ( !thread.running ) return;
+void uf::thread::quit( uf::thread::Thread& thread ) { if ( !thread.running ) return;
 	{
 		LOCK_MUTEX(thread.mutex);
 		thread.running = false;
@@ -51,14 +53,14 @@ void uf::thread::quit( pod::Thread& thread ) { if ( !thread.running ) return;
 	}
 }
 
-void uf::thread::tick( pod::Thread& thread ) {
+void uf::thread::tick( uf::thread::Thread& thread ) {
 	thread.timer.start();
 	while ( thread.running ) {
 		uf::thread::process( thread );
 	}
 }
 
-pod::Thread& uf::thread::fetchWorker( const uf::stl::string& name ) {
+uf::thread::Thread& uf::thread::fetchWorker( const uf::stl::string& name ) {
 	static volatile int current = 0;
 	int limit = uf::thread::workers;
 	int tries = 0;
@@ -79,21 +81,21 @@ uint32_t uf::thread::available( const uf::stl::string& name ) {
 	return count;
 }
 
-pod::Thread::Tasks uf::thread::schedule( bool async, bool wait ) {
+uf::thread::Thread::Tasks uf::thread::schedule( bool async, bool wait ) {
 	// to-do: check if const char* overload works again
 	return schedule( uf::stl::string( async ? uf::thread::asyncThreadName : uf::thread::mainThreadName ), wait );
 }
 
-pod::Thread::Tasks uf::thread::schedule( const uf::stl::string& name, bool wait ) {
-	pod::Thread::Tasks tasks = {
+uf::thread::Thread::Tasks uf::thread::schedule( const uf::stl::string& name, bool wait ) {
+	uf::thread::Thread::Tasks tasks = {
 		.name = name,
 		.waits = wait,
 	};
 	return tasks;
 }
 
-std::shared_ptr<pod::Thread::Tasks::Tracker> uf::thread::execute( pod::Thread::Tasks& tasks ) {
-	auto tracker = std::make_shared<pod::Thread::Tasks::Tracker>();
+std::shared_ptr<uf::thread::Thread::Tasks::Tracker> uf::thread::execute( uf::thread::Thread::Tasks& tasks ) {
+	auto tracker = std::make_shared<uf::thread::Thread::Tasks::Tracker>();
 	if ( tasks.container.empty() ) return tracker;
 
 	__atomic_store_n(&tracker->pending, tasks.container.size(), __ATOMIC_RELEASE);
@@ -108,7 +110,7 @@ std::shared_ptr<pod::Thread::Tasks::Tracker> uf::thread::execute( pod::Thread::T
 
 			uf::thread::queue( worker, [task, tracker]() {
 				struct Decrementer {
-					std::shared_ptr<pod::Thread::Tasks::Tracker> t;
+					std::shared_ptr<uf::thread::Thread::Tasks::Tracker> t;
 					~Decrementer() {
 						if ( __atomic_sub_fetch(&t->pending, 1, __ATOMIC_RELEASE) == 0 ) {
 							mutex_lock(&t->mutex);
@@ -127,7 +129,7 @@ std::shared_ptr<pod::Thread::Tasks::Tracker> uf::thread::execute( pod::Thread::T
 	return tracker;
 }
 
-void uf::thread::wait( std::shared_ptr<pod::Thread::Tasks::Tracker> tracker ) {
+void uf::thread::wait( std::shared_ptr<uf::thread::Thread::Tasks::Tracker> tracker ) {
 	if ( !tracker ) return;
 	mutex_lock(&tracker->mutex);
 	while (__atomic_load_n(&tracker->pending, __ATOMIC_ACQUIRE) > 0) {
@@ -136,21 +138,21 @@ void uf::thread::wait( std::shared_ptr<pod::Thread::Tasks::Tracker> tracker ) {
 	mutex_unlock(&tracker->mutex);
 }
 
-void uf::thread::add( pod::Thread& thread, const pod::Thread::function_t& function ) {
+void uf::thread::add( uf::thread::Thread& thread, const uf::thread::Thread::function_t& function ) {
 	LOCK_MUTEX(thread.mutex);
 	thread.container.emplace_back( function );
 }
 
-void uf::thread::queue( const pod::Thread::container_t& functions ) {
+void uf::thread::queue( const uf::thread::Thread::container_t& functions ) {
 	for ( auto& function : functions )
 		uf::thread::queue( uf::thread::fetchWorker(), function );
 }
 
-void uf::thread::queue( const pod::Thread::function_t& function ) {
+void uf::thread::queue( const uf::thread::Thread::function_t& function ) {
 	return uf::thread::queue( uf::thread::fetchWorker(), function );
 }
 
-void uf::thread::queue( pod::Thread& thread, const pod::Thread::function_t& function ) {
+void uf::thread::queue( uf::thread::Thread& thread, const uf::thread::Thread::function_t& function ) {
 	{
 		LOCK_MUTEX(thread.mutex);
 		thread.queue.emplace_back( function );
@@ -159,9 +161,9 @@ void uf::thread::queue( pod::Thread& thread, const pod::Thread::function_t& func
 	cond_signal(&thread.conditions.queued);
 }
 
-void uf::thread::process( pod::Thread& thread ) { if ( !uf::thread::has(thread.name) ) return;
-	STATIC_THREAD_LOCAL(pod::Thread::container_t, local_queue);
-	STATIC_THREAD_LOCAL(pod::Thread::container_t, local_container);
+void uf::thread::process( uf::thread::Thread& thread ) { if ( !uf::thread::has(thread.name) ) return;
+	STATIC_THREAD_LOCAL(uf::thread::Thread::container_t, local_queue);
+	STATIC_THREAD_LOCAL(uf::thread::Thread::container_t, local_container);
 
 	if ( thread.name == uf::thread::mainThreadName ) {
 		if ( thread.queue.empty() ) return;
@@ -224,7 +226,7 @@ void uf::thread::process( pod::Thread& thread ) { if ( !uf::thread::has(thread.n
 	}
 }
 
-void uf::thread::wait( pod::Thread& thread ) {
+void uf::thread::wait( uf::thread::Thread& thread ) {
 	mutex_lock(&thread.mutex);
 	while (__atomic_load_n(&thread.pending, __ATOMIC_ACQUIRE) > 0) {
 		cond_wait(&thread.conditions.finished, &thread.mutex);
@@ -234,34 +236,34 @@ void uf::thread::wait( pod::Thread& thread ) {
 
 uf::stl::string uf::thread::name( id_t id ) {
 	if ( id == uf::thread::mainThreadId ) return uf::thread::mainThreadName;
-	for ( auto& [ name, thread ] : uf::thread::threads ) {
+	for ( auto& [ name, thread ] : threads ) {
 		if ( thread->thread == id ) return name;
 	}
 	return "?";
 }
 
-const uf::stl::string& uf::thread::name( const pod::Thread& thread ) {
+const uf::stl::string& uf::thread::name( const uf::thread::Thread& thread ) {
 	return thread.name;
 }
 
-uf::thread::id_t uf::thread::id( const pod::Thread& thread ) {
+uf::thread::id_t uf::thread::id( const uf::thread::Thread& thread ) {
 	if ( thread.name == uf::thread::mainThreadName ) return uf::thread::mainThreadId;
 	return thread.thread;
 }
 
-pod::Thread::id_t uf::thread::uid( const pod::Thread& thread ) {
+uf::thread::Thread::id_t uf::thread::uid( const uf::thread::Thread& thread ) {
 	return thread.uid;
 }
 
-bool uf::thread::running( const pod::Thread& thread ) {
+bool uf::thread::running( const uf::thread::Thread& thread ) {
 	return thread.running;
 }
 
 void uf::thread::terminate() {
-	uf::thread::container_t local_threads;
+	uf::stl::unordered_map<uf::stl::string, uf::thread::Thread*> local_threads;
 	{
 		LOCK_MUTEX(::global_mutex);
-		std::swap( local_threads, uf::thread::threads );
+		std::swap( local_threads, threads );
 	}
 
 	for ( auto& [ key, thread ] : local_threads ) {
@@ -273,22 +275,22 @@ void uf::thread::terminate() {
 	}
 }
 
-pod::Thread& uf::thread::create( const uf::stl::string& name, bool start, bool locks ) {
+uf::thread::Thread& uf::thread::create( const uf::stl::string& name, bool start, bool locks ) {
 	if ( !uf::thread::mainThreadId ) {
 		uf::thread::mainThreadId = thd_get_current();
 	}
 
 	if ( name == uf::thread::mainThreadName ) start = false;
 
-	pod::Thread* pointer = NULL;
+	uf::thread::Thread* pointer = NULL;
 	{
 		LOCK_MUTEX(::global_mutex);
-		uf::thread::threads[name] = (pointer = new pod::Thread);
+		threads[name] = (pointer = new uf::thread::Thread);
 	}
-	pod::Thread& thread = *pointer;
+	uf::thread::Thread& thread = *pointer;
 
 	static auto limit = uf::thread::workers;
-	static pod::Thread::id_t uids = 0;
+	static uf::thread::Thread::id_t uids = 0;
 
 	mutex_init(&thread.mutex, MUTEX_TYPE_NORMAL);
 	cond_init(&thread.conditions.queued);
@@ -305,25 +307,25 @@ pod::Thread& uf::thread::create( const uf::stl::string& name, bool start, bool l
 	return thread;
 }
 
-void uf::thread::destroy( pod::Thread& thread ) {
+void uf::thread::destroy( uf::thread::Thread& thread ) {
 	auto& name = thread.name;
 	if ( !uf::thread::has( name ) ) return; // oops
 
 	uf::thread::quit( thread );
 	{
 		LOCK_MUTEX(::global_mutex);
-		uf::thread::threads.erase( name );
+		threads.erase( name );
 	}
 	delete &thread; // shortcut, references from threads should always be from the map anyways
 }
 bool uf::thread::has( const uf::stl::string& name ) {
 	LOCK_MUTEX(::global_mutex);
-	return uf::thread::threads.count( name ) > 0;
+	return threads.count( name ) > 0;
 }
 
-pod::Thread& uf::thread::get( const uf::stl::string& name ) {
+uf::thread::Thread& uf::thread::get( const uf::stl::string& name ) {
 	if ( !uf::thread::has(name) ) return uf::thread::create(name);
-	return *uf::thread::threads[name];
+	return *threads[name];
 }
 
 uf::thread::id_t uf::thread::current_id() {

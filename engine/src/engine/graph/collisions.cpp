@@ -38,7 +38,7 @@ namespace {
 		bool scraping = false, slid = false;
 	};
 	struct State {
-		const pod::World* world = NULL;
+		const uf::physics::World* world = NULL;
 		uint32_t revision = ~0u;
 		uf::stl::unordered_map<const pod::PhysicsBody*, Held> held;
 	};
@@ -97,7 +97,7 @@ namespace {
 		uf::audio::gain( source, sound.volume * loudness );
 		if ( !source.alSource.playing() ) {
 			uf::audio::play( source );
-			UF_MSG_DEBUG_IN( Audio, "{}: {} at {}{}", object.getName(), filename, loudness, source.settings.loop ? " (looped)" : "" );
+			UF_MSG_DEBUG_IN( Audio, "{}: {} at {}{}", object.name(), filename, loudness, source.settings.loop ? " (looped)" : "" );
 		}
 		object.wake(); // uf::ObjectBehavior moves its emitter with it
 		return &source;
@@ -110,11 +110,11 @@ namespace {
 		uf::audio::loop( source, false ); // a stopped source that still loops is kept
 		uf::audio::stop( source );
 		object.wake();
-		UF_MSG_DEBUG_IN( Audio, "{}: its scrape stops", object.getName() );
+		UF_MSG_DEBUG_IN( Audio, "{}: its scrape stops", object.name() );
 	}
 }
 
-void uf::graph::soundCollisions( pod::World& world ) {
+void uf::graph::soundCollisions( uf::physics::World& world ) {
 	const auto& settings = ::settings;
 	static State state;
 	if ( state.world != &world || state.revision != world.bodiesRevision ) {

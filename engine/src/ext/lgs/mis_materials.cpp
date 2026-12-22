@@ -3,7 +3,7 @@
 #include <cstdlib>
 
 namespace impl {
-	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, uf::Image& image, uf::stl::string* path ) {
+	bool readTexture( const FileDatabase& fileDatabase, const uf::stl::vector<uf::stl::string>& families, Palettes& palettes, const uf::stl::string& name, pod::Image& image, uf::stl::string* path ) {
 		uf::stl::vector<uint8_t> buffer;
 		bool loaded = false;
 		uf::stl::string family = "";
@@ -68,13 +68,13 @@ namespace impl {
 		auto& model = uf::graph::ownModel( import );
 		for ( const auto& matName : model.materials ) {
 			auto& image = resources.images[matName].data;
-			if ( !image.getPixels().empty() ) continue; // already loaded
+			if ( !image.pixels.empty() ) continue; // already loaded
 
 			uf::stl::string targetPath;
 			const bool loaded = impl::readTexture( ctx.fileDatabase, ctx.families, ctx.palettes, matName, image, &targetPath );
 			if ( !loaded ) {
 				UF_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
-				image.loadFromBuffer( missing_pixels, { 2, 2 }, 8, 4 );
+				uf::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
 			}
 			bool hasTransparency = false;
 			if ( image.channels == 4 && !image.pixels.empty() ) {

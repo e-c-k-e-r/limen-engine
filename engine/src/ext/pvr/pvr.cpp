@@ -266,17 +266,17 @@ namespace {
 		pvr_shutdown();
 	#endif
 	}
-	uf::Image screenshot( uf::renderer::Capture ) {
+	pod::Image screenshot( uf::renderer::Capture ) {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
-		uf::Image image;
+		pod::Image image;
 		if ( s.image.data.empty() ) return image;
 		uf::stl::vector<uint8_t> pixels( s.image.data.size() * 4 );
 		for ( size_t i = 0; i < s.image.data.size(); ++i ) {
 			const uint32_t c = s.image.data[i];
 			pixels[i * 4 + 0] = ( c >> 16 ) & 255; pixels[i * 4 + 1] = ( c >> 8 ) & 255; pixels[i * 4 + 2] = c & 255; pixels[i * 4 + 3] = 255;
 		}
-		image.loadFromBuffer( pixels, { s.image.width, s.image.height }, 8, 4 );
+		uf::image::load( image, pixels, { s.image.width, s.image.height }, 8, 4 );
 		return image;
 	}
 	uf::stl::string describe() {

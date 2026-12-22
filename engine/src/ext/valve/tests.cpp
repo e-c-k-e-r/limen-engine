@@ -493,11 +493,11 @@ TEST(Vmt_AMaterialWhoseImageIsMadeAlreadyIsNotLookedUp, {
 	const uf::stl::string name = "skybox/zz_made_already";
 	impl::addMaterial( import, name );
 	const uf::stl::vector<uint8_t> pixels( 4, 255 );
-	resources.images[name].data.loadFromBuffer( pixels, { 1, 1 }, 8, 4 );
+	uf::image::load( resources.images[name].data, pixels, { 1, 1 }, 8, 4 );
 	impl::Vmts vmts;
 	impl::loadMaterialImages( import, resources, vmts );
 	EXPECT_EQ( vmts.read.count( name ), (size_t) 0 );
-	EXPECT_EQ( resources.images[name].data.getPixels().size(), (size_t) 4 );
+	EXPECT_EQ( resources.images[name].data.pixels.size(), (size_t) 4 );
 })
 
 TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
@@ -554,7 +554,7 @@ TEST(Mdl_ACitizenStandsWithOneFootOnAStep, {
 	model.animator().rigging.ground.rate = 1000.0f;
 	model.animator().rig.stale = true;
 
-	pod::World world;
+	uf::physics::World world;
 	uf::Object floorObject, stepObject;
 	auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
 	uf::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 20, 0.5f, 20 } } );
@@ -609,7 +609,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 		model.animator().rigging.ground.feet = { "rfoot", "lfoot" };
 		model.animator().rigging.ground.lock = lock;
 		model.animator().rig.stale = true;
-		pod::World world;
+		uf::physics::World world;
 		uf::Object floorObject;
 		auto& entity = model.root; // (the model's root entity: what walks)
 		auto& floor = uf::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
@@ -727,7 +727,7 @@ namespace {
 			*at = uf::description::json( d.values, property.name );
 		}
 		if ( d.id.valid() ) view["id"] = d.id.text();
-		for ( const auto* behavior : d.behaviors ) if ( uf::instantiator::behaviors ) for ( const auto& [ name, b ] : *uf::instantiator::behaviors ) if ( &b == behavior ) view["behaviors"].emplace_back( name );
+		for ( const auto* behavior : d.behaviors ) if ( auto name = uf::instantiator::behaviorNameOf( behavior ); !name.empty() ) view["behaviors"].emplace_back( name );
 		for ( const auto* prefab : d.prefabs ) view["imports"].emplace_back( prefab->source );
 		for ( const auto& asset : d.assets ) view["assets"].emplace_back( asset.uri );
 		return view;
@@ -739,7 +739,7 @@ namespace {
 		ext::json::Value view; // rebuilt only when it changed: references into it stay valid
 		Entity( const ext::valve::Entity& entityKeys ) : keys( entityKeys ) { uf::graph::ownModel( import ).nodes.emplace_back(); }
 		const pod::Node& node() { return import.model->nodes.front(); }
-		ext::json::Value& description() { auto fresh = ::viewOf( uf::graph::builderOf( import, node() ).description() ); if ( view != fresh ) view = fresh; return view; }
+		ext::json::Value& description() { auto fresh = ::viewOf( uf::graph::builderOf( import, node() ).draft() ); if ( view != fresh ) view = fresh; return view; }
 	};
 	Entity entity( const char* keys ) { return Entity( ::keysOf( keys ) ); } // built in place: an import is not copied
 	bool describeClass( Entity& e, const pod::AABB* bounds = NULL, bool touched = false ) { return ext::valve::describeClass( e.import, e.node(), e.keys, bounds, touched ); }
@@ -1209,7 +1209,7 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	uf::stl::vector<ext::valve::Entity> keyed;
 	uf::stl::unordered_map<int32_t, ext::json::Value> views;
 	const auto add = [&]( const char* keys ) -> int32_t { auto& node = uf::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); uf::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
-	const auto descriptionOf = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( uf::graph::builderOf( import, import.model->nodes[i] ).description() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
+	const auto descriptionOf = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( uf::graph::builderOf( import, import.model->nodes[i] ).draft() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
 	const auto describe = [&]( int32_t i ) { ext::valve::describeEntity( import, i, keyed[i] ); };
 	// its I/O
 	const auto track = add( R"({ "classname": "path_track", "targetname": 7, "hammerid": 1234, "target": "next", "connections": [ { "output": "OnPass", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.5, "times": 1 } ] })" );
@@ -1252,7 +1252,7 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	describe( hostage );
 	EXPECT_EQ( descriptionOf( anim )["imports"].size(), (size_t) 1 );
 	EXPECT_TRUE( descriptionOf( anim )["imports"][0].as<uf::stl::string>( "" ).ends_with( "animated.json" ) );
-	EXPECT_TRUE( uf::graph::builderOf( import, anim ).description().graphed() );
+	EXPECT_TRUE( uf::graph::builderOf( import, anim ).draft().graphed() );
 	EXPECT_EQ( descriptionOf( anim )["assets"][0].as<uf::stl::string>( "" ), uf::stl::string( "valve://models/fan.mdl" ) );
 	EXPECT_EQ( descriptionOf( anim )["graph"]["key"].as<uf::stl::string>( "" ), uf::stl::string( "models/fan.mdl#body1skin2#spin" ) ); // by what shapes its model: props alike share it
 	EXPECT_EQ( descriptionOf( anim )["graph"]["animations"]["animation"].as<uf::stl::string>( "" ), uf::stl::string( "spin" ) );
@@ -1278,7 +1278,7 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	const auto sun = add( R"({ "classname": "light_environment", "_light": "255 128 0 400", "SunSpreadAngle": 5, "angles": "0 0 0", "pitch": -45 })" );
 	const auto second = add( R"({ "classname": "light_environment", "_light": "255 255 255 200" })" );
 	for ( auto i : { spot, sun, second } ) describe( i );
-	const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { &uf::graph::builderOf( import, import.model->nodes[i] ).description() }, name, out ); };
+	const auto lit = [&]( int32_t i, const char* name, auto& out ) { return uf::description::read( { &uf::graph::builderOf( import, import.model->nodes[i] ).draft() }, name, out ); };
 	ext::LightBehavior::Type type = ext::LightBehavior::NONE;
 	float outer = 0.0f, inner = 0.0f, exponent = 0.0f, power = -1.0f, spread = 0.0f;
 	pod::Vector3f color = {};

@@ -62,7 +62,7 @@ namespace binds {
 		return uf::animator::ragdollRelease( self, chain );
 	}
 	bool bind(uf::Object& self, const uf::stl::string& type, LUA_FUN fun, sol::optional<sol::table> options = sol::nullopt ) {
-		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::Metadata)}) ) uf::instantiator::bind( "LuaBehavior", self );
+		if ( !self.hasBehavior({.type = TYPE(uf::LuaBehavior::Metadata)}) ) uf::instantiator::attach( "LuaBehavior", self );
 		pod::Behavior* behaviorPointer = NULL;
 		auto& behaviors = self.getBehaviors();
 		for ( auto& b : behaviors ) {
@@ -177,8 +177,8 @@ namespace binds {
 		if ( !found ) return sol::make_object( ext::lua::state, sol::lua_nil );
 		return sol::make_object( ext::lua::state, uf::gui::PanelHandle{ found->id } );
 	}
-	size_t getUid( const uf::Object& o ) { return o.getUid(); }
-	uf::stl::string getName( const uf::Object& o ) { return o.getName(); }
+	size_t uid( const uf::Object& o ) { return o.uid(); }
+	uf::stl::string name( const uf::Object& o ) { return o.name(); }
 	// its file's folder: the root its relative names resolve from, see resolveURI
 	uf::stl::string root( uf::Object& self ) { return self.hasComponent<uf::ObjectBehavior::Metadata>() ? self.getComponent<uf::ObjectBehavior::Metadata>().system.root : uf::stl::string(); }
 	// plays one wave of a SoundRef through its emitter: a file, `script:` a Source sound script, `schema:` or `tags:`, see uf::sound;
@@ -239,13 +239,13 @@ namespace {
 		if ( lua_isnone( L, 2 ) ) return luaL_error( L, "Object( file or table, init ) takes at least one argument" );
 		const auto arg = sol::stack::get<sol::object>( L, 2 );
 		const auto init = sol::stack::get<sol::optional<bool>>( L, 3 );
-		return put<uf::Object*>( L, binds::loadChild( uf::scene::getCurrentScene(), arg, init ) );
+		return put<uf::Object*>( L, binds::loadChild( uf::scene::current(), arg, init ) );
 	}
 	static uf::StaticInitialization nativeObject( []{
 		ext::lua::onInitialization( []{
 			Class<uf::Object>( ext::lua::state.lua_state(), "Object" )
-				.method<&binds::getUid>( "uid" )
-				.method<&binds::getName>( "name" )
+				.method<&binds::uid>( "uid" )
+				.method<&binds::name>( "name" )
 				.method<&binds::root>( "root" )
 				.method<&binds::playSound>( "playSound" )
 				.method<&binds::stopSound>( "stopSound" )

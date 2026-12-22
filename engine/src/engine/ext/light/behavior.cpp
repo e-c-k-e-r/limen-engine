@@ -31,9 +31,9 @@ namespace {
 		return m;
 	}
 	// sun cascades: a box about the eye as wide as the reach, snapped to shadow map texels so shadows don't crawl; or, given `world`, each fitting that box
-	void updateCascades( const uf::stl::vector<float>& cascades, uf::Camera& camera, const pod::Transform<>& lightTransform, size_t resolution, const pod::AABB* world ) {
-		auto& scene = uf::scene::getCurrentScene();
-		const pod::Vector3f eye = uf::transform::flatten( scene.getCamera( scene.getController() ).getTransform() ).position;
+	void updateCascades( const uf::stl::vector<float>& cascades, pod::Camera& camera, const pod::Transform<>& lightTransform, size_t resolution, const pod::AABB* world ) {
+		auto& scene = uf::scene::current();
+		const pod::Vector3f eye = uf::transform::flatten( scene.getCamera( scene.getController() ).transform ).position;
 		const pod::Quaternion<> orientation = uf::transform::flatten( lightTransform ).orientation;
 		const pod::Vector3f forward = uf::vector::normalize( uf::quaternion::rotate( orientation, pod::Vector3f{ 0, 0, 1 } ) );
 		const pod::Vector3f right = uf::vector::normalize( uf::quaternion::rotate( orientation, pod::Vector3f{ 1, 0, 0 } ) );
@@ -52,8 +52,8 @@ namespace {
 			view.position = right * ( ( lo.x + hi.x ) * 0.5f ) + up * ( ( lo.y + hi.y ) * 0.5f ) + forward * ( lo.z - margin );
 			view.orientation = orientation;
 			for ( size_t i = 0; i < cascades.size() && i < uf::camera::maxViews; ++i ) {
-				camera.setView( uf::matrix::inverse( uf::transform::model( view, false ) ), i );
-				camera.setProjection( orthographicBox( half, hi.z - lo.z + 2.0f * margin ), i );
+				uf::camera::view( camera, uf::matrix::inverse( uf::transform::model( view, false ) ), i );
+				uf::camera::projection( camera, orthographicBox( half, hi.z - lo.z + 2.0f * margin ), i );
 			}
 			return;
 		}
@@ -69,8 +69,8 @@ namespace {
 			pod::Transform<> view = {};
 			view.position = right * x + up * y + forward * z - forward * ( margin + half );
 			view.orientation = orientation;
-			camera.setView( uf::matrix::inverse( uf::transform::model( view, false ) ), i );
-			camera.setProjection( orthographicBox( half, margin + 2.0f * half ), i );
+			uf::camera::view( camera, uf::matrix::inverse( uf::transform::model( view, false ) ), i );
+			uf::camera::projection( camera, orthographicBox( half, margin + 2.0f * half ), i );
 		}
 	}
 
@@ -109,7 +109,7 @@ pod::AABB ext::LightBehavior::bakesTheWorld( uf::Entity& self ) {
 	pod::AABB none{ .min = { big, big, big }, .max = { -big, -big, -big } };
 	auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
 	if ( metadata.type != DIRECTIONAL ) return none;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	if ( !scene.hasComponent<ext::ExtSceneBehavior::Metadata>() ) return none;
 	const auto& world = scene.getComponent<ext::ExtSceneBehavior::Metadata>().shadow.world;
 	if ( !world.covers || world.min.x >= world.max.x ) return none; // not known yet
@@ -144,21 +144,20 @@ UF_BEHAVIOR_TRAITS_CPP(ext::LightBehavior, ticks = true, renders = false, thread
 void ext::LightBehavior::updateViews( uf::Entity& self ) {
 	auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
 	if ( !metadata.map.enabled || metadata.renderer.external ) return;
-	auto& camera = this->getComponent<uf::Camera>();
-	auto& pod = camera.data();
-	pod.views = 6;
+	auto& camera = this->getComponent<pod::Camera>();
+	camera.views = 6;
 	// a sun
 	if ( metadata.cast && std::abs(metadata.type) == DIRECTIONAL ) {
-		pod.views = metadata.cascades.size();
+		camera.views = metadata.cascades.size();
 		const pod::AABB world = ext::LightBehavior::bakesTheWorld( self );
 		::updateCascades( metadata.cascades, camera, this->getComponent<pod::Transform<>>(), metadata.map.size.x, world.min.x <= world.max.x ? &world : NULL );
 	// omni light
 	} else if ( metadata.cast && std::abs(metadata.type) == POINT ) {
-		auto transform = camera.getTransform();
+		auto transform = camera.transform;
 		for ( size_t i = 0; i < 6; ++i ) {
 			transform.orientation = ::rotations[i];
 			auto model = uf::transform::model( transform, false );
-			camera.setView( uf::matrix::inverse( model ), i );
+			uf::camera::view( camera, uf::matrix::inverse( model ), i );
 		}
 	}
 }
@@ -185,9 +184,9 @@ namespace {
 	void shadowMap( uf::Object& self ) {
 		auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
 		auto& transform = this->getComponent<pod::Transform<>>();
-		auto& camera = this->getComponent<uf::Camera>();
+		auto& camera = this->getComponent<pod::Camera>();
 		// none while the scene casts none; its own `shadows` is left as set
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		metadata.cast = metadata.shadows && !( scene.hasComponent<ext::ExtSceneBehavior::Metadata>() && !scene.getComponent<ext::ExtSceneBehavior::Metadata>().shadow.enabled );
 		if ( !metadata.cast || !uf::renderer::caps().shadows || uf::renderer::traces() ) {
 			metadata.map.enabled = false;
@@ -196,9 +195,9 @@ namespace {
 			return;
 		}
 		if ( metadata.map.enabled ) return;
-		auto& cameraTransform = camera.getTransform();
+		auto& cameraTransform = camera.transform;
 		cameraTransform.reference = &transform;
-		camera.setStereoscopic(false);
+		camera.stereoscopic = false;
 		
 		if ( std::find( ::roundRobin.lights.begin(), ::roundRobin.lights.end(), this ) == ::roundRobin.lights.end() ) ::roundRobin.lights.emplace_back(this);
 
@@ -211,11 +210,11 @@ namespace {
 		const float fov = ( point ? 90.0f : metadata.fov ) * (3.14159265358f / 180.0f);
 		const pod::Vector2ui size = metadata.resolution.x && metadata.resolution.y ? metadata.resolution : pod::Vector2ui{ uf::renderer::settings::width, uf::renderer::settings::height };
 		if ( directional ) {
-			camera.data().views = views;
-			for ( size_t i = 0; i < views; ++i ) camera.setProjection( ::orthographicBox( 10.0f, 100.0f ), i );
+			camera.views = views;
+			for ( size_t i = 0; i < views; ++i ) uf::camera::projection( camera, ::orthographicBox( 10.0f, 100.0f ), i );
 		} else {
-			camera.setProjection( uf::matrix::perspective( fov, (float) size.x / (float) size.y, metadata.planes.x, metadata.planes.y ) );
-			camera.update();
+			uf::camera::projection( camera, uf::matrix::perspective( fov, (float) size.x / (float) size.y, metadata.planes.x, metadata.planes.y ) );
+			uf::camera::update( camera );
 		}
 
 		metadata.map.enabled = true;
@@ -225,7 +224,7 @@ namespace {
 	// a property change: its reach, its shadow map
 	void changed( uf::Entity& self, const uf::property::Property& property ) {
 		auto& metadata = self.getComponent<ext::LightBehavior::Metadata>();
-		if ( property.changes & ext::LightBehavior::REACH ) { metadata.reached(); ++ext::LightBehavior::revision; }
+		if ( property.changes & ext::LightBehavior::REACH ) { ext::LightBehavior::reached( metadata ); ++ext::LightBehavior::revision; }
 		if ( !( property.changes & ext::LightBehavior::MAP ) ) return;
 		metadata.map.enabled = false;
 		::shadowMap( self );
@@ -237,16 +236,16 @@ void ext::LightBehavior::initialize( uf::Object& self ) {
 	auto& metadata = this->getComponent<ext::LightBehavior::Metadata>();
 	++ext::LightBehavior::revision;
 	auto& transform = this->getComponent<pod::Transform<>>();
-	auto& camera = this->getComponent<uf::Camera>();
-	auto& scene = uf::scene::getCurrentScene();
+	auto& camera = this->getComponent<pod::Camera>();
+	auto& scene = uf::scene::current();
 
 	// a restart drops its map with the renderer; the next one redraws it
 	this->addHook( "renderer:Lost", [&](){ metadata.drawn = {}; metadata.renderer.rendered = false; });
 	this->addHook( "renderer:Gained", [&](){ ::shadowMap( self ); }); // the new renderer may differ in drawing shadows
 	// one turn of the round robin a frame, bound once for the scene
 	static size_t roundRobinScene = 0;
-	if ( roundRobinScene != scene.getUid() ) {
-		roundRobinScene = scene.getUid();
+	if ( roundRobinScene != scene.uid() ) {
+		roundRobinScene = scene.uid();
 		scene.addHook("game:Frame.Start", [&](){
 			if ( ++::roundRobin.current >= ::roundRobin.lights.size() ) ::roundRobin.current = 0;
 		});
@@ -254,7 +253,7 @@ void ext::LightBehavior::initialize( uf::Object& self ) {
 
 	uf::description::load( self, metadata );
 
-	metadata.reached();
+	ext::LightBehavior::reached( metadata );
 	if ( metadata.type == POINT ) transform.orientation = uf::quaternion::identity(); // a point light faces every way
 	::shadowMap( self );
 }

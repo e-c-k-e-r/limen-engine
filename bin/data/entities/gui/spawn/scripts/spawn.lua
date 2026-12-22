@@ -18,7 +18,7 @@ local reach = spec.reach or 12
 
 -- where the player looks: what the eye's ray hits first, or as far as it reaches; a little back toward the eye and up off it
 local function lookedAt()
-	local eye = player:getComponent( "Camera" ):getTransform():flatten()
+	local eye = player:getComponent( "Camera" ).transform:flatten()
 	local axes = eye:axes()
 	local _, depth = player:getComponent( "PhysicsBody" ):rayCast( eye.position, axes.forward * reach )
 	local distance = ( depth and depth >= 0 ) and depth or reach
@@ -43,7 +43,7 @@ local function prop( path )
 end
 
 -- the models, by their folders
-local byFolder, all = {}, io.list( spec.models or "valve://models/", "mdl", true )
+local byFolder, all = {}, vfs.list( spec.models or "valve://models/", "mdl", true )
 for i = 1, #all do
 	local folder = string.match( all[i], "^(.*)/[^/]+$" ) or ""
 	byFolder[folder] = byFolder[folder] or {}
@@ -74,7 +74,7 @@ end
 local top = string.match( spec.models or "valve://models/", "://(.*)$" ) or "models/"
 folders:set( "items", grow( top, 0 ) )
 
--- a tile a model (at most `cap`), its path when the mouse rests on it: its icon once it is drawn (io.icon: on the async thread, two at a time,
+-- a tile a model (at most `cap`), its path when the mouse rests on it: its icon once it is drawn (graph.icon: on the async thread, two at a time,
 -- cached in data/cache/icons), its name until then
 local tile, waiting = spec.icon or 96, {}
 local function show( paths, cap )
@@ -94,7 +94,7 @@ local function icons()
 	local i = 1
 	while i <= #waiting and asked < 6 do
 		local w = waiting[i]
-		local file, failed = io.icon( w.model, 128 )
+		local file, failed = graph.icon( w.model, 128 )
 		asked = asked + 1
 		if file ~= "" then w.button:set( "icon", file ); w.button:set( "text", "" ); table.remove( waiting, i )
 		elseif failed then table.remove( waiting, i )

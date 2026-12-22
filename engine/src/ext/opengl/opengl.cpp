@@ -76,10 +76,10 @@ uint32_t ext::opengl::states::frameAccumulate = 0;
 bool ext::opengl::states::frameAccumulateReset = false;
 
 namespace {
-	uf::Image* capture = NULL; // screenshot(): the frame being drawn, read before it is swapped in
+	pod::Image* capture = NULL; // screenshot(): the frame being drawn, read before it is swapped in
 
 	uf::stl::vector<ext::opengl::RenderMode*> fetchRenderModes( bool initGraphics = false ) {
-		auto& scene = uf::scene::getCurrentScene(); 
+		auto& scene = uf::scene::current(); 
 		auto graph = scene.getGraph();
 
 		uf::stl::vector<ext::opengl::RenderMode*> renderModes = ext::opengl::renderModes;
@@ -243,8 +243,8 @@ void ext::opengl::initialize() {
 #endif
 	// swapchain.initialize( device );
 	if ( uf::io::exists("tex://missing.png") ) {
-		uf::Image image;
-		image.open("tex://missing.png");
+		pod::Image image;
+		uf::image::open( image, "tex://missing.png" );
 
 		Texture2D::empty.sampler.descriptor.filter.min = ext::opengl::enums::Filter::NEAREST;
 		Texture2D::empty.sampler.descriptor.filter.mag = ext::opengl::enums::Filter::NEAREST;
@@ -375,7 +375,7 @@ void ext::opengl::render(){
 			glReadBuffer( GL_BACK );
 			glReadPixels( 0, 0, size.x, size.y, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data() );
 			for ( size_t i = 3; i < pixels.size(); i += 4 ) pixels[i] = 255; // cleared to 0 alpha
-			::capture->loadFromBuffer( pixels, { (uint32_t) size.x, (uint32_t) size.y }, 8, 4, true );
+			uf::image::load( *::capture, pixels, { (uint32_t) size.x, (uint32_t) size.y }, 8, 4, true );
 		}
 		::capture = NULL;
 	}
@@ -437,8 +437,8 @@ void ext::opengl::synchronize( uint8_t flag ) {
 uf::stl::string ext::opengl::allocatorStats(){
 	return "";
 }
-uf::Image ext::opengl::screenshot() {
-	uf::Image image;
+pod::Image ext::opengl::screenshot() {
+	pod::Image image;
 #if !UF_USE_OPENGL_GLDC
 	if ( !device.window ) return image;
 	// a frame drawn now and read before its swap: a window's front buffer is not readable everywhere (Mesa)

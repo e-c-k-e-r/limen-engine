@@ -1,5 +1,4 @@
 #include <uf/utils/hook/hook.h>
-#include <uf/utils/io/iostream.h> 	// uf::iostream
 #include <uf/utils/io/fmt.h>
 #include <uf/utils/debug/profile.h>
 #include <uf/engine/property/property.h>
@@ -7,30 +6,50 @@
 #include <algorithm>
 #include <mutex>
 
-std::atomic<size_t> uf::Hooks::uids{0};
-uf::Hooks uf::hooks;
-
 namespace {
+	struct Entry {
+		uf::hook::Hook hook;
+		std::atomic<bool> removed{ false };
+		// muted: skipped by call(), its entity is out of the scene; missed: a notification (a call that says nothing) skipped meanwhile
+		std::atomic<bool> muted{ false }, missed{ false };
+	};
+	typedef uf::stl::vector<std::shared_ptr<Entry>> entries_t;
+	struct Name {
+		std::shared_ptr<entries_t> entries;
+		pod::Hook::Payload payload;
+		bool declared = false; // its payload is kept while it has no hooks
+	};
+	typedef uf::stl::unordered_map<uf::hook::name_t, Name> container_t;
+
+	// the module's state: one registry, kept out of the header
+	struct Registry {
+		std::atomic<size_t> uids{ 0 };
+		container_t container;
+		mutable std::shared_mutex mutex;
+		std::function<void(const uf::hook::name_t&, const pod::Hook::userdata_t&)> callObserver;
+	};
+	Registry& registry() { static auto* instance = new Registry; return *instance; }
+
 	// described payload types by hash: a map's nodes stay where they are, so what describe returns does
 	struct Descriptions { std::shared_mutex mutex; uf::stl::unordered_map<UF_USERDATA_CTTI_TYPE, pod::Hook::Described> types; };
 	Descriptions& descriptions() { static auto* instance = new Descriptions; return *instance; }
 
 	// a name's payload set by a hook or a declaration; false (said) when it has another
-	bool typed( uf::Hooks::Name& name, size_t hash, const pod::Hook::Type& type ) {
+	bool typed( Name& name, size_t hash, const pod::Hook::Type& type ) {
 		auto& payload = name.payload;
 		if ( !payload.known ) {
 			payload.known = true;
 			payload.type = type;
-			payload.described = type.none() ? nullptr : uf::Hooks::described( type.hash );
+			payload.described = type.none() ? nullptr : uf::hook::described( type.hash );
 			return true;
 		}
 		if ( payload.type.same( type ) ) return true;
-		UF_MSG_ERROR( "hook {}: a hook of {} refused, its hooks take {}", hash, uf::Hooks::nameOf( type ), uf::Hooks::nameOf( payload.type ) );
+		UF_MSG_ERROR( "hook {}: a hook of {} refused, its hooks take {}", hash, uf::hook::nameOf( type ), uf::hook::nameOf( payload.type ) );
 		return false;
 	}
 }
 
-uf::stl::string uf::Hooks::nameOf( const pod::Hook::Type& type ) {
+uf::stl::string uf::hook::nameOf( const pod::Hook::Type& type ) {
 	if ( type.any ) return "any";
 	if ( type.none() ) return "nothing";
 	uf::stl::string name = uf::userdata::getTrait( type.hash ).name;
@@ -40,8 +59,8 @@ uf::stl::string uf::Hooks::nameOf( const pod::Hook::Type& type ) {
 	if ( name.ends_with( "]" ) ) name.pop_back();
 	return name;
 }
-uf::stl::string uf::Hooks::fromJson( const uf::Hooks::name_t& name, const ext::json::Value& json, pod::Hook::userdata_t& out ) const {
-	const auto expects = this->payloadOf( name );
+uf::stl::string uf::hook::fromJson( const uf::hook::name_t& name, const ext::json::Value& json, pod::Hook::userdata_t& out ) {
+	const auto expects = uf::hook::payloadOf( name );
 	const bool nothing = json.is_null() || ( json.is_object() && json.empty() );
 	if ( !expects.known ) return nothing ? "" : "none of its hooks says what it takes";
 	if ( expects.type.none() ) return nothing ? "" : "it takes no payload";
@@ -64,20 +83,20 @@ uf::stl::string uf::Hooks::fromJson( const uf::Hooks::name_t& name, const ext::j
 	uf::property::load( table, out.data().data, json );
 	return "";
 }
-bool uf::Hooks::toJson( const pod::Hook::userdata_t& payload, ext::json::Value& json ) {
-	const auto* described = payload.size() > 0 ? uf::Hooks::described( payload.type() ) : nullptr;
+bool uf::hook::toJson( const pod::Hook::userdata_t& payload, ext::json::Value& json ) {
+	const auto* described = payload.size() > 0 ? uf::hook::described( payload.type() ) : nullptr;
 	if ( !described ) return false;
 	uf::property::save( *described->properties, payload.data().data, json, true );
 	return true;
 }
 
-const pod::Hook::Described* uf::Hooks::described( UF_USERDATA_CTTI_TYPE hash ) {
+const pod::Hook::Described* uf::hook::described( UF_USERDATA_CTTI_TYPE hash ) {
 	auto& registry = ::descriptions();
 	std::shared_lock lock( registry.mutex );
 	auto it = registry.types.find( hash );
 	return it == registry.types.end() ? nullptr : &it->second;
 }
-const pod::Hook::Described* uf::Hooks::describe( UF_USERDATA_CTTI_TYPE hash, const pod::Hook::Described& described ) {
+const pod::Hook::Described* uf::hook::describe( UF_USERDATA_CTTI_TYPE hash, const pod::Hook::Described& described ) {
 	auto& registry = ::descriptions();
 	std::unique_lock lock( registry.mutex );
 	return &registry.types.emplace( hash, described ).first->second; // a library's second registration of a type: the first
@@ -86,17 +105,18 @@ const pod::Hook::Described* uf::Hooks::describe( UF_USERDATA_CTTI_TYPE hash, con
 // hooks are called from several threads while others add and remove, so a name's vector is never modified in place
 // a change swaps in a modified copy, call() walks its reference unlocked, removed hooks are flagged
 // in place looks safe but use_count() is relaxed: a data race (TSAN)
-size_t uf::Hooks::addHook( const uf::Hooks::name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& type ) {
+size_t uf::hook::add( const uf::hook::name_t& name, const pod::Hook::function_t& callback, const pod::Hook::Type& type ) {
 	auto entry = std::make_shared<Entry>();
-	entry->hook.uid = ++uids;
+	entry->hook.uid = ++registry().uids;
 	entry->hook.type = type;
 	entry->hook.callback = callback;
 	auto uid = entry->hook.uid;
 
-	std::unique_lock lock( this->m_mutex );
-	auto& node = this->m_container[name];
+	auto& reg = registry();
+	std::unique_lock lock( reg.mutex );
+	auto& node = reg.container[name];
 	if ( !type.any && !::typed( node, name, type ) ) {
-		if ( ( !node.entries || node.entries->empty() ) && !node.declared ) this->m_container.erase( name );
+		if ( ( !node.entries || node.entries->empty() ) && !node.declared ) reg.container.erase( name );
 		return 0;
 	}
 	auto next = node.entries ? std::make_shared<entries_t>( *node.entries ) : std::make_shared<entries_t>();
@@ -104,22 +124,25 @@ size_t uf::Hooks::addHook( const uf::Hooks::name_t& name, const pod::Hook::funct
 	node.entries = std::move( next );
 	return uid;
 }
-bool uf::Hooks::declare( const uf::Hooks::name_t& name, const pod::Hook::Type& type ) {
-	std::unique_lock lock( this->m_mutex );
-	auto& node = this->m_container[name];
+bool uf::hook::declare( const uf::hook::name_t& name, const pod::Hook::Type& type ) {
+	auto& reg = registry();
+	std::unique_lock lock( reg.mutex );
+	auto& node = reg.container[name];
 	if ( !::typed( node, name, type ) ) return false;
 	node.declared = true;
 	return true;
 }
-uf::Hooks::Payload uf::Hooks::payloadOf( const uf::Hooks::name_t& name ) const {
-	std::shared_lock lock( this->m_mutex );
-	auto found = this->m_container.find( name );
-	return found == this->m_container.end() ? Payload{} : found->second.payload;
+pod::Hook::Payload uf::hook::payloadOf( const uf::hook::name_t& name ) {
+	auto& reg = registry();
+	std::shared_lock lock( reg.mutex );
+	auto found = reg.container.find( name );
+	return found == reg.container.end() ? pod::Hook::Payload{} : found->second.payload;
 }
-void uf::Hooks::removeHook( const uf::Hooks::name_t& name, size_t uid ) {
-	std::unique_lock lock( this->m_mutex );
-	auto found = this->m_container.find( name );
-	if ( found == this->m_container.end() || !found->second.entries ) return; // subscripting here used to create an entry for every name ever removed
+void uf::hook::remove( const uf::hook::name_t& name, size_t uid ) {
+	auto& reg = registry();
+	std::unique_lock lock( reg.mutex );
+	auto found = reg.container.find( name );
+	if ( found == reg.container.end() || !found->second.entries ) return; // subscripting here used to create an entry for every name ever removed
 	auto& list = found->second.entries;
 	auto it = std::find_if( list->begin(), list->end(), [&]( const std::shared_ptr<Entry>& entry ){ return entry->hook.uid == uid; } );
 	if ( it == list->end() ) return;
@@ -129,14 +152,15 @@ void uf::Hooks::removeHook( const uf::Hooks::name_t& name, size_t uid ) {
 	copy->reserve( list->size() - 1 );
 	for ( auto& entry : *list ) if ( entry != *it ) copy->emplace_back( entry );
 	// its payload type goes with its last hook, unless declared
-	if ( copy->empty() && !found->second.declared ) this->m_container.erase( found );
+	if ( copy->empty() && !found->second.declared ) reg.container.erase( found );
 	else list = std::move( copy );
 }
-void uf::Hooks::mute( const uf::Hooks::name_t& name, size_t uid, bool muted ) {
+void uf::hook::mute( const uf::hook::name_t& name, size_t uid, bool muted ) {
 	std::shared_ptr<Entry> entry; {
-		std::shared_lock lock( this->m_mutex );
-		auto found = this->m_container.find( name );
-		if ( found == this->m_container.end() || !found->second.entries ) return;
+		auto& reg = registry();
+		std::shared_lock lock( reg.mutex );
+		auto found = reg.container.find( name );
+		if ( found == reg.container.end() || !found->second.entries ) return;
 		for ( auto& each : *found->second.entries ) if ( each->hook.uid == uid ) { entry = each; break; }
 	}
 	if ( !entry ) return;
@@ -145,20 +169,22 @@ void uf::Hooks::mute( const uf::Hooks::name_t& name, size_t uid, bool muted ) {
 	pod::Hook::userdata_t none;
 	entry->hook.callback( none );
 }
-void uf::Hooks::removeHooks() {
-	std::unique_lock lock( this->m_mutex );
-	for ( auto& [ name, node ] : this->m_container ) if ( node.entries ) for ( auto& entry : *node.entries ) entry->removed.store( true, std::memory_order_release );
-	this->m_container.clear();
+void uf::hook::removeAll() {
+	auto& reg = registry();
+	std::unique_lock lock( reg.mutex );
+	for ( auto& [ name, node ] : reg.container ) if ( node.entries ) for ( auto& entry : *node.entries ) entry->removed.store( true, std::memory_order_release );
+	reg.container.clear();
 }
-uf::Hooks::return_t uf::Hooks::call( const uf::Hooks::name_t& name, const pod::Hook::userdata_t& payload ) {
+uf::hook::return_t uf::hook::call( const uf::hook::name_t& name, const pod::Hook::userdata_t& payload ) {
 	static char profileKey; static const bool profileNamed = ( uf::profile::behaviorName( &profileKey, "hooks: call (every name, nested included)" ), true );
 	const uint64_t profileStart = uf::profile::enabled ? uf::profile::now() : 0;
 	struct Profile { const uint64_t start; ~Profile() { if ( start ) uf::profile::behavior( &profileKey, uf::profile::now() - start ); } } profile{ profileStart };
 	std::shared_ptr<entries_t> list;
-	Payload expects; {
-		std::shared_lock lock( this->m_mutex );
-		auto found = this->m_container.find( name );
-		if ( found == this->m_container.end() ) return {}; // entity hooks are named with a fresh uid, so the subscript leaked a node per entity ever called
+	pod::Hook::Payload expects; {
+		auto& reg = registry();
+		std::shared_lock lock( reg.mutex );
+		auto found = reg.container.find( name );
+		if ( found == reg.container.end() ) return {}; // entity hooks are named with a fresh uid, so the subscript leaked a node per entity ever called
 		list = found->second.entries;
 		expects = found->second.payload;
 	}
@@ -183,22 +209,27 @@ uf::Hooks::return_t uf::Hooks::call( const uf::Hooks::name_t& name, const pod::H
 		returnResult.move( hookResult );
 	}
 
-	if ( callObserver ) callObserver( name, payload );
+	if ( registry().callObserver ) registry().callObserver( name, payload );
 
 	return results;
 }
 
 // specialization: void function
-size_t uf::Hooks::addHook( const uf::Hooks::name_t& name, const std::function<void()>& callback ) {
-	return addHook( name, [=]( const pod::Hook::userdata_t& userdata ){
+size_t uf::hook::add( const uf::hook::name_t& name, const std::function<void()>& callback ) {
+	return uf::hook::add( name, [=]( const pod::Hook::userdata_t& ){
 		callback();
 		pod::Hook::userdata_t ret;
 		return ret;
-	});
+	}, pod::Hook::Type{} );
 }
 
-bool uf::Hooks::exists( const uf::Hooks::name_t& name ) {
-	std::shared_lock lock( this->m_mutex );
-	auto found = this->m_container.find( name );
-	return found != this->m_container.end() && found->second.entries && !found->second.entries->empty();
+bool uf::hook::exists( const uf::hook::name_t& name ) {
+	auto& reg = registry();
+	std::shared_lock lock( reg.mutex );
+	auto found = reg.container.find( name );
+	return found != reg.container.end() && found->second.entries && !found->second.entries->empty();
+}
+
+void uf::hook::observe( std::function<void(const uf::hook::name_t&, const pod::Hook::userdata_t&)> callback ) {
+	registry().callObserver = std::move( callback );
 }

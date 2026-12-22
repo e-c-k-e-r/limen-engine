@@ -107,7 +107,7 @@ uf::Entity& uf::Scene::getPlayer() {
 
 	auto controller = this->findByName("Player");
 	uf::Entity* chosen = controller ? controller : this;
-	controllers[""] = { chosen, chosen->getUid() };
+	controllers[""] = { chosen, chosen->uid() };
 	return *chosen;
 }
 const uf::Entity& uf::Scene::getController() const {
@@ -115,26 +115,26 @@ const uf::Entity& uf::Scene::getController() const {
 	return scene.getController();
 }
 
-uf::Camera& uf::Scene::getCamera( uf::Entity& controller ) {
+pod::Camera& uf::Scene::getCamera( uf::Entity& controller ) {
 	// camera is in the map, rewritten once a frame under this lock
 	std::lock_guard<std::mutex> lock( cameraCacheMutex );
-	auto uid = controller.getUid();
+	auto uid = controller.uid();
 	auto& cache = ::cache.cameras[uid];
 	auto& cachedCamera = cache.camera;
 	auto& lastFrame = cache.lastFrame;
 
 	if ( lastFrame != uf::time::frame ) {
-		auto& sourceCamera = controller.getComponent<uf::Camera>();
-		auto& controllerName = controller.getName();
-		if ( controllerName == "Player" ) sourceCamera.update();
+		auto& sourceCamera = controller.getComponent<pod::Camera>();
+		auto& controllerName = controller.name();
+		if ( controllerName == "Player" ) uf::camera::update( sourceCamera );
 		// copy all matrices
 		for ( auto i = 0; i < uf::camera::maxViews; ++i ) {
-			cachedCamera.setView(sourceCamera.getView(i), i);
-			cachedCamera.setProjection(sourceCamera.getProjection(i), i);
+			uf::camera::view( cachedCamera, uf::camera::view( sourceCamera, i ), i );
+			uf::camera::projection( cachedCamera, uf::camera::projection( sourceCamera, i ), i );
 		}
 		// flatten the transform in the event the parent transform updates later
-		auto transform = uf::transform::flatten(sourceCamera.getTransform());
-		cachedCamera.setTransform(transform);
+		auto transform = uf::transform::flatten( sourceCamera.transform );
+		cachedCamera.transform = transform;
 		lastFrame = uf::time::frame;
 
 		// the 3D sky, as its camera sees it
@@ -145,15 +145,15 @@ uf::Camera& uf::Scene::getCamera( uf::Entity& controller ) {
 			cameraTransform.position += (transform.position / scale);
 			cameraTransform.orientation = transform.orientation;
 
-			uf::Camera skyCamera = sourceCamera;
-			skyCamera.setTransform(cameraTransform);
-			skyCamera.update();
+			pod::Camera skyCamera = sourceCamera;
+			skyCamera.transform = cameraTransform;
+			uf::camera::update( skyCamera );
 
 			int auxOffset = 2;
 			for ( auto i = 0; i < 2; ++i ) {
 				if ( (i + auxOffset) < uf::camera::maxViews ) {
-					cachedCamera.setView(skyCamera.getView(i), i + auxOffset);
-					cachedCamera.setProjection(sourceCamera.getProjection(i), i + auxOffset);
+					uf::camera::view( cachedCamera, uf::camera::view( skyCamera, i ), i + auxOffset );
+					uf::camera::projection( cachedCamera, uf::camera::projection( sourceCamera, i ), i + auxOffset );
 				}
 			}
 		}
@@ -162,7 +162,7 @@ uf::Camera& uf::Scene::getCamera( uf::Entity& controller ) {
 }
 
 // ick
-const uf::Camera& uf::Scene::getCamera( const uf::Entity& controller ) const {
+const pod::Camera& uf::Scene::getCamera( const uf::Entity& controller ) const {
 	uf::Scene& scene = const_cast<uf::Scene&>(*this);
 	uf::Entity& entity = const_cast<uf::Entity&>(controller);
 	return scene.getCamera( entity );
@@ -270,14 +270,14 @@ namespace {
 uf::stl::vector<uf::Scene*> uf::scene::scenes;
 bool uf::scene::printTaskCalls = false;
 
-uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::string& _filename, const uf::stl::string& _map ) {
+uf::Scene& uf::scene::load( const uf::stl::string& name, const uf::stl::string& _filename, const uf::stl::string& _map ) {
 	uf::property::loading();
-	uf::Scene* scene = uf::instantiator::objects->has( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
+	uf::Scene* scene = uf::instantiator::hasObject( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
 	uf::scene::scenes.emplace_back( scene );
 
 	uf::stl::string filename = _filename;
 	if ( _filename == "" ) filename = FMT_FORMAT("/{}/scene.json", uf::string::lowercase(name));
-	// a scene's pack, the file named (where uf::pack::scenePackOf put it): its manifest's `scene` is read from it, its data/ layout mounted over data/
+	// a scene's pack, the file named (where uf::pack::ofScene put it): its manifest's `scene` is read from it, its data/ layout mounted over data/
 	// while loaded; its own files are where the scene's folder had them (`scene` names its file there), so they keep the paths, and IDs, they have
 	// loaded from the folder; its unpacked folder the same
 	std::shared_ptr<uf::pack::Reader> pack;
@@ -350,9 +350,9 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::stl::str
 
 	return *scene;
 }
-uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::Serializer& data ) {
+uf::Scene& uf::scene::load( const uf::stl::string& name, const uf::Serializer& data ) {
 	uf::property::loading();
-	uf::Scene* scene = uf::instantiator::objects->has( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
+	uf::Scene* scene = uf::instantiator::hasObject( name ) ? (uf::Scene*) &uf::instantiator::instantiate( name ) : new uf::Scene;
 	uf::scene::scenes.emplace_back( scene );
 	if ( data != "" ) scene->load(data);
 
@@ -361,10 +361,10 @@ uf::Scene& uf::scene::loadScene( const uf::stl::string& name, const uf::Serializ
 
 	return *scene;
 }
-void uf::scene::unloadScene() {
+void uf::scene::unload() {
 	uf::Scene* current = uf::scene::scenes.back();
 	current->queueDeletion();
-	uf::io::forget( current->getUid() ); // drops its entities' pending sends
+	uf::io::forget( current->uid() ); // drops its entities' pending sends
 	// its view stops drawing now and the renderer destroys it a frame later; the next scene creates its own
 	if ( current->hasComponent<pod::SceneView>() ) {
 		auto& view = current->getComponent<pod::SceneView>();
@@ -382,7 +382,7 @@ void uf::scene::unloadScene() {
 	// what it has of its graphs on the GPU
 	if ( current->hasComponent<uf::graph::Drawn>() ) uf::graph::destroy( *current );
 	// destroy physics state
-	if ( current->hasComponent<pod::World>() ) {
+	if ( current->hasComponent<uf::physics::World>() ) {
 		uf::physics::terminate( *current );
 	}
 
@@ -391,7 +391,7 @@ void uf::scene::unloadScene() {
 	
 	uf::scene::scenes.pop_back();
 }
-uf::Scene& uf::scene::getCurrentScene() {
+uf::Scene& uf::scene::current() {
 	if ( uf::scene::scenes.empty() ) {
 		return uf::Entity::null.as<uf::Scene>();
 	}
@@ -411,7 +411,7 @@ void uf::scene::invalidateGraphs() {
 void uf::scene::tick() {
 	if ( scenes.empty() ) return;
 
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto graph = scene.getGraph();
 	uf::profile::count( "entities in graph", graph.size() );
 	
@@ -486,7 +486,7 @@ void uf::scene::tick() {
 	}
 	{ UF_PROFILE_ZONE("scene awake"); awake.park( [&]( size_t i ){ return cache->asleep( i ); } ); }
 	// what its entities sent that is due, and what that sends that is due now
-	if ( auto* io = uf::io::stateOf( scene.getUid(), false ) ) { UF_PROFILE_ZONE("io"); uf::io::tick( *io ); }
+	if ( auto* io = uf::io::stateOf( scene.uid(), false ) ) { UF_PROFILE_ZONE("io"); uf::io::tick( *io ); }
 	// its instances' skeletons, all in one phase: what read their bones' entities this tick read last tick's, what draws them reads this tick's
 	{ UF_PROFILE_ZONE("graph: animation"); uf::animator::tick( scene, uf::physics::time::delta ); }
 	{ UF_PROFILE_ZONE("graph tick"); ::lateTick( scene ); }
@@ -497,10 +497,10 @@ void uf::scene::tick() {
 }
 void uf::scene::render() {
 	if ( scenes.empty() ) return;
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	auto graph = scene.getGraph();
 	{ UF_PROFILE_ZONE("scene render"); auto cache = graphCache.snapshot(); for ( auto entity : std::views::reverse( cache->render ) ) entity->render(); }
 }
 void uf::scene::destroy() {
-	while ( !scenes.empty() ) unloadScene();
+	while ( !scenes.empty() ) unload();
 }

@@ -82,9 +82,10 @@ namespace ext {
 				bool streamed = false;
 			} audio;
 
-			void loaded(); // derived state, once its description is read
 			static const uf::property::Table& properties();
 		);
+		// derived state, once its description is read
+		void UF_API loaded( Metadata& );
 	}
 }
 

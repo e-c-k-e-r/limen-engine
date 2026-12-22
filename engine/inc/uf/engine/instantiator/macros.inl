@@ -42,7 +42,6 @@ namespace {\
 		uf::instantiator::registerBinding( name, UF_NS_GET_LAST(BEHAVIOR) );
 
 #define UF_OBJECT_REGISTER_BEHAVIOR( BEHAVIOR )\
-		if ( !uf::instantiator::behaviors ) uf::instantiator::behaviors = new uf::stl::unordered_map<uf::stl::string, pod::Behavior>;\
 		uf::instantiator::registerBehavior(UF_NS_GET_LAST(BEHAVIOR), pod::Behavior{\
 			.type = TYPE(BEHAVIOR::Metadata),\
 			.traits = {\

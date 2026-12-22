@@ -23,13 +23,13 @@ namespace {
 	bool matches( const uf::stl::string& pattern, const uf::stl::string& name, uf::Entity& other ) {
 		if ( pattern.empty() ) return false;
 		const auto lower = uf::string::lowercase( pattern );
-		if ( lower == "!player" ) { auto& scene = uf::scene::getCurrentScene(); return scene.getPlayer().getUid() == other.getUid() && scene.getUid() != other.getUid(); }
+		if ( lower == "!player" ) { auto& scene = uf::scene::current(); return scene.getPlayer().uid() == other.uid() && scene.uid() != other.uid(); }
 		const auto against = uf::string::lowercase( name );
 		if ( lower.back() == '*' ) return against.compare( 0, lower.size() - 1, lower, 0, lower.size() - 1 ) == 0;
 		return lower == against;
 	}
 	uf::stl::string nameOf( uf::Entity& e ) { return e.hasComponent<uf::io::Links>() ? e.getComponent<uf::io::Links>().name : uf::stl::string(); }
-	uf::stl::string classOf( uf::Entity& e ) { return e.hasComponent<uf::io::Links>() && !e.getComponent<uf::io::Links>().kind.empty() ? e.getComponent<uf::io::Links>().kind : e.getName(); }
+	uf::stl::string classOf( uf::Entity& e ) { return e.hasComponent<uf::io::Links>() && !e.getComponent<uf::io::Links>().kind.empty() ? e.getComponent<uf::io::Links>().kind : e.name(); }
 	// the Filters a name targets, as `from` resolves them
 	uf::stl::vector<uf::Entity*> filters( uf::Entity& from, const uf::stl::string& name ) {
 		uf::stl::vector<uf::Entity*> found;

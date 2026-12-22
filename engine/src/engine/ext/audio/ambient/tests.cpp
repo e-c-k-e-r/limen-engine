@@ -35,7 +35,7 @@ namespace {
 			uf::io::attach( e, key );
 			e.addHook( "sound:Emit.%UID%", [this]( ext::AudioEmitterBehavior::Emit& emit ) { emitted.emplace_back( emit ); } );
 			e.addHook( "sound:Stop.%UID%", [this]( ext::AudioEmitterBehavior::Stop& stop ) { stopped.emplace_back( stop.filename ); } );
-			uf::instantiator::bind( "AmbientSoundBehavior", e );
+			uf::instantiator::attach( "AmbientSoundBehavior", e );
 			ext::AmbientSoundBehavior::initialize( e );
 			return e;
 		}

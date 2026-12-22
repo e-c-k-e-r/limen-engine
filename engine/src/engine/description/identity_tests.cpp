@@ -26,7 +26,7 @@ namespace {
 		auto* entity = new uf::Object;
 		parent.addChild( *entity );
 		uf::graph::setEntity( root, index, entity );
-		entity->getComponent<uf::description::Origin>().description = uf::graph::modelOf( root ).nodes[index].description.get();
+		entity->getComponent<uf::description::Origin>().description = uf::graph::modelOf( root ).nodes[index].description;
 		return *entity;
 	}
 	void deleteChildren( uf::Object& root ) {

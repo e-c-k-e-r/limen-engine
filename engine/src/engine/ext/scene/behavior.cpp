@@ -8,7 +8,7 @@
 #include <uf/utils/time/time.h>
 #include <uf/engine/gi/static.h>
 #include <uf/utils/debug/profile.h>
-#include <uf/utils/io/iostream.h>
+#include <uf/utils/io/fmt.h>
 #include <uf/utils/math/vector.h>
 #include <uf/utils/math/transform.h>
 
@@ -79,19 +79,19 @@ namespace {
 				uf::stl::string uri = filename;
 				if ( !uf::asset::has( uri ) ) { auto payload = uf::asset::resolveToPayload( filename, "" ); uri = uf::asset::load( payload ); }
 				if ( uri.empty() ) { whole = false; break; }
-				uf::Image image = uf::asset::get<uf::Image>( uri );
+				pod::Image image = uf::asset::get<pod::Image>( uri );
 				uf::asset::remove( uri );
-				const bool packed = uf::renderer::enums::Format::PVR_ARGB1555_TWID <= image.getFormat() && image.getFormat() <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP; // twiddled or compressed: left as is
-				if ( !packed ) image.flip();
-				if ( size.x == 0 && size.y == 0 ) { size = image.getDimensions(); format = image.getFormat(); if ( packed ) { channels = std::max<size_t>( 1, image.getChannels() ); bpp = image.getBpp() / channels; } }
-				else if ( size != image.getDimensions() || format != image.getFormat() ) { UF_MSG_WARNING( "the sky box's faces are not all one size and kind: {}", metadata.sky.box.filename ); whole = false; break; }
-				const auto& p = image.getPixels();
+				const bool packed = uf::renderer::enums::Format::PVR_ARGB1555_TWID <= image.format && image.format <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP; // twiddled or compressed: left as is
+				if ( !packed ) uf::image::flip( image );
+				if ( size.x == 0 && size.y == 0 ) { size = image.size; format = image.format; if ( packed ) { channels = std::max<size_t>( 1, image.channels ); bpp = image.bpp / channels; } }
+				else if ( size != image.size || format != image.format ) { UF_MSG_WARNING( "the sky box's faces are not all one size and kind: {}", metadata.sky.box.filename ); whole = false; break; }
+				const auto& p = image.pixels;
 				pixels.insert( pixels.end(), p.begin(), p.end() );
 			}
 			if ( whole && size.x > 0 && size.y > 0 ) {
-				uf::Image cube;
-				cube.loadFromBuffer( pixels, { size.x, size.y * 6 }, bpp, channels );
-				if ( uf::renderer::enums::Format::PVR_ARGB1555_TWID <= format && format <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP ) cube.setFormat( format );
+				pod::Image cube;
+				uf::image::load( cube, pixels, { size.x, size.y * 6 }, bpp, channels );
+				if ( uf::renderer::enums::Format::PVR_ARGB1555_TWID <= format && format <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP ) cube.format = format;
 				uf::renderer::TextureDesc desc;
 				desc.kind = uf::renderer::TextureKind::CUBE;
 				desc.layers = 6;
@@ -135,8 +135,8 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 		/*
 			pod::payloads::speech payload;
 			payload.text = "Opening menu.";
-			payload.callback = FMT_FORMAT( "sound:Emit.{}", this->getUid() );
-			uf::hooks.call("llm:VALL-E.synthesize", payload);
+			payload.callback = FMT_FORMAT( "sound:Emit.{}", this->uid() );
+			uf::hook::call("llm:VALL-E.synthesize", payload);
 		*/
 		};
 	});
@@ -194,8 +194,8 @@ void ext::ExtSceneBehavior::initialize( uf::Object& self ) {
 		pod::payloads::windowMouseCursorVisibility payload;
 		payload.mouse.visible = false;
 		::lastCursorVisible = false;
-		uf::hooks.call("window:Mouse.CursorVisibility", payload);
-		uf::hooks.call("window:Mouse.Lock");
+		uf::hook::call("window:Mouse.CursorVisibility", payload);
+		uf::hook::call("window:Mouse.Lock");
 	}
 
 	::skyBox( self, metadata );
@@ -222,7 +222,7 @@ namespace {
 		/* funi sound */ if ( lagged || uf::time::current - uf::time::previous > 5 ) {
 			lagged = true;
 			auto& controller = this->getController().as<uf::Object>();
-			if ( controller.getUid() != this->getUid() ) {
+			if ( controller.uid() != this->uid() ) {
 				lagged = false;
 				ext::AudioEmitterBehavior::Emit payload;
 				payload.filename = "/ui/pl_drown1.ogg";
@@ -236,36 +236,19 @@ namespace {
 	void printWorldTree() {
 		TIMER(1, uf::inputs::kbm::states::U || uf::scene::printTaskCalls )
 		{
-			/*
-			std::function<void(uf::Entity*, int)> filter = []( uf::Entity* entity, int indent ) {
-				for ( int i = 0; i < indent; ++i ) uf::iostream << "\t";
-				uf::iostream << uf::string::toString(entity->as<uf::Object>()) << " ";
-				if ( entity->hasComponent<pod::Transform<>>() ) {
-					pod::Transform<> t = uf::transform::flatten(entity->getComponent<pod::Transform<>>());
-					uf::iostream << uf::string::toString(t.position) << " " << uf::string::toString(t.orientation);
-				}
-				uf::iostream << "\n";
-			};
 			for ( uf::Scene* scene : uf::scene::scenes ) {
 				if ( !scene ) continue;
-				uf::iostream << "Scene: " << scene->getName() << ": " << scene << "\n";
-				scene->process(filter, 1);
-			}
-			*/
-
-			for ( uf::Scene* scene : uf::scene::scenes ) {
-				if ( !scene ) continue;
-				uf::iostream << FMT_FORMAT("Scene: {}\n", uf::string::toString( *scene ));
+				uf::io::log( "Scene", __FILE__, __FUNCTION__, __LINE__, FMT_FORMAT("Scene: {}", uf::string::toString( *scene )) );
 				scene->process([]( uf::Entity* entity, int depth ) {
 					uf::stl::string indent = ""; for ( auto i = 1; i < depth; ++i ) indent += "\t";
 					uf::stl::string location = "";
-					
+
 					if ( entity->hasComponent<pod::Transform<>>() ) {
 						pod::Transform<> t = uf::transform::flatten(entity->getComponent<pod::Transform<>>());
 						location = uf::string::toString( t.position ) + " " + uf::string::toString( t.orientation );
 					}
 
-					uf::iostream << FMT_FORMAT("{} {} {}\n", indent, uf::string::toString( *entity ), location );
+					uf::io::log( "Scene", __FILE__, __FUNCTION__, __LINE__, FMT_FORMAT("{} {} {}", indent, uf::string::toString( *entity ), location ) );
 				}, 1);
 			}
 		}
@@ -274,11 +257,11 @@ namespace {
 	void takeScreenshot() {
 		TIMER(1, uf::inputs::kbm::states::F11 ) {
 			auto image = uf::renderer::screenshot( uf::renderer::Capture::SWAPCHAIN );
-			if ( image.getPixels().empty() ) return;
+			if ( image.pixels.empty() ) return;
 
 			std::time_t t = std::time(nullptr);
 			const uf::stl::string filename = FMT_FORMAT("user://screenshots/{:%Y-%m-%d_%H-%M-%S}.png", ::fmt::localtime(t));
-			image.save(filename);
+			uf::image::save( image, filename );
 			UF_MSG_DEBUG_IN(Render, "Screenshot saved to {}", filename);
 		}
 	}
@@ -288,11 +271,11 @@ namespace {
 			auto& controller = this->getController();
 			// copy
 			pod::Transform<> transform = controller.getComponent<pod::Transform<>>();
-			if ( controller.hasComponent<uf::Camera>() ) {
-				auto& camera = controller.getComponent<uf::Camera>();
-				transform = camera.getTransform();
+			if ( controller.hasComponent<pod::Camera>() ) {
+				auto& camera = controller.getComponent<pod::Camera>();
+				transform = camera.transform;
 			/*
-				transform.position += camera.getTransform().position;
+				transform.position += camera.transform.position;
 				transform = uf::transform::reorient( transform );
 			*/
 			}
@@ -309,8 +292,8 @@ namespace {
 			payload.mouse.visible = uf::gui::modal() || uf::editor::editing();
 			if ( payload.mouse.visible != ::lastCursorVisible ) {
 				::lastCursorVisible = payload.mouse.visible;
-				if ( !payload.mouse.visible ) uf::hooks.call("window:Mouse.Lock");
-				uf::hooks.call("window:Mouse.CursorVisibility", payload);
+				if ( !payload.mouse.visible ) uf::hook::call("window:Mouse.Lock");
+				uf::hook::call("window:Mouse.CursorVisibility", payload);
 			}
 	}
 #endif
@@ -463,8 +446,8 @@ namespace {
 		// per the renderer scene's `changed`, or `refresh` frames passed for what is unseen
 		// `update` per frame, never-drawn first since their light has no shadow until then, then the longest unrefreshed; an unchanged map costs nothing
 		const auto graphScene = uf::graph::ofCurrentScene<uf::graph::Drawn>().scene;
-		auto& scene = uf::scene::getCurrentScene();
-		const pod::Vector3f eye = uf::transform::flatten( scene.getCamera( scene.getController() ).getTransform() ).position;
+		auto& scene = uf::scene::current();
+		const pod::Vector3f eye = uf::transform::flatten( scene.getCamera( scene.getController() ).transform ).position;
 		const size_t now = uf::time::frame;
 		uf::stl::vector<ext::LightBehavior::ShadowCandidate> candidates;
 		for ( auto idx : updates ) {
@@ -518,7 +501,7 @@ namespace {
 			auto& info = entities[i];
 			uf::Entity* entity = info.entity;
 			auto& lightMetadata = entity->getComponent<ext::LightBehavior::Metadata>();
-			auto& lightCamera = entity->getComponent<uf::Camera>();
+			auto& lightCamera = entity->getComponent<pod::Camera>();
 			const uint32_t views = info.map ? lightMetadata.map.views : 1;
 			// a point light's 6 views are one cube entry, or deprecated 6 2D maps; else one entry per view
 			const uint32_t typeMap = info.map && metadata.shadow.typeMap > MODE_SPLIT && views == 6 ? metadata.shadow.typeMap : MODE_SPLIT;
@@ -529,8 +512,8 @@ namespace {
 				if ( typeMap > MODE_SPLIT ) {
 					if ( info.intensity > 0.0f ) ++active;
 					metadata.lights.emplace_back(pod::Light{
-						.view = lightCamera.getView(0),
-						.projection = lightCamera.getProjection(0),
+						.view = uf::camera::view( lightCamera,0),
+						.projection = uf::camera::projection( lightCamera,0),
 						.position = info.position,
 						.range = info.range,
 						.color = info.color,
@@ -555,8 +538,8 @@ namespace {
 
 						if ( info.intensity > 0.0f ) ++active;
 						metadata.lights.emplace_back(pod::Light{
-							.view = info.map ? lightCamera.getView(view) : uf::matrix::identity(),
-							.projection = info.map ? lightCamera.getProjection(view) : uf::matrix::identity(),
+							.view = info.map ? uf::camera::view( lightCamera,view) : uf::matrix::identity(),
+							.projection = info.map ? uf::camera::projection( lightCamera,view) : uf::matrix::identity(),
 							.position = info.position,
 							.range = info.range,
 							.color = info.color,
@@ -580,7 +563,7 @@ namespace {
 			// its map, read through its entries when it casts this frame
 			if ( !info.map ) continue;
 			auto& shadow = shadows.emplace_back( uf::renderer::Shadow{
-				.owner = entity->getUid(),
+				.owner = entity->uid(),
 				.light = (uint32_t) first,
 				.count = info.shadows ? (uint32_t) ( metadata.lights.size() - first ) : 0u,
 				.typeMap = typeMap,
@@ -588,7 +571,7 @@ namespace {
 				.bias = { lightMetadata.map.constant, lightMetadata.map.slope, lightMetadata.map.clamp },
 				.due = info.due,
 			} );
-			for ( uint32_t view = 0; view < views; ++view ) shadow.views.emplace_back( uf::renderer::Eye{ lightCamera.getView(view), lightCamera.getProjection(view) } );
+			for ( uint32_t view = 0; view < views; ++view ) shadow.views.emplace_back( uf::renderer::Eye{ uf::camera::view( lightCamera,view), uf::camera::projection( lightCamera,view) } );
 		}
 
 		// null-terminator
@@ -641,14 +624,14 @@ namespace {
 		uf::renderer::Camera eyes;
 		eyes.count = 2;
 		for ( auto i = 0; i < 2; ++i ) {
-			eyes.eyes[i] = { camera.getView( i ), camera.getProjection( i ) };
-			eyes.sky[i] = camera.getView( i + 2 < uf::camera::maxViews ? i + 2 : i ); // sky camera views follow the eyes'
+			eyes.eyes[i] = { uf::camera::view( camera, i ), uf::camera::projection( camera, i ) };
+			eyes.sky[i] = uf::camera::view( camera, i + 2 < uf::camera::maxViews ? i + 2 : i ); // sky camera views follow the eyes'
 		}
-		eyes.position = camera.getEye( 0 );
+		eyes.position = uf::camera::eye( camera, 0 );
 
 		// accumulation restarts when the view moves; the backend's too, in setCamera
 		static uf::stl::unordered_map<size_t, pod::Matrix4f> lastViews;
-		auto& lastView = lastViews[this->getUid()];
+		auto& lastView = lastViews[this->uid()];
 		if ( !uf::matrix::equals( eyes.eyes[0].view, lastView, 0.0001f ) ) {
 			lastView = eyes.eyes[0].view;
 			metadata.shader.frameAccumulateReset = true;
@@ -730,7 +713,7 @@ void ext::ExtSceneBehavior::tick( uf::Object& self ) {
 	uf::asset::processIO();
 	
 	auto& metadata = this->getComponent<ext::ExtSceneBehavior::Metadata>();
-	uf::hooks.call("game:Frame.Start");
+	uf::hook::call("game:Frame.Start");
 
 	accumulateFrames( metadata );
 	playLagSound( self );

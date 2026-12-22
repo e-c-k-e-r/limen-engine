@@ -27,31 +27,31 @@ namespace {
 		for ( auto& layer : entry.layers ) layer.destroy( false );
 		entry.layers.clear();
 	}
-	void load( Entry& entry, const uf::Image& image ) {
+	void load( Entry& entry, const pod::Image& image ) {
 		entry.texture = ext::opengl::Texture2D{};
 		if ( entry.desc.usage == uf::renderer::TextureUsage::DATA ) return; // (fixed function samples base colours, blend textures and lightmaps only: none made, drawn as no texture)
-		const auto size = image.getDimensions();
+		const auto size = image.size;
 		if ( entry.desc.layers > 1 && size.y % entry.desc.layers == 0 ) {
 			// (its layers stacked down the image)
-			const auto& pixels = image.getPixels();
-			const bool packed = uf::renderer::enums::Format::PVR_ARGB1555_TWID <= image.getFormat() && image.getFormat() <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP; // (a PVR one's: twiddled or compressed, a layer is its share of the bytes)
-			const size_t channels = std::max<size_t>( 1, image.getChannels() ), height = size.y / entry.desc.layers, bytes = packed ? pixels.size() / entry.desc.layers : (size_t) size.x * height * image.getBpp() / 8;
+			const auto& pixels = image.pixels;
+			const bool packed = uf::renderer::enums::Format::PVR_ARGB1555_TWID <= image.format && image.format <= uf::renderer::enums::Format::PVR_ARGB4444_VQ_MIPMAP; // (a PVR one's: twiddled or compressed, a layer is its share of the bytes)
+			const size_t channels = std::max<size_t>( 1, image.channels ), height = size.y / entry.desc.layers, bytes = packed ? pixels.size() / entry.desc.layers : (size_t) size.x * height * image.bpp / 8;
 			for ( uint32_t i = 0; i < entry.desc.layers && bytes * ( i + 1 ) <= pixels.size(); ++i ) {
-				uf::Image layer;
-				layer.loadFromBuffer( pod::Image::container_t( pixels.begin() + bytes * i, pixels.begin() + bytes * ( i + 1 ) ), { size.x, (uint32_t) height }, image.getBpp() / channels, channels );
-				if ( packed ) layer.setFormat( image.getFormat() );
+				pod::Image layer;
+				uf::image::load( layer, pod::Image::container_t( pixels.begin() + bytes * i, pixels.begin() + bytes * ( i + 1 ) ), { size.x, (uint32_t) height }, image.bpp / channels, channels );
+				if ( packed ) layer.format = image.format;
 				entry.layers.emplace_back().loadFromImage( layer );
 			}
 			return;
 		}
 		if ( entry.desc.usage != uf::renderer::TextureUsage::COVERAGE ) return entry.texture.loadFromImage( image );
 		// white with its coverage (red: a glyph's signed distances are only that) in alpha, drawn modulated by the vertices' colour
-		const auto& in = image.getPixels();
-		const size_t channels = std::max<size_t>( 1, image.getChannels() ), count = (size_t) image.getDimensions().x * image.getDimensions().y;
+		const auto& in = image.pixels;
+		const size_t channels = std::max<size_t>( 1, image.channels ), count = (size_t) image.size.x * image.size.y;
 		pod::Image::container_t out( count * 4, 255 );
 		for ( size_t i = 0; i < count && i * channels < in.size(); ++i ) out[i * 4 + 3] = in[i * channels];
-		uf::Image white;
-		white.loadFromBuffer( out, image.getDimensions(), 8, 4 );
+		pod::Image white;
+		uf::image::load( white, out, image.size, 8, 4 );
 		entry.texture.loadFromImage( white );
 	}
 
@@ -104,20 +104,20 @@ namespace {
 }
 
 // what GL draws of an image: a lightmap's RGBE as colour (fixed function does not decode it), the image itself otherwise
-static const uf::Image& drawnOf( const uf::renderer::TextureDesc& desc, const uf::Image& image, uf::Image& converted ) {
+static const pod::Image& drawnOf( const uf::renderer::TextureDesc& desc, const pod::Image& image, pod::Image& converted ) {
 	if ( !desc.rgbe ) return image;
 	converted = image;
 	uf::image::decodeRGBE( converted );
 	return converted;
 }
-uf::renderer::TextureId ext::opengl::createTexture( const uf::Image& image, const uf::renderer::TextureDesc& desc ) {
+uf::renderer::TextureId ext::opengl::createTexture( const pod::Image& image, const uf::renderer::TextureDesc& desc ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	uf::renderer::TextureId id;
 	if ( !::unused.empty() ) { id = ::unused.back(); ::unused.pop_back(); }
 	else { id = (uf::renderer::TextureId) ::textures.size(); ::textures.emplace_back(); }
 	auto& entry = ::textures[id];
 	entry.desc = desc;
-	uf::Image converted;
+	pod::Image converted;
 	::load( entry, ::drawnOf( desc, image, converted ) );
 	entry.live = true;
 	return id;
@@ -137,16 +137,16 @@ bool ext::opengl::textureOf( uf::renderer::TextureId id, uint32_t layer, ext::op
 	descriptor = texture->descriptor;
 	return true;
 }
-void ext::opengl::updateTexture( uf::renderer::TextureId id, const uf::Image& image ) {
+void ext::opengl::updateTexture( uf::renderer::TextureId id, const pod::Image& image ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
-	uf::Image converted;
+	pod::Image converted;
 	const auto& drawn = ::drawnOf( entry.desc, image, converted );
 	// the same size and kind: in place, as what is bound to it (a graph's graphics) keeps its name
-	const auto size = drawn.getDimensions();
+	const auto size = drawn.size;
 	if ( entry.layers.empty() && entry.desc.usage == uf::renderer::TextureUsage::COLOR && entry.texture.generated() && entry.texture.width == size.x && entry.texture.height == size.y ) {
-		auto& pixels = const_cast<uf::Image&>( drawn );
+		auto& pixels = const_cast<pod::Image&>( drawn );
 		return entry.texture.update( pixels );
 	}
 	::unload( entry ); // (the frame's draws are recorded again before they run)

@@ -8,7 +8,7 @@ namespace {
 	uf::stl::unordered_set<const void*>& natives() { static uf::stl::unordered_set<const void*> metas; return metas; }
 }
 bool ext::lua::native::alive( size_t uid ) { return uf::Entity::find( uid ) != nullptr; }
-size_t ext::lua::native::uidOf( const uf::Entity* entity ) { return entity ? entity->getUid() : 0; }
+size_t ext::lua::native::uidOf( const uf::Entity* entity ) { return entity ? entity->uid() : 0; }
 void ext::lua::native::markNative( const void* meta ) { ::natives().insert( meta ); }
 bool ext::lua::native::isNative( const void* meta ) { return ::natives().count( meta ) > 0; }
 

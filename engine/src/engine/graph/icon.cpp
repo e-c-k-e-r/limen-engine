@@ -21,11 +21,11 @@ namespace {
 	using Triangle = uf::graph::pictures::Triangle;
 
 	// an image's colour at a uv, bilinear, repeating; 8-bit channels: 1 grey, 3 RGB, 4 RGBA
-	pod::Vector4f sample( const uf::Image& image, pod::Vector2f uv ) {
-		const auto& size = image.getDimensions();
-		const auto& pixels = image.getPixels();
-		const size_t channels = image.getChannels();
-		if ( size.x == 0 || size.y == 0 || pixels.empty() || ( channels != 1 && channels != 3 && channels != 4 ) || image.getBpp() != channels * 8 ) return { 1, 1, 1, 1 };
+	pod::Vector4f sample( const pod::Image& image, pod::Vector2f uv ) {
+		const auto& size = image.size;
+		const auto& pixels = image.pixels;
+		const size_t channels = image.channels;
+		if ( size.x == 0 || size.y == 0 || pixels.empty() || ( channels != 1 && channels != 3 && channels != 4 ) || image.bpp != channels * 8 ) return { 1, 1, 1, 1 };
 		uv.x -= std::floor( uv.x ); uv.y -= std::floor( uv.y );
 		const float x = uv.x * size.x - 0.5f, y = uv.y * size.y - 0.5f;
 		const int x0 = (int) std::floor( x ), y0 = (int) std::floor( y );
@@ -41,7 +41,7 @@ namespace {
 	}
 }
 
-uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye ) {
+pod::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles, uint32_t size, const pod::Vector3f& toEye ) {
 	const uint32_t fine = size * 2; // drawn at twice the size and halved, for smooth edges
 	uf::stl::vector<pod::Vector4f> colour( (size_t) fine * fine, pod::Vector4f{ 0, 0, 0, 0 } );
 	uf::stl::vector<float> depth( (size_t) fine * fine, std::numeric_limits<float>::max() );
@@ -57,9 +57,9 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 	// framed: its projected bounds fit the square with a margin
 	float x0 = std::numeric_limits<float>::max(), y0 = x0, x1 = -x0, y1 = -x0;
 	for ( const auto& t : triangles ) for ( const auto& p : t.position ) { const auto q = project( p ); x0 = std::min( x0, q.x ); x1 = std::max( x1, q.x ); y0 = std::min( y0, q.y ); y1 = std::max( y1, q.y ); }
-	uf::Image out;
+	pod::Image out;
 	uf::stl::vector<uint8_t> pixels( (size_t) size * size * 4, 0 );
-	if ( triangles.empty() || x1 <= x0 || y1 <= y0 ) { out.loadFromBuffer( pixels.data(), { size, size }, 8, 4 ); return out; }
+	if ( triangles.empty() || x1 <= x0 || y1 <= y0 ) { uf::image::load( out, pixels.data(), { size, size }, 8, 4 ); return out; }
 	const float span = std::max( x1 - x0, y1 - y0 ) * 1.08f, cx = ( x0 + x1 ) * 0.5f, cy = ( y0 + y1 ) * 0.5f;
 	const float scale = fine / span;
 	const auto toScreen = [&]( const pod::Vector3f& q ) { return pod::Vector3f{ ( q.x - cx ) * scale + fine * 0.5f, ( cy - q.y ) * scale + fine * 0.5f, q.z }; };
@@ -106,11 +106,11 @@ uf::Image uf::graph::pictures::draw( const uf::stl::vector<Triangle>& triangles,
 		if ( sum.w > 0 ) { p[0] = (uint8_t) std::lround( sum.x / sum.w * 255 ); p[1] = (uint8_t) std::lround( sum.y / sum.w * 255 ); p[2] = (uint8_t) std::lround( sum.z / sum.w * 255 ); }
 		p[3] = (uint8_t) std::lround( a * 255 );
 	}
-	out.loadFromBuffer( pixels.data(), { size, size }, 8, 4 );
+	uf::image::load( out, pixels.data(), { size, size }, 8, 4 );
 	return out;
 }
 
-bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t size ) {
+bool uf::graph::picture( const uf::stl::string& model, pod::Image& out, uint32_t size ) {
 	uf::graph::ImportContext import;
 	uf::description::Builder overrides;
 	overrides.set( "graph.storage.own", true ); // not the scene's: nothing goes to the GPU, and it is freed with the import
@@ -154,7 +154,7 @@ bool uf::graph::picture( const uf::stl::string& model, uf::Image& out, uint32_t 
 							auto found = resources.textures.map.find( graphModel.textures[texture] );
 							if ( found != resources.textures.map.end() && 0 <= found->second.index && found->second.index < (int32_t) graphModel.images.size() ) {
 								auto image = resources.images.map.find( graphModel.images[found->second.index] );
-								if ( image != resources.images.map.end() && !image->second.data.getPixels().empty() ) base.image = &image->second.data;
+								if ( image != resources.images.map.end() && !image->second.data.pixels.empty() ) base.image = &image->second.data;
 							}
 						}
 					}
@@ -196,9 +196,9 @@ uf::stl::string uf::graph::icon( const uf::stl::string& model, uint32_t size, bo
 	if ( ::making.size() >= 2 ) return "";
 	::making.insert( file );
 	uf::thread::queue( uf::thread::asyncThreadName, [model, size, file] {
-		uf::Image image;
+		pod::Image image;
 		bool saved = uf::graph::picture( model, image, size );
-		if ( saved ) { uf::io::mkdir( "user://cache/icons" ); saved = image.save( file ); }
+		if ( saved ) { uf::io::mkdir( "user://cache/icons" ); saved = uf::image::save( image, file ); }
 		std::lock_guard<std::mutex> lock( ::iconsMutex );
 		::making.erase( file );
 		if ( !saved ) ::failed.insert( file );

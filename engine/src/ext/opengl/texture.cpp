@@ -115,7 +115,7 @@ void ext::opengl::Texture::loadFromFile(
 	return loadFromFile( filename, ext::opengl::device, format );
 }
 void ext::opengl::Texture::loadFromImage(
-	const uf::Image& image, 
+	const pod::Image& image,
 	enums::Format::type_t format
 ) {
 	return loadFromImage( image, ext::opengl::device, format );
@@ -125,12 +125,12 @@ void ext::opengl::Texture::loadFromFile(
 	Device& device,
 	enums::Format::type_t format
 ) {
-	uf::Image image;
-	image.open(filename);
+	pod::Image image;
+	uf::image::open( image, filename );
 	return loadFromImage( image, device, format );
 }
 void ext::opengl::Texture::loadFromImage(
-	const uf::Image& image, 
+	const pod::Image& image,
 	Device& device,
 	enums::Format::type_t format
 ) {
@@ -144,46 +144,46 @@ void ext::opengl::Texture::loadFromImage(
 	}
 
 #if UF_USE_OPENGL_GLDC
-	internalFormat = ::nativeOf( image.getFormat() );
+	internalFormat = ::nativeOf( image.format );
 #endif
-	if ( image.getFormat() == 0 ) {
-		switch ( image.getChannels() ) {
+	if ( image.format == 0 ) {
+		switch ( image.channels ) {
 			// R
 			case 1:
-				switch ( image.getBpp() ) {
+				switch ( image.bpp ) {
 					case 8:
 						format = srgb ? enums::Format::R8_SRGB : enums::Format::R8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.getBpp() );
+					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
 			// RB
 			case 2:
-				switch ( image.getBpp() ) {
+				switch ( image.bpp ) {
 					case 16:
 						format = srgb ? enums::Format::R8G8_SRGB : enums::Format::R8G8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.getBpp() );
+					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
 			// RGB
 			case 3:
-				switch ( image.getBpp() ) {
+				switch ( image.bpp ) {
 					case 24:
 						format = srgb ? enums::Format::R8G8B8_SRGB : enums::Format::R8G8B8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.getBpp() );
+					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
 			// RGBA
 			case 4:
-				switch ( image.getBpp() ) {
+				switch ( image.bpp ) {
 					case 16:
 						format = enums::Format::R4G4B4A4_UNORM_PACK16;
 					break;
@@ -191,22 +191,22 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8B8A8_SRGB : enums::Format::R8G8B8A8_UNORM;
 					break;
 					default:
-					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.getBpp() );
+					UF_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
 					break;
 				}
 			break;
 			default:
-			UF_EXCEPTION("OpenGL error: unsupported channels of {}", image.getChannels() );
+			UF_EXCEPTION("OpenGL error: unsupported channels of {}", image.channels );
 			break;
 		}
 	}
 
 	this->fromBuffers( 
-		(void*) image.getPixelsPtr(),
-		image.getPixels().size(),
+		(void*) image.pixels.data(),
+		image.pixels.size(),
 		format,
-		image.getDimensions()[0],
-		image.getDimensions()[1],
+		image.size.x,
+		image.size.y,
 		1,
 		1,
 		device
@@ -300,8 +300,8 @@ void ext::opengl::Texture::aliasTexture( const Texture& texture ) {
 void ext::opengl::Texture::aliasAttachment( const RenderTarget::Attachment& attachment, bool createSampler ) {
 }
 
-void ext::opengl::Texture::update( uf::Image& image, uint32_t layer ) {
-	return this->update( (void*) image.getPixelsPtr(), image.getPixels().size(), layer );
+void ext::opengl::Texture::update( pod::Image& image, uint32_t layer ) {
+	return this->update( (void*) image.pixels.data(), image.pixels.size(), layer );
 }
 void ext::opengl::Texture::update( void* data, size_t bufferSize, uint32_t layer ) {
 #if UF_USE_OPENGL_FIXED_FUNCTION

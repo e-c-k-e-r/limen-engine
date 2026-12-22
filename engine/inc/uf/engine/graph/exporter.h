@@ -22,7 +22,7 @@ namespace uf {
 			bool strips = true; // draws as strips too, for the PVR
 
 			static const uf::property::Table& properties(); // keyed `exporter.*`
-			static const uf::property::Table& ofGraph(); // these plus enabled, path, into
+			static const uf::property::Table& ofExport(); // these plus enabled, path, into
 		};
 	}
 }

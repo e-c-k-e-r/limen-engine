@@ -72,8 +72,8 @@ namespace {
 	size_t sceneOf( uf::Entity& entity ) {
 		uf::Entity* at = &entity;
 		while ( at->hasParent() ) at = &at->getParent();
-		for ( auto* scene : uf::scene::scenes ) if ( scene == at ) return scene->getUid();
-		return uf::scene::scenes.empty() ? NO_SCENE : uf::scene::getCurrentScene().getUid();
+		for ( auto* scene : uf::scene::scenes ) if ( scene == at ) return scene->uid();
+		return uf::scene::scenes.empty() ? NO_SCENE : uf::scene::current().uid();
 	}
 
 	uf::stl::string fullId( const uf::io::Links& links ) { return links.scope ? uf::description::join( uf::io::scopeText( links.scope ), links.key.text() ) : uf::stl::string(); }
@@ -139,7 +139,7 @@ namespace {
 	void loadLinks( uf::Entity& entity, uf::io::Links& links ) {
 		uf::description::load( entity, uf::io::Links::properties(), &links );
 		links.fired.assign( links.links.size(), 0 );
-		if ( links.kind.empty() ) links.kind = entity.getName();
+		if ( links.kind.empty() ) links.kind = entity.name();
 		// no persistent id for what a script or the game spawned, unless its spawner set a scope, as code and tests do
 		if ( const auto id = uf::description::idOf( entity ); !id.empty() ) {
 			const auto [ file, key ] = uf::description::split( id );
@@ -181,12 +181,12 @@ namespace {
 
 	// what the player looks at, along its use ray
 	size_t picked() {
-		auto& scene = uf::scene::getCurrentScene();
+		auto& scene = uf::scene::current();
 		auto& player = scene.getPlayer();
-		if ( player.getUid() == scene.getUid() || !player.hasComponent<pod::PhysicsBody>() || !player.hasComponent<uf::Camera>() ) return 0;
-		const auto flattened = uf::transform::flatten( player.getComponent<uf::Camera>().getTransform() );
+		if ( player.uid() == scene.uid() || !player.hasComponent<pod::PhysicsBody>() || !player.hasComponent<pod::Camera>() ) return 0;
+		const auto flattened = uf::transform::flatten( player.getComponent<pod::Camera>().transform );
 		const auto query = uf::physics::rayCast( pod::Ray{ flattened.position, uf::transform::axes( flattened ).forward }, player.getComponent<pod::PhysicsBody>(), 32.0f );
-		return query.hit && query.body && query.body->object ? query.body->object->getUid() : 0;
+		return query.hit && query.body && query.body->object ? query.body->object->uid() : 0;
 	}
 
 	// a target's recipients: present ones by uid, absent ones by id for mail
@@ -196,7 +196,7 @@ namespace {
 			if ( ::alike( target, "!self" ) ) { if ( uf::Entity::find( source ) ) here.emplace_back( source ); else if ( !sourceId.empty() ) away.emplace_back( sourceId ); }
 			else if ( ::alike( target, "!activator" ) ) { if ( message.activator ) here.emplace_back( message.activator ); }
 			else if ( ::alike( target, "!caller" ) ) { if ( message.caller ) here.emplace_back( message.caller ); }
-			else if ( ::alike( target, "!player" ) ) { auto& scene = uf::scene::getCurrentScene(); if ( scene.getPlayer().getUid() != scene.getUid() ) here.emplace_back( scene.getPlayer().getUid() ); }
+			else if ( ::alike( target, "!player" ) ) { auto& scene = uf::scene::current(); if ( scene.getPlayer().uid() != scene.uid() ) here.emplace_back( scene.getPlayer().uid() ); }
 			else if ( ::alike( target, "!picker" ) ) { if ( const size_t uid = ::picked() ) here.emplace_back( uid ); }
 			return;
 		}
@@ -266,7 +266,7 @@ namespace {
 			const auto name = command.substr( 0, space );
 			const auto value = space == uf::stl::string::npos ? uf::stl::string() : command.substr( space + 1 );
 			const auto why = uf::property::set( entity, name, ::valueOf( value ) );
-			if ( !why.empty() ) UF_MSG_WARNING( "I/O: SetProperty {} of {}: {}", name, entity.getName(), why );
+			if ( !why.empty() ) UF_MSG_WARNING( "I/O: SetProperty {} of {}: {}", name, entity.name(), why );
 			return true;
 		}
 		return false;
@@ -383,23 +383,23 @@ namespace {
 			links.changed = true;
 			if ( !state ) return;
 			Lock lock( state->mutex );
-			for ( auto& [ key, list ] : state->incoming ) list.erase( std::remove_if( list.begin(), list.end(), [&]( const uf::io::State::Incoming& in ) { return in.source == entity.getUid(); } ), list.end() );
-			::indexLinks( *state, entity.getUid(), links );
+			for ( auto& [ key, list ] : state->incoming ) list.erase( std::remove_if( list.begin(), list.end(), [&]( const uf::io::State::Incoming& in ) { return in.source == entity.uid(); } ), list.end() );
+			::indexLinks( *state, entity.uid(), links );
 		} else if ( property.name == "io.name" && state ) {
 			Lock lock( state->mutex );
 			for ( auto it = state->names.begin(); it != state->names.end(); ) {
-				it->second.erase( std::remove( it->second.begin(), it->second.end(), entity.getUid() ), it->second.end() );
+				it->second.erase( std::remove( it->second.begin(), it->second.end(), entity.uid() ), it->second.end() );
 				it = it->second.empty() ? state->names.erase( it ) : std::next( it );
 			}
-			if ( !links.name.empty() ) ::add( state->names[::lower( links.name )], entity.getUid() );
+			if ( !links.name.empty() ) ::add( state->names[::lower( links.name )], entity.uid() );
 		} else if ( property.name == "io.kind" && state ) {
 			Lock lock( state->mutex );
 			for ( auto it = state->classes.begin(); it != state->classes.end(); ) {
-				it->second.erase( std::remove( it->second.begin(), it->second.end(), entity.getUid() ), it->second.end() );
+				it->second.erase( std::remove( it->second.begin(), it->second.end(), entity.uid() ), it->second.end() );
 				it = it->second.empty() ? state->classes.erase( it ) : std::next( it );
 			}
-			if ( links.kind.empty() ) links.kind = entity.getName(); // unset: its name
-			::add( state->classes[::lower( links.kind )], entity.getUid() );
+			if ( links.kind.empty() ) links.kind = entity.name(); // unset: its name
+			::add( state->classes[::lower( links.kind )], entity.uid() );
 		}
 	}
 	// an older file's `connections`: Source outputs from imports that predate io.links
@@ -598,7 +598,7 @@ uf::io::Links& uf::io::attach( uf::Entity& entity, size_t scene ) {
 	auto& state = *stateOf( scene );
 	::loadLinks( entity, links );
 	links.fired.resize( links.links.size(), 0 );
-	const size_t uid = entity.getUid();
+	const size_t uid = entity.uid();
 	const auto id = ::fullId( links );
 	{
 		Lock lock( state.mutex );
@@ -624,7 +624,7 @@ uf::io::Links& uf::io::attach( uf::Entity& entity, size_t scene ) {
 }
 namespace {
 	void unregister( uf::io::State& state, uf::Entity& entity, uf::io::Links& links ) {
-		const size_t uid = entity.getUid();
+		const size_t uid = entity.uid();
 		const auto id = ::fullId( links );
 		state.members.erase( uid );
 		if ( !links.name.empty() ) ::take( state.names, ::lower( links.name ), uid );
@@ -648,8 +648,8 @@ void uf::io::detach( uf::Entity& entity ) {
 	if ( !state ) return;
 	Lock lock( state->mutex );
 	::unregister( *state, entity, links );
-	state->held.erase( entity.getUid() );
-	state->waited.erase( entity.getUid() );
+	state->held.erase( entity.uid() );
+	state->waited.erase( entity.uid() );
 }
 void uf::io::away( uf::Entity& entity ) {
 	if ( !entity.hasComponent<Links>() ) return;
@@ -664,10 +664,10 @@ void uf::io::away( uf::Entity& entity ) {
 	// sends by name or id become its mail, held ones too
 	if ( !id.empty() ) {
 		if ( !links.name.empty() ) state->away[::lower( links.name )].insert( id );
-		if ( auto it = state->held.find( entity.getUid() ); it != state->held.end() ) for ( auto& pending : it->second.pending ) ::mailed( *state, id, pending );
+		if ( auto it = state->held.find( entity.uid() ); it != state->held.end() ) for ( auto& pending : it->second.pending ) ::mailed( *state, id, pending );
 	}
-	state->held.erase( entity.getUid() );
-	state->waited.erase( entity.getUid() );
+	state->held.erase( entity.uid() );
+	state->waited.erase( entity.uid() );
 }
 
 uf::stl::string uf::io::idOf( uf::Entity& entity ) { return entity.hasComponent<Links>() ? ::fullId( entity.getComponent<Links>() ) : ""; }
@@ -708,7 +708,7 @@ uf::Entity* uf::io::byId( State& state, const uf::stl::string& id, const uf::stl
 uf::stl::vector<uf::Entity*> uf::io::targets( State& state, const uf::stl::string& target, uf::Entity* source, const Message& message ) {
 	uf::stl::vector<size_t> here;
 	uf::stl::vector<uf::stl::string> away;
-	::resolve( state, target, source ? source->getUid() : 0, source ? idOf( *source ) : "", message, here, away );
+	::resolve( state, target, source ? source->uid() : 0, source ? idOf( *source ) : "", message, here, away );
 	uf::stl::vector<uf::Entity*> found;
 	for ( size_t uid : here ) if ( auto* e = uf::Entity::find( uid ); e && std::find( found.begin(), found.end(), e ) == found.end() ) found.emplace_back( e );
 	return found;
@@ -801,10 +801,10 @@ namespace {
 			++links.fired[i];
 			auto pending = ::newPending( *state, now + link.delay + std::max( 0.0f, delay ) );
 			pending.target = link.target;
-			pending.source = source.getUid();
+			pending.source = source.uid();
 			pending.sourceId = id;
 			pending.message = message;
-			pending.message.caller = source.getUid();
+			pending.message.caller = source.uid();
 			pending.message.from = id;
 			pending.message.relation = link.relation;
 			pending.message.broadcast = link.input.empty();
@@ -841,7 +841,7 @@ void uf::io::input( uf::Entity& target, const Message& message, float delay ) {
 	if ( !state ) return;
 	Lock lock( state->mutex );
 	auto pending = ::newPending( *state, state->now() + std::max( 0.0f, delay ) );
-	pending.to = target.getUid();
+	pending.to = target.uid();
 	pending.source = message.caller;
 	pending.sourceId = ::idIn( message.caller );
 	pending.message = message;
@@ -852,7 +852,7 @@ size_t uf::io::cancel( uf::Entity& source ) {
 	auto* state = stateOf( source );
 	if ( !state ) return 0;
 	Lock lock( state->mutex );
-	const size_t uid = source.getUid(), before = state->queue.size();
+	const size_t uid = source.uid(), before = state->queue.size();
 	state->queue.erase( std::remove_if( state->queue.begin(), state->queue.end(), [&]( const Pending& p ) { return p.source == uid && !p.to; } ), state->queue.end() );
 	std::make_heap( state->queue.begin(), state->queue.end(), &::before );
 	return before - state->queue.size();
@@ -873,7 +873,7 @@ namespace {
 					if ( auto* entity = uf::Entity::find( *it ); entity && !::ready( *entity ) ) loading = entity;
 				}
 				if ( loading && now - state.starting < state.patience ) return;
-				if ( loading ) UF_MSG_WARNING( "I/O: the scene starts with {} still loading after {} s", loading->getName(), state.patience );
+				if ( loading ) UF_MSG_WARNING( "I/O: the scene starts with {} still loading after {} s", loading->name(), state.patience );
 				state.started = true;
 			}
 			due.swap( state.onStart );
@@ -886,7 +886,7 @@ void uf::io::atStart( uf::Entity& entity, std::function<void( uf::Entity& )> the
 	auto* state = stateOf( links.scene, false );
 	if ( !state ) return;
 	Lock lock( state->mutex );
-	state->onStart.emplace_back( entity.getUid(), std::move( then ) );
+	state->onStart.emplace_back( entity.uid(), std::move( then ) );
 }
 void uf::io::tick( State& state ) {
 	{
@@ -926,17 +926,17 @@ void uf::io::tick( State& state ) {
 void uf::io::addLink( uf::Entity& entity, const Link& link ) {
 	auto& links = attach( entity );
 	auto* state = stateOf( links.scene, false );
-	if ( state ) { Lock lock( state->mutex ); ::unindexLinks( *state, entity.getUid(), links ); }
+	if ( state ) { Lock lock( state->mutex ); ::unindexLinks( *state, entity.uid(), links ); }
 	links.links.emplace_back( link );
 	links.fired.resize( links.links.size(), 0 );
 	links.changed = true;
-	if ( state ) { Lock lock( state->mutex ); ::indexLinks( *state, entity.getUid(), links ); }
+	if ( state ) { Lock lock( state->mutex ); ::indexLinks( *state, entity.uid(), links ); }
 }
 size_t uf::io::removeLinks( uf::Entity& entity, const uf::stl::string& relation, const uf::stl::string& target ) {
 	if ( !entity.hasComponent<Links>() ) return 0;
 	auto& links = entity.getComponent<Links>();
 	auto* state = links.scene ? stateOf( links.scene, false ) : nullptr;
-	if ( state ) { Lock lock( state->mutex ); ::unindexLinks( *state, entity.getUid(), links ); }
+	if ( state ) { Lock lock( state->mutex ); ::unindexLinks( *state, entity.uid(), links ); }
 	size_t taken = 0;
 	links.fired.resize( links.links.size(), 0 );
 	for ( size_t i = links.links.size(); i-- > 0; ) {
@@ -947,7 +947,7 @@ size_t uf::io::removeLinks( uf::Entity& entity, const uf::stl::string& relation,
 		++taken;
 	}
 	if ( taken ) links.changed = true;
-	if ( state ) { Lock lock( state->mutex ); ::indexLinks( *state, entity.getUid(), links ); }
+	if ( state ) { Lock lock( state->mutex ); ::indexLinks( *state, entity.uid(), links ); }
 	return taken;
 }
 uf::stl::vector<const uf::io::Link*> uf::io::linksOf( uf::Entity& entity, const uf::stl::string& relation ) {
@@ -1003,7 +1003,7 @@ bool uf::io::addOutput( uf::Entity& entity, const uf::stl::string& command, Link
 	const char delimiter = rest.find( '\x1b' ) != uf::stl::string::npos ? '\x1b' : ':';
 	if ( rest.find( delimiter ) == uf::stl::string::npos ) {
 		const auto why = uf::property::set( entity, name, ::valueOf( rest ) );
-		if ( !why.empty() ) { UF_MSG_WARNING( "I/O: AddOutput {} of {}: {}", name, entity.getName(), why ); return false; }
+		if ( !why.empty() ) { UF_MSG_WARNING( "I/O: AddOutput {} of {}: {}", name, entity.name(), why ); return false; }
 		return true;
 	}
 	uf::stl::vector<uf::stl::string> fields;
@@ -1029,7 +1029,7 @@ bool uf::io::addOutput( uf::Entity& entity, const uf::stl::string& command, Link
 	return true;
 }
 void uf::io::use( uf::Entity& entity, size_t user ) {
-	if ( user == entity.getUid() ) return;
+	if ( user == entity.uid() ) return;
 	fire( entity, "OnPlayerUse", {}, user );
 	if ( !takes( entity, "Use" ) ) { fire( entity, "OnUse", {}, user ); return; }
 	Message message;
@@ -1047,7 +1047,7 @@ bool uf::io::dirty( uf::Entity& entity ) {
 	auto* state = stateOf( entity );
 	if ( !state ) return false;
 	Lock lock( state->mutex );
-	const size_t uid = entity.getUid();
+	const size_t uid = entity.uid();
 	return std::any_of( state->queue.begin(), state->queue.end(), [&]( const Pending& p ) { return p.source == uid && !p.to; } );
 }
 void uf::io::pack( uf::Entity& entity, uf::record::Writer& writer ) {
@@ -1055,7 +1055,7 @@ void uf::io::pack( uf::Entity& entity, uf::record::Writer& writer ) {
 	auto* state = stateOf( entity );
 	uf::stl::vector<const Pending*> waiting;
 	const double now = state ? state->now() : 0.0;
-	if ( state ) { Lock lock( state->mutex ); for ( const auto& p : state->queue ) if ( p.source == entity.getUid() && !p.to ) waiting.emplace_back( &p ); }
+	if ( state ) { Lock lock( state->mutex ); for ( const auto& p : state->queue ) if ( p.source == entity.uid() && !p.to ) waiting.emplace_back( &p ); }
 	uint8_t flags = 0;
 	if ( std::any_of( links.fired.begin(), links.fired.end(), []( int32_t n ) { return n != 0; } ) ) flags |= FIRED;
 	if ( !waiting.empty() ) flags |= WAITING;
@@ -1082,11 +1082,11 @@ void uf::io::unpack( uf::Entity& entity, uf::record::Reader& reader ) {
 	if ( flags & LINKED ) {
 		ext::json::Value json;
 		ext::json::decode( json, reader.string() );
-		if ( state ) { Lock lock( state->mutex ); ::unindexLinks( *state, entity.getUid(), links ); }
+		if ( state ) { Lock lock( state->mutex ); ::unindexLinks( *state, entity.uid(), links ); }
 		links.links = linksOf( json );
 		links.fired.assign( links.links.size(), 0 );
 		links.changed = true;
-		if ( state ) { Lock lock( state->mutex ); ::indexLinks( *state, entity.getUid(), links ); }
+		if ( state ) { Lock lock( state->mutex ); ::indexLinks( *state, entity.uid(), links ); }
 	}
 	if ( flags & FIRED ) {
 		const uint64_t count = reader.varint();
@@ -1103,9 +1103,9 @@ void uf::io::unpack( uf::Entity& entity, uf::record::Reader& reader ) {
 		for ( uint64_t i = 0; i < count && reader.ok(); ++i ) {
 			auto pending = ::unpacked( *state, reader, now );
 			if ( !reader.ok() || ::known( *state, pending.serial ) ) continue; // already queued: a record of one that was briefly away
-			pending.source = entity.getUid();
+			pending.source = entity.uid();
 			pending.sourceId = ::fullId( links );
-			if ( flags & MAIL ) { pending.to = entity.getUid(); pending.toId.clear(); auto& hold = state->held[entity.getUid()]; if ( hold.pending.empty() ) hold.since = now; hold.pending.emplace_back( std::move( pending ) ); }
+			if ( flags & MAIL ) { pending.to = entity.uid(); pending.toId.clear(); auto& hold = state->held[entity.uid()]; if ( hold.pending.empty() ) hold.since = now; hold.pending.emplace_back( std::move( pending ) ); }
 			else ::queued( *state, std::move( pending ) );
 		}
 	}

@@ -78,9 +78,9 @@ void client::initialize() {
 		//	client::window->setMouseGrabbed(true);
 
 			if ( client::config["window"]["icon"].is<std::string>() ) {
-				uf::Image icon;
-				icon.open(client::config["window"]["icon"].as<std::string>());
-				client::window->setIcon({(int) icon.getDimensions().x, (int) icon.getDimensions().y}, ((uint8_t*)icon.getPixelsPtr()));
+				pod::Image icon;
+				uf::image::open( icon, client::config["window"]["icon"].as<std::string>() );
+				client::window->setIcon({(int) icon.size.x, (int) icon.size.y}, ((uint8_t*)icon.pixels.data()));
 			}
 
 			client::window->setTitle(title);
@@ -89,13 +89,13 @@ void client::initialize() {
 	}
 	
 	/* Initialize hooks */ {
-		uf::hooks.addHook( "window:Mouse.CursorVisibility", [&]( pod::payloads::windowMouseCursorVisibility& payload ){
+		uf::hook::add( "window:Mouse.CursorVisibility", [&]( pod::payloads::windowMouseCursorVisibility& payload ){
 			client::window->setCursorVisible(payload.mouse.visible);
 			client::window->setMouseGrabbed(!payload.mouse.visible);
 			client::config["mouse"]["visible"] = payload.mouse.visible;
 			client::config["window"]["mouse"]["center"] = !payload.mouse.visible;
 		});
-		uf::hooks.addHook( "window:Mouse.Lock", [&](){
+		uf::hook::add( "window:Mouse.Lock", [&](){
 			if ( client::window->hasFocus() ) {
 				client::window->setMousePosition({
 					client::window->getSize().x * 0.5f,
@@ -103,13 +103,13 @@ void client::initialize() {
 				});
 			}
 		});
-		uf::hooks.addHook( "window:Closed", [&]( pod::payloads::windowEvent& json ){
+		uf::hook::add( "window:Closed", [&]( pod::payloads::windowEvent& json ){
 			client::ready = false;
 		} );
-		uf::hooks.addHook( "window:Title.Changed", [&]( pod::payloads::windowTitleChanged& payload ){
+		uf::hook::add( "window:Title.Changed", [&]( pod::payloads::windowTitleChanged& payload ){
 			if ( payload.invoker != "os" ) client::window->setTitle( payload.window.title );
 		} );
-		uf::hooks.addHook( "window:Resized", [&]( pod::payloads::windowResized& payload ){
+		uf::hook::add( "window:Resized", [&]( pod::payloads::windowResized& payload ){
 			if ( payload.window.size.x == 0 || payload.window.size.y == 0 ) return; // (nothing to draw into: a render target of none fails)
 			if ( payload.window.size.x == uf::renderer::settings::width && payload.window.size.y == uf::renderer::settings::height ) return;
 			
@@ -134,7 +134,7 @@ void client::initialize() {
 			pod::payloads::windowResized event;
 			event.type = "window:Resized"; event.invoker = "settings";
 			event.window.size = uf::vector::decode( uf::settings::get( changed.name ), event.window.size );
-			if ( event.window.size.x > 0 && event.window.size.y > 0 ) uf::hooks.call( "window:Resized", event );
+			if ( event.window.size.x > 0 && event.window.size.y > 0 ) uf::hook::call( "window:Resized", event );
 		});
 		uf::settings::declare( { "window.mode", "a window, a borderless one the size of the screen, or the screen's", uf::settings::Apply::LIVE, modes }, []( uf::settings::Changed& changed ){
 			if ( client::headless::active() ) return;
@@ -193,7 +193,7 @@ void client::tick() {
 					(float) (current.y - center.y) / (float) size.y,
 				};
 			#else
-				uf::hooks.call("window:Mouse.Moved", pod::payloads::windowMouseMoved{
+				uf::hook::call("window:Mouse.Moved", pod::payloads::windowMouseMoved{
 					{
 						{ "window:Mouse.Moved", "client", },
 						{ pod::Vector2ui{ size.x, size.y }, },

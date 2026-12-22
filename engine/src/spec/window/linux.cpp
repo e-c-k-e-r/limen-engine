@@ -2,7 +2,6 @@
 
 #if UF_ENV_LINUX
 #include <uf/utils/io/inputs.h>
-#include <uf/utils/io/iostream.h>
 #include <uf/utils/serialize/serializer.h>
 #include <uf/utils/string/ext.h>
 #include <uf/utils/string/utf.h>

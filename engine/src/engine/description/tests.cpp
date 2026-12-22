@@ -62,7 +62,7 @@ TEST(Description_JsonStreamAndCodeMakeTheSameBytes, {
 		.set( "light.cascades", uf::stl::vector<float>{ 4, 12 } ).set( "system.renderer.mode", "once" ).set( "light.type", "spot" )
 		.set( "light.color", pod::Vector3f{ 1, 0.5f, 0.25f } ).set( "light.power", 6.0f );
 	EXPECT_TRUE( builder.report().messages.empty() );
-	EXPECT_TRUE( uf::description::toStream( builder.description() ) == bytes );
+	EXPECT_TRUE( uf::description::toStream( builder.draft() ) == bytes );
 
 	// its JSON written back reads as the same
 	const auto again = uf::description::fromJson( uf::description::toJson( fromJson ) );
@@ -94,11 +94,10 @@ TEST(Description_ImportsArePrefabsInOrder, {
 	const auto bound = d->bound();
 	EXPECT_EQ( bound.size(), (size_t) 4 );
 	if ( bound.size() == 4 ) {
-		const auto& behaviors = *uf::instantiator::behaviors;
-		EXPECT_TRUE( bound[0] == &behaviors.at( "LightBehavior" ) );
-		EXPECT_TRUE( bound[1] == &behaviors.at( "RelayBehavior" ) );
-		EXPECT_TRUE( bound[2] == &behaviors.at( "CounterBehavior" ) );
-		EXPECT_TRUE( bound[3] == &behaviors.at( "TimerBehavior" ) );
+		EXPECT_TRUE( bound[0] == uf::instantiator::behaviorOf( "LightBehavior" ) );
+		EXPECT_TRUE( bound[1] == uf::instantiator::behaviorOf( "RelayBehavior" ) );
+		EXPECT_TRUE( bound[2] == uf::instantiator::behaviorOf( "CounterBehavior" ) );
+		EXPECT_TRUE( bound[3] == uf::instantiator::behaviorOf( "TimerBehavior" ) );
 	}
 	EXPECT_FLOAT_EQ( readChain( *d, "light.power", 0.0f ), 3.0f ); // breadth first: c before a
 	// cached: a second load returns the first
@@ -173,7 +172,7 @@ TEST(Description_AnInstancesDefaultOverridesItsPrefab, {
 TEST(Description_AnUnknownPropertyIsSkippedWithAMessage, {
 	uf::description::Builder builder;
 	builder.name( "Lost" ).set( "light.power", 6.0f ).set( "light.shadows", true );
-	auto bytes = uf::description::toStream( builder.description() );
+	auto bytes = uf::description::toStream( builder.draft() );
 	const uint32_t hash = uf::description::hashOf( "light.power" ), unknown = 0x0BADF00Du;
 	size_t hits = 0;
 	for ( size_t i = 0; i + 4 <= bytes.size(); i += 4 ) if ( std::memcmp( &bytes[i], &hash, 4 ) == 0 ) { std::memcpy( &bytes[i], &unknown, 4 ); ++hits; }
@@ -246,7 +245,7 @@ namespace {
 // entities are made from descriptions: none in the scene holds JSON once loaded; one is loaded from a test file here, since the scene's may still be
 // loading as tests start (`test Description`)
 TEST_WHEN(Description_NoEntityKeepsJson, !uf::scene::scenes.empty(), {
-	auto& scene = uf::scene::getCurrentScene();
+	auto& scene = uf::scene::current();
 	const auto* lamp = uf::description::load( ::writeFile( "kept.json", R"({ "name": "Kept Lamp", "metadata": { "light": { "power": 5 } } })" ) );
 	EXPECT_TRUE( lamp != nullptr );
 	if ( !lamp ) return;
@@ -258,7 +257,7 @@ TEST_WHEN(Description_NoEntityKeepsJson, !uf::scene::scenes.empty(), {
 	const auto visit = [&]( uf::Entity* entity ) {
 		if ( !entity ) return;
 		++entities;
-		if ( entity->hasComponent<uf::Serializer>() ) withJson.emplace_back( entity->getName() );
+		if ( entity->hasComponent<uf::Serializer>() ) withJson.emplace_back( entity->name() );
 		if ( uf::description::originOf( *entity ) ) ++withOrigin;
 	};
 	visit( &scene );
@@ -412,7 +411,7 @@ TEST_WHEN(Description_AnInlineEntityHoldsTheLayerItIsMadeOf, !uf::scene::scenes.
 	auto owned = std::make_shared<const uf::description::Description>( uf::description::fromJson( parse( R"({ "entities": { "1": { "name": "zz inline" } } })" ), "" ) );
 	const std::weak_ptr<const uf::description::Description> held = owned;
 	auto& parent = uf::instantiator::instantiate( "Object" ).as<uf::Object>();
-	uf::scene::getCurrentScene().addChild( parent );
+	uf::scene::current().addChild( parent );
 	uf::description::Placement placement;
 	placement.start = false;
 	parent.load( std::move( owned ), std::move( placement ) );

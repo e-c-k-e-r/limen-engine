@@ -37,15 +37,13 @@
 
 namespace uf { class Serializer; }
 
-namespace pod {
-	struct UF_API LuaScript {
-		uf::stl::string file;
-		sol::environment env;
-	};
-}
-
 namespace ext {
 	namespace lua {
+		class UF_API Script {
+		public:
+			uf::stl::string file;
+			sol::environment env;
+		};
 		extern UF_API bool enabled;
 		extern UF_API sol::state state;
 		extern UF_API uf::stl::string main;
@@ -58,10 +56,10 @@ namespace ext {
 		
 		bool UF_API run( const uf::stl::string&, bool = UF_LUA_PCALLS );
 		
-		pod::LuaScript UF_API script( const uf::stl::string& );
-		void UF_API script( const uf::stl::string&, pod::LuaScript& );
+		ext::lua::Script UF_API script( const uf::stl::string& );
+		void UF_API script( const uf::stl::string&, ext::lua::Script& );
 		
-		bool UF_API run( const pod::LuaScript&, bool = UF_LUA_PCALLS );
+		bool UF_API run( const ext::lua::Script&, bool = UF_LUA_PCALLS );
 
 		sol::table createTable();
 		uf::stl::string sanitize( const uf::stl::string& dirty, int index = -1 );
@@ -104,8 +102,8 @@ UF_LUA_NATIVE( pod, PhysicsBody )
 #include <uf/utils/time/time.h>
 #include <uf/utils/camera/camera.h>
 #include <uf/utils/mesh/mesh.h>
-UF_LUA_NATIVE( uf, Timer<> )
-UF_LUA_NATIVE( uf, Camera )
+UF_LUA_NATIVE( pod, Timer<> )
+UF_LUA_NATIVE( pod, Camera )
 UF_LUA_NATIVE( uf, Mesh )
 UF_LUA_NATIVE( uf, Mesh::View )
 namespace pod { struct Material; }

@@ -17,7 +17,7 @@
 
 namespace {
 	// a body of a shape and mass in a world of its own
-	template<typename T> pod::PhysicsBody& shaped( pod::World& world, uf::Object& object, const T& shape, float mass ) { return uf::physics::initialize( uf::physics::create( world, object, mass ), shape ); }
+	template<typename T> pod::PhysicsBody& shaped( uf::physics::World& world, uf::Object& object, const T& shape, float mass ) { return uf::physics::initialize( uf::physics::create( world, object, mass ), shape ); }
 	uf::Serializer parsed( const char* text ) { uf::Serializer json; json.deserialize( uf::stl::string( text ) ); return json; }
 }
 
@@ -66,16 +66,16 @@ TEST(Player_ACamerasLookIsWhatItsRecordSectionCarries, {
 	uf::Object self, again;
 	auto& camera = self.getComponent<ext::PlayerCameraBehavior::Metadata>();
 	const auto looked = uf::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 0.4f );
-	self.getComponent<uf::Camera>().getTransform().orientation = looked;
+	self.getComponent<pod::Camera>().transform.orientation = looked;
 	camera.limit.current = { NAN, 0.4f, NAN };
 	uf::record::Writer writer;
 	camera.pack( self, writer );
 	auto& other = again.getComponent<ext::PlayerCameraBehavior::Metadata>();
-	again.getComponent<uf::Camera>();
+	again.getComponent<pod::Camera>();
 	other.queued = { 0.5f, 0.5f };
 	uf::record::Reader reader( writer.data() );
 	other.unpack( again, reader );
-	const auto& back = again.getComponent<uf::Camera>().getTransform().orientation;
+	const auto& back = again.getComponent<pod::Camera>().transform.orientation;
 	EXPECT_NEAR( back.x, looked.x, 1.0e-3f ); EXPECT_NEAR( back.w, looked.w, 1.0e-3f );
 	EXPECT_NEAR( other.limit.current.y, 0.4f, 1.0e-6f ); EXPECT_TRUE( std::isnan( other.limit.current.x ) );
 	EXPECT_NEAR( other.queued.x, 0.0f, 0.0f );
@@ -84,7 +84,7 @@ TEST(Player_ACamerasLookIsWhatItsRecordSectionCarries, {
 // a save's player is crouched and on its ladder as it was: its movement's record section carries them, its body crouched where the record's pose
 // puts it; standing says nothing, and with no body yet it stays standing, as its body is (`test Player`)
 TEST(Player_CrouchedAndOnALadderIsWhatItsMovementsRecordSectionCarries, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object self, again, bodiless;
 	auto& movement = self.getComponent<ext::PlayerMovementBehavior::Metadata>();
 	movement.crouching = true; movement.climbing = true; movement.ladder = { 0, 0, 1 };
@@ -155,7 +155,7 @@ TEST(Player_AModelsAndAUsesSettingsAreRead, {
 
 // standing on a moving massless body, a lift or train, it is carried: its movement is relative to its ground (`test Player`)
 TEST(Player_OnWhatMovesItIsCarried, {
-	pod::World world;
+	uf::physics::World world;
 	uf::Object platformObj, playerObj;
 	platformObj.setUid(); playerObj.setUid();
 	auto& platform = ::shaped( world, platformObj, pod::AABB{ { -3, -0.25f, -3 }, { 3, 0.25f, 3 } }, 0.0f );
