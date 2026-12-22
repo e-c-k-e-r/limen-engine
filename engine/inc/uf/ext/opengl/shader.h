@@ -7,15 +7,9 @@
 #include <uf/ext/opengl/shader.h>
 #include <uf/utils/mesh/mesh.h>
 
-#define UF_GRAPHIC_POINTERED_USERDATA 1
-
 namespace ext {
 	namespace opengl {
-		#if UF_GRAPHIC_POINTERED_USERDATA
-			typedef uf::PointeredUserdata userdata_t;
-		#else
-			typedef uf::Userdata userdata_t;
-		#endif
+		typedef uf::Userdata userdata_t;
 
 		struct Graphic;
 		struct CommandBuffer;

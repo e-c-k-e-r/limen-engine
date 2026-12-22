@@ -22,7 +22,7 @@ namespace uf { namespace property { struct Table; } }
 
 namespace pod {
 	struct UF_API Hook {
-		typedef uf::PointeredUserdata userdata_t;
+		typedef uf::Userdata userdata_t;
 		typedef std::function<pod::Hook::userdata_t(const pod::Hook::userdata_t&)> function_t;
 
 		// what a hook is given: nothing (a notification), a payload of one type, or any (a script's handler: whatever it is called with)

@@ -50,7 +50,7 @@ namespace {
 		if ( !from.hasComponent<T>() ) return;
 		auto userdata = from.template detachComponent<T>();
 		to.moveComponent( userdata );
-		uf::pointeredUserdata::destroy( uf::component::memoryPool, userdata ); // `to`'s old one, swapped out
+		uf::userdata::destroy( uf::component::memoryPool, userdata ); // `to`'s old one, swapped out
 	}
 	// starts the node entities that entered, in child order, not its other children like the player; spawns the scene's player if it has none; its ragdoll
 	void start( uf::Object& root, const uf::Entity::container_t& entered ) {

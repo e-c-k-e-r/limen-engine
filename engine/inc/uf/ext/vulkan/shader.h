@@ -6,18 +6,12 @@
 #include <uf/ext/vulkan/texture.h>
 #include <uf/utils/mesh/mesh.h>
 
-#define UF_GRAPHIC_POINTERED_USERDATA 1
-
 #define IS_DYNAMIC(name) true
  // name.ends_with("_d")
 
 namespace ext {
 	namespace vulkan {
-		#if UF_GRAPHIC_POINTERED_USERDATA
-			typedef uf::PointeredUserdata userdata_t;
-		#else
-			typedef uf::Userdata userdata_t;
-		#endif
+		typedef uf::Userdata userdata_t;
 
 		ext::json::Value definitionToJson(/*const*/ ext::json::Value& definition );
 		ext::vulkan::userdata_t jsonToUserdata( const ext::json::Value& payload, const ext::json::Value& definition );

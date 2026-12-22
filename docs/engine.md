@@ -258,7 +258,7 @@ For the most part, timers are used via a macro, and deltaTime is grabbed through
 
 ### `engine/utils/userdata/`
 
-This provides `uf::userdata` and `uf::pointeredUserdata` (to-do: alias the latter into the former, as the former is just a gimmick), where `pod::Userdata` (and the `uf::Userdata` wrapper) contains arbitrary userdata identified by its size and type.
+This provides `uf::userdata`, where `pod::Userdata` (and the `uf::Userdata` wrapper) contains arbitrary userdata identified by its size and type. A `uf::Userdata` owns what it holds, or aliases someone else's (`alias()`, `aliased`), which it never frees; a copy of either is its own.
 
 For the most part, this shouldn't directly be interfaced, as this is used for other systems to operate, but an example:
 ```
@@ -266,7 +266,7 @@ someMap[k] = uf::userdata::create<uf::Camera>();
 // ...
 auto& v = uf::userdata::get<T>( someMap[key] );
 // ...
-if ( someMap[k] ) uf::userdata::destroy( someMap[k] );
+uf::userdata::destroy( someMap[k] ); // (nothing held: nothing done)
 ```
 
 ## `engine/engine/`

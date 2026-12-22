@@ -566,7 +566,7 @@ void uf::asset::remove( const uf::stl::string& url ) {
 	std::lock_guard<std::recursive_mutex> lock( uf::asset::mutex );
 	if ( !uf::asset::has( url ) ) return;
 	auto userdata = std::move(uf::asset::map[url]);
-	if ( userdata.data ) uf::pointeredUserdata::destroy( userdata );
+	if ( userdata.data ) uf::userdata::destroy( userdata );
 	uf::asset::map.erase( url );
 }
 uf::asset::userdata_t& uf::asset::get( const uf::stl::string& url ) {

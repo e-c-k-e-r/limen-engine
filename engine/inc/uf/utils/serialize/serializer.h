@@ -26,40 +26,6 @@ namespace uf {
 			ext::json::decode( *this, input, settings );
 		}
 
-		// serializeable
-		template<typename T>
-		static bool serializeable() {
-			return std::is_standard_layout<T>::value && std::is_trivial<T>::value; // std::is_pod<T>::value;
-		}
-		template<typename T>
-		static bool serializeable( const T& input ) {
-			return serializeable<T>();
-		}
-	
-		// serialize to base64
-		template<typename T>
-		static uf::Serializer toBase64( const T& input ) {
-			// ensure this is a safe type to serialize
-			if ( !serializeable(input) ) return uf::stl::string("");
-			pod::Userdata* userdata = uf::userdata::create(input);
-			uf::Serializer res;
-			res["base64"] = uf::userdata::toBase64( userdata );
-			uf::userdata::destroy( userdata );
-			return res;
-		}
-		// convert from base64 to POD
-		template<typename T>
-		static T fromBase64( const uf::Serializer& input ) {
-			// ensure this is a safe type to serialize
-			if ( !serializeable(input) ) return T();
-			// ensure it's "proper"
-			if ( !input["base64"].is<uf::stl::string>() ) return T();
-			pod::Userdata* userdata = uf::userdata::fromBase64(input["base64"].as<uf::stl::string>());
-			T res = uf::userdata::get<T>( userdata );
-			uf::userdata::destroy( userdata );
-			return res;
-		}
-	
 		static uf::stl::string resolveFilename( const uf::stl::string& filename, bool compareTimes = true );
 		static uf::stl::string resolveFilename( const uf::stl::string& filename, const ext::json::EncodingSettings&, bool compareTimes = true );
 		bool readFromFile( const uf::stl::string& from, const uf::stl::string& hash = "" );

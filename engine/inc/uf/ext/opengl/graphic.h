@@ -9,7 +9,6 @@
 #include <uf/utils/mesh/skinning.h>
 #include <uf/ext/opengl/graphicdescriptor.h>
 #include <uf/utils/memory/unordered_map.h>
-#define UF_GRAPHIC_POINTERED_USERDATA 1
 
 namespace ext {
 	namespace opengl {		

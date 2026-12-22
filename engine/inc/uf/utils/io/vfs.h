@@ -26,7 +26,7 @@ namespace pod {
 		uf::stl::string prefix = "";
 		uf::stl::string path = "";
 		int priority = 0;
-		pod::PointeredUserdata userdata;
+		pod::Userdata userdata;
 
 		bool   (*exists)    (pod::Mount&, const uf::stl::string&) = nullptr;
 		size_t (*size)      (pod::Mount&, const uf::stl::string&) = nullptr;

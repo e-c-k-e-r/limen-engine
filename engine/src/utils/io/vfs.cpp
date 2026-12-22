@@ -437,7 +437,7 @@ namespace {
 	// a disk mount at a point under its prefix: a path is the folder's from the point on, else not the mount's
 	struct FolderPoint { uf::stl::string point; };
 	bool within( const pod::Mount& mount, const uf::stl::string& path, uf::stl::string& out ) {
-		const auto& point = uf::pointeredUserdata::get<FolderPoint>( mount.userdata ).point;
+		const auto& point = uf::userdata::get<FolderPoint>( mount.userdata ).point;
 		uf::stl::string relative = path;
 		for ( size_t at; ( at = relative.find( "//" ) ) != uf::stl::string::npos; ) relative.erase( at, 1 );
 		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
@@ -461,7 +461,7 @@ namespace {
 		uf::stl::string in;
 		if ( !::within( mount, dir, in ) ) return {};
 		auto files = ::vfs_list( mount, in, extension, recursive );
-		const auto& point = uf::pointeredUserdata::get<FolderPoint>( mount.userdata ).point;
+		const auto& point = uf::userdata::get<FolderPoint>( mount.userdata ).point;
 		for ( auto& file : files ) file = point + file;
 		return files;
 	}
@@ -508,7 +508,7 @@ pod::Mount uf::vfs::createDiskMount( const uf::stl::string& uri, int priority, c
 			.readRange = ::point_readRange,
 			.readRanges = ::point_readRanges,
 		};
-		mount.userdata = uf::pointeredUserdata::create<::FolderPoint>( ::FolderPoint{ at } );
+		mount.userdata = uf::userdata::create<::FolderPoint>( ::FolderPoint{ at } );
 		return mount;
 	}
 	return pod::Mount{
@@ -562,7 +562,7 @@ bool uf::vfs::unmount( size_t hash ) {
 	if ( it == mounts.end() ) return false;
 
 	if ( it->userdata.len ) {
-		uf::pointeredUserdata::destroy( it->userdata );
+		uf::userdata::destroy( it->userdata );
 	}
 	mounts.erase( it, mounts.end() );
 	return true;
@@ -589,7 +589,7 @@ bool uf::vfs::unmount( const uf::stl::string& prefix, const uf::stl::string& bas
 	if ( it == mounts.end() ) return false;
 
 	if ( it->userdata.len ) {
-		uf::pointeredUserdata::destroy( it->userdata );
+		uf::userdata::destroy( it->userdata );
 	}
 
 	mounts.erase( it, mounts.end() );

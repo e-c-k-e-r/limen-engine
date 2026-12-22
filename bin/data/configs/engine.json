@@ -44,7 +44,6 @@
 				"announce": true
 			},
 			"userdata": {
-				"auto destruct": true,
 				"auto validate": false
 			},
 			"loader": {

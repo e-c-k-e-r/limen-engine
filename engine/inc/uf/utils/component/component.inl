@@ -48,14 +48,14 @@ T* uf::Component::getComponentPointer() {
 	auto found = this->m_container.find( this->getType<T>() );
 	if ( found == this->m_container.end() ) return ( this->m_addOn404 ) ? &this->addComponent<T>() : (T*) NULL;
 
-	return &uf::pointeredUserdata::get<T>(found->second.userdata);
+	return &uf::userdata::get<T>(found->second.userdata);
 }
 template<typename T>
 const T* uf::Component::getComponentPointer() const {
 	auto found = this->m_container.find( this->getType<T>() );
 	if ( found == this->m_container.end() ) return (const T*) NULL;
 
-	return &uf::pointeredUserdata::get<T>(found->second.userdata);
+	return &uf::userdata::get<T>(found->second.userdata);
 }
 template<typename T>
 T& uf::Component::getComponent() {
@@ -76,8 +76,8 @@ template<typename T> T& uf::Component::addComponent( const T& data ) {
 	if ( !emplaced.second ) return *this->getComponentPointer<T>(); // already there
 	componentsChanged();
 	component.id = id;
-	component.userdata = uf::pointeredUserdata::create(uf::component::memoryPool, data);
-	T* pointer = &uf::pointeredUserdata::get<T>(component.userdata);
+	component.userdata = uf::userdata::create(uf::component::memoryPool, data);
+	T* pointer = &uf::userdata::get<T>(component.userdata);
 	return *pointer;
 }
 template<typename T> void uf::Component::deleteComponent() {
@@ -85,7 +85,7 @@ template<typename T> void uf::Component::deleteComponent() {
 	if ( found == this->m_container.end() ) return;
 	pod::Component& component = found->second;
 
-	uf::pointeredUserdata::destroy(uf::component::memoryPool, component.userdata);
+	uf::userdata::destroy(uf::component::memoryPool, component.userdata);
 	this->m_container.erase( found );
 	componentsChanged(); // keep the entry and hasComponent stays true: the next getComponent reads a destroyed (void-typed, zero-length) userdata and aborts in the userdata check
 }

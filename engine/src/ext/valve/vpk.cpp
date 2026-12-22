@@ -94,12 +94,12 @@ namespace {
 	};
 
 	bool exists( pod::Mount& mount, const uf::stl::string& path ) {
-		auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		return archive && archive->files.count( uf::string::lowercase( path ) ) > 0;
 	};
 	size_t size( pod::Mount& mount, const uf::stl::string& path ) {
-		auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		if ( !archive ) return 0;
 		auto it = archive->files.find( uf::string::lowercase( path ) );
@@ -109,18 +109,18 @@ namespace {
 		return 0;
 	};
 	bool _read( pod::Mount& mount, const uf::stl::string& path, uf::stl::vector<uint8_t>& buffer) {
-		auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		return archive && ext::valve::readVpk(*archive, uf::string::lowercase( path ), buffer);
 	};
 	bool readRange( pod::Mount& mount, const uf::stl::string& path, size_t start, size_t len, uf::stl::vector<uint8_t>& buffer) {
-		auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		return archive && ext::valve::readVpkRange(*archive, uf::string::lowercase( path ), start, len, buffer);
 	};
 	uf::stl::vector<uf::stl::string> list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension = "", bool recursive = false ) {
 		uf::stl::vector<uf::stl::string> results;
-		auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		if ( !archive ) return results;
 
@@ -213,7 +213,7 @@ namespace {
 	}
 
 	pod::File open(pod::Mount& mount, const uf::stl::string& path) {
-		auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+		auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 		auto archive = state.get();
 		if ( !archive ) return pod::File{};
 
@@ -266,7 +266,7 @@ pod::Mount ext::valve::createVpkMount( const uf::stl::string& uri, int priority 
 	mount.prefix = prefix;
 	mount.path = path;
 	mount.priority = priority;
-	mount.userdata = uf::pointeredUserdata::create<VpkMountState>();
+	mount.userdata = uf::userdata::create<VpkMountState>();
 	mount.exists = ::exists;
 	mount.size = ::size;
 	mount.list = ::list;
@@ -275,7 +275,7 @@ pod::Mount ext::valve::createVpkMount( const uf::stl::string& uri, int priority 
 	mount.read = ::_read;
 	mount.readRange = ::readRange;
 	
-	auto& state = uf::pointeredUserdata::get<VpkMountState>( mount.userdata );
+	auto& state = uf::userdata::get<VpkMountState>( mount.userdata );
 	auto libraries = impl::getSteamLibraries();
 	for ( const auto& lib : libraries ) {
 		uf::stl::string fullPath = lib + "/" + path;

@@ -21,7 +21,7 @@ void spec::uni::Window::dispatchEvents() {
 void spec::uni::Window::pushEvent( const uf::Hooks::name_t& name, const pod::Hook::userdata_t& payload ) {
 	auto& event = this->m_events.emplace();
 	event.name = name;
-	event.payload.copy( payload ); // (an assignment copies only into one made already)
+	event.payload = payload;
 }
 
 #include <uf/engine/ext.h>

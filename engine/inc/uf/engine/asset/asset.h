@@ -40,7 +40,7 @@ namespace uf {
 			std::function<bool(const uint8_t* data, size_t size, size_t fileOffset)> callback;
 		};
 
-		typedef pod::PointeredUserdata userdata_t;
+		typedef pod::Userdata userdata_t;
 
 		extern UF_API bool assertionLoad;
 		extern UF_API bool asyncQueue;
@@ -103,10 +103,10 @@ namespace uf {
 		T& get( const uf::stl::string& url ) {
 			std::lock_guard<std::recursive_mutex> lock( uf::asset::mutex );
 			if ( !uf::asset::has( url ) ) {
-				uf::asset::map[url] = uf::pointeredUserdata::create<T>();
+				uf::asset::map[url] = uf::userdata::create<T>();
 			}
 
-			return uf::pointeredUserdata::get<T>( uf::asset::map[url] );
+			return uf::userdata::get<T>( uf::asset::map[url] );
 		}
 		template<typename T>
 		T& get( uf::asset::Payload& payload ) {
@@ -116,13 +116,13 @@ namespace uf {
 		template<typename T>
 		T& add( const uf::stl::string& url ) {
 			std::lock_guard<std::recursive_mutex> lock( uf::asset::mutex );
-			uf::asset::map[url] = uf::pointeredUserdata::create<T>();
+			uf::asset::map[url] = uf::userdata::create<T>();
 			return uf::asset::get<T>( url );
 		}
 		template<typename T>
 		T& add( const uf::stl::string& url, const T& copy ) {
 			std::lock_guard<std::recursive_mutex> lock( uf::asset::mutex );
-			uf::asset::map[url] = uf::pointeredUserdata::create<T>( copy );
+			uf::asset::map[url] = uf::userdata::create<T>( copy );
 			return uf::asset::get<T>( url );
 		}
 

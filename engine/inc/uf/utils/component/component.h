@@ -17,7 +17,7 @@ namespace pod {
 		typedef TYPE_HASH_T id_t;
 		typedef uf::stl::unordered_map<pod::Component::id_t, pod::Component> container_t;
 
-		typedef pod::PointeredUserdata userdata_t;
+		typedef pod::Userdata userdata_t;
 
 		pod::Component::id_t id;
 		pod::Component::userdata_t userdata;
@@ -108,11 +108,11 @@ namespace uf {
 		template<typename T> T& addComponent( const T& = T() );
 		template<typename T> void deleteComponent();
 
-		pod::PointeredUserdata addComponent( pod::PointeredUserdata& userdata );
-		pod::PointeredUserdata moveComponent( pod::PointeredUserdata& userdata );
+		pod::Userdata addComponent( pod::Userdata& userdata );
+		pod::Userdata moveComponent( pod::Userdata& userdata );
 		
 		template<typename T>
-		pod::PointeredUserdata detachComponent() {
+		pod::Userdata detachComponent() {
 			pod::Component::id_t id = uf::component::type<T>();
 			auto userdata = this->m_container[id].userdata;
 			this->m_container.erase( id );
@@ -120,7 +120,7 @@ namespace uf {
 			return userdata;
 		}
 
-		template<typename T> T& moveComponent( pod::PointeredUserdata& userdata ) {
+		template<typename T> T& moveComponent( pod::Userdata& userdata ) {
 			this->moveComponent( userdata );
 			return this->getComponent<T>();
 		}

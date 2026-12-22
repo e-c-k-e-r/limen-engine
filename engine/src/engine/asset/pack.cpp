@@ -474,7 +474,7 @@ namespace {
 		uf::stl::string root; // inside the pack
 		uf::stl::string point; // where it is under its prefix (a container's: `dev/world.pack/`)
 	};
-	inline PackMount& stateOf( pod::Mount& mount ) { return uf::pointeredUserdata::get<PackMount>( mount.userdata ); }
+	inline PackMount& stateOf( pod::Mount& mount ) { return uf::userdata::get<PackMount>( mount.userdata ); }
 	// a mount's current reader; the async thread reads while uf::pack::replace swaps it
 	std::mutex readersMutex;
 	inline std::shared_ptr<uf::pack::Reader> readerOf( pod::Mount& mount ) {
@@ -722,7 +722,7 @@ pod::Mount uf::pack::mount( const uf::stl::string& uri, const std::shared_ptr<Re
 	mount.prefix = prefix;
 	mount.path = ( reader->filename().empty() ? FMT_FORMAT( "{}", (const void*) reader.get() ) : reader->filename() ) + "#" + root;
 	mount.priority = priority;
-	mount.userdata = uf::pointeredUserdata::create<PackMount>( PackMount{ reader, root.empty() || root.back() == '/' ? root : root + "/", path.empty() || path.back() == '/' ? path : path + "/" } );
+	mount.userdata = uf::userdata::create<PackMount>( PackMount{ reader, root.empty() || root.back() == '/' ? root : root + "/", path.empty() || path.back() == '/' ? path : path + "/" } );
 	mount.exists = ::pack_exists;
 	mount.size = ::pack_size;
 	mount.mtime = ::pack_mtime;
@@ -933,7 +933,7 @@ namespace {
 	struct Collecting {
 		std::shared_ptr<uf::pack::Collector> collector;
 	};
-	inline uf::pack::Collector& collectorOf( pod::Mount& mount ) { return *uf::pointeredUserdata::get<Collecting>( mount.userdata ).collector; }
+	inline uf::pack::Collector& collectorOf( pod::Mount& mount ) { return *uf::userdata::get<Collecting>( mount.userdata ).collector; }
 
 	size_t collect_write( pod::Mount& mount, const uf::stl::string& file, const void* data, size_t size ) {
 		auto& collector = collectorOf( mount );
@@ -960,7 +960,7 @@ pod::Mount uf::pack::collect( const uf::stl::string& uri, const std::shared_ptr<
 	mount.prefix = prefix;
 	mount.path = FMT_FORMAT( "collecting#{}", (const void*) collector.get() );
 	mount.priority = 0;
-	mount.userdata = uf::pointeredUserdata::create<Collecting>( Collecting{ collector } );
+	mount.userdata = uf::userdata::create<Collecting>( Collecting{ collector } );
 	mount.exists = ::collect_exists;
 	mount.write = ::collect_write;
 	mount.mkdir = ::collect_mkdir;

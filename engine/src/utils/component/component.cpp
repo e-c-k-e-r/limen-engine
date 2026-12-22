@@ -74,15 +74,15 @@ uf::Component::~Component() {
 	this->destroyComponents();
 }
 
-pod::PointeredUserdata uf::Component::addComponent( pod::PointeredUserdata& userdata ) {
+pod::Userdata uf::Component::addComponent( pod::Userdata& userdata ) {
 	pod::Component::id_t id = userdata.type;
 	componentsChanged();
 	pod::Component& component = this->m_container[id];
 	component.id = id;
-	component.userdata = uf::pointeredUserdata::copy( userdata );
+	component.userdata = uf::userdata::copy( uf::component::memoryPool, userdata ); // the pool destroyComponents frees it into
 	return component.userdata;
 }
-pod::PointeredUserdata uf::Component::moveComponent( pod::PointeredUserdata& userdata ) {
+pod::Userdata uf::Component::moveComponent( pod::Userdata& userdata ) {
 	pod::Component::id_t id = userdata.type;
 	componentsChanged();
 	std::swap( this->m_container[id].userdata, userdata );
@@ -101,15 +101,7 @@ void uf::Component::destroyComponents() {
 	componentsChanged();
 	for ( auto& kv : this->m_container ) {
 		pod::Component& component = kv.second;
-		uf::pointeredUserdata::destroy(uf::component::memoryPool, component.userdata);
+		uf::userdata::destroy(uf::component::memoryPool, component.userdata);
 	}
 	this->m_container.clear();
-}
-
-#include <uf/utils/serialize/serializer.h>
-// override serializers
-template<>
-uf::Serializer uf::Serializer::toBase64( const pod::Component& input ) {
-	uf::Serializer serialized;
-	return serialized;
 }

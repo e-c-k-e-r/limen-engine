@@ -383,16 +383,16 @@ namespace {
 	}
 
 	bool vfs_exists( pod::Mount& mount, const uf::stl::string& file ){
-		auto& state = uf::pointeredUserdata::get<ZipMountState>( mount.userdata );
+		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
 		return state.entries.find(file) != state.entries.end();
 	};
 	size_t vfs_size( pod::Mount& mount, const uf::stl::string& file ){
-		auto& state = uf::pointeredUserdata::get<ZipMountState>( mount.userdata );
+		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
 		auto it = state.entries.find(file);
 		return (it != state.entries.end()) ? it->second.uncompressedSize : 0;
 	};
 	bool vfs_read( pod::Mount& mount, const uf::stl::string& file, uf::stl::vector<uint8_t>& buffer ){
-		auto& state = uf::pointeredUserdata::get<ZipMountState>( mount.userdata );
+		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
 		auto it = state.entries.find( file );
 		if ( it == state.entries.end() ) return false;
 
@@ -411,7 +411,7 @@ namespace {
 	};
 	uf::stl::vector<uf::stl::string> vfs_list( pod::Mount& mount, const uf::stl::string& dir, const uf::stl::string& extension = "", bool recursive = false ) {
 		uf::stl::vector<uf::stl::string> files;
-		auto& state = uf::pointeredUserdata::get<ZipMountState>( mount.userdata );
+		auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
 
 		for ( const auto& [filepath, entry] : state.entries ) {
 			if ( !dir.empty() && !filepath.starts_with(dir) ) continue;
@@ -430,7 +430,7 @@ namespace {
 	}
 
 	pod::File vfs_open(pod::Mount& mount, const uf::stl::string& file) {
-		auto& state = uf::pointeredUserdata::get<ZipMountState>(mount.userdata);
+		auto& state = uf::userdata::get<ZipMountState>(mount.userdata);
 		auto it = state.entries.find(file);
 		if (it == state.entries.end()) return pod::File{};
 
@@ -479,14 +479,14 @@ pod::Mount ext::zlib::createZipMount( const uf::stl::string& uri, uf::stl::vecto
 	mount.prefix = prefix;
 	mount.path = path;
 	mount.priority = priority;
-	mount.userdata = uf::pointeredUserdata::create<ZipMountState>();
+	mount.userdata = uf::userdata::create<ZipMountState>();
 	mount.exists = ::vfs_exists;
 	mount.size = ::vfs_size;
 	mount.read = ::vfs_read;
 	mount.list = ::vfs_list;
 	mount.open = ::vfs_open;
 	
-	auto& state = uf::pointeredUserdata::get<ZipMountState>( mount.userdata );
+	auto& state = uf::userdata::get<ZipMountState>( mount.userdata );
 	state.buffer = buffer;
 	ext::zlib::directory( state.buffer, state.entries );
 

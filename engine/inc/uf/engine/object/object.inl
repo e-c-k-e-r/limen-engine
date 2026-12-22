@@ -52,6 +52,6 @@ void uf::Object::queueHook( const K& name, const V& p, float d ) {
 	} else {
 		queue.name = name;
 	}
-	if constexpr ( std::is_same_v<std::decay_t<V>, pod::Hook::userdata_t> ) queue.userdata.copy( p ); // made already (a script's, a description's)
+	if constexpr ( std::is_same_v<std::decay_t<V>, pod::Hook::userdata_t> ) queue.userdata = p; // made already (a script's, a description's)
 	else queue.userdata = uf::Hooks::payload( p );
 }
