@@ -329,3 +329,83 @@ TEST(Property_AShapeIsItsJsonsStructure, {
 	menus["dialogue"] = "/gui/dialogue.json";
 	EXPECT_TRUE( limen::property::shape::of( codec, &menus ) != one );
 })
+
+namespace {
+	// every kind of container a property can be, each with what its codec does to it pinned: its JSON, its packed bytes, its shape, its files
+	struct Every {
+		limen::stl::vector<float> floats = { 1.5f, -2.0f };
+		limen::stl::vector<limen::stl::string> names = { "a.png", "b.png" };
+		limen::stl::vector<Box> boxes = { Box{}, Box{ { 2, 3, 4 }, "lava" } };
+		int32_t fixed[3] = { 7, 8, 9 };
+		limen::stl::map<limen::stl::string, pod::Vector3f> points = { { "b", { 1, 2, 3 } }, { "a", { 4, 5, NAN } } };
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<int32_t>> lists = { { "y", { 1, -2 } }, { "x", {} }, { "z", { 3 } } };
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> textures = { { "albedo.png", "diffuse.png" }, { "normal.png", "bump.png" } };
+		std::pair<float, limen::stl::string> pair = { 0.25f, "half.png" };
+		std::optional<int32_t> some = 5;
+		std::optional<pod::Vector2f> none;
+		Box box = { { 9, 9, 9 }, "glass" };
+		limen::stl::vector<limen::stl::vector<float>> nested = { { 1 }, { 2, 3 } };
+		static const limen::property::Table& properties() {
+			using Self = Every;
+			static const auto table = limen::property::table<Self>( "every", {
+				LIMEN_PROPERTY( floats, "floats", "" ), LIMEN_PROPERTY( names, "names", "" ).file(), LIMEN_PROPERTY( boxes, "boxes", "" ),
+				LIMEN_PROPERTY( fixed, "fixed", "" ), LIMEN_PROPERTY( points, "points", "" ), LIMEN_PROPERTY( lists, "lists", "" ),
+				LIMEN_PROPERTY( textures, "textures", "" ).file( limen::property::Property::STRINGS | limen::property::Property::KEYS ),
+				LIMEN_PROPERTY( pair, "pair", "" ).file(), LIMEN_PROPERTY( some, "some", "" ), LIMEN_PROPERTY( none, "none", "" ),
+				LIMEN_PROPERTY( box, "box", "" ), LIMEN_PROPERTY( nested, "nested", "" ),
+			} );
+			return table;
+		}
+	};
+	limen::stl::string hexOf( const limen::stl::vector<uint8_t>& bytes ) {
+		limen::stl::string out;
+		for ( const auto b : bytes ) out += FMT_FORMAT( "{:02x}", b );
+		return out;
+	}
+}
+
+// what each container's codec makes of it, as it made it before the codecs shared one implementation a kind: the same JSON, packed bytes,
+// shapes and files; and each read back the same
+TEST(Property_EveryContainerIsWrittenPackedAndHashedAsItWas, {
+	const auto& table = Every::properties();
+	Every every;
+	ext::json::Value json;
+	limen::property::save( table, &every, json, true );
+	const limen::stl::string text = ext::json::encode( json, ext::json::EncodingSettings{ .encoding = "json" } );
+	// (each by its codec: packAll packs what differs from the defaults, which this is)
+	limen::stl::writer writer;
+	for ( const auto& property : table.properties ) property.codec->pack( property.in( &every ), writer );
+	const limen::stl::string packed = ::hexOf( writer.data() );
+	size_t shapes = 0;
+	limen::stl::string files;
+	for ( const auto& property : table.properties ) {
+		limen::hash( shapes, property.name, limen::property::shape::of( *property.codec, property.in( &every ) ) );
+		limen::property::filesIn( property, property.in( &every ), [&]( const limen::stl::string& file ) { files += file + ";"; } );
+	}
+	EXPECT_EQ( text, limen::stl::string( R"({"box":{"kind":"glass","max":[9.0,9.0,9.0]},"boxes":[{"kind":"water","max":[1.0,1.0,1.0]},{"kind":"lava","max":[2.0,3.0,4.0]}],)"
+		R"("fixed":[7,8,9],"floats":[1.5,-2.0],"lists":{"x":[],"y":[1,-2],"z":[3]},"names":["a.png","b.png"],"nested":[[1.0],[2.0,3.0]],"none":null,)"
+		R"("pair":[0.25,"half.png"],"points":{"a":[4.0,5.0,null],"b":[1.0,2.0,3.0]},"some":5,"textures":{"albedo.png":"diffuse.png","normal.png":"bump.png"}})" ) );
+	EXPECT_EQ( packed, limen::stl::string( "020000000000c03f000000c00205612e706e6705622e706e6702000219e3a2d70c00000040000040400000804043e213d905046c6176610e1012"
+		"020161000000000080400000a0400000c07f016200000000803f0000004000004040030178000179020203017a0106020a616c6265646f2e706e670b646966667573652e706e67"
+		"0a6e6f726d616c2e706e670862756d702e706e670000000000803e0868616c662e706e67010a000219e3a2d70c00001041000010410000104143e213d90605676c6173730201"
+		"000000803f020000000000004000004040" ) );
+	EXPECT_EQ( files, limen::stl::string( "a.png;b.png;albedo.png;diffuse.png;normal.png;bump.png;half.png;" ) );
+#if !LIMEN_ENV_DREAMCAST
+	EXPECT_EQ( shapes, (size_t) 8193239222306862756ull ); // (a 64-bit hash)
+#endif
+	// read back from its JSON and from its bytes: what does not come back equal, as before (and packed again, the same bytes)
+	Every fromJson, fromBytes;
+	fromJson.floats.clear(); fromJson.points.clear(); fromJson.some.reset(); fromJson.box.kind = "";
+	limen::property::load( table, &fromJson, json );
+	limen::stl::reader reader( writer.data() );
+	limen::stl::string unequal;
+	for ( const auto& property : table.properties ) {
+		EXPECT_TRUE( property.codec->unpack( property.in( &fromBytes ), reader ) );
+		if ( !property.codec->equal( property.in( &fromJson ), property.in( &every ) ) ) unequal += "json " + property.name + ";";
+		if ( !property.codec->equal( property.in( &fromBytes ), property.in( &every ) ) ) unequal += "bytes " + property.name + ";";
+	}
+	EXPECT_EQ( unequal, limen::stl::string( "json points;" ) ); // (a map's new entry is its type's default: a component written null reads as 0, not unset)
+	limen::stl::writer again;
+	for ( const auto& property : table.properties ) property.codec->pack( property.in( &fromBytes ), again );
+	EXPECT_EQ( ::hexOf( again.data() ), packed );
+})

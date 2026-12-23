@@ -154,15 +154,15 @@ namespace limen {
 		template<> struct CodecOf<limen::WorldRegionBehavior::Streaming> {
 			using T = limen::WorldRegionBehavior::Streaming;
 			static Codec make() { Codec c = { Kind::OTHER, "bool or auto",
-				[]( void* f, const ext::json::Value& j ) {
+				[]( const Codec&, void* f, const ext::json::Value& j ) {
 					if ( j.is_string() ) { if ( j.get<limen::stl::string>() != "auto" ) return false; *(T*) f = T::AUTO; return true; }
 					if ( !j.is_boolean() && !j.is_number() ) return false;
 					*(T*) f = ( j.is_boolean() ? j.get<bool>() : j.get<double>() != 0 ) ? T::ON : T::OFF;
 					return true;
 				},
-				[]( const void* f, ext::json::Value& j ) { const T v = *(const T*) f; if ( v == T::AUTO ) j = "auto"; else j = v == T::ON; },
-				[]( const void* a, const void* b ) { return *(const T*) a == *(const T*) b; }, nullptr, &packed<T>, &unpacked<T> };
-				c.shape = []( const void* f ) -> size_t { return *(const T*) f == T::AUTO ? shape::STRING : shape::BOOL; };
+				[]( const Codec&, const void* f, ext::json::Value& j ) { const T v = *(const T*) f; if ( v == T::AUTO ) j = "auto"; else j = v == T::ON; },
+				[]( const Codec&, const void* a, const void* b ) { return *(const T*) a == *(const T*) b; }, nullptr, &packed<T>, &unpacked<T> };
+				c.shapes = []( const Codec&, const void* f ) -> size_t { return *(const T*) f == T::AUTO ? shape::STRING : shape::BOOL; };
 				return c; }
 		};
 	}

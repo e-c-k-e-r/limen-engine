@@ -240,20 +240,20 @@ namespace limen {
 // links as JSON, through linkOf and jsonOf
 template<> struct limen::property::CodecOf<limen::io::Link> {
 	static Codec make() { Codec c = { Kind::OTHER, "link",
-		[]( void* f, const ext::json::Value& j ) { return limen::io::linkOf( j, *(limen::io::Link*) f ); },
-		[]( const void* f, ext::json::Value& j ) { j = limen::io::jsonOf( *(const limen::io::Link*) f ); },
-		[]( const void* a, const void* b ) { return *(const limen::io::Link*) a == *(const limen::io::Link*) b; }, &assignWhole<limen::io::Link>,
-		[]( const void* f, limen::stl::writer& w ) {
+		[]( const Codec&, void* f, const ext::json::Value& j ) { return limen::io::linkOf( j, *(limen::io::Link*) f ); },
+		[]( const Codec&, const void* f, ext::json::Value& j ) { j = limen::io::jsonOf( *(const limen::io::Link*) f ); },
+		[]( const Codec&, const void* a, const void* b ) { return *(const limen::io::Link*) a == *(const limen::io::Link*) b; }, &assignWhole<limen::io::Link>,
+		[]( const Codec&, const void* f, limen::stl::writer& w ) {
 			const auto& link = *(const limen::io::Link*) f;
 			bytes::put( w, link.relation ); bytes::put( w, link.target ); bytes::put( w, link.input ); bytes::put( w, link.parameter );
 			bytes::put( w, link.delay ); bytes::put( w, link.times );
 		},
-		[]( void* f, limen::stl::reader& r ) {
+		[]( const Codec&, void* f, limen::stl::reader& r ) {
 			auto& link = *(limen::io::Link*) f;
 			bytes::get( r, link.relation ); bytes::get( r, link.target ); bytes::get( r, link.input ); bytes::get( r, link.parameter );
 			bytes::get( r, link.delay );
 			return bytes::get( r, link.times );
 		} };
-		c.shape = []( const void* ) -> size_t { return shape::OBJECT; }; // the I/O section's rows are the same for every link
+		c.shapes = []( const Codec&, const void* ) -> size_t { return shape::OBJECT; }; // the I/O section's rows are the same for every link
 		return c; }
 };

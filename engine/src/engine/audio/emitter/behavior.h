@@ -91,17 +91,17 @@ namespace limen {
 
 template<> struct limen::property::CodecOf<limen::AudioEmitterBehavior::Volume> {
 	static Codec make() { Codec c = { Kind::OTHER, "number or mix",
-		[]( void* f, const ext::json::Value& j ) {
+		[]( const Codec&, void* f, const ext::json::Value& j ) {
 			auto& v = *(limen::AudioEmitterBehavior::Volume*) f;
 			if ( j.is_number() ) { v.value = (float) j.get<double>(); v.mix.clear(); return true; }
 			if ( j.is_string() ) { v.mix = j.get<limen::stl::string>(); v.value = NAN; return true; }
 			return false;
 		},
-		[]( const void* f, ext::json::Value& j ) { const auto& v = *(const limen::AudioEmitterBehavior::Volume*) f; if ( !v.mix.empty() ) j = v.mix; else if ( isUnset( v.value ) ) j = ext::json::Value(); else j = v.value; },
-		[]( const void* a, const void* b ) { const auto& x = *(const limen::AudioEmitterBehavior::Volume*) a; const auto& y = *(const limen::AudioEmitterBehavior::Volume*) b; return x.mix == y.mix && ( x.value == y.value || ( isUnset( x.value ) && isUnset( y.value ) ) ); },
+		[]( const Codec&, const void* f, ext::json::Value& j ) { const auto& v = *(const limen::AudioEmitterBehavior::Volume*) f; if ( !v.mix.empty() ) j = v.mix; else if ( isUnset( v.value ) ) j = ext::json::Value(); else j = v.value; },
+		[]( const Codec&, const void* a, const void* b ) { const auto& x = *(const limen::AudioEmitterBehavior::Volume*) a; const auto& y = *(const limen::AudioEmitterBehavior::Volume*) b; return x.mix == y.mix && ( x.value == y.value || ( isUnset( x.value ) && isUnset( y.value ) ) ); },
 		&assignWhole<limen::AudioEmitterBehavior::Volume>,
-		[]( const void* f, limen::stl::writer& w ) { const auto& v = *(const limen::AudioEmitterBehavior::Volume*) f; bytes::put( w, v.value ); bytes::put( w, v.mix ); },
-		[]( void* f, limen::stl::reader& r ) { auto& v = *(limen::AudioEmitterBehavior::Volume*) f; bytes::get( r, v.value ); return bytes::get( r, v.mix ); } };
-		c.shape = []( const void* f ) { const auto& v = *(const limen::AudioEmitterBehavior::Volume*) f; return v.mix.empty() ? shape::number( v.value ) : (size_t) shape::STRING; };
+		[]( const Codec&, const void* f, limen::stl::writer& w ) { const auto& v = *(const limen::AudioEmitterBehavior::Volume*) f; bytes::put( w, v.value ); bytes::put( w, v.mix ); },
+		[]( const Codec&, void* f, limen::stl::reader& r ) { auto& v = *(limen::AudioEmitterBehavior::Volume*) f; bytes::get( r, v.value ); return bytes::get( r, v.mix ); } };
+		c.shapes = []( const Codec&, const void* f ) { const auto& v = *(const limen::AudioEmitterBehavior::Volume*) f; return v.mix.empty() ? shape::number( v.value ) : (size_t) shape::STRING; };
 		return c; }
 };

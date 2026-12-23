@@ -14,28 +14,28 @@ namespace limen {
 		// optional values: the value's codec, null when unset; a set's null takes the fallback
 		template<typename T> struct CodecOf<Optional<T>> {
 			static Codec make() { Codec c = { codecOf<T>().kind, codecOf<T>().type,
-				[]( void* f, const ext::json::Value& j ) {
+				[]( const Codec&, void* f, const ext::json::Value& j ) {
 					auto& o = *(Optional<T>*) f;
 					if ( j.is_null() ) { o.set = false; return true; }
 					if ( !codecOf<T>().read( &o.value, j ) ) return false;
 					o.set = true;
 					return true;
 				},
-				[]( const void* f, ext::json::Value& j ) { const auto& o = *(const Optional<T>*) f; if ( o.set ) codecOf<T>().write( &o.value, j ); else j = ext::json::Value(); },
-				[]( const void* a, const void* b ) { const auto& x = *(const Optional<T>*) a; const auto& y = *(const Optional<T>*) b; return x.set == y.set && ( !x.set || codecOf<T>().equal( &x.value, &y.value ) ); },
-				[]( void* f, const void* fallback, const ext::json::Value& j ) {
+				[]( const Codec&, const void* f, ext::json::Value& j ) { const auto& o = *(const Optional<T>*) f; if ( o.set ) codecOf<T>().write( &o.value, j ); else j = ext::json::Value(); },
+				[]( const Codec&, const void* a, const void* b ) { const auto& x = *(const Optional<T>*) a; const auto& y = *(const Optional<T>*) b; return x.set == y.set && ( !x.set || codecOf<T>().equal( &x.value, &y.value ) ); },
+				[]( const Codec&, void* f, const void* fallback, const ext::json::Value& j ) {
 					auto& o = *(Optional<T>*) f;
 					const auto& d = *(const Optional<T>*) fallback;
 					if ( j.is_null() ) { o = d; return true; }
 					const auto& codec = codecOf<T>();
-					if ( !( codec.assign ? codec.assign( &o.value, &d.value, j ) : codec.read( &o.value, j ) ) ) return false;
+					if ( !( codec.assigns ? codec.assign( &o.value, &d.value, j ) : codec.read( &o.value, j ) ) ) return false;
 					o.set = true;
 					return true;
 				},
-				[]( const void* f, limen::stl::writer& w ) { const auto& o = *(const Optional<T>*) f; bytes::put( w, o.set ); if ( o.set ) codecOf<T>().pack( &o.value, w ); },
-				[]( void* f, limen::stl::reader& r ) { auto& o = *(Optional<T>*) f; bytes::get( r, o.set ); return !o.set || codecOf<T>().unpack( &o.value, r ); } };
-				c.shape = []( const void* f ) { const auto& o = *(const Optional<T>*) f; return o.set ? shape::of( codecOf<T>(), &o.value ) : (size_t) shape::NONE; };
-				c.files = []( const void* f, uint8_t files, const Found& found ) { const auto& o = *(const Optional<T>*) f; if ( const auto of = codecOf<T>().files; of && o.set ) of( &o.value, files, found ); };
+				[]( const Codec&, const void* f, limen::stl::writer& w ) { const auto& o = *(const Optional<T>*) f; bytes::put( w, o.set ); if ( o.set ) codecOf<T>().pack( &o.value, w ); },
+				[]( const Codec&, void* f, limen::stl::reader& r ) { auto& o = *(Optional<T>*) f; bytes::get( r, o.set ); return !o.set || codecOf<T>().unpack( &o.value, r ); } };
+				c.shapes = []( const Codec&, const void* f ) { const auto& o = *(const Optional<T>*) f; return o.set ? shape::of( codecOf<T>(), &o.value ) : (size_t) shape::NONE; };
+				c.names = []( const Codec&, const void* f, uint8_t files, const Found& found ) { const auto& o = *(const Optional<T>*) f; if ( const auto& of = codecOf<T>(); of.names && o.set ) of.files( &o.value, files, found ); };
 				return c; }
 		};
 	}

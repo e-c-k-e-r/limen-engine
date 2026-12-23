@@ -4,8 +4,11 @@
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/math/hash.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstring>
+#include <new>
 
 namespace {
 	// the value at a path, null if missing: indexing json would insert it
@@ -54,7 +57,7 @@ namespace {
 			if ( !unnamed( property, json, named ) ) return false;
 			value = &named;
 		}
-		if ( fallback && property.codec->assign ) return property.codec->assign( property.in( object ), property.in( fallback ), *value );
+		if ( fallback && property.codec->assigns ) return property.codec->assign( property.in( object ), property.in( fallback ), *value );
 		return property.codec->read( property.in( object ), *value );
 	}
 	ext::json::Value written( const limen::property::Property& property, const void* object ) {
@@ -121,7 +124,7 @@ void limen::property::save( const limen::property::Table& table, const void* obj
 namespace {
 	// copies `from`'s field into the object's: an assign of null takes the fallback, else a write then a read
 	void copied( const limen::property::Property& property, void* object, const void* from ) {
-		if ( property.codec->assign ) { property.codec->assign( property.in( object ), property.in( from ), ext::json::Value() ); return; }
+		if ( property.codec->assigns ) { property.codec->assign( property.in( object ), property.in( from ), ext::json::Value() ); return; }
 		ext::json::Value json;
 		property.codec->write( property.in( from ), json );
 		property.codec->read( property.in( object ), json );
@@ -281,7 +284,7 @@ limen::stl::string limen::property::set( const limen::property::Table& table, vo
 
 void limen::property::filesIn( const Property& property, const void* field, const Found& found ) {
 	if ( property.findFiles ) property.findFiles( field, found );
-	else if ( property.codec && property.codec->files ) property.codec->files( field, property.files, found );
+	else if ( property.codec && property.codec->names ) property.codec->files( field, property.files, found );
 }
 void limen::property::filesOf( const ext::json::Value& value, uint8_t files, const Found& found ) {
 	if ( value.is_string() ) { if ( files & Property::STRINGS ) found( value.as<limen::stl::string>() ); return; }
@@ -346,4 +349,218 @@ bool limen::property::unpackAll( const limen::property::Table& table, void* obje
 		}
 	}
 	return r.ok();
+}
+
+// the kinds' codecs: one implementation for every list, map and described struct, over what its type's ops block gives
+namespace {
+	// a temporary of a type, in place: a read or unpack fills it then moves it into the field, so a failure leaves the field as it was
+	struct Temporary {
+		const limen::property::kinds::Type& type;
+		alignas( std::max_align_t ) unsigned char storage[64];
+		void* at;
+		explicit Temporary( const limen::property::kinds::Type& t ) : type( t ),
+			at( t.size <= sizeof storage && t.align <= alignof( std::max_align_t ) ? (void*) storage : ::operator new( t.size, std::align_val_t( t.align ) ) ) { type.construct( at ); }
+		~Temporary() { type.destroy( at ); if ( at != (void*) storage ) ::operator delete( at, std::align_val_t( type.align ) ); }
+		Temporary( const Temporary& ) = delete;
+		Temporary& operator=( const Temporary& ) = delete;
+	};
+	// a map's entries in key order: what its bytes, shape and files go by, whatever the map's own order
+	struct Entry { const limen::stl::string* key; const void* value; };
+	limen::stl::vector<Entry> ordered( const limen::property::kinds::Map& ops, const void* map ) {
+		limen::stl::vector<Entry> out;
+		out.reserve( ops.size( map ) );
+		ops.each( map, []( void* context, const limen::stl::string& key, const void* value ) { ( (limen::stl::vector<Entry>*) context )->push_back( { &key, value } ); }, &out );
+		std::sort( out.begin(), out.end(), []( const Entry& a, const Entry& b ) { return *a.key < *b.key; } );
+		return out;
+	}
+}
+
+// each kind's functions take the codec and find their type's ops block in it
+namespace limen::property::kinds {
+	namespace {
+		// lists: a JSON array, packed as a count then each element
+		const List& listOps( const Codec& c ) { return *(const List*) c.ops; }
+		bool listRead( const Codec& c, void* field, const ext::json::Value& j ) {
+			if ( !j.is_array() ) return false;
+			const auto& ops = listOps( c );
+			::Temporary read( ops.type );
+			ops.resize( read.at, j.size() );
+			const auto& element = ops.element();
+			for ( size_t i = 0; i < j.size(); ++i ) if ( !element.read( ops.at( read.at, i ), j[i] ) ) return false;
+			ops.type.move( field, read.at );
+			return true;
+		}
+		void listWrite( const Codec& c, const void* field, ext::json::Value& j ) {
+			const auto& ops = listOps( c );
+			limen::property::emptyList( j );
+			const auto& element = ops.element();
+			const size_t n = ops.size( field );
+			for ( size_t i = 0; i < n; ++i ) element.write( ops.at( field, i ), j.emplace_back() );
+		}
+		bool listEqual( const Codec& c, const void* a, const void* b ) {
+			const auto& ops = listOps( c );
+			const size_t n = ops.size( a );
+			if ( n != ops.size( b ) ) return false;
+			const auto& element = ops.element();
+			for ( size_t i = 0; i < n; ++i ) if ( !element.equal( ops.at( a, i ), ops.at( b, i ) ) ) return false;
+			return true;
+		}
+		bool listAssign( const Codec& c, void* field, const void* fallback, const ext::json::Value& j ) {
+			if ( !j.is_null() ) return listRead( c, field, j );
+			listOps( c ).type.copy( field, fallback );
+			return true;
+		}
+		void listPack( const Codec& c, const void* field, limen::stl::writer& w ) {
+			const auto& ops = listOps( c );
+			const size_t n = ops.size( field );
+			w.varint( n );
+			const auto& element = ops.element();
+			for ( size_t i = 0; i < n; ++i ) element.pack( ops.at( field, i ), w );
+		}
+		bool listUnpack( const Codec& c, void* field, limen::stl::reader& r ) {
+			const auto& ops = listOps( c );
+			const size_t n = (size_t) r.varint();
+			if ( !r.ok() || n > r.remaining() ) return false; // each element is at least a byte
+			::Temporary read( ops.type );
+			ops.resize( read.at, n );
+			const auto& element = ops.element();
+			for ( size_t i = 0; i < n; ++i ) if ( !element.unpack( ops.at( read.at, i ), r ) ) return false;
+			ops.type.move( field, read.at );
+			return true;
+		}
+		size_t listShape( const Codec& c, const void* field ) {
+			const auto& ops = listOps( c );
+			const auto& element = ops.element();
+			return limen::property::shape::list( ops.size( field ), [&]( size_t i ) { return limen::property::shape::of( element, ops.at( field, i ) ); } );
+		}
+		void listNames( const Codec& c, const void* field, uint8_t files, const Found& found ) {
+			const auto& ops = listOps( c );
+			const auto& element = ops.element();
+			if ( !element.names ) return;
+			const size_t n = ops.size( field );
+			for ( size_t i = 0; i < n; ++i ) element.files( ops.at( field, i ), files, found );
+		}
+
+		// maps: a JSON object; packed as a count then each key and value in key order
+		const Map& mapOps( const Codec& c ) { return *(const Map*) c.ops; }
+		bool mapRead( const Codec& c, void* field, const ext::json::Value& j ) {
+			if ( !j.is_object() ) return false;
+			const auto& ops = mapOps( c );
+			::Temporary read( ops.type );
+			const auto& element = ops.element();
+			for ( const auto& [ key, value ] : ( (const ext::json::base_value&) j ).items() ) if ( !element.read( ops.emplace( read.at, key ), (const ext::json::Value&) value ) ) return false;
+			ops.type.move( field, read.at );
+			return true;
+		}
+		void mapWrite( const Codec& c, const void* field, ext::json::Value& j ) {
+			const auto& ops = mapOps( c );
+			j = ext::json::Value();
+			static_cast<ext::json::base_value&>( j ) = ext::json::base_value::object();
+			struct Context { const Codec& element; ext::json::Value& json; } context{ ops.element(), j };
+			ops.each( field, []( void* c, const limen::stl::string& key, const void* value ) { auto& context = *(Context*) c; context.element.write( value, context.json[key] ); }, &context );
+		}
+		bool mapEqual( const Codec& c, const void* a, const void* b ) {
+			const auto& ops = mapOps( c );
+			if ( ops.size( a ) != ops.size( b ) ) return false;
+			struct Context { const Map& ops; const Codec& element; const void* other; bool same; } context{ ops, ops.element(), b, true };
+			ops.each( a, []( void* c, const limen::stl::string& key, const void* value ) {
+				auto& context = *(Context*) c;
+				if ( !context.same ) return;
+				const void* found = context.ops.find( context.other, key );
+				if ( !found || !context.element.equal( value, found ) ) context.same = false;
+			}, &context );
+			return context.same;
+		}
+		bool mapAssign( const Codec& c, void* field, const void* fallback, const ext::json::Value& j ) {
+			if ( !j.is_null() ) return mapRead( c, field, j );
+			mapOps( c ).type.copy( field, fallback );
+			return true;
+		}
+		void mapPack( const Codec& c, const void* field, limen::stl::writer& w ) {
+			const auto& ops = mapOps( c );
+			const auto entries = ::ordered( ops, field );
+			w.varint( entries.size() );
+			const auto& element = ops.element();
+			for ( const auto& entry : entries ) { w.string( *entry.key ); element.pack( entry.value, w ); }
+		}
+		bool mapUnpack( const Codec& c, void* field, limen::stl::reader& r ) {
+			const auto& ops = mapOps( c );
+			const size_t n = (size_t) r.varint();
+			if ( !r.ok() || n > r.remaining() ) return false;
+			::Temporary read( ops.type );
+			const auto& element = ops.element();
+			for ( size_t i = 0; i < n; ++i ) { auto key = r.string(); if ( !r.ok() || !element.unpack( ops.emplace( read.at, key ), r ) ) return false; }
+			ops.type.move( field, read.at );
+			return true;
+		}
+		size_t mapShape( const Codec& c, const void* field ) {
+			const auto& ops = mapOps( c );
+			size_t seed = limen::property::shape::OBJECT;
+			const auto& element = ops.element();
+			for ( const auto& entry : ::ordered( ops, field ) ) limen::hash( seed, *entry.key, limen::property::shape::of( element, entry.value ) );
+			return seed;
+		}
+		// its keys when they are files, its values' strings when they are
+		void mapNames( const Codec& c, const void* field, uint8_t files, const Found& found ) {
+			const auto& ops = mapOps( c );
+			const auto& element = ops.element();
+			for ( const auto& entry : ::ordered( ops, field ) ) {
+				if ( files & Property::KEYS ) found( *entry.key );
+				if ( element.names ) element.files( entry.value, files & Property::STRINGS, found );
+			}
+		}
+
+		// a struct with its own table: a JSON object, absent properties unchanged; packed as its table packs
+		const Object& objectOps( const Codec& c ) { return *(const Object*) c.ops; }
+		bool objectRead( const Codec& c, void* field, const ext::json::Value& j ) {
+			if ( !j.is_object() ) return false;
+			limen::property::load( objectOps( c ).table(), field, j );
+			return true;
+		}
+		void objectWrite( const Codec& c, const void* field, ext::json::Value& j ) {
+			j = ext::json::Value();
+			limen::property::save( objectOps( c ).table(), field, j, true );
+		}
+		bool objectEqual( const Codec& c, const void* a, const void* b ) {
+			for ( const auto& property : objectOps( c ).table().properties ) if ( !property.codec->equal( property.in( a ), property.in( b ) ) ) return false;
+			return true;
+		}
+		bool objectAssign( const Codec& c, void* field, const void* fallback, const ext::json::Value& j ) {
+			if ( !j.is_null() ) return objectRead( c, field, j );
+			objectOps( c ).copy( field, fallback );
+			return true;
+		}
+		void objectPack( const Codec& c, const void* field, limen::stl::writer& w ) { limen::property::packAll( objectOps( c ).table(), field, w ); }
+		bool objectUnpack( const Codec& c, void* field, limen::stl::reader& r ) { return limen::property::unpackAll( objectOps( c ).table(), field, r ); }
+		size_t objectShape( const Codec& c, const void* field ) {
+			size_t seed = limen::property::shape::OBJECT;
+			for ( const auto& property : objectOps( c ).table().properties ) limen::hash( seed, property.name, limen::property::shape::of( *property.codec, property.in( field ) ) );
+			return seed;
+		}
+		void objectNames( const Codec& c, const void* field, uint8_t, const Found& found ) {
+			for ( const auto& property : objectOps( c ).table().properties ) limen::property::filesIn( property, property.in( field ), found ); // by its own flags
+		}
+	}
+
+	Codec codecOf( const List& ops ) {
+		Codec c = { Kind::LIST, "list", &listRead, &listWrite, &listEqual, &listAssign, &listPack, &listUnpack };
+		c.shapes = &listShape;
+		c.names = &listNames;
+		c.ops = &ops;
+		return c;
+	}
+	Codec codecOf( const Map& ops ) {
+		Codec c = { Kind::OTHER, "map", &mapRead, &mapWrite, &mapEqual, &mapAssign, &mapPack, &mapUnpack };
+		c.shapes = &mapShape;
+		c.names = &mapNames;
+		c.ops = &ops;
+		return c;
+	}
+	Codec codecOf( const Object& ops ) {
+		Codec c = { Kind::OTHER, "object", &objectRead, &objectWrite, &objectEqual, &objectAssign, &objectPack, &objectUnpack };
+		c.shapes = &objectShape;
+		c.names = &objectNames;
+		c.ops = &ops;
+		return c;
+	}
 }

@@ -64,7 +64,7 @@ namespace {
 				path.rank = (uint16_t) rank;
 				path.index = (uint16_t) index;
 				path.components = property.codec->components;
-				if ( property.codec->pack && property.codec->unpack ) r.paths.emplace_back( path );
+				if ( property.codec->packs && property.codec->unpacks ) r.paths.emplace_back( path );
 				else { LIMEN_MSG_ERROR( "{} ({}): its codec has no bytes, no description says it", property.name, table.name ); }
 			}
 		}
@@ -79,7 +79,7 @@ namespace {
 				LIMEN_MSG_ERROR( "{} and {} have one hash: rename one", a.property->name, b.property->name );
 			}
 			// one name, one type: values are packed as the first table's
-			else if ( a.property->codec->pack != b.property->codec->pack ) {
+			else if ( !a.property->codec->sameType( *b.property->codec ) ) {
 			#if LIMEN_DEV_ENV
 				LIMEN_ASSERT_MSG( false, "{} is a {} in {} and a {} in {}", a.property->name, a.property->codec->type, a.binding->table->name, b.property->codec->type, b.binding->table->name );
 			#endif
@@ -439,7 +439,7 @@ bool limen::description::apply( const Value& value, const Path& path, void* fiel
 	auto reader = value.reader();
 	if ( !value.mask ) return codec.unpack( field, reader );
 	// only the masked components go over the field
-	if ( !codec.merge ) return false;
+	if ( !codec.merges ) return false;
 	Scratch scratch;
 	void* object = scratch.of( *path.binding->table );
 	if ( !codec.unpack( path.property->in( object ), reader ) ) return false;
@@ -452,7 +452,7 @@ limen::stl::string limen::description::set( limen::Entity& entity, const Value& 
 	const auto& path = *list.front();
 	const auto bound = limen::property::find( entity, path.property->name );
 	if ( !bound.binding ) return FMT_FORMAT( "it has no {}", path.property->name );
-	if ( bound.property->codec->pack != path.property->codec->pack ) return FMT_FORMAT( "its {} is another type", path.property->name );
+	if ( !bound.property->codec->sameType( *path.property->codec ) ) return FMT_FORMAT( "its {} is another type", path.property->name );
 	if ( !apply( value, path, bound.property->in( bound.object ) ) ) return FMT_FORMAT( "its {} could not be read", path.property->name );
 	if ( bound.binding->changed ) bound.binding->changed( entity, *bound.property );
 	return "";
@@ -461,7 +461,7 @@ void limen::description::filesOf( const Values& values, const limen::property::F
 	Scratch scratch;
 	for ( const auto& value : valuesOf( values ) ) {
 		const auto* p = ::pathOf( value.hash );
-		if ( !p || ( !p->property->findFiles && !p->property->codec->files ) ) continue; // names none
+		if ( !p || ( !p->property->findFiles && !p->property->codec->names ) ) continue; // names none
 		void* field = p->property->in( scratch.of( *p->binding->table ) );
 		if ( apply( value, *p, field ) ) limen::property::filesIn( *p->property, field, found );
 	}
@@ -920,7 +920,7 @@ namespace {
 		auto under = std::find_if( list.begin(), list.end(), [&]( const Record& r ) { return r.hash == record.hash; } );
 		if ( under == list.end() ) { list.emplace_back( record ); return; }
 		const auto* path = record.path;
-		if ( record.mask && path && path->property->codec->merge ) {
+		if ( record.mask && path && path->property->codec->merges ) {
 			Scratch scratch;
 			void* field = path->property->in( scratch.of( *path->binding->table ) );
 			const limen::description::Value below{ under->hash, under->mask, under->payload.data(), (uint32_t) under->payload.size() };
@@ -1039,7 +1039,7 @@ limen::description::Builder& limen::description::Builder::set( const limen::stl:
 		limen::description::put( m_draft.values, *p, field );
 		return *this;
 	}
-	if ( property.codec->pack != codec.pack ) { notes.messages.emplace_back( FMT_FORMAT( "{} is a {}, not a {}", name, property.codec->type, codec.type ) ); return *this; }
+	if ( !property.codec->sameType( codec ) ) { notes.messages.emplace_back( FMT_FORMAT( "{} is a {}, not a {}", name, property.codec->type, codec.type ) ); return *this; }
 	limen::description::put( m_draft.values, *p, value );
 	return *this;
 }

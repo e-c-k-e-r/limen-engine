@@ -211,7 +211,7 @@ namespace limen {
 		// a property as its layers set it, farthest first, over what `out` holds; false if none sets it or `out` is another type
 		template<typename T> bool read( const limen::stl::vector<const Description*>& layers, const limen::stl::string& name, T& out ) {
 			const auto* p = path( name );
-			if ( !p || p->property->codec->pack != limen::property::codecOf<T>().pack ) return false;
+			if ( !p || !p->property->codec->sameType( limen::property::codecOf<T>() ) ) return false;
 			bool any = false;
 			Value value;
 			for ( const auto* layer : layers ) if ( layer && find( layer->values, p->hash, value ) ) any = apply( value, *p, &out ) || any;

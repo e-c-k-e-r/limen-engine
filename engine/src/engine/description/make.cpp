@@ -42,7 +42,7 @@ namespace {
 	bool readInto( const limen::description::Value& value, const limen::property::Property& property, void* object ) {
 		const auto paths = limen::description::paths( value.hash );
 		if ( paths.empty() ) { auto reader = value.reader(); return !value.mask && property.codec->unpack( property.in( object ), reader ); }
-		if ( paths.front()->property->codec->pack != property.codec->pack ) return false;
+		if ( !paths.front()->property->codec->sameType( *property.codec ) ) return false;
 		return limen::description::apply( value, *paths.front(), property.in( object ) );
 	}
 

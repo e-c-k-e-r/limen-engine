@@ -837,7 +837,7 @@ namespace {
 		static const limen::property::Codec codec = []{
 			auto c = limen::property::codecOf<P>(); // for pack and equality
 			c.type = "params";
-			c.read = []( void* f, const ext::json::Value& j ) {
+			c.reads = []( const limen::property::Codec&, void* f, const ext::json::Value& j ) {
 				if ( !j.is_object() ) return false;
 				const auto number = []( const ext::json::base_value& v, double& out ) { if ( v.is_boolean() ) out = v.get<bool>() ? 1.0 : 0.0; else if ( v.is_number() ) out = v.get<double>(); else return false; return true; };
 				P read;
@@ -851,7 +851,7 @@ namespace {
 				*(P*) f = std::move( read );
 				return true;
 			};
-			c.write = []( const void* f, ext::json::Value& j ) {
+			c.writes = []( const limen::property::Codec&, const void* f, ext::json::Value& j ) {
 				j = ext::json::Value();
 				for ( const auto& [ key, values ] : *(const P*) f ) {
 					auto& at = j[key];
@@ -859,7 +859,7 @@ namespace {
 					else { limen::property::emptyList( at ); for ( const auto v : values ) at.emplace_back( v ); }
 				}
 			};
-			c.assign = []( void* f, const void* fallback, const ext::json::Value& j ) { if ( !j.is_null() ) return postParamsCodec().read( f, j ); *(P*) f = *(const P*) fallback; return true; };
+			c.assigns = []( const limen::property::Codec& c, void* f, const void* fallback, const ext::json::Value& j ) { if ( !j.is_null() ) return c.read( f, j ); *(P*) f = *(const P*) fallback; return true; };
 			return c;
 		}();
 		return codec;

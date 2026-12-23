@@ -97,7 +97,7 @@ namespace limen {
 		template<> struct CodecOf<limen::NavAgentBehavior::Stop> {
 			using T = limen::NavAgentBehavior::Stop;
 			static Codec make() { Codec c = { Kind::OTHER, "stop",
-				[]( void* f, const ext::json::Value& j ) {
+				[]( const Codec&, void* f, const ext::json::Value& j ) {
 					T stop;
 					if ( j.is_object() ) {
 						const bool from = j.contains( "from" ) && !j["from"].is_null(), to = j.contains( "to" ) && !j["to"].is_null();
@@ -109,24 +109,24 @@ namespace limen {
 					*(T*) f = stop;
 					return true;
 				},
-				[]( const void* f, ext::json::Value& j ) {
+				[]( const Codec&, const void* f, ext::json::Value& j ) {
 					const T& stop = *(const T*) f;
 					if ( !stop.timed ) { j = stop.place; return; }
 					j = ext::json::Value();
 					j["place"] = stop.place; j["from"] = stop.from; j["to"] = stop.to;
 				},
-				[]( const void* a, const void* b ) { const T& x = *(const T*) a; const T& y = *(const T*) b; return x.place == y.place && x.timed == y.timed && x.from == y.from && x.to == y.to; },
+				[]( const Codec&, const void* a, const void* b ) { const T& x = *(const T*) a; const T& y = *(const T*) b; return x.place == y.place && x.timed == y.timed && x.from == y.from && x.to == y.to; },
 				nullptr,
-				[]( const void* f, limen::stl::writer& w ) { const T& stop = *(const T*) f; bytes::put( w, stop.place ); bytes::put( w, stop.timed ); bytes::put( w, stop.from ); bytes::put( w, stop.to ); },
-				[]( void* f, limen::stl::reader& r ) { T& stop = *(T*) f; bytes::get( r, stop.place ); bytes::get( r, stop.timed ); bytes::get( r, stop.from ); return bytes::get( r, stop.to ); } };
-				c.shape = []( const void* f ) -> size_t { return ( (const T*) f )->timed ? shape::OBJECT : shape::STRING; };
+				[]( const Codec&, const void* f, limen::stl::writer& w ) { const T& stop = *(const T*) f; bytes::put( w, stop.place ); bytes::put( w, stop.timed ); bytes::put( w, stop.from ); bytes::put( w, stop.to ); },
+				[]( const Codec&, void* f, limen::stl::reader& r ) { T& stop = *(T*) f; bytes::get( r, stop.place ); bytes::get( r, stop.timed ); bytes::get( r, stop.from ); return bytes::get( r, stop.to ); } };
+				c.shapes = []( const Codec&, const void* f ) -> size_t { return ( (const T*) f )->timed ? shape::OBJECT : shape::STRING; };
 				return c; }
 		};
 		// "random", or { sociable, hardy, errands, curious, diligent, persona }
 		template<> struct CodecOf<limen::NavAgentBehavior::Personality> {
 			using T = limen::NavAgentBehavior::Personality;
 			static Codec make() { Codec c = { Kind::OTHER, "random or traits",
-				[]( void* f, const ext::json::Value& j ) {
+				[]( const Codec&, void* f, const ext::json::Value& j ) {
 					T p;
 					if ( j.is_string() ) { if ( j.get<limen::stl::string>() != "random" ) return false; p.random = true; }
 					else if ( j.is_object() ) {
@@ -138,7 +138,7 @@ namespace limen {
 					*(T*) f = p;
 					return true;
 				},
-				[]( const void* f, ext::json::Value& j ) {
+				[]( const Codec&, const void* f, ext::json::Value& j ) {
 					const T& p = *(const T*) f;
 					j = ext::json::Value();
 					if ( p.random ) { j = "random"; return; }
@@ -146,25 +146,25 @@ namespace limen {
 					j["sociable"] = p.traits.sociable; j["hardy"] = p.traits.hardy; j["errands"] = p.traits.errands; j["curious"] = p.traits.curious; j["diligent"] = p.traits.diligent;
 					if ( !p.traits.persona.empty() ) j["persona"] = p.traits.persona;
 				},
-				[]( const void* a, const void* b ) {
+				[]( const Codec&, const void* a, const void* b ) {
 					const T& x = *(const T*) a; const T& y = *(const T*) b;
 					return x.random == y.random && x.weighted == y.weighted && x.traits.sociable == y.traits.sociable && x.traits.hardy == y.traits.hardy && x.traits.errands == y.traits.errands
 						&& x.traits.curious == y.traits.curious && x.traits.diligent == y.traits.diligent && x.traits.persona == y.traits.persona;
 				},
 				&assignWhole<T>,
-				[]( const void* f, limen::stl::writer& w ) {
+				[]( const Codec&, const void* f, limen::stl::writer& w ) {
 					const T& p = *(const T*) f;
 					bytes::put( w, p.random ); bytes::put( w, p.weighted );
 					bytes::put( w, p.traits.sociable ); bytes::put( w, p.traits.hardy ); bytes::put( w, p.traits.errands ); bytes::put( w, p.traits.curious ); bytes::put( w, p.traits.diligent );
 					bytes::put( w, p.traits.persona );
 				},
-				[]( void* f, limen::stl::reader& r ) {
+				[]( const Codec&, void* f, limen::stl::reader& r ) {
 					T& p = *(T*) f;
 					bytes::get( r, p.random ); bytes::get( r, p.weighted );
 					bytes::get( r, p.traits.sociable ); bytes::get( r, p.traits.hardy ); bytes::get( r, p.traits.errands ); bytes::get( r, p.traits.curious ); bytes::get( r, p.traits.diligent );
 					return bytes::get( r, p.traits.persona );
 				} };
-				c.shape = []( const void* f ) -> size_t {
+				c.shapes = []( const Codec&, const void* f ) -> size_t {
 					const T& p = *(const T*) f;
 					if ( p.random || !p.weighted ) return p.random ? shape::STRING : shape::NONE;
 					size_t seed = shape::OBJECT; // traits, with a persona or not
