@@ -15,7 +15,7 @@
 #include <limen/utils/text/world.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/quaternion.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/init/init.h>
@@ -288,7 +288,7 @@ namespace {
 			auto* queue = limen::agent::queue();
 			if ( !queue ) return "no queue planner (an agent with `brain.model` and no other planner makes it)";
 			if ( arguments[0] == "plans" ) {
-				for ( const auto& pending : queue->pending() ) out << "#" << pending.first << " " << pending.second.agent << "\n" << pending.second.summary << "\n" << pending.second.tools.serialize() << "\n";
+				for ( const auto& pending : queue->pending() ) out << "#" << pending.first << " " << pending.second.agent << "\n" << pending.second.summary << "\n" << ext::json::encode( pending.second.tools ) << "\n";
 				return out.str().empty() ? "nothing is asked" : out.str();
 			}
 			if ( arguments.size() < 3 ) return "agent reply <id> <action> [key=value ...], agent reply <id> fail <why>";
@@ -308,10 +308,10 @@ namespace {
 				if ( arguments[0] != std::to_string( i ) && agent.name() != arguments[0] ) continue;
 				auto& metadata = agent.getComponent<limen::NavAgentBehavior::State>();
 				auto context = contextOf( agent, metadata );
-				if ( arguments[1] == "tools" ) return limen::agent::standard().tools( context ).serialize();
+				if ( arguments[1] == "tools" ) return ext::json::encode( limen::agent::standard().tools( context ) );
 				if ( arguments[1] == "act" ) {
 					if ( arguments.size() < 3 ) return "agent <index|name> act <action> [key=value ...]";
-					limen::Serializer given; limen::stl::string key;
+					ext::json::Value given; limen::stl::string key;
 					for ( size_t k = 3; k < arguments.size(); ++k ) {
 						const auto eq = arguments[k].find( '=' );
 						if ( eq != limen::stl::string::npos ) { key = arguments[k].substr( 0, eq ); given[key] = arguments[k].substr( eq + 1 ); }

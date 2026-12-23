@@ -37,7 +37,7 @@ namespace ext {
 			} descriptor;
 
 			struct Metadata {
-				limen::Serializer json;
+				ext::json::Value json;
 				
 				limen::stl::string pipeline = "";
 				limen::stl::string type = "";
@@ -131,14 +131,14 @@ namespace ext {
 			Buffer& getStorageBuffer( const limen::stl::string& name );
 			const Buffer& getStorageBuffer( const limen::stl::string& name ) const;
 			
-			limen::Serializer getUniformJson( const limen::stl::string& name, bool cache = true );
+			ext::json::Value getUniformJson( const limen::stl::string& name, bool cache = true );
 			ext::opengl::userdata_t getUniformUserdata( const limen::stl::string& name, const ext::json::Value& payload );
 			inline bool updateUniform( const limen::stl::string& name, const ext::json::Value& payload ) {
 				if ( !hasUniform(name) ) return false;
 				return updateUniform( name, getUniformUserdata( name, payload ) );
 			}
 
-			limen::Serializer getStorageJson( const limen::stl::string& name, bool cache = true );
+			ext::json::Value getStorageJson( const limen::stl::string& name, bool cache = true );
 			ext::opengl::userdata_t getStorageUserdata( const limen::stl::string& name, const ext::json::Value& payload );
 
 		#if LIMEN_USE_OPENGL_FIXED_FUNCTION

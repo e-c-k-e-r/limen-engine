@@ -3,7 +3,7 @@
 
 #include <limen/engine/gui/panel.h>
 #include <limen/engine/object/behavior.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/io/file.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/utils/init/init.h>

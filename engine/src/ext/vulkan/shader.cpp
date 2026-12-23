@@ -38,15 +38,15 @@ ext::json::Value ext::vulkan::definitionToJson(/*const*/ ext::json::Value& defin
 	ext::json::Value member;
 	// is object
 	if ( !ext::json::isNull(definition["members"]) ) {
-		ext::json::forEach(definition["members"], [&](/*const*/ ext::json::Value& value){
+		for ( auto& value : definition["members"] ) {
 			limen::stl::string key = limen::string::split(value["name"].as<limen::stl::string>(), " ").back();
 			member[key] = ext::vulkan::definitionToJson(value);
-		});
+		}
 	// is primitive
 	} else if ( !ext::json::isNull(definition["value"]) ) {
 		// is array of structs
 		if ( definition["struct"].as<bool>() ) {
-			ext::json::forEach(definition["value"], [&](/*const*/ ext::json::Value& value){
+			for ( auto& value : definition["value"] ) {
 				ext::json::Value parsed;
 				parsed["name"] = definition["name"];
 				parsed["size"] = definition["size"];
@@ -54,7 +54,7 @@ ext::json::Value ext::vulkan::definitionToJson(/*const*/ ext::json::Value& defin
 				parsed["members"] = value;
 				parsed = ext::vulkan::definitionToJson(parsed);
 				member.emplace_back(parsed);
-			});
+			}
 		} else {
 			member = definition["value"];
 		}
@@ -71,80 +71,6 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 	uint8_t* byteBufferStart = byteBuffer;
 	uint8_t* byteBufferEnd = byteBuffer + bufferLen;
 
-#if LIMEN_JSON_NLOHMANN_ORDERED
-	// JSON is ordered, we can just push directly
-#define LIMEN_SHADER_TRACK_NAMES 0
-#if LIMEN_SHADER_TRACK_NAMES
-	limen::stl::vector<limen::stl::string> variableName;	
-#endif
-	std::function<void(const ext::json::Value&)> parse = [&]( const ext::json::Value& value ){
-		// is array or object
-	#if LIMEN_SHADER_TRACK_NAMES
-		if ( ext::json::isObject(value) ) {
-			ext::json::forEach(value, [&]( const limen::stl::string& name, const ext::json::Value& member ){
-			#if LIMEN_SHADER_TRACK_NAMES
-				variableName.emplace_back(name);
-			#endif
-				parse(member);
-			});
-			#if LIMEN_SHADER_TRACK_NAMES
-				if ( !variableName.empty() ) variableName.pop_back();
-			#endif
-			return;
-		}
-		if ( ext::json::isArray(value) ) {
-			ext::json::forEach(value, [&]( size_t i, const ext::json::Value& element ){
-				variableName.emplace_back(FMT_FORMAT("[{}]", i));
-				parse(element);
-			});
-			#if LIMEN_SHADER_TRACK_NAMES
-				if ( !variableName.empty() ) variableName.pop_back();
-			#endif
-			return;
-		}
-	#else
-		if ( ext::json::isArray(value) || ext::json::isObject(value) ) {
-			ext::json::forEach(value, parse);
-			return;
-		}
-	#endif
-	#if LIMEN_SHADER_TRACK_NAMES
-		limen::stl::string path = limen::string::join(variableName, ".");
-		path = limen::string::replace( path, ".[", "[" );
-		//VK_VALIDATION_MESSAGE("[" << (byteBuffer - byteBufferStart) << " / "<< (byteBufferEnd - byteBuffer) <<"]\tInserting: " << path << " = " << value.dump());
-	#endif
-		// is strictly an int
-		if ( value.is<int>(true) ) {
-			size_t size = sizeof(int32_t);
-			auto get = value.as<int32_t>();
-			limen::stl::memcpy( byteBuffer, &get, size );
-			byteBuffer += size;
-		// is strictly an unsigned int
-		} else if ( value.is<size_t>(true) ) {
-			size_t size = sizeof(uint32_t);
-			auto get = value.as<uint32_t>();
-			limen::stl::memcpy( byteBuffer, &get, size );
-			byteBuffer += size;
-		// is strictly a float
-		} else if ( value.is<float>(true) ) {
-			size_t size = sizeof(float);
-			auto get = value.as<float>();
-			limen::stl::memcpy( byteBuffer, &get, size );
-			byteBuffer += size;
-		}
-	#if LIMEN_SHADER_TRACK_NAMES
-		if ( !variableName.empty() ) variableName.pop_back();
-	#endif
-	};
-#if LIMEN_SHADER_TRACK_NAMES
-	//VK_VALIDATION_MESSAGE("Updating {} in {}", name, filename);
-//	VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
-#endif
-	parse(payload);
-#if LIMEN_SHADER_TRACK_NAMES
-//	VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
-#endif
-#else
 	auto pushValue = [&]( const limen::stl::string& primitive, const ext::json::Value& input ){
 		if ( primitive == "bool" ) {
 			size_t size = sizeof(bool); // v["size"].as<size_t>();
@@ -240,10 +166,10 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 	#endif
 		// is object
 		if ( !ext::json::isNull(definition["members"]) ) {
-			ext::json::forEach(definition["members"], [&](const ext::json::Value& member){
+			for ( const auto& member : definition["members"] ) {
 				limen::stl::string key = limen::string::split(member["name"].as<limen::stl::string>(), " ").back();
 				parseDefinition(input[key], member);
-			});
+			}
 		// is array or primitive
 		} else if ( !ext::json::isNull(definition["value"]) ) {
 			// is object
@@ -268,13 +194,13 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 			}
 			// is array
 			else if ( ext::json::isArray(input) ) {
-				ext::json::forEach( input, [&]( size_t i, const ext::json::Value& value){
+				for ( size_t i = 0; i < input.size(); ++i ) {
 				#if LIMEN_SHADER_TRACK_NAMES
 					variableName.emplace_back(FMT_FORMAT("[{}]", i));
 					SKIP_ADD = true;
 				#endif
 					parseDefinition(input[i], definition);
-				});
+				}
 			}
 			// is primitive
 			else {
@@ -298,7 +224,6 @@ ext::vulkan::userdata_t ext::vulkan::jsonToUserdata( const ext::json::Value& pay
 	parseDefinition(payload, definitions);
 #if LIMEN_SHADER_TRACK_NAMES
 	//VK_VALIDATION_MESSAGE("Iterator: " << (void*) byteBuffer << "\t" << (void*) byteBufferEnd << "\t" << (byteBufferEnd - byteBuffer));
-#endif
 #endif
 	return userdata;
 }
@@ -355,7 +280,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const limen::
 	#if LIMEN_SHADER_PARSE_AS_JSON
 		std::function<ext::json::Value(spirv_cross::TypeID)> parseMembers = [&]( spirv_cross::TypeID type_id ) {
 			auto parseMember = [&]( auto type_id ){
-				limen::Serializer payload;
+				ext::json::Value payload;
 				
 				auto type = comp.get_type(type_id);
 
@@ -418,7 +343,7 @@ void ext::vulkan::Shader::initialize( ext::vulkan::Device& device, const limen::
 				payload["value"] = value;
 				return payload;
 			};
-			limen::Serializer payload = ext::json::array();
+			ext::json::Value payload = ext::json::array();
 			const auto& type = comp.get_type(type_id);
 			if ( type.member_types.empty() ) {
 				payload = parseMember( type_id );

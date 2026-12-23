@@ -22,7 +22,7 @@
 bool client::ready = false;
 bool client::terminated = false;
 std::unique_ptr<limen::Window> client::window;
-limen::Serializer client::config;
+ext::json::Value client::config;
 
 namespace {
 	limen::stl::string windowMode = "windowed"; // what window.mode the window is in, which a change leaves

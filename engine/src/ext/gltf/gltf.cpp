@@ -14,7 +14,7 @@
 #include <limen/utils/string/ext.h>
 
 #include <limen/utils/thread/thread.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/image/atlas.h>
 #include <limen/utils/string/hash.h>
 #include <limen/utils/mesh/grid.h>

@@ -11,7 +11,7 @@
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/transform.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/renderer/renderer.h>
 #include <limen/utils/memory/unordered_map.h>
 #include "../player/camera/behavior.h"
@@ -100,7 +100,7 @@ namespace {
 	ext::json::Value emptyArray() {
 		ext::json::Value value;
 	#if defined(LIMEN_JSON_USE_NLOHMANN)
-		static_cast<ext::json::base_value&>( value ) = ext::json::base_value::array();
+		value = ext::json::Value::array();
 	#else
 		value = ext::json::array();
 	#endif
@@ -109,7 +109,7 @@ namespace {
 	// the json decoder throws on non json, which aborts without exceptions, so check first
 	bool validJson( const limen::stl::string& text ) {
 	#if defined(LIMEN_JSON_USE_NLOHMANN)
-		return nlohmann::json::accept( text.c_str(), true );
+		return ext::json::Value::accept( text.c_str(), true );
 	#else
 		return true;
 	#endif
@@ -344,7 +344,7 @@ bool limen::demo::load( pod::Demo& demo, const limen::stl::string& requested, li
 	limen::stl::string text;
 	if ( !readText( found, text ) ) return fail( error, "cannot read " + found );
 	if ( !validJson( text ) ) return fail( error, found + ": not valid JSON" );
-	limen::Serializer serializer( text );
+	ext::json::Value serializer = ext::json::decode( text );
 	if ( !fromJson( demo, serializer, error ) ) { if ( error ) *error = found + ": " + *error; return false; }
 	if ( demo.name.empty() ) {
 		auto leaf = found.substr( found.rfind( '/' ) == limen::stl::string::npos ? 0 : found.rfind( '/' ) + 1 );
@@ -354,7 +354,7 @@ bool limen::demo::load( pod::Demo& demo, const limen::stl::string& requested, li
 }
 
 bool limen::demo::save( const pod::Demo& demo, const limen::stl::string& path ) {
-	return writeText( path, limen::Serializer( limen::demo::toJson( demo ) ).serialize( ext::json::EncodingSettings{ .pretty = false } ) );
+	return writeText( path, ext::json::encode( limen::demo::toJson( demo ), ext::json::EncodingSettings{ .pretty = false } ) );
 }
 
 // the session
@@ -630,7 +630,7 @@ namespace {
 		}
 		json["segments"] = segments;
 		const limen::stl::string path = demosDirectory() + "/bench_" + session.demo.name + "_" + timestamp() + ".json";
-		text += writeText( path, limen::Serializer( json ).serialize( ext::json::EncodingSettings{ .pretty = true } ) ) ? "written to " + path : "could not write " + path;
+		text += writeText( path, ext::json::encode( json, ext::json::EncodingSettings{ .pretty = true } ) ) ? "written to " + path : "could not write " + path;
 		return text;
 	}
 

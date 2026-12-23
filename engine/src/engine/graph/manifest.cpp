@@ -320,19 +320,19 @@ namespace {
 		if ( v.is_array() ) return v.empty();
 		if ( !v.is_object() ) return false;
 		bool any = false;
-		ext::json::forEach( v, [&]( const ext::json::Value& member, bool& stop ) { stop = any = !::blank( member ); } );
+		for ( const auto& member : v ) if ( ( any = !::blank( member ) ) ) break;
 		return !any;
 	}
 	// drops blank members recursively; array elements stay in place
 	void lean( ext::json::Value& json ) {
-		if ( json.is_array() ) { ext::json::forEach( json, []( ext::json::Value& element ) { ::lean( element ); } ); return; }
+		if ( json.is_array() ) { for ( auto& element : json ) ::lean( element ); return; }
 		if ( !json.is_object() ) return;
 		limen::stl::vector<limen::stl::string> left;
-		ext::json::forEach( json, [&]( const limen::stl::string& key, ext::json::Value& member ) {
+		for ( auto&& [ key, member ] : json.items() ) {
 			::lean( member );
 			if ( ::blank( member ) ) left.emplace_back( key );
-		});
-		for ( const auto& key : left ) ( (ext::json::base_value&) json ).erase( key );
+		}
+		for ( const auto& key : left ) json.erase( key );
 	}
 	// everything in original survives in written, descriptions aside: nothing is lost by packing it as bytes
 	bool covers( const ext::json::Value& written, const ext::json::Value& original ) {
@@ -340,10 +340,10 @@ namespace {
 		if ( original.is_object() ) {
 			if ( !written.is_object() ) return false;
 			bool all = true;
-			ext::json::forEach( original, [&]( const limen::stl::string& key, const ext::json::Value& member, bool& stop ) {
-				if ( key == "imported" || key == "description" ) return;
-				stop = !( all = ::covers( ::at( written, key.c_str() ), member ) );
-			});
+			for ( const auto& [ key, member ] : original.items() ) {
+				if ( key == "imported" || key == "description" ) continue;
+				if ( !( all = ::covers( ::at( written, key.c_str() ), member ) ) ) break;
+			}
 			return all;
 		}
 		if ( original.is_array() ) {
@@ -352,7 +352,7 @@ namespace {
 			return true;
 		}
 		if ( original.is_number() && written.is_number() && ( original.is_number_float() || written.is_number_float() ) ) return (float) original.as<double>( 0 ) == (float) written.as<double>( 0 ); // compared as floats
-		return (const ext::json::base_value&) original == (const ext::json::base_value&) written;
+		return original == written;
 	}
 
 	using Description = limen::description::Description;
@@ -443,8 +443,8 @@ bool limen::graph::readManifest( const limen::stl::string& filename, Manifest& m
 		if ( refused ) *refused = true;
 		return false;
 	}
-	limen::Serializer serializer;
-	if ( !serializer.readFromFile( filename ) ) return false;
+	ext::json::Value serializer;
+	if ( !ext::json::read( filename, serializer ) ) return false;
 	const ext::json::Value& json = serializer;
 	// refused: written before nodes were descriptions, which would lose its import description and unbaked state; or with its names under its key
 	const auto& nodes = ::at( json, "nodes" );

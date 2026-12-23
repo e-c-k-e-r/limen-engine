@@ -22,7 +22,7 @@ namespace {
 #include <set>
 #include <map>
 
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 PFN_vkCmdSetCheckpointNV ext::vulkan::vkCmdSetCheckpointNV = NULL; // = reinterpret_cast<PFN_vkCreateRayTracingPipelinesKHR>(vkGetDeviceProcAddr(device, "vkCreateRayTracingPipelinesKHR"));
 PFN_vkGetQueueCheckpointDataNV ext::vulkan::vkGetQueueCheckpointDataNV = NULL; // = reinterpret_cast<PFN_vkCreateRayTracingPipelinesKHR>(vkGetDeviceProcAddr(device, "vkCreateRayTracingPipelinesKHR"));
@@ -1588,7 +1588,7 @@ void ext::vulkan::Device::createLogicalDevice( const limen::stl::vector<VkPhysic
 		const ext::json::Value features = retrieveDeviceFeatures( *this );
 		VK_VALIDATION_MESSAGE("{}", features.dump());
 		ext::vulkan::Enabled payload;
-		ext::json::forEach( features, [&]( const limen::stl::string& name, const ext::json::Value& feature ){ if ( feature["enabled"].as<bool>( false ) ) payload.names.emplace_back( name ); } );
+		for ( const auto& [ name, feature ] : features.items() ) if ( feature["enabled"].as<bool>( false ) ) payload.names.emplace_back( name );
 		limen::hook::call("vulkan:Device.FeaturesEnabled", payload);
 	}
 }

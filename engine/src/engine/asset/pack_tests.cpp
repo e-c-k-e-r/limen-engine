@@ -1,7 +1,7 @@
 // packs, `test Pack`: entries read back as added, alone and mounted as their source folder
 #include <limen/engine/asset/pack.h>
 #include <limen/engine/description/description.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/tests/tests.h>
@@ -170,16 +170,16 @@ TEST(Pack_AMountedPackIsReadAsItsSourceFolder, {
 		EXPECT_TRUE( listed == limen::stl::vector<limen::stl::string>( { "graph.json", "meshes.bin", "meshes.min.bin", "sub/a.txt" } ) );
 		EXPECT_EQ( limen::vfs::list( "packtest://", ".bin", false ).size(), (size_t) 2 );
 
-		limen::Serializer read;
-		EXPECT_TRUE( read.readFromFile( "packtest://graph.json" ) );
+		ext::json::Value read;
+		EXPECT_TRUE( ext::json::read( "packtest://graph.json", read ) );
 		EXPECT_TRUE( read["name"].as<limen::stl::string>() == "packed" && read["n"].size() == 3 );
 	}
 	EXPECT_FALSE( limen::vfs::exists( "packtest://meshes.bin" ) ); // (unmounted)
 
 	// stored as msgpack, still read as graph.json
-	limen::Serializer source;
+	ext::json::Value source;
 	source["name"] = "binary";
-	const auto encoded = source.serialize( { "msgpack" } );
+	const auto encoded = ext::json::encode( source, { "msgpack" } );
 	limen::pack::Writer binary;
 	binary.add( "graph.json", encoded.data(), encoded.size(), limen::pack::Format::MSGPACK, limen::pack::Compression::LZ4 );
 	auto other = std::make_shared<limen::pack::Reader>();
@@ -187,8 +187,8 @@ TEST(Pack_AMountedPackIsReadAsItsSourceFolder, {
 	{
 		auto mounted = limen::vfs::mount( limen::pack::mount( "packtest://", other, "" ), true );
 		EXPECT_TRUE( limen::vfs::format( "packtest://graph.json" ) == "msgpack" );
-		limen::Serializer read;
-		EXPECT_TRUE( read.readFromFile( "packtest://graph.json" ) );
+		ext::json::Value read;
+		EXPECT_TRUE( ext::json::read( "packtest://graph.json", read ) );
 		EXPECT_TRUE( read["name"].as<limen::stl::string>() == "binary" );
 	}
 	std::filesystem::remove( limen::vfs::resolveBase( file ).c_str() );
@@ -226,8 +226,8 @@ TEST(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, {
 	EXPECT_EQ( limen::vfs::list( file, ".bin" ).size(), (size_t) 1 );
 	EXPECT_EQ( limen::vfs::write( file + "/new.bin", out.data(), out.size() ), (size_t) 0 ); // (read only)
 
-	limen::Serializer read;
-	EXPECT_TRUE( read.readFromFile( file + "/graph.json" ) );
+	ext::json::Value read;
+	EXPECT_TRUE( ext::json::read( file + "/graph.json", read ) );
 	EXPECT_TRUE( read["name"].as<limen::stl::string>() == "contained" );
 
 	EXPECT_TRUE( limen::pack::rootOf( file ) == file + "/graph.json" );
@@ -315,8 +315,8 @@ TEST(Pack_APackUnpacksIntoItsFolderAndPacksBack, {
 	writer.add( "pack.json", limen::pack::bytesOf( manifest ), limen::pack::Format::NATIVE );
 	EXPECT_TRUE( writer.write( file ) );
 	EXPECT_EQ( limen::pack::unpack( file, folder ), (size_t) 3 );
-	limen::Serializer json;
-	EXPECT_TRUE( json.readFromFile( folder + "/scene.json" ) );
+	ext::json::Value json;
+	EXPECT_TRUE( ext::json::read( folder + "/scene.json", json ) );
 	EXPECT_TRUE( json["assets"].size() == 1 && ( json["assets"][0].is<limen::stl::string>() ? json["assets"][0].as<limen::stl::string>() : json["assets"][0]["filename"].as<limen::stl::string>( "" ) ) == "./thing.lua" );
 	limen::pack::Manifest unpacked;
 	EXPECT_TRUE( limen::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" );
@@ -370,8 +370,8 @@ TEST(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, {
 		EXPECT_TRUE( limen::asset::readable( "scene://pack_test/world.glb" ) == "scene://pack_test/world/graph.json" );
 
 		EXPECT_TRUE( limen::pack::update( file, { { "scenes/pack_test/scene.json", R"({ "said": 2 })" } } ) );
-		limen::Serializer read;
-		EXPECT_TRUE( read.readFromFile( "scene://pack_test/scene.json" ) );
+		ext::json::Value read;
+		EXPECT_TRUE( ext::json::read( "scene://pack_test/scene.json", read ) );
 		EXPECT_EQ( read["said"].as<int>( 0 ), 2 );
 		EXPECT_TRUE( limen::vfs::exists( "scene://pack_test/world/meshes.bin" ) ); // (what was not written again is still in it)
 	}

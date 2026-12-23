@@ -220,7 +220,7 @@ TEST(Description_EveryShippedFileBuilds, {
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/property/entity.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 namespace {
 	// a test struct bound as a behavior's metadata is; a reload's changes are logged
@@ -257,13 +257,13 @@ TEST_WHEN(Description_NoEntityKeepsJson, !limen::scene::scenes.empty(), {
 	const auto visit = [&]( limen::Entity* entity ) {
 		if ( !entity ) return;
 		++entities;
-		if ( entity->hasComponent<limen::Serializer>() ) withJson.emplace_back( entity->name() );
+		if ( entity->hasComponent<ext::json::Value>() ) withJson.emplace_back( entity->name() );
 		if ( limen::description::originOf( *entity ) ) ++withOrigin;
 	};
 	visit( &scene );
 	scene.process( visit );
 	EXPECT_GT( withOrigin, (size_t) 0 );
-	EXPECT_TRUE( limen::description::originOf( own ) != nullptr && !own.hasComponent<limen::Serializer>() );
+	EXPECT_TRUE( limen::description::originOf( own ) != nullptr && !own.hasComponent<ext::json::Value>() );
 	for ( const auto& name : withJson ) LIMEN_EXPECT_( false, "EXPECT", "{} keeps JSON", name );
 	own.queueDeletion();
 })
@@ -376,7 +376,7 @@ TEST(Description_HotReloadSetsWhatChanged, {
 	EXPECT_EQ( ::changedNames().size(), (size_t) 2 );
 	if ( ::changedNames().size() == 2 ) { EXPECT_EQ( ::changedNames()[0], limen::stl::string( "zz reload.b" ) ); EXPECT_EQ( ::changedNames()[1], limen::stl::string( "zz reload.c" ) ); }
 	EXPECT_FLOAT_EQ( reloadable.a, 2.0f ); EXPECT_FLOAT_EQ( reloadable.b[1], 1.0f ); EXPECT_TRUE( reloadable.c.empty() );
-	EXPECT_FALSE( entity.hasComponent<limen::Serializer>() );
+	EXPECT_FALSE( entity.hasComponent<ext::json::Value>() );
 })
 
 // a layer over another description, a node's delta or an entry over its prefab's entity, makes no assets nor child files: listing them is refused as

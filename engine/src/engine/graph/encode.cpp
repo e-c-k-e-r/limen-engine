@@ -608,7 +608,7 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 		// packed: native bytes, graph.native read as graph.json
 		const auto bytes = saved.toBytes();
 		limen::io::write( limen::io::replace_extension( target, "native" ), bytes.data(), bytes.size() );
-	} else limen::Serializer( saved.toJson() ).writeToFile( target );
+	} else ext::json::write( target, saved.toJson() );
 
 	if ( packed ) {
 		limen::pack::Manifest manifest;

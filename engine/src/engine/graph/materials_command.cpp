@@ -7,7 +7,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/engine/ext.h>
 
 #include <algorithm>

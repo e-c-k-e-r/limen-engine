@@ -3348,8 +3348,8 @@ namespace {
 			const auto keysOf = []( const limen::stl::vector<uint8_t>& bytes ) { ext::json::Value keys; if ( !bytes.empty() ) { limen::stl::reader r( bytes.data(), bytes.size() ); limen::property::bytes::get( r, keys ); } return ext::json::isObject( keys ) ? keys : ext::json::Value( ext::json::object() ); };
 			const auto before = keysOf( a.pending ), after = keysOf( b.pending );
 			auto keys = keysOf( into.pending );
-			ext::json::forEach( after, [&]( const limen::stl::string& key, const ext::json::Value& value ) { if ( !before.contains( key ) || before[key] != value ) keys[key] = value; } );
-			ext::json::forEach( before, [&]( const limen::stl::string& key, const ext::json::Value& ) { if ( !after.contains( key ) && keys.contains( key ) ) ( (ext::json::base_value&) keys ).erase( key ); } );
+			for ( const auto& [ key, value ] : after.items() ) if ( !before.contains( key ) || before[key] != value ) keys[key] = value;
+			for ( const auto& [ key, value ] : before.items() ) if ( !after.contains( key ) && keys.contains( key ) ) keys.erase( key );
 			into.pending.clear();
 			if ( !keys.empty() ) { limen::stl::writer w( into.pending ); limen::property::bytes::put( w, keys ); }
 		}
@@ -3415,7 +3415,7 @@ namespace {
 	bool shapeLike( ext::json::Value& json, const ext::json::Value& text, const limen::stl::string& folder ) {
 		static const ext::json::Value none;
 		const auto member = []( const ext::json::Value& j, const char* key ) -> const ext::json::Value& { return ext::json::isObject( j ) && j.contains( key ) ? j[key] : none; };
-		const auto without = []( ext::json::Value& j, const char* key ) { if ( ext::json::isObject( j ) && j.contains( key ) ) ( (ext::json::base_value&) j ).erase( key ); };
+		const auto without = []( ext::json::Value& j, const char* key ) { if ( ext::json::isObject( j ) && j.contains( key ) ) j.erase( key ); };
 		if ( !ext::json::isObject( json ) ) return true;
 		if ( member( text, "metadata" ).is<limen::stl::string>() ) return false;
 		const auto from = [&]( const limen::stl::string& uri ) { return !folder.empty() && uri.size() > folder.size() && uri.starts_with( folder ) ? "./" + uri.substr( folder.size() ) : uri; };
@@ -3428,12 +3428,12 @@ namespace {
 			};
 			limen::stl::vector<limen::stl::string> textImports, jsonImports;
 			for ( const char* key : { "import", "include" } ) if ( member( text, key ).is<limen::stl::string>() ) textImports.emplace_back( imported( text[key] ) );
-			for ( const char* key : { "imports", "includes" } ) ext::json::forEach( member( text, key ), [&]( const ext::json::Value& name ) { if ( name.is<limen::stl::string>() ) textImports.emplace_back( imported( name ) ); } );
-			ext::json::forEach( member( json, "imports" ), [&]( const ext::json::Value& name ) { jsonImports.emplace_back( name.as<limen::stl::string>( "" ) ); } );
+			for ( const char* key : { "imports", "includes" } ) for ( const auto& name : member( text, key ) ) if ( name.is<limen::stl::string>() ) textImports.emplace_back( imported( name ) );
+			for ( const auto& name : member( json, "imports" ) ) jsonImports.emplace_back( name.as<limen::stl::string>( "" ) );
 			if ( jsonImports == textImports ) {
 				without( json, "imports" );
 				for ( const char* key : { "import", "include", "imports", "includes" } ) if ( !ext::json::isNull( member( text, key ) ) ) json[key] = text[key];
-			} else if ( json.contains( "imports" ) ) ext::json::forEach( json["imports"], [&]( ext::json::Value& name ) { name = from( name.as<limen::stl::string>( "" ) ); } );
+			} else if ( json.contains( "imports" ) ) for ( auto& name : json["imports"] ) name = from( name.as<limen::stl::string>( "" ) );
 		}
 		// assets: those the text has keep its spelling and place; new ones follow their predecessor
 		if ( ext::json::isArray( member( json, "assets" ) ) ) {
@@ -3441,10 +3441,10 @@ namespace {
 			limen::stl::vector<ext::json::Value> items( mine.size() );
 			limen::stl::vector<int64_t> where( mine.size(), -1 );
 			int64_t index = 0;
-			ext::json::forEach( member( text, "assets" ), [&]( const ext::json::Value& item ) {
+			for ( const auto& item : member( text, "assets" ) ) {
 				const auto& name = ext::json::isObject( item ) ? member( item, "filename" ) : item;
 				const int64_t at = index++;
-				if ( !name.is<limen::stl::string>() ) return;
+				if ( !name.is<limen::stl::string>() ) continue;
 				const auto uri = limen::io::resolveURI( name.as<limen::stl::string>(), folder );
 				for ( size_t i = 0; i < mine.size(); ++i ) {
 					if ( where[i] >= 0 || member( mine[i], "filename" ).as<limen::stl::string>( "" ) != uri ) continue;
@@ -3455,7 +3455,7 @@ namespace {
 					where[i] = at;
 					break;
 				}
-			});
+			}
 			limen::stl::vector<std::tuple<int64_t, int, size_t>> order; // text index or predecessor's, then new-after-old, then own index
 			int64_t after = -1;
 			for ( size_t i = 0; i < mine.size(); ++i ) {
@@ -3471,9 +3471,7 @@ namespace {
 		}
 		// system keys
 		limen::stl::vector<limen::stl::string> system;
-		ext::json::forEach( std::as_const( json ), [&]( const limen::stl::string& key, const ext::json::Value& ) {
-			if ( !limen::description::isField( key ) && ext::json::isNull( member( text, key.c_str() ) ) ) system.emplace_back( key );
-		});
+		for ( const auto& [ key, value ] : std::as_const( json ).items() ) if ( !limen::description::isField( key ) && ext::json::isNull( member( text, key.c_str() ) ) ) system.emplace_back( key );
 		for ( const auto& key : system ) { json["system"][key] = json[key]; without( json, key.c_str() ); }
 		// axis-angle rotation
 		if ( ext::json::isObject( member( member( text, "transform" ), "rotation" ) ) && !ext::json::isNull( member( member( json, "transform" ), "orientation" ) ) ) {
@@ -3488,9 +3486,9 @@ namespace {
 			without( transform, "orientation" );
 		}
 		bool ok = true;
-		if ( ext::json::isObject( member( json, "entities" ) ) ) ext::json::forEach( json["entities"], [&]( const limen::stl::string& key, ext::json::Value& entity ) { ok = ::shapeLike( entity, member( member( text, "entities" ), key.c_str() ), folder ) && ok; } );
+		if ( ext::json::isObject( member( json, "entities" ) ) ) for ( auto&& [ key, entity ] : json["entities"].items() ) ok = ::shapeLike( entity, member( member( text, "entities" ), key.c_str() ), folder ) && ok;
 		const auto& nodes = member( member( member( text, "metadata" ), "graph" ), "nodes" );
-		if ( ext::json::isObject( member( member( member( json, "metadata" ), "graph" ), "nodes" ) ) ) ext::json::forEach( json["metadata"]["graph"]["nodes"], [&]( const limen::stl::string& key, ext::json::Value& node ) { ok = ::shapeLike( node, member( nodes, key.c_str() ), folder ) && ok; } );
+		if ( ext::json::isObject( member( member( member( json, "metadata" ), "graph" ), "nodes" ) ) ) for ( auto&& [ key, node ] : json["metadata"]["graph"]["nodes"].items() ) ok = ::shapeLike( node, member( nodes, key.c_str() ), folder ) && ok;
 		return ok;
 	}
 	// the pack the scene was loaded from, which saves write into; "" if none
@@ -4064,7 +4062,7 @@ namespace {
 		const auto lower = limen::string::lowercase( key );
 		const bool colour = lower.find( "color" ) != limen::stl::string::npos || lower.find( "colour" ) != limen::stl::string::npos;
 		bool numbers = ext::json::isArray( value ) && 2 <= value.size() && value.size() <= 4;
-		if ( numbers ) ext::json::forEach( value, [&]( const ext::json::Value& member ) { numbers = numbers && member.is<double>( true ); } );
+		if ( numbers ) for ( const auto& member : value ) numbers = numbers && member.is<double>( true );
 		if ( value.is<bool>() ) widget = ::addPanel( *row, R"({ "kind": "checkbox", "dock": "left" })" );
 		else if ( value.is<int64_t>( true ) ) widget = ::addPanel( *row, R"({ "kind": "number", "integer": true, "speed": 0.25, "dock": "fill" })" );
 		else if ( value.is<double>( true ) ) { widget = ::addPanel( *row, R"({ "kind": "number", "dock": "fill" })" ); ( (limen::gui::Number*) widget )->speed = std::max( 0.001f, std::fabs( value.as<float>( 0.0f ) ) * 0.01f ); }
@@ -4094,7 +4092,7 @@ namespace {
 			} else if ( !ext::json::isNull( member ) ) ::field( into, key, member, path, depth, owner, rows ); // null: never written by a behavior
 			path.pop_back();
 		};
-		if ( ext::json::isObject( value ) ) ext::json::forEach( value, [&]( const limen::stl::string& key, const ext::json::Value& member ) { one( key, member ); } );
+		if ( ext::json::isObject( value ) ) for ( const auto& [ key, member ] : value.items() ) one( key, member );
 		else if ( ext::json::isArray( value ) ) {
 			const size_t shown = std::min<size_t>( value.size(), 64 );
 			for ( size_t i = 0; i < shown; ++i ) one( std::to_string( i ), value[i] );
@@ -4124,7 +4122,7 @@ namespace {
 	bool numbersOf( const ext::json::Value& value ) {
 		if ( !ext::json::isArray( value ) || value.size() < 2 || value.size() > 4 ) return false;
 		bool numbers = true;
-		ext::json::forEach( value, [&]( const ext::json::Value& member ) { numbers = numbers && ( member.is<double>( true ) || ext::json::isNull( member ) ); } );
+		for ( const auto& member : value ) numbers = numbers && ( member.is<double>( true ) || ext::json::isNull( member ) );
 		return numbers;
 	}
 	// a property's choices: its values, or the first name per value of a named one (a sun is a directional light)
@@ -4338,7 +4336,7 @@ namespace {
 			value = link.delay; field( "delay", "delay", true, value, NULL, 1, "seconds it waits" );
 			value = link.times; field( "times", "times", true, value, NULL, 2, "how many times it fires (-1: always)" );
 			auto* remove = ::addPanel( *one, R"({ "kind": "button", "text": "Remove", "dock": "top", "margin": [ 0, 0, 0, 3 ] })" );
-			remove->on( "click", [change, i]( limen::gui::Panel&, const limen::gui::Event& ) { change( [&]( ext::json::Value& list ) { if ( i < list.size() ) ( (ext::json::base_value&) list ).erase( i ); } ); } );
+			remove->on( "click", [change, i]( limen::gui::Panel&, const limen::gui::Event& ) { change( [&]( ext::json::Value& list ) { if ( i < list.size() ) list.erase( i ); } ); } );
 			one->arrange();
 		}
 		auto* add = ::addPanel( *section, R"({ "kind": "button", "text": "Add link", "dock": "top", "margin": [ 0, 0, 0, 3 ] })" );
@@ -5618,7 +5616,7 @@ namespace {
 		if ( json ) widget->on( "submit", [name]( limen::gui::Panel& p, const limen::gui::Event& ) {
 			ext::json::Value value;
 			const auto text = ( (limen::gui::Entry&) p ).text;
-			if ( !nlohmann::json::accept( text, true ) ) { ::settingsTab.result = "error: " + name + " is JSON"; return; }
+			if ( !ext::json::Value::accept( text, true ) ) { ::settingsTab.result = "error: " + name + " is JSON"; return; }
 			::setSetting( name, ext::json::decode( value, text ) );
 		} );
 		else if ( widget->kind == "dropdown" ) widget->on( "change", [name]( limen::gui::Panel& p, const limen::gui::Event& e ) {

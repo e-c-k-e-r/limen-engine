@@ -179,6 +179,9 @@
 #endif
 
 #define LIMEN_CONVERSION_TO_CACHE 1
+// a load also writes what it converted into cache:// (a JSON file as msgpack.lz4, an image as .dtex, a sound as .adp) and reads it back after:
+// off, the editor's export makes what a disc needs (kept for when it is wanted again)
+#define LIMEN_IMPLICIT_CACHE 0
 
 #if LIMEN_DEBUG
 	#include <limen/utils/io/fmt.h>

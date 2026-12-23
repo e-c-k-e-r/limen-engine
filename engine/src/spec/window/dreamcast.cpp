@@ -22,6 +22,14 @@ INIT_MALLOCSTATS 	-- Enable a call to malloc_stats() right before shutdown
 
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS | INIT_EXPORT);
 
+// std::terminate's own handler names the exception's type, through libstdc++'s demangler: none are thrown here, so it only says it was called
+namespace __gnu_cxx {
+	void __verbose_terminate_handler() {
+		dbglog( DBG_CRITICAL, "terminate called\n" );
+		abort();
+	}
+}
+
 #if LIMEN_USE_ROMDISK
 	extern uint8 romdisk[];
 	KOS_INIT_ROMDISK(romdisk);
@@ -451,7 +459,7 @@ bool spec::dreamcast::Window::hasFocus() const {
 }
 
 
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 void spec::dreamcast::Window::bufferInputs() {
 	limen::Window::focused = true;
 

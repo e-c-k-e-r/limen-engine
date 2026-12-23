@@ -64,7 +64,7 @@ namespace ext {
 			limen::stl::vector<Shader> shaders;
 
 			struct Metadata {
-				limen::Serializer json;
+				ext::json::Value json;
 				bool autoInitializeUniformBuffers = true;
 				bool autoInitializeUniformUserdatas = false;
 				limen::stl::unordered_map<limen::stl::string, size_t> shaders;

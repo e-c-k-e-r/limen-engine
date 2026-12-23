@@ -2,7 +2,7 @@
 
 #include <limen/config.h>
 #include <limen/utils/memory/string.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/engine/property/property.h>
 
 namespace limen {

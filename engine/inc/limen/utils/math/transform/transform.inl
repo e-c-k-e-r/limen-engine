@@ -194,12 +194,12 @@ limen::stl::string /*LIMEN_API*/ limen::transform::toString( const pod::Transfor
 }
 
 template<typename T>
-ext::json::Value /*LIMEN_API*/ limen::transform::encode( const pod::Transform<T>& t, bool flatten, const ext::json::EncodingSettings& settings ) {
+ext::json::Value /*LIMEN_API*/ limen::transform::encode( const pod::Transform<T>& t, bool flatten ) {
 	pod::Transform<T> transform = flatten ? limen::transform::flatten(t) : t;
 	ext::json::Value json;
-	json["position"] = limen::vector::encode(transform.position, settings);
-	json["orientation"] = limen::vector::encode(transform.orientation, settings);
-	json["scale"] = limen::vector::encode(transform.scale, settings);
+	json["position"] = limen::vector::encode(transform.position);
+	json["orientation"] = limen::vector::encode(transform.orientation);
+	json["scale"] = limen::vector::encode(transform.scale);
 	return json;
 }
 

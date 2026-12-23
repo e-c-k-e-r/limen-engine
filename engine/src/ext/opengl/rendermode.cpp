@@ -7,7 +7,7 @@
 #include <limen/ext/opengl/graphic.h>
 
 #include <limen/ext/opengl/rendertarget.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/math/transform.h>
 
 #include <limen/ext/openvr/openvr.h>
@@ -19,7 +19,7 @@ const limen::stl::string ext::opengl::RenderMode::getType() const {
 	return "";
 }
 const limen::stl::string ext::opengl::RenderMode::getName() const {
-//	auto& metadata = *const_cast<limen::Serializer*>(&this->metadata);
+//	auto& metadata = *const_cast<ext::json::Value*>(&this->metadata);
 //	return metadata["name"].as<limen::stl::string>();
 	return metadata.name;
 }
@@ -30,7 +30,7 @@ ext::opengl::RenderTarget& ext::opengl::RenderMode::getRenderTarget( size_t i ) 
 	return renderTarget;
 }
 const limen::stl::string ext::opengl::RenderMode::getTarget() const {
-//	auto& metadata = *const_cast<limen::Serializer*>(&this->metadata);
+//	auto& metadata = *const_cast<ext::json::Value*>(&this->metadata);
 //	return metadata["target"].as<limen::stl::string>();
 	return metadata.target;
 }

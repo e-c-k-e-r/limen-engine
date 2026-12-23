@@ -1,5 +1,5 @@
 template<typename T>
-T limen::Object::loadChild( const limen::Serializer& json, bool initialize ) {
+T limen::Object::loadChild( const ext::json::Value& json, bool initialize ) {
 	// T is size_t
 	if ( TYPE(T) == TYPE(size_t) ) return this->loadChildUid(json, initialize);
 	// T is pointer

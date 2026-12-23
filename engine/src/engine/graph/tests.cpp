@@ -576,8 +576,8 @@ TEST(GraphTables_AnExportKeepsItsImportDescriptionAndIsReadBackTheSame, {
 	::plainly( written.import );
 	const auto path = ::saved( written.import );
 
-	limen::Serializer exported;
-	exported.readFromFile( path );
+	ext::json::Value exported;
+	ext::json::read( path, exported );
 	auto& imported = exported["imported"]["metadata"]["graph"];
 	EXPECT_TRUE( ext::json::isArray( imported["ik"] ) && imported["ik"].size() == 1 );
 	EXPECT_EQ( imported["renderer"]["cull mode"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
@@ -686,8 +686,8 @@ TEST(GraphDeltas_AnExportLeavesDeltasByIDToItsLoaderAndIsReadBackTheSame, {
 	::plainly( written.import );
 	const auto path = ::saved( written.import );
 
-	limen::Serializer exported;
-	exported.readFromFile( path );
+	ext::json::Value exported;
+	ext::json::read( path, exported );
 	EXPECT_FALSE( exported.contains( "imported" ) ); // no import description
 	EXPECT_FALSE( exported["nodes"][1]["description"]["transform"]["position"][1].as<float>( 0 ) == 1.0f ); // the importer's position, not the delta's
 
@@ -806,8 +806,8 @@ TEST(GraphExport_ItsImportDescriptionIsInItsExportAndIsReadBackTheSame, {
 	limen::description::load( limen::graph::layersOf( written.import ), limen::graph::importerTable(), &written.import.importer );
 	const auto path = ::saved( written.import );
 
-	limen::Serializer exported;
-	exported.readFromFile( path );
+	ext::json::Value exported;
+	ext::json::read( path, exported );
 	EXPECT_FALSE( exported.contains( "made" ) );
 	EXPECT_TRUE( ext::json::isObject( exported["imported"] ) );
 	EXPECT_FALSE( exported["imported"].contains( "exporter" ) );
@@ -936,8 +936,8 @@ TEST(GraphExport_ItsTargetPicksWhichVariantsItHas, {
 		limen::graph::ownModel( written.import ).images = { "checker" };
 		limen::image::load( written.resources().images["checker"].data, pixels, { 8, 8 }, 8, 4 );
 		const auto path = ::saved( written.import );
-		limen::Serializer exported;
-		exported.readFromFile( path );
+		ext::json::Value exported;
+		ext::json::read( path, exported );
 		EXPECT_EQ( exported["images"].size(), size_t(1) );
 		if ( exported["images"].size() != 1 ) continue;
 		const auto& image = exported["images"][0];
@@ -2305,8 +2305,8 @@ TEST(GraphManifest_ASavedGraphsManifestReadsBackTheSameFromEitherForm, {
 		const bool readJson = fromJson.fromJson( json );
 		const auto again = fromJson.toJson();
 		limen::stl::string differs; // the first of its members whose JSON is not read back the same
-		ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& member ) { if ( differs.empty() && ( !again.contains( key ) || (const ext::json::base_value&) again[key] != (const ext::json::base_value&) member ) ) differs = key; } );
-		LIMEN_EXPECT_( readJson && (const ext::json::base_value&) again == (const ext::json::base_value&) json, "EXPECT", "{}: its JSON made again from what it reads as is other JSON (`{}`)", uri, differs );
+		for ( const auto& [ key, member ] : json.items() ) if ( differs.empty() && ( !again.contains( key ) || again[key] != member ) ) differs = key;
+		LIMEN_EXPECT_( readJson && again == json, "EXPECT", "{}: its JSON made again from what it reads as is other JSON (`{}`)", uri, differs );
 		LIMEN_EXPECT_( fromJson.toBytes() == bytes, "EXPECT", "{}: its JSON reads as other bytes", uri );
 		limen::stl::vector<uint8_t> converted;
 		LIMEN_EXPECT_( limen::pack::encodeJson( "graph.json", json, uri, converted ) && converted == bytes, "EXPECT", "{}: its JSON is not packed as its bytes", uri );

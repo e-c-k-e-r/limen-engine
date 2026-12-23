@@ -4,7 +4,7 @@
 #include <limen/spec/window/window.h>
 #include <limen/utils/hook/hook.h>
 
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <sstream>
 
 bool spec::uni::Window::focused = false;

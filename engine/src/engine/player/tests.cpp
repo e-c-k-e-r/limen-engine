@@ -18,7 +18,7 @@
 namespace {
 	// a body of a shape and mass in a world of its own
 	template<typename T> pod::PhysicsBody& shaped( limen::physics::World& world, limen::Object& object, const T& shape, float mass ) { return limen::physics::initialize( limen::physics::create( world, object, mass ), shape ); }
-	limen::Serializer parsed( const char* text ) { limen::Serializer json; json.deserialize( limen::stl::string( text ) ); return json; }
+	ext::json::Value parsed( const char* text ) { ext::json::Value json; ext::json::decode( json, limen::stl::string( text ) ); return json; }
 }
 
 // a camera's limits are null where unset, [ null, -1, null ], its invert booleans; each is written back in the form it was read, a NaN as null (`test Player`)
@@ -37,7 +37,7 @@ TEST(Player_ACamerasLimitsAndInvertAreWrittenBackInTheFormTheyWereRead, {
 	EXPECT_NEAR( camera.eye.position.y, 0.75f, 1.0e-6f ); EXPECT_NEAR( camera.eye.scale.x, 1.0f, 1.0e-6f );
 	EXPECT_NEAR( camera.lens.fov, 90.0f, 1.0e-6f ); EXPECT_NEAR( camera.lens.clip.y, 0.0f, 1.0e-6f ); EXPECT_FALSE( camera.lens.ortho );
 
-	limen::Serializer saved;
+	ext::json::Value saved;
 	limen::property::save( camera, saved, true );
 	auto back = ::parsed( ext::json::encode( saved ).c_str() ); // as a file holds it
 	EXPECT_TRUE( back["camera"]["limit"]["minima"][0].is_null() );
@@ -127,7 +127,7 @@ TEST(Player_AMovementsSettingsAreReadAndItsFrictionIsItsBodys, {
 	limen::description::read( json, object );
 	EXPECT_NEAR( object.physics.friction, 0.9f, 1.0e-6f );
 
-	limen::Serializer saved;
+	ext::json::Value saved;
 	limen::property::save( movement, saved, true );
 	EXPECT_FALSE( saved.contains( "physics" ) );
 	EXPECT_NEAR( saved["movement"]["step"].as<float>( 0.0f ), 0.4f, 1.0e-6f );
@@ -148,7 +148,7 @@ TEST(Player_AModelsAndAUsesSettingsAreRead, {
 	limen::PlayerInteractionBehavior::State use;
 	limen::description::read( json, use );
 	EXPECT_NEAR( use.length, 2.5f, 1.0e-6f );
-	limen::Serializer saved;
+	ext::json::Value saved;
 	limen::property::save( use, saved, true );
 	EXPECT_NEAR( saved["use"]["length"].as<float>( 0.0f ), 2.5f, 1.0e-6f );
 })

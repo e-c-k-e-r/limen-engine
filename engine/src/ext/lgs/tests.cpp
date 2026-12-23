@@ -565,7 +565,7 @@ namespace {
 		dark.archetype = ::at( json, "archetype" ).as<limen::stl::string>( "Unknown" );
 		dark.tags = ::at( json, "class_tags" ).as<limen::stl::string>( "" );
 		dark.sound = ::at( ::at( json, "sound" ), "schema" ).as<limen::stl::string>( "" );
-		ext::json::forEach( ::at( json, "scripts" ), [&]( const ext::json::Value& script ) { dark.scripts.emplace_back( script.as<limen::stl::string>( "" ) ); } );
+		for ( const auto& script : ::at( json, "scripts" ) ) dark.scripts.emplace_back( script.as<limen::stl::string>( "" ) );
 		if ( const auto& door = ::at( json, "door" ); door.is_object() ) {
 			auto& parsed = dark.door.emplace();
 			parsed.rotating = ::at( door, "is_rotating" ).as<bool>( false );
@@ -593,7 +593,7 @@ namespace {
 		dark.ai = ::at( json, "ai" ).as<limen::stl::string>( "" );
 		dark.frob = ::at( ::at( json, "frob" ), "world" ).as<int32_t>( 0 );
 		const auto linksOf = [&]( const char* key, const char* id, limen::stl::vector<ext::lgs::DarkObject::Link>& out ) {
-			ext::json::forEach( ::at( json, key ), [&]( const ext::json::Value& from ) {
+			for ( const auto& from : ::at( json, key ) ) {
 				auto& link = out.emplace_back();
 				link.flavor = ::at( from, "flavor" ).as<limen::stl::string>( "" );
 				link.node = ::at( from, "target_node" ).as<limen::stl::string>( "" );
@@ -601,7 +601,7 @@ namespace {
 				link.speed = ::at( from, "speed" ).as<float>( 0.0f );
 				link.pause = ::at( from, "pause" ).as<float>( 0.0f );
 				link.limit = ::at( from, "limit" ).as<bool>( true );
-			} );
+			}
 		};
 		linksOf( "connections", "target_id", dark.links );
 		linksOf( "incoming_connections", "source_id", dark.from );

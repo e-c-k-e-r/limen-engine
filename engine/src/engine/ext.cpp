@@ -18,7 +18,7 @@
 #include <limen/utils/math/transform.h>
 #include <limen/utils/string/string.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/utils/image/image.h>
 #include <limen/utils/thread/thread.h>
@@ -71,7 +71,7 @@ bool limen::socketRequested = false;
 limen::stl::string limen::socketPath = "";
 limen::stl::string limen::rendererRequested = "";
 limen::stl::vector<limen::stl::string> limen::arguments;
-limen::Serializer limen::config;
+ext::json::Value limen::config;
 
 namespace {
 	struct {
@@ -147,10 +147,8 @@ namespace {
 	void printPool( const limen::MemoryPool& pool, const limen::stl::string& name ) {
 		if ( limen::memory_pool::size( pool ) <= 0 ) return;
 		LIMEN_MSG_DEBUG_IN(Memory, "{} pool:", name);
-		limen::Serializer json(limen::memory_pool::stats( pool, true ));
-		ext::json::forEach( json, [&]( const limen::stl::string& key, ext::json::Value& value ){
-			LIMEN_MSG_DEBUG_IN(Memory, "   {}: {}", key, value.as<limen::stl::string>() );
-		});
+		const auto json = ext::json::decode( limen::memory_pool::stats( pool, true ) );
+		for ( const auto& [ key, value ] : json.items() ) LIMEN_MSG_DEBUG_IN(Memory, "   {}: {}", key, value.as<limen::stl::string>() );
 	}
 }
 
@@ -198,22 +196,23 @@ namespace {
 		// (its binds input.sets.<set>.pad.<button>, its sticks' roles, their dead middle); rebound on any change
 		auto rebind = []{
 			const auto lines = []( const ext::json::Value& json, const limen::stl::string& prefix, limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>>& into ) {
-				ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& line ){
-					if ( ext::json::isObject( line ) ) ext::json::forEach( line, [&]( const limen::stl::string& button, const ext::json::Value& l ){ into.emplace_back( prefix + key + "." + button, l.as<limen::stl::string>( "" ) ); } );
+				for ( const auto& [ key, line ] : json.items() ) {
+					if ( ext::json::isObject( line ) ) for ( const auto& [ button, l ] : line.items() ) into.emplace_back( prefix + key + "." + button, l.as<limen::stl::string>( "" ) );
 					else into.emplace_back( prefix + key, line.as<limen::stl::string>( "" ) );
-				} );
+				}
 			};
 			limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> binds;
 			lines( limen::settings::get( "input.binds" ), "", binds );
 			limen::stl::vector<pod::BindingSet> sets;
-			ext::json::forEach( limen::settings::get( "input.sets" ), [&]( const limen::stl::string& name, const ext::json::Value& json ){
-				if ( !ext::json::isObject( json ) ) return;
+			const auto setsJson = limen::settings::get( "input.sets" );
+			for ( const auto& [ name, json ] : setsJson.items() ) {
+				if ( !ext::json::isObject( json ) ) continue;
 				auto& set = sets.emplace_back();
 				set.name = name;
 				if ( json.contains( "pad" ) ) lines( json["pad"], "pad.", set.binds );
-				if ( json.contains( "sticks" ) ) ext::json::forEach( json["sticks"], [&]( const limen::stl::string& role, const ext::json::Value& stick ){ set.sticks.emplace_back( role, stick.as<limen::stl::string>( "" ) ); } );
+				if ( json.contains( "sticks" ) ) for ( const auto& [ role, stick ] : json["sticks"].items() ) set.sticks.emplace_back( role, stick.as<limen::stl::string>( "" ) );
 				if ( json.contains( "deadzone" ) ) set.deadzone = json["deadzone"].as<float>( 0.0f );
-			} );
+			}
 			limen::inputs::bind( binds, sets, limen::settings::get( "input.pad.set" ).as<limen::stl::string>( "" ) );
 		};
 		rebind();
@@ -221,7 +220,8 @@ namespace {
 		{
 			// the binding set every pad binds by ("": each its own, chosen as it connects by what it has)
 			limen::stl::vector<limen::stl::string> names = { "" };
-			ext::json::forEach( limen::settings::get( "input.sets" ), [&]( const limen::stl::string& name, const ext::json::Value& ){ names.emplace_back( name ); } );
+			const auto sets = limen::settings::get( "input.sets" );
+			for ( const auto& [ name, set ] : sets.items() ) names.emplace_back( name );
 			limen::settings::declare( { "input.pad.set", "the binding set every pad binds by (input.sets), none: each pad's own, as it has a second stick or not", Apply::LIVE, among( names ) } );
 		}
 		// quality, GI, path tracer and backend settings are their blocks' properties: limen::scene::Settings, ext::vulkan::Configuration
@@ -418,10 +418,10 @@ void LIMEN_API limen::load( ext::json::Value& json ) {
 		limen::audio::bufferSize = configEngineAudioJson["buffers"]["size"].as( limen::audio::bufferSize );
 		limen::audio::buffers = configEngineAudioJson["buffers"]["count"].as( limen::audio::buffers );
 	#if LIMEN_AUDIO_MAPPED_VOLUMES
-		ext::json::forEach( configEngineAudioJson["volumes"], []( const limen::stl::string& key, ext::json::Value& value ){
+		for ( const auto& [ key, value ] : configEngineAudioJson["volumes"].items() ) {
 			float volume; volume = value.as(volume);
 			limen::audio::volumes[key] = volume;
-		});
+		}
 	#else
 		if ( ext::json::isObject( configEngineAudioJson["volumes"] ) ) {
 			limen::audio::volumes::bgm = configEngineAudioJson["volumes"]["bgm"].as(limen::audio::volumes::bgm);
@@ -450,8 +450,8 @@ void LIMEN_API limen::load( ext::json::Value& json ) {
 	{
 		::config.engine.ext.volta.enabled = configEngineExtVoltaJson["enabled"].as(::config.engine.ext.volta.enabled);
 		::config.engine.ext.volta.planner = configEngineExtVoltaJson["planner"].as(::config.engine.ext.volta.planner);
-		limen::Serializer launch = configEngineExtVoltaJson["launch"];
-		::config.engine.ext.volta.launch = launch.serialize();
+		ext::json::Value launch = configEngineExtVoltaJson["launch"];
+		::config.engine.ext.volta.launch = ext::json::encode( launch );
 	}
 #endif
 
@@ -489,7 +489,7 @@ void LIMEN_API limen::load( ext::json::Value& json ) {
 }
 
 namespace {
-	limen::Serializer configuredRenderer; // the config block last applied
+	ext::json::Value configuredRenderer; // the config block last applied
 	// the backend's settings from engine.ext.<name>, and the size at launch; a swap keeps the window's
 	void configureRenderer( bool size ) {
 		auto& configRenderJson = limen::config["engine"]["ext"][ limen::renderer::backend->name ];
@@ -641,15 +641,11 @@ void LIMEN_API limen::initialize() {
 #if LIMEN_USE_VALVE
 	/* Mount games */ {
 		auto& games = limen::config["engine"]["ext"]["valve"]["games"];
-		ext::json::forEach( games, []( const limen::stl::string& uri ) {
-			ext::valve::mountGame( uri );
-		});
+		for ( const auto& uri : games ) ext::valve::mountGame( uri.get<limen::stl::string>() );
 	}
 	/* Load VPKs */ {
 		auto& vpks = limen::config["engine"]["ext"]["valve"]["vpks"];
-		ext::json::forEach( vpks, []( const limen::stl::string& uri ) {
-			ext::valve::mountVpk( uri );
-		});
+		for ( const auto& uri : vpks ) ext::valve::mountVpk( uri.get<limen::stl::string>() );
 	}
 #endif
 
@@ -684,9 +680,7 @@ void LIMEN_API limen::initialize() {
 
 		ext::lua::enabled = configLuaJson["enabled"].as(ext::lua::enabled);
 		ext::lua::main = configLuaJson["main"].as(ext::lua::main);
-		ext::json::forEach( configLuaJson["modules"], []( const limen::stl::string& key, ext::json::Value& value ){
-			ext::lua::modules[key] = value.as<limen::stl::string>();
-		});
+		for ( const auto& [ key, value ] : configLuaJson["modules"].items() ) ext::lua::modules[key] = value.as<limen::stl::string>();
 		ext::lua::initialize();
 	}
 #endif
@@ -736,11 +730,11 @@ void LIMEN_API limen::initialize() {
 			return ext::volta::status();
 		}
 		if ( arguments[0] == "say" ) {
-			limen::Serializer body = limen::Serializer( limen::stl::string( "{}" ) );
+			ext::json::Value body = ext::json::object();
 			body["messages"][0]["role"] = "user";
 			body["messages"][0]["content"] = text;
 			body["max_tokens"] = 200;
-			const auto id = ext::volta::chat( body.serialize(), []( const ext::volta::Result& result ) {
+			const auto id = ext::volta::chat( ext::json::encode( body ), []( const ext::volta::Result& result ) {
 				LIMEN_MSG_INFO( "[volta] {} ({} prompt, {} cached, {} out, {:.0f} ms to first, {:.1f} tok/s): {}", result.finish, result.promptTokens, result.cachedTokens, result.completionTokens, result.ttft, result.rate, result.content );
 			});
 			return id ? FMT_FORMAT( "asked ({})", id ) : "not ready: " + ext::volta::status();
@@ -756,12 +750,12 @@ void LIMEN_API limen::initialize() {
 	});
 	// speech, the vall_e.cpp hook's: a line, `speaker` for a per-name voice, played and/or given to a sound:Emit hook as its waveform
 	if ( ::config.engine.ext.volta.enabled ) limen::hook::add( "llm:VALL-E.synthesize", [&](pod::payloads::speech& speech){
-		limen::Serializer body;
+		ext::json::Value body;
 		body["input"] = speech.text;
 		const auto play = speech.play;
 		const auto callback = speech.callback;
 		const auto speaker = speech.speaker;
-		const bool queued = ext::volta::speak( body.serialize(), [play, callback]( bool ok, const pod::PCM& pcm, const limen::stl::string& error ) {
+		const bool queued = ext::volta::speak( ext::json::encode( body ), [play, callback]( bool ok, const pod::PCM& pcm, const limen::stl::string& error ) {
 			if ( !ok ) { LIMEN_MSG_ERROR( "[volta] speech failed: {}", error ); return; }
 			limen::thread::queue( limen::thread::mainThreadName, [pcm, play, callback]() {
 				if ( callback != "" ) { limen::AudioEmitterBehavior::Emit emit; emit.waveform = pcm; limen::hook::call( callback, emit ); }

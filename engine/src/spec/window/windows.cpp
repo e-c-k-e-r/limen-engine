@@ -5,7 +5,7 @@
 #if LIMEN_ENV_WINDOWS
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/string/utf.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/window/payloads.h>
 #include <limen/utils/io/inputs.h>
 #include <limen/utils/string/ext.h>

@@ -124,7 +124,7 @@ namespace limen {
 		template<typename T=pod::Matrix4> /*FORCE_INLINE*/ T& /*LIMEN_API*/ copy( T& destination, typename T::type_t* const source );
 
 		template<typename T, size_t R, size_t C = R> /*FORCE_INLINE*/ limen::stl::string /*LIMEN_API*/ toString( const pod::Matrix<T,R,C>& v );
-		template<typename T, size_t R, size_t C> /*FORCE_INLINE*/ ext::json::Value /*LIMEN_API*/ encode( const pod::Matrix<T,R,C>& v, const ext::json::EncodingSettings& = {} );
+		template<typename T, size_t R, size_t C> /*FORCE_INLINE*/ ext::json::Value /*LIMEN_API*/ encode( const pod::Matrix<T,R,C>& v );
 		template<typename T, size_t R, size_t C> /*FORCE_INLINE*/ pod::Matrix<T,R,C>& /*LIMEN_API*/ decode( const ext::json::Value& v, pod::Matrix<T,R,C>& );
 		template<typename T, size_t R, size_t C> /*FORCE_INLINE*/ pod::Matrix<T,R,C> /*LIMEN_API*/ decode( const ext::json::Value& v, const pod::Matrix<T,R,C>& = limen::matrix::identity() );
 	}

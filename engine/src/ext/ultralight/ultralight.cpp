@@ -70,7 +70,7 @@ namespace UL {
 		}
 	};
 
-	uint32_t getModifiers( const limen::Serializer& event ) {
+	uint32_t getModifiers( const ext::json::Value& event ) {
 		uint32_t modifiers = 0;
 		if ( event["alt"].as<bool>() ) modifiers |= 1 << 0;		// ULKeyEvent::kMod_AltKey;
 		if ( event["control"].as<bool>() ) modifiers |= 1 << 1; // ULKeyEvent::kMod_CtrlKey;
@@ -82,7 +82,7 @@ namespace UL {
 	struct KeyEvent {
 		ULKeyEvent handle;
 		KeyEvent( const limen::stl::string& payload ) {
-			limen::Serializer event = payload;
+			ext::json::Value event = payload;
 			ULKeyEventType type;
 			if ( event["key"]["state"].is<limen::stl::string>() ) {
 				limen::stl::string s = event["key"]["state"].as<limen::stl::string>();
@@ -128,7 +128,7 @@ namespace UL {
 	struct MouseEvent {
 		ULMouseEvent handle;
 		MouseEvent( const limen::stl::string& payload ) {
-			limen::Serializer event = payload;
+			ext::json::Value event = payload;
 			ULMouseEventType type = ULMouseEventType::kMouseEventType_MouseMoved;
 			ULMouseButton button = ULMouseButton::kMouseButton_None;
 
@@ -159,7 +159,7 @@ namespace UL {
 	struct ScrollEvent {
 		ULScrollEvent handle;
 		ScrollEvent( const limen::stl::string& payload ) {
-			limen::Serializer event = payload;
+			ext::json::Value event = payload;
 			ULScrollEventType type = ULScrollEventType::kScrollEventType_ScrollByPixel;
 			handle = ulCreateScrollEvent( type, 0, event["mouse"]["delta"].as<int>() );
 		}
@@ -242,7 +242,7 @@ void ext::ultralight::resize( pod::HTML& container, const pod::Vector2ui& size )
 	ulViewResize( container.view, size.x, size.y );
 }
 void ext::ultralight::input( pod::HTML& container, const limen::stl::string& payload ) {
-	limen::Serializer event = payload;
+	ext::json::Value event = payload;
 
 	// std::cout << payload << std::endl;
 	if  ( event["type"].as<limen::stl::string>() == "window:Key.Pressed" || event["type"].as<limen::stl::string>() == "window:Key.Released" || event["type"].as<limen::stl::string>() == "window:Text.Entered" ) {

@@ -39,7 +39,7 @@ namespace ext {
 			VkSpecializationInfo specializationInfo = {};
 
 			struct Metadata {
-				limen::Serializer json;
+				ext::json::Value json;
 				
 				limen::stl::string pipeline = "";
 				limen::stl::string type = "";
@@ -179,11 +179,11 @@ namespace ext {
 			Metadata::Definition getDefinition( const limen::stl::string& );
 
 		/*
-			limen::Serializer getUniformJson( const limen::stl::string& name, bool cache = true );
+			ext::json::Value getUniformJson( const limen::stl::string& name, bool cache = true );
 			bool updateUniform( const limen::stl::string& name, const ext::json::Value& payload );
 			ext::vulkan::userdata_t getUniformUserdata( const limen::stl::string& name, const ext::json::Value& payload );
 
-			limen::Serializer getStorageJson( const limen::stl::string& name, bool cache = true );
+			ext::json::Value getStorageJson( const limen::stl::string& name, bool cache = true );
 			ext::vulkan::userdata_t getStorageUserdata( const limen::stl::string& name, const ext::json::Value& payload );
 		*/
 		};

@@ -8,7 +8,7 @@
 
 #include <limen/utils/image/image.h>
 #include <limen/utils/audio/audio.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/string/io.h>
 #include <limen/utils/string/hash.h>
@@ -64,7 +64,7 @@ bool limen::asset::asyncQueue = true;
 bool limen::asset::deferQueues = false;
 limen::stl::unordered_map<limen::stl::string, limen::asset::userdata_t> limen::asset::map;
 std::recursive_mutex limen::asset::mutex;
-limen::Serializer limen::asset::metadata;
+ext::json::Value limen::asset::metadata;
 
 void limen::asset::processQueue() {
 	STATIC_THREAD_LOCAL(limen::asset::Job::container_t, jobs);
@@ -388,7 +388,9 @@ static limen::init::Registration assetCoreLoaders( []{
 		const limen::stl::string& filename = payload.filename;
 		[[maybe_unused]] const limen::stl::string extension = limen::string::lowercase( limen::io::extension( filename, -1 ) );
 		limen::image::open( asset, filename );
+	#if LIMEN_IMPLICIT_CACHE
 		::convertImage( asset, filename );
+	#endif
 		return true;
 	} );
 	limen::asset::registerLoader<limen::audio::Clip>( limen::asset::Type::AUDIO, { "ogg", "wav", "adp" }, []( limen::audio::Clip& asset, limen::asset::Payload& payload ) {
@@ -396,11 +398,13 @@ static limen::init::Registration assetCoreLoaders( []{
 		[[maybe_unused]] const limen::stl::string extension = limen::string::lowercase( limen::io::extension( filename, -1 ) );
 		if ( payload.audio.streamed >= 0 ) asset.streamed = payload.audio.streamed > 0;
 		limen::audio::load(asset, filename);
+	#if LIMEN_IMPLICIT_CACHE
 		::convertAudio( filename );
+	#endif
 		return true;
 	} );
-	limen::asset::registerLoader<limen::Serializer>( limen::asset::Type::JSON, { "json", "bson", "cbor", "msgpack", "ubjson", "bjdata", "toml" }, []( limen::Serializer& asset, limen::asset::Payload& payload ) {
-		asset.readFromFile( payload.filename );
+	limen::asset::registerLoader<ext::json::Value>( limen::asset::Type::JSON, { "json", "bson", "cbor", "msgpack", "ubjson", "bjdata", "toml" }, []( ext::json::Value& asset, limen::asset::Payload& payload ) {
+		ext::json::read( payload.filename, asset );
 		return true;
 	} );
 #if LIMEN_USE_LUA
@@ -477,18 +481,10 @@ limen::asset::Payload limen::asset::resolveToPayload( const limen::stl::string& 
 		const auto root = limen::pack::rootOf( uri );
 		if ( !root.empty() ) return limen::asset::resolveToPayload( root, mime );
 	}
-	limen::stl::string extension = limen::string::lowercase( limen::io::extension( uri, -1 ) );
-	limen::stl::string basename = limen::string::lowercase( limen::io::uncompressed( limen::io::filename( uri ) ) );
 	limen::asset::Payload payload;
-
-
 	payload.filename = uri;
 	payload.uri = uri;
 	payload.mime = mime;
-
-	if ( payload.filename.substr(0,5) != "https" && extension == "json" ) {
-		payload.filename = limen::Serializer::resolveFilename( payload.filename );
-	}
 
 	if ( const auto* loader = limen::asset::loaderOf( uri ) ) payload.type = loader->type;
 
@@ -615,7 +611,7 @@ limen::asset::userdata_t limen::asset::release( const limen::stl::string& url ) 
 limen::stl::string limen::asset::getOriginal( const limen::stl::string& uri ) {
 	return uri;
 	limen::stl::string extension = limen::io::extension( uri );
-	auto& map = limen::asset::map; //getComponent<limen::Serializer>();
+	auto& map = limen::asset::map; //getComponent<ext::json::Value>();
 	if ( ext::json::isNull( map[extension][uri]["index"] ) ) return uri;
 	std::size_t index = map[extension][uri]["index"].as<size_t>();
 

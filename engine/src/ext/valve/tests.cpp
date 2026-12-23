@@ -506,7 +506,7 @@ TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {
 	auto chains = model.rigging()["ik"];
 	EXPECT_TRUE( ext::json::isArray( chains ) && chains.size() == 4 );
 	limen::stl::unordered_map<limen::stl::string, ext::json::Value> byName;
-	ext::json::forEach( chains, [&]( ext::json::Value& chain ){ byName[chain["name"].as<limen::stl::string>( "" )] = chain; });
+	for ( auto& chain : chains ) byName[chain["name"].as<limen::stl::string>( "" )] = chain;
 	for ( auto name : { "rhand", "lhand", "rfoot", "lfoot" } ) EXPECT_TRUE( byName.count( name ) == 1 );
 	if ( byName.count( "rfoot" ) == 0 ) return;
 	auto& leg = byName["rfoot"];
@@ -705,14 +705,14 @@ namespace {
 		ext::valve::Entity e;
 		ext::json::Value json;
 		ext::json::decode( json, limen::stl::string( text ) );
-		ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& value ) {
+		for ( const auto& [ key, value ] : json.items() ) {
 			if ( key == "connections" ) e.outputs = limen::io::linksOf( value );
 			else if ( key == "skyboxed" ) e.skyboxed = value.as<bool>( false );
 			else if ( value.is_string() ) e.keys[key] = value.get<limen::stl::string>();
 			else if ( value.is_number_integer() ) e.keys[key] = FMT_FORMAT( "{}", value.get<int64_t>() );
 			else if ( value.is_number() ) e.keys[key] = FMT_FORMAT( "{}", value.get<double>() );
 			else if ( value.is_boolean() ) e.keys[key] = value.get<bool>() ? "1" : "0";
-		} );
+		}
 		return e;
 	}
 	// an import's description as JSON by property name, with its ID, behaviors, imported files and assets

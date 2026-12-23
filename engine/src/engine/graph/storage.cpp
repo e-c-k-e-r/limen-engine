@@ -111,7 +111,7 @@ const pod::Image& graphdetail::drawnImage( const pod::Image& image, const limen:
 	// a file's image converts once into cache://<file>.dtex, as the loader converts files, staged for the Dreamcast to read there; a lightmap is its graph's
 	const auto& file = image.filename;
 	const auto extension = limen::string::lowercase( limen::io::extension( file ) );
-	const bool own = !desc.rgbe && ( extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "tga" || extension == "vtf" );
+	const bool own = LIMEN_IMPLICIT_CACHE && !desc.rgbe && ( extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "tga" || extension == "vtf" );
 	const auto cached = own ? "cache://" + limen::io::replace_extension( file, "dtex" ) : limen::stl::string();
 	limen::stl::vector<uint8_t> bytes;
 	if ( own && limen::io::exists( cached ) && limen::io::mtime( file ) <= limen::io::mtime( cached ) && limen::io::readAsBuffer( bytes, cached ) && limen::image::open( scratch, bytes, "dtex", false ) ) return scratch;

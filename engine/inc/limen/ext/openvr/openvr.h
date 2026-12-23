@@ -6,7 +6,7 @@
 #include <limen/utils/math/matrix.h>
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/graphic/graphic.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #ifdef USE_OPENVR_MINGW
 	#include <openvr/openvr_mingw.hpp>
@@ -53,7 +53,7 @@ namespace ext {
 			return hmdProjectionMatrix( i == 0 ? vr::Eye_Left : vr::Eye_Right, zNear, zFar );
 		}
 
-		limen::Serializer LIMEN_API controllerState( vr::Controller_Hand, const limen::stl::string& = "" );
+		ext::json::Value LIMEN_API controllerState( vr::Controller_Hand, const limen::stl::string& = "" );
 		pod::Vector3f LIMEN_API controllerPosition( vr::Controller_Hand, bool = false );
 		pod::Quaternion<> LIMEN_API controllerQuaternion( vr::Controller_Hand, bool = false );
 		pod::Matrix4t<> LIMEN_API controllerTranslationMatrix( vr::Controller_Hand, bool = false );

@@ -1,7 +1,7 @@
 #if LIMEN_USE_VOLTA
 #include <limen/ext/volta/volta.h>
 #include <limen/engine/agent/agent.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #include <volta/volta.h>
 
@@ -38,7 +38,7 @@ namespace {
 			std::string system = settings.system;
 			for ( size_t at; ( at = system.find( "{agent}" ) ) != std::string::npos; ) system.replace( at, 7, request.agent );
 
-			limen::Serializer body = limen::Serializer( limen::stl::string( "{}" ) );
+			ext::json::Value body = ext::json::object();
 			body["messages"][0]["role"] = "system";
 			body["messages"][0]["content"] = system;
 			body["messages"][1]["role"] = "user";
@@ -49,13 +49,13 @@ namespace {
 			body["max_tokens"] = settings.maxTokens;
 			body["temperature"] = settings.temperature;
 
-			const uint64_t chat = ext::volta::chat( body.serialize(), [this, id]( const ext::volta::Result& result ) {
+			const uint64_t chat = ext::volta::chat( ext::json::encode( body ), [this, id]( const ext::volta::Result& result ) {
 				limen::agent::Reply reply;
 				reply.ok = result.ok && !result.tool.empty();
 				++::planned; if ( !reply.ok ) ++::unplanned;
 				for ( int most = ::mostTokens.load(); result.completionTokens > most && !::mostTokens.compare_exchange_weak( most, result.completionTokens ); );
 				reply.action = result.tool;
-				if ( reply.ok ) reply.arguments = limen::Serializer( limen::stl::string( result.arguments.empty() ? "{}" : result.arguments ) );
+				if ( reply.ok ) reply.arguments = ext::json::decode( limen::stl::string( result.arguments.empty() ? "{}" : result.arguments ) );
 				else reply.error = !result.error.empty() ? result.error : FMT_FORMAT( "no tool call ({}, {} tokens, {} of reasoning): {}", result.finish, result.completionTokens, result.reasoning.size(), ( result.content.empty() ? result.reasoning : result.content ).substr( 0, 160 ) );
 				std::lock_guard<std::mutex> lock( m_mutex );
 				m_chats.erase( id );
@@ -111,14 +111,14 @@ namespace {
 void ext::volta::initialize( const limen::stl::string& config ) {
 	if ( state != 0 ) return;
 
-	limen::Serializer launch = limen::Serializer( limen::stl::string( "{}" ) );
-	limen::Serializer given = limen::Serializer( config );
+	ext::json::Value launch = ext::json::object();
+	ext::json::Value given = ext::json::decode( config );
 	if ( given.is<limen::stl::string>() ) { // a path to a launch config, anywhere on disk
 		std::ifstream file( given.as<limen::stl::string>() );
 		std::stringstream text;
 		text << file.rdbuf();
 		if ( !file ) { LIMEN_MSG_ERROR( "[volta] can't read {}", given.as<limen::stl::string>() ); }
-		else launch = limen::Serializer( limen::stl::string( text.str() ) );
+		else launch = ext::json::decode( limen::stl::string( text.str() ) );
 	} else launch = given;
 	if ( launch["planner"].is<limen::stl::string>() ) settings.system = launch["planner"].as<limen::stl::string>();
 	if ( ext::json::isObject( launch["planner"] ) ) {
@@ -138,7 +138,7 @@ void ext::volta::initialize( const limen::stl::string& config ) {
 		else LIMEN_MSG_INFO( "[volta] {}", line );
 	});
 
-	const std::string text = launch.serialize();
+	const std::string text = ext::json::encode( launch );
 	state = 1;
 	loader = std::thread( [text]() {
 		std::string error;
@@ -202,14 +202,14 @@ void ext::volta::cancel( uint64_t id ) {
 }
 bool ext::volta::speak( const limen::stl::string& body, const std::function<void( bool, const pod::PCM&, const limen::stl::string& )>& done, const limen::stl::string& speaker ) {
 	if ( state != 2 || !engine->has_speech() ) return false;
-	limen::Serializer request = limen::Serializer( body );
+	ext::json::Value request = ext::json::decode( body );
 	bool remember = false;
 	if ( !speaker.empty() ) {
 		std::lock_guard<std::mutex> lock( voicesMutex );
 		if ( voices.count( speaker ) ) request["voice"] = speaker;
 		else { request["seed"] = (uint64_t) ( std::hash<std::string>()( speaker ) & 0x7FFFFFFF ); remember = true; }
 	}
-	engine->speak_async( request.serialize(), [done, speaker, remember]( bool ok, ::volta::Speech& speech, const std::string& error ) {
+	engine->speak_async( ext::json::encode( request ), [done, speaker, remember]( bool ok, ::volta::Speech& speech, const std::string& error ) {
 		if ( ok && remember ) {
 			// done runs on the speech thread with nothing held, so the voice can be added here
 			bool needed = false;

@@ -1,7 +1,7 @@
 #include <limen/engine/property/declared.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/object/object.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 #if LIMEN_USE_LUA
 #include <limen/ext/lua/lua.h>
@@ -95,7 +95,7 @@ TEST(PropertyDeclared_AnEntitysAreReadFromItsDescriptionAndBoundAsAnyTable, {
 	EXPECT_EQ( told.size(), (size_t) 1 ); EXPECT_TRUE( !told.empty() && told[0] == "door.speed" );
 
 	EXPECT_FALSE( limen::property::get( entity, "door.speed" ).is_null() ); // held as values, no JSON copy
-	EXPECT_FALSE( entity.hasComponent<limen::Serializer>() );
+	EXPECT_FALSE( entity.hasComponent<ext::json::Value>() );
 })
 
 #if LIMEN_USE_LUA

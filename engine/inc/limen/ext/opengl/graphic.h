@@ -28,7 +28,7 @@ namespace ext {
 			} descriptor;
 
 			struct {
-				limen::Serializer json;
+				ext::json::Value json;
 				
 				limen::stl::string type = "";
 				bool process = true;
@@ -54,7 +54,7 @@ namespace ext {
 			limen::stl::vector<Texture> textures;
 			limen::stl::vector<Shader> shaders;
 			struct Metadata {
-				limen::Serializer json;
+				ext::json::Value json;
 				limen::stl::unordered_map<limen::stl::string, size_t> shaders;
 				bool autoInitializeUniformBuffers = true;
 				bool autoInitializeUniformUserdatas = false;

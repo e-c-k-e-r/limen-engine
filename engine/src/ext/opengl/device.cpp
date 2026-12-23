@@ -11,7 +11,7 @@
 #include <set>
 #include <map>
 
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #if LIMEN_USE_OPENGL_FIXED_FUNCTION
 namespace {

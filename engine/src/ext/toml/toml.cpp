@@ -16,7 +16,6 @@
 
 
 #include <limen/ext/json/json.h>
-#include <limen/utils/serialize/serializer.h>
 using namespace std::string_view_literals;
 
 TOML_NAMESPACE_START
@@ -51,18 +50,18 @@ TOML_NAMESPACE_START
 			return;
 		}
 
-		ext::json::forEach(j, [&]( const limen::stl::string& k, const ext::json::Value& v ){
+		for ( const auto& [ k, v ] : j.items() ) {
 			if ( v.is<std::string>() ) insert_from_json<toml::value<std::string>>(tbl, k, v);
 			else if ( v.is<double>(true) ) insert_from_json<toml::value<double>>(tbl, k, v);
 			else if ( v.is<int64_t>() ) insert_from_json<toml::value<int64_t>>(tbl, k, v);
 			else if ( v.is<bool>() ) insert_from_json<toml::value<bool>>(tbl, k, v);
 			else if (v.is_array()) insert_from_json<toml::array>(tbl, k, v);
 			else insert_from_json<toml::table>(tbl, k, v);
-		});
+		}
 	}
 
 	static void from_json(const ext::json::Value& j, array& arr) {
-		ext::json::forEach(j, [&]( const ext::json::Value& v ){
+		for ( const auto& v : j ) {
 			if ( v.is<std::string>() )
 				insert_from_json<toml::value<std::string>>(arr, v);
 			else if ( v.is<double>(true) ) insert_from_json<toml::value<double>>(arr, v);
@@ -70,7 +69,7 @@ TOML_NAMESPACE_START
 			else if ( v.is<bool>() ) insert_from_json<toml::value<bool>>(arr, v);
 			else if (v.is_array()) insert_from_json<toml::array>(arr, v);
 			else insert_from_json<toml::table>(arr, v);
-		});
+		}
 	}
 }
 TOML_NAMESPACE_END;

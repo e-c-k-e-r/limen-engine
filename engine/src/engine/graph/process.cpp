@@ -109,12 +109,11 @@ void limen::graph::describeKeys( limen::graph::ImportContext& import, int32_t in
 	const auto take = [&]( const char* key ) { ext::json::Value value; if ( keys.contains( key ) ) { value = keys[key]; keys.erase( key ); } return value; };
 	// an entity file's own keys
 	if ( const auto id = take( "id" ); !id.is_null() ) builder.id( limen::description::Id::of( id ) );
-	ext::json::forEach( take( "behaviors" ), [&]( const ext::json::Value& name ) { if ( name.is<limen::stl::string>() ) builder.behavior( name.as<limen::stl::string>() ); } );
+	for ( const auto& name : take( "behaviors" ) ) if ( name.is<limen::stl::string>() ) builder.behavior( name.as<limen::stl::string>() );
 	// relative paths resolve from the graph's folder
 	const auto resolved = [&]( const ext::json::Value& uri ) { return limen::io::resolveURI( uri.as<limen::stl::string>(), import.root ); };
-	ext::json::forEach( take( "imports" ), [&]( const ext::json::Value& uri ) { if ( uri.is<limen::stl::string>() ) builder.prefab( resolved( uri ) ); } );
-	const auto assets = take( "assets" );
-	ext::json::forEach( assets, [&]( const ext::json::Value& uri ) { if ( uri.is<limen::stl::string>() ) builder.asset( resolved( uri ) ); } );
+	for ( const auto& uri : take( "imports" ) ) if ( uri.is<limen::stl::string>() ) builder.prefab( resolved( uri ) );
+	for ( const auto& uri : take( "assets" ) ) if ( uri.is<limen::stl::string>() ) builder.asset( resolved( uri ) );
 	// the region it declares, with bounds or anchor and portals, or the one it is in
 	if ( const auto region = take( "region" ); member( region, "id" ).is<int64_t>() ) {
 		auto& declared = import.regions.emplace_back();
@@ -128,13 +127,13 @@ void limen::graph::describeKeys( limen::graph::ImportContext& import, int32_t in
 			declared.anchored = true;
 			declared.anchor = limen::vector::decode( region["anchor"], pod::Vector3f{} );
 		}
-		ext::json::forEach( member( region, "portals" ), [&]( const ext::json::Value& at ) {
-			if ( !member( at, "to" ).is<int64_t>() ) return;
+		for ( const auto& at : member( region, "portals" ) ) {
+			if ( !member( at, "to" ).is<int64_t>() ) continue;
 			auto& portal = declared.portals.emplace_back();
 			portal.to = at["to"].as<int64_t>();
 			if ( ext::json::isArray( member( at, "at" ) ) ) portal.at = limen::vector::decode( at["at"], pod::Vector3f{} );
 			portal.radius = member( at, "radius" ).as<float>( -1.0f );
-		} );
+		}
 	}
 	if ( const auto in = take( "region_in" ); in.is<int64_t>() ) import.in.emplace_back( index, in.as<int64_t>() );
 	if ( !member( member( keys, "debug" ), "parent node transforms" ).as<bool>( true ) ) import.absolute.insert( index );

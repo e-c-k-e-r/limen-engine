@@ -310,7 +310,7 @@ namespace {
 			light["resolution"].emplace_back( r );
 			light["resolution"].emplace_back( r );
 		}
-		if ( light.contains( "bias" ) && !light["bias"].is_object() ) ( (ext::json::base_value&) light ).erase( "bias" ); // an importer's plain number, not the bias block
+		if ( light.contains( "bias" ) && !light["bias"].is_object() ) light.erase( "bias" ); // an importer's plain number, not the bias block
 		const bool fov = light.contains( "fov" ) && light["fov"].is_number();
 		const bool cone = light.contains( "cone" ) && light["cone"].is_object();
 		if ( fov && ( !cone || !light["cone"].contains( "outer" ) ) ) light["cone"]["outer"] = light["fov"].as<float>( 90.0f ) * 0.5f;

@@ -14,7 +14,6 @@
 
 #include <limen/utils/memory/vector.h>
 #include <limen/ext/json/json.h>
-#include <limen/utils/serialize/serializer.h>
 #include <limen/utils/math/angle.h>
 #include <limen/utils/math/hash.h>
 
@@ -191,7 +190,7 @@ namespace limen {
 		
 		template<typename T> /*FORCE_INLINE*/ size_t /*LIMEN_API*/ hash( const T& vector ); // hashes a vector
 		template<typename T> /*FORCE_INLINE*/ limen::stl::string /*LIMEN_API*/ toString( const T& vector, const limen::stl::string& = "Vector({})" ); // parses a vector as a string
-		template<typename T, size_t N> /*FORCE_INLINE*/ ext::json::Value encode( const pod::Vector<T,N>& v, const ext::json::EncodingSettings& = {} ); // parses a vector into a JSON value
+		template<typename T, size_t N> /*FORCE_INLINE*/ ext::json::Value encode( const pod::Vector<T,N>& v ); // parses a vector into a JSON value
 		
 		template<typename T, size_t N> /*FORCE_INLINE*/ pod::Vector<T,N>& decode( const ext::json::Value& v, pod::Vector<T,N>& ); // parses a JSON value into a vector
 		template<typename T, size_t N> /*FORCE_INLINE*/ pod::Vector<T,N> decode( const ext::json::Value& v, const pod::Vector<T,N>& = {} ); // parses a JSON value into a vector

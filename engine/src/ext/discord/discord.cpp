@@ -12,7 +12,7 @@
 #include <limen/utils/memory/vector.h>
 
 #include <limen/utils/hook/hook.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #if defined(_WIN32)
 #pragma pack(push, 1)

@@ -42,7 +42,7 @@ namespace {
 		auto& chains = json["graph"]["springChains"];
 		if ( chains.is_array() ) for ( auto& chain : chains ) {
 			if ( !chain.is_object() || !chain.contains( "bones" ) || !chain["bones"].is_array() ) continue;
-			for ( auto& bone : chain["bones"] ) if ( bone.is_string() ) { const auto name = bone.get<limen::stl::string>(); bone = ext::json::base_value::object(); bone["node"] = name; }
+			for ( auto& bone : chain["bones"] ) if ( bone.is_string() ) { const auto name = bone.get<limen::stl::string>(); bone = ext::json::Value::object(); bone["node"] = name; }
 		}
 	}
 	// bound to the root's Animator: a change rebuilds the rig, plays the animation at the new speed, or toggles the ragdoll; recorded, so a save keeps a ragdoll

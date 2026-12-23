@@ -159,7 +159,7 @@ void limen::gui::Vector::resize( size_t count ) {
 		auto* n = new Number;
 		const size_t i = list.size();
 		if ( i < 4 ) { n->label = names[i]; n->labelColor = tints[i]; }
-		if ( settings.is_object() ) for ( const auto& [ key, value ] : settings.items() ) n->set( key, (const ext::json::Value&) value );
+		if ( settings.is_object() ) for ( const auto& [ key, value ] : settings.items() ) n->set( key, value );
 		// (a number changed is the vector changed: all of it told)
 		n->on( "change", [self]( Panel&, const Event& e ) { if ( auto* p = limen::gui::find( self ) ) tell( *p, "change", p->get( "value" ), e.keys ); } );
 		add( n );

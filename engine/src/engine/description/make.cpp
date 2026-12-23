@@ -252,10 +252,10 @@ bool limen::description::sets( limen::Entity& entity, const limen::stl::string& 
 std::shared_ptr<const limen::description::Description> limen::description::fromKeys( const ext::json::Value& json, bool pending, Report* report ) {
 	ext::json::Value file;
 	if ( ext::json::isObject( json ) ) {
-		ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& value ) {
-			if ( key == "system" ) ext::json::forEach( value, [&]( const limen::stl::string& k, const ext::json::Value& v ) { file[k] = v; } );
+		for ( const auto& [ key, value ] : json.items() ) {
+			if ( key == "system" ) for ( const auto& [ k, v ] : value.items() ) file[k] = v;
 			else file["metadata"][key] = value;
-		});
+		}
 	}
 	return std::make_shared<const Description>( fromJson( file, "", "", report, pending ) );
 }

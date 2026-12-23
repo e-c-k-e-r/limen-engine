@@ -4,7 +4,7 @@
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/asset/pack.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/math/hash.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/io/file.h>
@@ -172,7 +172,7 @@ namespace {
 		if ( ext::json::isNull( value ) ) return false;
 		if ( !ext::json::isObject( value ) ) return true;
 		bool any = false;
-		ext::json::forEach( value, [&]( const limen::stl::string&, const ext::json::Value& member ) { any = any || ::nonEmpty( member ); } );
+		for ( const auto& member : value ) any = any || ::nonEmpty( member );
 		return any;
 	}
 	// keys a file uses for itself; any other root key is a system property
@@ -266,10 +266,10 @@ namespace {
 		asset.delay = ::at( entry, "delay" ).as<float>( 0.0f );
 	}
 	void readAssets( Description& d, const ext::json::Value& json, const limen::stl::string& root, limen::description::Report* report ) {
-		if ( ext::json::isArray( json ) ) ext::json::forEach( json, [&]( const ext::json::Value& entry ) { ::readAsset( d, entry, root, report ); } );
-		else if ( ext::json::isObject( json ) ) ext::json::forEach( json, [&]( const limen::stl::string&, const ext::json::Value& list ) { // grouped by type: { "json": [ ... ], "lua": [ ... ] }
-			ext::json::forEach( list, [&]( const ext::json::Value& entry ) { ::readAsset( d, entry, root, report ); } );
-		});
+		if ( ext::json::isArray( json ) ) for ( const auto& entry : json ) ::readAsset( d, entry, root, report );
+		else if ( ext::json::isObject( json ) ) for ( const auto& list : json ) { // grouped by type: { "json": [ ... ], "lua": [ ... ] }
+			for ( const auto& entry : list ) ::readAsset( d, entry, root, report );
+		}
 	}
 
 	// a property's JSON read the way its table reads it, packed as bytes; false when the JSON is not its kind
@@ -301,20 +301,20 @@ namespace {
 		ext::json::Value left = ext::json::object(); // unclaimed keys, as written
 
 		void walk( const ext::json::Value& json, const limen::stl::string& prefix ) {
-			ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& value ) {
+			for ( const auto& [ key, value ] : json.items() ) {
 				const auto path = prefix.empty() ? key : prefix + "." + key;
 				// an object under a scalar property's name holds deeper properties: a scene's light.shadows.enabled, not a light's light.shadows
 				if ( auto it = r.names.find( path ); it != r.names.end() ) {
 					const bool under = ext::json::isObject( value ) && r.known.count( path ) && it->second.front()->property->codec->kind != limen::property::Kind::OTHER;
-					if ( !under ) { found[path] = &value; return; }
+					if ( !under ) { found[path] = &value; continue; }
 				}
-				if ( path == "graph.nodes" ) { nodes = &value; return; }
-				if ( path == "io.id" ) { id = &value; return; }
-				if ( !::nonEmpty( value ) ) return;
-				if ( r.known.count( path ) && ext::json::isObject( value ) ) return walk( value, path );
+				if ( path == "graph.nodes" ) { nodes = &value; continue; }
+				if ( path == "io.id" ) { id = &value; continue; }
+				if ( !::nonEmpty( value ) ) continue;
+				if ( r.known.count( path ) && ext::json::isObject( value ) ) { walk( value, path ); continue; }
 				unclaimed.emplace_back( ext::json::isObject( value ) && !r.known.count( path ) ? path + ".*" : path );
 				if ( !path.starts_with( "system." ) ) ::memberAt( left, path ) = value;
-			});
+			}
 		}
 	};
 }
@@ -540,10 +540,10 @@ namespace {
 			for ( const auto* prefab : d.prefabs ) for ( const auto* link : prefab->chain() ) for ( const auto& entity : link->entities ) if ( entity.id == id ) return true;
 			return false;
 		};
-		ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& value ) {
-			if ( !ext::json::isObject( value ) ) return;
+		for ( const auto& [ key, value ] : json.items() ) {
+			if ( !ext::json::isObject( value ) ) continue;
 			const auto id = Id::of( key ); // graph nodes are keyed by limen::graph::idOf
-			if ( !id.valid() || id.kind == Id::SPAWN ) return ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) );
+			if ( !id.valid() || id.kind == Id::SPAWN ) { ::note( report, FMT_FORMAT( "{}: {} is not an ID", d.source, key ) ); continue; }
 			auto entity = ::parseFile( value, "", root, report );
 			entity.id = id;
 			if ( ( !entity.assets.empty() || !entity.children.empty() ) && ( deltas || overAPrefabs( id ) ) ) {
@@ -553,7 +553,7 @@ namespace {
 				entity.children.clear();
 			}
 			into.emplace_back( std::move( entity ) );
-		});
+		}
 		std::stable_sort( into.begin(), into.end(), []( const Description& a, const Description& b ) { return a.id < b.id; } );
 	}
 	Description parseFile( const ext::json::Value& file, const limen::stl::string& _source, const limen::stl::string& _root, limen::description::Report* report, bool keep ) {
@@ -561,11 +561,11 @@ namespace {
 		if ( !ext::json::isObject( file ) ) return d;
 		// the `system` block fills root keys the root lacks; copied only when it does
 		bool needsMerge = false;
-		ext::json::forEach( ::at( file, "system" ), [&]( const limen::stl::string& key, const ext::json::Value& ) { needsMerge = needsMerge || ext::json::isNull( ::at( file, key.c_str() ) ); } );
+		for ( const auto& [ key, value ] : ::at( file, "system" ).items() ) needsMerge = needsMerge || ext::json::isNull( ::at( file, key.c_str() ) );
 		ext::json::Value merged;
 		if ( needsMerge ) {
 			merged = file;
-			ext::json::forEach( ::at( file, "system" ), [&]( const limen::stl::string& key, const ext::json::Value& value ) { if ( ext::json::isNull( ::at( merged, key.c_str() ) ) ) merged[key] = value; } );
+			for ( const auto& [ key, value ] : ::at( file, "system" ).items() ) if ( ext::json::isNull( ::at( merged, key.c_str() ) ) ) merged[key] = value;
 		}
 		const ext::json::Value& json = needsMerge ? merged : file;
 
@@ -575,7 +575,7 @@ namespace {
 		// prefabs in chain order: import, include, then imports and includes
 		limen::stl::vector<limen::stl::string> imports;
 		for ( const char* key : { "import", "include" } ) if ( ::at( json, key ).is<limen::stl::string>() ) imports.emplace_back( json[key].as<limen::stl::string>() );
-		for ( const char* key : { "imports", "includes" } ) ext::json::forEach( ::at( json, key ), [&]( const ext::json::Value& v ) { if ( v.is<limen::stl::string>() ) imports.emplace_back( v.as<limen::stl::string>() ); } );
+		for ( const char* key : { "imports", "includes" } ) for ( const auto& v : ::at( json, key ) ) if ( v.is<limen::stl::string>() ) imports.emplace_back( v.as<limen::stl::string>() );
 		for ( const auto& name : imports ) {
 			const auto filename = ::importOf( limen::io::resolveURI( name, root ) );
 			const auto* prefab = limen::description::load( filename, report );
@@ -591,7 +591,7 @@ namespace {
 		if ( ::at( json, "static" ).is<bool>() ) d.flags |= Description::STATIC_SET | ( json["static"].as<bool>() ? Description::STATIC : 0 );
 		if ( ::at( json, "transient" ).is<bool>() ) d.flags |= Description::TRANSIENT_SET | ( json["transient"].as<bool>() ? Description::TRANSIENT : 0 );
 		if ( ::at( json, "next id" ).is_number() ) d.nextId = json["next id"].as<uint32_t>( 0 );
-		ext::json::forEach( ::at( json, "behaviors" ), [&]( const ext::json::Value& name ) { if ( name.is<limen::stl::string>() ) ::addBehavior( d, name.as<limen::stl::string>(), report ); } );
+		for ( const auto& name : ::at( json, "behaviors" ) ) if ( name.is<limen::stl::string>() ) ::addBehavior( d, name.as<limen::stl::string>(), report );
 		::readTransform( d, ::at( json, "transform" ) );
 		::readAssets( d, ::at( json, "assets" ), root, report );
 
@@ -599,17 +599,15 @@ namespace {
 		ext::json::Value view = ext::json::object();
 		const auto& metadata = ::at( json, "metadata" );
 		if ( metadata.is<limen::stl::string>() ) {
-			limen::Serializer metadataFile;
-			if ( metadataFile.readFromFile( limen::io::resolveURI( metadata.as<limen::stl::string>(), root ) ) ) view = (const ext::json::Value&) metadataFile;
+			ext::json::Value metadataFile;
+			if ( ext::json::read( limen::io::resolveURI( metadata.as<limen::stl::string>(), root ), metadataFile ) ) view = metadataFile;
 		} else if ( ext::json::isObject( metadata ) ) view = metadata;
 		ext::json::Value system = ext::json::object();
-		ext::json::forEach( json, [&]( const limen::stl::string& key, const ext::json::Value& value ) {
-			if ( !::among( ::FIELDS, key ) ) system[key] = value;
-		});
+		for ( const auto& [ key, value ] : json.items() ) if ( !::among( ::FIELDS, key ) ) system[key] = value;
 		// non-placement transform keys are system ones, e.g. system.transform.track
-		ext::json::forEach( ::at( json, "transform" ), [&]( const limen::stl::string& key, const ext::json::Value& value ) { if ( !::among( ::TRANSFORM, key ) ) system["transform"][key] = value; } );
+		for ( const auto& [ key, value ] : ::at( json, "transform" ).items() ) if ( !::among( ::TRANSFORM, key ) ) system["transform"][key] = value;
 		if ( !system.empty() ) view["system"] = system;
-		else if ( view.is_object() && view.contains( "system" ) ) ( (ext::json::base_value&) view ).erase( "system" );
+		else if ( view.is_object() && view.contains( "system" ) ) view.erase( "system" );
 
 		// tables upgrade older keys, from this file's own keys only
 		for ( const auto& binding : limen::property::bindings() ) if ( binding.upgrade ) binding.upgrade( view );
@@ -1174,8 +1172,8 @@ const limen::description::Description* limen::description::load( const limen::st
 	}
 #endif
 	if ( !result ) {
-		limen::Serializer json;
-		if ( !json.readFromFile( filename ) || !ext::json::isObject( json ) ) { store.building.erase( filename ); return nullptr; }
+		ext::json::Value json;
+		if ( !ext::json::read( filename, json ) || !ext::json::isObject( json ) ) { store.building.erase( filename ); return nullptr; }
 		result = std::make_unique<Description>( ::parseFile( json, filename, "", report ) );
 	}
 	store.building.erase( filename );
@@ -1219,7 +1217,7 @@ void limen::description::noteUnclaimed( const limen::stl::vector<limen::stl::str
 namespace {
 	void relative( ext::json::Value& json, const limen::stl::string& base ) {
 		if ( json.is_string() ) { const auto text = json.as<limen::stl::string>(); if ( !base.empty() && text.starts_with( base ) && text.size() > base.size() ) json = "./" + text.substr( base.size() ); }
-		else if ( json.is_array() || json.is_object() ) ext::json::forEach( json, [&]( ext::json::Value& item ) { relative( item, base ); } );
+		else if ( json.is_array() || json.is_object() ) for ( auto& item : json ) relative( item, base );
 	}
 	static limen::init::Registration DescriptionConverter( []{
 		limen::pack::Converter converter;

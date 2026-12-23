@@ -61,7 +61,7 @@ namespace limen {
 		Scene& LIMEN_API current();
 		// `map`: what a template's graph loads, a model (its asset) or a file that names one and says more (an import over the scene's)
 		Scene& LIMEN_API load( const limen::stl::string& name, const limen::stl::string& filename = "", const limen::stl::string& map = "" );
-		Scene& LIMEN_API load( const limen::stl::string& name, const limen::Serializer& );
+		Scene& LIMEN_API load( const limen::stl::string& name, const ext::json::Value& );
 		void LIMEN_API unload();
 
 		void LIMEN_API tick();

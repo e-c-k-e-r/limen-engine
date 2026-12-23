@@ -432,12 +432,12 @@ namespace {
 			auto& physics = out["physics"];
 			if ( physics.contains( "offset" ) && physics["offset"].is_number() ) {
 				physics["distance"] = physics["offset"].as<float>( 0.0f );
-				( (ext::json::base_value&) physics ).erase( "offset" );
+				physics.erase( "offset" );
 			}
 			// static regardless of mass: its category
 			if ( physics.contains( "static" ) && physics["static"].is_boolean() ) {
 				if ( physics["static"].get<bool>() && !physics.contains( "category" ) ) physics["category"] = "static";
-				( (ext::json::base_value&) physics ).erase( "static" );
+				physics.erase( "static" );
 			}
 			if ( physics.contains( "inertia" ) && physics["inertia"].is_array() ) {
 				bool turns = false;

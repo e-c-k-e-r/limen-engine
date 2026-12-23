@@ -621,8 +621,7 @@ limen::stl::string limen::gui::describe() {
 
 void limen::gui::animate( Panel& panel, const ext::json::Value& to, float seconds, const limen::stl::string& ease, const std::function<void()>& done ) {
 	bool any = false;
-	if ( to.is_object() ) for ( const auto& [ key, value ] : to.items() ) {
-		const auto& target = (const ext::json::Value&) value;
+	if ( to.is_object() ) for ( const auto& [ key, target ] : to.items() ) {
 		::tweens.erase( std::remove_if( ::tweens.begin(), ::tweens.end(), [&]( const Tween& t ) { return t.id == panel.id && t.key == key; } ), ::tweens.end() );
 		Tween tween;
 		tween.id = panel.id; tween.key = key; tween.seconds = std::max( 0.0f, seconds ); tween.smooth = ease != "linear"; tween.number = target.is_number();

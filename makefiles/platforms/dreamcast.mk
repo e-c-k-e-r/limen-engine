@@ -68,6 +68,7 @@ endif
 # the PC's tools stay off the disc: recording and playing demos (demo.h's session is nothing here), the town generator, the editor's patching of
 # JSON files
 SRCS_DLL 			:= $(filter-out %/engine/demo/demo.cpp %/engine/procgen/town.cpp %/engine/procgen/town_graph.cpp %/engine/procgen/wfc.cpp %/engine/editor/patch.cpp,$(SRCS_DLL))
+SRCS_DLL 			:= $(filter-out %/engine/demo/tests.cpp %/engine/procgen/town_tests.cpp %/engine/procgen/wfc_tests.cpp,$(SRCS_DLL)) # (their tests too)
 OBJS_DLL 			= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) 
 OBJS 				= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS))
 KOS_AR     			= $(KOS_CC_BASE)/bin/sh-elf-gcc-ar

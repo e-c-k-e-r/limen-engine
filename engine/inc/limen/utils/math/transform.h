@@ -57,7 +57,7 @@ namespace limen {
 		template<typename T> pod::Transform<T> /*LIMEN_API*/ relative(const pod::Transform<T>& a, const pod::Transform<T>& b);
 
 		template<typename T> limen::stl::string /*LIMEN_API*/ toString( const pod::Transform<T>&, bool flatten = true );
-		template<typename T> ext::json::Value /*LIMEN_API*/ encode( const pod::Transform<T>&, bool flatten = true, const ext::json::EncodingSettings& = {} );
+		template<typename T> ext::json::Value /*LIMEN_API*/ encode( const pod::Transform<T>&, bool flatten = true );
 		template<typename T> pod::Transform<T>& /*LIMEN_API*/ decode( const ext::json::Value&, pod::Transform<T>& );
 		template<typename T> pod::Transform<T> /*LIMEN_API*/ decode( const ext::json::Value&, const pod::Transform<T>& = {} );
 	}

@@ -4,7 +4,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/map.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/engine/property/property.h>
 #include <functional>
 
@@ -62,9 +62,9 @@ namespace limen {
 		// objects are merged key by key, the rest replaced
 		void LIMEN_API overlay( ext::json::Value& into, const ext::json::Value& from );
 		// what ships: configs/*.json in name order, each a part of the one tree (rooted as limen::config is)
-		limen::Serializer LIMEN_API shipped( const limen::stl::string& directory = limen::settings::directory );
+		ext::json::Value LIMEN_API shipped( const limen::stl::string& directory = limen::settings::directory );
 		// what ships, then the user's file (`users`: its settings by name), then the launch's `--name=value`
-		limen::Serializer LIMEN_API layered( const limen::stl::string& directory, const limen::stl::string& user, const limen::stl::vector<limen::stl::string>& arguments, limen::stl::map<limen::stl::string, ext::json::Value>* users = NULL );
+		ext::json::Value LIMEN_API layered( const limen::stl::string& directory, const limen::stl::string& user, const limen::stl::vector<limen::stl::string>& arguments, limen::stl::map<limen::stl::string, ext::json::Value>* users = NULL );
 		// limen::config, as they are laid (limen::arguments the launch's); the blocks read from it
 		void LIMEN_API load();
 		// the user's, as `name value` lines

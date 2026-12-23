@@ -7,7 +7,7 @@
 #include <limen/engine/object/object.h>
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/engine/record/entity.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 #include <limen/utils/io/fmt.h>
 

@@ -8,7 +8,7 @@
 #include <limen/utils/io/console.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/init/init.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #if LIMEN_USE_LZ4
 	#include <limen/ext/lz4/lz4.h>
 #endif

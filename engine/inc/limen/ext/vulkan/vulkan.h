@@ -110,7 +110,7 @@ namespace ext {
 				extern LIMEN_API limen::stl::vector<limen::stl::string> deviceFeatures;
 				extern LIMEN_API limen::stl::vector<limen::stl::string> deviceExtensions;
 				extern LIMEN_API limen::stl::vector<limen::stl::string> instanceExtensions;
-				extern LIMEN_API limen::Serializer featureChain;
+				extern LIMEN_API ext::json::Value featureChain;
 			}
 			
 

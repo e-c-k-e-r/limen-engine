@@ -1,7 +1,7 @@
 #include "behavior.h"
 #include <limen/engine/description/description.h>
 
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/audio/audio.h>
 #include <limen/utils/math/transform.h>
 #include <limen/engine/asset/asset.h>
@@ -342,12 +342,12 @@ namespace {
 	}
 	void upgrade( ext::json::Value& out ) {
 		if ( !::older( out ) ) return;
-		for ( auto& [ file, track ] : ( (ext::json::base_value&) out["bgm"]["tracks"] ).items() ) {
+		for ( auto& [ file, track ] : out["bgm"]["tracks"].items() ) {
 			if ( !track.is_object() || !track.contains( "fade" ) ) continue;
 			auto& fade = track["fade"];
 			const float each = fade.is_boolean() ? ( fade.get<bool>() ? ( track.contains( "epsilon" ) && track["epsilon"].is_number() ? track["epsilon"].get<float>() : 0.0001f ) : 0.0f ) : fade.is_number() ? fade.get<float>() : -1.0f;
 			if ( each < 0.0f ) continue;
-			fade = ext::json::base_value::array( { each, each } );
+			fade = ext::json::Value::array( { each, each } );
 		}
 	}
 	// a property change: its tracks, and what it plays: `bgm.load`, else a track when none plays

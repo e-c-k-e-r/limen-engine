@@ -1,6 +1,6 @@
 #include "common.h"
 #include <limen/utils/io/file.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/memory/unordered_set.h>
 #if LIMEN_USE_VALVE
 	#include <limen/ext/valve/scheme.h>
@@ -58,8 +58,8 @@ namespace {
 			if ( !::unreadable.count( name ) ) { ::unreadable.insert( name ); LIMEN_MSG_WARNING( "gui: no skin at {}", filename ); }
 			return false;
 		}
-		limen::Serializer json;
-		if ( !json.readFromFile( filename ) ) { ::unreadable.insert( name ); return false; }
+		ext::json::Value json;
+		if ( !ext::json::read( filename, json ) ) { ::unreadable.insert( name ); return false; }
 		auto skin = ::parse( json, limen::gui::Skin{}, depth );
 		skin.name = name;
 		::skins[name] = skin;
@@ -88,8 +88,7 @@ limen::gui::Skin limen::gui::parseSkin( const ext::json::Value& json, const Skin
 		}
 	}
 	// parts drawn from images: their files beside the skin (./), anywhere by a scheme (data://entities/...), or in materials/ (/)
-	if ( json.contains( "images" ) && json["images"].is_object() ) for ( const auto& [ name, value ] : json["images"].items() ) {
-		const auto& j = (const ext::json::Value&) value;
+	if ( json.contains( "images" ) && json["images"].is_object() ) for ( const auto& [ name, j ] : json["images"].items() ) {
 		if ( !j.is_object() || !j.contains( "image" ) ) continue;
 		Skin::Part part;
 		part.image = limen::io::locate( j["image"].as<limen::stl::string>( "" ), "data://skins/" ); // (the file named: what the renderer reads of it is chosen as it is drawn)

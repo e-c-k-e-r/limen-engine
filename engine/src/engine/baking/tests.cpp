@@ -5,7 +5,7 @@
 #include <limen/engine/description/description.h>
 
 namespace {
-	limen::Serializer parsed( const char* text ) { limen::Serializer json; json.deserialize( limen::stl::string( text ) ); return json; }
+	ext::json::Value parsed( const char* text ) { ext::json::Value json; ext::json::decode( json, limen::stl::string( text ) ); return json; }
 }
 
 // a one-number resolution is a square page, at least one layer; unset fields are the renderer's own, and it writes back in the table's forms
@@ -25,7 +25,7 @@ TEST(Baking_ABakersFileIsReadAndWrittenInTheTablesForms, {
 	EXPECT_EQ( metadata.dilate, size_t( 4 ) );
 	EXPECT_NEAR( metadata.start.settle, 2.0f, 1.0e-6f ); EXPECT_NEAR( metadata.start.wait, 30.0f, 1.0e-6f );
 
-	limen::Serializer saved;
+	ext::json::Value saved;
 	limen::property::save( metadata, saved, true );
 	EXPECT_EQ( saved["baking"]["resolution"].size(), size_t( 2 ) );
 	EXPECT_FALSE( saved["baking"]["trigger"]["quits"].as<bool>( true ) );

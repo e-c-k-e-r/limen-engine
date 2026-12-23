@@ -75,7 +75,7 @@ limen::stl::string limen::hook::fromJson( const limen::hook::name_t& name, const
 		}
 		if ( left.is_object() && !left.empty() ) {
 			limen::stl::string keys;
-			for ( const auto& [ key, value ] : ( (const ext::json::base_value&) left ).items() ) keys += ( keys.empty() ? "" : ", " ) + key;
+			for ( const auto& [ key, value ] : left.items() ) keys += ( keys.empty() ? "" : ", " ) + key;
 			return FMT_FORMAT( "{} {} none of its properties ({})", keys, keys.find( ',' ) == limen::stl::string::npos ? "is" : "are", table.name );
 		}
 	}

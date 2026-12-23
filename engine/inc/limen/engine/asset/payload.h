@@ -1,7 +1,7 @@
 #pragma once
 
 #include <limen/utils/resolvable/resolvable.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/string/ext.h>
 #include <functional>
 #include <memory>

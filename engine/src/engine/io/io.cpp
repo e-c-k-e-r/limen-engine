@@ -6,7 +6,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/record/record.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/physics.h>
@@ -407,7 +407,7 @@ namespace {
 		if ( !json.is_object() || !json.contains( "connections" ) ) return;
 		const bool hasLinks = json.contains( "io" ) && json["io"].is_object() && json["io"].contains( "links" );
 		if ( !hasLinks ) json["io"]["links"] = limen::io::jsonOf( limen::io::linksOf( json["connections"] ) );
-		( (ext::json::base_value&) json ).erase( "connections" );
+		json.erase( "connections" );
 	}
 	static limen::init::Registration ioProperties( []{ limen::property::bind<limen::io::Links>( &::changed, &::upgrade ); } );
 }

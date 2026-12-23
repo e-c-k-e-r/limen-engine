@@ -237,7 +237,7 @@ namespace {
 		if ( a.is_object() && b.is_object() ) {
 			if ( a.size() != b.size() ) return false;
 			bool all = true;
-			ext::json::forEach( a, [&]( const limen::stl::string& key, const ext::json::Value& member, bool& stop ) { stop = !( all = b.contains( key ) && ::equalJson( member, b[key] ) ); } );
+			for ( const auto& [ key, member ] : a.items() ) if ( !( all = b.contains( key ) && ::equalJson( member, b[key] ) ) ) break;
 			return all;
 		}
 		if ( a.is_array() && b.is_array() ) {
@@ -245,7 +245,7 @@ namespace {
 			for ( size_t i = 0; i < a.size(); ++i ) if ( !::equalJson( a[i], b[i] ) ) return false;
 			return true;
 		}
-		return (const ext::json::base_value&) a == (const ext::json::base_value&) b;
+		return a == b;
 	}
 	// edits the array at `path` from `before` to `after` value by value: their longest common subsequence stays, differing values in each gap are replaced
 	// in place pairwise, the rest erased or inserted there; comments stay with kept and replaced values
@@ -307,7 +307,7 @@ namespace {
 	// else one line
 	limen::stl::string layoutAdded( const limen::stl::string& text, const limen::stl::vector<limen::stl::string>& path, const ext::json::Value& value ) {
 		bool entries = value.is_object() && !value.empty();
-		if ( entries ) ext::json::forEach( value, [&]( const limen::stl::string&, const ext::json::Value& member, bool& stop ) { stop = !( entries = member.is_object() ); } );
+		if ( entries ) for ( const auto& member : value ) if ( !( entries = member.is_object() ) ) break;
 		size_t start = 0;
 		Members object;
 		if ( !entries || !::valueAt( text, { path.begin(), path.end() - 1 }, start ) ) return limen::editor::dump( value );
@@ -319,7 +319,7 @@ namespace {
 		const limen::stl::string newline = text.find( "\r\n" ) != limen::stl::string::npos ? "\r\n" : "\n";
 		limen::stl::string out = "{";
 		bool first = true;
-		ext::json::forEach( value, [&]( const limen::stl::string& key, const ext::json::Value& member ) { out += ( first ? "" : "," ) + newline + indent + step + ::quoted( key ) + ": " + limen::editor::dump( member ); first = false; } );
+		for ( const auto& [ key, member ] : value.items() ) { out += ( first ? "" : "," ) + newline + indent + step + ::quoted( key ) + ": " + limen::editor::dump( member ); first = false; }
 		return out + newline + indent + "}";
 	}
 	// edits from `before` to `after` at `path`: removed members first, then each changed or added member in `after`'s order
@@ -337,17 +337,19 @@ namespace {
 			return true;
 		}
 		bool ok = true;
-		ext::json::forEach( before, [&]( const limen::stl::string& key, const ext::json::Value&, bool& stop ) {
-			if ( after.contains( key ) ) return;
+		for ( const auto& [ key, member ] : before.items() ) {
+			if ( after.contains( key ) ) continue;
 			path.emplace_back( key );
-			stop = !( ok = ::eraseMember( text, path ) );
+			ok = ::eraseMember( text, path );
 			path.pop_back();
-		} );
-		if ( ok ) ext::json::forEach( after, [&]( const limen::stl::string& key, const ext::json::Value& member, bool& stop ) {
+			if ( !ok ) break;
+		}
+		if ( ok ) for ( const auto& [ key, member ] : after.items() ) {
 			path.emplace_back( key );
-			stop = !( ok = before.contains( key ) ? ::patchValue( text, path, before[key], member ) : ::patch( text, path, ::layoutAdded( text, path, member ) ) );
+			ok = before.contains( key ) ? ::patchValue( text, path, before[key], member ) : ::patch( text, path, ::layoutAdded( text, path, member ) );
 			path.pop_back();
-		} );
+			if ( !ok ) break;
+		}
 		return ok;
 	}
 }
@@ -362,12 +364,12 @@ bool limen::editor::patchChanges( limen::stl::string& text, const ext::json::Val
 limen::stl::string limen::editor::dump( const ext::json::Value& value ) {
 	if ( ext::json::isObject( value ) ) {
 		limen::stl::string out;
-		ext::json::forEach( value, [&]( const limen::stl::string& key, const ext::json::Value& member ) { out += ( out.empty() ? "" : ", " ) + ::quoted( key ) + ": " + limen::editor::dump( member ); } );
+		for ( const auto& [ key, member ] : value.items() ) out += ( out.empty() ? "" : ", " ) + ::quoted( key ) + ": " + limen::editor::dump( member );
 		return out.empty() ? "{}" : "{ " + out + " }";
 	}
 	if ( ext::json::isArray( value ) ) {
 		limen::stl::string out;
-		ext::json::forEach( value, [&]( const ext::json::Value& member ) { out += ( out.empty() ? "" : ", " ) + limen::editor::dump( member ); } );
+		for ( const auto& member : value ) out += ( out.empty() ? "" : ", " ) + limen::editor::dump( member );
 		return out.empty() ? "[]" : "[ " + out + " ]";
 	}
 	// the float's own digits, not the widened double's: 0.3, not 0.30000001192092896

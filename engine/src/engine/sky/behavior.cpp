@@ -5,7 +5,7 @@
 #include <limen/engine/procgen/sky.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/quaternion.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>

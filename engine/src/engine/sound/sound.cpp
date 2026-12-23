@@ -109,8 +109,8 @@ limen::sound::Wave limen::sound::waveOf( int32_t materialID, const limen::stl::s
 	std::lock_guard<std::mutex> lock( mutex );
 	if ( !read ) {
 		read = true;
-		limen::Serializer file;
-		if ( limen::io::exists( "snd://surfaces.json" ) && file.readFromFile( "snd://surfaces.json" ) ) limen::property::codecOf<limen::sound::SurfaceSounds>().read( &own, file );
+		ext::json::Value file;
+		if ( limen::io::exists( "snd://surfaces.json" ) && ext::json::read( "snd://surfaces.json", file ) ) limen::property::codecOf<limen::sound::SurfaceSounds>().read( &own, file );
 	}
 	const auto surface = limen::sound::surfaceOf( materialID );
 	const limen::sound::SurfaceSound* sound = NULL;

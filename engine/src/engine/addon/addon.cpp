@@ -272,10 +272,11 @@ namespace {
 		ext::monocypher::signature_t signature;
 		if ( !ext::monocypher::unhex( limen::string::trim( limen::stl::string( text.begin(), text.end() ) ), signature ) ) return file + " is not a signature (128 hex digits)";
 		bool known = false;
-		ext::json::forEach( limen::settings::get( PUBLISHERS ), [&]( const limen::stl::string&, const ext::json::Value& value, bool& stop ) {
+		const auto publishers = limen::settings::get( PUBLISHERS );
+		for ( const auto& value : publishers ) {
 			ext::monocypher::key_t key;
-			if ( ext::monocypher::unhex( value.as<limen::stl::string>( "" ), key ) && ext::monocypher::check( signature, key, bytes.data(), bytes.size() ) ) known = stop = true;
-		} );
+			if ( ext::monocypher::unhex( value.as<limen::stl::string>( "" ), key ) && ext::monocypher::check( signature, key, bytes.data(), bytes.size() ) ) { known = true; break; }
+		}
 		return known ? "" : "it is not signed by a publisher this engine trusts (engine.addons.publishers)";
 	#endif
 	}

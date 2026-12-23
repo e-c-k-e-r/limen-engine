@@ -18,12 +18,12 @@ TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
 	limen::Object self;
 	const auto check = [&]( const char* text, Streaming streaming, bool stream, const char* written ) {
 		limen::WorldRegionBehavior::State metadata;
-		limen::Serializer json; json.deserialize( limen::stl::string( text ) );
+		ext::json::Value json; ext::json::decode( json, limen::stl::string( text ) );
 		limen::description::read( json, metadata );
 		limen::WorldRegionBehavior::loaded( metadata );
 		EXPECT_TRUE( metadata.settings.streaming == streaming );
 		EXPECT_EQ( metadata.settings.stream, stream );
-		limen::Serializer saved;
+		ext::json::Value saved;
 		limen::property::save( metadata, saved, true );
 		EXPECT_EQ( ext::json::encode( saved["regions"]["stream"] ), limen::stl::string( written ) );
 	};
@@ -34,7 +34,7 @@ TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
 	check( R"({ "regions": { "stream": "sometimes" } })", Streaming::OFF, false, "false" ); // invalid: unchanged
 
 	limen::WorldRegionBehavior::State metadata;
-	limen::Serializer json; json.deserialize( limen::stl::string( R"({ "regions": { "policy": "path+view", "load": 30, "despawn": true, "entities": { "budget": 3, "ms": 1.5 }, "world": { "lod": true, "arrival": 6 }, "debug": { "log": true } } })" ) );
+	ext::json::Value json; ext::json::decode( json, limen::stl::string( R"({ "regions": { "policy": "path+view", "load": 30, "despawn": true, "entities": { "budget": 3, "ms": 1.5 }, "world": { "lod": true, "arrival": 6 }, "debug": { "log": true } } })" ) );
 	limen::description::read( json, metadata );
 	limen::WorldRegionBehavior::loaded( metadata );
 	EXPECT_EQ( metadata.settings.policy, limen::stl::string( "path+view" ) );
@@ -46,7 +46,7 @@ TEST(Region_AWorldsStreamIsTrueFalseOrAutoAndRoundTrips, {
 	ext::json::Value saved;
 	limen::property::save( metadata, saved );
 	limen::WorldRegionBehavior::State again;
-	limen::Serializer back; (ext::json::Value&) back = saved;
+	ext::json::Value back = saved;
 	limen::description::read( back, again );
 	limen::WorldRegionBehavior::loaded( again );
 	for ( const auto& property : limen::WorldRegionBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );

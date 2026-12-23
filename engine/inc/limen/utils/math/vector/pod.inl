@@ -931,16 +931,11 @@ limen::stl::string limen::vector::toString( const T& v, const limen::stl::string
 }
 
 template<typename T, size_t N>
-ext::json::Value limen::vector::encode( const pod::Vector<T,N>& v, const ext::json::EncodingSettings& settings ) {
+ext::json::Value limen::vector::encode( const pod::Vector<T,N>& v ) {
 	ext::json::Value json;
-	if ( settings.quantize )
-		#pragma unroll // GCC unroll T::size
-		for ( auto i = 0; i < N; ++i )
-			json[i] = limen::quant::quantize_f32u16( v[i] );
-	else
-		#pragma unroll // GCC unroll T::size
-		for ( auto i = 0; i < N; ++i )
-			json[i] = v[i];
+	#pragma unroll // GCC unroll T::size
+	for ( auto i = 0; i < N; ++i )
+		json[i] = v[i];
 	return json;
 }
 template<typename T, size_t N>
@@ -951,11 +946,11 @@ pod::Vector<T,N>& limen::vector::decode( const ext::json::Value& json, pod::Vect
 			v[i] = json[i].as<T>(v[i]);
 	else if ( ext::json::isObject(json) ) {
 		auto i = 0;
-		ext::json::forEach(json, [&](const ext::json::Value& c){
-			if ( i >= N ) return;
+		for ( const auto& c : json ) {
+			if ( i >= N ) break;
 			v[i] = c.as<T>(v[i]);
 			++i;
-		});
+		}
 	}
 	return v;
 }
@@ -968,11 +963,11 @@ pod::Vector<T,N> limen::vector::decode( const ext::json::Value& json, const pod:
 			v[i] = json[i].as<T>(_v[i]);
 	else if ( ext::json::isObject(json) ) {
 		auto i = 0;
-		ext::json::forEach(json, [&](const ext::json::Value& c){
-			if ( i >= N ) return;
+		for ( const auto& c : json ) {
+			if ( i >= N ) break;
 			v[i] = c.as<T>(_v[i]);
 			++i;
-		});
+		}
 	}
 	return v;
 }

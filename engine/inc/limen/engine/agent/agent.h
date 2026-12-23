@@ -6,7 +6,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/unordered_map.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #include <functional>
 
@@ -104,8 +104,8 @@ namespace limen {
 			limen::stl::vector<Choice> candidates( const Context& context ) const;
 			// the code's pick: most utility with `noise` of it, nothing at or under `floor`
 			Choice choose( const Context& context, float noise = 0.05f, float floor = 0.0f ) const;
-			limen::Serializer tools( const Context& context ) const;
-			bool invoke( const limen::stl::string& name, const limen::Serializer& arguments, Context& context, limen::stl::string& error, Args* used = NULL ) const;
+			ext::json::Value tools( const Context& context ) const;
+			bool invoke( const limen::stl::string& name, const ext::json::Value& arguments, Context& context, limen::stl::string& error, Args* used = NULL ) const;
 			// what the code's pick would do
 			bool run( const Choice& choice, Context& context ) const;
 		private:
@@ -126,7 +126,7 @@ namespace limen {
 			// what it is like (the rates that its needs grow at are of it)
 			void setTraits( const Traits& traits );
 			bool act( const Registry& registry, const Choice& choice, Context& context, const limen::stl::string& source = "code" );
-			bool actAs( const Registry& registry, const limen::stl::string& name, const limen::Serializer& arguments, Context& context, limen::stl::string& error, const limen::stl::string& source = "model" );
+			bool actAs( const Registry& registry, const limen::stl::string& name, const ext::json::Value& arguments, Context& context, limen::stl::string& error, const limen::stl::string& source = "model" );
 			void arrive( const Registry& registry, Context& context );
 			bool travelling() const { return !m_action.empty(); }
 			// what a model is told: where it is, the hour, needs, who is near, what it recalls
@@ -137,8 +137,8 @@ namespace limen {
 		};
 
 		// what chooses when it isn't the code: a model, may not answer. `poll` false until the reply is in
-		struct LIMEN_API Request { limen::stl::string agent, summary; limen::Serializer tools; };
-		struct LIMEN_API Reply { bool ok = false; limen::stl::string action, error; limen::Serializer arguments; };
+		struct LIMEN_API Request { limen::stl::string agent, summary; ext::json::Value tools; };
+		struct LIMEN_API Reply { bool ok = false; limen::stl::string action, error; ext::json::Value arguments; };
 		class LIMEN_API Planner {
 		public:
 			virtual ~Planner() = default;

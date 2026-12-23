@@ -265,7 +265,7 @@ namespace {
 				names.emplace_back( (int64_t) n.as<double>(), k.as<limen::stl::string>() );
 			}
 			std::sort( names.begin(), names.end() );
-			property.values = ext::json::array();
+			if ( !names.empty() ) property.values = ext::json::array(); // (none named: null, any value; an empty list would be none)
 			for ( const auto& [ number, name ] : names ) {
 				property.names.push_back( { building.intern( name ), number } );
 				property.values.emplace_back( name );

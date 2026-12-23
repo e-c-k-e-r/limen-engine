@@ -21,7 +21,7 @@
 
 #include <limen/utils/math/vector.h>
 #include <limen/utils/math/quaternion.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #include "metadata.h"
 

@@ -10,7 +10,7 @@
 
 #include <limen/ext/vulkan/rendertarget.h>
 #include <limen/utils/memory/memcpy.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 #include <limen/ext/openvr/openvr.h>
 
@@ -26,7 +26,7 @@ const limen::stl::string ext::vulkan::RenderMode::getDisplayName() const {
 	return name.empty() ? this->getType() : name;
 }
 const limen::stl::string ext::vulkan::RenderMode::getName() const {
-//	auto& metadata = *const_cast<limen::Serializer*>(&this->metadata);
+//	auto& metadata = *const_cast<ext::json::Value*>(&this->metadata);
 //	return metadata["name"].as<limen::stl::string>();
 	return metadata.name;
 }
@@ -37,7 +37,7 @@ ext::vulkan::RenderTarget& ext::vulkan::RenderMode::getRenderTarget( size_t i ) 
 	return renderTarget;
 }
 const limen::stl::string ext::vulkan::RenderMode::getTarget() const {
-//	auto& metadata = *const_cast<limen::Serializer*>(&this->metadata);
+//	auto& metadata = *const_cast<ext::json::Value*>(&this->metadata);
 //	return metadata["target"].as<limen::stl::string>();
 	return metadata.target;
 }

@@ -9,7 +9,7 @@
 TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	limen::Object self;
 	limen::NavAgentBehavior::State metadata;
-	limen::Serializer json; json.deserialize( limen::stl::string( R"({ "agent": { "speed": 1.2, "idles": [ "a", "b" ], "start": "home", "home": "House 1",
+	ext::json::Value json; ext::json::decode( json, limen::stl::string( R"({ "agent": { "speed": 1.2, "idles": [ "a", "b" ], "start": "home", "home": "House 1",
 		"wander": { "enabled": true, "pause": [ 3, 9 ], "places": [ "Plaza" ], "routine": [ "@home", { "place": "Shop", "from": 9, "to": 17 }, { "place": "Bar", "to": 2 } ] },
 		"personality": { "sociable": 1.5, "persona": "grumpy" } } })" ) );
 	limen::description::read( json, metadata );
@@ -41,7 +41,7 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 	EXPECT_EQ( saved["agent"]["wander"]["places"].size(), size_t( 1 ) );
 	EXPECT_EQ( saved["agent"]["personality"]["persona"].as<limen::stl::string>( "" ), limen::stl::string( "grumpy" ) );
 	limen::NavAgentBehavior::State again;
-	limen::Serializer back; (ext::json::Value&) back = saved;
+	ext::json::Value back = saved;
 	limen::description::read( back, again );
 	limen::NavAgentBehavior::loaded( again );
 	for ( const auto& property : limen::NavAgentBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
@@ -55,7 +55,7 @@ TEST(Agent_ACharactersFileIsWrittenBackInTheFormItWasRead, {
 
 	// "random": rolled from its name when it first thinks
 	limen::NavAgentBehavior::State random;
-	limen::Serializer randomJson; randomJson.deserialize( limen::stl::string( R"({ "agent": { "personality": "random" } })" ) );
+	ext::json::Value randomJson; ext::json::decode( randomJson, limen::stl::string( R"({ "agent": { "personality": "random" } })" ) );
 	limen::description::read( randomJson, random );
 	limen::NavAgentBehavior::loaded( random );
 	EXPECT_TRUE( random.settings.brain.traits ); EXPECT_TRUE( random.settings.brain.randomTraits );

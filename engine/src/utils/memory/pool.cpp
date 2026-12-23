@@ -8,7 +8,7 @@
 
 #include <cstring>
 #include <sstream>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/thread/perthread.h>
 
 // ASAN can't see blocks inside a pool (one big malloc) so under -fsanitize=address the pool poisons freed blocks itself
@@ -545,7 +545,7 @@ size_t limen::memory_pool::allocated( const limen::MemoryPool& pool ) {
 	return pool.used;
 }
 limen::stl::string limen::memory_pool::stats( const limen::MemoryPool& pool, bool readable ) {
-	limen::Serializer metadata;
+	ext::json::Value metadata;
 	auto size = pool.capacity;
 	auto used = pool.used;
 	auto free = pool.capacity - pool.used;
@@ -585,7 +585,7 @@ limen::stl::string limen::memory_pool::stats( const limen::MemoryPool& pool, boo
 		metadata["free"] = free;
 		metadata["strategy"] = (int) pool.strategy;
 	}
-	return metadata;
+	return ext::json::encode( metadata );
 }
 /*
 pod::Allocation& limen::memory_pool::fetch( limen::MemoryPool& pool, void* pointer, size_t size ) {

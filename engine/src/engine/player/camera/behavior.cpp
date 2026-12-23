@@ -6,7 +6,7 @@
 
 #include <limen/utils/hook/hook.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/utils/window/window.h>
 #include <limen/utils/window/payloads.h>

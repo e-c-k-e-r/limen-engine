@@ -561,17 +561,11 @@ template<typename T> pod::Vector3t<typename T::type_t> /*LIMEN_API*/ limen::matr
 
 
 template<typename T, size_t R, size_t C>
-ext::json::Value /*LIMEN_API*/ limen::matrix::encode( const pod::Matrix<T,R,C>& m, const ext::json::EncodingSettings& settings ) {
+ext::json::Value /*LIMEN_API*/ limen::matrix::encode( const pod::Matrix<T,R,C>& m ) {
 	ext::json::Value json;
-	if ( settings.quantize )
-		#pragma unroll // GCC unroll R*C
-		for ( auto i = 0; i < R*C; ++i )
-			json[i] = limen::quant::quantize_f32u16( m[i] );
-	else
-		#pragma unroll // GCC unroll R*C
-		for ( auto i = 0; i < R*C; ++i )
-			json[i] = m[i];
-
+	#pragma unroll // GCC unroll R*C
+	for ( auto i = 0; i < R*C; ++i )
+		json[i] = m[i];
 	return json;
 }
 template<typename T, size_t R, size_t C>
@@ -582,11 +576,11 @@ pod::Matrix<T,R,C>& /*LIMEN_API*/ limen::matrix::decode( const ext::json::Value&
 			m[i] = json[i].as<T>(m[i]);
 	else if ( ext::json::isObject(json) ) {
 		auto i = 0;
-		ext::json::forEach(json, [&](const ext::json::Value& c){
-			if ( i >= R*C ) return;
+		for ( const auto& c : json ) {
+			if ( i >= R*C ) break;
 			m[i] = c.as<T>(m[i]);
 			++i;
-		});
+		}
 	}
 	return m;
 }
@@ -600,11 +594,11 @@ pod::Matrix<T,R,C> /*LIMEN_API*/ limen::matrix::decode( const ext::json::Value& 
 			m[i] = json[i].as<T>(_m[i]);
 	else if ( ext::json::isObject(json) ) {
 		auto i = 0;
-		ext::json::forEach(json, [&](const ext::json::Value& c){
-			if ( i >= R*C ) return;
+		for ( const auto& c : json ) {
+			if ( i >= R*C ) break;
 			m[i] = c.as<T>(_m[i]);
 			++i;
-		});
+		}
 	}
 	return m;
 }

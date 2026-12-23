@@ -1,6 +1,6 @@
 #include <limen/engine/behavior/behavior.h>
 #include <limen/engine/scene/scene.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/thread/thread.h>
 
 #define LIMEN_GRAPH_PRINT_TRACE 0

@@ -108,7 +108,7 @@ bool limen::Object::reload() {
 	return true;
 }
 
-bool limen::Object::load( const limen::Serializer& json ) {
+bool limen::Object::load( const ext::json::Value& json ) {
 	const auto source = ::textAt( json, "source" ), root = ::textAt( json, "root" );
 	return this->load( std::make_shared<const limen::description::Description>( limen::description::fromJson( json, source, root ) ), { .root = root } );
 }
@@ -129,7 +129,7 @@ limen::Object& limen::Object::loadChild( const limen::stl::string& f, bool initi
 	}
 	return this->makeChild( std::make_shared<const limen::description::Description>(), initialize );
 }
-limen::Object& limen::Object::loadChild( const limen::Serializer& json, bool initialize ) {
+limen::Object& limen::Object::loadChild( const ext::json::Value& json, bool initialize ) {
 	const auto source = ::textAt( json, "source" );
 	auto root = ::textAt( json, "root" );
 	if ( root.empty() && source.empty() ) root = this->getComponent<limen::ObjectBehavior::State>().system.root; // code-built: resolve from its parent's root
@@ -162,7 +162,7 @@ limen::Object* limen::Object::loadChildPointer( const limen::stl::string& f, boo
 	return pointer;
 //	return pointer != &::null ? pointer : NULL;
 }
-limen::Object* limen::Object::loadChildPointer( const limen::Serializer& json, bool initialize ) {
+limen::Object* limen::Object::loadChildPointer( const ext::json::Value& json, bool initialize ) {
 	limen::Object* pointer = &this->loadChild(json, initialize);
 	return pointer;
 //	return pointer != &::null ? pointer : NULL;
@@ -171,7 +171,7 @@ size_t limen::Object::loadChildUid( const limen::stl::string& f, bool initialize
 	limen::Object* pointer = this->loadChildPointer(f, initialize);
 	return pointer ? pointer->uid() : 0;
 }
-size_t limen::Object::loadChildUid( const limen::Serializer& json, bool initialize ) {
+size_t limen::Object::loadChildUid( const ext::json::Value& json, bool initialize ) {
 	limen::Object* pointer = this->loadChildPointer(json, initialize);
 	return pointer ? pointer->uid() : 0;
 }

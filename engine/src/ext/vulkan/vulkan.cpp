@@ -68,7 +68,7 @@ limen::stl::vector<limen::stl::string> ext::vulkan::settings::validation::filter
 limen::stl::vector<limen::stl::string> ext::vulkan::settings::requested::deviceFeatures;
 limen::stl::vector<limen::stl::string> ext::vulkan::settings::requested::deviceExtensions;
 limen::stl::vector<limen::stl::string> ext::vulkan::settings::requested::instanceExtensions;
-limen::Serializer ext::vulkan::settings::requested::featureChain;
+ext::json::Value ext::vulkan::settings::requested::featureChain;
 
 // these go hand in hand for the above
 bool ext::vulkan::settings::experimental::batchQueueSubmissions = true;
@@ -1346,7 +1346,7 @@ namespace {
 			if ( !ext::json::isObject( level ) || !level.contains( key ) ) return;
 			const ext::json::Value* list = &level[key];
 			if ( inner ) { if ( !ext::json::isObject( *list ) || !list->contains( inner ) ) return; list = &(*list)[inner]; }
-			ext::json::forEach( *list, [&]( const ext::json::Value& name ) { if ( name.is<limen::stl::string>() ) into.emplace_back( name.as<limen::stl::string>() ); } );
+			for ( const auto& name : *list ) if ( name.is<limen::stl::string>() ) into.emplace_back( name.as<limen::stl::string>() );
 		};
 		for ( const char* version : { "1.0", "1.1", "1.2", "1.3" } ) {
 			if ( std::atof( version ) > settings::version || !ext::json::isObject( config.versions ) || !config.versions.contains( version ) ) continue;

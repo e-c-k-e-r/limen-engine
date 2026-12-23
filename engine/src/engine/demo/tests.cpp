@@ -1,6 +1,6 @@
 // demos: camera path through keyframes, its JSON, and benchmark numbers
 #include <limen/engine/demo/demo.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 #if !LIMEN_ENV_DREAMCAST
 #include <filesystem>
@@ -113,7 +113,7 @@ TEST(Demo_AJsonOfADemoIsTheDemo, {
 
 	pod::Demo back;
 	limen::stl::string error;
-	limen::Serializer text( limen::stl::string( limen::Serializer( limen::demo::toJson( demo ) ).serialize().c_str() ) ); // through the text, as a file is
+	ext::json::Value text = ext::json::decode( ext::json::encode( limen::demo::toJson( demo ) ) ); // through the text, as a file is
 	EXPECT_TRUE( limen::demo::fromJson( back, text, &error ) );
 	EXPECT_EQ( back.name, demo.name ); EXPECT_EQ( back.scene, demo.scene );
 	EXPECT_NEAR( back.step, demo.step, 1.0e-6f ); EXPECT_NEAR( back.warmup, demo.warmup, 1.0e-4f ); EXPECT_NEAR( limen::demo::duration( back ), 12.0f, 1.0e-4f ); EXPECT_FALSE( back.smooth );
@@ -150,7 +150,7 @@ TEST(Demo_AHandwrittenDemoNeedNotBeInOrderOrHaveDecimals, {
 	})";
 	pod::Demo demo;
 	limen::stl::string error;
-	EXPECT_TRUE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( source ) ), &error ) );
+	EXPECT_TRUE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( source ) ), &error ) );
 	EXPECT_EQ( demo.camera.size(), (size_t) 3 );
 	if ( demo.camera.size() == 3 ) {
 		EXPECT_NEAR( demo.camera[0].t, 0.0f, 1.0e-6f ); EXPECT_NEAR( demo.camera[0].position.x, 25.0f, 1.0e-6f ); EXPECT_NEAR( demo.camera[0].pitch, 5.0f, 1.0e-6f );
@@ -170,11 +170,11 @@ TEST(Demo_ACutAndASettleSurviveTheJson, {
 		"marks": [ { "t": 0, "name": "a" }, { "t": 2, "name": "b", "settle": 1.5 } ]
 	})";
 	pod::Demo demo, back;
-	EXPECT_TRUE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( source ) ) ) );
+	EXPECT_TRUE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( source ) ) ) );
 	EXPECT_EQ( demo.camera.size(), (size_t) 4 );
 	if ( demo.camera.size() == 4 ) { EXPECT_FALSE( demo.camera[1].cut ); EXPECT_TRUE( demo.camera[2].cut ); EXPECT_TRUE( demo.camera[3].cut ); }
 	EXPECT_NEAR( demo.marks[1].settle, 1.5f, 1.0e-6f ); EXPECT_NEAR( demo.marks[0].settle, 0.0f, 1.0e-6f );
-	limen::Serializer text( limen::stl::string( limen::Serializer( limen::demo::toJson( demo ) ).serialize().c_str() ) );
+	ext::json::Value text = ext::json::decode( ext::json::encode( limen::demo::toJson( demo ) ) );
 	EXPECT_TRUE( limen::demo::fromJson( back, text ) );
 	if ( back.camera.size() == 4 ) { EXPECT_FALSE( back.camera[1].cut ); EXPECT_TRUE( back.camera[2].cut ); EXPECT_TRUE( back.camera[3].cut ); }
 	EXPECT_NEAR( back.marks[1].settle, 1.5f, 1.0e-3f );
@@ -183,13 +183,13 @@ TEST(Demo_ACutAndASettleSurviveTheJson, {
 TEST(Demo_ADemoThatCannotBePlayedReportsWhy, {
 	pod::Demo demo;
 	limen::stl::string error;
-	EXPECT_FALSE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( "[1, 2]" ) ), &error ) );
-	EXPECT_FALSE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( R"({ "name": "nothing" })" ) ), &error ) );
+	EXPECT_FALSE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( "[1, 2]" ) ), &error ) );
+	EXPECT_FALSE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( R"({ "name": "nothing" })" ) ), &error ) );
 	EXPECT_TRUE( error.find( "no tracks" ) != limen::stl::string::npos );
-	EXPECT_FALSE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( R"({ "camera": [ { "t": 0, "yaw": 1 } ] })" ) ), &error ) );
+	EXPECT_FALSE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( R"({ "camera": [ { "t": 0, "yaw": 1 } ] })" ) ), &error ) );
 	EXPECT_TRUE( error.find( "camera[0]" ) != limen::stl::string::npos ); // which keyframe
-	EXPECT_FALSE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( R"({ "camera": [ [ 0, 1 ] ] })" ) ), &error ) );
-	EXPECT_FALSE( limen::demo::fromJson( demo, limen::Serializer( limen::stl::string( R"({ "input": [ [ 0, 1 ] ] })" ) ), &error ) );
+	EXPECT_FALSE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( R"({ "camera": [ [ 0, 1 ] ] })" ) ), &error ) );
+	EXPECT_FALSE( limen::demo::fromJson( demo, ext::json::decode( limen::stl::string( R"({ "input": [ [ 0, 1 ] ] })" ) ), &error ) );
 	EXPECT_FALSE( limen::demo::load( demo, "/nonexistent/for/sure.json", &error ) );
 })
 

@@ -2,7 +2,7 @@
 
 #include <limen/config.h>
 #include <limen/engine/behavior/behavior.h>
-//#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/resolvable/resolvable.h>
 #include <limen/engine/asset/payload.h>
@@ -16,7 +16,6 @@
 
 namespace limen {
 	namespace description { struct Description; struct Placement; }
-	class Serializer;
 
 	class LIMEN_API Entity : public limen::Behaviors {
 	public:
@@ -101,7 +100,7 @@ namespace limen {
 		//
 		bool reload();
 		bool load( const limen::stl::string&, bool = false );
-		bool load( const limen::Serializer& );
+		bool load( const ext::json::Value& );
 		// instantiates a description under its parent: name, transform replacing the current one, behaviors of its class, itself and its prefabs,
 		// queued assets and children; behaviors read their values from it as they initialize
 		// the description is the cache's, not owned, or its own; limen::description::Placement is applied over it
@@ -111,20 +110,25 @@ namespace limen {
 
 		limen::Entity& createChild( bool = true );
 
-		limen::Entity& loadChild( const limen::Serializer&, bool = true );
-		limen::Entity* loadChildPointer( const limen::Serializer&, bool = true );
-		std::size_t loadChildUid( const limen::Serializer&, bool = true );
+		limen::Entity& loadChild( const ext::json::Value&, bool = true );
+		limen::Entity* loadChildPointer( const ext::json::Value&, bool = true );
+		std::size_t loadChildUid( const ext::json::Value&, bool = true );
 
 		limen::Entity& loadChild( const limen::stl::string&, bool = true );
 		limen::Entity* loadChildPointer( const limen::stl::string&, bool = true );
 		std::size_t loadChildUid( const limen::stl::string&, bool = true );
+		// a file's name as text (a JSON value can be made from text too)
+		limen::Entity& loadChild( const char* filename, bool initialize = true ) { return loadChild( limen::stl::string( filename ), initialize ); }
+		limen::Entity* loadChildPointer( const char* filename, bool initialize = true ) { return loadChildPointer( limen::stl::string( filename ), initialize ); }
+		std::size_t loadChildUid( const char* filename, bool initialize = true ) { return loadChildUid( limen::stl::string( filename ), initialize ); }
 
 		// a child instantiated from a description, the cache's and not owned, or its own
 		limen::Entity& makeChild( const limen::description::Description&, bool = true );
 		limen::Entity& makeChild( std::shared_ptr<const limen::description::Description>, bool = true );
 		
-		template<typename T> T loadChild( const limen::Serializer&, bool = true );
+		template<typename T> T loadChild( const ext::json::Value&, bool = true );
 		template<typename T> T loadChild( const limen::stl::string&, bool = true );
+		template<typename T> T loadChild( const char* filename, bool initialize = true ) { return loadChild<T>( limen::stl::string( filename ), initialize ); }
 
 		inline limen::hashed_string formatHookName( const limen::stl::string_view& n );
 		static inline limen::hashed_string formatHookName( const limen::stl::string_view& n, size_t uid, bool fetch = false );

@@ -77,8 +77,8 @@ TEST(Save_WhatIsNotASaveIsNotLoaded, {
 // holds what the load gave (`test Save`)
 TEST_WHEN(Save_ASpawnAndThePlayerGivenWhatASaveKeptSayTheSameAgain, !limen::scene::scenes.empty(), {
 	auto& scene = limen::scene::current();
-	limen::Serializer json;
-	json.deserialize( limen::stl::string( R"({ "name": "zz spawned", "transform": { "position": [ 1, 2, 3 ] } })" ) );
+	ext::json::Value json;
+	ext::json::decode( json, limen::stl::string( R"({ "name": "zz spawned", "transform": { "position": [ 1, 2, 3 ] } })" ) );
 	auto& spawned = scene.loadChild( json, false ).as<limen::Object>();
 	EXPECT_TRUE( limen::description::spawn( spawned ) > 0 );
 	spawned.initialize();

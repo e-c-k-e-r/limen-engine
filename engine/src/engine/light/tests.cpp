@@ -93,8 +93,8 @@ TEST(Shadows_ALightReachesItsRangeElseItsBoundedPlanes, {
 	limen::Object self;
 	const auto reach = [&]( const char* text ) {
 		limen::LightBehavior::State metadata;
-		limen::Serializer json;
-		json.deserialize( limen::stl::string( text ) );
+		ext::json::Value json;
+		ext::json::decode( json, limen::stl::string( text ) );
 		limen::description::read( json, metadata );
 		limen::LightBehavior::reached( metadata );
 		return std::max( metadata.radius.x, metadata.radius.y );
@@ -110,8 +110,8 @@ TEST(Shadows_ALightReachesItsRangeElseItsBoundedPlanes, {
 TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	limen::Object self;
 	limen::LightBehavior::State metadata;
-	limen::Serializer json;
-	json.deserialize( limen::stl::string( R"({ "light": { "type": "sun", "fov": 60, "dynamic": true, "bias": 0.5, "resolution": 512, "color": [ 1, 0, 0 ], "power": 3 },
+	ext::json::Value json;
+	ext::json::decode( json, limen::stl::string( R"({ "light": { "type": "sun", "fov": 60, "dynamic": true, "bias": 0.5, "resolution": 512, "color": [ 1, 0, 0 ], "power": 3 },
 		"system": { "renderer": { "mode": "once" } } })" ) );
 	limen::description::read( json, metadata );
 	limen::LightBehavior::reached( metadata );
@@ -127,14 +127,14 @@ TEST(Shadows_ALightsPropertiesReadAnOlderFileAndSaveWhatDiffers, {
 	EXPECT_FALSE( saved["light"].contains( "global" ) ); // default
 	EXPECT_FALSE( saved["light"].contains( "attenuation" ) );
 	limen::LightBehavior::State again;
-	limen::Serializer back; (ext::json::Value&) back = saved;
+	ext::json::Value back = saved;
 	limen::description::read( back, again );
 	limen::LightBehavior::reached( again );
 	for ( const auto& property : limen::LightBehavior::State::properties().properties ) EXPECT_TRUE( property.codec->equal( property.in( &metadata ), property.in( &again ) ) );
 
 	// its shadow camera's planes stay as written, a far of 0 at infinity, whatever its reach
 	limen::LightBehavior::State planes;
-	limen::Serializer infinite; infinite.deserialize( limen::stl::string( R"({ "light": { "radius": [ 0.5, 0 ] } })" ) );
+	ext::json::Value infinite; ext::json::decode( infinite, limen::stl::string( R"({ "light": { "radius": [ 0.5, 0 ] } })" ) );
 	limen::description::read( infinite, planes );
 	limen::LightBehavior::reached( planes );
 	EXPECT_NEAR( planes.planes.x, 0.5f, 1.0e-6f ); EXPECT_NEAR( planes.planes.y, 0.0f, 1.0e-6f );

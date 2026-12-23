@@ -1,14 +1,14 @@
 #include <limen/config.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/string.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 namespace limen {
 	extern bool LIMEN_API ready;
 	extern bool LIMEN_API headless;
 	extern limen::stl::vector<limen::stl::string> LIMEN_API arguments;
 
-	extern limen::Serializer LIMEN_API config;
+	extern ext::json::Value LIMEN_API config;
 	extern float LIMEN_API frameLimiter;
 	extern bool LIMEN_API paused;
 	extern uint32_t LIMEN_API stepBudget;

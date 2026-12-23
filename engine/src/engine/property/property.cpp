@@ -16,7 +16,7 @@ namespace {
 		const ext::json::Value* v = &json;
 		for ( const auto& key : path ) {
 			if ( !v->is_object() || !v->contains( key ) ) return NULL;
-			v = (const ext::json::Value*) &( (const ext::json::base_value&) *v )[key];
+			v = &(*v)[key];
 		}
 		return v;
 	}
@@ -31,11 +31,10 @@ namespace {
 	// erases the path and any parent it leaves empty; siblings stay
 	void erased( ext::json::Value& json, const limen::stl::vector<limen::stl::string>& path, size_t depth = 0 ) {
 		if ( !json.is_object() || depth >= path.size() || !json.contains( path[depth] ) ) return;
-		auto& base = (ext::json::base_value&) json;
-		if ( depth + 1 == path.size() ) { base.erase( path[depth] ); return; }
-		auto& child = (ext::json::Value&) base[path[depth]];
+		if ( depth + 1 == path.size() ) { json.erase( path[depth] ); return; }
+		auto& child = json[path[depth]];
 		erased( child, path, depth + 1 );
-		if ( child.is_object() && child.empty() ) base.erase( path[depth] );
+		if ( child.is_object() && child.empty() ) json.erase( path[depth] );
 	}
 	bool same( const char* a, const limen::stl::string& b ) {
 		if ( std::strlen( a ) != b.size() ) return false;
@@ -269,7 +268,7 @@ limen::stl::string limen::property::set( const limen::property::Table& table, vo
 	}
 	if ( values.is_array() && !value.is_null() && property->names.empty() ) {
 		bool among = false;
-		for ( size_t i = 0; i < values.size() && !among; ++i ) among = ( (const ext::json::base_value&) values )[i] == (const ext::json::base_value&) value;
+		for ( size_t i = 0; i < values.size() && !among; ++i ) among = values[i] == value;
 		if ( !among ) return FMT_FORMAT( "{} is not one of {}", ext::json::encode( value ), ext::json::encode( values ) );
 	}
 	if ( values.is_object() && value.is_number() ) {
@@ -288,14 +287,14 @@ void limen::property::filesIn( const Property& property, const void* field, cons
 }
 void limen::property::filesOf( const ext::json::Value& value, uint8_t files, const Found& found ) {
 	if ( value.is_string() ) { if ( files & Property::STRINGS ) found( value.as<limen::stl::string>() ); return; }
-	if ( ext::json::isObject( value ) && ( files & Property::KEYS ) ) ext::json::forEach( value, [&]( const limen::stl::string& key, const ext::json::Value& ) { found( key ); } );
-	if ( ( files & Property::STRINGS ) && ( ext::json::isArray( value ) || ext::json::isObject( value ) ) ) ext::json::forEach( value, [&]( const ext::json::Value& member ) { filesOf( member, Property::STRINGS, found ); } );
+	if ( ext::json::isObject( value ) && ( files & Property::KEYS ) ) for ( const auto& [ key, member ] : value.items() ) found( key );
+	if ( ( files & Property::STRINGS ) && ( ext::json::isArray( value ) || ext::json::isObject( value ) ) ) for ( const auto& member : value ) filesOf( member, Property::STRINGS, found );
 }
 size_t limen::property::shape::of( const ext::json::Value& value ) {
 	if ( ext::json::isArray( value ) ) return list( value.size(), [&]( size_t i ) { return of( value[i] ); } );
 	if ( !ext::json::isObject( value ) ) return value.is<bool>() ? BOOL : value.is<int64_t>( true ) ? INTEGER : value.is<double>( true ) ? FLOAT : value.is<limen::stl::string>() ? STRING : NONE;
 	size_t seed = OBJECT;
-	ext::json::forEach( value, [&]( const limen::stl::string& key, const ext::json::Value& member ) { limen::hash( seed, key, of( member ) ); } );
+	for ( const auto& [ key, member ] : value.items() ) limen::hash( seed, key, of( member ) );
 	return seed;
 }
 
@@ -448,14 +447,13 @@ namespace limen::property::kinds {
 			const auto& ops = mapOps( c );
 			::Temporary read( ops.type );
 			const auto& element = ops.element();
-			for ( const auto& [ key, value ] : ( (const ext::json::base_value&) j ).items() ) if ( !element.read( ops.emplace( read.at, key ), (const ext::json::Value&) value ) ) return false;
+			for ( const auto& [ key, value ] : j.items() ) if ( !element.read( ops.emplace( read.at, key ), value ) ) return false;
 			ops.type.move( field, read.at );
 			return true;
 		}
 		void mapWrite( const Codec& c, const void* field, ext::json::Value& j ) {
 			const auto& ops = mapOps( c );
-			j = ext::json::Value();
-			static_cast<ext::json::base_value&>( j ) = ext::json::base_value::object();
+			j = ext::json::Value::object();
 			struct Context { const Codec& element; ext::json::Value& json; } context{ ops.element(), j };
 			ops.each( field, []( void* c, const limen::stl::string& key, const void* value ) { auto& context = *(Context*) c; context.element.write( value, context.json[key] ); }, &context );
 		}

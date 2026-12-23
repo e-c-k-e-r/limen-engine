@@ -98,8 +98,8 @@ limen::agent::Choice limen::agent::Registry::choose( const Context& context, flo
 	}
 	return best;
 }
-limen::Serializer limen::agent::Registry::tools( const Context& context ) const {
-	limen::Serializer out;
+ext::json::Value limen::agent::Registry::tools( const Context& context ) const {
+	ext::json::Value out;
 	size_t index = 0;
 	for ( const auto& action : m_actions ) {
 		if ( action.possible && !action.possible( context ) ) continue;
@@ -109,7 +109,7 @@ limen::Serializer limen::agent::Registry::tools( const Context& context ) const 
 		tool["name"] = action.name;
 		tool["description"] = action.description;
 		tool["input_schema"]["type"] = "object";
-		tool["input_schema"]["properties"] = limen::Serializer( limen::stl::string( "{}" ) );
+		tool["input_schema"]["properties"] = ext::json::object();
 		size_t required = 0;
 		for ( size_t i = 0; i < action.params.size(); ++i ) {
 			auto& property = tool["input_schema"]["properties"][action.params[i].name];
@@ -118,19 +118,19 @@ limen::Serializer limen::agent::Registry::tools( const Context& context ) const 
 			if ( action.params[i].type != Param::TEXT ) for ( size_t v = 0; v < values[i].size(); ++v ) property["enum"][v] = values[i][v];
 			tool["input_schema"]["required"][required++] = action.params[i].name;
 		}
-		if ( required == 0 ) tool["input_schema"]["required"] = limen::Serializer( limen::stl::string( "[]" ) );
+		if ( required == 0 ) tool["input_schema"]["required"] = ext::json::array();
 	}
-	if ( index == 0 ) out = limen::Serializer( limen::stl::string( "[]" ) );
+	if ( index == 0 ) out = ext::json::array();
 	return out;
 }
-bool limen::agent::Registry::invoke( const limen::stl::string& name, const limen::Serializer& arguments, Context& context, limen::stl::string& error, Args* used ) const {
+bool limen::agent::Registry::invoke( const limen::stl::string& name, const ext::json::Value& arguments, Context& context, limen::stl::string& error, Args* used ) const {
 	const Action* action = find( name );
 	if ( !action ) { error = "no such action: " + name; return false; }
 	if ( action->possible && !action->possible( context ) ) { error = name + " cannot be done now"; return false; }
 	limen::stl::vector<limen::stl::vector<limen::stl::string>> values;
 	if ( !valuesOf( *action, context, values ) ) { error = name + " has nothing to be done to now"; return false; }
 	Args args;
-	limen::Serializer given = arguments;
+	ext::json::Value given = arguments;
 	for ( size_t i = 0; i < action->params.size(); ++i ) {
 		const auto& param = action->params[i];
 		if ( !given[param.name].is<limen::stl::string>() ) { error = "missing " + param.name; return false; }
@@ -188,7 +188,7 @@ bool limen::agent::Brain::act( const Registry& registry, const Choice& choice, C
 	if ( choice.action->arrive ) { m_action = choice.action->name; m_args = choice.args; } else m_action.clear();
 	return true;
 }
-bool limen::agent::Brain::actAs( const Registry& registry, const limen::stl::string& name, const limen::Serializer& arguments, Context& context, limen::stl::string& error, const limen::stl::string& source ) {
+bool limen::agent::Brain::actAs( const Registry& registry, const limen::stl::string& name, const ext::json::Value& arguments, Context& context, limen::stl::string& error, const limen::stl::string& source ) {
 	Args used;
 	if ( !registry.invoke( name, arguments, context, error, &used ) ) return false;
 	note( Decision{ context.time, source, name, used, 0.0f } );

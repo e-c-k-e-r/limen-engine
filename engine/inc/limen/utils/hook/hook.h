@@ -7,7 +7,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/unordered_map.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/string/hash.h>
 
 #include <functional>

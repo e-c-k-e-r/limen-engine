@@ -32,6 +32,7 @@ namespace limen {
 			limen::stl::string text() const; // as a file writes it, "" for none
 			static Id of( const ext::json::Value& ); // a number or its text; none if neither
 			static Id of( const limen::stl::string& );
+			static Id of( const char* text ) { return of( limen::stl::string( text ) ); } // (a value can be made from text too)
 		};
 
 		// property values: each the hash of the property's dotted name, the codec's bytes and, for a vector given in part, a component mask;

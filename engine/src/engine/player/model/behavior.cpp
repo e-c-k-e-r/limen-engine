@@ -2,7 +2,7 @@
 #include <limen/engine/description/description.h>
 #include <limen/engine/graph/graph.h>
 
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/hook/hook.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/userdata/userdata.h>

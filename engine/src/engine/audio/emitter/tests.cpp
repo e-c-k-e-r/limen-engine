@@ -6,7 +6,7 @@
 #include <limen/engine/object/object.h>
 
 namespace {
-	limen::Serializer parsed( const char* text ) { limen::Serializer json; json.deserialize( limen::stl::string( text ) ); return json; }
+	ext::json::Value parsed( const char* text ) { ext::json::Value json; ext::json::decode( json, limen::stl::string( text ) ); return json; }
 }
 
 // an emitter's audio defaults, NaN or auto when unset, and music tracks with intros, a fade true, a number or [ in, out ], read and saved back the same
@@ -32,7 +32,7 @@ TEST(Audio_AnEmittersSoundsAndMusicAreReadAndWrittenBackTheSame, {
 	EXPECT_NEAR( metadata.tracks["/d.ogg"].epsilon, 0.0001f, 1.0e-7f );
 	EXPECT_EQ( metadata.current, limen::stl::string( "/b.ogg" ) );
 
-	limen::Serializer saved;
+	ext::json::Value saved;
 	limen::property::save( metadata, saved, true );
 	EXPECT_EQ( saved["bgm"]["tracks"].size(), size_t( 4 ) );
 	EXPECT_EQ( saved["bgm"]["load"].as<limen::stl::string>( "" ), limen::stl::string( "/b.ogg" ) );

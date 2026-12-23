@@ -350,7 +350,7 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::s
 
 	return *scene;
 }
-limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::Serializer& data ) {
+limen::Scene& limen::scene::load( const limen::stl::string& name, const ext::json::Value& data ) {
 	limen::property::loading();
 	limen::Scene* scene = limen::instantiator::hasObject( name ) ? (limen::Scene*) &limen::instantiator::instantiate( name ) : new limen::Scene;
 	limen::scene::scenes.emplace_back( scene );

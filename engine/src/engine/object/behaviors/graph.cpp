@@ -129,28 +129,28 @@ namespace {
 					if ( animations.is_string() ) (*valve)["sequences"].emplace_back( animations );
 					else (*valve)["sequences"] = animations;
 				}
-				( (ext::json::base_value&) *valve ).erase( "animations" );
+				valve->erase( "animations" );
 			}
 		}
 		if ( auto* optimize = ::memberOf( ::memberOf( graph, "exporter" ), "optimize" ); optimize && optimize->is_object() && !optimize->contains( "enabled" ) ) (*optimize)["enabled"] = true;
 		// per part: numeric material texture, mask source or alpha mode become text; a mesh's boolean or object `optimize` gains `enabled`; a scalar grid size
-		if ( auto* materials = ::memberOf( graph, "materials" ); materials && materials->is_object() ) for ( auto& [ id, material ] : ( (ext::json::base_value&) *materials ).items() ) {
+		if ( auto* materials = ::memberOf( graph, "materials" ); materials && materials->is_object() ) for ( auto& [ id, material ] : materials->items() ) {
 			if ( !material.is_object() ) continue;
 			for ( auto& [ key, value ] : material.items() ) {
 				const bool named = key == "modeAlpha" || ( key.size() > 1 && ( key[0] == 'i' || key[0] == 'm' ) && std::isupper( (unsigned char) key[1] ) );
 				if ( named && value.is_number() ) value = FMT_FORMAT( "{}", value.get<int64_t>() );
 			}
 		}
-		if ( auto* meshes = ::memberOf( graph, "meshes" ); meshes && meshes->is_object() ) for ( auto& [ id, mesh ] : ( (ext::json::base_value&) *meshes ).items() ) {
+		if ( auto* meshes = ::memberOf( graph, "meshes" ); meshes && meshes->is_object() ) for ( auto& [ id, mesh ] : meshes->items() ) {
 			if ( !mesh.is_object() ) continue;
 			if ( mesh.contains( "optimize" ) ) {
 				auto& optimize = mesh["optimize"];
-				if ( optimize.is_boolean() ) { const bool on = optimize.get<bool>(); optimize = ext::json::base_value::object(); optimize["enabled"] = on; }
+				if ( optimize.is_boolean() ) { const bool on = optimize.get<bool>(); optimize = ext::json::Value::object(); optimize["enabled"] = on; }
 				else if ( optimize.is_object() && !optimize.contains( "enabled" ) ) optimize["enabled"] = true;
 			}
 			if ( mesh.contains( "grid" ) && mesh["grid"].is_object() && mesh["grid"].contains( "size" ) && mesh["grid"]["size"].is_number() ) {
 				const auto d = mesh["grid"]["size"].get<uint32_t>();
-				mesh["grid"]["size"] = ext::json::base_value::array( { d, d, d } );
+				mesh["grid"]["size"] = ext::json::Value::array( { d, d, d } );
 			}
 		}
 	}

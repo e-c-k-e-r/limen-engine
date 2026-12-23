@@ -6,7 +6,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/unordered_map.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <functional>
 
 namespace limen {
@@ -505,6 +505,7 @@ namespace limen {
 		// a panel of a kind, empty, or from a definition ({ kind, name, ..., children: [...] })
 		LIMEN_API Panel* make( const limen::stl::string& kind );
 		LIMEN_API Panel* make( const ext::json::Value& definition );
+		inline Panel* make( const char* kind ) { return make( limen::stl::string( kind ) ); } // (a value can be made from text too)
 		LIMEN_API Panel* find( uint32_t id );
 
 		// places a tree in a box (Gui pixels): its own size from the box if it sets none, its children inside it

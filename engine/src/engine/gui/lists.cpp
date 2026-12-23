@@ -36,7 +36,7 @@ namespace {
 			if ( item.contains( "cells" ) && item["cells"].is_array() ) cells( item["cells"] );
 			if ( item.contains( "text" ) ) row->text = item["text"].as<limen::stl::string>( "" );
 			if ( item.contains( "value" ) ) row->value = item["value"];
-			ext::json::forEach( item, [&]( const limen::stl::string& key, const ext::json::Value& value ) { if ( key != "cells" && key != "text" && key != "value" ) row->set( key, value ); } );
+			for ( const auto& [ key, value ] : item.items() ) if ( key != "cells" && key != "text" && key != "value" ) row->set( key, value );
 		} else if ( item.is_array() ) { cells( item ); row->value = item; }
 		else { row->text = item.is_string() ? item.as<limen::stl::string>() : ext::json::encode( item ); row->value = item; }
 		if ( row->text.empty() && !row->cells.empty() ) row->text = row->cells[0];

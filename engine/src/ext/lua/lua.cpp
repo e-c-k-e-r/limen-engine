@@ -12,7 +12,7 @@ limen::stl::unordered_map<limen::stl::string, limen::stl::string> ext::lua::modu
 
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/physics.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/graph/icon.h>
 #include <limen/engine/object/behaviors/lua.h>
@@ -95,17 +95,13 @@ namespace {
 
 		if ( json.is_array() ) {
 			sol::table t = ext::lua::state.create_table();
-			ext::json::forEach(json, [&](size_t i, const ext::json::Value& val) {
-				t[i + 1] = decodeNode(val);
-			});
+			for ( size_t i = 0; i < json.size(); ++i ) t[i + 1] = decodeNode(json[i]);
 			return t;
 		}
 
 		if ( json.is_object() ) {
 			sol::table t = ext::lua::state.create_table();
-			ext::json::forEach(json, [&](const limen::stl::string& key, const ext::json::Value& val) {
-				t[key] = decodeNode(val);
-			});
+			for ( const auto& [ key, val ] : json.items() ) t[key] = decodeNode(val);
 			return t;
 		}
 		return sol::lua_nil;
@@ -152,11 +148,6 @@ std::optional<sol::table> ext::lua::decode( const limen::stl::string& string ) {
 
 limen::stl::string ext::json::encode( const sol::table& table ) {
 	return ext::lua::state["json"]["encode"]( table );
-}
-limen::Serializer ext::lua::toSerializer( const sol::table& table ) {
-	limen::Serializer serializer;
-	serializer.deserialize( ext::json::encode( table ) );
-	return serializer;
 }
 
 std::optional<ext::json::Value> ext::lua::encode(sol::table table) {
@@ -344,21 +335,20 @@ namespace binds {
 	}
 	namespace json {
 		limen::stl::string pretty( const limen::stl::string& json ){
-			limen::Serializer serializer = json;
-			return serializer.serialize();
+			return ext::json::encode( ext::json::decode( json ), { .pretty = true } );
 		};
-		sol::table readFromFile( const limen::stl::string& filename ){
-			limen::Serializer serializer;
-			serializer.readFromFile( filename );
-			auto decoded = ext::lua::decode( serializer );
+		sol::table read( const limen::stl::string& filename ){
+			ext::json::Value json;
+			ext::json::read( filename, json );
+			auto decoded = ext::lua::decode( json );
 			return decoded ? decoded.value() : ext::lua::createTable();
 		};
-		bool writeToFile( sol::table table, const limen::stl::string& path ) {
+		bool write( sol::table table, const limen::stl::string& path ) {
 			if ( limen::io::extension(path) != "json" ) return false;
 			auto encoded = ext::lua::encode( table );
 			if ( encoded ) {
-				limen::Serializer json = encoded.value();
-				json.writeToFile( path );
+				ext::json::Value json = encoded.value();
+				ext::json::write( path, json );
 				return true;
 			}
 			return false;
@@ -380,7 +370,7 @@ namespace binds {
 	// limen::settings for the menu: values got and set by name
 	namespace settings {
 		// Lua numbers are all doubles: write whole ones as integers, msaa 4 not 4.0
-		void whole( ext::json::base_value& value ) {
+		void whole( ext::json::Value& value ) {
 			if ( value.is_number_float() ) { const double d = value.get<double>(); if ( d == std::floor( d ) && std::fabs( d ) < 9.0e15 ) value = (int64_t) d; }
 			else if ( value.is_structured() ) for ( auto& child : value ) whole( child );
 		}
@@ -576,8 +566,8 @@ void ext::lua::initialize() {
 	{
 		auto json = state["json"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::json::pretty>( json, "pretty" );
-		ext::lua::native::set<&::binds::json::readFromFile>( json, "readFromFile" );
-		ext::lua::native::set<&::binds::json::writeToFile>( json, "writeToFile" );
+		ext::lua::native::set<&::binds::json::read>( json, "read" );
+		ext::lua::native::set<&::binds::json::write>( json, "write" );
 	}
 	// `window` table
 	{

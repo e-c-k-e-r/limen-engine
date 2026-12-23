@@ -5,7 +5,7 @@
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/map.h>
 #include <limen/utils/memory/unordered_map.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/math/vector.h>
 #include <limen/utils/math/hash.h>
 #include <limen/utils/memory/reader.h>
@@ -88,7 +88,7 @@ namespace limen {
 		};
 		template<typename T, typename = void> struct CodecOf; // specialized below for what can be a property
 		template<typename T> const Codec& codecOf() { static const Codec codec = CodecOf<T>::make(); return codec; }
-		inline void emptyList( ext::json::Value& json ) { static_cast<ext::json::base_value&>( json ) = ext::json::base_value::array(); } // [] when empty, not null
+		inline void emptyList( ext::json::Value& json ) { json = ext::json::Value::array(); } // [] when empty, not null
 		// a set's read of a value copied whole: null takes the fallback
 		template<typename T> bool assignWhole( const Codec& c, void* f, const void* fallback, const ext::json::Value& j ) {
 			if ( !j.is_null() ) return c.read( f, j );
@@ -446,7 +446,7 @@ namespace limen {
 			static Codec make() { Codec c = { Kind::OTHER, "json",
 				[]( const Codec&, void* f, const ext::json::Value& j ) { *(ext::json::Value*) f = j; return true; },
 				[]( const Codec&, const void* f, ext::json::Value& j ) { j = *(const ext::json::Value*) f; },
-				[]( const Codec&, const void* a, const void* b ) { return (const ext::json::base_value&) *(const ext::json::Value*) a == (const ext::json::base_value&) *(const ext::json::Value*) b; },
+				[]( const Codec&, const void* a, const void* b ) { return *(const ext::json::Value*) a == *(const ext::json::Value*) b; },
 				nullptr, &packed<ext::json::Value>, &unpacked<ext::json::Value> };
 				c.shapes = []( const Codec&, const void* f ) { return shape::of( *(const ext::json::Value*) f ); };
 				c.names = []( const Codec&, const void* f, uint8_t files, const Found& found ) { filesOf( *(const ext::json::Value*) f, files, found ); };

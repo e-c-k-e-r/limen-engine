@@ -390,8 +390,8 @@ void limen::procgen::makeTown( limen::graph::ImportContext& import, const Town& 
 
 void limen::procgen::loadTown( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	limen::graph::preprocess( import, filename );
-	limen::Serializer file;
-	file.readFromFile( filename );
+	ext::json::Value file;
+	ext::json::read( filename, file );
 	TownSettings settings;
 	settings.seed = file["seed"].as<uint64_t>( settings.seed );
 	settings.width = file["width"].as<int32_t>( settings.width ); settings.depth = file["depth"].as<int32_t>( settings.depth );

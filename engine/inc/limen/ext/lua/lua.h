@@ -36,7 +36,6 @@
 #include <limen/utils/string/ext.h>
 #include <limen/ext/json/json.h>
 
-namespace limen { class Serializer; }
 
 namespace ext {
 	namespace lua {
@@ -86,7 +85,6 @@ namespace ext {
 		std::optional<ext::json::Value> encode( sol::table table );
 		std::optional<sol::table> decode( const ext::json::Value& string );
 
-		limen::Serializer LIMEN_API toSerializer( const sol::table& ); // the table through Lua's json.encode
 		// a JSON value as Lua's (an object or an array a table, null nil) and back (what is none of these: null)
 		sol::object LIMEN_API fromJson( const ext::json::Value& );
 		ext::json::Value LIMEN_API toJson( const sol::object& );

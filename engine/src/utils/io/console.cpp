@@ -147,12 +147,12 @@ namespace {
 		if ( depth >= rpcJsonMaxDepth ) return sol::make_object( ext::lua::state, "<json depth-limit>" );
 		if ( json.is_array() ) {
 			sol::table table = ext::lua::state.create_table();
-			ext::json::forEach( json, [ & ]( size_t index, const ext::json::Value& value ) { table[ index + 1 ] = jsonToLua( value, depth + 1 ); } );
+			for ( size_t index = 0; index < json.size(); ++index ) table[ index + 1 ] = jsonToLua( json[index], depth + 1 );
 			return table;
 		}
 		if ( json.is_object() ) {
 			sol::table table = ext::lua::state.create_table();
-			ext::json::forEach( json, [ & ]( const limen::stl::string& key, const ext::json::Value& value ) { table[ key ] = jsonToLua( value, depth + 1 ); } );
+			for ( const auto& [ key, value ] : json.items() ) table[ key ] = jsonToLua( value, depth + 1 );
 			return table;
 		}
 		return sol::make_object( ext::lua::state, sol::lua_nil );
@@ -649,7 +649,7 @@ namespace {
 
 			sol::table args = ext::lua::state.create_table();
 			size_t count = 0;
-			ext::json::forEach( argsJson, [ & ]( size_t index, const ext::json::Value& value ) { args[ index + 1 ] = jsonToLua( value, 0 ); ++count; } );
+			for ( size_t index = 0; index < argsJson.size(); ++index ) { args[ index + 1 ] = jsonToLua( argsJson[index], 0 ); ++count; }
 			args[ "n" ] = count;
 
 			auto result = invoker( entry, args );
@@ -974,11 +974,11 @@ void limen::console::initialize() {
 
 		// query
 		if ( eqPos == limen::stl::string::npos ) {
-			limen::Serializer target = limen::config;
+			ext::json::Value target = limen::config;
 			limen::stl::string query = arguments;
 			query.erase(query.find_last_not_of(" \t") + 1);
 
-			return ext::json::encode( query == "" ? target : target.path( query ), {
+			return ext::json::encode( query == "" ? target : ext::json::path( target, query ), {
 				.pretty = true
 			} );
 		}
@@ -990,10 +990,10 @@ void limen::console::initialize() {
 		limen::stl::string valueString = arguments.substr(eqPos + 1);
 		valueString.erase(0, valueString.find_first_not_of(" \t"));
 
-		limen::Serializer value;
-		value.deserialize(valueString);
+		ext::json::Value value;
+		ext::json::decode( value, valueString );
 
-		limen::config.path(keyString) = value;
+		ext::json::path( limen::config, keyString ) = value;
 		limen::load( limen::config );
 		limen::settings::refresh(); // (the blocks: what it changed of them told)
 
@@ -1047,8 +1047,8 @@ void limen::console::initialize() {
 			remainder.erase(remainder.find_last_not_of(" \t") + 1);
 			if ( remainder.empty() ) return ext::json::encode( all(), { .pretty = true } );
 			if ( limen::property::find( *entity, remainder ).binding ) return ext::json::encode( limen::property::get( *entity, remainder ), { .pretty = true } );
-			limen::Serializer target = all();
-			return ext::json::encode( target.path( remainder ), { .pretty = true } );
+			ext::json::Value target = all();
+			return ext::json::encode( ext::json::path( target, remainder ), { .pretty = true } );
 		}
 
 		// set mode
@@ -1057,8 +1057,8 @@ void limen::console::initialize() {
 		limen::stl::string valueString = remainder.substr(eqPos + 1);
 		valueString.erase(0, valueString.find_first_not_of(" \t"));
 
-		limen::Serializer value;
-		value.deserialize(valueString);
+		ext::json::Value value;
+		ext::json::decode( value, valueString );
 		const auto why = limen::property::set( *entity, keyString, value );
 		if ( !why.empty() ) return why;
 		return "Value `" + keyString + "` set to `" + ext::json::encode( value ) + "`";

@@ -673,7 +673,7 @@ limen::gui::Panel* limen::gui::make( const ext::json::Value& definition ) {
 	if ( !panel ) return NULL;
 	for ( const auto& [ key, value ] : definition.items() ) {
 		if ( key == "kind" || key == "children" ) continue;
-		if ( !panel->set( key, (const ext::json::Value&) value ) ) LIMEN_MSG_WARNING( "gui: a {} has no `{}`", panel->kind, key );
+		if ( !panel->set( key, value ) ) LIMEN_MSG_WARNING( "gui: a {} has no `{}`", panel->kind, key );
 	}
 	if ( definition.contains( "children" ) ) {
 		const auto& children = definition["children"];

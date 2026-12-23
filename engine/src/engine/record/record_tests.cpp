@@ -256,8 +256,8 @@ TEST(Record_AnEntityWhoseScriptsAllPackTheirStateIsRecordedWithIt, {
 // one changed back records nothing, `test Record`
 TEST(Record_APropertyChangedInPlayComesBack, {
 	auto& scene = limen::scene::current();
-	limen::Serializer description;
-	description.deserialize( limen::stl::string( R"({ "name": "zz counter", "behaviors": [ "CounterBehavior" ], "metadata": { "counter": { "value": 1, "max": 10 } } })" ) );
+	ext::json::Value description;
+	ext::json::decode( description, limen::stl::string( R"({ "name": "zz counter", "behaviors": [ "CounterBehavior" ], "metadata": { "counter": { "value": 1, "max": 10 } } })" ) );
 	auto* counted = scene.loadChildPointer( description, true );
 	auto* again = scene.loadChildPointer( description, true );
 	EXPECT_TRUE( counted && again );
@@ -480,8 +480,8 @@ TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !lim
 	auto& scene = limen::scene::current();
 	limen::Object* placed = NULL; // any placed by its file, not the player's
 	scene.process( [&]( limen::Entity* e ) { if ( !placed && e != (limen::Entity*) &scene && !limen::record::ofPlayer( *e ) && !limen::description::spawned( *e ) && !limen::description::idOf( *e ).empty() ) placed = &e->as<limen::Object>(); } );
-	limen::Serializer json;
-	json.deserialize( limen::stl::string( R"({ "name": "zz referred" })" ) );
+	ext::json::Value json;
+	ext::json::decode( json, limen::stl::string( R"({ "name": "zz referred" })" ) );
 	const auto spawnOne = [&]() -> limen::Object& { auto& made = scene.loadChild( json, false ).as<limen::Object>(); limen::description::spawn( made ); made.initialize(); return made; };
 	auto& target = spawnOne();
 	auto& holder = spawnOne();

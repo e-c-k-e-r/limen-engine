@@ -3,7 +3,7 @@
 #include <limen/engine/asset/pack.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #if LIMEN_USE_DC_TEXCONV
 	#include <limen/ext/texconv/texconv.h>
 #endif

@@ -839,9 +839,9 @@ namespace {
 			c.type = "params";
 			c.reads = []( const limen::property::Codec&, void* f, const ext::json::Value& j ) {
 				if ( !j.is_object() ) return false;
-				const auto number = []( const ext::json::base_value& v, double& out ) { if ( v.is_boolean() ) out = v.get<bool>() ? 1.0 : 0.0; else if ( v.is_number() ) out = v.get<double>(); else return false; return true; };
+				const auto number = []( const ext::json::Value& v, double& out ) { if ( v.is_boolean() ) out = v.get<bool>() ? 1.0 : 0.0; else if ( v.is_number() ) out = v.get<double>(); else return false; return true; };
 				P read;
-				for ( const auto& [ key, value ] : ( (const ext::json::base_value&) j ).items() ) {
+				for ( const auto& [ key, value ] : j.items() ) {
 					auto& values = read[key];
 					double x;
 					if ( number( value, x ) ) values = { x };

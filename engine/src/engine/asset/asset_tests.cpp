@@ -1,7 +1,7 @@
 // the loaders the asset system reads files with, and its front door (`test Asset`)
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/graph/graph.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/image/image.h>
 #include <limen/utils/io/file.h>
 #include <limen/engine/scene/scene.h>
@@ -47,12 +47,12 @@ TEST(Asset_TheFrontDoorReadsAFileOnceAsWhatItIs, {
 	// (one the engine ships; the map's entry is given back after, if the map did not have it)
 	const limen::stl::string filename = limen::io::root + "entities/light.json";
 	const bool had = limen::asset::has( filename );
-	auto* json = limen::asset::load<limen::Serializer>( filename );
+	auto* json = limen::asset::load<ext::json::Value>( filename );
 	EXPECT_TRUE( json != NULL );
 	if ( json ) EXPECT_EQ( (*json)["name"].as<limen::stl::string>( "" ), limen::stl::string( "Light" ) );
-	EXPECT_TRUE( limen::asset::load<limen::Serializer>( filename ) == json ); // (the map's, read once)
+	EXPECT_TRUE( limen::asset::load<ext::json::Value>( filename ) == json ); // (the map's, read once)
 	EXPECT_TRUE( limen::asset::load<pod::Image>( filename ) == NULL ); // (not read as what it is not)
-	EXPECT_TRUE( limen::asset::load<limen::Serializer>( limen::io::root + "uf_asset_front_door_missing.json" ) == NULL );
+	EXPECT_TRUE( limen::asset::load<ext::json::Value>( limen::io::root + "uf_asset_front_door_missing.json" ) == NULL );
 	EXPECT_FALSE( limen::asset::has( limen::io::root + "uf_asset_front_door_missing.json" ) );
 	if ( !had ) limen::asset::remove( filename );
 })

@@ -224,7 +224,7 @@ TEST(Wake_ATimedWakeOfAParkedEntityPutsItBackOnTheList, {
 
 // ---- body description: limen::ObjectBehavior::State::physics, medium ----
 namespace {
-	limen::Serializer parsed( const char* text ) { limen::Serializer json; json.deserialize( limen::stl::string( text ) ); return json; }
+	ext::json::Value parsed( const char* text ) { ext::json::Value json; ext::json::decode( json, limen::stl::string( text ) ); return json; }
 	ext::json::Value text( const char* s ) { ext::json::Value v; v = limen::stl::string( s ); return v; }
 }
 
@@ -248,7 +248,7 @@ TEST(ObjectBody_ItsDescriptionIsReadByItsTableAndAnOlderFilesFormsToo, {
 	EXPECT_NEAR( metadata.medium[0].density, 1000.0f, 1.0e-3f );
 	EXPECT_TRUE( metadata.transform.trackParent );
 
-	limen::Serializer saved = json; // written over its source
+	ext::json::Value saved = json; // written over its source
 	limen::property::save( metadata, saved, true );
 	EXPECT_EQ( saved["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
 	EXPECT_EQ( saved["physics"]["frictionCombine"].as<limen::stl::string>( "" ), limen::stl::string( "multiply" ) );

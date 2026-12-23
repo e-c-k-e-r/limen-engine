@@ -137,13 +137,13 @@ void limen::procgen::loadShapes( limen::graph::ImportContext& import, const lime
 	limen::graph::preprocess( import, filename );
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 	auto& model = limen::graph::ownModel( import );
-	limen::Serializer file;
-	if ( !file.readFromFile( filename ) ) return;
+	ext::json::Value file;
+	if ( !ext::json::read( filename, file ) ) return;
 	const limen::stl::string root = limen::io::directory( filename ), key = ( !import.model->key.empty() ? import.model->key : filename ) + "/";
 
 	// materials, and the textures they have
 	limen::stl::unordered_map<limen::stl::string, int32_t> materials;
-	ext::json::forEach( file["materials"], [&]( const limen::stl::string& name, ext::json::Value& json ) {
+	for ( auto&& [ name, json ] : file["materials"].items() ) {
 		pod::Material material;
 		const auto c = colourOf( json["color"] );
 		material.colorBase = { c.x / 255.0f, c.y / 255.0f, c.z / 255.0f, c.w / 255.0f };
@@ -165,11 +165,11 @@ void limen::procgen::loadShapes( limen::graph::ImportContext& import, const lime
 		materials[name] = (int32_t) model.materials.size();
 		model.materials.emplace_back( key + name );
 		resources.materials[key + name] = material;
-	});
+	}
 
 	// the nodes: a shape each (or none: `info_player_start`, a place), at its place and turn
 	limen::stl::vector<Part> parts;
-	ext::json::forEach( file["nodes"], [&]( ext::json::Value& json ) {
+	for ( auto& json : file["nodes"] ) {
 		const size_t nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		auto& builder = limen::graph::builderOf( import, node );
@@ -186,7 +186,7 @@ void limen::procgen::loadShapes( limen::graph::ImportContext& import, const lime
 		part.tile = std::max( 0.01f, json["tile"].as<float>( file["materials"][name]["tile"].as<float>( 1.0f ) ) );
 		::shape( json, part.quads, colourOf( json["color"] ) );
 		if ( !part.quads.empty() ) parts.emplace_back( std::move( part ) );
-	});
+	}
 
 	const bool lightmapped = file["lightmap"].is_object();
 	const float tessellate = std::max( 0.1f, file["tessellate"].as<float>( 2.0f ) ); // metres

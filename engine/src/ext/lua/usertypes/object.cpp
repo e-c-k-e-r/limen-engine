@@ -122,7 +122,7 @@ namespace binds {
 		limen::Entity* pointer = NULL;
 		if ( from.get_type() == sol::type::table ) {
 			auto encoded = ext::lua::encode( from.as<sol::table>() );
-			if ( encoded ) pointer = self.loadChildPointer( limen::Serializer( encoded.value() ), false );
+			if ( encoded ) pointer = self.loadChildPointer( ext::json::Value( encoded.value() ), false );
 		} else pointer = self.loadChildPointer( from.is<limen::stl::string>() ? from.as<limen::stl::string>() : limen::stl::string(), false );
 		if ( !pointer ) return NULL;
 		const auto* origin = limen::description::originOf( *pointer );

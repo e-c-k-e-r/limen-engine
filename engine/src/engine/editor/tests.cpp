@@ -17,6 +17,7 @@ TEST(Editor_AnOrbitRoundTripsItsCamera, {
 	}
 })
 
+#if !LIMEN_ENV_DREAMCAST // (the editor's writing of JSON files, patch.cpp, is the PC's)
 // a value is dumped on one line as the scene files write it, floats as floats (`test Editor`)
 TEST(Editor_ADumpIsOneLineWithFloatsAsWritten, {
 	ext::json::Value value;
@@ -25,6 +26,7 @@ TEST(Editor_ADumpIsOneLineWithFloatsAsWritten, {
 	ext::json::Value third; third = 0.3f;
 	EXPECT_EQ( limen::editor::dump( third ), limen::stl::string( "0.3" ) );
 })
+#endif
 
 // pitch, yaw and roll give back the rotation they came from (`test Editor`)
 TEST(Editor_EulerAnglesGiveBackTheRotation, {
@@ -41,6 +43,7 @@ TEST(Editor_EulerAnglesGiveBackTheRotation, {
 	EXPECT_NEAR( std::fabs( limen::vector::dot( pod::Vector4f{ camera.x, camera.y, camera.z, camera.w }, pod::Vector4f{ fromEuler.x, fromEuler.y, fromEuler.z, fromEuler.w } ) ), 1.0f, 1.0e-4f );
 })
 
+#if !LIMEN_ENV_DREAMCAST
 // patchChanges edits a text by its JSON's changes: members changed, added or erased in place, objects recursed into, arrays value by value; comments and
 // layout kept, nothing touched where nothing changed (`test Editor`)
 TEST(Editor_ATextIsPatchedByItsJsonChanges, {
@@ -55,7 +58,7 @@ TEST(Editor_ATextIsPatchedByItsJsonChanges, {
 		EXPECT_TRUE( limen::editor::patchChanges( out, before, after ) );
 		return out;
 	};
-	const auto without = []( ext::json::Value& object, const char* key ) { ( (ext::json::base_value&) object ).erase( key ); };
+	const auto without = []( ext::json::Value& object, const char* key ) { object.erase( key ); };
 	// unchanged, floats equal to how they are written included: byte for byte
 	EXPECT_EQ( applyChange( text, []( ext::json::Value& json ) {} ), text );
 	EXPECT_EQ( applyChange( text, []( ext::json::Value& json ) { json["metadata"]["light"]["range"] = 0.3f; json["metadata"]["light"]["power"] = 6.0f; } ), text );
@@ -98,7 +101,7 @@ TEST(Editor_AnArraysValuesArePatchedWhereTheyAre, {
 	const limen::stl::string assetList = "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t{ \"filename\": \"./b.json\", \"delay\": 2 }, // the second\n\t\t\"./c.json\"\n\t],\n\t\"position\": [ 0, 12, 2 ]\n}";
 	EXPECT_EQ( applyChange( assetList, []( ext::json::Value& json ) { json["assets"][1]["filename"] = "./d.json"; json["position"][1] = 11; } ),
 		limen::stl::string( "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t{ \"delay\": 2, \"filename\": \"./d.json\" }, // the second\n\t\t\"./c.json\"\n\t],\n\t\"position\": [ 0, 11, 2 ]\n}" ) ); // an object written whole has sorted keys
-	EXPECT_EQ( applyChange( assetList, []( ext::json::Value& json ) { ( (ext::json::base_value&) json["assets"] ).erase( 1 ); json["assets"].emplace_back( "./e.json" ); } ),
+	EXPECT_EQ( applyChange( assetList, []( ext::json::Value& json ) { json["assets"].erase( 1 ); json["assets"].emplace_back( "./e.json" ); } ),
 		limen::stl::string( "{\n\t\"assets\": [\n\t\t\"./a.json\", // the first\n\t\t\"./c.json\",\n\t\t\"./e.json\"\n\t],\n\t\"position\": [ 0, 12, 2 ]\n}" ) ); // its comment goes with it
 	// nothing in common: written whole
 	EXPECT_EQ( applyChange( assetList, []( ext::json::Value& json ) { json["assets"] = ext::json::array(); json["assets"].emplace_back( "./z.json" ); } ),
@@ -107,6 +110,7 @@ TEST(Editor_AnArraysValuesArePatchedWhereTheyAre, {
 	EXPECT_EQ( applyChange( "{\n\t\"name\": \"room\"\n}", entries ), limen::stl::string( "{\n\t\"name\": \"room\",\n\t\"entities\": {\n\t\t\"1\": { \"name\": \"Lamp\" },\n\t\t\"2\": { \"name\": \"Shade\" }\n\t}\n}" ) );
 	EXPECT_EQ( applyChange( "{ \"name\": \"room\" }", entries ), limen::stl::string( "{ \"name\": \"room\", \"entities\": { \"1\": { \"name\": \"Lamp\" }, \"2\": { \"name\": \"Shade\" } } }" ) );
 })
+#endif
 
 #if LIMEN_USE_IMGUI
 #include <limen/engine/scene/scene.h>

@@ -2,7 +2,7 @@
 #if LIMEN_USE_VALVE
 #include <limen/config.h>
 #include <limen/ext/valve/keyvalues.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 
 namespace ext {
 	namespace valve {

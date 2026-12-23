@@ -207,12 +207,6 @@ However, this implementation is quite cringe as it's from 2013 or 2014.
 
 This provides a wrapper class `pod::Resolvable<T>` that either returns its ID or its pointer type. This is seldomly used for handling entity information, where it can be defined by its UID or pointer directly.
 
-### `engine/utils/serialize/`
-
-This provides `limen::Serializer`, a wrapper around `ext::json::Value` to read from / write to disk.
-
-For the most part, this is used interchangeably with `ext::json::Value`.
-
 ### `engine/utils/singletons/`
 
 This provides `limen::init`, a cringe way to implement pre-`main()` static initialization: a static `limen::init::Registration` is queued before `main()` and run in its phase's order once the engine initializes (`limen::init::run`).
@@ -422,6 +416,8 @@ Enabled through the `imgui` compile feature flag, and flagged through `LIMEN_USE
 ### `engine/ext/json/`
 
 This abstracts around [nlohmann/json](https://github.com/nlohmann/json) to provide an `ext::json::Value` object and `ext::json` namespace for operating on JSON objects.
+* `ext::json::Value` is nlohmann's own `basic_json`, with the engine's members (`is<T>`, `as<T>`, `reserve`, ...) through its custom base class.
+* `ext::json::encode` / `decode` turn a value into text or bytes (JSON, MessagePack; BSON, CBOR, UBJSON, BJData on the PC) and back; `read` / `write` do so through a file, its encoding by its extension.
 
 Enabled through the `json:nlohmann` compile feature flag, and flagged through `LIMEN_JSON_USE_NLOHMANN`.
 * it is ***highly*** recommended to enable this.
@@ -475,9 +471,9 @@ Additional library tables are provided that map to internal engine functions thr
 * `time.current`: `limen::physics::time::current`
 * `time.previous`: `limen::physics::time::previous`
 * `time.delta`: `limen::physics::time::delta`
-* `json.pretty`: `limen::Serializer::serialize`
-* `json.readFromFile`: `limen::Serializer::readFromFile`
-* `json.writeToFile`: `limen::Serializer::writeToFile`
+* `json.pretty`: `ext::json::encode` (pretty)
+* `json.read`: `ext::json::read`
+* `json.write`: `ext::json::write`
 * `window.keyPressed`: `limen::Window::isKeyPressed`
 * `os.arch`: `LIMEN_ENV`
 * `inputs.key`: `limen::inputs::key`

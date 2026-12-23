@@ -72,7 +72,7 @@ namespace {
 			struct ControllerState {
 				uint32_t index;
 				bool active;
-				limen::Serializer state;
+				ext::json::Value state;
 				pod::Matrix4t<> matrix;
 				pod::Matrix4t<> tip;
 			} left, right;
@@ -178,8 +178,8 @@ bool ext::openvr::initialize() {
 		vr::EVRInputError err;
 		VR_CHECK_INPUT_RESULT( vr::VRInput()->SetActionManifestPath( limen::io::absolute(g_vr.driver.manifest).c_str() ) );
 
-		limen::Serializer manifest;
-		manifest.readFromFile(g_vr.driver.manifest);
+		ext::json::Value manifest;
+		ext::json::read( g_vr.driver.manifest, manifest );
 
 		for ( auto i = 0; i < manifest["action_sets"].size(); ++i ) {
 			limen::stl::string name = manifest["action_sets"][i]["name"].as<limen::stl::string>();
@@ -597,7 +597,7 @@ pod::Matrix4t<> ext::openvr::hmdProjectionMatrix( vr::Hmd_Eye eye, float zNear, 
 
 	return m;
 }
-limen::Serializer ext::openvr::controllerState( vr::Controller_Hand hand, const limen::stl::string& key ) {
+ext::json::Value ext::openvr::controllerState( vr::Controller_Hand hand, const limen::stl::string& key ) {
 	auto& state = ( hand == vr::Controller_Hand::Hand_Left ) ? g_vr.devices.left.state : g_vr.devices.right.state;
 	return key == "" ? state : state[key];
 }

@@ -1,7 +1,7 @@
 #include <limen/engine/property/declared.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/description/description.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/memory/unordered_map.h>
 

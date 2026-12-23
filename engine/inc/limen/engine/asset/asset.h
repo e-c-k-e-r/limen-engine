@@ -49,7 +49,7 @@ namespace limen {
 		extern LIMEN_API limen::stl::unordered_map<limen::stl::string, limen::asset::userdata_t> map;
 		extern LIMEN_API std::recursive_mutex mutex; // the map's: the async thread loads into it while the main thread reads it
 
-		extern LIMEN_API limen::Serializer metadata;
+		extern LIMEN_API ext::json::Value metadata;
 	
 		limen::asset::Payload LIMEN_API resolveToPayload( const limen::stl::string&, const limen::stl::string& = "" );
 		// where a file's export goes. A model's beside it under data/ (maps/x.bsp: maps/x.pack; unpacked: maps/x/graph.json). One from a mount at its path

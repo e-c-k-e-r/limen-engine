@@ -18,7 +18,7 @@ limen::stl::string limen::settings::user = "user://user.cfg";
 #endif
 
 namespace {
-	limen::Serializer defaults; // what ships: what the user's are over
+	ext::json::Value defaults; // what ships: what the user's are over
 	limen::stl::map<limen::stl::string, ext::json::Value> users;
 	bool loaded = false; // (limen::config is: a block added is read at once)
 
@@ -143,7 +143,7 @@ namespace {
 	// JSON, else a word (a quoted one, unquoted)
 	ext::json::Value word( limen::stl::string text ) {
 		ext::json::Value value;
-		if ( nlohmann::json::accept( text, true ) ) return ext::json::decode( value, text );
+		if ( ext::json::Value::accept( text, true ) ) return ext::json::decode( value, text );
 		if ( text.size() >= 2 && text.front() == '"' && text.back() == '"' ) text = text.substr( 1, text.size() - 2 );
 		value = text;
 		return value;
@@ -235,22 +235,22 @@ void limen::settings::overlay( ext::json::Value& into, const ext::json::Value& f
 	ext::json::overlay( into, from );
 }
 
-limen::Serializer limen::settings::shipped( const limen::stl::string& directory ) {
-	limen::Serializer tree = ext::json::object();
+ext::json::Value limen::settings::shipped( const limen::stl::string& directory ) {
+	ext::json::Value tree = ext::json::object();
 	auto files = limen::vfs::list( directory, ".json" );
 	for ( auto& file : files ) file = limen::io::filename( file ); // (the disk's list is of paths from the mount's root, the Dreamcast's from the directory's)
 	std::sort( files.begin(), files.end() );
 	for ( auto& file : files ) {
-		limen::Serializer part;
-		if ( !part.readFromFile( directory + file ) ) { LIMEN_MSG_ERROR( "settings: {} could not be read", file ); continue; }
+		ext::json::Value part;
+		if ( !ext::json::read( directory + file, part ) ) { LIMEN_MSG_ERROR( "settings: {} could not be read", file ); continue; }
 		limen::settings::overlay( tree, part );
 	}
 	if ( files.empty() ) LIMEN_MSG_ERROR( "settings: no configs in {}", directory );
 	if ( limen::io::exists( limen::io::root + "config.json" ) ) LIMEN_MSG_WARNING( "settings: {}config.json is not read: the settings are in configs/", limen::io::root );
 	return tree;
 }
-limen::Serializer limen::settings::layered( const limen::stl::string& directory, const limen::stl::string& user, const limen::stl::vector<limen::stl::string>& arguments, limen::stl::map<limen::stl::string, ext::json::Value>* users ) {
-	limen::Serializer tree = limen::settings::shipped( directory );
+ext::json::Value limen::settings::layered( const limen::stl::string& directory, const limen::stl::string& user, const limen::stl::vector<limen::stl::string>& arguments, limen::stl::map<limen::stl::string, ext::json::Value>* users ) {
+	ext::json::Value tree = limen::settings::shipped( directory );
 	limen::stl::string text;
 	if ( !user.empty() && limen::io::exists( user ) && !limen::io::readAsString( text, user ) ) LIMEN_MSG_ERROR( "settings: {} could not be read", user );
 	size_t number = 0;

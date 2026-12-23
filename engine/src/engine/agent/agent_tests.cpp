@@ -101,20 +101,20 @@ TEST(Agent_AModelsPickIsCheckedAgainstTheSameChoicesAndDoneByTheSameCode, {
 	const auto& registry = limen::agent::standard();
 	World world( 14.0f, "Plaza" ); world.brain.needs.define( "social", 0.0f, 0.5f ); world.context.nearby = { { "Bob", "Plaza", 0.0f } };
 	limen::stl::string error;
-	limen::Serializer arguments;
+	ext::json::Value arguments;
 	arguments["place"] = "The Moon";
 	EXPECT_TRUE( !world.brain.actAs( registry, "go_to", arguments, world.context, error ) ); EXPECT_TRUE( !error.empty() ); EXPECT_TRUE( world.destination.empty() );
 	EXPECT_TRUE( !world.brain.actAs( registry, "fly", arguments, world.context, error ) );
-	limen::Serializer wrong; wrong["to"] = "Carol"; wrong["words"] = "hi";
+	ext::json::Value wrong; wrong["to"] = "Carol"; wrong["words"] = "hi";
 	EXPECT_TRUE( !world.brain.actAs( registry, "chat", wrong, world.context, error ) ); EXPECT_TRUE( world.spoken.empty() );
-	limen::Serializer missing; missing["to"] = "Bob";
+	ext::json::Value missing; missing["to"] = "Bob";
 	EXPECT_TRUE( !world.brain.actAs( registry, "chat", missing, world.context, error ) );
 	EXPECT_TRUE( world.brain.log.empty() );
 	arguments["place"] = "Shop 1";
 	EXPECT_TRUE( world.brain.actAs( registry, "go_to", arguments, world.context, error ) );
 	EXPECT_EQ( world.destination, limen::stl::string( "Shop 1" ) );
 	EXPECT_EQ( world.brain.log.back().source, limen::stl::string( "model" ) );
-	limen::Serializer right; right["to"] = "Bob"; right["words"] = "Lovely day.";
+	ext::json::Value right; right["to"] = "Bob"; right["words"] = "Lovely day.";
 	EXPECT_TRUE( world.brain.actAs( registry, "chat", right, world.context, error ) );
 	EXPECT_EQ( world.spoken, limen::stl::string( "Lovely day." ) );
 })
@@ -175,20 +175,20 @@ TEST(Agent_RestingAtHomeIsOnTheBedAtNightAndOnTheChairByDay, {
 		World world( hour, "House 1" ); world.brain.needs.define( "energy", 0.0f, 0.9f );
 		limen::stl::string settled;
 		world.context.settle = [&]( const limen::stl::string& what ) { settled = what; return true; };
-		limen::Serializer none; limen::stl::string error;
+		ext::json::Value none; limen::stl::string error;
 		EXPECT_TRUE( world.brain.actAs( registry, "rest", none, world.context, error ) );
 		EXPECT_EQ( settled, limen::stl::string( hour > 20.0f ? "bed" : "chair" ) );
 	}
 	World away( 23.0f, "Plaza" ); limen::stl::string settled;
 	away.context.settle = [&]( const limen::stl::string& what ) { settled = what; return true; };
-	limen::Serializer none; limen::stl::string error;
+	ext::json::Value none; limen::stl::string error;
 	EXPECT_TRUE( away.brain.actAs( registry, "rest", none, away.context, error ) ); EXPECT_TRUE( settled.empty() );
 })
 
 TEST(Agent_OneWhoSpokeWaitsForAnAnswerBeforeSpeakingAgain, {
 	const auto& registry = limen::agent::standard();
 	World world( 14.0f, "Plaza" ); world.brain.needs.define( "social", 0.0f, 0.5f ); world.context.nearby = { { "Bob", "Plaza", 0.0f } };
-	limen::Serializer args = limen::Serializer( limen::stl::string( "{}" ) ); args["to"] = "Bob"; args["words"] = "Morning, Bob!";
+	ext::json::Value args = ext::json::object(); args["to"] = "Bob"; args["words"] = "Morning, Bob!";
 	limen::stl::string error;
 	EXPECT_TRUE( world.brain.actAs( registry, "chat", args, world.context, error ) );
 	EXPECT_TRUE( !world.brain.actAs( registry, "chat", args, world.context, error ) ); // not until Bob answers

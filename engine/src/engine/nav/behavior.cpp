@@ -7,7 +7,7 @@
 #include <limen/utils/io/console.h>
 #include <limen/utils/debug/draw.h>
 #include <limen/utils/math/transform.h>
-#include <limen/utils/serialize/serializer.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/physics/narrowphase/ray.h>
