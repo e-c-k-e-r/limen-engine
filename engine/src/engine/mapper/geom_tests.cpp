@@ -69,7 +69,7 @@ TEST(Geom_BytesAndJsonHoldTheSame, {
 
 // read as a graph from bytes or JSON alike: a node per object by ID, a draw per material, a plain one if unreadable, its declared body,
 // its lightmaps unwrapped
-TEST(Geom_ReadAsAGraph, {
+TEST_WHEN(Geom_ReadAsAGraph, limen::unit_test::writable(), {
 	limen::vfs::mkdir( FOLDER );
 	{
 		pod::Image floor;

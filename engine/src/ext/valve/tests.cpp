@@ -1,6 +1,7 @@
 // a game model as a graph (`test Mdl`); needs HL2 files from the config's VPKs, otherwise does nothing
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/mdl.h>
+#include <limen/engine/property/property.h>
 #include <limen/ext/valve/bsp.h>
 #include <limen/ext/valve/common.h>
 #include <limen/engine/animation/animator.h>
@@ -633,7 +634,7 @@ TEST(Mdl_ACitizenWalkingWithFootLocksDoesNotSlideItsFeet, {
 			if ( phase < 0.5f ) first = NAN; // a step of its own in each cycle
 			if ( frame > 20 && phase > 0.74f && phase < 0.97f ) {
 				const float z = transform.position.z + where( "ValveBiped.Bip01_R_Foot" ).z;
-				if ( std::isnan( first ) ) first = z;
+				if ( limen::property::isUnset( first ) ) first = z;
 				worst = std::max( worst, std::fabs( z - first ) );
 			}
 		}

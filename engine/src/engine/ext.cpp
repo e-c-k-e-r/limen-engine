@@ -3,6 +3,7 @@
 #include <limen/engine/settings/settings.h>
 #include <limen/utils/window/window.h> // DC_STATS: the Dreamcast's memory counts
 #include <limen/utils/debug/profile.h>
+#include <optional>
 
 #include <fstream>
 #include <regex>
@@ -129,6 +130,8 @@ namespace {
 		int phase = -1;
 		limen::stl::string scene, map;
 	} sceneTransition;
+	// engine.debug.tests' filter, run once the start scene is loaded ("" runs every test)
+	std::optional<limen::stl::string> startupTests;
 
 	// speech's one clip and source, closed before the OpenAL context (terminate) rather than at static exit
 	struct SpeechAudio {
@@ -793,10 +796,11 @@ void LIMEN_API limen::initialize() {
 		::sceneTransition.phase = 0;
 	}
 	
-	// engine.debug.tests: matching unit tests run once at start and log their report; for a console-less Dreamcast disc built with DC_TESTS=1
+	// engine.debug.tests: matching unit tests run once the start scene is loaded (as the console's `test` runs them in a running engine) and log
+	// their report; for a console-less Dreamcast disc built with DC_TESTS=1
 	{
 		auto& debugJson = limen::config["engine"]["debug"];
-		if ( debugJson.contains( "tests" ) && debugJson["tests"].is<limen::stl::string>() ) LIMEN_MSG_INFO( "tests: {}", limen::unit_test::execute( debugJson["tests"].as<limen::stl::string>() ) );
+		if ( debugJson.contains( "tests" ) && debugJson["tests"].is<limen::stl::string>() ) ::startupTests = debugJson["tests"].as<limen::stl::string>();
 	}
 
 	limen::ready = true;
@@ -854,6 +858,7 @@ void LIMEN_API limen::tick() {
 		limen::scene::load( target, "", map );
 
 		::sceneTransition.phase = -1;
+		if ( ::startupTests ) { LIMEN_MSG_INFO( "tests: {}", limen::unit_test::execute( *::startupTests, NULL, true ) ); ::startupTests.reset(); }
 	
 		limen::renderer::flush();
 		limen::renderer::synchronize();

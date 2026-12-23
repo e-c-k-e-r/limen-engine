@@ -24,7 +24,7 @@ TEST(Game_AWildcardMatchesAllOfItsText, {
 
 #if !LIMEN_ENV_DREAMCAST
 // a template's maps: what each pattern finds in its folder, once, by name; not what the pattern leaves out
-TEST(Game_ATemplatesMapsAreWhatItsPatternsFind, {
+TEST_WHEN(Game_ATemplatesMapsAreWhatItsPatternsFind, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/game_test/";
 	const auto disk = limen::vfs::resolveBase( folder );
 	std::filesystem::remove_all( disk.c_str() );

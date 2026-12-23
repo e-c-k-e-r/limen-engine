@@ -18,8 +18,10 @@ TEST(Asset_AKindIsFoundByItsNameThenItsExtension, {
 	// a graph saved by the exporter is a .json too, known by its name
 	const auto* graph = limen::asset::loaderOf( "maps/x/graph.json" );
 	EXPECT_TRUE( graph && graph->type == limen::asset::Type::GRAPH && graph->kind == TYPE_HASH(limen::graph::Staged) );
+#if !LIMEN_ENV_DREAMCAST // (the town generator is the PC's)
 	const auto* town = limen::asset::loaderOf( "a.town" );
 	EXPECT_TRUE( town && town->type == limen::asset::Type::GRAPH );
+#endif
 	EXPECT_TRUE( limen::asset::loaderOf( "a.nothing" ) == NULL );
 	EXPECT_TRUE( limen::asset::resolveToPayload( "sounds/a.ogg" ).type == limen::asset::Type::AUDIO );
 	const auto* first = limen::asset::loaderOf( limen::asset::Type::IMAGE );

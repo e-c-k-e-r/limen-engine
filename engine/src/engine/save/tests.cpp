@@ -55,7 +55,7 @@ TEST_WHEN(Save_ASaveIsAPackThatSaysWhatToLoadAndHoldsTheRecords, !limen::scene::
 })
 
 // what is not a save loads nothing: no file, or a pack that names no scene
-TEST(Save_WhatIsNotASaveIsNotLoaded, {
+TEST_WHEN(Save_WhatIsNotASaveIsNotLoaded, limen::unit_test::writable(), {
 	const auto before = limen::save::status();
 	EXPECT_FALSE( limen::save::load( "zz_no_such_save" ).empty() );
 	const limen::stl::string file = "user://saves/zz_not_a_save.pack";

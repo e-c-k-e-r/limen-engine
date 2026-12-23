@@ -88,7 +88,7 @@ TEST(Editor_ATextIsPatchedByItsJsonChanges, {
 
 // an array changes value by value in place: one replaced, one erased with its comma and its line, one appended, kept values' comments kept; added entries
 // by ID go one per line where the parent spans lines (`test Editor`)
-TEST(Editor_AnArraysValuesArePatchedWhereTheyAre, {
+TEST_WHEN(Editor_AnArraysValuesArePatchedWhereTheyAre, limen::unit_test::writable(), {
 	const auto applyChange = []( const limen::stl::string& text, const std::function<void( ext::json::Value& )>& change ) {
 		ext::json::Value before;
 		ext::json::decode( before, text );
@@ -1210,7 +1210,7 @@ TEST(Editor_ANodeOfNoIDOfItsOwnIsRemovedAndRestored, {
 
 // an edit of an entity from a template, a file outside the scene's folder, is saved into a scene-own file importing it, listed in the template's place; the
 // spawned player, its file its ID, the same way into the scene's own player.json (`test Editor`)
-TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
+TEST_WHEN(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, limen::unit_test::writable(), {
 	Bench bench;
 	auto& scene = limen::scene::current();
 	const limen::stl::string templates = "user://tmp/editor_test_templates/";
@@ -1285,7 +1285,7 @@ TEST(Editor_ATemplatesEditIsSavedIntoAFileOfTheScenesOwn, {
 
 // a template's edit saved into a scene-own file moves its entity onto that file: its ID is the file's at once, a reread of its file (its hot reload)
 // keeps it, and an undo of a change from before the save still finds it (`test Editor`)
-TEST(Editor_ATemplatesEntityIsItsOwnFilesOnceSaved, {
+TEST_WHEN(Editor_ATemplatesEntityIsItsOwnFilesOnceSaved, limen::unit_test::writable(), {
 	Bench bench;
 	auto& scene = limen::scene::current();
 	const limen::stl::string templates = FMT_FORMAT( "user://tmp/editor_test/templates_{}/", ::benches ); // outside the scene's folder
@@ -1398,7 +1398,7 @@ TEST(Editor_AMappedObjectsPlaceSetByValueIsTheMaps, {
 })
 
 // Reload Scene (`editor reload`, the Bake tab's button) saves first; what the save cannot write keeps the scene as it is, its edits with it (`test Editor`)
-TEST(Editor_ReloadingTheSceneSavesFirstAndRefusesWhatTheSaveLeaves, {
+TEST_WHEN(Editor_ReloadingTheSceneSavesFirstAndRefusesWhatTheSaveLeaves, limen::unit_test::writable(), {
 	Bench bench;
 	auto& scene = limen::scene::current();
 	const limen::stl::string templates = FMT_FORMAT( "user://tmp/editor_test/templates_{}/", ::benches ); // outside the scene's folder
@@ -1633,7 +1633,7 @@ TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 // two scenes that read another scene's map (data/'s, outside their folders) export each into scene://<its name>.pack, changing neither's files nor
 // the map's, and not into the map's own export; each pack holds the map's graph, its baked page as that graph reads it there, and the file that loads
 // it, which refers to that graph (`test Editor`)
-TEST(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, {
+TEST_WHEN(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, limen::unit_test::writable(), {
 	Bench bench;
 	auto& scene = limen::scene::current();
 	auto& named = scene.getComponent<limen::SceneBehavior::State>().name;

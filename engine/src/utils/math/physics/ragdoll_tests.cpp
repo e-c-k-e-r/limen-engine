@@ -47,6 +47,7 @@ namespace {
 
 TEST(RagdollChain_FallsAtGravityAndHoldsTogether, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	Chain chain;
 	build( chain, 6, 0.3f, (float) M_PI, (float) M_PI );
 	float y0 = centre( chain ).y;
@@ -101,6 +102,7 @@ namespace {
 }
 TEST(RagdollChain_LiesStillOnAFloor, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	float gap = 0;
 	float a = restlessness( (float) M_PI, (float) M_PI, true, &gap );
 	EXPECT_TRUE( a < 0.05f );
@@ -115,6 +117,7 @@ TEST(RagdollChain_LiesStillOnAFloor, {
 // a resting ragdoll goes to sleep, every limb still for half a second
 TEST(RagdollChain_GoesToSleepOnAFloor, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	bool asleep = false;
 	restlessness( (float) M_PI / 3.0f, (float) M_PI / 4.0f, true, nullptr, &asleep );
 	EXPECT_TRUE( asleep );
@@ -123,6 +126,7 @@ TEST(RagdollChain_GoesToSleepOnAFloor, {
 
 TEST(RagdollChain_AnOffsetBodyTurnsAboutItsCentre, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	limen::physics::World world;
 	world.gravity = {};
 	limen::Object object;
@@ -174,6 +178,7 @@ namespace {
 }
 TEST(RagdollJoint_SwingsDownToItsLimitAndStopsThere, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	// hinge about z: the arm falls until 1 radian, x and y locked
 	Arm arm( { 0, 0, -1.0f }, { 0, 0, 0.5f } );
 	arm.run( 3.0f );
@@ -186,6 +191,7 @@ TEST(RagdollJoint_SwingsDownToItsLimitAndStopsThere, {
 })
 TEST(RagdollJoint_LockedAxesHoldTheArmUp, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	Arm arm( { 0, 0, 0 }, { 0, 0, 0 } );
 	arm.run( 3.0f );
 	auto turned = arm.turned();
@@ -195,6 +201,7 @@ TEST(RagdollJoint_LockedAxesHoldTheArmUp, {
 })
 TEST(RagdollJoint_TwistStopsAtItsLimit, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	// spun about its length with only the +-0.5 radian limit about x (other two locked)
 	Arm arm( { -0.5f, 0, 0 }, { 0.5f, 0, 0 }, false );
 	arm.b->angularVelocity = { 8, 0, 0 };
@@ -207,6 +214,7 @@ TEST(RagdollJoint_TwistStopsAtItsLimit, {
 })
 TEST(RagdollJoint_PullsAnArmThatStartsPastItsLimitBackInside, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	// built at rest, then turned 1.5 radians about z with its limit at 0.5: it has to come back
 	Arm arm( { -0.5f, 0, -0.5f }, { 0.5f, 0, 0.5f }, false );
 	const float start = 1.5f;
@@ -246,6 +254,7 @@ namespace {
 }
 TEST(ColliderGroup_BodiesOfOneGroupCollideUnlessOneIgnoresTheOther, {
 	auto saved = limen::physics::settings;
+	limen::physics::settings.solverIterations = 10; limen::physics::settings.substeps = 4; // what these are measured at (a platform's config may run fewer)
 	EXPECT_TRUE( separation( 1, 0, 1, 0 ) > 0.95f ); // pushed apart: 0.5 + 0.5
 	EXPECT_NEAR( separation( 1, 1ull << 1, 1, 1ull << 0 ), 0.8f, 0.01f );
 	EXPECT_NEAR( separation( 1, 1ull << 1, 1, 0 ), 0.8f, 0.01f ); // one is enough

@@ -1,5 +1,6 @@
 // the rig stage after animation: ik chains and spring bones; `test GraphRig`
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/property/property.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/graph/spawn.h>
 #include <limen/utils/math/physics/impl.h>
@@ -222,7 +223,7 @@ TEST(GraphRig_ARagdollIsBuiltAndRemovedAsItsSettingIsSet, {
 })
 
 // a ragdoll starts in its clip's pose when the clip is streamed and not read yet (an export read where clips stream, the PVR's and the Dreamcast's)
-TEST(GraphRig_ARagdollStartsInItsClipWhenTheClipIsStreamed, {
+TEST_WHEN(GraphRig_ARagdollStartsInItsClipWhenTheClipIsStreamed, limen::unit_test::writable(), {
 	limen::graph::ImportContext import;
 	limen::Object root, joints[3];
 	limen::graph::initialize( limen::graph::storeOf( import ).getComponent<limen::graph::Drawn>() ); // its own store
@@ -1027,12 +1028,12 @@ TEST(GraphRig_AFootTheAnimationHasDownStaysWhereItWasPutWhileTheEntityGoesOn, {
 		const float phase = animator->time;
 		const float world = transform.position.z + leg.place( 3 ).z;
 		if ( phase > 0.35f && phase < 0.65f ) {
-			if ( std::isnan( firstDown ) ) firstDown = world;
+			if ( limen::property::isUnset( firstDown ) ) firstDown = world;
 			worstDown = std::max( worstDown, std::fabs( world - firstDown ) );
 		}
 		if ( phase > 0.0f && phase < 0.08f ) ahead = world - transform.position.z;
 	}
-	EXPECT_FALSE( std::isnan( firstDown ) );
+	EXPECT_FALSE( limen::property::isUnset( firstDown ) );
 	EXPECT_LT( worstDown, 2.0e-3f );
 	EXPECT_NEAR( ahead, 0.0f, 2.0e-3f );
 	// after the rule ends it is back with the entity

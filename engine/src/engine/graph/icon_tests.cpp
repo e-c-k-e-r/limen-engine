@@ -39,9 +39,8 @@ TEST(Icon_ANearerTriangleHidesAFartherOne, {
 	}
 })
 
-TEST(Icon_ASourceModelIsDrawn, {
+TEST_WHEN(Icon_ASourceModelIsDrawn, limen::vfs::exists( "valve://models/props_c17/oildrum001.mdl" ), {
 	const limen::stl::string drum = "valve://models/props_c17/oildrum001.mdl";
-	if ( !limen::vfs::exists( drum ) ) return;
 	pod::Image image;
 	EXPECT_TRUE( limen::graph::picture( drum, image, 64 ) );
 	size_t opaque = 0, clear = 0;

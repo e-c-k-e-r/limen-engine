@@ -2,6 +2,7 @@
 #include <limen/engine/record/record.h>
 #include <limen/utils/tests/tests.h>
 
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -37,10 +38,12 @@ TEST(Record_TheIntegersOfAWriterAreReadBackAtTheirEdges, {
 
 TEST(Record_FloatsStringsAndPositionsAreReadBackAsTheyWere, {
 	limen::record::Writer writer;
-	writer.f32( 1.5f ); writer.f32( -0.0f ); writer.f64( 3.141592653589793 ); writer.string( "door_12" ); writer.string( "" ); writer.vec3( { 1.0f, -2.5f, 1.0e-6f } );
+	// -0 made and checked by its bits: -ffast-math on the Dreamcast may take -0.0f for 0 and fold std::signbit
+	const float negativeZero = std::bit_cast<float>( 0x80000000u );
+	writer.f32( 1.5f ); writer.f32( negativeZero ); writer.f64( 3.141592653589793 ); writer.string( "door_12" ); writer.string( "" ); writer.vec3( { 1.0f, -2.5f, 1.0e-6f } );
 	writer.quantized( 0.5f, 1.0f / 128 ); writer.quantized( -0.01f, 1.0f / 128 ); writer.quantized( 0.0f, 1.0f / 128 );
 	limen::record::Reader reader( writer.data() );
-	EXPECT_NEAR( reader.f32(), 1.5f, 0.0f ); EXPECT_TRUE( std::signbit( reader.f32() ) ); EXPECT_TRUE( reader.f64() == 3.141592653589793 );
+	EXPECT_NEAR( reader.f32(), 1.5f, 0.0f ); EXPECT_TRUE( std::bit_cast<uint32_t>( reader.f32() ) == 0x80000000u ); EXPECT_TRUE( reader.f64() == 3.141592653589793 );
 	EXPECT_EQ( reader.string(), limen::stl::string( "door_12" ) ); EXPECT_EQ( reader.string(), limen::stl::string( "" ) );
 	const auto p = reader.vec3(); EXPECT_TRUE( p.x == 1.0f && p.y == -2.5f && p.z == 1.0e-6f );
 	EXPECT_NEAR( reader.quantized( 1.0f / 128 ), 0.5f, 1.0f / 256 ); EXPECT_NEAR( reader.quantized( 1.0f / 128 ), -0.01f, 1.0f / 256 ); EXPECT_NEAR( reader.quantized( 1.0f / 128 ), 0.0f, 0.0f );

@@ -2632,11 +2632,17 @@ namespace {
 		return best;
 	}
 	template<typename F> void forEachGjkConfiguration( F&& fun ) {
+	#if LIMEN_ENV_DREAMCAST // a sample, each still against the brute force: all of them take minutes on the SH4
+		const pod::Vector3f directions[] = { { 1, 0, 0 }, limen::vector::normalize( pod::Vector3f{ 1, 1, 0 } ), limen::vector::normalize( pod::Vector3f{ 0.5f, 0.3f, -0.6f } ) };
+		const float distances[] = { 0.5f, 1.3f, 2.4f };
+	#else
 		const pod::Vector3f directions[] = {
 			{ 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { -1, 0, 0 }, { 0, -1, 0 },
 			limen::vector::normalize( pod::Vector3f{ 1, 1, 0 } ), limen::vector::normalize( pod::Vector3f{ 0.5f, 0.3f, -0.6f } ), limen::vector::normalize( pod::Vector3f{ -0.2f, 0.9f, 0.4f } ),
 		};
-		for ( auto& c : gjkCases ) for ( auto& direction : directions ) for ( float distance : { 0.5f, 0.9f, 1.3f, 1.7f, 2.4f, 4.0f } ) for ( float turn : { 0.0f, 0.7f } ) {
+		const float distances[] = { 0.5f, 0.9f, 1.3f, 1.7f, 2.4f, 4.0f };
+	#endif
+		for ( auto& c : gjkCases ) for ( auto& direction : directions ) for ( float distance : distances ) for ( float turn : { 0.0f, 0.7f } ) {
 			limen::physics::World world;
 			limen::Object objA, objB;
 			auto& a = makeGjkBody( world, objA, c.a, {}, 0.0f );

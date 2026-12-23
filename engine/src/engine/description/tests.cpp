@@ -72,7 +72,7 @@ TEST(Description_JsonStreamAndCodeMakeTheSameBytes, {
 })
 
 // imports are prefabs in written order, each its own file's, not flattened; bound behaviors are its own, then its prefabs', breadth first (`test Description`)
-TEST(Description_ImportsArePrefabsInOrder, {
+TEST_WHEN(Description_ImportsArePrefabsInOrder, limen::unit_test::writable(), {
 	writeFile( "a.json", R"({ "name": "A", "behaviors": [ "TimerBehavior" ], "metadata": { "light": { "power": 1 } } })" );
 	writeFile( "b.json", R"({ "import": "./a.json", "behaviors": [ "RelayBehavior" ] })" );
 	writeFile( "c.json", R"({ "behaviors": [ "CounterBehavior" ], "metadata": { "light": { "power": 3 } } })" );
@@ -117,7 +117,7 @@ TEST(Description_SystemPathsReadTheFilesRoot, {
 
 // a file's legacy keys are upgraded once as it is built, only from what that file itself says: an instance without fov keeps its prefab's cone
 // (`test Description`)
-TEST(Description_LegacyKeysAreUpgradedOnce, {
+TEST_WHEN(Description_LegacyKeysAreUpgradedOnce, limen::unit_test::writable(), {
 	writeFile( "spot.json", R"({ "behaviors": [ "LightBehavior" ], "metadata": { "light": { "fov": 60, "resolution": 512 } } })" );
 	const auto plain = writeFile( "plain.json", R"({ "import": "./spot.json", "metadata": { "light": { "power": 5 } } })" );
 	const auto wide = writeFile( "wide.json", R"({ "import": "./spot.json", "metadata": { "light": { "fov": 100 } } })" );
@@ -134,7 +134,7 @@ TEST(Description_LegacyKeysAreUpgradedOnce, {
 })
 
 // a partly given vector sets only those components; the rest stay its prefab's (`test Description`)
-TEST(Description_APartialVectorKeepsThePrefabs, {
+TEST_WHEN(Description_APartialVectorKeepsThePrefabs, limen::unit_test::writable(), {
 	writeFile( "coloured.json", R"({ "behaviors": [ "LightBehavior" ], "metadata": { "light": { "color": [ 0.1, 0.2, 0.3 ] } } })" );
 	const auto green = writeFile( "green.json", R"({ "import": "./coloured.json", "metadata": { "light": { "color": [ null, 0.9 ] } } })" );
 	const auto* d = limen::description::load( green );
@@ -153,7 +153,7 @@ TEST(Description_APartialVectorKeepsThePrefabs, {
 })
 
 // an instance's value, even the code's default, overrides its prefab's other value (`test Description`)
-TEST(Description_AnInstancesDefaultOverridesItsPrefab, {
+TEST_WHEN(Description_AnInstancesDefaultOverridesItsPrefab, limen::unit_test::writable(), {
 	const auto* path = limen::description::path( "light.power" );
 	EXPECT_TRUE( path != nullptr );
 	if ( !path ) return;
@@ -244,7 +244,7 @@ namespace {
 
 // entities are made from descriptions: none in the scene holds JSON once loaded; one is loaded from a test file here, since the scene's may still be
 // loading as tests start (`test Description`)
-TEST_WHEN(Description_NoEntityKeepsJson, !limen::scene::scenes.empty(), {
+TEST_WHEN(Description_NoEntityKeepsJson, !limen::scene::scenes.empty() && limen::unit_test::writable(), {
 	auto& scene = limen::scene::current();
 	const auto* lamp = limen::description::load( ::writeFile( "kept.json", R"({ "name": "Kept Lamp", "metadata": { "light": { "power": 5 } } })" ) );
 	EXPECT_TRUE( lamp != nullptr );
@@ -357,7 +357,7 @@ TEST(Description_ATypedReadIsItsLayersFarthestFirst, {
 
 // a reloaded file sets what changed, with its change handler called, resets what it no longer gives to the default, and leaves the rest
 // (`test Description`)
-TEST(Description_HotReloadSetsWhatChanged, {
+TEST_WHEN(Description_HotReloadSetsWhatChanged, limen::unit_test::writable(), {
 	const auto filename = writeFile( "reload.json", R"({ "metadata": { "zz reload": { "a": 2, "c": "x" } } })" );
 	const auto* before = limen::description::load( filename );
 	EXPECT_TRUE( before != nullptr );
@@ -393,7 +393,7 @@ TEST(Description_ALayersAssetsAreRefusedNamingTheKey, {
 })
 
 // a reread of its file places an entity as its load did: an import's place with an offset over it (`test Description`)
-TEST(Description_AReloadPlacesAsALoadDoes, {
+TEST_WHEN(Description_AReloadPlacesAsALoadDoes, limen::unit_test::writable(), {
 	writeFile( "placed.json", R"({ "transform": { "position": [ 5, 0, 0 ] } })" );
 	const auto over = writeFile( "offset.json", R"({ "import": "./placed.json", "transform": { "offset": true, "position": [ 0, 1, 0 ] } })" );
 	const auto* d = limen::description::load( over );

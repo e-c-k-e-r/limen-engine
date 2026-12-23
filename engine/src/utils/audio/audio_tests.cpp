@@ -24,7 +24,7 @@ TEST(Audio_HandlesAreMoveOnly, {
 
 #if LIMEN_USE_ADP && LIMEN_USE_ADP_ENCODER
 // a sound's loop goes into what the Dreamcast reads of it (.adp) and comes back out, begun where a byte does; one without a loop has none
-TEST(Audio_ALoopIsKeptThroughADPCM, {
+TEST_WHEN(Audio_ALoopIsKeptThroughADPCM, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/audio_test/";
 	EXPECT_TRUE( limen::vfs::mkdir( folder ) );
 	pod::PCM pcm;

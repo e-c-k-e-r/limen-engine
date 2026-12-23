@@ -97,7 +97,7 @@ TEST(GraphTables_AnImportersLightmapsOffIsNotUndoneByTheModelTemplate, {
 })
 
 // an unspawned model's description is its file's chain, not the template's defaults; dctest's CesiumMan relies on renderer.invert
-TEST(GraphTables_AFileThatLoadsAModelSetsWhatItIsReadWith, {
+TEST_WHEN(GraphTables_AFileThatLoadsAModelSetsWhatItIsReadWith, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/graph-tables/";
 	limen::vfs::mkdir( folder );
 	const limen::stl::string text = R"({ "import": "/model.json", "metadata": { "graph": { "renderer": { "invert": false } } } })";
@@ -138,7 +138,7 @@ TEST(GraphTables_AToggleIsWrittenBackAsGiven, {
 
 // an entity's graph tables are properties at their paths, set on its instance root, each change rebuilding what depends on it; an export reads the
 // entity's description with the changes over it, not the import's
-TEST(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, {
+TEST_WHEN(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, limen::unit_test::writable(), {
 	limen::Object o;
 	{ ext::json::Value keys; ext::json::decode( keys, limen::stl::string( R"({ "graph": { "renderer": { "cull mode": "front" } } })" ) ); limen::description::describe( o, keys ); }
 	// an instance root, its tables on it
@@ -186,7 +186,7 @@ TEST(GraphTables_AnEntitysGraphIsSetByItsPropertysNameAndExportedWithTheChange, 
 
 // a name in two tables is set in one: on a model-loading entity, front face, cull mode and fragment shader are its model's draw defaults, elsewhere the
 // overrides; baking.resolution is the importer's alone, the page its model was laid out at
-TEST(GraphTables_ANameTwoOfAnEntitysTablesHaveIsSetInOne, {
+TEST_WHEN(GraphTables_ANameTwoOfAnEntitysTablesHaveIsSetInOne, limen::asset::loaderOf( "a.glb" ) != NULL, { // (a glTF model: not the Dreamcast's)
 	limen::Object entity;
 	{ ext::json::Value keys; ext::json::decode( keys, limen::stl::string( R"({ "system": { "assets": [ "test://tables/model.glb" ] } })" ) ); limen::description::describe( entity, keys ); }
 	EXPECT_TRUE( limen::drawable::loadsModel( entity ) );
@@ -517,7 +517,7 @@ TEST(GraphCache_AMaterialOfACacheFromBeforeTheTransmissionIsReadAsFarAsItWentAnd
 // a keyed model's parts are read back from its export under the names its source has, once keyed, and an image's wrap with them, as JSON and bytes;
 // a part its source left without the key (a game's material path, shared by what uses it) is read as it is, under any reader's key
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
+TEST_WHEN(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-keyed"; // overwritten each run
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -561,7 +561,7 @@ TEST(GraphExport_AKeyedModelsPartsAreReadBackUnderTheirOwnNames, {
 })
 
 // an export keeps its import description, not its loader's, and read back with the loader's its importer and draw defaults are the same
-TEST(GraphTables_AnExportKeepsItsImportDescriptionAndIsReadBackTheSame, {
+TEST_WHEN(GraphTables_AnExportKeepsItsImportDescriptionAndIsReadBackTheSame, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-settings";
 	limen::io::mkdir( base );
 	const auto given = ::graphLayer( R"({ "key": "Model", "storage": { "own": true }, "renderer": { "skinned": true, "cull mode": "front" }, "animations": { "animation": "walk", "speed": 2 },
@@ -670,7 +670,7 @@ TEST(GraphDeltas_AMaterialDeltaAppliesOverTheMaterial, {
 
 // deltas by ID, nodes and materials, stay with the loader, not the export, and apply again on read; the importer's node extras are exported
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphDeltas_AnExportLeavesDeltasByIDToItsLoaderAndIsReadBackTheSame, {
+TEST_WHEN(GraphDeltas_AnExportLeavesDeltasByIDToItsLoaderAndIsReadBackTheSame, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-deltas";
 	limen::io::mkdir( base );
 	ext::json::Value given; // the loading entity's
@@ -783,7 +783,7 @@ TEST(GraphExport_TheExporterIsReadFromItsDescriptionAndAScenesIsTheSameTable, {
 // module keys an importer sets, surface sounds, regions, chunks, nav, houses, GI cache, model mass, survive export and read back in their modules;
 // the exporter's settings are not exported
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphExport_ItsImportDescriptionIsInItsExportAndIsReadBackTheSame, {
+TEST_WHEN(GraphExport_ItsImportDescriptionIsInItsExportAndIsReadBackTheSame, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-made";
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -850,7 +850,7 @@ TEST(GraphExport_ItsImportDescriptionIsInItsExportAndIsReadBackTheSame, {
 #endif
 // per-part importer data, material surfaces and cube and lightmap images, and scene keys, sky and fog, survive export
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphExport_WhatItsPartsAreIsKeptBesideThem, {
+TEST_WHEN(GraphExport_WhatItsPartsAreIsKeptBesideThem, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-parts";
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -887,7 +887,7 @@ TEST(GraphExport_WhatItsPartsAreIsKeptBesideThem, {
 #endif
 // a posed skin and per-skin players, Dark's creatures, are exported and read back the same from JSON and bytes
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphExport_APosedSkinAndTheClipsItsModelPlaysAreReadBackTheSame, {
+TEST_WHEN(GraphExport_APosedSkinAndTheClipsItsModelPlaysAreReadBackTheSame, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-players";
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -925,7 +925,7 @@ TEST(GraphExport_APosedSkinAndTheClipsItsModelPlaysAreReadBackTheSame, {
 #endif
 // exporter.target picks the variants: both, pc without dtex, dreamcast with only dtex where an image has one
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphExport_ItsTargetPicksWhichVariantsItHas, {
+TEST_WHEN(GraphExport_ItsTargetPicksWhichVariantsItHas, limen::unit_test::writable(), {
 	for ( const char* target : { "both", "pc", "dreamcast" } ) {
 		const limen::stl::string base = limen::stl::string( "user://cache/tests/graph-target/" ) + target;
 		limen::io::mkdir( base );
@@ -952,7 +952,7 @@ TEST(GraphExport_ItsTargetPicksWhichVariantsItHas, {
 #endif
 // a collider is read back with its draws, its views rebuilt after the read rather than from zeros; a body's BVH asserted on empty views
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphCache_ACollisionModelIsReadBackWithItsDraws, {
+TEST_WHEN(GraphCache_ACollisionModelIsReadBackWithItsDraws, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-colliders";
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -988,7 +988,7 @@ TEST(GraphCache_ACollisionModelIsReadBackWithItsDraws, {
 // read where meshes stream (the PVR's and the Dreamcast's), an export's skinned mesh and one a body is made of are read whole as their source's are, a
 // ragdoll's limbs and what lands on the body reading them as they enter; another mesh is left to stream in
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphCache_ASkinnedMeshAndABodysAreReadWholeWhereMeshesStream, {
+TEST_WHEN(GraphCache_ASkinnedMeshAndABodysAreReadWholeWhereMeshesStream, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-skinned-whole";
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -1036,7 +1036,7 @@ TEST(GraphCache_ASkinnedMeshAndABodysAreReadWholeWhereMeshesStream, {
 #endif
 // with exporter.everything off each material is its own pack, referred to by path and read back from there, its albedo under `<path>#albedo`
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
+TEST_WHEN(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-materials";
 	limen::io::mkdir( base );
 	GraphHolder written;
@@ -1085,7 +1085,7 @@ TEST(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, {
 })
 // two models of one name in two folders keep their materials apart in folders of their own paths, the same model's in the same one wherever it is
 // exported to (`test GraphCache`)
-TEST(GraphCache_TwoModelsOfOneNameKeepTheirMaterialsApart, {
+TEST_WHEN(GraphCache_TwoModelsOfOneNameKeepTheirMaterialsApart, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-materials-two";
 	limen::io::mkdir( base );
 	const auto materialOf = [&]( const char* folder, const char* to, float roughness ) {
@@ -1263,7 +1263,7 @@ TEST(GraphReload_ANodeWhoseEntityIsGoneOrWhoseObjectWasGivenBackIsLeftAlone, {
 })
 
 // a material asset's texture size in the world, metres a repeat from pack.json's size, 1 when unset
-TEST(GraphMaterial_AMaterialHasItsSizeInTheWorld, {
+TEST_WHEN(GraphMaterial_AMaterialHasItsSizeInTheWorld, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/material_size/";
 	limen::io::mkdir( folder );
 	pod::Material material;
@@ -1864,7 +1864,7 @@ namespace {
 	void probeNothing( limen::Object& ) {}
 }
 // a node's file child starts as its node is made again with its registry free: one whose start takes the registry would otherwise wait on itself
-TEST(GraphSpawn_ANodesFileChildStartsWithItsRegistryFree, {
+TEST_WHEN(GraphSpawn_ANodesFileChildStartsWithItsRegistryFree, limen::unit_test::writable(), {
 	pod::Behavior probe;
 	probe.type = TYPE(LockProbe);
 	probe.traits.ticks = false;
@@ -2219,7 +2219,7 @@ TEST(GraphSounds_AMaterialSoundsAsItsSurfaceThenTheDefaults, {
 // a node's description is the same from the import, its folder export and its pack export; what the graph reads of a node, its region and an absolute
 // transform, stays its own
 #if !LIMEN_ENV_DREAMCAST
-TEST(Graph_ANodeIsTheSameFromImportExportAndPack, {
+TEST_WHEN(Graph_ANodeIsTheSameFromImportExportAndPack, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/graph-descriptions";
 	limen::io::mkdir( base );
 	const auto given = ::graphLayer( R"({ "storage": { "own": true } })" );
@@ -2276,7 +2276,7 @@ TEST(Graph_ANodeIsTheSameFromImportExportAndPack, {
 
 // every saved manifest under data/, folder or pack, round-trips: bytes to bytes, JSON to JSON, and its JSON reads and packs as the same bytes
 #if !LIMEN_ENV_DREAMCAST
-TEST(GraphManifest_ASavedGraphsManifestReadsBackTheSameFromEitherForm, {
+TEST_WHEN(GraphManifest_ASavedGraphsManifestReadsBackTheSameFromEitherForm, limen::unit_test::writable(), {
 	const limen::stl::string base = limen::vfs::resolveBase( "data://" );
 	limen::stl::vector<limen::stl::string> uris;
 	for ( const char* folder : { "scenes", "models" } ) {
@@ -2423,7 +2423,7 @@ TEST(GraphLightmaps_APageOfNoResolutionIsTheUnwrappersForItsBakerToo, {
 	EXPECT_EQ( set.root.getComponent<limen::BakingBehavior::State>().size.x, 512u );
 })
 // a shapes file lays its faces out on pages of its `lightmap.size`: its pages are baked at that size, unless the graph's `baking.resolution` says one
-TEST(GraphLightmaps_AShapesFilesPageIsItsLightmapSizeForItsBakerToo, {
+TEST_WHEN(GraphLightmaps_AShapesFilesPageIsItsLightmapSizeForItsBakerToo, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/zz_graph_shapes/", path = folder + "room.shapes";
 	limen::vfs::mkdir( folder );
 	const limen::stl::string text = R"({ "lightmap": { "size": 256 }, "nodes": [ { "name": "floor", "box": [ 4, 0.2, 4 ], "at": [ 0, 0, 0 ] } ] })";

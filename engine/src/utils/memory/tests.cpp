@@ -57,6 +57,7 @@ TEST(MemoryPoolBuddy_FreedBlocksMergeBackIntoTheWholePool, {
 	limen::memory_pool::destroy( pool );
 })
 
+#if !LIMEN_ENV_DREAMCAST // (a 64 MB pool and a time measured on a PC: not the Dreamcast's 16 MB)
 // a free is O(1) however many blocks are free, 200 thousand in a second
 TEST(MemoryPoolBuddy_FreeDoesNotSlowDownWithTheNumberOfFreeBlocks, {
 	limen::MemoryPool pool;
@@ -79,6 +80,7 @@ TEST(MemoryPoolBuddy_FreeDoesNotSlowDownWithTheNumberOfFreeBlocks, {
 	limen::memory_pool::free( pool, (void*) whole.pointer, poolSize );
 	limen::memory_pool::destroy( pool );
 })
+#endif
 
 #include <limen/utils/memory/vector.h>
 // a type aligned past what malloc keeps sits on its boundary in the engine's containers (the pool's or malloc's)

@@ -65,7 +65,7 @@ TEST(Settings_ALineIsANameAndAValueAsJSONOrAWord, {
 })
 
 // a setting set is in limen::config, kept as the user's (saved) and its hook is called; reset takes it back out (`test Settings`)
-TEST(Settings_ASetIsKeptAndHookedAndAResetTakesItOut, {
+TEST_WHEN(Settings_ASetIsKeptAndHookedAndAResetTakesItOut, limen::unit_test::writable(), {
 	const limen::stl::string name = "tests.settings.value";
 	const auto user = limen::settings::user;
 	limen::settings::user = "user://tmp/settings_test.cfg";
@@ -161,7 +161,7 @@ TEST(Settings_ABindsKeyIsAKeysOrAPadButtonsName, {
 
 #if !LIMEN_ENV_DREAMCAST
 // a block is read from limen::config as the realms lay it: what ships (its files in name order), the user's over it, the launch's over that; what none sets is its default (`test Settings`)
-TEST(Settings_ABlockIsReadAsTheRealmsLayIt, {
+TEST_WHEN(Settings_ABlockIsReadAsTheRealmsLayIt, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/settings_realms/", user = "user://tmp/settings_realms.cfg";
 	std::filesystem::remove_all( limen::vfs::resolveBase( folder ).c_str() );
 	EXPECT_TRUE( limen::vfs::mkdir( folder ) );
@@ -196,7 +196,7 @@ TEST(Settings_ABlockIsReadAsTheRealmsLayIt, {
 #endif
 
 // a block's property set is its struct's at once, kept in the user's file as `name value` (read back as it was), and a reset takes it out: its default again (`test Settings`)
-TEST(Settings_ABlocksSetIsKeptAsTheUsersAndAResetTakesItOut, {
+TEST_WHEN(Settings_ABlocksSetIsKeptAsTheUsersAndAResetTakesItOut, limen::unit_test::writable(), {
 	const auto user = limen::settings::user;
 	limen::settings::user = "user://tmp/settings_block.cfg";
 	Block block;
@@ -268,7 +268,9 @@ TEST(Settings_ABlocksPropertyTakesPerItsApply, {
 	// a declared one a block has: its hook bound, the rest its property's
 	int calls = 0;
 	limen::settings::declare( { "tests.block.name", "another's" }, [&]( limen::settings::Changed& ){ ++calls; } );
+#if !LIMEN_ENV_DREAMCAST // (the Dreamcast drops properties' descriptions)
 	EXPECT_EQ( limen::settings::find( "tests.block.name" )->description, limen::stl::string( "a name" ) );
+#endif
 	EXPECT_EQ( limen::settings::set( "tests.block.name", ::json( "x" ), false ), limen::stl::string( "" ) );
 	EXPECT_EQ( calls, 1 ); EXPECT_EQ( block.name, limen::stl::string( "x" ) );
 	limen::settings::undeclare( "tests.block.name" );

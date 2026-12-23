@@ -1,5 +1,6 @@
 // schema sounds by name and tags, `test Schemas`: resolution and the description round trip
 #include <limen/engine/sound/sound.h>
+#include <limen/engine/property/property.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/object/object.h>
@@ -33,7 +34,7 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	EXPECT_EQ( found.loop, 1 );
 	EXPECT_TRUE( limen::sound::resolve( "tags:DoorType Wood, Event StateChange, OpenState Opening", &door, found ) );
 	EXPECT_EQ( found.name, limen::stl::string( "door_any_open" ) ); // the generic one
-	EXPECT_TRUE( std::isnan( found.radius ) ); // unset: the emitter's
+	EXPECT_TRUE( limen::property::isUnset( found.radius ) ); // unset: the emitter's
 	EXPECT_TRUE( limen::sound::resolve( "tags:Event StateChange, OpenState Closing", &door, found ) );
 	EXPECT_EQ( found.name, limen::stl::string( "door_shut_a" ) ); // a tie: the first by name
 	EXPECT_FALSE( limen::sound::resolve( "tags:Event Activate", &door, found ) );

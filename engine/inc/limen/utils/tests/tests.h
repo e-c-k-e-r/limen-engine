@@ -49,7 +49,11 @@ namespace limen {
 		void LIMEN_API expect( bool ok );
 		void LIMEN_API fail( const limen::stl::string& message );
 
-		// runs tests whose name contains `filter` (all when empty), returns the report
-		limen::stl::string LIMEN_API execute( const limen::stl::string& filter = "", size_t* failed = NULL );
+		// runs tests whose name contains `filter` (all when empty), returns the report; `trace` logs each one's name as it starts (a console-less
+		// run's crash is then the last named)
+		limen::stl::string LIMEN_API execute( const limen::stl::string& filter = "", size_t* failed = NULL, bool trace = false );
+
+		// user://tmp/ takes files and folders, what a test writing its own files needs (not the Dreamcast's: its user:// is its disc)
+		bool LIMEN_API writable();
 	}
 }

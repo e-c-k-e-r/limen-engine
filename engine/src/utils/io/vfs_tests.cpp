@@ -45,7 +45,7 @@ TEST(Vfs_AMountFromAnotherThreadWaitsForAWalkOfTheMounts, {
 })
 // a folder mounted at a point under its prefix is read, listed and written there by the names a scene's folder has, as a pack at that point is; a
 // path off the point is not the mount's (`test Vfs`)
-TEST(Vfs_AFolderMountedAtAPointIsReadThereByItsNames, {
+TEST_WHEN(Vfs_AFolderMountedAtAPointIsReadThereByItsNames, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/zz_vfs_point/world/";
 	limen::vfs::mkdir( folder );
 	const limen::stl::string text = "{ \"name\": \"zz point\" }";

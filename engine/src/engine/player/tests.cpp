@@ -29,9 +29,9 @@ TEST(Player_ACamerasLimitsAndInvertAreWrittenBackInTheFormTheyWereRead, {
 		"limit": { "minima": [ null, -1.0, null ], "maxima": [ null, 1.0, null ], "current": [ null, 0, null ] },
 		"settings": { "fixed": true, "fov": 90.0, "clip": [ 0.1, 0 ], "size": [ 0, 0 ] } } })" );
 	limen::description::read( json, camera );
-	EXPECT_TRUE( std::isnan( camera.limit.min.x ) ); EXPECT_NEAR( camera.limit.min.y, -1.0f, 1.0e-6f ); EXPECT_TRUE( std::isnan( camera.limit.min.z ) );
-	EXPECT_NEAR( camera.limit.max.y, 1.0f, 1.0e-6f ); EXPECT_TRUE( std::isnan( camera.limit.max.x ) );
-	EXPECT_NEAR( camera.limit.current.y, 0.0f, 1.0e-6f ); EXPECT_TRUE( std::isnan( camera.limit.current.x ) );
+	EXPECT_TRUE( limen::property::isUnset( camera.limit.min.x ) ); EXPECT_NEAR( camera.limit.min.y, -1.0f, 1.0e-6f ); EXPECT_TRUE( limen::property::isUnset( camera.limit.min.z ) );
+	EXPECT_NEAR( camera.limit.max.y, 1.0f, 1.0e-6f ); EXPECT_TRUE( limen::property::isUnset( camera.limit.max.x ) );
+	EXPECT_NEAR( camera.limit.current.y, 0.0f, 1.0e-6f ); EXPECT_TRUE( limen::property::isUnset( camera.limit.current.x ) );
 	EXPECT_TRUE( camera.invert.x ); EXPECT_FALSE( camera.invert.y );
 	EXPECT_TRUE( camera.fixed );
 	EXPECT_NEAR( camera.eye.position.y, 0.75f, 1.0e-6f ); EXPECT_NEAR( camera.eye.scale.x, 1.0f, 1.0e-6f );
@@ -44,7 +44,7 @@ TEST(Player_ACamerasLimitsAndInvertAreWrittenBackInTheFormTheyWereRead, {
 	EXPECT_TRUE( back["camera"]["invert"][0].is_boolean() );
 	limen::PlayerCameraBehavior::State again;
 	limen::description::read( back, again );
-	EXPECT_TRUE( std::isnan( again.limit.min.x ) ); EXPECT_NEAR( again.limit.min.y, -1.0f, 1.0e-6f );
+	EXPECT_TRUE( limen::property::isUnset( again.limit.min.x ) ); EXPECT_NEAR( again.limit.min.y, -1.0f, 1.0e-6f );
 	EXPECT_TRUE( again.invert.x ); EXPECT_FALSE( again.invert.z );
 	EXPECT_NEAR( again.lens.fov, 90.0f, 1.0e-6f );
 })
@@ -77,7 +77,7 @@ TEST(Player_ACamerasLookIsWhatItsRecordSectionCarries, {
 	other.unpack( again, reader );
 	const auto& back = again.getComponent<pod::Camera>().transform.orientation;
 	EXPECT_NEAR( back.x, looked.x, 1.0e-3f ); EXPECT_NEAR( back.w, looked.w, 1.0e-3f );
-	EXPECT_NEAR( other.limit.current.y, 0.4f, 1.0e-6f ); EXPECT_TRUE( std::isnan( other.limit.current.x ) );
+	EXPECT_NEAR( other.limit.current.y, 0.4f, 1.0e-6f ); EXPECT_TRUE( limen::property::isUnset( other.limit.current.x ) ); // (by its bits: -ffast-math folds std::isnan on the Dreamcast)
 	EXPECT_NEAR( other.queued.x, 0.0f, 0.0f );
 })
 

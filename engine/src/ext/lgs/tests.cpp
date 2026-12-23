@@ -201,7 +201,7 @@ TEST(Lgs_ACreatureThatAMissionSavedIsInThePoseOfItsMotion, {
 
 // an exported mission's creatures start their idles at the phases the source gives each, from the JSON and from the pack's bytes
 #if !LIMEN_ENV_DREAMCAST
-TEST(Lgs_AnExportedMissionsCreaturesStartTheirIdlesWhereTheSourcesDo, {
+TEST_WHEN(Lgs_AnExportedMissionsCreaturesStartTheirIdlesWhereTheSourcesDo, limen::unit_test::writable(), {
 	const limen::stl::string base = "user://cache/tests/lgs-creatures";
 	limen::io::mkdir( base );
 	// two creatures of a hip and a knee, a one second idle turning the knee

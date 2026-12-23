@@ -164,7 +164,9 @@ TEST(ObjectIdle_HotReloadSleepsBetweenItsChecks, {
 	metadata.system.hotReload.mtime = ~(size_t) 0; // nothing to reload
 	limen::ObjectBehavior::tick( o );
 	EXPECT_TRUE( o.sleeping( limen::scene::SLEEP_OBJECT ) );
+#if !LIMEN_ENV_DREAMCAST // (a disc's files do not change: the Dreamcast checks none, and sleeps until woken)
 	EXPECT_TRUE( o.wakeBlock()->timer.load() != 0 );
+#endif
 })
 
 // ---- timed wakes (Component::wakeAt, wakeDue) ----

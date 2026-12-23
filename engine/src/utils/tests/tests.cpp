@@ -1,4 +1,6 @@
 #include <limen/utils/tests/tests.h>
+#include <limen/utils/io/vfs.h>
+#include <chrono>
 
 namespace {
 	struct Test {
@@ -26,7 +28,7 @@ void limen::unit_test::fail( const limen::stl::string& message ) {
 	test.failures.emplace_back( message );
 }
 
-limen::stl::string limen::unit_test::execute( const limen::stl::string& filter, size_t* failed ) {
+limen::stl::string limen::unit_test::execute( const limen::stl::string& filter, size_t* failed, bool trace ) {
 	limen::stl::string report;
 	size_t run = 0, failures = 0, skipped = 0;
 	for ( auto& name : ::tests.keys ) {
@@ -34,9 +36,12 @@ limen::stl::string limen::unit_test::execute( const limen::stl::string& filter, 
 		auto& test = ::tests[name];
 		if ( test.when && !test.when() ) { ++skipped; continue; }
 		test.passes = true; test.expectations = 0; test.failures.clear();
+		if ( trace ) LIMEN_MSG_INFO( "test: {}", name );
 		::current = name;
+		const auto started = std::chrono::steady_clock::now();
 		test.function();
 		::current.clear();
+		if ( trace ) LIMEN_MSG_INFO( "test: {} took {:.1f} ms", name, std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - started ).count() );
 		++run;
 		if ( test.expectations == 0 ) { test.passes = false; test.failures.emplace_back( "no expectations were checked" ); }
 		if ( test.passes ) continue;
@@ -48,4 +53,13 @@ limen::stl::string limen::unit_test::execute( const limen::stl::string& filter, 
 	if ( failed ) *failed = failures;
 	LIMEN_MSG_DEBUG("{}", report);
 	return report;
+}
+
+bool limen::unit_test::writable() {
+	static const bool can = []{
+		const limen::stl::string folder = "user://tmp/zz_writable/", probe = folder + "probe";
+		limen::vfs::mkdir( folder );
+		return limen::vfs::write( probe, "1", 1 ) == 1 && limen::vfs::exists( probe );
+	}();
+	return can;
 }

@@ -304,7 +304,7 @@ TEST_WHEN(Region_AReloadedInstancesAwayRegionsAreTakenAgainAndTheirRecordsKept, 
 
 // a node's file child taken with its node's region is not recorded as removed by the game (its node lets go of its entity first, so the child has no ID
 // as it goes): it comes back with its node
-TEST(Region_ANodesFileChildTakenWithItsRegionIsNotRecordedRemoved, {
+TEST_WHEN(Region_ANodesFileChildTakenWithItsRegionIsNotRecordedRemoved, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/zz_region_child/";
 	limen::vfs::mkdir( folder );
 	const auto put = [&]( const char* name, const limen::stl::string& text ) { limen::vfs::write( folder + name, text.data(), text.size() ); limen::description::forget( folder + name ); };

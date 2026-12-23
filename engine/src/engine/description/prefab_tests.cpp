@@ -33,7 +33,7 @@ namespace {
 }
 
 // a template's change reaches what imports it: instances refer to it, not to a copy (`test Prefab`)
-TEST(Prefab_ATemplatesChangeReachesItsInstances, {
+TEST_WHEN(Prefab_ATemplatesChangeReachesItsInstances, limen::unit_test::writable(), {
 	const auto bulb = writeFile( "bulb.json", R"({ "name": "Bulb", "metadata": { "light": { "power": 5 } } })" );
 	const auto lamp = writeFile( "lamp.json", R"({ "import": "./bulb.json", "metadata": { "light": { "color": [ 1, 0, 0 ] } } })" );
 	const auto* before = limen::description::load( lamp );
@@ -62,7 +62,7 @@ TEST(Prefab_ABuildersPrefabIsTheFilesImportByOneName, {
 	if ( !made.prefabs.empty() && made.prefabs.front() ) EXPECT_EQ( made.prefabs.front()->source, limen::io::resolveURI( "/light.json" ) );
 })
 
-TEST(Prefab_ANestedDeltaReachesItsEntity, {
+TEST_WHEN(Prefab_ANestedDeltaReachesItsEntity, limen::unit_test::writable(), {
 	writeFile( "fixture.json", R"({ "name": "Fixture", "entities": { "1": { "name": "Bulb", "metadata": { "light": { "power": 5 } } }, "2": { "name": "Shade", "parent": 1 } } })" );
 	const auto scene = writeFile( "scene.json", R"({ "name": "Room", "entities": { "7": { "import": "./fixture.json", "entities": { "1": { "metadata": { "light": { "power": 9 } } } } }, "8": { "import": "./fixture.json" } } })" );
 	const auto* room = limen::description::load( scene );
@@ -97,7 +97,7 @@ TEST(Prefab_ANestedDeltaReachesItsEntity, {
 
 #include <limen/engine/record/entity.h>
 // a file's entity removed by the game is recorded gone by its scene, by ID, for saves (`test Prefab`)
-TEST(Record_APlacedEntityRemovedByTheGameIsRecordedGone, {
+TEST_WHEN(Record_APlacedEntityRemovedByTheGameIsRecordedGone, limen::unit_test::writable(), {
 	const auto room = writeFile( "gone.json", R"({ "name": "Room", "entities": { "1": { "name": "One" }, "2": { "name": "Two" } } })" );
 	const auto* d = limen::description::load( room );
 	EXPECT_TRUE( d != nullptr );
@@ -119,7 +119,7 @@ TEST(Record_APlacedEntityRemovedByTheGameIsRecordedGone, {
 })
 
 // a description file's bytes, what the Dreamcast reads instead of its JSON, are the same description, and are refused once the JSON changes (`test Prefab`)
-TEST(Description_ANativeFileIsItsJsonUntilItChanges, {
+TEST_WHEN(Description_ANativeFileIsItsJsonUntilItChanges, limen::unit_test::writable(), {
 	const auto bulb = writeFile( "native_bulb.json", R"({ "name": "Bulb", "metadata": { "light": { "power": 5 } } })" );
 	const auto lamp = writeFile( "native_lamp.json", R"({ "import": "./native_bulb.json", "name": "Lamp", "metadata": { "light": { "color": [ 1, 0, 0 ] } }, "entities": { "1": { "name": "Shade" } } })" );
 	EXPECT_FALSE( limen::description::nativeOf( lamp ).empty() );

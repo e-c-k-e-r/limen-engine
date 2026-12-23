@@ -116,7 +116,7 @@ TEST(Pack_APackLaidOutAsDataIsMountedOverItAndWhatItDoesNotHaveIsStillOnDisk, {
 	EXPECT_FALSE( limen::vfs::exists( "lua://pack_test_only.lua" ) );
 })
 
-TEST(Pack_WhatIsWrittenUnderACollectorGoesIntoAPackAsItsFolderHadIt, {
+TEST_WHEN(Pack_WhatIsWrittenUnderACollectorGoesIntoAPackAsItsFolderHadIt, limen::unit_test::writable(), {
 	auto collector = std::make_shared<limen::pack::Collector>();
 	const auto mounted = limen::vfs::mount( limen::pack::collect( "collecttest://", collector ), true );
 	limen::stl::vector<uint8_t> buffer = repeated( 100 );
@@ -135,7 +135,7 @@ TEST(Pack_WhatIsWrittenUnderACollectorGoesIntoAPackAsItsFolderHadIt, {
 })
 
 #if !LIMEN_ENV_DREAMCAST
-TEST(Pack_AMountedPackIsReadAsItsSourceFolder, {
+TEST_WHEN(Pack_AMountedPackIsReadAsItsSourceFolder, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/pack_test/";
 	const limen::stl::string file = "user://tmp/pack_test.pack";
 	const limen::stl::string disk = limen::vfs::resolveBase( folder ); // (where it is on disk, to clean up)
@@ -193,7 +193,7 @@ TEST(Pack_AMountedPackIsReadAsItsSourceFolder, {
 	}
 	std::filesystem::remove( limen::vfs::resolveBase( file ).c_str() );
 })
-TEST(Pack_AFolderLaidOutAsDataIsMountedOverIt, {
+TEST_WHEN(Pack_AFolderLaidOutAsDataIsMountedOverIt, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/addon_test/";
 	const limen::stl::string disk = limen::vfs::resolveBase( folder );
 	std::filesystem::remove_all( disk.c_str() );
@@ -209,7 +209,7 @@ TEST(Pack_AFolderLaidOutAsDataIsMountedOverIt, {
 	std::filesystem::remove_all( disk.c_str() );
 })
 
-TEST(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, {
+TEST_WHEN(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, limen::unit_test::writable(), {
 	const limen::stl::string file = "user://tmp/container_test.pack";
 	limen::pack::Writer writer;
 	writer.add( "graph.json", bytesOf( R"({ "name": "contained" })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
@@ -237,7 +237,7 @@ TEST(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, {
 
 // a release disc: what the Dreamcast never reads is dropped from a pack, full files it has a variant of, files with a sibling it reads,
 // graph images it has a dtex of; the rest stays and the header marks the target
-TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
+TEST_WHEN(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, limen::unit_test::writable(), {
 	const limen::stl::string file = "user://tmp/strip_test.pack";
 	limen::pack::Writer writer;
 	writer.add( "models/a/graph.json", bytesOf( R"({ "images": [ { "name": "0", "filename": "image.0.png", "dtex": { "filename": "images.dtex.bin" } }, { "name": "1", "filename": "image.1.png" } ] })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
@@ -279,7 +279,7 @@ TEST(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, {
 })
 
 // a manifest is bytes in a pack and JSON in a folder, read back the same
-TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
+TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writable(), {
 	limen::pack::Manifest manifest;
 	manifest.name = "office"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
 	manifest.dtex = { "albedo:RGB565" };
@@ -302,7 +302,7 @@ TEST(Pack_AManifestIsBytesInAPackAndJsonInAFolder, {
 })
 // a pack unpacks into its folder, descriptions and manifest as JSON with sibling paths relative to them, and the folder packs back
 // into the same bytes
-TEST(Pack_APackUnpacksIntoItsFolderAndPacksBack, {
+TEST_WHEN(Pack_APackUnpacksIntoItsFolderAndPacksBack, limen::unit_test::writable(), {
 	const limen::stl::string file = "user://tmp/unpack_test.pack", folder = "user://tmp/unpack_test";
 	ext::json::Value scene;
 	ext::json::decode( scene, limen::stl::string( R"({ "name": "Unpacked", "assets": [ "./thing.lua" ] })" ) );
@@ -350,7 +350,7 @@ TEST(Pack_AnExportIsBesideItsSourceOrUnderScenesByItsPathInItsMount, {
 })
 // a scene of one file: laid out as data/ is, mounted over it, read by the names its folder had (a folder's path joined to a name too), its model's export
 // read for its source, and written again in place, what its mounts read then the new one
-TEST(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, {
+TEST_WHEN(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, limen::unit_test::writable(), {
 	const limen::stl::string file = "user://tmp/scene_test.pack";
 	limen::pack::Writer writer;
 	writer.add( "scenes/pack_test/scene.json", bytesOf( R"({ "said": 1 })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
@@ -383,7 +383,7 @@ TEST(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, {
 
 // a pack looked for before it is written is read once it is, and one written over at once (within the second it was read in) is read as it is now
 // (`test Pack`)
-TEST(Pack_APackWrittenIsReadAsWritten, {
+TEST_WHEN(Pack_APackWrittenIsReadAsWritten, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/pack_written/";
 	limen::vfs::mkdir( folder );
 	const auto file = folder + "late.pack";
