@@ -1,9 +1,8 @@
 #include <limen/utils/string/ext.h>
 #include <algorithm>
 #include <bitset>
-#include <iomanip>
-#include <sstream>
 #include <cmath>
+#include <ctime>
 #include <re.h>
 
 bool limen::string::isRegex( const limen::stl::string& str ) {
@@ -200,9 +199,18 @@ limen::stl::string limen::string::si( double value, const limen::stl::string& un
 
 	double scaled = value / std::pow(10, exp3);
 
-	limen::stl::stringstream ss;
-	ss << std::fixed << std::setprecision(precision) << scaled << prefix << unit;
-	return ss.str();
+	return FMT_FORMAT( "{:.{}f}{}{}", scaled, precision, prefix, unit );
+}
+
+limen::stl::string limen::string::time( const char* format, std::time_t at ) {
+	std::tm parts{};
+#if LIMEN_ENV_WINDOWS
+	localtime_s( &parts, &at );
+#else
+	localtime_r( &at, &parts );
+#endif
+	char out[128];
+	return limen::stl::string( out, std::strftime( out, sizeof out, format, &parts ) );
 }
 
 limen::stl::string limen::string::namespaceGetLast( const limen::stl::string& name ) {

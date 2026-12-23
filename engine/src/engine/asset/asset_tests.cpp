@@ -104,6 +104,7 @@ TEST_WHEN(Asset_AModelsImageIsReadAloneByIndexOrName, limen::asset::exists( lime
 })
 #endif
 
+#if !LIMEN_ENV_DREAMCAST // (the exporter is not on the Dreamcast)
 // (when the exported model is there: saved graphs are not in the repository)
 TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 	// (a saved graph of one image, written for it where the asset system reads models: under data/)
@@ -128,6 +129,7 @@ TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 	if ( !had ) limen::asset::remove( uri );
 	std::filesystem::remove_all( limen::vfs::resolveBase( limen::io::root + "zz_tests" ).c_str() );
 })
+#endif
 
 #if LIMEN_USE_LGS
 namespace {

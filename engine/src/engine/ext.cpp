@@ -76,7 +76,7 @@ limen::Serializer limen::config;
 namespace {
 	struct {
 		limen::stl::string input;
-		std::ofstream output;
+		FILE* output = NULL; // (stdio, not an ofstream: iostreams' locales cost the Dreamcast a quarter of a megabyte)
 
 		struct {
 			limen::stl::string output;
@@ -563,7 +563,7 @@ void LIMEN_API limen::initialize() {
 		// opened on disk, not through the VFS
 		limen::vfs::mkdir( "user://logs" );
 		::io.filenames.output = limen::vfs::resolveBase( "user://logs/output.txt" );
-		::io.output.open(::io.filenames.output.c_str());
+		::io.output = fopen( ::io.filenames.output.c_str(), "w" );
 	}
 	/* Initialize timers */ {
 		::times.sys.start();
@@ -1129,9 +1129,12 @@ void LIMEN_API limen::terminate() {
 	}
 
 	/* Flush input buffer */ {
-		::io.output << ::io.input << "\n";
-		for ( const auto& str : limen::io::logHistory() ) ::io.output << str << "\n";
-		::io.output << "\nTerminated after " << ::times.sys.elapsed().asDouble() << " seconds" << "\n";
-		::io.output.close();
+		if ( ::io.output ) {
+			fputs( ::io.input.c_str(), ::io.output ); fputc( '\n', ::io.output );
+			for ( const auto& str : limen::io::logHistory() ) { fputs( str.c_str(), ::io.output ); fputc( '\n', ::io.output ); }
+			fprintf( ::io.output, "\nTerminated after %g seconds\n", ::times.sys.elapsed().asDouble() );
+			fclose( ::io.output );
+			::io.output = NULL;
+		}
 	}
 }

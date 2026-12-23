@@ -1,4 +1,11 @@
 FLAGS 				+= -DLIMEN_ENV_DREAMCAST
+# DC_RELEASE=1: a release's program, its objects their own (.release), without what develops it on the console (lucid: its link, its KOS parts)
+ifeq ($(DC_RELEASE),1)
+	PREFIX 			:= $(PREFIX).release
+	LUCID 			= 0
+endif
+# fmt without std::locale (its thousands separator fixed): a locale keeps iostreams' facets, a quarter of a megabyte
+FLAGS 				+= -DFMT_STATIC_THOUSANDS_SEPARATOR="','"
 REQ_DEPS 			+= $(if $(filter pvr,$(RENDERER)),pvr sh4zam meshoptimizer,opengl gldc) json:nlohmann zlib lz4 lua simd ctti fmt ttf ogg wav adp aica # openal aldc
 
 INCS 				:= -I./dep/dreamcast/include $(INCS)
@@ -58,6 +65,9 @@ SRCS_DLL_C 			= $(shell find $(ENGINE_SRC_DIR) -name "*.c") $(shell find $(DEP_S
 ifneq ($(DC_TESTS),1)
 	SRCS_DLL 		:= $(filter-out %tests.cpp,$(SRCS_DLL)) $(filter %/utils/tests/tests.cpp,$(SRCS_DLL)) # (but the framework: `test` finds none)
 endif
+# the PC's tools stay off the disc: recording and playing demos (demo.h's session is nothing here), the town generator, the editor's patching of
+# JSON files
+SRCS_DLL 			:= $(filter-out %/engine/demo/demo.cpp %/engine/procgen/town.cpp %/engine/procgen/town_graph.cpp %/engine/procgen/wfc.cpp %/engine/editor/patch.cpp,$(SRCS_DLL))
 OBJS_DLL 			= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) 
 OBJS 				= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS))
 KOS_AR     			= $(KOS_CC_BASE)/bin/sh-elf-gcc-ar
@@ -67,11 +77,27 @@ KOS_READELF 		= $(KOS_CC_BASE)/bin/$(KOS_CC_PREFIX)-readelf
 EXPORT_STAGE 		= $(BIN_DIR)/exe/$(TARGET_NAME).$(PREFIX).exports-stage$(TARGET_EXTENSION)
 EXPORT_SRC 			= ./bin/dreamcast/generated/limen_exports.cpp
 EXPORT_OBJ 			= $(patsubst %.cpp,%.$(PREFIX).o,$(EXPORT_SRC))
-# the table keeps every function and global it names from the linker's gc (2.5 MB of the console's memory): DC_ADDONS=1 builds it in
-ifeq ($(DC_ADDONS),1)
-	ENGINE_EXPORTS 	= $(EXPORT_OBJ)
-	ENGINE_EXPORTS_LINK = $(EXPORT_OBJ) -Wl,--defsym=___kos_romdisk=0 # (KOS's romdisk mount it keeps names a romdisk there is none of, as in the stage)
+# DC_ADDONS: the .elf files of the modules the disc loads, a table in the program of what they import (KB); or `all`, for any module: every
+# global the engine has kept (each named to the linker as undefined, a root its gc keeps: ~0.85 MB of code) and listed with its address in
+# limen.syms on the disc, made from the same link and read only while a library opens. None: no native addons
+EXPORT_LIST 		= ./bin/dreamcast/generated/limen_exports.list
+EXPORT_KEEP 		= ./bin/dreamcast/generated/limen_exports.keep
+ENGINE_SYMBOLS 		= ./bin/dreamcast/generated/limen.syms
+LINK_ID 			= ./bin/dreamcast/generated/limen.link-id
+ifneq ($(DC_ADDONS),)
+	ifeq ($(DC_ADDONS),1)
+		$(error DC_ADDONS takes the .elf files of the modules the disc loads, or all)
+	endif
+	ifeq ($(DC_ADDONS),all)
+		ENGINE_EXPORTS = $(EXPORT_KEEP)
+		ENGINE_EXPORTS_LINK = -Wl,@$(EXPORT_KEEP) -Wl,--defsym=___kos_romdisk=0 # (KOS's romdisk mount, kept, names a romdisk there is none of, as in the stage)
+	else
+		ENGINE_EXPORTS = $(EXPORT_OBJ)
+		ENGINE_EXPORTS_LINK = $(EXPORT_OBJ)
+	endif
 endif
+# (what DC_ADDONS was, rewritten only when it changes: the table is made again, and the program linked again with it or without one)
+EXPORT_LISTED := $(shell mkdir -p $(dir $(EXPORT_LIST)); echo '$(DC_ADDONS)' | cmp -s - $(EXPORT_LIST) || echo '$(DC_ADDONS)' > $(EXPORT_LIST))
 # what KOS's own table has: a C symbol of the engine's is exported unless KOS exports it already
 KOS_EXPORT_LISTS 	= $(KOS_BASE)/kernel/exports.txt $(KOS_BASE)/kernel/arch/dreamcast/exports.txt $(KOS_BASE)/kernel/arch/dreamcast/exports-pristine.txt
 # a DC addon linker script: KOS's script plus the constructor/destructor arrays the loader maps but does not run
@@ -105,26 +131,30 @@ $(EX_DLL): $(OBJS_DLL)
 	$(KOS_BASE)/utils/bin2o/bin2o ./bin/dreamcast/romdisk.img romdisk ./bin/dreamcast/romdisk.o
 
 $(EXPORT_STAGE): $(OBJS)
-	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -fno-lto -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -Wl,--no-gc-sections -Wl,--defsym=___kos_romdisk=0 -o $(EXPORT_STAGE) $(OBJS) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
+	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -fno-lto -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -Wl,--no-gc-sections -Wl,--defsym=___kos_romdisk=0 -Wl,--defsym=_limen_link_id=0 -o $(EXPORT_STAGE) $(OBJS) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
 
-$(EXPORT_SRC): $(EXPORT_STAGE)
-	@mkdir -p $(dir $@)
-	@$(KOS_READELF) -sW $< | awk '\
+# what of a readelf listing a native addon resolves against, after KOS's own lists (read first: what KOS's table has already) and the runtime's
+# named by hand: the modules' undefined symbols (wanted=undefined) or every global the engine defines; out: a table of them in the program
+# (table), the linker's list of them to keep (keep), or limen.syms, their addresses in the link with its id (symbols)
+EXPORT_AWK = \
 	BEGIN { split( "_fprintf _snprintf _fopen _fclose _fread _fwrite _fputs _fputc ___cxa_atexit ___dso_handle", listed, " " ); for ( i in listed ) manual[listed[i]] = 1; } \
-	FILENAME != "-" { if ( NF && $$1 !~ /^#/ && $$1 != "include" ) kos["_" $$1] = 1; next; } \
-	$$1 ~ /^[0-9]+:$$/ && ( $$5 == "GLOBAL" || $$5 == "WEAK" ) && $$4 != "TLS" && $$4 != "UND" && $$7 != "UND" && $$7 != "ABS" { \
+	FILENAME != "-" { if ( NF && $$1 !~ /^\#/ && $$1 != "include" ) kos["_" $$1] = 1; next; } \
+	$$1 ~ /^[0-9]+:$$/ && $$4 != "TLS" && $$8 != "" && ( $$5 == "GLOBAL" || $$5 == "WEAK" || ( out == "symbols" && $$8 in manual ) ) && ( wanted == "undefined" ? $$7 == "UND" : ( $$4 != "UND" && $$7 != "UND" && $$7 != "ABS" ) ) { \
 		s = $$8; \
-		if ( s == "limen_engine_exports" || s == "_limen_engine_exports" || s ~ /^limen_ex_/ || s ~ /^_limen_ex_/ ) next; \
+		if ( s == "limen_engine_exports" || s == "_limen_engine_exports" || s ~ /^limen_ex_/ || s ~ /^_limen_ex_/ || s == "_limen_link_id" ) next; \
 		if ( s ~ /\.lto_priv\./ || s ~ /\.isra\./ || s ~ /\.constprop\./ || s ~ /\.part\./ || s ~ /\.cold\./ || s ~ /\.clone\./ ) next; \
-		if ( ( s ~ /^_[a-z]/ || s ~ /^___/ ) && ( s in kos || s in manual ) ) next; \
+		if ( ( s ~ /^_[a-z]/ || s ~ /^___/ ) && ( s in kos || ( out != "symbols" && s in manual ) ) ) next; \
 		if ( seen[s]++ ) next; \
 		n++; \
 		name[n] = s; \
+		address[n] = $$2; \
 		exportName[n] = ( substr( s, 1, 1 ) == "_" ) ? substr( s, 2 ) : s; \
 	} \
 	END { \
-		print "#include <kos/exports.h>"; \
-		print "#include <stdint.h>"; \
+		if ( out == "symbols" ) { print "limen-symbols " id; for ( i = 1; i <= n; ++i ) print address[i] " " exportName[i]; exit; } \
+		if ( out == "keep" ) { for ( i = 1; i <= n; ++i ) print "--undefined=" name[i]; for ( m in manual ) print "--undefined=" m; exit; } \
+		print "\#include <kos/exports.h>"; \
+		print "\#include <stdint.h>"; \
 		print "extern \"C\" {"; \
 		for ( i = 1; i <= n; ++i ) print "extern char limen_ex_" i " asm(\"" name[i] "\");"; \
 		print "extern char limen_ex_rt_fprintf asm(\"_fprintf\");"; \
@@ -152,7 +182,16 @@ $(EXPORT_SRC): $(EXPORT_STAGE)
 		print "  { nullptr, 0 }"; \
 		print "};"; \
 		print "}"; \
-	}' $(KOS_EXPORT_LISTS) - > $@
+	}
+
+# a table of what the modules import
+$(EXPORT_SRC): $(filter-out all,$(DC_ADDONS)) $(EXPORT_LIST)
+	@mkdir -p $(dir $@)
+	@$(KOS_READELF) -sW $(DC_ADDONS) | awk -v wanted=undefined -v out=table '$(EXPORT_AWK)' $(KOS_EXPORT_LISTS) - > $@
+# every global the engine defines (the stage, linked keeping all), for the linker to keep
+$(EXPORT_KEEP): $(EXPORT_STAGE) $(EXPORT_LIST)
+	@mkdir -p $(dir $@)
+	@$(KOS_READELF) -sW $(EXPORT_STAGE) | awk -v wanted=defined -v out=keep '$(EXPORT_AWK)' $(KOS_EXPORT_LISTS) - > $@
 
 $(EXPORT_OBJ): $(EXPORT_SRC)
 	$(CXX) $(FLAGS) $(INCS) -fno-lto -c $< -o $@
@@ -161,10 +200,13 @@ $(ADDON_LDSCRIPT):
 	@mkdir -p $(dir $@)
 	@printf 'INCLUDE %s\nSECTIONS\n{\n  .ctors : { ___ctors = .; KEEP(*(SORT(.ctors.*))) KEEP(*(.ctors)) ___ctors_end = .; }\n  .init_array : { ___init_array_start = .; KEEP(*(SORT(.init_array.*))) KEEP(*(.init_array)) ___init_array_end = .; }\n  .rela.init_array 0 : { *(.rela.init_array) }\n  .dtors : { ___dtors = .; KEEP(*(SORT(.dtors.*))) KEEP(*(.dtors)) ___dtors_end = .; }\n  .fini_array : { ___fini_array_start = .; KEEP(*(SORT(.fini_array.*))) KEEP(*(.fini_array)) ___fini_array_end = .; }\n  .rela.fini_array 0 : { *(.rela.fini_array) }\n}\n' $(KOS_BASE)/loadable/shlelf_dc.xr > $@
 
-$(TARGET): $(OBJS) $(ENGINE_EXPORTS) #./bin/dreamcast/romdisk.o
-	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -o $(TARGET) $(OBJS) $(ENGINE_EXPORTS_LINK) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
+# (each link has an id of its own, limen_link_id: a limen.syms says the link it lists)
+$(TARGET): $(OBJS) $(ENGINE_EXPORTS) $(EXPORT_LIST) #./bin/dreamcast/romdisk.o
+	@mkdir -p $(dir $(LINK_ID)); od -An -N4 -tx4 /dev/urandom | tr -d ' \n' > $(LINK_ID)
+	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -o $(TARGET) $(OBJS) $(ENGINE_EXPORTS_LINK) -Wl,--defsym=_limen_link_id=0x$$(cat $(LINK_ID)) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
 	cp $(TARGET) $(TARGET).unstripped
 	$(KOS_STRIP) --strip-debug $(TARGET) # (its function names kept: lucid's profile and crash reports name them; a disc loads only what is loaded)
+	$(if $(filter all,$(DC_ADDONS)),@$(KOS_READELF) -sW $(TARGET).unstripped | awk -v wanted=defined -v out=symbols -v id=$$(cat $(LINK_ID)) '$(EXPORT_AWK)' $(KOS_EXPORT_LISTS) - > $(ENGINE_SYMBOLS),@rm -f $(ENGINE_SYMBOLS))
 
 .PHONY: dc-stage
 dc-stage:
@@ -174,6 +216,7 @@ dc-stage:
 	cd ./bin/data && { find ./scenes -maxdepth 1 -type f; find $(addprefix ./scenes/,$(DC_SCENES)) -type f $(foreach e,$(DC_STAGE_EXCLUDE),! -name '$(e)'); } | xargs -r -d '\n' cp --parents -t ../dreamcast/stage
 	cd ./bin/user && find ./cache -maxdepth 1 -type f \( $(foreach e,$(DC_STAGE_CACHE),-name '$(e)' -o) -false \) | xargs -r -d '\n' cp --parents -t ../dreamcast/stage
 	cp -r ./bin/dreamcast/data/. $(DC_STAGE)/
+	[ ! -f $(ENGINE_SYMBOLS) ] || cp $(ENGINE_SYMBOLS) $(DC_STAGE)/limen.syms # (DC_ADDONS=all: the engine's symbols, of the program on the disc)
 
 ./bin/dreamcast/$(TARGET_NAME).$(ISO_TYPE): $(TARGET) dc-stage
 	$(KOS_BASE)/utils/gd-rom/bin/gd-rom --elf $(TARGET) --output ./bin/dreamcast/$(TARGET_NAME).$(ISO_TYPE) $(ISO_IGNORE) -g "$(TARGET_NAME)" $(DC_STAGE)/
@@ -193,7 +236,13 @@ gdi: dc-stage
 dc-strip: dc-stage
 	printf 'pack strip ./dreamcast/stage dreamcast\nquit\n' | ./program.sh --headless
 
-gdi-release: dc-strip
+# (`make ARCH=dreamcast RENDERER=pvr DC_RELEASE=1 gdi-release`: the release's program, without lucid)
+ifneq ($(filter gdi-release,$(MAKECMDGOALS)),)
+ifneq ($(DC_RELEASE),1)
+$(error gdi-release makes a release's disc: add DC_RELEASE=1)
+endif
+endif
+gdi-release: $(TARGET) dc-strip
 	$(KOS_BASE)/utils/gd-rom/bin/gd-rom --elf $(TARGET) --output ./bin/dreamcast/$(TARGET_NAME).gdi $(ISO_IGNORE) -g "$(TARGET_NAME)" $(DC_STAGE)/
 
 run-cdi:

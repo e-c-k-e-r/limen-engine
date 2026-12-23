@@ -324,10 +324,6 @@ void limen::image::save( const pod::Image& image, limen::stl::vector<uint8_t>& b
 		LIMEN_MSG_ERROR("Unsupported image save format: {}", extension);
 	}
 }
-void limen::image::save( const pod::Image& image, std::ostream& stream ) {
-
-}
-
 void limen::image::layers( pod::Image& image, size_t layers ) {
 	if ( image.layers != layers ) image.size.y /= MAX(1, layers);
 	image.layers = layers;

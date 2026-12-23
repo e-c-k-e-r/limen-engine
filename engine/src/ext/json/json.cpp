@@ -165,11 +165,8 @@ ext::json::Value ext::json::reencode( const ext::json::Value& _x, const Encoding
 	if ( settings.precision == 0 ) return _x;
 	ext::json::Value x = _x;
 	if ( x.is<float>(true) ) {
-		limen::stl::stringstream str;
-		str << std::setprecision(settings.precision) << x.as<float>();
-	//	ext::json::decode( x, str.str() );
 		ext::json::parsed();
-		x = nlohmann::json::parse(str);
+		x = nlohmann::json::parse( FMT_FORMAT( "{:.{}g}", x.as<float>(), (int) settings.precision ) ); // (its significant digits, as setprecision gave)
 	} else if ( ext::json::isObject( x ) || ext::json::isArray( x ) ) {
 		ext::json::forEach( x, [&]( ext::json::Value& v ){ ext::json::reencode( v, settings ); } );
 	}
@@ -178,11 +175,8 @@ ext::json::Value ext::json::reencode( const ext::json::Value& _x, const Encoding
 ext::json::Value& ext::json::reencode( ext::json::Value& x, const EncodingSettings& settings ) {
 	if ( settings.precision == 0 ) return x;
 	if ( x.is<float>(true) ) {
-		limen::stl::stringstream str;
-		str << std::setprecision(settings.precision) << x.as<float>();
-	//	ext::json::decode( x, str.str() );
 		ext::json::parsed();
-		x = nlohmann::json::parse(str);
+		x = nlohmann::json::parse( FMT_FORMAT( "{:.{}g}", x.as<float>(), (int) settings.precision ) ); // (its significant digits, as setprecision gave)
 	} else if ( ext::json::isObject( x ) || ext::json::isArray( x ) ) {
 		ext::json::forEach( x, [&]( ext::json::Value& v ){ ext::json::reencode( v, settings ); } );
 	}

@@ -2,6 +2,14 @@
 
 #include <limen/config.h>
 #include <limen/utils/memory/string.h>
+#include <limen/utils/memory/vector.h>
+
+#include <cstdint>
+
+namespace pod {
+	// a symbol of the engine's a library can resolve (laid out as KallistiOS's export_sym_t)
+	struct LIMEN_API ModuleSymbol { const char* name = NULL; uintptr_t address = 0; };
+}
 
 namespace limen {
 	namespace module {
@@ -34,5 +42,9 @@ namespace limen {
 
 		// the extension native addon libraries use on this platform ("so", "dll", "dylib", "elf", or "" where dynamic loading is not available)
 		const limen::stl::string& LIMEN_API extension();
+
+		// the engine's symbols as a file of its link lists them (a Dreamcast disc built with DC_ADDONS=all: limen.syms): "limen-symbols <link id>",
+		// then "<address> <name>" lines, read in place (each name ends where its line did), and a last { NULL, 0 }. False: not one, or another link's
+		bool LIMEN_API readSymbols( limen::stl::vector<uint8_t>& text, uint32_t id, limen::stl::vector<pod::ModuleSymbol>& out );
 	}
 }

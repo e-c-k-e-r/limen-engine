@@ -41,6 +41,44 @@ void limen::vfs::unlock() { ::vfsMutex().unlock(); }
 		bool is_valid() const { return fd != FILEHND_INVALID; }
 	};
 #endif
+namespace {
+	// a disk file by stdio, 64-bit offsets (not fstream: iostreams' locales cost the Dreamcast a quarter of a megabyte)
+	struct DiskFile {
+		FILE* handle = NULL;
+		DiskFile( const limen::stl::string& path, const char* mode ) : handle( fopen( path.c_str(), mode ) ) {}
+		~DiskFile() { if ( handle ) fclose( handle ); }
+		DiskFile( const DiskFile& ) = delete;
+		DiskFile& operator=( const DiskFile& ) = delete;
+		explicit operator bool() const { return handle != NULL; }
+		bool seek( int64_t at, int whence = SEEK_SET ) {
+		#if LIMEN_ENV_WINDOWS
+			return _fseeki64( handle, at, whence ) == 0;
+		#elif LIMEN_ENV_DREAMCAST
+			return fseek( handle, (long) at, whence ) == 0;
+		#else
+			return fseeko( handle, (off_t) at, whence ) == 0;
+		#endif
+		}
+		int64_t tell() {
+		#if LIMEN_ENV_WINDOWS
+			return _ftelli64( handle );
+		#elif LIMEN_ENV_DREAMCAST
+			return ftell( handle );
+		#else
+			return ftello( handle );
+		#endif
+		}
+		// its size, read from the start after (-1: not one that can be measured)
+		int64_t size() {
+			if ( !this->seek( 0, SEEK_END ) ) return -1;
+			const int64_t at = this->tell();
+			this->seek( 0 );
+			return at;
+		}
+		size_t read( void* to, size_t bytes ) { return bytes ? fread( to, 1, bytes, handle ) : 0; }
+		size_t write( const void* from, size_t bytes ) { return bytes ? fwrite( from, 1, bytes, handle ) : 0; }
+	};
+}
 
 limen::vfs::Lock::Lock() { limen::vfs::lock(); }
 limen::vfs::Lock::~Lock() { limen::vfs::unlock(); }
@@ -112,9 +150,10 @@ namespace {
 	size_t vfs_size( pod::Mount& mount, const limen::stl::string& file ) {
 		limen::vfs::Lock lock;
 		limen::stl::string path = mount.path + file;
-		std::ifstream is(path, std::ios::binary | std::ios::in | std::ios::ate);
-		if ( !is.is_open() ) return 0;
-		return is.tellg();
+		::DiskFile in( path, "rb" );
+		if ( !in ) return 0;
+		const int64_t size = in.size();
+		return size < 0 ? 0 : (size_t) size;
 	}
 
 	size_t vfs_mtime( pod::Mount& mount, const limen::stl::string& file ) {
@@ -128,14 +167,12 @@ namespace {
 	bool vfs_read( pod::Mount& mount, const limen::stl::string& file, limen::stl::vector<uint8_t>& buffer ) {
 		limen::vfs::Lock lock;
 		limen::stl::string path = mount.path + file;
-		std::ifstream is(path, std::ios::binary | std::ios::ate);
-		if (!is.is_open()) return false;
-
-		size_t len = is.tellg();
-		is.seekg(0, std::ios::beg);
-
-		buffer.resize(len);
-		is.read((char*)buffer.data(), len);
+		::DiskFile in( path, "rb" );
+		if ( !in ) return false;
+		const int64_t len = in.size();
+		if ( len < 0 ) return false;
+		buffer.resize( (size_t) len );
+		buffer.resize( in.read( buffer.data(), buffer.size() ) );
 		return true;
 	}
 
@@ -148,10 +185,9 @@ namespace {
 		const auto parent = std::filesystem::path( path.c_str() ).parent_path();
 		if ( !parent.empty() ) std::filesystem::create_directories( parent, error );
 	#endif
-		std::ofstream output(path, std::ios::binary);
-		if (!output.is_open()) return 0;
-		output.write((const char*)buffer, size);
-		return size;
+		::DiskFile output( path, "wb" );
+		if ( !output ) return 0;
+		return output.write( buffer, size );
 	}
 
 	limen::stl::vector<limen::stl::string> vfs_list( pod::Mount& mount, const limen::stl::string& dir, const limen::stl::string& extension = "", bool recursive = false ) {
@@ -229,13 +265,10 @@ namespace {
 		return true;
 	#else
 		limen::stl::string path = mount.path + file;
-		std::ifstream is(path, std::ios::binary);
-		if (!is.is_open()) return false;
-
-		is.seekg(start, std::ios::beg);
-		buffer.resize(len);
-		is.read((char*)buffer.data(), len);
-		buffer.resize(static_cast<size_t>(is.gcount()));
+		::DiskFile in( path, "rb" );
+		if ( !in ) return false;
+		buffer.resize( len );
+		buffer.resize( in.seek( (int64_t) start ) ? in.read( buffer.data(), len ) : 0 );
 		return true;
 	#endif
 	}
@@ -264,8 +297,8 @@ namespace {
 		return true;
 	#else
 		limen::stl::string path = mount.path + file;
-		std::ifstream is(path, std::ios::binary);
-		if (!is.is_open()) return false;
+		::DiskFile in( path, "rb" );
+		if ( !in ) return false;
 
 		size_t totalBytes = 0;
 		for (const auto& r : ranges) totalBytes += r.len;
@@ -273,10 +306,8 @@ namespace {
 
 		size_t currentOffset = 0;
 		for (const auto& r : ranges) {
-			is.clear();
-			is.seekg(r.start, std::ios::beg);
-			is.read((char*)(buffer.data() + currentOffset), r.len);
-			currentOffset += static_cast<size_t>(is.gcount());
+			if ( !in.seek( (int64_t) r.start ) ) continue;
+			currentOffset += in.read( buffer.data() + currentOffset, r.len );
 		}
 		buffer.resize(currentOffset);
 		return true;
@@ -303,15 +334,13 @@ namespace {
 		return true;
 	#else
 		limen::stl::string path = mount.path + file;
-		std::ifstream is(path, std::ios::binary);
-		if ( !is.is_open() ) return false;
+		::DiskFile in( path, "rb" );
+		if ( !in ) return false;
 
 		limen::stl::vector<uint8_t> buffer(chunkSize);
-		while ( is.good() ) {
-			is.read((char*)buffer.data(), chunkSize);
-			size_t bytesRead = is.gcount();
+		while ( true ) {
+			const size_t bytesRead = in.read( buffer.data(), chunkSize );
 			if ( bytesRead == 0 ) break;
-
 			if ( !callback(buffer.data(), bytesRead) ) break;
 		}
 		return true;

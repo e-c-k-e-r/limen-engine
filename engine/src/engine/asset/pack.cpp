@@ -989,7 +989,7 @@ namespace {
 		if ( arguments.size() == 2 && arguments[0] == "list" ) {
 			limen::pack::Reader reader;
 			if ( !reader.open( arguments[1] ) ) return FMT_FORMAT( "{}: {}", arguments[1], reader.why );
-			std::stringstream out;
+			limen::string::Builder out;
 			size_t stored = 0, size = 0;
 			for ( const auto& entry : reader.entries() ) {
 				out << entry.path << ( entry.variant.empty() ? "" : " [" + entry.variant + "]" ) << ": " << ::nameOf( entry.format ) << ", " << entry.size << " bytes";

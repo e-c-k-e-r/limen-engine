@@ -611,16 +611,14 @@ pod::Matrix<T,R,C> /*LIMEN_API*/ limen::matrix::decode( const ext::json::Value& 
 
 template<typename T, size_t R, size_t C>
 limen::stl::string /*LIMEN_API*/ limen::matrix::toString( const pod::Matrix<T,R,C>& m ) {
-	limen::stl::stringstream ss;
-	ss << "Matrix(\n\t";
-	#pragma unroll // GCC unroll C
+	limen::stl::string out = "Matrix(\n\t";
 	for ( auto c = 0; c < C; ++c ) {
-		#pragma unroll // GCC unroll R
 		for ( auto r = 0; r < R; ++r ) {
-			ss << m[r+c*C] << ", ";
+			if constexpr ( std::is_floating_point_v<T> ) out += FMT_FORMAT( "{:g}, ", m[r+c*C] );
+			else out += FMT_FORMAT( "{}, ", +m[r+c*C] );
 		}
-		if ( c + 1 < C ) ss << "\n\t";
+		if ( c + 1 < C ) out += "\n\t";
 	}
-	ss << "\n)";
-	return ss.str();
+	out += "\n)";
+	return out;
 }

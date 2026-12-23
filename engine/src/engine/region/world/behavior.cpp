@@ -797,7 +797,7 @@ namespace {
 
 	limen::stl::string describe( limen::Object& self, const limen::stl::vector<limen::stl::string>& arguments ) {
 		auto& metadata = this->getComponent<limen::WorldRegionBehavior::State>();
-		std::ostringstream out;
+		limen::string::Builder out;
 		auto keys = [&]( const limen::stl::vector<limen::region::Score>& scores ) {
 			limen::stl::vector<uint64_t> list;
 			for ( auto& score : scores ) list.push_back( metadata.regions.map.at( score.id ).key );
@@ -957,7 +957,7 @@ namespace {
 			if ( !root ) return "no graph";
 			auto& resources = limen::graph::ofHolder<limen::graph::Resources>( *root );
 			if ( arguments.size() > 1 && arguments[1] == "images" ) {
-				std::ostringstream list;
+				limen::string::Builder list;
 				size_t place = 0;
 				for ( auto& key : resources.images.keys ) {
 					auto found = resources.images.map.find( key );
@@ -968,7 +968,7 @@ namespace {
 				}
 				return list.str();
 			}
-			auto mib = []( size_t bytes ) { std::ostringstream s; s << std::fixed << std::setprecision( 2 ) << bytes / 1048576.0; return s.str(); };
+			auto mib = []( size_t bytes ) { return FMT_FORMAT( "{:.2f}", bytes / 1048576.0 ); };
 			size_t meshBytes = 0, bvhBytes = 0, worldBvh = 0, worldVertex = 0, worldIndex = 0, triangles = 0, resident = 0;
 			const auto& model = limen::graph::modelOf( *root );
 			const int32_t world = model.world;
@@ -1044,7 +1044,7 @@ namespace {
 				if ( use == 2 && !resident ) { ++missing; if ( missingNames.size() < 240 ) missingNames += " " + key; }
 				if ( use == 1 ) { ++onlyOut; onlyOutCpu += pixels; onlyOutGpu += onGpu; }
 			}
-			std::ostringstream out;
+			limen::string::Builder out;
 			if ( ring ) out << "ring " << metres << " m: " << outDraws << " of " << worldDraws << " world draws are out\n";
 			out << "meshes: " << model.meshes.size() << " buffers " << mib( meshBytes ) << " MiB | world mesh: vertex " << mib( worldVertex ) << " index " << mib( worldIndex ) << " | its draws' triangles resident " << resident << " of " << triangles
 				<< " (" << ( triangles ? 100.0 * resident / triangles : 100.0 ) << "%) = about " << mib( (size_t) ( ( worldVertex + worldIndex ) * ( triangles ? (double) resident / triangles : 1.0 ) ) ) << " MiB of it needed now\n";
@@ -1141,7 +1141,7 @@ namespace {
 			size_t wanted = 0, missing = 0;
 			if ( auto* root = rootOf( metadata ) ) missing = missingNear( metadata, *root, at, metadata.settings.world.arrival, &wanted );
 			auto& scene = limen::scene::current();
-			return "arrival=" + std::to_string( metadata.settings.world.arrival ) + " wanted_near=" + std::to_string( wanted ) + " missing=" + std::to_string( missing ) + " body=" + ( scene.getController().uid() != scene.uid() && scene.getController().hasComponent<pod::PhysicsBody>() ? "yes" : "no" ) + " held=" + ( metadata.holdUid != 0 ? "yes" : "no" );
+			return "arrival=" + FMT_FORMAT( "{:f}", metadata.settings.world.arrival ) + " wanted_near=" + std::to_string( wanted ) + " missing=" + std::to_string( missing ) + " body=" + ( scene.getController().uid() != scene.uid() && scene.getController().hasComponent<pod::PhysicsBody>() ? "yes" : "no" ) + " held=" + ( metadata.holdUid != 0 ? "yes" : "no" );
 		}
 		if ( !arguments.empty() && arguments[0] == "draws" ) {
 			// `regions draws [metres]`: world mesh draws near the viewer, in memory or not

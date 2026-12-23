@@ -109,7 +109,7 @@ namespace {
 		return found;
 	}
 	limen::stl::string say( const limen::nav::Path& path ) {
-		std::ostringstream out;
+		limen::string::Builder out;
 		out << ( path.complete ? "complete" : "partial" ) << ": " << path.steps.size() << " steps, " << path.length << " m, " << path.expanded << " areas looked at, from area " << path.from << " to " << path.to << "\n";
 		for ( auto& step : path.steps ) out << "  " << ( step.kind == limen::nav::LADDER ? "ladder " : "walk   " ) << step.at.x << " " << step.at.y << " " << step.at.z << " (area " << step.area << ")\n";
 		return out.str();
@@ -202,7 +202,7 @@ namespace {
 	}
 	limen::stl::string describe( limen::NavBehavior::State& metadata, const limen::stl::vector<limen::stl::string>& arguments ) {
 		auto number = []( const limen::stl::string& text ) { return (float) std::strtod( text.c_str(), NULL ); };
-		std::ostringstream out;
+		limen::string::Builder out;
 		const auto sub = arguments.empty() ? limen::stl::string() : arguments[0];
 		if ( metadata.mesh.areas.empty() && sub != "build" && sub != "use" ) return metadata.error.empty() ? "no navigation mesh (`nav build` makes one of the physics world)" : limen::stl::string( "no navigation mesh: " ) + metadata.error;
 		const pod::Vector3f origin = originOf( metadata );

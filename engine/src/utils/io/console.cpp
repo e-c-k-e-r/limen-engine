@@ -1,5 +1,4 @@
 #include <limen/utils/io/fmt.h>
-#include <fmt/chrono.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/io/socket.h>
 #include <limen/utils/hook/hook.h>
@@ -275,14 +274,12 @@ namespace {
 			limen::stl::string path = trimmed( arguments );
 			if ( path.empty() ) return "invalid invocation: exec <file>";
 
-			std::ifstream file( path, std::ios::binary );
+			FILE* file = fopen( path.c_str(), "rb" );
 			if ( !file ) return "error: cannot read file: " + path;
-			file.seekg( 0, std::ios::end );
-			std::streamoff size = file.tellg();
-			file.seekg( 0, std::ios::beg );
 			limen::stl::string code;
-			code.resize( (size_t)size );
-			file.read( code.data(), size );
+			char chunk[4096];
+			for ( size_t got; ( got = fread( chunk, 1, sizeof chunk, file ) ) > 0; ) code.append( chunk, got );
+			fclose( file );
 			if ( code.empty() ) return "error: file is empty: " + path;
 			return runLua( code );
 		});
@@ -724,7 +721,7 @@ namespace {
 			if ( presented ) filename = trimmed( filename.substr( 9 ) );
 			if ( filename.empty() ) {
 				std::time_t t = std::time( nullptr );
-				filename = FMT_FORMAT( "user://screenshots/{:%Y-%m-%d_%H-%M-%S}.png", ::fmt::localtime( t ) );
+				filename = "user://screenshots/" + limen::string::time( "%Y-%m-%d_%H-%M-%S", t ) + ".png";
 			}
 			auto image = limen::renderer::screenshot( presented ? limen::renderer::Capture::SWAPCHAIN : guiLayer ? limen::renderer::Capture::GUI : limen::renderer::Capture::SCENE );
 			if ( image.pixels.empty() ) return "error: nothing capturable is being rendered";
@@ -821,9 +818,11 @@ namespace {
 }
 
 void limen::console::initialize() {
+#if !LIMEN_ENV_DREAMCAST // (demos are the PC's)
 	limen::console::registerCommand("demo", "Records what the player and the bodies do and plays it back, or flies a path through a scene and measures it: demo record|stop|mark|play|bench|status|list (demo with no arguments says how)", [&]( const limen::stl::string& arguments )->limen::stl::string{
 		return limen::demo::command( arguments );
 	});
+#endif
 	limen::console::registerCommand("clear", "Clears the console of messages", [&]()->limen::stl::string{
 		limen::console::clear();
 		return "";

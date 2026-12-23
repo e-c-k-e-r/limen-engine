@@ -76,7 +76,7 @@ TEST(Stream_AWriterOwnsItsBufferAndACopyOwnsACopy, {
 
 	// one given a buffer writes into it, at its offset
 	limen::stl::vector<uint8_t> buffer( 2, 0xFF );
-	limen::stl::writer into( buffer, 2u );
+	limen::stl::writer into( buffer, (uint32_t) 2 ); // (uint32_t: unsigned long on the SH4, where 2u is as near a bool)
 	into.u16( 0x0102 );
 	EXPECT_TRUE( bytesAre( buffer, { 0xFF, 0xFF, 0x02, 0x01 } ) );
 	limen::stl::writer alias = into;

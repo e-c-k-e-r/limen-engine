@@ -15,7 +15,7 @@
 // the addon's symbols through a registered symtab. It is auto-included from ext.h when the DC addon build
 // defines LIMEN_BUILDING_ADDON; LIMEN_ADDON_NAME names the library (else Entry::name), and LIMEN_ADDON_CTORS
 // runs the constructor/destructor arrays from the DC addon linker script. The engine it loads into is built with
-// DC_ADDONS=1: the table of its symbols an addon resolves against.
+// DC_ADDONS (the modules' .elf files, or all): the table of its symbols an addon resolves against.
 extern "C" const ext::Entry* LIMEN_MODULE_EXPORT limen_ext_entry();
 #if defined( LIMEN_ADDON_CTORS )
 extern "C" char __ctors[], __ctors_end[], __dtors[], __dtors_end[];

@@ -24,7 +24,6 @@
 #include <limen/utils/init/init.h>
 #include "../region/world/behavior.h"
 
-#include <fmt/chrono.h>
 #include <algorithm>
 #include <ctime>
 
@@ -138,7 +137,7 @@ namespace {
 		for ( auto& c : text ) if ( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '.' || c == '-' ) ) c = '_';
 		return text;
 	}
-	limen::stl::string dateOf( uint64_t time ) { return time ? FMT_FORMAT( "{:%Y-%m-%d %H:%M}", ::fmt::localtime( (std::time_t) time ) ) : limen::stl::string(); }
+	limen::stl::string dateOf( uint64_t time ) { return time ? limen::string::time( "%Y-%m-%d %H:%M", (std::time_t) time ) : limen::stl::string(); }
 	// the scene's frame as it is drawn, scaled down, as a PNG; empty when nothing is drawn
 	limen::stl::vector<uint8_t> iconOf() {
 		pod::Image shot = limen::renderer::screenshot( limen::renderer::Capture::SCENE );
@@ -341,7 +340,7 @@ pod::SaveReport limen::save::write( const limen::stl::string& wanted ) {
 	save.map = loaded.map;
 	save.time = now;
 	save.date = ::dateOf( now );
-	save.file = "user://saves/" + ::fileNameOf( wanted.empty() ? FMT_FORMAT( "{}-{:%Y%m%d-%H%M%S}", save.name, ::fmt::localtime( (std::time_t) now ) ) : wanted ) + ".pack";
+	save.file = "user://saves/" + ::fileNameOf( wanted.empty() ? save.name + "-" + limen::string::time( "%Y%m%d-%H%M%S", (std::time_t) now ) : wanted ) + ".pack";
 
 	::Gathered gathered;
 	::gather( scene, gathered );

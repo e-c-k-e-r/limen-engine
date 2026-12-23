@@ -2,6 +2,10 @@
 #include <limen/utils/init/init.h>
 #include <limen/utils/io/fmt.h>
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
 #include <utility>
 
 #if LIMEN_ENV_WINDOWS
@@ -20,7 +24,10 @@
 	extern "C" {
 		extern export_sym_t limen_engine_exports[];
 		__attribute__((weak)) export_sym_t limen_engine_exports[] = { { nullptr, 0 } }; // the generated table overrides this in the final link
+		extern char limen_link_id[]; // its address is this link's id (the link's --defsym): what a limen.syms says it lists
 	}
+	#include <limen/utils/io/file.h>
+	static_assert( sizeof( pod::ModuleSymbol ) == sizeof( export_sym_t ) && offsetof( pod::ModuleSymbol, address ) == offsetof( export_sym_t, ptr ), "a ModuleSymbol is an export_sym_t" );
 #endif
 
 limen::module::Module::Module( limen::module::Module&& other ) noexcept : m_handle( other.m_handle ), m_error( std::move( other.m_error ) ) {
@@ -50,7 +57,7 @@ namespace {
 		limen_engine_exports
 	};
 	limen::init::Registration EngineExportTable( []{
-		if ( !limen_engine_exports[0].name ) return; // a build without DC_ADDONS=1: the empty table
+		if ( !limen_engine_exports[0].name ) return; // a build without DC_ADDONS: the empty table
 		if ( nmmgr_handler_add( &engineExports.nmmgr ) < 0 ) LIMEN_MSG_ERROR( "module: engine exports could not be registered" );
 	} );
 }
@@ -92,12 +99,29 @@ bool limen::module::Module::open( const limen::stl::string& filename ) {
 	this->m_handle = handle;
 	return true;
 #elif LIMEN_ENV_DREAMCAST
-	if ( !limen_engine_exports[0].name ) {
-		this->m_error = "this build has no table of the engine's symbols for a library to use (DC_ADDONS=1 builds it in)";
-		return false;
+	// library_open copies the ELF into its own image (a ramdisk source file can be unlinked once this returns), its symbols patched as it does
+	klibrary_t* library = NULL;
+	if ( limen_engine_exports[0].name ) library = library_open( NULL, filename.c_str() );
+	else {
+		// a disc built with DC_ADDONS=all has no table: the engine's symbols are its limen.syms (the disc's, or lucid's /pc for a pushed
+		// program), registered only while the library opens
+		if ( !filename.empty() && filename[0] == '/' && !limen::io::exists( "sys:/" + filename ) ) { this->m_error = "library_open failed: " + filename; return false; } // (before reading the symbols for it)
+		limen::stl::vector<uint8_t> text;
+		limen::stl::vector<pod::ModuleSymbol> table;
+		bool found = false;
+		for ( const char* path : { "sys://cd/limen.syms", "sys://pc/limen.syms" } ) {
+			if ( !limen::io::readAsBuffer( text, path ) ) continue;
+			if ( ( found = limen::module::readSymbols( text, (uint32_t) (uintptr_t) limen_link_id, table ) ) ) break;
+		}
+		if ( !found ) {
+			this->m_error = "this build has no table of the engine's symbols for a library to use, nor a limen.syms of its link (DC_ADDONS, the modules' .elf files or all, builds one)";
+			return false;
+		}
+		symtab_handler_t symbols = { { "sym/engine", 0, 0x00010000, 0, NMMGR_TYPE_SYMTAB, NMMGR_LIST_INIT }, (export_sym_t*) table.data() };
+		if ( nmmgr_handler_add( &symbols.nmmgr ) < 0 ) { this->m_error = "the engine's symbols could not be registered"; return false; }
+		library = library_open( NULL, filename.c_str() );
+		nmmgr_handler_remove( &symbols.nmmgr );
 	}
-	// library_open copies the ELF into its own image; a ramdisk source file can be unlinked once this returns
-	klibrary_t* library = library_open( NULL, filename.c_str() );
 	if ( !library ) {
 		this->m_error = "library_open failed: " + filename;
 		return false;
@@ -201,6 +225,29 @@ bool limen::module::Module::unload() {
 	this->m_error = "dynamic module loading is not available on this platform";
 	return false;
 #endif
+}
+
+bool limen::module::readSymbols( limen::stl::vector<uint8_t>& text, uint32_t id, limen::stl::vector<pod::ModuleSymbol>& out ) {
+	out.clear();
+	static constexpr char HEADER[] = "limen-symbols ";
+	const size_t header = sizeof( HEADER ) - 1;
+	if ( text.size() <= header || std::memcmp( text.data(), HEADER, header ) != 0 ) return false;
+	text.push_back( 0 ); // (where strtoul stops at the latest; before the names point in)
+	char* at = (char*) text.data() + header;
+	char* const end = (char*) text.data() + text.size() - 1;
+	if ( (uint32_t) std::strtoul( at, &at, 16 ) != id || *at != '\n' ) return false;
+	out.reserve( (size_t) std::count( at, end, '\n' ) + 1 );
+	while ( at < end ) {
+		if ( *at == '\n' ) { ++at; continue; }
+		const uintptr_t address = (uintptr_t) std::strtoul( at, &at, 16 );
+		if ( *at != ' ' ) { out.clear(); return false; }
+		char* name = ++at;
+		while ( at < end && *at != '\n' ) ++at;
+		*at++ = '\0';
+		out.push_back( { name, address } );
+	}
+	out.push_back( {} );
+	return true;
 }
 
 const limen::stl::string& limen::module::extension() {

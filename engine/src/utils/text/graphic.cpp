@@ -37,11 +37,7 @@ namespace {
 #endif
 
 	float hexToFloat( const limen::stl::string& str ) {
-		int value;
-		limen::stl::stringstream stream;
-		stream << str;
-		stream >> std::hex >> value;
-		return value / 255.0f;
+		return std::strtol( str.c_str(), NULL, 16 ) / 255.0f;
 	}
 
 	// default to left

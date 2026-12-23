@@ -671,9 +671,12 @@ namespace {
 
 	limen::stl::vector<limen::stl::string> words( const limen::stl::string& arguments ) {
 		limen::stl::vector<limen::stl::string> result;
-		limen::stl::stringstream stream( arguments );
-		limen::stl::string word;
-		while ( stream >> word ) result.emplace_back( word );
+		static constexpr const char* SPACE = " \t\r\n\v\f";
+		for ( size_t at = arguments.find_first_not_of( SPACE ); at != limen::stl::string::npos; ) {
+			const size_t end = arguments.find_first_of( SPACE, at );
+			result.emplace_back( arguments.substr( at, end == limen::stl::string::npos ? limen::stl::string::npos : end - at ) );
+			at = end == limen::stl::string::npos ? end : arguments.find_first_not_of( SPACE, end );
+		}
 		return result;
 	}
 	bool keyValue( const limen::stl::string& word, limen::stl::string& key, limen::stl::string& value ) {

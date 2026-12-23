@@ -38,11 +38,11 @@ namespace {
 			arch_stk_trace(1);
 		#endif
 
-			std::ofstream output;
 			limen::vfs::mkdir( "user://logs" );
-			output.open(limen::vfs::resolveBase( "user://logs/crash.txt" ).c_str()); // (on disk, not through the VFS)
-			for ( const auto& str : limen::io::logHistory() ) output << str << "\n";
-			output.close();
+			if ( FILE* output = fopen( limen::vfs::resolveBase( "user://logs/crash.txt" ).c_str(), "w" ) ) { // (on disk, not through the VFS)
+				for ( const auto& str : limen::io::logHistory() ) { fputs( str.c_str(), output ); fputc( '\n', output ); }
+				fclose( output );
+			}
 			
 			if ( client::terminated ) return;
 			LIMEN_MSG_INFO("Termination via std::atexit()!");

@@ -1826,8 +1826,6 @@ TEST(Editor_ADuplicateAndAPrefabCarryAScriptsProperties, {
 	lamp->queueDeletion();
 })
 
-#endif
-
 // the mapper: the first block creates the scene's map, map.geom beside its file and an entity loading it; mapping is undone and redone by the map's bytes,
 // a face painted, an object moved and removed; a save writes the map, read back from its file (`test Editor`)
 TEST(Editor_TheMapperMapsIntoTheScenesMap, {
@@ -2243,3 +2241,5 @@ TEST(Editor_AModelMaterialsMaskAndAlphaAreKeptAndSaved, {
 	EXPECT_EQ( delta["modeAlpha"].as<limen::stl::string>( "" ), limen::stl::string( "blend" ) );
 	resources.materials.erase( key );
 })
+
+#endif

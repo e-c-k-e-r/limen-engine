@@ -23,7 +23,7 @@
 #include <limen/engine/graph/graph.h>
 
 #include <limen/utils/io/fmt.h>
-#include <fmt/chrono.h>
+#include <limen/utils/string/ext.h>
 #include <limen/utils/io/inputs.h>
 
 
@@ -260,7 +260,7 @@ namespace {
 			if ( image.pixels.empty() ) return;
 
 			std::time_t t = std::time(nullptr);
-			const limen::stl::string filename = FMT_FORMAT("user://screenshots/{:%Y-%m-%d_%H-%M-%S}.png", ::fmt::localtime(t));
+			const limen::stl::string filename = "user://screenshots/" + limen::string::time( "%Y-%m-%d_%H-%M-%S", t ) + ".png";
 			limen::image::save( image, filename );
 			LIMEN_MSG_DEBUG_IN(Render, "Screenshot saved to {}", filename);
 		}

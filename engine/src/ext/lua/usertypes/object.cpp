@@ -34,7 +34,8 @@ namespace binds {
 		if ( type != sol::type::lua_nil && type != sol::type::boolean && type != sol::type::number && type != sol::type::string && type != sol::type::table ) return FMT_FORMAT( "a {} is not a value of {}", sol::type_name( ext::lua::state.lua_state(), type ), name );
 		return limen::property::set( self, name, ext::lua::toJson( value ) );
 	}
-	limen::hashed_string formatHookName(limen::Object& self, const limen::stl::string n ){
+	// the name's hash, a number (a hashed_string would be a usertype whose __tostring sol2 makes through an ostringstream)
+	size_t formatHookName(limen::Object& self, const limen::stl::string n ){
 		return self.formatHookName(n);
 	}
 

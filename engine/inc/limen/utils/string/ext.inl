@@ -1,16 +1,17 @@
 template<typename T>
 limen::stl::string /*LIMEN_API*/ limen::string::join( const T& container, const limen::stl::string& token, bool trailing ) {
-	limen::stl::stringstream ss;
+	limen::stl::string out;
 	size_t len = container.size();
 	for ( size_t i = 0; i < len; ++i ) {
-		ss << container[i];
-		if ( trailing || i + 1 < len ) ss << token;
+		using E = std::decay_t<decltype( container[i] )>;
+		if constexpr ( std::is_convertible_v<const E&, limen::stl::string> ) out += container[i];
+		else if constexpr ( std::is_floating_point_v<E> ) out += FMT_FORMAT( "{:g}", container[i] );
+		else out += FMT_FORMAT( "{}", +container[i] );
+		if ( trailing || i + 1 < len ) out += token;
 	}
-	return ss.str();
+	return out;
 }
 template<typename T>
 limen::stl::string /*LIMEN_API*/ limen::string::toString( const T& var ) {
-	limen::stl::stringstream ss;
-	ss << &var;
-	return ss.str();
+	return FMT_FORMAT( "{}", (const void*) &var );
 }

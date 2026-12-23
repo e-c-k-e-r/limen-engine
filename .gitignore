@@ -87,6 +87,8 @@ bin/user/
 
 # The Dreamcast disc's staged data (`dc-stage`: bin/data for the disc)
 bin/dreamcast/stage/
+# What a Dreamcast build makes for native addons: the table of the engine's symbols or limen.syms, the link's id, the addon linker script
+bin/dreamcast/generated/
 
 # Scratch assets
 zz_*

@@ -921,12 +921,13 @@ size_t limen::vector::hash( const T& v ) {
 
 template<typename T>
 limen::stl::string limen::vector::toString( const T& v, const limen::stl::string& s ) {
-	limen::stl::stringstream ss;
+	limen::stl::string list; // (each as a stream wrote it: a float's %g, a byte as a number)
 	FOR_EACH( T::size, {
-		ss << v[i];
-		if ( i + 1 < T::size ) ss << ", ";
+		if constexpr ( std::is_floating_point_v<std::decay_t<decltype( v[0] )>> ) list += FMT_FORMAT( "{:g}", v[i] );
+		else list += FMT_FORMAT( "{}", +v[i] );
+		if ( i + 1 < T::size ) list += ", ";
 	});
-	return FMT_FORMAT( fmt::runtime(s), ss.str() );
+	return FMT_FORMAT( fmt::runtime(s), list );
 }
 
 template<typename T, size_t N>

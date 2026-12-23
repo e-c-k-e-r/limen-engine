@@ -301,7 +301,7 @@ TEST(RendererScene_TheJointsAfterARemovedObjectStayWhereTheyWereAndItsRoomIsKept
 	const auto mesh = bench.mesh( 1, 1 );
 	const auto a = bench.object( mesh, 10.0f, 3 ), b = bench.object( mesh, 11.0f, 2 ), c = bench.object( mesh, 12.0f, 4 );
 	auto arrays = bench.update();
-	const auto jointOf = [&]( const SceneArrays& s, float red ) { for ( const auto& row : s.instances ) if ( (int32_t) row.objectID == slotOf( s, red ) ) return row.jointID; return -2; };
+	const auto jointOf = [&]( const SceneArrays& s, float red ) -> int32_t { for ( const auto& row : s.instances ) if ( (int32_t) row.objectID == slotOf( s, red ) ) return row.jointID; return -2; };
 	EXPECT_EQ( jointOf( arrays, 10.0f ), 0 ); EXPECT_EQ( jointOf( arrays, 11.0f ), 3 ); EXPECT_EQ( jointOf( arrays, 12.0f ), 5 );
 	EXPECT_EQ( arrays.joints.size(), size_t(9) );
 	// its own, written where its room is

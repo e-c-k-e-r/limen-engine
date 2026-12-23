@@ -258,7 +258,7 @@ namespace {
 	}
 
 	limen::stl::string describe( const limen::stl::vector<limen::stl::string>& arguments ) {
-		std::ostringstream out;
+		limen::string::Builder out;
 		auto number = []( const limen::stl::string& text ) { return (float) std::strtod( text.c_str(), NULL ); };
 		if ( arguments.empty() || arguments[0].empty() ) {
 			for ( size_t i = 0; i < instances().size(); ++i ) {

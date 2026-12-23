@@ -190,9 +190,7 @@ pod::Transform<T> limen::transform::relative( const pod::Transform<T>& a, const 
 template<typename T>
 limen::stl::string /*LIMEN_API*/ limen::transform::toString( const pod::Transform<T>& t, bool flatten ) {
 	pod::Transform<T> transform = flatten ? limen::transform::flatten(t) : t;
-	limen::stl::stringstream ss;
-	ss << "Transform(" << limen::string::toString(transform.position) << "; " << limen::string::toString(transform.orientation) << ")";
-	return ss.str();
+	return "Transform(" + limen::string::toString(transform.position) + "; " + limen::string::toString(transform.orientation) + ")";
 }
 
 template<typename T>

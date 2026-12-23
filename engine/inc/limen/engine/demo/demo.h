@@ -76,6 +76,15 @@ namespace limen {
 		bool LIMEN_API save( const pod::Demo&, const limen::stl::string& path );
 
 		// --- the session (one at a time) ---
+	#if LIMEN_ENV_DREAMCAST
+		// demos are the PC's (demo.cpp is not on the disc): the session's hooks into the frame and the player are nothing
+		inline bool recording() { return false; }
+		inline bool playing() { return false; }
+		inline bool overridesInput() { return false; }
+		inline void tick() {}
+		inline void recordInput( const pod::DemoInput& ) {}
+		inline pod::DemoInput playInput() { return {}; }
+	#else
 		bool LIMEN_API recording();
 		bool LIMEN_API playing();
 		bool LIMEN_API overridesInput();
@@ -83,5 +92,6 @@ namespace limen {
 		void LIMEN_API recordInput( const pod::DemoInput& );
 		pod::DemoInput LIMEN_API playInput();
 		limen::stl::string LIMEN_API command( const limen::stl::string& arguments );
+	#endif
 	}
 }

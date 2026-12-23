@@ -33,7 +33,7 @@ namespace {
 	// `materials draws <graph name part>`: material each draw of matching graphs is given
 	limen::stl::string draws( const limen::stl::string& filter ) {
 		const auto slots = limen::graph::textureSlots( limen::graph::ofCurrentScene<limen::graph::Resources>() );
-		std::ostringstream out;
+		limen::string::Builder out;
 		for ( auto* entity : limen::scene::current().getGraph() ) {
 			if ( !entity->hasComponent<limen::graph::Instance>() ) continue;
 			const auto& model = limen::graph::modelOf( *entity );
@@ -63,7 +63,7 @@ namespace {
 		const auto& resources = limen::graph::ofCurrentScene<limen::graph::Resources>();
 		const auto slots = limen::graph::textureSlots( resources );
 		const limen::stl::string filter = arguments.empty() ? limen::stl::string() : arguments[0];
-		std::ostringstream out;
+		limen::string::Builder out;
 		size_t total = 0, problems = 0, untextured = 0;
 		for ( size_t place = 0; place < resources.materials.keys.size(); ++place ) {
 			auto& name = resources.materials.keys[place];

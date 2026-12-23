@@ -30,7 +30,6 @@ namespace limen {
 		
 		bool LIMEN_API save( const pod::Image&, const limen::stl::string& filename, bool flip = false ); // (encoded by its extension: .png, .jpg, .hdr)
 		void LIMEN_API save( const pod::Image&, limen::stl::vector<uint8_t>&, bool flip = false, const limen::stl::string& format = "" ); // (format: "" by the image's own name's extension when it is one of those, else png)
-		void LIMEN_API save( const pod::Image&, std::ostream& stream );
 
 		pod::Image::pixel_t LIMEN_API at( pod::Image&, const pod::Vector2ui& at );
 		limen::stl::string LIMEN_API hash( const pod::Image& );
