@@ -38,5 +38,6 @@ namespace limen {
 		void LIMEN_API registerCommand( const limen::stl::string&, const limen::stl::string&, const std::function<limen::stl::string(const limen::stl::string&)>& );
 		// callback()
 		void LIMEN_API registerCommand( const limen::stl::string&, const limen::stl::string&, const std::function<limen::stl::string()>& );
+		bool LIMEN_API unregisterCommand( const limen::stl::string& );
 	}
 }

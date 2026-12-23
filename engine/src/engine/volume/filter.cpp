@@ -6,7 +6,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -40,7 +40,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization filterProperties( []{ limen::property::bind<limen::FilterBehavior::State>( ::changed ); } );
+	static limen::init::Registration filterProperties( []{ limen::property::bind<limen::FilterBehavior::State>( ::changed ); } );
 }
 
 bool limen::FilterBehavior::passes( limen::Object& self, limen::Entity& other, size_t depth ) {

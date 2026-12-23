@@ -6,7 +6,7 @@
 #include <limen/utils/serialize/serializer.h>
 #include <limen/utils/io/file.h>
 #include <limen/engine/asset/asset.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 LIMEN_OBJECT_REGISTER_BEGIN(limen::Panel)
@@ -105,5 +105,5 @@ namespace {
 	}
 	// a property change updates its Gui
 	void changed( limen::Entity& self, const limen::property::Property& ) { ::given( self ); }
-	static limen::StaticInitialization panelProperties( []{ limen::property::bind<limen::PanelBehavior::State>( ::changed ); } );
+	static limen::init::Registration panelProperties( []{ limen::property::bind<limen::PanelBehavior::State>( ::changed ); } );
 }

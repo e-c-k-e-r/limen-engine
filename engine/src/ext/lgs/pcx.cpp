@@ -1,6 +1,6 @@
 #if LIMEN_USE_LGS
 #include <limen/engine/asset/asset.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/image/image.h>
 #include <limen/ext/lgs/common.h>
 #include <limen/ext/lgs/pcx.h>
@@ -100,7 +100,7 @@ bool ext::lgs::loadPcx( pod::Image& image, const limen::stl::vector<uint8_t>& bu
 }
 
 // read alone (limen::asset::load<pod::Image>): with a family's palette when asked for (`file.pcx#<family>`), else its own
-static limen::StaticInitialization lgsImageLoaders( []{
+static limen::init::Registration lgsImageLoaders( []{
 	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "pcx" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		limen::stl::vector<uint8_t> buffer, palette;
 		if ( !limen::io::readAsBuffer( buffer, payload.filename ) ) return false;

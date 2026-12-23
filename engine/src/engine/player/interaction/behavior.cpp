@@ -13,7 +13,7 @@
 #include <limen/utils/math/physics.h>
 #include <limen/spec/controller/controller.h>
 #include <limen/utils/io/inputs.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::PlayerInteractionBehavior)
@@ -73,7 +73,7 @@ const limen::property::Table& limen::PlayerInteractionBehavior::State::propertie
 	return table;
 }
 namespace {
-	static limen::StaticInitialization playerInteractionProperties( []{ limen::property::bind<limen::PlayerInteractionBehavior::State>(); } );
+	static limen::init::Registration playerInteractionProperties( []{ limen::property::bind<limen::PlayerInteractionBehavior::State>(); } );
 }
 const limen::property::Table& limen::PlayerInteractionBehavior::Use::properties() {
 	using Self = limen::PlayerInteractionBehavior::Use;

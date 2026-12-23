@@ -239,7 +239,7 @@ LIMEN_LUA_REGISTER_COMPONENT(pod::Constraint)
 // bound by the Lua C API (native.h), as Sol had them: the types without constructors have Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativePhysics( []{
+	static limen::init::Registration nativePhysics( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Collider>( L, "Collider" )

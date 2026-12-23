@@ -82,7 +82,7 @@ LIMEN_LUA_NATIVE_DEFINE( limen::gui, PanelHandle )
 // bound by the Lua C API (native.h), as Sol had it: no constructor but Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativePanel( []{
+	static limen::init::Registration nativePanel( []{
 		ext::lua::onInitialization( []{
 			Class<limen::gui::PanelHandle>( ext::lua::state.lua_state(), "PanelHandle" )
 				.method<&binds::valid>( "valid" )

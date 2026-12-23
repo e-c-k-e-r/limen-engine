@@ -13,6 +13,8 @@
 			]
 		},
 		"gui": { "scale": "auto", "skin": "default" }, // how big the Gui is: a number, or "auto" (the height over 1080), `gui scale`; how its panels look: skins/<name>.json, `gui skin`
+		// whose native addons load (each still enabled by the user): { name: public key, hex }; `addon keygen <file>` makes a key, `addon sign <library> <file>` its signature
+		"addons": { "publishers": {} },
 		"memory pool": {
 			"enabled": true,
 			"subPools": true,

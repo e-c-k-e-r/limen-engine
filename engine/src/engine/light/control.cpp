@@ -11,7 +11,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cctype>
@@ -62,7 +62,7 @@ namespace {
 		if ( property.name == "lightControl.on" ) limen::LightControlBehavior::set( entity.as<limen::Object>(), m.on );
 		entity.wake();
 	}
-	static limen::StaticInitialization lightControlProperties( []{ limen::property::bind<limen::LightControlBehavior::State>( ::changed ); } );
+	static limen::init::Registration lightControlProperties( []{ limen::property::bind<limen::LightControlBehavior::State>( ::changed ); } );
 }
 
 float limen::LightControlBehavior::levelOf( const limen::stl::string& pattern, double seconds ) {
@@ -150,7 +150,7 @@ void limen::LightControlBehavior::tick( limen::Object& self ) {
 	if ( next < 0.0 ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 	else this->sleepUntil( limen::scene::SLEEP_MOVER, token, limen::time::simulation::current + std::max( 0.0, next - at ) );
 }
-static limen::StaticInitialization LightControlBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LightControlBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration LightControlBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LightControlBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::LightControlBehavior::render( limen::Object& self ) {}
 void limen::LightControlBehavior::destroy( limen::Object& self ) {}
 #undef this
@@ -186,7 +186,7 @@ void limen::LightControlBehavior::State::unpack( limen::Object& self, limen::rec
 LIMEN_LUA_NATIVE( limen::LightControlBehavior, State )
 LIMEN_LUA_REGISTER_COMPONENT(limen::LightControlBehavior::State)
 namespace {
-	static limen::StaticInitialization nativeLightControlBehaviorMetadata( []{
+	static limen::init::Registration nativeLightControlBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::LightControlBehavior::State>( ext::lua::state.lua_state(), "LightControlBehavior::State" )
 				.field<&limen::LightControlBehavior::State::on>( "on" )

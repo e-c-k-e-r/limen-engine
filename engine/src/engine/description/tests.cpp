@@ -239,7 +239,7 @@ namespace {
 		}
 	};
 	limen::stl::vector<limen::stl::string>& changedNames() { static limen::stl::vector<limen::stl::string> list; return list; }
-	static limen::StaticInitialization reloadableBinding( []{ limen::property::bind<Reloadable>( []( limen::Entity&, const limen::property::Property& property ) { ::changedNames().emplace_back( property.name ); } ); } );
+	static limen::init::Registration reloadableBinding( []{ limen::property::bind<Reloadable>( []( limen::Entity&, const limen::property::Property& property ) { ::changedNames().emplace_back( property.name ); } ); } );
 }
 
 // entities are made from descriptions: none in the scene holds JSON once loaded; one is loaded from a test file here, since the scene's may still be

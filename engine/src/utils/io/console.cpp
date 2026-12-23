@@ -1185,3 +1185,6 @@ void limen::console::registerCommand( const limen::stl::string& name, const lime
 		},
 	};
 }
+bool limen::console::unregisterCommand( const limen::stl::string& name ) {
+	return limen::console::commands.erase( name ) > 0;
+}

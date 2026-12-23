@@ -1,0 +1,29 @@
+// the add-on manager (`addons`: Add-ons in the start and pause menus; `addons` command): lists what addons/ has from its addon.json
+// (icon, name, URL, kind, state), enables/disables, loads/reloads and unloads, and shows the chosen addon's details (scripts/addons.lua)
+{
+	"name": "Gui: Add-ons",
+	"type": "Panel",
+	"metadata": {
+		"modal": true,
+		"layer": 2,
+		"panel": {
+			"name": "addons",
+			"size": "100%",
+			"ground": [ 0, 0, 0, 0.45 ],
+			"children": [
+				{ "kind": "window", "name": "window", "title": "Add-ons", "size": [ 760, 560 ], "align": "center", "padding": 8, "children": [
+					{ "kind": "list", "name": "list", "dock": "fill", "columns": [ "Add-on", { "title": "Kind", "width": "20%" }, { "title": "State", "width": "25%" } ] },
+					{ "kind": "panel", "name": "footer", "dock": "bottom", "height": 34, "margin": [ 0, 8, 0, 0 ], "children": [
+						{ "kind": "button", "name": "close", "text": "Close", "dock": "right", "width": 96 },
+						{ "kind": "button", "name": "reload", "text": "Reload", "dock": "right", "width": 96, "margin": [ 0, 0, 8, 0 ], "enabled": false },
+						{ "kind": "button", "name": "unload", "text": "Unload", "dock": "right", "width": 96, "margin": [ 0, 0, 8, 0 ], "enabled": false },
+						{ "kind": "button", "name": "toggle", "text": "Enable", "dock": "right", "width": 96, "margin": [ 0, 0, 8, 0 ], "enabled": false },
+						{ "kind": "label", "name": "note", "text": "", "dock": "fill", "textColor": [ 0.62, 0.64, 0.7, 1 ] }
+					] },
+					{ "kind": "label", "name": "details", "text": "", "dock": "bottom", "margin": [ 0, 8, 0, 0 ], "wrap": true, "textColor": [ 0.62, 0.64, 0.7, 1 ] }
+				] }
+			]
+		}
+	},
+	"assets": [ "./scripts/addons.lua" ]
+}

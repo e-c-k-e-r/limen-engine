@@ -10,7 +10,7 @@
 #include <limen/ext/openvr/openvr.h>
 #include <limen/spec/controller/controller.h>
 #include <limen/utils/io/inputs.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 #include <sstream>
@@ -162,6 +162,6 @@ namespace {
 		metadata.last.pending = true;
 		metadata.last.checkTime = 0.0f;
 	}
-	static limen::StaticInitialization regionProperties( []{ limen::property::bind<limen::RegionBehavior::State>( ::changed ); } );
+	static limen::init::Registration regionProperties( []{ limen::property::bind<limen::RegionBehavior::State>( ::changed ); } );
 }
 #undef this

@@ -18,7 +18,7 @@
 #include <limen/spec/controller/controller.h>
 #include <limen/utils/io/inputs.h>
 
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 #include <limen/engine/record/entity.h>
 
@@ -40,7 +40,7 @@ namespace {
 			return table;
 		}
 	} mouse;
-	static limen::StaticInitialization mouseBlock( []{ limen::settings::add( "window.mouse", ::mouse ); } );
+	static limen::init::Registration mouseBlock( []{ limen::settings::add( "window.mouse", ::mouse ); } );
 
 	// its camera's projection from its lens: an ortho box, or its fov over its size, 0: the window's
 	void projected( limen::Object& self ) {
@@ -275,7 +275,7 @@ namespace {
 		}
 		if ( property.changes & limen::PlayerCameraBehavior::LENS ) ::projected( self.as<limen::Object>() );
 	}
-	static limen::StaticInitialization playerCameraProperties( []{ limen::property::bind<limen::PlayerCameraBehavior::State>( ::changed ); } );
+	static limen::init::Registration playerCameraProperties( []{ limen::property::bind<limen::PlayerCameraBehavior::State>( ::changed ); } );
 }
 
 #include <limen/ext/lua/component.h>
@@ -284,7 +284,7 @@ namespace {
 LIMEN_LUA_NATIVE( limen::PlayerCameraBehavior, State )
 LIMEN_LUA_REGISTER_COMPONENT(limen::PlayerCameraBehavior::State)
 namespace {
-	static limen::StaticInitialization nativePlayerCameraBehaviorMetadata( []{
+	static limen::init::Registration nativePlayerCameraBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::PlayerCameraBehavior::State>( ext::lua::state.lua_state(), "PlayerCameraBehavior::State" )
 				.field<&limen::PlayerCameraBehavior::State::fixed>( "fixed" )

@@ -15,7 +15,7 @@
 #include <limen/utils/math/physics/common.h>
 #include <limen/spec/controller/controller.h>
 #include <limen/utils/io/inputs.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 #define ONE_OVER_SIXTY 0.016666f
@@ -496,7 +496,7 @@ namespace {
 		auto& metadata = self.getComponent<limen::PlayerMovementBehavior::State>();
 		if ( ( property.changes & limen::PlayerMovementBehavior::NOCLIP ) && self.hasComponent<pod::PhysicsBody>() ) ::noclip( self.getComponent<pod::PhysicsBody>(), metadata.noclipped );
 	}
-	static limen::StaticInitialization playerMovementProperties( []{ limen::property::bind<limen::PlayerMovementBehavior::State>( ::changed ); } );
+	static limen::init::Registration playerMovementProperties( []{ limen::property::bind<limen::PlayerMovementBehavior::State>( ::changed ); } );
 }
 
 #include <limen/ext/lua/component.h>
@@ -505,7 +505,7 @@ namespace {
 LIMEN_LUA_NATIVE( limen::PlayerMovementBehavior, State )
 LIMEN_LUA_REGISTER_COMPONENT(limen::PlayerMovementBehavior::State)
 namespace {
-	static limen::StaticInitialization nativePlayerMovementBehaviorMetadata( []{
+	static limen::init::Registration nativePlayerMovementBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::PlayerMovementBehavior::State>( ext::lua::state.lua_state(), "PlayerMovementBehavior::State" )
 				.field<&limen::PlayerMovementBehavior::State::walking>( "walking" )

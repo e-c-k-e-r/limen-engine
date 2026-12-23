@@ -5,7 +5,7 @@
 #include <limen/utils/io/file.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/fmt.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cmath>
@@ -251,7 +251,7 @@ void limen::geom::load( limen::graph::ImportContext& import, const limen::stl::s
 
 // read as a graph by limen::graph::load and the asset system; the Dreamcast reads its export instead
 #if !LIMEN_ENV_DREAMCAST
-static limen::StaticInitialization geomGraphReader( []{
+static limen::init::Registration geomGraphReader( []{
 	limen::graph::registerReader( { "geom" }, limen::geom::load );
 } );
 #endif

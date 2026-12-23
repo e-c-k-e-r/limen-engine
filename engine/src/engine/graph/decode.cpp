@@ -3,6 +3,7 @@
 #include <limen/engine/scene/scene.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/thread/thread.h>
+#include <limen/utils/init/init.h>
 #include <limen/ext/xatlas/xatlas.h>
 #include <limen/ext/valve/bsp.h>
 #include <limen/ext/valve/mdl.h>
@@ -335,9 +336,18 @@ limen::stl::vector<pod::Material> limen::graph::unpackMaterials( const uint8_t* 
 
 // graph readers by file name, else extension; anything else is read as a saved graph
 namespace {
-	limen::stl::unordered_map<limen::stl::string, limen::graph::reader_t>& readers() {
-		static limen::stl::unordered_map<limen::stl::string, limen::graph::reader_t> map;
+	// a key's readers in the order registered: the last reads (an addon's over the engine's), the one before it again once it goes
+	struct Reader {
+		uint64_t owner = 0; // the init service that registered it (0: the engine)
+		limen::graph::reader_t read;
+	};
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<Reader>>& readers() {
+		static limen::stl::unordered_map<limen::stl::string, limen::stl::vector<Reader>> map;
 		return map;
+	}
+	const limen::graph::reader_t* readerOf( const limen::stl::string& key ) {
+		auto it = ::readers().find( key );
+		return it != ::readers().end() && !it->second.empty() ? &it->second.back().read : NULL;
 	}
 	void readExport( limen::graph::ImportContext& import, const limen::stl::string& filename );
 
@@ -403,7 +413,13 @@ namespace {
 	}
 }
 bool limen::graph::registerReader( const limen::stl::vector<limen::stl::string>& keys, const limen::graph::reader_t& read ) {
-	for ( auto& key : keys ) ::readers()[limen::string::lowercase( key )] = read;
+	const uint64_t owner = limen::init::current().id;
+	for ( auto& key : keys ) {
+		auto& list = ::readers()[limen::string::lowercase( key )];
+		auto it = std::find_if( list.begin(), list.end(), [&]( const Reader& r ){ return r.owner == owner; } );
+		if ( it != list.end() ) it->read = read;
+		else list.emplace_back( Reader{ owner, read } );
+	}
 	// the loader thread stages an instance off-scene; its entity takes it on the main thread in limen::graph::enter
 	return limen::asset::registerLoader( keys, limen::asset::Loader{ limen::asset::Type::GRAPH, TYPE_HASH(limen::graph::Staged), []( limen::asset::Payload& payload ) {
 		auto staged = std::make_shared<limen::graph::Staged>();
@@ -416,6 +432,23 @@ bool limen::graph::registerReader( const limen::stl::vector<limen::stl::string>&
 		return true;
 	} } );
 }
+bool limen::graph::unregisterReader( const limen::stl::vector<limen::stl::string>& keys ) {
+	const uint64_t owner = limen::init::current().id;
+	bool removed = false;
+	for ( auto& key : keys ) {
+		auto& map = ::readers();
+		auto it = map.find( limen::string::lowercase( key ) );
+		if ( it == map.end() ) continue;
+		auto& list = it->second;
+		// the caller's own; else the last
+		auto at = std::find_if( list.rbegin(), list.rend(), [&]( const Reader& r ){ return r.owner == owner; } );
+		if ( at == list.rend() ) at = list.rbegin();
+		if ( at != list.rend() ) { list.erase( std::next( at ).base() ); removed = true; }
+		if ( list.empty() ) map.erase( it );
+	}
+	if ( removed ) limen::asset::unregisterLoader( keys, TYPE_HASH( limen::graph::Staged ) );
+	return removed;
+}
 void limen::graph::load( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	limen::graph::Importer importer;
 	limen::description::load( limen::graph::layersOf( import ), limen::graph::importerTable(), &importer );
@@ -426,18 +459,18 @@ void limen::graph::load( limen::graph::ImportContext& import, const limen::stl::
 	if ( resources && ::take( import, *resources, import.sharedAs, filename ) ) return;
 
 	const limen::stl::string basename = limen::string::lowercase( limen::io::uncompressed( limen::io::filename( filename ) ) );
-	auto reader = ::readers().find( basename );
-	if ( reader == ::readers().end() ) reader = ::readers().find( limen::string::lowercase( limen::io::extension( filename ) ) );
-	if ( reader != ::readers().end() ) reader->second( import, filename );
+	const auto* read = ::readerOf( basename );
+	if ( !read ) read = ::readerOf( limen::string::lowercase( limen::io::extension( filename ) ) );
+	if ( read ) (*read)( import, filename );
 	else ::readExport( import, filename );
 	// shared under sharedAs once built, in limen::graph::enter
 }
 // a graph saved by the exporter
-static limen::StaticInitialization graphExportReader( []{
+static limen::init::Registration graphExportReader( []{
 	limen::graph::registerReader( { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, ::readExport );
 } );
 // one image of a saved graph, `graph.json#image/<name>`; registered after the graph reader so an unselected load stays a graph
-static limen::StaticInitialization graphExportImageLoader( []{
+static limen::init::Registration graphExportImageLoader( []{
 	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "graph.json", "graph.bson", "graph.cbor", "graph.msgpack", "graph.ubjson", "graph.bjdata", "graph.toml" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "image/" ) ) return false;
 		const limen::stl::string name = payload.selector.substr( 6 );

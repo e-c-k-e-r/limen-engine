@@ -6,7 +6,7 @@
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -21,7 +21,7 @@ namespace {
 	float share( const State& m ) { return m.max > 0.0f ? m.health / m.max : 0.0f; }
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization healthProperties( []{ limen::property::bind<limen::HealthBehavior::State>( ::changed ); } );
+	static limen::init::Registration healthProperties( []{ limen::property::bind<limen::HealthBehavior::State>( ::changed ); } );
 }
 
 void limen::HealthBehavior::set( limen::Object& self, float health, size_t activator ) {

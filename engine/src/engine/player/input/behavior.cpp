@@ -12,7 +12,7 @@
 #include <limen/engine/demo/demo.h>
 #include <limen/engine/gui/panel.h>
 #include <limen/engine/settings/settings.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #define ONE_OVER_SIXTY 0.016666f
 
@@ -28,7 +28,7 @@ namespace {
 			return table;
 		}
 	} pad;
-	static limen::StaticInitialization padBlock( []{ limen::settings::add( "input.pad", ::pad ); } );
+	static limen::init::Registration padBlock( []{ limen::settings::add( "input.pad", ::pad ); } );
 
 	// this tick's controls as a demo records them
 	pod::DemoInput demoInput( const limen::PlayerInputBehavior::State& state ) {
@@ -165,7 +165,7 @@ const limen::property::Table& limen::PlayerInputBehavior::Control::properties() 
 LIMEN_LUA_NATIVE( limen::PlayerInputBehavior, State )
 LIMEN_LUA_REGISTER_COMPONENT(limen::PlayerInputBehavior::State)
 namespace {
-	static limen::StaticInitialization nativePlayerInputBehaviorMetadata( []{
+	static limen::init::Registration nativePlayerInputBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::PlayerInputBehavior::State>( ext::lua::state.lua_state(), "PlayerInputBehavior::State" )
 				.field<&limen::PlayerInputBehavior::State::control>( "control" )

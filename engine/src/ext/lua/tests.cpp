@@ -42,6 +42,20 @@ namespace {
 	struct ScriptUnsaid { int32_t bytes = 0; }; // no table: C++'s only
 }
 
+// a script reaches the engine through its tables and nothing past them: no native code (ffi, package's loaders), no file read past the VFS, no
+// bytecode (which LuaJIT runs unchecked), and not the add-on manager's settings (which native libraries the user trusts)
+TEST(Lua_AScriptHasNoWayToNativeCode, {
+	EXPECT_TRUE( yes( "return ffi == nil and jit == nil and dofile == nil and loadfile == nil and ( package == nil or package.loadlib == nil )" ) );
+	EXPECT_TRUE( yes( "return loadstring( 'return 1 + 1' )() == 2 and load( 'return 2' )() == 2" ) );
+	EXPECT_TRUE( yes( "return load( string.dump( function() return 1 end ) ) == nil and loadstring( string.dump( function() return 1 end ) ) == nil" ) );
+	EXPECT_TRUE( yes( "return load( string.dump( function() return 1 end ), 'x', 'b' ) == nil" ) );
+	EXPECT_TRUE( yes( "return settings.set( 'engine.addons.trusted', { [ 'addons://x/x.so' ] = '0' } ) ~= '' and settings.set( 'engine', {} ) ~= ''" ) );
+	// what the engine runs (a script file, a description's code) is text too
+	sol::object out;
+	EXPECT_TRUE( run( "return string.dump( function() return 7 end )", &out ) && out.is<limen::stl::string>() );
+	EXPECT_FALSE( ext::lua::run( out.as<limen::stl::string>(), true ) ); // (an error said: refused)
+})
+
 // a hook's payload crosses to and from a script by its property table: a script's handler is given a plain table and what it writes there reaches
 // its caller; a script's call makes what the name's hooks take from its table; to a name no hook types, the script's value itself; a notification
 // carries nothing; a payload with no table never reaches a script (`test Lua`)
@@ -119,5 +133,28 @@ TEST_WHEN(Lua_AnObjectMadeByAScriptIsTheScenes, !limen::scene::scenes.empty(), {
 	auto* made = uid.is<size_t>() ? limen::Entity::find( uid.as<size_t>() ) : nullptr;
 	EXPECT_TRUE( made && made->hasParent() && &made->getParent() == (limen::Entity*) &limen::scene::current() );
 	if ( made ) made->as<limen::Object>().queueDeletion();
+})
+
+TEST(Lua_OnInitializationHandlesCanBeDropped, {
+	int ran = 0, undone = 0;
+	const size_t id = ext::lua::onInitialization( [&]{ ++ran; }, [&]{ ++undone; } );
+	EXPECT_TRUE( id != 0 );
+	EXPECT_TRUE( ext::lua::offInitialization( id ) );
+	EXPECT_EQ( ran, 0 ); // dropped before the state ran it
+	EXPECT_EQ( undone, 0 );
+	EXPECT_FALSE( ext::lua::offInitialization( id ) );
+})
+
+TEST(Lua_BeforeMainHandlesCanBeDroppedBeforeTheyRun, {
+	int ran = 0;
+	const size_t id = ext::lua::onBeforeMain( [&]{ ++ran; } );
+	EXPECT_TRUE( id != 0 );
+	EXPECT_TRUE( ext::lua::offBeforeMain( id ) );
+	EXPECT_EQ( ran, 0 );
+	EXPECT_FALSE( ext::lua::offBeforeMain( id ) );
+})
+
+TEST(Lua_TheAddonTableListsAndControlsAddons, {
+	EXPECT_TRUE( yes( "return type(addon) == 'table' and type(addon.list()) == 'table' and addon.refresh() == nil and addon.enabled('zz_no_such_addon') == false and addon.load('zz_no_such_addon') == false" ) );
 })
 #endif

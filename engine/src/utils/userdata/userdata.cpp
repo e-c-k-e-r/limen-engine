@@ -62,7 +62,7 @@ pod::Userdata limen::userdata::create( limen::MemoryPool& requestedMemoryPool, s
 void limen::userdata::destroy( limen::MemoryPool& requestedMemoryPool, pod::Userdata& userdata ) {
 	if ( !userdata.data ) return;
 	auto& trait = limen::userdata::getTrait( userdata.type );
-	if ( userdata.type != LIMEN_USERDATA_CTTI(void) ) trait.destructor( userdata.data );
+	if ( userdata.type != LIMEN_USERDATA_CTTI(void) && trait.destructor ) trait.destructor( userdata.data ); // (none: its module is closed)
 #if LIMEN_MEMORYPOOL_INVALID_FREE
 	limen::MemoryPool& memoryPool = limen::memory_pool::size( requestedMemoryPool ) > 0 ? requestedMemoryPool : limen::memory_pool::global;
 	limen::memory_pool::free( memoryPool,  userdata.data, size(userdata.len) );
@@ -97,6 +97,12 @@ const pod::UserdataTraits& limen::userdata::addTrait( LIMEN_USERDATA_CTTI_TYPE t
 		trait.destructor = destructor;
 	}
 	return trait;
+}
+size_t limen::userdata::forget( const std::function<bool( const void* )>& in ) {
+	std::lock_guard<std::mutex> lock( ::traitsMutex );
+	return std::erase_if( limen::userdata::traits, [&]( const auto& kv ) {
+		return in( (const void*) kv.second.destructor ) || ( kv.second.constructor && in( (const void*) kv.second.constructor ) );
+	} );
 }
 
 // 	C-tor

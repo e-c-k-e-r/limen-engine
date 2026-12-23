@@ -31,6 +31,15 @@ void limen::instantiator::NamedTypes<C>::addByType( type_t type, const limen::st
 	map[name] = c;
 }
 template<typename C>
+bool limen::instantiator::NamedTypes<C>::remove( const limen::stl::string& name ) {
+	auto it = map.find( name );
+	if ( it == map.end() ) return false;
+	auto type = types.find( name );
+	if ( type != types.end() ) { names.erase( type->second ); types.erase( type ); }
+	map.erase( it );
+	return true;
+}
+template<typename C>
 C& limen::instantiator::NamedTypes<C>::get( const limen::stl::string& name ) {
 	return map[name];
 }

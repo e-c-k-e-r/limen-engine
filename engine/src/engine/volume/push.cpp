@@ -7,7 +7,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/physics.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::PushBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::PushBehavior, ticks = false, renders = false, thread = "")
@@ -17,7 +17,7 @@ namespace {
 	using State = limen::PushBehavior::State;
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization pushProperties( []{ limen::property::bind<limen::PushBehavior::State>( ::changed ); } );
+	static limen::init::Registration pushProperties( []{ limen::property::bind<limen::PushBehavior::State>( ::changed ); } );
 }
 
 pod::Vector3f limen::PushBehavior::pushed( const pod::Vector3f& velocity, const pod::Vector3f& way, float speed ) {

@@ -7,7 +7,7 @@
 #include <limen/engine/scene/scene.h>
 #include <limen/utils/memory/map.h>
 #include <limen/utils/memory/unordered_set.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/io/fmt.h>
 
 #include <algorithm>
@@ -27,7 +27,7 @@ namespace {
 			return table;
 		}
 	} settings;
-	static limen::StaticInitialization settingsBlock( []{ limen::settings::add( "engine.debug.properties", ::settings ); } );
+	static limen::init::Registration settingsBlock( []{ limen::settings::add( "engine.debug.properties", ::settings ); } );
 
 }
 

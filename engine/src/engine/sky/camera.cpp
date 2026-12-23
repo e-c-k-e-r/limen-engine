@@ -3,7 +3,7 @@
 
 #include <limen/engine/property/entity.h>
 #include <limen/utils/memory/vector.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <mutex>
@@ -17,7 +17,7 @@ namespace {
 	std::mutex mutex;
 	limen::stl::vector<size_t> cameras;
 
-	static limen::StaticInitialization skyCameraProperties( []{ limen::property::bind<limen::SkyCameraBehavior::State>(); } );
+	static limen::init::Registration skyCameraProperties( []{ limen::property::bind<limen::SkyCameraBehavior::State>(); } );
 }
 
 limen::Entity* limen::SkyCameraBehavior::of( limen::Entity& scene ) {

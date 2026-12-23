@@ -21,7 +21,7 @@
 #include <limen/ext/xatlas/xatlas.h>
 #include <limen/utils/math/physics/broadphase/bvh.h>
 
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/ext.h>
 
 #if LIMEN_ENV_DREAMCAST

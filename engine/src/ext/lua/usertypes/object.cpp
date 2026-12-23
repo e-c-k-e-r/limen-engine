@@ -241,7 +241,7 @@ namespace {
 		const auto init = sol::stack::get<sol::optional<bool>>( L, 3 );
 		return put<limen::Object*>( L, binds::loadChild( limen::scene::current(), arg, init ) );
 	}
-	static limen::StaticInitialization nativeObject( []{
+	static limen::init::Registration nativeObject( []{
 		ext::lua::onInitialization( []{
 			Class<limen::Object>( ext::lua::state.lua_state(), "Object" )
 				.method<&binds::uid>( "uid" )

@@ -9,6 +9,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/unordered_map.h>
 #include <algorithm>
+#include <functional>
 #include <typeindex>
 #include <type_traits>
 #include <utility>
@@ -65,6 +66,8 @@ namespace limen {
 		const pod::UserdataTraits& LIMEN_API getTrait( LIMEN_USERDATA_CTTI_TYPE type );
 		const pod::UserdataTraits& LIMEN_API addTrait( LIMEN_USERDATA_CTTI_TYPE type, const limen::stl::string& name, void (*constructor)(void*, const void*), void (*destructor)(void*) );
 		template<typename T> const pod::UserdataTraits& registerTrait();
+		// forgets the traits whose functions `in` says are a closing module's: a userdata of their type left over is freed without a destructor
+		size_t LIMEN_API forget( const std::function<bool( const void* )>& in );
 	}
 }
 

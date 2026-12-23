@@ -18,7 +18,7 @@
 #include <limen/utils/serialize/serializer.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/physics.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/settings/settings.h>
 #include <limen/engine/property/entity.h>
 
@@ -527,7 +527,7 @@ void limen::NavAgentBehavior::tick( limen::Object& self ) {
 	play( self, metadata, metadata.settings.walk, metadata.settings.speed / std::max( metadata.settings.stride, 0.01f ) );
 	this->stayAwake( limen::scene::SLEEP_NAV );
 }
-static limen::StaticInitialization NavAgentBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::NavAgentBehavior::tick, limen::scene::SLEEP_NAV ); } );
+static limen::init::Registration NavAgentBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::NavAgentBehavior::tick, limen::scene::SLEEP_NAV ); } );
 void limen::NavAgentBehavior::render( limen::Object& self ){}
 void limen::NavAgentBehavior::destroy( limen::Object& self ){
 	auto& list = instances();
@@ -581,7 +581,7 @@ namespace {
 		if ( property.changes & limen::NavAgentBehavior::WANDER ) metadata.waiting = -1.0f;
 		self.wake();
 	}
-	static limen::StaticInitialization navAgentProperties( []{ limen::property::bind<limen::NavAgentBehavior::State>( ::changed ); } );
+	static limen::init::Registration navAgentProperties( []{ limen::property::bind<limen::NavAgentBehavior::State>( ::changed ); } );
 }
 
 bool limen::NavAgentBehavior::goTo( limen::Object& agent, const pod::Vector3f& at ) {
@@ -613,7 +613,7 @@ namespace {
 			return table;
 		}
 	} day;
-	static limen::StaticInitialization dayBlock( []{ limen::settings::add( "engine.ext.nav.day", ::day ); } );
+	static limen::init::Registration dayBlock( []{ limen::settings::add( "engine.ext.nav.day", ::day ); } );
 }
 double limen::NavAgentBehavior::time() {
 	return ::day.start + dayOffset() + limen::physics::time::current * ::day.scale / 3600.0;

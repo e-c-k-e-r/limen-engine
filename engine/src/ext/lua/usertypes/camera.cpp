@@ -23,7 +23,7 @@ LIMEN_LUA_REGISTER_COMPONENT(pod::Camera)
 // bound by the Lua C API (native.h): a pod's fields and the camera's free functions
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeCamera( []{
+	static limen::init::Registration nativeCamera( []{
 		ext::lua::onInitialization( []{
 			Class<pod::Camera>( ext::lua::state.lua_state(), "Camera" )
 				.field<&pod::Camera::transform>( "transform" )

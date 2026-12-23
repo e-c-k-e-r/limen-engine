@@ -1,7 +1,7 @@
 // an export's graph.json: JSON in a folder, bytes in a pack, both through its property tables
 #include <limen/engine/graph/manifest.h>
 #include <limen/engine/asset/pack.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
 
@@ -458,7 +458,7 @@ bool limen::graph::readManifest( const limen::stl::string& filename, Manifest& m
 }
 
 // a pack's graph.json as bytes when they lose nothing of its JSON, else kept as JSON; read back as JSON
-static limen::StaticInitialization graphManifestConverter( []{
+static limen::init::Registration graphManifestConverter( []{
 	limen::pack::Converter converter;
 	converter.pack = []( const limen::stl::string& path, const ext::json::Value& json, const limen::stl::string&, limen::stl::vector<uint8_t>& bytes ) {
 		if ( limen::io::filename( path ) != "graph.json" ) return false;

@@ -1,6 +1,6 @@
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/bsp.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/ext/valve/vtf.h>
 #include <limen/ext/valve/vpk.h>
@@ -1286,5 +1286,5 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 	limen::graph::postprocess( import );
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::StaticInitialization mdlGraphReader( []{ limen::graph::registerReader( { "mdl" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::valve::readMdl( import, filename ); } ); } );
+static limen::init::Registration mdlGraphReader( []{ limen::graph::registerReader( { "mdl" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::valve::readMdl( import, filename ); } ); } );
 #endif

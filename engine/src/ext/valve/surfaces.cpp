@@ -9,7 +9,7 @@
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/string/ext.h>
 #include <limen/engine/sound/sound.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <mutex>
 
@@ -126,7 +126,7 @@ namespace {
 		out.pitch = sound.pitch;
 		return !out.waves.empty();
 	}
-	static limen::StaticInitialization scriptSounds( []{ limen::sound::resolver( "script", &::script ); } );
+	static limen::init::Registration scriptSounds( []{ limen::sound::resolver( "script", &::script ); } );
 }
 
 void impl::describeSurfaces( limen::graph::ImportContext& import ) {

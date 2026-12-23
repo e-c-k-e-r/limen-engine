@@ -9,7 +9,7 @@
 #include <limen/utils/math/matrix.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/camera/camera.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 namespace {
@@ -261,7 +261,7 @@ void limen::LightBehavior::tick( limen::Object& self ) {
 	// no per-frame work: the scene schedules its shadow map, limen::LightBehavior::scheduled; asleep until woken
 	this->sleepAt( limen::scene::SLEEP_LIGHT, this->wakeToken() );
 }
-static limen::StaticInitialization LightBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LightBehavior::tick, limen::scene::SLEEP_LIGHT ); } );
+static limen::init::Registration LightBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LightBehavior::tick, limen::scene::SLEEP_LIGHT ); } );
 void limen::LightBehavior::render( limen::Object& self ){}
 void limen::LightBehavior::destroy( limen::Object& self ){
 
@@ -316,7 +316,7 @@ namespace {
 		if ( fov && ( !cone || !light["cone"].contains( "outer" ) ) ) light["cone"]["outer"] = light["fov"].as<float>( 90.0f ) * 0.5f;
 		if ( light.contains( "cone" ) && light["cone"].is_object() && light["cone"].contains( "outer" ) && !light["cone"].contains( "inner" ) ) light["cone"]["inner"] = light["cone"]["outer"].as<float>() * 0.75f;
 	}
-	static limen::StaticInitialization lightProperties( []{ limen::property::bind<limen::LightBehavior::State>( ::changed, ::upgrade ); } );
+	static limen::init::Registration lightProperties( []{ limen::property::bind<limen::LightBehavior::State>( ::changed, ::upgrade ); } );
 }
 #undef this
 
@@ -327,7 +327,7 @@ namespace {
 LIMEN_LUA_NATIVE( limen::LightBehavior, State )
 LIMEN_LUA_REGISTER_COMPONENT(limen::LightBehavior::State)
 namespace {
-	static limen::StaticInitialization nativeLightBehaviorMetadata( []{
+	static limen::init::Registration nativeLightBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::LightBehavior::State>( ext::lua::state.lua_state(), "LightBehavior::State" )
 				.field<&limen::LightBehavior::State::color>( "color" )

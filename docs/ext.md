@@ -145,3 +145,14 @@ void ext::SomeNameForABehavior::State::unpack( limen::Object& self, limen::recor
 ```
 
 While it's not required to specify a behavior's state struct, it's heavily encouraged to keep a behavior's state within the `LIMEN_BEHAVIOR_DEFINE_STATE` state struct. If you do, it's imperative to call `LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS` as it attaches hooks when an entity needs to pack/unpack its state to a record (for example, when its region unloads it), and the `pack`/`unpack` functions must be filled.
+
+## Addons
+
+An addon is a folder or a `.pack` under `addons/`, described by its `addon.json` (`name`, `icon`, `description`, `script` or `library`, ...): content (mounted as the engine starts), a Lua script, or a native library. Addons should be Lua: a script reaches the engine through its tables and nothing past them (no `ffi`, `package` or `jit`, no bytecode, no files past the VFS). A native library is for what needs it, as a game's own code (as the Dark engine's script modules are): it is loaded in the engine's process with the engine's permissions.
+
+Addons are loaded, enabled and disabled at the start menu (the add-on manager, or `addon` in the console), never in a game. A native one runs only when:
+* the user has enabled it: its library's SHA-512 is kept as theirs (`engine.addons.trusted`), and a library that changed since is not run until it is enabled again;
+* it is a file in an addons folder (or in a pack there), not what a mounted pack says is under `addons://`;
+* it is signed by a publisher the engine trusts: `<library>.sig` beside it holds an Ed25519 signature of it, checked against `engine.addons.publishers` (`{ name: public key }`). `addon keygen <file>` makes a key (keep the file out of the data and the repository) and prints its public key; `addon sign <library> <file>` writes the signature. An engine built with `ADDONS_UNSIGNED=1` loads unsigned ones (still enabled by the user); the Dreamcast never asks for a signature.
+
+On the Dreamcast, a native addon needs a build with `DC_ADDONS=1` (the table of the engine's symbols it resolves against, 2.4 MB of the console's memory).

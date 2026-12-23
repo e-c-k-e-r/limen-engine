@@ -9,7 +9,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::BrushBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::BrushBehavior, ticks = true, renders = false, thread = "")
@@ -48,7 +48,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
-	static limen::StaticInitialization brushProperties( []{ limen::property::bind<limen::BrushBehavior::State>( ::changed ); } );
+	static limen::init::Registration brushProperties( []{ limen::property::bind<limen::BrushBehavior::State>( ::changed ); } );
 }
 
 void limen::BrushBehavior::initialize( limen::Object& self ) {
@@ -69,7 +69,7 @@ void limen::BrushBehavior::tick( limen::Object& self ) {
 	const uint32_t token = this->wakeToken();
 	if ( ::applied( self, this->getComponent<State>() ) ) this->sleepAt( limen::scene::SLEEP_MOVER, token ); // applied: asleep until an input
 }
-static limen::StaticInitialization BrushBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::BrushBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration BrushBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::BrushBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::BrushBehavior::render( limen::Object& self ) {}
 void limen::BrushBehavior::destroy( limen::Object& self ) {}
 #undef this

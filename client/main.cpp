@@ -8,7 +8,7 @@
 #include <limen/utils/window/payloads.h>
 
 #include <limen/utils/memory/pool.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/spec/renderer/universal.h>
 
 
@@ -102,7 +102,6 @@ namespace {
 }
 
 int main(int argc, char** argv){
-	limen::StaticInitialization::runAll();
 	for ( size_t i = 0; i < argc; ++i ) {
 		char* c_str = argv[i];
 		std::string string(argv[i]);
@@ -125,7 +124,9 @@ int main(int argc, char** argv){
 	signal(SIGINT, ::handlers::term);
 	signal(SIGTERM, ::handlers::term);
 
+	limen::init::run();
 	client::initialize();
+	ext::load();
 	limen::initialize();
 	ext::initialize();
 

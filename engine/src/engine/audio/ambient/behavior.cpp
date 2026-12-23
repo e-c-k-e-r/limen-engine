@@ -7,7 +7,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cmath>
@@ -74,7 +74,7 @@ namespace {
 		if ( property.name == "ambientSound.on" ) limen::AmbientSoundBehavior::set( self, m.on );
 		if ( property.name == "ambientSound.sound" && m.run.on ) ::start( self, m );
 	}
-	static limen::StaticInitialization ambientSoundProperties( []{ limen::property::bind<limen::AmbientSoundBehavior::State>( ::changed ); } );
+	static limen::init::Registration ambientSoundProperties( []{ limen::property::bind<limen::AmbientSoundBehavior::State>( ::changed ); } );
 }
 
 bool limen::AmbientSoundBehavior::loops( limen::Object& self ) {
@@ -199,7 +199,7 @@ namespace {
 		bool sounding( const limen::AmbientSoundBehavior::State& m ) { return m.run.on; }
 		limen::stl::string playing( const limen::AmbientSoundBehavior::State& m ) { return m.run.file; }
 	}
-	static limen::StaticInitialization nativeAmbientSoundBehaviorMetadata( []{
+	static limen::init::Registration nativeAmbientSoundBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::AmbientSoundBehavior::State>( ext::lua::state.lua_state(), "AmbientSoundBehavior::State" )
 				.field<&limen::AmbientSoundBehavior::State::sound>( "sound" )

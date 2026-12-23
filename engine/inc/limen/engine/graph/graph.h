@@ -610,6 +610,7 @@ namespace limen {
 		// staging an instance for its entity: limen::graph::Staged
 		typedef std::function<void( limen::graph::ImportContext&, const limen::stl::string& filename )> reader_t;
 		bool LIMEN_API registerReader( const limen::stl::vector<limen::stl::string>& keys, const reader_t& read );
+		bool LIMEN_API unregisterReader( const limen::stl::vector<limen::stl::string>& keys );
 
 		// adds what an entity and its descendants draw to the registry as an instance of a model built from them, rooted on it
 		limen::graph::Instance& LIMEN_API convert( limen::Object& );

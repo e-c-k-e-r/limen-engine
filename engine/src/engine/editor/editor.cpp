@@ -5,7 +5,7 @@
 #include <limen/engine/property/declared.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/settings/settings.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/utils/camera/camera.h>
 #include <limen/utils/math/physics.h>
@@ -736,7 +736,7 @@ namespace {
 			return table;
 		}
 	} editorSettings;
-	static limen::StaticInitialization editorBlock( []{ limen::settings::add( "engine.editor", ::editorSettings ); } );
+	static limen::init::Registration editorBlock( []{ limen::settings::add( "engine.editor", ::editorSettings ); } );
 	// render objects of an entity and its children, up to what the pass takes
 	void objectsOf( limen::Object& entity, limen::stl::vector<limen::renderer::ObjectId>& objects, size_t depth = 0 ) {
 		const auto add = [&]( const limen::Object& root, int32_t index ) {

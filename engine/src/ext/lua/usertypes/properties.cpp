@@ -417,7 +417,7 @@ namespace {
 		if ( ::jsonOf( L, i, value ) ) limen::property::read( property, object, value );
 	}
 
-	static limen::StaticInitialization nativeProperties( []{
+	static limen::init::Registration nativeProperties( []{
 		ext::lua::onInitialization( []{
 			Class<View>( ext::lua::state.lua_state(), "Properties" )
 				.meta( "__index", &::viewIndex )

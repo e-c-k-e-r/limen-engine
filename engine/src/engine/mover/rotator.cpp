@@ -10,7 +10,7 @@
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cmath>
@@ -37,7 +37,7 @@ namespace {
 		if ( property.name == "rotator.reverse" ) m.run.way = m.reverse ? -1.0f : 1.0f;
 		self.wake();
 	}
-	static limen::StaticInitialization rotatorProperties( []{ limen::property::bind<limen::RotatorBehavior::State>( ::changed ); } );
+	static limen::init::Registration rotatorProperties( []{ limen::property::bind<limen::RotatorBehavior::State>( ::changed ); } );
 }
 
 void limen::RotatorBehavior::advance( limen::Object& self, float dt ) {
@@ -91,7 +91,7 @@ void limen::RotatorBehavior::tick( limen::Object& self ) {
 	advance( self, limen::time::simulation::delta );
 	if ( m.run.share == 0.0f && m.run.target == 0.0f ) this->sleepAt( limen::scene::SLEEP_MOVER, token ); // still: asleep until an input
 }
-static limen::StaticInitialization RotatorBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::RotatorBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration RotatorBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::RotatorBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::RotatorBehavior::render( limen::Object& self ) {}
 void limen::RotatorBehavior::destroy( limen::Object& self ) {}
 #undef this

@@ -401,6 +401,9 @@ limen::Scene& limen::scene::current() {
 void limen::scene::registerSleeper( void (*tick)( limen::Object& ), size_t channel ) {
 	::sleepers()[tick] = channel;
 }
+bool limen::scene::unregisterSleeper( void (*tick)( limen::Object& ) ) {
+	return ::sleepers().erase( tick ) > 0;
+}
 void limen::scene::invalidateGraphs() {
 	for ( auto scene : limen::scene::scenes ) {
 		if ( !scene ) continue;

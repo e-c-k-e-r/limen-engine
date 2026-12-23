@@ -1,7 +1,7 @@
 #pragma once
 
 #include <limen/config.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/userdata/userdata.h>

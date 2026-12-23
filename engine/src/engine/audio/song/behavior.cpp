@@ -6,7 +6,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <cstdlib>
 
@@ -105,7 +105,7 @@ namespace {
 		}
 		self.queueHook( "song:Look.%UID%", LOOK );
 	}
-	static limen::StaticInitialization songProperties( []{ limen::property::bind<limen::SongBehavior::State>(); } );
+	static limen::init::Registration songProperties( []{ limen::property::bind<limen::SongBehavior::State>(); } );
 }
 
 void limen::SongBehavior::initialize( limen::Object& self ) {

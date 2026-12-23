@@ -22,7 +22,7 @@ LIMEN_LUA_REGISTER_COMPONENT(pod::Timer<>)
 // bound by the Lua C API (native.h), as Sol had it: no constructor but Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeTimer( []{
+	static limen::init::Registration nativeTimer( []{
 		ext::lua::onInitialization( []{
 			Class<pod::Timer<>>( ext::lua::state.lua_state(), "Timer" )
 				.method<&binds::elapsed>( "elapsed" )

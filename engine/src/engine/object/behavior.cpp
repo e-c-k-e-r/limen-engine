@@ -9,7 +9,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/object/behaviors/graph.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 #include <limen/engine/io/io.h>
 
@@ -466,7 +466,7 @@ namespace {
 		if ( metadata.transform.trackParent && &property == limen::ObjectBehavior::State::properties().find( "system.transform.track" ) ) metadata.transform.initial = self.getComponent<pod::Transform<>>();
 		::applyChanges( self.as<limen::Object>(), property.changes );
 	}
-	static limen::StaticInitialization objectProperties( []{ limen::property::bind<limen::ObjectBehavior::State>( ::changed, ::upgrade ); } );
+	static limen::init::Registration objectProperties( []{ limen::property::bind<limen::ObjectBehavior::State>( ::changed, ::upgrade ); } );
 }
 LIMEN_BEHAVIOR_ENTITY_CPP_END(Object)
 const limen::property::Table& pod::payloads::Entity::properties() {
@@ -484,4 +484,4 @@ const limen::property::Table& pod::payloads::transformReference::properties() {
 	return table;
 }
 // the scene skips this tick while it sleeps, limen::scene::registerSleeper
-static limen::StaticInitialization ObjectBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ObjectBehavior::tick, limen::scene::SLEEP_OBJECT ); } );
+static limen::init::Registration ObjectBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ObjectBehavior::tick, limen::scene::SLEEP_OBJECT ); } );

@@ -14,6 +14,8 @@
 					{ "kind": "button", "name": "start", "text": "Start", "plain": true, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ] },
 					{ "kind": "button", "name": "settings", "text": "Settings", "plain": true, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ],
 						"on": { "click": { "name": "menu:Open", "payload": { "name": "settings" } } } },
+					{ "kind": "button", "name": "addons", "text": "Add-ons", "plain": true, "textSize": 44, "textAlign": "left", "dock": "top", "margin": [ 0, 0, 0, 20 ],
+						"on": { "click": { "name": "menu:Open", "payload": { "name": "addons" } } } },
 					{ "kind": "button", "name": "quit", "text": "Quit", "plain": true, "textSize": 44, "textAlign": "left", "dock": "top",
 						"on": { "click": { "name": "system:Quit", "delay": 0.125 } } }
 				] }

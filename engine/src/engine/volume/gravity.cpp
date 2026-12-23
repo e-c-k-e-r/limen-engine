@@ -6,7 +6,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::GravityBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::GravityBehavior, ticks = false, renders = false, thread = "")
@@ -28,7 +28,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization gravityProperties( []{ limen::property::bind<limen::GravityBehavior::State>( ::changed ); } );
+	static limen::init::Registration gravityProperties( []{ limen::property::bind<limen::GravityBehavior::State>( ::changed ); } );
 }
 
 void limen::GravityBehavior::entered( limen::Object& self, size_t uid ) {

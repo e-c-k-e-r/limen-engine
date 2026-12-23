@@ -1,7 +1,7 @@
 #include <limen/engine/nav/nav.h>
 #include <limen/utils/memory/reader.h>
 #include <limen/utils/memory/writer.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <chrono>
@@ -42,7 +42,7 @@ const limen::property::Table& limen::nav::World::properties() {
 
 namespace {
 	// (path only: read from the graph's layers)
-	static limen::StaticInitialization navWorld( []{ limen::property::bind( { &limen::nav::World::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::init::Registration navWorld( []{ limen::property::bind( { &limen::nav::World::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
 	using limen::nav::Area; using limen::nav::Link; using limen::nav::Mesh;
 

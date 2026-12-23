@@ -29,9 +29,10 @@
 
 
 #include <climits> // (luaconf.h picks 64-bit integers by LLONG_MAX, which the Dreamcast's limits.h leaves undefined in C++)
+#include <utility>
 #include <sol/sol.hpp>
 #include <limen/utils/memory/unordered_map.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <limen/ext/json/json.h>
 
@@ -48,11 +49,30 @@ namespace ext {
 		extern LIMEN_API sol::state state;
 		extern LIMEN_API limen::stl::string main;
 		extern LIMEN_API limen::stl::unordered_map<limen::stl::string, limen::stl::string> modules;
-		extern LIMEN_API limen::stl::vector<std::function<void()>>* onInitializationFunctions;
+		struct OnInitialization {
+			size_t id = 0;
+			std::function<void()> function;
+			std::function<void()> undo;
+			bool ran = false;
+		};
+		extern LIMEN_API limen::stl::vector<OnInitialization>* onInitializationFunctions;
+		struct OnBeforeMain {
+			size_t id = 0;
+			std::function<void()> function;
+			std::function<void()> undo;
+			bool ran = false;
+		};
+		extern LIMEN_API limen::stl::vector<OnBeforeMain>* beforeMainFunctions;
 
 		void LIMEN_API initialize();
 		void LIMEN_API terminate();
-		void LIMEN_API onInitialization( const std::function<void()>& );
+		// queued for the Lua state's initialization; returns a handle that offInitialization takes back. `undo` is called if the callback
+		// already ran (an addon's Lua registration that can be taken out); without one a callback that ran cannot be undone.
+		size_t LIMEN_API onInitialization( const std::function<void()>& function, const std::function<void()>& undo = {} );
+		bool LIMEN_API offInitialization( size_t );
+		// queued for after the state's global tables are made, before the main script runs; same handle and undo rule as onInitialization
+		size_t LIMEN_API onBeforeMain( const std::function<void()>& function, const std::function<void()>& undo = {} );
+		bool LIMEN_API offBeforeMain( size_t );
 		
 		bool LIMEN_API run( const limen::stl::string&, bool = LIMEN_LUA_PCALLS );
 		

@@ -8,7 +8,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -32,7 +32,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization hurtProperties( []{ limen::property::bind<limen::HurtBehavior::State>( ::changed ); } );
+	static limen::init::Registration hurtProperties( []{ limen::property::bind<limen::HurtBehavior::State>( ::changed ); } );
 }
 
 // half a second of damage every half second, the first on arrival

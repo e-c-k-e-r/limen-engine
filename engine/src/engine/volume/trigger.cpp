@@ -8,7 +8,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -86,7 +86,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
-	static limen::StaticInitialization triggerProperties( []{ limen::property::bind<limen::TriggerBehavior::State>( ::changed ); } );
+	static limen::init::Registration triggerProperties( []{ limen::property::bind<limen::TriggerBehavior::State>( ::changed ); } );
 }
 
 uint32_t limen::TriggerBehavior::maskOf( uint32_t who ) {
@@ -216,7 +216,7 @@ void limen::TriggerBehavior::tick( limen::Object& self ) {
 	const bool bodiless = this->hasComponent<limen::ObjectBehavior::State>() && this->getComponent<limen::ObjectBehavior::State>().physics.type == limen::ObjectBehavior::NONE;
 	if ( m.run.touching.empty() && ( body || bodiless ) ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
-static limen::StaticInitialization TriggerBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::TriggerBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration TriggerBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::TriggerBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::TriggerBehavior::render( limen::Object& self ) {}
 void limen::TriggerBehavior::destroy( limen::Object& self ) {}
 #undef this

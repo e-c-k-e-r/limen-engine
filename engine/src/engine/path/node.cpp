@@ -6,7 +6,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/transform.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::PathNodeBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::PathNodeBehavior, ticks = false, renders = false, thread = "")
@@ -40,7 +40,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization nodeProperties( []{ limen::property::bind<limen::PathNodeBehavior::State>( ::changed ); } );
+	static limen::init::Registration nodeProperties( []{ limen::property::bind<limen::PathNodeBehavior::State>( ::changed ); } );
 }
 
 limen::Object* limen::PathNodeBehavior::nextOf( limen::Object& self, int way ) {

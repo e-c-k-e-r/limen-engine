@@ -5,7 +5,7 @@
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::QuestBitBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::QuestBitBehavior, ticks = false, renders = false, thread = "")
@@ -22,7 +22,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization questProperties( []{ limen::property::bind<limen::QuestBitBehavior::State>( ::changed ); } );
+	static limen::init::Registration questProperties( []{ limen::property::bind<limen::QuestBitBehavior::State>( ::changed ); } );
 }
 
 void limen::QuestBitBehavior::initialize( limen::Object& self ) {

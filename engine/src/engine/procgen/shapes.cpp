@@ -5,7 +5,7 @@
 #include <limen/utils/io/file.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/math/quaternion.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cmath>
@@ -288,4 +288,4 @@ void limen::procgen::loadShapes( limen::graph::ImportContext& import, const lime
 	limen::graph::postprocess( import );
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::StaticInitialization shapesGraphReader( []{ limen::graph::registerReader( { "shapes" }, limen::procgen::loadShapes ); } );
+static limen::init::Registration shapesGraphReader( []{ limen::graph::registerReader( { "shapes" }, limen::procgen::loadShapes ); } );

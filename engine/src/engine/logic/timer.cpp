@@ -6,7 +6,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -54,7 +54,7 @@ namespace {
 		if ( !( property.changes & WHEN ) ) return;
 		if ( m.enabled ) ::schedule( self, m, limen::TimerBehavior::interval( m ) ); else ::stop( m );
 	}
-	static limen::StaticInitialization timerProperties( []{ limen::property::bind<limen::TimerBehavior::State>( ::changed ); } );
+	static limen::init::Registration timerProperties( []{ limen::property::bind<limen::TimerBehavior::State>( ::changed ); } );
 }
 
 float limen::TimerBehavior::interval( const State& m ) {

@@ -1,6 +1,6 @@
 #include <limen/config.h>
 #include <limen/engine/asset/asset.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #if LIMEN_USE_GLTF
 #define TINYGLTF_IMPLEMENTATION
 
@@ -694,10 +694,10 @@ void ext::gltf::load( limen::graph::ImportContext& import, const limen::stl::str
 	limen::graph::postprocess( import );
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::StaticInitialization gltfGraphReader( []{ limen::graph::registerReader( { "glb", "gltf" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::gltf::load( import, filename ); } ); } );
+static limen::init::Registration gltfGraphReader( []{ limen::graph::registerReader( { "glb", "gltf" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::gltf::load( import, filename ); } ); } );
 // one image of a file: `model.glb#image/<index or name>`, flipped unless `#image/<n>/unflipped`
 // registered after the graph reader, so a model without a selector is still a graph
-static limen::StaticInitialization gltfImageLoader( []{
+static limen::init::Registration gltfImageLoader( []{
 	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "glb", "gltf" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		const auto parts = limen::string::split( payload.selector, "/" );
 		if ( parts.size() < 2 || parts[0] != "image" ) return false;

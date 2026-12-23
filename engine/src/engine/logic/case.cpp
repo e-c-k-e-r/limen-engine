@@ -7,7 +7,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/io/fmt.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -30,7 +30,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization caseProperties( []{ limen::property::bind<limen::CaseBehavior::State>( ::changed ); } );
+	static limen::init::Registration caseProperties( []{ limen::property::bind<limen::CaseBehavior::State>( ::changed ); } );
 }
 
 int32_t limen::CaseBehavior::match( const State& m, const limen::stl::string& value ) {

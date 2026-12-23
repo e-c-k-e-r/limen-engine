@@ -7,7 +7,7 @@
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/serialize/serializer.h>
 #include <limen/utils/io/console.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 #include "../nav/agent/behavior.h"
 #include "../light/behavior.h"
@@ -109,5 +109,5 @@ const limen::property::Table& limen::DaySkyBehavior::State::properties() {
 namespace {
 	// a property change repaints its sky now
 	void changed( limen::Entity& self, const limen::property::Property& ) { self.getComponent<limen::DaySkyBehavior::State>().stepped = -1; }
-	static limen::StaticInitialization daySkyProperties( []{ limen::property::bind<limen::DaySkyBehavior::State>( ::changed ); } );
+	static limen::init::Registration daySkyProperties( []{ limen::property::bind<limen::DaySkyBehavior::State>( ::changed ); } );
 }

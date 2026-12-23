@@ -1,6 +1,6 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/settings/settings.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/ext.h>
@@ -28,7 +28,7 @@ namespace {
 			return table;
 		}
 	} settings;
-	static limen::StaticInitialization settingsBlock( []{ limen::settings::add( "engine.audio.collisions", ::settings ); } );
+	static limen::init::Registration settingsBlock( []{ limen::settings::add( "engine.audio.collisions", ::settings ); } );
 
 	// per body: its instance root and material, -1 none, found once; its last impact time; its scrape
 	struct Held {

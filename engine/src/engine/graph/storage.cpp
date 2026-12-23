@@ -15,7 +15,7 @@
 #include "graph_internal.h"
 #include <limen/ext/texconv/texconv.h>
 #include <limen/utils/io/file.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <cstdlib>
 #include <limits>
 #include <mutex>
@@ -36,7 +36,7 @@ const limen::property::Table& limen::graph::Scenery::properties() {
 }
 namespace {
 	// paths only: read from the graph's layers at process
-	static limen::StaticInitialization sceneryProperties( []{ limen::property::bind( { &limen::graph::Scenery::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::init::Registration sceneryProperties( []{ limen::property::bind( { &limen::graph::Scenery::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 }
 
 limen::Component& limen::graph::currentHolder() {

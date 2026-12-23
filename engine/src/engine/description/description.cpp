@@ -1,5 +1,5 @@
 // an entity's description, built from JSON, bytes or code to the same bytes; see description.h
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/engine/asset/asset.h>
@@ -1221,7 +1221,7 @@ namespace {
 		if ( json.is_string() ) { const auto text = json.as<limen::stl::string>(); if ( !base.empty() && text.starts_with( base ) && text.size() > base.size() ) json = "./" + text.substr( base.size() ); }
 		else if ( json.is_array() || json.is_object() ) ext::json::forEach( json, [&]( ext::json::Value& item ) { relative( item, base ); } );
 	}
-	static limen::StaticInitialization DescriptionConverter( []{
+	static limen::init::Registration DescriptionConverter( []{
 		limen::pack::Converter converter;
 		converter.pack = []( const limen::stl::string& path, const ext::json::Value& json, const limen::stl::string& at, limen::stl::vector<uint8_t>& bytes ) {
 			if ( !path.ends_with( ".json" ) || limen::io::filename( path ) == "graph.json" || limen::io::filename( path ) == "pack.json" ) return false;

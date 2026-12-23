@@ -96,7 +96,7 @@ namespace {
 		out << slots.flat.size() << " 2D image slots (the shaders have " << limen::scene::settings.max.textures2D << "), " << total << " materials, " << problems << " with a texture that has no image, " << untextured << " with no albedo texture\n";
 		return out.str();
 	}
-	static limen::StaticInitialization MaterialsCommand( []{
+	static limen::init::Registration MaterialsCommand( []{
 		limen::console::registerCommand( "materials", "The scene's materials: `materials` (the ones whose texture has no image), `materials <part of a name>` (those, all of what they draw with)", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string { return materials( arguments ); });
 	});
 }

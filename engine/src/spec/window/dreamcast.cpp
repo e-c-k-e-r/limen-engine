@@ -20,7 +20,7 @@ INIT_MALLOCSTATS 	-- Enable a call to malloc_stats() right before shutdown
 
 #include <kos.h>
 
-KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS | INIT_EXPORT);
 
 #if LIMEN_USE_ROMDISK
 	extern uint8 romdisk[];

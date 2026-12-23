@@ -174,7 +174,7 @@ LIMEN_LUA_REGISTER_COMPONENT(::Quaternion)
 // bound by the Lua C API (native.h), as Sol had them
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeVectors( []{
+	static limen::init::Registration nativeVectors( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Vector3f>( L, "Vector3f" )

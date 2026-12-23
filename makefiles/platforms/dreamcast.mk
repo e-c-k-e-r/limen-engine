@@ -59,9 +59,27 @@ ifneq ($(DC_TESTS),1)
 	SRCS_DLL 		:= $(filter-out %tests.cpp,$(SRCS_DLL)) $(filter %/utils/tests/tests.cpp,$(SRCS_DLL)) # (but the framework: `test` finds none)
 endif
 OBJS_DLL 			= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) 
-OBJS 				= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_EXT_DLL)) $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS))
+OBJS 				= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_DLL)) $(patsubst %.c,%.$(PREFIX).o,$(SRCS_DLL_C)) $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS))
 KOS_AR     			= $(KOS_CC_BASE)/bin/sh-elf-gcc-ar
 KOS_RANLIB 			= $(KOS_CC_BASE)/bin/sh-elf-gcc-ranlib
+KOS_READELF 		= $(KOS_CC_BASE)/bin/$(KOS_CC_PREFIX)-readelf
+# the symbols a loaded ELF addon can resolve: generated from the engine image, as KOS's loader patches undefined symbols through export_lookup
+EXPORT_STAGE 		= $(BIN_DIR)/exe/$(TARGET_NAME).$(PREFIX).exports-stage$(TARGET_EXTENSION)
+EXPORT_SRC 			= ./bin/dreamcast/generated/limen_exports.cpp
+EXPORT_OBJ 			= $(patsubst %.cpp,%.$(PREFIX).o,$(EXPORT_SRC))
+# the table keeps every function and global it names from the linker's gc (2.5 MB of the console's memory): DC_ADDONS=1 builds it in
+ifeq ($(DC_ADDONS),1)
+	ENGINE_EXPORTS 	= $(EXPORT_OBJ)
+	ENGINE_EXPORTS_LINK = $(EXPORT_OBJ) -Wl,--defsym=___kos_romdisk=0 # (KOS's romdisk mount it keeps names a romdisk there is none of, as in the stage)
+endif
+# what KOS's own table has: a C symbol of the engine's is exported unless KOS exports it already
+KOS_EXPORT_LISTS 	= $(KOS_BASE)/kernel/exports.txt $(KOS_BASE)/kernel/arch/dreamcast/exports.txt $(KOS_BASE)/kernel/arch/dreamcast/exports-pristine.txt
+# a DC addon linker script: KOS's script plus the constructor/destructor arrays the loader maps but does not run
+ADDON_LDSCRIPT 		= ./bin/dreamcast/generated/limen_addon.xr
+ADDON_OUT 			?= $(BIN_DIR)/addon.elf
+ADDON_NAME 			?= $(basename $(notdir $(ADDON_OUT)))
+DC_ADDON_FLAGS 		= $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -DLIMEN_BUILDING_ADDON -DLIMEN_ADDON_CTORS -fno-lto -fno-use-cxa-atexit -Wl,--no-gc-sections -Wl,-d -Wl,-r -Wl,-S -Wl,-x -Wl,-T $(ADDON_LDSCRIPT) -nostartfiles -nodefaultlibs
+DC_ADDON_LIBS 		= $(KOS_LIB_PATHS) -Wl,--start-group -lgcc -Wl,--end-group
 ISO_TYPE 			= cdi
 DC_STAGE_EXCLUDE 	= *.pdb *.glb *.bsp *.ztmp *.msgpack.lz4
 ISO_IGNORE 			= $(foreach e,$(DC_STAGE_EXCLUDE),--ignore "$(subst *,,$(e))")
@@ -78,9 +96,6 @@ $(EX_DLL): FLAGS += -DLIMEN_EXPORTS
 $(EX_DLL): $(OBJS_DLL)
 	#cp $@ $(ENGINE_LIB_DIR)/$(PREFIX_PATH)/$(BASE_DLL)
 
-$(EXT_EX_DLL): FLAGS += -DEXT_EXPORTS
-$(EXT_EX_DLL): $(EX_DLL) $(OBJS_EXT_DLL)
-	#cp $@ $(ENGINE_LIB_DIR)/$(PREFIX_PATH)/$(BASE_EXT_DLL)
 
 
 ./bin/dreamcast/romdisk.img:
@@ -89,8 +104,65 @@ $(EXT_EX_DLL): $(EX_DLL) $(OBJS_EXT_DLL)
 ./bin/dreamcast/romdisk.o: ./bin/dreamcast/romdisk.img
 	$(KOS_BASE)/utils/bin2o/bin2o ./bin/dreamcast/romdisk.img romdisk ./bin/dreamcast/romdisk.o
 
-$(TARGET): $(OBJS) #./bin/dreamcast/romdisk.o
-	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -o $(TARGET) $(OBJS) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
+$(EXPORT_STAGE): $(OBJS)
+	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -fno-lto -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -Wl,--no-gc-sections -Wl,--defsym=___kos_romdisk=0 -o $(EXPORT_STAGE) $(OBJS) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
+
+$(EXPORT_SRC): $(EXPORT_STAGE)
+	@mkdir -p $(dir $@)
+	@$(KOS_READELF) -sW $< | awk '\
+	BEGIN { split( "_fprintf _snprintf _fopen _fclose _fread _fwrite _fputs _fputc ___cxa_atexit ___dso_handle", listed, " " ); for ( i in listed ) manual[listed[i]] = 1; } \
+	FILENAME != "-" { if ( NF && $$1 !~ /^#/ && $$1 != "include" ) kos["_" $$1] = 1; next; } \
+	$$1 ~ /^[0-9]+:$$/ && ( $$5 == "GLOBAL" || $$5 == "WEAK" ) && $$4 != "TLS" && $$4 != "UND" && $$7 != "UND" && $$7 != "ABS" { \
+		s = $$8; \
+		if ( s == "limen_engine_exports" || s == "_limen_engine_exports" || s ~ /^limen_ex_/ || s ~ /^_limen_ex_/ ) next; \
+		if ( s ~ /\.lto_priv\./ || s ~ /\.isra\./ || s ~ /\.constprop\./ || s ~ /\.part\./ || s ~ /\.cold\./ || s ~ /\.clone\./ ) next; \
+		if ( ( s ~ /^_[a-z]/ || s ~ /^___/ ) && ( s in kos || s in manual ) ) next; \
+		if ( seen[s]++ ) next; \
+		n++; \
+		name[n] = s; \
+		exportName[n] = ( substr( s, 1, 1 ) == "_" ) ? substr( s, 2 ) : s; \
+	} \
+	END { \
+		print "#include <kos/exports.h>"; \
+		print "#include <stdint.h>"; \
+		print "extern \"C\" {"; \
+		for ( i = 1; i <= n; ++i ) print "extern char limen_ex_" i " asm(\"" name[i] "\");"; \
+		print "extern char limen_ex_rt_fprintf asm(\"_fprintf\");"; \
+		print "extern char limen_ex_rt_snprintf asm(\"_snprintf\");"; \
+		print "extern char limen_ex_rt_fopen asm(\"_fopen\");"; \
+		print "extern char limen_ex_rt_fclose asm(\"_fclose\");"; \
+		print "extern char limen_ex_rt_fread asm(\"_fread\");"; \
+		print "extern char limen_ex_rt_fwrite asm(\"_fwrite\");"; \
+		print "extern char limen_ex_rt_fputs asm(\"_fputs\");"; \
+		print "extern char limen_ex_rt_fputc asm(\"_fputc\");"; \
+		print "extern char limen_ex_rt_cxa_atexit asm(\"___cxa_atexit\");"; \
+		print "extern char limen_ex_rt_dso_handle asm(\"___dso_handle\");"; \
+		print "export_sym_t limen_engine_exports[] = {"; \
+		for ( i = 1; i <= n; ++i ) print "  { \"" exportName[i] "\", (uintptr_t) &limen_ex_" i " },"; \
+		print "  { \"fprintf\", (uintptr_t) &limen_ex_rt_fprintf },"; \
+		print "  { \"snprintf\", (uintptr_t) &limen_ex_rt_snprintf },"; \
+		print "  { \"fopen\", (uintptr_t) &limen_ex_rt_fopen },"; \
+		print "  { \"fclose\", (uintptr_t) &limen_ex_rt_fclose },"; \
+		print "  { \"fread\", (uintptr_t) &limen_ex_rt_fread },"; \
+		print "  { \"fwrite\", (uintptr_t) &limen_ex_rt_fwrite },"; \
+		print "  { \"fputs\", (uintptr_t) &limen_ex_rt_fputs },"; \
+		print "  { \"fputc\", (uintptr_t) &limen_ex_rt_fputc },"; \
+		print "  { \"__cxa_atexit\", (uintptr_t) &limen_ex_rt_cxa_atexit },"; \
+		print "  { \"__dso_handle\", (uintptr_t) &limen_ex_rt_dso_handle },"; \
+		print "  { nullptr, 0 }"; \
+		print "};"; \
+		print "}"; \
+	}' $(KOS_EXPORT_LISTS) - > $@
+
+$(EXPORT_OBJ): $(EXPORT_SRC)
+	$(CXX) $(FLAGS) $(INCS) -fno-lto -c $< -o $@
+
+$(ADDON_LDSCRIPT):
+	@mkdir -p $(dir $@)
+	@printf 'INCLUDE %s\nSECTIONS\n{\n  .ctors : { ___ctors = .; KEEP(*(SORT(.ctors.*))) KEEP(*(.ctors)) ___ctors_end = .; }\n  .init_array : { ___init_array_start = .; KEEP(*(SORT(.init_array.*))) KEEP(*(.init_array)) ___init_array_end = .; }\n  .rela.init_array 0 : { *(.rela.init_array) }\n  .dtors : { ___dtors = .; KEEP(*(SORT(.dtors.*))) KEEP(*(.dtors)) ___dtors_end = .; }\n  .fini_array : { ___fini_array_start = .; KEEP(*(SORT(.fini_array.*))) KEEP(*(.fini_array)) ___fini_array_end = .; }\n  .rela.fini_array 0 : { *(.rela.fini_array) }\n}\n' $(KOS_BASE)/loadable/shlelf_dc.xr > $@
+
+$(TARGET): $(OBJS) $(ENGINE_EXPORTS) #./bin/dreamcast/romdisk.o
+	$(CXX) $(FLAGS) $(INCS) -D_arch_dreamcast -D_arch_sub_pristine -Wall -fno-builtin -ml -Wl,-Ttext=0x8c010000 -T$(KOS_BASE)/utils/ldscripts/shlelf.xc -nostartfiles -nodefaultlibs $(KOS_LIB_PATHS) $(LIBS) -o $(TARGET) $(OBJS) $(ENGINE_EXPORTS_LINK) $(KOS_KOS_INIT) -Wl,--start-group $(DEPS) -Wl,--end-group
 	cp $(TARGET) $(TARGET).unstripped
 	$(KOS_STRIP) --strip-debug $(TARGET) # (its function names kept: lucid's profile and crash reports name them; a disc loads only what is loaded)
 
@@ -140,3 +212,4 @@ clean-dreamcast:
 	@-rm ./bin/dreamcast/build/*
 	@-rm ./bin/dreamcast/romdisk.*
 	@-rm ./bin/dreamcast/$(TARGET_NAME).*
+	@-rm -f $(EXPORT_SRC) $(EXPORT_OBJ) $(EXPORT_STAGE) $(ADDON_LDSCRIPT) $(BIN_DIR)/test_addon.elf

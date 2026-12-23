@@ -13,7 +13,7 @@ for name, from in pairs( { title = { 0, -300 }, options = { -600, 0 }, [ "circle
 	panel:animate( { position = at }, 0.67 )
 end
 
-for _, name in ipairs( { "start", "settings", "quit" } ) do
+for _, name in ipairs( { "start", "settings", "addons", "quit" } ) do
 	local button = ent:panel( name )
 	button:on( "enter", function() play( "buttonrollover" ) end )
 	button:on( "select", function() play( "buttonrollover" ) end )

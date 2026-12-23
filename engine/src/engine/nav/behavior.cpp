@@ -13,7 +13,7 @@
 #include <limen/utils/math/physics/narrowphase/ray.h>
 #include <limen/engine/nav/nav.h>
 #include <limen/utils/string/base64.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 #include "agent/behavior.h"
 #include "../mover/behavior.h"
@@ -338,7 +338,7 @@ void limen::NavBehavior::tick( limen::Object& self ) {
 	if ( metadata.settings.debug.draw && !metadata.mesh.areas.empty() ) { drawMesh( metadata ); this->stayAwake( limen::scene::SLEEP_NAV ); return; }
 	if ( !metadata.mesh.areas.empty() || !metadata.error.empty() || ( graphed && metadata.source.empty() && metadata.autoBuilt ) ) this->sleepAt( limen::scene::SLEEP_NAV, token ); else this->stayAwake( limen::scene::SLEEP_NAV );
 }
-static limen::StaticInitialization NavBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::NavBehavior::tick, limen::scene::SLEEP_NAV ); } );
+static limen::init::Registration NavBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::NavBehavior::tick, limen::scene::SLEEP_NAV ); } );
 void limen::NavBehavior::render( limen::Object& self ){}
 void limen::NavBehavior::destroy( limen::Object& self ){
 	auto& list = instances();
@@ -365,7 +365,7 @@ namespace {
 		}
 		self.wake();
 	}
-	static limen::StaticInitialization navProperties( []{ limen::property::bind<limen::NavBehavior::State>( ::changed ); } );
+	static limen::init::Registration navProperties( []{ limen::property::bind<limen::NavBehavior::State>( ::changed ); } );
 }
 
 bool limen::NavBehavior::available() {

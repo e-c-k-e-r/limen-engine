@@ -22,7 +22,7 @@
 #include <limen/utils/math/physics/narrowphase/ray.h>
 #include <limen/utils/serialize/serializer.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 #include <algorithm>
@@ -1337,7 +1337,7 @@ namespace {
 		if ( ( property.changes & limen::WorldRegionBehavior::AWAY ) && metadata.settings.entities.away == limen::WorldRegionBehavior::Away::DESTROY ) ::dropDetached( metadata );
 		metadata.checkTime = 0.0;
 	}
-	static limen::StaticInitialization worldRegionProperties( []{ limen::property::bind<limen::WorldRegionBehavior::State>( ::changed ); } );
+	static limen::init::Registration worldRegionProperties( []{ limen::property::bind<limen::WorldRegionBehavior::State>( ::changed ); } );
 }
 
 uint8_t limen::WorldRegionBehavior::despawn( limen::Object& self, limen::region::Id id ) {

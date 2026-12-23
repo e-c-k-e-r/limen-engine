@@ -2,7 +2,7 @@
 #include <limen/engine/description/description.h>
 #include <limen/utils/math/matrix.h>
 #include <limen/utils/math/quaternion.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 const limen::property::Table& limen::Animator::Rigging::properties() {
 	using Self = limen::Animator::Rigging;
@@ -46,7 +46,7 @@ namespace {
 		}
 	}
 	// bound to the root's Animator: a change rebuilds the rig, plays the animation at the new speed, or toggles the ragdoll; recorded, so a save keeps a ragdoll
-	static limen::StaticInitialization riggingProperties( []{
+	static limen::init::Registration riggingProperties( []{
 		limen::property::Binding binding{ &limen::Animator::Rigging::properties(), []( limen::Entity& entity ) -> void* {
 			auto* animator = limen::graph::instanceOf( entity ) ? limen::animator::of( entity ) : nullptr;
 			return animator ? (void*) &animator->rigging : nullptr;

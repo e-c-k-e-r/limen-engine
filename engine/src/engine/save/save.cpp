@@ -21,7 +21,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/memory/unordered_map.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include "../region/world/behavior.h"
 
 #include <fmt/chrono.h>
@@ -509,7 +509,7 @@ namespace {
 		for ( const auto& [ why, names ] : report.reasons ) out += FMT_FORMAT( "\n  {} {}: {}", names.size(), why, limen::string::join( names, ", " ) );
 		return out;
 	}
-	static limen::StaticInitialization saveCommand( []{
+	static limen::init::Registration saveCommand( []{
 		limen::console::registerCommand( "save", "Saved games (user://saves/): `save [name]` the scene as it is (the records it holds, and the entities that hold what a record cannot say, by why), `save load <name|file>`, `save list`, `save status` (what the last load gave)", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string { return ::command( arguments ); } );
 	} );
 }

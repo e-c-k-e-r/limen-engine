@@ -13,6 +13,7 @@
 #include <limen/utils/string/io.h>
 #include <limen/utils/string/hash.h>
 #include <limen/utils/thread/thread.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/property.h>
 #include <limen/ext/lua/lua.h>
 #include <limen/ext/zlib/zlib.h>
@@ -246,30 +247,57 @@ namespace {
 		static limen::stl::vector<limen::stl::string> order;
 		return order;
 	}
+	// a key's loader of a kind: the last registered (an addon's over the engine's)
+	const limen::asset::Loader* activeOf( const limen::stl::vector<limen::asset::Loader>& list, TYPE_HASH_T kind ) {
+		for ( auto it = list.rbegin(); it != list.rend(); ++it ) if ( it->kind == kind ) return &*it;
+		return NULL;
+	}
 }
 bool limen::asset::registerLoader( const limen::stl::vector<limen::stl::string>& keys, const limen::asset::Loader& loader ) {
+	auto owned = loader;
+	owned.owner = limen::init::current().id;
 	for ( auto& key : keys ) {
 		const auto k = limen::string::lowercase( key );
 		if ( ::loaders().count( k ) == 0 ) ::loaderOrder().emplace_back( k );
 		auto& list = ::loaders()[k];
-		auto it = std::find_if( list.begin(), list.end(), [&]( const limen::asset::Loader& l ) { return l.kind == loader.kind; } );
-		if ( it != list.end() ) *it = loader; // the same kind again replaces it
-		else list.emplace_back( loader );
+		auto it = std::find_if( list.begin(), list.end(), [&]( const limen::asset::Loader& l ) { return l.kind == owned.kind && l.owner == owned.owner; } );
+		if ( it != list.end() ) *it = owned; // the same kind again from the same one replaces it
+		else list.emplace_back( owned );
 	}
 	return true;
 }
+bool limen::asset::unregisterLoader( const limen::stl::vector<limen::stl::string>& keys, TYPE_HASH_T kind ) {
+	const uint64_t owner = limen::init::current().id;
+	bool removed = false;
+	for ( auto& key : keys ) {
+		const auto k = limen::string::lowercase( key );
+		auto it = ::loaders().find( k );
+		if ( it == ::loaders().end() ) continue;
+		auto& list = it->second;
+		// the caller's own; else the last of the kind
+		auto at = std::find_if( list.rbegin(), list.rend(), [&]( const limen::asset::Loader& l ){ return l.kind == kind && l.owner == owner; } );
+		if ( at == list.rend() ) at = std::find_if( list.rbegin(), list.rend(), [&]( const limen::asset::Loader& l ){ return l.kind == kind; } );
+		if ( at != list.rend() ) { list.erase( std::next( at ).base() ); removed = true; }
+		if ( list.empty() ) {
+			::loaders().erase( it );
+			auto& order = ::loaderOrder();
+			order.erase( std::remove( order.begin(), order.end(), k ), order.end() );
+		}
+	}
+	return removed;
+}
 const limen::asset::Loader* limen::asset::loaderOf( const limen::stl::string& filename ) {
 	const auto* list = ::loadersOf( filename );
-	return list && !list->empty() ? &list->front() : NULL;
+	return list && !list->empty() ? ::activeOf( *list, list->front().kind ) : NULL;
 }
 const limen::asset::Loader* limen::asset::loaderOf( const limen::stl::string& filename, TYPE_HASH_T kind ) {
-	if ( const auto* list = ::loadersOf( filename ) ) for ( auto& loader : *list ) if ( loader.kind == kind ) return &loader;
-	return NULL;
+	const auto* list = ::loadersOf( filename );
+	return list ? ::activeOf( *list, kind ) : NULL;
 }
 bool limen::asset::exists( const limen::stl::string& filename ) { return limen::io::exists( filename ); }
 const limen::asset::Loader* limen::asset::loaderOf( limen::asset::Type type ) {
 	if ( type == limen::asset::Type::UNKNOWN ) return NULL;
-	for ( auto& key : ::loaderOrder() ) for ( auto& loader : ::loaders()[key] ) if ( loader.type == type ) return &loader;
+	for ( auto& key : ::loaderOrder() ) for ( auto& loader : ::loaders()[key] ) if ( loader.type == type ) return ::activeOf( ::loaders()[key], loader.kind );
 	return NULL;
 }
 
@@ -355,7 +383,7 @@ size_t limen::asset::convertAll( const limen::stl::string& folder ) {
 }
 
 // the core loaders: images, sounds, data, scripts; graphs register through limen::graph::registerReader
-static limen::StaticInitialization assetCoreLoaders( []{
+static limen::init::Registration assetCoreLoaders( []{
 	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "jpg", "jpeg", "png", "dtex" }, []( pod::Image& asset, limen::asset::Payload& payload ) {
 		const limen::stl::string& filename = payload.filename;
 		[[maybe_unused]] const limen::stl::string extension = limen::string::lowercase( limen::io::extension( filename, -1 ) );

@@ -13,7 +13,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::BreakableBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::BreakableBehavior, ticks = true, renders = false, thread = "")
@@ -52,7 +52,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
-	static limen::StaticInitialization breakableProperties( []{ limen::property::bind<limen::BreakableBehavior::State>( ::changed ); } );
+	static limen::init::Registration breakableProperties( []{ limen::property::bind<limen::BreakableBehavior::State>( ::changed ); } );
 }
 
 bool limen::BreakableBehavior::breaks( limen::Object& self, size_t breaker ) {
@@ -116,7 +116,7 @@ void limen::BreakableBehavior::tick( limen::Object& self ) {
 	}
 	this->sleepAt( limen::scene::SLEEP_MOVER, token ); // until touched or sent an input
 }
-static limen::StaticInitialization BreakableBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::BreakableBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration BreakableBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::BreakableBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::BreakableBehavior::render( limen::Object& self ) {}
 void limen::BreakableBehavior::destroy( limen::Object& self ) {}
 #undef this
@@ -154,7 +154,7 @@ namespace {
 	namespace binds {
 		bool broken( const limen::BreakableBehavior::State& m ) { return m.run.broken; }
 	}
-	static limen::StaticInitialization nativeBreakableBehaviorMetadata( []{
+	static limen::init::Registration nativeBreakableBehaviorMetadata( []{
 		ext::lua::onInitialization( []{
 			ext::lua::native::Class<limen::BreakableBehavior::State>( ext::lua::state.lua_state(), "BreakableBehavior::State" )
 				.method<&binds::broken>( "broken" )

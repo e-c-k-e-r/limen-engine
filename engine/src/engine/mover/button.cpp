@@ -7,7 +7,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -58,7 +58,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization buttonProperties( []{ limen::property::bind<limen::ButtonBehavior::State>( ::changed ); } );
+	static limen::init::Registration buttonProperties( []{ limen::property::bind<limen::ButtonBehavior::State>( ::changed ); } );
 }
 
 void limen::ButtonBehavior::press( limen::Object& self, size_t activator ) {

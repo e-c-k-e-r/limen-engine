@@ -13,7 +13,7 @@
 #include <limen/spec/controller/controller.h>
 #include <limen/utils/image/image.h>
 #include <limen/utils/io/inputs.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 #include <sstream>
@@ -92,5 +92,5 @@ const limen::property::Table& limen::RegionChunkBehavior::State::properties() {
 	return table;
 }
 namespace {
-	static limen::StaticInitialization regionChunkProperties( []{ limen::property::bind<limen::RegionChunkBehavior::State>(); } );
+	static limen::init::Registration regionChunkProperties( []{ limen::property::bind<limen::RegionChunkBehavior::State>(); } );
 }

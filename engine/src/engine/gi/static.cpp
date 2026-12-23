@@ -26,7 +26,7 @@
 #include <limen/ext/lz4/lz4.h>
 #endif
 #include <limen/engine/description/description.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include "../light/behavior.h"
 
 const limen::property::Table& limen::gi::Cache::properties() {
@@ -39,7 +39,7 @@ const limen::property::Table& limen::gi::Cache::properties() {
 
 namespace {
 	// path only: read from the graph's layers
-	static limen::StaticInitialization giCache( []{ limen::property::bind( { &limen::gi::Cache::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::init::Registration giCache( []{ limen::property::bind( { &limen::gi::Cache::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
 
 	// voxelizes a draw's triangles into `grid` from triangle `at`; `done` is false if the deadline stopped it, `at` is where to go on

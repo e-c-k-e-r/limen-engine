@@ -5,7 +5,7 @@
 #include <limen/utils/memory/string.h>
 #include <limen/utils/memory/unordered_map.h>
 #include <limen/utils/memory/key_map.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <functional>
 
 // unit tests: TEST(Name, { EXPECT_*(...) }) registers at static init
@@ -30,7 +30,7 @@
 	void TOKEN_PASTE(UNIT_TEST_, name)(){\
 		__VA_ARGS__;\
 	};\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		limen::unit_test::add( #name, TOKEN_PASTE(UNIT_TEST_, name) );\
 	});\
 
@@ -39,7 +39,7 @@
 	void TOKEN_PASTE(UNIT_TEST_, name)(){\
 		__VA_ARGS__;\
 	};\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		limen::unit_test::add( #name, TOKEN_PASTE(UNIT_TEST_, name), []{ return bool( condition ); } );\
 	});\
 

@@ -1,6 +1,6 @@
 #if LIMEN_USE_VALVE
 #include <limen/engine/asset/asset.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/ext/valve/bsp.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/ext/valve/vtf.h>
@@ -549,7 +549,7 @@ bool ext::valve::loadVtf( pod::Image& image, const limen::stl::string& filename 
 }
 
 // image loaders: a vtf, and a vmt as its $basetexture from the same mount
-static limen::StaticInitialization valveImageLoaders( []{
+static limen::init::Registration valveImageLoaders( []{
 	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "vtf" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		return ext::valve::loadVtf( image, payload.filename );
 	} );

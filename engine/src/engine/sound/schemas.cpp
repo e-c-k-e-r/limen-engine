@@ -4,7 +4,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/description/description.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -51,7 +51,7 @@ limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> limen::sou
 
 namespace {
 	// path only: read from the graph's layers
-	static limen::StaticInitialization graphSounds( []{ limen::property::bind( { &limen::sound::GraphSounds::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::init::Registration graphSounds( []{ limen::property::bind( { &limen::sound::GraphSounds::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
 	using Schema = limen::sound::Schema;
 	using Tags = limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>>;
@@ -120,7 +120,7 @@ namespace {
 		}
 		return best && ::resolved( *best, out );
 	}
-	static limen::StaticInitialization schemaSounds( []{
+	static limen::init::Registration schemaSounds( []{
 		limen::sound::resolver( "schema", &::byName );
 		limen::sound::resolver( "tags", &::byTags );
 	} );

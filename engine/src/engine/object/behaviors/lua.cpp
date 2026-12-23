@@ -8,7 +8,7 @@
 #include <limen/utils/math/physics.h>
 #include <limen/ext/lua/lua.h>
 #include <limen/utils/debug/profile.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 namespace {
 	// key of a Lua closure for `profile behaviors`: interned file:line, the same for every entity running it
@@ -67,7 +67,7 @@ namespace {
 }
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::LuaBehavior)
-static limen::StaticInitialization LuaBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LuaBehavior::tick, limen::scene::SLEEP_LUA ); } ); // asleep when every tick closure is
+static limen::init::Registration LuaBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LuaBehavior::tick, limen::scene::SLEEP_LUA ); } ); // asleep when every tick closure is
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::LuaBehavior, ticks = false, renders = false, thread = "")
 #define this (&self)
 void limen::LuaBehavior::initialize( limen::Object& self ) {	

@@ -32,7 +32,7 @@ LIMEN_LUA_REGISTER_COMPONENT(limen::Mesh)
 // bound by the Lua C API (native.h), as Sol had them: no constructors but Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeMesh( []{
+	static limen::init::Registration nativeMesh( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<limen::Mesh::View>( L, "View" )

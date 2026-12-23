@@ -53,24 +53,27 @@ ENGINE_SRC_DIR 		+= ./engine/src
 ENGINE_INC_DIR 		+= ./engine/inc
 ENGINE_LIB_DIR 		+= ./engine/lib
 DEP_SRC_DIR 		+= ./dep/src
-EXT_SRC_DIR 		+= ./ext
 CLIENT_SRC_DIR 		+= ./client
 
 # Base Flags
 OPTIMIZATIONS 		= -O3 -fstrict-aliasing -DLIMEN_NO_EXCEPTIONS
 WARNINGS 			= -Wall -Wno-unknown-pragmas -Wno-unused-function -Wno-unused-variable -Wno-switch -Wno-reorder -Wno-sign-compare -Wno-unused-but-set-variable -Wno-ignored-attributes -Wno-narrowing -Wno-misleading-indentation
 FLAGS 				+= -std=c++2b $(OPTIMIZATIONS) $(WARNINGS) -fdiagnostics-color=always
+# a native addon loads only signed by a publisher of engine.addons.publishers (and enabled by the user): ADDONS_UNSIGNED=1 builds an engine
+# that loads unsigned ones too (still each enabled by the user). (The Dreamcast never asks for a signature)
+ifeq ($(ADDONS_UNSIGNED),1)
+	FLAGS 			+= -DLIMEN_ADDONS_UNSIGNED=1
+endif
 
 # Base Library Definitions
 LIB_NAME 			+= limen
-EXT_LIB_NAME 		+= ext
 PREFIX_PATH 		= $(ARCH)/$(COMPILER)$(if $(RENDERER),/$(RENDERER))
 INC_DIR 			+= $(ENGINE_INC_DIR)
 LIB_DIR 			+= $(ENGINE_LIB_DIR)
 
 INCS 				+= -I$(ENGINE_INC_DIR) -I./dep/include/
 LIBS 				+= -L$(ENGINE_LIB_DIR) -L$(LIB_DIR)/$(PREFIX_PATH)/ -L$(LIB_DIR)/$(ARCH)/$(COMPILER)/ -L$(LIB_DIR)/$(ARCH)/
-LINKS 				+= $(LIMEN_LIBS) $(EXT_LIBS) $(DEPS)
+LINKS 				+= $(LIMEN_LIBS) $(LIBS) $(DEPS)
 
 # DLL
 SRCS_DLL 			:= $(shell find $(ENGINE_SRC_DIR) -name "*.cpp") $(shell find $(DEP_SRC_DIR) -name "*.cpp")
@@ -80,19 +83,6 @@ BASE_DLL 			+= lib$(LIB_NAME)
 
 IM_DLL 				+= $(ENGINE_LIB_DIR)/$(PREFIX_PATH)/$(BASE_DLL)$(DLIB_EXTENSION)
 EX_DLL 				+= $(BIN_DIR)/exe/lib/$(PREFIX_PATH)/$(BASE_DLL)$(DLIB_EXTENSION)
-
-EXT_IM_DLL 			+= $(ENGINE_LIB_DIR)/$(PREFIX_PATH)/$(BASE_EXT_DLL)$(DLIB_EXTENSION)
-EXT_EX_DLL 			+= $(BIN_DIR)/exe/lib/$(PREFIX_PATH)/$(BASE_EXT_DLL)$(DLIB_EXTENSION)
-
-SRCS_EXT_DLL 		:= $(shell find $(EXT_SRC_DIR) -name "*.cpp")
-OBJS_EXT_DLL 		+= $(patsubst %.cpp,%.$(PREFIX).o,$(SRCS_EXT_DLL))
-BASE_EXT_DLL 		+= lib$(EXT_LIB_NAME)
-
-EXT_DEPS 			+= -l$(LIB_NAME) $(DEPS)
-EXT_INC_DIR 		+= $(INC_DIR)
-EXT_INCS 			+= $(INCS)
-EXT_LIBS 			+= $(LIBS)
-EXT_LINKS 			+= $(LIMEN_LIBS) $(EXT_LIBS) $(EXT_DEPS)
 
 # Executable
 SRCS 				:= $(shell find $(CLIENT_SRC_DIR) -name "*.cpp")
@@ -122,7 +112,29 @@ include makefiles/dependencies.mk
 .PHONY: $(PREFIX) clean run run-debug clean-shaders backup
 
 # Build Rules
-$(PREFIX): $(EX_DLL) $(EXT_EX_DLL) $(TARGET) $(TARGET_SHADERS)
+$(PREFIX): $(EX_DLL) $(TARGET) $(TARGET_SHADERS)
+
+ifeq ($(ARCH),dreamcast)
+# the fixture addon as a KOS loadable ELF; not under addons/, so a normal run never loads it
+TEST_ADDON_SRC := ./engine/test/addon.cpp
+TEST_ADDON := $(BIN_DIR)/test_addon.elf
+$(PREFIX): $(TEST_ADDON)
+$(TEST_ADDON): $(TEST_ADDON_SRC) engine/inc/limen/ext/dreamcast/addon.h $(ADDON_LDSCRIPT)
+	$(CXX) $(DC_ADDON_FLAGS) -o $@ $(TEST_ADDON_SRC) $(DC_ADDON_LIBS)
+# a DC native addon from any source: make ARCH=dreamcast COMPILER=gcc RENDERER=pvr dc-addon ADDON_SRC=... [ADDON_OUT=...] [ADDON_NAME=...]
+.PHONY: dc-addon
+dc-addon: $(ADDON_LDSCRIPT)
+	@test -n "$(strip $(ADDON_SRC))" || { echo "dc-addon: set ADDON_SRC=path/to/addon.cpp"; exit 1; }
+	@mkdir -p $(dir $(ADDON_OUT))
+	$(CXX) $(DC_ADDON_FLAGS) $(if $(strip $(ADDON_NAME)),-DLIMEN_ADDON_NAME=\"$(ADDON_NAME)\") -o $(ADDON_OUT) $(ADDON_SRC) $(DC_ADDON_LIBS)
+else
+# the fixture addon the module tests load; not under addons/, so a normal run never loads it
+TEST_ADDON_SRC := ./engine/test/addon.cpp
+TEST_ADDON := $(BIN_DIR)/test_addon$(DLIB_EXTENSION)
+$(PREFIX): $(TEST_ADDON)
+$(TEST_ADDON): $(TEST_ADDON_SRC) $(EX_DLL)
+	$(CXX) $(FLAGS) -shared -o $(TEST_ADDON) $(TEST_ADDON_SRC) $(LIBS) $(INCS) -l$(LIB_NAME)
+endif
 
 # -MMD -MP: each object also writes a %.d next to it listing the headers it included, so a header edit rebuilds exactly the objects that use it
 %.$(PREFIX).o: %.cpp
@@ -131,12 +143,12 @@ $(PREFIX): $(EX_DLL) $(EXT_EX_DLL) $(TARGET) $(TARGET_SHADERS)
 %.$(PREFIX).o: %.c
 	$(CC) $(FLAGS) -MMD -MP $(INCS) -c $< -o $@
 
--include $(OBJS_DLL:.o=.d) $(OBJS_EXT_DLL:.o=.d) $(OBJS:.o=.d)
+-include $(OBJS_DLL:.o=.d) $(OBJS:.o=.d)
 
 ifneq ($(ARCH),dreamcast)
 
-$(TARGET): $(OBJS) $(EX_DLL) $(EXT_EX_DLL)
-	$(CXX) $(FLAGS) $(OBJS) $(LIBS) $(INCS) $(LINKS) -l$(LIB_NAME) -l$(EXT_LIB_NAME) -o $(TARGET)
+$(TARGET): $(OBJS) $(EX_DLL)
+	$(CXX) $(FLAGS) $(OBJS) $(LIBS) $(INCS) $(LINKS) -l$(LIB_NAME) -o $(TARGET)
 endif
 
 # SPIR-V 1.3 on purpose: SPIRV-Cross hides any global not listed in the entry point interface from 1.4 on, and Slang only lists the ones the code touches,
@@ -172,12 +184,11 @@ shaders: $(TARGET_SHADERS)
 
 clean:
 	@-rm $(EX_DLL)
-	@-rm $(EXT_EX_DLL)
 	@-rm $(TARGET)
-	
+
 	@-rm -f $(OBJS_DLL)
-	@-rm -f $(OBJS_EXT_DLL)
 	@-rm -f $(OBJS)
+	@-rm -f $(BIN_DIR)/test_addon$(DLIB_EXTENSION) $(BIN_DIR)/test_addon.elf
 
 clean-shaders:
 	@-rm -f $(TARGET_SHADERS)

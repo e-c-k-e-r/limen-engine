@@ -83,7 +83,7 @@ LIMEN_LUA_REGISTER_COMPONENT(pod::Transform<>)
 // bound by the Lua C API (native.h), as Sol had them: Transform has no constructor but `new` (Sol's own default)
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeTransform( []{
+	static limen::init::Registration nativeTransform( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Axes>( L, "Axes" )

@@ -1,5 +1,5 @@
 #include <limen/engine/procgen/sky.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/procgen/town_graph.h>
 #include <limen/engine/nav/nav.h>
 #include <limen/utils/mesh/mesh.h>
@@ -405,4 +405,4 @@ void limen::procgen::loadTown( limen::graph::ImportContext& import, const limen:
 	limen::graph::postprocess( import );
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::StaticInitialization townGraphReader( []{ limen::graph::registerReader( { "town" }, limen::procgen::loadTown ); } );
+static limen::init::Registration townGraphReader( []{ limen::graph::registerReader( { "town" }, limen::procgen::loadTown ); } );

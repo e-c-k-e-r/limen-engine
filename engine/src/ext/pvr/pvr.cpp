@@ -5,7 +5,7 @@
 #include <limen/utils/debug/profile.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/io/console.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/spec/window/window.h>
 #if LIMEN_ENV_DREAMCAST
 #include <dc/pvr.h>
@@ -395,7 +395,7 @@ namespace {
 		}
 		return "usage: pvr [shadows <mode> | lighting <mode> | scale <0..1> | skin <every> [<distance>]]";
 	}
-	static limen::StaticInitialization pvrCommand( []{
+	static limen::init::Registration pvrCommand( []{
 		limen::console::registerCommand( "pvr", "The PVR backend: `pvr` (what it holds and its last frame), `pvr shadows off|blob|volumes|projected|maps`, `pvr lighting flat|ambient|directional|vertex`, `pvr scale <0..1>` (a shadow's darkness), `pvr skin <every> [<metres>]` (a skinned model past the metres skinned every so many frames): the next frame's", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string { return ::command( arguments ); } );
 	} );
 }

@@ -43,7 +43,7 @@ LIMEN_LUA_NATIVE_DEFINE( pod, Material )
 // bound by the Lua C API (native.h), as Sol had them: no constructors but Sol's default `new`
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeGraph( []{
+	static limen::init::Registration nativeGraph( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
 			Class<pod::Material>( L, "Material" )

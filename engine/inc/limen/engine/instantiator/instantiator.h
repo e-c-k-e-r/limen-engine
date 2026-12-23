@@ -2,7 +2,7 @@
 
 #include <limen/config.h>
 #include <limen/engine/entity/entity.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/memory/unordered_map.h>
 #include <typeindex>
@@ -36,6 +36,7 @@ namespace limen {
 
 			template<typename T> void add( const limen::stl::string& name, const C& c );
 			void addByType( type_t type, const limen::stl::string& name, const C& c );
+			bool remove( const limen::stl::string& name );
 
 			C& get( const limen::stl::string& name );
 			template<typename T> C& get();
@@ -64,7 +65,10 @@ namespace limen {
 		template<typename T> void registerObject( const limen::stl::string& name );
 		template<typename T> void registerBinding( const limen::stl::string& name );
 		void LIMEN_API registerBehavior( const limen::stl::string& name, const pod::Behavior& );
+		bool LIMEN_API unregisterBehavior( const limen::stl::string& name );
 		void LIMEN_API registerBinding( const limen::stl::string& object, const limen::stl::string& behavior );
+		bool LIMEN_API unregisterBinding( const limen::stl::string& object, const limen::stl::string& behavior );
+		bool LIMEN_API unregisterObject( const limen::stl::string& name );
 
 		bool LIMEN_API hasObject( const limen::stl::string& name, bool byName = true );
 		bool LIMEN_API objectBehaviors( const limen::stl::string& name, limen::stl::vector<limen::stl::string>& out );

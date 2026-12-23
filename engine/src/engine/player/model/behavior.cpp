@@ -7,7 +7,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/ext/openvr/openvr.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 namespace {
@@ -74,5 +74,5 @@ namespace {
 	}
 	// a property change reapplies its settings
 	void changed( limen::Entity& self, const limen::property::Property& ) { ::given( self ); }
-	static limen::StaticInitialization playerModelProperties( []{ limen::property::bind<limen::PlayerModelBehavior::State>( ::changed ); } );
+	static limen::init::Registration playerModelProperties( []{ limen::property::bind<limen::PlayerModelBehavior::State>( ::changed ); } );
 }

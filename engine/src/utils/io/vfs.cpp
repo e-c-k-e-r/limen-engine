@@ -958,7 +958,7 @@ LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "sys:///", 999 );
 #endif
 // what is shipped (read only), as `schemes` lays it out; addons and packs mount over it the same way
 namespace {
-	static limen::StaticInitialization VFS_BASE_ROOT( []{ limen::vfs::mountRoot( VFS_BASE, 100 ); } );
+	static limen::init::Registration VFS_BASE_ROOT( []{ limen::vfs::mountRoot( VFS_BASE, 100 ); } );
 }
 // what the engine writes: its cache, logs, screenshots, saves, recorded demos, the user's settings
 LIMEN_VFS_MOUNT_CPP( limen::vfs::createDiskMount, "user://" VFS_USER, 100 );

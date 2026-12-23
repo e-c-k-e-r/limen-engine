@@ -12,7 +12,7 @@
 #include <limen/utils/math/physics.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cmath>
@@ -165,7 +165,7 @@ namespace {
 		if ( property.changes & PLACE ) limen::MoverBehavior::place( self, m.position );
 		self.wake();
 	}
-	static limen::StaticInitialization moverProperties( []{ limen::property::bind<limen::MoverBehavior::State>( ::changed ); } );
+	static limen::init::Registration moverProperties( []{ limen::property::bind<limen::MoverBehavior::State>( ::changed ); } );
 }
 
 limen::stl::string limen::MoverBehavior::soundRef( const limen::stl::string& ref, const char* state, const char* was ) {
@@ -366,7 +366,7 @@ void limen::MoverBehavior::tick( limen::Object& self ) {
 	advance( self, limen::time::simulation::delta );
 	if ( !::moving( m.run.state ) ) this->sleepAt( limen::scene::SLEEP_MOVER, token ); // until an input or a touch
 }
-static limen::StaticInitialization MoverBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::MoverBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration MoverBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::MoverBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::MoverBehavior::render( limen::Object& self ) {}
 void limen::MoverBehavior::destroy( limen::Object& self ) {}
 #undef this

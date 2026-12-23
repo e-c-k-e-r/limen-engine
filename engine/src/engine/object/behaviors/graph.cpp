@@ -12,7 +12,7 @@
 #include <limen/utils/string/hash.h>
 #include <limen/utils/io/inputs.h>
 #include <limen/utils/debug/draw.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/object/behavior.h>
 #include <limits>
 #include <mutex>
@@ -112,7 +112,7 @@ void limen::GraphBehavior::tick( limen::Object& self ) {
 void limen::GraphBehavior::render( limen::Object& self ) {}
 #undef this
 // the scene skips this tick while it sleeps, limen::scene::registerSleeper
-static limen::StaticInitialization GraphBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::GraphBehavior::tick, limen::scene::SLEEP_GRAPH ); } );
+static limen::init::Registration GraphBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::GraphBehavior::tick, limen::scene::SLEEP_GRAPH ); } );
 
 namespace {
 	ext::json::Value* graphOf( ext::json::Value& json ) { return json.is_object() && json.contains( "graph" ) && json["graph"].is_object() ? &json["graph"] : nullptr; }
@@ -179,7 +179,7 @@ namespace {
 	}
 	// import and export settings shape the model, so a record of the running instance leaves them out
 	limen::property::Binding unrecorded( limen::property::Binding binding ) { binding.recorded = false; return binding; }
-	static limen::StaticInitialization graphProperties( []{
+	static limen::init::Registration graphProperties( []{
 		limen::property::bind( ::unrecorded( { &limen::graph::importerTable(), &::rootsOf<limen::graph::Importer>, nullptr, ::upgradeImporter } ) );
 		// path only: an export reads it from the layers, limen::graph::exportFrom
 		limen::property::bind( ::unrecorded( { &limen::graph::exporterTable(), []( limen::Entity& ) -> void* { return nullptr; }, nullptr, ::upgradeExporter } ) );

@@ -42,7 +42,7 @@ bool limen::drawable::loadsModel( limen::Entity& entity ) {
 	return false;
 }
 namespace {
-	static limen::StaticInitialization drawnProperties( []{
+	static limen::init::Registration drawnProperties( []{
 		limen::property::Binding binding{ &pod::Drawable::Overrides::properties(), []( limen::Entity& entity ) -> void* { return entity.hasComponent<pod::Drawable>() ? (void*) &entity.getComponent<pod::Drawable>().overrides : nullptr; } };
 		binding.recorded = false; // build-time state, not recorded
 		limen::property::bind( binding );

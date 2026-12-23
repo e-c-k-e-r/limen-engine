@@ -902,7 +902,7 @@ namespace {
 	// engine.scenes.lights: defaults for every scene's `light.*` properties
 	limen::ExtSceneBehavior::State& lights() { static limen::ExtSceneBehavior::State metadata; return metadata; }
 	const limen::property::Table& lightsTable() { static const auto table = limen::property::under( limen::ExtSceneBehavior::State::properties(), "light", "lights" ); return table; }
-	static limen::StaticInitialization sceneProperties( []{
+	static limen::init::Registration sceneProperties( []{
 		limen::settings::add( { "engine.scenes.lights", &::lightsTable(), &::lights(), "", {} } );
 		limen::property::bind<limen::ExtSceneBehavior::State>( ::changed, ::upgrade );
 		// `exporter`: the same table a graph's description is read with

@@ -131,8 +131,12 @@ namespace limen {
 			limen::asset::Type type = limen::asset::Type::UNKNOWN;
 			TYPE_HASH_T kind = {}; // the T
 			std::function<bool( limen::asset::Payload& )> load; // into what the payload is for: its object's component, else the map's entry under its filename
+			uint64_t owner = 0; // the init service that registered it (0: the engine), set by registerLoader
 		};
-		bool LIMEN_API registerLoader( const limen::stl::vector<limen::stl::string>& keys, const limen::asset::Loader& ); // (a key reads as more than one kind: the first registered is what it is, when not asked as a kind)
+		// (a key reads as more than one kind: the first registered is what it is, when not asked as a kind). A kind registered again by
+		// another service (an addon's) is read by that one until it is unregistered, and the one before it again after
+		bool LIMEN_API registerLoader( const limen::stl::vector<limen::stl::string>& keys, const limen::asset::Loader& );
+		bool LIMEN_API unregisterLoader( const limen::stl::vector<limen::stl::string>& keys, TYPE_HASH_T kind );
 		const limen::asset::Loader* LIMEN_API loaderOf( const limen::stl::string& filename ); // NULL: none
 		const limen::asset::Loader* LIMEN_API loaderOf( const limen::stl::string& filename, TYPE_HASH_T kind ); // the one that reads it as that kind
 		const limen::asset::Loader* LIMEN_API loaderOf( limen::asset::Type ); // the first of that kind

@@ -155,7 +155,8 @@ namespace limen {
 			std::function<bool( const limen::stl::string& path, const ext::json::Value& json, const limen::stl::string& at, limen::stl::vector<uint8_t>& bytes )> pack;
 			std::function<bool( const limen::stl::string& path, const limen::stl::vector<uint8_t>& bytes, const limen::stl::string& at, ext::json::Value& json )> unpack;
 		};
-		void LIMEN_API registerConverter( const Converter& );
+		size_t LIMEN_API registerConverter( const Converter& ); // its id
+		bool LIMEN_API unregisterConverter( size_t id );
 		// a folder's JSON as pack bytes; false: plain JSON a script reads, kept as is
 		bool LIMEN_API encodeJson( const limen::stl::string& path, const ext::json::Value& json, const limen::stl::string& at, limen::stl::vector<uint8_t>& bytes );
 		// writes a pack back out as a folder, entries as files, packed bytes as JSON; how many were written

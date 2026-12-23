@@ -95,6 +95,29 @@ void limen::instantiator::registerBehavior( const limen::stl::string& name, cons
 	LIMEN_MSG_DEBUG_IN(Engine, "Registered behavior for {} | {}", name, behavior.type.name().str());
 #endif
 }
+bool limen::instantiator::unregisterBehavior( const limen::stl::string& name ) {
+	auto& behaviors = registry().behaviors;
+	auto it = behaviors.find( name );
+	if ( it == behaviors.end() ) return false;
+	const pod::Behavior behavior = it->second;
+	behaviors.erase( it );
+
+	// live entities holding it let it go first, so a later module unload cannot leave their behavior pointers dangling
+	for ( auto* scene : limen::scene::scenes ) if ( scene ) {
+		scene->process( [&]( limen::Entity* entity ) {
+			for ( const auto& attached : entity->getBehaviors() ) {
+				if ( attached.type != behavior.type ) continue;
+				pod::Behavior copy = attached;
+				if ( copy.destroy ) copy.destroy( *entity );
+				break;
+			}
+			pod::Behavior key;
+			key.type = behavior.type;
+			entity->removeBehavior( key );
+		} );
+	}
+	return true;
+}
 void limen::instantiator::registerBinding( const limen::stl::string& object, const limen::stl::string& behavior ) {
 	auto& instantiator = limen::instantiator::objectOf( object );
 	instantiator.behaviors.emplace_back( behavior );
@@ -102,6 +125,17 @@ void limen::instantiator::registerBinding( const limen::stl::string& object, con
 #if LIMEN_INSTANTIATOR_ANNOUNCE
 	LIMEN_MSG_DEBUG_IN(Engine, "Registered binding: {} and {}: {}", object, behavior, instantiator.behaviors.size());
 #endif
+}
+bool limen::instantiator::unregisterBinding( const limen::stl::string& object, const limen::stl::string& behavior ) {
+	auto& objects = registry().objects;
+	if ( !objects.has( object, false ) ) return false;
+	auto& instantiator = objects.get( object );
+	const size_t before = instantiator.behaviors.size();
+	instantiator.behaviors.erase( std::remove( instantiator.behaviors.begin(), instantiator.behaviors.end(), behavior ), instantiator.behaviors.end() );
+	return instantiator.behaviors.size() != before;
+}
+bool limen::instantiator::unregisterObject( const limen::stl::string& name ) {
+	return registry().objects.remove( name );
 }
 
 void limen::instantiator::addObject( TYPE_INDEX_T type, const limen::stl::string& name, const limen::instantiator::Instantiator& instantiator ) {

@@ -1,7 +1,7 @@
 // an instance root's listed regions as a map and the nodes in each, see limen/engine/region/graph.h
 #include <limen/engine/region/graph.h>
 #include <limen/engine/description/description.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -41,7 +41,7 @@ const limen::property::Table& limen::region::Layout::properties() {
 
 namespace {
 	// path only: read from the graph's layers
-	static limen::StaticInitialization regionLayout( []{ limen::property::bind( { &limen::region::Layout::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::init::Registration regionLayout( []{ limen::property::bind( { &limen::region::Layout::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 
 	// cells along x, y, z of the importer's `grid.size`, 0 0 0 for none
 	pod::Vector3ui gridOf( const limen::Object& root ) {

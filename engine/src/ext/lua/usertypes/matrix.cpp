@@ -34,7 +34,7 @@ LIMEN_LUA_REGISTER_COMPONENT(pod::Matrix4f)
 // bound by the Lua C API (native.h), as Sol had it
 namespace {
 	using namespace ext::lua::native;
-	static limen::StaticInitialization nativeMatrix( []{
+	static limen::init::Registration nativeMatrix( []{
 		ext::lua::onInitialization( []{
 			Class<pod::Matrix4f>( ext::lua::state.lua_state(), "Matrix4f" )
 				.method<&binds::index>( "m" )

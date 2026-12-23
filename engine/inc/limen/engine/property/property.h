@@ -237,6 +237,7 @@ namespace limen {
 			bool recorded = true; // false: left out of an entity's record, like a graph description derived from its model
 		};
 		void LIMEN_API bind( const Binding& );
+		bool LIMEN_API unbind( const Table* ); // removes the binding for that table
 		// bound tables, in bind order
 		const limen::stl::vector<Binding>& LIMEN_API bindings();
 		struct Bound { const Binding* binding = nullptr; void* object = nullptr; const Property* property = nullptr; };

@@ -1,7 +1,7 @@
 #if LIMEN_USE_LGS
 #include <limen/engine/asset/asset.h>
 #include "mis_internal.h"
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <cctype>
 
@@ -623,10 +623,10 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	limen::graph::postprocess(import);
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::StaticInitialization misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
+static limen::init::Registration misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
 // one texture of a loaded mission: `mission.mis#texture/<name>`, named as its materials are
 // registered after the graph reader, so a mission without a selector is still a graph
-static limen::StaticInitialization misTextureLoader( []{
+static limen::init::Registration misTextureLoader( []{
 	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "mis" }, []( pod::Image& image, limen::asset::Payload& payload ) {
 		if ( !payload.selector.starts_with( "texture/" ) ) return false;
 		std::shared_ptr<::DarkMission> mission;

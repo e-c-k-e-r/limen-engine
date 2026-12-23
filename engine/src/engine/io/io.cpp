@@ -13,7 +13,7 @@
 #include <limen/utils/camera/camera.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/io/fmt.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <chrono>
@@ -409,7 +409,7 @@ namespace {
 		if ( !hasLinks ) json["io"]["links"] = limen::io::jsonOf( limen::io::linksOf( json["connections"] ) );
 		( (ext::json::base_value&) json ).erase( "connections" );
 	}
-	static limen::StaticInitialization ioProperties( []{ limen::property::bind<limen::io::Links>( &::changed, &::upgrade ); } );
+	static limen::init::Registration ioProperties( []{ limen::property::bind<limen::io::Links>( &::changed, &::upgrade ); } );
 }
 
 const limen::property::Table& limen::io::Links::properties() {

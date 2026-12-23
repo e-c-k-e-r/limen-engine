@@ -56,6 +56,7 @@ namespace limen {
 		// sleepAt( channel, token ) with the token read at the start, until entity.wake()
 		enum SleepChannel : size_t { SLEEP_OBJECT = 0, SLEEP_LUA = 1, SLEEP_AUDIO = 2, SLEEP_LIGHT = 3, SLEEP_GRAPH = 4, SLEEP_NAV = 5, SLEEP_MOVER = 6 }; // (one a behavior an entity has: two of one channel sleep together)
 		void LIMEN_API registerSleeper( void (*tick)( limen::Object& ), size_t channel );
+		bool LIMEN_API unregisterSleeper( void (*tick)( limen::Object& ) );
 
 		Scene& LIMEN_API current();
 		// `map`: what a template's graph loads, a model (its asset) or a file that names one and says more (an import over the scene's)

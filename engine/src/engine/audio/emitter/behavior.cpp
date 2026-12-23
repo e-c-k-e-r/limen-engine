@@ -7,7 +7,7 @@
 #include <limen/engine/asset/asset.h>
 
 #include <mutex>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::AudioEmitterBehavior)
@@ -285,7 +285,7 @@ void limen::AudioEmitterBehavior::tick( limen::Object& self ) {
 	if ( emitter.empty() && !trackActive ) this->sleepAt( limen::scene::SLEEP_AUDIO, token ); else this->stayAwake( limen::scene::SLEEP_AUDIO );
 }
 
-static limen::StaticInitialization AudioEmitterBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::AudioEmitterBehavior::tick, limen::scene::SLEEP_AUDIO ); } );
+static limen::init::Registration AudioEmitterBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::AudioEmitterBehavior::tick, limen::scene::SLEEP_AUDIO ); } );
 void limen::AudioEmitterBehavior::render( limen::Object& self ){}
 void limen::AudioEmitterBehavior::destroy( limen::Object& self ){
 	if ( !this->hasComponent<Spoken>() ) return;
@@ -363,7 +363,7 @@ namespace {
 		self.queueHook( "sound:PlayTrack.%UID%", track );
 		self.wake();
 	}
-	static limen::StaticInitialization audioEmitterProperties( []{ limen::property::bind<limen::AudioEmitterBehavior::State>( ::changed, ::upgrade ); } );
+	static limen::init::Registration audioEmitterProperties( []{ limen::property::bind<limen::AudioEmitterBehavior::State>( ::changed, ::upgrade ); } );
 }
 // its tracks, and the one played on creation
 void limen::AudioEmitterBehavior::loaded( limen::AudioEmitterBehavior::State& m ) {

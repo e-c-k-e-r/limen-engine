@@ -15,7 +15,7 @@
 #include <limen/utils/io/fmt.h>
 #include <limen/ext/vulkan/configuration.h>
 #include <limen/engine/settings/settings.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <limen/ext/openvr/openvr.h>
 #if LIMEN_USE_OPENVR
@@ -1300,7 +1300,7 @@ const limen::property::Table& ext::vulkan::Configuration::properties() {
 }
 
 namespace {
-	static limen::StaticInitialization configurationBlock( []{ limen::settings::add( "engine.ext.vulkan", ext::vulkan::configuration, "vulkan" ); } );
+	static limen::init::Registration configurationBlock( []{ limen::settings::add( "engine.ext.vulkan", ext::vulkan::configuration, "vulkan" ); } );
 
 	// the renderer's settings from engine.ext.vulkan (ext::vulkan::configuration), as it starts
 	void configure( ext::json::Value& ) {

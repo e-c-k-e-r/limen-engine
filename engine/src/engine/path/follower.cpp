@@ -9,7 +9,7 @@
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cmath>
@@ -323,7 +323,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
-	static limen::StaticInitialization followerProperties( []{ limen::property::bind<limen::PathFollowerBehavior::State>( ::changed ); } );
+	static limen::init::Registration followerProperties( []{ limen::property::bind<limen::PathFollowerBehavior::State>( ::changed ); } );
 }
 
 pod::Quaternion<> limen::PathFollowerBehavior::turnOf( float pitch, float yaw, float roll ) {
@@ -546,7 +546,7 @@ void limen::PathFollowerBehavior::tick( limen::Object& self ) {
 	advance( self, limen::time::simulation::delta );
 	if ( !::going( m ) && !m.run.accelerating && m.run.settled ) this->sleepAt( limen::scene::SLEEP_MOVER, token ); // until an input; an entity is never also a Mover
 }
-static limen::StaticInitialization PathFollowerBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::PathFollowerBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+static limen::init::Registration PathFollowerBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::PathFollowerBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::PathFollowerBehavior::render( limen::Object& self ) {}
 void limen::PathFollowerBehavior::destroy( limen::Object& self ) {
 	auto& m = this->getComponent<State>();

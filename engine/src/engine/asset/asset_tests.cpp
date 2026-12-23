@@ -7,6 +7,7 @@
 #include <limen/engine/scene/scene.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/tests/tests.h>
+#include <limen/utils/init/init.h>
 #include <filesystem>
 
 TEST(Asset_AKindIsFoundByItsNameThenItsExtension, {
@@ -23,6 +24,23 @@ TEST(Asset_AKindIsFoundByItsNameThenItsExtension, {
 	EXPECT_TRUE( limen::asset::resolveToPayload( "sounds/a.ogg" ).type == limen::asset::Type::AUDIO );
 	const auto* first = limen::asset::loaderOf( limen::asset::Type::IMAGE );
 	EXPECT_TRUE( first && first->kind == TYPE_HASH(pod::Image) );
+})
+
+// a service's (an addon's) loader of a kind is read over the engine's until it goes, and the engine's again after
+TEST(Asset_AServicesLoaderOfAKindIsReadUntilItGoes, {
+	const auto* engine = limen::asset::loaderOf( "a.png", TYPE_HASH(pod::Image) );
+	EXPECT_TRUE( engine != NULL && engine->owner == 0 );
+	limen::init::Service service( "test:Asset.Loader" );
+	service.add(
+		[]{ limen::asset::registerLoader( { "png" }, limen::asset::Loader{ limen::asset::Type::IMAGE, TYPE_HASH(pod::Image), []( limen::asset::Payload& ){ return false; } } ); },
+		[]{ limen::asset::unregisterLoader( { "png" }, TYPE_HASH(pod::Image) ); } );
+	auto handle = limen::init::install( std::move( service ) );
+	const auto* over = limen::asset::loaderOf( "a.png", TYPE_HASH(pod::Image) );
+	EXPECT_TRUE( over != NULL && over->owner == handle.id );
+	EXPECT_TRUE( limen::asset::loaderOf( "a.png" ) == over ); // (asked as nothing, too)
+	EXPECT_TRUE( limen::init::remove( handle ) );
+	const auto* back = limen::asset::loaderOf( "a.png", TYPE_HASH(pod::Image) );
+	EXPECT_TRUE( back != NULL && back->owner == 0 );
 })
 
 TEST(Asset_TheFrontDoorReadsAFileOnceAsWhatItIs, {

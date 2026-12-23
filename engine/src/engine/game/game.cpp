@@ -6,7 +6,7 @@
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 
@@ -32,7 +32,7 @@ const limen::property::Table& pod::Game::properties() {
 }
 namespace {
 	// path only: read from a scene's description as New Game lists it
-	static limen::StaticInitialization playableProperties( []{
+	static limen::init::Registration playableProperties( []{
 		limen::property::bind( { .table = &pod::Playable::properties(), .of = []( limen::Entity& ) -> void* { return nullptr; }, .recorded = false } );
 	} );
 

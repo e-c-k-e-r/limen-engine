@@ -1,6 +1,6 @@
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/bsp.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/settings/settings.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/ext/valve/vtf.h>
@@ -44,7 +44,7 @@ namespace {
 			return table;
 		}
 	} valveSettings;
-	static limen::StaticInitialization valveBlock( []{ limen::settings::add( "engine.ext.valve", ::valveSettings ); } );
+	static limen::init::Registration valveBlock( []{ limen::settings::add( "engine.ext.valve", ::valveSettings ); } );
 }
 
 namespace ext {
@@ -2699,5 +2699,5 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	limen::graph::postprocess( import );
 }
 // the reader for limen::graph::load and the asset system
-static limen::StaticInitialization bspGraphReader( []{ limen::graph::registerReader( { "bsp" }, ext::valve::loadBsp ); } );
+static limen::init::Registration bspGraphReader( []{ limen::graph::registerReader( { "bsp" }, ext::valve::loadBsp ); } );
 #endif

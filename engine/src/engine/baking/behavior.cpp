@@ -11,7 +11,7 @@
 #include "../scene/ext_behavior.h"
 #include "../light/behavior.h"
 #include <limen/utils/time/time.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 #include <limen/engine/record/entity.h>
 #include <limits>
@@ -221,7 +221,7 @@ namespace {
 		if ( json.contains( "graph" ) && json["graph"].is_object() && json["graph"].contains( "baking" ) ) ::upgradeOf( json["graph"]["baking"] );
 	}
 	// a root's baker reads its `graph.baking`, present whether it bakes or not, see limen::graph::instantiate; any other baker its own `baking`
-	static limen::StaticInitialization bakingProperties( []{
+	static limen::init::Registration bakingProperties( []{
 		using State = limen::BakingBehavior::State;
 		// settings, not recorded
 		limen::property::Binding own{ &State::properties(), []( limen::Entity& e ) -> void* { return e.hasComponent<State>() && !e.hasComponent<limen::graph::Instance>() ? (void*) &e.getComponent<State>() : nullptr; }, nullptr, ::upgrade };

@@ -6,7 +6,7 @@
 
 #define LIMEN_LUA_REGISTER_USERTYPE_BEGIN(type) \
 namespace {\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		ext::lua::onInitialization( []{\
 			limen::stl::string name = LIMEN_NS_GET_LAST(type);\
 			auto usertype = ext::lua::state.new_usertype<type>(name);
@@ -30,7 +30,7 @@ namespace sol {\
 
 #define LIMEN_LUA_REGISTER_USERTYPE(type, ...) \
 namespace {\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		ext::lua::onInitialization( []{\
 			ext::lua::state.new_usertype<type>(LIMEN_NS_GET_LAST(type), __VA_ARGS__);\
 			ext::lua::componentGetters[LIMEN_NS_REMOVE_FIRST(type)] = &ext::lua::getComponent<type>;\
@@ -40,7 +40,7 @@ namespace {\
 }
 #define LIMEN_LUA_REGISTER_COMPONENT(type, ...) \
 namespace {\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		ext::lua::onInitialization( []{\
 			ext::lua::componentGetters[LIMEN_NS_REMOVE_FIRST(type)] = &ext::lua::getComponent<type>;\
 			ext::lua::componentCheckers[LIMEN_NS_REMOVE_FIRST(type)] = &ext::lua::hasComponent<type>;\
@@ -49,7 +49,7 @@ namespace {\
 }
 #define LIMEN_LUA_REGISTER_USERTYPE_AND_COMPONENT(type, ...) \
 namespace {\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		ext::lua::onInitialization( []{\
 			ext::lua::state.new_usertype<type>(LIMEN_NS_GET_LAST(type), __VA_ARGS__);\
 			ext::lua::componentGetters[LIMEN_NS_REMOVE_FIRST(type)] = &ext::lua::getComponent<type>;\
@@ -65,7 +65,7 @@ namespace {\
 
 #define LIMEN_LUA_REGISTER_ENUM(type, ...) \
 namespace {\
-	static limen::StaticInitialization TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
+	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		ext::lua::onInitialization( []{\
 			ext::lua::state.new_enum(LIMEN_NS_GET_LAST(type), __VA_ARGS__);\
 		});\

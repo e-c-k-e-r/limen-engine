@@ -44,7 +44,3 @@ $(EX_DLL): $(OBJS_DLL)
 	@echo -n $(CC) > "./bin/exe/default/cc"
 	$(if $(RENDERER),@echo -n $(RENDERER) > "./bin/exe/default/renderer")
 
-$(EXT_EX_DLL): FLAGS += -DEXT_EXPORTS
-$(EXT_EX_DLL): $(EX_DLL) $(OBJS_EXT_DLL)
-	$(CXX) $(FLAGS) -shared -Wl,-soname,$(BASE_EXT_DLL)$(DLIB_EXTENSION) $(OBJS_EXT_DLL) $(EXT_LIBS) $(EXT_INCS) $(EXT_LINKS) -o $(EXT_EX_DLL)
-	cp $(EXT_EX_DLL) $(EXT_IM_DLL)

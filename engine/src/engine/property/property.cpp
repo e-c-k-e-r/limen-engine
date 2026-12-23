@@ -190,6 +190,14 @@ void limen::property::bind( const limen::property::Binding& binding ) {
 	for ( auto& b : ::bindings() ) if ( b.table == binding.table ) { b = binding; return; }
 	::bindings().emplace_back( binding );
 }
+bool limen::property::unbind( const limen::property::Table* table ) {
+	if ( !table ) return false;
+	auto& list = ::bindings();
+	auto it = std::find_if( list.begin(), list.end(), [&]( const limen::property::Binding& b ){ return b.table == table; } );
+	if ( it == list.end() ) return false;
+	list.erase( it );
+	return true;
+}
 limen::stl::vector<limen::property::Bound> limen::property::of( limen::Entity& entity ) {
 	limen::stl::vector<Bound> out;
 	for ( const auto& b : ::bindings() ) if ( void* object = b.of( entity ) ) out.push_back( { &b, object, NULL } );

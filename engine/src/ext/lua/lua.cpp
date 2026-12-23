@@ -1,6 +1,8 @@
 #include <limen/utils/debug/profile.h>
 #include <limen/ext/lua/lua.h>
 
+#include <algorithm>
+
 #if LIMEN_USE_LUA
 
 bool ext::lua::enabled = true;
@@ -23,6 +25,7 @@ limen::stl::unordered_map<limen::stl::string, limen::stl::string> ext::lua::modu
 #include <limen/engine/settings/settings.h>
 #include <limen/engine/game/game.h>
 #include <limen/engine/save/save.h>
+#include <limen/engine/addon/addon.h>
 #include <limen/ext/lua/io.h>
 #include <limen/ext/lua/hook.h>
 #include <limen/ext/lua/properties.h>
@@ -167,13 +170,55 @@ std::optional<sol::table> ext::lua::decode(const ext::json::Value& json) {
 sol::object ext::lua::fromJson( const ext::json::Value& json ) { return ::decodeNode( json ); }
 ext::json::Value ext::lua::toJson( const sol::object& object ) { return ::encodeNode( object ); }
 
-limen::stl::vector<std::function<void()>>* ext::lua::onInitializationFunctions = NULL;
-void ext::lua::onInitialization( const std::function<void()>& function ) {
+limen::stl::vector<ext::lua::OnInitialization>* ext::lua::onInitializationFunctions = NULL;
+limen::stl::vector<ext::lua::OnBeforeMain>* ext::lua::beforeMainFunctions = NULL;
+size_t ext::lua::onInitialization( const std::function<void()>& function, const std::function<void()>& undo ) {
+	static size_t next = 1;
 	if ( !ext::lua::onInitializationFunctions ) {
-		ext::lua::onInitializationFunctions = new limen::stl::vector<std::function<void()>>;
+		ext::lua::onInitializationFunctions = new limen::stl::vector<ext::lua::OnInitialization>;
 	}
 	auto& functions = *ext::lua::onInitializationFunctions;
-	functions.emplace_back(function);
+	const size_t id = next++;
+	functions.push_back( OnInitialization{ id, function, undo, false } );
+	return id;
+}
+bool ext::lua::offInitialization( size_t id ) {
+	if ( !ext::lua::onInitializationFunctions ) return false;
+	auto& functions = *ext::lua::onInitializationFunctions;
+	auto it = std::find_if( functions.begin(), functions.end(), [&]( const auto& entry ){ return entry.id == id; } );
+	if ( it == functions.end() ) return false;
+	std::function<void()> undo;
+	if ( it->ran ) {
+		if ( !it->undo ) return false; // already run and nothing to undo it with
+		undo = it->undo;
+	}
+	functions.erase( it );
+	if ( undo ) undo();
+	return true;
+}
+size_t ext::lua::onBeforeMain( const std::function<void()>& function, const std::function<void()>& undo ) {
+	static size_t next = 1; // (the two lists' ids are independent)
+	if ( !ext::lua::beforeMainFunctions ) {
+		ext::lua::beforeMainFunctions = new limen::stl::vector<ext::lua::OnBeforeMain>;
+	}
+	auto& functions = *ext::lua::beforeMainFunctions;
+	const size_t id = next++;
+	functions.push_back( OnBeforeMain{ id, function, undo, false } );
+	return id;
+}
+bool ext::lua::offBeforeMain( size_t id ) {
+	if ( !ext::lua::beforeMainFunctions ) return false;
+	auto& functions = *ext::lua::beforeMainFunctions;
+	auto it = std::find_if( functions.begin(), functions.end(), [&]( const auto& entry ){ return entry.id == id; } );
+	if ( it == functions.end() ) return false;
+	std::function<void()> undo;
+	if ( it->ran ) {
+		if ( !it->undo ) return false; // already run and nothing to undo it with
+		undo = it->undo;
+	}
+	functions.erase( it );
+	if ( undo ) undo();
+	return true;
 }
 
 
@@ -355,12 +400,15 @@ namespace binds {
 		}
 		sol::object get( const limen::stl::string& name ) { return ::decodeNode( limen::settings::get( name ) ); }
 		sol::object fallback( const limen::stl::string& name ) { return ::decodeNode( limen::settings::fallback( name ) ); }
+		// engine.addons is the add-on manager's (the native libraries the user trusts), not a script's to write
+		bool managers( const limen::stl::string& name ) { return name == "engine" || name == "engine.addons" || name.starts_with( "engine.addons." ); }
 		limen::stl::string set( const limen::stl::string& name, sol::object value ) {
+			if ( managers( name ) ) return "engine.addons is the add-on manager's";
 			ext::json::Value json = ::encodeNode( value );
 			whole( json );
 			return limen::settings::set( name, json );
 		}
-		void reset( const limen::stl::string& name ) { limen::settings::reset( name ); }
+		void reset( const limen::stl::string& name ) { if ( !managers( name ) ) limen::settings::reset( name ); }
 		bool changed( const limen::stl::string& name ) { return limen::settings::changed( name ); }
 	}
 	// a list of described structs as plain tables, by their property table
@@ -390,6 +438,17 @@ namespace binds {
 		sol::table list() { return described( limen::save::list() ); }
 		limen::stl::string status() { return limen::save::status(); }
 	}
+	namespace addon {
+		sol::table list() { return described( limen::addon::list() ); }
+		void refresh() { limen::addon::refresh(); }
+		bool load( const limen::stl::string& name ) { return limen::addon::load( name ); }
+		bool unload( const limen::stl::string& name ) { return limen::addon::unload( name ); }
+		bool reload( const limen::stl::string& name ) { return limen::addon::reload( name ); }
+		bool enable( const limen::stl::string& name ) { return limen::addon::enable( name ); }
+		bool disable( const limen::stl::string& name ) { return limen::addon::disable( name ); }
+		bool enabled( const limen::stl::string& name ) { return limen::addon::enabled( name ); }
+		limen::stl::string refused() { return limen::addon::refused(); }
+	}
 	namespace os {
 		limen::stl::string arch() {
 			return LIMEN_ENV;
@@ -404,18 +463,21 @@ namespace {
 void ext::lua::initialize() {
 	if ( !ext::lua::enabled ) return;
 
+	// a script (a map's, a pack's, an addon's) reaches the engine through its tables and nothing past them: no native code (ffi, package's
+	// loaders), no file read past the VFS (dofile, loadfile), and no bytecode, which LuaJIT runs unchecked (load and loadstring read text)
 	state.open_libraries(
 		 sol::lib::base
-		,sol::lib::package
 		,sol::lib::table
 		,sol::lib::math
 		,sol::lib::string
 		,sol::lib::bit32
-#if LIMEN_USE_LUAJIT
-		,sol::lib::ffi
-		,sol::lib::jit
-#endif
 	);
+	state.script( R"(
+		local load_ = load
+		load = function( chunk, name, mode, env ) return load_( chunk, name, "t", env ) end
+		loadstring = function( text, name ) return load_( text, name, "t" ) end
+		dofile, loadfile = nil, nil
+	)", "=sandbox" );
 
 	// load modules
 	for ( auto pair : modules ) {
@@ -425,19 +487,19 @@ void ext::lua::initialize() {
 			limen::stl::string code;
 			if ( limen::io::readAsString(code, script) ) {
 				// Pass 'script' as the chunk name so your modules also have proper error tracing!
-				state.require_script(name, code, true, script);
+				state.require_script(name, code, true, script, sol::load_mode::text);
 			} else {
 				LIMEN_MSG_ERROR("Lua: failed to load module via VFS: {}", script);
 			}
 		} else {
-			state.require_script(name, script, true);
+			state.require_script(name, script, true, sol::detail::default_chunk_name(), sol::load_mode::text);
 		}
 	}
 
 	// load on-initialization defines
 	if ( ext::lua::onInitializationFunctions ) {
 		auto& functions = *ext::lua::onInitializationFunctions;
-		for ( auto& function : functions ) function();
+		for ( auto& entry : functions ) if ( entry.function ) { entry.function(); entry.ran = true; }
 	}
 	
 	// `hook` table
@@ -557,6 +619,19 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::save::list>( save, "list" );
 		ext::lua::native::set<&::binds::save::status>( save, "status" );
 	}
+	// `addon` table
+	{
+		auto addon = state["addon"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::addon::list>( addon, "list" );
+		ext::lua::native::set<&::binds::addon::refresh>( addon, "refresh" );
+		ext::lua::native::set<&::binds::addon::load>( addon, "load" );
+		ext::lua::native::set<&::binds::addon::unload>( addon, "unload" );
+		ext::lua::native::set<&::binds::addon::reload>( addon, "reload" );
+		ext::lua::native::set<&::binds::addon::enable>( addon, "enable" );
+		ext::lua::native::set<&::binds::addon::disable>( addon, "disable" );
+		ext::lua::native::set<&::binds::addon::enabled>( addon, "enabled" );
+		ext::lua::native::set<&::binds::addon::refused>( addon, "refused" );
+	}
 	// `os` table
 	{
 		auto os = state["os"].get_or_create<sol::table>();
@@ -569,6 +644,11 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&limen::inputs::analog>( inputs, "analog" );
 		ext::lua::native::set<&limen::inputs::analog2>( inputs, "analog2" );
 	}
+	// after the global tables are made, before the main script: addon scripts and other callbacks that need them
+	if ( ext::lua::beforeMainFunctions ) {
+		auto& functions = *ext::lua::beforeMainFunctions;
+		for ( auto& entry : functions ) if ( entry.function ) { entry.function(); entry.ran = true; }
+	}
 	run(main);
 }
 bool ext::lua::run( const limen::stl::string& s, bool safe ) {
@@ -578,7 +658,7 @@ bool ext::lua::run( const limen::stl::string& s, bool safe ) {
 		vfs_reader reader(resolved);
 
 		limen::stl::string chunkname = "@" + resolved;
-		sol::load_result loaded = state.load(vfs_reader::read, &reader, chunkname.c_str());
+		sol::load_result loaded = state.load(vfs_reader::read, &reader, chunkname.c_str(), sol::load_mode::text);
 
 		if ( !loaded.valid() ) {
 			sol::error err = loaded;
@@ -601,14 +681,14 @@ bool ext::lua::run( const limen::stl::string& s, bool safe ) {
 	// is string with lua
 	} else {
 		if ( safe ) {
-			auto result = state.safe_script( s, sol::script_pass_on_error );
+			auto result = state.safe_script( s, sol::script_pass_on_error, sol::detail::default_chunk_name(), sol::load_mode::text );
 			if ( !result.valid() ) {
 				sol::error err = result;
 				LIMEN_MSG_ERROR("{}", err.what());
 				return false;
 			}
 		} else {
-			state.script( s );
+			state.script( s, sol::detail::default_chunk_name(), sol::load_mode::text );
 		}
 	}
 	return true;
@@ -632,7 +712,7 @@ bool ext::lua::run( const ext::lua::Script& s, bool safe ) {
 		vfs_reader reader(resolved);
 
 		limen::stl::string chunkname = "@" + resolved;
-		sol::load_result loaded = state.load(vfs_reader::read, &reader, chunkname.c_str());
+		sol::load_result loaded = state.load(vfs_reader::read, &reader, chunkname.c_str(), sol::load_mode::text);
 
 		if ( !loaded.valid() ) {
 			sol::error err = loaded;
@@ -658,14 +738,14 @@ bool ext::lua::run( const ext::lua::Script& s, bool safe ) {
 	// is string with lua
 	} else {
 		if ( safe ) {
-			auto result = state.safe_script( s.file, s.env, sol::script_pass_on_error );
+			auto result = state.safe_script( s.file, s.env, sol::script_pass_on_error, sol::detail::default_chunk_name(), sol::load_mode::text );
 			if ( !result.valid() ) {
 				sol::error err = result;
 				LIMEN_MSG_ERROR("{}", err.what());
 				return false;
 			}
 		} else {
-			state.script( s.file, s.env );
+			state.script( s.file, s.env, sol::detail::default_chunk_name(), sol::load_mode::text );
 		}
 	}
 	return true;
@@ -674,6 +754,10 @@ void ext::lua::terminate() {
 	if ( ext::lua::onInitializationFunctions ) {
 		delete ext::lua::onInitializationFunctions;
 		ext::lua::onInitializationFunctions = NULL;
+	}
+	if ( ext::lua::beforeMainFunctions ) {
+		delete ext::lua::beforeMainFunctions;
+		ext::lua::beforeMainFunctions = NULL;
 	}
 }
 #endif

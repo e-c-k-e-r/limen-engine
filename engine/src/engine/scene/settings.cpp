@@ -1,7 +1,7 @@
 // the scenes' settings: engine.scenes, .rt and .gi as blocks of limen::settings
 #include <limen/engine/scene/settings.h>
 #include <limen/engine/settings/settings.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 LIMEN_API limen::scene::Settings limen::scene::settings;
 
@@ -88,7 +88,7 @@ const limen::property::Table& limen::scene::Settings::Gi::Glossy::properties() {
 }
 
 namespace {
-	static limen::StaticInitialization settingsBlocks( []{
+	static limen::init::Registration settingsBlocks( []{
 		auto& settings = limen::scene::settings;
 		limen::settings::add( { "engine.scenes", &limen::scene::Settings::properties(), &settings, "", {} } );
 		limen::settings::add( { "engine.scenes.rt", &limen::scene::Settings::rtProperties(), &settings, "vulkan", {} } );

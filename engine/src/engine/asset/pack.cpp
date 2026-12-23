@@ -7,7 +7,7 @@
 #include <limen/utils/io/file.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/string/ext.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/serialize/serializer.h>
 #if LIMEN_USE_LZ4
 	#include <limen/ext/lz4/lz4.h>
@@ -215,13 +215,27 @@ size_t limen::pack::Writer::addFolder( const limen::stl::string& folder ) {
 }
 
 namespace {
-	limen::stl::vector<limen::pack::Converter>& converters() { static limen::stl::vector<limen::pack::Converter> list; return list; }
+	struct Converters {
+		limen::stl::vector<std::pair<size_t, limen::pack::Converter>> list;
+		size_t next = 1;
+	};
+	Converters& converters() { static auto* list = new Converters; return *list; }
 }
-void limen::pack::registerConverter( const Converter& converter ) { ::converters().emplace_back( converter ); }
+size_t limen::pack::registerConverter( const Converter& converter ) {
+	auto& c = ::converters();
+	const size_t id = c.next++;
+	c.list.emplace_back( id, converter );
+	return id;
+}
+bool limen::pack::unregisterConverter( size_t id ) {
+	auto& c = ::converters();
+	for ( auto it = c.list.begin(); it != c.list.end(); ++it ) if ( it->first == id ) { c.list.erase( it ); return true; }
+	return false;
+}
 bool limen::pack::encodeJson( const limen::stl::string& path, const ext::json::Value& json, const limen::stl::string& at, limen::stl::vector<uint8_t>& bytes ) {
 	if ( !ext::json::isObject( json ) ) return false;
 	if ( path == "pack.json" ) { Manifest manifest; limen::property::load( Manifest::properties(), &manifest, json ); bytes = bytesOf( manifest ); return true; }
-	for ( const auto& converter : ::converters() ) if ( converter.pack && converter.pack( path, json, at, bytes ) ) return true;
+	for ( const auto& [ id, converter ] : ::converters().list ) if ( converter.pack && converter.pack( path, json, at, bytes ) ) return true;
 	return false;
 }
 size_t limen::pack::unpack( const limen::stl::string& file, const limen::stl::string& folder ) {
@@ -239,7 +253,7 @@ size_t limen::pack::unpack( const limen::stl::string& file, const limen::stl::st
 			if ( entry.path == "pack.json" ) {
 				Manifest manifest;
 				if ( ::manifestFrom( bytes, manifest ) ) limen::property::save( Manifest::properties(), &manifest, json ), asJson = true;
-			} else for ( const auto& converter : ::converters() ) if ( converter.unpack && converter.unpack( entry.path, bytes, file + "/" + entry.path, json ) ) { asJson = true; break; } // read in place: its relative names resolve there
+			} else for ( const auto& [ id, converter ] : ::converters().list ) if ( converter.unpack && converter.unpack( entry.path, bytes, file + "/" + entry.path, json ) ) { asJson = true; break; } // read in place: its relative names resolve there
 			if ( !asJson ) { LIMEN_MSG_ERROR( "{}: {} is bytes nothing reads as JSON", file, entry.path ); continue; }
 		} else if ( entry.format == Format::MSGPACK ) {
 			ext::json::DecodingSettings settings;
@@ -837,7 +851,7 @@ namespace {
 		auto* container = containerAt( limen::io::normalize( prefix + relative.substr( 0, at + 5 ) ) );
 		return container && container->reader ? &container->mount : NULL;
 	}
-	static limen::StaticInitialization Containers( []{ limen::vfs::container = ::resolveContainer; } );
+	static limen::init::Registration Containers( []{ limen::vfs::container = ::resolveContainer; } );
 }
 
 std::shared_ptr<limen::pack::Reader> limen::pack::containerOf( const limen::stl::string& uri ) {
@@ -1010,7 +1024,7 @@ namespace {
 		}
 		return "pack <folder> <file> | pack unpack <file> [folder] | pack list <file> | pack strip <file|folder> [dreamcast]";
 	}
-	static limen::StaticInitialization PackCommand( []{
+	static limen::init::Registration PackCommand( []{
 		limen::console::registerCommand( "pack", "pack <folder> <file> | pack unpack <file> [folder] | pack list <file> | pack strip <file|folder> [dreamcast] (what the Dreamcast never reads left out)", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string { return command( arguments ); });
 	});
 }

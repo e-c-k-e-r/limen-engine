@@ -5,7 +5,7 @@
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
-#include <limen/utils/singletons/pre_main.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <tuple>
@@ -26,7 +26,7 @@ namespace {
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
-	static limen::StaticInitialization counterProperties( []{ limen::property::bind<limen::CounterBehavior::State>( ::changed ); } );
+	static limen::init::Registration counterProperties( []{ limen::property::bind<limen::CounterBehavior::State>( ::changed ); } );
 }
 
 // Source's UpdateOutValue: a hit fires once on reaching a bound until it leaves; OnChangedFrom* on leaving one
