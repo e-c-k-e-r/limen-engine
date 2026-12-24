@@ -51,7 +51,7 @@ namespace limen {
 				limen::stl::string intro;
 				float epsilon = 0.0001f;
 				pod::Vector2f fade = {};
-				float prevTime = 0.0f;
+				float prevTime = 0.0f; // its time at the last tick: back means its stream began it again
 
 				bool active = false;
 			};

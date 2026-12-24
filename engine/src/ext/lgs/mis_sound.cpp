@@ -1,6 +1,6 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
-#include "../../engine/audio/song/behavior.h"
+#include "../../engine/audio/music/behavior.h"
 #include <limen/utils/string/ext.h>
 #include <limen/engine/sound/sound.h>
 
@@ -251,30 +251,29 @@ namespace impl {
 				missionSong = limen::stl::string(songData, strnlen(songData, readLen));
 			}
 		}
-		// limen::SongBehavior's `music`: the mission's song, the theme markers, the songs
+		// limen::MusicBehavior's `music`: the mission's song, its theme markers as zones, the songs
 		builder.set( "music.song", missionSong );
 
 		// theme markers: ambient sounds with AmbientHacked flag 16
-		limen::stl::vector<limen::SongBehavior::Marker> markers;
+		limen::stl::vector<limen::MusicBehavior::Zone> zones;
 		for ( size_t other = 0; other < model.nodes.size(); ++other ) {
 			auto object = ctx.nodeObjects.find( other );
 			if ( object == ctx.nodeObjects.end() || !object->second.ambient || !( object->second.ambient->flags & 16 ) ) continue;
-			auto& marker = markers.emplace_back();
-			marker.position = limen::graph::localOf( import, (int32_t) other ).position;
-			marker.radius = object->second.ambient->radius;
-			marker.theme = object->second.ambient->schema;
+			auto& zone = zones.emplace_back();
+			zone.position = limen::graph::localOf( import, (int32_t) other ).position;
+			zone.radius = object->second.ambient->radius;
+			zone.theme = object->second.ambient->schema;
 		}
-		if ( !markers.empty() ) builder.set( "music.markers", markers );
+		if ( !zones.empty() ) builder.set( "music.zones", zones );
 
 		// the game's song as the player's
 		const auto eventOf = []( const impl::SongEvent& from ) {
-			limen::SongBehavior::Event event;
-			event.event = from.eventString;
-			event.flags = from.flags;
-			for ( const auto& to : from.gotos ) event.gotos.emplace_back( limen::SongBehavior::Goto{ to.sectionIndex, to.probability } );
+			limen::MusicBehavior::Event event;
+			event.event = from.eventString.empty() ? limen::stl::string( "begin" ) : from.eventString; // the game's "": as a section begins
+			for ( const auto& to : from.gotos ) event.gotos.emplace_back( limen::MusicBehavior::Goto{ to.sectionIndex, to.probability } );
 			return event;
 		};
-		limen::stl::map<limen::stl::string, limen::SongBehavior::Song> songs;
+		limen::stl::map<limen::stl::string, limen::MusicBehavior::Song> songs;
 		for ( const auto& sncPath : songFiles ) {
 			limen::stl::vector<uint8_t> sncBuf;
 			impl::Song song;
@@ -295,10 +294,12 @@ namespace impl {
 			for ( const auto& event : song.globalEvents ) played.events.emplace_back( eventOf( event ) );
 			for ( const auto& from : song.sections ) {
 				auto& section = played.sections.emplace_back();
-				section.id = (int32_t) std::strtol( from.id.c_str(), nullptr, 10 ); // the game stores it as text
-				section.volume = (float) from.volume;
-				section.loops = (uint32_t) std::max( 0, from.loopCount );
-				for ( const auto& sample : from.samples ) section.samples.emplace_back( sample.name );
+				section.plays = (uint32_t) std::max( 0, from.loopCount );
+				// its first sample, as the game's player plays it: songs/<sample>.wav of the game's sounds
+				if ( !from.samples.empty() ) {
+					section.sound = "SND://songs/" + limen::string::lowercase( from.samples.front().name );
+					if ( !section.sound.ends_with( ".wav" ) ) section.sound += ".wav";
+				}
 				for ( const auto& event : from.events ) section.events.emplace_back( eventOf( event ) );
 			}
 		}
@@ -306,7 +307,7 @@ namespace impl {
 		if ( !songs.empty() ) {
 			builder.set( "music.songs", songs );
 			builder.behavior( "AudioEmitterBehavior" );
-			builder.behavior( "SongBehavior" );
+			builder.behavior( "MusicBehavior" );
 		}
 	}
 	// the mission's schemas as `sound.schemas` for limen::sound's `schema:` and `tags:`: volume from millibels,

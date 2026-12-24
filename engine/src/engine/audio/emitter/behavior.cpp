@@ -211,11 +211,20 @@ void limen::AudioEmitterBehavior::tick( limen::Object& self ) {
 					float end = source.clip->info.duration;
 
 					bool fileChanged = !source.clip->filename.empty() && source.clip->filename != metadata.current; // a clip without a file was never read, muted: not a change
-					bool timerWrapped = (metadata.tracks.count(metadata.current) && !metadata.tracks[metadata.current].active && current < 1.0f);
+					// its stream began a queued copy of what ended: its time went back
+					bool again = false;
+					if ( auto last = metadata.tracks.find( metadata.current ); last != metadata.tracks.end() ) {
+						again = !last->second.active && current < last->second.prevTime;
+						last->second.prevTime = current;
+					}
 
-					if ( fileChanged || timerWrapped ) {
+					// a track it went on into ends as early as one it was asked to play
+					if ( fileChanged || again ) {
 						metadata.current = source.clip->filename;
-						metadata.tracks[metadata.current].active = true;
+						auto [ followed, fresh ] = metadata.tracks.try_emplace( metadata.current );
+						if ( fresh ) { followed->second.filename = metadata.current; followed->second.epsilon = metadata.audio.epsilon; }
+						followed->second.active = true;
+						followed->second.prevTime = current;
 					}
 
 					if ( metadata.tracks.count( metadata.current ) > 0 ) {
