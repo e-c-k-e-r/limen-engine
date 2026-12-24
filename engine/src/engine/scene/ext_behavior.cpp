@@ -492,9 +492,41 @@ namespace {
 		auto& metadata = this->getComponent<limen::ExtSceneBehavior::State>();
 		auto& entities = lights.entities;
 		constexpr uint32_t MODE_SPLIT = 0;
-		// `light.max` caps lit lights; off ones are in the buffer too, up to the shaders' per-tile list
-		size_t active = 0;
-		const auto room = [&]( float power ) { return metadata.lights.size() < 256 && ( power <= 0.0f || active < metadata.light.max ); };
+		// a point light's 6 views are one cube entry, or deprecated 6 2D maps; else one entry per view
+		const auto viewsOf = [&]( const SceneLight& info ) { return info.map ? info.entity->getComponent<limen::LightBehavior::State>().map.views : 1u; };
+		const auto typeMapOf = [&]( const SceneLight& info, uint32_t views ) { return info.map && metadata.shadow.typeMap > MODE_SPLIT && views == 6 ? metadata.shadow.typeMap : MODE_SPLIT; };
+		const auto entriesOf = [&]( const SceneLight& info ) { const uint32_t views = viewsOf( info ); return typeMapOf( info, views ) > MODE_SPLIT ? 1u : views; };
+
+		// an entry a slot, lit or not, up to the shaders' per-tile list: the still lights in their order, then the moving ones, whose slots are kept for them
+		constexpr size_t SLOTS = 256;
+		limen::stl::vector<uint8_t> placed( entities.size(), 0 ), lit( entities.size(), 0 );
+		{
+			size_t moving = 0, used = 0;
+			for ( const auto& info : entities ) if ( info.type <= 0 ) moving += entriesOf( info );
+			for ( size_t i = 0; i < entities.size(); ++i ) {
+				const size_t entries = entriesOf( entities[i] ), kept = entities[i].type <= 0 ? 0 : moving;
+				if ( used + entries + kept > SLOTS ) continue;
+				placed[i] = 1;
+				used += entries;
+			}
+		}
+		// lit: `light.max` entries, of the lights nearest the player (suns and global ones first); the rest stay in their slots at no power, the GI grid's masks are the slots'
+		{
+			limen::stl::vector<size_t> order;
+			for ( size_t i = 0; i < entities.size(); ++i ) if ( placed[i] && entities[i].intensity > 0.0f ) order.emplace_back( i );
+			const auto everywhere = [&]( const SceneLight& info ) { return info.global || std::abs( info.type ) == limen::LightBehavior::DIRECTIONAL; };
+			std::stable_sort( order.begin(), order.end(), [&]( size_t a, size_t b ) {
+				if ( everywhere( entities[a] ) != everywhere( entities[b] ) ) return everywhere( entities[a] );
+				return entities[a].distance < entities[b].distance;
+			} );
+			size_t left = metadata.light.max;
+			for ( const auto i : order ) {
+				const size_t entries = entriesOf( entities[i] );
+				if ( entries > left ) continue;
+				lit[i] = 1;
+				left -= entries;
+			}
+		}
 		limen::stl::vector<limen::renderer::Shadow> shadows;
 
 		for ( uint32_t i = 0; i < entities.size(); ++i ) {
@@ -502,22 +534,21 @@ namespace {
 			limen::Entity* entity = info.entity;
 			auto& lightMetadata = entity->getComponent<limen::LightBehavior::State>();
 			auto& lightCamera = entity->getComponent<pod::Camera>();
-			const uint32_t views = info.map ? lightMetadata.map.views : 1;
-			// a point light's 6 views are one cube entry, or deprecated 6 2D maps; else one entry per view
-			const uint32_t typeMap = info.map && metadata.shadow.typeMap > MODE_SPLIT && views == 6 ? metadata.shadow.typeMap : MODE_SPLIT;
+			const uint32_t views = viewsOf( info );
+			const uint32_t typeMap = typeMapOf( info, views );
 			const size_t first = metadata.lights.size();
+			const float intensity = lit[i] ? info.intensity : 0.0f;
 
 			if ( info.map ) lightMetadata.renderer.rendered = true;
-			if ( room( info.intensity ) ) {
+			if ( placed[i] ) {
 				if ( typeMap > MODE_SPLIT ) {
-					if ( info.intensity > 0.0f ) ++active;
 					metadata.lights.emplace_back(pod::Light{
 						.view = limen::camera::view( lightCamera,0),
 						.projection = limen::camera::projection( lightCamera,0),
 						.position = info.position,
 						.range = info.range,
 						.color = info.color,
-						.intensity = info.intensity,
+						.intensity = intensity,
 						.type = info.type,
 						.typeMap = (int32_t) typeMap,
 						.indexMap = -1,
@@ -532,21 +563,19 @@ namespace {
 					// a cascaded sun has an entry per cascade, each lighting from its distance to the next; the last lights the rest
 					const limen::stl::vector<float>* cascades = info.map && std::abs(info.type) == limen::LightBehavior::DIRECTIONAL && views > 1 ? &lightMetadata.cascades : nullptr;
 					for ( size_t view = 0; view < views; ++view ) {
-						if ( !room( info.intensity ) ) break;
 						const float cascadeNear = cascades && view > 0 && view - 1 < cascades->size() ? (*cascades)[view - 1] : 0.0f;
 						const float cascadeFar = !cascades ? 0.0f : ( view + 1 < views && view < cascades->size() ? (*cascades)[view] : 1.0e9f );
 
-						if ( info.intensity > 0.0f ) ++active;
 						metadata.lights.emplace_back(pod::Light{
 							.view = info.map ? limen::camera::view( lightCamera,view) : limen::matrix::identity(),
 							.projection = info.map ? limen::camera::projection( lightCamera,view) : limen::matrix::identity(),
 							.position = info.position,
 							.range = info.range,
 							.color = info.color,
-							.intensity = info.intensity,
+							.intensity = intensity,
 							.type = info.type,
 							.typeMap = 0,
-							.indexMap = info.casts ? pod::Light::CASTS : -1,
+							.indexMap = info.casts && lit[i] ? pod::Light::CASTS : -1,
 							.depthBias = info.bias,
 							.direction = info.direction,
 							.cosOuter = info.cosOuter,
@@ -565,7 +594,7 @@ namespace {
 			auto& shadow = shadows.emplace_back( limen::renderer::Shadow{
 				.owner = entity->uid(),
 				.light = (uint32_t) first,
-				.count = info.shadows ? (uint32_t) ( metadata.lights.size() - first ) : 0u,
+				.count = info.shadows && lit[i] ? (uint32_t) ( metadata.lights.size() - first ) : 0u,
 				.typeMap = typeMap,
 				.size = lightMetadata.map.size,
 				.bias = { lightMetadata.map.constant, lightMetadata.map.slope, lightMetadata.map.clamp },
