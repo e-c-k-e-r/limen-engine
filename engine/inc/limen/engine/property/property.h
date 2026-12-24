@@ -280,10 +280,9 @@ namespace limen {
 			return codec.unpack( &out, r );
 		}
 
-		// an unset number is a NaN, like a body's gravity deferring to the world's; tested by bits since -ffast-math on the dreamcast folds x != x to false
+		// an unset number is a NaN, like a body's gravity deferring to the world's (limen::math::isNaN: by its bits, as -ffast-math folds std::isnan)
 		template<typename T> bool isUnset( const T& x ) {
-			if constexpr ( std::is_same_v<T, float> ) { uint32_t bits; std::memcpy( &bits, &x, sizeof bits ); return ( bits & 0x7FFFFFFFu ) > 0x7F800000u; }
-			else if constexpr ( std::is_same_v<T, double> ) { uint64_t bits; std::memcpy( &bits, &x, sizeof bits ); return ( bits & 0x7FFFFFFFFFFFFFFFull ) > 0x7FF0000000000000ull; }
+			if constexpr ( std::is_same_v<T, float> || std::is_same_v<T, double> ) return limen::math::isNaN( x );
 			else return false;
 		}
 

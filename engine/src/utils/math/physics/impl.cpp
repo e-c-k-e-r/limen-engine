@@ -424,7 +424,7 @@ namespace {
 		for ( auto* body : world.bodies ) {
 			if ( !body || body->inverseMass == 0.0f || logged.count( body ) ) continue;
 			const auto& p = body->sim.position; const auto& v = body->velocity;
-			const bool finite = std::isfinite( p.x ) && std::isfinite( p.y ) && std::isfinite( p.z ) && std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z );
+			const bool finite = limen::math::isFinite( p.x ) && limen::math::isFinite( p.y ) && limen::math::isFinite( p.z ) && limen::math::isFinite( v.x ) && limen::math::isFinite( v.y ) && limen::math::isFinite( v.z );
 			if ( finite && p.y > -500.0f ) continue;
 			logged.insert( body );
 			LIMEN_MSG_WARNING( "Physics: `{}` is out of the world, at {:.1f} {:.1f} {:.1f} with velocity {:.1f} {:.1f} {:.1f} ({}, {} of {} dynamic bodies awake, {} bodies)", body->object ? body->object->name() : limen::stl::string( "?" ), p.x, p.y, p.z, v.x, v.y, v.z, finite ? "finite" : "NOT A NUMBER", awake, dynamic, world.bodies.size() );

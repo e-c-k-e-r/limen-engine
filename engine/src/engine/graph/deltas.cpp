@@ -81,11 +81,11 @@ const limen::graph::Importer::Image* limen::graph::imageDeltaOf( const limen::gr
 
 void limen::graph::applyMaterial( pod::Material& material, const limen::graph::Importer::Material& delta, const limen::graph::Resources& resources ) {
 	for ( size_t i = 0; i < 4; ++i ) {
-		if ( !std::isnan( delta.base[i] ) ) material.colorBase[i] = delta.base[i];
-		if ( !std::isnan( delta.emissive[i] ) ) material.colorEmissive[i] = delta.emissive[i];
-		if ( i < 3 && !std::isnan( delta.absorption[i] ) ) material.factorAbsorption[i] = delta.absorption[i];
+		if ( !limen::math::isNaN( delta.base[i] ) ) material.colorBase[i] = delta.base[i];
+		if ( !limen::math::isNaN( delta.emissive[i] ) ) material.colorEmissive[i] = delta.emissive[i];
+		if ( i < 3 && !limen::math::isNaN( delta.absorption[i] ) ) material.factorAbsorption[i] = delta.absorption[i];
 	}
-	const auto factor = []( float& field, float value ) { if ( !std::isnan( value ) ) field = value; };
+	const auto factor = []( float& field, float value ) { if ( !limen::math::isNaN( value ) ) field = value; };
 	factor( material.factorMetallic, delta.metallic );
 	factor( material.factorRoughness, delta.roughness );
 	factor( material.factorOcclusion, delta.occlusion );

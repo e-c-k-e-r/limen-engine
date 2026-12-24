@@ -10,7 +10,7 @@ namespace limen {
 		template<typename F, int N = 10> struct Pow10Table {
 			F values[2 * N + 1];
 			constexpr Pow10Table() : values{} { for ( int i = -N; i <= N; ++i ) values[i + N] = pow10<F>( i ); }
-			static __attribute__((noinline)) F outOfRange( int e ) { return (F) std::pow( (F) 10, (F) e ); }
+			static __attribute__((noinline)) F outOfRange( int e ) { return pow10<F>( e ); } // (exact to 10^22 in a double, as std::pow is not on the Dreamcast)
 			FORCE_INLINE constexpr F operator()( int e ) const { return (unsigned) ( e + N ) <= (unsigned) ( 2 * N ) ? values[e + N] : outOfRange( e ); }
 		};
 		constexpr Pow10Table<float> pow10f;

@@ -168,11 +168,8 @@
 	#define LIMEN_MSG_DEBUG_IN(...) {}
 #endif
 
-#if LIMEN_ENV_DREAMCAST
-	#define STATIC_THREAD_LOCAL(T, name) T name;
-#else
-	#define STATIC_THREAD_LOCAL(T, name) static thread_local T name; name.clear();
-#endif
+// a scratch container kept per thread and emptied on each entry: its capacity stays, so a warm caller allocates nothing (KallistiOS has TLS too)
+#define STATIC_THREAD_LOCAL(T, name) static thread_local T name; name.clear();
 
 #ifndef LIMEN_DEBUG
 	#define LIMEN_DEBUG 1

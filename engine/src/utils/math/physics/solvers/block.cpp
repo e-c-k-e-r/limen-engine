@@ -53,7 +53,7 @@ namespace impl {
 			for ( auto i = 0; i < N; i++ ) {
 				float row = 0.0f;
 				for ( auto j = 0; j < N; j++ ) row += K(i,j) * dLambda[j];
-				finite = finite && std::isfinite( row ) && std::isfinite( dLambda[i] );
+				finite = finite && limen::math::isFinite( row ) && limen::math::isFinite( dLambda[i] );
 				residual = std::max( residual, std::fabs( row - rhs[i] ) );
 				scale = std::max( scale, std::fabs( rhs[i] ) );
 			}

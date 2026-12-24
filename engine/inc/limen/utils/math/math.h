@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limen/config.h>
+#include <bit>
 #include <cstdint>
 #include "hash.h"
 
@@ -46,5 +47,11 @@ namespace limen {
 		inline T lerp( const T& a, const T& b, double f ) {
 			return a + f * (b - a);
 		}
+
+		// a NaN, and a number neither NaN nor infinite, by their bits: -ffast-math (the Dreamcast's) folds std::isnan/isfinite to false/true
+		inline bool isNaN( float x ) { return ( std::bit_cast<uint32_t>( x ) & 0x7FFFFFFFu ) > 0x7F800000u; }
+		inline bool isNaN( double x ) { return ( std::bit_cast<uint64_t>( x ) & 0x7FFFFFFFFFFFFFFFull ) > 0x7FF0000000000000ull; }
+		inline bool isFinite( float x ) { return ( std::bit_cast<uint32_t>( x ) & 0x7F800000u ) != 0x7F800000u; }
+		inline bool isFinite( double x ) { return ( std::bit_cast<uint64_t>( x ) & 0x7FF0000000000000ull ) != 0x7FF0000000000000ull; }
 	}
 }

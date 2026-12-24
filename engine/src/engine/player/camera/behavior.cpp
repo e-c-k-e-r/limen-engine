@@ -9,6 +9,7 @@
 #include <limen/ext/json/json.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/utils/window/window.h>
+#include <limen/utils/math/math.h>
 #include <limen/utils/window/payloads.h>
 #include <limen/utils/camera/camera.h>
 #include <limen/utils/audio/audio.h>
@@ -139,7 +140,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 				if ( metadata.invert.x ) lookDelta.x *= -1;
 				metadata.limit.current.x += lookDelta.x;
 
-				if ( metadata.limit.current.x != metadata.limit.current.x || (metadata.limit.current.x < metadata.limit.max.x && metadata.limit.current.x > metadata.limit.min.x) ) {
+				if ( limen::math::isNaN( metadata.limit.current.x ) || (metadata.limit.current.x < metadata.limit.max.x && metadata.limit.current.x > metadata.limit.min.x) ) {
 					if ( this->hasComponent<pod::PhysicsBody>() ) {
 						auto& physicsBody = this->getComponent<pod::PhysicsBody>();
 						if ( physicsBody.object ) limen::physics::applyRotation( physicsBody, axes.up, lookDelta.x );
@@ -154,7 +155,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 				if ( metadata.invert.y ) lookDelta.y *= -1;
 				metadata.limit.current.y += lookDelta.y;
 
-				if ( metadata.limit.current.y != metadata.limit.current.y || (metadata.limit.current.y < metadata.limit.max.y && metadata.limit.current.y > metadata.limit.min.y) ) {
+				if ( limen::math::isNaN( metadata.limit.current.y ) || (metadata.limit.current.y < metadata.limit.max.y && metadata.limit.current.y > metadata.limit.min.y) ) {
 					limen::transform::rotate( cameraTransform, cameraAxes.right, lookDelta.y );
 				} else metadata.limit.current.y -= lookDelta.y;
 			}

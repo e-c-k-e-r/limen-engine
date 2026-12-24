@@ -3495,7 +3495,7 @@ TEST(Physics_AWarmStepAllocatesNextToNothing, {
 	rig.run( steps / 60.0f );
 	limen::profile::enabled = false;
 	double perStep = (double) limen::profile::allocations() / steps;
-	LIMEN_MSG_DEBUG("allocations per warm step: {}", perStep);
+	LIMEN_MSG_DEBUG("allocations per warm step: {}\n{}", perStep, limen::profile::command( "allocations" ) ); // (by zone: where they come from)
 	EXPECT_TRUE( perStep < 12.0 );
 })
 

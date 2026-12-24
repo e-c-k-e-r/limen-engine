@@ -142,7 +142,7 @@ namespace {
 		for ( const auto& draw : draws ) {
 			const auto& b = draw.instance.bounds;
 			const float span = b.max.x - b.min.x + b.max.y - b.min.y + b.max.z - b.min.z;
-			if ( !( b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z ) || !std::isfinite( span ) || span > 1.0e6f ) return { 0, 0, 0, -1 };
+			if ( !( b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z ) || !limen::math::isFinite( span ) || span > 1.0e6f ) return { 0, 0, 0, -1 };
 			for ( int a = 0; a < 3; ++a ) { lo[a] = std::min( lo[a], b.min[a] ); hi[a] = std::max( hi[a], b.max[a] ); }
 		}
 		const pod::Vector3f d = { hi.x - lo.x, hi.y - lo.y, hi.z - lo.z };
@@ -196,7 +196,7 @@ namespace {
 		#endif
 			const auto& e = s.materials[instance.materialID].colorEmissive;
 			const float weight = 0.2126f * e.x + 0.7152f * e.y + 0.0722f * e.z;
-			if ( !( weight > 0.0f ) || !std::isfinite( weight ) ) continue;
+			if ( !( weight > 0.0f ) || !limen::math::isFinite( weight ) ) continue;
 			total += weight * float( triangles );
 			list.push_back( Emitter{ uint32_t( i ), triangles, total, weight } );
 		}

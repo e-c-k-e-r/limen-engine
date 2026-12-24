@@ -382,7 +382,7 @@ void limen::Mesh::quantize( const limen::stl::vector<limen::stl::string>& names 
 		limen::renderer::AttributeDescriptor::Quantization q;
 		q.scale = { 1, 1, 1, 1 };
 		for ( size_t c = 0; c < components; ++c ) {
-			if ( !std::isfinite( lo[c] ) || !std::isfinite( hi[c] ) ) { q.scale[c] = 1; q.offset[c] = 0; continue; }
+			if ( !limen::math::isFinite( lo[c] ) || !limen::math::isFinite( hi[c] ) ) { q.scale[c] = 1; q.offset[c] = 0; continue; }
 			q.offset[c] = ( lo[c] + hi[c] ) * 0.5f;
 			const float step = ( hi[c] - lo[c] ) * 0.5f / 32767.0f;
 			q.scale[c] = step > 0.0f ? step : 1.0f;

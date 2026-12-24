@@ -1,4 +1,5 @@
 #include <limen/utils/raster/raster.h>
+#include <limen/utils/math/math.h>
 #include <cmath>
 
 namespace {
@@ -18,7 +19,7 @@ bool limen::raster::setup( Triangle& t, const Vertex& a, const Vertex& b, const 
 	const Vertex* v[3] = { &a, &b, &c };
 	int64_t x[3], y[3];
 	for ( int i = 0; i < 3; ++i ) {
-		if ( !std::isfinite( v[i]->x ) || !std::isfinite( v[i]->y ) ) return false;
+		if ( !limen::math::isFinite( v[i]->x ) || !limen::math::isFinite( v[i]->y ) ) return false;
 		x[i] = ::fixed( v[i]->x );
 		y[i] = ::fixed( v[i]->y );
 	}

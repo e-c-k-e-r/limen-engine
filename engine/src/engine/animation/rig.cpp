@@ -140,7 +140,7 @@ namespace {
 					const auto& is = found->second;
 					limit.limited = true;
 					limit.minimum = is.min; limit.maximum = is.max;
-					if ( !std::isnan( is.rest.x ) ) limit.rest = limen::quaternion::normalize( Quat{ is.rest.x, is.rest.y, is.rest.z, is.rest.w } );
+					if ( !limen::math::isNaN( is.rest.x ) ) limit.rest = limen::quaternion::normalize( Quat{ is.rest.x, is.rest.y, is.rest.z, is.rest.w } );
 				}
 				chain.driven.emplace_back( drive( chain.joints[i] ) );
 			}
@@ -196,11 +196,11 @@ namespace {
 				bone.node = node;
 				bone.link = common;
 				// per-bone overrides of the chain's
-				if ( !std::isnan( is.stiffness ) ) bone.link.stiffness = is.stiffness;
-				if ( !std::isnan( is.drag ) ) bone.link.drag = is.drag;
-				if ( !std::isnan( is.gravity ) ) bone.link.gravity = is.gravity;
-				if ( !std::isnan( is.gravityDir.x ) ) bone.link.gravityDirection = is.gravityDir;
-				if ( !std::isnan( is.radius ) ) bone.link.radius = is.radius;
+				if ( !limen::math::isNaN( is.stiffness ) ) bone.link.stiffness = is.stiffness;
+				if ( !limen::math::isNaN( is.drag ) ) bone.link.drag = is.drag;
+				if ( !limen::math::isNaN( is.gravity ) ) bone.link.gravity = is.gravity;
+				if ( !limen::math::isNaN( is.gravityDir.x ) ) bone.link.gravityDirection = is.gravityDir;
+				if ( !limen::math::isNaN( is.radius ) ) bone.link.radius = is.radius;
 				bone.driven = drive( node );
 				group.bones.emplace_back( std::move( bone ) );
 			}

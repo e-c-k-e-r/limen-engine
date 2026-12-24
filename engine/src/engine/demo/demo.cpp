@@ -280,7 +280,7 @@ bool limen::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, lim
 	demo.warmup = json["warmup"].as<float>( 0.0f );
 	demo.length = json["length"].as<float>( 0.0f );
 	demo.smooth = json["smooth"].as<bool>( true );
-	if ( !( demo.step > 0.0f ) || !std::isfinite( demo.step ) ) demo.step = 1.0f / 60.0f;
+	if ( !( demo.step > 0.0f ) || !limen::math::isFinite( demo.step ) ) demo.step = 1.0f / 60.0f;
 
 	auto number = []( ext::json::Value& row, size_t i, float fallback = 0.0f ) { return i < row.size() ? row[i].as<float>( fallback ) : fallback; };
 
@@ -295,7 +295,7 @@ bool limen::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, lim
 			if ( !position.isArray() || position.size() < 3 ) return fail( error, FMT_FORMAT( "camera[{}]: \"position\" is [ x, y, z ]", i ) );
 			pose.t = row["t"].as<float>( 0.0f ); pose.position = { number( position, 0 ), number( position, 1 ), number( position, 2 ) }; pose.yaw = row["yaw"].as<float>( 0.0f ); pose.pitch = row["pitch"].as<float>( 0.0f ); pose.cut = row["cut"].as<bool>( false );
 		} else return fail( error, FMT_FORMAT( "camera[{}]: a keyframe is an object or a row", i ) );
-		if ( !std::isfinite( pose.t ) || !limen::vector::isValid( pose.position ) || !std::isfinite( pose.yaw ) || !std::isfinite( pose.pitch ) ) return fail( error, FMT_FORMAT( "camera[{}]: not a number", i ) );
+		if ( !limen::math::isFinite( pose.t ) || !limen::vector::isValid( pose.position ) || !limen::math::isFinite( pose.yaw ) || !limen::math::isFinite( pose.pitch ) ) return fail( error, FMT_FORMAT( "camera[{}]: not a number", i ) );
 		demo.camera.emplace_back( pose );
 	}
 	if ( json["marks"].isArray() ) for ( size_t i = 0; i < json["marks"].size(); ++i ) {

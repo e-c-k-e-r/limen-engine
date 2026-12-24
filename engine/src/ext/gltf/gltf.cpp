@@ -474,7 +474,7 @@ void ext::gltf::load( limen::graph::ImportContext& import, const limen::stl::str
 					const float distance = (float) extension.Get( "attenuationDistance" ).GetNumberAsDouble();
 					float color[3] = { 1.0f, 1.0f, 1.0f };
 					if ( extension.Has( "attenuationColor" ) && extension.Get( "attenuationColor" ).IsArray() && extension.Get( "attenuationColor" ).ArrayLen() >= 3 ) for ( int i = 0; i < 3; ++i ) color[i] = (float) extension.Get( "attenuationColor" ).Get( i ).GetNumberAsDouble();
-					if ( distance > 0.0f && std::isfinite( distance ) ) material.factorAbsorption = { -std::log( std::max( color[0], 1.0e-4f ) ) / distance, -std::log( std::max( color[1], 1.0e-4f ) ) / distance, -std::log( std::max( color[2], 1.0e-4f ) ) / distance, 0.0f };
+					if ( distance > 0.0f && limen::math::isFinite( distance ) ) material.factorAbsorption = { -std::log( std::max( color[0], 1.0e-4f ) ) / distance, -std::log( std::max( color[1], 1.0e-4f ) ) / distance, -std::log( std::max( color[2], 1.0e-4f ) ) / distance, 0.0f };
 				}
 			}
 			if ( auto found = m.extensions.find( "KHR_materials_emissive_strength" ); found != m.extensions.end() && found->second.IsObject() && found->second.Has( "emissiveStrength" ) ) {
@@ -540,7 +540,7 @@ void ext::gltf::load( limen::graph::ImportContext& import, const limen::stl::str
 			if ( const auto* delta = limen::graph::meshDeltaOf( import, (int32_t) meshID ); delta && ( delta->grid.size.x || delta->grid.size.y || delta->grid.size.z ) ) {
 				const auto& own = delta->grid;
 				meshgrid.grid.divisions = own.size;
-				if ( !std::isnan( own.epsilon ) ) meshgrid.eps = own.epsilon;
+				if ( !limen::math::isNaN( own.epsilon ) ) meshgrid.eps = own.epsilon;
 				if ( own.print != limen::property::Toggle::AUTO ) meshgrid.print = own.print == limen::property::Toggle::ON;
 				if ( own.clip != limen::property::Toggle::AUTO ) meshgrid.clip = own.clip == limen::property::Toggle::ON;
 				if ( own.cleanup != limen::property::Toggle::AUTO ) meshgrid.cleanup = own.cleanup == limen::property::Toggle::ON;
