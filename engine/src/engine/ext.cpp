@@ -884,12 +884,26 @@ void LIMEN_API limen::tick() {
 	}
 	limen::profile::frame();
 	// engine.debug.profile.every: profiler on from the start, zones logged and cleared every so many seconds; the Dreamcast has no console to ask
+	// engine.debug.profile.counters: (the Dreamcast's) what the SH4's counter counts through each zone, one a report in turn (profile counter); its
+	// pipeline's waits (on data, instructions, the FPU) and the instructions it issued unless said
 	{
 		static const double every = limen::settings::get( "engine.debug.profile.every" ).as<double>( 0.0 );
 		static double last = -1.0;
 		static ext::json::Built json; // JSON allocation and parse counts at the last report
+		static limen::stl::vector<limen::stl::string> counters;
+		static size_t counting = 0;
+		const auto count = [&]() { if ( !counters.empty() ) limen::profile::command( "counter " + counters[counting++ % counters.size()] ); };
 		if ( every > 0.0 ) {
-			if ( last < 0.0 ) { limen::profile::command( "start" ); last = limen::time::current; json = ext::json::built(); }
+			if ( last < 0.0 ) {
+				const auto named = limen::settings::get( "engine.debug.profile.counters" );
+				if ( named.isArray() ) for ( const auto& name : named ) counters.emplace_back( name.as<limen::stl::string>() );
+				else if ( named.is<limen::stl::string>() ) counters.emplace_back( named.as<limen::stl::string>() );
+			#if LIMEN_ENV_DREAMCAST
+				else counters = { "data stalls", "instruction stalls", "fpu stalls", "instructions" };
+			#endif
+				count();
+				limen::profile::command( "start" ); last = limen::time::current; json = ext::json::built();
+			}
 			else if ( limen::time::current - last >= every ) {
 				last = limen::time::current;
 				LIMEN_MSG_INFO( "profile (the last {} s):\n{}\n{}", every, limen::profile::command( "summary" ), limen::profile::command( "behaviors" ) );
@@ -900,6 +914,7 @@ void LIMEN_API limen::tick() {
 				const auto now = ext::json::built();
 				LIMEN_MSG_INFO( "json: {} allocations, {} parses", now.allocations - json.allocations, now.parses - json.parses );
 				json = now;
+				count();
 				limen::profile::command( "reset" );
 			}
 		}

@@ -47,6 +47,7 @@ namespace impl {
 		ALuint buffer_id = 0;
 
 		int hw_channel = -1;
+		int sent[3] = { -1, -1, -1 }; // (the volume and pans its channels were last sent; -1: none since it started)
 
 		ALuint queue[MAX_QUEUE_SIZE];
 		size_t queue_head = 0;
@@ -402,6 +403,9 @@ namespace impl {
 		}
 
 		auto params = calculateSpatial(src);
+		// (only what changed: each command waits on the G2 bus, and this runs whenever the source is asked about)
+		if ( params.vol == src.sent[0] && params.left_pan == src.sent[1] && params.right_pan == src.sent[2] ) return;
+		src.sent[0] = params.vol; src.sent[1] = params.left_pan; src.sent[2] = params.right_pan;
 		if ( buffer.stream_hnd != SND_STREAM_INVALID ) {
 			snd_stream_volume(buffer.stream_hnd, params.vol);
 			snd_stream_pan(buffer.stream_hnd, params.left_pan, params.right_pan);
@@ -577,6 +581,7 @@ void ext::al::Source::play() {
 	if ( !this->m_index ) return;
 	impl::Source& src = impl::sources[this->m_index];
 	src.state = AL_PLAYING;
+	src.sent[0] = src.sent[1] = src.sent[2] = -1;
 
 	if ( 0 < src.buffer_id && src.buffer_id < impl::MAX_VIRTUAL_BUFFERS ) {
 		impl::Buffer& buffer = impl::buffers[src.buffer_id];

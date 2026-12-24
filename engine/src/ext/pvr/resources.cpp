@@ -254,7 +254,7 @@ limen::renderer::MeshId ext::pvr::registerMesh( const limen::Mesh& mesh ) {
 bool ext::pvr::updateMesh( limen::renderer::MeshId id, const limen::Mesh& mesh ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
-	if ( auto* m = s.meshes.get( id ) ) { m->mesh = &mesh; m->reached.clear(); m->normals.clear(); m->strips.clear(); m->silhouettes.clear(); ++m->version; ++s.drawn; }
+	if ( auto* m = s.meshes.get( id ) ) { m->mesh = &mesh; m->reached.clear(); m->normals.clear(); m->strips.clear(); m->narrow.clear(); m->silhouettes.clear(); m->draws.clear(); m->skinning = {}; ++m->version; ++s.drawn; }
 	return false; // (each frame reads it as it is: nothing recorded)
 }
 void ext::pvr::destroyMesh( limen::renderer::MeshId id ) {

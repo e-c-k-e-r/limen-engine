@@ -66,12 +66,27 @@ namespace ext {
 			limen::stl::vector<uint8_t> arrays[(size_t) limen::renderer::SceneArray::COUNT]; // the ones the frame reads, as the engine gave them
 			limen::stl::vector<limen::renderer::TextureId> flat, cubes; // its images (setImages): pod::Texture::index counts in flat
 		};
+		// a mesh attribute of a draw, from its first vertex: where it is, how it is stored
+		struct Attribute {
+			const uint8_t* data = NULL;
+			size_t stride = 0;
+			uint32_t type = 0, components = 0;
+			bool quantized = false, octahedral = false;
+			float scale[4] = { 1, 1, 1, 1 }, offset[4] = {};
+		};
 		struct Mesh {
 			const limen::Mesh* mesh = NULL; // the engine's, alive and as it was given until updateMesh or destroyMesh
+			// its attributes found by name once (not each frame: a string compared for each): each draw's, and what skins it
+			struct Draw { Attribute positions, uvs, sts, colors, normals, indices; };
+			limen::stl::vector<Draw> draws;
+			struct Skinning { const limen::Mesh::Attribute* position = NULL, * joints = NULL, * weights = NULL, * normal = NULL; bool found = false; } skinning;
 			limen::stl::vector<uint32_t> reached; // each draw's: how many of its vertices its indices reach (built at its first frame)
 			limen::mesh::Skin skin; // (a skinned one's, built at its first frame)
 			limen::stl::vector<pod::Vector3f> normals; // its geometry's, when it has none (a minified one) and is lit, built at its first lit frame (limen::mesh::normalsOf)
-			limen::stl::vector<limen::stl::vector<uint32_t>> strips; // each draw's triangles as strips (meshopt's, a restart between two), built at its first frame; a mesh of strips' own, widened when its indices are narrower
+			limen::stl::vector<limen::stl::vector<uint32_t>> strips; // each draw's triangles as strips (meshopt's, a restart between two), built at its first frame
+			// each draw's strips in 16 bits when its vertices are fewer than 0xFFFF (meshopt's, or a mesh of strips' own of other widths): what is sent reads
+			// one width, so one routine sends them, small enough to share the SH4's instruction cache with the lighting
+			limen::stl::vector<limen::stl::vector<uint16_t>> narrow;
 			// each draw's triangles, fewer (meshopt's simplified), as a shadow map draws it, built at its first: its corners (the draw's vertices it uses) and its
 			// triangles of them
 			struct Silhouette { limen::stl::vector<uint32_t> corners, triangles; };
@@ -120,6 +135,13 @@ namespace ext {
 			// as it was last skinned between (1: every frame, as a near one)
 			extern uint32_t skinFarEvery;
 			extern float skinFarDistance;
+			// (compile time, LIMEN_PVR_SKINNED_LIGHT_EVERY) a skinned model skinned each frame has its vertices lit again every this many frames, their light
+			// kept between (at 2 its shading is a frame behind its pose, for half the lighting); 1: every frame
+		#ifndef LIMEN_PVR_SKINNED_LIGHT_EVERY
+			#define LIMEN_PVR_SKINNED_LIGHT_EVERY 2
+		#endif
+			constexpr uint32_t skinnedLightEvery = LIMEN_PVR_SKINNED_LIGHT_EVERY;
+			static_assert( skinnedLightEvery >= 1, "LIMEN_PVR_SKINNED_LIGHT_EVERY: a model is lit at least every frame it is skinned" );
 			// a mode by its name (false: none of them, `out` as it was)
 			bool lightingOf( const limen::stl::string& name, Lighting& out );
 			bool shadowsOf( const limen::stl::string& name, Shadows& out );
@@ -178,7 +200,7 @@ namespace ext {
 			struct { Frame frame; TextureLayout layout; uint32_t memory = vram::NONE; bool drawn = false; } shadowMap;
 			Frame frame; // the last one sent
 			limen::raster::Buffer<uint32_t> image; // what the reference drew of it (the PC's)
-			struct { size_t headers = 0, vertices = 0, items = 0; } counts; // the last frame's
+			struct { size_t headers = 0, vertices = 0, items = 0, prepared = 0, lit = 0, skinned = 0; } counts; // the last frame's (prepared: vertices transformed; lit, skinned: on the CPU)
 			struct { size_t now = 0, most = 0; } texels; // bytes of images it holds in main memory (coverage ones' alpha, a conversion's scratch): now, and at most
 		};
 		State& state();

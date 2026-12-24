@@ -232,9 +232,15 @@ namespace {
 		{
 			LIMEN_PROFILE_ZONE( "pvr encode" );
 			begin( s, s.frame );
-			encodeOverlay( s, s.frame ); // (first in its list: see submit)
+			{
+				LIMEN_PROFILE_ZONE( "pvr: overlay" );
+				encodeOverlay( s, s.frame ); // (first in its list: see submit)
+			}
 			if ( drawn ) encode( s, *drawn, s.frame );
-			encodeWorld( s, drawn, s.frame );
+			{
+				LIMEN_PROFILE_ZONE( "pvr: world text and lines" );
+				encodeWorld( s, drawn, s.frame );
+			}
 		}
 	#if LIMEN_ENV_DREAMCAST
 		{
@@ -284,9 +290,9 @@ namespace {
 		std::lock_guard<std::mutex> lock( s.mutex );
 		size_t resident = 0; // (the textures in video memory: not a data one's)
 		s.textures.each( [&]( uint32_t, Texture& t ) { resident += t.memory != vram::NONE || std::any_of( std::begin( t.faceMemory ), std::end( t.faceMemory ), []( uint32_t m ) { return m != vram::NONE; } ); } );
-		limen::stl::string out = FMT_FORMAT( "drawables={} textures={} ({} in video memory) video memory free={} KB, texels in main memory {:.1f} KB (most {:.1f} KB), last frame: draws={} headers={} vertices={} (opaque {}, punch-through {}, translucent {} parameters)",
+		limen::stl::string out = FMT_FORMAT( "drawables={} textures={} ({} in video memory) video memory free={} KB, texels in main memory {:.1f} KB (most {:.1f} KB), last frame: draws={} headers={} vertices={} (opaque {}, punch-through {}, translucent {} parameters; {} transformed, {} lit, {} skinned)",
 			s.drawables.size(), s.textures.size(), resident, vram::available() / 1024, s.texels.now / 1024.0, s.texels.most / 1024.0, s.counts.items, s.counts.headers, s.counts.vertices,
-			s.frame.lists[(uint8_t) List::OP].size(), s.frame.lists[(uint8_t) List::PT].size(), s.frame.lists[(uint8_t) List::TR].size() );
+			s.frame.lists[(uint8_t) List::OP].size(), s.frame.lists[(uint8_t) List::PT].size(), s.frame.lists[(uint8_t) List::TR].size(), s.counts.prepared, s.counts.lit, s.counts.skinned );
 	#if LIMEN_ENV_DREAMCAST
 		// (the PVR's own times, not a timer about a pass; the vertex buffer's use is set when a registration ends, so the last is a frame behind)
 		pvr_stats_t stats;

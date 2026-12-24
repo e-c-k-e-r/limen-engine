@@ -19,11 +19,36 @@
 	#include <dlfcn.h>
 	#include <cxxabi.h>
 #endif
+#if LIMEN_ENV_DREAMCAST
+	#include <dc/perfctr.h>
+#endif
 
 bool limen::profile::enabled = false;
 
 namespace {
-	struct Event { const char* name; uint64_t start, end; };
+	struct Event { uint64_t start, end; const char* name; };
+
+#if LIMEN_ENV_DREAMCAST
+	// (the Dreamcast's) what the SH4's second performance counter counts through each zone (its first is KallistiOS's clock), shown beside the zone's time:
+	// cycles the pipeline waited (as ms), or how many. It counts whatever ran meanwhile, as a zone's time does
+	struct HardwareEvent { const char* name; perf_cntr_event_t mode; bool cycles; };
+	constexpr HardwareEvent hardwareEvents[] = {
+		{ "data stalls", PMCR_PIPELINE_FREEZE_BY_DCACHE_MISS_MODE, true },
+		{ "instruction stalls", PMCR_PIPELINE_FREEZE_BY_ICACHE_MISS_MODE, true },
+		{ "fpu stalls", PMCR_PIPELINE_FREEZE_BY_FPU_MODE, true },
+		{ "data misses", PMCR_OPERAND_CACHE_MISS_MODE, false },
+		{ "instruction misses", PMCR_INSTRUCTION_CACHE_MISS_MODE, false },
+		{ "instructions", PMCR_INSTRUCTION_ISSUED_MODE, false },
+	};
+	constexpr double MS_PER_CYCLE = 5.0e-6; // (200 MHz)
+	const HardwareEvent* hardwareEvent = NULL;
+	uint32_t hardwareGeneration = 0; // (one more each time the counter is set: a zone open across that counts nothing)
+	FORCE_INLINE uint32_t counted() { return hardwareEvent ? (uint32_t) perf_cntr_count( PRFC1 ) : 0; }
+	// the count as each open zone of this thread began (its innermost last), and the counter's generation then
+	struct CountedAt { uint32_t count, generation; };
+	thread_local CountedAt countedAt[32];
+	thread_local uint32_t countedDepth = 0;
+#endif
 
 	struct Buffer {
 	#if LIMEN_ENV_DREAMCAST
@@ -33,6 +58,20 @@ namespace {
 	#endif
 		std::mutex mutex;
 		std::vector<Event> events = std::vector<Event>( capacity );
+		// each zone's calls and time since the last reset, by name pointer: the summary's, however many the ring still holds (the ring is for spans and dump)
+		struct ZoneRow { const char* name = nullptr; uint64_t calls = 0, ns = 0, most = 0, counted = 0; };
+		static constexpr size_t zoneSlots = 256;
+		ZoneRow zones[zoneSlots];
+		void tally( const char* zone, uint64_t ns, uint64_t counted ) {
+			size_t slot = ( (uintptr_t) zone >> 2 ) % zoneSlots;
+			for ( size_t probe = 0; probe < zoneSlots; ++probe, slot = ( slot + 1 ) % zoneSlots ) {
+				auto& row = zones[slot];
+				if ( row.name && row.name != zone ) continue;
+				row.name = zone;
+				++row.calls; row.ns += ns; row.most = std::max( row.most, ns ); row.counted += counted;
+				return;
+			}
+		}
 		// allocations by the innermost zone, keyed by name pointer (open addressing, the hook can't allocate)
 		struct AllocationRow { std::atomic<const char*> name{ nullptr }; std::atomic<uint64_t> count{ 0 }, bytes{ 0 }; };
 		static constexpr size_t allocationSlots = 256;
@@ -106,9 +145,14 @@ uint64_t limen::profile::now() {
 }
 
 void limen::profile::record( const char* name, uint64_t start, uint64_t end ) {
+	uint64_t through = 0;
+#if LIMEN_ENV_DREAMCAST
+	if ( countedDepth && countedDepth <= std::size( countedAt ) && countedAt[countedDepth - 1].generation == hardwareGeneration ) through = (uint32_t) ( counted() - countedAt[countedDepth - 1].count );
+#endif
 	auto& b = local();
 	std::lock_guard<std::mutex> lock( b.mutex );
-	b.events[b.head++ % Buffer::capacity] = { name, start, end };
+	b.events[b.head++ % Buffer::capacity] = { start, end, name };
+	b.tally( name, end - start, through );
 }
 
 uint64_t limen::profile::allocations() {
@@ -120,10 +164,17 @@ uint64_t limen::profile::allocations() {
 const char* limen::profile::enter( const char* name ) {
 	const char* previous = currentZone;
 	currentZone = name;
+#if LIMEN_ENV_DREAMCAST
+	if ( countedDepth < std::size( countedAt ) ) countedAt[countedDepth] = { counted(), hardwareGeneration };
+	++countedDepth;
+#endif
 	return previous;
 }
 void limen::profile::leave( const char* previous ) {
 	currentZone = previous;
+#if LIMEN_ENV_DREAMCAST
+	if ( countedDepth ) --countedDepth;
+#endif
 }
 void limen::profile::allocation( size_t bytes ) {
 	if ( !enabled ) return;
@@ -197,7 +248,8 @@ void limen::profile::gpu( const char* name, double ms ) {
 	static Buffer* track = [] { auto* b = new Buffer; std::lock_guard<std::mutex> lock( buffersMutex ); b->id = (int) buffers.size(); b->name = "gpu"; buffers.push_back( b ); return b; }();
 	uint64_t end = now(), dur = (uint64_t)( ms * 1e6 );
 	std::lock_guard<std::mutex> lock( track->mutex );
-	track->events[track->head++ % Buffer::capacity] = { name, end - dur, end };
+	track->events[track->head++ % Buffer::capacity] = { end - dur, end, name };
+	track->tally( name, dur, 0 );
 }
 
 namespace {
@@ -254,19 +306,54 @@ bool limen::profile::lastFrame( uint64_t& start, uint64_t& end ) {
 
 namespace {
 	std::string summary() {
-		struct Row { uint64_t calls = 0; double total = 0, max = 0; };
+		struct Row { uint64_t calls = 0, counted = 0; double total = 0, max = 0; };
 		std::map<std::string, Row> rows;
-		forEachEvent([&]( Buffer&, const Event& e ) {
-			double ms = ( e.end - e.start ) / 1e6;
-			auto& r = rows[e.name]; ++r.calls; r.total += ms; r.max = std::max( r.max, ms );
-		});
+		{
+			std::lock_guard<std::mutex> lock( buffersMutex );
+			for ( auto* b : buffers ) {
+				std::lock_guard<std::mutex> inner( b->mutex );
+				for ( const auto& zone : b->zones ) {
+					if ( !zone.name || !zone.calls ) continue;
+					auto& r = rows[zone.name]; r.calls += zone.calls; r.total += zone.ns / 1e6; r.max = std::max( r.max, zone.most / 1e6 ); r.counted += zone.counted;
+				}
+			}
+		}
 		size_t frames; { std::lock_guard<std::mutex> lock( frameMutex ); frames = framesWhileEnabled; }
 		std::vector<std::pair<std::string, Row>> sorted( rows.begin(), rows.end() );
 		std::sort( sorted.begin(), sorted.end(), []( auto& a, auto& b ) { return a.second.total > b.second.total; } );
-		std::string out = fmt::format( "{} zones, {} frames while recording (ring buffers hold the last {} zones per thread; totals are inclusive of nested zones)\n", sorted.size(), frames, Buffer::capacity );
-		out += fmt::format( "{:<36} {:>8} {:>10} {:>9} {:>9} {:>10}\n", "zone", "calls", "total ms", "mean ms", "max ms", "ms/frame" );
-		for ( auto& [name, r] : sorted ) out += fmt::format( "{:<36} {:>8} {:>10.2f} {:>9.4f} {:>9.3f} {:>10.4f}\n", name, r.calls, r.total, r.total / r.calls, r.max, frames ? r.total / frames : 0.0 );
+		std::string out = fmt::format( "{} zones, {} frames while recording (totals are inclusive of nested zones)\n", sorted.size(), frames );
+		std::string column;
+	#if LIMEN_ENV_DREAMCAST
+		if ( hardwareEvent ) column = fmt::format( "{} {}", hardwareEvent->name, hardwareEvent->cycles ? "ms/frame" : "/frame" );
+	#endif
+		out += fmt::format( "{:<36} {:>8} {:>10} {:>9} {:>9} {:>10}  {}\n", "zone", "calls", "total ms", "mean ms", "max ms", "ms/frame", column );
+		for ( auto& [name, r] : sorted ) {
+			out += fmt::format( "{:<36} {:>8} {:>10.2f} {:>9.4f} {:>9.3f} {:>10.4f}", name, r.calls, r.total, r.total / r.calls, r.max, frames ? r.total / frames : 0.0 );
+		#if LIMEN_ENV_DREAMCAST
+			if ( hardwareEvent && frames ) out += hardwareEvent->cycles ? fmt::format( "  {:>10.4f}", r.counted * MS_PER_CYCLE / frames ) : fmt::format( "  {:>10.1f}", (double) r.counted / frames );
+		#endif
+			out += "\n";
+		}
 		return out;
+	}
+
+	// (the Dreamcast's) what the second performance counter counts through each zone: one of hardwareEvents by name, "off", or none (what there is)
+	std::string counter( const std::string& name ) {
+	#if LIMEN_ENV_DREAMCAST
+		if ( name == "off" ) { perf_cntr_stop( PRFC1 ); hardwareEvent = NULL; ++hardwareGeneration; return "counter off"; }
+		for ( const auto& event : hardwareEvents ) {
+			if ( name != event.name ) continue;
+			hardwareEvent = &event;
+			++hardwareGeneration;
+			perf_cntr_start( PRFC1, event.mode, PMCR_COUNT_CPU_CYCLES );
+			return fmt::format( "counting {}", event.name );
+		}
+		std::string out = "counters: off";
+		for ( const auto& event : hardwareEvents ) out += fmt::format( ", {}", event.name );
+		return out;
+	#else
+		return "no hardware counters here";
+	#endif
 	}
 
 	std::string counterReport() {
@@ -431,6 +518,7 @@ namespace {
 			std::lock_guard<std::mutex> lock( buffersMutex );
 			for ( auto* b : buffers ) {
 				std::lock_guard<std::mutex> inner( b->mutex ); b->head = 0;
+				for ( auto& row : b->zones ) row = {};
 				for ( auto& row : b->allocations ) { row.count.store( 0, std::memory_order_relaxed ); row.bytes.store( 0, std::memory_order_relaxed ); }
 				for ( auto& row : b->behaviors ) { row.calls.store( 0, std::memory_order_relaxed ); row.ns.store( 0, std::memory_order_relaxed ); }
 				for ( auto& site : b->sites ) { site.hash.store( 0, std::memory_order_relaxed ); site.samples.store( 0, std::memory_order_relaxed ); site.bytes.store( 0, std::memory_order_relaxed ); }
@@ -453,5 +541,6 @@ limen::stl::string limen::profile::command( const limen::stl::string& arguments 
 	if ( verb == "behaviors" ) return behaviorReport().c_str();
 	if ( verb == "frames" ) return frames().c_str();
 	if ( verb == "dump" ) return dump( rest ).c_str();
-	return "usage: profile start | stop | reset | summary | counters | allocations | behaviors | frames | dump [path]";
+	if ( verb == "counter" ) return counter( rest ).c_str();
+	return "usage: profile start | stop | reset | summary | counters | allocations | behaviors | frames | dump [path] | counter [event | off]";
 }
