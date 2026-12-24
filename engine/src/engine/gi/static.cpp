@@ -331,6 +331,7 @@ void limen::gi::maskTick( limen::gi::SceneGrid& grid, limen::renderer::SceneId s
 	if ( ++grid.maskTicks < GI_LIGHT_SPREAD * 2 + 60 ) return;
 	const uint32_t epoch = currentLightEpoch();
 	if ( !epoch ) return;
+	if ( epoch == grid.maskEpoch ) { grid.maskState = 2; return; } // the file's are these lights'
 	grid.maskTicks = GI_LIGHT_SPREAD;
 	limen::stl::vector<uint32_t> masks( lightMaskBytes( grid.pass.bricks, grid.lightWords ) / sizeof(uint32_t), 0u );
 	if ( !limen::renderer::downloadArray( scene, limen::renderer::SceneArray::GI_LIGHT_MASK, masks.data(), masks.size() * sizeof(uint32_t) ) ) { grid.maskState = 0; return; }
@@ -342,7 +343,7 @@ void limen::gi::maskTick( limen::gi::SceneGrid& grid, limen::renderer::SceneId s
 		return;
 	}
 	writeMasks( grid.world->name, words, epoch, grid.brickKeys, masks );
-	grid.maskState = 2;
+	grid.maskState = 2; grid.maskEpoch = epoch;
 	LIMEN_MSG_INFO( "GI static: the masks of the lights were saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", ready, grid.pass.surface, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
 #endif
 }
@@ -441,7 +442,7 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 	{
 		uint32_t words = lightMasksOn() ? lightWordsAsked.load( std::memory_order_relaxed ) : 0u;
 		MaskFile cached;
-		grid.maskState = 0; grid.maskTries = 0; grid.maskTicks = 0; grid.brickKeys.clear();
+		grid.maskState = 0; grid.maskTries = 0; grid.maskTicks = 0; grid.maskEpoch = 0; grid.brickKeys.clear();
 		if ( words && reach() <= 0.0f && !grid.world->name.empty() ) {
 			grid.brickKeys.resize( bricks.size() );
 			for ( size_t b = 0; b < bricks.size(); ++b ) grid.brickKeys[b] = brickKeyOf( bricks[b] );
@@ -462,7 +463,7 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 				if ( it == where.end() ) continue;
 				std::memcpy( &masks[GI_LIGHT_MASK_HEADER + b * block], &cached.blocks[size_t( it->second ) * block], block * sizeof(uint32_t) ); ++found;
 			}
-			if ( found == bricks.size() ) grid.maskState = 2; // all of them: nothing to save
+			if ( found == bricks.size() ) grid.maskEpoch = cached.epoch; // all of them: saved again only if built for other lights
 			// masks hold the epoch they were built for, wait for the scene's lights
 			if ( found ) { cachedEpoch.store( cached.epoch, std::memory_order_relaxed ); cachedUntil.store( limen::time::frame + CACHE_WAIT_FRAMES, std::memory_order_relaxed ); }
 			LIMEN_MSG_INFO( "GI static: {} of {} bricks have their masks of the lights from the cache (made for the lights' epoch {:08X})", found, bricks.size(), cached.epoch );

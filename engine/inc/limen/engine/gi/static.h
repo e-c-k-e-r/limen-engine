@@ -18,8 +18,8 @@ namespace limen {
 			// threads the radiance passes take
 			struct Pass { uint32_t surface = 0, bricks = 0; uint32_t lattice[4] = {}; } pass;
 			uint32_t lightWords = 0;
-			// mask file state: whether still to save or read, tries, ticks since; each brick's key
-			uint8_t maskState = 0; uint8_t maskTries = 0; uint32_t maskTicks = 0;
+			// mask file state: whether still to save or read, tries, ticks since, the lights' epoch the file has; each brick's key
+			uint8_t maskState = 0; uint8_t maskTries = 0; uint32_t maskTicks = 0; uint32_t maskEpoch = 0;
 			limen::stl::vector<uint64_t> brickKeys;
 		};
 		constexpr uint32_t GI_HEADER_WORDS = 32;
