@@ -76,10 +76,10 @@ namespace impl {
 				mission.root.children.emplace_back(nodeID);
 			}
 
-			// its look: unlit, see-through, self-lit, which its model's mesh and materials are made for
+			// its look: unlit, see-through, self-lit, which its model's mesh and materials are made for; one not rendered (or the editor's alone) has none
 			ext::lgs::Look look;
+			int32_t renderType = impl::PropertyRenderTypeEnum::RENDER_NORMALLY;
 			{
-				int32_t renderType = impl::PropertyRenderTypeEnum::RENDER_NORMALLY;
 				ctx.findInheritedProperty( objectID, ctx.properties.renderType, renderType );
 				look.unlit = renderType == impl::PropertyRenderTypeEnum::RENDER_UNLIT;
 				ctx.findInheritedProperty( objectID, ctx.properties.renderAlpha, look.alpha );
@@ -89,7 +89,8 @@ namespace impl {
 
 			// bind model
 			limen::stl::string modelName, meshPath;
-			if ( ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) {
+			const bool rendered = renderType != impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL && renderType != impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY;
+			if ( rendered && ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) {
 				limen::stl::string model = limen::stl::string(modelName.c_str());
 				std::transform( model.begin(), model.end(), model.begin(), ::tolower );
 

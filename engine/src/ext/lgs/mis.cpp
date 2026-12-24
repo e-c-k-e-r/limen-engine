@@ -516,7 +516,9 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 		for ( const auto& mount : texMounts ) {
 			for ( const auto& ext : imgExts ) {
 				auto files = limen::vfs::list(mount, ext, true);
-				for ( const auto& path : files ) {
+				for ( const auto& listed : files ) {
+					// an archive lists its own paths: read under its scheme, FAM's first folder the family (a family's own `skyhw/skyn`, not another's `sky/skyn`)
+					const limen::stl::string path = listed.find( "://" ) != limen::stl::string::npos ? listed : mount + ( listed.starts_with( "/" ) ? listed.substr( 1 ) : listed );
 					limen::stl::string lowerPath = path;
 					std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), ::tolower);
 
@@ -584,8 +586,12 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 		impl::parseTextures( import, ctx, ctx.inventory["TXLIST"] );
 		impl::loadMaterials( import, ctx );
 	}
+	if ( ctx.inventory.count("FAMILY") > 0 ) {
+		impl::loadSky( import, ctx, ctx.inventory["FAMILY"] );
+	}
 	if ( ctx.inventory.count("WRRGB") > 0 ) {
 		impl::parseWorld( import, ctx, ctx.inventory["WRRGB"] );
+		impl::loadMaterials( import, ctx ); // the sky's
 	}
 	if ( ctx.inventory.count("ROOM_EAX") > 0 ) { // before the rooms, which each take theirs
 		impl::parseRoomEAX( ctx, ctx.inventory["ROOM_EAX"] );

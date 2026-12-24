@@ -235,6 +235,10 @@ namespace impl {
 		RENDER_EDITOR_ONLY = 3,
 	};
 
+	// a world polygon of this texture shows the sky (the "sky hack"); the mission's sky is the FAMILY chunk's first name, its faces skyhw/<name>{n,e,s,w,t,b}
+	constexpr uint8_t SKY_TEXTURE = 249;
+	const limen::stl::string SKY_MATERIAL = "sky";
+
 	struct PropertyPhysType {
 		enum int32_t {
 			OBB	  		= 0,
@@ -605,6 +609,8 @@ namespace impl {
 	void parseSchemas( impl::DarkContext& ctx );
 	bool parseSong( const limen::stl::vector<uint8_t>& buffer, impl::Song& outSong );
 	void loadMaterials( limen::graph::ImportContext& import, impl::DarkContext& ctx );
+	// the mission's sky from its FAMILY chunk: the six faces as the graph's `sky.image`
+	void loadSky( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	typedef limen::stl::unordered_map<limen::stl::string, limen::stl::string> FileDatabase;
 	typedef limen::stl::unordered_map<limen::stl::string, limen::stl::vector<uint8_t>> Palettes;
 	// a texture by name: `family/texture`, `texture`, or a model's `name@how`; false if not found

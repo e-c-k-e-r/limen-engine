@@ -336,7 +336,12 @@ namespace impl {
 
 				int32_t materialID = -1;
 				limen::stl::string matName = "";
-				if ( texInfo.txt < ctx.textureToMaterialId.size() ) {
+				const bool sky = texInfo.txt == impl::SKY_TEXTURE;
+				if ( sky ) {
+					auto it = std::find( model.materials.begin(), model.materials.end(), impl::SKY_MATERIAL );
+					materialID = (int32_t) std::distance( model.materials.begin(), it );
+					if ( it == model.materials.end() ) model.materials.emplace_back( impl::SKY_MATERIAL ); // made by loadMaterials
+				} else if ( texInfo.txt < ctx.textureToMaterialId.size() ) {
 					materialID = ctx.textureToMaterialId[texInfo.txt];
 					if ( materialID >= 0 && materialID < model.materials.size() ) {
 						matName = model.materials[materialID];
@@ -428,8 +433,8 @@ namespace impl {
 				}
 
 			#if !LIMEN_ENV_DREAMCAST
-				// a polygon's lightmap average as an ambient probe half a metre along its normal, for limen::graph::followAmbient
-				if ( auto it = faceLightmaps.find( faceID ); it != faceLightmaps.end() && !it->second.empty() ) {
+				// a polygon's lightmap average as an ambient probe half a metre along its normal, for limen::graph::followAmbient; not the sky's, out of the world
+				if ( auto it = faceLightmaps.find( faceID ); !sky && it != faceLightmaps.end() && !it->second.empty() ) {
 					const auto& pixels = it->second.front().image.pixels;
 					pod::Vector3f sum = { 0, 0, 0 };
 					const size_t texels = pixels.size() / 4;

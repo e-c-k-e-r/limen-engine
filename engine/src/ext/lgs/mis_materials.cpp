@@ -1,5 +1,6 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
+#include <limen/utils/string/ext.h>
 #include <cstdlib>
 
 namespace impl {
@@ -60,6 +61,52 @@ namespace impl {
 		}
 		return loaded;
 	}
+	void loadSky( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
+		// FAMILY: a name's size, their count, then the names; the first the sky's
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len() );
+		const auto* size = reader.read<uint32_t>();
+		const auto* count = reader.read<uint32_t>();
+		if ( !size || !count || *count == 0 || *size == 0 ) return;
+		const char* name = reader.read< char >( *size );
+		if ( !name ) return;
+		const auto sky = limen::string::lowercase( limen::stl::string( name, strnlen( name, *size ) ) );
+		if ( sky.empty() || sky == "null" ) return;
+
+		// the cube's +x -x +y -y +z -z are east, west, top, bottom, north, south (Dark's +x -x +z -z +y -y); the top turned a quarter anticlockwise and
+		// the bottom clockwise: NewDark's cube map of an old sky's faces has them so, turned half round about the up axis for ours
+		static const char faces[6] = { 'e', 'w', 't', 'b', 'n', 's' };
+		static const int turns[6] = { 0, 0, -1, 1, 0, 0 };
+		pod::Image images[6];
+		uint32_t extent = 0;
+		for ( size_t i = 0; i < 6; ++i ) {
+			if ( !impl::readTexture( ctx.fileDatabase, ctx.families, ctx.palettes, FMT_FORMAT( "skyhw/{}{}", sky, faces[i] ), images[i] ) || images[i].size.x == 0 || images[i].size.y == 0 || images[i].channels != 4 ) {
+				LIMEN_MSG_WARNING( "Sky `{}` of the mission is not there: skyhw/{}{}, using the scene's", sky, sky, faces[i] );
+				return;
+			}
+			extent = std::max( extent, std::max( images[i].size.x, images[i].size.y ) );
+		}
+		limen::stl::vector<uint8_t> pixels( (size_t) extent * extent * 6 * 4, 255 );
+		for ( size_t layer = 0; layer < 6; ++layer ) {
+			const auto& face = images[layer];
+			for ( uint32_t j = 0; j < extent; ++j ) for ( uint32_t i = 0; i < extent; ++i ) {
+				uint32_t x = i, y = j;
+				if ( turns[layer] < 0 ) { x = extent - 1 - j; y = i; }
+				else if ( turns[layer] > 0 ) { x = j; y = extent - 1 - i; }
+				x = x * face.size.x / extent; y = y * face.size.y / extent;
+				const uint8_t* from = &face.pixels[( (size_t) y * face.size.x + x ) * 4];
+				uint8_t* to = &pixels[( ( layer * extent + j ) * extent + i ) * 4];
+				to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; // (not its alpha: the palette's first colour is see-through, the sky is not)
+			}
+		}
+		const auto key = "skyhw/" + sky;
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+		auto& model = limen::graph::ownModel( import );
+		auto& entry = resources.images[key];
+		limen::image::load( entry.data, pixels, { extent, extent * 6 }, 8, 4 );
+		entry.kind = limen::renderer::TextureKind::CUBE;
+		if ( std::find( model.images.begin(), model.images.end(), key ) == model.images.end() ) model.images.emplace_back( key );
+		limen::graph::builderOf( import ).set( "sky.image", key );
+	}
 	void loadMaterials( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 		limen::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
@@ -71,6 +118,15 @@ namespace impl {
 			// its texture is the name before an @, once however many ways it is shown; a `#rrggbb` is a colour (bin.cpp)
 			const limen::stl::string imageName = matName.substr( 0, matName.find( '@' ) );
 			const bool colour = imageName.size() == 7 && imageName[0] == '#';
+			auto& material = resources.materials[matName];
+			// the sky's polygons: not drawn, the sky behind them seen through them (kept: they are walls)
+			if ( matName == impl::SKY_MATERIAL ) {
+				material = {};
+				material.colorBase = { 1.0f, 1.0f, 1.0f, 0.0f };
+				material.modeAlpha = pod::Material::AlphaMode::MASK;
+				material.factorAlphaCutoff = 1.0f;
+				continue;
+			}
 
 			limen::stl::string targetPath;
 			int32_t textureID = -1;
@@ -89,8 +145,6 @@ namespace impl {
 					model.textures.emplace_back( imageName );
 				}
 			}
-
-			auto& material = resources.materials[matName];
 			material.colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
 			if ( colour ) {
 				const uint32_t rgb = (uint32_t) std::strtoul( imageName.c_str() + 1, nullptr, 16 );

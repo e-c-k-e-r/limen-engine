@@ -11,6 +11,7 @@
 #include <limen/engine/graph/manifest.h>
 #include <limen/engine/description/description.h>
 #include <limen/utils/tests/tests.h>
+#include <cstring>
 
 // the game's hue and saturation conversion: 24 hue steps red to blue, blended with white
 TEST(Lgs_ALightsColourIsTheGamesHueAndSaturation, {
@@ -932,5 +933,30 @@ TEST(DarkClass_AnAIsOrADoorsFrobIsNoButton, {
 	EXPECT_TRUE( lists( door, "MoverBehavior" ) && lists( door, "TextMessageBehavior" ) );
 	EXPECT_FALSE( door.has( "button" ) );
 	EXPECT_FALSE( door.key( "mover.use" ).as<bool>( true ) );
+})
+#endif
+#if LIMEN_USE_LGS
+// a mission's sky: its FAMILY chunk's first name, the six faces of skyhw/<name> as one cube image, the graph's `sky.image`
+TEST(Lgs_AMissionsSkyIsItsFamilysSixFacesAsTheGraphsCube, {
+	if ( !limen::vfs::exists( "game://Data/res/FAM.CRF" ) ) return;
+	limen::graph::ImportContext import;
+	impl::DarkContext ctx;
+	const auto game = impl::darkGame();
+	ctx.fileDatabase = game->fileDatabase;
+	ctx.buffer.assign( sizeof( impl::DarkDBChunkHeader ), 0 );
+	const uint32_t head[2] = { 24, 2 };
+	ctx.buffer.insert( ctx.buffer.end(), (const uint8_t*) head, (const uint8_t*) head + sizeof( head ) );
+	for ( const char* name : { "sky", "bl" } ) { char entry[24] = {}; std::strncpy( entry, name, sizeof( entry ) - 1 ); ctx.buffer.insert( ctx.buffer.end(), entry, entry + sizeof( entry ) ); }
+	impl::DarkDBInvItem item = {};
+	item.offset = 0; item.length = (uint32_t) ( ctx.buffer.size() - sizeof( impl::DarkDBChunkHeader ) );
+	impl::loadSky( import, ctx, item );
+	auto& images = limen::graph::ofHolder<limen::graph::Resources>( import ).images.map;
+	EXPECT_TRUE( images.count( "skyhw/sky" ) && images.at( "skyhw/sky" ).kind == limen::renderer::TextureKind::CUBE );
+	if ( images.count( "skyhw/sky" ) ) EXPECT_TRUE( images.at( "skyhw/sky" ).data.size.y == images.at( "skyhw/sky" ).data.size.x * 6 );
+	limen::stl::string sky;
+	limen::description::read( { &import.imported.draft() }, "sky.image", sky );
+	EXPECT_EQ( sky, limen::stl::string( "skyhw/sky" ) );
+	// its faces the hardware sky's own, not the software family `sky`'s of the same names: space is black between its stars
+	if ( images.count( "skyhw/sky" ) ) EXPECT_TRUE( images.at( "skyhw/sky" ).data.pixels[0] == 0 && images.at( "skyhw/sky" ).data.pixels[1] == 0 && images.at( "skyhw/sky" ).data.pixels[2] == 0 );
 })
 #endif
