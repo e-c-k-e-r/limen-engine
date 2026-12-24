@@ -2,6 +2,7 @@
 #include <limen/utils/string/ext.h>
 #include <limen/utils/window/payloads.h>
 #include <limen/utils/io/inputs.h>
+#include <algorithm>
 
 #define LIMEN_OPENGL_CONTEXT_IN_WINDOW 0
 #include <limen/spec/context/context.h>
@@ -46,26 +47,19 @@ namespace {
 		maple_device_t* device = NULL;
 		mouse_state_t* state = NULL;
 	} mouse;
+	// each key as it was the frame before (KallistiOS's was_down is the poll before, a 60th of a second, not a frame: edges were missed)
+	bool keysDown[KBD_MAX_KEYS] = {};
+	// a cursor moved by the mouse's motion (a maple mouse gives only that): the client's recentring reads it as a PC's (window.mouse.center)
+	pod::Vector2i cursor = { 320, 240 };
 
 	pod::Vector2ui resolution = { 640, 480 };
 
 	bool GetModifier( uint8_t modifier ) {
-		// to-fix later
-		return false;
-	/*
-		if ( !::keyboard.state ) return false;
-		return ::keyboard.state->cond.modifiers & modifier;
-	*/
-	}
-	limen::stl::vector<uint8_t> GetKeys() {
-		limen::stl::vector<uint8_t> keys;
-		keys.reserve(6);
-		for ( size_t i = 0; i < MAX_PRESSED_KEYS && ::keyboard.state; ++i ) keys.emplace_back(::keyboard.state->cond.keys[i]);
-		return keys;
+		return ::keyboard.state && ( ::keyboard.state->cond.modifiers.raw & modifier );
 	}
 	uint8_t GetKeyState( uint8_t key ) {
-		if ( !::keyboard.state || key < MAX_KBD_KEYS ) return 0;
-		return ::keyboard.state->matrix[key];
+		if ( !::keyboard.state || key >= KBD_MAX_KEYS ) return 0;
+		return ::keyboard.state->key_states[key].is_down;
 	}
 	limen::stl::string GetKeyName( uint8_t key ) {
 		switch ( key ) {
@@ -109,11 +103,11 @@ namespace {
 			case KBD_KEY_ERROR: return "ERROR";
 			case KBD_KEY_ERR2: return "ERR2";
 			case KBD_KEY_ERR3: return "ERR3";
-			case KBD_KEY_ENTER: return "ENTER";
-			case KBD_KEY_ESCAPE: return "ESCAPE";
-			case KBD_KEY_BACKSPACE: return "BACKSPACE";
-			case KBD_KEY_TAB: return "TAB";
-			case KBD_KEY_SPACE: return "SPACE";
+			case KBD_KEY_ENTER: return "Return";
+			case KBD_KEY_ESCAPE: return "Escape";
+			case KBD_KEY_BACKSPACE: return "BackSpace";
+			case KBD_KEY_TAB: return "Tab";
+			case KBD_KEY_SPACE: return "space";
 			case KBD_KEY_MINUS: return "MINUS";
 			case KBD_KEY_PLUS: return "PLUS";
 			case KBD_KEY_LBRACKET: return "LBRACKET";
@@ -121,7 +115,7 @@ namespace {
 			case KBD_KEY_BACKSLASH: return "BACKSLASH";
 			case KBD_KEY_SEMICOLON: return "SEMICOLON";
 			case KBD_KEY_QUOTE: return "QUOTE";
-			case KBD_KEY_TILDE: return "TILDE";
+			case KBD_KEY_TILDE: return "grave";
 			case KBD_KEY_COMMA: return "COMMA";
 			case KBD_KEY_PERIOD: return "PERIOD";
 			case KBD_KEY_SLASH: return "SLASH";
@@ -141,22 +135,22 @@ namespace {
 			case KBD_KEY_PRINT: return "PRINT";
 			case KBD_KEY_SCRLOCK: return "SCRLOCK";
 			case KBD_KEY_PAUSE: return "PAUSE";
-			case KBD_KEY_INSERT: return "INSERT";
-			case KBD_KEY_HOME: return "HOME";
-			case KBD_KEY_PGUP: return "PGUP";
-			case KBD_KEY_DEL: return "DEL";
-			case KBD_KEY_END: return "END";
-			case KBD_KEY_PGDOWN: return "PGDOWN";
-			case KBD_KEY_RIGHT: return "RIGHT";
-			case KBD_KEY_LEFT: return "LEFT";
-			case KBD_KEY_DOWN: return "DOWN";
-			case KBD_KEY_UP: return "UP";
+			case KBD_KEY_INSERT: return "Insert";
+			case KBD_KEY_HOME: return "Home";
+			case KBD_KEY_PGUP: return "Prior";
+			case KBD_KEY_DEL: return "Delete";
+			case KBD_KEY_END: return "End";
+			case KBD_KEY_PGDOWN: return "Next";
+			case KBD_KEY_RIGHT: return "Right";
+			case KBD_KEY_LEFT: return "Left";
+			case KBD_KEY_DOWN: return "Down";
+			case KBD_KEY_UP: return "Up";
 			case KBD_KEY_PAD_NUMLOCK: return "PAD_NUMLOCK";
 			case KBD_KEY_PAD_DIVIDE: return "PAD_DIVIDE";
 			case KBD_KEY_PAD_MULTIPLY: return "PAD_MULTIPLY";
 			case KBD_KEY_PAD_MINUS: return "PAD_MINUS";
 			case KBD_KEY_PAD_PLUS: return "PAD_PLUS";
-			case KBD_KEY_PAD_ENTER: return "PAD_ENTER";
+			case KBD_KEY_PAD_ENTER: return "KP_Enter";
 			case KBD_KEY_PAD_1: return "PAD_1";
 			case KBD_KEY_PAD_2: return "PAD_2";
 			case KBD_KEY_PAD_3: return "PAD_3";
@@ -215,7 +209,7 @@ namespace {
 		else if ( key == "ERROR" ) return KBD_KEY_ERROR;
 		else if ( key == "ERR2" ) return KBD_KEY_ERR2;
 		else if ( key == "ERR3" ) return KBD_KEY_ERR3;
-		else if ( key == "ENTER" ) return KBD_KEY_ENTER;
+		else if ( key == "ENTER" || key == "RETURN" ) return KBD_KEY_ENTER;
 		else if ( key == "ESCAPE" ) return KBD_KEY_ESCAPE;
 		else if ( key == "BACKSPACE" ) return KBD_KEY_BACKSPACE;
 		else if ( key == "TAB" ) return KBD_KEY_TAB;
@@ -227,7 +221,7 @@ namespace {
 		else if ( key == "BACKSLASH" ) return KBD_KEY_BACKSLASH;
 		else if ( key == "SEMICOLON" ) return KBD_KEY_SEMICOLON;
 		else if ( key == "QUOTE" ) return KBD_KEY_QUOTE;
-		else if ( key == "TILDE" ) return KBD_KEY_TILDE;
+		else if ( key == "TILDE" || key == "GRAVE" ) return KBD_KEY_TILDE;
 		else if ( key == "COMMA" ) return KBD_KEY_COMMA;
 		else if ( key == "PERIOD" ) return KBD_KEY_PERIOD;
 		else if ( key == "SLASH" ) return KBD_KEY_SLASH;
@@ -249,10 +243,10 @@ namespace {
 		else if ( key == "PAUSE" ) return KBD_KEY_PAUSE;
 		else if ( key == "INSERT" ) return KBD_KEY_INSERT;
 		else if ( key == "HOME" ) return KBD_KEY_HOME;
-		else if ( key == "PGUP" ) return KBD_KEY_PGUP;
-		else if ( key == "DEL" ) return KBD_KEY_DEL;
+		else if ( key == "PGUP" || key == "PRIOR" ) return KBD_KEY_PGUP;
+		else if ( key == "DEL" || key == "DELETE" ) return KBD_KEY_DEL;
 		else if ( key == "END" ) return KBD_KEY_END;
-		else if ( key == "PGDOWN" ) return KBD_KEY_PGDOWN;
+		else if ( key == "PGDOWN" || key == "NEXT" ) return KBD_KEY_PGDOWN;
 		else if ( key == "RIGHT" ) return KBD_KEY_RIGHT;
 		else if ( key == "LEFT" ) return KBD_KEY_LEFT;
 		else if ( key == "DOWN" ) return KBD_KEY_DOWN;
@@ -262,7 +256,7 @@ namespace {
 		else if ( key == "PAD_MULTIPLY" ) return KBD_KEY_PAD_MULTIPLY;
 		else if ( key == "PAD_MINUS" ) return KBD_KEY_PAD_MINUS;
 		else if ( key == "PAD_PLUS" ) return KBD_KEY_PAD_PLUS;
-		else if ( key == "PAD_ENTER" ) return KBD_KEY_PAD_ENTER;
+		else if ( key == "PAD_ENTER" || key == "KP_ENTER" ) return KBD_KEY_PAD_ENTER;
 		else if ( key == "PAD_1" ) return KBD_KEY_PAD_1;
 		else if ( key == "PAD_2" ) return KBD_KEY_PAD_2;
 		else if ( key == "PAD_3" ) return KBD_KEY_PAD_3;
@@ -374,8 +368,6 @@ spec::dreamcast::Window::Window() : m_context(NULL) {}
 void spec::dreamcast::Window::create( const spec::dreamcast::Window::vector_t& _size, const spec::dreamcast::Window::title_t& title ) {
 	// gdb_init(); // i guess this is specifically when using dcload and not an emulator with gdb support......
 
-	::keyboard.device = maple_enum_type(1, MAPLE_FUNC_KEYBOARD);
-
 	this->setSize(_size);
 
 #if LIMEN_USE_OPENGL && LIMEN_OPENGL_CONTEXT_IN_WINDOW
@@ -414,9 +406,10 @@ void spec::dreamcast::Window::centerWindow() {
 void spec::dreamcast::Window::setPosition( const spec::dreamcast::Window::vector_t& position ) {
 }
 void spec::dreamcast::Window::setMousePosition( const spec::dreamcast::Window::vector_t& position ) {
+	::cursor = position;
 }
 spec::dreamcast::Window::vector_t spec::dreamcast::Window::getMousePosition( ) {
-	return { ::resolution.x / 2, ::resolution.y / 2 };
+	return ::cursor;
 }
 void spec::dreamcast::Window::setSize( const spec::dreamcast::Window::vector_t& size ) {
 	int e = 0;
@@ -445,7 +438,10 @@ void spec::dreamcast::Window::setIcon( const spec::dreamcast::Window::vector_t& 
 }
 void spec::dreamcast::Window::setVisible( bool visibility ) {
 }
+// a cursor shown (a menu's) with no mouse to move it is nowhere, not resting at the screen's middle for the Gui to take as one hovering there
+// (hidden again, the scene's Mouse.Lock has put it back in the middle first)
 void spec::dreamcast::Window::setCursorVisible( bool visibility ) {
+	if ( visibility && !::mouse.device ) ::cursor = { -1, -1 };
 }
 void spec::dreamcast::Window::setKeyRepeatEnabled( bool state ) {
 //	this->m_keyRepeatEnabled = state;
@@ -462,6 +458,12 @@ bool spec::dreamcast::Window::hasFocus() const {
 #include <limen/ext/json/json.h>
 void spec::dreamcast::Window::bufferInputs() {
 	limen::Window::focused = true;
+	// (first in the frame, before processEvents) the keyboard and mouse looked up each frame: one plugged in later, or into another port, is found, one pulled out let go
+	::keyboard.device = maple_enum_type( 0, MAPLE_FUNC_KEYBOARD );
+	::keyboard.state = ::keyboard.device ? (kbd_state_t*) maple_dev_status( ::keyboard.device ) : NULL;
+	::mouse.device = maple_enum_type( 0, MAPLE_FUNC_MOUSE );
+	::mouse.state = ::mouse.device ? (mouse_state_t*) maple_dev_status( ::mouse.device ) : NULL;
+
 
 	limen::inputs::kbm::states::LShift = GetModifier(KBD_MOD_LSHIFT);
 	limen::inputs::kbm::states::RShift = GetModifier(KBD_MOD_RSHIFT);
@@ -576,40 +578,55 @@ void spec::dreamcast::Window::bufferInputs() {
 	limen::inputs::kbm::states::Num8 = GetKeyState(KBD_KEY_8);
 	limen::inputs::kbm::states::Num9 = GetKeyState(KBD_KEY_9);
 	limen::inputs::kbm::states::Num0 = GetKeyState(KBD_KEY_0);
+
+	// the mouse: its buttons (left, right, the side's), its wheel (a notch 120 as the PC's; which way is up unverified: no mouse to try), and
+	// its motion moving the cursor the client recentres each frame (window.mouse.center), so it looks as a PC's does. (KallistiOS keeps a
+	// poll's motion, not their sum: a frame slower than the 60 Hz polls sees the last one's)
+	const mouse_state_t* m = ::mouse.state;
+	limen::inputs::kbm::states::Mouse1 = m && ( m->buttons & MOUSE_LEFTBUTTON );
+	limen::inputs::kbm::states::Mouse2 = m && ( m->buttons & MOUSE_RIGHTBUTTON );
+	limen::inputs::kbm::states::Mouse3 = m && ( m->buttons & MOUSE_SIDEBUTTON );
+	limen::inputs::kbm::states::MouseWheel = m ? (float) -m->dz * 120.0f : 0.0f;
+	if ( m ) {
+		using Coordinate = decltype( ::cursor.x );
+		::cursor.x = std::clamp<Coordinate>( ::cursor.x + m->dx, 0, (Coordinate) ::resolution.x - 1 );
+		::cursor.y = std::clamp<Coordinate>( ::cursor.y + m->dy, 0, (Coordinate) ::resolution.y - 1 );
+	}
 }
 void spec::dreamcast::Window::processEvents() {
-	if ( !::keyboard.device ) ::keyboard.device = maple_enum_type(0, MAPLE_FUNC_KEYBOARD);
-	if ( ::keyboard.device ) ::keyboard.state = (kbd_state_t*) maple_dev_status(::keyboard.device);
-	
-	if ( !::mouse.device ) ::mouse.device = maple_enum_type(0, MAPLE_FUNC_MOUSE);
-	if ( ::mouse.device ) ::mouse.state = (mouse_state_t*) maple_dev_status(::mouse.device);
-
 	/* Key inputs */ if ( ::asyncParse ) {
-		limen::stl::vector<uint8_t> keys = GetKeys();
+		// a key's press and release, against how it was the frame before (all of them let go as a keyboard is pulled out), named as the PC's
+		// window names them (what the Gui reads: Return, BackSpace, Left...)
 		pod::payloads::windowKey event{
-			"window:Key",
-			"os",
-			{
-				"",
-				0,
-
-				-1,
-				true,
-				{
-					GetModifier(KBD_MOD_LALT) || GetModifier(KBD_MOD_RALT),
-					GetModifier(KBD_MOD_LCTRL) || GetModifier(KBD_MOD_RCTRL),
-					GetModifier(KBD_MOD_LSHIFT) || GetModifier(KBD_MOD_RSHIFT),
-					GetModifier(KBD_MOD_S1) || GetModifier(KBD_MOD_S2),
-				}
-			}
+			{ "window:Key", "os" },
+			{ "", 0, -1, false, {
+				.alt = GetModifier( KBD_MOD_LALT ) || GetModifier( KBD_MOD_RALT ),
+				.ctrl = GetModifier( KBD_MOD_LCTRL ) || GetModifier( KBD_MOD_RCTRL ),
+				.shift = GetModifier( KBD_MOD_LSHIFT ) || GetModifier( KBD_MOD_RSHIFT ),
+				.sys = GetModifier( KBD_MOD_S1 ) || GetModifier( KBD_MOD_S2 ),
+			} }
 		};
-		for ( auto& key : keys ) {
-			const auto code = GetKeyName(key);
-			event.key.code 	= code;
-			event.key.raw  	= key;
-
-			this->pushEvent(event.type, event);
-			this->pushEvent(event.type + "." + code, event);
+		for ( int key = KBD_KEY_A; key < KBD_MAX_KEYS; ++key ) { // (below A: no key and the rollover errors, a state of the report, not keys)
+			const bool down = ::keyboard.state && ::keyboard.state->key_states[key].is_down;
+			if ( down == ::keysDown[key] ) continue;
+			::keysDown[key] = down;
+			const auto code = GetKeyName( (uint8_t) key );
+			if ( code.empty() ) continue;
+			event.key.code = code;
+			event.key.raw = (unsigned long) key;
+			event.key.state = down ? -1 : 1;
+			this->pushEvent( event.type, event );
+			this->pushEvent( event.type + "." + code, event );
+		}
+		// what is typed: KallistiOS's queue of keys, repeated while held, as its keymap and Shift make them characters (control characters come as
+		// keys). Popped raw and translated here: translated, a key with no character comes back as its code, Up's 0x52 an 'R'
+		if ( ::keyboard.device ) for ( int raw; ( raw = kbd_queue_pop( ::keyboard.device, false ) ) != KBD_QUEUE_END; ) {
+			kbd_mods_t mods; mods.raw = ( raw >> 8 ) & 0xff;
+			kbd_leds_t leds; leds.raw = ( raw >> 16 ) & 0xff;
+			const int c = (unsigned char) kbd_key_to_ascii( (kbd_key_t) ( raw & 0xff ), ::keyboard.state ? ::keyboard.state->region : KBD_REGION_US, mods, leds );
+			if ( c < 32 || c > 126 ) continue;
+			pod::payloads::windowTextEntered text{ { "window:Text.Entered", "os" }, { (uint32_t) c, limen::stl::string( 1, (char) c ) } };
+			this->pushEvent( text.type, text );
 		}
 	}
 }
@@ -645,10 +662,8 @@ void spec::dreamcast::Window::toggleFullscreen( bool borderless ) {
 }
 
 bool spec::dreamcast::Window::isKeyPressed_v(const limen::stl::string& key) {
-	auto code = GetKeyCode(key);
-	auto keys = GetKeys();
-	for ( auto key : keys ) if ( key == code ) return true;
-	return false;//
+	const auto code = GetKeyCode(key);
+	return code && GetKeyState( code );
 }
 
 void spec::dreamcast::Window::display() {

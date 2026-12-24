@@ -749,7 +749,8 @@ void limen::gui::panels() {
 		if ( repeats && now && limen::time::current >= ::repeatAt ) { ::repeatAt = (float) limen::time::current + 0.12f; return true; }
 		return false;
 	};
-	// a pad's by where they are: the D-pad, south uses (A on the Dreamcast's and Xbox's), east goes back
+	// a pad's by where they are: the D-pad, south uses (A on the Dreamcast's and Xbox's), east goes back, and so does Start, as Escape does: what opens
+	// the pause menu closes it
 	const auto pad = []( uint32_t buttons ) { return limen::controller::down( limen::controller::PAD, buttons ); };
 	namespace button = limen::controller::button;
 	int step = 0, side = 0;
@@ -758,8 +759,8 @@ void limen::gui::panels() {
 	if ( edge( "down", kbm::states::Down || pad( button::DOWN ), true ) ) step = 1;
 	if ( edge( "left", kbm::states::Left || pad( button::LEFT ), true ) ) side = -1;
 	if ( edge( "right", kbm::states::Right || pad( button::RIGHT ), true ) ) side = 1;
-	const bool use = edge( "use", kbm::states::Enter || pad( button::SOUTH | button::START ), false );
-	const bool back = edge( "back", kbm::states::Escape || pad( button::EAST ), false );
+	const bool use = edge( "use", kbm::states::Enter || pad( button::SOUTH ), false );
+	const bool back = edge( "back", kbm::states::Escape || pad( button::EAST | button::START ), false );
 	Root* modal = NULL;
 	for ( auto it = list.rbegin(); it != list.rend() && !modal; ++it ) if ( ( *it )->modal && ( *it )->panel && ( *it )->panel->visible && ( *it )->panel->alpha > 0.0f ) modal = *it;
 	if ( modal && !held ) {

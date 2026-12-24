@@ -89,7 +89,7 @@ void limen::PlayerInputBehavior::tick(limen::Object& self) {
 	const bool menuPressed = menuDown && !state.menuHeld;
 	state.menuHeld = menuDown;
 
-	// not in control
+	// not in control (given back as the cursor hides: the scene's regainControl)
 	if ( !state.control ) { limen::demo::recordInput( ::demoInput( state ) ); return; }
 
 	// actions bound to keys and pad buttons: configs/input.json, `bind`
@@ -109,14 +109,21 @@ void limen::PlayerInputBehavior::tick(limen::Object& self) {
 		state.use = action( "use" );
 	}
 
-	// the pads' sticks, as their binding sets give them roles: one moves (as far as it is pushed), one looks (+y up)
+	// the pads' sticks, as their binding sets give them roles: one moves (as far as it is pushed), one looks (+y up); a one-stick pad's drives, as
+	// Metroid Prime's did: forward and back, and turns; strafes while +strafe is held, looks about (and stands) while +freelook is
 	if ( limen::Window::focused ) {
-		const auto move = limen::inputs::stick( "move" );
+		auto move = limen::inputs::stick( "move" );
+		auto look = limen::inputs::stick( "look" );
+		const auto drive = limen::inputs::stick( "drive" );
+		if ( drive.x != 0 || drive.y != 0 ) {
+			if ( limen::inputs::action( "freelook" ) ) look += drive;
+			else if ( limen::inputs::action( "strafe" ) ) move += drive;
+			else { move.y += drive.y; look.x += drive.x; }
+		}
 		if ( move.x != 0 || move.y != 0 ) {
 			state.movement = move;
 			state.magnitude = limen::vector::norm( move );
 		}
-		const auto look = limen::inputs::stick( "look" );
 		state.look.x += look.x * ::pad.turn.x * limen::time::delta;
 		state.look.y -= look.y * ::pad.turn.y * limen::time::delta;
 	}
@@ -139,7 +146,8 @@ void limen::PlayerInputBehavior::tick(limen::Object& self) {
 		}
 	}
 
-#if LIMEN_INPUT_USE_ENUM_MOUSE && !LIMEN_ENV_DREAMCAST
+// the mouse's look (the client's recentring of the cursor; on the Dreamcast, a maple mouse's motion moving its window's cursor)
+#if LIMEN_INPUT_USE_ENUM_MOUSE
 	const auto& mouseDelta = limen::inputs::kbm::states::Mouse;
 	state.look.x += mouseDelta.x * ONE_OVER_SIXTY;
 	state.look.y += mouseDelta.y * ONE_OVER_SIXTY;

@@ -284,7 +284,8 @@ namespace {
 	}
 #endif
 
-#if !LIMEN_ENV_DREAMCAST
+	// the player out of control while a modal Gui (or the editor) is up and in control again as it goes, by the cursor shown or hidden: the
+	// Dreamcast's too, its window's cursor a maple mouse's (a pause there otherwise never ended)
 	void regainControl( limen::Object& self ) {
 			// change-driven, like the real window backends broadcast focus/resize:
 			// only announce when the desired visibility actually flips, not every frame
@@ -296,7 +297,6 @@ namespace {
 				limen::hook::call("window:Mouse.CursorVisibility", payload);
 			}
 	}
-#endif
 
 	// the graph's images by kind, in material texture index order, plus the map's sky among the cubes, -1: the view's
 	void feedImages( limen::Object& self ) {
@@ -724,9 +724,7 @@ void limen::ExtSceneBehavior::tick( limen::Object& self ) {
 #if LIMEN_USE_OPENAL
 	updateSoundListener( self );
 #endif
-#if !LIMEN_ENV_DREAMCAST
 	regainControl( self );
-#endif
 	if ( 0 <= metadata.shader.time && metadata.shader.time < 4 ) {
 		metadata.shader.parameters[metadata.shader.time] = limen::physics::time::current;
 	}

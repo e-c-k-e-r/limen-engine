@@ -1,11 +1,13 @@
 // the binds: a key's (or a controller button's) command line, run when it is pressed (`;` between commands); one that starts with + is an action, held while the key is: what the game reads
-// actions: forward back moveleft moveright jump duck speed walk use noclip flashlight spawnmenu attack attack2 attack3; any console command runs once (`bind F5 "screenshot"`)
+// actions: forward back moveleft moveright jump duck speed walk use noclip flashlight spawnmenu attack attack2 attack3, and strafe freelook (a drive stick's: below); any console
+//   command runs once (`bind F5 "screenshot"`)
 // `bind <key> <command>` / `unbind <key>` in the console, the settings menu's Controls; Escape and a pad's start (the menu), ` (the console) and the editor's keys are not binds
 // binds: the keys', the mouse's, and the VR hands' (left_hand, right_hand: a, b, stick, trigger, grip, trackpad, system)
 // sets: the pads' binding sets, a pad's buttons by where they are (south east west north, left_shoulder right_shoulder, left_trigger right_trigger, left_stick right_stick (clicks),
-//   start back, up down left right; a Dreamcast pad's c z d, up2 down2 left2 right2), what its sticks do (move, look), and their dead middle
+//   start back, up down left right; a Dreamcast pad's c z d, up2 down2 left2 right2), what its sticks do (move, look, drive), and their dead middle
 //   a pad binds by the one its backend chose as it connected: on the Dreamcast a pad with a second stick (a BlueRetro adapter's) the standard set, one without (the Dreamcast's own) the dreamcast set
-//   (its stick looks, the face buttons move and strafe, the triggers attack and jump, as the Dreamcast's shooters had it); a PC's pads the standard set. pad.set: every pad's ("": each its own)
+//   (Metroid Prime's, a one-stick pad's: its stick drives, forward and back and turning; L held strafes with it, R held looks about with it and stands; A attacks,
+//   B jumps, X ducks, Y the second attack); a PC's pads the standard set. pad.set: every pad's ("": each its own)
 // pad.turn: the look stick's turn at full tilt, a second, in the mouse's look (window.mouse's sensitivity and smoothing over it: 0.015 is about 170 degrees a second)
 {
 	"input": {
@@ -29,12 +31,12 @@
 				}
 			},
 			"dreamcast": {
-				"sticks": { "look": "left_stick" },
+				"sticks": { "drive": "left_stick" },
 				"deadzone": 0.15,
 				"pad": {
-					"north": "+forward", "south": "+back", "west": "+moveleft", "east": "+moveright",
-					"right_trigger": "+attack", "left_trigger": "+jump",
-					"up": "+use", "down": "+duck", "left": "+attack2", "right": "+flashlight"
+					"left_trigger": "+strafe", "right_trigger": "+freelook",
+					"south": "+attack", "east": "+jump", "west": "+duck", "north": "+attack2",
+					"up": "+use", "down": "+flashlight", "left": "+spawnmenu", "right": "+speed"
 				}
 			}
 		},
