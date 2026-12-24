@@ -378,7 +378,7 @@ namespace impl {
 		limen::stl::unordered_set<int32_t> skyboxFaces;
 		limen::stl::vector<int32_t> modelToMesh;
 		limen::stl::vector<int32_t> texdataToMaterial;
-		limen::stl::vector<int32_t> cubemapIDs;
+		limen::stl::vector<int32_t> cubemapIDs; // by cubemap of the lump, -1 for one whose image is not there
 
 		// each node's lump entity, empty for importer-created nodes; the world's water volumes
 		limen::stl::vector<ext::valve::Entity> nodeEntities;
@@ -478,12 +478,11 @@ namespace impl {
 	}
 
 	int32_t findClosestCubemap( const impl::BspContext& context, const pod::Vector3f& position ) {
-		if ( context.cubemapIDs.empty() ) return -1;
-
-		int32_t bestID = context.cubemapIDs[0];
+		int32_t bestID = -1;
 		float minDistance = std::numeric_limits<float>::max();
 
-		for ( size_t i = 0; i < context.cubemaps.size(); ++i ) {
+		for ( size_t i = 0; i < context.cubemaps.size() && i < context.cubemapIDs.size(); ++i ) {
+			if ( context.cubemapIDs[i] < 0 ) continue;
 			pod::Vector3f cubePos = impl::convertPos(pod::Vector3f{
 				context.cubemaps[i].origin.x,
 				context.cubemaps[i].origin.y,
@@ -844,9 +843,7 @@ namespace impl {
 
 			auto& image = resources.images[matName].data;
 			resources.images[matName].kind = limen::renderer::TextureKind::CUBE;
-			if ( ext::valve::loadVtf( image, vtfPath ) ) {
-				context.cubemapIDs.emplace_back( resources.materials[matName].indexCubemap = textureID );
-			}
+			context.cubemapIDs.emplace_back( ext::valve::loadVtf( image, vtfPath ) ? ( resources.materials[matName].indexCubemap = textureID ) : -1 );
 		}
 	}
 
