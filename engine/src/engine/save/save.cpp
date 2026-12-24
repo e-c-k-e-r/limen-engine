@@ -9,6 +9,7 @@
 #include <limen/engine/object/behavior.h>
 #include <limen/engine/property/property.h>
 #include <limen/engine/asset/pack.h>
+#include <limen/engine/gui/gui.h>
 #include <limen/utils/renderer/backend.h>
 #include <limen/utils/image/image.h>
 #include <limen/utils/hook/hook.h>
@@ -25,6 +26,7 @@
 #include "../region/world/behavior.h"
 
 #include <algorithm>
+#include <atomic>
 #include <ctime>
 
 const limen::property::Table& pod::Save::properties() {
@@ -65,6 +67,8 @@ namespace {
 	constexpr double LOADS_GRACE = 10.0; // its assets have to come in
 	constexpr double REFERENCES_GRACE = 10.0; // and what its record refers to has to come in, else those references are none
 	constexpr uint8_t SPAWNED = 1; // the spawned list's version
+	constexpr double HOLD_MOST = 10.0; // seconds a load covers its scene at most once it is in (what is not given by then is given seen)
+	constexpr double ASKED_MOST = 60.0; // and for its scene to come in at all
 
 	// a load's records waiting for their entities, and the spawns to make again
 	struct Pending {
@@ -75,7 +79,7 @@ namespace {
 		limen::stl::vector<limen::record::Entry> entries;
 		limen::stl::vector<uint8_t> player;
 		bool playerGiven = false;
-		double started = -1, spawned = -1, checked = -1;
+		double asked = -1, started = -1, spawned = -1, checked = -1;
 		limen::stl::unordered_map<size_t, double> found; // an entity's uid: when it was first found
 		size_t given = 0, kept = 0, made = 0, unmade = 0;
 	} pending;
@@ -112,6 +116,18 @@ namespace {
 		return in.ok() && in.remaining() == 0;
 	}
 	limen::stl::string last; // what the last load gave
+
+	// a load not given yet: its scene covered (as the load is not seen, nor played through), the player held (the player's input reads it on
+	// its own thread)
+	std::atomic<bool> held{ false };
+	void cover() {
+		if ( !::held ) return;
+		const auto size = limen::gui::screen();
+		limen::gui::rect( { 0, 0, size.x, size.y }, { 0, 0, 0, 1 } );
+		const limen::stl::string text = "Loading";
+		const auto measured = limen::gui::measure( text );
+		limen::gui::text( { ( size.x - measured.x ) * 0.5f, ( size.y - measured.y ) * 0.5f }, text );
+	}
 
 	// the pose its description layers place it at, which a record is taken against
 	pod::Transform<> placedAt( limen::Object& entity ) {
@@ -406,6 +422,9 @@ limen::stl::string limen::save::load( const limen::stl::string& name ) {
 	::pending.spawns = std::move( spawns );
 	::pending.entries = std::move( entries );
 	::pending.player = std::move( player );
+	::pending.asked = limen::time::current;
+	::held = true;
+	limen::gui::overlay( "save", ::cover );
 	pod::payloads::sceneLoad load;
 	load.scene = manifest.scene;
 	load.map = manifest.map;
@@ -439,19 +458,29 @@ limen::stl::string limen::save::status() {
 	return FMT_FORMAT( "{}: {} spawned to make, {} made, {} records to give, {} given, {} kept for entities away{}", ::pending.file, ::pending.spawns.size(), ::pending.made, ::pending.entries.size(), ::pending.given, ::pending.kept, ::pending.player.empty() ? "" : ", the player's to give" );
 }
 
+bool limen::save::holding() { return ::held; }
 void limen::save::tick() {
 	auto& p = ::pending;
-	if ( !p.active || limen::scene::scenes.empty() ) return;
+	if ( !p.active || limen::scene::scenes.empty() ) { ::held = false; return; }
 	auto& scene = limen::scene::current();
-	if ( scene.uid() == p.from ) return; // not in yet
+	const double now = limen::time::current;
+	if ( scene.uid() == p.from ) {
+		// not in yet
+		if ( now - p.asked < ::ASKED_MOST ) return;
+		::last = FMT_FORMAT( "{} was not given: its scene {} {} did not come in", p.file, p.scene, p.map );
+		LIMEN_MSG_WARNING( "Save: {}", ::last );
+		p = {};
+		::held = false;
+		return;
+	}
 	const auto& loaded = scene.getComponent<limen::SceneBehavior::State>();
 	if ( loaded.name != p.scene || loaded.map != p.map ) {
 		::last = FMT_FORMAT( "{} was not given: {} {} was loaded in its place", p.file, loaded.name, loaded.map );
 		LIMEN_MSG_WARNING( "Save: {}", ::last );
 		p = {};
+		::held = false;
 		return;
 	}
-	const double now = limen::time::current;
 	if ( p.started < 0 ) {
 		p.started = now;
 		// the scene's runtime IDs counted from above the save's spawns, before a script spawns another
@@ -479,6 +508,9 @@ void limen::save::tick() {
 		}
 	}
 	if ( !p.entries.empty() ) ::give( scene, p, now, present );
+	// covered while what is in waits for what it is given: the player's record, the spawns, the records of the entities in
+	const bool waiting = !p.player.empty() || !p.spawns.empty() || std::any_of( p.entries.begin(), p.entries.end(), [&]( const limen::record::Entry& entry ) { return present.byId.count( entry.id ) > 0; } );
+	::held = waiting && now - p.started < ::HOLD_MOST;
 	// all made and given, or what is left has had the time the scene takes to come in (its delayed files, its instances' models): none of it is there
 	const bool settled = p.spawned >= 0 ? now - p.spawned > 15.0 : now - p.started > 30.0;
 	if ( !( p.entries.empty() && p.player.empty() && p.spawns.empty() ) && !settled ) return;
@@ -486,6 +518,7 @@ void limen::save::tick() {
 	if ( p.entries.empty() && p.player.empty() && p.spawns.empty() && !p.unmade ) { LIMEN_MSG_INFO( "Save: {}", ::last ); }
 	else { LIMEN_MSG_WARNING( "Save: {}{}", ::last, p.entries.empty() ? limen::stl::string() : ", the first " + p.entries.front().id ); }
 	p = {};
+	::held = false;
 }
 
 namespace {

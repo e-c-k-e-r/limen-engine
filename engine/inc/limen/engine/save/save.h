@@ -48,5 +48,7 @@ namespace limen {
 		limen::stl::string LIMEN_API status();
 		// a load's records given as their entities come in; each frame
 		void LIMEN_API tick();
+		// a load not given yet (the player's record, its spawns, the records of what is in): its scene covered, the player held
+		bool LIMEN_API holding();
 	}
 }

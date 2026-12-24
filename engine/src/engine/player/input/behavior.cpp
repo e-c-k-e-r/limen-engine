@@ -12,6 +12,7 @@
 #include <limen/engine/demo/demo.h>
 #include <limen/engine/gui/panel.h>
 #include <limen/engine/settings/settings.h>
+#include <limen/engine/save/save.h>
 #include <limen/utils/init/init.h>
 
 #define ONE_OVER_SIXTY 0.016666f
@@ -89,8 +90,8 @@ void limen::PlayerInputBehavior::tick(limen::Object& self) {
 	const bool menuPressed = menuDown && !state.menuHeld;
 	state.menuHeld = menuDown;
 
-	// not in control (given back as the cursor hides: the scene's regainControl)
-	if ( !state.control ) { limen::demo::recordInput( ::demoInput( state ) ); return; }
+	// not in control (given back as the cursor hides: the scene's regainControl), or a save's load not given yet
+	if ( !state.control || limen::save::holding() ) { limen::demo::recordInput( ::demoInput( state ) ); return; }
 
 	// actions bound to keys and pad buttons: configs/input.json, `bind`
 	if ( limen::Window::focused ) {
