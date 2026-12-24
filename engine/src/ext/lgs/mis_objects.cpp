@@ -76,6 +76,17 @@ namespace impl {
 				mission.root.children.emplace_back(nodeID);
 			}
 
+			// its look: unlit, see-through, self-lit, which its model's mesh and materials are made for
+			ext::lgs::Look look;
+			{
+				int32_t renderType = impl::PropertyRenderTypeEnum::RENDER_NORMALLY;
+				ctx.findInheritedProperty( objectID, ctx.properties.renderType, renderType );
+				look.unlit = renderType == impl::PropertyRenderTypeEnum::RENDER_UNLIT;
+				ctx.findInheritedProperty( objectID, ctx.properties.renderAlpha, look.alpha );
+				float illumination = 0.0f;
+				if ( ctx.findInheritedProperty( objectID, ctx.properties.selfIllum, illumination ) ) look.illumination = illumination;
+			}
+
 			// bind model
 			limen::stl::string modelName, meshPath;
 			if ( ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) {
@@ -85,16 +96,16 @@ namespace impl {
 				if ( !model.ends_with(".bin") ) model += ".bin";
 
 				limen::stl::string path = "OBJ://" + model;
-				meshPath = path;
-				auto it = std::find( mission.meshes.begin(), mission.meshes.end(), path );
+				meshPath = path + look.suffix();
+				auto it = std::find( mission.meshes.begin(), mission.meshes.end(), meshPath );
 				if ( it != mission.meshes.end() ) {
 					node.mesh = (int32_t)std::distance(mission.meshes.begin(), it);
 				} else if ( !impl::modelBlacklist.count( model ) ) {
 					size_t meshID = mission.meshes.size();
 					ext::lgs::Skeleton skeleton;
-					if ( ext::lgs::loadBin( import, path, &skeleton ) ) {
+					if ( ext::lgs::loadBin( import, path, &skeleton, look ) ) {
 						node.mesh = (int32_t)(meshID);
-						if ( !skeleton.empty() ) ctx.skeletons[path] = std::move( skeleton );
+						if ( !skeleton.empty() ) ctx.skeletons[meshPath] = std::move( skeleton );
 					} else {
 						node.mesh = -1;
 					}
@@ -148,13 +159,6 @@ namespace impl {
 			// bind UseMsg: the game's string for its name, else its inline text
 			limen::stl::string useMsg;
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.useMsg, useMsg ) ) object.message = impl::useMessage( ctx.useMessages, useMsg );
-
-			// bind render states: unlit, see-through, self-lit
-			int32_t renderType = impl::PropertyRenderTypeEnum::RENDER_NORMALLY;
-			ctx.findInheritedProperty( objectID, ctx.properties.renderType, renderType );
-			object.render.unlit = renderType == impl::PropertyRenderTypeEnum::RENDER_UNLIT;
-			ctx.findInheritedProperty( objectID, ctx.properties.renderAlpha, object.render.alpha );
-			ctx.findInheritedProperty( objectID, ctx.properties.selfIllum, object.render.emissive );
 
 			// bind lock
 			int32_t locked = 0;

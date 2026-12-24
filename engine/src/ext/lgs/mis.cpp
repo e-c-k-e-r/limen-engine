@@ -605,7 +605,6 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	for ( size_t index = 0; index < nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( import, nodes[index], object->second );
 	impl::processSongs( import, ctx );
 	impl::processSchema( import, ctx );
-	impl::processMaterials( import, ctx );
 
 	// held by the model: the game's archives, and the families standalone texture reads need
 	{

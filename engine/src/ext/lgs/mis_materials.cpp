@@ -50,7 +50,7 @@ namespace impl {
 				} else {
 					loaded = true;
 				}
-			} else if ( limen::image::open(image, buffer, targetPath ) ) {
+			} else if ( limen::image::open(image, buffer, targetPath, false ) ) { // top row first, as the PCX decode and the models' uvs have it (the creatures' GIFs)
 				loaded = true;
 			}
 
@@ -66,34 +66,37 @@ namespace impl {
 		limen::stl::vector<uint8_t> buffer;
 
 		auto& model = limen::graph::ownModel( import );
-		for ( const auto& matName : model.materials ) {
-			auto& image = resources.images[matName].data;
-			if ( !image.pixels.empty() ) continue; // already loaded
+		for ( ; ctx.materialsMade < model.materials.size(); ++ctx.materialsMade ) {
+			const auto& matName = model.materials[ctx.materialsMade];
+			// its texture is the name before an @, once however many ways it is shown; a `#rrggbb` is a colour (bin.cpp)
+			const limen::stl::string imageName = matName.substr( 0, matName.find( '@' ) );
+			const bool colour = imageName.size() == 7 && imageName[0] == '#';
 
 			limen::stl::string targetPath;
-			const bool loaded = impl::readTexture( ctx.fileDatabase, ctx.families, ctx.palettes, matName, image, &targetPath );
-			if ( !loaded ) {
-				LIMEN_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
-				limen::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
-			}
-			bool hasTransparency = false;
-			if ( image.channels == 4 && !image.pixels.empty() ) {
-				for ( size_t i = 3; i < image.pixels.size(); i += 4 ) {
-					if ( image.pixels[i] == 255 ) continue;
-					hasTransparency = true;
-					break;
+			int32_t textureID = -1;
+			if ( !colour ) {
+				if ( auto it = std::find( model.textures.begin(), model.textures.end(), imageName ); it != model.textures.end() ) {
+					textureID = (int32_t) std::distance( model.textures.begin(), it );
+				} else {
+					auto& image = resources.images[imageName].data;
+					if ( !impl::readTexture( ctx.fileDatabase, ctx.families, ctx.palettes, matName, image, &targetPath ) ) {
+						LIMEN_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
+						limen::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
+					}
+					textureID = (int32_t) model.textures.size();
+					resources.textures[imageName].index = model.images.size();
+					model.images.emplace_back( imageName );
+					model.textures.emplace_back( imageName );
 				}
 			}
 
-			size_t imageID = model.images.size();
-			size_t textureID = model.textures.size();
-
-			model.images.emplace_back( matName );
-			model.textures.emplace_back( matName );
-			resources.textures[matName].index = imageID;
-
 			auto& material = resources.materials[matName];
 			material.colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };
+			if ( colour ) {
+				const uint32_t rgb = (uint32_t) std::strtoul( imageName.c_str() + 1, nullptr, 16 );
+				const pod::Vector3f linear = limen::vector::pow( pod::Vector3f{ float( ( rgb >> 16 ) & 0xFF ), float( ( rgb >> 8 ) & 0xFF ), float( rgb & 0xFF ) } / 255.0f, 2.2f );
+				material.colorBase = { linear.x, linear.y, linear.z, 1.0f };
+			}
 			material.factorRoughness = 1.0f;
 			material.factorMetallic = 0.0f;
 			material.factorOcclusion = 1.0f;
@@ -104,11 +107,6 @@ namespace impl {
 			material.indexMetallicRoughness = -1;
 			material.indexOcclusion = -1;
 			material.indexCubemap = -1;
-		/*
-			if ( hasTransparency ) {
-				material.modeAlpha = pod::Material::AlphaMode::MASK;
-			}
-		*/
 			// a model material's alpha and glow from its name, `name@a0.39e1.00`: see bin.cpp
 			if ( const auto at = matName.rfind( "@a" ); at != limen::stl::string::npos ) {
 				const auto e = matName.find( 'e', at + 2 );
@@ -119,9 +117,12 @@ namespace impl {
 					material.modeAlpha = pod::Material::AlphaMode::BLEND;
 					material.colorBase.w *= alpha;
 				}
+				// glowing in its own colours: a solid one by the emissive mode, a see-through one through its texture as its glow map (the forward pass's)
 				if ( glow > 0.0f ) {
-					material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
 					material.colorEmissive = { glow, glow, glow, 1.0f };
+					if ( alpha >= 1.0f ) material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
+					else if ( colour ) material.colorEmissive = { glow * material.colorBase.x, glow * material.colorBase.y, glow * material.colorBase.z, 1.0f };
+					else material.indexEmissive = textureID;
 				}
 			}
 			limen::stl::string mtlPath = targetPath;
@@ -136,61 +137,6 @@ namespace impl {
 				std::transform(mtlText.begin(), mtlText.end(), mtlText.begin(), ::tolower);
 
 				LIMEN_MSG_DEBUG_IN(Asset, "Found NewDark MTL for: {}: {}", matName, mtlText);
-			}
-		}
-	}
-
-	void processMaterials( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
-
-		limen::stl::unordered_set<limen::stl::string> updated;
-
-		const auto& model = *import.model;
-		for ( auto nodeID = 0; nodeID < model.nodes.size(); ++nodeID ) {
-			const auto& node = model.nodes[nodeID];
-			if ( !(0 <= node.mesh && node.mesh < model.meshes.size()) ) continue;
-
-			auto object = ctx.nodeObjects.find( nodeID );
-			if ( object == ctx.nodeObjects.end() ) continue;
-			const auto& render = object->second.render;
-			const float alpha = render.alpha, selfIllum = render.emissive;
-			const bool unlit = render.unlit;
-
-			// If this node uses standard opaque/lit rendering, no patching needed.
-			if ( alpha >= 1.0f && selfIllum <= 0.0f && !unlit ) continue;
-
-			const auto& name = limen::graph::nameOf( import, nodeID );
-
-			// Iterate primitives for materials
-			auto& primitives = resources.primitives.map[model.meshes[node.mesh]];
-			for ( auto& primitive : primitives ) {
-				auto materialID = primitive.instance.materialID;
-				if ( !(0 <= materialID && materialID < model.materials.size()) ) continue;
-
-				auto& materialName = model.materials[materialID];
-				auto& material = resources.materials[materialName];
-
-				if ( updated.count( materialName ) ) continue;
-				updated.insert( materialName );
-
-				// Apply Alpha
-				if ( alpha < 1.0f ) {
-					// Only override to BLEND if it wasn't already set to MASK (grates/fences)
-					if ( material.modeAlpha != pod::Material::AlphaMode::MASK ) {
-						material.modeAlpha = pod::Material::AlphaMode::BLEND;
-					}
-					// Multiply base color alpha
-					material.colorBase.w *= alpha;
-					LIMEN_MSG_DEBUG_IN(Asset, "node={}, material={}, alpha={}", name, materialName, alpha);
-				}
-
-				// Apply Emissive (SelfIllum or Unlit): white, as the game draws it; a lamp's light colours what it lights, not itself
-				if ( selfIllum > 0.0f || unlit ) {
-					material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
-					float glow = (selfIllum > 0.0f) ? selfIllum : 1.0f;
-					material.colorEmissive = { glow, glow, glow, 1.0f };
-					LIMEN_MSG_DEBUG_IN(Asset, "node={}, material={}, emissive={}", name, materialName, limen::vector::toString(material.colorEmissive));
-				}
 			}
 		}
 	}

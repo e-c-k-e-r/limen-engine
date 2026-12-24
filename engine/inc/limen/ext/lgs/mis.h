@@ -26,7 +26,6 @@ namespace ext {
 			std::optional<Ambient> ambient;
 			limen::stl::vector<limen::stl::string> scripts; // own, then the donors'
 			limen::stl::string message; // UseMsg's text
-			struct { bool unlit = false; float alpha = 1, emissive = 0; } render;
 			std::optional<bool> locked;
 			float delay = 0; // DelayTime, seconds
 			limen::stl::string questName; // QBName

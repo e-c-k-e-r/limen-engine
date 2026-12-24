@@ -265,11 +265,12 @@ namespace impl {
 
 						for ( auto y = 0; y < h; ++y ) {
 							for ( auto x = 0; x < w; ++x ) {
+								// 0BBBBBGGGGGRRRRR: red in the low bits (portal.c's pl_red_mask 0x001f, pl_blue_mask 0x7c00)
 								uint16_t sample = samples[(layer * w * h) + (y * w + x)];
 								auto color = pod::Vector3f{
-									(float)((sample >> 10) & 0x1F),
+									(float)((sample      ) & 0x1F),
 									(float)((sample >>  5) & 0x1F),
-									(float)((sample   ) & 0x1F),
+									(float)((sample >> 10) & 0x1F),
 								} / 31.0f;
 
 								color = limen::vector::pow( color, 2.2f );

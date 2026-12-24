@@ -557,6 +557,7 @@ namespace impl {
 
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<uint8_t>> palettes;
 		limen::stl::vector<int32_t> textureToMaterialId;
+		size_t materialsMade = 0; // the model's materials loadMaterials has made, the first ones
 
 		const limen::stl::vector<DarkDonor>& donors( int32_t objId ) const {
 			static const limen::stl::vector<DarkDonor> none;
@@ -622,7 +623,6 @@ namespace impl {
 		std::mutex mutex; // standalone texture reads share the palettes
 	};
 	std::shared_ptr<DarkGame> darkGame();
-	void processMaterials( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	void parseWorld( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );

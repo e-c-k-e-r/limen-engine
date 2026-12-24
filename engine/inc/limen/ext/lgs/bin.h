@@ -3,6 +3,8 @@
 #include <limen/config.h>
 #include <limen/engine/graph/graph.h>
 
+#include <optional>
+
 namespace ext {
 	namespace lgs {
 		struct LIMEN_API Skeleton {
@@ -14,8 +16,17 @@ namespace ext {
 			inline bool empty() const { return ids.empty(); }
 		};
 
+		// an object's look over its model's (RenderAlpha, SelfIllum, RenderType unlit): a model shown so has a mesh and materials of its own
+		struct LIMEN_API Look {
+			float alpha = 1.0f;
+			std::optional<float> illumination; // a rigid model's illuminated materials' scale, else glow added to all of a creature's
+			bool unlit = false;
+			// what its mesh's name has after the file's: none for the model's own look
+			limen::stl::string suffix() const;
+		};
+
 		// `skeleton`, if given, is filled for a model that has one
-		bool LIMEN_API loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, Skeleton* skeleton = NULL );
+		bool LIMEN_API loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, Skeleton* skeleton = NULL, const Look& look = {} );
 	}
 }
 #endif

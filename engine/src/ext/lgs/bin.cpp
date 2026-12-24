@@ -128,13 +128,22 @@ namespace impl {
 	};
 }
 
+limen::stl::string ext::lgs::Look::suffix() const {
+	if ( alpha >= 1.0f && !illumination && !unlit ) return "";
+	return FMT_FORMAT( "@a{:.2f}{}{}", alpha, illumination ? FMT_FORMAT( "i{:.2f}", *illumination ) : "", unlit ? "u" : "" );
+}
+
 namespace impl {
-	// a meshlet per material, merged into one mesh named after the file
-	bool compileMeshlets( limen::graph::ImportContext& import, const limen::stl::string& filename, limen::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
+	// a material as it is shown, `name@a0.39e1.00` when see-through or glowing (parsed by loadMaterials): its own, as a texture is shown many ways
+	limen::stl::string shownAs( const limen::stl::string& name, float alpha, float glow ) {
+		return alpha < 1.0f || glow > 0.0f ? name + FMT_FORMAT( "@a{:.2f}e{:.2f}", alpha, glow ) : name;
+	}
+
+	// a meshlet per material, merged into one mesh named after the file and look
+	bool compileMeshlets( limen::graph::ImportContext& import, const limen::stl::string& meshName, limen::stl::unordered_map<int32_t, impl::Meshlet>& meshlets ) {
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 
 		auto& model = limen::graph::ownModel( import );
-		limen::stl::string meshName = filename;
 		model.meshes.emplace_back(meshName);
 
 		auto& mesh = resources.meshes[meshName];
@@ -236,7 +245,7 @@ namespace impl {
 		return true;
 	}
 
-	bool loadMm( limen::graph::ImportContext& import, const limen::stl::string& filename, const limen::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton = NULL ) {
+	bool loadMm( limen::graph::ImportContext& import, const limen::stl::string& filename, const limen::stl::vector<uint8_t>& buffer, ext::lgs::Skeleton* skeleton, const ext::lgs::Look& look ) {
 		impl::MmHeader header;
 		if ( buffer.size() < sizeof(header) ) { LIMEN_MSG_ERROR("Failed to parse LGMM header: {}", filename); return false; }
 		memcpy( &header, buffer.data(), sizeof(header) );
@@ -334,13 +343,15 @@ namespace impl {
 				std::transform( matName.begin(), matName.end(), matName.begin(), ::tolower );
 				std::replace( matName.begin(), matName.end(), '\\', '/' );
 			}
-			// version 2: alpha and glow when its caps flag them; named `name@a0.39e1.00` since a model may use one texture twice, parsed by loadMaterials
+			// version 2: alpha and glow when its caps flag them (a model may use one texture twice); the object's alpha scales them, its glow adds to them (mm.h)
+			float usedAlpha = 1.0f, usedGlow = 0.0f;
 			if ( header.version == 2 && smatrSize >= 28 && at + 28 <= buffer.size() ) {
 				uint32_t caps; float alpha, illumination;
 				memcpy( &caps, &buffer[at + 16], 4 ); memcpy( &alpha, &buffer[at + 20], 4 ); memcpy( &illumination, &buffer[at + 24], 4 );
-				const float usedAlpha = ( caps & 0x1 ) ? alpha : 1.0f, usedGlow = ( caps & 0x2 ) ? illumination : 0.0f;
-				if ( usedAlpha < 1.0f || usedGlow > 0.0f ) matName += FMT_FORMAT( "@a{:.2f}e{:.2f}", usedAlpha, usedGlow );
+				if ( caps & 0x1 ) usedAlpha = alpha;
+				if ( caps & 0x2 ) usedGlow = illumination;
 			}
+			matName = impl::shownAs( matName, usedAlpha * look.alpha, look.unlit ? 1.0f : usedGlow + look.illumination.value_or( 0.0f ) );
 			auto it = std::find( model.materials.begin(), model.materials.end(), matName );
 			if ( it != model.materials.end() ) {
 				textureToMaterialId[i] = (int32_t) std::distance( model.materials.begin(), it );
@@ -379,11 +390,11 @@ namespace impl {
 			return false;
 		}
 		if ( skeleton && skeletal ) *skeleton = std::move( bones );
-		return impl::compileMeshlets( import, filename, meshlets );
+		return impl::compileMeshlets( import, filename + look.suffix(), meshlets );
 	}
 }
 
-bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, ext::lgs::Skeleton* skeleton ) {
+bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, ext::lgs::Skeleton* skeleton, const ext::lgs::Look& look ) {
 	limen::stl::vector<uint8_t> buffer;
 	if ( !limen::io::exists( filename ) ) {
 		LIMEN_MSG_ERROR("BIN does not exist: {}", filename);
@@ -403,7 +414,7 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 	}
 	impl::BinMainHeader mainHeader = *pMainHeader;
 
-	if ( strncmp(mainHeader.magic, "LGMM", 4) == 0 ) return impl::loadMm( import, filename, buffer, skeleton );
+	if ( strncmp(mainHeader.magic, "LGMM", 4) == 0 ) return impl::loadMm( import, filename, buffer, skeleton, look );
 
 	if ( strncmp(mainHeader.magic, "LGMD", 4) != 0 ) {
 		LIMEN_MSG_ERROR("Invalid BIN file magic (Expected LGMD): {}", filename);
@@ -417,8 +428,12 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 	}
 	impl::BinHeader header = *pHeader;
 
-	// skip additional information (to-do: parse)
-	if ( mainHeader.version == 4 ) reader.skip(12);
+	// version 4: whether its materials are see-through or glow, and where their values are (mds.h: mat_flags, amat_off, amat_size)
+	uint32_t matFlags = 0, auxOffset = 0, auxSize = 0;
+	if ( mainHeader.version == 4 ) {
+		const auto* extra = reader.read<std::array<uint32_t, 3>>();
+		if ( extra ) { matFlags = (*extra)[0]; auxOffset = (*extra)[1]; auxSize = (*extra)[2]; }
+	}
 
 	if ( header.offset_poly_list == 0 || header.offset_poly_list >= buffer.size() ) {
 		LIMEN_MSG_ERROR("Invalid BIN file (poly list offset out of bounds): {}", filename);
@@ -446,8 +461,11 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 
 		if ( matReader.read(header.num_mats, binMats ) ) {
 			for ( uint32_t i = 0; i < header.num_mats; ++i ) {
-				limen::stl::string matName = limen::stl::string(binMats[i].name);
-				if ( matName.empty() ) {
+				limen::stl::string matName = limen::stl::string( binMats[i].name, strnlen( binMats[i].name, sizeof(binMats[i].name) ) );
+				// a colour, not a texture: `#rrggbb` of its 0RGB (mds.h's MD_MAT_COLOR), made by loadMaterials
+				if ( binMats[i].type == 1 ) {
+					matName = FMT_FORMAT( "#{:06x}", binMats[i].handle_or_color & 0xFFFFFF );
+				} else if ( matName.empty() ) {
 					matName = "missing_texture";
 				} else {
 					std::transform(matName.begin(), matName.end(), matName.begin(), ::tolower);
@@ -456,9 +474,19 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 					size_t dotPos = matName.find_last_of('.');
 					if ( dotPos != limen::stl::string::npos ) matName = matName.substr(0, dotPos);
 				}
+				// its alpha, `trans` when over 0, else the object's; its glow scaled by the object's SelfIllum (rendobj.cpp, mlight.c)
+				float alpha = look.alpha, glow = 0.0f;
+				if ( auxSize >= 8 && auxOffset > 0 && auxOffset + auxSize * ( i + 1 ) <= buffer.size() ) {
+					float trans, illumination;
+					memcpy( &trans, &buffer[auxOffset + auxSize * i], 4 ); memcpy( &illumination, &buffer[auxOffset + auxSize * i + 4], 4 );
+					if ( ( matFlags & 0x1 ) && trans > 0.0f ) alpha = trans;
+					if ( matFlags & 0x2 ) glow = illumination * look.illumination.value_or( 1.0f );
+				}
+				matName = impl::shownAs( matName, alpha, look.unlit ? 1.0f : glow );
 
 				auto it = std::find(model.materials.begin(), model.materials.end(), matName);
 				int32_t matIndex = (mainHeader.version == 4) ? i : binMats[i].slot_num;
+				if ( matIndex < 0 || matIndex >= (int32_t) textureToMaterialId.size() ) continue;
 
 				if ( it != model.materials.end() ) {
 					textureToMaterialId[matIndex] = (int32_t)(std::distance(model.materials.begin(), it));
@@ -658,6 +686,6 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 		return false;
 	}
 
-	return impl::compileMeshlets( import, filename, meshlets );
+	return impl::compileMeshlets( import, filename + look.suffix(), meshlets );
 }
 #endif
