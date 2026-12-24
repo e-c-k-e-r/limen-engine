@@ -842,10 +842,11 @@ VkResult ext::vulkan::Device::createBuffer(
 
 	// Create the buffer handle
 	VkBufferCreateInfo bufferCreateInfo = ext::vulkan::initializers::bufferCreateInfo(usage, size);
-	buffer.allocate( bufferCreateInfo );
+	if ( const VkResult result = buffer.allocate( bufferCreateInfo ); result != VK_SUCCESS ) return result;
 
 	if ( data != nullptr ) {
 		void* map = buffer.map();
+		if ( !map ) return VK_ERROR_MEMORY_MAP_FAILED;
 		limen::stl::memcpy(map, data, size);
 		buffer.unmap();
 	}
@@ -863,10 +864,14 @@ ext::vulkan::Buffer ext::vulkan::Device::fetchTransientBuffer(
 	VkMemoryPropertyFlags memoryProperties
 ) {
 
-	ext::vulkan::mutex.lock();
+	// (its alias taken under the lock: another thread's emplace moves what the reference is to)
+	std::lock_guard<std::mutex> lock( ext::vulkan::mutex );
 	auto& buffer = this->transient.buffers.emplace_back();
-	VK_CHECK_RESULT(this->createBuffer(data, size, usage, memoryProperties, buffer));
-	ext::vulkan::mutex.unlock();
+	if ( this->createBuffer(data, size, usage, memoryProperties, buffer) != VK_SUCCESS ) {
+		buffer.destroy( false );
+		this->transient.buffers.pop_back();
+		return {}; // (no buffer: its caller copies nothing)
+	}
 	return buffer.alias();
 }
 VkCommandPool ext::vulkan::Device::getCommandPool( ext::vulkan::QueueEnum queueEnum) {
@@ -984,18 +989,13 @@ namespace {
 			limen::stl::vector<VkLayerProperties> availableLayers(layerCount);
 			vkEnumerateInstanceLayerProperties(&layerCount, availableLayers.data());
 
-			for ( auto& layerName : instanceLayers ) {
-				bool layerFound = false;
-				for ( auto& layerProperties : availableLayers ) {
-					if ( layerName == layerProperties.layerName ) {
-						layerFound = true;
-						break;
-					}
-				}
-				if ( layerFound ) {
-					VK_VALIDATION_MESSAGE("Vulkan layer enabled: {}", layerName);
-				} else LIMEN_EXCEPTION("Vulkan error: layer requested, but not available: {}", layerName);
-			}
+			// a layer asked for that is not installed (the validation layer without the SDK): left out
+			std::erase_if( instanceLayers, [&]( const limen::stl::string& layerName ) {
+				const bool layerFound = std::any_of( availableLayers.begin(), availableLayers.end(), [&]( const VkLayerProperties& layerProperties ) { return layerName == layerProperties.layerName; } );
+				if ( layerFound ) { VK_VALIDATION_MESSAGE("Vulkan layer enabled: {}", layerName); }
+				else LIMEN_MSG_WARNING("Vulkan: the layer {} was asked for, but is not installed: left out", layerName);
+				return !layerFound;
+			} );
 		}
 		return instanceLayers;
 	}

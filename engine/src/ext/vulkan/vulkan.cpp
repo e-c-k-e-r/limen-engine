@@ -655,9 +655,7 @@ void ext::vulkan::render() {
 		}
 
 		// queue up acquire
-		if ( swapchainRenderMode ) {
-			static_cast<BaseRenderMode*>(swapchainRenderMode)->_acquire();
-		}
+		if ( swapchainRenderMode && !static_cast<BaseRenderMode*>(swapchainRenderMode)->_acquire() ) return; // (no image: no frame)
 
 		limen::stl::vector<VkSubmitInfo> submitsGraphics; submitsGraphics.reserve( auxRenderModes.size() );
 		limen::stl::vector<VkSubmitInfo> submitsCompute; submitsCompute.reserve( auxRenderModes.size() );

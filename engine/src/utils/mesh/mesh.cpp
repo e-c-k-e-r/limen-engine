@@ -1134,7 +1134,7 @@ pod::Triangle limen::mesh::fetchTriangle( const limen::Mesh::View& view, const l
 
 pod::TriangleWithNormal limen::mesh::fetchTriangle( const limen::Mesh& mesh, size_t triID ) {
 	const auto* view = limen::mesh::fetchView( mesh, triID );
-	LIMEN_ASSERT( view ); // to-do: return a degenerate triangle instead
+	if ( !view ) return {}; // (past the last: a degenerate one)
 	
 	pod::TriangleWithNormal tri = { limen::mesh::fetchTriangle( *view, triID ) };
 	tri.normal = limen::vector::normalize(limen::vector::cross(tri.points[1] - tri.points[0], tri.points[2] - tri.points[0]));
@@ -1175,7 +1175,7 @@ void limen::mesh::normalsOf( const limen::Mesh& mesh, limen::stl::vector<pod::Ve
 
 const limen::Mesh::View* limen::mesh::fetchView( const limen::Mesh& mesh, size_t& triID ) {
 	const auto& views = mesh.buffer_views;
-	LIMEN_ASSERT(!views.empty());
+	if ( views.empty() ) return nullptr; // (no views: none, as past the last)
 
 	// find which view contains this triangle index.
 	size_t triBase = 0;
@@ -1192,12 +1192,16 @@ const limen::Mesh::View* limen::mesh::fetchView( const limen::Mesh& mesh, size_t
 
 	return view;
 }
+// (a view of no draw, or a triangle past the last: an empty draw)
 const pod::DrawCommand& limen::mesh::fetchDrawCommand( const limen::Mesh& mesh, const limen::Mesh::View& view ) {
-	LIMEN_ASSERT( 0 <= view.indirectIndex && view.indirectIndex < mesh.indirect.count );
+	static const pod::DrawCommand none{};
+	if ( view.indirectIndex < 0 || (size_t) view.indirectIndex >= mesh.indirect.count || mesh.indirect.attributes.empty() ) return none;
+	const auto buffer = mesh.indirect.attributes[0].buffer;
+	if ( buffer < 0 || (size_t) buffer >= mesh.buffers.size() || mesh.buffers[buffer].size() < ( (size_t) view.indirectIndex + 1 ) * sizeof(pod::DrawCommand) ) return none;
 	return ((const pod::DrawCommand*) mesh.getBuffer(mesh.indirect).data())[view.indirectIndex];
 }
 const pod::DrawCommand& limen::mesh::fetchDrawCommand( const limen::Mesh& mesh, size_t triID ) {
+	static const pod::DrawCommand none{};
 	const auto* view = limen::mesh::fetchView( mesh, triID );
-	LIMEN_ASSERT( view );
-	return limen::mesh::fetchDrawCommand( mesh, *view );
+	return view ? limen::mesh::fetchDrawCommand( mesh, *view ) : none;
 }

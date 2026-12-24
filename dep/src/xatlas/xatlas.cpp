@@ -34,6 +34,14 @@ https://github.com/brandonpelfrey/Fast-BVH
 MIT License
 Copyright (c) 2012 Brandon Pelfrey
 */
+// (the engine builds without NDEBUG, its own asserts live: xatlas's debug checks and their asserts are its own debugging, and abort on an odd
+// mesh it would otherwise unwrap; its XA_ASSERT warns)
+#ifndef XA_DEBUG
+#define XA_DEBUG 0
+#endif
+#ifndef XA_DEBUG_ASSERT
+#define XA_DEBUG_ASSERT(exp) ((void)0)
+#endif
 #include <xatlas/xatlas.h>
 #ifndef XATLAS_C_API
 #define XATLAS_C_API 0

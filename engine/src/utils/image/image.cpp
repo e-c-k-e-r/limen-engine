@@ -181,12 +181,12 @@ bool limen::image::open( pod::Image& image, const limen::stl::vector<uint8_t>& b
 		} header;
 
 		if ( buffer.size() < sizeof(header) ) {
-			LIMEN_EXCEPTION("IO error: DTEX buffer is too small to contain a header");
+			LIMEN_MSG_ERROR("Image error: {}: a DTEX too small for its header", image.filename);
 			return false;
 		}
 		limen::stl::memcpy(&header, buffer.data(), sizeof(header));
 		if ( buffer.size() < sizeof(header) + header.size ) {
-			LIMEN_EXCEPTION("IO error: DTEX buffer is truncated or corrupted");
+			LIMEN_MSG_ERROR("Image error: {}: a DTEX truncated or corrupted", image.filename);
 			return false;
 		}
 
@@ -204,8 +204,8 @@ bool limen::image::open( pod::Image& image, const limen::stl::vector<uint8_t>& b
 		height = header.height;
 
 		bpp = 4;
-		if ( format > 2 ) { LIMEN_EXCEPTION("Image error: invalid texture format"); return false; }
-		if ( !compressed && !twiddled ) { LIMEN_EXCEPTION("Unsupported configuration: compressed={}, twiddled={}, format={}", compressed, twiddled, format); return false; }
+		if ( format > 2 ) { LIMEN_MSG_ERROR("Image error: {}: a DTEX of an invalid format: {}", image.filename, format); return false; }
+		if ( !compressed && !twiddled ) { LIMEN_MSG_ERROR("Image error: {}: an unsupported DTEX: compressed={}, twiddled={}, format={}", image.filename, compressed, twiddled, format); return false; }
 		namespace Format = limen::renderer::enums::Format;
 		image.format = format + ( !compressed ? Format::PVR_ARGB1555_TWID : twiddled ? ( mipmapped ? Format::PVR_ARGB1555_VQ_MIPMAP_TWID : Format::PVR_ARGB1555_VQ_TWID ) : ( mipmapped ? Format::PVR_ARGB1555_VQ_MIPMAP : Format::PVR_ARGB1555_VQ ) );
 		if ( format == 1 ) channels = 3;
@@ -219,7 +219,7 @@ bool limen::image::open( pod::Image& image, const limen::stl::vector<uint8_t>& b
 		if ( stbi_is_hdr_from_memory( buffer.data(), buffer.size() ) ) {
 			float* stbi_pixels = stbi_loadf_from_memory( buffer.data(), buffer.size(), &width, &height, &channelsDud, STBI_rgb_alpha );
 			if ( !stbi_pixels ) {
-				LIMEN_EXCEPTION("Image error: stb_image failed to decode HDR buffer");
+				LIMEN_MSG_ERROR("Image error: {}: stb_image could not decode it: {}", image.filename, stbi_failure_reason());
 				return false;
 			}
 
@@ -233,7 +233,7 @@ bool limen::image::open( pod::Image& image, const limen::stl::vector<uint8_t>& b
 		} else {
 			uint8_t* stbi_pixels = stbi_load_from_memory( buffer.data(), buffer.size(), &width, &height, &channelsDud, STBI_rgb_alpha );
 			if ( !stbi_pixels ) {
-				LIMEN_EXCEPTION("Image error: stb_image failed to decode buffer");
+				LIMEN_MSG_ERROR("Image error: {}: stb_image could not decode it: {}", image.filename, stbi_failure_reason());
 				return false;
 			}
 
@@ -266,8 +266,8 @@ void limen::image::load( pod::Image& image, const pod::Image::pixel_t::type_t* p
 	image.channels = channels;
 
 	size_t len = size.x * size.y * channels;
-	LIMEN_ASSERT( len > 0 );
 	image.pixels.clear();
+	if ( !len ) return; // (an empty image: none)
 	image.pixels.resize( len );
 
 	if ( pointer ) limen::stl::memcpy( &image.pixels[0], pointer, len );
@@ -488,8 +488,8 @@ pod::Image limen::image::crop( const pod::Image& image, const pod::Vector2ui& st
 pod::Image limen::image::scale( const pod::Image& image, const pod::Vector2ui& size, const limen::stl::string& _filter ) {
 	auto filter = limen::string::lowercase( _filter );
 	if ( filter == "nearest" ) return impl::scaleNearest( image, size );
-	if ( filter == "linear" || filter == "bilinear" ) return impl::scaleBilinear( image, size );\
-	LIMEN_EXCEPTION("unrecognized scale filter: {}", filter );
+	if ( filter != "linear" && filter != "bilinear" ) LIMEN_MSG_WARNING( "Image: no scale filter {}: bilinear in its place", filter );
+	return impl::scaleBilinear( image, size );
 }
 
 pod::Image limen::image::halve( const pod::Image& image ) {

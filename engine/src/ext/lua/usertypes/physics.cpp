@@ -127,28 +127,35 @@ namespace binds {
 		}
 	}
 	namespace collider {
+		// a script's ask for a shape its collider is not: said, and an empty one (nil for a mesh)
+		void other( const char* as ) { LIMEN_MSG_ERROR( "Lua: collider:{}() of a collider of another shape: none", as ); }
 		const pod::AABB& asAabb( pod::Collider& self ) {
-			LIMEN_ASSERT( self.type == pod::ShapeType::AABB );
+			static const pod::AABB none{};
+			if ( self.type != pod::ShapeType::AABB ) { other( "asAabb" ); return none; }
 			return self.aabb;
 		}
 		const pod::OBB& asObb( pod::Collider& self ) {
-			LIMEN_ASSERT( self.type == pod::ShapeType::OBB );
+			static const pod::OBB none{};
+			if ( self.type != pod::ShapeType::OBB ) { other( "asObb" ); return none; }
 			return self.obb;
 		}
 		const pod::Sphere& asSphere( pod::Collider& self ) {
-			LIMEN_ASSERT( self.type == pod::ShapeType::SPHERE );
+			static const pod::Sphere none{};
+			if ( self.type != pod::ShapeType::SPHERE ) { other( "asSphere" ); return none; }
 			return self.sphere;
 		}
 		const pod::Plane& asPlane( pod::Collider& self ) {
-			LIMEN_ASSERT( self.type == pod::ShapeType::PLANE );
+			static const pod::Plane none{};
+			if ( self.type != pod::ShapeType::PLANE ) { other( "asPlane" ); return none; }
 			return self.plane;
 		}
 		const pod::Capsule& asCapsule( pod::Collider& self ) {
-			LIMEN_ASSERT( self.type == pod::ShapeType::CAPSULE );
+			static const pod::Capsule none{};
+			if ( self.type != pod::ShapeType::CAPSULE ) { other( "asCapsule" ); return none; }
 			return self.capsule;
 		}
 		const limen::Mesh* asMesh( pod::Collider& self ) { // returning a reference causes needless copies
-			LIMEN_ASSERT( self.type == pod::ShapeType::MESH );
+			if ( self.type != pod::ShapeType::MESH ) { other( "asMesh" ); return nullptr; }
 			return self.mesh.mesh;
 		}
 	}

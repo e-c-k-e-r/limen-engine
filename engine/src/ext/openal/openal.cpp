@@ -26,8 +26,14 @@ void ext::al::initialize() {
 	alcMakeContextCurrent(::context);
 
 	if ( alutInit(NULL, NULL) != AL_TRUE ) {
+		LIMEN_MSG_WARNING("AL: ALUT did not start ({}), muted", alutGetErrorString( alutGetError() ) );
+		alcMakeContextCurrent(NULL);
+		alcDestroyContext(::context);
+		alcCloseDevice(::device);
+		::context = NULL;
+		::device = NULL;
 		limen::audio::muted = true;
-		LIMEN_EXCEPTION("AL error: {}", alutGetErrorString( alutGetError() ) );
+		return;
 	}
 #else
 	::device = alcOpenDevice(NULL);
@@ -37,15 +43,15 @@ void ext::al::initialize() {
 		return;
 	}
 
-	ALboolean enumeration = alcIsExtensionPresent(NULL, "ALC_ENUMERATION_EXT");
-	if ( enumeration == AL_FALSE ) {
-		// do something
-		LIMEN_EXCEPTION("Device enumeration not available");
-	}
-
 	::context = alcCreateContext(::device, NULL);
-	if ( !alcMakeContextCurrent(::context) ) {
-		LIMEN_EXCEPTION(ext::al::getError());
+	if ( !::context || !alcMakeContextCurrent(::context) ) {
+		LIMEN_MSG_WARNING("AL: no context on the audio device ({}), muted", ext::al::getError( alcGetError(::device) ) );
+		if ( ::context ) alcDestroyContext(::context);
+		alcCloseDevice(::device);
+		::context = NULL;
+		::device = NULL;
+		limen::audio::muted = true;
+		return;
 	}
 #endif
 
@@ -57,6 +63,7 @@ void ext::al::initialize() {
 	LIMEN_MSG_DEBUG_IN(Audio, "AL initialized.");
 }
 void ext::al::destroy() {
+	if ( !::device ) return; // (muted: none opened)
 #if LIMEN_USE_ALUT
 	::context = alcGetCurrentContext();
 	alcMakeContextCurrent(NULL);

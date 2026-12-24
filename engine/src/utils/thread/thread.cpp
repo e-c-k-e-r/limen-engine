@@ -76,7 +76,8 @@ limen::thread::Thread& limen::thread::fetchWorker( const limen::stl::string& nam
 		if ( std::this_thread::get_id() == pod.thread.get_id() ) continue; // do not queue to current thread
 		return pod;
 	}
-	LIMEN_EXCEPTION("cannot find free worker");
+	// every worker is this thread (the only one, asked from it): its own queue, run after what it runs now
+	return limen::thread::get( FMT_FORMAT("{} {}", name, current.fetch_add(1, std::memory_order_relaxed) % std::max( limit, 1 )) );
 }
 uint32_t limen::thread::available( const limen::stl::string& name ) {
 	uint32_t count = 0;
@@ -133,7 +134,12 @@ std::shared_ptr<limen::thread::Thread::Tasks::Tracker> limen::thread::execute( l
 				if ( std::this_thread::get_id() == pool[candidate]->thread.get_id() ) continue; // do not queue to current thread
 				picked = candidate;
 			}
-			if ( picked < 0 ) LIMEN_EXCEPTION("cannot find free worker");
+			if ( picked < 0 ) {
+				// no worker but this thread (the only one, asked from it): run here, as a task queued to itself would wait on itself
+				task();
+				if ( tracker->pending.fetch_sub( 1, std::memory_order_release ) == 1 ) { std::lock_guard<std::mutex> lock( tracker->mutex ); tracker->cv.notify_all(); }
+				continue;
+			}
 
 			batches[picked].emplace_back( [task, tracker]() {
 				struct Decrementer {

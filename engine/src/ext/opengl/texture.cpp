@@ -146,6 +146,8 @@ void ext::opengl::Texture::loadFromImage(
 #if LIMEN_USE_OPENGL_GLDC
 	internalFormat = ::nativeOf( image.format );
 #endif
+	// an image of a layout GL takes no format of (an HDR one's floats): a 1x1 in its place, said
+	bool unsupported = false;
 	if ( image.format == 0 ) {
 		switch ( image.channels ) {
 			// R
@@ -155,7 +157,7 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8_SRGB : enums::Format::R8_UNORM;
 					break;
 					default:
-					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					unsupported = true;
 					break;
 				}
 			break;
@@ -166,7 +168,7 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8_SRGB : enums::Format::R8G8_UNORM;
 					break;
 					default:
-					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					unsupported = true;
 					break;
 				}
 			break;
@@ -177,7 +179,7 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8B8_SRGB : enums::Format::R8G8B8_UNORM;
 					break;
 					default:
-					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					unsupported = true;
 					break;
 				}
 			break;
@@ -191,16 +193,22 @@ void ext::opengl::Texture::loadFromImage(
 						format = srgb ? enums::Format::R8G8B8A8_SRGB : enums::Format::R8G8B8A8_UNORM;
 					break;
 					default:
-					LIMEN_EXCEPTION("OpenGL error: unsupported BPP of {}", image.bpp );
+					unsupported = true;
 					break;
 				}
 			break;
 			default:
-			LIMEN_EXCEPTION("OpenGL error: unsupported channels of {}", image.channels );
+			unsupported = true;
 			break;
 		}
 	}
 
+	if ( unsupported ) {
+		LIMEN_MSG_ERROR( "OpenGL: {}: an image of {} channels at {} bits a pixel has no format: a 1x1 in its place", image.filename, image.channels, image.bpp );
+		static const uint8_t placeholder[4] = { 255, 0, 255, 255 };
+		this->fromBuffers( (void*) placeholder, sizeof( placeholder ), enums::Format::R8G8B8A8_UNORM, 1, 1, 1, 1, device );
+		return;
+	}
 	this->fromBuffers( 
 		(void*) image.pixels.data(),
 		image.pixels.size(),

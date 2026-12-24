@@ -72,7 +72,8 @@ limen::thread::Thread& limen::thread::fetchWorker( const limen::stl::string& nam
 		if ( thd_get_current() == pod.thread ) continue;
 		return pod;
 	}
-	LIMEN_EXCEPTION("cannot find free worker");
+	// every worker is this thread (the only one, asked from it): its own queue, run after what it runs now
+	return limen::thread::get( FMT_FORMAT("{} {}", name, __atomic_fetch_add(&current, 1, __ATOMIC_RELAXED) % ( limit > 0 ? limit : 1 )) );
 }
 
 uint32_t limen::thread::available( const limen::stl::string& name ) {
@@ -107,6 +108,12 @@ std::shared_ptr<limen::thread::Thread::Tasks::Tracker> limen::thread::execute( l
 	} else {
 		for ( auto& task : tasks.container ) {
 			auto& worker = limen::thread::fetchWorker( tasks.name );
+			if ( thd_get_current() == worker.thread ) {
+				// no worker but this thread: run here, as a task queued to itself would wait on itself
+				task();
+				if ( __atomic_sub_fetch(&tracker->pending, 1, __ATOMIC_RELEASE) == 0 ) { mutex_lock(&tracker->mutex); cond_broadcast(&tracker->cv); mutex_unlock(&tracker->mutex); }
+				continue;
+			}
 
 			limen::thread::queue( worker, [task, tracker]() {
 				struct Decrementer {

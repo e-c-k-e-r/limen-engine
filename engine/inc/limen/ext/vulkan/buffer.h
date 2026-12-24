@@ -32,11 +32,11 @@ namespace ext {
 			VmaAllocation allocation = {};
 			VmaAllocationInfo allocationInfo = {};
 
-			void* map( VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0 );
+			void* map( VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0 ); // NULL for a buffer with no memory
 			void unmap();
 
 			void updateDescriptor( VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0 );
-			void allocate( VkBufferCreateInfo );
+			VkResult allocate( VkBufferCreateInfo ); // what VMA said: not VK_SUCCESS, no buffer (and no allocation)
 
 			uint64_t getAddress() const;
 			

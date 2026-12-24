@@ -428,6 +428,8 @@ void ext::vulkan::Texture::loadFromImage(
 	VkImageCreateFlags flags
 ) {
 	VkFormat format = (VkFormat) neutralFormat;
+	// an image of a layout with no format here: a 1x1 in its place, said
+	bool unsupported = false;
 	// for some reason this causes everything to get washed out
 	switch ( image.channels ) {
 		// R
@@ -436,7 +438,7 @@ void ext::vulkan::Texture::loadFromImage(
 				case 8:  format = srgb ? VK_FORMAT_R8_SRGB : VK_FORMAT_R8_UNORM; break;
 				case 16: format = VK_FORMAT_R16_SFLOAT; break;
 				case 32: format = VK_FORMAT_R32_SFLOAT; break;
-				default: LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: unsupported = true; break;
 			}
 		break;
 		// RG
@@ -445,7 +447,7 @@ void ext::vulkan::Texture::loadFromImage(
 				case 16: format = srgb ? VK_FORMAT_R8G8_SRGB : VK_FORMAT_R8G8_UNORM; break;
 				case 32: format = VK_FORMAT_R16G16_SFLOAT; break;
 				case 64: format = VK_FORMAT_R32G32_SFLOAT; break;
-				default: LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: unsupported = true; break;
 			}
 		break;
 		// RGB
@@ -454,23 +456,30 @@ void ext::vulkan::Texture::loadFromImage(
 				case 24: format = srgb ? VK_FORMAT_R8G8B8_SRGB : VK_FORMAT_R8G8B8_UNORM; break;
 				case 48: format = VK_FORMAT_R16G16B16_SFLOAT; break;
 				case 96: format = VK_FORMAT_R32G32B32_SFLOAT; break;
-				default: LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: unsupported = true; break;
 			}
 		break;
 		// RGBA
 		case 4:
 			switch ( image.bpp ) {
+				case 16:  format = VK_FORMAT_R4G4B4A4_UNORM_PACK16; break; // (as GL has it)
 				case 32:  format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM; break;
 				case 64:  format = VK_FORMAT_R16G16B16A16_SFLOAT; break; // 16-bit HDR
 				case 128: format = VK_FORMAT_R32G32B32A32_SFLOAT; break; // 32-bit HDR
-				default:  LIMEN_EXCEPTION("Vulkan error: unsupported BPP of {}", image.bpp ); break;
+				default: unsupported = true; break;
 			}
 		break;
 		default:
-			LIMEN_EXCEPTION("Vulkan error: unsupported channels of {}", image.channels );
+			unsupported = true;
 		break;
 	}
 
+	if ( unsupported ) {
+		LIMEN_MSG_ERROR( "Vulkan: {}: an image of {} channels at {} bits a pixel has no format: a 1x1 in its place", image.filename, image.channels, image.bpp );
+		static const uint8_t placeholder[4] = { 255, 0, 255, 255 };
+		this->fromBuffers( (void*) placeholder, sizeof( placeholder ), VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, device, usage, layout, flags );
+		return;
+	}
 	this->fromBuffers( 
 		(void*) image.pixels.data(),
 		image.pixels.size(),
@@ -838,6 +847,7 @@ void ext::vulkan::Texture::update( void* data, VkDeviceSize bufferSize, VkImageL
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 	);
+	if ( !staging.buffer ) return; // (no pixels, or no memory for them: said)
 
 	// Use a separate command buffer for texture loading
 	auto commandBuffer = device.fetchCommandBuffer(QueueEnum::GRAPHICS);
@@ -897,6 +907,7 @@ void ext::vulkan::Texture::updateRegion( const void* data, VkDeviceSize bufferSi
 	bufferCopyRegion.bufferOffset = 0;
 
 	Buffer staging = device.fetchTransientBuffer( (void*) data, bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT );
+	if ( !staging.buffer ) return;
 	auto commandBuffer = device.fetchCommandBuffer(QueueEnum::GRAPHICS);
 
 	const VkImageLayout targetImageLayout = this->layout;

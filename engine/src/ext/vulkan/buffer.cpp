@@ -54,8 +54,9 @@ void ext::vulkan::Buffer::aliasBuffer( const ext::vulkan::Buffer& buffer ) {
 }
 
 void* ext::vulkan::Buffer::map( VkDeviceSize size, VkDeviceSize offset ) {
-	if ( !mapped ) VK_CHECK_RESULT(vmaMapMemory( allocator, allocation, &mapped ));
-	return static_cast<char*>(mapped) + offset;;
+	if ( !allocation ) return nullptr;
+	if ( !mapped && vmaMapMemory( allocator, allocation, &mapped ) != VK_SUCCESS ) { mapped = nullptr; return nullptr; }
+	return static_cast<char*>(mapped) + offset;
 }
 void ext::vulkan::Buffer::unmap() {
 	if ( !mapped ) return;
@@ -69,7 +70,7 @@ void ext::vulkan::Buffer::updateDescriptor( VkDeviceSize size, VkDeviceSize offs
 	descriptor.range = size;
 }
 
-void ext::vulkan::Buffer::allocate( VkBufferCreateInfo bufferCreateInfo ) {
+VkResult ext::vulkan::Buffer::allocate( VkBufferCreateInfo bufferCreateInfo ) {
 	VmaAllocationCreateInfo allocCreateInfo = {};
 	
 	allocCreateInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
@@ -78,11 +79,18 @@ void ext::vulkan::Buffer::allocate( VkBufferCreateInfo bufferCreateInfo ) {
 		allocCreateInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
 	}
 
-	vmaCreateBufferWithAlignment( allocator, &bufferCreateInfo, &allocCreateInfo, alignment, &buffer, &allocation, &allocationInfo );
+	// (none of 0 bytes: VMA refuses it)
+	const VkResult result = bufferCreateInfo.size ? vmaCreateBufferWithAlignment( allocator, &bufferCreateInfo, &allocCreateInfo, alignment, &buffer, &allocation, &allocationInfo ) : VK_ERROR_INITIALIZATION_FAILED;
+	if ( result != VK_SUCCESS ) {
+		LIMEN_MSG_ERROR( "Vulkan: a buffer of {} bytes (usage {:#x}) was not made: {}", (size_t) bufferCreateInfo.size, (uint32_t) bufferCreateInfo.usage, ext::vulkan::errorString( result ) );
+		buffer = VK_NULL_HANDLE; allocation = {}; allocationInfo = {};
+		return result;
+	}
 	// size is the buffer's, as OpenGL has it, not the allocation's which is larger when aligned
 	// an update that fits the allocation but not the buffer would copy past its end and not grow it, which lets the descriptor cover it
 	allocationInfo.size = bufferCreateInfo.size;
 	VK_REGISTER_HANDLE( buffer );
+	return VK_SUCCESS;
 }
 
 size_t ext::vulkan::Buffer::getAddress() const {
@@ -148,7 +156,7 @@ void ext::vulkan::Buffer::initialize( const void* data, VkDeviceSize length, VkB
 		this->stride = ALIGNED_SIZE( length, this->alignment );
 		totalLength = this->stride * this->count;
 	}
-	VK_CHECK_RESULT(device->createBuffer( nullptr, totalLength, usage, memoryProperties, *this ));
+	if ( device->createBuffer( nullptr, totalLength, usage, memoryProperties, *this ) != VK_SUCCESS ) return; // (none: an update does nothing)
 
 	if ( length != totalLength ) this->updateDescriptor( length, 0 );
 	if ( data && length ) update( data, length );
@@ -201,6 +209,7 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 	if ( !this->staged ) {
 		auto* self = const_cast<ext::vulkan::Buffer*>(this);
 		void* map = self->map(length);
+		if ( !map ) return false;
 		for ( const auto& region : regions ) limen::stl::memcpy(static_cast<char*>(map) + region.dstOffset, data, length);
 		self->unmap();
 		return false;
@@ -212,6 +221,7 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 		data, length,
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 	);
+	if ( !staging.buffer ) return false;
 	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER ); // waits on finish
 		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffer" );
 		vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer, regions.size(), regions.data());
@@ -224,9 +234,10 @@ bool ext::vulkan::Buffer::download( void* data, VkDeviceSize length ) const {
 	ext::vulkan::synchronize();
 	if ( !this->staged && this->memoryProperties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT ) {
 		auto* self = const_cast<ext::vulkan::Buffer*>(this);
-		limen::stl::memcpy( data, self->map( length ), length );
+		const void* mapped = self->map( length );
+		if ( mapped ) limen::stl::memcpy( data, mapped, length );
 		self->unmap();
-		return true;
+		return mapped != nullptr;
 	}
 	if ( !( usage & VK_BUFFER_USAGE_TRANSFER_SRC_BIT ) ) return false;
 
@@ -274,6 +285,7 @@ bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, c
 	if ( !this->staged ) {
 		auto* self = const_cast<ext::vulkan::Buffer*>(this);
 		char* map = static_cast<char*>( self->map( length ) );
+		if ( !map ) return false;
 		for ( const auto& region : regions ) limen::stl::memcpy( map + region.dstOffset, static_cast<const char*>( data ) + region.dstOffset, region.size );
 		self->unmap();
 		return false;
@@ -287,6 +299,7 @@ bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, c
 		blob.data(), packed,
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 	);
+	if ( !staging.buffer ) return false;
 	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER ); // waits on finish
 		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBufferRanges" );
 		vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer, regions.size(), regions.data());

@@ -182,6 +182,19 @@ limen::MemoryPool limen::memory_pool::global;
 LIMEN_POOL_NO_ASAN void limen::memory_pool::initialize( limen::MemoryPool& pool, size_t size, limen::MemoryPool::Strategy strategy, size_t chunkSize ) {
 	if ( size <= 0 ) return;
 	if ( limen::memory_pool::size( pool ) > 0 ) limen::memory_pool::destroy( pool );
+	// (a configured size or chunk the strategy cannot take: the nearest it can)
+	if ( strategy == limen::MemoryPool::Strategy::BUDDY && ( size & ( size - 1 ) ) != 0 ) {
+		size_t power = 1;
+		while ( power * 2 <= size ) power *= 2;
+		LIMEN_MSG_WARNING( "Memory pool: a buddy pool of {} bytes, not a power of two: {} bytes", size, power );
+		size = power;
+	}
+	if ( strategy == limen::MemoryPool::Strategy::BUDDY && chunkSize && chunkSize < 2 * sizeof(void*) ) chunkSize = 2 * sizeof(void*);
+	if ( strategy == limen::MemoryPool::Strategy::POOL && chunkSize < sizeof(void*) ) {
+		LIMEN_MSG_WARNING( "Memory pool: a chunk of {} bytes: {}", chunkSize, sizeof(void*) );
+		chunkSize = sizeof(void*);
+	}
+	if ( strategy == limen::MemoryPool::Strategy::POOL && chunkSize > size ) chunkSize = size; // (one chunk)
 
 	pool.capacity = size;
 	pool.strategy = strategy;

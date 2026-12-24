@@ -953,7 +953,7 @@ void ext::al::Buffer::buffer( ALuint index, ALenum format, const ALvoid* data, A
 	if ( data && size ) {
 		impl::loadStaticBuffer(buffer, index, format, data, size, frequency);
 	} else {
-		LIMEN_EXCEPTION("[AICA] invalid invocation");
+		LIMEN_MSG_WARNING("[AICA] a static sound of no samples: silent"); // (no sfx_effect, as an out-of-memory one has none)
 	}
 }
 

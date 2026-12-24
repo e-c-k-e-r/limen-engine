@@ -16,7 +16,7 @@ namespace ext {
 			virtual void render();
 			virtual void destroy();
 
-			void _acquire();
+			bool _acquire(); // false: no image (the swapchain is made again first), no frame
 			void _record();
 		};
 	}

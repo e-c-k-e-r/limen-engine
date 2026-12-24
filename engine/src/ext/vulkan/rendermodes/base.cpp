@@ -12,6 +12,7 @@
 
 namespace {
 	bool acquired = false;
+	bool outdated = false; // the swapchain no longer the surface's (out of date, suboptimal): made again at the window's size before a frame is drawn
 }
 
 const limen::stl::string ext::vulkan::BaseRenderMode::getType() const {
@@ -84,19 +85,22 @@ void ext::vulkan::BaseRenderMode::initialize( Device& device ) {
 void ext::vulkan::BaseRenderMode::tick() {
 	ext::vulkan::RenderMode::tick();
 
-	bool resized = (this->width == 0 && this->height == 0) || ext::vulkan::states::resized || this->resized;
+	bool resized = (this->width == 0 && this->height == 0) || ext::vulkan::states::resized || this->resized || ::outdated;
 	bool rebuild = resized || ext::vulkan::states::rebuild || this->rebuild;
 	
 	auto windowSize = device->window->getSize();
 
-	if ( windowSize.x == this->width && windowSize.y == this->height ) {
+	if ( windowSize.x == this->width && windowSize.y == this->height && !::outdated ) {
 		resized = false;
 	}
+	if ( windowSize.x == 0 || windowSize.y == 0 ) resized = false; // (minimized: made again once it has a size)
 
 	// rebuild rendertarget
 	if ( resized ) {
 		this->destroy();
 		this->initialize( *this->device );
+		::outdated = false;
+		ext::vulkan::states::rebuild = true; // (what draws into it: a resize says it, a swapchain out of date does not)
 	}
 
 	// update blitter descriptor set
@@ -129,8 +133,8 @@ VkSubmitInfo ext::vulkan::BaseRenderMode::queue() {
 	return submitInfo;
 }
 void ext::vulkan::BaseRenderMode::render() {
-	// acquire
-	this->_acquire();
+	// acquire (none: no frame)
+	if ( !this->_acquire() ) return;
 
 	// record command just-in-time, as the image index isn't guaranteed
 	this->_record();
@@ -148,7 +152,9 @@ void ext::vulkan::BaseRenderMode::render() {
 		{
 			VkQueue queue = device->getQueue( QueueEnum::PRESENT );
 			auto lock = device->lockQueue( queue );
-			VK_CHECK_RESULT(swapchain.queuePresent( queue, states::imageIndex, renderCompleteSemaphores[states::imageIndex]));
+			const VkResult result = swapchain.queuePresent( queue, states::imageIndex, renderCompleteSemaphores[states::imageIndex] );
+			if ( result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR ) ::outdated = true;
+			else VK_CHECK_RESULT( result );
 		}
 	}
 
@@ -178,17 +184,24 @@ void ext::vulkan::BaseRenderMode::createCommandBuffers( const limen::stl::vector
 
 }
 
-void ext::vulkan::BaseRenderMode::_acquire() {
-	if ( ::acquired ) return;
+bool ext::vulkan::BaseRenderMode::_acquire() {
+	if ( ::acquired ) return true;
+	if ( ::outdated ) return false; // (not made again yet: minimized)
 	VK_CHECK_RESULT(vkWaitForFences(*device, 1, &fences[states::currentBuffer], VK_TRUE, VK_DEFAULT_FENCE_TIMEOUT));
 	if ( device->surfaceless ) {
 		// no swapchain to acquire; the offscreen pool is double-buffered by currentBuffer
 		states::imageIndex = states::currentBuffer;
 	} else {
-		VK_CHECK_RESULT(swapchain.acquireNextImage(&states::imageIndex, swapchain.presentCompleteSemaphores[states::currentBuffer]));
+		// out of date (a resize the window has not said yet, a display's mode changed): no image, and no frame until it is made again; suboptimal:
+		// an image, made again after
+		const VkResult result = swapchain.acquireNextImage(&states::imageIndex, swapchain.presentCompleteSemaphores[states::currentBuffer]);
+		if ( result == VK_ERROR_OUT_OF_DATE_KHR ) { ::outdated = true; return false; }
+		if ( result == VK_SUBOPTIMAL_KHR ) ::outdated = true;
+		else VK_CHECK_RESULT( result );
 	}
 	VK_CHECK_RESULT(vkResetFences(*device, 1, &fences[states::currentBuffer]));
 	::acquired = true;
+	return true;
 }
 void ext::vulkan::BaseRenderMode::_record() {
 	auto& commands = getCommands( this->mostRecentCommandPoolId );

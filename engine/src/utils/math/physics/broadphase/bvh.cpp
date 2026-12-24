@@ -257,11 +257,16 @@ void impl::buildMeshBVH( pod::BVH& bvh, const limen::Mesh& mesh, pod::BVH::index
 	packed.reserve( triangles );
 
 	const auto& views = mesh.buffer_views;
-	LIMEN_ASSERT( !views.empty() );
 
+	// (a view with no indices or no positions, as a glTF's primitive may be: no triangles of it; a mesh of none: an empty BVH, nothing to collide)
 	uint32_t triID = 0;
 	uint32_t viewID = 0;
 	for ( auto& view : views ) {
+		if ( !view.has( "index" ) || !view.has( "position" ) ) {
+			LIMEN_MSG_WARNING( "BVH: a mesh's view {} has no {}: no triangles of it", viewID, view.has( "index" ) ? "positions" : "indices" );
+			viewID++;
+			continue;
+		}
 		auto& indices   = view["index"];
 		auto& positions = view["position"];
 
@@ -278,7 +283,7 @@ void impl::buildMeshBVH( pod::BVH& bvh, const limen::Mesh& mesh, pod::BVH::index
 		viewID++;
 	}
 
-	LIMEN_ASSERT( !bounds.empty() );
+	if ( bounds.empty() ) { bvh.dirty = false; return; }
 
 	// recursively build BVH from indices
 	if ( limen::physics::settings.useBvhSahMeshes ) impl::buildBVHNode_SAH( bvh, bounds, 0, bvh.indices.size(), capacity );
@@ -299,13 +304,13 @@ void impl::buildMeshBVH( pod::BVH& bvh, const limen::Mesh& mesh, pod::BVH::index
 
 void impl::buildConvexHullBVH( pod::BVH& bvh, const limen::Mesh& mesh, pod::BVH::index_t capacity ) {
 	const auto& views = mesh.buffer_views;
-	LIMEN_ASSERT( !views.empty() );
 
 	uint32_t hullCount = views.size();
 
 	bvh.indices.clear();
 	bvh.nodes.clear();
 	bvh.bounds.clear();
+	if ( views.empty() ) { bvh.dirty = false; return; } // (no hulls: nothing to collide)
 	bvh.bounds.reserve( hullCount );
 	bvh.indices.reserve( hullCount );
 

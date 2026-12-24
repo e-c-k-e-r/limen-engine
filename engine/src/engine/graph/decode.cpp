@@ -246,6 +246,22 @@ namespace {
 			meshStream.buffers.emplace_back(pod::StreamRegion{ fullPath, value.offset, value.length });
 		}
 
+		// what a stored mesh says of its buffers is a file's: an attribute in no buffer of it, or past the end of its own, is none of it (no mesh)
+		const auto fits = [&]( const limen::Mesh::Input& input ) {
+			for ( const auto& attr : input.attributes ) {
+				if ( attr.buffer < 0 || (size_t) attr.buffer >= meshStream.buffers.size() ) return false;
+				const size_t length = meshStream.buffers[attr.buffer].length;
+				const size_t last = input.first + input.count;
+				if ( length && last && attr.offset + attr.stride * ( last - 1 ) + attr.descriptor.size > length ) return false;
+			}
+			return true;
+		};
+		if ( !fits( mesh.vertex ) || !fits( mesh.index ) || !fits( mesh.instance ) || !fits( mesh.indirect ) ) {
+			LIMEN_MSG_ERROR( "Graph: {}: the mesh {} reads past its buffers: left empty", import.model->uri, meshName );
+			mesh = limen::Mesh{};
+			return;
+		}
+
 		auto queue = [&]( auto& attributes ) {
 			for ( auto& attr : attributes ) {
 				if ( !mesh.buffers[attr.buffer].empty() ) continue;
