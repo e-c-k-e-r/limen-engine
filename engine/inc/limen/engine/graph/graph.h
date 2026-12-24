@@ -206,9 +206,7 @@ namespace limen {
 				float radius = 50.0f;
 				float every = 1.0f;
 			} stream;
-			// `valve`: a model's lod, scale NAN: the game's, body group, skin, sequences: all or those named, a ragdoll's too; a map's chunk size
-			struct { int32_t lod = 0; float scale = NAN; int32_t body = 0, skin = 0; bool animations = false; limen::stl::vector<limen::stl::string> sequences; uint32_t chunkTriangles = 4096; float chunkMetres = 32.0f; } valve;
-			struct { bool idle = true; } dark; // `dark.creatures.idle`: creatures stand in their idle pose
+			// (an importer's own settings are its own table: limen/engine/graph/importer.h)
 			// per-part overrides of what the importer built, keyed by the part's index in the graph's list, stable for a source; NAN or empty: unchanged
 			// textures by key or number, mask sources by name or number; meshes: unwrap, optimize, lightmap texel scale, grid; images: filter
 			struct Material {

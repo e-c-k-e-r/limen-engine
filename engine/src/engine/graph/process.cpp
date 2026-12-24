@@ -3,6 +3,7 @@
 #include <limen/engine/scene/settings.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/engine/graph/animated.h>
 #include <limen/engine/graph/spawn.h>
 #include <limen/engine/asset/asset.h>
@@ -684,6 +685,7 @@ void limen::graph::instantiate( limen::graph::ImportContext& import, limen::Obje
 	instance = {};
 	instance.uri = import.uri;
 	root.getComponent<limen::graph::Importer>() = import.importer;
+	for ( const auto& settings : limen::graph::registeredImporterSettings() ) settings.keep( import, root ); // (the importers' own)
 	root.getComponent<limen::graph::Streaming>() = import.streams;
 
 	if ( !import.model->built ) ::buildModel( import );

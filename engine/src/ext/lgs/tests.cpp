@@ -1,6 +1,8 @@
 // what a Dark Engine file is read as (`test Lgs`), model ones need the game's files mounted from the config and do nothing without
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
+#include <limen/ext/lgs/import.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/ext/lgs/bin.h>
 #include <limen/ext/lgs/common.h>
 #include <limen/utils/mesh/algorithms.h>
@@ -1031,5 +1033,15 @@ TEST(Lgs_ATextureWithFramesBesideItIsAnimatedAtItsTextureObjectsRate, {
 	EXPECT_TRUE( resources.images.map.count( "eng_3/goo_2" ) && resources.images.map.at( "eng_3/goo_2" ).data.size.x > 0 );
 	const auto& sky = resources.materials[impl::SKY_MATERIAL];
 	EXPECT_TRUE( sky.modeAlpha == pod::Material::AlphaMode::MASK && sky.colorBase.w < sky.factorAlphaCutoff && sky.indexAlbedo < 0 );
+})
+
+// a Dark import's own settings are its table's, `graph.dark.*` (limen::graph::registerImporterSettings)
+TEST(Lgs_ItsImportSettingsAreItsOwnTableUnderGraph, {
+	ext::json::Value keys, graph; ext::json::decode( graph, limen::stl::string( R"({ "dark": { "creatures": { "idle": false } } })" ) ); keys["graph"] = graph;
+	const auto layer = limen::description::fromKeys( keys );
+	ext::lgs::Import read;
+	limen::description::load( { layer.get() }, limen::graph::importerTableOf<ext::lgs::Import>(), &read );
+	EXPECT_FALSE( read.idle );
+	EXPECT_TRUE( ext::lgs::Import{}.idle );
 })
 #endif

@@ -5,6 +5,8 @@
 #include <limen/utils/io/file.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/vector.h>
+#include <limen/utils/init/init.h>
+#include <limen/engine/gui/panel.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -156,4 +158,6 @@ ext::json::Value ext::valve::loadScheme( const limen::stl::string& path ) {
 	}
 	return ext::valve::schemeToSkin( scheme, fonts );
 }
+// a Gui skin's `scheme` of a Source game's .res
+static limen::init::Registration schemeReader( []{ limen::gui::registerScheme( "res", &ext::valve::loadScheme ); } );
 #endif

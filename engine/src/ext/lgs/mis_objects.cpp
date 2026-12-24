@@ -1,5 +1,7 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
+#include <limen/ext/lgs/import.h>
+#include <limen/engine/graph/importer.h>
 #include "../../engine/light/behavior.h"
 #include <limen/utils/string/ext.h>
 
@@ -334,7 +336,7 @@ namespace impl {
 					limen::stl::string tags;
 					ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );
 					tags += tags.empty() ? "stand" : ", stand";
-					if ( import.importer.dark.idle && ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, idle ) && impl::readClip( idle, clip ) ) {
+					if ( limen::graph::importerSettings<ext::lgs::Import>( import ).idle && ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, idle ) && impl::readClip( idle, clip ) ) {
 						for ( const auto& [joint, track] : clip.rotations ) rotations[joint] = track.front();
 						posed = true;
 					}

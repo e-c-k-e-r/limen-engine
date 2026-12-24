@@ -117,21 +117,11 @@ static limen::init::Registration GraphBehaviorSleeper( []{ limen::scene::registe
 namespace {
 	ext::json::Value* graphOf( ext::json::Value& json ) { return json.is_object() && json.contains( "graph" ) && json["graph"].is_object() ? &json["graph"] : nullptr; }
 	ext::json::Value* memberOf( ext::json::Value* json, const char* key ) { return json && json->contains( key ) ? &(*json)[key] : nullptr; }
-	// older forms: a scalar grid size is that many cells per axis; valve.animations, a name or list, are its sequences; an `exporter.optimize` object is on
+	// older forms: a scalar grid size is that many cells per axis; an `exporter.optimize` object is on (an importer's own: its registration's)
 	void upgradeImporter( ext::json::Value& json ) {
 		auto* graph = ::graphOf( json );
 		auto* size = ::memberOf( ::memberOf( graph, "grid" ), "size" );
 		if ( size && size->is_number() ) { const auto d = size->as<uint32_t>( 0 ); *size = ext::json::array(); for ( int i = 0; i < 3; ++i ) size->emplace_back( d ); }
-		if ( auto* valve = ::memberOf( graph, "valve" ); valve && valve->is_object() && valve->contains( "animations" ) ) {
-			auto& animations = (*valve)["animations"];
-			if ( animations.is_string() || animations.is_array() ) {
-				if ( !valve->contains( "sequences" ) ) {
-					if ( animations.is_string() ) (*valve)["sequences"].emplace_back( animations );
-					else (*valve)["sequences"] = animations;
-				}
-				valve->erase( "animations" );
-			}
-		}
 		if ( auto* optimize = ::memberOf( ::memberOf( graph, "exporter" ), "optimize" ); optimize && optimize->is_object() && !optimize->contains( "enabled" ) ) (*optimize)["enabled"] = true;
 		// per part: numeric material texture, mask source or alpha mode become text; a mesh's boolean or object `optimize` gains `enabled`; a scalar grid size
 		if ( auto* materials = ::memberOf( graph, "materials" ); materials && materials->is_object() ) for ( auto& [ id, material ] : materials->items() ) {

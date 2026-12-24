@@ -1,4 +1,6 @@
 #if LIMEN_USE_VALVE
+#include <limen/ext/valve/import.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/ext/valve/bsp.h>
 #include <limen/utils/init/init.h>
 #include <limen/ext/valve/mdl.h>
@@ -391,7 +393,7 @@ namespace impl {
 
 	// `valve.lod`: the model's own lower LODs, for a cheaper renderer; its VVD vertices through the fixups that reach it, else one list for every LOD
 	// a fixup covers its LOD and every one before it
-	const int32_t lod = std::clamp( import.importer.valve.lod, 0, std::max( 0, vvdHdr->numLODs - 1 ) );
+	const int32_t lod = std::clamp( limen::graph::importerSettings<ext::valve::Import>( import ).lod, 0, std::max( 0, vvdHdr->numLODs - 1 ) );
 	const impl::mstudiovertex_t* vvdVertices = (const impl::mstudiovertex_t*)(vvdBuffer.data() + vvdHdr->vertexDataStart);
 	const pod::Vector4f* vvdTangents = nullptr;
 	if ( vvdHdr->tangentDataStart != 0 ) vvdTangents = (const pod::Vector4f*)(vvdBuffer.data() + vvdHdr->tangentDataStart);
@@ -1176,7 +1178,7 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 
 	limen::stl::string key = import.model->key;
 	if ( key != "" ) key += ":";
-	const auto& asked = import.importer.valve;
+	const auto asked = limen::graph::importerSettings<ext::valve::Import>( import );
 	float scale = !limen::property::isUnset( asked.scale ) ? asked.scale : impl::sourceToMeters;
 
 	limen::stl::vector<impl::MdlBone> bones;

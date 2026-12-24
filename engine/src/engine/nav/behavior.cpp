@@ -17,9 +17,6 @@
 #include <limen/engine/property/entity.h>
 #include "agent/behavior.h"
 #include "../mover/behavior.h"
-#if LIMEN_USE_VALVE
-#include <limen/ext/valve/nav.h>
-#endif
 
 #include <algorithm>
 #include <sstream>
@@ -78,17 +75,10 @@ namespace {
 			LIMEN_MSG_INFO( "Nav: the graph's: {} areas, {} links, {} places", metadata.mesh.areas.size(), metadata.mesh.links(), metadata.mesh.places.size() );
 			return true;
 		}
-#if LIMEN_USE_VALVE
-		limen::stl::vector<uint8_t> bytes;
-		if ( !limen::io::readAsBuffer( bytes, metadata.source ) ) { metadata.error = "the file cannot be read"; return false; }
-		if ( !ext::valve::loadNav( bytes, metadata.mesh, metadata.error ) ) return false;
+		if ( !limen::nav::read( metadata.source, metadata.mesh, metadata.error ) ) return false;
 		metadata.loaded = metadata.source;
 		LIMEN_MSG_INFO( "Nav: {}: {} areas, {} links, {} places", metadata.loaded, metadata.mesh.areas.size(), metadata.mesh.links(), metadata.mesh.places.size() );
 		return true;
-#else
-		metadata.error = "no reader for the file's format on this platform";
-		return false;
-#endif
 	}
 	bool inWorld( const limen::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path ) {
 		if ( metadata.mesh.areas.empty() ) return false;

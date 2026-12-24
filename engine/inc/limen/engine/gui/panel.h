@@ -55,6 +55,11 @@ namespace limen {
 		LIMEN_API const Skin& skin( const limen::stl::string& name );
 		LIMEN_API bool useSkin( const limen::stl::string& name ); // read again, as the default
 		LIMEN_API Skin parseSkin( const ext::json::Value& json, const Skin& base = {} );
+		// a skin's `scheme`: another program's look, read by the reader an importer registered for its extension (a Source game's .res), as a
+		// skin's JSON its values are read over the file's; null when none can
+		using SchemeReader = ext::json::Value (*)( const limen::stl::string& path );
+		LIMEN_API void registerScheme( const limen::stl::string& extension, SchemeReader reader );
+		LIMEN_API ext::json::Value readScheme( const limen::stl::string& path );
 		LIMEN_API limen::stl::vector<limen::stl::string> skins(); // those read
 
 		enum class Dock : uint8_t { NONE, TOP, BOTTOM, LEFT, RIGHT, FILL };

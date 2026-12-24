@@ -1,6 +1,7 @@
 // graph entry points of the frame: an instance entered, update, the instances woken
 
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/engine/graph/spawn.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/instantiator/instantiator.h>
@@ -211,6 +212,7 @@ void limen::graph::unload( limen::Object& root ) {
 	}
 	root.deleteComponent<limen::graph::Instance>();
 	root.deleteComponent<limen::graph::Importer>();
+	for ( const auto& settings : limen::graph::registeredImporterSettings() ) settings.forget( root );
 	root.deleteComponent<limen::graph::Streaming>();
 	root.deleteComponent<limen::graph::DrawDefaults>();
 	root.deleteComponent<limen::graph::LightDefaults>();

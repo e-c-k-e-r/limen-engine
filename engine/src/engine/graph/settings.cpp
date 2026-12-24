@@ -1,5 +1,6 @@
 // a graph's limen::property tables, each read by its consumer: the importer's at read, the instance's on its root; and their changes for export
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/description/description.h>
 #include "../baking/behavior.h"
@@ -95,6 +96,7 @@ limen::stl::vector<std::shared_ptr<const limen::description::Description>> limen
 			for ( const auto& property : table.properties ) if ( !property.derived && !property.codec->equal( property.in( &now ), property.in( &layered ) ) ) changed.set( property.name, *property.codec, property.in( &now ) );
 		};
 		if ( entity.hasComponent<limen::graph::Importer>() ) diff( limen::graph::importerTable(), entity.getComponent<limen::graph::Importer>() );
+		for ( const auto& settings : limen::graph::registeredImporterSettings() ) settings.changes( entity, layers, changed ); // (the importers' own)
 		if ( entity.hasComponent<limen::graph::DrawDefaults>() ) diff( limen::graph::DrawDefaults::properties(), entity.getComponent<limen::graph::DrawDefaults>() );
 		if ( entity.hasComponent<limen::BakingBehavior::State>() ) diff( limen::BakingBehavior::State::ofGraph(), entity.getComponent<limen::BakingBehavior::State>() );
 		if ( const auto* animator = limen::animator::of( entity ) ) diff( limen::Animator::Rigging::properties(), animator->rigging );
@@ -205,15 +207,6 @@ const limen::property::Table& limen::graph::Importer::properties() {
 		LIMEN_PROPERTY( parts.materials, "materials", "material overrides by place" ),
 		LIMEN_PROPERTY( parts.meshes, "meshes", "mesh overrides by place (unwrap, optimize, lightmap scale, grid)" ),
 		LIMEN_PROPERTY( parts.images, "images", "image overrides by place (filter)" ),
-		LIMEN_PROPERTY( valve.lod, "valve.lod", "model LOD" ),
-		LIMEN_PROPERTY( valve.scale, "valve.scale", "model scale; unset = the game's" ),
-		LIMEN_PROPERTY( valve.body, "valve.body", "model body group" ),
-		LIMEN_PROPERTY( valve.skin, "valve.skin", "model skin" ),
-		LIMEN_PROPERTY( valve.animations, "valve.animations", "sequences as animations: true = all, or names" ),
-		LIMEN_PROPERTY( valve.sequences, "valve.sequences", "sequences used as animations (ragdoll's too)" ),
-		LIMEN_PROPERTY( valve.chunkTriangles, "valve.chunks.triangles", "max triangles per world chunk" ),
-		LIMEN_PROPERTY( valve.chunkMetres, "valve.chunks.metres", "max world chunk size, metres" ),
-		LIMEN_PROPERTY( dark.idle, "dark.creatures.idle", "creatures stand in their idle pose" ),
 	} );
 	return table;
 }

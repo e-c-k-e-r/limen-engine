@@ -2,6 +2,9 @@
 #include <limen/utils/memory/reader.h>
 #include <limen/utils/memory/writer.h>
 #include <limen/utils/init/init.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/memory/unordered_map.h>
 
 #include <algorithm>
 #include <chrono>
@@ -493,4 +496,17 @@ bool limen::nav::unpack( const uint8_t* data, size_t size, Mesh& out, limen::stl
 	for ( auto& area : out.areas ) for ( auto& link : area.links ) if ( link.to >= out.areas.size() ) return fail( "a packed navigation mesh with a link to an area that it does not have" );
 	out.finish();
 	return true;
+}
+
+namespace {
+	// readers of other formats, by lowercased extension
+	limen::stl::unordered_map<limen::stl::string, limen::nav::Reader>& readers() { static limen::stl::unordered_map<limen::stl::string, limen::nav::Reader> map; return map; }
+}
+void limen::nav::registerReader( const limen::stl::string& extension, Reader reader ) { ::readers()[limen::string::lowercase( extension )] = reader; }
+bool limen::nav::read( const limen::stl::string& filename, Mesh& out, limen::stl::string& error ) {
+	const auto found = ::readers().find( limen::string::lowercase( limen::io::extension( filename ) ) );
+	if ( found == ::readers().end() ) { error = "no reader for the file's format"; return false; }
+	limen::stl::vector<uint8_t> bytes;
+	if ( !limen::io::readAsBuffer( bytes, filename ) ) { error = "the file cannot be read"; return false; }
+	return found->second( bytes, out, error );
 }

@@ -1,13 +1,11 @@
 #include <limen/engine/description/description.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/thread/thread.h>
 #include <limen/utils/init/init.h>
 #include <limen/ext/xatlas/xatlas.h>
-#include <limen/ext/valve/bsp.h>
-#include <limen/ext/valve/mdl.h>
-#include <limen/ext/lgs/mis.h>
 #include <limen/engine/procgen/town_graph.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/math/physics/broadphase/bvh.h>
@@ -398,6 +396,7 @@ namespace {
 		out.varint( limen::io::mtime( filename ) );
 		out.string( import.root );
 		limen::property::packAll( limen::graph::Importer::properties(), &importer, out );
+		for ( const auto& settings : limen::graph::registeredImporterSettings() ) settings.key( import, out ); // (the importers' own)
 		limen::property::packAll( limen::graph::Exporter::ofExport(), &exporter, out );
 		for ( const bool bit : { caps.strips, caps.minified, caps.dtex, caps.streams, import.sceneLightmaps } ) out.u8( bit );
 		return limen::stl::string( bytes.begin(), bytes.end() );

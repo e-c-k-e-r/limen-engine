@@ -23,6 +23,7 @@
 #include <limen/utils/math/physics/draw.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/graph/spawn.h>
 #include <limen/engine/asset/pack.h>
@@ -1107,7 +1108,7 @@ namespace {
 	size_t rebuilt = 0; // how many were, for what lists their parts
 	void queueRebuild( limen::Object& entity, const limen::stl::string& name ) {
 		const auto bound = limen::property::find( entity, name );
-		if ( bound.binding && bound.binding->table == &limen::graph::importerTable() && limen::graph::instanceOf( entity ) ) ::rebuilds.insert( entity.uid() );
+		if ( bound.binding && limen::graph::isImporterTable( bound.binding->table ) && limen::graph::instanceOf( entity ) ) ::rebuilds.insert( entity.uid() );
 	}
 	// puts an entity's current property values into a description, or removes them with `include` false
 	void putProperties( limen::description::Description& into, limen::Object& entity, const limen::stl::vector<limen::stl::string>& names, bool include = true );

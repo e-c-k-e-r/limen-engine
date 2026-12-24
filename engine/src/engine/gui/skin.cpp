@@ -2,9 +2,7 @@
 #include <limen/utils/io/file.h>
 #include <limen/ext/json/json.h>
 #include <limen/utils/memory/unordered_set.h>
-#if LIMEN_USE_VALVE
-	#include <limen/ext/valve/scheme.h>
-#endif
+#include <limen/utils/string/ext.h>
 
 namespace {
 	// the skins read, by name; "default" is these defaults until data/skins/default.json is read over them
@@ -39,15 +37,13 @@ namespace {
 			if ( ::skins.count( from ) ) base = ::skins[from];
 		}
 		auto skin = limen::gui::parseSkin( json, base );
-	#if LIMEN_USE_VALVE
-		// a Source game's scheme over the file's values (the file alone is the skin without the game)
+		// another program's scheme over the file's values (the file alone is the skin without it)
 		if ( json.contains( "scheme" ) && json["scheme"].is_string() ) {
 			const auto path = json["scheme"].as<limen::stl::string>();
-			const auto scheme = ext::valve::loadScheme( path );
+			const auto scheme = limen::gui::readScheme( path );
 			if ( scheme.is_object() ) skin = limen::gui::parseSkin( scheme, skin );
 			else LIMEN_MSG_DEBUG( "gui: no scheme at {}: the skin is its own", path );
 		}
-	#endif
 		return skin;
 	}
 	// data/skins/<name>.json, over the defaults (or its base)
@@ -215,4 +211,14 @@ void limen::gui::paint::check( const pod::Vector4f& b, float width, const pod::V
 	const pod::Vector2f a = { b.x, b.y + b.w * 0.55f }, m = { b.x + b.z * 0.38f, b.y + b.w * 0.9f }, z = { b.x + b.z, b.y + b.w * 0.1f };
 	limen::gui::line( a, m, width, c );
 	limen::gui::line( m, z, width, c );
+}
+
+namespace {
+	// readers of other programs' schemes, by lowercased extension
+	limen::stl::unordered_map<limen::stl::string, limen::gui::SchemeReader>& schemeReaders() { static limen::stl::unordered_map<limen::stl::string, limen::gui::SchemeReader> map; return map; }
+}
+void limen::gui::registerScheme( const limen::stl::string& extension, SchemeReader reader ) { ::schemeReaders()[limen::string::lowercase( extension )] = reader; }
+ext::json::Value limen::gui::readScheme( const limen::stl::string& path ) {
+	const auto found = ::schemeReaders().find( limen::string::lowercase( limen::io::extension( path ) ) );
+	return found != ::schemeReaders().end() ? found->second( path ) : ext::json::Value();
 }

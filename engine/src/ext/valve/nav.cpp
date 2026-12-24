@@ -2,6 +2,7 @@
 #include <limen/ext/valve/nav.h>
 #include <limen/ext/valve/common.h>
 #include <limen/utils/memory/reader.h>
+#include <limen/utils/init/init.h>
 
 #include <algorithm>
 #include <cstring>
@@ -140,4 +141,6 @@ bool ext::valve::loadNav( const limen::stl::vector<uint8_t>& data, limen::nav::M
 	mesh.finish();
 	return true;
 }
+// the engine's nav behavior reads a Source map's .nav through this
+static limen::init::Registration navReader( []{ limen::nav::registerReader( "nav", []( const limen::stl::vector<uint8_t>& bytes, limen::nav::Mesh& mesh, limen::stl::string& error ) { return ext::valve::loadNav( bytes, mesh, error ); } ); } );
 #endif

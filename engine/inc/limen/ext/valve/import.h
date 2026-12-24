@@ -1,0 +1,24 @@
+#pragma once
+
+#include <limen/config.h>
+#include <limen/engine/property/property.h>
+#include <limen/utils/memory/string.h>
+#include <limen/utils/memory/vector.h>
+#include <cmath>
+
+namespace ext {
+	namespace valve {
+		// a Source import's own settings, `graph.valve.*` (limen/engine/graph/importer.h): a model's LOD, scale (unset: the game's), body group,
+		// skin, its sequences as animations (all, or those named, a ragdoll's too); a map's world chunks
+		struct LIMEN_API Import {
+			int32_t lod = 0;
+			float scale = NAN;
+			int32_t body = 0, skin = 0;
+			bool animations = false;
+			limen::stl::vector<limen::stl::string> sequences;
+			uint32_t chunkTriangles = 4096;
+			float chunkMetres = 32.0f;
+			static const limen::property::Table& properties();
+		};
+	}
+}

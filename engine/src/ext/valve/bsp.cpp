@@ -1,4 +1,6 @@
 #if LIMEN_USE_VALVE
+#include <limen/ext/valve/import.h>
+#include <limen/engine/graph/importer.h>
 #include <limen/ext/valve/bsp.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/settings/settings.h>
@@ -1362,8 +1364,9 @@ namespace impl {
 		if ( context.visibility.size() < 8 || context.leafs.empty() ) return chunks;
 		const int32_t clusters = *(const int32_t*) context.visibility.data();
 		if ( clusters <= 0 ) return chunks;
-		const size_t triangles = import.importer.valve.chunkTriangles;
-		const float metres = import.importer.valve.chunkMetres;
+		const auto asked = limen::graph::importerSettings<ext::valve::Import>( import );
+		const size_t triangles = asked.chunkTriangles;
+		const float metres = asked.chunkMetres;
 
 		struct Cluster { int32_t area = -1; pod::Vector3f lo = {}, hi = {}; bool any = false; size_t triangles = 0; int32_t chunk = -1; };
 		limen::stl::vector<Cluster> all( clusters );

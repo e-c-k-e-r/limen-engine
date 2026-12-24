@@ -8,6 +8,13 @@
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/import.h>
+#include <limen/engine/graph/importer.h>
+#include <limen/ext/valve/nav.h>
+#include <limen/ext/valve/scheme.h>
+#include <limen/engine/nav/nav.h>
+#include <limen/engine/gui/panel.h>
+#include <limen/utils/io/file.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/math/physics/impl.h>
 #include <cfloat>
@@ -1394,3 +1401,46 @@ TEST(ValveMaterial_AnAnimatedTextureProxyPlaysTheBaseTexturesFramesAndAScrollMov
 	EXPECT_EQ( image.layers, size_t(3) );
 })
 #endif
+
+// the engine's nav and Gui skins read Source's formats through the readers this registers, by extension: a map's .nav, a game's .res scheme
+TEST(Valve_TheEnginesNavAndSkinsReadSourcesFormatsThroughTheReadersItRegisters, {
+	limen::nav::Mesh mesh;
+	limen::stl::string error;
+	EXPECT_FALSE( limen::nav::read( "zz/none.zznav", mesh, error ) ); // no reader for it
+	EXPECT_FALSE( error.empty() );
+	EXPECT_TRUE( limen::gui::readScheme( "zz/none.zzscheme" ).is_null() );
+	for ( const char* map : { "valve://maps/cs_office.nav", "valve://maps/gm_construct.nav" } ) {
+		limen::stl::vector<uint8_t> bytes;
+		limen::nav::Mesh direct;
+		if ( !limen::io::readAsBuffer( bytes, map ) || !ext::valve::loadNav( bytes, direct, error ) ) continue;
+		limen::nav::Mesh read;
+		EXPECT_TRUE( limen::nav::read( map, read, error ) );
+		EXPECT_EQ( read.areas.size(), direct.areas.size() );
+		break;
+	}
+	const limen::stl::string scheme = "Half-Life 2/hl2/resource/sourcescheme.res";
+	const auto direct = ext::valve::loadScheme( scheme );
+	if ( direct.is_object() ) EXPECT_TRUE( limen::gui::readScheme( scheme ) == direct );
+})
+
+// a Source import's own settings are its table's, `graph.valve.*` (limen::graph::registerImporterSettings): read from a graph's
+// description, the older forms of `valve.animations` (a name or a list) its sequences
+TEST(Valve_ItsImportSettingsAreItsOwnTablesUnderGraph, {
+	const auto of = []( const char* text ) {
+		ext::json::Value keys, graph; ext::json::decode( graph, limen::stl::string( text ) ); keys["graph"] = graph;
+		const auto layer = limen::description::fromKeys( keys );
+		ext::valve::Import read;
+		limen::description::load( { layer.get() }, limen::graph::importerTableOf<ext::valve::Import>(), &read );
+		return read;
+	};
+	const auto read = of( R"({ "valve": { "lod": 2, "scale": 0.5, "body": 1, "skin": 3, "chunks": { "triangles": 100, "metres": 8 } } })" );
+	EXPECT_TRUE( read.lod == 2 && read.body == 1 && read.skin == 3 );
+	EXPECT_NEAR( read.scale, 0.5f, 1.0e-6f );
+	EXPECT_TRUE( read.chunkTriangles == 100u );
+	EXPECT_TRUE( limen::property::isUnset( of( R"({})" ).scale ) ); // the game's
+	EXPECT_TRUE( of( R"({ "valve": { "animations": true } })" ).animations );
+	EXPECT_TRUE( of( R"({ "valve": { "animations": "idle" } })" ).sequences == limen::stl::vector<limen::stl::string>{ "idle" } );
+	const auto listed = of( R"({ "valve": { "animations": [ "walk", "run" ] } })" );
+	EXPECT_TRUE( !listed.animations && listed.sequences.size() == 2 && listed.sequences[1] == "run" );
+	EXPECT_TRUE( limen::graph::isImporterTable( &limen::graph::importerTableOf<ext::valve::Import>() ) );
+})

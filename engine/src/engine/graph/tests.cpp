@@ -746,15 +746,6 @@ TEST(GraphImport_TheImporterIsReadFromItsDescriptionInItsOlderFormsToo, {
 	EXPECT_NEAR( read.grid.epsilon, 0.001f, 1.0e-9f );
 	EXPECT_TRUE( read.print.meshes && !read.print.images );
 	EXPECT_FALSE( read.parented );
-	EXPECT_TRUE( read.valve.lod == 2 && read.valve.body == 1 && read.valve.skin == 3 );
-	EXPECT_NEAR( read.valve.scale, 0.5f, 1.0e-6f );
-	EXPECT_TRUE( read.valve.chunkTriangles == 100u );
-	EXPECT_FALSE( read.dark.idle );
-	EXPECT_TRUE( limen::property::isUnset( of( R"({})" ).valve.scale ) ); // the game's
-	EXPECT_TRUE( of( R"({ "valve": { "animations": true } })" ).valve.animations );
-	EXPECT_TRUE( of( R"({ "valve": { "animations": "idle" } })" ).valve.sequences == limen::stl::vector<limen::stl::string>{ "idle" } );
-	const auto listed = of( R"({ "valve": { "animations": [ "walk", "run" ] } })" ).valve;
-	EXPECT_TRUE( !listed.animations && listed.sequences.size() == 2 && listed.sequences[1] == "run" );
 })
 
 // the exporter is read from the description's exporter block, compression true or false meaning auto or none; a scene's is the same table, its
