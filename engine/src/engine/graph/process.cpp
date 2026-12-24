@@ -639,6 +639,19 @@ void graphdetail::enterScene( limen::Object& root ) {
 		limen::description::load( limen::graph::layersOf( root ), limen::graph::TextureAnimations::properties(), &read );
 		if ( !read.list.empty() ) limen::graph::addAnimations( limen::graph::ofHolder<limen::graph::TextureAnimations>( root ), read );
 	}
+	// its reflection probes, by their cube maps' places
+	{
+		limen::graph::reflection::Probes read;
+		limen::description::load( limen::graph::layersOf( root ), limen::graph::reflection::Probes::properties(), &read );
+		const auto& textures = limen::graph::ofHolder<limen::graph::Resources>( root ).textures;
+		auto& probes = limen::graph::ofHolder<pod::ReflectionProbes>( root );
+		for ( const auto& probe : read.probes ) {
+			const auto found = textures.map.find( probe.texture );
+			const auto place = textures.indices.find( probe.texture );
+			if ( found == textures.map.end() || found->second.index < 0 || place == textures.indices.end() ) continue;
+			limen::graph::reflection::add( probes, probe.position, (int32_t) place->second, limen::graph::tokenOf( root ) );
+		}
+	}
 
 	// an export's waves are relative to its model
 	{

@@ -1,0 +1,33 @@
+#pragma once
+
+// what a surface reflects where the GI gives nothing: a cube map, its probe (needs `textures`, `samplerCubemaps` and CUBEMAPS)
+
+// split sum weight of the specular lobe, with what a rough one loses to scattering more than once
+float3 reflectionWeight( float3 F0, float roughness, float NdotV ) {
+	const float2 AB = envBRDFApprox( roughness, NdotV );
+	return ( F0 * AB.x + AB.y ) * specularEnergyCompensation( F0, AB );
+}
+
+// light along R of a cube map by its texture's place (-1: none), its levels blurred by roughness
+float3 probeRadiance( int probe, float3 R, float roughness ) {
+	if ( probe < 0 || uint( probe ) >= textures.getCount() ) return float3( 0 );
+	const int index = textures[probe].index;
+	if ( index < 0 || index >= int( CUBEMAPS ) ) return float3( 0 );
+	uint width, height, levels;
+	samplerCubemaps[NONUNIFORM( index )].GetDimensions( 0, width, height, levels );
+	return samplerCubemaps[NONUNIFORM( index )].SampleLevel( R, roughness * float( max( levels, 1u ) - 1u ) ).rgb;
+}
+
+// the mirror direction of the eye's (V: to the eye), kept above the surface
+float3 reflectionDirection( float3 N, float3 V ) {
+	float3 R = reflect( -V, N );
+	if ( dot( R, N ) < 0.0 ) R = normalize( R - 2.0 * dot( R, N ) * N );
+	return R;
+}
+
+// the specular light a surface takes from its probe (surfaceProbe), already weighted; none without one
+float3 probeSpecular( float3 P, float3 N, float3 V ) {
+	if ( surfaceProbe < 0 || surface.material.roughness >= 1.0 ) return float3( 0 );
+	const float3 F0 = lerp( float3( surface.material.f0 ), surface.material.albedo.rgb, surface.material.metallic );
+	return probeRadiance( surfaceProbe, reflectionDirection( N, V ), surface.material.roughness ) * reflectionWeight( F0, surface.material.roughness, max( dot( N, V ), 0.0 ) );
+}

@@ -6,6 +6,7 @@
 #include <limen/ext/opengl/opengl.h>
 
 #include <cmath>
+#include <algorithm>
 
 ext::opengl::Texture2D ext::opengl::Texture2D::empty;
 
@@ -143,6 +144,20 @@ void ext::opengl::Texture::loadFromImage(
 		break;
 	}
 
+	// half floats (an HDR image: a Source map's cube maps) as bytes, held to 0-1
+	if ( ( image.format == 0 || image.format == limen::renderer::enums::Format::R16G16B16A16_SFLOAT ) && image.channels == 4 && image.bpp == 64 && image.pixels.size() >= (size_t) image.size.x * image.size.y * 8 ) {
+		pod::Image bytes;
+		pod::Image::container_t out( (size_t) image.size.x * image.size.y * 4 );
+		const uint16_t* half = (const uint16_t*) image.pixels.data();
+		for ( size_t i = 0; i < out.size(); ++i ) {
+			const uint32_t exponent = ( half[i] >> 10 ) & 0x1F, mantissa = half[i] & 0x3FF, sign = half[i] >> 15;
+			const float value = sign || exponent == 0 ? 0.0f : exponent == 31 ? 1.0f : std::ldexp( 1.0f + float( mantissa ) / 1024.0f, int( exponent ) - 15 );
+			out[i] = (uint8_t) ( std::min( value, 1.0f ) * 255.0f + 0.5f );
+		}
+		limen::image::load( bytes, out, image.size, 8, 4 );
+		bytes.filename = image.filename;
+		return loadFromImage( bytes, device, format );
+	}
 #if LIMEN_USE_OPENGL_GLDC
 	internalFormat = ::nativeOf( image.format );
 #endif

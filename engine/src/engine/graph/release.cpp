@@ -130,6 +130,7 @@ bool limen::graph::release( limen::graph::Instance& instance ) {
 
 		// its unnamed data, tagged with its token
 		probes = limen::graph::ambient::remove( home.getComponent<pod::AmbientProbes>(), hold.token );
+		limen::graph::reflection::remove( home.getComponent<pod::ReflectionProbes>(), hold.token );
 		if ( layered > 0 ) levels = forgetLightLevels( layers );
 		if ( hold.token != 0 ) {
 			sounds = surfaces.giveBack( hold.token );

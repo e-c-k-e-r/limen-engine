@@ -23,6 +23,8 @@ namespace limen {
 		void LIMEN_API removeObject( ObjectId );
 		void LIMEN_API setObject( ObjectId, const pod::Instance::Object& );
 		void LIMEN_API setJoints( ObjectId, const pod::Matrix4f* joints, size_t count );
+		// the cube map (a texture's place, -1: none) its rows reflect where their draw has none of its own: its nearest reflection probe
+		void LIMEN_API setProbe( ObjectId, int32_t texture );
 		void LIMEN_API setHidden( ObjectId, bool );
 		bool LIMEN_API isHidden( ObjectId );
 		size_t LIMEN_API hiddenObjects( SceneId );

@@ -54,6 +54,7 @@ namespace {
 		MeshId mesh = 0;
 		uint32_t slot = 0; // in OBJECTS
 		uint32_t joint0 = 0, joints = 0; // in JOINTS
+		int32_t probe = -1; // its rows' cube map where their draw has none
 		bool hidden = false, still = false, live = false;
 	};
 
@@ -236,6 +237,7 @@ namespace {
 				pod::Instance instance = draw.instance;
 				instance.objectID = shown[i]->slot;
 				instance.jointID = shown[i]->joints ? (int32_t) shown[i]->joint0 : -1;
+				if ( instance.cubemapID < 0 ) instance.cubemapID = shown[i]->probe;
 				if ( 3 <= command.indices && !shown[i]->still && stops ) {
 					batch.dynamicRows.emplace_back( row );
 					batch.dynamicTriangles.emplace_back( command.indices / 3 );
@@ -472,6 +474,15 @@ void limen::renderer::setJoints( ObjectId objectId, const pod::Matrix4f* joints,
 	if ( std::memcmp( &s->joints[object->joint0], joints, count * sizeof(pod::Matrix4f) ) == 0 ) return;
 	std::memcpy( &s->joints[object->joint0], joints, count * sizeof(pod::Matrix4f) );
 	s->jointsChanged = true;
+}
+void limen::renderer::setProbe( ObjectId objectId, int32_t texture ) {
+	std::lock_guard<std::mutex> lock( ::mutex );
+	auto* object = ::objectOf( objectId );
+	if ( !object || object->probe == texture ) return;
+	object->probe = texture;
+	auto* s = ::sceneOf( object->scene );
+	auto* batch = s ? ::batchOf( *s, object->mesh, false ) : NULL;
+	if ( batch ) ::touch( *s, *batch );
 }
 void limen::renderer::setHidden( ObjectId objectId, bool hidden ) {
 	std::lock_guard<std::mutex> lock( ::mutex );

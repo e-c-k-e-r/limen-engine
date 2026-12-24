@@ -477,6 +477,11 @@ namespace impl {
 		return false;
 	}
 
+	// faces merge into a draw by material, lightmap and env_cubemap
+	uint64_t mergeKey( uint32_t materialID, bool lit, int32_t cubemapID ) {
+		return ( (uint64_t) (uint32_t) ( cubemapID + 1 ) << 33 ) | ( (uint64_t) materialID << 1 ) | ( lit ? 1u : 0u );
+	}
+
 	int32_t findClosestCubemap( const impl::BspContext& context, const pod::Vector3f& position ) {
 		int32_t bestID = -1;
 		float minDistance = std::numeric_limits<float>::max();
@@ -833,18 +838,27 @@ namespace impl {
 		return mapName;
 	}
 
+	// the map's env_cubemaps, its HDR ones where it has them (linear, as its light is), and the engine's reflection probes of them
 	void loadCubemaps( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const limen::stl::string& mapName ) {
+		limen::stl::vector<limen::graph::reflection::Described> probes;
 		for ( const auto& cube : context.cubemaps ) {
 			auto matName = FMT_FORMAT("maps/{}/c{}_{}_{}", mapName, cube.origin.x, cube.origin.y, cube.origin.z);
-			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 
 			int32_t textureID = -1;
 			impl::addMaterial( import, matName, textureID );
 
 			auto& image = resources.images[matName].data;
 			resources.images[matName].kind = limen::renderer::TextureKind::CUBE;
-			context.cubemapIDs.emplace_back( ext::valve::loadVtf( image, vtfPath ) ? ( resources.materials[matName].indexCubemap = textureID ) : -1 );
+		#if !LIMEN_ENV_DREAMCAST
+			const auto hdr = FMT_FORMAT( "materials/{}.hdr.vtf", matName ); // (a map built without HDR has none: not an error)
+			const bool loaded = ( limen::io::exists( hdr ) && ext::valve::loadVtf( image, hdr ) ) || ext::valve::loadVtf( image, FMT_FORMAT("materials/{}.vtf", matName) );
+		#else
+			const bool loaded = ext::valve::loadVtf( image, FMT_FORMAT("materials/{}.vtf", matName) );
+		#endif
+			context.cubemapIDs.emplace_back( loaded ? ( resources.materials[matName].indexCubemap = textureID ) : -1 );
+			if ( loaded ) probes.emplace_back( limen::graph::reflection::Described{ impl::convertPos( pod::Vector3f{ (float) cube.origin.x, (float) cube.origin.y, (float) cube.origin.z } ), matName } );
 		}
+		if ( !probes.empty() ) limen::graph::builderOf( import ).set( "reflection.probes", probes );
 	}
 
 	// the map's `skyname` as a cube map from six `materials/skybox/<skyname>{ft,bk,lf,rt,up,dn}.vmt`, drawn behind the world: limen::graph::Scenery
@@ -1496,7 +1510,7 @@ namespace impl {
 				resources.images[lightmapKey].lightmap = true;
 			}
 
-			limen::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
+			limen::stl::unordered_map<uint64_t, impl::Meshlet> mergedMeshlets;
 
 			for ( auto& slice : slices ) {
 				uint32_t matID = slice.primitive.instance.materialID;
@@ -1505,9 +1519,12 @@ namespace impl {
 				// a face with no game lightmap is not in the atlas, lit as if it has none
 				const bool lit = textureID != -1 && faceLightmaps.find( faceID ) != faceLightmaps.end();
 				if ( !lit && !context.lighting.empty() ) matID = impl::fullbrightMaterial( import, resources, matID );
-				auto& merged = mergedMeshlets[matID * 2 + ( lit ? 1u : 0u )];
+				// faces of a material merge by their env_cubemap, which they keep
+				const int32_t cubemapID = slice.primitive.instance.cubemapID;
+				auto& merged = mergedMeshlets[impl::mergeKey( matID, lit, cubemapID )];
 				merged.primitive.instance.materialID = matID;
 				merged.primitive.instance.lightmapID = lit ? textureID : -1;
+				merged.primitive.instance.cubemapID = cubemapID;
 				merged.primitive.instance.auxID = nodeID;
 
 				uint32_t vertOffset = (uint32_t)merged.vertices.size();
@@ -1575,16 +1592,18 @@ namespace impl {
 			resources.images[lightmapKey].lightmap = true;
 		}
 
-		limen::stl::unordered_map<uint32_t, impl::Meshlet> mergedMeshlets;
+		limen::stl::unordered_map<uint64_t, impl::Meshlet> mergedMeshlets;
 		for ( auto& [_, mlet] : meshlets ) {
 			uint32_t matID = mlet.primitive.instance.materialID;
 			uint32_t faceID = mlet.primitive.instance.lightmapID;
 
 			const bool lit = textureID != -1 && faceLightmaps.find( faceID ) != faceLightmaps.end(); // see compileWorldModel
 			if ( !lit && !context.lighting.empty() ) matID = impl::fullbrightMaterial( import, resources, matID );
-			auto& merged = mergedMeshlets[matID * 2 + ( lit ? 1u : 0u )];
+			const int32_t cubemapID = mlet.primitive.instance.cubemapID;
+			auto& merged = mergedMeshlets[impl::mergeKey( matID, lit, cubemapID )];
 			merged.primitive.instance.materialID = matID;
 			merged.primitive.instance.lightmapID = lit ? textureID : -1;
+			merged.primitive.instance.cubemapID = cubemapID;
 
 			uint32_t vertOffset = (uint32_t)merged.vertices.size();
 			for ( auto idx : mlet.indices ) {
@@ -2525,7 +2544,7 @@ namespace impl {
 
 				// retrieve
 				if ( matName == "env_cubemap" ) {
-					// is handled on an instance level
+					// the nearest reflection probe: a world face's own (findClosestCubemap), a model's its object's (limen::renderer::setProbe)
 				} else if ( resources.images.map.count(matName) > 0 ) {
 					material.indexCubemap = resources.textures[matName].index;
 				} else {

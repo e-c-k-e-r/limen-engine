@@ -247,7 +247,7 @@ namespace {
 				drawn.stale = false;
 				limen::graph::sendDraws( drawn, resources );
 			}
-			limen::drawable::tick( &scene.getComponent<pod::AmbientProbes>() );
+			limen::drawable::tick( &scene.getComponent<pod::AmbientProbes>(), &scene.getComponent<pod::ReflectionProbes>() );
 			{ LIMEN_PROFILE_ZONE("graph tick: renderer scene");
 			rebuild = limen::renderer::updateScene( drawn.scene, limen::scene::settings.rt.emitters ) || rebuild;
 			}

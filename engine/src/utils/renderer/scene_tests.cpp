@@ -415,3 +415,36 @@ TEST(RendererScene_RowsThatMoveForTheGIAreOfObjectsNotStillWhoseMaterialStopsLig
 	EXPECT_TRUE( rows[0] < arrays.instances.size() && (int32_t) arrays.instances[rows[0]].objectID == slotOf( arrays, 10.0f ) && arrays.instances[rows[0]].primitiveID == 0 );
 	EXPECT_EQ( triangles[0], 1u );
 })
+
+TEST(RendererScene_AnObjectsRowsReflectItsProbeWhereTheirDrawHasNoCubeMap, {
+	Bench bench;
+	const auto mesh = bench.mesh( 1, 2 );
+	{
+		limen::stl::vector<pod::Primitive> draws( 2 );
+		for ( uint32_t d = 0; d < 2; ++d ) { draws[d].drawCommand.indices = 3 * ( d + 1 ); draws[d].drawCommand.indexID = 100 + d; draws[d].instance.primitiveID = d; }
+		draws[1].instance.cubemapID = 7; // the draw's own
+		limen::renderer::setDraws( bench.scene, mesh, draws );
+	}
+	const auto a = bench.object( mesh, 10.0f );
+	const auto b = bench.object( mesh, 11.0f );
+	limen::renderer::setProbe( a, 3 );
+	auto arrays = bench.update();
+	const auto rowOf = [&]( uint32_t draw, float red ) -> const pod::Instance* {
+		const int32_t at = drawOf( arrays, 1, draw );
+		if ( at < 0 ) return NULL;
+		for ( uint32_t i = 0; i < arrays.drawCommands[at].instances; ++i ) {
+			const auto& row = arrays.instances[arrays.drawCommands[at].instanceID + i];
+			if ( (int32_t) row.objectID == slotOf( arrays, red ) ) return &row;
+		}
+		return NULL;
+	};
+	EXPECT_TRUE( rowOf( 0, 10.0f ) && rowOf( 0, 10.0f )->cubemapID == 3 );
+	EXPECT_TRUE( rowOf( 1, 10.0f ) && rowOf( 1, 10.0f )->cubemapID == 7 );
+	EXPECT_TRUE( rowOf( 0, 11.0f ) && rowOf( 0, 11.0f )->cubemapID == -1 ); // none given
+	// another is laid out again
+	limen::renderer::setProbe( b, 5 );
+	limen::renderer::setProbe( a, -1 );
+	arrays = bench.update();
+	EXPECT_TRUE( rowOf( 0, 11.0f ) && rowOf( 0, 11.0f )->cubemapID == 5 );
+	EXPECT_TRUE( rowOf( 0, 10.0f ) && rowOf( 0, 10.0f )->cubemapID == -1 );
+})

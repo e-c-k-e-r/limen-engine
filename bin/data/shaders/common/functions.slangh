@@ -420,6 +420,8 @@ static bool surfaceIsHit = false;
 // its normal map bends its normal (a lightmap's texel's is not: what it keeps is the light about its face's own normal, the map's detail finer than its texels)
 static bool surfaceMapsNormals = true;
 static float3 surfaceEmission = float3( 0 );
+static int surfaceProbe = -1;
+static float surfaceReflects = 1.0;
 void populateSurfaceMaterial() {
 	const Material material = materials[surface.instance.materialID >= materials.getCount() ? 0 : surface.instance.materialID];
 	surface.material.albedo = material.colorBase;
@@ -465,33 +467,9 @@ void populateSurfaceMaterial() {
 	}
 	surface.light.rgb *= maskOf( material, material.maskGlow, sampled );
 	surfaceEmission = surface.light.rgb;
-	// Cubemap
-	int cubemapIndex = -1;
-	if ( 0 <= surface.instance.cubemapID ) cubemapIndex = surface.instance.cubemapID; // instance takes priority over material
-	else if ( 0 <= material.indexCubemap ) cubemapIndex = material.indexCubemap;
-
-	if ( 0 <= cubemapIndex && surface.material.roughness < 1.0 && !surfaceIsHit ) {
-		const Texture cubemap = textures[cubemapIndex];
-
-		float3 V = normalize(surface.position.eye);
-		float3 N = surface.normal.eye;
-		float3 R = reflect(V, N);
-
-		float3x3 invView = (float3x3) ubo.eyes[surface.pass].iView;
-		float3 worldR = mul(invView, R);
-
-		uint cubemapWidth, cubemapHeight, cubemapLevels;
-		samplerCubemaps[NONUNIFORM(cubemap.index)].GetDimensions(0, cubemapWidth, cubemapHeight, cubemapLevels);
-
-		float mipLevel = surface.material.roughness * mipLevels(int2(cubemapWidth, cubemapHeight));
-		float3 reflection = samplerCubemaps[NONUNIFORM(cubemap.index)].SampleLevel(worldR, mipLevel).rgb;
-
-		float3 F0 = lerp(float3(surface.material.f0), surface.material.albedo.rgb, surface.material.metallic);
-		float cosTheta = max(dot(N, -V), 0.0);
-		float3 F = F0 + (max(float3(1.0 - surface.material.roughness), F0) - F0) * pow(1.0 - cosTheta, 5.0);
-
-		surface.light.rgb += reflection * F * surface.material.occlusion * maskOf( material, material.maskReflection, sampled );
-	}
+	// its cube map to reflect where nothing better is (common/reflection.slangh): its material's own, else its instance's probe; where it reflects
+	surfaceProbe = 0 <= material.indexCubemap ? material.indexCubemap : surface.instance.cubemapID;
+	surfaceReflects = maskOf( material, material.maskReflection, sampled );
 	if ( validTextureIndex( material.indexMetallicRoughness ) ) {
 		float4 samp = sampleTexture( material.indexMetallicRoughness );
 

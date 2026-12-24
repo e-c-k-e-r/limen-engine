@@ -10,6 +10,7 @@
 
 namespace pod {
 	struct AmbientProbes;
+	struct ReflectionProbes;
 
 	struct LIMEN_API Drawable {
 		limen::renderer::ObjectId object = 0;
@@ -56,6 +57,11 @@ namespace limen {
 				bool follows = false; // given its place's ambient light as it moves
 				pod::Vector3f ambientAt = {};
 				bool ambientValid = false;
+				// the reflection probe it takes, where it was when it took it, and of which of the probes' revisions
+				int32_t probe = -1;
+				pod::Vector3f probeAt = {};
+				uint32_t probeRevision = 0;
+				bool probeValid = false, probeDirty = false;
 				bool hidden = false; // survives a renderer restart
 			};
 			limen::stl::vector<Item> items;
@@ -74,8 +80,9 @@ namespace limen {
 		void LIMEN_API follow( limen::renderer::ObjectId object, bool follows );
 		// a renderer scene that goes: its objects' entities read no longer
 		void LIMEN_API forget( limen::renderer::SceneId scene );
-		// each object put where its entity is: moved ones given to the renderer (probes: the light of their place, for those that follow it)
-		void LIMEN_API tick( const pod::AmbientProbes* probes );
+		// each object put where its entity is: moved ones given to the renderer (probes: the light of their place, for those that follow it;
+		// reflections: the nearest reflection probe, as it moves)
+		void LIMEN_API tick( const pod::AmbientProbes* probes, const pod::ReflectionProbes* reflections = NULL );
 		// renderer restart: lost forgets objects but keeps their hidden state, gained re-adds them to `scene` as they were
 		void LIMEN_API lost();
 		void LIMEN_API gained( limen::renderer::SceneId scene );

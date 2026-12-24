@@ -83,6 +83,7 @@ void limen::graph::initialize( limen::Object& scene ) {
 	scene.getComponent<limen::graph::Scenery>();
 	scene.getComponent<pod::LightLayers>();
 	scene.getComponent<pod::AmbientProbes>();
+	scene.getComponent<pod::ReflectionProbes>();
 	scene.getComponent<limen::sound::Surfaces>();
 	scene.getComponent<limen::Animators>();
 #if !LIMEN_ENV_DREAMCAST

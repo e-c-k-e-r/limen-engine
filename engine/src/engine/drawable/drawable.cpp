@@ -102,7 +102,7 @@ void limen::drawable::remove( limen::Object& entity ) {
 	drawable.drawn = false;
 }
 
-void limen::drawable::tick( const pod::AmbientProbes* probes ) {
+void limen::drawable::tick( const pod::AmbientProbes* probes, const pod::ReflectionProbes* reflections ) {
 	LIMEN_PROFILE_ZONE("drawables tick");
 	auto& list = limen::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
@@ -120,6 +120,14 @@ void limen::drawable::tick( const pod::AmbientProbes* probes ) {
 		if ( !item.transform ) return;
 		auto flat = limen::transform::flatten( *item.transform );
 		const bool moved = !item.flatValid || std::memcmp( &flat.position, &item.flat.position, sizeof(flat.position) ) != 0 || std::memcmp( &flat.orientation, &item.flat.orientation, sizeof(flat.orientation) ) != 0 || std::memcmp( &flat.scale, &item.flat.scale, sizeof(flat.scale) ) != 0;
+		// the nearest reflection probe, again once it is half a metre from where it took it or the probes changed
+		if ( reflections && ( !item.probeValid || item.probeRevision != reflections->revision || ( moved && limen::vector::distanceSquared( flat.position, item.probeAt ) > 0.25f ) ) ) {
+			const int32_t probe = limen::graph::reflection::nearest( *reflections, flat.position );
+			item.probeAt = flat.position;
+			item.probeRevision = reflections->revision;
+			item.probeValid = true;
+			if ( probe != item.probe ) { item.probe = probe; item.probeDirty = true; }
+		}
 		if ( !moved && !item.prevStale ) return;
 		auto& object = item.value;
 		object.previous = object.model;
@@ -142,7 +150,10 @@ void limen::drawable::tick( const pod::AmbientProbes* probes ) {
 		work();
 		limen::thread::wait( tracker );
 	} else for ( size_t i = 0; i < count; ++i ) tick( i );
-	for ( auto& item : items ) if ( item.dirty ) { item.dirty = false; limen::renderer::setObject( item.object, item.value ); }
+	for ( auto& item : items ) {
+		if ( item.dirty ) { item.dirty = false; limen::renderer::setObject( item.object, item.value ); }
+		if ( item.probeDirty ) { item.probeDirty = false; limen::renderer::setProbe( item.object, item.probe ); }
+	}
 }
 
 void limen::drawable::lost() {
@@ -163,6 +174,7 @@ void limen::drawable::gained( limen::renderer::SceneId scene ) {
 		item.scene = scene;
 		drawable.object = item.object = limen::renderer::addObject( scene, drawable.mesh, drawable.joints, drawable.still );
 		limen::renderer::setObject( item.object, item.value );
+		if ( item.probe >= 0 ) limen::renderer::setProbe( item.object, item.probe );
 		if ( item.hidden ) limen::renderer::setHidden( item.object, true );
 	}
 }

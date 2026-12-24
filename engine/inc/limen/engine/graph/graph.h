@@ -30,6 +30,7 @@
 #include "mesh.inl"
 #include "lightmap.inl"
 #include "ambient.inl"
+#include "reflection.inl"
 
 namespace limen {
 	namespace physics {
@@ -122,7 +123,7 @@ namespace limen {
 				Shared& operator=( const Shared& ) { models.clear(); return *this; }
 			} shared;
 
-			// guards the scene's graph components: these, Drawn, Residency, Scenery, pod::LightLayers, pod::AmbientProbes, limen::sound::Surfaces,
+			// guards the scene's graph components: these, Drawn, Residency, Scenery, pod::LightLayers, pod::AmbientProbes, pod::ReflectionProbes, limen::sound::Surfaces,
 			// limen::gi::SceneGrid; a released instance's hold checks `alive` against it; copies share it
 			std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
 		};
