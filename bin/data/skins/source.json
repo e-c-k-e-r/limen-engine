@@ -9,6 +9,7 @@
 	"edge": 1,
 	"bar": 14,
 	"round": { "panel": 6, "control": 0 },
+	"sounds": { "move": "snd://ui/buttonrollover.wav", "use": "snd://ui/buttonclickrelease.wav" }, // (VGUI's own)
 	"colors": {
 		"ground": [ 76, 76, 76, 210 ],
 		"title": [ 0, 0, 0, 0 ],

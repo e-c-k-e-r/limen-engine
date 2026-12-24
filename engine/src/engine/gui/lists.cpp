@@ -209,10 +209,12 @@ pod::Vector2f limen::gui::Row::measure( float width ) const {
 void limen::gui::Row::draw( const Skin& skin, const pod::Vector4f& box, float alpha, float scale ) const {
 	const List* list = parent && parent->kind == "list" ? (const List*) parent : NULL;
 	const bool chosen = list && list->chosen == index();
-	if ( chosen ) { if ( !paint::part( skin, "selection", box, scale, color, alpha ) ) limen::gui::rect( box, v::tinted( skin.selection, color, alpha ) ); }
+	// (its list not where the keys are: its chosen row faded, as a Win32 list's that has lost the focus)
+	const float shown = chosen && list->keyed && !list->selected ? 0.4f : 1.0f;
+	if ( chosen ) { if ( !paint::part( skin, "selection", box, scale, color, alpha * shown ) ) limen::gui::rect( box, v::tinted( skin.selection, color, alpha * shown ) ); }
 	else if ( hovered && usable() ) limen::gui::rect( box, v::tinted( skin.hover, color, alpha ) );
 	else Panel::draw( skin, box, alpha, scale );
-	const auto colour = !usable() ? skin.dim : chosen ? skin.chosen : style.color.w > 0.0f ? style.color : skin.text;
+	const auto colour = !usable() ? skin.dim : chosen && shown == 1.0f ? skin.chosen : style.color.w > 0.0f ? style.color : skin.text;
 	const float inset = skin.pad * 0.75f * scale;
 	// its icon, as tall as it, and its text after it
 	float before = 0.0f;

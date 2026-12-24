@@ -5,6 +5,8 @@
 #include <limen/utils/window/window.h>
 #include <limen/utils/window/payloads.h>
 #include <limen/utils/hook/hook.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/sound/sound.h>
 
 #include <mutex>
 
@@ -27,14 +29,18 @@ namespace {
 		return m.out;
 	}
 
-	// the size a panel takes in a box it is put in where it sets none: what its contents need (`fit`), or all of it
+	// the size a panel takes in a box it is put in where it sets none: what its contents need (`fit`), or all of it. A window no bigger than the
+	// box: a dialog's pixels are more than the Dreamcast's 640x480
 	pod::Vector2f sizeIn( const limen::gui::Panel& p, const pod::Vector2f& inside ) {
 		const bool sizedW = p.size.x != 0.0f || p.part.x != 0.0f, sizedH = p.size.y != 0.0f || p.part.y != 0.0f;
 		pod::Vector2f s = { p.size.x + p.part.x * inside.x, p.size.y + p.part.y * inside.y };
 		const float padW = p.padding.x + p.padding.z, padH = p.padding.y + p.padding.w;
-		if ( p.aspect > 0.0f && sizedW != sizedH ) return sizedW ? pod::Vector2f{ s.x, s.x / p.aspect } : pod::Vector2f{ s.y * p.aspect, s.y };
-		if ( !sizedW ) s.x = p.fit ? ::measured( p, 0.0f ).x + padW : inside.x;
-		if ( !sizedH ) s.y = p.fit ? ::measured( p, std::max( 0.0f, s.x - padW ) ).y + padH : inside.y;
+		if ( p.aspect > 0.0f && sizedW != sizedH ) s = sizedW ? pod::Vector2f{ s.x, s.x / p.aspect } : pod::Vector2f{ s.y * p.aspect, s.y };
+		else {
+			if ( !sizedW ) s.x = p.fit ? ::measured( p, 0.0f ).x + padW : inside.x;
+			if ( !sizedH ) s.y = p.fit ? ::measured( p, std::max( 0.0f, s.x - padW ) ).y + padH : inside.y;
+		}
+		if ( p.kind == "window" ) s = { std::min( s.x, inside.x ), std::min( s.y, inside.y ) };
 		return s;
 	}
 	// along an edge, the size across it is given: the other is the panel's, or what it holds needs
@@ -209,6 +215,23 @@ namespace {
 		while ( panel && panel->parent ) panel = panel->parent;
 		for ( auto* root : ::attached ) if ( root->panel == panel ) return root;
 		return NULL;
+	}
+	// the control a panel the mouse is on is: it, or a row's list
+	limen::gui::Panel* controlOf( limen::gui::Panel* p ) {
+		if ( p && p->focusable() ) return p;
+		if ( p && p->kind == "row" && p->parent && p->parent->focusable() ) return p->parent;
+		return NULL;
+	}
+	// its skin's sound, as the keys or the mouse come to a control (move) or it is used (use): a menu's (a modal root's), not the editor's panels
+	void sound( limen::gui::Panel* p, bool use ) {
+		if ( !p ) return;
+		const auto* root = ::rootOf( p );
+		if ( !root || !root->modal ) return;
+		const auto& skin = limen::gui::skinOf( *p );
+		const auto& ref = use ? skin.sounds.use : skin.sounds.move;
+		if ( ref.empty() ) return;
+		limen::sound::Play how; how.spatial = false;
+		limen::sound::play( limen::scene::current(), ref, how );
 	}
 	// a scroll bar's track and grip (laid out): down, at its side; across, under it
 	struct Bar { pod::Vector4f track = {}, grip = {}; float over = 0.0f; };
@@ -668,7 +691,9 @@ void limen::gui::panels() {
 		if ( was ) { was->hovered = false; was->fire( Event{ "leave", mouse } ); }
 		if ( over ) { over->hovered = true; over->fire( Event{ "enter", mouse } ); }
 		over = limen::gui::find( ::hoveredId ); // (a handler may have taken it)
-		// what the mouse comes to is what the keys have (what it is in: a list's row is its list), until they choose another
+		// what the mouse comes to is what the keys have (what it is in: a list's row is its list), until they choose another; a control come to
+		// itself makes its sound
+		if ( auto* to = ::controlOf( over ); to && overRoot && to->usable() && to->id != overRoot->selected ) ::sound( to, false );
 		for ( auto* p = over; p && overRoot; p = p->parent ) if ( p->focusable() ) { overRoot->selected = p->id; break; }
 	}
 	const bool down = open && limen::inputs::kbm::states::Mouse1, right = open && limen::inputs::kbm::states::Mouse2;
@@ -724,6 +749,7 @@ void limen::gui::panels() {
 			pressed->fire( Event{ "release", mouse } );
 			if ( ( pressed = limen::gui::find( pid ) ) && pressed == limen::gui::find( ::hoveredId ) && pressed->usable() ) {
 				const bool twice = ::clickedId == pid && limen::time::current - ::clickedAt < 0.4;
+				::sound( ::controlOf( pressed ), true );
 				pressed->fire( Event{ "click", mouse } );
 				if ( twice && ( pressed = limen::gui::find( pid ) ) ) { pressed->fire( Event{ "double", mouse } ); ::clickedId = 0; }
 				else { ::clickedId = pid; ::clickedAt = limen::time::current; }
@@ -754,7 +780,17 @@ void limen::gui::panels() {
 	const auto pad = []( uint32_t buttons ) { return limen::controller::down( limen::controller::PAD, buttons ); };
 	namespace button = limen::controller::button;
 	int step = 0, side = 0;
-	const bool tab = edge( "tab", kbm::states::Tab, true ), shifted = kbm::states::LShift || kbm::states::RShift;
+	const bool tabbed = edge( "tab", kbm::states::Tab, true ), shifted = kbm::states::LShift || kbm::states::RShift, ctrl = kbm::states::LControl || kbm::states::RControl;
+	const bool tab = tabbed && !ctrl;
+	// a page along, around: Ctrl+Tab and Ctrl+Shift+Tab (a Win32 property sheet's), a pad's shoulders, or its triggers (the Dreamcast's has no shoulders)
+	const auto trigger = []( const char* name ) {
+		const auto* control = limen::controller::find( limen::controller::PAD, name );
+		if ( control ) for ( const auto& device : limen::controller::list() ) if ( device.connected && device.kind == limen::controller::PAD && limen::controller::down( device, *control ) ) return true;
+		return false;
+	};
+	int page = tabbed && ctrl ? ( shifted ? -1 : 1 ) : 0;
+	if ( edge( "page back", pad( button::LEFT_SHOULDER ) || trigger( "left_trigger" ), true ) ) page = -1;
+	if ( edge( "page on", pad( button::RIGHT_SHOULDER ) || trigger( "right_trigger" ), true ) ) page = 1;
 	if ( edge( "up", kbm::states::Up || pad( button::UP ), true ) ) step = -1;
 	if ( edge( "down", kbm::states::Down || pad( button::DOWN ), true ) ) step = 1;
 	if ( edge( "left", kbm::states::Left || pad( button::LEFT ), true ) ) side = -1;
@@ -781,11 +817,26 @@ void limen::gui::panels() {
 			const int index = at != items.end() ? (int) ( at - items.begin() ) : ( move > 0 ? -1 : n );
 			chosen = items[( ( index + move ) % n + n ) % n];
 			modal->selected = chosen->id;
+			::sound( chosen, false );
 			chosen->fire( keyed( "select" ) );
 		}
+		// a page along: of the tabs what is chosen is in (or is), else the root's first; what was chosen on the page left, the tabs are
+		if ( page != 0 ) {
+			Tabs* tabs = NULL;
+			for ( auto* p = limen::gui::find( modal->selected ); p && !tabs; p = p->parent ) if ( p->kind == "tabs" ) tabs = (Tabs*) p;
+			for ( auto* item : items ) if ( !tabs && item->kind == "tabs" ) tabs = (Tabs*) item;
+			if ( tabs && tabs->children.size() > 1 ) {
+				const int n = (int) tabs->children.size();
+				tabs->show( ( ( tabs->active + page ) % n + n ) % n );
+				bool hidden = false;
+				for ( auto* p = limen::gui::find( modal->selected ); p && p != tabs; p = p->parent ) hidden = hidden || !p->visible;
+				if ( hidden || !limen::gui::find( modal->selected ) ) modal->selected = tabs->id;
+				::sound( tabs, false );
+			}
+		}
 		chosen = limen::gui::find( modal->selected );
-		if ( side != 0 && chosen && chosen->usable() ) chosen->fire( keyed( "step", (float) side ) );
-		if ( use && chosen && chosen->usable() ) chosen->fire( keyed( "click" ) );
+		if ( side != 0 && chosen && chosen->usable() && chosen->fire( keyed( "step", (float) side ) ) && chosen->kind == "tabs" ) ::sound( chosen, false );
+		if ( use && chosen && chosen->usable() ) { ::sound( chosen, true ); chosen->fire( keyed( "click" ) ); }
 		if ( back && modal->panel ) modal->panel->fire( keyed( "back" ) );
 	}
 
@@ -811,7 +862,7 @@ void limen::gui::panels() {
 		if ( !root->panel ) continue;
 		limen::stl::vector<Panel*> items;
 		::collect( *root->panel, items );
-		for ( auto* item : items ) item->selected = root == modal && item->id == root->selected;
+		for ( auto* item : items ) { item->keyed = root == modal; item->selected = item->keyed && item->id == root->selected; }
 		limen::gui::layout( *root->panel, { 0, 0, screen.x, screen.y } );
 		::draw( *root->panel, Pen{} );
 	}

@@ -97,6 +97,11 @@ limen::gui::Skin limen::gui::parseSkin( const ext::json::Value& json, const Skin
 		if ( j.contains( "scale" ) && j["scale"].is_number() ) part.scale = j["scale"].get<float>();
 		s.images[name] = part;
 	}
+	if ( json.contains( "sounds" ) && json["sounds"].is_object() ) {
+		const auto& j = json["sounds"];
+		if ( j.contains( "move" ) ) s.sounds.move = j["move"].as<limen::stl::string>( s.sounds.move );
+		if ( j.contains( "use" ) ) s.sounds.use = j["use"].as<limen::stl::string>( s.sounds.use );
+	}
 	if ( json.contains( "font" ) ) ::font( json["font"], s.font, s.face );
 	if ( json.contains( "mono" ) ) ::font( json["mono"], s.mono, s.monoFace );
 	if ( s.face < 0 ) s.face = limen::gui::font( s.font );

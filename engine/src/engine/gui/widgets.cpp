@@ -557,15 +557,24 @@ void limen::gui::Tabs::draw( const Skin& skin, const pod::Vector4f& box, float a
 			if ( on ) limen::gui::rect( { t.x, t.y + t.w - skin.edge * scale, t.z, skin.edge * scale }, v::tinted( skin.accent, color, alpha ) );
 		}
 		words( skin, t, children[i]->title.empty() ? children[i]->name : children[i]->title, 0.5f, scale, v::tinted( on ? ( skin.bevel ? skin.lit : skin.text ) : over ? skin.text : skin.dim, color, alpha ) );
+		// where the keys are: a frame inside its active tab, as a chosen button's
+		if ( on && selected ) { const float e = 3.0f * scale; paint::frame( { t.x + e, t.y + e, t.z - e * 2, t.w - e * 2 }, v::tinted( skin.accent, color, alpha * 0.6f ), std::max( 1.0f, scale ), 0.0f ); }
 	}
 }
+void limen::gui::Tabs::show( int index ) {
+	if ( children.empty() ) return;
+	index = std::clamp( index, 0, (int) children.size() - 1 );
+	if ( index == active ) return;
+	active = index;
+	arrange();
+	ext::json::Value j; j = active; tell( *this, "change", j );
+}
 bool limen::gui::Tabs::act( const Event& e ) {
+	// Left and Right on it, the tab beside (as a Win32 tab control's: no further at the ends)
+	if ( e.type == "step" ) { const int was = active; show( active + ( e.wheel > 0.0f ? 1 : -1 ) ); return active != was; }
 	if ( e.type != "press" ) return false;
 	const auto ts = tabs( limen::gui::skinOf( *this ), drawn, scaleOf( *this ) );
-	for ( size_t i = 0; i < ts.size(); ++i ) if ( v::within( e.mouse, ts[i] ) ) {
-		if ( (int) i != active ) { active = (int) i; ext::json::Value j; j = active; tell( *this, "change", j ); }
-		return true;
-	}
+	for ( size_t i = 0; i < ts.size(); ++i ) if ( v::within( e.mouse, ts[i] ) ) { show( (int) i ); return true; }
 	return false;
 }
 bool limen::gui::Tabs::set( const limen::stl::string& key, const ext::json::Value& j ) {

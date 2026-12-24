@@ -1,7 +1,6 @@
--- the start menu: its panels are menu.json's; this fades and slides them in, makes the background glow, turns the circles (faster under the mouse) and makes the sounds
+-- the start menu: its panels are menu.json's; this fades and slides them in, makes the background glow and turns the circles (faster under the mouse)
+-- (its sounds are the skin's: what the keys or the mouse come to, and what is used)
 local ent = ent
-local sound = ent:loadChild( "./sound.json", true )
-local function play( name ) sound:callHook( "sound:Emit.%UID%", { filename = "/ui/" .. name .. ".wav" } ) end
 
 local menu = ent:panel()
 menu:set( "alpha", 0 )
@@ -11,13 +10,6 @@ for name, from in pairs( { title = { 0, -300 }, options = { -600, 0 }, [ "circle
 	local at = panel:get( "position" )
 	panel:set( "position", { at[1] + from[1], at[2] + from[2] } )
 	panel:animate( { position = at }, 0.67 )
-end
-
-for _, name in ipairs( { "start", "settings", "addons", "quit" } ) do
-	local button = ent:panel( name )
-	button:on( "enter", function() play( "buttonrollover" ) end )
-	button:on( "select", function() play( "buttonrollover" ) end )
-	button:on( "click", function() play( "buttonclickrelease" ) end )
 end
 
 -- Start: the play menu, New Game (what engine.scenes.play names chosen first: configs/scenes.json, the Dreamcast's its own) and Load Game

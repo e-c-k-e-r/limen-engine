@@ -1,7 +1,6 @@
--- the pause menu: its panels are main.json's; this fades and slides them in, makes the sounds, saves the game, opens Load Game, and closes it (Close, Escape, `menu:Close.%UID%`): faded out, then what a close asks for, then gone
+-- the pause menu: its panels are main.json's; this fades and slides them in, saves the game, opens Load Game, and closes it (Close, Escape, `menu:Close.%UID%`): faded out, then what a close asks for, then gone
+-- (its sounds are the skin's)
 local ent = ent
-local sound = ent:loadChild( "./sound.json", true )
-local function play( name ) sound:callHook( "sound:Emit.%UID%", { filename = "/ui/" .. name .. ".ogg" } ) end
 
 local menu = ent:panel()
 menu:set( "alpha", 0 )
@@ -42,13 +41,6 @@ ent:panel( "save" ):on( "click", function()
 	note:set( "text", ( saved.file or "" ) ~= "" and ( "Saved: " .. ( saved.name or "" ) .. ", " .. ( saved.date or "" ) ) or ( "Not saved: " .. ( report.why or "" ) ) )
 end )
 ent:panel( "load" ):on( "click", function() ent:callHook( "menu:Open", { name = "play", metadata = { play = { tab = "load" } } } ) end )
-
-for _, name in ipairs( { "close", "save", "load", "settings", "quit" } ) do
-	local button = ent:panel( name )
-	button:on( "enter", function() play( "buttonrollover" ) end )
-	button:on( "select", function() play( "buttonrollover" ) end )
-	button:on( "click", function() play( "buttonclickrelease" ) end )
-end
 
 local outer, inner = ent:panel( "circle-out" ), ent:panel( "circle-in" )
 local turned = 0

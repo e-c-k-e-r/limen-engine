@@ -8,6 +8,7 @@
 	"edge": 2, // an accent's width, a bevel's
 	"bar": 8, // a scroll bar's width
 	"round": { "panel": 0, "control": 0 }, // corners (one number: both)
+	"sounds": { "move": "snd://ui/buttonrollover.wav", "use": "snd://ui/buttonclickrelease.wav" }, // as the keys or the mouse come to a control, as one is used (a file, or a sound script: script:UI.Click)
 	"colors": { // 0 to 1, or 0 to 255
 		"ground": [ 0.05, 0.06, 0.09, 0.85 ], // a panel's, a window's
 		"title": [ 1, 1, 1, 0.04 ], // a window's title bar

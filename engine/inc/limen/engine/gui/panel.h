@@ -46,6 +46,8 @@ namespace limen {
 			};
 			limen::stl::unordered_map<limen::stl::string, Part> images;
 			const Part* image( const limen::stl::string& part ) const; // NULL: drawn by its colours
+			// what a control makes as the keys or the mouse come to it, and as it is used: a file, or a sound script (`script:UI.Click`); none, silent
+			struct { limen::stl::string move, use; } sounds;
 		};
 		// the default (engine.gui.skin, `gui skin <name>`)
 		LIMEN_API const Skin& skin();
@@ -128,6 +130,7 @@ namespace limen {
 			bool hovered = false;
 			bool pressed = false;
 			bool selected = false; // by the keys
+			bool keyed = false; // in the root the keys go to (the front modal one): there, what is not selected is not where they are
 			pod::Vector4f drawn = {}; // where it was drawn (scaled), what the mouse is tested against
 			// what it measured to in this layout, at a width: laying out asks it more than once (a tree of thousands of nodes)
 			mutable struct { uint64_t frame = 0; float width = -1.0f; pod::Vector2f out = {}; } measuredNow[2]; // (`frame`: the layout's; two widths: a scroll's passes ask at its own and at none)
@@ -287,6 +290,7 @@ namespace limen {
 		struct LIMEN_API Tabs : public Panel {
 			int active = 0;
 			Tabs() { kind = "tabs"; }
+			void show( int index ); // a page by its index: a change when it is another
 			float strip( const Skin& skin ) const; // its tabs' height
 			limen::stl::vector<pod::Vector4f> tabs( const Skin& skin, const pod::Vector4f& box, float scale ) const; // each page's tab in a box
 			pod::Vector2f measure( float width = 0.0f ) const override;
@@ -294,6 +298,7 @@ namespace limen {
 			void arrange() override;
 			void draw( const Skin& skin, const pod::Vector4f& box, float alpha, float scale ) const override;
 			bool takes() const override { return visible && mouse; }
+			bool focusable() const override { return usable() && visible && children.size() > 1; } // (the keys step along its tabs)
 			bool act( const Event& event ) override;
 			bool set( const limen::stl::string& key, const ext::json::Value& value ) override;
 			ext::json::Value get( const limen::stl::string& key ) const override;
