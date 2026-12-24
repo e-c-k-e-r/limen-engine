@@ -317,6 +317,14 @@ namespace {
 			limen::stl::string key = lowercase( entry.key );
 			if ( entry.block ) {
 				if ( key == "insert" || key == "replace" || dxBlockApplies( key ) ) flattenVmt( dict, entry, depth );
+				// proxies as `proxies/<name>/<key>`, a name's second `proxies/<name>2/<key>`...
+				else if ( key == "proxies" ) for ( auto& proxy : entry.children ) {
+					if ( !proxy.block ) continue;
+					limen::stl::string name = "proxies/" + lowercase( proxy.key );
+					for ( size_t n = 2; dict.values.count( name + "/" ) && n < 16; ++n ) name = "proxies/" + lowercase( proxy.key ) + std::to_string( n );
+					dict.values[name + "/"] = "";
+					for ( auto& value : proxy.children ) if ( !value.block ) dict.values[name + "/" + lowercase( value.key )] = lowercase( value.value );
+				}
 				continue;
 			}
 			limen::stl::string value = lowercase( entry.value );

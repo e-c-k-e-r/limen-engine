@@ -278,6 +278,7 @@ namespace impl {
 		impl::extractProperty( ctx, "RenderAlpha", 		ctx.properties.renderAlpha );
 		impl::extractProperty( ctx, "SelfIllum", 		ctx.properties.selfIllum );
 		impl::extractProperty( ctx, "RenderType", 		ctx.properties.renderType );
+		impl::extractProperty( ctx, "AnimTex", 			ctx.properties.animTex );
 
 		impl::extractProperty( ctx, "Position", 		ctx.properties.position );
 		impl::extractProperty( ctx, "Light", 			ctx.properties.light );
@@ -611,6 +612,7 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	for ( size_t index = 0; index < nodes.size(); ++index ) if ( auto object = ctx.nodeObjects.find( index ); object != ctx.nodeObjects.end() ) ext::lgs::describeClass( import, nodes[index], object->second );
 	impl::processSongs( import, ctx );
 	impl::processSchema( import, ctx );
+	if ( !ctx.animations.empty() ) limen::graph::builderOf( import ).set( "textures.animated", ctx.animations );
 
 	// held by the model: the game's archives, and the families standalone texture reads need
 	{

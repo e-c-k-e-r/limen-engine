@@ -10,6 +10,7 @@
 #include <limen/ext/lgs/pcx.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/zlib/zlib.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/utils/mesh/grid.h>
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/memory/reader.h>
@@ -233,6 +234,12 @@ namespace impl {
 		RENDER_NOT_AT_ALL = 1,
 		RENDER_UNLIT = 2,
 		RENDER_EDITOR_ONLY = 3,
+	};
+
+	// P$AnimTex, "Texture Anim Data": milliseconds a frame; flags, 1 wrap (the only one the game's data sets)
+	struct PropertyAnimTex {
+		int32_t rate;
+		int32_t flags;
 	};
 
 	// a world polygon of this texture shows the sky (the "sky hack"); the mission's sky is the FAMILY chunk's first name, its faces skyhw/<name>{n,e,s,w,t,b}
@@ -540,6 +547,7 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, float> renderAlpha;
 			limen::stl::unordered_map<int32_t, float> selfIllum;
 			limen::stl::unordered_map<int32_t, int32_t> renderType;
+			limen::stl::unordered_map<int32_t, PropertyAnimTex> animTex;
 		} properties;
 
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> fileDatabase;
@@ -562,6 +570,8 @@ namespace impl {
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<uint8_t>> palettes;
 		limen::stl::vector<int32_t> textureToMaterialId;
 		size_t materialsMade = 0; // the model's materials loadMaterials has made, the first ones
+		limen::stl::vector<limen::graph::TextureAnimation> animations; // its textures with frames, `textures.animated`
+		limen::stl::unordered_map<limen::stl::string, int32_t> textureObjects; // the game's `t_fam/<family>/<name>` objects by lower case name, once asked
 
 		const limen::stl::vector<DarkDonor>& donors( int32_t objId ) const {
 			static const limen::stl::vector<DarkDonor> none;

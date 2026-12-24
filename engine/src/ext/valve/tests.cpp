@@ -1348,4 +1348,49 @@ TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
 	for ( auto* entity : spawned ) if ( entity->hasParent() ) entity->getParent().removeChild( *entity );
 	for ( auto* entity : spawned ) delete entity;
 })
+// a vmt's proxies: an AnimatedTexture over $basetexture plays its VTF's frames as images of their own at its rate, a TextureScroll over its transform scrolls it;
+// one over another texture is not its
+TEST(ValveMaterial_AnAnimatedTextureProxyPlaysTheBaseTexturesFramesAndAScrollMovesIt, {
+	ext::valve::Vmt vmt;
+	EXPECT_TRUE( ext::valve::parseVmt( vmt, R"vmt(
+"LightmappedGeneric"
+{
+	"$basetexture" "decals/slide"
+	"Proxies"
+	{
+		"AnimatedTexture" { "animatedTextureVar" "$texture2" "animatedTextureFrameRate" "3" }
+		"AnimatedTexture" { "animatedTextureVar" "$basetexture" "animatedTextureFrameNumVar" "$frame" "animatedTextureFrameRate" "4" }
+		"TextureScroll" { "texturescrollvar" "$basetexturetransform" "texturescrollrate" "0.5" "texturescrollangle" "90" }
+	}
+}
+)vmt" ) );
+	EXPECT_EQ( vmt.text( "proxies/animatedtexture2/animatedtexturevar" ), limen::stl::string( "$basetexture" ) );
+	limen::graph::ImportContext import;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	pod::Image image;
+	limen::stl::vector<uint8_t> pixels;
+	for ( uint8_t frame = 0; frame < 3; ++frame ) for ( size_t i = 0; i < 2 * 2 * 4; ++i ) pixels.emplace_back( (uint8_t) ( frame * 100 ) );
+	limen::image::load( image, pixels.data(), { 2, 2 }, 8, 4 );
+	image.pixels = pixels;
+	image.layers = 3; // as loadVtf leaves a VTF of frames
+	limen::stl::vector<limen::graph::TextureAnimation> animations;
+	impl::animateTexture( import, resources, vmt, "plaster/slide", image, animations );
+	EXPECT_EQ( animations.size(), size_t(1) );
+	if ( animations.size() != 1 ) return;
+	const auto& animation = animations[0];
+	EXPECT_TRUE( animation.frames.size() == 3 && animation.frames[0] == "plaster/slide" && animation.frames[2] == "plaster/slide@frame2" );
+	EXPECT_NEAR( animation.seconds, 0.25f, 1.0e-6f );
+	EXPECT_NEAR( animation.scroll.x, 0.0f, 1.0e-5f );
+	EXPECT_NEAR( animation.scroll.y, 0.5f, 1.0e-5f );
+	EXPECT_TRUE( image.layers == 1 && image.pixels.size() == 2 * 2 * 4 ); // its own the first frame
+	EXPECT_TRUE( resources.images.map.count( "plaster/slide@frame2" ) && resources.images.map.at( "plaster/slide@frame2" ).data.pixels[0] == 200 );
+	EXPECT_TRUE( std::find( import.model->images.begin(), import.model->images.end(), "plaster/slide@frame1" ) != import.model->images.end() );
+	// no proxy, no animation; its frames left as they are
+	ext::valve::Vmt plain;
+	EXPECT_TRUE( ext::valve::parseVmt( plain, "\"LightmappedGeneric\" { \"$basetexture\" \"a\" }" ) );
+	image.layers = 3;
+	impl::animateTexture( import, resources, plain, "a", image, animations );
+	EXPECT_EQ( animations.size(), size_t(1) );
+	EXPECT_EQ( image.layers, size_t(3) );
+})
 #endif

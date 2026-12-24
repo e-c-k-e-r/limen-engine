@@ -2404,8 +2404,46 @@ namespace impl {
 		ext::valve::parentEntities( import, parentnames, targets );
 	}
 
+	// AnimatedTexture: `animatedtextureframerate` frames a second (15 unsaid); TextureScroll: `texturescrollrate` uv a second along `texturescrollangle` degrees
+	void animateTexture( limen::graph::ImportContext& import, limen::graph::Resources& resources, const ext::valve::Vmt& vmt, const limen::stl::string& key, pod::Image& image, limen::stl::vector<limen::graph::TextureAnimation>& animations ) {
+		const auto proxy = []( const char* name, size_t n ) { return n == 1 ? FMT_FORMAT( "proxies/{}/", name ) : FMT_FORMAT( "proxies/{}{}/", name, n ); };
+		limen::graph::TextureAnimation animation;
+		animation.texture = key;
+		animation.frames = { key };
+		for ( size_t n = 1; vmt.has( proxy( "animatedtexture", n ) ); ++n ) {
+			const auto at = proxy( "animatedtexture", n );
+			if ( vmt.text( at + "animatedtexturevar" ) != "$basetexture" ) continue;
+			const float rate = vmt.number( at + "animatedtextureframerate", 15.0f );
+			const size_t bytes = (size_t) image.size.x * image.size.y * ( image.bpp / 8 );
+			if ( image.layers < 2 || !( rate > 0.0f ) || bytes == 0 || image.pixels.size() < bytes * image.layers ) break;
+			auto& model = limen::graph::ownModel( import );
+			for ( size_t frame = 1; frame < image.layers; ++frame ) {
+				const auto name = FMT_FORMAT( "{}@frame{}", key, frame );
+				auto& out = resources.images[name].data;
+				out = {};
+				out.size = image.size; out.bpp = image.bpp; out.channels = image.channels; out.format = image.format;
+				out.pixels.assign( image.pixels.begin() + frame * bytes, image.pixels.begin() + ( frame + 1 ) * bytes );
+				if ( std::find( model.images.begin(), model.images.end(), name ) == model.images.end() ) model.images.emplace_back( name );
+				animation.frames.emplace_back( name );
+			}
+			image.pixels.resize( bytes ); // its own the first
+			image.layers = 1;
+			animation.seconds = 1.0f / rate;
+			break;
+		}
+		for ( size_t n = 1; vmt.has( proxy( "texturescroll", n ) ); ++n ) {
+			const auto at = proxy( "texturescroll", n );
+			if ( vmt.text( at + "texturescrollvar" ) != "$basetexturetransform" ) continue;
+			const float rate = vmt.number( at + "texturescrollrate", 1.0f ), angle = vmt.number( at + "texturescrollangle", 0.0f ) * 3.14159265f / 180.0f;
+			animation.scroll = { rate * std::cos( angle ), rate * std::sin( angle ) };
+			break;
+		}
+		if ( animation.frames.size() > 1 || animation.scroll.x != 0.0f || animation.scroll.y != 0.0f ) animations.emplace_back( std::move( animation ) );
+	}
+
 	void loadMaterialImages( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::Vmts& vmts, impl::Water* volumes ) {
 		limen::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
+		limen::stl::vector<limen::graph::TextureAnimation> animations;
 		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
 		static const ext::valve::Vmt none;
 		// the loop adds materials, a range-for over a growing vector is a use after free
@@ -2568,6 +2606,7 @@ namespace impl {
 			if ( !vmt.text( "$basetexture" ).empty() ) {
 				vtfPath = FMT_FORMAT("materials/{}.vtf", vmt.text( "$basetexture" ));
 				if ( ext::valve::loadVtf( image, vtfPath ) ) {
+					impl::animateTexture( import, resources, vmt, matName, image, animations );
 					continue;
 				}
 			}
@@ -2590,6 +2629,7 @@ namespace impl {
 			material.factorAlphaCutoff = 1.0f;
 			material.indexAlbedo = -1;
 		}
+		if ( !animations.empty() ) limen::graph::builderOf( import ).set( "textures.animated", animations );
 	}
 }
 

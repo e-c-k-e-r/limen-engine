@@ -5,6 +5,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/object/behavior.h>
 #include <limen/ext/valve/vtf.h>
+#include <limen/engine/graph/animated.h>
 
 #include <optional>
 
@@ -35,6 +36,9 @@ namespace impl {
 		const ext::valve::Vmt* of( const limen::stl::string& material );
 	};
 	void loadMaterialImages( limen::graph::ImportContext& import, limen::graph::Resources& resources, Vmts& vmts, Water* water = NULL );
+	// a texture's animation from its vmt's proxies, added to `animations`: an AnimatedTexture over $basetexture plays the image's frames (split into images
+	// `<key>@frame<n>`), a TextureScroll over $basetexturetransform scrolls it
+	void animateTexture( limen::graph::ImportContext& import, limen::graph::Resources& resources, const ext::valve::Vmt& vmt, const limen::stl::string& key, pod::Image& image, limen::stl::vector<limen::graph::TextureAnimation>& animations );
 	// `sound.surfaces`: per material surface and event, from the game's surfaceproperties and sound scripts
 	void describeSurfaces( limen::graph::ImportContext& import );
 	inline size_t addMaterial( limen::graph::ImportContext& import, const limen::stl::string& name ) {

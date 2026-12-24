@@ -959,4 +959,32 @@ TEST(Lgs_AMissionsSkyIsItsFamilysSixFacesAsTheGraphsCube, {
 	// its faces the hardware sky's own, not the software family `sky`'s of the same names: space is black between its stars
 	if ( images.count( "skyhw/sky" ) ) EXPECT_TRUE( images.at( "skyhw/sky" ).data.pixels[0] == 0 && images.at( "skyhw/sky" ).data.pixels[1] == 0 && images.at( "skyhw/sky" ).data.pixels[2] == 0 );
 })
+// a texture with frames beside it, `<name>_1`, `<name>_2`...: its graph animates it, at its texture object's AnimTex (eng_3/goo's 125 ms), a model's
+// `<name>_` at 250 ms; the sky's polygons are not drawn
+TEST(Lgs_ATextureWithFramesBesideItIsAnimatedAtItsTextureObjectsRate, {
+	if ( !limen::vfs::exists( "game://Data/res/FAM.CRF" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	limen::graph::ImportContext import;
+	impl::DarkContext ctx;
+	const auto game = impl::darkGame();
+	ctx.fileDatabase = game->fileDatabase;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	ctx.families = { "eng_3" };
+	limen::graph::ownModel( import ).materials = { "eng_3/goo", "p0020_@a1.00e1.00", "medsci_2/white", impl::SKY_MATERIAL };
+	impl::loadMaterials( import, ctx );
+	EXPECT_EQ( ctx.animations.size(), size_t(2) );
+	for ( const auto& animation : ctx.animations ) {
+		if ( animation.texture == "eng_3/goo" ) {
+			EXPECT_TRUE( animation.frames.size() == 4 && animation.frames[3] == "eng_3/goo_3" );
+			EXPECT_NEAR( animation.seconds, 0.125f, 1.0e-6f );
+		} else {
+			EXPECT_EQ( animation.texture, limen::stl::string( "p0020_" ) );
+			EXPECT_TRUE( animation.frames.size() == 5 && animation.frames[4] == "p0020_4" );
+			EXPECT_NEAR( animation.seconds, 0.25f, 1.0e-6f );
+		}
+	}
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	EXPECT_TRUE( resources.images.map.count( "eng_3/goo_2" ) && resources.images.map.at( "eng_3/goo_2" ).data.size.x > 0 );
+	const auto& sky = resources.materials[impl::SKY_MATERIAL];
+	EXPECT_TRUE( sky.modeAlpha == pod::Material::AlphaMode::MASK && sky.colorBase.w < sky.factorAlphaCutoff && sky.indexAlbedo < 0 );
+})
 #endif

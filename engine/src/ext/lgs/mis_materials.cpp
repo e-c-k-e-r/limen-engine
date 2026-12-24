@@ -4,62 +4,99 @@
 #include <cstdlib>
 
 namespace impl {
-	bool readTexture( const FileDatabase& fileDatabase, const limen::stl::vector<limen::stl::string>& families, Palettes& palettes, const limen::stl::string& name, pod::Image& image, limen::stl::string* path ) {
-		limen::stl::vector<uint8_t> buffer;
-		bool loaded = false;
-		limen::stl::string family = "";
-		// the file is the name before an @; after it, the model's alpha and glow, see `loadMm`
-		const limen::stl::string fileName = name.substr( 0, name.find('@') );
-		limen::stl::string texName = fileName;
+	namespace {
+		// where a texture is: its file and the family whose palette a PCX of it without its own is read in
+		bool findTexture( const FileDatabase& fileDatabase, const limen::stl::vector<limen::stl::string>& families, const limen::stl::string& name, limen::stl::string& targetPath, limen::stl::string& family ) {
+			// the file is the name before an @; after it, the model's alpha and glow, see `loadMm`
+			const limen::stl::string fileName = name.substr( 0, name.find('@') );
+			limen::stl::string texName = fileName;
+			family = "";
+			targetPath = "";
 
-		size_t slashPos = fileName.find('/');
-		if ( slashPos != limen::stl::string::npos ) {
-			family = fileName.substr(0, slashPos);
-			texName = fileName.substr(slashPos + 1);
-		}
+			size_t slashPos = fileName.find('/');
+			if ( slashPos != limen::stl::string::npos ) {
+				family = fileName.substr(0, slashPos);
+				texName = fileName.substr(slashPos + 1);
+			}
 
-		limen::stl::string targetPath = "";
-		if ( fileDatabase.count(fileName) ) {
-			targetPath = fileDatabase.at(fileName);
-		} else {
-			for ( const auto& fam : families ) {
-				if ( fileDatabase.count(fam + "/" + texName) ) {
-					targetPath = fileDatabase.at(fam + "/" + texName);
-					family = fam;
-					break;
+			if ( fileDatabase.count(fileName) ) {
+				targetPath = fileDatabase.at(fileName);
+			} else {
+				for ( const auto& fam : families ) {
+					if ( fileDatabase.count(fam + "/" + texName) ) {
+						targetPath = fileDatabase.at(fam + "/" + texName);
+						family = fam;
+						break;
+					}
 				}
 			}
+			if ( targetPath.empty() && fileDatabase.count(texName) ) {
+				targetPath = fileDatabase.at(texName);
+			}
+			if ( targetPath.empty() ) {
+				size_t dot = texName.find_last_of('.');
+				if ( dot != limen::stl::string::npos && fileDatabase.count(texName.substr(0, dot)) ) targetPath = fileDatabase.at(texName.substr(0, dot));
+			}
+			return !targetPath.empty();
 		}
-		if ( targetPath.empty() && fileDatabase.count(texName) ) {
-			targetPath = fileDatabase.at(texName);
-		}
-		if ( targetPath.empty() ) {
-			size_t dot = texName.find_last_of('.');
-			if ( dot != limen::stl::string::npos && fileDatabase.count(texName.substr(0, dot)) ) targetPath = fileDatabase.at(texName.substr(0, dot));
-		}
-		if ( path ) *path = targetPath;
-
-		if ( !targetPath.empty() && limen::io::readAsBuffer( buffer, targetPath ) ) {
-			limen::stl::string lowerTarget = targetPath;
-			std::transform(lowerTarget.begin(), lowerTarget.end(), lowerTarget.begin(), ::tolower);
-
-			if ( lowerTarget.ends_with(".pcx") ) {
+		bool decodeTexture( const limen::stl::string& targetPath, const limen::stl::string& family, Palettes& palettes, pod::Image& image ) {
+			limen::stl::vector<uint8_t> buffer;
+			if ( !limen::io::readAsBuffer( buffer, targetPath ) ) return false;
+			if ( limen::string::lowercase( targetPath ).ends_with(".pcx") ) {
 				if ( !family.empty() ) ext::lgs::loadPalette( family, palettes[family] );
 				const uint8_t* palette = (!family.empty() && !palettes[family].empty()) ? palettes[family].data() : nullptr;
-				if ( !ext::lgs::loadPcx( image, buffer, palette ) ) {
-					LIMEN_MSG_ERROR("Failed to load PCX: {}", targetPath);
-				} else {
-					loaded = true;
-				}
-			} else if ( limen::image::open(image, buffer, targetPath, false ) ) { // top row first, as the PCX decode and the models' uvs have it (the creatures' GIFs)
-				loaded = true;
+				if ( ext::lgs::loadPcx( image, buffer, palette ) ) return true;
+				LIMEN_MSG_ERROR("Failed to load PCX: {}", targetPath);
+				return false;
 			}
-
-			if ( loaded && lowerTarget.find("/anim/") != limen::stl::string::npos ) {
-				LIMEN_MSG_DEBUG_IN(Asset, "Animated texture found: {}", targetPath);
-			}
+			return limen::image::open(image, buffer, targetPath, false ); // top row first, as the PCX decode and the models' uvs have it (the creatures' GIFs)
 		}
-		return loaded;
+		// the game's texture object `t_fam/<family>/<name>`, 0 none
+		int32_t textureObject( impl::DarkContext& ctx, const limen::stl::string& name ) {
+			if ( ctx.textureObjects.empty() ) for ( const auto& [ id, symbol ] : ctx.archetypes ) if ( symbol.starts_with( "t_" ) ) ctx.textureObjects[limen::string::lowercase( symbol )] = id;
+			auto it = ctx.textureObjects.find( limen::string::lowercase( name ) );
+			return it != ctx.textureObjects.end() ? it->second : 0;
+		}
+		// its frames beside it, `<name>_1`, `<name>_2`... (a model's `<name>_` has `<name>_1`...), each its texture object's AnimTex long, else
+		// 250 ms (NewDark's default `ani_rate`): a texture animation of its graph
+		void animateFrames( limen::graph::ImportContext& import, impl::DarkContext& ctx, const limen::stl::string& imageName, const limen::stl::string& targetPath, const limen::stl::string& family ) {
+			const size_t slash = targetPath.find_last_of( '/' ), dot = targetPath.find_last_of( '.' );
+			if ( slash == limen::stl::string::npos || dot == limen::stl::string::npos || dot < slash ) return;
+			limen::stl::string stem = limen::string::lowercase( targetPath.substr( slash + 1, dot - slash - 1 ) );
+			if ( stem.ends_with( '_' ) ) stem.pop_back();
+			const auto directory = targetPath.substr( 0, slash + 1 ), extension = limen::string::lowercase( targetPath.substr( dot ) );
+			const auto prefix = imageName.substr( 0, imageName.find_last_of( '/' ) + 1 ); // its family, if it has one
+
+			auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+			auto& model = limen::graph::ownModel( import );
+			limen::graph::TextureAnimation animation;
+			animation.texture = imageName;
+			animation.frames = { imageName };
+			for ( size_t k = 1; k < 100; ++k ) { // NewDark's most: 99
+				const auto file = FMT_FORMAT( "{}{}_{}{}", directory, stem, k, extension );
+				if ( !limen::io::exists( file ) ) break;
+				const auto key = FMT_FORMAT( "{}{}_{}", prefix, stem, k );
+				if ( std::find( model.images.begin(), model.images.end(), key ) == model.images.end() ) {
+					pod::Image image;
+					if ( !decodeTexture( file, family, ctx.palettes, image ) ) break;
+					resources.images[key].data = std::move( image );
+					model.images.emplace_back( key );
+				}
+				animation.frames.emplace_back( key );
+			}
+			if ( animation.frames.size() < 2 ) return;
+			impl::PropertyAnimTex rate{ 250, 1 };
+			if ( const int32_t object = family.empty() ? 0 : textureObject( ctx, "t_fam/" + family + "/" + stem ) ) ctx.findInheritedProperty( object, ctx.properties.animTex, rate ); // (the family it was found in)
+			animation.seconds = ( rate.rate > 0 ? rate.rate : 250 ) / 1000.0f;
+			animation.mode = rate.flags & 1 ? limen::graph::TextureAnimation::LOOP : limen::graph::TextureAnimation::BOUNCE;
+			ctx.animations.emplace_back( std::move( animation ) );
+		}
+	}
+	bool readTexture( const FileDatabase& fileDatabase, const limen::stl::vector<limen::stl::string>& families, Palettes& palettes, const limen::stl::string& name, pod::Image& image, limen::stl::string* path ) {
+		limen::stl::string targetPath, family;
+		const bool found = findTexture( fileDatabase, families, name, targetPath, family );
+		if ( path ) *path = targetPath;
+		return found && decodeTexture( targetPath, family, palettes, image );
 	}
 	void loadSky( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item ) {
 		// FAMILY: a name's size, their count, then the names; the first the sky's
@@ -135,9 +172,12 @@ namespace impl {
 					textureID = (int32_t) std::distance( model.textures.begin(), it );
 				} else {
 					auto& image = resources.images[imageName].data;
-					if ( !impl::readTexture( ctx.fileDatabase, ctx.families, ctx.palettes, matName, image, &targetPath ) ) {
+					limen::stl::string family;
+					if ( !findTexture( ctx.fileDatabase, ctx.families, matName, targetPath, family ) || !decodeTexture( targetPath, family, ctx.palettes, image ) ) {
 						LIMEN_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
 						limen::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
+					} else {
+						animateFrames( import, ctx, imageName, targetPath, family );
 					}
 					textureID = (int32_t) model.textures.size();
 					resources.textures[imageName].index = model.images.size();
