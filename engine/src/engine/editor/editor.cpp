@@ -5104,13 +5104,16 @@ namespace {
 		if ( ::assets.kind == 0 ) return ::addTemplate( uri );
 		return ::addModel( uri, ::assets.kind == 2 );
 	}
-	// adds an entity that loads a model file, from `/model.json`; `mounted`: a game model, holdable, keyed by its file, with a box body
+	// adds an entity that loads a model file, from `/model.json`; `mounted`: a game model keyed by its file, a ragdoll when its physics is one
+	// (limen::graph::ragdoll), else holdable with a box body
 	limen::stl::string addModel( const limen::stl::string& uri, bool mounted ) {
 		limen::description::Builder added;
 		added.name( limen::io::basename( uri.ends_with( "/graph.json" ) ? limen::io::directory( uri ) : uri ) ).prefab( limen::io::resolveURI( "/model.json" ) ).asset( uri );
 		added.set( "graph.baking.enabled", false ); // baked from the Bake tab, as the map is
-		if ( mounted ) {
-			added.set( "graph.key", uri ).set( "holdable", true );
+		if ( mounted ) added.set( "graph.key", uri );
+		if ( mounted && limen::graph::ragdoll( uri ) ) added.set( "graph.renderer.skinned", true ).set( "graph.physics.ragdoll", true );
+		else if ( mounted ) {
+			added.set( "holdable", true );
 			added.set( "physics.type", (uint8_t) limen::ObjectBehavior::OBB ).set( "physics.mass", 25.0f ).set( "physics.model mass", true );
 		}
 		added.position( ::orbit.pivot ).orientation( { 0, 0, 0, 1 } ).scale( { 1, 1, 1 } );

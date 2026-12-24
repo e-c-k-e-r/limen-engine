@@ -465,6 +465,20 @@ bool limen::graph::unregisterReader( const limen::stl::vector<limen::stl::string
 	if ( removed ) limen::asset::unregisterLoader( keys, TYPE_HASH( limen::graph::Staged ) );
 	return removed;
 }
+namespace {
+	limen::stl::unordered_map<limen::stl::string, limen::graph::ragdoll_t>& ragdolls() {
+		static limen::stl::unordered_map<limen::stl::string, limen::graph::ragdoll_t> map;
+		return map;
+	}
+}
+bool limen::graph::registerRagdoll( const limen::stl::vector<limen::stl::string>& extensions, const limen::graph::ragdoll_t& ragdoll ) {
+	for ( auto& extension : extensions ) ::ragdolls()[limen::string::lowercase( extension )] = ragdoll;
+	return true;
+}
+bool limen::graph::ragdoll( const limen::stl::string& model ) {
+	const auto found = ::ragdolls().find( limen::string::lowercase( limen::io::extension( model ) ) );
+	return found != ::ragdolls().end() && found->second( model );
+}
 void limen::graph::load( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	limen::graph::Importer importer;
 	limen::description::load( limen::graph::layersOf( import ), limen::graph::importerTable(), &importer );

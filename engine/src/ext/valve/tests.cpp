@@ -157,6 +157,15 @@ TEST(Mdl_ThePhysicsOfAModelIsTheDescriptionOfItsRagdoll, {
 	}
 })
 
+// what a spawn of it is (the spawn menu's prop or ragdoll): the citizen's .phy joins 15 solids, the barrel's is one
+TEST(Mdl_AModelWhosePhysicsJoinsSolidsIsARagdollAndOneOfASolidIsNot, {
+	if ( !available() ) return;
+	EXPECT_TRUE( limen::graph::ragdoll( citizen ) );
+	if ( limen::vfs::exists( "valve://models/props_c17/oildrum001.phy" ) ) EXPECT_FALSE( limen::graph::ragdoll( "valve://models/props_c17/oildrum001.mdl" ) );
+	EXPECT_FALSE( limen::graph::ragdoll( "valve://models/humans/group01/no_such_model.mdl" ) );
+	EXPECT_FALSE( limen::graph::ragdoll( "/model.json" ) );
+})
+
 TEST(Mdl_TheHullOfASolidIsWhereTheSkinOfItsBoneIs, {
 	if ( !available() ) return;
 	Model model;

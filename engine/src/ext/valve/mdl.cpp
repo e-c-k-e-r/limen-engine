@@ -1286,5 +1286,12 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 	limen::graph::postprocess( import );
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::init::Registration mdlGraphReader( []{ limen::graph::registerReader( { "mdl" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::valve::readMdl( import, filename ); } ); } );
+static limen::init::Registration mdlGraphReader( []{
+	limen::graph::registerReader( { "mdl" }, []( limen::graph::ImportContext& import, const limen::stl::string& filename ) { ext::valve::readMdl( import, filename ); } );
+	// a ragdoll: its .phy joins solids (a prop's has one)
+	limen::graph::registerRagdoll( { "mdl" }, []( const limen::stl::string& filename ) {
+		pod::rig::Ragdoll ragdoll;
+		return impl::readPhy( filename, impl::sourceToMeters, ragdoll ) && !ragdoll.constraints.empty();
+	} );
+} );
 #endif

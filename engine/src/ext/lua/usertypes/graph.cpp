@@ -34,6 +34,10 @@ namespace binds {
 		auto file = limen::graph::icon( model, size.value_or( 128 ), &failed );
 		return { file, failed };
 	}
+	// whether a model spawns as a ragdoll, by its own physics (limen::graph::ragdoll)
+	bool ragdoll( const limen::stl::string& model ) {
+		return limen::graph::ragdoll( model );
+	}
 }
 
 #include <limen/ext/lua/component.h>
@@ -65,6 +69,7 @@ namespace {
 			set<&binds::getMaterial>( graph, "getMaterial" );
 			set<&binds::materialOf>( graph, "materialOf" );
 			set<&binds::icon>( graph, "icon" );
+			set<&binds::ragdoll>( graph, "ragdoll" );
 			auto sound = ext::lua::state["sound"].get_or_create<sol::table>();
 			set<&binds::surfaceOf>( sound, "surfaceOf" );
 			set<&binds::waveOf>( sound, "waveOf" );

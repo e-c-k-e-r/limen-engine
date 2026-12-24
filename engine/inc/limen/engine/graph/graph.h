@@ -611,6 +611,11 @@ namespace limen {
 		typedef std::function<void( limen::graph::ImportContext&, const limen::stl::string& filename )> reader_t;
 		bool LIMEN_API registerReader( const limen::stl::vector<limen::stl::string>& keys, const reader_t& read );
 		bool LIMEN_API unregisterReader( const limen::stl::vector<limen::stl::string>& keys );
+		// whether a model file is a ragdoll by its own physics, several solids joined at its bones (a Source model's .phy), asked of its format
+		// without reading the model: a spawn of it is a ragdoll (`graph.physics.ragdoll`), else a prop; false for a format that registered none
+		typedef std::function<bool( const limen::stl::string& filename )> ragdoll_t;
+		bool LIMEN_API registerRagdoll( const limen::stl::vector<limen::stl::string>& extensions, const ragdoll_t& );
+		bool LIMEN_API ragdoll( const limen::stl::string& model );
 
 		// adds what an entity and its descendants draw to the registry as an instance of a model built from them, rooted on it
 		limen::graph::Instance& LIMEN_API convert( limen::Object& );

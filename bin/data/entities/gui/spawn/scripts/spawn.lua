@@ -29,17 +29,20 @@ local function spawn( definition )
 	definition.transform = { position = lookedAt() }
 	entities.currentScene():loadChild( definition )
 end
+-- a model whose physics joins solids at its bones is a ragdoll, its bones' bodies (Garry's Mod's prop_ragdoll); else a prop, one body
 local function prop( path )
 	local name = string.match( path, "([^/]+)%.mdl$" ) or path
-	spawn( {
-		type = "Object", name = name, import = "/model.json",
-		assets = { "valve://" .. path },
-		metadata = {
-			holdable = true,
-			physics = { type = "bounding box", mass = spec.mass or 25, ["model mass"] = true }, -- (fitted to the model once it is in, its own mass when it says one)
-			graph = { key = path, exporter = { enabled = false, unwrap = false, optimize = false }, baking = { enabled = false } }
-		}
-	} )
+	local model = "valve://" .. path
+	local described = { key = path, exporter = { enabled = false, unwrap = false, optimize = false }, baking = { enabled = false } }
+	local metadata = { graph = described }
+	if graph.ragdoll( model ) then
+		described.renderer = { skinned = true }
+		described.physics = { ragdoll = true }
+	else
+		metadata.holdable = true
+		metadata.physics = { type = "bounding box", mass = spec.mass or 25, ["model mass"] = true } -- (fitted to the model once it is in, its own mass when it says one)
+	end
+	spawn( { type = "Object", name = name, import = "/model.json", assets = { model }, metadata = metadata } )
 end
 
 -- the models, by their folders
