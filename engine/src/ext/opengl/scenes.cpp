@@ -117,6 +117,11 @@ bool ext::opengl::sceneImages( limen::renderer::SceneId id, limen::stl::vector<l
 	flat = scene->flat; cubes = scene->cubes; sky = scene->skyPlace;
 	return true;
 }
+limen::renderer::TextureId ext::opengl::sceneSky( limen::renderer::SceneId id ) {
+	std::lock_guard<std::mutex> lock( ::scenesMutex );
+	auto* scene = ::sceneOf( id );
+	return scene && scene->skyPlace >= 0 && scene->skyPlace < (int32_t) scene->cubes.size() ? scene->cubes[scene->skyPlace] : 0;
+}
 bool ext::opengl::sceneLive( limen::renderer::SceneId id ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	return ::sceneOf( id ) != NULL;

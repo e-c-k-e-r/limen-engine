@@ -65,6 +65,7 @@ namespace ext {
 		struct Scene {
 			limen::stl::vector<uint8_t> arrays[(size_t) limen::renderer::SceneArray::COUNT]; // the ones the frame reads, as the engine gave them
 			limen::stl::vector<limen::renderer::TextureId> flat, cubes; // its images (setImages): pod::Texture::index counts in flat
+			int32_t sky = -1; // the map's sky among cubes, -1: the view's own
 		};
 		// a mesh attribute of a draw, from its first vertex: where it is, how it is stored
 		struct Attribute {

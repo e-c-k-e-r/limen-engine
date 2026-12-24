@@ -38,6 +38,7 @@ namespace ext {
 		bool LIMEN_API uploadArray( limen::renderer::SceneId, limen::renderer::SceneArray, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed );
 		void LIMEN_API setImages( limen::renderer::SceneId, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t sky );
 		bool LIMEN_API sceneImages( limen::renderer::SceneId, limen::stl::vector<limen::renderer::TextureId>& flat, limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t& sky );
+		limen::renderer::TextureId LIMEN_API sceneSky( limen::renderer::SceneId ); // the map's sky cube, 0: none
 		bool LIMEN_API sceneLive( limen::renderer::SceneId );
 		void LIMEN_API tickScenes( bool all = false ); // frees the ones let go of a tick ago (all: every one, at the end)
 

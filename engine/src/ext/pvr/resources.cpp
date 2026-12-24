@@ -236,13 +236,14 @@ bool ext::pvr::uploadArray( limen::renderer::SceneId id, limen::renderer::SceneA
 	}
 	return false; // (nothing is bound to it that would need binding again)
 }
-void ext::pvr::setImages( limen::renderer::SceneId id, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t ) {
+void ext::pvr::setImages( limen::renderer::SceneId id, const limen::stl::vector<limen::renderer::TextureId>& flat, const limen::stl::vector<limen::renderer::TextureId>& cubes, int32_t sky ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* scene = s.scenes.get( id );
 	if ( !scene ) return;
 	scene->flat = flat;
 	scene->cubes = cubes;
+	scene->sky = sky;
 }
 
 // meshes (the engine's, by reference) and what draws them

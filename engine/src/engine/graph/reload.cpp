@@ -275,6 +275,8 @@ void limen::graph::reload( limen::Object& root ) {
 		if ( found == resources.primitives.map.end() ) continue;
 		for ( auto& primitive : found->second ) registerDraw( primitive, false, (int32_t) place );
 	}
+	// the map's sky, seen whatever is drawn (no draw's texture: the renderers take it from the scene's images)
+	if ( streams.textures ) registerImage( limen::graph::ofHolder<limen::graph::Scenery>( root ).sky, true, true, -1, true );
 
 	streams.hash = newHash;
 	limen::graph::touch( root );

@@ -585,7 +585,11 @@ namespace {
 
 	// the sky: the cube's faces, each a quad round the eye where GL's sky (and the deferred shader's ray) has it, behind everything
 	void sky( State& s, const View& view, Frame& frame, const Screen& base ) {
-		const auto* cube = s.textures.get( view.sky );
+		// the map's sky once a face of it is in, else the view's own
+		const auto resident = []( const auto* cube ) { if ( cube ) for ( int f = 0; f < 6; ++f ) if ( cube->faceMemory[f] != vram::NONE ) return true; return false; };
+		const auto* scene = s.scenes.get( view.scene );
+		const auto* cube = scene && scene->sky >= 0 && scene->sky < (int32_t) scene->cubes.size() ? s.textures.get( scene->cubes[scene->sky] ) : NULL;
+		if ( !resident( cube ) ) cube = s.textures.get( view.sky );
 		if ( !cube || view.camera.count == 0 ) return;
 		static const pod::Vector3f axes[6][3] = {
 			{ { 1, 0, 0 }, { 0, 0, -1 }, { 0, -1, 0 } }, { { -1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 } },

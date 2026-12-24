@@ -3,6 +3,7 @@
 #include "backend.h"
 #include <limen/ext/opengl/rendermodes/deferred.h>
 #include <mutex>
+#include <atomic>
 
 // a scene's view: its deferred render mode (registered as "", which is what the rest of the renderer looks it up by), created and given back here
 namespace {
@@ -15,24 +16,35 @@ namespace {
 		ext::opengl::CommandBuffer commands;
 		pod::Matrix4f view = limen::matrix::identity(), projection = limen::matrix::identity(); // the frame's, which its draws point at
 	};
+	// what a view's underlay draws: its scene's map sky once made (its faces in), else its own (setSky)
+	struct Skies {
+		std::atomic<Sky*> own{ NULL }, map{ NULL };
+		limen::renderer::TextureId mapCube = 0;
+	};
 	struct View {
 		ext::opengl::DeferredRenderMode* mode = NULL;
 		limen::renderer::ViewSettings settings;
 		limen::renderer::Camera camera;
-		Sky* sky = NULL;
+		Skies* skies = NULL;
 		limen::renderer::SceneId scene = 0; // what it draws (setScene)
 	};
 	limen::stl::vector<View> views( 1 ); // [0]: none
 	View* viewOf( limen::renderer::ViewId id ) { return id && id < ::views.size() && ::views[id].mode ? &::views[id] : NULL; }
 	limen::stl::vector<limen::renderer::ViewId> unusedViews;
 	// given back: not drawn from at once, destroyed a tick on (the frames in flight done with it)
-	struct Retired { ext::opengl::DeferredRenderMode* mode = NULL; Sky* sky = NULL; uint8_t ticks = 1; };
+	struct Retired { ext::opengl::DeferredRenderMode* mode = NULL; Skies* skies = NULL; Sky* sky = NULL; uint8_t ticks = 1; };
 	limen::stl::vector<Retired> retired;
 
 	void destroySky( Sky* sky ) {
 		if ( !sky ) return;
 		sky->commands.destroy();
 		delete sky;
+	}
+	void destroySkies( Skies* skies ) {
+		if ( !skies ) return;
+		::destroySky( skies->own.load() );
+		::destroySky( skies->map.load() );
+		delete skies;
 	}
 	// the cube's faces in its order (+x -x +y -y +z -z), each a quad where the deferred shader's ray would sample it: the face's middle along its axis, its s and t along
 	// the cube map's (as the spec has them)
@@ -47,8 +59,11 @@ namespace {
 		for ( uint32_t i = 0; i < 6; ++i ) {
 			if ( !ext::opengl::textureOf( cube, i, faces[i] ) ) continue;
 			const uint32_t at = (uint32_t) sky->vertices.size();
+			// half a texel in from its edges: the faces repeat (GL's default wrap), and the filter would take the opposite edge into a seam
+			const pod::Vector2f texel = { 1.0f / std::max<uint32_t>( faces[i].width, 1 ), 1.0f / std::max<uint32_t>( faces[i].height, 1 ) };
 			for ( const pod::Vector2f st : { pod::Vector2f{ 0, 0 }, pod::Vector2f{ 1, 0 }, pod::Vector2f{ 1, 1 }, pod::Vector2f{ 0, 1 } } ) {
-				sky->vertices.emplace_back( Sky::Vertex{ axes[i][0] + axes[i][1] * ( st.x * 2 - 1 ) + axes[i][2] * ( st.y * 2 - 1 ), st, { 1, 1, 1, 1 } } );
+				const pod::Vector2f uv = { texel.x * 0.5f + st.x * ( 1 - texel.x ), texel.y * 0.5f + st.y * ( 1 - texel.y ) };
+				sky->vertices.emplace_back( Sky::Vertex{ axes[i][0] + axes[i][1] * ( st.x * 2 - 1 ) + axes[i][2] * ( st.y * 2 - 1 ), uv, { 1, 1, 1, 1 } } );
 			}
 			sky->indices.insert( sky->indices.end(), { at, at + 1, at + 2, at, at + 2, at + 3 } );
 		}
@@ -114,6 +129,9 @@ limen::renderer::ViewId ext::opengl::createView( const limen::renderer::ViewDesc
 	else { id = (limen::renderer::ViewId) ::views.size(); ::views.emplace_back(); }
 	::views[id] = View{};
 	::views[id].mode = mode;
+	auto* skies = new Skies();
+	::views[id].skies = skies;
+	mode->underlays.emplace_back( [skies]{ Sky* map = skies->map.load(); Sky* drawn = map ? map : skies->own.load(); if ( drawn ) drawn->commands.submit(); } );
 	return id;
 }
 void ext::opengl::destroyView( limen::renderer::ViewId id ) {
@@ -121,7 +139,7 @@ void ext::opengl::destroyView( limen::renderer::ViewId id ) {
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
 	ext::opengl::unregisterRenderMode( view->mode ); // (the next scene's makes its own: it finds none)
-	::retired.emplace_back( Retired{ view->mode, view->sky } );
+	::retired.emplace_back( Retired{ view->mode, view->skies } );
 	*view = View{};
 	::unusedViews.emplace_back( id );
 }
@@ -129,12 +147,8 @@ void ext::opengl::setSky( limen::renderer::ViewId id, limen::renderer::TextureId
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
-	if ( view->sky ) { LIMEN_MSG_WARNING( "a view's sky is only set once" ); return; } // (its underlay points at it)
-	view->sky = ::makeSky( cube );
-	if ( !view->sky ) return;
-	Sky* drawn = view->sky;
-	view->mode->underlays.emplace_back( [drawn]{ drawn->commands.submit(); } );
-	ext::opengl::states::rebuild = true;
+	if ( view->skies->own.load() ) { LIMEN_MSG_WARNING( "a view's sky is only set once" ); return; } // (recorded once, pointing at its matrices)
+	view->skies->own = ::makeSky( cube );
 }
 void ext::opengl::setScene( limen::renderer::ViewId id, limen::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
@@ -168,10 +182,20 @@ void ext::opengl::setCamera( limen::renderer::ViewId id, const limen::renderer::
 		}
 		ext::opengl::uploadArray( view->scene, limen::renderer::SceneArray::CAMERA, (const void*) &viewport, sizeof( viewport ), {} );
 	}
-	if ( view->sky && camera.count > 0 ) {
-		view->sky->view = camera.eyes[0].view;
-		view->sky->view(0,3) = view->sky->view(1,3) = view->sky->view(2,3) = 0; // (its turn only: the sky is as far as anything)
-		view->sky->projection = camera.eyes[0].projection;
+	// the scene's map sky made when it changes and its faces are in (else tried again), the one it replaced given back a tick on
+	auto& skies = *view->skies;
+	if ( const auto cube = ext::opengl::sceneSky( view->scene ); cube != skies.mapCube ) {
+		Sky* made = cube ? ::makeSky( cube ) : NULL;
+		if ( made || !cube ) {
+			skies.mapCube = cube;
+			if ( Sky* old = skies.map.exchange( made ) ) ::retired.emplace_back( Retired{ NULL, NULL, old } );
+		}
+	}
+	if ( camera.count > 0 ) for ( Sky* sky : { skies.own.load(), skies.map.load() } ) {
+		if ( !sky ) continue;
+		sky->view = camera.eyes[0].view;
+		sky->view(0,3) = sky->view(1,3) = sky->view(2,3) = 0; // (its turn only: the sky is as far as anything)
+		sky->projection = camera.eyes[0].projection;
 	}
 }
 // the given back ones a tick on; at the end, every one
@@ -180,14 +204,15 @@ void ext::opengl::tickViews( bool all ) {
 	for ( size_t i = 0; i < ::retired.size(); ) {
 		auto& r = ::retired[i];
 		if ( !all && r.ticks-- > 0 ) { ++i; continue; }
-		ext::opengl::removeRenderMode( r.mode, true );
+		if ( r.mode ) ext::opengl::removeRenderMode( r.mode, true );
+		::destroySkies( r.skies );
 		::destroySky( r.sky );
 		r = ::retired.back(); ::retired.pop_back();
 	}
 	if ( all ) ext::opengl::tickDrawables( true ); // (each tick's is before the backend's tick records: the table's tick)
 	ext::opengl::tickScenes( all );
 	if ( !all ) return;
-	for ( auto& view : ::views ) if ( view.mode ) { ext::opengl::removeRenderMode( view.mode, true ); ::destroySky( view.sky ); view = View{}; }
+	for ( auto& view : ::views ) if ( view.mode ) { ext::opengl::removeRenderMode( view.mode, true ); ::destroySkies( view.skies ); view = View{}; }
 	::views.resize( 1 ); ::unusedViews.clear();
 }
 #endif
