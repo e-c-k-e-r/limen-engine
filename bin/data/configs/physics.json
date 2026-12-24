@@ -39,7 +39,8 @@
 			"fixed step": true,
 			"restitution threshold": 1.0, // m/s: a pair that closes slower does not bounce
 			"start asleep inside": 0.02, // m: a body that comes this far inside something still (a map's prop put in another's solid) starts asleep where it was put
-			"substeps": 4
+			"substeps": 4,
+			"max steps": 4 // fixed steps a frame at most: a frame slower than 15 per second is slow motion, not a spiral of catching up
 		}
 	}
 }

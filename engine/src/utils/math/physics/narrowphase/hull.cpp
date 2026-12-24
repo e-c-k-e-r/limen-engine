@@ -7,22 +7,11 @@ namespace impl {
 		const auto& hull = a;
 		const auto& body = b;
 
-		const auto& bvh  = *hull.collider.convexHull.bvh;
-		const auto& meshData = *hull.collider.convexHull.mesh;
-
-		// transform to local space for BVH query
-		auto bounds = impl::transformAabbToLocal( body.bounds, impl::getTransform( hull ) );
-		STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
-		impl::queryBVH( bvh, bounds, candidates );
+		STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, views);
+		impl::hullViewsNear( hull, body.bounds, views );
 
 		bool hit = false;
 		const size_t firstPoint = manifold.points.size();
-		// collide per hull: candidate triangles packed with their view's id, the view is collided
-		limen::stl::vector<pod::BVH::index_t> views;
-		for ( auto candidate : candidates ) {
-			auto viewID = pod::BVH::unpackID( candidate ).first;
-			if ( std::find( views.begin(), views.end(), viewID ) == views.end() ) views.emplace_back( viewID );
-		}
 		for ( auto hullID : views ) {
 			size_t previousCount = manifold.points.size();
 			auto hullView = impl::physicsBodyHullView( hull, hullID );
@@ -35,6 +24,16 @@ namespace impl {
 		}
 		if ( hit ) impl::reduceContacts( manifold.points, firstPoint );
 		return hit;
+	}
+}
+
+void impl::hullViewsNear( const pod::PhysicsBody& hull, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& views ) {
+	views.clear();
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
+	impl::queryBVH( *hull.collider.convexHull.bvh, impl::transformAabbToLocal( bounds, impl::getTransform( hull ) ), candidates );
+	for ( auto candidate : candidates ) {
+		const auto viewID = pod::BVH::unpackID( candidate ).first;
+		if ( std::find( views.begin(), views.end(), viewID ) == views.end() ) views.emplace_back( viewID );
 	}
 }
 
@@ -62,28 +61,19 @@ bool impl::hullMesh( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	ASSERT_COLLIDER_TYPES( CONVEX_HULL, MESH );
 	REVERSE_COLLIDER( a, b, impl::meshHull );
 }
+// each hull's views near the other (a query of each tree by the other's bounds, not the trees walked against each other through a transform), a pair of them collided once
 bool impl::hullHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( CONVEX_HULL, CONVEX_HULL );
-	const auto& bvhA = *a.collider.convexHull.bvh;
-	const auto& bvhB = *b.collider.convexHull.bvh;
-
-	auto tA = impl::getTransform( a );
-	auto tB = impl::getTransform( b );
-
-	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, pairs);
-	impl::queryOverlaps( bvhA, tA, bvhB, tB, pairs );
+	if ( !impl::aabbOverlap( a.bounds, b.bounds ) ) return false; // (the broadphase's leaves are fat)
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, viewsA);
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, viewsB);
+	impl::hullViewsNear( a, b.bounds, viewsA );
+	if ( viewsA.empty() ) return false;
+	impl::hullViewsNear( b, a.bounds, viewsB );
 
 	bool hit = false;
 	const size_t firstPoint = manifold.points.size();
-
-	// BVH ids pack the view, collide the views once per pair
-	limen::stl::vector<std::pair<pod::BVH::index_t, pod::BVH::index_t>> collided;
-	for (auto [ packedA, packedB ] : pairs ) {
-		const auto viewIdA = pod::BVH::unpackID( packedA ).first;
-		const auto viewIdB = pod::BVH::unpackID( packedB ).first;
-		if ( std::find( collided.begin(), collided.end(), std::make_pair( viewIdA, viewIdB ) ) != collided.end() ) continue;
-		collided.emplace_back( viewIdA, viewIdB );
-
+	for ( auto viewIdA : viewsA ) for ( auto viewIdB : viewsB ) {
 		size_t previousCount = manifold.points.size();
 		auto viewA = impl::physicsBodyHullView( a, viewIdA );
 		auto viewB = impl::physicsBodyHullView( b, viewIdB );

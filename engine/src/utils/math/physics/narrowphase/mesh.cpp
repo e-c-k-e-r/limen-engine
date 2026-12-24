@@ -168,43 +168,37 @@ bool impl::meshMesh( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::
 	return hit;
 }
 
+// the mesh's triangles in the hull's bounds (a query of its tree), each with the hull's views near it; not the trees walked against each other through a transform
 bool impl::meshHull( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {
 	ASSERT_COLLIDER_TYPES( MESH, CONVEX_HULL );
 
 	const auto& mesh = a;
 	const auto& hull = b;
+	const size_t pieces = hull.collider.convexHull.mesh->buffer_views.size();
+	if ( pieces == 0 ) return false;
 
-	const auto& bvhA = *a.collider.mesh.bvh;
-	const auto& meshA = *a.collider.mesh.mesh;
-	
-	const auto& bvhB = *b.collider.convexHull.bvh;
-	const auto& meshB = *b.collider.convexHull.mesh;
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, triangles);
+	impl::queryBVH( *mesh.collider.mesh.bvh, impl::transformAabbToLocal( hull.bounds, impl::getTransform( mesh ) ), triangles );
+	if ( triangles.empty() ) return false;
+	std::sort( triangles.begin(), triangles.end() );
+	triangles.erase( std::unique( triangles.begin(), triangles.end() ), triangles.end() );
 
-	auto tA = impl::getTransform( a );
-	auto tB = impl::getTransform( b );
-
-	// compute overlaps between one BVH and another BVH
-	STATIC_THREAD_LOCAL(pod::BVH::pairs_t, pairs);
-	impl::queryOverlaps( bvhA, tA, bvhB, tB, pairs );
-
+	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, views);
 	bool hit = false;
 	const size_t firstPoint = manifold.points.size();
-	pod::BVH::index_t previousTri = (pod::BVH::index_t) -1, previousView = (pod::BVH::index_t) -1;
-	for (auto [ triID, hullID ] : pairs ) {
-		const auto viewID = pod::BVH::unpackID( hullID ).first;
-		if ( triID == previousTri && viewID == previousView ) continue;
-		previousTri = triID; previousView = viewID;
-
-		size_t previousCount = manifold.points.size();
+	for ( auto triID : triangles ) {
 		auto triView = impl::physicsBodyTriView( mesh, triID );
-		auto hullView = impl::physicsBodyHullView( hull, viewID );
-		bool collides = impl::triangleHull( triView, hullView, manifold );
-
-		if ( !collides ) continue;
-		hit = true;
-		for ( size_t i = previousCount; i < manifold.points.size(); ++i ) {
-			manifold.points[i].featureA = triID;
-			manifold.points[i].featureB = viewID;
+		if ( pieces == 1 ) { views.clear(); views.emplace_back( 0 ); }
+		else impl::hullViewsNear( hull, impl::computeTriangleAABB( triView.collider.triangle ), views );
+		for ( auto viewID : views ) {
+			size_t previousCount = manifold.points.size();
+			auto hullView = impl::physicsBodyHullView( hull, viewID );
+			if ( !impl::triangleHull( triView, hullView, manifold ) ) continue;
+			hit = true;
+			for ( size_t i = previousCount; i < manifold.points.size(); ++i ) {
+				manifold.points[i].featureA = triID;
+				manifold.points[i].featureB = viewID;
+			}
 		}
 	}
 	if ( hit ) impl::reduceContacts( manifold.points, firstPoint );
