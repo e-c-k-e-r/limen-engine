@@ -255,6 +255,7 @@ namespace {
 			auto& grid = scene.getComponent<limen::gi::SceneGrid>();
 			if ( stale ) {
 				LIMEN_PROFILE_ZONE("graph tick: gi");
+				grid.bounced = scene.getComponent<limen::graph::Scenery>().bounced;
 				rebuild = limen::gi::upload( grid, drawn.scene ) || rebuild;
 				static thread_local limen::stl::vector<uint32_t> rows, triangles;
 				limen::renderer::dynamicRows( drawn.scene, rows, triangles );

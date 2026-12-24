@@ -148,11 +148,22 @@ void giLitPass( uint index, uint kind, uint tick ) {
 		world = c.xyz + giProxyWorld( i, point );
 		albedo = ubo.settings.proxies.albedo[i].rgb;
 	}
+	bool unlit = false;
 	if ( material < ubo.settings.lengths.materials ) {
 		const Material m = materials[material];
-		albedo = m.colorBase.rgb;
-		if ( validTextureIndex( m.indexAlbedo ) ) albedo *= sampleTexture( uint( m.indexAlbedo ), float2( 0.5 ), 16.0 ).rgb;
+		// its textures' means (a sample of all of each), its glow as the shading makes it (populateSurfaceMaterial): by its colour where it is emissive, its emissive texture, its glow mask
+		surface.uv = float3( 0.5, 0.5, 0.0 );
+		surface.dUvDx = float2( 1, 0 );
+		surface.dUvDy = float2( 0, 1 );
+		const float4 sampled = m.colorBase * ( validTextureIndex( m.indexAlbedo ) ? sampleTexture( uint( m.indexAlbedo ) ) : float4( 1 ) );
+		albedo = sampled.rgb;
 		emissive = m.colorEmissive.rgb;
+		if ( m.modeAlpha == 3 ) emissive *= sampled.rgb * sampled.a;
+		if ( validTextureIndex( m.indexEmissive ) ) emissive *= sampleTexture( uint( m.indexEmissive ) ).rgb;
+		emissive *= maskOf( m, m.maskGlow, sampled );
+		// an unlit one sends its colour whatever lights it
+		unlit = ( m.flags & MATERIAL_UNLIT ) != 0;
+		if ( unlit && m.modeAlpha != 3 ) emissive += albedo;
 		metallic = m.factorMetallic;
 		roughness = m.factorRoughness;
 	}
@@ -184,13 +195,13 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	// lightmap light is baked in already, so only the dynamic lights are added on top
 	float3 baked = float3( 0 );
 	const uint lightmapTexture = lightmap - 1u;
-	if ( kind == 0u && lightmap != 0u && bool( ubo.settings.lighting.useLightmaps ) && validTextureIndex( lightmapTexture ) ) {
+	if ( kind == 0u && !unlit && lightmap != 0u && bool( ubo.settings.lighting.useLightmaps ) && validTextureIndex( lightmapTexture ) ) {
 		surface.material.lightmapped = true;
 		baked = decodeRGBE( sampleTexture( lightmapTexture, st, 0.0 ) ).rgb;
 	}
 
 	lightMaskBase = kind == 0u ? giLightMaskOfVoxel( brick * 512u + local ) : LIGHT_NO_MASK;
-	lambert();
+	if ( !unlit ) lambert();
 	lightMaskBase = LIGHT_NO_MASK;
 	if ( surface.material.lightmapped ) {
 		const float3 F0 = lerp( float3( 0.04 ), albedo, metallic );
@@ -199,12 +210,13 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	const float feedback = asfloat( giPages[20] );
 	float4 bounce = float4( 0 );
 	// (a metal's too: what a smooth one sends a way is what comes to it from the mirror of it, which over the ways is what comes to it, tinted, as its direct light is; black, a metal reflected is a hole)
-	const bool coned = !surface.material.lightmapped && ( feedback > 0.0 || any( ubo.settings.lighting.ambient.rgb > 0.0 ) );
+	const bool coned = !unlit && !surface.material.lightmapped && ( feedback > 0.0 || any( ubo.settings.lighting.ambient.rgb > 0.0 ) );
 	if ( coned ) {
 		giConeKeepsOffSurfaces = kind == 0u;
 		bounce = giBounceCones( world + normal * ( voxelSize * 1.5 ), normal );
 	}
-	surface.light.rgb += albedo * ubo.settings.lighting.ambient.rgb * ( coned ? saturate( 1.0 - bounce.a ) : 1.0 );
+	// the sky the cones do not meet (a lightmap has its own)
+	if ( coned ) surface.light.rgb += albedo * ubo.settings.lighting.ambient.rgb * saturate( 1.0 - bounce.a );
 	if ( coned && feedback > 0.0 ) surface.light.rgb += albedo * bounce.rgb * feedback;
 	// clamp to what the cones can use, a voxel next to a light overflows half floats
 	float3 radiance = surface.light.rgb + emissive;
@@ -1462,26 +1474,21 @@ float4 giConeTrace( float3 origin, float3 direction, float aperture, float maxDi
 	return float4( color, alpha );
 }
 
-// what moves bounces onto lightmapped surfaces: wide cone along the normal, 4 steps
-float4 giDynBounce( float3 origin, float3 normal ) {
+// what moves bounces onto a lightmapped surface at P: a trilinear read of cells w wide takes in about 0.87 w either way, so reads 1.5 w out along the
+// normal trace a cone of 30 degrees, a quarter of the cosine weighted hemisphere; the first, 1.5 voxels out as every cone starts, misses what lies on the surface
+float4 giDynBounce( float3 P, float3 normal ) {
 	if ( !giDynPresent() ) return float4( 0 );
-	if ( giDynRadianceSmooth( origin, 5u ).a <= 0.0 ) return float4( 0 );
 	const float voxelSize = giStaticVoxelSize();
+	if ( giDynRadianceSmooth( P + normal * voxelSize, 5u ).a <= 0.0 ) return float4( 0 );
 	float3 color = float3( 0 );
 	float alpha = 0.0;
-	float t = voxelSize * 2.0;
-	[loop] for ( uint i = 0; i < 4u && alpha < 0.95; ++i ) {
-		const float width = 2.86 * t; // a cone of 1.9 radians
-		const float height = t * 0.5 + voxelSize * 1.5;
-		const float cell = min( width, max( height, voxelSize * 2.0 ) );
-		const uint level = uint( clamp( round( log2( cell / voxelSize ) ), 0.0, 5.0 ) );
-		const float4 s = giDynRadianceSmooth( origin + normal * t, level );
-		const float falloff = 1.0 / ( 1.0 + t * t * 2.0 );
-		color += ( 1.0 - alpha ) * s.rgb * s.a * falloff;
+	[loop] for ( uint level = 0u; level <= 5u && alpha < 0.95; ++level ) {
+		const float width = voxelSize * float( 1u << level );
+		const float4 s = giDynRadianceSmooth( P + normal * ( width * 1.5 ), level );
+		color += ( 1.0 - alpha ) * s.rgb * s.a;
 		alpha += ( 1.0 - alpha ) * s.a;
-		t *= 2.0;
 	}
-	return float4( color * 4.0, alpha );
+	return float4( color * 0.25, alpha );
 }
 
 float4 giTraceRadiance( float3 origin, float3 direction, float maxDistance ) {
@@ -1774,7 +1781,7 @@ GIResult giStaticGI() {
 		const float3 start = surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 1.5 );
 		float4 bounce = float4( 0 );
 		if ( strength > 0.0 ) for ( uint k = 0; k < 4u; ++k ) bounce += giConeTrace( start, LM_CONES[k], 1.1547, 96.0, surface.normal.world, true ) * 0.25;
-		else if ( !giScreenSample( P, N, bounce, true ) ) bounce = giDynBounce( start, surface.normal.world );
+		else if ( !giScreenSample( P, N, bounce, true ) ) bounce = giDynBounce( P, surface.normal.world );
 		const float3 F0 = lerp( float3( 0.04 ), surface.material.albedo.rgb, surface.material.metallic );
 		gi.diffuse = bounce.rgb * ( float3( 1.0 ) - fresnelSchlick( F0, max( dot( surface.normal.world, normalize( surface.ray.origin - surface.position.world ) ), 0.0 ) ) ) * ( 1.0 - surface.material.metallic ) * surface.material.albedo.rgb * ( strength > 0.0 ? strength : 1.0 );
 		if ( surface.material.roughness >= 1.0 ) return gi;

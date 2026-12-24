@@ -628,6 +628,7 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	if ( filename.starts_with("game://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // archives are written only to `exporter.path` or into a pack
 	import.importer.unwrap = limen::graph::Importer::NONE; // the mission has its lightmap uvs
 	limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE ); // and its lightmaps; said, so its export reads back the same
+	limen::graph::builderOf( import ).set( "lightmaps.bounced", false ); // they hold its lights' direct light and ambient, no bounce: the GI adds it
 
 	limen::graph::postprocess(import);
 }

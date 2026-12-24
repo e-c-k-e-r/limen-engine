@@ -1,8 +1,9 @@
 #pragma once
 
 // a lightmap's texels lit as the frame's surfaces are (display/deferred/comp/bake.*.comp.slang): each the surface its face is at the texel's centre, the
-// light that comes to it from the lights that stay (with their shadows) and from the rest of the world (paths where rays are traced, else the static
-// field's cones), as a white diffuse surface sends it: the shading takes it by the surface's albedo, and adds the lights that move and the ambient
+// light that comes to it from the lights that stay (with their shadows), from the rest of the world (paths where rays are traced, else the static
+// field's cones) and from the sky they leave to (the scene's ambient), as a white diffuse surface sends it: the shading takes it by the surface's albedo,
+// and adds the lights that move
 #include "lambert.slangh"
 
 // where in its triangle a texel's centre is, by the triangle's STs (the surface pass drew it there)
@@ -93,16 +94,21 @@ void bakeTexel( uint3 id ) {
 		if ( ptMetBehind * 10u > ptMet * 9u ) { bakeLight[uint3( texel, layer )] = float4( 0 ); return; }
 	}
 #elif GI
-	// the rest of the world where no rays are traced: the static field's light about the texel, four cones about its normal (the world's, not the eye's)
-	if ( giStaticPresent() && giStaticCovers( P ) ) {
-		const float3 lit = normalize( orthogonal( N ) );
-		const float3 across = normalize( cross( lit, N ) );
-		const float3 cones[4] = { normalize( N + lit + across ), normalize( N - lit + across ), normalize( N + lit - across ), normalize( N - lit - across ) };
-		const float3 start = P + N * ( giStaticVoxelSize() * 1.5 );
+	// the rest of the world where no rays are traced: the static field's light about the texel, four cones about its normal (the world's, not the eye's),
+	// and the sky where they meet nothing
+	{
 		float4 field = float4( 0 );
-		for ( uint k = 0; k < 4u; ++k ) field += giConeTrace( start, cones[k], 1.1547, 96.0, N, true ) * 0.25;
-		if ( !any( isnan( field.rgb ) ) ) light += field.rgb;
+		if ( giStaticPresent() && giStaticCovers( P ) ) {
+			const float3 lit = normalize( orthogonal( N ) );
+			const float3 across = normalize( cross( lit, N ) );
+			const float3 cones[4] = { normalize( N + lit + across ), normalize( N - lit + across ), normalize( N + lit - across ), normalize( N - lit - across ) };
+			const float3 start = P + N * ( giStaticVoxelSize() * 1.5 );
+			for ( uint k = 0; k < 4u; ++k ) field += giConeTrace( start, cones[k], 1.1547, 96.0, N, true ) * 0.25;
+		}
+		if ( !any( isnan( field ) ) ) light += field.rgb + ubo.settings.lighting.ambient.rgb * saturate( 1.0 - field.a );
 	}
+#else
+	light += ubo.settings.lighting.ambient.rgb; // (nothing to tell what of the sky it sees)
 #endif
 	// (a texel no light reaches is still a face's: black of an alpha of one, RGBE's nothing, which what fills between the charts leaves as it is)
 	bakeLight[uint3( texel, layer )] = max( light.r, max( light.g, light.b ) ) < 1.0e-6 ? float4( 0, 0, 0, 1.0 / 255.0 ) : encodeRGBE( light );

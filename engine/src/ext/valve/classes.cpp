@@ -680,6 +680,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 	}
 
 	if ( sky && node.mesh >= 0 ) b.set( "sky", true );
+	// a static prop never moves: the GI's static world, not voxelized each frame with what moves
+	else if ( classname == "prop_static" && node.mesh >= 0 ) b.set( "gi.static", true );
 	// the 3d sky's camera: the sky is seen from it, the world placed over its scale
 	if ( classname == "sky_camera" ) {
 		b.set( "skyCamera.scale", (float) keys.number( "scale", 16.0 ) );
@@ -715,6 +717,21 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 			b.set( "light.color", pod::Vector3f{ std::pow( rgba[0] / 255.0f, 2.2f ), std::pow( rgba[1] / 255.0f, 2.2f ), std::pow( rgba[2] / 255.0f, 2.2f ) } );
 			b.set( "light.power", index == first ? rgba[3] / 255.0f : 0.0f );
 			b.set( "light.spread", (float) keys.number( "SunSpreadAngle", 0.0 ) );
+			// its `_ambient`, the sky's light, as the map's `sky.ambient` (limen::graph::Scenery), as its `_light` is read
+			if ( index == first && keys.has( "_ambient" ) ) {
+				float ambient[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				const auto text = keys.text( "_ambient" );
+				const char* from = text.c_str();
+				for ( size_t i = 0; i < 4 && *from; ++i ) {
+					char* end = nullptr;
+					const float value = std::strtof( from, &end );
+					if ( end == from ) break;
+					ambient[i] = value;
+					from = end;
+				}
+				const float power = ambient[3] / 255.0f;
+				limen::graph::builderOf( import ).set( "sky.ambient", pod::Vector3f{ std::pow( ambient[0] / 255.0f, 2.2f ) * power, std::pow( ambient[1] / 255.0f, 2.2f ) * power, std::pow( ambient[2] / 255.0f, 2.2f ) * power } );
+			}
 		}
 		if ( !keys.text( "parentname" ).empty() ) return;
 		pod::Vector3f angles = ::triple( keys, "angles" );

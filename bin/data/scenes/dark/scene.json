@@ -3,29 +3,11 @@
 		"/scene.json",
 		"./base_dark.json"
 	],
-	"assets": [
-	//	{ "filename": "./loading.json", "delay": 0.5 }
-	],
 	"metadata": {
 		// a template: New Game lists each mission of the mounted game, started in it with the mission as its graph's
 		"game": { "name": "Dark Engine", "maps": [ "game://Data/*.MIS" ] },
 		"light": {
-		//	"fog-": {
-		//	//	"color": [ 0.1, 0.1, 0.1 ],
-		//	//	"color": [ 0.2, 0.2, 0.2 ],
-		//		"color": [ 0.3, 0.3, 0.3 ],
-		//		"range": [ 64, 256 ],
-		//		"step scale": 4,
-		//		"absorbtion": 0.125,
-		//		"density": {
-		//			"threshold": 0.35,
-		//			"multiplier": 1.0,
-		//			"scale": 25.0,
-		//			"offset": [0.2, 0, 1],
-		//			"timescale": 32
-		//		}
-		//	},
-			"ambient": [ 0.12, 0.12, 0.12 ],
+			"ambient": [ 0, 0, 0 ],
 			"exposure": 0.75,
 			"gamma": 1.0
 		}

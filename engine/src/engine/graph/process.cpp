@@ -632,6 +632,8 @@ void graphdetail::enterScene( limen::Object& root ) {
 		auto& scenery = limen::graph::ofHolder<limen::graph::Scenery>( root );
 		if ( !read.sky.empty() ) scenery.sky = read.sky;
 		if ( read.fog.distance.z > 0.0f ) { scenery.fog = read.fog; scenery.fogOf = limen::graph::tokenOf( root ); }
+		if ( !limen::property::isUnset( read.ambient.x ) ) { scenery.ambient = read.ambient; scenery.ambientOf = limen::graph::tokenOf( root ); LIMEN_MSG_DEBUG( "graph: its sky's ambient {:.3f} {:.3f} {:.3f}, over the scene's", read.ambient.x, read.ambient.y, read.ambient.z ); }
+		if ( !read.bounced ) { scenery.bounced = false; scenery.bouncedOf = limen::graph::tokenOf( root ); }
 	}
 	// its animated textures, played with the scene's
 	{

@@ -31,6 +31,8 @@ const limen::property::Table& limen::graph::Scenery::properties() {
 		LIMEN_PROPERTY( fog.distance.y, "light.fog.distance.to", "distance fog end, metres" ),
 		LIMEN_PROPERTY( fog.distance.z, "light.fog.distance.most", "distance fog max; 0 = none" ).range( 0, 1 ),
 		LIMEN_PROPERTY( fog.color, "light.fog.distance.color", "distance fog colour" ),
+		LIMEN_PROPERTY( ambient, "sky.ambient", "the sky's light (a map's), over the scene's light.ambient; unset: the scene's" ),
+		LIMEN_PROPERTY( bounced, "lightmaps.bounced", "its lightmaps hold bounced light; false: the GI adds the still world's over them" ),
 	} );
 	return table;
 }

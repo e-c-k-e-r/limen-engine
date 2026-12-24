@@ -135,6 +135,8 @@ bool limen::graph::release( limen::graph::Instance& instance ) {
 		if ( hold.token != 0 ) {
 			sounds = surfaces.giveBack( hold.token );
 			if ( scenery.fogOf == hold.token ) { scenery.fog = {}; scenery.fogOf = 0; }
+			if ( scenery.ambientOf == hold.token ) { scenery.ambient = { NAN, NAN, NAN }; scenery.ambientOf = 0; }
+			if ( scenery.bouncedOf == hold.token ) { scenery.bounced = true; scenery.bouncedOf = 0; }
 		}
 	#if !LIMEN_ENV_DREAMCAST
 		slices = limen::gi::dropSlices( home.getComponent<limen::gi::SceneGrid>(), hold.token );

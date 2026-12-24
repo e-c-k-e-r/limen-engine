@@ -49,7 +49,6 @@
 		"rt": { "lightClearance": 0.05 },
 		"light": {
 			"shadows": { "enabled": true, "samples": 4 },
-			"ambient": [ 0.55, 0.55, 0.6 ],
 			"exposure": 1.0,
 			"gamma": 1.0
 		}

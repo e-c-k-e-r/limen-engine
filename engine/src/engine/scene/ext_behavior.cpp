@@ -667,7 +667,13 @@ namespace {
 		}
 
 		limen::renderer::ViewSettings settings;
-		settings.ambient = metadata.light.ambient;
+		// ambient: a map's own (its sky's) while it is in, else the scene's
+		{
+			const auto& scenery = limen::graph::ofCurrentScene<limen::graph::Scenery>();
+			std::lock_guard<std::mutex> lock( *limen::graph::ofCurrentScene<limen::graph::Resources>().mutex );
+			settings.ambient = metadata.light.ambient;
+			if ( !limen::property::isUnset( scenery.ambient.x ) ) { settings.ambient.x = scenery.ambient.x; settings.ambient.y = scenery.ambient.y; settings.ambient.z = scenery.ambient.z; }
+		}
 		settings.exposure = metadata.light.exposure;
 		settings.gamma = metadata.light.gamma;
 		settings.fog.color = metadata.fog.color;

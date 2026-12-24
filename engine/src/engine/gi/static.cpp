@@ -421,7 +421,7 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 	pages[24] = bits( std::max( limen::scene::settings.gi.distance, 0.0f ) );
 	pages[22] = dynamicOn() ? 1u : 0u;
 	pages[21] = std::clamp( limen::scene::settings.gi.spread, 1u, 64u );
-	pages[17] = bits( std::clamp( limen::scene::settings.gi.lightmapped, 0.0f, 1.0f ) );
+	pages[17] = bits( grid.bounced ? std::clamp( limen::scene::settings.gi.lightmapped, 0.0f, 1.0f ) : 1.0f );
 	for ( uint32_t k = 0; k < GI_LATTICE_LEVELS; ++k ) pages[12 + k] = latticeOffset[k];
 	pages[16] = uint32_t( GI_HEADER_WORDS + cells );
 	for ( size_t b = 0; b < bricks.size(); ++b ) {

@@ -7,13 +7,9 @@ float ptOffset( float distance ) {
 	return 0.002 + 0.0002 * distance;
 }
 
-// light from nothing hit: scene ambient and the sky cube by `rt.skyLight`
+// light from nothing hit: scene ambient and the sky cube by `rt.skyLight` (a bake's too: a lightmap has its sky)
 float3 ptEnvironment( float3 direction ) {
-#if BAKE
-	float3 radiance = float3( 0 ); // (the scene's ambient is added to what is lit by a lightmap as it is drawn)
-#else
 	float3 radiance = ubo.settings.lighting.ambient.rgb;
-#endif
 	const int index = int( ubo.settings.lighting.indexSkybox );
 	if ( ubo.settings.rt.skyLight > 0.0 && 0 <= index && index < int( CUBEMAPS ) ) radiance += samplerCubemaps[index].SampleLevel( direction, 0 ).rgb * ubo.settings.rt.skyLight;
 	return radiance;
@@ -468,7 +464,6 @@ float3 ptRadiance( Ray ray, uint vertices, float distance, PtLobe previous, bool
 		const float3 emission = surfaceEmission;
 		const float share = followsLobe && max3( emission ) > 0.0 ? ptEmissionShare( previous, ray.direction, hit, segment ) : 1.0;
 		const bool lightmapped = surface.material.lightmapped;
-		const float3 ambient = surface.material.albedo.rgb * ubo.settings.lighting.ambient.rgb * surface.material.occlusion;
 		const float3 light = surface.light.rgb - emission * ( 1.0 - share );
 		const float3 contribution = throughput * ( light + ptDirect( lobe, P, distance, lightmapped ) );
 		radiance += contribution;
@@ -481,11 +476,8 @@ float3 ptRadiance( Ray ray, uint vertices, float distance, PtLobe previous, bool
 			if ( lit == base ) ptTailNext = luma( reflected );
 			if ( lit + 1 == vertices ) { ptTailEnd = reflected; ptTailPoint = P; ptTailNormal = N; ptTailWeight = throughput * lobe.diffuseWeight; ptTailHasEnd = true; }
 		}
-		// a lightmap ends the path, and shading adds the scene's ambient to it so add it here too
-		if ( lightmapped && ubo.settings.rt.lightmapsHaveGI != 0u ) {
-			radiance += throughput * ambient;
-			if ( max3( lobe.transmit ) <= 0.0 ) { ptTailEnded = true; break; }
-		}
+		// a lightmap ends the path (its ambient is in it)
+		if ( baked ) { ptTailEnded = true; break; }
 		// the last place of a path goes on only by chance, made up for in the weight
 		if ( max3( lobe.transmit ) <= 0.0 && lit + 1 >= vertices ) {
 			const float tail = ubo.settings.rt.tail;

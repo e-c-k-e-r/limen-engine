@@ -159,6 +159,10 @@ namespace limen {
 			limen::stl::string sky;
 			struct { pod::Vector3f distance = {}, color = { 1, 1, 1 }; } fog;
 			uint32_t fogOf = 0;
+			pod::Vector3f ambient = { NAN, NAN, NAN }; // `sky.ambient`, a map's sky's light, over the scene's `light.ambient` while it is in; unset: the scene's
+			uint32_t ambientOf = 0;
+			bool bounced = true; // its lightmaps hold bounced light; false: the GI adds the still world's over them
+			uint32_t bouncedOf = 0;
 			static const limen::property::Table& properties();
 		};
 
