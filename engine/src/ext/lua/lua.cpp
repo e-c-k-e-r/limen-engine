@@ -313,7 +313,7 @@ namespace binds {
 			std::sort( files.begin(), files.end() );
 			files.erase( std::unique( files.begin(), files.end() ), files.end() );
 			sol::table table = ext::lua::createTable();
-			for ( const auto& file : files ) table.add( file );
+			for ( size_t i = 0; i < files.size(); ++i ) table.raw_set( (int) i + 1, files[i] ); // (by index: Sol's add is luaL_ref, whose free list Lua 5.4.3+ keeps in the table, a number at [3])
 			return table;
 		};
 	}
@@ -377,6 +377,7 @@ namespace binds {
 		sol::table declared() {
 			static const char* applies[] = { "live", "view", "renderer", "launch" };
 			sol::table list = ext::lua::createTable();
+			int at = 0;
 			for ( const auto* setting : limen::settings::declared() ) {
 				sol::table entry = ext::lua::createTable();
 				entry["name"] = setting->name;
@@ -384,7 +385,7 @@ namespace binds {
 				entry["apply"] = applies[(int) setting->apply];
 				entry["values"] = ::decodeNode( setting->values );
 				entry["backend"] = setting->backend;
-				list.add( entry );
+				list.raw_set( ++at, entry ); // (by index, as vfs.list: not Sol's add)
 			}
 			return list;
 		}
@@ -641,7 +642,7 @@ void ext::lua::initialize() {
 	}
 	run(main);
 }
-bool ext::lua::run( const limen::stl::string& s, bool safe ) {
+bool ext::lua::run( const limen::stl::string& s ) {
 	// is file
 	if ( limen::io::extension(s) == "lua" ) {
 		limen::stl::string resolved = limen::io::resolveURI(s);
@@ -656,29 +657,20 @@ bool ext::lua::run( const limen::stl::string& s, bool safe ) {
 			return false;
 		}
 
-		if ( safe ) {
-			sol::protected_function script = loaded;
-			auto result = script();
-			if ( !result.valid() ) {
-				sol::error err = result;
-				LIMEN_MSG_ERROR("{}", err.what());
-				return false;
-			}
-		} else {
-			sol::unsafe_function script = loaded;
-			script();
+		sol::protected_function script = loaded;
+		auto result = script();
+		if ( !result.valid() ) {
+			sol::error err = result;
+			LIMEN_MSG_ERROR("{}", err.what());
+			return false;
 		}
 	// is string with lua
 	} else {
-		if ( safe ) {
-			auto result = state.safe_script( s, sol::script_pass_on_error, sol::detail::default_chunk_name(), sol::load_mode::text );
-			if ( !result.valid() ) {
-				sol::error err = result;
-				LIMEN_MSG_ERROR("{}", err.what());
-				return false;
-			}
-		} else {
-			state.script( s, sol::detail::default_chunk_name(), sol::load_mode::text );
+		auto result = state.safe_script( s, sol::script_pass_on_error, sol::detail::default_chunk_name(), sol::load_mode::text );
+		if ( !result.valid() ) {
+			sol::error err = result;
+			LIMEN_MSG_ERROR("{}", err.what());
+			return false;
 		}
 	}
 	return true;
@@ -695,7 +687,7 @@ void ext::lua::script( const limen::stl::string& filename, ext::lua::Script& scr
 	script.file = filename;
 	script.env = sol::environment( ext::lua::state, sol::create, ext::lua::state.globals() );
 }
-bool ext::lua::run( const ext::lua::Script& s, bool safe ) {
+bool ext::lua::run( const ext::lua::Script& s ) {
 	// is file
 	if ( limen::io::extension(s.file) == "lua" ) {
 		limen::stl::string resolved = limen::io::resolveURI(s.file);
@@ -714,28 +706,19 @@ bool ext::lua::run( const ext::lua::Script& s, bool safe ) {
 
 		s.env.set_on(script);
 
-		if ( safe ) {
-			auto result = script();
-			if ( !result.valid() ) {
-				sol::error err = result;
-				LIMEN_MSG_ERROR("{}", err.what());
-				return false;
-			}
-		} else {
-			sol::unsafe_function unsafe_script = script;
-			unsafe_script();
+		auto result = script();
+		if ( !result.valid() ) {
+			sol::error err = result;
+			LIMEN_MSG_ERROR("{}", err.what());
+			return false;
 		}
 	// is string with lua
 	} else {
-		if ( safe ) {
-			auto result = state.safe_script( s.file, s.env, sol::script_pass_on_error, sol::detail::default_chunk_name(), sol::load_mode::text );
-			if ( !result.valid() ) {
-				sol::error err = result;
-				LIMEN_MSG_ERROR("{}", err.what());
-				return false;
-			}
-		} else {
-			state.script( s.file, s.env, sol::detail::default_chunk_name(), sol::load_mode::text );
+		auto result = state.safe_script( s.file, s.env, sol::script_pass_on_error, sol::detail::default_chunk_name(), sol::load_mode::text );
+		if ( !result.valid() ) {
+			sol::error err = result;
+			LIMEN_MSG_ERROR("{}", err.what());
+			return false;
 		}
 	}
 	return true;

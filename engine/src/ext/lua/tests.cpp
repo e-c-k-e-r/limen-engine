@@ -53,7 +53,7 @@ TEST(Lua_AScriptHasNoWayToNativeCode, {
 	// what the engine runs (a script file, a description's code) is text too
 	sol::object out;
 	EXPECT_TRUE( run( "return string.dump( function() return 7 end )", &out ) && out.is<limen::stl::string>() );
-	EXPECT_FALSE( ext::lua::run( out.as<limen::stl::string>(), true ) ); // (an error said: refused)
+	EXPECT_FALSE( ext::lua::run( out.as<limen::stl::string>() ) ); // (an error said: refused)
 })
 
 // a hook's payload crosses to and from a script by its property table: a script's handler is given a plain table and what it writes there reaches
@@ -156,5 +156,20 @@ TEST(Lua_BeforeMainHandlesCanBeDroppedBeforeTheyRun, {
 
 TEST(Lua_TheAddonTableListsAndControlsAddons, {
 	EXPECT_TRUE( yes( "return type(addon) == 'table' and type(addon.list()) == 'table' and addon.refresh() == nil and addon.enabled('zz_no_such_addon') == false and addon.load('zz_no_such_addon') == false" ) );
+})
+
+// a script with an error, run as it loads, is refused, and a callback's error is logged: the program goes on (the Dreamcast's ran both
+// unprotected, and an error was its end)
+TEST(Lua_AnErrorIsLoggedNotFatal, {
+	EXPECT_FALSE( ext::lua::run( "local t = nil; return t.field" ) );
+	EXPECT_TRUE( yes( "hook.add( 'zz:Lua.Fails', function() local t = nil; return t.field end ); hook.call( 'zz:Lua.Fails', {} ); return true" ) );
+	EXPECT_TRUE( yes( "return 1 + 1 == 2" ) );
+})
+
+// the lists made for scripts are sequences of what they list, nothing else in them (Sol's add, luaL_ref, kept its free list in the table: a
+// number among the Dreamcast's settings, its Settings menu an error)
+TEST(Lua_ListsAreSequencesOfWhatTheyList, {
+	EXPECT_TRUE( yes( "local d = settings.declared(); if #d == 0 then return false end; local n = 0; for k, v in pairs( d ) do n = n + 1; if type( k ) ~= 'number' or type( v ) ~= 'table' or type( v.name ) ~= 'string' then return false end end; return n == #d" ) );
+	EXPECT_TRUE( yes( "local l = vfs.list( 'data://configs/', 'json' ); if #l == 0 then return false end; local n = 0; for k, v in pairs( l ) do n = n + 1; if type( k ) ~= 'number' or type( v ) ~= 'string' then return false end end; return n == #l" ) );
 })
 #endif

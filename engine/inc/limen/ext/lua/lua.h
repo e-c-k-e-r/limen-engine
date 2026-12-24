@@ -13,13 +13,12 @@
 	#define SOL_NO_EXCEPTIONS 1
 #endif
 
-#if LIMEN_ENV_DREAMCAST
-	#define SOL_NO_THREAD_LOCAL 1
-	#define LIMEN_LUA_PCALLS 0
-#else
+#if !LIMEN_ENV_DREAMCAST
 	#define SOL_ALL_SAFETIES_ON 1
-	#define LIMEN_LUA_PCALLS 1
 #endif
+// a callback's error is logged and the program goes on: called protected (lua_pcall) everywhere, the Dreamcast's too, whose Lua longjmps (it
+// was unprotected there for the call's cost, c9448f9b, and a script's error was the end of it); 0 calls them unprotected
+#define LIMEN_LUA_PCALLS 1
 
 #if LIMEN_LUA_PCALLS
 	#define LUA_FUN sol::protected_function
@@ -73,12 +72,13 @@ namespace ext {
 		size_t LIMEN_API onBeforeMain( const std::function<void()>& function, const std::function<void()>& undo = {} );
 		bool LIMEN_API offBeforeMain( size_t );
 		
-		bool LIMEN_API run( const limen::stl::string&, bool = LIMEN_LUA_PCALLS );
+		// a script run as it loads, protected: an error is logged and it is refused, not the end of the program
+		bool LIMEN_API run( const limen::stl::string& );
 		
 		ext::lua::Script LIMEN_API script( const limen::stl::string& );
 		void LIMEN_API script( const limen::stl::string&, ext::lua::Script& );
 		
-		bool LIMEN_API run( const ext::lua::Script&, bool = LIMEN_LUA_PCALLS );
+		bool LIMEN_API run( const ext::lua::Script& );
 
 		sol::table createTable();
 		limen::stl::string sanitize( const limen::stl::string& dirty, int index = -1 );
