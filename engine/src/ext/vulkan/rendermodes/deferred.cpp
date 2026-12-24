@@ -132,7 +132,7 @@ namespace {
 			{ "materials", A::MATERIALS, NULL }, { "textures", A::TEXTURES, NULL }, { "lights", A::LIGHTS, NULL }, { "joints", A::JOINTS, NULL }, { "jointsPrevious", A::JOINTS_PREVIOUS, NULL },
 			{ "giPages", A::GI_PAGES, NULL }, { "giVoxels", A::GI_VOXELS, NULL }, { "giRadiance", A::GI_RADIANCE, NULL }, { "giLattice", A::GI_LATTICE, NULL }, { "giSurface", A::GI_SURFACE, NULL },
 			{ "giCascades", A::GI_CASCADES, NULL }, { "giDynDraws", A::GI_DYN_DRAWS, NULL }, { "giDynamic", A::GI_DYNAMIC, NULL }, { "giDynRadiance", A::GI_DYN_RADIANCE, NULL },
-			{ "giScreen", A::COUNT, &mode.gi.screen }, { "giLightMask", A::GI_LIGHT_MASK, NULL },
+			{ "giScreen", A::COUNT, &mode.gi.screen }, { "giHistory", A::COUNT, &mode.gi.history }, { "giLightMask", A::GI_LIGHT_MASK, NULL },
 			{ "ptHistory", A::COUNT, &mode.pt.history }, { "ptTemporal", A::COUNT, &mode.pt.temporal }, { "ptAux", A::COUNT, &mode.pt.aux }, { "ptEmitters", A::PT_EMITTERS, NULL },
 			{ "ptSparse", A::COUNT, &mode.pt.sparse }, { "ptSpecular", A::COUNT, &mode.pt.specular },
 		};
@@ -213,7 +213,7 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 	{
 		// its frame-sized buffers: nothing until the frame's size asks for them (a few zeros: what reads them reads none)
 		static const uint32_t nothing[32] = {};
-		for ( auto* buffer : { &this->gi.screen, &this->pt.history, &this->pt.temporal, &this->pt.filter, &this->pt.aux, &this->pt.sparse, &this->pt.specular } ) {
+		for ( auto* buffer : { &this->gi.screen, &this->gi.history, &this->pt.history, &this->pt.temporal, &this->pt.filter, &this->pt.aux, &this->pt.sparse, &this->pt.specular } ) {
 			if ( !buffer->buffer ) buffer->initialize( (const void*) nothing, sizeof( nothing ), ext::vulkan::enums::Buffer::STORAGE );
 		}
 	}
@@ -998,6 +998,10 @@ void ext::vulkan::DeferredRenderMode::tick() {
 	if ( limen::gi::screenOn() && this->gi.screen.buffer ) {
 		if ( this->gi.screen.update( nullptr, VkDeviceSize( ( width + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor() ) * VkDeviceSize( ( height + limen::gi::screenFactor() - 1 ) / limen::gi::screenFactor() ) * 16 ) ) rebuild = true;
 	}
+	// what reflections find on the frame: each pixel's colour and depth, two frames of 8 bytes
+	if ( limen::scene::settings.gi.enabled && ext::vulkan::settings::msaa <= 1 && this->gi.history.buffer ) {
+		if ( this->gi.history.update( nullptr, VkDeviceSize( width ) * VkDeviceSize( height ) * VkDeviceSize( metadata.eyes ) * 16 ) ) rebuild = true;
+	}
 
 	// path history of a still view (`rt.accumulate`): a float per channel per pixel kept across frames, a buffer not an image since render target images are cleared each frame
 	// a larger frame is a new buffer, shaders are bound again
@@ -1128,7 +1132,7 @@ void ext::vulkan::DeferredRenderMode::destroy() {
 	// cleanup
 	this->postprocesses.depthPyramid.atomicCounter.destroy(false);
 	this->postprocesses.dof.focus.destroy(false);
-	for ( auto* buffer : { &this->gi.screen, &this->pt.history, &this->pt.temporal, &this->pt.filter, &this->pt.aux, &this->pt.sparse, &this->pt.specular } ) buffer->destroy(false);
+	for ( auto* buffer : { &this->gi.screen, &this->gi.history, &this->pt.history, &this->pt.temporal, &this->pt.filter, &this->pt.aux, &this->pt.sparse, &this->pt.specular } ) buffer->destroy(false);
 	this->depthPyramid.destroy(false);
 
 	for ( auto* views : { &this->postprocesses.bloom.viewsUp, &this->postprocesses.dof.viewsUp } ) {

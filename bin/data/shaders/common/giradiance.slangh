@@ -190,17 +190,18 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	lightMaskBase = LIGHT_NO_MASK;
 	if ( surface.material.lightmapped ) {
 		const float3 F0 = lerp( float3( 0.04 ), albedo, metallic );
-		surface.light.rgb += ( float3( 1.0 ) - F0 ) * ( 1.0 - metallic ) * albedo * baked;
+		surface.light.rgb += ( ( float3( 1.0 ) - F0 ) * ( 1.0 - metallic ) + metallic ) * albedo * baked; // (a metal's share as it comes, see below)
 	}
 	const float feedback = asfloat( giPages[20] );
 	float4 bounce = float4( 0 );
-	const bool coned = metallic < 1.0 && !surface.material.lightmapped && ( feedback > 0.0 || any( ubo.settings.lighting.ambient.rgb > 0.0 ) );
+	// (a metal's too: what a smooth one sends a way is what comes to it from the mirror of it, which over the ways is what comes to it, tinted, as its direct light is; black, a metal reflected is a hole)
+	const bool coned = !surface.material.lightmapped && ( feedback > 0.0 || any( ubo.settings.lighting.ambient.rgb > 0.0 ) );
 	if ( coned ) {
 		giConeKeepsOffSurfaces = kind == 0u;
 		bounce = giBounceCones( world + normal * ( voxelSize * 1.5 ), normal );
 	}
 	surface.light.rgb += albedo * ubo.settings.lighting.ambient.rgb * ( coned ? saturate( 1.0 - bounce.a ) : 1.0 );
-	if ( coned && feedback > 0.0 ) surface.light.rgb += albedo * ( 1.0 - metallic ) * bounce.rgb * feedback;
+	if ( coned && feedback > 0.0 ) surface.light.rgb += albedo * bounce.rgb * feedback;
 	// clamp to what the cones can use, a voxel next to a light overflows half floats
 	float3 radiance = surface.light.rgb + emissive;
 	radiance = any( isnan( radiance ) ) ? float3( 0 ) : clamp( radiance, float3( 0 ), float3( GI_MAX_RADIANCE ) );
@@ -1407,12 +1408,14 @@ float4 giProxyCone( float3 p, float width ) {
 // cone through the grid front to back, level matches the cone width
 static bool giConeKeepsOffSurfaces = false;
 static bool giConeSeesShapes = true;
+// its start dithered by pixel: light that is smoothed after (a pixel's reflection is not: the dither is a pattern on it)
+static bool giConeDithers = true;
 float4 giConeTrace( float3 origin, float3 direction, float aperture, float maxDistance, float3 normal, bool staticWorld ) {
 	if ( !staticWorld && !( giConeSeesShapes && ubo.settings.proxies.count != 0u ) ) return float4( 0 );
 	const float voxelSize = giStaticVoxelSize(), brickSize = giStaticBrickSize();
 	const float3 lo = float3( giStaticCellMin() ) * brickSize, hi = float3( giStaticCellMin() + int3( giStaticDims() ) ) * brickSize;
 	const float coefficient = 2.0 * tan( aperture * 0.5 );
-	float t = voxelSize * 1.5 + voxelSize * 0.25 * interleavedGradientNoise( float2( globalInvocationID.xy ) );
+	float t = voxelSize * 1.5 + ( giConeDithers ? voxelSize * 0.25 * interleavedGradientNoise( float2( globalInvocationID.xy ) ) : voxelSize * 0.125 );
 	float3 color = float3( 0 );
 	float alpha = 0.0;
 	for ( uint i = 0; i < 64u && alpha < 0.95 && t < maxDistance; ++i ) {
@@ -1436,15 +1439,19 @@ float4 giConeTrace( float3 origin, float3 direction, float aperture, float maxDi
 		if ( staticWorld ) {
 			float4 s = giRadianceSmooth( p, level );
 			if ( blend > 0.25 ) {
+				// (undithered, the level above from nothing at a quarter, or its step from none to a quarter is a ring)
+				const float toward = giConeDithers ? blend : ( blend - 0.25 ) / 0.75;
 				const float4 above = giRadianceSmooth( p, level + 1u );
-				const float a = lerp( s.a, above.a, blend );
-				s = float4( a > 0.0 ? lerp( s.rgb * s.a, above.rgb * above.a, blend ) / a : float3( 0 ), a );
+				const float a = lerp( s.a, above.a, toward );
+				s = float4( a > 0.0 ? lerp( s.rgb * s.a, above.rgb * above.a, toward ) / a : float3( 0 ), a );
 			}
 			color += ( 1.0 - alpha ) * s.rgb * s.a;
 			alpha += ( 1.0 - alpha ) * s.a;
 		}
 		t += max( width * 0.7, voxelSize * 0.5 );
 	}
+	// (undithered, a cone that stopped as it was all but covered is the rest of the way what it met, or where it stops is a ring)
+	if ( !giConeDithers && alpha >= 0.95 ) return float4( color / alpha, 1.0 );
 	return float4( color, alpha );
 }
 
@@ -1498,7 +1505,9 @@ float3 giReflectedRadiance( float3 origin, float3 R, float3 N, float roughness )
 		traced = ray.rgb + ( 1.0 - ray.a ) * giSkyRadiance( R, roughness );
 	}
 	if ( blend > 0.0 ) {
+		giConeDithers = false;
 		const float4 c = giConeTrace( origin, R, clamp( tan( PI * 0.5 * roughness ), 0.0174533, PI ), 96.0, N, true );
+		giConeDithers = true;
 		cone = c.rgb + ( 1.0 - c.a ) * giSkyRadiance( R, roughness );
 	}
 	return lerp( traced, cone, blend );
@@ -1621,6 +1630,115 @@ bool giScreenSample( float3 P, float3 N, out float4 result, bool bounce ) {
 #endif
 }
 
+#if !MULTISAMPLING
+// the frame's lit colours with their depths (giHistory): two frames, this one's written as the last one's is read
+uint giHistoryAt( uint2 pixel, uint layer, bool last ) {
+	uint width, height, layers;
+	imageColor.GetDimensions( width, height, layers );
+	const uint half_ = ( ( ubo.settings.proxies.lightTick & 1u ) != 0u ) != last ? 1u : 0u;
+	return pixel.x + width * ( pixel.y + height * ( layer + layers * half_ ) );
+}
+void giHistoryWrite( float3 color ) {
+	const uint2 size = uint2( imageSizeXY( imageColor ) );
+	if ( globalInvocationID.x >= size.x || globalInvocationID.y >= size.y ) return;
+	const float3 c = any( isnan( color ) ) || any( isinf( color ) ) ? float3( 0 ) : min( color, float3( 60000.0 ) );
+	giHistory[giHistoryAt( globalInvocationID.xy, globalInvocationID.z, false )] = uint2( f32tof16( c.r ) | ( f32tof16( c.g ) << 16 ), f32tof16( c.b ) | ( f32tof16( pixelDepth ) << 16 ) );
+}
+// eye distance of a depth (reverse z), from the projection: none for the sky's
+float giLinearDepth( float depth, uint pass ) {
+	const float4 e = mul( ubo.eyes[pass].iProjection, float4( 0.0, 0.0, depth, 1.0 ) );
+	return abs( e.z ) / max( abs( e.w ), 1.0e-12 );
+}
+// what a ray from P along R meets on the frame, its colour as last frame lit it; confidence 0 where it leaves the frame or goes behind what is drawn,
+// less toward the frame's edges and for a rougher lobe (the cone's)
+float3 giScreenReflection( float3 P, float3 N, float3 R, float roughness, out float confidence ) {
+	confidence = 0.0;
+	const float rough = 1.0 - smoothstep( 0.25, 0.5, roughness );
+	if ( rough <= 0.0 || pixelDepth <= 0.0 ) return float3( 0 );
+	const uint pass = surface.pass;
+	const uint2 size = uint2( imageSizeXY( imageColor ) );
+	const float4x4 viewProjection = ubo.eyes[pass].model;
+	// in clip space from just off the surface, as far as 64 m or as near the eye as a tenth of where it starts
+	const float4 c0 = mul( viewProjection, float4( P + N * 0.02, 1.0 ) );
+	const float4 dc = mul( viewProjection, float4( R, 0.0 ) );
+	if ( c0.w <= 1.0e-3 ) return float3( 0 );
+	float reach = 64.0;
+	if ( dc.w < 0.0 ) reach = min( reach, -0.9 * c0.w / dc.w );
+	const float4 c1 = c0 + dc * reach;
+	const float3 n0 = c0.xyz / c0.w, n1 = c1.xyz / c1.w;
+	// as far as it stays on the frame: its place on the frame, its depth and its inverse distance go linearly with t
+	float end = 1.0;
+	const float2 d = n1.xy - n0.xy;
+	[unroll] for ( uint k = 0; k < 2u; ++k ) {
+		if ( d[k] > 1.0e-6 ) end = min( end, ( 1.0 - n0[k] ) / d[k] );
+		else if ( d[k] < -1.0e-6 ) end = min( end, ( -1.0 - n0[k] ) / d[k] );
+	}
+	const float pixels = max( abs( d.x ) * float( size.x ), abs( d.y ) * float( size.y ) ) * 0.5 * end;
+	if ( pixels < 3.0 ) return float3( 0 );
+	const uint steps = uint( clamp( pixels / 4.0, 8.0, 48.0 ) );
+	const float inverse0 = 1.0 / c0.w, inverse1 = 1.0 / c1.w;
+	float before = 2.0 / pixels * end, t = before;
+	float lastRay = 1.0 / lerp( inverse0, inverse1, t ), lastScene = lastRay;
+	bool met = false;
+	[loop] for ( uint i = 1u; i <= steps && !met; ++i ) {
+		t = end * float( i ) / float( steps );
+		const float3 n = lerp( n0, n1, t );
+		const int2 pixel = int2( ( n.xy * 0.5 + 0.5 ) * float2( size ) );
+		const float scene = samplerDepth.Load( int4( clamp( pixel, int2( 0 ), int2( size ) - 1 ), pass, 0 ) ).r;
+		const float rayW = 1.0 / lerp( inverse0, inverse1, t ), sceneW = giLinearDepth( scene, pass );
+		// behind what is drawn by no more than the step went: it crossed it (a grazing ray and a floor that falls away both go far in a step), else it went behind something and may come out again
+		if ( rayW <= sceneW ) before = t;
+		else if ( rayW - sceneW < 0.1 + 0.01 * sceneW + abs( rayW - lastRay ) + abs( sceneW - lastScene ) ) met = true;
+		lastRay = rayW; lastScene = sceneW;
+	}
+	if ( !met ) return float3( 0 );
+	// to where it crosses what is drawn, which is a crossing only if it meets the depth there (not the edge of something it passed behind)
+	float lo = before, hi = t, apart = 0.0;
+	[unroll] for ( uint k = 0; k < 6u; ++k ) {
+		const float mid = 0.5 * ( lo + hi );
+		const float3 n = lerp( n0, n1, mid );
+		const int2 pixel = clamp( int2( ( n.xy * 0.5 + 0.5 ) * float2( size ) ), int2( 0 ), int2( size ) - 1 );
+		const float rayW = 1.0 / lerp( inverse0, inverse1, mid ), sceneW = giLinearDepth( samplerDepth.Load( int4( pixel, pass, 0 ) ).r, pass );
+		if ( rayW > sceneW ) { hi = mid; apart = rayW - sceneW; } else lo = mid;
+	}
+	const float3 n = lerp( n0, n1, hi );
+	const int2 pixel = clamp( int2( ( n.xy * 0.5 + 0.5 ) * float2( size ) ), int2( 0 ), int2( size ) - 1 );
+	if ( apart > 0.1 + 0.01 * giLinearDepth( samplerDepth.Load( int4( pixel, pass, 0 ) ).r, pass ) + abs( 1.0 / lerp( inverse0, inverse1, hi ) - 1.0 / lerp( inverse0, inverse1, lo ) ) * 4.0 ) return float3( 0 );
+	// something drawn of the world (not the sky's room) is there
+	const uint2 id = samplerId.Load( int4( pixel, pass, 0 ) ).xy;
+	if ( id.x == 0u || id.y == 0u ) return float3( 0 );
+	const Instance instance = instances[min( id.y - 1u, instances.getCount() - 1u )];
+	if ( objects[instance.objectID].flags.x != 0u ) return float3( 0 );
+	// where that is, and where it was on last frame's
+	const float depth = samplerDepth.Load( int4( pixel, pass, 0 ) ).r;
+	const float2 ndc = ( float2( pixel ) + 0.5 ) / float2( size ) * 2.0 - 1.0;
+	float4 eye = mul( ubo.eyes[pass].iProjection, float4( ndc, depth, 1.0 ) );
+	eye /= eye.w;
+	const float3 world = mul( ubo.eyes[pass].iView, float4( eye.xyz, 1.0 ) ).xyz;
+	const float4 previous = mul( ubo.eyes[pass].previous, float4( world, 1.0 ) );
+	if ( previous.w <= 1.0e-3 ) return float3( 0 );
+	const float2 at = ( previous.xy / previous.w * 0.5 + 0.5 ) * float2( size ) - 0.5;
+	if ( any( at < -0.5 ) || any( at > float2( size ) - 0.5 ) ) return float3( 0 );
+	// last frame's texels about it that were of that surface (their depth), weighted; a rougher lobe a wider footprint
+	const float spread = min( roughness * 24.0, 6.0 );
+	float3 sum = float3( 0 );
+	float weight = 0.0;
+	[unroll] for ( uint k = 0; k < 4u; ++k ) {
+		const float2 offset = spread > 0.5 ? float2( ( k & 1u ) != 0u ? spread : -spread, ( k & 2u ) != 0u ? spread : -spread ) * 0.5 : float2( float( k & 1u ), float( k >> 1u ) ) - 0.5;
+		const int2 texel = clamp( int2( floor( at + offset + 0.5 ) ), int2( 0 ), int2( size ) - 1 );
+		const uint2 packed = giHistory[giHistoryAt( uint2( texel ), pass, true )];
+		const float w = f16tof32( packed.y >> 16 );
+		if ( !( w > 0.0 ) || abs( w - previous.w ) > 0.03 * previous.w + 0.05 ) continue;
+		sum += float3( f16tof32( packed.x & 0xFFFFu ), f16tof32( packed.x >> 16 ), f16tof32( packed.y & 0xFFFFu ) );
+		weight += 1.0;
+	}
+	if ( weight < 1.0 ) return float3( 0 );
+	const float2 edge = 1.0 - abs( n.xy );
+	confidence = rough * saturate( min( edge.x, edge.y ) / 0.1 ) * saturate( weight / 2.0 );
+	return sum / weight;
+}
+#endif
+
 // what the grid says about a surface: four cones about the normal, plus a mirror cone
 static bool giAmbientInstead = false;
 
@@ -1667,7 +1785,18 @@ GIResult giStaticGI() {
 	if ( specFactor > 0.0 ) {
 		float3 R = reflect( -V, N );
 		if ( dot( R, N ) < 0.0 ) R = normalize( R - 2.0 * dot( R, N ) * N );
-		indirectSpecular = float4( giReflectedRadiance( origin, R, N, surface.material.roughness ), 0.0 );
+		// off the surface as the cones are, less where that is inside what is beside it (the floor under a ball): a reflection traced from in there is black
+		float3 mirror = origin;
+		[unroll] for ( uint k = 1u; k < 3u && giStaticWorldDistance( mirror ) < 0.0; ++k ) mirror = P + N * ( giStaticVoxelSize() * ( 1.5 - 0.5 * float( k ) ) );
+		// what the frame shows of it, the grid's behind that
+		float shown = 0.0;
+	#if !MULTISAMPLING
+		const float3 screen = giScreenReflection( P, N, R, surface.material.roughness, shown );
+	#else
+		const float3 screen = float3( 0 );
+	#endif
+		const float3 traced = shown < 1.0 ? giReflectedRadiance( mirror, R, N, surface.material.roughness ) : float3( 0 );
+		indirectSpecular = float4( lerp( traced, screen, shown ), 0.0 );
 	}
 
 	const float NdotV = max( dot( N, V ), 0.0 );

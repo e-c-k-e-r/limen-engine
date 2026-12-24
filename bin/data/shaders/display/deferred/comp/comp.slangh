@@ -151,6 +151,10 @@ struct BakeTile {
 [[vk::binding(37, 0)]] RWStructuredBuffer<uint4> giScreen;
 // which of the lights can be seen from each voxel of the grid (common/lightmasks.slangh)
 [[vk::binding(38, 0)]] RWStructuredBuffer<uint> giLightMask;
+#if !MULTISAMPLING
+// each pixel's lit colour and depth, the last two frames, for the reflections that find it (giScreenReflection)
+[[vk::binding(45, 0)]] RWStructuredBuffer<uint2> giHistory;
+#endif
 #endif
 
 
@@ -170,8 +174,9 @@ struct BakeTile {
 	static bool giAmbientInstead = false;
 	void giDynBegin() {}
 #endif
-// camera distance of the pixel's surface last frame
+// camera distance of the pixel's surface last frame, and this frame
 static float pixelPreviousDepth = 0.0;
+static float pixelDepth = 0.0;
 // draws that glow, for ptEmitterSample: count, total weight, then per draw its instance, triangles, prior weight and own
 #if RT
 [[vk::binding(42, 0)]] StructuredBuffer<uint4> ptEmitters;
@@ -192,6 +197,9 @@ static bool USE_SKYBOX_ON_DIVERGENCE = false;
 
 
 void postProcess() {
+#if GI && !MULTISAMPLING
+	giHistoryWrite( surface.fragment.rgb );
+#endif
 #if GI && GI_DEBUG
 	if ( ubo.settings.mode.type == UBO_RENDER_MODE_GI_STATIC && int( ubo.settings.mode.parameters.x ) == 8 ) giReflectionDebug();
 	if ( ubo.settings.mode.type == UBO_RENDER_MODE_GI_STATIC && int( ubo.settings.mode.parameters.x ) == 12 ) giDynDebug();
@@ -413,6 +421,7 @@ void populateSurface() {
 		float4 pNDC = mul(ubo.eyes[surface.pass].previous, previousWorld);
 		float4 cNDC = mul(ubo.eyes[surface.pass].model, float4(surface.position.world, 1));
 		pixelPreviousDepth = pNDC.w;
+		pixelDepth = drawn && surface.object.flags.x == 0 ? cNDC.w : 0.0; // (none: nothing, or the sky's room, which its own eye sees)
 		pNDC /= pNDC.w;
 		cNDC /= cNDC.w;
 
@@ -529,13 +538,23 @@ void indirectLighting() {
 		giAccumulate( gi, field );
 	}
 #endif
-	// what none of them covers reflects its probe, which stands for the light about it
-	if ( gi.weight <= 0.0 && surfaceProbe >= 0 && surface.material.roughness < 1.0 ) {
-		GIResult reflected = giNothing();
-		reflected.weight = 1.0;
-		reflected.specular = probeSpecular( surface.position.world, surface.normal.world, normalize( surface.ray.origin - surface.position.world ) ) * surface.material.occlusion;
-		giAccumulate( gi, reflected );
-		probeReflected = true;
+	// what none of them covers reflects what the frame shows of it (with the GI), else its probe, which stands for the light about it
+	if ( gi.weight <= 0.0 && surface.material.roughness < 1.0 ) {
+		const float3 P = surface.position.world, N = surface.normal.world, V = normalize( surface.ray.origin - P );
+		const float3 R = reflectionDirection( N, V );
+		float shown = 0.0;
+		float3 screen = float3( 0 );
+	#if GI && !MULTISAMPLING
+		screen = giScreenReflection( P, N, R, surface.material.roughness, shown );
+	#endif
+		if ( surfaceProbe >= 0 || shown > 0.0 ) {
+			const float3 F0 = lerp( float3( surface.material.f0 ), surface.material.albedo.rgb, surface.material.metallic );
+			GIResult reflected = giNothing();
+			reflected.weight = 1.0;
+			reflected.specular = lerp( probeRadiance( surfaceProbe, R, surface.material.roughness ) * surface.material.occlusion, screen, shown ) * reflectionWeight( F0, surface.material.roughness, max( dot( N, V ), 0.0 ) );
+			giAccumulate( gi, reflected );
+			probeReflected = surfaceProbe >= 0;
+		}
 	}
 	gi.specular *= surfaceReflects;
 	giApply( gi );

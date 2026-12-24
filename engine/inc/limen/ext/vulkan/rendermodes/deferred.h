@@ -16,7 +16,7 @@ namespace ext {
 			};
 			struct { Postprocess depthPyramid, bloom, dof; } postprocesses;
 			// what its GI and path tracer keep from frame to frame, the frame's size (grown at a resize): the view's own, not its scene's
-			struct { ext::vulkan::Buffer screen; } gi;
+			struct { ext::vulkan::Buffer screen, history; } gi; // history: each pixel's lit colour and depth, the last two frames, that reflections read
 			struct { ext::vulkan::Buffer history, temporal, filter, aux, sparse, specular; } pt;
 			ext::vulkan::Texture2D depthPyramid; // (the culling reads it, and an upscaler)
 			uint32_t scene = 0; // the renderer scene it draws (limen::renderer::SceneId: views.cpp's setScene)
