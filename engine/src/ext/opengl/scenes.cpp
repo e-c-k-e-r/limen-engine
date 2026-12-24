@@ -87,6 +87,8 @@ bool ext::opengl::uploadArray( limen::renderer::SceneId id, limen::renderer::Sce
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) return false;
 	auto& buffer = scene->arrays[(size_t) array];
+	// draws are recorded with their material's colour and texture: recorded again for a change of them (an animated texture's frame)
+	if ( array == limen::renderer::SceneArray::MATERIALS || array == limen::renderer::SceneArray::TEXTURES ) ext::opengl::states::rebuild = true;
 	if ( changed.empty() ) return buffer.update( data, bytes );
 	static thread_local limen::stl::vector<std::pair<size_t, size_t>> ranges;
 	ranges.clear();

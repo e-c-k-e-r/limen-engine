@@ -1,4 +1,5 @@
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/engine/graph/spawn.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/gi/static.h>
@@ -163,8 +164,8 @@ void limen::graph::reload( limen::Object& root ) {
 
 	const auto slots = limen::graph::textureSlots( resources );
 	int drawLevel = 0;
-	auto registerTexture = [&](int32_t texturePlace, bool isSRGB, bool visible, int32_t nodeIndex, bool cube = false) {
-		const auto imageKey = limen::graph::imageOf( resources, slots, texturePlace, cube );
+	const auto& animations = limen::graph::ofHolder<limen::graph::TextureAnimations>( root );
+	auto registerImage = [&]( const limen::stl::string& imageKey, bool isSRGB, bool visible, int32_t nodeIndex, bool cube ) {
 		if ( imageKey.empty() ) return;
 		auto found = resources.images.map.find( imageKey );
 		if ( found == resources.images.map.end() ) return;
@@ -175,6 +176,12 @@ void limen::graph::reload( limen::Object& root ) {
 		desc.layers = found->second.kind == limen::renderer::TextureKind::CUBE ? 6 : 1;
 		desc.cube = desc.cube || cube;
 		textureDeps[imageKey].emplace_back(nodeIndex);
+	};
+	auto registerTexture = [&](int32_t texturePlace, bool isSRGB, bool visible, int32_t nodeIndex, bool cube = false) {
+		registerImage( limen::graph::imageOf( resources, slots, texturePlace, cube ), isSRGB, visible, nodeIndex, cube );
+		// an animated one's frames, each shown in turn
+		if ( cube || texturePlace < 0 || texturePlace >= (int32_t) resources.textures.keys.size() ) return;
+		if ( const auto* animation = limen::graph::animationOf( animations, resources.textures.keys[texturePlace] ) ) for ( const auto& frame : animation->frames ) registerImage( frame, isSRGB, visible, nodeIndex, false );
 	};
 	auto registerDraw = [&](const pod::Primitive& primitive, bool visible, int32_t nodeIndex) {
 		registerTexture(primitive.instance.lightmapID, false, visible, nodeIndex);

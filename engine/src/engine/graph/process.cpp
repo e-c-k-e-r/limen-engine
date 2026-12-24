@@ -3,6 +3,7 @@
 #include <limen/engine/scene/settings.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/engine/graph/spawn.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/object/behaviors/graph.h>
@@ -397,6 +398,17 @@ static void buildModel( limen::graph::ImportContext& import ) {
 			textureDescriptors[texName].srgb = false;
 		}
 	}
+	// an animated texture's frames are uploaded as its own image is
+	{
+		limen::graph::TextureAnimations animations;
+		limen::description::load( limen::graph::layersOf( import ), limen::graph::TextureAnimations::properties(), &animations );
+		for ( const auto& animation : animations.list ) {
+			auto texture = resources.textures.map.find( animation.texture );
+			if ( texture == resources.textures.map.end() || texture->second.index < 0 || texture->second.index >= (int32_t) model.images.size() ) continue;
+			const auto own = textureDescriptors[model.images[texture->second.index]];
+			for ( const auto& frame : animation.frames ) textureDescriptors[frame] = own;
+		}
+	}
 
 	LIMEN_DEBUG_TIMER_MULTITRACE("Processing images...");
 	for ( size_t imageID = 0; imageID < model.images.size(); ++imageID ) {
@@ -620,6 +632,12 @@ void graphdetail::enterScene( limen::Object& root ) {
 		auto& scenery = limen::graph::ofHolder<limen::graph::Scenery>( root );
 		if ( !read.sky.empty() ) scenery.sky = read.sky;
 		if ( read.fog.distance.z > 0.0f ) { scenery.fog = read.fog; scenery.fogOf = limen::graph::tokenOf( root ); }
+	}
+	// its animated textures, played with the scene's
+	{
+		limen::graph::TextureAnimations read;
+		limen::description::load( limen::graph::layersOf( root ), limen::graph::TextureAnimations::properties(), &read );
+		if ( !read.list.empty() ) limen::graph::addAnimations( limen::graph::ofHolder<limen::graph::TextureAnimations>( root ), read );
 	}
 
 	// an export's waves are relative to its model

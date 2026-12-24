@@ -1,5 +1,6 @@
 // the console's `materials`: what each material draws with, and which have nothing
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/engine/scene/settings.h>
 #include <limen/engine/graph/residency.h>
 #include <limen/engine/scene/scene.h>
@@ -27,8 +28,15 @@ namespace {
 		auto it = resources.images.map.find( key );
 		if ( it == resources.images.map.end() ) { problem = true; return key + " (not in the registry)"; }
 		const auto size = it->second.data.size;
-		if ( it->second.data.pixels.empty() ) return key + where + " (no pixels here: not read, or streamed)";
-		return key + " " + std::to_string( size.x ) + "x" + std::to_string( size.y ) + where;
+		// an animated one's frames, its image the one it shows now
+		limen::stl::string animated;
+		if ( const auto* animation = limen::graph::animationOf( limen::graph::ofCurrentScene<limen::graph::TextureAnimations>(), resources.textures.keys[place] ) ) {
+			animated = FMT_FORMAT( " (animated: {} frames of {} s, {} to {}", animation->frames.size(), animation->seconds, animation->frames.front(), animation->frames.back() );
+			if ( animation->scroll.x != 0.0f || animation->scroll.y != 0.0f ) animated += FMT_FORMAT( ", scrolled {} {} a second", animation->scroll.x, animation->scroll.y );
+			animated += ")";
+		}
+		if ( it->second.data.pixels.empty() ) return key + where + " (no pixels here: not read, or streamed)" + animated;
+		return key + " " + std::to_string( size.x ) + "x" + std::to_string( size.y ) + where + animated;
 	}
 	// `materials draws <graph name part>`: material each draw of matching graphs is given
 	limen::stl::string draws( const limen::stl::string& filter ) {

@@ -1,5 +1,6 @@
 #include <limen/engine/description/description.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/thread/thread.h>
 #include <limen/utils/string/base64.h>
@@ -158,6 +159,20 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 	const limen::stl::string compressed = compression == "none" ? "bin" : compression; // buffers' extension
 
 	const bool materialsApart = !exporter.everything;
+	// a material an animated texture of which it draws stays the graph's, its frames being the graph's images
+	limen::stl::unordered_set<limen::stl::string> animated;
+	if ( materialsApart && model.imported ) {
+		limen::graph::TextureAnimations animations;
+		limen::description::load( { model.imported.get() }, limen::graph::TextureAnimations::properties(), &animations );
+		for ( const auto& animation : animations.list ) animated.insert( animation.texture );
+	}
+	const auto animates = [&]( const pod::Material& material ) {
+		for ( const auto& field : limen::graph::materialTextures() ) {
+			const int32_t index = material.*field.index;
+			if ( 0 <= index && index < (int32_t) model.textures.size() && animated.count( model.textures[index] ) ) return true;
+		}
+		return false;
+	};
 	const limen::stl::string shared = exporter.shared.ends_with( "/" ) ? exporter.shared : exporter.shared + "/";
 	const limen::stl::string materialsRoot = shared + "materials/";
 	// a separate material's pack path: its name as a path, a glTF one under its model's own path (scene://dev/world.glb's under scene/dev/world/), so two
@@ -276,6 +291,7 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 		for ( const auto& name : model.materials ) {
 			const auto path = materialPathOf( name );
 			const auto& material = resources.materials.map.at( name );
+			if ( animates( material ) ) continue;
 			for ( const auto& field : limen::graph::materialTextures() ) {
 				const char* slot = field.name;
 				const int32_t index = material.*field.index;
@@ -320,6 +336,7 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 			for ( size_t i = 0; i < model.materials.size(); ++i ) {
 				const auto path = materialPathOf( model.materials[i] );
 				const auto& material = resources.materials.map.at( model.materials[i] );
+				if ( animates( material ) ) { paths.emplace_back(); continue; }
 				limen::stl::vector<std::pair<limen::stl::string, const pod::Image*>> images;
 				for ( const auto& field : limen::graph::materialTextures() ) {
 					const char* slot = field.name;

@@ -1,5 +1,6 @@
 #include <limen/engine/description/description.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/engine/io/io.h>
 #include <limen/utils/renderer/backend.h>
 #include <limen/engine/gi/static.h>
@@ -1110,6 +1111,49 @@ TEST_WHEN(GraphCache_TwoModelsOfOneNameKeepTheirMaterialsApart, limen::unit_test
 	EXPECT_NEAR( a.second, 0.25f, 1.0e-6f ); // its own, not the other's written over it
 	EXPECT_NEAR( b.second, 0.75f, 1.0e-6f );
 	EXPECT_EQ( materialOf( "a", "out_c", 0.25f ).first, a.first ); // one model's, wherever its export goes
+})
+#endif
+// an animated texture's frames and how it plays are exported and read back; its material stays the graph's, with the frames, when others are apart
+#if !LIMEN_ENV_DREAMCAST
+TEST_WHEN(GraphExport_AnAnimatedTexturesFramesAndPlayAreReadBack, limen::unit_test::writable(), {
+	const limen::stl::string base = "user://cache/tests/graph-animated";
+	limen::io::mkdir( base );
+	GraphHolder written;
+	limen::graph::ownModel( written.import ).uri = base + "/model.gltf";
+	::plainly( written.import );
+	written.import.exporter.everything = false; written.import.exporter.shared = base;
+	limen::graph::ownModel( written.import ).images = { "screen", "screen_1", "screen_2", "wall" };
+	for ( size_t i = 0; i < 4; ++i ) {
+		limen::stl::vector<uint8_t> pixels( 4 * 4 * 4, (uint8_t) ( 50 * i ) );
+		limen::image::load( written.resources().images[written.import.model->images[i]].data, pixels, { 4, 4 }, 8, 4 );
+	}
+	limen::graph::ownModel( written.import ).textures = { "screen", "wall" };
+	written.resources().textures["screen"].index = 0;
+	written.resources().textures["wall"].index = 3;
+	limen::graph::ownModel( written.import ).materials = { "monitor", "plaster" };
+	written.resources().materials["monitor"].indexAlbedo = 0;
+	written.resources().materials["plaster"].indexAlbedo = 1;
+	ext::json::Value keys;
+	ext::json::decode( keys, limen::stl::string( R"({ "textures": { "animated": [ { "texture": "screen", "frames": [ "screen", "screen_1", "screen_2" ], "seconds": 0.5, "mode": "bounce" } ] } })" ) );
+	limen::graph::ownModel( written.import ).imported = limen::description::fromKeys( keys );
+	const auto path = ::saved( written.import );
+
+	GraphHolder read;
+	read.import.layers = { ::graphLayer( R"({ "storage": { "own": true } })" ) };
+	limen::graph::load( read.import, path );
+	const auto& model = *read.import.model;
+	for ( const char* frame : { "screen", "screen_1", "screen_2" } ) EXPECT_TRUE( std::find( model.images.begin(), model.images.end(), frame ) != model.images.end() );
+	EXPECT_TRUE( std::find( model.materials.begin(), model.materials.end(), "monitor" ) != model.materials.end() ); // not written apart
+	EXPECT_TRUE( std::find( model.materials.begin(), model.materials.end(), "plaster" ) == model.materials.end() ); // apart, by its path
+	limen::graph::TextureAnimations animations;
+	limen::description::load( limen::graph::layersOf( read.import ), limen::graph::TextureAnimations::properties(), &animations );
+	EXPECT_EQ( animations.list.size(), size_t(1) );
+	if ( animations.list.size() == 1 ) {
+		const auto& animation = animations.list[0];
+		EXPECT_TRUE( animation.texture == "screen" && animation.frames.size() == 3 && animation.frames[2] == "screen_2" );
+		EXPECT_NEAR( animation.seconds, 0.5f, 1.0e-6f );
+		EXPECT_EQ( animation.mode, (uint8_t) limen::graph::TextureAnimation::BOUNCE );
+	}
 })
 #endif
 // a skin shared by several nodes is written once per node, so its name repeats; it is read once, and the queued matrix read targets the kept one

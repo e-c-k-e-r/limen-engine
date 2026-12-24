@@ -505,7 +505,10 @@ void limen::renderer::setMaterials( SceneId id, const limen::stl::vector<pod::Ma
 void limen::renderer::setTextures( SceneId id, const limen::stl::vector<pod::Texture>& textures ) {
 	if ( !id ) return;
 	std::lock_guard<std::mutex> lock( ::mutex );
-	::scenes[id].textures = textures;
+	auto& s = ::scenes[id];
+	if ( s.textures.size() == textures.size() && ( textures.empty() || std::memcmp( s.textures.data(), textures.data(), textures.size() * sizeof(pod::Texture) ) == 0 ) ) return;
+	s.textures = textures;
+	s.materialsChanged = true; // (sent with the materials: an animated texture's frame)
 }
 
 bool limen::renderer::updateScene( SceneId id, bool emitters ) {

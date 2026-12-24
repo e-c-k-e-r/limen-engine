@@ -5,6 +5,7 @@
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/scene/behavior.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/gi/static.h>
 #include <limen/engine/scene/settings.h>
@@ -223,7 +224,7 @@ limen::Scene::Graph limen::Scene::getGraph() {
 
 namespace {
 	// after every entity's tick, each module on its scene components in order, under the registry lock from lightmaps to masks:
-	// GI grid follows the eye; changed lightmaps before the draws that read them; touched draws when stale; drawables' places and ambient light;
+	// GI grid follows the eye; changed lightmaps before the draws that read them; animated textures' frames; touched draws when stale; drawables' places and ambient light;
 	// the renderer scene; GI grid and movers when the draws were stale; masks; graphs woken to rebind a rebuilt array
 	void lateTick( limen::Scene& scene ) {
 	#if !LIMEN_ENV_DREAMCAST
@@ -240,6 +241,7 @@ namespace {
 			limen::graph::updateLightmaps( scene.getComponent<pod::LightLayers>(), resources );
 		#endif
 			const bool stale = drawn.stale;
+			if ( limen::graph::animateTextures( scene.getComponent<limen::graph::TextureAnimations>(), resources, limen::time::simulation::current ) && !stale ) limen::graph::sendTextures( drawn, resources );
 			if ( stale ) {
 				LIMEN_PROFILE_ZONE("graph tick: draws");
 				drawn.stale = false;
