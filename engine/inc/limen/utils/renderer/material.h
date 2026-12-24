@@ -64,7 +64,11 @@ namespace pod {
 		int32_t indexBlendAlbedo = -1;
 		int32_t indexBlendNormal = -1;
 		int32_t maskBlend = Mask::NONE;
-		int32_t padding = 0;
+		// UNLIT: takes no light (Source's UnlitGeneric, Dark's unlit and wholly self-lit): shows its colour, an emissive one its glow
+		struct Flags {
+			static constexpr int32_t UNLIT = 1;
+		};
+		int32_t flags = 0;
 	};
 
 	struct LIMEN_API Texture {

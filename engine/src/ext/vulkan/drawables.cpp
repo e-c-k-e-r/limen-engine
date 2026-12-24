@@ -163,6 +163,12 @@ namespace {
 			shader.aliasBuffer( "lights", ::arrayOf( d, A::LIGHTS ) );
 			shader.aliasBuffer( "objects", ::arrayOf( d, A::OBJECTS ) );
 			shader.aliasBuffer( "camera", ::arrayOf( d, A::CAMERA ) );
+			// the GI's, which the forward pass lights by as the deferred shading does
+			static const struct { const char* name; A array; } gi[] = {
+				{ "giPages", A::GI_PAGES }, { "giVoxels", A::GI_VOXELS }, { "giRadiance", A::GI_RADIANCE }, { "giLattice", A::GI_LATTICE }, { "giSurface", A::GI_SURFACE },
+				{ "giCascades", A::GI_CASCADES }, { "giDynDraws", A::GI_DYN_DRAWS }, { "giDynamic", A::GI_DYNAMIC }, { "giDynRadiance", A::GI_DYN_RADIANCE }, { "giLightMask", A::GI_LIGHT_MASK },
+			};
+			for ( const auto& array : gi ) shader.aliasBuffer( array.name, ::arrayOf( d, array.array ) );
 			if ( shader.hasUniform( "SceneTime" ) ) shader.aliasBuffer( "sceneTime", ::arrayOf( d, A::TIME ) );
 			if ( shader.hasUniform( "UBO" ) ) shader.aliasBuffer( "ubo", ext::vulkan::sceneSettings( d.scene ) );
 			shader.textures.clear();

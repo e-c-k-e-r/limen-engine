@@ -414,7 +414,7 @@ float3 decodeBarycentrics( float2 attributes ) {
 		attributes.y
 	);
 }
-#if DEFERRED_SAMPLING
+#if DEFERRED_SAMPLING || FORWARD
 // surface is a ray hit (path vertex), not a frame pixel: no neighbour derivatives, no eye reflection
 static bool surfaceIsHit = false;
 // its normal map bends its normal (a lightmap's texel's is not: what it keeps is the light about its face's own normal, the map's detail finer than its texels)
@@ -422,6 +422,8 @@ static bool surfaceMapsNormals = true;
 static float3 surfaceEmission = float3( 0 );
 static int surfaceProbe = -1;
 static float surfaceReflects = 1.0;
+// its material takes no light: its light is its colour (an emissive one's, its glow), the shading adds none to it
+static bool surfaceUnlit = false;
 void populateSurfaceMaterial() {
 	const Material material = materials[surface.instance.materialID >= materials.getCount() ? 0 : surface.instance.materialID];
 	surface.material.albedo = material.colorBase;
@@ -467,6 +469,8 @@ void populateSurfaceMaterial() {
 	}
 	surface.light.rgb *= maskOf( material, material.maskGlow, sampled );
 	surfaceEmission = surface.light.rgb;
+	surfaceUnlit = ( material.flags & MATERIAL_UNLIT ) != 0;
+	if ( surfaceUnlit && material.modeAlpha != 3 ) surface.light.rgb += surface.material.albedo.rgb;
 	// its cube map to reflect where nothing better is (common/reflection.slangh): its material's own, else its instance's probe; where it reflects
 	surfaceProbe = 0 <= material.indexCubemap ? material.indexCubemap : surface.instance.cubemapID;
 	surfaceReflects = maskOf( material, material.maskReflection, sampled );
@@ -512,8 +516,8 @@ void populateSurfaceMaterial() {
 		surface.normal.eye = normalize(mul(VIEW_MATRIX, float4(surface.normal.world, 0.0)).xyz);
 	}
 
-	// Light mapping (not while one is made: what a bake reads of it is not there yet)
-	if ( BAKE == 0 && ( bool(ubo.settings.lighting.useLightmaps)) && validTextureIndex( surface.instance.lightmapID ) ) {
+	// Light mapping (not while one is made: what a bake reads of it is not there yet; an unlit one takes none)
+	if ( BAKE == 0 && !surfaceUnlit && ( bool(ubo.settings.lighting.useLightmaps)) && validTextureIndex( surface.instance.lightmapID ) ) {
 		surface.material.lightmapped = true; // light.a > 0.001;
 		float4 light = decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) );
 
@@ -527,7 +531,7 @@ void populateSurfaceMaterial() {
 	}
 }
 #endif
-#if DEFERRED_SAMPLING
+#if DEFERRED_SAMPLING || FORWARD
 bool isValidAddress( uint64_t address ) {
 	return address != 0;
 }
@@ -543,7 +547,7 @@ uint4 uvec2_16x4( uint2 i ) {
 	return converted;
 }
 
-#if BUFFER_REFERENCE
+#if BUFFER_REFERENCE && DEFERRED_SAMPLING
 
 #if BARYCENTRIC_CALCULATE
 // where a sky pixel is: ray from the sky's camera against its triangle's plane, depth is cleared for it

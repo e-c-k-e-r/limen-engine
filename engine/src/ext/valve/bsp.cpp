@@ -1206,19 +1206,20 @@ namespace impl {
 		return mode;
 	}
 
-	// a brush model's faces by what draws them: the world, its 3d skybox, its water, and additive ones
-	// additive faces get a node of their own drawn forward: the deferred world adds nothing to what is behind it
+	// a brush model's faces by what draws them: the world, its 3d skybox, its water, and additive or translucent ones
+	// those get a node of their own drawn forward: the deferred world adds nothing to what is behind it, nor lets it through
 	void gatherModelFaces( limen::graph::ImportContext& import, impl::BspContext& context, int m, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
 		const auto& model = context.models[m];
 		const auto& graphModel = *import.model;
-		limen::stl::vector<int8_t> additive( m == 0 ? graphModel.materials.size() : 0, -1 ); // per material, read once; -1 not yet
+		limen::stl::vector<int8_t> forward( m == 0 ? graphModel.materials.size() : 0, -1 ); // per material, read once; -1 not yet
 		const auto added = [&]( size_t materialID ) {
-			if ( materialID >= additive.size() ) return false;
-			if ( additive[materialID] < 0 ) {
+			if ( materialID >= forward.size() ) return false;
+			if ( forward[materialID] < 0 ) {
 				const auto* vmt = context.vmtOf( graphModel.materials[materialID] );
-				additive[materialID] = vmt && impl::alphaModeOf( *vmt ) == pod::Material::AlphaMode::ADDITIVE;
+				const int32_t mode = vmt ? impl::alphaModeOf( *vmt ) : (int32_t) pod::Material::AlphaMode::OPAQUE;
+				forward[materialID] = mode == pod::Material::AlphaMode::ADDITIVE || mode == pod::Material::AlphaMode::BLEND;
 			}
-			return additive[materialID] == 1;
+			return forward[materialID] == 1;
 		};
 		for ( auto i = 0; i < model.numfaces; ++i ) {
 			const auto faceID = model.firstface + i;
@@ -1339,8 +1340,9 @@ namespace impl {
 			const auto base = name.substr( 0, name.size() - limen::stl::string( FULLBRIGHT ).size() );
 			auto material = resources.materials[base];
 			if ( auto found = surfaces.find( base ); found != surfaces.end() ) { const auto surface = found->second; surfaces[name] = surface; } // same footstep surface
-			// additive materials stay as they are
-			if ( material.modeAlpha != pod::Material::AlphaMode::ADDITIVE ) {
+			// additive materials stay as they are; a translucent one stays translucent, unlit (its colour over what is behind, by its alpha, as Source blends it)
+			if ( material.modeAlpha == pod::Material::AlphaMode::BLEND ) material.flags |= pod::Material::Flags::UNLIT;
+			else if ( material.modeAlpha != pod::Material::AlphaMode::ADDITIVE ) {
 				material.colorEmissive = { 1.0f, 1.0f, 1.0f, 1.0f };
 				material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
 			}
@@ -1653,7 +1655,7 @@ namespace impl {
 		if ( const auto& fog = context.skyFog; fog.enabled ) builder.set( "fog.enabled", true ).set( "fog.color", fog.color ).set( "fog.start", fog.start ).set( "fog.end", fog.end );
 	}
 
-	// the world's additive faces, lit by an atlas of their lightmaps like a brush model, as solid as the rest of the world
+	// the world's additive and translucent faces, lit by an atlas of their lightmaps like a brush model, as solid as the rest of the world
 	void compileAdded( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
 		auto& model = limen::graph::ownModel( import );
 		const limen::stl::string meshName = "model_0_added";
@@ -1661,6 +1663,7 @@ namespace impl {
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
 		impl::compileBrushModel( import, resources, context, "lightmap.model_0_added", faceLightmaps, addedMeshlets, mesh, primitives );
+		LIMEN_MSG_DEBUG_IN( Asset, "{} draws of the world are additive or translucent, drawn forward", primitives.size() );
 		const auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = (int32_t) ( model.meshes.size() - 1 );
@@ -2492,6 +2495,9 @@ namespace impl {
 				material.factorRoughness = std::min(material.factorRoughness, 0.5f);
 			}
 			material.modeAlpha = impl::alphaModeOf( vmt );
+			// UnlitGeneric is drawn as its colour, whatever lights it
+			if ( vmt.text( "shader" ) == "unlitgeneric" ) material.flags |= pod::Material::Flags::UNLIT;
+			else material.flags &= ~pod::Material::Flags::UNLIT;
 			if ( material.modeAlpha == pod::Material::AlphaMode::MASK ) material.factorAlphaCutoff = vmt.number( "$alphatestreference", 0.5f );
 			if ( vmt.number( "$nocull" ) == 1 ) {
 				material.modeCull = pod::Material::CullMode::NONE;

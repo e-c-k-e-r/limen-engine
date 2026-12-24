@@ -1,6 +1,13 @@
-#define FORWARD 0
+// the forward pass: what is blended over the shaded frame (a mesh with a BLEND or ADDITIVE material, all of its draws), lit as the deferred shading lights
+// what is solid: its material by populateSurfaceMaterial, the GI's light (or the ambient and its object's probes), the lights that reach its wave (tileBuild)
+#define FORWARD 1
 #define FRAGMENT 1
 #define PBR 1
+#define GI 1
+#define LIGHT_TILES 1
+// the grid's reflection: 1 has it (the probe's where the grid has none, as the deferred pass), 0 the probe's alone; compiled in, used or not, its registers cost
+// the pass ten times all the rest of its light
+#define GI_REFLECTIONS 0
 
 // set by the pipeline, same number as the layout's length
 [[vk::constant_id(0)]] const uint TEXTURES = 1;
@@ -28,13 +35,41 @@ struct Camera {
 };
 [[vk::binding(18, 0)]] ConstantBuffer<Camera> camera;
 
-// the view's uniforms (the deferred pass's: its eyes and settings), what the fog by distance is read from
+// the view's uniforms (the deferred pass's: its eyes and settings)
 struct UBO { EyeMatrices eyes[2]; Settings settings; };
 [[vk::binding(19, 0)]] ConstantBuffer<UBO> ubo;
 
+// the GI's, as the deferred shading reads them (display/deferred/comp/comp.slangh); empty: no grid, the ambient and the probes light it
+[[vk::binding(20, 0)]] StructuredBuffer<uint> giPages;
+[[vk::binding(21, 0)]] StructuredBuffer<uint> giVoxels;
+[[vk::binding(22, 0)]] RWStructuredBuffer<uint2> giRadiance;
+[[vk::binding(23, 0)]] RWStructuredBuffer<uint2> giLattice;
+[[vk::binding(24, 0)]] StructuredBuffer<uint> giSurface;
+[[vk::binding(25, 0)]] RWStructuredBuffer<uint2> giCascades;
+[[vk::binding(26, 0)]] StructuredBuffer<uint> giDynDraws;
+[[vk::binding(27, 0)]] RWStructuredBuffer<uint> giDynamic;
+[[vk::binding(28, 0)]] RWStructuredBuffer<uint2> giDynRadiance;
+[[vk::binding(29, 0)]] RWStructuredBuffer<uint> giLightMask;
+
 #include "../../common/functions.slangh"
-//#include "../../common/light.slangh"
-//#include "../../common/shadows.slangh"
+#include "../../common/lightmasks.slangh"
+#include "../../common/light.slangh"
+#include "../../common/shadows.slangh"
+#include "../../common/gistatic.slangh"
+#include "../../common/giradiance.slangh"
+#include "../../common/ambient.slangh"
+#include "../../common/reflection.slangh"
+
+// its probe's reflection (its material's cube map, else its object's nearest probe) where its mask lets it, where the grid gives none (GI_REFLECTIONS)
+// (true: it reflects a probe, which is a metal's ambient)
+bool forwardReflection() {
+	if ( surfaceProbe < 0 || surface.material.roughness >= 1.0 ) return false;
+	const float3 P = surface.position.world, N = surface.normal.world, V = normalize( surface.ray.origin - P );
+	const float3 reflected = probeSpecular( P, N, V ) * surface.material.occlusion * surfaceReflects;
+	surface.light.rgb += reflected;
+	pbrSpecular += reflected;
+	return true;
+}
 
 struct FragmentInput {
 	[[vk::location(0)]] nointerpolation uint4 inId;
@@ -49,173 +84,87 @@ struct FragmentInput {
 };
 
 [shader("fragment")]
-float4 main( FragmentInput input, uint primitiveID : SV_PrimitiveID ) : SV_Target0 {
+float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitiveID : SV_PrimitiveID ) : SV_Target0 {
 	// the `sample` interpolation of inUv needs this, Slang doesn't add it by itself
 	spirv_asm { OpCapability SampleRateShading };
 
-	float4 outFragColor;
-
-	const uint triangleID = primitiveID;
-	const uint drawID = uint(input.inId.y);
+	surface = {}; // (a static is undefined until written)
 	const uint instanceID = uint(input.inId.z);
-
-#if 0
-
-#if CAN_DISCARD
-	const DrawCommand drawCommand = drawCommands[drawID];
-	const Instance instance = instances[instanceID];
-	const Material material = materials[instance.materialID];
-
-	surface.uv.xy = wrap(input.inUv.xy);
-	surface.uv.z = mipLevel(ddx(input.inUv), ddy(input.inUv));
-
-	surface.st.xy = wrap(input.inSt.xy);
-	surface.st.z = mipLevel(ddx(input.inSt), ddy(input.inSt));
-
-	float4 A = input.inColor * material.colorBase;  
-	// sample albedo
-	if ( validTextureIndex( material.indexAlbedo ) ) {
-		A = sampleTexture( material.indexAlbedo );
-	}
-	if ( A.a < 0.0001 ) discard;
-#endif
-
-	outFragColor.rgb = A.rgb;
-	outFragColor.a = A.a;
-#else
-	const DrawCommand drawCommand = drawCommands[drawID];
+	surface.pass = uint(input.inId.w);
+	surface.pixel = fragCoord.xy;
 	surface.instance = instances[instanceID];
 	surface.object = objects[surface.instance.objectID];
 	const Material material = materials[surface.instance.materialID];
 
 	surface.uv.xy = wrap(input.inUv.xy);
-	surface.st.xy = wrap(input.inSt.xy);	
-	
+	surface.st.xy = wrap(input.inSt.xy);
 	surface.dUvDx = ddx(input.inUv);
 	surface.dUvDy = ddy(input.inUv);
-
 	surface.dStDx = ddx(input.inSt);
 	surface.dStDy = ddy(input.inSt);
-
 	surface.uv.z = mipLevel(surface.dUvDx, surface.dUvDy);
 	surface.st.z = mipLevel(surface.dStDx, surface.dStDy);
 
 	surface.position.world = input.inPosition;
-	surface.position.eye = mul(inverse( surface.object.model ), float4(surface.position.world, 1.0)).xyz;
+	surface.position.eye = mul(VIEW_MATRIX, float4(surface.position.world, 1.0)).xyz;
+	surface.ray.origin = ubo.eyes[surface.pass].eyePos.xyz;
+	surface.ray.direction = normalize(surface.position.world - surface.ray.origin);
 
 	surface.normal.world = normalize(input.inNormal);
 	surface.tangent.world = normalize(input.inTangent);
-	float3 bitangent = cross(surface.normal.world, surface.tangent.world);
+	const float3 bitangent = cross(surface.normal.world, surface.tangent.world);
 	// columns are (tangent, bitangent, normal)
 	surface.tbn = transpose(float3x3(surface.tangent.world, bitangent, surface.normal.world));
+	// its vertices' colour: what comes is times its object's, which populateSurfaceMaterial multiplies in itself
+	const float4 objectColor = surface.object.color;
+	surface.color = float4( objectColor.r > 0.0 ? input.inColor.r / objectColor.r : input.inColor.r, objectColor.g > 0.0 ? input.inColor.g / objectColor.g : input.inColor.g, objectColor.b > 0.0 ? input.inColor.b / objectColor.b : input.inColor.b, objectColor.a > 0.0 ? input.inColor.a / objectColor.a : input.inColor.a );
 
-	// 
-	surface.material.albedo = material.colorBase;
-	surface.material.metallic = material.factorMetallic;
-	surface.material.roughness = material.factorRoughness;
-	surface.material.occlusion = material.factorOcclusion;
-	surface.material.lightmapped = false;
-	surface.material.f0 = 0.04;
-	surface.light = material.colorEmissive;
-
-	if ( validTextureIndex( material.indexAlbedo ) ) {
-		surface.material.albedo *= sampleTexture( material.indexAlbedo );
-	}
-	const float4 sampled = surface.material.albedo;
-	// toward its blend textures where its vertices are painted (their alpha: what is in, over its object's), as far as its blend mask says
-	float blend = 0.0;
-	if ( validTextureIndex( material.indexBlendAlbedo ) || validTextureIndex( material.indexBlendNormal ) ) blend = saturate( ( surface.object.color.a > 0.0 ? input.inColor.a / surface.object.color.a : input.inColor.a ) * maskOf( material, material.maskBlend, sampled ) );
-	if ( blend > 0.0 && validTextureIndex( material.indexBlendAlbedo ) ) surface.material.albedo = lerp( surface.material.albedo, material.colorBase * sampleTexture( material.indexBlendAlbedo ), blend );
-	// (its object's colour and its vertices' tint it where its tint mask says, as the deferred pass does: their product; its alpha its object's)
-	surface.material.albedo *= float4( lerp( float3( 1 ), input.inColor.rgb, maskOf( material, material.maskTint, sampled ) ), surface.object.color.a );
-	// OPAQUE
-	if ( material.modeAlpha == 0 ) {
-		surface.material.albedo.a = 1;
-	// BLEND
-	} else if ( material.modeAlpha == 1 ) {
-
-	// MASK
-	} else if ( material.modeAlpha == 2 ) {
-
-	// EMISSIVE
-	} else if ( material.modeAlpha == 3 ) {
-		surface.light.rgb *= surface.material.albedo.rgb * surface.material.albedo.a;
+	populateSurfaceMaterial();
+	// MASK, among a blended mesh's draws: cut as the geometry pass cuts it
+	if ( material.modeAlpha == 2 ) {
+		if ( surface.material.albedo.a < abs(material.factorAlphaCutoff) ) discard;
 		surface.material.albedo.a = 1.0;
 	}
-
-	// Emissive mapping, where its glow mask says
-	if ( validTextureIndex( material.indexEmissive ) ) {
-		surface.light *= sampleTexture( material.indexEmissive );
-	}
-	surface.light.rgb *= maskOf( material, material.maskGlow, sampled );
-	if ( validTextureIndex( material.indexMetallicRoughness ) ) {
-		float4 samp = sampleTexture( material.indexMetallicRoughness );
-
-		surface.material.metallic *= samp.b;
-		surface.material.roughness *= samp.g;
-
-		if ( material.indexOcclusion == material.indexMetallicRoughness ) {
-			surface.material.occlusion = lerp(1.0, samp.r, material.factorOcclusion);
-		}
-	}
-	// Occlusion mapping
-	if ( validTextureIndex( material.indexOcclusion ) && material.indexOcclusion != material.indexMetallicRoughness ) {
-		float occ = sampleTexture( material.indexOcclusion ).r;
-		surface.material.occlusion = lerp(1.0, occ, material.factorOcclusion);
-	}
-	// Normal mapping
-	const bool blendsNormal = blend > 0.0 && validTextureIndex( material.indexBlendNormal );
-	if ( ( validTextureIndex( material.indexNormal ) || blendsNormal ) && any(surface.tangent.world != float3(0)) ) {
-		float3 tangential = validTextureIndex( material.indexNormal ) ? sampleTexture( material.indexNormal ).xyz * 2.0 - float3(1.0) : float3( 0, 0, 1 );
-		if ( blendsNormal ) tangential = lerp( tangential, sampleTexture( material.indexBlendNormal ).xyz * 2.0 - float3(1.0), blend );
-		surface.normal.world = mul(surface.tbn, normalize( tangential ));
-	}
-	{
-		surface.normal.eye = normalize(mul(inverse( surface.object.model ), float4(surface.normal.world, 0.0)).xyz);
-	}
-
-	// Light mapping
-	if ( /*( bool(ubo.settings.lighting.useLightmaps)) &&*/ validTextureIndex( surface.instance.lightmapID ) ) {
-		surface.material.lightmapped = true; // light.a > 0.001;
-		float4 light = decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) );
-
-		const float3 F0 = lerp(float3(0.04), surface.material.albedo.rgb, surface.material.metallic);
-		const float3 Lo = normalize(-surface.position.eye);
-		const float cosLo = max(0.0, dot(surface.normal.eye, Lo));
-		const float3 F = F0 + (max(float3(1.0 - surface.material.roughness), F0) - F0) * pow(clamp(1.0 - cosLo, 0.0, 1.0), 5.0);
-		const float3 kD = (float3(1.0) - F) * (1.0 - surface.material.metallic);
-
-		surface.light.rgb += (kD * surface.material.albedo.rgb * light.rgb) * surface.material.occlusion;
-	}
-
 	if ( surface.material.albedo.a < 0.0001 && dot(surface.light.rgb, float3(1.0)) < 0.0001 ) discard;
 
-	surface.fragment = float4(0.0);
-	// (a lightmap is all of its light, as the deferred pass has it; else it is as bright as it is)
-	if ( !surface.material.lightmapped ) surface.light.rgb += surface.material.albedo.rgb /* ubo.settings.lighting.ambient.rgb*/ * surface.material.occlusion;
-
-/*	
-#if PBR
-	pbr();
-#elif LAMBERT
-	lambert();
-#endif
-*/	
-	outFragColor.rgb = surface.fragment.rgb + surface.light.rgb;
-	outFragColor.a = surface.material.albedo.a;
-	// ADDITIVE: added to what is behind it, hiding none of it
+	// ADDITIVE: light added, as bright as it is (a lightmap's, by it)
 	const bool additive = material.modeAlpha == 4;
+	if ( additive ) {
+		if ( !surface.material.lightmapped ) surface.light.rgb += surface.material.albedo.rgb * surface.material.occlusion;
+	// lit as the deferred shading lights it (directLighting, indirectLighting), an unlit one as its colour
+	} else if ( !surfaceUnlit ) {
+		const bool sky = surface.object.flags.x != 0;
+		bool reflects = false; // the grid gives its reflection (GI_REFLECTIONS 1), else its probe
+		if ( !sky && giStaticPresent() ) {
+			giDynBegin();
+			GIResult gi = giSum();
+			giAccumulate( gi, giStaticGI() );
+			gi.specular *= surfaceReflects;
+			reflects = GI_REFLECTIONS && gi.weight > 0.0 && surface.material.roughness < 1.0;
+			pbrSpecular += gi.specular / max( gi.weight, 1.0 );
+			giApply( gi );
+		}
+		if ( !reflects ) reflects = forwardReflection();
+		ambientLighting( reflects ? 1.0 - surface.material.metallic : 1.0 ); // (as the deferred pass: a metal's ambient is its reflection)
+		surface.light.rgb += surface.material.indirect.rgb;
+		tileBuild( 0u, !sky, sky, !surface.material.lightmapped, surface.position.world, length( surface.position.world - surface.ray.origin ) );
+		pbr();
+	}
+
+	float4 outFragColor = float4( surface.light.rgb, surface.material.albedo.a );
 	// fogged by its distance as the deferred pass fogs what is behind it (a map's fog), but the sky's; what is added fades to nothing
+	float fogged = 0.0;
 	if ( ubo.settings.fog.distance.z > 0.0 && surface.object.flags.x == 0 ) {
 		const float3 distance = ubo.settings.fog.distance;
 		const uint packed = ubo.settings.fog.distanceColor;
 		const float3 colour = additive ? float3( 0.0 ) : float3( packed & 255u, ( packed >> 8 ) & 255u, ( packed >> 16 ) & 255u ) / 255.0;
-		const float fogged = saturate( ( length( surface.position.world - ubo.eyes[0].eyePos.xyz ) - distance.x ) / max( distance.y - distance.x, 0.0001 ) ) * distance.z;
+		fogged = saturate( ( length( surface.position.world - surface.ray.origin ) - distance.x ) / max( distance.y - distance.x, 0.0001 ) ) * distance.z;
 		outFragColor.rgb = lerp( outFragColor.rgb, colour, fogged );
 	}
-	// the forward pass blends premultiplied (one, one minus the source's alpha): its colour times its alpha, over what its alpha leaves
-	outFragColor.rgb *= outFragColor.a;
+	// the forward pass blends premultiplied (one, one minus the source's alpha): its colour times its alpha, over what its alpha leaves; ADDITIVE hides none of it
+	// what it reflects (the lights' specular, its probe's) is not: a clear pane reflects as a frosted one does, only what comes through it is its alpha's
+	const float3 reflected = additive ? float3( 0 ) : min( pbrSpecular * ( 1.0 - fogged ), outFragColor.rgb );
+	outFragColor.rgb = ( outFragColor.rgb - reflected ) * outFragColor.a + reflected;
 	if ( additive ) outFragColor.a = 0.0;
-#endif
 	return outFragColor;
 }

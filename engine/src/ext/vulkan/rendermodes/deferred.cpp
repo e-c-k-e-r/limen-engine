@@ -1605,11 +1605,18 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 
 				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
 				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
+				this->gpuMark( commandBuffer, frame, "depth pyramid" );
 			}
 
 			// forward+
 			{
 				{
+					// what the GI's passes wrote this frame, which its fragments light by
+					VkMemoryBarrier giBarrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+					giBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+					giBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+					vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &giBarrier, 0, nullptr, 0, nullptr );
+
 					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "forward:setImageLayout" );
 
 					// Transition Color
@@ -1665,6 +1672,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						}
 					}
 				vkCmdEndRenderPass(commandBuffer);
+				this->gpuMark( commandBuffer, frame, "forward" );
 			}
 
 			recordPosts( commandBuffer, frame, "lit" );

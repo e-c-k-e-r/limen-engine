@@ -98,16 +98,6 @@ typealias Joint = column_major float4x4;
 	#define GI_DEBUG 0
 #endif
 
-// GI_UNROLL=0 keeps the voxel loops rolled: half the compile time, ~10% slower GI
-#ifndef GI_UNROLL
-	#define GI_UNROLL 1
-#endif
-#if GI_UNROLL
-	#define GI_UNROLL8 [unroll]
-#else
-	#define GI_UNROLL8 [loop]
-#endif
-
 // GI code and bindings only exist in the gi.*comp builds
 #if RT && !MULTISAMPLING
 // history of the paths, a float4 per pixel, a buffer since render target images are cleared every frame
@@ -486,18 +476,14 @@ void directLighting() {
 #if !MULTISAMPLING
 	if ( USE_SKYBOX_ON_DIVERGENCE ) return; // nothing drawn: no surface to light, the sky is put there after
 #endif
+	const float3 unlit = surface.light.rgb; // (an unlit one's is all of its light)
 
 	// paths already have sky and ambient, a flat ambient on top is light twice
 	bool paths = false;
 #if RT
 	paths = ubo.settings.rt.samples > 0 && ubo.settings.rt.paths > 0 && surface.object.flags.x == 0 && !USE_SKYBOX_ON_DIVERGENCE && !( surface.material.lightmapped && ubo.settings.rt.lightmapsHaveGI != 0u && max3( surface.material.transmit ) <= 0.0 );
 #endif
-	if ( !paths ) {
-		// (a metal's ambient is its reflection, its probe's when it has one)
-		const float3 ambientAlbedo = surface.material.albedo.rgb * ( probeReflected ? 1.0 - surface.material.metallic : 1.0 );
-		surface.light.rgb += ambientAlbedo * ubo.settings.lighting.ambient.rgb * surface.material.occlusion; // add ambient lighting
-		if ( !surface.material.lightmapped && ( !giStaticCovers( surface.position.world ) || giAmbientInstead ) ) surface.light.rgb += ambientAlbedo * ambientCube( surface.object, surface.normal.world ) * surface.material.occlusion;
-	}
+	if ( !paths ) ambientLighting( probeReflected ? 1.0 - surface.material.metallic : 1.0 ); // (a metal's ambient is its reflection, its probe's when it has one)
 	surface.light.rgb += surface.material.indirect.rgb; // add indirect lighting
 	if ( !lightMaskPrepared ) lightMaskPrepare();
 	lightMaskPrepared = false;
@@ -509,7 +495,7 @@ void directLighting() {
 	phong();
 #endif
 
-	surface.fragment.rgb += surface.light.rgb;
+	surface.fragment.rgb += surfaceUnlit ? unlit : surface.light.rgb;
 
 	if ( surface.object.flags.x != 0 && ( surface.object.flags.y & 0x1000000u ) != 0 ) {
 		const float fogStart = asfloat( surface.object.flags.z ), fogEnd = asfloat( surface.object.flags.w );

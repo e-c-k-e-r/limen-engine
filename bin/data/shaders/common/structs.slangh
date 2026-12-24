@@ -110,8 +110,9 @@ struct Material {
 	int indexBlendAlbedo;
 	int indexBlendNormal;
 	int maskBlend;
-	int padding;
+	int flags; // pod::Material::Flags
 };
+static const int MATERIAL_UNLIT = 1;
 
 struct Texture {
 	int index;

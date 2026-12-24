@@ -2236,7 +2236,7 @@ TEST(Editor_AModelMaterialsMaskAndAlphaAreKeptAndSaved, {
 	EXPECT_EQ( now.maskReflection, pod::Material::Mask::B );
 	EXPECT_EQ( now.maskGlow, pod::Material::Mask::NONE );
 	EXPECT_EQ( now.maskBlend, pod::Material::Mask::NONE );
-	EXPECT_EQ( now.padding, 0 );
+	EXPECT_EQ( now.flags, 0 );
 	EXPECT_NEAR( now.colorBase.y, 1.0f, 1.0e-6f );
 	bench.run( "save" );
 	auto file = bench.read( "owner.json" );

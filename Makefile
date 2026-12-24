@@ -166,6 +166,8 @@ GI_DEBUG ?= 0
 GI_UNROLL ?= 1
 bin/data/shaders/display/deferred/comp/%.spv: SPV_OPTIMIZE :=
 bin/data/shaders/display/gi/%.spv: SPV_OPTIMIZE :=
+# (the forward pass lights by the GI as well)
+bin/data/shaders/base/graph/%.spv: SPV_OPTIMIZE :=
 %.spv: %.slang
 	$(SLANGC) -target spirv -profile spirv_1_3 -O0 -preserve-params -matrix-layout-column-major -warnings-disable 41012 -DGI_DEBUG=$(GI_DEBUG) -DGI_UNROLL=$(GI_UNROLL) -I engine/inc -depfile $@.d -o $@ $<
 	@-sed -i "s#$(CURDIR)/##g" $@.d

@@ -150,6 +150,10 @@ float3 pbrWeakLights( bool trace ) {
 }
 #endif
 
+#if FORWARD
+// the lights' specular share of surface.light: what a see-through surface reflects is not as faint as it is clear
+static float3 pbrSpecular = float3( 0 );
+#endif
 void pbr() {
 #if LIGHTING_IN_WORLD_SPACE
 	const float3 POSITION = surface.position.world;
@@ -234,7 +238,14 @@ void pbr() {
 	//	if ( Lr <= LIGHT_POWER_CUTOFF ) continue;
 		// angle of incoming light
 		const float cosLi = DOT(NORMAL, Li);
+	#if FORWARD
+		float3 diffuse, specular;
+		pbrBrdfLobes( NORMAL, Lo, Li, Ldistance, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic, diffuse, specular );
+		surface.light.rgb += ( diffuse + specular ) * Lr * cosLi;
+		pbrSpecular += specular * Lr * cosLi;
+	#else
 		surface.light.rgb += pbrBrdf( NORMAL, Lo, Li, Ldistance, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic ) * Lr * cosLi;
+	#endif
 		surface.light.a += lights[i].power * Lattenuation * Lshadow;
 	}
 }

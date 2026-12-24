@@ -1723,10 +1723,12 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 				const uint32_t constantARGB = ::argbOf( hued ? constant * hue : constant );
 
 				// what it is drawn with: its texture by its UVs (modulated by a colour), its lightmap by its STs as a second pass multiplying what is there (GLdc's);
-				// an additive one is light added, unlit and with no lightmap (whose pass would darken what it is added to as well), its fog fading it out
+				// an additive one is light added, unlit and with no lightmap (whose pass would darken what it is added to as well), its fog fading it out; an unlit
+				// one is its colour, with neither
 				const bool additive = material->modeAlpha == pod::Material::AlphaMode::ADDITIVE, fades = additive && fogged;
+				const bool unlit = additive || ( material->flags & pod::Material::Flags::UNLIT ) != 0;
 				const auto* albedo = ::textureOf( s, *scene, material->indexAlbedo );
-				const auto* lightmap = sts.data && !additive ? ::textureOf( s, *scene, instance->lightmapID ) : NULL;
+				const auto* lightmap = sts.data && !unlit ? ::textureOf( s, *scene, instance->lightmapID ) : NULL;
 				// toward its blend texture where its vertices are painted (their alpha: the shaders' blend, its mask not read here): a pass over the first, before its
 				// lightmap's
 				const auto* blendAlbedo = uvs.data && colors.data && !additive ? ::textureOf( s, *scene, material->indexBlendAlbedo ) : NULL;
@@ -1767,7 +1769,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 					seen = all == 0;
 				}
 				bool lit = false, offsetLit = false;
-				if ( seen && lightable && normals.data && !additive ) {
+				if ( seen && lightable && normals.data && !unlit ) {
 					lighting.choose( lights, lightCount, object->model, center, radius, lightmap != NULL, ext::pvr::LIGHTS );
 					// the light all around it (a lightmap has its own): its place's, else the scene's
 					if ( !lightmap ) {

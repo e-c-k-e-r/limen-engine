@@ -2,6 +2,16 @@
 
 // static surfaces as a signed distance in bricks of voxels, see uf/engine/gi/static.h
 
+// GI_UNROLL=0 keeps the voxel loops rolled: half the compile time, ~10% slower GI
+#ifndef GI_UNROLL
+	#define GI_UNROLL 1
+#endif
+#if GI_UNROLL
+	#define GI_UNROLL8 [unroll]
+#else
+	#define GI_UNROLL8 [loop]
+#endif
+
 static const uint GI_STATIC_NO_BRICK = 0xFFFFFFFFu;
 static const uint GI_STATIC_HEADER = 32; // words, before the table of the cells
 
@@ -373,6 +383,7 @@ void giProviderDebug() {
 	surface.fragment.a = 1;
 }
 
+#if COMPUTE
 void giStaticDebug() {
 	if ( int( ubo.settings.mode.parameters.x ) == 7 ) { giProviderDebug(); return; }
 	if ( int( ubo.settings.mode.parameters.x ) == 9 ) { giCascadeDebug(); return; }
@@ -411,3 +422,4 @@ void giStaticDebug() {
 	surface.fragment.rgb = color;
 	surface.fragment.a = 1;
 }
+#endif

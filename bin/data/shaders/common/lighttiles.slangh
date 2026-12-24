@@ -10,6 +10,7 @@ static const uint TILE_SIZE = 16u;
 static const uint TILE_LIGHTS_MAX = 256u;
 static const uint TILE_WORDS = TILE_LIGHTS_MAX / 32u;
 
+#if COMPUTE
 groupshared uint tileBox[6];
 groupshared uint tileDistance[2];
 groupshared uint tileFlags;
@@ -25,6 +26,7 @@ uint tileOrdered( float f ) {
 float tileUnordered( uint u ) {
 	return asfloat( ( u & 0x80000000u ) != 0u ? ( u & 0x7FFFFFFFu ) : ~u );
 }
+#endif
 
 // whether a light can reach a tile; anything not a number keeps the light
 bool tileWants( Light light, uint flags, float3 lo, float3 hi, float dMin, float dMax ) {
@@ -61,6 +63,7 @@ bool tileWants( Light light, uint flags, float3 lo, float3 hi, float dMin, float
 	return true;
 }
 
+#if COMPUTE
 void tileBuild( uint local, bool world, bool sky, bool needsStatic, float3 position, float distance ) {
 	if ( local == 0u ) { tileFlags = 0u; tileDistance[0] = 0xFFFFFFFFu; tileDistance[1] = 0u; }
 	if ( local < 3u ) { tileBox[local] = 0xFFFFFFFFu; tileBox[local + 3u] = 0u; }
@@ -112,5 +115,41 @@ void tileBuild( uint local, bool world, bool sky, bool needsStatic, float3 posit
 
 uint tileLightCount() { return tileLightTotal; }
 uint tileLightAt( uint n ) { return WaveReadLaneFirst( tileList[n] ); }
+#else
+// a fragment's tile is its wave: the lights that can reach the box of the wave's points (tileWants), a light a lane of the lanes still running
+static uint tileMask[TILE_WORDS];
+static uint tileLightTotal = 0u;
+void tileBuild( uint local, bool world, bool sky, bool needsStatic, float3 position, float distance ) {
+	const float3 lo = WaveActiveMin( world ? position : float3( 3.0e38 ) ), hi = WaveActiveMax( world ? position : float3( -3.0e38 ) );
+	const bool present = world || sky;
+	const float dMin = WaveActiveMin( present ? distance : 3.0e38 ), dMax = WaveActiveMax( present ? distance : 0.0 );
+	const uint flags = WaveActiveBitOr( ( world ? 1u : 0u ) | ( sky ? 2u : 0u ) | ( world && needsStatic ? 4u : 0u ) );
+	const uint count = min( uint( MAX_LIGHTS ), TILE_LIGHTS_MAX ), lanes = WaveActiveCountBits( true ), lane = WavePrefixCountBits( true );
+	tileLightTotal = 0u;
+	[unroll] for ( uint k = 0u; k < TILE_WORDS; ++k ) {
+		uint mine = 0u;
+		if ( flags != 0u ) for ( uint j = lane; j < 32u && k * 32u + j < count; j += lanes ) if ( tileWants( lights[k * 32u + j], flags, lo, hi, dMin, dMax ) ) mine |= 1u << j;
+		tileMask[k] = WaveActiveBitOr( mine );
+		tileLightTotal += countbits( tileMask[k] );
+	}
+}
+uint tileLightCount() { return tileLightTotal; }
+// the n-th of the mask's lights (n the wave's)
+uint tileLightAt( uint n ) {
+	uint word = 0u, bits = 0u;
+	[unroll] for ( uint k = 0u; k < TILE_WORDS; ++k ) {
+		const uint c = countbits( tileMask[k] );
+		if ( word == k && n >= c ) { n -= c; word = k + 1u; }
+		else if ( word == k ) bits = tileMask[k];
+	}
+	// its word's n-th bit, by halves
+	uint at = 0u;
+	[unroll] for ( uint s = 16u; s > 0u; s >>= 1u ) {
+		const uint c = countbits( bits & ( ( 1u << s ) - 1u ) );
+		if ( n >= c ) { n -= c; bits >>= s; at += s; }
+	}
+	return word * 32u + at;
+}
+#endif
 
 #endif

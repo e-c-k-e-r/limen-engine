@@ -8,6 +8,10 @@ static const uint GI_PASS_WIDTH = 4096;
 static const uint GI_ENTRIES = 585; // of a brick: 512 + 64 + 8 + 1
 static const uint GI_LEVEL1 = 512, GI_LEVEL2 = 576, GI_LEVEL3 = 584;
 static const float GI_MAX_RADIANCE = 64.0;
+// giStaticGI's reflection by the grid (0: none, the cubemaps')
+#ifndef GI_REFLECTIONS
+	#define GI_REFLECTIONS 1
+#endif
 
 float4 giUnpack( uint2 packed ) { return float4( f16tof32( packed.x & 0xFFFFu ), f16tof32( packed.x >> 16 ), f16tof32( packed.y & 0xFFFFu ), f16tof32( packed.y >> 16 ) ); }
 uint2 giPack( float4 v ) { return uint2( f32tof16( v.r ) | ( f32tof16( v.g ) << 16 ), f32tof16( v.b ) | ( f32tof16( v.a ) << 16 ) ); }
@@ -1200,6 +1204,8 @@ uint giCascadeCountedProbe( float3 P, float3 N, out float3 at ) {
 	return 0xFFFFFFFFu;
 }
 
+// (the frame's and its passes': a compute shader's)
+#if COMPUTE
 void giCascadeDebug() {
 	const float3 P = surface.position.world, N = surface.normal.world;
 	float coverage = 0.0;
@@ -1342,6 +1348,7 @@ bool giPass( uint3 id ) {
 	else if ( giCascadesOn() ) { if ( pass == 16u ) giProbePass( index, ubo.settings.mode.frameNumber ); else giCascadePass( index, 20u - pass, ubo.settings.mode.frameNumber ); }
 	return true;
 }
+#endif
 
 // smooth across the eight cells about the point, colours weighted by opacity so empty cells don't dim
 float4 giRadianceSmooth( float3 p, uint level ) {
@@ -1587,7 +1594,9 @@ float4 giDiffuseAt( float3 P, float3 N, float3 origin ) {
 
 // grid light is smooth, so made for one pixel in n by n and the rest read from neighbours by depth and normal
 uint giScreenFactor() { return max( giPages[23], 1u ); }
+#if COMPUTE
 uint2 giScreenHalf() { const uint2 size = uint2( imageSizeXY( imageColor ) ); const uint n = giScreenFactor(); return ( size + n - 1u ) / n; }
+#endif
 
 float3 giScreenNormal( uint packed ) { return decodeNormals( float2( f16tof32( packed & 0xFFFFu ), f16tof32( packed >> 16 ) ) ); }
 
@@ -1595,7 +1604,14 @@ float3 giScreenNormal( uint packed ) { return decodeNormals( float2( f16tof32( p
 static const uint GI_SCREEN_BOUNCE = 0x80000000u;
 bool giScreenSample( float3 P, float3 N, out float4 result, bool bounce ) {
 	result = float4( 0 );
-#if MULTISAMPLING
+#if FORWARD
+	// a forward fragment's is the probes' light where it is (the finest cascade's, not weighed by traces), none for a lightmapped one's bounce
+	float coverage = 0.0;
+	if ( bounce || !giCascadesOn() ) return false;
+	const float4 rc = giCascadeGatherLight( P, N, coverage );
+	result = float4( rc.rgb, 1.0 - rc.a );
+	return rc.a >= 0.0;
+#elif MULTISAMPLING
 	return false;
 #else
 	if ( giPages[23] == 0u ) return false;
@@ -1769,7 +1785,7 @@ GIResult giStaticGI() {
 	float4 indirectDiffuse = float4( 0 );
 	if ( !surface.material.lightmapped ) {
 		if ( !giScreenSample( P, N, indirectDiffuse, false ) ) {
-		#if MULTISAMPLING
+		#if MULTISAMPLING && !FORWARD
 			indirectDiffuse = giDiffuseAt( P, N, origin );
 		#else
 			// pixels with no sample get the scene's ambient
@@ -1782,7 +1798,7 @@ GIResult giStaticGI() {
 
 	float4 indirectSpecular = float4( 0 );
 	const float specFactor = lerp( 1.0 - surface.material.roughness, 1.0, surface.material.metallic );
-	if ( specFactor > 0.0 ) {
+	if ( GI_REFLECTIONS && specFactor > 0.0 ) {
 		float3 R = reflect( -V, N );
 		if ( dot( R, N ) < 0.0 ) R = normalize( R - 2.0 * dot( R, N ) * N );
 		// off the surface as the cones are, less where that is inside what is beside it (the floor under a ball): a reflection traced from in there is black

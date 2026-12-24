@@ -6,3 +6,9 @@ float3 ambientCube( Object object, float3 n ) {
 	const float3 n2 = n * n;
 	return object.ambient[n.x < 0.0 ? 1 : 0].rgb * n2.x + object.ambient[n.y < 0.0 ? 3 : 2].rgb * n2.y + object.ambient[n.z < 0.0 ? 5 : 4].rgb * n2.z;
 }
+// the scene's ambient, and its object's ambient cube where the grid has no light for it; `share` of its albedo takes it (a metal's ambient is its reflection when a probe gives one)
+void ambientLighting( float share = 1.0 ) {
+	const float3 albedo = surface.material.albedo.rgb * share;
+	surface.light.rgb += albedo * ubo.settings.lighting.ambient.rgb * surface.material.occlusion;
+	if ( !surface.material.lightmapped && ( !giStaticCovers( surface.position.world ) || giAmbientInstead ) ) surface.light.rgb += albedo * ambientCube( surface.object, surface.normal.world ) * surface.material.occlusion;
+}

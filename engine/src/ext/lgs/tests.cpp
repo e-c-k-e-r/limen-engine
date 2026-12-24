@@ -280,13 +280,20 @@ TEST(Lgs_ACreatureModelsMaterialsKeepTheirAlphaAndSelfIllumination, {
 			EXPECT_TRUE( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE );
 			EXPECT_NEAR( material.colorEmissive.x, 1.0f, 1.0e-4f );
 			EXPECT_NEAR( material.colorBase.w, 1.0f, 1.0e-4f );
+			EXPECT_TRUE( ( material.flags & pod::Material::Flags::UNLIT ) != 0 ); // (all of a glow: as bright whatever lights it)
 		}
 	}
 
 	limen::graph::ImportContext rapier;
 	EXPECT_TRUE( load( "OBJ://rapier_h.bin", rapier ) );
 	EXPECT_TRUE( has( rapier, "rapier_h.gif@a1.00e1.00" ) && has( rapier, "rapier_h.gif@a0.39e1.00" ) ); // two materials of one name
-	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) EXPECT_NEAR( limen::graph::ofHolder<limen::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"].colorBase.w, 0.39f, 1.0e-3f );
+	if ( has( rapier, "rapier_h.gif@a0.39e1.00" ) ) {
+		const auto& material = limen::graph::ofHolder<limen::graph::Resources>( rapier ).materials["rapier_h.gif@a0.39e1.00"];
+		EXPECT_NEAR( material.colorBase.w, 0.39f, 1.0e-3f );
+		// a see-through one of all of a glow: its colour, unlit, glowing no more on top of it
+		EXPECT_TRUE( ( material.flags & pod::Material::Flags::UNLIT ) != 0 );
+		EXPECT_NEAR( material.colorEmissive.x, 0.0f, 1.0e-6f );
+	}
 })
 
 // player begins at the mission's starting point: the marker with a `PlayerFactory` link

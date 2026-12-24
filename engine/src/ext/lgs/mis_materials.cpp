@@ -212,11 +212,14 @@ namespace impl {
 					material.colorBase.w *= alpha;
 				}
 				// glowing in its own colours: a solid one by the emissive mode, a see-through one through its texture as its glow map (the forward pass's)
+				// all of a glow (RenderType unlit, a whole SelfIllum) is as bright as the game draws it whatever lights it: unlit, a see-through one shown as its colour
 				if ( glow > 0.0f ) {
 					material.colorEmissive = { glow, glow, glow, 1.0f };
 					if ( alpha >= 1.0f ) material.modeAlpha = pod::Material::AlphaMode::EMISSIVE;
+					else if ( glow >= 1.0f ) material.colorEmissive = {};
 					else if ( colour ) material.colorEmissive = { glow * material.colorBase.x, glow * material.colorBase.y, glow * material.colorBase.z, 1.0f };
 					else material.indexEmissive = textureID;
+					if ( glow >= 1.0f ) material.flags |= pod::Material::Flags::UNLIT;
 				}
 			}
 			limen::stl::string mtlPath = targetPath;
