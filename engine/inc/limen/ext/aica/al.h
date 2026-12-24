@@ -123,6 +123,8 @@ typedef void ALvoid;
 #define AL_ECHO_FEEDBACK                         0x0004
 #define AL_ECHO_SPREAD                           0x0005
 #define AL_METERS_PER_UNIT                       0x20004
+#define AL_LOWPASS_GAIN                          0x0001
+#define AL_LOWPASS_GAINHF                        0x0002
 #define AL_DIRECT_FILTER                         0x20005
 #define AL_AUXILIARY_SEND_FILTER                 0x20006
 #define AL_AIR_ABSORPTION_FACTOR                 0x20007

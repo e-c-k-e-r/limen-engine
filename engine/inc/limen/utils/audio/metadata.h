@@ -84,9 +84,7 @@ namespace limen {
 		class LIMEN_API Source {
 		public:
 			ext::al::Source alSource;
-		#if !LIMEN_ENV_DREAMCAST
-			ext::al::Filter alFilter;
-		#endif
+			ext::al::Filter alFilter; // (what it is heard through, occluded)
 			ext::al::Buffer streamBuffers;
 
 			limen::audio::Clip* clip = NULL;

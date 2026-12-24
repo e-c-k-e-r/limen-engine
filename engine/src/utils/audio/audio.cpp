@@ -44,15 +44,11 @@ limen::audio::Clip& limen::audio::Clip::operator=( limen::audio::Clip&& other ) 
 limen::audio::Source::~Source() { limen::audio::destroy( *this ); }
 limen::audio::Source::Source( limen::audio::Source&& other ) noexcept
 	: alSource( other.alSource ),
-#if !LIMEN_ENV_DREAMCAST
 	  alFilter( other.alFilter ),
-#endif
 	  streamBuffers( std::move( other.streamBuffers ) ), clip( other.clip ), transform( other.transform ),
 	  info{ other.info.timer, other.info.elapsed, std::move( other.info.pending ) }, settings( other.settings ), streamState( other.streamState ) {
 	other.alSource = ext::al::Source{};
-#if !LIMEN_ENV_DREAMCAST
 	other.alFilter = ext::al::Filter{};
-#endif
 	other.streamBuffers = ext::al::Buffer{};
 	other.clip = nullptr;
 	other.info.timer.stop();
@@ -68,9 +64,7 @@ limen::audio::Source& limen::audio::Source::operator=( limen::audio::Source&& ot
 	if ( this == &other ) return *this;
 	limen::audio::destroy( *this );
 	alSource = other.alSource;
-#if !LIMEN_ENV_DREAMCAST
 	alFilter = other.alFilter;
-#endif
 	streamBuffers = std::move( other.streamBuffers );
 	clip = other.clip;
 	transform = other.transform;
@@ -80,9 +74,7 @@ limen::audio::Source& limen::audio::Source::operator=( limen::audio::Source&& ot
 	settings = other.settings;
 	streamState = other.streamState;
 	other.alSource = ext::al::Source{};
-#if !LIMEN_ENV_DREAMCAST
 	other.alFilter = ext::al::Filter{};
-#endif
 	other.streamBuffers = ext::al::Buffer{};
 	other.clip = nullptr;
 	other.info.timer.stop();
@@ -127,9 +119,7 @@ void limen::audio::initialize( limen::audio::Source& source ) {
 #if LIMEN_USE_AICA
 	source.settings.buffers = 1;
 #endif
-#if !LIMEN_ENV_DREAMCAST
 	source.alFilter.initialize();
-#endif
 }
 
 bool limen::audio::load( limen::audio::Clip& clip, const limen::stl::string& filename ) {
@@ -260,9 +250,7 @@ void limen::audio::destroy( limen::audio::Source& source ) {
 	source.streamState.handle = nullptr;
 	source.streamState.consumed = 0;
 	source.streamState.bitStream = 0;
-#if !LIMEN_ENV_DREAMCAST
 	source.alFilter.destroy();
-#endif
 }
 
 bool limen::audio::decode( const limen::stl::string& filename, pod::PCM& pcm ) {
@@ -389,21 +377,16 @@ float limen::audio::occlusion( const pod::Vector3f& position ) {
 	return limen::physics::occlusion( ::listener.position, position );
 }
 
+// heard through what is between it and the listener: a low-pass, its highs cut by `factor`, the whole a little quieter; none at 0.99 or more. Its own
+// gain is left as it is (the Dreamcast's AICA takes the filter's gains as a volume over it: aica.cpp)
 void limen::audio::occlude( limen::audio::Source& source, float factor ) {
-#if LIMEN_ENV_DREAMCAST
-	limen::audio::gain( source, factor );
-#else
 	if ( factor >= 0.99f ) {
-		source.alSource.set( AL_DIRECT_FILTER, AL_FILTER_NULL );
-	} else {
-		ALuint filterId = source.alFilter.getIndex();
-
-		AL_CHECK_RESULT(alFilterf( filterId, AL_LOWPASS_GAINHF, factor ));
-		AL_CHECK_RESULT(alFilterf( filterId, AL_LOWPASS_GAIN, 0.8f ));
-
-		source.alSource.set( AL_DIRECT_FILTER, (ALint)filterId );
+		source.alSource.set( AL_DIRECT_FILTER, (ALint) AL_FILTER_NULL );
+		return;
 	}
-#endif
+	source.alFilter.set( AL_LOWPASS_GAINHF, factor );
+	source.alFilter.set( AL_LOWPASS_GAIN, 0.8f );
+	source.alSource.set( AL_DIRECT_FILTER, (ALint) source.alFilter.getIndex() );
 }
 
 void limen::audio::acoustics( const pod::Vector3f& position, const pod::Quaternion<>& orientation, float& energy, float& distance, int& bounces ) {

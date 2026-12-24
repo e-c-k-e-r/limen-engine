@@ -56,6 +56,8 @@ namespace ext {
 			void pause();
 			void stop();
 			bool playing() const;
+			// the AICA channel a playing sound effect is on (a stereo one's right the next), -1 none (a stream's are KallistiOS's own)
+			int channel() const;
 		};
 	}
 }

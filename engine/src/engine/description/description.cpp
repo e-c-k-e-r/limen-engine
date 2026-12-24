@@ -310,8 +310,9 @@ namespace {
 				}
 				if ( path == "graph.nodes" ) { nodes = &value; continue; }
 				if ( path == "io.id" ) { id = &value; continue; }
-				if ( !::nonEmpty( value ) ) continue;
+				// (a known prefix walked whatever it holds: a map of empty objects under it, an emitter's tracks of {}, is a property's value)
 				if ( r.known.count( path ) && ext::json::isObject( value ) ) { walk( value, path ); continue; }
+				if ( !::nonEmpty( value ) ) continue;
 				unclaimed.emplace_back( ext::json::isObject( value ) && !r.known.count( path ) ? path + ".*" : path );
 				if ( !path.starts_with( "system." ) ) ::memberAt( left, path ) = value;
 			}

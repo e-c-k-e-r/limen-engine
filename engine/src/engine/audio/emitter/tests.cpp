@@ -78,3 +78,20 @@ TEST(SoundEmit_AScriptsTableIsTheStructItsHookTakes, {
 	ext::lua::state["zzEmitter"] = sol::lua_nil;
 })
 #endif
+
+// music whose tracks set nothing ({}), as the start menu's: each track is still read (a block of only empty objects was passed over whole), and the
+// start menu's own file has its track
+TEST(Audio_TracksThatSetNothingAreStillRead, {
+	for ( const char* text : { R"({"bgm":{"tracks":{"/a.ogg":{}}}})", R"({"bgm":{"tracks":{"/a.ogg":{},"/b.ogg":{}}}})" } ) {
+		limen::AudioEmitterBehavior::State metadata;
+		EXPECT_EQ( limen::description::read( ::parsed( text ), metadata ), size_t( 1 ) );
+		limen::AudioEmitterBehavior::loaded( metadata );
+		EXPECT_EQ( metadata.tracks.size(), metadata.bgm.tracks.size() );
+		EXPECT_TRUE( !metadata.bgm.tracks.empty() );
+	}
+	ext::json::Value file;
+	EXPECT_TRUE( ext::json::read( "scene://startmenu/scene.json", file ) );
+	limen::AudioEmitterBehavior::State menu;
+	limen::description::read( file["metadata"], menu );
+	EXPECT_EQ( menu.bgm.tracks.count( "/ui/bgm.wav" ), size_t( 1 ) );
+})
