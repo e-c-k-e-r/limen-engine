@@ -20,6 +20,7 @@ namespace limen {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			float length = 4.0f; // (metres)
+			bool useHeld = false; // its use down at the last tick: a use is a press, one held is not used again
 
 			static const limen::property::Table& properties();
 		);

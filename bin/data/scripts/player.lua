@@ -48,6 +48,14 @@ local playUiSound = function( key, loop )
 end
 
 local pullDistance = 24
+local catchDistance = ent:property( "use.length" ) -- (a pulled prop this near is held, as one used is: HL2's gravity gun catches what it pulls)
+
+-- a prop taken hold of: held where it is, weightless until let go
+local function takeHold( prop )
+	heldObject.uid = prop:uid()
+	heldObject.distance = (ent:getComponent("Transform").position - prop:getComponent("Transform"):flatten().position):norm()
+	prop:getComponent("PhysicsBody"):enableGravity(false)
+end
 
 local function tickFlashlight( transform, axes, inputState )
 	if light.enabled then
@@ -77,11 +85,17 @@ local function tickGravGun( transform, axes, inputState )
 			if depth >= 0 and prop and not string.matched( prop:name(), "/^worldspawn/" ) then
 				local propPhysics = prop:getComponent("PhysicsBody")
 				local distanceSquared = (prop:getComponent("Transform").position - transform.position):magnitude()
-				propPhysics:applyImpulse( axes.forward * -propPhysics:getMass() * 500 / distanceSquared )
+				if prop:property("holdable") and distanceSquared <= catchDistance * catchDistance then
+					-- (pulled on, it went faster the nearer it came, past the player and away)
+					takeHold( prop )
+					playUiSound("select")
+				else
+					propPhysics:applyImpulse( axes.forward * -propPhysics:getMass() * 500 / distanceSquared )
 
-				if timers.physcannon:elapsed() > 1.0 then
-					timers.physcannon:reset()
-					playUiSound("phys_tooHeavy")
+					if timers.physcannon:elapsed() > 1.0 then
+						timers.physcannon:reset()
+						playUiSound("phys_tooHeavy")
+					end
 				end
 			end
 		end
@@ -306,9 +320,7 @@ ent:addHook( "entity:Use.%UID%", function( payload )
 		if not prop then
 		elseif prop:property("holdable") then
 			validUse = true
-			heldObject.uid = payload.uid
-			heldObject.distance = (ent:getComponent("Transform").position - prop:getComponent("Transform"):flatten().position):norm()
-			prop:getComponent("PhysicsBody"):enableGravity(false)
+			takeHold( prop )
 		else
 			validUse = not string.matched( prop:name(), "/^worldspawn/" )
 		end

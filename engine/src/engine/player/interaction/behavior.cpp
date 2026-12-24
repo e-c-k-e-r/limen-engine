@@ -34,7 +34,10 @@ void limen::PlayerInteractionBehavior::tick(limen::Object& self) {
 	auto& metadata = this->getComponent<limen::PlayerInteractionBehavior::State>();
 	auto& physicsBody = this->getComponent<pod::PhysicsBody>();
 
-	TIMER(0.25, input.use) {
+	// a use as it is pressed (held, a prop taken hold of was let go again every quarter second: the Dreamcast's longer presses)
+	const bool usePressed = input.use && !metadata.useHeld;
+	metadata.useHeld = input.use;
+	if ( usePressed ) {
 		auto& camera = this->getComponent<pod::Camera>();
 		auto cameraTransform = camera.transform;
 		auto flattened = limen::transform::flatten(cameraTransform);
