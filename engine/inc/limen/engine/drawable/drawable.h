@@ -16,6 +16,7 @@ namespace pod {
 		limen::renderer::ObjectId object = 0;
 		limen::renderer::MeshId mesh = 0;
 		limen::stl::string key; // its mesh's key in the graph resources
+		limen::stl::string with; // another of its model's meshes drawn in its node's place, limen::graph::drawWith; empty: its node's
 		uint32_t joints = 0;
 		bool still = false, drawn = false;
 		bool wanted = false; // shown once its mesh is back: limen::graph::setHidden while its mesh was given up

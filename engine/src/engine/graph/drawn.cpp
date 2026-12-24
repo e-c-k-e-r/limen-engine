@@ -5,6 +5,7 @@
 #include <limen/engine/scene/scene.h>
 #include <limen/utils/debug/profile.h>
 
+#include <algorithm>
 #include <mutex>
 
 #include "graph_internal.h"
@@ -110,7 +111,9 @@ limen::renderer::ObjectId graphdetail::addObject( limen::Object& root, const pod
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	if ( drawable.object ) limen::drawable::remove( drawable.object );
 
-	drawable.key = model.meshes[node.mesh];
+	// its node's mesh, or the one of its model it is drawn with
+	const bool with = !drawable.with.empty() && std::find( model.meshes.begin(), model.meshes.end(), drawable.with ) != model.meshes.end();
+	drawable.key = with ? drawable.with : model.meshes[node.mesh];
 	drawable.joints = 0 <= node.skin && node.skin < (int32_t) model.skins.size() ? (uint32_t) resources.skins[model.skins[node.skin]].joints.size() : 0;
 	const auto& name = limen::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) );
 	drawable.still = name == "worldspawn" || name == "skybox" || drawable.overrides.still;
@@ -259,4 +262,22 @@ bool limen::graph::setHidden( limen::Object& root, const pod::Node& node, bool h
 }
 size_t limen::graph::hiddenCount( const limen::graph::Drawn& drawn ) {
 	return limen::renderer::hiddenObjects( drawn.scene );
+}
+bool limen::graph::drawWith( limen::Object& entity, const limen::stl::string& key ) {
+	limen::Object* root = NULL;
+	const auto* node = limen::graph::nodeOf( entity, &root );
+	if ( !node || !root || !limen::graph::objectOf( &entity ) ) return false;
+	const auto& model = limen::graph::modelOf( *root );
+	if ( node->mesh < 0 || node->mesh >= (int32_t) model.meshes.size() || std::find( model.meshes.begin(), model.meshes.end(), key ) == model.meshes.end() ) return false;
+	auto& drawable = entity.getComponent<pod::Drawable>();
+	drawable.with = key == model.meshes[node->mesh] ? "" : key;
+	if ( drawable.key == key ) return true;
+	// a new object of the mesh where the last was, hidden as it was
+	std::lock_guard<std::mutex> lock( *limen::graph::ofHolder<limen::graph::Resources>( *root ).mutex );
+	const bool hidden = limen::renderer::isHidden( drawable.object );
+	const bool drawn = drawable.drawn;
+	if ( !graphdetail::addObject( *root, *node, entity ) ) return false;
+	if ( drawn ) graphdetail::drawMesh( *root, entity );
+	if ( hidden ) limen::renderer::setHidden( drawable.object, true );
+	return true;
 }

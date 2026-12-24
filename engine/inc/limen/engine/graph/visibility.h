@@ -11,5 +11,8 @@ namespace limen {
 		bool LIMEN_API setHidden( limen::Object& root, const pod::Node& node, bool hidden = true );
 		// hidden objects in the graphs' renderer scene
 		size_t LIMEN_API hiddenCount( const limen::graph::Drawn& );
+		// a node's entity drawn with another of its model's meshes, by key, in its node's place, kept as it is drawn again; its node's own key undoes it
+		// false: not a drawn node's entity, or no such mesh
+		bool LIMEN_API drawWith( limen::Object& entity, const limen::stl::string& key );
 	}
 }

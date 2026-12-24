@@ -279,6 +279,8 @@ namespace impl {
 		impl::extractProperty( ctx, "SelfIllum", 		ctx.properties.selfIllum );
 		impl::extractProperty( ctx, "RenderType", 		ctx.properties.renderType );
 		impl::extractProperty( ctx, "AnimTex", 			ctx.properties.animTex );
+		impl::extractProperty( ctx, "CfgTweqModels", 	ctx.properties.tweqModels );
+		impl::extractProperty( ctx, "StTweqModels", 	ctx.properties.tweqModelsState );
 
 		impl::extractProperty( ctx, "Position", 		ctx.properties.position );
 		impl::extractProperty( ctx, "Light", 			ctx.properties.light );

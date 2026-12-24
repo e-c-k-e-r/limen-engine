@@ -35,6 +35,10 @@ namespace ext {
 			std::optional<bool> movingTerrain; // MovingTerrain: active
 			limen::stl::string ai; // ai behaviour set, empty: not an ai
 			int32_t frob = 0; // FrobInfo world action, 2: its scripts
+			// TweqModels: its models' meshes in turn, each `rate` seconds; Dark's animation flags (4 wrap, 8 one bounce), halt (2 stop, 3 go on), misc flags
+			// (4 random, 128 negative logic); and its state: on, going back, at which
+			struct Models { limen::stl::vector<limen::stl::string> meshes; float rate = 0; int32_t animation = 0, halt = 2, misc = 0; bool on = false, reverse = false; int32_t frame = 0; };
+			std::optional<Models> models;
 			bool trigger = false; // the body is an edge trigger
 			// flavour and the other end's node name and id; for a TPath, the leg onward: speed m/s, pause s, path limit
 			struct Link { limen::stl::string flavor, node; std::optional<int32_t> object; float speed = 0, pause = 0; bool limit = true; };

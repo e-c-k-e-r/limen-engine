@@ -1,6 +1,7 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
 #include "../../engine/light/behavior.h"
+#include <limen/utils/string/ext.h>
 
 namespace impl {
 	// do not load these
@@ -87,30 +88,47 @@ namespace impl {
 				if ( ctx.findInheritedProperty( objectID, ctx.properties.selfIllum, illumination ) ) look.illumination = illumination;
 			}
 
-			// bind model
+			// bind model: a model's mesh as this object looks, read once; its key, -1 if none
+			const auto meshOf = [&]( const limen::stl::string& name, limen::stl::string& key ) -> int32_t {
+				limen::stl::string model = limen::string::lowercase( name );
+				if ( !model.ends_with(".bin") ) model += ".bin";
+				const limen::stl::string path = "OBJ://" + model;
+				key = path + look.suffix();
+				auto it = std::find( mission.meshes.begin(), mission.meshes.end(), key );
+				if ( it != mission.meshes.end() ) return (int32_t) std::distance( mission.meshes.begin(), it );
+				if ( impl::modelBlacklist.count( model ) ) return -1;
+				const int32_t meshID = (int32_t) mission.meshes.size();
+				ext::lgs::Skeleton skeleton;
+				if ( !ext::lgs::loadBin( import, path, &skeleton, look ) ) return -1;
+				if ( !skeleton.empty() ) ctx.skeletons[key] = std::move( skeleton );
+				return meshID;
+			};
 			limen::stl::string modelName, meshPath;
 			const bool rendered = renderType != impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL && renderType != impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY;
-			if ( rendered && ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) {
-				limen::stl::string model = limen::stl::string(modelName.c_str());
-				std::transform( model.begin(), model.end(), model.begin(), ::tolower );
+			if ( rendered && ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) node.mesh = meshOf( modelName, meshPath );
 
-				if ( !model.ends_with(".bin") ) model += ".bin";
-
-				limen::stl::string path = "OBJ://" + model;
-				meshPath = path + look.suffix();
-				auto it = std::find( mission.meshes.begin(), mission.meshes.end(), meshPath );
-				if ( it != mission.meshes.end() ) {
-					node.mesh = (int32_t)std::distance(mission.meshes.begin(), it);
-				} else if ( !impl::modelBlacklist.count( model ) ) {
-					size_t meshID = mission.meshes.size();
-					ext::lgs::Skeleton skeleton;
-					if ( ext::lgs::loadBin( import, path, &skeleton, look ) ) {
-						node.mesh = (int32_t)(meshID);
-						if ( !skeleton.empty() ) ctx.skeletons[meshPath] = std::move( skeleton );
-					} else {
-						node.mesh = -1;
-					}
+			// bind TweqModels: its models' meshes, read as its own is (one the game lacks: none, drawn as nothing), its rate and flags, and its state
+			PropertyTweqModels tweq;
+			if ( node.mesh >= 0 && ctx.findInheritedProperty( objectID, ctx.properties.tweqModels, tweq ) ) {
+				auto& models = object.models.emplace();
+				bool any = false;
+				for ( const auto& name : tweq.names ) {
+					const limen::stl::string model( name, strnlen( name, sizeof( name ) ) );
+					if ( model.empty() ) break;
+					limen::stl::string key;
+					const bool read = meshOf( model, key ) >= 0;
+					models.meshes.emplace_back( read ? key : "" );
+					any = any || read;
 				}
+				models.rate = ( tweq.rate + 1 ) / 1000.0f;
+				models.animation = tweq.animation; models.halt = tweq.halt; models.misc = tweq.misc;
+				PropertyTweqState state;
+				if ( ctx.findInheritedProperty( objectID, ctx.properties.tweqModelsState, state ) ) {
+					models.on = state.animation & 1;
+					models.reverse = state.animation & 2;
+					models.frame = state.frame;
+				}
+				if ( !any ) object.models.reset();
 			}
 
 			// bind door: degrees when rotating, else metres

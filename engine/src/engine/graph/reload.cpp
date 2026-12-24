@@ -53,12 +53,12 @@ size_t limen::graph::reading() {
 }
 void graphdetail::drawNode( limen::Object& root, const pod::Node& node, limen::Object& entity ) {
 	if ( !limen::graph::drawDefaultsOf( root ).render ) return;
-	const auto& model = limen::graph::modelOf( root );
 	auto& drawable = entity.getComponent<pod::Drawable>();
+	const auto key = drawable.key.empty() ? limen::graph::modelOf( root ).meshes[node.mesh] : drawable.key; // what it is drawn with, limen::graph::drawWith
 	// drawn already: its buffers updated, rebound at new addresses
-	if ( drawable.drawn ) limen::renderer::updateMesh( drawable.mesh, limen::graph::ofHolder<limen::graph::Resources>( root ).meshes.map[model.meshes[node.mesh]] );
+	if ( drawable.drawn ) limen::renderer::updateMesh( drawable.mesh, limen::graph::ofHolder<limen::graph::Resources>( root ).meshes.map[key] );
 	else graphdetail::drawMesh( root, entity );
-	limen::graph::touch( limen::graph::ofHolder<limen::graph::Drawn>( root ), model.meshes[node.mesh] );
+	limen::graph::touch( limen::graph::ofHolder<limen::graph::Drawn>( root ), key );
 }
 void limen::graph::reload( limen::Object& root, const pod::Node& node ) {
 	const auto& model = limen::graph::modelOf( root );

@@ -242,6 +242,20 @@ namespace impl {
 		int32_t flags;
 	};
 
+	// P$CfgTweqModels (engfeat/tweqbase.h): models in turn, each rate + 1 milliseconds; animation flags 1 no limit, 2 always run (else seen), 4 wrap (else
+	// bounce), 8 one bounce; halt 0 kill, 1 remove the tweq, 2 stop, 3 go on, 4 slay; misc flags 2 scripts told, 4 random, 128 negative logic
+	struct PropertyTweqModels {
+		int8_t type, curve, animation, halt;
+		uint16_t misc, rate;
+		char names[6][16];
+	};
+	// P$StTweqModels: animation state flags 1 on, 2 going back; milliseconds toward the next, the model shown
+	struct PropertyTweqState {
+		uint16_t animation, misc;
+		uint16_t time;
+		int16_t frame;
+	};
+
 	// a world polygon of this texture shows the sky (the "sky hack"); the mission's sky is the FAMILY chunk's first name, its faces skyhw/<name>{n,e,s,w,t,b}
 	constexpr uint8_t SKY_TEXTURE = 249;
 	const limen::stl::string SKY_MATERIAL = "sky";
@@ -548,6 +562,8 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, float> selfIllum;
 			limen::stl::unordered_map<int32_t, int32_t> renderType;
 			limen::stl::unordered_map<int32_t, PropertyAnimTex> animTex;
+			limen::stl::unordered_map<int32_t, PropertyTweqModels> tweqModels;
+			limen::stl::unordered_map<int32_t, PropertyTweqState> tweqModelsState;
 		} properties;
 
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> fileDatabase;

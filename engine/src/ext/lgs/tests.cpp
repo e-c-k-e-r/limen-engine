@@ -590,6 +590,16 @@ namespace {
 			parsed.radius = ::at( ambient, "radius" ).as<float>( 0.0f );
 			parsed.flags = ::at( ambient, "flags" ).as<int32_t>( 0 );
 		}
+		if ( const auto& models = ::at( json, "models" ); models.is_object() ) {
+			auto& parsed = dark.models.emplace();
+			for ( const auto& mesh : ::at( models, "meshes" ) ) parsed.meshes.emplace_back( mesh.as<limen::stl::string>( "" ) );
+			parsed.rate = ::at( models, "rate" ).as<float>( 0.0f );
+			parsed.animation = ::at( models, "animation" ).as<int32_t>( 0 );
+			parsed.halt = ::at( models, "halt" ).as<int32_t>( 2 );
+			parsed.misc = ::at( models, "misc" ).as<int32_t>( 0 );
+			parsed.on = ::at( models, "on" ).as<bool>( false );
+			parsed.frame = ::at( models, "frame" ).as<int32_t>( 0 );
+		}
 		dark.message = ::at( json, "message" ).as<limen::stl::string>( "" );
 		if ( ::at( json, "locked" ).is_boolean() ) dark.locked = ::at( json, "locked" ).as<bool>( false );
 		dark.delay = ::at( json, "delay_time" ).as<float>( 0.0f );
@@ -740,6 +750,34 @@ TEST(DarkClass_RelayTrapsAreRelaysAndQuestBitScriptsQuestBits, {
 	EXPECT_TRUE( lists( button, "RelayBehavior" ) );
 	EXPECT_EQ( button.key( "button.mode" ).as<limen::stl::string>( "" ), limen::stl::string( "toggle" ) );
 	EXPECT_EQ( button.behaviors().size(), (size_t) 2 );
+})
+// TweqModels is a Flipbook of its models' meshes: one that goes on loops if it wraps, else bounces, one that stops returns after one bounce if it says
+// so; TrapTweq's signals step it forward and back (the other way with negative logic) and make no Button of it; TrapEmail passes its signals on
+TEST(DarkClass_TweqModelsAreFlipbooksTrapTweqDrivesThemAndTrapEmailPassesOn, {
+	auto window = object( R"({ "id": 464, "scripts": [ "TrapTweq" ], "models": { "meshes": [ "OBJ://wnd24.bin", "OBJ://wndw126.bin" ], "rate": 0.064, "animation": 2, "halt": 2 } })" );
+	EXPECT_TRUE( ::describeClass( window ) );
+	EXPECT_TRUE( lists( window, "FlipbookBehavior" ) );
+	EXPECT_FALSE( window.has( "button" ) );
+	EXPECT_EQ( window.key( "flipbook.models" ).size(), (size_t) 2 );
+	EXPECT_NEAR( window.key( "flipbook.rate" ).as<float>( 0.0f ), 0.064f, 1.0e-6f );
+	EXPECT_EQ( window.key( "flipbook.end" ).as<limen::stl::string>( "" ), limen::stl::string( "stop" ) );
+	EXPECT_EQ( window.key( "flipbook.signals" ).as<limen::stl::string>( "" ), limen::stl::string( "forward" ) );
+	EXPECT_FALSE( window.key( "flipbook.on" ).as<bool>( true ) );
+	auto inverted = object( R"({ "id": 1, "scripts": [ "TweqTrap" ], "models": { "meshes": [ "a", "b" ], "misc": 128, "animation": 8 } })" );
+	::describeClass( inverted );
+	EXPECT_EQ( inverted.key( "flipbook.signals" ).as<limen::stl::string>( "" ), limen::stl::string( "inverted" ) );
+	EXPECT_EQ( inverted.key( "flipbook.end" ).as<limen::stl::string>( "" ), limen::stl::string( "return" ) );
+	auto loops = object( R"({ "id": 2, "models": { "meshes": [ "a", "b" ], "halt": 3, "animation": 4, "on": true } })" );
+	::describeClass( loops );
+	EXPECT_EQ( loops.key( "flipbook.end" ).as<limen::stl::string>( "" ), limen::stl::string( "loop" ) );
+	EXPECT_TRUE( loops.key( "flipbook.signals" ).is_null() ); // (no TrapTweq: not driven by signals)
+	EXPECT_TRUE( loops.key( "flipbook.on" ).as<bool>( false ) );
+	auto bounces = object( R"({ "id": 3, "models": { "meshes": [ "a", "b" ], "halt": 3 } })" );
+	::describeClass( bounces );
+	EXPECT_EQ( bounces.key( "flipbook.end" ).as<limen::stl::string>( "" ), limen::stl::string( "bounce" ) );
+	auto email = object( R"({ "id": 638, "scripts": [ "TrapEmail" ] })" );
+	EXPECT_TRUE( ::describeClass( email ) );
+	EXPECT_TRUE( lists( email, "RelayBehavior" ) );
 })
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
 TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {

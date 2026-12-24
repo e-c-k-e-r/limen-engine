@@ -1,5 +1,5 @@
 // dark objects as engine classes, at import: doors -> Mover, button scripts -> Button, traps -> Relay/Remove/Teleport/TextMessage/AmbientSound,
-// quest bits -> QuestBit, edge triggers -> Trigger, moving terrain -> a lift on its TPath nodes, switched lights -> LightControl
+// quest bits -> QuestBit, edge triggers -> Trigger, moving terrain -> a lift on its TPath nodes, switched lights -> LightControl, TweqModels -> Flipbook
 // SwitchLink and ControlDevice carry signals; scripts of one class make one of it
 #include <limen/config.h>
 #if LIMEN_USE_LGS
@@ -46,19 +46,21 @@ namespace {
 		SOUND_TRAP = 1u << 19,
 		MESSAGE = 1u << 20,
 		TAKES_USE = 1u << 21, // its frob is its own: no Button of none
+		TWEQ_TRAP = 1u << 22, // TurnOn runs its tweqs forward, TurnOff back
 	};
 	// dark's scripts, case-insensitive; unlisted ones have no role
 	struct Script { const char* name; uint32_t roles; };
 	constexpr Script SCRIPTS[] = {
 		{ "stddoor", STD_DOOR | TAKES_USE },
 		{ "basebutton", MOMENTARY }, { "tweqbutton", MOMENTARY }, { "tweqdepressable", MOMENTARY }, { "frobqb", MOMENTARY | QUEST_USE },
-		{ "twostatebutton", TOGGLE }, { "traptweq", TOGGLE }, { "tweqtrap", TOGGLE }, { "tweqable", TOGGLE },
+		{ "twostatebutton", TOGGLE }, { "traptweq", TOGGLE | TWEQ_TRAP }, { "tweqtrap", TOGGLE | TWEQ_TRAP }, { "tweqable", TOGGLE },
 		{ "tweqlockedbutton", CARD },
 		{ "zerogravroom", GRAVITY_ROOM },
 		{ "trapdestroyer", REMOVE }, { "trapdestroy", REMOVE }, { "trapterminator", REMOVE | TAKES_USE }, { "destroyallbyname", REMOVE_BY_NAME | TAKES_USE },
 		{ "trapteleport", TELEPORT | TAKES_USE },
 		{ "trapqbset", QUEST | RELAY }, { "trapquestbitsimple", QUEST },
 		{ "relaytrap", RELAY }, { "traprouter", RELAY }, { "elevatorbutton", RELAY }, { "rerouteelevatorbutton", RELAY },
+		{ "trapemail", RELAY }, // its email is the game's, not shown; the traps it leads to go on
 		{ "oncerouter", RELAY | ONCE }, { "trapdelay", RELAY | DELAY }, { "trapinverter", RELAY | INVERT }, { "requirealltrap", RELAY | REQUIRE_ALL },
 		{ "trapqbfilter", RELAY | REQUIRE_QUEST }, { "trapqbnegfilter", RELAY | REQUIRE_NOT_QUEST },
 		{ "baselight", LIGHT | TAKES_USE }, { "lightsoundon", LIGHT | HUM | TAKES_USE },
@@ -292,13 +294,32 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 		wrote = true;
 	}
 
-	// button: momentary (BaseButton, TweqDepressable, FrobQB), toggle (TwoStateButton, TrapTweq), locked (TweqLockedButton); tweqs aren't read
+	// TweqModels: a Flipbook of its models' meshes, going on at an end (loop if it wraps, else bounce), or stopping there, after one bounce if it says so
+	// (killing ones stop: no model tweq of the game's kills); TrapTweq's TurnOn steps it forward and TurnOff back, the other way with negative logic
+	const bool flipbook = dark.models.has_value();
+	if ( flipbook && !::isSet( builder, "flipbook.models" ) ) {
+		const auto& models = *dark.models;
+		const bool wraps = models.animation & 4, bouncesOnce = models.animation & 8, goesOn = models.halt == 3;
+		builder.set( "flipbook.models", models.meshes );
+		builder.set( "flipbook.rate", models.rate );
+		builder.set( "flipbook.end", goesOn ? ( wraps ? "loop" : "bounce" ) : bouncesOnce ? "return" : "stop" );
+		builder.set( "flipbook.random", ( models.misc & 4 ) != 0 );
+		builder.set( "flipbook.on", models.on );
+		builder.set( "flipbook.reverse", models.reverse );
+		builder.set( "flipbook.frame", std::max<int32_t>( 0, models.frame ) );
+		if ( runs( TWEQ_TRAP ) ) builder.set( "flipbook.signals", ( models.misc & 128 ) ? "inverted" : "forward" );
+		builder.behavior( "FlipbookBehavior" );
+		wrote = true;
+	}
+
+	// button: momentary (BaseButton, TweqDepressable, FrobQB), toggle (TwoStateButton, TrapTweq of a tweq not read), locked (TweqLockedButton)
 	// a scripted frob no script takes is a momentary button, except a door's or an AI's (its AI takes it)
 	if ( ::isSet( builder, "button.mode" ) ) return wrote;
 	const char* mode = nullptr;
 	bool buttonLocked = locked;
 	const char* press = "Event Activate";
 	if ( runs( MOMENTARY ) ) mode = "momentary";
+	else if ( runs( TWEQ_TRAP ) && flipbook ) return wrote;
 	else if ( runs( TOGGLE ) ) mode = "toggle";
 	else if ( runs( CARD ) ) {
 		mode = "momentary";
